@@ -29,6 +29,41 @@ The orchestrator should pause when:
 These are *natural* stop points — the user doesn't have to interrupt;
 the orchestrator pauses on its own and reports.
 
+### Suggest `/clear` at natural milestones
+
+The PROGRESS log + findings docs are the durable memory of this project;
+the conversation context is a working set that gets *bloated* by every
+file read of large Ghidra dumps (`docs/decompiled/all.c` alone is 10 MB).
+**At every natural stop-and-report point, suggest the user run `/clear`**
+if the just-finished milestone was a clean unit and the next milestone
+is a fresh scope.
+
+The right phrasing is short:
+
+> Good stop point — this milestone is committed and documented in
+> PROGRESS.md / `docs/findings/<file>.md`. Consider `/clear` before
+> starting the next subsystem so the context doesn't carry the
+> Ghidra reads we just did.
+
+Why this works for OpenMare specifically:
+
+- Every session's findings land in `docs/findings/*.md` and a dated
+  PROGRESS entry, so the *next* session can pick up from cold by
+  reading the latest PROGRESS entries and the relevant findings doc.
+- Ghidra reads dominate context (one function dump is 5–50 KB, one
+  cross-reference grep can pull in 100s of KB). Without `/clear`
+  between subsystems, a 5-hour session can balloon to 200+ K tokens
+  of low-value scrollback.
+- The `ScheduleWakeup` / `/loop` machinery never carries context
+  across sessions anyway, so there's no harm in clearing.
+
+Skip the `/clear` suggestion when:
+
+- The current task is mid-flight (a hook is half-implemented, a test
+  is failing, a finding is partial).
+- The next planned step depends specifically on a fact just learned
+  this session that hasn't yet been committed to a doc.
+
 ## Commits
 
 **Commit in logical units as you go**, don't let the working tree pile up.

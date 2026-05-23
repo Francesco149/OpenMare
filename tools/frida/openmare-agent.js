@@ -39,19 +39,37 @@
 const MODULE_NAME = 'Patrician3.exe';
 const IMAGE_BASE  = ptr('0x00400000');
 
-// Address table. Empty for now — populated as Ghidra resolves engine
-// internals. Convention: store the Ghidra VA (preferred-base form), the
-// rva() helper translates to runtime addresses.
+// Address table. Resolved from Ghidra full auto-analysis (see
+// docs/findings/winmain-and-bootstrap.md for the diagnostic chain).
+// Convention: store the Ghidra VA (preferred-base form); rva() translates
+// to runtime addresses on attach.
 const ADDR = {
-    // Examples to keep the table self-documenting once we have addresses:
-    //   fn_winmain:       0x00xxxxxx,
-    //   fn_dispatch:      0x00xxxxxx,    // main loop body
-    //   fn_clock_ms:      0x00xxxxxx,    // wall-clock reader (turbo target)
-    //   fn_input_poll:    0x00xxxxxx,
-    //   fn_save_load:     0x00xxxxxx,
-    //   var_pause_flag:   0x00xxxxxx,
-    //   var_input_mask:   0x00xxxxxx,
-    //   var_lcg_seed:     0x00xxxxxx,
+    // Bootstrap chain — entry → MFC AfxWinMain → main loop.
+    fn_winmain:           0x0064be10,  // FUN_0064be10 — thin Win32 → AfxWinMain trampoline
+    fn_afx_winmain:       0x00655732,  // FUN_00655732 — MFC AfxWinMain dispatcher
+    fn_main_loop_driver:  0x004b70c0,  // FUN_004b70c0 — do/while around main_loop_body
+    fn_main_loop_body:    0x004b8a40,  // FUN_004b8a40 — PeekMessage pump + dispatch + tick
+    fn_frame_limiter:     0x004bd180,  // FUN_004bd180 — Sleep(20-elapsed) gate
+
+    // Miles audio init wrapper. Useful as an anchor for "audio is up"
+    // — installing the silent-audio hook here would let us hook BEFORE
+    // the engine plays anything, but the AIL_* imports are resolved at
+    // DLL-load (LoadLibrary("mss32.dll")), so we can hook those at
+    // module-attach time and don't need this anchor.
+    fn_audio_init:        0x00441e10,
+
+    // Frame-limiter touch-globals (timing state). The engine's "what
+    // frame are we on" counter for our purposes is var_frame_counter.
+    var_frame_counter:    0x006dccec,  // u32 — bumped per frame_limiter call
+    var_last_elapsed_ms:  0x006dccf0,  // u32 — ms-since-base last frame
+    var_frame_delta_ms:   0x006dccf4,  // u32 — last frame's delta
+    var_total_ms:         0x006dccf8,  // u32 — accumulated total ms
+    var_base_time_ms:     0x006dccfc,  // u32 — base (subtracted from timeGetTime)
+
+    // Other globals seen in the main loop body:
+    var_shutdown_flag:    0x006da846,  // u8 — set to 1 on WM_QUIT
+    var_windowed_mode:    0x006dcb94,  // u32 — windowed/fullscreen marker
+    var_render_target_ix: 0x006dcd04,  // u32 — index into 2-element render-target array
 };
 
 // ─── runtime state ──────────────────────────────────────────────────────
@@ -138,6 +156,113 @@ function installShowWindowHook() {
         },
     });
     log('ShowWindow hook installed');
+}
+
+// ─── frame counter — read engine's own var_frame_counter ──────────────
+// Once turbo is on, our `g_manual_frame_counter` (pump-driven) and the
+// engine's own counter at var_frame_counter both advance together. We
+// emit the engine's counter on every frame_limiter exit so events from
+// audio / input / capture hooks share a common notion of "frame N".
+
+function installFrameCounterHook() {
+    Interceptor.attach(rva(ADDR.fn_frame_limiter), {
+        onLeave: function (retval) {
+            // After the engine bumps its counter + Sleeps, we publish
+            // the new value as our manual frame counter. This is the
+            // scene-agnostic per-frame heartbeat for downstream events.
+            try {
+                g_manual_frame_counter = rva(ADDR.var_frame_counter).readU32();
+                send({kind: 'frame_tick',
+                      frame: g_manual_frame_counter,
+                      delta_ms: rva(ADDR.var_frame_delta_ms).readU32(),
+                      t_ms: nowMs()});
+            } catch (e) {
+                err('frame_limiter.onLeave', e.message);
+            }
+        },
+    });
+    log('frame counter hook installed @ ' + rva(ADDR.fn_frame_limiter));
+}
+
+// ─── turbo (Sleep no-op) ────────────────────────────────────────────────
+// First-pass turbo: hook kernel32!Sleep and replace it with a no-op
+// (well, a 0-ms yield to keep the OS scheduler happy). The engine's
+// frame_limiter at FUN_004bd180 is the *only* Sleep call site that
+// matters for the game loop (audio threads etc. have their own
+// timing); zeroing it out lets the loop spin as fast as the host can.
+//
+// Trade-off vs. virtual-clock turbo (the openrecet pattern): the
+// engine's `timeGetTime()` reads still return wall-clock values, so
+// `DAT_006dccf4` (the per-frame delta) shrinks to ~0 ms and any
+// subsystem that integrates by that delta will run essentially in
+// zero-time — animations might freeze rather than speed up, fades
+// might never trigger. v2 (virtualised timeGetTime that ticks 20 ms
+// per frame_limiter entry) is the cleaner fix; see
+// docs/findings/winmain-and-bootstrap.md §"Action items".
+function installTurboSleepHook() {
+    const k32 = Process.findModuleByName('kernel32.dll');
+    if (!k32) { err('installTurbo', 'kernel32.dll not loaded'); return; }
+    const sleepAddr = k32.findExportByName('Sleep');
+    if (!sleepAddr) { err('installTurbo', 'kernel32!Sleep not found'); return; }
+
+    // Don't call the real Sleep at all — just return immediately. The
+    // engine's timeGetTime delta computations will reflect the actual
+    // host wall-clock advance between our return and the next iteration,
+    // which is close enough to 0 ms that the limiter's Sleep gate is
+    // skipped on the next pass too.
+    Interceptor.replace(sleepAddr, new NativeCallback(
+        function (ms) { /* swallow */ },
+        'void',
+        ['uint32'],
+        'stdcall'));
+    log('turbo Sleep no-op installed (v1; v2 = virtualised timeGetTime is deferred)');
+}
+
+// ─── silent audio (Miles per-stream/sample volume clamp) ───────────────
+// The engine never calls AIL_set_digital_master_volume (verified via grep
+// on the full decompile — 0 hits). It manages volume per-stream and
+// per-sample. We hook both volume setters and clamp the LONG arg to 0.
+// Engine fade animations / queue states / playback flow are untouched —
+// only the audible output is muted.
+function installSilentAudioHooks() {
+    const mss32 = Process.findModuleByName('mss32.dll');
+    if (!mss32) {
+        // Audio init runs early but not at module-load; defer install
+        // until audio_init has actually loaded mss32.dll. (In practice
+        // Patrician 3 links mss32.dll at boot so this is always present
+        // by attach time, but be defensive.)
+        log('silent_audio: mss32.dll not yet loaded; deferring');
+        return;
+    }
+    // Miles exports are stdcall with @N suffix per the binary's import
+    // table.  Frida's findExportByName handles the decoration.
+    const fns = [
+        '_AIL_set_stream_volume@8',
+        '_AIL_set_sample_volume@8',
+        // Defensive: hook the master setter too even though we don't
+        // see it called. If a future engine version starts using it,
+        // we want silence-by-default to still hold.
+        '_AIL_set_digital_master_volume@8',
+    ];
+    let hooked = 0;
+    for (const name of fns) {
+        const addr = mss32.findExportByName(name);
+        if (!addr) {
+            log('silent_audio: mss32!' + name + ' not exported (skipping)');
+            continue;
+        }
+        Interceptor.attach(addr, {
+            onEnter: function (args) {
+                // Stdcall: args[0] is the first stack arg (handle),
+                // args[1] is the volume LONG. Force to 0 — Miles
+                // documents 0..127 for sample, 0..127 for stream,
+                // 0..127 for master (all the same 0 = silence).
+                args[1] = ptr(0);
+            },
+        });
+        hooked++;
+    }
+    log('silent_audio: ' + hooked + '/' + fns.length + ' Miles volume hooks installed');
 }
 
 // ─── message-pump counter ───────────────────────────────────────────────
@@ -259,21 +384,26 @@ rpc.exports = {
         try { installMessagePumpCounter(60); }
         catch (e) { err('installMessagePumpCounter', e.message); }
 
-        // Turbo / silent_audio / force_resolution / DDraw frame capture
-        // all land here once their engine-side addresses are resolved.
-        // Keeping the surface declarative so adding a hook is a one-line
-        // ADDR table entry + one installFooHook() call + one flag here.
+        // Frame-counter hook is always on — it gives us a scene-agnostic
+        // per-frame heartbeat for every other event the agent emits.
+        try { installFrameCounterHook(); }
+        catch (e) { err('installFrameCounterHook', e.message); }
+
         if (g_turbo_enabled) {
-            log('turbo requested but engine clock/dispatcher addresses not yet ' +
-                'resolved — no-op for now (see PLAN.md §5, Phase A milestone)');
+            try { installTurboSleepHook(); }
+            catch (e) { err('installTurboSleepHook', e.message); }
         }
         if (g_silent_audio_enabled) {
-            log('silent_audio requested but Miles AIL_* hook surface not yet ' +
-                'wired — no-op for now');
+            try { installSilentAudioHooks(); }
+            catch (e) { err('installSilentAudioHooks', e.message); }
         }
         if (g_input_force_active) {
             log('force_input requested but input-poll address not yet ' +
-                'resolved — no-op for now');
+                'resolved — no-op for now (see PLAN.md §5)');
+        }
+        if (g_force_resolution_w > 0) {
+            log('force_resolution requested but DDraw mode-set call site ' +
+                'not yet resolved — no-op for now');
         }
 
         log('agent init complete');

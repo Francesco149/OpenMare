@@ -193,3 +193,95 @@ in `docs/decompiled/` (gitignored):
 4. **DDraw frame capture hook** — once we know the engine's
    `IDirectDraw7::Flip` or `Blt`-to-primary call site (likely findable
    from `docs/decompiled/all.c` via `IDirectDraw` string refs).
+
+---
+
+## 2026-05-23 — Bootstrap chain mapped + first live agent hooks
+
+Walked the Ghidra decompile far enough to populate the agent's ADDR
+table and turn the turbo + silent-audio stubs into real hooks. Full
+diagnostic chain documented in
+[`docs/findings/winmain-and-bootstrap.md`](findings/winmain-and-bootstrap.md);
+key landings here:
+
+**Entry chain** (CRT → MFC → game) is standard for MFC 4.2:
+- `entry` @ `0x0063c947` — CRT init, calls `WinMain`
+- `FUN_0064be10` @ `0x0064be10` — trampoline to AfxWinMain
+- `FUN_00655732` @ `0x00655732` — MFC `AfxWinMain`; dispatches through
+  the CWinApp vtable: slot `0x84/4` (InitInstance), slot `0x68/4` (Run),
+  slot `0x54/4` (error path), slots `0x50/4` + `0x58/4` (idle / cleanup)
+- `CYourApp::InitInstance` — **TBD** (lives behind the CWinApp vtable;
+  next session)
+- `FUN_004b70c0` @ `0x004b70c0` — main loop driver: `do/while(==-1)`
+- `FUN_004b8a40` @ `0x004b8a40` — main loop body (1023 B): pump
+  PeekMessageA → dispatch → call frame_limiter → render
+- **`FUN_004bd180`** @ `0x004bd180` — the 50 FPS Sleep gate. Targets
+  `0x14` ms per frame; the engine never busy-waits (even the fast path
+  does `Sleep(1)`).
+
+**Frame-state globals** identified at `0x006dcce*` (frame counter,
+last-elapsed-ms, frame-delta-ms, total-ms-accumulator, base-time-ms).
+The frame counter at `0x006dccec` is the scene-agnostic "what frame are
+we on" oracle — bumped every frame_limiter call.
+
+**Audio (Miles) init** is `FUN_00441e10`. Calls
+`AIL_set_redist_directory("__win32")` → `AIL_startup` →
+`AIL_set_preference(15, 0)` → `AIL_waveOutOpen`. **The engine never
+calls `AIL_set_digital_master_volume`** (0 hits in full decompile);
+audio volume is per-stream / per-sample.
+
+**Agent ADDR table populated.** `tools/frida/openmare-agent.js`:
+
+- `fn_winmain`, `fn_afx_winmain`, `fn_main_loop_driver`,
+  `fn_main_loop_body`, `fn_frame_limiter`, `fn_audio_init`
+- `var_frame_counter`, `var_last_elapsed_ms`, `var_frame_delta_ms`,
+  `var_total_ms`, `var_base_time_ms`, `var_shutdown_flag`,
+  `var_windowed_mode`, `var_render_target_ix`
+
+**Three new hooks landed:**
+
+1. **`installFrameCounterHook()`** — onLeave on `FUN_004bd180`, reads
+   `var_frame_counter`, publishes as `g_manual_frame_counter`, emits
+   `{kind:"frame_tick", frame, delta_ms, t_ms}`. Always on. Gives
+   every downstream event a stable frame number.
+2. **`installTurboSleepHook()`** — `kernel32!Sleep` replaced with a
+   no-op when `init({turbo:true})`. Frame limiter still computes its
+   `delta < 20 ms` check, but the Sleep is gone so the loop spins as
+   fast as the host can. Tagged as v1 in the code; v2 (virtualised
+   `timeGetTime` that bumps 20 ms per frame_limiter entry) is
+   deferred. The trade-off is recorded in
+   `findings/winmain-and-bootstrap.md` §"Action items".
+3. **`installSilentAudioHooks()`** — hooks `mss32!_AIL_set_stream_volume@8`,
+   `mss32!_AIL_set_sample_volume@8`, and (defensively) the master
+   setter that the engine never calls; clamps every volume LONG to 0
+   onEnter. Engine state machine and fade animations still tick;
+   only the audible output is muted.
+
+**Workflow convention added.** `docs/AGENT-WORKFLOW.md` now has a
+"Suggest `/clear` at natural milestones" section: at every clean
+stop-and-report point (a milestone is committed + documented + tested),
+suggest the user run `/clear` to reset context. Ghidra reads otherwise
+dominate context size (10 MB `all.c` alone), and the next session can
+always pick up from cold by reading PROGRESS + the relevant findings doc.
+
+**Tests green:** 5/5 in 90 ms (the CPR suite).
+
+**Stop point** — natural place to `/clear` before the next subsystem:
+
+- Bootstrap chain mapped + documented.
+- Agent has 3 live hooks (frame_counter + turbo + silent_audio) wired
+  to real engine addresses.
+- Still untested live (frida-server.exe on Windows is not running this
+  session); first smoke-test invocation needs UAC.
+
+**Next session** picks one of:
+
+1. **First live harness boot** — start frida-server.exe (UAC),
+   `nix develop --command python3 tools/smoke-test.py --hide-window`,
+   verify `[frame_tick]` events emit and turbo speeds the loop.
+2. **`CYourApp::InitInstance`** — locate via the CWinApp vtable; this
+   is where DirectDraw create / window registration / config load
+   happens.
+3. **DDraw frame capture** — find `IDirectDraw7::Flip` or `Blt` call
+   site in `all.c`, add the hook so we can actually save golden BMPs.
+4. **`.nodes` extractor** — pure-data win using the p3modding spec.
