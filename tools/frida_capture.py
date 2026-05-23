@@ -1,0 +1,502 @@
+#!/usr/bin/env python3
+"""
+tools/frida_capture.py — OpenMare Frida-driven retail harness.
+
+Connects to a Windows-side frida-server (default 127.0.0.1:27042, shared
+with the openrecet sibling project), spawns
+`vendor/original/Patrician3.exe` with `tools/frida/openmare-agent.js`
+loaded, and lays artifacts down in a scenario-compatible run directory:
+
+    <run_dir>/
+        frames/frame_NNNNN.bmp        (once the DDraw hook is wired)
+        audio.jsonl                   (Miles AIL_* events)
+        trace.jsonl                   (input mask events, sparse)
+        run.json                      (metadata)
+        agent.log                     (Frida send(log) + errors)
+
+The shape mirrors openrecet's frida_capture.py exactly so the same
+downstream scenario-test pipeline can consume both projects' outputs.
+
+The Phase A capability set is:
+    --hide-window   rewrite first ShowWindow → SW_HIDE
+    --turbo         (stub until engine clock is resolved)
+    --silent-audio  (stub until AIL_* surface is hooked)
+    --force-input   (stub until input poll is resolved)
+    --force-resolution WxH   (stub)
+
+The CLI exposes everything; module-level `run_capture()` is what
+`tools/scenario-test.py` will call once we have scenarios.
+
+frida-server setup (Windows side, one-time — same as openrecet):
+    1. Download frida-server-<ver>-windows-x86_64.exe from the
+       Frida releases page matching the Python frida version in nix.
+    2. Rename → frida-server.exe, run it as Administrator (or use the
+       auto-start helper below — needs UAC approval).
+    3. Listens on 0.0.0.0:27042 so WSL can reach it across NAT.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import socket
+import struct
+import subprocess
+import sys
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import frida
+
+
+ROOT       = Path(__file__).resolve().parent.parent
+AGENT_JS   = ROOT / "tools" / "frida" / "openmare-agent.js"
+RETAIL_EXE = ROOT / "vendor" / "original" / "Patrician3.exe"
+ASSET_CWD  = ROOT / "vendor" / "original"
+
+DEFAULT_REMOTE = os.environ.get("OPENMARE_FRIDA_REMOTE",
+                                os.environ.get("OPENRECET_FRIDA_REMOTE",
+                                               "127.0.0.1:27042"))
+
+# Where to look for the Windows-side frida-server.exe when auto-starting.
+# Same path layout openrecet uses (the user has one install for both projects).
+DEFAULT_FRIDA_SERVER_EXE = Path(os.environ.get(
+    "OPENMARE_FRIDA_SERVER_EXE",
+    os.environ.get(
+        "OPENRECET_FRIDA_SERVER_EXE",
+        f"/mnt/c/Users/headpats/Documents/_devtools/"
+        f"frida-server-{frida.__version__}-windows-x86_64/"
+        f"frida-server-{frida.__version__}-windows-x86_64.exe")))
+
+
+# ─── helpers ──────────────────────────────────────────────────────────────
+
+
+def wslpath_w(p: Path) -> str:
+    """Translate a Linux path to its Windows form for frida-server.exe."""
+    r = subprocess.run(
+        ["wslpath", "-w", str(p)],
+        capture_output=True, text=True, check=True,
+    )
+    return r.stdout.strip()
+
+
+def _tcp_open(host: str, port: int, timeout: float = 1.0) -> bool:
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def ensure_frida_server(remote: str, exe_wsl_path: Path,
+                       startup_timeout_s: float = 15.0) -> bool:
+    """Ensure frida-server.exe is reachable at `remote`. If not, spawn it via
+    `Start-Process -Verb runAs` on the Windows side (UAC will prompt) and
+    poll until the port answers. Returns True if reachable.
+
+    Idempotent: if already up, returns True immediately. Same elevation
+    flow openrecet uses — and the same frida-server.exe instance can serve
+    both projects.
+    """
+    host, _, port_s = remote.partition(":")
+    port = int(port_s or "27042")
+    if _tcp_open(host, port, timeout=1.0):
+        return True
+
+    if not exe_wsl_path.exists():
+        print(f"[ensure_frida_server] {exe_wsl_path} not found; cannot auto-start. "
+              f"Override with $OPENMARE_FRIDA_SERVER_EXE or start manually.",
+              file=sys.stderr)
+        return False
+
+    win_exe = subprocess.run(
+        ["wslpath", "-w", str(exe_wsl_path)],
+        capture_output=True, text=True, check=True).stdout.strip()
+    print(f"[ensure_frida_server] launching elevated: {win_exe} "
+          f"(approve the UAC prompt)", file=sys.stderr)
+
+    ps_cmd = (
+        f"Start-Process -Verb runAs -WindowStyle Normal "
+        f"-FilePath '{win_exe}' "
+        f"-ArgumentList '-l','0.0.0.0:{port}'")
+    subprocess.run(
+        ["powershell.exe", "-NoProfile", "-Command", ps_cmd],
+        check=False)
+
+    deadline = time.monotonic() + startup_timeout_s
+    while time.monotonic() < deadline:
+        if _tcp_open(host, port, timeout=0.5):
+            print(f"[ensure_frida_server] up on {remote}", file=sys.stderr)
+            return True
+        time.sleep(0.5)
+    print(f"[ensure_frida_server] timed out waiting for {remote}",
+          file=sys.stderr)
+    return False
+
+
+def write_bmp_topdown_bgra(path: Path, w: int, h: int, pixels: bytes) -> None:
+    """Same on-disk layout openrecet uses, so the same scenario-test diff
+    path can eat both projects' BMPs unmodified.
+
+    32-bit top-down BMP: BITMAPFILEHEADER (14) + BITMAPINFOHEADER (40) +
+    BGRA pixels (w*4 bytes per row, no padding, h rows). Negative biHeight
+    ⇒ top-down.
+    """
+    row_bytes = w * 4
+    img_size  = row_bytes * h
+    file_size = 14 + 40 + img_size
+
+    fhdr = struct.pack("<2sIHHI", b"BM", file_size, 0, 0, 54)
+    ihdr = struct.pack(
+        "<IiiHHIIiiII",
+        40, w, -h, 1, 32, 0, img_size, 0, 0, 0, 0,
+    )
+    with path.open("wb") as f:
+        f.write(fhdr); f.write(ihdr); f.write(pixels)
+
+
+# ─── capture session ──────────────────────────────────────────────────────
+
+
+@dataclass
+class CaptureConfig:
+    capture_frames: list[int] = field(default_factory=list)
+    max_frames:     int = 600
+    duration_ms:    int = 30_000
+    remote:         str = DEFAULT_REMOTE
+    exe:            Path = RETAIL_EXE
+    cwd:            Path = ASSET_CWD
+    auto_start_server: bool = True
+    server_exe:        Path = DEFAULT_FRIDA_SERVER_EXE
+    input_trace_path: Path | None = None
+    force_input:      bool = False
+    hide_window:      bool = False
+    turbo:            bool = False
+    turbo_step_ms:    int  = 17
+    silent_audio:     bool = False
+    force_resolution: tuple[int, int] | None = None
+
+
+@dataclass
+class CaptureResult:
+    exit_code:        int = 0
+    elapsed_ms:       int = 0
+    captured_frames:  list[int] = field(default_factory=list)
+    last_engine_frame: int = -1
+
+
+def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
+    frames_dir   = run_dir / "frames"
+    frames_dir.mkdir(parents=True, exist_ok=True)
+    audio_jsonl  = run_dir / "audio.jsonl"
+    trace_jsonl  = run_dir / "trace.jsonl"
+    agent_log    = run_dir / "agent.log"
+
+    f_audio = audio_jsonl.open("w", buffering=1)
+    f_trace = trace_jsonl.open("w", buffering=1)
+    f_log   = agent_log.open("w",   buffering=1)
+
+    captured: list[int] = []
+    last_mask: int | None = None
+    last_engine_frame = -1
+    done = threading.Event()
+
+    def on_message(message: dict[str, Any], data: bytes | None):
+        nonlocal last_mask, last_engine_frame
+
+        if message.get("type") == "error":
+            f_log.write(f"[frida-error] {message.get('description','')} "
+                        f"@ {message.get('fileName','')}:{message.get('lineNumber','')}\n")
+            f_log.write(f"  stack: {message.get('stack','')}\n")
+            return
+
+        if message.get("type") != "send":
+            return
+
+        p = message.get("payload") or {}
+        kind = p.get("kind")
+
+        if kind == "log":
+            f_log.write(f"[agent] {p.get('msg','')}\n")
+            return
+        if kind == "error":
+            f_log.write(f"[agent-error] {p.get('where','?')}: {p.get('msg','')}\n")
+            return
+        if kind == "ready":
+            f_log.write(
+                f"[ready] base={p.get('base')} module={p.get('module')} "
+                f"frida={p.get('fridaVersion')} hide={p.get('hide_window')} "
+                f"turbo={p.get('turbo')} silent={p.get('silent_audio')} "
+                f"force_in={p.get('force_input')} ({p.get('trace_entries')} entries)\n")
+            return
+        if kind == "sw_show":
+            f_log.write(f"[sw_show] first ShowWindow seen (nCmdShow={p.get('cmd')})\n")
+            return
+        if kind == "sw_hide":
+            f_log.write(f"[sw_hide] rewrote first ShowWindow to SW_HIDE "
+                        f"(was nCmdShow={p.get('cmd')})\n")
+            return
+        if kind == "msg":
+            f_log.write(f"[pump] {p.get('api')} count={p.get('count')} "
+                        f"t_ms={p.get('t_ms')} frame={p.get('frame')}\n")
+            return
+        if kind == "frame":
+            frame = int(p["frame"])
+            w     = int(p["w"])
+            h     = int(p["h"])
+            if data is None or len(data) != w * h * 4:
+                f_log.write(f"[frame] frame={frame} BAD payload "
+                            f"(w={w} h={h} got={len(data) if data else 0} "
+                            f"expect={w*h*4})\n")
+                return
+            bmp_path = frames_dir / f"frame_{frame:05d}.bmp"
+            write_bmp_topdown_bgra(bmp_path, w, h, data)
+            captured.append(frame)
+            last_engine_frame = max(last_engine_frame, frame)
+            f_log.write(f"[frame] {bmp_path.name} {w}x{h}\n")
+            return
+        if kind == "ail_event":
+            f_audio.write(json.dumps({
+                "t_ms":  int(p.get("t_ms", 0)),
+                "kind":  p.get("subkind", "ail"),
+                "frame": int(p.get("frame", -1)),
+                "name":  p.get("name", ""),
+                "extra": p.get("extra", {}),
+            }) + "\n")
+            return
+        if kind == "input_state":
+            frame = int(p["frame"])
+            mask  = int(p["buttons"])
+            last_engine_frame = max(last_engine_frame, frame)
+            if mask != last_mask:
+                f_trace.write(json.dumps({
+                    "frame":   frame,
+                    "buttons": f"0x{mask:04x}",
+                }) + "\n")
+                last_mask = mask
+            return
+        if kind == "max_frames_reached":
+            f_log.write(f"[max_frames] engine frame={p.get('frame')}\n")
+            done.set()
+            return
+
+        f_log.write(f"[unhandled] {p}\n")
+
+    # ── auto-start frida-server if not already up ──
+    if cfg.auto_start_server:
+        ensure_frida_server(cfg.remote, cfg.server_exe)
+
+    dm = frida.get_device_manager()
+    try:
+        device = dm.add_remote_device(cfg.remote)
+    except frida.InvalidArgumentError:
+        device = dm.get_device(cfg.remote)
+
+    try:
+        _ = device.enumerate_processes()
+    except frida.ServerNotRunningError as e:
+        msg = (f"\nfrida-server not reachable at {cfg.remote}.\n"
+               f"On the Windows host:\n"
+               f"  1. Download frida-server-{frida.__version__}-windows-x86_64.exe\n"
+               f"     from https://github.com/frida/frida/releases\n"
+               f"  2. Rename → frida-server.exe and run as Administrator.\n"
+               f"     (default listen 127.0.0.1:27042; bind 0.0.0.0 for WSL NAT)\n"
+               f"Underlying error: {e}\n")
+        f_log.write(msg)
+        f_log.close(); f_audio.close(); f_trace.close()
+        raise SystemExit(msg) from e
+
+    win_exe = wslpath_w(cfg.exe)
+    win_cwd = wslpath_w(cfg.cwd)
+    f_log.write(f"[spawn] {win_exe} (cwd {win_cwd})\n")
+
+    pid = device.spawn([win_exe], cwd=win_cwd)
+    session = device.attach(pid)
+    script = session.create_script(AGENT_JS.read_text())
+    script.on("message", on_message)
+    script.load()
+
+    trace_entries: list[dict[str, int]] = []
+    if cfg.input_trace_path and cfg.input_trace_path.exists():
+        for raw in cfg.input_trace_path.read_text().splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            rec = json.loads(line)
+            mask_val = rec["buttons"]
+            mask = int(mask_val, 16) if isinstance(mask_val, str) else int(mask_val)
+            trace_entries.append({"frame": int(rec["frame"]), "mask": mask})
+        trace_entries.sort(key=lambda r: r["frame"])
+        f_log.write(f"[input] loaded {len(trace_entries)} entries from "
+                    f"{cfg.input_trace_path} (force_input={cfg.force_input})\n")
+
+    t0 = time.monotonic()
+    init_cfg: dict[str, Any] = {
+        "capture_frames": list(cfg.capture_frames),
+        "max_frames":     cfg.max_frames,
+        "input_trace":    trace_entries,
+        "force_input":    bool(cfg.force_input),
+        "hide_window":    bool(cfg.hide_window),
+        "turbo":          bool(cfg.turbo),
+        "turbo_step_ms":  int(cfg.turbo_step_ms),
+        "silent_audio":   bool(cfg.silent_audio),
+    }
+    if cfg.force_resolution is not None:
+        init_cfg["force_resolution"] = [int(cfg.force_resolution[0]),
+                                        int(cfg.force_resolution[1])]
+    script.exports_sync.init(init_cfg)
+    device.resume(pid)
+
+    deadline = t0 + (cfg.duration_ms / 1000.0)
+    while not done.is_set() and time.monotonic() < deadline:
+        if (cfg.capture_frames
+                and set(captured) >= set(cfg.capture_frames)
+                and last_engine_frame >= cfg.max_frames):
+            f_log.write(f"[done] all frames captured ({len(captured)})\n")
+            break
+        time.sleep(0.05)
+
+    elapsed_ms = int((time.monotonic() - t0) * 1000)
+    exit_code = 0
+
+    try: script.unload()
+    except Exception as e: f_log.write(f"[shutdown] script unload: {e}\n")
+    try: session.detach()
+    except Exception as e: f_log.write(f"[shutdown] session detach: {e}\n")
+    try: device.kill(pid)
+    except Exception as e:
+        f_log.write(f"[shutdown] kill pid={pid}: {e}\n")
+        exit_code = 1
+
+    f_audio.close(); f_trace.close(); f_log.close()
+
+    return CaptureResult(
+        exit_code=exit_code,
+        elapsed_ms=elapsed_ms,
+        captured_frames=sorted(set(captured)),
+        last_engine_frame=last_engine_frame,
+    )
+
+
+def run_capture(scenario: "Any", run_dir: Path, *,
+                remote: str = DEFAULT_REMOTE,
+                exe: Path = RETAIL_EXE,
+                cwd: Path = ASSET_CWD,
+                auto_start_server: bool = True,
+                server_exe: Path = DEFAULT_FRIDA_SERVER_EXE,
+                input_trace_path: Path | None = None,
+                force_input: bool = False,
+                hide_window: bool = False,
+                turbo: bool = False,
+                turbo_step_ms: int = 17,
+                silent_audio: bool = False,
+                force_resolution: tuple[int, int] | None = None) -> dict:
+    cfg = CaptureConfig(
+        capture_frames=list(getattr(scenario, "capture_frames", []) or []),
+        max_frames=int(getattr(scenario, "max_frames", 600)),
+        duration_ms=int(getattr(scenario, "duration_ceiling_ms", 30_000)),
+        remote=remote, exe=exe, cwd=cwd,
+        auto_start_server=auto_start_server, server_exe=server_exe,
+        input_trace_path=input_trace_path, force_input=force_input,
+        hide_window=hide_window,
+        turbo=turbo, turbo_step_ms=turbo_step_ms,
+        silent_audio=silent_audio,
+        force_resolution=force_resolution,
+    )
+    result = _run_capture_impl(cfg, run_dir)
+    meta = {
+        "scenario":         getattr(scenario, "name", "(ad-hoc)"),
+        "target":           "retail",
+        "exit_code":        result.exit_code,
+        "elapsed_ms":       result.elapsed_ms,
+        "captured_frames":  result.captured_frames,
+        "last_engine_frame": result.last_engine_frame,
+        "remote":           remote,
+        "exe":              str(cfg.exe),
+    }
+    (run_dir / "run.json").write_text(json.dumps(meta, indent=2))
+    return meta
+
+
+# ─── cli ──────────────────────────────────────────────────────────────────
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--remote", default=DEFAULT_REMOTE,
+                    help="frida-server host:port (default %(default)s)")
+    ap.add_argument("--exe", type=Path, default=RETAIL_EXE,
+                    help="target exe path (Linux side; wslpath-w'd at spawn)")
+    ap.add_argument("--cwd", type=Path, default=ASSET_CWD,
+                    help="target cwd on Windows side (default vendor/original/)")
+    ap.add_argument("--run-dir", type=Path, required=True,
+                    help="where to write frames/audio.jsonl/trace.jsonl/agent.log")
+    ap.add_argument("--capture-frames", default="",
+                    help="comma-separated engine-frame indices to capture")
+    ap.add_argument("--max-frames", type=int, default=600)
+    ap.add_argument("--duration-ms", type=int, default=30_000)
+    ap.add_argument("--no-auto-start", action="store_true")
+    ap.add_argument("--server-exe", type=Path, default=DEFAULT_FRIDA_SERVER_EXE)
+    ap.add_argument("--input-trace", type=Path, default=None)
+    ap.add_argument("--force-input", action="store_true")
+    ap.add_argument("--hide-window", action="store_true",
+                    help="rewrite the engine's first ShowWindow call to "
+                         "SW_HIDE (game runs without a visible window)")
+    ap.add_argument("--turbo", action="store_true",
+                    help="(stub) bypass the engine's frame limiter once "
+                         "the clock address is resolved")
+    ap.add_argument("--turbo-step-ms", type=int, default=17)
+    ap.add_argument("--silent-audio", action="store_true",
+                    help="(stub) clamp Miles master volume to inaudible "
+                         "once the AIL_* surface is hooked")
+    ap.add_argument("--force-resolution", default=None, metavar="WxH",
+                    help="(stub) pin back-buffer size")
+    args = ap.parse_args(argv)
+
+    fr_tuple: tuple[int, int] | None = None
+    if args.force_resolution:
+        try:
+            w_s, h_s = args.force_resolution.lower().split("x")
+            fr_tuple = (int(w_s), int(h_s))
+        except (ValueError, AttributeError):
+            ap.error(f"--force-resolution: expected WxH, got "
+                     f"{args.force_resolution!r}")
+
+    capture_frames = ([int(x) for x in args.capture_frames.split(",") if x]
+                      if args.capture_frames else [])
+
+    cfg = CaptureConfig(
+        capture_frames=capture_frames,
+        max_frames=args.max_frames,
+        duration_ms=args.duration_ms,
+        remote=args.remote, exe=args.exe, cwd=args.cwd,
+        auto_start_server=not args.no_auto_start,
+        server_exe=args.server_exe,
+        input_trace_path=args.input_trace,
+        force_input=args.force_input or args.input_trace is not None,
+        hide_window=args.hide_window,
+        turbo=args.turbo, turbo_step_ms=args.turbo_step_ms,
+        silent_audio=args.silent_audio,
+        force_resolution=fr_tuple,
+    )
+    args.run_dir.mkdir(parents=True, exist_ok=True)
+    result = _run_capture_impl(cfg, args.run_dir)
+    print(json.dumps({
+        "exit_code":         result.exit_code,
+        "elapsed_ms":        result.elapsed_ms,
+        "captured_frames":   result.captured_frames,
+        "last_engine_frame": result.last_engine_frame,
+    }, indent=2))
+    return result.exit_code
+
+
+if __name__ == "__main__":
+    sys.exit(main())
