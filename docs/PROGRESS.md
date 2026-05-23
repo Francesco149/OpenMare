@@ -127,3 +127,69 @@ ShowWindow + tick-counter hooks ready, all subsequent hooks lined up
 for Ghidra-driven address resolution. Next interactive step: review +
 commit the bootstrap (working tree is staged, no commit made — waiting
 for sign-off).
+
+---
+
+## 2026-05-23 — Ghidra import + CPR extractor
+
+**Ghidra full auto-analysis** of `Patrician3.exe` completed. Output landed
+in `docs/decompiled/` (gitignored):
+
+- **9 218 functions** decompiled (Patrician 3 is ~2× the Recettear
+  codebase, per openrecet's ~5 000-function unpacked binary).
+- `all.c` = 10.5 MB flat dump of every function with header banners.
+- `by-address/<addr>.c` = 9 217 files, one per entry-point.
+- `by-name/<name>.c` for named (non-`FUN_`) symbols.
+- `functions.csv` index — `name, entry, size, is_thunk, calling_conv`.
+
+**CPR extractor — `tools/extract/cpr.py`** landed and validated:
+
+- Walks the 248 MB `p2arch0_eng.cpr` in **100 ms** via mmap (only index
+  pages are touched; payload bytes only on `extract`).
+- Bit-exact extraction confirmed against raw CPR bytes
+  (sha256 round-trip on `p2arch1_eng.cpr`).
+- 5 subcommands: `list` (csv), `stats` (chunk + extension histogram),
+  `verify` (bounds + overlap checks), `extract` (zip-slip safe), and
+  `hex-head` (annotated debug dump). The hex-head subcommand revealed
+  the file magic is the ASCII string `ASCARON_ARCHIVE ` followed by
+  a NUL-padded version string (`V0.9` in our archive).
+- `tests/test_cpr_extract.py` — 5 tests, all green in 90 ms. Tests
+  skip cleanly if `vendor/original/` isn't populated, so the repo is
+  CI-friendly without the user's assets.
+
+**Findings landed:**
+
+- `docs/findings/cpr-archives.md` — full format spec with the
+  6 485-file extension histogram, top-level path prefix counts, and
+  three open questions (what `tag` means, what `used_bytes` is for,
+  what `.aim` is). Path separators in CPRs are backslashes.
+- `docs/findings/engine-quirks.md` — first quirk entry: CPR index
+  pages are 4 KB-aligned (single I/O per chunk).
+
+**Notable extension counts** that point to future work:
+- `.aim` = 3 409 entries (108 MB) — almost certainly the consumer of
+  `AIM.dll`. Could be the same bytecode language p3modding's
+  scheduled-tasks docs describe.
+- `.let` = 934 — story letters (p3modding has the format docs for these).
+- `.nodes` = 48 — navigation node data, format documented at
+  `/opt/src/ref/p3modding.github.io/src/file-formats/navigation-matrix.md`
+  et al.
+- `.locked` = 28 — naming hints at copy-protection; was an interesting
+  find but irrelevant for the GOG release (DRM-free).
+
+**Next milestones** (in order of likely payoff):
+
+1. **First Ghidra read-through** — `WinMain` + main loop dispatcher +
+   wall-clock reader. Once those VAs land in `tools/frida/openmare-agent.js`'s
+   `ADDR` table, the turbo + hide-window pause-flag stubs become live
+   hooks. Probably start by grepping `docs/decompiled/all.c` for
+   `WinMain`, `LoadLibraryA` (DDraw / DInput / Miles load points), and
+   `AIL_startup`.
+2. **`AIM.dll` scout** — small DLL (128 KB) that 3 409 archive entries
+   talk to. Worth a Ghidra import of its own — bigger story value than
+   binary size.
+3. **`.nodes` extractor** — pure data, no engine RE needed; format
+   already documented at p3modding. Quick win.
+4. **DDraw frame capture hook** — once we know the engine's
+   `IDirectDraw7::Flip` or `Blt`-to-primary call site (likely findable
+   from `docs/decompiled/all.c` via `IDirectDraw` string refs).

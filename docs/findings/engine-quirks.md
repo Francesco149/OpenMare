@@ -10,4 +10,19 @@ paragraph or two, optional code snippet, source pointer.
 
 ---
 
-(empty — populate as we discover.)
+## 1. CPR archive index pages are 4 KB-aligned
+
+Every `Chunk` in a CPR archive has `index_size == 0x1000` (4 KB) even
+when only one IndexEntry is present. The slack between the actual entry
+data and the page boundary is zero-padding. A second u32 in the chunk
+header (`used_bytes`) records the actual number of header + entry bytes
+used; the reference cprcli parser ignores this field entirely.
+
+Most likely cause: the engine's archive loader reads index pages in one
+I/O — 4 KB matches the standard Windows page size, so the engine probably
+either memory-maps each index page or issues a single
+`ReadFile(handle, buf, 4096, …)` per chunk. The padding is the cost of
+keeping that read path simple.
+
+> 📍 See `docs/findings/cpr-archives.md` §Layout for the full format.
+> Parser: `tools/extract/cpr.py`.
