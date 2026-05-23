@@ -610,3 +610,82 @@ Other queued items (carried forward):
 3. **Fix `ensure_frida_server()` probe** — swap `_tcp_open` for a
    real Frida-transport ping.
 4. **Smoke-test `--remote` flag**.
+
+---
+
+## 2026-05-24 — Input trace recorder + sparse extractor
+
+Landed the lossless-record + sparse-extract split agreed on at the end
+of the previous session. Three commits, three logical units:
+
+1. **Commit `b2486b9`** — `installInputRecorderHooks()` in the agent
+   hooks `user32!DispatchMessage{A,W}` onEnter, reads the LPMSG arg
+   on x86, filters by message code via `WM_RECORD_CODES` (keyboard +
+   mouse + wheel, see the table in
+   `docs/findings/input-trace.md`), and emits per-event
+   `{frame, api, hwnd, msg, msg_name, wparam, lparam, msg_time,
+    pt_x, pt_y, t_ms, v_ms, seq}` to the driver. Driver picks it up,
+   serialises to `runs/<dir>/input.jsonl`. New `--record-input` CLI
+   flag + `record_input` init RPC field + `rec_in=…` in the `[ready]`
+   line. Gated by `g_input_record_enabled` so the cost when disabled
+   is one branch per dispatched message.
+2. **Commit `b633c2b`** — `tools/analyze/input_summary.py`. Reads
+   `input.jsonl`, drops `WM_MOUSEMOVE` by default (a 30-s turbo run
+   produces ~30k of them — useless to eyeball), keeps every
+   press / char / wheel with the most-recent mouse position. Default
+   output is a fixed-column text table; `--json` switches to lossless
+   JSONL for replay-tool input; `--include-moves N` keeps every Nth
+   move for drag-path debugging; `--include-ups` keeps releases for
+   chord/drag scenarios. Decodes VK codes (`F1..F12`, arrows,
+   modifiers, `A..Z`, `0..9`, NUMpad), `WM_CHAR` (printable + escapes),
+   and `WM_MOUSEWHEEL` deltas (signed, in `WHEEL_DELTA=120` units).
+   Validated against a synthetic 6-event JSONL covering each WM_*
+   class.
+3. **Commit (this)** — `docs/findings/input-trace.md` with the
+   "why DispatchMessage and not the alternatives" rationale, the
+   x86 MSG layout, the filtered WM_* table, the frame-counter
+   double-bump caveat, and three open questions (`WM_TIMER`,
+   synthetic posted messages, `DispatchMessageW` vs `A`). PROGRESS
+   entry (this one).
+
+**Not yet validated live.** Both the recorder and the extractor were
+exercised only against synthetic JSONL — no run against retail yet.
+The hook surface is small enough that I expect it to "just work" on
+boot, but the actual numbers (events/sec, JSONL size for a 30s turbo
+run, the distribution of WM_* codes the engine actually consumes)
+won't land in `docs/findings/input-trace.md` until we run the harness.
+
+**Tests green:** 5/5 in 90 ms (CPR suite unchanged; no new tests added
+— the extractor's logic is exercised by the synthetic-data validation
+in commit `b633c2b`).
+
+**Stop point** — clean `/clear` point before the next subsystem:
+
+- Input recorder + sparse extractor + findings doc all landed and
+  pushed as three logical commits.
+- Drop-in implementation default (windowed mode) saved as project
+  memory for whenever `src/` starts.
+- Feedback memory updated: commit autonomously in logical units (don't
+  ask before each commit).
+
+**Next session** — three obvious candidates:
+
+1. **Live validation of the input recorder.** Boot the harness with
+   `--record-input` against retail, click through a short menu
+   sequence, run the extractor, sanity-check the trace. Will surface
+   any holes in the WM_* filter set and give us real volume numbers
+   for the findings doc.
+2. **Frame-capture v1** via the screenshot trigger bytes
+   (`var_screenshot_trigger_1/2` poke onEnter `fn_end_of_frame`).
+   ~10 LOC; pairs perfectly with #1 — input + frames is a complete
+   scenario recorder.
+3. **Fix `hide_window` passthrough** — engine re-shows after our
+   SW_HIDE; needs a Stalker trace from `fn_init_instance` forward
+   to find the actual show path. Required before any silent
+   long-running capture.
+
+Other queued items (carried forward, unchanged):
+
+- Fix `ensure_frida_server()` probe — swap `_tcp_open` for a real
+  Frida-transport ping (restores auto-start under Hyper-V firewall).
+- Add `--remote` to `smoke-test.py`.
