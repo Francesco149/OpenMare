@@ -50,8 +50,10 @@ __pycache__/
 # ─── Test runs (output of tools/smoke-test.py et al) ──────────────────────
 runs/
 
-# ─── Per-user Claude Code permission grants ───────────────────────────────
+# ─── Per-user Claude Code permission grants + runtime state ──────────────
 .claude/settings.local.json
+.claude/scheduled_tasks.lock
+.claude/worktrees/
 
 # ─── Editor/OS ────────────────────────────────────────────────────────────
 .idea/

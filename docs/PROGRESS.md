@@ -54,37 +54,76 @@ candidate milestones are. Engine specifics belong in
 
 **Bootstrap landed:**
 
-- `flake.nix` — mingw32 cross-compiler, Ghidra, Frida, Python tooling
-  (pillow / numpy / scikit-image / opencv4 / pytest / construct / rich
-  / frida-python). Same shape as openrecet's flake; Steamless dropped
-  (no DRM here), `$OPENMARE_GAME_DIR` defaults to
+- `flake.nix` — mingw32 cross-compiler, Ghidra, Frida 17.5.1, Python
+  tooling (pillow / numpy / scikit-image / opencv4 / pytest / construct
+  / rich / frida-python). Same shape as openrecet's flake; Steamless
+  dropped (no DRM here), `$OPENMARE_GAME_DIR` defaults to
   `/mnt/c/GOG Games/Patrician 3`.
 - `.gitignore`, `LICENSE` (MIT), `.editorconfig`, `README.md`.
 - Skeleton dirs: `src/`, `tests/`, `tools/{frida,ghidra-scripts,analyze,extract}/`,
   `docs/findings/`, `vendor/`, `ghidra/`, `runs/`, `build/`.
-- Initial docs:
-  - `docs/PLAN.md` — full project plan, phased roadmap, risk register.
-  - `docs/AGENT-WORKFLOW.md` — autonomy conventions, commit policy,
-    quirks-doc convention, `nix develop` reminder.
-  - `docs/harness-roadmap.md` — phases A–E of the Frida harness +
-    TAS-bot plan.
-  - `docs/PROGRESS.md` — this file.
+- Docs: `docs/PLAN.md`, `docs/AGENT-WORKFLOW.md`, `docs/harness-roadmap.md`,
+  `docs/PROGRESS.md`, `docs/findings/engine-quirks.md` (seeded empty).
+- `tools/setup.sh` — symlink GOG install into `vendor/original/`,
+  SHA256 + size of every key binary. Verified end-to-end (256 MB CPR
+  archive + 16 binaries hashed).
+- `tools/ghidra-headless.sh` + `tools/ghidra-scripts/ExportDecompiledC.java`
+  — adapted from openrecet (Java post-script is binary-agnostic).
+  Currently mid-run on first import; outputs land in
+  `docs/decompiled/{all.c,by-address/,by-name/,functions.csv}` (all
+  gitignored).
+- `tools/frida/openmare-agent.js` — Phase A agent: `ShowWindow → SW_HIDE`
+  hook on first call, message-pump tick counter as a frame proxy until
+  DDraw hook lands, declarative `init({hide_window,turbo,silent_audio,
+  force_input,force_resolution})` RPC surface, diagnostic
+  `readMemory`/`readU32`/`writeU32` RPCs. Turbo / silent-audio / input-
+  injection are wired as no-op stubs that log a warning — they get real
+  hooks once Ghidra resolves engine clock + Miles AIL_* + input-poll
+  addresses.
+- `tools/frida_capture.py` — driver. Same shape as openrecet's: spawn
+  via remote frida-server (auto-start helper with UAC prompt if not
+  running), JSON event protocol, BMP frame writer matching openrecet's
+  on-disk layout (so the same scenario-test diff path can eat both
+  projects' outputs).
+- `tools/smoke-test.py` — minimal end-to-end harness check: spawn
+  Patrician3.exe under Frida, verify `[ready]` + `ShowWindow hook
+  installed` + `[sw_hide]` events emit, tear down. First test the user
+  should run after starting frida-server.
+- `tools/contact-sheet.py` — copied from openrecet (engine-agnostic).
 
-**Next-milestone candidates** (pick one to land next):
+**String-probe findings on retail (pre-Ghidra):**
 
-1. **`tools/setup.sh`** — symlink `/mnt/c/GOG Games/Patrician 3` into
-   `vendor/original/`, sha256 the key files, print summary. Adapt
-   openrecet's setup.sh; drop the Steamless block.
-2. **`tools/ghidra-headless.sh` + `tools/ghidra-scripts/ExportDecompiledC.java`** —
-   import `Patrician3.exe` into Ghidra, run full auto-analysis, dump
-   `docs/decompiled/{all.c,by-address/,by-name/,functions.csv}`. Copy
-   the openrecet Java script verbatim (it's binary-independent).
-3. **Frida harness skeleton** — `tools/frida/openmare-agent.js` +
-   `tools/frida_capture.py`. First milestone: spawn the game,
-   `ShowWindow → SW_HIDE`, ride the message pump for N seconds, exit
-   cleanly. Hooks beyond that come once Ghidra has resolved the
-   engine's clock/dispatcher addresses.
-4. **First findings doc** — `docs/findings/winmain-and-bootstrap.md`,
-   the WinMain + early-init chain. Needs (1) and (2) to be useful.
+- Confirmed Miles Sound System surface: `AIL_startup`, `AIL_shutdown`,
+  `AIL_set_digital_master_volume@8` (the silent-audio hook target),
+  `AIL_start_sample` / `_stream` / `_pause_stream`, `AIL_set_preference`,
+  `AIL_open_stream`, etc. — all stdcall (`@N` size suffix).
+- Found `sgl_*` symbols (`sgl_AddDirectionalLight` and others) — a
+  custom scene-graph library layered over DDraw, probably "Simple
+  Graphics Library" or an Ascaron in-house name. Worth a dedicated
+  finding once Ghidra's done.
+- `CDirectTextureBtn` confirms MFC-derived UI classes.
 
-Stop point. Skeleton is in place; nothing to capture yet.
+**Next-milestone candidates** (pick one to land next, after Ghidra
+finishes):
+
+1. **First Ghidra read-through**: locate `WinMain`, the main message
+   loop, and the engine's wall-clock reader. Land
+   `docs/findings/winmain-and-bootstrap.md` mirroring openrecet's
+   findings shape. With those addresses in hand the turbo + silent-audio
+   stubs in the agent become live hooks (1–2 lines per address).
+2. **Map the Miles surface** — every `AIL_*` call site, especially the
+   master-volume / sample-volume / stream-volume calls. That's the
+   silent-audio v1 target.
+3. **CPR archive extractor** — `tools/extract/cpr.py`. Format is fully
+   documented in `/opt/src/ref/p3modding.github.io/src/file-formats/cpr.md`
+   and there's a reference parser in `/opt/src/ref/p3-lib/cprcli/`. Easy
+   Phase 2 win that unblocks asset-level work.
+4. **DDraw primary surface lock hook** — to grab frames out of retail
+   for golden BMPs. Plays well with the message-pump tick counter
+   already in the agent.
+
+**Stop point.** Bootstrap is complete; harness has hidden-window +
+ShowWindow + tick-counter hooks ready, all subsequent hooks lined up
+for Ghidra-driven address resolution. Next interactive step: review +
+commit the bootstrap (working tree is staged, no commit made — waiting
+for sign-off).

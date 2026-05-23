@@ -31,10 +31,10 @@ import json
 import sys
 from pathlib import Path
 
-import frida_capture as fc
-
-
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+
+import frida_capture as fc  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -94,5 +94,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.path.insert(0, str(ROOT / "tools"))
     sys.exit(main())
