@@ -180,7 +180,15 @@ class CaptureConfig:
     turbo:            bool = False
     turbo_step_ms:    int  = 17
     silent_audio:     bool = False
+    force_windowed:   bool = False
     force_resolution: tuple[int, int] | None = None
+    # Engine accepts /nointro (skip Intro_*.bik / Trailer.bik playback via
+    # binkplay.exe) and /lowintro (play the shortest intro only). The
+    # harness always wants /nointro — Bink intros run in a separate process
+    # so our in-process hooks don't see them, they take ~12-20 s of wall
+    # time, and they hold a fullscreen window we can't hide. See strings
+    # output on Patrician3.exe.
+    exe_args: list[str] = field(default_factory=lambda: ["/nointro"])
 
 
 @dataclass
@@ -233,6 +241,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
                 f"[ready] base={p.get('base')} module={p.get('module')} "
                 f"frida={p.get('fridaVersion')} hide={p.get('hide_window')} "
                 f"turbo={p.get('turbo')} silent={p.get('silent_audio')} "
+                f"fwin={p.get('force_windowed')} "
                 f"force_in={p.get('force_input')} ({p.get('trace_entries')} entries)\n")
             return
         if kind == "sw_show":
@@ -314,9 +323,10 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
 
     win_exe = wslpath_w(cfg.exe)
     win_cwd = wslpath_w(cfg.cwd)
-    f_log.write(f"[spawn] {win_exe} (cwd {win_cwd})\n")
+    argv = [win_exe, *cfg.exe_args]
+    f_log.write(f"[spawn] {argv} (cwd {win_cwd})\n")
 
-    pid = device.spawn([win_exe], cwd=win_cwd)
+    pid = device.spawn(argv, cwd=win_cwd)
     session = device.attach(pid)
     script = session.create_script(AGENT_JS.read_text())
     script.on("message", on_message)
@@ -346,6 +356,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
         "turbo":          bool(cfg.turbo),
         "turbo_step_ms":  int(cfg.turbo_step_ms),
         "silent_audio":   bool(cfg.silent_audio),
+        "force_windowed": bool(cfg.force_windowed),
     }
     if cfg.force_resolution is not None:
         init_cfg["force_resolution"] = [int(cfg.force_resolution[0]),
@@ -396,6 +407,7 @@ def run_capture(scenario: "Any", run_dir: Path, *,
                 turbo: bool = False,
                 turbo_step_ms: int = 17,
                 silent_audio: bool = False,
+                force_windowed: bool = False,
                 force_resolution: tuple[int, int] | None = None) -> dict:
     cfg = CaptureConfig(
         capture_frames=list(getattr(scenario, "capture_frames", []) or []),
@@ -407,6 +419,7 @@ def run_capture(scenario: "Any", run_dir: Path, *,
         hide_window=hide_window,
         turbo=turbo, turbo_step_ms=turbo_step_ms,
         silent_audio=silent_audio,
+        force_windowed=force_windowed,
         force_resolution=force_resolution,
     )
     result = _run_capture_impl(cfg, run_dir)
@@ -457,6 +470,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--silent-audio", action="store_true",
                     help="(stub) clamp Miles master volume to inaudible "
                          "once the AIL_* surface is hooked")
+    ap.add_argument("--force-windowed", action="store_true",
+                    help="prevent desktop takeover via two layers: stub "
+                         "user32!ChangeDisplaySettings* and patch "
+                         "IDirect3D9::CreateDevice to force "
+                         "d3dpp.Windowed=TRUE. Lets a parallel DX harness "
+                         "on the same GPU keep its device")
     ap.add_argument("--force-resolution", default=None, metavar="WxH",
                     help="(stub) pin back-buffer size")
     args = ap.parse_args(argv)
@@ -485,6 +504,7 @@ def main(argv: list[str] | None = None) -> int:
         hide_window=args.hide_window,
         turbo=args.turbo, turbo_step_ms=args.turbo_step_ms,
         silent_audio=args.silent_audio,
+        force_windowed=args.force_windowed,
         force_resolution=fr_tuple,
     )
     args.run_dir.mkdir(parents=True, exist_ok=True)

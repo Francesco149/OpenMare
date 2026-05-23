@@ -394,3 +394,219 @@ blind would compound any breakage.
    findings doc.
 4. **`.nodes` extractor** — pure-data win using the p3modding spec
    (carried forward from last session).
+
+---
+
+## 2026-05-24 — First live harness boot: all three Phase A hooks validated
+
+The retail harness booted end-to-end against `Patrician3.exe` for the
+first time, with every Phase A hook (frame_counter, turbo, silent_audio)
+measurably working. Plus three operational findings that change the
+boot path going forward.
+
+**Three hooks confirmed live, with concrete numbers:**
+
+| Hook | Without | With | Verdict |
+|------|---------|------|---------|
+| `frame_counter` | `delta_ms=20–21` (50 FPS Sleep gate) | n/a | ✓ counter wired to `var_frame_counter` (`0x006dccec`), advances +2 per loop iteration (matches the two-bump invariant from `sgl-renderer.md`) |
+| `turbo` (`kernel32!Sleep` no-op) | n/a | `delta_ms=0–2`, ~1800 loop iters/sec | ✓ ~90× speedup vs the 50 FPS limiter |
+| `silent_audio` (Miles `AIL_set_*_volume@8` clamps) | menu BGM audible | menu BGM **inaudible** (user-confirmed) | ✓ 3/3 setters hooked, post-Miles-init audio is muted |
+
+ADDR table for `var_frame_counter`, `var_frame_delta_ms`, and
+`fn_frame_limiter` all proved correct on the first try; the
+runtime base is `0x00400000` (no ASLR — MSVC 6 PEs don't ship
+/DYNAMICBASE), so RVA == VA throughout.
+
+**Three operational findings that mattered more than the hook validations:**
+
+1. **`/nointro` command-line flag skips intro Bink playback entirely.**
+   `strings Patrician3.exe` revealed `/nointro` and `/lowintro` switches
+   and a `binkplay.exe` invocation (`CreateProcessA`/`ShellExecuteA` in
+   the imports — Bink intro plays in a **separate process**, which is
+   why our in-process `PeekMessage`/`frame_limiter` hooks emitted nothing
+   during the first ~12 s of every run). `tools/frida_capture.py` now
+   defaults `exe_args=["/nointro"]` and the harness reaches the first
+   `frame_tick` at **t=596 ms** (down from ~12 s). Bink files in the game
+   dir: `Intro_1.bik`, `Intro_2.bik`, `Intro_3.bik`, `Trailer.bik`.
+
+2. **WSL2 Hyper-V firewall blocks 127.0.0.1:27042 from WSL.** The
+   default `OPENMARE_FRIDA_REMOTE=127.0.0.1:27042` doesn't work under
+   Win11's per-vSwitch Hyper-V firewall (`DefaultInboundAction: Block`,
+   no allow rule for 27042). Mirrors openrecet's documented workaround:
+   use `cutestation.soy:27042` (the host's LAN hostname). Every command
+   in this session prefixed with `OPENMARE_FRIDA_REMOTE=cutestation.soy:27042`.
+   Permanent fix (deferred): export via direnv, or add a Hyper-V allow
+   rule for 27042, or switch to mirrored networking.
+
+3. **`ensure_frida_server()` auto-start is broken under WSL2 Hyper-V
+   firewall.** Its preflight `_tcp_open` (raw `socket.create_connection`)
+   gets blocked by the Hyper-V firewall even when `frida.get_device_manager`
+   connects fine — Frida's transport path differs from a plain TCP
+   socket. Symptom: auto-start always thinks the server is down, always
+   spawns a UAC prompt, always times out the 15 s startup wait. The
+   user starts `frida-server.exe` manually as a workaround.
+   Action item: replace `_tcp_open` with a real `frida.get_device_manager().add_remote_device(remote).enumerate_processes()` probe.
+
+**`hide_window` doesn't actually hide the window.** The first ShowWindow
+call (nCmdShow=5) was rewritten to SW_HIDE per agent log, but the user
+reported the engine's main window was still visible during a hidden
+run. The latch `g_show_window_handled` ignores all subsequent
+ShowWindow calls, and the engine likely re-shows via one of:
+`CreateWindowEx(WS_VISIBLE)` (the window starts visible — our hide
+hits afterward but a later ShowWindow re-shows), `SetWindowPos(SWP_SHOWWINDOW)`,
+`ShowWindowAsync`, or `WM_SHOWWINDOW` dispatched directly. To fix in
+the next session — needs a Stalker trace or a `WindowVisible` poll
+around the first frame_tick to confirm the actual show path.
+
+**`smoke-test.py` CLI lacks a `--remote` flag.** Worked around with
+`$OPENMARE_FRIDA_REMOTE`. Trivial follow-up to add (one argparse line +
+pass to `CaptureConfig`).
+
+**Runs landed under `runs/smoke/` (gitignored):**
+
+- `20260524-000421/` — first green smoke (`--hide-window`, 6 s); no
+  frame_tick events (intro video monopolised the run).
+- `hide-15s/` — re-run at 15 s, still no frame_tick (intro takes
+  ~12 s + we re-counted from process start, not main-loop entry).
+- `no-hide-8s/` — `--no-hide`, confirmed engine shows intro Bink full
+  screen via `binkplay.exe` subprocess.
+- `hide-mute-20s/` — first run that hit the engine's main loop;
+  validated frame_counter + silent_audio (3/3 hooks installed).
+- `full-combo-45s/` — added `--turbo`; counter 1→7979 in 4.4 s of
+  main-loop time. User confirmed menu BGM was silent.
+- `nointro-15s/` — `/nointro` patch in `frida_capture.py`: first
+  frame_tick at 596 ms, 16867 ticks in 15 s. The new baseline.
+
+**Tests green:** 5/5 in 90 ms (CPR suite unchanged).
+
+**Stop point** — clean `/clear` point before the next subsystem:
+
+- All Phase A live hooks validated against retail.
+- Boot path now short-circuits the 12 s intro via `/nointro`.
+- Two known issues (hide_window passthrough, ensure_frida_server probe)
+  documented with reproducible failure modes.
+
+**Next session** picks one of (in order of likely payoff):
+
+1. **Frame-capture v1** — wire `installEndOfFrameHook()` that pokes
+   `var_screenshot_trigger_1`/`_2` to `0xff` onEnter of `fn_end_of_frame`.
+   The engine itself dumps a BMP per frame to `<gamedir>/grabs/`. Cheap
+   (~10 LOC) and high-leverage: gives us golden-retail BMPs without
+   hooking DDraw.
+2. **Fix `hide_window`** — Stalker trace from `fn_init_instance`
+   forward to find every show-path; pick the right intercept (ShowWindow
+   on every call, or one of the alternatives). Required before
+   long-running scenarios that capture frames silently.
+3. **Fix `ensure_frida_server()` probe** — swap `_tcp_open` for a
+   `frida.get_device_manager().enumerate_devices()` ping. Restores
+   the auto-start path under Hyper-V firewall.
+4. **Smoke-test `--remote` flag** — trivial, pairs naturally with #3.
+
+---
+
+## 2026-05-24 — Turbo v2 + force-windowed live
+
+User-reported regression from the first live boot: turbo "validated"
+by 1800 iters/sec was useless in practice — UI animations still played
+at normal speed and Fraps still showed ~60 FPS, because the engine's
+animation logic reads wall-clock and the wrapper present hits DWM
+vsync. Plus a separate request: prevent the engine from taking the
+display, so the openrecet harness can run in parallel on the same GPU.
+
+Two landings, both user-confirmed live.
+
+**Turbo v2 — virtualised `winmm!timeGetTime`.** Side-by-side with the
+existing Sleep no-op (v1):
+
+- `installVirtualClockHook()` in `tools/frida/openmare-agent.js` seeds
+  a virtual clock from the real `timeGetTime()` at install, then uses
+  `Interceptor.attach` + `retval.replace()` on `winmm!timeGetTime` to
+  swap the return value for main-thread callers only (audio
+  threads keep wall-clock). Sidesteps the `Interceptor.replace`
+  recursion trap (calling `g_real_timeGetTime()` from inside a
+  replacement re-enters the replacement → infinite loop).
+- The `frame_limiter` interceptor gained an `onEnter`: captures the
+  engine's main thread ID on first call, then bumps
+  `g_virtual_now_ms += g_turbo_step_ms` per iteration. So each main
+  loop tick advances the engine's perceived time by `turbo_step_ms`
+  regardless of wall-clock elapsed.
+- Total impact: ~10 `timeGetTime` call sites in `Patrician3.exe`
+  (grep on the full decompile — zero `GetTickCount`/`QPC`/
+  `GetSystemTimeAsFileTime` callers, so this hook is sufficient).
+- User-confirmed: "now it runs as a borderless window and it is
+  indeed turbo".
+
+**Force-windowed — two-layer fix.** First-pass guess
+(`user32!ChangeDisplaySettings*` stubs) wasn't enough on its own —
+checked `vendor/original/ddraw.dll`'s import table, it imports
+`d3d9.dll!Direct3DCreate9` and only `EnumDisplaySettingsA` from
+user32. The retail install's `ddraw.dll` is a **DDraw → D3D9
+wrapper**, not Microsoft's DirectDraw. So the mode-change chokepoint
+is `IDirect3D9::CreateDevice` with `D3DPRESENT_PARAMETERS.Windowed =
+FALSE`, not GDI. New wrapper finding documented at
+`docs/findings/engine-quirks.md`.
+
+`installForceWindowedHooks()` lands both layers:
+
+- **L1 (defense)**: `Interceptor.replace` on
+  `user32!ChangeDisplaySettings{A,W,ExA,ExW}` returning
+  `DISP_CHANGE_SUCCESSFUL`. Belt-and-braces for engines that go
+  through GDI; not strictly needed by Patrician 3's current wrapper.
+- **L2 (actual fix)**: hook `d3d9!Direct3DCreate9` onLeave, read the
+  returned `IDirect3D9*`, walk its vtable to slot `0x40`
+  (`CreateDevice`), `Interceptor.attach` it onEnter, and overwrite
+  `d3dpp.Windowed` (offset `0x20`) → `TRUE` plus
+  `FullScreen_RefreshRateInHz` (offset `0x30`) → `0`. Includes a
+  `LoadLibrary{A,W}` fallback that arms the hook if `d3d9.dll` isn't
+  loaded at agent-attach time.
+
+**Driver wiring.** `tools/frida_capture.py` gained:
+
+- `CaptureConfig.force_windowed: bool`
+- `run_capture(force_windowed=False)` keyword
+- `--force-windowed` CLI flag
+- `force_windowed` in the `init` RPC payload
+- `fwin=…` field in the `[ready]` log line
+
+**Findings doc.** `docs/findings/engine-quirks.md` gained a new entry:
+*"`ddraw.dll` in the game install is a D3D9 wrapper"* — flags that
+RE of `vendor/original/ddraw.dll` should treat it as a separate
+subsystem (DDraw → D3D9 shim, ships its own `dxcfg.ini`, ~1.5 MB,
+NOT Microsoft's DDraw). Mode-change goes through D3D9, not GDI nor
+real DDraw.
+
+**Action items resolved in
+`docs/findings/winmain-and-bootstrap.md`:** the "turbo v2 deferred"
+note is gone; v2 is now the default behaviour when `--turbo` is
+passed.
+
+**Tests green:** 5/5 in 90 ms (CPR suite unchanged).
+
+**Stop point** — clean `/clear` point before the next subsystem:
+
+- Turbo is now actually useful (sim fast-forwards, not just loop spin).
+- Force-windowed lets the harness run cooperatively with openrecet.
+- Saved as project memory: `--force-windowed` should default on for
+  any test that might run in parallel.
+- Saved as feedback memory: validate behavioural hooks against
+  user-perceived behaviour, not just internal metrics (the turbo v1
+  lesson).
+
+**Next session** — agreed with user: **input trace recorder** first.
+Plan: hook `user32!DispatchMessageA` in the agent, emit every
+`WM_LBUTTONDOWN/UP / WM_RBUTTONDOWN/UP / WM_MOUSEMOVE / WM_KEYDOWN/UP`
+as `{kind:"input_event", frame, msg, wparam, lparam, t_ms}`. Driver
+writes lossless JSONL into `runs/<dir>/input.jsonl`; separate
+extractor filters down to "presses + mouse pos at press time" (the
+sparse trace I actually need to know where to click). Lossless trace
+kept in case drag paths are ever needed.
+
+Other queued items (carried forward):
+
+1. **Frame-capture v1** via screenshot trigger bytes (still cheapest
+   way to get golden-retail BMPs).
+2. **Fix `hide_window`** — engine re-shows after our SW_HIDE; Stalker
+   trace needed.
+3. **Fix `ensure_frida_server()` probe** — swap `_tcp_open` for a
+   real Frida-transport ping.
+4. **Smoke-test `--remote` flag**.

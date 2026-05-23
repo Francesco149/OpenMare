@@ -75,3 +75,42 @@ observes the mid-frame phase — corrected in the next session.
 
 > 📍 See `docs/findings/winmain-and-bootstrap.md` §"Open questions"
 > and `docs/findings/sgl-renderer.md` §"Notes".
+
+---
+
+## 4. `ddraw.dll` in the game install is a D3D9 wrapper, not real DDraw
+
+`vendor/original/ddraw.dll` (~1.5 MB) is NOT Microsoft's DirectDraw. It's a
+DirectDraw → Direct3D 9 wrapper that ships with the GOG release and shadows
+the system `ddraw.dll` (which would be loaded from `C:\Windows\System32\`
+if the wrapper weren't sitting next to the EXE in the DLL search path).
+The wrapper has its own config file `dxcfg.ini` (keys: `display`,
+`presentation`, `aspect`, `scaling`, `vsync`, `gamma`, `anisotropic`,
+`antialiasing`) and imports `d3d9.dll!Direct3DCreate9` for rendering plus
+`user32!EnumDisplaySettingsA` to query the desktop mode (read-only — it
+does **not** import `ChangeDisplaySettings*`).
+
+Practical consequences:
+
+- **Exclusive fullscreen goes through `IDirect3D9::CreateDevice`** with
+  `D3DPRESENT_PARAMETERS.Windowed = FALSE`, not through GDI mode change
+  or real DDraw. To force windowed mode from the harness, hook
+  `Direct3DCreate9` onLeave → walk the returned IDirect3D9 vtable to
+  slot `0x40` (CreateDevice) → intercept and overwrite `d3dpp.Windowed`
+  (offset `0x20`) to TRUE plus `FullScreen_RefreshRateInHz` (offset
+  `0x30`) to 0. Lives in `installForceWindowedHooks()` in
+  `tools/frida/openmare-agent.js`.
+- **The wrapper is a separate RE target** — to understand how the engine's
+  SGL renderer (`ddraw_Dll.dll`, see quirk #2) actually drives D3D9, we'd
+  need a Ghidra import of this wrapper too. It contains libpng/zlib/JPEG
+  + D3DX shader bytecode + IDirect3D9 surface management.
+- **The engine's `gl.cfg` `FullScreen` setting is largely irrelevant**
+  for the actual display mode — the wrapper makes the final call based
+  on the engine's D3D9 PresentParameters, which it builds from `dxcfg.ini`
+  and the engine's window size. The harness `--force-windowed` flag
+  intercepts at the right layer.
+
+> 📍 Implementation: `installForceWindowedHooks` in
+> `tools/frida/openmare-agent.js`. Verified live 2026-05-24 — engine
+> boots as a borderless window with no desktop takeover; openrecet's
+> DX8 harness on the same GPU keeps its device.

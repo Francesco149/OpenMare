@@ -142,8 +142,16 @@ let g_manual_frame_counter = 0;
 // gated. Implementation lands as the engine addresses do.
 let g_turbo_enabled        = false;
 let g_turbo_step_ms        = 17;
+// Virtual clock state. When turbo v2 is on, winmm!timeGetTime returns
+// g_virtual_now_ms (for the main thread only); g_virtual_now_ms is bumped
+// by g_turbo_step_ms on every frame_limiter entry. This is what makes the
+// engine's *simulation* run faster, not just the loop iteration rate —
+// see the v1 trade-off note above installTurboSleepHook().
 let g_virtual_now_ms       = 0;
+let g_clock_virtualised    = false;
+let g_main_thread_id       = -1;    // captured on first frame_limiter entry
 let g_silent_audio_enabled = false;
+let g_force_windowed       = false;
 let g_force_resolution_w   = 0;
 let g_force_resolution_h   = 0;
 let g_input_force_active   = false;
@@ -213,6 +221,22 @@ function installShowWindowHook() {
 
 function installFrameCounterHook() {
     Interceptor.attach(rva(ADDR.fn_frame_limiter), {
+        onEnter: function () {
+            // Capture the engine's main thread the first time we see it;
+            // the virtual-clock hook uses this to gate which threads get
+            // virtual vs real timeGetTime returns.
+            if (g_main_thread_id === -1) {
+                g_main_thread_id = Process.getCurrentThreadId();
+            }
+            // Turbo v2: each main-loop iteration advances the virtual
+            // clock by g_turbo_step_ms. The engine's frame_limiter is
+            // about to call timeGetTime() (line 11 of FUN_004bd180) and
+            // compute its frame delta from it — by the time that read
+            // happens, virtual time has already moved forward.
+            if (g_clock_virtualised) {
+                g_virtual_now_ms = (g_virtual_now_ms + g_turbo_step_ms) >>> 0;
+            }
+        },
         onLeave: function (retval) {
             // After the engine bumps its counter + Sleeps, we publish
             // the new value as our manual frame counter. This is the
@@ -231,21 +255,33 @@ function installFrameCounterHook() {
     log('frame counter hook installed @ ' + rva(ADDR.fn_frame_limiter));
 }
 
-// ─── turbo (Sleep no-op) ────────────────────────────────────────────────
-// First-pass turbo: hook kernel32!Sleep and replace it with a no-op
-// (well, a 0-ms yield to keep the OS scheduler happy). The engine's
-// frame_limiter at FUN_004bd180 is the *only* Sleep call site that
-// matters for the game loop (audio threads etc. have their own
-// timing); zeroing it out lets the loop spin as fast as the host can.
+// ─── turbo ──────────────────────────────────────────────────────────────
+// Two cooperating pieces:
 //
-// Trade-off vs. virtual-clock turbo (the openrecet pattern): the
-// engine's `timeGetTime()` reads still return wall-clock values, so
-// `DAT_006dccf4` (the per-frame delta) shrinks to ~0 ms and any
-// subsystem that integrates by that delta will run essentially in
-// zero-time — animations might freeze rather than speed up, fades
-// might never trigger. v2 (virtualised timeGetTime that ticks 20 ms
-// per frame_limiter entry) is the cleaner fix; see
-// docs/findings/winmain-and-bootstrap.md §"Action items".
+//   v1) kernel32!Sleep → no-op. The engine's frame_limiter at FUN_004bd180
+//       is the only Sleep call site that matters for the game loop; zeroing
+//       it out lets the loop spin as fast as the host CPU allows.
+//
+//   v2) winmm!timeGetTime → virtual clock, gated to the engine main thread.
+//       Bumped by g_turbo_step_ms on every frame_limiter entry. The 10
+//       timeGetTime call sites in Patrician3.exe (verified via grep on the
+//       full decompile) include the frame_limiter + DAT_006dccf0 base-time
+//       reads and a handful of animation timers; all see a clock that
+//       advances g_turbo_step_ms per main-loop iteration regardless of
+//       actual wall-clock elapsed time.
+//
+// Without v2, v1 alone makes the loop spin pointlessly: timeGetTime still
+// returns wall-clock, DAT_006dccf4 (frame delta) shrinks to ~0 ms, and
+// every wall-clock-driven animation either freezes or barely advances.
+// User-observed symptom (2026-05-24): Fraps still shows ~60 FPS (DWM
+// VSync on present) and in-game animations look normal-speed despite the
+// main loop spinning at ~900 iters/sec. With v2, the engine's perceived
+// time advances faster than wall-clock so simulation + animations
+// fast-forward; present rate stays at whatever the OS allows.
+//
+// Audio threads keep wall-clock (thread-gated) so Miles' internal scheduling
+// isn't disrupted. Combined with silent_audio, side-thread time consistency
+// is mostly cosmetic anyway.
 function installTurboSleepHook() {
     const k32 = Process.findModuleByName('kernel32.dll');
     if (!k32) { err('installTurbo', 'kernel32.dll not loaded'); return; }
@@ -262,7 +298,46 @@ function installTurboSleepHook() {
         'void',
         ['uint32'],
         'stdcall'));
-    log('turbo Sleep no-op installed (v1; v2 = virtualised timeGetTime is deferred)');
+    log('turbo v1: kernel32!Sleep no-op installed');
+}
+
+function installVirtualClockHook() {
+    const winmm = Process.findModuleByName('winmm.dll');
+    if (!winmm) {
+        err('installVirtualClock', 'winmm.dll not loaded');
+        return;
+    }
+    const tgt = winmm.findExportByName('timeGetTime');
+    if (!tgt) {
+        err('installVirtualClock', 'winmm!timeGetTime not found');
+        return;
+    }
+
+    // Seed virtual clock with current wall-clock before any virtualisation
+    // happens, so the engine's first var_base_time_ms read sees a sane
+    // baseline. (Using Interceptor.attach further down, not .replace —
+    // .replace would make this NativeFunction call recurse through our
+    // own handler.)
+    const realTGT = new NativeFunction(tgt, 'uint32', [], 'stdcall');
+    g_virtual_now_ms = realTGT() >>> 0;
+
+    // Use attach + retval.replace so the real timeGetTime still runs
+    // (cheap — it's a single QueryPerformanceCounter shim on modern
+    // Windows) and we only overwrite its return for main-thread callers
+    // once virtualisation is active. Side threads (audio mixer, Miles'
+    // callback thread, etc.) see the real return untouched.
+    Interceptor.attach(tgt, {
+        onLeave: function (retval) {
+            if (!g_clock_virtualised) return;
+            if (g_main_thread_id === -1) return;
+            if (Process.getCurrentThreadId() !== g_main_thread_id) return;
+            retval.replace(ptr(g_virtual_now_ms >>> 0));
+        },
+    });
+
+    g_clock_virtualised = true;
+    log('turbo v2: winmm!timeGetTime virtualised ' +
+        '(step=' + g_turbo_step_ms + ' ms/frame, main-thread-gated)');
 }
 
 // ─── silent audio (Miles per-stream/sample volume clamp) ───────────────
@@ -310,6 +385,155 @@ function installSilentAudioHooks() {
         hooked++;
     }
     log('silent_audio: ' + hooked + '/' + fns.length + ' Miles volume hooks installed');
+}
+
+// ─── force windowed (block desktop takeover) ───────────────────────────
+// Two-layer fix. The retail game install ships its own ddraw.dll (~1.5 MB)
+// that's actually a DirectDraw → D3D9 wrapper (verified: it imports
+// d3d9.dll!Direct3DCreate9 and user32!EnumDisplaySettingsA, but neither
+// ChangeDisplaySettings* nor any DDraw-real export). So the resolution /
+// exclusive-mode change actually happens through D3D9, not through GDI.
+//
+// Why it matters: openrecet's DX8 harness running in parallel on the same
+// GPU loses its device when an exclusive D3D9 device comes up. Either of
+// the two layers below should be enough on its own; we install both so
+// that any future wrapper change still gets caught.
+//
+//   Layer 1 — GDI: stub user32!ChangeDisplaySettings*A/W to return
+//             DISP_CHANGE_SUCCESSFUL. Defense for engines or wrappers
+//             that go through GDI (Patrician 3's current wrapper does
+//             not, but newer or alternate wrappers might).
+//
+//   Layer 2 — D3D9: hook d3d9!Direct3DCreate9, walk the returned
+//             IDirect3D9 vtable to find CreateDevice at offset 0x40,
+//             intercept it onEnter and force d3dpp.Windowed (offset
+//             0x20 in D3DPRESENT_PARAMETERS) to TRUE plus
+//             FullScreen_RefreshRateInHz (offset 0x30) to 0 — the
+//             two fields D3D9 requires for windowed mode. The
+//             back-buffer width/height in d3dpp are left alone; the
+//             wrapper picks them based on its dxcfg.ini.
+//
+// Trade-off: if some subsystem genuinely needs exclusive fullscreen
+// (vsync timing, gamma ramp), it'll be silently downgraded. For our
+// retail-mirror tests we never want exclusive mode anyway.
+function installForceWindowedHooks() {
+    // ── Layer 1: GDI ChangeDisplaySettings* ──
+    const u32 = Process.findModuleByName('user32.dll');
+    if (u32) {
+        const DISP_OK = 0;  // DISP_CHANGE_SUCCESSFUL
+        let stubbed = 0;
+        // ChangeDisplaySettingsA/W(LPDEVMODE, DWORD) → LONG
+        ['ChangeDisplaySettingsA', 'ChangeDisplaySettingsW'].forEach(function (name) {
+            const exp = u32.findExportByName(name);
+            if (!exp) return;
+            Interceptor.replace(exp, new NativeCallback(function (devmode, flags) {
+                send({kind: 'log',
+                      msg: 'force_windowed[L1]: blocked ' + name + ' flags=0x' + flags.toString(16)});
+                return DISP_OK;
+            }, 'int32', ['pointer', 'uint32'], 'stdcall'));
+            stubbed++;
+        });
+        // ChangeDisplaySettingsExA/W(LPCSTR, LPDEVMODE, HWND, DWORD, LPVOID) → LONG
+        ['ChangeDisplaySettingsExA', 'ChangeDisplaySettingsExW'].forEach(function (name) {
+            const exp = u32.findExportByName(name);
+            if (!exp) return;
+            Interceptor.replace(exp, new NativeCallback(function (devname, devmode, hwnd, flags, param) {
+                send({kind: 'log',
+                      msg: 'force_windowed[L1]: blocked ' + name + ' flags=0x' + flags.toString(16)});
+                return DISP_OK;
+            }, 'int32', ['pointer', 'pointer', 'pointer', 'uint32', 'pointer'], 'stdcall'));
+            stubbed++;
+        });
+        log('force_windowed[L1]: ' + stubbed + '/4 ChangeDisplaySettings* stubbed');
+    } else {
+        err('installForceWindowed[L1]', 'user32.dll not loaded');
+    }
+
+    // ── Layer 2: D3D9 IDirect3D9::CreateDevice ──
+    // Direct3DCreate9 might be in d3d9.dll already, or it might not load
+    // until the wrapper ddraw.dll's first call. Try now; if not loaded,
+    // fall back to a one-shot LoadLibrary*A/W hook that retries.
+    function patchCreateDeviceVtable() {
+        const d3d9 = Process.findModuleByName('d3d9.dll');
+        if (!d3d9) return false;
+        const dc9 = d3d9.findExportByName('Direct3DCreate9');
+        if (!dc9) {
+            err('installForceWindowed[L2]', 'd3d9!Direct3DCreate9 not exported');
+            return true;  // module is there but symbol missing — don't retry
+        }
+        let patched_vtable = false;
+        Interceptor.attach(dc9, {
+            onLeave: function (retval) {
+                if (patched_vtable) return;
+                if (retval.isNull()) return;
+                try {
+                    const iface  = retval;                // IDirect3D9*
+                    const vtable = iface.readPointer();    // IDirect3D9Vtbl*
+                    // IDirect3D9 vtable layout — CreateDevice at slot 0x10
+                    // (16th method, byte offset 0x40 on x86). See d3d9.h.
+                    const createDevice = vtable.add(0x40).readPointer();
+                    Interceptor.attach(createDevice, {
+                        onEnter: function (args) {
+                            // COM stdcall: args[0] = this, then
+                            // (Adapter, DeviceType, hFocusWindow,
+                            //  BehaviorFlags, pPresentationParameters,
+                            //  ppReturnedDeviceInterface). So d3dpp = args[5].
+                            const d3dpp = args[5];
+                            if (d3dpp.isNull()) return;
+                            // D3DPRESENT_PARAMETERS fields (x86 layout):
+                            //   +0x20 BOOL  Windowed
+                            //   +0x30 UINT  FullScreen_RefreshRateInHz
+                            const was = d3dpp.add(0x20).readU32();
+                            const refresh_was = d3dpp.add(0x30).readU32();
+                            d3dpp.add(0x20).writeS32(1);
+                            d3dpp.add(0x30).writeU32(0);
+                            send({kind: 'log',
+                                  msg: 'force_windowed[L2]: CreateDevice Windowed ' +
+                                       was + ' → 1, refresh ' + refresh_was + ' → 0'});
+                        },
+                    });
+                    patched_vtable = true;
+                    log('force_windowed[L2]: IDirect3D9::CreateDevice intercepted @ ' +
+                        createDevice);
+                } catch (e) {
+                    err('force_windowed[L2].onLeave', e.message);
+                }
+            },
+        });
+        log('force_windowed[L2]: Direct3DCreate9 hook armed (waiting for first call)');
+        return true;
+    }
+
+    if (!patchCreateDeviceVtable()) {
+        // d3d9.dll not loaded yet. Watch LoadLibraryA/W and arm the
+        // hook once the wrapper pulls d3d9.dll in.
+        const k32 = Process.findModuleByName('kernel32.dll');
+        if (!k32) {
+            err('installForceWindowed[L2]', 'kernel32.dll not loaded — cannot wait for d3d9');
+            return;
+        }
+        const arm = function (name, isWide) {
+            const exp = k32.findExportByName(name);
+            if (!exp) return;
+            Interceptor.attach(exp, {
+                onEnter: function (args) {
+                    this.lib = isWide ? args[0].readUtf16String() : args[0].readCString();
+                },
+                onLeave: function () {
+                    if (!this.lib) return;
+                    if (!/d3d9\.dll/i.test(this.lib)) return;
+                    if (patchCreateDeviceVtable()) {
+                        // patched — could detach this hook but it's
+                        // cheap enough to leave; subsequent calls just
+                        // see patched_vtable=true and bail out.
+                    }
+                },
+            });
+        };
+        arm('LoadLibraryA', false);
+        arm('LoadLibraryW', true);
+        log('force_windowed[L2]: d3d9.dll not loaded yet; armed LoadLibrary* watch');
+    }
 }
 
 // ─── message-pump counter ───────────────────────────────────────────────
@@ -401,6 +625,7 @@ rpc.exports = {
         g_turbo_enabled       = !!cfg.turbo;
         g_turbo_step_ms       = (cfg.turbo_step_ms | 0) || 17;
         g_silent_audio_enabled = !!cfg.silent_audio;
+        g_force_windowed      = !!cfg.force_windowed;
         g_input_force_active  = !!cfg.force_input;
         g_input_trace         = (cfg.input_trace || []).map(function (e) {
             return {frame: e.frame | 0, mask: (e.mask | e.buttons | 0) & 0xffff};
@@ -418,6 +643,7 @@ rpc.exports = {
               hide_window: g_hide_window,
               turbo: g_turbo_enabled,
               silent_audio: g_silent_audio_enabled,
+              force_windowed: g_force_windowed,
               force_input: g_input_force_active,
               trace_entries: g_input_trace.length,
               force_resolution: cfg.force_resolution || null});
@@ -437,12 +663,27 @@ rpc.exports = {
         catch (e) { err('installFrameCounterHook', e.message); }
 
         if (g_turbo_enabled) {
+            // Order matters: install the virtual clock BEFORE the Sleep
+            // no-op. The engine may call timeGetTime from other init
+            // paths; we want those to see virtual time from the first
+            // main-thread call onward. (No-op'd Sleep is order-insensitive.)
+            try { installVirtualClockHook(); }
+            catch (e) { err('installVirtualClockHook', e.message); }
             try { installTurboSleepHook(); }
             catch (e) { err('installTurboSleepHook', e.message); }
         }
         if (g_silent_audio_enabled) {
             try { installSilentAudioHooks(); }
             catch (e) { err('installSilentAudioHooks', e.message); }
+        }
+        if (g_force_windowed) {
+            // Install BEFORE the engine has had a chance to dispatch any
+            // mode-change call (Frida loads the agent at spawn time, well
+            // before InitInstance runs). The engine's gl.cfg parser and
+            // the wrapper ddraw.dll's init both run on the main thread
+            // some milliseconds after device.resume(pid).
+            try { installForceWindowedHooks(); }
+            catch (e) { err('installForceWindowedHooks', e.message); }
         }
         if (g_input_force_active) {
             log('force_input requested but input-poll address not yet ' +

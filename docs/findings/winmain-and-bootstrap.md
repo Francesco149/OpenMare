@@ -174,15 +174,26 @@ hook installers:
    engine still sees `timeGetTime` advance at wall-clock rate, but
    without the Sleep stalls the loop runs as fast as the host can.
    Trade-off: subsystems that compute deltas (animation, audio
-   timing) will see realistic deltas per call, but call rate goes up
-   ~50×, so per-frame physics will tick at ~50× speed.
+   timing) see ~0 ms per call, so wall-clock-driven animations barely
+   advance per iteration. Validated by tick-rate alone (~1800 iters/sec
+   in the first live run) but **observably useless on its own** — UI
+   animations still play at normal speed and the wrapper present
+   still hits DWM vsync at ~60 FPS. Kept as a building block for v2.
 
-2. **Turbo mode v2** (better, deferred) — `Interceptor.replace`
-   `winmm!timeGetTime` with a virtual clock that bumps by 20 ms per
-   call to `FUN_004bd180`. Engine sees a steady 50 FPS clock; loop
-   runs as fast as the host can; animations / fades stay consistent.
-   Pattern is identical to openrecet's `fn_clock_ms` / `fn_tick`
-   pair.
+2. **Turbo mode v2** (landed 2026-05-24) — `Interceptor.attach` on
+   `winmm!timeGetTime` with `retval.replace()` returning a virtual
+   clock that bumps by `g_turbo_step_ms` (default 17) per
+   `FUN_004bd180` onEnter. Main-thread-gated so audio threads keep
+   wall-clock. The two layers (Sleep no-op + virtualised clock)
+   compose: loop spins as fast as the host allows AND each iteration
+   advances the engine's perceived time by `turbo_step_ms`, so
+   wall-clock-driven animations fast-forward proportionally.
+   User-confirmed: in-game UI animations actually run faster.
+   Implementation: `installVirtualClockHook()` +
+   `installFrameCounterHook()` onEnter in
+   `tools/frida/openmare-agent.js`. Only 10 `timeGetTime` call sites
+   in the binary, zero `GetTickCount`/`QPC`/`GetSystemTimeAsFileTime`
+   — this hook covers the entire clock surface.
 
 3. **Silent audio v1** — hook `mss32!_AIL_set_stream_volume@8` and
    `mss32!_AIL_set_sample_volume@8` on every call; clamp the volume
