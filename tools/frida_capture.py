@@ -181,6 +181,7 @@ class CaptureConfig:
     turbo_step_ms:    int  = 17
     silent_audio:     bool = False
     force_windowed:   bool = False
+    record_input:     bool = False
     force_resolution: tuple[int, int] | None = None
     # Engine accepts /nointro (skip Intro_*.bik / Trailer.bik playback via
     # binkplay.exe) and /lowintro (play the shortest intro only). The
@@ -204,19 +205,22 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
     frames_dir.mkdir(parents=True, exist_ok=True)
     audio_jsonl  = run_dir / "audio.jsonl"
     trace_jsonl  = run_dir / "trace.jsonl"
+    input_jsonl  = run_dir / "input.jsonl"
     agent_log    = run_dir / "agent.log"
 
     f_audio = audio_jsonl.open("w", buffering=1)
     f_trace = trace_jsonl.open("w", buffering=1)
+    f_input = input_jsonl.open("w", buffering=1)
     f_log   = agent_log.open("w",   buffering=1)
 
     captured: list[int] = []
     last_mask: int | None = None
     last_engine_frame = -1
+    input_event_count = 0
     done = threading.Event()
 
     def on_message(message: dict[str, Any], data: bytes | None):
-        nonlocal last_mask, last_engine_frame
+        nonlocal last_mask, last_engine_frame, input_event_count
 
         if message.get("type") == "error":
             f_log.write(f"[frida-error] {message.get('description','')} "
@@ -242,6 +246,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
                 f"frida={p.get('fridaVersion')} hide={p.get('hide_window')} "
                 f"turbo={p.get('turbo')} silent={p.get('silent_audio')} "
                 f"fwin={p.get('force_windowed')} "
+                f"rec_in={p.get('record_input')} "
                 f"force_in={p.get('force_input')} ({p.get('trace_entries')} entries)\n")
             return
         if kind == "sw_show":
@@ -278,6 +283,29 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
                 "name":  p.get("name", ""),
                 "extra": p.get("extra", {}),
             }) + "\n")
+            return
+        if kind == "input_event":
+            # Lossless WM_* dump — every keyboard / mouse / wheel event the
+            # engine consumed via DispatchMessage*. The fields are written as
+            # JSON-friendly integers; the analyser (tools/analyze/input_summary.py)
+            # is responsible for any digesting (presses-only, mouse-at-press,
+            # coalesced moves, …).
+            f_input.write(json.dumps({
+                "seq":      int(p.get("seq", 0)),
+                "frame":    int(p.get("frame", -1)),
+                "t_ms":     int(p.get("t_ms", 0)),
+                "v_ms":     int(p.get("v_ms", 0)),
+                "api":      p.get("api", ""),
+                "hwnd":     int(p.get("hwnd", 0)),
+                "msg":      int(p.get("msg", 0)),
+                "msg_name": p.get("msg_name", ""),
+                "wparam":   int(p.get("wparam", 0)),
+                "lparam":   int(p.get("lparam", 0)),
+                "msg_time": int(p.get("msg_time", 0)),
+                "pt_x":     int(p.get("pt_x", 0)),
+                "pt_y":     int(p.get("pt_y", 0)),
+            }) + "\n")
+            input_event_count += 1
             return
         if kind == "input_state":
             frame = int(p["frame"])
@@ -357,6 +385,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
         "turbo_step_ms":  int(cfg.turbo_step_ms),
         "silent_audio":   bool(cfg.silent_audio),
         "force_windowed": bool(cfg.force_windowed),
+        "record_input":   bool(cfg.record_input),
     }
     if cfg.force_resolution is not None:
         init_cfg["force_resolution"] = [int(cfg.force_resolution[0]),
@@ -385,7 +414,9 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
         f_log.write(f"[shutdown] kill pid={pid}: {e}\n")
         exit_code = 1
 
-    f_audio.close(); f_trace.close(); f_log.close()
+    f_log.write(f"[input] recorded {input_event_count} WM_* events to "
+                f"{input_jsonl.name}\n")
+    f_audio.close(); f_trace.close(); f_input.close(); f_log.close()
 
     return CaptureResult(
         exit_code=exit_code,
@@ -408,6 +439,7 @@ def run_capture(scenario: "Any", run_dir: Path, *,
                 turbo_step_ms: int = 17,
                 silent_audio: bool = False,
                 force_windowed: bool = False,
+                record_input: bool = False,
                 force_resolution: tuple[int, int] | None = None) -> dict:
     cfg = CaptureConfig(
         capture_frames=list(getattr(scenario, "capture_frames", []) or []),
@@ -420,6 +452,7 @@ def run_capture(scenario: "Any", run_dir: Path, *,
         turbo=turbo, turbo_step_ms=turbo_step_ms,
         silent_audio=silent_audio,
         force_windowed=force_windowed,
+        record_input=record_input,
         force_resolution=force_resolution,
     )
     result = _run_capture_impl(cfg, run_dir)
@@ -476,6 +509,12 @@ def main(argv: list[str] | None = None) -> int:
                          "IDirect3D9::CreateDevice to force "
                          "d3dpp.Windowed=TRUE. Lets a parallel DX harness "
                          "on the same GPU keep its device")
+    ap.add_argument("--record-input", action="store_true",
+                    help="hook user32!DispatchMessage* and write every "
+                         "keyboard/mouse WM_* message the engine consumes "
+                         "to input.jsonl (lossless; pair with "
+                         "tools/analyze/input_summary.py to extract a "
+                         "sparse press+mouse-at-press trace for replay)")
     ap.add_argument("--force-resolution", default=None, metavar="WxH",
                     help="(stub) pin back-buffer size")
     args = ap.parse_args(argv)
@@ -505,6 +544,7 @@ def main(argv: list[str] | None = None) -> int:
         turbo=args.turbo, turbo_step_ms=args.turbo_step_ms,
         silent_audio=args.silent_audio,
         force_windowed=args.force_windowed,
+        record_input=args.record_input,
         force_resolution=fr_tuple,
     )
     args.run_dir.mkdir(parents=True, exist_ok=True)

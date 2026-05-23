@@ -28,6 +28,8 @@
 //   {kind:"sw_hide",  cmd}           // first ShowWindow rewritten to SW_HIDE
 //   {kind:"msg",      kind:"GetMessage"|"PeekMessage", count}  // periodic
 //   {kind:"frame",    frame, w, h, pitch, fmt, t_ms}  // + binary BGRA payload
+//   {kind:"input_event", frame, api, hwnd, msg, msg_name, wparam, lparam,
+//                        msg_time, pt_x, pt_y, t_ms, v_ms, seq}
 //
 // The agent stays defensive: a missing/unhooked subsystem logs `error`
 // but never aborts. The Python driver tolerates partial information.
@@ -158,6 +160,9 @@ let g_input_force_active   = false;
 let g_input_trace          = [];
 let g_input_trace_i        = 0;
 let g_input_last_forced    = 0;
+// Lossless input recording (DispatchMessage* WM_* events → JSONL via send()).
+let g_input_record_enabled = false;
+let g_input_event_count    = 0;
 
 // ─── helpers ────────────────────────────────────────────────────────────
 
@@ -536,6 +541,104 @@ function installForceWindowedHooks() {
     }
 }
 
+// ─── input trace recorder (DispatchMessage* WM_* → JSONL) ─────────────
+// Hook user32!DispatchMessage{A,W} onEnter, read the LPMSG arg, filter to
+// the keyboard + mouse WM_* codes we care about for scenario replay, and
+// emit one {kind:"input_event", ...} per message. The driver writes the
+// stream losslessly to runs/<dir>/input.jsonl; a separate analyser
+// (tools/analyze/input_summary.py) condenses that into the sparse
+// "press + mouse-at-press" trace that scenario files consume.
+//
+// Why DispatchMessage and not TranslateMessage / a low-level hook:
+//   * TranslateMessage only fires for keyboard messages, and only for
+//     those that produce a WM_CHAR — we'd miss every mouse event.
+//   * PeekMessage's onLeave can give us the same MSG, but it also fires
+//     for the "no message available" return — extra work to filter, and
+//     it's already used for the pump-counter heartbeat.
+//   * SetWindowsHookEx WH_MOUSE_LL / WH_KEYBOARD_LL run OUTSIDE the
+//     process boundary, catching system input the game may never see
+//     (different focused window, kernel-injected events, etc.).
+//   * DispatchMessage is the engine's own "I am about to consume this
+//     message" point — the exact stream we want to replay.
+//
+// MSG layout (x86, WinUser.h):
+//      +0  HWND   hwnd
+//      +4  UINT   message
+//      +8  WPARAM wParam
+//     +12  LPARAM lParam
+//     +16  DWORD  time
+//     +20  POINT  pt   (x:+20  y:+24, screen-relative at GetMessage time)
+//     +28  DWORD  lPrivate  (modern Windows only — we don't read it)
+
+const WM_RECORD_CODES = {
+    // Keyboard
+    0x0100: 'WM_KEYDOWN',    0x0101: 'WM_KEYUP',
+    0x0102: 'WM_CHAR',
+    0x0104: 'WM_SYSKEYDOWN', 0x0105: 'WM_SYSKEYUP',
+    0x0106: 'WM_SYSCHAR',
+    // Mouse
+    0x0200: 'WM_MOUSEMOVE',
+    0x0201: 'WM_LBUTTONDOWN', 0x0202: 'WM_LBUTTONUP', 0x0203: 'WM_LBUTTONDBLCLK',
+    0x0204: 'WM_RBUTTONDOWN', 0x0205: 'WM_RBUTTONUP', 0x0206: 'WM_RBUTTONDBLCLK',
+    0x0207: 'WM_MBUTTONDOWN', 0x0208: 'WM_MBUTTONUP', 0x0209: 'WM_MBUTTONDBLCLK',
+    0x020A: 'WM_MOUSEWHEEL',  0x020E: 'WM_MOUSEHWHEEL',
+};
+
+function installInputRecorderHooks() {
+    const u32 = Process.findModuleByName('user32.dll');
+    if (!u32) { err('installInputRecorder', 'user32.dll not loaded'); return; }
+
+    const attachOne = function (name) {
+        const exp = u32.findExportByName(name);
+        if (!exp) {
+            log('input_record: user32!' + name + ' not exported (skipping)');
+            return false;
+        }
+        Interceptor.attach(exp, {
+            onEnter: function (args) {
+                if (!g_input_record_enabled) return;
+                const msgPtr = args[0];
+                if (msgPtr.isNull()) return;
+                // Read message code first — cheapest filter, skips the
+                // ~90% of dispatched messages that are timer/paint/etc.
+                const message = msgPtr.add(4).readU32();
+                if (!WM_RECORD_CODES[message]) return;
+                try {
+                    const hwnd    = msgPtr.readU32();
+                    const wparam  = msgPtr.add(8).readU32();
+                    const lparam  = msgPtr.add(12).readU32();
+                    const mtime   = msgPtr.add(16).readU32();
+                    const ptx     = msgPtr.add(20).readS32();
+                    const pty     = msgPtr.add(24).readS32();
+                    g_input_event_count++;
+                    send({kind:     'input_event',
+                          frame:    frameNo(),
+                          api:      name,
+                          hwnd:     hwnd,
+                          msg:      message,
+                          msg_name: WM_RECORD_CODES[message],
+                          wparam:   wparam,
+                          lparam:   lparam,
+                          msg_time: mtime,
+                          pt_x:     ptx,
+                          pt_y:     pty,
+                          t_ms:     nowMs(),
+                          v_ms:     g_clock_virtualised ? (g_virtual_now_ms >>> 0) : 0,
+                          seq:      g_input_event_count});
+                } catch (e) {
+                    err('input_record.' + name, e.message);
+                }
+            },
+        });
+        log('input_record: ' + name + ' hooked');
+        return true;
+    };
+    let n = 0;
+    if (attachOne('DispatchMessageA')) n++;
+    if (attachOne('DispatchMessageW')) n++;
+    log('input_record: ' + n + '/2 DispatchMessage* hooks installed');
+}
+
 // ─── message-pump counter ───────────────────────────────────────────────
 // Phase A bootstrap: until we've identified the engine's per-frame
 // "rendered something" point (DDraw Flip / Blt-to-primary), use the
@@ -626,6 +729,7 @@ rpc.exports = {
         g_turbo_step_ms       = (cfg.turbo_step_ms | 0) || 17;
         g_silent_audio_enabled = !!cfg.silent_audio;
         g_force_windowed      = !!cfg.force_windowed;
+        g_input_record_enabled = !!cfg.record_input;
         g_input_force_active  = !!cfg.force_input;
         g_input_trace         = (cfg.input_trace || []).map(function (e) {
             return {frame: e.frame | 0, mask: (e.mask | e.buttons | 0) & 0xffff};
@@ -644,6 +748,7 @@ rpc.exports = {
               turbo: g_turbo_enabled,
               silent_audio: g_silent_audio_enabled,
               force_windowed: g_force_windowed,
+              record_input: g_input_record_enabled,
               force_input: g_input_force_active,
               trace_entries: g_input_trace.length,
               force_resolution: cfg.force_resolution || null});
@@ -684,6 +789,13 @@ rpc.exports = {
             // some milliseconds after device.resume(pid).
             try { installForceWindowedHooks(); }
             catch (e) { err('installForceWindowedHooks', e.message); }
+        }
+        if (g_input_record_enabled) {
+            // Install the recorder regardless of record state — the gate
+            // is the per-call g_input_record_enabled flag. (Cheap when
+            // disabled: the onEnter early-outs before reading the MSG.)
+            try { installInputRecorderHooks(); }
+            catch (e) { err('installInputRecorderHooks', e.message); }
         }
         if (g_input_force_active) {
             log('force_input requested but input-poll address not yet ' +
