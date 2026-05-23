@@ -16,14 +16,57 @@
 |      |               | • `vtable[0x68/4]` = `Run`                                       |
 |      |               | • `vtable[0x54/4]` = error path                                  |
 |      |               | • `vtable[0x50/4]`, `vtable[0x58/4]` = idle / cleanup            |
-|  4   | (vtable)      | `CYourApp::InitInstance` — TBD; not yet located. Sets up the main `CFrameWnd`, calls `DirectDrawCreate`, registers window classes, etc. |
+|  4   | `0x00463240`  | **`CYourApp::InitInstance`** (2589 B) — the engine's `this` is in ECX. Parses command line, loads `gl.cfg` + `game.ini`, brings up SGL renderer, creates main window, loads SGL assets + fonts. See §"InitInstance call chain" below. |
 |  5   | `0x004b70c0`  | **`main_loop_driver`** (16 B) — `do { ret = main_loop_body(); } while (ret == -1);` — sits inside `CWinApp::Run`. |
-|  6   | `0x004b8a40`  | **`main_loop_body`** (1023 B) — pump messages with `PeekMessageA`, dispatch them (unless input is blocked), call `FUN_004bd180` (frame limiter), render via vtable calls on the active scene object. |
+|  6   | `0x004b8a40`  | **`main_loop_body`** (1023 B) — pump messages with `PeekMessageA`, dispatch them (unless input is blocked), call `FUN_004bd180` (frame limiter), render through scene-object vtables. |
 |  7   | `0x004bd180`  | **`frame_limiter`** (116 B) — the 50 FPS Sleep gate (see below). |
+|  8   | `0x004b8ff0`  | **`end_of_frame`** (236 B) — bumps frame counter (2nd time per iteration), saves/restores SGL state, calls `sgl_SwapBuffer(2)`, runs the built-in screenshot dump if both trigger bytes are set. Detailed in `docs/findings/sgl-renderer.md`. |
 
 `AfxGetModuleState` is `FUN_00659981`; `AfxWinInit` is `FUN_0065aa8a`;
 `AfxWinTerm` is `FUN_0065ade9`. `AfxGetThread` is unrenamed in the
 decompile but Ghidra named it via FLIRT.
+
+## InitInstance call chain (FUN_00463240)
+
+The CWinApp `this` is in ECX (`__thiscall`). Each step is a hard gate
+— if it returns 0 the engine falls through to the `ExceptionList`
+unwinder and exits.
+
+| call                                | role                                                                |
+|-------------------------------------|---------------------------------------------------------------------|
+| `GetCommandLineA()` + arg parsing   | Reads our own command line; fills CWinApp fields at `+0xbf`, `+0xc0`, `+0xc1`, and the path buffer at `+0x308`. |
+| `FUN_00402de0()`                    | First init step (TBD)                                               |
+| `FUN_004028d0(0,0,0,0)`             | Second init step (TBD)                                              |
+| `FUN_00402940()`                    | Hardware gate — error string "Please run P2Setup.exe to test"       |
+| `FUN_00402960()`                    | Display-mode gate — error string "The resolution 800x600x16 couldn't…" |
+| `CreateDirectoryA(…)` ×2            | User data dirs                                                      |
+| `timeBeginPeriod(1)`                | Bump scheduler resolution to 1 ms                                   |
+| `FUN_004643a0()`                    | TBD                                                                 |
+| **`FUN_004bc010()`**                | Parse `gl.cfg` + `game.ini` → "Error loading SGL settings"          |
+| **`FUN_004bc680()`**                | Renderer init via `FUN_004bad00("ddraw_dll.dll")` → "Error initialising SGL" |
+| **`FUN_004c0a20(&DAT_006dcb70,…)`** | Register class + `CreateWindowEx` + `ShowCursor(0)` → "Error setting up the main window" |
+| `LoadIconA(hInst, 0x8e)` + `SendMessage(WM_SETICON)` | Apply app icon to main window                       |
+| (optional) `CreateProcessA` + `WaitForSingleObject` | Spawn `P3HardwareSettings.exe`-equivalent if command line lacks the resolution-tuple arg |
+| **`FUN_004bc880()`**                | Build `sgl2d` archive container (gameplay textures, fonts)          |
+| `FUN_004bb520()` ×1 (loop=`<1`)     | Allocate render target into `DAT_006dcd20[0]` (= `sgl_GetRectClipper`) |
+| **`FUN_004bccc0()`**                | Resize window + first render-target activation → "The resolution 800x600x16 couldn't…" |
+| `(**(this->vtbl[0xb8]))()`          | CWinApp virtual setup (TBD which method)                            |
+| `FUN_004bb780(…)`                   | First `sgl_SetActiveClipper`                                        |
+| Font loader loop                    | Read `scripts/fonts.ini`, then iterate `DAT_006dcd28` with 168-byte stride loading every font into `&DAT_006dcd28[N]`. Reaches `0x6dd118` (16 fonts). |
+| **`FUN_004b8940()`**                | "Error loading standard settings" — TBD content                     |
+| `FUN_00422fc0()`                    | Optional sub-init when `FUN_0064f7b9()` returns non-zero            |
+| `FUN_004bf110()`                    | Final init — returns 1 (success)                                    |
+
+Return value: 1 on success, 0 on any gate failure (with an `FUN_004649f0(error_string)` message box). The whole function is wrapped in MSVC 6 SEH (`local_4 = state`/`FUN_0064f253()` unwinder calls).
+
+The **big surprise** here is `FUN_004bad00`: it isn't `DirectDrawCreate`,
+it's a generic `LoadLibrary + GetProcAddress×180` resolver, and the
+DLL it loads (`ddraw_dll.dll` per `gl.cfg`) is **Ascaron's custom
+renderer DLL**, not Microsoft's `ddraw.dll`. The whole DirectDraw 7
+surface management, mode switching, Flip, Blt, Lock/Unlock path lives
+inside that DLL. See `docs/findings/sgl-renderer.md` for the SGL
+function-pointer table layout and the per-frame render path through
+the `FUN_004bbXXX` thunks.
 
 ## The frame limiter
 
@@ -55,7 +98,7 @@ Note even the fast path calls `Sleep(1)` — the engine never busy-waits.
 
 | VA            | type | role                                                       |
 |---------------|------|------------------------------------------------------------|
-| `0x006dccec`  | u32  | frame counter (bumped per call)                            |
+| `0x006dccec`  | u32  | frame counter (bumped here AND in `FUN_004b8ff0` — two ticks per main-loop iteration; see §"Open questions") |
 | `0x006dccf0`  | u32  | last frame's "elapsed since base" snapshot                 |
 | `0x006dccf4`  | u32  | delta of last frame (ms)                                   |
 | `0x006dccf8`  | u32  | accumulated elapsed ms across all frames                   |
@@ -161,14 +204,36 @@ hook installers:
 
 ## Open questions
 
-- **Where is `CYourApp::InitInstance`?** Step 4 above is the actual
-  "game starts here" point. Need to either find the CWinApp vtable
-  in `.data` and resolve its slot 0x84/4, or grep for unique
-  initialisation strings (DirectDraw create, config-file open,
-  archive open).
+- **~~Where is `CYourApp::InitInstance`?~~** RESOLVED — it's
+  `FUN_00463240` at `0x00463240`. Located by grepping the decompile
+  for `DirectDrawCreate` (zero hits, which itself was the clue),
+  then for `"ddraw"` (two hits both inside `FUN_004bc010`, the
+  `gl.cfg` parser), then walking back to its single caller. See the
+  new "InitInstance call chain" section above and
+  `docs/findings/sgl-renderer.md` for the renderer story.
+
+- **Dual frame-counter increment.** `DAT_006dccec` ticks at TWO
+  points per main loop iteration: at frame_limiter entry (mid-frame)
+  AND at `end_of_frame` entry (post-present). So the absolute frame
+  index is `DAT_006dccec / 2` and the phase (mid=0, post=1) is
+  `DAT_006dccec % 2`. The existing `installFrameCounterHook` in the
+  agent reads from frame_limiter, which means it observes the
+  mid-frame phase. Not wrong, but for "back buffer is on screen
+  *now*" semantics, hook `FUN_004b8ff0` onLeave instead. Open
+  question: is this *intentional* engine design (some subsystem
+  treats the phase bit as a 2-buffer index?) or is it a duplicate-
+  increment bug? Won't matter for our drop-in since we'll just
+  preserve the behaviour.
+
 - **What does `in_ECX` point at in `FUN_004b8a40`?** Some main game
   state class. Field `0x229` is the input-block gate; finding all
-  the other accessed offsets would map the class layout.
+  the other accessed offsets would map the class layout. (Probably
+  the same `this` that `CYourApp::InitInstance` runs against — a
+  `CFrameWnd` subclass, judging from the vtable slots called.)
+
 - **`DAT_006dcd20` is a 2-element array** of pointers used in the
-  render-target selection. What are the two render targets? Probably
-  primary and offscreen back buffer.
+  render-target selection. SGL renderer findings make this clearer:
+  `FUN_004bb520` (= `sgl_GetRectClipper`) is called once in the
+  setup loop and the result goes into slot 0. In windowed mode
+  `DAT_006dcd04` always wraps to 0, so only slot 0 is ever used.
+  Fullscreen behavior TBD; possibly a double-buffer scheme.

@@ -40,27 +40,68 @@ const MODULE_NAME = 'Patrician3.exe';
 const IMAGE_BASE  = ptr('0x00400000');
 
 // Address table. Resolved from Ghidra full auto-analysis (see
-// docs/findings/winmain-and-bootstrap.md for the diagnostic chain).
-// Convention: store the Ghidra VA (preferred-base form); rva() translates
-// to runtime addresses on attach.
+// docs/findings/winmain-and-bootstrap.md for the bootstrap chain and
+// docs/findings/sgl-renderer.md for the SGL renderer / frame-capture
+// path). Convention: store the Ghidra VA (preferred-base form); rva()
+// translates to runtime addresses on attach.
 const ADDR = {
-    // Bootstrap chain — entry → MFC AfxWinMain → main loop.
-    fn_winmain:           0x0064be10,  // FUN_0064be10 — thin Win32 → AfxWinMain trampoline
-    fn_afx_winmain:       0x00655732,  // FUN_00655732 — MFC AfxWinMain dispatcher
-    fn_main_loop_driver:  0x004b70c0,  // FUN_004b70c0 — do/while around main_loop_body
-    fn_main_loop_body:    0x004b8a40,  // FUN_004b8a40 — PeekMessage pump + dispatch + tick
-    fn_frame_limiter:     0x004bd180,  // FUN_004bd180 — Sleep(20-elapsed) gate
+    // Bootstrap chain — entry → MFC AfxWinMain → CYourApp::InitInstance
+    // → main loop.
+    fn_winmain:             0x0064be10,  // FUN_0064be10 — thin Win32 → AfxWinMain trampoline
+    fn_afx_winmain:         0x00655732,  // FUN_00655732 — MFC AfxWinMain dispatcher
+    fn_init_instance:       0x00463240,  // FUN_00463240 — CYourApp::InitInstance (2589 B)
+    fn_main_loop_driver:    0x004b70c0,  // FUN_004b70c0 — do/while around main_loop_body
+    fn_main_loop_body:      0x004b8a40,  // FUN_004b8a40 — PeekMessage pump + dispatch + render
+    fn_frame_limiter:       0x004bd180,  // FUN_004bd180 — Sleep(20-elapsed) gate
+    fn_end_of_frame:        0x004b8ff0,  // FUN_004b8ff0 — post-render: present + screenshot trigger
+
+    // InitInstance sub-chain (in call order). Each one is the gate
+    // immediately before the next; if any returns 0 the engine exits.
+    fn_sgl_load_dll:        0x004bad00,  // FUN_004bad00 — LoadLibrary(dll) + GetProcAddress×180
+    fn_sgl_load_config:     0x004bc010,  // FUN_004bc010 — parse gl.cfg + game.ini
+    fn_sgl_init:            0x004bc680,  // FUN_004bc680 — renderer init (calls fn_sgl_load_dll)
+    fn_create_main_window:  0x004c0a20,  // FUN_004c0a20 — register class + CreateWindowEx + ShowCursor(0)
+    fn_load_sgl_assets:     0x004bc880,  // FUN_004bc880 — arc_CreateContainerEx("sgl2d", 1) + load
+    fn_main_window_resize:  0x004bccc0,  // FUN_004bccc0 — SetWindowPos + render-target rebind
 
     // Miles audio init wrapper. Useful as an anchor for "audio is up"
     // — installing the silent-audio hook here would let us hook BEFORE
     // the engine plays anything, but the AIL_* imports are resolved at
     // DLL-load (LoadLibrary("mss32.dll")), so we can hook those at
     // module-attach time and don't need this anchor.
-    fn_audio_init:        0x00441e10,
+    fn_audio_init:          0x00441e10,
 
-    // Frame-limiter touch-globals (timing state). The engine's "what
-    // frame are we on" counter for our purposes is var_frame_counter.
-    var_frame_counter:    0x006dccec,  // u32 — bumped per frame_limiter call
+    // SGL renderer thunks — 6-byte `jmp [slot]` indirections through
+    // the 180-entry function-pointer table at sgl_table_base. The
+    // slot addresses below are the `_DAT_<slot>` values each thunk
+    // dereferences; the slot contents are populated at startup by
+    // fn_sgl_load_dll. See docs/findings/sgl-renderer.md.
+    fn_thunk_swap_buffer:   0x004bb460,  // FUN_004bb460 — jmp [sgl_slot_swap_buffer] — engine present
+    fn_thunk_grab_screen:   0x004bb550,  // FUN_004bb550 — jmp [sgl_slot_grab_screen] — built-in BMP dump
+    fn_thunk_set_clipper:   0x004bb780,  // FUN_004bb780 — jmp [sgl_slot_set_clipper]
+    fn_thunk_reset_clipper: 0x004bb740,  // FUN_004bb740 — jmp [sgl_slot_reset_clipper]
+    fn_thunk_finish_3d:     0x004bb440,  // FUN_004bb440 — jmp [sgl_slot_finish_3d]
+    fn_thunk_init_hw:       0x004bb570,  // FUN_004bb570 — jmp [sgl_slot_init_hw]
+
+    // SGL function-pointer table base + key slots. Dump the full table
+    // with `nix develop --command python3 tools/analyze/dump_sgl_table.py`.
+    sgl_table_base:         0x006bbc28,  // first name[0] in the 180×68B (name + out_ptr) table
+    sgl_slot_flip:          0x006da9ec,  // sgl_Flip — UNREFERENCED (engine never calls it)
+    sgl_slot_swap_buffer:   0x006da9e8,  // sgl_SwapBuffer — the actual present
+    sgl_slot_grab_screen:   0x006da9ac,  // sgl_GrabScreen — writes BMP to <gamedir>/grabs/
+    sgl_slot_offscreen_to_front: 0x006da958,  // sgl_OffscreenToFront — alt present path (TBD if called)
+    sgl_slot_reset_clipper: 0x006da938,
+    sgl_slot_set_clipper:   0x006da928,
+    sgl_slot_init_hw:       0x006da9a0,
+    sgl_slot_finish_3d:     0x006da9f0,
+    sgl_slot_shutdown:      0x006da884,  // sgl_ShotDown (sic) — renderer teardown
+
+    // Frame-limiter touch-globals (timing state). NOTE: var_frame_counter
+    // is bumped TWICE per main-loop iteration — once in fn_frame_limiter
+    // (mid-frame, pre-render) and once in fn_end_of_frame (post-present).
+    // For absolute frame index, divide by 2; for frame phase (mid vs end)
+    // take mod 2. See docs/findings/sgl-renderer.md.
+    var_frame_counter:    0x006dccec,  // u32 — bumped per limiter + per end_of_frame
     var_last_elapsed_ms:  0x006dccf0,  // u32 — ms-since-base last frame
     var_frame_delta_ms:   0x006dccf4,  // u32 — last frame's delta
     var_total_ms:         0x006dccf8,  // u32 — accumulated total ms
@@ -69,7 +110,13 @@ const ADDR = {
     // Other globals seen in the main loop body:
     var_shutdown_flag:    0x006da846,  // u8 — set to 1 on WM_QUIT
     var_windowed_mode:    0x006dcb94,  // u32 — windowed/fullscreen marker
-    var_render_target_ix: 0x006dcd04,  // u32 — index into 2-element render-target array
+    var_render_target_ix: 0x006dcd04,  // u32 — index into render-target array (always 0 windowed)
+
+    // Built-in screenshot trigger bytes. Both must be non-zero entering
+    // fn_end_of_frame for the engine to dump a BMP to <gamedir>/grabs/
+    // and reset both to 0. Per-frame capture = write 0xff to both onEnter.
+    var_screenshot_trigger_1: 0x006dcbd1,  // u8 — likely "screenshot key currently held" bit
+    var_screenshot_trigger_2: 0x006dcc13,  // u8 — likely "modifier currently held" bit
 };
 
 // ─── runtime state ──────────────────────────────────────────────────────

@@ -285,3 +285,112 @@ always pick up from cold by reading PROGRESS + the relevant findings doc.
 3. **DDraw frame capture** — find `IDirectDraw7::Flip` or `Blt` call
    site in `all.c`, add the hook so we can actually save golden BMPs.
 4. **`.nodes` extractor** — pure-data win using the p3modding spec.
+
+---
+
+## 2026-05-23 — InitInstance + SGL renderer mapped
+
+Walked the bootstrap chain forward from `AfxWinMain` to the engine's
+own initialisation code, and surprise-mapped a whole renderer
+architecture in the process. Full writeup in
+[`docs/findings/sgl-renderer.md`](findings/sgl-renderer.md); key
+landings here:
+
+**`CYourApp::InitInstance` resolved** = `FUN_00463240` @ `0x00463240`
+(2589 B). Located by grepping the decompile for `DirectDrawCreate`
+(0 hits — clue #1), then `ddraw` (2 hits both inside `FUN_004bc010`,
+the `gl.cfg` parser), then walking back through its single caller.
+The call chain is documented in
+[`docs/findings/winmain-and-bootstrap.md`](findings/winmain-and-bootstrap.md)
+§"InitInstance call chain":
+
+- `FUN_004bc010` @ `0x004bc010` — parses `gl.cfg` (`FullScreen`,
+  `ForceRedraw`, `UseFlip`) and `game.ini` (`SmpRate`, `SmpBits`,
+  `SmpChannels`, resolution, `ColDepth`)
+- `FUN_004bc680` @ `0x004bc680` — SGL renderer init
+- `FUN_004c0a20` @ `0x004c0a20` — main window creation
+- `FUN_004bc880` @ `0x004bc880` — `arc_CreateContainerEx("sgl2d", 1)`
+- `FUN_004bccc0` @ `0x004bccc0` — first window resize/render-target rebind
+- 16-font loader loop reading `scripts/fonts.ini`
+
+**The big architecture surprise:** `Patrician3.exe` does not statically
+import `ddraw.dll`. It runtime-resolves a file called `ddraw_dll.dll`
+(actual disk file: `ddraw_Dll.dll`, ~370 KB) which is **Ascaron's
+custom SGL renderer DLL**, not Microsoft's DDraw. The resolver
+(`FUN_004bad00` @ `0x004bad00`) is a generic `LoadLibrary +
+GetProcAddress×180` driver, with each `sgl_*` function pointer stored
+in a `.data` slot; thousands of 6-byte `jmp [_DAT_<slot>]` thunks in
+`.text` dispatch through it. All actual DirectDraw 7 + Direct3D 7
+calls (CreateSurface, Flip, Blt, Lock/Unlock, mode switching) live
+inside `ddraw_Dll.dll` — a separate Ghidra import is needed to RE
+that subsystem.
+
+**SGL function table dumped:** 180 entries at VA `0x006bbc28`
+(file offset `0x2bbc28`); format is `{u32 *out_ptr; char name[64];}`
+records, 68 B each. Walker landed as
+`tools/analyze/dump_sgl_table.py`. Key entries:
+
+- slot `0x006da9ec` = `sgl_Flip` — **unreferenced** (0 hits in the
+  decompile). The engine does not page-flip.
+- slot `0x006da9e8` = `sgl_SwapBuffer` — the actual present, called
+  via thunk `FUN_004bb460` from `FUN_004b8ff0` with arg 2.
+- slot `0x006da9ac` = `sgl_GrabScreen` — engine's built-in BMP
+  screenshot, called via thunk `FUN_004bb550` with args (2, 0)
+  to write into `<game-dir>/grabs/`.
+
+**`FUN_004b8ff0` @ `0x004b8ff0` = end-of-frame** (236 B). Bumps the
+frame counter, restores SGL state, calls the present, then runs a
+screenshot dump if both trigger bytes (`DAT_006dcbd1` and
+`DAT_006dcc13`) are set. This is the perfect frame-boundary hook
+target for the harness.
+
+**Free frame-capture path identified.** Hook `FUN_004b8ff0` onEnter,
+write `0xff` to both trigger bytes, and the engine itself dumps a
+BMP per frame — no need to hook DDraw or build our own BGRA
+extractor. To be wired in the next session after the live smoke
+test validates the existing hooks.
+
+**Dual frame-counter increment discovered.** `DAT_006dccec` ticks
+TWICE per main loop iteration — once in `FUN_004bd180`
+(frame_limiter, mid-frame) AND once in `FUN_004b8ff0` (end-of-frame,
+post-present). The existing `installFrameCounterHook` reads the
+mid-frame value; absolute frame index = `counter / 2`. Documented
+in `docs/findings/winmain-and-bootstrap.md` §"Open questions".
+
+**Agent ADDR table extended** with 20+ new entries: `fn_init_instance`,
+`fn_end_of_frame`, the InitInstance sub-chain (`fn_sgl_load_dll`,
+`fn_sgl_load_config`, `fn_sgl_init`, `fn_create_main_window`,
+`fn_load_sgl_assets`, `fn_main_window_resize`), the SGL thunks
+(`fn_thunk_swap_buffer`, `fn_thunk_grab_screen`, `fn_thunk_set_clipper`,
+`fn_thunk_reset_clipper`, `fn_thunk_finish_3d`, `fn_thunk_init_hw`),
+the SGL table base (`sgl_table_base`) and key slots, and the
+screenshot trigger bytes (`var_screenshot_trigger_1`,
+`var_screenshot_trigger_2`). **No new live hooks landed** — the
+existing 3 are still unvalidated against retail, and adding more
+blind would compound any breakage.
+
+**Tests green:** 5/5 in 90 ms (CPR suite unchanged).
+
+**Stop point** — natural place to `/clear` before the next subsystem:
+
+- InitInstance + SGL renderer architecture documented.
+- Agent has full address table for frame-capture wiring once live
+  boot succeeds.
+- All bootstrap-chain open questions from the prior session resolved.
+
+**Next session** picks one of:
+
+1. **First live harness boot** (highest leverage; still option 1 from
+   last session). Validates 3 existing hooks before we add more.
+   Needs: frida-server.exe up on Windows (UAC), `nix develop --command
+   python3 tools/smoke-test.py --hide-window`.
+2. **Frame-capture v1** — wire `installEndOfFrameHook()` that pokes
+   the screenshot trigger bytes; drives BMP output into
+   `runs/scenarios/<run>/golden-retail/`. Cheap (~10 LOC) but worth
+   doing after #1.
+3. **Separate Ghidra import of `ddraw_Dll.dll`** — to see the real
+   DDraw surface/mode/Flip calls inside the SGL renderer. Probably
+   smaller than Patrician3.exe; a single auto-analysis pass plus a
+   findings doc.
+4. **`.nodes` extractor** — pure-data win using the p3modding spec
+   (carried forward from last session).
