@@ -51,7 +51,22 @@ that dispatch to vtables.
 |-------------------|-------|--------------------|-----------------------------|--------------------------------------|
 | Screen            | 0x7c  | `PTR_FUN_050512b8` | `sgl_InitScreen`            | window + display mode binding        |
 | Clipper / RT      | 0x70  | `PTR_FUN_05050f64` | `sgl_GetRectClipper`        | render target with its own back buf  |
-| Back buffer       | 0x254 | `PTR_FUN_05050d70` | activate-screen ctor (FUN_050167c0) | offscreen surface; stored at Screen+0x6c |
+| Back buffer       | 0x254 | `PTR_FUN_05050d70` | activate-screen ctor (`FUN_050167c0`) | offscreen surface; stored at Screen+0x6c |
+| Primary (`DAT_05080b34`)  | ?     | `PTR_FUN_05050e78` | global init (FUN_0501c450) via `FUN_050162d0` | "primary" surface — index 0, alias for `sgl_SetRenderSource/Dest(0)` |
+| Secondary (`DAT_05080b38`)| 0x48  | `PTR_FUN_05050fc8` | global init (FUN_0501c450) via `FUN_0501bf30` | "secondary" surface — alias for indices `-1` and `-4`.  **Default `active_dest` after activate-screen.** |
+| Default screen (`DAT_05080b40`) | 0x7c | `PTR_FUN_05050e78` | global init (FUN_0501c450) via `FUN_05016790` | "default" screen sentinel used by `sgl_DestroyActiveScreen` |
+| Dispatch state (`DAT_0506e960`)| 0x40 | (none — plain class) | global init via `FUN_0501d720` | holds `active_source` (+0x20) and `active_dest` (+0x24) |
+
+**Crucial implication for the black-screen bug**:
+`sgl_InitScreen` → activate path calls `sgl_SetRenderSource(0)` +
+`sgl_SetRenderDest(-1)`, so right after init the dispatch state has
+`active_source = primary` and `active_dest = secondary`.  Every
+subsequent `sgl_FillSolidRect` / `sgl_ClearBuffer` / `sgl_Blt_RC`
+dispatches through `secondary`'s vtable, NOT back_buffer's.
+Secondary's vtable (`PTR_FUN_05050fc8`) has its own slot-24
+FillSolidRect (`FUN_05015330`), slot-25 ClearBuffer, etc. — they
+are *different* implementations from back_buffer's
+(`FUN_05021f30` / `FUN_05021e60`).
 
 Screen + Clipper sizes match retail's allocation pattern; the back
 buffer is the largest single allocation in the SGL surface graph.
