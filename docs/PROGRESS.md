@@ -59,20 +59,29 @@ FPS gate. The frame limiter port is doing the right thing.
 **Two WSL/Windows dev-loop gotchas pinned down** (the hard half of
 this session) — both documented because we'll forget them:
 
-1. **Windows caches the binary image by PE path across WSLInterop
-   launches.** Symptom: rebuild `build/openmare-debug.exe`, run it,
-   see *yesterday's* code output. Confirmed by overwriting
-   `build/openmare-debug.exe` with the contents of a totally
-   different test binary (different size, different md5) and still
-   getting the original output. Fix: copy to a fresh `/tmp/<unique>
-   .exe` before running, or use a different output name each build.
-   The dev-loop pattern below uses the copy-to-`/tmp` trick.
-2. **`timeout`-killed Windows .exes lose buffered stderr.** Symptom:
-   only 3 log lines surface when the .exe is killed with `timeout 3`,
-   even with explicit `fflush(stderr)` after every `fprintf`. Voluntary
-   exit recovers all output. Fix: every smoke test passes `--frames N`
-   so the process exits on its own; reserve unbounded runs for
-   interactive sessions where stdout/stderr is a real TTY.
+1. **`timeout`-killed Windows .exes orphan + lose buffered stderr.**
+   Symptom A: only the first ~3 log lines surface when the .exe is
+   killed with `timeout 3`, even with explicit `fflush(stderr)` after
+   every `fprintf`. Symptom B: subsequent rebuilds of the same path
+   appear to run "yesterday's code" — overwrite `build/openmare-debug
+   .exe` with a totally different binary (different size, different
+   md5), run it via `./build/openmare-debug.exe`, see the ORIGINAL
+   binary's output. Confirmed root cause: SIGKILL from `timeout`
+   kills the WSL bash launcher but leaves the Windows .exe alive as
+   an orphan; `tasklist.exe` showed leftover `test-openmare.exe` and
+   friends sticking around between runs. The orphans hold path/image
+   state in a way that masks the new on-disk content from fresh
+   CreateProcess calls. Fix: voluntary exit. Every smoke test passes
+   `--frames N` so the process terminates on its own; reserve
+   unbounded runs for interactive sessions you'll close manually.
+   Wasted ~45 minutes on this one chasing a wrong "Windows caches PE
+   image by path" theory before the user noticed the stray PIDs.
+2. **Bash sub-process CWD doesn't persist across the tool's bash
+   invocations** (the cosmetic version of the same problem). Each
+   `cd /mnt/c/... && exe` is a fresh sub-shell; the cwd resets to
+   `/opt/src/OpenMare` for the next call. Fix landed via auto-CD
+   in `WinMain` — `OPENMARE_GAME_DIR` is read from env regardless of
+   where the launcher is, so dev no longer needs to remember to cd.
 
 **Dev-loop recipe** (the working pattern):
 
