@@ -1919,24 +1919,26 @@ function installSglInitTrace() {
         return;
     }
     let armed = false;
-    const arm = function (name, isWide) {
+    // Fire on EVERY LoadLibrary* completion and just re-check the module
+    // list. Name-gating is the same trap ddraw_trace hit — under the
+    // drop-in, ddraw_Dll.dll is brought in via LoadLibraryA explicitly
+    // but the call's argument string read can miss (or arrive after the
+    // module is already mapped via static-dep recursion). Cheap re-poll
+    // is reliable; same pattern as installDdrawTrace.
+    const arm = function (name) {
         const exp = k32.findExportByName(name);
         if (!exp) return;
         Interceptor.attach(exp, {
-            onEnter: function (args) {
-                this.lib = isWide ? args[0].readUtf16String()
-                                  : args[0].readCString();
-            },
             onLeave: function () {
                 if (armed) return;
-                if (!this.lib) return;
-                if (!/ddraw_dll\.dll/i.test(this.lib)) return;
                 if (doAttach()) armed = true;
             },
         });
     };
-    arm('LoadLibraryA', false);
-    arm('LoadLibraryW', true);
+    arm('LoadLibraryA');
+    arm('LoadLibraryW');
+    arm('LoadLibraryExA');
+    arm('LoadLibraryExW');
     send({kind: 'sgl_init_trace_ready', mode: 'pending'});
     log('sgl_init_trace: ' + SGL_DLL_NAME + ' not loaded yet; armed ' +
         'LoadLibrary* watch');
