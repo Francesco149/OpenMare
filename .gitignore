@@ -3,6 +3,7 @@
 # screenshots derived from running the original. None of this is mine to ship.
 vendor/
 docs/decompiled/
+docs/decompiled-sgl/
 docs/findings/**/golden/
 tests/golden/**/*.png
 tests/golden/**/*.jpg
