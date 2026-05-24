@@ -42,7 +42,14 @@
 #include "dev_hooks.h"
 #include "glcfg.h"
 
-#define OPENMARE_CLASS  "OpenMareMain"
+/* Class name is generated at runtime in register_window_class() to
+ * mirror MFC's AfxRegisterWndClass output ("Afx:<hInst>:<style>:<cursor>
+ * :<brush>:<icon>") — retail's class is "Afx:400000:3:0:900011:0" on
+ * Win9x/2000. The brush handle changes per OS version so we don't
+ * hardcode the full string; we format it from the same inputs MFC uses
+ * (style=3, cursor=0, brush=WHITE_BRUSH, icon=0). See FUN_004c0a20
+ * decompile + winmain-and-bootstrap.md §"InitInstance call chain". */
+static char g_class_name[64];
 #define OPENMARE_TITLE  "Patrician III"
 
 /* Retail's mode-fail error string is "The resolution 800x600x16 couldn't…"
@@ -572,20 +579,62 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     }
 }
 
+/* Mirror of MFC's AfxRegisterWndClass naming: the class name encodes
+ * the four parameters that distinguish one CWnd class from another so
+ * a single MFC program can register multiple classes without manual
+ * name management.  Format from afxwin1.inl:
+ *
+ *   "Afx:<hInst:%x>:<style:%x>:<cursor:%x>:<brush:%x>:<icon:%x>"
+ *
+ * For retail Patrician3.exe with hInst=0x400000, style=3
+ * (CS_HREDRAW|CS_VREDRAW), cursor=0, brush=GetStockObject(WHITE_BRUSH),
+ * icon=0, this yields exactly "Afx:400000:3:0:900011:0" on Win9x/2000.
+ * On modern Windows the WHITE_BRUSH handle value differs so the brush
+ * field will be a different hex value — but the format and the four
+ * inputs are byte-identical to retail. */
+static void compose_afx_class_name(char *out, size_t out_sz,
+                                   HINSTANCE hInst, UINT style,
+                                   HCURSOR cursor, HBRUSH brush, HICON icon)
+{
+    snprintf(out, out_sz, "Afx:%x:%x:%x:%x:%x",
+             (unsigned)(uintptr_t)hInst,
+             style,
+             (unsigned)(uintptr_t)cursor,
+             (unsigned)(uintptr_t)brush,
+             (unsigned)(uintptr_t)icon);
+}
+
 static int register_window_class(void)
 {
+    /* CS_HREDRAW | CS_VREDRAW = 0x3 — retail's class style (matches
+     * the FUN_004c0a20 call to AfxRegisterWndClass(3, ...)).  The "no
+     * forced redraws" rationale we had before is wrong: retail uses
+     * these flags AND lives with DDraw windowed-mode blit timing.  The
+     * SGL DLL handles WM_PAINT correctly through its end-of-frame
+     * Blt_RC path; the only thing the class-style flags trigger is
+     * WM_PAINT on resize, which our SwapBuffer overdraws anyway.
+     *
+     * No CS_OWNDC — DDraw doesn't need a private DC and some DDraw
+     * paths get confused by it.
+     *
+     * hbrBackground = GetStockObject(WHITE_BRUSH) — retail picks the
+     * white brush via GetStockObject(4) and passes it to
+     * AfxRegisterWndClass.  We override WM_ERASEBKGND below so the
+     * brush is never actually painted; the assignment exists only so
+     * the class-name hash matches retail. */
+    HBRUSH white_brush = (HBRUSH)GetStockObject(WHITE_BRUSH);
+    UINT   class_style = CS_HREDRAW | CS_VREDRAW;
+    compose_afx_class_name(g_class_name, sizeof g_class_name,
+                           g_hInstance, class_style,
+                           /*cursor*/ NULL, white_brush, /*icon*/ NULL);
+
     WNDCLASSA wc = {0};
-    /* No CS_HREDRAW / CS_VREDRAW — those force full repaints on resize
-     * which fights with DDraw windowed-mode blit timing.  No CS_OWNDC —
-     * DDraw doesn't need a private DC and some DDraw paths get confused
-     * by it.  hbrBackground = NULL so the window manager never tries
-     * to GDI-paint over our DDraw content. */
-    wc.style         = 0;
+    wc.style         = class_style;
     wc.lpfnWndProc   = wndproc;
     wc.hInstance     = g_hInstance;
-    wc.hCursor       = LoadCursor(NULL, IDC_ARROW);
-    wc.hbrBackground = NULL;
-    wc.lpszClassName = OPENMARE_CLASS;
+    wc.hCursor       = NULL;          /* retail passes 0 — engine manages cursor itself */
+    wc.hbrBackground = white_brush;
+    wc.lpszClassName = g_class_name;
     return RegisterClassA(&wc) != 0;
 }
 
@@ -605,13 +654,21 @@ static int create_main_window(void)
 
     g_hwnd = CreateWindowExA(
         0,
-        OPENMARE_CLASS,
+        g_class_name,
         OPENMARE_TITLE,
         WS_CAPTION | WS_SYSMENU,
         (sw - w) / 2, (sh - h) / 2,
         w, h,
         NULL, NULL, g_hInstance, NULL);
-    return g_hwnd != NULL;
+    if (!g_hwnd) return 0;
+
+    /* Retail's FUN_004c0a20 calls ShowCursor(0) immediately after
+     * CreateWindowEx — the game uses an in-engine sprite cursor (the
+     * SGL DLL renders one), not the OS pointer.  Calling this once
+     * per process is sufficient (ShowCursor maintains a refcount;
+     * negative-on-balance hides). */
+    ShowCursor(FALSE);
+    return 1;
 }
 
 /* Translate a possibly-WSL-style path (/mnt/X/...) into a Windows-style
