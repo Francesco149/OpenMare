@@ -104,19 +104,35 @@ lines flush.
 - Dev loop is debuggable again after the WSL gotchas.
 - Skeleton + SGL committed.
 
-**Next session** picks one of (in order of likely payoff):
+**Next session** — first, defensive dev-loop measures (decided at the
+end of this session, after the orphan-.exe wreck above):
 
-1. **`gl.cfg` + `game.ini` parser** — port of `FUN_004bc010`. Pure
+1. **Always run smoke tests with a timeout** (openrecet pattern —
+   `tools/smoke-test.py` there sets a hard ceiling). Belt-and-braces
+   on top of `--frames N`: even if the engine path hangs before the
+   frame counter starts ticking, the test still terminates.
+2. **Reliable scoped kill** — a way to terminate openmare.exe
+   *without* SIGKILL-ing the WSL bash and orphaning the Windows
+   process. Likely shape: a custom `WM_USER+N` "quit" message posted
+   to the engine's HWND by a helper tool. The engine's wndproc
+   handles it → `PostQuitMessage(0)` → clean exit, no orphan, full
+   stderr flush. Plays nice with `--frames N`: that gates time-
+   bounded runs; this gates "shutdown now, on demand". Lets the
+   harness drive end-of-run cleanup the same way openrecet does.
+
+Then the actual subsystem work:
+
+3. **`gl.cfg` + `game.ini` parser** — port of `FUN_004bc010`. Pure
    text-config; replaces our hardcoded `"ddraw_dll.dll"` with the
    gl.cfg-driven renderer-DLL name. Small isolated commit.
-2. **`sgl_InitHardware` call** — figure out the signature (HWND +
+4. **`sgl_InitHardware` call** — figure out the signature (HWND +
    resolution + ?) and invoke it. Once that returns OK we can do
    `sgl_FillSolidRect` + `sgl_SwapBuffer(2)` per frame and actually
    *see* pixels coming out of our binary. The next big visual unlock.
-3. **Match the window class + title to retail** via Frida hook on
+5. **Match the window class + title to retail** via Frida hook on
    `RegisterClassA` against the live retail process.
-4. **Helper script `tools/run-openmare.sh`** that wraps the dev-loop
-   recipe above into a one-shot command.
+6. **Helper script `tools/run-openmare.sh`** that wraps the dev-loop
+   recipe (cp to /tmp + --frames + (eventual) scoped-kill helper).
 
 ---
 
