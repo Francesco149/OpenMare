@@ -7,6 +7,114 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-05-24 — Black-screen hypotheses falsified; scope shift to RE ddraw_Dll.dll
+
+Short session, no commits to src/ logic.  Three diagnostic A/Bs in a
+row, each falsifying a carry-forward hypothesis from yesterday's
+"Eyeball-the-window session" entry.  Endgame: the user approved a
+scope shift — instead of more Frida-side hypothesis-testing, fully
+reverse-engineer `ddraw_Dll.dll` (the SGL renderer) and recreate it in
+`src/` as we go.
+
+### Hypothesis #2 (coord-space mismatch) — FALSIFIED
+
+Changed the placeholder's first `sgl_FillSolidRect(0, 0, 800, 600)`
+to `sgl_FillSolidRect(-10000, -10000, 20000, 20000)` — covers any
+plausible coordinate system (pixel, NDC, UV, SetZoomFactor-scaled).
+Rebuilt, ran with `--keep-window-style --force-windowed --grab-frame
+30`.  Result: `runs/blackscreen-diag/eyeball-extreme-coord/frames/
+frame_30.bmp` is **800x600 all-zero pixels**.  An extreme rect that
+should cover *anything* still produces a black grab — coords aren't
+the issue.
+
+### A/B: does sgl_FillSolidRect contribute to the d3d9 trace? — NO
+
+Commented out the FillSolidRect calls entirely (`runs/blackscreen-
+diag/eyeball-no-fill`), kept the Begin3D/Finish3D bracket + the
+Set2dClippingMode bracket.  Compared d3d9 method counts to the
+extreme-coord run:
+
+| method               | extreme-coord (182 frames) | no-fill (184 frames) | retail (925 frames) |
+|----------------------|----------------------------|----------------------|---------------------|
+| Clear                | 183                        | 185                  | 926                 |
+| BeginScene           | 182                        | 184                  | 925                 |
+| UpdateSurface        | 182                        | 184                  | 925                 |
+| StretchRect          | 182                        | 184                  | 925                 |
+| SetTexture           | 736 (= 4/frame)            | 744 (= 4/frame)      | 3708 (= 4/frame)    |
+| DrawPrimitiveUP      | 182                        | 184                  | 925                 |
+| EndScene             | 182                        | 184                  | 925                 |
+| TestCooperativeLevel | 367                        | 369                  | 1851                |
+
+**Per-frame totals are identical** across drop-in (with fills, without
+fills) AND retail (which has 925 frames of actual UI rendering).  So
+the 1×DrawPrimitiveUP + 4×SetTexture + 1×UpdateSurface + 1×StretchRect
+per frame is **NOT user-content draws** — it's the SGL DLL's own
+offscreen→swap-chain compositor, one quad/frame regardless of what
+the engine asked the SGL DLL to draw.  Our `sgl_FillSolidRect` calls
+either reach the DLL and produce no d3d9 output, or never get there
+at all.
+
+### `sgl_ClearBuffer(2, 0xFFFF00FF, 1.0)` — also produces all-black
+
+Most informative test of the session.  Even setting the clear color
+to bright magenta produced an all-black grab
+(`runs/blackscreen-diag/clearbuf-magenta/frame_30.bmp`).  User
+confirmed the visible window stayed black throughout.
+
+This is the deciding signal: `sgl_ClearBuffer`'s color arg is being
+ignored OR `sgl_ClearBuffer` affects a surface that isn't what
+`sgl_GrabScreen` reads (and that the SGL DLL composites).  Both
+options point at the same root cause: **our SGL render target is
+mis-configured at init**.  Continuing to debug from the
+`Patrician3.exe`-side guess-and-grab will keep producing one signal
+per session.
+
+### Decision: fully RE `ddraw_Dll.dll` (SGL renderer) before more port work
+
+User answered "ddraw_Dll.dll (SGL renderer)" to the strategic
+question and added: "we will try to recreate the wrapper as we RE
+it, test it and tweak things that don't fit our purposes".  So Phase
+5 work starts now, not after the harness milestone.
+
+Steps landing this commit:
+
+- **`tools/ghidra-headless-sgl.sh`** — sister script to
+  `ghidra-headless.sh`, decompiles `vendor/original/ddraw_Dll.dll`
+  (540 KB) into `docs/decompiled-sgl/` (gitignored), project name
+  `openmare-sgl` to keep the existing Patrician3 project isolated.
+- **`.gitignore`** — adds `docs/decompiled-sgl/`.
+
+Carry-forwards:
+
+1. **Survey the decompile**: locate `sgl_FillSolidRect`,
+   `sgl_ClearBuffer`, `sgl_GetRectClipper`, `sgl_InitScreen`,
+   `sgl_SwapBuffer`, `sgl_Blt_RC`, `sgl_Set2dClippingMode`.  Map each
+   to its decompiled body + the .data globals it reads/writes.  New
+   doc: `docs/findings/ddraw-dll.md`.
+2. **Reconstruct the state machine**: which init calls bind a
+   surface to which slot?  Which clipping-mode values mean what?
+   What does `SetRenderDest(-1)` / `SetRenderDest(-3)` decode to?
+3. **Recreate incrementally**: stand up a minimal SGL replacement
+   in `src/sgl_impl/` (real D3D9 or DDraw7, TBD per what the RE
+   reveals).  Test by booting Patrician3.exe with `gl.cfg`
+   pointing to our `openmare_sgl.dll` instead of `ddraw_dll.dll`.
+4. **Fix the drop-in's black screen** as a free byproduct: once we
+   understand the state machine, the missing init call(s) will be
+   obvious.
+
+### Drop-in command (unchanged) — for the next session that wants a
+### live eyeball
+
+    nix develop -c python3 tools/frida_capture.py \
+      --remote cutestation.soy:27042 \
+      --exe build/openmare-debug.exe \
+      --run-dir runs/blackscreen-diag/eyeball-NN \
+      --duration-ms 15000 \
+      --keep-window-style --force-windowed \
+      --exe-args --frames 60000 --grab-frame 30
+
+---
+
 ## 2026-05-24 — Eyeball-the-window session: real titled window, still black
 
 Long session, six commits.  Two clear wins, one cleanly-bounded open

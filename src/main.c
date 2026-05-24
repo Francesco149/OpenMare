@@ -523,7 +523,16 @@ static void main_loop_body(void)
          *   sgl_FillSolidRect(x, y, w, h);  // FUN_004bb430 → slot 0x006da9f4
          * Color encoding is ARGB (0xAARRGGBB) — retail passes 0xb4000000
          * (translucent black overlay) and 0xffffffff (opaque white) at
-         * nearby call sites, consistent with this layout. */
+         * nearby call sites, consistent with this layout.
+         *
+         * 2026-05-24 follow-up: this scene currently produces an all-
+         * black grab.  Diagnostic A/B established that the d3d9 per-
+         * frame trace (1×DrawPrimitiveUP/frame) is independent of these
+         * calls — DPUP comes from the SGL DLL's offscreen→swapchain
+         * composite, not user draws.  AND a sgl_ClearBuffer(2, 0xFFFF00FF,
+         * 1.0) test produced the same all-black grab, meaning the
+         * surface we're writing to isn't the one being composited.
+         * Resolution path: full RE of ddraw_Dll.dll, see PROGRESS. */
         ((sgl_SetConstantColor_fn)sgl_SetConstantColor)(0xFFFF00FF);  /* magenta */
         ((sgl_FillSolidRect_fn)   sgl_FillSolidRect)   (  0,   0, 800, 600);
         ((sgl_SetConstantColor_fn)sgl_SetConstantColor)(0xFFFFFF00);  /* yellow */
