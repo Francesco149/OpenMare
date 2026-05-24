@@ -7,6 +7,190 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-05-24 — Eyeball-the-window session: real titled window, still black
+
+Long session, six commits.  Two clear wins, one cleanly-bounded open
+problem, two side-quests that paid off.
+
+### Wins
+
+**`sgl_Set2dClippingMode` pre-pump call landed** (commit `13cb74f`).
+Retail's `main_loop_body` calls `sgl_Set2dClippingMode(uVar7)` between
+`sgl_SetActiveClipper` and the message pump (`uVar7` = 1 in
+fullscreen, 2 in windowed).  We were skipping it.  Adding the call
+turned the drop-in's per-frame wrapper trace from "BeginScene + Clear
++ EndScene, zero actual draws" into the full retail-shape pattern:
+1×`UpdateSurface` + 1×`StretchRect` + 4×`SetTexture` + 1×`DrawPrimitiveUP`
++ 1×`Clear` + 1×`BeginScene` + 1×`EndScene` + 2×`TestCooperativeLevel`
+per frame.  User-confirmed: fullscreen now flashes the test scene
+briefly before going black instead of being pure black from the start.
+Findings doc updated (`docs/findings/sgl-renderer.md` §"Per-frame
+render path" + new §"Wrapper per-frame d3d9 signature" table).
+
+**`tests/Makefile` — host gcc + ASan + UBSan runner** (commit
+`938454a`).  openrecet-style.  The src/glcfg.c + tests/test_glcfg.c
+files are Win32-heavy, so the runner ships `tests/host_inc/{windows,
+direct}.h` + `tests/host_compat.c` with a narrow Win32 shim
+(types + macros + `GetCurrentDirectoryA` / `GetPrivateProfile{Int,
+String}A` / `GetTempPathA` / `GetCurrentProcessId` / `_stricmp` /
+`_mkdir`/`_chdir`/`_rmdir`).  The INI parser is a small one — case-
+insensitive section/key match, trimming, `;`/`#` comments — enough
+for glcfg's reads.  `tests/host_inc/` goes on the include path BEFORE
+mingw sees the source, so production code is untouched and the mingw
+test path (pytest tests/test_glcfg.py) still works.  Drop-in command:
+
+    nix develop -c make -C tests run
+
+32/32 pass under ASan + UBSan, zero leaks, zero UB.
+
+### Open problem: 800×600 titled window stays all-black
+
+User-visible state after the session's commits (with the test command
+`--keep-window-style --force-windowed --exe-args --frames 60000
+--grab-frame 0`): a real 800×600 titled window appears.  Contents are
+all-black.  Mouse cursor over the window disappears (= our drop-in's
+`ShowCursor(FALSE)` is working, but also means the wrapper hasn't
+re-set the cursor).  Window starts MINIMISED + flashes in the taskbar
+on launch — the user has to alt-tab to it.
+
+The d3d9-trace confirms the wrapper IS rendering: 44 fps of the full
+retail-shape per-frame pattern (UpdateSurface + StretchRect + 4×
+SetTexture + DrawPrimitiveUP).  Yet the visible window stays black.
+Three concrete hypotheses to test next session, in order of cheapness:
+
+1. **`sgl_FillSolidRect` silently no-ops** — retail's UI draw funcs
+   like `FUN_0040cda0` (lines 60 + 115) save the 2D clip mode and set
+   MODE 3 around each draw.  We tried adding that bracket
+   (`if (sgl_Set2dClippingMode) saved = sgl_Set2dClippingMode(3);
+   ...draws...; sgl_Set2dClippingMode(saved);`) — kept the bracket for
+   fidelity, BUT it alone wasn't enough.  Possible follow-up: hook
+   the SGL DLL's `sgl_FillSolidRect` export by name and log every call
+   so we know whether our calls actually reach it.  Then trace what
+   it produces internally (DDraw `Lock`/`Unlock`/`Blt` on which
+   surface?).
+2. **Coordinate-space mismatch** — `sgl_SetZoomFactor(400, 400, 1.0)`
+   suggests there's a logical coord space.  `sgl_FillSolidRect(0,0,
+   800,600)` might map to a fraction or multiple of the actual surface
+   coordinates.  Test: draw `sgl_FillSolidRect(-10000, -10000, 20000,
+   20000)` to cover any reasonable surface size.  If still black,
+   coords aren't the issue.
+3. **Render-target / surface mismatch** — `sgl_GetRectClipper()` gives
+   us ONE render target; we draw to it.  `sgl_SwapBuffer(2)` presents.
+   The end-of-frame `sgl_SetRenderSource(-1)` + `sgl_SetRenderDest(-3)`
+   + `sgl_Blt_RC(0)` save/restore is supposed to composite.  We may
+   be drawing to the wrong target (e.g. the off-screen back buffer
+   that never gets flipped to front).  Test: hook `sgl_SwapBuffer`
+   + `sgl_Blt_RC` to see what they actually do under the hood.
+
+### Side-quest #1: d3d9-trace force-load self-call
+
+The original d3d9-trace hook armed on `kernel32!LoadLibrary*` onLeave
+to find `Direct3DCreate9`.  The drop-in's wrapper pulls d3d9.dll via
+a bypass loader (delay-load helper or `LdrLoadDll`), so our
+LoadLibrary watch always missed the first `Direct3DCreate9` call (the
+proof: `D3DProxyWindow` — created by Direct3DCreate9 — appears in
+the CreateWindowExA track BEFORE our hook arms).  Fix (commit
+`8eed24c`): at agent init, `Module.load('d3d9.dll')` then call
+`Direct3DCreate9` ourselves to obtain an `IDirect3D9`, read its
+vtable (process-global), patch `CreateDevice` statically.  The
+wrapper's later `IDirect3D9` shares the vtable, so its `CreateDevice`
+call hits our hook regardless of which loader pulled it in.  Released
+our extra reference via the IUnknown::Release slot.  The same self-
+call approach got applied to `--force-windowed`'s L2 hook in a
+later commit, so `--force-windowed` actually intercepts CreateDevice
+on the drop-in now (it was a no-op before).
+
+### Side-quest #2: 14-method d3d9 + OutputDebugString capture
+
+While we had the patch out, the d3d9 vtable patch grew from 2 slots
+(Present, EndScene) to 14 (TestCooperativeLevel, Reset, Present,
+UpdateSurface, StretchRect, ColorFill, BeginScene, EndScene, Clear,
+SetTexture, DrawPrimitive, DrawIndexedPrimitive, DrawPrimitiveUP,
+DrawIndexedPrimitiveUP).  That's the signal that nailed the "no draws
+inside the BeginScene/EndScene bracket" diagnosis above.
+
+`installOutputDebugStringCapture` hooks `kernel32!OutputDebugString
+{A,W}` and routes captured strings into agent.log with the `[odbg]`
+prefix.  The drop-in's `log_line()` goes through stderr +
+`OutputDebugStringA`; stderr is dropped by Frida-spawned processes, so
+without this we couldn't see the drop-in's own diagnostic prints.
+First use confirmed `sgl_InitHardware ok / sgl_load_archives ok 2
+archives / sgl_attach_window ok 800×600` — the drop-in's SGL bring-
+up is correct.
+
+`frida_capture.py` gained `--exe-args` (REMAINDER passthrough) so the
+harness can drive the drop-in with its own CLI flags
+(`--exe-args --fullscreen --frames 60000 --grab-frame 0`).
+
+### Side-quest #3: `--keep-window-style` harness flag
+
+When the eyeball test produced a borderless fullscreen black window,
+the diagnosis path went: confirmed via `ddraw_vtable_trace` that
+cooperative-level is NORMAL and `CreateDevice` Windowed=1 (so the
+wrapper's d3d9 isn't going exclusive) — yet the visible result is
+fullscreen-borderless.  The hide_window hooks caught the cause:
+SGL DLL / wrapper calls `SetWindowLongA(GWL_STYLE, 0x80000000=WS_POPUP)`
+to strip caption+sysmenu, then `SetWindowPos(flags=0x64 =
+SHOWWINDOW|FRAMECHANGED|NOZORDER)` to resize.
+
+New flag `--keep-window-style` (added to `installWindowHideHooks` —
+shares the SetWindowPos + SetWindowLong intercepts with `--hide-window`)
+forces SWP_NOSIZE|SWP_NOMOVE + clears SWP_FRAMECHANGED on SetWindowPos,
+and on `SetWindowLong(GWL_STYLE)` ORs back WS_CAPTION|WS_SYSMENU + ANDs
+out WS_POPUP.  Also strips WS_EX_TOPMOST on GWL_EXSTYLE.  With this on:
+real 800×600 titled "Patrician 3" window appears.  See "Open problem"
+above for what's still wrong.
+
+### Drop-in commands for next session
+
+Visual eyeball (windowed, no display takeover):
+
+    nix develop -c python3 tools/frida_capture.py \
+      --remote cutestation.soy:27042 \
+      --exe build/openmare-debug.exe \
+      --run-dir runs/blackscreen-diag/eyeball-NN \
+      --duration-ms 15000 \
+      --keep-window-style --force-windowed \
+      --exe-args --frames 60000 --grab-frame 0
+
+Diagnostic (windowed + traces):
+
+    nix develop -c python3 tools/frida_capture.py \
+      --remote cutestation.soy:27042 \
+      --exe build/openmare-debug.exe \
+      --run-dir runs/blackscreen-diag/diag-NN \
+      --duration-ms 12000 \
+      --hide-window --force-windowed \
+      --d3d9-trace --d3d9-trace-until-frame 100000 \
+      --ddraw-trace --ddraw-trace-until-frame 100000 \
+      --exe-args --fullscreen --frames 60000 --grab-frame 30
+
+Wrapper IDirectDraw vtable trace (fast, focused on init flow):
+
+    OPENMARE_FRIDA_REMOTE=cutestation.soy:27042 nix develop -c \
+      python3 tools/analyze/ddraw_vtable_trace.py --target dropin \
+        --tag <label> --duration-ms 5000
+
+ASan + UBSan unit tests:
+
+    nix develop -c make -C tests run
+
+### Carry-forwards
+
+- Window starts MINIMISED + flashes in taskbar.  Side-effect of
+  the wrapper's window-management calls; not blocking the eyeball
+  once we have visible pixels, but worth fixing for a smooth UX.
+  Probably needs intercepting `ShowWindow(SW_MINIMIZE)` or
+  `SetForegroundWindow` calls.
+- Mouse cursor invisible inside the window.  Drop-in calls
+  `ShowCursor(FALSE)` in `create_main_window` (mirrors retail's
+  `FUN_004c0a20`); SGL is supposed to render an in-engine sprite
+  cursor.  Until we have visible pixels we don't know if the
+  sprite cursor is also broken or just being drawn to the same
+  black void as the rest.
+
+---
+
 ## 2026-05-24 — Wrapper gate found: SGL's FULLSCREEN|EXCLUSIVE request
 
 **6+ sessions of vtable archeology resolved.** The wrapper's

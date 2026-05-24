@@ -263,6 +263,7 @@ class CaptureConfig:
     #        thread, preserves lparam verbatim).
     force_input_async: bool = False
     hide_window:      bool = False
+    keep_window_style: bool = False
     turbo:            bool = False
     turbo_step_ms:    int  = 17
     silent_audio:     bool = False
@@ -760,6 +761,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             "force_input":       bool(cfg.force_input),
             "force_input_async": bool(cfg.force_input_async),
             "hide_window":       bool(cfg.hide_window),
+            "keep_window_style": bool(cfg.keep_window_style),
             "turbo":             bool(cfg.turbo),
             "turbo_step_ms":     int(cfg.turbo_step_ms),
             "silent_audio":      bool(cfg.silent_audio),
@@ -941,6 +943,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--hide-window", action="store_true",
                     help="rewrite the engine's first ShowWindow call to "
                          "SW_HIDE (game runs without a visible window)")
+    ap.add_argument("--keep-window-style", action="store_true",
+                    help="intercept SetWindowPos / SetWindowLong{A,W} on "
+                         "owned HWNDs so the wrapper DDRAW.dll can't grow "
+                         "our 800×600 titled window into a borderless "
+                         "fullscreen overlay. Use for windowed eyeballing.")
     ap.add_argument("--turbo", action="store_true",
                     help="(stub) bypass the engine's frame limiter once "
                          "the clock address is resolved")
@@ -1032,6 +1039,7 @@ def main(argv: list[str] | None = None) -> int:
         force_input=args.force_input or args.input_trace is not None,
         force_input_async=args.force_input_async,
         hide_window=args.hide_window,
+        keep_window_style=args.keep_window_style,
         turbo=args.turbo, turbo_step_ms=args.turbo_step_ms,
         silent_audio=args.silent_audio,
         force_windowed=args.force_windowed,

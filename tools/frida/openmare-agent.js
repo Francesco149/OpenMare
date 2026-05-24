@@ -154,6 +154,7 @@ let g_start_real_ms = Date.now();
 // engine's MFC main window plus the D3D9-wrapper-internal window each
 // have multiple show paths the engine drives during init.
 let g_hide_window         = false;
+let g_keep_window_style   = false;
 let g_owned_hwnds         = {};  // key = hwnd hex string, val = {source}
 // PostMessage target for input replay (force_input). Two sources, in priority:
 //   1. g_dispatch_hwnd — the most recent HWND the engine itself routed a
@@ -254,8 +255,16 @@ const SW_HIDE          = 0;
 const SW_SHOW          = 5;
 const SWP_SHOWWINDOW   = 0x40;
 const SWP_HIDEWINDOW   = 0x80;
+const SWP_NOSIZE       = 0x01;
+const SWP_NOMOVE       = 0x02;
+const SWP_FRAMECHANGED = 0x20;
 const GWL_STYLE        = -16;
+const GWL_EXSTYLE      = -20;
 const WS_VISIBLE       = 0x10000000;
+const WS_CAPTION       = 0x00c00000;
+const WS_SYSMENU       = 0x00080000;
+const WS_POPUP         = 0x80000000;
+const WS_EX_TOPMOST    = 0x00000008;
 
 function hwndKey(h) { return h.toString(); }
 function isOwnedHwnd(h) {
@@ -371,42 +380,84 @@ function installWindowHideHooks() {
     // ShowWindowAsync is optional — Windows always ships it, but be
     // permissive: warn instead of erroring.
 
-    // SetWindowPos(hwnd, hwndInsertAfter, x, y, cx, cy, uFlags). If
-    // SWP_SHOWWINDOW is set on an owned hwnd, swap to SWP_HIDEWINDOW.
+    // SetWindowPos(hwnd, hwndInsertAfter, x, y, cx, cy, uFlags).
+    //   --hide-window: if SWP_SHOWWINDOW is set on owned hwnd → flip to
+    //                  SWP_HIDEWINDOW.
+    //   --keep-window-style: force SWP_NOSIZE|SWP_NOMOVE so the wrapper
+    //                  can't grow/move our 800×600 caption window into
+    //                  a fullscreen overlay. Drops SWP_FRAMECHANGED too
+    //                  so a SetWindowLong-driven style flip doesn't get
+    //                  applied via SetWindowPos's frame-recompute.
     const setWindowPos = u32.findExportByName('SetWindowPos');
     if (setWindowPos) {
         Interceptor.attach(setWindowPos, {
             onEnter: function (args) {
-                if (!g_hide_window) return;
-                const hwnd  = args[0];
+                const hwnd = args[0];
                 if (!isOwnedHwnd(hwnd)) return;
-                const flags = args[6].toInt32();
-                if ((flags & SWP_SHOWWINDOW) === 0) return;
-                const newFlags = (flags & ~SWP_SHOWWINDOW) | SWP_HIDEWINDOW;
-                args[6] = ptr(newFlags);
+                let flags = args[6].toInt32();
+                let changed = false;
+                let original = flags;
+                if (g_hide_window && (flags & SWP_SHOWWINDOW) !== 0) {
+                    flags = (flags & ~SWP_SHOWWINDOW) | SWP_HIDEWINDOW;
+                    changed = true;
+                }
+                if (g_keep_window_style) {
+                    const want = SWP_NOSIZE | SWP_NOMOVE;
+                    if ((flags & want) !== want || (flags & SWP_FRAMECHANGED)) {
+                        flags = (flags | want) & ~SWP_FRAMECHANGED;
+                        changed = true;
+                    }
+                }
+                if (!changed) return;
+                args[6] = ptr(flags >>> 0);
                 send({kind: 'hide_force', api: 'SetWindowPos',
-                      hwnd: hwndKey(hwnd), original: flags});
+                      hwnd: hwndKey(hwnd), original: original});
             },
         });
     } else { err('installWindowHideHooks', 'SetWindowPos not found'); }
 
-    // SetWindowLong{A,W}(hwnd, nIndex, dwNewLong). If targeting GWL_STYLE
-    // on an owned hwnd and adding WS_VISIBLE, strip the bit.
+    // SetWindowLong{A,W}(hwnd, nIndex, dwNewLong).
+    //   --hide-window: if GWL_STYLE adds WS_VISIBLE on owned hwnd →
+    //                  strip the bit.
+    //   --keep-window-style: if GWL_STYLE on owned hwnd, ensure
+    //                  WS_CAPTION|WS_SYSMENU stay set + WS_POPUP stays
+    //                  cleared so the wrapper can't make us borderless.
+    //                  Same for GWL_EXSTYLE: strip WS_EX_TOPMOST.
     ['SetWindowLongA', 'SetWindowLongW'].forEach(function (name) {
         const fn = u32.findExportByName(name);
         if (!fn) return;
         Interceptor.attach(fn, {
             onEnter: function (args) {
-                if (!g_hide_window) return;
                 const hwnd   = args[0];
-                const nIndex = args[1].toInt32();
-                if (nIndex !== GWL_STYLE) return;
                 if (!isOwnedHwnd(hwnd)) return;
-                const newLong = args[2].toInt32();
-                if ((newLong & WS_VISIBLE) === 0) return;
-                args[2] = ptr((newLong & ~WS_VISIBLE) >>> 0);
+                const nIndex = args[1].toInt32();
+                let newLong = args[2].toInt32();
+                let changed = false;
+                const original = newLong;
+                if (nIndex === GWL_STYLE) {
+                    if (g_hide_window && (newLong & WS_VISIBLE) !== 0) {
+                        newLong = newLong & ~WS_VISIBLE;
+                        changed = true;
+                    }
+                    if (g_keep_window_style) {
+                        let v = newLong;
+                        v = (v | WS_CAPTION | WS_SYSMENU) >>> 0;
+                        v = (v & ~WS_POPUP) >>> 0;
+                        if (v !== (newLong >>> 0)) {
+                            newLong = v;
+                            changed = true;
+                        }
+                    }
+                } else if (nIndex === GWL_EXSTYLE && g_keep_window_style) {
+                    if ((newLong & WS_EX_TOPMOST) !== 0) {
+                        newLong = (newLong & ~WS_EX_TOPMOST) >>> 0;
+                        changed = true;
+                    }
+                }
+                if (!changed) return;
+                args[2] = ptr(newLong >>> 0);
                 send({kind: 'hide_force', api: name,
-                      hwnd: hwndKey(hwnd), original: newLong});
+                      hwnd: hwndKey(hwnd), original: original});
             },
         });
     });
@@ -752,53 +803,72 @@ function installForceWindowedHooks() {
     // Direct3DCreate9 might be in d3d9.dll already, or it might not load
     // until the wrapper ddraw.dll's first call. Try now; if not loaded,
     // fall back to a one-shot LoadLibrary*A/W hook that retries.
+    function attachCreateDeviceWindowedFlip(createDevice) {
+        Interceptor.attach(createDevice, {
+            onEnter: function (args) {
+                // COM stdcall: args[0] = this, then
+                // (Adapter, DeviceType, hFocusWindow,
+                //  BehaviorFlags, pPresentationParameters,
+                //  ppReturnedDeviceInterface). So d3dpp = args[5].
+                const d3dpp = args[5];
+                if (d3dpp.isNull()) return;
+                // D3DPRESENT_PARAMETERS fields (x86 layout):
+                //   +0x20 BOOL  Windowed
+                //   +0x30 UINT  FullScreen_RefreshRateInHz
+                const was = d3dpp.add(0x20).readU32();
+                const refresh_was = d3dpp.add(0x30).readU32();
+                d3dpp.add(0x20).writeS32(1);
+                d3dpp.add(0x30).writeU32(0);
+                send({kind: 'log',
+                      msg: 'force_windowed[L2]: CreateDevice Windowed ' +
+                           was + ' → 1, refresh ' + refresh_was + ' → 0'});
+            },
+        });
+        log('force_windowed[L2]: IDirect3D9::CreateDevice intercepted @ ' +
+            createDevice);
+    }
+
     function patchCreateDeviceVtable() {
-        const d3d9 = Process.findModuleByName('d3d9.dll');
-        if (!d3d9) return false;
+        // Mirrors the d3d9-trace approach (see installD3D9PresentTrace):
+        // force-load d3d9.dll, self-call Direct3DCreate9 to obtain the
+        // process-global IDirect3D9 vtable, patch CreateDevice
+        // directly.  The wrapper's later IDirect3D9 instance shares
+        // the vtable, so its CreateDevice call hits our hook — even
+        // when its Direct3DCreate9 went through a bypass loader
+        // (delay-load / LdrLoadDll) that our kernel32 LoadLibrary*
+        // watch never saw.  This is the path on the drop-in.
+        let d3d9 = Process.findModuleByName('d3d9.dll');
+        if (!d3d9) {
+            try { d3d9 = Module.load('d3d9.dll'); }
+            catch (_) { return false; }
+        }
         const dc9 = d3d9.findExportByName('Direct3DCreate9');
         if (!dc9) {
             err('installForceWindowed[L2]', 'd3d9!Direct3DCreate9 not exported');
-            return true;  // module is there but symbol missing — don't retry
+            return true;
         }
-        let patched_vtable = false;
-        Interceptor.attach(dc9, {
-            onLeave: function (retval) {
-                if (patched_vtable) return;
-                if (retval.isNull()) return;
+        try {
+            const dc9Fn = new NativeFunction(
+                dc9, 'pointer', ['uint32'], 'stdcall');
+            const iface = dc9Fn(32); // D3D_SDK_VERSION = 32
+            if (!iface.isNull()) {
+                const vtable = iface.readPointer();
+                const createDevice = vtable.add(0x40).readPointer();
+                attachCreateDeviceWindowedFlip(createDevice);
                 try {
-                    const iface  = retval;                // IDirect3D9*
-                    const vtable = iface.readPointer();    // IDirect3D9Vtbl*
-                    // IDirect3D9 vtable layout — CreateDevice at slot 0x10
-                    // (16th method, byte offset 0x40 on x86). See d3d9.h.
-                    const createDevice = vtable.add(0x40).readPointer();
-                    Interceptor.attach(createDevice, {
-                        onEnter: function (args) {
-                            // COM stdcall: args[0] = this, then
-                            // (Adapter, DeviceType, hFocusWindow,
-                            //  BehaviorFlags, pPresentationParameters,
-                            //  ppReturnedDeviceInterface). So d3dpp = args[5].
-                            const d3dpp = args[5];
-                            if (d3dpp.isNull()) return;
-                            // D3DPRESENT_PARAMETERS fields (x86 layout):
-                            //   +0x20 BOOL  Windowed
-                            //   +0x30 UINT  FullScreen_RefreshRateInHz
-                            const was = d3dpp.add(0x20).readU32();
-                            const refresh_was = d3dpp.add(0x30).readU32();
-                            d3dpp.add(0x20).writeS32(1);
-                            d3dpp.add(0x30).writeU32(0);
-                            send({kind: 'log',
-                                  msg: 'force_windowed[L2]: CreateDevice Windowed ' +
-                                       was + ' → 1, refresh ' + refresh_was + ' → 0'});
-                        },
-                    });
-                    patched_vtable = true;
-                    log('force_windowed[L2]: IDirect3D9::CreateDevice intercepted @ ' +
-                        createDevice);
-                } catch (e) {
-                    err('force_windowed[L2].onLeave', e.message);
-                }
-            },
-        });
+                    // IUnknown::Release at slot 2 (offset 8).
+                    const releaseAddr = vtable.add(8).readPointer();
+                    const release = new NativeFunction(
+                        releaseAddr, 'uint32', ['pointer'], 'stdcall');
+                    release(iface);
+                } catch (_) {}
+            } else {
+                err('installForceWindowed[L2]',
+                    'Direct3DCreate9 self-call returned NULL');
+            }
+        } catch (e) {
+            err('installForceWindowed[L2]', e.message);
+        }
         log('force_windowed[L2]: Direct3DCreate9 hook armed (waiting for first call)');
         return true;
     }
@@ -2093,6 +2163,7 @@ rpc.exports = {
     init: function (cfg) {
         cfg = cfg || {};
         g_hide_window         = !!cfg.hide_window;
+        g_keep_window_style   = !!cfg.keep_window_style;
         g_turbo_enabled       = !!cfg.turbo;
         g_turbo_step_ms       = (cfg.turbo_step_ms | 0) || 17;
         g_silent_audio_enabled = !!cfg.silent_audio;
@@ -2158,6 +2229,7 @@ rpc.exports = {
               is_retail_target: g_is_retail_target,
               fridaVersion: Frida.version,
               hide_window: g_hide_window,
+              keep_window_style: g_keep_window_style,
               turbo: g_turbo_enabled,
               silent_audio: g_silent_audio_enabled,
               force_windowed: g_force_windowed,

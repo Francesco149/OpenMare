@@ -498,6 +498,19 @@ static void main_loop_body(void)
         ((sgl_ClearBuffer_fn)  sgl_ClearBuffer)  (2, 0, 1.0f);
         ((sgl_Begin3D_fn)      sgl_Begin3D)      ();
 
+        /* Retail UI draw funcs (e.g. FUN_0040cda0 lines 60 + 115) save
+         * the current 2D clip mode + set MODE 3 around each FillSolidRect
+         * / text draw, then restore.  We mirror that pattern here for
+         * fidelity.  Tested 2026-05-24: adding this bracket alone is
+         * NOT enough to make the window contents visible — pixels still
+         * black even with the full retail-shape d3d9 trace
+         * (UpdateSurface+StretchRect+4×SetTexture+DrawPrimitiveUP per
+         * frame).  Root cause TBD; see PROGRESS for the open hypotheses. */
+        int saved_clip = 0;
+        if (sgl_Set2dClippingMode) {
+            saved_clip = ((sgl_Set2dClippingMode_fn)sgl_Set2dClippingMode)(3);
+        }
+
         /* Placeholder scene: three nested SetConstantColor + FillSolidRect
          * pairs.  Magenta border, yellow mid-frame, cyan center — three
          * distinct regions / colors / positions, picked so a side-by-side
@@ -517,6 +530,10 @@ static void main_loop_body(void)
         ((sgl_FillSolidRect_fn)   sgl_FillSolidRect)   (100, 100, 600, 400);
         ((sgl_SetConstantColor_fn)sgl_SetConstantColor)(0xFF00FFFF);  /* cyan */
         ((sgl_FillSolidRect_fn)   sgl_FillSolidRect)   (300, 200, 200, 200);
+
+        if (sgl_Set2dClippingMode) {
+            ((sgl_Set2dClippingMode_fn)sgl_Set2dClippingMode)(saved_clip);
+        }
 
         ((sgl_Finish3D_fn)sgl_Finish3D)();
     }
