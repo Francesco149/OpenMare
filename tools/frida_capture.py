@@ -717,6 +717,14 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             "d3d9_trace_until_frame": int(cfg.d3d9_trace_until_frame),
             "ddraw_trace":       bool(cfg.ddraw_trace),
             "ddraw_trace_until_frame": int(cfg.ddraw_trace_until_frame),
+            # Module name the agent's RVA table is keyed against. Derived
+            # from the spawned exe's basename — matches Frida's
+            # Process.findModuleByName() lookup on Windows. When this is
+            # the retail "Patrician3.exe" all RVA hooks arm; otherwise
+            # the agent skips engine-internal hooks (frame counter,
+            # screenshot trigger, input force, sgl_trace) whose addresses
+            # only mean anything against retail's .text layout.
+            "module_name":       cfg.exe.name,
         }
         if cfg.force_resolution is not None:
             init_cfg["force_resolution"] = [int(cfg.force_resolution[0]),

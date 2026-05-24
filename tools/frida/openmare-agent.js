@@ -42,9 +42,22 @@
 'use strict';
 
 // ─── module identity ────────────────────────────────────────────────────
+//
+// MODULE_NAME is the name of the *retail* binary we built the ADDR table
+// for. The init RPC may override the target module (e.g. when running
+// against our drop-in `openmare-debug.exe`, which links to the same DLLs
+// and engages the same wrapper but has a different .text layout). When
+// g_target_module_name is the retail one, all RVA-based hooks arm. When
+// it's something else, the engine-internal hooks (frame counter, sgl_trace,
+// screenshot trigger, input force) skip arming since their addresses are
+// meaningless against a different binary. Global hooks (CreateWindowEx,
+// MessageBox, hide_window, ddraw_trace, d3d9_trace, force_windowed) work
+// regardless because they target system DLL exports, not EXE RVAs.
 
 const MODULE_NAME = 'Patrician3.exe';
 const IMAGE_BASE  = ptr('0x00400000');
+let   g_target_module_name = MODULE_NAME;
+let   g_is_retail_target   = true;
 
 // Address table. Resolved from Ghidra full auto-analysis (see
 // docs/findings/winmain-and-bootstrap.md for the bootstrap chain and
@@ -1688,26 +1701,31 @@ function installDdrawTrace() {
 // ─── attach ─────────────────────────────────────────────────────────────
 
 function attachToModule() {
-    const mod = Process.findModuleByName(MODULE_NAME);
-    if (!mod) {
-        // Maybe the case is different on disk (Patrician3.exe vs patrician3.exe);
-        // Frida's module name should be the as-loaded name. Enumerate to be sure.
-        const all = Process.enumerateModules()
-            .map(function (m) { return m.name; })
-            .filter(function (n) { return /patrician/i.test(n); });
-        err('attachToModule',
-            'MODULE_NAME=' + MODULE_NAME + ' not loaded; candidates: ' +
-            JSON.stringify(all));
-        // Last-ditch: use the main module (first enumerated, almost always
-        // the exe itself).
-        const main = Process.enumerateModules()[0];
-        if (!main) throw new Error('no modules loaded?');
-        g_base = main.base;
-        log('falling back to first-enumerated module: ' + main.name +
-            ' @ ' + main.base);
+    const mod = Process.findModuleByName(g_target_module_name);
+    if (mod) {
+        g_base = mod.base;
         return;
     }
-    g_base = mod.base;
+    // Module not found by name. Two recovery branches:
+    //   (a) caller specified a name and it's not loaded — almost always a
+    //       case-typo or wrong --exe. Enumerate matches and surface.
+    //   (b) fall back to the first-enumerated module (= the spawned EXE in
+    //       virtually all cases). For drop-in runs this means the agent
+    //       still has a valid g_base even if g_target_module_name was
+    //       wrong; the RVA hooks remain disabled regardless because
+    //       g_is_retail_target is gated on the *configured* name, not the
+    //       resolved module.
+    const all = Process.enumerateModules()
+        .map(function (m) { return m.name; });
+    err('attachToModule',
+        'target=' + g_target_module_name + ' not loaded; modules: ' +
+        JSON.stringify(all.slice(0, 8)) +
+        (all.length > 8 ? ' (+' + (all.length - 8) + ' more)' : ''));
+    const main = Process.enumerateModules()[0];
+    if (!main) throw new Error('no modules loaded?');
+    g_base = main.base;
+    log('falling back to first-enumerated module: ' + main.name +
+        ' @ ' + main.base);
 }
 
 // ─── RPC surface ────────────────────────────────────────────────────────
@@ -1732,6 +1750,15 @@ rpc.exports = {
         g_d3d9_trace_until_frame = (cfg.d3d9_trace_until_frame | 0) || 30;
         g_ddraw_trace_enabled    = !!cfg.ddraw_trace;
         g_ddraw_trace_until_frame = (cfg.ddraw_trace_until_frame | 0) || 30;
+        // Target module override: drop-in binaries (openmare-debug.exe etc)
+        // share the wrapper + system DLLs with retail but have a different
+        // .text layout. We still attach as the agent's primary module
+        // (for window-tracking, message pump etc) but the engine-internal
+        // RVA hooks are meaningless and would access-violate.
+        if (typeof cfg.module_name === 'string' && cfg.module_name) {
+            g_target_module_name = cfg.module_name;
+        }
+        g_is_retail_target = (g_target_module_name === MODULE_NAME);
         // SendMessageA (sync) is the default — bypasses the queue-side
         // mouse-coord transform that mangles PostMessage'd WM_MOUSE_*
         // lParams. Set force_input_async=true to fall back to PostMessageA
@@ -1770,8 +1797,9 @@ rpc.exports = {
 
         attachToModule();
         send({kind: 'ready',
-              module: MODULE_NAME,
+              module: g_target_module_name,
               base:   g_base.toString(),
+              is_retail_target: g_is_retail_target,
               fridaVersion: Frida.version,
               hide_window: g_hide_window,
               turbo: g_turbo_enabled,
@@ -1782,6 +1810,11 @@ rpc.exports = {
               trace_entries: g_input_trace.length,
               screenshot_frames: g_screenshot_frames_remaining.length,
               force_resolution: cfg.force_resolution || null});
+        if (!g_is_retail_target) {
+            log('non-retail target (' + g_target_module_name + '); ' +
+                'skipping RVA-based hooks (frame counter, screenshot ' +
+                'trigger, input force, sgl_trace)');
+        }
 
         // Always track CreateWindowEx returns — populates g_owned_hwnds
         // so the hide-window hooks can distinguish process HWNDs from
@@ -1812,10 +1845,14 @@ rpc.exports = {
         try { installMessagePumpCounter(60); }
         catch (e) { err('installMessagePumpCounter', e.message); }
 
-        // Frame-counter hook is always on — it gives us a scene-agnostic
-        // per-frame heartbeat for every other event the agent emits.
-        try { installFrameCounterHook(); }
-        catch (e) { err('installFrameCounterHook', e.message); }
+        // Frame-counter hook is always on (when retail) — it gives us a
+        // scene-agnostic per-frame heartbeat for every other event the
+        // agent emits. Skipped for non-retail targets where the RVA
+        // doesn't point at the engine's frame_limiter.
+        if (g_is_retail_target) {
+            try { installFrameCounterHook(); }
+            catch (e) { err('installFrameCounterHook', e.message); }
+        }
 
         if (g_turbo_enabled) {
             // Order matters: install the virtual clock BEFORE the Sleep
@@ -1849,18 +1886,20 @@ rpc.exports = {
             try { installInputRecorderHooks(); }
             catch (e) { err('installInputRecorderHooks', e.message); }
         }
-        if (g_screenshot_frames_remaining.length > 0) {
+        if (g_screenshot_frames_remaining.length > 0 && g_is_retail_target) {
             // Install only when the caller actually requested frames;
             // a stray hook adds an onEnter to every iteration of the
             // ~50 FPS main loop, which is cheap but not free.
+            // RVA-based: retail target only.
             try { installScreenshotTriggerHook(); }
             catch (e) { err('installScreenshotTriggerHook', e.message); }
         }
-        if (g_input_force_active) {
+        if (g_input_force_active && g_is_retail_target) {
             // Install AFTER installFrameCounterHook above so the frame_limiter
             // onLeave handlers fire in order: counter hook first (updates
             // g_manual_frame_counter), then this one (reads frameNo() and
             // drains pending trace entries with frame <= it).
+            // RVA-based: retail target only.
             try { installInputForceHook(); }
             catch (e) { err('installInputForceHook', e.message); }
         }
@@ -1868,10 +1907,11 @@ rpc.exports = {
             log('force_resolution requested but DDraw mode-set call site ' +
                 'not yet resolved — no-op for now');
         }
-        if (g_sgl_trace_enabled) {
+        if (g_sgl_trace_enabled && g_is_retail_target) {
             // Arm the post-loader hook BEFORE device.resume(pid).  The
             // engine hasn't started yet, so FUN_004bad00 will run only
             // after we resume, by which time our onLeave is in place.
+            // RVA-based: retail target only.
             try { installSglCallTrace(); }
             catch (e) { err('installSglCallTrace', e.message); }
         }
