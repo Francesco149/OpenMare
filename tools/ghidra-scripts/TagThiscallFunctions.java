@@ -96,7 +96,40 @@ public class TagThiscallFunctions extends GhidraScript {
         new Object[]{ 0x05016770L, "sgl_back_buffer",
             "void FUN_05016770(unsigned char delete_flag)" }, // scalar dtor
         new Object[]{ 0x05021360L, "sgl_back_buffer",
-            "void FUN_05021360(void *screen)" }      // set_owning_screen
+            "void FUN_05021360(void *screen)" },     // set_owning_screen
+
+        // ── sgl_surface (~0x48 bytes) — src/sgl_impl/surface.h ────────────
+        // Base class for primary / secondary / back_buffer / screen.
+        // Secondary (DAT_05080b38) is the bare base with no extras, so
+        // its vtable methods are all tagged here under the base namespace.
+        new Object[]{ 0x05012e60L, "sgl_surface",
+            "void FUN_05012e60(void)" },             // base ctor
+        new Object[]{ 0x05012ff0L, "sgl_surface",
+            "void FUN_05012ff0(void)" },             // base dtor body
+        new Object[]{ 0x05013800L, "sgl_surface",
+            "unsigned int FUN_05013800(unsigned short width, unsigned short height, unsigned int format_flags)" },
+                                                     // Resize — alloc pixel buffer
+        new Object[]{ 0x0501bf30L, "sgl_surface",
+            "void FUN_0501bf30(void)" },             // secondary ctor (vtable + flag_4=3)
+        new Object[]{ 0x0501bfb0L, "sgl_surface",
+            "unsigned int FUN_0501bfb0(int *out_image, unsigned char mode)" },
+                                                     // secondary vtable[1] = AcquireAsDest
+        new Object[]{ 0x0501c0e0L, "sgl_surface",
+            "void FUN_0501c0e0(void)" },             // secondary vtable[2] = Release/Unbind
+        new Object[]{ 0x0501bf60L, "sgl_surface",
+            "unsigned int FUN_0501bf60(unsigned int width, unsigned int height, unsigned int format_flags)" },
+                                                     // secondary vtable[5] = Resize thunk
+        new Object[]{ 0x05015330L, "sgl_surface",
+            "void FUN_05015330(int x, int y, int w, int h)" },
+                                                     // secondary vtable[24] = FillSolidRect (clipping wrapper)
+        new Object[]{ 0x05015440L, "sgl_surface",
+            "void FUN_05015440(unsigned char mode, int color)" },
+                                                     // secondary vtable[25] = ClearBuffer
+        new Object[]{ 0x050152c0L, "sgl_surface",
+            "unsigned long long FUN_050152c0(int x, int y, int w, int h)" },
+                                                     // secondary vtable[23] = raw FillSolidRect (calls FUN_050921fb)
+        new Object[]{ 0x05014f50L, "sgl_surface",
+            "unsigned int FUN_05014f50(void)" }      // shared vtable[19] = Blt_RC (secondary + primary)
     );
 
     /** Patrician3.exe — engine-side C++ (probably none, MFC-only). */

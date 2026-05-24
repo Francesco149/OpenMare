@@ -47,29 +47,146 @@ that dispatch to vtables.
 
 ### Object hierarchy
 
+All "surface" objects (primary, secondary, back_buffer, screen) share
+a common base class (`PTR_FUN_05050ad0`, ctor `FUN_05012e60`).  The
+base is ~0x48 bytes and contains the pixel-buffer descriptor:
+
+| offset | type     | role                                            |
+|--------|----------|-------------------------------------------------|
+| +0x00  | void *   | vftable                                         |
+| +0x04  | int      | class/flavor tag (1=primary, 3=secondary, ...) |
+| +0x0c..+0x14 | ptr×3 | dispatch-list intrusive node (prev/next/self) |
+| +0x18  | void *   | **pixel buffer base pointer**                  |
+| +0x1c  | void *   | palette source (8-bit modes)                    |
+| +0x20  | ushort   | width (pixels)                                  |
+| +0x22  | ushort   | height (pixels)                                 |
+| +0x24  | uint8    | bytes-per-pixel (4 for 32bpp, 1 for 8bpp)      |
+| +0x25  | uint8    | (alt bpp / format byte)                        |
+| +0x28  | uint32   | **stride** (bytes per row, rounded up to 4)    |
+| +0x34  | uint32   | flags (bit 5=palette, bit 6=`Resize` set this) |
+| +0x38  | int16    | refcount (incremented per `set_dest` acquire)  |
+| +0x3a  | uint8    | acquire-mode flags (set on acquire)            |
+| +0x44  | void *   | lazy 0x400-byte palette buffer                  |
+
 | object            | size  | vtable             | allocated by                | role                                 |
 |-------------------|-------|--------------------|-----------------------------|--------------------------------------|
-| Screen            | 0x7c  | `PTR_FUN_050512b8` | `sgl_InitScreen`            | window + display mode binding        |
+| Screen            | 0x7c  | `PTR_FUN_050512b8` | `sgl_InitScreen`            | window + display mode binding (itself a surface) |
 | Clipper / RT      | 0x70  | `PTR_FUN_05050f64` | `sgl_GetRectClipper`        | render target with its own back buf  |
 | Back buffer       | 0x254 | `PTR_FUN_05050d70` | activate-screen ctor (`FUN_050167c0`) | offscreen surface; stored at Screen+0x6c |
-| Primary (`DAT_05080b34`)  | ?     | `PTR_FUN_05050e78` | global init (FUN_0501c450) via `FUN_050162d0` | "primary" surface — index 0, alias for `sgl_SetRenderSource/Dest(0)` |
-| Secondary (`DAT_05080b38`)| 0x48  | `PTR_FUN_05050fc8` | global init (FUN_0501c450) via `FUN_0501bf30` | "secondary" surface — alias for indices `-1` and `-4`.  **Default `active_dest` after activate-screen.** |
+| Primary (`DAT_05080b34`)  | 0x70  | `PTR_FUN_05050ca0` | global init (FUN_0501c450) via `FUN_050162d0` | "primary" surface — index 0; **slot 1+24 are `ret` stubs** |
+| Secondary (`DAT_05080b38`)| 0x48  | `PTR_FUN_05050fc8` | global init (FUN_0501c450) via `FUN_0501bf30` | "secondary" surface — alias for indices `-1` and `-4`.  Stays zeroed until **`sgl_screen::activate` calls `secondary->Resize(w, h, 0)`** (vtable slot 5). |
 | Default screen (`DAT_05080b40`) | 0x7c | `PTR_FUN_05050e78` | global init (FUN_0501c450) via `FUN_05016790` | "default" screen sentinel used by `sgl_DestroyActiveScreen` |
 | Dispatch state (`DAT_0506e960`)| 0x40 | (none — plain class) | global init via `FUN_0501d720` | holds `active_source` (+0x20) and `active_dest` (+0x24) |
 
-**Crucial implication for the black-screen bug**:
-`sgl_InitScreen` → activate path calls `sgl_SetRenderSource(0)` +
-`sgl_SetRenderDest(-1)`, so right after init the dispatch state has
-`active_source = primary` and `active_dest = secondary`.  Every
-subsequent `sgl_FillSolidRect` / `sgl_ClearBuffer` / `sgl_Blt_RC`
-dispatches through `secondary`'s vtable, NOT back_buffer's.
-Secondary's vtable (`PTR_FUN_05050fc8`) has its own slot-24
-FillSolidRect (`FUN_05015330`), slot-25 ClearBuffer, etc. — they
-are *different* implementations from back_buffer's
-(`FUN_05021f30` / `FUN_05021e60`).
+**Where the buffer comes from.**  The base ctor zeroes `+0x18` (and
+the other surface fields).  The actual pixel buffer is allocated by
+`FUN_05013800` (**"Resize"** — base-class method).  It frees any old
+buffer, sets width/height/stride/bpp, allocates `H * stride` bytes
+via `FUN_0501d5b0`, stores the pointer at `+0x18`, and zero-fills.
+
+Secondary's vtable slot 5 (`FUN_0501bf60`) is a Resize *thunk*:
+clamps W and H to a minimum of 0x20, calls `FUN_05013800` only if
+dimensions changed, returns 1.
+
+**The buffer is plugged in via screen activate.**  `sgl_screen::
+activate` (vtable slot 51 = `FUN_05024cb0`) is called by
+`sgl_InitScreen` near the end.  Among many other things it:
+
+1. Resolves the screen's own dimensions (`GetClientRect` in
+   windowed mode, or from saved width/height fields in fullscreen).
+2. Calls `FUN_05026000(screen->back_buffer + 0x50, w, h)` — passes
+   dimensions to the back-buffer's clipper-state sub-object.
+3. Calls `secondary->vtable[5](w, h, 0)` — **THE allocation site
+   for secondary's pixel buffer**.  After this, secondary has a
+   real `w * h * 4` byte buffer, width/height/stride/bpp all set,
+   so subsequent `set_dest(secondary)` succeeds.
+4. Calls `FUN_05002c40(&local, DAT_050889ac)` to copy a buffer
+   descriptor from the global `DAT_050889ac` into the **screen
+   object's own** base-surface fields (+0x18..+0x28).  So the
+   screen is *itself* a usable surface, backed by whatever the
+   wrapper DDRAW set up at `DAT_050889ac`.
+
+### How `sgl_FillSolidRect` actually reaches pixels (corrected)
+
+Previous notes claimed `active_dest = secondary` after init and that
+secondary's vtable handled the draws.  That's correct in detail but
+the *mechanism* is different from what was assumed:
+
+- `sgl_SetRenderDest(-1)` → `sgl_dispatch::set_dest(secondary)`
+  (`FUN_0501dbf0`).  This calls `secondary->vtable[1](0, 2)` —
+  "AcquireAsDest".  On first call after activate, secondary has just
+  been resized so width/height/bpp/buffer are all non-zero, the
+  acquire returns 1, and `active_dest = secondary` sticks.
+
+  Fallback: if the acquire returns 0 (zero dims or null buffer), the
+  set_dest body unconditionally assigns `active_dest = primary`.
+  Primary's vtable slot 1 is `xor eax,eax; ret 8` (always returns
+  0) and primary's slot 24 (FillSolidRect) is a bare `ret 0x10`.
+  So **falling back to primary means every subsequent draw silently
+  no-ops** — this was the original black-screen hypothesis.
+
+- `sgl_FillSolidRect(x, y, w, h)` → `active_dest->vtable[24](x, y, w, h)`.
+  Secondary's slot 24 (`FUN_05015330`) is a clipping wrapper:
+  stashes `this->[0x18]` (buffer base) to `DAT_0508d028` and
+  `this->[0x28]` (stride) to `DAT_0508d030`, validates clip via
+  `FUN_05001a90`, then loops calling `this->vtable[23]` (the
+  per-rect raw fill).
+
+- Secondary's slot 23 (`FUN_050152c0`) is the raw fill: stashes
+  the rect into more globals (`DAT_05063de0..ec`) then calls
+  `FUN_050921fb(stride_remainder, clip_left)` — the **actual
+  rasterizer**.  FUN_050921fb writes pixels at
+  `base + y*stride + x*4` directly into the buffer set by
+  `DAT_0508d028` (i.e. secondary's `+0x18`).
+
+  Branches on `DAT_0508d085` (= primary's `+0x37`, copied in by
+  slot 24): 2 = modulate-by-color, 3 = additive-add, others (TBD)
+  for other blend modes.
+
+- Secondary's slot 19 (`FUN_05014f50`) is Blt_RC.  Gets the active
+  *source* (`DAT_0506e980`) → calls source->vtable[3] with an
+  `AIM_IMAGE` to read pixel data, then loops `FUN_05014d80(this,
+  ...)` — the software blit worker — with the rect clipped by
+  `DAT_0506e314..320` (the active clip-rect globals set by slot 24
+  / `FUN_05001a90`).
+
+- Secondary's slot 25 (`FUN_05015440`) is ClearBuffer: just
+  saves/clears blend mode + 2D clip, then re-enters its own slot 24
+  with `(0, 0, this->width, this->height)`.
+
+So the per-frame `sgl_ClearBuffer` + `sgl_FillSolidRect` calls hit
+secondary's raw rasterizer FUN_050921fb writing into secondary's
+`+0x18` buffer — that's where our drop-in's draws land.  The
+end-of-frame `Blt_RC` composites secondary → screen back_buffer
+(see §"End-of-frame composite", TBD).
 
 Screen + Clipper sizes match retail's allocation pattern; the back
 buffer is the largest single allocation in the SGL surface graph.
+
+### `DAT_0506e984` writer (resolved)
+
+The "0 writes / 100+ reads" mystery from the previous note: writes
+do exist, Ghidra just labeled them as `this+0x24` stores inside
+`FUN_0501dbf0` (now `sgl_dispatch::set_dest`).  The single writer is
+that one function — it implements the acquire-or-fallback logic
+described above.  The decompile pseudo-C:
+
+```c
+void sgl_dispatch::set_dest(sgl_dispatch *this, surface *new_dest) {
+    if (this->active_dest == new_dest) return;
+    surface *saved_src = this->active_source;
+    this->active_source = primary();           // FUN_0500fcf0
+    register_on_list(this, primary());          // FUN_0501c2a0
+    this->active_dest->vtable[2]();             // unbind OLD dest
+    if ((new_dest->flags_at_0x34 & 0x20)
+        || new_dest->vtable[1](0, 2) == 0) {    // acquire NEW dest
+        new_dest = primary();                   // fallback
+    }
+    this->active_dest = new_dest;               // ← the elusive write
+    this->active_source = saved_src;
+    register_on_list(this, saved_src);
+}
+```
 
 ### Internal allocator
 
@@ -101,27 +218,32 @@ plugged into `DAT_0506e984` — the "active destination surface".
 `0x64/4 = 25`.  `sgl_Blt_RC(arg)` slot `0x4c/4 = 19`.  So our entire
 2D draw / clear / blit surface is dispatched through one global pointer.
 
-### What's missing in our drop-in (2026-05-24 hypothesis)
+### What's missing in our drop-in (2026-05-24, post-resolve)
 
-`DAT_0506e984` is **read** in 100+ places (every 2D call) but the
-decompile shows **zero assignments** to it.  This means either:
-- Ghidra missed a static initializer (DllMain / TLS callback / inline
-  asm) — possible; need to inspect via r2 or open the project in the
-  Ghidra GUI.
-- It's set by C++ constructor code that Ghidra inlined into another
-  function but didn't label with the global.  More likely.
+Resolved: secondary IS allocated via `screen::activate ->
+secondary->Resize(w, h, 0)`, and our drop-in does trigger that path
+(`sgl_InitScreen` returns non-NULL in the live logs).  So:
+- secondary has a buffer
+- `set_dest(-1)` succeeds → `active_dest = secondary`
+- our `FillSolidRect` calls write into secondary's `+0x18` buffer
 
-**Hypothesis**: there's an init call our drop-in is skipping that
-plugs the current Screen's back buffer (or some "default renderer"
-object) into `DAT_0506e984`.  Without it, every 2D call dispatches
-to a null/uninitialized vtable, which in the worst case crashes and
-in the *best* case (vtable points at `ret`-stub padding) silently
-no-ops.  The fact that `sgl_GrabScreen` returns 800x600 all-zero
-*content* (the BMP header is well-formed, the pixel data is just
-zero) is consistent with the "vtable points at no-op stubs" reading.
+What's still broken in the drop-in is the **composite path** —
+secondary → back_buffer → swapchain.  The end-of-frame
+`SetRenderSource(-1) + SetRenderDest(-3) + Blt_RC(0) + SwapBuffer(2)`
+sequence needs each step inspected.  Candidate failure modes:
+- `set_dest(-3)` resolves to `screen->back_buffer` (the 0x254-byte
+  object).  Back_buffer's slot 1 acquire may itself fail (e.g. its
+  own buffer not yet allocated) and cause fallback to primary.  If
+  so the Blt_RC writes nowhere.
+- `Blt_RC(0)` reads from active source (secondary) and writes to
+  active dest (back_buffer).  If back_buffer's pixel pointer is the
+  wrapper DDraw's backbuffer surface (read-only / write-locked),
+  the blit may silently no-op.
+- `SwapBuffer(2)` presents whatever the wrapper DDRAW has at its
+  backbuffer slot, which may not be what SGL just wrote into.
 
-Next session: open Ghidra GUI on `openmare-sgl.gpr`, jump to
-`0x0506e984`, look at xref-from to find the asm that writes it.
+Next: walk the 0x254-byte back_buffer's allocation path (when does
+its `+0x18` get set?), and trace `sgl_Blt_RC(0)` end-to-end.
 
 ## Surfaces, indices, and the `-1` / `-3` sentinels
 
