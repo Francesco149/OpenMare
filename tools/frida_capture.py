@@ -535,12 +535,13 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             # land per-frame while sgl_trace is silent, hypothesis #1
             # (wrapper bypasses SGL for per-frame render) is confirmed.
             f_d3d9.write(json.dumps({
-                "method":   p.get("method", ""),
-                "args":     p.get("args", []),
-                "frame":    int(p.get("frame", -1)),
-                "t_ms":     int(p.get("t_ms", 0)),
-                "thread":   int(p.get("thread", 0)),
-                "retaddr":  p.get("retaddr", ""),
+                "method":    p.get("method", ""),
+                "args":      p.get("args", []),
+                "frame":     int(p.get("frame", -1)),
+                "t_ms":      int(p.get("t_ms", 0)),
+                "thread":    int(p.get("thread", 0)),
+                "retaddr":   p.get("retaddr", ""),
+                "backtrace": p.get("backtrace") or [],
             }) + "\n")
             return
         if kind == "frame_tick":

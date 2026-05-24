@@ -1380,13 +1380,26 @@ function installD3D9PresentTrace() {
                     try { a2 = args[2].toString(); } catch (_) {}
                     try { a3 = args[3].toString(); } catch (_) {}
                     g_d3d9_trace_call_count++;
+                    // Top of stack only first 3 calls per method per frame —
+                    // backtrace is expensive and we mostly want the unique
+                    // call chains, not every frame's repeat.
+                    let bt = null;
+                    if (g_d3d9_trace_call_count <= 12) {
+                        try {
+                            bt = Thread.backtrace(this.context,
+                                                  Backtracer.ACCURATE)
+                                .slice(0, 8)
+                                .map(function (a) { return a.toString(); });
+                        } catch (_) { /* not always available */ }
+                    }
                     send({kind:    'd3d9_call',
                           method:  methodName,
                           args:    [a0, a1, a2, a3],
                           frame:   g_manual_frame_counter,
                           t_ms:    nowMs(),
                           thread:  Process.getCurrentThreadId(),
-                          retaddr: this.returnAddress.toString()});
+                          retaddr: this.returnAddress.toString(),
+                          backtrace: bt});
                 },
             });
             return true;
