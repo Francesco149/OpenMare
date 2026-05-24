@@ -38,6 +38,7 @@
 #include <stdint.h>
 
 #include "sgl.h"
+#include "arc.h"
 #include "dev_hooks.h"
 
 #define OPENMARE_CLASS  "OpenMareMain"
@@ -66,6 +67,8 @@ static int       g_shutdown;        /* port of DAT_006da846 */
 static HANDLE    g_singleton_mutex; /* held for the whole process lifetime */
 static int       g_sgl_ready;       /* 1 after sgl_load + sgl_InitHardware succeed */
 static void     *g_render_target;   /* port of DAT_006dcd20[0] — sgl_GetRectClipper handle */
+static int       g_sgl_archive;     /* port of DAT_006dccc8 — arc_CreateContainerEx handle, 0 if unset */
+static int       g_skip_arc;        /* --no-arc: don't try to load + register the sgl2d archive */
 
 /* Name of the single-instance mutex.  Session-scoped (no Global\ prefix)
  * so concurrent runs under different WSL/desktop sessions don't collide;
@@ -95,6 +98,7 @@ static int  acquire_singleton(void);
 static void release_singleton(void);
 static int  sgl_boot_hardware(void);
 static int  sgl_attach_window(void);
+static int  sgl_load_archives(void);
 static void sgl_shutdown(void);
 static void frame_limiter(void);
 static void main_loop_body(void);
@@ -171,6 +175,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
     }
 
     if (g_sgl_ready) {
+        if (!g_skip_arc) sgl_load_archives();
         sgl_attach_window();
     }
 
@@ -273,6 +278,63 @@ static int sgl_attach_window(void)
     return 1;
 }
 
+/* Port of retail's FUN_004bc880 — load the 2D sprite archives and hand
+ * the resulting container to the SGL DLL via sgl_SetArchive.
+ *
+ * Retail:
+ *   container = arc_CreateContainerEx("sgl2d", 1);
+ *   for (i = 0; ; i++) {
+ *       sprintf(buf, "p2arch%d_eng.cpr", i);
+ *       if (!arc_AppendArchive(container, buf)) break;
+ *   }
+ *   if (no archives appended) { sgl_SetArchive(0); arc_ReleaseContainer(container); }
+ *   else                      { sgl_SetArchive(container); }
+ *
+ * The format string "p2arch%d_eng.cpr" is at VA 0x006bef10 in retail
+ * (caller passes a pointer to it via [ebx+ecx-derived] — see asm at
+ * 0x004638a3 `push ecx` immediately before `call 0x4bc880`).  On the
+ * shipped GOG install this matches `p2arch0_eng.cpr` + `p2arch1_eng.cpr`
+ * sitting in the game dir.
+ *
+ * Fail-soft: missing archiver.dll, missing sgl_SetArchive slot, or zero
+ * archives loaded all leave g_sgl_archive at 0 and continue.  Retail
+ * itself tolerates the zero-archives case (calls sgl_SetArchive(0)),
+ * so absence of CPRs is not fatal to renderer init. */
+static int sgl_load_archives(void)
+{
+    if (!arc_load("archiver.dll")) {
+        return 0;
+    }
+    int container = arc_CreateContainerEx("sgl2d", 1);
+    if (!container) {
+        log_line("arc_CreateContainerEx(\"sgl2d\", 1) returned 0");
+        return 0;
+    }
+    int appended = 0;
+    char buf[MAX_PATH];
+    for (int i = 0; ; i++) {
+        snprintf(buf, sizeof(buf), "p2arch%d_eng.cpr", i);
+        if (!arc_AppendArchive(container, buf)) break;
+        appended++;
+    }
+    if (appended == 0) {
+        log_line("arc_AppendArchive found no p2arch*_eng.cpr — releasing container");
+        if (sgl_SetArchive) ((sgl_SetArchive_fn)sgl_SetArchive)(0);
+        arc_ReleaseContainer(container);
+        return 0;
+    }
+    if (!sgl_SetArchive) {
+        log_line("sgl_SetArchive slot is NULL — archive loaded but not registered");
+        arc_ReleaseContainer(container);
+        return 0;
+    }
+    ((sgl_SetArchive_fn)sgl_SetArchive)(container);
+    g_sgl_archive = container;
+    log_line("sgl_load_archives ok — %d archive(s) in container %d",
+             appended, container);
+    return 1;
+}
+
 /* Mirror of retail's renderer-shutdown sequence: sgl_ShotDown (slot
  * 0x006da884) then unload the DLL.  Idempotent — safe even when the
  * SGL bring-up never succeeded. */
@@ -283,7 +345,9 @@ static void sgl_shutdown(void)
     }
     g_render_target = NULL;
     g_sgl_ready     = 0;
+    g_sgl_archive   = 0;
     sgl_unload();
+    arc_unload();
 }
 
 /* Acquire a session-scoped named mutex so only one openmare-*.exe runs
@@ -600,6 +664,7 @@ static void parse_cmdline(LPSTR lpCmdLine)
             "Flags:\n"
             "  --hide-window     Don't ShowWindow (harness mode).\n"
             "  --no-sgl          Skip LoadLibraryA(ddraw_dll.dll).\n"
+            "  --no-arc          Skip arc_CreateContainerEx + sgl_SetArchive.\n"
             "  --no-cd           Skip auto-cd to OPENMARE_GAME_DIR.\n"
             "  --allow-multi     Skip the single-instance mutex check.\n"
             "  --frames N        Exit after N frames (default: run forever).\n"
@@ -622,6 +687,7 @@ static void parse_cmdline(LPSTR lpCmdLine)
     }
     if (strstr(lpCmdLine, "--hide-window")) g_hide_window = 1;
     if (strstr(lpCmdLine, "--no-sgl"))      g_skip_sgl    = 1;
+    if (strstr(lpCmdLine, "--no-arc"))      g_skip_arc    = 1;
     if (strstr(lpCmdLine, "--no-cd"))       g_skip_cd     = 1;
     if (strstr(lpCmdLine, "--allow-multi")) g_allow_multi = 1;
     if (strstr(lpCmdLine, "--show-msgbox")) g_show_msgbox = 1;
