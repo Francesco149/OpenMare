@@ -122,28 +122,68 @@ TBD).
 No unit tests this session — pure-diagnostic.  All evidence is in the
 two live runs above + the iat_inspect.py output table.
 
-### Next session — which IDirectDraw call triggers Direct3DCreate9?
+### Follow-up — Direct3DCreate9 fires for BOTH; gate is at CreateDevice
 
-Stop chasing the IAT path; it works.  The new question: which
-IDirectDraw method call on the fake-DDraw object triggers one of the
-four lazy-init paths to Direct3DCreate9?  Candidates from the wrapper:
-0x1801b2c0 (looks like CreateSurface — 6+ args, lookahead at 0x180462e0
-CreateWindowExA hook stores last-seen w/h to `[0x1816fcec, 0x1816fcfc]`
-which CreateSurface compares against), or one of the other three
-callers.
+Built `tools/analyze/wrapper_d3d9_trigger.py` to hook all four
+lazy-init sites + DirectDrawCreate body + Direct3DCreate9 +
+IDirect3D9::CreateDevice (chained via Direct3DCreate9's onLeave).
 
-Diagnostic path: hook the fake-DDraw vtable methods on the IDirectDraw
-returned by the wrapper's DirectDrawCreate; trace which one(s) the
-engine calls in retail and which one(s) trigger Direct3DCreate9.  Then
-compare against drop-in to find the missing trigger.
+Live run, side-by-side:
 
-### Stop point — clean /clear boundary
+| t_ms | event                          | retail | drop-in |
+|------|--------------------------------|--------|---------|
+|   5  | sgl.InitHardware enter         | ✓      | ✓       |
+|   5  | sgl.probe enter                | ✓      | ✓       |
+|   6  | ddraw.DirectDrawCreate_body    | ✓      | ✓       |
+|   6  | ddraw.site_A (lazy-init)       | ✓      | ✓       |
+|   6  | d3d9.Direct3DCreate9           | ✓      | ✓       |
+|  99  | site_A + Direct3DCreate9 (2nd) | ✓      | ✓       |
+| 165  | sgl.probe LEAVE                | ✓      | ✓       |
+| 200+ | IDirect3D9::CreateDevice       | (later, post-ShowWindow) | NEVER |
 
-- Original hypothesis (IAT layout) tested empirically and refuted.
-- New diagnostic tool committed and reusable for future patch audits.
-- Concrete next-investigation target identified (4 lazy-init sites).
+So `Direct3DCreate9` is NOT the divergence point — it fires
+identically in both runs.  The actual gate is `CreateDevice` itself,
+which retail eventually reaches and drop-in does not.  In retail it
+fires AFTER `ShowWindow(hwnd, SW_SHOW)` (from `sgl-init-retail-v5`
+agent.log: `force_windowed[L2]: CreateDevice Windowed 0 → 1` appears
+right after the `[hide] ShowWindow ... original=0x00000005` line).
+Drop-in's `--hide-window` rewrites SW_SHOW → SW_HIDE for the main
+HWND, which may explain why the wrapper's state machine doesn't
+advance — but the same `force_windowed` + `hide_window` combo was used
+on the retail run and that one DID reach CreateDevice, so the gate
+must be more nuanced than "window must be visible."
 
-Suggest `/clear` before starting the vtable-trace investigation.
+### Stop point — natural /clear
+
+- IAT-patch hypothesis falsified (tool: `iat_inspect.py`).
+- Direct3DCreate9-trigger hypothesis falsified (tool:
+  `wrapper_d3d9_trigger.py`).
+- True gate identified as IDirect3D9::CreateDevice but its precise
+  trigger condition is undetermined.
+- Two reusable diagnostic tools committed.
+
+**Next session — choose one:**
+
+1. **Trace fake-IDirectDraw vtable methods.**  Hook every method on
+   the fake-DDraw object returned by `DirectDrawCreate` (vtable is
+   set up inside the wrapper at construction).  Run retail vs
+   drop-in for the first 500 ms.  The retail-only methods are the
+   suspects.  Likely candidates: `SetCooperativeLevel`,
+   `SetDisplayMode`, `CreateSurface`.
+
+2. **Pivot to a re-implemented wrapper.**  We've confirmed the
+   wrapper's IAT-patch + Direct3DCreate9 paths work fine on
+   mingw-built EXEs; the deeper gate is unclear and may require
+   weeks of vtable archeology.  An OpenMare-controlled
+   `ddraw.dll` replacement (drop-in compatible with the engine
+   `ddraw_dll.dll`'s static DDRAW imports) would sidestep the
+   investigation entirely.  Scope: implement `DirectDrawCreate`
+   returning a fake IDirectDraw, with a minimal vtable that
+   forwards `EnumDisplayModes`/`SetDisplayMode`/`CreateSurface`
+   to D3D9 ourselves.  Estimate: 2–3 sessions to a first working
+   surface; reuses our existing window-creation + sgl init.
+
+Suggest `/clear` before starting either path.
 
 ---
 
