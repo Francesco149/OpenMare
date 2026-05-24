@@ -38,6 +38,7 @@
 #include <stdint.h>
 
 #include "sgl.h"
+#include "dev_hooks.h"
 
 #define OPENMARE_CLASS  "OpenMareMain"
 #define OPENMARE_TITLE  "Patrician III"
@@ -58,8 +59,13 @@ static int       g_skip_sgl;        /* --no-sgl: don't try to load ddraw_dll.dll
 static int       g_skip_cd;         /* --no-cd: skip auto-cd to OPENMARE_GAME_DIR */
 static int       g_allow_multi;     /* --allow-multi: skip single-instance mutex */
 static unsigned  g_max_frames;      /* --frames N: voluntary exit after N frames (0 = forever) */
+static unsigned  g_grab_frame = 30; /* --grab-frame N: sgl_GrabScreen at this frame (0 = never) */
+static int       g_show_msgbox;     /* --show-msgbox: skip the MessageBox→stderr dev hook */
+static int       g_fullscreen;      /* --fullscreen: pass 1 to sgl_InitScreen (default: 0 = windowed) */
 static int       g_shutdown;        /* port of DAT_006da846 */
 static HANDLE    g_singleton_mutex; /* held for the whole process lifetime */
+static int       g_sgl_ready;       /* 1 after sgl_load + sgl_InitHardware succeed */
+static void     *g_render_target;   /* port of DAT_006dcd20[0] — sgl_GetRectClipper handle */
 
 /* Name of the single-instance mutex.  Session-scoped (no Global\ prefix)
  * so concurrent runs under different WSL/desktop sessions don't collide;
@@ -87,6 +93,9 @@ static void parse_cmdline(LPSTR);
 static void cd_to_game_dir(void);
 static int  acquire_singleton(void);
 static void release_singleton(void);
+static int  sgl_boot_hardware(void);
+static int  sgl_attach_window(void);
+static void sgl_shutdown(void);
 static void frame_limiter(void);
 static void main_loop_body(void);
 static void log_line(const char *fmt, ...);
@@ -97,6 +106,13 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
     g_hInstance = hInst;
 
     parse_cmdline(lpCmdLine);
+
+    /* Install MessageBox→stderr hook as early as possible — any modal
+     * popup between here and uninstall (in shutdown) gets redirected
+     * instead of blocking the process invisibly.  See dev_hooks.h. */
+    if (!g_show_msgbox) {
+        dev_hooks_install_messagebox();
+    }
 
     /* Single-instance enforcement before any other setup.  This catches
      * the dev-loop foot-gun of accidentally leaving a stray .exe alive
@@ -128,6 +144,21 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
         return 1;
     }
 
+    /* SGL bring-up — mirrors the retail order:
+     *   1. LoadLibrary + sgl_InitHardware  (here, before window creation)
+     *   2. CreateWindowEx                  (next block)
+     *   3. sgl_GetRectClipper + sgl_InitHardware_vid  (after window)
+     *
+     * Retail does (1) inside FUN_004bc680 (CYourApp::InitInstance), (2)
+     * via FUN_004c0a20, (3) inside FUN_004bccc0.  See
+     * docs/findings/sgl-renderer.md §"Per-frame render path" and
+     * docs/findings/winmain-and-bootstrap.md §"InitInstance call chain".
+     * Fail-soft on each step: a window-only skeleton with no renderer
+     * still boots, just without a SwapBuffer cycle.  */
+    if (!g_skip_sgl) {
+        sgl_boot_hardware();
+    }
+
     if (!create_main_window()) {
         log_line("CreateWindowExA failed: %lu", GetLastError());
         timeEndPeriod(1);
@@ -139,12 +170,8 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
         UpdateWindow(g_hwnd);
     }
 
-    /* Renderer DLL — runtime-resolved out of CWD, same way retail does.
-     * Fail-soft: window-only skeleton still works without it. */
-    if (!g_skip_sgl) {
-        if (!sgl_load(DEFAULT_SGL_DLL)) {
-            log_line("sgl_load failed — continuing as window-only skeleton");
-        }
+    if (g_sgl_ready) {
+        sgl_attach_window();
     }
 
     g_base_time_ms = timeGetTime();
@@ -158,10 +185,105 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
     log_line("OpenMare exiting after %u frames (%u ms wall)",
              g_frame_counter, g_total_ms);
 
-    sgl_unload();
+    sgl_shutdown();
     timeEndPeriod(1);
+    dev_hooks_uninstall_messagebox();
     release_singleton();
     return 0;
+}
+
+/* Load the SGL DLL and call sgl_InitHardware().  Sets g_sgl_ready on
+ * success; leaves it 0 on any failure (caller treats that as window-only
+ * mode).  Mirrors the first half of retail's FUN_004bc680. */
+static int sgl_boot_hardware(void)
+{
+    if (!sgl_load(DEFAULT_SGL_DLL)) {
+        log_line("sgl_load failed — continuing as window-only skeleton");
+        return 0;
+    }
+    if (!sgl_InitHardware) {
+        log_line("sgl_InitHardware slot is NULL");
+        return 0;
+    }
+    int rc = ((sgl_InitHardware_fn)sgl_InitHardware)();
+    if (!rc) {
+        log_line("sgl_InitHardware() returned 0 — renderer init failed");
+        return 0;
+    }
+    log_line("sgl_InitHardware() ok");
+    g_sgl_ready = 1;
+    return 1;
+}
+
+/* Wire the main window into the SGL renderer.  Mirrors retail's
+ * FUN_004bb520 + FUN_004bccc0 first-call branch (the one taken when
+ * DAT_006dccc0 == 0):
+ *
+ *   1. sgl_GetRectClipper()                          → render target
+ *   2. sgl_InitScreen(hwnd, windowed, 0, &width_h)   → bind hwnd + mode
+ *   3. sgl_SetScreenDimensions(0, 0, w, h, 1.0, 1000.0) → viewport / projection
+ *
+ * NOTE: the function the engine calls is sgl_InitScreen (slot 0x006da99c
+ * via thunk FUN_004bb590), NOT sgl_InitHardware_vid (slot 0x006da9a4).
+ * The first attempt at this port confused them via X-macro index
+ * arithmetic — the X-macro order is the resolution iteration order, not
+ * the .data slot order, so adjacent slots aren't adjacent in the X-macro.
+ * Cross-check with tools/analyze/dump_sgl_table.py.
+ *
+ * Leaves g_render_target NULL on any failure; main loop's SGL block is
+ * skipped in that case. */
+static int sgl_attach_window(void)
+{
+    if (!sgl_GetRectClipper || !sgl_InitScreen || !sgl_SetScreenDimensions) {
+        log_line("sgl_GetRectClipper / sgl_InitScreen / sgl_SetScreenDimensions slot is NULL");
+        return 0;
+    }
+    g_render_target = ((sgl_GetRectClipper_fn)sgl_GetRectClipper)();
+    if (!g_render_target) {
+        log_line("sgl_GetRectClipper() returned NULL");
+        return 0;
+    }
+    /* arg 2: the "fullscreen" flag.  Retail hard-codes DAT_006dcb90 = 1
+     * in InitInstance just before sgl_InitHardware, which means retail
+     * defaults to fullscreen; gl.cfg doesn't override it (the shipped
+     * GOG gl.cfg has only TextureCacheSize, no Renderer section).  Our
+     * drop-in deviates to windowed-default per the drop-in policy in
+     * PLAN.md §3, so we pass 0 here.  Confirmed by the "setdisplaymode
+     * failed" DDraw error that fires when we pass 1 — fullscreen needs
+     * an exclusive cooperative-level our window isn't configured for.
+     *
+     * arg 3: a flags / cache field set by FUN_004bc010 (gl.cfg parser,
+     * not yet ported).  Retail's gl.cfg only specifies TextureCacheSize
+     * = 48000000 (= 0x2DC6C00); the parser may also push this into the
+     * settings struct.  Starting with 0 — bump to 48000000 if the DLL
+     * complains about texture allocation. */
+    int wh[2] = { DEFAULT_WIDTH, DEFAULT_HEIGHT };
+    int rc = ((sgl_InitScreen_fn)sgl_InitScreen)(
+        g_hwnd, g_fullscreen, /*flags*/ 0, wh);
+    if (!rc) {
+        log_line("sgl_InitScreen(hwnd=%p, fullscreen=%d, flags=0, %dx%d)"
+                 " returned 0", (void *)g_hwnd, g_fullscreen, wh[0], wh[1]);
+        g_render_target = NULL;
+        return 0;
+    }
+    ((sgl_SetScreenDimensions_fn)sgl_SetScreenDimensions)(
+        0, 0, DEFAULT_WIDTH, DEFAULT_HEIGHT, 1.0f, 1000.0f);
+    log_line("sgl_attach_window ok — rt=%p, %dx%d",
+             g_render_target, wh[0], wh[1]);
+    return 1;
+}
+
+/* Mirror of retail's renderer-shutdown sequence: sgl_ShotDown (slot
+ * 0x006da884) then unload the DLL.  Idempotent — safe even when the
+ * SGL bring-up never succeeded. */
+static void sgl_shutdown(void)
+{
+    if (g_sgl_ready && sgl_ShotDown) {
+        ((sgl_ShotDown_fn)sgl_ShotDown)();
+    }
+    g_render_target = NULL;
+    g_sgl_ready     = 0;
+    sgl_unload();
 }
 
 /* Acquire a session-scoped named mutex so only one openmare-*.exe runs
@@ -206,11 +328,19 @@ static void release_singleton(void)
     }
 }
 
-/* Port of FUN_004b8a40's PeekMessage/Dispatch/limiter section. The retail
- * function additionally calls into the scene vtable for render; that gets
- * filled in as subsystems land. */
+/* Port of FUN_004b8a40's main-loop body, including the SGL frame
+ * bracket: retail calls sgl_SetActiveClipper(rt) before the message
+ * pump, runs the limiter + scene render, then sgl_SwapBuffer(2) +
+ * sgl_ResetClipper() inside end_of_frame (FUN_004b8ff0).  We have no
+ * scene to render yet, so the back buffer stays whatever the SGL DLL
+ * cleared it to (probably black); swapping anyway exercises the full
+ * present path so we can validate via sgl_GrabScreen. */
 static void main_loop_body(void)
 {
+    if (g_render_target) {
+        ((sgl_SetActiveClipper_fn)sgl_SetActiveClipper)(g_render_target);
+    }
+
     MSG msg;
     while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE)) {
         if (msg.message == WM_QUIT) {
@@ -221,6 +351,24 @@ static void main_loop_body(void)
         DispatchMessageA(&msg);
     }
     frame_limiter();
+
+    if (g_render_target) {
+        ((sgl_SwapBuffer_fn)sgl_SwapBuffer)(2);
+
+        /* One-shot screenshot trigger — proves the back buffer reached
+         * the display path.  Retail wires this via the DAT_006dcbd1 +
+         * DAT_006dcc13 trigger-byte dance in FUN_004b8ff0; we just
+         * call sgl_GrabScreen(2, 0) directly.  Format 2 = 24-bit BMP
+         * (validated 2026-05-24 live against retail). */
+        if (g_grab_frame && g_frame_counter == g_grab_frame && sgl_GrabScreen) {
+            CreateDirectoryA("grabs", NULL);
+            int rc = ((sgl_GrabScreen_fn)sgl_GrabScreen)(2, 0);
+            log_line("sgl_GrabScreen(2, 0) at frame %u → grabs/ rc=%d",
+                     g_frame_counter, rc);
+        }
+
+        ((sgl_ResetClipper_fn)sgl_ResetClipper)();
+    }
 }
 
 /* Verbatim port of FUN_004bd180. Increments the frame counter, computes
@@ -359,6 +507,11 @@ static void parse_cmdline(LPSTR lpCmdLine)
             "  --no-cd           Skip auto-cd to OPENMARE_GAME_DIR.\n"
             "  --allow-multi     Skip the single-instance mutex check.\n"
             "  --frames N        Exit after N frames (default: run forever).\n"
+            "  --grab-frame N    sgl_GrabScreen at frame N (default: 30, 0 = off).\n"
+            "  --show-msgbox     Disable the MessageBox→stderr dev hook.\n"
+            "                    (Default: hooked; popups land in stderr + return IDOK.)\n"
+            "  --fullscreen      Pass fullscreen=1 to sgl_InitScreen.\n"
+            "                    (Default: windowed. Likely fails under WSLInterop.)\n"
             "\n"
             "By default, OpenMare reads OPENMARE_GAME_DIR from the\n"
             "environment and SetCurrentDirectoryA into it before loading\n"
@@ -375,9 +528,14 @@ static void parse_cmdline(LPSTR lpCmdLine)
     if (strstr(lpCmdLine, "--no-sgl"))      g_skip_sgl    = 1;
     if (strstr(lpCmdLine, "--no-cd"))       g_skip_cd     = 1;
     if (strstr(lpCmdLine, "--allow-multi")) g_allow_multi = 1;
+    if (strstr(lpCmdLine, "--show-msgbox")) g_show_msgbox = 1;
+    if (strstr(lpCmdLine, "--fullscreen"))  g_fullscreen  = 1;
 
     const char *p = strstr(lpCmdLine, "--frames ");
     if (p) g_max_frames = (unsigned)strtoul(p + 9, NULL, 10);
+
+    p = strstr(lpCmdLine, "--grab-frame ");
+    if (p) g_grab_frame = (unsigned)strtoul(p + 13, NULL, 10);
 }
 
 /* Goes to stderr in the -debug build (console subsystem); silently drops

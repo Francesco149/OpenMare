@@ -22,9 +22,10 @@
 #define OPENMARE_SGL_H
 
 #include <windows.h>
+#include <stdint.h>
 #include "sgl_table.h"
 
-typedef void (WINAPI *sgl_fn)(void);
+typedef void (*sgl_fn)(void);
 
 /* One extern slot per symbol — declared via the X-macro to keep the
  * list of 180 names in exactly one place (sgl_table.h). */
@@ -40,5 +41,22 @@ int sgl_load(const char *dll_path);
 
 /* Free the DLL handle. Idempotent. */
 void sgl_unload(void);
+
+/* --- Typed signatures (recovered from retail call sites) ---
+ *
+ * Convention: sgl_* exports are __cdecl. The engine reaches them via
+ * 6-byte `jmp [slot]` thunks (FUN_004bbXXX) — the thunks preserve the
+ * caller's stack frame, so the convention matches retail's compile-time
+ * default (MSVC 6 / __cdecl). If we ever see a stack imbalance crash
+ * the most likely culprit is __stdcall here. */
+typedef int  (*sgl_InitHardware_fn)       (void);
+typedef int  (*sgl_InitScreen_fn)         (HWND hwnd, int windowed, uint32_t flags, int *width_height);
+typedef void (*sgl_SetScreenDimensions_fn)(int x, int y, int width, int height, float z_near, float z_far);
+typedef void*(*sgl_GetRectClipper_fn)     (void);
+typedef void (*sgl_SetActiveClipper_fn)   (void *rt);
+typedef void (*sgl_ResetClipper_fn)       (void);
+typedef int  (*sgl_SwapBuffer_fn)         (int mode);
+typedef int  (*sgl_GrabScreen_fn)         (int format, int unknown);
+typedef void (*sgl_ShotDown_fn)           (void);
 
 #endif /* OPENMARE_SGL_H */

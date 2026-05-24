@@ -1,6 +1,6 @@
 # Finding: SGL renderer (`ddraw_Dll.dll`) and the per-frame render path
 
-> Last revised: 2026-05-24 (screenshot trigger live-validated).
+> Last revised: 2026-05-24 (renderer ported into src/; first frame validated via sgl_GrabScreen).
 > Cross-references:
 > - `docs/findings/winmain-and-bootstrap.md` — entry chain, MFC bootstrap,
 >   main loop, frame limiter.
@@ -66,25 +66,70 @@ file offset 0x2bbc28 for VA `0x006bbc28`, and prints `<index> <slot_va>
 
 ### Slots most relevant to the harness
 
-| slot VA      | symbol                  | role                                      |
-|--------------|-------------------------|-------------------------------------------|
-| `0x006da9ec` | `sgl_Flip`              | DDraw page flip (engine does NOT call this) |
-| `0x006da9e8` | `sgl_SwapBuffer`        | **the actual present call** — thunk `FUN_004bb460` |
-| `0x006da958` | `sgl_OffscreenToFront`  | back→primary blit (alt-path; TBD if called) |
+| slot VA      | symbol                    | role                                      |
+|--------------|---------------------------|-------------------------------------------|
+| `0x006da9ec` | `sgl_Flip`                | DDraw page flip (engine does NOT call this) |
+| `0x006da9e8` | `sgl_SwapBuffer`          | **the actual present call** — thunk `FUN_004bb460` |
+| `0x006da958` | `sgl_OffscreenToFront`    | back→primary blit (alt-path; TBD if called) |
 | `0x006da954` | `sgl_OffscreenToFront_RC` | rect-clipped variant                    |
-| `0x006da9ac` | `sgl_GrabScreen`        | **built-in BMP dump** — thunk `FUN_004bb550` |
-| `0x006da9f0` | `sgl_Finish3D`          | end-of-3D-batch — thunk `FUN_004bb440`    |
-| `0x006da9f4` | `sgl_FillSolidRect`     | solid-color fill                          |
-| `0x006da9a0` | `sgl_InitHardware`      | renderer init — thunk `FUN_004bb570`      |
-| `0x006da884` | `sgl_ShotDown`          | renderer shutdown                         |
-| `0x006da928` | `sgl_SetActiveClipper`  | per-target clipper bind — thunk `FUN_004bb780` |
-| `0x006da938` | `sgl_ResetClipper`      | end-of-frame clipper reset — thunk `FUN_004bb740` |
+| `0x006da9ac` | `sgl_GrabScreen`          | **built-in BMP dump** — thunk `FUN_004bb550` |
+| `0x006da9f0` | `sgl_Finish3D`            | end-of-3D-batch — thunk `FUN_004bb440`    |
+| `0x006da9f4` | `sgl_FillSolidRect`       | solid-color fill                          |
+| `0x006da9a0` | `sgl_InitHardware`        | global renderer init — thunk `FUN_004bb570` |
+| `0x006da99c` | `sgl_InitScreen`          | per-window/per-mode init (takes HWND, fullscreen flag, +0x04 cfg, &width_height) — thunk `FUN_004bb590` |
+| `0x006da8a4` | `sgl_SetScreenDimensions` | viewport (x, y, w, h, near, far floats) — thunk `FUN_004bb9d0` |
+| `0x006da9b8` | `sgl_GetRectClipper`      | render-target alloc — thunk `FUN_004bb520` |
+| `0x006da884` | `sgl_ShotDown`            | renderer shutdown                         |
+| `0x006da928` | `sgl_SetActiveClipper`    | per-target clipper bind — thunk `FUN_004bb780` |
+| `0x006da938` | `sgl_ResetClipper`        | end-of-frame clipper reset — thunk `FUN_004bb740` |
 
 `sgl_Flip` is unreferenced (grep `_DAT_006da9ec` in the decompile —
 0 hits). The engine uses `sgl_SwapBuffer(2)` as its present, not
 `sgl_Flip`. The literal `2` is the same value `FUN_004b8ff0` passes
 unconditionally; the slot's semantics (front/back buffer index? sync
 flag?) are TBD inside `ddraw_Dll.dll`.
+
+## Renderer bring-up sequence (retail's InitInstance, our `src/main.c`)
+
+The full SGL init chain, in order, with both retail VAs and our
+implementation locations:
+
+| step | retail call                                  | our port                  | semantics                              |
+|------|----------------------------------------------|---------------------------|----------------------------------------|
+| 1    | `FUN_004bad00("ddraw_dll.dll")` (inside `FUN_004bc680`) | `sgl_load()`         | LoadLibrary + 180× GetProcAddress      |
+| 2    | `FUN_004bb570()` (= `sgl_InitHardware()`)    | `sgl_boot_hardware()`     | Global subsystem init (no args)        |
+| 3    | `FUN_004c0a20()` — RegisterClass + CreateWindowEx + ShowCursor(0) | inline in `WinMain` | Window creation              |
+| 4    | `FUN_004bc880()` — `arc_CreateContainerEx("sgl2d", 1)` + `sgl_SetArchive` | (skipped — no archives yet) | Built-in UI sprite archive container |
+| 5    | `FUN_004bb520()` (= `sgl_GetRectClipper()`)  | `sgl_attach_window()`     | Allocates `DAT_006dcd20[0]` render target |
+| 6    | `FUN_004bb590(hwnd, settings[0x20], settings[0x4], &settings[0x8])` (= `sgl_InitScreen(...)`) | `sgl_attach_window()` | Per-window/per-mode init |
+| 7    | `FUN_004bb9d0(0, 0, w, h, 1.0f, 1000.0f)` (= `sgl_SetScreenDimensions(...)`) | `sgl_attach_window()` | Viewport / clip / projection setup |
+| 8    | per-frame: `sgl_SetActiveClipper(rt)` → … → `sgl_SwapBuffer(2)` → `sgl_ResetClipper()` | `main_loop_body()` | Frame bracket |
+| 9    | `sgl_ShotDown()`                              | `sgl_shutdown()`          | Renderer teardown                      |
+
+The signature of `sgl_InitScreen` is **(`HWND`, `int fullscreen`, `uint32_t flags`, `int *width_height_pair`)** based on the engine
+call shape.  Retail passes:
+
+- `fullscreen` = `DAT_006dcb90` = `1` (baked into `InitInstance`).
+  Retail defaults to fullscreen.
+- `flags` = `DAT_006dcb74` = set by `FUN_004bc010` (gl.cfg parser).
+  Unknown content; with the shipped GOG `gl.cfg` (just
+  `TextureCacheSize = 48000000`, no `[Renderer]` section), it's most
+  likely 0 or the texture-cache size.  Our port passes 0; bump to
+  48000000 if the DLL complains about texture allocation later.
+- `width_height_pair` = `&DAT_006dcb78` = `{800, 600}` (baked into
+  `InitInstance`).
+
+> **Gotcha (worth bookmarking):** the engine's settings struct at
+> `DAT_006dcb70` has the **fullscreen** flag at offset `+0x20`, not
+> the **windowed** flag.  `1` means fullscreen; `0` means windowed.
+> A drop-in that wants the friendlier default needs to pass `0` here.
+> When we passed `1` (thinking "windowed"), the SGL DLL fired the
+> modal `"SGL: SetDisplayMode failed"` (caught by our `MessageBox →
+> stderr` hook in `src/dev_hooks.c`).
+
+`sgl_SetScreenDimensions` takes 6 args: `(int x, int y, int width,
+int height, float z_near, float z_far)`.  Retail's float constants
+are `0x3f800000` (= `1.0f`) and `0x447a0000` (= `1000.0f`).
 
 ## Per-frame render path
 

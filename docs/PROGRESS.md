@@ -7,6 +7,154 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-05-24 — SGL renderer alive end-to-end + MessageBox→stderr hook
+
+Third SGL session.  Renderer is fully initialised through to a
+back-buffer present, validated via the built-in `sgl_GrabScreen` BMP
+dump.  Also a debugging-workflow primitive: a 5-byte trampoline hook
+on `user32!MessageBoxA/W` so modals can't ever silently block the
+process again.
+
+**Landed:**
+
+- **Typed SGL signatures in `src/sgl.h`** — `sgl_InitHardware`,
+  `sgl_InitScreen`, `sgl_GetRectClipper`, `sgl_SetScreenDimensions`,
+  `sgl_SetActiveClipper`, `sgl_ResetClipper`, `sgl_SwapBuffer`,
+  `sgl_GrabScreen`, `sgl_ShotDown`.  The other 170 stay untyped
+  `sgl_fn`; we add typedefs as each call site appears.  All __cdecl
+  (the SGL DLL exports are undecorated — no `@N` suffix — which is
+  the cdecl marker.  The original `sgl_fn = void(WINAPI*)(void)`
+  typedef was wrong; changed to plain `void(*)(void)`.
+
+- **`src/main.c` boot order rewritten to mirror retail's InitInstance:**
+  ```
+  1. sgl_load(DEFAULT_SGL_DLL)             // FUN_004bad00
+  2. sgl_InitHardware()                    // FUN_004bb570 / FUN_004bc680
+  3. RegisterClass + CreateWindowEx + ShowWindow
+  4. sgl_GetRectClipper()                  // FUN_004bb520
+  5. sgl_InitScreen(hwnd, 0, 0, &wh)       // FUN_004bb590 inside FUN_004bccc0
+  6. sgl_SetScreenDimensions(0, 0, w, h, 1.0f, 1000.0f)  // FUN_004bb9d0
+  ```
+  Steps 4–6 live in `sgl_attach_window()`; step 2 in
+  `sgl_boot_hardware()`.  `sgl_shutdown()` calls `sgl_ShotDown()` +
+  `sgl_unload()`.  Fail-soft at each step — a window-only skeleton
+  still boots if any SGL call fails.
+
+- **Per-frame SGL bracket in `main_loop_body`** — `sgl_SetActiveClipper`
+  before the message pump, `sgl_SwapBuffer(2)` + `sgl_ResetClipper`
+  after the frame limiter.  Optional one-shot `sgl_GrabScreen(2, 0)`
+  at frame N (controlled by `--grab-frame N`, default 30).  Matches
+  the structure of retail's `end_of_frame` (`FUN_004b8ff0`), minus the
+  scene-vtable render block we don't have yet.
+
+- **`--fullscreen` flag** — passes `fullscreen=1` to `sgl_InitScreen`
+  (default `0` for drop-in windowed semantics).  Useful for
+  deliberately exercising the fullscreen error path.
+
+- **`src/dev_hooks.{c,h}` + `--show-msgbox` opt-out** — install-time
+  5-byte `jmp rel32` patch on `user32!MessageBoxA` and `MessageBoxW`.
+  Hook formats the caption / body / type to stderr inside a loud
+  `[!!! REDIRECTED MESSAGEBOX !!!]` banner (also via
+  `OutputDebugStringA` for DbgView) and returns `IDOK` immediately,
+  so the process never blocks on a modal.  Works because Win10+
+  user32 exports start with the canonical 5-byte hot-patch pad
+  (`8B FF 55 8B EC`).  Restored on shutdown.  Default ON; pass
+  `--show-msgbox` to disable.
+
+**Validated end-to-end** (`tools/run-openmare.sh` + visible window):
+
+```
+[dev_hooks] hooked MessageBoxA @ 745d6e60
+[dev_hooks] hooked MessageBoxW @ 745d7380
+[openmare] cwd → "C:\GOG Games\Patrician 3"
+[openmare] OpenMare starting (hide_window=0, max_frames=100)
+[sgl] loaded "ddraw_dll.dll" (180 symbols)
+[openmare] sgl_InitHardware() ok
+[openmare] sgl_attach_window ok — rt=0326a0b0, 800x600
+[openmare] sgl_GrabScreen(2, 0) at frame 30 → grabs/ rc=0
+[openmare] OpenMare exiting after 100 frames (2504 ms wall)
+```
+
+`grabs/Grab_0000.bmp` is a valid 800×600×24-bit BMP (1440054 bytes,
+correct headers).  All pixels black (0,0,0) — expected: we never
+draw anything between `SetActiveClipper` and `SwapBuffer`.  The
+renderer pipeline is alive from end to end; "draw a known color to
+prove the present path conclusively" is queued (task #6).
+
+**Hook validation** (deliberately re-trigger the failure path with
+`--fullscreen`):
+
+```
+[openmare] sgl_InitHardware() ok
+
+================================================================================
+[!!! REDIRECTED MESSAGEBOX !!!] MessageBoxA — auto-returning IDOK
+  caption: SGL
+  body:    SetDisplayMode failed
+  type:    0x10
+================================================================================
+
+[openmare] sgl_InitScreen(hwnd=055701cc, fullscreen=1, flags=0, 800x600) returned 0
+[openmare] OpenMare exiting after 50 frames (1021 ms wall)
+[launcher] child exited (rc=0)
+```
+
+The exact "SGL → SetDisplayMode failed" textbox that burned ~30 min
+mid-session (debugging via "user, what does it say on screen?") now
+lands directly in agent-mode output.  Clean exit instead of hung
+modal.
+
+**Two foot-guns identified and documented (worth a re-read next
+session):**
+
+1. **X-macro index ≠ slot offset.**  The 180 entries in
+   `SGL_FUNCTIONS(X)` are listed in *resolution iteration order* (the
+   order the resolver walks the name table at VA 0x006bbc28), NOT in
+   .data slot order.  Adjacent X-macro entries are NOT adjacent in
+   .data — e.g. `sgl_InitHardware` (slot 0x006da9a0) and
+   `sgl_InitHardware_vid` (slot 0x006da9a4) are 95 / 94 in the table
+   but separated in the X-macro by `sgl_GrabScreen`, `sgl_SaveTexture`
+   etc.  First port attempt got bitten by `_DAT_006da99c → "X-macro
+   entry before sgl_InitHardware" → sgl_InitHardware_vid`, but
+   `_DAT_006da99c` is actually `sgl_InitScreen`.  Always cross-check
+   slot→name with `tools/analyze/dump_sgl_table.py`.
+
+2. **Retail's hard-coded default is fullscreen.**
+   `DAT_006dcb90 = 1` baked into InitInstance (right before
+   `sgl_InitHardware`) means *fullscreen*.  `gl.cfg` in the GOG
+   install has only `TextureCacheSize = 48000000` — no `[Renderer]`
+   section — so retail boots fullscreen by default.  When we naively
+   passed `windowed=1` (under the assumption that "windowed" was
+   semantically the right name for that 1-bit), the SGL DLL tried
+   `SetDisplayMode` against our windowed HWND and threw the
+   `SetDisplayMode failed` modal.  Drop-in passes `0` here.
+
+**Stop point:**
+
+- SGL renderer brings up cleanly; first frame round-trips through
+  `sgl_GrabScreen` to a valid BMP.
+- MessageBox→stderr hook is in place.  Future modal failures are
+  no longer agent-hostile.
+
+**Next session candidates** (in priority order):
+
+1. **Draw something** (task #6) — `sgl_FillSolidRect` with magenta
+   before `sgl_SwapBuffer` so the BMP shows a known non-black color.
+   Conclusively proves the present path is reading our output.
+2. **Port `FUN_004bc010`** — gl.cfg + game.ini parser, removing the
+   `DEFAULT_SGL_DLL` hardcode and giving us a real settings struct
+   instead of guessing arg 3 to `sgl_InitScreen`.
+3. **Live-validate hidden-window path** (`--hide-window`) — confirm
+   `sgl_GrabScreen` still produces valid pixels when the HWND is
+   never visible.  The harness flow depends on this.
+4. **Hook `sgl_EnableMessageBoxes(0)`** — the SGL DLL exports this
+   (slot 75 in `ddraw_Dll.dll`).  Complementary to the user32 hook:
+   suppresses popups at the source rather than catching them at
+   `MessageBoxA`.  Probably not necessary now that we have the
+   `MessageBoxA` hook, but worth a one-line experiment.
+
+---
+
 ## 2026-05-24 — Defensive dev-loop: job-object launcher + single-instance mutex
 
 Cleanup pass on the dev-loop foot-guns from the SGL session.  Two new
