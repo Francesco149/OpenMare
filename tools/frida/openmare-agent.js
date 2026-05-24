@@ -1718,4 +1718,41 @@ rpc.exports = {
         const va = parseInt(vaHex, 16);
         return rva(va).readByteArray(n | 0);
     },
+
+    // Diagnostic for the post-init-silence mystery. Returns the live
+    // bytes at the thunk (8 bytes around the 6-byte ff 25 form), the
+    // slot's current u32 value, the bytes at that slot's target, and
+    // the bytes at a known call site (so we can compare static vs live
+    // for any patches by Frida or by the engine itself).
+    inspectSglPath: function (thunkVa, slotVa, callsiteVa) {
+        const thunkPtr   = rva(parseInt(thunkVa, 16));
+        const slotPtr    = rva(parseInt(slotVa, 16));
+        const callsitePtr= rva(parseInt(callsiteVa, 16));
+        const thunkBytes = thunkPtr.readByteArray(8);
+        const slotVal    = slotPtr.readU32();
+        // The slot target is in the SGL DLL, not in Patrician3.exe — so
+        // we read it as an absolute pointer, not via rva().
+        const slotTargetPtr = ptr(slotVal >>> 0);
+        let slotTargetBytes = null;
+        try { slotTargetBytes = slotTargetPtr.readByteArray(16); }
+        catch (_) {}
+        const callsiteBytes = callsitePtr.readByteArray(8);
+        return {
+            thunk_addr:        thunkPtr.toString(),
+            thunk_bytes_hex:   Array.from(new Uint8Array(thunkBytes))
+                                  .map(function(b){return b.toString(16).padStart(2,'0');})
+                                  .join(' '),
+            slot_addr:         slotPtr.toString(),
+            slot_value_hex:    '0x' + slotVal.toString(16),
+            slot_target_bytes: slotTargetBytes
+                ? Array.from(new Uint8Array(slotTargetBytes))
+                       .map(function(b){return b.toString(16).padStart(2,'0');})
+                       .join(' ')
+                : '(unreadable)',
+            callsite_addr:     callsitePtr.toString(),
+            callsite_bytes_hex:Array.from(new Uint8Array(callsiteBytes))
+                                  .map(function(b){return b.toString(16).padStart(2,'0');})
+                                  .join(' '),
+        };
+    },
 };
