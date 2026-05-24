@@ -41,6 +41,7 @@ import argparse
 import datetime as dt
 import json
 import os
+import shutil
 import socket
 import struct
 import subprocess
@@ -191,7 +192,11 @@ def _sweep_grabs(
         # sgl-renderer.md open question — could be TGA/PCX on some configs).
         dst = frames_dir / f"frame_{rf:05d}{src.suffix.lower() or '.bmp'}"
         try:
-            src.replace(dst)
+            # shutil.move handles cross-device moves (copy + unlink). The
+            # engine's grabs/ lives under /mnt/c/... (9p Windows mount)
+            # while frames_dir is under /opt/src/... (ext4 native); a
+            # naive Path.replace fails with EXDEV.
+            shutil.move(str(src), str(dst))
             matched.append(rf)
             f_log.write(f"[grabs] {src.name} → {dst.name} "
                         f"(requested={rf} actual={trig['actual_frame']})\n")
@@ -495,10 +500,16 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
 
     deadline = t0 + (cfg.duration_ms / 1000.0)
     while not done.is_set() and time.monotonic() < deadline:
+        # Early-exit once every requested capture frame has had its trigger
+        # fired by the agent. The BMP sweep happens post-loop on the same
+        # thread — the engine writes sgl_GrabScreen synchronously inside
+        # fn_end_of_frame, so a fired trigger means the BMP is on disk
+        # before the next end_of_frame entry.
         if (cfg.capture_frames
-                and set(captured) >= set(cfg.capture_frames)
+                and len(screenshot_triggers) >= len(cfg.capture_frames)
                 and last_engine_frame >= cfg.max_frames):
-            f_log.write(f"[done] all frames captured ({len(captured)})\n")
+            f_log.write(
+                f"[done] all {len(screenshot_triggers)} triggers fired\n")
             break
         time.sleep(0.05)
 
