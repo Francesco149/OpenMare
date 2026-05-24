@@ -418,6 +418,15 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             f_log.write(f"[max_frames] engine frame={p.get('frame')}\n")
             done.set()
             return
+        if kind == "frame_tick":
+            # Per-frame heartbeat from installFrameCounterHook(); fires
+            # ~50/sec under normal play and far faster under turbo. We
+            # use it only to keep last_engine_frame current; logging
+            # every tick would flood agent.log. The pump-counter
+            # [pump] line above provides a periodic alive-signal.
+            last_engine_frame = max(last_engine_frame,
+                                    int(p.get("frame", -1)))
+            return
 
         f_log.write(f"[unhandled] {p}\n")
 

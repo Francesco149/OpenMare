@@ -689,3 +689,115 @@ Other queued items (carried forward, unchanged):
 - Fix `ensure_frida_server()` probe — swap `_tcp_open` for a real
   Frida-transport ping (restores auto-start under Hyper-V firewall).
 - Add `--remote` to `smoke-test.py`.
+
+---
+
+## 2026-05-24 — Screenshot trigger + live validation of both subsystems
+
+Picked up candidates #1 and #2 from the previous session together
+since they pair so neatly: input recorder needs live validation
+against retail, screenshot trigger needs live validation against
+retail, and exercising both in one session gives a complete
+"interactive scenario recorder" demo.
+
+**What landed:**
+
+1. **Commit `095bb82`** — `installScreenshotTriggerHook()` in the
+   agent hooks `fn_end_of_frame` onEnter; when `frameNo() >= head
+   of g_screenshot_frames_remaining`, writes `0xff` to both
+   `var_screenshot_trigger_1` and `_2` and pops the head. The
+   engine's own end-of-frame block then sees both as non-zero, runs
+   `CreateDirectoryA("grabs", 0)` + `sgl_GrabScreen(2, 0)`, and
+   clears them. Driver-side: `_snapshot_grabs()` pre-run captures
+   the existing `grabs/` contents, `_sweep_grabs()` post-run pairs
+   new BMPs (mtime-sorted) against the agent's in-order
+   `screenshot_triggered` events and moves them into
+   `runs/<dir>/frames/` renamed to `frame_<requested_frame:05d>.bmp`.
+   Wired through the existing `--capture-frames N1,N2,…` CLI flag —
+   no new flags needed. Logged a new `[shot]` event-line + an
+   `[ready] … shot_frames=N` field for at-a-glance visibility.
+2. **Commit `4ea890b`** — two real bugs surfaced by the first live
+   run: (a) `Path.replace()` failed cross-FS with `EXDEV` because
+   `grabs/` lives on `/mnt/c/...` (9p Windows mount) while
+   `runs/<dir>/frames/` lives on `/opt/src/...` (WSL ext4); switched
+   to `shutil.move()` which falls back to copy+unlink. (b) The
+   wait-loop's early-exit was checking `len(captured)` but
+   `captured` is now only populated post-loop by the sweep; switched
+   to `len(screenshot_triggers)`, populated synchronously per-fire
+   by the agent.
+3. **Commit (this)** — findings docs updated with real numbers,
+   PROGRESS entry, `[unhandled] frame_tick` log-spam fix in
+   driver (the per-frame heartbeat from `installFrameCounterHook()`
+   fires ~50/sec; was bloating agent.log without value — handle it
+   as a no-op that updates `last_engine_frame`).
+
+**Live validation — two sessions:**
+
+Session 1 (`runs/input-shot-validation/20260524-020244/`): 45 s with
+`--record-input --force-windowed --capture-frames 1000,2000,3000,4000`.
+All 4 trigger fires landed perfectly (each one frame after requested
+— the `≥`-match rule firing on the next `end_of_frame` after the
+counter catches up). 4 BMPs in `grabs/` but the cross-device move
+failed; only 1 WM_* event captured because the window came up
+unfocused and I (the human) was distracted and never clicked. The
+session surfaced both bugs above.
+
+Session 2 (`runs/input-shot-validation/20260524-020726/`): same
+parameters; user actually played this time — navigated main menu,
+started a single-player game, hit ESC, exited. Results:
+
+- **283 WM_* events** over 15.0 s = **18.8 events/sec**.
+- Distribution: 267 `WM_MOUSEMOVE` (94.3 %), 7 `WM_LBUTTONDOWN`,
+  7 `WM_LBUTTONUP`, 1 `WM_KEYDOWN` (ESC), 1 `WM_KEYUP` (ESC).
+- Sparse extractor condensed 283 → 8 events (7 button presses +
+  1 ESC) — the actual scenario-replay surface.
+- **All in via `DispatchMessageA`**, none via `W` (matches the
+  import-table observation).
+- Frame counter rate: **91.0 ticks/sec = 45.5 visible FPS** (close
+  to the 50-FPS cap; limiter Sleep gate is doing its job).
+- 1 BMP swept successfully → `runs/<dir>/frames/frame_01000.bmp`.
+  Shots 2–4 never fired because the user quit the engine before
+  the counter reached 2000. The single BMP shows the actual game
+  view (Luebeck map, year 1345, "very slow" speed) — confirms the
+  trigger captures live engine state, not just menu screens.
+
+Both `docs/findings/input-trace.md` (new §"Output volume in
+practice" with the real table; corrected the "1000-2000 messages/sec
+under turbo" claim — that was the engine's dispatch rate, not what
+makes it past our filter) and `docs/findings/sgl-renderer.md` (new
+§"Validated 2026-05-24" inside "Built-in BMP capture", answering
+both prior open questions: format = 24-bit BMP, filename =
+`Grab_NNNN.bmp` with process-lifetime counter) reflect this run.
+
+**Tests green:** 5/5. No new tests — the new code paths
+(`installScreenshotTriggerHook`, `_snapshot_grabs`, `_sweep_grabs`)
+are validated by the live runs above; the failure modes that
+testing would catch (cross-FS move, early-exit-during-sweep) only
+manifest in the integrated environment anyway.
+
+**Next session** — three obvious candidates:
+
+1. **Fix `hide_window` passthrough.** Still the queued #3 from
+   last time; required before any silent long-running capture
+   (right now any session needs the human to focus the window for
+   input to register, which doesn't scale to scenario testing).
+2. **`tools/scenario-test.py`.** Now that we have both recording
+   sides (input + frames) and a replay-input plumbing stub
+   (`g_input_trace` in the agent, `--input-trace` in the CLI),
+   the next step is the end-to-end "record once, replay against
+   self, diff frames" loop. The agent's `force_input` path is
+   marked "no-op for now (see PLAN.md §5)" — that's the gating
+   piece; needs the input-poll address resolved in Ghidra first.
+3. **Audio capture parity with input + frames.** AIL_* hooks
+   exist (`installSilentAudioHooks` for the volume-clamp path)
+   but no recorder — Miles emits via callback APIs; needs the
+   same lossless-+-sparse split as input.
+
+Other queued items (carried forward, unchanged):
+
+- Fix `ensure_frida_server()` probe — swap `_tcp_open` for a real
+  Frida-transport ping (restores auto-start under Hyper-V firewall).
+- Add `--remote` to `smoke-test.py`.
+- Open in `sgl_GrabScreen`: enumerate the format codes (we know `2`
+  = 24-bit BMP from the engine's call; other values TBD via injected
+  shim).

@@ -1,6 +1,6 @@
 # Finding: SGL renderer (`ddraw_Dll.dll`) and the per-frame render path
 
-> Last revised: 2026-05-23.
+> Last revised: 2026-05-24 (screenshot trigger live-validated).
 > Cross-references:
 > - `docs/findings/winmain-and-bootstrap.md` — entry chain, MFC bootstrap,
 >   main loop, frame limiter.
@@ -170,17 +170,45 @@ our own BGRA frame extractor. We just write `0xff` to both
 `DAT_006dcbd1` and `DAT_006dcc13` on every `FUN_004b8ff0` entry, and
 the engine itself dumps a BMP per frame to `<game-dir>/grabs/`. After
 each scenario run, the driver walks `grabs/` and moves the files into
-`runs/scenarios/<run>/golden-retail/`.
+`runs/<dir>/frames/` (cross-FS-safe via `shutil.move` — `grabs/` lives
+under the Windows mount, run dirs live in the WSL ext4 tree, so a
+naive rename fails with `EXDEV`).
 
-Open: what's the actual `sgl_GrabScreen` arg 1 = `2` semantic? Format
-(BMP / TGA / PCX)? Quality? Need to RE inside `ddraw_Dll.dll` to know
-for sure. The on-disk format we observe in `grabs/` after a manual
-F12-press tells us.
+Implementation: `installScreenshotTriggerHook()` in
+`tools/frida/openmare-agent.js` and `_sweep_grabs()` /
+`_snapshot_grabs()` in `tools/frida_capture.py`. The CLI flag is
+`--capture-frames N1,N2,…`; the driver passes the list to the agent
+via `init.capture_frames`, the agent sorts it ascending, and fires on
+the first `fn_end_of_frame` entry where `frameNo() >= head`.
 
-Open: what's the actual filename pattern under `grabs/`? Inside
-`sgl_GrabScreen` is the only place that knows; the engine binary
-doesn't generate the name itself. Likely a per-call counter or a
-timestamp.
+### Validated 2026-05-24
+
+First live fire against retail Patrician 3 on the GOG install
+(800×600 windowed, no turbo). Confirmed:
+
+- **On-disk format is BMP**. 800×600 × 24-bit (BI_RGB, no compression,
+  1440054-byte files with the standard 14-byte `BITMAPFILEHEADER` +
+  40-byte `BITMAPINFOHEADER`, pixel data starting at byte 54). So
+  `sgl_GrabScreen(2, 0)`'s second arg is presumably the BMP-format
+  enum value; `2` (the only call site value) maps to "24-bit BMP."
+  Other format codes still TBD — need to call from a Frida-injected
+  shim with different first args to enumerate. Not a current
+  blocker for the harness.
+- **Filename pattern is `Grab_NNNN.bmp`** with a zero-padded
+  process-lifetime counter starting at `0000`. Counter resets to 0
+  on each new engine process. The harness's `_sweep_grabs()` ignores
+  the source name and renames to `frame_<requested_frame:05d>.bmp`
+  via mtime-order pairing against the agent's in-order
+  `screenshot_triggered` events; this is robust to the engine's
+  internal counter (which we never need to know) and survives the
+  case where pre-existing `Grab_NNNN.bmp` files in `grabs/` from
+  previous runs (or manual F12 presses) are present at start.
+- **The trigger fires reliably from outside.** Across 4 requested
+  frames in one session and 1 in another (the second session ended
+  early because the user quit the game before frame 2000), every
+  agent fire produced a BMP in `grabs/` synchronously — no missed
+  shots, no race with the engine's `end_of_frame` clear of the
+  trigger bytes.
 
 ## Notes
 

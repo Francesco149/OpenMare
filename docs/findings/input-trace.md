@@ -1,6 +1,6 @@
 # Finding: Input trace recording via `user32!DispatchMessage*`
 
-> Last revised: 2026-05-24.
+> Last revised: 2026-05-24 (live-validated, see §"Output volume in practice").
 > Cross-references:
 > - `tools/frida/openmare-agent.js` `installInputRecorderHooks()` — the
 >   hook implementation.
@@ -73,9 +73,9 @@ needs.
 The recorder emits per-event records only for the messages a scenario
 might reasonably depend on. Everything else is dropped at the agent
 boundary (a single hash-table lookup before any `send()`) to keep
-event traffic manageable — Patrician 3 dispatches roughly 1000-2000
-messages/sec under turbo, dominated by `WM_TIMER`, `WM_PAINT`,
-`WM_NCMOUSE*`, and various engine-internal codes we don't care about.
+event traffic manageable. Engine-internal codes the engine dispatches
+heavily (`WM_TIMER`, `WM_PAINT`, `WM_NCMOUSE*`, etc.) never reach the
+`send()` boundary and so don't show up in the JSONL.
 
 | Code   | Name                | Why we keep it                              |
 |--------|---------------------|---------------------------------------------|
@@ -114,9 +114,55 @@ to do but it's good to be able to detect).
 
 ## Output volume in practice
 
-Rough numbers from synthetic-data tests pending live validation against
-retail; numbers will be refilled here once we've run `--record-input`
-against a 30-second turbo session.
+Validated 2026-05-24 against retail Patrician 3 on the GOG install
+(800×600 windowed, no turbo). A 15-second window of interactive
+play — navigate the main menu, start a single-player game, hit ESC,
+exit — produced:
+
+| Metric                  | Value                                     |
+|-------------------------|-------------------------------------------|
+| Total WM_* events       | 283                                       |
+| Time span               | 15054 ms wall clock                       |
+| Event rate              | 18.8 events/sec                           |
+| Frame counter span      | 1370 ticks (= 685 visible frames)         |
+| Frame counter rate      | 91.0 ticks/sec (= 45.5 visible FPS)       |
+
+Breakdown by `msg_name`:
+
+| Code                | Count | % of total |
+|---------------------|------:|-----------:|
+| `WM_MOUSEMOVE`      |   267 |     94.3 % |
+| `WM_LBUTTONDOWN`    |     7 |      2.5 % |
+| `WM_LBUTTONUP`      |     7 |      2.5 % |
+| `WM_KEYDOWN`        |     1 |      0.4 % |
+| `WM_KEYUP`          |     1 |      0.4 % |
+
+`WM_MOUSEMOVE` dominates as expected: any mouse motion across the
+window during normal play generates one per dispatcher cycle. The
+sparse extractor (`tools/analyze/input_summary.py`) reduces the 283
+events to 8 (the 7 button presses + 1 key press), which is the actual
+scenario-replay surface.
+
+`WM_RBUTTON*`, `WM_MBUTTON*`, `WM_MOUSEWHEEL*`, `WM_*BUTTONDBLCLK`,
+`WM_CHAR`, `WM_SYS*` were not exercised in this session — the filter
+keeps them ready; they'll appear when used.
+
+Notes from this run:
+
+- **The frame counter rate matches the predicted ~100 ticks/sec**
+  (50 FPS × dual-bump in `frame_limiter` + `end_of_frame`). The
+  91/sec observed is a touch under the cap, consistent with the
+  frame-limiter actually hitting its 20-ms Sleep gate most loops.
+- **`DispatchMessageW` never fired.** All 283 events came through
+  `DispatchMessageA`, matching the import-table inspection in
+  the earlier section. The W hook stays installed as future-proofing
+  but is unused on the GOG build.
+- **Engine consumed input only when the spawned window had focus.**
+  A first attempt that left the window unfocused produced 1 event
+  total (a single `WM_MOUSEMOVE` from the initial cursor cross-over).
+  Once the user clicked on the window to focus it, the rate jumped
+  to the numbers above. The recorder is correct in both cases —
+  it only ever shows what the engine actually dispatched.
 
 ## Open questions
 
