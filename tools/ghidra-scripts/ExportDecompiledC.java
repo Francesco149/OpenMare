@@ -43,6 +43,13 @@ public class ExportDecompiledC extends GhidraScript {
 
         DecompInterface decomp = new DecompInterface();
         DecompileOptions opts = new DecompileOptions();
+        // Default per-function payload cap (50 MB) overflows once
+        // __thiscall functions are typed — every call site grows by an
+        // explicit ECX arg, and large dispatch functions (e.g. the
+        // hundreds-of-slots register batches) blow through 50 MB.  Bump
+        // to 500 MB to match the GUI's Decompiler → Analysis → Payload
+        // Limit knob.  Cribbed from the OpenSummoners workflow.
+        opts.setMaxPayloadMBytes(500);
         decomp.setOptions(opts);
         decomp.openProgram(currentProgram);
 
