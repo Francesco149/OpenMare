@@ -7,6 +7,146 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-05-24 — IAT-patch hypothesis falsified; gate is post-IAT behavioural
+
+Empirical test killed the IAT-patch hypothesis from yesterday.  Built
+`tools/analyze/iat_inspect.py` — spawns drop-in (or retail), waits 3 s
+for ddraw.dll's DllMain to complete, reads each USER32 IAT slot via the
+agent's `readU32` RPC, and classifies the slot value's owning module.
+
+**Drop-in result:** the wrapper IS patching our IAT.
+
+| import                  | slot       | value      | owner     | patched |
+|-------------------------|------------|------------|-----------|---------|
+| CreateWindowExA         | 0x0041e3d8 | 0x18001122 | DDRAW.dll | YES     |
+| ShowWindow              | 0x0041e40c | 0x18001f00 | DDRAW.dll | YES     |
+| PeekMessageA            | 0x0041e3f8 | 0x180017c6 | DDRAW.dll | YES     |
+| BeginPaint              | 0x0041e3d4 | 0x1800177b | DDRAW.dll | YES     |
+| GetSystemMetrics        | 0x0041e3ec | 0x1800204f | DDRAW.dll | YES     |
+| DefWindowProcA          | 0x0041e3dc | 0x76fb3c60 | ntdll.dll | YES     |
+| AdjustWindowRect/...    | (13 more)  | (USER32)   | USER32    | no      |
+
+13 slots stay in USER32 only because the wrapper doesn't target them
+(not because our IAT is unreadable).  Retail's `CreateWindowExA` and
+`ShowWindow` slots point at the SAME wrapper hook addresses
+(0x18001122, 0x18001f00) — byte-identical patches.
+
+**Conclusion:** mingw's 17-section layout doesn't trip up the wrapper's
+import-walker.  The walker (fcn.18046a70, 27 KiB, takes one int arg N
+dispatched per-N to a per-(target_module, target_dll, target_api)
+block; .text has 142 inline `push N; call thunk` invocations covering
+EXE main + `d3d_dll.dll` + `ddraw_dll.dll`) finds and patches just fine.
+
+### Where the gate actually lives — Direct3DCreate9 never fires
+
+Drop-in's `agent.log` shows:
+
+```
+[agent] force_windowed[L2]: Direct3DCreate9 hook armed (waiting for first call)
+```
+
+Retail's `agent.log` at the same boot phase:
+
+```
+[agent] force_windowed[L2]: IDirect3D9::CreateDevice intercepted @ 0x73570050
+```
+
+The retail log line means Direct3DCreate9 already ran (returned an
+IDirect3D9 instance) and force_windowed attached its CreateDevice
+intercept to the returned vtable.  Drop-in: the d3d9 module is loaded
+but `Direct3DCreate9` is never called — the wrapper's
+IDirectDraw → IDirect3D9 transition never happens.
+
+**Where Direct3DCreate9 hides in the wrapper**: thunk @ 0x1804f2a0
+(`jmp dword [d3d9!Direct3DCreate9]`), four direct callers at
+0x1801b2ef, 0x1801cbbb, 0x1801e232, 0x1801f81f.  Each caller's pattern
+is identical:
+
+```c
+if (g_idirect3d9 == NULL)
+    g_idirect3d9 = Direct3DCreate9(D3D_SDK_VERSION);  // 0x1844e590
+// ...use g_idirect3d9...
+```
+
+So these are the four IDirectDraw methods on the fake-DDraw object
+that lazy-init D3D9.  The engine (`ddraw_dll.dll`) calls IDirectDraw
+methods after `DirectDrawCreate`; retail enters one of these four,
+drop-in doesn't.
+
+### What sgl_init_trace + ddraw_trace say about the divergence
+
+Retail ddraw_trace.jsonl (9 entries) — TWO invocations of the SGL
+probe `fcn.05002eb0` (each does DirectDrawEnumerateA mode=1, mode=2,
+DirectDrawCreate):
+
+```
+t=56  DirectDrawEnumerateA  retaddr=0x5002ee6   ← fcn.05002eb0 call #1, mode=1
+t=56  DirectDrawEnumerateA  retaddr=0x5002f19   ← #1, mode=2
+t=56  DirectDrawCreate      retaddr=0x5002fab   ← #1 mode-2 callback
+t=222 DirectDrawEnumerateA  retaddr=0x5002ee6   ← fcn.05002eb0 call #2
+t=224 DirectDrawEnumerateA  retaddr=0x5002f19   ← #2
+t=224 DirectDrawCreate      retaddr=0x5002fab   ← #2
+t=367 DirectDrawEnumerateA  retaddr=0x500333c   ← different probe path
+t=367 DirectDrawCreate      retaddr=0x5003353   ← different
+```
+
+Drop-in v9 ddraw_trace.jsonl (6 entries) — only ONE invocation:
+
+```
+t=109 DirectDrawEnumerateA  retaddr=0x5002ee6
+t=109 DirectDrawEnumerateA  retaddr=0x5002f19
+t=109 DirectDrawCreate      retaddr=0x5002fab
+t=292 DirectDrawEnumerateA  retaddr=0x500333c   ← group C present
+t=292 DirectDrawCreate      retaddr=0x5003353
+```
+
+So drop-in is missing the "second invocation" of `fcn.05002eb0`.
+Static xref of fcn.05002eb0 → 3 callers: `sgl_InitHardware`
+(0x5019d50), `sgl_InitHardware_vid` (0x5019ca0), and an internal
+helper @ 0x5019c80.  The agent hooks all three; retail's
+`sgl_init_trace` log only ever shows ONE `sgl_InitHardware` entry,
+yet ddraw_trace catches two `fcn.05002eb0` rounds — so the second
+trip must be coming through a path the static analysis hasn't yet
+named, or the hook is silently missing the second entry (Frida quirk
+TBD).
+
+### Untracked artifact
+
+- `tools/analyze/iat_inspect.py` — the diagnostic script.  Commit
+  `ac1285c`.  Run with `--target dropin` (auto-copies the debug
+  binary to `/tmp/openmare-<pid>.exe` and spawns it under the game
+  dir) or `--target retail` (spawns Patrician3.exe).
+
+### Tests
+
+No unit tests this session — pure-diagnostic.  All evidence is in the
+two live runs above + the iat_inspect.py output table.
+
+### Next session — which IDirectDraw call triggers Direct3DCreate9?
+
+Stop chasing the IAT path; it works.  The new question: which
+IDirectDraw method call on the fake-DDraw object triggers one of the
+four lazy-init paths to Direct3DCreate9?  Candidates from the wrapper:
+0x1801b2c0 (looks like CreateSurface — 6+ args, lookahead at 0x180462e0
+CreateWindowExA hook stores last-seen w/h to `[0x1816fcec, 0x1816fcfc]`
+which CreateSurface compares against), or one of the other three
+callers.
+
+Diagnostic path: hook the fake-DDraw vtable methods on the IDirectDraw
+returned by the wrapper's DirectDrawCreate; trace which one(s) the
+engine calls in retail and which one(s) trigger Direct3DCreate9.  Then
+compare against drop-in to find the missing trigger.
+
+### Stop point — clean /clear boundary
+
+- Original hypothesis (IAT layout) tested empirically and refuted.
+- New diagnostic tool committed and reusable for future patch audits.
+- Concrete next-investigation target identified (4 lazy-init sites).
+
+Suggest `/clear` before starting the vtable-trace investigation.
+
+---
+
 ## 2026-05-24 — InitInstance fidelity pass + middle-probe still missing
 
 Five small fidelity ports of retail's InitInstance bring-up, validated
