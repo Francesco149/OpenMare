@@ -7,6 +7,138 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-05-24 — Fullscreen baseline + tracer-is-the-bug correction
+
+Picked up queued candidate #1 from the previous session — "trace retail
+in NORMAL (fullscreen) mode to get an accurate baseline `sgl_*` call
+sequence."  Two takeovers, one with-trace and one no-trace control.
+Result: the previous session's load-bearing conclusion (`sgl_InitHardware`
+fails under `--force-windowed` because the wrapper rejects windowed
+mode) **was wrong**.  The actual failure is that **the `--sgl-trace`
+probes themselves corrupt the SGL DLL enough to crash init**.  In
+fullscreen-without-trace the engine boots cleanly to the main menu and
+`sgl_GrabScreen` returns real pixels.
+
+**Runs landed (both gitignored under `runs/sgl-trace-boot/`):**
+
+- `20260524-065810-fullscreen/` — `--sgl-trace --sgl-trace-until-frame
+  600 --duration-ms 8000` (no `--force-windowed`, no `--hide-window`).
+  Wrapper creates `D3DProxyWindow` + `SystemUserAdapterWindowClass`
+  (new HWND classes vs the `--force-windowed` baseline; both are the
+  wrapper's fullscreen-device proxies).  Frame counter rate 705/8s ≈
+  88 FPS (vs 91/s under the gated `--force-windowed` run — fullscreen
+  bypasses some Sleep gate).  Trace volume: **138 events, all bunched
+  at frame 0 (t_ms 9 → 193ms)**.
+- `20260524-070000-fullscreen-notrace/` — same flags MINUS `--sgl-trace`,
+  PLUS `--capture-frames 100,300,500`.  Engine ran 601 frames in 7s,
+  two BMPs landed.  Both are **800×600 24-bit, mean 101, 6300+ unique
+  colors** — the actual Patrician III main menu, in fullscreen.
+
+**Side-by-side of the two trace runs** (today's fullscreen vs the
+previous `--force-windowed` from `runs/sgl-trace-boot/sgl_trace.jsonl`):
+
+| metric                  | fullscreen | --force-windowed |
+|-------------------------|------------|------------------|
+| frames reached          | 705        | 525              |
+| sgl_* call count        | 138        | 138              |
+| call histogram          | identical  | identical        |
+| first call              | sgl_InitHardware @ t=9ms | (same) |
+| last init call          | sgl_SetRenderDest @ t=9ms | (same) |
+| gap to first cleanup    | 173ms (no sgl_* calls) | (same) |
+| cleanup pattern         | 128× FreeOdinMesh + 1× FreeAllTextures + 2× DestroyActiveScreen + 2× CleanUp + 1× ShotDown | (same) |
+| display-mode HWNDs      | D3DProxyWindow, SystemUserAdapterWindowClass | (neither) |
+
+The histograms being byte-for-byte identical was the tell.  If
+display-mode were the load-bearing factor we'd expect *different*
+failures in the two paths; instead they fail at the exact same point
+in the exact same way.  The display-mode flip changed which HWNDs the
+wrapper creates but not which sgl_* calls succeed.
+
+**Correction to the previous session's decompile read of `FUN_004bc680`:**
+the `iVar1 == 0` branch I claimed we were in (init-fail → cleanup ×2)
+actually doesn't match the trace.  The previous trace shows
+`sgl_InitHardware` then `sgl_SetActiveClipper` / `sgl_SetRenderSource`
+/ `sgl_SetRenderDest` — three internal calls whose retaddrs land in
+the SGL DLL's own `.text` (0x501****), not in `FUN_004bc680`'s
+cleanup at `0x4bc6**`.  So `sgl_InitHardware` actually **succeeded**;
+those 3 follow-up calls are its own internal state setup.
+
+What ACTUALLY failed is some step further down `InitInstance` (in
+`FUN_00463240`'s long success-chain at decompile line 55784 onwards:
+`FUN_004c0a20` main-window → `FUN_004bc880` archive-load →
+`FUN_004bccc0` resolution check → font loop → `FUN_004b8940` standard
+settings).  The 173ms gap is the engine running those steps without
+making any sgl_* call we can see, then the unwinder firing
+`FUN_00463c60` (the destructor — see decompile line 56015) which
+walks the full SGL teardown chain.  We don't know yet WHICH step
+fails because the trace can't see non-sgl_* calls.
+
+**The load-bearing finding: `--sgl-trace` corrupts boot.**  171
+Frida `Interceptor.attach()` probes against an x86 SGL DLL — each
+patching 5–7 bytes of prologue with a JMP trampoline — is too
+invasive.  The 9 functions Frida already refused for "short prologue"
+prove it's borderline; the 171 it *did* patch are still enough to
+break something.  We don't know which probe(s) are the culprit yet.
+
+**Implications:**
+
+- The drop-in's all-zero grab is still a real bug, NOT a wrapper-
+  windowed-mode artefact (the previous session implied this but was
+  reasoning from the corrupted trace).  Retail-fullscreen-without-
+  trace produces 800×600 real pixels, so the SGL DLL CAN render —
+  whatever's missing in our drop-in init is a discrete step the
+  trace can't help locate while it's enabled in this form.
+- The persistent `sgl_*` tracer documented as "the go-to diagnostic"
+  in the previous session is, as currently built, a **boot-killer**.
+  It's still useful for runtime tracing of an *already-booted*
+  engine, but its current "attach 171 probes during boot" wiring
+  needs rethinking.
+- The previous session's queued candidate #2 ("Fix the 9-fn tracer
+  blind spot by hooking thunks in `Patrician3.exe`") is now
+  **promoted from quality-of-life fix to load-bearing**:  the EXE-
+  side thunks (`FUN_004bb240`-style 6-byte `jmp [slot]` stubs) are
+  safe to patch because they're stable jump stubs.  Hooking those
+  instead of DLL-side functions should sidestep the corruption.
+
+**Workflow lesson — control runs:** when a diagnostic produces
+results that confirm a prior hypothesis "perfectly", run the no-
+diagnostic control.  Both yesterday's `--force-windowed` trace AND
+today's fullscreen trace pointed at "wrapper rejects windowed mode";
+the control proved that was a coincidence and the diagnostic itself
+was the noise floor.
+
+**Tests green:** 5/5 (no code changes).
+
+**Stop point** — clean `/clear` point:
+
+- New session log captures the correction.
+- Two runs preserved under `runs/sgl-trace-boot/2026-*` (gitignored)
+  for the next session to spot-check.
+- The previous session's "Next session candidates" #1 is now resolved
+  (no longer worth pursuing in its current form); #2 is promoted to
+  the top of the next-session list.
+
+**Next session candidates** (re-prioritised after this correction):
+
+1. **EXE-side thunk tracer** (was #2).  Walk `0x4bb1d0`–`0x4bd000`
+   for 6-byte `jmp [DAT_006da***]` patterns; attach the trampoline
+   to the thunk's `0x4bb***` address, not to the DLL function the
+   slot points at.  Bonus: lets us trace by caller-resolution
+   (`FUN_004bb570` = sgl_InitHardware) which directly correlates
+   with retail's decompile.
+2. **Find the 173ms-gap failure** by tracing the InitInstance
+   continuation steps (`FUN_004c0a20` / `FUN_004bc880` /
+   `FUN_004bccc0` / font loop / `FUN_004b8940`) one at a time
+   with `Interceptor.attach` directly on those EXE addresses.
+   None of them have short prologues.  This is the path to
+   answering "what does retail do per-frame that our drop-in
+   doesn't?" since the InitInstance success path leads into the
+   actual game loop.
+3. **`gl.cfg` parser** (port of `FUN_004bc010`) — unchanged from
+   before.  Independent of the trace investigation.
+
+---
+
 ## 2026-05-24 — Archive port + persistent sgl_* call tracer
 
 Continued investigating the all-zero grab from the previous task-#6
