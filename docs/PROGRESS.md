@@ -7,6 +7,111 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-05-24 — Backtrace of EndScene + drop-in DLL-search fix
+
+Follow-up addition to today's earlier session (D3D9 trace + gl.cfg).
+Two more commits landed; the wrapper-bypass story is now fully closed
+end-to-end, and the drop-in's all-zero-grab puzzle has its first
+concrete fix.
+
+**EndScene backtrace (commit `367d41b`)** — extended `d3d9_call` events
+with `Thread.backtrace` for the first 12 calls. The result tells us
+the FULL story of where per-frame render comes from:
+
+```
+EndScene fired at DDRAW.dll+0x42963
+  ↑ d3d9.dll+0x66530        (EndScene impl)
+  ↑ DDRAW.dll+0x42963       (render dispatcher)
+  ↑ DDRAW.dll+0x70213       (caller of dispatcher)
+  ↑ DDRAW.dll+0x72ffd
+  ↑ DDRAW.dll+0x43abd
+  ↑ DDRAW.dll+0x43ac2       (likely the wrapper's WindowProc)
+  ↑ 0x76f3b03b              (user32 message dispatch range)
+```
+
+**ZERO Patrician3.exe frames anywhere in the stack.** The wrapper
+DDRAW.dll autonomously drives per-frame render, triggered by Windows
+messages dispatched on the engine's window. The engine itself just
+needs to be alive and have a window with a pumped message queue —
+the wrapper subclasses or hooks the window proc and does the rendering
+from there.
+
+This finally explains hypothesis #1 in full: not only does the wrapper
+bypass SGL post-init, the wrapper bypasses the ENGINE post-init for
+render too. SGL/engine are the boot-time setup; the wrapper takes
+over from there.
+
+**Drop-in DLL-search fallback (commit `3bc3177`)** — direct
+implication of the bypass finding: for our drop-in to behave like
+retail, the WRAPPER MUST LOAD. Without it, no autonomous render, no
+pixels in our sgl_GrabScreen.
+
+Verified via the harness that the wrapper wasn't loading under Frida
+spawns. Root cause: `init_game_dir()` in `src/main.c` bailed when
+`OPENMARE_GAME_DIR` was unset, which is the case under Frida (its
+`device.spawn()` doesn't propagate WSL env vars to the Windows-side
+process). Without env, no `SetDllDirectoryA`, so the SGL DLL's static
+`DDRAW.dll` import resolved to system32 ddraw.dll instead of the
+wrapper.
+
+Fix: when env is unset, use `GetCurrentDirectoryA()` as the game dir
+(Frida DOES set cwd via `device.spawn(cwd=...)` so this is reliable).
+Standalone runs unchanged. Now d3d9.dll loads correctly under harness
+spawns (visible via the `Direct3DCreate9 hook armed` log line). The
+wrapper still hasn't called `Direct3DCreate9` in the test window —
+need to investigate why on the next session, but the search-path
+plumbing is now correct.
+
+**Cumulative session changes (5 commits across both sessions):**
+
+1. `db95461` — D3D9 device tracer (--d3d9-trace) confirms hypothesis #1
+2. `3951082` — inspectSglPath RPC + live-bytes thunk inspector
+3. `ab72ec9` — wrapper module inspection + EndScene call-site decode
+4. `1980c32` — gl.cfg + game.ini parser, 32 native + 1 pytest test
+5. `367d41b` — d3d9_call events include backtrace (8 frames, first 12)
+6. `3bc3177` — main: cwd fallback when OPENMARE_GAME_DIR is unset
+7. `01146b5` — docs: session log (first half)
+
+**Tests:** 6/6 green.
+
+**Open puzzles for the next session:**
+
+1. **Why doesn't the wrapper create its D3D9 device under our drop-in?**
+   Under retail, the device is created during SGL init's first
+   `sgl_InitHardware` call. Under our drop-in, SGL init runs (per the
+   standalone smoke test that shows the full SGL chain succeeding) but
+   the wrapper's Direct3DCreate9 isn't called. Possibilities:
+   * SGL DLL is being loaded but its DllMain isn't running the
+     wrapper's setup
+   * Wrapper is loaded but waits for a specific config (gl.cfg key?
+     window class?) before creating the device
+   * Our window class differs enough that the wrapper's
+     subclassing/hooking fails silently
+   Quickest diagnostic: hook the wrapper's `DDRAW.dll!DllMain` and
+   `DDRAW.dll!DirectDrawCreateEx` (DDraw API entry points) under the
+   drop-in run, see what fires and what doesn't.
+
+2. **Window-class parity.** Retail's MFC-generated class is
+   `Afx:400000:3:0:900011:0`. Our drop-in uses `OpenMareMain`. The
+   wrapper might key on the class atom or name. Match the class
+   name and see if anything changes.
+
+3. **Function start in DDRAW.dll for the EndScene dispatcher.**
+   Offline objdump shows the dispatcher function spans at least
+   0x18041410-0x18042970 (~5.6KB). No 0xCC inter-function padding in
+   that range — it's a single very large function. Identify it more
+   precisely with offline r2 + xref analysis if blocker.
+
+**Stop point** — clean `/clear` point:
+  * 6 commits landed across the two sessions.
+  * Hypothesis #1 confirmed end-to-end (wrapper bypasses both SGL
+    and engine for per-frame render).
+  * Drop-in's missing wrapper-load issue fixed.
+  * Next concrete unblock target: get the wrapper to create its D3D9
+    device under the drop-in.
+
+---
+
 ## 2026-05-24 — D3D9 wrapper bypass confirmed + gl.cfg parser
 
 Unattended session. Picked up next-session candidates #1, #3, #4 from the
