@@ -144,20 +144,45 @@ discriminator is, it's behavioural.
 - Diagnostic surface is now apples-to-apples between retail and
   drop-in for SGL bring-up.
 
+**Negative result tested live: internal-callsite hooks break the
+probe.** I tried option 1 from the prior list inline this session —
+added Interceptor.attach at 0x5002ee6 and 0x5002f19 (the
+instructions immediately AFTER each `call DirectDrawEnumerateA`
+inside fcn.05002eb0). The hooks DID fire once each, but ALL
+subsequent execution diverged: round 2 + round 3 never happened,
+sgl_InitHardware never returned an event, ddraw_trace.jsonl
+truncated at t=59 (one DirectDrawCreate in), and the wrapper's
+CreateDevice never fired. So the data was unusable AND it
+confirmed that Frida's instruction-relocation at non-entry
+addresses corrupts execution flow here (probably the displaced
+3-byte `mov eax, [esp+0x10]` at 0x2ee6 doesn't relocate cleanly).
+Reverted, didn't commit. Note for next session: a per-call-site
+HIT COUNT needs a different mechanism — `Stalker` or a
+`hardware-breakpoint`-style observer that doesn't patch the
+instruction stream.
+
+**Adjacent finding from the failed experiment.** Under the broken
+retail-v4 run, ddraw_Dll.dll's probe stalled and the wrapper's
+`Direct3DCreate9` STILL fired (hook armed), but
+`IDirect3D9::CreateDevice` did NOT. So the wrapper's CreateDevice
+appears gated on the probe completing successfully — same symptom
+the drop-in has. Reinforces the hypothesis that drop-in's missing
+middle-probe round is the actual cause of "wrapper doesn't create
+a D3D9 device" (not e.g. window-class mismatch or window timing).
+
 **Next session** picks one of (in order of likely payoff):
 
-1. **Internal-callsite probe hooks for fcn.05002eb0.** Add
-   Interceptor.attach at 0x5002ee1 and 0x5002f14 (the two
-   DirectDrawEnumerateA call sites inside the probe function),
-   not just the entry. If the internal sites fire 2× in retail
-   but the entry fires only 1×, we know the second invocation
-   enters the function via a non-entry path (= wrapper trampoline
-   or static patch).
-2. **Hook ddraw.dll's window-enumeration / hook-install paths
+1. **Hook ddraw.dll's window-enumeration / hook-install paths
    directly.** Backtraces from `EnumWindows` + the wrapper's
    WH_GETMESSAGE installation tell us WHEN the wrapper decides it
    has the host's HWND. If retail fires it but drop-in doesn't,
    the difference is in what host-side event triggered it.
+2. **Stalker-based body-trip counter.** Replace the instruction-
+   patching approach with Frida's `Stalker.follow` on the SGL
+   init thread bracketed around the probe; count hits at 0x5002ee6
+   without modifying code. Less surgical, much heavier, but
+   non-destructive — the only way to confirm the wrapper-trampoline
+   hypothesis without forking the probe's behaviour.
 3. **Window-class A/B test.** Change drop-in's class to
    `Afx:400000:3:0:900011:0` literally. If the wrapper engages,
    we have a (negative-to-prior-hypothesis) answer. If it doesn't,
