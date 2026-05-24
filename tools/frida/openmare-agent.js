@@ -402,6 +402,73 @@ function installWindowHideHooks() {
         'SetWindowPos + SetWindowLong{A,W}');
 }
 
+// ─── MessageBox → stderr redirect (always on) ─────────────────────────
+// Same workflow rationale as the C-side dev_hooks in src/dev_hooks.c:
+// any modal popup from the vendor exe (engine error path, SGL DLL's
+// internal "SetDisplayMode failed" textbox, MFC asserts, anything) will
+// stop the process dead in agent-mode runs where nobody's watching the
+// screen.  We replace MessageBoxA / MessageBoxW with a callback that
+// emits a loud `messagebox_intercepted` event and returns IDOK (1)
+// immediately, so the calling code's "did the user click OK?" branch
+// always takes the positive path and we don't lose the next 20 minutes
+// to "wait, why isn't the harness emitting anything?".
+//
+// Always-on (no flag). If you specifically want to see a popup during
+// an interactive run, you'll want to not be using the harness anyway.
+//
+// Module-level refs to keep the NativeCallback objects alive past
+// init() — Frida GC's local NativeCallbacks otherwise, which has
+// produced spectacular crashes on .replace targets before.
+let g_msgbox_a_cb = null;
+let g_msgbox_w_cb = null;
+
+function installMessageBoxRedirectHook() {
+    const u32 = Process.findModuleByName('user32.dll');
+    if (!u32) { err('installMessageBoxRedirect', 'user32.dll not loaded'); return; }
+
+    const mbA = u32.findExportByName('MessageBoxA');
+    if (mbA) {
+        g_msgbox_a_cb = new NativeCallback(function (hwnd, text, caption, type) {
+            let captionStr = '(empty)';
+            let bodyStr    = '(empty)';
+            try { if (!caption.isNull()) captionStr = caption.readAnsiString(); } catch (e) {}
+            try { if (!text   .isNull()) bodyStr    = text   .readAnsiString(); } catch (e) {}
+            send({kind: 'messagebox_intercepted',
+                  api: 'MessageBoxA',
+                  hwnd: hwnd.toString(),
+                  caption: captionStr,
+                  body: bodyStr,
+                  type: type >>> 0});
+            return 1;  // IDOK
+        }, 'int', ['pointer', 'pointer', 'pointer', 'uint32'], 'stdcall');
+        Interceptor.replace(mbA, g_msgbox_a_cb);
+        log('msgbox_redirect: MessageBoxA → IDOK @ ' + mbA);
+    } else {
+        err('installMessageBoxRedirect', 'user32!MessageBoxA not exported');
+    }
+
+    const mbW = u32.findExportByName('MessageBoxW');
+    if (mbW) {
+        g_msgbox_w_cb = new NativeCallback(function (hwnd, text, caption, type) {
+            let captionStr = '(empty)';
+            let bodyStr    = '(empty)';
+            try { if (!caption.isNull()) captionStr = caption.readUtf16String(); } catch (e) {}
+            try { if (!text   .isNull()) bodyStr    = text   .readUtf16String(); } catch (e) {}
+            send({kind: 'messagebox_intercepted',
+                  api: 'MessageBoxW',
+                  hwnd: hwnd.toString(),
+                  caption: captionStr,
+                  body: bodyStr,
+                  type: type >>> 0});
+            return 1;  // IDOK
+        }, 'int', ['pointer', 'pointer', 'pointer', 'uint32'], 'stdcall');
+        Interceptor.replace(mbW, g_msgbox_w_cb);
+        log('msgbox_redirect: MessageBoxW → IDOK @ ' + mbW);
+    } else {
+        err('installMessageBoxRedirect', 'user32!MessageBoxW not exported');
+    }
+}
+
 // ─── frame counter — read engine's own var_frame_counter ──────────────
 // Once turbo is on, our `g_manual_frame_counter` (pump-driven) and the
 // engine's own counter at var_frame_counter both advance together. We
@@ -1178,6 +1245,14 @@ rpc.exports = {
         // map set per window-create over the process lifetime).
         try { installCreateWindowExHooks(); }
         catch (e) { err('installCreateWindowExHooks', e.message); }
+
+        // Always redirect MessageBoxA / MessageBoxW → IDOK + event.
+        // Without this, any popup from the engine, the SGL DLL, MFC,
+        // or whatever leaves the harness silently stuck on a modal
+        // nobody is watching for. See installMessageBoxRedirectHook
+        // for the workflow rationale (mirrors src/dev_hooks.c).
+        try { installMessageBoxRedirectHook(); }
+        catch (e) { err('installMessageBoxRedirectHook', e.message); }
 
         // Hide-path interceptors are always installed; each one
         // early-outs on !g_hide_window. Keeping them resident even

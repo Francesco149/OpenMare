@@ -358,6 +358,27 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             f_log.write(f"[hide] {p.get('api')} hwnd={p.get('hwnd')} "
                         f"original=0x{int(p.get('original', 0)) & 0xffffffff:08x}\n")
             return
+        if kind == "messagebox_intercepted":
+            # Loud, unmistakable banner — mirrors src/dev_hooks.c's
+            # output so the same eye-catching token appears whether
+            # the modal was in our drop-in or in retail.
+            banner = (
+                "\n"
+                "================================================================================\n"
+                f"[!!! REDIRECTED MESSAGEBOX !!!] {p.get('api')} — auto-returning IDOK\n"
+                f"  hwnd:    {p.get('hwnd')}\n"
+                f"  caption: {p.get('caption')!r}\n"
+                f"  body:    {p.get('body')!r}\n"
+                f"  type:    0x{int(p.get('type', 0)):x}\n"
+                "================================================================================\n"
+                "\n")
+            # Both the per-run log AND stderr — the agent run is often
+            # tail -f'd from a shell session and we want the banner to
+            # surface in either place.
+            f_log.write(banner)
+            f_log.flush()
+            print(banner, file=sys.stderr, flush=True)
+            return
         if kind == "msg":
             f_log.write(f"[pump] {p.get('api')} count={p.get('count')} "
                         f"t_ms={p.get('t_ms')} frame={p.get('frame')}\n")
