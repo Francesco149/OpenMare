@@ -368,19 +368,5 @@ External (no clones — preserve for citation only):
   (the CPR archives have `_eng` suffix; is there a parallel `_ger`?).
 - How much of the engine is shared with Patrician II / Port Royale —
   affects whether community work outside the P3 wiki applies.
-- **Bitmap-draw arg semantics.** `sgl_DrawBitmapRect(p1..p6)` and
-  `sgl_StretchBitmapRect(p1..p8)` both route to vtable[15] of the
-  active dest surface (`*DAT_0506e984`).  Stretch passes 8 args
-  directly; Draw doubles `(p5,p6)` → `(p5,p6,p5,p6)`.  Retail call
-  sites (e.g. `FUN_004bba80(0, 0, dst_y, dst_x, 0x100, 0x100,
-  0x400, 0x400)`) imply args are `(flags, src_x, src_y, dst_x,
-  dst_y, dst_w, dst_h, src_w, src_h)` but that's 9, so the layout
-  isn't pinned by static analysis alone.  Cheapest resolution: live
-  Frida trace of retail title-screen sprite draws — capture the
-  `sgl_LoadTextureImage`, `sgl_SetRenderSource`, and
-  `sgl_DrawBitmapRect` arg-value pairs across one rendered UI frame
-  and read off the semantics from the actual numbers.  Until then,
-  the drop-in can't draw archive sprites; the placeholder rects
-  in `src/main.c:main_loop_body` remain.
 
 Mark each as resolved in this section as we learn it (with a finding link).

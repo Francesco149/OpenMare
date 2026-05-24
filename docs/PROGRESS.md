@@ -7,6 +7,135 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-05-25 — First archive sprite rendered end-to-end
+
+Carried the black-screen-FIXED follow-up forward: real game asset
+loaded from `p2arch0_eng.cpr`, blitted via the renderer's bitmap-draw
+primitive, captured via `sgl_GrabScreen`.  Sailing-ship panel
+(`images\AutomatischerHandelBackground.bmp`, 424×560) appears in
+the screenshot at the calculated centered position (188, 20).
+
+### What landed
+
+**Two commits** (the second is a follow-up that may not have
+landed yet at the time you're reading this; check `git log`):
+
+1. **`9492cc8` re: UI-draw thunk → sgl_* mapping.** Walked every
+   `FUN_004bbXXX` candidate, matched the `FF 25 <slot_va>` opcode
+   pattern, cross-referenced against `dump_sgl_table.py` output.
+   Got 19 thunk→symbol mappings covering retail's convoy-action
+   dialog (`FUN_0040cda0`), the dock-list draw (`FUN_004916e0`),
+   and the main-menu render (`FUN_0043bbd0`).  Plus the wrappers
+   `FUN_004bb260` = `sgl_ClearBuffer`, `FUN_004bba50` =
+   `sgl_SetZoomFactor`, `FUN_004bcb90` = "load texture image with
+   archive fallback."  Findings landed in
+   `docs/findings/sgl-renderer.md` §"UI-draw thunks".
+
+2. **Pending commit — sprite-draw wire-up + arg semantics resolved.**
+   `sgl_DrawBitmapRect(src_x, src_y, dst_x, dst_y, w, h)` and
+   `sgl_StretchBitmapRect(src_x, src_y, dst_x, dst_y, src_w,
+   src_h, dst_w, dst_h)` semantics resolved by reading secondary's
+   `vtable[15]` impl (`FUN_05014740` at `0x05014740`) directly via
+   r2 — the clip-rect setup pins `param_3, param_4` as `dst_x, dst_y`
+   and `param_7, param_8` as `dst_w, dst_h`.  `sgl_SetRenderSource`
+   accepts either a magic index OR a direct texture pointer
+   (resolves via `FUN_0500fd30`).  Drop-in calls
+   `sgl_LoadTexture("images\\AutomatischerHandelBackground.bmp",
+   100, 0)` after `sgl_attach_window`, then per-frame:
+   `sgl_SetRenderSource(handle) + sgl_DrawBitmapRect(0, 0, 188,
+   20, 424, 560)`.
+
+### The live-trace dead end (logged for future)
+
+Tried to capture per-frame `sgl_*` arg values from retail via
+`tools/frida_capture.py --sgl-trace --sgl-trace-until-frame 1500`
+against `cutestation.soy:27042`.  Result: `sgl_trace.jsonl` shows
+the same 138 init+teardown events as four prior runs (boot calls
++ 128× `sgl_FreeOdinMesh` at t≈580–760 ms), zero per-frame draws,
+even though the engine reached frame 26509 in 15 s of turbo run.
+
+Hypothesis (unresolved): either (a) retail's per-frame main loop
+doesn't actually dispatch sgl_* through the EXE-side thunks
+post-init — the engine populates a scene-object graph and
+per-frame draws happen entirely inside the SGL DLL via the scene
+vtables; or (b) Frida's intercept on 6-byte `ff 25 xx xx xx xx`
+thunks corrupts adjacent code such that post-attach calls bypass
+the trampoline silently (would explain why we see init thunks
+firing but not per-frame ones — the engine's pre-init thunks fire
+in single-shot init paths, then the runtime never returns to them).
+
+Either way, the static-RE path (read `vtable[15]` impl directly)
+was faster and resolved the question without needing the trace.
+Filed in PROGRESS for the next session that needs per-frame
+arg-tracing — the existing `sgl_trace` plumbing isn't reliable
+for that.
+
+### Validation
+
+- Drop-in built clean (host gcc tests still 32/32).
+- Ran `nix develop -c bash -c 'cp ... ./build/openmare-launcher.exe
+  -- ... --frames 100 --grab-frame 60'` without `--hide-window`
+  (window visible).  Log: `sgl_LoadTexture(...) -> 0x032db608
+  (424x560)`; `sgl_GrabScreen rc=0` at frame 60.
+- Saved grab is 1920×1080 24bpp (SGL DLL captures the whole
+  back-buffer regardless of window mode — `screen.activate` sizes
+  secondary to match the swapchain).  Content bbox at (188..611,
+  20..579) — exactly 424×560 starting at (188, 20), matching the
+  drop-in's centered placement.
+- Visual confirmation via `/tmp/sprite-vis-thumb.png`: parchment
+  background with engraved sailing-ship illustration centered in
+  a brown wooden frame — the real "AutomatischerHandel" UI panel
+  from the loaded archive.  User-confirmation pending.
+
+### What this unblocks
+
+- **Text rendering** — same plumbing.  `sgl_DrawText(x, y, str)`
+  needs `sgl_SetFont(font_handle)` first, which needs a font
+  loaded via `sgl_MemoryFont_CreateProportional` /
+  `sgl_MemoryFont_CreateKerning` / `sgl_MemoryFont_CreateFixed`
+  (retail's `FUN_004c1230` is the engine-side wrapper that picks
+  the variant based on font INI).  Two-three commit slice.
+- **Stretch-blit calls** — already mapped (same vtable[15]),
+  the arg semantics are pinned.  Will land naturally when a
+  real port needs them (e.g. the 1024×1024 → 256×256 case from
+  `FUN_0058fea0`).
+- **The full retail title-screen layout** — once we can blit
+  sprites + draw text, the title-menu render is "compose a scene
+  by repeating these primitives at coords sourced from the
+  in-game data structures."  The first big port that needs *both*
+  is the title screen's "New Game / Load Game / Options / Quit"
+  buttons.
+
+### Stop point — clean `/clear`
+
+- First archive asset on screen.  Drop-in's render path is no
+  longer trafficking in placeholders.
+- The `sgl_DrawBitmapRect` / `sgl_StretchBitmapRect` arg shapes
+  are documented; future port work can call them directly without
+  re-deriving.
+- The live-trace failure is logged so the next person to try it
+  doesn't re-discover the same dead end.
+
+### Next session — likely picks (in order of payoff)
+
+1. **Text rendering.**  Land `sgl_SetFont` + `sgl_DrawText` with a
+   font loaded from the archive (`fonts\Tiepolo_bold.ttf` or one
+   of the `.aim` font atlases).  Combined with the sprite-draw
+   path, this is most of what UI rendering needs.
+2. **Per-frame `sgl_ClearBuffer` background.**  Right now the
+   back-buffer outside the sprite is black uninitialised.  Retail
+   calls `ClearBuffer(2, 0, 1.0)` per frame; we already do too in
+   the render bracket, but apparently the clear color (= 0) leaves
+   the surface at black.  A non-black clear (e.g. retail's actual
+   bg color, sampled from a frame capture) would frame the sprite
+   in something more menu-like.
+3. **Reaching the title screen.**  Eventually we'll want the
+   engine's actual scene-load path, not a hand-placed sprite.
+   Larger lift (involves MFC doc/view model) — defer until the
+   primitive-set is fuller.
+
+---
+
 ## 2026-05-24 — Input-poll surface RE'd; force_input next-step narrowed
 
 Picked up the deferred carry-forward from the force_input session:

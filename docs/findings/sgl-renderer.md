@@ -331,11 +331,11 @@ Wrappers around slot calls (not bare thunks):
 | `FUN_004bba50` | `sgl_SetZoomFactor(zx, zy, zz)` — 3 float args                |
 | `FUN_004bcb90` | `sgl_LoadTextureImage` with archive-fallback: tries default archive first, then falls back to `DAT_006dccc8` (= `g_sgl_archive` in our port) and restores the previously-active archive |
 
-### Bitmap-draw vtable dispatch
+### Bitmap-draw vtable dispatch (resolved)
 
 Both `sgl_DrawBitmapRect` and `sgl_StretchBitmapRect` route to
-`(*DAT_0506e984)->vtable[0x3c/4 == 15]` inside the SGL DLL — i.e.
-the same primitive on the active destination surface.
+`(*DAT_0506e984)->vtable[0x3c/4 == 15]` inside the SGL DLL — the
+same primitive on the active destination surface.
 
 ```c
 // SGL DLL @ 0x500f2a0 (DrawBitmapRect)
@@ -348,25 +348,47 @@ sgl_StretchBitmapRect(p1, p2, p3, p4, p5, p6, p7, p8) {
 }
 ```
 
-The (p5, p6) duplication for the non-stretch variant means
-(p7, p8) is the second pair of "size-like" args.  Cross-referenced
-with retail's `FUN_004bba80(0, 0, dst_y, dst_x, 0x100, 0x100,
-0x400, 0x400)` site (a 1024×1024 source being drawn at 256×256
-dest), the StretchBitmapRect arg shape is `(flags, src_x, src_y,
-dst_x, dst_y, dst_w, dst_h, src_w, src_h)` — except that's 9 args
-not 8, so one of the "pos" args is actually combined or one pair
-is offset.  Exact semantics of `(flags, p2, p3, p4, p5, p6, p7,
-p8)` not yet pinned by static analysis; the cheapest path forward
-is a Frida call-args trace of retail's title-screen sprite draws.
-See "Open: bitmap-draw arg semantics" in `docs/PLAN.md`.
+Decoded from secondary's `vtable[15]` impl (`FUN_05014740` @
+`0x05014740`).  Its body opens with:
 
-The active *source* for the bitmap-draw call is bound via
-`sgl_SetRenderSource(handle)` (engine pattern: `SetRenderSource →
-DrawBitmapRect` pairs visible in `FUN_004916e0:82-83`,
-`FUN_004916e0:103-104`, etc.).  The `handle` is either a sprite-
-descriptor pointer (taken from MFC-side member data, e.g.
-`*(int *)((int)param + 4)`) or a texture-slot index returned by
-`sgl_GetTexture(slot)` after `sgl_LoadTexture(name, slot, flags)`.
+```c
+iStack_8  = param_3 + param_7;     // clip_x2 = dst_x + dst_w
+iStack_c  = param_4;               // clip_y1 = dst_y
+iStack_10 = param_3;               // clip_x1 = dst_x
+iStack_4  = param_8 + param_4;     // clip_y2 = dst_h + dst_y
+iVar4 = FUN_05001a90(&iStack_10);  // clip-rect intersect
+```
+
+That pins `param_3, param_4 = dst_x, dst_y` and `param_7, param_8
+= dst_w, dst_h`.  The blit worker `FUN_05014050(...)` is called
+with `param_5, param_6` passed through unchanged.
+
+Final semantics:
+
+| call                                  | meaning                                           |
+|---------------------------------------|---------------------------------------------------|
+| `sgl_DrawBitmapRect(src_x, src_y, dst_x, dst_y, w, h)` | non-stretching blit; `src_size == dst_size == (w, h)` |
+| `sgl_StretchBitmapRect(src_x, src_y, dst_x, dst_y, src_w, src_h, dst_w, dst_h)` | stretching blit; src and dst sizes independent |
+
+Cross-checked against retail call sites:
+
+- `FUN_004bb330(0, 0, dst_x=iStack_2c, dst_y=local_28, w=iStack_18, h=iVar10)`
+  in `FUN_004916e0:83` — sprite drawn at computed position,
+  sampled from (0,0) of the bound source.
+- `FUN_004bba80(0, 0, dst_x=0x14+ix, dst_y=0x18+iy, src_w=0x100,
+  src_h=0x100, dst_w=0x400, dst_h=0x400)` in `FUN_0058fea0:23` —
+  256×256 source tiled-stretched to 1024×1024 dest.
+
+The active *source* is bound via `sgl_SetRenderSource(handle)`
+(engine pattern: `SetRenderSource → DrawBitmapRect` pairs visible
+in `FUN_004916e0:82-83`, `:103-104`).  `sgl_SetRenderSource`'s
+argument goes through `FUN_0500fd30` which accepts either:
+- A **direct surface/texture pointer** (positive, non-zero) —
+  returned verbatim from `sgl_LoadTexture(name, slot, flags)` or
+  `sgl_GetTexture(slot)`.
+- A **magic index** (negative): `-1`/`-4` = secondary, `-3` =
+  active-screen back-buffer, `-2` = active screen.  `0` resolves
+  to the primary surface.
 
 ### Texture-slot model
 

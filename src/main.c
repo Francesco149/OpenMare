@@ -82,6 +82,9 @@ static int       g_sgl_archive;     /* port of DAT_006dccc8 — arc_CreateContai
 static int       g_skip_arc;        /* --no-arc: don't try to load + register the sgl2d archive */
 static int       g_skip_mfc42;      /* --no-mfc42: skip the LoadLibraryA("mfc42.dll") presence-signal */
 static glcfg_t   g_glcfg;           /* gl.cfg + game.ini parsed values */
+static void     *g_test_sprite;     /* sgl_LoadTexture handle for the canary archive sprite */
+static int       g_test_sprite_w;   /* sprite width in pixels (TBD by archive entry) */
+static int       g_test_sprite_h;   /* sprite height in pixels (TBD by archive entry) */
 
 /* Name of the single-instance mutex.  Session-scoped (no Global\ prefix)
  * so concurrent runs under different WSL/desktop sessions don't collide;
@@ -215,6 +218,29 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
     if (g_sgl_ready) {
         if (!g_skip_arc) sgl_load_archives();
         sgl_attach_window();
+        /* Load a canary archive sprite so main_loop_body's draw bracket
+         * can blit it instead of the magenta/yellow/cyan placeholder.
+         * Validates the full archive→texture→bitmap-draw path against
+         * real game assets.  Fail-soft: if the slot's NULL we fall back
+         * to the placeholder rects. */
+        if (g_sgl_archive && sgl_LoadTexture) {
+            /* images\AutomatischerHandelBackground.bmp is 424×560,
+             * 238520 bytes — large enough to be visually unambiguous
+             * if it shows up.  Pick slot 100 arbitrarily (well outside
+             * any range retail uses for its own preloads). */
+            g_test_sprite = ((sgl_LoadTexture_fn)sgl_LoadTexture)(
+                "images\\AutomatischerHandelBackground.bmp", 100, 0);
+            if (g_test_sprite) {
+                g_test_sprite_w = 424;
+                g_test_sprite_h = 560;
+                log_line("sgl_LoadTexture(\"AutomatischerHandelBackground.bmp\","
+                         " slot=100) -> %p (%dx%d)",
+                         g_test_sprite, g_test_sprite_w, g_test_sprite_h);
+            } else {
+                log_line("sgl_LoadTexture(\"AutomatischerHandelBackground.bmp\","
+                         " slot=100) returned NULL — sprite-draw test skipped");
+            }
+        }
     }
 
     g_base_time_ms = timeGetTime();
@@ -533,34 +559,38 @@ static void main_loop_body(void)
             saved_clip = ((sgl_Set2dClippingMode_fn)sgl_Set2dClippingMode)(2);
         }
 
-        /* Placeholder scene: three nested SetConstantColor + FillSolidRect
-         * pairs.  Magenta border, yellow mid-frame, cyan center — three
-         * distinct regions / colors / positions, picked so a side-by-side
-         * with the BMP makes any color-channel or coordinate-system
-         * confusion obvious (R vs B swap shows as red↔cyan, vertical flip
-         * shows as the cyan box ending up at the top instead of centered).
-         *
-         * Call shape recovered from retail's UI draw loop in FUN_0043bbd0:
-         *   sgl_SetConstantColor(argb);  // FUN_004bb870 → slot 0x006da8ec
-         *   sgl_FillSolidRect(x, y, w, h);  // FUN_004bb430 → slot 0x006da9f4
-         * Color encoding is ARGB (0xAARRGGBB) — retail passes 0xb4000000
-         * (translucent black overlay) and 0xffffffff (opaque white) at
-         * nearby call sites, consistent with this layout.
-         *
-         * 2026-05-24 follow-up: this scene currently produces an all-
-         * black grab.  Diagnostic A/B established that the d3d9 per-
-         * frame trace (1×DrawPrimitiveUP/frame) is independent of these
-         * calls — DPUP comes from the SGL DLL's offscreen→swapchain
-         * composite, not user draws.  AND a sgl_ClearBuffer(2, 0xFFFF00FF,
-         * 1.0) test produced the same all-black grab, meaning the
-         * surface we're writing to isn't the one being composited.
-         * Resolution path: full RE of ddraw_Dll.dll, see PROGRESS. */
-        ((sgl_SetConstantColor_fn)sgl_SetConstantColor)(0xFFFF00FF);  /* magenta */
-        ((sgl_FillSolidRect_fn)   sgl_FillSolidRect)   (  0,   0, 800, 600);
-        ((sgl_SetConstantColor_fn)sgl_SetConstantColor)(0xFFFFFF00);  /* yellow */
-        ((sgl_FillSolidRect_fn)   sgl_FillSolidRect)   (100, 100, 600, 400);
-        ((sgl_SetConstantColor_fn)sgl_SetConstantColor)(0xFF00FFFF);  /* cyan */
-        ((sgl_FillSolidRect_fn)   sgl_FillSolidRect)   (300, 200, 200, 200);
+        if (g_test_sprite && sgl_SetRenderSource && sgl_DrawBitmapRect) {
+            /* Archive-sourced sprite draw: bind the texture loaded
+             * from p2arch0_eng.cpr, then blit it via the engine's
+             * canonical (src_x, src_y, dst_x, dst_y, w, h) shape.
+             * Centered in the 800×600 window so any partial draw or
+             * color-swap is visually obvious.
+             *
+             * Per docs/findings/sgl-renderer.md §"Bitmap-draw vtable
+             * dispatch" — sgl_DrawBitmapRect samples (w, h) from the
+             * source starting at (src_x, src_y) and blits to
+             * (dst_x, dst_y) without stretching.  No SetRenderDest
+             * call needed; the active dest is already secondary
+             * (= -1) from sgl_InitScreen's activate path. */
+            int dst_x = (DEFAULT_WIDTH  - g_test_sprite_w) / 2;
+            int dst_y = (DEFAULT_HEIGHT - g_test_sprite_h) / 2;
+            ((sgl_SetRenderSource_fn)sgl_SetRenderSource)((int)g_test_sprite);
+            ((sgl_DrawBitmapRect_fn)sgl_DrawBitmapRect)(
+                0, 0, dst_x, dst_y, g_test_sprite_w, g_test_sprite_h);
+        } else {
+            /* Fallback when the sprite didn't load (no archive, no
+             * sgl_LoadTexture slot, NULL return).  Three nested
+             * SetConstantColor + FillSolidRect pairs — magenta border,
+             * yellow mid-frame, cyan center — picked so a side-by-side
+             * with the BMP makes any color-channel or coord-system
+             * confusion obvious. */
+            ((sgl_SetConstantColor_fn)sgl_SetConstantColor)(0xFFFF00FF);  /* magenta */
+            ((sgl_FillSolidRect_fn)   sgl_FillSolidRect)   (  0,   0, 800, 600);
+            ((sgl_SetConstantColor_fn)sgl_SetConstantColor)(0xFFFFFF00);  /* yellow */
+            ((sgl_FillSolidRect_fn)   sgl_FillSolidRect)   (100, 100, 600, 400);
+            ((sgl_SetConstantColor_fn)sgl_SetConstantColor)(0xFF00FFFF);  /* cyan */
+            ((sgl_FillSolidRect_fn)   sgl_FillSolidRect)   (300, 200, 200, 200);
+        }
 
         if (sgl_Set2dClippingMode) {
             ((sgl_Set2dClippingMode_fn)sgl_Set2dClippingMode)(saved_clip);

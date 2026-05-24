@@ -60,8 +60,49 @@ typedef int  (*sgl_GrabScreen_fn)         (int format, int unknown);
 typedef void (*sgl_ShotDown_fn)           (void);
 typedef void (*sgl_SetConstantColor_fn)   (uint32_t argb);
 typedef void (*sgl_FillSolidRect_fn)      (int x, int y, int w, int h);
-typedef int  (*sgl_SetRenderSource_fn)    (int idx);  /* idx -1 = ? — retail uses for save/restore */
-typedef int  (*sgl_SetRenderDest_fn)      (int idx);  /* idx -3 = ? — retail uses for save/restore */
+/* Bind the active source/dest surface for blit-family calls.
+ *
+ * Both accept either:
+ *   - A magic index (negative): -1 = secondary, -2 = active screen,
+ *     -3 = active-screen back_buffer, -4 = secondary (alias).
+ *     0 resolves to the primary surface.
+ *   - A direct surface/texture pointer (any positive, non-zero value)
+ *     — returned by sgl_LoadTexture(name, slot, flags) or
+ *     sgl_GetTexture(slot).
+ *
+ * Returns the previously-bound resolved-pointer (save/restore protocol
+ * used by retail's per-frame end_of_frame composite).
+ *
+ * See docs/findings/ddraw-dll.md §"sgl_dispatch::set_dest" +
+ * docs/findings/sgl-renderer.md §"Bitmap-draw vtable dispatch".
+ */
+typedef int  (*sgl_SetRenderSource_fn)    (int handle_or_idx);
+typedef int  (*sgl_SetRenderDest_fn)      (int handle_or_idx);
+/* sgl_LoadTexture(name, slot_idx, flags) — load a texture image from
+ * the active archive into a fixed 2048-entry slot table at SGL DLL
+ * VA 0x0506e9b0.  slot_idx must be 0..0x7ff.  flags is the texture
+ * format/blend bitmask read off the asset stream (retail typically
+ * passes either 0 or a precomputed value).
+ *
+ * Returns the resolved texture pointer on success, NULL on failure.
+ * Pass the pointer to sgl_SetRenderSource before sgl_DrawBitmapRect. */
+typedef void *(*sgl_LoadTexture_fn)       (const char *name, int slot_idx, uint32_t flags);
+/* sgl_GetTexture(slot_idx) — lookup the texture previously loaded
+ * into `slot_idx`.  Returns NULL if the slot is unset (= the
+ * "primary placeholder" sentinel from FUN_0500fcf0). */
+typedef void *(*sgl_GetTexture_fn)        (int slot_idx);
+/* sgl_DrawBitmapRect(src_x, src_y, dst_x, dst_y, w, h) — non-stretching
+ * blit from the source bound via sgl_SetRenderSource to the active
+ * destination surface.  Source-sample and destination-blit are both
+ * (w, h) — vtable[15] of the active dest gets called with
+ * (src_x, src_y, dst_x, dst_y, w, h, w, h). */
+typedef void (*sgl_DrawBitmapRect_fn)     (int src_x, int src_y, int dst_x, int dst_y, int w, int h);
+/* sgl_StretchBitmapRect(src_x, src_y, dst_x, dst_y, src_w, src_h, dst_w, dst_h)
+ * — stretching variant; source-sample and destination-blit sizes are
+ * independent.  Same vtable[15] slot as DrawBitmapRect, but with
+ * src_w/h and dst_w/h passed independently. */
+typedef void (*sgl_StretchBitmapRect_fn)  (int src_x, int src_y, int dst_x, int dst_y,
+                                           int src_w, int src_h, int dst_w, int dst_h);
 typedef void (*sgl_Blt_RC_fn)             (int arg);  /* retail's end_of_frame composite — arg=0 */
 typedef void (*sgl_Begin3D_fn)            (void);
 typedef void (*sgl_Finish3D_fn)           (void);
