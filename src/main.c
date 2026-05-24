@@ -463,6 +463,23 @@ static void main_loop_body(void)
     if (g_render_target) {
         ((sgl_SetActiveClipper_fn)sgl_SetActiveClipper)(g_render_target);
 
+        /* Pre-pump 2D clipping mode. Retail's `main_loop_body`
+         * (FUN_004b8a40 @ 0x4b8a40, line 34) calls
+         * `sgl_Set2dClippingMode(uVar7)` immediately after
+         * `sgl_SetActiveClipper`, with uVar7 = 1 in fullscreen
+         * (DAT_006dcb94 != 0) or 2 in windowed (DAT_006dcb94 == 0).
+         *
+         * Validated 2026-05-24 (d3d9-trace side-by-side): without this
+         * call the SGL DLL's per-frame draws never reach the wrapper's
+         * d3d9 layer — wrapper opens BeginScene + Clear + EndScene per
+         * frame with zero draws between, producing a black screen.
+         * With it retail issues SetTexture×4 + UpdateSurface +
+         * StretchRect + DrawPrimitiveUP per frame. */
+        if (sgl_Set2dClippingMode) {
+            ((sgl_Set2dClippingMode_fn)sgl_Set2dClippingMode)(
+                g_fullscreen ? 1 : 2);
+        }
+
         /* Per-frame render bracket — mirrors retail's `main_loop_body`
          * (FUN_004b8a40) lines 121–141.  The render block is gated by
          * the `in_ECX[0x228]` flag in retail (set during normal play,
