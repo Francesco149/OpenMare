@@ -292,6 +292,103 @@ First live fire against retail Patrician 3 on the GOG install
   shots, no race with the engine's `end_of_frame` clear of the
   trigger bytes.
 
+## UI-draw thunks — `FUN_004bb***` → `sgl_*` mapping
+
+Resolved 2026-05-25 by `/tmp/thunk_resolve.py` (one-shot script:
+walks `FUN_004bbXXX` candidate VAs, checks for `FF 25 <slot_va>`
+6-byte `jmp [slot]` opcode pattern, cross-references slot VA
+against `tools/analyze/dump_sgl_table.py` output).  Covers the
+calls used by retail's UI-render functions (e.g. `FUN_0040cda0` —
+the convoy-action dialog, `FUN_004916e0`, `FUN_0043bbd0`).
+
+| thunk VA       | slot VA      | symbol                          | typical arg shape (from caller sites) |
+|----------------|--------------|---------------------------------|---------------------------------------|
+| `FUN_004bb200` | `0x006daa74` | `sgl_Begin3D`                   | `()`                                  |
+| `FUN_004bb360` | `0x006daa1c` | `sgl_Blt_RC`                    | `(int)`                               |
+| `FUN_004bb330` | (vtable[15]) | `sgl_DrawBitmapRect`            | `(flags, src_x, src_y, dst_x, dst_y, dst_w_h_packed)` — vtable doubles `(p5,p6)` to `(p5,p6,p5,p6)`. See "Bitmap-draw vtable dispatch" below. |
+| `FUN_004bb3e0` | `0x006daa08` | `sgl_DrawText`                  | `(x, y, c_string)`                    |
+| `FUN_004bb430` | `0x006da9f4` | `sgl_FillSolidRect`             | `(x, y, w, h)`                        |
+| `FUN_004bb440` | `0x006da9f0` | `sgl_Finish3D`                  | `()`                                  |
+| `FUN_004bb460` | `0x006da9e8` | `sgl_SwapBuffer`                | `(mode)` — engine passes `2`          |
+| `FUN_004bb550` | `0x006da9ac` | `sgl_GrabScreen`                | `(format, ?)` — engine passes `(2, 0)` |
+| `FUN_004bb740` | `0x006da938` | `sgl_ResetClipper`              | `()`                                  |
+| `FUN_004bb760` | `0x006da930` | `sgl_Set2dClippingMode`         | `(mode)` — returns prior mode         |
+| `FUN_004bb780` | `0x006da928` | `sgl_SetActiveClipper`          | `(rt)`                                |
+| `FUN_004bb7c0` | `0x006da904` | `sgl_IsRectInClippingRegion`    | `(int *rect[4])` — returns bool       |
+| `FUN_004bb820` | `0x006da910` | `sgl_SetClipRect_r`             | `(int *rect[4])`                      |
+| `FUN_004bb870` | `0x006da8ec` | `sgl_SetConstantColor`          | `(ARGB)` — engine uses `0xFF000000` (black text), `0xFFFFFFFF` (white passthrough), `0xFFEFD7C0` (parchment) |
+| `FUN_004bb8f0` | `0x006da8e0` | `sgl_SetFont`                   | `(font_handle)` from `app->+0x98`     |
+| `FUN_004bb9b0` | `0x006da8ac` | `sgl_SetRenderDest`             | `(dest_idx)` — `-1=secondary`, `-3=back_buffer`, `-4=secondary alias` |
+| `FUN_004bb9c0` | `0x006da8a8` | `sgl_SetRenderSource`           | `(src_handle_or_idx)` — bind for bitmap-draw |
+| `FUN_004bba10` | `0x006da898` | `sgl_SetTextMode`               | `(mode)`                              |
+| `FUN_004bba80` | (vtable[15]) | `sgl_StretchBitmapRect`         | `(flags, src_x, src_y, dst_x, dst_y, dst_w, dst_h, src_w, src_h)` — 8 args; same vtable slot as DrawBitmapRect |
+
+Wrappers around slot calls (not bare thunks):
+
+| EXE VA         | role                                                          |
+|----------------|---------------------------------------------------------------|
+| `FUN_004bb260` | `sgl_ClearBuffer(mode, color, depth_f)` — sets up float args then dispatches |
+| `FUN_004bba50` | `sgl_SetZoomFactor(zx, zy, zz)` — 3 float args                |
+| `FUN_004bcb90` | `sgl_LoadTextureImage` with archive-fallback: tries default archive first, then falls back to `DAT_006dccc8` (= `g_sgl_archive` in our port) and restores the previously-active archive |
+
+### Bitmap-draw vtable dispatch
+
+Both `sgl_DrawBitmapRect` and `sgl_StretchBitmapRect` route to
+`(*DAT_0506e984)->vtable[0x3c/4 == 15]` inside the SGL DLL — i.e.
+the same primitive on the active destination surface.
+
+```c
+// SGL DLL @ 0x500f2a0 (DrawBitmapRect)
+sgl_DrawBitmapRect(p1, p2, p3, p4, p5, p6) {
+    (*DAT_0506e984)->vtable[15](p1, p2, p3, p4, p5, p6, p5, p6);
+}
+// SGL DLL @ 0x500f3c0 (StretchBitmapRect)
+sgl_StretchBitmapRect(p1, p2, p3, p4, p5, p6, p7, p8) {
+    (*DAT_0506e984)->vtable[15](p1, p2, p3, p4, p5, p6, p7, p8);
+}
+```
+
+The (p5, p6) duplication for the non-stretch variant means
+(p7, p8) is the second pair of "size-like" args.  Cross-referenced
+with retail's `FUN_004bba80(0, 0, dst_y, dst_x, 0x100, 0x100,
+0x400, 0x400)` site (a 1024×1024 source being drawn at 256×256
+dest), the StretchBitmapRect arg shape is `(flags, src_x, src_y,
+dst_x, dst_y, dst_w, dst_h, src_w, src_h)` — except that's 9 args
+not 8, so one of the "pos" args is actually combined or one pair
+is offset.  Exact semantics of `(flags, p2, p3, p4, p5, p6, p7,
+p8)` not yet pinned by static analysis; the cheapest path forward
+is a Frida call-args trace of retail's title-screen sprite draws.
+See "Open: bitmap-draw arg semantics" in `docs/PLAN.md`.
+
+The active *source* for the bitmap-draw call is bound via
+`sgl_SetRenderSource(handle)` (engine pattern: `SetRenderSource →
+DrawBitmapRect` pairs visible in `FUN_004916e0:82-83`,
+`FUN_004916e0:103-104`, etc.).  The `handle` is either a sprite-
+descriptor pointer (taken from MFC-side member data, e.g.
+`*(int *)((int)param + 4)`) or a texture-slot index returned by
+`sgl_GetTexture(slot)` after `sgl_LoadTexture(name, slot, flags)`.
+
+### Texture-slot model
+
+Textures live in a fixed 2048-slot table at SGL DLL VA
+`0x0506e9b0` (the `(&DAT_0506e9b0)[idx]` array referenced in
+`sgl_LoadTextureImage`, `sgl_LoadTexture`, `sgl_GetTexture`).
+Slot indices are 11-bit (0..0x7ff); `sgl_LoadTexture` rejects
+out-of-range slots with `sgl_MessageBox(error_4)`.
+
+| API                        | shape                                 | role                                                  |
+|----------------------------|---------------------------------------|-------------------------------------------------------|
+| `sgl_LoadTexture(name, slot, flags)` | returns `texture *` | Loads a single texture into a known slot index        |
+| `sgl_LoadTextureImage(name)`         | returns count       | Loads a *multi-frame* image (slot indices read from the asset stream itself, 0x14-byte per-frame records) |
+| `sgl_GetTexture(slot)`               | returns `texture *` | Lookup; returns NULL if slot holds the "primary placeholder" sentinel from `FUN_0500fcf0` |
+
+The wrapper `FUN_004bcb90(name)` is the engine's preferred entry:
+it tries `sgl_LoadTextureImage(name)` with the currently-active
+archive, falls back to the archive at `DAT_006dccc8` (= our
+`g_sgl_archive`) on failure, and restores the prior archive
+selection — so an asset can live in *either* the engine's built-in
+asset stream or the loaded p2arch*_eng.cpr archives.
+
 ## Notes
 
 - **Dual frame-counter increment**. `DAT_006dccec` is bumped both at
