@@ -24,8 +24,8 @@
 //   {kind:"ready",    module, base, fridaVersion}
 //   {kind:"log",      msg}
 //   {kind:"error",    where, msg}
-//   {kind:"sw_show",  cmd}           // first ShowWindow seen (pre-substitution)
-//   {kind:"sw_hide",  cmd}           // first ShowWindow rewritten to SW_HIDE
+//   {kind:"hwnd_owned", hwnd, source}    // CreateWindowEx return tracked
+//   {kind:"hide_force", api, hwnd, original}  // a show-path call was hidden
 //   {kind:"msg",      kind:"GetMessage"|"PeekMessage", count}  // periodic
 //   {kind:"frame",    frame, w, h, pitch, fmt, t_ms}  // + binary BGRA payload
 //   {kind:"input_event", frame, api, hwnd, msg, msg_name, wparam, lparam,
@@ -128,13 +128,17 @@ const ADDR = {
 let g_base = null;
 let g_start_real_ms = Date.now();
 
-// Window-hide. When true, the first call to user32!ShowWindow against the
-// engine's main window gets its nCmdShow rewritten to SW_HIDE (0). Mirrors
-// openrecet's agent. When the engine has a pause-flag-via-WM_ACTIVATE
-// pattern (almost certain — MFC's CWinApp wires it that way), we'll force
-// the flag to 1 in the same hook once we've found its address.
+// Window-hide. When true, every show-path API call (ShowWindow,
+// ShowWindowAsync, SetWindowPos w/ SWP_SHOWWINDOW, SetWindowLong w/
+// WS_VISIBLE) targeting a process-owned HWND gets rewritten to a hide.
+// "Process-owned" = returned from a CreateWindowEx{A,W} we observed —
+// so MessageBox / system error popups (which take a different kernel
+// path) still surface for the human running the harness. v1 was a
+// single-call latch on user32!ShowWindow and it was insufficient: the
+// engine's MFC main window plus the D3D9-wrapper-internal window each
+// have multiple show paths the engine drives during init.
 let g_hide_window         = false;
-let g_show_window_handled = false;
+let g_owned_hwnds         = {};  // key = hwnd hex string, val = {source}
 
 // Manual frame counter. We bump it once per Present/Flip equivalent on
 // the DDraw side, just like openrecet bumps it on every IDirect3DDevice8
@@ -185,45 +189,150 @@ function vtableSlot(thisPtr, idx) {
 
 function frameNo() { return g_manual_frame_counter; }
 
-// ─── ShowWindow → SW_HIDE hook ──────────────────────────────────────────
-// SW_HIDE = 0 (WinUser.h). Documented value, fixed across every Windows
-// release since 9x.
-const SW_HIDE = 0;
+// ─── window-hide multi-API hooks ────────────────────────────────────────
+// SW_HIDE = 0, SW_SHOW = 5 (WinUser.h, fixed since 9x).
+// SWP_SHOWWINDOW = 0x40, SWP_HIDEWINDOW = 0x80 (winuser.h).
+// GWL_STYLE = -16, WS_VISIBLE = 0x10000000 (winuser.h).
+//
+// Show paths the engine actually drives during init (mapped from
+// docs/decompiled/all.c and confirmed live by 2026-05-24 smoke runs):
+//
+//   1. user32!ShowWindow(hwnd, SW_SHOW=5)  — first call from FUN_0065348d
+//      (MFC CWnd::ShowWindow), reached via FUN_004c0a20 right after the
+//      sole CreateWindowExA call site at FUN_00650acb:333232. This was
+//      what the old single-call latch caught; latch alone wasn't enough.
+//   2. wrapper ddraw.dll's D3D9 device-init path likely re-shows the
+//      focus HWND (D3D9 windowed-mode CreateDevice tends to call
+//      ShowWindow + SetWindowPos on the focus window). Not visible in
+//      Patrician3.exe's decompile because the call originates from
+//      ddraw.dll (the D3D9 wrapper, not MS DDraw — see engine-quirks.md).
+//
+// Strategy: track every HWND returned by CreateWindowEx{A,W} in
+// g_owned_hwnds. For each of the four show-path APIs, if the target
+// HWND is owned, force the call to a hide. MessageBox / system error
+// popups take a kernel-internal create path that doesn't surface as a
+// user32!CreateWindowEx return, so they pass through untouched.
+const SW_HIDE          = 0;
+const SW_SHOW          = 5;
+const SWP_SHOWWINDOW   = 0x40;
+const SWP_HIDEWINDOW   = 0x80;
+const GWL_STYLE        = -16;
+const WS_VISIBLE       = 0x10000000;
 
-function installShowWindowHook() {
-    // Frida 17.x dropped Module.findExportByName(name, export); we resolve
-    // user32 then look up the export off the Module instance.
+function hwndKey(h) { return h.toString(); }
+function isOwnedHwnd(h) {
+    return h && !h.isNull() && hwndKey(h) in g_owned_hwnds;
+}
+
+function markOwnedHwnd(h, source) {
+    if (!h || h.isNull()) return;
+    const k = hwndKey(h);
+    if (k in g_owned_hwnds) return;  // first-seen only
+    g_owned_hwnds[k] = {source: source};
+    send({kind: 'hwnd_owned', hwnd: k, source: source});
+}
+
+function installCreateWindowExHooks() {
     const u32 = Process.findModuleByName('user32.dll');
-    if (!u32) { err('installShowWindowHook', 'user32.dll not loaded'); return; }
-    const showWindow = u32.findExportByName('ShowWindow');
-    if (!showWindow) { err('installShowWindowHook', 'user32!ShowWindow not found'); return; }
-
-    Interceptor.attach(showWindow, {
-        onEnter: function (args) {
-            // Pin substitution to the first call so any later ShowWindow
-            // against dialogs / error boxes / MessageBoxA-spawned popups
-            // passes through untouched. The first call should be the
-            // engine's main window per the standard MFC / Win32 pattern
-            // (`m_pMainWnd->ShowWindow(SW_SHOW)` from CWinApp::InitInstance).
-            if (g_show_window_handled) return;
-            g_show_window_handled = true;
-
-            const original = args[1].toInt32();
-            send({kind: g_hide_window ? 'sw_hide' : 'sw_show',
-                  cmd: original});
-
-            if (g_hide_window) {
-                args[1] = ptr(SW_HIDE);
-                // TODO: once we've resolved the engine's pause-flag global
-                // (the MFC CWinApp idle/run flag, or whatever Patrician's
-                // dispatcher uses), force it to 1 here. Otherwise the
-                // engine may sit in WaitMessage forever (no WM_ACTIVATE
-                // ever fires for a never-shown window).
-                log('ShowWindow first-call rewritten to SW_HIDE (was ' + original + ')');
-            }
-        },
+    if (!u32) { err('installCreateWindowExHooks', 'user32.dll not loaded'); return; }
+    let count = 0;
+    ['CreateWindowExA', 'CreateWindowExW'].forEach(function (name) {
+        const fn = u32.findExportByName(name);
+        if (!fn) { err('installCreateWindowExHooks', name + ' not found'); return; }
+        Interceptor.attach(fn, {
+            onLeave: function (retval) {
+                markOwnedHwnd(retval, name);
+            },
+        });
+        count++;
     });
-    log('ShowWindow hook installed');
+    log('CreateWindowEx tracking installed (' + count + '/2)');
+}
+
+function installWindowHideHooks() {
+    const u32 = Process.findModuleByName('user32.dll');
+    if (!u32) { err('installWindowHideHooks', 'user32.dll not loaded'); return; }
+
+    // ShowWindow(hwnd, nCmdShow). nCmdShow > 0 == any visibility variant;
+    // we replace with SW_HIDE only when the hwnd is one of ours.
+    const showWindow = u32.findExportByName('ShowWindow');
+    if (showWindow) {
+        Interceptor.attach(showWindow, {
+            onEnter: function (args) {
+                if (!g_hide_window) return;
+                const hwnd = args[0];
+                const cmd  = args[1].toInt32();
+                if (cmd === SW_HIDE) return;
+                if (!isOwnedHwnd(hwnd)) return;
+                args[1] = ptr(SW_HIDE);
+                send({kind: 'hide_force', api: 'ShowWindow',
+                      hwnd: hwndKey(hwnd), original: cmd});
+            },
+        });
+    } else { err('installWindowHideHooks', 'ShowWindow not found'); }
+
+    // ShowWindowAsync — posts the show via async message. Same arg shape
+    // as ShowWindow; same treatment.
+    const showWindowAsync = u32.findExportByName('ShowWindowAsync');
+    if (showWindowAsync) {
+        Interceptor.attach(showWindowAsync, {
+            onEnter: function (args) {
+                if (!g_hide_window) return;
+                const hwnd = args[0];
+                const cmd  = args[1].toInt32();
+                if (cmd === SW_HIDE) return;
+                if (!isOwnedHwnd(hwnd)) return;
+                args[1] = ptr(SW_HIDE);
+                send({kind: 'hide_force', api: 'ShowWindowAsync',
+                      hwnd: hwndKey(hwnd), original: cmd});
+            },
+        });
+    }
+    // ShowWindowAsync is optional — Windows always ships it, but be
+    // permissive: warn instead of erroring.
+
+    // SetWindowPos(hwnd, hwndInsertAfter, x, y, cx, cy, uFlags). If
+    // SWP_SHOWWINDOW is set on an owned hwnd, swap to SWP_HIDEWINDOW.
+    const setWindowPos = u32.findExportByName('SetWindowPos');
+    if (setWindowPos) {
+        Interceptor.attach(setWindowPos, {
+            onEnter: function (args) {
+                if (!g_hide_window) return;
+                const hwnd  = args[0];
+                if (!isOwnedHwnd(hwnd)) return;
+                const flags = args[6].toInt32();
+                if ((flags & SWP_SHOWWINDOW) === 0) return;
+                const newFlags = (flags & ~SWP_SHOWWINDOW) | SWP_HIDEWINDOW;
+                args[6] = ptr(newFlags);
+                send({kind: 'hide_force', api: 'SetWindowPos',
+                      hwnd: hwndKey(hwnd), original: flags});
+            },
+        });
+    } else { err('installWindowHideHooks', 'SetWindowPos not found'); }
+
+    // SetWindowLong{A,W}(hwnd, nIndex, dwNewLong). If targeting GWL_STYLE
+    // on an owned hwnd and adding WS_VISIBLE, strip the bit.
+    ['SetWindowLongA', 'SetWindowLongW'].forEach(function (name) {
+        const fn = u32.findExportByName(name);
+        if (!fn) return;
+        Interceptor.attach(fn, {
+            onEnter: function (args) {
+                if (!g_hide_window) return;
+                const hwnd   = args[0];
+                const nIndex = args[1].toInt32();
+                if (nIndex !== GWL_STYLE) return;
+                if (!isOwnedHwnd(hwnd)) return;
+                const newLong = args[2].toInt32();
+                if ((newLong & WS_VISIBLE) === 0) return;
+                args[2] = ptr((newLong & ~WS_VISIBLE) >>> 0);
+                send({kind: 'hide_force', api: name,
+                      hwnd: hwndKey(hwnd), original: newLong});
+            },
+        });
+    });
+
+    log('hide_window hooks installed: ShowWindow + ShowWindowAsync + ' +
+        'SetWindowPos + SetWindowLong{A,W}');
 }
 
 // ─── frame counter — read engine's own var_frame_counter ──────────────
@@ -815,8 +924,20 @@ rpc.exports = {
               screenshot_frames: g_screenshot_frames_remaining.length,
               force_resolution: cfg.force_resolution || null});
 
-        try { installShowWindowHook(); }
-        catch (e) { err('installShowWindowHook', e.message); }
+        // Always track CreateWindowEx returns — populates g_owned_hwnds
+        // so the hide-window hooks can distinguish process HWNDs from
+        // system popups even when the flag flips on later. Cheap (one
+        // map set per window-create over the process lifetime).
+        try { installCreateWindowExHooks(); }
+        catch (e) { err('installCreateWindowExHooks', e.message); }
+
+        // Hide-path interceptors are always installed; each one
+        // early-outs on !g_hide_window. Keeping them resident even
+        // when the flag is off avoids the order-of-init headache from
+        // the prior single-call latch approach (engine creates + shows
+        // its main window before the first frame_tick).
+        try { installWindowHideHooks(); }
+        catch (e) { err('installWindowHideHooks', e.message); }
 
         // Message-pump counter: 60 emits per second at 60 FPS (one tick
         // per 60 pumps). Tunable; default chatty enough to confirm the

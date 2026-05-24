@@ -323,12 +323,12 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
                 f"force_in={p.get('force_input')} ({p.get('trace_entries')} entries) "
                 f"shot_frames={p.get('screenshot_frames', 0)}\n")
             return
-        if kind == "sw_show":
-            f_log.write(f"[sw_show] first ShowWindow seen (nCmdShow={p.get('cmd')})\n")
+        if kind == "hwnd_owned":
+            f_log.write(f"[hwnd] {p.get('hwnd')} via {p.get('source')}\n")
             return
-        if kind == "sw_hide":
-            f_log.write(f"[sw_hide] rewrote first ShowWindow to SW_HIDE "
-                        f"(was nCmdShow={p.get('cmd')})\n")
+        if kind == "hide_force":
+            f_log.write(f"[hide] {p.get('api')} hwnd={p.get('hwnd')} "
+                        f"original=0x{int(p.get('original', 0)) & 0xffffffff:08x}\n")
             return
         if kind == "msg":
             f_log.write(f"[pump] {p.get('api')} count={p.get('count')} "

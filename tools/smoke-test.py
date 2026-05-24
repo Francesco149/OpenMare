@@ -68,11 +68,15 @@ def main(argv: list[str] | None = None) -> int:
     # the boot sequence (which we don't fully understand yet).
     checks = [
         ("agent emitted ready",                "[ready]"        in log),
-        ("agent installed ShowWindow hook",    "ShowWindow hook installed" in log),
+        ("agent installed hide_window hooks",  "hide_window hooks installed" in log),
+        ("agent tracked CreateWindowEx",       "CreateWindowEx tracking installed" in log),
     ]
     if not args.no_hide:
-        checks.append(("first ShowWindow rewritten to SW_HIDE",
-                       "[sw_hide]" in log))
+        # With hide_window on, at least one owned HWND and at least one
+        # forced hide should appear during init (engine creates + shows
+        # its main window before the first frame_tick).
+        checks.append(("at least one HWND tracked",  "[hwnd]" in log))
+        checks.append(("at least one hide forced",   "[hide]" in log))
 
     failed = [name for name, ok in checks if not ok]
 

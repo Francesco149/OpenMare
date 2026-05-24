@@ -207,11 +207,34 @@ hook installers:
    `DAT_006dccec` makes a reliable "rendered another frame" event
    even before the DDraw hook lands.
 
-5. **Pause-flag flip for hidden window** — the engine doesn't appear
-   to have an obvious "I'm minimised" gate near the main loop (the
-   loop runs regardless once started). The current `ShowWindow →
-   SW_HIDE` rewrite should be sufficient on its own; verify on first
-   live run.
+5. **~~Pause-flag flip for hidden window~~** — RESOLVED 2026-05-24.
+   The engine's main loop runs regardless of window visibility (no
+   pause-on-deactivate gate near the dispatcher); the only reason
+   `--hide-window` was failing is that the single-call ShowWindow
+   latch missed re-show calls. New approach in
+   `tools/frida/openmare-agent.js`: track every HWND returned by
+   `user32!CreateWindowEx{A,W}` and intercept ShowWindow,
+   ShowWindowAsync, SetWindowPos, SetWindowLong{A,W} for those
+   HWNDs (forcing SW_HIDE / clearing WS_VISIBLE / swapping
+   SWP_SHOWWINDOW→SWP_HIDEWINDOW). MessageBox / system error
+   popups create their windows via a kernel-internal path that
+   doesn't surface as a user32 CreateWindowEx return, so they
+   pass through untouched and stay visible — which is what we
+   want for error dialogs during interactive runs.
+
+   Concretely on the first live validation run:
+
+   | Run                                 | Hide forces fired |
+   |-------------------------------------|-------------------|
+   | `--hide-window` only                | 2× ShowWindow(5) + 2× SetWindowPos (flags 0x250, 0x64) |
+   | `--hide-window --force-windowed`    | 1× ShowWindow(5) + 1× SetWindowPos (flags 0x64)        |
+
+   With `--force-windowed` on, the D3D9 wrapper's windowed-mode
+   init bypasses some of the re-show paths (the engine doesn't
+   need to negotiate a mode change), so fewer hide forces fire.
+   The single-call latch the prior agent used would have caught
+   only the first ShowWindow(5) in either case — explaining the
+   regression where the window stayed visible.
 
 ## Open questions
 

@@ -801,3 +801,95 @@ Other queued items (carried forward, unchanged):
 - Open in `sgl_GrabScreen`: enumerate the format codes (we know `2`
   = 24-bit BMP from the engine's call; other values TBD via injected
   shim).
+
+---
+
+## 2026-05-24 — hide_window v2: own-HWND-tracking multi-API hooks
+
+Resolved the carry-forward "hide_window doesn't actually hide the
+window" regression from the first live boot. The old hook used a
+single-call latch on `user32!ShowWindow` (rewrite first call to
+SW_HIDE, ignore the rest); live runs proved that's insufficient
+because the engine drives at least **four** show-path calls on the
+main HWND during init, and the wrapper `ddraw.dll`'s D3D9 device
+init contributes more.
+
+**New approach** (one commit, agent + driver + smoke-test in lock-step):
+
+1. **Track owned HWNDs.** Hook `user32!CreateWindowEx{A,W}` onLeave,
+   stash every non-null return in `g_owned_hwnds` (a hex-keyed map).
+   `MessageBox` / system error popups take a kernel-internal create
+   path that doesn't surface as a `user32!CreateWindowEx` return —
+   they stay out of the set, so error dialogs remain visible during
+   interactive runs.
+2. **Intercept every show path against owned HWNDs.** Always-resident
+   interceptors on `ShowWindow`, `ShowWindowAsync`, `SetWindowPos`,
+   `SetWindowLong{A,W}`; each one early-outs when `!g_hide_window`
+   or when the target HWND isn't owned. Otherwise: rewrite nCmdShow
+   to SW_HIDE (ShowWindow / ShowWindowAsync), swap SWP_SHOWWINDOW
+   for SWP_HIDEWINDOW (SetWindowPos), or strip WS_VISIBLE from
+   the new style (SetWindowLong{A,W} on GWL_STYLE).
+
+**Validated live against retail** —
+`runs/smoke/hide-window-v2-15s/`:
+
+- 7 owned HWNDs tracked (1 game-main via CreateWindowExA + 6
+  utility windows from system DLLs via CreateWindowExW).
+- **4 hide forces fired** on the main game HWND: 2× ShowWindow(5)
+  and 2× SetWindowPos (flags `0x250` and `0x64`, both with
+  SWP_SHOWWINDOW=0x40 set). The old latch caught only the first
+  ShowWindow(5) — every other re-show slipped through.
+- 15 s run reached engine frame 1401 (= 91 ticks/sec, the normal
+  50 FPS gate). User-confirmed: window stayed fully hidden the
+  entire run.
+
+Second validation `runs/smoke/hide-window-v2-fullcombo-022617/`
+combined `hide + turbo + silent_audio + force_windowed` for 20 s:
+**34 711 engine frames = 1735 ticks/sec** (~19× the 50 FPS gate);
+only 2 hide forces fired (vs 4 in the hide-only run), because
+`--force-windowed`'s D3D9 wrapper short-circuits some of the
+re-show paths the un-force-windowed flow walks.
+
+**Findings updated.** `docs/findings/winmain-and-bootstrap.md`
+§"Action items" item 5 ("Pause-flag flip for hidden window") is
+now RESOLVED, with both the mechanism and the live numbers
+inlined. The old TODO about WaitMessage-forever-on-never-shown
+was unfounded — Patrician 3's main loop is `PeekMessage` in a
+spin, no message-driven idle gate.
+
+**Smoke-test contract updated.** New checks supersede the old
+"first ShowWindow rewritten to SW_HIDE" assertion:
+
+- `agent installed hide_window hooks`
+- `agent tracked CreateWindowEx`
+- `at least one HWND tracked` (only with `--hide-window`)
+- `at least one hide forced` (only with `--hide-window`)
+
+**Tests green:** 5/5 in 90 ms (CPR suite unchanged; the new hide
+code is validated by the live runs above, not the unit tests —
+the failure mode it catches is purely live behaviour).
+
+**Stop point** — clean `/clear` point before the next subsystem:
+
+- All Phase A harness flags (hide_window, turbo, silent_audio,
+  force_windowed, record_input, capture_frames) now validated
+  live against retail. The harness is operational end-to-end.
+- Findings + PROGRESS reflect the resolved show-path question.
+
+**Next session** picks one of (in order of likely payoff):
+
+1. **`tools/scenario-test.py`** — now that hide_window works,
+   unattended scenario runs are feasible. End-to-end loop:
+   record-once → replay-against-self → diff-frames. Gating
+   piece is `force_input`, which needs the engine's input-poll
+   address resolved in Ghidra first (currently a no-op stub).
+2. **Audio capture parity with input + frames.** Miles AIL_*
+   has callback APIs (`AIL_register_EOS_callback` etc); same
+   lossless-record + sparse-extract split as input would land
+   in 1–2 commits.
+3. **Fix `ensure_frida_server()` probe** + **add `--remote`
+   to smoke-test.py**. Both small carry-forwards; pair well
+   for a single quality-of-life commit.
+4. **Enumerate `sgl_GrabScreen` format codes.** We know
+   `(2, 0)` = 24-bit BMP; other values TBD via injected
+   shim. Cheap experiment; useful for golden-frame tooling.
