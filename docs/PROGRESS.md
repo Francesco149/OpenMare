@@ -7,6 +7,131 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-05-24 — D3D9 wrapper bypass confirmed + gl.cfg parser
+
+Unattended session. Picked up next-session candidates #1, #3, #4 from the
+prior log. Three commits landed: a D3D9 device tracer, a diagnostic
+suite that pins down where the bypass happens, and a port of retail's
+gl.cfg + game.ini parser with a native test suite.
+
+**Hypothesis #1 confirmed (commit `db95461`)** — Added `--d3d9-trace`
+to the harness. Hooks `IDirect3DDevice9::Present` (vtable slot 17,
+offset 0x44) and `::EndScene` (slot 42, offset 0xA8) on the wrapper's
+D3D9 device by walking `Direct3DCreate9` → `CreateDevice` → device
+vtable. LoadLibrary* watch defers install if d3d9.dll hasn't loaded
+yet (mirrors the L2 force_windowed pattern).
+
+Fullscreen retail run with both --sgl-trace and --d3d9-trace:
+  * 138 sgl_* events, all at frame 0 (init + cleanup chain, t=552→727ms)
+  * 0 sgl_* events after frame 1
+  * 299 EndScene events, frames 5→601 (1 per frame, retaddr constant
+    at 0x18042963)
+  * 0 Present events — wrapper uses a different swap mechanism
+    (IDirect3DSwapChain9::Present or D3D9Ex::PresentEx — TBD)
+
+Hypothesis #1 from yesterday's puzzle confirmed: **the wrapper bypasses
+SGL post-init for per-frame render.** The 173ms gap in the sgl_* trace
+is the engine handing off to the wrapper's autonomous render path.
+
+**Bonus puzzle (commit `3951082`)** — `inspectSglPath` RPC + the
+`tools/analyze/inspect_thunk_live.py` driver read live bytes from the
+running process. They reveal that Frida's `Interceptor.attach` on
+6-byte `ff 25 imm32` thunks did NOT modify the thunks OR the slot
+targets — yet 138 events fired during init. So Frida is using a
+non-byte-visible mechanism (probably page guards / VEH). Then post-
+init the mechanism stops working, OR the engine genuinely stops
+calling sgl_* (everything routes through the wrapper). The 137
+non-`sgl_InitHardware` events at frame 0 ALL had retaddrs inside the
+SGL DLL (0x501****): they were DLL-internal cross-calls, not engine
+→ DLL calls. So our coverage of "engine → SGL DLL" boundary was
+always just 1 hit. The wrapper-handled per-frame work invisibility
+is real.
+
+**Wrapper module pinned (commit `ab72ec9`)** — Added two diagnostic
+RPCs (`enumerateModules`, `readBytesAt`) and `tools/analyze/wrapper_inspect.py`.
+Runtime module map of retail:
+
+| module             | base       | size       | role                    |
+|--------------------|------------|------------|-------------------------|
+| Patrician3.exe     | 0x00400000 | 0x002f9000 | engine                  |
+| ddraw_dll.dll      | 0x05000000 | 0x000a8000 | SGL DLL (180 exports)   |
+| DDRAW.dll          | 0x18000000 | 0x00559000 | DirectDraw→D3D9 wrapper |
+| nvd3dum.dll        | 0x65bc0000 | 0x03d96000 | NV user-mode driver     |
+| d3d9.dll           | 0x73530000 | 0x0017a000 | real Windows D3D9       |
+
+Two DLLs distinguishable by name: `ddraw_dll.dll` (SGL) vs `DDRAW.dll`
+(wrapper) — both in the same process at different bases.
+
+Read 256 bytes backward from retaddr 0x18042963 (= DDRAW.dll + 0x42963).
+The 6-byte sequence ending exactly at the retaddr is
+`ff 92 a8 00 00 00` = `call dword [edx + 0xA8]` = vtable slot 42
+(EndScene). 16 bytes earlier in the same function is `ff 91 a4 00 00 00`
+= `call dword [ecx + 0xA4]` = BeginScene. So one function in the
+wrapper at offset ~0x42800-0x42980 brackets each frame's render with
+BeginScene/EndScene plus multiple other indirect calls
+(`ff 91 64 01 00 00`, `ff 92 4c 01 00 00`, `ff 92 50 01 00 00`). This
+is the wrapper's per-frame render dispatcher; its caller (still TBD)
+fires it once per main-loop iteration.
+
+**gl.cfg + game.ini parser ported (commit `1980c32`)** — new
+`src/glcfg.{c,h}` mirrors retail's `FUN_004bc010`. Loads:
+  * gl.cfg keys: `DLL`, `FullScreen`, `ForceRedraw`, `UseFlip`
+    (key=value lines, BEGIN/END blocks ignored, both `0/1` and
+    `yes/true/on` truthy forms)
+  * game.ini [SGL]: `SmpRate`, `SmpBits`, `SmpChannels`, `ColDepth`,
+    `Size` — read via GetPrivateProfile*A, with retail's clamp +
+    quantisation rules verbatim.
+Both files resolved to absolute paths against cwd before parsing
+(GetPrivateProfile* with relative paths searches `C:\Windows\` not
+cwd — burned ~5 min on this).
+
+`main.c` wires it in: `glcfg_load()` runs after auto-cd, prints values
+to stderr, `sgl_boot_hardware()` uses `g_glcfg.dll` instead of the old
+`DEFAULT_SGL_DLL` hardcode. GOG install behaviour unchanged (minimal
+gl.cfg + no game.ini → all defaults).
+
+`tests/test_glcfg.c` is a native mingw32 test binary; 32 assertions in
+6 cases cover defaults, GOG layout, full key set, bool words, game.ini
+reads, and clamp boundaries. `tests/test_glcfg.py` wraps it as a pytest
+that builds the C test on demand and asserts pass. **6/6 green.**
+
+**Tasks deferred (need human / setup):**
+
+* Task #2 (manually-trampoline the 9 Frida-rejected sgl_* thunks) is
+  demoted — our live-bytes evidence shows even the "successful"
+  attaches don't visibly patch, so manual trampolines would target a
+  problem that isn't where we thought.
+* Task #3 (run `--sgl-trace` against the drop-in's own boot) needs
+  spawning from the game dir so the SGL DLL's static DDRAW.dll import
+  resolves to the wrapper, not system32 ddraw.dll. Either copy the
+  drop-in into the game dir before spawn, or call
+  `SetDllDirectoryA()` before sgl_load. Also needs the agent's
+  Patrician3.exe-specific hooks to skip gracefully when the module
+  isn't loaded.
+
+**Open puzzle for the next session:** find what fires the wrapper's
+render dispatcher (BeginScene/EndScene bracket function in DDRAW.dll
+at offset ~0x42800-0x42980). Two angles:
+  1. Find the function start by scanning backward for prologue, hook
+     it, log this.returnAddress — gives the caller's address. If that
+     caller is in the wrapper too, repeat one level up; eventually we
+     should hit Patrician3.exe code that triggers it. THAT call site
+     is what our drop-in is missing.
+  2. Stalker the engine main thread for one frame and search for any
+     wrapper-side (0x18000000+) call destinations. Heavyweight but
+     gives a complete trace.
+
+Either path leads to "what does retail call per-frame that our drop-in
+doesn't" — the underlying blocker for the all-zero-grab bug.
+
+**Stop point** — clean `/clear` point:
+  * Three commits landed; 6/6 tests green.
+  * Hypothesis #1 confirmed; wrapper module pinned; gl.cfg parser
+    landed with full test coverage.
+  * Two deferred tasks documented with the work needed to unblock.
+
+---
+
 ## 2026-05-24 — Thunk-side sgl_* tracer + the post-init silence puzzle
 
 Picked up the load-bearing follow-up from the prior session: rebuild the
