@@ -7,6 +7,176 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-05-24 — Thunk-side sgl_* tracer + the post-init silence puzzle
+
+Picked up the load-bearing follow-up from the prior session: rebuild the
+sgl_* tracer to hook **EXE-side `jmp [slot]` thunks** instead of DLL-
+side function pointers, so 171 Frida trampolines no longer corrupt the
+SGL DLL.  Tracer rewrite landed and validated; the engine boots
+normally under `--sgl-trace` for the first time.  But the trace
+reveals a new puzzle that wasn't visible while the old tracer was
+breaking init: **even with working thunk-side hooks, post-init
+sgl_* calls don't fire our trace handlers — yet BMPs render
+correctly.**  Something is dispatching steady-state SGL calls
+through a path that bypasses our thunk hooks entirely.
+
+**What landed (one commit, `edf673e`):**
+
+`tools/frida/openmare-agent.js::installSglTraceProbes` rewritten:
+
+1. Build a `slotVa(uint32) → {name, slotPtr}` map from the 180-entry
+   table at `ADDR.sgl_table_base`.
+2. `readByteArray(mod.size)` over the EXE module (Patrician3.exe,
+   ~2.96 MB), single-pass linear scan for `ff 25 ?? ?? ?? ??`.
+3. For each match, dword-decode the operand; if it's one of our 180
+   slot VAs, `Interceptor.attach` to the thunk's EXE address.
+4. Emit per-call events with `slot_va`, `thunk_va`, `fn_addr`
+   (read lazily so re-binds would surface), `retaddr`, `args`.
+
+The hand-rolled scan replaces an earlier `Memory.scanSync('ff 25 ?? ??
+?? ??', ...)` attempt that Frida 17.5.1 rejected with "invalid match
+pattern" — its parser wouldn't accept the wildcarded form even though
+the docs say it should.  Reading the whole module as `Uint8Array` and
+walking byte-by-byte is one-shot at install time, so the simplicity
+wins.
+
+Driver counterpart (`tools/frida_capture.py`):
+- `sgl_trace_ready` log line now reports `installed`, `thunk_slots`,
+  `thunkless`, `null_slots` (replaces the old single `installed/180`).
+- `sgl_call` writer adds `thunk_va` alongside `slot_va` and `fn_addr`.
+
+**Three runs validated against retail (all `runs/sgl-trace-boot/2026-*-fullscreen-*`)** —
+
+| run                                        | sgl-trace | what it confirmed                                                                          |
+|--------------------------------------------|-----------|--------------------------------------------------------------------------------------------|
+| `20260524-070000-fullscreen-notrace`       | OFF       | retail-fullscreen-under-frida-agent boots cleanly → 800×600 main-menu BMPs, 6300+ colors  |
+| `20260524-071804-fullscreen-thunktrace`    | ON        | engine *also* boots cleanly under `--sgl-trace` (BMPs identical to control)                |
+| `20260524-072838-fullscreen-nogate`        | ON, gate=100k | rules out the `until_frame` gate closing prematurely — trace still stops at t=727ms     |
+
+All three reached engine frame ~600 in ~7s.  The thunk-side rewrite
+delivers the goal we set out to achieve in this session: **trace can
+now be enabled without breaking boot**.  168/180 slots get probes
+attached on each run (12 thunkless — exports the engine never calls
+via the `ff 25` form; 9 short-prologue Frida rejections — same 9 as
+before, e.g. sgl_Begin3D, sgl_Finish3D, sgl_GrabScreen is fine, see
+list in earlier session).
+
+**The new puzzle — every `--sgl-trace` run produces the EXACT SAME 138
+events with the SAME histogram:**
+
+```
+  1 sgl_InitHardware
+  1 sgl_SetActiveClipper
+  1 sgl_SetRenderSource
+  1 sgl_SetRenderDest
+128 sgl_FreeOdinMesh
+  1 sgl_FreeAllTextures
+  2 sgl_DestroyActiveScreen
+  2 sgl_CleanUp
+  1 sgl_ShotDown
+```
+
+All 138 events fire in a 175ms window (t=552 → t=727), all tagged
+`frame=0` (= before `fn_frame_limiter` first runs to populate
+`g_manual_frame_counter`).  Then the trace is silent for the
+remaining 6.8 seconds — even as BMPs at frames 100 and 300 land in
+`vendor/original/grabs/`.
+
+**Why this is paradoxical:** `FUN_004b8ff0` (end_of_frame) line 31 in
+the decompile is `FUN_004bb550(2, 0)` = `sgl_GrabScreen` via the
+thunk at `0x4bb550`.  Our scan finds that thunk, our agent.log
+confirms it's attached (NOT in the 9 rejected, NOT in the 12
+thunkless).  Yet not a single `sgl_GrabScreen` event ever fires.
+Ditto for every other hot per-frame call:
+
+```
+fn  Begin3D  thunk_va=0x4bb200  (rejected — Frida short-prologue)
+fn  ClearBuffer  thunk_va=0x4bb268  (hooked, never fires post-init)
+fn  Blt_RC  thunk_va=0x4bb360  (hooked, never fires)
+fn  FillSolidRect  thunk_va=0x4bb430  (hooked, never fires)
+fn  Finish3D  thunk_va=0x4bb440  (rejected)
+fn  SwapBuffer  thunk_va=0x4bb460  (hooked, never fires)
+fn  GrabScreen  thunk_va=0x4bb550  (hooked, NEVER FIRES — but BMPs prove it gets called!)
+fn  SetConstantColor  thunk_va=0x4bb870  (hooked, never fires)
+fn  SetZoomFactor  thunk_va=0x4bba68  (hooked, never fires)
+```
+
+So the engine IS calling `sgl_GrabScreen` (BMPs land) but the call
+**does not flow through the EXE thunk we hooked.**  A scan ruled out
+the obvious alternative — `ff 15 [imm32]` (call indirect through
+slot, inlined at call sites): only 2 such sites exist in the whole
+EXE, both for `sgl_LoadZObject` and `sgl_LoadObject`, neither in
+the hot path.
+
+**Working hypotheses for the post-init silence** (in order of
+plausibility, to be checked next session):
+
+1. **The 128-FreeOdinMesh + DestroyActiveScreen + CleanUp + ShotDown
+   chain IS a real cleanup, the SGL DLL gets `FreeLibrary`'d, and
+   the engine then falls back to a different rendering DLL** (most
+   likely the `<gamedir>/ddraw.dll` wrapper directly, NOT through
+   the SGL slot table).  In this case the engine's "real" main-menu
+   render happens via DirectDraw7-style direct calls on the wrapper
+   that bypass `ddraw_Dll.dll` entirely.  Validates by: hooking the
+   wrapper's `IDirect3DDevice9::Present` (which the `D3DProxyWindow`
+   HWND class strongly implies exists) — those events should fire
+   per-frame in the same windows where SGL events are silent.
+2. **The SGL DLL has SELF-MODIFYING dispatch** — after init it copies
+   the thunk targets into an internal dispatch table and stops
+   calling through the EXE's thunks for hot operations.  Less likely
+   for an MSVC 6 engine but possible.  Validates by: re-checking
+   `FUN_004b8ff0`'s actual runtime bytes at the call site for
+   `FUN_004bb550` — if it's been rewritten from `e8 <rel32>` to
+   something else, that's the answer.
+3. **An MFC subclass or message-pump injection takes over rendering
+   per-frame and we're seeing the wrapper handle WM_PAINT directly**
+   — would also bypass SGL entirely.  Validates by: hooking
+   `user32!DispatchMessageA` (we already do for input recording) and
+   checking what WindowProc is being called per-frame.
+
+Hypothesis #1 is the most likely.  The `D3DProxyWindow` HWND class
+(only seen in fullscreen runs) is a clear marker that the
+`<gamedir>/ddraw.dll` wrapper is running its own D3D9 device
+underneath, independent of whatever the SGL DLL does.  The 173ms
+"unaccounted" gap between SGL init and SGL cleanup is plausibly
+when the engine probes the wrapper, decides it's good enough, and
+swaps render paths.
+
+**Tests green:** 5/5 (no code changes to tested surfaces).
+
+**Stop point** — clean `/clear` point:
+
+- Thunk-side tracer landed and committed.  Engine boots normally
+  under `--sgl-trace` for the first time — the previous "trace
+  corrupts init" wall is gone.
+- Three validation runs preserved under `runs/sgl-trace-boot/2026*-fullscreen-*/`
+  (all gitignored) — control + with-trace + nogate-diag.
+- New puzzle (post-init silence) documented with hypotheses;
+  next session can pick any of the three diagnostic directions.
+
+**Next session candidates** (in priority order):
+
+1. **Hook the wrapper's `IDirect3DDevice9::Present`** to validate
+   hypothesis #1.  We already have the `Direct3DCreate9` hook for
+   `--force-windowed` (vtbl slot 0x40 = CreateDevice).  Add a
+   similar onLeave that walks the returned device vtbl to slot
+   `0x44` (= `EndScene`) or `0x11` (= `Present`) and attaches.  If
+   it fires per-frame in the same windows where our SGL trace is
+   silent, hypothesis #1 is confirmed and we know the real
+   rendering path.
+2. **Hook the 9 Frida-rejected thunks via a different mechanism**
+   (Stalker, or manual `Memory.patchCode` trampolines).  Would
+   close the visibility gap on Begin3D/Finish3D etc.  Independent
+   of hypothesis-#1 work.
+3. **Add `--sgl-trace` to the drop-in's own boot** (no `--remote`
+   needed, just run our `openmare-debug.exe` under frida-server).
+   Compare against the retail trace's init+cleanup chain; tells us
+   if our drop-in is missing one of those 138 calls.
+4. **`gl.cfg` parser** — unchanged from before, still independent of
+   the trace work.
+
+---
+
 ## 2026-05-24 — Fullscreen baseline + tracer-is-the-bug correction
 
 Picked up queued candidate #1 from the previous session — "trace retail
