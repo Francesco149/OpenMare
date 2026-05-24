@@ -145,6 +145,126 @@ the frame limiter and render still run. Useful future hook target: pin
 this to 1 during scripted scenarios so the user can't accidentally
 interact with the running harness session.
 
+## CMainFrame class layout — `in_ECX` in FUN_004b8a40 / FUN_00463240
+
+Surveyed 2026-05-25 by cross-walking field references in
+`FUN_004b8a40` (main loop), `FUN_004b8940` (scene-table init), and
+`FUN_00463240` (InitInstance).  The "main object" `in_ECX` is the
+engine's `CWinApp`-equivalent and also doubles as the `CFrameWnd`
+holder (Patrician 3 collapses the MFC app + frame distinction).
+
+| offset    | type                | role                                                                |
+|-----------|---------------------|---------------------------------------------------------------------|
+| `+0x00`   | `vtable *`          | CWinApp vtable.  Slot `+0xb8` is called inside InitInstance (CWinApp virtual setup, TBD which method); slot `+0x84/4 = 0x21` is `InitInstance`. |
+| `+0x08`   | `node *`            | Head of a **dynamic view linked list** (each node has `[next, ?, view_ptr]`).  Walked per frame in FUN_004b8a40 lines 109–115, 125–135.  See "View linked list" below. |
+| `+0x0c`   | `document *`        | Pointer to a `CDocument`-equivalent.  `(*(this+0xc))[+8]` is the doc's own view-list head — its first view's vtable methods at `+0xf4` + `+0x12c` are called per frame (a separate dispatch from the +8 list). |
+| `+0x10`   | `i32`               | Count of items in the `+8` list (0 = no dynamic views, skip render). |
+| `+0x14`   | `i32 *`             | Refcount key array (resource-handle table, populated by FUN_004b3ea0). |
+| `+0x18`   | `i32 *`             | Refcount value array (parallel to `+0x14`).                         |
+| `+0x1c`   | `i32`               | Length of the refcount table.                                       |
+| `+0x20`   | `scene` (0xd8 B)    | **Embedded scene 0** — the title/main viewport.  Has its own vtable at `+0x20+0x00`; slots called by the engine: `+0x08` (init), `+0xd4` (post-init setup), `+0xa0` (per-frame draw within clipped rect), `+0x9c` (cursor-position update), `+0xdc` (per-frame post-render), `+0xf4` (resize), `+0x12c` (window resize). |
+| `+0xf8`   | `scene` (0xd8 B)    | **Embedded scene 1** — TBD purpose (popup/dialog scene candidate based on the iter-twice loop in FUN_004b8940). |
+| `+0x1c4`  | `byte[N]`           | Per-row state byte (read in FUN_0043bbd0 dialog rendering as `[+0x1c4 + iVar4]`). |
+| `+0x1cc`  | `byte[N]`           | Per-row state byte 2 (read as `[+0x1cc + iVar4]`).                 |
+| `+0x1e8`  | `scene *[2]`        | **Scene pointer table** — populated by FUN_004b8940 to `[&scene0 (=this+0x20), &scene1 (=this+0xf8)]`.  Indexed by current scene index `+0x214`. |
+| `+0x1f0`  | `i32[2][3]`         | Per-scene clip offsets (3 ints each: `x_offset, y_offset, ??`). Zero-initialised in FUN_004b8940. |
+| `+0x204`  | `byte[N]`           | Per-row "enabled" flag (FUN_0043bbd0 reads `[+0x204 + iVar4]`).    |
+| `+0x208`  | `i32`               | Last mouse X (compared per frame against `DAT_006dab50` = current cursor X). |
+| `+0x20c`  | `i32`               | Last mouse Y (compared against `DAT_006dab48`).                    |
+| `+0x210`  | `i32`               | Last mouse button state.                                            |
+| `+0x214`  | `i32`               | **Current scene index** — selects which `+0x1e8[i]` entry is "active."  `FUN_004b9540` is the getter (returns `0` on negative index = no scene); set by FUN_004b8940 to `0` at init.  Other writers transition between scenes (FUN_0043ed40, FUN_0043d030, etc.). |
+| `+0x228`  | `u8`                | **Render-enable flag** — gates the per-frame `SetZoomFactor + ClearBuffer + Begin3D` bracket and per-view `vtable[0x130]` (Render) call.  Set to 1 inside FUN_004b8940 after scene table is populated. |
+| `+0x229`  | `u8`                | Input-block gate (above).                                           |
+| `+0x308`  | `char[?]`           | Command-line buffer (filled by InitInstance argv parsing).         |
+
+### View linked list (`+0x8`)
+
+Each node is 3 pointers: `{ next, ?, view_ptr }`.  The list is doubly-
+linked-circular (sentinel `DAT_006dd564` is both first and last when
+empty).  Per-frame walk in FUN_004b8a40:
+
+```c
+puVar3 = *(undefined4 **)(in_ECX + 8);
+while (puVar3 != 0) {
+    next = *puVar3;
+    view = (int *)puVar3[2];
+
+    view->vtable[0x98 / 4 = 0x26](-1);     // "Update"
+    if (in_ECX[0x228])                      // render gate
+        view->vtable[0x130 / 4 = 0x4c](-1); // "Render"
+    view->vtable[0xf8 / 4 = 0x3e]();        // post-render?
+
+    puVar3 = next;
+}
+if (last_view != NULL) {
+    last_view->vtable[0x134 / 4 = 0x4d](-1); // post-pass on last view
+}
+```
+
+So the title-screen render driver is **a view inserted into this list**
+that implements `vtable[0x26] / vtable[0x4c] / vtable[0x3e]` — separate
+from the embedded scenes at `+0x20 / +0xf8` (those are rendered via the
+clipped-rect dispatch `scene_table[current_idx]->vtable[0x28](rect)`
+earlier in the body, lines 99–105).
+
+### Doc view list (`(*this+0xc)+8`)
+
+A second, simpler dispatch path runs only when `in_ECX[0x10] > 0`:
+
+```c
+view = *(int **)(*(int *)(in_ECX + 0xc) + 8);
+view->vtable[0xf4 / 4 = 0x3d]();       // "Pre-render"?
+view->vtable[300 / 4 = 0x4b]();        // "Resize"?
+if (view != DAT_006cbb40 && this+0x10 > 0
+    && *(int *)((*this+0xc)+8) == DAT_006cbb40) {
+    DAT_006cbb40->vtable[0x3d]();
+    DAT_006cbb40->vtable[0x4b]();
+}
+```
+
+`DAT_006cbb40` is a **global default view** (set in InitInstance from
+`FUN_00422fc0()` when `FUN_0064f7b9()` is non-zero, else 0).  Acts as a
+fallback for the doc-list dispatch.
+
+### Cursor draw (end of body)
+
+```c
+mouse_x = DAT_006dab50;
+mouse_y = DAT_006dab48;
+scene = scene_table[current_idx];
+clip_off = scene_clip_offset[current_idx];   // first int of the 3-int triple
+
+scene->vtable[0x9c / 4 = 0x27](
+    -1, mouse_x - clip_off, mouse_y - clip_off, 0);   // CursorDraw
+scene->vtable[0xdc / 4 = 0x37]();                     // CursorFinish
+```
+
+The engine renders its own sprite cursor (matching the `ShowCursor(FALSE)`
+in InitInstance after CreateWindowEx) via these two scene-vtable calls.
+
+### Open scene-graph questions
+
+- **Where does `+0x20`'s vtable get written?**  The embedded scene-0
+  vtable must be installed by some constructor or factory call before
+  FUN_004b8940 fires (which already dereferences it).  Likely candidate:
+  one of `FUN_00402de0` / `FUN_004028d0` / `FUN_004643a0` from the
+  InitInstance pre-init chain, or the static-init bracket runs the
+  embedded sub-constructor as part of the outer object's construction.
+  Resolving this gives the scene class identity.
+- **Scene 0 vs scene 1 identity.**  FUN_004b8940 inits both with the
+  same shape (0xd8 byte subobject, vtable[8] then vtable[0xd4]); the
+  iteration count is hard-coded to 2.  Likely one is the "world view"
+  (in-game map) and one is "UI overlay" (menus, dialogs) — but the
+  default `+0x214 = 0` means scene 0 is the one rendered at startup,
+  which for an unloaded game = the title screen.
+- **Where is the title-screen-specific view added to the `+0x8` list?**
+  The list is empty at init (`+0x10` = 0); something has to insert the
+  first view (the title-screen render driver).  Likely fires from
+  FUN_004bf110 or one of the AfxWinMain post-InitInstance steps.
+
+These three unknowns gate the title-screen port; resolving them is the
+top of the next session's TODO.
+
 ## Audio (Miles) init — FUN_00441e10
 
 | VA           | role                                                          |
