@@ -189,3 +189,72 @@ traces only counted invocations.
 > on three runs (retail, dropin-windowed, dropin-fullscreen); see
 > `docs/PROGRESS.md` entry "Wrapper gate found" for the full
 > side-by-side table.
+
+---
+
+## 7. Internal asset names are German, even in the `_eng` localization
+
+Ascaron is a German developer (Gütersloh) and **the asset filenames
+inside `p2arch0_eng.cpr` are overwhelmingly German**, despite the
+`_eng` suffix indicating this is the English localization.  Player-
+facing strings ("Form private convoy", "Hanseatic League Fleet",
+"Chooses an action") are translated into English in the EXE's
+string table — but the internal asset references the engine looks
+up by name were never renamed, presumably because they're invisible
+to the player.
+
+Counts on `p2arch0_eng.cpr` (6 485 entries, naive keyword grep):
+
+- ~1 151 filenames carry obvious German tokens
+  (`Abstimmung`, `Abreissen`, `Gebaeude_innen`, `Pergament`,
+  `Kapelle`, `Mauer_Ende`, `Kneipe`, `Seeschlacht`, …)
+- ~134 carry English tokens — and most of those are German
+  false-positives where the regex caught a substring inside a
+  longer German word (`menu_seeschlacht.tga` matched on `menu`
+  but the meaningful part is `seeschlacht` = sea battle).
+- The remaining ~5 200 are proper-noun assets (town names, ship
+  names, font designer names like `elgreco`, `tiepolo`) and
+  numbered atlases that aren't reliably classifiable from the
+  name alone.
+
+A small glossary for porting work:
+
+| German              | English                                |
+|---------------------|----------------------------------------|
+| `Abreissen`         | demolition                             |
+| `Abstimmung`        | (council) vote                         |
+| `AnimationsRahmen`  | animation frame                        |
+| `Banner_klein`      | small banner                           |
+| `Briefe` / `brief_` | letters / letter (in-game story mail)  |
+| `Brief_schnalle`    | letter clasp (the wax seal on letters) |
+| `Gebaeude_innen`    | buildings_interior                     |
+| `Kapelle`           | chapel                                 |
+| `Kneipe`            | tavern                                 |
+| `Kontor`            | trading post / counting house          |
+| `Mauer_Ende`        | wall_end (city wall tile suffix)       |
+| `Pergament`         | parchment (UI background motif)        |
+| `Rahmen`            | frame                                  |
+| `Seeschlacht`       | sea battle                             |
+| `Stadtkarte`        | city map                               |
+| `Wappen`            | coat of arms                           |
+
+Translation also appears in compound paths:
+`module_stadtkarte\Kapelle_England.aim` reads as
+"module_citymap\Chapel_of_England.aim" — and note the German
+genitive order (the country comes *after* the noun) leaks into
+the asset hierarchy.
+
+Implication for our port: when grepping the engine or
+documentation for an asset, **try the German term first**.  Most
+"why doesn't this UI panel resolve?" debugging goes faster when
+you remember `vote screen` → `Abstimmung*.bmp`.  Conversely, when
+writing port code, keep the German names verbatim — the engine's
+`sgl_LoadTexture(name, ...)` lookup is exact-string and any
+"english-ification" of the path will silently miss.
+
+> 📍 First documented 2026-05-25 while picking the canary sprite
+> for the first archive-sourced draw (chose
+> `AutomatischerHandelBackground.bmp`, then noticed virtually
+> every adjacent entry was German).  See
+> `docs/findings/cpr-archives.md` for the full extension /
+> path-prefix breakdown.
