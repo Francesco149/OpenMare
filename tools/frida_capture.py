@@ -260,6 +260,8 @@ class CaptureConfig:
     sgl_trace_until_frame: int = 30
     d3d9_trace:       bool = False
     d3d9_trace_until_frame: int = 30
+    ddraw_trace:      bool = False
+    ddraw_trace_until_frame: int = 30
     force_resolution: tuple[int, int] | None = None
     # Engine accepts /nointro (skip Intro_*.bik / Trailer.bik playback via
     # binkplay.exe) and /lowintro (play the shortest intro only). The
@@ -286,6 +288,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
     input_jsonl  = run_dir / "input.jsonl"
     sgl_jsonl    = run_dir / "sgl_trace.jsonl"
     d3d9_jsonl   = run_dir / "d3d9_trace.jsonl"
+    ddraw_jsonl  = run_dir / "ddraw_trace.jsonl"
     agent_log    = run_dir / "agent.log"
 
     f_audio = audio_jsonl.open("w", buffering=1)
@@ -293,6 +296,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
     f_input = input_jsonl.open("w", buffering=1)
     f_sgl   = sgl_jsonl  .open("w", buffering=1)
     f_d3d9  = d3d9_jsonl .open("w", buffering=1)
+    f_ddraw = ddraw_jsonl.open("w", buffering=1)
     f_log   = agent_log  .open("w", buffering=1)
 
     captured: list[int] = []
@@ -544,6 +548,44 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
                 "backtrace": p.get("backtrace") or [],
             }) + "\n")
             return
+        if kind == "ddraw_trace_ready":
+            mode = p.get("mode", "?")
+            if mode == "attached":
+                exports = p.get("exports") or []
+                attached = p.get("attached") or []
+                f_log.write(
+                    f"[ddraw_trace] attached {len(attached)} known-API "
+                    f"export(s) on {p.get('path')} (base={p.get('base')} "
+                    f"size={p.get('size')} total_exports={len(exports)} "
+                    f"until_frame={p.get('until_frame')})\n")
+                f_log.write(f"[ddraw_trace] hooked: {','.join(attached)}\n")
+                # Full inventory goes into ddraw_trace.jsonl as a synthetic
+                # first record so we can diff exports across runs without
+                # re-running with verbose logging.
+                f_ddraw.write(json.dumps({
+                    "kind":     "inventory",
+                    "path":     p.get("path"),
+                    "base":     p.get("base"),
+                    "size":     p.get("size"),
+                    "exports":  exports,
+                    "attached": attached,
+                }) + "\n")
+            else:
+                f_log.write(f"[ddraw_trace] mode={mode} "
+                            f"until_frame={p.get('until_frame')}\n")
+            return
+        if kind == "ddraw_call":
+            f_ddraw.write(json.dumps({
+                "kind":      "call",
+                "method":    p.get("method", ""),
+                "args":      p.get("args", []),
+                "frame":     int(p.get("frame", -1)),
+                "t_ms":      int(p.get("t_ms", 0)),
+                "thread":    int(p.get("thread", 0)),
+                "retaddr":   p.get("retaddr", ""),
+                "backtrace": p.get("backtrace") or [],
+            }) + "\n")
+            return
         if kind == "frame_tick":
             # Per-frame heartbeat from installFrameCounterHook(); fires
             # ~50/sec under normal play and far faster under turbo. We
@@ -587,7 +629,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
                f"Underlying error: {e}\n")
         f_log.write(msg)
         f_log.close(); f_audio.close(); f_trace.close()
-        f_input.close(); f_sgl.close()
+        f_input.close(); f_sgl.close(); f_d3d9.close(); f_ddraw.close()
         raise SystemExit(msg) from e
 
     win_exe = wslpath_w(cfg.exe)
@@ -673,6 +715,8 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             "sgl_trace_until_frame": int(cfg.sgl_trace_until_frame),
             "d3d9_trace":        bool(cfg.d3d9_trace),
             "d3d9_trace_until_frame": int(cfg.d3d9_trace_until_frame),
+            "ddraw_trace":       bool(cfg.ddraw_trace),
+            "ddraw_trace_until_frame": int(cfg.ddraw_trace_until_frame),
         }
         if cfg.force_resolution is not None:
             init_cfg["force_resolution"] = [int(cfg.force_resolution[0]),
@@ -732,7 +776,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
     captured.extend(swept)
 
     f_audio.close(); f_trace.close(); f_input.close()
-    f_sgl.close();   f_d3d9.close(); f_log.close()
+    f_sgl.close();   f_d3d9.close(); f_ddraw.close(); f_log.close()
 
     return CaptureResult(
         exit_code=exit_code,
@@ -874,6 +918,18 @@ def main(argv: list[str] | None = None) -> int:
                     metavar="N", help="stop emitting d3d9_call events once "
                          "the engine's manual frame counter exceeds N "
                          "(default 30)")
+    ap.add_argument("--ddraw-trace", action="store_true",
+                    help="hook DDRAW.dll's well-known DDraw API exports "
+                         "(DirectDrawCreate(Ex), DirectDrawEnumerate*, "
+                         "DllGetClassObject, ...). Diagnoses the all-zero-"
+                         "grab puzzle: figures out which exports the engine "
+                         "calls into the wrapper. Full export inventory goes "
+                         "to ddraw_trace.jsonl as the first record. Bounded "
+                         "by --ddraw-trace-until-frame")
+    ap.add_argument("--ddraw-trace-until-frame", type=int, default=30,
+                    metavar="N", help="stop emitting ddraw_call events once "
+                         "the engine's manual frame counter exceeds N "
+                         "(default 30)")
     args = ap.parse_args(argv)
 
     fr_tuple: tuple[int, int] | None = None
@@ -907,6 +963,8 @@ def main(argv: list[str] | None = None) -> int:
         sgl_trace_until_frame=args.sgl_trace_until_frame,
         d3d9_trace=args.d3d9_trace,
         d3d9_trace_until_frame=args.d3d9_trace_until_frame,
+        ddraw_trace=args.ddraw_trace,
+        ddraw_trace_until_frame=args.ddraw_trace_until_frame,
         force_resolution=fr_tuple,
     )
     args.run_dir.mkdir(parents=True, exist_ok=True)

@@ -1233,6 +1233,62 @@ let g_d3d9_trace_until_frame = 30;
 let g_d3d9_trace_call_count  = 0;
 let g_d3d9_device_patched    = false;
 
+// ─── DDRAW.dll entry-point trace ──────────────────────────────────────
+// Diagnostic for the all-zero-grab puzzle: under retail, the wrapper
+// `<gamedir>/ddraw.dll` autonomously drives per-frame render via
+// EndScene at DDRAW.dll+0x42963 (see the 2026-05-24 backtrace session).
+// Under our drop-in, d3d9.dll is loaded (the cwd-fallback fix) but
+// d3d9!Direct3DCreate9 is never called — the wrapper's render-driver
+// path never engages.
+//
+// Hypothesis: the wrapper exposes its DDraw API surface (DirectDrawCreate
+// / DirectDrawCreateEx / etc) and waits for the engine to call into it,
+// then internally creates its D3D9 device. If our drop-in fails to make
+// the right DDraw call, the wrapper sits dormant.
+//
+// To diagnose: hook every well-known DDRAW.dll export. Run drop-in and
+// retail back-to-back, diff which exports fire. If retail calls e.g.
+// DirectDrawCreateEx but drop-in doesn't, we know what to mirror.
+//
+// Exports we attach when present (the standard DDraw API surface):
+//   DirectDrawCreate, DirectDrawCreateEx, DirectDrawCreateClipper,
+//   DirectDrawEnumerateA/W, DirectDrawEnumerateExA/W,
+//   DllGetClassObject, DllCanUnloadNow, DllRegisterServer
+//
+// We also emit a one-shot `ddraw_trace_ready` event with the full
+// export inventory so we can see what's exported even if nothing is
+// called (the wrapper might add private exports beyond the standard
+// DDraw API).
+//
+// Message protocol:
+//   {kind:'ddraw_trace_ready', mode:'attached'|'pending'|'absent',
+//                              path, base, size, exports:[{name,addr}],
+//                              attached:[name,...]}
+//   {kind:'ddraw_call', method, args:[hex×4], frame, t_ms, thread,
+//                       retaddr, backtrace}
+let g_ddraw_trace_enabled     = false;
+let g_ddraw_trace_until_frame = 30;
+let g_ddraw_trace_call_count  = 0;
+let g_ddraw_trace_attached    = false;
+
+// Names we eagerly hook if exported. Anything else gets listed in
+// the inventory event but not auto-attached (avoids overhead on
+// hundreds of unknown exports).
+const DDRAW_TRACED_EXPORTS = [
+    'DirectDrawCreate',
+    'DirectDrawCreateEx',
+    'DirectDrawCreateClipper',
+    'DirectDrawEnumerateA',
+    'DirectDrawEnumerateW',
+    'DirectDrawEnumerateExA',
+    'DirectDrawEnumerateExW',
+    'DllGetClassObject',
+    'DllCanUnloadNow',
+    'DllRegisterServer',
+    'DllUnregisterServer',
+    'GetSurfaceFromDC',
+];
+
 function installSglCallTrace() {
     Interceptor.attach(rva(ADDR.fn_sgl_load_dll), {
         onLeave: function (retval) {
@@ -1515,6 +1571,120 @@ function installD3D9PresentTrace() {
     }
 }
 
+function installDdrawTrace() {
+    function attachExport(name, addr) {
+        try {
+            Interceptor.attach(addr, {
+                onEnter: function (args) {
+                    if (g_manual_frame_counter > g_ddraw_trace_until_frame) {
+                        return;
+                    }
+                    let a0 = '', a1 = '', a2 = '', a3 = '';
+                    try { a0 = args[0].toString(); } catch (_) {}
+                    try { a1 = args[1].toString(); } catch (_) {}
+                    try { a2 = args[2].toString(); } catch (_) {}
+                    try { a3 = args[3].toString(); } catch (_) {}
+                    g_ddraw_trace_call_count++;
+                    let bt = null;
+                    if (g_ddraw_trace_call_count <= 12) {
+                        try {
+                            bt = Thread.backtrace(this.context,
+                                                  Backtracer.ACCURATE)
+                                .slice(0, 8)
+                                .map(function (a) { return a.toString(); });
+                        } catch (_) { /* not always available */ }
+                    }
+                    send({kind:      'ddraw_call',
+                          method:    name,
+                          args:      [a0, a1, a2, a3],
+                          frame:     g_manual_frame_counter,
+                          t_ms:      nowMs(),
+                          thread:    Process.getCurrentThreadId(),
+                          retaddr:   this.returnAddress.toString(),
+                          backtrace: bt});
+                },
+            });
+            return true;
+        } catch (e) {
+            err('ddraw_trace.attach', name + ' @ ' + addr + ': ' + e.message);
+            return false;
+        }
+    }
+
+    function doAttach() {
+        if (g_ddraw_trace_attached) return true;
+        const ddraw = Process.findModuleByName('ddraw.dll');
+        if (!ddraw) return false;
+
+        // Inventory: every export, for the ready event. Catches private
+        // exports we'd never know to look for.
+        let expList = [];
+        try {
+            expList = ddraw.enumerateExports().map(function (e) {
+                return {name: e.name, addr: e.address.toString()};
+            });
+        } catch (e) {
+            err('ddraw_trace.enumerateExports', e.message);
+        }
+
+        // Eagerly attach to the known DDraw API surface.
+        const attached = [];
+        for (let i = 0; i < DDRAW_TRACED_EXPORTS.length; i++) {
+            const name = DDRAW_TRACED_EXPORTS[i];
+            const exp  = ddraw.findExportByName(name);
+            if (!exp) continue;
+            if (attachExport(name, exp)) attached.push(name);
+        }
+        g_ddraw_trace_attached = true;
+        send({kind:     'ddraw_trace_ready',
+              mode:     'attached',
+              path:     ddraw.path,
+              base:     ddraw.base.toString(),
+              size:     ddraw.size,
+              exports:  expList,
+              attached: attached,
+              until_frame: g_ddraw_trace_until_frame});
+        log('ddraw_trace: ' + attached.length + ' export(s) hooked on ' +
+            ddraw.path + ' (base=' + ddraw.base + ', size=' + ddraw.size +
+            ', total_exports=' + expList.length +
+            ', until_frame=' + g_ddraw_trace_until_frame + ')');
+        return true;
+    }
+
+    if (doAttach()) return;
+
+    // Defer: ddraw.dll not loaded yet. Watch LoadLibrary*.
+    const k32 = Process.findModuleByName('kernel32.dll');
+    if (!k32) {
+        err('installDdrawTrace',
+            'kernel32.dll not loaded — cannot wait for ddraw');
+        return;
+    }
+    let armed = false;
+    const arm = function (name, isWide) {
+        const exp = k32.findExportByName(name);
+        if (!exp) return;
+        Interceptor.attach(exp, {
+            onEnter: function (args) {
+                this.lib = isWide ? args[0].readUtf16String()
+                                  : args[0].readCString();
+            },
+            onLeave: function () {
+                if (armed) return;
+                if (!this.lib) return;
+                if (!/ddraw\.dll/i.test(this.lib)) return;
+                if (doAttach()) armed = true;
+            },
+        });
+    };
+    arm('LoadLibraryA', false);
+    arm('LoadLibraryW', true);
+    send({kind:        'ddraw_trace_ready',
+          mode:        'pending',
+          until_frame: g_ddraw_trace_until_frame});
+    log('ddraw_trace: ddraw.dll not loaded yet; armed LoadLibrary* watch');
+}
+
 // ─── attach ─────────────────────────────────────────────────────────────
 
 function attachToModule() {
@@ -1560,6 +1730,8 @@ rpc.exports = {
         g_sgl_trace_until_frame = (cfg.sgl_trace_until_frame | 0) || 30;
         g_d3d9_trace_enabled   = !!cfg.d3d9_trace;
         g_d3d9_trace_until_frame = (cfg.d3d9_trace_until_frame | 0) || 30;
+        g_ddraw_trace_enabled    = !!cfg.ddraw_trace;
+        g_ddraw_trace_until_frame = (cfg.ddraw_trace_until_frame | 0) || 30;
         // SendMessageA (sync) is the default — bypasses the queue-side
         // mouse-coord transform that mangles PostMessage'd WM_MOUSE_*
         // lParams. Set force_input_async=true to fall back to PostMessageA
@@ -1711,6 +1883,14 @@ rpc.exports = {
             // ~30 ms after engine main-thread entry.
             try { installD3D9PresentTrace(); }
             catch (e) { err('installD3D9PresentTrace', e.message); }
+        }
+        if (g_ddraw_trace_enabled) {
+            // Arm BEFORE resume. ddraw.dll is normally pulled in by the
+            // SGL DLL's static import (or by the engine's own static
+            // import, on retail). If it's not loaded at agent-init
+            // time, the LoadLibrary* fallback covers the cold case.
+            try { installDdrawTrace(); }
+            catch (e) { err('installDdrawTrace', e.message); }
         }
 
         log('agent init complete');
