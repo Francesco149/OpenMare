@@ -624,6 +624,12 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             if "retaddr" in p:
                 line += f" retaddr={p.get('retaddr')}"
             f_log.write(line + "\n")
+            # Pretty-print the back_buffer_probe and Blt_RC probe payloads
+            # so the data is greppable from the agent log directly.
+            for key in ("back_buffer_probe", "probe"):
+                if key in p and isinstance(p.get(key), dict):
+                    for k, v in p[key].items():
+                        f_log.write(f"[sgl_init]     {key}.{k} = {v}\n")
             bt = p.get("backtrace")
             if bt:
                 for frame in bt[:6]:

@@ -1970,6 +1970,63 @@ function installSglInitTrace() {
         // drop-in. On exit we also dump *width_height (4 bytes at args[3])
         // since the engine sometimes writes back computed dimensions.
         const initScreenExp = sgl.findExportByName('sgl_InitScreen');
+        log('sgl_init_trace: sgl_InitScreen export = ' +
+            (initScreenExp ? initScreenExp.toString() : '(NOT FOUND)'));
+
+        // Diagnostic: also hook the EXE-side thunk at 0x4bb590 (RETAIL
+        // ONLY — drop-in's openmare.exe layout doesn't have this thunk).
+        // On retail, the DLL-side hook on sgl_InitScreen at +0x19df0
+        // mysteriously doesn't fire (Frida quirk?), but this thunk hook
+        // does — it's our actual signal source for retail's
+        // back_buffer probe.
+        if (g_is_retail_target) try {
+            const exeBase = rva(0x4bb590);
+            Interceptor.attach(exeBase, {
+                onEnter: function (args) {
+                    send({kind: 'sgl_init_call', method: 'InitScreen_exe_thunk',
+                          args: [args[0].toString(), args[1].toString(),
+                                 args[2].toString(), args[3].toString()],
+                          retaddr: this.returnAddress.toString(),
+                          t_ms: nowMs(),
+                          thread: Process.getCurrentThreadId()});
+                },
+                onLeave: function (retval) {
+                    // Read back_buffer state AFTER the call returns.
+                    const probe = {};
+                    try {
+                        const sglMod = Process.findModuleByName(SGL_DLL_NAME);
+                        if (sglMod) {
+                            const screen = sglMod.base.add(0x80b3c).readPointer();
+                            probe.screen = screen.toString();
+                            probe.dds_primary  = sglMod.base.add(0x889ac).readPointer().toString();
+                            probe.dds_backbuf  = sglMod.base.add(0x889b0).readPointer().toString();
+                            probe.dds_zbuf     = sglMod.base.add(0x889b4).readPointer().toString();
+                            probe.dds_alias    = sglMod.base.add(0x889b8).readPointer().toString();
+                            if (!screen.isNull()) {
+                                probe.screen_plus_48 = screen.add(0x48).readPointer().toString();
+                                probe.screen_flag_4  = '0x' + screen.add(0x04).readU32().toString(16);
+                                const bb = screen.add(0x6c).readPointer();
+                                probe.back_buffer = bb.toString();
+                                if (!bb.isNull()) {
+                                    probe.bb_flag_4 = '0x' + bb.add(0x04).readU32().toString(16);
+                                    probe.bb_plus_18 = bb.add(0x18).readPointer().toString();
+                                    probe.bb_plus_48 = bb.add(0x48).readPointer().toString();
+                                }
+                            }
+                        }
+                    } catch (e) { probe.error = e.message; }
+                    send({kind: 'sgl_init_call', method: 'InitScreen_exe_thunk_ret',
+                          retval: retval.toString(),
+                          back_buffer_probe: probe,
+                          t_ms: nowMs(),
+                          thread: Process.getCurrentThreadId()});
+                },
+            });
+            log('sgl_init_trace: also hooked EXE InitScreen thunk @ ' + exeBase);
+        } catch (e) {
+            err('sgl_init_trace.exe_thunk', e.message);
+        }
+
         if (initScreenExp) {
             Interceptor.attach(initScreenExp, {
                 onEnter: function (args) {
@@ -2111,6 +2168,9 @@ function installSglInitTrace() {
         const BB_BLT_RC_ADDR = sgl.base.add(BB_BLT_RC_RVA);
         const BB_BLT_RC_MAX_LOGS = 5;
         let bb_blt_rc_log_count = 0;
+        log('sgl_init_trace: back_buffer::Blt_RC arming @ ' +
+            BB_BLT_RC_ADDR + ' (rate-limited to ' + BB_BLT_RC_MAX_LOGS +
+            ' hits)');
         try {
             Interceptor.attach(BB_BLT_RC_ADDR, {
                 onEnter: function (args) {
@@ -2124,21 +2184,85 @@ function installSglInitTrace() {
                     let thisPtr;
                     try { thisPtr = this.context.ecx; }
                     catch (_) { thisPtr = args[0]; }
+                    const dumpSurface = function (name, p, out) {
+                        if (p.isNull()) { out[name] = '(null)'; return; }
+                        try { out[name + '_flag_4']  = '0x' + p.add(0x04).readU32().toString(16); } catch (_) {}
+                        try { out[name + '_buf_18']  = p.add(0x18).readPointer().toString(); } catch (_) {}
+                        try { out[name + '_pal_1c']  = p.add(0x1c).readPointer().toString(); } catch (_) {}
+                        try { out[name + '_w_20']    = p.add(0x20).readU16(); } catch (_) {}
+                        try { out[name + '_h_22']    = p.add(0x22).readU16(); } catch (_) {}
+                        try { out[name + '_bpp_24']  = p.add(0x24).readU8(); } catch (_) {}
+                        try { out[name + '_stride_28'] = p.add(0x28).readU32(); } catch (_) {}
+                        try { out[name + '_flags_34'] = '0x' + p.add(0x34).readU32().toString(16); } catch (_) {}
+                        try { out[name + '_iface_48'] = p.add(0x48).readPointer().toString(); } catch (_) {}
+                    };
                     const out = { thisPtr: thisPtr.toString() };
-                    try { out.this_flag_4 = '0x' + thisPtr.add(0x04).readU32().toString(16); }
-                    catch (_) { out.this_flag_4 = '(unreadable)'; }
-                    try { out.this_plus_48 = thisPtr.add(0x48).readPointer().toString(); }
-                    catch (_) { out.this_plus_48 = '(unreadable)'; }
+                    dumpSurface('this', thisPtr, out);
                     try {
                         const src = sgl.base.add(SGL_ACTIVE_SRC_RVA).readPointer();
                         out.src = src.toString();
-                        if (!src.isNull()) {
-                            try { out.src_flag_4  = '0x' + src.add(0x04).readU32().toString(16); }
-                            catch (_) { out.src_flag_4 = '(unreadable)'; }
-                            try { out.src_plus_48 = src.add(0x48).readPointer().toString(); }
-                            catch (_) { out.src_plus_48 = '(unreadable)'; }
-                        }
+                        dumpSurface('src', src, out);
                     } catch (e) { out.src_err = e.message; }
+                    // Read the clip rect globals at +0x6e314 / +0x6e318 / +0x6e31c / +0x6e320
+                    try {
+                        out.clip_l = sgl.base.add(0x6e314).readS32();
+                        out.clip_t = sgl.base.add(0x6e318).readS32();
+                        out.clip_r = sgl.base.add(0x6e31c).readS32();
+                        out.clip_b = sgl.base.add(0x6e320).readS32();
+                    } catch (e) { out.clip_err = e.message; }
+
+                    // Sample first few bytes of secondary's buffer to
+                    // check if FillSolidRect actually wrote pixels.
+                    try {
+                        const src = sgl.base.add(SGL_ACTIVE_SRC_RVA).readPointer();
+                        if (!src.isNull()) {
+                            const buf = src.add(0x18).readPointer();
+                            if (!buf.isNull()) {
+                                // Sample 8 32-bit pixels: top-left, plus where
+                                // our FillSolidRect drew (300, 200, 200, 200)
+                                // → offset 200 * stride + 300 * 4
+                                const stride = src.add(0x28).readU32();
+                                out.src_px_0_0 = '0x' + buf.readU32().toString(16);
+                                out.src_px_1_0 = '0x' + buf.add(4).readU32().toString(16);
+                                const cyan_off = 200 * stride + 300 * 4;
+                                try { out.src_px_cyan = '0x' + buf.add(cyan_off).readU32().toString(16); }
+                                catch (_) {}
+                                const mid_off = 300 * stride + 400 * 4;  // mid of 800x600
+                                try { out.src_px_mid = '0x' + buf.add(mid_off).readU32().toString(16); }
+                                catch (_) {}
+                            }
+                        }
+                    } catch (e) { out.src_px_err = e.message; }
+
+                    // Probe the active_clipper (DAT_0506e92c) — see if
+                    // it has any rects in its list. Fields:
+                    //   +0x0c  current rect count?
+                    //   +0x10  total rect count?
+                    //   +0x34  current iter rect ptr
+                    //   +0x3c  rect list head
+                    //   +0x6c, +0x6d  flags
+                    try {
+                        const ac = sgl.base.add(0x6e92c).readPointer();
+                        out.active_clipper = ac.toString();
+                        if (!ac.isNull()) {
+                            try { out.ac_plus_0c = ac.add(0x0c).readS32(); } catch (_) {}
+                            try { out.ac_plus_10 = ac.add(0x10).readS32(); } catch (_) {}
+                            try { out.ac_plus_34 = ac.add(0x34).readPointer().toString(); } catch (_) {}
+                            try { out.ac_plus_3c = ac.add(0x3c).readPointer().toString(); } catch (_) {}
+                            try { out.ac_plus_6c = '0x' + ac.add(0x6c).readU8().toString(16); } catch (_) {}
+                            try { out.ac_plus_6d = '0x' + ac.add(0x6d).readU8().toString(16); } catch (_) {}
+                            // Try to read first rect from the list head
+                            try {
+                                const head = ac.add(0x3c).readPointer();
+                                if (!head.isNull()) {
+                                    out.ac_head_x = head.add(0x18).readS32();
+                                    out.ac_head_y = head.add(0x1c).readS32();
+                                    out.ac_head_w = head.add(0x20).readS32();
+                                    out.ac_head_h = head.add(0x24).readS32();
+                                }
+                            } catch (_) {}
+                        }
+                    } catch (e) { out.ac_err = e.message; }
                     send({kind:      'sgl_init_call',
                           method:    'back_buffer_Blt_RC',
                           probe:     out,

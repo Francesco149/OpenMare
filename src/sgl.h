@@ -69,5 +69,6 @@ typedef void (*sgl_ClearBuffer_fn)        (int mode, int color, float depth);
 typedef void (*sgl_SetZoomFactor_fn)      (float fa, float fb, float fc);  /* TBD what each means; retail passes (400, 400, 1.0) */
 typedef int  (*sgl_SetArchive_fn)         (int container);  /* register an archiver.dll container as the texture/sprite source — 0 to clear */
 typedef int  (*sgl_Set2dClippingMode_fn)  (int mode);  /* save+set 2D clip mode; returns prior mode. Retail per-frame: 1=fullscreen / 2=windowed */
+typedef void (*sgl_AddClipRect_4i_fn)     (int l, int t, int r, int b);
 
 #endif /* OPENMARE_SGL_H */

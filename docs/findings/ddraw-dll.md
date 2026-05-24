@@ -1,6 +1,13 @@
 # Finding: `ddraw_Dll.dll` (Ascaron SGL renderer) — internals
 
 > First revised: 2026-05-24.
+> **2026-05-24 update**: the `back_buffer + 0x48` hypothesis from the
+> previous session was FALSIFIED via Frida — the field IS set in both
+> retail and drop-in (= the wrapper's IDirectDrawSurface7 back buffer
+> at `DAT_050889b0`).  The actual blocker was that the *active
+> clipper* never got a rect, so `FUN_05001a90` (the rasterizer's clip
+> validator) returned 0 for every FillSolidRect and secondary's buffer
+> stayed all-zero.  See "Resolution" section below.
 > Cross-references:
 > - `docs/findings/sgl-renderer.md` — the *engine-side* view of SGL: how
 >   `Patrician3.exe` resolves the 180 `sgl_*` exports and drives the per-
@@ -333,26 +340,92 @@ So back_buffer's `+0x48` is unambiguously an `IDirectDrawSurface7*`
 `DAT_050889b0` after `FUN_05025340` calls
 `primary->GetAttachedSurface(... &DAT_050889b0)`.
 
-### Next: dynamic verification via Frida
+### Resolution (2026-05-24 capture run) — hypothesis FALSIFIED
 
-Static analysis is exhausted.  Hook added to
-`tools/frida/openmare-agent.js`: on `sgl_InitScreen` onLeave, dump
-`screen` (DAT_05080b3c) → `back_buffer` (screen+0x6c) → `+0x48` and
-`+0x04` (flag_4), plus the four wrapper-surface globals
-(DAT_050889ac/b0/b4/b8).  Separately, also hooks
-`back_buffer::Blt_RC` entry (RVA 0x3c50) and dumps `this+0x48`
-+ source's `+0x48` per call (rate-limited to 5 hits).
+Ran `tools/frida/openmare-agent.js`'s `sgl_init_trace` against both
+retail and the drop-in.  The probe on `sgl_InitScreen` onLeave
+reads `DAT_05080b3c` → `screen+0x6c` → `+0x48`.  In both runs the
+value is non-NULL and equals `DAT_050889b0` (the wrapper's
+IDirectDrawSurface7 back buffer):
 
-Run both retail and drop-in with `--enable-sgl-init-trace`, diff
-the emitted `sgl_init_call` events with method `=sgl_InitScreen_ret`
-and `back_buffer_Blt_RC`.  If `back_buffer +0x48` is non-NULL in
-retail and NULL in drop-in, the value identifies the missing
-plumbing — most likely a wrapper-side write triggered by some DDraw
-call retail makes (Lock? AddAttachedSurface?) and the drop-in
-doesn't.  If it's NULL in BOTH, the entire hypothesis is wrong and
-the composite path must work some other way (e.g. retail's Blt_RC
-isn't actually the present path; the wrapper's auto-StretchRect is
-fed from a different surface).
+| run     | screen     | back_buffer | bb+0x48 (renderer iface) | dds_backbuf @ +0x889b0 |
+|---------|------------|-------------|--------------------------|------------------------|
+| retail  | 0x4210d60  | 0x421abd8   | 0x3052900                | 0x3052900              |
+| drop-in | 0x4000d60  | 0x400abe8   | 0x4342930                | 0x4342930              |
+
+So the field IS being plumbed correctly — by some path we haven't
+fully traced statically.  Best guess: an early indirect access via
+`screen->vtable[N]` during activate that the Ghidra decomp didn't
+clearly expose as a `+0x48` store.  Investigation parked — it's not
+the bug.
+
+**Frida hook quirk**: the DLL-side `Interceptor.attach` on
+`sgl.findExportByName('sgl_InitScreen')` mysteriously did not fire
+for retail (it worked fine for the drop-in).  The retail probe
+above came from a fallback hook on the EXE-side thunk
+`Patrician3.exe+0x4bb590` (`jmp [0x6da99c]`).  Cause unknown,
+likely a Frida regression on indirect-jmp tail-call interception.
+
+### Real blocker: empty active clipper
+
+With `bb+0x48` ruled out, the next probe added secondary's buffer
+sampling to the `back_buffer::Blt_RC` hook.  Drop-in result:
+secondary's `+0x18` buffer was allocated (`0x12035060`) and the
+right dims (1920×1080, 32 bpp, stride 7680) but **every pixel was
+zero**.  Meaning none of our `sgl_FillSolidRect` calls actually
+wrote anything — they were silently dropped before reaching the
+rasterizer.
+
+The drop chain:
+
+1. `sgl_FillSolidRect` → `active_dest->vtable[24]` =
+   `FUN_05015330` (secondary's slot 24, the "clip-and-fill"
+   dispatcher).
+2. `FUN_05015330` calls `FUN_05001a90(rect)` to validate the clip,
+   then loops `vtable[23]` (raw fill) for each clipped sub-rect.
+3. `FUN_05001a90` with `DAT_0506e898 == 3` (clipping mode 3) calls
+   `active_clipper->vtable[11](rect)` first; if that returns 0,
+   `FUN_05001a90` returns 0 → outer loop doesn't execute → no draw.
+4. Our active clipper was an empty render target (just allocated
+   via `sgl_GetRectClipper`, never populated).  Vtable[11] on an
+   empty clipper returns 0.
+
+Two fixes layered together resolve it:
+
+- Call `sgl_AddClipRect_4i(0, 0, w, h)` once per frame after
+  `sgl_SetActiveClipper(rt)` — gives the clipper at least one
+  rect so its iterator yields data and `FUN_05001a90`'s mode-2
+  path succeeds.
+- Drop our drop-in's per-FillSolidRect `Set2dClippingMode(3)` bracket
+  down to mode 2.  Mode 3 in `FUN_05001a90` adds the
+  `vtable[11](rect)` test that returns 0 for our single full-window
+  clip rect.  Mode 2 takes the simpler "iterator only" path and
+  matches our state.
+
+Confirmed via Frida sampling: with both fixes, secondary's buffer
+contains the expected color data
+(`src_px_0_0 = 0xffff00ff` magenta, `src_px_cyan = 0xff00ffff` cyan
+at (300, 200)), and `sgl_GrabScreen` produces a BMP with the three
+nested coloured rects exactly where they should be.
+
+The end-of-frame `sgl_Blt_RC(0)` then composites that filled
+secondary into the back_buffer correctly — the back_buffer-side
+software-blit path works as expected once the source has content.
+
+### What retail does differently (left open)
+
+The sgl-trace caught retail's per-frame draw cycle (the 13 EndScene
+events at 1.3 fps in the test capture).  Notably:
+
+- retail does NOT call `sgl_AddClipRect_4i` per frame
+  (sgl_trace.jsonl shows zero hits in 1037 frames)
+- retail does NOT call `sgl_Blt_RC` per frame either (probably
+  another Frida quirk on the Blt_RC thunk; the d3d9-trace per-
+  frame pattern says SOMETHING is compositing)
+
+So retail's full per-frame state machine still has unknowns.  But
+they're no longer blockers for the drop-in.  Documented for the
+eventual SGL rewrite.
 
 `SwapBuffer(2)` then presents whatever the wrapper DDRAW has at its
 backbuffer slot.  If back_buffer's +0x48 is null and the lock fails

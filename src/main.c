@@ -463,6 +463,19 @@ static void main_loop_body(void)
     if (g_render_target) {
         ((sgl_SetActiveClipper_fn)sgl_SetActiveClipper)(g_render_target);
 
+        /* Push a full-window rect into the active clipper.  Without
+         * this, the rasterizer's clip validator (FUN_05001a90 in
+         * ddraw_Dll.dll) returns 0 for every FillSolidRect call —
+         * draws are silently dropped, secondary's buffer stays zero,
+         * end-of-frame Blt_RC composites empty pixels = black screen.
+         * Verified via Frida pixel sampling (2026-05-24): with this
+         * AddClipRect call, secondary's buffer fills with our color
+         * data; without it, all zeros. */
+        if (sgl_AddClipRect_4i) {
+            ((sgl_AddClipRect_4i_fn)sgl_AddClipRect_4i)(
+                0, 0, DEFAULT_WIDTH, DEFAULT_HEIGHT);
+        }
+
         /* Pre-pump 2D clipping mode. Retail's `main_loop_body`
          * (FUN_004b8a40 @ 0x4b8a40, line 34) calls
          * `sgl_Set2dClippingMode(uVar7)` immediately after
@@ -508,7 +521,16 @@ static void main_loop_body(void)
          * frame).  Root cause TBD; see PROGRESS for the open hypotheses. */
         int saved_clip = 0;
         if (sgl_Set2dClippingMode) {
-            saved_clip = ((sgl_Set2dClippingMode_fn)sgl_Set2dClippingMode)(3);
+            /* Mode 2 = use active_clipper's iterator only.  Mode 3
+             * additionally calls active_clipper->vtable[11](rect) which
+             * returns 0 for our clipper state — every FillSolidRect
+             * becomes a silent no-op.  Retail's UI draw funcs do save
+             * the prior mode + set mode 3, but they're operating
+             * against a clipper that has rects added by their own
+             * per-frame code; we don't replicate the full retail dirty-
+             * region accounting here, so mode 2 is the simpler match
+             * for our single full-window rect. */
+            saved_clip = ((sgl_Set2dClippingMode_fn)sgl_Set2dClippingMode)(2);
         }
 
         /* Placeholder scene: three nested SetConstantColor + FillSolidRect

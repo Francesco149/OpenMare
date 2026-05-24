@@ -7,6 +7,88 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-05-24 — Black screen FIXED; multi-session rabbit hole closed
+
+Drop-in renders three nested coloured rects (magenta / yellow /
+cyan) as written in the placeholder scene.  Visually confirmed
+against `vendor/original/grabs/Grab_0000.bmp` via `eog`.
+
+### The actual fix (two lines in `src/main.c`)
+
+```c
+// after sgl_SetActiveClipper(g_render_target), per frame:
+((sgl_AddClipRect_4i_fn)sgl_AddClipRect_4i)(0, 0, DEFAULT_WIDTH, DEFAULT_HEIGHT);
+// inside the FillSolidRect bracket, change 3 → 2:
+saved_clip = ((sgl_Set2dClippingMode_fn)sgl_Set2dClippingMode)(2);
+```
+
+### How the gate kept moving
+
+- Sessions 1–3: hypothesised coord-space / `Begin3D`/`Finish3D` /
+  `sgl_FillSolidRect`-not-reaching-DLL.  All falsified by A/B.
+- Session 4 (yesterday): scope shift to full RE of `ddraw_Dll.dll`.
+  Static decomp identified `back_buffer + 0x48` (the renderer
+  interface = IDirectDrawSurface7*) as the next likely gate —
+  reads exist all over but no SGL-side writer.
+- This session (Frida verification):
+  - **`bb + 0x48` hypothesis FALSIFIED.**  The probe shows it IS
+    set identically in retail and drop-in
+    (= `DAT_050889b0`, the wrapper's back-buffer surface).  Set by
+    some path Ghidra didn't surface; not worth chasing because
+    not the bug.
+  - **Real blocker found**: the active clipper had no rects.
+    Secondary's buffer probe showed all zeros → every
+    `sgl_FillSolidRect` was being silently dropped by
+    `FUN_05001a90`'s clip validator before reaching the rasterizer.
+
+### Why mode 3 → 2
+
+Our drop-in's per-FillSolidRect bracket used
+`Set2dClippingMode(3)` (from the comment about retail UI draws).
+Mode 3 in `FUN_05001a90` adds a `active_clipper->vtable[11](rect)`
+intersect test that returns 0 for the kind of clipper state we
+have (a single full-window rect added via `sgl_AddClipRect_4i`).
+Mode 2 takes the simpler "iterator only" path and matches our
+state — retail likely populates the clipper with multiple
+dirty-region rects per frame that make mode 3 viable, but we don't
+replicate that accounting.
+
+### Frida agent: new probe machinery (kept for future investigation)
+
+`tools/frida/openmare-agent.js` (in `installSglInitTrace`) now
+carries three probes useful beyond this bug:
+
+1. `sgl_InitScreen` onLeave (both DLL-side and a retail-only
+   EXE-thunk fallback at `0x4bb590`) dumping screen / back_buffer
+   / +0x48 / +0x04 / +0x18 etc. + the four wrapper-surface
+   globals.
+2. `back_buffer::Blt_RC` entry (SGL DLL RVA 0x3c50, rate-limited
+   to 5 hits) dumping the full this/src surface descriptors,
+   clip-rect globals, active clipper internals, and sampled
+   pixels from the source buffer at four spots.
+3. The agent log pretty-prints the nested `probe`/`back_buffer_probe`
+   payloads automatically.
+
+### Known asymmetries vs retail (not blockers)
+
+- retail does NOT call `sgl_AddClipRect_4i` (sgl_trace.jsonl: 0
+  hits in 1037 frames).  How retail keeps the clipper populated
+  remains TBD — likely UI-draw paths add per-element rects.
+- The DLL-side `Interceptor.attach` on `sgl_InitScreen` and
+  `back_buffer::Blt_RC` fails for retail (Frida regression on
+  cross-module tail-jump targets?), but works fine for the drop-in
+  whose call sites are normal indirect calls, not `jmp [slot]`
+  thunks.  Worked around with EXE-side thunk hooks for retail.
+
+### Carry-forward
+
+- Phase-5 scope (full `src/sgl_impl/` reimplementation) still on
+  the roadmap, but now unblocked from this dead end.
+- Next-up port targets: actual UI loading, archive sprite draw,
+  text rendering.  Pre-existing TODOs in `harness-roadmap.md`.
+
+---
+
 ## 2026-05-24 — back_buffer +0x48 confirmed unwritten by SGL DLL; Frida probe armed
 
 Continuation of the previous session's gate-hunt.  Last commit
