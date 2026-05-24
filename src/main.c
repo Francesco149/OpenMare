@@ -40,6 +40,7 @@
 #include "sgl.h"
 #include "arc.h"
 #include "dev_hooks.h"
+#include "glcfg.h"
 
 #define OPENMARE_CLASS  "OpenMareMain"
 #define OPENMARE_TITLE  "Patrician III"
@@ -69,6 +70,7 @@ static int       g_sgl_ready;       /* 1 after sgl_load + sgl_InitHardware succe
 static void     *g_render_target;   /* port of DAT_006dcd20[0] — sgl_GetRectClipper handle */
 static int       g_sgl_archive;     /* port of DAT_006dccc8 — arc_CreateContainerEx handle, 0 if unset */
 static int       g_skip_arc;        /* --no-arc: don't try to load + register the sgl2d archive */
+static glcfg_t   g_glcfg;           /* gl.cfg + game.ini parsed values */
 
 /* Name of the single-instance mutex.  Session-scoped (no Global\ prefix)
  * so concurrent runs under different WSL/desktop sessions don't collide;
@@ -159,6 +161,17 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
      * docs/findings/winmain-and-bootstrap.md §"InitInstance call chain".
      * Fail-soft on each step: a window-only skeleton with no renderer
      * still boots, just without a SwapBuffer cycle.  */
+    /* Parse gl.cfg + game.ini before any SGL work — needs cwd already
+     * anchored to the game dir (above).  Always succeeds (failures
+     * silently leave defaults in place). */
+    glcfg_load(&g_glcfg);
+    log_line("glcfg: dll=\"%s\" fullscreen=%d force_redraw=%d use_flip=%d "
+             "%dx%d@%d smp=%dHz/%dch/%db",
+             g_glcfg.dll, g_glcfg.fullscreen, g_glcfg.force_redraw,
+             g_glcfg.use_flip, g_glcfg.width, g_glcfg.height,
+             g_glcfg.col_depth, g_glcfg.smp_rate, g_glcfg.smp_channels,
+             g_glcfg.smp_bits);
+
     if (!g_skip_sgl) {
         sgl_boot_hardware();
     }
@@ -202,8 +215,13 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
  * mode).  Mirrors the first half of retail's FUN_004bc680. */
 static int sgl_boot_hardware(void)
 {
-    if (!sgl_load(DEFAULT_SGL_DLL)) {
-        log_line("sgl_load failed — continuing as window-only skeleton");
+    /* Renderer DLL name from gl.cfg (defaults to "ddraw_dll.dll" if the
+     * file is absent or doesn't carry a `DLL = ...` line).  Replaces the
+     * old DEFAULT_SGL_DLL hardcode. */
+    const char *dll = (g_glcfg.dll[0] != '\0') ? g_glcfg.dll : DEFAULT_SGL_DLL;
+    if (!sgl_load(dll)) {
+        log_line("sgl_load(\"%s\") failed — continuing as window-only skeleton",
+                 dll);
         return 0;
     }
     if (!sgl_InitHardware) {
