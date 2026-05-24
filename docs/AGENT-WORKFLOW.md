@@ -159,6 +159,70 @@ For fast iteration: edit a function's name in Ghidra GUI on the same
 project, then re-run `ghidra-headless.sh` with the project already
 present (it skips reanalysis and just regenerates the C tree, ~seconds).
 
+### When Ghidra's decompile isn't enough — drop to r2
+
+Ghidra's decompiler hides things that matter for the RE work:
+
+- The actual instruction at a call site (`call rel32` vs `call [imm32]`
+  vs `jmp [imm32]` tail-call) — Ghidra prints all of them as
+  `FUN_xxxxxxxx(args)`, but the byte form changes whether a Frida
+  inline-hook on the target will fire.
+- Byte-level surroundings of a thunk (NOP padding? next function
+  adjacent? code XREFs landing mid-function?) — relevant when a Frida
+  hook is rejected with "short prologue" or "unable to intercept".
+- Whether two-byte prefixes (`66 ...`, `f2 ...`) or compiler-inserted
+  jump-table tables sit between basic blocks.
+
+For these, drop to **radare2** (already in the dev shell). The
+canonical one-shot recipe — borrowed from sibling RE projects:
+
+    nix develop --command r2 -q -c 'af @ 0xADDR; pdf @ 0xADDR' \
+        vendor/original/Patrician3.exe 2>&1
+
+- `-q` suppresses r2's banner.
+- `af @ ADDR` analyses **only** that function (~2-3 s on this binary).
+  Do **NOT** use `-A` / `-AA` (whole-binary auto-analysis takes 2+ min
+  on `Patrician3.exe` and is almost never what you want).
+- `pdf @ ADDR` prints the function's full disassembly with bytes +
+  XREFs in the gutter.
+- If `pdf` complains "Linear size differs too much from the bbsum,
+  please use pdr instead", swap `pdf` for `pdr` — branchy functions
+  with computed jumps need recursive disasm instead of linear.
+
+Other useful per-call commands:
+
+- `pd N @ 0xADDR` — print N instructions (no function analysis needed).
+  Cheap and reliable for "what bytes are at this address?".
+- `px N @ 0xADDR` — raw hex bytes, N bytes.
+- `axt @ 0xADDR` — list XREFs *to* this address ("who calls this?").
+- `axf @ 0xADDR` — list XREFs *from* this address ("what does this
+  reach?").
+- `s ADDR; pdb` — disassemble the basic block containing ADDR.
+
+Chain multiple per-function commands with `;` inside one `-c`. Always
+pipe through the dev shell:
+
+    nix develop -c r2 -q -c '
+      af @ 0x4b8ff0; pdf @ 0x4b8ff0
+      pd 4 @ 0x4bb550
+      px 32 @ 0x4bb550
+      axt @ 0x4bb200
+    ' vendor/original/Patrician3.exe 2>&1 | head -200
+
+The output is ANSI-coloured; pipe through `| sed 's/\x1b\[[0-9;]*m//g'`
+if you need plain text for paste-into-doc.
+
+When to reach for r2 vs Ghidra:
+
+- **Ghidra first** — high-level structure, function boundaries,
+  variable typing, control flow.  90 % of the time this is enough.
+- **r2 when** — verifying a specific byte sequence; investigating
+  why a Frida hook didn't fire; checking for inline asm that the
+  decompiler swallowed; resolving relative addresses
+  (Ghidra shows `FUN_004bb550`, r2 shows `e8 be 24 00 00` so you
+  know it's a 5-byte relative call AND the math
+  `0x4b908d + 5 + 0x000024be = 0x4bb550` checks out).
+
 ## Build outputs (placeholder — once src/ is populated)
 
 `make -C src` will produce **two** PE binaries from the same `.o` set:
