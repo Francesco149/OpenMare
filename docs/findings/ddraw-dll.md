@@ -227,23 +227,75 @@ secondary->Resize(w, h, 0)`, and our drop-in does trigger that path
 - `set_dest(-1)` succeeds → `active_dest = secondary`
 - our `FillSolidRect` calls write into secondary's `+0x18` buffer
 
-What's still broken in the drop-in is the **composite path** —
-secondary → back_buffer → swapchain.  The end-of-frame
-`SetRenderSource(-1) + SetRenderDest(-3) + Blt_RC(0) + SwapBuffer(2)`
-sequence needs each step inspected.  Candidate failure modes:
-- `set_dest(-3)` resolves to `screen->back_buffer` (the 0x254-byte
-  object).  Back_buffer's slot 1 acquire may itself fail (e.g. its
-  own buffer not yet allocated) and cause fallback to primary.  If
-  so the Blt_RC writes nowhere.
-- `Blt_RC(0)` reads from active source (secondary) and writes to
-  active dest (back_buffer).  If back_buffer's pixel pointer is the
-  wrapper DDraw's backbuffer surface (read-only / write-locked),
-  the blit may silently no-op.
-- `SwapBuffer(2)` presents whatever the wrapper DDRAW has at its
-  backbuffer slot, which may not be what SGL just wrote into.
+### Composite path (Blt_RC) — partly mapped
 
-Next: walk the 0x254-byte back_buffer's allocation path (when does
-its `+0x18` get set?), and trace `sgl_Blt_RC(0)` end-to-end.
+End-of-frame in retail is:
+
+```
+SetRenderSource(-1)   → active_source = secondary
+SetRenderDest(-3)     → active_dest   = current_screen->back_buffer
+Blt_RC(0)             → back_buffer::vtable[19](0)
+SwapBuffer(2)         → present
+```
+
+`back_buffer::vtable[1]` (acquire, `FUN_05003700`) returns 1
+unconditionally — just fills the optional out_image with
+`(buffer, _, w, h, stride)` from `this+0x18..+0x28`.  So set_dest(-3)
+**always succeeds**, no fallback to primary.
+
+`back_buffer::vtable[19]` (Blt_RC, `FUN_05003c50`) has **two
+branches** keyed on `source->flag_4` (= base class `+0x04`):
+
+- **Hardware path** (`source->flag_4 == 4`).  Calls the renderer
+  interface at `this+0x48` to issue a `Blit` via DirectDraw/D3D9.
+  Triggers when the source is another back_buffer (flag_4=4) or a
+  screen (flag_4=4) — the "compositor surfaces".
+- **Software path** (`source->flag_4 != 4`).  Used for our case,
+  because **secondary has `flag_4 = 3`** (set by its ctor
+  `FUN_0501bf30`).  Body:
+
+  ```c
+  AIM_INIT(local_64);
+  if (FUN_05003660(this)) {          // lock dest pixels via this+0x48 (renderer)
+      FUN_05004090(source, local_64);     // get source pixel descriptor
+      FUN_05004090(this,   auStack_38);   // get dest   pixel descriptor
+      do {
+          FUN_05004120(this, clip_left, clip_top, ..., local_64); // SOFTWARE blit
+      } while (FUN_050019f0());
+      this+0x48->vtable[32](0);     // unlock dest
+      this+0x18 = NULL;             // invalidate cached lock
+      this+0x28 = NULL;
+  }
+  AIM_FREE(local_64);
+  ```
+
+  The lock/unlock pair (`FUN_05003660` + `this+0x48->vtable[32]`)
+  acquires the underlying DDraw / D3D9 surface for CPU write, copies
+  pixels via `FUN_05004120` (a generic copy-rect-with-format
+  conversion), then unlocks.  After unlock, the wrapper sees the
+  modified surface and presents it on the next SwapBuffer.
+
+  `flag_4 == 1` (primary) gets the SAME software path (else branch).
+
+**Open: what populates back_buffer's `+0x48` (renderer interface)?**
+Without it, both branches fail.  Search candidates:
+- `back_buffer::vtable[3]` (`FUN_05003740`) reads `this+0x48` and
+  calls its `vtable[64]` — likely the "begin" path used by
+  `sgl_Begin3D`/`Begin2D` to lock the surface for writes.
+- `back_buffer::vtable[18]` (`FUN_05003810`) takes 7 args (probably
+  a parameterized blit) and reads `this+0x48` similarly.
+- back_buffer ctor (`FUN_05016630`) and parent ctor (`FUN_05021240`)
+  don't touch +0x48.  Some external init must wire it.
+
+That external init is most likely a method on the "renderer
+interface" or set by `sgl_screen::activate` after `back_buffer` is
+allocated (the line we haven't traced yet).  Next session: find the
+`+0x48` writer.
+
+`SwapBuffer(2)` then presents whatever the wrapper DDRAW has at its
+backbuffer slot.  If back_buffer's +0x48 is null and the lock fails
+silently, the wrapper presents an empty surface — matching our
+observed all-zero `sgl_GrabScreen` output.
 
 ## Surfaces, indices, and the `-1` / `-3` sentinels
 
