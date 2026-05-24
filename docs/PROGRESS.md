@@ -7,6 +7,114 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-05-24 — Input-poll surface RE'd; force_input next-step narrowed
+
+Picked up the deferred carry-forward from the force_input session:
+"find the engine's input-poll function."  Result is **negative** in
+the literal sense (no per-frame poll exists), but conclusive enough
+to rule out three competing hypotheses and pin down the actual
+shape of the engine's input pipe.
+
+### What was checked, what came up
+
+| target                                     | hits | conclusion                                  |
+|--------------------------------------------|-----:|---------------------------------------------|
+| `GetCursorPos` in `Patrician3.exe`         |    1 | one-shot reset in MFC helper `FUN_00659d49` |
+| `GetKeyState`  in `Patrician3.exe`         |    6 | Shift/Ctrl/Alt modifier guards only         |
+| `GetCursorPos` in `ddraw_Dll.dll`          |    2 | `sgl_GetCursorData` + MFC-helper mirror     |
+| `GetAsyncKeyState` in `ddraw_Dll.dll`      |    6 | Shift+Alt+ASDF debug-cancel chord, one func |
+| `GetKeyState`  in `ddraw_Dll.dll`          |    5 | modifier guards + 1× `VK_LBUTTON` in dialog |
+| `DirectInputCreate*`                       |    0 | engine doesn't use DirectInput              |
+
+### `sgl_GetCursorData` is dead
+
+The cleanest candidate for "engine asks renderer for cursor":
+`sgl_GetCursorData` at `0x501a330` (SGL export #104, table slot
+`0x006da9c4`, thunk `0x004bb4f0`).  Implementation does exactly what
+the name suggests — `GetCursorPos → ScreenToClient(hwnd) → scale →
+{x, y, flag}` triplet via out-pointer.  But **zero callers anywhere**.
+Verified two ways:
+
+- `r2 /ad/ call 0x4bb4f0` against `Patrician3.exe` → 0 hits.
+- grep for the function name / address in both decompile dumps → only
+  the definition.
+
+The thunk exists because `FUN_004bad00`'s 180-slot resolver populates
+every entry whether retail wires it up or not.
+
+### The SGL DLL subclass is WM_SIZE-only, not a message thief
+
+`ddraw_Dll.dll` subclasses the engine's main HWND
+(`SetWindowLongA(hwnd, GWL_WNDPROC=-4, ...)`, saved-original stashed
+at `screen->+0x78`).  Replacement WndProc is `FUN_05024850`
+(`0x05024850`, 455 B).  Special-cases exactly two messages
+(`DAT_05088904` and `WM_SIZE=5`); everything else is chained
+unconditionally to the original WndProc via `CallWindowProcA`.
+Hooks installed are `WH_MSGFILTER` (idHook=-1, scoped to dialog /
+menu / scroll-bar messages) and `WH_CBT` (idHook=5, window-state
+events) — neither broad enough to swallow main-window mouse input.
+
+Wrapper `ddraw.dll` imports the same `SetWindowsHookExA` /
+`CallWindowProcA` / `SetWindowLongA` surface; call sites not yet
+mapped, but even if it adds another WndProc layer, the chain-through
+pattern leaves engine dispatch intact.
+
+### So why does PostMessage'd input not change UI?
+
+Not because the wrapper is eating messages.  Falsified.  Real
+candidates, in order of cheap-to-test:
+
+1. **Focus / visibility gate in the engine's message handler.**
+   Replay was done with `--hide-window`; many MFC apps gate
+   `OnMouseMove` on `GetForegroundWindow() == m_hWnd`.  Cheapest
+   test: replay against a SHOWN, foregrounded window.  If the menu
+   reacts, the harness needs `SetForegroundWindow` from the driver
+   (or a focus-spoof hook to keep `--hide-window` working).
+2. **Coord-space mismatch.** Engine handler may read `MSG.pt` (screen
+   coords) rather than `lParam` (client coords).
+3. **wParam button-mask filtering.** The engine may require specific
+   `MK_LBUTTON` bits we're not setting.
+
+### Findings landed
+
+`docs/findings/input-trace.md` §"Investigation 2026-05-24 —
+falsified hypotheses, narrowed problem" documents all of the above
+with the line / address evidence inline.
+
+### Tests green
+
+5/5 in 80 ms.  No `src/` or agent code touched this session — pure
+RE + docs.
+
+### Stop point — clean `/clear`
+
+- Three hypotheses for "why doesn't replay change UI" reduced from
+  fog to a one-line each, with the cheapest test (focus-spoof)
+  explicitly identified.
+- `sgl_GetCursorData` ruled out as a hook target (dead code,
+  hooking it would emit no events).
+- The "wrapper subclasses WndProc" lead is closed: it does, but
+  passes input straight through.
+
+### Next session picks one of (in order of likely payoff)
+
+1. **Test the focus / visibility hypothesis.** Re-record a small
+   menu-click scenario; replay WITHOUT `--hide-window` (or with a
+   `SetForegroundWindow` driver-side ping post-spawn).  If menu
+   reacts, land a `--force-focus` agent flag that pins the result
+   of `GetForegroundWindow`/`GetFocus` to the engine's HWND under
+   `--hide-window`.  ~15 min if hypothesis holds.
+2. **Frida-stalker WindowProc trace.** Hook the engine's actual
+   WindowProc entry, log every `(msg, wParam, lParam, MSG.pt)` it
+   processes, A/B live-clicked vs replayed.  Diff exposes the
+   filtering / coord-space issue if (1) doesn't pan out.
+3. **Continue Phase-5 port** — pick up the carry-forward from the
+   black-screen-FIXED session: actual UI loading, archive sprite
+   draw, text rendering.  Higher payoff than #1/#2 if force_input
+   isn't on the critical path for the next milestone.
+
+---
+
 ## 2026-05-24 — Black screen FIXED; multi-session rabbit hole closed
 
 Drop-in renders three nested coloured rects (magenta / yellow /

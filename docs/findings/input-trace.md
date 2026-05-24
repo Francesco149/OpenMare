@@ -1,6 +1,6 @@
 # Finding: Input trace recording via `user32!DispatchMessage*`
 
-> Last revised: 2026-05-24 (live-validated, see §"Output volume in practice").
+> Last revised: 2026-05-24 (input-poll surface RE'd — see §"Investigation 2026-05-24").
 > Cross-references:
 > - `tools/frida/openmare-agent.js` `installInputRecorderHooks()` — the
 >   hook implementation.
@@ -255,6 +255,96 @@ When that RE lands, the replacement is likely to hook the engine's
 input function directly (openrecet-style) instead of going through
 Win32 — at which point this whole "find a valid HWND, marshal coords,
 hope Windows preserves lparam" dance becomes moot.
+
+## Investigation 2026-05-24 — falsified hypotheses, narrowed problem
+
+Searched both binaries for any per-frame input-poll surface that could
+sidestep the registered WindowProc. **No such poll exists.** The
+hypotheses from the previous session are now falsified:
+
+### `sgl_GetCursorData` is dead code
+
+The SGL DLL exports `sgl_GetCursorData` (`0x501a330`, export #104, table
+slot `0x006da9c4`, thunk `0x004bb4f0`). It is the cleanest "engine asks
+the renderer for the cursor" API: `GetCursorPos → ScreenToClient(hwnd) →
+{x_scaled, y_scaled, flag}` triplet via out-pointer. **It has zero
+callers anywhere.** Verified two ways:
+
+- `r2 /ad/ call 0x4bb4f0` against `Patrician3.exe` → zero hits.
+- `grep -n "FUN_0501a330\|sgl_GetCursorData" docs/decompiled-sgl/all.c`
+  → only the definition. The SGL DLL doesn't even call it internally.
+
+The thunk exists only because `FUN_004bad00`'s 180-slot resolver
+populates every entry regardless of whether retail wires it up.
+
+### Wrapper subclass is WM_SIZE-only, not a message thief
+
+The SGL DLL `ddraw_Dll.dll` subclasses the engine's main HWND
+(`SetWindowLongA(hwnd, GWL_WNDPROC=-4, ...)`, saved-original stashed at
+`screen->+0x78`). The replacement WndProc is `FUN_05024850`
+(`0x05024850`, 455 B). It special-cases exactly two messages:
+
+- `param_1 == DAT_05088904` (a configurable message ID, presumably a
+  registered user-defined message; returns 1 immediately).
+- `param_1 == 5` (= `WM_SIZE`) on the active screen: unpack new
+  `width/height` from `LOWORD/HIWORD(lParam)`, store at `this+0x64/+0x68`,
+  propagate to `back_buffer` (`FUN_05026000(screen->+0x6c + 0x50, w, h)`),
+  notify FUN_0500fd00's return-object via vtable[0x14].
+
+Every other message is **unconditionally chained** to the original
+WndProc at `this+0x78` via `CallWindowProcA`. So mouse / keyboard
+messages reach AfxWndProc → CWnd::WindowProc → engine message-map
+exactly as if no subclass existed.
+
+### Hooks are scope-limited
+
+Two `SetWindowsHookExA` call sites in the SGL DLL, neither broad enough
+to swallow main-window input:
+
+| call site            | idHook | what it watches                              |
+|----------------------|-------:|----------------------------------------------|
+| `FUN_05041e7f:0x5041e7f` |    -1 | `WH_MSGFILTER` — messages bound for dialog boxes, message boxes, menus, or scroll bars (NOT general windows) |
+| `FUN_05043fec:0x05043fec` (line 56318) |     5 | `WH_CBT` — window create / destroy / activate / focus changes |
+
+Wrapper `ddraw.dll` imports `SetWindowsHookExA`, `CallNextHookEx`,
+`CallWindowProcA`, `SetWindowLongA`, `UnhookWindowsHookEx` but call
+sites haven't been mapped yet — likely a mirror of the SGL DLL's
+subclass pattern. Even if it adds another WndProc layer, the chain-
+through pattern leaves engine message dispatch intact.
+
+### Where input goes if it doesn't go through GetCursorPos
+
+Retail's own `GetCursorPos` call (line 343594 in
+`docs/decompiled/all.c`) is inside `FUN_00659d49` — a 50-byte
+reset/snapshot helper (MFC runtime, mirror of the SGL DLL's
+`FUN_0504ca4c` at line 66231; both write to `+0x5c` in some struct
+and zero a fixed set of other fields). Not a per-frame poll.
+`GetKeyState` call sites in retail (lines 334788, 337739, 342529,
+342536) are all Shift/Ctrl/Alt modifier guards around specific
+actions, never the primary input read.
+
+So **input definitely flows through the message map**. The reason
+replay doesn't change UI state must be one of:
+
+1. **Focus / visibility gating in the message handler.** With
+   `--hide-window` the engine's window is hidden — many MFC apps gate
+   `OnMouseMove` on `GetForegroundWindow() == m_hWnd` or similar. Easy
+   to test: replay with the window shown + foregrounded, see if UI
+   reacts. If yes, the harness needs a focus-spoof hook (or to fake
+   focus via `SetForegroundWindow` from the test driver).
+2. **Coordinate-space mismatch the handler enforces.** Engine reads
+   `MSG.pt` (screen coords) rather than `lParam` (client coords), or
+   vice-versa, and the value we're injecting is in the wrong frame.
+3. **The engine message map filters on `wParam` button-state bits**
+   (e.g. `MK_LBUTTON`) that our replay doesn't set correctly — clicks
+   register only with the right modifier mask.
+
+Picking the next angle: **(1) is the cheapest to test** — flip
+`--hide-window` off in the replay, optionally add `SetForegroundWindow`
+from the driver, and re-run. If the menu reacts, focus-spoof is the
+fix. If not, move to (2): hook the engine's WindowProc directly with
+Frida, log the (`msg`, `wParam`, `lParam`, `pt`) the engine actually
+processes for live + replayed input, diff.
 
 ## Open questions
 
