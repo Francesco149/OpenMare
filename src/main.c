@@ -219,7 +219,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
 
 /* Load the SGL DLL and call sgl_InitHardware().  Sets g_sgl_ready on
  * success; leaves it 0 on any failure (caller treats that as window-only
- * mode).  Mirrors the first half of retail's FUN_004bc680. */
+ * mode).  Mirrors retail's FUN_004bc680. */
 static int sgl_boot_hardware(void)
 {
     /* Renderer DLL name from gl.cfg (defaults to "ddraw_dll.dll" if the
@@ -240,6 +240,22 @@ static int sgl_boot_hardware(void)
         log_line("sgl_InitHardware() returned 0 — renderer init failed");
         return 0;
     }
+
+    /* Disable screensaver + low-power-monitor activation for the
+     * lifetime of the process.  Retail's FUN_004bc680 calls these
+     * after sgl_InitHardware succeeds; both are unconditional and
+     * SPIF_SENDCHANGE (= 2) broadcasts WM_SETTINGCHANGE.  Two reasons
+     * to mirror:
+     *   - The screensaver can interfere with fullscreen DDraw + steal
+     *     focus from windowed-mode hosts that wrap us.
+     *   - The wrapper DDRAW.dll may observe the broadcast and key its
+     *     own behaviour on whether the host has performed the call
+     *     (we can't tell from static analysis; cheap to do either way).
+     * Both calls return non-zero on success but we don't check — they
+     * silently no-op under restricted user accounts. */
+    SystemParametersInfoA(SPI_SETSCREENSAVEACTIVE, 0, NULL, SPIF_SENDCHANGE);
+    SystemParametersInfoA(SPI_SETLOWPOWERACTIVE,   0, NULL, SPIF_SENDCHANGE);
+
     log_line("sgl_InitHardware() ok");
     g_sgl_ready = 1;
     return 1;
