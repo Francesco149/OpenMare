@@ -93,6 +93,15 @@
             fd
             bat
             tree
+
+            # ── JS syntax-checker for the Frida agent ─────────────────
+            # The agent (`tools/frida/openmare-agent.js`) runs inside the
+            # Frida QuickJS runtime on the Windows host; we never ship it
+            # through node. But node's `--check` parser catches strict-mode
+            # violations and basic syntax errors offline so we don't
+            # discover them at spawn time as a `frida-error` event.
+            # Usage: `node --check tools/frida/openmare-agent.js`
+            nodejs-slim
           ];
 
           shellHook = ''
