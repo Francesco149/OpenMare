@@ -164,6 +164,98 @@ Notes from this run:
   to the numbers above. The recorder is correct in both cases —
   it only ever shows what the engine actually dispatched.
 
+## Replay (force_input) — the workflow
+
+A trace produced by `--record-input` can be replayed via
+`--input-trace FILE` to drive an unattended scenario. The pieces:
+
+1. **Record once, visible window:**
+   ```
+   nix develop --command python3 tools/frida_capture.py \
+       --run-dir runs/scenarios/<name>/<ts>-record \
+       --force-windowed --record-input \
+       --duration-ms 180000 \
+       --remote cutestation.soy:27042 --no-auto-start
+   ```
+   Click through the scenario. SIGINT (Ctrl-C) or in-engine quit ends the run.
+   Inputs land at `runs/<dir>/input.jsonl`; the lossless stream is dominated
+   by `WM_MOUSEMOVE` (typically ~90 % of events).
+
+2. **Filter to a sparse replay trace:** the recorder's lossless output is
+   too noisy to replay verbatim. Use `tools/analyze/input_summary.py
+   --json` to extract just the events that matter. The flags worth
+   knowing (live-validated 2026-05-24):
+
+   | flag                       | what it does |
+   |----------------------------|--------------|
+   | `--include-ups`            | keep WM_KEYUP / WM_*BUTTONUP. Required for replay — the engine needs both halves of every chord/click to update its state machine. |
+   | `--max-frame N`            | truncate at frame N. Use it to drop trailing "quit-game" clicks that the player added at the end of recording. |
+   | `--min-frame N`            | drop pre-scenario noise. Useful when the recording's first interactive event is well after engine init. |
+   | `--drop NAMES`             | blacklist specific WM_* codes by name (case-insensitive, `WM_` prefix optional). Examples: `WM_SYSKEYDOWN,WM_SYSKEYUP` for ALT-chord noise, `WM_KEYUP` for keyboard-up-events when only presses matter. |
+   | `--keep-only CLASSES`      | whitelist by event class — `keyboard`, `mouse_button`, `mouse_move`, `wheel`, `char`. Empty = keep all post-other filters. |
+   | `--include-moves N`        | keep every Nth WM_MOUSEMOVE (default 0 drops all). Use for drag-path scenarios. |
+
+   Typical "menu-clickthrough" recipe:
+   ```
+   python3 tools/analyze/input_summary.py runs/<dir>/input.jsonl \
+       --json --include-ups \
+       --max-frame <last-real-click-frame> \
+       --drop WM_SYSKEYDOWN,WM_SYSKEYUP \
+       > scenario.jsonl
+   ```
+
+3. **Replay against a hidden harness:**
+   ```
+   nix develop --command python3 tools/frida_capture.py \
+       --run-dir runs/scenarios/<name>/<ts>-replay \
+       --input-trace scenario.jsonl \
+       --hide-window --force-windowed \
+       --capture-frames F1,F2,... \
+       --duration-ms 60000 \
+       --remote cutestation.soy:27042 --no-auto-start
+   ```
+   `--input-trace` implies `--force-input`. The agent installs
+   `installInputForceHook` on `fn_frame_limiter` onLeave and drains
+   pending entries with `frame <= frameNo()` per iteration. Default
+   delivery is **SendMessageA** (synchronous, see "Replay path" below);
+   add `--force-input-async` to use PostMessageA instead for
+   keyboard-only traces.
+
+## Replay path: SendMessageA vs PostMessageA, and why neither is enough yet
+
+The agent supports both APIs:
+
+- **PostMessageA (`--force-input-async`)** — enqueues the message into
+  the engine thread's queue. Asynchronous: pump cycle picks it up next.
+  Round-trips keyboard `lParam` verbatim. **Mangles WM_MOUSE_*
+  `lParam`** — Windows recomputes the value at `GetMessage` time. Verified
+  2026-05-24: POST `lparam=0x012D015A` (x=346, y=301) → engine receives
+  `lparam=0x00A7003B` (x=59, y=167). The transformation isn't a clean
+  linear map either (different click positions show different offsets).
+  The reasonable hypothesis is the wrapper `ddraw.dll`'s message hook,
+  but it could equally be undocumented Windows behavior for posted
+  mouse messages — both warrant a follow-up Stalker trace.
+- **SendMessageA (default)** — synchronous; calls `WindowProc` directly
+  on our thread, bypasses the queue entirely. Should preserve `lParam`.
+  Verified 2026-05-24 against the same trace: WindowProc returns 0
+  (handled) but the engine's UI state doesn't change either —
+  the menu screen looks identical to the no-input baseline. The
+  engine apparently consumes mouse input through a different path
+  than its registered WindowProc — possibly polling cursor state
+  (`GetCursorPos`/`GetKeyState`) directly, or the wrapper subclasses
+  the WindowProc with a custom handler that bypasses our injected calls.
+
+**Status (2026-05-24):** force_input wire-up is solid (HWND tracking,
+frame-exact firing, both API paths plumbed). End-to-end scenario replay
+is blocked on the engine-side input-consume path, which needs RE before
+it can be driven from outside. Deferred to a future session that maps
+the engine's per-frame input poll / input dispatch function.
+
+When that RE lands, the replacement is likely to hook the engine's
+input function directly (openrecet-style) instead of going through
+Win32 — at which point this whole "find a valid HWND, marshal coords,
+hope Windows preserves lparam" dance becomes moot.
+
 ## Open questions
 
 - **Are `WM_TIMER` events worth recording?** The engine almost certainly

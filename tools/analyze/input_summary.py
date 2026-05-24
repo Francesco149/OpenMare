@@ -124,7 +124,71 @@ def char_repr(wp: int) -> str:
     return f"'\\u{wp:04x}'"
 
 
-def summarise(path: Path, include_moves: int, include_ups: bool):
+WM_CLASS_KEYBOARD     = {0x0100, 0x0101, 0x0104, 0x0105}              # key down/up
+WM_CLASS_CHAR         = {0x0102, 0x0106}                               # WM_CHAR/WM_SYSCHAR
+WM_CLASS_MOUSE_BUTTON = WM_MOUSE_BUTTON                                # all button down/up/dblclk
+WM_CLASS_MOUSE_MOVE   = {0x0200}
+WM_CLASS_WHEEL        = {0x020A, 0x020E}
+
+CLASS_TO_CODES = {
+    "keyboard":     WM_CLASS_KEYBOARD,
+    "char":         WM_CLASS_CHAR,
+    "mouse_button": WM_CLASS_MOUSE_BUTTON,
+    "mouse_move":   WM_CLASS_MOUSE_MOVE,
+    "wheel":        WM_CLASS_WHEEL,
+}
+
+
+def _parse_drop_set(spec: str) -> set[int]:
+    """'WM_SYSKEYDOWN,WM_SYSKEYUP,wm_keyup' → {0x0104, 0x0105, 0x0101}.
+    Case-insensitive, WM_ prefix optional. Unknown names are silently
+    ignored so a typo doesn't break the run; you can spot it via the
+    'dropped via name' count at the end."""
+    if not spec.strip():
+        return set()
+    by_name = {v.upper(): k for k, v in WM_NAMES.items()}
+    out: set[int] = set()
+    for raw in spec.split(","):
+        token = raw.strip().upper()
+        if not token:
+            continue
+        if not token.startswith("WM_"):
+            token = "WM_" + token
+        # WM_NAMES uses snake_case lowercase (e.g. 'lbutton_down'); look
+        # up via uppercased "WM_LBUTTON_DOWN" by tolerating both styles.
+        for code, name in WM_NAMES.items():
+            full = "WM_" + name.upper()
+            if token == full:
+                out.add(code)
+                break
+        else:
+            # Tolerate the underscore-free form too (WM_KEYDOWN vs WM_KEY_DOWN).
+            for code, name in WM_NAMES.items():
+                full2 = "WM_" + name.replace("_", "").upper()
+                if token == full2:
+                    out.add(code)
+                    break
+    return out
+
+
+def _parse_keep_only(spec: str) -> set[int]:
+    """'mouse_button,keyboard' → union of corresponding code sets.
+    Empty/whitespace input → empty set (= keep all post-filter codes)."""
+    if not spec.strip():
+        return set()
+    out: set[int] = set()
+    for raw in spec.split(","):
+        cls = raw.strip().lower()
+        if not cls:
+            continue
+        if cls in CLASS_TO_CODES:
+            out |= CLASS_TO_CODES[cls]
+    return out
+
+
+def summarise(path: Path, include_moves: int, include_ups: bool,
+              min_frame: int | None, max_frame: int | None,
+              drop_codes: set[int], keep_only_codes: set[int]):
     """Yield (rec, label, x, y, detail) for each kept event.
 
     `x, y` are the *most recent known* mouse position at the moment of
@@ -138,15 +202,27 @@ def summarise(path: Path, include_moves: int, include_ups: bool):
             line = line.strip()
             if not line:
                 continue
-            rec  = json.loads(line)
-            msg  = int(rec.get("msg", 0))
-            name = WM_NAMES.get(msg, f"wm_0x{msg:04x}")
+            rec    = json.loads(line)
+            msg    = int(rec.get("msg", 0))
+            frame  = int(rec.get("frame", -1))
+            name   = WM_NAMES.get(msg, f"wm_0x{msg:04x}")
 
             # Mouse events: refresh position from the message itself.
             if msg == 0x0200 or msg in WM_MOUSE_BUTTON:
                 last_x, last_y = decode_mouse_pos(rec)
 
-            # Filter rules.
+            # Frame-range slice.
+            if min_frame is not None and frame < min_frame:
+                continue
+            if max_frame is not None and frame > max_frame:
+                break  # input.jsonl is roughly frame-ordered; stop early
+            # Name-blacklist.
+            if msg in drop_codes:
+                continue
+            # Class-whitelist (empty = no restriction).
+            if keep_only_codes and msg not in keep_only_codes:
+                continue
+            # Standard filters.
             if msg == 0x0200:
                 moves_seen += 1
                 if include_moves <= 0 or moves_seen % include_moves != 0:
@@ -187,7 +263,21 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--include-ups", action="store_true",
                     help="also emit WM_KEYUP / WM_*BUTTONUP events "
                          "(default drops them — scenarios usually care "
-                         "only about presses)")
+                         "only about presses; replay scenarios need both)")
+    ap.add_argument("--min-frame", type=int, default=None, metavar="N",
+                    help="drop events with frame < N (skip startup noise "
+                         "before the engine reaches a known state)")
+    ap.add_argument("--max-frame", type=int, default=None, metavar="N",
+                    help="drop events with frame > N (truncate trailing "
+                         "events, e.g. the quit-game clicks at scenario end)")
+    ap.add_argument("--drop", default="", metavar="NAMES",
+                    help="comma-separated WM_* names to drop "
+                         "(e.g. 'WM_SYSKEYDOWN,WM_SYSKEYUP' to skip ALT chord "
+                         "artefacts; case-insensitive, WM_ prefix optional)")
+    ap.add_argument("--keep-only", default="", metavar="CLASSES",
+                    help="comma-separated event classes to keep, "
+                         "from: keyboard, mouse_button, mouse_move, wheel, "
+                         "char. Empty = keep all classes (post-other filters).")
     args = ap.parse_args(argv)
 
     if not args.input_jsonl.exists():
@@ -199,9 +289,13 @@ def main(argv: list[str] | None = None) -> int:
               f"{'event':<14} {'x':>5} {'y':>5}  detail")
         print("-" * 64)
 
+    drop_codes      = _parse_drop_set(args.drop)
+    keep_only_codes = _parse_keep_only(args.keep_only)
+
     total = 0
     for rec, name, x, y, detail in summarise(
-            args.input_jsonl, args.include_moves, args.include_ups):
+            args.input_jsonl, args.include_moves, args.include_ups,
+            args.min_frame, args.max_frame, drop_codes, keep_only_codes):
         total += 1
         if args.json:
             print(json.dumps({

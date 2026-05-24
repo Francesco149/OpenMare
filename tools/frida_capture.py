@@ -242,8 +242,13 @@ class CaptureConfig:
     cwd:            Path = ASSET_CWD
     auto_start_server: bool = True
     server_exe:        Path = DEFAULT_FRIDA_SERVER_EXE
-    input_trace_path: Path | None = None
-    force_input:      bool = False
+    input_trace_path:  Path | None = None
+    force_input:       bool = False
+    # True → PostMessageA (queued, async, but Windows recomputes WM_MOUSE_*
+    #        lParam at GetMessage time so click coords get mangled).
+    # False (default) → SendMessageA (synchronous, calls WindowProc on our
+    #        thread, preserves lparam verbatim).
+    force_input_async: bool = False
     hide_window:      bool = False
     turbo:            bool = False
     turbo_step_ms:    int  = 17
@@ -346,6 +351,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
                 f"wparam=0x{int(p.get('wparam', 0)) & 0xffffffff:08x} "
                 f"lparam=0x{int(p.get('lparam', 0)) & 0xffffffff:08x} "
                 f"target={p.get('target_hwnd')}({p.get('target_src')}) "
+                f"via={p.get('api')} "
                 f"ok={p.get('ok')} err={p.get('last_error')}\n")
             return
         if kind == "hide_force":
@@ -528,16 +534,17 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
 
     t0 = time.monotonic()
     init_cfg: dict[str, Any] = {
-        "capture_frames": list(cfg.capture_frames),
-        "max_frames":     cfg.max_frames,
-        "input_trace":    trace_entries,
-        "force_input":    bool(cfg.force_input),
-        "hide_window":    bool(cfg.hide_window),
-        "turbo":          bool(cfg.turbo),
-        "turbo_step_ms":  int(cfg.turbo_step_ms),
-        "silent_audio":   bool(cfg.silent_audio),
-        "force_windowed": bool(cfg.force_windowed),
-        "record_input":   bool(cfg.record_input),
+        "capture_frames":    list(cfg.capture_frames),
+        "max_frames":        cfg.max_frames,
+        "input_trace":       trace_entries,
+        "force_input":       bool(cfg.force_input),
+        "force_input_async": bool(cfg.force_input_async),
+        "hide_window":       bool(cfg.hide_window),
+        "turbo":             bool(cfg.turbo),
+        "turbo_step_ms":     int(cfg.turbo_step_ms),
+        "silent_audio":      bool(cfg.silent_audio),
+        "force_windowed":    bool(cfg.force_windowed),
+        "record_input":      bool(cfg.record_input),
     }
     if cfg.force_resolution is not None:
         init_cfg["force_resolution"] = [int(cfg.force_resolution[0]),
@@ -602,6 +609,7 @@ def run_capture(scenario: "Any", run_dir: Path, *,
                 server_exe: Path = DEFAULT_FRIDA_SERVER_EXE,
                 input_trace_path: Path | None = None,
                 force_input: bool = False,
+                force_input_async: bool = False,
                 hide_window: bool = False,
                 turbo: bool = False,
                 turbo_step_ms: int = 17,
@@ -616,6 +624,7 @@ def run_capture(scenario: "Any", run_dir: Path, *,
         remote=remote, exe=exe, cwd=cwd,
         auto_start_server=auto_start_server, server_exe=server_exe,
         input_trace_path=input_trace_path, force_input=force_input,
+        force_input_async=force_input_async,
         hide_window=hide_window,
         turbo=turbo, turbo_step_ms=turbo_step_ms,
         silent_audio=silent_audio,
@@ -670,9 +679,17 @@ def main(argv: list[str] | None = None) -> int:
                          "Implies --force-input.")
     ap.add_argument("--force-input", action="store_true",
                     help="enable input replay (auto-set when --input-trace "
-                         "is passed). Requires CreateWindowExA to land "
-                         "first — the engine's first A-variant window is "
-                         "captured as the replay target HWND")
+                         "is passed). Default replay path is SendMessageA "
+                         "(synchronous, preserves lparam verbatim — required "
+                         "for mouse coords); add --force-input-async to use "
+                         "PostMessageA instead (queued, but Windows recomputes "
+                         "WM_MOUSE_* lparam from cursor position, mangling "
+                         "click coords).")
+    ap.add_argument("--force-input-async", action="store_true",
+                    help="use PostMessageA (queued) instead of SendMessageA "
+                         "(synchronous) for input replay. Only useful for "
+                         "keyboard-only traces where re-entrant WindowProc "
+                         "calls are unwelcome.")
     ap.add_argument("--hide-window", action="store_true",
                     help="rewrite the engine's first ShowWindow call to "
                          "SW_HIDE (game runs without a visible window)")
@@ -720,6 +737,7 @@ def main(argv: list[str] | None = None) -> int:
         server_exe=args.server_exe,
         input_trace_path=args.input_trace,
         force_input=args.force_input or args.input_trace is not None,
+        force_input_async=args.force_input_async,
         hide_window=args.hide_window,
         turbo=args.turbo, turbo_step_ms=args.turbo_step_ms,
         silent_audio=args.silent_audio,

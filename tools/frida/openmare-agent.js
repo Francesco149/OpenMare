@@ -186,6 +186,7 @@ let g_force_resolution_h   = 0;
 // one into the engine's message queue via user32!PostMessageA against
 // g_game_main_hwnd. See installInputForceHook() for the timing rationale.
 let g_input_force_active   = false;
+let g_input_force_sync     = true;  // SendMessageA (sync) by default; PostMessageA when false
 let g_input_trace          = [];
 let g_input_trace_i        = 0;
 let g_input_force_count    = 0;
@@ -913,14 +914,21 @@ function installInputForceHook() {
     }
     const u32 = Process.findModuleByName('user32.dll');
     if (!u32) { err('installInputForce', 'user32.dll not loaded'); return; }
+    // Resolve both PostMessageA + SendMessageA. The flag g_input_force_sync
+    // selects which one fires per replay. SendMessage is synchronous (calls
+    // WindowProc directly on our thread, no queue, no OS-side mouse-coord
+    // recomputation) and bypasses the lParam-transform that PostMessage'd
+    // mouse messages suffer from — but it runs the engine's window proc
+    // mid-frame_limiter, which may have subtle re-entrancy implications.
     const pma = u32.findExportByName('PostMessageA');
     if (!pma) { err('installInputForce', 'PostMessageA not exported'); return; }
-    // BOOL PostMessageA(HWND, UINT, WPARAM, LPARAM). On x86 WPARAM/LPARAM
-    // are 32-bit; we declare both as uint32 to pass the bit pattern through
-    // without sign munging (some recorded lParams have the high bit set —
-    // e.g. WM_KEYUP's transition+context bits — and signed marshaling would
-    // overflow the JS Number → int32 conversion).
+    const sma = u32.findExportByName('SendMessageA');
+    if (!sma) { err('installInputForce', 'SendMessageA not exported'); return; }
+    // BOOL PostMessageA(HWND, UINT, WPARAM, LPARAM) → BOOL
+    // LRESULT SendMessageA(HWND, UINT, WPARAM, LPARAM) → LRESULT (32-bit on x86)
     g_post_message_a = new NativeFunction(pma, 'int32',
+        ['pointer', 'uint32', 'uint32', 'uint32'], 'stdcall');
+    const sendMessageA = new NativeFunction(sma, 'int32',
         ['pointer', 'uint32', 'uint32', 'uint32'], 'stdcall');
     // GetLastError for diagnostics when PostMessage fails (rare, but the
     // common modes — 5 ACCESS_DENIED across UIPI boundaries, 1400
@@ -965,16 +973,35 @@ function installInputForceHook() {
                 const e = g_input_trace[g_input_trace_i++];
                 let ok = 0;
                 let lastErr = 0;
+                let api;
                 try {
-                    ok = g_post_message_a(
-                        target,
-                        e.msg    >>> 0,
-                        e.wparam >>> 0,
-                        e.lparam >>> 0);
+                    if (g_input_force_sync) {
+                        // SendMessageA: synchronous, returns LRESULT from
+                        // WindowProc. Bypasses the queue + Windows' mouse-
+                        // coord recomputation that mangles PostMessage'd
+                        // WM_MOUSE_* lParam values. Engine WindowProc runs
+                        // on our stack — re-entrancy risk noted in install
+                        // banner, but for sparse menu-click traces it's
+                        // empirically fine.
+                        ok = sendMessageA(
+                            target,
+                            e.msg    >>> 0,
+                            e.wparam >>> 0,
+                            e.lparam >>> 0);
+                        api = 'SendMessageA';
+                    } else {
+                        ok = g_post_message_a(
+                            target,
+                            e.msg    >>> 0,
+                            e.wparam >>> 0,
+                            e.lparam >>> 0);
+                        api = 'PostMessageA';
+                    }
                     if (ok === 0 && getLastError) lastErr = getLastError();
                 } catch (ex) {
                     err('input_force.post', ex.message);
                     ok = -1;
+                    api = 'exception';
                 }
                 g_input_force_count++;
                 send({kind:            'input_forced',
@@ -986,6 +1013,7 @@ function installInputForceHook() {
                       lparam:          e.lparam,
                       ok:              ok,
                       last_error:      lastErr,
+                      api:             api,
                       target_hwnd:     hwndKey(target),
                       target_src:      (target === g_dispatch_hwnd ? 'dispatch'
                                                                    : 'create_a'),
@@ -997,7 +1025,8 @@ function installInputForceHook() {
     log('input_force hook installed @ fn_frame_limiter onLeave: ' +
         g_input_trace.length + ' entries pending, ' +
         'first frame=' + g_input_trace[0].frame + ' ' +
-        'last frame=' + g_input_trace[g_input_trace.length - 1].frame);
+        'last frame=' + g_input_trace[g_input_trace.length - 1].frame + ' ' +
+        'api=' + (g_input_force_sync ? 'SendMessageA' : 'PostMessageA'));
 }
 
 // ─── message-pump counter ───────────────────────────────────────────────
@@ -1092,6 +1121,14 @@ rpc.exports = {
         g_force_windowed      = !!cfg.force_windowed;
         g_input_record_enabled = !!cfg.record_input;
         g_input_force_active  = !!cfg.force_input;
+        // SendMessageA (sync) is the default — bypasses the queue-side
+        // mouse-coord transform that mangles PostMessage'd WM_MOUSE_*
+        // lParams. Set force_input_async=true to fall back to PostMessageA
+        // (useful for keyboard-only traces where the re-entrancy of sync
+        // dispatch is unwelcome and lParam preservation isn't an issue).
+        g_input_force_sync    = (cfg.force_input_async === undefined)
+                              ? true
+                              : !cfg.force_input_async;
         g_screenshot_frames_remaining =
             (cfg.capture_frames || [])
                 .map(function (f) { return (f | 0) >>> 0; })
