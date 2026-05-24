@@ -23,7 +23,18 @@ CFLAGS  ?= -std=c11 -O2 -g \
            -Wall -Wextra -Wno-unused-parameter \
            -DUNICODE=0 -D_UNICODE=0 \
            -DWINVER=0x0500 -D_WIN32_WINNT=0x0500
-LDFLAGS ?= -static-libgcc
+# --image-base 0x400000 + --disable-dynamicbase: match retail
+# Patrician3.exe's MSVC 6 preferred load address AND disable ASLR so
+# we actually load there.  Without this:
+#   - mingw's default 32-bit PE base is around 0xf40000, making the
+#     MFC-style class name "Afx:<hInst>:..." prefix-mismatch retail
+#   - mingw enables DLL characteristics dynamicbase by default, so even
+#     with --image-base=0x400000 the OS slides us (saw 0x480000 in
+#     v7 — ASLR's +0x80000 jitter)
+# Hypothesis under test: the wrapper DDRAW.dll's window-discovery
+# may key on the exact hInst hex.  See PROGRESS 2026-05-24 middle-
+# probe mystery.
+LDFLAGS ?= -static-libgcc -Wl,--image-base,0x400000 -Wl,--disable-dynamicbase
 LIBS    ?= -lwinmm -lgdi32 -luser32 -lkernel32 \
            -ladvapi32 -lshell32 -lole32
 
