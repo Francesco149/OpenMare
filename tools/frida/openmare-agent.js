@@ -1147,6 +1147,128 @@ function installMessagePumpCounter(emitEveryN) {
     attachIf('PeekMessageW');
 }
 
+// ─── SGL call trace ────────────────────────────────────────────────────
+// Persistent boot-diagnostic. Hooks fn_sgl_load_dll.onLeave so that as
+// soon as the engine has populated every slot in the 180-entry sgl_*
+// function-pointer table at ADDR.sgl_table_base, we walk the table,
+// resolve each slot's runtime DLL fn pointer, and Interceptor.attach
+// onEnter to emit a one-line `sgl_call` event per invocation.
+//
+// Use case (2026-05-24 task #6 dig — see PROGRESS): "retail produces
+// visible pixels, our drop-in produces an all-zero grab even though we
+// mirror the per-frame draw bracket". A sgl_call trace from retail
+// boot-to-first-frame, diffed against our drop-in's known call
+// sequence in src/main.c, makes the missing step visible. Generic
+// enough to keep: any future "what does the SGL DLL want next"
+// question routes through this same hook.
+//
+// Cost: 180 Interceptor.attach calls, each onEnter does ~6 hex
+// formatters + a send(). Per-frame draw calls (sgl_FillSolidRect,
+// sgl_SetConstantColor, …) can fire hundreds of times per frame once
+// the engine is past boot — so the trace early-outs once
+// g_manual_frame_counter exceeds g_sgl_trace_until_frame (init RPC
+// arg, default 30 ≈ first ~15 main-loop iterations since the engine
+// double-bumps the frame counter per loop).
+//
+// Message protocol:
+//   {kind:'sgl_trace_ready', installed, null_slots, until_frame}
+//   {kind:'sgl_call', name, slot_va, fn_addr, args:[hex×4], frame,
+//                     t_ms, thread, retaddr}
+let g_sgl_trace_enabled     = false;
+let g_sgl_trace_until_frame = 30;
+let g_sgl_trace_installed   = 0;
+let g_sgl_trace_call_count  = 0;
+
+function installSglCallTrace() {
+    Interceptor.attach(rva(ADDR.fn_sgl_load_dll), {
+        onLeave: function (retval) {
+            if (g_sgl_trace_installed) return;  // one-shot install
+            installSglTraceProbes();
+        },
+    });
+    log('sgl_trace: arming on fn_sgl_load_dll @ ' +
+        rva(ADDR.fn_sgl_load_dll) + ' onLeave; will install 180 probes ' +
+        'once the engine populates the slot table');
+}
+
+function installSglTraceProbes() {
+    const tableBase = rva(ADDR.sgl_table_base);
+    let installed = 0;
+    let nullSlots = 0;
+    for (let i = 0; i < 180; i++) {
+        // Record layout (see tools/analyze/dump_sgl_table.py):
+        //   offset  0..3:  uint32 slot_va — writable .data slot for the
+        //                  resolved DLL fn pointer.  The value here is a
+        //                  Ghidra-form VA; on this binary (MSVC 6, no
+        //                  /DYNAMICBASE) the OS loads at the preferred
+        //                  base so the file-time VA == runtime address.
+        //   offset  4..67: char name[64] — GetProcAddress symbol.
+        const rec    = tableBase.add(i * 68);
+        const slotVa = rec.readPointer();
+        // readCString(64) in this Frida version returns all 64 bytes
+        // (with null-pad bytes mapped to U+FFFD).  Use readAnsiString
+        // which honors the embedded null terminator and gives us the
+        // clean ASCII symbol name. */
+        const name   = rec.add(4).readAnsiString(64) || ('slot_' + i);
+        let fnAddr;
+        try {
+            fnAddr = slotVa.readPointer();
+        } catch (e) {
+            err('sgl_trace.slot_read', i + ' ' + name + ': ' + e.message);
+            continue;
+        }
+        if (fnAddr.isNull()) {
+            nullSlots++;
+            continue;
+        }
+        try {
+            // const-scoped per-iteration captures: each onEnter sees
+            // its own name/slotVa/fnAddr.
+            const capturedName   = name;
+            const capturedSlotVa = slotVa;
+            const capturedFnAddr = fnAddr;
+            Interceptor.attach(fnAddr, {
+                onEnter: function (args) {
+                    if (g_manual_frame_counter > g_sgl_trace_until_frame) {
+                        return;
+                    }
+                    // Read 4 args.  These are __cdecl: args[i] is the
+                    // i-th stack slot — meaningful only if the callee
+                    // actually takes that many args.  We dump them
+                    // unconditionally; the consumer interprets per
+                    // signature.
+                    let a0 = '', a1 = '', a2 = '', a3 = '';
+                    try { a0 = args[0].toString(); } catch (_) {}
+                    try { a1 = args[1].toString(); } catch (_) {}
+                    try { a2 = args[2].toString(); } catch (_) {}
+                    try { a3 = args[3].toString(); } catch (_) {}
+                    g_sgl_trace_call_count++;
+                    send({kind:    'sgl_call',
+                          name:    capturedName,
+                          slot_va: capturedSlotVa.toString(),
+                          fn_addr: capturedFnAddr.toString(),
+                          args:    [a0, a1, a2, a3],
+                          frame:   g_manual_frame_counter,
+                          t_ms:    nowMs(),
+                          thread:  Process.getCurrentThreadId(),
+                          retaddr: this.returnAddress.toString()});
+                },
+            });
+            installed++;
+        } catch (e) {
+            err('sgl_trace.attach', name + ' @ ' + fnAddr + ': ' + e.message);
+        }
+    }
+    g_sgl_trace_installed = installed;
+    send({kind: 'sgl_trace_ready',
+          installed:   installed,
+          null_slots:  nullSlots,
+          until_frame: g_sgl_trace_until_frame});
+    log('sgl_trace: ' + installed + '/180 probes installed (null=' +
+        nullSlots + '); tracing until manual_frame_counter > ' +
+        g_sgl_trace_until_frame);
+}
+
 // ─── attach ─────────────────────────────────────────────────────────────
 
 function attachToModule() {
@@ -1188,6 +1310,8 @@ rpc.exports = {
         g_force_windowed      = !!cfg.force_windowed;
         g_input_record_enabled = !!cfg.record_input;
         g_input_force_active  = !!cfg.force_input;
+        g_sgl_trace_enabled    = !!cfg.sgl_trace;
+        g_sgl_trace_until_frame = (cfg.sgl_trace_until_frame | 0) || 30;
         // SendMessageA (sync) is the default — bypasses the queue-side
         // mouse-coord transform that mangles PostMessage'd WM_MOUSE_*
         // lParams. Set force_input_async=true to fall back to PostMessageA
@@ -1323,6 +1447,13 @@ rpc.exports = {
         if (g_force_resolution_w > 0) {
             log('force_resolution requested but DDraw mode-set call site ' +
                 'not yet resolved — no-op for now');
+        }
+        if (g_sgl_trace_enabled) {
+            // Arm the post-loader hook BEFORE device.resume(pid).  The
+            // engine hasn't started yet, so FUN_004bad00 will run only
+            // after we resume, by which time our onLeave is in place.
+            try { installSglCallTrace(); }
+            catch (e) { err('installSglCallTrace', e.message); }
         }
 
         log('agent init complete');

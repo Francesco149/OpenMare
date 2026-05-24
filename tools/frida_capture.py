@@ -256,6 +256,8 @@ class CaptureConfig:
     silent_audio:     bool = False
     force_windowed:   bool = False
     record_input:     bool = False
+    sgl_trace:        bool = False
+    sgl_trace_until_frame: int = 30
     force_resolution: tuple[int, int] | None = None
     # Engine accepts /nointro (skip Intro_*.bik / Trailer.bik playback via
     # binkplay.exe) and /lowintro (play the shortest intro only). The
@@ -280,12 +282,14 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
     audio_jsonl  = run_dir / "audio.jsonl"
     trace_jsonl  = run_dir / "trace.jsonl"
     input_jsonl  = run_dir / "input.jsonl"
+    sgl_jsonl    = run_dir / "sgl_trace.jsonl"
     agent_log    = run_dir / "agent.log"
 
     f_audio = audio_jsonl.open("w", buffering=1)
     f_trace = trace_jsonl.open("w", buffering=1)
     f_input = input_jsonl.open("w", buffering=1)
-    f_log   = agent_log.open("w",   buffering=1)
+    f_sgl   = sgl_jsonl  .open("w", buffering=1)
+    f_log   = agent_log  .open("w", buffering=1)
 
     captured: list[int] = []
     last_mask: int | None = None
@@ -468,6 +472,28 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             f_log.write(f"[max_frames] engine frame={p.get('frame')}\n")
             done.set()
             return
+        if kind == "sgl_trace_ready":
+            f_log.write(f"[sgl_trace] {p.get('installed')}/180 probes installed "
+                        f"(null={p.get('null_slots')}, "
+                        f"until_frame={p.get('until_frame')})\n")
+            return
+        if kind == "sgl_call":
+            # One event per sgl_* DLL fn call.  Volume is high (potentially
+            # hundreds per main-loop iteration after boot); the agent
+            # auto-stops once g_manual_frame_counter exceeds the configured
+            # until_frame.  Stream directly into sgl_trace.jsonl; the
+            # agent.log gets only the install summary so it stays readable.
+            f_sgl.write(json.dumps({
+                "name":    p.get("name", ""),
+                "slot_va": p.get("slot_va", ""),
+                "fn_addr": p.get("fn_addr", ""),
+                "args":    p.get("args", []),
+                "frame":   int(p.get("frame", -1)),
+                "t_ms":    int(p.get("t_ms", 0)),
+                "thread":  int(p.get("thread", 0)),
+                "retaddr": p.get("retaddr", ""),
+            }) + "\n")
+            return
         if kind == "frame_tick":
             # Per-frame heartbeat from installFrameCounterHook(); fires
             # ~50/sec under normal play and far faster under turbo. We
@@ -511,6 +537,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
                f"Underlying error: {e}\n")
         f_log.write(msg)
         f_log.close(); f_audio.close(); f_trace.close()
+        f_input.close(); f_sgl.close()
         raise SystemExit(msg) from e
 
     win_exe = wslpath_w(cfg.exe)
@@ -592,6 +619,8 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             "silent_audio":      bool(cfg.silent_audio),
             "force_windowed":    bool(cfg.force_windowed),
             "record_input":      bool(cfg.record_input),
+            "sgl_trace":         bool(cfg.sgl_trace),
+            "sgl_trace_until_frame": int(cfg.sgl_trace_until_frame),
         }
         if cfg.force_resolution is not None:
             init_cfg["force_resolution"] = [int(cfg.force_resolution[0]),
@@ -650,7 +679,8 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
                          screenshot_triggers, f_log)
     captured.extend(swept)
 
-    f_audio.close(); f_trace.close(); f_input.close(); f_log.close()
+    f_audio.close(); f_trace.close(); f_input.close()
+    f_sgl.close();   f_log.close()
 
     return CaptureResult(
         exit_code=exit_code,
@@ -773,6 +803,15 @@ def main(argv: list[str] | None = None) -> int:
                          "sparse press+mouse-at-press trace for replay)")
     ap.add_argument("--force-resolution", default=None, metavar="WxH",
                     help="(stub) pin back-buffer size")
+    ap.add_argument("--sgl-trace", action="store_true",
+                    help="trace every sgl_* DLL call once the engine has "
+                         "populated the slot table via FUN_004bad00. Events "
+                         "stream into sgl_trace.jsonl. Auto-stops past "
+                         "--sgl-trace-until-frame to keep volume bounded")
+    ap.add_argument("--sgl-trace-until-frame", type=int, default=30,
+                    metavar="N", help="stop emitting sgl_call events once "
+                         "the engine's manual frame counter exceeds N "
+                         "(default 30 = ~15 main-loop iterations)")
     args = ap.parse_args(argv)
 
     fr_tuple: tuple[int, int] | None = None
@@ -802,6 +841,8 @@ def main(argv: list[str] | None = None) -> int:
         silent_audio=args.silent_audio,
         force_windowed=args.force_windowed,
         record_input=args.record_input,
+        sgl_trace=args.sgl_trace,
+        sgl_trace_until_frame=args.sgl_trace_until_frame,
         force_resolution=fr_tuple,
     )
     args.run_dir.mkdir(parents=True, exist_ok=True)
