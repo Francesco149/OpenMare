@@ -223,6 +223,62 @@ if (!armed) {
     });
 }
 
+// Independent d3d9 chain — Direct3DCreate9 onLeave → vtable[0x40] CreateDevice
+let d3d9Armed = false;
+function armD3D9() {
+    if (d3d9Armed) return;
+    const d3d9 = Process.findModuleByName('d3d9.dll');
+    if (!d3d9) return;
+    const dc9 = d3d9.findExportByName('Direct3DCreate9');
+    if (!dc9) return;
+    let cdHooked = false;
+    Interceptor.attach(dc9, {
+        onLeave: function (retval) {
+            send({kind: 'call', iface: 'd3d9', slot: -1,
+                  method: 'Direct3DCreate9', t_ms: nowMs(),
+                  retaddr: this.returnAddress.toString(),
+                  this_arg: '0x0', thread: Process.getCurrentThreadId(),
+                  captured: {retval: retval.toString()}});
+            if (cdHooked || retval.isNull()) return;
+            try {
+                const cd = retval.readPointer().add(0x40).readPointer();
+                Interceptor.attach(cd, {
+                    onEnter: function (args) {
+                        // IDirect3D9::CreateDevice(adapter, devType, hFocus, behavior, ppParams, ppDevice)
+                        const hFocus = args[3];
+                        const ppp = args[5];
+                        let windowed = '?';
+                        try { windowed = ppp.add(0x20).readU32().toString(); }
+                        catch (e) {}
+                        send({kind: 'call', iface: 'd3d9', slot: 16,
+                              method: 'CreateDevice', t_ms: nowMs(),
+                              retaddr: this.returnAddress.toString(),
+                              this_arg: args[0].toString(),
+                              thread: Process.getCurrentThreadId(),
+                              captured: {extra: [hFocus.toString(),
+                                                 windowed]}});
+                    }
+                });
+                cdHooked = true;
+                send({kind: 'log', msg: 'd3d9 CreateDevice hook armed'});
+            } catch (e) {
+                send({kind: 'log', msg: 'CreateDevice hook fail: ' + e.message});
+            }
+        }
+    });
+    d3d9Armed = true;
+    send({kind: 'log', msg: 'd3d9 Direct3DCreate9 hook armed'});
+}
+armD3D9();
+if (!d3d9Armed) {
+    const k32 = Process.getModuleByName('kernel32.dll');
+    ['LoadLibraryA', 'LoadLibraryW', 'LoadLibraryExA', 'LoadLibraryExW'].forEach(nm => {
+        const exp = k32.findExportByName(nm);
+        if (!exp) return;
+        Interceptor.attach(exp, { onLeave: function (rv) { armD3D9(); } });
+    });
+}
+
 rpc.exports = { ping: () => 1 };
 send({kind: 'ready'});
 """
