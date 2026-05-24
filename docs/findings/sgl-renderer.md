@@ -411,6 +411,145 @@ archive, falls back to the archive at `DAT_006dccc8` (= our
 selection — so an asset can live in *either* the engine's built-in
 asset stream or the loaded p2arch*_eng.cpr archives.
 
+## Font loader (engine `FUN_004c1230` → SGL `sgl_MemoryFont_Create*`)
+
+Resolved 2026-05-25.  Retail's per-font init lives in `FUN_004c1230`
+@ 0x4c1230 (846 B), invoked once per font slot from a loop in
+`FUN_004ba240` (start: line 55889, stride 0x2a*4=168 bytes per slot,
+6 slots total at `&DAT_006dcd28..0x6dd118`).
+
+### Font INI (`scripts\fonts.ini`)
+
+Stored in the `.cpr` archives, NOT on disk.  Extract via
+`tools/extract/cpr.py extract <archive> -o <dir>`.
+Shipped GOG `p2arch0_eng.cpr` content:
+
+```ini
+[Font0]
+Params=15 16 0           ; cell_w cell_h ? (third int unused)
+Font=fonts/tiepolo_black16.aim
+[Font1] Params=15 16 0  Font=fonts/tiepolo_bold16.aim
+[Font2] Params=19 20 0  Font=fonts/tiepolo_black20.aim
+[Font3] Type=Kerning  Params=26 24 0  Font=fonts/elgreco24.aim
+[Font4] Params=25 24 0  Font=fonts/tiepolo_bold24.aim
+[Font5] Params=80 75 0  Font=fonts/elgreco72.aim
+```
+
+`Type` defaults to `proportional` (Font0..2, 4, 5).  `SpaceWidth` key
+defaults to 4 — read via the `s_SpaceWidth_006bf374` key in
+`FUN_004be0b0` (the int-with-default parser).
+
+### Engine call chain
+
+```c
+// (a) Texture load — FUN_004bca00(filename, mode=3):
+prior   = sgl_SetArchive(g_sgl_archive);    // bracket against the 2D archive
+tex     = sgl_LoadMemoryTexture(filename, 3);  // 2-arg call (see "AIM mode" below)
+sgl_SetArchive(prior);
+
+// (b) Font create — picks variant based on INI Type key:
+font = sgl_MemoryFont_CreateProportional(charset, tex, cell_w, cell_h);
+//   OR sgl_MemoryFont_CreateKerning     (charset, tex, cell_w, cell_h);
+//   OR sgl_MemoryFont_CreateFixed       (charset, tex, cell_w, cell_h, advance);
+```
+
+The `charset` arg is **passed but unused** — see "Charset is
+unused" below.
+
+### `sgl_LoadMemoryTexture` is 2-arg, not 1
+
+Ghidra decompiles `sgl_LoadMemoryTexture(undefined4 param_1)` as
+1-arg cdecl.  The asm (`ddraw_Dll.dll` RVA `0x1ce00`) actually
+reads **two** args from the stack — `[ebp+8]` (filename) and
+`[ebp+0xc]` (mode).  The first goes to `FUN_050124d0` for the .aim
+parse; the second feeds `FUN_0501de60` (texture-build worker) as a
+format/blend flag.  Retail's `FUN_004bca00` always passes mode=3
+for font atlases.  Passing only 1 arg leaves mode as
+uninit-stack garbage, producing a black-with-keying texture that
+renders as a black rectangle on black BG (verified by drop-in
+A/B 2026-05-25).
+
+### Charset arg to `sgl_MemoryFont_Create*` is unused
+
+The constructor signatures look like `(charset, texture, w, h, ...)`
+— and retail dutifully passes the printable-ASCII charset
+`PTR_DAT_006bf340` (`" !\"#$%&'()*+,-./0123456789:;<=>?@..."`).
+But the SGL-side impls (`FUN_0500e190` / `FUN_0500e210` /
+`FUN_0500e100`) **never read param_1**.  The actual charset comes
+from the texture object: `FUN_0500ec60` (called by all three
+constructors) gets it from the texture's `vtable[1]` metadata:
+
+```c
+// FUN_0500ec60 @ 0x500ec60:
+zero(this+0x20, 256);                                // char→glyph_idx lookup table
+vtable[1](&meta, 1) on this->texture (this+0x1c);    // populate meta struct
+max_glyphs = meta.width / this->cell_w;              // texture_w / cell_w
+for (i = 0; i < max_glyphs && meta.charset[i]; i++) {
+    lookup[meta.charset[i]] = i;
+}
+```
+
+So `lookup[char] = position-of-char-in-the-.aim-embedded-charset`.
+The `.aim` file embeds its own charset string, and that drives the
+mapping.  Our drop-in passes the engine's printable-ASCII charset
+out of fidelity (it's free), but it has no effect.
+
+**Open question (2026-05-25):** the `.aim`-embedded charset
+isn't printable ASCII order.  Our drop-in's text comes out
+visibly garbled because chars not in the embedded set (or at
+different positions) hit `glyph_idx=0` and overlap.  Resolving
+this needs RE of `FUN_050124d0` (SGL DLL `.aim` parser @
+`ddraw_Dll.dll` RVA `0x124d0`).
+
+### `.aim` header bytes (tiepolo_black16.aim, 16716 B)
+
+```
+00: 41 49 4d 00     "AIM\0"  — magic
+04: 03              ?         — version?
+05: 48 41 00        "HA\0"
+08: 00 6c 61 6c 61 00 ... "lala\0" — name? padding to 0x29
+29: 21 23 41 00 06 08 08 08 08 ea 06 ...  — metadata + pixel data
+```
+
+The `21 23 41` at offset 0x29 looked like `"!#A"` but isn't a
+charset (only 3 chars).  Texture pixel data is **4 bytes per pixel**
+(verified from `FUN_0500e7e0`'s width-detection scan which walks
+`pcVar16 += 4` per pixel and reads `pcVar16[-1] + pcVar16[1] +
+*pcVar16` — looks like an RGBA-ish sum).
+
+### Per-glyph width extraction (`FUN_0500e7e0`)
+
+After `FUN_0500ec60` builds the char-lookup, `FUN_0500e7e0(this, 0)`
+(proportional/kerning) or `(this, 1)` (fixed) scans the texture
+pixel data to extract per-glyph widths:
+
+- Allocate `this+0x14` = byte array of size `num_glyphs+1`.
+- For each glyph_idx (rows of `cell_h`, cols of `cell_w`), find
+  the rightmost column with a non-zero RGB-sum.
+- Store the width at `this->widths[glyph_idx]`.
+- Per-glyph horizontal stride in the pixel buffer = `cell_w * 4`
+  bytes (= cell_w pixels at 4 bpp).
+
+The KERNING variant (FUN_0500e210 → FUN_0500e7e0(this, 1)) also
+allocates and fills a kerning table at `this+0x18` (= per-pair
+offset adjustments, indexed `[prev_glyph * num_glyphs + cur_glyph]`).
+
+### `sgl_DrawText` per-char blit (`FUN_0500edb0`)
+
+For each char in the input string:
+
+```c
+glyph_idx = font->lookup[char];                                          // [+0x20+char]
+width     = font->widths[glyph_idx];                                     // [+0x14][glyph_idx]
+src_x     = font->cell_w * glyph_idx;                                    // [+4] * idx
+// vtable[15] on active dest surface (= sgl_StretchBitmapRect):
+//   (src_x, src_y=0, dst_x, dst_y, src_w=width, src_h=cell_h, dst_w=width, dst_h=cell_h)
+dst_x += kerned_width;
+```
+
+So a wrong char-lookup produces glyph 0 for every miss, and a
+wrong cell_w samples from the wrong horizontal slot in the atlas.
+
 ## Notes
 
 - **Dual frame-counter increment**. `DAT_006dccec` is bumped both at

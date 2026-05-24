@@ -7,6 +7,129 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-05-25 — Text-render pipeline wired; .aim charset RE deferred
+
+Carry-forward from the sprite-render milestone.  Wired
+`sgl_LoadMemoryTexture → sgl_MemoryFont_CreateProportional →
+sgl_SetFont → sgl_SetTextMode → sgl_DrawText` end-to-end in the
+drop-in.  Pipeline is **alive** (no crashes, no NULL returns, glyph
+pixels visibly hit the back buffer) but **chars are scrambled** —
+the `.aim` font atlas embeds its own charset that doesn't match
+the printable-ASCII order we assumed.  Resolving that is its own
+RE rabbit hole and is filed for a follow-up session.
+
+### What landed
+
+**`src/sgl.h` typedefs** for the five new slots used by text-render:
+`sgl_LoadMemoryTexture` (**2-arg**, not 1 — Ghidra mis-decompiled),
+`sgl_MemoryFont_CreateProportional` / `_CreateKerning` /
+`_CreateFixed`, `sgl_FreeFont`, `sgl_SetFont`, `sgl_SetTextMode`,
+`sgl_DrawText`.
+
+**`src/main.c::sgl_load_test_font`** mirrors retail's
+`FUN_004c1230` collapsed to the Font0 case (one font is enough to
+validate the path).  Loads `fonts/tiepolo_black16.aim` via
+`sgl_LoadMemoryTexture(name, mode=3)` inside the canonical
+`sgl_SetArchive(g_sgl_archive)` save/restore bracket, then calls
+`sgl_MemoryFont_CreateProportional(charset, tex, 15, 16)`.
+
+**Per-frame draw**: between sprite blit and `sgl_Finish3D`, calls
+`sgl_SetFont(font) + sgl_SetTextMode(0) + sgl_SetConstantColor(white)
++ sgl_DrawText(...)` for three probe strings.
+
+**Clear color** bumped from `0` (black) to `0x808080` (gray) so
+dark-glyph text outside the parchment sprite area is visible.
+Mostly a no-op as observed (BG composites stay black around the
+sprite — the per-frame Blt_RC seems to overwrite); kept anyway as
+a strictly-better dev-loop default.
+
+### Open question — `.aim` embeds its own charset
+
+The most-load-bearing finding of the session.  All three SGL-side
+font constructors (`FUN_0500e190`, `FUN_0500e210`, `FUN_0500e100`)
+**ignore the `charset` arg** retail dutifully passes — see
+`docs/findings/sgl-renderer.md` §"Charset arg is unused".  The
+real charset is read from the texture object's `vtable[1]`
+metadata inside `FUN_0500ec60`, which then builds the per-char
+glyph_idx lookup table from THAT.
+
+So when we render `"ABCDEFGHI"`:
+
+- The `.aim` parser puts SOME charset string at SOME byte offset
+  in the loaded texture's metadata buffer.
+- That charset's char positions are what `glyph_idx` resolves to.
+- We see ~2-3 glyph fragments per line at the top-left of the
+  screen, with the rest of the chars colliding at the same x
+  because their `glyph_idx` defaulted to 0 (lookup table is
+  zero-init).
+
+Resolving this needs RE of `FUN_050124d0` (the `.aim` parser at
+`ddraw_Dll.dll` RVA `0x124d0`).  `.aim` header bytes documented
+in `sgl-renderer.md` §"`.aim` header bytes".
+
+### Two engine surprises that ate ~half the session
+
+1. **`sgl_LoadMemoryTexture` is 2-arg, not 1.**  Ghidra's decompile
+   shows `(undefined4 param_1)` — 1 cdecl arg.  Asm at
+   `ddraw_Dll.dll` RVA `0x1ce00` actually reads `[ebp+8]` AND
+   `[ebp+0xc]`.  The 2nd arg (mode=3 in retail) reaches
+   `FUN_0501de60` (texture-build) as a format flag.  Passing only
+   1 arg leaves mode as uninit stack garbage, which produced a
+   **black-rectangle-with-holes** render until I noticed.
+
+2. **`FUN_004c1230`'s `unaff_ESI`** in Ghidra's decompile is just
+   `this` — the function does `mov esi, ecx` early in the prologue
+   (so ESI = `this` for the whole body), and Ghidra splits the two.
+   The "engine passes `unaff_ESI` as cell_w to
+   `sgl_MemoryFont_CreateProportional`" trail led me down a
+   dead end before I read the asm and saw it's just stack-local
+   ints from the `"15 16 0"` `Params` scanf.
+
+Both written up in `docs/findings/sgl-renderer.md` §"Font loader".
+
+### Validation (such as it is)
+
+- Build clean (host tests still 32/32 in 90 ms).
+- Drop-in boots, loads font, renders three probe strings.
+  Visible-but-garbled — see screenshot in
+  `/tmp/text-grab6.png` (gitignored; reproduce via
+  `tools/run-openmare.sh --frames 100 --grab-frame 60` then
+  `magick "$grabs/Grab_0000.bmp" -crop 400x100+0+0 -scale 400% out.png`).
+- User-confirmed live: window briefly showed the framed sprite
+  during a windowed run earlier in the session.
+
+### Stop point — clean `/clear`
+
+- Text-render call chain wired end-to-end; works as a foundation.
+- `.aim` format unknowns now documented (header bytes, charset
+  mechanism, FUN_050124d0 entry point) so the next session has
+  a starting point.
+- No carry-forward fragility: `sgl_load_test_font` fail-softs
+  when the font slot is NULL or load returns 0; main_loop_body
+  fall-through when `g_test_font` is NULL.
+
+### Next session — likely picks (in order of payoff)
+
+1. **RE `FUN_050124d0` (.aim parser).**  Either extract the
+   embedded charset directly from the parsed texture object, OR
+   bypass `.aim` entirely and synthesize a flat 15×16 glyph atlas
+   from a bundled TTF (drop-in already loads `fonts/Tiepolo_bold.ttf`
+   into the archive container — could feed it through FreeType
+   to generate the atlas at boot).  The bypass path unblocks
+   legible text faster but diverges from retail; the RE path
+   keeps fidelity but is more work.
+2. **Real UI scene loading** — once text works, the title-screen
+   layout (`New Game / Load Game / Options / Quit`) is the first
+   port that needs both sprite-blit AND text in real layouts.
+3. **`sgl_ClearBuffer` color path investigation.**  Our `0x808080`
+   change to the clear didn't visibly affect the BG.  Suggests
+   the end-of-frame `Blt_RC` overwrites the clear's contribution,
+   OR `sgl_ClearBuffer` operates on a different surface than
+   what we end up composing.  Small RE task, blocks understanding
+   of "what does the background fill actually do?"
+
+---
+
 ## 2026-05-25 — First archive sprite rendered end-to-end
 
 Carried the black-screen-FIXED follow-up forward: real game asset

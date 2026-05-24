@@ -111,5 +111,49 @@ typedef void (*sgl_SetZoomFactor_fn)      (float fa, float fb, float fc);  /* TB
 typedef int  (*sgl_SetArchive_fn)         (int container);  /* register an archiver.dll container as the texture/sprite source — 0 to clear */
 typedef int  (*sgl_Set2dClippingMode_fn)  (int mode);  /* save+set 2D clip mode; returns prior mode. Retail per-frame: 1=fullscreen / 2=windowed */
 typedef void (*sgl_AddClipRect_4i_fn)     (int l, int t, int r, int b);
+/* sgl_LoadMemoryTexture(name, mode) — loads a font atlas (.aim) or
+ * other texture image from the active archive into SGL's memory-texture
+ * cache.  Returns a `texture *` (object with vtable in slot 0) that
+ * can be passed to sgl_MemoryFont_Create* as the glyph source.
+ *
+ * The `mode` arg gets passed to the texture-build worker (FUN_0501de60
+ * in the SGL DLL) as a format/blend flag.  Retail's font loader
+ * (FUN_004bca00) always passes mode=3 — the value used by the .aim
+ * format for monochrome alpha glyphs.  Other values are TBD; we follow
+ * retail.
+ *
+ * Retail wraps the call in a save/set/restore around
+ * sgl_SetArchive(g_sgl_archive); our drop-in does the same. */
+typedef void *(*sgl_LoadMemoryTexture_fn) (const char *name, int mode);
+/* sgl_MemoryFont_CreateProportional(charset, texture, cell_w, cell_h)
+ * — build a proportional-width font from a glyph atlas.  `charset`
+ * is a contiguous string of the characters the atlas covers in their
+ * draw order (retail uses the printable ASCII range " !\"#$%...~");
+ * the constructor records each char's position-in-charset and uses
+ * that as the X-offset into the atlas (src_x = cell_w * glyph_idx).
+ * `texture` is the result of sgl_LoadMemoryTexture (or any other
+ * sgl_Load* that returns a texture pointer).  Returns a font handle
+ * suitable for sgl_SetFont. */
+typedef void *(*sgl_MemoryFont_CreateProportional_fn)(const char *charset,
+                                                      void *texture,
+                                                      int cell_w, int cell_h);
+/* sgl_MemoryFont_CreateKerning(charset, texture, cell_w, cell_h) —
+ * variant that also reads a kerning table from the atlas (per-pair
+ * advance offsets).  Used by Font3 (elgreco24.aim) in retail. */
+typedef void *(*sgl_MemoryFont_CreateKerning_fn)    (const char *charset,
+                                                      void *texture,
+                                                      int cell_w, int cell_h);
+/* sgl_MemoryFont_CreateFixed(charset, texture, cell_w, cell_h, advance)
+ * — fixed-width font; every char advances by `advance` pixels
+ * regardless of the glyph's visual width.  5th arg goes to this+0xc
+ * which the proportional/kerning variants leave as 0xffffffff. */
+typedef void *(*sgl_MemoryFont_CreateFixed_fn)      (const char *charset,
+                                                      void *texture,
+                                                      int cell_w, int cell_h,
+                                                      int advance);
+typedef void (*sgl_FreeFont_fn)           (void *font);
+typedef void (*sgl_SetFont_fn)            (void *font);
+typedef void (*sgl_SetTextMode_fn)        (int mode);  /* 0 = left-align, 2 = right-align, 3 = center (x is anchor) */
+typedef void (*sgl_DrawText_fn)           (int x, int y, const char *str);
 
 #endif /* OPENMARE_SGL_H */

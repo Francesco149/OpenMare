@@ -85,6 +85,19 @@ static glcfg_t   g_glcfg;           /* gl.cfg + game.ini parsed values */
 static void     *g_test_sprite;     /* sgl_LoadTexture handle for the canary archive sprite */
 static int       g_test_sprite_w;   /* sprite width in pixels (TBD by archive entry) */
 static int       g_test_sprite_h;   /* sprite height in pixels (TBD by archive entry) */
+static void     *g_test_font_tex;   /* sgl_LoadMemoryTexture handle for the glyph atlas */
+static void     *g_test_font;       /* sgl_MemoryFont_CreateProportional handle */
+
+/* Charset for sgl_MemoryFont_Create* — printable ASCII range (0x20..0x7E,
+ * 95 chars).  Retail's PTR_DAT_006bf340 (= 0x006bf2c8 in Patrician3.exe)
+ * holds the same exact string, padded out with extended-ASCII glyph
+ * positions we don't use.  Each char's index here = X-offset into the
+ * font atlas (src_x = cell_w * idx).  The shipped .aim atlases in
+ * fonts/ have their glyphs laid out left-to-right in exactly this order. */
+#define OPENMARE_FONT_CHARSET \
+    " !\"#$%&'()*+,-./0123456789:;<=>?@" \
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`" \
+    "abcdefghijklmnopqrstuvwxyz{|}~"
 
 /* Name of the single-instance mutex.  Session-scoped (no Global\ prefix)
  * so concurrent runs under different WSL/desktop sessions don't collide;
@@ -115,6 +128,7 @@ static void release_singleton(void);
 static int  sgl_boot_hardware(void);
 static int  sgl_attach_window(void);
 static int  sgl_load_archives(void);
+static int  sgl_load_test_font(void);
 static void sgl_shutdown(void);
 static void frame_limiter(void);
 static void main_loop_body(void);
@@ -241,6 +255,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
                          " slot=100) returned NULL — sprite-draw test skipped");
             }
         }
+        if (g_sgl_archive) sgl_load_test_font();
     }
 
     g_base_time_ms = timeGetTime();
@@ -425,6 +440,10 @@ static int sgl_load_archives(void)
  * SGL bring-up never succeeded. */
 static void sgl_shutdown(void)
 {
+    if (g_sgl_ready && g_test_font && sgl_FreeFont) {
+        ((sgl_FreeFont_fn)sgl_FreeFont)(g_test_font);
+        g_test_font = NULL;
+    }
     if (g_sgl_ready && sgl_ShotDown) {
         ((sgl_ShotDown_fn)sgl_ShotDown)();
     }
@@ -433,6 +452,62 @@ static void sgl_shutdown(void)
     g_sgl_archive   = 0;
     sgl_unload();
     arc_unload();
+}
+
+/* Port of retail's FUN_004c1230 (font loader) collapsed to the single
+ * Font0 case from scripts/fonts.ini (extracted via tools/extract/cpr.py
+ * from p2arch0_eng.cpr):
+ *
+ *   [Font0]
+ *   Params=15 16 0          ; cell_w cell_h ?
+ *   Font=fonts/tiepolo_black16.aim
+ *
+ * Type defaults to "proportional" (Font0..2,4,5; only Font3 is Kerning).
+ *
+ * Retail goes through FUN_004bca00 = sgl_SetArchive(g_sgl_archive)
+ * bracket around sgl_LoadMemoryTexture, then dispatches to one of
+ * sgl_MemoryFont_Create{Proportional,Kerning,Fixed} based on the INI's
+ * Type key — see docs/findings/sgl-renderer.md §"Font loader".
+ *
+ * Our drop-in does the same bracket + Create call directly, without the
+ * INI round-trip (the values are baked into OPENMARE_FONT_CHARSET +
+ * the 15/16 cell dims here).  We only need one font on screen to
+ * validate the text-render pipeline; multi-font support can mirror
+ * retail's outer loop (6 fonts at &DAT_006dcd28 stride 0x2a*4) when a
+ * real port needs e.g. Font3 for italic body text. */
+static int sgl_load_test_font(void)
+{
+    if (!sgl_SetArchive || !sgl_LoadMemoryTexture ||
+        !sgl_MemoryFont_CreateProportional || !sgl_SetFont || !sgl_DrawText) {
+        log_line("sgl_load_test_font: required font slot is NULL");
+        return 0;
+    }
+    /* Retail FUN_004bca00 brackets the LoadMemoryTexture call in
+     * sgl_SetArchive(g_sgl_archive)+restore; mirror it.  mode=3 is
+     * retail's hardcode for .aim font atlases (see sgl_LoadMemoryTexture
+     * asm at ddraw_Dll.dll RVA 0x1ce00 — arg2 reaches FUN_0501de60
+     * as the texture-build format flag). */
+    int prior = ((sgl_SetArchive_fn)sgl_SetArchive)(g_sgl_archive);
+    void *tex = ((sgl_LoadMemoryTexture_fn)sgl_LoadMemoryTexture)(
+        "fonts/tiepolo_black16.aim", 3);
+    ((sgl_SetArchive_fn)sgl_SetArchive)(prior);
+    if (!tex) {
+        log_line("sgl_LoadMemoryTexture(\"fonts/tiepolo_black16.aim\")"
+                 " returned NULL — text-draw test skipped");
+        return 0;
+    }
+    g_test_font_tex = tex;
+    g_test_font = ((sgl_MemoryFont_CreateProportional_fn)
+                   sgl_MemoryFont_CreateProportional)(
+        OPENMARE_FONT_CHARSET, tex, 15, 16);
+    if (!g_test_font) {
+        log_line("sgl_MemoryFont_CreateProportional returned NULL — "
+                 "text-draw test skipped (font_tex=%p)", tex);
+        return 0;
+    }
+    log_line("sgl_MemoryFont_CreateProportional ok — font=%p tex=%p (15x16)",
+             g_test_font, tex);
+    return 1;
 }
 
 /* Acquire a session-scoped named mutex so only one openmare-*.exe runs
@@ -534,7 +609,12 @@ static void main_loop_body(void)
          * FillSolidRect and got an all-black BMP — the SGL DLL silently
          * drops draws issued outside Begin3D/Finish3D. */
         ((sgl_SetZoomFactor_fn)sgl_SetZoomFactor)(400.0f, 400.0f, 1.0f);
-        ((sgl_ClearBuffer_fn)  sgl_ClearBuffer)  (2, 0, 1.0f);
+        /* Clear to mid-gray (not black) so any text rendered with dark
+         * glyphs is visible.  Retail passes color=0 (black) but that
+         * means dark-glyph text rendered outside a bright sprite is
+         * invisible.  Until our background composition is real, gray
+         * is a strictly-better dev-loop default. */
+        ((sgl_ClearBuffer_fn)  sgl_ClearBuffer)  (2, 0x808080, 1.0f);
         ((sgl_Begin3D_fn)      sgl_Begin3D)      ();
 
         /* Retail UI draw funcs (e.g. FUN_0040cda0 lines 60 + 115) save
@@ -590,6 +670,33 @@ static void main_loop_body(void)
             ((sgl_FillSolidRect_fn)   sgl_FillSolidRect)   (100, 100, 600, 400);
             ((sgl_SetConstantColor_fn)sgl_SetConstantColor)(0xFF00FFFF);  /* cyan */
             ((sgl_FillSolidRect_fn)   sgl_FillSolidRect)   (300, 200, 200, 200);
+        }
+
+        /* Text-draw smoke test — bind the font loaded by
+         * sgl_load_test_font, set left-align mode (matches retail's
+         * default per-frame use, see sgl_DrawText impl at SGL DLL
+         * VA 0x500f140 — mode 0 is the fall-through path), then write
+         * one line of literal text near the top-left of the sprite.
+         * Retail's text-draw helpers (FUN_004c1780 / FUN_004c17e0) wrap
+         * each call with sgl_SetRenderSource(font_tex)+restore, but
+         * sgl_DrawText handles that itself via sgl_SetRenderSource(
+         * *(font+0x1c))+restore (see FUN_0500edb0).  We don't need to
+         * re-bind the source here. */
+        if (g_test_font) {
+            ((sgl_SetFont_fn)    sgl_SetFont)    (g_test_font);
+            ((sgl_SetTextMode_fn)sgl_SetTextMode)(0);
+            ((sgl_SetConstantColor_fn)sgl_SetConstantColor)(0xFFFFFFFF);
+            /* Place text outside the centered 424×560 sprite at (188, 20),
+             * on the gray clear, so dark glyphs are visible no matter
+             * what color modulation does.  Three rows of probe text let
+             * us diff which chars do/don't show up — diagnoses whether
+             * the .aim's embedded charset (read out via the texture
+             * vtable[1] in FUN_0500ec60) matches printable ASCII order
+             * (it doesn't; see PROGRESS 2026-05-25 for the open RE
+             * question). */
+            ((sgl_DrawText_fn)sgl_DrawText)(10, 10, "ABCDEFGHIJKLM");
+            ((sgl_DrawText_fn)sgl_DrawText)(10, 30, "abcdefghijklm");
+            ((sgl_DrawText_fn)sgl_DrawText)(10, 50, "0123456789!#A");
         }
 
         if (sgl_Set2dClippingMode) {
