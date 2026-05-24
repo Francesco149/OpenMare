@@ -30,6 +30,8 @@
 //   {kind:"frame",    frame, w, h, pitch, fmt, t_ms}  // + binary BGRA payload
 //   {kind:"input_event", frame, api, hwnd, msg, msg_name, wparam, lparam,
 //                        msg_time, pt_x, pt_y, t_ms, v_ms, seq}
+//   {kind:"screenshot_triggered", requested_frame, actual_frame,
+//                                 remaining, t_ms}
 //
 // The agent stays defensive: a missing/unhooked subsystem logs `error`
 // but never aborts. The Python driver tolerates partial information.
@@ -163,6 +165,12 @@ let g_input_last_forced    = 0;
 // Lossless input recording (DispatchMessage* WM_* events → JSONL via send()).
 let g_input_record_enabled = false;
 let g_input_event_count    = 0;
+// Screenshot trigger. Sorted-ascending list of engine frame numbers at which
+// to poke the engine's built-in BMP-dump trigger bytes. Each frame fires
+// once: we shift() the head off when the engine's frame counter reaches it.
+// See installScreenshotTriggerHook() for the firing rule (≥-match, not ==).
+let g_screenshot_frames_remaining = [];
+let g_screenshot_fire_count       = 0;
 
 // ─── helpers ────────────────────────────────────────────────────────────
 
@@ -639,6 +647,54 @@ function installInputRecorderHooks() {
     log('input_record: ' + n + '/2 DispatchMessage* hooks installed');
 }
 
+// ─── screenshot trigger (engine's built-in BMP dump) ──────────────────
+// Hook fn_end_of_frame onEnter. When the current engine frame matches the
+// head of g_screenshot_frames_remaining, write 0xff to both trigger bytes
+// (var_screenshot_trigger_1/_2). The engine's own end-of-frame block then
+// sees both as non-zero, calls sgl_GrabScreen(2, 0), and clears them.
+// Result: one BMP per fire under <gamedir>/grabs/ — same on-disk path the
+// engine uses for its native F12-style screenshot, so we piggy-back the
+// engine's own writer instead of building a DDraw frame extractor.
+//
+// Firing rule is ≥-match, not ==-match: the engine's var_frame_counter
+// bumps twice per loop iter (once in frame_limiter, once in end_of_frame),
+// and the hook reads it onEnter — so the value visible here is exactly
+// what frameNo() returned in the most recent frame_limiter onLeave + 0.
+// If a caller asks for frame N but the counter goes N-1 → N+1 between
+// dispatcher cycles (unlikely but possible with turbo / external events),
+// the ≥ rule still fires on the next end_of_frame instead of silently
+// missing. Each frame entry fires exactly once.
+//
+// See docs/findings/sgl-renderer.md §"Built-in BMP capture" for the
+// engine-side trigger structure and the open question on the BMP
+// filename pattern (we'll learn it on first live fire).
+function installScreenshotTriggerHook() {
+    Interceptor.attach(rva(ADDR.fn_end_of_frame), {
+        onEnter: function () {
+            if (g_screenshot_frames_remaining.length === 0) return;
+            const f = frameNo();
+            if (f < g_screenshot_frames_remaining[0]) return;
+            const requested = g_screenshot_frames_remaining.shift();
+            try {
+                rva(ADDR.var_screenshot_trigger_1).writeU8(0xff);
+                rva(ADDR.var_screenshot_trigger_2).writeU8(0xff);
+                g_screenshot_fire_count++;
+                send({kind:            'screenshot_triggered',
+                      requested_frame: requested,
+                      actual_frame:    f,
+                      remaining:       g_screenshot_frames_remaining.length,
+                      seq:             g_screenshot_fire_count,
+                      t_ms:            nowMs()});
+            } catch (e) {
+                err('screenshot_trigger', e.message);
+            }
+        },
+    });
+    log('screenshot trigger hook installed @ ' +
+        rva(ADDR.fn_end_of_frame) + ' for ' +
+        g_screenshot_frames_remaining.length + ' frame(s)');
+}
+
 // ─── message-pump counter ───────────────────────────────────────────────
 // Phase A bootstrap: until we've identified the engine's per-frame
 // "rendered something" point (DDraw Flip / Blt-to-primary), use the
@@ -731,6 +787,11 @@ rpc.exports = {
         g_force_windowed      = !!cfg.force_windowed;
         g_input_record_enabled = !!cfg.record_input;
         g_input_force_active  = !!cfg.force_input;
+        g_screenshot_frames_remaining =
+            (cfg.capture_frames || [])
+                .map(function (f) { return (f | 0) >>> 0; })
+                .filter(function (f) { return f > 0; })
+                .sort(function (a, b) { return a - b; });
         g_input_trace         = (cfg.input_trace || []).map(function (e) {
             return {frame: e.frame | 0, mask: (e.mask | e.buttons | 0) & 0xffff};
         });
@@ -751,6 +812,7 @@ rpc.exports = {
               record_input: g_input_record_enabled,
               force_input: g_input_force_active,
               trace_entries: g_input_trace.length,
+              screenshot_frames: g_screenshot_frames_remaining.length,
               force_resolution: cfg.force_resolution || null});
 
         try { installShowWindowHook(); }
@@ -796,6 +858,13 @@ rpc.exports = {
             // disabled: the onEnter early-outs before reading the MSG.)
             try { installInputRecorderHooks(); }
             catch (e) { err('installInputRecorderHooks', e.message); }
+        }
+        if (g_screenshot_frames_remaining.length > 0) {
+            // Install only when the caller actually requested frames;
+            // a stray hook adds an onEnter to every iteration of the
+            // ~50 FPS main loop, which is cheap but not free.
+            try { installScreenshotTriggerHook(); }
+            catch (e) { err('installScreenshotTriggerHook', e.message); }
         }
         if (g_input_force_active) {
             log('force_input requested but input-poll address not yet ' +

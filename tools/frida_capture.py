@@ -140,6 +140,66 @@ def ensure_frida_server(remote: str, exe_wsl_path: Path,
     return False
 
 
+def _snapshot_grabs(grabs_dir: Path) -> set[Path]:
+    """Snapshot the BMPs already in <gamedir>/grabs/ before a run starts.
+    Anything new after the run is ours."""
+    if not grabs_dir.exists():
+        return set()
+    return {p.resolve() for p in grabs_dir.iterdir() if p.is_file()}
+
+
+def _sweep_grabs(
+    grabs_dir: Path,
+    frames_dir: Path,
+    pre_snapshot: set[Path],
+    triggers: list[dict[str, int]],
+    f_log,
+) -> list[int]:
+    """Move BMPs the engine wrote during the run from <gamedir>/grabs/ into
+    frames_dir, renaming them to frame_<requested_frame:05d>.bmp by pairing
+    with `triggers` in mtime order. Returns the list of requested_frame
+    values for which a BMP was successfully matched.
+
+    Pairing rule: the agent fires triggers synchronously on the engine's
+    main thread inside fn_end_of_frame; the engine writes the BMP before
+    returning from the same call. So mtime order matches trigger order
+    1:1 as long as no other writer (manual F12 in-game) raced us. If the
+    counts don't match we still rename what we can and warn.
+    """
+    if not grabs_dir.exists():
+        if triggers:
+            f_log.write(f"[grabs] expected {len(triggers)} BMPs but "
+                        f"{grabs_dir} does not exist; engine never wrote\n")
+        return []
+    post_paths = {p.resolve() for p in grabs_dir.iterdir() if p.is_file()}
+    new_paths = sorted(post_paths - pre_snapshot,
+                       key=lambda p: p.stat().st_mtime)
+    if not new_paths and not triggers:
+        return []
+
+    f_log.write(f"[grabs] sweep: {len(new_paths)} new file(s) in {grabs_dir}, "
+                f"{len(triggers)} trigger fire(s) recorded\n")
+    if len(new_paths) != len(triggers):
+        f_log.write(
+            f"[grabs] WARNING: count mismatch — pairing {min(len(new_paths), len(triggers))} "
+            f"in order, leaving the rest in place\n")
+
+    matched: list[int] = []
+    for trig, src in zip(triggers, new_paths):
+        rf = int(trig["requested_frame"])
+        # Preserve the engine's extension (BMP today; format TBD per the
+        # sgl-renderer.md open question — could be TGA/PCX on some configs).
+        dst = frames_dir / f"frame_{rf:05d}{src.suffix.lower() or '.bmp'}"
+        try:
+            src.replace(dst)
+            matched.append(rf)
+            f_log.write(f"[grabs] {src.name} → {dst.name} "
+                        f"(requested={rf} actual={trig['actual_frame']})\n")
+        except OSError as e:
+            f_log.write(f"[grabs] failed to move {src} → {dst}: {e}\n")
+    return matched
+
+
 def write_bmp_topdown_bgra(path: Path, w: int, h: int, pixels: bytes) -> None:
     """Same on-disk layout openrecet uses, so the same scenario-test diff
     path can eat both projects' BMPs unmodified.
@@ -217,6 +277,14 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
     last_mask: int | None = None
     last_engine_frame = -1
     input_event_count = 0
+    # Trigger bookkeeping for screenshot fires. Each entry is the agent's
+    # (requested_frame, actual_frame, seq, t_ms) tuple in fire order. We
+    # use it to pair up new BMPs swept from <gamedir>/grabs/ — the engine's
+    # internal filename pattern is unknown ahead of time, so we match by
+    # mtime order against this list (the agent fires in-order at engine
+    # main-loop time, and the engine writes synchronously on the same
+    # thread inside fn_end_of_frame).
+    screenshot_triggers: list[dict[str, int]] = []
     done = threading.Event()
 
     def on_message(message: dict[str, Any], data: bytes | None):
@@ -247,7 +315,8 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
                 f"turbo={p.get('turbo')} silent={p.get('silent_audio')} "
                 f"fwin={p.get('force_windowed')} "
                 f"rec_in={p.get('record_input')} "
-                f"force_in={p.get('force_input')} ({p.get('trace_entries')} entries)\n")
+                f"force_in={p.get('force_input')} ({p.get('trace_entries')} entries) "
+                f"shot_frames={p.get('screenshot_frames', 0)}\n")
             return
         if kind == "sw_show":
             f_log.write(f"[sw_show] first ShowWindow seen (nCmdShow={p.get('cmd')})\n")
@@ -261,6 +330,9 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
                         f"t_ms={p.get('t_ms')} frame={p.get('frame')}\n")
             return
         if kind == "frame":
+            # Reserved for the eventual DDraw-hook BGRA-payload path.
+            # Current screenshot mechanism is the engine's built-in
+            # sgl_GrabScreen, swept from <gamedir>/grabs/ post-run.
             frame = int(p["frame"])
             w     = int(p["w"])
             h     = int(p["h"])
@@ -274,6 +346,25 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             captured.append(frame)
             last_engine_frame = max(last_engine_frame, frame)
             f_log.write(f"[frame] {bmp_path.name} {w}x{h}\n")
+            return
+        if kind == "screenshot_triggered":
+            # Agent poked the engine's screenshot trigger bytes on the
+            # current end_of_frame entry. The BMP itself lands under
+            # <gamedir>/grabs/ via the engine's own sgl_GrabScreen call;
+            # the post-run sweep below moves it into frames_dir.
+            screenshot_triggers.append({
+                "seq":             int(p.get("seq", 0)),
+                "requested_frame": int(p.get("requested_frame", -1)),
+                "actual_frame":    int(p.get("actual_frame", -1)),
+                "remaining":       int(p.get("remaining", -1)),
+                "t_ms":            int(p.get("t_ms", 0)),
+            })
+            last_engine_frame = max(last_engine_frame,
+                                    int(p.get("actual_frame", -1)))
+            f_log.write(
+                f"[shot] seq={p.get('seq')} requested={p.get('requested_frame')} "
+                f"actual={p.get('actual_frame')} remaining={p.get('remaining')} "
+                f"t_ms={p.get('t_ms')}\n")
             return
         if kind == "ail_event":
             f_audio.write(json.dumps({
@@ -324,6 +415,15 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             return
 
         f_log.write(f"[unhandled] {p}\n")
+
+    # Snapshot the engine's screenshot output dir before launch so the
+    # post-run sweep only picks up BMPs we triggered. The engine creates
+    # <cwd>/grabs/ on first fire (CreateDirectoryA in fn_end_of_frame);
+    # we tolerate it not existing yet.
+    grabs_dir = cfg.cwd / "grabs"
+    grabs_pre = _snapshot_grabs(grabs_dir)
+    f_log.write(f"[grabs] pre-run snapshot: {len(grabs_pre)} existing file(s) "
+                f"in {grabs_dir}\n")
 
     # ── auto-start frida-server if not already up ──
     if cfg.auto_start_server:
@@ -416,6 +516,16 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
 
     f_log.write(f"[input] recorded {input_event_count} WM_* events to "
                 f"{input_jsonl.name}\n")
+
+    # Sweep the engine's screenshot output dir for BMPs we triggered. We
+    # do this *after* device.kill so the engine has fully flushed its
+    # last sgl_GrabScreen write — sgl_GrabScreen is synchronous, but the
+    # OS-side file flush isn't guaranteed visible to a different process
+    # until close, and the kill above causes that close.
+    swept = _sweep_grabs(grabs_dir, frames_dir, grabs_pre,
+                         screenshot_triggers, f_log)
+    captured.extend(swept)
+
     f_audio.close(); f_trace.close(); f_input.close(); f_log.close()
 
     return CaptureResult(
