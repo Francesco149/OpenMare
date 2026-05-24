@@ -7,6 +7,112 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-05-24 — InitInstance fidelity pass + middle-probe still missing
+
+Five small fidelity ports of retail's InitInstance bring-up, validated
+side-by-side against retail with `sgl-init-trace`.  Together they bring
+our drop-in to byte-for-byte identical window-creation shape — yet the
+wrapper DDRAW.dll's CreateDevice path **still doesn't engage** for the
+drop-in.  Final r2 finding rules out the WH_CALLWNDPROCRET hook as the
+discriminator; the next hypothesis is IAT-patching of the host EXE.
+
+### Ports landed (commits `272b2a7`, `490cc4f`, `e5887eb`, `40a69e9`, `2d015db`, `7f3978c`)
+
+| commit    | port                                                       |
+|-----------|------------------------------------------------------------|
+| `272b2a7` | FUN_004c0a20 window-class fidelity (Afx:* class name, CS_HREDRAW|CS_VREDRAW, ShowCursor(0)) |
+| `490cc4f` | FUN_004bc680 — SystemParametersInfoA(SPI_SETSCREENSAVEACTIVE/SPI_SETLOWPOWERACTIVE, 0) |
+| `e5887eb` | WM_SETICON after CreateWindowEx                            |
+| `40a69e9` | brush + title fix — GetStockObject(4) is BLACK_BRUSH (not WHITE); title is "Patrician 3" not "III" |
+| `2d015db` | `--image-base 0x400000` + `--disable-dynamicbase` — match retail hInst |
+| `7f3978c` | passive LoadLibrary mfc42.dll (presence-fidelity)          |
+
+**Result of all 6 changes together** — drop-in's window-creation event
+is now byte-for-byte identical to retail:
+
+| field           | retail                       | drop-in v9 (after this session) |
+|-----------------|------------------------------|---------------------------------|
+| class name      | `Afx:400000:3:0:900011:0`    | `Afx:400000:3:0:900011:0` ✓     |
+| title           | `Patrician 3`                | `Patrician 3` ✓                 |
+| WM_SETICON      | fired (icon NULL for us)     | fired (icon NULL) ✓             |
+| ShowCursor(0)   | fired                        | fired ✓                         |
+| SPI screensaver | off                          | off ✓                           |
+| mfc42 loaded    | yes (static import)          | yes (LoadLibrary) ✓             |
+| hInstance       | 0x400000                     | 0x400000 ✓                      |
+
+Yet the wrapper still doesn't engage:
+
+| event                       | retail t_ms      | drop-in v9 t_ms |
+|-----------------------------|------------------|-----------------|
+| DDraw probe round 1         | 56               | 62              |
+| sgl_InitHardware ret        | 219              | ≈228            |
+| CreateWindowExA             | ≈221             | ≈230            |
+| **DDraw probe round 2**     | **222 ⚠️**       | **MISSING**     |
+| **CreateDevice intercept**  | **fires ⚠️**     | **never**       |
+| DDraw probe round 3         | 367              | 247             |
+
+So the wrapper's discriminator is **none of**: class name, title, icon,
+ShowCursor, screensaver SPI broadcast, mfc42 presence, hInstance.
+
+### Negative result — WH_CALLWNDPROCRET hook is a red herring
+
+Investigated PROGRESS's previous hypothesis (wrapper's WH_GETMESSAGE
+machinery is the discovery mechanism) by decompiling fcn at
+`0x18044670` in r2:
+
+```c
+LRESULT __stdcall HookProc(int nCode, WPARAM wParam, CWPRETSTRUCT *p) {
+    if (nCode == 0 && p != NULL && p->message == WM_ACTIVATE /*6*/) {
+        EnumWindows(/*lpEnumFunc*/ 0x18001b9a, /*lParam*/ 0);
+    }
+    return CallNextHookEx(NULL, nCode, wParam, p);
+}
+```
+
+The callback at `0x18001b9a` (which jumps to `0x18044640`) is just:
+
+```c
+BOOL CALLBACK EnumProc(HWND hwnd, LPARAM lParam) {
+    RedrawWindow(hwnd, NULL, NULL, RDW_INVALIDATE|RDW_ERASE|RDW_FRAME|RDW_ALLCHILDREN);
+    return TRUE;
+}
+```
+
+So this whole hook is just "on WM_ACTIVATE, invalidate every window in
+the system" — a DDraw repaint-loss workaround.  NOT a discovery
+mechanism, not the wrapper's gate.  Hypothesis falsified.
+
+### Next hypothesis — IAT-patching the host EXE
+
+The PROGRESS-noted wrapper hook surface (CreateWindowEx{A,W},
+ShowWindow, SetWindowPos, SetWindowLong{A,W}, MoveWindow,
+GetWindowRect, GetWindowPlacement) is described as "classic
+GetProcAddress + IAT-patch resolution".  If the wrapper walks the host
+EXE's IAT (`.idata` section) looking for User32 entries to patch, and
+mingw lays out its IAT differently than MSVC 6 — wrapper finds nothing
+to patch, never sees our `CreateWindowExA` call, never advances its
+state machine, never creates the D3D9 device.
+
+Next session: compare drop-in vs retail IAT layout, instrument the
+wrapper's IAT-walk code paths, find the discrimination point.
+
+### Tests
+
+No new unit tests this session — every port was Win32 surface
+(window-class registration, OS API plumbing, build flags).  Smoke test:
+the harness side-by-side IS the integration test, and it caught all
+the regressions immediately.
+
+### Stop point — clean /clear boundary
+
+Six fidelity ports landed and validated.  Hypothesis falsified
+cleanly: window-creation shape is identical to retail but doesn't move
+the needle, so the wrapper keys on something deeper.  Fresh-scope
+session start: IAT investigation, no overlap with this conversation's
+window-class focus.  Suggest `/clear` before the next session.
+
+---
+
 ## 2026-05-24 — sgl_init_trace works on drop-in + middle-probe mystery
 
 Two QoL fixes that unblock the drop-in's wrapper-bypass diagnostic,
