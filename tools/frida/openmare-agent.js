@@ -142,12 +142,21 @@ let g_start_real_ms = Date.now();
 // have multiple show paths the engine drives during init.
 let g_hide_window         = false;
 let g_owned_hwnds         = {};  // key = hwnd hex string, val = {source}
-// First HWND returned from CreateWindowExA — the engine's main game window.
-// Used as the PostMessage target for input replay (force_input). Tracking
-// "first CreateWindowExA" rather than walking the full owned set: the engine
-// creates its main window via the A-variant from MFC, system DLLs may create
-// utility windows via the W-variant — we don't want to inject into those.
-let g_game_main_hwnd      = null;
+// PostMessage target for input replay (force_input). Two sources, in priority:
+//   1. g_dispatch_hwnd — the most recent HWND the engine itself routed a
+//      message to via user32!DispatchMessage*. This is THE correct target:
+//      the engine has demonstrably valid input plumbing for whatever HWND
+//      DispatchMessage just hit. Updated continuously from
+//      installInputRecorderHooks (always active when force_input is on, even
+//      without --record-input — see init RPC).
+//   2. g_create_hwnd_a — the latest HWND returned from CreateWindowExA, as
+//      a startup fallback before the engine has dispatched anything yet.
+//      Beware: the MFC frame window the engine creates first is sometimes
+//      destroyed during init (verified live, 2026-05-24, IsWindow returns 0
+//      after the first ~200ms) — so the create-time HWND is only useful as
+//      an early bootstrap value.
+let g_dispatch_hwnd       = null;  // updated by installInputRecorderHooks
+let g_create_hwnd_a       = null;  // most recent CreateWindowExA return
 
 // Manual frame counter. We bump it once per Present/Flip equivalent on
 // the DDraw side, just like openrecet bumps it on every IDirect3DDevice8
@@ -255,18 +264,49 @@ function installCreateWindowExHooks() {
         const fn = u32.findExportByName(name);
         if (!fn) { err('installCreateWindowExHooks', name + ' not found'); return; }
         Interceptor.attach(fn, {
+            onEnter: function (args) {
+                // Stash the lpClassName (args[1]) and lpWindowName (args[2])
+                // so we can log them on leave — extremely useful for
+                // identifying which CreateWindowEx call produces the
+                // engine's main visible window vs internal helpers.
+                this.cls = null;
+                this.wn  = null;
+                try {
+                    const clsArg = args[1];
+                    if (clsArg && !clsArg.isNull()) {
+                        // High word == 0 means class atom, not a string.
+                        // (LOWORD set, HIWORD clear → 16-bit ATOM cast to LPCSTR.)
+                        const lo = clsArg.toUInt32() & 0xffff;
+                        const hi = (clsArg.toUInt32() >>> 16) & 0xffff;
+                        if (hi === 0 && lo !== 0) {
+                            this.cls = '#atom_' + lo.toString(16);
+                        } else {
+                            this.cls = (name === 'CreateWindowExA')
+                                ? clsArg.readCString()
+                                : clsArg.readUtf16String();
+                        }
+                    }
+                    const wnArg = args[2];
+                    if (wnArg && !wnArg.isNull()) {
+                        this.wn = (name === 'CreateWindowExA')
+                            ? wnArg.readCString()
+                            : wnArg.readUtf16String();
+                    }
+                } catch (_) { /* unreadable strings are harmless */ }
+            },
             onLeave: function (retval) {
                 markOwnedHwnd(retval, name);
-                // Capture the first non-null CreateWindowExA return as the
-                // engine's main window — that's the PostMessage target for
-                // input replay. Per the 2026-05-24 hide_window v2 live run,
-                // the game-main HWND comes via the A-variant (from MFC's
-                // CFrameWnd::Create); the W-variant returns belong to
-                // system DLLs' utility windows we don't want to inject into.
-                if (name === 'CreateWindowExA' && g_game_main_hwnd === null &&
-                    retval && !retval.isNull()) {
-                    g_game_main_hwnd = retval;
-                    send({kind: 'game_main_hwnd', hwnd: hwndKey(retval)});
+                if (retval && !retval.isNull()) {
+                    // Emit class + title alongside the bare HWND so we can
+                    // see exactly which window is which in agent.log.
+                    send({kind:  'hwnd_owned_detail',
+                          hwnd:  hwndKey(retval),
+                          api:   name,
+                          cls:   this.cls || '',
+                          title: this.wn  || ''});
+                    if (name === 'CreateWindowExA') {
+                        g_create_hwnd_a = retval;
+                    }
                 }
             },
         });
@@ -739,11 +779,19 @@ function installInputRecorderHooks() {
         }
         Interceptor.attach(exp, {
             onEnter: function (args) {
-                if (!g_input_record_enabled) return;
                 const msgPtr = args[0];
                 if (msgPtr.isNull()) return;
-                // Read message code first — cheapest filter, skips the
-                // ~90% of dispatched messages that are timer/paint/etc.
+                // Always read MSG.hwnd — needed by input_force to know
+                // the engine's current dispatchable HWND, even when
+                // record_input is off. Cheap; one pointer deref.
+                try {
+                    const hwndRaw = msgPtr.readPointer();
+                    if (!hwndRaw.isNull()) g_dispatch_hwnd = hwndRaw;
+                } catch (_) { /* nothing else to do */ }
+
+                if (!g_input_record_enabled) return;
+                // Read message code — cheapest filter, skips the ~90% of
+                // dispatched messages that are timer/paint/etc.
                 const message = msgPtr.add(4).readU32();
                 if (!WM_RECORD_CODES[message]) return;
                 try {
@@ -874,22 +922,56 @@ function installInputForceHook() {
     // overflow the JS Number → int32 conversion).
     g_post_message_a = new NativeFunction(pma, 'int32',
         ['pointer', 'uint32', 'uint32', 'uint32'], 'stdcall');
+    // GetLastError for diagnostics when PostMessage fails (rare, but the
+    // common modes — 5 ACCESS_DENIED across UIPI boundaries, 1400
+    // INVALID_WINDOW_HANDLE, 1816 NOT_ENOUGH_QUOTA — are worth surfacing).
+    const k32 = Process.findModuleByName('kernel32.dll');
+    let getLastError = null;
+    if (k32) {
+        const gle = k32.findExportByName('GetLastError');
+        if (gle) {
+            getLastError = new NativeFunction(gle, 'uint32', [], 'stdcall');
+        }
+    }
+    // IsWindow(HWND) → BOOL: quick way to confirm the HWND is still valid
+    // (engine destroying its window before our trace finishes would be a
+    // failure mode worth detecting cleanly rather than as 16× ok=0).
+    let isWindow = null;
+    const isw = u32.findExportByName('IsWindow');
+    if (isw) {
+        isWindow = new NativeFunction(isw, 'int32', ['pointer'], 'stdcall');
+    }
 
     Interceptor.attach(rva(ADDR.fn_frame_limiter), {
         onLeave: function () {
             if (g_input_trace_i >= g_input_trace.length) return;
-            if (g_game_main_hwnd === null) return;  // window not yet created
+            // Pick a valid PostMessage target: dispatch HWND first (the
+            // engine's actual input target — updated every DispatchMessage),
+            // CreateWindowExA result as a fallback for the brief window
+            // before the engine has dispatched anything. If both are null
+            // or stale, skip this iter (we'll retry next frame).
+            let target = null;
+            if (g_dispatch_hwnd !== null &&
+                isWindow && isWindow(g_dispatch_hwnd) !== 0) {
+                target = g_dispatch_hwnd;
+            } else if (g_create_hwnd_a !== null &&
+                       isWindow && isWindow(g_create_hwnd_a) !== 0) {
+                target = g_create_hwnd_a;
+            }
+            if (target === null) return;
             const f = frameNo();
             while (g_input_trace_i < g_input_trace.length &&
                    g_input_trace[g_input_trace_i].frame <= f) {
                 const e = g_input_trace[g_input_trace_i++];
                 let ok = 0;
+                let lastErr = 0;
                 try {
                     ok = g_post_message_a(
-                        g_game_main_hwnd,
+                        target,
                         e.msg    >>> 0,
                         e.wparam >>> 0,
                         e.lparam >>> 0);
+                    if (ok === 0 && getLastError) lastErr = getLastError();
                 } catch (ex) {
                     err('input_force.post', ex.message);
                     ok = -1;
@@ -903,6 +985,10 @@ function installInputForceHook() {
                       wparam:          e.wparam,
                       lparam:          e.lparam,
                       ok:              ok,
+                      last_error:      lastErr,
+                      target_hwnd:     hwndKey(target),
+                      target_src:      (target === g_dispatch_hwnd ? 'dispatch'
+                                                                   : 'create_a'),
                       seq:             g_input_force_count,
                       t_ms:            nowMs()});
             }
@@ -1098,10 +1184,12 @@ rpc.exports = {
             try { installForceWindowedHooks(); }
             catch (e) { err('installForceWindowedHooks', e.message); }
         }
-        if (g_input_record_enabled) {
-            // Install the recorder regardless of record state — the gate
-            // is the per-call g_input_record_enabled flag. (Cheap when
-            // disabled: the onEnter early-outs before reading the MSG.)
+        // Install the DispatchMessage hooks if EITHER the recorder is on
+        // (writes input.jsonl) OR force_input is on (relies on the same
+        // hooks for g_dispatch_hwnd tracking — the engine's actually-used
+        // input target, more reliable than CreateWindowExA returns which
+        // get destroyed during init).
+        if (g_input_record_enabled || g_input_force_active) {
             try { installInputRecorderHooks(); }
             catch (e) { err('installInputRecorderHooks', e.message); }
         }

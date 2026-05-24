@@ -329,9 +329,9 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
         if kind == "hwnd_owned":
             f_log.write(f"[hwnd] {p.get('hwnd')} via {p.get('source')}\n")
             return
-        if kind == "game_main_hwnd":
-            f_log.write(f"[hwnd-main] {p.get('hwnd')} "
-                        f"(input_force replay target)\n")
+        if kind == "hwnd_owned_detail":
+            f_log.write(f"[hwnd+] {p.get('hwnd')} via {p.get('api')} "
+                        f"cls={p.get('cls')!r} title={p.get('title')!r}\n")
             return
         if kind == "input_forced":
             # PostMessage'd a recorded WM_* into the game-main HWND. `ok`
@@ -345,7 +345,8 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
                 f"msg={p.get('msg_name') or hex(int(p.get('msg', 0)))} "
                 f"wparam=0x{int(p.get('wparam', 0)) & 0xffffffff:08x} "
                 f"lparam=0x{int(p.get('lparam', 0)) & 0xffffffff:08x} "
-                f"ok={p.get('ok')}\n")
+                f"target={p.get('target_hwnd')}({p.get('target_src')}) "
+                f"ok={p.get('ok')} err={p.get('last_error')}\n")
             return
         if kind == "hide_force":
             f_log.write(f"[hide] {p.get('api')} hwnd={p.get('hwnd')} "
