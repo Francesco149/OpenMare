@@ -32,6 +32,9 @@
 //                        msg_time, pt_x, pt_y, t_ms, v_ms, seq}
 //   {kind:"screenshot_triggered", requested_frame, actual_frame,
 //                                 remaining, t_ms}
+//   {kind:"game_main_hwnd", hwnd}                    // first CreateWindowExA return
+//   {kind:"input_forced", requested_frame, actual_frame, msg, msg_name,
+//                         wparam, lparam, ok, seq, t_ms}
 //
 // The agent stays defensive: a missing/unhooked subsystem logs `error`
 // but never aborts. The Python driver tolerates partial information.
@@ -139,6 +142,12 @@ let g_start_real_ms = Date.now();
 // have multiple show paths the engine drives during init.
 let g_hide_window         = false;
 let g_owned_hwnds         = {};  // key = hwnd hex string, val = {source}
+// First HWND returned from CreateWindowExA — the engine's main game window.
+// Used as the PostMessage target for input replay (force_input). Tracking
+// "first CreateWindowExA" rather than walking the full owned set: the engine
+// creates its main window via the A-variant from MFC, system DLLs may create
+// utility windows via the W-variant — we don't want to inject into those.
+let g_game_main_hwnd      = null;
 
 // Manual frame counter. We bump it once per Present/Flip equivalent on
 // the DDraw side, just like openrecet bumps it on every IDirect3DDevice8
@@ -162,10 +171,16 @@ let g_silent_audio_enabled = false;
 let g_force_windowed       = false;
 let g_force_resolution_w   = 0;
 let g_force_resolution_h   = 0;
+// Input replay. g_input_trace is a sorted (by frame) array of
+// {frame, msg, wparam, lparam, msg_name?} records. The replay hook drains
+// entries with frame <= frameNo() each main-loop iteration, posting each
+// one into the engine's message queue via user32!PostMessageA against
+// g_game_main_hwnd. See installInputForceHook() for the timing rationale.
 let g_input_force_active   = false;
 let g_input_trace          = [];
 let g_input_trace_i        = 0;
-let g_input_last_forced    = 0;
+let g_input_force_count    = 0;
+let g_post_message_a       = null;  // NativeFunction(user32!PostMessageA), bound at install
 // Lossless input recording (DispatchMessage* WM_* events → JSONL via send()).
 let g_input_record_enabled = false;
 let g_input_event_count    = 0;
@@ -242,6 +257,17 @@ function installCreateWindowExHooks() {
         Interceptor.attach(fn, {
             onLeave: function (retval) {
                 markOwnedHwnd(retval, name);
+                // Capture the first non-null CreateWindowExA return as the
+                // engine's main window — that's the PostMessage target for
+                // input replay. Per the 2026-05-24 hide_window v2 live run,
+                // the game-main HWND comes via the A-variant (from MFC's
+                // CFrameWnd::Create); the W-variant returns belong to
+                // system DLLs' utility windows we don't want to inject into.
+                if (name === 'CreateWindowExA' && g_game_main_hwnd === null &&
+                    retval && !retval.isNull()) {
+                    g_game_main_hwnd = retval;
+                    send({kind: 'game_main_hwnd', hwnd: hwndKey(retval)});
+                }
             },
         });
         count++;
@@ -804,6 +830,90 @@ function installScreenshotTriggerHook() {
         g_screenshot_frames_remaining.length + ' frame(s)');
 }
 
+// ─── input force replay (PostMessage of recorded WM_* events) ──────────
+// Replays a recorded JSONL trace of WM_* events into the engine's main
+// window. The trace is loaded via init({input_trace: [...]}) and sorted
+// ascending by frame at init time; this hook drains pending entries with
+// frame <= frameNo() once per main-loop iteration and PostMessage's each
+// one into the game-main HWND's message queue.
+//
+// Why PostMessage:
+//   * Bypasses focus requirements (PostMessage delivers regardless of
+//     which window is foregrounded — Patrician 3 normally only sees
+//     hardware input when focused, which doesn't survive --hide-window).
+//   * Bit-exact replay of the recorder's stream: input_recorder captures
+//     {msg, wparam, lparam} from DispatchMessage; we PostMessage the same
+//     tuple back, and the engine's own pump consumes them via
+//     DispatchMessageA in the next iteration — same surface the OS would
+//     have driven them through.
+//   * Synthetic alternatives (SendInput / WH_KEYBOARD_LL injection) would
+//     additionally feed DirectInput / GetAsyncKeyState pollers. We've
+//     verified the engine consumes input solely through DispatchMessage;
+//     PostMessage is sufficient and cheaper.
+//
+// Timing rationale: hook fn_frame_limiter onLeave AFTER the frame counter
+// hook (which updates g_manual_frame_counter). At that point frameNo()
+// equals the post-frame_limiter counter for the current iteration — the
+// same value the recorder captured for any event dispatched in this iter's
+// pump cycle. PostMessage'd here lands in the queue before the pump runs
+// (pump comes immediately after frame_limiter returns); the engine
+// dispatches our message in the same iteration. Frame-exact replay.
+function installInputForceHook() {
+    if (g_input_trace.length === 0) {
+        log('input_force: trace is empty, hook not installed');
+        return;
+    }
+    const u32 = Process.findModuleByName('user32.dll');
+    if (!u32) { err('installInputForce', 'user32.dll not loaded'); return; }
+    const pma = u32.findExportByName('PostMessageA');
+    if (!pma) { err('installInputForce', 'PostMessageA not exported'); return; }
+    // BOOL PostMessageA(HWND, UINT, WPARAM, LPARAM). On x86 WPARAM/LPARAM
+    // are 32-bit; we declare both as uint32 to pass the bit pattern through
+    // without sign munging (some recorded lParams have the high bit set —
+    // e.g. WM_KEYUP's transition+context bits — and signed marshaling would
+    // overflow the JS Number → int32 conversion).
+    g_post_message_a = new NativeFunction(pma, 'int32',
+        ['pointer', 'uint32', 'uint32', 'uint32'], 'stdcall');
+
+    Interceptor.attach(rva(ADDR.fn_frame_limiter), {
+        onLeave: function () {
+            if (g_input_trace_i >= g_input_trace.length) return;
+            if (g_game_main_hwnd === null) return;  // window not yet created
+            const f = frameNo();
+            while (g_input_trace_i < g_input_trace.length &&
+                   g_input_trace[g_input_trace_i].frame <= f) {
+                const e = g_input_trace[g_input_trace_i++];
+                let ok = 0;
+                try {
+                    ok = g_post_message_a(
+                        g_game_main_hwnd,
+                        e.msg    >>> 0,
+                        e.wparam >>> 0,
+                        e.lparam >>> 0);
+                } catch (ex) {
+                    err('input_force.post', ex.message);
+                    ok = -1;
+                }
+                g_input_force_count++;
+                send({kind:            'input_forced',
+                      requested_frame: e.frame,
+                      actual_frame:    f,
+                      msg:             e.msg,
+                      msg_name:        e.msg_name || '',
+                      wparam:          e.wparam,
+                      lparam:          e.lparam,
+                      ok:              ok,
+                      seq:             g_input_force_count,
+                      t_ms:            nowMs()});
+            }
+        },
+    });
+    log('input_force hook installed @ fn_frame_limiter onLeave: ' +
+        g_input_trace.length + ' entries pending, ' +
+        'first frame=' + g_input_trace[0].frame + ' ' +
+        'last frame=' + g_input_trace[g_input_trace.length - 1].frame);
+}
+
 // ─── message-pump counter ───────────────────────────────────────────────
 // Phase A bootstrap: until we've identified the engine's per-frame
 // "rendered something" point (DDraw Flip / Blt-to-primary), use the
@@ -901,9 +1011,24 @@ rpc.exports = {
                 .map(function (f) { return (f | 0) >>> 0; })
                 .filter(function (f) { return f > 0; })
                 .sort(function (a, b) { return a - b; });
-        g_input_trace         = (cfg.input_trace || []).map(function (e) {
-            return {frame: e.frame | 0, mask: (e.mask | e.buttons | 0) & 0xffff};
-        });
+        // Input trace: accept the lossless recorder schema (input.jsonl
+        // entries: {frame, msg, wparam, lparam, msg_name, ...}) or the
+        // sparse extractor's --json output (input_summary.py: same field
+        // set plus 'kind'). Skip entries without a numeric msg — drops
+        // legacy {frame, buttons} masks (the old openrecet-style stub
+        // schema) which carries no WM_* payload to replay.
+        g_input_trace = (cfg.input_trace || [])
+            .filter(function (e) { return typeof e.msg === 'number' && e.msg > 0; })
+            .map(function (e) {
+                return {
+                    frame:    e.frame  | 0,
+                    msg:      e.msg    | 0,
+                    wparam:   (e.wparam | 0) >>> 0,
+                    lparam:   (e.lparam | 0) >>> 0,
+                    msg_name: e.msg_name || '',
+                };
+            })
+            .sort(function (a, b) { return a.frame - b.frame; });
         if (cfg.force_resolution) {
             g_force_resolution_w = cfg.force_resolution[0] | 0;
             g_force_resolution_h = cfg.force_resolution[1] | 0;
@@ -988,8 +1113,12 @@ rpc.exports = {
             catch (e) { err('installScreenshotTriggerHook', e.message); }
         }
         if (g_input_force_active) {
-            log('force_input requested but input-poll address not yet ' +
-                'resolved — no-op for now (see PLAN.md §5)');
+            // Install AFTER installFrameCounterHook above so the frame_limiter
+            // onLeave handlers fire in order: counter hook first (updates
+            // g_manual_frame_counter), then this one (reads frameNo() and
+            // drains pending trace entries with frame <= it).
+            try { installInputForceHook(); }
+            catch (e) { err('installInputForceHook', e.message); }
         }
         if (g_force_resolution_w > 0) {
             log('force_resolution requested but DDraw mode-set call site ' +

@@ -17,12 +17,15 @@ loaded, and lays artifacts down in a scenario-compatible run directory:
 The shape mirrors openrecet's frida_capture.py exactly so the same
 downstream scenario-test pipeline can consume both projects' outputs.
 
-The Phase A capability set is:
-    --hide-window   rewrite first ShowWindow → SW_HIDE
-    --turbo         (stub until engine clock is resolved)
-    --silent-audio  (stub until AIL_* surface is hooked)
-    --force-input   (stub until input poll is resolved)
-    --force-resolution WxH   (stub)
+The Phase A capability set:
+    --hide-window         multi-API hide on all owned HWNDs
+    --turbo               Sleep no-op + virtualised timeGetTime
+    --silent-audio        Miles AIL_set_*_volume@8 clamp to 0
+    --force-windowed      block desktop takeover (GDI + D3D9 layers)
+    --record-input        log every WM_* the engine dispatches
+    --input-trace FILE    replay a recorded WM_* trace via PostMessageA
+    --capture-frames LIST trigger the engine's built-in BMP grab at given frames
+    --force-resolution WxH   (stub — DDraw mode-set call site not yet resolved)
 
 The CLI exposes everything; module-level `run_capture()` is what
 `tools/scenario-test.py` will call once we have scenarios.
@@ -326,6 +329,24 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
         if kind == "hwnd_owned":
             f_log.write(f"[hwnd] {p.get('hwnd')} via {p.get('source')}\n")
             return
+        if kind == "game_main_hwnd":
+            f_log.write(f"[hwnd-main] {p.get('hwnd')} "
+                        f"(input_force replay target)\n")
+            return
+        if kind == "input_forced":
+            # PostMessage'd a recorded WM_* into the game-main HWND. `ok`
+            # is the PostMessageA BOOL return (non-zero = queued). The
+            # frame mismatch (requested vs actual) is useful for debugging
+            # replay drift but should normally be small/zero.
+            f_log.write(
+                f"[forced] seq={p.get('seq')} "
+                f"requested={p.get('requested_frame')} "
+                f"actual={p.get('actual_frame')} "
+                f"msg={p.get('msg_name') or hex(int(p.get('msg', 0)))} "
+                f"wparam=0x{int(p.get('wparam', 0)) & 0xffffffff:08x} "
+                f"lparam=0x{int(p.get('lparam', 0)) & 0xffffffff:08x} "
+                f"ok={p.get('ok')}\n")
+            return
         if kind == "hide_force":
             f_log.write(f"[hide] {p.get('api')} hwnd={p.get('hwnd')} "
                         f"original=0x{int(p.get('original', 0)) & 0xffffffff:08x}\n")
@@ -474,19 +495,35 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
     script.on("message", on_message)
     script.load()
 
-    trace_entries: list[dict[str, int]] = []
+    # Input trace: the agent expects a list of {frame, msg, wparam, lparam,
+    # msg_name?} records (the lossless input.jsonl recorder format, or the
+    # sparse-extract output from `input_summary.py --json --include-ups`).
+    # Either file shape works — we pull only those four fields. Entries
+    # without a numeric `msg` are skipped (covers the legacy openrecet-style
+    # `{frame, buttons}` stub, which carries no WM_* payload to replay).
+    trace_entries: list[dict[str, int | str]] = []
     if cfg.input_trace_path and cfg.input_trace_path.exists():
+        skipped = 0
         for raw in cfg.input_trace_path.read_text().splitlines():
             line = raw.strip()
             if not line or line.startswith("#"):
                 continue
             rec = json.loads(line)
-            mask_val = rec["buttons"]
-            mask = int(mask_val, 16) if isinstance(mask_val, str) else int(mask_val)
-            trace_entries.append({"frame": int(rec["frame"]), "mask": mask})
-        trace_entries.sort(key=lambda r: r["frame"])
-        f_log.write(f"[input] loaded {len(trace_entries)} entries from "
-                    f"{cfg.input_trace_path} (force_input={cfg.force_input})\n")
+            msg = rec.get("msg")
+            if not isinstance(msg, int) or msg <= 0:
+                skipped += 1
+                continue
+            trace_entries.append({
+                "frame":    int(rec["frame"]),
+                "msg":      int(msg),
+                "wparam":   int(rec.get("wparam", 0)) & 0xffffffff,
+                "lparam":   int(rec.get("lparam", 0)) & 0xffffffff,
+                "msg_name": str(rec.get("msg_name", "")),
+            })
+        trace_entries.sort(key=lambda r: int(r["frame"]))
+        f_log.write(f"[input] loaded {len(trace_entries)} replay entries from "
+                    f"{cfg.input_trace_path} (force_input={cfg.force_input}, "
+                    f"skipped={skipped} non-WM_* lines)\n")
 
     t0 = time.monotonic()
     init_cfg: dict[str, Any] = {
@@ -621,8 +658,20 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--duration-ms", type=int, default=30_000)
     ap.add_argument("--no-auto-start", action="store_true")
     ap.add_argument("--server-exe", type=Path, default=DEFAULT_FRIDA_SERVER_EXE)
-    ap.add_argument("--input-trace", type=Path, default=None)
-    ap.add_argument("--force-input", action="store_true")
+    ap.add_argument("--input-trace", type=Path, default=None,
+                    help="JSONL file of recorded WM_* events to replay "
+                         "(format: input.jsonl from --record-input, or the "
+                         "sparse-extract output from "
+                         "tools/analyze/input_summary.py --json --include-ups). "
+                         "Each line carries {frame, msg, wparam, lparam}; "
+                         "the agent PostMessageA's each one to the engine's "
+                         "main window once the engine reaches that frame. "
+                         "Implies --force-input.")
+    ap.add_argument("--force-input", action="store_true",
+                    help="enable input replay (auto-set when --input-trace "
+                         "is passed). Requires CreateWindowExA to land "
+                         "first — the engine's first A-variant window is "
+                         "captured as the replay target HWND")
     ap.add_argument("--hide-window", action="store_true",
                     help="rewrite the engine's first ShowWindow call to "
                          "SW_HIDE (game runs without a visible window)")
