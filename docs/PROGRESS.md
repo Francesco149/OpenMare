@@ -7,6 +7,111 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-05-24 — First port slice: skeleton drop-in + frame limiter
+
+First code lands in `src/`. Phase 0–3 (harness) is solid; Phase 4
+("skeleton drop-in") starts here with the minimum useful slice: a
+PE that boots, opens a window, runs the engine's 50 FPS message-pump
+loop verbatim, exits cleanly on `WM_QUIT`.
+
+**Landed:**
+
+- **`src/Makefile`** — mingw-w64 i686 cross-compile, same shape as
+  openrecet's. Two outputs from one `.o` set: `build/openmare.exe`
+  (GUI subsystem, `-mwindows`) for the distributable; and
+  `build/openmare-debug.exe` (console subsystem) for interactive dev
+  runs where `fprintf(stderr, ...)` actually surfaces. Libs:
+  `winmm gdi32 user32 kernel32 advapi32 shell32 ole32`. No MFC, no
+  DDraw — both arrive runtime-resolved via `LoadLibraryA` later.
+- **`src/main.c`** — 220 lines:
+  - `WinMain` → `timeBeginPeriod(1)` → register class → create window
+    → optional `ShowWindow` → loop → `timeEndPeriod`.
+  - `frame_limiter()` — verbatim port of `FUN_004bd180`. Same `0x14`
+    ms gate, same `Sleep(N)` catch-up + `Sleep(1)` fast-path. Globals
+    `g_frame_counter/last_elapsed_ms/frame_delta_ms/total_ms/base_time_ms`
+    map 1:1 to `DAT_006dccec/f0/f4/f8/fc`.
+  - `main_loop_body()` — `PeekMessageA` drain → `DispatchMessageA` →
+    `frame_limiter`. Mirrors the message-pump section of `FUN_004b8a40`
+    minus the scene-vtable render fan-out, which fills in once SGL
+    loads.
+  - `wndproc` — `WM_CLOSE`/`WM_DESTROY`/`WM_PAINT` (black fill) +
+    `DefWindowProcA` for everything else.
+  - `create_main_window` — `AdjustWindowRect` for 800×600 client area,
+    centered via `GetSystemMetrics(SM_CX/CYSCREEN)`. Window style is
+    retail's `0xc00000` = `WS_CAPTION | WS_SYSMENU` (fixed-size, no
+    resize/maximise).
+  - `parse_cmdline` — `--help` (MessageBox), `--hide-window` (skip
+    `ShowWindow`).
+  - `log_line` — `fprintf(stderr, ...)` + `OutputDebugStringA`; the
+    GUI build is silent on stderr, the debug build logs to console
+    or any redirected file.
+
+**Deliberate deviations from retail** (per `PLAN.md` §3 + the
+drop-in-defaults memory):
+
+1. **No MFC.** Retail uses `CWinApp::Run` + `AfxWinMain`; we use a
+   plain Win32 `WinMain` + `PeekMessageA` loop. Behaviourally
+   identical for everything downstream (the engine never touches MFC
+   surface outside bootstrap + dialog boxes), and the C11 language
+   choice from `PLAN.md` would force ugly manual vtable construction
+   to interop with MFC's C++ classes. If we hit a load-bearing MFC
+   dialog later, we'll link `mfc42.dll` then.
+2. **Window class name is `OpenMareMain`.** Retail's class name is
+   MFC-generated at runtime (`Afx:0xHHHHHHHH:...`) — we'll capture the
+   exact string with a Frida `RegisterClassA` hook later and align.
+   Not load-bearing for any code that just looks up "the engine's
+   window" by HWND.
+
+**Build + smoke-test (in `nix develop`):**
+
+```
+$ make -C src
+$ file build/openmare.exe
+PE32 executable for MS Windows 4.00 (GUI), Intel i386, 17 sections
+$ file build/openmare-debug.exe
+PE32 executable for MS Windows 4.00 (console), Intel i386, 17 sections
+$ timeout 3 ./build/openmare-debug.exe
+[openmare] OpenMare skeleton starting (hide_window=0)
+exit=124   # SIGTERM at 3 s = 3 seconds of clean loop uptime
+```
+
+User-confirmed visually: the window opens and is interactable (close
+via the X works → `WM_CLOSE` → `DestroyWindow` → `WM_QUIT` → clean
+exit).
+
+**Why this slice and not bigger:** wanted the simplest thing that
+proves the build pipeline + frame-limiter port is real, before piling
+on SGL loading (180 `GetProcAddress` calls), `gl.cfg` parser, and the
+window-class-name matching dance. Each of those gets its own slice
+and its own commit.
+
+**Tests green:** 5/5 in 60 ms (CPR suite unchanged; the new C code has
+no unit-test coverage yet — it's exercised end-to-end via the smoke
+run above).
+
+**Stop point** — clean `/clear` point before the next subsystem:
+
+- First binary builds, boots, opens a window, runs the engine's
+  frame limiter loop, exits cleanly.
+- PROGRESS entry + Makefile + main.c committed.
+
+**Next session** picks one of (in order of likely payoff):
+
+1. **SGL loader** — `src/sgl.{c,h}` with a 180-entry table generated
+   from `tools/analyze/dump_sgl_table.py`. `LoadLibraryA("ddraw_dll.dll")`
+   + 180 `GetProcAddress`. Once loaded, `sgl_InitHardware` →
+   `sgl_SwapBuffer(2)` per frame and we get pixels on the screen
+   *via the retail renderer DLL*. Big unblock for visual parity.
+2. **`gl.cfg` + `game.ini` parser** — port of `FUN_004bc010`.
+   Plain text key/value, encoding must round-trip with retail.
+3. **Match window class + title to retail.** Add a one-shot Frida
+   hook on `RegisterClassA` against retail to capture the exact
+   strings, then update `src/main.c`.
+4. **Hook `WM_QUIT` from a `WM_KEYDOWN`/escape path** so the
+   process can exit without the X button (needed for harness runs).
+
+---
+
 ## 2026-05-23 — Project bootstrap
 
 **Decisions made:**
