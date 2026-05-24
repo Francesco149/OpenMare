@@ -473,25 +473,42 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             done.set()
             return
         if kind == "sgl_trace_ready":
-            f_log.write(f"[sgl_trace] {p.get('installed')}/180 probes installed "
-                        f"(null={p.get('null_slots')}, "
+            # EXE-thunk-side install: `installed` is the number of
+            # Interceptor.attach calls landed on `jmp [slot]` thunks in
+            # Patrician3.exe's .text.  `thunk_slots` is how many distinct
+            # SGL slots had at least one thunk found (usually 1 per slot;
+            # the engine doesn't emit duplicate thunks).  `thunkless` =
+            # SGL-table slots that have no `ff 25 <slot>` stub in the
+            # EXE (no caller uses the indirect-jump form — these slots
+            # are either dead exports or called via some other dispatch
+            # we don't yet cover).
+            f_log.write(f"[sgl_trace] {p.get('installed')} thunk(s) "
+                        f"attached covering "
+                        f"{p.get('thunk_slots')}/180 slots "
+                        f"(thunkless={p.get('thunkless')}, "
+                        f"null={p.get('null_slots')}, "
                         f"until_frame={p.get('until_frame')})\n")
             return
         if kind == "sgl_call":
-            # One event per sgl_* DLL fn call.  Volume is high (potentially
-            # hundreds per main-loop iteration after boot); the agent
-            # auto-stops once g_manual_frame_counter exceeds the configured
-            # until_frame.  Stream directly into sgl_trace.jsonl; the
-            # agent.log gets only the install summary so it stays readable.
+            # One event per sgl_* call (via the EXE-side thunk hook).
+            # Volume is high (potentially hundreds per main-loop iteration
+            # after boot); the agent auto-stops once g_manual_frame_counter
+            # exceeds the configured until_frame.  Stream directly into
+            # sgl_trace.jsonl; agent.log gets only the install summary
+            # so it stays readable.  `thunk_va` = EXE address of the
+            # `jmp [slot]` stub we hooked; `slot_va` = .data slot the
+            # thunk jumps through; `fn_addr` = current DLL function the
+            # slot points at (read per-call so re-binds would surface).
             f_sgl.write(json.dumps({
-                "name":    p.get("name", ""),
-                "slot_va": p.get("slot_va", ""),
-                "fn_addr": p.get("fn_addr", ""),
-                "args":    p.get("args", []),
-                "frame":   int(p.get("frame", -1)),
-                "t_ms":    int(p.get("t_ms", 0)),
-                "thread":  int(p.get("thread", 0)),
-                "retaddr": p.get("retaddr", ""),
+                "name":     p.get("name", ""),
+                "slot_va":  p.get("slot_va", ""),
+                "thunk_va": p.get("thunk_va", ""),
+                "fn_addr":  p.get("fn_addr", ""),
+                "args":     p.get("args", []),
+                "frame":    int(p.get("frame", -1)),
+                "t_ms":     int(p.get("t_ms", 0)),
+                "thread":   int(p.get("thread", 0)),
+                "retaddr":  p.get("retaddr", ""),
             }) + "\n")
             return
         if kind == "frame_tick":

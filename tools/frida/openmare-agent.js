@@ -1148,32 +1148,44 @@ function installMessagePumpCounter(emitEveryN) {
 }
 
 // ─── SGL call trace ────────────────────────────────────────────────────
-// Persistent boot-diagnostic. Hooks fn_sgl_load_dll.onLeave so that as
+// Persistent boot-diagnostic.  Hooks fn_sgl_load_dll.onLeave so that as
 // soon as the engine has populated every slot in the 180-entry sgl_*
-// function-pointer table at ADDR.sgl_table_base, we walk the table,
-// resolve each slot's runtime DLL fn pointer, and Interceptor.attach
-// onEnter to emit a one-line `sgl_call` event per invocation.
+// function-pointer table at ADDR.sgl_table_base, we walk the EXE's
+// .text for `ff 25 <slot_va>` (= `jmp [slot]`) thunks, cross-reference
+// each match against the slot-VA table, and Interceptor.attach to the
+// THUNK address (in Patrician3.exe's stable 6-byte jump stubs) — NOT
+// to the DLL function the slot resolves to.
+//
+// Rationale (2026-05-24 control-run finding): attaching to 171 DLL-
+// side fn pointers via Frida's inline trampolines corrupted the SGL
+// DLL enough that boot-init failed.  EXE-side thunks are immune to
+// that class of breakage because they're (a) 6-byte jump stubs with
+// no overlapping prologues, (b) in code we control the lifetime of
+// (Patrician3.exe), and (c) only ever invoked AFTER GetProcAddress
+// populated the slot they jmp through — so we sidestep both the
+// "short prologue" Frida rejections and the silent DLL state
+// corruption.  Bonus: this.returnAddress on a thunk hook points at
+// the ENGINE caller (not at internal DLL code), which is exactly the
+// retaddr you want for correlating against Ghidra decompiles.
 //
 // Use case (2026-05-24 task #6 dig — see PROGRESS): "retail produces
-// visible pixels, our drop-in produces an all-zero grab even though we
-// mirror the per-frame draw bracket". A sgl_call trace from retail
-// boot-to-first-frame, diffed against our drop-in's known call
-// sequence in src/main.c, makes the missing step visible. Generic
-// enough to keep: any future "what does the SGL DLL want next"
-// question routes through this same hook.
+// visible pixels, our drop-in produces an all-zero grab even though
+// we mirror the per-frame draw bracket".  A sgl_call trace from
+// retail boot-to-first-frame, diffed against our drop-in's known
+// call sequence in src/main.c, makes the missing step visible.
 //
-// Cost: 180 Interceptor.attach calls, each onEnter does ~6 hex
-// formatters + a send(). Per-frame draw calls (sgl_FillSolidRect,
-// sgl_SetConstantColor, …) can fire hundreds of times per frame once
-// the engine is past boot — so the trace early-outs once
-// g_manual_frame_counter exceeds g_sgl_trace_until_frame (init RPC
-// arg, default 30 ≈ first ~15 main-loop iterations since the engine
-// double-bumps the frame counter per loop).
+// Cost: one Memory.scanSync over the EXE module for the 6-byte
+// `ff 25 ?? ?? ?? ??` pattern, then one Interceptor.attach per
+// matched thunk (typically ≤180).  onEnter is bounded by
+// g_sgl_trace_until_frame (init RPC arg, default 30 ≈ first ~15
+// main-loop iterations since the engine double-bumps frame_counter
+// per loop) so per-frame draws don't drown the event stream.
 //
 // Message protocol:
-//   {kind:'sgl_trace_ready', installed, null_slots, until_frame}
-//   {kind:'sgl_call', name, slot_va, fn_addr, args:[hex×4], frame,
-//                     t_ms, thread, retaddr}
+//   {kind:'sgl_trace_ready', installed, thunk_slots, thunkless,
+//                            null_slots, until_frame}
+//   {kind:'sgl_call', name, slot_va, thunk_va, fn_addr,
+//                     args:[hex×4], frame, t_ms, thread, retaddr}
 let g_sgl_trace_enabled     = false;
 let g_sgl_trace_until_frame = 30;
 let g_sgl_trace_installed   = 0;
@@ -1187,86 +1199,126 @@ function installSglCallTrace() {
         },
     });
     log('sgl_trace: arming on fn_sgl_load_dll @ ' +
-        rva(ADDR.fn_sgl_load_dll) + ' onLeave; will install 180 probes ' +
-        'once the engine populates the slot table');
+        rva(ADDR.fn_sgl_load_dll) + ' onLeave; will scan EXE for `jmp ' +
+        '[slot]` thunks once the engine populates the slot table');
 }
 
 function installSglTraceProbes() {
     const tableBase = rva(ADDR.sgl_table_base);
-    let installed = 0;
+
+    // Build slotVa(as uint32) → {name, slotPtr} for the 180-entry table.
+    // Record layout (see tools/analyze/dump_sgl_table.py):
+    //   offset  0..3:  uint32 slot_va — writable .data slot for the
+    //                  resolved DLL fn pointer.  Value here is a
+    //                  Ghidra-form VA; on this binary (MSVC 6, no
+    //                  /DYNAMICBASE) the OS loads at the preferred
+    //                  base so file-time VA == runtime address.
+    //   offset  4..67: char name[64] — GetProcAddress symbol.
+    const slotMap = new Map();
     let nullSlots = 0;
     for (let i = 0; i < 180; i++) {
-        // Record layout (see tools/analyze/dump_sgl_table.py):
-        //   offset  0..3:  uint32 slot_va — writable .data slot for the
-        //                  resolved DLL fn pointer.  The value here is a
-        //                  Ghidra-form VA; on this binary (MSVC 6, no
-        //                  /DYNAMICBASE) the OS loads at the preferred
-        //                  base so the file-time VA == runtime address.
-        //   offset  4..67: char name[64] — GetProcAddress symbol.
-        const rec    = tableBase.add(i * 68);
-        const slotVa = rec.readPointer();
-        // readCString(64) in this Frida version returns all 64 bytes
-        // (with null-pad bytes mapped to U+FFFD).  Use readAnsiString
-        // which honors the embedded null terminator and gives us the
-        // clean ASCII symbol name. */
-        const name   = rec.add(4).readAnsiString(64) || ('slot_' + i);
-        let fnAddr;
+        const rec     = tableBase.add(i * 68);
+        const slotPtr = rec.readPointer();
+        const name    = rec.add(4).readAnsiString(64) || ('slot_' + i);
+        if (slotPtr.isNull()) { nullSlots++; continue; }
+        slotMap.set(slotPtr.toUInt32() >>> 0, {name: name, slotPtr: slotPtr});
+    }
+
+    // Single-pass linear scan of the EXE module for `jmp [imm32]`
+    // (ff 25 i32).  Each match's i32 target tells us which slot the
+    // thunk dispatches to; if that slot is in our SGL table, the thunk
+    // is the engine's call gate for that sgl_* and we attach there.
+    // ff 15 (call [imm32]) is possible too in principle but unused on
+    // this binary — the engine always tail-jumps via the 6-byte ff-25
+    // thunks (verified vs the decompile: FUN_004bb240/570/780/... are
+    // all 6-byte stubs).
+    //
+    // Why a hand-rolled scan instead of Memory.scanSync('ff 25 ?? ...'):
+    // Frida 17.5.1's pattern parser rejected the wildcarded form with
+    // "invalid match pattern" at runtime.  Reading the whole module as
+    // a Uint8Array and scanning in JS is ~0.5MB of work per agent boot
+    // (one-shot), so the simplicity wins.
+    const mod = Process.findModuleByName(MODULE_NAME);
+    if (!mod) {
+        err('sgl_trace.module', 'MODULE_NAME=' + MODULE_NAME + ' not loaded');
+        return;
+    }
+    let modBytes;
+    try {
+        modBytes = new Uint8Array(mod.base.readByteArray(mod.size));
+    } catch (e) {
+        err('sgl_trace.read_module', e.message);
+        return;
+    }
+
+    let installed = 0;
+    const thunkSlots = new Set();
+    for (let off = 0; off + 6 <= modBytes.length; off++) {
+        if (modBytes[off] !== 0xff || modBytes[off + 1] !== 0x25) continue;
+        const target = (modBytes[off + 2]
+                     | (modBytes[off + 3] << 8)
+                     | (modBytes[off + 4] << 16)
+                     | (modBytes[off + 5] << 24)) >>> 0;
+        const entry = slotMap.get(target);
+        if (!entry) continue;  // jmp [non-SGL-slot], skip
+        const thunkAddr = mod.base.add(off);
         try {
-            fnAddr = slotVa.readPointer();
-        } catch (e) {
-            err('sgl_trace.slot_read', i + ' ' + name + ': ' + e.message);
-            continue;
-        }
-        if (fnAddr.isNull()) {
-            nullSlots++;
-            continue;
-        }
-        try {
-            // const-scoped per-iteration captures: each onEnter sees
-            // its own name/slotVa/fnAddr.
-            const capturedName   = name;
-            const capturedSlotVa = slotVa;
-            const capturedFnAddr = fnAddr;
-            Interceptor.attach(fnAddr, {
+            const capturedName    = entry.name;
+            const capturedSlotPtr = entry.slotPtr;
+            const capturedThunkVa = thunkAddr;
+            Interceptor.attach(thunkAddr, {
                 onEnter: function (args) {
                     if (g_manual_frame_counter > g_sgl_trace_until_frame) {
                         return;
                     }
-                    // Read 4 args.  These are __cdecl: args[i] is the
-                    // i-th stack slot — meaningful only if the callee
-                    // actually takes that many args.  We dump them
-                    // unconditionally; the consumer interprets per
+                    // 4 args, __cdecl: meaningful only if callee takes
+                    // that many; emit raw hex, consumer interprets per
                     // signature.
                     let a0 = '', a1 = '', a2 = '', a3 = '';
                     try { a0 = args[0].toString(); } catch (_) {}
                     try { a1 = args[1].toString(); } catch (_) {}
                     try { a2 = args[2].toString(); } catch (_) {}
                     try { a3 = args[3].toString(); } catch (_) {}
+                    // Read the slot's current target lazily — it's
+                    // (almost always) a stable DLL fn pointer set once
+                    // by fn_sgl_load_dll, but reading per-call lets us
+                    // catch any post-init re-resolve.
+                    let fnAddr = '';
+                    try { fnAddr = capturedSlotPtr.readPointer().toString(); }
+                    catch (_) {}
                     g_sgl_trace_call_count++;
-                    send({kind:    'sgl_call',
-                          name:    capturedName,
-                          slot_va: capturedSlotVa.toString(),
-                          fn_addr: capturedFnAddr.toString(),
-                          args:    [a0, a1, a2, a3],
-                          frame:   g_manual_frame_counter,
-                          t_ms:    nowMs(),
-                          thread:  Process.getCurrentThreadId(),
-                          retaddr: this.returnAddress.toString()});
+                    send({kind:     'sgl_call',
+                          name:     capturedName,
+                          slot_va:  capturedSlotPtr.toString(),
+                          thunk_va: capturedThunkVa.toString(),
+                          fn_addr:  fnAddr,
+                          args:     [a0, a1, a2, a3],
+                          frame:    g_manual_frame_counter,
+                          t_ms:     nowMs(),
+                          thread:   Process.getCurrentThreadId(),
+                          retaddr:  this.returnAddress.toString()});
                 },
             });
             installed++;
+            thunkSlots.add(target);
+            off += 5;  // skip the rest of this 6-byte thunk
         } catch (e) {
-            err('sgl_trace.attach', name + ' @ ' + fnAddr + ': ' + e.message);
+            err('sgl_trace.attach',
+                entry.name + ' thunk @ ' + thunkAddr + ': ' + e.message);
         }
     }
     g_sgl_trace_installed = installed;
-    send({kind: 'sgl_trace_ready',
+    const thunkless = (180 - nullSlots) - thunkSlots.size;
+    send({kind:        'sgl_trace_ready',
           installed:   installed,
+          thunk_slots: thunkSlots.size,
+          thunkless:   thunkless,
           null_slots:  nullSlots,
           until_frame: g_sgl_trace_until_frame});
-    log('sgl_trace: ' + installed + '/180 probes installed (null=' +
-        nullSlots + '); tracing until manual_frame_counter > ' +
-        g_sgl_trace_until_frame);
+    log('sgl_trace: ' + installed + ' thunk(s) attached covering ' +
+        thunkSlots.size + '/180 slots (thunkless=' + thunkless +
+        ', null=' + nullSlots + '); tracing until ' +
+        'manual_frame_counter > ' + g_sgl_trace_until_frame);
 }
 
 // ─── attach ─────────────────────────────────────────────────────────────
