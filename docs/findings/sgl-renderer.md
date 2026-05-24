@@ -137,7 +137,20 @@ The main loop body (`FUN_004b8a40`, `0x004b8a40`) per iteration:
 
 1. **Pre-render**:
    - `FUN_004bb780(render_target[ix])` = `sgl_SetActiveClipper(target)`
-   - `FUN_004bb760(...)` — pre-pump prepare (TBD)
+   - `FUN_004bb760(uVar7)` = `sgl_Set2dClippingMode(uVar7)` where
+     `uVar7 = 1` in fullscreen (`DAT_006dcb94 != 0`) or `2` in
+     windowed. **Load-bearing**: skipping this causes every per-frame
+     SGL draw to be silently dropped — wrapper opens / closes scenes
+     per frame but issues zero `UpdateSurface`/`StretchRect`/
+     `DrawPrimitiveUP` between them, producing the wrapper-engaged
+     black screen. Validated 2026-05-24 by d3d9-trace side-by-side
+     (`runs/blackscreen-diag/dropin-fs-trace-v3-20s` vs
+     `dropin-fs-set2dclip-20s`). Mode 0 (default after init) seems
+     to be "rendering disabled"; modes 1/2 enable the
+     fullscreen/windowed clipping rectangle. Save+restore pattern in
+     UI code (e.g. `FUN_0040cda0`) suggests it's a stack-style
+     setting; per-frame the pre-pump call probably sets the baseline
+     and UI elements push/pop tighter clip rects via save+restore.
 2. **Message pump** — `PeekMessageA` loop; `WM_QUIT (0x12)` sets
    `DAT_006da846 = 1` and exits.
 3. **Frame limiter** — `FUN_004bd180`. Bumps `DAT_006dccec`,
@@ -145,9 +158,33 @@ The main loop body (`FUN_004b8a40`, `0x004b8a40`) per iteration:
 4. **Scene rendering** — multiple `(**(code **)(*piVar + slot))()` calls
    through scene-object vtables (slots `0x9c`, `0xa0`, `0xd4`, `0xdc`,
    `0xf4`, `0xf8`, `0x130`, `0x134`). Layout of these scene vtables is
-   TBD.
+   TBD. The drop-in skips this entirely — direct `sgl_FillSolidRect`
+   in `main_loop_body` is enough to exercise the wrapper's per-frame
+   path once `sgl_Set2dClippingMode` is set in step 1.
 5. **End of frame** — `FUN_004b8ff0(0x004b8ff0)`. This is the per-frame
    finisher; see below.
+
+### Wrapper per-frame d3d9 signature
+
+With the 2D clipping mode set, **one** wrapper-engaged frame issues
+(measured live retail @ 800×600 main menu, ~46 fps; drop-in same call
+shape @ ~14 fps because of frame_limiter overhead):
+
+  | method                | per-frame | what it does                           |
+  |-----------------------|-----------|----------------------------------------|
+  | `Clear`               | 1         | clear back buffer                      |
+  | `BeginScene`          | 1         | open frame                             |
+  | `UpdateSurface`       | 1         | upload sysmem surface → texture        |
+  | `StretchRect`         | 1         | blit texture → back buffer (or middle) |
+  | `SetTexture`          | 4         | bind texture to stage(s)               |
+  | `DrawPrimitiveUP`     | 1         | dynamic 2D quad — final composite      |
+  | `EndScene`            | 1         | close frame                            |
+  | `TestCooperativeLevel`| 2         | lost-device check                      |
+
+Notably `Present` on the device vtable is **never** called — the
+wrapper presents via a swap chain (`IDirect3DSwapChain9::Present`)
+that lives on a different vtable. EndScene is the more reliable
+"frame happened" signal in d3d9-trace.
 
 ### `FUN_004b8ff0` — end-of-frame (236 B)
 
