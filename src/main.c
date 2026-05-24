@@ -90,7 +90,7 @@ static LRESULT CALLBACK wndproc(HWND, UINT, WPARAM, LPARAM);
 static int  register_window_class(void);
 static int  create_main_window(void);
 static void parse_cmdline(LPSTR);
-static void cd_to_game_dir(void);
+static void init_game_dir(void);
 static int  acquire_singleton(void);
 static void release_singleton(void);
 static int  sgl_boot_hardware(void);
@@ -123,15 +123,15 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
         return 2;
     }
 
-    /* Auto-CD into the game directory so CWD-relative LoadLibraryA(
-     * "ddraw_dll.dll") and the eventual data-file opens Just Work no
-     * matter where the .exe is invoked from. Reads OPENMARE_GAME_DIR
-     * from the env; the nix dev shell exports it and adds it to WSLENV
-     * with the `/p` flag, so /mnt/X/... gets translated to X:\... by
-     * WSL itself when the .exe is launched. We also do client-side
-     * /mnt/X/... → X:\... translation as a fallback for runs that
-     * don't go through `nix develop`. Skipped if --no-cd or unset. */
-    if (!g_skip_cd) cd_to_game_dir();
+    /* Anchor CWD + DLL search dir to the game directory so both our
+     * explicit LoadLibraryA("ddraw_dll.dll") AND the SGL DLL's static
+     * DDRAW.dll import resolve to the game-dir files (the SGL .DLL +
+     * the DDraw→D3D9 wrapper next to it) rather than the OS ddraw.dll
+     * in system32.  See init_game_dir for the full SafeDllSearchMode
+     * rationale.  Reads OPENMARE_GAME_DIR from the env; nix develop
+     * exports it via WSLENV with /p flag for auto WSL→Win translation.
+     * Skipped if --no-cd or unset. */
+    if (!g_skip_cd) init_game_dir();
 
     log_line("OpenMare starting (hide_window=%d, max_frames=%u)",
              g_hide_window, g_max_frames);
@@ -547,10 +547,27 @@ static void translate_wsl_path(const char *src, char *out, size_t out_sz)
     }
 }
 
-/* Read OPENMARE_GAME_DIR, translate WSL → Windows, SetCurrentDirectoryA.
- * Quiet no-op if env var is unset. Logs failure but doesn't fatal —
- * caller may still be running from a path where SGL load works. */
-static void cd_to_game_dir(void)
+/* Read OPENMARE_GAME_DIR, translate WSL → Windows, then:
+ *   1. SetCurrentDirectoryA — so our explicit LoadLibraryA("ddraw_dll.dll")
+ *      resolves to the SGL DLL in the game dir.
+ *   2. SetDllDirectoryA — so the SGL DLL's *static* DDRAW.dll import
+ *      resolves to the game-dir wrapper, not system32/ddraw.dll.
+ *
+ * Why both?  SetCurrentDirectoryA changes CWD — which we use for the
+ * explicit LoadLibraryA call and for grabs/ output etc.  But Windows'
+ * SafeDllSearchMode (default since XP SP2) deliberately skips CWD when
+ * resolving a loaded DLL's static imports, so the SGL DLL's `DDRAW.dll`
+ * import goes app-dir → system32 → ... and lands on MS's ddraw.dll
+ * instead of the game-dir wrapper.  `SetDllDirectoryA(game_dir)` inserts
+ * game_dir AFTER app-dir but BEFORE system32 in the search order,
+ * fixing this.  Without it, spawning from /tmp puts our renderer on
+ * a totally different DDraw implementation than retail uses (and our
+ * draws don't show up — see PROGRESS 2026-05-24 task-#6 entry).
+ *
+ * Quiet no-op if env var is unset.  Logs failure but doesn't fatal —
+ * the caller may still be running from a path where SGL load works.
+ */
+static void init_game_dir(void)
 {
     const char *env = getenv("OPENMARE_GAME_DIR");
     if (!env || !env[0]) {
@@ -564,7 +581,13 @@ static void cd_to_game_dir(void)
                  winpath, GetLastError(), env);
         return;
     }
-    log_line("cwd → \"%s\"", winpath);
+    if (!SetDllDirectoryA(winpath)) {
+        log_line("SetDllDirectoryA(\"%s\") failed: %lu — DDraw imports may "
+                 "resolve to system32 instead of the game-dir wrapper",
+                 winpath, GetLastError());
+        /* Non-fatal — continue.  Renderer may still partially work. */
+    }
+    log_line("cwd + dll-dir → \"%s\"", winpath);
 }
 
 static void parse_cmdline(LPSTR lpCmdLine)

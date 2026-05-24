@@ -45,6 +45,7 @@ import datetime as dt
 import json
 import os
 import shutil
+import signal
 import socket
 import struct
 import subprocess
@@ -517,88 +518,125 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
     argv = [win_exe, *cfg.exe_args]
     f_log.write(f"[spawn] {argv} (cwd {win_cwd})\n")
 
-    pid = device.spawn(argv, cwd=win_cwd)
-    session = device.attach(pid)
-    script = session.create_script(AGENT_JS.read_text())
-    script.on("message", on_message)
-    script.load()
-
-    # Input trace: the agent expects a list of {frame, msg, wparam, lparam,
-    # msg_name?} records (the lossless input.jsonl recorder format, or the
-    # sparse-extract output from `input_summary.py --json --include-ups`).
-    # Either file shape works — we pull only those four fields. Entries
-    # without a numeric `msg` are skipped (covers the legacy openrecet-style
-    # `{frame, buttons}` stub, which carries no WM_* payload to replay).
-    trace_entries: list[dict[str, int | str]] = []
-    if cfg.input_trace_path and cfg.input_trace_path.exists():
-        skipped = 0
-        for raw in cfg.input_trace_path.read_text().splitlines():
-            line = raw.strip()
-            if not line or line.startswith("#"):
-                continue
-            rec = json.loads(line)
-            msg = rec.get("msg")
-            if not isinstance(msg, int) or msg <= 0:
-                skipped += 1
-                continue
-            trace_entries.append({
-                "frame":    int(rec["frame"]),
-                "msg":      int(msg),
-                "wparam":   int(rec.get("wparam", 0)) & 0xffffffff,
-                "lparam":   int(rec.get("lparam", 0)) & 0xffffffff,
-                "msg_name": str(rec.get("msg_name", "")),
-            })
-        trace_entries.sort(key=lambda r: int(r["frame"]))
-        f_log.write(f"[input] loaded {len(trace_entries)} replay entries from "
-                    f"{cfg.input_trace_path} (force_input={cfg.force_input}, "
-                    f"skipped={skipped} non-WM_* lines)\n")
-
-    t0 = time.monotonic()
-    init_cfg: dict[str, Any] = {
-        "capture_frames":    list(cfg.capture_frames),
-        "max_frames":        cfg.max_frames,
-        "input_trace":       trace_entries,
-        "force_input":       bool(cfg.force_input),
-        "force_input_async": bool(cfg.force_input_async),
-        "hide_window":       bool(cfg.hide_window),
-        "turbo":             bool(cfg.turbo),
-        "turbo_step_ms":     int(cfg.turbo_step_ms),
-        "silent_audio":      bool(cfg.silent_audio),
-        "force_windowed":    bool(cfg.force_windowed),
-        "record_input":      bool(cfg.record_input),
-    }
-    if cfg.force_resolution is not None:
-        init_cfg["force_resolution"] = [int(cfg.force_resolution[0]),
-                                        int(cfg.force_resolution[1])]
-    script.exports_sync.init(init_cfg)
-    device.resume(pid)
-
-    deadline = t0 + (cfg.duration_ms / 1000.0)
-    while not done.is_set() and time.monotonic() < deadline:
-        # Early-exit once every requested capture frame has had its trigger
-        # fired by the agent. The BMP sweep happens post-loop on the same
-        # thread — the engine writes sgl_GrabScreen synchronously inside
-        # fn_end_of_frame, so a fired trigger means the BMP is on disk
-        # before the next end_of_frame entry.
-        if (cfg.capture_frames
-                and len(screenshot_triggers) >= len(cfg.capture_frames)
-                and last_engine_frame >= cfg.max_frames):
-            f_log.write(
-                f"[done] all {len(screenshot_triggers)} triggers fired\n")
-            break
-        time.sleep(0.05)
-
-    elapsed_ms = int((time.monotonic() - t0) * 1000)
+    # Pre-declared so the finally block can refer to them even if spawn or
+    # attach throws.  device.kill(pid) is the load-bearing one — without
+    # it, an unhandled exception (or SIGTERM via `timeout`) leaves the
+    # vendor exe alive as an orphan, which then holds locks / surfaces /
+    # ports until manually killed.  Burned ~10 min of a prior session on
+    # exactly this; see PROGRESS 2026-05-24.
+    pid: int | None = None
+    session = None
+    script = None
     exit_code = 0
+    elapsed_ms = 0
 
-    try: script.unload()
-    except Exception as e: f_log.write(f"[shutdown] script unload: {e}\n")
-    try: session.detach()
-    except Exception as e: f_log.write(f"[shutdown] session detach: {e}\n")
-    try: device.kill(pid)
-    except Exception as e:
-        f_log.write(f"[shutdown] kill pid={pid}: {e}\n")
-        exit_code = 1
+    # Convert SIGTERM (and SIGINT, for symmetry) into a normal Python exit
+    # so the finally block below actually runs.  Without this, `timeout N`
+    # or `kill <pid>` against the driver leaves the vendor exe orphaned.
+    # SIGINT already raises KeyboardInterrupt by default — re-installing
+    # it keeps behavior consistent if a parent shell has masked it.
+    def _signal_exit(signum, _frame):  # noqa: ARG001
+        # 128 + signum is the conventional shell exit code for "killed
+        # by signal N". sys.exit raises SystemExit which DOES run finally.
+        sys.exit(128 + signum)
+    prev_term = signal.signal(signal.SIGTERM, _signal_exit)
+    prev_int  = signal.signal(signal.SIGINT,  _signal_exit)
+
+    try:
+        pid = device.spawn(argv, cwd=win_cwd)
+        session = device.attach(pid)
+        script = session.create_script(AGENT_JS.read_text())
+        script.on("message", on_message)
+        script.load()
+
+        # Input trace: the agent expects a list of {frame, msg, wparam, lparam,
+        # msg_name?} records (the lossless input.jsonl recorder format, or the
+        # sparse-extract output from `input_summary.py --json --include-ups`).
+        # Either file shape works — we pull only those four fields. Entries
+        # without a numeric `msg` are skipped (covers the legacy openrecet-style
+        # `{frame, buttons}` stub, which carries no WM_* payload to replay).
+        trace_entries: list[dict[str, int | str]] = []
+        if cfg.input_trace_path and cfg.input_trace_path.exists():
+            skipped = 0
+            for raw in cfg.input_trace_path.read_text().splitlines():
+                line = raw.strip()
+                if not line or line.startswith("#"):
+                    continue
+                rec = json.loads(line)
+                msg = rec.get("msg")
+                if not isinstance(msg, int) or msg <= 0:
+                    skipped += 1
+                    continue
+                trace_entries.append({
+                    "frame":    int(rec["frame"]),
+                    "msg":      int(msg),
+                    "wparam":   int(rec.get("wparam", 0)) & 0xffffffff,
+                    "lparam":   int(rec.get("lparam", 0)) & 0xffffffff,
+                    "msg_name": str(rec.get("msg_name", "")),
+                })
+            trace_entries.sort(key=lambda r: int(r["frame"]))
+            f_log.write(f"[input] loaded {len(trace_entries)} replay entries from "
+                        f"{cfg.input_trace_path} (force_input={cfg.force_input}, "
+                        f"skipped={skipped} non-WM_* lines)\n")
+
+        t0 = time.monotonic()
+        init_cfg: dict[str, Any] = {
+            "capture_frames":    list(cfg.capture_frames),
+            "max_frames":        cfg.max_frames,
+            "input_trace":       trace_entries,
+            "force_input":       bool(cfg.force_input),
+            "force_input_async": bool(cfg.force_input_async),
+            "hide_window":       bool(cfg.hide_window),
+            "turbo":             bool(cfg.turbo),
+            "turbo_step_ms":     int(cfg.turbo_step_ms),
+            "silent_audio":      bool(cfg.silent_audio),
+            "force_windowed":    bool(cfg.force_windowed),
+            "record_input":      bool(cfg.record_input),
+        }
+        if cfg.force_resolution is not None:
+            init_cfg["force_resolution"] = [int(cfg.force_resolution[0]),
+                                            int(cfg.force_resolution[1])]
+        script.exports_sync.init(init_cfg)
+        device.resume(pid)
+
+        deadline = t0 + (cfg.duration_ms / 1000.0)
+        while not done.is_set() and time.monotonic() < deadline:
+            # Early-exit once every requested capture frame has had its trigger
+            # fired by the agent. The BMP sweep happens post-loop on the same
+            # thread — the engine writes sgl_GrabScreen synchronously inside
+            # fn_end_of_frame, so a fired trigger means the BMP is on disk
+            # before the next end_of_frame entry.
+            if (cfg.capture_frames
+                    and len(screenshot_triggers) >= len(cfg.capture_frames)
+                    and last_engine_frame >= cfg.max_frames):
+                f_log.write(
+                    f"[done] all {len(screenshot_triggers)} triggers fired\n")
+                break
+            time.sleep(0.05)
+
+        elapsed_ms = int((time.monotonic() - t0) * 1000)
+    finally:
+        # Cleanup always runs — on normal exit, on exception, or on
+        # SIGTERM via the signal_exit handler above.  Each step is
+        # individually try/except'd so one failure doesn't skip the rest;
+        # in particular device.kill MUST run if pid was assigned.
+        if script is not None:
+            try: script.unload()
+            except Exception as e: f_log.write(f"[shutdown] script unload: {e}\n")
+        if session is not None:
+            try: session.detach()
+            except Exception as e: f_log.write(f"[shutdown] session detach: {e}\n")
+        if pid is not None:
+            try: device.kill(pid)
+            except Exception as e:
+                f_log.write(f"[shutdown] kill pid={pid}: {e}\n")
+                exit_code = 1
+
+        # Restore the original signal handlers so a long-running parent
+        # process (scenario-test.py driving N captures, etc) doesn't
+        # inherit our handler.
+        signal.signal(signal.SIGTERM, prev_term)
+        signal.signal(signal.SIGINT,  prev_int)
 
     f_log.write(f"[input] recorded {input_event_count} WM_* events to "
                 f"{input_jsonl.name}\n")
