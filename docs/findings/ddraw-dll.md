@@ -278,19 +278,81 @@ branches** keyed on `source->flag_4` (= base class `+0x04`):
   `flag_4 == 1` (primary) gets the SAME software path (else branch).
 
 **Open: what populates back_buffer's `+0x48` (renderer interface)?**
-Without it, both branches fail.  Search candidates:
-- `back_buffer::vtable[3]` (`FUN_05003740`) reads `this+0x48` and
-  calls its `vtable[64]` — likely the "begin" path used by
-  `sgl_Begin3D`/`Begin2D` to lock the surface for writes.
-- `back_buffer::vtable[18]` (`FUN_05003810`) takes 7 args (probably
-  a parameterized blit) and reads `this+0x48` similarly.
-- back_buffer ctor (`FUN_05016630`) and parent ctor (`FUN_05021240`)
-  don't touch +0x48.  Some external init must wire it.
+Without it, both branches fail.
 
-That external init is most likely a method on the "renderer
-interface" or set by `sgl_screen::activate` after `back_buffer` is
-allocated (the line we haven't traced yet).  Next session: find the
-`+0x48` writer.
+### Static-analysis sweep (2026-05-24, post-Blt_RC trace) — NEGATIVE
+
+Exhaustive grep of the SGL DLL decompile for non-zero writes to
+either `(this + 0x48)` or `param_1[0x12]` (= the same byte offset
+when `param_1` is an `int*`).  Filtered out `= 0`, local-array
+inits, float writes, and unrelated CreateThread plumbing.  The four
+candidates that survive:
+
+| line  | function                | what it actually writes                              |
+|-------|-------------------------|-------------------------------------------------------|
+| 10185 | FUN_0500fe50 (state save) | `puVar7[0x12] = DAT_0506e8a4` — into a 0x100-byte snapshot buffer, not a surface |
+| 11012 | FUN_05011220 (descriptor copy) | copies `+0x18` to `+0x48` of a different class (texture / unrelated) |
+| 26832 | sgl_screen::activate (FUN_05024cb0) | `screen->+0x48 = DAT_050889ac` — the SCREEN surface, not back_buffer |
+| 35741 | FUN_05030be4 (CreateThread wrapper) | thread-param array slot, unrelated     |
+
+So the SGL DLL **never writes back_buffer's +0x48 anywhere**. The
+field is left at the explicit `0` that `FUN_05003630` (parent ctor)
+sets at line 1802.  Confirmed by:
+
+- back_buffer's vtable (PTR_FUN_05050d70) inspected slot-by-slot via
+  r2 `pxq 0x100 @ 0x05050d70`. No slot's body writes `+0x48`
+  (slots that *read* `+0x48`: 1=Acquire, 3=Begin, 4=End, 18=ParamBlit,
+  19=Blt_RC; slots 47/48/49/50 are 1-byte `return 1` / `return 0`
+  stubs, not initializers).  Slot 47 is the `vtable[0xbc]` call from
+  `sgl_screen::activate` at line 26837 — a "back_buffer ready?" probe
+  that just returns 1, NOT a deferred initializer.
+- SGL DLL imports from `DDRAW.dll` are only `DirectDrawCreate` and
+  `DirectDrawEnumerateA` — no private "register surface with renderer"
+  callback the wrapper could use to inject the pointer back.  The
+  wrapper sees SGL as a plain DDraw client.
+- The Ascaron wrapper (`vendor/original/ddraw.dll`) does not import
+  d3d9.dll statically and exports only standard DDraw API surface,
+  so it has no static channel to write into SGL's internal structs
+  even if it wanted to.
+
+### Vtable-shape evidence — `+0x48` IS an IDirectDrawSurface7*
+
+The vtable slots that read back_buffer+0x48 (numbered) match
+DirectDrawSurface7's well-known vtable exactly:
+
+| reader                 | reads `+0x48`->vtable[N] | DX7 IDirectDrawSurface7 method |
+|------------------------|--------------------------|---------------------------------|
+| FUN_05003660 (lock)    | slot 25 (offset 0x64)    | **Lock**                        |
+| FUN_050036d0 (unlock)  | slot 32 (offset 0x80)    | **Unlock**                      |
+| FUN_05003740 (Begin)   | slot 25 (offset 0x64)    | Lock (used again for begin path) |
+| FUN_050037e0 (End)     | slot 32 (offset 0x80)    | Unlock                          |
+| FUN_05003c50 (Blt_RC, hw) | slot 5 (offset 0x14)  | **Blt**                         |
+
+So back_buffer's `+0x48` is unambiguously an `IDirectDrawSurface7*`
+— likely the wrapper-side back-buffer surface stored at
+`DAT_050889b0` after `FUN_05025340` calls
+`primary->GetAttachedSurface(... &DAT_050889b0)`.
+
+### Next: dynamic verification via Frida
+
+Static analysis is exhausted.  Hook added to
+`tools/frida/openmare-agent.js`: on `sgl_InitScreen` onLeave, dump
+`screen` (DAT_05080b3c) → `back_buffer` (screen+0x6c) → `+0x48` and
+`+0x04` (flag_4), plus the four wrapper-surface globals
+(DAT_050889ac/b0/b4/b8).  Separately, also hooks
+`back_buffer::Blt_RC` entry (RVA 0x3c50) and dumps `this+0x48`
++ source's `+0x48` per call (rate-limited to 5 hits).
+
+Run both retail and drop-in with `--enable-sgl-init-trace`, diff
+the emitted `sgl_init_call` events with method `=sgl_InitScreen_ret`
+and `back_buffer_Blt_RC`.  If `back_buffer +0x48` is non-NULL in
+retail and NULL in drop-in, the value identifies the missing
+plumbing — most likely a wrapper-side write triggered by some DDraw
+call retail makes (Lock? AddAttachedSurface?) and the drop-in
+doesn't.  If it's NULL in BOTH, the entire hypothesis is wrong and
+the composite path must work some other way (e.g. retail's Blt_RC
+isn't actually the present path; the wrapper's auto-StretchRect is
+fed from a different surface).
 
 `SwapBuffer(2)` then presents whatever the wrapper DDRAW has at its
 backbuffer slot.  If back_buffer's +0x48 is null and the lock fails

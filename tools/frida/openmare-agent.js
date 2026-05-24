@@ -2018,14 +2018,138 @@ function installSglInitTrace() {
                     try {
                         whVal = '0x' + this.widthHptr.readU32().toString(16);
                     } catch (_) {}
+
+                    // Probe the back_buffer +0x48 renderer-interface
+                    // slot. Static analysis of ddraw_Dll.dll
+                    // (docs/findings/ddraw-dll.md, 2026-05-24 entry)
+                    // showed NO SGL-side writer to this field, yet the
+                    // software Blt_RC path requires it non-NULL. Goal of
+                    // this probe is to confirm whether retail somehow
+                    // ends up with it set after sgl_InitScreen — and if
+                    // so, identify the call that does so by diffing
+                    // against the drop-in.
+                    //
+                    // Layout (all SGL-DLL relative VAs, base 0x05000000):
+                    //   DAT_05080b3c → screen* (set by screen::activate)
+                    //   screen+0x6c  → back_buffer*
+                    //   back_buffer+0x48 → renderer interface (IDirectDrawSurface7-shape)
+                    //   back_buffer+0x04 → flag_4 (1=primary, 3=secondary, 4=screen/back_buffer)
+                    //   DAT_050889ac → IDirectDrawSurface7 primary (set by FUN_05025270/340)
+                    //   DAT_050889b0 → IDirectDrawSurface7 back buffer (sibling)
+                    //   DAT_050889b4 → IDirectDrawSurface7 z-buffer (optional)
+                    //   DAT_050889b8 → IDirectDrawSurface7 back-or-primary alias
+                    const SGL_SCREEN_PTR_RVA   = 0x80b3c;
+                    const SGL_DDS_PRIMARY_RVA  = 0x889ac;
+                    const SGL_DDS_BACKBUF_RVA  = 0x889b0;
+                    const SGL_DDS_ZBUF_RVA     = 0x889b4;
+                    const SGL_DDS_ALIAS_RVA    = 0x889b8;
+                    const probe = {};
+                    try {
+                        const sglMod = Process.findModuleByName(SGL_DLL_NAME);
+                        if (sglMod) {
+                            probe.sgl_base = sglMod.base.toString();
+                            const rd = function (rva) {
+                                try { return sglMod.base.add(rva).readPointer().toString(); }
+                                catch (_) { return '(unreadable)'; }
+                            };
+                            const screen = sglMod.base.add(SGL_SCREEN_PTR_RVA).readPointer();
+                            probe.dds_primary  = rd(SGL_DDS_PRIMARY_RVA);
+                            probe.dds_backbuf  = rd(SGL_DDS_BACKBUF_RVA);
+                            probe.dds_zbuf     = rd(SGL_DDS_ZBUF_RVA);
+                            probe.dds_alias    = rd(SGL_DDS_ALIAS_RVA);
+                            probe.screen       = screen.toString();
+                            if (!screen.isNull()) {
+                                try {
+                                    const bb = screen.add(0x6c).readPointer();
+                                    probe.back_buffer = bb.toString();
+                                    if (!bb.isNull()) {
+                                        try { probe.bb_flag_4 = '0x' + bb.add(0x04).readU32().toString(16); }
+                                        catch (_) { probe.bb_flag_4 = '(unreadable)'; }
+                                        try { probe.bb_plus_18 = bb.add(0x18).readPointer().toString(); }
+                                        catch (_) { probe.bb_plus_18 = '(unreadable)'; }
+                                        try { probe.bb_plus_48 = bb.add(0x48).readPointer().toString(); }
+                                        catch (_) { probe.bb_plus_48 = '(unreadable)'; }
+                                    }
+                                } catch (_) {}
+                                // Also dump screen's own +0x48 (expected
+                                // == dds_primary per screen::activate at
+                                // ddraw_Dll.dll+0x24f78 area).
+                                try { probe.screen_plus_48 = screen.add(0x48).readPointer().toString(); }
+                                catch (_) { probe.screen_plus_48 = '(unreadable)'; }
+                                try { probe.screen_flag_4  = '0x' + screen.add(0x04).readU32().toString(16); }
+                                catch (_) { probe.screen_flag_4 = '(unreadable)'; }
+                            }
+                        } else {
+                            probe.sgl_base = '(module not found)';
+                        }
+                    } catch (e) {
+                        probe.error = e.message;
+                    }
+
                     send({kind:           'sgl_init_call',
                           method:         'sgl_InitScreen_ret',
                           retval:         retval.toString(),
                           width_height:   whVal,
+                          back_buffer_probe: probe,
                           t_ms:           nowMs(),
                           thread:         Process.getCurrentThreadId()});
                 },
             });
+        }
+
+        // back_buffer::Blt_RC (RVA 0x3c50, slot 19 of vtable
+        // PTR_FUN_05050d70) — the actual composite call. On entry,
+        // dump this+0x48 (dest's renderer interface) and the active-
+        // source surface's +0x48 (DAT_0506e980 → +0x48). Both must
+        // be non-NULL for the software/hardware blit to write
+        // anything; if either is NULL the call silently no-ops, which
+        // matches the all-zero sgl_GrabScreen output we see in the
+        // drop-in. Logs once per call so a 1-frame run is enough to
+        // capture the post-init values.
+        const BB_BLT_RC_RVA   = 0x3c50;
+        const SGL_ACTIVE_SRC_RVA = 0x6e980;  // DAT_0506e980
+        const BB_BLT_RC_ADDR = sgl.base.add(BB_BLT_RC_RVA);
+        const BB_BLT_RC_MAX_LOGS = 5;
+        let bb_blt_rc_log_count = 0;
+        try {
+            Interceptor.attach(BB_BLT_RC_ADDR, {
+                onEnter: function (args) {
+                    if (bb_blt_rc_log_count >= BB_BLT_RC_MAX_LOGS) return;
+                    bb_blt_rc_log_count += 1;
+                    // back_buffer::Blt_RC is __fastcall — `this` arrives
+                    // in ECX, which Frida exposes as args[0] for
+                    // thiscall-style functions only if declared. For a
+                    // raw __fastcall hooked at the function entry, ECX
+                    // is in this.context.ecx. (One-arg fastcall: ECX = arg)
+                    let thisPtr;
+                    try { thisPtr = this.context.ecx; }
+                    catch (_) { thisPtr = args[0]; }
+                    const out = { thisPtr: thisPtr.toString() };
+                    try { out.this_flag_4 = '0x' + thisPtr.add(0x04).readU32().toString(16); }
+                    catch (_) { out.this_flag_4 = '(unreadable)'; }
+                    try { out.this_plus_48 = thisPtr.add(0x48).readPointer().toString(); }
+                    catch (_) { out.this_plus_48 = '(unreadable)'; }
+                    try {
+                        const src = sgl.base.add(SGL_ACTIVE_SRC_RVA).readPointer();
+                        out.src = src.toString();
+                        if (!src.isNull()) {
+                            try { out.src_flag_4  = '0x' + src.add(0x04).readU32().toString(16); }
+                            catch (_) { out.src_flag_4 = '(unreadable)'; }
+                            try { out.src_plus_48 = src.add(0x48).readPointer().toString(); }
+                            catch (_) { out.src_plus_48 = '(unreadable)'; }
+                        }
+                    } catch (e) { out.src_err = e.message; }
+                    send({kind:      'sgl_init_call',
+                          method:    'back_buffer_Blt_RC',
+                          probe:     out,
+                          retaddr:   this.returnAddress.toString(),
+                          t_ms:      nowMs(),
+                          thread:    Process.getCurrentThreadId()});
+                },
+            });
+        } catch (e) {
+            err('sgl_init_trace.bb_blt_rc',
+                BB_BLT_RC_ADDR + ': ' + e.message);
         }
 
         // sgl_GetRectClipper() → returns the "render target" pointer

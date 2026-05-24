@@ -7,6 +7,94 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-05-24 — back_buffer +0x48 confirmed unwritten by SGL DLL; Frida probe armed
+
+Continuation of the previous session's gate-hunt.  Last commit
+(`8b19353`) ended at "back_buffer +0x48 = next gate" — slot reads
+exist all over (Lock, Unlock, Blt_RC, Begin, End) but no writer in
+the SGL DLL decomp.  This session closed that loop statically.
+
+### Static sweep confirms zero writers in the DLL
+
+Exhaustive grep across all 75 868 lines of `docs/decompiled-sgl/
+all.c` for `(this + 0x48) = X` / `param_1[0x12] = X` patterns, both
+in C-style pointer-arithmetic form and the unaff-register pseudonym
+form Ghidra emits when `this` lives in EBP/ESI.  Four hits survive
+filtering, three written up in `docs/findings/ddraw-dll.md`'s new
+"Static-analysis sweep" subsection:
+
+- `screen->+0x48 = DAT_050889ac` at line 26832 inside
+  `sgl_screen::activate` — sets the SCREEN's renderer interface to
+  the IDirectDrawSurface7 primary, but **does NOT propagate to
+  screen->back_buffer (screen+0x6c) or its +0x48**.
+- A state-snapshot helper writing `puVar7[0x12] = DAT_0506e8a4` —
+  into a 0x100-byte buffer, not a surface.
+- An unrelated texture descriptor copy.
+- A CreateThread wrapper writing `lpParameter[0x12] = param_3`.
+
+No writer touches a back_buffer-class instance.  Also verified that
+back_buffer's vtable (PTR_FUN_05050d70 — dumped via `r2 pxq 0x100
+@ 0x05050d70`) has no slot whose body initialises `+0x48`; the
+`vtable[47]` call inside `sgl_screen::activate` (line 26837) that
+might have plausibly been a deferred init turns out to be
+`FUN_05016680`, a 6-byte `return 1` probe.
+
+### Vtable shape identifies +0x48 as IDirectDrawSurface7*
+
+The four readers of `back_buffer + 0x48` resolve to vtable slots
+5 / 25 / 32, which are exactly DX7 `IDirectDrawSurface7::Blt` /
+`::Lock` / `::Unlock`.  No ambiguity left on what the field *is*;
+only on where it gets set.
+
+### Wrapper-side cannot be the writer
+
+Confirmed:
+- `vendor/original/ddraw_Dll.dll` imports only `DirectDrawCreate`
+  and `DirectDrawEnumerateA` from `DDRAW.dll`.  No private callback
+  the wrapper could use to write back into SGL's struct.
+- `vendor/original/ddraw.dll` (the Ascaron wrapper, 1.5 MB, base
+  0x18000000) imports no d3d9 statically and exports only the
+  standard DDraw API surface.  It sees SGL as a plain DDraw client.
+
+So whoever sets `back_buffer + 0x48` either lives in
+`Patrician3.exe` itself (very unusual — would require knowing SGL's
+private struct layout) or the field genuinely stays NULL in retail
+too and the composite path works differently than the doc currently
+describes.
+
+### Frida probe armed — `tools/frida/openmare-agent.js`
+
+Extended the existing `installSglInitTrace` block (gated by
+`--enable-sgl-init-trace`) with two new probes:
+
+1. `sgl_InitScreen` onLeave now dumps a `back_buffer_probe` payload
+   reading `DAT_05080b3c` → `screen + 0x6c` → `+0x48` and `+0x04`
+   (flag_4), plus the four wrapper-surface globals at
+   `DAT_050889ac/b0/b4/b8`.  All values arrive as hex pointer
+   strings in the `sgl_init_call` message.
+
+2. `back_buffer::Blt_RC` (RVA 0x3c50) entry hook, rate-limited to
+   5 hits, that dumps `this+0x48` (dest) and `DAT_0506e980 + 0x48`
+   (active source).  This catches the runtime values at exactly
+   the call site that needs them non-NULL.
+
+Run plan when next at the harness: capture retail and drop-in
+side-by-side with the trace enabled, diff the JSON for these two
+event types.  Three possible outcomes:
+
+- Retail non-NULL, drop-in NULL → the value type/origin tells us
+  which DDraw call retail makes that ours doesn't; mirror it.
+- Both NULL → the doc's composite-path hypothesis is wrong;
+  Blt_RC is silently no-op for everyone, and the wrapper's
+  observable per-frame StretchRect feeds from a *different*
+  surface.  Look there instead.
+- Both non-NULL → our drop-in DOES have it set, so the black
+  screen has another root cause and we go back to the d3d9 trace.
+
+No `src/` logic changed this session; pure analysis + tooling.
+
+---
+
 ## 2026-05-24 — Black-screen hypotheses falsified; scope shift to RE ddraw_Dll.dll
 
 Short session, no commits to src/ logic.  Three diagnostic A/Bs in a
