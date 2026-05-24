@@ -409,6 +409,12 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             f_log.write(f"[pump] {p.get('api')} count={p.get('count')} "
                         f"t_ms={p.get('t_ms')} frame={p.get('frame')}\n")
             return
+        if kind == "odbg":
+            # Target-side log_line() goes through OutputDebugStringA
+            # (stderr is dropped under Frida spawn). Forward verbatim
+            # so the drop-in's own logs land in agent.log.
+            f_log.write(f"[odbg] t_ms={p.get('t_ms')} {p.get('msg')}\n")
+            return
         if kind == "frame":
             # Reserved for the eventual DDraw-hook BGRA-payload path.
             # Current screenshot mechanism is the engine's built-in
@@ -987,6 +993,11 @@ def main(argv: list[str] | None = None) -> int:
                     metavar="N", help="stop emitting ddraw_call events once "
                          "the engine's manual frame counter exceeds N "
                          "(default 30)")
+    ap.add_argument("--exe-args", nargs=argparse.REMAINDER, default=None,
+                    help="override default exe argv (retail: ['/nointro']). "
+                         "Pass everything after this flag verbatim to the "
+                         "spawned EXE. Use for drop-in flags like "
+                         "'--exe-args --fullscreen --frames 10000'")
     ap.add_argument("--sgl-init-trace", action="store_true",
                     help="hook ddraw_Dll.dll!sgl_InitHardware entry+exit "
                          "and fcn.05002eb0 (DirectDrawEnumerate probe). "
@@ -1034,6 +1045,8 @@ def main(argv: list[str] | None = None) -> int:
         sgl_init_trace=args.sgl_init_trace,
         force_resolution=fr_tuple,
     )
+    if args.exe_args is not None:
+        cfg.exe_args = list(args.exe_args)
     args.run_dir.mkdir(parents=True, exist_ok=True)
     result = _run_capture_impl(cfg, args.run_dir)
     print(json.dumps({

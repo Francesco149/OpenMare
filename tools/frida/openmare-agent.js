@@ -482,6 +482,36 @@ function installMessageBoxRedirectHook() {
     }
 }
 
+function installOutputDebugStringCapture() {
+    const k32 = Process.findModuleByName('kernel32.dll');
+    if (!k32) {
+        err('installOutputDebugStringCapture', 'kernel32.dll not loaded');
+        return;
+    }
+    const arm = function (name, isWide) {
+        const exp = k32.findExportByName(name);
+        if (!exp) return;
+        Interceptor.attach(exp, {
+            onEnter: function (args) {
+                let s = null;
+                try {
+                    s = isWide ? args[0].readUtf16String()
+                               : args[0].readAnsiString();
+                } catch (_) {}
+                if (s && s.length > 0) {
+                    // Trim trailing newlines for nicer log lines.
+                    s = s.replace(/[\r\n]+$/, '');
+                    send({kind: 'odbg', api: name, msg: s,
+                          t_ms: nowMs(), thread: Process.getCurrentThreadId()});
+                }
+            },
+        });
+    };
+    arm('OutputDebugStringA', false);
+    arm('OutputDebugStringW', true);
+    log('odbg: OutputDebugString{A,W} capture installed');
+}
+
 // ─── frame counter — read engine's own var_frame_counter ──────────────
 // Once turbo is on, our `g_manual_frame_counter` (pump-driven) and the
 // engine's own counter at var_frame_counter both advance together. We
@@ -799,8 +829,10 @@ function installForceWindowedHooks() {
                 },
             });
         };
-        arm('LoadLibraryA', false);
-        arm('LoadLibraryW', true);
+        arm('LoadLibraryA',   false);
+        arm('LoadLibraryW',   true);
+        arm('LoadLibraryExA', false);
+        arm('LoadLibraryExW', true);
         log('force_windowed[L2]: d3d9.dll not loaded yet; armed LoadLibrary* watch');
     }
 }
@@ -1517,69 +1549,144 @@ function installD3D9PresentTrace() {
         if (devicePtr.isNull()) return;
         try {
             const vtable = devicePtr.readPointer();
-            // IDirect3DDevice9: Present slot 17 (offset 0x44),
-            //                   EndScene slot 42 (offset 0xA8).
-            const presentAddr  = vtable.add(0x44).readPointer();
-            const endSceneAddr = vtable.add(0xA8).readPointer();
-            const okP = attachDeviceMethod(presentAddr,  'Present');
-            const okE = attachDeviceMethod(endSceneAddr, 'EndScene');
+            // IDirect3DDevice9 vtable slots (offset = slot * 4):
+            //   3   TestCooperativeLevel       (0x0c) — lost-device check
+            //   16  Reset                      (0x40) — device recover
+            //   17  Present                    (0x44) — per-frame flip
+            //   41  BeginScene                 (0xa4) — per-frame open
+            //   42  EndScene                   (0xa8) — per-frame close
+            //   43  Clear                      (0xac) — per-frame clear
+            //   81  DrawPrimitive              (0x144) — draw
+            //   82  DrawIndexedPrimitive       (0x148) — draw
+            const TARGETS = [
+                [0x0c,  'TestCooperativeLevel'],
+                [0x40,  'Reset'],
+                [0x44,  'Present'],
+                [0x78,  'UpdateSurface'],
+                [0x88,  'StretchRect'],
+                [0x8c,  'ColorFill'],
+                [0xa4,  'BeginScene'],
+                [0xa8,  'EndScene'],
+                [0xac,  'Clear'],
+                [0x104, 'SetTexture'],
+                [0x144, 'DrawPrimitive'],
+                [0x148, 'DrawIndexedPrimitive'],
+                [0x14c, 'DrawPrimitiveUP'],
+                [0x150, 'DrawIndexedPrimitiveUP'],
+            ];
+            const addrs = {};
+            let attached = 0;
+            for (const [off, name] of TARGETS) {
+                const addr = vtable.add(off).readPointer();
+                addrs[name] = addr.toString();
+                if (attachDeviceMethod(addr, name)) attached++;
+            }
             g_d3d9_device_patched = true;
             send({kind:           'd3d9_trace_ready',
-                  present_addr:   presentAddr.toString(),
-                  endscene_addr:  endSceneAddr.toString(),
+                  present_addr:   addrs['Present'],
+                  endscene_addr:  addrs['EndScene'],
+                  addrs:          addrs,
                   mode:           'patched',
-                  attached:       (okP ? 1 : 0) + (okE ? 1 : 0),
+                  attached:       attached,
                   until_frame:    g_d3d9_trace_until_frame});
-            log('d3d9_trace: device vtable patched — Present @ ' +
-                presentAddr + ', EndScene @ ' + endSceneAddr +
-                ' (until_frame=' + g_d3d9_trace_until_frame + ')');
+            log('d3d9_trace: device vtable patched — ' + attached +
+                '/' + TARGETS.length + ' methods (EndScene @ ' +
+                addrs['EndScene'] + ', Present @ ' + addrs['Present'] +
+                ', until_frame=' + g_d3d9_trace_until_frame + ')');
         } catch (e) {
             err('d3d9_trace.patchDeviceVtable', e.message);
         }
     }
 
+    function attachCreateDeviceAt(createDevice) {
+        Interceptor.attach(createDevice, {
+            onEnter: function (args) {
+                // Stash ppReturnedDeviceInterface for onLeave.
+                this.ppDevice = args[6];
+            },
+            onLeave: function (_ret) {
+                if (g_d3d9_device_patched) return;
+                if (!this.ppDevice || this.ppDevice.isNull()) return;
+                try {
+                    const devicePtr = this.ppDevice.readPointer();
+                    patchDeviceVtable(devicePtr);
+                } catch (e) {
+                    err('d3d9_trace.CreateDevice.onLeave', e.message);
+                }
+            },
+        });
+        log('d3d9_trace: IDirect3D9::CreateDevice attached @ ' +
+            createDevice + ' (waiting for first call)');
+    }
+
     function armCreateDeviceWatch() {
-        const d3d9 = Process.findModuleByName('d3d9.dll');
-        if (!d3d9) return false;
+        // The wrapper loads d3d9.dll via a path that bypasses our
+        // kernel32 LoadLibrary watch (delay-load helper / COM /
+        // LdrLoadDll). Force-load d3d9.dll ourselves so we can resolve
+        // Direct3DCreate9 + the IDirect3D9 vtable directly.
+        let d3d9 = Process.findModuleByName('d3d9.dll');
+        if (!d3d9) {
+            try { d3d9 = Module.load('d3d9.dll'); }
+            catch (_) { return false; }
+        }
         const dc9 = d3d9.findExportByName('Direct3DCreate9');
         if (!dc9) {
             err('d3d9_trace.armCreateDeviceWatch',
                 'd3d9!Direct3DCreate9 not exported');
             return true;
         }
-        let hookedCreateDevice = false;
-        Interceptor.attach(dc9, {
-            onLeave: function (retval) {
-                if (hookedCreateDevice) return;
-                if (retval.isNull()) return;
+
+        // Self-create an IDirect3D9 to read the (process-global) vtable
+        // and patch CreateDevice directly. Wrapper's later IDirect3D9
+        // instance shares the same vtable, so its CreateDevice call
+        // hits our hook even if we miss the wrapper's Direct3DCreate9
+        // (which happens with the wrapper's bypass loader).
+        let cdAttached = false;
+        try {
+            const dc9Fn = new NativeFunction(
+                dc9, 'pointer', ['uint32'], 'stdcall');
+            const iface = dc9Fn(32); // D3D_SDK_VERSION = 32
+            if (!iface.isNull()) {
+                const vtable = iface.readPointer();
+                const createDevice = vtable.add(0x40).readPointer();
+                attachCreateDeviceAt(createDevice);
+                cdAttached = true;
+                // Release our reference (IUnknown::Release is slot 2,
+                // offset 8). stdcall, takes `this`, returns the new
+                // refcount.
                 try {
-                    const iface  = retval;
-                    const vtable = iface.readPointer();
-                    const createDevice = vtable.add(0x40).readPointer();
-                    Interceptor.attach(createDevice, {
-                        onEnter: function (args) {
-                            // Stash ppReturnedDeviceInterface for onLeave.
-                            this.ppDevice = args[6];
-                        },
-                        onLeave: function (_ret) {
-                            if (g_d3d9_device_patched) return;
-                            if (!this.ppDevice || this.ppDevice.isNull()) return;
-                            try {
-                                const devicePtr = this.ppDevice.readPointer();
-                                patchDeviceVtable(devicePtr);
-                            } catch (e) {
-                                err('d3d9_trace.CreateDevice.onLeave', e.message);
-                            }
-                        },
-                    });
-                    hookedCreateDevice = true;
-                    log('d3d9_trace: IDirect3D9::CreateDevice attached @ ' +
-                        createDevice + ' (waiting for first call)');
-                } catch (e) {
-                    err('d3d9_trace.dc9.onLeave', e.message);
-                }
-            },
-        });
+                    const releaseAddr = vtable.add(8).readPointer();
+                    const release = new NativeFunction(
+                        releaseAddr, 'uint32', ['pointer'], 'stdcall');
+                    release(iface);
+                } catch (_) {}
+            } else {
+                err('d3d9_trace.armCreateDeviceWatch',
+                    'Direct3DCreate9 self-call returned NULL');
+            }
+        } catch (e) {
+            err('d3d9_trace.armCreateDeviceWatch', e.message);
+        }
+
+        // Fallback: if the self-call path failed, fall back to watching
+        // the wrapper's own Direct3DCreate9 onLeave (the original
+        // approach — works on retail where d3d9.dll is statically
+        // loaded, fragile against bypass loaders).
+        if (!cdAttached) {
+            let hookedFallback = false;
+            Interceptor.attach(dc9, {
+                onLeave: function (retval) {
+                    if (hookedFallback) return;
+                    if (retval.isNull()) return;
+                    try {
+                        const vtable = retval.readPointer();
+                        const cd = vtable.add(0x40).readPointer();
+                        attachCreateDeviceAt(cd);
+                        hookedFallback = true;
+                    } catch (_) {}
+                },
+            });
+        }
         log('d3d9_trace: Direct3DCreate9 hook armed @ ' + dc9);
         return true;
     }
@@ -1608,8 +1715,10 @@ function installD3D9PresentTrace() {
                 },
             });
         };
-        arm('LoadLibraryA', false);
-        arm('LoadLibraryW', true);
+        arm('LoadLibraryA',   false);
+        arm('LoadLibraryW',   true);
+        arm('LoadLibraryExA', false);
+        arm('LoadLibraryExW', true);
         send({kind:        'd3d9_trace_ready',
               mode:        'pending',
               until_frame: g_d3d9_trace_until_frame});
@@ -2077,6 +2186,13 @@ rpc.exports = {
         // for the workflow rationale (mirrors src/dev_hooks.c).
         try { installMessageBoxRedirectHook(); }
         catch (e) { err('installMessageBoxRedirectHook', e.message); }
+
+        // Forward the target's OutputDebugString* writes into the
+        // harness log. Drop-in's log_line() goes through OutputDebugStringA
+        // (stderr is dropped when spawned via Frida), so without this we
+        // can't see what the drop-in itself reports.
+        try { installOutputDebugStringCapture(); }
+        catch (e) { err('installOutputDebugStringCapture', e.message); }
 
         // Hide-path interceptors are always installed; each one
         // early-outs on !g_hide_window. Keeping them resident even
