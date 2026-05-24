@@ -1784,6 +1784,87 @@ function installSglInitTrace() {
             },
         });
 
+        // sgl_InitScreen(HWND hwnd, int windowed, uint32_t flags,
+        //                int *width_height) — the bridge between SGL
+        // hardware init and the wrapper actually creating its D3D9
+        // device. Args are what most likely differ between retail and
+        // drop-in. On exit we also dump *width_height (4 bytes at args[3])
+        // since the engine sometimes writes back computed dimensions.
+        const initScreenExp = sgl.findExportByName('sgl_InitScreen');
+        if (initScreenExp) {
+            Interceptor.attach(initScreenExp, {
+                onEnter: function (args) {
+                    this.hwnd      = args[0];
+                    this.windowed  = args[1];
+                    this.flags     = args[2];
+                    this.widthHptr = args[3];
+                    // Try to resolve hwnd's class + title for human-
+                    // readable diffing across retail/drop-in runs.
+                    let cls = '', title = '';
+                    try {
+                        const u32 = Memory.alloc(4);
+                        const buf = Memory.alloc(256);
+                        const getCls = Module.findExportByName(
+                            'user32.dll', 'GetClassNameA');
+                        const getTtl = Module.findExportByName(
+                            'user32.dll', 'GetWindowTextA');
+                        if (getCls) {
+                            new NativeFunction(getCls, 'int',
+                                ['pointer','pointer','int'])(
+                                this.hwnd, buf, 256);
+                            cls = buf.readCString();
+                        }
+                        if (getTtl) {
+                            new NativeFunction(getTtl, 'int',
+                                ['pointer','pointer','int'])(
+                                this.hwnd, buf, 256);
+                            title = buf.readCString();
+                        }
+                    } catch (_) {}
+                    send({kind:      'sgl_init_call',
+                          method:    'sgl_InitScreen',
+                          args:      [this.hwnd.toString(),
+                                      this.windowed.toString(),
+                                      this.flags.toString(),
+                                      this.widthHptr.toString()],
+                          hwnd_cls:  cls,
+                          hwnd_title:title,
+                          retaddr:   this.returnAddress.toString(),
+                          backtrace: backtrace(this.context),
+                          t_ms:      nowMs(),
+                          thread:    Process.getCurrentThreadId()});
+                },
+                onLeave: function (retval) {
+                    let whVal = '(unreadable)';
+                    try {
+                        whVal = '0x' + this.widthHptr.readU32().toString(16);
+                    } catch (_) {}
+                    send({kind:           'sgl_init_call',
+                          method:         'sgl_InitScreen_ret',
+                          retval:         retval.toString(),
+                          width_height:   whVal,
+                          t_ms:           nowMs(),
+                          thread:         Process.getCurrentThreadId()});
+                },
+            });
+        }
+
+        // sgl_GetRectClipper() → returns the "render target" pointer
+        // that the engine then feeds to sgl_SetActiveClipper. Useful
+        // to confirm both runs get a real pointer (vs NULL on failure).
+        const getRectClExp = sgl.findExportByName('sgl_GetRectClipper');
+        if (getRectClExp) {
+            Interceptor.attach(getRectClExp, {
+                onLeave: function (retval) {
+                    send({kind:    'sgl_init_call',
+                          method:  'sgl_GetRectClipper_ret',
+                          retval:  retval.toString(),
+                          t_ms:    nowMs(),
+                          thread:  Process.getCurrentThreadId()});
+                },
+            });
+        }
+
         Interceptor.attach(probeAddr, {
             onEnter: function (args) {
                 send({kind:      'sgl_init_call',

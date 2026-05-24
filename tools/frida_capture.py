@@ -594,6 +594,14 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
                 line += f" flag={p.get('flag_value')}"
             if "retval" in p:
                 line += f" retval={p.get('retval')}"
+            if "args" in p:
+                line += f" args={p.get('args')}"
+            if "hwnd_cls" in p and p.get("hwnd_cls"):
+                line += f" cls={p.get('hwnd_cls')!r}"
+            if "hwnd_title" in p and p.get("hwnd_title"):
+                line += f" title={p.get('hwnd_title')!r}"
+            if "width_height" in p:
+                line += f" *width_height={p.get('width_height')}"
             if "retaddr" in p:
                 line += f" retaddr={p.get('retaddr')}"
             f_log.write(line + "\n")
