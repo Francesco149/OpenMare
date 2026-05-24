@@ -447,14 +447,31 @@ prior   = sgl_SetArchive(g_sgl_archive);    // bracket against the 2D archive
 tex     = sgl_LoadMemoryTexture(filename, 3);  // 2-arg call (see "AIM mode" below)
 sgl_SetArchive(prior);
 
-// (b) Font create — picks variant based on INI Type key:
-font = sgl_MemoryFont_CreateProportional(charset, tex, cell_w, cell_h);
-//   OR sgl_MemoryFont_CreateKerning     (charset, tex, cell_w, cell_h);
+// (b) Font create — picks variant based on INI Type key.  All three
+//     are 6-arg cdecl (ret 0x18 on the SGL impls — caller must push 6):
+font = sgl_MemoryFont_CreateProportional(
+           charset, tex, cell_w, cell_h, baseline_adjust, space_width);
+//   OR sgl_MemoryFont_CreateKerning     (...same 6-arg shape);
 //   OR sgl_MemoryFont_CreateFixed       (charset, tex, cell_w, cell_h, advance);
+//                                        (Fixed is 5-arg, ret 0x14)
 ```
 
-The `charset` arg is **passed but unused** — see "Charset is
-unused" below.
+- `baseline_adjust` — retail's third "Params" int (e.g. the `0` in
+  `Params=15 16 0`).  Written to `font+0x120`, then read as a byte
+  inside `FUN_0500e7e0` and added to every measured glyph width.
+- `space_width` — retail's `SpaceWidth` INI key (default 4 via
+  `FUN_004be0b0`).  Written to `font+0x124`, then used as the
+  fallback width for glyphs whose measured width is `<= baseline_adjust`.
+
+**Critical ABI gotcha (RE'd 2026-05-25):** Ghidra decompiles the
+Proportional/Kerning ctors as 4-arg, but the asm pops 6 stack args
+(`ret 0x18`).  Calling with the wrong arity feeds garbage to
+`font+0x120` / `font+0x124`, which makes the width-scanner produce
+nonsense widths, which makes `sgl_DrawText` render glyphs at wrong
+sizes → visually scrambled text.  The drop-in's first text-render
+attempt hit this exact mode; fix landed by extending our typedef
+and passing `0, 4` for the two missing args.  See PROGRESS
+2026-05-25.
 
 ### `sgl_LoadMemoryTexture` is 2-arg, not 1
 
@@ -469,37 +486,54 @@ uninit-stack garbage, producing a black-with-keying texture that
 renders as a black rectangle on black BG (verified by drop-in
 A/B 2026-05-25).
 
-### Charset arg to `sgl_MemoryFont_Create*` is unused
+### `FUN_0500ec60` lookup-builder — the charset IS used (Ghidra mis-decompile)
 
-The constructor signatures look like `(charset, texture, w, h, ...)`
-— and retail dutifully passes the printable-ASCII charset
-`PTR_DAT_006bf340` (`" !\"#$%&'()*+,-./0123456789:;<=>?@..."`).
-But the SGL-side impls (`FUN_0500e190` / `FUN_0500e210` /
-`FUN_0500e100`) **never read param_1**.  The actual charset comes
-from the texture object: `FUN_0500ec60` (called by all three
-constructors) gets it from the texture's `vtable[1]` metadata:
+The C decompile of `FUN_0500ec60` declares it `__fastcall(int this)`
+with the charset reachable only via `pcStack_4` (which Ghidra paints
+as a meta-struct field populated by the texture's `vtable[1]`).  The
+**asm tells a different story** — the function is `__thiscall(this,
+charset)`, where `pcStack_4` is the stack-passed `charset` arg, not
+part of the meta struct.  Decoded asm at `0x0500ec60`:
 
-```c
-// FUN_0500ec60 @ 0x500ec60:
-zero(this+0x20, 256);                                // char→glyph_idx lookup table
-vtable[1](&meta, 1) on this->texture (this+0x1c);    // populate meta struct
-max_glyphs = meta.width / this->cell_w;              // texture_w / cell_w
-for (i = 0; i < max_glyphs && meta.charset[i]; i++) {
-    lookup[meta.charset[i]] = i;
-}
+```
+sub esp, 0x14            ; alloc 20-byte stack buffer (the meta struct)
+push ebp; mov ebp, ecx   ; this = font
+push edi
+xor eax, eax; mov ecx, 0x40
+lea edi, [ebp + 0x20]
+rep stosd                ; zero font+0x20..+0x120 = 256-byte char→glyph_idx
+mov ecx, [ebp + 0x1c]    ; ecx = texture pointer
+mov eax, [ecx]           ; eax = texture vtable
+push 1
+lea edx, [esp + 0xc]     ; edx = &meta (the 20-byte local)
+push edx
+call [eax + 4]           ; texture->vtable[1](meta, 1) — fills meta with (buf,pal,w,h,stride)
+test eax, eax
+je done
+mov eax, [esp + 0x10]    ; eax = meta.width  (NOT a charset ptr!)
+xor edx, edx
+div [ebp + 4]            ; eax = width / cell_w  = max_glyphs
+push esi
+mov esi, [esp + 0x24]    ; esi = CHARSET (the stack-passed arg1)
+...
+loop: lookup[charset[i]] = i, advance i, stop when i >= max_glyphs OR charset[i] == 0
 ```
 
-So `lookup[char] = position-of-char-in-the-.aim-embedded-charset`.
-The `.aim` file embeds its own charset string, and that drives the
-mapping.  Our drop-in passes the engine's printable-ASCII charset
-out of fidelity (it's free), but it has no effect.
+So:
+- The texture's `vtable[1]` (= `FUN_05013dd0` for `sgl_surface`)
+  populates a 5-dword "lock-result" struct `(buf, palette, width,
+  height, stride)`.  No charset field.
+- The CHARSET comes from the stack arg the **font constructor**
+  passes through to `FUN_0500ec60` via `__thiscall(font, charset)`.
+- The previous PROGRESS finding "Charset is unused" was wrong —
+  it followed Ghidra's mis-decompile of the calling convention.
 
-**Open question (2026-05-25):** the `.aim`-embedded charset
-isn't printable ASCII order.  Our drop-in's text comes out
-visibly garbled because chars not in the embedded set (or at
-different positions) hit `glyph_idx=0` and overlap.  Resolving
-this needs RE of `FUN_050124d0` (SGL DLL `.aim` parser @
-`ddraw_Dll.dll` RVA `0x124d0`).
+The drop-in's printable-ASCII charset (`OPENMARE_FONT_CHARSET`)
+matches the layout of the shipped `.aim` atlases (glyphs laid out
+left-to-right in printable-ASCII order starting at space), so
+`charset[i] = atlas_position_i` produces the correct lookup with
+no `.aim`-format RE needed.  No `FUN_050124d0` deep-dive required
+unless we hit a font whose atlas uses a non-ASCII glyph order.
 
 ### `.aim` header bytes (tiepolo_black16.aim, 16716 B)
 

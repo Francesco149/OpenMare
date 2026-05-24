@@ -7,6 +7,141 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-05-25 — Text-render legible; the "garbled" bug was an ABI mismatch
+
+Carry-forward from the just-prior "charset RE deferred" entry.  Picked
+up to RE `FUN_050124d0` (the `.aim` parser) on the assumption that the
+`.aim`-embedded charset was the problem.  It wasn't.  Reading the asm
+of the font constructor and lookup-builder revealed a **calling-
+convention mismatch** in our drop-in that made the per-glyph widths
+garbage, which made `sgl_DrawText` blit at wrong sizes.  Fixed in one
+commit; text is now perfectly legible (user-confirmed).
+
+### What was actually wrong
+
+Two compounding Ghidra mis-decompiles:
+
+1. **`sgl_MemoryFont_CreateProportional` is 6-arg, Ghidra says 4.**
+   `FUN_0500e190` ends with `c2 18 00` (`ret 0x18`) — the callee pops
+   **6 stack args**.  Ghidra's prototype `(this, charset, texture,
+   cell_w, cell_h)` only sees 4 stack args; the 5th (`baseline_adjust`,
+   → `font+0x120`) and 6th (`space_width`, → `font+0x124`) are missing.
+   Same shape for `_CreateKerning` (`FUN_0500e210`, also `ret 0x18`).
+   `_CreateFixed` is the only 5-arg one (`ret 0x14`).
+
+   Our drop-in declared the 4-arg typedef, so every call left arg5/6
+   as uninit stack values.  `font+0x120` and `+0x124` are read **as
+   bytes** inside the width-scanner (`FUN_0500e7e0`):
+   ```c
+   widths[i] = font->baseline_adjust_byte + measured_width;
+   if (widths[i] <= font->baseline_adjust_byte) widths[i] = font->space_width_byte;
+   ```
+   With garbage there, every `widths[i]` came out wildly wrong, and
+   `sgl_DrawText` blitted each glyph at a bogus width — hence
+   "scrambled."
+
+2. **`FUN_0500ec60` (the char→glyph_idx lookup builder) is
+   `__thiscall(this, charset)`, Ghidra says `__fastcall(this)`.**
+   The previous "charset is unused" PROGRESS note followed Ghidra's
+   `pcStack_4` painting — Ghidra read the stack-passed `charset` arg
+   as if it were a field of the meta-struct populated by the texture's
+   `vtable[1]`.  The asm clearly shows `mov esi, [esp+0x24]` reading
+   the function's own stack arg, then iterating `charset[i] →
+   lookup[charset[i]] = i`.  The charset IS used.
+
+The first finding was the load-bearing fix; the second corrects the
+mis-direction in last session's `.aim` deep-dive.
+
+### What landed
+
+**`src/sgl.h`** — `sgl_MemoryFont_CreateProportional_fn` and
+`_CreateKerning_fn` typedefs now declare 6 args
+`(charset, texture, cell_w, cell_h, baseline_adjust, space_width)`,
+with a comment explaining the `ret 0x18` ABI and the consequence of
+calling with the wrong arity.
+
+**`src/main.c::sgl_load_test_font`** — call site updated to pass
+`(OPENMARE_FONT_CHARSET, tex, 15, 16, 0, 4)`.  The `0` mirrors the
+trailing third int in retail's `Params=15 16 0` (Font0); the `4` is
+the `SpaceWidth` default from `FUN_004be0b0`.
+
+**`docs/findings/sgl-renderer.md`** — engine call-chain block now
+shows the 6-arg shape, with `baseline_adjust` / `space_width` field
+roles documented.  New "Critical ABI gotcha" callout.  Old "Charset
+is unused" subsection replaced with a `FUN_0500ec60` lookup-builder
+asm walkthrough that explains why the prior decompile-reading was
+wrong, and concludes that `.aim`-format RE is **not needed** for
+the shipped GOG fonts (printable-ASCII charset matches the atlas
+layout directly).
+
+### Validation
+
+- Build clean (host tests unaffected).
+- Drop-in run with `--frames 100 --grab-frame 60` produces
+  `/tmp/text-after-fix.bmp` showing three lines of clearly readable
+  text:  `ABCDEFGHIJKLM` / `abcdefghijklm` / `0123456789!#A`.
+- User confirmed live (cropped+zoomed PNG popped via eog).
+- Boldness is the font choice (`tiepolo_black16.aim` is the **Black**
+  weight, not the bug).  `tiepolo_bold16.aim` (same 15×16 cell, also
+  in `p2arch0_eng.cpr`) renders lighter if a less-heavy probe is
+  wanted next session.
+
+### Why this took the route it did
+
+The previous session ended with the hypothesis "the `.aim`-embedded
+charset isn't printable-ASCII order, so chars miss the lookup," with
+the next-step being a deep RE of `FUN_050124d0` (the `.aim` parser).
+This session started down that route — got as far as identifying that
+`FUN_050124d0 → FUN_05012500 (mem-mapped) or FUN_05012570 (file)` builds
+a file-accessor object that then feeds `FUN_0501de60` (texture-build)
+via the `AIM_GETFILEFORMAT_FROMMEM` / `AIM_CONVERT_MEMFILE` library
+calls (AIM = a third-party image lib).  Then noticed that
+`FUN_0500e190` ends with `ret 0x18` (6 args), not `ret 0x10` (4 args),
+which falsified the "charset is the problem" hypothesis end-to-end
+and pivoted the fix to the ABI mismatch.
+
+The lesson worth saving for next session: **for any SGL constructor
+or vtable method that touches a stack arg, verify the `ret N` byte
+against Ghidra's declared arg count before trusting the signature.**
+Both font ctors had the same Ghidra error mode.
+
+### Tests green
+
+5/5 host gcc tests (no change to that suite).  The visible text in
+the live grab is the proof for this fix; nothing in `tests/` exercises
+the SGL DLL.
+
+### Stop point — clean `/clear`
+
+- Text-render legible end-to-end against retail's shipped font atlas.
+- All three font ctor variants (`Proportional`/`Kerning`/`Fixed`)
+  have correct typedefs in `src/sgl.h`.
+- The `.aim` parser RE detour is closed (not needed for the shipped
+  GOG fonts).
+- The previous session's incorrect "charset is unused" finding is
+  corrected in `docs/findings/sgl-renderer.md`.
+
+### Next session — likely picks (in order of payoff)
+
+1. **Title-screen scene load.** Now that sprites + text both work,
+   the natural next port is the actual main-menu (New Game / Load
+   Game / Options / Quit).  Retail's title screen is loaded by a
+   chain in `FUN_004bcccX..` that we already have mapped in
+   `docs/findings/winmain-and-bootstrap.md`.  Expects the dispatch
+   to be the larger lift — likely 3–5 commits including the MFC
+   doc/view bridge.
+2. **`sgl_ClearBuffer` color path.**  Outstanding from last session:
+   our `0x808080` clear doesn't visibly affect the BG, suggesting
+   the end-of-frame `Blt_RC` overrides the cleared pixels.  Small
+   RE task to figure out which surface `ClearBuffer` writes to vs
+   which one the present samples from.
+3. **Multi-font support.**  Right now `sgl_load_test_font` loads
+   only Font0.  Mirror retail's `FUN_004ba240` loop (6 slots at
+   `&DAT_006dcd28`, stride 168 bytes) when a real UI port needs
+   e.g. Font3 (elgreco24, kerning) for body text.
+
+---
+
 ## 2026-05-25 — Text-render pipeline wired; .aim charset RE deferred
 
 Carry-forward from the sprite-render milestone.  Wired

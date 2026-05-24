@@ -125,24 +125,40 @@ typedef void (*sgl_AddClipRect_4i_fn)     (int l, int t, int r, int b);
  * Retail wraps the call in a save/set/restore around
  * sgl_SetArchive(g_sgl_archive); our drop-in does the same. */
 typedef void *(*sgl_LoadMemoryTexture_fn) (const char *name, int mode);
-/* sgl_MemoryFont_CreateProportional(charset, texture, cell_w, cell_h)
+/* sgl_MemoryFont_CreateProportional(charset, texture, cell_w, cell_h,
+ *                                    baseline_adjust, space_width)
  * — build a proportional-width font from a glyph atlas.  `charset`
  * is a contiguous string of the characters the atlas covers in their
  * draw order (retail uses the printable ASCII range " !\"#$%...~");
  * the constructor records each char's position-in-charset and uses
  * that as the X-offset into the atlas (src_x = cell_w * glyph_idx).
- * `texture` is the result of sgl_LoadMemoryTexture (or any other
- * sgl_Load* that returns a texture pointer).  Returns a font handle
- * suitable for sgl_SetFont. */
+ * `texture` is the result of sgl_LoadMemoryTexture.  `baseline_adjust`
+ * is a per-glyph width offset (added to the measured width inside
+ * FUN_0500e7e0; retail passes the third INI Params int, which is 0
+ * for all shipped fonts).  `space_width` is the fallback glyph width
+ * used when the measured width is <= baseline_adjust (retail passes
+ * SpaceWidth from the INI, default 4).
+ *
+ * IMPORTANT: the SGL impl is `ret 0x18` — callee pops 6 stack args.
+ * Calling with the wrong arity reads garbage stack values for the
+ * missing args, which makes font+0x120 / font+0x124 garbage bytes,
+ * which makes the width-scanner produce garbled widths, which makes
+ * sgl_DrawText render glyphs at wrong widths (= visually scrambled
+ * text).  See PROGRESS 2026-05-25 "Text-render charset RE'd". */
 typedef void *(*sgl_MemoryFont_CreateProportional_fn)(const char *charset,
                                                       void *texture,
-                                                      int cell_w, int cell_h);
-/* sgl_MemoryFont_CreateKerning(charset, texture, cell_w, cell_h) —
- * variant that also reads a kerning table from the atlas (per-pair
- * advance offsets).  Used by Font3 (elgreco24.aim) in retail. */
+                                                      int cell_w, int cell_h,
+                                                      int baseline_adjust,
+                                                      int space_width);
+/* sgl_MemoryFont_CreateKerning — same 6-arg shape as Proportional;
+ * additionally reads a kerning table from the atlas (per-pair advance
+ * offsets).  Used by Font3 (elgreco24.aim) in retail.  SGL impl is
+ * `ret 0x18`. */
 typedef void *(*sgl_MemoryFont_CreateKerning_fn)    (const char *charset,
                                                       void *texture,
-                                                      int cell_w, int cell_h);
+                                                      int cell_w, int cell_h,
+                                                      int baseline_adjust,
+                                                      int space_width);
 /* sgl_MemoryFont_CreateFixed(charset, texture, cell_w, cell_h, advance)
  * — fixed-width font; every char advances by `advance` pixels
  * regardless of the glyph's visual width.  5th arg goes to this+0xc

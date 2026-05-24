@@ -497,9 +497,15 @@ static int sgl_load_test_font(void)
         return 0;
     }
     g_test_font_tex = tex;
+    /* 6-arg call: charset, texture, cell_w, cell_h, baseline_adjust,
+     * space_width.  Last two are arg5/arg6 that retail passes — without
+     * them the SGL impl reads garbage from the stack (it pops 0x18
+     * bytes, not 0x10) and the width-scanner produces scrambled widths.
+     * Values mirror retail's "Params=15 16 0" + "SpaceWidth=4" (default)
+     * for the Font0 (tiepolo_black16) slot.  See sgl.h note. */
     g_test_font = ((sgl_MemoryFont_CreateProportional_fn)
                    sgl_MemoryFont_CreateProportional)(
-        OPENMARE_FONT_CHARSET, tex, 15, 16);
+        OPENMARE_FONT_CHARSET, tex, 15, 16, 0, 4);
     if (!g_test_font) {
         log_line("sgl_MemoryFont_CreateProportional returned NULL — "
                  "text-draw test skipped (font_tex=%p)", tex);
