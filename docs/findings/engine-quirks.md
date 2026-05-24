@@ -114,3 +114,78 @@ Practical consequences:
 > `tools/frida/openmare-agent.js`. Verified live 2026-05-24 — engine
 > boots as a borderless window with no desktop takeover; openrecet's
 > DX8 harness on the same GPU keeps its device.
+
+---
+
+## 5. The wrapper exposes 8 COM interfaces on a single fake-DDraw object
+
+`DirectDrawCreate` returns a single allocation whose first 32 bytes
+are eight contiguous vtable pointers, one per supported COM interface
+the engine might `QueryInterface` for:
+
+| offset | vtable VA   | interface     | slots |
+|--------|-------------|---------------|-------|
+| +0x00  | 0x1813d760  | IDirectDraw   |  23   |
+| +0x04  | 0x1813d6ec  | IDirectDraw2  |  24   |
+| +0x08  | 0x1813d664  | IDirectDraw4  |  28   |
+| +0x0c  | 0x1813d5d4  | IDirectDraw7  |  30   |
+| +0x10  | 0x1813d5a8  | IDirect3D     |  10   |
+| +0x14  | 0x1813d57c  | IDirect3D2    |  11   |
+| +0x18  | 0x1813d540  | IDirect3D3    |  13   |
+| +0x1c  | 0x1813d518  | IDirect3D7    |   8   |
+
+QueryInterface returns `obj + offset_for_iid`, so the `this` pointer
+of a vtable call is unambiguous — you can identify which interface a
+hook fired on purely from the address its vtable lives at, without
+chasing QI's IID dispatch.
+
+Two amusing details: (1) the constructor at `0x1801a560` first writes
+8 "dummy" vtable pointers (all entries pointing at a trivial
+`ret 0xc` stub `0x180f9a53`) to `[esi+0x00..0x1c]`, then immediately
+overwrites them with the real ones — looks like a leftover from a
+build-time vtable-emission step. (2) each vtable has its valid slots
+followed by NULL padding and then a run of those same dummy
+`0x180f9a53` stubs, presumably so adjacent vtables don't ever land on
+a TRULY uninitialised slot if someone QIs for an unsupported version.
+
+> 📍 Confirmed live: `tools/analyze/ddraw_vtable_trace.py` hooks all
+> 143 valid slots and prints which interface each fire belongs to.
+
+---
+
+## 6. The wrapper's D3D9 init is gated on `SetCooperativeLevel(FULLSCREEN|EXCLUSIVE)`
+
+The wrapper's `IDirect3D9::CreateDevice` is only reached when the
+engine first calls `IDirectDraw::SetCooperativeLevel` with `dwFlags =
+DDSCL_FULLSCREEN | DDSCL_EXCLUSIVE` (`0x11`). If the engine asks for
+`DDSCL_NORMAL` (`0x8`, windowed-mode cooperative-level), the wrapper
+silently takes a completely different code path — never enters
+`Direct3DCreate9`, never creates a D3D9 device, presents through some
+unobserved alternate route (GDI BitBlt? memory-only?). The engine's
+SGL DLL still makes a similar shape of DDraw calls (CreateSurface +
+SetDisplayMode), but the wrapper's state machine doesn't escalate
+toward D3D9.
+
+Practical consequences:
+
+- **Any test that wants the wrapper's real D3D9 render path needs the
+  SGL DLL to request FULLSCREEN|EXCLUSIVE.** Our drop-in flag for
+  that is `--fullscreen`; without it, harness runs silently fall back
+  to a non-D3D9 wrapper code path that produces different surfaces
+  and different timing.
+- **The `--force-windowed` harness flag is layered on top.** It
+  doesn't change SGL's request (still FULLSCREEN|EXCLUSIVE);
+  instead it intercepts the wrapper's eventual D3D9 `CreateDevice`
+  call and flips `D3DPRESENT_PARAMETERS.Windowed` to TRUE after the
+  state machine has already committed to the D3D9 path. So
+  fullscreen-cooperative + force-windowed-present is a coherent
+  combination.
+
+This took six sessions to find because it's invisible until you look
+at the actual `dwFlags` argument, not just the method name; older
+traces only counted invocations.
+
+> 📍 Confirmed 2026-05-24 via `tools/analyze/ddraw_vtable_trace.py`
+> on three runs (retail, dropin-windowed, dropin-fullscreen); see
+> `docs/PROGRESS.md` entry "Wrapper gate found" for the full
+> side-by-side table.

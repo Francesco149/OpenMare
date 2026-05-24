@@ -7,6 +7,114 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-05-24 — Wrapper gate found: SGL's FULLSCREEN|EXCLUSIVE request
+
+**6+ sessions of vtable archeology resolved.** The wrapper's
+CreateDevice gate is `SetCooperativeLevel` called with
+`DDSCL_FULLSCREEN|DDSCL_EXCLUSIVE` (`0x11`) — and the drop-in was
+calling it with `DDSCL_NORMAL` (`0x8`) because `src/main.c` defaults
+`g_fullscreen=0` (the documented dev-loop default — see
+`project_drop_in_defaults.md` memory).  The fix is one CLI flag:
+`--fullscreen`.
+
+### Tool — `tools/analyze/ddraw_vtable_trace.py` (commits `6bd3886`, `076d92c`)
+
+Hooks all 143 vtable slots across the wrapper's eight COM interfaces
+on the object returned by `DirectDrawCreate`:
+
+| offset | vtable @  | iface         | slots |
+|--------|-----------|---------------|-------|
+| +0x00  | 0x1813d760 | IDirectDraw   |   23  |
+| +0x04  | 0x1813d6ec | IDirectDraw2  |   24  |
+| +0x08  | 0x1813d664 | IDirectDraw4  |   28  |
+| +0x0c  | 0x1813d5d4 | IDirectDraw7  |   30  |
+| +0x10  | 0x1813d5a8 | IDirect3D     |   10  |
+| +0x14  | 0x1813d57c | IDirect3D2    |   11  |
+| +0x18  | 0x1813d540 | IDirect3D3    |   13  |
+| +0x1c  | 0x1813d518 | IDirect3D7    |    8  |
+
+Per-method arg capture (IIDs for QueryInterface, hWnd+flags for
+SetCooperativeLevel, WxHxBPP for SetDisplayMode, DDSURFACEDESC for
+CreateSurface) means we see WHAT the engine asks for, not just WHICH
+method.  Plus the d3d9 chain (Direct3DCreate9 → vtable[0x40] CreateDevice).
+
+The vtable bases came from r2 on `vendor/original/ddraw.dll`:
+`DirectDrawCreate @ 0x1800203b` jumps to body @ `0x18040b60`; body
+calls factory `0x1800101e` → real ctor `0x1801a560` which writes
+the 8 vtable pointers at `[esi+0x00..0x1c]`.
+
+### Side-by-side timeline — the answer in plain sight
+
+Retail vs drop-in vs drop-in-with-`--fullscreen`, first 5 s, sorted
+by t_ms, `WaitForVerticalBlank` filtered out:
+
+| event                       | retail              | drop-in            | drop-in+fullscreen |
+|-----------------------------|---------------------|--------------------|--------------------|
+| SetCooperativeLevel flags   | `0x11` FULLSCREEN\|EXCLUSIVE | `0x8` NORMAL | `0x11` FULLSCREEN\|EXCLUSIVE ✓ |
+| SetDisplayMode WxHxBPP      | 800×600×16          | 1920×1080×16       | 800×600×16 ✓        |
+| CreateClipper               | (never)             | called             | (never) ✓           |
+| RestoreDisplayMode          | called              | (never)            | called ✓            |
+| CreateSurface dwFlags       | `0x21` bb=1         | `0x1`  bb=0        | `0x21` bb=1 ✓       |
+| **d3d9::Direct3DCreate9**   | fires               | fires              | **fires 3×** ✓      |
+| **d3d9::CreateDevice**      | fires (Windowed=0)  | NEVER              | **fires (hWnd=0x270d54, Windowed=0)** ✓ |
+| **user-visible**            | game UI             | menu drawn ok      | **fullscreen black screen** (wrapper engaged, no SGL composite) |
+
+The drop-in is the SAME engine SGL DLL as retail; the SGL DLL's bring-up
+just chooses NORMAL vs EXCLUSIVE based on the `fullscreen` flag the
+engine's InitInstance passes in — and our drop-in passes 0.
+
+### What the user can see — gate IS open, render is the next problem
+
+User confirmed twice: with `--fullscreen [--hide-window]` the engine
+takes over the display and presents a **black screen**.  Display takeover
+means the wrapper's full state machine engaged (`CreateDevice` ran with
+`Windowed=0`, present loop ticks at ~26 Hz visible via
+`WaitForVerticalBlank` 128× / 5 s).  Black pixels means our per-frame
+SGL draws (the magenta/yellow/cyan test scene in `main_loop_body`)
+don't reach whatever surface the wrapper is presenting — same root cause
+as the deferred "task #6: per-frame draws land in nothing".  In windowed
+mode this was just a tiny BMP that came back zero; in fullscreen it's the
+whole monitor going black, which is a much more useful signal.
+
+### Diagnostic invocations
+
+    OPENMARE_FRIDA_REMOTE=cutestation.soy:27042 nix develop -c \
+      python3 tools/analyze/ddraw_vtable_trace.py --target retail --duration-ms 5000
+
+    OPENMARE_FRIDA_REMOTE=cutestation.soy:27042 nix develop -c \
+      python3 tools/analyze/ddraw_vtable_trace.py --target dropin \
+        --tag fullscreen --exe-args --fullscreen --hide-window
+
+### Stop point — clean `/clear`
+
+Major unblock landed.  The 6-session investigation into "wrapper doesn't
+engage for drop-in" closes here: the cause was self-inflicted (our
+documented windowed-mode default), the diagnostic that proved it is
+committed, and the user has subjectively confirmed the gate is now open
+(display takeover, present loop active).
+
+**Next session — three candidates, in order of payoff:**
+
+1. **Make the wrapper present visible pixels (= solve task #6 in the
+   fullscreen world).**  Now that the wrapper engages, we can trace
+   `IDirect3DDevice9::Present` + `EndScene` (already plumbed via
+   `--d3d9-trace`) to see whether the wrapper actually issues draws.
+   Two sub-hypotheses to test: (a) the wrapper's render thread pulls
+   from a buffer we never populate because our `sgl_*` draws go to a
+   different surface; (b) the wrapper renders nothing because some
+   engine "ready" flag stays 0 — find the flag.
+2. **Add `--fullscreen` to the harness's smoke-test default for any
+   integration test that depends on wrapper engagement.**  Otherwise
+   future test runs will silently regress to the windowed (no-wrapper)
+   path again.
+3. **Wrapper RE groundwork** — DirectDrawCreate body is now decoded;
+   the 8 vtables' contents are mapped.  Wiring this into a Ghidra
+   import of `vendor/original/ddraw.dll` (separate project) gives us
+   the reimplementation surface for the eventual ddraw.dll replacement.
+   Lower urgency now that we have a working tracer.
+
+---
+
 ## 2026-05-24 — IAT-patch hypothesis falsified; gate is post-IAT behavioural
 
 Empirical test killed the IAT-patch hypothesis from yesterday.  Built
