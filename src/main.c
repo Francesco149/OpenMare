@@ -80,6 +80,7 @@ static int       g_sgl_ready;       /* 1 after sgl_load + sgl_InitHardware succe
 static void     *g_render_target;   /* port of DAT_006dcd20[0] — sgl_GetRectClipper handle */
 static int       g_sgl_archive;     /* port of DAT_006dccc8 — arc_CreateContainerEx handle, 0 if unset */
 static int       g_skip_arc;        /* --no-arc: don't try to load + register the sgl2d archive */
+static int       g_skip_mfc42;      /* --no-mfc42: skip the LoadLibraryA("mfc42.dll") presence-signal */
 static glcfg_t   g_glcfg;           /* gl.cfg + game.ini parsed values */
 
 /* Name of the single-instance mutex.  Session-scoped (no Global\ prefix)
@@ -148,6 +149,20 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
      * exports it via WSLENV with /p flag for auto WSL→Win translation.
      * Skipped if --no-cd or unset. */
     if (!g_skip_cd) init_game_dir();
+
+    /* Load MFC42 — retail Patrician3.exe statically imports it, so
+     * keeping a live handle here makes our drop-in environment more
+     * representative of retail's loaded-module set.
+     *
+     * Tested 2026-05-24 (PROGRESS): the LoadLibrary alone did NOT
+     * trigger the wrapper DDRAW.dll's CreateDevice path on the drop-in.
+     * So "mfc42 is loaded" is NOT the wrapper's discriminator.  Kept
+     * anyway as a passive fidelity match — gated by --no-mfc42 for A/B
+     * comparison or if MFC42 is ever absent (it ships with Windows so
+     * absent should be impossible in practice). */
+    if (!g_skip_mfc42) {
+        LoadLibraryA("mfc42.dll");
+    }
 
     log_line("OpenMare starting (hide_window=%d, max_frames=%u)",
              g_hide_window, g_max_frames);
@@ -819,6 +834,7 @@ static void parse_cmdline(LPSTR lpCmdLine)
     if (strstr(lpCmdLine, "--hide-window")) g_hide_window = 1;
     if (strstr(lpCmdLine, "--no-sgl"))      g_skip_sgl    = 1;
     if (strstr(lpCmdLine, "--no-arc"))      g_skip_arc    = 1;
+    if (strstr(lpCmdLine, "--no-mfc42"))    g_skip_mfc42  = 1;
     if (strstr(lpCmdLine, "--no-cd"))       g_skip_cd     = 1;
     if (strstr(lpCmdLine, "--allow-multi")) g_allow_multi = 1;
     if (strstr(lpCmdLine, "--show-msgbox")) g_show_msgbox = 1;
