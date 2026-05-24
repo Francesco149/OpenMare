@@ -1719,6 +1719,19 @@ rpc.exports = {
         return rva(va).readByteArray(n | 0);
     },
 
+    // Returns the loaded module map: [{name, base, size}].
+    enumerateModules: function () {
+        return Process.enumerateModules().map(function (m) {
+            return {name: m.name, base: m.base.toString(),
+                    size: m.size, path: m.path};
+        });
+    },
+
+    // Read raw bytes at an absolute address (not VA-translated).
+    readBytesAt: function (addrHex, n) {
+        return ptr(addrHex).readByteArray(n | 0);
+    },
+
     // Diagnostic for the post-init-silence mystery. Returns the live
     // bytes at the thunk (8 bytes around the 6-byte ff 25 form), the
     // slot's current u32 value, the bytes at that slot's target, and
