@@ -35,11 +35,16 @@ case "$TARGET" in
         INPUT="$ROOT/vendor/original/Patrician3.exe"
         PROJ_NAME="openmare"
         EXPORT_SCRIPT="$ROOT/tools/ghidra-headless.sh"
+        # No struct headers yet for the main binary.
+        HEADER_GLOB=""
         ;;
     sgl)
         INPUT="$ROOT/vendor/original/ddraw_Dll.dll"
         PROJ_NAME="openmare-sgl"
         EXPORT_SCRIPT="$ROOT/tools/ghidra-headless-sgl.sh"
+        # Parse every header in src/sgl_impl/ into the DTM so structs
+        # referenced by TAGS_SGL resolve to typed `this *`.
+        HEADER_GLOB="$ROOT/src/sgl_impl/*.h"
         ;;
     *)
         printf "\033[31mUnknown target '%s'. Usage: %s {main|sgl}\033[0m\n" \
@@ -73,15 +78,30 @@ if [[ ! -f "$SCRIPT_DIR/TagThiscallFunctions.java" ]]; then
     exit 1
 fi
 
-bold "[1/2] Applying thiscall tags ($TARGET → $PROJ_NAME)"
-yellow "  via TagThiscallFunctions.java — typically a few seconds"
+bold "[1/2] Parsing headers + applying thiscall tags ($TARGET → $PROJ_NAME)"
+yellow "  via ParseCSource.java + TagThiscallFunctions.java — typically a few seconds"
 
-ghidra-analyzeHeadless "$PROJ_DIR" "$PROJ_NAME" \
-    -process "$(basename "$INPUT")" \
-    -noanalysis \
-    -scriptPath "$SCRIPT_DIR" \
-    -postScript TagThiscallFunctions.java 2>&1 \
-    | grep -E 'TagThiscallFunctions|Result:|ERROR|REPORT.*Save' \
+# Build the analyzeHeadless command.  ParseCSource runs first so the
+# DTM has the structs TagThiscallFunctions's class names reference.
+# Both share one analyzeHeadless session → DTM survives between them.
+declare -a HEADLESS_ARGS=(
+    "$PROJ_DIR" "$PROJ_NAME"
+    -process "$(basename "$INPUT")"
+    -noanalysis
+    -scriptPath "$SCRIPT_DIR"
+)
+if [[ -n "$HEADER_GLOB" ]]; then
+    # shellcheck disable=SC2206
+    HEADERS=( $HEADER_GLOB )
+    if (( ${#HEADERS[@]} > 0 )) && [[ -f "${HEADERS[0]}" ]]; then
+        green "  headers: ${HEADERS[*]##*/}"
+        HEADLESS_ARGS+=( -postScript ParseCSource.java "${HEADERS[@]}" )
+    fi
+fi
+HEADLESS_ARGS+=( -postScript TagThiscallFunctions.java )
+
+ghidra-analyzeHeadless "${HEADLESS_ARGS[@]}" 2>&1 \
+    | grep -E 'ParseCSource|TagThiscallFunctions|Result:|ERROR|REPORT.*Save' \
     || { red "tag step failed (see full output above)"; exit 1; }
 
 echo

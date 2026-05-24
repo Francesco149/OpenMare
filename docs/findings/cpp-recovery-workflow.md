@@ -117,6 +117,64 @@ Order of operations when we do:
 5. **If we're swamped**: install Pharos + run OOAnalyzer to JSON,
    import via Kaiju's OOAnalyzer JSON importer.  (Requires Docker.)
 
+## Headless struct definition — `ParseCSource.java`
+
+The OpenSummoners workflow assumes `File → Parse C Source` happens in
+the GUI before tagging.  We can't iterate autonomously that way, so
+OpenMare ships `tools/ghidra-scripts/ParseCSource.java` — a headless
+equivalent that parses a list of `.h` files into the program's DTM.
+
+Usage (chained with TagThiscallFunctions in one analyzeHeadless run):
+
+```bash
+nix develop -c ghidra-analyzeHeadless ghidra/projects openmare-sgl \
+    -process ddraw_Dll.dll -noanalysis \
+    -scriptPath tools/ghidra-scripts \
+    -postScript ParseCSource.java src/sgl_impl/screen.h \
+    -postScript TagThiscallFunctions.java
+```
+
+### Header authoring rules
+
+Ghidra's `CParser` is grammar-only.  No preprocessor.  Headers fed
+to `ParseCSource.java` must follow these rules:
+
+1. **No `#` directives.**  Strip `#include`, `#define`, `#pragma`,
+   `#ifndef/#define/#endif` guards.  `ParseCSource.java` strips
+   line-leading `#` lines before parsing so commented-out copies are
+   tolerated, but the bytes still need to be `#`-free in spirit.
+2. **No `<stdint.h>` / `<windows.h>`.**  CParser doesn't follow
+   includes.  Use plain C types: `void *`, `int`, `unsigned char`,
+   `unsigned int`, `long`.  Or use Ghidra's built-in `dword` /
+   `undefined4` / etc.
+3. **Array sizes must be literal integers.**  CParser does NOT fold
+   arithmetic — `unsigned char pad[0x4c - 0x08]` silently becomes a
+   1-byte struct (verified empirically: size goes from expected 0x7c
+   to 1, no warning).  Precompute the size in a comment annotation
+   and use the literal.  Example pattern:
+
+       unsigned char pad_08_4c[68];  /* +0x08..+0x4b (0x4c-0x08=0x44=68) */
+
+4. **No need for `#pragma pack`** if every field is naturally aligned
+   to its size and you precompute padding correctly.  All four-byte-
+   aligned fields with byte-array padding to fill gaps gives the same
+   layout MSVC would produce.
+
+### Verifying a parse
+
+`tools/ghidra-scripts/DumpDataTypes.java` lists DTM types; pass an
+optional substring to filter.  The struct size returned by Ghidra is
+the ground truth — if it doesn't match what you expect, the parse hit
+one of the rules above silently.
+
+```bash
+nix develop -c ghidra-analyzeHeadless ghidra/projects openmare-sgl \
+    -process ddraw_Dll.dll -noanalysis \
+    -scriptPath tools/ghidra-scripts \
+    -postScript DumpDataTypes.java sgl_screen
+# → /sgl_screen  [size=124]    ← expected 0x7c = 124
+```
+
 ## Automated tagging — `TagThiscallFunctions.java`
 
 The script in `tools/ghidra-scripts/TagThiscallFunctions.java` takes a

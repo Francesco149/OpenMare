@@ -69,9 +69,13 @@ public class TagThiscallFunctions extends GhidraScript {
 
     /** ddraw_Dll.dll — Ascaron SGL renderer C++ classes. */
     private static final List<Object[]> TAGS_SGL = Arrays.asList(
-        // (none yet — populate as we identify Screen / Clipper / Backbuffer
-        //  constructors and methods through Ghidra GUI exploration; see
-        //  docs/findings/ddraw-dll.md "Object hierarchy" + "Action items")
+        // Screen object (0x7c bytes) — struct in src/sgl_impl/screen.h.
+        // ddraw-dll.md §"Object hierarchy".  First proof point for the
+        // headless tagging workflow.
+        new Object[]{ 0x050167c0L, "sgl_screen",
+            "void FUN_050167c0(void)" },         // activate-screen ctor
+        new Object[]{ 0x050246f0L, "sgl_screen",
+            "void FUN_050246f0(void)" }          // destructor
     );
 
     /** Patrician3.exe — engine-side C++ (probably none, MFC-only). */
