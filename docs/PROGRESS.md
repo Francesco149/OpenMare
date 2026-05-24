@@ -804,6 +804,119 @@ Other queued items (carried forward, unchanged):
 
 ---
 
+## 2026-05-24 — force_input wire-up + lParam-mystery finding
+
+Picked up the queued "force_input" item. Implemented the full
+record → filter → replay loop end-to-end; the harness wire-up is
+solid but **the engine doesn't react to either PostMessage'd or
+SendMessage'd input** — needs the engine's actual input-consume path
+RE'd before scenario replay can work. Landed the working pieces and
+the workflow doc; deferred the engine-side fix.
+
+**What landed** (3 commits):
+
+1. **`e7bfaa7` force_input v1: PostMessage replay of recorded WM_*
+   trace.** Agent captures the first `CreateWindowExA` return as the
+   game-main HWND; new `installInputForceHook` on `fn_frame_limiter`
+   onLeave drains pending trace entries with `frame <= frameNo()` via
+   `user32!PostMessageA`. Driver-side: parse JSONL traces with
+   `{frame, msg, wparam, lparam}` (lossless input.jsonl OR the
+   sparse `input_summary.py --json` output); auto-set `--force-input`
+   when `--input-trace` is passed.
+2. **`cfd90f0` force_input: use dispatch HWND, not CreateWindowExA.**
+   First live run revealed `IsWindow(game_main_hwnd) == 0` for most
+   replay fires — the MFC frame window the engine creates first gets
+   destroyed during init (~60 ms after creation), and the engine's
+   actual visible window is one we never see via CreateWindowEx (some
+   other path, possibly inside the wrapper `ddraw.dll`). Fix: track the
+   HWND the engine itself just dispatched a message to (from
+   `DispatchMessage` onEnter, always-on when force_input is on);
+   fallback to latest CreateWindowExA for the brief pre-dispatch window.
+   Result: 16/16 PostMessage now succeed (was 1/16). Also: new
+   `hwnd_owned_detail` event with class+title for every CreateWindowEx
+   return, which clarifies the [hwnd] log massively (now shows MFC
+   class name, OLE helper, CTF marshal windows etc).
+3. **`2b31e9b` SendMessageA path + filter slicing + workflow doc.**
+   Both replay paths plumbed via `g_input_force_sync` flag,
+   `--force-input-async` opts back into PostMessage. `input_summary.py`
+   gained `--min-frame`, `--max-frame`, `--drop NAMES`, `--keep-only
+   CLASSES` for slicing recordings into replay-ready traces.
+   `docs/findings/input-trace.md` got two new sections — the workflow
+   recipe and the "neither API is enough yet" diagnosis.
+
+**Live runs in `runs/scenarios/new-game/`** (all gitignored):
+- `20260524-030642-record/` — first scenario recording, 19 sparse
+  events including ALT+F4 mid-stream + 3 quit-clicks at end. User
+  intended "click through new game → in-game".
+- `scenario-new-game.jsonl` — 15-event sparse trace truncated at
+  frame 2487 (the "before-quit" cutoff). Generated via
+  `input_summary.py --json --include-ups`.
+- `20260524-031138-replay-hidden/` — PostMessageA replay, 15/15
+  ok=1, 6 BMP captures all showing the main menu screen
+  unchanged. lParam mismatch confirmed: POST x=346,y=301 → engine
+  receives x=59,y=167.
+- `20260524-032137-replay-sendmsg/` — SendMessageA replay, all 15
+  calls return 0 (WindowProc handled), but UI doesn't change either.
+
+**Two findings, ordered by importance for the next session:**
+
+1. **The engine's mouse-input path doesn't observably go through its
+   registered WindowProc.** Both PostMessage (queue → pump →
+   DispatchMessage → WindowProc) and SendMessage (direct WindowProc)
+   produce no UI change despite the WindowProc returning 0 (= handled).
+   Keyboard messages might be in the same boat — we couldn't tell from
+   this trace because ESC at the main-menu has no effect. Hypothesis:
+   the wrapper `ddraw.dll` subclasses or replaces the WindowProc and
+   routes input through its own dispatch (maybe to MFC's message map
+   directly), bypassing the standard Win32 flow. Or the engine polls
+   `GetCursorPos` + `GetKeyState` per-frame and ignores window
+   messages for actual input. Action: find the engine's per-frame
+   input-poll function in Ghidra (grep for `GetCursorPos`,
+   `GetAsyncKeyState`, `DirectInput8Create`, or `DirectInputCreate`)
+   and hook the call site to inject state directly — openrecet-style.
+2. **PostMessage'd WM_MOUSE_* lParam gets transformed before
+   DispatchMessage.** POST `lparam=0x012D015A` (x=346, y=301) → engine
+   sees `lparam=0x00A7003B` (x=59, y=167). The transform isn't a
+   constant offset (different posts produce different deltas) and
+   isn't a uniform scale either. Keyboard lParams round-trip
+   verbatim. Likely candidates: Windows itself recomputing mouse
+   coords from cursor position at GetMessage time (undocumented but
+   plausible), or a `SetWindowsHookEx WH_GETMESSAGE` somewhere in the
+   process. Once finding #1 is resolved this becomes moot for input
+   injection, but it's still useful background for understanding the
+   input pipeline.
+
+**Tests green:** 5/5 in 60 ms (CPR suite unchanged; the new force_input
++ filter code is exercised by the three live runs above).
+
+**Stop point** — natural place to `/clear`:
+
+- force_input mechanism wired all the way through, both Send + Post
+  message paths plumbed.
+- Trace filter tool (`input_summary.py`) covers all the common slicing
+  needs (frame range, class whitelist, name blacklist).
+- Workflow doc says "record → filter → replay" with concrete
+  invocations.
+- Two findings logged for the next RE session.
+
+**Next session** picks one of (in order of likely payoff):
+
+1. **Find the engine's input-poll function.** Probably the highest
+   leverage: unblocks scenario replay AND tells us how the engine
+   structures per-frame input state. Start with a grep for input-related
+   imports (`GetCursorPos`, `GetAsyncKeyState`, `GetKeyState`,
+   `DirectInputCreate8`, `DirectInputCreateA`); if none of those, the
+   wrapper does it and we need to RE `ddraw_Dll.dll` instead.
+2. **Audio capture parity with input + frames.** Miles AIL_* has
+   callback APIs (`AIL_register_EOS_callback` etc.); same lossless-record
+   + sparse-extract split as input would land in 1–2 commits.
+3. **Fix `ensure_frida_server()` probe + add `--remote` to smoke-test.**
+   Small carry-forwards; pair well for a single quality-of-life commit.
+4. **Enumerate `sgl_GrabScreen` format codes.** We know `(2, 0)` =
+   24-bit BMP; other values TBD via injected shim.
+
+---
+
 ## 2026-05-24 — hide_window v2: own-HWND-tracking multi-API hooks
 
 Resolved the carry-forward "hide_window doesn't actually hide the
