@@ -83,7 +83,19 @@ DEFAULT_FRIDA_SERVER_EXE = Path(os.environ.get(
 
 
 def wslpath_w(p: Path) -> str:
-    """Translate a Linux path to its Windows form for frida-server.exe."""
+    """Translate a Linux path to its Windows form for frida-server.exe.
+
+    Pass-through when the input already looks Windows-style (drive letter
+    or UNC) — `wslpath -w` SILENTLY CORRUPTS those by stripping backslashes
+    (e.g. `C:\\GOG Games\\Patrician 3` becomes `CGOG GamesPatrician 3`),
+    then frida.spawn fails with NotSupportedError 0x10b (ERROR_DIRECTORY)
+    that takes a while to debug. Detect and skip.
+    """
+    s = str(p)
+    if len(s) >= 2 and s[1] == ":":           # drive letter like C:\
+        return s
+    if s.startswith("\\\\"):                  # UNC like \\wsl.localhost\...
+        return s
     r = subprocess.run(
         ["wslpath", "-w", str(p)],
         capture_output=True, text=True, check=True,
