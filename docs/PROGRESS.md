@@ -7,6 +7,170 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-05-24 — sgl_init_trace works on drop-in + middle-probe mystery
+
+Two QoL fixes that unblock the drop-in's wrapper-bypass diagnostic,
+plus a new mystery surfaced now that the diagnostic actually works.
+
+**Commit `42afaa0` — ungate `sgl_init_trace` LoadLibrary watch.**
+Same trap `ddraw_trace` had (fixed in `02d2f1f`): name-gating the
+LoadLibrary callback. Under retail the explicit
+`LoadLibraryA("ddraw_dll.dll")` does match the `/ddraw_dll\.dll/i`
+gate, so the watch fires and `sgl_init_trace` attaches. Under the
+drop-in the SAME explicit call's arg-string read silently misses
+(arg memory may be reused before onLeave fires, or the path goes
+LoadLibraryEx{A,W} which we never watched). Result: drop-in's
+sgl_init_trace logged `mode=pending → never attached`, completely
+blind to the SGL init we needed to diff. Fix: re-poll the module
+list on EVERY LoadLibrary* completion (incl. Ex variants), same
+pattern as `installDdrawTrace`. Now drop-in surfaces the full
+sgl_InitHardware entry+exit+probe timeline.
+
+**Commit `be6662e` — `wslpath_w` pass-through for already-Windows
+paths.** When --cwd is passed a windows-style string like
+`C:\GOG Games\Patrician 3`, `wslpath -w` silently mangles it into
+`CGOG GamesPatrician 3` (strips backslashes — the tool is for
+Linux→Windows, not pass-through). `frida.spawn` then fails with
+`NotSupportedError 0x10b` (ERROR_DIRECTORY). The error names the
+corrupted cwd but nothing points at wslpath as the culprit. Lost
+about 10 minutes of this session to it. Now we pass-through any
+input that starts with a drive letter or UNC `\\`; only actual
+Linux paths get fed to wslpath.
+
+**Comparison run** — `runs/sgl-init-retail-v3/` vs
+`runs/sgl-init-dropin-v3/` (both Patrician3 + drop-in side by side
+with `--hide-window --force-windowed --ddraw-trace --d3d9-trace
+--sgl-init-trace`):
+
+| event                         | retail              | drop-in              |
+|-------------------------------|---------------------|----------------------|
+| sgl_InitHardware entry        | t=51ms              | t=85ms               |
+| probe (fcn.05002eb0) entry    | t=55ms              | t=86ms               |
+| sgl_InitHardware return       | t=219ms (flag=0)    | t=259ms (flag=0)     |
+| DDraw probe round 1           | t=56-57 (in-fn 2eb0)| t=86 (in-fn 2eb0)    |
+| DDraw probe round **2**       | **t=221-222 ⚠️**    | **MISSING ⚠️**       |
+| DDraw probe round 3 (fn ~3280)| t=364               | t=274                |
+| D3D9 CreateDevice intercept   | fires (Windowed→1)  | never fires          |
+| sgl_GetRectClipper            | not called          | t=272 (we call it)   |
+| sgl_InitScreen                | not called          | t=274 (we call it)   |
+| Window class                  | `Afx:400000:3:0:...`| `OpenMareMain`       |
+
+Hardware init succeeds identically (retval=0x1, flag=0x0 in both).
+The drop-in IS reaching the same SGL bring-up. Both runs walk
+probe rounds 1 + 3 (same code paths). What's MISSING in the drop-in
+is the middle round (retail's round 2 at t=221-222), and downstream
+of that the wrapper never invokes `Direct3DCreate9` → no D3D9 device.
+
+**The middle-probe mystery — surface and pruning.** Round 2's
+`retaddr=0x5002ee6` and `0x5002f19` are unambiguously inside
+`fcn.05002eb0` (the two `DirectDrawEnumerateA` call sites at
+offsets +0x31 and +0x64), so the function body fires twice in
+retail. Yet our `Interceptor.attach` hook on the function entry
+(0x5002eb0) fires **only once**. That's the mystery: how does
+the body run a second time without the entry hook firing?
+
+Hypotheses examined and pruned:
+
+- **Other-caller theory** — would the second invocation come from
+  the OTHER discovered caller (`fn.5019c80`, the helper that wraps
+  the probe; or `sgl_InitHardware_vid` at 0x5019ca0)? Both ARE
+  hooked under `SGL_PROBE_CALLER_RVAS`; neither fires in either
+  run. Indirect via function-pointer table? Python-scanned for any
+  `FF 15 <imm>` referencing a slot containing 0x5002eb0 — none.
+- **Re-entry into sgl_InitHardware** — gate flag @ 0x5080f00 is 0
+  on the captured InitHardware entry+exit, so a re-entry would NOT
+  early-out at the gate check; it would run the full init body
+  including the probe call. But Frida's hook on the export
+  (`sgl_InitHardware` @ 0x5019d50) fires only once.
+- **JMP-into-middle of fcn.05002eb0** — could explain the body
+  firing without the entry hook tripping. The disasm shows
+  fcn.05002eb0 is a single small basic block (137 bytes) with no
+  internal labels that look like sensible jmp targets, so this
+  would require a wrapper-side patch we haven't catalogued.
+- **Stale Frida backtrace** — round 2's backtrace
+  `[0x5002ee6, 0x18041190, 0x5002ee6, 0x5019dde]` has duplicate
+  `0x5002ee6` entries, classic stale-frame signature. So the
+  backtrace UPSTREAM of the call site is unreliable. But the
+  `retaddr` field (`this.returnAddress` in onEnter) is read at
+  the moment of the hook fire and IS authoritative — it tells us
+  the call came from inside fcn.05002eb0 unambiguously.
+
+So all the well-known callers of fcn.05002eb0 are accounted for
+and none of them explain round 2. The wrapper DDRAW.dll itself
+doesn't expose a path that would re-enter ddraw_Dll.dll's probe
+(the dependency only goes ddraw_Dll → DDRAW, not the other way).
+Most likely candidate left: **the wrapper subclasses or hooks
+fcn.05002eb0 itself** as part of its DDraw-interception machinery
+— this would route subsequent calls through a wrapper-side
+trampoline that bypasses our entry hook. But that's speculation;
+the next session needs to add a hook at EACH internal call site
+within fcn.05002eb0 (0x5002ee1 and 0x5002f14) and compare entry-
+vs-internal hit counts to confirm.
+
+**Wrapper window-hook surface (from r2 on `ddraw.dll`).** Looking
+at where the wrapper plugs into windows revealed the actual
+machinery — useful background for the next session:
+
+- **WH_GETMESSAGE hook installer at 0x180468cb.** Wrapper wraps
+  `SetWindowsHookExA`: if `idHook==7` (WH_GETMESSAGE) the wrapper
+  substitutes its own callback at 0x1800232e (= `jmp 0x18046740`,
+  which calls `GetClientRect` + `ClientToScreen` and rewrites the
+  message's x/y — i.e. a mouse-coordinate transformer for
+  windowed-mode scaling). HHOOK is stashed at 0x1844dff0.
+- **Window enumeration at 0x1804468f.** Wrapper imports
+  `EnumWindows` + `GetWindowThreadProcessId` (5 callers) — uses
+  these to find its target HWND, stashes it at 0x1844e5a0.
+- **User32 IAT-hook surface.** Wrapper has `CreateWindowEx{A,W}`,
+  `ShowWindow`, `SetWindowPos`, `SetWindowLong{A,W}`,
+  `MoveWindow`, `GetWindowRect`, `GetWindowPlacement`, etc as
+  strings in `.data` (not `.rdata`) — classic GetProcAddress +
+  IAT-patch resolution. Wrapper intercepts these to capture and
+  manipulate the host's window state.
+
+None of these are dirty-marked as "Patrician3-only" — no exe-name
+strings, no MFC-class-name strings in the binary. So the
+window-class-name hypothesis (retail uses `Afx:400000:3:0:900011:0`,
+drop-in uses `OpenMareMain`) is NOT confirmed by static analysis;
+the wrapper doesn't appear to gate on class name. Whatever the
+discriminator is, it's behavioural.
+
+**Tests:** 6/6 green (CPR suite unchanged).
+
+**Stop point** — clean `/clear` boundary:
+
+- sgl_init_trace works for drop-in (was completely blind before).
+- harness foot-gun (`--cwd "C:\…"`) fixed; reduces dropped time
+  on future re-runs.
+- Diagnostic surface is now apples-to-apples between retail and
+  drop-in for SGL bring-up.
+
+**Next session** picks one of (in order of likely payoff):
+
+1. **Internal-callsite probe hooks for fcn.05002eb0.** Add
+   Interceptor.attach at 0x5002ee1 and 0x5002f14 (the two
+   DirectDrawEnumerateA call sites inside the probe function),
+   not just the entry. If the internal sites fire 2× in retail
+   but the entry fires only 1×, we know the second invocation
+   enters the function via a non-entry path (= wrapper trampoline
+   or static patch).
+2. **Hook ddraw.dll's window-enumeration / hook-install paths
+   directly.** Backtraces from `EnumWindows` + the wrapper's
+   WH_GETMESSAGE installation tell us WHEN the wrapper decides it
+   has the host's HWND. If retail fires it but drop-in doesn't,
+   the difference is in what host-side event triggered it.
+3. **Window-class A/B test.** Change drop-in's class to
+   `Afx:400000:3:0:900011:0` literally. If the wrapper engages,
+   we have a (negative-to-prior-hypothesis) answer. If it doesn't,
+   we've ruled out class-name gating live (the static analysis
+   already says no).
+4. **MFC bring-up minimal port.** Mirror retail's MFC
+   InitInstance shape verbatim (instead of plain Win32). The
+   wrapper probably keys on something MFC sets up — message
+   pump topology, idle handler, window lifecycle — that we'd
+   never replicate without going through MFC's machinery.
+
+---
+
 ## 2026-05-24 — Backtrace of EndScene + drop-in DLL-search fix
 
 Follow-up addition to today's earlier session (D3D9 trace + gl.cfg).
