@@ -1246,6 +1246,39 @@ let g_d3d9_trace_until_frame = 30;
 let g_d3d9_trace_call_count  = 0;
 let g_d3d9_device_patched    = false;
 
+// ─── SGL init trace (ddraw_Dll.dll's sgl_InitHardware + probe gate) ──
+// Diagnostic for the next layer of the all-zero-grab puzzle. Under retail
+// sgl_InitHardware fires its DirectDrawEnumerate probe at fcn.05002eb0.
+// Under our drop-in sgl_InitHardware returns 1 (success) but the probe
+// never runs. The most likely reason is the early-exit gate at
+// `if ([sgl_dll_base + 0x80f00] != 0) return 1;` (see r2 analysis of
+// fcn.05019d50 in `vendor/original/ddraw_Dll.dll`).
+//
+// This trace hooks:
+//   * `ddraw_Dll.dll!sgl_InitHardware` entry + exit. On entry, reads the
+//     [base+0x80f00] gate flag — if non-zero, that's our smoking gun.
+//   * `ddraw_Dll.dll!fcn.05002eb0` (RVA 0x2eb0) entry. If this fires the
+//     engine reached the probe; if not, sgl_InitHardware early-exited.
+//
+// Message protocol:
+//   {kind:'sgl_init_trace_ready', mode:'attached'|'pending'|'absent',
+//                                 path, base}
+//   {kind:'sgl_init_call', method:'sgl_InitHardware'|'probe'|'sgl_InitHardware_ret',
+//                          flag_value (entry only), retval (ret only),
+//                          retaddr, backtrace, t_ms, thread}
+let g_sgl_init_trace_enabled = false;
+let g_sgl_init_trace_attached = false;
+const SGL_DLL_NAME    = 'ddraw_Dll.dll';
+const SGL_FLAG_RVA    = 0x80f00;   // [sgl_dll_base + 0x80f00] gate flag
+const SGL_PROBE_RVA   = 0x2eb0;    // fcn.05002eb0 — DirectDrawEnumerate probe
+// Other identified callers of the probe (from r2 xref analysis of
+// ddraw_Dll.dll). All three eventually call fcn.05002eb0; tracing entry
+// on all of them tells us which path the engine actually walks.
+const SGL_PROBE_CALLER_RVAS = {
+    'sgl_InitHardware_vid_RVA': 0x19ca0,  // standalone export, same body as InitHardware
+    'probe_wrapper_RVA':        0x19c80,  // internal helper — just calls probe + checks result
+};
+
 // ─── DDRAW.dll entry-point trace ──────────────────────────────────────
 // Diagnostic for the all-zero-grab puzzle: under retail, the wrapper
 // `<gamedir>/ddraw.dll` autonomously drives per-frame render via
@@ -1674,6 +1707,137 @@ function installDdrawTrace() {
         return;
     }
     let armed = false;
+    // Fire on EVERY LoadLibrary* completion and just re-check the module
+    // list. Gating on the lib name is a trap: DDRAW.dll can load as a
+    // static dependency of ddraw_Dll.dll (the SGL renderer) and the
+    // recursive resolution doesn't surface through LoadLibrary*, so a
+    // name-gated watcher never fires. Cheap re-poll is reliable.
+    const arm = function (name) {
+        const exp = k32.findExportByName(name);
+        if (!exp) return;
+        Interceptor.attach(exp, {
+            onLeave: function () {
+                if (armed) return;
+                if (doAttach()) armed = true;
+            },
+        });
+    };
+    arm('LoadLibraryA');
+    arm('LoadLibraryW');
+    arm('LoadLibraryExA');
+    arm('LoadLibraryExW');
+    send({kind:        'ddraw_trace_ready',
+          mode:        'pending',
+          until_frame: g_ddraw_trace_until_frame});
+    log('ddraw_trace: ddraw.dll not loaded yet; armed LoadLibrary* watch');
+}
+
+function installSglInitTrace() {
+    function backtrace(ctx) {
+        try {
+            return Thread.backtrace(ctx, Backtracer.ACCURATE)
+                .slice(0, 10)
+                .map(function (a) { return a.toString(); });
+        } catch (_) { return null; }
+    }
+
+    function doAttach() {
+        if (g_sgl_init_trace_attached) return true;
+        const sgl = Process.findModuleByName(SGL_DLL_NAME);
+        if (!sgl) return false;
+
+        const flagAddr   = sgl.base.add(SGL_FLAG_RVA);
+        const probeAddr  = sgl.base.add(SGL_PROBE_RVA);
+        const initHwExp  = sgl.findExportByName('sgl_InitHardware');
+
+        if (!initHwExp) {
+            err('sgl_init_trace', 'sgl_InitHardware export not found in ' +
+                sgl.path);
+            send({kind: 'sgl_init_trace_ready', mode: 'absent',
+                  path: sgl.path, base: sgl.base.toString()});
+            return true;  // give up; one-shot
+        }
+
+        Interceptor.attach(initHwExp, {
+            onEnter: function (args) {
+                let flagVal = '(unreadable)';
+                try { flagVal = '0x' + flagAddr.readU32().toString(16); }
+                catch (_) {}
+                send({kind:        'sgl_init_call',
+                      method:      'sgl_InitHardware',
+                      flag_value:  flagVal,
+                      retaddr:     this.returnAddress.toString(),
+                      backtrace:   backtrace(this.context),
+                      t_ms:        nowMs(),
+                      thread:      Process.getCurrentThreadId()});
+            },
+            onLeave: function (retval) {
+                let flagVal = '(unreadable)';
+                try { flagVal = '0x' + flagAddr.readU32().toString(16); }
+                catch (_) {}
+                send({kind:        'sgl_init_call',
+                      method:      'sgl_InitHardware_ret',
+                      flag_value:  flagVal,
+                      retval:      retval.toString(),
+                      t_ms:        nowMs(),
+                      thread:      Process.getCurrentThreadId()});
+            },
+        });
+
+        Interceptor.attach(probeAddr, {
+            onEnter: function (args) {
+                send({kind:      'sgl_init_call',
+                      method:    'probe',
+                      retaddr:   this.returnAddress.toString(),
+                      backtrace: backtrace(this.context),
+                      t_ms:      nowMs(),
+                      thread:    Process.getCurrentThreadId()});
+            },
+        });
+
+        // Trace the other identified probe callers — same backtrace
+        // schema so we can tell which path the engine actually walks.
+        for (const label in SGL_PROBE_CALLER_RVAS) {
+            const rva  = SGL_PROBE_CALLER_RVAS[label];
+            const addr = sgl.base.add(rva);
+            const name = label.replace(/_RVA$/, '');
+            try {
+                Interceptor.attach(addr, {
+                    onEnter: function (args) {
+                        send({kind:      'sgl_init_call',
+                              method:    name,
+                              retaddr:   this.returnAddress.toString(),
+                              backtrace: backtrace(this.context),
+                              t_ms:      nowMs(),
+                              thread:    Process.getCurrentThreadId()});
+                    },
+                });
+            } catch (e) {
+                err('sgl_init_trace.' + name, addr + ': ' + e.message);
+            }
+        }
+
+        g_sgl_init_trace_attached = true;
+        send({kind: 'sgl_init_trace_ready', mode: 'attached',
+              path: sgl.path, base: sgl.base.toString(),
+              flag_addr: flagAddr.toString(),
+              probe_addr: probeAddr.toString(),
+              init_hw_addr: initHwExp.toString()});
+        log('sgl_init_trace: hooked sgl_InitHardware @ ' + initHwExp +
+            ' + probe @ ' + probeAddr + ' on ' + sgl.path +
+            ' (flag @ ' + flagAddr + ')');
+        return true;
+    }
+
+    if (doAttach()) return;
+
+    const k32 = Process.findModuleByName('kernel32.dll');
+    if (!k32) {
+        err('installSglInitTrace',
+            'kernel32.dll not loaded — cannot wait for ' + SGL_DLL_NAME);
+        return;
+    }
+    let armed = false;
     const arm = function (name, isWide) {
         const exp = k32.findExportByName(name);
         if (!exp) return;
@@ -1685,17 +1849,16 @@ function installDdrawTrace() {
             onLeave: function () {
                 if (armed) return;
                 if (!this.lib) return;
-                if (!/ddraw\.dll/i.test(this.lib)) return;
+                if (!/ddraw_dll\.dll/i.test(this.lib)) return;
                 if (doAttach()) armed = true;
             },
         });
     };
     arm('LoadLibraryA', false);
     arm('LoadLibraryW', true);
-    send({kind:        'ddraw_trace_ready',
-          mode:        'pending',
-          until_frame: g_ddraw_trace_until_frame});
-    log('ddraw_trace: ddraw.dll not loaded yet; armed LoadLibrary* watch');
+    send({kind: 'sgl_init_trace_ready', mode: 'pending'});
+    log('sgl_init_trace: ' + SGL_DLL_NAME + ' not loaded yet; armed ' +
+        'LoadLibrary* watch');
 }
 
 // ─── attach ─────────────────────────────────────────────────────────────
@@ -1750,6 +1913,7 @@ rpc.exports = {
         g_d3d9_trace_until_frame = (cfg.d3d9_trace_until_frame | 0) || 30;
         g_ddraw_trace_enabled    = !!cfg.ddraw_trace;
         g_ddraw_trace_until_frame = (cfg.ddraw_trace_until_frame | 0) || 30;
+        g_sgl_init_trace_enabled = !!cfg.sgl_init_trace;
         // Target module override: drop-in binaries (openmare-debug.exe etc)
         // share the wrapper + system DLLs with retail but have a different
         // .text layout. We still attach as the agent's primary module
@@ -1931,6 +2095,14 @@ rpc.exports = {
             // time, the LoadLibrary* fallback covers the cold case.
             try { installDdrawTrace(); }
             catch (e) { err('installDdrawTrace', e.message); }
+        }
+        if (g_sgl_init_trace_enabled) {
+            // Diagnostic. Hooks ddraw_Dll.dll's sgl_InitHardware entry
+            // + exit and fcn.05002eb0 (probe) entry. Tells us whether
+            // sgl_InitHardware early-exits via the [base+0x80f00] gate
+            // or actually reaches the DirectDrawEnumerate probe.
+            try { installSglInitTrace(); }
+            catch (e) { err('installSglInitTrace', e.message); }
         }
 
         log('agent init complete');

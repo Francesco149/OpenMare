@@ -262,6 +262,7 @@ class CaptureConfig:
     d3d9_trace_until_frame: int = 30
     ddraw_trace:      bool = False
     ddraw_trace_until_frame: int = 30
+    sgl_init_trace:   bool = False
     force_resolution: tuple[int, int] | None = None
     # Engine accepts /nointro (skip Intro_*.bik / Trailer.bik playback via
     # binkplay.exe) and /lowintro (play the shortest intro only). The
@@ -574,6 +575,33 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
                 f_log.write(f"[ddraw_trace] mode={mode} "
                             f"until_frame={p.get('until_frame')}\n")
             return
+        if kind == "sgl_init_trace_ready":
+            mode = p.get("mode", "?")
+            if mode == "attached":
+                f_log.write(
+                    f"[sgl_init_trace] attached on {p.get('path')} "
+                    f"(base={p.get('base')} flag@{p.get('flag_addr')} "
+                    f"probe@{p.get('probe_addr')} "
+                    f"init_hw@{p.get('init_hw_addr')})\n")
+            else:
+                f_log.write(f"[sgl_init_trace] mode={mode}\n")
+            return
+        if kind == "sgl_init_call":
+            method = p.get("method", "")
+            line = (f"[sgl_init] t={p.get('t_ms'):>5}ms thread={p.get('thread')} "
+                    f"{method}")
+            if "flag_value" in p:
+                line += f" flag={p.get('flag_value')}"
+            if "retval" in p:
+                line += f" retval={p.get('retval')}"
+            if "retaddr" in p:
+                line += f" retaddr={p.get('retaddr')}"
+            f_log.write(line + "\n")
+            bt = p.get("backtrace")
+            if bt:
+                for frame in bt[:6]:
+                    f_log.write(f"[sgl_init]   ↑ {frame}\n")
+            return
         if kind == "ddraw_call":
             f_ddraw.write(json.dumps({
                 "kind":      "call",
@@ -717,6 +745,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             "d3d9_trace_until_frame": int(cfg.d3d9_trace_until_frame),
             "ddraw_trace":       bool(cfg.ddraw_trace),
             "ddraw_trace_until_frame": int(cfg.ddraw_trace_until_frame),
+            "sgl_init_trace":    bool(cfg.sgl_init_trace),
             # Module name the agent's RVA table is keyed against. Derived
             # from the spawned exe's basename — matches Frida's
             # Process.findModuleByName() lookup on Windows. When this is
@@ -938,6 +967,15 @@ def main(argv: list[str] | None = None) -> int:
                     metavar="N", help="stop emitting ddraw_call events once "
                          "the engine's manual frame counter exceeds N "
                          "(default 30)")
+    ap.add_argument("--sgl-init-trace", action="store_true",
+                    help="hook ddraw_Dll.dll!sgl_InitHardware entry+exit "
+                         "and fcn.05002eb0 (DirectDrawEnumerate probe). "
+                         "On each sgl_InitHardware entry, reads the "
+                         "[base+0x80f00] gate flag. Diagnoses why the "
+                         "drop-in's sgl_InitHardware returns success but "
+                         "never triggers the probe rounds. Events go to "
+                         "the agent log; volume is low (a handful of "
+                         "events per boot).")
     args = ap.parse_args(argv)
 
     fr_tuple: tuple[int, int] | None = None
@@ -973,6 +1011,7 @@ def main(argv: list[str] | None = None) -> int:
         d3d9_trace_until_frame=args.d3d9_trace_until_frame,
         ddraw_trace=args.ddraw_trace,
         ddraw_trace_until_frame=args.ddraw_trace_until_frame,
+        sgl_init_trace=args.sgl_init_trace,
         force_resolution=fr_tuple,
     )
     args.run_dir.mkdir(parents=True, exist_ok=True)
