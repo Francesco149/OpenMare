@@ -7,6 +7,150 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-05-24 — Archive port + persistent sgl_* call tracer
+
+Continued investigating the all-zero grab from the previous task-#6
+dig.  Two committable artefacts landed; the root cause of the
+all-zero grab is now narrowed but not closed.
+
+**Landed:**
+
+- **`src/arc.{c,h}`** — minimal `archiver.dll` binding (3 exports:
+  `arc_CreateContainerEx`, `arc_AppendArchive`, `arc_ReleaseContainer`).
+  We'll need this anyway for fonts + sprites later.
+- **`src/main.c::sgl_load_archives()`** — port of retail's
+  `FUN_004bc880`: `arc_CreateContainerEx("sgl2d", 1)` → loop
+  `arc_AppendArchive` against `p2arch0_eng.cpr`, `p2arch1_eng.cpr`,
+  … until failure → `sgl_SetArchive(container)`.  Format string
+  `"p2arch%d_eng.cpr"` recovered from VA 0x006bef10 (the asm at the
+  call site is `mov ecx, [0x6bef24]; push ecx; call 0x4bc880` —
+  Ghidra had missed the arg).  `--no-arc` flag opts out.
+  Verified: loads 2 archives, `sgl_SetArchive` returns a handle —
+  but **the grab is still all-zero**.  Ruled out the "SGL gates
+  draws on an archive" hypothesis.
+
+- **`tools/frida/openmare-agent.js` — persistent SGL call tracer**
+  (`init({sgl_trace: true, sgl_trace_until_frame: N})`).  After
+  `fn_sgl_load_dll` populates the 180-entry slot table, walks the
+  table, resolves each `.data` slot's runtime DLL fn pointer, and
+  `Interceptor.attach()` onEnter on each.  Each call emits a one-line
+  `sgl_call` event streamed into `runs/<dir>/sgl_trace.jsonl`.
+  Auto-stops past `until_frame` to keep volume bounded.  CLI:
+  `--sgl-trace [--sgl-trace-until-frame N]`.  171/180 probes
+  successfully install; 9 fail with Frida's "unable to intercept
+  function — short prologue" error (significant blind spot: includes
+  `sgl_Begin3D` + `sgl_Finish3D`).
+
+**Findings from the first trace run (and why task #6 is harder than
+hoped):**
+
+Trace against retail (boot through ~5s) with `--force-windowed`
+captured 138 sgl_* calls.  Crucial: the only calls captured were
+boot-init (sgl_InitHardware, internal DLL setup) and CLEANUP
+(sgl_CleanUp ×2, sgl_DestroyActiveScreen ×2, sgl_ShotDown, 128×
+sgl_FreeOdinMesh, sgl_FreeAllTextures).  No `sgl_GetRectClipper`,
+no `sgl_InitScreen`, no per-frame `sgl_FillSolidRect` /
+`sgl_SwapBuffer` calls at all — yet the engine ran for 6 seconds
+with 525 frame-pump ticks.
+
+Decoded against `FUN_004bc680` (the sgl_init wrapper):
+
+```c
+DAT_006dccc4 = FUN_004bad00(*param_1);  // sgl_load
+...
+iVar1 = FUN_004bb570();                 // sgl_InitHardware
+if (iVar1 == 0) {                        // INIT FAILED
+    FUN_004bb240();  FUN_004bae80();    // cleanup ← THIS is what we saw
+    bVar2 = false;                       // return false to caller
+}
+```
+
+So **`sgl_InitHardware` failed** in this trace, FUN_004bc680
+returned false, and InitInstance took its `Error_initialising_SGL`
+branch.  Why didn't we see the MessageBox?  The error handler
+`FUN_004649f0` formats + posts the modal, but calls `FUN_00463c60`
+first which (per name + position) is most likely an `fwrite_stderr`
+or in-process error-log path that may set a flag clearing the modal.
+Either way: `PostQuitMessage(1)` is called — but the engine's main
+loop kept iterating for 6s with no rendering.  Likely explanation:
+MFC + AfxWinMain doesn't honor `WM_QUIT` until the next
+`PeekMessage` after our hook injected the WM_QUIT via PostQuit, OR
+the harness's MessageBox→IDOK redirect caused a different control
+flow than retail's normal exit.
+
+**The load-bearing finding: `sgl_InitHardware` failed under
+`--force-windowed`.**  The wrapper's `IDirect3D9::CreateDevice` is
+patched to force `d3dpp.Windowed=TRUE`, which fights with the SGL
+DLL's request for `DDSCL_EXCLUSIVE | DDSCL_FULLSCREEN` cooperative
+level.  So retail-under-force-windowed exercises a *different code
+path* than normal retail; the trace isn't representative of the
+healthy boot.
+
+**Implications for the drop-in:**
+
+- Our drop-in's `sgl_InitHardware` *succeeds* (the log says
+  `sgl_InitHardware() ok`).  Different failure mode than retail-
+  under-force-windowed: our drop-in passes `fullscreen=0` to
+  `sgl_InitScreen` (DDSCL_NORMAL), the wrapper accepts, allocates
+  *something*, but the grabbed surface is all zeros.
+
+- The two failure modes share a root cause hypothesis: **the DDraw
+  wrapper at `<game-dir>/ddraw.dll` doesn't gracefully handle
+  windowed mode.**  Retail in the GOG install always boots
+  fullscreen (gl.cfg defaults), so the windowed path is untested
+  territory in this asset bundle.  Either the wrapper allocates a
+  back buffer that's never blitted to anything sgl_GrabScreen can
+  read, or `DDSCL_NORMAL` returns a degraded surface entirely.
+
+- To unblock visible-pixel validation we need either: (a) fullscreen
+  testing (display takeover for ~6 s per run, intrusive), (b) a
+  different DDraw provider for our drop-in (MS system32 — but
+  retail's previous behavior on this same provider was *also*
+  all-zero, so this is a different bug to chase), or (c) a different
+  windowed-mode-capable ddraw.dll wrapper sourced from elsewhere.
+
+**Workflow lesson:** persistent tools earn their keep.  The tracer
+was built specifically for task #6 but is already documented as the
+go-to "what's the engine doing inside the SGL DLL right now"
+diagnostic — every future "is the engine even calling this fn"
+question routes through it.
+
+**Stop point:**
+
+- Archive port + tracer committed.  Task #6 still open; root cause
+  hypothesis (wrapper windowed-mode brokenness) needs validation
+  via either fullscreen retail trace (intrusive) or alternate
+  wrapper sourcing.
+
+**Next session candidates** (in priority order, deferred):
+
+1. **Trace retail in NORMAL (fullscreen) mode** to get an accurate
+   baseline sgl_* call sequence.  Requires user buy-in for ~6-10s
+   display takeover.  Will definitively answer "what does retail do
+   per-frame that our drop-in doesn't?"  The trace will probably
+   show many per-frame calls our --force-windowed run hid because
+   sgl_InitHardware failed.
+
+2. **Fix the 9-fn tracer blind spot.**  Frida's Interceptor refuses
+   to attach to a few SGL exports (sgl_Begin3D/sgl_Finish3D/etc) due
+   to short prologues.  Alternative: hook the *thunks* in
+   Patrician3.exe (`jmp [slot]` 6-byte stubs) instead of the DLL
+   functions.  Thunks always have at least 6 bytes of safe code.
+   Would also let us trace by caller-side address (FUN_004bb4XX
+   range), useful for correlating with retail's decompile.
+
+3. **`gl.cfg` parser** (port of `FUN_004bc010`).  Independent of
+   the task-#6 dig; gives us proper TextureCacheSize + Renderer-DLL
+   name resolution and unblocks any future settings work.  Clean
+   isolated commit.
+
+4. **Pivot to Phase 2 extractor work** (CPR archives).  With
+   `arc_AppendArchive` bindings now in place, we have a working
+   reference implementation to cross-validate any Python extractor
+   against.
+
+---
+
 ## 2026-05-24 — Task #6 dig: per-frame draws land in nothing (deferred)
 
 Investigated why our `sgl_FillSolidRect` / `sgl_ClearBuffer` calls
