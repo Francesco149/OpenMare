@@ -684,6 +684,20 @@ static int create_main_window(void)
      * per process is sufficient (ShowCursor maintains a refcount;
      * negative-on-balance hides). */
     ShowCursor(FALSE);
+
+    /* Retail's InitInstance, right after FUN_004c0a20:
+     *   LoadIconA(hInst, 0x8e); SendMessage(hwnd, WM_SETICON, ?, hIcon);
+     * Icon resource ID 142 ships inside Patrician3.exe.  We don't have
+     * an .rc file yet (the drop-in is icon-less), so the LoadIcon call
+     * for 0x8e returns NULL.  We still issue the SendMessage so the
+     * wrapper DDRAW.dll's User32 IAT-hook surface (which intercepts
+     * SendMessage + window-state APIs to spot the host's HWND) sees
+     * the same boot-time message-traffic shape as retail.  The NULL
+     * icon arg just leaves the window with the class-default icon,
+     * which we also don't set, so the title bar uses the OS default. */
+    HICON hIcon = LoadIconA(g_hInstance, MAKEINTRESOURCEA(0x8e));
+    SendMessageA(g_hwnd, WM_SETICON, /*ICON_BIG=*/1, (LPARAM)hIcon);
+
     return 1;
 }
 
