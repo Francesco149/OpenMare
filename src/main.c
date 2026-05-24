@@ -47,10 +47,13 @@
  * :<brush>:<icon>") — retail's class is "Afx:400000:3:0:900011:0" on
  * Win9x/2000. The brush handle changes per OS version so we don't
  * hardcode the full string; we format it from the same inputs MFC uses
- * (style=3, cursor=0, brush=WHITE_BRUSH, icon=0). See FUN_004c0a20
+ * (style=3, cursor=0, brush=BLACK_BRUSH, icon=0). See FUN_004c0a20
  * decompile + winmain-and-bootstrap.md §"InitInstance call chain". */
 static char g_class_name[64];
-#define OPENMARE_TITLE  "Patrician III"
+/* Title bar matches retail's CWnd m_pszTitle ("Patrician 3", not the
+ * "III" you'd expect from the box art) — captured via Frida from the
+ * CreateWindowEx call on retail. */
+#define OPENMARE_TITLE  "Patrician 3"
 
 /* Retail's mode-fail error string is "The resolution 800x600x16 couldn't…"
  * so 800x600 is the engine's baked-in default surface size. */
@@ -603,11 +606,13 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
  *   "Afx:<hInst:%x>:<style:%x>:<cursor:%x>:<brush:%x>:<icon:%x>"
  *
  * For retail Patrician3.exe with hInst=0x400000, style=3
- * (CS_HREDRAW|CS_VREDRAW), cursor=0, brush=GetStockObject(WHITE_BRUSH),
- * icon=0, this yields exactly "Afx:400000:3:0:900011:0" on Win9x/2000.
- * On modern Windows the WHITE_BRUSH handle value differs so the brush
- * field will be a different hex value — but the format and the four
- * inputs are byte-identical to retail. */
+ * (CS_HREDRAW|CS_VREDRAW), cursor=0, brush=GetStockObject(BLACK_BRUSH=4),
+ * icon=0, this yields exactly "Afx:400000:3:0:900011:0" on the user's
+ * Win10 machine (live-captured via Frida on retail).  Note retail uses
+ * GetStockObject(4) which is BLACK_BRUSH (stock-id 4), commonly mis-read
+ * as WHITE_BRUSH — both are stock brushes, the numeric id is what
+ * matters.  Brush handle values are per-OS-build but our exe runs on
+ * the same machine as retail so the four fields are byte-identical.  */
 static void compose_afx_class_name(char *out, size_t out_sz,
                                    HINSTANCE hInst, UINT style,
                                    HCURSOR cursor, HBRUSH brush, HICON icon)
@@ -633,23 +638,30 @@ static int register_window_class(void)
      * No CS_OWNDC — DDraw doesn't need a private DC and some DDraw
      * paths get confused by it.
      *
-     * hbrBackground = GetStockObject(WHITE_BRUSH) — retail picks the
-     * white brush via GetStockObject(4) and passes it to
-     * AfxRegisterWndClass.  We override WM_ERASEBKGND below so the
-     * brush is never actually painted; the assignment exists only so
-     * the class-name hash matches retail. */
-    HBRUSH white_brush = (HBRUSH)GetStockObject(WHITE_BRUSH);
+     * hbrBackground = GetStockObject(BLACK_BRUSH=4) — retail picks
+     * stock brush id 4 via GetStockObject(4) which is BLACK_BRUSH.
+     * (Mis-read as WHITE_BRUSH on the first port pass — id 0 is white,
+     * id 4 is black.)  We override WM_ERASEBKGND below so the brush is
+     * never actually painted; the assignment exists only so the class-
+     * name hash matches retail's exact byte-for-byte output.
+     *
+     * Validated 2026-05-24: with BLACK_BRUSH the live drop-in class
+     * name is "Afx:3f0000:3:0:900011:0" — same brush hex (900011) as
+     * retail's "Afx:400000:3:0:900011:0", only the hInst differs
+     * (drop-in base is 0x3f0000 vs retail's 0x400000 because mingw-w64
+     * picks a different prefer-load-address). */
+    HBRUSH black_brush = (HBRUSH)GetStockObject(BLACK_BRUSH);
     UINT   class_style = CS_HREDRAW | CS_VREDRAW;
     compose_afx_class_name(g_class_name, sizeof g_class_name,
                            g_hInstance, class_style,
-                           /*cursor*/ NULL, white_brush, /*icon*/ NULL);
+                           /*cursor*/ NULL, black_brush, /*icon*/ NULL);
 
     WNDCLASSA wc = {0};
     wc.style         = class_style;
     wc.lpfnWndProc   = wndproc;
     wc.hInstance     = g_hInstance;
     wc.hCursor       = NULL;          /* retail passes 0 — engine manages cursor itself */
-    wc.hbrBackground = white_brush;
+    wc.hbrBackground = black_brush;
     wc.lpszClassName = g_class_name;
     return RegisterClassA(&wc) != 0;
 }
