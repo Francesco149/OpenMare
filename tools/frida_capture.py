@@ -258,6 +258,8 @@ class CaptureConfig:
     record_input:     bool = False
     sgl_trace:        bool = False
     sgl_trace_until_frame: int = 30
+    d3d9_trace:       bool = False
+    d3d9_trace_until_frame: int = 30
     force_resolution: tuple[int, int] | None = None
     # Engine accepts /nointro (skip Intro_*.bik / Trailer.bik playback via
     # binkplay.exe) and /lowintro (play the shortest intro only). The
@@ -283,12 +285,14 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
     trace_jsonl  = run_dir / "trace.jsonl"
     input_jsonl  = run_dir / "input.jsonl"
     sgl_jsonl    = run_dir / "sgl_trace.jsonl"
+    d3d9_jsonl   = run_dir / "d3d9_trace.jsonl"
     agent_log    = run_dir / "agent.log"
 
     f_audio = audio_jsonl.open("w", buffering=1)
     f_trace = trace_jsonl.open("w", buffering=1)
     f_input = input_jsonl.open("w", buffering=1)
     f_sgl   = sgl_jsonl  .open("w", buffering=1)
+    f_d3d9  = d3d9_jsonl .open("w", buffering=1)
     f_log   = agent_log  .open("w", buffering=1)
 
     captured: list[int] = []
@@ -511,6 +515,34 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
                 "retaddr":  p.get("retaddr", ""),
             }) + "\n")
             return
+        if kind == "d3d9_trace_ready":
+            # Two-mode install: 'patched' once we've walked the vtable
+            # and hooked Present/EndScene; 'pending' if d3d9.dll wasn't
+            # loaded yet and we're waiting on LoadLibrary*.
+            mode = p.get("mode", "?")
+            if mode == "patched":
+                f_log.write(f"[d3d9_trace] device vtable patched: "
+                            f"present={p.get('present_addr')} "
+                            f"endscene={p.get('endscene_addr')} "
+                            f"attached={p.get('attached')}/2 "
+                            f"until_frame={p.get('until_frame')}\n")
+            else:
+                f_log.write(f"[d3d9_trace] waiting for d3d9.dll to load "
+                            f"(until_frame={p.get('until_frame')})\n")
+            return
+        if kind == "d3d9_call":
+            # IDirect3DDevice9::Present or ::EndScene fired. If these
+            # land per-frame while sgl_trace is silent, hypothesis #1
+            # (wrapper bypasses SGL for per-frame render) is confirmed.
+            f_d3d9.write(json.dumps({
+                "method":   p.get("method", ""),
+                "args":     p.get("args", []),
+                "frame":    int(p.get("frame", -1)),
+                "t_ms":     int(p.get("t_ms", 0)),
+                "thread":   int(p.get("thread", 0)),
+                "retaddr":  p.get("retaddr", ""),
+            }) + "\n")
+            return
         if kind == "frame_tick":
             # Per-frame heartbeat from installFrameCounterHook(); fires
             # ~50/sec under normal play and far faster under turbo. We
@@ -638,6 +670,8 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             "record_input":      bool(cfg.record_input),
             "sgl_trace":         bool(cfg.sgl_trace),
             "sgl_trace_until_frame": int(cfg.sgl_trace_until_frame),
+            "d3d9_trace":        bool(cfg.d3d9_trace),
+            "d3d9_trace_until_frame": int(cfg.d3d9_trace_until_frame),
         }
         if cfg.force_resolution is not None:
             init_cfg["force_resolution"] = [int(cfg.force_resolution[0]),
@@ -697,7 +731,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
     captured.extend(swept)
 
     f_audio.close(); f_trace.close(); f_input.close()
-    f_sgl.close();   f_log.close()
+    f_sgl.close();   f_d3d9.close(); f_log.close()
 
     return CaptureResult(
         exit_code=exit_code,
@@ -829,6 +863,16 @@ def main(argv: list[str] | None = None) -> int:
                     metavar="N", help="stop emitting sgl_call events once "
                          "the engine's manual frame counter exceeds N "
                          "(default 30 = ~15 main-loop iterations)")
+    ap.add_argument("--d3d9-trace", action="store_true",
+                    help="hook IDirect3DDevice9::Present + EndScene on the "
+                         "wrapper's D3D9 device. Tests hypothesis #1: that "
+                         "ddraw.dll wrapper bypasses the SGL thunks for per-"
+                         "frame render. Events stream into d3d9_trace.jsonl, "
+                         "bounded by --d3d9-trace-until-frame")
+    ap.add_argument("--d3d9-trace-until-frame", type=int, default=30,
+                    metavar="N", help="stop emitting d3d9_call events once "
+                         "the engine's manual frame counter exceeds N "
+                         "(default 30)")
     args = ap.parse_args(argv)
 
     fr_tuple: tuple[int, int] | None = None
@@ -860,6 +904,8 @@ def main(argv: list[str] | None = None) -> int:
         record_input=args.record_input,
         sgl_trace=args.sgl_trace,
         sgl_trace_until_frame=args.sgl_trace_until_frame,
+        d3d9_trace=args.d3d9_trace,
+        d3d9_trace_until_frame=args.d3d9_trace_until_frame,
         force_resolution=fr_tuple,
     )
     args.run_dir.mkdir(parents=True, exist_ok=True)

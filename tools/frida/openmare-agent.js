@@ -1191,6 +1191,48 @@ let g_sgl_trace_until_frame = 30;
 let g_sgl_trace_installed   = 0;
 let g_sgl_trace_call_count  = 0;
 
+// ─── D3D9 device trace ────────────────────────────────────────────────
+// Hypothesis #1 from the 2026-05-24 sgl-trace post-init-silence puzzle:
+// `<gamedir>/ddraw.dll` is a DDraw → D3D9 wrapper that, after the SGL
+// DLL's init+cleanup chain (138 events fire in the first 175 ms then
+// goes silent), takes over per-frame rendering directly on its own
+// D3D9 device — bypassing the EXE-side sgl_* thunks entirely. BMPs
+// still land in <gamedir>/grabs/ via sgl_GrabScreen, but the trace
+// shows zero sgl_* calls after t=727ms.
+//
+// To validate: hook IDirect3DDevice9::Present (vtbl slot 17, byte
+// offset 0x44) and IDirect3DDevice9::EndScene (slot 42, offset 0xA8).
+// If these fire per-frame in the same window where sgl_* trace is
+// silent, the wrapper's bypass is confirmed and we know where the
+// real per-frame work happens.
+//
+// Plumbing mirrors installForceWindowedHooks() Layer 2: hook
+// d3d9!Direct3DCreate9, on its onLeave walk vtable[0x40] =
+// IDirect3D9::CreateDevice, hook that, and on its onLeave read
+// *ppReturnedDeviceInterface (=args[6] deref) to get the device,
+// then walk that device's vtable for Present/EndScene. If d3d9.dll
+// isn't loaded yet, defer via a one-shot LoadLibrary* hook (same
+// pattern as the L2 fallback).
+//
+// IDirect3DDevice9 vtable layout (d3d9.h order, ×4 for byte offset on x86):
+//   slot 16  Reset        offset 0x40
+//   slot 17  Present      offset 0x44   ← per-frame buffer flip
+//   slot 41  BeginScene   offset 0xA4
+//   slot 42  EndScene     offset 0xA8   ← per-frame draw bracket close
+//
+// Event throttling: bounded by g_d3d9_trace_until_frame the same way
+// sgl_trace is. Per-frame Present + EndScene over a typical 100-frame
+// boot window = 200 events max — well below pump-counter chatter.
+//
+// Message protocol:
+//   {kind:'d3d9_trace_ready', present_addr, endscene_addr, mode:'patched'|'pending'}
+//   {kind:'d3d9_call', method:'Present'|'EndScene', frame, t_ms,
+//                      thread, retaddr, args:[hex×4]}
+let g_d3d9_trace_enabled     = false;
+let g_d3d9_trace_until_frame = 30;
+let g_d3d9_trace_call_count  = 0;
+let g_d3d9_device_patched    = false;
+
 function installSglCallTrace() {
     Interceptor.attach(rva(ADDR.fn_sgl_load_dll), {
         onLeave: function (retval) {
@@ -1321,6 +1363,145 @@ function installSglTraceProbes() {
         'manual_frame_counter > ' + g_sgl_trace_until_frame);
 }
 
+function installD3D9PresentTrace() {
+    // Attach onEnter of one of the per-frame device methods (Present /
+    // EndScene). Both fire once per rendered frame in the wrapper-rendered
+    // path. capturedMethod is closed-over so the event has its label.
+    function attachDeviceMethod(methodAddr, methodName) {
+        try {
+            Interceptor.attach(methodAddr, {
+                onEnter: function (args) {
+                    if (g_manual_frame_counter > g_d3d9_trace_until_frame) {
+                        return;
+                    }
+                    let a0 = '', a1 = '', a2 = '', a3 = '';
+                    try { a0 = args[0].toString(); } catch (_) {}
+                    try { a1 = args[1].toString(); } catch (_) {}
+                    try { a2 = args[2].toString(); } catch (_) {}
+                    try { a3 = args[3].toString(); } catch (_) {}
+                    g_d3d9_trace_call_count++;
+                    send({kind:    'd3d9_call',
+                          method:  methodName,
+                          args:    [a0, a1, a2, a3],
+                          frame:   g_manual_frame_counter,
+                          t_ms:    nowMs(),
+                          thread:  Process.getCurrentThreadId(),
+                          retaddr: this.returnAddress.toString()});
+                },
+            });
+            return true;
+        } catch (e) {
+            err('d3d9_trace.attach', methodName + ' @ ' +
+                methodAddr + ': ' + e.message);
+            return false;
+        }
+    }
+
+    function patchDeviceVtable(devicePtr) {
+        if (g_d3d9_device_patched) return;
+        if (devicePtr.isNull()) return;
+        try {
+            const vtable = devicePtr.readPointer();
+            // IDirect3DDevice9: Present slot 17 (offset 0x44),
+            //                   EndScene slot 42 (offset 0xA8).
+            const presentAddr  = vtable.add(0x44).readPointer();
+            const endSceneAddr = vtable.add(0xA8).readPointer();
+            const okP = attachDeviceMethod(presentAddr,  'Present');
+            const okE = attachDeviceMethod(endSceneAddr, 'EndScene');
+            g_d3d9_device_patched = true;
+            send({kind:           'd3d9_trace_ready',
+                  present_addr:   presentAddr.toString(),
+                  endscene_addr:  endSceneAddr.toString(),
+                  mode:           'patched',
+                  attached:       (okP ? 1 : 0) + (okE ? 1 : 0),
+                  until_frame:    g_d3d9_trace_until_frame});
+            log('d3d9_trace: device vtable patched — Present @ ' +
+                presentAddr + ', EndScene @ ' + endSceneAddr +
+                ' (until_frame=' + g_d3d9_trace_until_frame + ')');
+        } catch (e) {
+            err('d3d9_trace.patchDeviceVtable', e.message);
+        }
+    }
+
+    function armCreateDeviceWatch() {
+        const d3d9 = Process.findModuleByName('d3d9.dll');
+        if (!d3d9) return false;
+        const dc9 = d3d9.findExportByName('Direct3DCreate9');
+        if (!dc9) {
+            err('d3d9_trace.armCreateDeviceWatch',
+                'd3d9!Direct3DCreate9 not exported');
+            return true;
+        }
+        let hookedCreateDevice = false;
+        Interceptor.attach(dc9, {
+            onLeave: function (retval) {
+                if (hookedCreateDevice) return;
+                if (retval.isNull()) return;
+                try {
+                    const iface  = retval;
+                    const vtable = iface.readPointer();
+                    const createDevice = vtable.add(0x40).readPointer();
+                    Interceptor.attach(createDevice, {
+                        onEnter: function (args) {
+                            // Stash ppReturnedDeviceInterface for onLeave.
+                            this.ppDevice = args[6];
+                        },
+                        onLeave: function (_ret) {
+                            if (g_d3d9_device_patched) return;
+                            if (!this.ppDevice || this.ppDevice.isNull()) return;
+                            try {
+                                const devicePtr = this.ppDevice.readPointer();
+                                patchDeviceVtable(devicePtr);
+                            } catch (e) {
+                                err('d3d9_trace.CreateDevice.onLeave', e.message);
+                            }
+                        },
+                    });
+                    hookedCreateDevice = true;
+                    log('d3d9_trace: IDirect3D9::CreateDevice attached @ ' +
+                        createDevice + ' (waiting for first call)');
+                } catch (e) {
+                    err('d3d9_trace.dc9.onLeave', e.message);
+                }
+            },
+        });
+        log('d3d9_trace: Direct3DCreate9 hook armed @ ' + dc9);
+        return true;
+    }
+
+    if (!armCreateDeviceWatch()) {
+        const k32 = Process.findModuleByName('kernel32.dll');
+        if (!k32) {
+            err('installD3D9PresentTrace',
+                'kernel32.dll not loaded — cannot wait for d3d9');
+            return;
+        }
+        let armed = false;
+        const arm = function (name, isWide) {
+            const exp = k32.findExportByName(name);
+            if (!exp) return;
+            Interceptor.attach(exp, {
+                onEnter: function (args) {
+                    this.lib = isWide ? args[0].readUtf16String()
+                                      : args[0].readCString();
+                },
+                onLeave: function () {
+                    if (armed) return;
+                    if (!this.lib) return;
+                    if (!/d3d9\.dll/i.test(this.lib)) return;
+                    if (armCreateDeviceWatch()) armed = true;
+                },
+            });
+        };
+        arm('LoadLibraryA', false);
+        arm('LoadLibraryW', true);
+        send({kind:        'd3d9_trace_ready',
+              mode:        'pending',
+              until_frame: g_d3d9_trace_until_frame});
+        log('d3d9_trace: d3d9.dll not loaded yet; armed LoadLibrary* watch');
+    }
+}
+
 // ─── attach ─────────────────────────────────────────────────────────────
 
 function attachToModule() {
@@ -1364,6 +1545,8 @@ rpc.exports = {
         g_input_force_active  = !!cfg.force_input;
         g_sgl_trace_enabled    = !!cfg.sgl_trace;
         g_sgl_trace_until_frame = (cfg.sgl_trace_until_frame | 0) || 30;
+        g_d3d9_trace_enabled   = !!cfg.d3d9_trace;
+        g_d3d9_trace_until_frame = (cfg.d3d9_trace_until_frame | 0) || 30;
         // SendMessageA (sync) is the default — bypasses the queue-side
         // mouse-coord transform that mangles PostMessage'd WM_MOUSE_*
         // lParams. Set force_input_async=true to fall back to PostMessageA
@@ -1506,6 +1689,15 @@ rpc.exports = {
             // after we resume, by which time our onLeave is in place.
             try { installSglCallTrace(); }
             catch (e) { err('installSglCallTrace', e.message); }
+        }
+        if (g_d3d9_trace_enabled) {
+            // Arm BEFORE resume — d3d9.dll is loaded by the wrapper
+            // ddraw.dll's DllMain (so by the time anything runs on the
+            // main thread it's already there) but the LoadLibrary*
+            // fallback handles the cold case too. CreateDevice fires
+            // ~30 ms after engine main-thread entry.
+            try { installD3D9PresentTrace(); }
+            catch (e) { err('installD3D9PresentTrace', e.message); }
         }
 
         log('agent init complete');
