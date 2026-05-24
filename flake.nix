@@ -99,6 +99,13 @@
             export OPENMARE_ROOT=$PWD
             export OPENMARE_GAME_DIR="/mnt/c/GOG Games/Patrician 3"
 
+            # Propagate OPENMARE_GAME_DIR across the WSL→Windows boundary
+            # so .exes launched via WSLInterop can see it. The /p flag asks
+            # WSL to auto-translate /mnt/X/... to X:\... when crossing into
+            # Windows, so the .exe gets a native Windows path with no
+            # client-side translation needed.
+            export WSLENV="''${WSLENV:+$WSLENV:}OPENMARE_GAME_DIR/p"
+
             # mingw cross-compiler convenience aliases.
             export MINGW_CC=i686-w64-mingw32-gcc
             export MINGW_AR=i686-w64-mingw32-ar

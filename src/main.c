@@ -20,16 +20,24 @@
  *   - Window class name is our own "OpenMareMain" placeholder. MFC
  *     generates class names like "Afx:0xHHHHHHHH:..." at runtime; we'll
  *     match that once a live dump confirms the exact string.
+ *   - Auto-CD into $OPENMARE_GAME_DIR at startup so the renderer DLL
+ *     resolves no matter where the .exe was invoked from. The .exe is
+ *     a drop-in for retail's Patrician3.exe so it'll be sitting in the
+ *     game dir anyway in production; this flag matters only for dev.
  *
  * Build: `make -C src` from inside `nix develop`.
  */
 
 #define WIN32_LEAN_AND_MEAN
+#include <ctype.h>
 #include <windows.h>
 #include <mmsystem.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+
+#include "sgl.h"
 
 #define OPENMARE_CLASS  "OpenMareMain"
 #define OPENMARE_TITLE  "Patrician III"
@@ -46,7 +54,16 @@
 static HINSTANCE g_hInstance;
 static HWND      g_hwnd;
 static int       g_hide_window;     /* --hide-window: skip ShowWindow */
+static int       g_skip_sgl;        /* --no-sgl: don't try to load ddraw_dll.dll */
+static int       g_skip_cd;         /* --no-cd: skip auto-cd to OPENMARE_GAME_DIR */
+static unsigned  g_max_frames;      /* --frames N: voluntary exit after N frames (0 = forever) */
 static int       g_shutdown;        /* port of DAT_006da846 */
+
+/* Default renderer DLL. Retail reads this from gl.cfg's [Renderer]
+ * section; we'll port that parser in the next slice and replace this
+ * hardcode. The retail GOG install ships "ddraw_Dll.dll" (Windows is
+ * case-insensitive so the lowercase form matches just as well). */
+#define DEFAULT_SGL_DLL  "ddraw_dll.dll"
 
 /* Frame-limiter state — ports of DAT_006dccec/f0/f4/f8/fc. */
 static uint32_t  g_frame_counter;   /* DAT_006dccec */
@@ -59,6 +76,7 @@ static LRESULT CALLBACK wndproc(HWND, UINT, WPARAM, LPARAM);
 static int  register_window_class(void);
 static int  create_main_window(void);
 static void parse_cmdline(LPSTR);
+static void cd_to_game_dir(void);
 static void frame_limiter(void);
 static void main_loop_body(void);
 static void log_line(const char *fmt, ...);
@@ -70,14 +88,24 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
 
     parse_cmdline(lpCmdLine);
 
-    log_line("OpenMare skeleton starting (hide_window=%d)", g_hide_window);
+    /* Auto-CD into the game directory so CWD-relative LoadLibraryA(
+     * "ddraw_dll.dll") and the eventual data-file opens Just Work no
+     * matter where the .exe is invoked from. Reads OPENMARE_GAME_DIR
+     * from the env; the nix dev shell exports it and adds it to WSLENV
+     * with the `/p` flag, so /mnt/X/... gets translated to X:\... by
+     * WSL itself when the .exe is launched. We also do client-side
+     * /mnt/X/... → X:\... translation as a fallback for runs that
+     * don't go through `nix develop`. Skipped if --no-cd or unset. */
+    if (!g_skip_cd) cd_to_game_dir();
 
-    /* Matches CYourApp::InitInstance — bump scheduler resolution to 1 ms
-     * so the frame_limiter's Sleep(N) gate hits at ~1 ms granularity. */
+    log_line("OpenMare starting (hide_window=%d, max_frames=%u)",
+             g_hide_window, g_max_frames);
+
     timeBeginPeriod(1);
 
     if (!register_window_class()) {
         log_line("RegisterClassA failed: %lu", GetLastError());
+        timeEndPeriod(1);
         return 1;
     }
 
@@ -91,19 +119,27 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
         ShowWindow(g_hwnd, SW_SHOW);
         UpdateWindow(g_hwnd);
     }
-    /* Retail does ShowCursor(0) post-create; we leave the cursor visible
-     * during skeleton bring-up so an interactive close-via-X works
-     * normally. Restore once we have keyboard quit wired. */
+
+    /* Renderer DLL — runtime-resolved out of CWD, same way retail does.
+     * Fail-soft: window-only skeleton still works without it. */
+    if (!g_skip_sgl) {
+        if (!sgl_load(DEFAULT_SGL_DLL)) {
+            log_line("sgl_load failed — continuing as window-only skeleton");
+        }
+    }
 
     g_base_time_ms = timeGetTime();
 
-    while (!g_shutdown) {
+    /* g_max_frames=0 means "run forever"; non-zero is the harness/smoke
+     * pattern that lets us exit voluntarily so stderr flushes cleanly. */
+    while (!g_shutdown && (g_max_frames == 0 || g_frame_counter < g_max_frames)) {
         main_loop_body();
     }
 
-    log_line("OpenMare skeleton exiting after %u frames (%u ms wall)",
+    log_line("OpenMare exiting after %u frames (%u ms wall)",
              g_frame_counter, g_total_ms);
 
+    sgl_unload();
     timeEndPeriod(1);
     return 0;
 }
@@ -213,19 +249,67 @@ static int create_main_window(void)
     return g_hwnd != NULL;
 }
 
+/* Translate a possibly-WSL-style path (/mnt/X/...) into a Windows-style
+ * path (X:\...) in-place into `out` (size `out_sz`). If `src` already
+ * looks Windows-style (no leading `/mnt/`), it's copied verbatim. */
+static void translate_wsl_path(const char *src, char *out, size_t out_sz)
+{
+    if (out_sz == 0) return;
+    if (strncmp(src, "/mnt/", 5) == 0 && src[5] && src[6] == '/') {
+        char drive = (char)toupper((unsigned char)src[5]);
+        snprintf(out, out_sz, "%c:\\%s", drive, src + 7);
+        for (char *p = out; *p; ++p) if (*p == '/') *p = '\\';
+    } else {
+        snprintf(out, out_sz, "%s", src);
+    }
+}
+
+/* Read OPENMARE_GAME_DIR, translate WSL → Windows, SetCurrentDirectoryA.
+ * Quiet no-op if env var is unset. Logs failure but doesn't fatal —
+ * caller may still be running from a path where SGL load works. */
+static void cd_to_game_dir(void)
+{
+    const char *env = getenv("OPENMARE_GAME_DIR");
+    if (!env || !env[0]) {
+        log_line("OPENMARE_GAME_DIR not set; using CWD as-is");
+        return;
+    }
+    char winpath[MAX_PATH];
+    translate_wsl_path(env, winpath, sizeof(winpath));
+    if (!SetCurrentDirectoryA(winpath)) {
+        log_line("SetCurrentDirectoryA(\"%s\") failed: %lu (env was \"%s\")",
+                 winpath, GetLastError(), env);
+        return;
+    }
+    log_line("cwd → \"%s\"", winpath);
+}
+
 static void parse_cmdline(LPSTR lpCmdLine)
 {
     if (!lpCmdLine) return;
 
     if (strstr(lpCmdLine, "--help") || strstr(lpCmdLine, "-h ")) {
         MessageBoxA(NULL,
-            "OpenMare skeleton\n\n"
+            "OpenMare\n\n"
             "Flags:\n"
-            "  --hide-window   Don't ShowWindow (harness mode).",
+            "  --hide-window     Don't ShowWindow (harness mode).\n"
+            "  --no-sgl          Skip LoadLibraryA(ddraw_dll.dll).\n"
+            "  --no-cd           Skip auto-cd to OPENMARE_GAME_DIR.\n"
+            "  --frames N        Exit after N frames (default: run forever).\n"
+            "\n"
+            "By default, OpenMare reads OPENMARE_GAME_DIR from the\n"
+            "environment and SetCurrentDirectoryA into it before loading\n"
+            "the renderer DLL. /mnt/X/... WSL paths are translated to\n"
+            "Windows X:\\... paths automatically.",
             "OpenMare", MB_OK | MB_ICONINFORMATION);
         ExitProcess(0);
     }
     if (strstr(lpCmdLine, "--hide-window")) g_hide_window = 1;
+    if (strstr(lpCmdLine, "--no-sgl"))      g_skip_sgl   = 1;
+    if (strstr(lpCmdLine, "--no-cd"))       g_skip_cd    = 1;
+
+    const char *p = strstr(lpCmdLine, "--frames ");
+    if (p) g_max_frames = (unsigned)strtoul(p + 9, NULL, 10);
 }
 
 /* Goes to stderr in the -debug build (console subsystem); silently drops

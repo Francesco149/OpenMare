@@ -1,35 +1,33 @@
 # OpenMare — 32-bit Win32 PE build via i686-w64-mingw32-gcc.
 # Invoke from inside `nix develop`. The mingw32 toolchain is on PATH.
 #
-# Two PE outputs from the same .o set:
+# Single-translation-unit build per output: one gcc invocation compiles
+# every .c in this directory directly into the .exe. No intermediate
+# .o / .d files; every `make` is a full rebuild. C compiles fast enough
+# that this is cheap, and it makes a whole category of "stale .o" bugs
+# disappear.
+#
+# Two outputs from the same .c set:
 #   openmare.exe       — GUI subsystem (-mwindows). The distributable
 #                        binary. No console window on launch; stdio is
 #                        unwired to anything visible.
 #   openmare-debug.exe — Console subsystem (no -mwindows). Same code,
 #                        different PE header subsystem field. WSL/cmd/etc.
 #                        wires stdin/out/err to the launching shell's TTY,
-#                        so fprintf actually shows up. Use this for
-#                        interactive dev runs when you want to see the log.
+#                        so fprintf actually shows up.
 
-CC      = i686-w64-mingw32-gcc
-WINDRES = i686-w64-mingw32-windres
-STRIP   = i686-w64-mingw32-strip
+CC = i686-w64-mingw32-gcc
 
 # WINVER 0x0500 = Windows 2000 — same era as MSVC 6 / Patrician 3 build.
-# Retail likely targets even older Win32, but 0x0500 is the minimum that
-# gives us a sane Win32 API without dragging in modern surface area.
 CFLAGS  ?= -std=c11 -O2 -g \
            -Wall -Wextra -Wno-unused-parameter \
            -DUNICODE=0 -D_UNICODE=0 \
-           -DWINVER=0x0500 -D_WIN32_WINNT=0x0500 \
-           -MMD -MP
+           -DWINVER=0x0500 -D_WIN32_WINNT=0x0500
 LDFLAGS ?= -static-libgcc
 LIBS    ?= -lwinmm -lgdi32 -luser32 -lkernel32 \
            -ladvapi32 -lshell32 -lole32
 
-SRCS    := $(wildcard *.c)
-OBJS    := $(SRCS:.c=.o)
-DEPS    := $(OBJS:.o=.d)
+SRCS := $(wildcard *.c)
 
 OUT       ?= ../build/openmare.exe
 OUT_DEBUG ?= ../build/openmare-debug.exe
@@ -37,18 +35,21 @@ OUT_DEBUG ?= ../build/openmare-debug.exe
 .PHONY: all clean
 all: $(OUT) $(OUT_DEBUG)
 
-$(OUT): $(OBJS)
-	@mkdir -p $(dir $@)
-	$(CC) -mwindows $(LDFLAGS) -o $@ $(OBJS) $(LIBS)
+# Force every invocation to recompile (.PHONY on the outputs would work
+# too, but we keep them as file rules so make still creates ../build/
+# only as needed).
+.PHONY: $(OUT) $(OUT_DEBUG)
 
-$(OUT_DEBUG): $(OBJS)
+$(OUT): $(SRCS)
 	@mkdir -p $(dir $@)
-	$(CC) $(LDFLAGS) -o $@ $(OBJS) $(LIBS)
+	@rm -f $@   # bust the Windows kernel's binary image cache (WSL2 reuses
+	@           # the old mapping for the same path/inode otherwise)
+	$(CC) -mwindows $(CFLAGS) $(LDFLAGS) -o $@ $(SRCS) $(LIBS)
 
-%.o: %.c
-	$(CC) $(CFLAGS) -c -o $@ $<
+$(OUT_DEBUG): $(SRCS)
+	@mkdir -p $(dir $@)
+	@rm -f $@
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(SRCS) $(LIBS)
 
 clean:
-	rm -f $(OBJS) $(DEPS) $(OUT) $(OUT_DEBUG)
-
--include $(DEPS)
+	rm -f $(OUT) $(OUT_DEBUG) *.o *.d

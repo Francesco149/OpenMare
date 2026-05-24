@@ -7,6 +7,110 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-05-24 — SGL loader + auto-CD + WSL dev-loop fixes
+
+Second port slice. The renderer DLL now loads end-to-end, all 180 sgl_*
+symbols resolved, and the dev loop is solid after two day-killing
+WSL/Windows quirks got pinned down.
+
+**Landed:**
+
+- **`tools/analyze/gen_sgl_table_h.py`** — codegen tool that reads the
+  180-entry name table at VA `0x006bbc28` in `Patrician3.exe` and emits
+  `src/sgl_table.h` as an X-macro `SGL_FUNCTIONS(X)`. Reuses the
+  PE-section walker from the sibling `dump_sgl_table.py`. Header is
+  checked in so the C build is Python-independent; re-run when
+  targeting a different binary version.
+- **`src/sgl_table.h`** — the X-macro list of all 180 `sgl_*` symbols
+  in load order.
+- **`src/sgl.{c,h}`** — loader. `sgl_load(dll_path)` does one
+  `LoadLibraryA` + 180 `GetProcAddress` via the X-macro; failures get
+  logged per-symbol. `sgl_unload()` is idempotent. Each symbol is
+  declared as an untyped `sgl_fn` (= `void (WINAPI *)(void)`); call
+  sites cast to the proper signature when we discover them.
+- **`src/main.c`** updates:
+  - **Auto-CD to game dir**. Reads `OPENMARE_GAME_DIR` from env, runs
+    `SetCurrentDirectoryA`. Has client-side `/mnt/X/... → X:\...`
+    translation as a fallback for runs that bypass `nix develop`.
+    Override via `--no-cd`.
+  - **`--frames N`** — voluntary-exit gate. Smoke tests pass `--frames
+    100` (or 200) to get clean process termination so stderr flushes.
+  - Cleaner WinMain flow + `--help` updated.
+- **`flake.nix`** — adds `OPENMARE_GAME_DIR/p` to `WSLENV` so WSL
+  auto-translates `/mnt/c/GOG Games/Patrician 3` → `C:\GOG Games\
+  Patrician 3` when the .exe is launched. No client-side translation
+  needed in the normal `nix develop` path.
+- **`src/Makefile`** — single-TU build per output (one `gcc` invocation
+  per `.exe`, all `.c` compiled together, no intermediate `.o`/`.d`).
+  Plus an explicit `rm -f $@` before each link.
+
+**Smoke run** (`nix develop`, fresh `/tmp` path, `--frames 200`):
+
+```
+[openmare] cwd → "C:\GOG Games\Patrician 3"
+[openmare] OpenMare starting (hide_window=1, max_frames=200)
+[sgl] loaded "ddraw_dll.dll" (180 symbols)
+[openmare] OpenMare exiting after 200 frames (4041 ms wall)
+```
+
+200 frames in 4041 ms ≈ 49.5 FPS, dead on the engine's `0x14` ms / 50
+FPS gate. The frame limiter port is doing the right thing.
+
+**Two WSL/Windows dev-loop gotchas pinned down** (the hard half of
+this session) — both documented because we'll forget them:
+
+1. **Windows caches the binary image by PE path across WSLInterop
+   launches.** Symptom: rebuild `build/openmare-debug.exe`, run it,
+   see *yesterday's* code output. Confirmed by overwriting
+   `build/openmare-debug.exe` with the contents of a totally
+   different test binary (different size, different md5) and still
+   getting the original output. Fix: copy to a fresh `/tmp/<unique>
+   .exe` before running, or use a different output name each build.
+   The dev-loop pattern below uses the copy-to-`/tmp` trick.
+2. **`timeout`-killed Windows .exes lose buffered stderr.** Symptom:
+   only 3 log lines surface when the .exe is killed with `timeout 3`,
+   even with explicit `fflush(stderr)` after every `fprintf`. Voluntary
+   exit recovers all output. Fix: every smoke test passes `--frames N`
+   so the process exits on its own; reserve unbounded runs for
+   interactive sessions where stdout/stderr is a real TTY.
+
+**Dev-loop recipe** (the working pattern):
+
+```
+nix develop --command bash -c '
+  make -C src &&
+  cp build/openmare-debug.exe /tmp/openmare-$$.exe &&
+  /tmp/openmare-$$.exe --hide-window --frames 200 ;
+  rm -f /tmp/openmare-*.exe
+'
+```
+
+The `$$` (bash PID) makes the path unique per run, dodging the WSL
+binary-image cache. `--frames 200` ensures voluntary exit so all log
+lines flush.
+
+**Stop point** — clean `/clear` point before the next subsystem:
+
+- SGL loader works end-to-end on retail's `ddraw_dll.dll`.
+- Dev loop is debuggable again after the WSL gotchas.
+- Skeleton + SGL committed.
+
+**Next session** picks one of (in order of likely payoff):
+
+1. **`gl.cfg` + `game.ini` parser** — port of `FUN_004bc010`. Pure
+   text-config; replaces our hardcoded `"ddraw_dll.dll"` with the
+   gl.cfg-driven renderer-DLL name. Small isolated commit.
+2. **`sgl_InitHardware` call** — figure out the signature (HWND +
+   resolution + ?) and invoke it. Once that returns OK we can do
+   `sgl_FillSolidRect` + `sgl_SwapBuffer(2)` per frame and actually
+   *see* pixels coming out of our binary. The next big visual unlock.
+3. **Match the window class + title to retail** via Frida hook on
+   `RegisterClassA` against the live retail process.
+4. **Helper script `tools/run-openmare.sh`** that wraps the dev-loop
+   recipe above into a one-shot command.
+
+---
+
 ## 2026-05-24 — First port slice: skeleton drop-in + frame limiter
 
 First code lands in `src/`. Phase 0–3 (harness) is solid; Phase 4
