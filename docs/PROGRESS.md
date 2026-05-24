@@ -7,6 +7,103 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-05-24 — Defensive dev-loop: job-object launcher + single-instance mutex
+
+Cleanup pass on the dev-loop foot-guns from the SGL session.  Two new
+primitives, both layered so either one alone is enough to keep things
+sane; together they make orphaned .exes structurally impossible.
+
+**Landed:**
+
+- **`tools/launcher/openmare-launcher.c`** + Makefile — a tiny
+  ~250-line Win32 console exe that wraps the child in a Job Object
+  with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` (+
+  `DIE_ON_UNHANDLED_EXCEPTION`).  When the launcher's handle to the
+  job closes — for **any** reason, including `TerminateProcess` via
+  WSL SIGKILL — the kernel atomically kills every process in the job.
+  Descendants inherit the job (Win8+), nothing breaks away.  Built
+  separately from `src/` because it's a dev tool, not part of the
+  distributable; emits `build/openmare-launcher.exe`.
+
+  Flags: `--timeout-ms N`, `--grace-ms N`, `--no-stdin-watch`,
+  `--quiet`.  Anything after `--` is the child argv.  On timeout
+  expiry: `PostMessage(WM_CLOSE)` to every top-level window owned by
+  the child PID → wait `grace-ms` for the wndproc to do the clean
+  exit dance → `TerminateJobObject` as the hard fallback.  Stdin EOF
+  also triggers the graceful path, with a 500 ms startup grace
+  window so `bash -c` invocations (where stdin is closed from the
+  start) don't immediately self-terminate.
+
+- **Single-instance mutex in the port itself** (`src/main.c`) —
+  session-scoped named mutex `OpenMare-SingleInstance`.  Held for the
+  whole process lifetime, refused with a loud, actionable error if
+  another instance is already running:
+
+  ```
+  [openmare] FATAL: another OpenMare instance is already running.
+  [openmare]   mutex "OpenMare-SingleInstance" is held — usually a stray .exe ...
+  [openmare]   find it:   tasklist.exe /v | grep -i openmare
+  [openmare]   kill it:   taskkill.exe /F /IM openmare-debug.exe
+  [openmare]   override:  pass --allow-multi ...
+  ```
+
+  Lives in the port (not the launcher) so it works no matter how the
+  .exe is invoked.  `--allow-multi` is the escape hatch for the rare
+  case of running two on purpose.  Process death releases the mutex
+  via kernel handle cleanup, so a SIGKILL'd .exe automatically frees
+  its lock — the mutex isn't a recovery hazard, it's a tripwire.
+
+- **`tools/run-openmare.sh`** — canonical dev-loop wrapper.  Builds
+  `src/` + `tools/launcher/`, copies `openmare-debug.exe` to
+  `/tmp/openmare-<pid>.exe` (the PE-image cache dodge from last
+  session), execs `openmare-launcher.exe --timeout-ms 8000` around
+  it.  Defaults to `--hide-window --frames 200`; child argv is
+  pass-through.  Env knobs `OPENMARE_TIMEOUT_MS`, `OPENMARE_FRAMES`.
+
+**Smoke-tested behavior** (`nix develop`):
+
+1. Normal run via wrapper: voluntary exit, full stderr flush,
+   launcher reports `child exited (rc=0)`.  ✓
+2. Timeout expiry (`--timeout-ms 1500`): launcher posts WM_CLOSE at
+   t=1.5s, child exits gracefully within the grace window, launcher
+   exits 124.  Stderr is complete.  ✓
+3. Concurrent launch: second instance hits the mutex, prints the
+   loud FATAL block, exits 2.  First instance unaffected.  ✓
+4. **SIGKILL via WSL `timeout --signal=KILL`**: the launcher's
+   Windows-side process takes ~2 s to actually die (WSLInterop
+   doesn't propagate SIGKILL synchronously), but the *child* dies
+   instantly via `KILL_ON_JOB_CLOSE`.  Tasklist shows the launcher
+   alone for ~3 s, then nothing.  No openmare-debug.exe orphan.  ✓
+5. After SIGKILL, the mutex (held by the now-dead child, not the
+   launcher) is already free — the next run starts immediately.
+
+**Why both layers:**
+
+- The launcher protects against **catastrophic launcher death**
+  (SIGKILL, taskkill, crash) — the child cannot outlive it.
+- The mutex protects against **plain-bash invocations** that bypass
+  the launcher entirely.  If you ran `./build/openmare-debug.exe`
+  directly and SIGKILL'd it, the orphan would still be caught by
+  the next run trying to acquire the mutex.
+
+The two together mean: there is no path by which a stray .exe
+silently shadows a fresh build any more.  Either it can't survive
+(launcher), or it's detected (mutex), or both.
+
+**Stop point:**
+
+- Defensive primitives in place.  Iterate-build-run is robust.
+- Wrapper is the new canonical recipe — supersedes the by-hand
+  `cp+exec+rm` pattern in the previous PROGRESS entry.
+
+**Next session** (deferred from the prior list):
+
+1. **`gl.cfg` + `game.ini` parser** — port of `FUN_004bc010`.
+2. **`sgl_InitHardware` call** — first frame of real pixels.
+3. **Match the window class + title to retail** via Frida hook.
+
+---
+
 ## 2026-05-24 — SGL loader + auto-CD + WSL dev-loop fixes
 
 Second port slice. The renderer DLL now loads end-to-end, all 180 sgl_*

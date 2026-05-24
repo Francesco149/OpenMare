@@ -56,8 +56,16 @@ static HWND      g_hwnd;
 static int       g_hide_window;     /* --hide-window: skip ShowWindow */
 static int       g_skip_sgl;        /* --no-sgl: don't try to load ddraw_dll.dll */
 static int       g_skip_cd;         /* --no-cd: skip auto-cd to OPENMARE_GAME_DIR */
+static int       g_allow_multi;     /* --allow-multi: skip single-instance mutex */
 static unsigned  g_max_frames;      /* --frames N: voluntary exit after N frames (0 = forever) */
 static int       g_shutdown;        /* port of DAT_006da846 */
+static HANDLE    g_singleton_mutex; /* held for the whole process lifetime */
+
+/* Name of the single-instance mutex.  Session-scoped (no Global\ prefix)
+ * so concurrent runs under different WSL/desktop sessions don't collide;
+ * within one session this catches stray .exes from a previous broken
+ * dev-loop run. */
+#define SINGLETON_MUTEX_NAME  "OpenMare-SingleInstance"
 
 /* Default renderer DLL. Retail reads this from gl.cfg's [Renderer]
  * section; we'll port that parser in the next slice and replace this
@@ -77,6 +85,8 @@ static int  register_window_class(void);
 static int  create_main_window(void);
 static void parse_cmdline(LPSTR);
 static void cd_to_game_dir(void);
+static int  acquire_singleton(void);
+static void release_singleton(void);
 static void frame_limiter(void);
 static void main_loop_body(void);
 static void log_line(const char *fmt, ...);
@@ -87,6 +97,15 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
     g_hInstance = hInst;
 
     parse_cmdline(lpCmdLine);
+
+    /* Single-instance enforcement before any other setup.  This catches
+     * the dev-loop foot-gun of accidentally leaving a stray .exe alive
+     * from a previous SIGKILL'd run — without this, the second invocation
+     * silently shadows the first, and you spend an hour wondering why
+     * your changes didn't take effect.  See PROGRESS.md 2026-05-24 SGL. */
+    if (!g_allow_multi && !acquire_singleton()) {
+        return 2;
+    }
 
     /* Auto-CD into the game directory so CWD-relative LoadLibraryA(
      * "ddraw_dll.dll") and the eventual data-file opens Just Work no
@@ -141,7 +160,50 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
 
     sgl_unload();
     timeEndPeriod(1);
+    release_singleton();
     return 0;
+}
+
+/* Acquire a session-scoped named mutex so only one openmare-*.exe runs
+ * at a time.  On failure (i.e. another instance is alive), print a loud,
+ * actionable error and return 0 — the caller exits.  This is gated by
+ * --allow-multi, which is the escape hatch for the rare case of running
+ * two instances on purpose. */
+static int acquire_singleton(void)
+{
+    g_singleton_mutex = CreateMutexA(NULL, TRUE, SINGLETON_MUTEX_NAME);
+    DWORD err = GetLastError();
+    if (!g_singleton_mutex) {
+        log_line("FATAL: CreateMutexA(\"%s\") failed: %lu",
+                 SINGLETON_MUTEX_NAME, err);
+        return 0;
+    }
+    if (err == ERROR_ALREADY_EXISTS) {
+        log_line("FATAL: another OpenMare instance is already running.");
+        log_line("  mutex \"%s\" is held — usually a stray .exe from a",
+                 SINGLETON_MUTEX_NAME);
+        log_line("  previous broken dev-loop run (SIGKILL leaves Windows");
+        log_line("  processes orphaned via WSLInterop).");
+        log_line("  find it:   tasklist.exe /v | grep -i openmare");
+        log_line("  kill it:   taskkill.exe /F /IM openmare-debug.exe");
+        log_line("             taskkill.exe /F /IM openmare.exe");
+        log_line("             taskkill.exe /F /PID <pid>");
+        log_line("  override:  pass --allow-multi (only if you really want");
+        log_line("             two copies running at once).");
+        CloseHandle(g_singleton_mutex);
+        g_singleton_mutex = NULL;
+        return 0;
+    }
+    return 1;
+}
+
+static void release_singleton(void)
+{
+    if (g_singleton_mutex) {
+        ReleaseMutex(g_singleton_mutex);
+        CloseHandle(g_singleton_mutex);
+        g_singleton_mutex = NULL;
+    }
 }
 
 /* Port of FUN_004b8a40's PeekMessage/Dispatch/limiter section. The retail
@@ -295,18 +357,24 @@ static void parse_cmdline(LPSTR lpCmdLine)
             "  --hide-window     Don't ShowWindow (harness mode).\n"
             "  --no-sgl          Skip LoadLibraryA(ddraw_dll.dll).\n"
             "  --no-cd           Skip auto-cd to OPENMARE_GAME_DIR.\n"
+            "  --allow-multi     Skip the single-instance mutex check.\n"
             "  --frames N        Exit after N frames (default: run forever).\n"
             "\n"
             "By default, OpenMare reads OPENMARE_GAME_DIR from the\n"
             "environment and SetCurrentDirectoryA into it before loading\n"
             "the renderer DLL. /mnt/X/... WSL paths are translated to\n"
-            "Windows X:\\... paths automatically.",
+            "Windows X:\\... paths automatically.\n"
+            "\n"
+            "By default, OpenMare refuses to start if another instance is\n"
+            "already running (session-scoped named mutex). This catches\n"
+            "stray .exes left over from a SIGKILL'd dev-loop run.",
             "OpenMare", MB_OK | MB_ICONINFORMATION);
         ExitProcess(0);
     }
     if (strstr(lpCmdLine, "--hide-window")) g_hide_window = 1;
-    if (strstr(lpCmdLine, "--no-sgl"))      g_skip_sgl   = 1;
-    if (strstr(lpCmdLine, "--no-cd"))       g_skip_cd    = 1;
+    if (strstr(lpCmdLine, "--no-sgl"))      g_skip_sgl    = 1;
+    if (strstr(lpCmdLine, "--no-cd"))       g_skip_cd     = 1;
+    if (strstr(lpCmdLine, "--allow-multi")) g_allow_multi = 1;
 
     const char *p = strstr(lpCmdLine, "--frames ");
     if (p) g_max_frames = (unsigned)strtoul(p + 9, NULL, 10);
