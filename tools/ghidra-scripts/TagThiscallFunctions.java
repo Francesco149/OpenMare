@@ -69,13 +69,22 @@ public class TagThiscallFunctions extends GhidraScript {
 
     /** ddraw_Dll.dll — Ascaron SGL renderer C++ classes. */
     private static final List<Object[]> TAGS_SGL = Arrays.asList(
-        // Screen object (0x7c bytes) — struct in src/sgl_impl/screen.h.
-        // ddraw-dll.md §"Object hierarchy".  First proof point for the
-        // headless tagging workflow.
+        // ── sgl_screen (0x7c bytes) — src/sgl_impl/screen.h ───────────────
         new Object[]{ 0x050167c0L, "sgl_screen",
             "void FUN_050167c0(void)" },         // activate-screen ctor
         new Object[]{ 0x050246f0L, "sgl_screen",
-            "void FUN_050246f0(void)" }          // destructor
+            "void FUN_050246f0(void)" },         // destructor
+
+        // ── sgl_dispatch (DAT_0506e960) — src/sgl_impl/dispatch.h ─────────
+        // These two are the heart of sgl_SetRenderSource / sgl_SetRenderDest:
+        // they update active_source / active_dest fields of the global
+        // dispatch state and threaded into a per-renderer linked list.
+        new Object[]{ 0x0501dbe0L, "sgl_dispatch",
+            "void FUN_0501dbe0(int new_source)" },   // set_source helper
+        new Object[]{ 0x0501dbf0L, "sgl_dispatch",
+            "void FUN_0501dbf0(int *new_dest)" }     // set_dest helper —
+                                                     // this is the function
+                                                     // that writes DAT_0506e984
     );
 
     /** Patrician3.exe — engine-side C++ (probably none, MFC-only). */
