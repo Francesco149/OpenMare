@@ -651,25 +651,39 @@ static void translate_wsl_path(const char *src, char *out, size_t out_sz)
  */
 static void init_game_dir(void)
 {
-    const char *env = getenv("OPENMARE_GAME_DIR");
-    if (!env || !env[0]) {
-        log_line("OPENMARE_GAME_DIR not set; using CWD as-is");
-        return;
-    }
     char winpath[MAX_PATH];
-    translate_wsl_path(env, winpath, sizeof(winpath));
-    if (!SetCurrentDirectoryA(winpath)) {
-        log_line("SetCurrentDirectoryA(\"%s\") failed: %lu (env was \"%s\")",
-                 winpath, GetLastError(), env);
-        return;
+    const char *env = getenv("OPENMARE_GAME_DIR");
+    int from_env = (env && env[0]);
+
+    if (from_env) {
+        translate_wsl_path(env, winpath, sizeof(winpath));
+        if (!SetCurrentDirectoryA(winpath)) {
+            log_line("SetCurrentDirectoryA(\"%s\") failed: %lu (env was \"%s\")",
+                     winpath, GetLastError(), env);
+            return;
+        }
+    } else {
+        /* Frida's device.spawn() doesn't propagate WSL env vars to the
+         * Windows-side process — but it DOES pass cwd explicitly. Fall
+         * back to using the existing cwd as our game dir, so
+         * SetDllDirectoryA still fires for the wrapper-DLL search-path
+         * fix when launched under the harness. */
+        DWORD n = GetCurrentDirectoryA((DWORD)sizeof winpath, winpath);
+        if (n == 0 || n >= sizeof winpath) {
+            log_line("OPENMARE_GAME_DIR unset and GetCurrentDirectoryA "
+                     "failed: %lu", GetLastError());
+            return;
+        }
     }
+
     if (!SetDllDirectoryA(winpath)) {
         log_line("SetDllDirectoryA(\"%s\") failed: %lu — DDraw imports may "
                  "resolve to system32 instead of the game-dir wrapper",
                  winpath, GetLastError());
         /* Non-fatal — continue.  Renderer may still partially work. */
     }
-    log_line("cwd + dll-dir → \"%s\"", winpath);
+    log_line("cwd + dll-dir → \"%s\" (%s)", winpath,
+             from_env ? "from env" : "from cwd");
 }
 
 static void parse_cmdline(LPSTR lpCmdLine)
