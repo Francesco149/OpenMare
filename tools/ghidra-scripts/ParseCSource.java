@@ -1,10 +1,13 @@
 // Ghidra script: parse C header(s) into the current program's Data
-// Type Manager, so struct names referenced by TagThiscallFunctions
-// resolve to typed `this` pointers instead of `void *`.
+// Type Manager.
 //
-// Headless equivalent of File -> Parse C Source.  Without this, the
-// OpenSummoners workflow requires a GUI step for every new struct; we
-// can't iterate autonomously.
+// Headless equivalent of File -> Parse C Source — uses the SAME
+// CParserUtils.parseHeaderFiles entry point the GUI invokes, so
+// behavior matches the GUI's path.  Earlier versions of this script
+// used the lower-level CParser class directly and hit a wedge where
+// the FIRST parse of a struct only stubbed it at size=1 and
+// subsequent parses on the same name silently no-op'd; switching
+// to parseHeaderFiles avoids that path.
 //
 // Run via:
 //   ghidra-analyzeHeadless ghidra/projects <project> \
@@ -13,54 +16,31 @@
 //       -scriptPath tools/ghidra-scripts \
 //       -postScript ParseCSource.java <header1> [<header2> ...]
 //
-// Each header is parsed independently into the program's DTM.  Re-runs
-// are idempotent: Ghidra detects existing types of the same name and
-// either updates them or skips, depending on whether they conflict.
-//
-// Pre-processor:
-//   - #include directives are followed via the CParser's own search
-//     (no -I path arg here yet; if we need cross-header includes,
-//     pass headers in topological order so each one only references
-//     types already in the DTM).
-//   - #define / typedef / struct / union / enum all supported.
-//   - We strip __thiscall / __cdecl / __stdcall / __fastcall / WINAPI
-//     etc. by inlining `#define`s for them (see PREAMBLE below) so
-//     headers can use Win32-style annotations without confusing Ghidra.
+// Bonus: parseHeaderFiles INCLUDES a real preprocessor (CPP).  So
+// headers can use #include / #define / #pragma / #ifndef guards
+// directly — no need to strip them.  Unlike the previous
+// CParser-only approach.
 //
 // @category OpenMare
 
 import ghidra.app.script.GhidraScript;
-import ghidra.app.util.cparser.C.CParser;
+import ghidra.app.util.cparser.C.CParserUtils;
+import ghidra.app.util.cparser.C.CParserUtils.CParseResults;
+import ghidra.program.model.data.CategoryPath;
+import ghidra.program.model.data.DataType;
 import ghidra.program.model.data.DataTypeManager;
+import ghidra.util.exception.DuplicateNameException;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class ParseCSource extends GhidraScript {
-
-    /**
-     * Strip preprocessor lines before handing the body to CParser.
-     * Ghidra's C parser is grammar-only — it has no preprocessor — so
-     * directives like #include / #define / #pragma / #ifndef cause a
-     * syntax error at column 1.  Our headers intended for Ghidra
-     * consumption are kept directive-free, but if a stray comment with
-     * a leading `#` or a copy-pasted guard sneaks in we still tolerate
-     * it.  Also strip line-leading whitespace before the `#` (clang-
-     * style).
-     */
-    private static String stripPreprocessor(String body) {
-        StringBuilder out = new StringBuilder(body.length());
-        for (String line : body.split("\n", -1)) {
-            String trimmed = line.replaceFirst("^\\s+", "");
-            if (trimmed.startsWith("#")) {
-                out.append("\n");  // preserve line numbering
-            } else {
-                out.append(line).append("\n");
-            }
-        }
-        return out.toString();
-    }
 
     @Override
     public void run() throws Exception {
@@ -81,21 +61,86 @@ public class ParseCSource extends GhidraScript {
                 continue;
             }
 
-            String body;
+            // Extract struct tag names for the post-parse sanity check.
+            // Sanity check exists because earlier attempts using the
+            // low-level CParser API silently stubbed structs at size=1.
+            // parseHeaderFiles is reportedly free of that wedge but
+            // we keep the check for confidence.
+            List<String> tagNames;
             try {
-                body = new String(Files.readAllBytes(p));
+                tagNames = extractStructTags(new String(Files.readAllBytes(p)));
             } catch (Exception e) {
                 printerr("  read failed: " + arg + " — " + e.getMessage());
                 continue;
             }
 
-            CParser parser = new CParser(dtm, false, null);
+            // Pre-clean: remove any existing DTM types whose tag names
+            // appear in this header.  Without this, repeated parses
+            // pick up the cached version and edits to layout don't
+            // take effect.  parseHeaderFiles itself handles fresh
+            // adds well, but doesn't appear to update existing types.
+            for (String tag : tagNames) {
+                DataType existing = findTypeByName(dtm, tag);
+                while (existing != null) {
+                    dtm.remove(existing, monitor);
+                    existing = findTypeByName(dtm, tag);  // type may live in
+                                                          // multiple category paths
+                }
+            }
+            currentProgram.flushEvents();
+
+            // parseHeaderFiles takes filename arrays — pass our one
+            // file as a single-element list.  No include paths;
+            // headers we own should be self-contained.
+            String[] filenames = new String[]{ p.toAbsolutePath().toString() };
+            String[] includePaths = new String[0];
+            String[] preprocArgs = new String[0];
+            DataTypeManager[] openTypes = null;
+
             try {
-                parser.parse(stripPreprocessor(body));
-                int defined = countDataTypes(dtm);
-                println(String.format(
-                    "  parsed %s → DTM now has %d types",
-                    p.getFileName(), defined));
+                CParseResults res = CParserUtils.parseHeaderFiles(
+                    openTypes, filenames, includePaths, preprocArgs,
+                    dtm, monitor);
+
+                // parseHeaderFiles puts new types under a category named
+                // after the source file (e.g. /screen.h/sgl_screen).
+                // TagThiscallFunctions's auto-this resolver only looks
+                // at /<tag>, so move each tag's type to the root.
+                for (String tag : tagNames) {
+                    DataType dt = findTypeByName(dtm, tag);
+                    if (dt != null && !"/".equals(dt.getCategoryPath().getPath() + "/")) {
+                        try {
+                            dt.setCategoryPath(CategoryPath.ROOT);
+                        } catch (DuplicateNameException e) {
+                            // Name collision at root — leave the type
+                            // where parseHeaderFiles put it; rare in
+                            // practice since MFC types have distinct names.
+                        }
+                    }
+                }
+
+                // Verify each tag landed at >1 byte.
+                StringBuilder sizes = new StringBuilder();
+                boolean anyBad = false;
+                for (String tag : tagNames) {
+                    DataType dt = findTypeByName(dtm, tag);
+                    int sz = (dt != null) ? dt.getLength() : -1;
+                    if (sizes.length() > 0) sizes.append(", ");
+                    sizes.append(tag).append("=").append(sz);
+                    if (sz <= 1) anyBad = true;
+                }
+                String tagInfo = tagNames.isEmpty()
+                    ? ""
+                    : String.format(" [%s]", sizes);
+                if (anyBad) {
+                    printerr(String.format(
+                        "  parsed %s%s — WARNING: at least one tag is size<=1",
+                        p.getFileName(), tagInfo));
+                } else {
+                    println(String.format(
+                        "  parsed %s%s",
+                        p.getFileName(), tagInfo));
+                }
                 ok++;
             } catch (Exception e) {
                 printerr("  parse failed: " + arg + " — " + e.getMessage());
@@ -105,10 +150,36 @@ public class ParseCSource extends GhidraScript {
         println("\nResult: " + ok + "/" + args.length + " header(s) parsed");
     }
 
-    private int countDataTypes(DataTypeManager dtm) {
-        int n = 0;
-        var it = dtm.getAllDataTypes();
-        while (it.hasNext()) { it.next(); n++; }
-        return n;
+    /**
+     * Look up a data type by name across all categories.  Returns the
+     * first hit.  Necessary because CParserUtils.parseHeaderFiles
+     * places parsed types in a category named after the source file
+     * (e.g. `/screen.h/sgl_screen`), not at the root path that
+     * dtm.getDataType("/" + name) would find.
+     */
+    private static DataType findTypeByName(DataTypeManager dtm, String name) {
+        Iterator<DataType> it = dtm.getAllDataTypes();
+        while (it.hasNext()) {
+            DataType d = it.next();
+            if (name.equals(d.getName())) return d;
+        }
+        return null;
+    }
+
+    /**
+     * Extract struct tag names from a C source.  Matches
+     * `struct <name> {` and `typedef struct <name> {` patterns.
+     * Used to pre-clean stale DTM entries before re-parse and to
+     * sanity-check post-parse sizes.
+     */
+    private static List<String> extractStructTags(String src) {
+        List<String> out = new ArrayList<>();
+        Pattern p = Pattern.compile(
+            "(?:typedef\\s+)?struct\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\{");
+        Matcher m = p.matcher(src);
+        while (m.find()) {
+            out.add(m.group(1));
+        }
+        return out;
     }
 }

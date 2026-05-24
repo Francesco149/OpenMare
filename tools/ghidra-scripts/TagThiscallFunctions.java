@@ -82,9 +82,21 @@ public class TagThiscallFunctions extends GhidraScript {
         new Object[]{ 0x0501dbe0L, "sgl_dispatch",
             "void FUN_0501dbe0(int new_source)" },   // set_source helper
         new Object[]{ 0x0501dbf0L, "sgl_dispatch",
-            "void FUN_0501dbf0(int *new_dest)" }     // set_dest helper —
+            "void FUN_0501dbf0(int *new_dest)" },    // set_dest helper —
                                                      // this is the function
                                                      // that writes DAT_0506e984
+
+        // ── sgl_back_buffer (0x254 bytes) — src/sgl_impl/back_buffer.h ────
+        // The surface every sgl_FillSolidRect / sgl_ClearBuffer / sgl_Blt_RC
+        // dispatches against once active_dest is set to it.
+        new Object[]{ 0x05016630L, "sgl_back_buffer",
+            "void FUN_05016630(void)" },             // ctor — sets vftable
+        new Object[]{ 0x05016650L, "sgl_back_buffer",
+            "void FUN_05016650(void)" },             // ctor variant (reset?)
+        new Object[]{ 0x05016770L, "sgl_back_buffer",
+            "void FUN_05016770(unsigned char delete_flag)" }, // scalar dtor
+        new Object[]{ 0x05021360L, "sgl_back_buffer",
+            "void FUN_05021360(void *screen)" }      // set_owning_screen
     );
 
     /** Patrician3.exe — engine-side C++ (probably none, MFC-only). */
