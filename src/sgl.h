@@ -58,5 +58,14 @@ typedef void (*sgl_ResetClipper_fn)       (void);
 typedef int  (*sgl_SwapBuffer_fn)         (int mode);
 typedef int  (*sgl_GrabScreen_fn)         (int format, int unknown);
 typedef void (*sgl_ShotDown_fn)           (void);
+typedef void (*sgl_SetConstantColor_fn)   (uint32_t argb);
+typedef void (*sgl_FillSolidRect_fn)      (int x, int y, int w, int h);
+typedef int  (*sgl_SetRenderSource_fn)    (int idx);  /* idx -1 = ? — retail uses for save/restore */
+typedef int  (*sgl_SetRenderDest_fn)      (int idx);  /* idx -3 = ? — retail uses for save/restore */
+typedef void (*sgl_Blt_RC_fn)             (int arg);  /* retail's end_of_frame composite — arg=0 */
+typedef void (*sgl_Begin3D_fn)            (void);
+typedef void (*sgl_Finish3D_fn)           (void);
+typedef void (*sgl_ClearBuffer_fn)        (int mode, int color, float depth);
+typedef void (*sgl_SetZoomFactor_fn)      (float fa, float fb, float fc);  /* TBD what each means; retail passes (400, 400, 1.0) */
 
 #endif /* OPENMARE_SGL_H */

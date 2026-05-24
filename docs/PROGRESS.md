@@ -7,6 +7,141 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-05-24 — Task #6 dig: per-frame draws land in nothing (deferred)
+
+Investigated why our `sgl_FillSolidRect` / `sgl_ClearBuffer` calls
+produce an all-zero `Grab_0000.bmp`.  Lots of structural learning, no
+visible pixels yet; queued for a follow-up session with better tools.
+
+**Landed (correct mirrors of retail's main_loop_body + end_of_frame):**
+
+- **Typed signatures in `src/sgl.h`**: `sgl_SetConstantColor`,
+  `sgl_FillSolidRect`, `sgl_Begin3D`, `sgl_Finish3D`, `sgl_ClearBuffer`,
+  `sgl_SetZoomFactor`, `sgl_SetRenderSource`, `sgl_SetRenderDest`,
+  `sgl_Blt_RC`.  Call shapes recovered from retail's
+  `FUN_0043bbd0` (UI rect+text draw loop) and `FUN_004b8a40` /
+  `FUN_004b8ff0` (main loop / end_of_frame).
+- **Per-frame draw bracket in `main_loop_body`**, matching retail
+  `FUN_004b8a40` lines 121–141 verbatim:
+  ```c
+  sgl_SetActiveClipper(rt);
+  sgl_SetZoomFactor(400.0f, 400.0f, 1.0f);
+  sgl_ClearBuffer(2, 0, 1.0f);          // mode=2, color=black, depth=1.0
+  sgl_Begin3D();
+    // — three nested SetConstantColor + FillSolidRect placeholders —
+    // magenta border + yellow ring + cyan center
+  sgl_Finish3D();
+  ```
+- **End-of-frame composite bracket**, matching retail `FUN_004b8ff0`:
+  ```c
+  saved_src = sgl_SetRenderSource(-1);
+  saved_dst = sgl_SetRenderDest  (-3);
+  sgl_Blt_RC(0);
+  sgl_SetRenderSource(saved_src);
+  sgl_SetRenderDest  (saved_dst);
+  sgl_SwapBuffer(2);
+  // optional grab
+  sgl_ResetClipper();
+  ```
+- **Wndproc cleanups for DDraw-windowed-mode safety**: WM_ERASEBKGND
+  returns 1 (suppress GDI background-erase), WM_PAINT acks without
+  drawing, window class style = 0 (no CS_OWNDC / CS_HREDRAW /
+  CS_VREDRAW), `hbrBackground = NULL`.
+
+**Observed: all-zero pixels in the grab.** Tested every permutation
+that came to mind:
+
+| variant                                       | grab dimensions  | content     |
+|-----------------------------------------------|------------------|-------------|
+| `FillSolidRect` only                          | 800×600          | all zero    |
+| + `Begin3D` / `Finish3D` bracket              | 800×600          | all zero    |
+| + `SetRenderSource/Dest` + `Blt_RC` composite | 800×600          | all zero    |
+| Grab before SwapBuffer (back buffer)          | 800×600          | all zero    |
+| Grab after  SwapBuffer (front buffer)         | 800×600          | all zero    |
+| `ClearBuffer(2, 0xFFFF00FF, 1.0f)` magenta    | 800×600          | all zero    |
+| Wndproc neutralised (no BLACK_BRUSH)          | 800×600          | all zero    |
+| Spawned as `Patrician3-impostor.exe` from game dir | **1920×1080** | all zero (+ desktop went fullscreen, undesirable) |
+
+**The 1920×1080 finding is load-bearing.** It tells us:
+
+- **Spawning from `/tmp` had us running on `system32/ddraw.dll`**, NOT
+  the game-dir wrapper.  Even though we `SetCurrentDirectoryA` into
+  the game dir, the SGL DLL's *static* `DDRAW.dll` import is resolved
+  per the loading-module rules (`exe.app-dir → system32 → CWD`), so
+  the wrapper at `<game-dir>/ddraw.dll` was getting skipped in favour
+  of the OS MS-DDraw.  Different code path entirely.
+- **Spawning from the game dir** (where retail's `Patrician3.exe`
+  lives) makes the wrapper load — and the wrapper grabs the *full
+  display*, not the window's client area, suggesting it's either
+  in fullscreen-exclusive mode or its grab path captures the primary
+  surface regardless of our windowed-flag request.
+- Even with the wrapper engaged, our draws don't land in any surface
+  the grab reads.  So the issue isn't *just* DDraw provider — there
+  is a real SGL initialization step we're missing.
+
+**Candidates for the missing init step** (in retail's `CYourApp::
+InitInstance` between `sgl_attach_window`-equivalent and the first
+frame):
+
+1. **`FUN_004bc880`** — `arc_CreateContainerEx("sgl2d", 1)` +
+   `sgl_SetArchive` — builds the UI sprite archive container.  Without
+   this the SGL DLL may consider itself not-fully-initialised.
+2. **Font loader loop** — `sgl_LoadMemoryTexture` per font in
+   `scripts/fonts.ini` + `sgl_MemoryFont_CreateXxx`.  Drives 16
+   `&DAT_006dcd28[N]` font slots.
+3. **`FUN_004b8940`** — "Error loading standard settings" path.  TBD
+   what it actually does.
+4. **`FUN_004bf110`** — "final init" — last call in InitInstance,
+   returns 1.  Most ominous-sounding candidate.
+5. **`(**(this->vtbl[0xb8]))()`** — CWinApp virtual we don't reach
+   because we have no MFC.
+
+**Stop point:** code is in a clean state — debug magenta reverted,
+grab back to canonical post-SwapBuffer position, placeholder fills
+present so any future "did it work?" check has something to look for.
+The renderer port is structurally complete from the engine's POV:
+every call retail makes per frame is also made by our drop-in.  What's
+missing is *boot-time* state, not per-frame state.
+
+**Workflow lesson — DLL search path for the wrapper**: any future
+attempt to validate visual output needs the wrapper loaded, which
+needs our exe in the same directory as `<game-dir>/ddraw.dll`.
+Either:
+
+- Copy `openmare-debug.exe` into the game dir (and clean up after).
+- Or call `SetDllDirectoryA("<game-dir>")` before `sgl_load()` so
+  the SGL DLL's `DDRAW.dll` static import resolves to the wrapper
+  even from a `/tmp` spawn.
+
+Untried but listed for next time.
+
+**Also fixed in passing:**
+
+- Wndproc no longer GDI-black-fills the client area in WM_PAINT.  No
+  visible effect today (no DDraw-via-wrapper content to fight with)
+  but removes one foot-gun for when rendering does start landing.
+
+**Next session candidates** (in priority order):
+
+1. **Frida-trace the missing init**.  Spawn retail under the harness,
+   `Interceptor.attach` `FUN_004bc880`, the font loader, `FUN_004b8940`,
+   `FUN_004bf110`, dump everything they touch.  The
+   `installMessageBoxRedirectHook` plumbing we just landed will catch
+   any modal that fires during this.
+2. **`gl.cfg` parser** (`FUN_004bc010`) — wasn't a blocker before but
+   would let us read `TextureCacheSize = 48000000` properly + populate
+   the third InitScreen arg from the cfg, ruling out "missing texture
+   cache" as a co-contributor.
+3. **`SetDllDirectoryA` for wrapper resolution** — see the workflow
+   lesson above.  Cheap, would let visual debugging happen without
+   moving the exe into the game dir (and triggering fullscreen).
+4. **Harness orphan-cleanup** — `tools/frida_capture.py` doesn't kill
+   the child when the driver exits cleanly.  Left a stray
+   `Patrician3.exe` running ~10 min after a `--max-frames 60` test.
+   Add `device.kill(pid)` in the driver's finally block.
+
+---
+
 ## 2026-05-24 — SGL renderer alive end-to-end + MessageBox→stderr hook
 
 Third SGL session.  Renderer is fully initialised through to a

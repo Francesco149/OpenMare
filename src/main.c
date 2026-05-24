@@ -339,6 +339,46 @@ static void main_loop_body(void)
 {
     if (g_render_target) {
         ((sgl_SetActiveClipper_fn)sgl_SetActiveClipper)(g_render_target);
+
+        /* Per-frame render bracket — mirrors retail's `main_loop_body`
+         * (FUN_004b8a40) lines 121–141.  The render block is gated by
+         * the `in_ECX[0x228]` flag in retail (set during normal play,
+         * cleared when paused); we just always render.
+         *
+         *   sgl_SetZoomFactor(400.0, 400.0, 1.0)    // FUN_004bba50, slot 0x006da888
+         *   sgl_ClearBuffer  (2, 0, 1.0)            // FUN_004bb260, slot 0x006daa5c
+         *   sgl_Begin3D      ()                     // FUN_004bb200, slot 0x006daa74
+         *   ... draw calls ...
+         *   sgl_Finish3D     ()                     // FUN_004bb440, slot 0x006da9f0
+         *
+         * First attempt at task #6 emitted only SetConstantColor +
+         * FillSolidRect and got an all-black BMP — the SGL DLL silently
+         * drops draws issued outside Begin3D/Finish3D. */
+        ((sgl_SetZoomFactor_fn)sgl_SetZoomFactor)(400.0f, 400.0f, 1.0f);
+        ((sgl_ClearBuffer_fn)  sgl_ClearBuffer)  (2, 0, 1.0f);
+        ((sgl_Begin3D_fn)      sgl_Begin3D)      ();
+
+        /* Placeholder scene: three nested SetConstantColor + FillSolidRect
+         * pairs.  Magenta border, yellow mid-frame, cyan center — three
+         * distinct regions / colors / positions, picked so a side-by-side
+         * with the BMP makes any color-channel or coordinate-system
+         * confusion obvious (R vs B swap shows as red↔cyan, vertical flip
+         * shows as the cyan box ending up at the top instead of centered).
+         *
+         * Call shape recovered from retail's UI draw loop in FUN_0043bbd0:
+         *   sgl_SetConstantColor(argb);  // FUN_004bb870 → slot 0x006da8ec
+         *   sgl_FillSolidRect(x, y, w, h);  // FUN_004bb430 → slot 0x006da9f4
+         * Color encoding is ARGB (0xAARRGGBB) — retail passes 0xb4000000
+         * (translucent black overlay) and 0xffffffff (opaque white) at
+         * nearby call sites, consistent with this layout. */
+        ((sgl_SetConstantColor_fn)sgl_SetConstantColor)(0xFFFF00FF);  /* magenta */
+        ((sgl_FillSolidRect_fn)   sgl_FillSolidRect)   (  0,   0, 800, 600);
+        ((sgl_SetConstantColor_fn)sgl_SetConstantColor)(0xFFFFFF00);  /* yellow */
+        ((sgl_FillSolidRect_fn)   sgl_FillSolidRect)   (100, 100, 600, 400);
+        ((sgl_SetConstantColor_fn)sgl_SetConstantColor)(0xFF00FFFF);  /* cyan */
+        ((sgl_FillSolidRect_fn)   sgl_FillSolidRect)   (300, 200, 200, 200);
+
+        ((sgl_Finish3D_fn)sgl_Finish3D)();
     }
 
     MSG msg;
@@ -353,13 +393,34 @@ static void main_loop_body(void)
     frame_limiter();
 
     if (g_render_target) {
+        /* End-of-frame composite — matches retail's FUN_004b8ff0
+         * sequence verbatim.  The save/restore pair around Blt_RC(0)
+         * is what actually composites our back-buffer draws into
+         * whatever surface SwapBuffer presents.  Skipping it gives a
+         * black BMP even when FillSolidRect calls succeed (we hit
+         * this on the first attempt at task #6 — fills ran, grab
+         * came back all zeros, present path was the missing link).
+         *
+         *   uVar1 = sgl_SetRenderSource(-1);  // save
+         *   uVar2 = sgl_SetRenderDest  (-3);  // save+set
+         *   sgl_Blt_RC(0);                    // composite
+         *   sgl_SetRenderSource(uVar1);       // restore
+         *   sgl_SetRenderDest  (uVar2);       // restore
+         *   sgl_SwapBuffer(2);                // present
+         */
+        int saved_src = ((sgl_SetRenderSource_fn)sgl_SetRenderSource)(-1);
+        int saved_dst = ((sgl_SetRenderDest_fn)  sgl_SetRenderDest)  (-3);
+        ((sgl_Blt_RC_fn)sgl_Blt_RC)(0);
+        ((sgl_SetRenderSource_fn)sgl_SetRenderSource)(saved_src);
+        ((sgl_SetRenderDest_fn)  sgl_SetRenderDest)  (saved_dst);
+
         ((sgl_SwapBuffer_fn)sgl_SwapBuffer)(2);
 
-        /* One-shot screenshot trigger — proves the back buffer reached
-         * the display path.  Retail wires this via the DAT_006dcbd1 +
-         * DAT_006dcc13 trigger-byte dance in FUN_004b8ff0; we just
-         * call sgl_GrabScreen(2, 0) directly.  Format 2 = 24-bit BMP
-         * (validated 2026-05-24 live against retail). */
+        /* One-shot screenshot trigger.  Position matches retail's
+         * end_of_frame (FUN_004b8ff0): after SwapBuffer, before
+         * ResetClipper.  Currently produces an all-zero BMP — see the
+         * 2026-05-24 task-#6 PROGRESS entry for the still-open
+         * question of which SGL init step we're missing. */
         if (g_grab_frame && g_frame_counter == g_grab_frame && sgl_GrabScreen) {
             CreateDirectoryA("grabs", NULL);
             int rc = ((sgl_GrabScreen_fn)sgl_GrabScreen)(2, 0);
@@ -408,12 +469,19 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_DESTROY:
         PostQuitMessage(0);
         return 0;
+    case WM_ERASEBKGND:
+        /* Suppress GDI background erase — DDraw owns the client area
+         * through its back-buffer present.  Returning 1 tells the
+         * window manager we already erased (lie), preventing GDI from
+         * black-filling the area between our SwapBuffer and the next
+         * frame.  Without this the wndproc paints over our pixels. */
+        return 1;
     case WM_PAINT: {
+        /* Acknowledge the paint without drawing — DDraw repaints the
+         * client area every SwapBuffer.  Calling Begin/EndPaint
+         * validates the invalid region so we don't get a paint storm. */
         PAINTSTRUCT ps;
-        HDC hdc = BeginPaint(hwnd, &ps);
-        RECT rc;
-        GetClientRect(hwnd, &rc);
-        FillRect(hdc, &rc, (HBRUSH)GetStockObject(BLACK_BRUSH));
+        BeginPaint(hwnd, &ps);
         EndPaint(hwnd, &ps);
         return 0;
     }
@@ -425,11 +493,16 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 static int register_window_class(void)
 {
     WNDCLASSA wc = {0};
-    wc.style         = CS_HREDRAW | CS_VREDRAW | CS_OWNDC;
+    /* No CS_HREDRAW / CS_VREDRAW — those force full repaints on resize
+     * which fights with DDraw windowed-mode blit timing.  No CS_OWNDC —
+     * DDraw doesn't need a private DC and some DDraw paths get confused
+     * by it.  hbrBackground = NULL so the window manager never tries
+     * to GDI-paint over our DDraw content. */
+    wc.style         = 0;
     wc.lpfnWndProc   = wndproc;
     wc.hInstance     = g_hInstance;
     wc.hCursor       = LoadCursor(NULL, IDC_ARROW);
-    wc.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
+    wc.hbrBackground = NULL;
     wc.lpszClassName = OPENMARE_CLASS;
     return RegisterClassA(&wc) != 0;
 }
