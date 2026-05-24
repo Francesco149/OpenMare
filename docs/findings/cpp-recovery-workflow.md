@@ -136,29 +136,31 @@ nix develop -c ghidra-analyzeHeadless ghidra/projects openmare-sgl \
 
 ### Header authoring rules
 
-Ghidra's `CParser` is grammar-only.  No preprocessor.  Headers fed
-to `ParseCSource.java` must follow these rules:
+`ParseCSource.java` uses `CParserUtils.parseHeaderFiles` — the same
+API Ghidra's GUI File → Parse C Source uses.  This includes a real
+preprocessor (CPP), so `#include` / `#define` / `#pragma` / header
+guards all work.
 
-1. **No `#` directives.**  Strip `#include`, `#define`, `#pragma`,
-   `#ifndef/#define/#endif` guards.  `ParseCSource.java` strips
-   line-leading `#` lines before parsing so commented-out copies are
-   tolerated, but the bytes still need to be `#`-free in spirit.
-2. **No `<stdint.h>` / `<windows.h>`.**  CParser doesn't follow
-   includes.  Use plain C types: `void *`, `int`, `unsigned char`,
-   `unsigned int`, `long`.  Or use Ghidra's built-in `dword` /
-   `undefined4` / etc.
-3. **Array sizes must be literal integers.**  CParser does NOT fold
-   arithmetic — `unsigned char pad[0x4c - 0x08]` silently becomes a
-   1-byte struct (verified empirically: size goes from expected 0x7c
-   to 1, no warning).  Precompute the size in a comment annotation
-   and use the literal.  Example pattern:
+Best-practice rules:
 
-       unsigned char pad_08_4c[68];  /* +0x08..+0x4b (0x4c-0x08=0x44=68) */
+1. **Forward-declare cross-header types.**  Each header is parsed
+   independently — `struct sgl_back_buffer;` at the top of
+   `screen.h` lets `back_buffer` show up as a typed pointer field.
+2. **Array sizes can use arithmetic** (CPP folds them).  Earlier
+   header revisions used literal sizes due to a CParser-only
+   limitation; CParserUtils handles `[0x4c - 0x08]` just fine.
+3. **`#pragma pack`** is honoured.  Use it explicitly only when
+   matching MSVC's non-default alignment; default 8-byte alignment
+   matches typical 32-bit MSVC 6 output.
 
-4. **No need for `#pragma pack`** if every field is naturally aligned
-   to its size and you precompute padding correctly.  All four-byte-
-   aligned fields with byte-array padding to fill gaps gives the same
-   layout MSVC would produce.
+### How parseHeaderFiles places types
+
+Types land under a CategoryPath named after the source file —
+`/screen.h/sgl_screen`, not `/sgl_screen`.  This matters because
+`TagThiscallFunctions`'s auto-this resolver looks up the class name
+at `/`.  `ParseCSource` works around this by moving each newly-
+parsed tag to `CategoryPath.ROOT` after the parse, so the rest of
+the workflow can find them via `dtm.getDataType("/<tag>")`.
 
 ### Verifying a parse
 

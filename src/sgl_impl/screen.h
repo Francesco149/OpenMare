@@ -26,13 +26,18 @@
 /* CParser caveat: array sizes must be literal integers — it doesn't
  * fold arithmetic like `[0x4c - 0x08]`.  Sizes below are precomputed;
  * the byte-range comments make the layout audit-able. */
+/* Forward decl — sgl_back_buffer.h is parsed separately by
+ * ParseCSource, so its tag exists in the DTM by the time auto-this
+ * resolution runs for sgl_screen methods that touch back_buffer. */
+struct sgl_back_buffer;
+
 struct sgl_screen {
-    void          *vftable;            /* +0x00 — &PTR_FUN_050512b8 */
-    unsigned int   flag_4;             /* +0x04 — = 4 after ctor */
-    unsigned char  pad_08_4c[68];      /* +0x08..+0x4b — unknown (0x4c-0x08=0x44=68) */
-    void          *hwnd;               /* +0x4c — HWND from sgl_InitScreen */
-    unsigned char  pad_50_6c[28];      /* +0x50..+0x6b — unknown (0x6c-0x50=0x1c=28) */
-    void          *back_buffer;        /* +0x6c — 0x254-byte struct */
-    unsigned char  clipper_state[8];   /* +0x70..+0x77 — sub-struct (0x78-0x70=8) */
-    int            original_user_data; /* +0x78 — saved GWL_USERDATA */
+    void                   *vftable;            /* +0x00 — &PTR_FUN_050512b8 */
+    unsigned int            flag_4;             /* +0x04 — = 4 after ctor */
+    unsigned char           pad_08_4c[68];      /* +0x08..+0x4b — unknown (0x4c-0x08=0x44=68) */
+    void                   *hwnd;               /* +0x4c — HWND from sgl_InitScreen */
+    unsigned char           pad_50_6c[28];      /* +0x50..+0x6b — unknown (0x6c-0x50=0x1c=28) */
+    struct sgl_back_buffer *back_buffer;        /* +0x6c — 0x254-byte struct */
+    unsigned char           clipper_state[8];   /* +0x70..+0x77 — sub-struct (0x78-0x70=8) */
+    int                     original_user_data; /* +0x78 — saved GWL_USERDATA */
 };
