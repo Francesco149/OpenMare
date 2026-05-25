@@ -680,11 +680,149 @@ Main loop body (`FUN_004b8a40`) per active scene:
 3. `active_scene->vtable[0x37]()` → `FUN_004b1ba0` →
    `vtable[0x38](0)` — post-draw apply.
 
-`FUN_004b3d50` is a 115-byte global-registry lookup (linear scan over
-`this[+8]` len `this[+0x10]`, returns 16-byte texture meta).  The
-`this` for it is NOT the C2DAnimation — it's the singleton texture
-cache, captured before the call (via a static or vtable lookup we
-haven't traced yet).
+`FUN_004b3d50` is a 115-byte lookup whose `this` is the **texture cache
+singleton at static VA `0x006da820`** — hardcoded as `mov ecx, 0x6da820`
+at the FUN_004ad680 call site (0x004ad712).  No pointer indirection,
+no vtable, no field load: the cache lives at a known global address
+and every caller bakes the literal into its prologue.
+
+The cache class is reusable — `FUN_004b3dd0` (the simpler
+`find_by_key_a → Entry*` variant) has **263 callers** total, of which
+only 121 use `mov ecx, 0x6da820`.  The remaining 142 are sibling
+caches at other VAs (not yet enumerated; probably font/sound/string
+caches with the same shape).  `FUN_004b3d50` itself, however, has
+exactly **one caller** (FUN_004ad680) — it's the only place that
+needs the dual-key (key_a, key_b) → (handle, 16-byte meta) lookup.
+
+#### Texture-cache class layout (instance at 0x006da820)
+
+```
+Cache @ 0x006da820:
+  +0x04  entries[]    // Entry* per slot (primary buffer)
+  +0x08  keys[]       // int per slot — the key_a values scanned linearly
+  +0x0c  refcounts[]  // int per slot — Add/Release semantics
+  +0x10  count        // primary count
+
+  +0x14  secondary_a[]   // mirror layout for staging buffer
+  +0x18  secondary_b[]
+  +0x1c  secondary_count
+  +0x20  flag (0xffffffff after clear)
+```
+
+Sizeof is at least 0x24.  The dual primary/secondary split is
+unusual — it's likely "currently bound" vs "requested but not yet
+loaded".  Not confirmed yet — see open questions.
+
+#### Entry layout (polymorphic, has vtable)
+
+```
+Entry:
+  +0x00  vtable          // FUN_004b39e0 calls entry->vtable[0](1) on free
+  +0x04  texture_ptr     // assigned to *out_handle by FUN_004b3d50; null = miss
+  +0x0c  meta_array[]    // base of 16-byte meta blocks (indexed by key_b)
+  +0x14  sub_count       // bound for key_b
+```
+
+Live confirmation (`tools/analyze/tex_cache_dump.py`, frame 1 of a clean
+launch): all 162 Entry instances share the same vtable `0x00670b28`
+(so one concrete class), and the meta blocks are atlas src-rects:
+
+```
+Meta block (16 bytes):
+  +0x00  src_x  (u32)   // top-left in texture
+  +0x04  src_y  (u32)
+  +0x08  width  (u32)
+  +0x0c  height (u32)
+```
+
+Verified by inspecting an atlas entry (sub_count=22): meta[0]=(0,0,29,28),
+meta[1]=(29,0,29,28), meta[2]=(58,0,29,28), meta[3]=(0,28,29,28) — a
+3-column grid of 29×28 tiles, exactly the pattern asset atlases use.
+
+This refines the earlier note about `sgl_DrawBitmapRect(meta[0], meta[1], …)`:
+the call site really passes the meta's `src_x` and `src_y` (as dwords,
+not bytes) into the SGL API along with the destination rect from
+C2DAnimation's `extents[frame_idx][channel]` array.
+
+#### Live state on a clean title-screen launch
+
+`tools/analyze/tex_cache_dump.py` snapshots @ frames 1/60/600 (identical):
+
+| field            | value |
+|------------------|-------|
+| primary.count    | **162** (all keys present at frame 1 — no lazy load) |
+| primary.entries  | heap @ `0x0f21d170` (varies per launch) |
+| primary.keys[0..15] | `[15000, 15001, 6, 7, 12, 14, 15, 16, 17, 18, 19, 22, 23, 24, 26, 27]` |
+| primary.refs[0..15] | all `1` |
+| secondary.count  | 7 |
+| secondary.a      | `[15000, 1, 16000, 1234, 20000, 40000, 41000]` |
+| secondary.b      | `[1, 2, 3, 1, 1, 1, 1]` |
+| flag (+0x20)     | `0xffffffff` (matches clear-init) |
+
+The 162-entry preload at startup explains why no per-frame insert
+path appears in static analysis: **everything the game expects to
+render is loaded once before the message pump starts**.  The "insert"
+path is wherever the loader runs during InitInstance — it's not
+runtime-driven.  Finding it is the next concrete task; candidates
+are the asset-load callers identified in `cpr-archives.md`.
+
+Title-screen lookup pattern (208 hits over the first ~600 frames):
+exactly **two** unique (key_a, key_b) pairs flow through FUN_004b3d50:
+- `key_a=15000 key_b=0` → handle 0xe521020 (cursor sprite — 64×64)
+- `key_a=6     key_b=0` → handle 0xe5210d0 (background — 800×600)
+
+That's literally all the title screen renders via the C2DAnimation
+path — no buttons, no logo, no labels.  Either those use a different
+draw path entirely (CButton/CStatic widgets via the +0x8 view list?)
+or the engine renders a stripped-down title and the rest is the docs.
+
+The secondary buffer is small and stable.  Shape `(a=keys, b=small_int)`
+suggests it's a request list, but values like 1/2/3 in `b` don't match
+the (key_a, key_b) lookup convention.  Open question.
+
+#### Cache class methods (caller counts in parens — `mov ecx, 0x6da820` of 298 total)
+
+| VA           | callers (this=tex) | role                                                  |
+|--------------|--------------------|-------------------------------------------------------|
+| `0x004b3d50` |   1                | `lookup(key_a, key_b, &handle, &meta16) → bool` — only used by FUN_004ad680 |
+| `0x004b3dd0` | 121                | `find_by_key_a(key_a) → Entry*` — generic; 263 total callers across all cache instances |
+| `0x004b3ea0` |  24                | `add_to_secondary(...)` — writes +0x14/+0x18/+0x1c only; 25 total callers |
+| `0x004b41f0` |   8                | INI batch-decref — reads `Count`/`Files`/`IDs` sections, calls `FUN_004b4550` per matched key |
+| `0x004b39e0` |   3                | `clear()` — frees both buffers, calls `entry->vtable[0](1)` per entry |
+| `0x004b39a0` |   1                | thin wrapper around `clear` (likely dtor) |
+
+`FUN_004b4550` (1 caller, only from FUN_004b41f0) = `decref+remove`:
+finds entry by key_a in primary, decrements `refcounts[idx]`, clamps
+at 0, and if zero physically removes the slot from all three primary
+arrays (alloc smaller buffers, memcpy with shift, free old, swap
+pointers, write back new count).
+
+#### What's missing — the primary insert path
+
+None of the methods above writes to the primary buffer in the "add"
+direction.  Zero direct refs to `0x006da824` (entries ptr) or
+`0x006da828` (keys ptr) exist anywhere in `.text` — confirmed by
+byte-search on the field VAs.  So **every** mutation goes through
+`this` passed in ECX.  But the 6 methods above only:
+- read primary (3dd0, 3d50)
+- mutate secondary (3ea0)
+- decref primary (41f0 → 4550, removes only)
+- clear both (39e0, 39a0)
+
+So either:
+- inserts come from the **secondary → primary promotion** path
+  (some method moves entries from +14/+18/+1c into +04/+08/+0c/+10),
+  or
+- there's a primary-add method I missed in the 143 non-direct-call
+  hits (likely `mov ecx, 0x6da820; … vtable call`), or
+- the cache is **populated entirely by FUN_004b41f0's other call
+  path** — the function references `Files` strings and "invalid.tga",
+  suggesting it does load assets; the call to `FUN_004b4550` may
+  be the "drop stale entries before reload" half of a reload cycle.
+
+Next step is a live Frida dump (count, key_a list, refcount list) at
+strategic moments — startup vs after first frame vs after scene
+switch — to see when and how the primary fills.
 
 ### Why this matters for the port
 
