@@ -358,10 +358,16 @@ Read live via `scene_vtable_survey.py`.  Slots called from
 |------|----------|-------------|----------------------------------------------------------------|
 |   0  | `+0x00`  | `0x004adc50` | scalar-deleting destructor (calls FUN_004ace40 + conditional delete) |
 |   1  | `+0x04`  | `0x004adc20` | vector-deleting destructor                                     |
-|   2  | `+0x08`  | `0x004acf90` | **init** (called by FUN_004b8940)                              |
-|  0x27| `+0x9c`  | `0x004ad540` | **cursor-position update** (called per frame on active scene) |
-|  0x28| `+0xa0`  | `0x004adc70` | **per-frame draw within clipped rect** (the title-screen renderer if scene 0 is active) — does FPU timing math then dispatches to `vtable[0x35]` (post-init) for re-init triggers, finally calls `FUN_004b1980` |
-|  0x35| `+0xd4`  | `0x004b1b10` | **post-init / animation tick**                                 |
+|   2  | `+0x08`  | `0x004acf90` | **init** (called by FUN_004b8940) — INI loader for the 4-channel × frame_count arrays; parses `Count`, `TimerCount`, `Timers`, `TimerIDs`, plus per-frame `%d %d %d %d %d %d %d %d` (8 ints) |
+|  0x10| `+0x40`  | (vt accessor)| **extent getter** (returns RECT-ish into out-arg; used by FUN_004b1980) |
+|  0x11| `+0x44`  | (vt accessor)| ? (read by FUN_004b1b10)                                       |
+|  0x12| `+0x48`  | (vt accessor)| ? (read by FUN_004b1b10)                                       |
+|  0x18| `+0x60`  | (vt accessor)| **origin getter** (returns (x,y) into out-arg; used by FUN_004b1980) |
+|  0x27| `+0x9c`  | `0x004ad540` | **cursor-position update** (called per frame on active scene); iterates `+0x98` per-frame array with frame_count using `vtable[0x32]` predicate |
+|  0x28| `+0xa0`  | `0x004adc70` | **per-frame draw orchestrator** — advances animation clock, fires `vtable[0x35]` when frame index changes, then `FUN_004b1980` for the actual draw. Algorithm in "vtable[0x28] internals" below. |
+|  0x32| `+0xc8`  | (vt predicate)| **slot predicate** (used by FUN_004ad540 — "is this frame channel active?") |
+|  0x35| `+0xd4`  | `0x004b1b10` | **animation-tick re-bake** — collects `vtable[0x11]`/`[0x12]` and dispatches `vtable[0x36]` with a 16-byte local |
+|  0x36| `+0xd8`  | (downstream)| **state apply** (called from `vtable[0x35]`)                   |
 |  0x37| `+0xdc`  | `0x004b1ba0` | **cursor finish** (called per frame after CursorDraw)         |
 |  0x3d| `+0xf4`  | `0x00621750` | "pre-render"? (called on doc-view list members, not normally on scenes) |
 |  0x4b| `+0x12c` | `0x004aefc0` | "resize"? (called on doc-view list members)                    |
@@ -380,23 +386,200 @@ shape).  The actual slots differ — e.g. CScreenList::slot[0] is
 methods is the next step if we want to understand the scene-table
 dispatch in `FUN_004b8940`.
 
+### vtable[0x28] internals — `FUN_004adc70` (per-frame draw orchestrator)
+
+Read from r2 disasm (not in `all.c` — the cached export pre-dates the
+Ghidra round-trip; re-run `ExportDecompiledC` to pick it up).  This
+slot does NOT touch pixels itself; it advances the animation clock,
+fires `vtable[0x35]` when the frame index changes, then dispatches
+into `FUN_004b1980` (the actual draw).
+
+Layout assumed for `this+0xa8` = embedded "timing/state" subobject
+(seen in `FUN_004c6000` / `FUN_004c67c0` / `FUN_004c67a0`):
+
+```
++0x04  ptr/flag  non-zero ⇒ initialised
++0x08  int       total_ticks (returned by FUN_004c67c0 — 1-instruction getter)
++0x10  int       state, -1 ⇒ "done"
++0x14  float     duration / threshold
++0x20  byte      mode flag (drives FUN_004c6000 branch)
+```
+
+Algorithm (`__thiscall fastcall`, signature `(this, RECT* clip_rect)`,
+`ret 4`):
+
+```c
+void C2DAnimation::vtable_0x28(C2DAnimation* this, RECT* clip_rect) {
+    int new_frame;
+
+    if (this->frame_count /* +0x94 */ <= 1) {
+        new_frame = 0;                                          // shortcut path
+    } else {
+        int64_t ticks_lo_hi;                                    // local_8/local_c
+        int     duration;                                       // local_10 (out)
+        FUN_004c6000(&this->timing /* +0xa8 */,
+                     (int*)&ticks_lo_hi, &duration);            // advance clock
+        int total = FUN_004c67c0(&this->timing);                // = timing[+0x08]
+        if (total == 0) total = 1;
+
+        float scaled = (float)(int)ticks_lo_hi
+                     * (float)this->frame_count
+                     / (float)total;
+        new_frame = (int)scaled;                                // FUN_00639c28 = MSVC __ftol
+
+        if (FUN_004c67a0(&this->timing)) {                      // predicate (mode flag set?)
+            if ((float)duration > *(float*)0x0066bc84) {        // global threshold
+                new_frame--;                                    // back off one frame
+            }
+        }
+    }
+
+    if (new_frame != this->current_frame /* +0xd4 */) {
+        this->vtable[0x35](this);                               // FUN_004b1b10
+    }
+    FUN_004b1980(this, clip_rect);                              // actual draw
+}
+```
+
+Notes:
+- `FUN_00639c28` is the standard MSVC `__ftol` helper (float → int
+  truncation).  Body lives inside CRT helpers.
+- `*(float*)0x0066bc84` is a `.rdata` const — not yet identified, but
+  almost certainly a fractional "we're past 90 % of the frame" cutoff
+  used to bias the new_frame value into the previous slot when very
+  close to the boundary.
+- `new_frame` is never written back to `this+0xd4`; the write happens
+  inside `vtable[0x35]` (= `FUN_004b1b10`).  That function reloads
+  `vtable[17]` / `vtable[18]` (accessors), zeros two slots, then
+  dispatches `vtable[0x36]` with the 16-byte local.
+
+### vtable[0x35] / `FUN_004b1b10` — animation tick re-bake
+
+```c
+void C2DAnimation::vtable_0x35(C2DAnimation* this) {
+    int local[4] = {0, 0,
+                    this->vtable[0x11](this),   // +0x44
+                    this->vtable[0x12](this)};  // +0x48
+    this->vtable[0x36](this, local);            // +0xd8
+}
+```
+
+This is where the C2DAnimation rebakes its draw-time state when the
+frame index changes — collecting "current state" from accessors and
+handing them to the higher-up slot 0x36.  Not yet traced past this.
+
+### `FUN_004b1980` — scene clip-rect push (NOT actual draw)
+
+Computes the final clip RECT (scene origin + caller's clip rect,
+optionally clamped by the scene's stored sub-rect at `+0x4c..+0x58`),
+then dispatches via the global function pointer `_DAT_006daa8c`
+through the 6-byte trampoline `FUN_004bb140` (`jmp dword [0x006daa8c]`).
+
+**`_DAT_006daa8c` resolves to `sgl_AddClipRect_r`** — confirmed via
+byte-search: the string `"sgl_AddClipRect_r"` lives at `0x006bc5bc`
+directly after a binding-table entry at `0x006bc5b8` that holds
+`0x006daa8c` (the destination slot).  This is the same
+string→pointer-slot deferred-binding table the engine uses for the
+whole sgl API surface (ddraw_Dll.dll loaded at startup, table walked,
+`GetProcAddress` per entry).
+
+So `FUN_004b1980` is **not the per-frame renderer** — it pushes the
+scene's bounding rect onto the active clipper's clip stack.  The
+existing `docs/findings/ddraw-dll.md` note that retail doesn't call
+`sgl_AddClipRect_4i` per frame is consistent: retail uses the `_r`
+(RECT*) variant, not the `_4i` (4 ints) variant.  Both probably
+resolve to the same SGL implementation internally with thunked arg
+shapes.
+
+This means the **actual pixel-touching for a C2DAnimation frame
+happens elsewhere** — not in the vtable[0x28] → FUN_004b1980 chain.
+Candidate locations:
+1. Inside `vtable[0x35]` / `FUN_004b1b10` (only fires when frame
+   index changes; would mean blits are pulled forward to that tick).
+2. Inside `vtable[0x36]` (downstream of `[0x35]`, takes the cached
+   `vtable[0x11]/[0x12]` outputs).
+3. Inside another per-frame slot on the active scene that we haven't
+   yet observed being called from `FUN_004b8a40` (the main loop
+   dispatch we surveyed last session).
+
+This rewrites the "drop-in seam" picture: hooking `[0x006daa8c]` only
+intercepts clip-rect pushes, not draws.  We still need to find the
+actual draw seam.
+
+```c
+void C2DAnimation::FUN_004b1980(C2DAnimation* this, RECT* clip_rect) {
+    int   local_pos[2];       // filled by vtable[0x18](this, &local_pos)
+    RECT  local_size_rect;    // filled by vtable[0x10](this, &local_size_rect)
+    RECT  out;
+
+    this->vtable[0x18](this, &local_pos);     // byte off 0x60 — returns origin
+    this->vtable[0x10](this, &local_size_rect); // byte off 0x40 — returns extent
+
+    if (this[+0x10] /* init_count */ < *(int*)0x00670f6c /* = 1 */) {
+        // first call: full-extent clipping
+        out = {clip_rect->left + local_pos[0],
+               clip_rect->top  + local_pos[1],
+               clip_rect->left + local_pos[0] + local_size_rect.right,
+               clip_rect->top  + local_pos[1] + local_size_rect.bottom};
+        this[+0x10]++;
+    } else {
+        out = scene_sub_rect /* this[+0x4c..+0x58] */;
+        if (!IsRectEmpty(&out)) {
+            // translate by scene origin + clip_rect origin
+            out.left   += clip_rect->left + local_pos[0];
+            out.top    += clip_rect->top  + local_pos[1];
+            out.right  += clip_rect->left + local_pos[0] + 1;
+            out.bottom += clip_rect->top  + local_pos[1] + 1;
+        }
+    }
+    FUN_004bb140(&out);   // 6-byte trampoline: call dword [0x006daa8c]
+}
+```
+
+`_DAT_006daa8c` is a writable function pointer in `.data`, zero in the
+static image — filled in at runtime by whoever owns the render
+backend (almost certainly during `SglScreen::Init` / surface
+creation, since this is the seam by which sgl draws get dispatched).
+That's the **drop-in seam** for our renderer: replace the pointer at
+`0x006daa8c` and every `FUN_004b1980` call routes through us with a
+final clipped RECT.
+
 ### Why this matters for the port
 
 For the title screen we don't need to reimplement CScreenList's full
 slot table.  We need:
 
 1. A single `C2DAnimation` instance (= one of the scene slots).
-2. Its `init` (slot 2 = `FUN_004acf90`) to set up the per-frame array
-   memory (the 4 channels at `+0x98..+0xa4`).
-3. Its `vtable[0x28]` (= `FUN_004adc70`) per-frame draw.  This is where
-   the actual blitting decision is made — translate this function and
-   we'll be able to render whatever's loaded into the animation slots.
+2. Its `init` (slot 2 = `FUN_004acf90`) to populate the 4 per-frame
+   channels at `+0x98..+0xa4` from a `.aim` script (see "C2DAnimation
+   init reads" below).
+3. **The actual per-frame draw seam — STILL OPEN.**  The vtable[0x28]
+   chain only advances the clock and pushes a scene-clip RECT into
+   the SGL clipper.  The texture/sprite blits must originate from
+   either `vtable[0x35]→[0x36]` (frame-changed re-bake) or a slot
+   not yet seen called from `FUN_004b8a40`.  Next session should
+   trace where in the per-frame the 4 channel arrays at
+   `+0x98..+0xa4` are READ (not just written / freed).
 
-Open: how is content actually loaded INTO a `C2DAnimation`?  The
-arrays at `+0x98..+0xa4` are allocated and filled by some other call
-chain we haven't traced (FUN_004acea0 only frees + zeroes them).
-Probably tied to scene-loading scripts (the `./scripts/` paths
-referenced from `FUN_00470700` and friends).
+### C2DAnimation init reads (`FUN_004acf90`, 1230 bytes)
+
+INI-parser-style loader.  Keys it pulls (string-table xrefs):
+
+- `Count`        — number of frames; sizes the 4 parallel arrays at `this[0x26..0x29]` = `+0x98..+0xa4`
+- `TimerCount`   — timer-track count (gated by 2nd init path at end of fn)
+- `Timers`       — timer-track defaults INI section
+- `TimerIDs`     — timer-track id INI section
+- per-frame: a `printf` schema `%d %d %d %d %d %d %d %d` (8 ints per frame entry — matches the 4-channel × 2-coord-per-channel layout)
+
+Per-frame the loader allocates 16-byte blocks (`_memset(..., 0, 0x10)`) and
+parses 8 ints into them.  Confirms the "4 channels per frame, each
+channel being a `(x,y)` or `(off,len)` pair" interpretation that
+`FUN_004acea0` (reset) suggested.
+
+Open: what the channels mean semantically (texture index vs UV vs
+animated-offset, etc.) — answer is in `vtable[0x32]` / `vtable[0x36]`
+and the cursor-update path `FUN_004ad540`, which iterate the arrays
+with frame_count.
 
 ## Audio (Miles) init — FUN_00441e10
 
