@@ -16,9 +16,19 @@ the takeover happened EARLIER than activate's gate (= activate isn't
 where to hook).  If +0x50 != 0, dump where it gets written via a
 back-trace memwatch (Stalker-based).
 
+Targets retail Patrician3.exe by default; pass --drop-in to launch the
+OpenMare drop-in (build/openmare-debug.exe) instead.  Both ride the same
+SGL DLL (ddraw_Dll.dll), so the same hook fires either way; the
+distinction is only in what fullscreen/flags arg the engine passes.
+
 Usage:
+    # retail
     nix develop --command python3 tools/analyze/initscreen_window_probe.py \\
         --remote cutestation.soy:27042 --out runs/initscreen_window_probe.json
+
+    # drop-in
+    nix develop --command python3 tools/analyze/initscreen_window_probe.py \\
+        --drop-in --out runs/initscreen_window_probe-dropin.json
 """
 from __future__ import annotations
 
@@ -33,6 +43,7 @@ import frida
 
 ROOT       = Path(__file__).resolve().parent.parent.parent
 RETAIL_EXE = ROOT / "vendor" / "original" / "Patrician3.exe"
+DROPIN_EXE = ROOT / "build"  / "openmare-debug.exe"
 ASSET_CWD  = ROOT / "vendor" / "original"
 
 AGENT_JS = r"""
@@ -128,7 +139,7 @@ function attachSGL() {
         } catch (e) {
             styles = { error: String(e) };
         }
-        g_snapshots.push({
+        const entry = {
             kind: 'after_initscreen',
             label: this._label,
             t_ms: nowMs(),
@@ -138,14 +149,19 @@ function attachSGL() {
             screen_ptr: screen.toUInt32(),
             screen: snap,
             window: styles,
-        });
-        send({kind: 'snapshot_taken', n: g_snapshots.length, label: this._label});
+        };
+        g_snapshots.push(entry);
+        // Drop-in exits after `--frames N` and destroys the script before
+        // python can call drain().  Stream each snapshot inline so the
+        // host sees it even if the process dies seconds later.
+        send({kind: 'snapshot', n: g_snapshots.length, entry: entry});
     }
 
     hookOne(initScreen, 'sgl_InitScreen[DLL_export]');
 
     // Also hook the engine-side thunk FUN_004bb590 just in case the engine
-    // path skips the slot rebinding by some delay-load magic.
+    // path skips the slot rebinding by some delay-load magic.  Retail-only:
+    // the drop-in's code lives at totally different RVAs.
     const engineModule = Process.findModuleByName('Patrician3.exe');
     if (engineModule) {
         const thunk = engineModule.base.add(0x000bb590);
@@ -157,10 +173,15 @@ function attachSGL() {
 
 rpc.exports = {
     init: function () {
-        g_mod = Process.findModuleByName('Patrician3.exe');
+        // Main image: either retail Patrician3.exe or the drop-in
+        // (openmare-debug.exe / /tmp/openmare-*.exe via the launcher).
+        // enumerateModules()[0] is always the main image on Windows.
+        g_mod = Process.findModuleByName('Patrician3.exe')
+             || Process.findModuleByName('openmare-debug.exe')
+             || Process.enumerateModules()[0];
         if (!g_mod) { send({kind:'fatal', reason:'no module'}); return; }
         g_t0 = Date.now();
-        send({kind:'ready', base: g_mod.base.toString()});
+        send({kind:'ready', base: g_mod.base.toString(), name: g_mod.name});
 
         if (!attachSGL()) {
             const k32 = Process.getModuleByName('kernel32.dll');
@@ -202,6 +223,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--remote", default="cutestation.soy:27042")
     ap.add_argument("--timeout-s", type=float, default=20.0)
     ap.add_argument("--out", type=Path, default=None)
+    ap.add_argument(
+        "--drop-in", action="store_true",
+        help="Launch build/openmare-debug.exe instead of retail Patrician3.exe. "
+             "CWD remains vendor/original so the drop-in's init_game_dir() "
+             "falls back to the right asset/DLL directory.",
+    )
     args = ap.parse_args(argv)
 
     dm = frida.get_device_manager()
@@ -210,10 +237,24 @@ def main(argv: list[str] | None = None) -> int:
     except frida.InvalidArgumentError:
         device = dm.get_device(args.remote)
 
-    win_exe = wslpath_w(RETAIL_EXE)
+    if args.drop_in:
+        target_exe = DROPIN_EXE
+        # Drop-in CLI: --hide-window keeps the window state observable (style
+        # mutations happen regardless of ShowWindow); --frames 10 keeps the
+        # run short; --allow-multi sidesteps the singleton mutex in case
+        # another openmare is alive.
+        target_args = ["--hide-window", "--frames", "10", "--allow-multi"]
+        print(f"[mode] drop-in: {target_exe}", file=sys.stderr)
+    else:
+        target_exe = RETAIL_EXE
+        target_args = ["/nointro"]
+        print(f"[mode] retail:  {target_exe}", file=sys.stderr)
+
+    win_exe = wslpath_w(target_exe)
     win_cwd = wslpath_w(ASSET_CWD)
 
     done = threading.Event()
+    streamed: list[dict] = []
 
     def on_message(message, _data):
         if message.get("type") != "send":
@@ -223,10 +264,12 @@ def main(argv: list[str] | None = None) -> int:
         p = message.get("payload") or {}
         kind = p.get("kind")
         if kind == "ready":
-            print(f"[ready] base={p.get('base')}", file=sys.stderr)
+            print(f"[ready] base={p.get('base')} name={p.get('name')}",
+                  file=sys.stderr)
         elif kind == "log":
             print(f"[agent] {p.get('msg')}", file=sys.stderr)
-        elif kind == "snapshot_taken":
+        elif kind == "snapshot":
+            streamed.append(p["entry"])
             print(f"[snap] #{p.get('n')}", file=sys.stderr)
         elif kind == "done":
             print(f"[done] n={p.get('n')}", file=sys.stderr)
@@ -235,7 +278,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[fatal] {p.get('reason')}", file=sys.stderr)
             done.set()
 
-    pid = device.spawn([win_exe, "/nointro"], cwd=win_cwd)
+    pid = device.spawn([win_exe, *target_args], cwd=win_cwd)
     session = device.attach(pid)
     script = session.create_script(AGENT_JS)
     script.on("message", on_message)
@@ -245,11 +288,15 @@ def main(argv: list[str] | None = None) -> int:
 
     done.wait(timeout=args.timeout_s)
 
-    snapshots: list[dict] = []
-    try:
-        snapshots = script.exports_sync.drain()
-    except Exception as e:
-        print(f"[drain-warn] {e}", file=sys.stderr)
+    # Prefer the streamed snapshots — the drop-in's --frames N exit can
+    # kill the script before drain() runs.  Fall back to drain() only if
+    # nothing streamed.
+    snapshots: list[dict] = list(streamed)
+    if not snapshots:
+        try:
+            snapshots = script.exports_sync.drain()
+        except Exception as e:
+            print(f"[drain-warn] {e}", file=sys.stderr)
 
     try:
         script.unload()

@@ -547,19 +547,66 @@ Possible mechanisms:
    `0x6c8aa0` for `flags` (= `settings[0x4]`), our drop-in passes
    `0`.  The semantics of `flags` haven't been RE'd; could matter.
 
-Next step (when visual confirmation is back in the loop): run the
-same probe but against `tools/run-openmare.sh` instead of retail,
-compare the screen+0x50 / style readings.  If +0x50 still ends up
-non-zero, hunt for the writer.  If it's 0 but the window still
-becomes 1920×1080, the cause is downstream of `activate` — most
-likely the wrapper DDraw's cooperative-level.
+**Probe done 2026-05-25 against DROP-IN** (`tools/analyze/initscreen_
+window_probe.py --drop-in`, with the user visually confirming
+"borderless fullscreen" on the same run):
 
-**Drop-in fix path**: if the gate IS hit, the cheapest workaround is
-to LoadLibrary-watch `ddraw_Dll.dll` from `src/`, hook this exact
-call site (FUN_05024cb0 + offset ~0x102), and force the inner
-`if (*(int *)(param_1 + 0x50) != 0)` to be skipped (NOP the JE or
-patch +0x50 to 0).  That's a single byte patch on a known offset.
-Defer until visual verification.  See PROGRESS for the carry-forward.
+| field                         | value                                   |
+|-------------------------------|-----------------------------------------|
+| `sgl_InitScreen` arg fullscreen | **`0`** ← drop-in passes fullscreen=0    |
+| `sgl_InitScreen` arg flags    | `0`                                     |
+| `screen.field_50_full`        | **`0`** (matches the arg — gate misses)  |
+| `screen.field_58_w` / `_5c_h` | `800` / `600`                           |
+| `screen.field_60_bpp`         | `0x323` (garbage — drop-in's `wh[]` is  |
+|                               |  2-element, dims[2]/[3] uninit; minor   |
+|                               |  unrelated bug, screen still works)     |
+| HWND.GWL_STYLE                | `0x94000000`  → is_POPUP=true, no CAPTION |
+| HWND.ex_style                 | `0x00000000`                            |
+| HWND.rect                     | `(0, 0)–(1920, 1080)`                   |
+
+**Outcome: hypothesis #2 confirmed** — `screen+0x50 == 0`, the
+activate-time gate at FUN_05024cb0+~0x102 is SKIPPED, but the window is
+already WS_POPUP / desktop-sized by the time `sgl_InitScreen` returns.
+The takeover happens **downstream of the activate gate**.  That
+matches the long-standing PROGRESS 2026-05-25 observation that
+`SetWindowLong/SetWindowPos` post-`sgl_InitScreen` is unilaterally
+reverted, i.e. the engine isn't the only thing enforcing the popup
+surface — Windows itself is, because the underlying D3D device was
+created with `Windowed=FALSE`.
+
+The carry-forward "1920×1080 takeover" note is therefore NOT stale
+and the activate-time `if (*(int *)(param_1 + 0x50) != 0)` block is
+NOT the writer.  A single-byte patch there would do nothing.
+
+**Where the takeover actually lives** (post-probe ranking):
+1. **Most likely**: the wrapper `ddraw_Dll.dll` (Microsoft DDraw → D3D9
+   shim shipped next to the SGL DLL) calls `IDirect3D9::CreateDevice`
+   with `D3DPRESENT_PARAMETERS::Windowed = FALSE` regardless of what
+   the SGL DLL passes through DDraw's `SetCooperativeLevel`.  Windows
+   then enforces popup-borderless at the API level — independent of
+   the GWL_STYLE on the HWND.
+2. Less likely but possible: one of the mode-set helpers that runs
+   BEFORE the activate gate inside `FUN_05024cb0` itself sets the
+   popup style — `FUN_05025030`, `FUN_050250e0`, `FUN_05025270`, or
+   `FUN_05025340`.  Cheaper to hook the wrapper's CreateDevice first
+   and see if forcing `Windowed=TRUE` fixes it; if not, fall back to
+   instrumenting those four.
+
+**Drop-in fix path** (revised):
+- *Short-term workaround*: intercept `IDirect3D9::CreateDevice` (e.g.
+  via a thin proxy on `d3d9.dll`'s `Direct3DCreate9`, or vtable-patch
+  the IDirect3D9 returned by it) and force
+  `D3DPRESENT_PARAMETERS::Windowed = TRUE` plus reset
+  `BackBufferWidth/Height = 800/600`.  This is the cleanest one-point
+  intercept; the wrapper DLL is small.
+- *Long-term*: stop calling SGL `InitScreen` entirely.  Build the D3D9
+  device ourselves in `src/sgl_impl/` with `Windowed=TRUE` and feed
+  the SGL DLL a pre-built Screen object via the same vtable contract
+  it expects.  That's the `src/sgl_impl/` skeleton work in the
+  Action items below.
+- *NOT the fix*: the carry-forward suggested NOP'ing the activate
+  gate.  The probe shows the gate already misses for the drop-in;
+  patching it changes nothing.
 
 ## `sgl_InitScreen` — what it really does
 
