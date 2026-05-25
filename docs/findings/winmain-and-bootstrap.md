@@ -785,45 +785,67 @@ InitInstance.leave (605ms) and main_loop's first frame (688ms).  This
 dispatch that processes the WM_CREATE/WM_PAINT/WM_INITDIALOG cascade
 for the main window before the idle handler turns over.
 
-Open mystery: which code path actually performs the inserts is
-**still unidentified**.  Attempts that failed to localise it:
-- Hooking all 26 substantial cache vtable slots — zero hits with
-  `this == 0x006da820` during the fill window.  (`tools/analyze/cache_vtable_trace.py`)
-- Hooking all 6 enumerated direct (non-virtual) cache methods — none
-  modifies the primary buffer (they only read, decref, clear, or
-  write the secondary).
-- Byte-searching for any non-`mov ecx` reference to 0x6da820
-  (`push imm32`, `mov reg, imm32` for all registers) — zero hits.
-  The cache VA is only ever loaded as `mov ecx, 0x6da820`.
-- Hooking the documented InitInstance call chain — only FUN_004b8940
-  shows up (the phase-1 +2 entries).
-- `MemoryAccessMonitor` on the cache page — Frida's MAM is one-shot
-  per page and de-arms after the first hit.
+**Insert path resolved (2026-05-25):** the cache is fed indirectly via
+`FUN_004bca00(filename, mode)` — the engine wrapper around
+`sgl_LoadMemoryTexture`.  Each call loads a single texture (or atlas
+.tga with embedded sub-frame meta) and returns a texture pointer; that
+exact pointer surfaces verbatim as the Entry's `texture_ptr` field.
+Confirmed by `tools/analyze/tex_load_trace.py`: of the 168
+`FUN_004bca00` calls during the 83ms fill window, 162 return values
+land 1:1 in cache entries; the remaining 6 are the font .aim files
+(consumed by `sgl_MemoryFont_Create*` instead of the cache).
+
+The Entry struct itself must still be allocated and wired up by some
+code that holds the key and the meta layout — likely a thin allocator
+in the layer between FUN_004bca00 and a separate Entry-builder that
+parses an out-of-band manifest (the 5-burst timing suggests 5
+manifest files).  Tracing that builder is no longer gating: with the
+filename map in hand the drop-in can populate its own cache shape
+however it likes.
 
 What we know that's load-bearing for the eventual port:
 1. The cache fills with 162 entries during a ~83ms window via 5
-   batched bursts — likely 5 INI/manifest files.
+   batched bursts (= 5 INI/manifest files).  Each entry's texture is
+   loaded via `sgl_LoadMemoryTexture(filename, mode)`.
 2. The active title screen only uses 2 cache entries at runtime
-   (keys 15000 and 6).  So the other 160 are *available* but not
-   *referenced* — the engine over-provisions for the rest of the UI
-   that the title-screen scene doesn't render.
+   (keys 15000 and 6).  The other 160 are pre-loaded for the rest of
+   the UI (mehrspieler, options, credits, missions, frames_listen,
+   sidemenu — see the full asset list).
 3. Our drop-in `src/` doesn't need to mimic the engine's cache
    structure — we can populate our own texture map however we like,
    as long as the title-screen draw seam can resolve the same keys
    to compatible bitmaps.
 
-Identifying the insert path is interesting but no longer gating —
-deferred to follow-up.
+#### Title-screen asset map (cache @ frame 1)
 
-Title-screen lookup pattern (208 hits over the first ~600 frames):
+| key   | sub | filename                                  | role                |
+|-------|-----|-------------------------------------------|---------------------|
+| 6     | 1   | `images/options/Hauptmenu.jpg`            | 800×600 title BG    |
+| 7     | 9   | `images/options/hauptbttn_komplett.tga`   | main-menu buttons atlas (9 frames) |
+| 12    | 1   | `images/options/hmenu_colormap.bmp`       | colour-key map      |
+| 14    | 8   | `images/options/p_hmenu01.bmp`            | menu sub-art (8)    |
+| 15    | 22  | `images/options/Kugel_komplett.tga`       | globe/ball atlas (3×8 of 29×28 tiles — this is the atlas whose meta we already decoded) |
+| 15000 | 1   | `images/feder0003.tga`                    | feather cursor (64×64) |
+| 15001 | 1   | `images/edit_cursor.tga`                  | text-edit cursor    |
+
+Lookup pattern at runtime (208 hits over the first ~600 frames):
 exactly **two** unique (key_a, key_b) pairs flow through FUN_004b3d50:
-- `key_a=15000 key_b=0` → handle 0xe521020 (cursor sprite — 64×64)
-- `key_a=6     key_b=0` → handle 0xe5210d0 (background — 800×600)
+- `key_a=15000 key_b=0` → `images/feder0003.tga` (cursor)
+- `key_a=6     key_b=0` → `images/options/Hauptmenu.jpg` (BG)
 
-That's literally all the title screen renders via the C2DAnimation
-path — no buttons, no logo, no labels.  Either those use a different
-draw path entirely (CButton/CStatic widgets via the +0x8 view list?)
-or the engine renders a stripped-down title and the rest is the docs.
+So the C2DAnimation path renders only background + cursor; the
+buttons / globe / colormap are present in the cache but consumed
+by a different draw path (likely the +0x8 view-list CButton widgets,
+or the per-frame state machine that hasn't ticked yet on a fresh
+title — needs verification).
+
+Archive case-insensitivity: queries use `images/options/...`
+(lowercase), but cpr entries are stored as `images\Options\...`
+(capitalised) — confirmed against `p2arch0_eng.cpr`.  All listed
+files resolve cleanly in the first archive; no fallback to
+`p2arch1_eng.cpr`.  Full 162-entry manifest in
+`runs/title_cache_manifest.json` (regenerate via
+`tools/analyze/tex_load_trace.py`).
 
 The secondary buffer is small and stable.  Shape `(a=keys, b=small_int)`
 suggests it's a request list, but values like 1/2/3 in `b` don't match
@@ -846,32 +868,28 @@ at 0, and if zero physically removes the slot from all three primary
 arrays (alloc smaller buffers, memcpy with shift, free old, swap
 pointers, write back new count).
 
-#### What's missing — the primary insert path
+#### What we know about the primary insert path
 
-None of the methods above writes to the primary buffer in the "add"
-direction.  Zero direct refs to `0x006da824` (entries ptr) or
-`0x006da828` (keys ptr) exist anywhere in `.text` — confirmed by
-byte-search on the field VAs.  So **every** mutation goes through
-`this` passed in ECX.  But the 6 methods above only:
+None of the 6 documented methods writes to the primary buffer in the
+"add" direction.  Zero direct refs to `0x006da824` (entries ptr) or
+`0x006da828` (keys ptr) exist anywhere in `.text` — every mutation
+goes through `this` in ECX.  But the 6 known methods only:
 - read primary (3dd0, 3d50)
 - mutate secondary (3ea0)
 - decref primary (41f0 → 4550, removes only)
 - clear both (39e0, 39a0)
 
-So either:
-- inserts come from the **secondary → primary promotion** path
-  (some method moves entries from +14/+18/+1c into +04/+08/+0c/+10),
-  or
-- there's a primary-add method I missed in the 143 non-direct-call
-  hits (likely `mov ecx, 0x6da820; … vtable call`), or
-- the cache is **populated entirely by FUN_004b41f0's other call
-  path** — the function references `Files` strings and "invalid.tga",
-  suggesting it does load assets; the call to `FUN_004b4550` may
-  be the "drop stale entries before reload" half of a reload cycle.
-
-Next step is a live Frida dump (count, key_a list, refcount list) at
-strategic moments — startup vs after first frame vs after scene
-switch — to see when and how the primary fills.
+The texture loads themselves are now traced: every cache Entry's
+`texture_ptr` is exactly the return value of `FUN_004bca00 →
+sgl_LoadMemoryTexture(filename, mode)`, fired during the 83ms phase-2
+window (see "Title-screen asset map" above).  What we still don't have
+is the call site that allocates each Entry, sets its
+key/texture_ptr/meta and wires it into the primary arrays.  Hypothesis
+based on the 5-burst timing: an INI-parser somewhere reads a
+manifest file (`Files=...; IDs=...; Counts=...`) and calls
+FUN_004bca00 per file + Entry-builder per IDs/Counts row.  Finding
+that builder is no longer gating — the drop-in can synthesize its
+own Entry shape — so it's deferred to a curiosity-only follow-up.
 
 ### Why this matters for the port
 

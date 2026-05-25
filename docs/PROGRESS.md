@@ -7,6 +7,115 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-05-25 — Texture-cache asset manifest fully resolved
+
+Carry-forward from the previous session's stop point: cache subsystem
+mapped end-to-end EXCEPT for the primary INSERT path and the asset
+filenames behind the 162 entries.  Picked up the asset-filename half
+of the open question (the insert seam is curiosity-only at this
+point).
+
+### What was answered
+
+Every cache entry's `texture_ptr` is exactly the return value of
+`FUN_004bca00(filename, mode)` (the engine's archive-bracketing
+wrapper around `sgl_LoadMemoryTexture`).  Confirmed by
+`tools/analyze/tex_load_trace.py`: of 168 FUN_004bca00 calls during
+the 83ms phase-2 window, **all 162 cache entries' texture_ptrs are
+present in the returned-value set** — the other 6 are the font .aim
+files consumed by `sgl_MemoryFont_Create*`.
+
+The title-screen-critical map (keys queried per frame by
+C2DAnimation):
+
+| key   | sub | filename                                  |
+|-------|-----|-------------------------------------------|
+| 6     | 1   | `images/options/Hauptmenu.jpg` (BG)       |
+| 15000 | 1   | `images/feder0003.tga` (cursor)           |
+
+Plus 5 more title-related entries (buttons atlas, globe atlas, colour
+map, text-edit cursor, 8-frame menu art) that the C2DAnimation path
+doesn't currently query but are pre-loaded for the main-menu chain.
+Full 162-entry manifest: `runs/title_cache_manifest.json` (gitignored,
+regenerate with `tools/analyze/tex_load_trace.py`).
+
+### How it was found
+
+1. **Hooked the SGL DLL texture-load exports** (sgl_LoadTexture,
+   sgl_LoadTextureImage, sgl_LoadMemoryTexture, sgl_LoadTextureFromMem)
+   via `Module.findExportByName('ddraw_Dll.dll', ...)`.  Zero
+   loads went through these directly during startup — all texture I/O
+   is mediated by the engine's two wrappers.
+2. **Hooked the engine wrappers** FUN_004bcb90 (LoadTextureImage with
+   archive-fallback) and FUN_004bca00 (LoadMemoryTexture with archive
+   bracket).  FUN_004bcb90 fired zero times; FUN_004bca00 fired 168
+   times in the right window.
+3. **Snapshotted the cache** after main_loop's first call (count
+   stable at 162) and joined `entries[i].texture_ptr` to the captured
+   FUN_004bca00 retvals.  Exact 162-of-162 hit rate.
+4. **Cross-validated against the cpr index** (`tools/extract/cpr.py
+   list p2arch0_eng.cpr`): every filename in the cache resolves
+   cleanly in `p2arch0_eng.cpr`; engine queries use lowercase
+   `images/options/...` paths against `images\Options\...` cpr
+   entries → archive lookup is case-insensitive (already an
+   engine-quirk).
+
+### Files added
+
+- `tools/analyze/tex_load_trace.py` (~290 lines) — hooks the 6 SGL
+  texture-load exports + 2 engine wrappers + cache snapshot.  Emits
+  JSON with `{loads: [{fn, filename, retval, mode, t_ms}],
+  snapshots: [{label, count, keys, entries}]}`.  Reusable for any
+  "what filename produced this texture handle" question against
+  similar subsystems (sounds, fonts, models).
+
+### What was updated
+
+- `docs/findings/winmain-and-bootstrap.md` §"Texture-cache class
+  layout" — replaced the "Open mystery: insert path unidentified"
+  block with the resolved load path + asset manifest table.  Refined
+  the "what's missing" subsection: load is via FUN_004bca00; what's
+  still unidentified is the Entry-allocator that wires (key,
+  texture_ptr, meta) into the primary arrays.  No longer gating.
+
+### Stop point — clean `/clear`
+
+- Title-screen drop-in is now fully unblocked from the asset side:
+  we know exactly which 2 files to ship (BG + cursor) for a literal
+  title render, plus the 5 supporting files for the main-menu chain.
+  A drop-in can populate its own texture map however it likes;
+  matching the engine's cache shape is no longer load-bearing.
+- Tests untouched (32 C + 5 Py, all green).
+
+### Next session — likely picks (in order of payoff)
+
+1. **Skeleton title-screen render in src/.**  With the asset map in
+   hand and FUN_004ad680 / vtable[0x27] as the documented draw seam,
+   we can either (a) intercept those hooks and call our own blit, or
+   (b) walk the full path from WinMain through CMainFrame init, with
+   stubs for everything except the title scene.  Option (b) is the
+   eventual goal; option (a) is faster validation of "do we have the
+   right BG/cursor".
+2. **Identify the +0x8 view-list path** (last unresolved
+   scene-graph question — the doc's view list at CMainFrame +0x8).
+   The 5 non-C2DAnimation title assets (buttons, globe, colormap)
+   probably render through this surface.  Same `scene_vtable_survey.py`
+   template, but pointed at `*(theApp+0x8)`.
+3. **Trace asset loading INTO C2DAnimation per-frame channels**
+   (carry-forward from the previous session, still open).  We know
+   the channels live at C2DAnimation +0x98..+0xa4 and the reset
+   helper FUN_004acea0 zeroes them.  Find the writer.
+
+Other carry-forwards (unchanged):
+
+- Identify the primary-insert Entry-builder (curiosity only).
+- Fix `ensure_frida_server()` probe — swap `_tcp_open` for a real
+  Frida-transport ping.
+- Add `--remote` to `smoke-test.py`.
+- Enumerate `sgl_GrabScreen` format codes.
+
+---
+
 ## 2026-05-25 — Texture-cache singleton RE'd end-to-end
 
 Carry-forward from the prior "vtable[0x27] = per-frame draw" entry.
