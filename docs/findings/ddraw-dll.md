@@ -513,6 +513,47 @@ caption-decorated at that point, takeover happens later (maybe
 inside `sgl_SwitchActiveScreen`).  If `+0x50 != 0`, find what writes
 it (search for `mov [...+0x50],1` in the SGL DLL).
 
+**Probe done 2026-05-26 against RETAIL** (`tools/analyze/initscreen_
+window_probe.py`):
+
+| field                         | value                                   |
+|-------------------------------|-----------------------------------------|
+| `sgl_InitScreen` arg fullscreen | **`1`** ← retail passes fullscreen=1     |
+| `sgl_InitScreen` arg flags    | `0x6c8aa0`                              |
+| `screen.field_50_full`        | `1` (matches the arg)                   |
+| `screen.field_58_w` / `_5c_h` | `800` / `600`                           |
+| `screen.field_60_bpp`         | `16`                                    |
+| HWND.GWL_STYLE                | `0x94000000`  → is_POPUP=true, no CAPTION |
+| HWND.rect                     | `(0, 0)–(1920, 1080)`                   |
+
+So **retail intentionally runs fullscreen-borderless**: screen+0x50=1
+because retail itself passes fullscreen=1, and the WS_POPUP takeover
+in `FUN_05024cb0` does exactly what it's documented to do.  The
+drop-in passes fullscreen=0, so the gate at line 26749
+(`if (*(int *)(param_1 + 0x50) != 0)`) should be skipped and the
+takeover should NOT fire.
+
+**Why the drop-in still gets resized to desktop**: open question.
+Possible mechanisms:
+1. Wrapper `ddraw.dll` (= `ddraw_Dll.dll`) forwards into MS's
+   `ddraw.dll`'s exclusive cooperative-level path regardless of the
+   windowed flag — Windows then enforces the popup-borderless surface.
+2. A second SGL DLL function (one of `FUN_05025030`,
+   `FUN_050250e0`, `FUN_05025270`, `FUN_05025340` — the mode-set
+   chain that runs BEFORE the WS_POPUP block) does its own resize
+   under a different gate.
+3. The drop-in is calling `sgl_InitScreen` with a `flags` arg whose
+   bits force fullscreen at the SGL level — the engine passes
+   `0x6c8aa0` for `flags` (= `settings[0x4]`), our drop-in passes
+   `0`.  The semantics of `flags` haven't been RE'd; could matter.
+
+Next step (when visual confirmation is back in the loop): run the
+same probe but against `tools/run-openmare.sh` instead of retail,
+compare the screen+0x50 / style readings.  If +0x50 still ends up
+non-zero, hunt for the writer.  If it's 0 but the window still
+becomes 1920×1080, the cause is downstream of `activate` — most
+likely the wrapper DDraw's cooperative-level.
+
 **Drop-in fix path**: if the gate IS hit, the cheapest workaround is
 to LoadLibrary-watch `ddraw_Dll.dll` from `src/`, hook this exact
 call site (FUN_05024cb0 + offset ~0x102), and force the inner
