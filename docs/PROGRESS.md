@@ -7,6 +7,151 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-05-25 — ClearBuffer fix + multi-font + scene-graph survey
+
+Three loosely-coupled wins in one session, all bounded enough that
+each landed as a single commit with live validation.
+
+### 1. Scene-graph architecture surveyed (commit `ab5040f`)
+
+Took the natural next-port question ("title screen") seriously enough
+to survey what porting it actually requires.  Read `FUN_004b8a40`
+(main_loop_body) all the way through, not just the message-pump
+extract that was already documented.  Result: the engine's render
+path is a hybrid CFrameWnd/CWinApp structure with **two parallel
+dispatch surfaces**:
+
+1. **Embedded scenes** at `+0x20` (= scene 0) and `+0xf8` (= scene 1),
+   each 0xd8 bytes, with their own vtables.  Per frame, only the
+   scene at index `+0x214` (initial value 0 = title) gets
+   `vtable[0x28](clip_rect)` called.  Cursor draw at end of body
+   calls `vtable[0x27]` + `vtable[0x37]` on the same scene.
+2. **Dynamic view linked list** at `+0x8` (head pointer, length at
+   `+0x10`).  Per frame iter calls `vtable[0x26]` (Update) +
+   `vtable[0x4c]` (Render, gated by render-enable flag at `+0x228`)
+   + `vtable[0x3e]` on every node.  A separate dispatch via
+   `*(this+0xc)+8` (doc's view list) calls `vtable[0x3d]` +
+   `vtable[0x4b]` on the doc's first view; falls back to global
+   default view `DAT_006cbb40` when present.
+
+The full CMainFrame class layout (every field 0x00..0x308 that's
+touched in the main loop or InitInstance) is now in
+`docs/findings/winmain-and-bootstrap.md` §"CMainFrame class layout"
+with vtable-slot meanings inlined.  Three open questions block the
+title-screen port: where scene 0's vtable gets installed (= scene
+class identity), what scene 1 is for, and what inserts the title-
+screen view into the +8 list.  Tried to chase the third
+(searched `*(this+0x10) = N` writes + `FUN_004c00a0` insertion path)
+but the inserts are tangled in RB-tree-shaped doc helpers — multi-
+session work, not landable in one /clear cycle.
+
+### 2. ClearBuffer mode=2 doesn't clear color (commit `919dbdd`)
+
+Carry-forward from the prior session's "gray clear doesn't visibly
+affect BG" puzzle.  Resolved by reading secondary's vtable[25] impl
+(`FUN_05015440` @ SGL DLL `0x5015440`, 111 bytes, inlinable):
+
+```c
+void sgl_surface::ClearBuffer(this, uchar mode, int color) {
+    save_blend = sgl_SetBlendMode(0);
+    save_clip  = sgl_Set2dClippingMode(0);
+    if ((mode & 1) != 0) {                                  // ← !!!
+        sgl_SetConstantColor(color);
+        this->vtable[24](0, 0, this->width, this->height);  // FillSolidRect
+        sgl_SetConstantColor(saved);
+    }
+    sgl_SetBlendMode(save_blend);
+    sgl_Set2dClippingMode(save_clip);
+}
+```
+
+Retail passes `(2, 0, 1.0)` — `mode=2` skips the color branch
+entirely.  Retail gets away with it because it redraws the whole UI
+each frame (parchment full-window bg + buttons + text), making the
+clear a deliberate no-op.  Our drop-in only blits one sprite, so
+the rest of secondary stays as the zero-init from
+`secondary->Resize()`.
+
+Fix is one line: `(3, 0xFF808080, 1.0f)`.  `mode=3` = bit 0 (color)
++ bit 1 (depth, no-op on 2D), and `0xFF` in MSB so the rasterizer
+doesn't drop the pixel on `A=0`.  User-confirmed live: gray BG
+visible everywhere outside the sprite + text.
+
+Spillover finding: secondary's full vtable slot map — pulled via
+`r2 -B 0x5000000 -c 'pxw 0x180 @ 0x05050fc8' ddraw_Dll.dll` and
+documented in `docs/findings/sgl-renderer.md` §"Secondary surface
+vtable" (slots 1/2/5/15/19/23/24/25 mapped).
+
+### 3. Multi-font loader (commit `5d4908a`)
+
+Mechanical port of retail's inline font loop in `FUN_00463240`
+(InitInstance lines 257–263):
+
+```c
+puVar11 = &DAT_006dcd28;
+do { FUN_004c1230(); puVar11 += 0x2a; } while (puVar11 < 0x6dd118);
+```
+
+6 slots × 168 bytes = the 0x6dcd28..0x6dd118 region; our denser
+`{tex, font}`-per-slot table is sufficient because the slot is
+read-only post-init.  Each slot dispatches to the right
+`sgl_MemoryFont_Create{Proportional,Kerning,Fixed}` based on the
+spec's `kind` field — Font3 (elgreco24.aim) is the only `Type=Kerning`
+slot, rest are proportional.
+
+Per-frame draw block now exercises all 6 slots with one labelled
+probe each, marching down by `cell_h + 4`.  Live: 6/6 slots load;
+user-confirmed all 6 labels render legibly, including the 80×75
+elgreco72 (Font5).
+
+### Tests green
+
+5/5 host gcc tests (no change to that suite).  The new code paths
+are validated by the live runs above (gray BG visible + all 6 font
+labels readable on the grab).
+
+### Stop point — clean `/clear`
+
+- Renderer subsystem: sprites + text + clear-color all work end-
+  to-end against real game assets.
+- All 6 production fonts loaded and drawing at their own sizes —
+  next UI port can pick any of them.
+- Scene-graph architecture documented down to vtable-slot
+  granularity.  Three open questions identified for the title-
+  screen port; none of them are quick wins.
+
+### Next session — likely picks (in order of payoff)
+
+1. **Title-screen scene class identification.**  The three open
+   scene-graph questions need to converge on "what class is at
+   scene_table[0]?"  Approach: find the call site that installs
+   the vtable at `in_ECX + 0x20 + 0x00` during CMainFrame
+   construction (static-init time, before InitInstance fires).
+   Once found, that vtable's slot[0x28] is the title scene's
+   per-frame render function — the next concrete port slice.
+2. **CDocument-equivalent class layout.**  The `*(in_ECX+0xc)`
+   doc has its own view list at `+8` and gets `+0xc`-incremented
+   by `FUN_004c00a0` (= map/set insert).  Mapping its fields
+   would let us understand what the doc-side dispatch does each
+   frame, and whether it's the path to scene loading.
+3. **Background sprite for the title screen.**  Even without the
+   scene-graph port, blitting a known title-screen asset (need
+   to find which one — `images\menu01.tga`?) at the centered
+   position + drawing the 4 button labels (`New Game / Load Game
+   / Options / Quit`) on top would visually approximate the title
+   screen as a fixed-layout dev-loop target.  Decoupled from the
+   scene-graph RE; mostly an asset-discovery + layout task.
+
+Other carry-forwards (unchanged from prior sessions):
+
+- Fix `ensure_frida_server()` probe — swap `_tcp_open` for a real
+  Frida-transport ping.
+- Add `--remote` to `smoke-test.py`.
+- Enumerate `sgl_GrabScreen` format codes (we know `(2, 0)` = 24-bit
+  BMP; other values TBD via injected shim).
+
+---
+
 ## 2026-05-25 — Text-render legible; the "garbled" bug was an ABI mismatch
 
 Carry-forward from the just-prior "charset RE deferred" entry.  Picked
