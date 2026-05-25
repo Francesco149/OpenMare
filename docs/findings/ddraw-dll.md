@@ -455,6 +455,71 @@ which presents that back buffer.
 The inverse `FUN_0500fd80(surface_ptr)` translates a pointer back to
 its sentinel index (used internally for save/restore).
 
+## Where the WS_POPUP / desktop-size takeover lives (open carry-forward)
+
+RE'd 2026-05-26 (partial — empirical confirmation deferred).  The
+window hijack our drop-in suffers (`sgl_InitScreen` turns our 800×600
+caption window into a WS_POPUP borderless surface sized to the
+desktop) is the work of `FUN_05024cb0` — `sgl_screen::activate`,
+vtable slot 51 of the Screen class.  That's the same function our
+existing notes already point to as "where DAT_05080b3c gets set and
+the back buffer gets allocated"; it does double duty.
+
+The exact block (`docs/decompiled-sgl/all.c` ~line 26772–26783):
+
+```c
+// Inside FUN_05024cb0, after the mode-set chain succeeded:
+if (*(int *)(screen + 0x50) != 0) {            // fullscreen flag
+    uVar6 = GetWindowLongA(screen->hwnd, GWL_STYLE);
+    if ((uVar6 & 0xff30ffff) != uVar6) {        // anything to clear?
+        SetWindowLongA(screen->hwnd, GWL_STYLE,    uVar6 & 0xff30ffff);
+        // mask 0xff30ffff clears: WS_CAPTION (0x00C00000),
+        // WS_SYSMENU (0x00080000), WS_THICKFRAME, WS_MINIMIZEBOX,
+        // WS_MAXIMIZEBOX — i.e. the caption decorations
+    }
+    uVar6 = GetWindowLongA(screen->hwnd, GWL_EXSTYLE);
+    if ((uVar6 & 0xfffdfc7e) != uVar6) {
+        SetWindowLongA(screen->hwnd, GWL_EXSTYLE,  uVar6 & 0xfffdfc7e);
+    }
+    MoveWindow(screen->hwnd, 0, 0,
+               GetSystemMetrics(SM_CXSCREEN),
+               GetSystemMetrics(SM_CYSCREEN),
+               TRUE);
+}
+```
+
+**Gate**: `screen+0x50 != 0` — the screen object's "fullscreen" flag.
+Our drop-in passes `sgl_InitScreen(hwnd, fullscreen=0, ...)`, so this
+field *should* be 0 and the gate should fail (= no hijack).
+
+**Hypothesis (untested)**: `screen+0x50` is being set non-zero somewhere
+between sgl_InitScreen's entry and `activate`'s read.  Three plausible
+candidates:
+1. `sgl_InitScreen` ignores the user's `fullscreen` arg and reads from
+   a global (e.g. `DAT_05080bd8`, which is also checked at line 26760
+   right above).
+2. A previous run's screen left global cache `DAT_050889d0 != 0`,
+   which forces the outer "fields changed" branch even when the
+   *current* screen says windowed.
+3. The wrapper `ddraw.dll` (our `ddraw_Dll.dll`) is itself a SHIM that
+   forwards into MS's `ddraw.dll` exclusive cooperative-level mode
+   regardless of the windowed flag — and the takeover is OS-driven,
+   not from this code.
+
+**To resolve**: write a Frida probe that, immediately after
+`sgl_InitScreen` returns on the drop-in, reads `screen+0x50` and the
+two style words.  If `+0x50 == 0` AND the styles are still
+caption-decorated at that point, takeover happens later (maybe
+inside `sgl_SwitchActiveScreen`).  If `+0x50 != 0`, find what writes
+it (search for `mov [...+0x50],1` in the SGL DLL).
+
+**Drop-in fix path**: if the gate IS hit, the cheapest workaround is
+to LoadLibrary-watch `ddraw_Dll.dll` from `src/`, hook this exact
+call site (FUN_05024cb0 + offset ~0x102), and force the inner
+`if (*(int *)(param_1 + 0x50) != 0)` to be skipped (NOP the JE or
+patch +0x50 to 0).  That's a single byte patch on a known offset.
+Defer until visual verification.  See PROGRESS for the carry-forward.
+
 ## `sgl_InitScreen` — what it really does
 
 Signature (recovered):
