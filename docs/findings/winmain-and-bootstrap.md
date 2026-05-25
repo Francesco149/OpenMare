@@ -225,7 +225,7 @@ if (view != DAT_006cbb40 && this+0x10 > 0
 `FUN_00422fc0()` when `FUN_0064f7b9()` is non-zero, else 0).  Acts as a
 fallback for the doc-list dispatch.
 
-### Cursor draw (end of body)
+### End-of-body draw call (originally mislabeled "cursor draw")
 
 ```c
 mouse_x = DAT_006dab50;
@@ -234,12 +234,38 @@ scene = scene_table[current_idx];
 clip_off = scene_clip_offset[current_idx];   // first int of the 3-int triple
 
 scene->vtable[0x9c / 4 = 0x27](
-    -1, mouse_x - clip_off, mouse_y - clip_off, 0);   // CursorDraw
-scene->vtable[0xdc / 4 = 0x37]();                     // CursorFinish
+    -1, mouse_x - clip_off, mouse_y - clip_off, 0);   // PER-FRAME DRAW (FUN_004ad540)
+scene->vtable[0xdc / 4 = 0x37]();                     // POST-DRAW APPLY (FUN_004b1ba0)
 ```
 
-The engine renders its own sprite cursor (matching the `ShowCursor(FALSE)`
-in InitInstance after CreateWindowEx) via these two scene-vtable calls.
+Previously labeled "cursor draw" based on the mouse-coord arguments
+and the proximity to `ShowCursor(FALSE)`.  Reading `FUN_004ad540`
+body confirms it's the **actual per-frame sprite-blit loop** for the
+active scene — it reads the C2DAnimation's per-frame channel arrays
+(`this[+0x98..+0xa4]`), runs the FPU timing math, and dispatches
+`FUN_004ad680` to call `sgl_DrawBitmapRect` per channel.
+
+The 4 args `(-1, mouse_x - clip_off, mouse_y - clip_off, 0)` get
+forwarded to `FUN_004ad680`.  `-1` is most likely the "no constant-
+color modulation" sentinel (matches `sgl_SetConstantColor(-1)` calls
+inside FUN_004ad680).  The `(mouse_x, mouse_y)` pair is the
+`(dx, dy)` blit-offset — so the entire active scene is drawn with
+the cursor as origin.  Two readings remain plausible:
+
+- "Cursor draw" — the engine uses scenes for the mouse pointer
+  itself, and the mouse coords ARE the sprite anchor; the title-
+  screen has its OWN UI scene that uses different args, dispatched
+  elsewhere.
+- "Scene-relative cursor offset" — the active scene's coords are
+  expressed relative to the cursor for HUD/cursor-following art.
+
+Resolving needs Frida — hook `FUN_004ad540` and log the args + which
+scene is being drawn, then move the mouse and see if it correlates.
+Going with "per-frame draw" as the slot's documented role for now,
+and "cursor offset" as the most likely arg-list meaning.
+
+See "vtable[0x27] → FUN_004ad540 (per-frame DRAW) and FUN_004ad680
+(blit loop)" below for the full algorithm.
 
 ### Open scene-graph questions
 
@@ -362,12 +388,14 @@ Read live via `scene_vtable_survey.py`.  Slots called from
 |  0x10| `+0x40`  | (vt accessor)| **extent getter** (returns RECT-ish into out-arg; used by FUN_004b1980) |
 |  0x11| `+0x44`  | (vt accessor)| ? (read by FUN_004b1b10)                                       |
 |  0x12| `+0x48`  | (vt accessor)| ? (read by FUN_004b1b10)                                       |
-|  0x18| `+0x60`  | (vt accessor)| **origin getter** (returns (x,y) into out-arg; used by FUN_004b1980) |
-|  0x27| `+0x9c`  | `0x004ad540` | **cursor-position update** (called per frame on active scene); iterates `+0x98` per-frame array with frame_count using `vtable[0x32]` predicate |
-|  0x28| `+0xa0`  | `0x004adc70` | **per-frame draw orchestrator** — advances animation clock, fires `vtable[0x35]` when frame index changes, then `FUN_004b1980` for the actual draw. Algorithm in "vtable[0x28] internals" below. |
-|  0x32| `+0xc8`  | (vt predicate)| **slot predicate** (used by FUN_004ad540 — "is this frame channel active?") |
-|  0x35| `+0xd4`  | `0x004b1b10` | **animation-tick re-bake** — collects `vtable[0x11]`/`[0x12]` and dispatches `vtable[0x36]` with a 16-byte local |
-|  0x36| `+0xd8`  | (downstream)| **state apply** (called from `vtable[0x35]`)                   |
+|  0x18| `+0x60`  | (vt accessor)| **origin getter** (returns (x,y) into out-arg; used by FUN_004b1980 and FUN_004ad540) |
+|  0x27| `+0x9c`  | `0x004ad540` | **per-frame DRAW method** (the real one) — was previously mislabeled "cursor-position update".  Gated by `this+0x98 != 0` (textures loaded), `frame_count > 0`, and `vtable[0x32](this)` predicate.  Runs the same FPU timing math as vtable[0x28] to compute new_frame, then calls `FUN_004ad680(new_frame, color/state, dx, dy)` — the actual blit loop.  Called at end of `FUN_004b8a40` main body, after vtable[0x28] for every active scene. |
+|  0x28| `+0xa0`  | `0x004adc70` | **per-frame clip-push + tick** — advances animation clock, fires `vtable[0x35]` when frame index changes, then `FUN_004b1980` to push the scene's clip rect onto the active clipper via `sgl_AddClipRect_r`.  Does NOT touch pixels. |
+|  0x32| `+0xc8`  | (vt predicate)| **is-renderable predicate** (gates FUN_004ad540 — early-exits the draw when this returns 0) |
+|  0x35| `+0xd4`  | `0x004b1b10` | **animation-tick re-bake** — collects `vtable[0x11]`/`[0x12]`, packs into `(0, 0, val_11, val_12)`, dispatches `vtable[0x36]` |
+|  0x36| `+0xd8`  | `0x004b1ad0` | **sub-rect propagator** — copies the 16-byte caller arg into `this+0x4c..+0x58` (the sub-rect read by FUN_004b1980), then if `this+0x5c` is a non-null child pointer, tail-calls `child->vtable[0x36](child, arg)` — pushes the rect DOWN the scene tree |
+|  0x37| `+0xdc`  | `0x004b1ba0` | **per-frame post-draw** — 11-byte trampoline that calls `vtable[0x38](0)`.  Called at end of main body alongside vtable[0x27]. |
+|  0x38| `+0xe0`  | (downstream)| **post-draw apply** (called from vtable[0x37])                  |
 |  0x37| `+0xdc`  | `0x004b1ba0` | **cursor finish** (called per frame after CursorDraw)         |
 |  0x3d| `+0xf4`  | `0x00621750` | "pre-render"? (called on doc-view list members, not normally on scenes) |
 |  0x4b| `+0x12c` | `0x004aefc0` | "resize"? (called on doc-view list members)                    |
@@ -544,22 +572,139 @@ That's the **drop-in seam** for our renderer: replace the pointer at
 `0x006daa8c` and every `FUN_004b1980` call routes through us with a
 final clipped RECT.
 
+### vtable[0x27] → `FUN_004ad540` (per-frame DRAW) and `FUN_004ad680` (blit loop)
+
+This is the actual pixel-touching path.  Found by xref-trace from
+"who reads `this+0x98..0xa4`?" — `FUN_004ad680` does, with the
+double-indexed pattern `*(int*)(*(int*)(this+0xa4) + frame_idx*4)`
+that proves the arrays-of-arrays layout, and its single call site
+is from inside `FUN_004ad540` at 0x004ad662.
+
+`FUN_004ad540` (the vtable[0x27] entry point, 305 bytes) — guards:
+
+```c
+void C2DAnimation::vtable_0x27(C2DAnimation* this, int dx, int dy /*, …*/) {
+    if (this->texture_handles_ptr /*+0x98*/ == 0) return;   // arrays not allocated
+    if (this->frame_count /*+0x94*/ == 0) return;           // no frames
+    if (!this->vtable[0x32](this)) return;                  // is-renderable predicate
+
+    int origin[2];
+    this->vtable[0x18](this, &origin);                      // scene origin
+
+    /* … same FPU timing math as vtable[0x28] …
+       compute new_frame from timing subobject at +0xa8 … */
+
+    FUN_004ad680(this, new_frame, color_or_state, dx + origin[0], dy + origin[1]);
+}
+```
+
+`FUN_004ad680` (522 bytes) — the inner blit loop, walks
+`channel_count[frame_idx]` channels from the 4 parallel arrays:
+
+```c
+void FUN_004ad680(C2DAnimation* this, int frame_idx, int color_state,
+                  int dx, int dy) {
+    if (this->frame_count == 0) return;
+
+    int saved_dst   = sgl_SetRenderDest(color_state);           // FUN_004bb9b0
+    int saved_color = sgl_SetConstantColor(-1);                 // FUN_004bb870
+    int channel = 0;
+    int byte_off = 0;
+    while (channel < this->channel_count[frame_idx]) {
+        int   handle;
+        char  meta[16];
+        int   ok = FUN_004b3d50(
+            this->key_a[frame_idx][channel],   // +0x98 — first key
+            this->key_b[frame_idx][channel],   // +0x9c — second key
+            &handle, &meta);                   // out: tex handle + UV meta
+
+        int* rect = (int*)((char*)this->extents[frame_idx] /* +0xa0 */ + byte_off);
+        if (handle == 0) {
+            // Texture lookup MISSED — draw a debug-outline RECT in two
+            // colors via 4 line draws (4× sgl_SetConstantColor +
+            // FUN_004bd680 line-draw).  Useful tell: if you see colored
+            // outline rectangles on screen where art should be, the
+            // texture name lookup is failing.
+            int saved_clip = FUN_004bb7a0(1);
+            int x1 = rect[0] + dx, y1 = rect[1] + dy;
+            int x2 = rect[0] + dx + rect[2] - 1;
+            int y2 = rect[1] + dy + rect[3] - 1;
+            sgl_SetConstantColor(*0x006dcd0c);
+            FUN_004bd680(x1, y1, x1, y2);       // left edge
+            sgl_SetConstantColor(*0x006dcd10);
+            FUN_004bd680(x2, y1, x2, y2);       // right edge
+            sgl_SetConstantColor(*0x006dcd0c);
+            FUN_004bd680(x1, y1, x2, y1);       // top edge
+            sgl_SetConstantColor(*0x006dcd10);
+            FUN_004bd680(x1, y2, x2, y2);       // bottom edge
+            FUN_004bb7a0(saved_clip);
+        } else {
+            /* texture found — set source, blit RECT via DrawBitmapRect */
+            sgl_SetRenderSource(handle);                       // FUN_004bb9c0
+            sgl_DrawBitmapRect(meta[0], meta[1],               // FUN_004bb330
+                               rect[0] + dx, rect[1] + dy,
+                               rect[2], rect[3]);
+        }
+        byte_off += 0x10;
+        channel++;
+    }
+    this->current_frame /*+0xd4*/ = frame_idx;                  // commit
+    sgl_SetConstantColor(saved_color);
+    if (saved_dst) sgl_SetRenderDest(saved_dst);
+    /* … saved-source restore on exit … */
+}
+```
+
+SGL trampolines confirmed via binding-table byte-search:
+
+| stub VA      | binding slot | string                |
+|--------------|--------------|-----------------------|
+| `0x004bb330` | `0x006daa28` | `sgl_DrawBitmapRect`  |
+| `0x004bb870` | `0x006da8ec` | `sgl_SetConstantColor`|
+| `0x004bb9b0` | `0x006da8ac` | `sgl_SetRenderDest`   |
+| `0x004bb9c0` | `0x006da8a8` | `sgl_SetRenderSource` |
+| `0x004bb140` | `0x006daa8c` | `sgl_AddClipRect_r`   |
+
+### Resolved per-frame call chain for one C2DAnimation
+
+Main loop body (`FUN_004b8a40`) per active scene:
+
+1. `active_scene->vtable[0x28](clip_rect)` →
+   `FUN_004adc70`: advance clock, maybe `vtable[0x35]→[0x36]`
+   re-bake, then `FUN_004b1980` → `sgl_AddClipRect_r(scene_rect)`.
+   **No pixels.**
+2. (later in body, "draw phase") `active_scene->vtable[0x27](dx, dy)` →
+   `FUN_004ad540`: same timing math, then `FUN_004ad680(frame_idx,
+   color, dx, dy)` → `sgl_DrawBitmapRect` per channel.  **The
+   actual draw.**
+3. `active_scene->vtable[0x37]()` → `FUN_004b1ba0` →
+   `vtable[0x38](0)` — post-draw apply.
+
+`FUN_004b3d50` is a 115-byte global-registry lookup (linear scan over
+`this[+8]` len `this[+0x10]`, returns 16-byte texture meta).  The
+`this` for it is NOT the C2DAnimation — it's the singleton texture
+cache, captured before the call (via a static or vtable lookup we
+haven't traced yet).
+
 ### Why this matters for the port
 
-For the title screen we don't need to reimplement CScreenList's full
-slot table.  We need:
+For the title screen drop-in we now have a precise seam choice:
 
-1. A single `C2DAnimation` instance (= one of the scene slots).
-2. Its `init` (slot 2 = `FUN_004acf90`) to populate the 4 per-frame
-   channels at `+0x98..+0xa4` from a `.aim` script (see "C2DAnimation
-   init reads" below).
-3. **The actual per-frame draw seam — STILL OPEN.**  The vtable[0x28]
-   chain only advances the clock and pushes a scene-clip RECT into
-   the SGL clipper.  The texture/sprite blits must originate from
-   either `vtable[0x35]→[0x36]` (frame-changed re-bake) or a slot
-   not yet seen called from `FUN_004b8a40`.  Next session should
-   trace where in the per-frame the 4 channel arrays at
-   `+0x98..+0xa4` are READ (not just written / freed).
+1. **Hook `[0x006daa28]` (`sgl_DrawBitmapRect`)** — intercept every
+   per-channel blit.  Cheapest hook, but you only see post-resolved
+   sprites (textures already loaded into the SGL texture cache).
+2. **Hook `FUN_004ad680`** — see every per-channel call with the
+   `(name_a, name_b)` keys before texture lookup.  Tells us which
+   art assets the active scene wants.
+3. **Replace `vtable[0x27]` at the C2DAnimation vtable level** —
+   our own draw method that reads the same per-frame arrays but
+   blits via our own renderer.  Heaviest, cleanest for the eventual
+   rewrite.
+
+The "missing texture → debug outline rect" path (handle == 0 branch)
+is a great validation tool: hook `FUN_004b3d50` to log which key
+pairs return 0, and we'll know exactly which asset names the game
+expects vs has loaded.
 
 ### C2DAnimation init reads (`FUN_004acf90`, 1230 bytes)
 
