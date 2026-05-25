@@ -435,6 +435,41 @@ frame arrays at `+0x98..+0xa4` (4 parallel arrays per frame) and resets
 `+0x94`, `+0xd4`.  Implies the class wraps a 4-channel-per-frame
 animation: think `(texture, mask, sprite, ?) × frame_count`.
 
+#### Title-screen render spec — three instances draw the whole frame
+
+Resolved 2026-05-25 by `tools/analyze/scene0_channel_dump.py`
+(dumps each scene's `+0x94..+0xa4` end-to-end + tracks externally-
+drawing instances and snapshots those too).  The visible title
+screen is produced by exactly **three** C2DAnimation draws per
+frame:
+
+| instance VA      | key (a,b) | rect            | asset (from cache manifest) |
+|------------------|-----------|-----------------|-----------------------------|
+| scene[0] @ `0x006da610` (CMainFrame+0x20) | `(15000, 0)` | `(0, 0, 40, 40)`   | `images/feder0003.tga` (mouse cursor) |
+| scene[1] @ `0x006da6e8` (CMainFrame+0xf8) | `(15001, 0)` | `(0, 0, 18, 12)`   | `images/edit_cursor.tga` (text cursor) |
+| external @ `0x006cc5d0`                   | `(6, 0)`     | `(0, 0, 800, 600)` | `images/options/Hauptmenu.jpg` (BG) |
+
+All three: `frame_count = 1`, `channel_count[0] = 1`, single
+channel per frame — no animation, just static blits.  The blit
+positions in scene-local coords are all `(0, 0)`; the per-frame
+draw call `FUN_004ad540(this, dx, dy, …)` translates those by
+`(mouse_x, mouse_y)` for the cursor scenes and `(0, 0)` for the
+BG.
+
+Earlier interpretation of "scene[0] draws BG + cursor" was wrong:
+scene[0] is exclusively the cursor, scene[1] is exclusively the
+text-cursor, and the BG is rendered by a **static-`.data`
+external C2DAnimation at `0x006cc5d0`** (in the same `.data`
+neighbourhood as the view-list object at `0x006cc434`).  The
+external instance only fires its draw once per ~60 frames in our
+sample — likely once on init then redrawn when invalidated;
+needs further analysis to pin the cadence.
+
+This is the **complete title-screen render spec** the drop-in
+needs to match: three single-channel animations with the asset
+keys + scene-local rects shown above.  See
+`runs/scene0_channels.json` (gitignored, regen via the dump tool).
+
 #### Live C2DAnimation population (2026-05-25)
 
 `tools/analyze/c2danim_init_trace.py` (hooks vtable[0x08] =

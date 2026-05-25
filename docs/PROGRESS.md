@@ -7,6 +7,110 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-05-25 — Title-screen render spec: 3 instances, complete
+
+Carry-forward from the previous "scene[0] draws title" entry.  Open
+question: what are scene[0]'s actual channel contents?  Read end-to-
+end via `tools/analyze/scene0_channel_dump.py` (extends to track all
+non-scene[0] C2DAnimation draws and dumps those too).
+
+### What was answered
+
+The visible title screen is produced by exactly **three**
+C2DAnimation draws per frame.  All three are single-channel
+(`frame_count=1`, `channel_count[0]=1`):
+
+| instance VA      | key (a, b) | rect            | asset (from cache manifest) |
+|------------------|------------|-----------------|------------------------------|
+| scene[0] @ `0x006da610` | `(15000, 0)` | `(0, 0, 40, 40)`   | `feder0003.tga` (mouse cursor) |
+| scene[1] @ `0x006da6e8` | `(15001, 0)` | `(0, 0, 18, 12)`   | `edit_cursor.tga` (text cursor) |
+| external @ `0x006cc5d0` | `(6, 0)`     | `(0, 0, 800, 600)` | `Hauptmenu.jpg` (800×600 BG) |
+
+This **corrects** the earlier reading that scene[0] held both BG +
+cursor.  scene[0] is exclusively the mouse cursor; scene[1] is
+the text cursor; the BG is a separate static-`.data` C2DAnimation
+at `0x006cc5d0` — in the same `.data` neighbourhood as the
+view-list object at `0x006cc434`.
+
+This is the **complete title-screen render spec** the drop-in
+needs to reproduce.  With this + the asset manifest, we can
+literally code:
+
+```c
+sgl_DrawBitmapRect(0, 0, 0,           0,            800, 600);  // BG  (key=6)
+sgl_DrawBitmapRect(0, 0, mouse_x,     mouse_y,      40,  40);   // cursor (key=15000)
+// Plus the text cursor in active text fields.
+```
+
+### How it was found
+
+1. **`tools/analyze/scene0_channel_dump.py`** (~250 lines) — walks
+   the 4-pointer-of-pointers shape at `+0x98..+0xa4` for each
+   scene VA, reads per-frame `channel_count`, then per-channel
+   `(key_a, key_b, rect)`.  First pass dumped only scene[0]
+   (40×40 cursor) — confirmed scene[0] is NOT the BG draw.
+2. Extended the script to track every C2DAnimation that calls
+   `FUN_004ad540` with non-empty channels (excluding scenes[0/1]
+   we already dump explicitly).  Captured one such instance:
+   `0x006cc5d0`.  Dump revealed `(6, 0)` / `(0, 0, 800, 600)` —
+   the BG.
+
+### Other findings
+
+- The earlier "208 lookups over 600 frames" of FUN_004b3d50
+  reading both `(15000, 0)` and `(6, 0)` is consistent: two
+  scenes (cursor + BG) each calling vtable[0x27] per frame =
+  two lookups per frame on average.  Wasn't two channels on one
+  scene — was two scenes with one channel each.
+- The external BG instance only fires its draw once per ~60
+  frames in our sample, suggesting it's invalidation-driven
+  (only redraws when needed).  scene[0]/scene[1] redraw every
+  frame because cursor position changes.  Worth confirming
+  later but doesn't change the spec.
+
+### Stop point — clean `/clear`
+
+- Title-screen render is **fully specified**: 3 single-channel
+  C2DAnimation draws with concrete `(key, rect)` per channel
+  and known asset filenames.
+- Architecture across 4 sessions today:
+  * asset manifest: 162 cache entries → cpr filenames
+  * +0x8 view list: 1 view, Render = no-op (not the BG path)
+  * C2DAnimation population: 396 widgets via vtable[2]; scene
+    writer TBD (still open, no longer gating)
+  * complete render spec: 3 instances, 1 channel each
+- `runs/scene0_channels.json` (gitignored, regen with the dump
+  tool) holds the precise per-channel values.
+- Tests untouched (32 C + 5 Py, all green).
+
+### Next session — likely picks (in order of payoff)
+
+1. **Bring up a `src/` title-screen render**, validating against
+   retail visuals via the harness.  Architecturally we now know
+   every piece: cpr archive loader (exists), sgl_LoadMemoryTexture
+   binding (exists), then three single-channel C2DAnimation
+   instances with hardcoded `(key, rect)` per channel.  The
+   drop-in can either go through the engine's C2DAnimation
+   plumbing or just emit the three `sgl_DrawBitmapRect` calls
+   directly.  This is the **first visible OpenMare output** —
+   needs human eyeball on the side-by-side.
+2. **Identify the external BG instance's draw dispatch path.**
+   It fired once in 60 sampled frames.  Hook the call site of
+   FUN_004ad540 with `this == 0x006cc5d0` and capture the
+   caller VA — tells us which subsystem ticks the BG redraw.
+3. **Find the scene[0] / scene[1] / external-BG channel
+   writers** (still open from earlier — curiosity / engine
+   fidelity, not blocking the port).
+
+Other carry-forwards (unchanged):
+
+- Identify the primary-insert Entry-builder for the texture cache.
+- Fix `ensure_frida_server()` probe.
+- Add `--remote` to `smoke-test.py`.
+- Enumerate `sgl_GrabScreen` format codes.
+
+---
+
 ## 2026-05-25 — C2DAnimation population shape mapped (scene[0] writer TBD)
 
 Carry-forward: trace what populates C2DAnimation per-frame channels at
