@@ -292,6 +292,38 @@ First live fire against retail Patrician 3 on the GOG install
   shots, no race with the engine's `end_of_frame` clear of the
   trigger bytes.
 
+### sgl_GrabScreen format codes — enumerated 2026-05-25
+
+Resolved by `tools/analyze/grab_screen_formats.py`.  The
+`(fmt, user_data)` pair selects on-disk format; retail only ever
+calls `(2, 0)` (24-bit BMP).  All grabs are sized to the SGL DLL's
+back-buffer (800×600 in the windowed-mode runs we tested), **not**
+the primary surface — the earlier note about 1920×1080 output was
+under a different fullscreen-mode state.
+
+| fmt | output                    | bytes (800×600)    |
+|-----|---------------------------|--------------------|
+| 0   | no-op (returns 0, no file) | —                 |
+| 1   | BMP 8-bit (256-color palette) | 481 078         |
+| 2   | BMP 24-bit BI_RGB         | 1 440 054 ← retail |
+| 3   | TGA 8-bit (palettized)    | 480 786            |
+| 4   | TGA 16-bit                | 960 018            |
+| 5   | TGA 24-bit                | 1 440 018          |
+| 6   | TGA 32-bit (with alpha)   | 1 920 018          |
+| 7+  | no-op                     | —                  |
+
+The second arg is **not a bit-flag**; calling with `user_data=1`
+triggers an access violation reading `0x1` (the function
+dereferences it).  `0` is the only safe value.
+
+The retail call site (`FUN_004b8ff0` line 94224 of `all.c`,
+`FUN_004bb550(2,0)`) thus picks "24-bit BMP, no extra user data."
+**For the harness** the most useful alternative is `fmt=6` (TGA
+32-bit) — it preserves the per-pixel alpha channel, useful when
+visually verifying compositing bugs that 24-bit BMP hides.
+**For palette debugging** `fmt=1` (palettized BMP) shows what the
+hardware actually rendered before SGL's truecolor present.
+
 ## UI-draw thunks — `FUN_004bb***` → `sgl_*` mapping
 
 Resolved 2026-05-25 by `/tmp/thunk_resolve.py` (one-shot script:
