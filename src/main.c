@@ -389,7 +389,14 @@ static int sgl_attach_window(void)
      * = 48000000 (= 0x2DC6C00); the parser may also push this into the
      * settings struct.  Starting with 0 — bump to 48000000 if the DLL
      * complains about texture allocation. */
-    int wh[2] = { DEFAULT_WIDTH, DEFAULT_HEIGHT };
+    /* dims[] is 4 ints: width, height, bpp, refresh-Hz.  sgl_InitScreen
+     * reads all four and writes them into the screen object (+0x58/+0x5c
+     * /+0x60/+0x64).  Passing a 2-element array left bpp + Hz reading
+     * uninitialised stack — surfaced by initscreen_window_probe.py on
+     * the drop-in (screen.field_60_bpp came back as 0x323 garbage).
+     * Use retail's defaults for the last two: 16bpp, 60Hz match
+     * sgl_InitScreen's own NULL-dims fallback. */
+    int wh[4] = { DEFAULT_WIDTH, DEFAULT_HEIGHT, 16, 60 };
     int rc = ((sgl_InitScreen_fn)sgl_InitScreen)(
         g_hwnd, g_fullscreen, /*flags*/ 0, wh);
     if (!rc) {
