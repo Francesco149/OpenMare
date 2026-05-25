@@ -472,6 +472,46 @@ archive, falls back to the archive at `DAT_006dccc8` (= our
 selection — so an asset can live in *either* the engine's built-in
 asset stream or the loaded p2arch*_eng.cpr archives.
 
+### Texture blend-mode byte at `+0x37` (RE'd 2026-05-25)
+
+Each texture object stores a 1-byte blend mode at offset `+0x37`.
+The blit worker `FUN_05014740` (= secondary's vtable[15]) reads
+this byte from the bound source texture and copies it into the
+rasterizer's per-blit global at `DAT_0508d085`:
+
+```c
+DAT_0508d085 = *(unsigned char *)(source_tex + 0x37);
+```
+
+Values observed (enumerated by writing `+0x37` directly and
+visually inspecting an alpha-channel TGA blit):
+
+| value | semantics                                                   |
+|-------|-------------------------------------------------------------|
+| 0     | opaque, alpha discarded (default for freshly-loaded textures) |
+| 1     | opaque (set by the load-time alpha-init path; visually identical to 0 on the title-screen RGBA cursor) |
+| 2     | **source-alpha blend** — the formula TGA cursors need        |
+| 3     | source-alpha with color tint / modulate (visible feather + dark border) |
+| 4..5  | opaque (same as 0)                                          |
+
+The init path: when `sgl_LoadTexture(name, slot, flags)` is called
+with `flags & 1`, the SGL DLL's texture ctor `FUN_05013500` runs
+`if ((tex[0x37] == 0) && (flags & 1)) tex->vtable[12](1);` — which
+sets `+0x37 = 1` (opaque).  There is **no public API** that sets
+arbitrary values; the engine relies on the load-time bit to enable
+some unidentified subsequent path, but for our drop-in we just poke
+`+0x37 = 2` directly on the texture pointer after load.  Validated
+against `images/feder0003.tga` (40×40 RGBA cursor with real alpha
+extrema 0..255) — only mode 2 produces correct source-alpha
+composition on the title screen.
+
+`sgl_SetBlendMode(mode)` (`0x500fb10`) writes to the SCREEN
+object's `+0x37`, NOT the texture's; per `FUN_05014740`, the blit
+sources its mode from the texture, so `sgl_SetBlendMode` has no
+effect on bitmap blits.  Retail's UI helpers call it anyway
+(`FUN_004bb7a0` thunk), suggesting it gates non-textured
+primitives (DrawLine etc.) that read the screen's blend mode.
+
 ## Font loader (engine `FUN_004c1230` → SGL `sgl_MemoryFont_Create*`)
 
 Resolved 2026-05-25.  Retail's per-font init lives in `FUN_004c1230`

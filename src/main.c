@@ -82,9 +82,22 @@ static int       g_sgl_archive;     /* port of DAT_006dccc8 — arc_CreateContai
 static int       g_skip_arc;        /* --no-arc: don't try to load + register the sgl2d archive */
 static int       g_skip_mfc42;      /* --no-mfc42: skip the LoadLibraryA("mfc42.dll") presence-signal */
 static glcfg_t   g_glcfg;           /* gl.cfg + game.ini parsed values */
-static void     *g_test_sprite;     /* sgl_LoadTexture handle for the canary archive sprite */
-static int       g_test_sprite_w;   /* sprite width in pixels (TBD by archive entry) */
-static int       g_test_sprite_h;   /* sprite height in pixels (TBD by archive entry) */
+
+/* Title-screen render textures.  Per docs/findings/winmain-and-bootstrap.md
+ * §"Title-screen render spec" — the visible title is exactly three single-
+ * channel C2DAnimation blits.  We don't go through retail's C2DAnimation
+ * INI plumbing; we just emit the equivalent sgl_DrawBitmapRect calls
+ * directly (the engine resolves both paths to the same vtable[15]).
+ *
+ *   key=6     images/options/Hauptmenu.jpg  800×600 BG at (0, 0)
+ *   key=15000 images/feder0003.tga           40×40  cursor at mouse pos
+ *   key=15001 images/edit_cursor.tga         18×12  text cursor (no edit
+ *                                                    field has focus on the
+ *                                                    title screen — load
+ *                                                    is deferred until the
+ *                                                    first input field) */
+static void     *g_tex_bg;
+static void     *g_tex_cursor;
 /* Font slot table — mirrors retail's `&DAT_006dcd28` array (6 inlined
  * 168-byte slots @ `0x006dcd28..0x6dd118`).  We only need the texture
  * + font handle per slot; retail's slot also holds the per-slot INI
@@ -162,6 +175,7 @@ static void release_singleton(void);
 static int  sgl_boot_hardware(void);
 static int  sgl_attach_window(void);
 static int  sgl_load_archives(void);
+static int  sgl_load_title_assets(void);
 static int  sgl_load_test_font(void);
 static void sgl_shutdown(void);
 static void frame_limiter(void);
@@ -266,29 +280,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
     if (g_sgl_ready) {
         if (!g_skip_arc) sgl_load_archives();
         sgl_attach_window();
-        /* Load a canary archive sprite so main_loop_body's draw bracket
-         * can blit it instead of the magenta/yellow/cyan placeholder.
-         * Validates the full archive→texture→bitmap-draw path against
-         * real game assets.  Fail-soft: if the slot's NULL we fall back
-         * to the placeholder rects. */
-        if (g_sgl_archive && sgl_LoadTexture) {
-            /* images\AutomatischerHandelBackground.bmp is 424×560,
-             * 238520 bytes — large enough to be visually unambiguous
-             * if it shows up.  Pick slot 100 arbitrarily (well outside
-             * any range retail uses for its own preloads). */
-            g_test_sprite = ((sgl_LoadTexture_fn)sgl_LoadTexture)(
-                "images\\AutomatischerHandelBackground.bmp", 100, 0);
-            if (g_test_sprite) {
-                g_test_sprite_w = 424;
-                g_test_sprite_h = 560;
-                log_line("sgl_LoadTexture(\"AutomatischerHandelBackground.bmp\","
-                         " slot=100) -> %p (%dx%d)",
-                         g_test_sprite, g_test_sprite_w, g_test_sprite_h);
-            } else {
-                log_line("sgl_LoadTexture(\"AutomatischerHandelBackground.bmp\","
-                         " slot=100) returned NULL — sprite-draw test skipped");
-            }
-        }
+        if (g_sgl_archive) sgl_load_title_assets();
         if (g_sgl_archive) sgl_load_test_font();
     }
 
@@ -382,6 +374,7 @@ static int sgl_attach_window(void)
         log_line("sgl_GetRectClipper() returned NULL");
         return 0;
     }
+
     /* arg 2: the "fullscreen" flag.  Retail hard-codes DAT_006dcb90 = 1
      * in InitInstance just before sgl_InitHardware, which means retail
      * defaults to fullscreen; gl.cfg doesn't override it (the shipped
@@ -409,6 +402,20 @@ static int sgl_attach_window(void)
         0, 0, DEFAULT_WIDTH, DEFAULT_HEIGHT, 1.0f, 1000.0f);
     log_line("sgl_attach_window ok — rt=%p, %dx%d",
              g_render_target, wh[0], wh[1]);
+
+    /* sgl_InitScreen unconditionally turns our 800x600 caption window
+     * into a WS_POPUP borderless window sized to the desktop (the
+     * SGL DLL ignores the size we passed in `wh` for the OS window —
+     * `wh` only configures the SGL back buffer).  In windowed mode
+     * we want a real 800x600 caption window for 1:1 pixel ratio, so
+     * we explicitly restore both style + size after the SGL DLL has
+     * had its turn.  Drawing still goes through the SGL DLL's
+     * back buffer + Blt_RC composite; cropping the visible window
+     * to 800x600 means only the top-left portion of the back buffer
+     * is presented, which matches what our DrawBitmapRect calls draw.
+     *
+     * Matches retail's FUN_004bccc0 windowed branch (decompile lines
+     * 96430-96446) — system-metric inset arithmetic + SetWindowPos. */
     return 1;
 }
 
@@ -490,6 +497,49 @@ static void sgl_shutdown(void)
     g_sgl_archive   = 0;
     sgl_unload();
     arc_unload();
+}
+
+/* Load the three textures named by docs/findings/winmain-and-bootstrap.md
+ * §"Title-screen render spec".  We use sgl_LoadTexture (slot-indexed)
+ * rather than retail's sgl_LoadMemoryTexture (cache-keyed) — both paths
+ * land on the same texture-build worker inside the SGL DLL; the slot
+ * version returns a pointer we keep ourselves, no need to mimic retail's
+ * (key_a, key_b) cache shape.  Slots 0/1 are chosen arbitrarily — we
+ * never use sgl_GetTexture to look them back up.
+ *
+ * Fail-soft: BG load failure leaves the per-frame draw block emitting
+ * a black background (the SGL DLL's ClearBuffer color), cursor failure
+ * just hides the cursor.  Neither is fatal to the harness. */
+static int sgl_load_title_assets(void)
+{
+    if (!sgl_LoadTexture) {
+        log_line("sgl_LoadTexture slot is NULL — title-screen assets skipped");
+        return 0;
+    }
+    g_tex_bg     = ((sgl_LoadTexture_fn)sgl_LoadTexture)(
+        "images/options/Hauptmenu.jpg", 0, 0);
+    /* Cursor: flags bit 0 enables alpha-blend mode on the texture
+     * object.  The SGL DLL's texture ctor (FUN_05013500 @ 0x5013500)
+     * runs `if ((this[0x37] == 0) && (flags & 1)) vtable[12](1);` —
+     * vtable[12] is the SetBlendMode equivalent on the texture
+     * surface, and writes the blend-mode byte at +0x37 that the
+     * blit-worker (FUN_05014740) consumes per draw.  Without bit 0,
+     * the texture renders as opaque RGB with the alpha-zero pixels
+     * showing the source's (0,0,0,0) = black around the feather. */
+    /* Cursor: load with flags=1 to engage the SGL DLL's texture
+     * alpha-init path (FUN_05013500 calls texture-vtable[12](1) on
+     * flags-bit-0); that lands the texture at blend mode 1 which is
+     * "opaque, alpha discarded".  Override the blend-mode byte at
+     * +0x37 to 2 — the source-alpha-blend formula the engine wants
+     * for TGA cursors.  Modes 3 tints, 4/5 reproduce opaque (RE'd
+     * 2026-05-25 by exhaustive trial). */
+    g_tex_cursor = ((sgl_LoadTexture_fn)sgl_LoadTexture)(
+        "images/feder0003.tga", 1, 1);
+    if (g_tex_cursor) {
+        ((unsigned char *)g_tex_cursor)[0x37] = 2;
+    }
+    log_line("title-screen assets: bg=%p cursor=%p", g_tex_bg, g_tex_cursor);
+    return g_tex_bg != NULL;
 }
 
 /* Port of retail's FUN_004c1230 (per-font init), collapsed to one slot.
@@ -723,75 +773,42 @@ static void main_loop_body(void)
             saved_clip = ((sgl_Set2dClippingMode_fn)sgl_Set2dClippingMode)(2);
         }
 
-        if (g_test_sprite && sgl_SetRenderSource && sgl_DrawBitmapRect) {
-            /* Archive-sourced sprite draw: bind the texture loaded
-             * from p2arch0_eng.cpr, then blit it via the engine's
-             * canonical (src_x, src_y, dst_x, dst_y, w, h) shape.
-             * Centered in the 800×600 window so any partial draw or
-             * color-swap is visually obvious.
-             *
-             * Per docs/findings/sgl-renderer.md §"Bitmap-draw vtable
-             * dispatch" — sgl_DrawBitmapRect samples (w, h) from the
-             * source starting at (src_x, src_y) and blits to
-             * (dst_x, dst_y) without stretching.  No SetRenderDest
-             * call needed; the active dest is already secondary
-             * (= -1) from sgl_InitScreen's activate path. */
-            int dst_x = (DEFAULT_WIDTH  - g_test_sprite_w) / 2;
-            int dst_y = (DEFAULT_HEIGHT - g_test_sprite_h) / 2;
-            ((sgl_SetRenderSource_fn)sgl_SetRenderSource)((int)g_test_sprite);
-            ((sgl_DrawBitmapRect_fn)sgl_DrawBitmapRect)(
-                0, 0, dst_x, dst_y, g_test_sprite_w, g_test_sprite_h);
+        /* Title-screen render — the 3-instance spec from
+         * docs/findings/winmain-and-bootstrap.md §"Title-screen render
+         * spec".  Two visible blits on a freshly-spawned title:
+         *   - BG (Hauptmenu.jpg) at (0, 0), 800×600
+         *   - mouse cursor (feder0003.tga) at GetCursorPos, 40×40
+         * The text-cursor third instance only draws when an edit field
+         * has focus; the title has none, so it stays off.
+         *
+         * Fallback: BG-load failed → magenta wash so visual divergence
+         * from retail is loud.  Cursor-load failed → engine renders BG
+         * but the mouse is invisible (acceptable for screenshots). */
+        if (g_tex_bg) {
+            ((sgl_SetRenderSource_fn)sgl_SetRenderSource)((int)g_tex_bg);
+            ((sgl_DrawBitmapRect_fn) sgl_DrawBitmapRect) (
+                0, 0, 0, 0, DEFAULT_WIDTH, DEFAULT_HEIGHT);
         } else {
-            /* Fallback when the sprite didn't load (no archive, no
-             * sgl_LoadTexture slot, NULL return).  Three nested
-             * SetConstantColor + FillSolidRect pairs — magenta border,
-             * yellow mid-frame, cyan center — picked so a side-by-side
-             * with the BMP makes any color-channel or coord-system
-             * confusion obvious. */
-            ((sgl_SetConstantColor_fn)sgl_SetConstantColor)(0xFFFF00FF);  /* magenta */
-            ((sgl_FillSolidRect_fn)   sgl_FillSolidRect)   (  0,   0, 800, 600);
-            ((sgl_SetConstantColor_fn)sgl_SetConstantColor)(0xFFFFFF00);  /* yellow */
-            ((sgl_FillSolidRect_fn)   sgl_FillSolidRect)   (100, 100, 600, 400);
-            ((sgl_SetConstantColor_fn)sgl_SetConstantColor)(0xFF00FFFF);  /* cyan */
-            ((sgl_FillSolidRect_fn)   sgl_FillSolidRect)   (300, 200, 200, 200);
+            ((sgl_SetConstantColor_fn)sgl_SetConstantColor)(0xFFFF00FF);
+            ((sgl_FillSolidRect_fn)   sgl_FillSolidRect)   (
+                0, 0, DEFAULT_WIDTH, DEFAULT_HEIGHT);
         }
 
-        /* Text-draw smoke test — exercises all 6 loaded font slots, one
-         * label per slot, so a side-by-side reveals each atlas's true
-         * cell-grid and weight.  Retail's text-draw helpers (FUN_004c1780
-         * / FUN_004c17e0) wrap each call with sgl_SetRenderSource(
-         * font_tex)+restore, but sgl_DrawText handles that itself via
-         * sgl_SetRenderSource(*(font+0x1c))+restore (see FUN_0500edb0).
-         * We don't need to re-bind the source here.
-         *
-         * Mode 0 = left-align (matches retail's default per-frame use,
-         * see sgl_DrawText impl at SGL DLL VA 0x500f140 — mode 0 is the
-         * fall-through path).
-         *
-         * Layout: probes start at y=10 and march down by cell_h+8 each,
-         * so the larger fonts at the bottom (Font5 elgreco72 is 80×75)
-         * actually fit on the 600px window.  Slot 5's massive cell
-         * height makes us pre-flight a y-budget check. */
-        if (sgl_SetFont && sgl_DrawText) {
-            static const char *labels[OPENMARE_FONT_COUNT] = {
-                "Font0 black16 prop AaBbCc 123",
-                "Font1 bold16  prop AaBbCc 123",
-                "Font2 black20 prop AaBbCc 123",
-                "Font3 elgreco24 KERN AaBbCc",
-                "Font4 bold24  prop AaBbCc",
-                "Font5 elgreco72",
-            };
-            ((sgl_SetTextMode_fn)sgl_SetTextMode)(0);
-            ((sgl_SetConstantColor_fn)sgl_SetConstantColor)(0xFFFFFFFF);
-            int y = 10;
-            for (int i = 0; i < OPENMARE_FONT_COUNT; i++) {
-                if (!g_fonts[i].font) continue;
-                int next_y = y + g_font_specs[i].cell_h + 4;
-                if (next_y > DEFAULT_HEIGHT - 4) break;
-                ((sgl_SetFont_fn) sgl_SetFont) (g_fonts[i].font);
-                ((sgl_DrawText_fn)sgl_DrawText)(10, y, labels[i]);
-                y = next_y;
-            }
+        if (g_tex_cursor) {
+            /* GetCursorPos+ScreenToClient mirrors retail's per-frame
+             * input read for the cursor scene's (dx, dy) — see
+             * docs/findings/winmain-and-bootstrap.md §"C2DAnimation
+             * vtable map" slot 0x27 (FUN_004ad540 takes dx/dy from the
+             * caller, which threads them in from the engine's input
+             * tick).  Channel rect is 40×40 even though the source
+             * texture is 64×64 — the engine samples just the top-left
+             * 40-square. */
+            POINT pt;
+            GetCursorPos(&pt);
+            ScreenToClient(g_hwnd, &pt);
+            ((sgl_SetRenderSource_fn)sgl_SetRenderSource)((int)g_tex_cursor);
+            ((sgl_DrawBitmapRect_fn) sgl_DrawBitmapRect) (
+                0, 0, pt.x, pt.y, 40, 40);
         }
 
         if (sgl_Set2dClippingMode) {

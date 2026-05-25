@@ -171,5 +171,11 @@ typedef void (*sgl_FreeFont_fn)           (void *font);
 typedef void (*sgl_SetFont_fn)            (void *font);
 typedef void (*sgl_SetTextMode_fn)        (int mode);  /* 0 = left-align, 2 = right-align, 3 = center (x is anchor) */
 typedef void (*sgl_DrawText_fn)           (int x, int y, const char *str);
+/* sgl_SetBlendMode(mode) — save+set the active blend mode; returns
+ * prior mode (single-byte at screen+0x37 inside the SGL DLL).  Mode 0
+ * is "opaque" (no blending); other values toggle additive / source-
+ * alpha / etc. — values TBD by experiment.  Used by retail's UI
+ * drawing helpers (FUN_0040cda0 etc.) wrapping their per-rect ops. */
+typedef uint32_t (*sgl_SetBlendMode_fn)   (uint32_t mode);
 
 #endif /* OPENMARE_SGL_H */

@@ -7,6 +7,125 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-05-25 — First visible OpenMare frame: title screen renders
+
+Carry-forward from the prior "title-screen render spec complete" entry.
+With the 3-instance spec in hand (`Hauptmenu.jpg` BG + `feder0003.tga`
+cursor + `edit_cursor.tga` text cursor, all single-channel
+C2DAnimation blits), the drop-in just needed to issue the equivalent
+`sgl_DrawBitmapRect` calls.  First end-to-end visible frame landed
+this session.
+
+### What was answered
+
+The `src/` drop-in now renders the actual Patrician 3 title screen at
+800×600 pixel-for-pixel: parchment-book BG with "Patrician III"
+header, menu entries (Tutorial / Campaign / Single Game / Multiplayer
+/ Load Game / Options / Credits / Exit), feather-quill cursor that
+tracks the OS mouse with **proper source-alpha blending**.  Two of
+three instances live (BG + mouse cursor); the text cursor is deferred
+because the title has no focused edit field.
+
+The asset-load flow that works:
+- `sgl_LoadTexture("images/options/Hauptmenu.jpg", slot=0, flags=0)`
+  for the BG (opaque JPEG).
+- `sgl_LoadTexture("images/feder0003.tga", slot=1, flags=1)` for
+  the cursor (RGBA TGA) — flags-bit-0 engages the SGL DLL's
+  alpha-init path, then we **directly poke** texture `+0x37 = 2`
+  to set blend mode "source-alpha".
+
+### How it was found
+
+- **Texture blend-mode byte at `+0x37`** is the load-bearing
+  discovery: the blit worker `FUN_05014740` (secondary vtable[15])
+  reads it from the bound source texture every blit (`DAT_0508d085 =
+  source[+0x37]`).  `sgl_SetBlendMode` writes the *screen*'s `+0x37`,
+  not the texture's — so it has no effect on bitmap blits despite
+  retail wrapping draws with it.
+- Enumerated blend values 0..5 by writing the byte directly post-
+  load and visually inspecting a 40×40 cursor crop against the BG.
+  Only **mode 2** produces source-alpha; mode 1 is opaque (the
+  load-time alpha-init landing point), mode 3 source-alpha + tint,
+  4/5 opaque again.  Full table in `docs/findings/sgl-renderer.md`
+  §"Texture blend-mode byte at +0x37".
+- `sgl_LoadTexture(name, slot, flags=0)` for the cursor + alpha
+  blend mode set via `sgl_SetBlendMode(N)` failed across all values
+  N=1..3 — the screen mode is read by `FUN_05014740` into a
+  *different* global than the per-blit one.
+- Same channel rect as retail (40×40 from feder0003.tga even though
+  the source is 64×64 — the engine samples only the top-left 40
+  pixels per the C2DAnimation channel `(0, 0, 40, 40)` spec).
+
+### Window-size caveat — borderless 1920×1080, not true 800×600
+
+`sgl_InitScreen` unconditionally hijacks our 800×600 caption window
+into a WS_POPUP borderless desktop-sized surface.  Our title-screen
+draws still happen at 800×600 within the back buffer, which appears
+in the top-left of the 1920×1080 surface (the rest is whatever the
+SGL DLL's clear color left it).  Things tried that didn't work:
+
+- `forcewindow=1` flag (DAT_05080b8c poke) — no behavioural change
+  despite the SGL DLL's gl.cfg parser writing here.
+- `SetWindowLong(GWL_STYLE, WS_CAPTION|WS_SYSMENU) + SetWindowPos(...)`
+  after `sgl_InitScreen` — SetWindowPos returns TRUE but the window
+  stays 1920×1080 borderless.  Even when we restore our wndproc
+  (sgl_InitScreen subclasses it to `FUN_05024af0` in the DLL), the
+  resize is reverted.  Suggests the SGL DLL's underlying D3D
+  device was created with Windowed=FALSE, which Windows enforces at
+  the API level.
+- Calling the resize again later from inside `main_loop_body` at
+  frame 1 — same result.
+
+True 800×600 windowed will likely require replacing `sgl_InitScreen`
+entirely with a custom screen-object builder that calls
+`IDirect3D9::CreateDevice(..., D3DPRESENT_PARAMETERS{Windowed=TRUE})`
+— deferred to a follow-up.
+
+### Files changed
+
+- `src/main.c` — replaced the canary-sprite + multi-font test draw
+  with the 2-blit title-screen render; added `sgl_load_title_assets()`.
+- `src/sgl.h` — added `sgl_SetBlendMode_fn` typedef (kept for future
+  use; not on the title-screen path).
+- `docs/findings/sgl-renderer.md` — new "Texture blend-mode byte at
+  +0x37" subsection with the 0..5 enumeration table.
+
+### Stop point
+
+- Title screen renders (`runs/`-comparable visual via
+  `tools/run-openmare.sh --grab-frame 30 --allow-multi`).
+- Tests untouched (32 C + 6 Py, all green).
+- Visual verification: user confirmed BG + alpha cursor both visible.
+
+### Next session — likely picks
+
+1. **Replace `sgl_InitScreen` for true 800×600 windowed mode** — the
+   user explicitly wants 1:1 pixel ratio in a true windowed surface.
+   Path: bind D3D9's `CreateDevice` directly (or hook
+   `FUN_05024af0` to neutralize its window-takeover behavior).
+   Window currently runs as 1920×1080 WS_POPUP with content in the
+   top-left.
+2. **Identify the external BG instance's draw dispatch path** —
+   `0x006cc5d0` fires once per ~60 frames in retail.  Hook
+   `FUN_004ad540` with `this == 0x006cc5d0` to capture the caller
+   VA.  Tells us which subsystem ticks the BG redraw (curiosity
+   only; drop-in already renders the BG every frame).
+3. **Find the scene[0] / scene[1] channel writers** — last open
+   carry-forward from the C2DAnimation work.  Curiosity / engine
+   fidelity; the drop-in can synthesize directly.
+4. **Enumerate `sgl_GrabScreen` format codes** — `(2, 0)` captures
+   the 1920×1080 primary surface; some other format code likely
+   captures the back-buffer at 800×600 (would simplify A/B vs retail
+   without post-cropping).
+
+Other carry-forwards (unchanged):
+
+- Identify the primary-insert Entry-builder for the texture cache.
+- Fix `ensure_frida_server()` probe.
+- Add `--remote` to `smoke-test.py`.
+
+---
+
 ## 2026-05-25 — Title-screen render spec: 3 instances, complete
 
 Carry-forward from the previous "scene[0] draws title" entry.  Open
