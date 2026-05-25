@@ -7,6 +7,148 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-05-25 — Texture-cache singleton RE'd end-to-end
+
+Carry-forward from the prior "vtable[0x27] = per-frame draw" entry.
+That session ended with FUN_004ad680 (the blit loop) calling
+FUN_004b3d50 with `mov ecx, 0x6da820` — but the doc described that
+cache as a singleton whose source "we haven't traced yet."  Picked up
+to close that loop.
+
+### What was answered
+
+The "texture cache" at static VA `0x006da820` is now fully mapped —
+fields, methods, vtable, entry layout, AND runtime data (validated
+against a live launch).  Full details in
+`docs/findings/winmain-and-bootstrap.md` §"Texture-cache class
+layout".  Compressed summary:
+
+```
+Cache @ 0x006da820 (vtable @ 0x00670b30):
+  +0x04 entries[]    Entry* per slot (primary)
+  +0x08 keys[]       int per slot, linear-scanned by FUN_004b3d50
+  +0x0c refcounts[]  int per slot, decremented by FUN_004b4550
+  +0x10 count
+  +0x14 secondary_a[]
+  +0x18 secondary_b[]
+  +0x1c secondary_count
+  +0x20 flag (0xffffffff after clear)
+
+Entry (all instances share vtable 0x00670b28):
+  +0x00 vtable
+  +0x04 texture_ptr  // SGL texture handle
+  +0x0c meta_array[] (16 bytes per sub-frame, indexed by key_b)
+  +0x14 sub_count
+
+Meta block (16B): (src_x, src_y, width, height) — atlas src rect
+```
+
+Class methods enumerated from all 298 `mov ecx, 0x6da820` callers:
+read (3d50, 3dd0, 3ea0), decref+remove (4550 inside 41f0 batch),
+clear (39e0/39a0).  Notable absence: no primary INSERT method is
+called via thiscall on the singleton — see "open mystery" below.
+
+### How it was found
+
+1. **Static**: r2 disasm of FUN_004ad680 at the `mov ecx`
+   immediately before `call 0x4b3d50` — hardcoded literal 0x006da820,
+   no pointer indirection.  Then byte-search for all `b9 20 a8 6d 00`
+   call sites (298 total), decoded 5 unique direct-call targets.
+2. **Live validation** (`tools/analyze/tex_cache_dump.py`):
+   periodically snapshots the cache fields at known offsets, dumps
+   key arrays and entry samples.  Confirmed:
+   - Primary count = 162 at frame 1 and stays stable.
+   - All Entry vtables = 0x00670b28 → single concrete class.
+   - Active title scene queries exactly two keys per frame:
+     `(key_a=15000, key_b=0)` → handle 0xe521020 (64×64, cursor)
+     `(key_a=6,     key_b=0)` → handle 0xe5210d0 (800×600, BG)
+   - Atlas entry (sub_count=22) decoded as 3-col × 8-row grid of
+     29×28 tiles — meta layout (src_x, src_y, w, h) confirmed.
+3. **Fill timeline** (`tools/analyze/cache_count_poll.py`):
+   5ms polling pinned the fill window to **post-InitInstance,
+   pre-main_loop**, ~83ms inside CWinApp::Run.  Five batched bursts
+   (~26 / 77 / 15 / 19 / 23 entries at 5ms intervals) — likely 5
+   manifest files.  Phase-1 (FUN_004b8940 inside InitInstance)
+   adds 2 entries; phase-2 (CWinApp::Run message pump) adds 160.
+
+### Open mystery — primary INSERT path unidentified
+
+All instrumentation came up empty on the actual write site for the
+160-entry phase-2 burst.  Failed approaches:
+- 26 cache-vtable slots hooked → zero `this == singleton` hits in
+  the window.
+- 6 direct (non-vtable) methods hooked → all are reads/decrefs/clears.
+- Byte-search for any non-`mov ecx` literal ref to 0x006da820
+  (push, mov to all registers) → zero hits.
+- Frida MemoryAccessMonitor → one-shot per page, de-arms after first
+  access, lost the bursts.
+
+Not blocking the eventual port: our drop-in `src/` doesn't need to
+mimic the engine's cache shape — it can populate its own texture map
+however it likes, as long as the title-screen draw seam resolves the
+same keys to compatible bitmaps.  Deferred as a curiosity.
+
+### Files added
+
+- `tools/analyze/tex_cache_dump.py` (255 lines) — primary diagnostic;
+  cache snapshots + sampled live lookups.  Re-usable for sibling
+  caches at other VAs.
+- `tools/analyze/cache_fill_trace.py` — InitInstance boundary scan
+  (pinned phase 1 to FUN_004b8940).
+- `tools/analyze/cache_vtable_trace.py` — every cache vtable slot
+  hooked.  Currently no-op against the singleton; preserved because
+  it'll fire against sibling caches at other VAs.
+- `tools/analyze/cache_count_poll.py` — 5ms count poller; produced
+  the fill timeline above.
+- `tools/analyze/cache_memwatch.py` — Frida MAM probe; limited utility,
+  kept for completeness.
+
+### Stop point — clean `/clear`
+
+- Cache subsystem documented to the point a portable abstraction
+  could be written today.  Vtable, entry layout, method table, runtime
+  data, fill timeline, secondary-buffer shape — all in
+  `winmain-and-bootstrap.md`.
+- Five new Frida diagnostics; the snapshot/poll/vtable-trace patterns
+  generalise to any "what does this static object look like and who
+  touches it?" question.
+- Title-screen render path now has **three** precisely-targeted hook
+  seams (sgl_DrawBitmapRect / FUN_004ad680 / vtable[0x27]) AND a
+  concrete asset list (keys 15000 and 6 are the only two textures
+  the title actually blits via C2DAnimation).
+- Tests untouched (5/5 green).
+
+### Next session — likely picks (in order of payoff)
+
+1. **Identify asset filenames for keys 6 and 15000.**  Hook
+   `sgl_LoadTexture` during the FUN_004b8940 window + phase-2 burst.
+   Logging path/handle pairs gives us a key→file map for the entire
+   162-entry cache.  Cross-reference with our cpr archive listing to
+   pin which `images/*.bmp` or `images/*.tga` files are needed for
+   the title screen.
+2. **Title-screen drop-in.** With the asset filenames, we can either
+   (a) ship our own loader that scans the cpr and registers
+   `(key, texture)` pairs into the engine's cache via the cache's
+   public interface (once we identify the insert seam), or
+   (b) bypass the cache entirely and intercept `FUN_004ad680` /
+   `vtable[0x27]` to draw using our own texture handles.  Option
+   (b) sidesteps the open mystery and is the cleaner path for a
+   src/ rewrite.
+3. **Identify the cache INSERT path** (curiosity / completeness).
+   Likely approach: Frida.Stalker on the thread during the 83ms
+   phase-2 window, filtered to writes targeting 0x006da82c..30
+   (refcounts / count fields).  More involved than this session's
+   bounded scope justified.
+
+Other carry-forwards (unchanged):
+
+- Fix `ensure_frida_server()` probe — swap `_tcp_open` for a real
+  Frida-transport ping.
+- Add `--remote` to `smoke-test.py`.
+- Enumerate `sgl_GrabScreen` format codes.
+
+---
+
 ## 2026-05-25 — Scene class IDed: CScreenList + C2DAnimation
 
 Carry-forward from the previous "scene-graph survey" entry.  Top open
