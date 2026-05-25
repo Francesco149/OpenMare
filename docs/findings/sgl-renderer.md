@@ -390,6 +390,67 @@ argument goes through `FUN_0500fd30` which accepts either:
   active-screen back-buffer, `-2` = active screen.  `0` resolves
   to the primary surface.
 
+### ClearBuffer mode bits — `mode & 1` gates color clear
+
+Resolved 2026-05-25 by reading secondary's vtable[25] impl
+(`FUN_05015440` @ SGL DLL `0x5015440`).  The decompile is small
+enough to inline:
+
+```c
+void __thiscall sgl_surface::ClearBuffer(this, uchar mode, int color) {
+    save_blend = sgl_SetBlendMode(0);
+    save_clip  = sgl_Set2dClippingMode(0);
+    if ((mode & 1) != 0) {
+        sgl_SetConstantColor(color);
+        this->vtable[24](0, 0, this->width, this->height);  // FillSolidRect
+        sgl_SetConstantColor(saved);
+    }
+    sgl_SetBlendMode(save_blend);
+    sgl_Set2dClippingMode(save_clip);
+}
+```
+
+Mode-bit semantics:
+
+| bit | meaning                                                                  |
+|-----|--------------------------------------------------------------------------|
+| `1` | clear color via `FillSolidRect(0, 0, w, h)` with the passed `color` arg  |
+| `2` | clear depth (`depth` arg) — TBD; secondary has no depth buffer so this is a no-op for 2D surfaces |
+
+Retail uses `sgl_ClearBuffer(2, 0, 1.0)` — `mode=2` so the color
+branch is **skipped entirely**.  Retail can pass mode=2 because it
+redraws the whole UI every frame (parchment background as a full-
+window rect, then buttons, then text), so a stale secondary buffer
+is harmless.  A drop-in that only draws a partial scene needs
+`mode=3` (color+depth) AND an opaque alpha byte
+(`0xFF` in MSB) — without the alpha, `SetConstantColor` receives
+`A=0` which the rasterizer treats as "skip" on most blend paths.
+
+The Blt_RC end-of-frame composite is **not** what's overriding the
+clear — secondary's content is presented faithfully.  The "clear
+doesn't change BG" symptom we observed earlier was just `mode=2`
+being a no-op + `color=0x00808080` having zero alpha.
+
+### Secondary surface vtable (sgl_surface, `PTR_FUN_05050fc8`)
+
+Captured 2026-05-25 via `r2 -B 0x5000000 -c 'pxw 0x180 @ 0x05050fc8'
+ddraw_Dll.dll`.  Slots most relevant to per-frame work:
+
+| slot | impl VA      | role                                                    |
+|------|--------------|---------------------------------------------------------|
+| 1    | `0x0501bfb0` | `AcquireAsDest(0, 2)` — called by `sgl_dispatch::set_dest`; returns 0 on failure (zero dims / NULL buffer) and dispatcher falls back to primary |
+| 2    | `0x0501c0e0` | `Release` — called when the dispatcher swaps dest away  |
+| 5    | `0x0501bf60` | `Resize(w, h, 0)` — called by `sgl_screen::activate` to size + zero-init the back buffer |
+| 15   | `0x05014740` | `DrawBitmapRect / StretchBitmapRect` — see "Bitmap-draw vtable dispatch" |
+| 19   | `0x05014f50` | secondary-side `Blt_RC` (separate impl from back_buffer's `FUN_05003c50`) |
+| 23   | `0x050152c0` | raw fill (per-rect rasterizer call into `FUN_050921fb`) |
+| 24   | `0x05015330` | `FillSolidRect` — clip wrapper that loops vtable[23] per clipped sub-rect |
+| 25   | `0x05015440` | `ClearBuffer` — see above; gates on `mode & 1`           |
+
+The full vtable is 96 slots (the `FUN_05050fc8..05051148` region).
+Unmapped slots are intentionally left blank above; document them as
+they get exercised by the port.
+
 ### Texture-slot model
 
 Textures live in a fixed 2048-slot table at SGL DLL VA

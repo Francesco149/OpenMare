@@ -616,11 +616,18 @@ static void main_loop_body(void)
          * drops draws issued outside Begin3D/Finish3D. */
         ((sgl_SetZoomFactor_fn)sgl_SetZoomFactor)(400.0f, 400.0f, 1.0f);
         /* Clear to mid-gray (not black) so any text rendered with dark
-         * glyphs is visible.  Retail passes color=0 (black) but that
-         * means dark-glyph text rendered outside a bright sprite is
-         * invisible.  Until our background composition is real, gray
-         * is a strictly-better dev-loop default. */
-        ((sgl_ClearBuffer_fn)  sgl_ClearBuffer)  (2, 0x808080, 1.0f);
+         * glyphs is visible.  Retail passes `(2, 0, 1.0)` but secondary's
+         * ClearBuffer impl (`FUN_05015440` @ SGL DLL `0x5015440`,
+         * vtable slot 25) only clears COLOR when `mode & 1` is set —
+         * `mode=2` is a no-op for our 2D-only secondary.  Retail can
+         * pass mode=2 because it redraws the entire UI every frame
+         * (parchment bg + buttons + text) so the no-op clear is
+         * intentional.  Our drop-in needs `mode=3` (color+depth) AND
+         * an opaque alpha byte (`0xFF` in MSB) — without the alpha,
+         * SetConstantColor receives `A=0` which the rasterizer treats
+         * as "skip" on most blend paths.  See docs/findings/sgl-renderer.md
+         * §"ClearBuffer mode bits". */
+        ((sgl_ClearBuffer_fn)  sgl_ClearBuffer)  (3, 0xFF808080, 1.0f);
         ((sgl_Begin3D_fn)      sgl_Begin3D)      ();
 
         /* Retail UI draw funcs (e.g. FUN_0040cda0 lines 60 + 115) save
