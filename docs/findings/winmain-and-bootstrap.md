@@ -759,12 +759,61 @@ C2DAnimation's `extents[frame_idx][channel]` array.
 | secondary.b      | `[1, 2, 3, 1, 1, 1, 1]` |
 | flag (+0x20)     | `0xffffffff` (matches clear-init) |
 
-The 162-entry preload at startup explains why no per-frame insert
-path appears in static analysis: **everything the game expects to
-render is loaded once before the message pump starts**.  The "insert"
-path is wherever the loader runs during InitInstance — it's not
-runtime-driven.  Finding it is the next concrete task; candidates
-are the asset-load callers identified in `cpr-archives.md`.
+The 162-entry preload at startup is split into two phases (timeline
+captured by `tools/analyze/cache_count_poll.py`):
+
+```
++   3ms  InitInstance.enter        count=0
++ 599ms  FUN_004b8940.enter        count=0
++ 605ms  FUN_004b8940.leave        count=2     ← first 2 entries land here
++ 605ms  FUN_004bf110.leave        count=2
++ 605ms  InitInstance.leave        count=2
++ 663ms  COUNT_CHANGE              2  -> 28    ← post-InitInstance bursts begin
++ 668ms  COUNT_CHANGE              28 -> 105
++ 673ms  COUNT_CHANGE              105-> 120
++ 678ms  COUNT_CHANGE              120-> 139
++ 684ms  COUNT_CHANGE              139-> 162
++ 688ms  main_loop.first           count=162
+```
+
+Phase 1 (`FUN_004b8940`, "load standard settings"): adds 2 entries.
+Likely the cursor + system sprites (keys 15000, 15001).
+
+Phase 2: 160 entries land in five ~5ms bursts during the gap between
+InitInstance.leave (605ms) and main_loop's first frame (688ms).  This
+83ms window is **inside CWinApp::Run** — specifically the message-pump
+dispatch that processes the WM_CREATE/WM_PAINT/WM_INITDIALOG cascade
+for the main window before the idle handler turns over.
+
+Open mystery: which code path actually performs the inserts is
+**still unidentified**.  Attempts that failed to localise it:
+- Hooking all 26 substantial cache vtable slots — zero hits with
+  `this == 0x006da820` during the fill window.  (`tools/analyze/cache_vtable_trace.py`)
+- Hooking all 6 enumerated direct (non-virtual) cache methods — none
+  modifies the primary buffer (they only read, decref, clear, or
+  write the secondary).
+- Byte-searching for any non-`mov ecx` reference to 0x6da820
+  (`push imm32`, `mov reg, imm32` for all registers) — zero hits.
+  The cache VA is only ever loaded as `mov ecx, 0x6da820`.
+- Hooking the documented InitInstance call chain — only FUN_004b8940
+  shows up (the phase-1 +2 entries).
+- `MemoryAccessMonitor` on the cache page — Frida's MAM is one-shot
+  per page and de-arms after the first hit.
+
+What we know that's load-bearing for the eventual port:
+1. The cache fills with 162 entries during a ~83ms window via 5
+   batched bursts — likely 5 INI/manifest files.
+2. The active title screen only uses 2 cache entries at runtime
+   (keys 15000 and 6).  So the other 160 are *available* but not
+   *referenced* — the engine over-provisions for the rest of the UI
+   that the title-screen scene doesn't render.
+3. Our drop-in `src/` doesn't need to mimic the engine's cache
+   structure — we can populate our own texture map however we like,
+   as long as the title-screen draw seam can resolve the same keys
+   to compatible bitmaps.
+
+Identifying the insert path is interesting but no longer gating —
+deferred to follow-up.
 
 Title-screen lookup pattern (208 hits over the first ~600 frames):
 exactly **two** unique (key_a, key_b) pairs flow through FUN_004b3d50:
