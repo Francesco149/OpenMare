@@ -160,10 +160,9 @@ holder (Patrician 3 collapses the MFC app + frame distinction).
 | `+0x0c`   | `document *`        | Pointer to a `CDocument`-equivalent.  `(*(this+0xc))[+8]` is the doc's own view-list head — its first view's vtable methods at `+0xf4` + `+0x12c` are called per frame (a separate dispatch from the +8 list). |
 | `+0x10`   | `i32`               | Count of items in the `+8` list (0 = no dynamic views, skip render). |
 | `+0x14`   | `i32 *`             | Refcount key array (resource-handle table, populated by FUN_004b3ea0). |
-| `+0x18`   | `i32 *`             | Refcount value array (parallel to `+0x14`).                         |
-| `+0x1c`   | `i32`               | Length of the refcount table.                                       |
-| `+0x20`   | `scene` (0xd8 B)    | **Embedded scene 0** — the title/main viewport.  Has its own vtable at `+0x20+0x00`; slots called by the engine: `+0x08` (init), `+0xd4` (post-init setup), `+0xa0` (per-frame draw within clipped rect), `+0x9c` (cursor-position update), `+0xdc` (per-frame post-render), `+0xf4` (resize), `+0x12c` (window resize). |
-| `+0xf8`   | `scene` (0xd8 B)    | **Embedded scene 1** — TBD purpose (popup/dialog scene candidate based on the iter-twice loop in FUN_004b8940). |
+| `+0x18`   | `CScreenList`       | **Embedded `CScreenList` subobject** (vtable `0x00670ca4`, ctor `FUN_004b8740`).  Holds the two C2DAnimation scenes as an inline array starting at `+0x8` of itself.  Resolves the prior "scene 0 vs scene 1 identity" question — they're parallel `C2DAnimation` instances, not heterogeneous.  See "CScreenList / C2DAnimation" below.  Stomps the prior `+0x14`/`+0x18`/`+0x1c` "refcount table" interpretation. |
+| `+0x20`   | `C2DAnimation` (0xd8 B) | **CScreenList scene[0]** — alias for `(*(this+0x18))[+8]`.  Vtable `0x006702f0`.  Slots called by the engine: `+0x08` (init), `+0xd4` (post-init setup), `+0xa0` (per-frame draw within clipped rect), `+0x9c` (cursor-position update), `+0xdc` (per-frame post-render), `+0xf4` (resize), `+0x12c` (window resize).  Default render target at startup (current scene index `+0x214` = 0). |
+| `+0xf8`   | `C2DAnimation` (0xd8 B) | **CScreenList scene[1]** — alias for `(*(this+0x18))[+0xe0]`.  Same vtable as scene 0; engine constructs both via the `__ehvec_ctor`-shaped helper `FUN_00639e9c(begin=&scenes, stride=0xd8, count=2, ctor=FUN_004acdd0, dtor=FUN_004ace40)`.  Render target only when current scene index is 1. |
 | `+0x1c4`  | `byte[N]`           | Per-row state byte (read in FUN_0043bbd0 dialog rendering as `[+0x1c4 + iVar4]`). |
 | `+0x1cc`  | `byte[N]`           | Per-row state byte 2 (read as `[+0x1cc + iVar4]`).                 |
 | `+0x1e8`  | `scene *[2]`        | **Scene pointer table** — populated by FUN_004b8940 to `[&scene0 (=this+0x20), &scene1 (=this+0xf8)]`.  Indexed by current scene index `+0x214`. |
@@ -244,26 +243,160 @@ in InitInstance after CreateWindowEx) via these two scene-vtable calls.
 
 ### Open scene-graph questions
 
-- **Where does `+0x20`'s vtable get written?**  The embedded scene-0
-  vtable must be installed by some constructor or factory call before
-  FUN_004b8940 fires (which already dereferences it).  Likely candidate:
-  one of `FUN_00402de0` / `FUN_004028d0` / `FUN_004643a0` from the
-  InitInstance pre-init chain, or the static-init bracket runs the
-  embedded sub-constructor as part of the outer object's construction.
-  Resolving this gives the scene class identity.
-- **Scene 0 vs scene 1 identity.**  FUN_004b8940 inits both with the
-  same shape (0xd8 byte subobject, vtable[8] then vtable[0xd4]); the
-  iteration count is hard-coded to 2.  Likely one is the "world view"
-  (in-game map) and one is "UI overlay" (menus, dialogs) — but the
-  default `+0x214 = 0` means scene 0 is the one rendered at startup,
-  which for an unloaded game = the title screen.
-- **Where is the title-screen-specific view added to the `+0x8` list?**
-  The list is empty at init (`+0x10` = 0); something has to insert the
-  first view (the title-screen render driver).  Likely fires from
-  FUN_004bf110 or one of the AfxWinMain post-InitInstance steps.
+Resolved 2026-05-25:
 
-These three unknowns gate the title-screen port; resolving them is the
-top of the next session's TODO.
+- **~~Where does `+0x20`'s vtable get written?~~** RESOLVED.  Construction
+  goes through CScreenList's ctor (`FUN_004b8740`), which delegates to
+  the MSVC array-ctor helper `FUN_00639e9c(begin=&this[0x8], stride=0xd8,
+  count=2, ctor=FUN_004acdd0, dtor=FUN_004ace40)`.  Found by live-tracing
+  every C2DAnimation ctor call (`tools/analyze/c2danimation_ctor_trace.py`)
+  and filtering for `this` in the CMainFrame instance range
+  `[0x6da5f0..0x6dab00)`.  Static analysis missed it because there's no
+  `lea ecx,[reg+0x20]; call <ctor>` site — the embedded scenes are
+  reached via `lea ecx,[this+0x8]` from CScreenList's own frame, not
+  from CMainFrame's.
+- **~~Scene 0 vs scene 1 identity.~~** RESOLVED.  Both scenes are
+  parallel `C2DAnimation` instances sharing the SAME vtable
+  (`0x006702f0`).  They're not "world view" vs "UI overlay" — they're
+  two animation buffers.  The render dispatch picks one via
+  `+0x214` (current scene index, default 0).  The "title screen" is
+  just `scene[0]` with no content loaded yet (post-`InitInstance`,
+  pre-asset-load); the actual UI content gets driven into one of these
+  via separate per-frame logic we haven't ported.
+- **Where is the title-screen-specific view added to the `+0x8` list?**
+  Still open.  Possibly outside `InitInstance`, in AfxWinMain
+  post-init or in the first main-loop iteration.
+
+See "CScreenList / C2DAnimation" below for the structural details.
+
+## CScreenList / C2DAnimation classes
+
+Identified 2026-05-25 by combining a live Frida read of the embedded
+scene vtable pointers (`tools/analyze/scene_vtable_survey.py`) with a
+caller-trace of every C2DAnimation ctor call
+(`tools/analyze/c2danimation_ctor_trace.py`).  The classes' own names
+are stored verbatim at `0x006bbbc4` ("CScreenList") and `0x006bb3c8`
+("C2DAnimation") and passed to their respective class-name
+registration helpers at ctor time.
+
+The CMainFrame is at static VA `0x006da5f0` (verified live via the
+`survey` script's ECX read inside `FUN_004b8a40`).  Its 800-odd
+`mov ecx, 0x006da5f0` callsites confirm singleton-`theApp` semantics.
+
+### Class hierarchy
+
+```
+CMainFrame (this = 0x006da5f0)            ← bigger MFC CWinApp/CFrameWnd holder
+  +0x00  vtable -> 0x0066e500  (overrides slot 0x84 = InitInstance @ FUN_00464980)
+  +0x08  (dynamic view linked list head — see "View linked list")
+  +0x0c  (CDocument-equivalent pointer)
+  +0x10  i32  count for the +8 list
+  +0x14  (refcount key array, populated by FUN_004b3ea0)
+  +0x18  CScreenList                      ← embedded subobject
+            +0x00  vtable -> 0x00670ca4
+            +0x08  C2DAnimation[2]        ← embedded array of two scenes
+                     [0] CMainFrame+0x20  vtable -> 0x006702f0
+                     [1] CMainFrame+0xf8  vtable -> 0x006702f0
+            +0x218 (CScreenList state — 4 dwords, all zero-init in FUN_004b8740)
+  +0x1c4 (per-row state bytes — dialog rendering, see FUN_0043bbd0)
+  +0x1e8 C2DAnimation*[2]  scene pointer table (populated by FUN_004b8940)
+  +0x1f0 i32[2][3]         per-scene clip offsets
+  +0x208 last mouse X / Y / button (frame-cached input state)
+  +0x214 i32  current scene index (default 0 = scene[0] active)
+  +0x228 u8   render-enable flag (set by FUN_004b8940)
+  +0x229 u8   input-block gate
+  +0x308 char[?] command-line buffer
+```
+
+The "scene 0 / scene 1" we documented earlier ARE the two `C2DAnimation`
+instances inside `CScreenList`; the offsets +0x20 / +0xf8 from CMainFrame
+just reflect `CScreenList` being at `+0x18` and the array entries being
+at `+0x08` and `+0xe0` inside CScreenList.  Stride is exactly 0xd8 bytes
+(the C2DAnimation instance size).
+
+### Construction path
+
+`CScreenList` ctor at `FUN_004b8740`:
+
+```c
+void CScreenList::ctor(this) {
+    CRuntimeClass_register("CScreenList");      // FUN_004b2bd0(s_CScreenList_006bbbd0)
+    FUN_0064e603(10);                            // SEH frame allocator (size 10?)
+    // Construct embedded array of 2 C2DAnimation, each 0xd8 bytes:
+    __ehvec_ctor(this+0x08, 0xd8, 2,
+                 &C2DAnimation::ctor,            // FUN_004acdd0 — also dtor for SEH unwind
+                 &C2DAnimation::scalar_dtor);    // FUN_004ace40 — full dtor
+    *this = &CScreenList::vtable;                // 0x00670ca4
+    this[0x86] = this[0x87] = this[0x88] = this[0x89] = 0;  // zero +0x218..+0x224
+    FUN_004b8880();                              // post-init (TBD)
+}
+```
+
+`C2DAnimation` ctor at `FUN_004acdd0` (the variant `__ehvec_ctor` uses):
+
+```c
+void C2DAnimation::ctor(this) {
+    CRuntimeClass_register("C2DAnimation");      // FUN_004b15f0(s_C2DAnimation_006bb3d8)
+    FUN_004c5d50();                               // base ctor (TBD what)
+    *this = &C2DAnimation::vtable;               // 0x006702f0
+    this[0x25] = 0;                              // +0x94 = frame_count = 0
+    FUN_004acea0();                              // shared reset/clear (frees per-frame arrays)
+}
+```
+
+`C2DAnimation` shared reset/clear at `FUN_004acea0` — touches the per-
+frame arrays at `+0x98..+0xa4` (4 parallel arrays per frame) and resets
+`+0x94`, `+0xd4`.  Implies the class wraps a 4-channel-per-frame
+animation: think `(texture, mask, sprite, ?) × frame_count`.
+
+### C2DAnimation vtable map (vtable @ 0x006702f0)
+
+Read live via `scene_vtable_survey.py`.  Slots called from
+`FUN_004b8a40` (main loop) or known per-frame:
+
+| slot | byte off | VA          | role                                                           |
+|------|----------|-------------|----------------------------------------------------------------|
+|   0  | `+0x00`  | `0x004adc50` | scalar-deleting destructor (calls FUN_004ace40 + conditional delete) |
+|   1  | `+0x04`  | `0x004adc20` | vector-deleting destructor                                     |
+|   2  | `+0x08`  | `0x004acf90` | **init** (called by FUN_004b8940)                              |
+|  0x27| `+0x9c`  | `0x004ad540` | **cursor-position update** (called per frame on active scene) |
+|  0x28| `+0xa0`  | `0x004adc70` | **per-frame draw within clipped rect** (the title-screen renderer if scene 0 is active) — does FPU timing math then dispatches to `vtable[0x35]` (post-init) for re-init triggers, finally calls `FUN_004b1980` |
+|  0x35| `+0xd4`  | `0x004b1b10` | **post-init / animation tick**                                 |
+|  0x37| `+0xdc`  | `0x004b1ba0` | **cursor finish** (called per frame after CursorDraw)         |
+|  0x3d| `+0xf4`  | `0x00621750` | "pre-render"? (called on doc-view list members, not normally on scenes) |
+|  0x4b| `+0x12c` | `0x004aefc0` | "resize"? (called on doc-view list members)                    |
+
+The vtable extends past slot 0x4c with what looks like data
+(`0x4b000000`, `0xbf800000` = `-1.0f`) — likely the vtable is exactly
+0x130 bytes (slots 0..0x4b) and the trailing bytes are either RTTI or
+the next vtable.
+
+### CScreenList vtable (vtable @ 0x00670ca4)
+
+Mostly shares slot semantics with C2DAnimation (the two are clearly
+siblings of a common base class, or CScreenList inherits the same
+shape).  The actual slots differ — e.g. CScreenList::slot[0] is
+`0x004b97c0`, not `0x004adc50`.  Surveying CScreenList's per-frame
+methods is the next step if we want to understand the scene-table
+dispatch in `FUN_004b8940`.
+
+### Why this matters for the port
+
+For the title screen we don't need to reimplement CScreenList's full
+slot table.  We need:
+
+1. A single `C2DAnimation` instance (= one of the scene slots).
+2. Its `init` (slot 2 = `FUN_004acf90`) to set up the per-frame array
+   memory (the 4 channels at `+0x98..+0xa4`).
+3. Its `vtable[0x28]` (= `FUN_004adc70`) per-frame draw.  This is where
+   the actual blitting decision is made — translate this function and
+   we'll be able to render whatever's loaded into the animation slots.
+
+Open: how is content actually loaded INTO a `C2DAnimation`?  The
+arrays at `+0x98..+0xa4` are allocated and filled by some other call
+chain we haven't traced (FUN_004acea0 only frees + zeroes them).
+Probably tied to scene-loading scripts (the `./scripts/` paths
+referenced from `FUN_00470700` and friends).
 
 ## Audio (Miles) init — FUN_00441e10
 

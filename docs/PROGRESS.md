@@ -7,6 +7,122 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-05-25 — Scene class IDed: CScreenList + C2DAnimation
+
+Carry-forward from the previous "scene-graph survey" entry.  Top open
+question was "what class is at scene_table[0]?"  Resolved via two new
+Frida diagnostic scripts and one Ghidra round-trip.
+
+### What we found
+
+The two "scene 0 / scene 1" subobjects at CMainFrame `+0x20` / `+0xf8`
+are both **`C2DAnimation`** instances (vtable `0x006702f0`).  They're
+held as an embedded array inside a **`CScreenList`** subobject at
+CMainFrame `+0x18` (vtable `0x00670ca4`).  Class names are stored
+verbatim in `.rdata` (`s_CScreenList_006bbbc4`, `s_C2DAnimation_006bb3c8`)
+and passed to a CRuntimeClass-style class-name registration helper at
+ctor time.
+
+Hierarchy and offsets (full details in
+`docs/findings/winmain-and-bootstrap.md` §"CScreenList / C2DAnimation"):
+
+```
+CMainFrame (theApp @ 0x006da5f0)
+  +0x18 CScreenList
+          +0x08 C2DAnimation[2]
+                  [0] @ CMainFrame+0x20 (= 0x006da610)
+                  [1] @ CMainFrame+0xf8 (= 0x006da6e8)
+```
+
+Construction is via the MSVC `__ehvec_ctor`-shaped helper
+`FUN_00639e9c(begin=&array, stride=0xd8, count=2, ctor, dtor)` invoked
+from `CScreenList::ctor` (`FUN_004b8740`).  Statics-init drives the
+chain; no direct `mov ecx, 0x006da610` ever fires (which is why the
+prior `lea reg,[reg+0x20]; call <ctor>` static-pattern search came up
+empty).
+
+### How we found it
+
+1. **`tools/analyze/scene_vtable_survey.py`** — spawns the engine,
+   hooks `FUN_004b8a40` onEnter, reads ECX (= CMainFrame) and dumps
+   80 vtable slots from each embedded scene at `+0x20`, `+0xf8`.
+   Output: both scenes share vtable `0x006702f0` (so same class).
+2. **r2 byte-search** for the dword `0x006702f0` in `.rdata`/`.data`
+   → exactly 2 hits, both `mov [esi], 0x006702f0` patterns inside
+   `FUN_004acdd0` / `FUN_004ace40`.  Both functions call
+   `FUN_004b15f0(s_C2DAnimation_006bb3c8)` first — class name fingerprint.
+3. **`tools/analyze/c2danimation_ctor_trace.py`** — hooks both ctor
+   variants and the array-ctor dispatcher `FUN_00639e9c`; filters
+   for `this`/`begin` in the CMainFrame instance range.  Exactly one
+   ehvec call matches: `begin=0x006da610 stride=0xd8 count=2
+   ctor=0x004acdd0 ret=0x004b8798`.  Backtracking the return address
+   surfaces `FUN_004b8740` = `CScreenList::ctor`.
+
+### Bonus finding — what `vtable[0x28]` actually does
+
+The per-frame draw slot (called from main_loop_body as
+`scene_table[idx]->vtable[0x28](clip_rect)`) decompiles to **animation
+timing + state machine**, not pure blitting:
+
+```c
+// FUN_004adc70 sketch:
+//   fpu math on this[+0x94] (frame_count) and esp args
+//   call FUN_004c6000, FUN_004c67c0   (timing helpers)
+//   conditional vtable[0x35](this)    (re-init / animation tick)
+//   call FUN_004b1980                  (actual draw — TBD)
+//   ret 4
+```
+
+So `vtable[0x28]` orchestrates the frame; the actual pixel-touching
+is in `FUN_004b1980` and possibly `vtable[0x35]`.  Both will need
+porting for the title screen.  Asset-loading INTO a C2DAnimation
+(the per-frame channel arrays at `+0x98..+0xa4`) is still TBD — we
+only see them being freed and zeroed by the shared reset helper
+`FUN_004acea0`.
+
+### Files added
+
+- `tools/analyze/scene_vtable_survey.py` (190 lines) — one-shot vtable
+  dumper; can be re-run any time we suspect a class identity.
+- `tools/analyze/c2danimation_ctor_trace.py` (180 lines) — ctor-call
+  tracer; the `ehvec_cmf` filter generalises to any "find the array
+  ctor that built object X at known VA" question.
+
+### Stop point — clean `/clear`
+
+- Top scene-graph question answered; CMainFrame layout doc updated
+  with the CScreenList intermediate and the resolved-question status.
+- C2DAnimation vtable map documented down to slot semantics for the
+  9 slots called from the main loop.
+- Two reusable Frida diagnostic scripts under `tools/analyze/`.
+- Tests untouched (5/5 still green).
+
+### Next session — likely picks (in order of payoff)
+
+1. **Port `C2DAnimation::vtable[0x28]` (= `FUN_004adc70`).**  This is
+   the per-frame draw orchestrator.  Reading it end-to-end (incl. the
+   final `FUN_004b1980` call) tells us what `vtable[0x35]` and
+   `FUN_004b1980` do, and gives us the title-screen render seam.
+2. **Trace asset loading into C2DAnimation.**  The four parallel
+   arrays at `+0x98..+0xa4` are populated by some other path.  Hook
+   `FUN_004acea0` and watch where the next allocation happens — or
+   grep the decompile for writes to `this[0x26..0x29]`.
+3. **CScreenList vtable survey.**  Same script template
+   (`scene_vtable_survey.py`); just point it at `*(theApp+0x18)`.
+   Tells us what the per-screen-list dispatch (vs per-scene) does.
+4. **`+0x8` list view inserter.**  Last unresolved scene-graph
+   question — find the function that pushes the title-screen view
+   onto the `CMainFrame+0x8` linked list.
+
+Other carry-forwards (unchanged):
+
+- Fix `ensure_frida_server()` probe — swap `_tcp_open` for a real
+  Frida-transport ping.
+- Add `--remote` to `smoke-test.py`.
+- Enumerate `sgl_GrabScreen` format codes.
+
+---
+
 ## 2026-05-25 — ClearBuffer fix + multi-font + scene-graph survey
 
 Three loosely-coupled wins in one session, all bounded enough that
