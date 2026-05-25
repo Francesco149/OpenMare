@@ -85,8 +85,42 @@ static glcfg_t   g_glcfg;           /* gl.cfg + game.ini parsed values */
 static void     *g_test_sprite;     /* sgl_LoadTexture handle for the canary archive sprite */
 static int       g_test_sprite_w;   /* sprite width in pixels (TBD by archive entry) */
 static int       g_test_sprite_h;   /* sprite height in pixels (TBD by archive entry) */
-static void     *g_test_font_tex;   /* sgl_LoadMemoryTexture handle for the glyph atlas */
-static void     *g_test_font;       /* sgl_MemoryFont_CreateProportional handle */
+/* Font slot table — mirrors retail's `&DAT_006dcd28` array (6 inlined
+ * 168-byte slots @ `0x006dcd28..0x6dd118`).  We only need the texture
+ * + font handle per slot; retail's slot also holds the per-slot INI
+ * state (Params, SpaceWidth, ready-flag) which is irrelevant once the
+ * font is built.  Indexed by `[Font0]..[Font5]` from scripts/fonts.ini.
+ *
+ * Type 0 = proportional (Font0/1/2/4/5), 1 = kerning (Font3 only,
+ * elgreco24), 2 = fixed (no shipped font uses this; included for
+ * parity with retail's three-way dispatch in FUN_004c1230). */
+enum font_kind { FONT_PROP = 0, FONT_KERN = 1, FONT_FIXED = 2 };
+struct font_spec {
+    const char    *path;          /* archive path of the .aim atlas    */
+    int            cell_w;        /* "Params" int 1 — atlas cell width */
+    int            cell_h;        /* "Params" int 2 — atlas cell height */
+    int            baseline;      /* "Params" int 3 (all shipped: 0)   */
+    int            space_w;       /* "SpaceWidth=" key (default 4)     */
+    enum font_kind kind;          /* "Type=" key (default proportional) */
+};
+struct font_slot {
+    void *tex;                    /* sgl_LoadMemoryTexture handle      */
+    void *font;                   /* sgl_MemoryFont_Create* handle     */
+};
+#define OPENMARE_FONT_COUNT 6
+static const struct font_spec g_font_specs[OPENMARE_FONT_COUNT] = {
+    /* Source: scripts/fonts.ini (extracted via tools/extract/cpr.py
+     * from p2arch0_eng.cpr).  All shipped fonts have baseline=0 and
+     * use the default SpaceWidth=4; the INI exposes neither key on
+     * the shipped fonts, so retail's defaults are what we use. */
+    [0] = { "fonts/tiepolo_black16.aim", 15, 16, 0, 4, FONT_PROP },
+    [1] = { "fonts/tiepolo_bold16.aim",  15, 16, 0, 4, FONT_PROP },
+    [2] = { "fonts/tiepolo_black20.aim", 19, 20, 0, 4, FONT_PROP },
+    [3] = { "fonts/elgreco24.aim",       26, 24, 0, 4, FONT_KERN },
+    [4] = { "fonts/tiepolo_bold24.aim",  25, 24, 0, 4, FONT_PROP },
+    [5] = { "fonts/elgreco72.aim",       80, 75, 0, 4, FONT_PROP },
+};
+static struct font_slot g_fonts[OPENMARE_FONT_COUNT];
 
 /* Charset for sgl_MemoryFont_Create* — printable ASCII range (0x20..0x7E,
  * 95 chars).  Retail's PTR_DAT_006bf340 (= 0x006bf2c8 in Patrician3.exe)
@@ -440,9 +474,13 @@ static int sgl_load_archives(void)
  * SGL bring-up never succeeded. */
 static void sgl_shutdown(void)
 {
-    if (g_sgl_ready && g_test_font && sgl_FreeFont) {
-        ((sgl_FreeFont_fn)sgl_FreeFont)(g_test_font);
-        g_test_font = NULL;
+    if (g_sgl_ready && sgl_FreeFont) {
+        for (int i = 0; i < OPENMARE_FONT_COUNT; i++) {
+            if (g_fonts[i].font) {
+                ((sgl_FreeFont_fn)sgl_FreeFont)(g_fonts[i].font);
+                g_fonts[i].font = NULL;
+            }
+        }
     }
     if (g_sgl_ready && sgl_ShotDown) {
         ((sgl_ShotDown_fn)sgl_ShotDown)();
@@ -454,66 +492,99 @@ static void sgl_shutdown(void)
     arc_unload();
 }
 
-/* Port of retail's FUN_004c1230 (font loader) collapsed to the single
- * Font0 case from scripts/fonts.ini (extracted via tools/extract/cpr.py
- * from p2arch0_eng.cpr):
+/* Port of retail's FUN_004c1230 (per-font init), collapsed to one slot.
+ * Brackets the LoadMemoryTexture call in sgl_SetArchive(g_sgl_archive)
+ * + restore (mirrors retail's FUN_004bca00), then dispatches to one of
+ * sgl_MemoryFont_Create{Proportional,Kerning,Fixed} based on the spec's
+ * `kind` field — see docs/findings/sgl-renderer.md §"Font loader".
  *
- *   [Font0]
- *   Params=15 16 0          ; cell_w cell_h ?
- *   Font=fonts/tiepolo_black16.aim
+ * Returns 1 on success, 0 on any failure (leaves the slot's tex/font
+ * NULL).  Failure of a single slot is non-fatal — the outer loader
+ * just skips that slot.
  *
- * Type defaults to "proportional" (Font0..2,4,5; only Font3 is Kerning).
+ * mode=3 is retail's hardcode for .aim font atlases (see
+ * sgl_LoadMemoryTexture asm at ddraw_Dll.dll RVA 0x1ce00 — arg2 reaches
+ * FUN_0501de60 as the texture-build format flag).
  *
- * Retail goes through FUN_004bca00 = sgl_SetArchive(g_sgl_archive)
- * bracket around sgl_LoadMemoryTexture, then dispatches to one of
- * sgl_MemoryFont_Create{Proportional,Kerning,Fixed} based on the INI's
- * Type key — see docs/findings/sgl-renderer.md §"Font loader".
+ * 6-arg Create call: without arg5/6 the SGL impl reads garbage stack
+ * bytes (it pops 0x18, not 0x10) and width-scanner produces scrambled
+ * widths.  See sgl.h note. */
+static int sgl_load_font_slot(int idx)
+{
+    const struct font_spec *spec = &g_font_specs[idx];
+    struct font_slot *slot = &g_fonts[idx];
+
+    int prior = ((sgl_SetArchive_fn)sgl_SetArchive)(g_sgl_archive);
+    void *tex = ((sgl_LoadMemoryTexture_fn)sgl_LoadMemoryTexture)(spec->path, 3);
+    ((sgl_SetArchive_fn)sgl_SetArchive)(prior);
+    if (!tex) {
+        log_line("sgl_load_font_slot[%d]: sgl_LoadMemoryTexture(\"%s\")"
+                 " returned NULL", idx, spec->path);
+        return 0;
+    }
+    slot->tex = tex;
+
+    void *font = NULL;
+    switch (spec->kind) {
+    case FONT_PROP:
+        font = ((sgl_MemoryFont_CreateProportional_fn)
+                sgl_MemoryFont_CreateProportional)(
+            OPENMARE_FONT_CHARSET, tex, spec->cell_w, spec->cell_h,
+            spec->baseline, spec->space_w);
+        break;
+    case FONT_KERN:
+        font = ((sgl_MemoryFont_CreateKerning_fn)
+                sgl_MemoryFont_CreateKerning)(
+            OPENMARE_FONT_CHARSET, tex, spec->cell_w, spec->cell_h,
+            spec->baseline, spec->space_w);
+        break;
+    case FONT_FIXED:
+        /* 5-arg Create — fixed uses `advance` instead of (baseline,
+         * space_width).  No shipped font uses this; keeps parity with
+         * retail's three-way dispatch. */
+        font = ((sgl_MemoryFont_CreateFixed_fn)
+                sgl_MemoryFont_CreateFixed)(
+            OPENMARE_FONT_CHARSET, tex, spec->cell_w, spec->cell_h,
+            spec->space_w);
+        break;
+    }
+    if (!font) {
+        log_line("sgl_load_font_slot[%d]: Create%s returned NULL "
+                 "(tex=%p, %dx%d)", idx,
+                 spec->kind == FONT_PROP  ? "Proportional" :
+                 spec->kind == FONT_KERN  ? "Kerning"      : "Fixed",
+                 tex, spec->cell_w, spec->cell_h);
+        return 0;
+    }
+    slot->font = font;
+    return 1;
+}
+
+/* Mirror of retail's inline font loop in FUN_00463240 (InitInstance,
+ * lines 257–263): iterate `&DAT_006dcd28` with 168-byte stride and
+ * call the per-font init for each slot.  Our slot table is denser
+ * (just `{tex, font}` per entry instead of the full 168-byte INI-state
+ * blob) because the slot is read-only post-init.
  *
- * Our drop-in does the same bracket + Create call directly, without the
- * INI round-trip (the values are baked into OPENMARE_FONT_CHARSET +
- * the 15/16 cell dims here).  We only need one font on screen to
- * validate the text-render pipeline; multi-font support can mirror
- * retail's outer loop (6 fonts at &DAT_006dcd28 stride 0x2a*4) when a
- * real port needs e.g. Font3 for italic body text. */
+ * Returns the number of successfully-loaded slots.  Zero means none
+ * of the fonts are usable; main_loop_body's text-draw block is
+ * keyed off whether g_fonts[N].font is non-NULL. */
 static int sgl_load_test_font(void)
 {
     if (!sgl_SetArchive || !sgl_LoadMemoryTexture ||
-        !sgl_MemoryFont_CreateProportional || !sgl_SetFont || !sgl_DrawText) {
+        !sgl_MemoryFont_CreateProportional ||
+        !sgl_MemoryFont_CreateKerning ||
+        !sgl_MemoryFont_CreateFixed ||
+        !sgl_SetFont || !sgl_DrawText) {
         log_line("sgl_load_test_font: required font slot is NULL");
         return 0;
     }
-    /* Retail FUN_004bca00 brackets the LoadMemoryTexture call in
-     * sgl_SetArchive(g_sgl_archive)+restore; mirror it.  mode=3 is
-     * retail's hardcode for .aim font atlases (see sgl_LoadMemoryTexture
-     * asm at ddraw_Dll.dll RVA 0x1ce00 — arg2 reaches FUN_0501de60
-     * as the texture-build format flag). */
-    int prior = ((sgl_SetArchive_fn)sgl_SetArchive)(g_sgl_archive);
-    void *tex = ((sgl_LoadMemoryTexture_fn)sgl_LoadMemoryTexture)(
-        "fonts/tiepolo_black16.aim", 3);
-    ((sgl_SetArchive_fn)sgl_SetArchive)(prior);
-    if (!tex) {
-        log_line("sgl_LoadMemoryTexture(\"fonts/tiepolo_black16.aim\")"
-                 " returned NULL — text-draw test skipped");
-        return 0;
+    int loaded = 0;
+    for (int i = 0; i < OPENMARE_FONT_COUNT; i++) {
+        if (sgl_load_font_slot(i)) loaded++;
     }
-    g_test_font_tex = tex;
-    /* 6-arg call: charset, texture, cell_w, cell_h, baseline_adjust,
-     * space_width.  Last two are arg5/arg6 that retail passes — without
-     * them the SGL impl reads garbage from the stack (it pops 0x18
-     * bytes, not 0x10) and the width-scanner produces scrambled widths.
-     * Values mirror retail's "Params=15 16 0" + "SpaceWidth=4" (default)
-     * for the Font0 (tiepolo_black16) slot.  See sgl.h note. */
-    g_test_font = ((sgl_MemoryFont_CreateProportional_fn)
-                   sgl_MemoryFont_CreateProportional)(
-        OPENMARE_FONT_CHARSET, tex, 15, 16, 0, 4);
-    if (!g_test_font) {
-        log_line("sgl_MemoryFont_CreateProportional returned NULL — "
-                 "text-draw test skipped (font_tex=%p)", tex);
-        return 0;
-    }
-    log_line("sgl_MemoryFont_CreateProportional ok — font=%p tex=%p (15x16)",
-             g_test_font, tex);
-    return 1;
+    log_line("sgl_load_test_font: %d/%d slots loaded", loaded, OPENMARE_FONT_COUNT);
+    return loaded;
 }
 
 /* Acquire a session-scoped named mutex so only one openmare-*.exe runs
@@ -685,31 +756,42 @@ static void main_loop_body(void)
             ((sgl_FillSolidRect_fn)   sgl_FillSolidRect)   (300, 200, 200, 200);
         }
 
-        /* Text-draw smoke test — bind the font loaded by
-         * sgl_load_test_font, set left-align mode (matches retail's
-         * default per-frame use, see sgl_DrawText impl at SGL DLL
-         * VA 0x500f140 — mode 0 is the fall-through path), then write
-         * one line of literal text near the top-left of the sprite.
-         * Retail's text-draw helpers (FUN_004c1780 / FUN_004c17e0) wrap
-         * each call with sgl_SetRenderSource(font_tex)+restore, but
-         * sgl_DrawText handles that itself via sgl_SetRenderSource(
-         * *(font+0x1c))+restore (see FUN_0500edb0).  We don't need to
-         * re-bind the source here. */
-        if (g_test_font) {
-            ((sgl_SetFont_fn)    sgl_SetFont)    (g_test_font);
+        /* Text-draw smoke test — exercises all 6 loaded font slots, one
+         * label per slot, so a side-by-side reveals each atlas's true
+         * cell-grid and weight.  Retail's text-draw helpers (FUN_004c1780
+         * / FUN_004c17e0) wrap each call with sgl_SetRenderSource(
+         * font_tex)+restore, but sgl_DrawText handles that itself via
+         * sgl_SetRenderSource(*(font+0x1c))+restore (see FUN_0500edb0).
+         * We don't need to re-bind the source here.
+         *
+         * Mode 0 = left-align (matches retail's default per-frame use,
+         * see sgl_DrawText impl at SGL DLL VA 0x500f140 — mode 0 is the
+         * fall-through path).
+         *
+         * Layout: probes start at y=10 and march down by cell_h+8 each,
+         * so the larger fonts at the bottom (Font5 elgreco72 is 80×75)
+         * actually fit on the 600px window.  Slot 5's massive cell
+         * height makes us pre-flight a y-budget check. */
+        if (sgl_SetFont && sgl_DrawText) {
+            static const char *labels[OPENMARE_FONT_COUNT] = {
+                "Font0 black16 prop AaBbCc 123",
+                "Font1 bold16  prop AaBbCc 123",
+                "Font2 black20 prop AaBbCc 123",
+                "Font3 elgreco24 KERN AaBbCc",
+                "Font4 bold24  prop AaBbCc",
+                "Font5 elgreco72",
+            };
             ((sgl_SetTextMode_fn)sgl_SetTextMode)(0);
             ((sgl_SetConstantColor_fn)sgl_SetConstantColor)(0xFFFFFFFF);
-            /* Place text outside the centered 424×560 sprite at (188, 20),
-             * on the gray clear, so dark glyphs are visible no matter
-             * what color modulation does.  Three rows of probe text let
-             * us diff which chars do/don't show up — diagnoses whether
-             * the .aim's embedded charset (read out via the texture
-             * vtable[1] in FUN_0500ec60) matches printable ASCII order
-             * (it doesn't; see PROGRESS 2026-05-25 for the open RE
-             * question). */
-            ((sgl_DrawText_fn)sgl_DrawText)(10, 10, "ABCDEFGHIJKLM");
-            ((sgl_DrawText_fn)sgl_DrawText)(10, 30, "abcdefghijklm");
-            ((sgl_DrawText_fn)sgl_DrawText)(10, 50, "0123456789!#A");
+            int y = 10;
+            for (int i = 0; i < OPENMARE_FONT_COUNT; i++) {
+                if (!g_fonts[i].font) continue;
+                int next_y = y + g_font_specs[i].cell_h + 4;
+                if (next_y > DEFAULT_HEIGHT - 4) break;
+                ((sgl_SetFont_fn) sgl_SetFont) (g_fonts[i].font);
+                ((sgl_DrawText_fn)sgl_DrawText)(10, y, labels[i]);
+                y = next_y;
+            }
         }
 
         if (sgl_Set2dClippingMode) {
