@@ -791,6 +791,60 @@ SGL trampolines confirmed via binding-table byte-search:
 | `0x004bb9c0` | `0x006da8a8` | `sgl_SetRenderSource` |
 | `0x004bb140` | `0x006daa8c` | `sgl_AddClipRect_r`   |
 
+### External BG C2DAnimation (`0x006cc5d0`) — dispatch chain
+
+Resolved 2026-05-26 by `tools/analyze/bg_caller_trace.py` (a Frida
+agent that hooks both `FUN_004ad540` filtered to `this == BG_VA` and
+`fcn.0042f280` unconditionally).  Falsifies the earlier
+"fires once per ~60 frames" hypothesis — the dispatcher fires every
+frame; the *draw* is gated inside the dispatcher by an "is-renderable"
+predicate so most frames it's a no-op.
+
+The full upstream stack:
+
+```
+main_loop_body  (FUN_004b8a40, retail's frame body)
+  ├─ iterates view linked-list at [scene_iterator + 0x8]
+  └─ per view: call view->vtable[0x26]    (offset 0x98)
+      vtable[0x26] @ 0x4b57b0  =  JMP 0x4b18c0  (one-byte tail-call thunk)
+        └─ call view->vtable[0x27]        (offset 0x9c)
+            vtable[0x27] @ 0x42f280  (= the parent's draw method)
+              ├─ if (view->vtable[0x32]() == 0) early-exit       ← is-renderable predicate
+              ├─ if (FUN_004bb7c0(rect) == 0) early-exit         ← AddClipRect_r-like check
+              └─ call embedded_C2DAnimation->vtable[0x27]        ← the actual BG draw
+                  = FUN_004ad540 with this == 0x006cc5d0
+```
+
+The class layout uncovered by the chain:
+
+| address           | role                                            |
+|-------------------|-------------------------------------------------|
+| `0x006cc3f0`      | **outer class instance** (global, ctor at `0x00463180`) — vtable `0x66e3c0`                              |
+| `0x006cc3f0 + 0x44 = 0x006cc434` | **inner view sub-object** (BG-parent) — vtable `0x66ccf8` |
+| `0x006cc434 + 0x19c = 0x006cc5d0` | **C2DAnimation** (the BG itself), via `FUN_004acdd0` ctor |
+
+The inner view's class has vtable @ `0x66ccf8` (slot 0x27 =
+`fcn.0042f280`).  This vtable shape (slot 0x26 = view-iterator wrapper,
+slot 0x27 = parent-of-C2DAnimation draw, slot 0x32 = is-renderable)
+suggests the inner sub-object is some "framed view" or "background
+panel" base class — a UI-region wrapper that owns a single
+C2DAnimation and decides per-frame whether to paint it.
+
+Per-frame cadence in the 20-frame trace: **`fcn.0042f280` fires every
+frame** (19/19), but the inner C2DAnimation's `FUN_004ad540` fires
+only when both `vtable[0x32]` AND `FUN_004bb7c0(rect)` return non-zero.
+The 60-frame-spacing claim was an early sampling artifact — the
+predicate's `0` result during early frames simply suppressed the draw,
+not the dispatcher.
+
+**For the drop-in**: this validates that the BG draw is **driven by
+the standard per-frame view iteration**, exactly like
+`scene[0]` / `scene[1]`.  The drop-in already emits the BG blit
+every frame in main_loop_body; no special timer needed.  If we
+later port the view-list machinery the parent class @ `0x006cc434` is
+the model for "static BG panel" — global instance, embedded
+C2DAnimation, vtable[0x32] gate.
+
 ### Resolved per-frame call chain for one C2DAnimation
 
 Main loop body (`FUN_004b8a40`) per active scene:
