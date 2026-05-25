@@ -203,7 +203,9 @@ function tryAttachSGL() {
     g_sgl = m;
     send({ kind: 'log', msg: 'SGL DLL @ ' + m.base.toString() });
     for (const [name, shape] of SGL_EXPORTS) {
-        const addr = Module.findExportByName(m.name, name);
+        // Frida 17 removed the static Module.findExportByName form;
+        // use the instance method on the resolved module.
+        const addr = m.findExportByName(name);
         if (!addr) {
             send({ kind: 'log', msg: 'no export: ' + name });
             continue;

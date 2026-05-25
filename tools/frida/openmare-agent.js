@@ -2040,10 +2040,16 @@ function installSglInitTrace() {
                     try {
                         const u32 = Memory.alloc(4);
                         const buf = Memory.alloc(256);
-                        const getCls = Module.findExportByName(
-                            'user32.dll', 'GetClassNameA');
-                        const getTtl = Module.findExportByName(
-                            'user32.dll', 'GetWindowTextA');
+                        // Frida 17 removed the static
+                        // Module.findExportByName(modName, exportName) form;
+                        // use the instance method on the resolved module.
+                        const u32mod = Process.findModuleByName('user32.dll');
+                        const getCls = u32mod
+                            ? u32mod.findExportByName('GetClassNameA')
+                            : null;
+                        const getTtl = u32mod
+                            ? u32mod.findExportByName('GetWindowTextA')
+                            : null;
                         if (getCls) {
                             new NativeFunction(getCls, 'int',
                                 ['pointer','pointer','int'])(

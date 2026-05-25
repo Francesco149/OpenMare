@@ -114,7 +114,9 @@ rpc.exports = {
             const m = Process.findModuleByName('ddraw_Dll.dll')
                    || Process.findModuleByName('ddraw_dll.dll');
             if (!m) return false;
-            const addr = Module.findExportByName(m.name, 'sgl_LoadMemoryTexture');
+            // Frida 17 removed Module.findExportByName(modName, name);
+            // use the instance method on the resolved module.
+            const addr = m.findExportByName('sgl_LoadMemoryTexture');
             if (!addr) return false;
             Interceptor.attach(addr, {
                 onEnter: function () {
