@@ -7,6 +7,117 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-05-25 — C2DAnimation population shape mapped (scene[0] writer TBD)
+
+Carry-forward: trace what populates C2DAnimation per-frame channels at
+`+0x98..+0xa4`.  The reset helper `FUN_004acea0` is documented as
+zeroing them; we hadn't yet found the writer.
+
+### What was answered
+
+- The standard population path is `vtable[0x08]` = `FUN_004acf90`
+  (a 1230-byte INI loader keyed by `ANIM_<idx>`/`FrameCount_<idx>`/
+  `Count` sections).  Each call resets the instance, reads
+  `Count` for frame_count, mallocs four per-frame outer arrays
+  at `+0x98..+0xa4`, and per-frame mallocs inner arrays for
+  `channel_count[i]` channels.
+- **396 external C2DAnimation instances** get constructed via this
+  path in a single burst at +1050..+1057 ms post-spawn — all
+  triggered by a recurring caller at `0x4c6f4c` with
+  `(ini_ctx, section_idx)` args.  Each ends with `frame_count=1`
+  and populated channels.  None are CMainFrame.scene[0]/[1].
+- **CMainFrame.scene[0] IS the actively-drawing scene** (`vtable[0x27]`
+  fires on it 59 of 60 sampled frames; ch_key_a is non-NULL by
+  frame 1).  But its channels are NOT populated via
+  `FUN_004acf90` — zero hits on that function with
+  `this == 0x006da610` in the trace.
+- So scene[0]'s channels are written by some other path before
+  main_loop's first iteration.  Likely candidates: a direct field
+  store from `FUN_004b8940` (which statically does contain the
+  vtable[2] call sequence) that resolves to a different fn during
+  early-construction, or a completely separate populate before
+  FUN_004b8940 fires.  No longer gating: our drop-in can synthesize
+  scene[0]'s state directly without mimicking the engine's init
+  ordering.
+
+### How it was found
+
+1. **`tools/analyze/c2danim_init_trace.py`** — hooks
+   `FUN_004acf90` (init) and `FUN_004acea0` (reset) with a
+   CMainFrame-range filter on `this`.  Captures args, caller, and
+   before/after snapshots of `+0x94..+0xa8`.  Result: 396 inits
+   over 200 frames, all "external" (none on scene[0]/scene[1]).
+2. **`tools/analyze/c2danim_draw_trace.py`** — hooks
+   `FUN_004ad540` (vtable[0x27]) broadly, filters out early-exit
+   cases (frame_count=0 OR ch_key_a=NULL), ranks instances by
+   draw count.  Result: scene[0] dominates (59/60), with one
+   one-shot external draw from `0x42f304`.
+3. **`tools/analyze/scene0_populate_watch.py`** — frame-by-frame
+   poll of `scene[0]+0x94..+0xa4`, plus a ring of recent
+   `operator new` returns.  Confirms scene[0] is already
+   populated by the time we observe frame 1 (no transition seen
+   inside the main-loop window); the four channel pointers
+   `0x3a89738`/`0x3a8ece0`/`0x3a8edc8`/`0x3a8ed58` are NOT in
+   our recent-new ring, meaning they were allocated even earlier
+   than the agent's first observation.
+
+### What was updated
+
+- `docs/findings/winmain-and-bootstrap.md` §"CScreenList /
+  C2DAnimation" — added a "Live C2DAnimation population" sub-
+  section: 396 widgets via vtable[2], scene[0] draws but populates
+  via unknown path, explicit "follow-up if we need engine fidelity".
+
+### Files added
+
+- `tools/analyze/c2danim_init_trace.py` (~210 lines)
+- `tools/analyze/c2danim_draw_trace.py` (~175 lines)
+- `tools/analyze/scene0_populate_watch.py` (~180 lines) — frame
+  poll + operator-new ring buffer.  General-purpose "what
+  allocated this pointer?" probe; reusable for any
+  populate-without-static-xrefs question.
+
+### Stop point — clean `/clear`
+
+- Architecture for the title screen is now precisely pinned:
+  scene[0] draws every frame with 2 channels (BG key=6 + cursor
+  key=15000), driven by main_loop_body lines 109..115 calling
+  `scene[0]->vtable[0x27]` from caller `0x4b8e17`.
+- The exact code that allocates scene[0]'s channel arrays is
+  still TBD — but it isn't gating the port.  Our drop-in can
+  populate them directly from the cpr archive without going
+  through the engine's INI plumbing.
+- Tests untouched (32 C + 5 Py, all green).
+
+### Next session — likely picks (in order of payoff)
+
+1. **Read scene[0]'s actual channel content end-to-end and capture
+   the (key_a, key_b, rect) values per channel.**  We know
+   frame_count=1 and ch_key_a is a heap ptr; reading the 1
+   per-frame entry gives us the exact 2-channel descriptor used
+   for the title BG + cursor draw.  Combined with the asset
+   manifest, that's the complete title-screen render spec.
+2. **Bring up a `src/` title-screen render.**  With the channel
+   spec + asset map, we can either intercept `FUN_004ad540` on
+   scene[0] and call our own blit (validates correctness against
+   retail visuals), or port the full path end-to-end.
+3. **Find the scene[0] channel writer** (curiosity / engine
+   fidelity).  Hook a known-late point in InitInstance and
+   periodically snapshot scene[0]+0x98 transitions, OR set a
+   stalker on the InitInstance thread bracketed to writes within
+   the scene[0] page.  Not blocking.
+
+Other carry-forwards (unchanged):
+
+- Identify the primary-insert Entry-builder for the texture cache
+  (curiosity only).
+- Fix `ensure_frida_server()` probe — swap `_tcp_open` for a real
+  Frida-transport ping.
+- Add `--remote` to `smoke-test.py`.
+- Enumerate `sgl_GrabScreen` format codes.
+
+---
+
 ## 2026-05-25 — +0x8 view-list mapped: 1 view, Render = `ret 4`
 
 Carry-forward from the previous "asset manifest resolved" entry.  Open

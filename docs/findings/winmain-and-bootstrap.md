@@ -435,6 +435,37 @@ frame arrays at `+0x98..+0xa4` (4 parallel arrays per frame) and resets
 `+0x94`, `+0xd4`.  Implies the class wraps a 4-channel-per-frame
 animation: think `(texture, mask, sprite, ?) × frame_count`.
 
+#### Live C2DAnimation population (2026-05-25)
+
+`tools/analyze/c2danim_init_trace.py` (hooks vtable[0x08] =
+`FUN_004acf90` + the reset) and `c2danim_draw_trace.py` (hooks
+vtable[0x27] = `FUN_004ad540`) together pin the population/draw
+shape:
+
+- **396 external C2DAnimation instances** get created in a single
+  burst at +1050..+1057 ms post-spawn.  All come through
+  `FUN_004acf90`, called from a recurring helper at `0x4c6f4c` with
+  `(ini_ctx_ptr, section_idx)` args.  Each instance ends with
+  `frame_count=1` and a 4-pointer channel set (`+0x98..+0xa4`).
+  These are NOT CMainFrame scenes — they're per-widget animations
+  bound into MFC controls during the dialog/control init burst.
+- **CMainFrame.scene[0] is the actively-drawn scene** (`vtable[0x27]`
+  fires on it 59 of 60 frames; sole non-scene[0] caller was a single
+  external draw from `0x42f304`).  Its channels are populated
+  (frame_count=1, ch_key_a non-NULL) by the time frame 1 ticks —
+  the populate happens between agent attach and main_loop's first
+  iteration.
+- **scene[0]'s population path is NOT via FUN_004acf90.**  The init
+  trace caught zero calls with `this == 0x006da610` even though
+  `FUN_004b8940` (an InitInstance dependency) statically contains
+  the call sequence `lea edi,[esi+0x20]; mov eax,[edi]; call
+  [eax+8]`.  Open: either the engine resolves vtable[0x08] to a
+  different fn for scene[0]/scene[1] (early-construction phase),
+  OR another code path (direct field stores, separate allocator)
+  populates the channels before FUN_004b8940 runs.  Follow-up
+  needed if we ever need to mimic the engine's exact init shape
+  (the drop-in can synthesize its own scene[0] state directly).
+
 ### C2DAnimation vtable map (vtable @ 0x006702f0)
 
 Read live via `scene_vtable_survey.py`.  Slots called from
