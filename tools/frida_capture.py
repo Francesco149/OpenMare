@@ -46,7 +46,6 @@ import json
 import os
 import shutil
 import signal
-import socket
 import struct
 import subprocess
 import sys
@@ -103,12 +102,43 @@ def wslpath_w(p: Path) -> str:
     return r.stdout.strip()
 
 
-def _tcp_open(host: str, port: int, timeout: float = 1.0) -> bool:
+def _frida_ping(remote: str, timeout_s: float = 1.0) -> bool:
+    """Real Frida-transport probe — connects to `remote` as a Frida client
+    and asks for system parameters.  Returns True only if a frida-server
+    actually answers (TCP bind alone is NOT enough — port could be held by
+    any other process listening on 27042).  False on any Frida-side error
+    or timeout.
+
+    `query_system_parameters` is the lightest-weight RPC that proves the
+    other end speaks frida-server's wire protocol (it's what
+    `enumerate_processes` does internally as part of attach, but cheaper).
+    """
+    dm = frida.get_device_manager()
+    device = None
     try:
-        with socket.create_connection((host, port), timeout=timeout):
-            return True
-    except OSError:
+        try:
+            device = dm.add_remote_device(remote)
+        except frida.InvalidArgumentError:
+            # add_remote_device throws if the same id was added before; the
+            # already-registered device is then accessible via get_device.
+            device = dm.get_device(remote, timeout=timeout_s)
+        device.query_system_parameters()
+        return True
+    except (frida.ServerNotRunningError,
+            frida.TransportError,
+            frida.InvalidArgumentError,
+            frida.InvalidOperationError,
+            frida.TimedOutError,
+            OSError):
         return False
+    finally:
+        # Remove the transient device so subsequent retries (or the real
+        # add_remote_device in _run_capture_impl) get a fresh registration.
+        if device is not None:
+            try:
+                dm.remove_remote_device(remote)
+            except (frida.InvalidArgumentError, frida.InvalidOperationError):
+                pass
 
 
 def ensure_frida_server(remote: str, exe_wsl_path: Path,
@@ -120,10 +150,14 @@ def ensure_frida_server(remote: str, exe_wsl_path: Path,
     Idempotent: if already up, returns True immediately. Same elevation
     flow openrecet uses — and the same frida-server.exe instance can serve
     both projects.
+
+    Uses a real Frida-transport ping (`_frida_ping`) rather than a raw
+    `connect()` so a TCP-bound but non-Frida listener (e.g. an unrelated
+    service that grabbed 27042) doesn't get mistaken for a healthy server.
     """
     host, _, port_s = remote.partition(":")
     port = int(port_s or "27042")
-    if _tcp_open(host, port, timeout=1.0):
+    if _frida_ping(remote, timeout_s=1.0):
         return True
 
     if not exe_wsl_path.exists():
@@ -148,7 +182,7 @@ def ensure_frida_server(remote: str, exe_wsl_path: Path,
 
     deadline = time.monotonic() + startup_timeout_s
     while time.monotonic() < deadline:
-        if _tcp_open(host, port, timeout=0.5):
+        if _frida_ping(remote, timeout_s=0.5):
             print(f"[ensure_frida_server] up on {remote}", file=sys.stderr)
             return True
         time.sleep(0.5)

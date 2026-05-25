@@ -46,6 +46,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--run-id", default=None,
                     help="run directory name under runs/smoke/ "
                          "(default: timestamp)")
+    ap.add_argument("--remote", default=fc.DEFAULT_REMOTE,
+                    help=f"frida-server host:port (default: {fc.DEFAULT_REMOTE}; "
+                         f"override via $OPENMARE_FRIDA_REMOTE). Use "
+                         f"cutestation.soy:27042 from WSL2 — Hyper-V firewall "
+                         f"blocks 127.0.0.1.")
     args = ap.parse_args(argv)
 
     run_id = args.run_id or dt.datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -57,6 +62,7 @@ def main(argv: list[str] | None = None) -> int:
         max_frames=600,
         duration_ms=args.duration_ms,
         hide_window=not args.no_hide,
+        remote=args.remote,
     )
     print(f"[smoke] run_dir = {run_dir}")
     result = fc._run_capture_impl(cfg, run_dir)
