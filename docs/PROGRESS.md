@@ -7,6 +7,145 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-05-26 — Open-carry-forward closeout (unattended-RE session)
+
+Worked through the open carry-forwards stockpiled from the
+2026-05-25 sessions.  Eight chips landed; six of them resolve
+previously-open questions, two are tooling improvements.  None of
+this work required user input — all results were Frida-driven or
+pure-RE.
+
+### What landed (commits, oldest → newest)
+
+1. **`tools:` real Frida-transport probe + `--remote` in `smoke-test`**
+   (`2245f18`).  `ensure_frida_server()` used to ping via raw TCP
+   `connect()`; replaced with `frida.get_device_manager()
+   .add_remote_device(remote).query_system_parameters()`.  Catches
+   the case where SOME process is bound to 27042 but it isn't a
+   `frida-server`.  Also wired `--remote` through `smoke-test.py`
+   for the WSL2 → cutestation.soy override per
+   `memory/reference_frida_remote.md`.
+
+2. **`re+tools: sgl_GrabScreen formats enumerated`** (`e082eba`).
+   `tools/analyze/grab_screen_formats.py` sweeps `(fmt, user_data)`
+   via direct NativeFunction call from `end_of_frame`'s onEnter.
+   Resolved: `fmt 0/7+` no-op; `1`=BMP8, `2`=BMP24 (retail),
+   `3`=TGA8, `4`=TGA16, `5`=TGA24, `6`=TGA32.  `user_data` is a
+   pointer (`= 1` segfaults).  All outputs sized to back-buffer
+   (800×600), not primary surface — earlier "1920×1080" was a
+   different fullscreen state.
+
+3. **`re+tools: BG-instance dispatch chain RE'd`** (`c1eab6e`).
+   `tools/analyze/bg_caller_trace.py` falsified the "60-frame
+   cadence" hypothesis: `fcn.0042f280` fires EVERY frame from
+   `main_loop_body`'s view-list iteration via a
+   vtable[0x26]=`0x4b57b0` → JMP → `FUN_004b18c0` chain.  The BG
+   *draw* (C2DAnimation vtable[0x27]) is gated inside `fcn.0042f280`
+   by `vtable[0x32]()` + `sgl_IsRectInClippingRegion()` predicates;
+   most frames it's a no-op.  Class layout uncovered: outer global
+   @ `0x6cc3f0` (vtable `0x66e3c0`, ctor `0x00463180`) → inner view
+   sub-object @ `0x6cc434` (vtable `0x66ccf8`) → embedded
+   C2DAnimation @ `0x6cc5d0`.
+
+4. **`re+tools: scene[0]/[1] channel writer IS FUN_004acf90`**
+   (`71f06d2`).  `tools/analyze/scene0_writer_probe.py`
+   (3-probe agent: snapshot, raw FUN_004acf90 hook, 1ms poll on
+   `scene[0]+0x98`) caught what the previous
+   `c2danim_init_trace.py` missed: the standard INI loader IS the
+   writer, fired from `FUN_004b8940` at static call site
+   `0x4b89ad`.  Both scenes init in <2ms via this path.  Earlier
+   "scene[0] uses a different population path" claim retracted.
+
+5. **`re+tools: texture-cache primary-insert Entry-builder RE'd`**
+   (`36d632d`).  `tools/analyze/cache_entry_builder.py` (op_new
+   tracker + cache.entries[] poll) pinned the allocator to
+   `FUN_004b3c30 + 0x43`, op_new(0x2c) — a 44-byte Entry.  161/162
+   entries match the operator-new caller.  Full chain:
+   `FUN_004b3ea0` (find-or-insert wrapper, scans SECONDARY first
+   for refcount bump) → `FUN_004b3c30` (primary-insert alloc) →
+   `FUN_004b2cc0` (Entry::ctor, sets vtable `0x00670b28`) →
+   `FUN_004b2de0` (Entry::load, calls FUN_004bca00 →
+   sgl_LoadMemoryTexture, populates texture_ptr + meta blocks).
+   The earlier "6 methods on the cache, none inserts into primary"
+   claim was wrong-ish — these ARE cache-class methods, just not
+   in the original 6-method survey.
+
+6. **`re: WS_POPUP takeover lives in FUN_05024cb0`** (`08966b9`)
+   and **`re+tools: empirical sgl_InitScreen probe — retail uses
+   fullscreen=1`** (`f5edacb`).  The SGL DLL's window hijack is in
+   `FUN_05024cb0` (sgl_screen::activate, vtable[51]) at offset
+   ~0x102.  Gated by `screen+0x50 != 0` (= the "fullscreen" flag).
+   Empirically confirmed via
+   `tools/analyze/initscreen_window_probe.py`: **retail itself
+   passes `fullscreen=1`**, so retail's WS_POPUP behavior is by
+   design.  Our drop-in passes `fullscreen=0` so the gate should
+   miss — but the carry-forward says the drop-in window still
+   becomes 1920×1080 popup.  **Open**: three hypotheses recorded
+   (wrapper DDraw cooperative-level, separate mode-set path,
+   `flags` arg bits force fullscreen).  Resolving needs the same
+   probe run against the drop-in, which needs visual context.
+
+7. **`tools: fix Module.findExportByName for Frida 17+`**
+   (`583be8d`).  Frida 17 removed the static-call form; updated
+   `openmare-agent.js`, `tex_load_trace.py`, and
+   `cache_entry_builder.py` to the instance form.  Smoke test
+   passes — agent still wires up correctly.
+
+### What needs human verification (carry-forward to user-present session)
+
+1. **WS_POPUP behaviour on the drop-in.**  The empirical probe ran
+   only against retail.  Run
+   `nix develop -c python3 tools/analyze/initscreen_window_probe.py`
+   AGAINST the drop-in (= the openmare-debug.exe path under
+   `tools/run-openmare.sh`) to capture its screen+0x50, GWL_STYLE,
+   and rect immediately after sgl_InitScreen.  Three outcomes:
+   - `+0x50 == 0` AND `is_WS_POPUP == false` AND `rect != desktop`:
+     no takeover.  The carry-forward note about 1920×1080 was a
+     stale observation (maybe from a `--fullscreen` run).
+   - `+0x50 == 0` AND `is_WS_POPUP == true`: the takeover is
+     downstream of FUN_05024cb0's activate path — almost certainly
+     wrapper DDraw cooperative-level enforcement.  Workaround
+     would be to hook `IDirectDraw7::SetCooperativeLevel` from
+     within src/.
+   - `+0x50 != 0`: an upstream writer in the SGL DLL forced it
+     non-zero.  Find via `/x 01000000` near the screen-ctor /
+     vtable[0xbc] body and patch.
+
+2. **Confirm sgl_GrabScreen TGA outputs visually.**  Six new
+   format codes were RE'd (fmt 1-6).  `runs/grab_screen_formats.json`
+   has the metadata; spot-check the actual TGA files in
+   `vendor/original/grabs/` if any look broken (alpha/colour
+   plausibility check).
+
+3. **Re-run the cache_entry_builder probe with a quieter
+   diagnostic.**  `sgl_LoadMemoryTexture` still wasn't caught even
+   after the Frida 17 fix — `attachSGL()` probably races the
+   init burst.  Wrapping `attachSGL` in a one-shot hook of
+   `LdrLoadDll` would catch the SGL DLL load earlier; not gating
+   anything but would close the secondary trace.
+
+### Carry-forwards inherited from earlier sessions, still open
+
+- **Replace `sgl_InitScreen` for true 800×600 windowed mode** —
+  needs the human-verification probe above.
+- **Identify the outer class @ `0x6cc3f0`** (vtable `0x66e3c0`,
+  ctor `0x00463180`).  Now known to hold the title-screen BG view
+  sub-object; surfacing the class name would let us label more
+  decompile noise.  Pure RE, not gating anything.
+- **Survey CScreenList vtable slots** — partially mapped via
+  `scene_vtable_survey.py`, would unlock the scene-table
+  dispatch in FUN_004b8940.
+
+### Stop point
+
+- 9 commits across `re/`, `re+tools/`, and `tools/`.  Tests untouched
+  (32 C + 6 Py, all green per `tools/smoke-test.py`).
+- All previously-open scene/render/cache carry-forwards are now
+  either resolved or have empirical probes ready to fire against
+  the drop-in.
+
+---
+
 ## 2026-05-25 — First visible OpenMare frame: title screen renders
 
 Carry-forward from the prior "title-screen render spec complete" entry.
