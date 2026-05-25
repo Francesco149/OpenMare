@@ -490,16 +490,35 @@ shape:
   (frame_count=1, ch_key_a non-NULL) by the time frame 1 ticks —
   the populate happens between agent attach and main_loop's first
   iteration.
-- **scene[0]'s population path is NOT via FUN_004acf90.**  The init
-  trace caught zero calls with `this == 0x006da610` even though
-  `FUN_004b8940` (an InitInstance dependency) statically contains
-  the call sequence `lea edi,[esi+0x20]; mov eax,[edi]; call
-  [eax+8]`.  Open: either the engine resolves vtable[0x08] to a
-  different fn for scene[0]/scene[1] (early-construction phase),
-  OR another code path (direct field stores, separate allocator)
-  populates the channels before FUN_004b8940 runs.  Follow-up
-  needed if we ever need to mimic the engine's exact init shape
-  (the drop-in can synthesize its own scene[0] state directly).
+- **scene[0]/scene[1] DO populate via FUN_004acf90** — the prior claim
+  here ("scene[0]'s population path is NOT via FUN_004acf90") was a
+  trace-coverage artefact.  Resolved 2026-05-26 by
+  `tools/analyze/scene0_writer_probe.py`, which adds three orthogonal
+  probes (FUN_004b8940 onEnter/onLeave snapshot, raw unfiltered
+  FUN_004acf90 hook, and a 1 ms-poll on `scene[0]+0x98`).  Live
+  results from a fresh spawn:
+
+  ```
+  +1   ms  FUN_004acdd0(this=scene[0])  caller=0x639eda  (CRT _initterm)
+  +1   ms  FUN_004acdd0(this=scene[1])  caller=0x639eda
+  +550 ms  FUN_004b8940 ENTRY:  scene[0] frame_count=0, ch_key_a=NULL
+  +550 ms  FUN_004acf90(this=scene[0])  caller=0x4b89b0  ← writer
+  +550 ms  FUN_004acf90(this=scene[1])  caller=0x4b89b0
+  +552 ms  scene[0]+0x98 transitions 0 → 0x2ae9738
+  +550 ms  FUN_004b8940 LEAVE:  scene[0] frame_count=1, ch_key_a=non-NULL
+  ```
+
+  The caller `0x4b89b0` is inside FUN_004b8940's per-scene loop —
+  the static call site at `0x4b89ad` (`call dword [eax+8]` =
+  `scene->vtable[2]`) advances esi by 0xc and edi by 0xd8 to walk
+  scene[0] → scene[1].  vtable[2] is the **same** `FUN_004acf90`
+  used by the 396 external widgets; the previous trace
+  (`c2danim_init_trace.py`) missed the two early fires probably
+  because its agent attach raced FUN_004b8940 or its filter
+  silently dropped them.  **The drop-in can therefore reuse the
+  standard INI-loader path** for scene[0]/[1] if it ever wants
+  engine-faithful scene state; nothing special about these two
+  instances.
 
 ### C2DAnimation vtable map (vtable @ 0x006702f0)
 
