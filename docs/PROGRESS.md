@@ -7,6 +7,120 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-05-25 — +0x8 view-list mapped: 1 view, Render = `ret 4`
+
+Carry-forward from the previous "asset manifest resolved" entry.  Open
+scene-graph question: where does the title-screen-specific view get
+added to the `+0x8` linked list, and what does it render?  The 5
+pre-loaded cache assets that the C2DAnimation path never queries
+(buttons atlas, globe atlas, colormap, edit cursor, 8-frame menu art)
+all seemed like they should render through this list.
+
+### What was answered
+
+- The `+0x8` list has **exactly one view** at frame 1 onward; the
+  head is also the `+0xc` doc pointer (= same heap-allocated
+  3-pointer container).  Engine collapses "doc" and "view list head"
+  into the same struct.
+- That view is a **static `.data` object at `0x006cc434`** (vtable
+  `0x0066ccf8`).  Different class from C2DAnimation.
+- Its `vtable[0x4c]` (Render) is a **3-byte `ret 4` no-op**.  Update
+  + post-render are real iterators over per-frame channels at
+  `this[+0x94..+0xc0]` (very similar shape to C2DAnimation's
+  channel arrays).
+- Broad cache-lookup trace (`FUN_004b3dd0`, 200 frames) confirms:
+  the view never queries the cache per-frame.  Other cache
+  consumers are one-shot init code (5 widget-bind calls @ `0x42ecc0`
+  ascending from key 12, plus mission + credits images), and the
+  scrollbar renderer at `0x460d10` querying key 16012
+  (`ScrollbalkenMitte.tga`) 10× in 200 frames.
+
+So the title-screen pixels come **entirely** from `scene[0]->
+vtable[0x27]` (C2DAnimation's per-frame draw, `FUN_004ad680`).  The
++0x8 view's role is non-visual (input tick / state machine), and the
+5 pre-loaded main-menu assets are stashed in MFC widget structs by
+init code, ready for the menu-transition that the title scene
+doesn't trigger.
+
+### How it was found
+
+1. **`tools/analyze/view_list_survey.py`** — hooks main_loop_body
+   onEnter, snapshots `CMainFrame[+0x8/+0x10/+0xc]` at frames
+   1/5/30/120/600, walks the linked list, reads each view's vtable
+   and selected slots (0x26/0x3d/0x3e/0x4b/0x4c/0x4d).  Single
+   stable result across all snapshots: 1 view, vtable `0x66ccf8`.
+2. **r2 disasm of the vtable slots**: `vtable[0x4c]` = literal
+   `ret 4`; other slots are real functions.  Vtable byte-search
+   surfaces the static .data view VA but no plain ctor path —
+   construction comes through one of the static-init helpers in
+   `0x42ecc0` (a long virtual-init chain on heap-allocated
+   neighbours).
+3. **`tools/analyze/cache_key_a_trace.py`** — hooks `FUN_004b3dd0`
+   (cache lookup, 263 callers, 121 against the singleton) with a
+   `this == 0x6da820` filter and a caller-VA capture from
+   `[esp]`.  Output ranks lookups by `(key, caller)`; non-trivial
+   hits go to scrollbar + Credits pre-bind paths, none to the
+   `+0x8` view's per-frame methods.
+
+### Files added
+
+- `tools/analyze/view_list_survey.py` (~270 lines) — list walker
+  with vtable-slot dumper; reusable for any "what's on this
+  per-frame view list and what class is each" question.
+- `tools/analyze/cache_key_a_trace.py` (~190 lines) — generic
+  cache-lookup tracer with caller-VA buckets.  Generalises to any
+  singleton-cache question via the `find_by_key_a` family of
+  lookups.
+
+### Files updated
+
+- `docs/findings/winmain-and-bootstrap.md` — replaced the open
+  "Where does the +0x8 view get added" question with the resolved
+  layout; new "Live state on the title screen" subsection records
+  the view's vtable + the cache-lookup steady-state.
+
+### Stop point — clean `/clear`
+
+- Last open scene-graph carry-forward (view-list inserter) is
+  closed: the inserter doesn't matter because the inserted view
+  renders nothing.
+- The title-screen architecture is now fully pinned: one
+  C2DAnimation scene with one BG + cursor channel each, dispatched
+  per-frame via `vtable[0x27]`.  Five extra cache entries are
+  pre-bound to widgets for the main-menu transition that we
+  haven't reached yet.
+- Tests untouched (32 C + 5 Py, all green).
+
+### Next session — likely picks (in order of payoff)
+
+1. **Hook FUN_004ad680 with --turbo** to capture the actual blit
+   sequence the engine emits per title frame, and replicate it in
+   a tiny `src/` test.  Combined with the asset map we have, this
+   lets us render the title screen via our own SGL calls with
+   real assets pulled from the cpr — first visible OpenMare output.
+2. **Trace asset loading INTO C2DAnimation per-frame channels**
+   (carry-forward, still open).  We know channels live at
+   `this[+0x98..+0xa4]` and reset helper FUN_004acea0 zeroes them.
+   Whatever writes them is the "load this scene's content" path.
+   This unblocks transitioning from title to main-menu.
+3. **Read the 0x42ecc0 init function end-to-end.**  It's a
+   ~1.5KB function that allocates and wires up multiple
+   MFC-shaped widgets pre-bound to cache entries 12, 14, 16014,
+   16030, 16031.  Decoding it gives us the MFC dialog/control
+   shape the engine uses, which we'll need for the main-menu
+   port regardless.
+
+Other carry-forwards (unchanged):
+
+- Identify the primary-insert Entry-builder for the cache
+  (curiosity only).
+- Fix `ensure_frida_server()` probe — swap `_tcp_open` for a real
+  Frida-transport ping.
+- Add `--remote` to `smoke-test.py`.
+- Enumerate `sgl_GrabScreen` format codes.
+
+---
+
 ## 2026-05-25 — Texture-cache asset manifest fully resolved
 
 Carry-forward from the previous session's stop point: cache subsystem

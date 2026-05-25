@@ -200,11 +200,66 @@ if (last_view != NULL) {
 }
 ```
 
-So the title-screen render driver is **a view inserted into this list**
-that implements `vtable[0x26] / vtable[0x4c] / vtable[0x3e]` — separate
-from the embedded scenes at `+0x20 / +0xf8` (those are rendered via the
-clipped-rect dispatch `scene_table[current_idx]->vtable[0x28](rect)`
-earlier in the body, lines 99–105).
+#### Live state on the title screen (2026-05-25, view_list_survey.py)
+
+The `+0x8` list has **exactly one view** at frame 1 onward; the head
+pointer is also the value of `+0xc` (the "doc pointer") — both fields
+of CMainFrame point at the same heap-allocated 3-pointer container
+that hosts both list-head storage AND the doc identity.  The
+container's `view` slot (= `node[+0x8]` = `*(doc+0x8)`) points to a
+**static .data view object at `0x006cc434`** (zero-initialised in
+the PE image; populated by an init function at runtime).
+
+The view's vtable is at `0x0066ccf8` and is **not C2DAnimation's**
+(`0x006702f0`).  Method semantics decoded by static disasm:
+
+| slot      | impl VA      | shape                                          |
+|-----------|--------------|------------------------------------------------|
+| `[0x26]` Update      | `0x004b57b0` | non-trivial; per-frame state tick |
+| `[0x3d]` pre-render  | `0x004b6e80` | iterates `this[+0xc0]` count over `this[+0x94]` array |
+| `[0x3e]` post-render | `0x004b7020` | same iteration shape as `[0x3d]` |
+| `[0x4b]` resize      | `0x0042f4f0` | non-trivial; bit-twiddles a static byte at 0x6dcbdb |
+| **`[0x4c]` Render**  | **`0x004b5a50`** | **`ret 4` — A NO-OP STUB** |
+| `[0x4d]` last-pass   | `0x004b5a60` | trampolines to view vtable[0x4e] = `[+0x138]` |
+
+The Render slot is a 3-byte stub.  **The view's per-frame contribution
+to the visible frame is zero** — all actual title-screen pixels come
+from the C2DAnimation pipeline (`scene_table[0]->vtable[0x27]` per
+`FUN_004ad680`).
+
+#### Steady-state cache queries (200 frames, cache_key_a_trace.py)
+
+To confirm: hooked `FUN_004b3dd0` (= the 263-caller find_by_key_a
+variant, 121 of which target the texture cache singleton).  Over 200
+title-screen frames:
+
+| key_a   | hits | caller     | filename / role                                |
+|---------|------|------------|------------------------------------------------|
+| 16012   |  10  | `0x460d10` | `images/ScrollbalkenMitte.tga` (scrollbar middle) |
+| 41101   |   4  | `0x43048a` | `missionen/fliegender_haendler.bmp` (one-shot) |
+| 41100   |   3  | `0x43048a` | `missionen/aufstieg.bmp` (one-shot)            |
+| 12, 14, 16014, 16030, 16031 | 1 each | `0x42edXX` | UI widget binding init at 0x42ecc0 |
+| 40003..40015 | 1 each | `0x40e739` | Credits bitmaps (one-shot resource pre-bind)  |
+
+Two observations:
+
+1. The `+0x8` view's per-frame methods do **not** query the cache.
+   Every cache lookup beyond the C2DAnimation BG+cursor pair traces
+   to a different call site — either one-shot init code or the
+   scrollbar renderer at `0x460d10`.
+2. The 5 pre-loaded title-related assets (`Hauptbttn_komplett.tga`,
+   `hmenu_colormap.bmp`, `p_hmenu01.bmp`, `Kugel_komplett.tga`,
+   `edit_cursor.tga`) are looked up exactly once at startup
+   (probably during MFC dialog/control init) and stashed in widget
+   structs — not re-queried per frame.  So they're prepared for the
+   main-menu transition but invisible on the actual title screen.
+
+So the title-screen render driver is **entirely the embedded
+C2DAnimation at +0x20 → vtable[0x27]**.  The `+0x8` view list does
+"something else" (probably UI input tick) but contributes no pixels
+to the title.  The full main-menu UI (buttons, globe, scrollbars)
+will become visible only once we transition to the next scene state
+— that path is still TBD.
 
 ### Doc view list (`(*this+0xc)+8`)
 
@@ -289,9 +344,14 @@ Resolved 2026-05-25:
   just `scene[0]` with no content loaded yet (post-`InitInstance`,
   pre-asset-load); the actual UI content gets driven into one of these
   via separate per-frame logic we haven't ported.
-- **Where is the title-screen-specific view added to the `+0x8` list?**
-  Still open.  Possibly outside `InitInstance`, in AfxWinMain
-  post-init or in the first main-loop iteration.
+- **~~Where is the title-screen-specific view added to the `+0x8` list?~~**
+  RESOLVED 2026-05-25.  The list has exactly one view, a static
+  `.data` object at `0x006cc434` (vtable `0x0066ccf8`), present from
+  frame 1.  CMainFrame's `+0x8` and `+0xc` both point at the same
+  heap-allocated 3-pointer container (the "doc" and the "list head"
+  collapse into one structure here).  The view's `vtable[0x4c]`
+  (Render) is a literal `ret 4` no-op — it contributes zero pixels.
+  See "View linked list" §"Live state on the title screen" below.
 
 See "CScreenList / C2DAnimation" below for the structural details.
 
