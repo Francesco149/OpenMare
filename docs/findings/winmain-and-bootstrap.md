@@ -1002,6 +1002,53 @@ manifest files).  Tracing that builder is no longer gating: with the
 filename map in hand the drop-in can populate its own cache shape
 however it likes.
 
+**Entry-builder resolved (2026-05-26):** the primary-insert allocator
+is `FUN_004b3c30` (formerly unrenamed in the decompile dump).  Found
+by `tools/analyze/cache_entry_builder.py`: hooks `FUN_0064f7b9`
+(operator new) plus a 1 ms poll on the cache's `entries[]` array.
+Cross-references every new entry pointer against recent
+operator-new returns — 161 of 162 entries match `op_new(0x2c)` from
+caller VA `0x004b3c73` (= inside FUN_004b3c30 at offset 0x43).
+
+```c
+// FUN_004b3c30  @ 0x004b3c30  (282 bytes) — texture-cache primary insert
+// __thiscall: ECX = cache@0x006da820, arg_20h = key_a, arg_24h = extra
+char insert_or_find(Cache *this, int key_a, ... extra) {
+    int  count = this[+0x10];                  // primary count
+    int *keys  = this[+0x08];                  // keys[]
+    for (int i = 0; i < count; i++) {
+        if (keys[i] == key_a) return refcount_bump_and_return(...);
+    }
+    Entry *e = (Entry *)op_new(0x2c);          // 44-byte Entry alloc
+    Entry_ctor_4b2cc0(e);                      // sets e->vtable = 0x00670b28,
+                                               // zeroes texture_ptr/sub_count/etc.
+    bool ok = Entry_load_4b2de0(e, key_a, ...); // populates texture_ptr +
+                                               // meta_array from arg
+    if (!ok) { /* error path */ }
+    insert_into_primary(this, e, key_a);       // appends to entries[]/keys[]
+    return ok;
+}
+```
+
+`Entry::ctor` (`FUN_004b2cc0`, 118 bytes) sets the well-known
+`0x00670b28` vtable.  `Entry::load` (`FUN_004b2de0`) is the function
+that calls `FUN_004bca00 → sgl_LoadMemoryTexture` and populates
+`texture_ptr` (+0x04) + the 16-byte meta blocks at +0x0c.
+
+The *outer* caller of FUN_004b3c30 is `FUN_004b3ea0` (839 bytes) — a
+"find-or-insert" wrapper that:
+1. Scans the SECONDARY buffer (+0x14/+0x18/+0x1c) first for the key.
+2. On hit, increments refcount and returns.
+3. On miss, falls through to call FUN_004b3c30 (primary insert).
+
+So the prior "6 methods on the cache, none inserts into primary"
+static-RE claim was wrong-ish: FUN_004b3c30 / FUN_004b3ea0 ARE
+methods of the cache class (they take `this` in ECX, scan
+`this[+0x08/+0x10/+0x14/...]`); they just weren't part of the
+6-method survey because that survey enumerated a different
+method-table.  Both are now mapped — the entire texture-cache
+insert path is closed.
+
 What we know that's load-bearing for the eventual port:
 1. The cache fills with 162 entries during a ~83ms window via 5
    batched bursts (= 5 INI/manifest files).  Each entry's texture is
