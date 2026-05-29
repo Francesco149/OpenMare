@@ -7,6 +7,66 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-05-29 — M1 ported + parity-diff machinery (autonomous session)
+
+Long autonomous session (user stepped away mid-way, asked to keep landing
+chips + leave carry-forward). Three threads:
+
+### 1. M1 main-menu interactivity — DONE, ported to `src/` (`a503c48`)
+
+Hover gold overlay + colormap hit-test + Exit→quit, all in `src/menu.c` +
+`src/cpr.c` (archiver.dll `cpr_*` binding for CPU asset reads). Verified
+headless: colormap parse matches the raw BMP at every test point; gold
+keys magenta, fades, tracks the hovered item; Exit click quits. Key gotcha:
+the SGL texture color-key only applies with load `flags=7`, and the
+loader's own `+0x37`=1 blend honours it (forcing 3 = the cursor's index
+renders magenta opaque). See the commit + `findings/main-menu.md`.
+
+### 2. Parity-diff machinery — PLANNED + Phase 1 building
+
+User asked to mirror openrecet's call-graph + mem-intercept diff system
+(it accelerated openrecet's render-port convergence). Full design:
+**`docs/plans/parity-diff-machinery.md`** (5 phases, 10 chips). Landed so
+far:
+- **Port-side call tracer** (`src/call_trace.{c,h}`, `b3f61d4`):
+  `--call-trace <path>` + `CALL_TRACE_ENTER(0xVA)` probes. Annotated
+  `main_loop_body` (0x4b8a40) + `frame_limiter` (0x4bd180); add more as
+  functions get cleanly ported.
+- **Retail-side emitter** (`openmare-agent.js` + `frida_capture.py
+  --call-trace`/`--call-trace-vas-file`/`--call-trace-frames`): hooks every
+  VA in `tools/calltrace_vas.json`, streams `{va,ret_va,frame}` per frame.
+- **`tools/gen_calltrace_vas.py`**: default VA list = render/menu/input
+  band 0x4b0000–0x4c2000 (324 fns, cheap + Frida-safe to start; `--all`
+  for the full engine-proper set once bisected).
+- **`tools/analyze/call_trace_diff.py`** (overlap / retail-only=unported /
+  port-only=divergence, with `--align-on-first 0xVA` anchoring) +
+  **`call_trace_view.py`** (per-frame table + ported? hint).
+
+### 3. Frame-anchor non-determinism (user-flagged)
+
+Absolute frame counts aren't deterministic across runs. The diff tooling
+anchors via `--align-on-first 0xVA` (frame 0 = first fire of an anchor fn).
+Retail-side 1:1 frame pinning is deferred (nice-to-have; later scenarios
+are inherently non-deterministic anyway) — set-overlap over a post-anchor
+window is the fallback.
+
+### Carry-forward for next session (human verification deferred)
+
+- **VERIFY (needs you):** run a hidden+turbo replay and move your real
+  mouse — confirm it doesn't perturb the test (real-input suppression).
+  And eyeball the M1 port menu live (hover gold + Exit) — `build/openmare.exe`.
+- **Parity machinery next chips** (per the plan, in order): `bisect_call_
+  trace_vas.py` (vet the full Frida-safe VA set) → `mem_watch.py` (Phase 2)
+  → port `--sgl-trace` emitter + `render_diff.py` (Phase 3) → `--target
+  port` driving in the agent + `scenario-test.py` + seed scenarios (Phase 4).
+- **Port-driving gap:** the agent's input-force is gated on
+  `g_is_retail_target`; to drive the PORT (for scenarios/diff), arm it for
+  the port module too + source frame timing from the port (it reads
+  WM_MOUSEMOVE, so SendMessage works). Small agent change.
+- **M1 follow-up:** the non-Exit menu items are click-stubbed; their target
+  screens (Single Game / Load / Options / Credits) are the next port
+  milestones once the parity machinery is driving.
+
 ## 2026-05-29 — Mouse-input path RE'd + mouse-safe replay (hover & Exit verified)
 
 Picked up the user's constraint on the input-replay harness: **it must not

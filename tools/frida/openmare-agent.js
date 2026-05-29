@@ -215,6 +215,22 @@ let g_force_resolution_h   = 0;
 // entries with frame <= frameNo() each main-loop iteration, posting each
 // one into the engine's message queue via user32!PostMessageA against
 // g_game_main_hwnd. See installInputForceHook() for the timing rationale.
+// Call tracer (parity diff, docs/plans/parity-diff-machinery.md §Phase 1).
+// When enabled, Interceptor.attach onEnter on every Ghidra VA in
+// g_call_trace_vas and emit {va, ret_va, frame} batched per frame. ret_va is
+// module-relative (caller PC − module base). Pair with g_call_trace_frames
+// to bound output on hot functions. The VA set should be Frida-safe-vetted
+// (some functions destabilise the engine when hooked — see the planned
+// bisect tool); until then scope it to a subsystem band from the harness.
+let g_call_trace_enabled   = false;
+let g_call_trace_vas       = [];      // [int] Ghidra VAs to hook
+let g_call_trace_frames    = null;    // Set<int> or null (null = every frame)
+let g_call_trace_buffer    = [];
+let g_call_trace_hooked    = false;
+let g_call_trace_n_ok      = 0;
+let g_call_trace_n_fail    = 0;
+const CALL_TRACE_FLUSH_AT  = 50000;   // hard cap on buffered events per batch
+
 let g_input_force_active   = false;
 let g_input_force_sync     = true;  // SendMessageA (sync) by default; PostMessageA when false
 let g_input_trace          = [];
@@ -630,6 +646,9 @@ function installFrameCounterHook() {
             // the new value as our manual frame counter. This is the
             // scene-agnostic per-frame heartbeat for downstream events.
             try {
+                // Flush this frame's call-trace events under the frame number
+                // they were tagged with, BEFORE the counter advances.
+                if (g_call_trace_enabled) callTraceFlush(g_manual_frame_counter);
                 g_manual_frame_counter = rva(ADDR.var_frame_counter).readU32();
                 send({kind: 'frame_tick',
                       frame: g_manual_frame_counter,
@@ -1109,6 +1128,59 @@ function installScreenshotTriggerHook() {
     log('screenshot trigger hook installed @ ' +
         rva(ADDR.fn_end_of_frame) + ' for ' +
         g_screenshot_frames_remaining.length + ' frame(s)');
+}
+
+// ─── call tracer (parity diff) ─────────────────────────────────────────
+// Emit one event per invocation of each hooked engine VA, batched per frame.
+function callTraceShouldEmit() {
+    if (!g_call_trace_enabled) return false;
+    if (g_call_trace_frames === null) return true;
+    return g_call_trace_frames.has(g_manual_frame_counter);
+}
+
+function callTraceFlush(frameNumber) {
+    if (g_call_trace_buffer.length === 0) return;
+    const events = g_call_trace_buffer;
+    g_call_trace_buffer = [];
+    send({kind: 'call_trace_batch', frame: frameNumber,
+          count: events.length, events: events});
+}
+
+function installCallTraceHooks() {
+    if (g_call_trace_hooked) return;
+    if (!g_is_retail_target) {
+        log('call_trace: non-retail target, VAs are meaningless — skipped');
+        return;
+    }
+    const base = g_base;
+    for (let i = 0; i < g_call_trace_vas.length; i++) {
+        const va = g_call_trace_vas[i];
+        let addr;
+        try { addr = rva(va); } catch (e) { g_call_trace_n_fail++; continue; }
+        try {
+            Interceptor.attach(addr, {
+                onEnter: function () {
+                    if (!callTraceShouldEmit()) return;
+                    // ret_va module-relative; va stays the Ghidra VA so the
+                    // diff keys on it directly.
+                    let ret = 0;
+                    try { ret = this.returnAddress.sub(base).toUInt32(); }
+                    catch (_) { ret = 0; }
+                    g_call_trace_buffer.push(
+                        {va: va, ret_va: ret, frame: g_manual_frame_counter});
+                    if (g_call_trace_buffer.length >= CALL_TRACE_FLUSH_AT)
+                        callTraceFlush(g_manual_frame_counter);
+                },
+            });
+            g_call_trace_n_ok++;
+        } catch (e) {
+            g_call_trace_n_fail++;
+        }
+    }
+    g_call_trace_hooked = true;
+    log('call_trace: hooked ' + g_call_trace_n_ok + '/' +
+        g_call_trace_vas.length + ' VAs (' + g_call_trace_n_fail + ' failed), ' +
+        (g_call_trace_frames ? g_call_trace_frames.size + ' frame(s)' : 'every frame'));
 }
 
 // ─── input force replay (PostMessage of recorded WM_* events) ──────────
@@ -2650,6 +2722,12 @@ rpc.exports = {
                               ? true
                               : !!cfg.input_via_globals;
         g_suppress_real_input = !!cfg.suppress_real_input;
+        g_call_trace_enabled  = !!cfg.call_trace;
+        g_call_trace_vas      = (cfg.call_trace_vas || [])
+            .map(function (v) { return v | 0; });
+        g_call_trace_frames   = (cfg.call_trace_frames && cfg.call_trace_frames.length)
+            ? new Set(cfg.call_trace_frames.map(function (f) { return f | 0; }))
+            : null;
         g_screenshot_frames_remaining =
             (cfg.capture_frames || [])
                 .map(function (f) { return (f | 0) >>> 0; })
@@ -2693,6 +2771,8 @@ rpc.exports = {
               force_input: g_input_force_active,
               input_via_globals: g_input_via_globals,
               suppress_real_input: g_suppress_real_input,
+              call_trace: g_call_trace_enabled,
+              call_trace_vas: g_call_trace_vas.length,
               trace_entries: g_input_trace.length,
               screenshot_frames: g_screenshot_frames_remaining.length,
               force_resolution: cfg.force_resolution || null});
@@ -2795,6 +2875,10 @@ rpc.exports = {
             // RVA-based: retail target only.
             try { installInputForceHook(); }
             catch (e) { err('installInputForceHook', e.message); }
+        }
+        if (g_call_trace_enabled && g_is_retail_target) {
+            try { installCallTraceHooks(); }
+            catch (e) { err('installCallTraceHooks', e.message); }
         }
         if (g_suppress_real_input) {
             // Pump filter — module-agnostic (hooks user32 exports), so it

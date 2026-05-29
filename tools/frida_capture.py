@@ -343,6 +343,12 @@ class CaptureConfig:
     # hide_window and replaying). Injected clicks switch to SendMessage in
     # this mode so they bypass the filtered queue.
     suppress_real_input: bool | None = None
+    # Call tracer (parity diff). When call_trace is on, the agent hooks every
+    # Ghidra VA in call_trace_vas and writes per-frame {va,ret_va,frame} to
+    # call_trace.jsonl. call_trace_frames bounds emit to those frames.
+    call_trace:       bool = False
+    call_trace_vas:   list[int] = field(default_factory=list)
+    call_trace_frames: list[int] = field(default_factory=list)
     hide_window:      bool = False
     keep_window_style: bool = False
     turbo:            bool = False
@@ -386,6 +392,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
     sgl_jsonl    = run_dir / "sgl_trace.jsonl"
     d3d9_jsonl   = run_dir / "d3d9_trace.jsonl"
     ddraw_jsonl  = run_dir / "ddraw_trace.jsonl"
+    calltrace_jsonl = run_dir / "call_trace.jsonl"
     agent_log    = run_dir / "agent.log"
 
     f_audio = audio_jsonl.open("w", buffering=1)
@@ -394,6 +401,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
     f_sgl   = sgl_jsonl  .open("w", buffering=1)
     f_d3d9  = d3d9_jsonl .open("w", buffering=1)
     f_ddraw = ddraw_jsonl.open("w", buffering=1)
+    f_ct    = calltrace_jsonl.open("w", buffering=1)
     f_log   = agent_log  .open("w", buffering=1)
 
     captured: list[int] = []
@@ -592,6 +600,12 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
                         f"{engine_shutdown_frame} (WM_QUIT seen)\n")
             done.set()
             return
+        if kind == "call_trace_batch":
+            for ev in p.get("events", []):
+                f_ct.write(json.dumps(
+                    {"va": ev.get("va"), "ret_va": ev.get("ret_va"),
+                     "frame": ev.get("frame")}) + "\n")
+            return
         if kind == "sgl_trace_ready":
             # EXE-thunk-side install: `installed` is the number of
             # Interceptor.attach calls landed on `jmp [slot]` thunks in
@@ -783,6 +797,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
         f_log.write(msg)
         f_log.close(); f_audio.close(); f_trace.close()
         f_input.close(); f_sgl.close(); f_d3d9.close(); f_ddraw.close()
+        f_ct.close()
         raise SystemExit(msg) from e
 
     win_exe = wslpath_w(cfg.exe)
@@ -879,6 +894,9 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
                 bool(cfg.suppress_real_input)
                 if cfg.suppress_real_input is not None
                 else (cfg.hide_window and cfg.force_input)),
+            "call_trace":        bool(cfg.call_trace),
+            "call_trace_vas":    list(cfg.call_trace_vas),
+            "call_trace_frames": list(cfg.call_trace_frames),
             "hide_window":       bool(cfg.hide_window),
             "keep_window_style": bool(cfg.keep_window_style),
             "turbo":             bool(cfg.turbo),
@@ -960,7 +978,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
     captured.extend(swept)
 
     f_audio.close(); f_trace.close(); f_input.close()
-    f_sgl.close();   f_d3d9.close(); f_ddraw.close(); f_log.close()
+    f_sgl.close();   f_d3d9.close(); f_ddraw.close(); f_ct.close(); f_log.close()
 
     return CaptureResult(
         exit_code=exit_code,
@@ -1115,6 +1133,21 @@ def main(argv: list[str] | None = None) -> int:
                          "sparse press+mouse-at-press trace for replay)")
     ap.add_argument("--force-resolution", default=None, metavar="WxH",
                     help="(stub) pin back-buffer size")
+    ap.add_argument("--call-trace", action="store_true",
+                    help="parity-diff call tracer: Interceptor.attach onEnter "
+                         "on every Ghidra VA in the VA list (--call-trace-vas-"
+                         "file, default tools/calltrace_vas.json) and stream "
+                         "per-frame {va,ret_va,frame} into call_trace.jsonl. "
+                         "Pair with --call-trace-frames to bound volume. "
+                         "Diff vs the port's --call-trace via "
+                         "tools/analyze/call_trace_diff.py.")
+    ap.add_argument("--call-trace-vas-file", type=Path, default=None,
+                    metavar="FILE", help="JSON list of Ghidra VAs to hook for "
+                         "--call-trace (a bare [..] list or {\"vas\":[..]}). "
+                         "Default: tools/calltrace_vas.json.")
+    ap.add_argument("--call-trace-frames", default="", metavar="i,j,k",
+                    help="comma-separated engine frames to emit call-trace for "
+                         "(default: every frame — saturates fast on hot fns).")
     ap.add_argument("--sgl-trace", action="store_true",
                     help="trace every sgl_* DLL call once the engine has "
                          "populated the slot table via FUN_004bad00. Events "
@@ -1174,6 +1207,20 @@ def main(argv: list[str] | None = None) -> int:
     capture_frames = ([int(x) for x in args.capture_frames.split(",") if x]
                       if args.capture_frames else [])
 
+    call_trace_vas: list[int] = []
+    call_trace_frames: list[int] = []
+    if args.call_trace:
+        ct_path = args.call_trace_vas_file or (ROOT / "tools" / "calltrace_vas.json")
+        if not ct_path.exists():
+            ap.error(f"--call-trace: VA list not found at {ct_path}; generate "
+                     f"it with tools/gen_calltrace_vas.py or pass "
+                     f"--call-trace-vas-file")
+        raw = json.loads(ct_path.read_text())
+        vas = raw["vas"] if isinstance(raw, dict) and "vas" in raw else raw
+        call_trace_vas = [int(v) for v in vas]
+        call_trace_frames = [int(x) for x in args.call_trace_frames.split(",")
+                             if x.strip()]
+
     cfg = CaptureConfig(
         capture_frames=capture_frames,
         max_frames=args.max_frames,
@@ -1186,6 +1233,9 @@ def main(argv: list[str] | None = None) -> int:
         force_input_async=args.force_input_async,
         input_via_globals=args.input_via_globals,
         suppress_real_input=args.suppress_real_input,
+        call_trace=args.call_trace,
+        call_trace_vas=call_trace_vas,
+        call_trace_frames=call_trace_frames,
         hide_window=args.hide_window,
         keep_window_style=args.keep_window_style,
         turbo=args.turbo, turbo_step_ms=args.turbo_step_ms,
