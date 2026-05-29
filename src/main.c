@@ -405,24 +405,57 @@ static int sgl_attach_window(void)
         g_render_target = NULL;
         return 0;
     }
+
+    /* M0b diagnostic (PROGRESS 2026-05-29): sgl_InitScreen returns the
+     * Screen object pointer (as int).  Dump the fields that decide the
+     * WS_POPUP-takeover hypothesis — screen+0x50 (the "fullscreen" flag
+     * the activate gate reads, FUN_05024cb0), +0x58/+0x5c (back-buffer
+     * dims), +0x60 (bpp) — plus the OS window's style + rect right after
+     * the call.  The user reports a borderless desktop-sized window with
+     * the 800x600 BG in the top-left; this pins which field drives it.
+     * Frida's spawn-time hook (initscreen_window_probe.py) wouldn't fire
+     * on the drop-in, so we read it from inside instead. */
+    {
+        unsigned char *screen = (unsigned char *)(uintptr_t)(unsigned)rc;
+        unsigned f50 = *(unsigned *)(screen + 0x50);
+        unsigned f58 = *(unsigned *)(screen + 0x58);
+        unsigned f5c = *(unsigned *)(screen + 0x5c);
+        unsigned f60 = *(unsigned *)(screen + 0x60);
+        LONG style = GetWindowLongA(g_hwnd, GWL_STYLE);
+        LONG exst  = GetWindowLongA(g_hwnd, GWL_EXSTYLE);
+        RECT wr = {0};
+        GetWindowRect(g_hwnd, &wr);
+        log_line("M0b probe: screen=%p +0x50(full)=%#x +0x58(w)=%u "
+                 "+0x5c(h)=%u +0x60(bpp)=%u", screen, f50, f58, f5c, f60);
+        log_line("M0b probe: GWL_STYLE=%#010lx (WS_POPUP=%d WS_CAPTION=%d) "
+                 "GWL_EXSTYLE=%#010lx rect=(%ld,%ld)-(%ld,%ld) =%ldx%ld",
+                 (unsigned long)style,
+                 (style & (LONG)0x80000000) != 0,
+                 (style & 0x00C00000) == 0x00C00000,
+                 (unsigned long)exst,
+                 wr.left, wr.top, wr.right, wr.bottom,
+                 wr.right - wr.left, wr.bottom - wr.top);
+    }
     ((sgl_SetScreenDimensions_fn)sgl_SetScreenDimensions)(
         0, 0, DEFAULT_WIDTH, DEFAULT_HEIGHT, 1.0f, 1000.0f);
     log_line("sgl_attach_window ok — rt=%p, %dx%d",
              g_render_target, wh[0], wh[1]);
 
-    /* sgl_InitScreen unconditionally turns our 800x600 caption window
-     * into a WS_POPUP borderless window sized to the desktop (the
-     * SGL DLL ignores the size we passed in `wh` for the OS window —
-     * `wh` only configures the SGL back buffer).  In windowed mode
-     * we want a real 800x600 caption window for 1:1 pixel ratio, so
-     * we explicitly restore both style + size after the SGL DLL has
-     * had its turn.  Drawing still goes through the SGL DLL's
-     * back buffer + Blt_RC composite; cropping the visible window
-     * to 800x600 means only the top-left portion of the back buffer
-     * is presented, which matches what our DrawBitmapRect calls draw.
-     *
-     * Matches retail's FUN_004bccc0 windowed branch (decompile lines
-     * 96430-96446) — system-metric inset arithmetic + SetWindowPos. */
+    /* M0b — true 800x600 windowed mode is NOT achievable here by us
+     * restyling/resizing the window after sgl_InitScreen.  The window is
+     * owned by the GOG ddraw.dll wrapper, which during its DirectDraw
+     * setup forces the game window to a borderless WS_POPUP at the full
+     * desktop size and PINS it (a post-hoc SetWindowLong/SetWindowPos
+     * from us returns success but is reverted — the wrapper's window
+     * subclass + D3D9 device hold the geometry).  Full RE in
+     * docs/findings/gog-ddraw-wrapper.md: the takeover is gated on
+     * GetClassNameA(hwnd) != "VideoRenderer" (a DirectShow special-case),
+     * so the game window always gets borderless'd; the dxcfg.ini
+     * display/presentation keys are read but don't decorate the game
+     * window in this wrapper build.  The proven route to a real window is
+     * to intercept the wrapper's own SetWindowLongA/SetWindowPos calls
+     * (and size the swapchain to 800x600) — a hook, not a post-hoc fixup.
+     * Tracked as a milestone-0b decision; not wired in yet. */
     return 1;
 }
 

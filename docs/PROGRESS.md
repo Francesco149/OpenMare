@@ -7,7 +7,65 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
-## 2026-05-29 — Opus 4.8 audit: infrastructure + wide subsystem survey
+## 2026-05-29 — M0b root cause nailed: the GOG ddraw.dll wrapper owns the window
+
+Picked M0b (true 800×600 windowed) since it was the milestone explicitly
+blocked on a **user-present visual session**, and the user was present.
+Ran the empirical investigation end-to-end with live confirmation.
+
+### What we proved (durable — see `findings/gog-ddraw-wrapper.md`)
+
+- **The window takeover is the GOG `ddraw.dll` wrapper, NOT the SGL DLL.**
+  A user32 backtrace tracer (`tools/analyze/window_takeover_trace.py`)
+  caught, during `sgl_InitScreen`, three calls from `DDRAW.dll`:
+  `SetWindowLongA(GWL_STYLE, WS_POPUP)` + `SetWindowLongA(GWL_EXSTYLE,0)`
+  + `SetWindowPos(0,0,1920,1080)` — turning our 800×600 caption window
+  into a borderless desktop popup. The SGL's windowed path is provably
+  benign (coop level `DDSCL_NORMAL`; `activate` takeover gated on
+  `screen+0x50` which reads 0; its window subclass `FUN_05024850` merely
+  resizes the back buffer on `WM_SIZE`). Back buffer is correctly 800×600.
+- **The gate is the window CLASS NAME.** Decompiling the wrapper
+  (`tools/ghidra-headless-ddraw.sh` → `docs/decompiled-ddraw/`,
+  imagebase `0x18000000`): `FUN_1801c870` and the fn at `0x1801ec00` do
+  `GetClassNameA(hwnd)` → `strcmp "VideoRenderer"`; **match** →
+  reposition only, **else (the game window)** → the WS_POPUP +
+  desktop-size takeover. `"VideoRenderer"` is the DirectShow video-window
+  class (intro-movie special-casing), so the game window always gets
+  borderless'd.
+- **`dxcfg.ini` is read but can't decorate the game window (this build).**
+  Wrapper reads `[dxcfg]` from the game-dir file via
+  `GetPrivateProfileStringW`; valid value tokens are `desktop/windowed/
+  fullscreen/application` (no resolution strings — `display=800x600` is
+  rejected). With CRLF preserved (bare-LF edits silently mis-parse), the
+  wrapper *does* read `display=windowed`/`presentation=windowed`, **but
+  the window stays borderless**.
+- **Working override (Frida-proven, user-confirmed windowed):** rewrite
+  the wrapper's own `SetWindowLongA`(→`WS_CAPTION`)/`SetWindowPos`(→800×600)
+  calls. Window becomes a real caption window — **but the BG renders
+  scaled-down** because the D3D9 swapchain is still desktop-sized
+  (`display=desktop`). A 1:1 windowed result also needs the swapchain at
+  800×600. (Method noted in the findings doc + memory so it isn't lost.)
+
+### Reusable harness fix
+
+Frida `device.spawn` of a **console-subsystem mingw exe** hangs at CRT
+init unless `stdio='pipe'` is passed (GUI retail doesn't need it) — this
+was why both window probes saw "n=0". Fixed in
+`initscreen_window_probe.py` + `window_takeover_trace.py`; both also stage
+the drop-in next to the assets so the SGL DLL resolves under the env-less
+spawn.
+
+### Stop point / open decision
+
+M0b is now **understood, not yet solved**. Achieving true windowed is a
+design choice (logged for the user): (a) hook the wrapper's window calls
+*and* force its swapchain to 800×600; (b) accept borderless-desktop for
+now; (c) eventually own the renderer path. Cursor also shows an alpha-flip
+(black box, transparent middle) — separate pre-existing blend-mode quirk,
+parked. Committing: findings doc + decompile tooling + tracer + the
+in-engine M0b probe in `src/main.c` (dead post-hoc restore removed).
+
+
 
 First session under Opus 4.8 (superseding 4.7). Goal from the user: audit
 the project and set it up for an efficient run at the **full faithful port**,

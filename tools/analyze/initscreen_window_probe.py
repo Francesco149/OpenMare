@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import subprocess
 import sys
 import threading
@@ -238,13 +239,25 @@ def main(argv: list[str] | None = None) -> int:
         device = dm.get_device(args.remote)
 
     if args.drop_in:
-        target_exe = DROPIN_EXE
+        # The drop-in lives in build/, away from the SGL DLL + CPR assets.
+        # Under frida device.spawn() the nix-develop env (OPENMARE_GAME_DIR)
+        # is NOT propagated, so the drop-in's init_game_dir() can't anchor
+        # the DLL search dir and LoadLibraryA("ddraw_dll.dll") misses —
+        # window-only mode, sgl_InitScreen never fires (n=0).  Fix: stage a
+        # copy of the freshly-built exe INTO the asset dir (= the real game
+        # dir; vendor/original is a symlink to it), so its own exe-directory
+        # resolves ddraw_Dll.dll via the standard search, exactly like a
+        # production drop-in sitting next to retail's DLLs.
+        staged = ASSET_CWD / "openmare-probe.exe"
+        shutil.copy2(DROPIN_EXE, staged)
+        target_exe = staged
         # Drop-in CLI: --hide-window keeps the window state observable (style
         # mutations happen regardless of ShowWindow); --frames 10 keeps the
         # run short; --allow-multi sidesteps the singleton mutex in case
         # another openmare is alive.
         target_args = ["--hide-window", "--frames", "10", "--allow-multi"]
-        print(f"[mode] drop-in: {target_exe}", file=sys.stderr)
+        print(f"[mode] drop-in: {target_exe} (staged from {DROPIN_EXE})",
+              file=sys.stderr)
     else:
         target_exe = RETAIL_EXE
         target_args = ["/nointro"]

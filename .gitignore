@@ -4,6 +4,7 @@
 vendor/
 docs/decompiled/
 docs/decompiled-sgl/
+docs/decompiled-ddraw/
 docs/findings/**/golden/
 tests/golden/**/*.png
 tests/golden/**/*.jpg

@@ -27,6 +27,7 @@ loaded at 0x05000000). Docs note which binary they cover.
 |-----|--------|
 | [sgl-renderer.md](sgl-renderer.md) | SGL renderer + per-frame render path; the ported `sgl_*` surface; texture blend-mode byte `+0x37`; first-frame validation |
 | [ddraw-dll.md](ddraw-dll.md) | `ddraw_Dll.dll` internals — surface/back-buffer/screen object layout, the D3D9-wrapper-behind-fake-DDraw shape |
+| [gog-ddraw-wrapper.md](gog-ddraw-wrapper.md) | The **GOG** `ddraw.dll` DDraw→D3D9 wrapper (`dxcfg.exe`/`dxcfg.ini`) — window-takeover root cause (M0b), the `class=="VideoRenderer"` gate, dxcfg config behavior, the working windowed-override hook; reusable for future GOG ports |
 
 ## File formats & assets
 

@@ -17,7 +17,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - touched: **22** (0.5% of engine-proper) — tested 3, ported 19
 - code bytes touched: **0.5%** (8,915 / 1,767,587 B of engine-proper)
 - unported: **9160**
-- orphan refs in src/ not in this table: 29 (28 are SGL-DLL `0x05*`, 1 other)
+- orphan refs in src/ not in this table: 30 (29 are SGL-DLL `0x05*`, 1 other)
 
 ## tested (3) — ported + host unit suite
 
@@ -51,11 +51,11 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4c1230 | FUN_004c1230 | 846 | main.c |
 | 0x64be10 | FUN_0064be10 | 24 | main.c |
 
-## SGL-DLL refs (28) — RE'd in `ddraw_Dll.dll`, not in this table
+## SGL-DLL refs (29) — RE'd in `ddraw_Dll.dll`, not in this table
 
 These `0x05xxxxxx` VAs are referenced from src/ but belong to the
 separate SGL renderer DLL (Ghidra project `openmare-sgl`). Listed
 here so they read as progress, not as dangling references.
 
-`0x5001a90 0x500e7e0 0x500fcf0 0x5012e60 0x5012ff0 0x5013500 0x5013800 0x5014740 0x5015440 0x5016630 0x5016770 0x50167c0 0x501bf30 0x501bf60 0x501c2a0 0x501d5b0 0x501d9d0 0x501d9f0 0x501dbf0 0x501de60 0x5021360 0x5024630 0x50246f0 0x50419f6 0x5050ad0 0x5050d70 0x50512b8 0x50921fb`
+`0x5001a90 0x500e7e0 0x500fcf0 0x5012e60 0x5012ff0 0x5013500 0x5013800 0x5014740 0x5015440 0x5016630 0x5016770 0x50167c0 0x501bf30 0x501bf60 0x501c2a0 0x501d5b0 0x501d9d0 0x501d9f0 0x501dbf0 0x501de60 0x5021360 0x5024630 0x50246f0 0x5024cb0 0x50419f6 0x5050ad0 0x5050d70 0x50512b8 0x50921fb`
 
