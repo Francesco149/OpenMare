@@ -194,18 +194,39 @@ def ensure_frida_server(remote: str, exe_wsl_path: Path,
     return False
 
 
-def _snapshot_grabs(grabs_dir: Path) -> set[Path]:
-    """Snapshot the BMPs already in <gamedir>/grabs/ before a run starts.
-    Anything new after the run is ours."""
+def _snapshot_grabs(grabs_dir: Path) -> dict[Path, float]:
+    """Snapshot {path: mtime} of the BMPs already in <gamedir>/grabs/ before
+    a run starts. A file is "ours" after the run if its name is new OR its
+    mtime advanced — the engine resets its grab counter to Grab_0000 every
+    run and REUSES filenames, so a name-only diff silently misses any grab
+    whose name already existed (overwritten in place). Tracking mtime catches
+    those overwrites."""
     if not grabs_dir.exists():
-        return set()
-    return {p.resolve() for p in grabs_dir.iterdir() if p.is_file()}
+        return {}
+    snap: dict[Path, float] = {}
+    for p in grabs_dir.iterdir():
+        if p.is_file():
+            try:
+                snap[p.resolve()] = p.stat().st_mtime
+            except OSError:
+                pass
+    return snap
+
+
+def _grab_sort_key(p: Path):
+    """Order detected grabs by the engine's numeric filename suffix
+    (Grab_0000, Grab_0001, …) — the engine increments this once per grab, so
+    it matches capture/trigger order exactly. mtime order is unreliable: the
+    /mnt/c (9p/drvfs) mount's coarse mtime resolution can't separate grabs
+    written within the same second under --turbo. Falls back to the name."""
+    digits = "".join(c for c in p.stem if c.isdigit())
+    return (int(digits) if digits else 1 << 30, p.name)
 
 
 def _sweep_grabs(
     grabs_dir: Path,
     frames_dir: Path,
-    pre_snapshot: set[Path],
+    pre_snapshot: dict[Path, float],
     triggers: list[dict[str, int]],
     f_log,
 ) -> list[int]:
@@ -214,20 +235,33 @@ def _sweep_grabs(
     with `triggers` in mtime order. Returns the list of requested_frame
     values for which a BMP was successfully matched.
 
-    Pairing rule: the agent fires triggers synchronously on the engine's
-    main thread inside fn_end_of_frame; the engine writes the BMP before
-    returning from the same call. So mtime order matches trigger order
-    1:1 as long as no other writer (manual F12 in-game) raced us. If the
-    counts don't match we still rename what we can and warn.
+    Pairing rule: the engine names grabs Grab_NNNN with a counter bumped once
+    per grab, so sorting the detected files by that numeric suffix
+    (_grab_sort_key) reproduces capture/trigger order exactly — matching the
+    agent's in-order trigger fires 1:1. (We don't pair by mtime: see
+    _grab_sort_key.) If the counts don't match we still rename what we can
+    and warn.
     """
     if not grabs_dir.exists():
         if triggers:
             f_log.write(f"[grabs] expected {len(triggers)} BMPs but "
                         f"{grabs_dir} does not exist; engine never wrote\n")
         return []
-    post_paths = {p.resolve() for p in grabs_dir.iterdir() if p.is_file()}
-    new_paths = sorted(post_paths - pre_snapshot,
-                       key=lambda p: p.stat().st_mtime)
+    # "New" = a name we hadn't seen, OR a name whose mtime advanced (the
+    # engine overwrote a reused Grab_NNNN from a prior run).
+    new_paths = []
+    for p in grabs_dir.iterdir():
+        if not p.is_file():
+            continue
+        rp = p.resolve()
+        try:
+            mt = p.stat().st_mtime
+        except OSError:
+            continue
+        prev = pre_snapshot.get(rp)
+        if prev is None or mt > prev:
+            new_paths.append(rp)
+    new_paths.sort(key=_grab_sort_key)
     if not new_paths and not triggers:
         return []
 
