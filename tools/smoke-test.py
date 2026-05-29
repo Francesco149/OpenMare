@@ -76,7 +76,15 @@ def main(argv: list[str] | None = None) -> int:
         ("agent emitted ready",                "[ready]"        in log),
         ("agent installed hide_window hooks",  "hide_window hooks installed" in log),
         ("agent tracked CreateWindowEx",       "CreateWindowEx tracking installed" in log),
+        ("agent installed cursor-clip hook",   "cursor-clip release hook installed" in log),
     ]
+    # Root-cause / fix evidence: with release_cursor_clip on by default, any
+    # ClipCursor the wrapper issues is released to NULL and logged. This
+    # confirms both that the engine clips the host cursor AND that we caught
+    # it. Informational rather than a hard failure: a build/scene that never
+    # clips wouldn't have the bug to begin with.
+    if "[cursor-clip]" in log:
+        print("[smoke] cursor-clip releases observed (host-cursor confinement fixed)")
     if not args.no_hide:
         # With hide_window on, at least one owned HWND and at least one
         # forced hide should appear during init (engine creates + shows

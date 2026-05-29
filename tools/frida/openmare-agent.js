@@ -210,6 +210,37 @@ let g_silent_audio_enabled = false;
 let g_force_windowed       = false;
 let g_force_resolution_w   = 0;
 let g_force_resolution_h   = 0;
+// Cursor-clip release. The GOG wrapper ddraw.dll (and MFC) call
+// user32!ClipCursor(&rect) to confine the host OS cursor to the game
+// window's client area. Patrician 3 does this even when the window is
+// hidden/off-screen, so the host cursor gets trapped against an invisible
+// edge — the user can't move it past the (hidden) window's left edge until a
+// desktop switch makes Windows drop the clip. For the RE/test harness we
+// never want the engine confining the host cursor, so by default rewrite
+// every ClipCursor(non-NULL) → ClipCursor(NULL) (release). See
+// installCursorClipReleaseHook().
+let g_release_cursor_clip       = true;
+let g_cursor_clip_release_count = 0;
+// Window rect override. When set ({w,h,x,y}, client size + screen position),
+// the wrapper's borderless desktop-size takeover SetWindowPos is rewritten to
+// an outer rect that yields a w×h CLIENT at (x,y), and the style is forced to
+// a caption window (same path as keep_window_style). Gives a reliable,
+// movable, sized titled window. Implies the force_windowed D3D9 hooks (the
+// Windowed flip) regardless of g_force_windowed.
+//
+// Content note: this does NOT make the render 1:1. The GOG wrapper always
+// draws its scene at the desktop's fullscreen 4:3 geometry (computed
+// internally — not from any interceptable GetSystemMetrics / GetDeviceCaps /
+// GetAdapterDisplayMode / GetClientRect, all verified non-firing), then D3D9
+// windowed Present scales that to the client. So content fills the window
+// undistorted only when w×h matches the desktop ASPECT (e.g. 1280×720 on a
+// 16:9 desktop); a 4:3 800×600 window squishes it. For pixel-exact scene
+// inspection use the engine's headless BMP grabs (--capture-frames), which
+// are the pre-wrapper 800×600 surface and always correct. Forcing a small
+// back-buffer to "fix" this just crops the quad (left gutter + zoom) — see
+// findings/gog-ddraw-wrapper.md.
+let g_window_rect          = null;  // {w,h,x,y} or null = no override
+let g_adjust_window_rect   = null;  // NativeFunction(user32!AdjustWindowRect), lazy
 // Input replay. g_input_trace is a sorted (by frame) array of
 // {frame, msg, wparam, lparam, msg_name?} records. The replay hook drains
 // entries with frame <= frameNo() each main-loop iteration, posting each
@@ -281,6 +312,51 @@ function vtableSlot(thisPtr, idx) {
 }
 
 function frameNo() { return g_manual_frame_counter; }
+
+// Best-effort "which module issued this call" tag, for root-cause logging.
+// Walks the first few accurate-backtrace frames and returns the first
+// owning module name (e.g. "ddraw.dll", "mfc42.dll"). '?' if undeterminable.
+function callerModuleTag(ctx) {
+    try {
+        const bt = Thread.backtrace(ctx, Backtracer.ACCURATE).slice(0, 5);
+        for (let i = 0; i < bt.length; i++) {
+            const m = Process.findModuleByAddress(bt[i]);
+            if (m) return m.name;
+        }
+    } catch (e) {}
+    return '?';
+}
+
+// Compute the OUTER window size (cx, cy for SetWindowPos) that yields a
+// clientW×clientH client area for a standard caption window. Uses
+// user32!AdjustWindowRect so the caption/frame insets are exact for the
+// running theme instead of the hard-coded 806×629 fudge in force_windowed.py.
+// Falls back to a +6/+29 inset if AdjustWindowRect can't be bound.
+function adjustedOuterSize(clientW, clientH) {
+    try {
+        if (!g_adjust_window_rect) {
+            const u32 = Process.findModuleByName('user32.dll');
+            const fn = u32 && u32.findExportByName('AdjustWindowRect');
+            if (fn) {
+                g_adjust_window_rect = new NativeFunction(
+                    fn, 'int', ['pointer', 'uint32', 'int'], 'stdcall');
+            }
+        }
+        if (g_adjust_window_rect) {
+            const rect = Memory.alloc(16);
+            rect.add(0).writeS32(0);
+            rect.add(4).writeS32(0);
+            rect.add(8).writeS32(clientW);
+            rect.add(12).writeS32(clientH);
+            // WS_CAPTION|WS_SYSMENU|WS_VISIBLE, no menu.
+            g_adjust_window_rect(rect, 0x10c80000, 0);
+            const cw = rect.add(8).readS32() - rect.add(0).readS32();
+            const ch = rect.add(12).readS32() - rect.add(4).readS32();
+            if (cw > 0 && ch > 0) return {cw: cw, ch: ch};
+        }
+    } catch (e) {}
+    return {cw: clientW + 6, ch: clientH + 29};
+}
 
 // ─── window-hide multi-API hooks ────────────────────────────────────────
 // SW_HIDE = 0, SW_SHOW = 5 (WinUser.h, fixed since 9x).
@@ -455,7 +531,25 @@ function installWindowHideHooks() {
                     flags = (flags & ~SWP_SHOWWINDOW) | SWP_HIDEWINDOW;
                     changed = true;
                 }
-                if (g_keep_window_style) {
+                if (g_window_rect) {
+                    // Rewrite the wrapper's borderless desktop-size takeover
+                    // (heuristic: a big cx/cy, same gate as force_windowed.py)
+                    // to an outer rect that yields our w×h client at (x,y).
+                    // Smaller SetWindowPos calls (the engine's own little
+                    // repositions) pass through untouched.
+                    const cx = args[4].toInt32();
+                    const cy = args[5].toInt32();
+                    if (cx > 1000 || cy > 800) {
+                        const r = g_window_rect;
+                        const outer = adjustedOuterSize(r.w, r.h);
+                        args[2] = ptr(r.x);
+                        args[3] = ptr(r.y);
+                        args[4] = ptr(outer.cw);
+                        args[5] = ptr(outer.ch);
+                        flags = flags & ~(SWP_NOSIZE | SWP_NOMOVE | SWP_FRAMECHANGED);
+                        changed = true;
+                    }
+                } else if (g_keep_window_style) {
                     const want = SWP_NOSIZE | SWP_NOMOVE;
                     if ((flags & want) !== want || (flags & SWP_FRAMECHANGED)) {
                         flags = (flags | want) & ~SWP_FRAMECHANGED;
@@ -493,7 +587,7 @@ function installWindowHideHooks() {
                         newLong = newLong & ~WS_VISIBLE;
                         changed = true;
                     }
-                    if (g_keep_window_style) {
+                    if (g_keep_window_style || g_window_rect) {
                         let v = newLong;
                         v = (v | WS_CAPTION | WS_SYSMENU) >>> 0;
                         v = (v & ~WS_POPUP) >>> 0;
@@ -502,7 +596,7 @@ function installWindowHideHooks() {
                             changed = true;
                         }
                     }
-                } else if (nIndex === GWL_EXSTYLE && g_keep_window_style) {
+                } else if (nIndex === GWL_EXSTYLE && (g_keep_window_style || g_window_rect)) {
                     if ((newLong & WS_EX_TOPMOST) !== 0) {
                         newLong = (newLong & ~WS_EX_TOPMOST) >>> 0;
                         changed = true;
@@ -806,6 +900,42 @@ function installSilentAudioHooks() {
     log('silent_audio: ' + hooked + '/' + fns.length + ' Miles volume hooks installed');
 }
 
+// ─── cursor-clip release (fix host-cursor confinement) ─────────────────
+// See the g_release_cursor_clip note above. Always installed; early-outs
+// on the flag so it can be left resident like the hide hooks. Rewrites
+// every confining ClipCursor(&rect) to ClipCursor(NULL). We spawn the
+// process suspended and load the agent before device.resume(pid), so every
+// ClipCursor call the wrapper/MFC makes passes through this onEnter — there
+// is no pre-existing clip we could miss.
+function installCursorClipReleaseHook() {
+    const u32 = Process.findModuleByName('user32.dll');
+    if (!u32) { err('installCursorClipReleaseHook', 'user32.dll not loaded'); return; }
+    const fn = u32.findExportByName('ClipCursor');
+    if (!fn) { err('installCursorClipReleaseHook', 'ClipCursor not found'); return; }
+    Interceptor.attach(fn, {
+        onEnter: function (args) {
+            if (!g_release_cursor_clip) return;
+            const rect = args[0];
+            if (rect.isNull()) return;  // already a release — leave it
+            // Log the first few confining rects (root-cause evidence: which
+            // module clips to what), then go quiet to avoid flooding.
+            if (g_cursor_clip_release_count < 8) {
+                try {
+                    send({kind: 'cursor_clip_release',
+                          left:   rect.add(0).readS32(),
+                          top:    rect.add(4).readS32(),
+                          right:  rect.add(8).readS32(),
+                          bottom: rect.add(12).readS32(),
+                          caller: callerModuleTag(this.context)});
+                } catch (e) {}
+            }
+            args[0] = ptr(0);  // NULL → release confinement
+            g_cursor_clip_release_count++;
+        },
+    });
+    log('cursor-clip release hook installed (ClipCursor → NULL when enabled)');
+}
+
 // ─── force windowed (block desktop takeover) ───────────────────────────
 // Two-layer fix. The retail game install ships its own ddraw.dll (~1.5 MB)
 // that's actually a DirectDraw → D3D9 wrapper (verified: it imports
@@ -872,25 +1002,61 @@ function installForceWindowedHooks() {
     // Direct3DCreate9 might be in d3d9.dll already, or it might not load
     // until the wrapper ddraw.dll's first call. Try now; if not loaded,
     // fall back to a one-shot LoadLibrary*A/W hook that retries.
+    // Rewrite a D3DPRESENT_PARAMETERS* to windowed. Used by BOTH CreateDevice
+    // and Device::Reset (the wrapper may Reset the swapchain after creation).
+    // We deliberately do NOT touch BackBufferWidth/Height: the wrapper always
+    // computes its present quad from the desktop's fullscreen 4:3 geometry
+    // (internal — not from any interceptable Win32/D3D9 screen query), so
+    // shrinking the back-buffer just crops the quad (left gutter + zoom). We
+    // let the back-buffer stay desktop-sized; D3D9 windowed Present scales it
+    // to the client. See findings/gog-ddraw-wrapper.md "windowed present".
+    // D3DPRESENT_PARAMETERS (x86): +0x20 Windowed, +0x30 FullScreen_RefreshRate.
+    function patchPresentParams(d3dpp, where) {
+        if (d3dpp.isNull()) return;
+        const bw = d3dpp.add(0x00).readU32();
+        const bh = d3dpp.add(0x04).readU32();
+        const win_was = d3dpp.add(0x20).readU32();
+        d3dpp.add(0x20).writeS32(1);
+        d3dpp.add(0x30).writeU32(0);
+        send({kind: 'log',
+              msg: 'force_windowed[L2]: ' + where + ' Windowed ' +
+                   win_was + ' → 1, backbuffer ' + bw + 'x' + bh + ' (kept)'});
+    }
+
+    // Hook IDirect3DDevice9::Reset (vtable slot 0x10 = offset 0x40) on a
+    // freshly-created device so later swapchain rebuilds keep our overrides.
+    const g_reset_hooked = {};
+    function hookDeviceReset(devicePtr) {
+        if (devicePtr.isNull()) return;
+        const vt = devicePtr.readPointer();
+        const resetFn = vt.add(0x40).readPointer();
+        const k = resetFn.toString();
+        if (g_reset_hooked[k]) return;  // vtable shared across devices — once
+        g_reset_hooked[k] = true;
+        Interceptor.attach(resetFn, {
+            // IDirect3DDevice9::Reset(this, D3DPRESENT_PARAMETERS*)
+            onEnter: function (args) { patchPresentParams(args[1], 'Device::Reset'); },
+        });
+        log('force_windowed[L2]: IDirect3DDevice9::Reset intercepted @ ' + resetFn);
+    }
+
     function attachCreateDeviceWindowedFlip(createDevice) {
         Interceptor.attach(createDevice, {
             onEnter: function (args) {
                 // COM stdcall: args[0] = this, then
                 // (Adapter, DeviceType, hFocusWindow,
                 //  BehaviorFlags, pPresentationParameters,
-                //  ppReturnedDeviceInterface). So d3dpp = args[5].
-                const d3dpp = args[5];
-                if (d3dpp.isNull()) return;
-                // D3DPRESENT_PARAMETERS fields (x86 layout):
-                //   +0x20 BOOL  Windowed
-                //   +0x30 UINT  FullScreen_RefreshRateInHz
-                const was = d3dpp.add(0x20).readU32();
-                const refresh_was = d3dpp.add(0x30).readU32();
-                d3dpp.add(0x20).writeS32(1);
-                d3dpp.add(0x30).writeU32(0);
-                send({kind: 'log',
-                      msg: 'force_windowed[L2]: CreateDevice Windowed ' +
-                           was + ' → 1, refresh ' + refresh_was + ' → 0'});
+                //  ppReturnedDeviceInterface). So d3dpp = args[5],
+                // ppReturnedDeviceInterface = args[6].
+                patchPresentParams(args[5], 'CreateDevice');
+                this.ppDevice = args[6];
+            },
+            onLeave: function () {
+                try {
+                    if (this.ppDevice && !this.ppDevice.isNull()) {
+                        hookDeviceReset(this.ppDevice.readPointer());
+                    }
+                } catch (e) { err('hookDeviceReset', e.message); }
             },
         });
         log('force_windowed[L2]: IDirect3D9::CreateDevice intercepted @ ' +
@@ -2755,6 +2921,21 @@ rpc.exports = {
             g_force_resolution_w = cfg.force_resolution[0] | 0;
             g_force_resolution_h = cfg.force_resolution[1] | 0;
         }
+        // Default ON — the harness never wants the engine confining the host
+        // cursor. Pass release_cursor_clip:false to opt back into the engine's
+        // native ClipCursor behaviour.
+        g_release_cursor_clip = (cfg.release_cursor_clip === undefined)
+                              ? true
+                              : !!cfg.release_cursor_clip;
+        // window_rect: [w, h, x, y] (client size + screen position).
+        if (cfg.window_rect && cfg.window_rect.length >= 2) {
+            g_window_rect = {
+                w: cfg.window_rect[0] | 0,
+                h: cfg.window_rect[1] | 0,
+                x: (cfg.window_rect[2] | 0) || 0,
+                y: (cfg.window_rect[3] | 0) || 0,
+            };
+        }
 
         attachToModule();
         send({kind: 'ready',
@@ -2775,7 +2956,11 @@ rpc.exports = {
               call_trace_vas: g_call_trace_vas.length,
               trace_entries: g_input_trace.length,
               screenshot_frames: g_screenshot_frames_remaining.length,
-              force_resolution: cfg.force_resolution || null});
+              force_resolution: cfg.force_resolution || null,
+              release_cursor_clip: g_release_cursor_clip,
+              window_rect: g_window_rect
+                  ? [g_window_rect.w, g_window_rect.h, g_window_rect.x, g_window_rect.y]
+                  : null});
         if (!g_is_retail_target) {
             log('non-retail target (' + g_target_module_name + '); ' +
                 'skipping RVA-based hooks (frame counter, screenshot ' +
@@ -2812,6 +2997,12 @@ rpc.exports = {
         try { installWindowHideHooks(); }
         catch (e) { err('installWindowHideHooks', e.message); }
 
+        // Cursor-clip release is always installed; early-outs on the flag.
+        // Like the hide hooks, keeping it resident avoids any order-of-init
+        // race against the wrapper's first ClipCursor call.
+        try { installCursorClipReleaseHook(); }
+        catch (e) { err('installCursorClipReleaseHook', e.message); }
+
         // Message-pump counter: 60 emits per second at 60 FPS (one tick
         // per 60 pumps). Tunable; default chatty enough to confirm the
         // engine is alive without flooding the log.
@@ -2841,12 +3032,14 @@ rpc.exports = {
             try { installSilentAudioHooks(); }
             catch (e) { err('installSilentAudioHooks', e.message); }
         }
-        if (g_force_windowed) {
+        if (g_force_windowed || g_window_rect) {
             // Install BEFORE the engine has had a chance to dispatch any
             // mode-change call (Frida loads the agent at spawn time, well
             // before InitInstance runs). The engine's gl.cfg parser and
             // the wrapper ddraw.dll's init both run on the main thread
             // some milliseconds after device.resume(pid).
+            // window_rect needs the Windowed flip here too (the wrapper
+            // otherwise creates an exclusive-fullscreen device).
             try { installForceWindowedHooks(); }
             catch (e) { err('installForceWindowedHooks', e.message); }
         }

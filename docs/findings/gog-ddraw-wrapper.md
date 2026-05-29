@@ -163,6 +163,56 @@ then patches the `IDirect3D9::CreateDevice` / `IDirect3DDevice9::Reset`
 vtable slots (index 16, offset 0x40). Patching the wrapper's *own* IAT
 means only its calls are rewritten. No Frida, no proxy DLL.
 
+## ⚠ CORRECTION (2026-05-29 pm) — the "1:1" recipe CROPS a real scene
+
+Revisiting the above against **retail (`Patrician3.exe`) showing the real
+main menu** (Frida harness `--window-rect`, not the drop-in): the
+back-buffer override does **not** produce 1:1 — it **crops** the scene
+(zoomed-in, partially cropped, with a black gutter on the left). The
+earlier "perfect 800×600 1:1" was almost certainly judged on an early
+blank/clear frame, before a real scene exposed the offset.
+
+**Root cause (call-traced, retail, all hooks confirmed firing or not):**
+the wrapper (`DDRAW.dll`) computes its present quad as the **4:3 fit of the
+desktop** — observed via the host-cursor clip it sets:
+`ClipCursor(291,74,1731,1154)` = **1440×1080** on a 1920×1080 desktop. That
+geometry is computed **internally**; it is NOT derived from any
+interceptable Win32/D3D9 screen query — all of these were hooked and either
+did not fire from `DDRAW.dll` or returned values it ignored:
+  - `GetSystemMetrics(SM_CXSCREEN/CYSCREEN)` — only `ddraw_dll.dll` (the SGL
+    layer) calls it (→1920/1080); the wrapper does not.
+  - `IDirect3D9::GetAdapterDisplayMode` (vtbl slot 8) — never called.
+  - `gdi32!GetDeviceCaps(HORZRES/VERTRES)` — never called.
+  - `user32!GetClientRect` / `GetWindowRect` — never called from the wrapper.
+  - `PostMessageA(WM_SIZE)` to the game HWND carries **800×600** (correct) —
+    so the SGL window resize is fine; WM_SIZE is not the lever.
+
+So shrinking the D3D9 back-buffer to 800×600 leaves the wrapper drawing a
+1440×1080 quad offset ~+240 in x → it overflows the small buffer (left
+gutter + zoom). Redirecting the quad needs **decompile-level work inside
+`ddraw.dll`'s present/blit path** (likely the size is handed over from the
+SGL layer via the DirectDraw surface dimensions, or cached in the wrapper's
+own init before our hooks matter). Deferred — not worth it for a dev window.
+
+**What the harness ships instead (`--window-rect WxH[+X+Y]`, user-confirmed
+2026-05-29):** a reliable, movable, sized **titled window** = caption-style
++ `SetWindowPos` size/pos override + the `Windowed=1` flip, with the
+back-buffer **left at desktop size**. D3D9 windowed Present then scales the
+wrapper's (correct, fullscreen-geometry) back-buffer into the client. So:
+  - window at the **desktop ASPECT** (e.g. `1280x720` on 16:9) → content
+    fills it cleanly, undistorted, exactly like fullscreen-in-a-window
+    (**user-confirmed clean**);
+  - a **4:3 `800x600`** window on a 16:9 desktop → horizontally squished
+    (16:9 back-buffer scaled into a 4:3 client). Avoid for eyeballing.
+For **pixel-exact** scene inspection use the engine's headless BMP grabs
+(`frida_capture.py --capture-frames`) — the pre-wrapper 800×600 SGL surface,
+always correct regardless of the display window.
+
+**Implication for `src/winhook.c`:** its back-buffer→800×600 rewrite has the
+same crop bug for a real scene. Not yet re-tested on the drop-in's menu;
+when the drop-in renders a real menu, expect the same and prefer the
+desktop-aspect-window approach (or solve the wrapper present path).
+
 ## Reusable harness notes (future GOG ports)
 
 - **Frida `device.spawn` of a console-subsystem mingw exe hangs unless you

@@ -29,6 +29,11 @@ The Phase A capability set:
                           messages for the legacy pure-message path)
     --capture-frames LIST trigger the engine's built-in BMP grab at given frames
     --force-resolution WxH   (stub — DDraw mode-set call site not yet resolved)
+    --window-rect WxH[+X+Y]  reliable movable titled window at a chosen client
+                          size + position (content fills it only at desktop
+                          aspect; see the arg help — wrapper presents 4:3)
+    --allow-cursor-clip   keep native ClipCursor confinement (default: release
+                          it — the wrapper otherwise traps the host cursor)
 
 The CLI exposes everything; module-level `run_capture()` is what
 `tools/scenario-test.py` will call once we have scenarios.
@@ -364,6 +369,18 @@ class CaptureConfig:
     ddraw_trace_until_frame: int = 30
     sgl_init_trace:   bool = False
     force_resolution: tuple[int, int] | None = None
+    # Release the GOG wrapper's host-cursor confinement (ddraw.dll/MFC call
+    # ClipCursor(&windowRect) which traps the OS cursor against the hidden
+    # window's edge until a desktop switch). Default ON; the harness never
+    # wants the engine clipping the host cursor.
+    release_cursor_clip: bool = True
+    # Reliable, movable titled window at a chosen client size + screen
+    # position (w, h, x, y). Overrides the wrapper's borderless desktop
+    # takeover + does the force-windowed flip. Content fills the window
+    # undistorted only at desktop aspect (the wrapper presents 4:3 fullscreen
+    # geometry); use --capture-frames for pixel-exact frames. None = leave the
+    # wrapper's window alone.
+    window_rect: tuple[int, int, int, int] | None = None
     # Engine accepts /nointro (skip Intro_*.bik / Trailer.bik playback via
     # binkplay.exe) and /lowintro (play the shortest intro only). The
     # harness always wants /nointro — Bink intros run in a separate process
@@ -450,7 +467,9 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
                 f"fwin={p.get('force_windowed')} "
                 f"rec_in={p.get('record_input')} "
                 f"force_in={p.get('force_input')} ({p.get('trace_entries')} entries) "
-                f"shot_frames={p.get('screenshot_frames', 0)}\n")
+                f"shot_frames={p.get('screenshot_frames', 0)} "
+                f"unclip={p.get('release_cursor_clip')} "
+                f"win_rect={p.get('window_rect')}\n")
             return
         if kind == "hwnd_owned":
             f_log.write(f"[hwnd] {p.get('hwnd')} via {p.get('source')}\n")
@@ -478,6 +497,14 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
         if kind == "hide_force":
             f_log.write(f"[hide] {p.get('api')} hwnd={p.get('hwnd')} "
                         f"original=0x{int(p.get('original', 0)) & 0xffffffff:08x}\n")
+            return
+        if kind == "cursor_clip_release":
+            # Root-cause evidence: who clipped the host cursor to what rect
+            # (released to NULL). A handful are logged then the agent goes quiet.
+            f_log.write(
+                f"[cursor-clip] released "
+                f"rect=({p.get('left')},{p.get('top')},{p.get('right')},{p.get('bottom')}) "
+                f"caller={p.get('caller')}\n")
             return
         if kind == "messagebox_intercepted":
             # Loud, unmistakable banner — mirrors src/dev_hooks.c's
@@ -911,6 +938,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             "ddraw_trace":       bool(cfg.ddraw_trace),
             "ddraw_trace_until_frame": int(cfg.ddraw_trace_until_frame),
             "sgl_init_trace":    bool(cfg.sgl_init_trace),
+            "release_cursor_clip": bool(cfg.release_cursor_clip),
             # Module name the agent's RVA table is keyed against. Derived
             # from the spawned exe's basename — matches Frida's
             # Process.findModuleByName() lookup on Windows. When this is
@@ -923,6 +951,8 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
         if cfg.force_resolution is not None:
             init_cfg["force_resolution"] = [int(cfg.force_resolution[0]),
                                             int(cfg.force_resolution[1])]
+        if cfg.window_rect is not None:
+            init_cfg["window_rect"] = [int(v) for v in cfg.window_rect]
         script.exports_sync.init(init_cfg)
         device.resume(pid)
 
@@ -1007,7 +1037,9 @@ def run_capture(scenario: "Any", run_dir: Path, *,
                 silent_audio: bool = False,
                 force_windowed: bool = False,
                 record_input: bool = False,
-                force_resolution: tuple[int, int] | None = None) -> dict:
+                force_resolution: tuple[int, int] | None = None,
+                release_cursor_clip: bool = True,
+                window_rect: tuple[int, int, int, int] | None = None) -> dict:
     cfg = CaptureConfig(
         capture_frames=list(getattr(scenario, "capture_frames", []) or []),
         max_frames=int(getattr(scenario, "max_frames", 600)),
@@ -1024,6 +1056,8 @@ def run_capture(scenario: "Any", run_dir: Path, *,
         force_windowed=force_windowed,
         record_input=record_input,
         force_resolution=force_resolution,
+        release_cursor_clip=release_cursor_clip,
+        window_rect=window_rect,
     )
     result = _run_capture_impl(cfg, run_dir)
     meta = {
@@ -1112,6 +1146,24 @@ def main(argv: list[str] | None = None) -> int:
                          "owned HWNDs so the wrapper DDRAW.dll can't grow "
                          "our 800×600 titled window into a borderless "
                          "fullscreen overlay. Use for windowed eyeballing.")
+    ap.add_argument("--window-rect", default=None, metavar="WxH[+X+Y]",
+                    help="run retail in a reliable, movable titled window of "
+                         "client size WxH at screen position X,Y (default 0,0). "
+                         "Overrides the wrapper's borderless desktop takeover "
+                         "(SetWindowLong/SetWindowPos) + force-windowed flip. "
+                         "NOTE: the wrapper presents its scene at the desktop's "
+                         "fullscreen 4:3 geometry, so content fills the window "
+                         "undistorted only when WxH matches the desktop ASPECT "
+                         "(e.g. 1280x720 on 16:9); 800x600 squishes it. For "
+                         "pixel-exact frames use --capture-frames (headless BMP "
+                         "grabs of the pre-wrapper 800x600 surface). e.g. "
+                         "1280x720+48+48")
+    ap.add_argument("--allow-cursor-clip", dest="release_cursor_clip",
+                    action="store_false", default=True,
+                    help="keep the engine's native ClipCursor confinement of "
+                         "the host cursor. Default is to RELEASE it (the GOG "
+                         "wrapper otherwise traps the OS cursor against the "
+                         "hidden window's edge until a desktop switch).")
     ap.add_argument("--turbo", action="store_true",
                     help="(stub) bypass the engine's frame limiter once "
                          "the clock address is resolved")
@@ -1204,6 +1256,24 @@ def main(argv: list[str] | None = None) -> int:
             ap.error(f"--force-resolution: expected WxH, got "
                      f"{args.force_resolution!r}")
 
+    wr_tuple: tuple[int, int, int, int] | None = None
+    if args.window_rect:
+        # WxH or WxH+X+Y (X/Y default 0). e.g. "800x600", "1024x768+40+40".
+        try:
+            import re as _re
+            m = _re.fullmatch(
+                r"\s*(\d+)x(\d+)(?:\+(-?\d+)\+(-?\d+))?\s*",
+                args.window_rect, _re.IGNORECASE)
+            if not m:
+                raise ValueError
+            w, h = int(m.group(1)), int(m.group(2))
+            x = int(m.group(3)) if m.group(3) is not None else 0
+            y = int(m.group(4)) if m.group(4) is not None else 0
+            wr_tuple = (w, h, x, y)
+        except ValueError:
+            ap.error(f"--window-rect: expected WxH or WxH+X+Y, got "
+                     f"{args.window_rect!r}")
+
     capture_frames = ([int(x) for x in args.capture_frames.split(",") if x]
                       if args.capture_frames else [])
 
@@ -1250,6 +1320,8 @@ def main(argv: list[str] | None = None) -> int:
         ddraw_trace_until_frame=args.ddraw_trace_until_frame,
         sgl_init_trace=args.sgl_init_trace,
         force_resolution=fr_tuple,
+        release_cursor_clip=args.release_cursor_clip,
+        window_rect=wr_tuple,
     )
     if args.exe_args is not None:
         cfg.exe_args = list(args.exe_args)
