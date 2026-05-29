@@ -60,14 +60,36 @@ cleared; blocker (2) (turbo+capture) is still open. New harness signals:
 `engine_shutdown` (WM_QUIT flag watch) + Frida `detached` reason in
 `run.json`, so a self-quit no longer masquerades as a duration-ceiling hang.
 
+### Harness test-mode hardening (same session, after user feedback)
+
+Standard test mode is now **headless + turbo + capture** (user pref:
+invisible windows, turbo, eye-of-gnome contact sheets — see
+`feedback_test_harness_conventions` memory). Landed:
+
+- **Headless+turbo capture fixed** (`14d4832`). The "no BMPs / last frame
+  drops" symptom was a sweep bug: the engine reuses `Grab_0000…` filenames
+  each run, so the name-only diff missed the overwritten first grab and
+  shifted every label. Now: snapshot `{path:mtime}`, detect name-new **or**
+  mtime-advanced, order by the engine's numeric grab counter (not `/mnt/c`
+  mtime, too coarse under turbo). Verified: 3/3 frames, correct labels
+  (Tutorial/Campaign/Options gold), 1.8 s.
+- **Real-input suppression** (`e4bfdfb`, `--suppress-real-input`, auto-on
+  for hidden replays). Engine pumps `PeekMessageA(hwnd=NULL)`, so a hidden
+  window still gets the user's real mouse/keyboard (their cursor lights up
+  items). Agent rewrites real mouse/keyboard pump messages → `WM_NULL`;
+  injected input (all `SendMessage` in this mode) bypasses the queue.
+  Verified replay still drives hover+Exit; the subjective "live cursor no
+  longer perturbs" check is pending a user session (can't synth OS input
+  headless). Also confirmed SendMessage clicks cleanly quit (the earlier
+  "freeze" was only an undetected process exit).
+
 ### Next session — likely picks
 
 1. **Port M1 to `src/`** — now fully unblocked + the retail behavior is
    capturable for diffing: colormap hit-test + `p_hmenu01` gold overlay +
    Exit→quit (see `findings/main-menu.md` §"Port plan").
-2. Capture-frame label is off by ~1 trigger and the last requested frame
-   often drops (BMP mtime-matching); minor infra cleanup.
-3. `--turbo`+`--capture-frames` still yields no BMPs (distill blocker 2).
+2. Replay window comes up **maximized**, not 800×600 (gold tracked fine via
+   logical-coord pinning, but a fidelity note worth chasing).
 
 ---
 

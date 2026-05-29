@@ -421,6 +421,32 @@ feather cursor but does **not** raise the gold overlay — the `SendMessage`
 in step 2 is load-bearing, because the gold latch lives in `OnMouseMove`'s
 screen-dispatch, not in the per-frame poll.)
 
+### Test-mode harness updates (same session)
+
+The standard comparison/test mode is now **headless + turbo + capture**
+(`--hide-window --turbo --capture-frames …`); reviewed via eog contact
+sheets (see `feedback_test_harness_conventions` memory). Two fixes landed:
+
+- **Headless+turbo capture works.** The "no BMPs under turbo / last frame
+  drops" symptom was a sweep bug, not turbo: the engine resets its grab
+  counter to `Grab_0000` every run and **reuses filenames**, so the
+  name-only post-vs-pre diff missed the overwritten `Grab_0000` (dropping
+  the *first* grab and shifting every label). Fixed in `frida_capture.py`:
+  snapshot `{path: mtime}` + treat name-new **or** mtime-advanced as new,
+  and order detected grabs by the engine's numeric suffix (capture order),
+  not `st_mtime` (too coarse on `/mnt/c` under turbo).
+- **Real-input suppression** (`--suppress-real-input`, auto-on for hidden
+  replays): the engine pumps `PeekMessageA(hwnd=NULL)`, so a hidden window
+  still receives the user's real mouse/keyboard. The agent now rewrites
+  real mouse(`0x200-0x20a`)/keyboard(`0x100-0x108`) pump messages to
+  `WM_NULL`; injected input (all via `SendMessage` in this mode) bypasses
+  the queue and is untouched. (Subjective "live cursor no longer lights up
+  items" check pending a user-present session — can't synthesize OS input
+  headless.)
+
+Open: replay window comes up **maximized**, not 800×600 (gold still tracked
+fine because we pin logical coords, but a fidelity note).
+
 ## Open questions
 
 - **Are `WM_TIMER` events worth recording?** The engine almost certainly
