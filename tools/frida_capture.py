@@ -338,6 +338,11 @@ class CaptureConfig:
     #   read those globals. Never moves the OS cursor, so a replay can run
     #   while you do other things. False → legacy pure-message path.
     input_via_globals: bool = True
+    # Drop the user's real mouse/keyboard from the engine's pump during
+    # replay so it can't perturb a hidden-window test. None ⇒ auto (on when
+    # hide_window and replaying). Injected clicks switch to SendMessage in
+    # this mode so they bypass the filtered queue.
+    suppress_real_input: bool | None = None
     hide_window:      bool = False
     keep_window_style: bool = False
     turbo:            bool = False
@@ -867,6 +872,13 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             "force_input":       bool(cfg.force_input),
             "force_input_async": bool(cfg.force_input_async),
             "input_via_globals": bool(cfg.input_via_globals),
+            # Auto-enable real-input suppression for hidden-window replays
+            # (the case where a stray real cursor would otherwise perturb the
+            # test); explicit True/False overrides.
+            "suppress_real_input": (
+                bool(cfg.suppress_real_input)
+                if cfg.suppress_real_input is not None
+                else (cfg.hide_window and cfg.force_input)),
             "hide_window":       bool(cfg.hide_window),
             "keep_window_style": bool(cfg.keep_window_style),
             "turbo":             bool(cfg.turbo),
@@ -970,6 +982,7 @@ def run_capture(scenario: "Any", run_dir: Path, *,
                 force_input: bool = False,
                 force_input_async: bool = False,
                 input_via_globals: bool = True,
+                suppress_real_input: bool | None = None,
                 hide_window: bool = False,
                 turbo: bool = False,
                 turbo_step_ms: int = 17,
@@ -986,6 +999,7 @@ def run_capture(scenario: "Any", run_dir: Path, *,
         input_trace_path=input_trace_path, force_input=force_input,
         force_input_async=force_input_async,
         input_via_globals=input_via_globals,
+        suppress_real_input=suppress_real_input,
         hide_window=hide_window,
         turbo=turbo, turbo_step_ms=turbo_step_ms,
         silent_audio=silent_audio,
@@ -1061,6 +1075,17 @@ def main(argv: list[str] | None = None) -> int:
                          "replay can run while you use the machine for other "
                          "things; the message path needs the real cursor and "
                          "is kept only as a fallback.")
+    ap.add_argument("--suppress-real-input", dest="suppress_real_input",
+                    action="store_true", default=None,
+                    help="drop the user's real mouse/keyboard from the engine's "
+                         "message pump during replay (rewrite to WM_NULL) so "
+                         "live input can't perturb the test. Default: auto-on "
+                         "for hidden-window replays. Injected clicks switch to "
+                         "SendMessage so they bypass the filtered queue.")
+    ap.add_argument("--no-suppress-real-input", dest="suppress_real_input",
+                    action="store_false",
+                    help="force real-input suppression OFF even for a hidden "
+                         "replay (lets your live input reach the engine).")
     ap.add_argument("--hide-window", action="store_true",
                     help="rewrite the engine's first ShowWindow call to "
                          "SW_HIDE (game runs without a visible window)")
@@ -1160,6 +1185,7 @@ def main(argv: list[str] | None = None) -> int:
         force_input=args.force_input or args.input_trace is not None,
         force_input_async=args.force_input_async,
         input_via_globals=args.input_via_globals,
+        suppress_real_input=args.suppress_real_input,
         hide_window=args.hide_window,
         keep_window_style=args.keep_window_style,
         turbo=args.turbo, turbo_step_ms=args.turbo_step_ms,

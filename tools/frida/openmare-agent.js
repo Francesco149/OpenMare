@@ -231,6 +231,14 @@ let g_post_message_a       = null;  // NativeFunction(user32!PostMessageA), boun
 // every frame so a stray real WM_MOUSEMOVE (cursor wandering over the window)
 // can't clobber the scripted position.
 let g_input_via_globals    = true;
+// Real-input suppression for hidden-window tests. When on, the engine's
+// PeekMessage/GetMessage pump drops real mouse + keyboard messages (rewritten
+// to WM_NULL), so the user moving/clicking over the (hidden) window can't
+// perturb a replay. Our injected input is unaffected: in this mode ALL
+// injected mouse events go via SendMessage, which bypasses the message queue
+// entirely (the pump filter only ever sees real, queued input). Default on
+// when replaying hidden (set by the harness); off for interactive / record.
+let g_suppress_real_input  = false;
 let g_mouse_x_ptr          = null;  // rva(var_mouse_x), bound at install
 let g_mouse_y_ptr          = null;  // rva(var_mouse_y), bound at install
 let g_mouse_hold_x         = null;  // last logical X written (null = nothing to hold yet)
@@ -1257,6 +1265,15 @@ function installInputForceHook() {
                                 target, e.msg >>> 0, e.wparam >>> 0,
                                 e.lparam >>> 0);
                             api = 'globals+SendMessageA';
+                        } else if (g_suppress_real_input) {
+                            // Real-input suppression filters the message queue,
+                            // so a PostMessage'd click would be dropped too —
+                            // deliver clicks via SendMessage (bypasses the
+                            // queue). The handler reads the pinned globals.
+                            ok = sendMessageA(
+                                target, e.msg >>> 0, e.wparam >>> 0,
+                                e.lparam >>> 0);
+                            api = 'globals+SendMessageA(suppress)';
                         } else {
                             // Button/wheel: PostMessage (queued) so the engine
                             // processes the click in its OWN pump, not
@@ -1381,6 +1398,63 @@ function installMessagePumpCounter(emitEveryN) {
     attachIf('GetMessageW');
     attachIf('PeekMessageA');
     attachIf('PeekMessageW');
+}
+
+// ─── real-input suppression (hidden-window test isolation) ─────────────
+// Hook the engine's message pump (Peek/GetMessage*) and rewrite any real
+// mouse (0x200–0x20a) or keyboard (0x100–0x108) message it pulls from the
+// queue to WM_NULL, so the user's physical mouse/keyboard can't perturb a
+// replay running in a hidden window. Our injected input is delivered via
+// SendMessage (direct to the WindowProc, never through the queue), so it
+// never reaches this filter — only real OS-queued input does.
+//
+// WM_QUIT (0x12) and everything else pass through untouched. Rewriting to
+// WM_NULL (not dropping) keeps the engine's PeekMessage-drain loop happy:
+// it still sees a returned message, dispatches a harmless no-op, and peeks
+// again. The recorder's DispatchMessage hook ignores WM_NULL (not in
+// WM_RECORD_CODES), so suppressed input simply vanishes from the engine's
+// point of view.
+function installInputSuppressionHook() {
+    const u32 = Process.findModuleByName('user32.dll');
+    if (!u32) { err('installInputSuppression', 'user32.dll not loaded'); return; }
+
+    let suppressed = 0;
+    const isReal = function (m) {
+        return (m >= 0x200 && m <= 0x20a) ||   // mouse move / buttons / wheel
+               (m >= 0x100 && m <= 0x108);     // key down/up / char / sys*
+    };
+    const attachOne = function (name) {
+        const exp = u32.findExportByName(name);
+        if (!exp) return false;
+        Interceptor.attach(exp, {
+            onEnter: function (args) { this.msgPtr = args[0]; },
+            onLeave: function (retval) {
+                if (!g_suppress_real_input) return;
+                // retval 0 ⇒ no message retrieved (PeekMessage) / WM_QUIT
+                // path (GetMessage returns 0 on WM_QUIT — leave it alone).
+                if (retval.toInt32() === 0) return;
+                const p = this.msgPtr;
+                if (!p || p.isNull()) return;
+                try {
+                    const m = p.add(4).readU32();
+                    if (isReal(m)) {
+                        p.add(4).writeU32(0);   // → WM_NULL
+                        suppressed++;
+                        if ((suppressed % 200) === 0) {
+                            send({kind: 'input_suppressed', count: suppressed,
+                                  t_ms: nowMs(), frame: frameNo()});
+                        }
+                    }
+                } catch (_) { /* best-effort */ }
+            },
+        });
+        return true;
+    };
+    let n = 0;
+    ['PeekMessageA', 'PeekMessageW', 'GetMessageA', 'GetMessageW']
+        .forEach(function (nm) { if (attachOne(nm)) n++; });
+    log('real-input suppression hook installed on ' + n +
+        '/4 pump APIs (mouse 0x200-0x20a + keyboard 0x100-0x108 → WM_NULL)');
 }
 
 // ─── SGL call trace ────────────────────────────────────────────────────
@@ -2575,6 +2649,7 @@ rpc.exports = {
         g_input_via_globals   = (cfg.input_via_globals === undefined)
                               ? true
                               : !!cfg.input_via_globals;
+        g_suppress_real_input = !!cfg.suppress_real_input;
         g_screenshot_frames_remaining =
             (cfg.capture_frames || [])
                 .map(function (f) { return (f | 0) >>> 0; })
@@ -2617,6 +2692,7 @@ rpc.exports = {
               record_input: g_input_record_enabled,
               force_input: g_input_force_active,
               input_via_globals: g_input_via_globals,
+              suppress_real_input: g_suppress_real_input,
               trace_entries: g_input_trace.length,
               screenshot_frames: g_screenshot_frames_remaining.length,
               force_resolution: cfg.force_resolution || null});
@@ -2719,6 +2795,13 @@ rpc.exports = {
             // RVA-based: retail target only.
             try { installInputForceHook(); }
             catch (e) { err('installInputForceHook', e.message); }
+        }
+        if (g_suppress_real_input) {
+            // Pump filter — module-agnostic (hooks user32 exports), so it
+            // arms even on the drop-in target, but it only matters while a
+            // replay is active. Install regardless of g_is_retail_target.
+            try { installInputSuppressionHook(); }
+            catch (e) { err('installInputSuppressionHook', e.message); }
         }
         if (g_force_resolution_w > 0) {
             log('force_resolution requested but DDraw mode-set call site ' +
