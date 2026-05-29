@@ -42,6 +42,8 @@
 #include "dev_hooks.h"
 #include "glcfg.h"
 #include "winhook.h"
+#include "cpr.h"
+#include "menu.h"
 
 /* Class name is generated at runtime in register_window_class() to
  * mirror MFC's AfxRegisterWndClass output ("Afx:<hInst>:<style>:<cursor>
@@ -75,6 +77,8 @@ static unsigned  g_max_frames;      /* --frames N: voluntary exit after N frames
 static unsigned  g_grab_frame = 30; /* --grab-frame N: sgl_GrabScreen at this frame (0 = never) */
 static int       g_show_msgbox;     /* --show-msgbox: skip the MessageBox→stderr dev hook */
 static int       g_fullscreen;      /* --fullscreen: pass 1 to sgl_InitScreen (default: 0 = windowed) */
+static int       g_mouse_seeded;    /* --mouse X,Y: park the cursor (headless hover capture) */
+static int       g_click_test;      /* --click: synthesize one click at the seeded cursor */
 static int       g_shutdown;        /* port of DAT_006da846 */
 static HANDLE    g_singleton_mutex; /* held for the whole process lifetime */
 static int       g_sgl_ready;       /* 1 after sgl_load + sgl_InitHardware succeed */
@@ -99,6 +103,11 @@ static glcfg_t   g_glcfg;           /* gl.cfg + game.ini parsed values */
  *                                                    first input field) */
 static void     *g_tex_bg;
 static void     *g_tex_cursor;
+/* Cursor position in client/logical (800×600) space, updated from
+ * WM_MOUSEMOVE in wndproc (see the OnMouseMove note there). Used for both
+ * the feather-cursor draw and the menu hit-test. */
+static int       g_mouse_x;
+static int       g_mouse_y;
 /* Font slot table — mirrors retail's `&DAT_006dcd28` array (6 inlined
  * 168-byte slots @ `0x006dcd28..0x6dd118`).  We only need the texture
  * + font handle per slot; retail's slot also holds the per-slot INI
@@ -295,6 +304,10 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
         sgl_attach_window();
         if (g_sgl_archive) sgl_load_title_assets();
         if (g_sgl_archive) sgl_load_test_font();
+        /* M1: main-menu hover overlay + hit-test mask. Loads its own assets
+         * (colormap via cpr, atlas via sgl_LoadTexture); fail-soft to the
+         * plain baked BG. See findings/main-menu.md. */
+        if (g_sgl_archive) menu_init();
     }
 
     g_base_time_ms = timeGetTime();
@@ -303,6 +316,13 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
      * pattern that lets us exit voluntarily so stderr flushes cleanly. */
     while (!g_shutdown && (g_max_frames == 0 || g_frame_counter < g_max_frames)) {
         main_loop_body();
+        /* --click: headless dev hook — synthesize one left-click at the
+         * seeded cursor once the menu is up, to exercise menu_on_click
+         * (Exit → quit) without a real WM_LBUTTONDOWN. */
+        if (g_click_test && g_frame_counter == 5) {
+            g_click_test = 0;
+            menu_on_click(g_mouse_x, g_mouse_y);
+        }
     }
 
     log_line("OpenMare exiting after %u frames (%u ms wall)",
@@ -542,6 +562,8 @@ static int sgl_load_archives(void)
  * SGL bring-up never succeeded. */
 static void sgl_shutdown(void)
 {
+    menu_shutdown();          /* free the CPU colormap (atlas is renderer-owned) */
+    cpr_unload();
     if (g_sgl_ready && sgl_FreeFont) {
         for (int i = 0; i < OPENMARE_FONT_COUNT; i++) {
             if (g_fonts[i].font) {
@@ -856,21 +878,22 @@ static void main_loop_body(void)
                 0, 0, DEFAULT_WIDTH, DEFAULT_HEIGHT);
         }
 
+        /* M1: gold hover overlay, after the baked BG, before the cursor.
+         * Hit-test the tracked mouse against the colormap, fade the hovered
+         * item's gold label in (others out), blit any with alpha>0. */
+        menu_draw(menu_hit_test(g_mouse_x, g_mouse_y));
+
         if (g_tex_cursor) {
-            /* GetCursorPos+ScreenToClient mirrors retail's per-frame
-             * input read for the cursor scene's (dx, dy) — see
-             * docs/findings/winmain-and-bootstrap.md §"C2DAnimation
-             * vtable map" slot 0x27 (FUN_004ad540 takes dx/dy from the
-             * caller, which threads them in from the engine's input
-             * tick).  Channel rect is 40×40 even though the source
-             * texture is 64×64 — the engine samples just the top-left
-             * 40-square. */
-            POINT pt;
-            GetCursorPos(&pt);
-            ScreenToClient(g_hwnd, &pt);
+            /* Feather cursor at the tracked mouse pos (WM_MOUSEMOVE, see
+             * wndproc) — mirrors retail's per-frame input read for the
+             * cursor scene's (dx, dy): docs/findings/winmain-and-bootstrap.md
+             * §"C2DAnimation vtable map" slot 0x27 (FUN_004ad540 takes dx/dy
+             * threaded in from the engine's input tick). Channel rect is
+             * 40×40 even though the source texture is 64×64 — the engine
+             * samples just the top-left 40-square. */
             ((sgl_SetRenderSource_fn)sgl_SetRenderSource)((int)g_tex_cursor);
             ((sgl_DrawBitmapRect_fn) sgl_DrawBitmapRect) (
-                0, 0, pt.x, pt.y, 40, 40);
+                0, 0, g_mouse_x, g_mouse_y, 40, 40);
         }
 
         if (sgl_Set2dClippingMode) {
@@ -967,6 +990,22 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_DESTROY:
         PostQuitMessage(0);
+        return 0;
+    case WM_MOUSEMOVE:
+        /* Track the cursor in client/logical space — retail's OnMouseMove
+         * (FUN_004c0d30) is the engine's sole cursor-position source; we
+         * mirror that so the feather cursor + menu hit-test read one place,
+         * and so the windowed input harness can drive us via SendMessage
+         * (no physical cursor needed). lParam is client coords. */
+        if (!g_mouse_seeded) {       /* --mouse pins the cursor for capture */
+            g_mouse_x = (int)(short)LOWORD(lp);
+            g_mouse_y = (int)(short)HIWORD(lp);
+        }
+        return 0;
+    case WM_LBUTTONDOWN:
+        /* Click dispatch reads the same tracked position (matches retail's
+         * button handlers, which read the cursor globals, not lParam). */
+        menu_on_click((int)(short)LOWORD(lp), (int)(short)HIWORD(lp));
         return 0;
     case WM_ERASEBKGND:
         /* Suppress GDI background erase — DDraw owns the client area
@@ -1215,12 +1254,30 @@ static void parse_cmdline(LPSTR lpCmdLine)
     if (strstr(lpCmdLine, "--allow-multi")) g_allow_multi = 1;
     if (strstr(lpCmdLine, "--show-msgbox")) g_show_msgbox = 1;
     if (strstr(lpCmdLine, "--fullscreen"))  g_fullscreen  = 1;
+    if (strstr(lpCmdLine, "--click"))       g_click_test  = 1;
 
     const char *p = strstr(lpCmdLine, "--frames ");
     if (p) g_max_frames = (unsigned)strtoul(p + 9, NULL, 10);
 
     p = strstr(lpCmdLine, "--grab-frame ");
     if (p) g_grab_frame = (unsigned)strtoul(p + 13, NULL, 10);
+
+    /* --mouse X,Y — seed the cursor position for headless hover capture.
+     * Normally g_mouse_x/y track WM_MOUSEMOVE; with a hidden window and no
+     * real cursor over it, this parks the cursor so --grab-frame can capture
+     * a deterministic menu hover (the harness drives live runs via real
+     * WM_MOUSEMOVE instead). Dev/test affordance, like --frames/--grab-frame. */
+    p = strstr(lpCmdLine, "--mouse ");
+    if (p) {
+        char *end = NULL;
+        long mx = strtol(p + 8, &end, 10);
+        if (end && *end == ',') {
+            long my = strtol(end + 1, NULL, 10);
+            g_mouse_x = (int)mx;
+            g_mouse_y = (int)my;
+            g_mouse_seeded = 1;
+        }
+    }
 }
 
 /* Goes to stderr in the -debug build (console subsystem); silently drops

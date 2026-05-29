@@ -9,7 +9,7 @@
   "tested": 3,
   "ported": 19,
   "unported": 9160,
-  "orphan_refs_not_in_function_table": 30,
+  "orphan_refs_not_in_function_table": 32,
   "touched": 22,
   "pct_touched": 0.5,
   "pct_tested": 0.0,
@@ -20,6 +20,8 @@
  },
  "orphan_refs": [
   "0x4ad540",
+  "0x4c0d30",
+  "0x5001060",
   "0x5001a90",
   "0x500e7e0",
   "0x500fcf0",
@@ -52,6 +54,7 @@
  ],
  "orphan_refs_by_kind": {
   "sgl_dll": [
+   "0x5001060",
    "0x5001a90",
    "0x500e7e0",
    "0x500fcf0",
@@ -83,7 +86,8 @@
    "0x50921fb"
   ],
   "other": [
-   "0x4ad540"
+   "0x4ad540",
+   "0x4c0d30"
   ]
  },
  "functions": [

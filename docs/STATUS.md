@@ -33,7 +33,7 @@ understates how much actual instruction volume is ported.
 
 The renderer lives in a **separate binary** — `ddraw_Dll.dll` (the SGL engine,
 Ghidra project `openmare-sgl`). Its functions are at `0x05xxxxxx` and are not in
-this table; src/ references to them (29 VAs) show under `orphan_refs_by_kind.sgl_dll`
+this table; src/ references to them (30 VAs) show under `orphan_refs_by_kind.sgl_dll`
 in `port-ledger.json`. A separate ledger for the SGL DLL is a TODO once its
 decompile is exported (see harness-roadmap.md).
 
