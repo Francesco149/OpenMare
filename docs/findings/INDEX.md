@@ -50,7 +50,7 @@ loaded at 0x05000000). Docs note which binary they cover.
 
 | doc | covers |
 |-----|--------|
-| [engine-quirks.md](engine-quirks.md) | Running log of load-bearing bugs, hand-rolled hashes, off-by-ones (#1–#7 and growing). Faithful-reproduce targets — **cite the quirk number in commits**. |
+| [engine-quirks.md](engine-quirks.md) | Running log of load-bearing bugs, hand-rolled hashes, off-by-ones (#1–#21 and growing; #8–#21 from the 2026-05-29 subsystem survey). Faithful-reproduce targets — **cite the quirk number in commits**. |
 
 ---
 

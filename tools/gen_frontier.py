@@ -47,22 +47,25 @@ ENGINE_PROPER_HI = 0x630000
 
 FUN_RE = re.compile(r"FUN_([0-9a-fA-F]{6,8})")
 
-# Coarse address-band → subsystem hints.  Seeded from the bootstrap/title-path
-# RE done so far (winmain-and-bootstrap.md, sgl-renderer.md) and refined by the
-# subsystem-survey workflow (see ROADMAP.md).  Bands are approximate; they exist
-# only to group the table, not to assert ground truth.
+# Address-band → subsystem labels, from the openmare-subsystem-survey workflow
+# (2026-05-29; see ROADMAP.md "Subsystem map" for the full breakdown + VAs).
+# Bands are approximate and group the table only; they don't assert ground truth.
 BANDS = [
-    (0x401000, 0x410000, "early/runtime + low-level helpers"),
-    (0x410000, 0x430000, "(unsurveyed)"),
-    (0x430000, 0x440000, "(unsurveyed)"),
-    (0x440000, 0x450000, "(unsurveyed)"),
-    (0x450000, 0x460000, "(unsurveyed)"),
-    (0x460000, 0x470000, "MFC widget / cache init helpers (0x42ecc0 family)"),
-    (0x470000, 0x4a0000, "(unsurveyed)"),
-    (0x4a0000, 0x4b0000, "C2DAnimation / scene draw (0x4ac*-0x4ad*)"),
-    (0x4b0000, 0x4c0000, "main loop + texture cache + arc/glcfg + CScreenList"),
-    (0x4c0000, 0x4e0000, "(unsurveyed)"),
-    (0x4e0000, 0x630000, "(unsurveyed)"),
+    (0x401000, 0x410000, "class ctors + arc CPR file-IO + adapter enum + screen renderers"),
+    (0x410000, 0x420000, "city/cargo/route/Kontor UI + dialog/string formatting"),
+    (0x420000, 0x430000, "CGameScreen + dialog dispatch + game init (0x42ecc0)"),
+    (0x430000, 0x440000, "game-screen setup + frame logic + save/load + title->menu dispatch"),
+    (0x440000, 0x450000, "menu/UI framework + AIL audio + NPC sim + pathfinding"),
+    (0x450000, 0x460000, "harbor/convoy UI + scripting eval + viewport/dirty-rect + Miles"),
+    (0x460000, 0x480000, "CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool"),
+    (0x480000, 0x4a0000, "UI render dispatcher + unit sprite anim + fleet inventory overlay"),
+    (0x4a0000, 0x4b0000, "screen dispatcher + world view + archive load + SGL thunks"),
+    (0x4b0000, 0x4c0000, "main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader"),
+    (0x4c0000, 0x4e0000, "window/input init + vec/matrix math + sim economy + mem/list utils"),
+    (0x4e0000, 0x510000, "contract bytecode VM + town economy + char mgmt + world tick + ships"),
+    (0x510000, 0x560000, "settlement data + caravan logistics + diplomacy + building + naval ops"),
+    (0x560000, 0x5c0000, "NPC AI + hex pathfinding + map tile render + melee"),
+    (0x5c0000, 0x630000, "game-mechanics engine + town screens + sea battle + commodities"),
 ]
 
 

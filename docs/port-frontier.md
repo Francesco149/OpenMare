@@ -15,25 +15,25 @@ ported code, see `ROADMAP.md`.
 
 | VA | size | ported callers | band |
 |----|-----:|---------------:|------|
-| 0x4bae80 | 53 | 2 | main loop + texture cache + arc/glcfg + CScreenList |
-| 0x4c1b90 | 7 | 1 | (unsurveyed) |
-| 0x402960 | 12 | 1 | early/runtime + low-level helpers |
-| 0x464400 | 13 | 1 | MFC widget / cache init helpers (0x42ecc0 family) |
-| 0x402de0 | 19 | 1 | early/runtime + low-level helpers |
-| 0x4bb9d0 | 22 | 1 | main loop + texture cache + arc/glcfg + CScreenList |
-| 0x402940 | 25 | 1 | early/runtime + low-level helpers |
-| 0x4643a0 | 32 | 1 | MFC widget / cache init helpers (0x42ecc0 family) |
-| 0x4c1b20 | 58 | 1 | (unsurveyed) |
-| 0x5311d0 | 133 | 1 | (unsurveyed) |
-| 0x4bbe40 | 164 | 1 | main loop + texture cache + arc/glcfg + CScreenList |
-| 0x4b2b00 | 204 | 1 | main loop + texture cache + arc/glcfg + CScreenList |
-| 0x464730 | 205 | 1 | MFC widget / cache init helpers (0x42ecc0 family) |
-| 0x4b1650 | 208 | 1 | main loop + texture cache + arc/glcfg + CScreenList |
-| 0x41caa0 | 580 | 1 | (unsurveyed) |
+| 0x4bae80 | 53 | 2 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
+| 0x4c1b90 | 7 | 1 | window/input init + vec/matrix math + sim economy + mem/list utils |
+| 0x402960 | 12 | 1 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
+| 0x464400 | 13 | 1 | CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool |
+| 0x402de0 | 19 | 1 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
+| 0x4bb9d0 | 22 | 1 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
+| 0x402940 | 25 | 1 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
+| 0x4643a0 | 32 | 1 | CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool |
+| 0x4c1b20 | 58 | 1 | window/input init + vec/matrix math + sim economy + mem/list utils |
+| 0x5311d0 | 133 | 1 | settlement data + caravan logistics + diplomacy + building + naval ops |
+| 0x4bbe40 | 164 | 1 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
+| 0x4b2b00 | 204 | 1 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
+| 0x464730 | 205 | 1 | CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool |
+| 0x4b1650 | 208 | 1 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
+| 0x41caa0 | 580 | 1 | city/cargo/route/Kontor UI + dialog/string formatting |
 
 ## Full frontier by address band
 
-### early/runtime + low-level helpers (4)
+### class ctors + arc CPR file-IO + adapter enum + screen renderers (4)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -42,51 +42,19 @@ ported code, see `ROADMAP.md`.
 | 0x402940 | 25 | 1 | 0 | ✓ |
 | 0x4028d0 | 99 | 1 | 3 |  |
 
-### (unsurveyed) (6)
+### city/cargo/route/Kontor UI + dialog/string formatting (1)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
-| 0x4c1b90 | 7 | 1 | 0 | ✓ |
-| 0x4c1b20 | 58 | 1 | 0 | ✓ |
-| 0x503ac0 | 61 | 1 | 1 |  |
-| 0x5311d0 | 133 | 1 | 0 | ✓ |
 | 0x41caa0 | 580 | 1 | 0 | ✓ |
-| 0x422fc0 | 1002 | 1 | 9 |  |
 
-### (unsurveyed) (6)
+### CGameScreen + dialog dispatch + game init (0x42ecc0) (1)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
-| 0x4c1b90 | 7 | 1 | 0 | ✓ |
-| 0x4c1b20 | 58 | 1 | 0 | ✓ |
-| 0x503ac0 | 61 | 1 | 1 |  |
-| 0x5311d0 | 133 | 1 | 0 | ✓ |
-| 0x41caa0 | 580 | 1 | 0 | ✓ |
 | 0x422fc0 | 1002 | 1 | 9 |  |
 
-### (unsurveyed) (6)
-
-| VA | size | ported callers | unported deps | leaf |
-|----|-----:|---------------:|--------------:|:----:|
-| 0x4c1b90 | 7 | 1 | 0 | ✓ |
-| 0x4c1b20 | 58 | 1 | 0 | ✓ |
-| 0x503ac0 | 61 | 1 | 1 |  |
-| 0x5311d0 | 133 | 1 | 0 | ✓ |
-| 0x41caa0 | 580 | 1 | 0 | ✓ |
-| 0x422fc0 | 1002 | 1 | 9 |  |
-
-### (unsurveyed) (6)
-
-| VA | size | ported callers | unported deps | leaf |
-|----|-----:|---------------:|--------------:|:----:|
-| 0x4c1b90 | 7 | 1 | 0 | ✓ |
-| 0x4c1b20 | 58 | 1 | 0 | ✓ |
-| 0x503ac0 | 61 | 1 | 1 |  |
-| 0x5311d0 | 133 | 1 | 0 | ✓ |
-| 0x41caa0 | 580 | 1 | 0 | ✓ |
-| 0x422fc0 | 1002 | 1 | 9 |  |
-
-### MFC widget / cache init helpers (0x42ecc0 family) (5)
+### CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool (5)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -96,18 +64,7 @@ ported code, see `ROADMAP.md`.
 | 0x464730 | 205 | 1 | 0 | ✓ |
 | 0x464410 | 280 | 1 | 1 |  |
 
-### (unsurveyed) (6)
-
-| VA | size | ported callers | unported deps | leaf |
-|----|-----:|---------------:|--------------:|:----:|
-| 0x4c1b90 | 7 | 1 | 0 | ✓ |
-| 0x4c1b20 | 58 | 1 | 0 | ✓ |
-| 0x503ac0 | 61 | 1 | 1 |  |
-| 0x5311d0 | 133 | 1 | 0 | ✓ |
-| 0x41caa0 | 580 | 1 | 0 | ✓ |
-| 0x422fc0 | 1002 | 1 | 9 |  |
-
-### main loop + texture cache + arc/glcfg + CScreenList (10)
+### main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader (10)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -122,25 +79,22 @@ ported code, see `ROADMAP.md`.
 | 0x4b57c0 | 244 | 1 | 1 |  |
 | 0x4b8940 | 247 | 1 | 1 |  |
 
-### (unsurveyed) (6)
+### window/input init + vec/matrix math + sim economy + mem/list utils (2)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
 | 0x4c1b90 | 7 | 1 | 0 | ✓ |
 | 0x4c1b20 | 58 | 1 | 0 | ✓ |
-| 0x503ac0 | 61 | 1 | 1 |  |
-| 0x5311d0 | 133 | 1 | 0 | ✓ |
-| 0x41caa0 | 580 | 1 | 0 | ✓ |
-| 0x422fc0 | 1002 | 1 | 9 |  |
 
-### (unsurveyed) (6)
+### contract bytecode VM + town economy + char mgmt + world tick + ships (1)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
-| 0x4c1b90 | 7 | 1 | 0 | ✓ |
-| 0x4c1b20 | 58 | 1 | 0 | ✓ |
 | 0x503ac0 | 61 | 1 | 1 |  |
+
+### settlement data + caravan logistics + diplomacy + building + naval ops (1)
+
+| VA | size | ported callers | unported deps | leaf |
+|----|-----:|---------------:|--------------:|:----:|
 | 0x5311d0 | 133 | 1 | 0 | ✓ |
-| 0x41caa0 | 580 | 1 | 0 | ✓ |
-| 0x422fc0 | 1002 | 1 | 9 |  |
 

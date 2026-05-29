@@ -258,3 +258,230 @@ writing port code, keep the German names verbatim — the engine's
 > every adjacent entry was German).  See
 > `docs/findings/cpr-archives.md` for the full extension /
 > path-prefix breakdown.
+
+---
+
+# Survey batch — 2026-05-29 subsystem audit (#8–#21)
+
+> The entries below were surfaced by the `openmare-subsystem-survey`
+> workflow (read-only Explore agents reading the Ghidra decompile across
+> the whole binary; see PROGRESS 2026-05-29). They are **decompile-grade**
+> — offsets, strides, and magic constants are read from the export, not all
+> Frida-confirmed. Treat them as strong leads worth verifying at the byte
+> level (r2 / Frida) before a port depends on the exact number. They're
+> recorded now so the next session doesn't re-read the same functions.
+
+## 8. Scene index `0x28` is a magic "no scene" sentinel
+
+`CMainFrame+0x214` holds the active scene index (0 = title, 1 = main menu).
+The value `0x28` (40) is not a real scene — it's a "no scene / reset" state
+written by `FUN_00439680` and `FUN_004392e0`, and the scene-index getter
+`FUN_004b9540` returns 0 when the index is `< 0` or `0x28`. There is no
+`scene_table[0x28]`; dereferencing it would read garbage. **Any port must
+guard scene lookups against this sentinel**, not just bounds-check.
+
+> 📍 Survey 2026-05-29 (title→menu milestone). `FUN_0043d030`,
+> `FUN_004b9540`, sentinel writes at `FUN_00439680:69` / `FUN_004392e0:33`.
+
+## 9. Scenes are MSVC array-ctor'd embedded objects at fixed strides
+
+The two title/menu scenes (`scene[0]` @ `CMainFrame+0x20`, `scene[1]` @
+`+0xf8`) are a 2-element `C2DAnimation` array built in `CScreenList::ctor`
+(`FUN_004b8740`) via the MSVC exception-safe array constructor
+`FUN_00639e9c(begin=this+0x08, stride=0xd8, count=2, ctor=FUN_004acdd0,
+dtor=FUN_004ace40)`. **`C2DAnimation` is therefore exactly `0xd8` (216)
+bytes** — change the layout and `+0xf8` no longer lands on `scene[1]`.
+`CGameScreen` (0x422fc0) similarly embeds **12** `C2DAnimation`-ish objects
+at stride `0xa0`. The title BG is a *third*, external instance at
+`0x006cc5d0` dispatched from the `+0x8` view list, not from either embedded
+scene — it must be managed separately or the background is lost/doubled.
+
+> 📍 Survey 2026-05-29 (title→menu milestone). `FUN_004b8740`,
+> `FUN_00639e9c`, `0x422fc0`. Builds on `winmain-and-bootstrap.md`.
+
+## 10. Menu buttons have a load-bearing debounce timer; the state array is exactly 8 slots
+
+`FUN_004c78b0` (the per-button click query) reads *and writes* button state
+in place (`*ECX[0x2f]`) and gates repeat-fires on an internal debounce timer
+at `*ECX[0x36]`. Without it a held click fires ~50×/s (every frame at 50
+FPS). The per-button state array at `CMainFrame+0x204` has **exactly 8
+slots**; `FUN_0043d030` hardcodes `< 8` at ~20 sites. Flag bits: `0x80` =
+focused, `0x02` = hover, `0x01` = enabled. A port must replicate the timer
+and not resize the array without touching every loop bound.
+
+> 📍 Survey 2026-05-29 (title→menu milestone). `FUN_004c78b0:17-26`,
+> `FUN_0043d030`.
+
+## 11. Struct-stride cheat sheet (the engine indexes flat arrays by hardcoded byte stride)
+
+The simulation has no generic container — it indexes parallel flat arrays by
+a baked-in record size. The ones the survey kept seeing:
+
+| array | base global | stride |
+|-------|-------------|-------:|
+| towns / cities | `DAT_006de508` | `0x9f8` (2552) |
+| town detail buffer | `DAT_006dd7a4` | `0x180` (384) |
+| merchant / ship records | (via `0x530400`) | `0x650` (1616) |
+| ship entity array | `DAT_006df270` | `0x1024` (4132) |
+| battlefield entities | — | `0x180` (384) |
+
+Town index is a `ushort` masked `& 0xffff` then `* 0x9f8`. **These strides
+are load-bearing**: get one wrong and the whole array desyncs silently.
+Catalogue them as you confirm each, and keep them in one place in `src/`.
+
+> 📍 Survey 2026-05-29 (bands 0x410000, 0x4a0000, 0x510000, 0x5c0000).
+
+## 12. Custom list-control messages live outside the `WM_*` range
+
+UI list controls are driven by `SendMessageA` with message codes `0x180`,
+`0x184`, `0x186`, `0x19a` — below `WM_USER` (`0x400`) and not standard
+`WM_*` values. They're a bespoke control protocol, not Win32 listbox
+messages, so a port can't lean on common-control semantics; it must
+reproduce the engine's own handler dispatch. "No selection" is the marker
+`0xffffff`, not `-1`.
+
+> 📍 Survey 2026-05-29 (band 0x410000-0x420000). `0x41fc40`, `0x4198f0`,
+> `0x420490`.
+
+## 13. The localization INI parser is hand-rolled, with one shared 4 KB scratch buffer
+
+`FUN_004be1e0` reimplements INI parsing by hand (byte-compares against
+`'['`=0x5b, `'='`=0x3d, CR=0x0d, …) over a memory-mapped CPR file rather
+than calling `GetPrivateProfileStringA` — presumably so archive-stored INIs
+don't touch the registry. Text lists (city/ship names) treat 0x00–0x40 as
+whitespace/control and 0x41–0xff as text, preserving Latin-1 umlauts with no
+conversion. **All** string retrievals land in one fixed `0x1000`-byte
+scratch buffer `DAT_006dbb58` — no pooling, and strings > 4 KB silently
+truncate. A dual-path flag (`*ECX[0x30]`) switches between "system INI
+first" and "archive first"; mis-init silently flips locale source.
+
+> 📍 Survey 2026-05-29 (strings/localization milestone). `FUN_004be1e0`,
+> `FUN_004be060`, `DAT_006dbb58`.
+
+## 14. Miles audio negotiates the sample rate by a halving fallback ladder
+
+`FUN_00441e10` opens the wave device starting at the configured rate
+(`DAT_00697be4`, usually 44100/16-bit). On failure it **halves the rate and
+retries** down to an `11025 Hz` (`0x2b10`) floor; if still failing it drops
+to **8-bit @ 44100**; the final hard default is 44100/16/stereo. There is no
+error path if everything fails — audio just stays uninitialized. The boundary
+constants (`0x2b11`=11025, `0x5622`=22050, `0xac45`=44100) also appear as a
+validator in `FUN_004bc010`: rates must be multiples of 11025. Preserve the
+exact ladder or stored audio config diverges.
+
+> 📍 Survey 2026-05-29 (audio milestone). `FUN_00441e10:34-100`.
+
+## 15. The audio manager's stream array, position math, and volume scaling are all quietly bespoke
+
+Three things in the Miles wrapper a naive port gets wrong:
+
+- **Stream slots are positional**: `[0,1]` unused, `[2]` foreground music,
+  `[3]` archive (the prior foreground, swapped out with a frame timestamp at
+  `+0x75`), `[4]` SFX-next, `[5]` ambient. Opening new foreground music
+  swaps `[2]→[3]`; resume restores `[3]→[2]` only if flags match. Save/load
+  mid-swap leaves `[3]` populated and resume timing off.
+- **Stream position is reported as a *delta*** (current − loop-start), not
+  absolute (`FUN_00442c20:16-17`). Return absolute and the music progress
+  bar jumps.
+- **Master volume is percent [0,100]** but per-stream is clamped to Miles'
+  native `[0,127]` via `(percent * stream_vol) / 100` with integer
+  truncation (round-down), then `MIN(0x7f, MAX(0, …))`.
+
+Title music is loaded dynamically from `scripts/sound.ini` (`Titel_N` keys
+under `Gebaeude`); the count array is over-allocated by one (`count*4 + 4`).
+
+> 📍 Survey 2026-05-29 (audio milestone). `FUN_004426c0`, `FUN_00442c20`,
+> `FUN_00441cd0`. Audio manager singleton `DAT_006cbdb8`.
+
+## 16. The game-world clock is byte-packed at `0x006de4a0`
+
+The `GAME_WORLD` time state (community VA `0x006DE4A0`) is a 4-byte packed
+field: byte0 = month, byte1 = town index, byte2 = season/state, extracted by
+shift+mask, not by struct fields. `DAT_006de4a4` is a separate per-tick
+time counter compared against `0x3b`/`0x14c`/`0x12f`/`0x5a` for
+seasonal/hourly dispatch. The per-tick dispatcher itself wasn't located in
+the static decompile (the object's vtable is set up in code the export
+doesn't surface) — the tick appears to fire through `vtable[0x14]` reached
+via a scene-transition chain (`FUN_004caad0 → FUN_004d2ed0`), **not** from
+the title main loop. Decode the packing exactly or the tick dispatch
+misfires.
+
+> 📍 Survey 2026-05-29 (save-load + sim-tick milestones). `DAT_006de4a0`,
+> `FUN_0054de90`, `FUN_004d2ed0`. **Open**: locate the tick entry (likely
+> needs Frida — the GAME_WORLD ctor isn't in the export).
+
+## 17. Binary asset reads fail silently — no error propagation
+
+The low-level archive binary-read gates (`FUN_00402760` / `FUN_00402860`)
+return success/skip with **no error propagation**. Navmap population and the
+scrollmap init (`FUN_00444d30`) therefore either succeed or *silently skip*
+— a missing/corrupt binary section yields a half-built world rather than a
+diagnostic. A faithful port should reproduce the silent-skip (so the same
+saves load) but a debug build should log it, because this hides real
+problems.
+
+> 📍 Survey 2026-05-29 (save-load milestone). `FUN_00402760`, `FUN_00444d30`.
+
+## 18. Trade contracts run on a 24 KB bytecode interpreter
+
+`FUN_004ecf64` is a **24 270-byte** function that interprets bytecode pulled
+from contract templates — i.e. contract/quest logic is *data-driven* via a
+bespoke bytecode state machine, not hardcoded C. (The community has
+documented "scheduled-task bytecode" in the p3modding wiki; this is very
+likely the same VM.) Porting contract behavior faithfully means porting the
+interpreter + the opcode table, not transcribing per-contract logic.
+Character classes are likewise dispatched by `switch(param[2])` with
+*non-uniform* struct sizes per class (`0x16d00 … 0x2ac600`).
+
+> 📍 Survey 2026-05-29 (band 0x4e0000-0x510000). `FUN_004ecf64`,
+> `FUN_004e4a44`. Cross-ref p3modding scheduled-task bytecode.
+
+## 19. Asset path separators are inverted (`/` → `\`) as a pre-lookup canonicalization
+
+`FUN_0064ce30` rewrites `'/'` (0x2f) → `'\'` (0x5c) in place on the search
+string *before* the archive lookup in `FUN_004aecd0` — it's a one-shot
+canonicalization, not a per-miss fallback. CPR entries are stored with
+backslashes; engine call sites often pass forward slashes. Combined with the
+case-insensitive match already noted, archive lookup is "normalize then exact
+match". (Our `src/arc.c` should do the same normalization.)
+
+> 📍 Survey 2026-05-29 (CPR-internals milestone). `FUN_0064ce30`,
+> `FUN_004aecd0`. Extends `cpr-archives.md`.
+
+## 20. Geometry is isometric fixed-point: 8-direction single-byte headings + a `0x22/0x16` aspect ratio
+
+The hex/iso pathfinding and collision code never uses floats for headings:
+the 8 compass directions are single-byte constants `0x00/0x20/0x40/0x60/
+0x80/0xa0/0xc0/0xe0` (with inverted `value − 0x100` variants), dispatched
+through a hardcoded table at `FUN_0058b740` with 100+ call sites. Screen
+projection multiplies the y-axis by the ratio `0x22/0x16` (= 34/22 ≈ 1.375)
+to compensate for the isometric tile aspect, and clips via integer division
+by `(map_dim + 1)` — classic 16.16-style fixed point. Sprite objects are
+built by a factory (`FUN_00557d10`) with **28 hardcoded type→ctor mappings**
+(sizes `0x24`–`0x9c`), no indirection — all 28 must be transcribed by hand.
+
+> 📍 Survey 2026-05-29 (band 0x560000-0x5c0000). `FUN_0058b740`,
+> `FUN_0058d030`, `FUN_00557d10`, `0x5663d0`.
+
+## 21. Scattered hand-rolled numerics: a magic `2_000_000` frame budget, `%200`-is-one-second, `rand()%3` shake, and `|0x1f` string buckets
+
+A grab-bag of small bespoke-math tells, all worth matching for fidelity:
+
+- **Map renderer frame budget** (`0x595ca0`): `interval = 2000000 /
+  (town_delta) + accumulator` — a mysterious `2 000 000` µs constant gating
+  redraw cadence. No obvious derivation; copy it verbatim.
+- **`% 200` = one game-second** (`0x492150`): 200 ticks at 50 FPS = 1 s; stat
+  aggregation uses `(tick % 0x14 - 10) * v * 0x10000 / 100 >> 0x10` —
+  hand-rolled fixed-point percentage to avoid the FP runtime.
+- **Camera shake** (`0x48db50`): `rand() % 3 - 1` with a manual out-of-range
+  negate against state bytes `DAT_006b9e78/79` — bespoke clamp, not a library.
+- **NPC behavior RNG** (`0x458050`): a 10-slot float weight table accumulated
+  and divided by `32768.0` — tuned probabilities, reproduce exactly for
+  deterministic AI.
+- **String-pool allocator** (`0x464530`): rounds size up via `size | 0x1f`
+  (32-byte buckets) — a pre-STL small-string bump allocator.
+- **UI text directives**: the formatter (`0x462520`) interprets `\l` `\r`
+  `\n` inline layout escapes in dialog strings — resource text is
+  human-authored with directives, not pre-rendered.
+
+> 📍 Survey 2026-05-29 (bands 0x460000, 0x480000, 0x560000). VAs inline above.

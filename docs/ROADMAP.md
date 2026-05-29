@@ -3,12 +3,16 @@
 > Hand-maintained. The mechanical "what's reachable from ported code" frontier
 > lives in [`port-frontier.md`](port-frontier.md) (derived from the call graph);
 > this file adds the *semantic* layer the call graph can't give: the
-> user-facing milestone order, and a map of which subsystem lives where in
-> `Patrician3.exe`. Update by hand as milestones land.
+> user-facing milestone order, a map of which subsystem lives where in
+> `Patrician3.exe`, and per-milestone port-readiness cards.
 >
-> The subsystem map below is **seeded by the `openmare-subsystem-survey`
-> workflow** (read-only Explore agents over the engine-proper address bands +
-> the forward port path). Re-run that survey, or `gen_frontier.py`, to refresh.
+> The subsystem map + cards below were **seeded by the
+> `openmare-subsystem-survey` workflow** (2026-05-29; 23 read-only Explore
+> agents — 15 mapping address bands, 8 scouting the forward path). Findings are
+> **decompile-grade**: strong leads, but verify exact offsets/strides at the
+> byte level before a port depends on them. Re-run that survey, or
+> `gen_frontier.py`, to refresh. Quirks the survey found are in
+> [`findings/engine-quirks.md`](findings/engine-quirks.md) #8–#21.
 
 ## Milestone order (user-facing, from PLAN §5)
 
@@ -18,36 +22,148 @@ visually-verifiable checkpoint against retail (the harness diffs frames).
 | # | milestone | state | notes |
 |---|-----------|-------|-------|
 | 0 | Title screen renders | ✅ done | 3 C2DAnimation draws (BG + cursor + text-cursor); see `findings/sgl-renderer.md`, PROGRESS 2026-05-25/26 |
-| 0b | True 800×600 windowed mode | 🔲 blocked | `sgl_InitScreen` hijacks to 1920×1080 WS_POPUP; needs the `initscreen_window_probe` run against the drop-in (user-present visual session) |
-| 1 | Title → main menu → settings → exit | 🔲 next | the menu-button hit-test + CScreenList scene switch (CMainFrame+0x214) |
-| 2 | Campaign init: load a save, render the scrollmap | 🔲 | save loader + game-world populate + map render |
-| 3 | Game-world tick (`TICKS_PER_DAY=256` sim clock) | 🔲 | per-tick dispatcher around GAME_WORLD @ 0x006DE4A0 |
-| 4 | Town interior screens (tavern, shipyard, …) | 🔲 | |
-| 5 | Ship handling + trade routes | 🔲 | `.rou` format documented in p3modding |
-| 6 | Sea battles | 🔲 | sea-battle math documented in p3modding |
+| 0b | True 800×600 windowed mode | 🔲 blocked | `sgl_InitScreen` hijacks to 1920×1080 WS_POPUP; needs the `initscreen_window_probe` run against the drop-in (user-present visual session). Quirk #6: the D3D9 wrapper only enters the real device path on `SetCooperativeLevel(FULLSCREEN\|EXCLUSIVE)` |
+| 1 | Title → main menu → settings → exit | 🔲 **next** | scene index `CMainFrame+0x214`; card below. `moderate` |
+| 2 | Campaign init: load a save, render the scrollmap | 🔲 | save loader + game-world populate + map render. `moderate`+ (binary save format still TBD) |
+| 3 | Game-world tick (`TICKS_PER_DAY=256` sim clock) | 🔲 | per-tick dispatcher around `GAME_WORLD` @ `0x006DE4A0`. `hard` (tick entry not yet located) |
+| 4 | Town interior screens (tavern, shipyard, …) | 🔲 | town/city screens cluster at `0x5e****` |
+| 5 | Ship handling + trade routes | 🔲 | `.rou` documented in p3modding; trade-route UI at `0x41****` |
+| 6 | Sea battles | 🔲 | sea-battle system at `0x60****`; math documented in p3modding |
 | 7 | Multiplayer synchronization | 🔲 | operation-sync model documented in p3modding |
 
-## Subsystem map — `Patrician3.exe` (engine-proper, below 0x630000)
+## Subsystem map — `Patrician3.exe` (engine-proper, below `0x630000`)
 
-> **Populated by the subsystem-survey workflow.** Until that synthesis lands,
-> the authoritative per-band hints live in `tools/gen_frontier.py`'s `BANDS`
-> table and the existing `findings/` docs. This section will hold: band →
-> subsystem(s) → representative VAs → which `findings/` doc covers it.
+Where each subsystem lives, by address band. Representative VAs are entry/driver
+functions, not exhaustive. **The forward path is non-contiguous**: the menu/UI
+shell is scattered across `0x40****`–`0x4a****`, the bootstrap + main loop sit
+at `0x4b****`–`0x4c****`, and the *simulation* (the bulk of the eventual port)
+is the large contiguous block `0x4e****`–`0x62****`.
 
-_(pending survey synthesis — see PROGRESS for the audit dispatch)_
+| band | dominant subsystems | representative VAs |
+|------|---------------------|--------------------|
+| `0x401000` | low-level class/vtable ctors+dtors; **arc_\* CPR file-IO wrappers**; display-adapter enumeration + HW gate (registry `SOFTWARE\Ascaron\Patrizier 3`); per-screen UI composition renderers | `0x402760` (arc file ctor), `0x402e00` (adapter enum), `0x403720`/`0x404b50`/`0x406d50` (screen renderers) |
+| `0x410000` | **City/warehouse goods UI**, ship cargo UI, trade-route/convoy UI, town population UI, letters/logbook, Kontor UI, dialog/string formatting | `0x4115d0` (city goods), `0x415700` (routes), `0x416040` (population), `0x41d9b0` (Kontor) |
+| `0x420000` | `CGameScreen` (12 embedded scene objects); dialog render/dispatch; **game init/subsystem setup** (`FUN_0042ecc0` MFC-widget/cache init); shutdown | `0x422fc0` (CGameScreen), `0x42ecc0` (game init), `0x427960` (cleanup) |
+| `0x430000` | game-screen setup; **frame-and-game-logic**; **game-state save/load**; asset/resource lookup; animation updates; **title→menu event dispatch** | `0x43d030` (title event loop), `0x4335b0`/`0x436ad0` (save/load), `0x43a2a0` (frame logic) |
+| `0x440000` | menu/UI framework; **AIL-based audio system**; entity/NPC simulation; pathfinding/navmesh | `0x441e10` (audio init), `0x444800`/`0x44c3b0` (NPC sim), `0x445010` (pathfinding) |
+| `0x450000` | ship-convoy dialog; port/harbor render+validation; Miles sample mgmt; object state-machine/scripting eval; 2D viewport + dirty-rect; NPC dialogue; vertex/poly lists | `0x458050` (scripting eval), `0x453e30` (viewport), `0x45a470` (audio) |
+| `0x460000` | **CWinApp init / CMainFrame bootstrap**; UI/dialog text render+layout; event/input message handling; CPR texture init; 2D sprite/bitmap render+clip; string-pool allocator | `0x463240` (InitInstance), `0x462520` (text fmt), `0x460d10` (scrollbar), `0x464530` (string pool) |
+| `0x480000` | UI layer render dispatcher + scene composition; character/unit sprite anim; crew/fleet inventory overlay; game-state bootstrap; trade-route viz | `0x48dd70` (UI dispatcher), `0x490f80` (unit anim), `0x489b80` (bootstrap) |
+| `0x4a0000` | main UI screen dispatcher + world-view render (27-state switch); **archive/resource loading**; UI component lifecycle; town economic display; SGL thunk wrappers | `0x4a5dd0` (screen dispatch), `0x4ae030` (archive), `0x4b0120` (SGL thunks) |
+| `0x4b0000` | **main loop + frame limiter**; SGL renderer init + thunks; audio init; **config/settings parse (gl.cfg, P2.cfg)**; scene-graph dispatch; input/frame-time | `0x4b8a40` (main loop), `0x4bd180` (limiter), `0x4bc010` (cfg), `0x4bc880` (archive loader) |
+| `0x4c0000` | window init + input capture; SFX/voice audio; **vector/matrix math** (rotations); script/config parse + UI init; **game sim/economy** (cargo/production/trade); memory/list utils | `0x4c0a20` (window init), `0x4c1f60` (vec math), `0x4d3b40` (economy) |
+| `0x4e0000` | **trade-contract bytecode VM**; per-town economic sim (prices/supply/demand); character/merchant mgmt; **world-sim tick dispatcher**; ship/fleet movement; port/city state | `0x4ecf64` (contract VM), `0x4e2144` (town econ), `0x4e4984` (tick), `0x4e9564` (ship move) |
+| `0x510000` | settlement/city data mgmt; trade goods + caravan logistics; caravan/merchant pathfinding; settlement economics; message/event queue; diplomacy; building/infra; naval ops | `0x51d870` (sim step), `0x520840` (goods), `0x51f3a0` (caravan path), `0x51a070` (diplomacy) |
+| `0x560000` | NPC/entity AI state machine; **hex-grid pathfinding + LOS + terrain**; 2D anim sprite system; map/terrain tile gen+render; NPC melee; rect/bbox math | `0x560970` (NPC AI), `0x58b740` (hex pathfind), `0x595ca0` (map render), `0x579380` (melee) |
+| `0x5c0000` | scene-graph/screen lifecycle; **game-mechanics engine** (auctions/trades/warehouses/contracts); town-mgmt screens (alderman/goods/construction/welfare); ship/maritime UI; **sea-battle/naval combat**; merchant/NPC mgmt; commodity/inventory | `0x5c3dd0` (mechanics), `0x5e6190` (town screens), `0x60c1c9` (sea battle), `0x5c9a60` (commodities) |
+
+> `0x630000`+ is the CRT / MSVCP60 STL / MFC42 boilerplate tail — linked by
+> the drop-in, not ported (see `STATUS.md`).
 
 ## Next-chip triage
 
-> Seeded from `port-frontier.md` (mechanical) + the milestone scouts (semantic).
-> **difficulty:** `mechanical` = verbatim leaf port · `moderate` = maps a struct
-> or several globals · `hard` = jump table / float math / unknown layout.
+Mechanical leaves reachable from ported code are in `port-frontier.md` (15
+leaves today; the touched set is still small because `src/` is a thin shell).
+The **semantic** next move is milestone 1 (title→menu) — it's reachable, fully
+scouted, and the first new visible frame. After that, milestone 0b (windowed
+mode) unblocks clean side-by-side diffing for everything downstream.
 
-_(pending survey synthesis)_
+For raw leaf ports while between milestones, `0x4bae80` (53 B, 2 ported
+callers) and the `0x464***` string-pool/cache-init helpers are the cheapest
+real wins; everything else in the leaf list is a 1-caller helper.
 
 ## Per-milestone port-readiness cards
 
-> Each card: best entry VA to port from, key functions, load-bearing globals,
-> cross-subsystem dependencies, difficulty, gotchas, quirks. Seeded by the
-> milestone scouts.
+> Each card: best entry VA, key functions, load-bearing globals, dependencies,
+> difficulty, gotchas, quirks. Seeded by the milestone scouts (2026-05-29).
 
-_(pending survey synthesis)_
+### M1 — Title → main menu transition `[moderate]` ← NEXT
+
+- **Entry:** `FUN_0043d030` (4029 B) — the title-screen event dispatcher (NOT
+  scene init), fired per-frame from the main loop's view-list dispatch.
+- **Key fns:** `FUN_004c78b0` (button-click query + debounce), `FUN_0043c090`
+  (title event top-level), `FUN_0043ed40` (modal scene-switch helper),
+  `FUN_004ad540` (vtable[0x27] per-frame C2DAnimation draw, used by both
+  scenes), `FUN_004acf90` (INI loader that populates `scene[1]`'s channels —
+  same path as the 396 external widgets).
+- **Globals:** `CMainFrame` @ `0x006da5f0`: `+0x214` = active scene index
+  (0=title, 1=menu, **0x28=no-scene**), `+0x204..0x20b` = 8-slot button-state
+  array, `+0x18` = `CScreenList` holding `scene[0]`@`+0x20` / `scene[1]`@`+0xf8`.
+  `DAT_006d1c7c` = multi-screen manager (scene-index table at `+0x468`).
+  `DAT_006dab50/48` = mouse X/Y.
+- **Deps:** scene graph (done — title renders), INI parser + font loader
+  (exist), main loop (exists). **No new input path** — clicks arrive as MFC
+  messages and land in `+0x204` via existing machinery.
+- **Gotchas:** guard the `0x28` sentinel (quirk #8); keep `C2DAnimation`
+  stride `0xd8` and the 8-slot button array (quirk #9, #10); the title BG is an
+  *external* instance `0x006cc5d0`, manage it separately. The menu scene[1]
+  populates via `FUN_004acf90` at runtime — not hardcoded.
+- **Quirks:** #8 (0x28 sentinel), #9 (scene strides), #10 (button debounce).
+
+### M0b — True 800×600 windowed mode `[moderate, blocked]`
+
+- See PROGRESS 2026-05-26 carry-forward + quirk #6. `sgl_InitScreen` in the
+  SGL DLL hijacks the window. Needs the empirical `initscreen_window_probe`
+  run **against the drop-in** (user-present visual session) to pick between
+  the three recorded hypotheses. Not a new RE target so much as a verification.
+
+### M2 — Save-file load → scrollmap render `[moderate, partial]`
+
+- **Entry:** `FUN_00636dd0` (save metadata loader). Campaign init
+  `FUN_00430020`; scrollmap init `FUN_00444d30`.
+- **Key fns:** `FUN_004be060`/`FUN_004be0b0` (section loaders), `FUN_00402760`
+  (binary read gate), `FUN_004f7bb0` (economy tick), `FUN_0054de90` (per-tick
+  world dispatcher).
+- **Globals:** `DAT_006de4a0` (packed game time — quirk #16), `DAT_006de4b0`
+  (town count), `DAT_006de508` (towns array, stride `0x9f8`), `DAT_006dd7a4`
+  (town detail, stride `0x180`).
+- **Open / TBD:** the **binary** save deserializer is NOT in the decompiled
+  INI loaders — only the INI-config sections are mapped. Locate the
+  town/ship/world binary reader (cross-ref p3-lib/p3-api save spec; likely a
+  Frida trace of the load path). Binary reads fail silently (quirk #17).
+- **Quirks:** #16 (packed clock), #17 (silent read fail).
+
+### M3 — Game-world simulation tick `[hard]`
+
+- **Entry:** unknown. The `GAME_WORLD` object @ `0x006DE4A0` and its vtable do
+  not appear in the static export (ctor is in code Ghidra didn't surface). The
+  tick seems to fire through `vtable[0x14]` reached via a scene-transition
+  chain (`FUN_004caad0 → FUN_004d2ed0`), not from the title main loop.
+- **Approach:** Frida — set `ECX = 0x006DE4A0`, hook the candidate dispatchers,
+  and capture the tick entry + vtable live. The whole `0x4e****`–`0x62****`
+  simulation block hangs off this.
+- **Quirks:** #3 (frame counter dual-bump — sim may depend on it), #16.
+
+### M-input — Input subsystem `[moderate]` — **CRITICAL: not DirectInput**
+
+- The engine does **not** use DirectInput. Input is pure Win32 message pump
+  (`PeekMessageA`/`DispatchMessageA`) in `FUN_004b8a40`, routed through the MFC
+  message map. `sgl_GetCursorData` is dead code (zero callers). A headless
+  harness **must inject `WM_*` messages**, not synthesize `GetDeviceState`.
+- Mouse globals `DAT_006dab50/48`; input-block gate at main-object `+0x229`.
+  The MFC handlers are FLIRT-compiled-away — to map them, hook `DispatchMessageA`
+  and log `(msg, wParam, lParam)`. Cross-ref `findings/input-trace.md`.
+
+### M-audio — Miles Sound System `[moderate]`
+
+- **Entry:** `FUN_00441e10` (AIL_startup + device init). Manager singleton
+  `DAT_006cbdb8` (allocated in `InitInstance` via `FUN_004419a0`). Config from
+  `scripts/sound.ini`. 38 `AIL_*` calls across 9 wrappers.
+- **Quirks:** #14 (sample-rate fallback ladder), #15 (stream-slot ordering,
+  delta position, percent→127 scaling).
+
+### M-strings — Localization / strings.dat `[moderate]`
+
+- Two-tier: CPR text files + hand-rolled INI parse. **Entry:** `FUN_004be1e0`
+  (manual INI parser). City names `FUN_005125e0`; name-list index
+  `FUN_005128d0`. Active CPR container `DAT_006dccc8`.
+- **Quirks:** #13 (hand-rolled parser, shared 4 KB buffer, silent truncation).
+
+### M-cpr — CPR archive loader internals `[moderate, mostly done]`
+
+- **Entry:** `FUN_004bc880` (creates `arc_CreateContainerEx("sgl2d",1)`, loops
+  `arc_AppendArchive`, stores handle in `DAT_006dccc8`). Iteration via
+  `FUN_004aecd0` (`arc_GetFirstFileStart`/`GetNextFileName` + `PathMatchSpecA`).
+  Already largely covered by `src/arc.c` + `findings/cpr-archives.md`.
+- **Quirks:** #1 (4 KB-aligned index pages), #7 (German names), #19 (path
+  separator inversion — add to `arc.c` if not present).

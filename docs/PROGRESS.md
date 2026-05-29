@@ -7,6 +7,92 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-05-29 — Opus 4.8 audit: infrastructure + wide subsystem survey
+
+First session under Opus 4.8 (superseding 4.7). Goal from the user: audit
+the project and set it up for an efficient run at the **full faithful port**,
+mirroring the meta-infrastructure the openrecet / OpenLords2 siblings gained
+in their own 4.7→4.8 audits, and use a workflow for the wide analysis.
+
+### Part A — derived port-status infrastructure (commit `infra: …`)
+
+OpenMare had strong findings but no orientation/derivation layer. Added,
+matching the siblings and adapted for OpenMare's two differences (it's a
+*drop-in* that links the CRT/MFC tail; it RE's *two* binaries):
+
+- **`tools/gen_port_ledger.py`** → `STATUS.md` + `port-ledger.{json,md}`.
+  Headline % is over **engine-proper** (4164 fns below `0x630000`); the
+  ~5018-fn CRT/MSVCP60/MFC tail is excluded (linked, not ported). SGL-DLL
+  (`0x05*`) refs bucketed as `orphan_refs_by_kind.sgl_dll`. Baseline:
+  **22/4164 touched (0.5%)**, 3 tested.
+- **`tools/gen_frontier.py`** → `port-frontier.md` (next chips from the call
+  graph): 25 frontier fns, **15 portable-today leaves**. Filters the 6-byte
+  SGL jmp-thunks Ghidra doesn't tag.
+- **Enforced hooks** via `core.hooksPath` (wired in `setup.sh`): `commit-msg`
+  pins the co-author trailer at the current model (auto-rewrites stale 4.x);
+  `pre-commit` regen+stages the ledger/frontier and gates on the host suite.
+  `.claude/settings.json` → `guard-paths.sh` hard-denies edits under `vendor/`
+  + `ghidra/projects/`. All smoke-tested; host suite 32/32 green.
+- **`findings/INDEX.md`** (map of the 6 writeups + quirk log);
+  `AGENT-WORKFLOW.md` (session-start orientation, the survey-workflow
+  carve-out, "get max mileage" + update-plan-then-`/clear` discipline);
+  README + STATUS pointers.
+
+### Part B — wide subsystem survey (commit `docs: …`)
+
+Ran `openmare-subsystem-survey` — a **23-agent read-only Workflow** (15
+mapping engine address bands → subsystems, 8 scouting forward port-path
+milestones). The orchestrator synthesized the cards (the agents only
+gathered — the sanctioned exception to the no-subagents rule). Output:
+
+- **`ROADMAP.md` rewritten** with a full subsystem map (15 bands → subsystems
+  → representative VAs) + 8 per-milestone port-readiness cards. Key structural
+  finding: the **simulation is one contiguous block `0x4e****`–`0x62****`**
+  (town economy, contract VM, ships, naval combat, mechanics), while the
+  UI/menu shell is scattered across `0x40****`–`0x4a****` and the
+  bootstrap+main-loop sit at `0x4b****`–`0x4c****`.
+- **14 new engine quirks (#8–#21)** appended to `engine-quirks.md` — scene
+  `0x28` sentinel, `0xd8` scene stride, button debounce, the struct-stride
+  cheat-sheet (`0x9f8` towns / `0x650` merchants / `0x1024` ships), hand-rolled
+  INI parser, Miles sample-rate fallback ladder + stream-slot ordering,
+  byte-packed game clock, the **24 KB trade-contract bytecode VM**, iso
+  fixed-point geometry, etc. Flagged decompile-grade (verify offsets before
+  relying).
+- **`gen_frontier.py` BANDS** relabeled with the surveyed subsystems.
+
+### Headline findings worth not re-deriving
+
+- **Input is NOT DirectInput** — pure Win32 `PeekMessageA`/`DispatchMessageA`
+  through the MFC message map (`FUN_004b8a40`). A headless harness must inject
+  `WM_*`, not `GetDeviceState`. `sgl_GetCursorData` is dead code.
+- **Title→menu (M1) is fully scouted and is the next visible milestone** —
+  entry `FUN_0043d030`, scene index `CMainFrame+0x214`, scene[1] populates via
+  the same `FUN_004acf90` INI path as the title.
+- **Two open RE targets need Frida** (not in the static export): the binary
+  save-file deserializer (M2), and the game-world tick entry / `GAME_WORLD`
+  @ `0x006DE4A0` vtable (M3).
+
+### Stop point — good `/clear` here
+
+- Two commits (infra + survey synthesis). Tests 32/32 green. All derived docs
+  regenerate from the generators (pre-commit auto-stages).
+- The next session boots cold from `STATUS.md` → this entry → `ROADMAP.md`.
+
+### Next session — likely picks (in order of payoff)
+
+1. **Port milestone M1 (title → main menu transition).** Fully scouted card
+   in `ROADMAP.md`: entry `FUN_0043d030`, button query `FUN_004c78b0` (mind the
+   debounce, quirk #10), scene index `+0x214` (mind the `0x28` sentinel, quirk
+   #8), scene[1] populate via `FUN_004acf90`. First new visible frame — needs a
+   human eyeball on the side-by-side.
+2. **Unblock M0b (true 800×600 windowed)** — run `initscreen_window_probe`
+   against the drop-in (user-present visual session) per the three hypotheses
+   in PROGRESS 2026-05-26 + quirk #6.
+3. **Frida-trace the save-load path (M2)** to find the binary deserializer the
+   static export is missing; and the game-world tick entry (M3).
+
+---
+
 ## 2026-05-26 — Open-carry-forward closeout (unattended-RE session)
 
 Worked through the open carry-forwards stockpiled from the
