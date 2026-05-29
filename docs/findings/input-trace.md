@@ -436,13 +436,20 @@ sheets (see `feedback_test_harness_conventions` memory). Two fixes landed:
   and order detected grabs by the engine's numeric suffix (capture order),
   not `st_mtime` (too coarse on `/mnt/c` under turbo).
 - **Real-input suppression** (`--suppress-real-input`, auto-on for hidden
-  replays): the engine pumps `PeekMessageA(hwnd=NULL)`, so a hidden window
-  still receives the user's real mouse/keyboard. The agent now rewrites
-  real mouse(`0x200-0x20a`)/keyboard(`0x100-0x108`) pump messages to
-  `WM_NULL`; injected input (all via `SendMessage` in this mode) bypasses
-  the queue and is untouched. (Subjective "live cursor no longer lights up
-  items" check pending a user-present session — can't synthesize OS input
-  headless.)
+  replays): the agent rewrites real mouse(`0x200-0x20a`)/keyboard
+  (`0x100-0x108`) pump messages to `WM_NULL`; injected input (all via
+  `SendMessage` in this mode) bypasses the queue and is untouched.
+  **User-verified 2026-05-29:** a **hidden-window** replay is not perturbed
+  by the user's live mouse hover — the headless test case (our target) is
+  clean. **Caveat:** with a **visible** window, live hover still leaks
+  through. Mechanism unconfirmed — it may be that a hidden window simply
+  receives no `WM_MOUSEMOVE` (so the filter isn't even exercised), and the
+  visible case reaches `OnMouseMove` via a path the `Peek/GetMessage` hook
+  doesn't cover (wrapper WndProc subclass? non-queue delivery on the
+  foreground window?). Acceptable for now since tests run headless; if a
+  visible-window guard is ever needed, hook `OnMouseMove` (`FUN_004c0d30`)
+  directly and gate on an `injecting` flag set around our `SendMessage`
+  calls, rather than filtering the pump.
 
 Open: replay window comes up **maximized**, not 800×600 (gold still tracked
 fine because we pin logical coords, but a fidelity note).
