@@ -7,6 +7,57 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-05-29 — Title-cursor alpha fixed: bpp=32 + blend index 3
+
+Picked the user-flagged cursor bug (PROGRESS pick #1). The in-engine
+feather cursor rendered as an **opaque black box** with the feather
+inside it — alpha-zero border pixels showing as black instead of the
+parchment BG. User-confirmed the final fix renders "perfect."
+
+### Root cause — two coupled pixel-format mistakes
+
+1. **`sgl_attach_window` hardcoded `bpp=16`.** The 4-element dims[] commit
+   (`b2f172d`, 2026-05-25) picked 16, landing *after* the session where
+   the cursor last worked (`2c6f8d1`, 05:35 same day, which ran at an
+   uninitialised bpp). gl.cfg and retail both run `col_depth=32`. A
+   16-bpp secondary surface cannot composite the 32-bit RGBA cursor.
+2. **The `+0x37` blend-mode byte is indexed by surface bpp.** It selects
+   a rasterizer blend routine from a table keyed on the secondary
+   surface's format, so the "source-alpha" index is *not* portable. The
+   old `findings` reading of "index 2 = source-alpha" was taken at the
+   uninitialised-bpp state and does **not** reproduce at 32 bpp.
+
+### How it was pinned (empirical, not winhook/not bpp-alone)
+
+- Reproduced the black box in a grab (pinned cursor at a fixed pos for a
+  reliable capture). Confirmed it persists in **both** windowed and
+  `--fullscreen` (no-winhook) paths → ruled out the M0b winhook change.
+- Dumped the cursor texture struct: `+0x20`=`(40,40)`, `+0x28`=pitch
+  `0xa0`=40×4 → confirmed 32-bit RGBA with alpha plane present; `+0x37`
+  was correctly 2 at draw time. So the byte *was* set — the meaning was
+  wrong.
+- Swept `+0x37` 0..5 at forced **16 vs 32 bpp**, grabbing each. Result:
+  at 32 bpp **index 3** is true source-alpha (correct colour + alpha);
+  index 5 is colour-modulated; 0/1/2/4 opaque. At 16 bpp *no* index works
+  (3 keeps alpha but blows colour to a white silhouette).
+
+### Fix
+
+`src/main.c`: pass `bpp = g_glcfg.col_depth` (32) to `sgl_InitScreen`, and
+poke `g_tex_cursor[+0x37] = 3`. Documented as **engine-quirk #22** and a
+rewritten `sgl-renderer.md` §"Texture blend-mode byte" with the per-bpp
+table. Host suite 32/32. Committed `1a780ef`.
+
+### Next session — likely picks
+
+1. **M1 — title → main-menu transition** (the next visible milestone;
+   fully scouted in `ROADMAP.md`: entry `FUN_0043d030`, scene index
+   `CMainFrame+0x214`, scene[1] populate via `FUN_004acf90`). Cleanly
+   diff-able now that the title renders 1:1 windowed with a correct cursor.
+2. M2 save-load / M3 world tick (need Frida; see ROADMAP.md).
+
+---
+
 ## 2026-05-29 — M0b root cause nailed: the GOG ddraw.dll wrapper owns the window
 
 Picked M0b (true 800×600 windowed) since it was the milestone explicitly
