@@ -120,6 +120,31 @@ there, TBD:
   2. Additionally hook the wrapper's D3D9 device-creation present-params
      to 800×600 — the "force it" route.
 
+## Lever map — what each override produces (all user-confirmed)
+
+| approach | resulting style | resulting size | background |
+|----------|-----------------|----------------|-----------|
+| default (game's `Afx:` class) | borderless `WS_POPUP` | desktop (1920×1080) | 1:1 in top-left, gray gutter |
+| spoof `GetClassNameA`→`"VideoRenderer"` | **`WS_CAPTION` kept** | desktop (maximized-looking) | — |
+| hook `SetWindowLong`+`SetWindowPos` (caller=ddraw.dll) | `WS_CAPTION` | **800×600** | scaled-down (swapchain still desktop) |
+
+**Conclusion: the wrapper cannot natively produce an 800×600 window for the
+game.** It always sizes the game window to the desktop; the `VideoRenderer`
+branch only spares the caption. A clean 1:1 800×600 windowed result needs
+**two** overrides together:
+  1. **Window** → `WS_CAPTION` + 800×600 (hook the wrapper's
+     `SetWindowLongA`/`SetWindowPos`, or spoof the class for caption + still
+     hook the size).
+  2. **D3D9 swapchain** → 800×600 (hook the wrapper's `CreateDevice`/`Reset`
+     present-params `BackBufferWidth/Height`; `dxcfg` has no resolution
+     token to do this). Otherwise the wrapper scales the 800×600 SGL
+     surface across a desktop swapchain and the result is mis-scaled in
+     the small window.
+
+The window-call hook is proven; the present-params hook is the remaining
+unproven piece (find the wrapper's `IDirect3D9::CreateDevice` site in
+`docs/decompiled-ddraw/` and rewrite the `D3DPRESENT_PARAMETERS`).
+
 ## Reusable harness notes (future GOG ports)
 
 - **Frida `device.spawn` of a console-subsystem mingw exe hangs unless you
