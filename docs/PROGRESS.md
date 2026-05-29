@@ -7,6 +7,68 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-05-29 (pm #2) — CView Inc-0 RE: cursor gap is a 16-bpp surface bug, not the object model
+
+Picked up the planned **CView object-model port** (`plans/cview-object-model.md`)
+at its gate, Inc-0 RE. The RE falsified the plan's Inc-1 premise and
+re-pointed the cursor gap at the windowed-mode bpp blocker. No code shipped
+(one throwaway winhook experiment, reverted); the value is the diagnosis +
+three doc corrections.
+
+### Cursor object model — fully characterised (Inc-0)
+
+- `FUN_004b8940` (cursor init) decoded against r2: builds **2 inline scene
+  objects** at CMainFrame `+0x20`/`+0xf8` (stride `0xd8`), stores pointers in
+  the `+0x1e8` table, zeroes hotspots at `+0x1f0` (stride `0xc`) with a backup
+  copy at `+0x1d0`, sets active index `+0x214=0` and render-enable `+0x228=1`.
+- These are the **CScreenList C2DAnimation scenes** already in
+  `winmain-and-bootstrap.md`: **scene[0] = mouse cursor (`feder0003.tga`),
+  scene[1] = text cursor (`edit_cursor.tga`)**. The plan's "cursor-object
+  array with a shadow layer" was a misread of that table.
+- Per-frame draw = `vtable[0x27]`=`FUN_004ad540`→`FUN_004ad680`: a 4-channel
+  blit loop (`+0x98`=keyA, `+0x9c`=keyB, `+0xa0`=rect[x,y,w,h], `+0xa4`=count),
+  **one `FUN_004bb330` blit per channel — no separate shadow pass**.
+- The **shadow is baked into `feder0003.tga`** (40×40 32-bit RGBA, soft
+  drop-shadow in the alpha; user-confirmed). `+0x228` ≠ shadow; it's the
+  views' render-enable flag (gates `SetZoomFactor+ClearBuffer+Begin3D` and
+  per-view `vtable[0x130]`).
+
+### The actual cursor bug — 16-bpp secondary surface
+
+Headless grabs (cursor seeded via `--mouse`, `--grab-frame`) show the port's
+feather as an **opaque blown-out white silhouette** — no translucency, no
+shadow. Confirmed real (not transient: frames 12/30/50 pixel-identical) and
+rigorously (composited real `feder0003.tga` source-alpha "over" the same BG
+region; the port is opaque where the reference is see-through; user-confirmed
+"blown out").
+
+Root cause: the SGL **secondary surface is 16-bpp R5G6B5** (banding analysis:
+R/B low-3-bits=0, G low-2-bits=0), where engine-quirk #22 says *no* `+0x37`
+index composites a 32-bit RGBA texture. The drop-in passes `dims[2]=32` and
+`screen+0x60` reads 32, and the D3D9 backbuffer is 32-bpp
+(`BackBufferFormat=21`); forcing it to fmt-22 left the secondary 16-bpp — so
+the **secondary's format is set independently of the backbuffer**, in the
+wrapper's DirectDraw surface-creation. A genuine 32-bpp SGL grab exists from
+05-25 (`grabs/Grab_0006.tga`), *before* the windowed override (`2b1255f`) —
+strong evidence that forcing D3D9 `Windowed=1` is what dropped the secondary
+to 16-bpp.
+
+### Consequence for the plan
+
+- **Cursor gap (#3) is de-scoped from the CView object-model port** — it's the
+  same windowed-mode / 32-bpp-secondary problem as the STATUS top blocker, not
+  a render-code or object-model gap. `plans/cview-object-model.md` Inc-1
+  retired; engine-quirk #22 + the plan header corrected.
+- CView plan now covers **only gaps #1/#2** (gold snap + un-hover fade =
+  view-list + selected-index dispatch, Inc-2/Inc-3).
+- **Next decision (user):** confirm with a `--fullscreen` grab that the native
+  wrapper path gives a 32-bpp secondary + correct cursor (display-takeover
+  risk; "likely fails under WSLInterop"), then pick the fix: (a) fullscreen
+  for cursor-accurate captures, (b) coerce a 32-bpp windowed secondary, or
+  (c) the `src/sgl_impl/` own-D3D9-device path.
+
+---
+
 ## 2026-05-29 (pm) — harness cleanup: host-cursor clip + windowed retail
 
 Front-loaded quality-of-life cleanup before the next port task, both

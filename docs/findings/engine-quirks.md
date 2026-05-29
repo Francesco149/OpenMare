@@ -516,3 +516,37 @@ Two traps for the drop-in, both bit us:
 > sweeping `+0x37` 0..5 at forced bpp 16 vs 32 and grabbing each. Fix:
 > `src/main.c` passes `bpp=col_depth` and pokes `+0x37=3`. Full table in
 > `sgl-renderer.md` §"Texture blend-mode byte at +0x37".
+
+> ⚠️ **CORRECTION 2026-05-29 (pm) — trap 1's "pass bpp=32" is necessary
+> but NOT sufficient in windowed mode.** The live drop-in *does* pass
+> `dims[2]=32` to `sgl_InitScreen` (gl.cfg has no `col_depth` key at all —
+> just `TextureCacheSize` — so the port defaults to 32, glcfg.c:79), and
+> `screen+0x60` reads 32. **Yet the SGL secondary surface that
+> `sgl_GrabScreen(2,…)` captures is 16-bpp R5G6B5.** Proven by banding
+> analysis of a fresh grab: in a smooth BG region R has its low 3 bits
+> always 0 (5-bit), G its low 2 bits (6-bit), B its low 3 bits (5-bit) —
+> the R5G6B5 signature. Consequence: the feather cursor renders as the
+> "16-bpp" row above — an **opaque white silhouette**, the soft alpha +
+> baked drop-shadow gone (rigorously confirmed by compositing the real
+> `feder0003.tga` source-alpha "over" the same BG region and diffing: the
+> port is opaque where the reference is translucent; user-confirmed
+> "blown out", stable across frames 12/30/50 — not transient).
+>
+> The D3D9 *backbuffer* is fine — 32-bpp (`BackBufferFormat=21`
+> = D3DFMT_A8R8G8B8, logged via the winhook). Forcing it to fmt 22
+> (X8R8G8B8) leaves the secondary 16-bpp: **the SGL secondary's format is
+> set independently of the D3D9 backbuffer**, deeper in the wrapper's
+> DirectDraw surface-creation path.
+>
+> Timeline points at the **windowed override** (commit `2b1255f`,
+> in-process `Windowed=1` force): a genuine 32-bpp SGL grab exists from
+> 2026-05-25 (`grabs/Grab_0006.tga`, 1 920 018 B = 800×600×4) — i.e. the
+> secondary *was* 32-bpp before the override landed. Hypothesis (untested,
+> needs a `--fullscreen` grab to confirm): forcing D3D9 windowed mode makes
+> the GOG wrapper emulate its DirectDraw offscreen secondary at 16-bpp,
+> whereas the wrapper's native fullscreen path does `SetDisplayMode(…,32)`.
+> If so the cursor is **blocked on the same windowed-mode problem as the
+> STATUS top blocker**, NOT on any render-code or object-model gap. Fix
+> options: (a) fullscreen for cursor-accurate captures; (b) coerce a
+> 32-bpp windowed secondary in the wrapper's surface-creation; (c) the
+> `src/sgl_impl/` own-D3D9-device path. See PROGRESS 2026-05-29 (pm #2).

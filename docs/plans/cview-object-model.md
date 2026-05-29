@@ -1,5 +1,29 @@
 # Plan: faithful CView object-model port (menu render parity)
 
+> 🔻 **SCOPE CORRECTION 2026-05-29 (pm) — gap #3 (cursor shadow) is NOT part
+> of this plan.** Inc-0 RE (below) established the cursor model and falsified
+> the premise that the shadow needs an object-model port:
+> - The two "cursor objects" at CMainFrame `+0x20`/`+0xf8` are the
+>   **CScreenList C2DAnimation scenes** (scene[0] = mouse cursor, scene[1] =
+>   text cursor; `+0x1e8` = scene-pointer table, `+0x214` = active index) —
+>   already mapped in `findings/winmain-and-bootstrap.md`. The init
+>   (`FUN_004b8940`) builds 2 inline scenes; the per-frame draw is
+>   `vtable[0x27]`=`FUN_004ad540`→`FUN_004ad680`, a single-blit-per-channel
+>   loop with **no second shadow pass**.
+> - The cursor **shadow is baked into `feder0003.tga`'s alpha** (40×40 RGBA;
+>   user-confirmed visually). `+0x228` is the views' **render-enable flag**,
+>   not a "shadow layer" — the original premise was wrong.
+> - So the port already draws the cursor through the right call. It renders
+>   **blown-out (opaque white silhouette)** purely because the drop-in's SGL
+>   **secondary surface is 16-bpp** (banding-proven), where no `+0x37` blend
+>   composites a 32-bit RGBA texture — see engine-quirk #22 CORRECTION. That
+>   is the windowed-mode / wrapper bpp problem, tracked separately, **not**
+>   the CView object model.
+>
+> **What remains for THIS plan:** gaps #1 (gold snap) + #2 (un-hover fade),
+> the view-list + selected-index dispatch (Inc-2/Inc-3). Inc-1 below
+> (cursor) is **retired** — superseded by the 32-bpp-secondary work.
+
 > Decision 2026-05-29 (user): port retail's CView scene-graph + cursor-object
 > model rather than tune menu.c's inline approximation. Rationale: the gold-
 > snap / un-hover-fade / cursor-shadow gaps share **one** root cause (the port
