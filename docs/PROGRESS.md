@@ -7,6 +7,55 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-05-29 (pm) — harness cleanup: host-cursor clip + windowed retail
+
+Front-loaded quality-of-life cleanup before the next port task, both
+user-confirmed live. Commit `c680675`.
+
+### 1. Host-cursor dead-zone — FIXED (the user-reported bug)
+
+Running retail (even hidden) trapped the host OS cursor against a ~240 px
+**left-edge dead zone** until a virtual-desktop switch cleared it. Root
+cause (call-traced): the GOG wrapper **`DDRAW.dll` calls
+`user32!ClipCursor(&rect)`** to confine the cursor to the game's 4:3 area
+(`ClipCursor(240,0,1680,1080)` on a 1920×1080 desktop) — and Windows only
+drops the clip on a desktop switch. The agent now rewrites every
+`ClipCursor(non-NULL)→NULL` (default on; `--allow-cursor-clip` opts back
+into native behaviour). User-confirmed: cursor free to the edge.
+
+### 2. `--window-rect WxH[+X+Y]` — movable, sized titled retail window
+
+Caption-style + `SetWindowPos` size/pos override + the `Windowed=1` flip.
+Content fills it cleanly at the **desktop aspect** (`1280x720` on 16:9 —
+user-confirmed "correctly scales… good enough for interactive use"); a 4:3
+`800x600` window squishes (the wrapper presents at desktop 4:3 geometry).
+For pixel-exact frames keep using `--capture-frames` (pre-wrapper 800×600
+SGL grab, always correct regardless of the display window).
+
+### Findings correction (`findings/gog-ddraw-wrapper.md` §CORRECTION)
+
+The prior **"proven 1:1" back-buffer-shrink recipe actually CROPS a real
+scene** (zoom + left gutter) — it was judged on a blank early frame. The
+wrapper computes its present quad as the 4:3 fit of the desktop
+**internally**; verified NOT sourced from `GetSystemMetrics` /
+`GetAdapterDisplayMode` / `GetDeviceCaps` / `GetClientRect` / `WM_SIZE`
+(all hooked — none fire from `DDRAW.dll` or none redirect the quad). True
+4:3 1:1 small-window content would need a `ddraw.dll` present-path
+decompile — deferred (low payoff for a dev window). Same crop bug latent
+in `src/winhook.c`'s back-buffer rewrite (re-test when the drop-in renders
+a real menu). Memory `reference_gog_ddraw_wrapper.md` corrected too.
+
+**Tests green:** 6/6; hidden smoke confirms the cursor-clip hook installs +
+releases fire (caller=DDRAW.dll).
+
+**Stop point** — clean `/clear` boundary: harness cleanup is a complete,
+verified, committed unit. **Next:** resume the planned **CView object-model
+port** (`docs/plans/cview-object-model.md`) — Inc-0 done; Inc-1 = cursor +
+shadow, which still needs the cursor-object **constructor** (fills `+0x1e8`)
+and the **view base vtable** REd (see the prior entry's "Still to RE").
+
+---
+
 ## 2026-05-29 — parity-diff Phase 1 complete; gold/fade/cursor gaps root-caused
 
 Continuation. Goal: finish the call-graph diff machinery and use it to
