@@ -23,7 +23,10 @@ The Phase A capability set:
     --silent-audio        Miles AIL_set_*_volume@8 clamp to 0
     --force-windowed      block desktop takeover (GDI + D3D9 layers)
     --record-input        log every WM_* the engine dispatches
-    --input-trace FILE    replay a recorded WM_* trace via PostMessageA
+    --input-trace FILE    replay a recorded WM_* trace (mouse-safe by default:
+                          pins the engine's logical cursor globals + Send/Post
+                          Message; never moves the OS cursor. --input-via-
+                          messages for the legacy pure-message path)
     --capture-frames LIST trigger the engine's built-in BMP grab at given frames
     --force-resolution WxH   (stub — DDraw mode-set call site not yet resolved)
 
@@ -296,6 +299,11 @@ class CaptureConfig:
     # False (default) → SendMessageA (synchronous, calls WindowProc on our
     #        thread, preserves lparam verbatim).
     force_input_async: bool = False
+    # True (default) → replay mouse by writing the engine's logical cursor
+    #   globals (var_mouse_x/y) directly; clicks dispatch via SendMessage but
+    #   read those globals. Never moves the OS cursor, so a replay can run
+    #   while you do other things. False → legacy pure-message path.
+    input_via_globals: bool = True
     hide_window:      bool = False
     keep_window_style: bool = False
     turbo:            bool = False
@@ -326,6 +334,8 @@ class CaptureResult:
     elapsed_ms:       int = 0
     captured_frames:  list[int] = field(default_factory=list)
     last_engine_frame: int = -1
+    engine_shutdown_frame: int = -1   # ≥0 ⇒ engine self-quit (WM_QUIT) at this frame
+    detached_reason: str = ""         # non-empty ⇒ Frida detached (e.g. process exit)
 
 
 def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
@@ -350,6 +360,8 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
     captured: list[int] = []
     last_mask: int | None = None
     last_engine_frame = -1
+    engine_shutdown_frame = -1   # set when the engine self-quits (WM_QUIT)
+    target_detached_reason = ""  # set if Frida detaches (e.g. process exit)
     input_event_count = 0
     # Trigger bookkeeping for screenshot fires. Each entry is the agent's
     # (requested_frame, actual_frame, seq, t_ms) tuple in fire order. We
@@ -363,6 +375,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
 
     def on_message(message: dict[str, Any], data: bytes | None):
         nonlocal last_mask, last_engine_frame, input_event_count
+        nonlocal engine_shutdown_frame
 
         if message.get("type") == "error":
             f_log.write(f"[frida-error] {message.get('description','')} "
@@ -532,6 +545,12 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             return
         if kind == "max_frames_reached":
             f_log.write(f"[max_frames] engine frame={p.get('frame')}\n")
+            done.set()
+            return
+        if kind == "engine_shutdown":
+            engine_shutdown_frame = int(p.get("frame", -1))
+            f_log.write(f"[engine_shutdown] engine quit at frame="
+                        f"{engine_shutdown_frame} (WM_QUIT seen)\n")
             done.set()
             return
         if kind == "sgl_trace_ready":
@@ -759,6 +778,19 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
     try:
         pid = device.spawn(argv, cwd=win_cwd)
         session = device.attach(pid)
+
+        # Target-exit detector. If the engine quits on its own (e.g. menu
+        # Exit → process teardown), Frida detaches with reason
+        # 'process-terminated'. Without this the driver just waits out the
+        # full duration ceiling, masking a clean self-quit as a "freeze".
+        def _on_detached(reason, *_):  # frida passes (reason[, crash])
+            nonlocal target_detached_reason
+            target_detached_reason = str(reason)
+            f_log.write(f"[detached] session detached: {reason} "
+                        f"(last engine frame={last_engine_frame})\n")
+            done.set()
+        session.on("detached", _on_detached)
+
         script = session.create_script(AGENT_JS.read_text())
         script.on("message", on_message)
         script.load()
@@ -800,6 +832,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             "input_trace":       trace_entries,
             "force_input":       bool(cfg.force_input),
             "force_input_async": bool(cfg.force_input_async),
+            "input_via_globals": bool(cfg.input_via_globals),
             "hide_window":       bool(cfg.hide_window),
             "keep_window_style": bool(cfg.keep_window_style),
             "turbo":             bool(cfg.turbo),
@@ -888,6 +921,8 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
         elapsed_ms=elapsed_ms,
         captured_frames=sorted(set(captured)),
         last_engine_frame=last_engine_frame,
+        engine_shutdown_frame=engine_shutdown_frame,
+        detached_reason=target_detached_reason,
     )
 
 
@@ -900,6 +935,7 @@ def run_capture(scenario: "Any", run_dir: Path, *,
                 input_trace_path: Path | None = None,
                 force_input: bool = False,
                 force_input_async: bool = False,
+                input_via_globals: bool = True,
                 hide_window: bool = False,
                 turbo: bool = False,
                 turbo_step_ms: int = 17,
@@ -915,6 +951,7 @@ def run_capture(scenario: "Any", run_dir: Path, *,
         auto_start_server=auto_start_server, server_exe=server_exe,
         input_trace_path=input_trace_path, force_input=force_input,
         force_input_async=force_input_async,
+        input_via_globals=input_via_globals,
         hide_window=hide_window,
         turbo=turbo, turbo_step_ms=turbo_step_ms,
         silent_audio=silent_audio,
@@ -930,6 +967,8 @@ def run_capture(scenario: "Any", run_dir: Path, *,
         "elapsed_ms":       result.elapsed_ms,
         "captured_frames":  result.captured_frames,
         "last_engine_frame": result.last_engine_frame,
+        "engine_shutdown_frame": result.engine_shutdown_frame,
+        "detached_reason": result.detached_reason,
         "remote":           remote,
         "exe":              str(cfg.exe),
     }
@@ -980,6 +1019,14 @@ def main(argv: list[str] | None = None) -> int:
                          "(synchronous) for input replay. Only useful for "
                          "keyboard-only traces where re-entrant WindowProc "
                          "calls are unwelcome.")
+    ap.add_argument("--input-via-messages", dest="input_via_globals",
+                    action="store_false", default=True,
+                    help="legacy replay: inject WM_MOUSE_* messages instead of "
+                         "writing the engine's logical cursor globals directly. "
+                         "Default (globals) never touches the OS cursor, so a "
+                         "replay can run while you use the machine for other "
+                         "things; the message path needs the real cursor and "
+                         "is kept only as a fallback.")
     ap.add_argument("--hide-window", action="store_true",
                     help="rewrite the engine's first ShowWindow call to "
                          "SW_HIDE (game runs without a visible window)")
@@ -1078,6 +1125,7 @@ def main(argv: list[str] | None = None) -> int:
         input_trace_path=args.input_trace,
         force_input=args.force_input or args.input_trace is not None,
         force_input_async=args.force_input_async,
+        input_via_globals=args.input_via_globals,
         hide_window=args.hide_window,
         keep_window_style=args.keep_window_style,
         turbo=args.turbo, turbo_step_ms=args.turbo_step_ms,
@@ -1102,6 +1150,8 @@ def main(argv: list[str] | None = None) -> int:
         "elapsed_ms":        result.elapsed_ms,
         "captured_frames":   result.captured_frames,
         "last_engine_frame": result.last_engine_frame,
+        "engine_shutdown_frame": result.engine_shutdown_frame,
+        "detached_reason": result.detached_reason,
     }, indent=2))
     return result.exit_code
 

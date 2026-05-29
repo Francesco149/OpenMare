@@ -346,6 +346,81 @@ fix. If not, move to (2): hook the engine's WindowProc directly with
 Frida, log the (`msg`, `wParam`, `lParam`, `pt`) the engine actually
 processes for live + replayed input, diff.
 
+## RESOLVED 2026-05-29 — the mouse-position globals + mouse-safe replay
+
+The 2026-05-24 conclusion ("input flows through the message map") was
+**correct**; the 2026-05-29 main-menu note ("engine consumes the physical
+OS cursor via `GetCursorPos`/`FUN_004bccc0`") was **wrong** and is
+superseded. The full path is now pinned, and replay works without touching
+the physical mouse.
+
+### Mouse-position globals (the engine's only cursor-position source)
+
+| addr | meaning |
+|------|---------|
+| `DAT_006dab50` | current cursor **X**, logical 800×600 space (`var_mouse_x`) |
+| `DAT_006dab48` | current cursor **Y**, logical 800×600 space (`var_mouse_y`) |
+| `DAT_006dab4c` / `DAT_006dab44` | client W / H used by the move scaler |
+
+These are written **only** by the engine's `OnMouseMove`
+(`FUN_004c0d30`), and read by the per-frame poll (`FUN_004b8a40`, hover +
+hit-test, and the feather-cursor draw) and by the button handlers. The
+engine does **not** poll `GetCursorPos` for position.
+
+### The mouse message-map handlers (found in a Ghidra-unanalysed gap)
+
+Ghidra never defined the functions at `0x4c0c20`–`0x4c0d80` (they sit in a
+gap between `FUN_004c0a20` and `FUN_004c0e80`), which is why earlier greps
+of `all.c` found no writer for `DAT_006dab50/48`. They are the `CWnd`
+message-map handlers (table at `0x671040`, entries `{msg,0,0,0,nSig,pfn}`):
+
+| msg | pfn | role |
+|-----|-----|------|
+| `0x200` WM_MOUSEMOVE  | `FUN_004c0d30` | scale client→logical, write `var_mouse_x/y`, dispatch move to active screen (`→FUN_004b93e0`) — **this is what latches the hovered menu item / gold overlay** |
+| `0x201/0x202` L down/up | `FUN_004c0c20` / `_c60` | set/clear button bit `0x6dcbc1`, read `var_mouse_x/y`, dispatch click (`→FUN_004b9320/9350`) — **read the globals, ignore lParam** |
+| `0x204/0x205` R down/up | `FUN_004c0ca0` / `_ce0` | same, bit `0x6dcbc2` |
+
+`OnMouseMove`'s scale is `var_mouse_x = client_x * DAT_006dcce0 /
+DAT_006dab4c` (and Y via `_dcce4` / `_dab44`). At the harness's 800×600 1:1
+windowed mode client == logical, so it's identity. The `SetCursorPos`
+calls in `FUN_004bce..`/`FUN_004bd340` only **re-confine** the OS cursor on
+resize — not an input read.
+
+### Mouse-safe replay (no OS cursor movement) — implemented + verified
+
+`openmare-agent.js` default replay path (`input_via_globals`, on by
+default; `--input-via-messages` for the legacy pure-message fallback):
+
+1. **Pin** the position: write `var_mouse_x/y` directly every frame while
+   the trace is draining. Defends the scripted position against a stray
+   real `WM_MOUSEMOVE` (cursor wandering over the window) — so a replay can
+   run while you use the machine for other things.
+2. **Move** events: `SendMessageA(WM_MOUSEMOVE)` (sync, verbatim lParam, no
+   queue-side coord mangling) so `OnMouseMove`'s dispatch latches the
+   hovered item. Does **not** move the OS cursor.
+3. **Button** events: `PostMessageA` (queued) so the click is processed in
+   the engine's own pump, not reentrantly from inside our frame-limiter
+   hook; the handler reads the pinned globals, so the queue-side lParam
+   recompute is harmless.
+
+The harness calls **only** `Memory.writeS32` on the two globals +
+`user32!Send/PostMessageA` — never `SetCursorPos`/`mouse_event`/`SendInput`.
+
+**Verified 2026-05-29** (windowed retail, `tests/traces/mainmenu_hover_exit.jsonl`):
+- **Hover** gold tracks the cursor down the menu — captured frames show
+  Campaign / Options / Credits gold in turn as the recorded sweep
+  progresses (`tools/analyze/zoom_compare.py`).
+- **Exit click** cleanly **terminates the process** at engine frame 1609
+  (Frida detaches `process-terminated`, run ends in ~18 s vs the 90 s
+  ceiling) — see the new `engine_shutdown`/detach signals in
+  `frida_capture.py`.
+
+This **supersedes** the `main-menu.md` §"Replay-fidelity blocker" claim
+that message replay drives nothing. (Pure global-poke alone moves the
+feather cursor but does **not** raise the gold overlay — the `SendMessage`
+in step 2 is load-bearing, because the gold latch lives in `OnMouseMove`'s
+screen-dispatch, not in the per-frame poll.)
+
 ## Open questions
 
 - **Are `WM_TIMER` events worth recording?** The engine almost certainly

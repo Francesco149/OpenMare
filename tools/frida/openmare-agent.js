@@ -132,6 +132,21 @@ const ADDR = {
     var_windowed_mode:    0x006dcb94,  // u32 — windowed/fullscreen marker
     var_render_target_ix: 0x006dcd04,  // u32 — index into render-target array (always 0 windowed)
 
+    // Mouse-position globals — the engine's *sole* cursor-position source.
+    // Written by OnMouseMove (FUN_004c0d30, registered in the CWnd message
+    // map at msgmap+0x14 for WM_MOUSEMOVE=0x200), which scales the message's
+    // client coords into LOGICAL 800×600 space. Read by the per-frame poll
+    // (fn_main_loop_body, hover/hit-test) and by the L/R button handlers
+    // (FUN_004c0c20/_c60/_ca0/_ce0 = WM_LBUTTONDOWN/UP, WM_RBUTTONDOWN/UP),
+    // which read these globals and IGNORE the message lParam. The engine
+    // does NOT poll GetCursorPos for position — the SetCursorPos calls in
+    // FUN_004bce../FUN_004bd340 only re-confine the OS cursor on resize.
+    // ⇒ writing these two ints drives hover + clicks WITHOUT moving the
+    // physical mouse. See docs/findings/input-trace.md §"Mouse-position globals".
+    var_mouse_x:          0x006dab50,  // i32 — current logical cursor X (0..799)
+    var_mouse_y:          0x006dab48,  // i32 — current logical cursor Y (0..599)
+    fn_on_mouse_move:     0x004c0d30,  // FUN_004c0d30 — OnMouseMove (writes the two globals)
+
     // Built-in screenshot trigger bytes. Both must be non-zero entering
     // fn_end_of_frame for the engine to dump a BMP to <gamedir>/grabs/
     // and reset both to 0. Per-frame capture = write 0xff to both onEnter.
@@ -177,6 +192,7 @@ let g_create_hwnd_a       = null;  // most recent CreateWindowExA return
 // Present. Until the DDraw hook lands, this counts message-pump iterations
 // instead — close enough for Phase A bootstrapping.
 let g_manual_frame_counter = 0;
+let g_shutdown_reported    = false;  // emit engine_shutdown once on WM_QUIT
 
 // Turbo, silent audio, force-resolution, input injection — all init-RPC-
 // gated. Implementation lands as the engine addresses do.
@@ -205,6 +221,20 @@ let g_input_trace          = [];
 let g_input_trace_i        = 0;
 let g_input_force_count    = 0;
 let g_post_message_a       = null;  // NativeFunction(user32!PostMessageA), bound at install
+// Global-poke replay (default). Instead of injecting WM_MOUSEMOVE and hoping
+// Windows/the wrapper preserve the lParam, write the engine's logical cursor
+// globals (var_mouse_x/y) directly — the only thing the engine reads for
+// position. Clicks still go through SendMessageA so the button handlers fire,
+// but they read the globals we set (not the lParam), so position is exact.
+// Crucially this never touches the OS cursor, so a replay can run while the
+// user does other things. While replay is live we re-assert the held position
+// every frame so a stray real WM_MOUSEMOVE (cursor wandering over the window)
+// can't clobber the scripted position.
+let g_input_via_globals    = true;
+let g_mouse_x_ptr          = null;  // rva(var_mouse_x), bound at install
+let g_mouse_y_ptr          = null;  // rva(var_mouse_y), bound at install
+let g_mouse_hold_x         = null;  // last logical X written (null = nothing to hold yet)
+let g_mouse_hold_y         = null;
 // Lossless input recording (DispatchMessage* WM_* events → JSONL via send()).
 let g_input_record_enabled = false;
 let g_input_event_count    = 0;
@@ -597,6 +627,18 @@ function installFrameCounterHook() {
                       frame: g_manual_frame_counter,
                       delta_ms: rva(ADDR.var_frame_delta_ms).readU32(),
                       t_ms: nowMs()});
+                // Engine self-quit detector: var_shutdown_flag flips to 1 when
+                // the main loop sees WM_QUIT (e.g. menu Exit → PostQuitMessage).
+                // Report it once so the driver can distinguish "engine quit on
+                // its own" from "we hit the duration/max-frame ceiling" — the
+                // objective success signal for click-replay scenarios.
+                if (!g_shutdown_reported &&
+                    rva(ADDR.var_shutdown_flag).readU8() !== 0) {
+                    g_shutdown_reported = true;
+                    send({kind: 'engine_shutdown',
+                          frame: g_manual_frame_counter,
+                          t_ms: nowMs()});
+                }
             } catch (e) {
                 err('frame_limiter.onLeave', e.message);
             }
@@ -1132,8 +1174,35 @@ function installInputForceHook() {
         isWindow = new NativeFunction(isw, 'int32', ['pointer'], 'stdcall');
     }
 
+    // Bind the logical mouse-position globals for the global-poke path.
+    if (g_input_via_globals && g_is_retail_target) {
+        g_mouse_x_ptr = rva(ADDR.var_mouse_x);
+        g_mouse_y_ptr = rva(ADDR.var_mouse_y);
+    }
+    // Decode a WM_MOUSE_* lParam into signed client coords (lo/hi 16-bit).
+    // At the harness's 800×600 1:1 windowed mode client == logical, so the
+    // decoded coords map straight onto var_mouse_x/y. (Cross-resolution
+    // replay would need the engine's client→logical scale; out of scope —
+    // the harness always replays at the recording's window size.)
+    const decodeXY = function (lparam) {
+        let x = lparam & 0xffff, y = (lparam >>> 16) & 0xffff;
+        if (x & 0x8000) x -= 0x10000;
+        if (y & 0x8000) y -= 0x10000;
+        return [x, y];
+    };
+    const isMouseMsg  = function (m) { return m >= 0x200 && m <= 0x20a; };
+
     Interceptor.attach(rva(ADDR.fn_frame_limiter), {
         onLeave: function () {
+            // Hold the scripted cursor position against stray real moves:
+            // re-assert it every frame while the trace is still draining.
+            // Costs two writes/frame and makes the physical mouse irrelevant.
+            if (g_input_via_globals && g_mouse_x_ptr !== null &&
+                g_mouse_hold_x !== null &&
+                g_input_trace_i < g_input_trace.length) {
+                g_mouse_x_ptr.writeS32(g_mouse_hold_x);
+                g_mouse_y_ptr.writeS32(g_mouse_hold_y);
+            }
             if (g_input_trace_i >= g_input_trace.length) return;
             // Pick a valid PostMessage target: dispatch HWND first (the
             // engine's actual input target — updated every DispatchMessage),
@@ -1157,20 +1226,67 @@ function installInputForceHook() {
                 let lastErr = 0;
                 let api;
                 try {
-                    if (g_input_force_sync) {
+                    if (g_input_via_globals && g_mouse_x_ptr !== null &&
+                        isMouseMsg(e.msg)) {
+                        // Mouse-safe path: never touch the OS cursor.
+                        //  (1) Pin the engine's logical cursor by writing
+                        //      var_mouse_x/y directly — defends the scripted
+                        //      position against a stray real WM_MOUSEMOVE
+                        //      (cursor wandering over the window) and is what
+                        //      the per-frame poll + feather-cursor draw read.
+                        //  (2) SendMessageA the event so the engine's real
+                        //      handler runs: OnMouseMove (FUN_004c0d30)
+                        //      dispatches the move to the active screen
+                        //      (→ FUN_004b93e0) which latches the hovered menu
+                        //      item / fades the gold overlay; the button
+                        //      handlers dispatch the click. SendMessage is
+                        //      synchronous and passes lParam verbatim (no
+                        //      PostMessage coord mangling) and does NOT move
+                        //      the physical cursor.
+                        const xy = decodeXY(e.lparam >>> 0);
+                        g_mouse_hold_x = xy[0];
+                        g_mouse_hold_y = xy[1];
+                        g_mouse_x_ptr.writeS32(g_mouse_hold_x);
+                        g_mouse_y_ptr.writeS32(g_mouse_hold_y);
+                        if (e.msg === 0x200) {
+                            // Move: SendMessage (sync, verbatim lParam) so
+                            // OnMouseMove's hit-test dispatch latches the
+                            // hovered item this frame. Coords must be exact,
+                            // hence sync (PostMessage would mangle the lParam).
+                            ok = sendMessageA(
+                                target, e.msg >>> 0, e.wparam >>> 0,
+                                e.lparam >>> 0);
+                            api = 'globals+SendMessageA';
+                        } else {
+                            // Button/wheel: PostMessage (queued) so the engine
+                            // processes the click in its OWN pump, not
+                            // reentrantly from inside our frame-limiter hook —
+                            // a reentrant Exit click starts teardown mid-render
+                            // and hangs the loop. The handler reads the pinned
+                            // globals (not the lParam), so the queue-side coord
+                            // recompute is harmless here.
+                            ok = g_post_message_a(
+                                target, e.msg >>> 0, e.wparam >>> 0,
+                                e.lparam >>> 0);
+                            api = 'globals+PostMessageA';
+                        }
+                        if (ok === 0 && getLastError) lastErr = getLastError();
+                    } else if (g_input_force_sync) {
                         // SendMessageA: synchronous, returns LRESULT from
                         // WindowProc. Bypasses the queue + Windows' mouse-
                         // coord recomputation that mangles PostMessage'd
                         // WM_MOUSE_* lParam values. Engine WindowProc runs
                         // on our stack — re-entrancy risk noted in install
                         // banner, but for sparse menu-click traces it's
-                        // empirically fine.
+                        // empirically fine. (Keyboard always lands here even
+                        // in globals mode — the engine reads key messages.)
                         ok = sendMessageA(
                             target,
                             e.msg    >>> 0,
                             e.wparam >>> 0,
                             e.lparam >>> 0);
                         api = 'SendMessageA';
+                        if (ok === 0 && getLastError) lastErr = getLastError();
                     } else {
                         ok = g_post_message_a(
                             target,
@@ -1178,8 +1294,8 @@ function installInputForceHook() {
                             e.wparam >>> 0,
                             e.lparam >>> 0);
                         api = 'PostMessageA';
+                        if (ok === 0 && getLastError) lastErr = getLastError();
                     }
-                    if (ok === 0 && getLastError) lastErr = getLastError();
                 } catch (ex) {
                     err('input_force.post', ex.message);
                     ok = -1;
@@ -1204,11 +1320,16 @@ function installInputForceHook() {
             }
         },
     });
+    const mouseMethod = (g_input_via_globals && g_mouse_x_ptr !== null)
+        ? 'globals-poke (var_mouse_x/y @ ' + g_mouse_x_ptr + '/' +
+          g_mouse_y_ptr + ', no OS cursor)'
+        : (g_input_force_sync ? 'SendMessageA' : 'PostMessageA');
     log('input_force hook installed @ fn_frame_limiter onLeave: ' +
         g_input_trace.length + ' entries pending, ' +
         'first frame=' + g_input_trace[0].frame + ' ' +
         'last frame=' + g_input_trace[g_input_trace.length - 1].frame + ' ' +
-        'api=' + (g_input_force_sync ? 'SendMessageA' : 'PostMessageA'));
+        'mouse=' + mouseMethod + ' ' +
+        'keyboard=' + (g_input_force_sync ? 'SendMessageA' : 'PostMessageA'));
 }
 
 // ─── message-pump counter ───────────────────────────────────────────────
@@ -2448,6 +2569,12 @@ rpc.exports = {
         g_input_force_sync    = (cfg.force_input_async === undefined)
                               ? true
                               : !cfg.force_input_async;
+        // Default replay path: poke the logical mouse globals (no OS cursor
+        // movement). Set input_via_globals=false to fall back to the legacy
+        // pure-message path (Send/PostMessage WM_MOUSE_* with lParam coords).
+        g_input_via_globals   = (cfg.input_via_globals === undefined)
+                              ? true
+                              : !!cfg.input_via_globals;
         g_screenshot_frames_remaining =
             (cfg.capture_frames || [])
                 .map(function (f) { return (f | 0) >>> 0; })
@@ -2489,6 +2616,7 @@ rpc.exports = {
               force_windowed: g_force_windowed,
               record_input: g_input_record_enabled,
               force_input: g_input_force_active,
+              input_via_globals: g_input_via_globals,
               trace_entries: g_input_trace.length,
               screenshot_frames: g_screenshot_frames_remaining.length,
               force_resolution: cfg.force_resolution || null});

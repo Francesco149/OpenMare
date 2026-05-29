@@ -7,6 +7,70 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-05-29 — Mouse-input path RE'd + mouse-safe replay (hover & Exit verified)
+
+Picked up the user's constraint on the input-replay harness: **it must not
+take over the physical mouse** while they use the machine. That forced the
+real RE of how the engine ingests mouse input — and overturned the
+previous session's `GetCursorPos` claim.
+
+### What the engine actually reads (supersedes 2026-05-29 GetCursorPos note)
+
+The engine's **sole** cursor-position source is two globals,
+`DAT_006dab50`(x)/`DAT_006dab48`(y), in logical 800×600 space. They're
+written **only** by `OnMouseMove` (`FUN_004c0d30`) and read by the
+per-frame poll (`FUN_004b8a40`: hover, hit-test, feather-cursor draw) and
+the button handlers. No `GetCursorPos` polling for position; the
+`SetCursorPos` calls in `FUN_004bce..`/`_bd340` only re-confine the OS
+cursor on resize (so the earlier "FUN_004bccc0 clamps the cursor" reading
+was a mis-ID — `0x4bccc0` is the window resize fn).
+
+The writers sit in a **Ghidra-unanalysed gap** (`0x4c0c20`–`0x4c0d80`,
+between `FUN_004c0a20` and `FUN_004c0e80`) — which is exactly why earlier
+greps of `all.c` found no writer for the globals. They're the `CWnd`
+message-map handlers (table `0x671040`): WM_MOUSEMOVE→`0x4c0d30`,
+L/R button down/up→`0x4c0c20/_c60/_ca0/_ce0`. The button handlers read the
+globals and **ignore the lParam**. Full table in `findings/input-trace.md`
+§"RESOLVED 2026-05-29".
+
+### Mouse-safe replay — implemented + verified
+
+`openmare-agent.js` new default replay path (`input_via_globals`;
+`--input-via-messages` falls back to the legacy pure-message path):
+**pin** `var_mouse_x/y` every frame (beats stray real moves), `SendMessage`
+WM_MOUSEMOVE for moves (drives `OnMouseMove`'s gold-latch dispatch,
+verbatim coords, no OS cursor move), `PostMessage` for clicks (engine's own
+pump, non-reentrant; handler reads the pinned globals). The harness only
+ever `Memory.writeS32`s the globals + `Send/PostMessage`s — never
+`SetCursorPos`/`mouse_event`/`SendInput`.
+
+Verified against `tests/traces/mainmenu_hover_exit.jsonl` (windowed retail):
+- **Hover gold tracks the cursor** — captured frames show Campaign / Options
+  / Credits gold in turn as the recorded sweep descends (zoom_compare).
+- **Exit click cleanly quits** — Frida detaches `process-terminated` at
+  engine frame 1609 (~18 s, not the 90 s ceiling).
+
+Pure global-poke alone moves the feather cursor but **not** the gold
+overlay — the `SendMessage` is load-bearing (the hover latch lives in
+`OnMouseMove`'s screen-dispatch `→FUN_004b93e0`, not the per-frame poll).
+
+This **supersedes** the "Replay-fidelity blocker — message replay drives
+nothing" note. The `distill_trace.py` ddmin scaffold's blocker (1) is
+cleared; blocker (2) (turbo+capture) is still open. New harness signals:
+`engine_shutdown` (WM_QUIT flag watch) + Frida `detached` reason in
+`run.json`, so a self-quit no longer masquerades as a duration-ceiling hang.
+
+### Next session — likely picks
+
+1. **Port M1 to `src/`** — now fully unblocked + the retail behavior is
+   capturable for diffing: colormap hit-test + `p_hmenu01` gold overlay +
+   Exit→quit (see `findings/main-menu.md` §"Port plan").
+2. Capture-frame label is off by ~1 trigger and the last requested frame
+   often drops (BMP mtime-matching); minor infra cleanup.
+3. `--turbo`+`--capture-frames` still yields no BMPs (distill blocker 2).
+
+---
+
 ## 2026-05-29 — M1 main-menu RE: hover/Exit fully spec'd + windowed input harness
 
 Picked M1 (PROGRESS pick #1). Turned into an RE + infra session — the

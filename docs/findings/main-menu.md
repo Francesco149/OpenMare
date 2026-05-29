@@ -107,7 +107,21 @@ Single Game → Multiplayer → Load Game → Options → Credits → Exit
 (1496–1604). The recorded `WM_LBUTTONUP` at client `(60,446)` lands in the
 Exit mask. This validates the colormap-as-hit-test before any port code.
 
-## Replay-fidelity blocker (infra) — message-only replay drives nothing here
+## Replay-fidelity blocker — RESOLVED 2026-05-29 (see input-trace.md)
+
+> **This section's root-cause claim was WRONG and is superseded.** The
+> engine does **not** consume the physical OS cursor / `GetCursorPos`. It
+> reads the logical mouse globals `DAT_006dab50`(x)/`DAT_006dab48`(y),
+> written by `OnMouseMove` (`FUN_004c0d30`, the WM_MOUSEMOVE message-map
+> handler). Replay now drives both hover and clicks **without touching the
+> physical mouse**: pin the globals + `SendMessage(WM_MOUSEMOVE)` for moves
+> + `PostMessage` for clicks. **Verified**: gold hover tracks the cursor;
+> the Exit click cleanly terminates the process (frame 1609). The mistaken
+> `SetCursorPos` "fix" below is NOT needed. Full writeup:
+> `input-trace.md` §"RESOLVED 2026-05-29". The original (incorrect) text is
+> kept below for the record.
+
+### (superseded) original blocker note — message-only replay drives nothing here
 
 `tools/frida_capture.py --input-trace … --force-input` replays the WM_*
 stream via `Send/PostMessageA`. For the main menu this reproduces
