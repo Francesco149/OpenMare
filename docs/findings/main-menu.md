@@ -107,17 +107,39 @@ Single Game → Multiplayer → Load Game → Options → Credits → Exit
 (1496–1604). The recorded `WM_LBUTTONUP` at client `(60,446)` lands in the
 Exit mask. This validates the colormap-as-hit-test before any port code.
 
-## Replay-fidelity caveat (infra)
+## Replay-fidelity blocker (infra) — message-only replay drives nothing here
 
 `tools/frida_capture.py --input-trace … --force-input` replays the WM_*
-stream via `Send/PostMessageA`. This **reproduces clicks** but **not the
-gold hover overlay**: zoom-diffing replayed hover frames vs at-rest shows
-0 changed px on the label. The menu hover hit-test reads the **physical OS
-cursor** (`GetCursorPos`-style, `DAT_006dab50/48` clamped to screen bounds
-in `FUN_004bce…`), which message injection does not move. **To replay
-mouse-driven hover visuals, the replay path must also `SetCursorPos`** (or
-the engine's mouse globals must be poked directly). Clicks replay fine
-because the click handler consumes the message lparam.
+stream via `Send/PostMessageA`. For the main menu this reproduces
+**neither hover nor clicks** — confirmed empirically (2026-05-29):
+
+- **Hover**: zoom-diffing replayed hover frames vs at-rest shows **0 changed
+  px** on the label.
+- **Click**: replaying the trace whose recorded Exit click is at engine
+  frame ~1595 runs to the duration ceiling (`last_engine_frame` 1607, full
+  20 s) instead of quitting — **the Exit click had no effect**.
+
+Root cause: the engine consumes the **physical OS cursor**, not message
+lparams — it calls `GetCursorPos`/`SetCursorPos` itself and clamps
+`DAT_006dab50/48` to screen bounds (`FUN_004bccc0`). `PostMessage`/
+`SendMessage` injection never moves the OS cursor, so every mouse-driven
+hit-test (hover *and* click) sees the stationary real cursor.
+
+**Fix (prerequisite for any mouse-UI trace tooling):** the replay path must
+move the physical cursor — `ClientToScreen(hwnd, pt)` → `SetCursorPos`
+for each mouse event, and synthesize real button events
+(`mouse_event`/`SendInput`) for clicks — instead of (or in addition to)
+PostMessage. Until this lands, recorded **mouse** traces replay as a no-op;
+keyboard traces are unaffected (the engine reads key messages).
+
+**Turbo + capture:** `--turbo` + `--capture-frames` returned no BMPs in a
+smoke test (capture works fine without turbo). The engine's BMP-grab
+trigger and/or the grabs sweep doesn't line up under the virtualised clock
+— needs fixing before turbo-accelerated verified replay works.
+
+These two are tracked as the foundation for the input-scenario harness
+(`tools/analyze/distill_trace.py` is a working ddmin scaffold that depends
+on both).
 
 ## Port plan (faithful, drop-in)
 
