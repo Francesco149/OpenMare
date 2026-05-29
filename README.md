@@ -15,8 +15,19 @@ content of any kind. You supply your own copy of the game (GOG, retail CD, …).
 
 ## Status
 
-Bootstrap phase — see [`docs/PLAN.md`](docs/PLAN.md) for the roadmap and
-[`docs/PROGRESS.md`](docs/PROGRESS.md) for the changelog.
+The title screen renders from real assets; surface mapping of the boot/title
+path is largely done. See:
+
+- [`docs/STATUS.md`](docs/STATUS.md) — 60-second derived headline (% ported,
+  current phase + blocker).
+- [`docs/ROADMAP.md`](docs/ROADMAP.md) — next milestones + subsystem map.
+- [`docs/port-frontier.md`](docs/port-frontier.md) — mechanically-derived next
+  port chips.
+- [`docs/PLAN.md`](docs/PLAN.md) — goal, constraints, phased roadmap.
+- [`docs/PROGRESS.md`](docs/PROGRESS.md) — dated changelog.
+- [`docs/findings/INDEX.md`](docs/findings/INDEX.md) — map of subsystem RE
+  write-ups (and [`engine-quirks.md`](docs/findings/engine-quirks.md), the
+  faithful-reproduce quirk log).
 
 ## Getting started (NixOS / WSL2)
 

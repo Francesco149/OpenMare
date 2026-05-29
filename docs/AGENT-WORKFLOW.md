@@ -7,12 +7,31 @@ Read at the start of every new session.
 
 - **Stay autonomous.** The user expects to be a periodic visual-confirmation
   checkpoint, not a per-step approver. Make choices and report them.
-- **Subagents are forbidden by default** (see `PLAN.md` §7). Inline work,
-  even if it's long. The only carve-outs are pure mechanical batch tasks
-  with no judgment surface (rename N symbols, regenerate a table).
+- **Subagents are forbidden by default for RE *work*** (see `PLAN.md` §7).
+  Inline work, even if it's long. Carve-outs: (1) pure mechanical batch
+  tasks with no judgment surface (rename N symbols, regenerate a table);
+  (2) **read-only survey/audit workflows** over a wide surface — fan out
+  Explore agents to *gather* (band maps, milestone scouts, broad greps),
+  then **the orchestrator synthesizes** the findings personally. The agents
+  read and report; they never write code or commit understanding. See
+  §"Wide audits — use a survey workflow".
 - **Everything runs inside `nix develop`.** `python3`, `frida`, `ghidra-*`,
   `i686-w64-mingw32-gcc` are all flake-provided; outside the dev shell
   they will not be on PATH.
+
+## Start of every session — orient in 60 seconds
+
+1. Read `docs/STATUS.md` (derived headline: % ported, current phase + blocker).
+2. Read the latest 1–2 entries in `docs/PROGRESS.md` for the live thread and
+   the "Next session — likely picks" list.
+3. Glance at `docs/ROADMAP.md` (next milestones + subsystem map) and
+   `docs/port-frontier.md` (mechanically-derived next chips).
+4. Open the relevant `docs/findings/<subsystem>.md` for whatever you're about
+   to touch (`findings/INDEX.md` is the map).
+
+Then work. The derived docs (`STATUS.md`, `port-ledger.*`, `port-frontier.md`)
+regenerate from `tools/gen_port_ledger.py` + `tools/gen_frontier.py` and are
+auto-staged by the pre-commit hook — never hand-edit them.
 
 ## Stop-and-report points
 
@@ -38,12 +57,20 @@ file read of large Ghidra dumps (`docs/decompiled/all.c` alone is 10 MB).
 if the just-finished milestone was a clean unit and the next milestone
 is a fresh scope.
 
+**Before suggesting `/clear`, update the plan for the next session** — add
+(or refresh) the "Next session — likely picks" list in the latest
+`PROGRESS.md` entry, and update `ROADMAP.md` if a milestone's status moved.
+The next session boots cold from exactly those two places plus `STATUS.md`,
+so the `/clear` is only safe once they point at the next move. *This is a
+standing instruction: every session ends by updating the plan, then
+suggesting a `/clear`.*
+
 The right phrasing is short:
 
 > Good stop point — this milestone is committed and documented in
-> PROGRESS.md / `docs/findings/<file>.md`. Consider `/clear` before
-> starting the next subsystem so the context doesn't carry the
-> Ghidra reads we just did.
+> PROGRESS.md / `docs/findings/<file>.md`, and the next picks are written
+> down. Consider `/clear` before starting the next subsystem so the context
+> doesn't carry the Ghidra reads we just did.
 
 Why this works for OpenMare specifically:
 
@@ -78,9 +105,16 @@ Conventions:
   `git config --local user.email` something else.
 - **Every commit Claude makes must include a co-author trailer**:
 
-      Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+      Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>
 
   Use a HEREDOC to pass the message so the trailer lands on its own line.
+  This is now **enforced** by the `commit-msg` git hook
+  (`tools/git-hooks/commit-msg`, wired via `core.hooksPath` in
+  `tools/setup.sh`): it appends the trailer if missing and rewrites any
+  stale `Opus 4.<N>` line to the current model. The model version lives in
+  exactly one place — that hook. The `pre-commit` hook also regenerates the
+  derived port ledger + frontier and runs the host test suite on C changes;
+  don't `--no-verify` past a red suite without saying why.
 - Commit only what was asked. Never `git add -A` and sweep in stray files
   (we do this every session; stay disciplined).
 - Never `git push` unless the user explicitly asks.
@@ -88,6 +122,39 @@ Conventions:
   new commit is almost always safer.
 - Never bypass hooks (`--no-verify`) without explicit request — fix the
   underlying issue.
+
+## Wide audits — use a survey workflow, get maximum mileage
+
+When the question spans a wide surface — "what subsystems live where", "what's
+the next ring of port targets", "map every caller of X across the binary" — a
+single inline pass is slow and bloats context with Ghidra reads. **Use a
+`Workflow`** (the orchestration tool): fan out **read-only `Explore` agents**,
+each owning a coherent slice (an address band, a forward-path milestone, one
+search angle), each returning a *structured card* (use a schema). Then **you,
+the orchestrator, synthesize** the cards into the durable doc
+(`ROADMAP.md`, a findings doc, the frontier band table). The agents gather;
+the understanding-that-gets-committed is yours. This is the sanctioned
+exception to the no-subagents rule (see `PLAN.md` §7 and the TL;DR).
+
+`tools/gen_port_ledger.py` derives `STATUS.md` + `port-ledger.*` from
+`functions.csv` + `FUN_` refs in `src/`; `tools/gen_frontier.py` derives
+`port-frontier.md` (next chips) from the call graph. Run them (the pre-commit
+hook does too) before and after an audit so the map reflects reality.
+
+**Get maximum mileage from every analysis.** RE is expensive and the binary
+doesn't change — so anything you learn while chasing one question should be
+written down *once* where the next session finds it, never re-derived:
+
+- A subsystem you identified in passing → a row in `ROADMAP.md`'s subsystem
+  map and/or a band label in `gen_frontier.py`'s `BANDS`.
+- A class layout / vtable / global you decoded → the relevant
+  `findings/<subsystem>.md`, by VA.
+- A weird engine behavior → `findings/engine-quirks.md` (see below).
+- A function you confirmed is a no-op / thunk / dead path → say so in the
+  finding so nobody ports it twice.
+
+The test: *"if I `/clear` now, will the next session have to re-read the same
+Ghidra functions to recover this?"* If yes, it isn't written down yet.
 
 ## Note engine quirks as you find them
 

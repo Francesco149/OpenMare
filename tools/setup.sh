@@ -3,7 +3,9 @@
 #
 #   1. Symlinks the user's GOG install of Patrician 3 into vendor/original/.
 #   2. SHA256s the key binaries for reproducibility / drift detection.
-#   3. Prints next steps.
+#   3. Wires git hooks (core.hooksPath → tools/git-hooks): co-author trailer
+#      + pre-commit ledger/frontier regen + host test gate.
+#   4. Prints next steps.
 #
 # Patrician3.exe has no DRM packer (clean MSVC 6 PE — verified 2026-05-23),
 # so there's no Steamless-equivalent unpack step. Ghidra runs directly
@@ -27,7 +29,7 @@ red()   { printf "\033[31m%s\033[0m\n" "$*" >&2; }
 yellow(){ printf "\033[33m%s\033[0m\n" "$*"; }
 
 # ─── pre-flight ────────────────────────────────────────────────────────────
-bold "[1/3] Pre-flight"
+bold "[1/4] Pre-flight"
 
 if [[ ! -d "$GAME_DIR" ]]; then
     red "Game directory not found: $GAME_DIR"
@@ -42,7 +44,7 @@ fi
 green "  ✓ game dir:    $GAME_DIR"
 
 # ─── symlink game files ────────────────────────────────────────────────────
-bold "[2/3] Linking game files into vendor/original/"
+bold "[2/4] Linking game files into vendor/original/"
 
 mkdir -p "$VENDOR"
 # Replace the symlink each run so a moved game install doesn't go stale.
@@ -53,7 +55,7 @@ ln -s "$GAME_DIR" "$ORIGINAL"
 green "  ✓ vendor/original -> $GAME_DIR"
 
 # ─── hash key files ────────────────────────────────────────────────────────
-bold "[3/3] Hashing key files"
+bold "[3/4] Hashing key files"
 
 # Important binaries — track these so we notice if the user upgraded /
 # repatched the game.
@@ -85,6 +87,13 @@ for f in "${KEY_FILES[@]}"; do
         yellow "  (missing) $f"
     fi
 done
+
+# ─── wire git hooks ─────────────────────────────────────────────────────────
+bold "[4/4] Wiring git hooks (core.hooksPath → tools/git-hooks)"
+
+git -C "$ROOT" config core.hooksPath tools/git-hooks
+green "  ✓ commit-msg:  enforces the Claude co-author trailer at the current model"
+green "  ✓ pre-commit:  regens the port ledger + frontier, runs the host suite on C changes"
 
 cat <<EOF
 

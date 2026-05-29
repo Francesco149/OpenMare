@@ -1,0 +1,61 @@
+# OpenMare — port ledger
+
+> **DERIVED FILE** — regenerate with `python3 tools/gen_port_ledger.py`.
+> See `STATUS.md` for the headline.
+
+Per-engine-function port status, derived from `functions.csv` (universe)
+and `FUN_<va>` provenance references in `src/` (each port carries a
+`FUN_<va>` comment). A function is **tested** when its src module
+has a matching `tests/test_<stem>.c`. This is the answer to
+*"is FUN_x done?"* at a glance.
+
+## Summary
+
+- engine-proper functions (below `0x630000`): **4164** — the real port universe
+- library tail (CRT/STL/MFC, linked not ported): 5018
+- non-thunk engine functions total: 9182 (of 9217 incl. thunks)
+- touched: **22** (0.5% of engine-proper) — tested 3, ported 19
+- code bytes touched: **0.5%** (8,915 / 1,767,587 B of engine-proper)
+- unported: **9160**
+- orphan refs in src/ not in this table: 29 (28 are SGL-DLL `0x05*`, 1 other)
+
+## tested (3) — ported + host unit suite
+
+| VA | name | size | src |
+|----|------|-----:|-----|
+| 0x4bc010 | FUN_004bc010 | 1647 | glcfg.c, glcfg.h, main.c |
+| 0x63bd1a | FUN_0063bd1a | 164 | glcfg.c |
+| 0x64f49c | FUN_0064f49c | 116 | glcfg.c |
+
+## ported (19) — reimplemented, no host test yet
+
+| VA | name | size | src |
+|----|------|-----:|-----|
+| 0x40cda0 | FUN_0040cda0 | 948 | main.c, sgl.h |
+| 0x463240 | FUN_00463240 | 2589 | main.c |
+| 0x4b8a40 | FUN_004b8a40 | 1023 | main.c |
+| 0x4b8ff0 | FUN_004b8ff0 | 236 | main.c |
+| 0x4bad00 | FUN_004bad00 | 213 | sgl_table.h |
+| 0x4bb200 | FUN_004bb200 | 6 | main.c |
+| 0x4bb260 | FUN_004bb260 | 14 | main.c |
+| 0x4bb440 | FUN_004bb440 | 6 | main.c |
+| 0x4bb520 | FUN_004bb520 | 6 | main.c |
+| 0x4bb590 | FUN_004bb590 | 6 | main.c |
+| 0x4bba50 | FUN_004bba50 | 30 | main.c |
+| 0x4bc680 | FUN_004bc680 | 228 | main.c |
+| 0x4bc880 | FUN_004bc880 | 173 | arc.h, main.c |
+| 0x4bca00 | FUN_004bca00 | 46 | main.c, sgl.h |
+| 0x4bccc0 | FUN_004bccc0 | 537 | main.c |
+| 0x4bd180 | FUN_004bd180 | 116 | main.c |
+| 0x4c0a20 | FUN_004c0a20 | 245 | main.c |
+| 0x4c1230 | FUN_004c1230 | 846 | main.c |
+| 0x64be10 | FUN_0064be10 | 24 | main.c |
+
+## SGL-DLL refs (28) — RE'd in `ddraw_Dll.dll`, not in this table
+
+These `0x05xxxxxx` VAs are referenced from src/ but belong to the
+separate SGL renderer DLL (Ghidra project `openmare-sgl`). Listed
+here so they read as progress, not as dangling references.
+
+`0x5001a90 0x500e7e0 0x500fcf0 0x5012e60 0x5012ff0 0x5013500 0x5013800 0x5014740 0x5015440 0x5016630 0x5016770 0x50167c0 0x501bf30 0x501bf60 0x501c2a0 0x501d5b0 0x501d9d0 0x501d9f0 0x501dbf0 0x501de60 0x5021360 0x5024630 0x50246f0 0x50419f6 0x5050ad0 0x5050d70 0x50512b8 0x50921fb`
+

@@ -1,0 +1,60 @@
+# Findings index
+
+Map of the per-subsystem RE writeups under `docs/findings/`. Each doc
+captures the **why** behind a port: which Ghidra addresses cover which
+behavior, calling conventions, globals touched, and the subtle behavior
+the obvious port would miss. Findings are the *durable* output of a
+session — they outlive the conversation context.
+
+> New to the repo? Start at [`../STATUS.md`](../STATUS.md) for a
+> 60-second orientation, then [`../PLAN.md`](../PLAN.md) for goal +
+> phased roadmap, and [`../ROADMAP.md`](../ROADMAP.md) for the next
+> milestones. This index is the map of the deep dives.
+
+OpenMare reverse-engineers **two binaries**: `Patrician3.exe` (the game,
+ImageBase 0x00400000) and `ddraw_Dll.dll` (the Ascaron *SGL* renderer DLL,
+loaded at 0x05000000). Docs note which binary they cover.
+
+## Bootstrap & main loop
+
+| doc | covers |
+|-----|--------|
+| [winmain-and-bootstrap.md](winmain-and-bootstrap.md) | WinMain, MFC bootstrap (CWinApp/CMainFrame), main loop, frame limiter, CScreenList / C2DAnimation scene graph, texture-cache singleton |
+
+## Graphics — the SGL renderer (`ddraw_Dll.dll`)
+
+| doc | covers |
+|-----|--------|
+| [sgl-renderer.md](sgl-renderer.md) | SGL renderer + per-frame render path; the ported `sgl_*` surface; texture blend-mode byte `+0x37`; first-frame validation |
+| [ddraw-dll.md](ddraw-dll.md) | `ddraw_Dll.dll` internals — surface/back-buffer/screen object layout, the D3D9-wrapper-behind-fake-DDraw shape |
+
+## File formats & assets
+
+| doc | covers |
+|-----|--------|
+| [cpr-archives.md](cpr-archives.md) | CPR archive format (`p2arch*_eng.cpr`) — index pages, Latin-1 path entries; cross-ref p3modding spec + `tools/extract/cpr.py` / `src/arc.c` |
+
+## Input
+
+| doc | covers |
+|-----|--------|
+| [input-trace.md](input-trace.md) | Input trace recording via `user32!DispatchMessage*`; the engine's per-frame input-poll surface |
+
+## Methodology
+
+| doc | covers |
+|-----|--------|
+| [cpp-recovery-workflow.md](cpp-recovery-workflow.md) | How to recover C++ class layouts / vtables from the MSVC6+MFC42 decompile |
+
+## Engine quirks
+
+| doc | covers |
+|-----|--------|
+| [engine-quirks.md](engine-quirks.md) | Running log of load-bearing bugs, hand-rolled hashes, off-by-ones (#1–#7 and growing). Faithful-reproduce targets — **cite the quirk number in commits**. |
+
+---
+
+*This index is hand-maintained. When you add a `findings/<subsystem>.md`,
+add a row here (and a `PROGRESS.md` dispatch entry). When you find a quirk,
+append it to `engine-quirks.md` — see `AGENT-WORKFLOW.md` §"Note engine
+quirks as you find them".*
