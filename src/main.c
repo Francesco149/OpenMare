@@ -44,6 +44,7 @@
 #include "winhook.h"
 #include "cpr.h"
 #include "menu.h"
+#include "call_trace.h"
 
 /* Class name is generated at runtime in register_window_class() to
  * mirror MFC's AfxRegisterWndClass output ("Afx:<hInst>:<style>:<cursor>
@@ -79,6 +80,9 @@ static int       g_show_msgbox;     /* --show-msgbox: skip the MessageBox→stde
 static int       g_fullscreen;      /* --fullscreen: pass 1 to sgl_InitScreen (default: 0 = windowed) */
 static int       g_mouse_seeded;    /* --mouse X,Y: park the cursor (headless hover capture) */
 static int       g_click_test;      /* --click: synthesize one click at the seeded cursor */
+static char      g_call_trace_path[260];          /* --call-trace <path> ("" = off) */
+static unsigned  g_call_trace_frames_arr[64];     /* --call-trace-frames i,j,k */
+static size_t    g_call_trace_nframes;
 static int       g_shutdown;        /* port of DAT_006da846 */
 static HANDLE    g_singleton_mutex; /* held for the whole process lifetime */
 static int       g_sgl_ready;       /* 1 after sgl_load + sgl_InitHardware succeed */
@@ -198,6 +202,12 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
     g_hInstance = hInst;
 
     parse_cmdline(lpCmdLine);
+
+    /* Port-side call tracer (no-op unless --call-trace given). */
+    if (g_call_trace_path[0]) {
+        call_trace_init_from_cli(g_call_trace_path,
+                                 g_call_trace_frames_arr, g_call_trace_nframes);
+    }
 
     /* Install MessageBox→stderr hook as early as possible — any modal
      * popup between here and uninstall (in shutdown) gets redirected
@@ -328,6 +338,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
     log_line("OpenMare exiting after %u frames (%u ms wall)",
              g_frame_counter, g_total_ms);
 
+    call_trace_shutdown();
     sgl_shutdown();
     timeEndPeriod(1);
     dev_hooks_uninstall_messagebox();
@@ -772,6 +783,10 @@ static void release_singleton(void)
  * present path so we can validate via sgl_GrabScreen. */
 static void main_loop_body(void)
 {
+    /* Open the call-trace frame BEFORE any probe fires this frame (sets the
+     * gate from the frame filter), then mark our entry. */
+    call_trace_begin_frame(g_frame_counter);
+    CALL_TRACE_ENTER(0x004b8a40);   /* FUN_004b8a40 — main_loop_body */
     if (g_render_target) {
         ((sgl_SetActiveClipper_fn)sgl_SetActiveClipper)(g_render_target);
 
@@ -952,6 +967,7 @@ static void main_loop_body(void)
 
         ((sgl_ResetClipper_fn)sgl_ResetClipper)();
     }
+    call_trace_end_frame();   /* fflush this frame's probes */
 }
 
 /* Verbatim port of FUN_004bd180. Increments the frame counter, computes
@@ -962,6 +978,7 @@ static void main_loop_body(void)
  * frame counter ticks once per loop iteration instead of twice. */
 static void frame_limiter(void)
 {
+    CALL_TRACE_ENTER(0x004bd180);   /* FUN_004bd180 — frame limiter */
     g_frame_counter += 1;
 
     uint32_t now = timeGetTime();
@@ -1276,6 +1293,31 @@ static void parse_cmdline(LPSTR lpCmdLine)
             g_mouse_x = (int)mx;
             g_mouse_y = (int)my;
             g_mouse_seeded = 1;
+        }
+    }
+
+    /* --call-trace <path> [--call-trace-frames i,j,k] — port-side call
+     * tracer for the structural-parity diff (docs/plans/parity-diff-
+     * machinery.md). Path is read up to the next whitespace. */
+    p = strstr(lpCmdLine, "--call-trace ");
+    if (p) {
+        const char *s = p + 13;
+        size_t n = 0;
+        while (s[n] && s[n] != ' ' && s[n] != '\t' && n < sizeof(g_call_trace_path) - 1)
+            n++;
+        memcpy(g_call_trace_path, s, n);
+        g_call_trace_path[n] = '\0';
+    }
+    p = strstr(lpCmdLine, "--call-trace-frames ");
+    if (p) {
+        const char *s = p + 20;
+        while (*s && g_call_trace_nframes < 64) {
+            char *end = NULL;
+            unsigned f = (unsigned)strtoul(s, &end, 10);
+            if (end == s) break;
+            g_call_trace_frames_arr[g_call_trace_nframes++] = f;
+            s = (*end == ',') ? end + 1 : end;
+            if (*end != ',') break;
         }
     }
 }
