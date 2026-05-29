@@ -515,27 +515,42 @@ rasterizer's per-blit global at `DAT_0508d085`:
 DAT_0508d085 = *(unsigned char *)(source_tex + 0x37);
 ```
 
-Values observed (enumerated by writing `+0x37` directly and
-visually inspecting an alpha-channel TGA blit):
+The byte indexes a blend routine in the rasterizer, and **which
+index means "source-alpha" depends on the secondary surface's
+pixel format (bpp)** — see the bpp table below.  This caught us
+out: the original 2026-05-25 enumeration was done before the
+drop-in passed a real bpp to `sgl_InitScreen` (the dims[] array was
+2 ints, so `screen+0x60` read uninitialised stack), and it reported
+"index 2 = source-alpha".  That reading does **not** reproduce once
+the surface is initialised to a defined depth.
 
-| value | semantics                                                   |
-|-------|-------------------------------------------------------------|
-| 0     | opaque, alpha discarded (default for freshly-loaded textures) |
-| 1     | opaque (set by the load-time alpha-init path; visually identical to 0 on the title-screen RGBA cursor) |
-| 2     | **source-alpha blend** — the formula TGA cursors need        |
-| 3     | source-alpha with color tint / modulate (visible feather + dark border) |
-| 4..5  | opaque (same as 0)                                          |
+Re-enumerated 2026-05-29 with `+0x37` swept 0..5, the BG behind it,
+and a pixel-pinned 40×40 `feder0003.tga` cursor grabbed per value
+(the cursor is confirmed 32-bit RGBA: texture struct `+0x20`=`(40,40)`,
+`+0x28`=pitch `0xa0`=40×4):
+
+| `+0x37` | @ **32 bpp** (gl.cfg `col_depth=32`, = retail) | @ 16 bpp |
+|---------|------------------------------------------------|----------|
+| 0       | opaque box                                     | opaque box |
+| 1       | opaque box (load-time alpha-init lands here)   | opaque box |
+| 2       | opaque box                                     | opaque box |
+| **3**   | **source-alpha — correct colour + alpha** ✓    | alpha works but colour blown to white silhouette |
+| 4       | opaque box                                     | opaque box |
+| 5       | source-alpha **with colour tint/modulate** (BG bleeds through the feather) | — |
+
+So at the correct 32-bpp surface, **index 3 is true source-alpha**;
+index 5 is the modulated variant.  At 16 bpp *no* index composites
+the cursor correctly (3 keeps the alpha mask but loses all colour),
+which is the second reason the drop-in must pass `bpp=32` — see
+`engine-quirks.md` #22.
 
 The init path: when `sgl_LoadTexture(name, slot, flags)` is called
 with `flags & 1`, the SGL DLL's texture ctor `FUN_05013500` runs
 `if ((tex[0x37] == 0) && (flags & 1)) tex->vtable[12](1);` — which
 sets `+0x37 = 1` (opaque).  There is **no public API** that sets
-arbitrary values; the engine relies on the load-time bit to enable
-some unidentified subsequent path, but for our drop-in we just poke
-`+0x37 = 2` directly on the texture pointer after load.  Validated
-against `images/feder0003.tga` (40×40 RGBA cursor with real alpha
-extrema 0..255) — only mode 2 produces correct source-alpha
-composition on the title screen.
+arbitrary values; for our drop-in we poke `+0x37 = 3` directly on
+the texture pointer after load (`src/main.c sgl_load_title_assets`),
+having initialised the screen at 32 bpp.
 
 `sgl_SetBlendMode(mode)` (`0x500fb10`) writes to the SCREEN
 object's `+0x37`, NOT the texture's; per `FUN_05014740`, the blit

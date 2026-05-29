@@ -407,9 +407,17 @@ static int sgl_attach_window(void)
      * /+0x60/+0x64).  Passing a 2-element array left bpp + Hz reading
      * uninitialised stack — surfaced by initscreen_window_probe.py on
      * the drop-in (screen.field_60_bpp came back as 0x323 garbage).
-     * Use retail's defaults for the last two: 16bpp, 60Hz match
-     * sgl_InitScreen's own NULL-dims fallback. */
-    int wh[4] = { DEFAULT_WIDTH, DEFAULT_HEIGHT, 16, 60 };
+     *
+     * bpp MUST come from gl.cfg (col_depth = 32 in the GOG install,
+     * matching retail's actual display).  Hardcoding 16 here selected a
+     * 16-bit secondary-surface blend path in the SGL rasterizer that
+     * cannot composite the 32-bit RGBA cursor: source-alpha lands as
+     * either an opaque box or a colourless white silhouette regardless of
+     * the +0x37 blend index (see findings/sgl-renderer.md §"Texture
+     * blend-mode byte" + engine-quirks #22).  At 32 bpp the source-alpha
+     * path (blend index 3) composites the cursor correctly. */
+    int bpp = (g_glcfg.col_depth > 0) ? g_glcfg.col_depth : 32;
+    int wh[4] = { DEFAULT_WIDTH, DEFAULT_HEIGHT, bpp, 60 };
     int rc = ((sgl_InitScreen_fn)sgl_InitScreen)(
         g_hwnd, g_fullscreen, /*flags*/ 0, wh);
     if (!rc) {
@@ -571,25 +579,26 @@ static int sgl_load_title_assets(void)
     }
     g_tex_bg     = ((sgl_LoadTexture_fn)sgl_LoadTexture)(
         "images/options/Hauptmenu.jpg", 0, 0);
-    /* Cursor: flags bit 0 enables alpha-blend mode on the texture
-     * object.  The SGL DLL's texture ctor (FUN_05013500 @ 0x5013500)
-     * runs `if ((this[0x37] == 0) && (flags & 1)) vtable[12](1);` —
-     * vtable[12] is the SetBlendMode equivalent on the texture
-     * surface, and writes the blend-mode byte at +0x37 that the
-     * blit-worker (FUN_05014740) consumes per draw.  Without bit 0,
-     * the texture renders as opaque RGB with the alpha-zero pixels
-     * showing the source's (0,0,0,0) = black around the feather. */
     /* Cursor: load with flags=1 to engage the SGL DLL's texture
-     * alpha-init path (FUN_05013500 calls texture-vtable[12](1) on
-     * flags-bit-0); that lands the texture at blend mode 1 which is
-     * "opaque, alpha discarded".  Override the blend-mode byte at
-     * +0x37 to 2 — the source-alpha-blend formula the engine wants
-     * for TGA cursors.  Modes 3 tints, 4/5 reproduce opaque (RE'd
-     * 2026-05-25 by exhaustive trial). */
+     * alpha-init path — the ctor (FUN_05013500 @ 0x5013500) runs
+     * `if ((this[0x37] == 0) && (flags & 1)) vtable[12](1);`, leaving
+     * the blend-mode byte at +0x37 = 1 ("opaque, alpha discarded").
+     * The blit-worker (FUN_05014740) reads +0x37 per draw and indexes a
+     * per-surface-format blend routine; we override it to select
+     * source-alpha so the feather's transparent border shows the BG.
+     *
+     * The correct index is surface-format-dependent.  At the 32-bpp
+     * secondary surface (gl.cfg col_depth=32 → sgl_attach_window), index
+     * 3 is true source-alpha and composites the 40×40 RGBA cursor
+     * pixel-perfect.  (The earlier "index 2" reading was taken at an
+     * uninitialised bpp and does not reproduce: at 32 bpp index 2 is an
+     * opaque box, and at 16 bpp neither index composites correctly —
+     * index 3 there loses all colour to a white silhouette.  See
+     * engine-quirks #22 + findings/sgl-renderer.md.) */
     g_tex_cursor = ((sgl_LoadTexture_fn)sgl_LoadTexture)(
         "images/feder0003.tga", 1, 1);
     if (g_tex_cursor) {
-        ((unsigned char *)g_tex_cursor)[0x37] = 2;
+        ((unsigned char *)g_tex_cursor)[0x37] = 3; /* source-alpha @ 32bpp */
     }
     log_line("title-screen assets: bg=%p cursor=%p", g_tex_bg, g_tex_cursor);
     return g_tex_bg != NULL;

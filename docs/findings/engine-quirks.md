@@ -485,3 +485,34 @@ A grab-bag of small bespoke-math tells, all worth matching for fidelity:
   human-authored with directives, not pre-rendered.
 
 > 📍 Survey 2026-05-29 (bands 0x460000, 0x480000, 0x560000). VAs inline above.
+
+## 22. The texture blend-mode byte (`+0x37`) is indexed by surface bpp, and 16-bpp can't composite RGBA
+
+The per-texture blend-mode byte at `+0x37` (read every blit by
+`FUN_05014740` into `DAT_0508d085`, see `sgl-renderer.md`) is **not** a
+stable enum — it selects a blend routine in a table that is keyed on the
+**secondary surface's pixel format**. The "source-alpha" index is
+therefore bpp-dependent:
+
+- At a **32-bpp** secondary surface (gl.cfg `col_depth=32`, which is also
+  what retail runs), **index 3** is true source-alpha (correct colour +
+  alpha); index 5 is the colour-modulated variant; 0/1/2/4 are opaque.
+- At **16 bpp**, *no* index composites a 32-bit RGBA texture correctly —
+  index 3 keeps the alpha mask but blows all colour out to a white
+  silhouette; everything else is an opaque box.
+
+Two traps for the drop-in, both bit us:
+
+1. **You must pass a real bpp to `sgl_InitScreen`.** Pass `col_depth`
+   from gl.cfg (32). Hardcoding 16 — or leaving the dims[] array short so
+   `screen+0x60` reads uninitialised stack — silently breaks every
+   alpha-blended sprite (the title cursor renders as an opaque black box).
+2. **The "correct" `+0x37` value is not portable across bpp.** An earlier
+   reading of "index 2 = source-alpha" was taken at the uninitialised-bpp
+   state and does not reproduce at 32 bpp. Always re-confirm the index
+   against the actual initialised surface format.
+
+> 📍 RE'd 2026-05-29 fixing the title-cursor alpha bug. Reproduced by
+> sweeping `+0x37` 0..5 at forced bpp 16 vs 32 and grabbing each. Fix:
+> `src/main.c` passes `bpp=col_depth` and pokes `+0x37=3`. Full table in
+> `sgl-renderer.md` §"Texture blend-mode byte at +0x37".
