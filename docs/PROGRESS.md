@@ -83,12 +83,25 @@ loaded `ddraw.dll`** wrapper's imports of `user32!SetWindowLongA`/
 calls only. Live run logs all four rewrites and comes up as a 1:1 800×600
 caption window with no Frida attached. **M0b done.**
 
-### Stop point / next
+### Stop point — M0b done, clean `/clear` point
 
-- **Cursor bug (separate):** the in-engine cursor renders as a black box
-  with a transparent middle — an inverted-alpha blend-mode issue
-  (`+0x37`), pre-existing, not M0b. Parked.
-- Committing: `tools/analyze/force_windowed.py` + doc updates.
+Four commits this session (root cause → lever map → proven recipe →
+`src/winhook.c`). Host suite 32/32. M0b is the first milestone closed
+end-to-end with a real in-`src/` implementation.
+
+### Next session — likely picks (in order)
+
+1. **Cursor bug** (user-flagged): the in-engine cursor renders as a black
+   box with a transparent middle — looks like inverted-alpha / wrong blend
+   mode. The cursor texture is loaded in `main.c` `sgl_load_title_assets`
+   with `g_tex_cursor[0x37] = 2`; blend modes are RE'd in
+   `findings/sgl-renderer.md`. Small, visible, needs a user eyeball — good
+   to pair with a present session. Possibly clearer now in 1:1 windowed.
+2. **M1 — title → main-menu transition** (the next visible milestone; fully
+   scouted card in `ROADMAP.md`: entry `FUN_0043d030`, scene index
+   `CMainFrame+0x214`, scene[1] populate via `FUN_004acf90`; mind quirks
+   #8/#9/#10). Now cleanly diff-able thanks to the 1:1 window.
+3. The wider forward path (M2 save-load, M3 world tick) per `ROADMAP.md`.
 
 
 
