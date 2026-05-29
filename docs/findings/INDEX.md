@@ -21,6 +21,7 @@ loaded at 0x05000000). Docs note which binary they cover.
 |-----|--------|
 | [winmain-and-bootstrap.md](winmain-and-bootstrap.md) | WinMain, MFC bootstrap (CWinApp/CMainFrame), main loop, frame limiter, CScreenList / C2DAnimation scene graph, texture-cache singleton |
 | [main-menu.md](main-menu.md) | The main menu (M1) — empirical render spec (BG + 2 cursors, no widgets), `hmenu_colormap.bmp` pixel hit-test mask, `p_hmenu01.bmp` gold hover-overlay atlas + 8-item table; corrects the `scene[0]=title` / `FUN_0043d030=dispatcher` mis-IDs; replay-fidelity caveat |
+| [menu-render-callgraph.md](menu-render-callgraph.md) | Call-graph-verified menu render path (parity-diff Phase 1) — the 18 retail per-frame menu fns the port doesn't call, with the `FUN_004b8a40` call tree; the next-port chip list behind the gold-snap/fade gap |
 
 ## Graphics — the SGL renderer (`ddraw_Dll.dll`)
 

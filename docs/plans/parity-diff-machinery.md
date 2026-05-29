@@ -8,8 +8,12 @@
 > the input-trace replay + frame capture (see `harness-roadmap.md`,
 > `project_windowed_input_harness`). This plan brings the rest.
 >
-> Status 2026-05-29: **planned**; Phase 1 (call-trace) implementation
-> started this session. Sibling reference: `/opt/src/openrecet/tools/`.
+> Status 2026-05-29: **Phase 1 DONE + validated end-to-end** (chips 1–6).
+> Frida-safe full VA set vetted (`tools/calltrace_vas_frida_safe.json`, 4132
+> of 4137; 5 excluded). First whole-engine diff against the retail menu
+> hover-redraw frame produced the call-graph-verified menu-render chip list —
+> `docs/findings/menu-render-callgraph.md`. Phases 2–5 still open. Sibling
+> reference: `/opt/src/openrecet/tools/`.
 
 ## What openrecet has (and we're mirroring)
 

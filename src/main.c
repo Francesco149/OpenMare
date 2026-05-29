@@ -944,6 +944,7 @@ static void main_loop_body(void)
     frame_limiter();
 
     if (g_render_target) {
+        CALL_TRACE_ENTER(0x004b8ff0);   /* FUN_004b8ff0 — end_of_frame composite */
         /* End-of-frame composite — matches retail's FUN_004b8ff0
          * sequence verbatim.  The save/restore pair around Blt_RC(0)
          * is what actually composites our back-buffer draws into
