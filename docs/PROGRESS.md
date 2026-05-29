@@ -42,6 +42,14 @@ far:
   port-only=divergence, with `--align-on-first 0xVA` anchoring) +
   **`call_trace_view.py`** (per-frame table + ported? hint).
 
+**Validated end-to-end** (retail vs port, menu-render frame): `overlap=2`
+(the two ported+probed fns), `port-only=0` (no divergence), **`retail-only=
+114`** — 114 unported functions retail runs in that render frame, all
+flagged `[UNPORTED]` = the next port chips. Usage note: scope
+`--call-trace-frames` narrowly — the menu-render frame alone emitted ~587k
+events (every hooked VA fires many times); set-based diff dedups so one
+frame suffices.
+
 ### 3. Frame-anchor non-determinism (user-flagged)
 
 Absolute frame counts aren't deterministic across runs. The diff tooling
