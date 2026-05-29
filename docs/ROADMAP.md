@@ -22,7 +22,7 @@ visually-verifiable checkpoint against retail (the harness diffs frames).
 | # | milestone | state | notes |
 |---|-----------|-------|-------|
 | 0 | Title screen renders | ✅ done | 3 C2DAnimation draws (BG + cursor + text-cursor); see `findings/sgl-renderer.md`, PROGRESS 2026-05-25/26 |
-| 0b | True 800×600 windowed mode | 🟡 recipe proven | Root cause = the **GOG `ddraw.dll` wrapper** (not the SGL DLL) forces borderless desktop window + desktop swapchain. Full 1:1 800×600 windowed **proven** (user-confirmed) via two runtime overrides — window calls + D3D9 present-params → 800×600. See `findings/gog-ddraw-wrapper.md` + `tools/analyze/force_windowed.py`. **Remaining:** port the hook into `src/` (no-Frida). |
+| 0b | True 800×600 windowed mode | ✅ done | Root cause = the **GOG `ddraw.dll` wrapper** (not the SGL DLL) forced borderless desktop window + desktop swapchain. Fixed in-process by `src/winhook.c` (IAT/vtable hook of the wrapper's window + D3D9 device-creation calls → 800×600); user-confirmed 1:1. Windowed default; `--fullscreen` skips it. See `findings/gog-ddraw-wrapper.md`. |
 | 1 | Title → main menu → settings → exit | 🔲 **next** | scene index `CMainFrame+0x214`; card below. `moderate` |
 | 2 | Campaign init: load a save, render the scrollmap | 🔲 | save loader + game-world populate + map render. `moderate`+ (binary save format still TBD) |
 | 3 | Game-world tick (`TICKS_PER_DAY=256` sim clock) | 🔲 | per-tick dispatcher around `GAME_WORLD` @ `0x006DE4A0`. `hard` (tick entry not yet located) |
@@ -100,8 +100,11 @@ real wins; everything else in the leaf list is a 1-caller helper.
   populates via `FUN_004acf90` at runtime — not hardcoded.
 - **Quirks:** #8 (0x28 sentinel), #9 (scene strides), #10 (button debounce).
 
-### M0b — True 800×600 windowed mode `[recipe proven; src/ port pending]`
+### M0b — True 800×600 windowed mode `[✅ DONE — src/winhook.c]`
 
+- **Complete (2026-05-29, user-confirmed 1:1 in-process, no Frida).** The
+  override is built into the drop-in: `src/winhook.c`
+  (`winhook_install_ddraw_windowed`), called from `main.c` SGL bring-up.
 - **Solved at the recipe level (2026-05-29, user-confirmed 1:1).** Root
   cause is the **GOG `ddraw.dll` wrapper** (NOT the SGL DLL): it forces the
   game window to a borderless desktop WS_POPUP (gated on

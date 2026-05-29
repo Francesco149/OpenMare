@@ -154,10 +154,14 @@ hook points:
     `IDirect3DDevice9::Reset` (vtbl+0x40) → `pp.BackBufferWidth/Height = 800/600`,
     `pp.Windowed=1`, `pp.FullScreen_RefreshRateInHz=0`.
 
-**Still TODO:** port this into `src/` as an in-process hook so the drop-in
-does it without Frida (the wrapper, not us, issues these calls — so it's an
-inline/IAT hook of `ddraw.dll`'s user32 imports + a `d3d9!Direct3DCreate9`
-inline hook, not a simple proxy DLL).
+**DONE in `src/` (2026-05-29, user-confirmed "that worked").** Ported to
+an in-process hook in `src/winhook.c` — `winhook_install_ddraw_windowed()`,
+called from `main.c`'s SGL bring-up (windowed default; `--fullscreen`
+skips it). It **IAT-patches the loaded `ddraw.dll`'s** imports of
+`user32!SetWindowLongA`, `user32!SetWindowPos`, and `d3d9!Direct3DCreate9`,
+then patches the `IDirect3D9::CreateDevice` / `IDirect3DDevice9::Reset`
+vtable slots (index 16, offset 0x40). Patching the wrapper's *own* IAT
+means only its calls are rewritten. No Frida, no proxy DLL.
 
 ## Reusable harness notes (future GOG ports)
 

@@ -41,6 +41,7 @@
 #include "arc.h"
 #include "dev_hooks.h"
 #include "glcfg.h"
+#include "winhook.h"
 
 /* Class name is generated at runtime in register_window_class() to
  * mirror MFC's AfxRegisterWndClass output ("Afx:<hInst>:<style>:<cursor>
@@ -278,6 +279,18 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
     }
 
     if (g_sgl_ready) {
+        /* Windowed override: the GOG ddraw.dll wrapper forces the game
+         * window to a borderless desktop popup + desktop-size swapchain
+         * during sgl_InitScreen (see docs/findings/gog-ddraw-wrapper.md).
+         * Install our in-process IAT/vtable hook of the wrapper's window
+         * + D3D9 device-creation calls so it renders 1:1 in an 800x600
+         * caption window instead.  Windowed default only; --fullscreen
+         * leaves the wrapper's borderless-desktop behaviour intact.
+         * ddraw.dll is loaded (SGL DLL dependency) by this point; the
+         * takeover happens next, in sgl_attach_window -> sgl_InitScreen. */
+        if (!g_fullscreen) {
+            winhook_install_ddraw_windowed(DEFAULT_WIDTH, DEFAULT_HEIGHT, log_line);
+        }
         if (!g_skip_arc) sgl_load_archives();
         sgl_attach_window();
         if (g_sgl_archive) sgl_load_title_assets();

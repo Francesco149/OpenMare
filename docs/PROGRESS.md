@@ -71,13 +71,20 @@ together:
 Reference impl + dev aid: `tools/analyze/force_windowed.py` (Frida).
 Full RE + lever map: `findings/gog-ddraw-wrapper.md`.
 
+### M0b CLOSED in-process — `src/winhook.c` (user-confirmed "that worked")
+
+Ported the proven recipe into the drop-in itself, no Frida:
+`src/winhook.c` `winhook_install_ddraw_windowed()`, called from `main.c`'s
+SGL bring-up (windowed default; `--fullscreen` skips). It **IAT-patches the
+loaded `ddraw.dll`** wrapper's imports of `user32!SetWindowLongA`/
+`SetWindowPos`/`d3d9!Direct3DCreate9`, then patches the
+`IDirect3D9::CreateDevice` + `IDirect3DDevice9::Reset` vtable slots
+(index 16). Patching the wrapper's *own* IAT scopes the rewrites to its
+calls only. Live run logs all four rewrites and comes up as a 1:1 800×600
+caption window with no Frida attached. **M0b done.**
+
 ### Stop point / next
 
-- **M0b remaining work:** port the override into `src/` as an in-process
-  hook (inline/IAT hook of `ddraw.dll`'s user32 imports + a
-  `d3d9!Direct3DCreate9` inline hook) so the drop-in is windowed without
-  Frida. The wrapper — not us — issues these calls, so it's not a simple
-  proxy DLL. Tracked for the next session.
 - **Cursor bug (separate):** the in-engine cursor renders as a black box
   with a transparent middle — an inverted-alpha blend-mode issue
   (`+0x37`), pre-existing, not M0b. Parked.
