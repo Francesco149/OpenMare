@@ -20,6 +20,7 @@ loaded at 0x05000000). Docs note which binary they cover.
 | doc | covers |
 |-----|--------|
 | [winmain-and-bootstrap.md](winmain-and-bootstrap.md) | WinMain, MFC bootstrap (CWinApp/CMainFrame), main loop, frame limiter, CScreenList / C2DAnimation scene graph, texture-cache singleton |
+| [main-menu.md](main-menu.md) | The main menu (M1) — empirical render spec (BG + 2 cursors, no widgets), `hmenu_colormap.bmp` pixel hit-test mask, `p_hmenu01.bmp` gold hover-overlay atlas + 8-item table; corrects the `scene[0]=title` / `FUN_0043d030=dispatcher` mis-IDs; replay-fidelity caveat |
 
 ## Graphics — the SGL renderer (`ddraw_Dll.dll`)
 

@@ -1,0 +1,135 @@
+# Finding: the main menu — render spec, hit-test colormap, hover overlay
+
+> Binary: `Patrician3.exe` (0x00400000) + `ddraw_Dll.dll` (SGL, 0x05000000).
+> Authored 2026-05-29 (M1 RE session). Empirical: Frida against retail,
+> windowed, `/nointro`. Tools: `tools/analyze/scene0_channel_dump.py`,
+> the menu blit/text tracers (`/tmp/menu_*`), `tools/frida_capture.py`.
+
+## TL;DR
+
+The main menu is **not** a widget tree. It is:
+
+1. one full-screen **background blit** — `images\Options\Hauptmenu.jpg`
+   (cache key 6), with the 8 menu labels (Tutorial … Exit), the logo, the
+   coins/inkwell **baked into the JPG**;
+2. a per-frame **feather cursor** blit (`images\feder0003.tga`, key 15000)
+   and a text-cursor (`edit_cursor`, key 15001);
+3. on hover, a **gold-label overlay** faded in over the baked label.
+
+Our drop-in already renders (1)+(2) (see `winmain-and-bootstrap.md` +
+`src/main.c`). M1 is making the menu *interactive* — (3) + click dispatch.
+
+## Empirical render spec (at rest — nothing hovered)
+
+`scene0_channel_dump.py` against retail at the menu (`/nointro`, frames
+1/30/120) shows **exactly three** drawing C2DAnimations:
+
+| instance | VA | channel key | rect | what |
+|----------|----|-------------|------|------|
+| `CMainFrame.scene[0]` | `0x6da610` | (15000,0) | 0,0,40,40 | **feather cursor** |
+| `CMainFrame.scene[1]` | `0x6da6e8` | (15001,0) | 0,0,18,12 | **text cursor** |
+| external | `0x6cc5d0` | (6,0) | 0,0,800,600 | **BG = Hauptmenu.jpg** |
+
+### Correction to prior findings / ROADMAP
+
+- **`scene[0]`/`scene[1]` are the CURSOR layers, not "title"/"menu"
+  scenes.** `winmain-and-bootstrap.md` §"scene-graph" called scene[0] the
+  title-screen render driver; the dump shows scene[0] draws the 40×40
+  feather cursor. The actual menu pixels are the **external** instance
+  `0x6cc5d0` (the BG). Treat the old "scene[0] = title content" reading as
+  superseded.
+- **`FUN_0043d030` is NOT the title/main-menu event dispatcher** (ROADMAP
+  M1 card was wrong). Its `in_ECX` is a CMainFrame *in gameplay*: 8
+  convoy/screen-tab slots each carrying a town index (`+0x1c4`, masked to
+  town count `DAT_006de4b0`), a modal dialog at `+0x4cd4` (`vtable[0x11c]`),
+  a single/multiplayer flag `+0x20c`, and save-game scan at `+0x5664`. It's
+  the in-game **multi-convoy tab** handler, reached during play — not the
+  menu. The main-menu input handler is simpler (below) and still
+  unidentified statically (dispatched via vtable; no plain pointer to it).
+
+## The hover mechanism (fully RE'd — empirical)
+
+Hovering a menu item **smoothly fades that item's text to bright gold**
+(user-confirmed) and fades back out on leave. It is a **bitmap blit**, not
+re-rendered text — a `sgl_DrawText` trace on retail caught **zero** menu
+text draws while hovering (only the `V1.1` version string bottom-right). A
+`sgl_DrawBitmapRect` + `sgl_SetRenderSource` trace caught it.
+
+Two purpose-built assets drive it (both `images\Options\`, in
+`p2arch0_eng.cpr`):
+
+### `hmenu_colormap.bmp` — pixel-perfect hit-test mask (800×600, palettized)
+
+Palette indices used: **0–7 (the eight menu items, top→bottom) + 255
+(background)**. Hit-test is `item = colormap[y][x]`; `255` → no item. This
+is how the engine hit-tests the **slanted, irregular** item shapes — the
+on-screen item rects (below) overlap in *y*, so a bounding-box test would
+mis-attribute the overlap zones. The colormap does not. **Any port must
+hit-test against this mask, not rectangles.**
+
+### `p_hmenu01.bmp` — gold-label overlay atlas (251×624, magenta color-key)
+
+A vertical strip of the 8 gold menu labels, magenta (`0xFF00FF`) keyed
+transparent. On hover of item *i*, the engine blits region `src=(0, sy_i)`
+size `(w_i, h_i)` to screen `dst=(dx_i, dy_i)` with an animated alpha (fade
+in on enter, out on leave) over the baked label.
+
+### The 8 items (captured `SetRenderSource`+`DrawBitmapRect`, retail)
+
+| # | item | atlas src=(0,sy) | size w×h | screen dst (x,y) |
+|---|------|------------------|----------|------------------|
+| 0 | Tutorial    | (0,0)   | 157×55 | (235,185) |
+| 1 | Campaign    | (0,55)  | 191×68 | (208,211) |
+| 2 | Single Game | (0,123) | 246×88 | (180,239) |
+| 3 | Multiplayer | (0,211) | 235×87 | (148,268) |
+| 4 | Load Game   | (0,298) | 238×94 | (115,300) |
+| 5 | Options     | (0,393) | 169×77 | (80,334)  |
+| 6 | Credits     | (0,470) | 165×81 | (41,372)  |
+| 7 | **Exit**    | (0,551) | 112×68 | (0,412)   |
+
+`sy_{i+1} = sy_i + h_i` (the atlas stacks the labels). The dst rects
+**overlap in y** (the slant) — confirming the colormap is load-bearing.
+
+### Click actions
+
+- **Exit (item 7)** → app quits immediately, no confirm dialog
+  (user-confirmed).
+- Others → new-game / load / options / credits screens (not yet RE'd).
+- **No globe** on the main menu (`Kugel_komplett.tga` is a sub-menu asset —
+  user-confirmed). Drop it from menu scope.
+
+## Validation against recorded input
+
+Mapping the recorded main-menu hover sweep (`runs/menu-trace/input.jsonl`,
+321 events) through `hmenu_colormap.bmp` recovers the exact item sequence
+the user hovered, in order: Tutorial (engine frames 609–735) → Campaign →
+Single Game → Multiplayer → Load Game → Options → Credits → Exit
+(1496–1604). The recorded `WM_LBUTTONUP` at client `(60,446)` lands in the
+Exit mask. This validates the colormap-as-hit-test before any port code.
+
+## Replay-fidelity caveat (infra)
+
+`tools/frida_capture.py --input-trace … --force-input` replays the WM_*
+stream via `Send/PostMessageA`. This **reproduces clicks** but **not the
+gold hover overlay**: zoom-diffing replayed hover frames vs at-rest shows
+0 changed px on the label. The menu hover hit-test reads the **physical OS
+cursor** (`GetCursorPos`-style, `DAT_006dab50/48` clamped to screen bounds
+in `FUN_004bce…`), which message injection does not move. **To replay
+mouse-driven hover visuals, the replay path must also `SetCursorPos`** (or
+the engine's mouse globals must be poked directly). Clicks replay fine
+because the click handler consumes the message lparam.
+
+## Port plan (faithful, drop-in)
+
+1. Load `hmenu_colormap.bmp` palette-index pixels into CPU memory (hit-test
+   mask). Load `p_hmenu01.bmp` as a magenta-keyed texture (overlay atlas).
+2. Per frame: `item = colormap[my][mx]` from the client mouse pos; keep a
+   per-item fade alpha (rise while hovered, fall otherwise).
+3. For the hovered item, `SetRenderSource(atlas)` →
+   `SetConstantColor(alpha<<24 | 0xFFFFFF)` → `DrawBitmapRect(0, sy_i,
+   dx_i, dy_i, w_i, h_i)` (after the BG blit, before/with the cursor).
+4. On `WM_LBUTTONDOWN` over item 7 → quit (`PostQuitMessage`); stub the
+   others until their target screens are RE'd.
+
+Assets: `tools/extract/cpr.py extract <p2arch0_eng.cpr> -o <dir>` →
+`images/Options/{hmenu_colormap.bmp,p_hmenu01.bmp,Hauptmenu.jpg}`.

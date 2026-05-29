@@ -7,6 +7,66 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-05-29 — M1 main-menu RE: hover/Exit fully spec'd + windowed input harness
+
+Picked M1 (PROGRESS pick #1). Turned into an RE + infra session — the
+implementation is now fully spec'd and teed up, not yet landed in `src/`.
+
+### Re-scoped M1 after empirical findings (see `findings/main-menu.md`)
+
+The menu is **already visible** — the items (Tutorial…Exit), logo, coins are
+baked into `Hauptmenu.jpg`, which the drop-in already blits. So M1 is
+*interactivity*, not a "transition." Two prior identifications were **wrong**
+and are corrected in `findings/main-menu.md` + `ROADMAP.md`:
+
+- A `scene0_channel_dump` of retail at the menu draws **only** BG (ext
+  `0x6cc5d0`, key 6) + feather cursor (`scene[0]`, key 15000) + text cursor
+  (`scene[1]`, key 15001). So **`scene[0]`/`scene[1]` are the cursor layers**,
+  not title/menu scenes (supersedes `winmain-and-bootstrap.md`).
+- **`FUN_0043d030` is not the menu dispatcher** — it's an in-game
+  convoy/screen-tab handler (8 slots each with a town index, modal dialog,
+  single/MP flag). The ROADMAP M1 card pointed here; fixed.
+
+### Hover mechanism — fully RE'd (empirical, Frida on retail)
+
+User confirmed hover "fades the text to bright gold." It's a **bitmap blit**,
+not text (an `sgl_DrawText` trace caught 0 menu text draws; a `DrawBitmapRect`
+trace caught it). Two assets, both `images/Options/`:
+
+- **`hmenu_colormap.bmp`** (800×600, palette idx **0–7 = items, 255 = bg**) —
+  the pixel-perfect **hit-test mask**. The on-screen item rects overlap in y
+  (slanted ledger), so bbox testing is wrong; the colormap isn't.
+- **`p_hmenu01.bmp`** (251×624, magenta color-key) — the gold-label **overlay
+  atlas**. Per-item `(src_y,w,h,dst_x,dst_y)` table captured (in the finding).
+
+Exit (item 7) just quits, no dialog. No globe on the main menu (`Kugel_*` is
+sub-menu). **Validated:** mapping the recorded hover sweep through the
+colormap recovers the exact item order (Tutorial→…→Exit).
+
+### Infra built/verified (user requests this session)
+
+- **Windowed retail harness** — `frida_capture.py --force-windowed
+  --keep-window-style` runs retail in a window (forces D3D9 `Windowed=TRUE` +
+  stops the wrapper's WS_POPUP restyle). Verified visually (frame 60 grab).
+- **Input record/replay** — `--record-input` → `input.jsonl`; replay via
+  `--input-trace … --force-input`. Headless replay (`--hide-window`) still
+  captures frames. **Caveat:** message-only replay reproduces clicks but NOT
+  hover (engine reads `GetCursorPos`; needs `SetCursorPos`). Trace fixture:
+  `tests/traces/mainmenu_hover_exit.jsonl`.
+- **`tools/analyze/zoom_compare.py`** — NEAREST zoom + side-by-side(+diff)
+  for pixel-level inspection (openrecet `render_sidebyside_zoom` factored out;
+  user rule: ≥3:1 for single-pixel detail).
+
+### Next session — implement M1 (no user needed)
+
+Port per `findings/main-menu.md` §"Port plan": load colormap (CPU hit-test) +
+`p_hmenu01` (magenta-keyed texture); per-frame `item = colormap[my][mx]`,
+per-item fade alpha, blit hovered item's atlas region via `SetConstantColor`;
+`WM_LBUTTONDOWN` over Exit → `PostQuitMessage`. Then verify with the windowed
+harness + zoom_compare against retail.
+
+---
+
 ## 2026-05-29 — Title-cursor alpha fixed: bpp=32 + blend index 3
 
 Picked the user-flagged cursor bug (PROGRESS pick #1). The in-engine

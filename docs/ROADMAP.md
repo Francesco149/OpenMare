@@ -77,28 +77,35 @@ real wins; everything else in the leaf list is a 1-caller helper.
 > Each card: best entry VA, key functions, load-bearing globals, dependencies,
 > difficulty, gotchas, quirks. Seeded by the milestone scouts (2026-05-29).
 
-### M1 — Title → main menu transition `[moderate]` ← NEXT
+### M1 — Main-menu interactivity (hover highlight + Exit) `[moderate]` ← NEXT
 
-- **Entry:** `FUN_0043d030` (4029 B) — the title-screen event dispatcher (NOT
-  scene init), fired per-frame from the main loop's view-list dispatch.
-- **Key fns:** `FUN_004c78b0` (button-click query + debounce), `FUN_0043c090`
-  (title event top-level), `FUN_0043ed40` (modal scene-switch helper),
-  `FUN_004ad540` (vtable[0x27] per-frame C2DAnimation draw, used by both
-  scenes), `FUN_004acf90` (INI loader that populates `scene[1]`'s channels —
-  same path as the 396 external widgets).
-- **Globals:** `CMainFrame` @ `0x006da5f0`: `+0x214` = active scene index
-  (0=title, 1=menu, **0x28=no-scene**), `+0x204..0x20b` = 8-slot button-state
-  array, `+0x18` = `CScreenList` holding `scene[0]`@`+0x20` / `scene[1]`@`+0xf8`.
-  `DAT_006d1c7c` = multi-screen manager (scene-index table at `+0x468`).
-  `DAT_006dab50/48` = mouse X/Y.
-- **Deps:** scene graph (done — title renders), INI parser + font loader
-  (exist), main loop (exists). **No new input path** — clicks arrive as MFC
-  messages and land in `+0x204` via existing machinery.
-- **Gotchas:** guard the `0x28` sentinel (quirk #8); keep `C2DAnimation`
-  stride `0xd8` and the 8-slot button array (quirk #9, #10); the title BG is an
-  *external* instance `0x006cc5d0`, manage it separately. The menu scene[1]
-  populates via `FUN_004acf90` at runtime — not hardcoded.
-- **Quirks:** #8 (0x28 sentinel), #9 (scene strides), #10 (button debounce).
+> **Re-scoped 2026-05-29 after empirical RE** — see `findings/main-menu.md`.
+> The menu is already *visible* (baked into `Hauptmenu.jpg`); M1 is making it
+> *interactive*. The old card pointed at `FUN_0043d030` as the "title
+> dispatcher" — **that was wrong** (it's an in-game convoy/screen-tab handler;
+> `scene[0]`/`scene[1]` are the cursor layers, not title/menu scenes).
+
+- **What it is (RE'd, empirical):** the main menu draws only BG
+  (`Hauptmenu.jpg`, ext instance `0x6cc5d0`) + feather/text cursors — which
+  the drop-in already renders. Hover fades an item's text to gold via a
+  **bitmap overlay** blit (not text). Two purpose-built assets:
+  - `images/Options/hmenu_colormap.bmp` — 800×600 palettized **hit-test
+    mask**: `colormap[y][x]` = item 0–7, or 255 = none (pixel-perfect; the
+    item rects overlap in y, so a bbox test is wrong).
+  - `images/Options/p_hmenu01.bmp` — 251×624 magenta-keyed **gold-overlay
+    atlas**; per-item `(src_y, w, h, dst_x, dst_y)` table in the finding.
+- **Exit (item 7) just quits**, no dialog (user-confirmed). No globe on the
+  main menu (`Kugel_*` is a sub-menu asset).
+- **Port plan:** load the colormap (CPU hit-test) + the atlas (magenta-keyed
+  texture); per frame `item = colormap[my][mx]`, animate a per-item fade
+  alpha, blit the hovered item's atlas region with `SetConstantColor(alpha)`;
+  `WM_LBUTTONDOWN` over item 7 → `PostQuitMessage`. Full table + step list in
+  `findings/main-menu.md` §"Port plan".
+- **Validated:** colormap hit-test against the recorded hover trace
+  (`tests/traces/mainmenu_hover_exit.jsonl`) recovers the exact item order.
+- **Open:** the other items' target screens (new-game/load/options/credits)
+  and the real main-menu *click handler* (dispatched via vtable; not yet
+  located statically) — only Exit is in scope for this increment.
 
 ### M0b — True 800×600 windowed mode `[✅ DONE — src/winhook.c]`
 
