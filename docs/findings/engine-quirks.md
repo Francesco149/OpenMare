@@ -550,3 +550,15 @@ Two traps for the drop-in, both bit us:
 > options: (a) fullscreen for cursor-accurate captures; (b) coerce a
 > 32-bpp windowed secondary in the wrapper's surface-creation; (c) the
 > `src/sgl_impl/` own-D3D9-device path. See PROGRESS 2026-05-29 (pm #2).
+
+> ⚠️ **FOLLOW-UP 2026-05-29 (pm #2) — the "secondary is 16-bpp" attribution is
+> now in doubt.** The SGL `Resize` (`FUN_05013800`) only sets `bpp_byte = 4`
+> (32-bpp) or `1` (8-bpp palettized) — **no 16-bpp path** — and activate
+> Resizes the secondary with flags=0 → **the secondary CPU buffer is 32-bpp**.
+> So the grab's R5G6B5 banding + the *opaque* cursor are NOT a 16-bpp
+> secondary; they originate elsewhere (the wrapper's borrowed primary/present
+> surface, or `sgl_GrabScreen(2,…)` reads a different surface). The whole "bpp
+> selects the blend routine" reading of this quirk needs a **Frida runtime
+> re-check** at the cursor blit: dest `+0x24`, tex `+0x37`, `DAT_0508d085`,
+> and the grab target. Treat the 32-bpp-vs-16-bpp table above as provisional
+> until then. See `plans/sgl-impl-own-device.md` §P0.

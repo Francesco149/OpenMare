@@ -40,11 +40,24 @@ rasterizer (it draws into a CPU buffer — no GPU dependency) and own only:
 ## Prerequisite RE (must finish before Inc-2 — these are ddraw-dll.md's open
 ## action items, now load-bearing)
 
-- **P1 — secondary bpp origin.** Confirm exactly where the secondary's
-  `+0x24` (bytes/pixel) is set: `sgl_InitScreen` `dims[2]`, a wrapper
-  display-mode query, or a hardcode. Trace `FUN_05013800` (Resize) callers +
-  the activate path `FUN_050167c0`. Decides whether Inc-2 sets bpp on our
-  Screen field or must intercept Resize.
+- **P0 — RUNTIME-CONFIRM the actual root cause before building anything.**
+  ⚠️ P1 (done 2026-05-29) **falsified the "16-bpp secondary" premise.** The
+  secondary's `Resize` (`FUN_05013800`) only ever sets `bpp_byte = 4`
+  (32-bpp, the `format_flags & 0x20 == 0` path) or `1` (8-bpp palettized,
+  `0x20` set) — **there is no 16-bpp Resize path**, and activate calls
+  `secondary->Resize(w,h,0)` → **the SGL secondary CPU buffer is 32-bpp.**
+  So engine-quirk #22's "the secondary is 16-bpp → can't composite RGBA" is
+  almost certainly mis-attributed: the 16-bpp R5G6B5 banding in the grab +
+  the *opaque* (BG-occluding) cursor must originate elsewhere — likely the
+  wrapper's **borrowed primary/present surface** (`surface.pad_40 != 0` =
+  borrowed buffer), or the `sgl_GrabScreen(2,…)` target is not the secondary.
+  **Before any device build, hook with Frida at the cursor blit and read:**
+  (a) the dest surface's `+0x24` bpp_byte, (b) the cursor texture's `+0x37`,
+  (c) `DAT_0508d085`, (d) which surface `sgl_GrabScreen(2,0)` reads. This
+  decides whether the own-device path even addresses the failure, or whether
+  it's a blend-mode / borrowed-primary issue with a far smaller fix.
+- **P1 — secondary bpp origin. ✅ DONE (see P0):** Resize is 32/8-bpp only;
+  secondary is 32-bpp. The 16-bpp is NOT the secondary.
 - **P2 — per-frame Screen/surface vtable slots.** Survey which slots SGL
   calls on the active screen (`DAT_05080b3c`) + active dest
   (`DAT_0506e984`) during one composited frame (the present path:
