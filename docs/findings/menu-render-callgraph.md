@@ -82,9 +82,41 @@ which independently confirms the bisect's classification.
 
 The gold/fade gap is in `FUN_004b8a40`'s per-frame call tree. The port's
 main_loop_body is a simplified reimplementation that draws the gold overlay
-inline (see `main-menu.md`) instead of calling these. Porting the direct
-children — start with the larger ones `0x4b57c0` (244) / `0x4b6e80` (416) and
-the menu update entry `0x4ad680` (522) — should reproduce retail's 1-frame
-gold snap + un-hover fade, because that is the state machine these functions
-run. Decompile each, port, add a `CALL_TRACE_ENTER` probe, and re-diff: each
-correct port moves a row from retail-only → overlap.
+inline (see `main-menu.md`) instead of calling these. Decompile each, port,
+add a `CALL_TRACE_ENTER` probe, and re-diff: each correct port moves a row
+from retail-only → overlap.
+
+## Architecture revealed by the decompile (why the gap exists)
+
+Reading the retail decompiles, the three eyeballed gaps are **one** root
+cause: retail renders the menu through an **MFC-style CView scene graph +
+cursor objects with vtable dispatch**, while the port draws flat inline.
+
+`FUN_004b8a40` (CMainFrame per-frame poll, `this`=`in_ECX`):
+- `this+0x1e8[idx]` = **cursor object array**, `this+0x214` = active cursor
+  index, `this+0x208/0x20c` = last drawn cursor pos. On a move it erases at
+  the old pos + draws at the new via the cursor object's `vtable+0xa0`, then
+  draws the active cursor via `vtable+0x9c`. The **cursor shadow** the user
+  saw is the cursor object drawing its own shadow layer (the menu finding
+  already noted "2 cursors") — the port draws a single flat feather cursor.
+- `this+0x8` = a **linked list of views**; each is rendered by
+  `FUN_004b57c0(view)`.
+
+`FUN_004b57c0` (per-view render, 244 B) is a **recursive scene-graph walk**:
+iterates child nodes (`in_ECX[0x25]` array, `[0x30]` count, 0x10 stride),
+tests each via `vtable+0xc8`, and on the node whose index == `in_ECX[0x35]`
+(**the hovered/selected index**) dispatches `vtable+0xd4` — the highlight
+(gold) draw — then recurses via `FUN_004b96c0`. The **1-frame gold snap +
+un-hover fade** is the per-node state machine behind `vtable+0xd4`, driven by
+the selected-index compare; the port latches a gold overlay with its own
+ramp instead.
+
+**Implication:** faithfully closing all three gaps means porting the CView
+object model (view list + recursive child nodes + selected-index dispatch)
+and the cursor-object model (shadow layer), not patching menu.c's inline
+draw. This object model is shared by every later screen (Single Game / Load /
+Options / Credits), so it is the natural next architectural milestone — but
+it is a milestone, not a one-function chip. The cheaper alternative is to
+keep the inline approximation and tune its gold timing + add a cursor shadow
+to *look* 1:1 without the object model. That trade-off is a design call
+(see PROGRESS / the drop-in-defaults memory).
