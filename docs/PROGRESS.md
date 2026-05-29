@@ -7,7 +7,68 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
-## 2026-05-29 — M1 ported + parity-diff machinery (autonomous session)
+## 2026-05-29 — parity-diff Phase 1 complete; gold/fade/cursor gaps root-caused
+
+Continuation. Goal: finish the call-graph diff machinery and use it to
+localise the user's eyeballed menu gaps (retail snaps to gold in 1 frame +
+fades on un-hover; retail cursor has a shadow ours lacks) against the **real
+retail call graph** — methodically, not by tunnel-vision tuning.
+
+### Phase 1 machinery — DONE + validated end-to-end
+
+- **`tools/bisect_call_trace_vas.py` (chip 6, `1133a12`)** — binary-searches
+  the engine-proper set for Frida-unsafe addresses. Run: 19 min → **4132/4137
+  safe** (`tools/calltrace_vas_frida_safe.json`), 5 excluded: `0x42ef89
+  0x463d20 0x4645aa 0x464980` (CRT/MFC init) + **`0x4b70c0`** (the main-loop
+  driver `do{FUN_004b8a40()}while(-1)` — hooking it hangs the engine).
+- **Boot-phase tracing + bring-up annotations (`021808a`)** — the port tracer's
+  gate only opened inside the frame loop, so the whole bring-up chain was
+  invisible to the diff (retail tags boot calls frame 0). Open the boot phase
+  as frame 0; annotate WinMain `0x64be10`, sgl_boot_hardware `0x4bc680`,
+  create_main_window `0x4c0a20`, sgl_attach_window `0x4bccc0`,
+  sgl_load_archives `0x4bc880`, end_of_frame `0x4b8ff0`.
+
+### Applied: whole-engine call-graph diff of the menu hover-redraw frame
+
+Key gotcha: `force_redraw=0` in gl.cfg ⇒ retail only redraws on state change.
+A static menu is limiter-only; you must **replay a hover** trace
+(`tests/traces/mainmenu_hover_exit.jsonl`) and capture frames in the dense-
+move window (move frames 403/405/… = 41 calls, 415/425 = 70 = gold
+transition). Diff (retail frame 415 vs port menu frame): **overlap=2,
+retail-only=34** (17 SGL jmp-thunks the port reaches via its own pointers +
+**18 real menu-logic fns**), port-only=1 (limiter bucketing).
+
+Reconstructed the call tree from `ret_va`: ported `main_loop_body 0x4b8a40`
+calls 13 fns/frame; the 6 non-thunk unported children
+(`0x4b18c0/4b1b10/4b1ba0/4b57c0/4b6e80/4b7020`) + dispatch-driven update entry
+`0x4ad680` are the next ports. (`0x4b70c0` shows as main_loop's caller via
+ret_va — independently confirms the bisect's one render-band exclusion.)
+Full result + method: **`findings/menu-render-callgraph.md`**.
+
+### Root cause + direction decision
+
+Decompile of `FUN_004b8a40`/`FUN_004b57c0` shows all three gaps share **one**
+root cause: retail renders the menu through an **MFC CView scene graph**
+(CMainFrame+0x8 view list → recursive child-node walk, selected index
+`this[0x35]` → `vtable+0xd4` = gold highlight) + **cursor objects** with a
+shadow layer (`this+0x1e8[idx]`, `vtable+0xa0/0x9c`, `+0x228` extra layer).
+The port draws flat inline. **User chose the faithful object-model port** over
+tuning the inline approx (it's the shared foundation for every later screen).
+
+### Next: CView object-model port (planned, foundation started)
+
+**`docs/plans/cview-object-model.md`** — 5 increments, each verified by
+re-diff (retail-only→overlap) + live eyeball: Inc0 RE foundation → Inc1
+cursor+shadow (self-contained, fixes cursor gap) → Inc2 view-list dispatch →
+Inc3 menu view + selected-index gold (fixes snap/fade) → Inc4 generalise.
+Inc-0 done so far: object layout + view vtable slots characterised;
+`FUN_004b9540` = active-cursor getter. **Still to RE:** the cursor-object
+**constructor** (who fills `+0x1e8` — in the scene-init region; callers of
+`FUN_004b70c0` at all.c ~35098/35526/35917/36657 set `+0x214` then loop) and
+the **view base vtable**. Then Inc-1 cursor port (will need a live eyeball:
+cursor + shadow tracks 1:1).
+
+
 
 Long autonomous session (user stepped away mid-way, asked to keep landing
 chips + leave carry-forward). Three threads:
