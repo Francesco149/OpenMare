@@ -22,7 +22,7 @@ visually-verifiable checkpoint against retail (the harness diffs frames).
 | # | milestone | state | notes |
 |---|-----------|-------|-------|
 | 0 | Title screen renders | ✅ done | 3 C2DAnimation draws (BG + cursor + text-cursor); see `findings/sgl-renderer.md`, PROGRESS 2026-05-25/26 |
-| 0b | True 800×600 windowed mode | 🔲 blocked | `sgl_InitScreen` hijacks to 1920×1080 WS_POPUP; needs the `initscreen_window_probe` run against the drop-in (user-present visual session). Quirk #6: the D3D9 wrapper only enters the real device path on `SetCooperativeLevel(FULLSCREEN\|EXCLUSIVE)` |
+| 0b | True 800×600 windowed mode | 🟡 recipe proven | Root cause = the **GOG `ddraw.dll` wrapper** (not the SGL DLL) forces borderless desktop window + desktop swapchain. Full 1:1 800×600 windowed **proven** (user-confirmed) via two runtime overrides — window calls + D3D9 present-params → 800×600. See `findings/gog-ddraw-wrapper.md` + `tools/analyze/force_windowed.py`. **Remaining:** port the hook into `src/` (no-Frida). |
 | 1 | Title → main menu → settings → exit | 🔲 **next** | scene index `CMainFrame+0x214`; card below. `moderate` |
 | 2 | Campaign init: load a save, render the scrollmap | 🔲 | save loader + game-world populate + map render. `moderate`+ (binary save format still TBD) |
 | 3 | Game-world tick (`TICKS_PER_DAY=256` sim clock) | 🔲 | per-tick dispatcher around `GAME_WORLD` @ `0x006DE4A0`. `hard` (tick entry not yet located) |
@@ -100,12 +100,19 @@ real wins; everything else in the leaf list is a 1-caller helper.
   populates via `FUN_004acf90` at runtime — not hardcoded.
 - **Quirks:** #8 (0x28 sentinel), #9 (scene strides), #10 (button debounce).
 
-### M0b — True 800×600 windowed mode `[moderate, blocked]`
+### M0b — True 800×600 windowed mode `[recipe proven; src/ port pending]`
 
-- See PROGRESS 2026-05-26 carry-forward + quirk #6. `sgl_InitScreen` in the
-  SGL DLL hijacks the window. Needs the empirical `initscreen_window_probe`
-  run **against the drop-in** (user-present visual session) to pick between
-  the three recorded hypotheses. Not a new RE target so much as a verification.
+- **Solved at the recipe level (2026-05-29, user-confirmed 1:1).** Root
+  cause is the **GOG `ddraw.dll` wrapper** (NOT the SGL DLL): it forces the
+  game window to a borderless desktop WS_POPUP (gated on
+  `GetClassNameA != "VideoRenderer"`) and creates a desktop-size D3D9
+  swapchain. Full RE + lever map: `findings/gog-ddraw-wrapper.md`.
+- **Working recipe** (`tools/analyze/force_windowed.py`): override the
+  wrapper's `SetWindowLongA`/`SetWindowPos` (→ WS_CAPTION + 800×600) **and**
+  `IDirect3D9::CreateDevice`/`Reset` present-params (→ 800×600 backbuffer;
+  Windowed was already 1).
+- **Remaining:** port the override into `src/` as an in-process inline/IAT
+  hook (the wrapper issues the calls, so not a simple proxy DLL).
 
 ### M2 — Save-file load → scrollmap render `[moderate, partial]`
 

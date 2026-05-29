@@ -55,15 +55,33 @@ was why both window probes saw "n=0". Fixed in
 the drop-in next to the assets so the SGL DLL resolves under the env-less
 spawn.
 
-### Stop point / open decision
+### M0b SOLVED — full 1:1 800×600 windowed recipe proven (user-confirmed)
 
-M0b is now **understood, not yet solved**. Achieving true windowed is a
-design choice (logged for the user): (a) hook the wrapper's window calls
-*and* force its swapchain to 800×600; (b) accept borderless-desktop for
-now; (c) eventually own the renderer path. Cursor also shows an alpha-flip
-(black box, transparent middle) — separate pre-existing blend-mode quirk,
-parked. Committing: findings doc + decompile tooling + tracer + the
-in-engine M0b probe in `src/main.c` (dead post-hoc restore removed).
+Pushed past "understood" to a **working, user-confirmed** recipe ("perfect
+800x600 window, 1:1"). It needs **two** runtime overrides of the wrapper,
+together:
+  1. **Window** — intercept the wrapper's `user32!SetWindowLongA`
+     (GWL_STYLE → `WS_CAPTION`) + `SetWindowPos` (→ 800×600 client).
+  2. **Swapchain** — intercept `d3d9!Direct3DCreate9` →
+     `IDirect3D9::CreateDevice` (+ `IDirect3DDevice9::Reset`) and rewrite
+     `D3DPRESENT_PARAMETERS.BackBufferWidth/Height` 1920×1080 → 800×600.
+     The params already had `Windowed=1`; only the backbuffer size was
+     desktop. Device creates `D3D_OK`, renders 1:1.
+
+Reference impl + dev aid: `tools/analyze/force_windowed.py` (Frida).
+Full RE + lever map: `findings/gog-ddraw-wrapper.md`.
+
+### Stop point / next
+
+- **M0b remaining work:** port the override into `src/` as an in-process
+  hook (inline/IAT hook of `ddraw.dll`'s user32 imports + a
+  `d3d9!Direct3DCreate9` inline hook) so the drop-in is windowed without
+  Frida. The wrapper — not us — issues these calls, so it's not a simple
+  proxy DLL. Tracked for the next session.
+- **Cursor bug (separate):** the in-engine cursor renders as a black box
+  with a transparent middle — an inverted-alpha blend-mode issue
+  (`+0x37`), pre-existing, not M0b. Parked.
+- Committing: `tools/analyze/force_windowed.py` + doc updates.
 
 
 

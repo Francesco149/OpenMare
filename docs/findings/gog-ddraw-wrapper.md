@@ -141,9 +141,23 @@ branch only spares the caption. A clean 1:1 800×600 windowed result needs
      surface across a desktop swapchain and the result is mis-scaled in
      the small window.
 
-The window-call hook is proven; the present-params hook is the remaining
-unproven piece (find the wrapper's `IDirect3D9::CreateDevice` site in
-`docs/decompiled-ddraw/` and rewrite the `D3DPRESENT_PARAMETERS`).
+**PROVEN (2026-05-29, user-confirmed "perfect 800x600 window, 1:1").** Both
+overrides together give a true 1:1 800×600 window. The wrapper's
+`CreateDevice` `D3DPRESENT_PARAMETERS` already has `Windowed=1`; only
+`BackBufferWidth/Height` were desktop (1920×1080) — rewriting them to
+800×600 returns `D3D_OK` and renders correctly. Reference implementation
+(Frida, also the dev/visual aid): `tools/analyze/force_windowed.py`. The
+hook points:
+  - `user32!SetWindowLongA` (GWL_STYLE) when caller is `ddraw.dll` → `WS_CAPTION|WS_SYSMENU|WS_VISIBLE`
+  - `user32!SetWindowPos` when caller is `ddraw.dll` and size≈desktop → 800×600 client
+  - `d3d9!Direct3DCreate9` → `IDirect3D9::CreateDevice` (vtbl+0x40) and
+    `IDirect3DDevice9::Reset` (vtbl+0x40) → `pp.BackBufferWidth/Height = 800/600`,
+    `pp.Windowed=1`, `pp.FullScreen_RefreshRateInHz=0`.
+
+**Still TODO:** port this into `src/` as an in-process hook so the drop-in
+does it without Frida (the wrapper, not us, issues these calls — so it's an
+inline/IAT hook of `ddraw.dll`'s user32 imports + a `d3d9!Direct3DCreate9`
+inline hook, not a simple proxy DLL).
 
 ## Reusable harness notes (future GOG ports)
 
