@@ -207,6 +207,17 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
     if (g_call_trace_path[0]) {
         call_trace_init_from_cli(g_call_trace_path,
                                  g_call_trace_frames_arr, g_call_trace_nframes);
+        /* Open the boot phase as frame 0 so the bring-up chain's
+         * CALL_TRACE_ENTER probes (WinMain, SGL hardware/window/archive
+         * bring-up) emit — retail's emitter likewise tags pre-loop boot
+         * calls frame 0 (var_frame_counter starts at 0). Without this the
+         * gate stays off until the loop's first begin_frame and the whole
+         * boot chain is invisible to the call-graph diff. */
+        call_trace_begin_frame(0);
+        /* WinMain itself — retail entry FUN_0064be10 (thunks to AfxWinMain).
+         * Emitted here rather than at the function top because the gate only
+         * opens on the begin_frame above. */
+        CALL_TRACE_ENTER(0x0064be10);
     }
 
     /* Install MessageBox→stderr hook as early as possible — any modal
@@ -351,6 +362,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
  * mode).  Mirrors retail's FUN_004bc680. */
 static int sgl_boot_hardware(void)
 {
+    CALL_TRACE_ENTER(0x004bc680);   /* FUN_004bc680 — InitInstance SGL bring-up */
     /* Renderer DLL name from gl.cfg (defaults to "ddraw_dll.dll" if the
      * file is absent or doesn't carry a `DLL = ...` line).  Replaces the
      * old DEFAULT_SGL_DLL hardcode. */
@@ -409,6 +421,7 @@ static int sgl_boot_hardware(void)
  * skipped in that case. */
 static int sgl_attach_window(void)
 {
+    CALL_TRACE_ENTER(0x004bccc0);   /* FUN_004bccc0 — post-window SGL screen init */
     if (!sgl_GetRectClipper || !sgl_InitScreen || !sgl_SetScreenDimensions) {
         log_line("sgl_GetRectClipper / sgl_InitScreen / sgl_SetScreenDimensions slot is NULL");
         return 0;
@@ -535,6 +548,7 @@ static int sgl_attach_window(void)
  * so absence of CPRs is not fatal to renderer init. */
 static int sgl_load_archives(void)
 {
+    CALL_TRACE_ENTER(0x004bc880);   /* FUN_004bc880 — archive (cpr) loader */
     if (!arc_load("archiver.dll")) {
         return 0;
     }
@@ -1118,6 +1132,7 @@ static int register_window_class(void)
  * size window style. */
 static int create_main_window(void)
 {
+    CALL_TRACE_ENTER(0x004c0a20);   /* FUN_004c0a20 — main-window creation */
     int sw = GetSystemMetrics(SM_CXSCREEN);
     int sh = GetSystemMetrics(SM_CYSCREEN);
 
