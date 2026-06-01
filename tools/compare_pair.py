@@ -49,6 +49,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--right-label", default="retail")
     ap.add_argument("--amp", type=float, default=cp.AMP_DEFAULT,
                     help=f"diff amplification (default {cp.AMP_DEFAULT})")
+    ap.add_argument("--crop", default=None, metavar="x0,y0,x1,y1",
+                    help="crop BOTH images to this box before diffing — ALWAYS "
+                         "use for changes that don't span the whole screen "
+                         "(cursor, a widget, a texture detail); the full-frame "
+                         "diff hides local changes")
     ap.add_argument("--out", type=Path, default=None,
                     help="dir to write the atlas into (default: a tempdir)")
     ap.add_argument("--no-feed", action="store_true",
@@ -64,7 +69,24 @@ def main(argv: list[str] | None = None) -> int:
     dest = args.out or Path(tempfile.mkdtemp(prefix="feedpair_"))
     dest.mkdir(parents=True, exist_ok=True)
     atlas = dest / "atlas_00.png"
-    meta = cp.build_capture_atlas(a, b, atlas, args.label, amp=args.amp)
+
+    # Crop both to the region of interest first. For local/pixel-level diffs the
+    # atlas then renders the crop large (comparison_page fits each panel to
+    # PANEL_W and NEAREST-upscales the diff row), so a tight crop = an effective
+    # ≥4× zoom into the area of interest. See memory feedback_comparison_flow.
+    a_src, b_src = a, b
+    if args.crop:
+        from PIL import Image  # local import; PIL is in the devshell
+        box = tuple(int(v) for v in args.crop.replace(" ", "").split(","))
+        if len(box) != 4:
+            print("compare_pair: --crop wants x0,y0,x1,y1", file=sys.stderr)
+            return 1
+        a_src = dest / "a_crop.png"
+        b_src = dest / "b_crop.png"
+        Image.open(a).convert("RGB").crop(box).save(a_src)
+        Image.open(b).convert("RGB").crop(box).save(b_src)
+
+    meta = cp.build_capture_atlas(a_src, b_src, atlas, args.label, amp=args.amp)
     if meta is None:
         print("compare_pair: could not read one of the images", file=sys.stderr)
         return 1
