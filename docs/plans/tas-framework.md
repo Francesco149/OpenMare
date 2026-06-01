@@ -1,0 +1,121 @@
+# TAS framework — deterministic anchors for port↔retail parity (OpenMare)
+
+> Mirrors the openrecet TAS framework (`/opt/src/openrecet/docs/plans/
+> tas-framework.md`) — the canonical reference — adapted to OpenMare's
+> earlier stage (port renders title + main menu only; new-game / in-game
+> are unported, so most parity work is *retail ground-truth probing* now,
+> converging to port↔retail diffs as porting proceeds).
+
+## Design principle (unchanged from openrecet)
+
+**One TAS trace drives port and retail identically — assuming the port is
+accurate.** The input trace (+ pinned RNG/clock) is the single source of
+truth; a faithful port is a deterministic function of it. Anchors are both
+an alignment crutch (today, while incomplete) and a correctness signal
+(later: same trace, any anchor-frame mismatch = a port bug). Determinism
+must be pinned before "identical behaviour" is testable.
+
+## Goal in flight
+
+**Structural parity + pixel accuracy on: title → click New Game → first
+in-game frame.** The port reaches title + main menu (`findings/main-menu.md`);
+beyond is retail-only ground truth until ported.
+
+## What landed (2026-06-01) — foundation, validated against retail
+
+- **Visual diff + llm-feed tooling** (mirrored, project-agnostic):
+  `tools/{frame_io,pixel_diff,montage_frames,comparison_page,push_comparison,
+  compose_comparison,feed_push_run}.py`. Diff math = amplified white-diff
+  (BLACK = bit-identical). The interactive `comparison_page` atlas
+  (row0 [openmare|retail], row1 click-to-reveal diff) renders into the
+  llm-feed via `feed.py comparison`.
+- **`tools/compare_pair.py`** — push ONE openmare|retail image pair to the
+  feed as an interactive comparison without the scenario-harness layout.
+- **`--watch NAME=0xVA:type`** (Frida agent + driver) — per-frame
+  ground-truth state probe: typed reads of chosen engine globals, **emit on
+  change** → `watch.jsonl`. The substrate for discovering scene/menu/in-game
+  state globals before they become anchors.
+- **`tools/synth_trace.py`** — author deterministic WM_* input traces
+  (move/click/key) from high-level ops; mouse-safe (pins `var_mouse_x/y`
+  via lparam coords, no OS cursor).
+
+### Validated end-to-end
+
+1. **Title parity**: openmare|retail title via `sgl_GrabScreen(2,0)` (both
+   800×600 24-bit) → **99.77% pixel-identical**; the only delta is the **2
+   cursor sprites** (958-px cluster top-left + 151-px bottom-right; the port
+   renders the cursor *blown out*, max per-px Δ 672/765 — corroborates the
+   16-bpp secondary-cursor finding, `findings` / commit df8933a). Pushed to
+   the feed. The whole BG is bit-identical.
+2. **New-game click**: `synth_trace` "click Single Game" @(303,283) f200 →
+   retail menu→**new-game-setup screen** at f210 (477k/480k px change),
+   static after. User-confirmed on the feed.
+3. **`--watch`** confirmed cursor-global pinning live.
+
+## Open items (next)
+
+- **Scene/menu/in-game state global — NOT YET FOUND.** The menu→setup
+  transition (f210) changed the screen but **none** of the first watch
+  basket (`world=0x006de4a0`, `towns=0x006de4b0`, `view=0x006cbb40`,
+  `rtix=0x006dcd04`). Candidates for the "current screen" likely live in a
+  CScreenList active-index or CWinApp/CMainFrame member, not a flat data
+  global. **Find it** via either (a) a memory-diff oracle (snapshot
+  .data/.bss around the click, diff changed dwords) or (b) a differential
+  call-trace at the click (the menu click handler is vtable-dispatched /
+  statically unidentified per `main-menu.md`). This is the anchor `on:`
+  prerequisite. Until then, anchors can key off a **function-VA firing**
+  (the setup-screen init/render fn) instead of a state global.
+- **Cursor-global oscillation** during replay: pinned (303,283) flips to
+  (35,157) on alternate frames (likely real host cursor leaking past
+  `suppress_real_input`, or the defend-every-frame pin only firing on event
+  frames). It did **not** break the f200 click, but harden it before
+  long/multi-click drives.
+- **Full new-game→first-in-game trace** — multi-screen (settings → captain
+  name *text entry* → town select → confirm → load). Text entry isn't
+  blind-synthesizable → **user records once**, then distill (the project's
+  stated record-the-complicated-ones flow). This is the path to the actual
+  goal frame.
+- **Anchor emission** (port `src/anchor_trace.{c,h}` + retail agent
+  `anchorTick`) once the state source is chosen; then **anchor-relative
+  capture** (`--capture-at-anchor`) and the **scenario harness** + auto
+  comparison gallery (mirror `scenario-test.py`).
+
+## Phased plan (OpenMare)
+
+- **P0 — visual diff + llm-feed tooling.** ✅ DONE (above).
+- **P1 — ground-truth probe primitives.** `--watch` ✅, `synth_trace` ✅.
+  Next: find the scene-state source (global or anchor fn VA); harden the
+  replay cursor pin.
+- **P2 — anchor emission + anchor-relative capture** (both targets), once
+  the state source is chosen. Mirror openrecet `anchor_trace.c` /
+  `anchorTick` / `--capture-at-anchor`.
+- **P3 — scenario harness + auto comparison gallery** (mirror
+  `scenario-test.py` + `regen-comparisons`); auto-push to the feed.
+- **P4 — full new-game→in-game trace** (user-recorded, distilled) → first
+  in-game frame as retail ground truth + the canonical parity test bed.
+- **P5 — canonical-state forcing + autonomous trace synthesis** (the long
+  game; see openrecet doc).
+
+## Reusable recipes
+
+```sh
+# retail grab at a frame (same sgl_GrabScreen the port uses → matched format)
+python3 tools/frida_capture.py --remote cutestation.soy:27042 \
+    --run-dir runs/<scn> --hide-window --turbo --silent-audio --force-windowed \
+    --capture-frames 80,150 --max-frames 360
+
+# drive a synthesized click + probe state
+python3 tools/synth_trace.py --out traces/<name>.jsonl --op click:200:303,283
+python3 tools/frida_capture.py --remote cutestation.soy:27042 --run-dir runs/<scn> \
+    --hide-window --turbo --silent-audio --force-windowed \
+    --input-trace traces/<name>.jsonl --force-input \
+    --watch world=0x006de4a0:u32 --watch towns=0x006de4b0:u32 \
+    --capture-frames 180,210,300
+
+# push an openmare|retail pair to the feed (interactive click-to-reveal diff)
+python3 tools/compare_pair.py --a <openmare>.bmp --b <retail>.bmp \
+    --title "..." --note "..."
+```
+
+> Always `--remote cutestation.soy:27042` (WSL2 loopback firewalled).
+> Run inside `nix develop`.

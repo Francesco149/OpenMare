@@ -7,6 +7,48 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-01 — TAS framework foundation: visual diff + llm-feed, --watch probe, synth_trace; first retail ground truth
+
+Mirrored the openrecet **TAS framework** verification backbone into OpenMare
+and used it to probe retail ground truth for the title→new-game path. Plan:
+`plans/tas-framework.md` (mirrors openrecet's, adapted to our earlier stage).
+
+### Tooling landed (commit 6ac5eab)
+
+- **Visual diff + llm-feed** (mirrored, project-agnostic): `frame_io`,
+  `pixel_diff` (amplified white-diff, BLACK=identical), `montage_frames`,
+  `comparison_page` (interactive click-to-reveal atlas), `push_comparison`,
+  `compose_comparison`, `feed_push_run`. Plus `compare_pair.py` — push ONE
+  openmare|retail pair to the feed without the scenario-harness layout.
+- **`--watch NAME=0xVA:type`** — per-frame ground-truth state probe in the
+  Frida agent (typed reads, emit-on-change) + driver → `watch.jsonl`.
+- **`synth_trace.py`** — author deterministic WM_* traces (move/click/key)
+  from high-level ops; mouse-safe (pins `var_mouse_x/y` via lparam coords).
+
+### Validated against retail (all pushed to the llm-feed, user-confirmed)
+
+- **Title parity: 99.77% pixel-identical.** openmare|retail title via
+  `sgl_GrabScreen(2,0)` (both 800×600 24-bit) differ in only the **2 cursor
+  sprites** (1109 px, two corner clusters); the port renders the cursor
+  **blown out** (max per-px Δ 672/765). The whole BG is bit-identical. First
+  parity bug the new pipeline surfaced on its own — corroborates the
+  16-bpp secondary-cursor diagnosis (2026-05-29 entry below).
+- **New-game click works.** `synth_trace` "click Single Game" @(303,283) f200
+  drives retail menu→**new-game-setup screen** at f210 (477k/480k px change),
+  static after. End-to-end: synth → drive → click → screen transition.
+
+### Open (see plans/tas-framework.md)
+
+- **Scene/menu state global NOT found** — the f210 transition moved none of
+  the first watch basket (`world/towns/view/rtix`); it likely lives in a
+  CScreenList/CMainFrame member, not a flat global. Next: memory-diff oracle
+  or differential call-trace at the click. Anchors can key off a setup-screen
+  **fn VA** meanwhile.
+- **Cursor-global oscillation** during replay (pinned 303,283 ↔ 35,157);
+  didn't break the f200 click but harden before multi-click drives.
+- **Full new-game→first-in-game trace** needs a **user recording** (text
+  entry / multi-screen) to distill — the path to the actual goal frame.
+
 ## 2026-05-29 (pm #2) — CView Inc-0 RE: cursor gap is a 16-bpp surface bug, not the object model
 
 Picked up the planned **CView object-model port** (`plans/cview-object-model.md`)
