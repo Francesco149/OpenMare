@@ -2,8 +2,8 @@
 """
 tools/frida_capture.py — OpenMare Frida-driven retail harness.
 
-Connects to a Windows-side frida-server (default 127.0.0.1:27042, shared
-with the openrecet sibling project), spawns
+Connects to a Windows-side frida-server (default cutestation.soy:27042 —
+the standing server, shared with the openrecet sibling project), spawns
 `vendor/original/Patrician3.exe` with `tools/frida/openmare-agent.js`
 loaded, and lays artifacts down in a scenario-compatible run directory:
 
@@ -71,9 +71,14 @@ AGENT_JS   = ROOT / "tools" / "frida" / "openmare-agent.js"
 RETAIL_EXE = ROOT / "vendor" / "original" / "Patrician3.exe"
 ASSET_CWD  = ROOT / "vendor" / "original"
 
+# cutestation.soy:27042 is the standing frida-server (always up on the Windows
+# host); use it by default. The WSL2 Hyper-V firewall blocks the 127.0.0.1
+# loopback to the host, so a literal localhost default times out — reach the
+# host by name instead. Override with $OPENMARE_FRIDA_REMOTE (or the shared
+# $OPENRECET_FRIDA_REMOTE) when pointing at a different server.
 DEFAULT_REMOTE = os.environ.get("OPENMARE_FRIDA_REMOTE",
                                 os.environ.get("OPENRECET_FRIDA_REMOTE",
-                                               "127.0.0.1:27042"))
+                                               "cutestation.soy:27042"))
 
 # Where to look for the Windows-side frida-server.exe when auto-starting.
 # Same path layout openrecet uses (the user has one install for both projects).

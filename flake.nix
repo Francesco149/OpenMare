@@ -53,8 +53,9 @@
 
             # ── dynamic analysis / instrumentation ────────────────────
             # frida-tools is the CLI. frida-server.exe runs on the Windows
-            # host (we connect to 127.0.0.1:27042 via the WSL NAT — same
-            # setup openrecet uses). We do NOT bundle wine: Patrician3.exe
+            # host (we connect to cutestation.soy:27042 by name — the WSL2
+            # firewall blocks 127.0.0.1 loopback to the host; same setup
+            # openrecet uses). We do NOT bundle wine: Patrician3.exe
             # runs via WSLInterop on the actual Windows host, which gives
             # us real ddraw + mss32 + bink with zero setup. See docs/PLAN.md.
             frida-tools
@@ -121,10 +122,12 @@
             export MINGW_STRIP=i686-w64-mingw32-strip
 
             # Same Frida instance the openrecet sibling project uses.
-            # The Windows-side frida-server.exe binds 0.0.0.0:27042 and we
-            # talk to it through the WSL NAT. Override if you run a
+            # cutestation.soy:27042 is the standing frida-server (always up on
+            # the Windows host). We reach the host by name, not 127.0.0.1: the
+            # WSL2 Hyper-V firewall blocks the loopback to the host, so a
+            # literal localhost default times out. Override if you run a
             # separate instance for OpenMare specifically.
-            export OPENMARE_FRIDA_REMOTE="''${OPENMARE_FRIDA_REMOTE:-127.0.0.1:27042}"
+            export OPENMARE_FRIDA_REMOTE="''${OPENMARE_FRIDA_REMOTE:-cutestation.soy:27042}"
 
             echo "openmare dev shell ready"
             echo "  game dir:    $OPENMARE_GAME_DIR"
