@@ -77,18 +77,16 @@ beyond is retail-only ground truth until ported.
   {c,h}` once the port navigates past the title) and **anchor-relative
   capture** (`--capture-at-anchor` ✅) are done; remaining: the **scenario
   harness** + auto comparison gallery (mirror `scenario-test.py`).
-- **`new_game.jsonl` replay regressed — reproducibly stalls at SUBSCREEN
-  (NOT the capture path).** 3/3 runs on 2026-06-02 reached only `MAIN_MENU@1 →
-  SUBSCREEN@216`, never `INGAME`, including two clean anchor-only runs (no
-  capture) — vs 06-01's `INGAME@339`. All three recorded click-pairs fire
-  (f60, f205, f326), the dispatch HWND swaps mid-replay (`0x65d0916` →
-  `0x1a7a0884`), but the f326 New-Game-confirm click (logical ~x678,y555) no
-  longer drives SUBSCREEN→INGAME. Hypotheses (chase in order): persisted-setting
-  layout drift makes the fixed-coord confirm click miss / coarse `SUBSCREEN`
-  hides which sub-page f216 is / `suppress_real_input` eats the confirm. The
-  every-frame cursor pin at `agent.js:1624` only fires while the trace drains —
-  a likely part of the fix. `--capture-at-anchor INGAME` already degrades
-  gracefully (no file when in-game isn't reached); the *replay* is the blocker.
+- **`new_game.jsonl` replay → INGAME stall — FIXED (2026-06-02 pm).** The
+  "dispatch HWND swaps mid-replay" observation was the tell: the f326 confirm
+  click was being retargeted onto the `MSCTFIME UI` window (a foreign IME
+  top-level sharing the thread pump), not the game frame, so the engine never
+  saw it — non-deterministically (IME timing). All three earlier hypotheses
+  (persisted-setting drift / coarse SUBSCREEN / suppressed confirm) were
+  falsified: the setup screen is pixel-identical between working and stalled
+  runs. Fix: `hwndBelongsToGame()` class-gates `g_dispatch_hwnd` to the `Afx:…`
+  engine windows. `INGAME@339` is deterministic again (3/3, commit `58a08d8`).
+  See `docs/findings/input-trace.md` §"IME-window-clobber bug" + quirk #23.
 
 ## Phased plan (OpenMare)
 
