@@ -354,6 +354,9 @@ class CaptureConfig:
     call_trace:       bool = False
     call_trace_vas:   list[int] = field(default_factory=list)
     call_trace_frames: list[int] = field(default_factory=list)
+    # State watches: [{name, va, type}] read every frame, emitted on change to
+    # watch.jsonl. The ground-truth state probe (--watch NAME=0xVA:type).
+    watches:          list[dict] = field(default_factory=list)
     hide_window:      bool = False
     keep_window_style: bool = False
     turbo:            bool = False
@@ -410,6 +413,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
     d3d9_jsonl   = run_dir / "d3d9_trace.jsonl"
     ddraw_jsonl  = run_dir / "ddraw_trace.jsonl"
     calltrace_jsonl = run_dir / "call_trace.jsonl"
+    watch_jsonl  = run_dir / "watch.jsonl"
     agent_log    = run_dir / "agent.log"
 
     f_audio = audio_jsonl.open("w", buffering=1)
@@ -419,6 +423,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
     f_d3d9  = d3d9_jsonl .open("w", buffering=1)
     f_ddraw = ddraw_jsonl.open("w", buffering=1)
     f_ct    = calltrace_jsonl.open("w", buffering=1)
+    f_watch = watch_jsonl.open("w", buffering=1)
     f_log   = agent_log  .open("w", buffering=1)
 
     captured: list[int] = []
@@ -780,6 +785,22 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
                 "backtrace": p.get("backtrace") or [],
             }) + "\n")
             return
+        if kind == "watch":
+            # Ground-truth state probe (--watch): the agent emits only when a
+            # watched global changes. One JSONL line per change-frame, plus a
+            # human-readable log line localising the transition.
+            f_watch.write(json.dumps({
+                "frame":   int(p.get("frame", -1)),
+                "values":  p.get("values", {}),
+                "changed": p.get("changed", []),
+                "t_ms":    int(p.get("t_ms", 0)),
+            }) + "\n")
+            vals = p.get("values", {})
+            chg = p.get("changed", [])
+            f_log.write(f"[watch] f={p.get('frame')} changed={chg} "
+                        f"{ {k: vals.get(k) for k in chg} }\n")
+            return
+
         if kind == "frame_tick":
             # Per-frame heartbeat from installFrameCounterHook(); fires
             # ~50/sec under normal play and far faster under turbo. We
@@ -824,7 +845,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
         f_log.write(msg)
         f_log.close(); f_audio.close(); f_trace.close()
         f_input.close(); f_sgl.close(); f_d3d9.close(); f_ddraw.close()
-        f_ct.close()
+        f_ct.close(); f_watch.close()
         raise SystemExit(msg) from e
 
     win_exe = wslpath_w(cfg.exe)
@@ -924,6 +945,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             "call_trace":        bool(cfg.call_trace),
             "call_trace_vas":    list(cfg.call_trace_vas),
             "call_trace_frames": list(cfg.call_trace_frames),
+            "watches":           list(cfg.watches),
             "hide_window":       bool(cfg.hide_window),
             "keep_window_style": bool(cfg.keep_window_style),
             "turbo":             bool(cfg.turbo),
@@ -1008,7 +1030,8 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
     captured.extend(swept)
 
     f_audio.close(); f_trace.close(); f_input.close()
-    f_sgl.close();   f_d3d9.close(); f_ddraw.close(); f_ct.close(); f_log.close()
+    f_sgl.close();   f_d3d9.close(); f_ddraw.close(); f_ct.close()
+    f_watch.close(); f_log.close()
 
     return CaptureResult(
         exit_code=exit_code,
@@ -1039,9 +1062,11 @@ def run_capture(scenario: "Any", run_dir: Path, *,
                 record_input: bool = False,
                 force_resolution: tuple[int, int] | None = None,
                 release_cursor_clip: bool = True,
-                window_rect: tuple[int, int, int, int] | None = None) -> dict:
+                window_rect: tuple[int, int, int, int] | None = None,
+                watches: list[dict] | None = None) -> dict:
     cfg = CaptureConfig(
         capture_frames=list(getattr(scenario, "capture_frames", []) or []),
+        watches=list(watches or []),
         max_frames=int(getattr(scenario, "max_frames", 600)),
         duration_ms=int(getattr(scenario, "duration_ceiling_ms", 30_000)),
         remote=remote, exe=exe, cwd=cwd,
@@ -1183,6 +1208,13 @@ def main(argv: list[str] | None = None) -> int:
                          "to input.jsonl (lossless; pair with "
                          "tools/analyze/input_summary.py to extract a "
                          "sparse press+mouse-at-press trace for replay)")
+    ap.add_argument("--watch", action="append", default=[], metavar="NAME=0xVA:type",
+                    help="per-frame ground-truth state probe: read engine "
+                         "global 0xVA as `type` every frame, emit to "
+                         "watch.jsonl ON CHANGE. type in "
+                         "{u8,i8,u16,i16,u32,i32,f32,f64,ptr} (default u32). "
+                         "Repeatable. e.g. "
+                         "--watch world=0x006de4a0:ptr --watch towns=0x006de4b0:u32")
     ap.add_argument("--force-resolution", default=None, metavar="WxH",
                     help="(stub) pin back-buffer size")
     ap.add_argument("--call-trace", action="store_true",
@@ -1277,6 +1309,24 @@ def main(argv: list[str] | None = None) -> int:
     capture_frames = ([int(x) for x in args.capture_frames.split(",") if x]
                       if args.capture_frames else [])
 
+    # --watch NAME=0xVA:type → [{name, va, type}]
+    _WATCH_TYPES = {"u8", "i8", "u16", "i16", "u32", "i32", "f32", "f64", "ptr"}
+    watches: list[dict] = []
+    for spec in args.watch:
+        if "=" not in spec:
+            ap.error(f"--watch wants NAME=0xVA[:type], got {spec!r}")
+        name, rest = spec.split("=", 1)
+        va_s, _, typ = rest.partition(":")
+        typ = typ or "u32"
+        if typ not in _WATCH_TYPES:
+            ap.error(f"--watch {spec!r}: bad type {typ!r} "
+                     f"(want one of {sorted(_WATCH_TYPES)})")
+        try:
+            va = int(va_s, 0)
+        except ValueError:
+            ap.error(f"--watch {spec!r}: bad VA {va_s!r}")
+        watches.append({"name": name, "va": va, "type": typ})
+
     call_trace_vas: list[int] = []
     call_trace_frames: list[int] = []
     if args.call_trace:
@@ -1306,6 +1356,7 @@ def main(argv: list[str] | None = None) -> int:
         call_trace=args.call_trace,
         call_trace_vas=call_trace_vas,
         call_trace_frames=call_trace_frames,
+        watches=watches,
         hide_window=args.hide_window,
         keep_window_style=args.keep_window_style,
         turbo=args.turbo, turbo_step_ms=args.turbo_step_ms,

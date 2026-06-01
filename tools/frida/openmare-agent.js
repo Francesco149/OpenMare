@@ -300,10 +300,63 @@ let g_input_event_count    = 0;
 let g_screenshot_frames_remaining = [];
 let g_screenshot_fire_count       = 0;
 
+// ─── state watch ─────────────────────────────────────────────────────────
+// --watch NAME=0xVA:type probes: each frame we read the chosen engine globals
+// and emit a {kind:'watch'} message ON CHANGE (the transitions are what
+// localise behavior — see openrecet TAS framework). The ground-truth substrate
+// for discovering scene/menu/in-game state globals before they become anchors.
+let g_watches      = [];     // [{name, va, type}]
+let g_watch_last   = {};     // name -> last stringified value (change detection)
+
 // ─── helpers ────────────────────────────────────────────────────────────
 
 function rva(va) { return g_base.add(va - IMAGE_BASE.toUInt32()); }
 function nowMs()  { return (Date.now() - g_start_real_ms) | 0; }
+
+// Read one watch spec's current value off the engine (rebased VA), typed.
+// Returns a JS number (or hex string for ptr) or null on read fault.
+function readWatch(w) {
+    try {
+        const p = rva(w.va);
+        switch (w.type) {
+            case 'u8':  return p.readU8();
+            case 'i8':  return p.readS8();
+            case 'u16': return p.readU16();
+            case 'i16': return p.readS16();
+            case 'i32': return p.readS32();
+            case 'f32': return p.readFloat();
+            case 'f64': return p.readDouble();
+            case 'ptr': return p.readPointer().toString();
+            case 'u32':
+            default:    return p.readU32();
+        }
+    } catch (e) {
+        return null;
+    }
+}
+
+// Sample every watch; emit a {kind:'watch'} message listing only the values
+// that changed since last frame (plus the full snapshot for context). No-op
+// when no watches are configured. Called once per frame from the frame tick.
+function watchTick(frame) {
+    if (!g_watches.length) return;
+    const values = {};
+    const changed = [];
+    for (let i = 0; i < g_watches.length; i++) {
+        const w = g_watches[i];
+        const v = readWatch(w);
+        values[w.name] = v;
+        const key = String(v);
+        if (g_watch_last[w.name] !== key) {
+            changed.push(w.name);
+            g_watch_last[w.name] = key;
+        }
+    }
+    if (changed.length) {
+        send({kind: 'watch', frame: frame, values: values, changed: changed,
+              t_ms: nowMs()});
+    }
+}
 function log(msg) { send({kind: 'log',   msg: String(msg)}); }
 function err(where, msg) { send({kind: 'error', where: String(where), msg: String(msg)}); }
 
@@ -748,6 +801,8 @@ function installFrameCounterHook() {
                       frame: g_manual_frame_counter,
                       delta_ms: rva(ADDR.var_frame_delta_ms).readU32(),
                       t_ms: nowMs()});
+                // Ground-truth state probe (--watch): emit changed globals.
+                watchTick(g_manual_frame_counter);
                 // Engine self-quit detector: var_shutdown_flag flips to 1 when
                 // the main loop sees WM_QUIT (e.g. menu Exit → PostQuitMessage).
                 // Report it once so the driver can distinguish "engine quit on
@@ -2888,6 +2943,12 @@ rpc.exports = {
                               ? true
                               : !!cfg.input_via_globals;
         g_suppress_real_input = !!cfg.suppress_real_input;
+        // State watches: [{name, va, type}] read every frame, emitted on change.
+        g_watches = (cfg.watches || []).map(function (w) {
+            return {name: String(w.name), va: w.va | 0,
+                    type: String(w.type || 'u32')};
+        });
+        g_watch_last = {};
         g_call_trace_enabled  = !!cfg.call_trace;
         g_call_trace_vas      = (cfg.call_trace_vas || [])
             .map(function (v) { return v | 0; });
