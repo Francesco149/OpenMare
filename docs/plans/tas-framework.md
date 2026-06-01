@@ -77,13 +77,18 @@ beyond is retail-only ground truth until ported.
   {c,h}` once the port navigates past the title) and **anchor-relative
   capture** (`--capture-at-anchor` ✅) are done; remaining: the **scenario
   harness** + auto comparison gallery (mirror `scenario-test.py`).
-- **Replay determinism is the gating risk for INGAME, not the capture path.**
-  The new-game replay reached `INGAME@339` on 2026-06-01 but only `SUBSCREEN`
-  on a 2026-06-02 re-run (same trace, same flags + a grab at 339) — the
-  multi-click drive is *not* yet frame-deterministic across runs (the
-  cursor-global oscillation open item below). `--capture-at-anchor INGAME` is
-  the robust way to grab the first in-game frame *whenever* the replay does
-  reach it; harden the replay before relying on a fixed INGAME frame number.
+- **`new_game.jsonl` replay regressed — reproducibly stalls at SUBSCREEN
+  (NOT the capture path).** 3/3 runs on 2026-06-02 reached only `MAIN_MENU@1 →
+  SUBSCREEN@216`, never `INGAME`, including two clean anchor-only runs (no
+  capture) — vs 06-01's `INGAME@339`. All three recorded click-pairs fire
+  (f60, f205, f326), the dispatch HWND swaps mid-replay (`0x65d0916` →
+  `0x1a7a0884`), but the f326 New-Game-confirm click (logical ~x678,y555) no
+  longer drives SUBSCREEN→INGAME. Hypotheses (chase in order): persisted-setting
+  layout drift makes the fixed-coord confirm click miss / coarse `SUBSCREEN`
+  hides which sub-page f216 is / `suppress_real_input` eats the confirm. The
+  every-frame cursor pin at `agent.js:1624` only fires while the trace drains —
+  a likely part of the fix. `--capture-at-anchor INGAME` already degrades
+  gracefully (no file when in-game isn't reached); the *replay* is the blocker.
 
 ## Phased plan (OpenMare)
 

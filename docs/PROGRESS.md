@@ -46,30 +46,52 @@ differ in only **678 px in a 40×40 box at (299,271)** — the feather cursor; t
 whole new-game-setup BG is bit-identical, confirming the anchor grab is the
 right screen at the intended (entry) frame.
 
-### Determinism caveat surfaced (logged to the plan)
+### `new_game.jsonl` replay regressed: reproducibly stalls at SUBSCREEN
 
-The first validation run (`runs/capture-at-anchor-validate/`, targeting
-`INGAME`) **only reached `SUBSCREEN`** — `anchors.jsonl` = `MAIN_MENU@1 →
-SUBSCREEN@216`, no `INGAME` — despite 06-01 recording `INGAME@339` as
-"deterministic to the frame" on the same trace. So the multi-click new-game
-replay is **not** yet frame-deterministic across runs (the cursor-global
-oscillation open item). This is a feature win, not a regression:
-`--capture-at-anchor INGAME` correctly produced **no file** when in-game
-wasn't reached, whereas the blind absolute `--capture-frames 339` grabbed a
-SUBSCREEN frame as if it were the goal. My change only *adds* a deferred
-capture; it cannot perturb the transition.
+While validating, the `INGAME` target produced no file — and a follow-up showed
+why: **3/3 runs today reach only `SUBSCREEN`, never `INGAME`** (`anchors.jsonl`
+= `MAIN_MENU@1 → SUBSCREEN@216`, full stop), including **two clean anchor-only
+runs with no capture at all** (`runs/ingame-determinism-{1,2}/`). So this is
+**not** my capture change perturbing the replay — it's a genuine regression of
+the `traces/new_game.jsonl` replay vs 06-01's `INGAME@339` "deterministic to
+the frame" claim. (Capture-at-anchor handled it correctly — `INGAME` produced
+no file rather than mislabelling a SUBSCREEN frame as the goal, the
+graceful-degradation win over blind absolute `--capture-frames 339`.)
+
+Diagnostics banked for the next session (from `ingame-determinism-1/agent.log`):
+
+- **All three recorded click-pairs fire**: seq 6/8 @ f60 (lparam x599,y349 —
+  the main-menu Single-Player click → SUBSCREEN@216), seq 58/59 @ f205
+  (x271,y298), seq 109/111 @ **f326** (x678,y555 — the late "New Game confirm"
+  bottom-right click that *should* drive SUBSCREEN→INGAME@~339). All return
+  `ok=0` (SendMessageA LRESULT; 0 = WindowProc handled, not necessarily a miss).
+- **The dispatch HWND swaps mid-replay**: early clicks target `0x65d0916`, the
+  f326 click targets `0x1a7a0884` — the engine switched its input window
+  entering the deeper subscreen. The late click *is* going to the live window.
+- **Yet no INGAME follows the f326 click.** Hypotheses to chase next time, in
+  order: (a) the New-Game setup screen layout differs from the recording
+  because the engine persists last-used settings (so the fixed-coord confirm
+  click lands off-target now); (b) `SUBSCREEN` is coarse — f216 may be the
+  single-player submenu, not the new-game setup page the recording assumed;
+  (c) the confirm needs a message the `suppress_real_input` queue filter eats.
+  Start by eyeballing `anchor_SUBSCREEN.bmp` vs the recording's setup screen,
+  and by sub-distinguishing SUBSCREEN (the coarse-anchor open item).
 
 **Tests green:** 32/32 host C suite + glcfg unchanged; the new paths are
 Python/JS validated by the two live runs above. JS `node --check` clean.
 
 ### Next session — likely picks
 
-1. **Harden the replay cursor pin** (TAS open item) — the new-game multi-click
-   drive must reach `INGAME` deterministically before a fixed INGAME frame is
-   trustworthy. Pin `var_mouse_x/y` every frame (not just event frames) and/or
-   tighten `suppress_real_input`; re-run `traces/new_game.jsonl` and confirm
-   `INGAME@~339` reproduces N times. Then `--capture-at-anchor INGAME` yields
-   the canonical first-in-game ground-truth frame on demand.
+1. **Fix the `new_game.jsonl` → INGAME stall** (now the concrete blocker, see
+   the diagnostics above). The replay reaches SUBSCREEN@216 deterministically
+   but the f326 New-Game-confirm click no longer transitions to INGAME. Chase
+   the three hypotheses (persisted-setting layout drift / coarse SUBSCREEN /
+   suppressed confirm message) starting from `anchor_SUBSCREEN.bmp`. Until this
+   is fixed, INGAME ground truth must be **re-recorded** (the project's
+   record-the-complicated-ones flow) rather than replayed. Then
+   `--capture-at-anchor INGAME` yields the canonical first-in-game frame on
+   demand. The cursor-pin every-frame-vs-event-frame hardening is a likely part
+   of the fix (the pin at agent.js:1624 only fires while the trace drains).
 2. **Scenario harness + auto comparison gallery** (P3) — mirror openrecet's
    `scenario-test.py`: a seed scenario list (trace + capture-at-anchor specs)
    → run → auto-push the openmare|retail (or retail-only) comparison atlas to
