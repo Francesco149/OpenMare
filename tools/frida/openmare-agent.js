@@ -147,6 +147,14 @@ const ADDR = {
     var_mouse_y:          0x006dab48,  // i32 — current logical cursor Y (0..599)
     fn_on_mouse_move:     0x004c0d30,  // FUN_004c0d30 — OnMouseMove (writes the two globals)
 
+    // Scene/screen-state globals — found 2026-06-01 via the mem-dump oracle
+    // (tools/analyze/memdiff_state.py) across menu/single-player/in-game.
+    // The anchor sources (see anchorTick + findings/main-menu.md).
+    var_game_mode:        0x006c3b18,  // u32 — 1 = in menus, 10 = in-game
+    var_subscreen_ptr:    0x006c7b20,  // u32 — current sub-screen object (0 on main menu)
+    var_world_alloc:      0x006cba64,  // u32 — non-null once the game world is built (in-game)
+    var_menu_hititem:     0x006cc6c0,  // u32 — clicked menu-item index (255 = none; colormap palette idx)
+
     // Built-in screenshot trigger bytes. Both must be non-zero entering
     // fn_end_of_frame for the engine to dump a BMP to <gamedir>/grabs/
     // and reset both to 0. Per-frame capture = write 0xff to both onEnter.
@@ -263,6 +271,13 @@ let g_call_trace_buffer    = [];
 // (menu-stable vs setup-stable) localises the discriminating state global —
 // see tools/analyze/memdiff_state.py. [{addr, len, frame}], consumed once each.
 let g_memdump_specs        = [];
+
+// Anchor emission (mirrors openrecet anchor_trace / anchorTick): each frame,
+// derive the named screen-state from the scene globals and emit
+// {kind:'anchor', anchor:NAME, frame} on entry to a new state. The deterministic
+// timeline pin for port↔retail alignment. Retail-only (RVAs are retail's).
+let g_anchor_enabled       = false;
+let g_anchor_last_state    = null;   // last emitted anchor name (edge detect)
 let g_call_trace_hooked    = false;
 let g_call_trace_n_ok      = 0;
 let g_call_trace_n_fail    = 0;
@@ -361,6 +376,32 @@ function watchTick(frame) {
     if (changed.length) {
         send({kind: 'watch', frame: frame, values: values, changed: changed,
               t_ms: nowMs()});
+    }
+}
+
+// Derive the current named screen-state from the scene globals and emit an
+// anchor on entry to a new state. States (found via the mem-dump oracle):
+//   INGAME      var_game_mode == 10 (game world built)
+//   SUBSCREEN   in menus (mode==1) with a sub-screen object allocated
+//               (single-player / new-game setup / in-game pause→quit menu)
+//   MAIN_MENU   in menus, no sub-screen (the resting Hauptmenu)
+//   BOOT        before any of the above resolve
+// Mirrors openrecet's anchor_trace; retail-only (the RVAs are retail's).
+function anchorTick(frame) {
+    if (!g_anchor_enabled || !g_is_retail_target) return;
+    let state;
+    try {
+        const mode      = rva(ADDR.var_game_mode).readU32();
+        const subscreen = rva(ADDR.var_subscreen_ptr).readU32();
+        if (mode === 10)            state = 'INGAME';
+        else if (subscreen !== 0)   state = 'SUBSCREEN';
+        else                        state = 'MAIN_MENU';
+    } catch (e) {
+        return;  // globals not mapped yet (very early boot)
+    }
+    if (state !== g_anchor_last_state) {
+        g_anchor_last_state = state;
+        send({kind: 'anchor', anchor: state, frame: frame, t_ms: nowMs()});
     }
 }
 
@@ -829,6 +870,8 @@ function installFrameCounterHook() {
                       t_ms: nowMs()});
                 // Ground-truth state probe (--watch): emit changed globals.
                 watchTick(g_manual_frame_counter);
+                // Deterministic anchors: emit on screen-state transitions.
+                anchorTick(g_manual_frame_counter);
                 // Memory-dump oracle: ship any range due at this frame.
                 memDumpTick(g_manual_frame_counter);
                 // Engine self-quit detector: var_shutdown_flag flips to 1 when
@@ -2977,6 +3020,9 @@ rpc.exports = {
                     type: String(w.type || 'u32')};
         });
         g_watch_last = {};
+        // Anchor emission (mirrors openrecet anchor_trace).
+        g_anchor_enabled = !!cfg.anchor_trace;
+        g_anchor_last_state = null;
         // Memory-dump oracle specs: [{addr, len, frame}], fired once each.
         g_memdump_specs = (cfg.mem_dumps || []).map(function (m) {
             return {addr: m.addr | 0, len: m.len | 0, frame: m.frame | 0,

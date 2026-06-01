@@ -84,9 +84,12 @@ beyond is retail-only ground truth until ported.
 - **P1 — ground-truth probe primitives.** `--watch` ✅, `synth_trace` ✅.
   Next: find the scene-state source (global or anchor fn VA); harden the
   replay cursor pin.
-- **P2 — anchor emission + anchor-relative capture** (both targets), once
-  the state source is chosen. Mirror openrecet `anchor_trace.c` /
-  `anchorTick` / `--capture-at-anchor`.
+- **P2 — anchor emission + anchor-relative capture.** Retail `anchorTick`
+  ✅ DONE (2026-06-01): `--anchor-trace` emits `MAIN_MENU/SUBSCREEN/INGAME`
+  on transition → `anchors.jsonl`, validated deterministic on
+  `traces/new_game.jsonl` (`MAIN_MENU@1→SUBSCREEN@216→INGAME@339`). Next:
+  `--capture-at-anchor NAME[+k]` (both targets), then the port `anchorTick`
+  mirror once the port reaches these states.
 - **P3 — scenario harness + auto comparison gallery** (mirror
   `scenario-test.py` + `regen-comparisons`); auto-push to the feed.
 - **P4 — full new-game→in-game trace** (user-recorded, distilled) → first

@@ -204,3 +204,32 @@ centroid 303,283) and **Options** (item 5, centroid 164,372):
 (menu / each setup page / in-game) — needs dumps across more states, which the
 full new-game→in-game trace will provide. The oracle + this table are the
 method + the menu-side result.
+
+## Screen-state anchors (game-mode flag + sub-screen ptr) — 2026-06-01
+
+Driving the user-recorded new-game playthrough (`traces/new_game.jsonl`) and
+running the mem-dump oracle across **menu / single-player / in-game** found the
+globals that name the current screen-state (no single flat enum exists; it's a
+mode flag + a sub-screen object pointer):
+
+| VA | meaning | menu | sub-screen | in-game |
+|----|---------|------|-----------|---------|
+| `0x006c3b18` | **game-mode flag** | `1` | `1` | **`10`** |
+| `0x006c7b20` | **current sub-screen object ptr** (0 on main menu) | `0` | ptr | ptr |
+| `0x006cba64` | game-world alloc (non-null in-game) | `0` | `0` | ptr |
+
+Derived anchor states (Frida agent `anchorTick`, `--anchor-trace` →
+`anchors.jsonl`; mirrors openrecet `anchor_trace`):
+
+- **`INGAME`** ⟺ `0x006c3b18 == 10` (the world is built).
+- **`SUBSCREEN`** ⟺ in menus (`mode==1`) with `0x006c7b20 != 0` — the
+  single-player menu, the new-game setup, and the in-game ESC→quit menu all
+  share this (not yet sub-distinguished).
+- **`MAIN_MENU`** ⟺ in menus, `0x006c7b20 == 0` (resting Hauptmenu).
+
+**Validated deterministic** on `traces/new_game.jsonl` (focus-click → Single
+Player → New Game): `MAIN_MENU@1 → SUBSCREEN@216 → INGAME@339`, reproducible to
+the frame across replays. **First in-game frame = INGAME anchor ≈ f339** (the
+starting scenario loads in ~5 frames after the New-Game click). `0x006cc6c0`
+(menu hit-item) gives the finer menu-navigation edges (255→2 Single Player,
+→7 Exit).

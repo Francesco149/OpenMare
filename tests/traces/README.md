@@ -42,3 +42,19 @@ For hover-visual replay the player must also `SetCursorPos`. See
 > Notes: always pass `--remote cutestation.soy:27042` (WSL2 loopback to
 > `127.0.0.1` is firewalled — see memory `reference_frida_remote`).
 > Inspect/zoom captured frames with `tools/analyze/zoom_compare.py`.
+
+## `../traces/new_game.jsonl`
+
+The new-game→first-in-game spine, distilled from a user recording
+(2026-06-01), trimmed to frame ≤400 (drops the exit sequence). 116 events:
+focus-click → **Single Player** (298,271) → **New Game** (678,555). Replays
+deterministically to the `INGAME` anchor: `MAIN_MENU@1 → SUBSCREEN@216 →
+INGAME@339`. Keep the WM_MOUSEMOVE events — some sub-screen buttons hit-test on
+hover position, so a clicks-only distill (input_summary.py) stalls at SUBSCREEN.
+
+```
+python3 tools/frida_capture.py --remote cutestation.soy:27042 \
+    --run-dir runs/newgame --hide-window --silent-audio --force-windowed \
+    --input-trace traces/new_game.jsonl --force-input --anchor-trace \
+    --capture-frames 345
+```

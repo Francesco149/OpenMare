@@ -360,6 +360,9 @@ class CaptureConfig:
     # Memory-dump oracle: [{addr, len, frame}] — read LEN bytes at ADDR at
     # FRAME, write memdump_<frame>_<addr>.bin (--mem-dump ADDR:LEN@FRAME).
     mem_dumps:        list[dict] = field(default_factory=list)
+    # Anchor emission: emit screen-state transitions to anchors.jsonl
+    # (MAIN_MENU/SUBSCREEN/INGAME). The port↔retail alignment pin.
+    anchor_trace:     bool = False
     hide_window:      bool = False
     keep_window_style: bool = False
     turbo:            bool = False
@@ -417,6 +420,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
     ddraw_jsonl  = run_dir / "ddraw_trace.jsonl"
     calltrace_jsonl = run_dir / "call_trace.jsonl"
     watch_jsonl  = run_dir / "watch.jsonl"
+    anchor_jsonl = run_dir / "anchors.jsonl"
     agent_log    = run_dir / "agent.log"
 
     f_audio = audio_jsonl.open("w", buffering=1)
@@ -427,6 +431,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
     f_ddraw = ddraw_jsonl.open("w", buffering=1)
     f_ct    = calltrace_jsonl.open("w", buffering=1)
     f_watch = watch_jsonl.open("w", buffering=1)
+    f_anchor = anchor_jsonl.open("w", buffering=1)
     f_log   = agent_log  .open("w", buffering=1)
 
     captured: list[int] = []
@@ -788,6 +793,17 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
                 "backtrace": p.get("backtrace") or [],
             }) + "\n")
             return
+        if kind == "anchor":
+            # Deterministic anchor stream (--anchor-trace): one line per
+            # screen-state transition; the alignment pin for port↔retail.
+            frame = int(p.get("frame", -1))
+            name = str(p.get("anchor", "?"))
+            f_anchor.write(json.dumps({
+                "anchor": name, "frame": frame, "t_ms": int(p.get("t_ms", 0)),
+            }) + "\n")
+            f_log.write(f"[anchor] {name} @ f={frame}\n")
+            return
+
         if kind == "watch":
             # Ground-truth state probe (--watch): the agent emits only when a
             # watched global changes. One JSONL line per change-frame, plus a
@@ -863,7 +879,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
         f_log.write(msg)
         f_log.close(); f_audio.close(); f_trace.close()
         f_input.close(); f_sgl.close(); f_d3d9.close(); f_ddraw.close()
-        f_ct.close(); f_watch.close()
+        f_ct.close(); f_watch.close(); f_anchor.close()
         raise SystemExit(msg) from e
 
     win_exe = wslpath_w(cfg.exe)
@@ -965,6 +981,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             "call_trace_frames": list(cfg.call_trace_frames),
             "watches":           list(cfg.watches),
             "mem_dumps":         list(cfg.mem_dumps),
+            "anchor_trace":      bool(cfg.anchor_trace),
             "hide_window":       bool(cfg.hide_window),
             "keep_window_style": bool(cfg.keep_window_style),
             "turbo":             bool(cfg.turbo),
@@ -1050,7 +1067,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
 
     f_audio.close(); f_trace.close(); f_input.close()
     f_sgl.close();   f_d3d9.close(); f_ddraw.close(); f_ct.close()
-    f_watch.close(); f_log.close()
+    f_watch.close(); f_anchor.close(); f_log.close()
 
     return CaptureResult(
         exit_code=exit_code,
@@ -1234,6 +1251,10 @@ def main(argv: list[str] | None = None) -> int:
                          "{u8,i8,u16,i16,u32,i32,f32,f64,ptr} (default u32). "
                          "Repeatable. e.g. "
                          "--watch world=0x006de4a0:ptr --watch towns=0x006de4b0:u32")
+    ap.add_argument("--anchor-trace", action="store_true",
+                    help="emit deterministic screen-state anchors "
+                         "(MAIN_MENU/SUBSCREEN/INGAME) to anchors.jsonl on each "
+                         "transition — the port↔retail alignment pin")
     ap.add_argument("--mem-dump", action="append", default=[], metavar="ADDR:LEN@FRAME",
                     help="memory-dump oracle: read LEN bytes from ADDR at engine "
                          "FRAME, write memdump_<frame>_<addr>.bin. Repeatable. "
@@ -1394,6 +1415,7 @@ def main(argv: list[str] | None = None) -> int:
         call_trace_frames=call_trace_frames,
         watches=watches,
         mem_dumps=mem_dumps,
+        anchor_trace=args.anchor_trace,
         hide_window=args.hide_window,
         keep_window_style=args.keep_window_style,
         turbo=args.turbo, turbo_step_ms=args.turbo_step_ms,
