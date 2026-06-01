@@ -7,6 +7,80 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-02 (pm) — Fixed the `new_game.jsonl` → INGAME stall: scripted click was landing on the IME window
+
+Root-caused and fixed the regression flagged in the 06-02 entry below. The
+`traces/new_game.jsonl` replay now reaches **INGAME@339 deterministically
+(3/3)** again, and `--capture-at-anchor INGAME` yields the canonical first
+in-game frame on demand.
+
+### Diagnosis (the three hypotheses, resolved)
+
+Bisected the determinism puzzle: an **identical, committed** trace
+(`md5 dfc329…`, unchanged since commit `0bd4842`) replayed to `INGAME@339`
+on 06-01 (`runs/newgame-canon`) but stalled at `SUBSCREEN@216` on 06-02 (3/3).
+So it was neither the trace nor my capture change.
+
+- **(a) persisted-setting layout drift — FALSIFIED.** The new-game setup screen
+  (`Home town` / `Starting year` / `Level of difficulty`) is **pixel-identical**
+  between a working run (`journey/02_singleplayer_f230`) and a stalled run
+  (`anchor_SUBSCREEN.bmp`, f216): 1342/480000 px differ, and *all* of them are
+  the feather cursor at two positions. The confirm button had not moved.
+- **(b) coarse SUBSCREEN — not the cause.** The f216 anchor *is* the new-game
+  setup page (visually confirmed), i.e. the right screen.
+- **(c) the confirm click never reached the engine — CONFIRMED.** The baseline
+  (unmodified agent) reproduced it live: early clicks dispatch to the
+  `Afx:…/Patrician 3` frame and drive `SUBSCREEN`, but the f326 confirm click
+  was sent to **`MSCTFIME UI`** (the Windows IME helper top-level) instead of
+  the game — so the engine never saw it, and `INGAME` never fired.
+
+### Root cause + fix (`tools/frida/openmare-agent.js`)
+
+The input-replay path posts each scripted event to `g_dispatch_hwnd` = "the
+last HWND seen in `DispatchMessage*`". But the *thread's* pump also services
+the foreign top-levels the CRT/OLE/TSF spin up (`MSCTFIME UI`,
+`CicMarshalWndClass`, `OleMainThreadWndName`). When the IME pumped a message
+between the f205 and f326 clicks — on its own OS schedule — `g_dispatch_hwnd`
+latched onto it and the confirm click went there. Hence the non-determinism.
+
+Fix: **`hwndBelongsToGame()`** class-gates the latch — `g_dispatch_hwnd` only
+follows the engine's own windows (`Afx:…` class; the MFC frame + child views),
+never the foreign helpers. Verdict cached per-HWND (the pump runs it hundreds
+of times/sec). Tried identity (`== g_create_hwnd_a`) and a `GetAncestor(GA_ROOT)`
+ancestor-walk first — **both wrong**: the engine routes input to the Afx frame,
+a *separate top-level* from the render child, and `GetAncestor` of a top-level
+doesn't return the frame, so those approaches filtered the game frame itself and
+dropped every click (`runs/ingame-fix-{1,2}`). Class-based is also robust to the
+MFC frame being destroyed+recreated during init (a fresh Afx HWND still matches).
+
+Full RE writeup + the live HWND/class evidence:
+`docs/findings/input-trace.md` §"The `g_dispatch_hwnd` IME-window-clobber bug";
+quirk **#23** (engine routes input to the Afx frame, which shares its pump with
+foreign IME/OLE/TSF windows).
+
+### Validated against retail (remote frida `cutestation.soy:27042`)
+
+- `runs/ingame-fix-{3,4,5}`: `MAIN_MENU@1 → SUBSCREEN@216 → INGAME@339`, **3/3**.
+  All six clicks (incl. the f326 confirm) target the **one** Afx frame; the IME
+  window is filtered (one `input_force: ignoring non-game dispatch HWND` line).
+- `anchor_INGAME+5.bmp` (f344) is the new-game **starting-city view** (harbor +
+  HUD; visually confirmed), 1280×1024 — note the in-game backbuffer is larger
+  than the 800×600 menu. Early-exit made it a 1.7–2.5 s turbo run.
+- `node --check` clean. No C changes (JS-only harness fix), host suite untouched.
+
+### Next session — likely picks
+
+1. **Scenario harness + auto comparison gallery (P3)** — now unblocked: with
+   `--capture-at-anchor INGAME` reliable, mirror openrecet's `scenario-test.py`
+   (seed trace + anchor-capture specs → run → auto-push the comparison atlas to
+   the feed). The stable capture primitive it needs is in place.
+2. **Port-side `anchorTick` mirror** (`src/anchor_trace.{c,h}`) — emit the same
+   anchors from the port once it navigates past the title, so anchor-relative
+   captures drive *port* grabs and port↔retail diffs align on anchor frames.
+3. **Re-record is no longer required** — the 06-02 (am) note said INGAME ground
+   truth would have to be re-recorded; the replay is deterministic again, so the
+   recorded `new_game.jsonl` stands.
+
 ## 2026-06-02 — TAS P2: `--capture-at-anchor NAME[+k]` (anchor-relative BMP capture)
 
 Landed the next TAS framework piece from the 06-01 plan: **anchor-relative

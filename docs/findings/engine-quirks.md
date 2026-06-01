@@ -562,3 +562,29 @@ Two traps for the drop-in, both bit us:
 > re-check** at the cursor blit: dest `+0x24`, tex `+0x37`, `DAT_0508d085`,
 > and the grab target. Treat the 32-bpp-vs-16-bpp table above as provisional
 > until then. See `plans/sgl-impl-own-device.md` §P0.
+
+## 23. The engine routes input to the MFC `Afx:` frame, which shares its thread pump with foreign IME/OLE/TSF top-levels
+
+Patrician 3 is an MFC app: its main window is the classic `Afx:400000:3:0:900011:0`
+frame (titled `Patrician 3`), created via `CreateWindowExA`, and the engine
+dispatches **all** mouse/keyboard input straight to *that* top-level — not to
+the DDraw/D3D9 render surface (which is a separate window the GOG `ddraw.dll`
+wrapper manages). The interesting part: the *thread's* message pump
+(`PeekMessageA`→`DispatchMessageA`) also services a flock of foreign top-level
+windows that the C-runtime / OLE / Text-Services framework silently spin up on
+the same thread — `MSCTFIME UI`, `CicMarshalWndClass`, `OleMainThreadWndName`
+(all `CreateWindowExW`). They pump on their own OS-driven schedule, interleaved
+with the game's input.
+
+This is invisible to the game (it only ever sees messages addressed to its own
+HWND), but it's a trap for anything that observes the pump to *find* the game's
+input window: "the last HWND that went through `DispatchMessage`" is **not**
+reliably the game — between two real input events it can be the IME window. Our
+input-replay harness fell into exactly this and lost a click to `MSCTFIME UI`,
+non-deterministically (depends on IME timing). The robust discriminator is the
+window **class** (`Afx:…` = ours, everything else = foreign), not recency,
+identity, or ancestry — see `docs/findings/input-trace.md` §"The
+`g_dispatch_hwnd` IME-window-clobber bug".
+
+> 📍 `tools/frida/openmare-agent.js` `hwndBelongsToGame()`;
+> `docs/findings/input-trace.md` (2026-06-02 section).

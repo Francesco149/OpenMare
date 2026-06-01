@@ -186,6 +186,24 @@ let g_owned_hwnds         = {};  // key = hwnd hex string, val = {source}
 //      DispatchMessage just hit. Updated continuously from
 //      installInputRecorderHooks (always active when force_input is on, even
 //      without --record-input — see init RPC).
+//      CAVEAT (2026-06-02): the message pump dispatches to *every* thread
+//      window, not just the game's — including the foreign top-levels the
+//      C-runtime / OLE / IME spin up on this thread (`MSCTFIME UI`,
+//      `CicMarshalWnd`, `OleMainThreadWndName`). If one of those pumps a
+//      message between two scripted clicks, the naive "latch the last
+//      dispatched HWND" logic retargets the next injected click *to the IME
+//      window*, and the engine never sees it. This was the `new_game.jsonl`
+//      → INGAME stall: the f326 confirm click landed on `MSCTFIME UI` instead
+//      of the game frame, non-deterministically (depends on OS IME timing),
+//      so the replay reached SUBSCREEN but never INGAME. Fix: only latch
+//      g_dispatch_hwnd onto the engine's own window — identified by class
+//      (the MFC frame + views are `Afx:...`; the foreign helpers are
+//      `MSCTFIME UI` / `CicMarshalWndClass` / `OleMainThreadWndName`). See
+//      hwndBelongsToGame(). Class-based (not identity- or GetAncestor-based)
+//      because the engine routes input straight to the Afx frame — which is
+//      a *separate top-level* from any render child, so an ancestor-walk to
+//      g_create_hwnd_a fails — and because the MFC frame can be destroyed +
+//      recreated during init (a fresh Afx HWND still matches by class).
 //   2. g_create_hwnd_a — the latest HWND returned from CreateWindowExA, as
 //      a startup fallback before the engine has dispatched anything yet.
 //      Beware: the MFC frame window the engine creates first is sometimes
@@ -194,6 +212,10 @@ let g_owned_hwnds         = {};  // key = hwnd hex string, val = {source}
 //      an early bootstrap value.
 let g_dispatch_hwnd       = null;  // updated by installInputRecorderHooks
 let g_create_hwnd_a       = null;  // most recent CreateWindowExA return
+let g_get_class_name      = null;  // NativeFunction(user32!GetClassNameA), lazy
+let g_class_name_buf      = null;  // reusable 256-byte out buffer for the above
+let g_dispatch_game_cache = {};    // hwndStr -> bool: is this a game window?
+let g_dispatch_filtered   = {};    // hwndStr -> true once logged (dedupe noise)
 
 // Manual frame counter. We bump it once per Present/Flip equivalent on
 // the DDraw side, just like openrecet bumps it on every IDirect3DDevice8
@@ -1357,9 +1379,52 @@ const WM_RECORD_CODES = {
     0x020A: 'WM_MOUSEWHEEL',  0x020E: 'WM_MOUSEHWHEEL',
 };
 
+// True iff `hwndRaw` is one of the engine's own windows — identified by
+// window class. The MFC frame + any child views are `Afx:...`; the foreign
+// thread top-levels that share this pump (`MSCTFIME UI`, `CicMarshalWndClass`,
+// `OleMainThreadWndName`, `#atom_*`) are not. Used to keep g_dispatch_hwnd
+// from latching onto those foreigns (see the g_dispatch_hwnd comment block).
+// Identity against g_create_hwnd_a is the fast path; otherwise we read the
+// class once and cache the verdict per-HWND (the pump calls this hundreds of
+// times/sec, so a GetClassName syscall per dispatched message would be
+// wasteful). If we can't classify (GetClassNameA unavailable), fall back to
+// the identity test alone — still excludes the foreigns.
+function hwndBelongsToGame(hwndRaw) {
+    const key = hwndRaw.toString();
+    const cached = g_dispatch_game_cache[key];
+    if (cached !== undefined) return cached;
+    let isGame = (g_create_hwnd_a !== null && hwndRaw.equals(g_create_hwnd_a));
+    if (!isGame && g_get_class_name !== null) {
+        try {
+            const n = g_get_class_name(hwndRaw, g_class_name_buf, 256);
+            if (n > 0) {
+                const cls = g_class_name_buf.readCString();
+                // MFC window classes are `Afx:<base>:<...>`; views included.
+                isGame = cls !== null && cls.indexOf('Afx') === 0;
+            }
+        } catch (_) { /* unreadable → treat as non-game */ }
+    }
+    g_dispatch_game_cache[key] = isGame;
+    if (!isGame && !g_dispatch_filtered[key]) {
+        g_dispatch_filtered[key] = true;
+        log('input_force: ignoring non-game dispatch HWND ' + hwndKey(hwndRaw) +
+            ' as an input target');
+    }
+    return isGame;
+}
+
 function installInputRecorderHooks() {
     const u32 = Process.findModuleByName('user32.dll');
     if (!u32) { err('installInputRecorder', 'user32.dll not loaded'); return; }
+    // Bind GetClassNameA for the game-window class filter (hwndBelongsToGame).
+    if (g_get_class_name === null) {
+        const gcn = u32.findExportByName('GetClassNameA');
+        if (gcn) {
+            g_get_class_name = new NativeFunction(gcn, 'int',
+                ['pointer', 'pointer', 'int'], 'stdcall');
+            g_class_name_buf = Memory.alloc(256);
+        }
+    }
 
     const attachOne = function (name) {
         const exp = u32.findExportByName(name);
@@ -1376,7 +1441,12 @@ function installInputRecorderHooks() {
                 // record_input is off. Cheap; one pointer deref.
                 try {
                     const hwndRaw = msgPtr.readPointer();
-                    if (!hwndRaw.isNull()) g_dispatch_hwnd = hwndRaw;
+                    // Only follow dispatches to the engine's own windows —
+                    // never the foreign IME/OLE/Cic top-levels that share this
+                    // thread's pump (else a scripted click can be retargeted
+                    // onto the IME window; see g_dispatch_hwnd comment block).
+                    if (!hwndRaw.isNull() && hwndBelongsToGame(hwndRaw))
+                        g_dispatch_hwnd = hwndRaw;
                 } catch (_) { /* nothing else to do */ }
 
                 if (!g_input_record_enabled) return;

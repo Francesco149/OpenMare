@@ -1,6 +1,7 @@
 # Finding: Input trace recording via `user32!DispatchMessage*`
 
-> Last revised: 2026-05-24 (input-poll surface RE'd — see §"Investigation 2026-05-24").
+> Last revised: 2026-06-02 (IME-window-clobber bug root-caused + fixed — see
+>   §"The `g_dispatch_hwnd` IME-window-clobber bug").
 > Cross-references:
 > - `tools/frida/openmare-agent.js` `installInputRecorderHooks()` — the
 >   hook implementation.
@@ -472,3 +473,65 @@ fine because we pin logical coords, but a fidelity note).
   grep -i dispatchmessage` shows only `DispatchMessageA` as an import).
   We still hook W for safety; if it never fires, the cost is one
   resolved-export lookup at install time.
+
+## The `g_dispatch_hwnd` IME-window-clobber bug (2026-06-02)
+
+**Symptom.** The `traces/new_game.jsonl` replay regressed: it reached
+`SUBSCREEN@216` deterministically but the f326 "New Game → Start" confirm
+click no longer transitioned to `INGAME` — *non-deterministically*. It worked
+to `INGAME@339` on 2026-06-01 (`runs/newgame-canon`) and stalled on 3/3 runs
+the next day, with a **byte-identical** trace and harness. The new-game setup
+screen itself was pixel-identical between a working and a stalled run (only the
+feather cursor differed), so the confirm button had not moved.
+
+**Root cause — the injected click was retargeted onto `MSCTFIME UI`.** The
+input-force path PostMessage/SendMessage's each scripted event to
+`g_dispatch_hwnd`, "the most recent HWND the engine routed a message to via
+`DispatchMessage*`." But the engine's message pump is the *thread's* pump, and
+several foreign top-level windows live on that thread and pump through it too:
+
+| window class            | title                  | created via      |
+|-------------------------|------------------------|------------------|
+| `Afx:400000:3:0:900011:0` | `Patrician 3`        | `CreateWindowExA` ← **the game** |
+| `MSCTFIME UI`           | `MSCTFIME UI`          | `CreateWindowExW` (IME) |
+| `CicMarshalWndClass`    | `CicMarshalWnd`        | `CreateWindowExW` (TSF) |
+| `#atom_c03e`            | `OleMainThreadWndName` | `CreateWindowExW` (OLE) |
+
+The old hook latched `g_dispatch_hwnd` onto **every** dispatched HWND
+(`openmare-agent.js`, the `g_dispatch_hwnd = hwndRaw` line in
+`installInputRecorderHooks`). When the IME pumped a message between the f205
+and f326 scripted clicks — which it does on its own OS-driven schedule — the
+f326 click was sent to `MSCTFIME UI` instead of the game frame, so the engine
+never saw it. Live proof (`runs/baseline-cutestation`, unmodified agent):
+
+```
+[forced] seq=58  … target=0x21b906ae(dispatch)   ← Afx frame, drives SUBSCREEN
+[forced] seq=109 … target=0x58f0588(dispatch)    ← MSCTFIME UI, click lost
+```
+
+(`0x21b906ae` = `Afx:…/Patrician 3`; `0x58f0588` = `MSCTFIME UI`, both confirmed
+by the `[hwnd+]` class log in the same run.) It's non-deterministic because it
+depends purely on OS IME message timing relative to the replay clock.
+
+**Fix — class-gate the latch (`hwndBelongsToGame`).** `g_dispatch_hwnd` now
+only updates for the engine's own windows, identified by **window class**: the
+MFC frame and its child views are `Afx:…`; the foreign helpers are not. The
+verdict is cached per-HWND (the pump runs this hundreds of times/sec). Result:
+the confirm click stays pinned to the Afx frame and `INGAME@339` is reached
+**3/3** (`runs/ingame-fix-{3,4,5}`).
+
+Why class-based and **not** identity (`== g_create_hwnd_a`) or an ancestor walk
+(`GetAncestor(hwnd, GA_ROOT) == g_create_hwnd_a`):
+
+- The engine routes input straight to the **Afx frame**, which is a *separate
+  top-level* from any DDraw/render child — so an ancestor walk to the frame
+  doesn't generalise, and `GetAncestor(GA_ROOT)` of a top-level returns a
+  handle that is *not* the frame (an earlier identity/ancestor attempt wrongly
+  filtered the frame itself, dropping all clicks — `runs/ingame-fix-{1,2}`).
+- The MFC frame is sometimes destroyed + recreated during init (see the
+  `g_dispatch_hwnd` comment block); a fresh Afx HWND still matches by class,
+  whereas a stale `g_create_hwnd_a` would not.
+
+> 📍 `tools/frida/openmare-agent.js` — `hwndBelongsToGame()` + the
+> `g_dispatch_hwnd` comment block; validated against retail via
+> `cutestation.soy:27042`, `runs/ingame-fix-{3,4,5}` (INGAME@339, 3/3).
