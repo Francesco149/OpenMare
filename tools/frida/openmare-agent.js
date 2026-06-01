@@ -257,6 +257,12 @@ let g_call_trace_enabled   = false;
 let g_call_trace_vas       = [];      // [int] Ghidra VAs to hook
 let g_call_trace_frames    = null;    // Set<int> or null (null = every frame)
 let g_call_trace_buffer    = [];
+
+// Memory-dump oracle: read LEN bytes from ADDR at the given engine frames and
+// ship them to the driver as a binary blob. Diffing dumps across known states
+// (menu-stable vs setup-stable) localises the discriminating state global —
+// see tools/analyze/memdiff_state.py. [{addr, len, frame}], consumed once each.
+let g_memdump_specs        = [];
 let g_call_trace_hooked    = false;
 let g_call_trace_n_ok      = 0;
 let g_call_trace_n_fail    = 0;
@@ -355,6 +361,26 @@ function watchTick(frame) {
     if (changed.length) {
         send({kind: 'watch', frame: frame, values: values, changed: changed,
               t_ms: nowMs()});
+    }
+}
+
+// Fire any memory-dump spec due at `frame` (>=-match so turbo skips can't miss
+// it). Ships LEN bytes from ADDR as a binary blob alongside a {kind:'mem_dump'}
+// envelope. Each spec fires once.
+function memDumpTick(frame) {
+    if (!g_memdump_specs.length) return;
+    for (let i = 0; i < g_memdump_specs.length; i++) {
+        const m = g_memdump_specs[i];
+        if (m.done || frame < m.frame) continue;
+        m.done = true;
+        try {
+            const bytes = rva(m.addr).readByteArray(m.len);
+            send({kind: 'mem_dump', frame: frame, addr: m.addr, len: m.len,
+                  t_ms: nowMs()}, bytes);
+        } catch (e) {
+            err('memDumpTick', 'addr=0x' + (m.addr >>> 0).toString(16) +
+                ' len=' + m.len + ': ' + e.message);
+        }
     }
 }
 function log(msg) { send({kind: 'log',   msg: String(msg)}); }
@@ -803,6 +829,8 @@ function installFrameCounterHook() {
                       t_ms: nowMs()});
                 // Ground-truth state probe (--watch): emit changed globals.
                 watchTick(g_manual_frame_counter);
+                // Memory-dump oracle: ship any range due at this frame.
+                memDumpTick(g_manual_frame_counter);
                 // Engine self-quit detector: var_shutdown_flag flips to 1 when
                 // the main loop sees WM_QUIT (e.g. menu Exit → PostQuitMessage).
                 // Report it once so the driver can distinguish "engine quit on
@@ -2949,6 +2977,11 @@ rpc.exports = {
                     type: String(w.type || 'u32')};
         });
         g_watch_last = {};
+        // Memory-dump oracle specs: [{addr, len, frame}], fired once each.
+        g_memdump_specs = (cfg.mem_dumps || []).map(function (m) {
+            return {addr: m.addr | 0, len: m.len | 0, frame: m.frame | 0,
+                    done: false};
+        });
         g_call_trace_enabled  = !!cfg.call_trace;
         g_call_trace_vas      = (cfg.call_trace_vas || [])
             .map(function (v) { return v | 0; });

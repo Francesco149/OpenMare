@@ -1,0 +1,6 @@
+{"seq": 1, "frame": 120, "msg": 512, "wparam": 0, "lparam": 24379556, "msg_name": "WM_MOUSEMOVE"}
+{"seq": 2, "frame": 160, "msg": 512, "wparam": 0, "lparam": 24379556, "msg_name": "WM_MOUSEMOVE"}
+{"seq": 3, "frame": 198, "msg": 512, "wparam": 0, "lparam": 24379556, "msg_name": "WM_MOUSEMOVE"}
+{"seq": 4, "frame": 199, "msg": 512, "wparam": 0, "lparam": 24379556, "msg_name": "WM_MOUSEMOVE"}
+{"seq": 5, "frame": 200, "msg": 513, "wparam": 1, "lparam": 24379556, "msg_name": "WM_LBUTTONDOWN"}
+{"seq": 6, "frame": 202, "msg": 514, "wparam": 0, "lparam": 24379556, "msg_name": "WM_LBUTTONUP"}

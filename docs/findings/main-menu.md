@@ -169,3 +169,38 @@ on both).
 
 Assets: `tools/extract/cpr.py extract <p2arch0_eng.cpr> -o <dir>` →
 `images/Options/{hmenu_colormap.bmp,p_hmenu01.bmp,Hauptmenu.jpg}`.
+
+## Menu click-dispatch state globals — found via the mem-dump oracle (2026-06-01)
+
+The main-menu click handler was "statically unidentified (vtable-dispatched)"
+above. The **globals it writes** are now pinned empirically, via the TAS
+mem-dump oracle (`tools/frida_capture.py --mem-dump` +
+`tools/analyze/memdiff_state.py`): dump a global region while the menu is up
+vs after a synthesized click, keep the dwords stable-within-each-state but
+different-between. Driving `synth_trace` clicks on **Single Game** (item 2,
+centroid 303,283) and **Options** (item 5, centroid 164,372):
+
+| VA | meaning | menu (at rest) | after click |
+|----|---------|----------------|-------------|
+| `0x006cc6c0` | **clicked menu-item index** (= colormap palette index; 255 = none) | `255` | `2` (Single Game) / `5` (Options) |
+| `0x006cc558` | **last-click X** (client) | `0` | `303` / `164` |
+| `0x006cc55c` | **last-click Y** (client) | `0` | `283` / `372` |
+| `0x006cc488` / `0x006cc48c` | active screen W / H | `0` | `800` / `600` |
+| `0x006c7b20` / `+4` | heap ptrs (screen object), **screen-specific** | `0` | non-null (Single Game) / `0` (Options) |
+| `0x006dcbc0` | bitflag, changes on click (`0x300`→`0x100`) | `0` | `256`/`768` |
+
+- `0x006cc6c0` is the cleanest **menu-navigation anchor source**: an edge
+  `255 → N` means "menu item N was activated" (N matches the colormap index
+  and the 8-item table above). `NEW_GAME` anchor = `0x006cc6c0 == 2`.
+- `0x006cc558/55c` confirm the click registered at the intended coords —
+  a built-in replay sanity check.
+- **Reject `0x006cc570` as a state source**: it looked menu/setup-stable in a
+  2-state diff but oscillates per frame-phase under a longer watch (noise).
+- Each menu item routes to a **distinct screen** (Single Game setup: mean
+  brightness 62; Options: 91; menu: 114) — confirmed both by the screen pixels
+  changing wholesale (~99% px) and by `0x006cc6c0`.
+
+**Still open:** a single "current screen id" that enumerates *every* screen
+(menu / each setup page / in-game) — needs dumps across more states, which the
+full new-game→in-game trace will provide. The oracle + this table are the
+method + the menu-side result.

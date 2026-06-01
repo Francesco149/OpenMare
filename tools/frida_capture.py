@@ -357,6 +357,9 @@ class CaptureConfig:
     # State watches: [{name, va, type}] read every frame, emitted on change to
     # watch.jsonl. The ground-truth state probe (--watch NAME=0xVA:type).
     watches:          list[dict] = field(default_factory=list)
+    # Memory-dump oracle: [{addr, len, frame}] — read LEN bytes at ADDR at
+    # FRAME, write memdump_<frame>_<addr>.bin (--mem-dump ADDR:LEN@FRAME).
+    mem_dumps:        list[dict] = field(default_factory=list)
     hide_window:      bool = False
     keep_window_style: bool = False
     turbo:            bool = False
@@ -801,6 +804,21 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
                         f"{ {k: vals.get(k) for k in chg} }\n")
             return
 
+        if kind == "mem_dump":
+            # Memory-dump oracle: write the binary blob to
+            # memdump_<frame>_<hexaddr>.bin for offline state diffing.
+            addr = int(p.get("addr", 0)) & 0xffffffff
+            frame = int(p.get("frame", -1))
+            out = run_dir / f"memdump_{frame:05d}_{addr:08x}.bin"
+            if data is not None:
+                out.write_bytes(data)
+                f_log.write(f"[mem_dump] f={frame} addr=0x{addr:08x} "
+                            f"len={len(data)} -> {out.name}\n")
+            else:
+                f_log.write(f"[mem_dump] f={frame} addr=0x{addr:08x} "
+                            f"NO DATA (read fault?)\n")
+            return
+
         if kind == "frame_tick":
             # Per-frame heartbeat from installFrameCounterHook(); fires
             # ~50/sec under normal play and far faster under turbo. We
@@ -946,6 +964,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             "call_trace_vas":    list(cfg.call_trace_vas),
             "call_trace_frames": list(cfg.call_trace_frames),
             "watches":           list(cfg.watches),
+            "mem_dumps":         list(cfg.mem_dumps),
             "hide_window":       bool(cfg.hide_window),
             "keep_window_style": bool(cfg.keep_window_style),
             "turbo":             bool(cfg.turbo),
@@ -1215,6 +1234,12 @@ def main(argv: list[str] | None = None) -> int:
                          "{u8,i8,u16,i16,u32,i32,f32,f64,ptr} (default u32). "
                          "Repeatable. e.g. "
                          "--watch world=0x006de4a0:ptr --watch towns=0x006de4b0:u32")
+    ap.add_argument("--mem-dump", action="append", default=[], metavar="ADDR:LEN@FRAME",
+                    help="memory-dump oracle: read LEN bytes from ADDR at engine "
+                         "FRAME, write memdump_<frame>_<addr>.bin. Repeatable. "
+                         "Diff across known states with "
+                         "tools/analyze/memdiff_state.py. e.g. "
+                         "--mem-dump 0x006d0000:65536@180")
     ap.add_argument("--force-resolution", default=None, metavar="WxH",
                     help="(stub) pin back-buffer size")
     ap.add_argument("--call-trace", action="store_true",
@@ -1327,6 +1352,17 @@ def main(argv: list[str] | None = None) -> int:
             ap.error(f"--watch {spec!r}: bad VA {va_s!r}")
         watches.append({"name": name, "va": va, "type": typ})
 
+    # --mem-dump ADDR:LEN@FRAME → [{addr, len, frame}]
+    mem_dumps: list[dict] = []
+    for spec in args.mem_dump:
+        try:
+            addr_len, frame_s = spec.split("@", 1)
+            addr_s, len_s = addr_len.split(":", 1)
+            mem_dumps.append({"addr": int(addr_s, 0), "len": int(len_s, 0),
+                              "frame": int(frame_s, 0)})
+        except ValueError:
+            ap.error(f"--mem-dump wants ADDR:LEN@FRAME, got {spec!r}")
+
     call_trace_vas: list[int] = []
     call_trace_frames: list[int] = []
     if args.call_trace:
@@ -1357,6 +1393,7 @@ def main(argv: list[str] | None = None) -> int:
         call_trace_vas=call_trace_vas,
         call_trace_frames=call_trace_frames,
         watches=watches,
+        mem_dumps=mem_dumps,
         hide_window=args.hide_window,
         keep_window_style=args.keep_window_style,
         turbo=args.turbo, turbo_step_ms=args.turbo_step_ms,

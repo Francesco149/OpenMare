@@ -54,17 +54,15 @@ beyond is retail-only ground truth until ported.
 
 ## Open items (next)
 
-- **Scene/menu/in-game state global — NOT YET FOUND.** The menu→setup
-  transition (f210) changed the screen but **none** of the first watch
-  basket (`world=0x006de4a0`, `towns=0x006de4b0`, `view=0x006cbb40`,
-  `rtix=0x006dcd04`). Candidates for the "current screen" likely live in a
-  CScreenList active-index or CWinApp/CMainFrame member, not a flat data
-  global. **Find it** via either (a) a memory-diff oracle (snapshot
-  .data/.bss around the click, diff changed dwords) or (b) a differential
-  call-trace at the click (the menu click handler is vtable-dispatched /
-  statically unidentified per `main-menu.md`). This is the anchor `on:`
-  prerequisite. Until then, anchors can key off a **function-VA firing**
-  (the setup-screen init/render fn) instead of a state global.
+- **Menu-state globals — FOUND (2026-06-01)** via the mem-dump oracle
+  (`--mem-dump` + `tools/analyze/memdiff_state.py`; the first watch basket
+  `world/towns/view/rtix` was a miss). `0x006cc6c0` = **clicked menu-item
+  index** (255=none → 2=Single Game / 5=Options; matches the colormap palette
+  index) → the clean `NEW_GAME` anchor source (`==2`). `0x006cc558/55c` =
+  last-click X/Y (replay sanity). Full table in `findings/main-menu.md`.
+  **Still open:** a single "current screen id" enumerating *every* screen
+  (menu / setup pages / in-game) — needs dumps across more states, which the
+  full new-game→in-game trace provides. The oracle is the reusable method.
 - **Cursor-global oscillation** during replay: pinned (303,283) flips to
   (35,157) on alternate frames (likely real host cursor leaking past
   `suppress_real_input`, or the defend-every-frame pin only firing on event
