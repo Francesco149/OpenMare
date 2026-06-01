@@ -37,17 +37,36 @@ and used it to probe retail ground truth for the title→new-game path. Plan:
   drives retail menu→**new-game-setup screen** at f210 (477k/480k px change),
   static after. End-to-end: synth → drive → click → screen transition.
 
+### Anchors + first in-game frame (same day, after a user recording)
+
+- **State oracle** (`--mem-dump` + `memdiff_state.py`): dumped a 192 KB global
+  region across menu/single-player/in-game; the discriminators are a **game-mode
+  flag `0x006c3b18`** (1=menus, 10=in-game) + a **sub-screen ptr `0x006c7b20`**
+  (0 on main menu). No flat screen enum exists. Also pinned the menu
+  click-dispatch globals (`0x006cc6c0` hit-item, `0x006cc558/55c` last-click).
+- **Retail anchor emission** (`anchorTick`, `--anchor-trace` → `anchors.jsonl`):
+  `MAIN_MENU/SUBSCREEN/INGAME` on transition. Mirrors openrecet `anchor_trace`.
+- **User recorded** the new-game playthrough; distilled to
+  `traces/new_game.jsonl` (focus → Single Player → New Game, ≤f400). Replays
+  **deterministic to the frame**: `MAIN_MENU@1 → SUBSCREEN@216 → INGAME@339`.
+  **First in-game frame = INGAME anchor ≈ f339** (starting scenario loads ~5
+  frames after the New-Game click — no heavy load). The full journey
+  (MENU/SINGLEPLAYER/INGAME/ESC) is on the feed.
+
 ### Open (see plans/tas-framework.md)
 
-- **Scene/menu state global NOT found** — the f210 transition moved none of
-  the first watch basket (`world/towns/view/rtix`); it likely lives in a
-  CScreenList/CMainFrame member, not a flat global. Next: memory-diff oracle
-  or differential call-trace at the click. Anchors can key off a setup-screen
-  **fn VA** meanwhile.
-- **Cursor-global oscillation** during replay (pinned 303,283 ↔ 35,157);
-  didn't break the f200 click but harden before multi-click drives.
-- **Full new-game→first-in-game trace** needs a **user recording** (text
-  entry / multi-screen) to distill — the path to the actual goal frame.
+- **Pixel parity beyond the menu is gated on porting.** The port renders only
+  the title/main-menu (= 99.77% parity already). Single-player screen + in-game
+  are unported, so they're retail-only ground truth until ported; the framework
+  now makes those diffs cheap the moment the port reaches them.
+- **`SUBSCREEN` is coarse** — single-player menu, new-game setup, and the
+  in-game ESC→quit menu all share `mode==1 && subscreen!=0`. Sub-distinguish
+  later if needed.
+- **Next framework pieces:** `--capture-at-anchor NAME[+k]` (robust anchor-
+  relative capture), port-side `anchorTick` mirror (once the port navigates),
+  scenario harness + auto comparison gallery.
+- **Cursor-global oscillation** during replay (pinned coords flip on alternate
+  frames); didn't break clicks but harden before long multi-click drives.
 
 ## 2026-05-29 (pm #2) — CView Inc-0 RE: cursor gap is a 16-bpp surface bug, not the object model
 
