@@ -320,6 +320,17 @@ let g_input_event_count    = 0;
 // See installScreenshotTriggerHook() for the firing rule (≥-match, not ==).
 let g_screenshot_frames_remaining = [];
 let g_screenshot_fire_count       = 0;
+// Anchor-relative capture (--capture-at-anchor NAME[+k]). Each spec fires once,
+// on the frame the named anchor is *entered* (edge), arming an absolute
+// screenshot at (entry_frame + offset) — it just computes the target frame at
+// anchor-fire time and hands it to the existing g_screenshot_frames_remaining
+// machinery, so anchor-relative and absolute captures share one code path.
+// Robust to the frame-count non-determinism absolute --capture-frames suffers.
+let g_capture_at_anchor = [];        // [{name, offset, done}]
+// Map of armed target-frame → human label ("INGAME" / "SUBSCREEN+5") so the
+// fired screenshot_triggered event can carry a name the driver uses to write
+// anchor_<label>.bmp instead of frame_<NNNNN>.bmp.
+let g_capture_labels    = {};
 
 // ─── state watch ─────────────────────────────────────────────────────────
 // --watch NAME=0xVA:type probes: each frame we read the chosen engine globals
@@ -388,7 +399,11 @@ function watchTick(frame) {
 //   BOOT        before any of the above resolve
 // Mirrors openrecet's anchor_trace; retail-only (the RVAs are retail's).
 function anchorTick(frame) {
-    if (!g_anchor_enabled || !g_is_retail_target) return;
+    if (!g_is_retail_target) return;
+    // Run the state derivation if EITHER consumer is active: anchor emission
+    // (writes anchors.jsonl) or anchor-relative capture (arms a screenshot on
+    // the entry edge). The edge detection is shared.
+    if (!g_anchor_enabled && g_capture_at_anchor.length === 0) return;
     let state;
     try {
         const mode      = rva(ADDR.var_game_mode).readU32();
@@ -401,7 +416,38 @@ function anchorTick(frame) {
     }
     if (state !== g_anchor_last_state) {
         g_anchor_last_state = state;
-        send({kind: 'anchor', anchor: state, frame: frame, t_ms: nowMs()});
+        if (g_anchor_enabled) {
+            send({kind: 'anchor', anchor: state, frame: frame, t_ms: nowMs()});
+        }
+        armCaptureAtAnchor(state, frame);
+    }
+}
+
+// On entry to `state` at `frame`, arm any pending --capture-at-anchor spec for
+// that state: compute target = frame + offset, splice it into the sorted
+// screenshot list (so the existing fn_end_of_frame hook fires it), and remember
+// its label. Each spec fires once (first entry only). If target is already past
+// (offset 0 and this iteration's end_of_frame ran first), the hook's ≥-rule
+// still fires it on the next end_of_frame — the same +1 behaviour absolute
+// --capture-frames has.
+function armCaptureAtAnchor(state, frame) {
+    if (g_capture_at_anchor.length === 0) return;
+    for (let i = 0; i < g_capture_at_anchor.length; i++) {
+        const spec = g_capture_at_anchor[i];
+        if (spec.done || spec.name !== state) continue;
+        spec.done = true;
+        const target = (frame + spec.offset) >>> 0;
+        let j = 0;
+        while (j < g_screenshot_frames_remaining.length &&
+               g_screenshot_frames_remaining[j] < target) j++;
+        g_screenshot_frames_remaining.splice(j, 0, target);
+        const label = spec.offset ? (spec.name + '+' + spec.offset) : spec.name;
+        g_capture_labels[target] = label;
+        send({kind: 'capture_at_anchor_armed', anchor: spec.name,
+              offset: spec.offset, target_frame: target, frame: frame,
+              label: label, t_ms: nowMs()});
+        log('capture-at-anchor armed: ' + label + ' → target f=' + target +
+            ' (anchor ' + state + ' entered @ f=' + frame + ')');
     }
 }
 
@@ -1402,6 +1448,11 @@ function installScreenshotTriggerHook() {
             const f = frameNo();
             if (f < g_screenshot_frames_remaining[0]) return;
             const requested = g_screenshot_frames_remaining.shift();
+            // Anchor-relative captures carry a label (set in armCaptureAtAnchor)
+            // so the driver names the BMP anchor_<label>.bmp; absolute
+            // --capture-frames have none → frame_<NNNNN>.bmp.
+            const label = g_capture_labels[requested];
+            if (label !== undefined) delete g_capture_labels[requested];
             try {
                 rva(ADDR.var_screenshot_trigger_1).writeU8(0xff);
                 rva(ADDR.var_screenshot_trigger_2).writeU8(0xff);
@@ -1409,6 +1460,7 @@ function installScreenshotTriggerHook() {
                 send({kind:            'screenshot_triggered',
                       requested_frame: requested,
                       actual_frame:    f,
+                      label:           (label !== undefined ? label : null),
                       remaining:       g_screenshot_frames_remaining.length,
                       seq:             g_screenshot_fire_count,
                       t_ms:            nowMs()});
@@ -3039,6 +3091,12 @@ rpc.exports = {
                 .map(function (f) { return (f | 0) >>> 0; })
                 .filter(function (f) { return f > 0; })
                 .sort(function (a, b) { return a - b; });
+        // Anchor-relative capture specs: [{name, offset}] → armed lazily in
+        // anchorTick when the named anchor is first entered.
+        g_capture_at_anchor = (cfg.capture_at_anchor || []).map(function (s) {
+            return {name: String(s.name), offset: (s.offset | 0), done: false};
+        });
+        g_capture_labels = {};
         // Input trace: accept the lossless recorder schema (input.jsonl
         // entries: {frame, msg, wparam, lparam, msg_name, ...}) or the
         // sparse extractor's --json output (input_summary.py: same field
@@ -3192,11 +3250,12 @@ rpc.exports = {
             try { installInputRecorderHooks(); }
             catch (e) { err('installInputRecorderHooks', e.message); }
         }
-        if (g_screenshot_frames_remaining.length > 0 && g_is_retail_target) {
-            // Install only when the caller actually requested frames;
-            // a stray hook adds an onEnter to every iteration of the
-            // ~50 FPS main loop, which is cheap but not free.
-            // RVA-based: retail target only.
+        if ((g_screenshot_frames_remaining.length > 0 ||
+             g_capture_at_anchor.length > 0) && g_is_retail_target) {
+            // Install when the caller requested absolute frames OR any
+            // anchor-relative capture (those arm targets later, in anchorTick).
+            // A stray hook adds an onEnter to every iteration of the ~50 FPS
+            // main loop, which is cheap but not free. RVA-based: retail only.
             try { installScreenshotTriggerHook(); }
             catch (e) { err('installScreenshotTriggerHook', e.message); }
         }

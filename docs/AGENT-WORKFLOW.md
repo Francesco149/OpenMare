@@ -204,6 +204,11 @@ fresh, even at the cost of being terse.
 - `--input-trace <file>` — sparse JSONL.
 - `--capture-frames i,j,k` + `--max-frames N` — pin which engine frames
   to capture and how long to run.
+- `--capture-at-anchor NAME[+k]` — grab a BMP at the frame the named
+  anchor (`MAIN_MENU`/`SUBSCREEN`/`INGAME`) is *entered*, +k frames; written
+  `frames/anchor_<NAME[+k]>.bmp`. Robust to the frame-count non-determinism
+  `--capture-frames` suffers (it pins an absolute index); the right way to
+  capture a screen whose arrival frame drifts run-to-run. Repeatable.
 
 When you add a new hook to `tools/frida/openmare-agent.js`, expose it via
 the `init({...})` RPC and add a matching CLI flag to `frida_capture.py`.

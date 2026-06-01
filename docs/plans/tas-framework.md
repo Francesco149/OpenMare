@@ -73,10 +73,17 @@ beyond is retail-only ground truth until ported.
   blind-synthesizable → **user records once**, then distill (the project's
   stated record-the-complicated-ones flow). This is the path to the actual
   goal frame.
-- **Anchor emission** (port `src/anchor_trace.{c,h}` + retail agent
-  `anchorTick`) once the state source is chosen; then **anchor-relative
-  capture** (`--capture-at-anchor`) and the **scenario harness** + auto
-  comparison gallery (mirror `scenario-test.py`).
+- **Anchor emission** (retail agent `anchorTick` ✅; port `src/anchor_trace.
+  {c,h}` once the port navigates past the title) and **anchor-relative
+  capture** (`--capture-at-anchor` ✅) are done; remaining: the **scenario
+  harness** + auto comparison gallery (mirror `scenario-test.py`).
+- **Replay determinism is the gating risk for INGAME, not the capture path.**
+  The new-game replay reached `INGAME@339` on 2026-06-01 but only `SUBSCREEN`
+  on a 2026-06-02 re-run (same trace, same flags + a grab at 339) — the
+  multi-click drive is *not* yet frame-deterministic across runs (the
+  cursor-global oscillation open item below). `--capture-at-anchor INGAME` is
+  the robust way to grab the first in-game frame *whenever* the replay does
+  reach it; harden the replay before relying on a fixed INGAME frame number.
 
 ## Phased plan (OpenMare)
 
@@ -86,10 +93,18 @@ beyond is retail-only ground truth until ported.
   replay cursor pin.
 - **P2 — anchor emission + anchor-relative capture.** Retail `anchorTick`
   ✅ DONE (2026-06-01): `--anchor-trace` emits `MAIN_MENU/SUBSCREEN/INGAME`
-  on transition → `anchors.jsonl`, validated deterministic on
-  `traces/new_game.jsonl` (`MAIN_MENU@1→SUBSCREEN@216→INGAME@339`). Next:
-  `--capture-at-anchor NAME[+k]` (both targets), then the port `anchorTick`
-  mirror once the port reaches these states.
+  on transition → `anchors.jsonl`. **`--capture-at-anchor NAME[+k]` ✅ DONE
+  (2026-06-02):** grabs a BMP at the frame the named anchor is *entered* (+k),
+  written `frames/anchor_<NAME[+k]>.bmp`. Implemented by computing the absolute
+  target frame at anchor-fire time and handing it to the existing screenshot
+  queue, so anchor-relative and absolute `--capture-frames` share one path.
+  Validated live: `--capture-at-anchor MAIN_MENU+120` → f121, `SUBSCREEN` →
+  f216 (BG bit-identical to an absolute f218 grab; only the 40×40 cursor
+  sprite differs). Degrades gracefully — an anchor the replay never reaches
+  (e.g. INGAME on a flaky multi-click run) simply produces no file, instead of
+  the blind absolute capture mislabelling whatever frame it lands on. Next:
+  the port `anchorTick` mirror once the port reaches these states (then the
+  same flag drives port grabs).
 - **P3 — scenario harness + auto comparison gallery** (mirror
   `scenario-test.py` + `regen-comparisons`); auto-push to the feed.
 - **P4 — full new-game→in-game trace** (user-recorded, distilled) → first

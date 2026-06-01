@@ -7,6 +7,77 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-02 — TAS P2: `--capture-at-anchor NAME[+k]` (anchor-relative BMP capture)
+
+Landed the next TAS framework piece from the 06-01 plan: **anchor-relative
+capture**. `--capture-frames` pins an *absolute* engine-frame index, which the
+06-01 work flagged as non-deterministic across runs. `--capture-at-anchor`
+instead grabs a BMP at the frame the named screen-state anchor
+(`MAIN_MENU`/`SUBSCREEN`/`INGAME`) is *entered*, plus an optional `+k` offset,
+written `frames/anchor_<NAME[+k]>.bmp`.
+
+### Implementation (agent + driver, one commit)
+
+- **Reuses the existing screenshot path** — no new capture mechanism. The agent
+  (`anchorTick`/`armCaptureAtAnchor`) detects the state-entry edge it already
+  computes for `--anchor-trace`, computes `target = entry_frame + offset`, and
+  splices it into the same sorted `g_screenshot_frames_remaining` list the
+  built-in `sgl_GrabScreen(2,0)` trigger drains. So anchor-relative and
+  absolute captures are the *same* code below the arming step.
+- `anchorTick` now runs its state derivation when **either** `--anchor-trace`
+  **or** `--capture-at-anchor` is active (the edge detect is shared); anchor
+  emission to `anchors.jsonl` is still gated on `--anchor-trace` alone.
+- The fired `screenshot_triggered` event carries a `label` (`INGAME`,
+  `SUBSCREEN+5`, …); the driver's `_sweep_grabs` names labelled grabs
+  `anchor_<label>.bmp` instead of `frame_<NNNNN>.bmp`. The early-exit
+  trigger-count now includes anchor specs (so a fully-fired run exits fast),
+  but an anchor the replay never reaches just never fires — the duration
+  deadline ends the run, no hang.
+- CLI validates the anchor name + a non-negative offset.
+
+### Validated live against retail (remote frida, `traces/new_game.jsonl`)
+
+`runs/capture-at-anchor-subscreen/` — `--capture-at-anchor MAIN_MENU+120`
+(entered f1 → grab **f121**) + `--capture-at-anchor SUBSCREEN` (entered f216 →
+grab **f216**) + absolute `--capture-frames 218`. All three landed with the
+right names; arming logs show the exact target math; the early-exit made it an
+**0.8 s** turbo run. `anchor_SUBSCREEN.bmp` (f216) vs `frame_00218.bmp` (f218)
+differ in only **678 px in a 40×40 box at (299,271)** — the feather cursor; the
+whole new-game-setup BG is bit-identical, confirming the anchor grab is the
+right screen at the intended (entry) frame.
+
+### Determinism caveat surfaced (logged to the plan)
+
+The first validation run (`runs/capture-at-anchor-validate/`, targeting
+`INGAME`) **only reached `SUBSCREEN`** — `anchors.jsonl` = `MAIN_MENU@1 →
+SUBSCREEN@216`, no `INGAME` — despite 06-01 recording `INGAME@339` as
+"deterministic to the frame" on the same trace. So the multi-click new-game
+replay is **not** yet frame-deterministic across runs (the cursor-global
+oscillation open item). This is a feature win, not a regression:
+`--capture-at-anchor INGAME` correctly produced **no file** when in-game
+wasn't reached, whereas the blind absolute `--capture-frames 339` grabbed a
+SUBSCREEN frame as if it were the goal. My change only *adds* a deferred
+capture; it cannot perturb the transition.
+
+**Tests green:** 32/32 host C suite + glcfg unchanged; the new paths are
+Python/JS validated by the two live runs above. JS `node --check` clean.
+
+### Next session — likely picks
+
+1. **Harden the replay cursor pin** (TAS open item) — the new-game multi-click
+   drive must reach `INGAME` deterministically before a fixed INGAME frame is
+   trustworthy. Pin `var_mouse_x/y` every frame (not just event frames) and/or
+   tighten `suppress_real_input`; re-run `traces/new_game.jsonl` and confirm
+   `INGAME@~339` reproduces N times. Then `--capture-at-anchor INGAME` yields
+   the canonical first-in-game ground-truth frame on demand.
+2. **Scenario harness + auto comparison gallery** (P3) — mirror openrecet's
+   `scenario-test.py`: a seed scenario list (trace + capture-at-anchor specs)
+   → run → auto-push the openmare|retail (or retail-only) comparison atlas to
+   the feed. `--capture-at-anchor` is the stable capture primitive it needs.
+3. **Port-side `anchorTick` mirror** (`src/anchor_trace.{c,h}`) — once the port
+   navigates past the title, emit the same anchors so `--capture-at-anchor`
+   drives *port* grabs and port↔retail diffs align on anchor frames.
+
 ## 2026-06-01 — TAS framework foundation: visual diff + llm-feed, --watch probe, synth_trace; first retail ground truth
 
 Mirrored the openrecet **TAS framework** verification backbone into OpenMare

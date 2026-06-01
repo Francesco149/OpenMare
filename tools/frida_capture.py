@@ -280,9 +280,17 @@ def _sweep_grabs(
     matched: list[int] = []
     for trig, src in zip(triggers, new_paths):
         rf = int(trig["requested_frame"])
+        ext = src.suffix.lower() or ".bmp"
         # Preserve the engine's extension (BMP today; format TBD per the
         # sgl-renderer.md open question — could be TGA/PCX on some configs).
-        dst = frames_dir / f"frame_{rf:05d}{src.suffix.lower() or '.bmp'}"
+        # Anchor-relative captures carry a label (e.g. "INGAME", "SUBSCREEN+5")
+        # → anchor_<label>.bmp, which is stable across runs (the whole point of
+        # capturing relative to an anchor); absolute frames → frame_<NNNNN>.bmp.
+        label = trig.get("label")
+        if label:
+            dst = frames_dir / f"anchor_{label}{ext}"
+        else:
+            dst = frames_dir / f"frame_{rf:05d}{ext}"
         try:
             # shutil.move handles cross-device moves (copy + unlink). The
             # engine's grabs/ lives under /mnt/c/... (9p Windows mount)
@@ -363,6 +371,10 @@ class CaptureConfig:
     # Anchor emission: emit screen-state transitions to anchors.jsonl
     # (MAIN_MENU/SUBSCREEN/INGAME). The port↔retail alignment pin.
     anchor_trace:     bool = False
+    # Anchor-relative capture: [{name, offset}] — grab a BMP at the frame the
+    # named anchor is entered (+ offset frames). Robust to the frame-count
+    # non-determinism absolute capture_frames suffers; named anchor_<label>.bmp.
+    capture_at_anchor: list[dict] = field(default_factory=list)
     hide_window:      bool = False
     keep_window_style: bool = False
     turbo:            bool = False
@@ -568,6 +580,15 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             last_engine_frame = max(last_engine_frame, frame)
             f_log.write(f"[frame] {bmp_path.name} {w}x{h}\n")
             return
+        if kind == "capture_at_anchor_armed":
+            # The agent saw the named anchor entered and armed an absolute
+            # screenshot at (entry_frame + offset). Informational; the BMP
+            # itself arrives later as a labelled screenshot_triggered.
+            f_log.write(
+                f"[shot] capture-at-anchor armed: {p.get('label')} → "
+                f"target f={p.get('target_frame')} "
+                f"(anchor {p.get('anchor')} @ f={p.get('frame')})\n")
+            return
         if kind == "screenshot_triggered":
             # Agent poked the engine's screenshot trigger bytes on the
             # current end_of_frame entry. The BMP itself lands under
@@ -577,14 +598,20 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
                 "seq":             int(p.get("seq", 0)),
                 "requested_frame": int(p.get("requested_frame", -1)),
                 "actual_frame":    int(p.get("actual_frame", -1)),
+                # Non-null for anchor-relative captures (--capture-at-anchor);
+                # drives the BMP filename in the post-run sweep.
+                "label":           p.get("label"),
                 "remaining":       int(p.get("remaining", -1)),
                 "t_ms":            int(p.get("t_ms", 0)),
             })
             last_engine_frame = max(last_engine_frame,
                                     int(p.get("actual_frame", -1)))
+            _lbl = p.get("label")
             f_log.write(
                 f"[shot] seq={p.get('seq')} requested={p.get('requested_frame')} "
-                f"actual={p.get('actual_frame')} remaining={p.get('remaining')} "
+                f"actual={p.get('actual_frame')} "
+                f"{('label=' + str(_lbl) + ' ') if _lbl else ''}"
+                f"remaining={p.get('remaining')} "
                 f"t_ms={p.get('t_ms')}\n")
             return
         if kind == "ail_event":
@@ -982,6 +1009,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             "watches":           list(cfg.watches),
             "mem_dumps":         list(cfg.mem_dumps),
             "anchor_trace":      bool(cfg.anchor_trace),
+            "capture_at_anchor": list(cfg.capture_at_anchor),
             "hide_window":       bool(cfg.hide_window),
             "keep_window_style": bool(cfg.keep_window_style),
             "turbo":             bool(cfg.turbo),
@@ -1021,8 +1049,14 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             # thread — the engine writes sgl_GrabScreen synchronously inside
             # fn_end_of_frame, so a fired trigger means the BMP is on disk
             # before the next end_of_frame entry.
-            if (cfg.capture_frames
-                    and len(screenshot_triggers) >= len(cfg.capture_frames)
+            #
+            # Anchor-relative captures (--capture-at-anchor) count toward the
+            # expected total, but an anchor that the trace never reaches (e.g.
+            # INGAME on a menu-only run) simply won't fire — the duration
+            # deadline ends the run instead, so there's no hang.
+            expected_triggers = len(cfg.capture_frames) + len(cfg.capture_at_anchor)
+            if (expected_triggers
+                    and len(screenshot_triggers) >= expected_triggers
                     and last_engine_frame >= cfg.max_frames):
                 f_log.write(
                     f"[done] all {len(screenshot_triggers)} triggers fired\n")
@@ -1255,6 +1289,15 @@ def main(argv: list[str] | None = None) -> int:
                     help="emit deterministic screen-state anchors "
                          "(MAIN_MENU/SUBSCREEN/INGAME) to anchors.jsonl on each "
                          "transition — the port↔retail alignment pin")
+    ap.add_argument("--capture-at-anchor", action="append", default=[],
+                    metavar="NAME[+k]",
+                    help="grab a BMP at the frame the named anchor "
+                         "(MAIN_MENU/SUBSCREEN/INGAME) is ENTERED, plus an "
+                         "optional +k frame offset; written frames/anchor_<NAME"
+                         "[+k]>.bmp. Robust to the frame-count non-determinism "
+                         "--capture-frames suffers (it pins an absolute index). "
+                         "Fires once, on first entry. Repeatable. e.g. "
+                         "--capture-at-anchor INGAME --capture-at-anchor SUBSCREEN+5")
     ap.add_argument("--mem-dump", action="append", default=[], metavar="ADDR:LEN@FRAME",
                     help="memory-dump oracle: read LEN bytes from ADDR at engine "
                          "FRAME, write memdump_<frame>_<addr>.bin. Repeatable. "
@@ -1384,6 +1427,24 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError:
             ap.error(f"--mem-dump wants ADDR:LEN@FRAME, got {spec!r}")
 
+    # --capture-at-anchor NAME[+k] → [{name, offset}]
+    _ANCHOR_NAMES = {"MAIN_MENU", "SUBSCREEN", "INGAME"}
+    capture_at_anchor: list[dict] = []
+    for spec in args.capture_at_anchor:
+        name, sep, off_s = spec.partition("+")
+        name = name.strip().upper()
+        if name not in _ANCHOR_NAMES:
+            ap.error(f"--capture-at-anchor {spec!r}: unknown anchor {name!r} "
+                     f"(want one of {sorted(_ANCHOR_NAMES)})")
+        try:
+            offset = int(off_s) if sep else 0
+        except ValueError:
+            ap.error(f"--capture-at-anchor {spec!r}: bad offset {off_s!r}")
+        if offset < 0:
+            ap.error(f"--capture-at-anchor {spec!r}: offset must be ≥ 0 "
+                     f"(anchors fire forward in time)")
+        capture_at_anchor.append({"name": name, "offset": offset})
+
     call_trace_vas: list[int] = []
     call_trace_frames: list[int] = []
     if args.call_trace:
@@ -1416,6 +1477,7 @@ def main(argv: list[str] | None = None) -> int:
         watches=watches,
         mem_dumps=mem_dumps,
         anchor_trace=args.anchor_trace,
+        capture_at_anchor=capture_at_anchor,
         hide_window=args.hide_window,
         keep_window_style=args.keep_window_style,
         turbo=args.turbo, turbo_step_ms=args.turbo_step_ms,
