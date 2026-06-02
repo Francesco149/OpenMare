@@ -125,6 +125,13 @@ DLL-export probe (retail).
 > ~23-frame / ~460 ms leave decay) is the faithful *achievable* curve.
 > Full decode of the EXE-side state machine that *kicks* the fade:
 > `main-menu-scene-state.md` §"Inc-4 RE".
+>
+> **Known curve-shape gap (user-flagged 2026-06-02 pm9, DEFERRED):** retail's
+> fade *lingers* — it holds/decays gold slower than the port's linear ramp
+> (gold-pixel counts in the Single-Game region rise mid-fade on retail:
+> f88→f95 = 302→355, vs the port falling 166→153). Endpoints + rough duration
+> match; the tail does not. Reproducing it needs the internal-ddraw curve
+> (`openmare-sgl`), so it's deferred — **not** a tuning bug to guess at.
 
 ### The 8 items (captured `SetRenderSource`+`DrawBitmapRect`, retail)
 

@@ -51,15 +51,19 @@ the blit layer. Decode + decision in `findings/main-menu-scene-state.md`
 - `tests/test_menu_scene.c`: +`test_fade_out` (snap-on 255, monotonic ramp,
   zero at ~frame 23, re-hover re-snaps), alpha-aware sink. 189 checks.
 
-### Visual verification (feed — pending your eyeball)
+### Visual verification (feed — user-confirmed "pretty close", 1 known gap)
 
 - **HOLD** (full gold, frame 70): port|retail cropped 4× — mean |Δ|/ch ≈ **5.7**,
-  gold position/extent/peak (`maxRGBsum=748`) match. Near-1:1.
+  gold position/extent/peak (`maxRGBsum=748`) match. Near-1:1. ✅
 - **FADE-OUT** (port, hover→26-frames-after-leave): gold fully clears; endpoints
-  match retail (`748→616`), mid-curve differs (linear vs internal-ddraw — the
-  documented approximation).
-- Measured port fade: full+steady through the leave frame, then monotonic decay
-  to baseline over ~24 frames (the 255/11 design).
+  match retail (`748→616`).
+- **Known gap (user-flagged, DEFERRED):** retail has **lingering gold** the port
+  doesn't — retail's fade has a slower tail / holds longer (corroborated by the
+  gold-pixel counts: retail f88→f95 = 302→**355** *rises* mid-fade, while the
+  port's linear ramp falls 166→153). The port's clean 255/11 decay is faithful
+  in endpoints + ~duration but not in curve shape. This is the internal-ddraw
+  curve (an `openmare-sgl` task, not EXE-portable) — **explicitly deferred**, not
+  a bug to chase now. Do NOT "fix" by guessing; it needs the SGL DLL curve.
 
 ### Next session — likely picks
 
