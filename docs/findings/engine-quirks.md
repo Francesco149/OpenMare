@@ -1049,3 +1049,37 @@ quite possibly a vestigial "height"/"capacity" field mirroring `nav_matrix`'s
 > 📍 `0x444d30` (navmap loader); our port `src/navmap.c`
 > (`matrix_int_parse` / `nav_vec_parse`, `navcell_t`). Companion to the navmap
 > section in `save-load.md`. Allocator: `0x64f7b9` (malloc, no zero).
+
+## 38. The `.tow` record parser is one function for four format versions — and on a failed alloc it lies about the dimensions but tells the truth about the cursor
+
+`FUN_004f9770` decodes a town-square layout, but it is really a *versioned*
+record reader shared by four call sites. The `.tow` files (`stadtplatzNN.tow`)
+pin version `0x85`; the other three callers pass a runtime `version` byte, and
+the function uses it as a size discriminator to grow the header field-by-field
+across the game's format history:
+
+- `< 0x69` (oldest) reads a 2-byte field early at `+0x64` and **duplicates** it
+  into the next two bytes (`+0x66 = +0x64`, `+0x67 = +0x65`), then skips a
+  `0xc`-byte gap — a fossil of a 2-byte field that later grew to 4.
+- `< 0x7d` `memset`s the two big blobs to their defaults (`hdr3 = 0xff×32`,
+  `hdr4 = 0×16`) and then reads only the **first 16 / 8** bytes, leaving the
+  tail at the sentinel. The newest (`>= 0x7d`, the `.tow` case) overwrites both
+  in full.
+
+The thresholds `< 0x69` and `> 0x68` exactly partition the integers, so the
+`+0x64` field is written by precisely one path no matter the version — the
+ladder has no overlap and no gap, which is the giveaway that these `if`s were
+grown one version bump at a time rather than designed up front.
+
+The charming bit is the **out-of-memory path**. The grid is `malloc(W*H)`; if
+that returns NULL, retail zeroes `W` and `H` (so the record looks empty/dimensionless)
+**but still returns the end pointer advanced past the un-read `W*H` bytes**. In
+a chained record-list read (the three non-`.tow` callers parse many of these
+back-to-back) that keeps the *cursor* correctly aligned for the next record
+even though the *data* for this one was silently dropped — a soft-fail that
+trades one corrupt record for not derailing the whole list. Our port mirrors
+the zeroed-dims + advanced-cursor behaviour (host malloc never actually fails).
+
+> 📍 `0x4f9770` (record parser), `0x4f9b40` (the `.tow` loader, version `0x85`),
+> `0x51e8d0` (caller). Our port `src/tow.c` (`tow_square_parse`). Companion to
+> the `.tow` section in `save-load.md`.

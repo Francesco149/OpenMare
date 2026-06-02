@@ -14,12 +14,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **4164** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 5018
 - non-thunk engine functions total: 9182 (of 9217 incl. thunks)
-- touched: **49** (1.1% of engine-proper) — tested 24, ported 25
-- code bytes touched: **1.0%** (17,489 / 1,767,587 B of engine-proper)
-- unported: **9133**
-- orphan refs in src/ not in this table: 38 (30 are SGL-DLL `0x05*`, 8 other)
+- touched: **52** (1.2% of engine-proper) — tested 27, ported 25
+- code bytes touched: **1.0%** (18,432 / 1,767,587 B of engine-proper)
+- unported: **9130**
+- orphan refs in src/ not in this table: 39 (30 are SGL-DLL `0x05*`, 9 other)
 
-## tested (24) — ported + host unit suite
+## tested (27) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -42,6 +42,9 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4bc010 | FUN_004bc010 | 1647 | glcfg.c, glcfg.h, main.c |
 | 0x4bdae0 | FUN_004bdae0 | 21 | view.c, view.h |
 | 0x4caad0 | FUN_004caad0 | 126 | menu_scene.h |
+| 0x4f9770 | FUN_004f9770 | 437 | tow.c, tow.h |
+| 0x4f9b40 | FUN_004f9b40 | 307 | tow.c, tow.h |
+| 0x51e8d0 | FUN_0051e8d0 | 199 | tow.h |
 | 0x58e8c0 | FUN_0058e8c0 | 611 | arc.h, town.c, town.h (+2) |
 | 0x58eb30 | FUN_0058eb30 | 1196 | arc.h, townrec.c, townrec.h (+2) |
 | 0x63bd1a | FUN_0063bd1a | 164 | glcfg.c |

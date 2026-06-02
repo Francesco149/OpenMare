@@ -237,6 +237,64 @@ the real `0.*` navdata triplet + synthetic edges (`tests/test_navmap.c`, 54
 checks); the two cell pad bytes (indeterminate in retail — `0x64f7b9` is plain
 malloc) are zeroed in the port (documented deviation, quirk #37).
 
+### `.tow` town-square layout — `FUN_004f9770` (PORTED 2026-06-02 pm19)
+
+The per-town **town-square** ("Stadtplatz") building-layout records:
+`iso/towns/stadtplatz%.2u.tow`, one per town (00..254). The loader
+`FUN_004f9b40` (← `FUN_0051e8d0`) opens the member via CArcFile, reads it
+whole, then calls the **version-gated record parser** `FUN_004f9770` with the
+version constant **`0x85`**. All `.tow` files are 29 028 B: a 100-byte header +
+a **W·H = 128×226 = 28 928-byte cell grid** (1 B/cell — same dims as the town's
+`.town` terrain grid).
+
+`FUN_004f9770` is shared by **four** call sites; the other three (the
+`FUN_005156xx` / `FUN_0058xxxx` record-list readers) pass `version` as a
+runtime value. The format embeds a version/record-size byte and **older
+variants omit trailing header fields** — the parser walks a version ladder:
+
+| `version` | header bytes (grid offset) | what differs |
+|-----------|----------------------------|--------------|
+| `< 0x69`  | `0x4c` (no `tail1` at end) | a 2-byte field at `+0x64` read early from `buf+0x28`, **duplicated** into `+0x66..0x67`; then the cursor skips `0xc`. |
+| `0x69..0x7b` | `0x44`                  | `hdr3` reads only 16 B (upper 16 left `0xff`); `hdr4` left all-`0` (both from the `memset` defaults). |
+| `0x7c`    | `0x4c`                     | as above **plus** `hdr4` reads 8 B (upper 8 left `0`). |
+| `>= 0x7d` | `0x64` (the `.tow` case)   | full blobs: `hdr3` 32 B, `hdr4` 16 B. |
+
+(`version < 0x69` and `version > 0x68` partition every value, so the `+0x64`
+`tail1` field is written by exactly one path — no conflict — see quirk #38.)
+
+**Square-object field map** (retail `in_ECX` offsets → `src/tow.h` fields). The
+record is embedded at `+0x6f4` in the larger town object `FUN_0051e8d0`
+pre-zeroes, so retail's `this+0x68` grid pointer is that object's `+0x75c`:
+
+| retail off | field   | what |
+|------------|---------|------|
+| `+0x00`    | `valid` | `uint32_t` set to 1 by the parser |
+| `+0x04`    | `width` | `uint32_t` W |
+| `+0x08`    | `height`| `uint32_t` H |
+| `+0x0c`    | `hdr0`  | `u8[8]` opaque header blob (verbatim) |
+| `+0x14`    | `hdr1`  | `u8[8]` opaque |
+| `+0x1c`    | `hdr2`  | `u8[16]` opaque |
+| `+0x2c`    | `hdr3`  | `u8[32]` opaque (older versions: partial + `0xff` fill) |
+| `+0x4c`    | `hdr4`  | `u8[16]` opaque (older versions: partial + `0` fill) |
+| `+0x5c`    | `tail0` | `u8[8]` opaque (always read) |
+| `+0x64`    | `tail1` | `u8[4]` opaque (version-dependent source) |
+| `+0x68`    | `grid`  | `uint8_t*` — W·H cell bytes |
+
+The `hdrN`/`tailN` blobs are opaque metadata — they read as index/price lists
+with `0xff` sentinels (e.g. `0.tow`: `hdr2 = 56 32 3e 33 51 3b 45 3f 4b 47 ff×6`);
+the port copies them verbatim and only the W·H `grid` is interpreted.
+
+**Ported:** `src/tow.c` / `src/tow.h` — `tow_square_parse(out, buf, len,
+version)` (the full version ladder; returns bytes consumed so the chained
+record-list callers advance correctly) + `tow_square_free` + the pure path
+helper `tow_member_path`. The CArcFile read and retail's index→0 path fall-back
+(`FUN_004f9b40`) are the integration's job. Defensive deviation (house style):
+retail trusts the archive size and reads W·H past the header unchecked — we
+reject (return 0, leaving a zeroed object) any buffer too short for the
+version's header or its declared grid. Host-tested against the real
+`stadtplatz00.tow` + synthetic edges across the whole version ladder
+(`tests/test_tow.c`, 46 checks).
+
 ## Orchestration (static-verified callers)
 
 ```
@@ -317,6 +375,12 @@ against `docs/decompiled/functions.csv`.
     (quirk #33). The INI-keyed path build (`FUN_004be060`) + CArcFile reads are
     the integration's (feeds through `arc_read_member` once wired). See the
     navmap section above.
+  - ✅ **`.tow` town-square reader ported** (`FUN_004f9770` → `src/tow.c`,
+    2026-06-02 pm19) — the version-gated `tow_square_parse` (full ladder; the
+    `.tow` files use version `0x85`) + `tow_square_free` + `tow_member_path`,
+    host-tested vs real `stadtplatz00.tow` (`tests/test_tow.c`). The CArcFile
+    read + index→0 fall-back (`FUN_004f9b40`) are the integration's. See the
+    `.tow` section above.
   - **scrollmap render** consuming the decoded grid — the visible M2 payoff.
 - `FUN_004335b0` (load-save) vs `FUN_00498760` (new-game) divergence — where a
   *saved* game injects live entity/economy state on top of the scenario base.

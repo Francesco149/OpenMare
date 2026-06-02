@@ -164,8 +164,12 @@ real wins; everything else in the leaf list is a 1-caller helper.
     `navmap_load`, host-tested vs real `0.*` navdata 640×472 / N=350 —
     `tests/test_navmap.c`). matrix_int is the per-cell-read outlier (quirk #33,
     #37); INI-keyed path build (`FUN_004be060`) stays with the integration.
-  - `iso/towns/stadtplatzNN.tow` ×24 ← `FUN_004f9b40`; `missions_addon/*.p2m`
-    ×66 ← `FUN_005116f0`; `iso\let|lcr\*` sprites ← `FUN_00589360` (generic).
+  - `iso/towns/stadtplatzNN.tow` ×24 ← `FUN_004f9b40` (decode `FUN_004f9770`).
+    **PORTED 2026-06-02** (`src/tow.c`/`.h`, version-gated `tow_square_parse`,
+    host-tested vs real `stadtplatz00.tow` 128×226 — `tests/test_tow.c`); the
+    shared four-version record ladder, quirk #38. CArcFile read + index→0
+    fall-back stay with the integration. `missions_addon/*.p2m` ×66 ←
+    `FUN_005116f0`; `iso\let|lcr\*` sprites ← `FUN_00589360` (generic).
   - **Orchestrators (static-verified):** `FUN_00498760` (new game) and
     `FUN_004335b0` (load save) both drive the same readers.
 - **Entry (metadata):** `FUN_00636dd0` reads the `SaveGame=` INI name; campaign
@@ -189,7 +193,8 @@ real wins; everything else in the leaf list is a 1-caller helper.
   caveat), #33 (`.town` whole-file read + index-gated trailer), #34 (dead
   pre-zero + verbatim cell copy), #35 (`.spawn`/`.nodes` depth mismatch +
   id-4 all-1 flag array), #36 (CArcFile's phantom mode arg), #37 (navmap's
-  6-in-8-byte cells + nav_vec's discarded header word).
+  6-in-8-byte cells + nav_vec's discarded header word), #38 (`.tow`'s
+  four-version record ladder + soft-fail cursor on OOM).
 
 ### M3 — Game-world simulation tick `[hard]`
 

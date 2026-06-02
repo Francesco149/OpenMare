@@ -6,20 +6,21 @@
   "non_thunk_functions": 9182,
   "engine_proper_functions": 4164,
   "library_tail_functions": 5018,
-  "tested": 24,
+  "tested": 27,
   "ported": 25,
-  "unported": 9133,
-  "orphan_refs_not_in_function_table": 38,
-  "touched": 49,
-  "pct_touched": 1.1,
-  "pct_tested": 0.5,
-  "engine_proper_touched": 45,
+  "unported": 9130,
+  "orphan_refs_not_in_function_table": 39,
+  "touched": 52,
+  "pct_touched": 1.2,
+  "pct_tested": 0.6,
+  "engine_proper_touched": 48,
   "bytes_total": 1767587,
-  "bytes_touched": 17489,
+  "bytes_touched": 18432,
   "pct_bytes_touched": 1.0
  },
  "orphan_refs": [
   "0x004027",
+  "0x005156",
   "0x402470",
   "0x402530",
   "0x42f4f0",
@@ -93,6 +94,7 @@
   ],
   "other": [
    "0x004027",
+   "0x005156",
    "0x402470",
    "0x402530",
    "0x42f4f0",
@@ -14787,8 +14789,11 @@
    "name": "FUN_004f9770",
    "size": 437,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/tow.c",
+    "src/tow.h"
+   ]
   },
   {
    "va": "0x4f9930",
@@ -14811,8 +14816,11 @@
    "name": "FUN_004f9b40",
    "size": 307,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/tow.c",
+    "src/tow.h"
+   ]
   },
   {
    "va": "0x4f9c80",
@@ -17787,8 +17795,10 @@
    "name": "FUN_0051e8d0",
    "size": 199,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/tow.h"
+   ]
   },
   {
    "va": "0x51e9f0",

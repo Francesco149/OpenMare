@@ -59,11 +59,15 @@ OUT_WORLD   := build/run_world
 OBJS_NAVMAP := build/navmap.o build/test_navmap.o
 OUT_NAVMAP  := build/run_navmap
 
+# --- test: tow (the FUN_004f9770 .tow town-square parser, pure C) ---
+OBJS_TOW    := build/tow.o build/test_tow.o
+OUT_TOW     := build/run_tow
+
 TEST_BINS := $(OUT_GLCFG) $(OUT_ANCHOR) $(OUT_VIEW) $(OUT_MENUSCENE) \
-             $(OUT_TOWN) $(OUT_TOWNREC) $(OUT_WORLD) $(OUT_NAVMAP)
+             $(OUT_TOWN) $(OUT_TOWNREC) $(OUT_WORLD) $(OUT_NAVMAP) $(OUT_TOW)
 DEPS := $(OBJS_GLCFG:.o=.d) $(OBJS_ANCHOR:.o=.d) $(OBJS_VIEW:.o=.d) \
         $(OBJS_MENUSCENE:.o=.d) $(OBJS_TOWN:.o=.d) $(OBJS_TOWNREC:.o=.d) \
-        $(OBJS_WORLD:.o=.d) $(OBJS_NAVMAP:.o=.d)
+        $(OBJS_WORLD:.o=.d) $(OBJS_NAVMAP:.o=.d) $(OBJS_TOW:.o=.d)
 
 .PHONY: all run clean fixtures
 all: $(TEST_BINS)
@@ -77,7 +81,6 @@ run: $(TEST_BINS)
 # opt-in. Reproducible: all three come straight out of p2arch0_eng.cpr by
 # path (the town 0.* triplet — terrain grid + spawn + nodes — for town 0).
 TOWN_FIXTURES := fixtures/town/0.town fixtures/town/0.spawn fixtures/town/0.nodes
-fixtures: $(TOWN_FIXTURES) $(NAVMAP_FIXTURES)
 $(TOWN_FIXTURES): fixtures/town/0.%:
 	@mkdir -p $(dir $@) build/_fixtmp
 	python3 ../tools/extract/cpr.py extract ../vendor/original/p2arch0_eng.cpr \
@@ -98,6 +101,24 @@ $(NAVMAP_FIXTURES): fixtures/navmap/%.dat:
 	cp build/_fixtmp/navdata/$*.dat $@
 	@rm -rf build/_fixtmp
 	@echo "wrote $@"
+
+# The town-square layout (test_tow real-fixture block). stadtplatz00.tow is
+# the town-0 square; straight out of p2arch0_eng.cpr by path. Same opt-in /
+# gitignored convention.
+TOW_FIXTURES := fixtures/tow/stadtplatz00.tow
+$(TOW_FIXTURES): fixtures/tow/%.tow:
+	@mkdir -p $(dir $@) build/_fixtmp
+	python3 ../tools/extract/cpr.py extract ../vendor/original/p2arch0_eng.cpr \
+		-o build/_fixtmp --pattern '*$*.tow'
+	cp build/_fixtmp/iso/towns/$*.tow $@
+	@rm -rf build/_fixtmp
+	@echo "wrote $@"
+
+# Aggregate, defined after all *_FIXTURES vars so the prerequisite list is
+# fully expanded at parse time (GNU make expands rule prerequisites as it
+# reads each rule — listing the vars before they exist would silently drop
+# them, which is why this lives at the foot of the fixtures block).
+fixtures: $(TOWN_FIXTURES) $(NAVMAP_FIXTURES) $(TOW_FIXTURES)
 
 # Force ASan to fail loudly on any leak (mirrors openrecet).  abort_on_error
 # turns leaks/UB into SIGABRT instead of "warning + exit 0" — CI-friendly.
@@ -135,6 +156,9 @@ $(OUT_WORLD): $(OBJS_WORLD)
 
 $(OUT_NAVMAP): $(OBJS_NAVMAP)
 	$(CC) $(LDFLAGS) -o $@ $(OBJS_NAVMAP)
+
+$(OUT_TOW): $(OBJS_TOW)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_TOW)
 
 build:
 	@mkdir -p $@

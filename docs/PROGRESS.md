@@ -7,6 +7,93 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-02 (pm19) — `.tow` town-square reader PORTED (`FUN_004f9770`) + host-tested
+
+Took the pm18 autonomous next-pick #2: the `.tow` town-square layout reader,
+`FUN_004f9b40`'s decode core `FUN_004f9770`. Pure-port chip — no live world
+object, no visual session — landing the per-town square ("Stadtplatz") parser,
+the same "walk an already-read whole-file image" pattern as town/spawn/nodes/
+navmap.
+
+### What it is
+
+`src/tow.c` / `src/tow.h` — `tow_square_parse(out, buf, len, version)`. The
+`.tow` files `iso/towns/stadtplatz%.2u.tow` (00..254, all **29 028 B**) are a
+**100-byte header + a W·H = 128×226 = 28 928-byte cell grid** (1 B/cell — same
+dims as the town's `.town` terrain grid). The loader `FUN_004f9b40`
+(← `FUN_0051e8d0`) opens the member via CArcFile, reads it whole, then calls
+`FUN_004f9770` with version constant **`0x85`**.
+
+The catch: `FUN_004f9770` is **one parser shared by four call sites** with a
+runtime `version` byte that grows the header field-by-field across the game's
+format history. I ported the full ladder (`< 0x69` / `0x69..0x7b` / `0x7c` /
+`>= 0x7d`) so all callers can reuse it, with the version→header-size math
+verified against the disassembly (Ghidra dropped the size arg on the `>= 0x7d`
+`hdr3` `memcpy` — r2 showed it's the `push 0x20` hoisted above the branch, i.e.
+32 bytes). New engine-quirk **#38**.
+
+### Decoded field map
+
+Square object (`in_ECX`, embedded at `+0x6f4` in the town object
+`FUN_0051e8d0` pre-zeroes): `+0x00` valid=1, `+0x04`/`+0x08` W/H (u32),
+`+0x0c`/`+0x14`/`+0x1c`/`+0x2c`/`+0x4c` opaque header blobs (index/price lists
+with `0xff` sentinels — copied verbatim), `+0x5c`/`+0x64` tail blobs, `+0x68`
+the malloc'd W·H grid. Full table in `save-load.md`.
+
+### The OOM soft-fail (quirk #38)
+
+On a failed grid `malloc`, retail **zeroes W/H** (record looks empty) **but
+still returns the cursor advanced past the un-read W·H bytes** — so a chained
+record-list read (the three non-`.tow` callers) stays aligned for the next
+record. The port mirrors it (host malloc never fails). The function returns the
+**consumed byte count** for exactly this chaining.
+
+### Deliberately deferred — the I/O
+
+Same split as the rest of M2: the CArcFile read and retail's index→0 path
+fall-back (`FUN_004f9b40` tries `stadtplatz%.2u.tow`, then index 0) are the
+integration's job. The pure path-format helper `tow_member_path`
+(`iso/towns/stadtplatz%.2u.tow`, forward slash, `%.2u` min-width) lives here,
+host-tested.
+
+### Landed
+
+- `src/tow.c` / `src/tow.h` — `tow_square_parse` (full version ladder; returns
+  bytes consumed) + `tow_square_free` + `tow_member_path`. Defensive deviation
+  (house style): retail reads W·H past the header unchecked; we reject (return
+  0, zeroed object) any buffer too short for the version's header or its
+  declared grid. Both PE targets build clean; `tow.c` is in the wildcard build.
+- `tests/test_tow.c` (+ Makefile wiring, `fixtures/tow/stadtplatz00.tow` rule,
+  `.gitignore *.tow`) — host-tested against the **real** `stadtplatz00.tow`
+  (128×226; header blob spot bytes; grid[0]/[14000]/[last]; consumed == filelen)
+  plus synthetic edges covering the whole version ladder (`0x85` full blobs,
+  `0x70`/`0x7c` partial blobs + memset defaults, `< 0x69` early-dup `tail1`),
+  the W·H grid bound check / rejects, and the member-path formatter. **46
+  checks**; full host suite **538/538** under ASan/UBSan. (Also fixed a latent
+  `make -C tests fixtures` parse-order bug: the aggregate listed `*_FIXTURES`
+  vars before their definitions — GNU make expands prereqs at parse time, so
+  navmap/tow were silently dropped; moved the aggregate below the defs.)
+- Docs: `save-load.md` (`.tow` section + field map + version-ladder table),
+  `engine-quirks.md` #38, `ROADMAP.md` M2, this entry.
+
+### Next session — likely picks
+
+1. **`FUN_0058eb30` Windows integration** — the M2 chip that finally *runs* the
+   load live: wire `world_load_town` (+ `navmap_load`, + now `tow_square_parse`)
+   to a live world object in `main.c` via `arc_read_member` + `world_member_path`
+   / `tow_member_path`, then the deferred engine-state tail (town-index remap
+   `DAT_006de4e0`, scroll-origin math `FUN_00590ae0`, map-extent fields,
+   `+0xc324` handle churn). **Likely a human visual checkpoint** (frida/visual
+   session vs retail) — the autonomous pure-port frontier for M2 data decode is
+   now essentially exhausted (town / spawn / nodes / world-core / navmap / tow
+   all landed).
+2. **`missions_addon/*.p2m` reader** (`FUN_005116f0`, ×66) — if another pure
+   chip is wanted; independent of the live integration. Or the `FUN_005156xx` /
+   `FUN_0058xxxx` record-list readers that *also* call `FUN_004f9770` (now that
+   the shared parser is ported, those callers are de-risked).
+3. *(deferred)* scrollmap render of the decoded grid — the visible M2 payoff,
+   once the load runs live.
+
 ## 2026-06-02 (pm18) — navmap `.dat` readers PORTED (`FUN_00444d30`) + host-tested
 
 Took the pm17 autonomous next-pick #2: the sea-navigation map loader
