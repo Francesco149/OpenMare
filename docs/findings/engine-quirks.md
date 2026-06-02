@@ -990,3 +990,36 @@ like the third overlay grid — is deferred to the orchestrator port.)
 > 📍 `0x58eb30` (the two read blocks at `+0x26d` flat / `+0x354` nested; the
 > `id==4` branch allocs+fills `0xc59c`); our ports `src/townrec.c`
 > (`spawn_parse`/`nodes_parse`). Companion to quirks #33/#34.
+
+## 36. CArcFile::Open carries a flags word that never reaches the archive
+
+The engine reads each world member through a tiny RAII wrapper `CArcFile`
+(`FUN_004027{40,60,80,a0,860}` — a `{vtable, handle}` object). Its `Open`
+method (`FUN_00402760`) is called everywhere as `Open(name, 0x8000)` — a name
+plus a flags word — so you would reasonably type the underlying export as
+`arc_CreateFile(container, name, flags)`. It isn't. The wrapper's body
+**drops the flags arg on the floor**:
+
+```asm
+mov  eax, [esp+4]        ; arg1 = name   (arg2 = the 0x8000 flags, never read)
+mov  ecx, [0x6dccc8]     ; the global container handle (DAT_006dccc8)
+push eax                 ; push name
+push ecx                 ; push container
+call arc_CreateFile      ; arc_CreateFile(container, name) — TWO args
+add  esp, 8
+mov  [esi+4], eax        ; this->handle = result
+ret  8                   ; … yet still cleans 8 bytes: Open *did* take (name, flags)
+```
+
+`arc_CreateFile` itself (verified in the Archiver.dll export disasm) reads only
+two stack args and validates `name` — there is no third parameter. So the
+`0x8000` is a dead `CArcFile::Open(name, flags)` interface artifact (a generic
+"open mode" the archive backend ignores), not an arc-level flag. Our port
+(`arc_file_open` in `src/arc.c`) omits the parameter entirely and binds the
+real 2-arg `arc_CreateFile(container, name)`. The trap is that both Ghidra
+*and* the `ret 8` make it look like flags matter; only following the bytes into
+the export shows they don't.
+
+> 📍 `0x402760` (Open wrapper) → Archiver.dll `arc_CreateFile` @ `0x10002020`;
+> our port `src/arc.c` (`arc_file_open` / `arc_read_member`). Companion to the
+> CArcFile section in `save-load.md`.

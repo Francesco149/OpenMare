@@ -14,10 +14,10 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **4164** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 5018
 - non-thunk engine functions total: 9182 (of 9217 incl. thunks)
-- touched: **43** (0.9% of engine-proper) — tested 23, ported 20
-- code bytes touched: **0.9%** (16,627 / 1,767,587 B of engine-proper)
-- unported: **9139**
-- orphan refs in src/ not in this table: 37 (30 are SGL-DLL `0x05*`, 7 other)
+- touched: **48** (1.1% of engine-proper) — tested 23, ported 25
+- code bytes touched: **0.9%** (16,755 / 1,767,587 B of engine-proper)
+- unported: **9134**
+- orphan refs in src/ not in this table: 38 (30 are SGL-DLL `0x05*`, 8 other)
 
 ## tested (23) — ported + host unit suite
 
@@ -41,16 +41,21 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4bc010 | FUN_004bc010 | 1647 | glcfg.c, glcfg.h, main.c |
 | 0x4bdae0 | FUN_004bdae0 | 21 | view.c, view.h |
 | 0x4caad0 | FUN_004caad0 | 126 | menu_scene.h |
-| 0x58e8c0 | FUN_0058e8c0 | 611 | town.c, town.h, townrec.h |
-| 0x58eb30 | FUN_0058eb30 | 1196 | townrec.c, townrec.h |
+| 0x58e8c0 | FUN_0058e8c0 | 611 | arc.h, town.c, town.h (+1) |
+| 0x58eb30 | FUN_0058eb30 | 1196 | arc.h, townrec.c, townrec.h |
 | 0x63bd1a | FUN_0063bd1a | 164 | glcfg.c |
 | 0x64f49c | FUN_0064f49c | 116 | glcfg.c |
 | 0x6592c2 | FUN_006592c2 | 29 | view.c |
 
-## ported (20) — reimplemented, no host test yet
+## ported (25) — reimplemented, no host test yet
 
 | VA | name | size | src |
 |----|------|-----:|-----|
+| 0x402740 | FUN_00402740 | 16 | arc.c, arc.h |
+| 0x402760 | FUN_00402760 | 30 | arc.c, arc.h |
+| 0x402780 | FUN_00402780 | 28 | arc.c, arc.h |
+| 0x4027a0 | FUN_004027a0 | 34 | arc.c, arc.h |
+| 0x402860 | FUN_00402860 | 20 | arc.c, arc.h |
 | 0x40cda0 | FUN_0040cda0 | 948 | main.c, sgl.h |
 | 0x463240 | FUN_00463240 | 2589 | main.c |
 | 0x4b8ff0 | FUN_004b8ff0 | 236 | main.c |

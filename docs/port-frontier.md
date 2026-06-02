@@ -8,8 +8,8 @@ own engine callees ported, so it can land today with zero new dependencies. Sort
 OpenMare's src/ is still a thin drop-in shell, so this set is small today and grows as ports land. For the *forward* port path (WinMain → title → menu → campaign) that isn't yet reachable from
 ported code, see `ROADMAP.md`.
 
-- frontier functions: **69**
-- of those, zero-dependency **leaves: 33** (recommended order below)
+- frontier functions: **64**
+- of those, zero-dependency **leaves: 28** (recommended order below)
 
 ## Leaf shortlist — portable today (top 40 by ported-caller count)
 
@@ -17,11 +17,6 @@ ported code, see `ROADMAP.md`.
 |----|-----:|---------------:|------|
 | 0x402750 | 7 | 2 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
 | 0x4b7850 | 8 | 2 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
-| 0x402740 | 16 | 2 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
-| 0x402860 | 20 | 2 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
-| 0x402780 | 28 | 2 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
-| 0x402760 | 30 | 2 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
-| 0x4027a0 | 34 | 2 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
 | 0x4bae80 | 53 | 2 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x4c1b90 | 7 | 1 | window/input init + vec/matrix math + sim economy + mem/list utils |
 | 0x4d2ec0 | 9 | 1 | window/input init + vec/matrix math + sim economy + mem/list utils |
@@ -51,16 +46,11 @@ ported code, see `ROADMAP.md`.
 
 ## Full frontier by address band
 
-### class ctors + arc CPR file-IO + adapter enum + screen renderers (10)
+### class ctors + arc CPR file-IO + adapter enum + screen renderers (5)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
 | 0x402750 | 7 | 2 | 0 | ✓ |
-| 0x402740 | 16 | 2 | 0 | ✓ |
-| 0x402860 | 20 | 2 | 0 | ✓ |
-| 0x402780 | 28 | 2 | 0 | ✓ |
-| 0x402760 | 30 | 2 | 0 | ✓ |
-| 0x4027a0 | 34 | 2 | 0 | ✓ |
 | 0x402960 | 12 | 1 | 0 | ✓ |
 | 0x402de0 | 19 | 1 | 0 | ✓ |
 | 0x402940 | 25 | 1 | 0 | ✓ |
@@ -100,7 +90,7 @@ ported code, see `ROADMAP.md`.
 |----|-----:|---------------:|--------------:|:----:|
 | 0x444ba0 | 42 | 1 | 1 |  |
 | 0x4429d0 | 58 | 1 | 0 | ✓ |
-| 0x444d30 | 734 | 1 | 7 |  |
+| 0x444d30 | 734 | 1 | 2 |  |
 
 ### CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool (6)
 

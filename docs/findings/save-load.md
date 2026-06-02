@@ -29,7 +29,7 @@ CPR loader uses — `src/arc.c`, `findings/cpr-archives.md`):
 | wrapper (EXE)   | `__thiscall` on `this`=CArcFile | calls (`Archiver.dll`) | role |
 |-----------------|----------------------------------|------------------------|------|
 | `FUN_00402740`  | `this->vtbl=0x66a7dc; this[+4]=0`| —                      | ctor |
-| `FUN_00402760(name, mode)` | `this[+4] = arc_CreateFile(DAT_006dccc8, name)` | `arc_CreateFile` | open |
+| `FUN_00402760(name, mode)` | `this[+4] = arc_CreateFile(DAT_006dccc8, name)` — **`mode` discarded** (quirk #36) | `arc_CreateFile` | open |
 | `FUN_004027a0(dst, n)`     | `arc_Read(this[+4], dst, n)`     | `arc_Read`    | read `n` bytes |
 | `FUN_00402860()`           | `arc_FileLength(this[+4])`       | `arc_FileLength` | file length |
 | `FUN_00402780()`           | `arc_ReleaseFile(this[+4])`      | `arc_ReleaseFile` | close |
@@ -43,6 +43,23 @@ archive (plus the live game state serialized to the same town-file shape).
 
 `arc_*` live at thunk VAs `0x6389a0`+ (`jmp [Archiver.dll IAT]`); hook the DLL
 exports directly (`--arc-file-trace` does).
+
+**PORTED 2026-06-02** — the wrapper now lives in `src/arc.c`/`arc.h` as
+`arc_file` (the `{handle}` object) + `arc_file_init/open/length/read/close`
+(1:1 with the table) plus `arc_read_member(container, name, &buf, &len)`, the
+whole-file idiom every M2 reader runs (`open → length → malloc → read →
+close`). `arc_load` now resolves all **seven** Archiver.dll exports (the three
+container ops + these four file ops); the drop-in reads through
+`main.c`'s `g_sgl_archive` (its port of `DAT_006dccc8`). Signatures pinned
+against the export disasm: `arc_CreateFile(container, name)` is **2-arg** —
+the `0x8000` "mode" the engine passes to `CArcFile::Open` is dropped by the
+wrapper and never reaches the archive (quirk #36). Distinct from
+`cpr_read_whole` (`cpr.h`), which opens one `.cpr` by filesystem path; this
+reads by name through the *container*, so patch CPRs overlay base ones.
+Binding-only glue (like `cpr.c`), so no host test — validated by the faithful
+port + a clean PE build of both targets. The **path build** (`"%s/%u.%s"`,
+forward slash — see `.town`/`.spawn` sections) stays with its caller, so it
+lands with the `FUN_0058eb30` orchestrator port, not here.
 
 ## World-load file set (frames 336–337, immediately before `INGAME`)
 

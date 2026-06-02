@@ -7,6 +7,71 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-02 (pm16) — `CArcFile` wrapper PORTED (the M2 reader's I/O plumbing)
+
+Took pm15 next-pick #2: port the `CArcFile` wrapper
+(`FUN_004027{40,60,80,a0,860}`), the per-member read path every M2 parser
+(`town`/`spawn`/`nodes`) sits on. This is the smallest chip unblocking the
+`FUN_0058eb30` orchestrator (pick #1): the three parsers already exist as
+tested pure walks over buffers; this is how those buffers get read out of the
+CPR container.
+
+### What it is
+
+`CArcFile` is a tiny `{vtable, handle}` RAII class wrapping four `Archiver.dll`
+file exports. I disassembled all five EXE wrappers **and** the Archiver.dll
+exports to pin the real signatures (Ghidra under-recovered two args):
+
+- `arc_CreateFile(container, name)` → handle — **2 args**, container first.
+  The `0x8000` "mode" the engine passes to `CArcFile::Open(name, mode)` is
+  **discarded by the wrapper** and never reaches the export (the `ret 8`
+  cleans it but the body drops it). New quirk **#36**.
+- `arc_FileLength(file)` / `arc_Read(file, buf, size)` / `arc_ReleaseFile(file)`.
+
+The byte-level catch (memory says reach for r2 here): the member path format is
+`"%s/%u.%s"` with a **forward slash**, not the backslash an earlier doc note
+implied — confirmed straight out of the EXE string table (`0x6c4d04`).
+
+### Landed
+
+- `src/arc.c` / `arc.h` — the `arc_file` object (`arc_file_init/open/length/
+  read/close`, 1:1 with the wrappers) + `arc_read_member(container, name,
+  &buf, &len)`, the whole-file idiom (`open → length → malloc → read →
+  close`) shared by `FUN_0058e8c0`/`FUN_0058eb30`. `arc_load` now resolves all
+  **7** Archiver.dll exports (3 container + 4 file); `arc_unload`/failure NULL
+  all 7. Distinct from `cpr_read_whole` (direct single-`.cpr` open): this reads
+  by name through the *container* so patch CPRs overlay base ones — the
+  precedence the world-loader needs. Reads through `main.c`'s `g_sgl_archive`
+  (its port of `DAT_006dccc8`). Both PE targets build clean; host suite
+  unchanged at **376/376** (binding glue, not host-built — same status as
+  `cpr.c`).
+- Docs: `save-load.md` (CArcFile port note + the discarded-mode correction in
+  the API table), `engine-quirks.md` #36 (the phantom flags arg), `ROADMAP.md`
+  M2 "Next" (CArcFile plumbing → done), this entry.
+
+### Scope note — path-build stays with the caller
+
+pm15 lumped "path-build + whole-file read" into this chip, but the path is
+built by the *caller* (`FUN_0058eb30` formats the `CString` name before
+constructing `CArcFile`), not by `CArcFile` itself. So `arc_member_path` lands
+with the orchestrator port, where it's also naturally host-testable; this chip
+is the wrapper alone.
+
+### Next session — likely picks
+
+1. **`FUN_0058eb30` orchestrator** — now fully unblocked on the I/O side. Wrap
+   `town_parse`/`spawn_parse`/`nodes_parse` + `arc_read_member` into the
+   stateful world-load: build the member paths (`"%s/%u.%s"`, the host-testable
+   `arc_member_path` chip), scatter records into the world object's id tables,
+   allocate the id-4 all-1 flag array + the third `W·H` overlay grid, run the
+   scroll-origin math (`FUN_00590ae0`) and the town-index remap (`DAT_006de4e0`,
+   gated by `DAT_006de4b0`). Still wants the **world-object struct** sketched
+   first (the `in_ECX + 0xc3xx`/`+0x4xx`/`+0xc6xx` field map).
+2. **navmap `.dat` readers** (`FUN_00444d30`) — `nav_matrix`/`matrix_int`/
+   `nav_vec`; `matrix_int` is the per-cell-read outlier (quirk #33). Independent
+   of the town orchestrator; uses the same `arc_read_member`.
+3. *(deferred)* cursor RGBA lerp (Inc-5, SGL DLL) + lingering gold-fade curve.
+
 ## 2026-06-02 (pm15) — `.spawn`/`.nodes` record-list parsers PORTED + a swapped-format doc bug fixed
 
 Took the top pm14 next-pick: port the `.spawn`/`.nodes` readers (`FUN_0058eb30`,

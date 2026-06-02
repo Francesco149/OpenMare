@@ -7,18 +7,19 @@
   "engine_proper_functions": 4164,
   "library_tail_functions": 5018,
   "tested": 23,
-  "ported": 20,
-  "unported": 9139,
-  "orphan_refs_not_in_function_table": 37,
-  "touched": 43,
-  "pct_touched": 0.9,
+  "ported": 25,
+  "unported": 9134,
+  "orphan_refs_not_in_function_table": 38,
+  "touched": 48,
+  "pct_touched": 1.1,
   "pct_tested": 0.5,
-  "engine_proper_touched": 39,
+  "engine_proper_touched": 44,
   "bytes_total": 1767587,
-  "bytes_touched": 16627,
+  "bytes_touched": 16755,
   "pct_bytes_touched": 0.9
  },
  "orphan_refs": [
+  "0x004027",
   "0x402470",
   "0x402530",
   "0x42f4f0",
@@ -91,6 +92,7 @@
    "0x50921fb"
   ],
   "other": [
+   "0x004027",
    "0x402470",
    "0x402530",
    "0x42f4f0",
@@ -186,8 +188,11 @@
    "name": "FUN_00402740",
    "size": 16,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "ported",
+   "src": [
+    "src/arc.c",
+    "src/arc.h"
+   ]
   },
   {
    "va": "0x402750",
@@ -202,24 +207,33 @@
    "name": "FUN_00402760",
    "size": 30,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "ported",
+   "src": [
+    "src/arc.c",
+    "src/arc.h"
+   ]
   },
   {
    "va": "0x402780",
    "name": "FUN_00402780",
    "size": 28,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "ported",
+   "src": [
+    "src/arc.c",
+    "src/arc.h"
+   ]
   },
   {
    "va": "0x4027a0",
    "name": "FUN_004027a0",
    "size": 34,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "ported",
+   "src": [
+    "src/arc.c",
+    "src/arc.h"
+   ]
   },
   {
    "va": "0x4027d0",
@@ -234,8 +248,11 @@
    "name": "FUN_00402860",
    "size": 20,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "ported",
+   "src": [
+    "src/arc.c",
+    "src/arc.h"
+   ]
   },
   {
    "va": "0x4028a0",
@@ -27153,6 +27170,7 @@
    "is_thunk": false,
    "status": "tested",
    "src": [
+    "src/arc.h",
     "src/town.c",
     "src/town.h",
     "src/townrec.h"
@@ -27165,6 +27183,7 @@
    "is_thunk": false,
    "status": "tested",
    "src": [
+    "src/arc.h",
     "src/townrec.c",
     "src/townrec.h"
    ]

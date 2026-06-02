@@ -173,13 +173,15 @@ real wins; everything else in the leaf list is a 1-caller helper.
   (`town_parse`/`spawn_parse`/`nodes_parse`) into a stateful world-load —
   CArcFile read, id-indexed table scatter, the id-4 all-1 flag array, the third
   runtime overlay grid + grid-reuse, the scroll-origin math, and the town-index
-  remap (`DAT_006de4e0`); the navmap `.dat` readers (`FUN_00444d30`); the
-  CArcFile path-build+read plumbing (`src/arc.c`) shared by all three; then
-  **scrollmap render** of the decoded grid (the visible M2 payoff).
+  remap (`DAT_006de4e0`); the navmap `.dat` readers (`FUN_00444d30`); then
+  **scrollmap render** of the decoded grid (the visible M2 payoff). The
+  **CArcFile read plumbing** the three parsers share is **PORTED 2026-06-02**
+  (`src/arc.c` — `arc_file`/`arc_read_member`, all 7 Archiver.dll exports
+  bound; the member-path build stays with the orchestrator caller).
 - **Quirks:** #16 (packed clock), #17 (silent read fail), #32 (FUZZY backtrace
   caveat), #33 (`.town` whole-file read + index-gated trailer), #34 (dead
   pre-zero + verbatim cell copy), #35 (`.spawn`/`.nodes` depth mismatch +
-  id-4 all-1 flag array).
+  id-4 all-1 flag array), #36 (CArcFile's phantom mode arg).
 
 ### M3 — Game-world simulation tick `[hard]`
 
