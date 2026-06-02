@@ -37,6 +37,7 @@ loaded at 0x05000000). Docs note which binary they cover.
 | doc | covers |
 |-----|--------|
 | [cpr-archives.md](cpr-archives.md) | CPR archive format (`p2arch*_eng.cpr`) — index pages, Latin-1 path entries; cross-ref p3modding spec + `tools/extract/cpr.py` / `src/arc.c` |
+| [save-load.md](save-load.md) | **M2 world-load** — the binary save/scenario deserializer (resolved). The `CArcFile` read API over `Archiver.dll`; the world-load file set + each file's deserializer (static-verified); the `.town` terrain-grid format + `.spawn`/`.nodes` record lists; new-game (`FUN_00498760`) vs load-save (`FUN_004335b0`) orchestrators. Located via the new `--arc-file-trace` probe |
 
 ## Input
 

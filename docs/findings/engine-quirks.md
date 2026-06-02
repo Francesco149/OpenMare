@@ -896,3 +896,48 @@ fields are populated at construction).
 > LBtn handler, `vtable[0x18]`), `0x42f4f0` (menu dispatcher, `vtable[0x12c]`,
 > jump table `0x42f960`), `0x6cc434+0x94` (empty child array). Full decode:
 > `findings/main-menu.md` §"Click → sub-screen dispatch (pm12)".
+
+## 32. `Backtracer.FUZZY` open-site stacks emit real frames only for the first 1–2 — deeper frames are stale-stack false positives
+
+The `--arc-file-trace` probe (`findings/save-load.md`) back-traces each
+`arc_CreateFile` with `Backtracer.FUZZY`, which finds return-address-*shaped*
+stack words. The **immediate** caller (the function that called the open
+wrapper `FUN_00402760`) is always real — it matches the static decompile to the
+byte offset. Frames past that are heuristic: for `iso\towns/0.town` the FUZZY
+chain reported `… → FUN_0058eb30 → FUN_004b21a0 → FUN_00498760`, but
+`FUN_004b21a0` is the **view visible-flag setter** (89 bytes, `vtable+0xcc`,
+quirk #28 / `main-menu-scene-state.md`) — it has no call to `FUN_0058eb30` and
+was a stale word left on the stack. Every deeper frame asserted in `save-load.md`
+was re-confirmed by `grep`-ing static callers in `docs/decompiled/`, not taken
+from the trace. **Lesson:** trust FUZZY for the leaf caller; verify the rest
+statically before attributing an orchestrator (this is the same mis-ID trap that
+bit `FUN_0043d030` in pm11).
+
+> 📍 Method note for any backtrace-based caller attribution. Use
+> `Backtracer.ACCURATE` where frame-pointer chains exist; for this engine
+> (MSVC6 `-Oy` omits frame pointers in much of the code) ACCURATE is sparse, so
+> FUZZY + static cross-check is the working combination.
+
+## 33. World binary files are read whole then parsed in RAM; the `.town` trailer is index-gated
+
+The town terrain reader `FUN_0058e8c0` (`findings/save-load.md`) does **one**
+`arc_Read` of the entire file into a heap buffer and parses with pointer
+arithmetic — no seeking, no streaming. Two consequences to reproduce faithfully:
+
+- **No partial-read tolerance.** A short file yields a buffer the parser walks
+  past `width*height*2` cells regardless; there is no length re-check per cell
+  (it trusts the `W`/`H` header at off 2/6). A truncated `.town` reads garbage,
+  not an error (compare the silent-fail INI reader, quirk #17).
+- **Trailer fields are town-index-gated:** the two optional trailer ints
+  (`param_6`/`param_7`, read only when bytes remain after the cell grid) are
+  **forced to 0 when the town index > `0xC0`**. So towns ≤ 0xC0 (the real
+  Hanseatic cities) carry the extra pair; high indices (scratch / template
+  towns) never do, even if the bytes are present on disk.
+
+The nav-point matrix `matrix_int.dat` is the lone exception to "read whole" —
+`FUN_00444d30` reads it **cell-by-cell** (`W²` six-byte `arc_Read`s; 122 500
+reads for a 350² world), which is why it dominates the read count in any trace.
+
+> 📍 `0x58e8c0` (.town whole-file read + in-RAM parse, idx>0xC0 trailer gate),
+> `0x444d30` (matrix_int.dat per-cell read). Faithful-reproduce targets for the
+> M2 port.

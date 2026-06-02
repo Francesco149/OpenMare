@@ -144,19 +144,29 @@ real wins; everything else in the leaf list is a 1-caller helper.
 
 ### M2 — Save-file load → scrollmap render `[moderate, partial]`
 
-- **Entry:** `FUN_00636dd0` (save metadata loader). Campaign init
-  `FUN_00430020`; scrollmap init `FUN_00444d30`.
-- **Key fns:** `FUN_004be060`/`FUN_004be0b0` (section loaders), `FUN_00402760`
-  (binary read gate), `FUN_004f7bb0` (economy tick), `FUN_0054de90` (per-tick
-  world dispatcher).
+- **Binary deserializer — RESOLVED (2026-06-02).** Located via the new
+  `--arc-file-trace` probe + static cross-check; full map in
+  [`findings/save-load.md`](findings/save-load.md). The world loads as a burst
+  of binary CPR members (frames 336–337, just before `INGAME`), each read via a
+  `CArcFile` over `Archiver.dll` (`FUN_004027{40,60,80,a0,860}`):
+  - `iso\towns/N.town` (231 KB terrain grid: `u16 tag, i32 W, i32 H`, 2× W·H
+    4-byte tile layers, origin trailer) ← `FUN_0058e8c0` ← `FUN_0058eb30`.
+  - `iso\towns/N.spawn` / `N.nodes` (zone + path-graph record lists) ← `FUN_0058eb30`.
+  - `NavData\{nav_matrix,matrix_int,nav_vec}.dat` (sea-nav grids) ← `FUN_00444d30`.
+  - `iso/towns/stadtplatzNN.tow` ×24 ← `FUN_004f9b40`; `missions_addon/*.p2m`
+    ×66 ← `FUN_005116f0`; `iso\let|lcr\*` sprites ← `FUN_00589360` (generic).
+  - **Orchestrators (static-verified):** `FUN_00498760` (new game) and
+    `FUN_004335b0` (load save) both drive the same readers.
+- **Entry (metadata):** `FUN_00636dd0` reads the `SaveGame=` INI name; campaign
+  *list* screen `FUN_00430020` is INI-only (not the world loader).
 - **Globals:** `DAT_006de4a0` (packed game time — quirk #16), `DAT_006de4b0`
   (town count), `DAT_006de508` (towns array, stride `0x9f8`), `DAT_006dd7a4`
   (town detail, stride `0x180`).
-- **Open / TBD:** the **binary** save deserializer is NOT in the decompiled
-  INI loaders — only the INI-config sections are mapped. Locate the
-  town/ship/world binary reader (cross-ref p3-lib/p3-api save spec; likely a
-  Frida trace of the load path). Binary reads fail silently (quirk #17).
-- **Quirks:** #16 (packed clock), #17 (silent read fail).
+- **Next:** port the `.town` reader (`FUN_0058e8c0`) → scrollmap render; dump a
+  real `0.town` to pin cell-field semantics (blocked on `cpr.py` parsing
+  `p2arch*_eng.cpr`, or read the in-RAM buffer via Frida).
+- **Quirks:** #16 (packed clock), #17 (silent read fail), #32 (FUZZY backtrace
+  caveat), #33 (`.town` whole-file read + index-gated trailer).
 
 ### M3 — Game-world simulation tick `[hard]`
 

@@ -1684,6 +1684,103 @@ function installCallTraceHooks() {
         (g_call_trace_frames ? g_call_trace_frames.size + ' frame(s)' : 'every frame'));
 }
 
+// ─── arc_* file-load trace (--arc-file-trace) ────────────────────────────
+// Maps the engine's binary file loads by hooking the Archiver.dll exports the
+// CArcFile reader (FUN_004027{40,60,80,a0}, vtable 0x66a7dc) is built on:
+//   arc_CreateFile(container, filename) -> handle   (open)
+//   arc_Read(handle, dst, n)                         (sequential read)
+//   arc_ReleaseFile(handle)                          (close)
+// For each opened file we emit the filename, the EXE-side open-site backtrace
+// (runtime frames mapped back to Ghidra VAs — names the deserializer that
+// opened it), and on close the total bytes + Read count. The save/scenario
+// world deserializer is whatever opens the big game-world file between the
+// SUBSCREEN and INGAME anchors. Read-only; no behavior change. See
+// docs/findings/save-load.md.
+let g_arc_trace_enabled = false;
+let g_arc_handles       = {};    // handle(str) -> {file, frame, bytes, reads, callers}
+let g_arc_exe_lo = null, g_arc_exe_hi = null;   // EXE module range (for caller mapping)
+
+// First few EXE-module frames of the current call stack, as Ghidra VA hex
+// strings (skips frames inside Archiver.dll / the CRT). Cheap enough to run
+// per open (opens are rare); never called from the hot arc_Read path.
+function arcCallers(ctx) {
+    const out = [];
+    if (g_arc_exe_lo === null) return out;
+    try {
+        const bt = Thread.backtrace(ctx, Backtracer.FUZZY);
+        for (let i = 0; i < bt.length && out.length < 8; i++) {
+            const p = bt[i];
+            if (p.compare(g_arc_exe_lo) >= 0 && p.compare(g_arc_exe_hi) < 0) {
+                out.push('0x' + p.sub(g_base).add(IMAGE_BASE).toUInt32().toString(16));
+            }
+        }
+    } catch (_) {}
+    return out;
+}
+
+function installArcFileTrace() {
+    const arc = Process.findModuleByName('Archiver.dll');
+    if (!arc) { log('arc_trace: Archiver.dll not loaded — skipped'); return; }
+    const exe = Process.findModuleByName(MODULE_NAME);
+    if (exe) { g_arc_exe_lo = exe.base; g_arc_exe_hi = exe.base.add(exe.size); }
+    const create = arc.findExportByName('arc_CreateFile');
+    const read   = arc.findExportByName('arc_Read');
+    const rel    = arc.findExportByName('arc_ReleaseFile');
+    let n = 0;
+    if (create) {
+        Interceptor.attach(create, {
+            onEnter: function (a) {
+                // arc_CreateFile(container, filename) — stack args (ia32).
+                this.arc_name = '?';
+                try { this.arc_name = a[1].readCString(); } catch (_) {}
+                this.arc_callers = arcCallers(this.context);
+            },
+            onLeave: function (r) {
+                const ok = !r.isNull();
+                const h  = r.toString();
+                if (ok) {
+                    g_arc_handles[h] = {file: this.arc_name,
+                        frame: g_manual_frame_counter, bytes: 0, reads: 0,
+                        callers: this.arc_callers};
+                }
+                send({kind: 'arc_open', file: this.arc_name,
+                      handle: ok ? h : null, ok: ok,
+                      frame: g_manual_frame_counter, callers: this.arc_callers});
+            },
+        });
+        n++;
+    }
+    if (read) {
+        Interceptor.attach(read, {
+            onEnter: function (a) {
+                // arc_Read(handle, dst, n) — aggregate only (hot path).
+                const rec = g_arc_handles[a[0].toString()];
+                if (rec) { rec.bytes += (a[2].toInt32() >>> 0); rec.reads++; }
+            },
+        });
+        n++;
+    }
+    if (rel) {
+        Interceptor.attach(rel, {
+            onEnter: function (a) {
+                const h = a[0].toString();
+                const rec = g_arc_handles[h];
+                if (rec) {
+                    send({kind: 'arc_close', file: rec.file, handle: h,
+                          bytes: rec.bytes, reads: rec.reads,
+                          open_frame: rec.frame,
+                          close_frame: g_manual_frame_counter,
+                          callers: rec.callers});
+                    delete g_arc_handles[h];
+                }
+            },
+        });
+        n++;
+    }
+    log('arc_trace: hooked ' + n + ' Archiver.dll exports' +
+        (g_arc_exe_lo ? '' : ' (EXE range unresolved — callers unmapped)'));
+}
+
 // Screen-input vtable probe (--screen-input-probe). The mouse-button/move
 // MFC handlers (OnLButtonDown FUN_004c0c20, OnMouseMove FUN_004c0d30, …) all
 // funnel through the forwarder FUN_004b9320:
@@ -3365,6 +3462,7 @@ rpc.exports = {
                     done: false};
         });
         g_screen_input_probe  = !!cfg.screen_input_probe;
+        g_arc_trace_enabled   = !!cfg.arc_file_trace;
         g_call_trace_enabled  = !!cfg.call_trace;
         g_call_trace_vas      = (cfg.call_trace_vas || [])
             .map(function (v) { return v | 0; });
@@ -3573,6 +3671,13 @@ rpc.exports = {
         if (g_screen_input_probe) {
             try { installScreenInputProbe(); }
             catch (e) { err('installScreenInputProbe', e.message); }
+        }
+        if (g_arc_trace_enabled) {
+            // Archiver.dll is a static import of the EXE, so it's already
+            // mapped by the time this init RPC runs (before resume). Hooking
+            // its exports here catches every CArcFile open/read for the run.
+            try { installArcFileTrace(); }
+            catch (e) { err('installArcFileTrace', e.message); }
         }
         if (g_suppress_real_input) {
             // Pump filter — module-agnostic (hooks user32 exports), so it

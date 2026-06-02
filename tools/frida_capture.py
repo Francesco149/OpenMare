@@ -396,6 +396,11 @@ class CaptureConfig:
     # Resolve the active screen's input vtable live via the FUN_004b9320
     # forwarder; logs the per-screen LButtonDown/move handler VAs to agent.log.
     screen_input_probe: bool = False
+    # arc_* file-load trace: hook Archiver.dll (arc_CreateFile/Read/ReleaseFile)
+    # and emit per-file {arc_open, arc_close} with the EXE-side open-site
+    # backtrace (Ghidra VAs) + total bytes read, to arc_trace.jsonl. Locates the
+    # binary save/scenario world deserializer (M2). See findings/save-load.md.
+    arc_file_trace:   bool = False
     # State watches: [{name, va, type}] read every frame, emitted on change to
     # watch.jsonl. The ground-truth state probe (--watch NAME=0xVA:type).
     watches:          list[dict] = field(default_factory=list)
@@ -470,6 +475,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
     d3d9_jsonl   = run_dir / "d3d9_trace.jsonl"
     ddraw_jsonl  = run_dir / "ddraw_trace.jsonl"
     calltrace_jsonl = run_dir / "call_trace.jsonl"
+    arctrace_jsonl = run_dir / "arc_trace.jsonl"
     watch_jsonl  = run_dir / "watch.jsonl"
     anchor_jsonl = run_dir / "anchors.jsonl"
     agent_log    = run_dir / "agent.log"
@@ -481,6 +487,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
     f_d3d9  = d3d9_jsonl .open("w", buffering=1)
     f_ddraw = ddraw_jsonl.open("w", buffering=1)
     f_ct    = calltrace_jsonl.open("w", buffering=1)
+    f_arc   = arctrace_jsonl.open("w", buffering=1)
     f_watch = watch_jsonl.open("w", buffering=1)
     f_anchor = anchor_jsonl.open("w", buffering=1)
     f_log   = agent_log  .open("w", buffering=1)
@@ -711,6 +718,12 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
                 f_ct.write(json.dumps(
                     {"va": ev.get("va"), "ret_va": ev.get("ret_va"),
                      "frame": ev.get("frame")}) + "\n")
+            return
+        if kind in ("arc_open", "arc_close"):
+            # One JSONL line per CArcFile open/close. arc_close carries the
+            # total bytes + Read count and the open-site backtrace (Ghidra VAs)
+            # — the deserializer that read the file. See findings/save-load.md.
+            f_arc.write(json.dumps(p) + "\n")
             return
         if kind == "sgl_trace_ready":
             # EXE-thunk-side install: `installed` is the number of
@@ -945,7 +958,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
         f_log.write(msg)
         f_log.close(); f_audio.close(); f_trace.close()
         f_input.close(); f_sgl.close(); f_d3d9.close(); f_ddraw.close()
-        f_ct.close(); f_watch.close(); f_anchor.close()
+        f_ct.close(); f_arc.close(); f_watch.close(); f_anchor.close()
         raise SystemExit(msg) from e
 
     win_exe = wslpath_w(cfg.exe)
@@ -1046,6 +1059,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             "call_trace_vas":    list(cfg.call_trace_vas),
             "call_trace_frames": list(cfg.call_trace_frames),
             "screen_input_probe": bool(cfg.screen_input_probe),
+            "arc_file_trace":    bool(cfg.arc_file_trace),
             "watches":           list(cfg.watches),
             "mem_dumps":         list(cfg.mem_dumps),
             "anchor_trace":      bool(cfg.anchor_trace),
@@ -1149,7 +1163,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
     captured.extend(swept)
 
     f_audio.close(); f_trace.close(); f_input.close()
-    f_sgl.close();   f_d3d9.close(); f_ddraw.close(); f_ct.close()
+    f_sgl.close();   f_d3d9.close(); f_ddraw.close(); f_ct.close(); f_arc.close()
     f_watch.close(); f_anchor.close(); f_log.close()
 
     return CaptureResult(
@@ -1394,6 +1408,12 @@ def main(argv: list[str] | None = None) -> int:
                          "to agent.log. Names whatever screen is up — drive a click "
                          "on the menu/subscreen/in-game to capture that screen's "
                          "handler.")
+    ap.add_argument("--arc-file-trace", action="store_true",
+                    help="hook Archiver.dll (arc_CreateFile/Read/ReleaseFile) and "
+                         "log every CArcFile open/close to arc_trace.jsonl with the "
+                         "filename, total bytes read, and the EXE-side open-site "
+                         "backtrace (Ghidra VAs) — names the binary deserializer that "
+                         "read each file. Locates the save/scenario world loader (M2).")
     ap.add_argument("--sgl-trace", action="store_true",
                     help="trace every sgl_* DLL call once the engine has "
                          "populated the slot table via FUN_004bad00. Events "
@@ -1538,6 +1558,7 @@ def main(argv: list[str] | None = None) -> int:
         call_trace_vas=call_trace_vas,
         call_trace_frames=call_trace_frames,
         screen_input_probe=args.screen_input_probe,
+        arc_file_trace=args.arc_file_trace,
         watches=watches,
         mem_dumps=mem_dumps,
         anchor_trace=args.anchor_trace,

@@ -7,6 +7,79 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-02 (pm13) — M2 binary save/scenario deserializer LOCATED + decoded
+
+Took on the top pm12 next-pick: M2's long-standing open item — *"the binary save
+deserializer is NOT in the decompiled INI loaders; locate the town/ship/world
+binary reader."* Now **resolved**, via the ROADMAP-suggested method (a Frida
+trace of the load path) plus static cross-check. New durable doc
+`findings/save-load.md`; ROADMAP M2 card updated from "TBD" to a mapped reader
+set. RE + one new read-only harness probe; no port code yet (the `.town` reader
+port is the next chip).
+
+### New tooling — `--arc-file-trace`
+
+`tools/frida/openmare-agent.js` + `frida_capture.py`: hooks the **`Archiver.dll`**
+exports the engine's binary reader is built on (`arc_CreateFile`/`arc_Read`/
+`arc_ReleaseFile`) and emits one `{arc_open}`/`{arc_close}` per `CArcFile` to
+`arc_trace.jsonl`, each carrying the filename, total bytes/Read count, and the
+**EXE-side open-site backtrace mapped to Ghidra VAs** — i.e. the deserializer
+that read the file. Read-only. (JS + PY syntax-checked; C test suite 263/263.)
+
+### What the trace + static check found
+
+Replaying `traces/new_game.jsonl` (`MAIN_MENU@1→SUBSCREEN@216→INGAME@339`), the
+world loads as a **burst at frames 336–337**, just before `INGAME`. The reader
+is a tiny `CArcFile` class (`FUN_004027{40,60,80,a0,860}`, vtable `0x66a7dc`)
+over the CPR container — **there is no separate `.sav` parser; the world is
+binary CPR members.** Files + their (static-verified) deserializers:
+
+| file | bytes | deserializer |
+|---|---|---|
+| `iso\towns/N.town` (terrain grid) | 231 KB | `FUN_0058e8c0` ← `FUN_0058eb30` |
+| `iso\towns/N.spawn` / `N.nodes` | <3 KB | `FUN_0058eb30` |
+| `NavData\{nav_matrix,matrix_int,nav_vec}.dat` | up to 735 KB | `FUN_00444d30` |
+| `iso/towns/stadtplatzNN.tow` ×24 | 29 KB ea | `FUN_004f9b40` ← `FUN_0051e8d0` |
+| `missions_addon/*.p2m` ×66 | ~700 B | `FUN_005116f0` ← `FUN_00511270` |
+| `iso\let|lcr\*` sprites ×1300+ | tiny | `FUN_00589360` (generic) |
+
+**Orchestrators (static):** `FUN_00498760` (new game) and `FUN_004335b0` (load
+save — the `0x4335b0` ROADMAP flagged) both drive the same readers, confirming
+saves and fresh scenarios share one world-load path.
+
+**`.town` format decoded** (`FUN_0058e8c0` reads the whole file in one
+`arc_Read`, parses in RAM): `u16 tag, i32 W, i32 H`, then two W·H tile layers
+(4 bytes/cell), then origin trailer. `.spawn`/`.nodes` are flat
+`{id, count, {a,b}×count}` record lists.
+
+### Correctness note logged
+
+The open-site backtraces use `Backtracer.FUZZY`, whose frames past the leaf are
+stale-stack guesses — one reported `FUN_004b21a0` (actually the view
+visible-flag setter, quirk #28) as a caller of the town loader. Every non-leaf
+frame asserted in the doc was re-verified against static callers, *not* taken
+from the trace. Captured as **engine-quirks #32** (FUZZY caveat) + **#33**
+(`.town` whole-file read; index-gated trailer).
+
+### Landed
+
+- `tools/frida/openmare-agent.js`: `installArcFileTrace()` + `arc_file_trace`
+  config; `tools/frida_capture.py`: `--arc-file-trace` flag → `arc_trace.jsonl`.
+- `docs/findings/save-load.md` (new) + INDEX row; `docs/findings/engine-quirks.md`
+  #32/#33; `docs/ROADMAP.md` M2 card (binary deserializer → RESOLVED).
+
+### Next session — likely picks
+
+1. **Port the `.town` reader** (`FUN_0058e8c0`): smallest self-contained M2
+   slice — yields the terrain grid (W, H, two tile layers) that feeds the
+   scrollmap render (the M2 milestone goal). `.spawn`/`.nodes`/navmap readers
+   are independent and can follow.
+2. **Dump a real `0.town`** to pin cell-field semantics (`{u16 tileId, u8, u8}`?)
+   and the trailer fields — either fix `tools/extract/cpr.py` (it chokes on
+   `p2arch*_eng.cpr` with a 12-byte index-tail truncation error) or read the
+   in-RAM buffer via a Frida hook at `FUN_0058e8c0`'s post-`arc_Read` point.
+3. *(deferred)* cursor RGBA lerp (Inc-5, SGL DLL) + the lingering gold-fade curve.
+
 ## 2026-06-02 (pm12) — Menu click → sub-screen dispatch FULLY RESOLVED (M1's last RE chip)
 
 Closed the pm11 "next chip": the per-item menu→sub-screen dispatch. The pm11
