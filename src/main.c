@@ -44,6 +44,7 @@
 #include "winhook.h"
 #include "cpr.h"
 #include "menu.h"
+#include "menu_scene.h"
 #include "call_trace.h"
 #include "anchor_trace.h"
 
@@ -371,6 +372,12 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
          * (colormap via cpr, atlas via sgl_LoadTexture); fail-soft to the
          * plain baked BG. See findings/main-menu.md. */
         if (g_sgl_archive) menu_init();
+        /* Inc-3 Phase B: stand up the per-item two-layer scene model and point
+         * its terminal raster at the SGL gold-atlas blit. The frame loop now
+         * drives selection + the walk (menu_scene_*) instead of the old inline
+         * menu_draw; the gold fade lives in the scene model (Inc-4). */
+        menu_scene_init();
+        menu_scene_set_blit(menu_gold_blit);
     }
 
     /* Open the --anchor-trace JSONL sink (stderr echo happens regardless). */
@@ -1083,10 +1090,12 @@ static void main_loop_body(void)
                 0, 0, DEFAULT_WIDTH, DEFAULT_HEIGHT);
         }
 
-        /* M1: gold hover overlay, after the baked BG, before the cursor.
-         * Hit-test the tracked mouse against the colormap, fade the hovered
-         * item's gold label in (others out), blit any with alpha>0. */
-        menu_draw(menu_hit_test(g_mouse_x, g_mouse_y));
+        /* Main-menu gold hover, after the baked BG, before the cursor.
+         * Hit-test the tracked mouse → set the scene's selected item, then walk
+         * the view tree (menu_scene_render drives menu_gold_blit per gold layer
+         * and steps the Inc-4 fade). Replaces the old inline menu_draw. */
+        menu_scene_set_selected(menu_hit_test(g_mouse_x, g_mouse_y));
+        menu_scene_render();
 
         if (g_tex_cursor) {
             /* Feather cursor at the tracked mouse pos (WM_MOUSEMOVE, see

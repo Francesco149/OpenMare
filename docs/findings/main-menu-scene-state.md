@@ -255,11 +255,42 @@ can't tell us which without a live trace:
 The `+0x294` 1000 ms/255-step alpha math is the **only explicit per-frame alpha
 curve in the view code**, so System ② is the leading candidate for the *visible*
 fade; System ① (mode + sound + dirty-rect) is what the hover toggle demonstrably
-*kicks*. Resolving which (and whether the menu-item layers even populate
-`+0x294`) is a **Frida read** of the item layer's struct during a live hover —
-do it in the same session as Phase B (when the gold layer is actually blitting
-and there is something to watch fade). Until then the port keeps the snap-toggle
-(`anim_on_hide = NULL`).
+*kicks*.
+
+### RESOLVED 2026-06-02 (pm9) — measured: neither System surfaces in the EXE; the fade is internal to `ddraw_Dll.dll`
+
+A DLL-export probe (`installSglDllExportProbes` — hooks `sgl_SetConstantColor` /
+`sgl_DrawBitmapRect` / `sgl_SetRenderSource` in `ddraw_Dll.dll`) run over the
+**full** hover→leave→fade window (`mainmenu_hover_leave_wp128.jsonl`, lands on
+Single Game ~f59, leaves f76; probe `until_frame=130`) logged **zero** per-frame
+`SetConstantColor`/`DrawBitmapRect` — every `sgl_call` event was at **frame 0**
+(init). 169 EXE `jmp [slot]` thunks + all 3 DLL exports attached successfully
+(`hooked 3/3`), so this is coverage, not a miss.
+
+Implication, decisive:
+- **System ② is NOT the menu-gold mechanism.** Its loop calls `0x4bb330`
+  (=`sgl_DrawBitmapRect`) + `0x4bb870` (=`sgl_SetConstantColor`); if it ran for
+  the menu layers those thunks/exports would fire per frame. They don't → the
+  menu-item layers do **not** populate `+0x294`; that loop is the *title scene's*
+  sprite/cursor blend only.
+- Retail's **entire** per-frame menu render (BG, cursor, gold, and the fade)
+  runs through `ddraw_Dll.dll`'s internal C2DAnimation path, which resolves its
+  draw entry once at init and never re-enters the named SGL exports. The gold
+  is a discrete EXE-side state change (System ①'s `set_visible`/dirty-rect); the
+  **visible fade curve lives inside the SGL DLL** — an `openmare-sgl` RE task,
+  unobservable from `Patrician3.exe`.
+
+So for our **explicit-draw** drop-in (which drives the public `sgl_*` exports
+itself, not retail's internal path) the achievable-faithful fade is a per-frame
+alpha ramp at the blit layer. **Ported (Inc-4):** `src/menu_scene.c`
+`MENU_FADE_OUT_STEP=11` (255/23 ≈ the measured ~23-frame / ~460 ms leave decay);
+de-select kicks an autonomous fade-out via the sticky force-render latch
+(quirk #28), the blit skips `alpha<=0`. Host-tested (`tests/test_menu_scene.c`,
+189 checks incl. the fade ramp); visually parity-checked vs retail on the feed
+(hold = near-identical gold; fade = same endpoints, mid-curve differs as
+expected since the true curve is internal to ddraw). The `+0x9c`/`+0x294`
+System ② and the `anim_on_hide`/`+0x2c` System ① decode above stands as the
+EXE-side groundwork; neither needs further EXE RE for the menu fade.
 
 ## Open / next-session (runtime, deferred-verification)
 

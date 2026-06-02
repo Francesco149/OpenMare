@@ -78,14 +78,40 @@ unsigned char menu_scene_flags(int i);
 void menu_scene_render(void);
 
 /*
- * Injected terminal blit: called once per visible layer the walk renders,
- * with the item index (0..7), `is_gold` (1 = gold B layer, 0 = normal A),
- * and the layer's computed screen rect. NULL (the default) = no raster
- * (host-test / headless). main.c wires this to the SGL gold-atlas blit; the
- * normal layer is a no-op there (its text is baked into the background JPG).
+ * Injected terminal blit: called once per walked layer, with the item index
+ * (0..7), `is_gold` (1 = gold B layer, 0 = normal A), the layer's current
+ * `alpha` (0..255 — 255 for the always-opaque normal layer; the gold layer's
+ * fade level otherwise), and the layer's computed screen rect. NULL (the
+ * default) = no raster (host-test / headless). main.c wires this to the SGL
+ * gold-atlas blit (which honours `alpha` via sgl_SetConstantColor and skips
+ * `alpha <= 0`); the normal layer is a no-op there (text baked into the BG JPG).
  */
-typedef void (*menu_scene_blit_fn)(int item, int is_gold, const RECT *rect);
+typedef void (*menu_scene_blit_fn)(int item, int is_gold, int alpha,
+                                   const RECT *rect);
 void menu_scene_set_blit(menu_scene_blit_fn fn);
+
+/*
+ * Inc-4 — the gold fade.  Selecting an item snaps its gold layer to full
+ * (alpha 255, matching retail's instant-on, M1 capture); de-selecting kicks a
+ * per-frame linear fade-OUT instead of an instant hide.  `set_visible(gold,0)`
+ * leaves the layer walked via the sticky force-render latch (engine-quirk #28),
+ * and menu_scene_render() steps the alpha down by MENU_FADE_OUT_STEP each call
+ * until it reaches 0 (the blit skips alpha<=0 — "walked but draws nothing",
+ * the same harmless steady state #28 describes).
+ *
+ * The exact retail curve is NOT recoverable from Patrician3.exe: the menu's
+ * whole per-frame render (incl. the gold fade) runs through ddraw_Dll.dll's
+ * internal C2DAnimation path, which never calls the named SGL exports per
+ * frame (measured 2026-06-02 — findings/main-menu-scene-state.md §"Inc-4 RE").
+ * So this linear ramp is the faithful *achievable* approximation for our
+ * explicit-draw drop-in (255/23 ≈ retail's measured ~23-frame / ~460 ms leave
+ * decay); a byte-exact curve is an openmare-sgl DLL task, not an EXE port one.
+ */
+#define MENU_FADE_OUT_STEP 11   /* 255/11 ≈ 23 render frames */
+
+/* Current gold-layer alpha (0..255) for item i — 255 while selected, ramping
+ * down after de-select, 0 once fully faded.  Out-of-range i → 0. */
+int menu_scene_gold_alpha(int i);
 
 /*
  * The underlying layer view for (item, is_gold) — exposed for the frame-loop

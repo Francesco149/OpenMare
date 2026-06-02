@@ -7,6 +7,71 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-02 (pm9) — Inc-3 Phase B + Inc-4 LANDED: scene-model-driven gold + fade, wired + fade mechanism resolved by measurement
+
+The menu hover is now driven end-to-end by the **CView scene model**: the frame
+loop calls `menu_scene_set_selected(menu_hit_test(...))` + `menu_scene_render()`
+(replacing the old inline `menu_draw`), the walk drives the per-layer SGL blit
+(`menu_gold_blit`), and de-select kicks an **autonomous gold fade-out**. Both
+the mingw build and the host suite are green (`menu_scene` **189/189**, up from
+102; ASan/UBSan clean). Visual parity pushed to the feed.
+
+### Inc-4 fade mechanism — RESOLVED by direct measurement (was the open ①/② Q)
+
+The pm8 finding left open whether the gold fade is System ① (mode/ms-stepper)
+or System ② (`+0x294` frame-clocked alpha). A DLL-export Frida probe
+(`installSglDllExportProbes`, hooks `sgl_SetConstantColor`/`DrawBitmapRect`/
+`SetRenderSource` in `ddraw_Dll.dll`) over the **full** hover→leave→fade window
+(`mainmenu_hover_leave_wp128.jsonl`, f59–105, `until_frame=130`) logged **zero**
+per-frame color/blit calls — every `sgl_call` was at frame 0, with 169 EXE
+thunks + all 3 DLL exports attached. So:
+
+- **System ② is not the menu mechanism** (its `0x4bb330`/`0x4bb870` thunks never
+  fire per frame → menu layers don't populate `+0x294`).
+- Retail's whole per-frame menu render runs through `ddraw_Dll.dll`'s **internal
+  C2DAnimation path**, bypassing the named SGL exports entirely. The fade curve
+  is inside the SGL DLL — an `openmare-sgl` task, unobservable from the EXE and
+  irrelevant to our explicit-draw drop-in.
+
+→ The faithful *achievable* curve for the drop-in is a per-frame alpha ramp at
+the blit layer. Decode + decision in `findings/main-menu-scene-state.md`
+§"Inc-4 RE" (RESOLVED pm9) and `findings/main-menu.md` (TODO → RESOLVED).
+
+### What landed
+
+- `src/menu_scene.{c,h}`: per-item `gold_alpha`; `menu_scene_render` steps the
+  fade (selected → 255; others ramp by `MENU_FADE_OUT_STEP=11`); `set_selected`
+  snaps the new item to 255 and leaves the old to fade. Blit signature gains
+  `alpha`. The fade rides the **sticky force-render latch (quirk #28)** — a
+  de-selected gold layer keeps being walked while alpha ramps, blit skips ≤0.
+- `src/menu.c`: `menu_draw` retired → `menu_gold_blit(item,is_gold,alpha,rect)`
+  (the scene's blit sink); `menu.c` now owns only assets + hit-test + click.
+- `src/main.c`: `menu_scene_init()` + `menu_scene_set_blit(menu_gold_blit)` at
+  bring-up; frame loop drives `set_selected` + `render`.
+- `tests/test_menu_scene.c`: +`test_fade_out` (snap-on 255, monotonic ramp,
+  zero at ~frame 23, re-hover re-snaps), alpha-aware sink. 189 checks.
+
+### Visual verification (feed — pending your eyeball)
+
+- **HOLD** (full gold, frame 70): port|retail cropped 4× — mean |Δ|/ch ≈ **5.7**,
+  gold position/extent/peak (`maxRGBsum=748`) match. Near-1:1.
+- **FADE-OUT** (port, hover→26-frames-after-leave): gold fully clears; endpoints
+  match retail (`748→616`), mid-curve differs (linear vs internal-ddraw — the
+  documented approximation).
+- Measured port fade: full+steady through the leave frame, then monotonic decay
+  to baseline over ~24 frames (the 255/11 design).
+
+### Next session — likely picks
+
+1. **Confirm visual parity** (you) — if the gold reads 1:1, M1's last visible
+   chip is done. The **click handler** (other items' target screens, dispatched
+   via vtable; only Exit is wired) is the remaining M1 behaviour, and it's a
+   transition into M2 territory.
+2. **M2 save loader** — trace the binary save deserializer (ROADMAP M2 card).
+3. *(deferred, low-priority)* the **byte-exact fade curve** is an `openmare-sgl`
+   DLL RE task (the SGL decompile export is itself a TODO) — not EXE-port work,
+   and the linear curve is faithful for the drop-in regardless.
+
 ## 2026-06-02 (pm8) — Inc-4 RE: the CView transition/animation state machine (static decode + a pm6 correction)
 
 Drilled the four Inc-4 fade port targets — `0x42f280` (`+0x9c` draw),

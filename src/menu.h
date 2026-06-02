@@ -18,6 +18,8 @@
 #ifndef OPENMARE_MENU_H
 #define OPENMARE_MENU_H
 
+#include <windows.h>   /* RECT (menu_gold_blit) */
+
 /* Load the colormap (CPU hit-test mask) + overlay atlas (keyed texture).
  * Returns 1 if the hover overlay is usable, 0 on any asset failure (the
  * menu then renders as the plain baked BG — non-fatal). Idempotent. */
@@ -27,11 +29,15 @@ int  menu_init(void);
  * Coords are in the 800×600 logical space (== client at 1:1 windowed). */
 int  menu_hit_test(int mx, int my);
 
-/* Per-frame: advance each item's fade alpha (rise for `hovered`, fall for
- * the rest) and blit any item with alpha>0. Call after the BG blit and
- * before the cursor, inside the Begin3D/Finish3D bracket. `hovered` is the
- * menu_hit_test result (-1 = nothing hovered). */
-void menu_draw(int hovered);
+/* Per-layer gold-atlas blit — the menu_scene_blit_fn the scene model drives
+ * (Inc-3 Phase B). For the gold layer (is_gold=1, alpha>0) it binds the
+ * magenta-keyed overlay atlas and blits item `item`'s label region modulated
+ * by `alpha` (SetConstantColor, alpha<<24|white). The normal layer (is_gold=0)
+ * is a no-op — its text is baked into Hauptmenu.jpg. Register via
+ * menu_scene_set_blit(); `rect` (the view's dirty rect) is unused (the atlas
+ * dst is the authoritative per-item geometry). Signature matches
+ * menu_scene_blit_fn. */
+void menu_gold_blit(int item, int is_gold, int alpha, const RECT *rect);
 
 /* Handle a left click at (mx,my): Exit (item 7) → PostQuitMessage(0); the
  * other items are stubbed (logged) until their target screens are RE'd. */

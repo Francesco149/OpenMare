@@ -35,28 +35,24 @@ static const char *ITEM_NAME[8] = {
     "Load Game", "Options", "Credits", "Exit",
 };
 
-/* Hover gold animation — APPROXIMATION of retail, pending a faithful RE.
+/* Hover gold animation.  The fade state machine now lives in the scene model
+ * (src/menu_scene.c, Inc-4): selecting snaps the gold to full, de-selecting
+ * ramps it down linearly over ~23 render frames (MENU_FADE_OUT_STEP).  This
+ * module only owns the *assets* (colormap hit-test + the keyed overlay atlas)
+ * and the per-layer blit (menu_gold_blit) the scene drives.
  *
- * Measured port↔retail (2026-06-02, autonomous-leave SGL/pixel capture;
- * findings/main-menu.md §"Hover animation model"): retail
- *   - **snaps on** to full gold in ~1 frame on hover (no ramp),
- *   - **holds** full while hovered,
- *   - **fades out linearly** to black over ~23 frames (~460 ms at 50 fps)
- *     on leave (autonomous — no further input needed).
- * Gold blends over the black baked label, so measured pixel intensity ∝ alpha;
- * the linear ~23-frame fit is faithful in shape, but the EXACT per-frame
- * decrement is the engine's and is NOT yet recovered: it lives in the menu
- * node's `vtable+0xd4` handler (CView object model, un-RE'd) and the gold
- * rasterizes through an *internal* ddraw_Dll.dll path (the SGL exports +
- * engine import thunks carry no per-frame SetConstantColor for it — verified
- * by Frida, only init/teardown surface). TODO: drill the real constant once
- * the CView object model / SGL-internal draw is RE'd, then replace 255/23.
- */
-#define FADE_OUT_STEP 11   /* 255/11 ≈ 23 frames — retail's measured leave decay */
+ * Why the curve is a linear approximation, not byte-exact: retail's whole
+ * per-frame menu render — including the gold fade — runs through
+ * ddraw_Dll.dll's internal C2DAnimation path, which never calls the named SGL
+ * exports per frame (directly measured 2026-06-02: a DLL-export probe over the
+ * full hover→leave→fade window logged zero per-frame SetConstantColor/
+ * DrawBitmapRect — findings/main-menu-scene-state.md §"Inc-4 RE", quirk #27).
+ * The exact decrement is therefore inside the SGL DLL, unobservable from the
+ * EXE and irrelevant to our explicit-draw drop-in; 255/23 is the faithful
+ * achievable curve. */
 
 static unsigned char *g_colormap   = NULL;   /* MENU_W*MENU_H, top-down, value=item|255 */
 static void          *g_tex_atlas  = NULL;    /* sgl texture handle for p_hmenu01 */
-static int            g_alpha[8]    = {0};
 static int            g_have_overlay = 0;     /* colormap + atlas both loaded */
 
 /* Parse an uncompressed 8bpp BMP's pixel plane into a freshly malloc'd,
@@ -141,25 +137,22 @@ int menu_hit_test(int mx, int my)
     return (v < 8) ? v : -1;
 }
 
-void menu_draw(int hovered)
+void menu_gold_blit(int item, int is_gold, int alpha, const RECT *rect)
 {
-    if (!g_have_overlay) return;
+    (void)rect;                      /* atlas dst (below) is authoritative */
+    /* Normal layer = baked into Hauptmenu.jpg → nothing to draw. Only the
+     * gold layer rasterizes, and only while it has coverage (alpha>0). */
+    if (!is_gold || alpha <= 0) return;
+    if (!g_have_overlay || item < 0 || item >= 8) return;
+
+    const atlas_item_t *a = &ATLAS[item];
     ((sgl_SetRenderSource_fn)sgl_SetRenderSource)((int)g_tex_atlas);
-    for (int i = 0; i < 8; i++) {
-        if (i == hovered) {
-            g_alpha[i] = 255;                 /* snap on (retail is instant) */
-        } else {
-            g_alpha[i] -= FADE_OUT_STEP; if (g_alpha[i] < 0) g_alpha[i] = 0;
-        }
-        if (g_alpha[i] <= 0) continue;
-        /* ARGB: alpha in MSB, white RGB so the gold texel passes through
-         * unmodulated in colour and only its coverage is scaled by alpha. */
-        ((sgl_SetConstantColor_fn)sgl_SetConstantColor)(
-            ((unsigned int)g_alpha[i] << 24) | 0x00FFFFFF);
-        const atlas_item_t *a = &ATLAS[i];
-        ((sgl_DrawBitmapRect_fn)sgl_DrawBitmapRect)(
-            0, a->sy, a->dx, a->dy, a->w, a->h);
-    }
+    /* ARGB: alpha in MSB, white RGB so the gold texel passes through
+     * unmodulated in colour and only its coverage is scaled by alpha. */
+    ((sgl_SetConstantColor_fn)sgl_SetConstantColor)(
+        ((unsigned int)alpha << 24) | 0x00FFFFFF);
+    ((sgl_DrawBitmapRect_fn)sgl_DrawBitmapRect)(
+        0, a->sy, a->dx, a->dy, a->w, a->h);
 }
 
 void menu_on_click(int mx, int my)
@@ -180,5 +173,4 @@ void menu_shutdown(void)
     free(g_colormap); g_colormap = NULL;
     g_tex_atlas = NULL;            /* renderer owns the texture; freed on teardown */
     g_have_overlay = 0;
-    memset(g_alpha, 0, sizeof g_alpha);
 }

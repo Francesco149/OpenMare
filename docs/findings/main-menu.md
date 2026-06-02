@@ -101,22 +101,30 @@ than the port's old `ALPHA_STEP=32` (8 frames).
 whose `wParam & 0x80` is set. Replayed moves with `wParam=0` are inert.
 Authoring a synthetic retail hover trace? Set `wParam=128` on every move.
 
-**Port status:** `src/menu.c` `menu_draw` now does **instant-on +
-`FADE_OUT_STEP=11`** (255/23 ≈ retail's measured decay), matched to the curve
-above (verified overlay, llm-feed 2026-06-02). This is an **approximation** —
-faithful in shape, but the engine's exact per-frame decrement is not yet
-recovered (see below). Capture machinery: `--mouse-path` + `--grab-range`
-(port), `sgl_trace` DLL-export probe (retail).
+**Port status (2026-06-02 pm9, Inc-3 Phase B + Inc-4):** the fade now lives in
+the **scene model** (`src/menu_scene.c`, `MENU_FADE_OUT_STEP=11`), driven by the
+CView walk — `menu.c`'s inline `menu_draw` is retired in favour of the per-layer
+`menu_gold_blit` the scene calls. Instant-on (select → gold_alpha 255) + linear
+fade-out kicked by de-select via the sticky force-render latch (quirk #28).
+Capture machinery: `--mouse-path` + `--grab-range` (port), `sgl_trace`
+DLL-export probe (retail).
 
-> **TODO — drill the exact fade constant later.** The per-item gold fade lives
-> in the menu node's `vtable+0xd4` handler (the CView object model, not yet
-> ported — see `menu-render-callgraph.md`), and the gold rasterizes through an
-> *internal* `ddraw_Dll.dll` path: neither the engine's SGL import thunks nor
-> the `sgl_SetConstantColor`/`sgl_DrawBitmapRect` DLL exports carry a per-frame
-> alpha for it (Frida-verified — only init/teardown surface; the SGL thunk
-> tracer also destabilizes the render loop). Recovering the literal decrement
-> needs the CView object-model RE or hooking the SGL DLL's internal draw. Until
-> then, `FADE_OUT_STEP=11` stands as the measured approximation.
+> **RESOLVED 2026-06-02 — the exact constant is NOT in `Patrician3.exe`, by
+> direct measurement.** A DLL-export probe (`installSglDllExportProbes`, hooks
+> `sgl_SetConstantColor`/`sgl_DrawBitmapRect`/`sgl_SetRenderSource` in
+> `ddraw_Dll.dll`) run over the **full** hover→leave→fade window
+> (`mainmenu_hover_leave_wp128.jsonl`, frames 59–105; `until_frame=130`) logged
+> **zero** per-frame `SetConstantColor`/`DrawBitmapRect` calls — every event was
+> at frame 0 (init). 169 EXE thunks + all 3 DLL exports attached. So retail's
+> whole per-frame menu render (BG, cursor, gold, fade) runs through
+> `ddraw_Dll.dll`'s **internal C2DAnimation path**, which resolves its draw
+> entry once and never re-enters the named SGL exports. The fade curve is
+> therefore inside the SGL DLL (an `openmare-sgl` RE task), unobservable from
+> the EXE and irrelevant to our **explicit-draw** drop-in (which drives the
+> public exports directly). `MENU_FADE_OUT_STEP=11` (255/23 ≈ the measured
+> ~23-frame / ~460 ms leave decay) is the faithful *achievable* curve.
+> Full decode of the EXE-side state machine that *kicks* the fade:
+> `main-menu-scene-state.md` §"Inc-4 RE".
 
 ### The 8 items (captured `SetRenderSource`+`DrawBitmapRect`, retail)
 

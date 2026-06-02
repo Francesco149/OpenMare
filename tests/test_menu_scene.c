@@ -49,15 +49,17 @@ struct blit_rec {
     int  n;
     int  item[16];
     int  gold[16];
+    int  alpha[16];
     RECT rect[16];
 };
 static struct blit_rec g_rec;
 
-static void rec_blit(int item, int is_gold, const RECT *r)
+static void rec_blit(int item, int is_gold, int alpha, const RECT *r)
 {
     if (g_rec.n >= 16) return;
     g_rec.item[g_rec.n] = item;
     g_rec.gold[g_rec.n] = is_gold;
+    g_rec.alpha[g_rec.n] = alpha;
     g_rec.rect[g_rec.n] = *r;
     g_rec.n++;
 }
@@ -69,6 +71,13 @@ static int rec_find(int item, int is_gold)
         if (g_rec.item[i] == item && g_rec.gold[i] == is_gold)
             return i;
     return -1;
+}
+
+/* recorded alpha for (item, is_gold), or -1 if not blitted this frame. */
+static int rec_alpha(int item, int is_gold)
+{
+    int i = rec_find(item, is_gold);
+    return i < 0 ? -1 : g_rec.alpha[i];
 }
 
 static int rect_eq(const RECT *r, int l, int t, int ri, int b)
@@ -240,6 +249,54 @@ static void test_render_after_select(void)
            "item 3 gold blits at its label rect {%d,%d,%d,%d}",
            LBL[3].dx, LBL[3].dy, LBL[3].dx + LBL[3].w, LBL[3].dy + LBL[3].h);
 
+    /* Inc-4: a freshly-selected item snaps to full gold (instant-on). */
+    EXPECT(rec_alpha(3, 1) == 255, "selected gold blits at full alpha (got %d)",
+           rec_alpha(3, 1));
+    EXPECT(menu_scene_gold_alpha(3) == 255, "selected item gold_alpha == 255");
+
+    menu_scene_set_blit(NULL);
+}
+
+/* ── Inc-4: the autonomous leave fade ── */
+
+static void test_fade_out(void)
+{
+    menu_scene_init();
+    menu_scene_set_blit(rec_blit);
+
+    /* hover item 2 → full gold. */
+    menu_scene_set_selected(2);
+    memset(&g_rec, 0, sizeof g_rec);
+    menu_scene_render();
+    EXPECT(rec_alpha(2, 1) == 255, "hovered item 2 at full gold (got %d)",
+           rec_alpha(2, 1));
+
+    /* leave (nothing hovered) → gold ramps down by MENU_FADE_OUT_STEP/frame,
+     * but the layer keeps blitting (sticky force-render, quirk #28). */
+    menu_scene_set_selected(-1);
+    int prev = 255;
+    int reached_zero_at = -1;
+    for (int f = 0; f < 40; f++) {
+        memset(&g_rec, 0, sizeof g_rec);
+        menu_scene_render();
+        int a = rec_alpha(2, 1);
+        EXPECT(a >= 0, "fading gold layer still walked at frame %d (got %d)", f, a);
+        EXPECT(a <= prev, "gold alpha is monotonically non-increasing "
+               "(frame %d: %d after %d)", f, a, prev);
+        if (a == 0 && reached_zero_at < 0) reached_zero_at = f;
+        prev = a;
+    }
+
+    /* the linear 255/11 ramp lands the fade at 0 in ~23 frames. */
+    EXPECT(reached_zero_at >= 0, "gold fully faded out within 40 frames");
+    EXPECT(reached_zero_at >= 20 && reached_zero_at <= 24,
+           "fade-out completes in ~23 frames (got %d)", reached_zero_at);
+    EXPECT(menu_scene_gold_alpha(2) == 0, "item 2 gold_alpha == 0 after fade");
+
+    /* re-hovering mid/after-fade snaps back to full gold. */
+    menu_scene_set_selected(2);
+    EXPECT(menu_scene_gold_alpha(2) == 255, "re-hover snaps gold back to 255");
+
     menu_scene_set_blit(NULL);
 }
 
@@ -252,6 +309,7 @@ int main(void)
     test_noop_reselect();
     test_render_resting();
     test_render_after_select();
+    test_fade_out();
 
     if (failures) {
         fprintf(stderr, "menu_scene: %d/%d checks FAILED\n", failures, total);

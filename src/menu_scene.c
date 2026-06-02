@@ -39,9 +39,10 @@ static const label_rect_t LABEL[MENU_SCENE_ITEMS] = {
 
 /* One menu item = two base-CView layers + the +0x204 state byte. */
 typedef struct {
-    view_t        normal;   /* layer A (item+0x1c14) — normal text */
-    view_t        gold;     /* layer B (item+0x2354) — gold highlight */
-    unsigned char flags;    /* item+0x204: MENU_SEL_* bits */
+    view_t        normal;     /* layer A (item+0x1c14) — normal text */
+    view_t        gold;       /* layer B (item+0x2354) — gold highlight */
+    unsigned char flags;      /* item+0x204: MENU_SEL_* bits */
+    int           gold_alpha; /* Inc-4 fade level (0..255); 255 = full gold */
 } menu_item_t;
 
 static menu_item_t        g_items[MENU_SCENE_ITEMS];
@@ -74,8 +75,10 @@ static void scene_raster(view_t *self, const int32_t pos[3], const RECT *rect)
     if (g_blit == NULL || self == &g_root)
         return;
     for (int i = 0; i < MENU_SCENE_ITEMS; i++) {
-        if (self == &g_items[i].normal) { g_blit(i, 0, rect); return; }
-        if (self == &g_items[i].gold)   { g_blit(i, 1, rect); return; }
+        /* normal layer is always opaque (alpha 255); gold layer carries the
+         * fade level so the SGL blit modulates it via SetConstantColor. */
+        if (self == &g_items[i].normal) { g_blit(i, 0, 255, rect); return; }
+        if (self == &g_items[i].gold)   { g_blit(i, 1, g_items[i].gold_alpha, rect); return; }
     }
 }
 
@@ -136,13 +139,18 @@ void menu_scene_set_selected(int n)
         a->vtable->set_visible(a, 0);          /* hide normal  (A push 0) */
         b->vtable->set_visible(b, 1);          /* show gold    (B push 1) */
         g_items[n].flags |= MENU_SEL_SELECTED; /* sel[new] |= 0x80 */
+        g_items[n].gold_alpha = 255;           /* Inc-4: instant-on (retail) */
     }
-    /* Old item: restore normal, hide gold. */
+    /* Old item: restore normal, kick the gold fade-out. set_visible(gold,0)
+     * clears its visible flag but raises the sticky force-render latch
+     * (quirk #28), so the walk keeps blitting it while menu_scene_render()
+     * ramps gold_alpha down — the autonomous leave fade, no further input. */
     if (o >= 0) {
         view_t *a = &g_items[o].normal, *b = &g_items[o].gold;
         b->vtable->set_visible(b, 0);          /* hide gold    (B push 0) */
         a->vtable->set_visible(a, 1);          /* show normal  (A push 1) */
         g_items[o].flags &= (unsigned char)~MENU_SEL_SELECTED; /* &= 0x7f */
+        /* gold_alpha[o] left at its current level → fades over the next frames */
     }
 
     g_selected = n;
@@ -172,10 +180,32 @@ void menu_scene_set_blit(menu_scene_blit_fn fn)
     g_blit = fn;
 }
 
+int menu_scene_gold_alpha(int i)
+{
+    if (i < 0 || i >= MENU_SCENE_ITEMS)
+        return 0;
+    return g_items[i].gold_alpha;
+}
+
 void menu_scene_render(void)
 {
     if (!g_inited)
         menu_scene_init();
+
+    /* Inc-4: step the gold fade before the walk. The selected item holds full
+     * gold; every other item with residual gold ramps down by the linear step
+     * (the autonomous ~23-frame leave decay). At 0 the layer is still walked
+     * (force-render latch, quirk #28) but the blit skips it (alpha<=0). */
+    for (int i = 0; i < MENU_SCENE_ITEMS; i++) {
+        if (i == g_selected) {
+            g_items[i].gold_alpha = 255;
+        } else if (g_items[i].gold_alpha > 0) {
+            g_items[i].gold_alpha -= MENU_FADE_OUT_STEP;
+            if (g_items[i].gold_alpha < 0)
+                g_items[i].gold_alpha = 0;
+        }
+    }
+
     /* (re)assert our raster sink in case another walker swapped it. */
     view_set_raster_sink(scene_raster);
     view_render_children(&g_root);
