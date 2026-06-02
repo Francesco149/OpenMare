@@ -394,6 +394,34 @@ Two helpers worth naming (both static-verified this session):
   / ±1 against the same visible-tile bounds, recomputes the render origin, and
   pushes via `FUN_004b9650`. The runtime counterpart to `worldcam_clamp_scroll`.
 
+**LIVE GROUND TRUTH (Frida dump at INGAME, retail, 2026-06-03).** The six
+"can't-derive-offline" fields, read off `DAT_006e51ac` the frame INGAME is
+entered (new_game → 0.town/Lübeck; agent `dumpScrollmapGeom`, fires auto on
+INGAME). Retail runs at **1280×1024**:
+
+| field | offset | value | meaning |
+|-------|--------|------:|---------|
+| vp_x / vp_y | +0x14 / +0x18 | **0 / 42** | map viewport origin (px): below a 42px top bar |
+| vp_w / vp_h | +0x2c / +0x30 | **996 / 982** | map viewport extent (px): right 284px is the UI panel (996+284=1280; 42+982=1024) |
+| tile_w / tile_h | +0x510 / +0x514 | **34 / 21** | tile geometry — *confirms* iso.ini; NOT resolution-scaled |
+| half_w / half_h | +0x4d0 / +0x4d4 | **17 / 11** | half-tile — confirms iso.ini DownVector |
+| scroll_row / scroll_col | +0xc640 / +0xc644 | **48 / 59** | top-left visible cell (row, col) |
+| origin_x / origin_y | +0xc650 / +0xc654 | **2023 / 538** | render pixel origin (used by the cursor/overlay blit) |
+| grid_w / grid_h | +0xc314 / +0xc318 | **128 / 226** | = 0.town dims |
+
+So the in-game framing at 1280×1024 is: **map = the rect (0,42)–(996,1024); UI =
+the 42px top bar + the right 284px panel.** Back-solving the scroll
+(`scroll = centre − visible/2`, `visible_x = ceil((half_w+vp_w)/tile_w) = 30`)
+gives **centre row 67, col 59+15=74** — i.e. the `.town` trailer `field_a=67` is
+the **ROW**, `field_b=74` the **COL** (resolves the long-open field→axis
+question; matches the c640=row/c644=col byte-fix). Tile geometry is
+resolution-independent (34×21); only vp_w/vp_h (hence visible-tile count + scroll)
+scale with the window. To match retail the port must render at 1280×1024 with
+this viewport rect + scroll, or recompute vp_w/vp_h for its own client rect.
+
+> 📍 Dump: `tools/frida/openmare-agent.js dumpScrollmapGeom` (auto at INGAME);
+> run `runs/geom-dump/`. The earlier "read these six fields live" TODO is DONE.
+
 **`FUN_00587530`** (1381 B) is the scrollmap reset/init: it tears down
 (`FUN_0058b490`), frees `+0x4fc`, and zeroes the viewport fields
 (`+0x4d0/+0x4d4/+0x510/+0x514 = 0`) plus the grid dims (`+0xc314/+0xc318 =

@@ -159,6 +159,7 @@ const ADDR = {
     // (tools/analyze/memdiff_state.py) across menu/single-player/in-game.
     // The anchor sources (see anchorTick + findings/main-menu.md).
     var_game_mode:        0x006c3b18,  // u32 — 1 = in menus, 10 = in-game
+    var_scrollmap_ptr:    0x006e51ac,  // u32 — the live CLightningView scrollmap object (DAT_006e51ac)
     var_subscreen_ptr:    0x006c7b20,  // u32 — current sub-screen object (0 on main menu)
     var_world_alloc:      0x006cba64,  // u32 — non-null once the game world is built (in-game)
     var_menu_hititem:     0x006cc6c0,  // u32 — clicked menu-item index (255 = none; colormap palette idx)
@@ -466,7 +467,43 @@ function anchorTick(frame) {
         if (g_anchor_enabled) {
             send({kind: 'anchor', anchor: state, frame: frame, t_ms: nowMs()});
         }
+        if (state === 'INGAME') dumpScrollmapGeom(frame);
         armCaptureAtAnchor(state, frame);
+    }
+}
+
+// On first INGAME entry, dump the live CLightningView scrollmap geometry off
+// DAT_006e51ac — the ground-truth framing the port must match (the one piece
+// the port can't derive offline: findings/save-load.md "bring-up map"). Reads
+// the viewport rect (+0x14/0x18 origin, +0x2c/0x30 extent), tile geometry
+// (+0x510/0x514 tile, +0x4d0/0x4d4 half), scroll cell (+0xc640 row/+0xc644
+// col), render origin (+0xc650/0xc654), grid dims (+0xc314/0xc318) and the
+// tile-sprite table (+0x98). Emits {kind:'scrollmap_geom'} + a log line.
+let g_scrollmap_geom_done = false;
+function dumpScrollmapGeom(frame) {
+    if (g_scrollmap_geom_done) return;
+    try {
+        const obj = rva(ADDR.var_scrollmap_ptr).readU32();
+        if (!obj) return;                 // not built yet — retry next entry
+        g_scrollmap_geom_done = true;
+        const base = ptr(obj);
+        const i32 = (off) => base.add(off).readS32();
+        const u32 = (off) => base.add(off).readU32();
+        const g = {
+            obj:        '0x' + obj.toString(16),
+            vp_x:       i32(0x14),  vp_y:    i32(0x18),
+            vp_w:       i32(0x2c),  vp_h:    i32(0x30),
+            tile_w:     i32(0x510), tile_h:  i32(0x514),
+            half_w:     i32(0x4d0), half_h:  i32(0x4d4),
+            scroll_row: i32(0xc640), scroll_col: i32(0xc644),
+            origin_x:   i32(0xc650), origin_y: i32(0xc654),
+            grid_w:     i32(0xc314), grid_h:  i32(0xc318),
+            tile_table: '0x' + u32(0x98).toString(16),
+        };
+        send({kind: 'scrollmap_geom', frame: frame, t_ms: nowMs(), geom: g});
+        log('SCROLLMAP_GEOM ' + JSON.stringify(g));
+    } catch (e) {
+        log('SCROLLMAP_GEOM read fault: ' + e);
     }
 }
 
