@@ -7,15 +7,15 @@
   "engine_proper_functions": 4164,
   "library_tail_functions": 5018,
   "tested": 27,
-  "ported": 25,
-  "unported": 9130,
+  "ported": 26,
+  "unported": 9129,
   "orphan_refs_not_in_function_table": 39,
-  "touched": 52,
+  "touched": 53,
   "pct_touched": 1.2,
   "pct_tested": 0.6,
-  "engine_proper_touched": 48,
+  "engine_proper_touched": 49,
   "bytes_total": 1767587,
-  "bytes_touched": 18432,
+  "bytes_touched": 18504,
   "pct_bytes_touched": 1.0
  },
  "orphan_refs": [
@@ -4070,7 +4070,8 @@
    "status": "tested",
    "src": [
     "src/navmap.c",
-    "src/navmap.h"
+    "src/navmap.h",
+    "src/worldload.h"
    ]
   },
   {
@@ -10519,8 +10520,10 @@
    "name": "FUN_004be060",
    "size": 72,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "ported",
+   "src": [
+    "src/worldload.h"
+   ]
   },
   {
    "va": "0x4be0b0",
@@ -14819,7 +14822,8 @@
    "status": "tested",
    "src": [
     "src/tow.c",
-    "src/tow.h"
+    "src/tow.h",
+    "src/worldload.h"
    ]
   },
   {
@@ -27198,10 +27202,12 @@
    "status": "tested",
    "src": [
     "src/arc.h",
+    "src/main.c",
     "src/townrec.c",
     "src/townrec.h",
     "src/world.c",
-    "src/world.h"
+    "src/world.h",
+    "src/worldload.h"
    ]
   },
   {

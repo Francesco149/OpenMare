@@ -123,7 +123,6 @@ ported code, see `ROADMAP.md`.
 |----|-----:|---------------:|--------------:|:----:|
 | 0x4b7850 | 8 | 2 | 0 | ✓ |
 | 0x4bae80 | 53 | 2 | 0 | ✓ |
-| 0x4be060 | 72 | 2 | 1 |  |
 | 0x4b2210 | 10 | 1 | 0 | ✓ |
 | 0x4bb7a0 | 14 | 1 | 0 | ✓ |
 | 0x4b70c0 | 16 | 1 | 0 | ✓ |
@@ -137,6 +136,7 @@ ported code, see `ROADMAP.md`.
 | 0x4b1650 | 208 | 1 | 0 | ✓ |
 | 0x4bf110 | 218 | 1 | 4 |  |
 | 0x4b8940 | 247 | 1 | 1 |  |
+| 0x4be1e0 | 1184 | 1 | 5 |  |
 
 ### window/input init + vec/matrix math + sim economy + mem/list utils (5)
 

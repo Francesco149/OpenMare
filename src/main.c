@@ -47,6 +47,7 @@
 #include "menu_scene.h"
 #include "call_trace.h"
 #include "anchor_trace.h"
+#include "worldload.h"
 
 /* Class name is generated at runtime in register_window_class() to
  * mirror MFC's AfxRegisterWndClass output ("Afx:<hInst>:<style>:<cursor>
@@ -110,6 +111,9 @@ static int       g_sgl_ready;       /* 1 after sgl_load + sgl_InitHardware succe
 static void     *g_render_target;   /* port of DAT_006dcd20[0] — sgl_GetRectClipper handle */
 static int       g_sgl_archive;     /* port of DAT_006dccc8 — arc_CreateContainerEx handle, 0 if unset */
 static int       g_skip_arc;        /* --no-arc: don't try to load + register the sgl2d archive */
+static int       g_load_town = -1;  /* --load-town N: dev trigger for the M2 live world-load (-1 = off) */
+static world_t   g_world;           /* the loaded town world (kept for the eventual scrollmap render) */
+static int       g_world_loaded;    /* 1 once g_world owns a world (needs world_free at shutdown) */
 static int       g_skip_mfc42;      /* --no-mfc42: skip the LoadLibraryA("mfc42.dll") presence-signal */
 static glcfg_t   g_glcfg;           /* gl.cfg + game.ini parsed values */
 
@@ -378,6 +382,26 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
          * menu_draw; the gold fade lives in the scene model (Inc-4). */
         menu_scene_init();
         menu_scene_set_blit(menu_gold_blit);
+
+        /* --load-town N — dev trigger for the M2 live world-load path. The
+         * drop-in doesn't yet walk the menu→new-game flow that reaches the
+         * loader naturally, so this exercises the now-ported read+decode
+         * chain (FUN_0058eb30 data path + navmap + .tow square) against the
+         * real CPR container, the precursor to the scrollmap render. The
+         * world is kept in g_world for that render; navmap/.tow are probed
+         * and freed. See src/worldload.c + docs/findings/save-load.md. */
+        if (g_sgl_archive && g_load_town >= 0) {
+            log_line("--load-town %d: exercising the M2 live world-load path",
+                     g_load_town);
+            g_world_loaded = worldload_town(&g_world, g_sgl_archive,
+                                            (unsigned)g_load_town, log_line);
+            navmap_t nm;
+            if (worldload_navmap(&nm, g_sgl_archive, log_line))
+                navmap_free(&nm);
+            tow_square_t sq;
+            if (worldload_tow(&sq, g_sgl_archive, (unsigned)g_load_town, log_line))
+                tow_square_free(&sq);
+        }
     }
 
     /* Open the --anchor-trace JSONL sink (stderr echo happens regardless). */
@@ -647,6 +671,10 @@ static int sgl_load_archives(void)
  * SGL bring-up never succeeded. */
 static void sgl_shutdown(void)
 {
+    if (g_world_loaded) {     /* --load-town: release the held town world */
+        world_free(&g_world);
+        g_world_loaded = 0;
+    }
     menu_shutdown();          /* free the CPU colormap (atlas is renderer-owned) */
     cpr_unload();
     if (g_sgl_ready && sgl_FreeFont) {
@@ -1473,6 +1501,9 @@ static void parse_cmdline(LPSTR lpCmdLine)
             "  --no-cd           Skip auto-cd to OPENMARE_GAME_DIR.\n"
             "  --allow-multi     Skip the single-instance mutex check.\n"
             "  --frames N        Exit after N frames (default: run forever).\n"
+            "  --load-town N     Dev: read+decode town N (.town/.spawn/.nodes\n"
+            "                    + navdata + stadtplatz.tow) through the live\n"
+            "                    CPR container and log the result (M2 path).\n"
             "  --grab-frame N    sgl_GrabScreen at frame N (default: 30, 0 = off).\n"
             "  --grab-range LO,HI  Grab every frame in [LO,HI] →\n"
             "                    grabs/seq_<frame>.bmp (animation capture).\n"
@@ -1513,6 +1544,9 @@ static void parse_cmdline(LPSTR lpCmdLine)
 
     const char *p = strstr(lpCmdLine, "--frames ");
     if (p) g_max_frames = (unsigned)strtoul(p + 9, NULL, 10);
+
+    p = strstr(lpCmdLine, "--load-town ");
+    if (p) g_load_town = (int)strtol(p + 12, NULL, 10);
 
     p = strstr(lpCmdLine, "--grab-frame ");
     if (p) g_grab_frame = (unsigned)strtoul(p + 13, NULL, 10);

@@ -177,12 +177,18 @@ real wins; everything else in the leaf list is a 1-caller helper.
 - **Globals:** `DAT_006de4a0` (packed game time — quirk #16), `DAT_006de4b0`
   (town count), `DAT_006de508` (towns array, stride `0x9f8`), `DAT_006dd7a4`
   (town detail, stride `0x180`).
-- **Next:** the **`FUN_0058eb30` Windows integration** — wire the now-ported
-  world-load *core* to a live world object: `arc_read_member` ×3 +
-  `world_member_path`, then the deferred engine-state tail (town-index remap
-  `DAT_006de4e0`, scroll-origin math `FUN_00590ae0`, map-extent fields
-  `+0xc31c/+0xc320`, the `+0xc324` handle churn). Then **scrollmap render** of
-  the decoded grid (the visible M2 payoff). Already ported 2026-06-02: the
+- **Integration data half — DONE (2026-06-02 pm20).** `src/worldload.{c,h}` +
+  the `--load-town N` dev flag feed the ported decoders **live** through the
+  CPR container (`arc_read_member`): town 0 reads+decodes to 128×226 / spawn
+  [17,15,1,10,18] / nodes [24,3,3,1,29] / navmap 640×472 N=350 / .tow 128×226 —
+  all matching the host-test ground truth. Confirmed `archiver.dll` normalizes
+  member-name separator + case (forward-slash names resolve the backslash-
+  stored index). The `world_t` is kept in `main.c`'s `g_world` for the render.
+- **Next:** the deferred engine-state tail + the **scrollmap render** of the
+  decoded grid (the visible M2 payoff, **= the human visual checkpoint**): the
+  town-index remap `DAT_006de4e0`, scroll-origin math `FUN_00590ae0`, map-extent
+  fields `+0xc31c/+0xc320`, the `+0xc324` handle churn — then the tile blit,
+  diffed against retail's first in-game frame. Already ported 2026-06-02: the
   **CArcFile read plumbing** (`src/arc.c` — `arc_file`/`arc_read_member`, 7
   Archiver.dll exports), the **world-load core** (`src/world.c` —
   `world_load_town`: parsers + id-table scatter + id-4 flag array + overlay

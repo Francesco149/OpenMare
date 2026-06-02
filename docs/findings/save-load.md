@@ -61,6 +61,26 @@ port + a clean PE build of both targets. The **path build** (`"%s/%u.%s"`,
 forward slash — see `.town`/`.spawn` sections) stays with its caller, so it
 lands with the `FUN_0058eb30` orchestrator port, not here.
 
+**Live integration — DONE (2026-06-02 pm20).** `src/worldload.{c,h}` +
+`main.c`'s `--load-town N` flag feed all the ported decoders live through
+`g_sgl_archive`, proving the read+decode chain against the real CPRs (town 0:
+128×226 / spawn [17,15,1,10,18] / nodes [24,3,3,1,29] / navmap 640×472 N=350 /
+.tow 128×226 — identical to the fixture ground truth). Still TODO: the
+engine-state tail (`DAT_006de4e0` remap, scroll/camera) and the scrollmap
+render.
+
+**Member-name normalization (confirmed live, pm20).** The names below are
+written as the trace *rendered* them (`iso\towns/N.town`, `NavData\…`), but the
+CPR index actually stores them **all-backslash, lowercase dir**
+(`iso\towns\0.town`, `navdata\nav_matrix.dat` — verify with `cpr.py list`).
+Retail's loader formats the **forward-slash, dir-as-coded-case** form
+(`%s/%u.%s` @ 0x6c4d04 → `iso/towns/0.town`) and reads them fine, and the live
+`--load-town 0` run resolved those forward-slash names directly (the backslash
+fallback in `worldload.c`'s `read_member` never fired). So `arc_CreateFile`
+(Archiver.dll) normalizes **both** `/`↔`\` and case — a useful invariant for
+every future member read: build names the natural (forward-slash) way and the
+archive layer finds them.
+
 ## World-load file set (frames 336–337, immediately before `INGAME`)
 
 Grouped by deserializer (immediate caller of `FUN_00402760`, **static-verified**):

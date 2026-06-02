@@ -14,9 +14,9 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **4164** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 5018
 - non-thunk engine functions total: 9182 (of 9217 incl. thunks)
-- touched: **52** (1.2% of engine-proper) — tested 27, ported 25
-- code bytes touched: **1.0%** (18,432 / 1,767,587 B of engine-proper)
-- unported: **9130**
+- touched: **53** (1.2% of engine-proper) — tested 27, ported 26
+- code bytes touched: **1.0%** (18,504 / 1,767,587 B of engine-proper)
+- unported: **9129**
 - orphan refs in src/ not in this table: 39 (30 are SGL-DLL `0x05*`, 9 other)
 
 ## tested (27) — ported + host unit suite
@@ -24,7 +24,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | VA | name | size | src |
 |----|------|-----:|-----|
 | 0x43d030 | FUN_0043d030 | 4029 | menu_scene.c, menu_scene.h |
-| 0x444d30 | FUN_00444d30 | 734 | navmap.c, navmap.h |
+| 0x444d30 | FUN_00444d30 | 734 | navmap.c, navmap.h, worldload.h |
 | 0x4ad680 | FUN_004ad680 | 522 | view.h |
 | 0x4b1980 | FUN_004b1980 | 245 | view.c, view.h |
 | 0x4b1b10 | FUN_004b1b10 | 56 | view.c, view.h |
@@ -43,15 +43,15 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4bdae0 | FUN_004bdae0 | 21 | view.c, view.h |
 | 0x4caad0 | FUN_004caad0 | 126 | menu_scene.h |
 | 0x4f9770 | FUN_004f9770 | 437 | tow.c, tow.h |
-| 0x4f9b40 | FUN_004f9b40 | 307 | tow.c, tow.h |
+| 0x4f9b40 | FUN_004f9b40 | 307 | tow.c, tow.h, worldload.h |
 | 0x51e8d0 | FUN_0051e8d0 | 199 | tow.h |
 | 0x58e8c0 | FUN_0058e8c0 | 611 | arc.h, town.c, town.h (+2) |
-| 0x58eb30 | FUN_0058eb30 | 1196 | arc.h, townrec.c, townrec.h (+2) |
+| 0x58eb30 | FUN_0058eb30 | 1196 | arc.h, main.c, townrec.c (+4) |
 | 0x63bd1a | FUN_0063bd1a | 164 | glcfg.c |
 | 0x64f49c | FUN_0064f49c | 116 | glcfg.c |
 | 0x6592c2 | FUN_006592c2 | 29 | view.c |
 
-## ported (25) — reimplemented, no host test yet
+## ported (26) — reimplemented, no host test yet
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -77,6 +77,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4bca00 | FUN_004bca00 | 46 | main.c, sgl.h |
 | 0x4bccc0 | FUN_004bccc0 | 537 | main.c |
 | 0x4bd180 | FUN_004bd180 | 116 | main.c |
+| 0x4be060 | FUN_004be060 | 72 | worldload.h |
 | 0x4c0a20 | FUN_004c0a20 | 245 | main.c |
 | 0x4c1230 | FUN_004c1230 | 846 | main.c |
 | 0x64be10 | FUN_0064be10 | 24 | main.c |

@@ -7,6 +7,91 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-02 (pm20) — M2 world-load runs LIVE end-to-end (`--load-town N`)
+
+Took the pm19 autonomous next-pick #1: the `FUN_0058eb30` Windows integration
+— but only its **data half**, which is fully autonomous (numeric ground truth,
+no visual session). The pure M2 decoders (town/spawn/nodes/world-core/navmap/
+tow) were all host-tested against fixtures over the last four sessions; this
+session feeds them **live, through the real CPR container**, proving the whole
+M2 read+decode chain runs against the shipped archive.
+
+### What it is
+
+`src/worldload.{c,h}` — the live read+decode glue. Three entries
+(`worldload_town` / `worldload_navmap` / `worldload_tow`) read members *by
+name* out of the mounted `sgl2d` container via `arc_read_member` (src/arc.c)
+and drive the ported decoders, logging a summary per member. A new
+`--load-town N` dev flag in `main.c` fires them after the archive + asset
+bring-up. The drop-in doesn't yet walk the menu→new-game flow that reaches the
+loader naturally, so this is the dev trigger that exercises the chain now; the
+loaded `world_t` is kept in `g_world` for the eventual scrollmap render.
+
+This is **the data half** of FUN_0058eb30's integration. Deliberately still
+TODO (the engine-state tail + the visible payoff): the `DAT_006de4e0`
+town-index remap, the scroll-origin / camera math, the `+0xc324` handle churn,
+and the **scrollmap render** of the decoded grid (the M2 visual checkpoint).
+
+### Live result — every number matches the fixture ground truth
+
+`tools/run-openmare.sh --load-town 0 --frames 5` (hidden window), against
+`/mnt/c/GOG Games/Patrician 3` — read through container `48518704`:
+
+- `iso/towns/0.town` 231 450 B → **grid 128×226**, overlay allocated.
+- `iso/towns/0.spawn` 528 B → ids 0..4 pair counts **[17,15,1,10,18]**.
+- `iso/towns/0.nodes` 2704 B → ids 0..4 node counts **[24,3,3,1,29]**, id-4
+  `+flags` (the 29-byte all-active array).
+- `navdata/nav_matrix.dat` 302 084 B + `nav_vec.dat` 1404 B +
+  `matrix_int.dat` 735 000 B → navmap **640×472, 350 nav-points**.
+- `iso/towns/stadtplatz00.tow` 29 028 B → square **128×226**, consumed all
+  29 028 B.
+
+All identical to the host-test ground truth — the live read+decode is correct
+end-to-end, no visual confirmation needed for this half.
+
+### Finding — archiver.dll normalizes separators *and* case
+
+The CPR index stores member names **all-backslash, lowercase dir**
+(`iso\towns\0.town`, `navdata\nav_matrix.dat` — confirmed via `cpr.py list`),
+yet retail's loader formats the **forward-slash** form (`%s/%u.%s` @ 0x6c4d04
+→ `iso/towns/0.town`) and reads them fine. The live run confirms why: passing
+the forward-slash, mixed-case names resolved directly — **the backslash
+fallback in `read_member` never fired**. So `arc_CreateFile` (Archiver.dll)
+normalizes both `/`↔`\` and case. The pm17/18 trace docs that wrote
+`iso\towns/N.town` / `NavData\…` were rendering the conceptual path; the
+loader's actual argument is the all-forward, dir-as-stored-case form. Noted in
+`save-load.md`.
+
+### Landed
+
+- `src/worldload.{c,h}` — live integration layer (in the wildcard PE build;
+  not host-compiled — it's Win32 glue, validated by the live run like
+  winhook/sgl, not the unit suite). `read_member` tries the retail
+  forward-slash name, falls back to backslash, logs which hit.
+- `src/main.c` — `--load-town N` flag + `g_world`/`g_world_loaded` (freed in
+  `sgl_shutdown`); the trigger fires inside the `g_sgl_archive` block; `--help`
+  updated.
+- Both PE targets build clean; full host suite green (unchanged — no new host
+  tests by design).
+- Docs: `save-load.md` (live-integration status + the normalization finding),
+  `ROADMAP.md` M2, this entry.
+
+### Next session — likely picks
+
+1. **Scrollmap render of `g_world` — the visible M2 payoff** (pm17–19's
+   deferred item 3, now unblocked: the data is live in `g_world`). Draw the
+   128×226 terrain grid through the SGL renderer and **diff against retail's
+   first in-game frame** — *this is the human visual checkpoint.* Needs the
+   scroll-origin / camera tail of FUN_0058eb30 (`FUN_00590ae0` set-scroll, the
+   viewport-ratio floats, map-extent fields) to place the camera, then the
+   tile blit. Pair with `--capture-at-anchor INGAME` on the retail side.
+2. **The engine-state tail of FUN_0058eb30** (autonomous slice of #1): the
+   `DAT_006de4e0` town-index remap + map-extent fields `+0xc31c/+0xc320` —
+   pure-ish, can land + log before the render.
+3. *(off the M2 front)* the M3 sim-data record families now that their shared
+   parser is ported (`FUN_005138b0`/`513a40` + the 0x6c sub-object
+   `FUN_004f95c0`); only worth it once a running world can exercise them.
+
 ## 2026-06-02 (pm19) — `.tow` town-square reader PORTED (`FUN_004f9770`) + host-tested
 
 Took the pm18 autonomous next-pick #2: the `.tow` town-square layout reader,
