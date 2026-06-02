@@ -1139,3 +1139,36 @@ not `20`) and that one-tile overscan is load-bearing for the clamp range.
 > 📍 `0x58eb30` (loader, success branch), `0x590ae0` (`FUN_00590ae0`, the
 > scroll setter — same math duplicated). Our port `src/worldcam.c`
 > (`worldcam_visible_tiles`). See the camera-tail section in `save-load.md`.
+
+## 41. The terrain renderer hides next to a look-alike overlay, and a building's "height" is one byte in the tile cell
+
+Two scrollmap-class methods sit one after another and look almost identical at a
+glance — same iso double-loop skeleton, same `+0x4d0/4d4/510/514` viewport
+arithmetic — but do completely different things, and it is easy to port the
+wrong one:
+
+- `FUN_00590e20` (264 B) walks a **byte** grid at `this+0x51c` and blits **one
+  fixed source rect** wherever a cell is non-zero — the UI **build/selection
+  highlight** overlay. No texture lookup.
+- `FUN_00590f30` (1208 B, immediately after) walks the **4-byte-cell** terrain
+  grid at `this+0xc308` and indexes a **per-tile sprite table** at `this+0x98`
+  (`sprite[tile_id]->vtable[0x18](canvas, x, y, sub_id)`) — the **actual
+  terrain + object render**.
+
+The terrain cell is 4 bytes `{u16 tile_id, u8 sub_id, u8 tall_count}`, and the
+charming bit is `tall_count` (`cell+3`): instead of a separate "objects" list,
+a multi-row building/ship is encoded as a *count on its root cell* of how many
+cells **north** (one grid-row back per step) belong to it. The renderer's second
+pass, on hitting `tall_count != 0`, climbs that many rows and drops each tall
+sprite into a per-frame **insertion-sorted scratch list** keyed by screen-y
+(`this+0x4e0` records, grown by `+0x14`), then flushes it in painter's order so
+overlapping façades composite correctly. So terrain depth-sorting is driven
+entirely off a single byte packed into the ground grid — no scene graph.
+
+`sub_id == 0xff` is the empty-cell sentinel (skip); otherwise it is the sprite's
+animation-frame / iso-orientation selector and the per-subid sprite height comes
+from `sprite->vtable[0x54]()` at `+6 + sub_id*8`.
+
+> 📍 `0x590e20` (overlay) vs `0x590f30` (terrain), both vtable-dispatched off
+> the live screen `DAT_006e51ac`. Cell format confirms the inferred town.c
+> semantics. See the "terrain renderer" subsection in `save-load.md`.

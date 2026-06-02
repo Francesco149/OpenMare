@@ -41,20 +41,34 @@
  * recovered from FUN_0058eb30 + FUN_00590ae0 + the tile-draw loop
  * FUN_00590e20 @ 0x590e20):
  *
- *   this+0x2c   vp_w     viewport visible width  (px)   [0x590e20 right edge]
- *   this+0x30   vp_h     viewport visible height (px)   [0x590e20 bottom edge]
- *   this+0x510  tile_w   iso tile width  (px)           [0x590e20 x-step]
+ *   this+0x14   vp_x     viewport origin x (screen px, left)  [0x590f30]
+ *   this+0x18   vp_y     viewport origin y (screen px, top)   [0x590f30]
+ *   this+0x2c   vp_w     viewport visible width  (px)   [0x590f30 right edge]
+ *   this+0x30   vp_h     viewport visible height (px)   [0x590f30 bottom edge]
+ *   this+0x510  tile_w   iso tile width  (px)           [0x590f30 x-step]
  *   this+0x514  tile_h   iso tile height (px); row/extent math uses tile_h+1
- *   this+0x4d0  half_w   iso half-tile x shift (px)     [0x590e20 odd-row x]
- *   this+0x4d4  half_h   iso half-tile y step  (px)     [0x590e20 row y-step]
+ *   this+0x4d0  half_w   iso half-tile x shift (px)     [0x590f30 odd-row x]
+ *   this+0x4d4  half_h   iso half-tile y step  (px)     [0x590f30 row y-step]
+ *   this+0x98            tile-sprite table base (sprite[tile_id], NOT ported)
+ *   this+0xc308          layer-0 terrain grid base (= world_t.town layer 0)
  *   this+0xc314 grid_w   town grid width   (= world.width)
  *   this+0xc318 grid_h   town grid height  (= world.height)
  *   this+0xc31c           map pixel extent X   (output: tile_w * grid_w)
  *   this+0xc320           map pixel extent Y   (output: (grid_h>>1)*(tile_h+1))
+ *   this+0xc640/0xc644    scroll cell x / y    (top-left visible cell)
+ *   this+0xc650/0xc654    render pixel origin (computed in FUN_0058a4f0)
  *   this+0xf    (remap fallback selector byte; see worldcam_resolve_index)
  *
- * See docs/findings/save-load.md (M2 camera-tail section) and engine-quirks
- * #39/#40.
+ * The viewport-geometry fields (vp_x/y/w/h, tile/half px) are NOT in the
+ * `worldcam_viewport_t` the host tests use synthetic geometry for — but the
+ * vp_x/vp_y ORIGIN is needed by the *render* (FUN_00590f30), not the camera
+ * math, so it is documented here but not part of `worldcam_t`. The live screen
+ * object is the global `DAT_006e51ac`; the render integration reads these six+
+ * fields off it at the INGAME anchor. The terrain renderer itself is
+ * FUN_00590f30 (NOT the overlay FUN_00590e20).
+ *
+ * See docs/findings/save-load.md (M2 camera-tail + "terrain renderer"
+ * sections) and engine-quirks #39/#40/#41.
  */
 #ifndef OPENMARE_WORLDCAM_H
 #define OPENMARE_WORLDCAM_H

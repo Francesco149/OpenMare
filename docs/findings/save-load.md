@@ -417,6 +417,92 @@ retail; whether the `.town` trailer feeds it at load time is unconfirmed (open
 item for the live session). `worldcam_place` stays correct — it just takes the
 centre as an argument; only the *provenance comment* needed fixing.
 
+### The terrain renderer is `FUN_00590f30`, NOT the overlay `FUN_00590e20` (RE 2026-06-02 pm23)
+
+The pm21/pm22 notes called the visible payoff "the tile blit" and implicitly
+pointed at the small adjacent function `FUN_00590e20`. **That is wrong** — a
+direct read of both functions (the scrollmap-class method cluster lives at
+`0x58c000..0x591fff`) shows two *different* per-frame passes, both vtable-
+dispatched (no direct callers; reached through the live screen's draw vtable):
+
+- **`FUN_00590e20` @ 0x590e20 (264 B) — a single-source OVERLAY pass.** It walks
+  a *byte* grid at **`this+0x51c`** (stride `this+0xc314`) and, for every
+  non-zero cell, blits **one fixed source rect** (`FUN_004bb330(0,0, x,
+  y-tile_h, tile_w, tile_h)` with the render source pre-set from `this+0x558`).
+  No per-cell texture lookup. This is the **selection / build-grid highlight**
+  (a uniform tint over flagged cells), *not* the terrain. `this+0x51c` is a
+  separate grid from the world overlay `this+0xc310` — it is the UI build mask.
+
+- **`FUN_00590f30` @ 0x590f30 (1208 B) — the real TERRAIN + OBJECT renderer.**
+  This is the function the scrollmap render must port. It walks the layer-0
+  terrain grid at **`this+0xc308`** (= `world_t.town` layer 0; 4-byte cells,
+  stride `this+0xc314` *cells*), and per cell indexes a **per-tile-id sprite
+  table at `this+0x98`**: `sprite = *(this+0x98)[tile_id]`, then
+  `sprite->vtable[0x18](canvas=this+0x530, screen_x, screen_y, sub_id)`.
+
+  **Cell format — confirmed/upgraded** (was inferred `{u16 tile, u8 ?, u8
+  flags}` in town.c/world.h):
+  - `+0` `u16 tile_id` → index into the `+0x98` sprite table.
+  - `+2` `u8  sub_id`  → 4th blit arg (animation frame / iso-orientation).
+    **`0xff` = empty cell, skipped** (the `(char)cell[1] != -1` guard).
+  - `+3` `u8  tall_count` → number of cells *north* (one grid row back, i.e.
+    `cell += grid_w` per step) that belong to a **tall structure rooted here**
+    (buildings/ships that occupy >1 iso row). Nonzero `+3` drives the second
+    pass's depth-sort collection.
+
+  Render shape (two iso passes over the same screen-space walk; outer row step
+  `+0x4d4` half_h, inner col step `+0x510` tile_w, odd-row x-shift `+0x4d0`
+  half_w; the viewport box is `[+0x14, +0x14+0x2c) × [+0x18, +0x18+0x30)`):
+  1. **Ground pass** — blit each cell's base tile (`vtable[0x18]`), top rows.
+  2. **Tall pass** — same walk over the lower rows, but for each cell with
+     `+3 != 0` it climbs `tall_count` rows north, and **inserts each tall sprite
+     into a per-frame depth-sorted scratch list** (`this+0x4e0` base,
+     `this+0x4f8` count, `this+0x4dc` capacity; 0x14-byte records `{x, y, _,
+     tile u16, sub_id u8}`, grown by `+0x14` via `FUN_0063a29f`, insertion-
+     sorted by screen-y so painter's order is correct across building overlaps).
+  3. **Flush** — walk the sorted list and `vtable[0x18]`-blit each tall sprite.
+  4. **Cursor/marker** — if `this+0xc328`/`+0xc32c` set, blit the drag-marker at
+     the render origin (`this+0xc650/c654`) via `canvas->vtable[0x14]`.
+
+**Render dependency map (what the port still needs):**
+
+| input | retail offset | status |
+|-------|--------------|--------|
+| layer-0 terrain grid | `this+0xc308` | ✅ have (`world_t.town` layer 0) |
+| grid w / h | `this+0xc314/0xc318` | ✅ have (`world.width/height`) |
+| viewport origin px | `this+0x14/0x18` | ⛳ live-read (was undocumented; see below) |
+| viewport extent px | `this+0x2c/0x30` | ⛳ live-read |
+| tile/half px | `this+0x510/514/4d0/4d4` | ⛳ live-read |
+| scroll cell | `this+0xc640/0xc644` | ⛳ live-read / `worldcam_place` |
+| render origin px | `this+0xc650/0xc654` | computed in `FUN_0058a4f0` |
+| **tile-sprite table** | **`this+0x98`** | ❌ **NOT RE'd — the key open dep** |
+| canvas | `this+0x530` | SGL render target wrapper |
+
+The **`this+0x98` tile-sprite table** is the central unknown: an array of
+sprite/animation objects keyed by tile id, with a rich vtable (`0x14` blit,
+`0x18` blit+subid, `0x50`/`0x54` metadata — `vtable[0x54]` returns a per-subid
+table whose `+6+sub*8` u16 is the sprite's height, used in the tall-pass
+visibility test). It is **not** world data — it is an SGL resource built at
+screen/scenario init from the tile texture set; its loader is unidentified and
+is the **next RE target before the render can draw real terrain**. (Until then a
+placeholder blit keyed by tile id could prove the iso walk + camera land
+correctly against retail's first in-game frame.)
+
+**`DAT_006e51ac` = the global live scrollmap-screen object pointer** (the `this`
+of every `FUN_0058a4f0`/`0059xxxx` method; dereferenced 860× across the engine,
+e.g. `(*DAT_006e51ac)[0x60]()`, `DAT_006e51ac+0xc324` = current town selector,
+`DAT_006e51ac+0xc314` = grid width). This is how both the render integration and
+any live Frida field-dump address the object — **read the six viewport fields
+off `DAT_006e51ac` at the INGAME anchor** (supersedes the pm22 "hook the object"
+hand-wave with a concrete global).
+
+**Viewport ORIGIN correction.** `worldcam.h` documents `this+0x2c/0x30` as the
+viewport width/height but omits the **origin** `this+0x14` (left) / `this+0x18`
+(top) — the screen-px top-left of the map viewport sub-rectangle (inset by the
+in-game UI panels). The render needs both: a tile at grid cell screen-x starts
+at `+0x14 - half_w` and the column clips at `+0x14 + +0x2c`. Added to the field
+table in `worldcam.h`. See engine-quirk #41.
+
 ## Orchestration (static-verified callers)
 
 ```

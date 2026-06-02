@@ -7,6 +7,82 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-02 (pm23) — Found the REAL terrain renderer (`FUN_00590f30`); pm22 "tile blit" was pointed at the wrong function
+
+Continued de-risking the scrollmap render (next-pick #1) with pure static RE —
+no Frida, no visual session needed. The pm22 blueprint mapped the camera + screen
+bring-up but called the visible payoff "the tile blit" without nailing down
+*which* function draws the terrain. Reading the scrollmap-class method cluster
+(`0x58c000..0x591fff`) showed the prior implication — the small adjacent
+`FUN_00590e20` — is **the wrong function**. That changes the render plan
+materially, so it lands now before anyone ports a uniform-tint overlay thinking
+it's the map.
+
+### What was learned (all static-verified, in `findings/save-load.md`)
+
+1. **`FUN_00590e20` (264 B) is a single-source OVERLAY**, not terrain: it walks
+   a *byte* grid at `this+0x51c` and blits one fixed source rect per non-zero
+   cell — the UI build/selection highlight. No per-tile texture lookup.
+2. **`FUN_00590f30` (1208 B, immediately after) is the REAL terrain+object
+   renderer.** It walks the layer-0 grid at `this+0xc308` (= our `world_t.town`
+   layer 0), indexes a **per-tile-id sprite table at `this+0x98`**
+   (`sprite[tile]->vtable[0x18](canvas, x, y, sub_id)`), runs the iso double-
+   pass, and **depth-sorts tall sprites** (buildings) into a per-frame
+   insertion-sorted scratch list before flushing them in painter order.
+3. **Terrain cell format confirmed/upgraded** (was inferred `{u16 tile, u8 ?, u8
+   flags}`): `+0` u16 tile_id, `+2` u8 sub_id (`0xff` = empty cell, skip), `+3`
+   u8 **tall_count** = how many cells north form a tall structure rooted here —
+   the byte that drives the depth-sort pass (quirk #41). No scene graph; the
+   draw order falls out of one byte in the ground grid.
+4. **`DAT_006e51ac` = the global live scrollmap-screen pointer** (deref'd 860×,
+   e.g. `DAT_006e51ac+0xc324` = town selector). Supersedes pm22's "hook the
+   object" hand-wave: the render integration and any live field-dump address the
+   object through this global.
+5. **Viewport ORIGIN `this+0x14/0x18`** (screen-px top-left of the map sub-rect,
+   inset by UI panels) was undocumented — `worldcam.h` had only the extent
+   `+0x2c/0x30`. The render needs both. Added.
+
+### The one open dependency that still blocks a real render
+
+The **`this+0x98` tile-sprite table** — an array of sprite/animation objects
+keyed by tile id (vtable: `0x18` blit+subid, `0x54` per-subid height metadata).
+It is **not** world data; it is an SGL resource built at screen/scenario init
+from the tile texture set, and its **loader is unidentified**. That is the next
+RE target before the port can draw faithful terrain. (A placeholder blit keyed
+by tile id could still prove the iso walk + camera placement land 1:1 against
+retail's first in-game frame, ahead of the real sprite set.)
+
+### Landed
+
+- `docs/findings/save-load.md` — new "The terrain renderer is `FUN_00590f30`"
+  subsection: overlay-vs-terrain, cell format, the render dependency table, the
+  `DAT_006e51ac` global, the viewport-origin correction.
+- `docs/findings/engine-quirks.md` #41 — the look-alike overlay/terrain pair +
+  the one-byte `tall_count` depth-sort encoding.
+- `src/worldcam.h` — field-provenance comment expanded (vp origin `+0x14/0x18`,
+  `+0x98` table, `+0xc308` grid, `+0xc640/c650` scroll/render origin; renderer is
+  FUN_00590f30). Comment-only; host suite unaffected.
+- This entry. No code/tests changed.
+
+### Next session — likely picks
+
+1. **RE the `this+0x98` tile-sprite-table loader** — the last offline-derivable
+   blocker for the render. Find where the table is allocated + populated (screen
+   /scenario init; reads the tile texture set, keyed by tile id). Once the
+   tile_id → texture mapping is known, the render can blit real terrain.
+2. **Live viewport-geometry capture off retail** (now concretely targeted): read
+   the six+ fields off `DAT_006e51ac` at the INGAME anchor via the existing
+   Frida harness (`--input-trace traces/new_game.jsonl --capture-at-anchor
+   INGAME`) — `+0x14/0x18/0x2c/0x30/0x510/0x514/0x4d0/0x4d4` + scroll
+   `+0xc640/c644` + render origin `+0xc650/c654`. The one piece the port can't
+   derive offline; read-only, autonomous.
+3. **The render itself (THE human visual checkpoint)** — once #1+#2 are in hand:
+   port `FUN_00590f30`'s iso walk into the drop-in (driven by `worldcam_place`
+   for the camera, the live geometry for the viewport, the `+0x98` table for
+   sprites), and diff against retail's `--capture-at-anchor INGAME`. A
+   placeholder-sprite version can go first to validate the walk before the real
+   tile set is wired.
+
 ## 2026-06-02 (pm22) — Scrollmap-screen bring-up MAPPED; pm21 worldcam Y-formula cross-verified; render teed up for the visual session
 
 No new port this session — the next milestone (the scrollmap render, **= the
