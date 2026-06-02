@@ -963,3 +963,30 @@ overwritten anyway.
 
 > 📍 `0x58e8c0` cell-copy loop; our port `src/town.c` (`town_parse`). Companion
 > to quirk #33.
+
+## 35. `.spawn` and `.nodes` are siblings with mismatched depth — and one bucket gets a free all-on flag array
+
+The town world-load reads two record-list files (`FUN_0058eb30`), and at first
+glance they look like the same format: both are EOF-terminated lists of
+`{i32 id, i32 count, …}` records keyed by a small id. But they are **one nesting
+level apart**. `.spawn` is flat — `count` is a pair count, and `count` `(a,b)`
+pairs follow directly. `.nodes` is nested — `count` is a *node* count, and each
+node then carries *its own* `{i32 pair_count, (a,b)×pair_count}`. The same
+outer header shape hides a different body, which is exactly what tripped the
+first writeup into mapping the two files to the wrong tables (now corrected in
+`save-load.md`). The tell is that the engine stores them in *separate* table
+banks at different offsets (`0xc688`/`0xc69c` vs `0xc658`/`0xc670`) with
+different element sizes — the flat one's buckets point at raw pair arrays, the
+nested one's at arrays of `{count, ptr}` node descriptors.
+
+The charming bit: when walking the `.nodes` bucket whose **id is exactly 4**,
+the engine allocates a parallel `node_count`-byte array (`[ECX+0xc59c]`) and
+sets **every byte to 1** as it goes. It isn't reading those bytes from the file
+— it's a runtime "all nodes active" bitset, hand-initialised on during the
+parse, special-cased to one magic id. No other id and neither file's other
+buckets get one. (Our parser ports only the file walk, so this all-1 array —
+like the third overlay grid — is deferred to the orchestrator port.)
+
+> 📍 `0x58eb30` (the two read blocks at `+0x26d` flat / `+0x354` nested; the
+> `id==4` branch allocs+fills `0xc59c`); our ports `src/townrec.c`
+> (`spawn_parse`/`nodes_parse`). Companion to quirks #33/#34.

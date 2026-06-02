@@ -7,6 +7,78 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-02 (pm15) — `.spawn`/`.nodes` record-list parsers PORTED + a swapped-format doc bug fixed
+
+Took the top pm14 next-pick: port the `.spawn`/`.nodes` readers (`FUN_0058eb30`,
+the direct caller of the just-ported `town_parse`). Landed as two pure parsers
+with a host test driven by **real extracted `0.spawn`/`0.nodes`**, matching the
+pm14 `.town` pattern. While confirming the formats I found — and corrected — a
+**latent contradiction the pm13 writeup left behind**.
+
+### The doc bug: the two files' formats were swapped
+
+pm13's `save-load.md` claimed `.spawn` and `.nodes` shared one flat format and
+mapped `.nodes`→table `0xc69c` / `.spawn`→`0xc670`. That **contradicted the same
+doc's trace annotation** (`+0x26d` reads `.spawn`, `+0x354` reads `.nodes`).
+Settled it empirically: extracted both files and parsed each under both
+candidate formats. Decisive — each parses cleanly to EOF under exactly one and
+overruns under the other:
+
+- **`.spawn`** (528 B) is **flat**: `{i32 id, i32 count, (a,b)×count}*`. 5
+  buckets, ids 0..4, counts 17,15,1,10,18. Tables `0xc688`/`0xc69c`. The `(a,b)`
+  look like spawn `(x,y)` (the y-column is sorted within a bucket).
+- **`.nodes`** (2704 B) is **nested**: `{i32 id, i32 node_count, (i32
+  pair_count, (a,b)×pair_count)×node_count}*`. 5 buckets, node_counts
+  24,3,3,1,29. Tables `0xc658`/`0xc670`. Each node carries its own neighbour
+  list — the town path-graph adjacency.
+
+So the first read block (flat) reads `.spawn`; the second (nested) reads
+`.nodes` — exactly opposite to the old prose. The trace annotation was right all
+along; the format paragraph was backwards. Corrected in `save-load.md` with a
+visible correction note.
+
+### Landed
+
+- `src/townrec.c` / `src/townrec.h` — `spawn_parse` (flat) + `nodes_parse`
+  (nested): the two pure walks over already-read buffers, in file order, tagged
+  by id. Faithful to `FUN_0058eb30`'s inner loops; defensive length checks added
+  (like `town_parse`) so a truncated member fails cleanly instead of reading OOB
+  / allocating on a wild count. The stateful rest of `FUN_0058eb30` (CArcFile
+  read, id-indexed table scatter, the id-4 all-1 flag array, the third overlay
+  grid, scroll-origin math, town-index remap) is left to the orchestrator port.
+- `tests/test_townrec.c` (+ Makefile wiring, fixtures rule extended to the
+  `0.town`/`0.spawn`/`0.nodes` triplet, `.gitignore`): real fixtures (values
+  pinned from the dump) + synthetic edges (empty file, zero-count bucket,
+  zero-node group, zero-pair node, every truncation point). 65 checks; full host
+  suite **376/376** under ASan/UBSan. Ledger 43 touched / 23 tested.
+- Docs: `save-load.md` (corrected + confirmed-format tables + fixture shas),
+  `engine-quirks.md` #35 (depth mismatch + the id-4 all-1 flag array),
+  `ROADMAP.md` M2 card, this entry.
+
+### Engine quirk noted (#35)
+
+`.spawn` and `.nodes` share an outer `{id, count}` header but differ by one
+nesting level (flat vs nested), stored in separate table banks — the trap that
+swapped the pm13 doc. And the `.nodes` bucket with **id exactly 4** gets a free
+`node_count`-byte flag array (`[ECX+0xc59c]`) with every byte hand-set to 1 — a
+runtime "all active" bitset, not file data, special-cased to one magic id.
+
+### Next session — likely picks
+
+1. **`FUN_0058eb30` orchestrator** — now that all three parsers
+   (`town`/`spawn`/`nodes`) exist as tested units, wrap them into the real
+   stateful world-load: the CArcFile path-build+read over the CPR, scatter
+   records into the world object's id tables, allocate the id-4 flag array + the
+   third `W*H` overlay grid, run the scroll-origin math (`FUN_00590ae0`) and the
+   town-index remap (`DAT_006de4e0` table, gated by `DAT_006de4b0`). Blocked on
+   first porting the world-object struct + the `CArcFile` wrapper
+   (`FUN_004027{40,60,80,a0,860}` over `src/arc.c`).
+2. **CArcFile wrapper** (`src/arc.c` extension) — the path-build + whole-file
+   read shared by all three M2 parsers; the smallest unblocking chip for #1.
+3. **navmap `.dat` readers** (`FUN_00444d30`) — `nav_matrix`/`matrix_int`/
+   `nav_vec`; `matrix_int` is the per-cell-read outlier (quirk #33).
+4. *(deferred)* cursor RGBA lerp (Inc-5, SGL DLL) + lingering gold-fade curve.
+
 ## 2026-06-02 (pm14) — `.town` terrain-grid reader PORTED + format confirmed
 
 Took the top pm13 next-pick: port the `.town` reader (`FUN_0058e8c0`), the

@@ -113,7 +113,24 @@ bookkeeping (`FUN_0058eb30`, below) land with the world-load orchestrator port.
 
 ### `.spawn` / `.nodes` (record lists) — `FUN_0058eb30`
 
-Both are read whole, then walked as a flat sequence of variable-length records:
+Both are read whole, then walked as a sequence of variable-length records
+keyed by a small id. **The two files have *different* formats** — `.spawn`
+is flat, `.nodes` is one level deeper.
+
+> **Correction (2026-06-02, pm15):** the original pm13 writeup claimed both
+> files shared one flat format and mapped `.nodes`→`0xc69c` / `.spawn`→
+> `0xc670`. That prose was **backwards** — it contradicted this doc's own
+> trace annotation (`+0x26d` reads `.spawn`, `+0x354` reads `.nodes`). Both
+> formats are now **confirmed byte-for-byte** against the real extracted
+> files, which settles it: the *first* read block (`+0x26d`, the flat one,
+> tables `0xc688`/`0xc69c`) reads **`.spawn`**; the *second* (`+0x354`, the
+> nested one, tables `0xc658`/`0xc670`) reads **`.nodes`**. The tables and
+> the files line up exactly opposite to the old prose. Verified by extracting
+> both and parsing under each candidate format — each file parses cleanly to
+> EOF under exactly one (spawn↔flat, nodes↔nested) and overruns under the
+> other.
+
+**`.spawn` — flat** (read at `+0x26d`):
 
 ```
 repeat until EOF:
@@ -122,12 +139,42 @@ repeat until EOF:
    { i32 a, i32 b } × count          // 8-byte entries
 ```
 
-stored into per-`id` arrays:
-- `.nodes` → count at `[ECX+0xc688 + id*4]`, ptr at `[ECX+0xc69c + id*4]`
-  (the town path/street graph adjacency).
-- `.spawn` → count at `[ECX+0xc658 + id*4]`, ptr at `[ECX+0xc670 + id*4]`,
-  with `id==4` additionally allocating a parallel bool array at `[ECX+0xc59c]`
-  (a per-entry flag set — the special spawn category).
+stored per id: `count` at `[ECX+0xc688 + id*4]`, pair-array ptr at
+`[ECX+0xc69c + id*4]` (5 id slots). The `(a,b)` pairs look like spawn-point
+`(x,y)` coordinates (the `b` column is monotonically increasing within a
+bucket — a sorted Y). **Confirmed against `iso\towns\0.spawn`** (528 B,
+sha256 `36680dff…2736`): 5 buckets, ids `0..4`, counts `17,15,1,10,18`
+(`5×8 + 61×8 = 528` ✓). Bucket 0 first pair `(32,45)`, last `(76,206)`.
+
+**`.nodes` — nested** (read at `+0x354`):
+
+```
+repeat until EOF:
+   i32 id
+   i32 node_count
+   ( i32 pair_count; { i32 a, i32 b } × pair_count ) × node_count
+```
+
+stored per id: `node_count` at `[ECX+0xc658 + id*4]`, node-array ptr at
+`[ECX+0xc670 + id*4]` (6 id slots), where each node is an 8-byte
+`{u32 pair_count, ptr}`. Each node carries its own `(a,b)` neighbour list —
+this is the town path-graph adjacency. **Confirmed against
+`iso\towns\0.nodes`** (2704 B, sha256 `3fb537dd…0a92`): 5 buckets, ids `0..4`,
+node_counts `24,3,3,1,29`. Bucket 0 node 0 has 6 pairs, first `(2193,10)`.
+
+For `id==4` only, `FUN_0058eb30` additionally allocates a `node_count`-byte
+flag array at `[ECX+0xc59c]` and sets **every byte to 1** as it walks — a
+runtime "active" bitset initialised all-on, *not* data from the file
+(engine-quirks #35). `0.nodes`'s id-4 bucket has 29 nodes → a 29-byte all-1
+flag array.
+
+**Ported (2026-06-02, pm15):** `src/townrec.c` / `src/townrec.h`
+(`spawn_parse` / `nodes_parse`) — the two pure walks over already-read
+buffers, in file order, host-tested against both real fixtures + synthetic
+edge cases (`tests/test_townrec.c`, 65 checks). The CArcFile read, the
+id-indexed table scatter, the id-4 flag array, the third overlay grid, and
+the scroll-origin math are the orchestrator's job and land with the
+`FUN_0058eb30` world-load port.
 
 ### Navmap `.dat` files — `FUN_00444d30` (already decoded)
 
@@ -178,14 +225,25 @@ against `docs/decompiled/functions.csv`.
   fine (`cpr.py verify` passes all 6485 entries, 0 bad / 0 overlap); `0.town`
   dumped straight from offset `0x08fa0220`. The exact middle-byte cell semantics
   (`{u16 tile, u8 ?, u8 flags}`) are still inferred, not proven.
-- **Next M2 chips (independent of the `.town` parse):**
-  - `.spawn`/`.nodes` record-list reader (`FUN_0058eb30`, the caller) — zone +
-    path-graph adjacency, plus the third runtime overlay grid + the grid-reuse
-    bookkeeping the parser slice deliberately omits.
+- ✅ **`.spawn`/`.nodes` record-list parsers ported** (`FUN_0058eb30` inner
+  loops → `src/townrec.c`, 2026-06-02) — the flat spawn buckets and the nested
+  node-adjacency walk, both confirmed byte-for-byte against real fixtures and
+  host-tested (`tests/test_townrec.c`, 65 checks). The pm13 prose that swapped
+  the two files' formats is corrected above. The CArcFile read, the id-indexed
+  table scatter, the id-4 flag array, the third overlay grid, and the
+  scroll-origin math (the rest of `FUN_0058eb30`) are still the orchestrator's
+  job (next).
+- **Next M2 chips:**
+  - **`FUN_0058eb30` orchestrator** — wrap `town_parse` + `spawn_parse` +
+    `nodes_parse` into the real stateful world-load: CArcFile path-build/read
+    over the CPR, scatter records into the world object's id tables, allocate
+    the id-4 flag array + the third `W*H` overlay grid, run the scroll-origin
+    math (`FUN_00590ae0`) and the town-index remap (`DAT_006de4e0` table). Needs
+    the world-object struct + the CArcFile wrapper ported first.
   - navmap `.dat` readers (`FUN_00444d30`) — `nav_matrix` / `matrix_int` /
     `nav_vec`; `matrix_int` is the per-cell-read outlier (quirk #33).
-  - the CArcFile path-build + read plumbing that wraps `town_parse` into a real
-    file loader (`FUN_00402760`/`004027a0` over `src/arc.c`).
+  - the CArcFile path-build + read plumbing (`FUN_00402760`/`004027a0` over
+    `src/arc.c`) — shared by all three parsers above.
   - **scrollmap render** consuming the decoded grid — the visible M2 payoff.
 - `FUN_004335b0` (load-save) vs `FUN_00498760` (new-game) divergence — where a
   *saved* game injects live entity/economy state on top of the scenario base.
