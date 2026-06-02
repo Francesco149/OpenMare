@@ -67,9 +67,12 @@ retail's first in-game frame, ahead of the real sprite set.)
 ### Next session — likely picks
 
 1. **RE the `this+0x98` tile-sprite-table loader** — the last offline-derivable
-   blocker for the render. Find where the table is allocated + populated (screen
-   /scenario init; reads the tile texture set, keyed by tile id). Once the
-   tile_id → texture mapping is known, the render can blit real terrain.
+   blocker for the render. Signposts already in hand (save-load.md): the screen
+   class is **`CLightningView`** (factory `FUN_00586ff0`), its ctor does NOT set
+   `+0x98`, and `+0x98` **collides** with a separate minimap-widget class — so
+   don't offset-grep it; trace from a tile-blit site (`sprite[tile]->vt[0x18]`)
+   backward or from the tile-set load in the `FUN_0058a4f0` town-build subtree.
+   Once the tile_id → texture mapping is known, the render can blit real terrain.
 2. **Live viewport-geometry capture off retail** (now concretely targeted): read
    the six+ fields off `DAT_006e51ac` at the INGAME anchor via the existing
    Frida harness (`--input-trace traces/new_game.jsonl --capture-at-anchor

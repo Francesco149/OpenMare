@@ -488,6 +488,22 @@ is the **next RE target before the render can draw real terrain**. (Until then a
 placeholder blit keyed by tile id could prove the iso walk + camera land
 correctly against retail's first in-game frame.)
 
+Two signposts for that hunt (pm23, so the next session starts ahead):
+- The screen class is **`CLightningView`** (Ascaron's iso 2D "Lightning" view);
+  its factory is **`FUN_00586ff0`** (`DAT_006e51ac = FUN_00586ff0()`), base
+  ctors `FUN_00586bd0`/`005689c0`/`0059d940`, reset `FUN_00587530`. The ctor
+  does **not** populate `+0x98` — so the tile table is loaded later, during the
+  town/scenario build (the `FUN_0058a4f0` subtree), not at construction.
+- **`+0x98` collides across classes.** A separate minimap/scroll widget
+  (methods `FUN_0059c410`/`0059c4a0`/`0059c590`, which read the global
+  `DAT_006e51ac+0xc314/c318`) uses *its own* `+0x98` as a blit-rect x — e.g.
+  `FUN_0059c590` does `FUN_004bb330(0,0, +0x98,+0x9c,+0xa4,+0xa8)`. So you
+  **cannot** grep `+0x98` by offset to find the CLightningView tile-table setter
+  (the band's only `+0x98 =` write, `FUN_0059c410`, is the *widget's* reset, not
+  the view's). Trace it instead from a known tile-blit site
+  (`sprite[tile]->vtable[0x18]`) backward, or from the tile-set/graphics load in
+  the `FUN_0058a4f0` town-build subtree.
+
 **`DAT_006e51ac` = the global live scrollmap-screen object pointer** (the `this`
 of every `FUN_0058a4f0`/`0059xxxx` method; dereferenced 860× across the engine,
 e.g. `(*DAT_006e51ac)[0x60]()`, `DAT_006e51ac+0xc324` = current town selector,
