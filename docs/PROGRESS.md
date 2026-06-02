@@ -7,6 +7,60 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-03 (pm26) — LIVE scrollmap render in the drop-in: terrain + objects on screen; framing ground truth captured
+
+Went down the rendering rabbit hole (user direction) and got **real Lübeck
+terrain + objects rendering inside `openmare.exe`**, driving the SGL DLL the way
+the game does, then captured the exact retail framing to start structural parity.
+Eight commits; the render is in `src/worldrender.{c,h}` behind `--render-town`.
+
+### What landed (in order)
+
+- **Inc-0 — RE'd the tile load+blit recipe.** The bulk of terrain (grass param
+  40, water 14, schwarz) is one sprite class `FUN_00552820`. LOAD (`vtable[0x34]`→
+  `FUN_00551000`) parses the `.let` (header + sub-image records + `.aim` path);
+  BLIT is `sgl_SetRenderSource` + `sgl_DrawBitmapRect(src, dst−src_h, w, h)` with
+  an x-offset for wide-sprite overhangs. SGL exports: `sgl_SetColorKey` +
+  `sgl_SetArchive` + `sgl_LoadMemoryTexture(aim, 7)` to load. (findings/save-load.md)
+- **Inc-1/2 — ground pass.** `src/worldrender.c` ports `FUN_00589360`
+  (`.let` loader — all 923 tiles parse) + `FUN_00590f30` ground pass. Real
+  cobblestone, grass, teal water on screen.
+- **Inc-3 — layer 1 + fixes.** The `.town` has **2 visual layers** (L0 terrain,
+  L1 trees/market-goods/docks); **buildings/ships/NPCs are sim objects, not in
+  the `.town`** (M3+). Fixed the "trees cut off / gray chevrons" = wide-sprite
+  overhang offset (`if sub_id>=subA: dst_x+=rec.w`). Ported the object depth-sort
+  pass (`FUN_00591440`) — verified a faithful **no-op** for iso geometry (the
+  ground-pass row-order already *is* painter order; proof in the code comment).
+- **Framing ground truth.** Added an auto scrollmap-geometry dump to the Frida
+  agent (`dumpScrollmapGeom`, fires at INGAME) and ran retail: **viewport (0,42)
+  996×982, tile 34×21/half 17×11, scroll (row48,col59), origin (2023,538), grid
+  128×226 @ 1280×1024.** So retail's map = rect (0,42)–(996,1024); UI = 42px top
+  bar + right 284px panel. Resolved `.town` centre axes: **field_a=row,
+  field_b=col** (worldrender had col/row swapped). (findings/save-load.md table)
+
+### Known remaining terrain deltas
+
+- **Coastline cliffs** (param 26) — the one class with a truly different
+  *seasonal* blit `FUN_00581710` (render-state globals + season→blend table);
+  still misrendered at the map edge. RCA'd, not ported.
+- Render still uses an approximate `oy=48` inset / centre, not the live framing.
+
+### Next session — structural parity for diffing (user-directed)
+
+1. **Render the port at 1280×1024** (change the M0b winhook's forced 800×600) so
+   the 996×982 viewport fits — gates the 1:1 pixel diff vs retail `anchor_INGAME`.
+   *(Open decision the user is weighing: target native 1280×1024 + make the port
+   render-resolution configurable.)*
+2. **Apply the exact framing** in `worldrender`: viewport rect (0,42,996,982),
+   scroll (48,59), fix the col/row swap — drive off the live values, not `oy`.
+3. **Build the in-game UI frame** — the 42px top status bar + the right 284px
+   panel (minimap, tool buttons, wood panels, ship relief). The big new subsystem.
+4. **Diff** port vs retail at 1280×1024; iterate on remaining terrain deltas
+   (cliffs) once framing aligns.
+
+Tooling: `tools/analyze/town_preview.py` (offline iso reference — keep),
+`tile_table.build_aim_map`, the agent geometry dump. Run `runs/geom-dump/`.
+
 ## 2026-06-02 (pm25) — Offline iso-walk render VALIDATED visually; `.let` is a sprite descriptor; c640/c644 scroll fix
 
 Took pm24 next-pick #2 (the `.let`/sprite-vtable decode) and, rather than sink a
