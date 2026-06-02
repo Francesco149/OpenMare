@@ -35,10 +35,24 @@ static const char *ITEM_NAME[8] = {
     "Load Game", "Options", "Credits", "Exit",
 };
 
-/* Hover fade: alpha 0..255 per item, +/- ALPHA_STEP per frame. ~8 frames to
- * full at 50 fps ≈ 160 ms — visually close to retail's smooth fade; tune
- * against a side-by-side if needed. */
-#define ALPHA_STEP 32
+/* Hover gold animation — APPROXIMATION of retail, pending a faithful RE.
+ *
+ * Measured port↔retail (2026-06-02, autonomous-leave SGL/pixel capture;
+ * findings/main-menu.md §"Hover animation model"): retail
+ *   - **snaps on** to full gold in ~1 frame on hover (no ramp),
+ *   - **holds** full while hovered,
+ *   - **fades out linearly** to black over ~23 frames (~460 ms at 50 fps)
+ *     on leave (autonomous — no further input needed).
+ * Gold blends over the black baked label, so measured pixel intensity ∝ alpha;
+ * the linear ~23-frame fit is faithful in shape, but the EXACT per-frame
+ * decrement is the engine's and is NOT yet recovered: it lives in the menu
+ * node's `vtable+0xd4` handler (CView object model, un-RE'd) and the gold
+ * rasterizes through an *internal* ddraw_Dll.dll path (the SGL exports +
+ * engine import thunks carry no per-frame SetConstantColor for it — verified
+ * by Frida, only init/teardown surface). TODO: drill the real constant once
+ * the CView object model / SGL-internal draw is RE'd, then replace 255/23.
+ */
+#define FADE_OUT_STEP 11   /* 255/11 ≈ 23 frames — retail's measured leave decay */
 
 static unsigned char *g_colormap   = NULL;   /* MENU_W*MENU_H, top-down, value=item|255 */
 static void          *g_tex_atlas  = NULL;    /* sgl texture handle for p_hmenu01 */
@@ -133,9 +147,9 @@ void menu_draw(int hovered)
     ((sgl_SetRenderSource_fn)sgl_SetRenderSource)((int)g_tex_atlas);
     for (int i = 0; i < 8; i++) {
         if (i == hovered) {
-            g_alpha[i] += ALPHA_STEP; if (g_alpha[i] > 255) g_alpha[i] = 255;
+            g_alpha[i] = 255;                 /* snap on (retail is instant) */
         } else {
-            g_alpha[i] -= ALPHA_STEP; if (g_alpha[i] < 0)   g_alpha[i] = 0;
+            g_alpha[i] -= FADE_OUT_STEP; if (g_alpha[i] < 0) g_alpha[i] = 0;
         }
         if (g_alpha[i] <= 0) continue;
         /* ARGB: alpha in MSB, white RGB so the gold texel passes through

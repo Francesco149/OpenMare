@@ -2210,11 +2210,49 @@ function installSglCallTrace() {
         onLeave: function (retval) {
             if (g_sgl_trace_installed) return;  // one-shot install
             installSglTraceProbes();
+            installSglDllExportProbes();
         },
     });
     log('sgl_trace: arming on fn_sgl_load_dll @ ' +
         rva(ADDR.fn_sgl_load_dll) + ' onLeave; will scan EXE for `jmp ' +
         '[slot]` thunks once the engine populates the slot table');
+}
+
+// The menu's per-frame render (and the gold hover overlay's fade) calls into
+// the SGL DLL via the C2DAnimation path, NOT the engine's `jmp [slot]` import
+// thunks — so installSglTraceProbes() (which hooks those thunks) sees only
+// init/cleanup. To capture the gold draw's per-frame alpha we hook the DLL
+// EXPORTS directly (catches every caller, engine-thunk or DLL-internal).
+// sgl_SetConstantColor(argb) carries the fade alpha in the high byte;
+// sgl_DrawBitmapRect(sx,sy,dx,dy,w,h) dst identifies which menu item.
+// Emitted as kind:'sgl_call' with name 'EXPORT_*' → sgl_trace.jsonl.
+function installSglDllExportProbes() {
+    const sgl = Process.findModuleByName(SGL_DLL_NAME);
+    if (!sgl) { err('sgl_export', SGL_DLL_NAME + ' not loaded at probe time'); return; }
+    const want = ['sgl_SetConstantColor', 'sgl_DrawBitmapRect', 'sgl_SetRenderSource'];
+    let n = 0;
+    want.forEach(function (name) {
+        const exp = sgl.findExportByName(name);
+        if (!exp) { log('sgl_export: ' + name + ' export NOT found'); return; }
+        const capName = name;
+        Interceptor.attach(exp, {
+            onEnter: function (args) {
+                if (g_manual_frame_counter > g_sgl_trace_until_frame) return;
+                let a = [];
+                for (let i = 0; i < 6; i++) {
+                    try { a.push(args[i].toString()); } catch (_) { a.push(''); }
+                }
+                send({kind: 'sgl_call', name: 'EXPORT_' + capName,
+                      slot_va: '', thunk_va: '', fn_addr: exp.toString(),
+                      args: a, frame: g_manual_frame_counter,
+                      t_ms: nowMs(), thread: Process.getCurrentThreadId(),
+                      retaddr: this.returnAddress.toString()});
+            },
+        });
+        n++;
+    });
+    log('sgl_export: hooked ' + n + '/' + want.length +
+        ' DLL exports (until frame ' + g_sgl_trace_until_frame + ')');
 }
 
 function installSglTraceProbes() {

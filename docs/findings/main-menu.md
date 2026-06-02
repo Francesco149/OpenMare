@@ -77,30 +77,46 @@ animation model below.**
 
 ### Hover animation model — RE'd 2026-06-02 (port↔retail fade diff)
 
-The gold is **not** a steady highlight. Empirically (retail, `wParam=0x80`
-moves, dense per-frame capture; see engine-quirks #26):
+Verified empirically (retail, `wParam=0x80` moves, autonomous-leave dense
+capture; user-confirmed by direct play):
 
-- **Enter / move onto item** → a **bright gold flash**. Bright while the
-  cursor is actively *moving* over the item.
-- **Hold still on item** → the flash **decays over ~6 frames to a faint
-  steady hold** (~⅓ the flash intensity). It does *not* stay full-bright.
-- **Leave** → fades out to nothing a few frames later (with a brief
-  brighten on the leave transition).
+- **Hover / enter** → gold **snaps on to full** in ~1 frame (no ramp). The
+  hovered item lights bright yellow instantly. (`menu-render-callgraph.md`
+  independently calls this "retail snaps to gold in 1 frame".)
+- **Hold** → stays **full bright** while hovered (no change).
+- **Leave** → **linear fade-out to black over ~23 frames** (~460 ms at 50 fps).
+  The fade is **autonomous**: after a single leave move, the gold decays on its
+  own with no further input.
 
-So brightness ≈ f(recent pointer motion over the item). This is why a
-hand-authored *static* hover (cursor parked on the item) shows almost no gold,
-while the recorded human sweep lights every item boldly as the cursor crosses.
+Measurement notes: the gold blends over the black baked label, so per-pixel
+intensity ∝ alpha — the ~23-frame linear fit reflects the alpha rule, not just
+pixels. The decay is frame-driven (autonomous per render frame), ~2–3× slower
+than the port's old `ALPHA_STEP=32` (8 frames).
 
-**Gate (engine-quirks #26):** the hover only updates on `WM_MOUSEMOVE` whose
-`wParam & 0x80` is set. Replayed moves with `wParam=0` are inert. Authoring a
-synthetic retail hover trace? Set `wParam=128` on every move.
+> An earlier draft of this section claimed a "movement-driven enter-flash +
+> faint steady hold." That was a **metric artifact** (a `B<90` gold threshold
+> that dropped retail's bright whitish-yellow). Corrected above.
 
-**Port divergence (M1 is wrong here):** `src/menu.c` `menu_draw` blits the
-atlas at **full** alpha, flat-held while hovered, with a symmetric linear fade
-(`ALPHA_STEP=32`). Retail's is a fainter, movement-driven glow with an
-enter-flash. The fade-*out* capture machinery (`--mouse-path` + `--grab-range`,
-2026-06-02) is correct; the M1 *model* needs reworking to match. Side-by-side
-fade-out diff pushed to the llm-feed 2026-06-02.
+**Gate (engine-quirks #26):** the hover only re-evaluates on `WM_MOUSEMOVE`
+whose `wParam & 0x80` is set. Replayed moves with `wParam=0` are inert.
+Authoring a synthetic retail hover trace? Set `wParam=128` on every move.
+
+**Port status:** `src/menu.c` `menu_draw` now does **instant-on +
+`FADE_OUT_STEP=11`** (255/23 ≈ retail's measured decay), matched to the curve
+above (verified overlay, llm-feed 2026-06-02). This is an **approximation** —
+faithful in shape, but the engine's exact per-frame decrement is not yet
+recovered (see below). Capture machinery: `--mouse-path` + `--grab-range`
+(port), `sgl_trace` DLL-export probe (retail).
+
+> **TODO — drill the exact fade constant later.** The per-item gold fade lives
+> in the menu node's `vtable+0xd4` handler (the CView object model, not yet
+> ported — see `menu-render-callgraph.md`), and the gold rasterizes through an
+> *internal* `ddraw_Dll.dll` path: neither the engine's SGL import thunks nor
+> the `sgl_SetConstantColor`/`sgl_DrawBitmapRect` DLL exports carry a per-frame
+> alpha for it (Frida-verified — only init/teardown surface; the SGL thunk
+> tracer also destabilizes the render loop). Recovering the literal decrement
+> needs the CView object-model RE or hooking the SGL DLL's internal draw. Until
+> then, `FADE_OUT_STEP=11` stands as the measured approximation.
 
 ### The 8 items (captured `SetRenderSource`+`DrawBitmapRect`, retail)
 

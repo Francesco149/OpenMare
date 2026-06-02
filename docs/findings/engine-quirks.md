@@ -641,28 +641,18 @@ then the offset is the rule.
 > `tests/scenarios/title/scenario.yaml` (`MAIN_MENU+5`);
 > `docs/findings/main-menu.md` §"Port plan".
 
-## 26. The main-menu gold hover is movement-driven and only updates on `WM_MOUSEMOVE` with `wParam & 0x80`
+## 26. Replayed main-menu hover only drives the gold when `WM_MOUSEMOVE` carries `wParam & 0x80`
 
-Two surprises, found while building a port↔retail fade-out diff for M1
-(2026-06-02):
+Found while building a port↔retail fade diff for M1 (2026-06-02).
 
-**(a) The gold is not a steady highlight — it tracks cursor *movement*.**
-Sweeping the cursor onto a menu item produces a **bright gold flash** that, if
-the cursor then holds still, **decays over ~6 frames to a faint steady hold**
-(roughly a third of the flash's intensity), and fades out entirely a few frames
-after the cursor leaves. So the brightness is a function of recent pointer
-motion over the item, not a binary hovered/not state. Our M1 port models it as
-the opposite: blit the `p_hmenu01` atlas at **full** alpha, flat-held while
-hovered, with a symmetric linear fade — much bolder and shape-wrong vs retail.
-
-**(b) Replayed moves only drive the hover when `wParam & 0x80` is set.**
 A replayed `WM_MOUSEMOVE` (`SendMessageA`, exact logical coords pinned into
 `var_mouse_x/y`) that lands squarely on an item produces **zero** gold when
 `wParam == 0` — *or* `1` (MK_LBUTTON) *or* `64` (MK_XBUTTON2). It works only
 with `wParam == 128` (`0x80`). Controlled: identical trace, identical coords/
-timing, sweeping `wParam ∈ {0,1,64,128}` — only `128` lights the gold. `0x80`
-is a **reserved** bit (the standard `MK_*` mouse-button flags stop at `0x40`),
-so the menu's `OnMouseMove` path is testing a non-standard marker bit. Every
+timing, sweeping `wParam ∈ {0,1,64,128}` — only `128` latches the hovered item
+(and lights the gold). `0x80` is a **reserved** bit (the standard `MK_*`
+mouse-button flags stop at `0x40`), so the menu's `OnMouseMove` path tests a
+non-standard marker bit before it will re-evaluate the hovered item. Every
 event in the *recorded* live-session trace (`mainmenu_hover_exit.jsonl`) carries
 `wParam=128`, which is why replaying recordings drives the gold while
 hand-authored `wParam=0` traces silently don't. **Why a real no-button hover
@@ -671,12 +661,14 @@ mouse moves with a marker bit, and the recorder captured the tagged copies at
 `DispatchMessageA`. Until that's RE'd: **any synthetic main-menu hover trace
 must set `wParam |= 0x80`**, or the hover is inert.
 
-Practical fallout: the M1 port's hover animation is wrong on both axes
-(steady alpha far too high; no movement-driven flash). The fade-*out* mechanics
-the harness now captures (`--mouse-path` + `--grab-range`) are right, but the
-target curve is this movement-driven glow, not a flat-held block.
+> ⚠️ An earlier draft of this quirk also claimed the gold was a
+> "movement-driven flash that decays to a faint hold." **That was a
+> measurement artifact** (a gold-pixel metric with a `B<90` threshold that
+> excluded retail's bright *whitish*-yellow). Retail's actual model —
+> instant-on, steady **bright** hold, linear fade-out on leave — is in
+> `main-menu.md` §"Hover animation model". The `wParam & 0x80` gate above
+> is independently controlled and stands.
 
-> 📍 retail handler `OnMouseMove` `FUN_004c0d30` → `FUN_004b93e0` (menu hover/
-> fade dispatch; the `& 0x80` gate not yet pinned to an instruction);
-> `docs/findings/main-menu.md` §"Hover animation model"; port side
-> `src/menu.c` `menu_draw` (the model to rework).
+> 📍 retail handler `OnMouseMove` `FUN_004c0d30` → `FUN_004b93e0` (menu hover
+> dispatch; the `& 0x80` gate not yet pinned to an instruction);
+> `docs/findings/main-menu.md` §"Hover animation model".
