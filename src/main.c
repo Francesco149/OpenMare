@@ -132,6 +132,24 @@ static void     *g_tex_cursor;
  * the feather-cursor draw and the menu hit-test. */
 static int       g_mouse_x;
 static int       g_mouse_y;
+
+/* --mouse-path "f:x,y;f:x,y;..." — scripted per-frame cursor for headless
+ * hover-animation capture. Step function: each frame the cursor jumps to the
+ * most recent waypoint whose frame <= g_frame_counter (held until the next).
+ * Overrides --mouse. Frames are absolute engine frames (the menu enters at
+ * frame 1, deterministically), so a 2-point path "1:303,283;16:700,80" parks
+ * the cursor on an item then yanks it off at frame 16 — driving the gold
+ * overlay's fade-out for a per-frame diff against retail. No spaces in the
+ * value (a space terminates the token). */
+#define MOUSE_PATH_MAX 32
+struct mouse_wp { uint32_t frame; int x, y; };
+static struct mouse_wp g_mpath[MOUSE_PATH_MAX];
+static int             g_mpath_n;
+
+/* --grab-range LO,HI — grab every frame in [LO,HI] to grabs/seq_<frame>.bmp,
+ * for multi-frame animation capture (the --capture-at-anchor path tops out at
+ * ANCHOR_CAP_MAX=8). 0,0 = disabled. */
+static uint32_t  g_grab_lo, g_grab_hi;
 /* Font slot table — mirrors retail's `&DAT_006dcd28` array (6 inlined
  * 168-byte slots @ `0x006dcd28..0x6dd118`).  We only need the texture
  * + font handle per slot; retail's slot also holds the per-slot INI
@@ -828,19 +846,20 @@ static void release_singleton(void)
  * artifact (anchor_<label>.bmp) we grab, then find the just-written newest
  * grabs\\*.bmp and copy it. `label` NULL = raw grab only (the legacy
  * --grab-frame path). Returns the sgl_GrabScreen rc (0 = ok). */
-static int grab_screen_labeled(const char *label)
+static int grab_screen_to(const char *basename)
 {
     if (!sgl_GrabScreen) return -1;
     CreateDirectoryA("grabs", NULL);
     int rc = ((sgl_GrabScreen_fn)sgl_GrabScreen)(2, 0);
-    if (rc != 0 || label == NULL) return rc;
+    if (rc != 0 || basename == NULL) return rc;
 
-    /* Find the newest grabs\*.bmp (the one we just wrote) and copy it to a
-     * stable, label-addressable name the harness collects. */
+    /* Find the newest grabs\Grab_*.bmp (the one SGL just wrote) and copy it
+     * to a stable, harness-collectable name. We match only Grab_*.bmp so our
+     * own anchor_/seq_ copies from earlier frames never shadow it. */
     WIN32_FIND_DATAA fd;
-    HANDLE h = FindFirstFileA("grabs\\*.bmp", &fd);
+    HANDLE h = FindFirstFileA("grabs\\Grab_*.bmp", &fd);
     if (h == INVALID_HANDLE_VALUE) {
-        log_line("anchor: grab '%s' — no grabs\\*.bmp found after GrabScreen", label);
+        log_line("grab: '%s' — no grabs\\Grab_*.bmp after GrabScreen", basename);
         return rc;
     }
     char newest[MAX_PATH + 16] = {0};
@@ -855,14 +874,24 @@ static int grab_screen_labeled(const char *label)
 
     if (newest[0]) {
         char dst[MAX_PATH];
-        snprintf(dst, sizeof dst, "grabs\\anchor_%s.bmp", label);
+        snprintf(dst, sizeof dst, "grabs\\%s", basename);
         if (CopyFileA(newest, dst, FALSE))
-            log_line("anchor: captured %s → %s (from %s)", label, dst, newest);
+            log_line("grab: captured %s (from %s)", dst, newest);
         else
-            log_line("anchor: CopyFileA(%s → %s) failed (err %lu)",
+            log_line("grab: CopyFileA(%s → %s) failed (err %lu)",
                      newest, dst, GetLastError());
     }
     return rc;
+}
+
+/* Anchor-relative capture: grabs/anchor_<label>.bmp. `label` NULL = raw
+ * sgl_GrabScreen only (legacy --grab-frame path). */
+static int grab_screen_labeled(const char *label)
+{
+    if (label == NULL) return grab_screen_to(NULL);
+    char name[64];
+    snprintf(name, sizeof name, "anchor_%s.bmp", label);
+    return grab_screen_to(name);
 }
 
 /* Anchor sink (tee): echo every emitted anchor to stderr + the optional
@@ -923,12 +952,28 @@ static void anchor_frame_tick(void)
  * scene to render yet, so the back buffer stays whatever the SGL DLL
  * cleared it to (probably black); swapping anyway exercises the full
  * present path so we can validate via sgl_GrabScreen. */
+/* Apply the scripted --mouse-path waypoint for the current frame (step
+ * function; latest waypoint with frame <= g_frame_counter wins). No-op unless
+ * --mouse-path was given. Called at the top of the render body, before the
+ * menu hit-test consumes g_mouse_x/y. */
+static void apply_mouse_path(void)
+{
+    if (g_mpath_n == 0) return;
+    int best = -1;
+    for (int i = 0; i < g_mpath_n; i++)
+        if (g_mpath[i].frame <= g_frame_counter &&
+            (best < 0 || g_mpath[i].frame >= g_mpath[best].frame))
+            best = i;
+    if (best >= 0) { g_mouse_x = g_mpath[best].x; g_mouse_y = g_mpath[best].y; }
+}
+
 static void main_loop_body(void)
 {
     /* Open the call-trace frame BEFORE any probe fires this frame (sets the
      * gate from the frame filter), then mark our entry. */
     call_trace_begin_frame(g_frame_counter);
     CALL_TRACE_ENTER(0x004b8a40);   /* FUN_004b8a40 — main_loop_body */
+    apply_mouse_path();   /* scripted cursor for headless hover-anim capture */
     if (g_render_target) {
         ((sgl_SetActiveClipper_fn)sgl_SetActiveClipper)(g_render_target);
 
@@ -1108,6 +1153,15 @@ static void main_loop_body(void)
             int rc = grab_screen_labeled(NULL);
             log_line("sgl_GrabScreen(2, 0) at frame %u → grabs/ rc=%d",
                      g_frame_counter, rc);
+        }
+
+        /* --grab-range LO,HI — dense multi-frame capture for animation diffs:
+         * grabs/seq_<frame>.bmp for every frame in the window. */
+        if (g_grab_hi && g_frame_counter >= g_grab_lo &&
+            g_frame_counter <= g_grab_hi) {
+            char name[32];
+            snprintf(name, sizeof name, "seq_%04u.bmp", g_frame_counter);
+            grab_screen_to(name);
         }
 
         /* Port-side anchor emission + anchor-relative capture (mirrors the
@@ -1397,6 +1451,11 @@ static void parse_cmdline(LPSTR lpCmdLine)
             "  --allow-multi     Skip the single-instance mutex check.\n"
             "  --frames N        Exit after N frames (default: run forever).\n"
             "  --grab-frame N    sgl_GrabScreen at frame N (default: 30, 0 = off).\n"
+            "  --grab-range LO,HI  Grab every frame in [LO,HI] →\n"
+            "                    grabs/seq_<frame>.bmp (animation capture).\n"
+            "  --mouse-path f:x,y;f:x,y;...  Scripted per-frame cursor (no\n"
+            "                    spaces); step-fn, overrides --mouse. Drives\n"
+            "                    the hover overlay's fade for per-frame diffs.\n"
             "  --anchor-trace F  Emit MAIN_MENU/SUBSCREEN/INGAME anchors as\n"
             "                    JSONL to file F (also echoed to stderr).\n"
             "  --capture-at-anchor NAME[+k]\n"
@@ -1449,6 +1508,38 @@ static void parse_cmdline(LPSTR lpCmdLine)
             g_mouse_x = (int)mx;
             g_mouse_y = (int)my;
             g_mouse_seeded = 1;
+        }
+    }
+
+    /* --grab-range LO,HI — dense per-frame capture window (seq_<frame>.bmp). */
+    p = strstr(lpCmdLine, "--grab-range ");
+    if (p) {
+        char *end = NULL;
+        unsigned lo = (unsigned)strtoul(p + 13, &end, 10);
+        if (end && *end == ',') {
+            unsigned hi = (unsigned)strtoul(end + 1, NULL, 10);
+            if (hi >= lo) { g_grab_lo = lo; g_grab_hi = hi; }
+        }
+    }
+
+    /* --mouse-path "f:x,y;f:x,y;..." — scripted per-frame cursor (no spaces). */
+    p = strstr(lpCmdLine, "--mouse-path ");
+    if (p) {
+        const char *s = p + 13;
+        while (*s && g_mpath_n < MOUSE_PATH_MAX) {
+            char *e = NULL;
+            unsigned f = (unsigned)strtoul(s, &e, 10);
+            if (e == s || *e != ':') break;
+            s = e + 1;
+            long x = strtol(s, &e, 10);
+            if (*e != ',') break;
+            s = e + 1;
+            long y = strtol(s, &e, 10);
+            g_mpath[g_mpath_n].frame = f;
+            g_mpath[g_mpath_n].x = (int)x;
+            g_mpath[g_mpath_n].y = (int)y;
+            g_mpath_n++;
+            if (*e == ';') s = e + 1; else break;
         }
     }
 
