@@ -56,6 +56,16 @@ enter-flash → faint-hold → fade-out for a port↔retail per-frame diff. **Th
 interactive from ~frame 1. Drove the retail side of the M1 fade-out diff
 (feed, 2026-06-02).
 
+## `mainmenu_hover_leave_wp128.jsonl`
+
+Synthetic, 2026-06-02. `wParam=128` continuous moves that sweep onto **Single
+Game**, dwell, then make **one** leave move to background and stop — driving
+retail's **autonomous** gold fade-out (no further input; the engine decays the
+alpha on its own). Used to measure retail's leave-decay curve (~23 rendered
+frames, linear) that `src/menu.c`'s `FADE_OUT_STEP` is matched to. Replay with
+`sgl_trace=True` to also probe SGL DLL exports (see `main-menu.md` §"Hover
+animation model"). Same `wParam=128` requirement as the other hover fixtures.
+
 ## `../traces/new_game.jsonl`
 
 The new-game→first-in-game spine, distilled from a user recording
