@@ -39,8 +39,8 @@ decompile is exported (see harness-roadmap.md).
 
 ## Current front
 
-- **Phase:** Phase 1→4 straddle — surface mapping mostly done for the title path; first visible frame renders (title screen, 3 C2DAnimation draws). Next front: true 800x600 windowed mode + the title→main-menu transition (see ROADMAP.md, PLAN.md §5).
-- **Top blocker:** sgl_InitScreen hijacks the window into a 1920x1080 WS_POPUP; the drop-in renders 800x600 into the top-left.  True windowed mode needs the empirical initscreen_window_probe run against the drop-in (carry-forward, needs a user-present visual session) — see PROGRESS 2026-05-26.
+- **Phase:** M2 in-game render — live 0.town terrain+vegetation renders in the drop-in (--render-town) at a config-driven 1280x1024, framed off retail's live viewport/scroll; user-confirmed terrain layout 1:1 (pm27). Next front: the in-game UI frame (42px top bar + right 284px panel) — see ROADMAP.md M2.
+- **Top blocker:** None hard-blocking. Open items: the in-game UI frame is unported (buildings/ships/NPCs are sim objects, also unported); the worldcam centre→scroll derivation lands row 44 vs live 48 (col matches), so framing is hardcoded to the live town-0 scroll for now — see PROGRESS pm27.
 
 ## Where to read next
 

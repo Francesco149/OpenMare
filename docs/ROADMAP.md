@@ -202,13 +202,20 @@ real wins; everything else in the leaf list is a 1-caller helper.
   Camera centre is `DAT_006de508[town]+0x800` (global town record), not the
   `.town` trailer. Full blueprint in the bring-up subsection of
   `findings/save-load.md`.
-- **Next:** the **scrollmap render** of the decoded grid (the visible M2
-  payoff, **= the human visual checkpoint**, now blueprinted): with a user
-  present, read the six viewport fields live off the SGL scrollmap object,
-  drive the render through `FUN_0058a4f0(town,…)`'s shape (world-load → centre
-  on `DAT_006de508[town]+0x800` → render pixel-origin `+0xc650/c654` → screen
-  push `FUN_004b9650`) + the `+0xc324`/`FUN_0058b490` teardown — then the tile
-  blit, diffed against retail's first in-game frame. Already ported 2026-06-02: the
+- **Scrollmap terrain render — LIVE + framing VERIFIED (2026-06-03 pm26/pm27).**
+  `src/worldrender.{c,h}` (behind `--render-town`) renders real `0.town`
+  terrain+vegetation through the SGL DLL. The render resolution is config-driven
+  (`gl.cfg Size`, default **1280×1024**); framing drives off retail's live
+  ground truth — viewport (0,42,996,982), scroll (row 48, col 59). **User
+  confirmed the terrain layout/framing is 1:1** (`findings/verified-parity.md`).
+  Buildings/ships/NPCs (sim objects, not in the `.town`) and the in-game UI
+  frame are still absent.
+- **Next: the in-game UI frame** — the 42px top status bar + the right 284px
+  panel (minimap, tool buttons, wood panels, ship relief). The big remaining
+  in-game subsystem; turns the "missing layers" diff into a real full-frame
+  comparison. (Then: reconcile the scroll-row derivation 44↔48, coastline-cliff
+  seasonal blit param 26, and — far larger — the sim-object render layer.)
+- Already ported 2026-06-02: the
   **CArcFile read plumbing** (`src/arc.c` — `arc_file`/`arc_read_member`, 7
   Archiver.dll exports), the **world-load core** (`src/world.c` —
   `world_load_town`: parsers + id-table scatter + id-4 flag array + overlay

@@ -31,6 +31,7 @@
 | UI / HUD (all of it) | first in-game frame (`INGAME`) | ground-truth fidelity | user | 2026-06-02 | "All of the UI" confirmed correct on this frame. |
 | Main-menu background | resting `MAIN_MENU` (anchor `MAIN_MENU+5`, no hover) | port↔retail | user (francesco149) | 2026-06-02 | Confirmed 1:1 on the feed comparison (`scenario-test.py title --target port`). |
 | Main-menu options (un-highlighted) | resting `MAIN_MENU`, nothing hovered | port↔retail | user | 2026-06-02 | The 8 baked menu labels at rest are 1:1. **Scope caveat:** this is the *un-highlighted* state only — the gold *highlight* fade is NOT yet verified (needs a ≥10-frame hover-in/out capture; see below). |
+| In-game scrollmap **framing/layout** | port `--render-town` of `0.town` (Lübeck) @ 1280×1024 vs retail `anchor_INGAME` | port↔retail | user (francesco149) | 2026-06-03 | Terrain **layout/framing is correct** — viewport (0,42,996,982) + live scroll (row 48, col 59) place the port's terrain at retail's position (feed comparison, M2 #2). **Scope caveat:** *framing/positioning* claim only. The port draws ONLY `.town` terrain+vegetation — buildings/ships/NPCs (sim objects) and the UI frame (top bar + right panel) are legitimately absent, and *per-pixel* terrain parity (incl. coastline-cliff seasonal blend) is NOT claimed. The suspected dy=−12 was a metric artifact of the missing layers, not a real offset. |
 
 ## Not yet in this ledger (but worth confirming)
 

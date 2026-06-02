@@ -7,6 +7,70 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-03 (pm27) — 1280×1024 render resolution + exact in-game framing; terrain layout VERIFIED port↔retail
+
+Picked up pm26's next-picks #1–#2 (the structural-parity prerequisites for the
+in-game diff) and landed both, then got the **first human port↔retail sign-off
+on the in-game scrollmap framing**. Three commits.
+
+### What landed
+
+- **Config-driven render resolution, default 1280×1024** (`d685007`). Wired the
+  resolution through one path so the whole app keys off `g_rw/g_rh` (resolved
+  from `gl.cfg Size`, else the compiled default): winhook swapchain,
+  `sgl_InitScreen wh[]`, `sgl_SetScreenDimensions`, `AddClipRect`,
+  `worldrender_draw`, `create_main_window`. Bumped the default 800×600→1280×1024
+  (drop-in deviation — the framing ground-truth res). **Real-default bug fixed:**
+  the `Size` parse used a hardcoded `"800 600"` fallback string that clobbered
+  `apply_defaults` whenever the key was absent (the GOG `gl.cfg` has *no* Size
+  line) → empty default now keeps 1280×1024. The 800×600-authored title/menu BG
+  stays in its own `MENU_W/MENU_H` logical space. Verified headless: surface
+  `+0x58/+0x5c` = 1280/1024, grab BMP = 1280×1024 (3,932,214 B exact). Host test
+  `test_defaults_empty_dir` updated to the new default.
+- **Exact in-game framing in `worldrender`** (`67085f1`). Replaced the
+  approximate "centre on `.town` field_a/field_b + oy=48" with retail's measured
+  ground truth: viewport (0,42,996,982), live scroll **(row 48, col 59)** used
+  directly, screen origin ox = VP_X−half_w / oy = VP_Y. `draw_layer`/
+  `draw_objects` take an x-origin. (`field_a=row, field_b=col` confirmed; the
+  old `ccol=field_a` was the swap.)
+- **Diff + VERIFICATION.** Built a port|retail|amplified-diff atlas
+  (`tools/comparison_page.build_capture_atlas`) and pushed it to the feed. User
+  confirmed **the terrain layout/framing is correct** — recorded as the first
+  in-game `port↔retail` row in `findings/verified-parity.md`.
+
+### Learned / cleared
+
+- The whole-frame diff metric is **confounded** for this milestone: the port
+  draws only `.town` terrain+vegetation, so buildings/ships/NPCs (sim objects)
+  and the UI frame are legitimately absent and dominate any pixel metric. A
+  best-fit offset search suggested dy=−12, but that was a **metric artifact of
+  the missing layers**, not a real vertical offset (user confirmed layout good).
+  Lesson: don't chase pixel-metric minima on a frame with large legitimate
+  absences — get the human read.
+- Open reconciliation item: `worldcam_place(centre 67,74)` derives scroll **row
+  44**, but live = **48** (col matches at 59). Centre/visible-Y provenance still
+  off by 4 rows; using the live value directly for now (noted inline + in
+  save-load.md).
+
+### Next session — likely picks (M2 → in-game UI frame)
+
+1. **Build the in-game UI frame** — the big new subsystem and the bulk of the
+   remaining in-game pixels: the **42px top status bar** + the **right 284px
+   panel** (minimap, tool buttons, wood panels, ship relief). Find the retail
+   UI-draw path (the scrollmap screen's sibling draws; `FUN_0058a4f0` subtree /
+   the `CLightningView` HUD). This is what turns the "missing layers" diff into
+   a real full-frame comparison.
+2. **Reconcile the scroll-row derivation** (44 vs live 48) — pin the runtime
+   centre source (`DAT_006de508+0x800` town record vs `.town` trailer) and/or
+   the visible-Y, so framing isn't hardcoded to town 0. Lower priority than the
+   UI frame; the hardcoded live scroll is correct for the current diff target.
+3. **Coastline-cliff seasonal blit** (param 26, `FUN_00581710`) — the one
+   terrain class still misrendered (RCA'd in pm-prior, not ported); revisit once
+   the UI frame makes per-pixel terrain parity worth chasing.
+4. **(stretch) Sim-object layer** — buildings/ships/NPCs are NOT in the `.town`;
+   rendering them is a much larger milestone (the sim object store + their
+   sprite draws), well beyond M2's terrain scope.
+
 ## 2026-06-03 (pm26) — LIVE scrollmap render in the drop-in: terrain + objects on screen; framing ground truth captured
 
 Went down the rendering rabbit hole (user direction) and got **real Lübeck
