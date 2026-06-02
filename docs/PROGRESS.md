@@ -7,6 +7,61 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-02 (pm6) — Inc-3 RE: the menu hover mechanism, fully located + gold-fade source resolved
+
+Drilled **`FUN_0043d030`** (4029 B, the title→main-menu scene driver) — the
+Inc-3 RE that the gold-hover port was waiting on. Pure read-only decompile +
+r2; new finding **`findings/main-menu-scene-state.md`**. No code.
+
+### What the menu actually is (byte-verified)
+
+- The scene object holds **8 items** in per-item parallel arrays:
+  `+0x1c4` target screen id, `+0x1cc` attribute, `+0x1d4` id, `+0x1f4`
+  active flag, and **`+0x204` = the selection bitfield** (bit `0x80` =
+  selected/hovered, bit `0x02` = activated). The **selected-index writer**
+  is the swap `+0x204[old] &= 0x7f; +0x204[new] |= 0x80`.
+- Each item owns **two `CView` sub-objects** (A `+0x1c14`, B `+0x2354`,
+  stride `0xe8`) — the normal-text vs gold-text layers.
+
+### `+0xcc` (`0x4b21a0`) ties the whole thing back to Inc-2
+
+The highlight setter is `vtable+0xcc` = a **visible-flag setter**: it writes
+the view's `+0x48` flag and, *on change*, calls `+0xd4` (invalidate) **and**
+sets `+0x0c` (force-render). So `+0xcc` is the single writer that produces
+the exact two hooks Inc-2 ported this session — which is *why* the `+0x0c`
+force gate (`FUN_004b2220`) exists: a just-toggled gold layer must render on
+the transition frame. Hover = `goldView->+0xcc(1)` / `normalView->+0xcc(0)`.
+
+### Open question resolved (plan Inc-3 / quirk #27)
+
+**The fade is CPU-side, in the view's own animated draw — no `ddraw_Dll.dll`
+trace needed.** Gold on/off is a discrete `+0xcc` visibility toggle
+(instant-on, matching the M1 capture). Hide kicks a fade-*out*: `+0xcc(0)`
+calls teardown `+0xa8` (`0x4b2360`) which sets an anim mode via `+0x2c(1|3)`
+rather than snapping invisible; the view base draw `+0x9c` (`0x42f280`)
+steps that channel by `DAT_006dccf0`, gated once-per-interval by `0x4c78b0`
+(`DAT_006dccf8`) — the measured ~23-frame ramp. So the faithful fade is the
+**Inc-4** view-anim port, not a ddraw dependency.
+
+### Composition with existing findings
+
+Detection (colormap hit-test, `main-menu.md`, sets `+0x204|0x80`) →
+reaction (this driver toggles the two view layers via `+0xcc`) → render
+(Inc-2 dirty-rect walk repaints). The `+0x204` bit-0x80 is **not** the
+`WM_MOUSEMOVE wParam & 0x80` of quirk #26 — same constant, unrelated.
+
+### Next session — likely picks
+
+1. **Inc-3 PORT** — stand up the 8-item scene + two view layers per item,
+   wire `+0xcc` to the selection flags, build the `+0x8` view list and call
+   `view_render_children` (Inc-2) from the frame loop; live-verify via the
+   call-trace diff + windowed eyeball.
+2. **Inc-4 fade** — port `0x42f280`/`0x4b2360`/`+0x2c`/`0x4c78b0` to
+   reproduce the ~23-frame ramp; retire `menu.c`'s inline gold approximation.
+3. **A/B layer roles** — one `+0xcc` Frida hook resolves which of
+   `+0x1c14`/`+0x2354` is gold vs normal (and confirms the `p_hmenu01.bmp`
+   atlas is the gold layer's source).
+
 ## 2026-06-02 (pm5) — CView object model Inc-2: base view class + dirty-rect scene-graph walk ported (host-tested)
 
 Landed **Inc-2 of `docs/plans/cview-object-model.md`** — the view base

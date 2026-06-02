@@ -708,3 +708,28 @@ same number but unrelated — easy to conflate when reading `FUN_004b57c0`.
 > 📍 2026-06-02 (pm4), byte-verified against `vendor/original/Patrician3.exe`.
 > Full slot/layout tables: `menu-render-callgraph.md` §"CView object model —
 > Inc-0 RE foundation".
+
+**Addendum 2026-06-02 (pm6) — what actually sets the dirty bit, and where the
+fade lives (Inc-3 RE, `main-menu-scene-state.md`).** The clause above —
+"the gold color + any fade … replays through the internal `ddraw_Dll.dll`
+buffered draw path" — was a guess; the Inc-3 drill of `FUN_0043d030` falsifies
+the *fade-in-ddraw* part:
+
+- Each menu item has **two `CView` layers** (normal + gold, at item `+0x1c14`
+  / `+0x2354`). Hover doesn't just "mark a rect dirty" — the scene calls
+  **`vtable+0xcc` (`0x4b21a0`)**, a **visible-flag setter**: it writes the
+  view's `+0x48` flag and *on change* calls `+0xd4` (the invalidate above)
+  **and** sets the `+0x0c` force-render flag. So the selected-index → dirty
+  chain is driven by an explicit `set_visible(true)` on the gold layer, not
+  an implicit consequence of the `FUN_004b57c0` selected-child branch alone.
+- **The fade is CPU-side, in `Patrician3.exe`, not ddraw.** `+0xcc(0)` (hide)
+  calls teardown `+0xa8` (`0x4b2360`) → `+0x2c(1|3)`, kicking a fade-*out*
+  anim instead of a hard hide; the view's `+0x9c` draw (`0x42f280`) steps
+  that channel, scheduled against **`var_total_ms` (0x6dccf8, quirk #24)** by
+  the gate `0x4c78b0` (fires when the global ms clock passes a per-channel
+  deadline). That is the M1-measured ~23-frame ramp — reproducible without a
+  ddraw trace (Inc-4 port target).
+
+The "1-frame snap = invalidate→repaint" core of this quirk stands; only the
+*source of the dirty bit* (an explicit `+0xcc` visible toggle) and the
+*location of the fade* (view anim, not ddraw) are now pinned down.

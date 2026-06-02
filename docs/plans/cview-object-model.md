@@ -118,16 +118,31 @@ per-frame loop (`FUN_004b8a40`) — that wiring is part of Inc-3 (the menu
 view node has to exist before the list has anything in it).
 
 **Inc 3 — menu view + selected-index gold (fixes gaps #1, #2).**
-Port the menu's view node from **`FUN_0043d030`** (owns the node class, the
-child array, and the selected-index writer). Mechanism (corrected by Inc-0 /
-quirk #27): a selected-index change drives `vtable+0xd4` = **invalidate** the
-item's rect; the dirty node re-blits via `vtable+0xa0` on the next frame (=
-the 1-frame snap). The gold *color* + un-hover *fade* are NOT a `+0xd4` state
-machine — they emerge from the node's own re-blit render state. Open: confirm
-whether the fade is a CPU-side per-item alpha (stepped by `DAT_006dccf0`, cf.
-the `0x42f280` anim-channel loop) or lives in the `ddraw_Dll.dll` buffered
-blit; if the latter, the faithful fade needs a ddraw-DLL trace, not more
-`Patrician3.exe` RE. Retire menu.c's inline gold ramp once resolved.
+**RE DONE 2026-06-02 (pm5)** — `findings/main-menu-scene-state.md`. The
+menu model is now fully located (no longer "owns the node class" guesswork):
+- The scene object (`FUN_0043d030`) holds **8 items** in per-item parallel
+  arrays; **`+0x204[i]` is the selection bitfield** (bit 0x80 = selected;
+  bit 0x02 = activated). Selected-index writer = the `&= 0x7f` / `|= 0x80`
+  swap. Each item owns **two `CView` sub-objects** (A `+0x1c14`, B `+0x2354`,
+  stride `0xe8`) = the normal/gold text layers.
+- **The gold is a discrete visibility toggle, not a `+0xd4` state machine.**
+  `+0xcc` = `FUN_004b21a0` sets the view's `+0x48` visible flag and, on
+  change, calls `+0xd4` (invalidate) **and** sets `+0x0c` (force-render) —
+  i.e. `+0xcc` is the single writer that drives the exact Inc-2 hooks. Show
+  gold layer / hide normal layer = the swap.
+- **Open question RESOLVED: the fade is CPU-side, in the view's own anim
+  draw — no ddraw trace needed.** `+0xcc(0)` (hide) kicks a fade-*out* via
+  the teardown `+0xa8` (`0x4b2360` → `+0x2c(1|3)` anim-mode), and the view
+  base draw `+0x9c` (`0x42f280`) steps the anim channel by `DAT_006dccf0`,
+  gated once-per-interval by `0x4c78b0` (`DAT_006dccf8`) — the ~23-frame
+  ramp. **Inc-4 target**, not a ddraw dependency.
+
+**Remaining Inc-3 PORT work** (next session, after the RE above): stand up
+the 8-item scene with the two view layers per item, wire the `+0xcc`
+visible-toggle to the selection flags, build the `+0x8` view list + call
+`view_render_children` (Inc-2) from the frame loop, and live-verify
+(call-trace diff + windowed eyeball). Retire `menu.c`'s inline gold ramp
+once the view-anim fade (Inc-4) reproduces it.
 
 **Inc 4 — generalize.**
 Port additional view types (grid/table `FUN_004ad680`, etc.) as later
