@@ -475,7 +475,7 @@ dispatched (no direct callers; reached through the live screen's draw vtable):
 | tile/half px | `this+0x510/514/4d0/4d4` | ⛳ live-read |
 | scroll cell | `this+0xc640/0xc644` | ⛳ live-read / `worldcam_place` |
 | render origin px | `this+0xc650/0xc654` | computed in `FUN_0058a4f0` |
-| **tile-sprite table** | **`this+0x98`** | ❌ **NOT RE'd — the key open dep** |
+| **tile-sprite table** | **`this+0x98`** | ✅ **RE'd — loader `FUN_00589360`, see below** |
 | canvas | `this+0x530` | SGL render target wrapper |
 
 The **`this+0x98` tile-sprite table** is the central unknown: an array of
@@ -518,6 +518,81 @@ viewport width/height but omits the **origin** `this+0x14` (left) / `this+0x18`
 in-game UI panels). The render needs both: a tile at grid cell screen-x starts
 at `+0x14 - half_w` and the column clips at `+0x14 + +0x2c`. Added to the field
 table in `worldcam.h`. See engine-quirk #41.
+
+### The `+0x98` tile-sprite-table loader is `FUN_00589360` (RESOLVED, RE 2026-06-02 pm24)
+
+The pm23 "key open dep" — *how the `+0x98` per-tile-id sprite array is built* — is
+solved end to end, **fully offline**. Tool: `tools/analyze/tile_table.py`
+(reads the map straight from the CPR; validated 100% coverage against
+`0.town`).
+
+**Why the offset grep failed (the real reason).** `+0x98` is **not** a field the
+view writes by name — it is **`container+0x04`** of a small grow-able `Sprite*`
+vector embedded at **`view+0x94`**. Byte-verified in `FUN_00589360`:
+`lea edi,[esi+0x94]; mov ecx,edi; call FUN_00586d90` (store) immediately
+followed by `mov ecx,[esi+0x98]; mov ecx,[ecx+eax*4]` (read base, index by
+tile_id). So no `view+0x98 =` write ever exists — the array base is written as
+`*(this+4)` inside the vector helper. The container layout (`this = view+0x94`):
+
+| off | view off | field |
+|-----|----------|-------|
+| +0x00 | +0x94 | (unused by store) |
+| +0x04 | **+0x98** | **`Sprite**` array base** — what `FUN_00590f30` indexes |
+| +0x08 | +0x9c | count = highest tile_id stored |
+| +0x0c | +0xa0 | watermark (used by the eraser `FUN_00586e50`) |
+| +0x10 | +0xa4 | capacity — grown to `tile_id + 100` on overflow |
+
+Helpers: **`FUN_00586d90(sprite, tile_id)`** = store (grow-by-+100, copy, free
+old); **`FUN_00586e50(tile_id, force)`** = erase + shrink count; **`FUN_00586e40`**
+= finalize (watermark = count).
+
+**The loader `FUN_00589360`** (a CLightningView `__thiscall`, `ecx = view`;
+reached from the Gamescreen init `FUN_00424d50` ~line 1282, after the iso.ini
+parse). Steps, per the mmap and non-mmap branches (identical logic):
+
+1. Open **`iso\let\files.lst`** via `arc_CreateMemMapped` — a NUL-separated
+   manifest of `*.let` tile files. `TilePath=iso\let\` / `TileFormat=let` come
+   from `scripts/iso.ini` `[LIGHTNINGVIEW0]`, parsed earlier by
+   **`FUN_00587ed0`** (the config reader; stores TilePath→`view[0x12e]`,
+   CreaturePath→`view[0x12f]`, plus ~30 scalar keys incl. `SiteColor`→`+0x558`,
+   `ScrollDelay`→`+0x4e8`, `ShadowClipCorrect`→`+0x500`, fog/sound bases).
+2. For each `<name>.let`: build path (`TilePath + name`), `arc_CreateFile`, then
+   read the header through the seek/read primitives (`FUN_00402760/4027d0/
+   4027a0` = open / `arc_Seek(whence)` / `arc_Read`):
+   - `FUN_00551300` → **seek abs to off 2, read u16 = `tile_id`**
+   - `FUN_005512d0` → **seek abs to off 4, read u32 = sprite `param`**
+3. Create the sprite `FUN_0054f7e0(param, 0, 1)`, register it at
+   `table[tile_id]` via `FUN_00586d90`, then load the actual graphic:
+   `table[tile_id]->vtable[0x34](pathString)`.
+4. **Render-order sort** (lines ~186-238): bubble-sort `view[0xab]` (a tile-id
+   list of length `view[0x41]`) by the sprite's category byte at
+   `sprite[-0x3c]+0x40`, then tally per-category counts into `view+0x574+cat`
+   and prefix-sum them — a draw-priority bucket table.
+5. Repeat 1-3 for **`iso\lcr\files.lst`** (`CreaturePath`) into a *separate*
+   creature structure (`FUN_00557d10`/`FUN_00568c40`, vtable[0x10]) — not the
+   `+0x98` tile table.
+
+**`.let` file header** (every file, 923 of them): `{ u16 magic=0x5200, u16
+tile_id@2, u32 param@4, … }`. See engine-quirk #42.
+
+**tile_id → graphic mapping (validated).** `iso\let\files.lst` lists 923
+`*.let`; their `tile_id@2` is a clean **bijection over 1..923** (no dups), and
+**every one of the 498 distinct tile_ids used by `0.town`'s grid (range 1..904)
+resolves to a `.let`** — 100% coverage. The names are the terrain/building set:
+`1 schwarz` (void/black), `2-4 strasse_*` (street edges), `5-7 klippen_*`
+(cliffs), `8 armenhauss1` (poorhouse), `10 getreidehof` (granary), `14 gilde`
+(guild), … So the world-grid `u16 tile_id` indexes `view+0x98` directly; the
+`.let` at manifest-resolved `tile_id` is the sprite. iso.ini also fixes the base
+iso geometry: `TileSize=34 21`, `DownVector=17 11` (the per-map live
+`+0x510/4d4/4d0` still override at scroll-init).
+
+**Render is now offline-unblocked.** A placeholder blit keyed by `tile_id` (or
+the real `.let` decode, a follow-up SGL-side task) can be driven entirely from
+data the port already has: `g_world` grid + the `tile_table.py` map.
+
+> 📍 Loader `FUN_00589360` @ 0x589360; vector helpers `FUN_00586d90`/`e50`/`e40`
+> @ 0x586d90; config reader `FUN_00587ed0` @ 0x587ed0; consumer `FUN_00590f30`
+> @ 0x590f30. Tool: `tools/analyze/tile_table.py`. Config: `scripts/iso.ini`.
 
 ## Orchestration (static-verified callers)
 

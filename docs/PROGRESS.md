@@ -7,6 +7,71 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-02 (pm24) — RESOLVED the `+0x98` tile-sprite-table loader (`FUN_00589360`); render is offline-unblocked
+
+Took pm23's next-pick #1 — the one remaining **offline-derivable** blocker for
+the scrollmap terrain render — and closed it end to end with pure static RE plus
+a data cross-check. No Frida, no visual session. The pm23 "key open dep" (how
+the renderer's `view+0x98` per-tile-id sprite array is populated) is now fully
+mapped, and the **tile_id → graphic mapping is recovered and validated at 100%
+coverage** against a real town grid.
+
+### What was learned (static-verified + data-validated)
+
+1. **The loader is `FUN_00589360`** (a CLightningView `__thiscall`, reached from
+   the Gamescreen init `FUN_00424d50` ~line 1282). It reads **`iso\let\files.lst`**
+   (manifest of 923 `*.let` tiles), and per file: `arc_CreateFile` → **seek to
+   off 2, read u16 = `tile_id`** (`FUN_00551300`) → seek off 4, read u32 param
+   (`FUN_005512d0`) → create sprite (`FUN_0054f7e0`) → register at
+   `table[tile_id]` (`FUN_00586d90`) → load graphic via `sprite->vt[0x34]`.
+2. **Why the `+0x98` offset grep kept failing** (the headfake that blocked pm23):
+   `+0x98` is **`container+0x04`** of a grow-able `Sprite*` vector embedded at
+   **`view+0x94`** — byte-verified (`lea edi,[esi+0x94]; call FUN_00586d90`
+   then `mov ecx,[esi+0x98]; mov ecx,[ecx+eax*4]`). No `view+0x98 =` write exists
+   in source form; the base is written as `*(this+4)` in the vector helper. The
+   vector grows by +100 (`cap = tile_id + 100`).
+3. **The config is `scripts/iso.ini` `[LIGHTNINGVIEW0]`** (literally names the
+   class) — `TileFormat=let`, `TilePath=iso\let\`, `TileSize=34 21`,
+   `DownVector=17 11`, etc. Parsed by **`FUN_00587ed0`** into view fields.
+4. **`.let` header** `{u16 magic=0x5200, u16 tile_id@2, u32 param@4}`. Filenames
+   are cosmetic; the authoritative id is inside the file.
+5. **Validation**: 923 `.let`, tile_ids a clean bijection over `1..923`; **all
+   498 distinct grid tile_ids in `0.town` (range 1..904) resolve to a `.let`** —
+   100% coverage. Names are the terrain/building set (1=schwarz/void,
+   2-4=strasse, 5-7=klippen, 8=armenhauss1, 10=getreidehof, 14=gilde, …).
+
+### Landed
+
+- `tools/analyze/tile_table.py` — reconstructs the tile_id → (`.let`, param) map
+  straight from the CPR; `--town` cross-checks coverage. Reusable by the render
+  port (placeholder or real blit) and the eventual `.let` decoder.
+- `docs/findings/save-load.md` — new "The `+0x98` tile-sprite-table loader is
+  `FUN_00589360`" subsection (container layout at `view+0x94`, the loader steps,
+  the `.let` header, the validated mapping); flipped the render-dependency table
+  cell ❌→✅.
+- `docs/findings/engine-quirks.md` #42 — the `container+0x04`/`view+0x94` headfake
+  + the tile_id-baked-at-offset-2 / `0x5200` magic.
+- This entry. No C/test changes; host suite unaffected.
+
+### Next session — likely picks
+
+1. **Scrollmap render of `g_world` — THE human visual checkpoint** (now fully
+   unblocked offline). With the user present: launch the drop-in, read the six
+   live viewport fields off `DAT_006e51ac` at the INGAME anchor
+   (`+0x2c/30/4d0/4d4/510/514` + scroll `+0xc640/644` + render origin
+   `+0xc650/654`), drive the iso walk of `FUN_00590f30` over `g_world`'s grid,
+   blit each cell keyed by `tile_id` (placeholder sprite first, sourced from
+   `tile_table.py`), and **diff against retail's `--capture-at-anchor INGAME`**.
+2. **The `.let` graphic decode (SGL-side)** — to blit *real* terrain rather than
+   placeholders: decode the `.let` payload (after the 8-byte header) and the
+   sprite vtable (`0x18` blit+subid, `0x54` per-subid height@`+6+sub*8`,
+   `0x50` category, `0x34` load). This is the one remaining piece between
+   placeholder and faithful terrain; autonomous static RE on the asset format.
+3. **The render-order/category model** — `FUN_00589360`'s sort uses the sprite
+   category byte at `sprite[-0x3c]+0x40` and builds the `view+0x574` bucket
+   prefix-sums; decode what those categories mean (likely terrain/road/building/
+   water layering) when porting the draw order.
+
 ## 2026-06-02 (pm23) — Found the REAL terrain renderer (`FUN_00590f30`); pm22 "tile blit" was pointed at the wrong function
 
 Continued de-risking the scrollmap render (next-pick #1) with pure static RE —

@@ -1172,3 +1172,32 @@ from `sprite->vtable[0x54]()` at `+6 + sub_id*8`.
 > 📍 `0x590e20` (overlay) vs `0x590f30` (terrain), both vtable-dispatched off
 > the live screen `DAT_006e51ac`. Cell format confirms the inferred town.c
 > semantics. See the "terrain renderer" subsection in `save-load.md`.
+
+## 42. The tile-sprite table has no `+0x98` write — it's `container+0x04` of a vector hiding at `view+0x94`, and each tile's id is baked at byte offset 2 of its `.let` file
+
+Hunting the loader of the terrain renderer's `view+0x98` sprite table (quirk #41)
+by grepping for a `+0x98 =` write finds **nothing on the CLightningView** — only
+an unrelated minimap widget's own `+0x98`. The reason is a small headfake: `+0x98`
+is the **array-base field (`+0x04`) of a grow-able `Sprite*` vector embedded at
+`view+0x94`**. The loader does `lea edi,[esi+0x94]; call FUN_00586d90` and the
+helper writes `*(this+4)` — so the literal `view+0x98 =` store never exists in
+source form, and the only way to find the loader is to trace from the *read* site
+(`mov ecx,[esi+0x98]; mov ecx,[ecx+eax*4]`) or from the asset path. The vector
+grows by **+100 slots** at a time (`capacity = tile_id + 100`), so the array is
+sized to the largest tile_id ever registered, not the count of tiles.
+
+The loader (`FUN_00589360`) reads `iso\let\files.lst` — a manifest of 923 `.let`
+tile files — and for each one **does not trust the filename**: it opens the file
+and reads the tile_id from a fixed spot, **byte offset 2** (`seek(2); read u16`),
+then the sprite param from **offset 4** (`seek(4); read u32`). Files are named
+cosmetically (`schwarz.let`, `klippen_auf10_1.let`, `gilde.let`) but their
+authoritative id lives *inside* the header `{u16 magic=0x5200, u16 tile_id@2,
+u32 param@4}`. The 923 ids form a clean bijection over `1..923`, and every
+tile_id a real town grid uses resolves to one — so the world-grid `u16` indexes
+`view+0x98` directly. The constant `0x5200` magic on all 923 files is an
+unexplained format tag (`00 52` little-endian; `0x52='R'`).
+
+> 📍 Loader `FUN_00589360` @ 0x589360; vector store `FUN_00586d90` @ 0x586d90
+> (container `view+0x94`); read site `FUN_00590f30` @ 0x590f30. Config
+> `scripts/iso.ini` `[LIGHTNINGVIEW0]`. Reconstruct the map offline with
+> `tools/analyze/tile_table.py`. Full writeup in `save-load.md`.
