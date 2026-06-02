@@ -7,6 +7,80 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-02 (pm17) — world-load core PORTED (`FUN_0058eb30` data path) + host-tested end-to-end
+
+Took pm16 next-pick #1: the `FUN_0058eb30` orchestrator. Mapped the whole
+function, then split it at the natural seam — the **data assembly** (decode +
+own the world) is pure and host-testable; the **scroll/camera tail** is coupled
+to the live world object + engine globals. This chip lands the data half; the
+tail is the Windows integration.
+
+### What it is
+
+`src/world.c` / `world.h` — `world_load_town(out, index, town/spawn/nodes
+buffers)`:
+
+1. `town_parse` the terrain grid (required), then mirror its dims.
+2. allocate + zero the third `W·H` overlay grid (retail `this+0xc310`).
+3. `spawn_parse` → scatter each flat bucket into `spawn_by_id[id]` (the retail
+   `c688`/`c69c` tables, sized **5** from the table spacing).
+4. `nodes_parse` → scatter into `nodes_by_id[id]` (`c658`/`c670`, sized **6**),
+   and for the id-4 group allocate the `n_nodes`-byte all-1 flag array
+   (`this+0xc59c`, engine-quirk #35).
+
+The id tables are *views* into the parser-owned groups, not copies, so
+`world_free` only frees the owned buffers (town layers, spawn/nodes groups,
+overlay, flag array). Out-of-range ids are rejected (a defensive deviation from
+retail's unchecked `table[id*4]` scatter, consistent with the parsers).
+
+It also carries the pure **member-path** helper `world_member_path` →
+`"%s/%u.%s"` (forward slash, host-tested), which retail's caller formats before
+constructing the CArcFile.
+
+### Deliberately deferred — the engine-state tail
+
+`world_load_town` takes the **already-resolved** town index and decodes only
+world *data*. Left to the Windows integration (it owns the live world object +
+viewport state): the town-index remap (`DAT_006de4e0`, gated by
+`DAT_006de4b0`), the scroll-origin math (`FUN_00590ae0` + float viewport ratios
+over `+0x4d0/+0x4d4/+0x510/+0x514`, map extents `+0xc31c/+0xc320`), and the
+`+0xc324` handle churn (`FUN_0058b490`) / no-`.town` fallback (`FUN_0058b680`).
+The world-object field map (retail offsets → our fields) is documented in
+`world.h`'s header + `save-load.md`.
+
+### Landed
+
+- `src/world.c` / `world.h` — the core above. Reuses the pm14/pm15 parsers
+  (`town_parse`/`spawn_parse`/`nodes_parse`) unchanged. Both PE targets build
+  clean; `world.c` is in the wildcard build.
+- `tests/test_world.c` (+ Makefile wiring) — host-tested against the **real**
+  town-0 triplet (128×226; spawn counts 17,15,1,10,18; node_counts
+  24,3,3,1,29; id-4 flags ×29 all 1; overlay zeroed) plus synthetic edges
+  (member-path format incl. truncation, town-only load, out-of-range spawn/node
+  ids, id-4 present/absent/zero-node, malformed `.town`, double-free safety).
+  **62 checks**; full host suite **438/438** under ASan/UBSan. (`world.c`
+  references `FUN_0058eb30`/`FUN_0058e8c0`, already-touched by the parser
+  chips, so the headline touched-count is unchanged — this chip is new
+  host-tested *coverage*, not a new function.)
+- Docs: `save-load.md` (world-load core ✅ + refined "Next M2 chips" to the
+  Windows integration), `ROADMAP.md` M2, this entry.
+
+### Next session — likely picks
+
+1. **`FUN_0058eb30` Windows integration** — wire `world_load_town` to a live
+   world object in `main.c`: `arc_read_member(g_sgl_archive,
+   world_member_path("iso/towns", index, ext))` ×3, then the deferred remap +
+   scroll-origin math + map-extent fields. This is the first chip that actually
+   *runs* the M2 load in the drop-in (needs a frida/visual session to confirm
+   against retail — a likely human-checkpoint).
+2. **navmap `.dat` readers** (`FUN_00444d30`) — `nav_matrix`/`matrix_int`/
+   `nav_vec`; `matrix_int` is the per-cell-read outlier (quirk #33). Pure
+   parser slice like town/spawn/nodes; reads through `arc_read_member`.
+   Independent of the town integration — a good pure-port chip if staying
+   autonomous (no visual session needed).
+3. *(deferred)* scrollmap render of the decoded grid — the visible M2 payoff,
+   once the load runs live.
+
 ## 2026-06-02 (pm16) — `CArcFile` wrapper PORTED (the M2 reader's I/O plumbing)
 
 Took pm15 next-pick #2: port the `CArcFile` wrapper

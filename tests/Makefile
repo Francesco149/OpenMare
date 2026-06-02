@@ -51,10 +51,15 @@ OUT_TOWN    := build/run_town
 OBJS_TOWNREC := build/townrec.o build/test_townrec.o
 OUT_TOWNREC  := build/run_townrec
 
+# --- test: world (the FUN_0058eb30 world-load core, pure C) ---
+OBJS_WORLD  := build/world.o build/town.o build/townrec.o build/test_world.o
+OUT_WORLD   := build/run_world
+
 TEST_BINS := $(OUT_GLCFG) $(OUT_ANCHOR) $(OUT_VIEW) $(OUT_MENUSCENE) \
-             $(OUT_TOWN) $(OUT_TOWNREC)
+             $(OUT_TOWN) $(OUT_TOWNREC) $(OUT_WORLD)
 DEPS := $(OBJS_GLCFG:.o=.d) $(OBJS_ANCHOR:.o=.d) $(OBJS_VIEW:.o=.d) \
-        $(OBJS_MENUSCENE:.o=.d) $(OBJS_TOWN:.o=.d) $(OBJS_TOWNREC:.o=.d)
+        $(OBJS_MENUSCENE:.o=.d) $(OBJS_TOWN:.o=.d) $(OBJS_TOWNREC:.o=.d) \
+        $(OBJS_WORLD:.o=.d)
 
 .PHONY: all run clean fixtures
 all: $(TEST_BINS)
@@ -107,6 +112,9 @@ $(OUT_TOWN): $(OBJS_TOWN)
 
 $(OUT_TOWNREC): $(OBJS_TOWNREC)
 	$(CC) $(LDFLAGS) -o $@ $(OBJS_TOWNREC)
+
+$(OUT_WORLD): $(OBJS_WORLD)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_WORLD)
 
 build:
 	@mkdir -p $@

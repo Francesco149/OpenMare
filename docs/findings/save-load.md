@@ -250,17 +250,33 @@ against `docs/decompiled/functions.csv`.
   table scatter, the id-4 flag array, the third overlay grid, and the
   scroll-origin math (the rest of `FUN_0058eb30`) are still the orchestrator's
   job (next).
+- ✅ **CArcFile read plumbing ported** (`FUN_004027{40,60,80,a0,860}` →
+  `src/arc.c`, 2026-06-02 pm16) — the `arc_file` object + `arc_read_member`
+  whole-file idiom, all seven Archiver.dll exports bound. The `0x8000` "mode"
+  the engine hands `CArcFile::Open` is discarded by the wrapper (quirk #36);
+  the member-path format is `"%s/%u.%s"` — forward slash. See the CArcFile API
+  section above.
+- ✅ **World-load core ported** (`FUN_0058eb30` data path → `src/world.c`,
+  2026-06-02 pm17) — `world_load_town` runs the three parsers and assembles the
+  town world: scatters records into the id-indexed tables
+  (`spawn_by_id`/`nodes_by_id`, sized 5/6 from the retail table spacing),
+  allocates + fills the id-4 all-active flag array, and allocates + zeroes the
+  third `W*H` overlay grid. Host-tested end-to-end against the real town-0
+  triplet + synthetic edges (`tests/test_world.c`, 62 checks); the world-object
+  field map is in `src/world.h`. The pure member-path build (`world_member_path`,
+  `"%s/%u.%s"`) lives here too.
 - **Next M2 chips:**
-  - **`FUN_0058eb30` orchestrator** — wrap `town_parse` + `spawn_parse` +
-    `nodes_parse` into the real stateful world-load: CArcFile path-build/read
-    over the CPR, scatter records into the world object's id tables, allocate
-    the id-4 flag array + the third `W*H` overlay grid, run the scroll-origin
-    math (`FUN_00590ae0`) and the town-index remap (`DAT_006de4e0` table). Needs
-    the world-object struct + the CArcFile wrapper ported first.
+  - **`FUN_0058eb30` Windows integration** — the engine-state tail
+    `world_load_town` deliberately omits: the town-index remap
+    (`DAT_006de4e0[id&0x7f] | id&0x80`, gated by `DAT_006de4b0`), the
+    scroll-origin math (`FUN_00590ae0` + the float viewport ratios over
+    `+0x4d0/+0x4d4/+0x510/+0x514`, map extents `+0xc31c/+0xc320`), and the
+    `+0xc324` handle churn (`FUN_0058b490`) / no-`.town` fallback
+    (`FUN_0058b680`). Wire `world_load_town` to a live world object in `main.c`
+    via `arc_read_member(g_sgl_archive, world_member_path(...))`.
   - navmap `.dat` readers (`FUN_00444d30`) — `nav_matrix` / `matrix_int` /
-    `nav_vec`; `matrix_int` is the per-cell-read outlier (quirk #33).
-  - the CArcFile path-build + read plumbing (`FUN_00402760`/`004027a0` over
-    `src/arc.c`) — shared by all three parsers above.
+    `nav_vec`; `matrix_int` is the per-cell-read outlier (quirk #33). Now also
+    feeds through `arc_read_member`.
   - **scrollmap render** consuming the decoded grid — the visible M2 payoff.
 - `FUN_004335b0` (load-save) vs `FUN_00498760` (new-game) divergence — where a
   *saved* game injects live entity/economy state on top of the scenario base.

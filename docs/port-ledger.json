@@ -27173,7 +27173,8 @@
     "src/arc.h",
     "src/town.c",
     "src/town.h",
-    "src/townrec.h"
+    "src/townrec.h",
+    "src/world.h"
    ]
   },
   {
@@ -27185,7 +27186,9 @@
    "src": [
     "src/arc.h",
     "src/townrec.c",
-    "src/townrec.h"
+    "src/townrec.h",
+    "src/world.c",
+    "src/world.h"
    ]
   },
   {

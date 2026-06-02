@@ -169,15 +169,17 @@ real wins; everything else in the leaf list is a 1-caller helper.
 - **Globals:** `DAT_006de4a0` (packed game time — quirk #16), `DAT_006de4b0`
   (town count), `DAT_006de508` (towns array, stride `0x9f8`), `DAT_006dd7a4`
   (town detail, stride `0x180`).
-- **Next:** the **`FUN_0058eb30` orchestrator** that ties the three parsers
-  (`town_parse`/`spawn_parse`/`nodes_parse`) into a stateful world-load —
-  CArcFile read, id-indexed table scatter, the id-4 all-1 flag array, the third
-  runtime overlay grid + grid-reuse, the scroll-origin math, and the town-index
-  remap (`DAT_006de4e0`); the navmap `.dat` readers (`FUN_00444d30`); then
-  **scrollmap render** of the decoded grid (the visible M2 payoff). The
-  **CArcFile read plumbing** the three parsers share is **PORTED 2026-06-02**
-  (`src/arc.c` — `arc_file`/`arc_read_member`, all 7 Archiver.dll exports
-  bound; the member-path build stays with the orchestrator caller).
+- **Next:** the **`FUN_0058eb30` Windows integration** — wire the now-ported
+  world-load *core* to a live world object: `arc_read_member` ×3 +
+  `world_member_path`, then the deferred engine-state tail (town-index remap
+  `DAT_006de4e0`, scroll-origin math `FUN_00590ae0`, map-extent fields
+  `+0xc31c/+0xc320`, the `+0xc324` handle churn). Then the navmap `.dat`
+  readers (`FUN_00444d30`); then **scrollmap render** of the decoded grid (the
+  visible M2 payoff). Already ported 2026-06-02: the **CArcFile read plumbing**
+  (`src/arc.c` — `arc_file`/`arc_read_member`, 7 Archiver.dll exports) and the
+  **world-load core** (`src/world.c` — `world_load_town`: parsers + id-table
+  scatter + id-4 flag array + overlay grid, host-tested vs the real town-0
+  triplet, `tests/test_world.c`).
 - **Quirks:** #16 (packed clock), #17 (silent read fail), #32 (FUZZY backtrace
   caveat), #33 (`.town` whole-file read + index-gated trailer), #34 (dead
   pre-zero + verbatim cell copy), #35 (`.spawn`/`.nodes` depth mismatch +

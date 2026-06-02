@@ -41,8 +41,8 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4bc010 | FUN_004bc010 | 1647 | glcfg.c, glcfg.h, main.c |
 | 0x4bdae0 | FUN_004bdae0 | 21 | view.c, view.h |
 | 0x4caad0 | FUN_004caad0 | 126 | menu_scene.h |
-| 0x58e8c0 | FUN_0058e8c0 | 611 | arc.h, town.c, town.h (+1) |
-| 0x58eb30 | FUN_0058eb30 | 1196 | arc.h, townrec.c, townrec.h |
+| 0x58e8c0 | FUN_0058e8c0 | 611 | arc.h, town.c, town.h (+2) |
+| 0x58eb30 | FUN_0058eb30 | 1196 | arc.h, townrec.c, townrec.h (+2) |
 | 0x63bd1a | FUN_0063bd1a | 164 | glcfg.c |
 | 0x64f49c | FUN_0064f49c | 116 | glcfg.c |
 | 0x6592c2 | FUN_006592c2 | 29 | view.c |
