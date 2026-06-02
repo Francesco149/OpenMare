@@ -766,3 +766,38 @@ diverge from retail, which faithfully re-walks them.
 > branch); our port: `src/view.c` `view_base_set_visible` / the
 > `view_render_children` gate, exercised by `tests/test_menu_scene.c`
 > (`test_render_after_select`).
+
+## 29. Every CView show/hide transition can play a sound — from a per-mode AIL sample table baked into the view
+
+The CView base transition state machine (the one `set_visible`'s hide teardown
+kicks — see `findings/main-menu-scene-state.md` §"Inc-4 RE") doesn't just change
+a mode integer; **on each mode change it plays an AIL/Miles sample** keyed by the
+*new* mode. The view carries a 4-entry table at `+0x70` (`int[4]`, one slot per
+transition mode `0..3`); the mode-setter `FUN_004023e0` (`vtable+0x2c`), whenever
+the *previous* mode was not 2, calls the shim `FUN_004b1ea0`:
+
+```c
+int id = *(int*)(this + 0x70 + new_mode*4);
+if (id != -1 && DAT_006dccdc /* sound enabled */)
+    soundmgr->FUN_004c45a0(id);   // _AIL_set_sample_file + _AIL_start_sample
+```
+
+The SHOW path (`FUN_004b2320`) does the same with the mode-3 slot `+0x7c`
+(`= +0x70[3]`). A table entry of `-1` means that mode is silent — so the sound
+is *opt-in per view, per mode*: a view wires up only the transitions it wants
+audible (e.g. a menu item's hover/confirm "click"), and the engine's generic
+transition machinery plays them for free. This is why the menu UI has those
+crisp per-action ticks without any bespoke "play click on hover" code at the
+menu layer — the sound is a property of the **view transition primitive**, not
+the menu.
+
+The gate `DAT_006dccdc` is the global sound-enable flag (also checked by the
+audio teardown `FUN_00441ac0` and the player). The 4-voice round-robin in
+`FUN_004c45a0` scans the manager's sample slots for a free one (status `2` =
+stopped) before loading — so rapid transitions reuse voices rather than stacking.
+
+> 📍 `0x4023e0` (mode-setter, the `old != 2` sound gate), `0x4b1ea0` (per-mode
+> table lookup `+0x70[mode]`), `0x4b2320`/`0x4b2360` (show/hide), `0x4c45a0`
+> (AIL player), `DAT_006dccdc` (sound-enable). Not yet ported — Inc-4 keeps the
+> snap-toggle until the live session (no audio sink in the headless harness;
+> see `findings/main-menu-scene-state.md` open-Q #2).

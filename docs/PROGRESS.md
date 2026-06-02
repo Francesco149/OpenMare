@@ -7,6 +7,70 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-02 (pm8) — Inc-4 RE: the CView transition/animation state machine (static decode + a pm6 correction)
+
+Drilled the four Inc-4 fade port targets — `0x42f280` (`+0x9c` draw),
+`0x4b2360` (`+0xa8` hide), the `+0x2c` mode-setter (`0x4023e0`), and the
+stepper `0x4c78b0` — purely read-only (r2 + decompile). New section in
+`findings/main-menu-scene-state.md` §"Inc-4 RE"; **no code** (the port + the
+gold-mechanism decision both want a live trace — see below). New
+**engine-quirk #29**.
+
+### The correction
+
+The pm6 finding said the `+0xa8` hide-kick "sets an anim mode via `+0x2c` …
+and the view draw `+0x9c` steps *that channel* by `DAT_006dccf0`." That
+**conflated two independent timed systems** on the view, which the byte-level
+read now separates:
+
+- **System ① — the transition state machine** (mode at `+0x04`, `0..3`).
+  What `set_visible`'s hide actually kicks. Mode-setter saves old→`+0x08`,
+  invalidates the view (→ Inc-2 repaint), and **plays a per-mode sound**. The
+  stepper `0x4c78b0` advances it on a **`var_total_ms` (`0x6dccf8`) ms-clock**
+  deadline (`+0xd8`), with first/repeat intervals (`+0xe0`/`+0xdc`) and a step
+  counter (`+0xe4`). It's the **generic engine-wide UI transition tick**
+  (polled by `0x43ed40`/`0x43edb0` and hundreds of screen drivers), not
+  menu-specific.
+- **System ② — the sprite-alpha loop** (`+0x294`, 8 channels). The `0x42f280`
+  draw computes `alpha = ((chan[0] - DAT_006dccf0) * 255) / 1000` against the
+  **per-frame** clock — a 1000 ms linear alpha ramp, *unconditional on the
+  mode*. This is the only explicit per-frame alpha curve in the view code.
+
+### So which one is the gold fade?
+
+Open, and **the static binary can't say** — it's a Frida read of a menu-item
+layer's struct during a live hover. System ② (the 1000 ms/255 alpha curve, ≈
+the measured ~23 frames) is the leading candidate for the *visible* fade;
+System ① is what the hover *demonstrably kicks* (and may push the fade into the
+`ddraw_Dll.dll` blit, consistent with quirk #27). Either way the port keeps the
+snap-toggle (`anim_on_hide = NULL`) until the live session.
+
+### Engine-quirk #29 — view transitions play sounds for free
+
+Every CView show/hide transition can play an AIL/Miles sample from a 4-entry
+per-mode table at `view+0x70` (`-1` = silent), gated by the global sound-enable
+flag `DAT_006dccdc`. The menu UI's per-action "clicks" are a property of the
+**view transition primitive**, not bespoke menu code — which is why no
+"play-click-on-hover" call exists at the menu layer.
+
+### Next session — likely picks
+
+The two top menu picks have **converged on one user-present session** — when
+the gold layer is actually blitting there is something to both *wire* and
+*watch fade*, and the same Frida attach answers the System ①/② question:
+
+1. **Inc-3 Phase B + Inc-4, together (needs a user-present visual/Frida
+   session).** Wire the SGL gold-atlas blit into `menu_scene_set_blit`, call
+   `menu_scene_set_selected(menu_hit_test(...))` + `menu_scene_render()` from
+   `main.c` (replacing `menu.c`'s inline fade); **then** Frida-read a hovered
+   item layer to pick System ①/② and the exact curve, port the fade as
+   `anim_on_hide`, and retire `menu.c`. Live-verify (call-trace diff + windowed
+   eyeball of the gold snap/ramp). The RE groundwork is now complete on both.
+2. **M2 save loader** (the other open thread, Frida-drivable now) — trace the
+   binary save deserializer (`findings`/ROADMAP M2 card; the INI loaders are
+   mapped, the binary town/ship/world reader is not). A good *autonomous*
+   pick if a visual session isn't imminent.
+
 ## 2026-06-02 (pm7) — Inc-3 PORT Phase A: the 8-item menu scene model, host-tested (`src/menu_scene.c`)
 
 Ported the **main-menu scene's per-item two-layer view model** — the PORT half

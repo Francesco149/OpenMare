@@ -170,16 +170,107 @@ atlas-blit bridge + the frame-loop call (replacing `menu.c`'s inline fade) are
 **Phase B**, which needs a windowed eyeball. The sticky force-render flag this
 surfaced is **engine-quirk #28**.
 
+## Inc-4 RE 2026-06-02 (pm8) — the CView transition/animation state machine (static decode)
+
+Drilled the four Inc-4 port targets in r2 + decompile. The result is a
+**correction**: the pm6 finding wrote that the `+0xa8` hide-kick "sets an anim
+mode via `+0x2c` … and the view draw `+0x9c` (`0x42f280`) steps *that channel*
+by `DAT_006dccf0`." That conflated **two independent timed systems** on the
+view. They are separate:
+
+### System ① — the transition state machine (mode `+0x4`, ms-clocked)
+
+A generic per-view show/hide *transition*. This is what `set_visible`'s hide
+teardown (`+0xa8`) drives — **not** a sprite-alpha channel. Field map
+(int-index → byte offset; `this` = the view), all byte-verified:
+
+| field | meaning |
+|---|---|
+| `+0x04` (int) | **current transition mode** `0..3` (the `in_ECX[1]` the stepper gates on) |
+| `+0x08` (int) | previous mode (saved on change) |
+| `+0x42` (u8) | hide-variant flag — selects hide → mode **1** vs mode **3** |
+| `+0x43` (u8) | "currently shown" latch |
+| `+0x70` (int[4]) | **per-mode AIL sample-index table** (`-1` = silent); see quirk #29 |
+| `+0x7c` (int) | `= +0x70[3]`, the show/mode-3 sound slot |
+| `+0xb8` (int) | channel-state (`== 2` = a timed step is armed) |
+| `+0xbc` (u8) | running/active byte (the stepper clears it when mode ≠ 2) |
+| `+0xd8` (uint) | **next deadline**, compared against `var_total_ms` (`0x6dccf8`) |
+| `+0xdc` / `+0xe0` (int) | repeat-step / first-step interval (ms) |
+| `+0xe4` (int) | step counter |
+
+The methods (all on the shared `0x66ccf8` base vtable, so the menu-item layers
+inherit them):
+
+- **`+0x2c` mode-setter** = `FUN_004023e0`. Clamps the arg to `0..3`; no-op if
+  unchanged; else saves old→`+0x08`, new→`+0x04`; **if the old mode ≠ 2**, fires
+  the per-mode sound (`FUN_004b1ea0`, below); then calls `+0x3c` (region
+  refresh `0x402490`) and `+0xd8` **invalidate_rect** — so a mode change marks
+  the view dirty → repaints (ties straight into the Inc-2 walk).
+- **`+0xc4`** = `FUN_004026e0` → `return *(u8*)(this+0x42)` (the hide-variant flag).
+- **`+0xa8` HIDE** = `FUN_004b2360`: clears `+0x43`; if `+0xc4()` set **and**
+  `param != 0` → mode-setter(**3**), else mode-setter(**1**). Returns old `+0x43`.
+- **`FUN_004b2320` SHOW** (the symmetric counterpart, neighbor of `set_visible`):
+  if `+0x43 == 0`, play the show sound (`+0x7c` index, gated like below); set
+  `+0x43 = 1`; mode-setter(**3**); return 1.
+- **`FUN_004b1ea0`** (the sound shim): `id = *(int*)(this + 0x70 + mode*4)`;
+  `if (id != -1 && DAT_006dccdc != 0) soundmgr->FUN_004c45a0(id)`. `FUN_004c45a0`
+  is the **AIL/Miles sample player** (`_AIL_set_sample_file` + `_AIL_start_sample`,
+  4-voice round-robin). `DAT_006dccdc` = the global sound-enable gate.
+- **`FUN_004c78b0` the stepper** (`char` return = "a step elapsed this frame"):
+  requires mode (`+0x04`) `== 2` to keep the active byte; the timed advance is
+  gated on `+0xb8 == 2` **and** the active byte **and** `+0xd8 < var_total_ms`;
+  when it fires it reschedules `+0xd8 = (counter==0 ? firstInterval : repeatInterval) + var_total_ms`,
+  bumps the counter, returns 1. **Driven by `var_total_ms` (`0x6dccf8`, the
+  wall-ms accumulator — quirk #24), NOT the per-frame `DAT_006dccf0`.** Polled
+  by the scene helpers `FUN_0043ed40`/`FUN_0043edb0` (which on a `1` return swap
+  two sub-views' `+0x34` visibility and advance `+0x214`) and ~hundreds of
+  screen drivers engine-wide — this is the **generic UI transition tick**, not
+  menu-specific.
+
+### System ② — the sprite-alpha channel loop (`+0x294`, frame-clocked)
+
+Separately, the `+0x9c` draw `0x42f280` walks an **8-entry channel array** at
+`this+0x294` (stride `0x10`), each gated on `chan[0] > DAT_006dccf0` (the
+**per-frame** elapsed-ms clock). For a live channel it computes
+`alpha = ((chan[0] - DAT_006dccf0) * 255) / 1000` (the `0x10624dd3`/`>>5`
+magic-divide), clamps to `0xff`, and builds `color = (alpha << 24) | 0x00ffffff`
+(white RGB, ramped alpha) which it hands to the blit (`0x4bb330`). This loop is
+**unconditional on the transition mode** — it's the title scene's sprite/cursor
+frame blend (the same path that draws the `"V1.1"` watermark and indexes the
+`0x6970d8/0x6970dc` frame tables via `+0x28c`).
+
+### What this means for the gold fade (the open question, now sharper)
+
+The ~23-frame gold ramp is produced by **one** of these, and the static binary
+can't tell us which without a live trace:
+
+- If gold is **System ①**: the swap is a discrete mode 2↔1/3 transition whose
+  *pixels* fade inside the `ddraw_Dll.dll` buffered blit (consistent with
+  quirk #27's "the CPU side only marks rects dirty"), with the ms-clocked
+  stepper pacing it — i.e. the fade curve lives in the renderer, not here.
+- If gold is **System ②**: there's a `+0x294` channel on the menu-item layer
+  whose `alpha` linearly ramps over a **1000 ms** window (`/1000` above) against
+  the frame clock — which at the engine's frame rate is plausibly ~23 frames.
+
+The `+0x294` 1000 ms/255-step alpha math is the **only explicit per-frame alpha
+curve in the view code**, so System ② is the leading candidate for the *visible*
+fade; System ① (mode + sound + dirty-rect) is what the hover toggle demonstrably
+*kicks*. Resolving which (and whether the menu-item layers even populate
+`+0x294`) is a **Frida read** of the item layer's struct during a live hover —
+do it in the same session as Phase B (when the gold layer is actually blitting
+and there is something to watch fade). Until then the port keeps the snap-toggle
+(`anim_on_hide = NULL`).
+
 ## Open / next-session (runtime, deferred-verification)
 
 1. ~~**A vs B layer roles**~~ — **RESOLVED above** (A=normal, B=gold; args
    byte-verified). Remaining live check: confirm the gold layer's sprite
    source is the `p_hmenu01.bmp` atlas (item #3 below) when Phase B is wired.
-2. **The fade channel math** — port target for Inc-4: `0x42f280` (`+0x9c`)
-   + `0x4b2360` (`+0xa8`) + the `+0x2c` anim-mode setter + the
-   `DAT_006dccf8`-gated stepper `0x4c78b0`. Decode the alpha/frame curve to
-   reproduce the ~23-frame ramp exactly (the M1 approximation in `menu.c`
-   can then be retired).
+2. **The fade mechanism** — the static decode is done (Inc-4 RE section above):
+   System ① (mode/sound/ms-stepper) vs System ② (`+0x294` frame-clocked alpha,
+   1000 ms/255 curve). The remaining work is a **Frida read** of a menu-item
+   layer's struct during a live hover to pick the System and the exact curve,
+   then port + retire `menu.c`'s approximation. Combine with Phase B.
 3. **Reconcile with the M1 atlas approach** — confirm the gold layer view
    draws from `p_hmenu01.bmp` (the two-view model and the atlas should be
    the same pixels via different mechanisms).
