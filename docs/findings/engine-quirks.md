@@ -1201,3 +1201,48 @@ unexplained format tag (`00 52` little-endian; `0x52='R'`).
 > (container `view+0x94`); read site `FUN_00590f30` @ 0x590f30. Config
 > `scripts/iso.ini` `[LIGHTNINGVIEW0]`. Reconstruct the map offline with
 > `tools/analyze/tile_table.py`. Full writeup in `save-load.md`.
+
+## 43. A `.let` is a sprite *descriptor* (not pixels), and what a tile *is* lives in its embedded `.aim` path — not its filename
+
+The engine only reads two header fields out of a `.let` (the `tile_id@2` and the
+sprite-class `param@4`, quirk #42). The **rest of the file is parsed by the SGL
+sprite object's load method** (`table[tile_id]->vtable[0x34](letPath)` — engine
+calls into `ddraw_Dll.dll`), so the `.let` payload is a *sprite descriptor*, not
+image data. Its shape (byte-confirmed across the 923 files):
+
+```
+@0x00  u16 magic   = 0x5200
+@0x02  u16 tile_id
+@0x04  u32 param           (sprite-class selector → FUN_0054f7e0 switch)
+@0x08  u32 colorkey = 0xffff00ff   (magenta transparency key; recurs per frame)
+...    per-class header (size VARIES by class: 0x38 single-frame, 0x3c for the
+       schwarz multi-frame class, …) then a run of frame records, each ending
+       in a length-prefixed image path:  { …, u32 len, char[len] ".aim" path }
+```
+
+Two load-bearing gotchas for anyone classifying or decoding tiles:
+
+1. **The `.let` *filename* is frequently meaningless.** Low ids have descriptive
+   names (`schwarz`, `klippen_*`, `rasen_grass_*`) but a large block of ids are
+   **numeric** (`1_1.let`, `2_9.let`, `8_1.let`) — and *all* of those point at
+   the **same base `.aim`** (e.g. `1_1`/`2_9`/`8_1`/`5_8` → `wasser_neu.aim`, the
+   harbour water). The numeric families are edge/corner/transition variants of
+   one material. So the authoritative descriptor of *what a tile is* is the
+   **first `.aim` basename inside the `.let`**, never the `.let` name. Classifying
+   `0.town` by filename mislabels **all 6 179 water cells** (Lübeck's harbour) as
+   "building"; classifying by `.aim` basename fixes it.
+
+2. **The header size is per-class**, because the `.let` is consumed by the
+   class-specific `vtable[0x34]`. A universal `.let` byte-decoder is therefore a
+   per-class job (each sprite class in the `FUN_0054f7e0` switch parses its own
+   layout) — *not needed* for the render, which calls the SGL load and only needs
+   the tile_id→`.aim` map. The real pixels are in the **`.aim`** files (3 409 in
+   the archive, incl. fonts — the engine-wide image format, decoded by the SGL
+   DLL); reimplementing `.aim` is off the render's critical path while the port
+   calls `ddraw_Dll.dll`.
+
+> 📍 `.aim`-basename extractor + `build_aim_map` in `tools/analyze/tile_table.py`;
+> offline iso preview keyed by category in `tools/analyze/town_preview.py`.
+> Sprite factory `FUN_0054f7e0` @ 0x54f7e0 (param→class switch, returns
+> `alloc+0x3c` for the big classes — the `sprite[-0x3c]` category base of
+> quirk #41). Full writeup in `save-load.md`.

@@ -7,6 +7,68 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-02 (pm25) — Offline iso-walk render VALIDATED visually; `.let` is a sprite descriptor; c640/c644 scroll fix
+
+Took pm24 next-pick #2 (the `.let`/sprite-vtable decode) and, rather than sink a
+session into a per-class `.let` byte-decoder (a rabbit hole the render doesn't
+need — the port calls the SGL DLL's load), turned the completed render RE into a
+**visual, offline validation** of the whole scrollmap pipeline. No Frida, no
+user, no engine.
+
+### What was learned / built
+
+1. **`.let` is a per-class sprite *descriptor*, not pixels** (engine-quirk #43).
+   `{magic=0x5200, tile_id@2, param@4, colorkey=0xffff00ff@8, …per-class header…,
+   frame records each ending in `{u32 len, char[len] ".aim" path}`}`. The engine
+   reads only tile_id+param; the SGL sprite's `vtable[0x34]` parses the rest and
+   decodes the referenced `.aim` (the real image format — 3 409 in the archive).
+   So reimplementing `.let`/`.aim` is **off the render's critical path** while the
+   port calls `ddraw_Dll.dll`.
+2. **Classify tiles by the embedded `.aim` basename, not the `.let` filename.**
+   Numeric `.let` names (`1_1`, `2_9`, `8_1`, `5_8`) are all variants of one
+   `.aim` (`wasser_neu` = harbour water). Filename-classification mislabels all
+   **6 179 Lübeck water cells** as buildings; `.aim`-basename fixes it.
+3. **Offline iso-walk preview — `tools/analyze/town_preview.py`** (KEEP — user
+   asked; reused by the render port + the eventual retail diff). Renders a `.town`
+   exactly as `FUN_00590f30` walks layer 0, placeholder-coloured by material.
+   `0.town` → a **coherent Hanseatic iso town** (harbour, road net, walled city,
+   shore cliffs over grass) that **structurally matches retail's INGAME frame**.
+   Validates grid-parse + tile_id→material + iso projection end-to-end, offline.
+   Pushed to the feed.
+4. **Scroll-field fix (byte-verified):** `worldcam.h` had `+0xc640/0xc644` as
+   "scroll x/y" — **reversed**. `FUN_00590f30` `imul [+0xc640],[grid_w]` ⇒
+   `+0xc640` = ROW (y, + parity source), `+0xc644` = COLUMN (x). Fixed.
+
+### Landed
+
+- `tools/analyze/town_preview.py` — offline category-coloured iso render of a
+  `.town` (the map visualization; **keep**).
+- `tools/analyze/tile_table.py` — `+_first_aim` / `+build_aim_map` (tile_id →
+  `.aim` basename), reusable by any tile classifier/decoder.
+- `src/worldcam.h` — corrected c640/c644 = row/col (was reversed).
+- `docs/findings/save-load.md` — `.let` descriptor format + offline-validation
+  subsection + the scroll-field correction.
+- `docs/findings/engine-quirks.md` #43 — `.let` is a descriptor; `.aim`-basename
+  is the material, not the filename.
+- This entry. No C/test changes; host suite unaffected.
+
+### Next session — likely picks
+
+1. **The scrollmap render visual checkpoint (M2 #1) — needs the user.** Read the
+   live geometry off `DAT_006e51ac` at the INGAME anchor (vp origin/extent
+   `+0x14/18/2c/30`, tile/half `+0x510/514/4d0/4d4`, scroll `+0xc640 row /
+   +0xc644 col`, render origin `+0xc650/654`), feed `town_preview`'s walk to crop
+   the exact retail viewport, and diff. The live read also pins the true per-map
+   tile geometry (retail's INGAME is 1280×1024 and its tiles look larger than the
+   iso.ini 34×21 base — confirm the live `+0x510/514`).
+2. **Port the pure iso-walk of `FUN_00590f30`** into `src/` (mirror the
+   `worldcam.c` pure/integration boundary): grid + camera → ordered blit list via
+   an emit callback; SGL `vtable[0x18]` blit + `vtable[0x54]` height stay the
+   integration's. Best done alongside the visual checkpoint so it's validated as
+   written (the tall-pass depth-sort is intricate).
+3. **Render-order/category model** (pm24 #3): decode the `sprite[-0x3c]+0x40`
+   category byte + the `view+0x574` bucket prefix-sums into a layer model.
+
 ## 2026-06-02 (pm24) — RESOLVED the `+0x98` tile-sprite-table loader (`FUN_00589360`); render is offline-unblocked
 
 Took pm23's next-pick #1 — the one remaining **offline-derivable** blocker for

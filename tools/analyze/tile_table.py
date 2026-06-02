@@ -96,6 +96,59 @@ def build_map(cpr_path: Path):
             del holder
 
 
+def _first_aim(payload: bytes) -> "str | None":
+    """The first embedded `.aim` image path inside a `.let` payload, or None.
+
+    A `.let` is a sprite descriptor: a per-class header followed by
+    length-prefixed `{u32 len, char[len] path}` strings naming the `.aim`
+    images the SGL sprite-load (vtable[0x34]) decodes. The first such `.aim`
+    is the authoritative descriptor of *what the tile is* — numeric `.let`
+    filenames (`2_9.let`, `1_1.let`) all share one base image (e.g.
+    `wasser_neu.aim`), so the filename is useless for classification but the
+    `.aim` basename is not."""
+    i, n = 0, len(payload)
+    while i + 4 <= n:
+        L = struct.unpack_from("<I", payload, i)[0]
+        if 4 <= L <= 256 and i + 4 + L <= n:
+            s = payload[i + 4:i + 4 + L]
+            if s and s[-1] == 0 and all(32 <= b < 127 for b in s[:-1]) \
+                    and b".aim" in s.lower():
+                return s[:-1].decode("latin-1")
+        i += 1
+    return None
+
+
+def build_aim_map(cpr_path: Path) -> "dict[int, str]":
+    """tile_id -> first `.aim` basename (lowercased, no dir, no extension)."""
+    blob, holder = cpr.open_cpr(cpr_path)
+    try:
+        idx = _index_archive(blob)
+        man = idx.get(_norm(LET_MANIFEST))
+        if man is None:
+            raise SystemExit(f"{cpr_path}: no {LET_MANIFEST} in archive")
+        names = [n.decode("latin-1")
+                 for n in _payload(blob, man).split(b"\x00") if n]
+        out: "dict[int, str]" = {}
+        for nm in names:
+            ent = idx.get(_norm(LET_DIR + nm))
+            if ent is None:
+                continue
+            d = _payload(blob, ent)
+            if len(d) < 8:
+                continue
+            tile_id = struct.unpack_from("<H", d, 2)[0]
+            aim = _first_aim(d)
+            if aim:
+                base = aim.replace("\\", "/").rsplit("/", 1)[-1]
+                if base.lower().endswith(".aim"):
+                    base = base[:-4]
+                out[tile_id] = base.lower()
+        return out
+    finally:
+        if holder is not None:
+            del holder
+
+
 def _grid_ids(town_path: Path) -> set[int]:
     """Distinct non-zero tile_ids across both layers of a .town grid."""
     data = town_path.read_bytes()

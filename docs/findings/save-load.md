@@ -594,6 +594,51 @@ data the port already has: `g_world` grid + the `tile_table.py` map.
 > @ 0x586d90; config reader `FUN_00587ed0` @ 0x587ed0; consumer `FUN_00590f30`
 > @ 0x590f30. Tool: `tools/analyze/tile_table.py`. Config: `scripts/iso.ini`.
 
+### The `.let` descriptor format + offline iso-walk validation (RE 2026-06-02 pm25)
+
+Took pm24 next-pick #2 ("decode the `.let` graphic / sprite vtable"). Outcome:
+the **`.let` is a per-class sprite *descriptor*, not pixels** (quirk #43), so a
+universal byte-decoder is a per-class rabbit hole that the render does **not**
+need — the port calls the SGL DLL's `vtable[0x34]` load, which parses the `.let`
+and decodes the referenced `.aim`. What the render *does* need (the tile_id →
+material map) is fully recoverable offline, and is now **validated visually**.
+
+- **`.let` payload** `{ u16 magic=0x5200, u16 tile_id@2, u32 param@4, u32
+  colorkey=0xffff00ff@8, …per-class header…, frame records each ending in
+  `{u32 len, char[len] ".aim" path}` }`. Header size is class-dependent (0x38
+  single-frame, 0x3c for schwarz's multi-frame class). The real pixels live in
+  the `.aim` files (3 409 in the archive; the engine-wide image format, decoded
+  by `ddraw_Dll.dll`).
+- **Classify by the embedded `.aim` basename, never the `.let` filename.**
+  Numeric `.let` names (`1_1`, `2_9`, `8_1`, `5_8`) are material *variants* that
+  all share one `.aim` (`wasser_neu` = harbour water). `tile_table.build_aim_map`
+  returns tile_id → `.aim` basename; `town_preview.py` buckets those into
+  water/grass/road/cliff/wall/building/tree/void/ship.
+- **Offline iso-walk preview — `tools/analyze/town_preview.py`.** Renders a
+  `.town` exactly as `FUN_00590f30` walks layer 0 (`screen_x = col·34 +
+  (row&1)·17`, `screen_y = row·11`; `sub_id==0xff` skipped), placeholder-coloured
+  by category. On `0.town` (Lübeck): 27 152 cells → a **coherent Hanseatic iso
+  town** — harbour (6 179 water), road net (1 241), city clusters (643 building),
+  shore cliffs (1 075) over grass. Structurally matches retail's INGAME frame
+  (`runs/default-remote-smoke/frames/anchor_INGAME.bmp`) — harbour + walled city
+  + roads in the right places. This validates the **grid parse + tile_id→material
+  + iso projection end-to-end, with zero engine/Frida**. Pushed to the feed
+  2026-06-02 (pm25). Exact scroll/zoom (and a true sprite blit) still need the
+  live per-map geometry off `DAT_006e51ac` and the SGL load — that is the
+  user-present visual checkpoint (M2 #1).
+
+**Scroll-field correction (byte-verified).** `worldcam.h` labelled
+`this+0xc640/0xc644` as "scroll cell x / y" — **reversed**. `FUN_00590f30`
+(0x590f53‑0x590f7d) does `mov ecx,[+0xc640]; imul ecx,[+0xc314 grid_w]; add
+ecx,[+0xc644]` → **`+0xc640` is the scroll ROW (y)** (also the odd-row parity
+source `&1`), **`+0xc644` the COLUMN (x)**. Seed `worldcam_place` scroll_y →
+`+0xc640`, scroll_x → `+0xc644`, or the camera transposes. Fixed in `worldcam.h`.
+
+> 📍 Tools: `tools/analyze/town_preview.py` (offline iso render — **keep, reused
+> by the render port + retail diff**), `tile_table.build_aim_map`. Quirk #43.
+> Geometry: `scripts/iso.ini` `[LIGHTNINGVIEW0]` (`TileSize=34 21`,
+> `DownVector=17 11`). Renderer `FUN_00590f30` @ 0x590f30.
+
 ## Orchestration (static-verified callers)
 
 ```

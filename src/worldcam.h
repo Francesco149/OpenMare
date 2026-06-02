@@ -55,7 +55,13 @@
  *   this+0xc318 grid_h   town grid height  (= world.height)
  *   this+0xc31c           map pixel extent X   (output: tile_w * grid_w)
  *   this+0xc320           map pixel extent Y   (output: (grid_h>>1)*(tile_h+1))
- *   this+0xc640/0xc644    scroll cell x / y    (top-left visible cell)
+ *   this+0xc640 scroll_row  scroll cell ROW (y); FUN_00590f30 does
+ *                           `imul [+0xc640],[+0xc314 grid_w]` so it IS the row,
+ *                           and it is also the iso odd-row parity source (`&1`).
+ *   this+0xc644 scroll_col  scroll cell COLUMN (x); added straight to the grid
+ *                           index. (Byte-verified 0x590f53..0x590f7d — the
+ *                           earlier "c640/c644 = x/y" label was REVERSED; seed
+ *                           worldcam scroll_y→+0xc640, scroll_x→+0xc644.)
  *   this+0xc650/0xc654    render pixel origin (computed in FUN_0058a4f0)
  *   this+0xf    (remap fallback selector byte; see worldcam_resolve_index)
  *
