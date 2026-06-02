@@ -6,17 +6,17 @@
   "non_thunk_functions": 9182,
   "engine_proper_functions": 4164,
   "library_tail_functions": 5018,
-  "tested": 34,
+  "tested": 35,
   "ported": 26,
-  "unported": 9122,
+  "unported": 9121,
   "orphan_refs_not_in_function_table": 39,
-  "touched": 60,
-  "pct_touched": 1.3,
-  "pct_tested": 0.7,
-  "engine_proper_touched": 56,
+  "touched": 61,
+  "pct_touched": 1.4,
+  "pct_tested": 0.8,
+  "engine_proper_touched": 57,
   "bytes_total": 1767587,
-  "bytes_touched": 20300,
-  "pct_bytes_touched": 1.1
+  "bytes_touched": 21371,
+  "pct_bytes_touched": 1.2
  },
  "orphan_refs": [
   "0x004027",
@@ -26982,8 +26982,10 @@
    "name": "FUN_0058a4f0",
    "size": 1071,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldcam.h"
+   ]
   },
   {
    "va": "0x58a920",

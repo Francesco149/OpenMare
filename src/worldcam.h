@@ -161,9 +161,17 @@ void worldcam_clamp_scroll(const worldcam_viewport_t *vp, int grid_w, int grid_h
 
 /*
  * Place the camera for a loaded town: resolve the requested scroll origin
- * from the town's centre cell (the `.town` trailer words world.town.field_a/
- * field_b), clamp it, and compute the map extents — the whole pure tail of
- * FUN_0058eb30's success branch, in one call. Fills `*out`.
+ * from the town's centre cell, clamp it, and compute the map extents — the
+ * whole pure tail of FUN_0058eb30's success branch, in one call. Fills `*out`.
+ *
+ * Centre source: we read the `.town` trailer words (world.town.field_a/
+ * field_b) for convenience, but note retail's switch-to-town orchestrator
+ * (FUN_0058a4f0) actually centres on the GLOBAL town record
+ * `DAT_006de508[town]+0x800`, NOT the .town trailer — the file load never
+ * writes that field. They coincide for town 0 (both (67,74)); whether the
+ * trailer feeds the town record at load time is unconfirmed. When the render
+ * wires this live, pass the town-record centre to match retail exactly.
+ * See findings/save-load.md "Scrollmap-screen object — bring-up map".
  *
  * `w` must be a successfully loaded world (world_load_town returned 1).
  * Pure; no allocation, no I/O.

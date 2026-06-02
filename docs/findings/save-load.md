@@ -345,15 +345,77 @@ What the tail does, in order (success branch of `0x58eb30`):
 
 Viewport geometry (retail `this+0x2c/0x30` viewport px, `+0x510/0x514` tile
 px, `+0x4d0/0x4d4` half-tile px) is the live SGL scrollmap object's runtime
-state — zeroed in its constructor (`~0x58e2xx`) and set up per-scrollmap during
-the screen bring-up. The port takes it as a `worldcam_viewport_t` the caller
-fills; **sourcing it live is the render integration's job** (M2 #1), which
-needs the visual session anyway. The stateful remainder of `FUN_00590ae0` —
-the move-detection early-out (`this+0xc640/c644/c648/c64c`), the render
-pixel-origin fields (`this+0xc650/c654`), and the screen push
-(`FUN_004b9650`) — also lands with the render. The `this+0xc324` member-handle
-churn (`FUN_0058b490`) and the no-`.town` fallback (`FUN_0058b680`) are the
-remaining engine-state odds and ends, not camera math.
+state — zeroed in its **reset/init `FUN_00587530`** (see below) and set up
+per-scrollmap during the screen bring-up. The port takes it as a
+`worldcam_viewport_t` the caller fills; **sourcing it live is the render
+integration's job** (M2 #1), which needs the visual session anyway. The
+stateful remainder of `FUN_00590ae0` — the move-detection early-out
+(`this+0xc640/c644/c648/c64c`), the render pixel-origin fields
+(`this+0xc650/c654`), and the screen push (`FUN_004b9650`) — also lands with
+the render. The `this+0xc324` member-handle churn (`FUN_0058b490`) and the
+no-`.town` fallback (`FUN_0058b680`) are the remaining engine-state odds and
+ends, not camera math.
+
+### Scrollmap-screen object — bring-up map (RE 2026-06-02 pm22)
+
+The render's true entry is **`FUN_0058a4f0`** — the *switch-to-town*
+orchestrator (think `SwitchToTown(townSel, force, doFade, skipDlg, recentre)`),
+not a bare "`worldcam_place` + blit". Its flow, town-changed branch
+(`this+0xc628 != DAT_006dfc14` gen-counter, or `this+0xc324 != townSel`):
+
+1. teardown the previous town (`FUN_0058b490`), push the current scroll, set
+   `this+0xc324 = townSel`;
+2. **`FUN_0058eb30`** — the world-load (the M2 decode chain we ported);
+3. recompute the render pixel-origin `this+0xc650 = (xcell+1)*tile_w - half_w`,
+   `this+0xc654 = (tile_h+1)*(ycell>>1) - half_h + tile_h`, push the screen
+   rect via `FUN_0058ad30`, run the per-town subsystems
+   (`FUN_00598280`/`00595ca0`/…), clear the `+0xc1c4..+0xc304` overlay band to
+   `0xff`.
+
+The same-town `recentre` branch (`param_5`) is the pure camera placement we
+already ported: it reads the live viewport fields, computes **visible-X** (ceil
+of `(half_w+view_w)/tile_w`) and **visible-Y** via the helper
+**`FUN_00593b70`**, then centres with `FUN_00590ae0(cx - vx/2, cy - vy/2)`.
+
+Two helpers worth naming (both static-verified this session):
+
+- **`FUN_00593a70(cx, cy)`** = `center_on_tile` — computes vx (ceil) + vy
+  (doubling formula) inline, then `FUN_00590ae0(cx - vx/2, cy - vy/2)`. This is
+  *exactly* what `worldcam_place` models; the difference is `worldcam_place`
+  also bakes in the clamp + extents, whereas retail's `FUN_00590ae0` does the
+  clamp and `FUN_0058a4f0`/`0058b680` set the extents.
+- **`FUN_00593b70`** = `visible_rows` — `vy = trunc(r)+1` unless `trunc(r)==2r`
+  (`r = (half_h+view_h)/(tile_h+1)`). **This independently confirms quirk #40
+  and the pm21 `worldcam_visible_tiles` Y is faithful** — the doubling
+  comparison appears verbatim here *and* inline in `FUN_00590ae0`, two
+  independent sites agreeing with our port.
+- **`FUN_0058e440(dir)`** = the live arrow-key scroll stepper (`dir` ∈
+  `{0x00,0x40,0x80,0xc0}` = up/right/down/left): bumps `+0xc640/+0xc644` by ±2
+  / ±1 against the same visible-tile bounds, recomputes the render origin, and
+  pushes via `FUN_004b9650`. The runtime counterpart to `worldcam_clamp_scroll`.
+
+**`FUN_00587530`** (1381 B) is the scrollmap reset/init: it tears down
+(`FUN_0058b490`), frees `+0x4fc`, and zeroes the viewport fields
+(`+0x4d0/+0x4d4/+0x510/+0x514 = 0`) plus the grid dims (`+0xc314/+0xc318 =
+0xffffffff`) and scroll cells (`+0xc640/+0xc644 = 0`). So **the viewport-px /
+tile-px fields start at 0 and are populated *after* reset** — `+0x2c/+0x30`
+from the MFC client rect (window layer), `+0x510/+0x514`/`+0x4d0/+0x4d4` from
+the scrollmap config (`scripts/scrollmaps.ini` tile geometry). Statically
+tracing every setter is a rabbit hole; **read these six fields live off the
+object under Frida** for the render session — that is the one piece the port
+cannot derive offline.
+
+**Camera-centre source — correction to the pm21 attribution.** `worldcam.h`
+says the centre is the `.town` trailer words (`world.town.field_a/field_b`).
+The switch-orchestrator actually reads the centre from the **global town
+record**: `cx = *(u8*)(DAT_006de508 + 0x800 + townSel*0x9f8)`, `cy =` the next
+byte. `FUN_0058eb30` (the file load) does **not** write `DAT_006de508+0x800` —
+~20 sim/economy functions do — so the `.town` trailer and the town record's
+centre are *separate stores* that merely coincide for town 0 (both `(67,74)`).
+The render must source the centre from `DAT_006de508[townSel]+0x800` to match
+retail; whether the `.town` trailer feeds it at load time is unconfirmed (open
+item for the live session). `worldcam_place` stays correct — it just takes the
+centre as an argument; only the *provenance comment* needed fixing.
 
 ## Orchestration (static-verified callers)
 

@@ -192,13 +192,23 @@ real wins; everything else in the leaf list is a 1-caller helper.
   the map extents `+0xc31c/+0xc320`. Host-tested (`tests/test_worldcam.c`, 30
   checks). Takes the viewport geometry as a `worldcam_viewport_t` the caller
   fills. See the camera-tail section in `findings/save-load.md`.
+- **Scrollmap-screen bring-up MAPPED (2026-06-02 pm22).** The render's true
+  entry is `FUN_0058a4f0` (switch-to-town orchestrator), not a bare
+  `worldcam_place`+blit; reset/init is `FUN_00587530` (zeroes the viewport
+  fields); centre-on-tile = `FUN_00593a70`, visible-rows = `FUN_00593b70`
+  (independently confirms quirk #40), arrow-scroll = `FUN_0058e440`. The six
+  viewport fields (`+0x2c/30/4d0/4d4/510/514`) start zeroed and must be read
+  **live** off the object (client rect + `scrollmaps.ini` tile geometry).
+  Camera centre is `DAT_006de508[town]+0x800` (global town record), not the
+  `.town` trailer. Full blueprint in the bring-up subsection of
+  `findings/save-load.md`.
 - **Next:** the **scrollmap render** of the decoded grid (the visible M2
-  payoff, **= the human visual checkpoint**): source the live viewport geometry
-  (`+0x2c/0x30/0x510/0x514/0x4d0/0x4d4`) from the SGL scrollmap object, drive
-  `worldcam_place(g_world, …)`, run `FUN_00590ae0`'s stateful tail (render
-  pixel-origin `+0xc650/c654`, screen push `FUN_004b9650`) + the `+0xc324`
-  handle churn — then the tile blit, diffed against retail's first in-game
-  frame. Already ported 2026-06-02: the
+  payoff, **= the human visual checkpoint**, now blueprinted): with a user
+  present, read the six viewport fields live off the SGL scrollmap object,
+  drive the render through `FUN_0058a4f0(town,…)`'s shape (world-load → centre
+  on `DAT_006de508[town]+0x800` → render pixel-origin `+0xc650/c654` → screen
+  push `FUN_004b9650`) + the `+0xc324`/`FUN_0058b490` teardown — then the tile
+  blit, diffed against retail's first in-game frame. Already ported 2026-06-02: the
   **CArcFile read plumbing** (`src/arc.c` — `arc_file`/`arc_read_member`, 7
   Archiver.dll exports), the **world-load core** (`src/world.c` —
   `world_load_town`: parsers + id-table scatter + id-4 flag array + overlay

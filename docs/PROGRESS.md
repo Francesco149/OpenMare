@@ -7,6 +7,75 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-02 (pm22) — Scrollmap-screen bring-up MAPPED; pm21 worldcam Y-formula cross-verified; render teed up for the visual session
+
+No new port this session — the next milestone (the scrollmap render, **= the
+human visual checkpoint**) is the only substantial M2 move left, and every
+remaining piece (the viewport-field bring-up, the tile blit, `FUN_00590ae0`'s
+stateful tail, the `FUN_0058b490` teardown) is live-SGL-dependent and can't be
+host-tested or ported blind. So this session did the **autonomous RE that
+de-risks that session**: a static map of the scrollmap-screen object so the
+render is blueprint-execution, not live discovery. Pure Ghidra/r2 + docs.
+
+### What was learned (all static-verified, in `findings/save-load.md`)
+
+1. **The render's true entry is `FUN_0058a4f0`** — the *switch-to-town*
+   orchestrator, not a bare `worldcam_place` + blit. It tears down the previous
+   town (`FUN_0058b490`), runs the world-load (`FUN_0058eb30`), recomputes the
+   render pixel-origin `+0xc650/c654`, pushes the screen rect (`FUN_0058ad30`),
+   runs the per-town subsystems, and clears the `+0xc1c4..c304` overlay band.
+   The render integration drives *this*, passing `(townSel, …)`.
+2. **pm21's `worldcam` Y-formula (quirk #40) is confirmed faithful.** The
+   doubling comparison (`vy = trunc(r)+1` unless `trunc(r)==2r`) appears
+   verbatim in the standalone helper `FUN_00593b70` *and* inline in
+   `FUN_00590ae0` — two independent sites agreeing with our port. Named
+   `FUN_00593a70` = `center_on_tile(cx,cy)` (exactly what `worldcam_place`
+   models) and `FUN_0058e440` = the live arrow-key scroll stepper.
+3. **Real scrollmap reset/init is `FUN_00587530`** (the doc's `~0x58e2xx` guess
+   was wrong): it zeroes `+0x4d0/4d4/510/514` (viewport/tile px) + `+0xc314/318`
+   (grid dims) + `+0xc640/644` (scroll). So those six viewport fields start at 0
+   and are populated *after* reset — `+0x2c/30` from the MFC client rect,
+   `+0x510/514`/`+0x4d0/4d4` from `scripts/scrollmaps.ini` tile geometry.
+   **These must be read live off the object** for the render — the one piece
+   the offline port cannot derive.
+4. **Camera-centre source correction.** pm21's `worldcam.h` attributed the
+   centre to the `.town` trailer (`field_a/field_b`). The orchestrator actually
+   centres on the **global town record** `DAT_006de508[town]+0x800`, which the
+   file load (`FUN_0058eb30`) never writes (~20 sim/economy fns do). They
+   coincide for town 0 (`(67,74)`); the render must source the town-record
+   centre to match retail. Fixed the comment in `worldcam.h`; `worldcam_place`
+   itself stays correct (it takes the centre as an argument).
+
+### Landed
+
+- `docs/findings/save-load.md` — new "Scrollmap-screen object — bring-up map"
+  subsection under the camera-tail section (entry `FUN_0058a4f0`, helpers
+  `FUN_00593a70`/`00593b70`/`0058e440`, reset `FUN_00587530`, the six
+  read-live viewport fields, the centre-source correction).
+- `src/worldcam.h` — corrected the `worldcam_place` centre-provenance comment.
+- This entry. No code/tests changed; host suite unaffected.
+
+### Next session — likely picks
+
+1. **Scrollmap render of `g_world` — THE human visual checkpoint, now fully
+   blueprinted.** With the user present: launch the drop-in, read the six
+   viewport fields (`+0x2c/30/4d0/4d4/510/514`) live off the scrollmap object,
+   drive the render through `FUN_0058a4f0(town,…)`'s shape (world-load →
+   `FUN_00593a70`-style centre on `DAT_006de508[town]+0x800` → render-origin
+   `+0xc650/c654` → blit), and **diff against retail's first in-game frame**
+   (`--capture-at-anchor INGAME`). Confirm the `.town`-trailer ↔ town-record
+   centre relationship live while there.
+2. **The `FUN_0058b490` teardown + 7 subsystems** (`FUN_0059b410`/`0058b5f0`/
+   `00586d10`/`00568ab0`/`0058b3f0`/`00595c10` + sprite teardown vtable+0x3f8)
+   — lands *with* #1; needs the live world object.
+3. *(off the M2 front, autonomous)* the M3 sim-data record family
+   (`FUN_005138b0`→`504230`, `FUN_00513a40`, the shared 0x6c sub-object
+   `FUN_004f95c0`, generic record reader `FUN_004f9770`). These are versioned
+   record deserializers with C++ exception frames; **off the render path** and
+   fixtures are awkward (records live inside savegames, not standalone files),
+   so deprioritized — only worth it if the visual session is blocked and an
+   autonomous chip is wanted.
+
 ## 2026-06-02 (pm21) — M2 world-load camera/scroll tail PORTED (`src/worldcam.c`) + host-tested
 
 Took the pm20 autonomous next-pick #2: the **engine-state tail** of
