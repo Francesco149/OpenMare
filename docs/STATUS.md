@@ -14,9 +14,9 @@
 | status      | count | what it means                                          |
 |-------------|------:|--------------------------------------------------------|
 | tested      |    36 | ported + module covered by the host unit suite       |
-| ported      |    26 | reimplemented in src/, no host test for that module  |
-| **touched** | ** 62** | tested + ported (FUN_ provenance ref in src/)    |
-| unported    |  9120 | exists in engine, never referenced from src/         |
+| ported      |    28 | reimplemented in src/, no host test for that module  |
+| **touched** | ** 64** | tested + ported (FUN_ provenance ref in src/)    |
+| unported    |  9118 | exists in engine, never referenced from src/         |
 
 **Denominator note (read this before judging the %):** the headline % is over
 **engine-proper** functions — the **4164** below
