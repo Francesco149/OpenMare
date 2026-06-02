@@ -639,6 +639,71 @@ source `&1`), **`+0xc644` the COLUMN (x)**. Seed `worldcam_place` scroll_y →
 > Geometry: `scripts/iso.ini` `[LIGHTNINGVIEW0]` (`TileSize=34 21`,
 > `DownVector=17 11`). Renderer `FUN_00590f30` @ 0x590f30.
 
+### Tile load + blit — the SGL recipe, "the same way the game does" (RE 2026-06-02 pm26, Inc-0)
+
+The keystone for the live render: how `(tile_id, sub_id)` becomes an on-screen
+blit. Traced the terrain sprite class end to end. **The bulk of the terrain
+(grass `rasen_grass_*` param 40, water `wasser_neu` param 14, `schwarz` param 40,
+the numeric edge tiles) all fall to the `FUN_0054f7e0` `default` case → one
+class** (`FUN_00552820`, alloc 0x40, returns `alloc+0x3c`). Buildings use distinct
+classes (armenhaus 0x2a→`FUN_0054e2d0`, getreidehof 0x53→`FUN_005535f0`,
+imkerei 0x59→`FUN_00556080`) — port those later; the default class draws most cells.
+
+**The terrain object** (renderer holds the `alloc+0x3c` subobject; vtable
+`0x673ec8`): texture handle at `-0x30`, sub-image record table at `-0x2c`
+(8 B/record `{u16 src_x, src_y, src_w, src_h}`, count `subA+subB`), sub-count
+high-water at `-0x12`.
+
+**BLIT** = `vtable[0x18]` = `FUN_00552900`:
+```c
+rec = sprite[-0x2c] + sub_id*8;                 // {src_x,src_y,src_w,src_h}
+canvas->vtable[0x18]( tex=sprite[-0x30],
+                      dst_x, dst_y - rec.src_h,  // bottom-anchored
+                      rec.src_x, rec.src_y, rec.src_w, rec.src_h );
+```
+`HEIGHT` (`vtable[0x54]` = `FUN_00552ae0`) returns the record table; the tall-pass
+height (`FUN_00590f30`: `*(u16*)(ret+6+sub*8)`) is exactly `rec.src_h`.
+
+**LOAD** = `vtable[0x34]` = `FUN_00552a70` → `FUN_00551000(letPath, sprite)`:
+1. `arc_CreateMemMapped` the `.let`; verify magic `0x5200`.
+2. Header → sprite: `colorkey = u32@8`, `w=u16@0x14`, `h=u16@0x18`,
+   `subA=u8@0x1c`, `subB=u8@0x20`. Cursor → `file+0x24`.
+3. `vtable[1]` (`FUN_005512a0`) sub-parse: read `u32 N`, set `sprite[-0x2c flag]`
+   from the next `u32`, skip `N` u32s.
+4. Read `(subA+subB)` records, each `4×u32 → {src_x,src_y,src_w,src_h}` (stored u16).
+5. Read `{u32 len, char[len] aimPath}`; load the texture via
+   `FUN_0054f290(aimPath, &sprite[-0x30], colorkey, blend=-1, …)` (path-cached;
+   miss → `FUN_0054f330`). A 2nd `FUN_0054f290` loads a `fogmaps/` texture.
+
+`FUN_0054f330` is the SGL load: `flags = (colorkey?4:0)+3` (=7 with key — matches
+`menu.c`'s `sgl_LoadTexture(name,2,7)`), then
+**`sgl_SetColorKey(colorkey)` → `sgl_SetArchive(g_sgl_archive)` →
+`sgl_LoadMemoryTexture(aimPath, flags)` → `sgl_SetArchive(prior)`**. (Thunk
+map: `FUN_004bb5c0`=`sgl_LoadMemoryTexture`, `FUN_004bb850`=`sgl_SetColorKey`,
+`FUN_004bb790`=`sgl_SetArchive`.)
+
+**Port recipe (public exports — the M0 pattern already proven in `menu.c`):**
+```c
+// per tile_id (cache by aimPath):
+sgl_SetColorKey(colorkey);                       // .let@8 (0xFF00FF magenta)
+prior = sgl_SetArchive(g_sgl_archive);
+tex = sgl_LoadMemoryTexture(aimPath, 7);
+sgl_SetArchive(prior);
+// per cell (sub_id from the grid; rec = records[sub_id]):
+sgl_SetRenderSource(tex);
+sgl_DrawBitmapRect(rec.src_x, rec.src_y, dst_x, dst_y - rec.src_h, rec.src_w, rec.src_h);
+```
+`canvas->vtable[0x18]`(tex,dst,src) ≡ `sgl_SetRenderSource(tex)+sgl_DrawBitmapRect`
+(to confirm empirically in the Inc-1 spike). For `schwarz`, record[0]=`{0,0,34,21}`
+(whole image). The render port (Inc-2) ports `FUN_00551000`+`FUN_005512a0` to
+extract `(aimPath, colorkey, records)` per tile and drives the recipe over the
+iso walk.
+
+> 📍 Terrain class `FUN_00552820` @ 0x552820 (vtable `0x673ec8`); blit
+> `FUN_00552900`, load `FUN_00552a70`→`FUN_00551000`→`FUN_0054f290`→`FUN_0054f330`,
+> height `FUN_00552ae0`. SGL exports `sgl_LoadMemoryTexture`/`sgl_SetColorKey`/
+> `sgl_SetArchive`/`sgl_SetRenderSource`/`sgl_DrawBitmapRect` (`sgl-renderer.md`).
+
 ## Orchestration (static-verified callers)
 
 ```
