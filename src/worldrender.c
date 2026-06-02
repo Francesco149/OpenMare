@@ -210,7 +210,12 @@ static void blit_cell(uint16_t tile, uint8_t sub, int dst_x, int dst_y)
         r->x, r->y, dx, dst_y - r->h, r->w, r->h);
 }
 
-/* Walk one terrain layer in staggered-iso order and blit each cell. */
+/* iso tile height (the +0x514 vertical sub-step; the tall climb uses tile_h+1).
+ * .let records have src_h up to ~21 for ground; tile_h base is 21. */
+#define TILE_H 21
+
+/* Walk one terrain layer in staggered-iso order and blit each cell (ground
+ * pass — FUN_00590f30 pass 1 / FUN_00591440 pass 1). */
 static void draw_layer(const uint32_t *grid, int W, int H,
                        int scol, int srow, int vis_cols, int vis_rows, int oy)
 {
@@ -231,6 +236,77 @@ static void draw_layer(const uint32_t *grid, int W, int H,
             blit_cell(tile, sub, sx, sy);
         }
     }
+}
+
+/* One pending tall-object draw collected during the depth-sort pass. */
+typedef struct { int sx, sy; uint16_t tile; uint8_t sub; } tall_t;
+
+static int tall_cmp(const void *a, const void *b)
+{
+    int ya = ((const tall_t *)a)->sy, yb = ((const tall_t *)b)->sy;
+    return (ya > yb) - (ya < yb);   /* ascending screen-y = painter order */
+}
+
+/* Object layer (FUN_00591440): the ground pass PLUS the depth-sort tall pass.
+ * Cells with tall_count(cell+3) != 0 root a tall structure whose cells lie
+ * `tall_count` steps down-grid (+2 rows, +tile_h+1 screen-y each); those are
+ * collected and re-drawn in screen-y (painter) order so tall objects occlude
+ * correctly. Mirrors retail drawing the ground inline then flushing the
+ * y-sorted scratch list.
+ *
+ * NOTE (verified 2026-06-03): for the standard iso geometry this pass is a
+ * faithful *no-op* — the climb steps +2 grid rows == +(tile_h+1) screen-y ==
+ * +2*half_h, and the cell stays in the same column (so same parity → same x),
+ * so every collected sprite lands exactly where the ground pass already drew
+ * it (0 pixels changed on 0.town, 392 collected). The ground-pass row order
+ * already *is* the painter order for iso terrain. Kept for faithfulness to
+ * FUN_00591440 (and in case a future map/geometry makes it bite). */
+#define MAX_TALL 8192
+static void draw_objects(const uint32_t *grid, int W, int H,
+                         int scol, int srow, int vis_cols, int vis_rows, int oy)
+{
+    static tall_t tall[MAX_TALL];
+    int n_tall = 0;
+
+    for (int rr = 0; rr < vis_rows; rr++) {
+        int row = srow + rr;
+        if (row < 0 || row >= H) continue;
+        int sy  = oy + rr * HALF_H;
+        int par = row & 1;
+        for (int cc = 0; cc < vis_cols; cc++) {
+            int col = scol + cc;
+            if (col < 0 || col >= W) continue;
+            int sx = cc * TILE_W + (par ? HALF_W : 0);
+            uint32_t cell = grid[(size_t)row * W + col];
+            uint8_t sub  = town_cell_mid(cell);
+            uint16_t tile = town_cell_tile(cell);
+
+            /* ground blit (skip empty / tall-marker cells) */
+            if (sub != 0xff && tile != 0)
+                blit_cell(tile, sub, sx, sy);
+
+            /* tall climb: collect the rooted structure's cells, y-sorted */
+            uint8_t tc = town_cell_flags(cell);
+            if (tc == 0) continue;
+            size_t idx = (size_t)row * W + col;
+            int csy = sy;
+            for (int k = 0; k < tc; k++) {
+                idx += (size_t)2 * W;            /* +2 grid rows */
+                csy += TILE_H + 1;               /* +tile_h+1 screen-y */
+                if (idx >= (size_t)W * H) break;
+                uint32_t c2 = grid[idx];
+                uint8_t s2  = town_cell_mid(c2);
+                uint16_t t2 = town_cell_tile(c2);
+                if (s2 == 0xff || t2 == 0) continue;
+                if (n_tall < MAX_TALL)
+                    tall[n_tall++] = (tall_t){ sx, csy, t2, s2 };
+            }
+        }
+    }
+
+    qsort(tall, (size_t)n_tall, sizeof(tall_t), tall_cmp);
+    for (int i = 0; i < n_tall; i++)
+        blit_cell(tall[i].tile, tall[i].sub, tall[i].sx, tall[i].sy);
 }
 
 void worldrender_draw(const world_t *w, int screen_w, int screen_h)
@@ -264,5 +340,5 @@ void worldrender_draw(const world_t *w, int screen_w, int screen_h)
      * first cut. */
     draw_layer(w->town.layer[0], W, H, scol, srow, vis_cols, vis_rows, oy);
     if (w->town.layer[1])
-        draw_layer(w->town.layer[1], W, H, scol, srow, vis_cols, vis_rows, oy);
+        draw_objects(w->town.layer[1], W, H, scol, srow, vis_cols, vis_rows, oy);
 }

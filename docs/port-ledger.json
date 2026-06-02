@@ -7,16 +7,16 @@
   "engine_proper_functions": 4164,
   "library_tail_functions": 5018,
   "tested": 36,
-  "ported": 30,
-  "unported": 9116,
+  "ported": 31,
+  "unported": 9115,
   "orphan_refs_not_in_function_table": 40,
-  "touched": 66,
+  "touched": 67,
   "pct_touched": 1.5,
   "pct_tested": 0.8,
-  "engine_proper_touched": 62,
+  "engine_proper_touched": 63,
   "bytes_total": 1767587,
-  "bytes_touched": 26469,
-  "pct_bytes_touched": 1.5
+  "bytes_touched": 28527,
+  "pct_bytes_touched": 1.6
  },
  "orphan_refs": [
   "0x004027",
@@ -27396,8 +27396,10 @@
    "name": "FUN_00591440",
    "size": 2058,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "ported",
+   "src": [
+    "src/worldrender.c"
+   ]
   },
   {
    "va": "0x591c50",
