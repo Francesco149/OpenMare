@@ -8,8 +8,8 @@ own engine callees ported, so it can land today with zero new dependencies. Sort
 OpenMare's src/ is still a thin drop-in shell, so this set is small today and grows as ports land. For the *forward* port path (WinMain → title → menu → campaign) that isn't yet reachable from
 ported code, see `ROADMAP.md`.
 
-- frontier functions: **25**
-- of those, zero-dependency **leaves: 15** (recommended order below)
+- frontier functions: **27**
+- of those, zero-dependency **leaves: 17** (recommended order below)
 
 ## Leaf shortlist — portable today (top 40 by ported-caller count)
 
@@ -19,11 +19,13 @@ ported code, see `ROADMAP.md`.
 | 0x4c1b90 | 7 | 1 | window/input init + vec/matrix math + sim economy + mem/list utils |
 | 0x402960 | 12 | 1 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
 | 0x464400 | 13 | 1 | CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool |
+| 0x4bb7a0 | 14 | 1 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x402de0 | 19 | 1 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
 | 0x4bb9d0 | 22 | 1 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x402940 | 25 | 1 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
 | 0x4643a0 | 32 | 1 | CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool |
 | 0x4c1b20 | 58 | 1 | window/input init + vec/matrix math + sim economy + mem/list utils |
+| 0x4b3d50 | 115 | 1 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x5311d0 | 133 | 1 | settlement data + caravan logistics + diplomacy + building + naval ops |
 | 0x4bbe40 | 164 | 1 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x4b2b00 | 204 | 1 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
@@ -64,19 +66,21 @@ ported code, see `ROADMAP.md`.
 | 0x464730 | 205 | 1 | 0 | ✓ |
 | 0x464410 | 280 | 1 | 1 |  |
 
-### main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader (10)
+### main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader (12)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
 | 0x4bae80 | 53 | 2 | 0 | ✓ |
+| 0x4bb7a0 | 14 | 1 | 0 | ✓ |
 | 0x4bb9d0 | 22 | 1 | 0 | ✓ |
 | 0x4be060 | 72 | 1 | 1 |  |
 | 0x4be0b0 | 93 | 1 | 1 |  |
+| 0x4b3d50 | 115 | 1 | 0 | ✓ |
 | 0x4bbe40 | 164 | 1 | 0 | ✓ |
+| 0x4bd680 | 189 | 1 | 1 |  |
 | 0x4b2b00 | 204 | 1 | 0 | ✓ |
 | 0x4b1650 | 208 | 1 | 0 | ✓ |
 | 0x4bf110 | 218 | 1 | 4 |  |
-| 0x4b57c0 | 244 | 1 | 1 |  |
 | 0x4b8940 | 247 | 1 | 1 |  |
 
 ### window/input init + vec/matrix math + sim economy + mem/list utils (2)

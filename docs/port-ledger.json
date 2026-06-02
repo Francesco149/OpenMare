@@ -6,20 +6,24 @@
   "non_thunk_functions": 9182,
   "engine_proper_functions": 4164,
   "library_tail_functions": 5018,
-  "tested": 3,
-  "ported": 19,
-  "unported": 9160,
-  "orphan_refs_not_in_function_table": 32,
-  "touched": 22,
-  "pct_touched": 0.5,
-  "pct_tested": 0.0,
-  "engine_proper_touched": 19,
+  "tested": 17,
+  "ported": 18,
+  "unported": 9147,
+  "orphan_refs_not_in_function_table": 36,
+  "touched": 35,
+  "pct_touched": 0.7,
+  "pct_tested": 0.3,
+  "engine_proper_touched": 31,
   "bytes_total": 1767587,
-  "bytes_touched": 8915,
-  "pct_bytes_touched": 0.5
+  "bytes_touched": 10213,
+  "pct_bytes_touched": 0.6
  },
  "orphan_refs": [
+  "0x402470",
+  "0x402530",
   "0x4ad540",
+  "0x4b1ad0",
+  "0x4bdac0",
   "0x4c0d30",
   "0x5001060",
   "0x5001a90",
@@ -86,7 +90,11 @@
    "0x50921fb"
   ],
   "other": [
+   "0x402470",
+   "0x402530",
    "0x4ad540",
+   "0x4b1ad0",
+   "0x4bdac0",
    "0x4c0d30"
   ]
  },
@@ -7925,8 +7933,10 @@
    "name": "FUN_004ad680",
    "size": 522,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/view.h"
+   ]
   },
   {
    "va": "0x4ad8d0",
@@ -8541,32 +8551,44 @@
    "name": "FUN_004b1980",
    "size": 245,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/view.c",
+    "src/view.h"
+   ]
   },
   {
    "va": "0x4b1b10",
    "name": "FUN_004b1b10",
    "size": 56,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/view.c",
+    "src/view.h"
+   ]
   },
   {
    "va": "0x4b1b50",
    "name": "FUN_004b1b50",
    "size": 80,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/view.c",
+    "src/view.h"
+   ]
   },
   {
    "va": "0x4b1ba0",
    "name": "FUN_004b1ba0",
    "size": 11,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/view.c",
+    "src/view.h"
+   ]
   },
   {
    "va": "0x4b1bf0",
@@ -8661,8 +8683,11 @@
    "name": "FUN_004b2200",
    "size": 4,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/view.c",
+    "src/view.h"
+   ]
   },
   {
    "va": "0x4b2210",
@@ -8677,8 +8702,10 @@
    "name": "FUN_004b2220",
    "size": 4,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/view.h"
+   ]
   },
   {
    "va": "0x4b2230",
@@ -9117,8 +9144,11 @@
    "name": "FUN_004b57c0",
    "size": 244,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/view.c",
+    "src/view.h"
+   ]
   },
   {
    "va": "0x4b58c0",
@@ -9413,9 +9443,10 @@
    "name": "FUN_004b8a40",
    "size": 1023,
    "is_thunk": false,
-   "status": "ported",
+   "status": "tested",
    "src": [
-    "src/main.c"
+    "src/main.c",
+    "src/view.h"
    ]
   },
   {
@@ -9497,8 +9528,11 @@
    "name": "FUN_004b96c0",
    "size": 99,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/view.c",
+    "src/view.h"
+   ]
   },
   {
    "va": "0x4b9730",
@@ -9667,8 +9701,11 @@
    "name": "FUN_004bb140",
    "size": 6,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/view.c",
+    "src/view.h"
+   ]
   },
   {
    "va": "0x4bb200",
@@ -9989,8 +10026,11 @@
    "name": "FUN_004bb780",
    "size": 6,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/view.c",
+    "src/view.h"
+   ]
   },
   {
    "va": "0x4bb790",
@@ -10407,8 +10447,11 @@
    "name": "FUN_004bdae0",
    "size": 21,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/view.c",
+    "src/view.h"
+   ]
   },
   {
    "va": "0x4bdb30",
@@ -43209,8 +43252,10 @@
    "name": "FUN_006592c2",
    "size": 29,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/view.c"
+   ]
   },
   {
    "va": "0x6592df",

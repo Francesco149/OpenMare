@@ -202,3 +202,20 @@ DWORD GetPrivateProfileStringA(const char *lpAppName, const char *lpKeyName,
 int _mkdir(const char *path) { return mkdir(path, 0700); }
 int _chdir(const char *path) { return chdir(path); }
 int _rmdir(const char *path) { return rmdir(path); }
+
+/* ──────── USER32 rect helpers (src/view.c) ─────────────────────────
+ * Win32-faithful: SetRectEmpty zeroes all edges; IsRectEmpty is true
+ * when the rect has no area (width<=0 or height<=0). view.c's dirty-rect
+ * bookkeeping relies on exactly these semantics. */
+BOOL SetRectEmpty(LPRECT lprc)
+{
+    if (!lprc) return FALSE;
+    lprc->left = lprc->top = lprc->right = lprc->bottom = 0;
+    return TRUE;
+}
+
+BOOL IsRectEmpty(const RECT *lprc)
+{
+    if (!lprc) return TRUE;
+    return (lprc->right <= lprc->left) || (lprc->bottom <= lprc->top);
+}

@@ -35,8 +35,12 @@ OUT_GLCFG   := build/run_glcfg
 OBJS_ANCHOR := build/anchor_trace.o build/test_anchor_trace.o
 OUT_ANCHOR  := build/run_anchor
 
-TEST_BINS := $(OUT_GLCFG) $(OUT_ANCHOR)
-DEPS := $(OBJS_GLCFG:.o=.d) $(OBJS_ANCHOR:.o=.d)
+# --- test: view (needs the Win32 host shim for RECT/SetRectEmpty) ---
+OBJS_VIEW   := build/view.o build/test_view.o build/host_compat.o
+OUT_VIEW    := build/run_view
+
+TEST_BINS := $(OUT_GLCFG) $(OUT_ANCHOR) $(OUT_VIEW)
+DEPS := $(OBJS_GLCFG:.o=.d) $(OBJS_ANCHOR:.o=.d) $(OBJS_VIEW:.o=.d)
 
 .PHONY: all run clean
 all: $(TEST_BINS)
@@ -62,6 +66,9 @@ $(OUT_GLCFG): $(OBJS_GLCFG)
 
 $(OUT_ANCHOR): $(OBJS_ANCHOR)
 	$(CC) $(LDFLAGS) -o $@ $(OBJS_ANCHOR)
+
+$(OUT_VIEW): $(OBJS_VIEW)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_VIEW)
 
 build:
 	@mkdir -p $@

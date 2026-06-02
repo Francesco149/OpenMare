@@ -14,26 +14,39 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **4164** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 5018
 - non-thunk engine functions total: 9182 (of 9217 incl. thunks)
-- touched: **22** (0.5% of engine-proper) — tested 3, ported 19
-- code bytes touched: **0.5%** (8,915 / 1,767,587 B of engine-proper)
-- unported: **9160**
-- orphan refs in src/ not in this table: 32 (30 are SGL-DLL `0x05*`, 2 other)
+- touched: **35** (0.7% of engine-proper) — tested 17, ported 18
+- code bytes touched: **0.6%** (10,213 / 1,767,587 B of engine-proper)
+- unported: **9147**
+- orphan refs in src/ not in this table: 36 (30 are SGL-DLL `0x05*`, 6 other)
 
-## tested (3) — ported + host unit suite
+## tested (17) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
+| 0x4ad680 | FUN_004ad680 | 522 | view.h |
+| 0x4b1980 | FUN_004b1980 | 245 | view.c, view.h |
+| 0x4b1b10 | FUN_004b1b10 | 56 | view.c, view.h |
+| 0x4b1b50 | FUN_004b1b50 | 80 | view.c, view.h |
+| 0x4b1ba0 | FUN_004b1ba0 | 11 | view.c, view.h |
+| 0x4b2200 | FUN_004b2200 | 4 | view.c, view.h |
+| 0x4b2220 | FUN_004b2220 | 4 | view.h |
+| 0x4b57c0 | FUN_004b57c0 | 244 | view.c, view.h |
+| 0x4b8a40 | FUN_004b8a40 | 1023 | main.c, view.h |
+| 0x4b96c0 | FUN_004b96c0 | 99 | view.c, view.h |
+| 0x4bb140 | FUN_004bb140 | 6 | view.c, view.h |
+| 0x4bb780 | FUN_004bb780 | 6 | view.c, view.h |
 | 0x4bc010 | FUN_004bc010 | 1647 | glcfg.c, glcfg.h, main.c |
+| 0x4bdae0 | FUN_004bdae0 | 21 | view.c, view.h |
 | 0x63bd1a | FUN_0063bd1a | 164 | glcfg.c |
 | 0x64f49c | FUN_0064f49c | 116 | glcfg.c |
+| 0x6592c2 | FUN_006592c2 | 29 | view.c |
 
-## ported (19) — reimplemented, no host test yet
+## ported (18) — reimplemented, no host test yet
 
 | VA | name | size | src |
 |----|------|-----:|-----|
 | 0x40cda0 | FUN_0040cda0 | 948 | main.c, sgl.h |
 | 0x463240 | FUN_00463240 | 2589 | main.c |
-| 0x4b8a40 | FUN_004b8a40 | 1023 | main.c |
 | 0x4b8ff0 | FUN_004b8ff0 | 236 | main.c |
 | 0x4bad00 | FUN_004bad00 | 213 | sgl_table.h |
 | 0x4bb200 | FUN_004bb200 | 6 | main.c |

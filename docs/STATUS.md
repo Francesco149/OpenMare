@@ -8,15 +8,15 @@
 ## Port coverage (engine-proper functions of `Patrician3.exe`)
 
 ```
-░░░░░░░░░░░░░░░░░░░░  0.5% touched   (0.0% host-tested, 0.5% of code bytes)
+░░░░░░░░░░░░░░░░░░░░  0.7% touched   (0.3% host-tested, 0.6% of code bytes)
 ```
 
 | status      | count | what it means                                          |
 |-------------|------:|--------------------------------------------------------|
-| tested      |     3 | ported + module covered by the host unit suite       |
-| ported      |    19 | reimplemented in src/, no host test for that module  |
-| **touched** | ** 22** | tested + ported (FUN_ provenance ref in src/)    |
-| unported    |  9160 | exists in engine, never referenced from src/         |
+| tested      |    17 | ported + module covered by the host unit suite       |
+| ported      |    18 | reimplemented in src/, no host test for that module  |
+| **touched** | ** 35** | tested + ported (FUN_ provenance ref in src/)    |
+| unported    |  9147 | exists in engine, never referenced from src/         |
 
 **Denominator note (read this before judging the %):** the headline % is over
 **engine-proper** functions — the **4164** below
@@ -27,7 +27,7 @@ statically-linked CRT / MSVCP60 STL / MFC42 boilerplate tail; OpenMare is a
 we never translate. Full table is **9182** non-thunk
 functions (of 9217 incl. thunks).
 
-Code-byte coverage (0.5% of engine-proper bytes) is the truer progress
+Code-byte coverage (0.6% of engine-proper bytes) is the truer progress
 signal: the engine has a long tail of tiny leaf helpers, so function count
 understates how much actual instruction volume is ported.
 

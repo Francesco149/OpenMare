@@ -11,11 +11,13 @@
  * Linux under ASan + UBSan with zero source changes.  We only stub the
  * surface those two files actually touch:
  *
- *   types  — DWORD, UINT, BOOL, BYTE, WORD, LPVOID, HANDLE, HKEY, HMODULE
+ *   types  — DWORD, UINT, BOOL, BYTE, WORD, LONG, LPVOID, HANDLE, HKEY,
+ *            HMODULE, RECT/LPRECT, POINT
  *   macros — MAX_PATH, TRUE / FALSE, WINAPI / CALLBACK, WIN32_LEAN_AND_MEAN
  *   funcs  — GetCurrentDirectoryA, GetPrivateProfileIntA,
  *            GetPrivateProfileStringA, GetTempPathA,
- *            GetCurrentProcessId, SystemParametersInfoA, _stricmp
+ *            GetCurrentProcessId, SystemParametersInfoA, _stricmp,
+ *            SetRectEmpty, IsRectEmpty
  *   consts — SPI_GETSCREENSAVEACTIVE, SPI_GETLOWPOWERACTIVE
  *
  * Anything else triggers a real compile error — that's intentional.
@@ -44,10 +46,16 @@ typedef uint32_t UINT;
 typedef int      BOOL;
 typedef uint8_t  BYTE;
 typedef uint16_t WORD;
+typedef int32_t  LONG;
 typedef void *   LPVOID;
 typedef void *   HANDLE;
 typedef void *   HMODULE;
 typedef void *   HKEY;
+
+/* GDI RECT / POINT — layout matches the real Win32 headers (4 LONGs /
+ * 2 LONGs) so a future merge with a Windows build is a no-op. */
+typedef struct tagRECT { LONG left, top, right, bottom; } RECT, *LPRECT;
+typedef struct tagPOINT { LONG x, y; } POINT, *LPPOINT;
 
 #define TRUE  1
 #define FALSE 0
@@ -69,6 +77,12 @@ DWORD GetTempPathA(DWORD nBufferLength, char *lpBuffer);
 DWORD GetCurrentProcessId(void);
 BOOL  SystemParametersInfoA(UINT uiAction, UINT uiParam, void *pvParam,
                             UINT fWinIni);
+
+/* USER32 rect helpers used by src/view.c. Win32 semantics:
+ *   SetRectEmpty — zero all four edges, return TRUE.
+ *   IsRectEmpty  — TRUE iff width<=0 or height<=0 (right<=left || bottom<=top). */
+BOOL  SetRectEmpty(LPRECT lprc);
+BOOL  IsRectEmpty(const RECT *lprc);
 
 /* MSVC-flavoured case-insensitive compare — POSIX has strcasecmp(3). */
 #define _stricmp strcasecmp
