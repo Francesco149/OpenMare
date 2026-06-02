@@ -29,15 +29,22 @@
 | Ships | first in-game frame (`INGAME`) | ground-truth fidelity | user | 2026-06-02 | |
 | Character sprites (city NPCs) | first in-game frame (`INGAME`) | ground-truth fidelity | user | 2026-06-02 | |
 | UI / HUD (all of it) | first in-game frame (`INGAME`) | ground-truth fidelity | user | 2026-06-02 | "All of the UI" confirmed correct on this frame. |
+| Main-menu background | resting `MAIN_MENU` (anchor `MAIN_MENU+5`, no hover) | port↔retail | user (francesco149) | 2026-06-02 | Confirmed 1:1 on the feed comparison (`scenario-test.py title --target port`). |
+| Main-menu options (un-highlighted) | resting `MAIN_MENU`, nothing hovered | port↔retail | user | 2026-06-02 | The 8 baked menu labels at rest are 1:1. **Scope caveat:** this is the *un-highlighted* state only — the gold *highlight* fade is NOT yet verified (needs a ≥10-frame hover-in/out capture; see below). |
 
 ## Not yet in this ledger (but worth confirming)
 
-- **Title / main menu** — automated diff says port↔retail is 99.77% identical
-  (BG bit-identical; the only delta is the 2 cursor sprites, the port rendering
-  the cursor blown out — `findings/main-menu.md`, the 16-bpp secondary-cursor
-  item). The user confirmed the *retail* title on the feed (`tas-framework.md`
-  §"Validated end-to-end"), but the *port↔retail* match hasn't had an explicit
-  "1:1" human sign-off recorded here — add a row when it does.
+- **Main-menu gold highlight (hover fade)** — the resting options are 1:1
+  (above), but the gold-on-hover fade has NOT been confirmed 1:1. The user's
+  call (2026-06-02): verifying it needs **≥10 frames of hovering in and out** of
+  an option, captured on both targets along the *same cursor timeline*, then
+  diffed frame-by-frame. That requires port input replay (the port can't yet
+  follow retail's hover trace) — the next chip. Known suspected gap: retail
+  snaps to gold in ~1 frame + fades only on un-hover, while `menu.c` ramps both
+  ways (`ALPHA_STEP`); confirm/measure against the capture before changing it.
+- **Main-menu cursor** — port renders it blown out (16-bpp secondary surface,
+  quirk #22 / `findings/main-menu.md`); a known, separately-tracked diff, not
+  yet 1:1.
 
 > When you get a fresh human confirmation, add a row with its exact scope.
 > Keep scopes narrow and honest; an over-broad row is worse than no row.

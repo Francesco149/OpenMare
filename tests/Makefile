@@ -22,22 +22,27 @@ CFLAGS  := -std=c11 -g -O1 -Wall -Wextra -Wno-unused-parameter \
            $(SAN) -MMD -MP
 LDFLAGS := $(SAN)
 
-# Production .c files under test.  Add new ones here as portable
-# coverage grows.
-SRCS_PROD  := ../src/glcfg.c
+# Each test executable is one self-contained test_*.c with its own main()
+# linked against the production .c files it exercises.  Add a new test by
+# appending its object list + an OUT_* binary below and adding it to
+# TEST_BINS; `run` runs them all and stops on the first failure.
 
-# Test sources + the host-only shim implementations.
-SRCS_TESTS := test_glcfg.c host_compat.c
+# --- test: glcfg (needs the Win32 host shim) ---
+OBJS_GLCFG  := build/glcfg.o build/test_glcfg.o build/host_compat.o
+OUT_GLCFG   := build/run_glcfg
 
-OBJS := $(addprefix build/, $(notdir $(SRCS_PROD:.c=.o)) $(SRCS_TESTS:.c=.o))
-DEPS := $(OBJS:.o=.d)
-OUT  := build/run_tests
+# --- test: anchor_trace (pure C, no shim) ---
+OBJS_ANCHOR := build/anchor_trace.o build/test_anchor_trace.o
+OUT_ANCHOR  := build/run_anchor
+
+TEST_BINS := $(OUT_GLCFG) $(OUT_ANCHOR)
+DEPS := $(OBJS_GLCFG:.o=.d) $(OBJS_ANCHOR:.o=.d)
 
 .PHONY: all run clean
-all: $(OUT)
+all: $(TEST_BINS)
 
-run: $(OUT)
-	./$(OUT)
+run: $(TEST_BINS)
+	@for t in $(TEST_BINS); do echo "== $$t =="; ./$$t || exit $$?; done
 
 # Force ASan to fail loudly on any leak (mirrors openrecet).  abort_on_error
 # turns leaks/UB into SIGABRT instead of "warning + exit 0" — CI-friendly.
@@ -52,8 +57,11 @@ build/%.o: ../src/%.c | build
 build/%.o: %.c | build
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-$(OUT): $(OBJS)
-	$(CC) $(LDFLAGS) -o $@ $(OBJS)
+$(OUT_GLCFG): $(OBJS_GLCFG)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_GLCFG)
+
+$(OUT_ANCHOR): $(OBJS_ANCHOR)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_ANCHOR)
 
 build:
 	@mkdir -p $@

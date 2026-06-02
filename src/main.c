@@ -45,6 +45,7 @@
 #include "cpr.h"
 #include "menu.h"
 #include "call_trace.h"
+#include "anchor_trace.h"
 
 /* Class name is generated at runtime in register_window_class() to
  * mirror MFC's AfxRegisterWndClass output ("Afx:<hInst>:<style>:<cursor>
@@ -83,6 +84,25 @@ static int       g_click_test;      /* --click: synthesize one click at the seed
 static char      g_call_trace_path[260];          /* --call-trace <path> ("" = off) */
 static unsigned  g_call_trace_frames_arr[64];     /* --call-trace-frames i,j,k */
 static size_t    g_call_trace_nframes;
+
+/* Port-side TAS anchor emitter (mirror of the retail agent's anchorTick;
+ * src/anchor_trace.{c,h}). Emits MAIN_MENU/SUBSCREEN/INGAME on entry so the
+ * scenario harness aligns port↔retail on the same named instants. */
+static char      g_anchor_trace_path[260];        /* --anchor-trace <file> ("" = stderr echo only) */
+static FILE     *g_anchor_fp;                     /* open --anchor-trace file, or NULL */
+static int       g_anchor_active;                 /* --anchor-trace OR --capture-at-anchor given */
+static struct anchor_trace_state g_anchor_state;  /* edge-detector state */
+static int       g_menu_rendered;                 /* set after the first menu BG draw (MAIN_MENU gate) */
+/* --capture-at-anchor NAME[+k]: when anchor NAME fires, grab a BMP at frame
+ * (anchor_frame + k) and copy it to grabs/anchor_<label>.bmp. Mirrors the
+ * retail-side --capture-at-anchor so one scenario spec drives both targets. */
+#define ANCHOR_CAP_MAX 8
+struct anchor_cap_req { char name[24]; int offset; };
+static struct anchor_cap_req g_anchor_caps[ANCHOR_CAP_MAX];
+static int       g_anchor_caps_n;
+struct sched_grab { uint32_t frame; char label[40]; };
+static struct sched_grab g_sched_grabs[ANCHOR_CAP_MAX];
+static int       g_sched_grabs_n;
 static int       g_shutdown;        /* port of DAT_006da846 */
 static HANDLE    g_singleton_mutex; /* held for the whole process lifetime */
 static int       g_sgl_ready;       /* 1 after sgl_load + sgl_InitHardware succeed */
@@ -319,7 +339,11 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
          * ddraw.dll is loaded (SGL DLL dependency) by this point; the
          * takeover happens next, in sgl_attach_window -> sgl_InitScreen. */
         if (!g_fullscreen) {
-            winhook_install_ddraw_windowed(DEFAULT_WIDTH, DEFAULT_HEIGHT, log_line);
+            /* Pass g_hide_window so the wrapper's D3D9 windowed path can't
+             * re-show the window (skipping our own ShowWindow isn't enough —
+             * see winhook.h). */
+            winhook_install_ddraw_windowed(DEFAULT_WIDTH, DEFAULT_HEIGHT,
+                                           g_hide_window, log_line);
         }
         if (!g_skip_arc) sgl_load_archives();
         sgl_attach_window();
@@ -329,6 +353,16 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
          * (colormap via cpr, atlas via sgl_LoadTexture); fail-soft to the
          * plain baked BG. See findings/main-menu.md. */
         if (g_sgl_archive) menu_init();
+    }
+
+    /* Open the --anchor-trace JSONL sink (stderr echo happens regardless). */
+    if (g_anchor_active && g_anchor_trace_path[0]) {
+        g_anchor_fp = fopen(g_anchor_trace_path, "w");
+        if (g_anchor_fp)
+            log_line("anchor trace → %s", g_anchor_trace_path);
+        else
+            log_line("anchor trace: failed to open %s for writing",
+                     g_anchor_trace_path);
     }
 
     g_base_time_ms = timeGetTime();
@@ -350,6 +384,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
              g_frame_counter, g_total_ms);
 
     call_trace_shutdown();
+    if (g_anchor_fp) { fclose(g_anchor_fp); g_anchor_fp = NULL; }
     sgl_shutdown();
     timeEndPeriod(1);
     dev_hooks_uninstall_messagebox();
@@ -788,6 +823,99 @@ static void release_singleton(void)
     }
 }
 
+/* sgl_GrabScreen(2,0) writes Grab_NNNN.bmp into <cwd>/grabs/ with an
+ * SGL-internal index we can't predict, so to produce a label-addressable
+ * artifact (anchor_<label>.bmp) we grab, then find the just-written newest
+ * grabs\\*.bmp and copy it. `label` NULL = raw grab only (the legacy
+ * --grab-frame path). Returns the sgl_GrabScreen rc (0 = ok). */
+static int grab_screen_labeled(const char *label)
+{
+    if (!sgl_GrabScreen) return -1;
+    CreateDirectoryA("grabs", NULL);
+    int rc = ((sgl_GrabScreen_fn)sgl_GrabScreen)(2, 0);
+    if (rc != 0 || label == NULL) return rc;
+
+    /* Find the newest grabs\*.bmp (the one we just wrote) and copy it to a
+     * stable, label-addressable name the harness collects. */
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA("grabs\\*.bmp", &fd);
+    if (h == INVALID_HANDLE_VALUE) {
+        log_line("anchor: grab '%s' — no grabs\\*.bmp found after GrabScreen", label);
+        return rc;
+    }
+    char newest[MAX_PATH + 16] = {0};
+    FILETIME best = {0, 0};
+    do {
+        if (CompareFileTime(&fd.ftLastWriteTime, &best) >= 0) {
+            best = fd.ftLastWriteTime;
+            snprintf(newest, sizeof newest, "grabs\\%s", fd.cFileName);
+        }
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+
+    if (newest[0]) {
+        char dst[MAX_PATH];
+        snprintf(dst, sizeof dst, "grabs\\anchor_%s.bmp", label);
+        if (CopyFileA(newest, dst, FALSE))
+            log_line("anchor: captured %s → %s (from %s)", label, dst, newest);
+        else
+            log_line("anchor: CopyFileA(%s → %s) failed (err %lu)",
+                     newest, dst, GetLastError());
+    }
+    return rc;
+}
+
+/* Anchor sink (tee): echo every emitted anchor to stderr + the optional
+ * --anchor-trace JSONL file, then resolve any --capture-at-anchor request
+ * matching this anchor into a concrete scheduled grab at (frame + offset).
+ * Mirrors the retail agent's anchor → screenshot scheduling. */
+static void anchor_emit_tee(const char *name, uint32_t frame, void *user)
+{
+    fprintf(stderr, "[openmare] anchor: {\"anchor\":\"%s\",\"frame\":%u}\n",
+            name, frame);
+    fflush(stderr);
+    if (g_anchor_fp) anchor_trace_sink_jsonl(name, frame, g_anchor_fp);
+
+    for (int i = 0; i < g_anchor_caps_n; i++) {
+        if (strcmp(g_anchor_caps[i].name, name) != 0) continue;
+        long target = (long)frame + g_anchor_caps[i].offset;
+        if (target < (long)frame) target = (long)frame;   /* never schedule the past */
+        if (g_sched_grabs_n >= ANCHOR_CAP_MAX) {
+            log_line("anchor: capture list full — dropping %s%+d",
+                     name, g_anchor_caps[i].offset);
+            continue;
+        }
+        struct sched_grab *g = &g_sched_grabs[g_sched_grabs_n++];
+        g->frame = (uint32_t)target;
+        if (g_anchor_caps[i].offset)
+            snprintf(g->label, sizeof g->label, "%s%+d", name, g_anchor_caps[i].offset);
+        else
+            snprintf(g->label, sizeof g->label, "%s", name);
+        log_line("anchor: scheduled capture %s → frame %u", g->label, g->frame);
+    }
+}
+
+/* Tick the anchor emitter for the current frame, then fire any grab
+ * scheduled for it. Called once per frame after the render + limiter, so
+ * g_frame_counter is the just-finished frame's index. */
+static void anchor_frame_tick(void)
+{
+    if (!g_anchor_active) return;
+    struct anchor_world aw = {
+        .game_mode        = 1,   /* port lives in the menu shell for now (1 = in menus) */
+        .subscreen_active = 0,   /* no sub-screen object ported yet */
+        .menu_ready       = g_menu_rendered,
+    };
+    anchor_trace_tick(&g_anchor_state, g_frame_counter, aw, anchor_emit_tee, NULL);
+
+    for (int i = 0; i < g_sched_grabs_n; i++) {
+        if (g_sched_grabs[i].frame == g_frame_counter && g_sched_grabs[i].label[0]) {
+            grab_screen_labeled(g_sched_grabs[i].label);
+            g_sched_grabs[i].label[0] = '\0';   /* one-shot */
+        }
+    }
+}
+
 /* Port of FUN_004b8a40's main-loop body, including the SGL frame
  * bracket: retail calls sgl_SetActiveClipper(rt) before the message
  * pump, runs the limiter + scene render, then sgl_SwapBuffer(2) +
@@ -901,6 +1029,9 @@ static void main_loop_body(void)
             ((sgl_SetRenderSource_fn)sgl_SetRenderSource)((int)g_tex_bg);
             ((sgl_DrawBitmapRect_fn) sgl_DrawBitmapRect) (
                 0, 0, 0, 0, DEFAULT_WIDTH, DEFAULT_HEIGHT);
+            /* The resting Hauptmenu is now on-screen — gates the MAIN_MENU
+             * anchor (anchor_trace snapshot below). */
+            g_menu_rendered = 1;
         } else {
             ((sgl_SetConstantColor_fn)sgl_SetConstantColor)(0xFFFF00FF);
             ((sgl_FillSolidRect_fn)   sgl_FillSolidRect)   (
@@ -970,15 +1101,18 @@ static void main_loop_body(void)
 
         /* One-shot screenshot trigger.  Position matches retail's
          * end_of_frame (FUN_004b8ff0): after SwapBuffer, before
-         * ResetClipper.  Currently produces an all-zero BMP — see the
-         * 2026-05-24 task-#6 PROGRESS entry for the still-open
-         * question of which SGL init step we're missing. */
-        if (g_grab_frame && g_frame_counter == g_grab_frame && sgl_GrabScreen) {
-            CreateDirectoryA("grabs", NULL);
-            int rc = ((sgl_GrabScreen_fn)sgl_GrabScreen)(2, 0);
+         * ResetClipper.  (The all-zero-BMP issue from the 2026-05-24
+         * task-#6 entry is resolved — the SGL render target is configured
+         * correctly since the M0/M0b renderer bring-up; grabs are real.) */
+        if (g_grab_frame && g_frame_counter == g_grab_frame) {
+            int rc = grab_screen_labeled(NULL);
             log_line("sgl_GrabScreen(2, 0) at frame %u → grabs/ rc=%d",
                      g_frame_counter, rc);
         }
+
+        /* Port-side anchor emission + anchor-relative capture (mirrors the
+         * retail agent). Same end-of-frame position as the grab above. */
+        anchor_frame_tick();
 
         ((sgl_ResetClipper_fn)sgl_ResetClipper)();
     }
@@ -1263,6 +1397,12 @@ static void parse_cmdline(LPSTR lpCmdLine)
             "  --allow-multi     Skip the single-instance mutex check.\n"
             "  --frames N        Exit after N frames (default: run forever).\n"
             "  --grab-frame N    sgl_GrabScreen at frame N (default: 30, 0 = off).\n"
+            "  --anchor-trace F  Emit MAIN_MENU/SUBSCREEN/INGAME anchors as\n"
+            "                    JSONL to file F (also echoed to stderr).\n"
+            "  --capture-at-anchor NAME[+k]\n"
+            "                    Grab a BMP at (anchor_frame + k) when anchor\n"
+            "                    NAME fires → grabs/anchor_<label>.bmp.\n"
+            "                    Repeatable; mirrors the retail-side flag.\n"
             "  --show-msgbox     Disable the MessageBox→stderr dev hook.\n"
             "                    (Default: hooked; popups land in stderr + return IDOK.)\n"
             "  --fullscreen      Pass fullscreen=1 to sgl_InitScreen.\n"
@@ -1335,6 +1475,43 @@ static void parse_cmdline(LPSTR lpCmdLine)
             s = (*end == ',') ? end + 1 : end;
             if (*end != ',') break;
         }
+    }
+
+    /* --anchor-trace <file> — emit the port's MAIN_MENU/SUBSCREEN/INGAME
+     * anchor stream as JSONL (always also echoed to stderr). Path read up
+     * to the next whitespace. */
+    p = strstr(lpCmdLine, "--anchor-trace ");
+    if (p) {
+        const char *s = p + 15;
+        size_t n = 0;
+        while (s[n] && s[n] != ' ' && s[n] != '\t' && n < sizeof(g_anchor_trace_path) - 1)
+            n++;
+        memcpy(g_anchor_trace_path, s, n);
+        g_anchor_trace_path[n] = '\0';
+        g_anchor_active = 1;
+    }
+
+    /* --capture-at-anchor NAME[+k|-k] — grab a BMP at (anchor_frame + k)
+     * when anchor NAME fires, copied to grabs/anchor_<label>.bmp. Repeatable;
+     * scan every occurrence. Implies anchor emission. */
+    p = lpCmdLine;
+    while ((p = strstr(p, "--capture-at-anchor ")) != NULL && g_anchor_caps_n < ANCHOR_CAP_MAX) {
+        const char *s = p + 20;
+        p = s;   /* advance past this match for the next strstr */
+        /* token = NAME with optional trailing +k / -k */
+        size_t n = 0;
+        while (s[n] && s[n] != ' ' && s[n] != '\t' && s[n] != '+' && s[n] != '-'
+               && n < sizeof(g_anchor_caps[0].name) - 1)
+            n++;
+        if (n == 0) continue;
+        struct anchor_cap_req *req = &g_anchor_caps[g_anchor_caps_n];
+        memcpy(req->name, s, n);
+        req->name[n] = '\0';
+        req->offset = 0;
+        if (s[n] == '+' || s[n] == '-')
+            req->offset = (int)strtol(s + n, NULL, 10);
+        g_anchor_caps_n++;
+        g_anchor_active = 1;
     }
 }
 

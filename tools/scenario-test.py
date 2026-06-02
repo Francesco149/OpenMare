@@ -72,8 +72,11 @@ import argparse
 import datetime as dt
 import hashlib
 import json
+import os
+import shutil
 import subprocess
 import sys
+import time
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -90,6 +93,7 @@ TRACES    = ROOT / "traces"
 RUNS_ROOT = ROOT / "runs" / "scenarios"
 FEED_PY   = Path("/opt/src/llm-feed/feed.py")
 FEED_URL  = "http://localhost:8777"
+RUN_OPENMARE_SH = ROOT / "tools" / "run-openmare.sh"
 
 TARGETS = ("retail", "port", "both")
 
@@ -245,6 +249,138 @@ def run_retail(scen: Scenario, run_dir: Path, remote: str, *,
         # in-game captures (else srand(timeGetTime()) drifts them run-to-run).
         rng_seed=scen.rng_seed,
     )
+
+
+def run_port(scen: Scenario, run_dir: Path) -> dict:
+    """Drive the OpenMare drop-in (build/openmare-debug.exe) through this
+    scenario's anchor captures and collect them into run_dir/frames/.
+
+    Unlike retail, the port captures itself: src/anchor_trace.c emits the
+    MAIN_MENU/SUBSCREEN/INGAME anchors and src/main.c's --capture-at-anchor
+    grabs grabs/anchor_<label>.bmp at the matching frame (no Frida — the port
+    links the same SGL DLL and calls sgl_GrabScreen directly). We run it via
+    tools/run-openmare.sh (which builds, copies to a fresh /tmp image, and
+    supervises through the launcher), then collect the labelled BMPs from the
+    game dir's grabs/ into the run dir.
+
+    The port today only reaches MAIN_MENU; anchors it never enters simply
+    produce no capture (flagged MISS downstream), which is correct."""
+    run_dir.mkdir(parents=True, exist_ok=True)
+    frames_dir = run_dir / "frames"
+    frames_dir.mkdir(exist_ok=True)
+
+    game_dir = os.environ.get("OPENMARE_GAME_DIR")
+    if not game_dir:
+        print("  [port] OPENMARE_GAME_DIR unset — are you inside `nix develop`? skipping")
+        return {"exit_code": None, "elapsed_ms": 0}
+    grabs = Path(game_dir) / "grabs"
+    grabs.mkdir(parents=True, exist_ok=True)
+    # Clear stale labelled grabs so we only collect this run's captures.
+    for old in grabs.glob("anchor_*.bmp"):
+        old.unlink()
+
+    # One --capture-at-anchor per declared anchor; the port writes
+    # grabs/anchor_<label>.bmp where <label> matches anchor_label(spec).
+    cap_flags: list[str] = []
+    for a in scen.anchors:
+        off = int(a.get("offset", 0))
+        cap_flags += ["--capture-at-anchor",
+                      a["name"] if off == 0 else f"{a['name']}{off:+d}"]
+    if not cap_flags:
+        print("  [port] scenario declares no anchors — nothing for the port to capture")
+        return {"exit_code": None, "elapsed_ms": 0}
+
+    # Frame budget: the port enters MAIN_MENU at ~frame 1, so we only need to
+    # run past the largest anchor offset (+ margin). Keeps the run ~1-2 s.
+    max_off = max((int(a.get("offset", 0)) for a in scen.anchors), default=0)
+    nframes = max(60, max_off + 30)
+    timeout_ms = nframes * 40 + 15_000
+
+    env = dict(os.environ)
+    env["OPENMARE_FRAMES"] = str(nframes)
+    env["OPENMARE_TIMEOUT_MS"] = str(timeout_ms)
+    cmd = [str(RUN_OPENMARE_SH), "--", "--grab-frame", "0", *cap_flags]
+
+    t0 = time.monotonic()
+    try:
+        proc = subprocess.run(cmd, env=env, cwd=str(ROOT),
+                              capture_output=True, text=True,
+                              timeout=timeout_ms / 1000 + 30)
+        rc = proc.returncode
+        # Surface the port's anchor lines (stderr) for the run log.
+        for line in (proc.stderr or "").splitlines():
+            if "anchor:" in line or "OpenMare exiting" in line:
+                print(f"    {line.strip()}")
+    except subprocess.TimeoutExpired:
+        print("  [port] run-openmare.sh timed out")
+        rc = None
+    elapsed_ms = int((time.monotonic() - t0) * 1000)
+
+    # Collect the labelled grabs into the run dir.
+    for stem in scen.expected_stems():
+        if not stem.startswith("anchor_"):
+            continue
+        src = grabs / f"{stem}.bmp"
+        if src.exists():
+            shutil.copyfile(src, frames_dir / f"{stem}.bmp")
+
+    return {"exit_code": rc, "elapsed_ms": elapsed_ms}
+
+
+def push_cross_comparison(scen: Scenario, port_run_dir: Path) -> None:
+    """Push a port↔retail click-to-reveal comparison atlas to the llm-feed:
+    retail golden (left) vs the port's capture (right), one panel per anchor.
+
+    This is the convergence artifact the harness was built for — a side-by-side
+    of every screen the port can render against retail ground truth. It is NOT
+    bit-exact (cursor blow-out + the 2-cursor delta are known title diffs; see
+    findings/main-menu.md), so it's a visual check, not a gate. Best-effort;
+    no-op if the feed is down or there's no retail golden to compare to."""
+    if not FEED_PY.is_file() or not _feed_up():
+        return
+    try:
+        import tempfile
+        import comparison_page as cp
+    except Exception:
+        return
+    golden_dir = scen.path / golden_subdir("retail")
+    frames_dir = port_run_dir / "frames"
+    dest = Path(tempfile.mkdtemp(prefix="scenxtgt_"))
+    panels = []
+    for stem in scen.expected_stems():
+        gld = frame_io.frame_path(golden_dir, stem)   # retail ground truth
+        new = frame_io.frame_path(frames_dir, stem)    # port capture
+        if gld is None or new is None:
+            continue
+        label = stem[len("anchor_"):] if stem.startswith("anchor_") else stem
+        atlas = dest / f"atlas_{label}.png"
+        meta = cp.build_capture_atlas(gld, new, atlas, label)
+        if meta is None:
+            continue
+        panels.append({"atlas": str(atlas), "label": meta["label"],
+                       "row0_pct": meta["row0_pct"], "total_pct": meta["total_pct"],
+                       "differ_px": meta["differ_px"], "meanabs": meta["meanabs"]})
+    if not panels:
+        print("  [port] no overlapping retail-golden/port captures to compare")
+        return
+    spec = {
+        "title": f"{scen.name} · port↔retail (retail | port)",
+        "note": "left = retail ground truth, right = OpenMare port. Known title "
+                "diffs: cursor blown out (16-bpp secondary) + 2-cursor delta. "
+                "Scan for OTHER discrepancies.",
+        "left_label": "retail", "right_label": "port", "panels": panels,
+    }
+    spec_path = dest / "spec.json"
+    spec_path.write_text(json.dumps(spec))
+    try:
+        subprocess.run(
+            [sys.executable, str(FEED_PY), "comparison", "--spec", str(spec_path),
+             "--title", spec["title"], "--note", spec["note"]],
+            timeout=120, check=False,
+        )
+        print(f"  [port] pushed port↔retail comparison ({len(panels)} panel(s)) to {FEED_URL}")
+    except Exception as e:  # noqa: BLE001
+        print(f"  cross-target comparison push skipped: {e}")
 
 
 # ─── diff / bless ────────────────────────────────────────────────────────────
@@ -470,8 +606,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("scenario", nargs="?",
                     help="scenario name under tests/scenarios/; omit to run all")
     ap.add_argument("--target", choices=TARGETS, default="retail",
-                    help="which target to drive (default retail). 'port' is "
-                         "schema-accepted but not yet wired — see module docs.")
+                    help="which target to drive (default retail). 'port' drives "
+                         "build/openmare-debug.exe via its own anchor capture "
+                         "(src/anchor_trace.c); 'both' runs retail then port and "
+                         "pushes a port↔retail comparison to the feed.")
     ap.add_argument("--bless", action="store_true",
                     help="regenerate golden-<target>/ from this run instead of diffing")
     ap.add_argument("--frida-remote", default=frida_capture.DEFAULT_REMOTE,
@@ -504,12 +642,6 @@ def main(argv: list[str] | None = None) -> int:
         return _gallery_only(scen_paths, args.run_dir_root, args.target)
 
     targets = ("retail", "port") if args.target == "both" else (args.target,)
-    if "port" in targets:
-        print("warning: --target port is not yet wired (port lacks anchorTick / "
-              "input replay); skipping its captures. See module docstring.")
-        targets = tuple(t for t in targets if t != "port")
-        if not targets:
-            return 0
 
     rid = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     total_pass = total_fail = 0
@@ -531,7 +663,7 @@ def main(argv: list[str] | None = None) -> int:
                 meta = run_retail(scen, run_dir, args.frida_remote,
                                   turbo=args.turbo, silent_audio=args.silent_audio)
             else:
-                continue  # unreachable: port filtered above
+                meta = run_port(scen, run_dir)
             got = len(frame_io.frame_glob(run_dir / "frames", "anchor_")) + \
                   len(frame_io.frame_glob(run_dir / "frames", "frame_"))
             print(f"  [{target}] exit={meta.get('exit_code')} "
@@ -545,9 +677,23 @@ def main(argv: list[str] | None = None) -> int:
             if args.bless:
                 bless(scen, run_dir, target)
                 continue
-            p, f = diff_against_golden(scen, run_dir, target)
-            total_pass += p
-            total_fail += f
+
+            # The port↔retail comparison (visual, not bit-exact) is the
+            # convergence artifact: push it whenever we have a retail golden.
+            if target == "port" and not args.no_feed:
+                push_cross_comparison(scen, run_dir)
+
+            # Bit-exact diff: always for retail. For the port it's an opt-in
+            # self-regression check — only meaningful once a golden-port has
+            # been blessed (the port↔retail delta is visual-only, above), so
+            # skip silently if none exists rather than report phantom fails.
+            if target == "port" and not (scen.path / golden_subdir("port")).is_dir():
+                print("  [port] no golden-port — visual comparison only "
+                      "(bless --target port to enable self-regression)")
+            else:
+                p, f = diff_against_golden(scen, run_dir, target)
+                total_pass += p
+                total_fail += f
             # Always surface the in-game (reference) diff on the feed so
             # non-tree discrepancies are spottable, even though the tree drift
             # itself isn't gated.

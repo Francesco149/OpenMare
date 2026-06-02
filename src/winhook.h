@@ -30,10 +30,19 @@ typedef void (*winhook_log_fn)(const char *fmt, ...);
  * loaded but BEFORE sgl_InitScreen runs.  `client_w`/`client_h` is the
  * desired client area (e.g. 800x600).  `log` may be NULL.
  *
- * Returns 1 if all three import hooks were applied, 0 otherwise (logs the
- * per-import result either way).  Safe to call once; idempotent guards
+ * When `hide` is nonzero, the wrapper is also prevented from making the
+ * game window visible: we drop WS_VISIBLE from the style rewrite, strip
+ * SWP_SHOWWINDOW from its SetWindowPos calls, and force every
+ * ddraw.dll!ShowWindow to SW_HIDE.  This is what makes `--hide-window`
+ * actually keep the window off-screen for headless harness runs — the
+ * port skipping its own ShowWindow isn't enough, because the wrapper's
+ * D3D9 windowed device-creation path re-shows it.
+ *
+ * Returns 1 if all required import hooks were applied, 0 otherwise (logs
+ * the per-import result either way).  Safe to call once; idempotent guards
  * protect the vtable patches.
  */
-int winhook_install_ddraw_windowed(int client_w, int client_h, winhook_log_fn log);
+int winhook_install_ddraw_windowed(int client_w, int client_h, int hide,
+                                   winhook_log_fn log);
 
 #endif /* OPENMARE_WINHOOK_H */

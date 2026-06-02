@@ -7,6 +7,89 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-02 (pm3) — TAS P4: port↔retail convergence — the port self-captures at anchors; `title` is now a parity bed + window-hide fix
+
+Landed the **port-side anchor mirror** (the consistently-listed "next pick") and
+wired the scenario harness's `port` target, so `tests/scenarios/title` is now a
+real **port↔retail comparison** pushed to the llm-feed — the convergence the TAS
+framework was built for. Also fixed two issues the user flagged live: the port's
+window was visible under `--hide-window`, and the first anchor capture was black.
+
+### Port-side anchor emitter — `src/anchor_trace.{c,h}` (+ unit test)
+
+Pure-C, Win32-free edge detector mirroring the retail Frida agent's `anchorTick`
+**exactly** (same derivation order: `INGAME` if `game_mode==10` > `SUBSCREEN` if
+a sub-screen ptr is live > `MAIN_MENU` if the resting menu is up; emit on
+state-change). The caller (`main.c`) builds an `anchor_world` snapshot each frame
+and ticks it; the module emits via a sink. The port only reaches `MAIN_MENU`
+today, so `SUBSCREEN`/`INGAME` stay un-fireable (their snapshot fields are 0)
+until the port grows those screens — the derivation is already correct for when
+it does. Unit-tested (`tests/test_anchor_trace.c`, 16 checks; the host suite now
+builds two test binaries — `run_glcfg` + `run_anchor`).
+
+### Port self-capture — `--anchor-trace` + `--capture-at-anchor NAME[+k]` (main.c)
+
+The port emits its anchor stream (stderr always; `--anchor-trace <file>` JSONL
+when the path is Windows-accessible — a Linux `/tmp` path fails to open, by
+design, since the port is a Windows process) and, on a matching anchor, grabs a
+BMP at `anchor_frame + k` via `sgl_GrabScreen`, copying the SGL-named
+`Grab_NNNN.bmp` to a label-addressable `grabs/anchor_<label>.bmp`. No Frida — the
+port links the same SGL DLL and grabs directly. The retail side already had the
+same-named flag (agent), so **one scenario spec drives both targets**.
+
+### Scenario harness `port` target — `tools/scenario-test.py`
+
+`--target port` (and `both`) now runs `build/openmare-debug.exe` via
+`run-openmare.sh` with `--capture-at-anchor` per declared anchor, collects the
+labelled grabs into the run dir, and pushes a **port↔retail click-to-reveal
+comparison** (retail golden | port capture) to the feed. The port bit-exact
+self-regression diff is opt-in (only when a `golden-port` has been blessed); the
+port↔retail delta is visual-only (cursor blow-out + the 2-cursor delta are known
+title diffs, findings/main-menu.md). `title/scenario.yaml` declares
+`targets: [retail, port]`. **Validated**: `title --target port` captured the port
+menu and pushed the comparison; retail re-blessed at the new offset.
+
+### Two live fixes
+
+1. **Window visible under `--hide-window`.** Skipping the port's own `ShowWindow`
+   isn't enough — the GOG `ddraw.dll` wrapper's D3D9 windowed device-creation
+   path re-shows the focus window (and our own restyle hook *added* `WS_VISIBLE`).
+   `winhook_install_ddraw_windowed` gained a `hide` arg: in hidden mode it drops
+   `WS_VISIBLE` from the style rewrite, strips `SWP_SHOWWINDOW`/adds
+   `SWP_HIDEWINDOW` on the wrapper's `SetWindowPos`, and IAT-hooks
+   `ddraw.dll!ShowWindow` → `SW_HIDE`. (`ddraw.dll` does import `ShowWindow`,
+   confirmed via objdump.)
+2. **Black first-anchor capture → engine-quirk #25.** The port's `sgl_GrabScreen`
+   lags the render by one frame; grabbing the entry frame of a screen
+   (`MAIN_MENU` fires at frame 1) yields an all-zero buffer, while `+2…+15` are
+   all identical real content. Fix: the `title` scenario captures `MAIN_MENU+5`
+   (the menu is byte-identical for ≥120 frames, so the offset doesn't change
+   pixels). **Never anchor-capture at offset 0 for a freshly-entered screen.**
+
+### Tests / housekeeping
+
+Host suite green (glcfg 32/32, anchor 16/16). Clean port build. The stale
+retail golden (`anchor_MAIN_MENU.bmp`, offset 0) was replaced by
+`anchor_MAIN_MENU+5.bmp` on re-bless.
+
+### Next session — likely picks
+
+1. **Eyeball the port↔retail comparison on the feed** (human checkpoint) — BG
+   should be ~identical; cursor differs (position + 16-bpp blow-out, quirk #22).
+   Confirm no *other* discrepancy crept in.
+2. **Fix the grab one-frame lag (quirk #25)** so `+0` works — pin which
+   surface `sgl_GrabScreen` should read vs retail's `end_of_frame` path; removes
+   the offset workaround and makes entry-frame captures honest.
+3. **`golden-port` self-regression** — once the comparison is human-blessed,
+   `scenario-test.py title --target port --bless` records a port golden so the
+   port's own output is bit-exact-gated run-to-run (catches port regressions
+   independent of the retail delta).
+4. **CView object-model port** (the other open thread) — Inc-2/Inc-3
+   (view-list dispatch + selected-index gold) for the menu gold snap/fade
+   fidelity gaps; needs the view base vtable + scene-singleton construction RE
+   first (docs/plans/cview-object-model.md). Inc-1 (cursor) is retired (the
+   blow-out is the 16-bpp secondary, quirk #22, not the object model).
+
 ## 2026-06-02 (pm2) — TAS P3: scenario regression harness + in-game determinism (rand/clock/`var_total_ms` pinned; trees still open)
 
 Landed the **scenario harness** (TAS plan P3, the "now unblocked" next-pick) and

@@ -28,6 +28,7 @@
 
 static winhook_log_fn g_log;
 static int g_cw = 800, g_ch = 600;
+static int g_hide;   /* suppress the wrapper making the window visible */
 
 static void wh_log(const char *fmt, ...)
 {
@@ -47,6 +48,7 @@ static void wh_log(const char *fmt, ...)
 /* ---- real (saved) function pointers ---- */
 typedef LONG   (WINAPI *SetWindowLongA_t)(HWND, int, LONG);
 typedef BOOL   (WINAPI *SetWindowPos_t)(HWND, HWND, int, int, int, int, UINT);
+typedef BOOL   (WINAPI *ShowWindow_t)(HWND, int);
 typedef void  *(WINAPI *Direct3DCreate9_t)(UINT);
 typedef HRESULT(WINAPI *CreateDevice_t)(void *self, UINT adapter, int devtype,
                                         HWND hfocus, DWORD flags,
@@ -55,6 +57,7 @@ typedef HRESULT(WINAPI *Reset_t)(void *self, void *pp);
 
 static SetWindowLongA_t  real_SetWindowLongA;
 static SetWindowPos_t    real_SetWindowPos;
+static ShowWindow_t      real_ShowWindow;
 static Direct3DCreate9_t real_Direct3DCreate9;
 static CreateDevice_t    real_CreateDevice;
 static Reset_t           real_Reset;
@@ -87,8 +90,11 @@ static void patch_slot(void **slot, void *fn)
 static LONG WINAPI hook_SetWindowLongA(HWND h, int idx, LONG v)
 {
     if (idx == GWL_STYLE && (v & (LONG)WS_POPUP)) {
-        v = WS_CAPTION | WS_SYSMENU | WS_VISIBLE;
-        wh_log("winhook: SetWindowLongA WS_POPUP -> WS_CAPTION");
+        /* Hidden harness mode keeps WS_VISIBLE off so the restyle doesn't
+         * pop the window onto the desktop. */
+        v = WS_CAPTION | WS_SYSMENU | (g_hide ? 0 : (LONG)WS_VISIBLE);
+        wh_log("winhook: SetWindowLongA WS_POPUP -> WS_CAPTION%s",
+               g_hide ? " (hidden)" : "");
     }
     return real_SetWindowLongA(h, idx, v);
 }
@@ -108,7 +114,19 @@ static BOOL WINAPI hook_SetWindowPos(HWND h, HWND after, int x, int y,
              cx, cy, ww, wh, g_cw, g_ch);
         x = (sw - ww) / 2; y = (sh - wh) / 2; cx = ww; cy = wh;
     }
+    if (g_hide) {
+        /* Never let the wrapper show the window; force it hidden. */
+        flags = (flags & ~(UINT)SWP_SHOWWINDOW) | SWP_HIDEWINDOW;
+    }
     return real_SetWindowPos(h, after, x, y, cx, cy, flags);
+}
+
+static BOOL WINAPI hook_ShowWindow(HWND h, int cmd)
+{
+    /* The D3D9 windowed device-creation path inside the wrapper re-shows
+     * the focus window; in hidden mode force it back to SW_HIDE. */
+    if (g_hide) cmd = SW_HIDE;
+    return real_ShowWindow(h, cmd);
 }
 
 static HRESULT WINAPI hook_Reset(void *self, void *pp)
@@ -191,11 +209,13 @@ static int patch_iat(HMODULE mod, const char *dll, const char *func,
     return 0;
 }
 
-int winhook_install_ddraw_windowed(int client_w, int client_h, winhook_log_fn log)
+int winhook_install_ddraw_windowed(int client_w, int client_h, int hide,
+                                   winhook_log_fn log)
 {
-    g_log = log;
-    g_cw  = client_w;
-    g_ch  = client_h;
+    g_log  = log;
+    g_cw   = client_w;
+    g_ch   = client_h;
+    g_hide = hide;
 
     HMODULE dd = GetModuleHandleA("ddraw.dll");
     if (!dd) {
@@ -209,9 +229,16 @@ int winhook_install_ddraw_windowed(int client_w, int client_h, winhook_log_fn lo
                       (void *)hook_SetWindowPos, (void **)&real_SetWindowPos);
     int c = patch_iat(dd, "d3d9.dll", "Direct3DCreate9",
                       (void *)hook_Direct3DCreate9, (void **)&real_Direct3DCreate9);
+    /* ShowWindow only needs hooking in hidden mode (the wrapper's windowed
+     * D3D9 path re-shows the focus window otherwise). Not required for the
+     * visible path, so it doesn't gate the return. */
+    int d = 1;
+    if (g_hide)
+        d = patch_iat(dd, "USER32.dll", "ShowWindow",
+                      (void *)hook_ShowWindow, (void **)&real_ShowWindow);
 
-    wh_log("winhook: ddraw windowed override @ %dx%d — "
-         "SetWindowLongA=%d SetWindowPos=%d Direct3DCreate9=%d",
-         g_cw, g_ch, a, b, c);
+    wh_log("winhook: ddraw windowed override @ %dx%d%s — "
+         "SetWindowLongA=%d SetWindowPos=%d Direct3DCreate9=%d ShowWindow=%d",
+         g_cw, g_ch, g_hide ? " (hidden)" : "", a, b, c, d);
     return a && b && c;
 }

@@ -124,10 +124,23 @@ beyond is retail-only ground truth until ported.
   (a boot-contaminated time accumulator). The 4th (landscape trees, heap-
   flavoured) is OPEN — in-game captures stay `reference:` until the scene is
   ported. Full writeup: `docs/findings/determinism.md` (+ quirk #24).
-- **P4 — full new-game→in-game trace** (user-recorded, distilled) → first
-  in-game frame as retail ground truth + the canonical parity test bed.
-  The `new_game.jsonl` trace + the `new-game` scenario already deliver this for
-  retail; converges to port↔retail once the port grows `anchorTick`.
+- **P4 — port↔retail convergence (port grows its own `anchorTick`).** ✅ DONE
+  (2026-06-02 pm3) for `MAIN_MENU`. `src/anchor_trace.{c,h}` mirrors the retail
+  agent's derivation; `main.c` gained `--anchor-trace` + `--capture-at-anchor
+  NAME[+k]` (port self-captures via `sgl_GrabScreen`, no Frida); `scenario-test.py`
+  `--target port`/`both` runs the port and pushes a **port↔retail comparison** to
+  the feed. `title` declares `targets:[retail,port]`. **User-confirmed 1:1**: the
+  resting menu BG + un-highlighted options (2026-06-02 — see
+  `findings/verified-parity.md`). The port reaches only `MAIN_MENU`, so
+  `SUBSCREEN`/`INGAME` port captures await those screens being ported (the
+  derivation is already correct). **Open:** gold-highlight fade parity needs a
+  ≥10-frame hover-in/out capture aligned on both targets → requires port input
+  replay (the "port-driving gap"). Also: quirk #25 (grab one-frame lag → capture
+  at `+k`, never `+0`).
+- **P4.1 — full new-game→in-game trace** (user-recorded, distilled) → first
+  in-game frame as retail ground truth. The `new_game.jsonl` trace + the
+  `new-game` scenario deliver this for retail; converges to port once the port
+  reaches in-game.
 - **P5 — canonical-state forcing + autonomous trace synthesis** (the long
   game; see openrecet doc).
 

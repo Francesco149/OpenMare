@@ -611,3 +611,32 @@ inherits the discontinuity.
 
 > 📍 `docs/findings/determinism.md` §3; `installFrameCounterHook`
 > (`g_det_total_ms_fixed`).
+
+## 25. The port's `sgl_GrabScreen` lags the render by one frame — grabbing the entry frame of a screen yields a black buffer
+
+The OpenMare drop-in captures frames by calling `sgl_GrabScreen(2, 0)` at the
+end of `main_loop_body` (after `sgl_Blt_RC` composite + `sgl_SwapBuffer(2)`).
+Grab the frame on which a screen *first* renders and you get an **all-zero
+BMP** — even though the same screen grabs at 99% non-zero one frame later. The
+TAS port-side anchor capture (`--capture-at-anchor MAIN_MENU`) hit this: the
+`MAIN_MENU` anchor fires the instant the BG first draws (frame 1, when
+`g_menu_rendered` flips), and the grab scheduled for that frame came back
+black; `+2`/`+4`/`+8`/`+15` were all identical real content.
+
+The cause is a one-frame present-pipeline latency: `sgl_GrabScreen` reads a
+surface that reflects the *previous* `SwapBuffer`, not the composite that just
+happened this frame. (Retail's built-in screenshot trigger — which the Frida
+agent pokes — doesn't show the lag at frame 1, so it's specific to our
+direct-call grab path, not the SGL DLL itself; likely a front/back buffer
+choice in how we drive the present vs how retail's `end_of_frame` does.)
+
+Practical consequence for the harness: **never anchor-capture at offset 0** for
+a freshly-entered screen — use a small settled `+k`. For static screens (the
+main menu is byte-identical for ≥120 frames, quirk-adjacent to #16's clock
+work) any small offset captures the same pixels, so the `title` scenario grabs
+`MAIN_MENU+5`. A future fix could grab the correct surface so `+0` works; until
+then the offset is the rule.
+
+> 📍 `src/main.c` `grab_screen_labeled` / `anchor_frame_tick`;
+> `tests/scenarios/title/scenario.yaml` (`MAIN_MENU+5`);
+> `docs/findings/main-menu.md` §"Port plan".
