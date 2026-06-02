@@ -14,12 +14,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **4164** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 5018
 - non-thunk engine functions total: 9182 (of 9217 incl. thunks)
-- touched: **53** (1.2% of engine-proper) — tested 27, ported 26
-- code bytes touched: **1.0%** (18,504 / 1,767,587 B of engine-proper)
-- unported: **9129**
+- touched: **60** (1.3% of engine-proper) — tested 34, ported 26
+- code bytes touched: **1.1%** (20,300 / 1,767,587 B of engine-proper)
+- unported: **9122**
 - orphan refs in src/ not in this table: 39 (30 are SGL-DLL `0x05*`, 9 other)
 
-## tested (27) — ported + host unit suite
+## tested (34) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -36,6 +36,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4b57c0 | FUN_004b57c0 | 244 | view.c, view.h |
 | 0x4b8a40 | FUN_004b8a40 | 1023 | main.c, view.h |
 | 0x4b92c0 | FUN_004b92c0 | 23 | view.c |
+| 0x4b9650 | FUN_004b9650 | 103 | worldcam.h |
 | 0x4b96c0 | FUN_004b96c0 | 99 | view.c, view.h |
 | 0x4bb140 | FUN_004bb140 | 6 | view.c, view.h |
 | 0x4bb780 | FUN_004bb780 | 6 | view.c, view.h |
@@ -44,9 +45,15 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4caad0 | FUN_004caad0 | 126 | menu_scene.h |
 | 0x4f9770 | FUN_004f9770 | 437 | tow.c, tow.h |
 | 0x4f9b40 | FUN_004f9b40 | 307 | tow.c, tow.h, worldload.h |
+| 0x515d20 | FUN_00515d20 | 14 | worldcam.c, worldcam.h |
 | 0x51e8d0 | FUN_0051e8d0 | 199 | tow.h |
+| 0x58b490 | FUN_0058b490 | 338 | worldcam.h |
+| 0x58b680 | FUN_0058b680 | 182 | worldcam.h |
 | 0x58e8c0 | FUN_0058e8c0 | 611 | arc.h, town.c, town.h (+2) |
-| 0x58eb30 | FUN_0058eb30 | 1196 | arc.h, main.c, townrec.c (+4) |
+| 0x58eb30 | FUN_0058eb30 | 1196 | arc.h, main.c, townrec.c (+6) |
+| 0x58f1b0 | FUN_0058f1b0 | 421 | worldcam.c, worldcam.h |
+| 0x590ae0 | FUN_00590ae0 | 474 | worldcam.c, worldcam.h |
+| 0x590e20 | FUN_00590e20 | 264 | worldcam.h |
 | 0x63bd1a | FUN_0063bd1a | 164 | glcfg.c |
 | 0x64f49c | FUN_0064f49c | 116 | glcfg.c |
 | 0x6592c2 | FUN_006592c2 | 29 | view.c |

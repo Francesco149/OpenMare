@@ -315,6 +315,46 @@ version's header or its declared grid. Host-tested against the real
 `stadtplatz00.tow` + synthetic edges across the whole version ladder
 (`tests/test_tow.c`, 46 checks).
 
+### World-load camera/scroll tail — `FUN_0058eb30` engine-state half (PORTED 2026-06-02 pm21)
+
+The data half of `FUN_0058eb30` (the three-member decode + table scatter) is
+`src/world.c`. Everything *after* the grid is assembled — the camera placement
+— is the **engine-state tail**. Its pure arithmetic is now ported to
+`src/worldcam.c` (host-tested, `tests/test_worldcam.c`, 30 checks); only the
+live screen push stays with the render.
+
+What the tail does, in order (success branch of `0x58eb30`):
+
+1. **Town-index remap** (`0x58eb44`, also at `0x58f1c0`): raw selector →
+   member index. `0xff` passes through; `(raw&0x7f) < DAT_006de4b0` →
+   `DAT_006de4e0[raw&0x7f] | (raw&0x80)`; else a state-derived fallback
+   `0xfe - (this[0xf]&3)` (quirk #39). → `worldcam_resolve_index`.
+2. **Visible-tile span** across the viewport, both axes. X is a plain ceil;
+   Y compares the truncated ratio against *2×* itself (quirk #40). The same
+   span is recomputed inside the scroll setter `FUN_00590ae0`, so our port is
+   the single source of truth. → `worldcam_visible_tiles`.
+3. **Initial scroll origin** from the town centre cell — the `.town` trailer
+   words `field_a`/`field_b` (retail `local_20`/`local_1c`): `req = centre -
+   visible/2`. → folded into `worldcam_place`.
+4. **Clamp + even-row snap** (pure core of `FUN_00590ae0`): clamp X to
+   `[0, grid_w-vx]`, Y to `[0, grid_h-vy]` (retail's `hi-1 <= req` upper test),
+   then snap Y down to an even row (the `& 0x80000001` sign-correct parity
+   dance). → `worldcam_clamp_scroll`.
+5. **Map pixel extents** `this+0xc31c = tile_w*grid_w`,
+   `this+0xc320 = (grid_h>>1)*(tile_h+1)`. → `worldcam_extents`.
+
+Viewport geometry (retail `this+0x2c/0x30` viewport px, `+0x510/0x514` tile
+px, `+0x4d0/0x4d4` half-tile px) is the live SGL scrollmap object's runtime
+state — zeroed in its constructor (`~0x58e2xx`) and set up per-scrollmap during
+the screen bring-up. The port takes it as a `worldcam_viewport_t` the caller
+fills; **sourcing it live is the render integration's job** (M2 #1), which
+needs the visual session anyway. The stateful remainder of `FUN_00590ae0` —
+the move-detection early-out (`this+0xc640/c644/c648/c64c`), the render
+pixel-origin fields (`this+0xc650/c654`), and the screen push
+(`FUN_004b9650`) — also lands with the render. The `this+0xc324` member-handle
+churn (`FUN_0058b490`) and the no-`.town` fallback (`FUN_0058b680`) are the
+remaining engine-state odds and ends, not camera math.
+
 ## Orchestration (static-verified callers)
 
 ```
@@ -381,14 +421,16 @@ against `docs/decompiled/functions.csv`.
   field map is in `src/world.h`. The pure member-path build (`world_member_path`,
   `"%s/%u.%s"`) lives here too.
 - **Next M2 chips:**
-  - **`FUN_0058eb30` Windows integration** — the engine-state tail
-    `world_load_town` deliberately omits: the town-index remap
-    (`DAT_006de4e0[id&0x7f] | id&0x80`, gated by `DAT_006de4b0`), the
-    scroll-origin math (`FUN_00590ae0` + the float viewport ratios over
-    `+0x4d0/+0x4d4/+0x510/+0x514`, map extents `+0xc31c/+0xc320`), and the
-    `+0xc324` handle churn (`FUN_0058b490`) / no-`.town` fallback
-    (`FUN_0058b680`). Wire `world_load_town` to a live world object in `main.c`
-    via `arc_read_member(g_sgl_archive, world_member_path(...))`.
+  - ✅ **`FUN_0058eb30` camera/scroll tail ported** (`src/worldcam.c`,
+    2026-06-02 pm21) — the town-index remap, the visible-tile span, the
+    initial scroll origin, the clamp + even-snap (pure core of `FUN_00590ae0`),
+    and the map extents `+0xc31c/+0xc320`. Pure, host-tested (30 checks). See
+    the camera-tail section above. **Still the render's:** sourcing the live
+    viewport geometry, `FUN_00590ae0`'s stateful tail (move early-out, render
+    pixel-origin `+0xc650/c654`, screen push `FUN_004b9650`), the `+0xc324`
+    handle churn (`FUN_0058b490`), and the no-`.town` fallback
+    (`FUN_0058b680`). The data half (`world_load_town`) is already wired live
+    via `--load-town N` (pm20).
   - ✅ **navmap `.dat` readers ported** (`FUN_00444d30` → `src/navmap.c`,
     2026-06-02 pm18) — `nav_matrix` / `nav_vec` / `matrix_int`, three pure
     parsers + `navmap_load`. `matrix_int` is the per-cell-read outlier

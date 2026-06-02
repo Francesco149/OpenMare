@@ -7,6 +7,85 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-02 (pm21) — M2 world-load camera/scroll tail PORTED (`src/worldcam.c`) + host-tested
+
+Took the pm20 autonomous next-pick #2: the **engine-state tail** of
+`FUN_0058eb30` — the camera placement that runs once the terrain grid is
+assembled. The data half (`world.c`/`worldload.c`) was already live; this is
+the pure arithmetic that sits on top of the grid and decides where the camera
+starts. Fully autonomous — numeric ground truth, no visual session — so it
+lands now; the *visible* payoff (the scrollmap render, next-pick #1) is the
+human checkpoint and stays deferred.
+
+### What it is
+
+`src/worldcam.{c,h}` — the pure half of `FUN_0058eb30`'s tail + the pure core
+of the scroll setter `FUN_00590ae0`. Five pieces, all pure functions over
+(viewport geometry, grid, town centre):
+
+1. `worldcam_resolve_index` — the town-index remap (`0xff` sentinel; table
+   `DAT_006de4e0` gated by `DAT_006de4b0`; out-of-range → state-derived
+   fallback `0xfe - (this[0xf]&3)`, **engine-quirk #39**). Shared by the head
+   of `0058eb30` and `0058f1b0`.
+2. `worldcam_visible_tiles` — iso-tile span across the viewport. X is a plain
+   ceil; Y compares the truncated ratio against **2×** itself, an isometric
+   half-row fossil that overscans by one tile on integer ratios (**quirk #40**).
+3. `worldcam_clamp_scroll` — the scroll-cell clamp + even-row snap (the
+   `& 0x80000001` sign-correct parity dance), the pure core of `FUN_00590ae0`.
+4. `worldcam_extents` — map pixel extents `this+0xc31c = tile_w*grid_w`,
+   `this+0xc320 = (grid_h>>1)*(tile_h+1)`.
+5. `worldcam_place` — ties it together: requested origin = town centre (the
+   `.town` trailer `field_a`/`field_b`) − visible/2, clamped, plus extents.
+
+### Host-tested — the executable spec for the camera math
+
+`tests/test_worldcam.c` (30 checks, in the green suite): every expected value
+hand-derived from the disassembly. The remap (sentinel / table / high-bit
+ride-through / out-of-range fallback / NULL table), the doubling y-formula
+(incl. the `r=20.0 → vy=21` integer-boundary case), the extents `>>1` floor,
+the clamp (negative→0, over-max, the `hi-1<=req` upper off-by-one, odd-y
+snap→even), and `worldcam_place` against town-0's `(67,74)` centre on a clean
+synthetic 800×600/64×32 viewport (→ scroll `(61,64)`, extent `(8192,3616)`,
+visible `(13,20)`).
+
+### Faithful boundary — what stays with the render (next-pick #1)
+
+The viewport geometry (`this+0x2c/0x30` viewport px, `+0x510/0x514` tile px,
+`+0x4d0/0x4d4` half-tile px) is the **live SGL scrollmap object's** runtime
+state — zeroed in its constructor, set up per-scrollmap during screen
+bring-up. The port takes it as a `worldcam_viewport_t` the caller fills;
+**sourcing it live is the render's job** (it needs the visual session anyway),
+so I did *not* fabricate viewport numbers into the `--load-town` path. Also
+deferred to the render: `FUN_00590ae0`'s stateful tail (move-detection
+early-out, render pixel-origin `+0xc650/c654`, screen push `FUN_004b9650`), the
+`+0xc324` handle churn (`FUN_0058b490`), and the no-`.town` fallback
+(`FUN_0058b680`).
+
+### Landed
+
+- `src/worldcam.{c,h}` — the pure camera tail (in the wildcard PE build; both
+  PE targets build clean — it's unreferenced until the render wires it).
+- `tests/test_worldcam.c` + Makefile wiring; full host suite green (30 new).
+- Docs: `engine-quirks.md` #39 (state-derived fallback) + #40 (doubling
+  y-formula), `save-load.md` (camera-tail section + chip status), `ROADMAP.md`
+  M2, this entry.
+
+### Next session — likely picks
+
+1. **Scrollmap render of `g_world` — the visible M2 payoff** (the human visual
+   checkpoint, unblocked on the math side now): source the live viewport
+   geometry from the SGL scrollmap object, call `worldcam_place(g_world, …)`,
+   run `FUN_00590ae0`'s stateful tail + the tile blit, and **diff against
+   retail's first in-game frame** (pair with `--capture-at-anchor INGAME`).
+   This is where the `worldcam` math gets its first real viewport numbers — and
+   the first chance to confirm the camera lands where retail's does.
+2. **The `+0xc324` handle churn + no-`.town` fallback** (`FUN_0058b490` /
+   `FUN_0058b680`) — the remaining non-camera engine-state odds of `0058eb30`;
+   small, autonomous-ish, can land alongside #1.
+3. *(off the M2 front)* the M3 sim-data record families
+   (`FUN_005138b0`/`513a40` + the 0x6c sub-object `FUN_004f95c0`) — only worth
+   it once a running world can exercise them.
+
 ## 2026-06-02 (pm20) — M2 world-load runs LIVE end-to-end (`--load-town N`)
 
 Took the pm19 autonomous next-pick #1: the `FUN_0058eb30` Windows integration

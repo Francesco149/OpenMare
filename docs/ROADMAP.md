@@ -184,11 +184,21 @@ real wins; everything else in the leaf list is a 1-caller helper.
   all matching the host-test ground truth. Confirmed `archiver.dll` normalizes
   member-name separator + case (forward-slash names resolve the backslash-
   stored index). The `world_t` is kept in `main.c`'s `g_world` for the render.
-- **Next:** the deferred engine-state tail + the **scrollmap render** of the
-  decoded grid (the visible M2 payoff, **= the human visual checkpoint**): the
-  town-index remap `DAT_006de4e0`, scroll-origin math `FUN_00590ae0`, map-extent
-  fields `+0xc31c/+0xc320`, the `+0xc324` handle churn — then the tile blit,
-  diffed against retail's first in-game frame. Already ported 2026-06-02: the
+- **Engine-state camera tail — PURE MATH DONE (2026-06-02 pm21).**
+  `src/worldcam.{c,h}` ports the pure half of `FUN_0058eb30`'s tail + the pure
+  core of the scroll setter `FUN_00590ae0`: the town-index remap
+  (`DAT_006de4e0`, fallback quirk #39), the visible-tile span (quirk #40), the
+  initial scroll origin from the `.town` centre, the clamp + even-row snap, and
+  the map extents `+0xc31c/+0xc320`. Host-tested (`tests/test_worldcam.c`, 30
+  checks). Takes the viewport geometry as a `worldcam_viewport_t` the caller
+  fills. See the camera-tail section in `findings/save-load.md`.
+- **Next:** the **scrollmap render** of the decoded grid (the visible M2
+  payoff, **= the human visual checkpoint**): source the live viewport geometry
+  (`+0x2c/0x30/0x510/0x514/0x4d0/0x4d4`) from the SGL scrollmap object, drive
+  `worldcam_place(g_world, …)`, run `FUN_00590ae0`'s stateful tail (render
+  pixel-origin `+0xc650/c654`, screen push `FUN_004b9650`) + the `+0xc324`
+  handle churn — then the tile blit, diffed against retail's first in-game
+  frame. Already ported 2026-06-02: the
   **CArcFile read plumbing** (`src/arc.c` — `arc_file`/`arc_read_member`, 7
   Archiver.dll exports), the **world-load core** (`src/world.c` —
   `world_load_town`: parsers + id-table scatter + id-4 flag array + overlay

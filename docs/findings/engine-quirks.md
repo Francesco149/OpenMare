@@ -1083,3 +1083,59 @@ the zeroed-dims + advanced-cursor behaviour (host malloc never actually fails).
 > 📍 `0x4f9770` (record parser), `0x4f9b40` (the `.tow` loader, version `0x85`),
 > `0x51e8d0` (caller). Our port `src/tow.c` (`tow_square_parse`). Companion to
 > the `.tow` section in `save-load.md`.
+
+## 39. The out-of-range town index falls back to a *state-derived* index in the 0xfb–0xfe band
+
+The world-load town-index remap (`FUN_0058eb30` head, and identically
+`FUN_0058f1b0`) resolves a raw town selector to the member index that names
+`<dir>/<index>.<ext>`. The happy path is a table lookup
+(`DAT_006de4e0[raw & 0x7f] | (raw & 0x80)`), gated by the town count
+`DAT_006de4b0`. `0xff` is a pass-through sentinel (the "no town / open sea"
+case). But when `raw & 0x7f` is **out of range**, instead of clamping or
+erroring it calls `FUN_00515d20`, a 14-byte one-liner:
+
+```c
+return 0xfe - (*(byte *)(this + 0xf) & 3);   // → 0xfb, 0xfc, 0xfd, or 0xfe
+```
+
+So a bad index doesn't fail — it deterministically lands on one of the top
+four indices (`0xfb`–`0xfe`), selected by the low 2 bits of a game-state byte
+at `this+0xf`. Those four high indices are evidently reserved "fallback /
+template" towns the engine can always name. The charming part is that it's
+*content-addressed by state*: the same out-of-range raw resolves to a
+different fallback town depending on `this[0xf]`, so the recovery isn't even
+constant. Our port (`worldcam_resolve_index`) takes the fallback value as a
+parameter (the caller computes `0xfe - (state & 3)`); the table + count are
+retail's `DAT_006de4e0` / `DAT_006de4b0`, not yet sourced live.
+
+> 📍 `0x58eb44` (remap), `0x58f1c0` (the identical copy), `0x515d20`
+> (`0xfe - (this[0xf] & 3)`). Our port `src/worldcam.c`
+> (`worldcam_resolve_index`). See the camera-tail section in `save-load.md`.
+
+## 40. The visible-tile count compares the truncated ratio against *twice* itself, not against itself
+
+When the world loader places the camera (`FUN_0058eb30` success branch) and
+again every time the scroll moves (`FUN_00590ae0`), it computes how many iso
+tiles span the viewport so it can centre and clamp. The X axis is an ordinary
+ceil: `vx = ceil((vp_w + half_w) / tile_w)` — truncate, bump if the truncation
+lost anything. The Y axis is *not*:
+
+```c
+float r = (float)(vp_h + half_h) / (float)(tile_h + 1);
+int t = (int)r;                 // trunc(r)
+if ((float)t != r + r) t++;     // compare against 2*r, not r
+vy = t;
+```
+
+The comparison is against `2*r`, so for any `r > 0` the `!=` is essentially
+always true and `vy = trunc(r) + 1`; only `r == 0` yields `vy == 0`. The
+doubling is almost certainly a fossil of the isometric **half-row** geometry
+(rows step by `half_h`, so two screen rows cover one tile-row of `tile_h+1`),
+hand-inlined into a ceil that no longer reads like one. We reproduce the
+`!= 2*r` compare verbatim rather than "fixing" it to a plain ceil, because the
+two differ exactly on the integer-`r` boundary (`r = 20.0` gives `vy = 21`,
+not `20`) and that one-tile overscan is load-bearing for the clamp range.
+
+> 📍 `0x58eb30` (loader, success branch), `0x590ae0` (`FUN_00590ae0`, the
+> scroll setter — same math duplicated). Our port `src/worldcam.c`
+> (`worldcam_visible_tiles`). See the camera-tail section in `save-load.md`.

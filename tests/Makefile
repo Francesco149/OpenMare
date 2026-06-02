@@ -63,11 +63,17 @@ OUT_NAVMAP  := build/run_navmap
 OBJS_TOW    := build/tow.o build/test_tow.o
 OUT_TOW     := build/run_tow
 
+# --- test: worldcam (the FUN_0058eb30 camera/scroll tail, pure C) ---
+OBJS_WORLDCAM := build/worldcam.o build/test_worldcam.o
+OUT_WORLDCAM  := build/run_worldcam
+
 TEST_BINS := $(OUT_GLCFG) $(OUT_ANCHOR) $(OUT_VIEW) $(OUT_MENUSCENE) \
-             $(OUT_TOWN) $(OUT_TOWNREC) $(OUT_WORLD) $(OUT_NAVMAP) $(OUT_TOW)
+             $(OUT_TOWN) $(OUT_TOWNREC) $(OUT_WORLD) $(OUT_NAVMAP) $(OUT_TOW) \
+             $(OUT_WORLDCAM)
 DEPS := $(OBJS_GLCFG:.o=.d) $(OBJS_ANCHOR:.o=.d) $(OBJS_VIEW:.o=.d) \
         $(OBJS_MENUSCENE:.o=.d) $(OBJS_TOWN:.o=.d) $(OBJS_TOWNREC:.o=.d) \
-        $(OBJS_WORLD:.o=.d) $(OBJS_NAVMAP:.o=.d) $(OBJS_TOW:.o=.d)
+        $(OBJS_WORLD:.o=.d) $(OBJS_NAVMAP:.o=.d) $(OBJS_TOW:.o=.d) \
+        $(OBJS_WORLDCAM:.o=.d)
 
 .PHONY: all run clean fixtures
 all: $(TEST_BINS)
@@ -159,6 +165,9 @@ $(OUT_NAVMAP): $(OBJS_NAVMAP)
 
 $(OUT_TOW): $(OBJS_TOW)
 	$(CC) $(LDFLAGS) -o $@ $(OBJS_TOW)
+
+$(OUT_WORLDCAM): $(OBJS_WORLDCAM)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_WORLDCAM)
 
 build:
 	@mkdir -p $@
