@@ -11,6 +11,18 @@
 > the `src/sgl_impl/*.h` skeleton (screen/surface/back_buffer/dispatch
 > layouts), and engine-quirk #22 (16-bpp secondary can't composite RGBA;
 > proven live 2026-05-29 — see PROGRESS pm #2).
+>
+> ⚠️ **REVISION 2026-06-02 — the cursor rationale below is partly wrong.** P0's
+> runtime probe (done — see §P0) proves the SGL secondary is **already 32-bpp**
+> (pitch 3200 = 800×4), *not* 16-bpp. The blown-out cursor is NOT a secondary-
+> format problem; it's that **`sgl_DrawBitmapRect`'s blit worker (`FUN_05014740`)
+> has no RGBA source-alpha *lerp* — index 3 is additive**, and retail draws the
+> cursor through the DLL's internal C2DAnimation blit (it never calls the
+> worker). So "own a 32-bpp secondary" would NOT fix the cursor by itself; the
+> cursor fix lives in **Inc-5** (reproduce/own the internal alpha-blit, or
+> CPU-composite into the secondary CPU buffer). The own-device path is still
+> valuable for the **true 800×600 windowed present** (STATUS top blocker), just
+> not motivated by the cursor anymore. Full data: PROGRESS 2026-06-02.
 
 ## Why this, not the wrapper-coercion
 
@@ -40,7 +52,22 @@ rasterizer (it draws into a CPU buffer — no GPU dependency) and own only:
 ## Prerequisite RE (must finish before Inc-2 — these are ddraw-dll.md's open
 ## action items, now load-bearing)
 
-- **P0 — RUNTIME-CONFIRM the actual root cause before building anything.**
+- **P0 — RUNTIME-CONFIRM the actual root cause before building anything.
+  ✅ DONE 2026-06-02 (`tools/analyze/cursor_blit_probe.py`).** Findings:
+  (a) **dest secondary is 32-bpp** — `+0x20/0x22` = 800×600, pitch `+0x28` =
+  3200 (= 800×4), format byte `+0x34` = `0x40` (`&0x20`=0, not palettized);
+  (b) cursor texture `+0x37` = 3, dims 40×40, pitch 0xa0 (32-bit RGBA);
+  (c) `DAT_0508d085` = the copied source blend byte (3);
+  (d) **retail never calls the worker** `FUN_05014740` at all (45 s windowed
+  loose probe at the menu → 0 calls) — retail blits the cursor via the SGL DLL
+  internal C2DAnimation path. **Verdict:** the own-device "make the secondary
+  32-bpp" angle does NOT fix the cursor (the secondary is already 32-bpp). The
+  cursor failure is that **blend index 3 for RGBA is additive** (`dst += src·α·cc`),
+  and the DLL has no RGBA-lerp blit reachable from `sgl_DrawBitmapRect` (swept
+  bytes 0..6, all constant-colors, two-pass multiply+add — none lerp). The 1:1
+  cursor fix is **Inc-5** territory (own/replicate the internal alpha-blit, or
+  CPU-composite into the secondary CPU buffer). User deferred 2026-06-02.
+  *(Original P0 note retained below for context.)*
   ⚠️ P1 (done 2026-05-29) **falsified the "16-bpp secondary" premise.** The
   secondary's `Resize` (`FUN_05013800`) only ever sets `bpp_byte = 4`
   (32-bpp, the `format_flags & 0x20 == 0` path) or `1` (8-bpp palettized,

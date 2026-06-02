@@ -7,6 +7,59 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-02 (pm10) — Cursor "blown-out white" ROOT-CAUSED (P0 done) + deferred: the EXE blit has no RGBA source-alpha lerp
+
+Took on "make the feather cursor 1:1 with retail (currently blown solid white)."
+Ran the long-deferred **P0 runtime probe** (`tools/analyze/cursor_blit_probe.py`,
+new) and a battery of cheap local sweeps. Result: the cursor cannot be fixed
+from the EXE side; **deferred by the user** until more of the SGL DLL is RE'd.
+No fix code landed — only the probe tool + doc corrections. The render is
+unchanged (additive blend, the closest visible stop-gap).
+
+### What was proven (all local/non-disruptive except one windowed retail probe)
+
+- **The bug:** the drop-in draws the cursor via `sgl_DrawBitmapRect` →
+  DLL worker `FUN_05014740`. For a 32-bit RGBA source that blit's `+0x37`
+  index 3 is **additive** (`dst += src.rgb·α·constColor`), so the near-white
+  feather (RGB≈233) clamps to white and the soft drop-shadow/AA blows out.
+  Measured over a clean BG at (600,300): port mean `[197,178,138]` vs a
+  correct source-alpha REF `[167,144,100]` (REF = the real `feder0003.tga`
+  α-composited in PIL). Pushed BG | REF | PORT to the feed.
+- **Not the blend byte:** swept `+0x37` 0..6 live — only opaque (0,1,2,4,6) /
+  additive (3) / modulate (5). **No lerp.** Closest is 3 (MAD 34 vs REF).
+- **Not the constant color:** swept `SetConstantColor` before the blit —
+  white→additive blow-out, black→cursor vanishes, grey→half. cc.alpha ignored.
+- **Two-pass multiply+add fails:** no index does `dst·(1-α)` (the "darken"
+  candidates are opaque box overwrites), so lerp can't be synthesized. MADs got
+  *worse* (83–88).
+- **Runtime probe (the P0 ask):** dest secondary is **32-bpp confirmed**
+  (pitch 3200 = 800×4, fmt byte 0x40), source is 40×40 32-bit RGBA, blend 3.
+  **Retail never calls `FUN_05014740`** (45 s windowed loose probe at the menu →
+  0 calls): retail composites the cursor through the SGL DLL's internal
+  C2DAnimation path — the lerp path the EXE can't reach. Retail also
+  `ShowCursor(0)`s, so it's engine-drawn, not an OS cursor.
+
+### Corrections to prior RE (these were wrong)
+
+- engine-quirk #22 "secondary is 16-bpp → can't composite RGBA" → **RESOLVED:**
+  the secondary is 32-bpp; the 16-bpp R5G6B5 banding is a present/grab artefact.
+- `sgl-renderer.md` "`+0x37`=3 = true source-alpha @ 32bpp" → **additive**, not
+  lerp. It only looked right because the feather is near-white.
+- `plans/sgl-impl-own-device.md`: the own-device path's *cursor* rationale is
+  void (secondary already 32-bpp). The cursor fix is **Inc-5** (own/replicate
+  the internal alpha-blit, or CPU-composite into the secondary CPU buffer). The
+  own-device path is still valid for true 800×600 windowed present.
+
+### Next session — the deferred cursor fix (Inc-5)
+
+When the SGL DLL is further reversed: either (a) reproduce the C2DAnimation
+internal alpha-blit retail uses, or (b) the simpler **CPU-composite**: read the
+active-dest secondary's CPU buffer (`DAT_0506e984` → `+0x18` base, `+0x28`
+pitch=3200, 32-bit) and α-blend the 40×40 feather in directly before the
+end-of-frame `Blt_RC`. Both are pixel-perfect; (b) is far less RE and stays in
+the drop-in's direct-surface style. New tool `cursor_blit_probe.py` is the
+re-entry point.
+
 ## 2026-06-02 (pm9) — Inc-3 Phase B + Inc-4 LANDED: scene-model-driven gold + fade, wired + fade mechanism resolved by measurement
 
 The menu hover is now driven end-to-end by the **CView scene model**: the frame

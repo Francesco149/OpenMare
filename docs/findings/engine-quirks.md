@@ -563,6 +563,36 @@ Two traps for the drop-in, both bit us:
 > and the grab target. Treat the 32-bpp-vs-16-bpp table above as provisional
 > until then. See `plans/sgl-impl-own-device.md` §P0.
 
+> ✅ **RESOLVED 2026-06-02 — the 16-bpp story was wrong; the real wall is that
+> the EXE blit has no RGBA source-alpha *lerp* at all.** A live runtime probe
+> of the cursor blit (`tools/analyze/cursor_blit_probe.py`, hooks
+> `FUN_05014740` in the drop-in and reads the source global `DAT_0506e980` +
+> the dest `this`) settles every open field:
+> - **Source** = the 40×40 feather texture: `+0x20/0x22` = 40×40, pitch
+>   `+0x28` = `0xa0` (= 40×4 → 32-bit RGBA), blend byte `+0x37` = 3.
+> - **Dest secondary** is **32-bpp, confirmed**: `+0x20/0x22` = 800×600, pitch
+>   `+0x28` = **3200** (= 800×4), format byte `+0x34` = `0x40` (`&0x20`=0, not
+>   palettized). So P1 was right — the secondary is *not* 16-bpp. (The grab's
+>   R5G6B5 banding is a present/grab artefact, irrelevant to the blit.)
+> - **Retail never calls `FUN_05014740`** — a 45 s windowed probe of retail at
+>   the menu logged **zero** calls to the worker (loose mode, all blits). Retail
+>   draws the feather through the SGL DLL's internal C2DAnimation path, which is
+>   the lerp path the EXE can't reach.
+>
+> The decisive bit: at the confirmed 32-bpp dest, **blend index 3 for a 32-bit
+> RGBA source is *additive*, not lerp** — `dst += src.rgb · α · cc`. A live
+> sweep proves it: cc=white → feather (RGB≈233) clamps to white; cc=black →
+> cursor invisible; cc=grey → half-bright; alpha of cc is ignored. Sweeping the
+> blend byte 0..6 gives only **opaque (0,1,2,4,6) / additive (3) / modulate
+> (5)** — *no* index yields `dst·(1-α) + src·α`. A two-pass multiply-then-add
+> also fails: no blend does `dst·(1-α)` (the "darken" candidates are all opaque
+> box overwrites). So the earlier "+0x37 = 3 = true source-alpha @ 32bpp" table
+> entry is **wrong** — it's additive, and looked plausible only because the
+> feather is near-white. **A 1:1 cursor is therefore not achievable through
+> `sgl_DrawBitmapRect`; it needs the SGL-DLL internal blit (own-device / Inc 5)
+> RE.** Deferred by the user 2026-06-02 until more of the SGL DLL is reversed.
+> Index 3 stays as the closest-visible stop-gap. Full data: PROGRESS 2026-06-02.
+
 ## 23. The engine routes input to the MFC `Afx:` frame, which shares its thread pump with foreign IME/OLE/TSF top-levels
 
 Patrician 3 is an MFC app: its main window is the classic `Afx:400000:3:0:900011:0`

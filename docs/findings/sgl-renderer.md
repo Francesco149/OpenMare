@@ -544,6 +544,22 @@ the cursor correctly (3 keeps the alpha mask but loses all colour),
 which is the second reason the drop-in must pass `bpp=32` — see
 `engine-quirks.md` #22.
 
+> ⚠️ **CORRECTION 2026-06-02 — "index 3 = true source-alpha" is WRONG; index 3
+> is *additive*.** A live runtime probe + blend/cc/two-pass sweep on the
+> confirmed-32-bpp secondary (`tools/analyze/cursor_blit_probe.py`) shows index
+> 3 computes `dst += src.rgb · α · constColor`, not `dst·(1-α) + src·α`. It only
+> *looked* right in the 2026-05-29 grab sweep because the feather is near-white
+> (RGB≈233), so additive ≈ lerp for a pale source over a darkish BG — but the
+> soft drop-shadow + AA edges blow toward white. **No `+0x37` value (0..6), no
+> `SetConstantColor`, and no two-pass multiply+add yields a true RGBA
+> source-alpha lerp through `FUN_05014740`** — the DLL has no RGBA-lerp blit (the
+> 8-bpp palettized gold atlas reaches lerp via index 1, a different source
+> format). Retail composites the cursor through the SGL DLL's internal
+> C2DAnimation path (it never calls `FUN_05014740`). A 1:1 cursor needs that path
+> RE'd — see `engine-quirks.md` #22 (RESOLVED 2026-06-02) and
+> `plans/sgl-impl-own-device.md` §P0/Inc-5. The drop-in keeps index 3 as the
+> closest visible stop-gap.
+
 The init path: when `sgl_LoadTexture(name, slot, flags)` is called
 with `flags & 1`, the SGL DLL's texture ctor `FUN_05013500` runs
 `if ((tex[0x37] == 0) && (flags & 1)) tex->vtable[12](1);` — which
