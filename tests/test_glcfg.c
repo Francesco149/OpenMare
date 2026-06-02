@@ -75,8 +75,11 @@ static void test_defaults_empty_dir(void)
     EXPECT(cfg.smp_bits     == 16,    "smp_bits=%d", cfg.smp_bits);
     EXPECT(cfg.smp_channels == 2,     "smp_channels=%d", cfg.smp_channels);
     EXPECT(cfg.col_depth    == 32,    "col_depth=%d",    cfg.col_depth);
-    EXPECT(cfg.width        == 800,   "width=%d",   cfg.width);
-    EXPECT(cfg.height       == 600,   "height=%d",  cfg.height);
+    /* Drop-in default is 1280x1024 (the in-game framing ground-truth res);
+     * a Size-less gl.cfg keeps it (an absent Size key no longer forces
+     * 800x600). Override path is covered by test_full_glcfg's Size=1024 768. */
+    EXPECT(cfg.width        == 1280,  "width=%d",   cfg.width);
+    EXPECT(cfg.height       == 1024,  "height=%d",  cfg.height);
 }
 
 static void test_gog_minimal_glcfg(void)

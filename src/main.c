@@ -63,10 +63,27 @@ static char g_class_name[64];
  * CreateWindowEx call on retail. */
 #define OPENMARE_TITLE  "Patrician 3"
 
-/* Retail's mode-fail error string is "The resolution 800x600x16 couldn't…"
- * so 800x600 is the engine's baked-in default surface size. */
-#define DEFAULT_WIDTH   800
-#define DEFAULT_HEIGHT  600
+/* Render resolution.  Retail reads `Size` from gl.cfg and renders the whole
+ * app at that surface size; the drop-in mirrors that (config-driven via
+ * g_glcfg.width/height, resolved into g_rw/g_rh below).  DEFAULT_* is the
+ * ultimate fallback when gl.cfg is absent/unparsable.
+ *
+ * The shipped default is 1280x1024 — the resolution the in-game framing
+ * ground truth was captured at (PROGRESS pm26), so the scrollmap renders 1:1
+ * against retail's anchor_INGAME out of the box.  (Retail's mode-fail string
+ * "The resolution 800x600x16 couldn't…" just names the engine's *minimum*
+ * mode, not a fixed surface size.)  A drop-in deviation from a bare 800x600
+ * default — tracked in docs/findings + drop_in_defaults memory. */
+#define DEFAULT_WIDTH   1280
+#define DEFAULT_HEIGHT  1024
+
+/* The title/main-menu is authored in a fixed 800x600 logical space (the
+ * Hauptmenu.jpg BG + menu hit-test mask; see menu.h).  Those blits use
+ * MENU_W/MENU_H, NOT the render resolution — at >800x600 the menu renders in
+ * the top-left of the surface until menu-at-native-res is done (separate
+ * milestone).  Set gl.cfg `Size 800 600` to make the menu fill again. */
+#define MENU_W   800
+#define MENU_H   600
 
 /* Frame limiter target: 50 FPS = 20 ms per frame. The retail constant is
  * 0x14 (20). See FUN_004bd180 in winmain-and-bootstrap.md §"frame limiter". */
@@ -118,6 +135,12 @@ static int       g_world_loaded;    /* 1 once g_world owns a world (needs world_
 static int       g_render_town;     /* --render-town: dev — draw real 0.town tiles via the RE'd SGL recipe (M2 Inc-1 spike) */
 static int       g_skip_mfc42;      /* --no-mfc42: skip the LoadLibraryA("mfc42.dll") presence-signal */
 static glcfg_t   g_glcfg;           /* gl.cfg + game.ini parsed values */
+/* Resolved render resolution — g_glcfg.width/height when set (from gl.cfg
+ * `Size`), else DEFAULT_WIDTH/HEIGHT.  Set once in WinMain right after
+ * glcfg_load; drives the surface, viewport, clip rect, present and the
+ * scrollmap render so the whole app is one configurable resolution. */
+static int       g_rw = DEFAULT_WIDTH;
+static int       g_rh = DEFAULT_HEIGHT;
 
 /* Title-screen render textures.  Per docs/findings/winmain-and-bootstrap.md
  * §"Title-screen render spec" — the visible title is exactly three single-
@@ -338,6 +361,14 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
              g_glcfg.col_depth, g_glcfg.smp_rate, g_glcfg.smp_channels,
              g_glcfg.smp_bits);
 
+    /* Resolve the render resolution from gl.cfg (config-driven), falling back
+     * to the compiled default.  Everything downstream — window, swapchain,
+     * viewport, clip, present, scrollmap render — keys off g_rw/g_rh. */
+    g_rw = (g_glcfg.width  > 0) ? g_glcfg.width  : DEFAULT_WIDTH;
+    g_rh = (g_glcfg.height > 0) ? g_glcfg.height : DEFAULT_HEIGHT;
+    log_line("render resolution: %dx%d (gl.cfg Size or %dx%d default)",
+             g_rw, g_rh, DEFAULT_WIDTH, DEFAULT_HEIGHT);
+
     if (!g_skip_sgl) {
         sgl_boot_hardware();
     }
@@ -367,7 +398,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
             /* Pass g_hide_window so the wrapper's D3D9 windowed path can't
              * re-show the window (skipping our own ShowWindow isn't enough —
              * see winhook.h). */
-            winhook_install_ddraw_windowed(DEFAULT_WIDTH, DEFAULT_HEIGHT,
+            winhook_install_ddraw_windowed(g_rw, g_rh,
                                            g_hide_window, log_line);
         }
         if (!g_skip_arc) sgl_load_archives();
@@ -547,7 +578,7 @@ static int sgl_attach_window(void)
      * blend-mode byte" + engine-quirks #22).  At 32 bpp the source-alpha
      * path (blend index 3) composites the cursor correctly. */
     int bpp = (g_glcfg.col_depth > 0) ? g_glcfg.col_depth : 32;
-    int wh[4] = { DEFAULT_WIDTH, DEFAULT_HEIGHT, bpp, 60 };
+    int wh[4] = { g_rw, g_rh, bpp, 60 };
     int rc = ((sgl_InitScreen_fn)sgl_InitScreen)(
         g_hwnd, g_fullscreen, /*flags*/ 0, wh);
     if (!rc) {
@@ -588,7 +619,7 @@ static int sgl_attach_window(void)
                  wr.right - wr.left, wr.bottom - wr.top);
     }
     ((sgl_SetScreenDimensions_fn)sgl_SetScreenDimensions)(
-        0, 0, DEFAULT_WIDTH, DEFAULT_HEIGHT, 1.0f, 1000.0f);
+        0, 0, g_rw, g_rh, 1.0f, 1000.0f);
     log_line("sgl_attach_window ok — rt=%p, %dx%d",
              g_render_target, wh[0], wh[1]);
 
@@ -1017,7 +1048,7 @@ static void render_town_dev(void)
         worldrender_init(g_sgl_archive, log_line);
     }
     if (g_world_loaded)
-        worldrender_draw(&g_world, DEFAULT_WIDTH, DEFAULT_HEIGHT);
+        worldrender_draw(&g_world, g_rw, g_rh);
 }
 
 static void main_loop_body(void)
@@ -1040,7 +1071,7 @@ static void main_loop_body(void)
          * data; without it, all zeros. */
         if (sgl_AddClipRect_4i) {
             ((sgl_AddClipRect_4i_fn)sgl_AddClipRect_4i)(
-                0, 0, DEFAULT_WIDTH, DEFAULT_HEIGHT);
+                0, 0, g_rw, g_rh);
         }
 
         /* Pre-pump 2D clipping mode. Retail's `main_loop_body`
@@ -1129,15 +1160,18 @@ static void main_loop_body(void)
             g_menu_rendered = 1;
         } else if (g_tex_bg) {
             ((sgl_SetRenderSource_fn)sgl_SetRenderSource)((int)g_tex_bg);
+            /* Hauptmenu.jpg is authored 800×600 — drawn in the menu's logical
+             * space, not the render resolution (top-left of the surface at
+             * >800×600 until menu-at-native-res lands). */
             ((sgl_DrawBitmapRect_fn) sgl_DrawBitmapRect) (
-                0, 0, 0, 0, DEFAULT_WIDTH, DEFAULT_HEIGHT);
+                0, 0, 0, 0, MENU_W, MENU_H);
             /* The resting Hauptmenu is now on-screen — gates the MAIN_MENU
              * anchor (anchor_trace snapshot below). */
             g_menu_rendered = 1;
         } else {
             ((sgl_SetConstantColor_fn)sgl_SetConstantColor)(0xFFFF00FF);
             ((sgl_FillSolidRect_fn)   sgl_FillSolidRect)   (
-                0, 0, DEFAULT_WIDTH, DEFAULT_HEIGHT);
+                0, 0, g_rw, g_rh);
         }
 
         /* Main-menu gold hover, after the baked BG, before the cursor.
@@ -1391,7 +1425,7 @@ static int register_window_class(void)
     return RegisterClassA(&wc) != 0;
 }
 
-/* Approximation of FUN_004c0a20: center an 800x600 client area on the
+/* Approximation of FUN_004c0a20: center a g_rw×g_rh client area on the
  * primary monitor, WS_CAPTION | WS_SYSMENU (= 0xc00000) for the fixed-
  * size window style. */
 static int create_main_window(void)
@@ -1400,8 +1434,8 @@ static int create_main_window(void)
     int sw = GetSystemMetrics(SM_CXSCREEN);
     int sh = GetSystemMetrics(SM_CYSCREEN);
 
-    /* AdjustWindowRect for caption + frame insets so client area is 800x600. */
-    RECT rc = {0, 0, DEFAULT_WIDTH, DEFAULT_HEIGHT};
+    /* AdjustWindowRect for caption + frame insets so client area is g_rw×g_rh. */
+    RECT rc = {0, 0, g_rw, g_rh};
     AdjustWindowRect(&rc, WS_CAPTION | WS_SYSMENU, FALSE);
     int w = rc.right - rc.left;
     int h = rc.bottom - rc.top;

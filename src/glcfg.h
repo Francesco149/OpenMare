@@ -15,8 +15,8 @@
  *   smp_rate     = 22050    (clamped to {11025, 22050, 44100})
  *   smp_bits     = 16       (clamped to {8, 16})
  *   smp_channels = 2        (clamped to [1, 2])
- *   width        = 800
- *   height       = 600
+ *   width        = 1280     (drop-in deviation; retail min is 800, override via gl.cfg `Size`)
+ *   height       = 1024
  *   col_depth    = 32
  */
 #ifndef OPENMARE_GLCFG_H

@@ -77,8 +77,12 @@ static void apply_defaults(glcfg_t *cfg)
     cfg->smp_bits     = 16;
     cfg->smp_channels = 2;
     cfg->col_depth    = 32;
-    cfg->width        = 800;
-    cfg->height       = 600;
+    /* Drop-in deviation: 1280x1024 (the in-game framing ground-truth res, so
+     * the scrollmap diffs 1:1 vs retail's anchor_INGAME out of the box) rather
+     * than retail's 800x600 minimum.  Override with gl.cfg `Size W H`.
+     * See main.c DEFAULT_WIDTH/HEIGHT + drop_in_defaults. */
+    cfg->width        = 1280;
+    cfg->height       = 1024;
     cfg->screensaver_active = 0;
     cfg->lowpower_active    = 0;
 }
@@ -200,9 +204,11 @@ int glcfg_load(glcfg_t *cfg)
     r = GetPrivateProfileIntA(section, "ColDepth", 32, ini);
     cfg->col_depth = (int)r;
 
-    /* Size = "WIDTH HEIGHT" (two ints, space-separated). */
+    /* Size = "WIDTH HEIGHT" (two ints, space-separated).  Empty default so an
+     * absent key leaves the apply_defaults value (the 1280x1024 drop-in
+     * default) intact rather than silently forcing 800x600. */
     char size_buf[64];
-    GetPrivateProfileStringA(section, "Size", "800 600",
+    GetPrivateProfileStringA(section, "Size", "",
                              size_buf, sizeof size_buf, ini);
     int w, h;
     if (sscanf(size_buf, "%d %d", &w, &h) == 2) {
