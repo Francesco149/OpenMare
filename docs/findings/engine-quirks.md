@@ -831,3 +831,39 @@ stopped) before loading — so rapid transitions reuse voices rather than stacki
 > (AIL player), `DAT_006dccdc` (sound-enable). Not yet ported — Inc-4 keeps the
 > snap-toggle until the live session (no audio sink in the headless harness;
 > see `findings/main-menu-scene-state.md` open-Q #2).
+
+## 30. The menu's input handler is a FLIRT'd MFC handler → forwarder → *resident* vtable slot — invisible to function hooks under replay
+
+Locating the main-menu click handler took three layers of indirection, each of
+which defeats a naive approach:
+
+1. **The handler is FLIRT-compiled-away.** `OnLButtonDown` = `FUN_004c0c20` and
+   its sibling `OnMouseMove` = `FUN_004c0d30` aren't in the decompiled tree —
+   they're recognised library-ish CWnd handlers. They're only findable via the
+   **MFC message map** (`AFX_MSGMAP_ENTRY[]`, 24-byte entries, `pfn` last): search
+   the binary for a known `pfn` (here `0x4c0d30` at `.rdata 0x671084`) and the
+   adjacent entries hand you the whole mouse trio by Win32 message id.
+
+2. **The real per-screen work is a virtual call.** `OnLButtonDown` just forwards
+   to `FUN_004b9320`, which does `screen=[ctx+0xc]; subobj=[screen+8];
+   subobj->vtable[0x13c](x,y)`. There is **no plain pointer** to the menu's
+   handler anywhere in code — it's `vtable[0x13c]` of whatever screen is active.
+
+3. **You cannot catch it by hooking under the test harness.** The harness's
+   default replay is *global-poke* (`--input-via-globals`): it writes the logical
+   mouse globals and drives clicks down a path that **never enters the WndProc
+   handlers**, so a `--call-trace` on `0x4c0c20`/`0x4b9320` logs **zero** hits
+   even while the menu visibly transitions. The fix is to read the **resident**
+   vtable chain from the scene-ctx global (`0x6da5f0`) every *frame* — the data
+   is there whether or not a click is being dispatched (`--screen-input-probe`).
+
+The payoff: the menu's input sub-object is the **static** object at `0x6cc434`
+(vtable `0x66ccf8`), and *all* the "`0x6cc***` click globals" the mem-dump oracle
+found (`0x6cc558/55c` last-click, `0x6cc488` screen-WH, `0x6cc6c0` clicked-item)
+are just **fields of it** — which is why a `/x` immediate search for any of them
+returns nothing.
+
+> 📍 `0x4c0c20` (OnLButtonDown), `0x4b9320` (forwarder), `0x4b5d60` (base-CView
+> OnLButtonDown = `vtable[0x13c]`), `0x6cc434` (menu input subobj), `0x671084`
+> (the msg-map `OnMouseMove` entry). Full chain:
+> `findings/main-menu.md` §"Click dispatch — the real chain (pm11)".

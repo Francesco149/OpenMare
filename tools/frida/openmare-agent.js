@@ -1684,6 +1684,64 @@ function installCallTraceHooks() {
         (g_call_trace_frames ? g_call_trace_frames.size + ' frame(s)' : 'every frame'));
 }
 
+// Screen-input vtable probe (--screen-input-probe). The mouse-button/move
+// MFC handlers (OnLButtonDown FUN_004c0c20, OnMouseMove FUN_004c0d30, …) all
+// funnel through the forwarder FUN_004b9320:
+//   this = scene ctx (0x6da5f0); if [this+0x10] != 0:
+//     screen  = [this+0xc]; subobj = [screen+8]; vtable = [subobj+0];
+//     call vtable[0x13c](flags, x, y)        // the per-screen LButtonDown impl
+// The per-screen click handler is whatever sits at vtable+0x13c for the
+// *currently active* screen — so hooking the forwarder and resolving the slot
+// live names the handler for whatever screen is up (menu / subscreen / in-game).
+// We log the resolved VAs (rebased to Ghidra image-base) the first few times
+// the chain is live, then stay quiet. Read-only; no behavior change.
+let g_screen_input_probe   = false;
+let g_screen_input_seen    = {};   // "screenVA:slotVA" -> true (de-dup logging)
+let g_screen_input_hits    = 0;
+const SCREEN_INPUT_FWD_VA  = 0x004b9320;
+function gva(p) {              // runtime ptr -> Ghidra VA string
+    try { return '0x' + p.sub(g_base).add(IMAGE_BASE).toUInt32().toString(16); }
+    catch (_) { return '?'; }
+}
+const SCREEN_CTX_VA = 0x006da5f0;   // scene/screen context (OnLButtonDown's ecx)
+function installScreenInputProbe() {
+    if (!g_is_retail_target) {
+        log('screen_input_probe: non-retail target — skipped'); return;
+    }
+    // The vtable chain is RESIDENT whenever a screen is active — it does not
+    // need a click to read. Walk it from the global scene ctx each frame so the
+    // probe resolves at the resting menu (and re-resolves as screens change),
+    // independent of how input is being driven (replay pokes globals and never
+    // calls the WndProc handlers). Same chain the forwarder FUN_004b9320 uses.
+    Interceptor.attach(rva(ADDR.fn_frame_limiter), {
+        onEnter: function () {
+            try {
+                const self = rva(SCREEN_CTX_VA);
+                if (self.add(0x10).readU32() === 0) return;  // [+0x10] gate: no active screen
+                const screen = self.add(0xc).readPointer();
+                if (screen.isNull()) return;
+                const subobj = screen.add(0x8).readPointer();
+                if (subobj.isNull()) return;
+                const vtable = subobj.readPointer();
+                const slot138 = vtable.add(0x138).readPointer();
+                const slot13c = vtable.add(0x13c).readPointer();
+                const slot140 = vtable.add(0x140).readPointer();
+                const key = gva(screen) + ':' + gva(slot13c);
+                if (g_screen_input_seen[key]) return;
+                g_screen_input_seen[key] = true;
+                if (g_screen_input_hits++ > 12) return;
+                log('screen_input_probe[f' + g_manual_frame_counter + ']: ' +
+                    'screen=' + gva(screen) + ' subobj=' + gva(subobj) +
+                    ' vtable=' + gva(vtable) +
+                    ' +0x138(move?)=' + gva(slot138) +
+                    ' +0x13c(LBtnDn)=' + gva(slot13c) +
+                    ' +0x140(up?)=' + gva(slot140));
+            } catch (e) { /* chain not ready this frame */ }
+        },
+    });
+    log('screen_input_probe: armed (per-frame walk of scene ctx 0x6da5f0)');
+}
+
 // ─── input force replay (PostMessage of recorded WM_* events) ──────────
 // Replays a recorded JSONL trace of WM_* events into the engine's main
 // window. The trace is loaded via init({input_trace: [...]}) and sorted
@@ -3275,6 +3333,7 @@ rpc.exports = {
             return {addr: m.addr | 0, len: m.len | 0, frame: m.frame | 0,
                     done: false};
         });
+        g_screen_input_probe  = !!cfg.screen_input_probe;
         g_call_trace_enabled  = !!cfg.call_trace;
         g_call_trace_vas      = (cfg.call_trace_vas || [])
             .map(function (v) { return v | 0; });
@@ -3479,6 +3538,10 @@ rpc.exports = {
         if (g_call_trace_enabled && g_is_retail_target) {
             try { installCallTraceHooks(); }
             catch (e) { err('installCallTraceHooks', e.message); }
+        }
+        if (g_screen_input_probe) {
+            try { installScreenInputProbe(); }
+            catch (e) { err('installScreenInputProbe', e.message); }
         }
         if (g_suppress_real_input) {
             // Pump filter — module-agnostic (hooks user32 exports), so it

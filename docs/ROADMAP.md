@@ -103,9 +103,19 @@ real wins; everything else in the leaf list is a 1-caller helper.
   `findings/main-menu.md` §"Port plan".
 - **Validated:** colormap hit-test against the recorded hover trace
   (`tests/traces/mainmenu_hover_exit.jsonl`) recovers the exact item order.
-- **Open:** the other items' target screens (new-game/load/options/credits)
-  and the real main-menu *click handler* (dispatched via vtable; not yet
-  located statically) — only Exit is in scope for this increment.
+- **Click handler RESOLVED (pm11):** the real chain is `OnLButtonDown
+  FUN_004c0c20` → forwarder `FUN_004b9320` → active-screen `subobj->vtable[0x13c]`
+  = `FUN_004b5d60` (base-CView container OnLButtonDown). The menu's input subobj
+  is the **static** object at `0x6cc434` (vtable `0x66ccf8`); all the `0x6cc***`
+  click globals are its fields. `FUN_0043d030` is **confirmed NOT** the menu
+  driver (call-trace: 0 hits across the whole menu lifecycle). Full writeup +
+  the corrected `main-menu-scene-state.md`: `findings/main-menu.md` §"Click
+  dispatch — the real chain (pm11)".
+- **Open:** the **per-item** dispatch (colormap hit-test → write `0x6cc6c0` →
+  screen transition) lives one level deeper, in the child-control vtable methods
+  (`subobj+0x94` child array; child slots `[+0x38]`/`[+0xb0]`/`[+0xbc]`/`[+0xc0]`)
+  — the next chip. Plus the other items' target screens (new-game/load/options/
+  credits); only Exit is wired in the port.
 
 ### M0b — True 800×600 windowed mode `[✅ DONE — src/winhook.c]`
 

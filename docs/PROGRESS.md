@@ -7,6 +7,72 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-02 (pm11) — Main-menu click dispatcher RESOLVED + a contradicting findings doc corrected
+
+Took on M1's last open RE item: the **main-menu click handler** (only Exit is
+wired in the port; the other items were "vtable-dispatched, not located
+statically"). Two findings docs *contradicted* each other on `FUN_0043d030` —
+`main-menu.md` said it's the in-game convoy handler, `main-menu-scene-state.md`
+(pm5) said it's the menu hover/transition driver. Settled both by measurement,
+then positively identified the real chain. No port code yet (the per-item
+transition is one chip deeper); this is RE + tooling + doc correction.
+
+### Refuted: `FUN_0043d030` is NOT the menu driver (3 call-trace experiments)
+
+Hooked `0x43d030` via `--call-trace` (armed `1/1`, confirmed). It fired **zero**
+times in all three: resting menu (~71 800 frames), full hover-sweep + Exit click
+(process cleanly quit at f1607), and the full `MAIN_MENU@1→SUBSCREEN@216→
+INGAME@339` playthrough (anchors confirm every transition). So `0x43d030` never
+runs at the menu — it's the **in-game convoy/tab** driver (`main-menu.md`'s
+original correction was right). The pm5 doc's byte-level A/B `set_visible` decode
+is real code, but it's the in-game convoy tabs; the menu just shares the same
+normal/gold two-layer pattern, which fooled the attribution. `menu_scene.c` is
+unaffected (it reimplements behaviour; it never called `0x43d030`).
+`main-menu-scene-state.md` now carries a ⛔ correction header.
+
+### Identified: the real click-dispatch chain
+
+```
+OnLButtonDown FUN_004c0c20  →  FUN_004b9320 (forwarder, this=scene ctx 0x6da5f0)
+   →  screen=[ctx+0xc]; subobj=[screen+8]; subobj->vtable[0x13c](x,y)
+   →  FUN_004b5d60  (base-CView container OnLButtonDown)
+```
+
+Method: parsed the **MFC message map** statically (`AFX_MSGMAP_ENTRY[]` at
+`.rdata 0x671084`, anchored on the known `OnMouseMove` pfn `0x4c0d30`) → the
+mouse trio incl. `OnLButtonDown=FUN_004c0c20`. Then a live per-frame walk of the
+resident screen object (new `--screen-input-probe`) resolved the menu's input
+subobj = the **static object at `0x6cc434`** (vtable `0x66ccf8`), `vtable[0x13c]
+= FUN_004b5d60`.
+
+**Key unlock:** every "`0x6cc***` click global" the mem-dump oracle found is a
+**field of the `0x6cc434` subobj** (`+0x124`/`+0x128` = last-click X/Y — verified
+against `FUN_004b5d60`'s own stores; `+0x54` = screen-W; `+0x28c` = clicked-item
+`0x6cc6c0`). That's why a `/x` immediate search for any of them returns nothing —
+they're never absolute-addressed, only `[esi+disp]`. New **engine-quirk #30**
+(FLIRT'd handler → forwarder → resident vtable → invisible to hooks under
+global-poke replay).
+
+### Tooling added (reusable)
+
+- `tools/frida/openmare-agent.js` + `frida_capture.py`: **`--screen-input-probe`**
+  — walks the scene-ctx (`0x6da5f0`) chain each frame and logs the *active*
+  screen's mouse-handler VAs (rebased to Ghidra image-base) to `agent.log`. Works
+  for any screen (menu / subscreen / in-game), independent of how input is
+  driven. Read-only.
+
+### Next session — likely picks
+
+1. **The per-item dispatch (next chip):** `FUN_004b5d60` is the generic container
+   handler — it walks the child-control array at `subobj+0x94` (stride `0x10`)
+   and dispatches child vtable slots `[+0x38]`(hit-test)/`[+0xb0]`/`[+0xbc]`/
+   `[+0xc0]`(activate)/`[+0x158]`. The colormap hit-test → `0x6cc6c0` write →
+   screen transition is in there. Decode a menu child control to finish the
+   menu→subscreen dispatch. (Then the port can wire item 2 → setup screen.)
+2. **M2 save loader** — the binary deserializer trace (ROADMAP M2 card, still TBD).
+3. *(deferred)* the cursor RGBA lerp (Inc-5, needs more SGL DLL RE) and the
+   lingering gold-fade curve (`openmare-sgl`).
+
 ## 2026-06-02 (pm10) — Cursor "blown-out white" ROOT-CAUSED (P0 done) + deferred: the EXE blit has no RGBA source-alpha lerp
 
 Took on "make the feather cursor 1:1 with retail (currently blown solid white)."

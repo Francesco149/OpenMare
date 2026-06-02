@@ -1,5 +1,39 @@
 # Main-menu scene state — `FUN_0043d030` (the hover/transition driver)
 
+> ## ⛔ CORRECTION 2026-06-02 (pm11) — `FUN_0043d030` is NOT the main-menu driver
+>
+> **This doc's central attribution is wrong, proven by call-trace.** `FUN_0043d030`
+> was Frida-hooked (`--call-trace`, hook confirmed armed `1/1`) across three menu
+> scenarios and fired **zero** times in all of them:
+> 1. **Resting main menu, no input — ~71 800 engine frames:** 0 calls.
+> 2. **Full hover sweep of all 8 items + Exit click** (`mainmenu_hover_exit.jsonl`,
+>    process cleanly terminated at frame 1607): 0 calls.
+> 3. **Full new-game playthrough** `MAIN_MENU@1 → SUBSCREEN@216 → INGAME@339`
+>    (`new_game.jsonl`, anchors confirm every transition fired): 0 calls.
+>
+> So `0x43d030` does not run at the menu — not at rest, not on hover, not on any
+> item's click, not through the menu→subscreen→ingame transition. It is the
+> **in-game convoy/screen-tab handler** (`main-menu.md` §"Correction" was right;
+> the `+0x1c4`/`+0x5664`/`+0x204` offsets below describe the *in-game* convoy-tab
+> object, **not** the menu). The byte-level A/B `set_visible` swap decoded below is
+> *real code in `0x43d030`* — it is a generic "selectable list with normal+gold
+> layers" driver — but it serves the in-game convoy tabs. The menu uses the **same
+> normal/gold two-layer pattern**, which is exactly why the behavioural match
+> fooled the pm5 attribution.
+>
+> **The real menu click dispatcher is now positively identified** (pm11):
+> `OnLButtonDown FUN_004c0c20` → `FUN_004b9320` → the active screen's input
+> sub-object `vtable[0x13c]` = **`FUN_004b5d60`**; the menu's sub-object is the
+> **static object at `0x6cc434`** (vtable `0x66ccf8`). Full chain + the object
+> model that explains the no-immediate "`0x6cc***` globals" are in
+> [main-menu.md](main-menu.md) §"Click dispatch — the real chain (pm11)".
+>
+> **The Inc-3 port (`src/menu_scene.c`) is unaffected:** it reimplements the
+> *behaviour* (8 items, select→gold swap, fade) as an explicit-draw model and
+> never called `0x43d030`. The behaviour it copies is correct; only this doc's
+> claim about *which engine function inspired it* was wrong. Read everything
+> below as a decode of the **in-game convoy-tab** driver, kept for that subsystem.
+
 > **Binary:** `Patrician3.exe` (ImageBase 0x00400000).
 > **2026-06-02 (pm5), Inc-3 RE** of `docs/plans/cview-object-model.md`.
 > Read-only decompile + r2 byte-level work against

@@ -393,6 +393,9 @@ class CaptureConfig:
     call_trace:       bool = False
     call_trace_vas:   list[int] = field(default_factory=list)
     call_trace_frames: list[int] = field(default_factory=list)
+    # Resolve the active screen's input vtable live via the FUN_004b9320
+    # forwarder; logs the per-screen LButtonDown/move handler VAs to agent.log.
+    screen_input_probe: bool = False
     # State watches: [{name, va, type}] read every frame, emitted on change to
     # watch.jsonl. The ground-truth state probe (--watch NAME=0xVA:type).
     watches:          list[dict] = field(default_factory=list)
@@ -1042,6 +1045,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             "call_trace":        bool(cfg.call_trace),
             "call_trace_vas":    list(cfg.call_trace_vas),
             "call_trace_frames": list(cfg.call_trace_frames),
+            "screen_input_probe": bool(cfg.screen_input_probe),
             "watches":           list(cfg.watches),
             "mem_dumps":         list(cfg.mem_dumps),
             "anchor_trace":      bool(cfg.anchor_trace),
@@ -1383,6 +1387,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--call-trace-frames", default="", metavar="i,j,k",
                     help="comma-separated engine frames to emit call-trace for "
                          "(default: every frame — saturates fast on hot fns).")
+    ap.add_argument("--screen-input-probe", action="store_true",
+                    help="resolve the ACTIVE screen's input vtable live via the "
+                         "FUN_004b9320 mouse-event forwarder and log the per-screen "
+                         "LButtonDown/move handler VAs (rebased to Ghidra image-base) "
+                         "to agent.log. Names whatever screen is up — drive a click "
+                         "on the menu/subscreen/in-game to capture that screen's "
+                         "handler.")
     ap.add_argument("--sgl-trace", action="store_true",
                     help="trace every sgl_* DLL call once the engine has "
                          "populated the slot table via FUN_004bad00. Events "
@@ -1526,6 +1537,7 @@ def main(argv: list[str] | None = None) -> int:
         call_trace=args.call_trace,
         call_trace_vas=call_trace_vas,
         call_trace_frames=call_trace_frames,
+        screen_input_probe=args.screen_input_probe,
         watches=watches,
         mem_dumps=mem_dumps,
         anchor_trace=args.anchor_trace,

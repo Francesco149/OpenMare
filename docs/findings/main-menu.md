@@ -44,8 +44,13 @@ Our drop-in already renders (1)+(2) (see `winmain-and-bootstrap.md` +
   town count `DAT_006de4b0`), a modal dialog at `+0x4cd4` (`vtable[0x11c]`),
   a single/multiplayer flag `+0x20c`, and save-game scan at `+0x5664`. It's
   the in-game **multi-convoy tab** handler, reached during play — not the
-  menu. The main-menu input handler is simpler (below) and still
-  unidentified statically (dispatched via vtable; no plain pointer to it).
+  menu. **Confirmed empirically 2026-06-02 (pm11):** a `--call-trace` hook on
+  `0x43d030` (armed `1/1`) fired **zero** times across the resting menu
+  (~71 800 frames), a full hover-sweep + Exit click, and the full
+  `MAIN_MENU→SUBSCREEN→INGAME` playthrough. `main-menu-scene-state.md` (which
+  had re-claimed `0x43d030` *was* the menu driver) is corrected at its head.
+  The real menu click dispatcher **is now identified** — see §"Click dispatch
+  — the real chain (pm11)" below.
 
 ## The hover mechanism (fully RE'd — empirical)
 
@@ -263,6 +268,87 @@ centroid 303,283) and **Options** (item 5, centroid 164,372):
 (menu / each setup page / in-game) — needs dumps across more states, which the
 full new-game→in-game trace will provide. The oracle + this table are the
 method + the menu-side result.
+
+## Click dispatch — the real chain (pm11, 2026-06-02)
+
+The "statically unidentified (vtable-dispatched)" handler above is now fully
+resolved — by reading the **MFC message map** statically (the mouse handlers
+sit in one `AFX_MSGMAP_ENTRY` array, 24-byte entries, `pfn` last) and then a
+live pointer-walk of the resident screen object (new `--screen-input-probe`).
+
+### The mouse message map (the game window's `CWnd`-derived class)
+
+Anchored on the known `OnMouseMove` pfn `0x4c0d30` at `.rdata` `0x671084`:
+
+| Win32 msg | handler pfn |
+|-----------|-------------|
+| `0x200` WM_MOUSEMOVE  | `FUN_004c0d30` (OnMouseMove — writes mouse globals `DAT_006dab50/48`) |
+| `0x201` **WM_LBUTTONDOWN** | **`FUN_004c0c20`** (OnLButtonDown) |
+| `0x202` WM_LBUTTONUP  | `FUN_004c0c60` |
+| `0x204` WM_RBUTTONDOWN | `FUN_004c0ca0` |
+| `0x205` WM_RBUTTONUP  | `FUN_004c0ce0` |
+
+### The dispatch chain
+
+```
+OnLButtonDown  FUN_004c0c20 (0x4c0c20):
+    [0x6dcbc1] |= 3                        ; input-state flag
+    x = [0x6dab50]; y = [0x6dab48]         ; the logical mouse globals
+    [0x6bed74] = x; [0x6bed78] = y         ; (a separate last-mouse latch)
+    FUN_004b9320(this=0x6da5f0, flags, x, y)   ; this = the scene/screen ctx global
+
+FUN_004b9320 (0x4b9320, a thin forwarder):
+    if ([this+0x10] == 0) return           ; gate: no active screen
+    screen = [this+0xc]                    ; current screen object (heap)
+    subobj = [screen+8]                    ; the screen's input sub-object
+    subobj->vtable[0x13c](flags, x, y)     ; ← the per-screen OnLButtonDown
+
+vtable[0x13c] for the active screen  →  FUN_004b5d60  (base-CView OnLButtonDown)
+```
+
+`vtable[0x138]` = `FUN_004b5a90` (move), `vtable[0x140]` = `FUN_004b5fa0` (up)
+sit beside it — the base-`CView` mouse trio.
+
+### The menu screen's input object is the **static** object at `0x6cc434`
+
+Live walk (`--screen-input-probe`, per-frame from the scene-ctx global
+`0x6da5f0`) at the **resting menu** (frame 9):
+
+```
+screen = 0x0f6475d4 (heap)   subobj = 0x006cc434 (STATIC)   vtable = 0x0066ccf8
+  +0x138(move)=0x4b5a90   +0x13c(LBtnDn)=0x4b5d60   +0x140(up)=0x4b5fa0
+```
+
+The sub-object base `0x6cc434` is the missing key: **every "`0x6cc***` global"
+the mem-dump oracle found is a field of this one object**, reached via the
+`this` register (`esi`) inside `FUN_004b5d60` — which is exactly why none of
+them have an immediate code reference (verified: `/x` finds zero immediates into
+`0x6cc***`). Cross-checked against `FUN_004b5d60`'s own writes:
+
+| oracle global | = subobj `0x6cc434` + | confirmed by |
+|---------------|----------------------|--------------|
+| `0x6cc488` active screen W | `+0x54` | (oracle) |
+| `0x6cc558` last-click X | `+0x124` | `FUN_004b5d60`: `mov [esi+0x124], arg_x` |
+| `0x6cc55c` last-click Y | `+0x128` | `FUN_004b5d60`: `mov [esi+0x128], arg_y` |
+| `0x6cc6c0` clicked-item idx | `+0x28c` | (oracle; written deeper in child dispatch) |
+
+`FUN_004b5d60` is the **generic container `OnLButtonDown`**: it stores the click
+coords (`+0x124`/`+0x128`), then hit-tests/dispatches the screen's **child
+controls** — an array at `subobj+0x94` (stride `0x10`: `{ptr, x, y, …}`), using
+the focused-child index `+0xc8` and the child vtable slots `[+0x38]` (hit-test),
+`[+0xb0]`/`[+0xbc]`/`[+0xc0]` (select/activate), `[+0x158]`. The **per-item
+colormap hit-test → write `0x6cc6c0` → screen transition** lives one level
+deeper, inside those child-control methods — the **next chip**.
+
+> **Note on replay:** under the harness's default global-poke replay
+> (`--input-via-globals`), the WndProc handlers (`OnLButtonDown`/`OnMouseMove`)
+> **never fire** — the replay pokes `var_mouse_x/y` + a click path directly, so
+> a `--call-trace` on `0x4c0c20`/`0x4b9320` shows 0 hits even though the menu
+> transitions happen. The vtable chain is *resident* regardless, so the probe
+> walks it from the `0x6da5f0` global each frame instead of hooking the
+> forwarder. (Same vtable trio `0x4b5d60`/`0x4b5a90`/`0x4b5fa0` resolves for the
+> subscreen at frame 217 — a different screen object + vtable `0x66f6c8`, but the
+> base-CView mouse slots are shared.)
 
 ## Screen-state anchors (game-mode flag + sub-screen ptr) — 2026-06-01
 
