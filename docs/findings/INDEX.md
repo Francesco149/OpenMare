@@ -49,6 +49,7 @@ loaded at 0x05000000). Docs note which binary they cover.
 |-----|--------|
 | [cpp-recovery-workflow.md](cpp-recovery-workflow.md) | How to recover C++ class layouts / vtables from the MSVC6+MFC42 decompile |
 | [determinism.md](determinism.md) | Pinning the engine for bit-exact captures — CRT `rand` (`srand`@0x639bf6, 346 `_rand` sites), the turbo virtual-clock origin, `var_total_ms` (0x006dccf8, boot-contaminated accumulator, quirk #24); the open 4th source (in-game trees); the mem-dump-diff method |
+| [verified-parity.md](verified-parity.md) | **Human-confirmed parity ledger** — elements a human eyeballed and signed off as correct (don't "fix" on suspicion; re-confirm first). First in-game frame: terrain/houses/ships/NPC-sprites/UI confirmed faithful (2026-06-02). Scoped per-row. |
 
 ## Engine quirks
 
