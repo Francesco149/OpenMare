@@ -730,6 +730,23 @@ The port (`src/worldrender.c`) draws both layers in one top-to-bottom iso walk
 engine pass for layer 1 (a separate object renderer; `FUN_00590f30` itself only
 walks `c308[0]`) and the depth-sort climb are still to be RE'd/ported.
 
+**Sprite classes share the LOAD, not the BLIT (the "gray chevron" RCA).** Not
+every tile uses the terrain class `FUN_00552820`. Cliffs (`param 26`,
+`klippen`) are `FUN_00581650` (vtable `0x676ab0`); trees (`param 20`) are
+`FUN_00582f20`; road-edge (`param 23`) `FUN_00582e50`; quay (`param 28`). Each
+has its **own `vtable[0x18]` blit**, but they **share the load** (`vtable[0x34]`
+= `FUN_00552a70` → `FUN_00551000`) and height (`FUN_00552ae0`) with terrain — so
+the port's single `.let` parse is correct *for all of them* (the records are
+right). The gray-chevron artifact at the map's water edge is **cliff tiles**:
+`FUN_00581710` (the cliff blit, 378 B) is a **seasonal multi-part** renderer —
+it reads render-state globals (`0x6e337c/84/88/90`) and a season→blend-byte
+table (`0x6c4500`/`0x6c4504`) and composites the cliff face from several
+sub-images, whereas the port currently draws each cliff sub-rect with the plain
+terrain recipe (wrong blend/placement). A faithful cliff render needs that blit
++ its season state ported; the cliffs live on the coastline (likely the
+unreachable map border), so this is low priority. Trees/roads render acceptably
+because their custom blits are closer to the bottom-anchored terrain path.
+
 ## Orchestration (static-verified callers)
 
 ```
