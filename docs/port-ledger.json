@@ -6,16 +6,16 @@
   "non_thunk_functions": 9182,
   "engine_proper_functions": 4164,
   "library_tail_functions": 5018,
-  "tested": 17,
+  "tested": 19,
   "ported": 18,
-  "unported": 9147,
+  "unported": 9145,
   "orphan_refs_not_in_function_table": 36,
-  "touched": 35,
-  "pct_touched": 0.7,
-  "pct_tested": 0.3,
-  "engine_proper_touched": 31,
+  "touched": 37,
+  "pct_touched": 0.8,
+  "pct_tested": 0.4,
+  "engine_proper_touched": 33,
   "bytes_total": 1767587,
-  "bytes_touched": 10213,
+  "bytes_touched": 10325,
   "pct_bytes_touched": 0.6
  },
  "orphan_refs": [
@@ -8675,8 +8675,11 @@
    "name": "FUN_004b21a0",
    "size": 89,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/view.c",
+    "src/view.h"
+   ]
   },
   {
    "va": "0x4b2200",
@@ -8704,6 +8707,7 @@
    "is_thunk": false,
    "status": "tested",
    "src": [
+    "src/view.c",
     "src/view.h"
    ]
   },
@@ -9488,8 +9492,10 @@
    "name": "FUN_004b92c0",
    "size": 23,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/view.c"
+   ]
   },
   {
    "va": "0x4b9430",

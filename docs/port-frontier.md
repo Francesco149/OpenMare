@@ -8,8 +8,8 @@ own engine callees ported, so it can land today with zero new dependencies. Sort
 OpenMare's src/ is still a thin drop-in shell, so this set is small today and grows as ports land. For the *forward* port path (WinMain → title → menu → campaign) that isn't yet reachable from
 ported code, see `ROADMAP.md`.
 
-- frontier functions: **27**
-- of those, zero-dependency **leaves: 17** (recommended order below)
+- frontier functions: **28**
+- of those, zero-dependency **leaves: 18** (recommended order below)
 
 ## Leaf shortlist — portable today (top 40 by ported-caller count)
 
@@ -17,6 +17,7 @@ ported code, see `ROADMAP.md`.
 |----|-----:|---------------:|------|
 | 0x4bae80 | 53 | 2 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x4c1b90 | 7 | 1 | window/input init + vec/matrix math + sim economy + mem/list utils |
+| 0x4b7850 | 8 | 1 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x402960 | 12 | 1 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
 | 0x464400 | 13 | 1 | CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool |
 | 0x4bb7a0 | 14 | 1 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
@@ -66,11 +67,12 @@ ported code, see `ROADMAP.md`.
 | 0x464730 | 205 | 1 | 0 | ✓ |
 | 0x464410 | 280 | 1 | 1 |  |
 
-### main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader (12)
+### main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader (13)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
 | 0x4bae80 | 53 | 2 | 0 | ✓ |
+| 0x4b7850 | 8 | 1 | 0 | ✓ |
 | 0x4bb7a0 | 14 | 1 | 0 | ✓ |
 | 0x4bb9d0 | 22 | 1 | 0 | ✓ |
 | 0x4be060 | 72 | 1 | 1 |  |

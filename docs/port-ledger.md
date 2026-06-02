@@ -14,12 +14,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **4164** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 5018
 - non-thunk engine functions total: 9182 (of 9217 incl. thunks)
-- touched: **35** (0.7% of engine-proper) — tested 17, ported 18
-- code bytes touched: **0.6%** (10,213 / 1,767,587 B of engine-proper)
-- unported: **9147**
+- touched: **37** (0.8% of engine-proper) — tested 19, ported 18
+- code bytes touched: **0.6%** (10,325 / 1,767,587 B of engine-proper)
+- unported: **9145**
 - orphan refs in src/ not in this table: 36 (30 are SGL-DLL `0x05*`, 6 other)
 
-## tested (17) — ported + host unit suite
+## tested (19) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -28,10 +28,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4b1b10 | FUN_004b1b10 | 56 | view.c, view.h |
 | 0x4b1b50 | FUN_004b1b50 | 80 | view.c, view.h |
 | 0x4b1ba0 | FUN_004b1ba0 | 11 | view.c, view.h |
+| 0x4b21a0 | FUN_004b21a0 | 89 | view.c, view.h |
 | 0x4b2200 | FUN_004b2200 | 4 | view.c, view.h |
-| 0x4b2220 | FUN_004b2220 | 4 | view.h |
+| 0x4b2220 | FUN_004b2220 | 4 | view.c, view.h |
 | 0x4b57c0 | FUN_004b57c0 | 244 | view.c, view.h |
 | 0x4b8a40 | FUN_004b8a40 | 1023 | main.c, view.h |
+| 0x4b92c0 | FUN_004b92c0 | 23 | view.c |
 | 0x4b96c0 | FUN_004b96c0 | 99 | view.c, view.h |
 | 0x4bb140 | FUN_004bb140 | 6 | view.c, view.h |
 | 0x4bb780 | FUN_004bb780 | 6 | view.c, view.h |

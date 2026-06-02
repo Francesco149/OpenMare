@@ -172,13 +172,48 @@ void view_base_blit(view_t *self, const int32_t pos[3])
         g_raster_sink(self, pos, &rc);
 }
 
+/*
+ * FUN_004b21a0 (+0xcc): set the view's visible flag (+0x48). On a *change*
+ * of value: invalidate self (+0xd4 — the dirty-rect repaint trigger) and
+ * raise the force-render flag (+0x0c, the FUN_004b2220 gate) so the walk
+ * renders the view on the transition frame. When hiding (v == 0) the retail
+ * code additionally runs an animation teardown (+0xa8/+0xb4/+0xc0, which
+ * kick the fade-out anim, not a hard hide) — modelled here by the optional
+ * anim_on_hide vtable slot (NULL = snap-hide; the faithful fade is Inc-4).
+ * Returns the previous visible value.
+ *
+ * This is the bridge the menu hover uses: showing the gold layer / hiding
+ * the normal layer is a pair of set_visible() calls, and the invalidate +
+ * force-render it raises here are exactly the hooks the Inc-2 walk consumes
+ * (findings/main-menu-scene-state.md, engine-quirk #27 addendum).
+ *
+ * NOTE: retail also calls FUN_004b92c0 (a global render-context refresh on
+ * 0x6da5f0) on change; that touches global render state and is deferred
+ * with the live raster wiring — omitted here, no effect on the dirty-rect
+ * contract.
+ */
+int view_base_set_visible(view_t *self, int v)
+{
+    int old = self->visible;          /* +0x48 */
+    self->visible = (uint8_t)(v != 0);
+    if ((old != 0) != (v != 0)) {     /* changed */
+        self->vtable->invalidate(self);   /* +0xd4 */
+        self->force_render = 1;           /* +0x0c */
+        if (v == 0 && self->vtable->anim_on_hide != NULL)
+            self->vtable->anim_on_hide(self);
+    }
+    return old;
+}
+
 const view_vtable_t view_base_vtable = {
     .get_dims        = view_base_get_dims,
     .get_width       = view_base_get_width,
     .get_height      = view_base_get_height,
     .set_clip        = view_base_set_clip,
     .blit            = view_base_blit,
+    .anim_on_hide    = NULL,            /* Inc-4: +0xa8/+0xb4/+0xc0 fade-out */
     .should_render   = view_base_should_render,
+    .set_visible     = view_base_set_visible,
     .invalidate      = view_base_invalidate,
     .invalidate_rect = view_base_invalidate_rect,
     .post_draw       = view_base_post_draw,

@@ -66,7 +66,9 @@ typedef struct view_vtable {
     int32_t (*get_height)(view_t *self);                      /* +0x48 */
     void    (*set_clip)(view_t *self, int32_t out[3]);        /* +0x60 → origin */
     void    (*blit)(view_t *self, const int32_t pos[3]);      /* +0xa0 dirty-driven self-blit */
+    void    (*anim_on_hide)(view_t *self);                    /* +0xa8/+0xb4/+0xc0 anim teardown (Inc-4; NULL = snap-hide) */
     int     (*should_render)(view_t *self);                   /* +0xc8 */
+    int     (*set_visible)(view_t *self, int v);              /* +0xcc visible-flag setter (returns old) */
     void    (*invalidate)(view_t *self);                      /* +0xd4 */
     void    (*invalidate_rect)(view_t *self, const RECT *r);  /* +0xd8 */
     void    (*post_draw)(view_t *self);                       /* +0xdc */
@@ -112,6 +114,7 @@ void    view_base_invalidate_rect(view_t *self, const RECT *r); /* FUN_004b1ad0 
 void    view_base_post_draw(view_t *self);                      /* FUN_004b1ba0 */
 void    view_base_set_dirty(view_t *self, const RECT *margins); /* FUN_004b1b50 */
 void    view_base_blit(view_t *self, const int32_t pos[3]);     /* FUN_004b1980 */
+int     view_base_set_visible(view_t *self, int v);            /* FUN_004b21a0 (+0xcc) */
 
 /* The base view vtable wiring all of the above. A view with no per-type
  * overrides points its `vtable` here. */

@@ -268,6 +268,55 @@ static void test_blit_latch(void)
     EXPECT(v.drawn_latch == 1, "subsequent blit leaves latch at 1");
 }
 
+/* ── set_visible (+0xcc): the menu hover bridge ── */
+
+static int g_on_hide_calls = 0;
+static void rec_on_hide(view_t *self) { (void)self; g_on_hide_calls++; }
+
+static void test_set_visible(void)
+{
+    /* no-op when value is unchanged: no invalidate, no force-render. */
+    view_t v = mk_view(0, 0, 100, 30, 1);   /* already visible */
+    int old = v.vtable->set_visible(&v, 1);
+    EXPECT(old == 1, "set_visible returns previous value");
+    EXPECT(v.force_render == 0 && rect_eq(&v.invalid, 0, 0, 0, 0),
+           "set_visible(unchanged) is a no-op (no invalidate/force)");
+
+    /* show: 0 -> 1 invalidates {0,0,w,h} + raises force_render. */
+    view_t s = mk_view(0, 0, 120, 40, 0);   /* hidden */
+    old = s.vtable->set_visible(&s, 1);
+    EXPECT(old == 0, "show returns old=0");
+    EXPECT(s.visible == 1, "show sets visible flag");
+    EXPECT(s.force_render == 1, "show raises force_render (+0x0c)");
+    EXPECT(rect_eq(&s.invalid, 0, 0, 120, 40),
+           "show invalidates {0,0,120,40} (got %ld,%ld,%ld,%ld)",
+           (long)s.invalid.left, (long)s.invalid.top,
+           (long)s.invalid.right, (long)s.invalid.bottom);
+
+    /* hide: 1 -> 0 invalidates + force + fires the anim_on_hide hook. */
+    view_vtable_t vt = view_base_vtable;     /* per-type vtable with a hide hook */
+    vt.anim_on_hide = rec_on_hide;
+    view_t h = mk_view(0, 0, 80, 24, 1);     /* visible */
+    h.vtable = &vt;
+    g_on_hide_calls = 0;
+    old = h.vtable->set_visible(&h, 0);
+    EXPECT(old == 1, "hide returns old=1");
+    EXPECT(h.visible == 0 && h.force_render == 1,
+           "hide clears visible + raises force_render");
+    EXPECT(rect_eq(&h.invalid, 0, 0, 80, 24), "hide invalidates the full rect");
+    EXPECT(g_on_hide_calls == 1, "hide fires anim_on_hide once");
+
+    /* base vtable (anim_on_hide == NULL) hides without crashing (snap-hide). */
+    view_t hb = mk_view(0, 0, 10, 10, 1);
+    hb.vtable->set_visible(&hb, 0);
+    EXPECT(hb.visible == 0, "base hide snaps (no hook, no crash)");
+
+    /* normalisation: any non-zero v becomes 1. */
+    view_t n = mk_view(0, 0, 10, 10, 0);
+    n.vtable->set_visible(&n, 7);
+    EXPECT(n.visible == 1, "set_visible normalises non-zero to 1");
+}
+
 int main(void)
 {
     test_accessors();
@@ -276,6 +325,7 @@ int main(void)
     test_walk();
     test_render_node_gates();
     test_blit_latch();
+    test_set_visible();
 
     if (failures) {
         fprintf(stderr, "view: %d/%d checks FAILED\n", failures, total);
