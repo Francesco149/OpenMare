@@ -80,8 +80,13 @@ early-out, render pixel-origin `+0xc650/c654`, screen push `FUN_004b9650`), the
    This is where the `worldcam` math gets its first real viewport numbers — and
    the first chance to confirm the camera lands where retail's does.
 2. **The `+0xc324` handle churn + no-`.town` fallback** (`FUN_0058b490` /
-   `FUN_0058b680`) — the remaining non-camera engine-state odds of `0058eb30`;
-   small, autonomous-ish, can land alongside #1.
+   `FUN_0058b680`) — *not* an autonomous chip after all: `FUN_0058b490` is the
+   **previous-town teardown** (frees the +0xc308 layers / +0xc69c spawn arrays,
+   zeroes the world fields incl. the `+0xc31c/c320` extents worldcam computes,
+   returns the old handle) and it drives ~7 engine subsystems
+   (`FUN_0059b410`/`0058b5f0`/`00586d10`/`00568ab0`/`0058b3f0`/`00595c10`, sprite
+   teardown via vtable `+0x3f8`). It needs the live world object + those
+   subsystems, so it lands **with** #1, not before it.
 3. *(off the M2 front)* the M3 sim-data record families
    (`FUN_005138b0`/`513a40` + the 0x6c sub-object `FUN_004f95c0`) — only worth
    it once a running world can exercise them.
