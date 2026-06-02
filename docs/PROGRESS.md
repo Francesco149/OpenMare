@@ -7,6 +7,78 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-02 (pm5) — CView object model Inc-2: base view class + dirty-rect scene-graph walk ported (host-tested)
+
+Landed **Inc-2 of `docs/plans/cview-object-model.md`** — the view base
+class + the per-frame scene-graph walk that draws the menu/title screens,
+the foundation Inc-0 (pm4) was the gate for. New module `src/view.{c,h}`
+with `tests/test_view.c` (30 checks, ASan/UBSan clean); both the production
+mingw build and the host suite are green. Commit `dc6325d`.
+
+### What's ported (all byte-verified with r2 against the retail exe)
+
+- **View base data layout + vtable** (`view_base_vtable`): origin
+  (`+0x14`), extent (`+0x2c`), visible (`+0x48`)/dirty (`+0x49`) flags,
+  invalid RECT (`+0x4c`), parent (`+0x5c`), children (`+0x94`)/count
+  (`+0xc0`)/selected-index (`+0xd4`), once-per-frame draw latch (`+0x10`),
+  and the newly-RE'd force-render flag (`+0x0c`).
+- **The 4 dirty-rect methods**, each VA-cited:
+  - `+0xd4` invalidate-self `0x4b1b10` → `InvalidateRect({0,0,w,h})`.
+  - `+0xd8` invalidate-rect `0x4b1ad0` → copy rect to `this+0x4c`, then
+    **tail-chain the same rect up the `+0x5c` parent chain** (MFC style,
+    no per-level union/offset — every ancestor's invalid rect becomes the
+    leaf's rect).
+  - `+0xe0` set-dirty `0x4b1b50` → clear dirty; NULL→`SetRectEmpty`; else
+    **DeflateRect** (`0x6592c2`, decoded this session: `l+=,t+=,r-=,b-=`)
+    then `SetRectEmpty` if any edge went negative.
+  - `+0xc8` should-render `0x4b2200` → the `+0x48` flag.
+- dims/clip accessors (`+0x40` `0x402470`, `+0x44` `0x4bdac0`, `+0x48`
+  `0x4bdae0`, `+0x60` `0x402530`) + post-draw (`+0xdc` `0x4b1ba0`).
+- **The walk**: `view_render_children` (`FUN_004b57c0`) +
+  `view_render_node` (`FUN_004b96c0`). Render self at `{0,0,0}`, then for
+  each child: skip NULL / not-(should-render OR `+0x0c` force); if the
+  child index == parent's selected index, `invalidate()` it (**this is the
+  corrected hover-gold trigger, quirk #27**); render at
+  `parent_origin + node delta`.
+
+### New facts decoded this session (folded into the finding)
+
+- `0x6592c2` = MFC **`CRect::DeflateRect`** (margin form), used by `+0xe0`.
+- `FUN_004b2220` = the **second render gate**: returns `*(u8*)(view+0x0c)`,
+  OR'd with `should_render()` in the walk. New struct field `force_render`.
+- `+0x60` set-clip (`0x402530`) writes the view **origin** (`+0x14/18/1c`);
+  `+0x40` get-dims (`0x402470`) writes the **extent** (`+0x2c/30/34`).
+  Confirmed the child-position accumulation in `FUN_004b57c0` is
+  `parent_origin + node delta` (the Ghidra decompile scrambled the
+  overlapping stack slots; r2 disasm is self-consistent).
+
+### Deferred (by design — needs a live ddraw trace, deferred-verification)
+
+The terminal pixel raster `FUN_004b1980 (+0xa0) → FUN_004bb140` is an
+indirect jump into the SGL renderer; it's abstracted behind a **raster
+sink** (NULL by default, so production behaviour is unchanged and there
+are no callers yet) plus a target-select hook + render-suppress gate. The
+exact screen-space rect math in `view_base_blit` matches the decompile but
+its pos/origin placement awaits the trace. Building the live `+0x8` view
+list at the scene singleton and calling the walk from `FUN_004b8a40` is
+held for Inc-3 (the menu node has to exist before the list is non-empty).
+
+### Next session — likely picks
+
+1. **Inc-3 RE — drill `FUN_0043d030`** (4029 B, the title→menu scene
+   state): the menu node class, where the 8-item child array + the
+   `+0x94/+0xc0/+0xd4` fields get populated, and the **selected-index
+   writer** (the `OnMouseMove` / `& 0x80` hit-test path, quirk #26). Then
+   decide the gold-fade source: CPU per-item alpha (stepped by
+   `DAT_006dccf0`) vs the `ddraw_Dll.dll` buffered blit. Pure read-only RE
+   — no live verification needed.
+2. **Inc-3 wiring** — once the menu node exists, build the view list and
+   call `view_render_children` from the frame loop, then live-verify the
+   walk via the call-trace diff (ported VAs move retail-only → overlap)
+   and a windowed eyeball of the gold snap/fade.
+3. **M2 save loader** (other open thread) — locate the binary save
+   deserializer (Frida trace of the load path; card in ROADMAP.md).
+
 ## 2026-06-02 (pm4) — CView object model Inc-0 (RE foundation): both vtables enumerated; "+0xd4 gold" retracted as dirty-rect invalidation
 
 Completed **Inc-0 of `docs/plans/cview-object-model.md`** — the gate that

@@ -90,10 +90,32 @@ Port the cursor-object array (`+0x1e8`) + the per-frame erase-old/draw-new
 layer = the **shadow**. Replaces menu.c's flat feather cursor. Smallest
 faithful slice; verify cursor shadow appears + tracks 1:1.
 
-**Inc 2 — view-list + base view dispatch.**
-Reconstruct the scene singleton's view list (`+0x8`) + the per-frame walk
-(`FUN_004b8a40`'s view loop) calling a ported `FUN_004b57c0`. Stand up the
-view base class + vtable. Menu becomes one view in the list.
+**Inc 2 — view-list + base view dispatch. ✅ DONE 2026-06-02 (pm5).**
+Landed in `src/view.{c,h}` (host-tested, `tests/test_view.c`, 30 checks).
+Ported, all byte-verified against `vendor/original/Patrician3.exe` with r2:
+- the **view base class** data layout + vtable (`view_base_vtable`);
+- the **4 dirty-rect methods** — `+0xd4` invalidate-self (`0x4b1b10`),
+  `+0xd8` invalidate-rect (`0x4b1ad0`, copy→`+0x4c` then tail-chain the
+  SAME rect up the `+0x5c` parent), `+0xe0` set-dirty (`0x4b1b50`:
+  clear flag; NULL→`SetRectEmpty`; else **DeflateRect** `0x6592c2`
+  [`l+=,t+=,r-=,b-=`] + empty-on-negative-edge), `+0xc8` should-render
+  (`0x4b2200` = `+0x48` flag);
+- dims/clip accessors (`+0x40/+0x44/+0x48/+0x60`) + post-draw (`+0xdc`);
+- the **walk** `view_render_children` (`FUN_004b57c0`) +
+  `view_render_node` (`FUN_004b96c0`): render gate = `should_render` **OR**
+  the `+0x0c` force flag (`FUN_004b2220`, newly RE'd); the **selected**
+  child gets `invalidate()`'d (the quirk-#27 gold trigger); children
+  positioned at `parent_origin + node delta`.
+
+**Deferred (needs a live ddraw trace, not more static RE):** the terminal
+pixel raster `FUN_004b1980 → FUN_004bb140` (indirect jump into the SGL
+renderer) is abstracted behind a **raster sink** (NULL default — production
+behaviour unchanged, no callers yet). The exact screen-space rect math in
+`view_base_blit` matches the decompile but its pos/origin accumulation
+awaits the trace. Also not yet done: building the actual `+0x8` view list
+at the scene singleton and calling `view_render_children` from the
+per-frame loop (`FUN_004b8a40`) — that wiring is part of Inc-3 (the menu
+view node has to exist before the list has anything in it).
 
 **Inc 3 — menu view + selected-index gold (fixes gaps #1, #2).**
 Port the menu's view node from **`FUN_0043d030`** (owns the node class, the

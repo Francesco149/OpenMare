@@ -255,12 +255,28 @@ engine-quirk #27.
 
 - **Inc-1 (cursor)** stays retired (cursor blow-out is the 16-bpp secondary,
   quirk #22 — not the object model).
-- **Inc-2 (view-list dispatch)** is now fully specified: port the `+0x8` walk
-  (`FUN_004b8a40` view loop), `FUN_004b57c0` (clip → per-child should-render →
-  selected-`+0xd4` → recurse `FUN_004b96c0`), and the dirty-rect base methods
-  (`+0xd4`/`+0xd8`/`+0xe0`/`+0xa0` = `0x4b1b10`/`0x4b1ad0`/`0x4b1b50`/`0x4b1980`).
-  The base view is a small, self-contained class (origin/extent/visible/dirty/
-  RECT/parent + the 4 dirty-rect methods).
+- **Inc-2 (view-list dispatch) — ✅ DONE 2026-06-02 (pm5), `src/view.{c,h}`,
+  host-tested (`tests/test_view.c`, 30 checks).** Ported `FUN_004b57c0`
+  (clip → per-child should-render → selected-`+0xd4` → recurse
+  `FUN_004b96c0`) + the dirty-rect base methods + accessors. Deferred: the
+  `+0xa0` terminal raster (`0x4b1980 → 0x4bb140`, indirect SGL jump) is a
+  sink hook; building the live `+0x8` list + calling the walk from
+  `FUN_004b8a40` waits on Inc-3 (an empty list has nothing to draw).
+
+  Two helpers decoded during the port (were unresolved above):
+  - **`0x6592c2` = MFC `CRect::DeflateRect`** (margin form: `left+=l`,
+    `top+=t`, `right-=r`, `bottom-=b`) — the body of `+0xe0`'s non-NULL
+    branch (`0x4b1b50`), which then `SetRectEmpty`s if any edge went < 0.
+  - **`FUN_004b2220` = the second render gate**: `return *(u8*)(view+0x0c)`.
+    The walk renders a child when `should_render()` (`+0xc8` = `view+0x48`)
+    **OR** this `+0x0c` force flag is set. (Distinct from `FUN_004b2200`,
+    the `+0xc8` impl — note the one-digit VA difference.)
+  - Confirmed `+0x60` set-clip (`0x402530`) emits the view **origin**
+    (`+0x14/18/1c`) and `+0x40` get-dims (`0x402470`) the **extent**
+    (`+0x2c/30/34`); the `FUN_004b57c0` child position is
+    `parent_origin + node delta` (the Ghidra decompile's apparent axis
+    rotation is mislabeled overlapping stack slots — the r2 disasm flow is
+    self-consistent).
 - **Inc-3 (menu node + gold)** must come from `FUN_0043d030`: the menu node's
   own `+0x9c`/`+0xa0` render and where its gold color/alpha lives. Open
   question carried forward: whether the fade is a CPU-side per-item alpha
