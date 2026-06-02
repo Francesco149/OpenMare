@@ -340,6 +340,14 @@ the focused-child index `+0xc8` and the child vtable slots `[+0x38]` (hit-test),
 colormap hit-test → write `0x6cc6c0` → screen transition** lives one level
 deeper, inside those child-control methods — the **next chip**.
 
+> ⛔ **Correction (pm12, below):** the "inside child-control methods"
+> hypothesis is **wrong**. A runtime walk of the menu subobj's child array
+> (`subobj+0x94`, count `+0xc0`) shows it is **empty** (`arr=NULL count=0`):
+> the menu has **no child controls**. The colormap hit-test + the
+> item→sub-screen dispatch are the menu screen's **own** vtable overrides
+> (`vtable[0x18]` = `0x42f9b0`, `vtable[0x12c]` = `0x42f4f0`). See the next
+> section — the chain is now **fully resolved end-to-end**.
+
 > **Note on replay:** under the harness's default global-poke replay
 > (`--input-via-globals`), the WndProc handlers (`OnLButtonDown`/`OnMouseMove`)
 > **never fire** — the replay pokes `var_mouse_x/y` + a click path directly, so
@@ -349,6 +357,141 @@ deeper, inside those child-control methods — the **next chip**.
 > forwarder. (Same vtable trio `0x4b5d60`/`0x4b5a90`/`0x4b5fa0` resolves for the
 > subscreen at frame 217 — a different screen object + vtable `0x66f6c8`, but the
 > base-CView mouse slots are shared.)
+
+## Click → sub-screen dispatch — FULLY RESOLVED (pm12, 2026-06-02)
+
+The remaining "next chip" is closed. The menu is **not** a widget container —
+it has **zero child controls** — so the click logic is the menu screen's own
+two vtable overrides. The full chain, from a mouse click to entering a
+sub-screen, is below. All VAs are `Patrician3.exe` @ `0x00400000`.
+
+### Refutation of the child-control hypothesis (runtime probe)
+
+Extended `--screen-input-probe` (`openmare-agent.js`) to walk the menu subobj's
+child-control array each frame (`arr=[subobj+0x94]`, `count=[subobj+0xc0]`,
+`focused=+0xc8`, `captured=+0xd4`; stride `0x10` = `{ptr,x,y,?}`). At the
+resting menu (frame 9):
+
+```
+screen=0x..(heap) subobj=0x6cc434 vtable=0x66ccf8
+  +0x138(move)=0x4b5a90 +0x13c(LBtnDn)=0x4b5d60 +0x140(up)=0x4b5fa0
+  children: arr=NULL count=0 focused=-1 captured=-1
+```
+
+`arr=NULL count=0` ⇒ the base-CView container handler `FUN_004b5d60`
+(`vtable[0x13c]`) finds no focused child, no capture, no children, and falls
+straight through to its **tail call** `this->vtable[0x18](&pt, mode)` — the
+menu screen's *own* `OnLButton*` override. (`FUN_004b5a90` @ `vtable[0x138]`,
+which I'd guessed was the hover driver, is actually the generic control
+border/focus-rect **draw** — it shares the `+0x120/+0x121` flag fields with
+`0x4b5d60` but does no hit-testing.)
+
+### `FUN_0042f9b0` — the menu's own `OnLButton*` (primary `vtable[0x18]`)
+
+`__thiscall(this=0x6cc434, CPoint *pt, int mode)`, `ret 8`. Called from both
+container handlers' tails: `0x4b5d60` (down) passes `mode=1`, `0x4b5fa0` (up)
+passes `mode=0xfffffffe` (−2). The colormap hit-test lives here:
+
+```c
+// bounding gate: only the menu-items band reacts
+if (!(pt->x < 0x1ab /*427*/ && pt->y > 0xba /*186*/)) goto clear;   // → 0x42facc
+// colormap lookup → current item
+item = ((u8*)this[+0x27c])[ pt->y * this[+0x2c] + pt->x ];          // +0x27c=colormap base, +0x2c=stride
+this[+0x28c] = item;                       // = 0x6cc6c0  (current item under cursor)
+if (mode==1 && this[+0x2b5]==0 && item<8) {                        // L-DOWN on a fresh valid item
+    FUN_00443150(0x1f40,0,0,-1,0x40,0,0); // UI click SFX
+    this[+0x2b5] = 1;  this[+0x290] = item;                         // +0x290 = pressed item
+}
+if (mode==-2 && item==this[+0x290] && item<8) {                    // L-UP over the SAME item
+    this[+0x2b4] = 1;  this[+0x2b5] = 0;                            // ★ set the ACTIVATE LATCH
+}
+if (mode==2)  this[+0x28c] = 0xff;        // leave/clear → "no item"
+if (mode==-2) this[+0x2b5] = 0;
+```
+
+So a full **press-and-release over the same item** sets the activate latch
+`+0x2b4` (`= 0x6cc6e8`). The colormap-index write to `+0x28c` (`= 0x6cc6c0`)
+finally explains the mem-dump oracle's "clicked-item global" (engine never
+absolute-addresses it; it's `[this+0x28c]`).
+
+### `FUN_0042f4f0` — the dispatcher (menu `vtable[0x12c]`)
+
+The menu's per-step "process" method (referenced at vtable `0x66ccf8 + 0x12c`
+= `0x66ce24`). Pumped by the parent (title/app) loop; returns a negative
+action code. It consumes the latch and jump-tables on the activated item:
+
+```c
+al = this[+0x2b4];                          // activate latch
+if (al==0 && this[+0x284] <= -1) goto idle; // nothing pending  (+0x284 = committed item, 0x6cc6b8)
+item = this[+0x284] (if set) else this[+0x28c];
+if ((u32)item > 7) goto clear;              // 255 / no item
+switch (item) jmp dword[item*4 + 0x42f960]; // ← 8-entry jump table
+```
+
+Each case calls the **scene-push primitive** `FUN_004b90e0(ctx=0x6da5f0,
+controller, sceneId)` then runs that sub-controller modally
+(`controller->vtable[0x34](0/1)` enter, loop `controller->vtable[0x120]()`
+until it returns −2), then pops back with `FUN_004b9150`.
+
+### The item → (controller, sceneId) table  (jump table @ `0x42f960`)
+
+| item | label (port) | case VA | controller global | sceneId global → value |
+|-----:|--------------|---------|--------------------|------------------------|
+| 0 | Tutorial    | `0x42f5a9` | `[0x6d9594]` | `[0x66e0b8]` = 10 |
+| 1 | Campaign    | `0x42f639` | `[0x6cbb6c]` | `[0x66e0bc]` = 11 |
+| 2 | Single Game | `0x42f6b2` | `[0x6d1c7c]` = `FUN_00496c90()` | `[0x66e09c]` = 3 |
+| 3 | Multiplayer | `0x42f75b` | `[0x6cbb94]` = `FUN_00436ad0()` | `[0x66e0a4]` = 5 |
+| 4 | Load Game   | `0x42f7db` | `[0x6cbb7c]` | `[0x66e0a8]` = 6 |
+| 5 | Options     | `0x42f873` | `[0x6cbdf0]` | `[0x66e098]` = 2 |
+| 6 | Credits     | `0x42f8e4` | `[0x6cbaa4]` | `[0x66e0b4]` = 9 |
+| 7 | **Exit**    | `0x42f955` | — (no controller) | returns `0xfffffffb` (−5) |
+
+Item 7 (Exit) just returns the exit code −5 — it never pushes a scene. This
+matches the port (`src/menu.c` wires only Exit) and the empirically-confirmed
+quit-on-Exit. The two init-time controllers (`0x6d1c7c`, `0x6cbb94`) are built
+in the menu's resource-init `FUN_0042ecc0` (which also loads `Hauptmenu`/
+`Titel0`, the cursor keys `0x3e8e/0x3e9e/0x3e9f`, and `scripts\Stadtauswahl.ini`
+— the city-selection config used by the **Single Game** path, sceneId 3). The
+other five controller globals are 0 at init and are built lazily / by other
+paths.
+
+### Scene push / pop primitives (reusable)
+
+- `FUN_004b90e0(this=sceneMgr 0x6da5f0, controller)` — **push**: calls
+  `controller->vtable[0xd4]()` (enter) + `FUN_004b2210(1)` +
+  `controller->vtable[0x15c]()`, then `AddTail(controller)` onto the active-
+  scene list at `[0x6da5f0+0xc]`, then drains pending mouse messages
+  (`PeekMessageA 0x200..0x209`). This is the engine's "activate screen X".
+- `FUN_004b9150(this=sceneMgr, controller)` — **pop**: unlinks the node whose
+  `+8` == controller from the list, calls `controller->vtable[0xd4]()` +
+  `vtable[0x160]()`, restores SGL render targets (`DAT_006dcd20[]`).
+
+### Menu subobj `0x6cc434` field map (this session)
+
+| off | VA | meaning |
+|----:|----|---------|
+| `+0x2c`  | `0x6cc460` | colormap row stride (≈800) |
+| `+0x27c` | `0x6cc6b0` | colormap pixel base ptr (`hmenu_colormap.bmp`) |
+| `+0x284` | `0x6cc6b8` | committed/activated item (drives the jump table) |
+| `+0x28c` | `0x6cc6c0` | current item under cursor (colormap value; 255 = none) |
+| `+0x290` | `0x6cc6c4` | pressed item (set on L-DOWN) |
+| `+0x294` | `0x6cc6c8` | per-item gold-color array `[8]` (color = `[0x6dccf0]+0x1f4`) |
+| `+0x2b4` | `0x6cc6e8` | **activate latch** (set on L-UP over same item) |
+| `+0x2b5` | `0x6cc6e9` | was-pressed flag |
+
+Constructor/destructor: `FUN_0042eab0` / `FUN_0042eb30` (set primary vtable
+`0x66ccf8` + secondary `+0x288` = `&PTR_DAT_006c7ccc`). Decode came from r2 —
+`0x42f9b0`, `0x42f980`, `0x42f4f0` and `0x4b5d60` are **absent from the Ghidra
+export** (gaps); cite them by VA.
+
+### What this unblocks for the port
+
+The port already resolves the item via the colormap and quits on Exit
+(`src/menu.c:menu_on_click`). The recovered table is now carried inline there
+as the wiring map: once a target sub-screen exists in `src/`, item *i* →
+`scene_push(controller_i, sceneId_i)`. **Single Game** (item 2, sceneId 3) is
+the New-Game/city-selection entry — the same SUBSCREEN the recorded
+`new_game.jsonl` playthrough reaches.
 
 ## Screen-state anchors (game-mode flag + sub-screen ptr) — 2026-06-01
 

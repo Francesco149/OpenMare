@@ -867,3 +867,32 @@ returns nothing.
 > OnLButtonDown = `vtable[0x13c]`), `0x6cc434` (menu input subobj), `0x671084`
 > (the msg-map `OnMouseMove` entry). Full chain:
 > `findings/main-menu.md` §"Click dispatch — the real chain (pm11)".
+
+## 31. The main menu has zero child controls — it is its own colormap-hit-tester, not a widget container
+
+The base-CView container `OnLButtonDown` (`FUN_004b5d60`, the menu's
+`vtable[0x13c]`) is a generic control-container dispatcher: it hit-tests a
+child array at `subobj+0x94` and routes to a focused child's `vtable[0x38]`
+(hit-test) / `vtable[0xb0]` (activate). That structure strongly *implies* the
+menu items are child widgets — and pm11 guessed the colormap test lived "inside
+a child control's methods". **It doesn't.** A runtime walk of the menu subobj's
+child array (`--screen-input-probe`, extended) shows `arr=NULL count=0`: the
+menu has **no children at all**. So `FUN_004b5d60` finds nothing to dispatch
+and falls through to its tail call `this->vtable[0x18](&pt, mode)` — the menu
+screen's *own* `OnLButton*` override `FUN_0042f9b0`, which does the colormap
+lookup (`item = colormap[y*stride + x]`) and sets an activate latch. The
+item→sub-screen jump table is a *second* own-override, `vtable[0x12c]` =
+`FUN_0042f4f0`.
+
+The lesson: a generic-looking container handler in the vtable does **not** mean
+the screen uses children. The same base-CView trio (`0x4b5d60/5a90/5fa0`) is
+shared by every screen; whether a screen is a container or a monolithic
+colormap view is decided entirely by its **own** high-slot overrides
+(`0x18`, `0x12c`) and its (possibly empty) child array — both runtime state,
+invisible statically (the subobj at `0x6cc434` is all-zero in the image; its
+fields are populated at construction).
+
+> 📍 `0x4b5d60` (container LBtnDn, `vtable[0x13c]`), `0x42f9b0` (menu's own
+> LBtn handler, `vtable[0x18]`), `0x42f4f0` (menu dispatcher, `vtable[0x12c]`,
+> jump table `0x42f960`), `0x6cc434+0x94` (empty child array). Full decode:
+> `findings/main-menu.md` §"Click → sub-screen dispatch (pm12)".

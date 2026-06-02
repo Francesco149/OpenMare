@@ -111,11 +111,19 @@ real wins; everything else in the leaf list is a 1-caller helper.
   driver (call-trace: 0 hits across the whole menu lifecycle). Full writeup +
   the corrected `main-menu-scene-state.md`: `findings/main-menu.md` §"Click
   dispatch — the real chain (pm11)".
-- **Open:** the **per-item** dispatch (colormap hit-test → write `0x6cc6c0` →
-  screen transition) lives one level deeper, in the child-control vtable methods
-  (`subobj+0x94` child array; child slots `[+0x38]`/`[+0xb0]`/`[+0xbc]`/`[+0xc0]`)
-  — the next chip. Plus the other items' target screens (new-game/load/options/
-  credits); only Exit is wired in the port.
+- **Per-item dispatch RESOLVED (pm12):** the child-control hypothesis was
+  **wrong** — the menu has **zero children** (`subobj+0x94` array is empty at
+  runtime). The colormap hit-test is the menu's *own* `vtable[0x18]`
+  (`FUN_0042f9b0`: `item = colormap[y*stride+x]`, sets activate latch `+0x2b4`);
+  the item→sub-screen switch is its *own* `vtable[0x12c]` (`FUN_0042f4f0`, jump
+  table `0x42f960`) → scene-push `FUN_004b90e0(controller, sceneId)`. Full
+  item→(controller,sceneId) table + scene push/pop primitives:
+  `findings/main-menu.md` §"Click → sub-screen dispatch (pm12)". The port's
+  `menu_on_click` now carries the wiring map (`MENU_TARGET[8]`).
+- **Remaining for full M1 interactivity:** the items' **target sub-screens**
+  themselves aren't ported (new-game/city-select/load/options/credits) — those
+  are M2+ scopes. Only Exit (item 7) is wired through to behaviour; items 0–6
+  are mapped-but-stubbed pending their screens.
 
 ### M0b — True 800×600 windowed mode `[✅ DONE — src/winhook.c]`
 

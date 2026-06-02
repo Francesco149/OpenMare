@@ -1736,6 +1736,37 @@ function installScreenInputProbe() {
                     ' +0x138(move?)=' + gva(slot138) +
                     ' +0x13c(LBtnDn)=' + gva(slot13c) +
                     ' +0x140(up?)=' + gva(slot140));
+                // Child-control array walk (the container OnLButtonDown
+                // FUN_004b5d60 dispatches to children at subobj+0x94, stride
+                // 0x10: {ptr,x,y,?}; count at +0xc0; focused +0xc8; captured
+                // +0xd4). Dump each child's vtable + the dispatch slots the
+                // container calls so the colormap hit-test (vtable[0x38]) and
+                // activate (vtable[0xb0]) methods can be located statically.
+                try {
+                    const arr   = subobj.add(0x94).readPointer();
+                    const count = subobj.add(0xc0).readS32();
+                    const foc   = subobj.add(0xc8).readS32();
+                    const cap   = subobj.add(0xd4).readS32();
+                    log('  children: arr=' + (arr.isNull() ? 'NULL' : gva(arr)) +
+                        ' count=' + count + ' focused=' + foc + ' captured=' + cap);
+                    if (!arr.isNull() && count > 0 && count < 256) {
+                        for (let i = 0; i < count; i++) {
+                            const child = arr.add(i * 0x10).readPointer();
+                            if (child.isNull()) { log('    [' + i + '] NULL'); continue; }
+                            const cx = arr.add(i * 0x10 + 4).readS32();
+                            const cy = arr.add(i * 0x10 + 8).readS32();
+                            const cvt = child.readPointer();
+                            log('    [' + i + '] child=' + gva(child) + ' x=' + cx + ' y=' + cy +
+                                ' vt=' + gva(cvt) +
+                                ' +0x18=' + gva(cvt.add(0x18).readPointer()) +
+                                ' +0x38(hit)=' + gva(cvt.add(0x38).readPointer()) +
+                                ' +0xb0(act)=' + gva(cvt.add(0xb0).readPointer()) +
+                                ' +0xbc=' + gva(cvt.add(0xbc).readPointer()) +
+                                ' +0xc0=' + gva(cvt.add(0xc0).readPointer()) +
+                                ' +0x158=' + gva(cvt.add(0x158).readPointer()));
+                        }
+                    }
+                } catch (ce) { log('  children: walk failed ' + ce); }
             } catch (e) { /* chain not ready this frame */ }
         },
     });

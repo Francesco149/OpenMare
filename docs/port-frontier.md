@@ -8,17 +8,18 @@ own engine callees ported, so it can land today with zero new dependencies. Sort
 OpenMare's src/ is still a thin drop-in shell, so this set is small today and grows as ports land. For the *forward* port path (WinMain → title → menu → campaign) that isn't yet reachable from
 ported code, see `ROADMAP.md`.
 
-- frontier functions: **60**
-- of those, zero-dependency **leaves: 25** (recommended order below)
+- frontier functions: **59**
+- of those, zero-dependency **leaves: 26** (recommended order below)
 
 ## Leaf shortlist — portable today (top 40 by ported-caller count)
 
 | VA | size | ported callers | band |
 |----|-----:|---------------:|------|
+| 0x4b7850 | 8 | 2 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x4bae80 | 53 | 2 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x4c1b90 | 7 | 1 | window/input init + vec/matrix math + sim economy + mem/list utils |
-| 0x4b7850 | 8 | 1 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x4d2ec0 | 9 | 1 | window/input init + vec/matrix math + sim economy + mem/list utils |
+| 0x4b2210 | 10 | 1 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x402960 | 12 | 1 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
 | 0x464400 | 13 | 1 | CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool |
 | 0x4bb7a0 | 14 | 1 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
@@ -113,26 +114,25 @@ ported code, see `ROADMAP.md`.
 |----|-----:|---------------:|--------------:|:----:|
 | 0x4ac700 | 518 | 1 | 3 |  |
 
-### main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader (17)
+### main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader (16)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
+| 0x4b7850 | 8 | 2 | 0 | ✓ |
 | 0x4bae80 | 53 | 2 | 0 | ✓ |
-| 0x4b7850 | 8 | 1 | 0 | ✓ |
+| 0x4b2210 | 10 | 1 | 0 | ✓ |
 | 0x4bb7a0 | 14 | 1 | 0 | ✓ |
 | 0x4b70c0 | 16 | 1 | 0 | ✓ |
 | 0x4bb9d0 | 22 | 1 | 0 | ✓ |
 | 0x4be060 | 72 | 1 | 1 |  |
 | 0x4be0b0 | 93 | 1 | 1 |  |
 | 0x4b9650 | 103 | 1 | 0 | ✓ |
-| 0x4b90e0 | 105 | 1 | 1 |  |
 | 0x4b3d50 | 115 | 1 | 0 | ✓ |
 | 0x4bbe40 | 164 | 1 | 0 | ✓ |
 | 0x4bd680 | 189 | 1 | 1 |  |
 | 0x4b2b00 | 204 | 1 | 0 | ✓ |
 | 0x4b1650 | 208 | 1 | 0 | ✓ |
 | 0x4bf110 | 218 | 1 | 4 |  |
-| 0x4b9150 | 235 | 1 | 1 |  |
 | 0x4b8940 | 247 | 1 | 1 |  |
 
 ### window/input init + vec/matrix math + sim economy + mem/list utils (5)

@@ -155,6 +155,27 @@ void menu_gold_blit(int item, int is_gold, int alpha, const RECT *rect)
         0, a->sy, a->dx, a->dy, a->w, a->h);
 }
 
+/* Retail item → sub-screen dispatch, recovered pm12 (RE in
+ * docs/findings/main-menu.md §"Click → sub-screen dispatch").  Retail's menu
+ * dispatcher FUN_0042f4f0 (menu vtable[0x12c]) jump-tables the activated item
+ * to scene_push(controller, scene_id):
+ *     FUN_004b90e0(ctx=0x6da5f0, controller, scene_id)   // AddTail to scene list
+ * then runs that controller modally (vtable[0x120] until -2) and pops it
+ * (FUN_004b9150).  controller_va = the EXE global holding the sub-controller
+ * object ptr; scene_id = retail's screen enum.  Wiring map for when the
+ * target sub-screens exist in src/ (item 7 Exit needs no controller). */
+typedef struct { unsigned controller_va; int scene_id; } menu_target_t;
+static const menu_target_t MENU_TARGET[8] = {
+    /* 0 Tutorial    */ { 0x6d9594, 10 },
+    /* 1 Campaign    */ { 0x6cbb6c, 11 },
+    /* 2 Single Game */ { 0x6d1c7c,  3 },   /* New-Game / city selection */
+    /* 3 Multiplayer */ { 0x6cbb94,  5 },
+    /* 4 Load Game   */ { 0x6cbb7c,  6 },
+    /* 5 Options     */ { 0x6cbdf0,  2 },
+    /* 6 Credits     */ { 0x6cbaa4,  9 },
+    /* 7 Exit        */ { 0,        -5 },   /* returns exit code, no scene push */
+};
+
 void menu_on_click(int mx, int my)
 {
     int item = menu_hit_test(mx, my);
@@ -164,8 +185,13 @@ void menu_on_click(int mx, int my)
         PostQuitMessage(0);
         return;
     }
-    fprintf(stderr, "[menu] click on '%s' (item %d) — target screen not yet "
-            "ported (stub)\n", ITEM_NAME[item], item);
+    /* Items 0-6 enter a sub-screen via the scene-push primitive; none of those
+     * screens are ported yet, so this is a stub.  The recovered target is
+     * logged so the next person wiring it has the controller + scene id. */
+    fprintf(stderr, "[menu] click on '%s' (item %d) → retail scene_push("
+            "[0x%06x], scene_id=%d) — sub-screen not yet ported (stub)\n",
+            ITEM_NAME[item], item,
+            MENU_TARGET[item].controller_va, MENU_TARGET[item].scene_id);
 }
 
 void menu_shutdown(void)

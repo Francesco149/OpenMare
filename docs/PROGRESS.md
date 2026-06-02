@@ -7,6 +7,79 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-02 (pm12) — Menu click → sub-screen dispatch FULLY RESOLVED (M1's last RE chip)
+
+Closed the pm11 "next chip": the per-item menu→sub-screen dispatch. The pm11
+hypothesis (colormap hit-test lives "inside a child control's methods") was
+**refuted by measurement** and the real, end-to-end chain is now decoded — from
+a mouse click to entering a sub-screen, with the full item→target table. No new
+sub-screen renders yet (those are M2 territory), so this is RE + a port wiring-
+map + doc; the only port change is enriching the click stub.
+
+### Refuted: the menu has no child controls
+
+Extended `--screen-input-probe` to walk the menu subobj's child array
+(`subobj+0x94`, count `+0xc0`). At the resting menu: **`arr=NULL count=0`**. So
+the base-CView container `FUN_004b5d60` (`vtable[0x13c]`) has nothing to
+dispatch and falls through to its tail `this->vtable[0x18]` — the menu's **own**
+handler. The colormap test is not in a child; it's the menu screen itself.
+(Also corrected: `FUN_004b5a90` @ `vtable[0x138]` is a control border/focus-rect
+**draw**, not the hover hit-tester.)
+
+### The full chain (all VAs absent from the Ghidra export — decoded via r2)
+
+- **`FUN_0042f9b0`** (menu `vtable[0x18]`, the own `OnLButton*`): bounding gate
+  `x<427 && y>186` → `item = colormap[y*stride(+0x2c) + x]` (base ptr `+0x27c`)
+  → store `+0x28c` (=`0x6cc6c0`). `mode=1` (down) records pressed item `+0x290`
+  + plays click SFX `FUN_00443150`; `mode=-2` (up) over the **same** item sets
+  the **activate latch `+0x2b4`** (=`0x6cc6e8`); `mode=2` clears to 255.
+- **`FUN_0042f4f0`** (menu `vtable[0x12c]`, the dispatcher): consumes the latch,
+  `cmp item,7; ja skip`, then **`jmp [item*4 + 0x42f960]`** — an 8-entry jump
+  table. Each case calls scene-push `FUN_004b90e0(ctx=0x6da5f0, controller,
+  scene_id)` (AddTail to the scene list `[ctx+0xc]`), runs the controller
+  modally (`vtable[0x120]` until −2), then pops with `FUN_004b9150`.
+
+### Item → (controller, sceneId)  [jump table @ `0x42f960`]
+
+| item | label | controller | sceneId |
+|---|---|---|---|
+| 0 Tutorial | `[0x6d9594]` | 10 |
+| 1 Campaign | `[0x6cbb6c]` | 11 |
+| 2 Single Game | `[0x6d1c7c]`=`FUN_00496c90()` | 3 |
+| 3 Multiplayer | `[0x6cbb94]`=`FUN_00436ad0()` | 5 |
+| 4 Load Game | `[0x6cbb7c]` | 6 |
+| 5 Options | `[0x6cbdf0]` | 2 |
+| 6 Credits | `[0x6cbaa4]` | 9 |
+| 7 **Exit** | — (returns exit code −5) | — |
+
+Exit pushes no scene → matches the port (only Exit wired) and the confirmed
+quit-on-Exit. **Single Game** (item 2, sceneId 3) is the New-Game/city-selection
+path — the same SUBSCREEN the recorded `new_game.jsonl` playthrough reaches.
+
+### Landed
+
+- `tools/frida/openmare-agent.js`: `--screen-input-probe` now also dumps the
+  menu subobj's child-control array + each child's dispatch slots (read-only).
+- `docs/findings/main-menu.md`: new §"Click → sub-screen dispatch (pm12)" with
+  the full decode, item table, scene push/pop primitives, subobj field map; the
+  pm11 "next chip" note carries a ⛔ correction.
+- `docs/findings/engine-quirks.md` #31: "menu has zero child controls — it is
+  its own colormap hit-tester".
+- `src/menu.c`: `menu_on_click` now carries the recovered `MENU_TARGET[8]`
+  wiring map (controller VA + sceneId) and logs it on click. Exit still quits.
+  Build green (mingw, both PEs).
+
+### Next session — likely picks
+
+1. **M2 save loader** — trace the binary save deserializer (ROADMAP M2 card).
+   The menu dispatch is now fully mapped, so wiring item *i* → sub-screen is
+   blocked only on the sub-screens existing; **Load Game** (item 4) and
+   **Single Game** (item 2) both lead into M2 (save/scenario load) territory.
+2. **Port a sub-screen** (e.g. city/scenario selection, sceneId 3) so item 2
+   can be wired through the recovered scene-push primitive.
+3. *(deferred)* cursor RGBA lerp (Inc-5, SGL DLL) and the lingering gold-fade
+   curve (`openmare-sgl`).
+
 ## 2026-06-02 (pm11) — Main-menu click dispatcher RESOLVED + a contradicting findings doc corrected
 
 Took on M1's last open RE item: the **main-menu click handler** (only Exit is
