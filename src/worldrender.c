@@ -202,13 +202,35 @@ static void blit_cell(uint16_t tile, uint8_t sub, int dst_x, int dst_y)
         r->x, r->y, dst_x, dst_y - r->h, r->w, r->h);
 }
 
+/* Walk one terrain layer in staggered-iso order and blit each cell. */
+static void draw_layer(const uint32_t *grid, int W, int H,
+                       int scol, int srow, int vis_cols, int vis_rows, int oy)
+{
+    for (int rr = 0; rr < vis_rows; rr++) {
+        int row = srow + rr;
+        if (row < 0 || row >= H) continue;
+        int sy  = oy + rr * HALF_H;
+        int par = row & 1;
+        for (int cc = 0; cc < vis_cols; cc++) {
+            int col = scol + cc;
+            if (col < 0 || col >= W) continue;
+            uint32_t cell = grid[(size_t)row * W + col];
+            uint8_t sub = town_cell_mid(cell);
+            if (sub == 0xff) continue;            /* empty cell */
+            uint16_t tile = town_cell_tile(cell);
+            if (tile == 0) continue;              /* no sprite (tall marker) */
+            int sx = cc * TILE_W + (par ? HALF_W : 0);
+            blit_cell(tile, sub, sx, sy);
+        }
+    }
+}
+
 void worldrender_draw(const world_t *w, int screen_w, int screen_h)
 {
     if (!g_ready || !w || !w->town.layer[0]) return;
     if (!sgl_SetRenderSource || !sgl_DrawBitmapRect) return;
 
     const int W = w->width, H = w->height;
-    const uint32_t *grid = w->town.layer[0];
 
     /* Centre the viewport on the town centre (the .town trailer words). The
      * exact field→axis binding (field_a/field_b vs col/row) is still being
@@ -225,21 +247,14 @@ void worldrender_draw(const world_t *w, int screen_w, int screen_h)
      * (drawn up by their height) stay on-screen. */
     const int oy = 48;
 
-    for (int rr = 0; rr < vis_rows; rr++) {
-        int row = srow + rr;
-        if (row < 0 || row >= H) continue;
-        int sy  = oy + rr * HALF_H;
-        int par = row & 1;
-        for (int cc = 0; cc < vis_cols; cc++) {
-            int col = scol + cc;
-            if (col < 0 || col >= W) continue;
-            uint32_t cell = grid[(size_t)row * W + col];
-            uint8_t sub = town_cell_mid(cell);
-            if (sub == 0xff) continue;            /* empty cell */
-            uint16_t tile = town_cell_tile(cell);
-            if (tile == 0) continue;
-            int sx = cc * TILE_W + (par ? HALF_W : 0);
-            blit_cell(tile, sub, sx, sy);
-        }
-    }
+    /* Layer 0 = ground terrain (grass/water/road/cliff).  Layer 1 = the
+     * vegetation/object overlay (trees, bushes) drawn on top, in the same
+     * top-to-bottom walk so bottom-anchored sprites occlude in painter order.
+     * Buildings/ships/NPCs are NOT in the .town — they are simulation objects
+     * (a later milestone).  The exact engine pass-structure for layer 1 (a
+     * separate object renderer) is TBD; this row-order approximation is the
+     * first cut. */
+    draw_layer(w->town.layer[0], W, H, scol, srow, vis_cols, vis_rows, oy);
+    if (w->town.layer[1])
+        draw_layer(w->town.layer[1], W, H, scol, srow, vis_cols, vis_rows, oy);
 }

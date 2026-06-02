@@ -704,6 +704,32 @@ iso walk.
 > height `FUN_00552ae0`. SGL exports `sgl_LoadMemoryTexture`/`sgl_SetColorKey`/
 > `sgl_SetArchive`/`sgl_SetRenderSource`/`sgl_DrawBitmapRect` (`sgl-renderer.md`).
 
+### What's IN the `.town` — two layers, and NO buildings (RE 2026-06-02 pm26, Inc-2/3)
+
+Verified against `0.town`'s actual cell data what the two grid layers carry,
+which **corrects pm23's inference that `tall_count` marks "buildings/ships"**:
+
+- **Layer 0 = ground terrain.** Every non-empty cell's sprite class (the `.let`
+  `param`) is terrain: grass `param 40` (18 637 cells), water `14` (6 179),
+  cliffs `26`, roads `16/23`, a few others (`17/24/28`). **No building classes**
+  (the building params `0x2a/0x53/0x59` never appear). `tall_count`(cell+3) is 0
+  for ~26 151 of 27 152 cells; the ~1 000 nonzero are tall *terrain* (cliffs).
+- **Layer 1 = the static object/vegetation overlay.** Cells are either an object
+  sprite (`param 20` = trees/bushes `baum*`/`busch*` — 2 008 cells; `param 15`)
+  **or** a `{tile_id=0, tall=N}` tall-structure marker (4 234 cells). Rendering
+  layer 1 on top of layer 0 adds the trees, market goods (barrels/crates),
+  stalls, docks, fences and bollards — the static Lübeck scene.
+- **Houses/ships/NPCs are NOT in the `.town` at all** — no building sprite class
+  appears in either layer. They are **simulation objects** placed by the
+  scenario/game-world state and drawn by a separate object renderer (a later
+  milestone, M3+). So a faithful `.town` render = terrain + vegetation/scenery;
+  the residential buildings come with the sim.
+
+The port (`src/worldrender.c`) draws both layers in one top-to-bottom iso walk
+(layer 0 then layer 1), a row-order approximation of painter's order. The exact
+engine pass for layer 1 (a separate object renderer; `FUN_00590f30` itself only
+walks `c308[0]`) and the depth-sort climb are still to be RE'd/ported.
+
 ## Orchestration (static-verified callers)
 
 ```
