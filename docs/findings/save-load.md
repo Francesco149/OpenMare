@@ -88,9 +88,28 @@ Each cell is a verbatim 4-byte record (the decompiler splits the copy into
 `FUN_0058eb30` allocates a **third** `W*H*4` grid (`[ECX+0xc310]`, zeroed) as
 the runtime overlay, and stores `W → [ECX+0xc314]`, `H → [ECX+0xc318]`.
 
-Byte-count check for `0.town` (231 450 B): `(231450 − 10 − 16) / 8 = 28 928`
-cells = e.g. `128 × 226` — plausible iso-map dims. (Header 10 + two 4-byte
-layers + 16-byte trailer.)
+**Confirmed against a real `0.town` (2026-06-02).** Dumped from
+`p2arch0_eng.cpr` (offset `0x08fa0220`, 231 450 B → `tests/fixtures/town/0.town`,
+sha256 `ea4c496c…21fa`) and parsed:
+
+| field | value |
+|---|---|
+| `tag` (off 0) | `0x0100` (read by us for completeness; retail never reads it) |
+| `W` (off 2)   | **128** |
+| `H` (off 6)   | **226** (`W·H = 28 928` cells) |
+| trailer       | 16 B = `field_a=67, field_b=74, field_c=0, field_d=0` |
+
+`(231450 − 10 − 16) / 8 = 28 928 = 128 × 226` ✓ (header 10 + two 4-byte layers +
+16-byte trailer). Sample cells: `layer0[0] = 0x00000142` (tile id `0x142`);
+`layer1[3] = 0x01000000` (the only non-zero in the first row of the overlay
+layer — `flags = 1` under the inferred `{u16 tile, u8, u8 flags}` split).
+`field_a/_b` (67, 74) look like a map origin / centre.
+
+**Ported (2026-06-02):** `src/town.c` / `src/town.h` (`town_parse`) — the pure
+parse over an already-read buffer; host-tested against the real fixture +
+synthetic edge cases (`tests/test_town.c`, 33 checks). The file-I/O plumbing
+(CArcFile path build + read) and the grid-reuse / runtime third-layer
+bookkeeping (`FUN_0058eb30`, below) land with the world-load orchestrator port.
 
 ### `.spawn` / `.nodes` (record lists) — `FUN_0058eb30`
 
@@ -152,14 +171,21 @@ against `docs/decompiled/functions.csv`.
 
 ## Next ports / open
 
-- **Port the `.town` reader** (`FUN_0058e8c0`) — smallest self-contained slice
-  that yields the terrain grid (W, H, two tile layers) → feeds the scrollmap
-  render (M2 goal). The `.spawn`/`.nodes`/navmap readers are independent and can
-  follow.
-- The exact cell-field semantics (`{u16 tileId, u8, u8}`) and the `.town`
-  trailer fields (`field_a..d`) want a hex dump of a real `0.town` —
-  blocked on `tools/extract/cpr.py` choking on `p2arch*_eng.cpr` (truncation
-  error at the index tail); fix that, or dump the in-memory buffer via a Frida
-  read at `FUN_0058e8c0`'s post-`arc_Read` point.
+- ✅ **`.town` reader ported** (`FUN_0058e8c0` → `src/town.c`, 2026-06-02) —
+  the terrain grid (W, H, two tile layers, trailer) over an already-read buffer,
+  host-tested against the real fixture. *Note (correction):* the old "blocked on
+  `cpr.py` choking on `p2arch*_eng.cpr`" claim was **stale** — the extractor is
+  fine (`cpr.py verify` passes all 6485 entries, 0 bad / 0 overlap); `0.town`
+  dumped straight from offset `0x08fa0220`. The exact middle-byte cell semantics
+  (`{u16 tile, u8 ?, u8 flags}`) are still inferred, not proven.
+- **Next M2 chips (independent of the `.town` parse):**
+  - `.spawn`/`.nodes` record-list reader (`FUN_0058eb30`, the caller) — zone +
+    path-graph adjacency, plus the third runtime overlay grid + the grid-reuse
+    bookkeeping the parser slice deliberately omits.
+  - navmap `.dat` readers (`FUN_00444d30`) — `nav_matrix` / `matrix_int` /
+    `nav_vec`; `matrix_int` is the per-cell-read outlier (quirk #33).
+  - the CArcFile path-build + read plumbing that wraps `town_parse` into a real
+    file loader (`FUN_00402760`/`004027a0` over `src/arc.c`).
+  - **scrollmap render** consuming the decoded grid — the visible M2 payoff.
 - `FUN_004335b0` (load-save) vs `FUN_00498760` (new-game) divergence — where a
   *saved* game injects live entity/economy state on top of the scenario base.

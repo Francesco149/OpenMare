@@ -941,3 +941,25 @@ reads for a 350² world), which is why it dominates the read count in any trace.
 > 📍 `0x58e8c0` (.town whole-file read + in-RAM parse, idx>0xC0 trailer gate),
 > `0x444d30` (matrix_int.dat per-cell read). Faithful-reproduce targets for the
 > M2 port.
+
+## 34. The `.town` reader zeroes both grids, then overwrites every cell
+
+`FUN_0058e8c0` allocates the two `W·H·4` tile grids, `memset`s each to 0, and
+*then* runs a per-cell copy loop that writes **every** cell from the file
+buffer. The pre-zeroing is dead work — the copy is total, so no zeroed byte
+ever survives. (The zero would only matter if the copy were partial, which it
+never is: the loop bound is exactly `W·H`.) Likely a defensive habit carried
+over from the grid-*reuse* path: when `W`/`H` are unchanged between loads the
+engine keeps the old allocations (`bVar3 == false` skips the realloc) and only
+re-`memset`s — so the zero is load-bearing *there* but vacuous on a fresh
+allocation, and the code shares one path for both.
+
+The copy loop itself is also quietly verbatim despite *looking* structured: the
+decompiler renders it as `u16 tile; u8; u8` three-field writes, but the three
+writes together are just `dst[0..3] = src[0..3]` — a plain 4-byte cell copy.
+Our port (`src/town.c`) collapses both layers to one bulk `memcpy` each and
+skips the dead pre-zero; the result is byte-identical because every cell is
+overwritten anyway.
+
+> 📍 `0x58e8c0` cell-copy loop; our port `src/town.c` (`town_parse`). Companion
+> to quirk #33.

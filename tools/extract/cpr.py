@@ -307,16 +307,27 @@ def _safe_target(out_root: Path, rel: str) -> Path:
 
 
 def cmd_extract(args: argparse.Namespace) -> int:
-    """Extract every entry to `args.output` (default: alongside the CPR,
-    with `_extract` appended)."""
+    """Extract entries to `args.output`. With `--pattern`, only entries whose
+    path matches the glob are written (case-insensitive, '\\'→'/' normalised)
+    — handy for pulling a single member out of the 248 MB archive without
+    unpacking the whole thing, e.g. a test fixture:
+
+        cpr.py extract p2arch0_eng.cpr -o /tmp/x --pattern '*/0.town'
+    """
+    import fnmatch
+
     out_root: Path = args.output
     out_root.mkdir(parents=True, exist_ok=True)
+    pat = args.pattern.replace("\\", "/").lower() if args.pattern else None
 
     blob, holder = open_cpr(args.input)
     try:
         count = 0
         total = 0
         for _chunk_idx, _hdr, ent in iter_entries(blob):
+            if pat is not None and not fnmatch.fnmatch(
+                    ent.path.replace("\\", "/").lower(), pat):
+                continue
             dst = _safe_target(out_root, ent.path)
             dst.parent.mkdir(parents=True, exist_ok=True)
             with dst.open("wb") as f:
@@ -375,6 +386,9 @@ def build_argparser() -> argparse.ArgumentParser:
     p_extract.add_argument("input", type=Path)
     p_extract.add_argument("-o", "--output", type=Path, required=True)
     p_extract.add_argument("-v", "--verbose", action="store_true")
+    p_extract.add_argument("--pattern", default=None,
+        help="only extract entries whose path matches this glob "
+             "(case-insensitive, '\\'/'/' interchangeable)")
     p_extract.set_defaults(fn=cmd_extract)
 
     p_hex = sub.add_parser("hex-head", help="annotated hex dump of file head")

@@ -17,6 +17,8 @@ tests/golden/**/*.wav
 # `tools/scenario-test.py <name> --bless`.
 tests/scenarios/**/golden/
 tests/scenarios/**/golden-retail/
+# Extracted game-asset fixtures (regenerate: `make -C tests fixtures`).
+tests/fixtures/**/*.town
 
 # ─── Ghidra projects (large, contain analysis state derived from original) ─
 ghidra/projects/

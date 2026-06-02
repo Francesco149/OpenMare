@@ -43,15 +43,33 @@ OUT_VIEW    := build/run_view
 OBJS_MENUSCENE := build/menu_scene.o build/view.o build/test_menu_scene.o build/host_compat.o
 OUT_MENUSCENE  := build/run_menu_scene
 
-TEST_BINS := $(OUT_GLCFG) $(OUT_ANCHOR) $(OUT_VIEW) $(OUT_MENUSCENE)
-DEPS := $(OBJS_GLCFG:.o=.d) $(OBJS_ANCHOR:.o=.d) $(OBJS_VIEW:.o=.d) \
-        $(OBJS_MENUSCENE:.o=.d)
+# --- test: town (the .town iso terrain-grid parser, pure C) ---
+OBJS_TOWN   := build/town.o build/test_town.o
+OUT_TOWN    := build/run_town
 
-.PHONY: all run clean
+TEST_BINS := $(OUT_GLCFG) $(OUT_ANCHOR) $(OUT_VIEW) $(OUT_MENUSCENE) $(OUT_TOWN)
+DEPS := $(OBJS_GLCFG:.o=.d) $(OBJS_ANCHOR:.o=.d) $(OBJS_VIEW:.o=.d) \
+        $(OBJS_MENUSCENE:.o=.d) $(OBJS_TOWN:.o=.d)
+
+.PHONY: all run clean fixtures
 all: $(TEST_BINS)
 
 run: $(TEST_BINS)
 	@for t in $(TEST_BINS); do echo "== $$t =="; ./$$t || exit $$?; done
+
+# Regenerate the extracted-asset test fixtures from the user's GOG CPR.
+# These are game bytes (gitignored — see .gitignore); test_town.c skips its
+# real-fixture block when they're absent, so this is opt-in. Reproducible:
+# the .town comes straight out of p2arch0_eng.cpr by path.
+TOWN_FIXTURE := fixtures/town/0.town
+fixtures: $(TOWN_FIXTURE)
+$(TOWN_FIXTURE):
+	@mkdir -p $(dir $@) build/_fixtmp
+	python3 ../tools/extract/cpr.py extract ../vendor/original/p2arch0_eng.cpr \
+		-o build/_fixtmp --pattern '*/0.town'
+	cp build/_fixtmp/iso/towns/0.town $@
+	@rm -rf build/_fixtmp
+	@echo "wrote $@"
 
 # Force ASan to fail loudly on any leak (mirrors openrecet).  abort_on_error
 # turns leaks/UB into SIGABRT instead of "warning + exit 0" — CI-friendly.
@@ -77,6 +95,9 @@ $(OUT_VIEW): $(OBJS_VIEW)
 
 $(OUT_MENUSCENE): $(OBJS_MENUSCENE)
 	$(CC) $(LDFLAGS) -o $@ $(OBJS_MENUSCENE)
+
+$(OUT_TOWN): $(OBJS_TOWN)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_TOWN)
 
 build:
 	@mkdir -p $@

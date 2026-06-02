@@ -6,17 +6,17 @@
   "non_thunk_functions": 9182,
   "engine_proper_functions": 4164,
   "library_tail_functions": 5018,
-  "tested": 21,
+  "tested": 22,
   "ported": 20,
-  "unported": 9141,
+  "unported": 9140,
   "orphan_refs_not_in_function_table": 37,
-  "touched": 41,
+  "touched": 42,
   "pct_touched": 0.9,
-  "pct_tested": 0.4,
-  "engine_proper_touched": 37,
+  "pct_tested": 0.5,
+  "engine_proper_touched": 38,
   "bytes_total": 1767587,
-  "bytes_touched": 14820,
-  "pct_bytes_touched": 0.8
+  "bytes_touched": 15431,
+  "pct_bytes_touched": 0.9
  },
  "orphan_refs": [
   "0x402470",
@@ -27151,8 +27151,11 @@
    "name": "FUN_0058e8c0",
    "size": 611,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/town.c",
+    "src/town.h"
+   ]
   },
   {
    "va": "0x58eb30",

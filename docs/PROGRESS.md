@@ -7,6 +7,69 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-02 (pm14) — `.town` terrain-grid reader PORTED + format confirmed
+
+Took the top pm13 next-pick: port the `.town` reader (`FUN_0058e8c0`), the
+smallest self-contained M2 slice — it yields the iso terrain grid (W, H, two
+4-byte-per-cell tile layers + trailer) that feeds the eventual scrollmap render.
+Landed as a pure parser with a host test driven by a **real extracted
+`0.town`**, so the format is now confirmed end-to-end rather than inferred from
+the decompile. RE-port + test + docs; first M2 *port* (M2 was RE-only before).
+
+### Format confirmed against a real `0.town`
+
+pm13 flagged the cell/trailer semantics as "wants a hex dump, blocked on
+`cpr.py` choking on `p2arch*_eng.cpr`." **That block was stale** — `cpr.py
+verify` passes all 6485 entries (0 bad, 0 overlap) and `list` walks all 86
+chunks cleanly. Dumped `iso\towns\0.town` straight from its index offset
+(`0x08fa0220`, 231 450 B) → `tests/fixtures/town/0.town` (sha256 `ea4c496c…21fa`).
+Parsed: tag `0x0100`, **W=128, H=226** (28 928 cells), trailer
+`{field_a=67, field_b=74, field_c=0, field_d=0}`. Matches `FUN_0058e8c0`'s reads
+to the byte. Sample cells: `layer0[0]=0x142` (tile id), `layer1[3]=0x01000000`
+(`flags=1`).
+
+### Landed
+
+- `src/town.c` / `src/town.h` — `town_parse(buf, len, town_index, &town)`: the
+  pure parse (header → two verbatim 4-byte-cell layers → 4-i32 trailer →
+  `index>0xC0` field gate) over an already-read buffer. Faithful to
+  `FUN_0058e8c0`; the file-I/O plumbing (CArcFile path-build + read) and the
+  grid-reuse / runtime third-overlay-grid bookkeeping (`FUN_0058eb30`) are left
+  to the world-load orchestrator port. Both PE builds green; ledger now 42
+  touched / 22 tested (only `FUN_0058e8c0` claimed — the caller mention is by
+  bare VA so it doesn't false-attribute).
+- `tests/test_town.c` (+ `tests/Makefile`, `tests/fixtures/town/0.town`): real
+  fixture + synthetic edge cases (index>0xC0 gate incl. the 0xC0 boundary,
+  8-byte short trailer, malformed/too-short/zero-dim). 33 checks; full host
+  suite **312/312** under ASan/UBSan.
+- Docs: `findings/save-load.md` (confirmed-format table + port note + stale-
+  `cpr.py` correction), `engine-quirks.md` #34 (dead pre-zero + verbatim cell
+  copy), `ROADMAP.md` M2 card (`.town` → PORTED; next chips), this entry.
+
+### Engine quirk noted (#34)
+
+`FUN_0058e8c0` `memset`s both grids to 0 then overwrites *every* cell — the
+pre-zero is dead on a fresh allocation (load-bearing only on the grid-*reuse*
+path, which shares the code). And the decompiler's `u16 tile; u8; u8` cell
+writes are just `dst[0..3]=src[0..3]` — a verbatim 4-byte copy. Our port
+collapses each layer to one bulk `memcpy` and drops the dead zero; byte-identical
+because the copy is total.
+
+### Next session — likely picks
+
+1. **`.spawn`/`.nodes` reader** (`FUN_0058eb30`) — the direct caller; flat
+   variable-length record lists (`{id, count, {a,b}×count}`) into the town
+   path/zone arrays, **plus** the third runtime overlay grid + the W/H-change
+   grid-reuse logic the `.town` slice deliberately omits. Natural next chip:
+   it's the function that drives `town_parse`.
+2. **navmap `.dat` readers** (`FUN_00444d30`) — `nav_matrix`/`matrix_int`/
+   `nav_vec`; independent of the town grid. `matrix_int` is the per-cell-read
+   outlier (quirk #33).
+3. **Wrap `town_parse` into a real loader** — CArcFile path-build + whole-file
+   read (`FUN_00402760`/`004027a0` over `src/arc.c`) → first on-disk `.town`
+   read in the drop-in, toward the **scrollmap render** (the visible M2 payoff).
+4. *(deferred)* cursor RGBA lerp (Inc-5, SGL DLL) + lingering gold-fade curve.
+
 ## 2026-06-02 (pm13) — M2 binary save/scenario deserializer LOCATED + decoded
 
 Took on the top pm12 next-pick: M2's long-standing open item — *"the binary save

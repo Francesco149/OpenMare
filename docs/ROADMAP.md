@@ -151,6 +151,9 @@ real wins; everything else in the leaf list is a 1-caller helper.
   `CArcFile` over `Archiver.dll` (`FUN_004027{40,60,80,a0,860}`):
   - `iso\towns/N.town` (231 KB terrain grid: `u16 tag, i32 W, i32 H`, 2× W·H
     4-byte tile layers, origin trailer) ← `FUN_0058e8c0` ← `FUN_0058eb30`.
+    **PORTED 2026-06-02** (`src/town.c`/`town.h`, host-tested vs real `0.town`
+    128×226 — `tests/test_town.c`). Confirmed: tag `0x0100`, trailer
+    `{67, 74, 0, 0}`. See [`findings/save-load.md`](findings/save-load.md).
   - `iso\towns/N.spawn` / `N.nodes` (zone + path-graph record lists) ← `FUN_0058eb30`.
   - `NavData\{nav_matrix,matrix_int,nav_vec}.dat` (sea-nav grids) ← `FUN_00444d30`.
   - `iso/towns/stadtplatzNN.tow` ×24 ← `FUN_004f9b40`; `missions_addon/*.p2m`
@@ -162,11 +165,15 @@ real wins; everything else in the leaf list is a 1-caller helper.
 - **Globals:** `DAT_006de4a0` (packed game time — quirk #16), `DAT_006de4b0`
   (town count), `DAT_006de508` (towns array, stride `0x9f8`), `DAT_006dd7a4`
   (town detail, stride `0x180`).
-- **Next:** port the `.town` reader (`FUN_0058e8c0`) → scrollmap render; dump a
-  real `0.town` to pin cell-field semantics (blocked on `cpr.py` parsing
-  `p2arch*_eng.cpr`, or read the in-RAM buffer via Frida).
+- **Next:** the `.spawn`/`.nodes` record-list reader (`FUN_0058eb30`, which also
+  owns the third runtime overlay grid + grid-reuse the `.town` parser slice
+  omits); the navmap `.dat` readers (`FUN_00444d30`); wrap `town_parse` in the
+  CArcFile path-build+read plumbing (`src/arc.c`); then **scrollmap render** of
+  the decoded grid (the visible M2 payoff). The `cpr.py` "choke" that blocked
+  the fixture dump was stale — `verify` passes 6485/0; `0.town` dumped directly.
 - **Quirks:** #16 (packed clock), #17 (silent read fail), #32 (FUZZY backtrace
-  caveat), #33 (`.town` whole-file read + index-gated trailer).
+  caveat), #33 (`.town` whole-file read + index-gated trailer), #34 (dead
+  pre-zero + verbatim cell copy).
 
 ### M3 — Game-world simulation tick `[hard]`
 
