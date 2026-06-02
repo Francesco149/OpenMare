@@ -14,10 +14,10 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **4164** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 5018
 - non-thunk engine functions total: 9182 (of 9217 incl. thunks)
-- touched: **64** (1.4% of engine-proper) — tested 36, ported 28
-- code bytes touched: **1.3%** (23,123 / 1,767,587 B of engine-proper)
-- unported: **9118**
-- orphan refs in src/ not in this table: 39 (30 are SGL-DLL `0x05*`, 9 other)
+- touched: **66** (1.5% of engine-proper) — tested 36, ported 30
+- code bytes touched: **1.5%** (26,469 / 1,767,587 B of engine-proper)
+- unported: **9116**
+- orphan refs in src/ not in this table: 40 (30 are SGL-DLL `0x05*`, 10 other)
 
 ## tested (36) — ported + host unit suite
 
@@ -55,12 +55,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x58f1b0 | FUN_0058f1b0 | 421 | worldcam.c, worldcam.h |
 | 0x590ae0 | FUN_00590ae0 | 474 | worldcam.c, worldcam.h |
 | 0x590e20 | FUN_00590e20 | 264 | worldcam.h |
-| 0x590f30 | FUN_00590f30 | 1208 | main.c, worldcam.h |
+| 0x590f30 | FUN_00590f30 | 1208 | worldcam.h, worldrender.c, worldrender.h |
 | 0x63bd1a | FUN_0063bd1a | 164 | glcfg.c |
 | 0x64f49c | FUN_0064f49c | 116 | glcfg.c |
 | 0x6592c2 | FUN_006592c2 | 29 | view.c |
 
-## ported (28) — reimplemented, no host test yet
+## ported (30) — reimplemented, no host test yet
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -89,8 +89,10 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4be060 | FUN_004be060 | 72 | worldload.h |
 | 0x4c0a20 | FUN_004c0a20 | 245 | main.c |
 | 0x4c1230 | FUN_004c1230 | 846 | main.c |
-| 0x54f330 | FUN_0054f330 | 440 | main.c |
-| 0x552900 | FUN_00552900 | 104 | main.c |
+| 0x54f330 | FUN_0054f330 | 440 | worldrender.c |
+| 0x551000 | FUN_00551000 | 660 | worldrender.c, worldrender.h |
+| 0x552900 | FUN_00552900 | 104 | worldrender.c |
+| 0x589360 | FUN_00589360 | 2686 | worldrender.c, worldrender.h |
 | 0x64be10 | FUN_0064be10 | 24 | main.c |
 
 ## SGL-DLL refs (30) — RE'd in `ddraw_Dll.dll`, not in this table

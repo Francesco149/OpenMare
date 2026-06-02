@@ -1,0 +1,245 @@
+/*
+ * worldrender.c — live scrollmap terrain renderer (M2). See worldrender.h.
+ *
+ * Port of the engine's tile load + iso-walk render, driving the SGL DLL via
+ * the public exports (the same recipe the game's sprite classes use; see
+ * docs/findings/save-load.md "Tile load + blit — the SGL recipe"):
+ *
+ *   LOAD  (FUN_00589360 → FUN_00551000):  read iso/let/files.lst, parse each
+ *         .let { magic 0x5200, tile_id@2, colorkey@8, w@0x14, h@0x18,
+ *         subA@0x1c, subB@0x20, then sub-parse, (subA+subB-1) rect records
+ *         {u32 x,y,w,h}, then {u32 len, char[len] aimPath} }.  Texture via
+ *         sgl_SetColorKey + sgl_SetArchive + sgl_LoadMemoryTexture(aim, 7).
+ *   BLIT  (FUN_00590f30 + FUN_00552900):  iso walk; per cell
+ *         sgl_SetRenderSource(tex) + sgl_DrawBitmapRect(rec.x, rec.y, dst_x,
+ *         dst_y - rec.h, rec.w, rec.h)   (bottom-anchored).
+ */
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "worldrender.h"
+#include "town.h"
+#include "arc.h"
+#include "sgl.h"
+
+/* iso geometry — scripts/iso.ini [LIGHTNINGVIEW0] TileSize=34 21,
+ * DownVector=17 11.  The .let sub-rects are 34×21, so these are the real
+ * per-tile pixel dims; retail just shows more of them at higher res. */
+#define TILE_W 34
+#define HALF_W 17
+#define HALF_H 11
+
+/* sgl_* extern slots are untyped `sgl_fn`; cast at the call site. The typed
+ * fn-pointer typedefs live in sgl.h (sgl_SetArchive_fn etc.). */
+typedef unsigned int (*setcolorkey_fn)(unsigned int);
+
+typedef struct { uint16_t x, y, w, h; } trec_t;
+
+typedef struct {
+    char    *aim;       /* first .aim path (malloc'd) — NULL if none parsed   */
+    uint32_t colorkey;  /* .let@8 (magenta key, 0xffff00ff for terrain)       */
+    int      n_sub;     /* sub-image record count                             */
+    trec_t  *sub;       /* [n_sub] {src_x, src_y, src_w, src_h}               */
+    void    *tex;       /* SGL texture handle — lazily loaded on first blit   */
+    int      tried;     /* 1 once a load was attempted (don't retry failures) */
+} tile_sprite_t;
+
+#define MAX_TILES 1024   /* tile_ids run 1..923 (0.town max 904)              */
+
+static tile_sprite_t  g_tiles[MAX_TILES];
+static int            g_max_tile;     /* highest tile_id with a descriptor    */
+static int            g_container;    /* archiver.dll container for texture IO */
+static int            g_ready;        /* 1 after a successful worldrender_init */
+
+static uint32_t rd32(const uint8_t *p)
+{
+    return (uint32_t)p[0] | (uint32_t)p[1] << 8 |
+           (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+/* Parse one .let descriptor (the terrain sprite-class layout, FUN_00551000).
+ * Fills *t (records + aim path + colorkey) and *out_tile (the baked tile_id).
+ * Returns 1 on a usable parse, 0 on a malformed/short file. */
+static int parse_let(const uint8_t *d, int len, tile_sprite_t *t,
+                     uint16_t *out_tile)
+{
+    if (len < 0x24 || d[0] != 0x00 || d[1] != 0x52)   /* magic 0x5200 */
+        return 0;
+    *out_tile    = (uint16_t)(d[2] | d[3] << 8);
+    t->colorkey  = rd32(d + 8);
+    int subA = d[0x1c], subB = d[0x20];
+    int n = subA + subB - 1;
+    if (n < 1) n = 1;                                  /* defensive            */
+
+    const uint8_t *p = d + 0x24, *end = d + len;
+
+    /* sub-parse (FUN_005512a0): N = u32; skip N u32s after it. */
+    if (p + 4 > end) return 0;
+    uint32_t N = rd32(p); p += 4;
+    if (N) {
+        if (p + (size_t)N * 4 > end) return 0;
+        p += (size_t)N * 4;
+    }
+
+    /* (subA+subB-1) sub-image records, each 4×u32 → {x,y,w,h} (stored u16). */
+    if (p + (size_t)n * 16 > end) return 0;
+    t->n_sub = n;
+    t->sub   = (trec_t *)calloc((size_t)n, sizeof(trec_t));
+    if (!t->sub) { t->n_sub = 0; return 0; }
+    for (int i = 0; i < n; i++) {
+        t->sub[i].x = (uint16_t)rd32(p);
+        t->sub[i].y = (uint16_t)rd32(p + 4);
+        t->sub[i].w = (uint16_t)rd32(p + 8);
+        t->sub[i].h = (uint16_t)rd32(p + 12);
+        p += 16;
+    }
+
+    /* {u32 len, char[len] aimPath} — len includes the NUL. */
+    if (p + 4 <= end) {
+        uint32_t plen = rd32(p); p += 4;
+        if (plen > 0 && plen < 512 && p + plen <= end) {
+            t->aim = (char *)malloc(plen + 1);
+            if (t->aim) { memcpy(t->aim, p, plen); t->aim[plen] = '\0'; }
+        }
+    }
+    return 1;
+}
+
+int worldrender_init(int container, worldrender_log_fn log)
+{
+    if (g_ready) return g_max_tile;
+    g_container = container;
+
+    void *man = NULL; int manlen = 0;
+    if (!arc_read_member(container, "iso/let/files.lst", &man, &manlen) ||
+        !man || manlen <= 0) {
+        if (log) log("worldrender_init: iso/let/files.lst not found");
+        return 0;
+    }
+
+    int parsed = 0, failed = 0;
+    const char *names = (const char *)man;
+    int off = 0;
+    char path[300];
+    while (off < manlen) {
+        const char *nm = names + off;
+        int nlen = (int)strnlen(nm, (size_t)(manlen - off));
+        off += nlen + 1;
+        if (nlen == 0) continue;
+
+        snprintf(path, sizeof path, "iso/let/%s", nm);
+        void *blob = NULL; int blen = 0;
+        if (!arc_read_member(container, path, &blob, &blen) || !blob) {
+            failed++;
+            continue;
+        }
+        tile_sprite_t tmp; memset(&tmp, 0, sizeof tmp);
+        uint16_t tid = 0;
+        if (parse_let((const uint8_t *)blob, blen, &tmp, &tid) &&
+            tid < MAX_TILES) {
+            g_tiles[tid] = tmp;          /* struct owns aim+sub (copied out)   */
+            if (tid > g_max_tile) g_max_tile = tid;
+            parsed++;
+        } else {
+            free(tmp.aim); free(tmp.sub);
+            failed++;
+        }
+        free(blob);
+    }
+    free(man);
+
+    g_ready = (parsed > 0);
+    if (log)
+        log("worldrender_init: %d tiles parsed (%d failed), max tile_id=%d",
+            parsed, failed, g_max_tile);
+    return parsed;
+}
+
+void worldrender_shutdown(void)
+{
+    for (int i = 0; i <= g_max_tile; i++) {
+        free(g_tiles[i].aim);
+        free(g_tiles[i].sub);
+    }
+    memset(g_tiles, 0, sizeof g_tiles);
+    g_max_tile = 0; g_ready = 0; g_container = 0;
+}
+
+/* Lazily load a tile's texture via the engine's recipe (FUN_0054f330). */
+static void ensure_tex(tile_sprite_t *t)
+{
+    if (t->tried) return;
+    t->tried = 1;
+    if (!t->aim || !sgl_LoadMemoryTexture) return;
+
+    ((setcolorkey_fn)sgl_SetColorKey)(t->colorkey);
+    int prior = 0;
+    if (sgl_SetArchive)
+        prior = ((sgl_SetArchive_fn)sgl_SetArchive)(g_container);
+    int flags = (t->colorkey ? 4 : 0) + 3;   /* FUN_0054f330: 7 with key */
+    t->tex = ((sgl_LoadMemoryTexture_fn)sgl_LoadMemoryTexture)(t->aim, flags);
+    if (sgl_SetArchive)
+        ((sgl_SetArchive_fn)sgl_SetArchive)(prior);
+}
+
+/* Blit one cell's sub-image, bottom-anchored at (dst_x, dst_y). */
+static void blit_cell(uint16_t tile, uint8_t sub, int dst_x, int dst_y)
+{
+    if (tile == 0 || tile > g_max_tile) return;
+    tile_sprite_t *t = &g_tiles[tile];
+    if (!t->aim || t->n_sub == 0) return;
+    ensure_tex(t);
+    if (!t->tex) return;
+
+    int s = sub;
+    if (s >= t->n_sub) s = t->n_sub - 1;     /* clamp (FUN_00552900 guards) */
+    const trec_t *r = &t->sub[s];
+
+    ((sgl_SetRenderSource_fn)sgl_SetRenderSource)((int)(intptr_t)t->tex);
+    ((sgl_DrawBitmapRect_fn)sgl_DrawBitmapRect)(
+        r->x, r->y, dst_x, dst_y - r->h, r->w, r->h);
+}
+
+void worldrender_draw(const world_t *w, int screen_w, int screen_h)
+{
+    if (!g_ready || !w || !w->town.layer[0]) return;
+    if (!sgl_SetRenderSource || !sgl_DrawBitmapRect) return;
+
+    const int W = w->width, H = w->height;
+    const uint32_t *grid = w->town.layer[0];
+
+    /* Centre the viewport on the town centre (the .town trailer words). The
+     * exact field→axis binding (field_a/field_b vs col/row) is still being
+     * pinned; centring is approximate for this first full render. */
+    int ccol = w->town.field_a;
+    int crow = w->town.field_b;
+
+    int vis_cols = screen_w / TILE_W + 3;
+    int vis_rows = screen_h / HALF_H + 8;
+    int scol = ccol - vis_cols / 2;
+    int srow = crow - vis_rows / 2;
+
+    /* A small vertical inset so the first row's bottom-anchored sprites
+     * (drawn up by their height) stay on-screen. */
+    const int oy = 48;
+
+    for (int rr = 0; rr < vis_rows; rr++) {
+        int row = srow + rr;
+        if (row < 0 || row >= H) continue;
+        int sy  = oy + rr * HALF_H;
+        int par = row & 1;
+        for (int cc = 0; cc < vis_cols; cc++) {
+            int col = scol + cc;
+            if (col < 0 || col >= W) continue;
+            uint32_t cell = grid[(size_t)row * W + col];
+            uint8_t sub = town_cell_mid(cell);
+            if (sub == 0xff) continue;            /* empty cell */
+            uint16_t tile = town_cell_tile(cell);
+            if (tile == 0) continue;
+            int sx = cc * TILE_W + (par ? HALF_W : 0);
+            blit_cell(tile, sub, sx, sy);
+        }
+    }
+}

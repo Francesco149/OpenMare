@@ -48,6 +48,7 @@
 #include "call_trace.h"
 #include "anchor_trace.h"
 #include "worldload.h"
+#include "worldrender.h"
 
 /* Class name is generated at runtime in register_window_class() to
  * mirror MFC's AfxRegisterWndClass output ("Afx:<hInst>:<style>:<cursor>
@@ -672,6 +673,7 @@ static int sgl_load_archives(void)
  * SGL bring-up never succeeded. */
 static void sgl_shutdown(void)
 {
+    if (g_render_town) worldrender_shutdown();   /* free the tile table */
     if (g_world_loaded) {     /* --load-town: release the held town world */
         world_free(&g_world);
         g_world_loaded = 0;
@@ -1003,63 +1005,19 @@ static void apply_mouse_path(void)
     if (best >= 0) { g_mouse_x = g_mpath[best].x; g_mouse_y = g_mpath[best].y; }
 }
 
-/* --render-town dev spike (M2 Inc-1) — validate the RE'd tile load+blit
- * recipe (docs/findings/save-load.md "Tile load + blit — the SGL recipe")
- * end to end before the full iso walk (Inc-2).  Loads three distinctive
- * 0.town tiles via the engine's own load path (sgl_SetColorKey +
- * sgl_SetArchive + sgl_LoadMemoryTexture) and blits them in a small
- * staggered-iso patch (screen_x = col*34 + (row&1)*17, screen_y = row*11,
- * the FUN_00590f30 projection).  A magenta colour-key (0xFF00FF, the
- * .let@8 value) makes the iso-diamond corners transparent. */
-static void *load_tile_tex(const char *aim_path)
-{
-    if (!sgl_LoadMemoryTexture) return NULL;
-    /* sgl_SetColorKey(0xFF00FF) — magenta key, exactly what the engine's
-     * FUN_0054f330 passes (flags 7 = colour-key + 3). */
-    ((unsigned int (*)(unsigned int))sgl_SetColorKey)(0xFF00FF);
-    /* Re-select the texture archive around the load, like the engine
-     * (FUN_0054f330: sgl_SetArchive(DAT_006dccc8) → load → restore). */
-    int prior = 0;
-    if (sgl_SetArchive)
-        prior = ((sgl_SetArchive_fn)sgl_SetArchive)(g_sgl_archive);
-    void *tex = ((sgl_LoadMemoryTexture_fn)sgl_LoadMemoryTexture)(aim_path, 7);
-    if (sgl_SetArchive)
-        ((sgl_SetArchive_fn)sgl_SetArchive)(prior);
-    return tex;
-}
-
+/* --render-town (M2 Inc-2) — draw the loaded g_world's terrain via the
+ * ported tile load + iso walk (src/worldrender.c).  The tile table is built
+ * once from iso/let/ on the first render frame (lazy so it runs after the
+ * archive + SGL are up).  See docs/findings/save-load.md. */
 static void render_town_dev(void)
 {
-    static int   loaded;
-    static void *tex_water, *tex_grass, *tex_house;
-    if (!loaded) {
-        loaded = 1;
-        tex_water = load_tile_tex("images\\module_stadtkarte/wasser_neu.aim");
-        tex_grass = load_tile_tex(
-            "images\\module_stadtkarte/10_03_rasen_grass_klein _5bis12.aim");
-        tex_house = load_tile_tex(
-            "images\\module_stadtkarte/8bitkomplett_getreidehof.aim");
-        log_line("render-town spike: water=%p grass=%p house=%p",
-                 tex_water, tex_grass, tex_house);
+    static int inited;
+    if (!inited) {
+        inited = 1;
+        worldrender_init(g_sgl_archive, log_line);
     }
-    if (!sgl_SetRenderSource || !sgl_DrawBitmapRect) return;
-
-    const int TW = 34, HW = 17, HH = 11;       /* iso geometry (iso.ini) */
-    const int ox = 60, oy = 80;                /* patch origin on screen  */
-    for (int row = 0; row < 12; row++) {
-        for (int col = 0; col < 14; col++) {
-            /* checkerboard water/grass; one house in the middle */
-            void *tex = ((row + col) & 1) ? tex_grass : tex_water;
-            if (row == 5 && col == 6 && tex_house) tex = tex_house;
-            if (!tex) continue;
-            int dx = ox + col * TW + (row & 1) * HW;
-            int dy = oy + row * HH;
-            ((sgl_SetRenderSource_fn)sgl_SetRenderSource)((int)tex);
-            /* bottom-anchored like FUN_00552900 (dst_y - src_h); for the
-             * spike we draw the whole tile (src 0,0,TW,TH). */
-            ((sgl_DrawBitmapRect_fn)sgl_DrawBitmapRect)(0, 0, dx, dy, TW, 21);
-        }
-    }
+    if (g_world_loaded)
+        worldrender_draw(&g_world, DEFAULT_WIDTH, DEFAULT_HEIGHT);
 }
 
 static void main_loop_body(void)
@@ -1614,7 +1572,10 @@ static void parse_cmdline(LPSTR lpCmdLine)
     p = strstr(lpCmdLine, "--load-town ");
     if (p) g_load_town = (int)strtol(p + 12, NULL, 10);
 
-    if (strstr(lpCmdLine, "--render-town")) g_render_town = 1;
+    if (strstr(lpCmdLine, "--render-town")) {
+        g_render_town = 1;
+        if (g_load_town < 0) g_load_town = 0;   /* render implies loading town 0 */
+    }
 
     p = strstr(lpCmdLine, "--grab-frame ");
     if (p) g_grab_frame = (unsigned)strtoul(p + 13, NULL, 10);

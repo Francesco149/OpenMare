@@ -8,14 +8,14 @@ own engine callees ported, so it can land today with zero new dependencies. Sort
 OpenMare's src/ is still a thin drop-in shell, so this set is small today and grows as ports land. For the *forward* port path (WinMain → title → menu → campaign) that isn't yet reachable from
 ported code, see `ROADMAP.md`.
 
-- frontier functions: **85**
-- of those, zero-dependency **leaves: 38** (recommended order below)
+- frontier functions: **108**
+- of those, zero-dependency **leaves: 48** (recommended order below)
 
 ## Leaf shortlist — portable today (top 40 by ported-caller count)
 
 | VA | size | ported callers | band |
 |----|-----:|---------------:|------|
-| 0x402750 | 7 | 4 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
+| 0x402750 | 7 | 5 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
 | 0x4b7850 | 8 | 2 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x4bae80 | 53 | 2 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x4c1b90 | 7 | 1 | window/input init + vec/matrix math + sim economy + mem/list utils |
@@ -25,12 +25,16 @@ ported code, see `ROADMAP.md`.
 | 0x464400 | 13 | 1 | CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool |
 | 0x4bb7a0 | 14 | 1 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x4b70c0 | 16 | 1 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
+| 0x585f90 | 17 | 1 | NPC AI + hex pathfinding + map tile render + melee |
 | 0x402de0 | 19 | 1 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
 | 0x4bb9d0 | 22 | 1 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x535740 | 23 | 1 | settlement data + caravan logistics + diplomacy + building + naval ops |
 | 0x5303c0 | 24 | 1 | settlement data + caravan logistics + diplomacy + building + naval ops |
 | 0x402940 | 25 | 1 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
 | 0x4643a0 | 32 | 1 | CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool |
+| 0x4aee50 | 35 | 1 | screen dispatcher + world view + archive load + SGL thunks |
+| 0x586030 | 44 | 1 | NPC AI + hex pathfinding + map tile render + melee |
+| 0x568c40 | 50 | 1 | NPC AI + hex pathfinding + map tile render + melee |
 | 0x58cf70 | 56 | 1 | NPC AI + hex pathfinding + map tile render + melee |
 | 0x4429d0 | 58 | 1 | menu/UI framework + AIL audio + NPC sim + pathfinding |
 | 0x4c1b20 | 58 | 1 | window/input init + vec/matrix math + sim economy + mem/list utils |
@@ -39,20 +43,18 @@ ported code, see `ROADMAP.md`.
 | 0x460680 | 103 | 1 | CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool |
 | 0x593b70 | 114 | 1 | NPC AI + hex pathfinding + map tile render + melee |
 | 0x4b3d50 | 115 | 1 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
+| 0x4aebc0 | 128 | 1 | screen dispatcher + world view + archive load + SGL thunks |
 | 0x4c78b0 | 129 | 1 | window/input init + vec/matrix math + sim economy + mem/list utils |
 | 0x595c10 | 129 | 1 | NPC AI + hex pathfinding + map tile render + melee |
 | 0x5311d0 | 133 | 1 | settlement data + caravan logistics + diplomacy + building + naval ops |
+| 0x4aec40 | 134 | 1 | screen dispatcher + world view + archive load + SGL thunks |
 | 0x58b5f0 | 144 | 1 | NPC AI + hex pathfinding + map tile render + melee |
 | 0x58b3f0 | 145 | 1 | NPC AI + hex pathfinding + map tile render + melee |
 | 0x59b410 | 151 | 1 | NPC AI + hex pathfinding + map tile render + melee |
+| 0x54f290 | 152 | 1 | settlement data + caravan logistics + diplomacy + building + naval ops |
+| 0x586d90 | 161 | 1 | NPC AI + hex pathfinding + map tile render + melee |
 | 0x4bbe40 | 164 | 1 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x4349a0 | 184 | 1 | game-screen setup + frame logic + save/load + title->menu dispatch |
-| 0x4b2b00 | 204 | 1 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
-| 0x464730 | 205 | 1 | CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool |
-| 0x4b1650 | 208 | 1 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
-| 0x4f99b0 | 389 | 1 | contract bytecode VM + town economy + char mgmt + world tick + ships |
-| 0x41caa0 | 580 | 1 | city/cargo/route/Kontor UI + dialog/string formatting |
-| 0x62f5a0 | 1514 | 1 | game-mechanics engine + town screens + sea battle + commodities |
 
 ## Full frontier by address band
 
@@ -60,7 +62,7 @@ ported code, see `ROADMAP.md`.
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
-| 0x402750 | 7 | 4 | 0 | ✓ |
+| 0x402750 | 7 | 5 | 0 | ✓ |
 | 0x402960 | 12 | 1 | 0 | ✓ |
 | 0x402de0 | 19 | 1 | 0 | ✓ |
 | 0x402940 | 25 | 1 | 0 | ✓ |
@@ -104,12 +106,13 @@ ported code, see `ROADMAP.md`.
 | 0x444ba0 | 42 | 1 | 1 |  |
 | 0x4429d0 | 58 | 1 | 0 | ✓ |
 
-### CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool (6)
+### CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool (7)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
 | 0x464400 | 13 | 1 | 0 | ✓ |
 | 0x4643a0 | 32 | 1 | 0 | ✓ |
+| 0x4624a0 | 44 | 1 | 1 |  |
 | 0x4649f0 | 99 | 1 | 1 |  |
 | 0x460680 | 103 | 1 | 0 | ✓ |
 | 0x464730 | 205 | 1 | 0 | ✓ |
@@ -123,13 +126,20 @@ ported code, see `ROADMAP.md`.
 | 0x497ee0 | 369 | 1 | 5 |  |
 | 0x49c0d0 | 462 | 1 | 2 |  |
 
-### screen dispatcher + world view + archive load + SGL thunks (1)
+### screen dispatcher + world view + archive load + SGL thunks (8)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
+| 0x4aee50 | 35 | 1 | 0 | ✓ |
+| 0x4a63c0 | 59 | 1 | 1 |  |
+| 0x4aeea0 | 59 | 1 | 1 |  |
+| 0x4a61b0 | 87 | 1 | 2 |  |
+| 0x4aebc0 | 128 | 1 | 0 | ✓ |
+| 0x4aec40 | 134 | 1 | 0 | ✓ |
+| 0x4aecd0 | 372 | 1 | 0 | ✓ |
 | 0x4ac700 | 518 | 1 | 3 |  |
 
-### main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader (15)
+### main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader (16)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -139,6 +149,7 @@ ported code, see `ROADMAP.md`.
 | 0x4bb7a0 | 14 | 1 | 0 | ✓ |
 | 0x4b70c0 | 16 | 1 | 0 | ✓ |
 | 0x4bb9d0 | 22 | 1 | 0 | ✓ |
+| 0x4b4e30 | 54 | 1 | 1 |  |
 | 0x4be0b0 | 93 | 1 | 1 |  |
 | 0x4b3d50 | 115 | 1 | 0 | ✓ |
 | 0x4bbe40 | 164 | 1 | 0 | ✓ |
@@ -167,24 +178,36 @@ ported code, see `ROADMAP.md`.
 | 0x503ac0 | 61 | 1 | 1 |  |
 | 0x4f99b0 | 389 | 1 | 0 | ✓ |
 
-### settlement data + caravan logistics + diplomacy + building + naval ops (8)
+### settlement data + caravan logistics + diplomacy + building + naval ops (15)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
 | 0x535740 | 23 | 1 | 0 | ✓ |
 | 0x5303c0 | 24 | 1 | 0 | ✓ |
+| 0x5512d0 | 34 | 1 | 1 |  |
+| 0x551300 | 34 | 1 | 1 |  |
+| 0x558d00 | 34 | 1 | 1 |  |
 | 0x54aa70 | 97 | 1 | 1 |  |
 | 0x5311d0 | 133 | 1 | 0 | ✓ |
+| 0x54f290 | 152 | 1 | 0 | ✓ |
 | 0x547f10 | 180 | 1 | 4 |  |
+| 0x5513f0 | 497 | 1 | 5 |  |
 | 0x54b230 | 715 | 1 | 4 |  |
 | 0x521580 | 892 | 1 | 6 |  |
+| 0x557d10 | 1953 | 1 | 36 |  |
+| 0x54f7e0 | 2480 | 1 | 53 |  |
 | 0x546870 | 2589 | 1 | 27 |  |
 
-### NPC AI + hex pathfinding + map tile render + melee (19)
+### NPC AI + hex pathfinding + map tile render + melee (26)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
+| 0x586e40 | 11 | 1 | 1 |  |
+| 0x585f90 | 17 | 1 | 0 | ✓ |
+| 0x586030 | 44 | 1 | 0 | ✓ |
+| 0x568c40 | 50 | 1 | 0 | ✓ |
 | 0x58cf70 | 56 | 1 | 0 | ✓ |
+| 0x586e50 | 85 | 1 | 1 |  |
 | 0x59dbe0 | 87 | 1 | 0 | ✓ |
 | 0x568ab0 | 101 | 1 | 0 | ✓ |
 | 0x593b70 | 114 | 1 | 0 | ✓ |
@@ -194,8 +217,10 @@ ported code, see `ROADMAP.md`.
 | 0x58b5f0 | 144 | 1 | 0 | ✓ |
 | 0x58b3f0 | 145 | 1 | 0 | ✓ |
 | 0x59b410 | 151 | 1 | 0 | ✓ |
+| 0x586d90 | 161 | 1 | 0 | ✓ |
 | 0x58a920 | 270 | 1 | 3 |  |
 | 0x58b090 | 286 | 1 | 1 |  |
+| 0x59da40 | 402 | 1 | 0 | ✓ |
 | 0x58b1b0 | 565 | 1 | 4 |  |
 | 0x598280 | 607 | 1 | 4 |  |
 | 0x59ceb0 | 631 | 1 | 1 |  |
