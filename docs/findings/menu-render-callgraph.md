@@ -120,3 +120,151 @@ it is a milestone, not a one-function chip. The cheaper alternative is to
 keep the inline approximation and tune its gold timing + add a cursor shadow
 to *look* 1:1 without the object model. That trade-off is a design call
 (see PROGRESS / the drop-in-defaults memory).
+
+---
+
+# CView object model — Inc-0 RE foundation (vtables + class layout)
+
+> **2026-06-02 (pm4).** Completes Inc-0 of `docs/plans/cview-object-model.md`
+> (the gate for Inc-2/Inc-3). Byte-level verified against
+> `vendor/original/Patrician3.exe` with r2 (`pxw` over the two vtables,
+> `pdf`/`pdr` on the slot targets that Ghidra's export dropped). The headline
+> result is a **correction**: the dispatched slots that the earlier writeup
+> (above) and the M1-hover commit called the *gold draw* are in fact an
+> MFC-style **dirty-rect invalidation + dirty-driven repaint** — there is no
+> per-frame "gold ramp" method to port. See "Corrected gold mechanism" below.
+
+## The two vtables (both fully enumerated)
+
+| class | vtable VA | role | ctor / dtor |
+|---|---|---|---|
+| **view base** | `0x0066ccf8` | the `+0x8` view-list nodes (menu/title view + children) | (per-screen; title view is static `.data` @ `0x006cc434`) |
+| **C2DAnimation** | `0x006702f0` | the 2 cursor/scene objects embedded at scene `+0x20`/`+0xf8` | `FUN_004acdd0` / `FUN_004ace40`, array-built by `FUN_00639e9c(begin,stride=0xd8,count=2,…)` |
+
+Both derive from a common base: the slots below `~+0xe0` are **identical
+pointers** in both vtables (base impls); the render/anim slots are overridden
+per type. The view base vtable runs to `≥0x53` slots; the C2DAnimation vtable
+ends at `~0x46` (followed by float data at `0x670408`).
+
+## Dispatched-slot table (byte offset → target VA → role)
+
+Captured from `FUN_004b8a40` (per-frame poll), `FUN_004b57c0` (view walk),
+`FUN_004b96c0` (per-node blit). `S?` = shared base / `O` = overridden.
+
+| byte | slot | view `0x66ccf8` | C2DAnim `0x6702f0` | S/O | role (verified) |
+|---|---|---|---|---|---|
+| `+0x40` | 0x10 | `0x00402470` | `0x004add50` | O | fill a `{w,h,…}` dims struct (out-param) |
+| `+0x44` | 0x11 | `0x004bdac0` | `0x004bdac0` | S | width accessor (→ `+0x40`) |
+| `+0x48` | 0x12 | `0x004bdae0` | `0x004bdae0` | S | height accessor (→ `+0x40`) |
+| `+0x60` | 0x18 | `0x00402530` | `0x00402530` | S | set clip/region (out-param rect) |
+| `+0x98` | 0x26 | `0x004b57b0` | `0x004ad530` | O | "Update" / per-frame state tick |
+| `+0x9c` | 0x27 | `0x0042f280` | `0x004ad540` | O | **full animated draw** (steps anim channels by virtual clock `DAT_006dccf0`) |
+| `+0xa0` | 0x28 | `0x004b8660`→`0x004b1980` | `0x004adc70` | O | **dirty-driven self-blit** (`IsRectEmpty(this+0x4c)` gate) |
+| `+0xc8` | 0x32 | `0x004b2200` | `0x004b2200` | S | should-render predicate = `return *(u8*)(this+0x48)` |
+| `+0xd4` | 0x35 | `0x004b1b10` | `0x004b1b10` | S | **invalidate whole self** → calls `+0xd8{0,0,w,h}` |
+| `+0xd8` | 0x36 | `0x004b1ad0` | `0x004b1ad0` | S | **InvalidateRect**: copy rect→`this+0x4c`, tail-chain to parent `this+0x5c`'s `+0xd8` |
+| `+0xdc` | 0x37 | `0x004b1ba0` | `0x004b1ba0` | S | post-draw → `+0xe0(0)` |
+| `+0xe0` | 0x38 | `0x004b1b50` | `0x004b1b50` | S | set/clear dirty RECT (`this+0x49` flag + `this+0x4c` rect; `SetRectEmpty` on 0) |
+| `+0xf4` | 0x3d | `0x004b6e80` | `0x00621750` | O | pre-render; iterates `this[+0xc0]` count over `this[+0x94]` array |
+| `+0xf8` | 0x3e | `0x004b7020` | `0x004b2410` | O | post-render; same iteration shape |
+| `+0x12c` | 0x4b | `0x0042f4f0` | — | view | resize (bit-twiddles static byte `0x6dcbdb`) |
+| `+0x130` | 0x4c | `0x004b5a50` | — | view | **Render — `ret 4` NO-OP STUB** on the title view |
+| `+0x134` | 0x4d | `0x004b5a60` | — | view | last-pass → trampolines to `+0x138` |
+| `+0x138` | 0x4e | `0x004b5a90` | — | view | last-pass body |
+
+## View object data layout (offsets within a `0x66ccf8` instance)
+
+Recovered from the slot impls (`0x4b1980`, `0x42f280`, `0x4b1b50`, `0x4b1ad0`):
+
+| offset | meaning |
+|---|---|
+| `+0x10` | once-per-frame "drawn" latch (compared to `DAT_00670f6c`=1; matches the `do{}while(i<1)` guard in the loops) |
+| `+0x14` / `+0x18` | view origin x / y (added to the parent-relative pos) |
+| `+0x2c` / `+0x30` | view extent w / h (child-rel) |
+| `+0x48` (u8) | **visible / should-render** flag (returned by `+0xc8`) |
+| `+0x49` (u8) | **dirty** flag (set by `+0xe0`) |
+| `+0x4c` (RECT) | **invalid rect** `{left,top,right,bottom}` @ `+0x4c/+0x50/+0x54/+0x58` |
+| `+0x5c` | **parent view ptr** (invalidation propagates up this chain) |
+| `+0x19c` | embedded sub-view / cursor object (its `+0x9c` is called recursively) |
+| `+0x278` | a child/anim table `{…, count@+0x14, data@+0xc, stride 0x10}` |
+| `+0x28c` | anim frame index (clamped `<8`; indexes `0x6970d8/0x6970dc` tables) |
+| `+0x294` | anim channel list, stepped against virtual clock `DAT_006dccf0` |
+
+## Child-node layout (the `FUN_004b57c0` recursive walk)
+
+A view's children live in a flat array on the **parent view** struct:
+
+| parent offset | int-index in `FUN_004b57c0` | meaning |
+|---|---|---|
+| `+0x94` | `in_ECX[0x25]` | child-node array base |
+| `+0xc0` | `in_ECX[0x30]` | child count |
+| `+0xd4` | `in_ECX[0x35]` | **selected child index** (data member) |
+
+Each node is `0x10` bytes = `{view*, dx, dy, dz}`. The walk:
+`+0x60` set clip → for each child: `+0xc8` should-render? → **if
+`idx == parent+0xd4` (selected) call `child->+0xd4`** → recurse `FUN_004b96c0`
+(which does `child->+0xa0` blit). The two `0xd4`s are unrelated: parent **data
+field** `+0xd4` (selected index) vs **vtable slot** `+0xd4` (invalidate).
+
+## Corrected gold mechanism (supersedes "vtable+0xd4 = gold draw")
+
+The model is **MFC dirty-rect repaint**, not an explicit highlight method:
+
+1. Hover changes the parent's **selected index** (`view+0xd4` data field), set
+   by the WndProc `OnMouseMove`/hit-test path (writer not yet located — Inc-3).
+2. `FUN_004b57c0` calls the newly-selected child's **`vtable+0xd4`**
+   (`0x4b1b10`) → `vtable+0xd8` (`0x4b1ad0`): copies `{0,0,w,h}` into the
+   child's invalid-RECT (`+0x4c`) and **tail-chains up the parent pointer**
+   (`+0x5c`) accumulating the dirty region — pure CPU rect bookkeeping.
+3. Next frame, the child's **`vtable+0xa0`** (`0x4b1980`) sees a non-empty
+   invalid-RECT (`IsRectEmpty(this+0x4c)` is false) and **re-blits** the node.
+
+So the **1-frame gold snap** = "selection invalidates the item; it repaints on
+the next frame." There is **no per-frame alpha-ramp method** in the vtable —
+the earlier claim that "the exact per-frame decrement lives in the menu node's
+`vtable+0xd4` handler" (M1 commit `138f78c`) is **retracted**: `+0xd4` only
+invalidates. The actual gold *pixels* + any fade are produced when the dirty
+node re-blits, and (per the M1 finding) that blit replays through an **internal
+`ddraw_Dll.dll` buffered path** — which is exactly why the SGL export probes
+saw only init/teardown: the CPU side here just marks rects dirty. See
+engine-quirk #27.
+
+## Construction (Inc-0c) — where the model is built
+
+- **Cursor/scene array + the singleton's render bring-up**: `CWinApp::InitInstance`
+  (`FUN_00463240`) → `FUN_004b8940`. The two C2DAnimation cursor objects are
+  **embedded inline** in the scene singleton at `+0x20` and `+0xf8` (each
+  `0x36*4 = 0xd8` B); `FUN_004b8940` populates the pointer table `+0x1e8[2]` →
+  `{this+0x20, this+0xf8}`, zeroes the hotspots `+0x1f0[2][3]`, sets `+0x214=0`
+  (active idx) and `+0x228=1` (extra-layer flag), calling each object's
+  `vtable+0x08` (init/load) and `vtable+0xd4` (invalidate) once. CScreenList
+  subobject @ `+0x18` (vtable `0x00670ca4`, ctor `FUN_004b8740`) — see
+  `winmain-and-bootstrap.md`.
+- **The `+0x8` menu view-list + selected-index logic**: NOT built at title-init
+  — on the title screen the `+0x8` view is the inert static `.data` object
+  `0x006cc434` whose Render slot is a no-op (`winmain-and-bootstrap.md`). The
+  interactive menu nodes (the 8 items + their selected-index/hit-test) are
+  stood up by the **title→menu scene state `FUN_0043d030`** (4029 B; the
+  ROADMAP "title event loop"; manipulates `+0x214` and the `+0x8` list; 7
+  `PATRIZ` strings). Tiny scene-transition helpers: `FUN_0043ed40` (99 B, sets
+  `+0x214` then enters `FUN_004b70c0`). **`FUN_0043d030` is the Inc-3 RE
+  target** — it owns the menu node class, its child array, and the
+  selected-index writer.
+
+## What this means for the increments
+
+- **Inc-1 (cursor)** stays retired (cursor blow-out is the 16-bpp secondary,
+  quirk #22 — not the object model).
+- **Inc-2 (view-list dispatch)** is now fully specified: port the `+0x8` walk
+  (`FUN_004b8a40` view loop), `FUN_004b57c0` (clip → per-child should-render →
+  selected-`+0xd4` → recurse `FUN_004b96c0`), and the dirty-rect base methods
+  (`+0xd4`/`+0xd8`/`+0xe0`/`+0xa0` = `0x4b1b10`/`0x4b1ad0`/`0x4b1b50`/`0x4b1980`).
+  The base view is a small, self-contained class (origin/extent/visible/dirty/
+  RECT/parent + the 4 dirty-rect methods).
+- **Inc-3 (menu node + gold)** must come from `FUN_0043d030`: the menu node's
+  own `+0x9c`/`+0xa0` render and where its gold color/alpha lives. Open
+  question carried forward: whether the fade is a CPU-side per-item alpha
+  (stepped by `DAT_006dccf0`, like the `0x42f280` anim-channel loop) or is
+  entirely inside the `ddraw_Dll.dll` buffered blit (quirk #27). Resolving it
+  needs either the Inc-3 port or a ddraw-DLL trace — not more `Patrician3.exe`
+  static RE.

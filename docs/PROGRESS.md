@@ -7,6 +7,83 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-02 (pm4) — CView object model Inc-0 (RE foundation): both vtables enumerated; "+0xd4 gold" retracted as dirty-rect invalidation
+
+Completed **Inc-0 of `docs/plans/cview-object-model.md`** — the gate that
+unblocks the faithful main-menu hover (the M1 gold animation shipped as a
+flagged approximation; this is the RE it was waiting on). Pure read-only
+decompile + r2 byte-level work against `vendor/original/Patrician3.exe`; no
+new code. Full writeup: **`findings/menu-render-callgraph.md` §"CView object
+model — Inc-0 RE foundation"**; correction logged as **engine-quirk #27**.
+
+### Both vtables fully enumerated (byte-verified)
+
+- **View base `0x0066ccf8`** (the `+0x8` view-list nodes) and **C2DAnimation
+  `0x006702f0`** (the 2 cursor objects, embedded inline at scene `+0x20`/`+0xf8`,
+  ctor `FUN_004acdd0`). Dumped both with r2 `pxw`; mapped every dispatched
+  byte-offset to its target VA and decoded the role. Slots below `~+0xe0` are
+  **identical pointers in both** (shared base class); render/anim slots are
+  overridden per type. Several targets Ghidra's export dropped (`0x4b1ad0`,
+  `0x4b8660`, `0x42f280`) — recovered via r2 `pdf`/`pdr`.
+- Recovered the **view object data layout** (`+0x14/+0x18` origin, `+0x2c/+0x30`
+  extent, `+0x48` visible byte, `+0x49` dirty byte, `+0x4c` invalid RECT, `+0x5c`
+  parent ptr, `+0x294` anim channels stepped by virtual clock `DAT_006dccf0`)
+  and the **child-node layout** in `FUN_004b57c0` (`+0x94` array, `+0xc0` count,
+  `+0xd4` **selected index** data field, `0x10`-byte nodes `{view*,dx,dy,dz}`).
+
+### The headline correction (quirk #27)
+
+The slot earlier writeups (and the M1 commit `138f78c`) called "the gold draw"
+— `vtable+0xd4`, dispatched on the selected child in `FUN_004b57c0` — is
+**not a rasterizer**. `+0xd4` (`0x4b1b10`) builds rect `{0,0,w,h}` and calls
+`+0xd8` (`0x4b1ad0`), which copies it into the view's **invalid RECT**
+(`this+0x4c`) and **tail-chains up the parent pointer** (`this+0x5c`): an MFC
+`InvalidateRect`-style propagation, pure CPU rect bookkeeping. The repaint is
+`+0xa0` (`0x4b1980`), `IsRectEmpty`-gated on the dirty rect. So **the 1-frame
+gold snap = "selection invalidates the item → it repaints next frame," and
+there is no per-frame alpha-ramp method to port** — retracting the M1 claim
+that "the exact per-frame decrement lives in the `vtable+0xd4` handler." This
+also explains why the M1 SGL-export probes only saw init/teardown: the
+`Patrician3.exe` side just marks rects dirty; the gold pixels replay through
+the internal `ddraw_Dll.dll` buffered path (quirk #22/#25 territory).
+
+> ⚠️ Disambiguation trap baked into the decompile: parent **data field** `+0xd4`
+> (selected child index, `in_ECX[0x35]`) vs **vtable slot** `+0xd4` (the
+> invalidate method) — same number, unrelated.
+
+### Construction located (Inc-0c)
+
+Cursor/scene array: `CWinApp::InitInstance` (`FUN_00463240`) → `FUN_004b8940`
+(populates `+0x1e8[2]`, sets `+0x214=0`, `+0x228=1`). The **interactive menu
+view-list is NOT built at title-init** — on the title screen the `+0x8` view is
+the inert static `.data` object `0x6cc434` whose Render slot is a no-op
+(`winmain-and-bootstrap.md`). The 8 menu items + their selected-index/hit-test
+are stood up by the title→menu scene state **`FUN_0043d030`** (4029 B) — now
+the explicit **Inc-3 RE target**.
+
+### Increment plan re-pointed
+
+- Inc-1 (cursor) stays retired (blow-out = 16-bpp secondary, quirk #22).
+- **Inc-2** (view-list dispatch) is now fully specified: port `FUN_004b57c0` +
+  the 4 dirty-rect base methods (`0x4b1b10/0x4b1ad0/0x4b1b50/0x4b1980`) + the
+  small base view class. No DLL dependency.
+- **Inc-3** (menu node + gold) must come from `FUN_0043d030`. Open question
+  carried forward: is the un-hover fade a CPU-side per-item alpha (stepped by
+  `DAT_006dccf0`) or entirely inside the ddraw buffered blit? If the latter,
+  the faithful fade needs a ddraw-DLL trace, not more exe static RE.
+
+### Next session — likely picks
+
+1. **Inc-2 — port the base view + dirty-rect walk** (`FUN_004b57c0` +
+   `0x4b1b10/0x4b1ad0/0x4b1b50/0x4b1980`). Self-contained, no DLL dep; verify
+   via the Phase-1 call-trace diff (the ported VAs move retail-only → overlap).
+2. **Inc-3 RE — drill `FUN_0043d030`** for the menu node class + the
+   selected-index writer (the `OnMouseMove`/`& 0x80` hit-test path, quirk #26),
+   then decide the gold-fade source (CPU alpha vs ddraw buffer) — possibly with
+   a ddraw_Dll.dll draw trace.
+3. **M2 save loader** (other open thread) — locate the binary save deserializer
+   (Frida trace of the load path; card in ROADMAP.md).
+
 ## 2026-06-02 (pm3) — TAS P4: port↔retail convergence — the port self-captures at anchors; `title` is now a parity bed + window-hide fix
 
 Landed the **port-side anchor mirror** (the consistently-listed "next pick") and

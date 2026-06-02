@@ -56,8 +56,9 @@ Central per-frame object = the scene/state singleton (`in_ECX` of
 View object vtable slots seen per frame (in `FUN_004b8a40` + `FUN_004b57c0`):
 `+0x60` (set clip/region), `+0x98`(arg 0xffffffff), `+0x9c`(cursor draw at
 pos), `+0xa0`(cursor blit at &pos), `+0xc8`/200(should-render? → char),
-`+0xd4`(**highlight/selected draw = gold**), `+0xdc`, `+0xf4`, `+0xf8`,
-`+0x130`, `+0x134`.
+`+0xd4`(**invalidate self → `+0xd8` dirty-rect, NOT a gold draw — quirk #27**),
+`+0xdc`, `+0xf4`, `+0xf8`, `+0x130`, `+0x134`. Full slot→VA table in
+`findings/menu-render-callgraph.md` §"CView object model — Inc-0 RE foundation".
 
 Per-view render `FUN_004b57c0` (244 B) is a **recursive scene-graph walk**:
 child array `in_ECX[0x25]`, count `[0x30]`, 0x10 stride; selected index
@@ -67,14 +68,21 @@ grid/table panel with cell-border line draws) — port per-type as reached.
 
 ## Increment plan (each independently verifiable)
 
-**Inc 0 — RE foundation (this is the gate; partly done).**
-Finish characterizing: (a) the cursor-object class — constructor, vtable,
-the shadow layer; (b) the view base class vtable (the ~11 slots above); (c)
-where the scene singleton + its view list/cursor array are constructed
-(callers of `FUN_004b70c0` at all.c ~35098/35526/35917/36657 set `+0x214`
-then enter the loop — the scene/state region `FUN_0043cxxx`). Output: extend
-`findings/menu-render-callgraph.md` with the class layouts + vtables. Use
-`mem_watch.py` (parity Phase 2) if a writer is dispatch-hidden.
+**Inc 0 — RE foundation (this is the gate). ✅ DONE 2026-06-02 (pm4).**
+Done: (a) cursor-object class = `C2DAnimation` (vtable `0x006702f0`, ctor
+`FUN_004acdd0`), embedded inline at scene `+0x20`/`+0xf8`; (b) **view base
+vtable `0x0066ccf8` fully enumerated** (byte-verified slot→VA table) + the
+view object data layout; (c) construction = `CWinApp::InitInstance`
+(`FUN_00463240`) → `FUN_004b8940` builds the cursor array; the interactive
+`+0x8` menu view-list is stood up by the title→menu state **`FUN_0043d030`**
+(NOT at title-init — the title `+0x8` view is the inert static `0x6cc434`).
+Full writeup: `findings/menu-render-callgraph.md` §"CView object model —
+Inc-0 RE foundation". **Key correction (quirk #27):** the dispatched
+`vtable+0xd4` on the selected node is **dirty-rect invalidation**
+(`0x4b1b10`→`0x4b1ad0`, MFC `InvalidateRect`-up-the-parent), not a gold
+rasterizer — there is no per-frame alpha-ramp method to port; the gold pixels
+emerge from the dirty node's `+0xa0` re-blit through the internal
+`ddraw_Dll.dll` path.
 
 **Inc 1 — cursor object + shadow (self-contained, fixes gap #3).**
 Port the cursor-object array (`+0x1e8`) + the per-frame erase-old/draw-new
@@ -88,9 +96,16 @@ Reconstruct the scene singleton's view list (`+0x8`) + the per-frame walk
 view base class + vtable. Menu becomes one view in the list.
 
 **Inc 3 — menu view + selected-index gold (fixes gaps #1, #2).**
-Port the menu's view node so `vtable+0xd4` does the gold draw keyed on the
-selected index (`[0x35]`), with retail's 1-frame snap + un-hover fade as the
-node's own state machine. Retire menu.c's inline gold ramp.
+Port the menu's view node from **`FUN_0043d030`** (owns the node class, the
+child array, and the selected-index writer). Mechanism (corrected by Inc-0 /
+quirk #27): a selected-index change drives `vtable+0xd4` = **invalidate** the
+item's rect; the dirty node re-blits via `vtable+0xa0` on the next frame (=
+the 1-frame snap). The gold *color* + un-hover *fade* are NOT a `+0xd4` state
+machine — they emerge from the node's own re-blit render state. Open: confirm
+whether the fade is a CPU-side per-item alpha (stepped by `DAT_006dccf0`, cf.
+the `0x42f280` anim-channel loop) or lives in the `ddraw_Dll.dll` buffered
+blit; if the latter, the faithful fade needs a ddraw-DLL trace, not more
+`Patrician3.exe` RE. Retire menu.c's inline gold ramp once resolved.
 
 **Inc 4 — generalize.**
 Port additional view types (grid/table `FUN_004ad680`, etc.) as later

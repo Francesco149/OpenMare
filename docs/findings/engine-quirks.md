@@ -672,3 +672,39 @@ must set `wParam |= 0x80`**, or the hover is inert.
 > 📍 retail handler `OnMouseMove` `FUN_004c0d30` → `FUN_004b93e0` (menu hover
 > dispatch; the `& 0x80` gate not yet pinned to an instruction);
 > `docs/findings/main-menu.md` §"Hover animation model".
+
+## 27. The menu "highlight draw" vtable slot is dirty-rect invalidation, not a gold rasterizer
+
+The CView/menu object model (vtable `0x0066ccf8`) dispatches a per-frame
+**`vtable+0xd4`** on the *selected* child node (in `FUN_004b57c0`, gated on
+`child_index == parent+0xd4` data field). Earlier writeups
+(`menu-render-callgraph.md` first half; M1 commit `138f78c`) called this "the
+gold/highlight draw" and posited the per-frame fade decrement lived inside it.
+
+Reading the actual targets (Ghidra dropped them; recovered via r2 `pdf`):
+
+- `+0xd4` (`0x004b1b10`, 56 B) just builds rect `{0,0,width,height}` (width/
+  height via `vtable+0x44`/`+0x48`) and calls `+0xd8`.
+- `+0xd8` (`0x004b1ad0`, 57 B) copies that rect into the view's **invalid
+  RECT** at `this+0x4c` and **tail-chains to the parent** (`this+0x5c`)'s
+  `+0xd8` — i.e. an MFC `CWnd::InvalidateRect`-style propagation up the view
+  tree. Pure CPU rect bookkeeping; touches no pixels and no SGL/ddraw call.
+- The repaint happens later in `+0xa0` (`0x004b1980`), which `IsRectEmpty`-
+  gates on `this+0x4c` and only re-blits when the rect is dirty.
+
+So the **1-frame gold snap** = "selection invalidates the item → it repaints
+next frame," and **there is no alpha-ramp method to port**. The retraction
+matters because the faithful-hover plan (`cview-object-model.md` Inc-3) was
+aimed at a non-existent `+0xd4` state machine. The actual gold color + any
+fade are emergent from the dirty node's re-blit, which (per quirk #22/#25 and
+the M1 finding) replays through the **internal `ddraw_Dll.dll` buffered draw
+path** — which is exactly why SGL export probes only ever saw init/teardown
+for the gold: the `Patrician3.exe` side here just marks rects dirty.
+
+**Disambiguation trap:** parent **data field** `+0xd4` (selected child index,
+`in_ECX[0x35]`) and **vtable slot** `+0xd4` (the invalidate method) are the
+same number but unrelated — easy to conflate when reading `FUN_004b57c0`.
+
+> 📍 2026-06-02 (pm4), byte-verified against `vendor/original/Patrician3.exe`.
+> Full slot/layout tables: `menu-render-callgraph.md` §"CView object model —
+> Inc-0 RE foundation".
