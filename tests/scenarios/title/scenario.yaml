@@ -1,0 +1,18 @@
+# title / main-menu — the screen the port already renders (findings/main-menu.md),
+# so this is the scenario that becomes a port↔retail PARITY test the moment the
+# port grows its own anchorTick (TAS plan P4). For now it captures the retail
+# ground truth: no input trace (the engine idles into the title), grabbing the
+# MAIN_MENU anchor on entry (~f1) and 120 frames later (the settled, animated
+# main menu). The 2-cursor-sprite delta is the known title-parity diff
+# (TAS plan §"Validated end-to-end": BG bit-identical, cursor blown out).
+description: "title / main-menu — retail ground truth (port-parity bed once anchorTick lands)"
+max_frames: 180
+duration_ceiling_ms: 20000
+force_windowed: true
+# One capture: the main menu is byte-identical for at least its first 120 frames
+# (verified — MAIN_MENU and MAIN_MENU+120 had the same md5), so a +k companion
+# was pure redundancy in the gallery. Add an offset capture only if a later
+# state actually animates.
+captures:
+  anchors: [MAIN_MENU]
+targets: [retail]

@@ -71,6 +71,32 @@ AGENT_JS   = ROOT / "tools" / "frida" / "openmare-agent.js"
 RETAIL_EXE = ROOT / "vendor" / "original" / "Patrician3.exe"
 ASSET_CWD  = ROOT / "vendor" / "original"
 
+# Screen-state anchors the agent's anchorTick can emit / capture at. Shared by
+# the CLI (--capture-at-anchor) and run_capture()'s scenario-harness callers.
+ANCHOR_NAMES = {"MAIN_MENU", "SUBSCREEN", "INGAME"}
+
+
+def parse_anchor_spec(spec: "str | dict") -> dict:
+    """Normalize one capture-at-anchor spec → {"name", "offset"}.
+
+    Accepts either a CLI string (``"INGAME"`` / ``"INGAME+5"``) or an
+    already-parsed ``{"name", "offset"}`` dict (scenario.yaml hands us the
+    latter). Raises ValueError on an unknown anchor or a bad/negative offset so
+    callers can surface a clean message."""
+    if isinstance(spec, dict):
+        name = str(spec["name"]).strip().upper()
+        offset = int(spec.get("offset", 0))
+    else:
+        name, sep, off_s = str(spec).partition("+")
+        name = name.strip().upper()
+        offset = int(off_s) if sep else 0
+    if name not in ANCHOR_NAMES:
+        raise ValueError(f"unknown anchor {name!r} (want one of "
+                         f"{sorted(ANCHOR_NAMES)})")
+    if offset < 0:
+        raise ValueError("offset must be ≥ 0 (anchors fire forward in time)")
+    return {"name": name, "offset": offset}
+
 # cutestation.soy:27042 is the standing frida-server (always up on the Windows
 # host); use it by default. The WSL2 Hyper-V firewall blocks the 127.0.0.1
 # loopback to the host, so a literal localhost default times out — reach the
@@ -395,6 +421,11 @@ class CaptureConfig:
     ddraw_trace_until_frame: int = 30
     sgl_init_trace:   bool = False
     force_resolution: tuple[int, int] | None = None
+    # Fixed CRT-rand seed: pin the engine's srand(timeGetTime()) to this value
+    # so the in-game scene (harbor ships / fog / water) replays identically
+    # run-to-run. None = leave the engine non-deterministic. The determinism
+    # lever for bit-exact captures past the menu (anchor INGAME).
+    rng_seed:         int | None = None
     # Release the GOG wrapper's host-cursor confinement (ddraw.dll/MFC call
     # ClipCursor(&windowRect) which traps the OS cursor against the hidden
     # window's edge until a desktop switch). Default ON; the harness never
@@ -1042,6 +1073,8 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
         if cfg.force_resolution is not None:
             init_cfg["force_resolution"] = [int(cfg.force_resolution[0]),
                                             int(cfg.force_resolution[1])]
+        if cfg.rng_seed is not None:
+            init_cfg["rng_seed"] = int(cfg.rng_seed) & 0xffffffff
         if cfg.window_rect is not None:
             init_cfg["window_rect"] = [int(v) for v in cfg.window_rect]
         script.exports_sync.init(init_cfg)
@@ -1061,10 +1094,17 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             # deadline ends the run instead, so there's no hang.
             expected_triggers = len(cfg.capture_frames) + len(cfg.capture_at_anchor)
             if (expected_triggers
-                    and len(screenshot_triggers) >= expected_triggers
-                    and last_engine_frame >= cfg.max_frames):
+                    and len(screenshot_triggers) >= expected_triggers):
+                # Every requested capture has fired its grab. The BMP is written
+                # synchronously inside fn_end_of_frame before the trigger event
+                # is sent, so all captures are on disk now — exit immediately.
+                # (The old `last_engine_frame >= max_frames` clause made anchor
+                # captures that fire mid-run, e.g. INGAME@339 with max_frames
+                # 360, stall until the post-trace engine idled up to 360 — which
+                # in determinism mode could take the full duration deadline.)
                 f_log.write(
-                    f"[done] all {len(screenshot_triggers)} triggers fired\n")
+                    f"[done] all {len(screenshot_triggers)} triggers fired "
+                    f"(last engine frame {last_engine_frame})\n")
                 break
             time.sleep(0.05)
 
@@ -1138,9 +1178,17 @@ def run_capture(scenario: "Any", run_dir: Path, *,
                 force_resolution: tuple[int, int] | None = None,
                 release_cursor_clip: bool = True,
                 window_rect: tuple[int, int, int, int] | None = None,
+                keep_window_style: bool = False,
+                anchor_trace: bool = False,
+                capture_at_anchor: "list[str] | list[dict] | None" = None,
+                rng_seed: int | None = None,
                 watches: list[dict] | None = None) -> dict:
     cfg = CaptureConfig(
         capture_frames=list(getattr(scenario, "capture_frames", []) or []),
+        capture_at_anchor=[parse_anchor_spec(s) for s in (capture_at_anchor or [])],
+        anchor_trace=anchor_trace,
+        keep_window_style=keep_window_style,
+        rng_seed=rng_seed,
         watches=list(watches or []),
         max_frames=int(getattr(scenario, "max_frames", 600)),
         duration_ms=int(getattr(scenario, "duration_ceiling_ms", 30_000)),
@@ -1311,6 +1359,12 @@ def main(argv: list[str] | None = None) -> int:
                          "--mem-dump 0x006d0000:65536@180")
     ap.add_argument("--force-resolution", default=None, metavar="WxH",
                     help="(stub) pin back-buffer size")
+    ap.add_argument("--rng-seed", type=lambda s: int(s, 0), default=None,
+                    metavar="N",
+                    help="pin the engine's CRT srand() to a fixed seed so the "
+                         "in-game scene (harbor ships / fog / water) replays "
+                         "deterministically. Without it the engine seeds from "
+                         "timeGetTime() and in-game captures drift run-to-run.")
     ap.add_argument("--call-trace", action="store_true",
                     help="parity-diff call tracer: Interceptor.attach onEnter "
                          "on every Ghidra VA in the VA list (--call-trace-vas-"
@@ -1433,22 +1487,12 @@ def main(argv: list[str] | None = None) -> int:
             ap.error(f"--mem-dump wants ADDR:LEN@FRAME, got {spec!r}")
 
     # --capture-at-anchor NAME[+k] → [{name, offset}]
-    _ANCHOR_NAMES = {"MAIN_MENU", "SUBSCREEN", "INGAME"}
     capture_at_anchor: list[dict] = []
     for spec in args.capture_at_anchor:
-        name, sep, off_s = spec.partition("+")
-        name = name.strip().upper()
-        if name not in _ANCHOR_NAMES:
-            ap.error(f"--capture-at-anchor {spec!r}: unknown anchor {name!r} "
-                     f"(want one of {sorted(_ANCHOR_NAMES)})")
         try:
-            offset = int(off_s) if sep else 0
-        except ValueError:
-            ap.error(f"--capture-at-anchor {spec!r}: bad offset {off_s!r}")
-        if offset < 0:
-            ap.error(f"--capture-at-anchor {spec!r}: offset must be ≥ 0 "
-                     f"(anchors fire forward in time)")
-        capture_at_anchor.append({"name": name, "offset": offset})
+            capture_at_anchor.append(parse_anchor_spec(spec))
+        except ValueError as e:
+            ap.error(f"--capture-at-anchor {spec!r}: {e}")
 
     call_trace_vas: list[int] = []
     call_trace_frames: list[int] = []
@@ -1497,6 +1541,7 @@ def main(argv: list[str] | None = None) -> int:
         ddraw_trace_until_frame=args.ddraw_trace_until_frame,
         sgl_init_trace=args.sgl_init_trace,
         force_resolution=fr_tuple,
+        rng_seed=args.rng_seed,
         release_cursor_clip=args.release_cursor_clip,
         window_rect=wr_tuple,
     )

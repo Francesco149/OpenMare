@@ -1,0 +1,37 @@
+# new-game flow — the project's headline parity goal (TAS plan §"Goal in flight"):
+# title → Single Player → New Game confirm → first in-game frame.
+#
+# Retail ground truth, driven by the user-recorded traces/new_game.jsonl, which
+# replays deterministically to INGAME@339 (3/3) after the 2026-06-02 IME-window
+# fix (PROGRESS; findings/input-trace.md §IME-window-clobber). The captures are
+# anchor-RELATIVE so they survive the run-to-run absolute-frame jitter:
+#   - SUBSCREEN  : the new-game setup page (entered ~f216)
+#   - INGAME     : the first in-game frame the engine reports (entered ~f339)
+#   - INGAME+5   : 5 frames in — the settled starting-city view (harbor + HUD)
+#
+# Port target is intentionally absent: the standalone port reaches only the
+# title/main-menu, so new-game is retail-only until the port grows anchorTick
+# (TAS plan P4 / PROGRESS next-picks). Add `port` to targets then.
+description: "new-game: title → Single Player → confirm → first in-game frame"
+trace: new_game.jsonl
+max_frames: 360
+duration_ceiling_ms: 30000
+force_windowed: true
+# Pin the engine RNG + clock so as much of the scene as possible replays
+# deterministically. This pins three confirmed entropy sources (see
+# findings/determinism.md): the CRT srand seed (the engine's sole RNG, 346
+# call sites), the turbo virtual-clock origin, and var_total_ms (0x006dccf8) —
+# a load-variance time-accumulator that was contaminated by a boot-time real
+# clock read. 0xC0FFEE is an arbitrary fixed seed.
+#
+# With those pinned, SUBSCREEN (the static setup page) is bit-exact. The two
+# in-game captures still carry a ~58k-px per-launch drift in the LANDSCAPE
+# TREES — a 4th source (heap-layout-dependent, not rand/clock/var_total_ms).
+# So they stay `reference:` (visual ground truth, montaged, not bit-gated)
+# until the tree-sway phase is pinned — likely trivial once the scene is ported
+# and the phase derivation lives in our own code (PROGRESS / findings).
+rng_seed: 0xC0FFEE
+captures:
+  anchors: [SUBSCREEN, INGAME, "INGAME+5"]
+  reference: [INGAME, "INGAME+5"]
+targets: [retail]

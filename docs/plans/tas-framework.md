@@ -108,10 +108,26 @@ beyond is retail-only ground truth until ported.
   the blind absolute capture mislabelling whatever frame it lands on. Next:
   the port `anchorTick` mirror once the port reaches these states (then the
   same flag drives port grabs).
-- **P3 — scenario harness + auto comparison gallery** (mirror
-  `scenario-test.py` + `regen-comparisons`); auto-push to the feed.
+- **P3 — scenario harness + auto comparison gallery.** ✅ DONE (2026-06-02).
+  `tools/scenario-test.py` mirrors openrecet's, adapted to OpenMare's stage:
+  `scenario.yaml` (trace + `captures.{anchors,frames}` + `reference:` +
+  `rng_seed:`), retail runner via `run_capture` (anchor plumbing added), bless →
+  `golden-retail/` keyed by capture **label** (robust to absolute-frame jitter,
+  the win over openrecet's cap-index), bit-exact same-target diff, feed
+  auto-push (per-scenario montage + a golden-vs-run click-to-reveal `comparison`
+  for the reference captures). Seeded scenarios: `title` (MAIN_MENU, bit-exact)
+  and `new-game` (SUBSCREEN bit-exact + INGAME/INGAME+5 reference). Also landed:
+  `run_capture(capture_at_anchor=, anchor_trace=, rng_seed=)`; the early-exit
+  relaxation (anchor captures no longer stall to `max_frames`).
+- **P3.5 — in-game determinism.** Pinned 3 of 4 entropy sources so menu/setup is
+  bit-exact: CRT `rand` seed, the turbo virtual-clock origin, and `var_total_ms`
+  (a boot-contaminated time accumulator). The 4th (landscape trees, heap-
+  flavoured) is OPEN — in-game captures stay `reference:` until the scene is
+  ported. Full writeup: `docs/findings/determinism.md` (+ quirk #24).
 - **P4 — full new-game→in-game trace** (user-recorded, distilled) → first
   in-game frame as retail ground truth + the canonical parity test bed.
+  The `new_game.jsonl` trace + the `new-game` scenario already deliver this for
+  retail; converges to port↔retail once the port grows `anchorTick`.
 - **P5 — canonical-state forcing + autonomous trace synthesis** (the long
   game; see openrecet doc).
 

@@ -7,6 +7,95 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-02 (pm2) — TAS P3: scenario regression harness + in-game determinism (rand/clock/`var_total_ms` pinned; trees still open)
+
+Landed the **scenario harness** (TAS plan P3, the "now unblocked" next-pick) and
+then went deep on **in-game determinism** at the user's request. Three entropy
+sources pinned (menu/setup is bit-exact); the in-game landscape trees remain a
+4th, deferred until the scene is ported.
+
+### Scenario harness — `tools/scenario-test.py` (P3)
+
+Mirrors openrecet's `scenario-test.py`, adapted to OpenMare's earlier stage
+(retail ground truth; the port reaches only title/main-menu). `scenario.yaml`
+schema: `trace`, `captures.{anchors,frames}`, `reference:` (visual-only, not
+gated), `rng_seed:`, `targets:`. Per scenario: drive retail via
+`frida_capture.run_capture` with the trace + `--capture-at-anchor` specs,
+bless → `golden-retail/` keyed by capture **label** (`anchor_INGAME`, …) — which
+is robust to the run-to-run absolute-frame jitter that openrecet's cap-index
+works around, the structural win of anchor-relative capture — and bit-exact
+same-target diff. Feed auto-push: a per-scenario montage of the ground-truth
+states **plus** a golden-vs-run click-to-reveal `comparison` for the reference
+captures (so non-tree discrepancies stay spottable while the tree drift is
+ignored). Seeded scenarios: `title` (MAIN_MENU, bit-exact 2/2) and `new-game`
+(SUBSCREEN bit-exact + INGAME/INGAME+5 reference). Validated live (3 passed,
+0 failed; feed pushed).
+
+Plumbing: `run_capture(capture_at_anchor=, anchor_trace=, rng_seed=, …)` (was
+CLI-only); a shared `parse_anchor_spec`; the early-exit relaxation — anchor
+captures fire mid-run (INGAME@339) so requiring `last_engine_frame >= max_frames`
+(360) stalled the run to the duration deadline; now it exits as soon as all
+captures are grabbed.
+
+### In-game determinism — 3 of 4 sources pinned (`--rng-seed N`)
+
+The user flagged in-game non-determinism ("more fog than last push") and asked
+to fix it for good. Full RE writeup: **`docs/findings/determinism.md`** + quirk
+**#24**. In order of discovery:
+
+1. **CRT `rand` seed.** The engine has no custom LCG — its sole RNG is CRT
+   `_rand` (`0x639c03`, 346 sites), seeded `srand(timeGetTime())` (`srand` =
+   `FUN_00639bf6`@`0x639bf6`) at init + new-game start (`FUN_00547f10`). Agent
+   hooks `srand` and overwrites the seed arg → menu/setup deterministic.
+2. **Turbo virtual-clock origin.** Was wall-clock-seeded → absolute virtual time
+   (animation phase) drifted. Pinned to a fixed base in determinism mode.
+3. **`var_total_ms` (0x006dccf8).** Found via mem-dump diff (two pinned runs,
+   `--mem-dump 0x6c0000:0x30000@339`, diff the `.bin`s): the one timer global
+   that differed (~50448 ms). The frame limiter accumulates it; the lazy
+   main-thread clock latch left the boot `DAT_006dccf0 = timeGetTime()` reading
+   **real** time, so the first virtual frame's delta `= virtual_base − real`
+   (≈224M ms, run-varying) got baked in. Surgical fix in the existing
+   frame-counter hook: zero it + pin prev on the first virtual frame. Verified
+   bit-identical after (224269141→2873).
+
+A WinMain main-thread latch was tried for #3 and **reverted** — an
+`Interceptor.attach` on `fn_winmain` (never returns) hangs Frida's script
+unload at teardown. The in-limiter scrub needs no new hook.
+
+### Trees — the open 4th source (deferred)
+
+With 1–3 pinned, in-game still drifts ~58–92k px, isolated (diff mask) to the
+**landscape tree canopies**. It's not rand/clock/`var_total_ms` (pinning all
+three didn't fix it; pairwise run diffs vary in magnitude → a continuous
+per-launch value, not a missed seed). Leading hypothesis: heap-layout-dependent
+`_rand` consumption count before the tree render. **User call:** ship now, mark
+INGAME `reference` (diff still pushed to the feed to catch *non-tree*
+discrepancies), and pin the tree-sway phase once the scene is ported and the
+derivation lives in our own code.
+
+### Tests / housekeeping
+
+`node --check` + `py_compile` clean; no C changes (host suite untouched). The
+harness shells out to the existing feed tooling (`feed.py`, `comparison_page`).
+Several orphaned `Patrician3.exe` processes were left on the frida host by
+mid-run task kills during iteration — reap with resume-then-kill over the remote
+device (a plain `dev.kill` leaves suspended spawns).
+
+### Next session — likely picks
+
+1. **Port-side `anchorTick` mirror** (`src/anchor_trace.{c,h}`) — once the port
+   navigates past the title, emit MAIN_MENU/SUBSCREEN/INGAME so
+   `--capture-at-anchor` drives **port** grabs and the `title`/`new-game`
+   scenarios become true port↔retail parity (add `port` to `targets:`). This is
+   the convergence step the harness was built for.
+2. **Tree-sway phase** — revisit once the terrain/vegetation renderer is mapped
+   (likely in `ddraw_Dll.dll`/SGL); re-run the mem-dump-diff method
+   (`findings/determinism.md` §4) to find the heap-flavoured source, or pin the
+   phase in our own port code.
+3. **More scenarios** — the harness makes adding ground-truth states cheap
+   (one `scenario.yaml`); seed the menu sub-screens / options as they're needed
+   for parity work.
+
 ## 2026-06-02 (pm) — Fixed the `new_game.jsonl` → INGAME stall: scripted click was landing on the IME window
 
 Root-caused and fixed the regression flagged in the 06-02 entry below. The
