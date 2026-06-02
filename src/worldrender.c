@@ -217,7 +217,8 @@ static void blit_cell(uint16_t tile, uint8_t sub, int dst_x, int dst_y)
 /* Walk one terrain layer in staggered-iso order and blit each cell (ground
  * pass — FUN_00590f30 pass 1 / FUN_00591440 pass 1). */
 static void draw_layer(const uint32_t *grid, int W, int H,
-                       int scol, int srow, int vis_cols, int vis_rows, int oy)
+                       int scol, int srow, int vis_cols, int vis_rows,
+                       int ox, int oy)
 {
     for (int rr = 0; rr < vis_rows; rr++) {
         int row = srow + rr;
@@ -232,7 +233,7 @@ static void draw_layer(const uint32_t *grid, int W, int H,
             if (sub == 0xff) continue;            /* empty cell */
             uint16_t tile = town_cell_tile(cell);
             if (tile == 0) continue;              /* no sprite (tall marker) */
-            int sx = cc * TILE_W + (par ? HALF_W : 0);
+            int sx = ox + cc * TILE_W + (par ? HALF_W : 0);
             blit_cell(tile, sub, sx, sy);
         }
     }
@@ -263,7 +264,8 @@ static int tall_cmp(const void *a, const void *b)
  * FUN_00591440 (and in case a future map/geometry makes it bite). */
 #define MAX_TALL 8192
 static void draw_objects(const uint32_t *grid, int W, int H,
-                         int scol, int srow, int vis_cols, int vis_rows, int oy)
+                         int scol, int srow, int vis_cols, int vis_rows,
+                         int ox, int oy)
 {
     static tall_t tall[MAX_TALL];
     int n_tall = 0;
@@ -276,7 +278,7 @@ static void draw_objects(const uint32_t *grid, int W, int H,
         for (int cc = 0; cc < vis_cols; cc++) {
             int col = scol + cc;
             if (col < 0 || col >= W) continue;
-            int sx = cc * TILE_W + (par ? HALF_W : 0);
+            int sx = ox + cc * TILE_W + (par ? HALF_W : 0);
             uint32_t cell = grid[(size_t)row * W + col];
             uint8_t sub  = town_cell_mid(cell);
             uint16_t tile = town_cell_tile(cell);
@@ -309,36 +311,54 @@ static void draw_objects(const uint32_t *grid, int W, int H,
         blit_cell(tall[i].tile, tall[i].sub, tall[i].sx, tall[i].sy);
 }
 
+/* Retail in-game framing ground truth — Lübeck (0.town) at 1280×1024, read
+ * live off DAT_006e51ac at the INGAME anchor (findings/save-load.md "LIVE
+ * GROUND TRUTH"). The scrollmap occupies the viewport rect (VP_X,VP_Y) of size
+ * VP_W×VP_H; the right 284px (996+284=1280) and top 42px are the in-game UI
+ * frame — a separate milestone, NOT yet drawn, so terrain currently bleeds
+ * into those bands (expected; the parity target is the map rect itself). */
+#define VP_X 0
+#define VP_Y 42
+#define VP_W 996
+#define VP_H 982
+
+/* Top-left visible cell (scroll origin), measured live for 0.town @ 1280×1024.
+ * Used directly so the framing is bit-exact against retail's anchor_INGAME.
+ * Deriving it from the town centre (row 67, col 74) via worldcam_place lands
+ * at row 44 / col 59 — the col matches, the row is off by 4 (the centre /
+ * visible-Y provenance is an open reconciliation item; see save-load.md
+ * "World-load camera/scroll tail" + the LIVE GROUND TRUTH back-solve). */
+#define SCROLL_ROW 48
+#define SCROLL_COL 59
+
 void worldrender_draw(const world_t *w, int screen_w, int screen_h)
 {
     if (!g_ready || !w || !w->town.layer[0]) return;
     if (!sgl_SetRenderSource || !sgl_DrawBitmapRect) return;
+    (void)screen_w; (void)screen_h;   /* framing is the fixed retail viewport */
 
     const int W = w->width, H = w->height;
 
-    /* Centre the viewport on the town centre (the .town trailer words). The
-     * exact field→axis binding (field_a/field_b vs col/row) is still being
-     * pinned; centring is approximate for this first full render. */
-    int ccol = w->town.field_a;
-    int crow = w->town.field_b;
+    /* Exact retail framing: walk from the live scroll cell, screen origin at
+     * the viewport. Screen-x of the leftmost column starts at vp_x − half_w
+     * (the wide-sprite left-overhang start; save-load.md "Viewport ORIGIN
+     * correction"); screen-y at the viewport top. */
+    const int scol = SCROLL_COL, srow = SCROLL_ROW;
+    const int ox = VP_X - HALF_W;
+    const int oy = VP_Y;
 
-    int vis_cols = screen_w / TILE_W + 3;
-    int vis_rows = screen_h / HALF_H + 8;
-    int scol = ccol - vis_cols / 2;
-    int srow = crow - vis_rows / 2;
-
-    /* A small vertical inset so the first row's bottom-anchored sprites
-     * (drawn up by their height) stay on-screen. */
-    const int oy = 48;
+    /* Cover the viewport: enough columns for ceil((half_w+vp_w)/tile_w) plus a
+     * wide-sprite margin, enough rows to fill vp_h in half_h steps plus slack
+     * for tall bottom-anchored sprites drawn upward past the bottom edge. */
+    const int vis_cols = (HALF_W + VP_W) / TILE_W + 4;
+    const int vis_rows = VP_H / HALF_H + 8;
 
     /* Layer 0 = ground terrain (grass/water/road/cliff).  Layer 1 = the
      * vegetation/object overlay (trees, bushes) drawn on top, in the same
      * top-to-bottom walk so bottom-anchored sprites occlude in painter order.
      * Buildings/ships/NPCs are NOT in the .town — they are simulation objects
-     * (a later milestone).  The exact engine pass-structure for layer 1 (a
-     * separate object renderer) is TBD; this row-order approximation is the
-     * first cut. */
-    draw_layer(w->town.layer[0], W, H, scol, srow, vis_cols, vis_rows, oy);
+     * (a later milestone). */
+    draw_layer(w->town.layer[0], W, H, scol, srow, vis_cols, vis_rows, ox, oy);
     if (w->town.layer[1])
-        draw_objects(w->town.layer[1], W, H, scol, srow, vis_cols, vis_rows, oy);
+        draw_objects(w->town.layer[1], W, H, scol, srow, vis_cols, vis_rows, ox, oy);
 }
