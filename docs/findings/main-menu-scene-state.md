@@ -137,11 +137,44 @@ this scene function and not a property of `+0xcc`:**
 - **Render** (Inc-2, [menu-render-callgraph.md](menu-render-callgraph.md)):
   the toggled+invalidated view repaints through the dirty-rect walk.
 
+## RESOLVED 2026-06-02 (pm7) — A/B layer roles + exact `set_visible` args (Inc-3 PORT)
+
+Open question #1 below ("which of A/B is normal vs gold, and the exact `+0xcc`
+0/1 args") is now **settled from static r2 disassembly** of `FUN_0043d030` —
+no live Frida hook was needed; Ghidra had just dropped the call arguments.
+The steady-state hover swap (`0x43d141`–`0x43d191`) reads, with `ebx` = old
+selected item, `edi` = new (this loop's item, tracked by `local_20`):
+
+```
+0x43d13d push 0 ; 0x43d141 call [eax+0xcc]   new.A.set_visible(0)   ; hide normal
+0x43d14a push 1 ; 0x43d154 call [edx+0xcc]   new.B.set_visible(1)   ; show gold
+0x43d161 push 0 ; 0x43d17a call [edx+0xcc]   old.B.set_visible(0)   ; hide gold
+0x43d183 push 1 ; 0x43d191 call [eax+0xcc]   old.A.set_visible(1)   ; show normal
+0x43d19e  and [esi+ebx+0x204], 0x7f          ; sel[old] &= 0x7f
+0x43d1af  or  [esi+edi+0x204], 0x80          ; sel[new] |= 0x80
+```
+
+So **layer A (`+0x1c14`) = normal text** (visible when deselected) and **layer
+B (`+0x2354`) = gold/highlight** (visible when selected). The same A=normal /
+B=gold pattern holds in the confirm branch (`0x43d2d8`–`0x43d32a`) and the
+auto-unhover branch (`0x43d4a3`–`0x43d50c`).
+
+**Ported** (Inc-3 PORT, Phase A) in `src/menu_scene.{c,h}` on top of the Inc-2
+`src/view.c`: the 8 items × 2 base-`CView` layers, the selection swap
+(`menu_scene_set_selected` — the four `set_visible` calls + the `+0x204`
+bitfield swap, in retail's new-then-old order), and the per-frame walk
+(`menu_scene_render` → `view_render_children`). Host-tested:
+`tests/test_menu_scene.c` (102 checks, ASan/UBSan clean). The terminal raster
+is injected (`menu_scene_set_blit`) so the model runs headless now; the SGL
+atlas-blit bridge + the frame-loop call (replacing `menu.c`'s inline fade) are
+**Phase B**, which needs a windowed eyeball. The sticky force-render flag this
+surfaced is **engine-quirk #28**.
+
 ## Open / next-session (runtime, deferred-verification)
 
-1. **A vs B layer roles** — which of `+0x1c14`/`+0x2354` is normal vs gold,
-   and the exact `+0xcc` 0/1 args per branch. A live read of the two views'
-   sprite sources (or a `+0xcc` Frida hook) settles it.
+1. ~~**A vs B layer roles**~~ — **RESOLVED above** (A=normal, B=gold; args
+   byte-verified). Remaining live check: confirm the gold layer's sprite
+   source is the `p_hmenu01.bmp` atlas (item #3 below) when Phase B is wired.
 2. **The fade channel math** — port target for Inc-4: `0x42f280` (`+0x9c`)
    + `0x4b2360` (`+0xa8`) + the `+0x2c` anim-mode setter + the
    `DAT_006dccf8`-gated stepper `0x4c78b0`. Decode the alpha/frame curve to

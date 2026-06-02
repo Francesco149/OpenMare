@@ -39,8 +39,13 @@ OUT_ANCHOR  := build/run_anchor
 OBJS_VIEW   := build/view.o build/test_view.o build/host_compat.o
 OUT_VIEW    := build/run_view
 
-TEST_BINS := $(OUT_GLCFG) $(OUT_ANCHOR) $(OUT_VIEW)
-DEPS := $(OBJS_GLCFG:.o=.d) $(OBJS_ANCHOR:.o=.d) $(OBJS_VIEW:.o=.d)
+# --- test: menu_scene (the Inc-3 scene model, on top of view.c) ---
+OBJS_MENUSCENE := build/menu_scene.o build/view.o build/test_menu_scene.o build/host_compat.o
+OUT_MENUSCENE  := build/run_menu_scene
+
+TEST_BINS := $(OUT_GLCFG) $(OUT_ANCHOR) $(OUT_VIEW) $(OUT_MENUSCENE)
+DEPS := $(OBJS_GLCFG:.o=.d) $(OBJS_ANCHOR:.o=.d) $(OBJS_VIEW:.o=.d) \
+        $(OBJS_MENUSCENE:.o=.d)
 
 .PHONY: all run clean
 all: $(TEST_BINS)
@@ -69,6 +74,9 @@ $(OUT_ANCHOR): $(OBJS_ANCHOR)
 
 $(OUT_VIEW): $(OBJS_VIEW)
 	$(CC) $(LDFLAGS) -o $@ $(OBJS_VIEW)
+
+$(OUT_MENUSCENE): $(OBJS_MENUSCENE)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_MENUSCENE)
 
 build:
 	@mkdir -p $@

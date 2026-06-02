@@ -14,15 +14,16 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **4164** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 5018
 - non-thunk engine functions total: 9182 (of 9217 incl. thunks)
-- touched: **37** (0.8% of engine-proper) — tested 19, ported 18
-- code bytes touched: **0.6%** (10,325 / 1,767,587 B of engine-proper)
-- unported: **9145**
+- touched: **39** (0.8% of engine-proper) — tested 21, ported 18
+- code bytes touched: **0.8%** (14,480 / 1,767,587 B of engine-proper)
+- unported: **9143**
 - orphan refs in src/ not in this table: 36 (30 are SGL-DLL `0x05*`, 6 other)
 
-## tested (19) — ported + host unit suite
+## tested (21) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
+| 0x43d030 | FUN_0043d030 | 4029 | menu_scene.c, menu_scene.h |
 | 0x4ad680 | FUN_004ad680 | 522 | view.h |
 | 0x4b1980 | FUN_004b1980 | 245 | view.c, view.h |
 | 0x4b1b10 | FUN_004b1b10 | 56 | view.c, view.h |
@@ -39,6 +40,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4bb780 | FUN_004bb780 | 6 | view.c, view.h |
 | 0x4bc010 | FUN_004bc010 | 1647 | glcfg.c, glcfg.h, main.c |
 | 0x4bdae0 | FUN_004bdae0 | 21 | view.c, view.h |
+| 0x4caad0 | FUN_004caad0 | 126 | menu_scene.h |
 | 0x63bd1a | FUN_0063bd1a | 164 | glcfg.c |
 | 0x64f49c | FUN_0064f49c | 116 | glcfg.c |
 | 0x6592c2 | FUN_006592c2 | 29 | view.c |

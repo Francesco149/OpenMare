@@ -7,6 +7,73 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-02 (pm7) — Inc-3 PORT Phase A: the 8-item menu scene model, host-tested (`src/menu_scene.c`)
+
+Ported the **main-menu scene's per-item two-layer view model** — the PORT half
+of Inc-3, on top of Inc-2's `src/view.c`. New module `src/menu_scene.{c,h}` +
+`tests/test_menu_scene.c` (**102 checks**, ASan/UBSan clean). Both the mingw
+production build and the host suite are green. No `main.c` wiring yet (that's
+Phase B, below) — so zero live-render change, exactly the way Inc-2 landed
+`view.c` before wiring.
+
+### A/B layer roles resolved **statically** (no Frida hook needed)
+
+The pm5/pm6 RE left one open question: which of each item's two `CView` layers
+(A `+0x1c14`, B `+0x2354`) is normal vs gold, and the exact `set_visible` args
+— the finding said it needed a live `+0xcc` hook. It didn't: **Ghidra had just
+dropped the call arguments.** r2 on `FUN_0043d030`'s hover swap
+(`0x43d141`–`0x43d191`) shows them outright:
+
+```
+new.A.set_visible(0)  ; hide normal   (push 0 @ 0x43d13d)
+new.B.set_visible(1)  ; show gold     (push 1 @ 0x43d14a)
+old.B.set_visible(0)  ; hide gold     (push 0 @ 0x43d161)
+old.A.set_visible(1)  ; show normal   (push 1 @ 0x43d183)
+sel[old] &= 0x7f ; sel[new] |= 0x80
+```
+
+→ **A = normal text, B = gold/highlight.** Same pattern in the confirm and
+auto-unhover branches. Mileage: closed `main-menu-scene-state.md` open-Q#1 +
+plan Inc-3 #3 from the static binary alone.
+
+### What landed
+
+- `menu_scene_init` — 8 items × 2 base-`CView` layers under a root container
+  view; resting state = all-normal-visible / all-gold-hidden.
+- `menu_scene_set_selected(n)` — the byte-exact swap: new item A→0/B→1, old
+  item B→0/A→1 (retail's new-then-old order), `+0x204` bit-`0x80` swap;
+  `n = -1` and out-of-range = hover-leave.
+- `menu_scene_render` — walks the view list via `view_render_children`; each
+  visible/forced layer drives an **injected** blit (`menu_scene_set_blit`), so
+  the model is host-tested headless and the SGL bridge drops in at Phase B.
+
+### Engine-quirk #28 — the force-render flag (`+0x0c`) is sticky
+
+Verified along the way that **nothing clears `+0x0c`**: `set_visible` sets it
+to 1 on every change, and no per-render method (`FUN_004b1980` blit,
+`FUN_004b1ba0` post-draw, `FUN_004b1b50` set-dirty — the last clears the
+*dirty* byte `+0x49`, a different field) writes it back. So a hovered item's
+layers pass the walk gate forever after; the empty-invalid-rect path keeps it
+harmless (retail's `view_base_blit` still calls the terminal raster at
+`0x4b1a5e` regardless — the `IsRectEmpty` check only skips the *offset*, so
+**view.c's unconditional sink call is faithful, not an Inc-2 gap**). Logged as
+quirk #28.
+
+### Next session — likely picks
+
+1. **Inc-3 PORT Phase B (needs a user-present visual session)** — inject the
+   SGL gold-atlas blit into `menu_scene_set_blit` (gold layer →
+   `sgl_DrawBitmapRect(ATLAS[i])`; normal layer = no-op, text baked in
+   `Hauptmenu.jpg`), call `menu_scene_set_selected(menu_hit_test(...))` +
+   `menu_scene_render()` from `main.c` in place of `menu_draw()`, and
+   live-verify (call-trace diff + windowed eyeball of the gold snap). Keep
+   `menu.c`'s fade for the hide direction (or land with Inc-4) so the
+   ~23-frame ramp isn't regressed.
+2. **Inc-4 fade** — port `0x42f280`/`0x4b2360`/`+0x2c`/`0x4c78b0` to reproduce
+   the ~23-frame ramp; wire it as the layers' `anim_on_hide`; retire `menu.c`.
+3. **M2 save loader** (other open thread) — Frida-trace the binary save
+   deserializer (card in ROADMAP.md).
+
 ## 2026-06-02 (pm6) — Inc-3 RE: the menu hover mechanism, fully located + gold-fade source resolved
 
 Drilled **`FUN_0043d030`** (4029 B, the title→main-menu scene driver) — the

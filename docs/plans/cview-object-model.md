@@ -137,12 +137,30 @@ menu model is now fully located (no longer "owns the node class" guesswork):
   gated once-per-interval by `0x4c78b0` (`DAT_006dccf8`) — the ~23-frame
   ramp. **Inc-4 target**, not a ddraw dependency.
 
-**Remaining Inc-3 PORT work** (next session, after the RE above): stand up
-the 8-item scene with the two view layers per item, wire the `+0xcc`
-visible-toggle to the selection flags, build the `+0x8` view list + call
-`view_render_children` (Inc-2) from the frame loop, and live-verify
-(call-trace diff + windowed eyeball). Retire `menu.c`'s inline gold ramp
-once the view-anim fade (Inc-4) reproduces it.
+**Inc-3 PORT — Phase A (scene model). ✅ DONE 2026-06-02 (pm7).**
+Landed `src/menu_scene.{c,h}` on top of Inc-2's `src/view.c`: the 8 items ×
+two base-`CView` layers (A `+0x1c14` = normal, B `+0x2354` = gold — roles +
+exact `set_visible(0/1)` args **byte-verified statically** from
+`FUN_0043d030` `0x43d141`–`0x43d191`, no Frida hook needed), the selection
+swap `menu_scene_set_selected` (the four `set_visible` calls in retail's
+new-then-old order + the `+0x204` bit-`0x80` swap), and the per-frame walk
+`menu_scene_render` → `view_render_children`. Host-tested
+(`tests/test_menu_scene.c`, 102 checks, ASan/UBSan clean); both the mingw
+production build and the host suite are green. Surfaced **engine-quirk #28**
+(the sticky force-render flag `+0x0c`). Finding updated:
+`findings/main-menu-scene-state.md` §"RESOLVED … A/B layer roles".
+
+**Inc-3 PORT — Phase B (live wiring + eyeball). NEXT — needs a user-present
+visual session.** Inject the SGL gold-atlas blit into `menu_scene_set_blit`
+(gold layer → `sgl_DrawBitmapRect(ATLAS[i])`, the proven M1 path; normal
+layer = no-op since its text is baked into `Hauptmenu.jpg`), call
+`menu_scene_set_selected(menu_hit_test(...))` + `menu_scene_render()` from
+`main.c`'s frame loop in place of `menu_draw()`, and live-verify
+(call-trace diff: ported VAs move retail-only → overlap; windowed eyeball of
+the gold snap). Phase B replaces `menu.c`'s inline gold *snap*; the *fade-out*
+stays approximated until Inc-4. Caveat: with `anim_on_hide == NULL` the gold
+snaps off (no fade) — Phase B should keep `menu.c`'s fade for the hide
+direction or land alongside Inc-4 so the ~23-frame ramp isn't regressed.
 
 **Inc 4 — generalize.**
 Port additional view types (grid/table `FUN_004ad680`, etc.) as later

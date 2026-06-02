@@ -733,3 +733,36 @@ the *fade-in-ddraw* part:
 The "1-frame snap = invalidate→repaint" core of this quirk stands; only the
 *source of the dirty bit* (an explicit `+0xcc` visible toggle) and the
 *location of the fade* (view anim, not ddraw) are now pinned down.
+
+## 28. The view force-render flag (`+0x0c`) is set-and-never-cleared — a sticky "keep walking me" bit
+
+`view_base_set_visible` (`vtable+0xcc`, `0x4b21a0`) raises the force-render
+flag `+0x0c` **on every visible-flag change** (show *or* hide). The per-frame
+walk gate is `should_render() || force_render` — `FUN_004b57c0` @ `0x4b581c`
+falls through to `FUN_004b2220` (`mov al,[ecx+0xc]; ret`, i.e. just reads
+`+0x0c`) when `+0xc8` returns false. But **nothing in the per-render path ever
+writes `+0x0c` back to 0**: not the self-blit (`FUN_004b1980`), not post-draw
+(`FUN_004b1ba0`), not set-dirty (`FUN_004b1b50`, which clears the *dirty* byte
+`+0x49` at `0x4b1b5a`, a different field). `set_visible` is the only writer,
+and it only ever sets it to 1.
+
+Consequence: once a menu item has been hovered even once, **both** of its
+layers (the shown gold and the hidden normal) pass the walk gate **forever**
+after — they keep getting `render_node`'d every frame regardless of the
+visible flag. This is not a leak: the terminal raster `FUN_004b1980` then
+draws only the view's *invalid* rect (empty after a post-draw's
+`SetRectEmpty`, so no pixels), and on a steady hover the invalidate keeps the
+gold's rect live so it repaints. The hidden normal layer is drawn first (child
+node order) and the gold paints over it; in OpenMare's render shortcut the
+normal layer's raster is a no-op (label text is baked into `Hauptmenu.jpg`).
+
+So the flag behaves like a one-way "this subtree has been touched, always
+visit it" latch rather than a per-frame dirty toggle. Worth knowing before
+"optimising" the walk to skip force-rendered-but-invisible nodes — that would
+diverge from retail, which faithfully re-walks them.
+
+> 📍 `0x4b21a0` (`+0xcc` set_visible, sets `+0x0c`), `0x4b2220` (the gate
+> read), `0x4b57c0` @ `0x4b581c`–`0x4b5830` (the `should_render || force`
+> branch); our port: `src/view.c` `view_base_set_visible` / the
+> `view_render_children` gate, exercised by `tests/test_menu_scene.c`
+> (`test_render_after_select`).

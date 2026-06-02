@@ -6,17 +6,17 @@
   "non_thunk_functions": 9182,
   "engine_proper_functions": 4164,
   "library_tail_functions": 5018,
-  "tested": 19,
+  "tested": 21,
   "ported": 18,
-  "unported": 9145,
+  "unported": 9143,
   "orphan_refs_not_in_function_table": 36,
-  "touched": 37,
+  "touched": 39,
   "pct_touched": 0.8,
   "pct_tested": 0.4,
-  "engine_proper_touched": 33,
+  "engine_proper_touched": 35,
   "bytes_total": 1767587,
-  "bytes_touched": 10325,
-  "pct_bytes_touched": 0.6
+  "bytes_touched": 14480,
+  "pct_bytes_touched": 0.8
  },
  "orphan_refs": [
   "0x402470",
@@ -3211,8 +3211,11 @@
    "name": "FUN_0043d030",
    "size": 4029,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/menu_scene.c",
+    "src/menu_scene.h"
+   ]
   },
   {
    "va": "0x43dfa8",
@@ -11684,8 +11687,10 @@
    "name": "FUN_004caad0",
    "size": 126,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/menu_scene.h"
+   ]
   },
   {
    "va": "0x4cab50",
