@@ -41,6 +41,7 @@ typedef struct {
     char    *aim;       /* first .aim path (malloc'd) — NULL if none parsed   */
     uint32_t colorkey;  /* .let@8 (magenta key, 0xffff00ff for terrain)       */
     int      n_sub;     /* sub-image record count                             */
+    uint8_t  subA;      /* .let@0x1c — blit x-offset threshold (sprite[-0x12]) */
     trec_t  *sub;       /* [n_sub] {src_x, src_y, src_w, src_h}               */
     void    *tex;       /* SGL texture handle — lazily loaded on first blit   */
     int      tried;     /* 1 once a load was attempted (don't retry failures) */
@@ -70,6 +71,7 @@ static int parse_let(const uint8_t *d, int len, tile_sprite_t *t,
     *out_tile    = (uint16_t)(d[2] | d[3] << 8);
     t->colorkey  = rd32(d + 8);
     int subA = d[0x1c], subB = d[0x20];
+    t->subA = (uint8_t)subA;
     int n = subA + subB - 1;
     if (n < 1) n = 1;                                  /* defensive            */
 
@@ -197,9 +199,15 @@ static void blit_cell(uint16_t tile, uint8_t sub, int dst_x, int dst_y)
     if (s >= t->n_sub) s = t->n_sub - 1;     /* clamp (FUN_00552900 guards) */
     const trec_t *r = &t->sub[s];
 
+    /* FUN_00552900: for sub-images past the subA threshold (the right/overhang
+     * parts of a wide sprite, e.g. a tree split across two cells), the blit
+     * shifts dst_x right by the sub-image width so the parts reassemble. */
+    int dx = dst_x;
+    if (sub >= t->subA) dx += r->w;
+
     ((sgl_SetRenderSource_fn)sgl_SetRenderSource)((int)(intptr_t)t->tex);
     ((sgl_DrawBitmapRect_fn)sgl_DrawBitmapRect)(
-        r->x, r->y, dst_x, dst_y - r->h, r->w, r->h);
+        r->x, r->y, dx, dst_y - r->h, r->w, r->h);
 }
 
 /* Walk one terrain layer in staggered-iso order and blit each cell. */
