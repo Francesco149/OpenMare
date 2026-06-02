@@ -33,15 +33,28 @@ nix develop --command python3 tools/frida_capture.py \
     --capture-frames 676,1000,1258 --duration-ms 55000 --max-frames 3000
 ```
 
-**Caveat:** message-only replay reproduces **clicks** but **not** the gold
-hover overlay — the engine's menu hover hit-test samples the physical OS
-cursor (`GetCursorPos`), which `Send/PostMessageA` injection doesn't move.
-For hover-visual replay the player must also `SetCursorPos`. See
-`docs/findings/main-menu.md` §"Replay-fidelity caveat".
+**Hover DOES replay** (the old `GetCursorPos`/`SetCursorPos` caveat was wrong
+and is superseded — see `main-menu.md` §"Replay-fidelity blocker — RESOLVED").
+The replay pins `var_mouse_x/y` + `SendMessage(WM_MOUSEMOVE)`, which drives the
+gold overlay — **but only when the move's `wParam & 0x80` is set** (engine-
+quirks #26). This recording carries `wParam=128` on every move, so replaying it
+lights the gold (validated: Single Game gold at frame ~1044). **Hand-authored**
+hover traces with `wParam=0` are inert — set `wParam=128`.
 
 > Notes: always pass `--remote cutestation.soy:27042` (WSL2 loopback to
 > `127.0.0.1` is firewalled — see memory `reference_frida_remote`).
 > Inspect/zoom captured frames with `tools/analyze/zoom_compare.py`.
+
+## `mainmenu_hover_single_wp128.jsonl`
+
+Synthetic (hand-authored) hover trace, 2026-06-02. Continuous per-frame
+`WM_MOUSEMOVE` (`wParam=128`) that sweeps onto **Single Game** (303,283),
+dwells, then leaves up-right to background — driving the gold hover's
+enter-flash → faint-hold → fade-out for a port↔retail per-frame diff. **The
+`wParam=128` is load-bearing** (engine-quirks #26): the same path with
+`wParam=0` produces no gold. Frames are absolute; the retail menu is
+interactive from ~frame 1. Drove the retail side of the M1 fade-out diff
+(feed, 2026-06-02).
 
 ## `../traces/new_game.jsonl`
 

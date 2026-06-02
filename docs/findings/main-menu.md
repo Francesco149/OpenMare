@@ -71,8 +71,36 @@ hit-test against this mask, not rectangles.**
 
 A vertical strip of the 8 gold menu labels, magenta (`0xFF00FF`) keyed
 transparent. On hover of item *i*, the engine blits region `src=(0, sy_i)`
-size `(w_i, h_i)` to screen `dst=(dx_i, dy_i)` with an animated alpha (fade
-in on enter, out on leave) over the baked label.
+size `(w_i, h_i)` to screen `dst=(dx_i, dy_i)` with an animated alpha over the
+baked label. **The alpha is movement-driven, not a steady on/off — see the
+animation model below.**
+
+### Hover animation model — RE'd 2026-06-02 (port↔retail fade diff)
+
+The gold is **not** a steady highlight. Empirically (retail, `wParam=0x80`
+moves, dense per-frame capture; see engine-quirks #26):
+
+- **Enter / move onto item** → a **bright gold flash**. Bright while the
+  cursor is actively *moving* over the item.
+- **Hold still on item** → the flash **decays over ~6 frames to a faint
+  steady hold** (~⅓ the flash intensity). It does *not* stay full-bright.
+- **Leave** → fades out to nothing a few frames later (with a brief
+  brighten on the leave transition).
+
+So brightness ≈ f(recent pointer motion over the item). This is why a
+hand-authored *static* hover (cursor parked on the item) shows almost no gold,
+while the recorded human sweep lights every item boldly as the cursor crosses.
+
+**Gate (engine-quirks #26):** the hover only updates on `WM_MOUSEMOVE` whose
+`wParam & 0x80` is set. Replayed moves with `wParam=0` are inert. Authoring a
+synthetic retail hover trace? Set `wParam=128` on every move.
+
+**Port divergence (M1 is wrong here):** `src/menu.c` `menu_draw` blits the
+atlas at **full** alpha, flat-held while hovered, with a symmetric linear fade
+(`ALPHA_STEP=32`). Retail's is a fainter, movement-driven glow with an
+enter-flash. The fade-*out* capture machinery (`--mouse-path` + `--grab-range`,
+2026-06-02) is correct; the M1 *model* needs reworking to match. Side-by-side
+fade-out diff pushed to the llm-feed 2026-06-02.
 
 ### The 8 items (captured `SetRenderSource`+`DrawBitmapRect`, retail)
 
