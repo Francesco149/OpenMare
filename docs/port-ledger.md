@@ -14,16 +14,17 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **4164** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 5018
 - non-thunk engine functions total: 9182 (of 9217 incl. thunks)
-- touched: **48** (1.1% of engine-proper) — tested 23, ported 25
-- code bytes touched: **0.9%** (16,755 / 1,767,587 B of engine-proper)
-- unported: **9134**
+- touched: **49** (1.1% of engine-proper) — tested 24, ported 25
+- code bytes touched: **1.0%** (17,489 / 1,767,587 B of engine-proper)
+- unported: **9133**
 - orphan refs in src/ not in this table: 38 (30 are SGL-DLL `0x05*`, 8 other)
 
-## tested (23) — ported + host unit suite
+## tested (24) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
 | 0x43d030 | FUN_0043d030 | 4029 | menu_scene.c, menu_scene.h |
+| 0x444d30 | FUN_00444d30 | 734 | navmap.c, navmap.h |
 | 0x4ad680 | FUN_004ad680 | 522 | view.h |
 | 0x4b1980 | FUN_004b1980 | 245 | view.c, view.h |
 | 0x4b1b10 | FUN_004b1b10 | 56 | view.c, view.h |

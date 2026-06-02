@@ -7,6 +7,82 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-02 (pm18) — navmap `.dat` readers PORTED (`FUN_00444d30`) + host-tested
+
+Took the pm17 autonomous next-pick #2: the sea-navigation map loader
+`FUN_00444d30`. Pure-port chip — no live world object, no visual session
+needed — landing the three `navdata\*.dat` parsers as pure walks over
+already-read whole-file images, the same pattern as town/spawn/nodes/world.
+
+### What it is
+
+`src/navmap.c` / `navmap.h` — `navmap_load(out, matrix, vec, mat_int buffers)`,
+decoding the three members resolved (in retail) out of
+`./scripts/scrollmaps.ini` section `Navmap%u` via `FUN_004be060`:
+
+- **`nav_matrix.dat`** — `u16 W, u16 H` then **W·H region bytes** (1 B/cell).
+  Real `0.*`: 640×472.
+- **`nav_vec.dat`** — `u16 N, u16 (discarded)` then **N × u32** nav-point
+  cells. Real `0.*`: N=350; the 2nd header word is always 0 and retail throws
+  it away (quirk #37).
+- **`matrix_int.dat`** — **no header**, `N×N` cells of **6 packed disk bytes**
+  (`u32 a, u16 b`) read into 4-byte-aligned **8-byte slots**. The lone
+  cell-by-cell file (quirk #33): 350² six-byte reads = the 122 500-read
+  trace outlier. On-disk bytes are contiguous, so decoding the whole-file image
+  by 6-byte strides is byte-identical to retail's per-cell stream.
+
+Read order is fixed (matrix → vector → point-matrix): matrix_int's `N` comes
+from the vector header, so the vector parses first.
+
+### Decoded field map
+
+The navmap object (`in_ECX`): `+0x04` matrix row-ptrs, `+0x0c` vec, `+0x14`
+grid, `+0x18`/`+0x1a` W/H (u16), `+0x1c` N (u16), `+0x28` ready flag. Full
+table in `save-load.md`. The `matrix_int` cell `a`/`b` split and the `nav_vec`
+u32 meaning are *inferred* (self-diagonal `a` all 0 → cost/distance; vec
+plausibly a packed `y·W+x` cell index) — the port copies bytes verbatim either
+way.
+
+### Deliberately deferred — the I/O
+
+Same split as the rest of M2: the INI-keyed path resolution (`FUN_004be060`
+over `scrollmaps.ini`) and the CArcFile reads are the integration's job
+(`src/arc.c` already provides `arc_read_member`). This chip is the pure decode.
+
+### Landed
+
+- `src/navmap.c` / `navmap.h` — three pure parsers
+  (`nav_matrix_parse`/`nav_vec_parse`/`matrix_int_parse`) + `navmap_load`
+  (fixed read order, fully-freed fail paths) + `navmap_free`. The 2 pad bytes
+  per matrix cell (indeterminate in retail — `0x64f7b9` is plain malloc) are
+  zeroed in the port (documented deviation). Both PE targets build clean;
+  `navmap.c` is in the wildcard build.
+- `tests/test_navmap.c` (+ Makefile wiring, `fixtures/navmap/*.dat` rule,
+  `.gitignore *.dat`) — host-tested against the **real** `0.*` navdata triplet
+  (640×472 grid spot bytes; vec[0/1/349]; matrix cells [0][0]/[1][0]/[0][1]/
+  [349][349]; pad zeroed) plus synthetic edges (short/zero/mismatched headers,
+  the discarded nav_vec u16, N==0 empty map, the 6-in-8 cell decode, and the
+  three navmap_load fail-paths — ASan proves each frees clean). **54 checks**;
+  full host suite **492/492** under ASan/UBSan.
+- Docs: `save-load.md` (navmap section rewritten ported + field map + format
+  table), `engine-quirks.md` #37, `ROADMAP.md` M2, this entry.
+
+### Next session — likely picks
+
+1. **`FUN_0058eb30` Windows integration** — the M2 chip that finally *runs*
+   the load live: wire `world_load_town` (and now `navmap_load`) to a live
+   world object in `main.c` via `arc_read_member` + `world_member_path`, then
+   the deferred engine-state tail (town-index remap `DAT_006de4e0`,
+   scroll-origin math `FUN_00590ae0`, map-extent fields, `+0xc324` handle
+   churn). **Likely a human visual checkpoint** (frida/visual session to
+   confirm against retail) — the autonomous pure-port frontier for M2 data
+   decode is now essentially exhausted.
+2. **`.tow` squares reader** (`FUN_004f9b40`, `iso/towns/stadtplatzNN.tow` ×24)
+   — another pure-parser chip if staying autonomous; independent of the live
+   integration. `FUN_0051e8d0` is the caller.
+3. *(deferred)* scrollmap render of the decoded grid — the visible M2 payoff,
+   once the load runs live.
+
 ## 2026-06-02 (pm17) — world-load core PORTED (`FUN_0058eb30` data path) + host-tested end-to-end
 
 Took pm16 next-pick #1: the `FUN_0058eb30` orchestrator. Mapped the whole

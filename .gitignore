@@ -21,6 +21,7 @@ tests/scenarios/**/golden-retail/
 tests/fixtures/**/*.town
 tests/fixtures/**/*.spawn
 tests/fixtures/**/*.nodes
+tests/fixtures/**/*.dat
 
 # ─── Ghidra projects (large, contain analysis state derived from original) ─
 ghidra/projects/

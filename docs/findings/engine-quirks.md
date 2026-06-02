@@ -1023,3 +1023,29 @@ the export shows they don't.
 > 📍 `0x402760` (Open wrapper) → Archiver.dll `arc_CreateFile` @ `0x10002020`;
 > our port `src/arc.c` (`arc_file_open` / `arc_read_member`). Companion to the
 > CArcFile section in `save-load.md`.
+
+## 37. The nav-point matrix reads 6 bytes into 8-byte slots, and nav_vec throws away half its header
+
+The navmap loader (`FUN_00444d30`) has two small tells worth remembering.
+
+**`matrix_int.dat` — 6-byte records in 8-byte slots.** Each row is
+`malloc(N*8)` (so `N` cells of *8* bytes), but the per-cell read pulls only
+**6**: `arc_Read(row + i*8, 6)`. The cell is a 4-byte-aligned record — a `u32`
+then a `u16` (= 6 meaningful bytes) padded out to 8 — so the allocator hands
+back the natural `sizeof` and the read fills exactly the live fields. The two
+pad bytes per cell are **never written** (the allocator `0x64f7b9` is plain
+`malloc`, no zero), so retail's matrix carries 2·N² bytes of indeterminate heap
+per navmap. Harmless because nothing reads them; our port zeroes them anyway so
+the host suite stays clean under sanitizers. This is also *why* `matrix_int` is
+the lone "read cell-by-cell" file (quirk #33): you can't bulk-read a packed
+6-byte stream straight into an 8-byte-strided array.
+
+**`nav_vec.dat` — a discarded second header word.** The header is `u16 N, u16 ?`;
+retail reads `N` into the object (`this+0x1c`) and the second `u16` into a
+**throwaway stack local** that is never used. In `0.*` data it is always 0 —
+quite possibly a vestigial "height"/"capacity" field mirroring `nav_matrix`'s
+`u16 W, u16 H` two-word header, kept for format symmetry but inert.
+
+> 📍 `0x444d30` (navmap loader); our port `src/navmap.c`
+> (`matrix_int_parse` / `nav_vec_parse`, `navcell_t`). Companion to the navmap
+> section in `save-load.md`. Allocator: `0x64f7b9` (malloc, no zero).

@@ -6,17 +6,17 @@
   "non_thunk_functions": 9182,
   "engine_proper_functions": 4164,
   "library_tail_functions": 5018,
-  "tested": 23,
+  "tested": 24,
   "ported": 25,
-  "unported": 9134,
+  "unported": 9133,
   "orphan_refs_not_in_function_table": 38,
-  "touched": 48,
+  "touched": 49,
   "pct_touched": 1.1,
   "pct_tested": 0.5,
-  "engine_proper_touched": 44,
+  "engine_proper_touched": 45,
   "bytes_total": 1767587,
-  "bytes_touched": 16755,
-  "pct_bytes_touched": 0.9
+  "bytes_touched": 17489,
+  "pct_bytes_touched": 1.0
  },
  "orphan_refs": [
   "0x004027",
@@ -4065,8 +4065,11 @@
    "name": "FUN_00444d30",
    "size": 734,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/navmap.c",
+    "src/navmap.h"
+   ]
   },
   {
    "va": "0x445010",

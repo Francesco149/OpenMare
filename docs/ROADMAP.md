@@ -160,6 +160,10 @@ real wins; everything else in the leaf list is a 1-caller helper.
     `0.spawn` 528 B / `0.nodes` 2704 B — `tests/test_townrec.c`). Both formats
     confirmed byte-for-byte; the pm13 doc that swapped them is corrected.
   - `NavData\{nav_matrix,matrix_int,nav_vec}.dat` (sea-nav grids) ← `FUN_00444d30`.
+    **PORTED 2026-06-02** (`src/navmap.c`/`.h`, three pure parsers +
+    `navmap_load`, host-tested vs real `0.*` navdata 640×472 / N=350 —
+    `tests/test_navmap.c`). matrix_int is the per-cell-read outlier (quirk #33,
+    #37); INI-keyed path build (`FUN_004be060`) stays with the integration.
   - `iso/towns/stadtplatzNN.tow` ×24 ← `FUN_004f9b40`; `missions_addon/*.p2m`
     ×66 ← `FUN_005116f0`; `iso\let|lcr\*` sprites ← `FUN_00589360` (generic).
   - **Orchestrators (static-verified):** `FUN_00498760` (new game) and
@@ -173,17 +177,19 @@ real wins; everything else in the leaf list is a 1-caller helper.
   world-load *core* to a live world object: `arc_read_member` ×3 +
   `world_member_path`, then the deferred engine-state tail (town-index remap
   `DAT_006de4e0`, scroll-origin math `FUN_00590ae0`, map-extent fields
-  `+0xc31c/+0xc320`, the `+0xc324` handle churn). Then the navmap `.dat`
-  readers (`FUN_00444d30`); then **scrollmap render** of the decoded grid (the
-  visible M2 payoff). Already ported 2026-06-02: the **CArcFile read plumbing**
-  (`src/arc.c` — `arc_file`/`arc_read_member`, 7 Archiver.dll exports) and the
-  **world-load core** (`src/world.c` — `world_load_town`: parsers + id-table
-  scatter + id-4 flag array + overlay grid, host-tested vs the real town-0
-  triplet, `tests/test_world.c`).
+  `+0xc31c/+0xc320`, the `+0xc324` handle churn). Then **scrollmap render** of
+  the decoded grid (the visible M2 payoff). Already ported 2026-06-02: the
+  **CArcFile read plumbing** (`src/arc.c` — `arc_file`/`arc_read_member`, 7
+  Archiver.dll exports), the **world-load core** (`src/world.c` —
+  `world_load_town`: parsers + id-table scatter + id-4 flag array + overlay
+  grid, host-tested vs the real town-0 triplet, `tests/test_world.c`), and the
+  **navmap `.dat` readers** (`src/navmap.c` — `navmap_load`, host-tested vs the
+  real navdata triplet, `tests/test_navmap.c`).
 - **Quirks:** #16 (packed clock), #17 (silent read fail), #32 (FUZZY backtrace
   caveat), #33 (`.town` whole-file read + index-gated trailer), #34 (dead
   pre-zero + verbatim cell copy), #35 (`.spawn`/`.nodes` depth mismatch +
-  id-4 all-1 flag array), #36 (CArcFile's phantom mode arg).
+  id-4 all-1 flag array), #36 (CArcFile's phantom mode arg), #37 (navmap's
+  6-in-8-byte cells + nav_vec's discarded header word).
 
 ### M3 — Game-world simulation tick `[hard]`
 

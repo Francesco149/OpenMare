@@ -8,14 +8,14 @@ own engine callees ported, so it can land today with zero new dependencies. Sort
 OpenMare's src/ is still a thin drop-in shell, so this set is small today and grows as ports land. For the *forward* port path (WinMain → title → menu → campaign) that isn't yet reachable from
 ported code, see `ROADMAP.md`.
 
-- frontier functions: **64**
+- frontier functions: **63**
 - of those, zero-dependency **leaves: 28** (recommended order below)
 
 ## Leaf shortlist — portable today (top 40 by ported-caller count)
 
 | VA | size | ported callers | band |
 |----|-----:|---------------:|------|
-| 0x402750 | 7 | 2 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
+| 0x402750 | 7 | 3 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
 | 0x4b7850 | 8 | 2 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x4bae80 | 53 | 2 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x4c1b90 | 7 | 1 | window/input init + vec/matrix math + sim economy + mem/list utils |
@@ -50,7 +50,7 @@ ported code, see `ROADMAP.md`.
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
-| 0x402750 | 7 | 2 | 0 | ✓ |
+| 0x402750 | 7 | 3 | 0 | ✓ |
 | 0x402960 | 12 | 1 | 0 | ✓ |
 | 0x402de0 | 19 | 1 | 0 | ✓ |
 | 0x402940 | 25 | 1 | 0 | ✓ |
@@ -84,13 +84,12 @@ ported code, see `ROADMAP.md`.
 | 0x43f2b0 | 434 | 1 | 5 |  |
 | 0x438ea0 | 1088 | 1 | 6 |  |
 
-### menu/UI framework + AIL audio + NPC sim + pathfinding (3)
+### menu/UI framework + AIL audio + NPC sim + pathfinding (2)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
 | 0x444ba0 | 42 | 1 | 1 |  |
 | 0x4429d0 | 58 | 1 | 0 | ✓ |
-| 0x444d30 | 734 | 1 | 2 |  |
 
 ### CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool (6)
 
@@ -123,11 +122,11 @@ ported code, see `ROADMAP.md`.
 |----|-----:|---------------:|--------------:|:----:|
 | 0x4b7850 | 8 | 2 | 0 | ✓ |
 | 0x4bae80 | 53 | 2 | 0 | ✓ |
+| 0x4be060 | 72 | 2 | 1 |  |
 | 0x4b2210 | 10 | 1 | 0 | ✓ |
 | 0x4bb7a0 | 14 | 1 | 0 | ✓ |
 | 0x4b70c0 | 16 | 1 | 0 | ✓ |
 | 0x4bb9d0 | 22 | 1 | 0 | ✓ |
-| 0x4be060 | 72 | 1 | 1 |  |
 | 0x4be0b0 | 93 | 1 | 1 |  |
 | 0x4b9650 | 103 | 1 | 0 | ✓ |
 | 0x4b3d50 | 115 | 1 | 0 | ✓ |

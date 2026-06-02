@@ -55,11 +55,15 @@ OUT_TOWNREC  := build/run_townrec
 OBJS_WORLD  := build/world.o build/town.o build/townrec.o build/test_world.o
 OUT_WORLD   := build/run_world
 
+# --- test: navmap (the FUN_00444d30 sea-nav .dat loader, pure C) ---
+OBJS_NAVMAP := build/navmap.o build/test_navmap.o
+OUT_NAVMAP  := build/run_navmap
+
 TEST_BINS := $(OUT_GLCFG) $(OUT_ANCHOR) $(OUT_VIEW) $(OUT_MENUSCENE) \
-             $(OUT_TOWN) $(OUT_TOWNREC) $(OUT_WORLD)
+             $(OUT_TOWN) $(OUT_TOWNREC) $(OUT_WORLD) $(OUT_NAVMAP)
 DEPS := $(OBJS_GLCFG:.o=.d) $(OBJS_ANCHOR:.o=.d) $(OBJS_VIEW:.o=.d) \
         $(OBJS_MENUSCENE:.o=.d) $(OBJS_TOWN:.o=.d) $(OBJS_TOWNREC:.o=.d) \
-        $(OBJS_WORLD:.o=.d)
+        $(OBJS_WORLD:.o=.d) $(OBJS_NAVMAP:.o=.d)
 
 .PHONY: all run clean fixtures
 all: $(TEST_BINS)
@@ -73,12 +77,25 @@ run: $(TEST_BINS)
 # opt-in. Reproducible: all three come straight out of p2arch0_eng.cpr by
 # path (the town 0.* triplet — terrain grid + spawn + nodes — for town 0).
 TOWN_FIXTURES := fixtures/town/0.town fixtures/town/0.spawn fixtures/town/0.nodes
-fixtures: $(TOWN_FIXTURES)
+fixtures: $(TOWN_FIXTURES) $(NAVMAP_FIXTURES)
 $(TOWN_FIXTURES): fixtures/town/0.%:
 	@mkdir -p $(dir $@) build/_fixtmp
 	python3 ../tools/extract/cpr.py extract ../vendor/original/p2arch0_eng.cpr \
 		-o build/_fixtmp --pattern '*/0.$*'
 	cp build/_fixtmp/iso/towns/0.$* $@
+	@rm -rf build/_fixtmp
+	@echo "wrote $@"
+
+# The sea-nav map triplet (test_navmap real-fixture block). Same opt-in /
+# gitignored convention; all three come straight out of p2arch0_eng.cpr's
+# navdata\ by name. The base scenario navmap (the "Navmap0" INI section).
+NAVMAP_FIXTURES := fixtures/navmap/nav_matrix.dat fixtures/navmap/nav_vec.dat \
+                   fixtures/navmap/matrix_int.dat
+$(NAVMAP_FIXTURES): fixtures/navmap/%.dat:
+	@mkdir -p $(dir $@) build/_fixtmp
+	python3 ../tools/extract/cpr.py extract ../vendor/original/p2arch0_eng.cpr \
+		-o build/_fixtmp --pattern '*$*.dat'
+	cp build/_fixtmp/navdata/$*.dat $@
 	@rm -rf build/_fixtmp
 	@echo "wrote $@"
 
@@ -115,6 +132,9 @@ $(OUT_TOWNREC): $(OBJS_TOWNREC)
 
 $(OUT_WORLD): $(OBJS_WORLD)
 	$(CC) $(LDFLAGS) -o $@ $(OBJS_WORLD)
+
+$(OUT_NAVMAP): $(OBJS_NAVMAP)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_NAVMAP)
 
 build:
 	@mkdir -p $@

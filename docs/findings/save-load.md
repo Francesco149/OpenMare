@@ -193,12 +193,49 @@ id-indexed table scatter, the id-4 flag array, the third overlay grid, and
 the scroll-origin math are the orchestrator's job and land with the
 `FUN_0058eb30` world-load port.
 
-### Navmap `.dat` files — `FUN_00444d30` (already decoded)
+### Navmap `.dat` files — `FUN_00444d30` (PORTED 2026-06-02 pm18)
 
-See `findings/` history; recap: `nav_matrix.dat` is `u16 W, u16 H` then a bulk
-`(filelen-4)`-byte read; `matrix_int.dat` is the `W×W` **6-byte-per-cell**
-nav-point matrix read **cell-by-cell** (122 500 = 350² reads for `0.town`'s
-world — the only file read element-at-a-time, hence the outsized read count).
+The sea-navigation map loader. Member paths are resolved out of
+`./scripts/scrollmaps.ini`, section `Navmap%u` (key 0 = base map), via
+`FUN_004be060` (an INI-keyed path resolver writing into the 4 KB global
+`DAT_006dbb58`); the three CArcFile reads then run over the active container
+(`DAT_006dccc8`). Read order is **fixed** — matrix → vector → point-matrix —
+because the point-matrix's dimension comes from the vector header:
+
+| INI key (scrollmaps.ini) | member             | format (`0.*` world) |
+|--------------------------|--------------------|----------------------|
+| `Navigationsmatrix`      | `navdata\nav_matrix.dat` | `u16 W=640, u16 H=472`, then **W·H bytes** (1 B region id per cell). Read `(filelen-4)` into a `W·H` buffer. |
+| `Navigationsvektor`      | `navdata\nav_vec.dat`    | `u16 N=350, u16 (ignored)`, then **N × u32** nav-point cells. Read `(filelen-4)` into an `N·4` buffer. The 2nd header u16 is read into a scratch local and **discarded** (always 0). |
+| `Navpointmatrix`         | `navdata\matrix_int.dat` | **no header**: `N×N` cells, each **6 packed disk bytes** (`u32 a, u16 b`), read **cell-by-cell** into 4-byte-aligned **8-byte slots** (122 500 = 350² six-byte `arc_Read`s — the only element-at-a-time file, hence the outsized read count, quirk #33). |
+
+The `nav_vec` cell (`u32`) is plausibly a packed `y·W + x` cell index of the
+nav-point's grid location; the `matrix_int` cell's `a`/`b` split is inferred
+from the 8-byte aligned slot + 6-byte read (the self-diagonal `a` are all 0 →
+`a` plausibly a cost/distance, `b` a next-hop/flag). Semantics unconfirmed; the
+port copies the bytes verbatim into the right shapes either way.
+
+**Navmap-object field map** (retail `in_ECX` offsets → `src/navmap.h` fields):
+
+| retail off | field        | what |
+|------------|--------------|------|
+| `+0x04`    | `matrix`     | `navcell_t**` — N row pointers, each → N 8-byte cells |
+| `+0x0c`    | `vec`        | `uint32_t*` — N nav-point cells |
+| `+0x14`    | `grid`       | `uint8_t*` — W·H region bytes |
+| `+0x18`    | `width`      | `uint16_t` nav_matrix W |
+| `+0x1a`    | `height`     | `uint16_t` nav_matrix H |
+| `+0x1c`    | `n_points`   | `uint16_t` nav_vec N (drives matrix_int dims) |
+| `+0x28`    | `ready`      | `uint8_t` success flag, set 1 at the end |
+
+**Ported:** `src/navmap.c` / `src/navmap.h` — the three pure parsers
+(`nav_matrix_parse` / `nav_vec_parse` / `matrix_int_parse`) over already-read
+whole-file images + `navmap_load` orchestrator (fixed read order, fully-freed
+fail paths) + `navmap_free`. The INI-keyed path resolution (`FUN_004be060`) and
+the CArcFile reads are the integration's job (`src/arc.c` provides the read
+primitives). matrix_int's per-cell read is byte-identical to a strided walk of
+the contiguous whole-file image, so we read it whole too. Host-tested against
+the real `0.*` navdata triplet + synthetic edges (`tests/test_navmap.c`, 54
+checks); the two cell pad bytes (indeterminate in retail — `0x64f7b9` is plain
+malloc) are zeroed in the port (documented deviation, quirk #37).
 
 ## Orchestration (static-verified callers)
 
@@ -274,9 +311,12 @@ against `docs/decompiled/functions.csv`.
     `+0xc324` handle churn (`FUN_0058b490`) / no-`.town` fallback
     (`FUN_0058b680`). Wire `world_load_town` to a live world object in `main.c`
     via `arc_read_member(g_sgl_archive, world_member_path(...))`.
-  - navmap `.dat` readers (`FUN_00444d30`) — `nav_matrix` / `matrix_int` /
-    `nav_vec`; `matrix_int` is the per-cell-read outlier (quirk #33). Now also
-    feeds through `arc_read_member`.
+  - ✅ **navmap `.dat` readers ported** (`FUN_00444d30` → `src/navmap.c`,
+    2026-06-02 pm18) — `nav_matrix` / `nav_vec` / `matrix_int`, three pure
+    parsers + `navmap_load`. `matrix_int` is the per-cell-read outlier
+    (quirk #33). The INI-keyed path build (`FUN_004be060`) + CArcFile reads are
+    the integration's (feeds through `arc_read_member` once wired). See the
+    navmap section above.
   - **scrollmap render** consuming the decoded grid — the visible M2 payoff.
 - `FUN_004335b0` (load-save) vs `FUN_00498760` (new-game) divergence — where a
   *saved* game injects live entity/economy state on top of the scenario base.
