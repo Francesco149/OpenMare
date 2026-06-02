@@ -91,6 +91,14 @@ const ADDR = {
     // module-attach time and don't need this anchor.
     fn_audio_init:          0x00441e10,
 
+    // Statically-linked CRT rand seeder — `__cdecl srand(unsigned)` (writes
+    // the thread _holdrand at [getptd()+0x14]). The engine has no custom LCG;
+    // all 346 randomness sites go through CRT _rand (0x639c03), and the game
+    // seeds it via srand(timeGetTime()) at init + new-game start (FUN_00547f10
+    // @ 0x547f10). Pinning this seed is the determinism lever for the in-game
+    // scene (harbor ships / fog / water). See findings/engine-quirks.md.
+    fn_srand:               0x00639bf6,  // FUN_00639bf6 — CRT srand(seed)
+
     // SGL renderer thunks — 6-byte `jmp [slot]` indirections through
     // the 180-entry function-pointer table at sgl_table_base. The
     // slot addresses below are the `_DAT_<slot>` values each thunk
@@ -235,11 +243,28 @@ let g_turbo_step_ms        = 17;
 // see the v1 trade-off note above installTurboSleepHook().
 let g_virtual_now_ms       = 0;
 let g_clock_virtualised    = false;
+// One-shot latch: have we corrected the boot-contaminated time accumulator yet?
+// (Determinism mode; reset each init.) See the frame-limiter onEnter fix.
+let g_det_total_ms_fixed   = false;
+// In determinism mode (--rng-seed set) the virtual clock starts from this
+// FIXED base instead of the real wall-clock, so the *absolute* virtual time the
+// engine sees at any given frame is identical run-to-run. Without this, even
+// with the RNG pinned, time-driven animation (harbor water / fog) is sampled at
+// a different absolute-time phase each run → ~90k px of residual in-game drift.
+// 0x10000000 ms (~3.1 days) is a sane, large tick baseline the engine's
+// base-time subtraction logic is happy with.
+const DETERMINISTIC_CLOCK_BASE_MS = 0x10000000;
 let g_main_thread_id       = -1;    // captured on first frame_limiter entry
 let g_silent_audio_enabled = false;
 let g_force_windowed       = false;
 let g_force_resolution_w   = 0;
 let g_force_resolution_h   = 0;
+// Fixed CRT-rand seed (--rng-seed). null = leave the engine's srand(timeGetTime())
+// alone (non-deterministic). When set, the srand hook overwrites every seed
+// argument with this value, so the whole CRT _rand sequence — and thus the
+// in-game scene — replays identically across runs. The determinism pin that
+// makes anchor captures past the menu (INGAME) bit-exact.
+let g_rng_seed             = null;
 // Cursor-clip release. The GOG wrapper ddraw.dll (and MFC) call
 // user32!ClipCursor(&rect) to confine the host OS cursor to the game
 // window's client area. Patrician 3 does this even when the window is
@@ -922,6 +947,34 @@ function installFrameCounterHook() {
             if (g_clock_virtualised) {
                 g_virtual_now_ms = (g_virtual_now_ms + g_turbo_step_ms) >>> 0;
             }
+            // Determinism mode: scrub the boot-contaminated time accumulator on
+            // the first limiter frame, BEFORE the body computes its delta.
+            // The boot path left var_last_elapsed_ms (0x006dccf0) holding a
+            // stale REAL timeGetTime value (the lazy main-thread latch means
+            // boot clock reads weren't virtualised). The limiter is about to do
+            //   delta = (virtual_now − base) − var_last_elapsed_ms
+            //   var_total_ms += delta
+            // so with a real `prev` that delta is a huge, run-VARYING number
+            // (≈ virtual_base − real_boot_ticks). var_total_ms (0x006dccf8) is
+            // the terrain's animation-phase source → the per-launch tree drift.
+            // Pin prev to the current virtual elapsed (delta→0) and zero the
+            // accumulator; from here it grows by g_turbo_step_ms/frame,
+            // deterministically. Mirrors what natural retail produces (small
+            // real frame deltas) — the huge value is purely our virtual clock's
+            // artifact. One-shot.
+            if (g_rng_seed !== null && g_clock_virtualised &&
+                !g_det_total_ms_fixed) {
+                g_det_total_ms_fixed = true;
+                try {
+                    const base = rva(ADDR.var_base_time_ms).readU32();
+                    const cur  = (g_virtual_now_ms - base) >>> 0;
+                    rva(ADDR.var_last_elapsed_ms).writeU32(cur);
+                    rva(ADDR.var_total_ms).writeU32(0);
+                    send({kind: 'det_total_ms_scrubbed',
+                          last_elapsed: cur, frame: g_manual_frame_counter,
+                          t_ms: nowMs()});
+                } catch (e) { err('det_total_ms_fix', e.message); }
+            }
         },
         onLeave: function (retval) {
             // After the engine bumps its counter + Sleeps, we publish
@@ -961,6 +1014,32 @@ function installFrameCounterHook() {
     });
     log('frame counter hook installed @ ' + rva(ADDR.fn_frame_limiter));
 }
+
+// ─── rng seed pin — force CRT srand(seed) to a fixed value ─────────────
+// The engine seeds CRT rand with srand(timeGetTime()) at init and at new-game
+// start (FUN_00547f10). Under turbo the clock is virtual, but game-start lands
+// on a jittering frame, so the seed — and the whole downstream _rand sequence
+// driving the harbor scene — varies run-to-run. Pinning the seed argument makes
+// every srand() use the same value, so in-game captures become deterministic
+// (cf openrecet's rng_set_seed pin). srand is __cdecl: the seed is the first
+// stack arg at [esp+4] on entry; overwrite it before the body reads it.
+
+function installRngSeedHook() {
+    let n = 0;
+    Interceptor.attach(rva(ADDR.fn_srand), {
+        onEnter: function (args) {
+            const prev = this.context.esp.add(4).readU32();
+            this.context.esp.add(4).writeU32(g_rng_seed >>> 0);
+            n++;
+            send({kind: 'rng_seed_pinned', call: n,
+                  was: prev >>> 0, now: g_rng_seed >>> 0,
+                  frame: g_manual_frame_counter, t_ms: nowMs()});
+        },
+    });
+    log('rng seed hook installed @ ' + rva(ADDR.fn_srand) +
+        ' (pin=' + (g_rng_seed >>> 0) + ')');
+}
+
 
 // ─── turbo ──────────────────────────────────────────────────────────────
 // Two cooperating pieces:
@@ -1026,7 +1105,13 @@ function installVirtualClockHook() {
     // .replace would make this NativeFunction call recurse through our
     // own handler.)
     const realTGT = new NativeFunction(tgt, 'uint32', [], 'stdcall');
-    g_virtual_now_ms = realTGT() >>> 0;
+    // Determinism mode pins the clock ORIGIN too (see DETERMINISTIC_CLOCK_BASE_MS):
+    // a fixed base makes absolute virtual time — and thus every time-driven
+    // animation phase — reproducible. Otherwise seed from the real clock for a
+    // sane baseline.
+    g_virtual_now_ms = (g_rng_seed !== null)
+        ? DETERMINISTIC_CLOCK_BASE_MS
+        : (realTGT() >>> 0);
 
     // Use attach + retval.replace so the real timeGetTime still runs
     // (cheap — it's a single QueryPerformanceCounter shim on modern
@@ -1044,7 +1129,9 @@ function installVirtualClockHook() {
 
     g_clock_virtualised = true;
     log('turbo v2: winmm!timeGetTime virtualised ' +
-        '(step=' + g_turbo_step_ms + ' ms/frame, main-thread-gated)');
+        '(step=' + g_turbo_step_ms + ' ms/frame, main-thread-gated, ' +
+        'origin=' + (g_rng_seed !== null ? 'FIXED ' + g_virtual_now_ms
+                                         : 'wallclock') + ')');
 }
 
 // ─── silent audio (Miles per-stream/sample volume clamp) ───────────────
@@ -3189,6 +3276,11 @@ rpc.exports = {
             g_force_resolution_w = cfg.force_resolution[0] | 0;
             g_force_resolution_h = cfg.force_resolution[1] | 0;
         }
+        // Fixed CRT-rand seed (--rng-seed). null/undefined = leave alone.
+        g_rng_seed = (cfg.rng_seed === undefined || cfg.rng_seed === null)
+                   ? null
+                   : (cfg.rng_seed | 0) >>> 0;
+        g_det_total_ms_fixed = false;
         // Default ON — the harness never wants the engine confining the host
         // cursor. Pass release_cursor_clip:false to opt back into the engine's
         // native ClipCursor behaviour.
@@ -3225,6 +3317,7 @@ rpc.exports = {
               trace_entries: g_input_trace.length,
               screenshot_frames: g_screenshot_frames_remaining.length,
               force_resolution: cfg.force_resolution || null,
+              rng_seed: g_rng_seed,
               release_cursor_clip: g_release_cursor_clip,
               window_rect: g_window_rect
                   ? [g_window_rect.w, g_window_rect.h, g_window_rect.x, g_window_rect.y]
@@ -3284,6 +3377,13 @@ rpc.exports = {
         if (g_is_retail_target) {
             try { installFrameCounterHook(); }
             catch (e) { err('installFrameCounterHook', e.message); }
+        }
+
+        // RNG determinism pin — install before the engine's first srand()
+        // (init runs well before InitInstance). RVA-based: retail only.
+        if (g_rng_seed !== null && g_is_retail_target) {
+            try { installRngSeedHook(); }
+            catch (e) { err('installRngSeedHook', e.message); }
         }
 
         if (g_turbo_enabled) {

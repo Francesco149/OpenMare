@@ -588,3 +588,26 @@ identity, or ancestry — see `docs/findings/input-trace.md` §"The
 
 > 📍 `tools/frida/openmare-agent.js` `hwndBelongsToGame()`;
 > `docs/findings/input-trace.md` (2026-06-02 section).
+
+## 24. `var_total_ms` (0x006dccf8) carries a huge boot delta because of the lazy main-thread clock latch
+
+The frame limiter `FUN_004bd180` keeps a running total `var_total_ms +=
+(current_elapsed − prev_elapsed)` each frame, where elapsed = `timeGetTime() −
+base`. Innocuous — except the harness virtualises `timeGetTime` for the main
+thread *lazily* (latched on the first frame_limiter call). So the boot init
+`DAT_006dccf0 = timeGetTime()` read **real** wall-clock, and when virtual time
+(based at `0x10000000`) took over, the very first frame's delta was
+`virtual_base − real_boot_ticks` ≈ **224 million ms** — and it varied run-to-run
+by the real boot time. That single bad delta sat in `var_total_ms` for the rest
+of the run, and the terrain reads `(float)var_total_ms` as an animation phase.
+
+Charming bit: the number looks like a plausible "62 hours of uptime" and is
+easy to mistake for a legitimately large accumulator. It's pure artifact — the
+engine running natively (no virtual clock) accumulates small ~17 ms real frame
+deltas and never sees the jump. The fix zeroes it once on the first virtual
+frame. The lesson for the harness: a *lazy* clock latch leaves a window where
+boot-time clock reads are real, and any accumulator seeded in that window
+inherits the discontinuity.
+
+> 📍 `docs/findings/determinism.md` §3; `installFrameCounterHook`
+> (`g_det_total_ms_fixed`).
