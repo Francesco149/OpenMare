@@ -271,10 +271,22 @@ real wins; everything else in the leaf list is a 1-caller helper.
      (panel+24,353), drawn once at town-load by `FUN_00440b20` (ret `0x440c3e`);
      replicated as `build_chrome` piece F in `src/worldrender.c` (meanAbs 5.09 vs
      retail). Whole panel composition now mapped — see
-     `findings/ingame-ui-frame.md` §"Panel composition map". **Remaining panel
-     gaps:** the **tool-button row** (`[BUTTON0..13]`, no INI `Pos=` → needs the
-     `GAMESCREEN0` setup layout RE) and the **top-bar money/date text** + coin
-     button. **Pending user visual-confirm (detail square).**
+     `findings/ingame-ui-frame.md` §"Panel composition map". **(detail square
+     user-confirmed 1:1 2026-06-04; top border deferred.)**
+     **🔍 TOOL-BUTTON ROW fully RE'd (pm39), render alpha-blocked:** 6 alpha
+     icon-glyphs from `images/menu01.tga` (`TEX16037`, 8 buttons × 4 states,
+     32×32 cells) drawn once at town-load via the chrome channel `ret 0x4ad829`
+     (NOT `0x551ffb` — that's the NPC-sprite path; pm38 guess corrected) at
+     `dy=269`, `dx=panel+33+k·41` — L→R ShipList/Vorlauf/News/Build/LeaveTown/
+     Options (Zoom + NextPlayer hidden in single-player). **Deferred** because the
+     glyphs are alpha-on-transparent with soft wood shadows: the exposed blit is
+     additive-only (quirk #22, no `dst·(1−α)+src·α`), so opaque=black boxes /
+     additive=washed detail. **Joins the cursor + minimap bevel + detail
+     lip/shadow** — all four land together once the **SGL-internal source-alpha
+     blit** is RE'd (now the highest-leverage M2 unblock; see
+     `findings/ingame-ui-frame.md` §"Tool-button row"). **Remaining non-alpha
+     panel gap:** the **top-bar money/date text** + coin button (also likely
+     alpha/font-bound).
   2. **32-bit texture path** — the whole port render is 16-bit 565 vs retail's
      32-bit (global; hits the verified terrain identically). Find the texture
      format-depth flag / surface bpp so chrome **and** terrain snap to bit-exact

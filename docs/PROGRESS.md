@@ -7,6 +7,76 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-04 (pm39) — TOOL-BUTTON ROW fully RE'd; render deferred on the alpha wall (4 widgets now wait on one SGL blit)
+
+Took pm38's pick #2 — the tool-button row, the last big gap on chrome D — and
+**reverse-engineered it end-to-end**. The decode is complete and durable; the
+render is **deferred** because it lands squarely on the additive-blit wall
+(quirk #22), the same blocker as three other widgets. No code change this
+session: shipping it additively would be the visibly-wrong hack pm38 declined
+for the detail-square shadow. The win is the RE + a corrected map.
+
+### The decode (from the live blit log, ctx=-1 screen surface)
+
+- **Atlas:** `images/menu01.tga` = `[TEX16037]`, 256×128, `UseAlpha=true`,
+  `Count=32` = **8 button columns × 4 state rows**, every cell 32×32. Columns
+  (by `sx`, with `textures.ini`'s own `;` labels): Bau(0), Zoom(32),
+  Nachrichten(64), NaechsterSpieler(96), Vorlauf(128), Optionen(160),
+  StadtVerlassen(192), Schiffsliste(224). Rows (sy 0/32/64/96) = button states.
+- **Draw:** 6 cells (all neutral, `sy=0`, 32×32) blit **once at town-load**
+  (frame 339 only — a one-time composite like chrome D / the detail square) via
+  the **chrome channel `ret 0x4ad829`**, at `dy=269`, `dx=1029..1234` pitch 41 →
+  **`dx = panel+33 + k·41`** (panel = screen_w−284). L→R: ShipList, Vorlauf,
+  Nachrichten, Bau, StadtVerlassen, Optionen. **Hidden** in single-player: Zoom +
+  NaechsterSpieler.
+- **Correction:** pm38 guessed the buttons drew via `FUN_00551f70`/dest=-4. They
+  do **not** — that path is the **world-space NPC sprites**. The toolbar draws
+  straight to screen through the chrome blit loop; it was just missing from the
+  earlier *steady-frame* read because it only fires on the town-load frame.
+
+### Why deferred — the alpha wall, quirk #22
+
+The retail zoom (`runs/toolbtn/retail_toolbar_zoom.png`, pushed to the feed)
+shows the wood grain running **continuously** behind the icons, each glyph
+smaller than its cell and casting a **soft drop-shadow onto the wood** — true
+source-alpha compositing. The exposed `sgl_DrawBitmapRect` only does opaque
+box-overwrite (→ black boxes over the transparent surround) or additive (→ the
+icons' dark outlines/shadows vanish). Quirk #22 already proved **no** exposed
+blend yields `dst·(1−α)+src·α` (even the two-pass darken trick). So the toolbar
+**joins the title cursor, the minimap inner bevel, and the detail-square
+lip/shadow** — **four** widgets now blocked on the single **SGL-DLL internal
+source-alpha blit**. That makes the SGL alpha blit the highest-leverage next
+move: one RE unblocks all four at once.
+
+### What changed in the tree
+
+- Docs only: `findings/ingame-ui-frame.md` (new §"Tool-button row" with the full
+  atlas/positions/states tables + the `FUN_00551f70` correction; panel map +
+  deferred-widgets bullet updated), `ROADMAP.md` M2, this entry.
+- Capture/feed: `runs/toolbtn/retail_toolbar_zoom.png` (retail icon row ×5);
+  pushed to the feed as the deferred-widget reference.
+
+### Next session — likely picks
+
+1. **SGL-internal source-alpha blit (own-device / Inc 5)** — the high-leverage
+   unblock: lands the **toolbar + cursor + minimap bevel + detail lip/shadow**
+   all at once. Big scope (SGL DLL RE); the user deferred it 2026-06-02 "until
+   more of the SGL DLL is reversed" — **worth re-raising now that 4 widgets wait
+   on it.** Plan stub: `plans/sgl-impl-own-device.md`.
+2. **Top-bar money / town-name / date text** (`TopFontID=2`, `MoneyUpdateMS=60`)
+   + the coin button (30×47 @ (1028,0), ret 0x4af5e2) and hourglass (35×29 @
+   (1248,0)). Needs the font-glyph path; the coin/hourglass may also be alpha.
+   The one remaining panel widget that *might* be non-alpha (the coin face) —
+   check its asset before committing.
+3. **32-bit texture path** (M2 #2) — snap the whole render (chrome + terrain)
+   from 16-bit 565 to retail's 32-bit at once.
+4. Deferred-with-alpha polish bucket (do alongside pick #1): toolbar render,
+   detail-square 15px lip + 13px shadow, minimap bevel, title cursor.
+
+Run: `runs/toolbtn/`. Feed: 1 toolbar reference image.
+
+---
+
 ## 2026-06-04 (pm38) — carved DETAIL SQUARE ported + the whole panel mapped: the empty town-detail wood panel now fills its band
 
 Took pm37's "other panel widgets" pick and landed the **carved detail square**

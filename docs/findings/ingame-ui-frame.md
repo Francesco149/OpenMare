@@ -76,13 +76,18 @@ mapped from the live `runs/minimap/build-trace` blit log):
   blitting either with the additive path brightens where it should darken. They
   land together with the **cursor** and the **minimap bevel** once the
   SGL-internal source-alpha blit is wired (the shared blocker).
-- **Tool-button row** (y ~280–353, over chrome D): still deferred — the
-  `[BUTTON0..13]` widgets (anchor/sail/convoy/news/options/build/zoom… see
-  `[GAMESCREEN0]` BtnIDs). The buttons carry **no `Pos=`** in the INI — positions
-  are assigned programmatically by the `GAMESCREEN0` setup, so a faithful port
-  needs the per-button layout RE (not in any current trace; they go through the
-  generic subframe-blit helper `FUN_00551f70`, ret `0x551ffb`, but the build
-  trace caught only world-space sprite draws on that path, not the panel row).
+- **Tool-button row** (over chrome D @ y269): ✅ **fully RE'd (pm39)**, render
+  **deferred on the alpha wall** (quirk #22). The complete decode is in
+  §"Tool-button row" below. In one line: it's **6 alpha icon-glyphs from
+  `images/menu01.tga` (TEX16037)**, drawn **once at town-load** (frame 339 only,
+  via the *chrome* blit channel `ret 0x4ad829` — **not** `FUN_00551f70`, which
+  is the world-space NPC sprite path; the pm38 "they go through `0x551ffb`" note
+  was a wrong guess, now corrected). Each is a 32×32 cell at `dy=269`,
+  `dx = panel+33 + k·41` (k=0..5). Render is blocked because the glyphs sit on a
+  transparent surround and cast soft shadows onto the wood — opaque blit would
+  box them in black, additive (quirk #22) would wash out their dark detail. They
+  land with the **cursor / minimap bevel / detail shadow** once the SGL-internal
+  source-alpha blit is wired (the shared blocker).
 
 The top bar's **money / town-name / date text** (`TopFontID`, `MoneyUpdateMS`)
 and the coin/hourglass buttons (`AnimButton1/2`) are likewise dynamic. These all
@@ -103,13 +108,82 @@ Every right-panel screen draw on a steady in-game frame, top→bottom (source di
 | 42/53/257 | 1020 | karte strips | minimap carved frame (anims 59–62) | 0x4ad829 | ✅ |
 | 85–180 | 1062+ | dots/box | minimap markers + viewport box        | 0x59c818  | ⬜ (hardcoded box) |
 | 269  | 1020 | 260×69  | HauptscreenD800 (button-row bg)         | 0x4ad829  | ✅ D |
+| 269  | 1029 | 6×(32×32) | tool-button icon glyphs (menu01.tga)  | 0x4ad829  | ⬜ (RE'd pm39; alpha-blocked) |
 | 338  | 1020 | 260×15  | parchment-scroll lip                    | 0x4af5e2  | ⬜   |
 | 353  | 1020 | 260×13  | SchattenPergamentrolle (alpha shadow)   | 0x440d5b  | ⬜ (additive) |
 | 353  | 1020 | 260×247 | **sidemenu/HauptscreenE (carved square)** | 0x440c3e | ✅ F |
 | 600  | 996  | 284×424 | HauptscreenE1280 (ship relief)          | 0x4ad829  | ✅ E |
 
-(Tool-button icons draw over the D band via `FUN_00551f70`; absent from the
-screen-dest log because they composite through dest=-4 — the open RE thread.)
+(Correction to the pm38 footnote: the tool-button icons do **not** draw via
+`FUN_00551f70`/dest=-4. They draw straight to the **screen** surface (ctx=-1)
+through the chrome channel `ret 0x4ad829`, once at town-load — they were simply
+missing from the earlier *steady-frame* read because the toolbar is a one-time
+composite that only fires on the town-load frame (339), not every frame. The
+dest=-4 / `0x551ffb` draws are the **world-space NPC sprites**, a different path.)
+
+## Tool-button row (pm39) — fully decoded, render alpha-blocked
+
+The carved button row on chrome D. RE'd end-to-end from the live blit log
+(`runs/minimap/build-trace/minimap_blit.jsonl`, screen surface ctx=-1) +
+`scripts/textures.ini`; the only open item is the render path (the alpha wall).
+
+### The atlas — `images/menu01.tga` = `[TEX16037]`
+
+A **256×128, UseAlpha=true** atlas, `Count=32` = **8 button columns × 4 state
+rows**, every cell 32×32. The columns (by `sx`) and their `;`-comment labels in
+`textures.ini`:
+
+| col `sx` | button (INI label)        | `[GAMESCREEN0]` key |
+|---------:|---------------------------|---------------------|
+| 0        | Bau (build)               | `BauBtn=9`          |
+| 32       | Zoom                      | `ZoomBtn=8`         |
+| 64       | Nachrichten (news)        | `NachrichtenBtn=4`  |
+| 96       | Naechster Spieler (next player) | `NSpielerBtn=6` |
+| 128      | Vorlauf (fast-forward)    | `VorlaufBtn=7`      |
+| 160      | Optionen (options)        | `OptionenBtn=5`     |
+| 192      | Stadt verlassen (leave town) | `SeeTownBtn=10`  |
+| 224      | Schiffsliste (ship list)  | `ShipListBtn=12`    |
+
+The 4 rows (by `sy` = 0/32/64/96) are the button **states** (neutral + 3
+pressed/hover/disabled variants — exact mapping not needed for the static
+render; subframe index `i = (sx/32)*4 + (sy/32)`, neutral = `sy=0`).
+
+### The live draw — 6 buttons, neutral, one-time at town-load
+
+On the town-load frame (339, and **only** that frame — it's a one-time composite
+like chrome D / the detail square, not a per-frame redraw) six cells blit to the
+**screen** surface (ctx=-1) via the chrome channel `ret 0x4ad829`, all `sy=0`
+(neutral), all 32×32, all `dy=269`:
+
+| order | `dx`  | `sx`  | button            |
+|------:|------:|------:|-------------------|
+| 0     | 1029  | 224   | Schiffsliste      |
+| 1     | 1070  | 128   | Vorlauf           |
+| 2     | 1111  | 64    | Nachrichten       |
+| 3     | 1152  | 0     | Bau               |
+| 4     | 1193  | 192   | Stadt verlassen   |
+| 5     | 1234  | 160   | Optionen          |
+
+Pitch is a uniform **41px**; `dy=269` (top of chrome D). With `panel = screen_w
+− 284` (= 996 @1280) the x is **`panel + 33 + k·41`** for k=0..5. **Hidden** in
+this state: Zoom (`sx=32`) and Naechster Spieler (`sx=96`) — next-player is
+MP-only; zoom is toggled. So the empty-town toolbar is exactly these 6.
+
+### Why it can't render faithfully yet (the alpha wall, quirk #22)
+
+`menu01.tga` is `UseAlpha=true` and the cells are **glyph-on-transparent**: the
+retail zoom (`runs/toolbtn/retail_toolbar_zoom.png`) shows the wood grain running
+*continuously* behind/between the icons, each glyph smaller than its 32×32 cell
+and casting a **soft drop-shadow onto the wood** — i.e. true source-alpha
+compositing. The exposed `sgl_DrawBitmapRect` offers only **opaque box-overwrite**
+(would paint the transparent surround as black boxes) or **additive** (`dst +=
+src·α`, which makes the icons' dark outlines/shadows *vanish* — they'd read as
+faint brightenings of the wood). Quirk #22 already proved there is **no** exposed
+blend (incl. the two-pass darken trick) that yields `dst·(1−α) + src·α`. So a 1:1
+toolbar needs the **SGL-DLL internal source-alpha blit** — the same blocker as
+the **title cursor**, the **minimap inner bevel**, and the **detail-square
+parchment lip/shadow**. Deferred to land with that one piece of work. Porting it
+additively now would be the visibly-wrong hack pm38 declined for the shadow.
 
 ## Port integration (`src/worldrender.c`)
 
