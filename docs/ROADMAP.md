@@ -235,22 +235,28 @@ real wins; everything else in the leaf list is a 1-caller helper.
      `0.aim` stretch+LUT pipeline above was ported (`src/minimap.c`) and
      byte-verified == retail's build output (0.0 diff) — but it paints a blurry
      teal placeholder, not the in-game minimap.
-     **MECHANISM RESOLVED (pm33):** the real steady-state minimap is a **sharp
-     green live terrain render drawn IN PLACE into the same surface** — there is
-     **no swap** (HW write-watchpoint on `this+0x94` = 0 hits / 2377 frames; the
-     build's pointer == the steady-state composite source). It goes teal→green
-     via a **GPU render-target path** (pixel-buffer HW watchpoint = 0 CPU hits;
-     `Lock` does a GPU readback). The surface is bound as render target 4×/frame
-     (`FUN_004b58c0`/`004285c0`/`004ad680`/`004b8ff0`) and drawn via the **SGL
-     DLL 3D path** (`0x05xxxxxx`), not the 2D blit thunks (pm29's
-     downscaled-terrain-render model was right). **Next minimap step: trace the
-     SGL DLL render-to-target + draw-primitive to recover the terrain geometry
-     submission** (probes ready: `--minimap-watch`). The port's
-     composite/box/geometry are 1:1 and drop straight in once the source
-     renders. The same `--minimap-trace` log already captured the **button-row**
-     (`0x551ffb`) + **detail-square** (`0x440c3e`) draw routines. See
-     [`findings/ingame-minimap.md`](findings/ingame-minimap.md) §pm33 + PROGRESS
-     pm33.
+     **MECHANISM RESOLVED (pm34, user-confirmed):** the minimap terrain is a
+     **STATIC town-load build product** (`FUN_0059ceb0`), not a live per-frame
+     render — built once at town-load, composited unchanged every frame after.
+     **TERRAIN RENDERER FOUND (pm35):** within that build, the green terrain is
+     painted by **`FUN_0059ca00`** — a **CPU per-grid-cell terrain colorizer**
+     that Locks the display surface (`this+0x94`) and pokes an ARGB color per
+     cell, keyed by the cell's terrain type (`objtable[cellval]->vtable[0x50]()`
+     → ~106-case color switch; the `0x2a–0x69` range via `FUN_005303c0`'s
+     `0x650`-stride record table). It reads the **two `.town` tile layers** the
+     port already loads (`world.h this+0xc308[2]`). The `.aim` stretch (pm30/31,
+     ported in `src/minimap.c`) is only a **detail overlay** composited between
+     two colorize passes — NOT the terrain (this corrects pm34's ".aim blit-out
+     palette" sub-claim; pm34's draw-census missed `FUN_0059ca00` because a CPU
+     `Lock`+poke is not a draw export). The SGL-3D-render model (pm33) is
+     **abandoned**. **Next minimap step: port `FUN_0059ca00`** — resolve the
+     tile→type accessor `vtable[0x50]` + transcribe the color switch; the grid
+     layers are already in hand. The port's composite/box/geometry are 1:1 and
+     drop straight in once the terrain colorize lands. The same
+     `--minimap-trace` log already captured the **button-row** (`0x551ffb`) +
+     **detail-square** (`0x440c3e`) draw routines. See
+     [`findings/ingame-minimap.md`](findings/ingame-minimap.md) §pm35 + PROGRESS
+     pm35.
   2. **32-bit texture path** — the whole port render is 16-bit 565 vs retail's
      32-bit (global; hits the verified terrain identically). Find the texture
      format-depth flag / surface bpp so chrome **and** terrain snap to bit-exact

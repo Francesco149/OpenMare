@@ -2,24 +2,35 @@
  * minimap.c — in-game panel minimap (M2 dynamic widget).  See minimap.h and
  * docs/findings/ingame-minimap.md.
  *
- * IMPORTANT (RE correction, 2026-06-03): this reproduces the engine's minimap
- * BUILD (FUN_0059ceb0) — which, it turns out, only paints the LOADING
- * PLACEHOLDER.  The build stretches the per-town overview asset
- * iso/towns/<town>.aim (a blurry, teal/tan low-res bitmap) and LUT-recolors it
- * into the displayed surface.  But the *steady-state* in-game minimap is a
- * different, sharp, green, live terrain render that gets assigned into the
- * widget's display-surface slot (this+0x94) AFTER the placeholder build (the
- * build fires exactly once, at town-load frame ~337; the overlay this+0xc0 is
- * 0).  pm30/pm31 mistook this placeholder for the real source.  Byte-verified:
- * our post-LUT surface is IDENTICAL to retail's build output (0.0 diff), but
- * retail's live composite-source at steady state differs by ~39 (it's the
- * green render).  Porting that live render is the next RE thread; this file is
- * the correct foundation (load+stretch+LUT+composite+box are all in place and
- * match retail's build).
+ * INCOMPLETE — renders only the .aim OVERLAY, not the terrain (RE pm35,
+ * 2026-06-03).  Re-reading the build FUN_0059ceb0's decompile
+ * (docs/decompiled/by-address/59ceb0.c) showed it wraps the .aim stretch this
+ * file reproduces in TWO calls to FUN_0059ca00 (lines 31 + 54) — and
+ * FUN_0059ca00 is the REAL minimap terrain renderer: a CPU per-grid-cell
+ * colorizer that Locks the display surface (this+0x94 == this[0x25]) and pokes
+ * an ARGB color per cell, chosen by the cell's terrain-type code
+ * (objtable[cellval]->vtable[0x50]() → a ~106-case color switch, terrain rows
+ * via FUN_005303c0's 0x650-stride record table).  The green terrain you see in
+ * the panel is THAT, not the .aim.  The .aim (a tan/teal overview bitmap) is
+ * composited between the two colorize passes as a detail overlay.  This file
+ * ports only the .aim middle (stretch+LUT+composite+box), so on its own it
+ * paints the tan overlay without the green terrain underneath — a placeholder.
  *
- *   BUILD  FUN_0059ceb0:  load iso/towns/<town>.aim → stretch 272×155 into a
- *          (grid_w*2+1)×grid_h 32-bit lockable surface → recolor every byte
- *          through MINIMAP_LUT (a contrast-compression tone curve, +alpha).
+ * This corrects pm34's "the green is the .aim's 0x5000010→flag-0 blit-out
+ * palette" reconciliation: pm34's draw-census found 0 SGL draws to the surface
+ * because FUN_0059ca00 writes via a CPU Lock+poke (not a draw/blit export), so
+ * the census never saw it.  pm34's other claim — the minimap is a STATIC
+ * town-load build product, not a live per-frame render — still holds (the
+ * colorize passes are part of that one-time build).  See
+ * docs/findings/ingame-minimap.md §pm35.
+ *
+ *   BUILD  FUN_0059ceb0:  FUN_0059ca00(0) colorize  →  load iso/towns/<town>.aim
+ *          → stretch 272×155 into a (grid_w*2+1)×grid_h surface → MINIMAP_LUT
+ *          recolor → blit onto display  →  FUN_0059ca00(1) colorize.
+ *          ▸ TODO: port FUN_0059ca00 (the terrain colorizer) — that lands the
+ *            green.  Needs the tile→terrain-type accessor (vtable[0x50]) + the
+ *            color switch; the two grid layers are already loaded (world.h
+ *            this+0xc308[2]).
  *   DRAW   FUN_0059c590:  composite displayed → panel (panel+25,42); gray
  *          viewport box.  Markers deferred (need the live sim object list).
  *

@@ -8,7 +8,7 @@ own engine callees ported, so it can land today with zero new dependencies. Sort
 OpenMare's src/ is still a thin drop-in shell, so this set is small today and grows as ports land. For the *forward* port path (WinMain → title → menu → campaign) that isn't yet reachable from
 ported code, see `ROADMAP.md`.
 
-- frontier functions: **114**
+- frontier functions: **113**
 - of those, zero-dependency **leaves: 54** (recommended order below)
 
 ## Leaf shortlist — portable today (top 40 by ported-caller count)
@@ -31,7 +31,6 @@ ported code, see `ROADMAP.md`.
 | 0x402de0 | 19 | 1 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
 | 0x4bb9d0 | 22 | 1 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x535740 | 23 | 1 | settlement data + caravan logistics + diplomacy + building + naval ops |
-| 0x5303c0 | 24 | 1 | settlement data + caravan logistics + diplomacy + building + naval ops |
 | 0x402940 | 25 | 1 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
 | 0x4643a0 | 32 | 1 | CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool |
 | 0x4aee50 | 35 | 1 | screen dispatcher + world view + archive load + SGL thunks |
@@ -55,6 +54,7 @@ ported code, see `ROADMAP.md`.
 | 0x4aec40 | 134 | 1 | screen dispatcher + world view + archive load + SGL thunks |
 | 0x58b5f0 | 144 | 1 | NPC AI + hex pathfinding + map tile render + melee |
 | 0x58b3f0 | 145 | 1 | NPC AI + hex pathfinding + map tile render + melee |
+| 0x59b410 | 151 | 1 | NPC AI + hex pathfinding + map tile render + melee |
 
 ## Full frontier by address band
 
@@ -90,13 +90,13 @@ ported code, see `ROADMAP.md`.
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
 | 0x43e040 | 43 | 1 | 3 |  |
-| 0x43e148 | 158 | 1 | 5 |  |
+| 0x43e148 | 158 | 1 | 4 |  |
 | 0x4349a0 | 184 | 1 | 0 | ✓ |
 | 0x43edb0 | 193 | 1 | 1 |  |
 | 0x43ea60 | 370 | 1 | 3 |  |
 | 0x43fba0 | 372 | 1 | 4 |  |
 | 0x43e8e0 | 380 | 1 | 2 |  |
-| 0x43f2b0 | 434 | 1 | 4 |  |
+| 0x43f2b0 | 434 | 1 | 3 |  |
 | 0x438ea0 | 1088 | 1 | 5 |  |
 
 ### menu/UI framework + AIL audio + NPC sim + pathfinding (2)
@@ -181,12 +181,11 @@ ported code, see `ROADMAP.md`.
 | 0x503ac0 | 61 | 1 | 1 |  |
 | 0x4f99b0 | 389 | 1 | 0 | ✓ |
 
-### settlement data + caravan logistics + diplomacy + building + naval ops (15)
+### settlement data + caravan logistics + diplomacy + building + naval ops (14)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
 | 0x535740 | 23 | 1 | 0 | ✓ |
-| 0x5303c0 | 24 | 1 | 0 | ✓ |
 | 0x5512d0 | 34 | 1 | 1 |  |
 | 0x551300 | 34 | 1 | 1 |  |
 | 0x558d00 | 34 | 1 | 1 |  |
@@ -196,10 +195,10 @@ ported code, see `ROADMAP.md`.
 | 0x547f10 | 180 | 1 | 4 |  |
 | 0x5513f0 | 497 | 1 | 5 |  |
 | 0x54b230 | 715 | 1 | 4 |  |
-| 0x521580 | 892 | 1 | 6 |  |
+| 0x521580 | 892 | 1 | 5 |  |
 | 0x557d10 | 1953 | 1 | 36 |  |
 | 0x54f7e0 | 2480 | 1 | 53 |  |
-| 0x546870 | 2589 | 1 | 27 |  |
+| 0x546870 | 2589 | 1 | 26 |  |
 
 ### NPC AI + hex pathfinding + map tile render + melee (29)
 
@@ -225,12 +224,12 @@ ported code, see `ROADMAP.md`.
 | 0x590d70 | 163 | 1 | 0 | ✓ |
 | 0x58a920 | 270 | 1 | 3 |  |
 | 0x58d030 | 280 | 1 | 1 |  |
+| 0x59d780 | 280 | 1 | 0 | ✓ |
 | 0x58b090 | 286 | 1 | 1 |  |
 | 0x59da40 | 402 | 1 | 0 | ✓ |
 | 0x58b1b0 | 565 | 1 | 4 |  |
 | 0x598280 | 607 | 1 | 4 |  |
 | 0x58ad30 | 861 | 1 | 3 |  |
-| 0x59ca00 | 878 | 1 | 2 |  |
 | 0x5928a0 | 1223 | 1 | 3 |  |
 | 0x58f4e0 | 2314 | 1 | 9 |  |
 | 0x595ca0 | 4594 | 1 | 10 |  |

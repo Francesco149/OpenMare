@@ -1,5 +1,96 @@
 # In-game minimap — the panel's top widget (M2 dynamic widgets)
 
+> ## ✅ TERRAIN RENDERER FOUND (pm35, 2026-06-03): `FUN_0059ca00`, a CPU per-cell terrain colorizer — the `.aim` is only an overlay
+>
+> **pm34's mechanism claim (static town-load build product) is RIGHT and stands.
+> What pm34 got wrong is the *internal attribution* of the green terrain.** It
+> credited the green to "the `.aim`'s `0x5000010`→flag-0 blit-out applying a
+> palette (tan→green)". The build's own decompile
+> (`docs/decompiled/by-address/59ceb0.c`) shows otherwise: the `.aim`
+> stretch+LUT+blit pm34/pm32 studied is **bracketed by two calls to
+> `FUN_0059ca00`** (lines 31 + 54), and **`FUN_0059ca00` is the real minimap
+> terrain renderer.**
+>
+> ### What `FUN_0059ca00(param_1)` does (`docs/decompiled/by-address/59ca00.c`)
+>
+> A **CPU per-grid-cell colorizer** that paints terrain straight into the
+> display surface:
+> 1. **Locks the display surface** — `LockTexture(this+0x94, lk, 3)` (line 22).
+>    `this+0x94` **is** `this[0x25]`, the build's freshly-allocated displayed
+>    surface (`0x25*4 = 0x94`). So it writes the *same* surface that gets
+>    composited to the panel.
+> 2. **Walks the world grid** `DAT_006e51ac`: rows `0..grid_h` (`+0xc318`), and
+>    within each row writes **2 px per grid column** (`+0xc314`) — exactly the
+>    `(grid_w*2+1)×grid_h` surface size. `param_1` (0 or 1) selects which of the
+>    **two `.town` tile layers** to read: `*(DAT_006e51ac + 0xc308 + param_1*4)`
+>    (the `this+0xc308[2]` layer array the port already loads, world.h).
+> 3. **Per cell, picks an ARGB color by terrain type.** The cell value (a u16
+>    tile id) indexes an object table `*(DAT_006e51ac+0x98)`; the object's
+>    `vtable[0x50]()` returns a **terrain-type code 0x00–0x69**; a ~106-case
+>    `switch` maps the code → a fixed ARGB color (e.g. default `0xFF5A832D`
+>    green; `0xe`→`0xFF226192` water-blue; `0x12/0x13` use town-index vs
+>    town-count for town colors). The big case range `0x2a–0x69` looks the type
+>    up in **`FUN_005303c0`** (`type*0x650 + base[0x78]`, a record array) and
+>    reads `*(short*)(rec+8)` to choose between two greens. Cells whose layer
+>    value is `0` are **skipped** (left transparent → the `.aim`/other layer
+>    shows through).
+> 4. **Writes `*piVar6 = color`** into the locked surface, then unlocks
+>    (line 256).
+>
+> ### Why pm34's evidence is consistent (reconciled, not contradicted)
+>
+> - pm34's **23-export draw census found 0 draws to the surface** — correct,
+>   because `FUN_0059ca00` writes by **CPU `Lock`+poke**, which is **not** a
+>   draw/blit/copy export. The census never instrumented the CPU write path, so
+>   it couldn't see the terrain being painted.
+> - pm34 saw the surface **go green at f337 and never change** — that f337 write
+>   **is** the build's `FUN_0059ca00` passes (+ the `.aim` blit). Static
+>   thereafter: still true.
+> - pm34's **display-surface == on-screen panel** (mean-abs 8.86) — still true,
+>   and the **user-verified parity row stands**: the user confirmed the captured
+>   *built surface* == the on-screen minimap. That confirmation is about the
+>   build's **output**, which includes the `FUN_0059ca00` terrain — it is *not* a
+>   confirmation of the ".aim is the terrain" sub-claim, so nothing the user
+>   signed off on is overturned.
+>
+> ### Build order (`FUN_0059ceb0`, corrected)
+>
+> ```
+>   alloc display surface this[0x25] (= this+0x94), flag 0
+>   FUN_0059ca00(0)                       // colorize from .town layer 0  → display
+>   if (.aim source present) {
+>       stretch .aim 272×155 → work(0x5000010) → CPU LUT recolor
+>       blit work → display                // .aim detail overlay (color-keyed)
+>   }
+>   FUN_0059ca00(1)                       // colorize from .town layer 1  → display
+>   (optional extra downscale if display > widget display-dims this[0xb/0xc])
+> ```
+>
+> ### What this means for the port
+>
+> `src/minimap.c` ports **only the `.aim` middle** (stretch+LUT+composite+box),
+> so it paints the tan overlay **without** the green terrain — a placeholder, as
+> the file header now says. The real terrain needs **`FUN_0059ca00` ported** as
+> a CPU colorizer over the port's already-loaded two `.town` layers
+> (`world.h this+0xc308[2]`). The remaining unknowns are the **tile→type
+> accessor** (`objtable[cellval]->vtable[0x50]()`, ~the same tile taxonomy the
+> main-view rasterizer `FUN_00586550` uses) and the **`FUN_005303c0` record
+> table** (`0x650` stride). Once the type code per tile is recoverable from
+> port-side data, the color `switch` transcribes directly from the decompile.
+> The earlier two-surface `.aim` blit experiment (work→display via
+> `DrawBitmapRect`) is **abandoned**: it left the panel black (the GPU blit
+> between offscreen surfaces doesn't flush outside a render context, and without
+> the colorizer the surface has no terrain base anyway). The faithful path is
+> the CPU colorize, mirroring the engine.
+>
+> **Next minimap step:** port `FUN_0059ca00` — resolve `vtable[0x50]`
+> (tile id → terrain-type code) from the tile objects in `DAT_006e51ac+0x98`,
+> transcribe the color `switch`, render both layers into the displayed surface
+> by CPU `Lock`+poke. Verify port `--render-town` minimap crop vs retail
+> `anchor_INGAME` panel `(1021,42)+257×226` on the feed.
+>
+> ---
+>
 > ## ✅ MECHANISM RESOLVED — for real (pm34, 2026-06-03): a STATIC town-load build product, NOT a live render
 >
 > **pm33 and pm32 were both wrong about the mechanism.** There is **no live

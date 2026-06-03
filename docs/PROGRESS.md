@@ -7,6 +7,67 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-03 (pm35) — minimap TERRAIN renderer found: `FUN_0059ca00`, a CPU per-cell colorizer (corrects pm34's internal attribution)
+
+Picked pm34's "next session pick #1" — land the minimap green in the port via
+the two-surface `.aim` build (working `0x5000010` → LUT → blit to a flag-0
+display surface). **Implementing it disproved the model it rests on.** The
+two-surface blit left the panel **black** (the work→display `DrawBitmapRect`
+between offscreen surfaces doesn't flush outside a render context), which sent
+me back to the build's own decompile — and that revealed the real terrain
+renderer pm34/pm32/pm33 all missed.
+
+### The finding — `FUN_0059ceb0` (build) calls `FUN_0059ca00` twice
+
+`docs/decompiled/by-address/59ceb0.c` lines 31 + 54 bracket the `.aim`
+stretch+LUT+blit (the part `src/minimap.c` reproduces) with two calls to
+**`FUN_0059ca00`**, which is the actual minimap terrain renderer
+(`docs/decompiled/by-address/59ca00.c`):
+
+- **CPU per-grid-cell colorizer.** Locks the display surface
+  `LockTexture(this+0x94, …)` — and `this+0x94` **is** `this[0x25]`, the build's
+  displayed surface (`0x25*4 = 0x94`). Walks `DAT_006e51ac` grid (`+0xc318` rows
+  × `+0xc314` cols, **2 px/col** = the `(grid_w*2+1)×grid_h` surface), reading
+  one of the **two `.town` tile layers** (`+0xc308 + param_1*4`). Per cell:
+  `objtable[cellval]->vtable[0x50]()` → terrain-type code `0x00–0x69` → ~106-case
+  `switch` → fixed ARGB color (default `0xFF5A832D` green, `0xe`→`0xFF226192`
+  water; `0x2a–0x69` via `FUN_005303c0`'s `0x650`-stride record table). Pokes
+  `*p = color`; cells with layer value `0` are skipped. The **green terrain is
+  this**, not the `.aim`.
+- **Reconciles pm34, doesn't contradict it.** pm34's draw-census found "0 draws
+  to the surface" because `FUN_0059ca00` writes by **CPU `Lock`+poke**, not a
+  draw/blit export — the census never instrumented that path. pm34's "static,
+  built once, green at f337" still holds (the colorize is part of that one-time
+  build). The user-verified parity row (captured built surface == on-screen
+  minimap) is **unaffected** — it confirmed the build's *output*, which includes
+  this terrain.
+
+### What changed in the tree
+
+- **Reverted** the two-surface `.aim` change in `src/minimap.c` (it regressed
+  the panel to black and was built on the wrong model). Refreshed the file
+  header to state it renders only the `.aim` **overlay** (a placeholder) and
+  that `FUN_0059ca00` is the terrain TODO.
+- Docs: `findings/ingame-minimap.md` §pm35 (full writeup + reconciliation),
+  `findings/verified-parity.md` (refined the minimap row's note — row still
+  valid), `ROADMAP.md` M2 minimap step.
+
+### Next session — likely pick
+
+Port `FUN_0059ca00`: the one remaining unknown is the **tile→terrain-type
+accessor** `objtable[cellval]->vtable[0x50]()` (the tile taxonomy the main-view
+rasterizer `FUN_00586550` also uses) and `FUN_005303c0`'s record table; the two
+grid layers are already loaded. Resolve the type code per tile from port-side
+data, transcribe the color `switch`, CPU-colorize both layers into the display
+surface, then composite via the existing `minimap_draw`. Verify the
+`--render-town` minimap crop vs retail `anchor_INGAME` panel `(1021,42)+257×226`
+on the feed.
+
+Run: `runs/minimap/port-2/` (the black two-surface capture that triggered the
+re-RE).
+
+---
+
 ## 2026-06-03 (pm34) — minimap mechanism RE-RESOLVED: a STATIC town-load build product, NOT a live render (corrects pm33 + pm32)
 
 Took pm33's "next thread" — trace the live SGL 3D world→minimap render — and in
