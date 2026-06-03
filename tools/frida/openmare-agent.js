@@ -1042,23 +1042,30 @@ function installFrameCounterHook() {
                     try {
                         const dll = Process.findModuleByName('ddraw_Dll.dll');
                         if (dll) {
+                            // Describe a surface object: w/h/bpp/fmt/stride at
+                            // the base-surface fields (+0x20..+0x28).
+                            const surf = function (lbl, p) {
+                                if (p.isNull()) return lbl + '=null';
+                                return lbl + '[w=' + p.add(0x20).readU16() +
+                                    ' h=' + p.add(0x22).readU16() +
+                                    ' bpp=' + p.add(0x24).readU8() +
+                                    ' fmt=' + p.add(0x25).readU8() +
+                                    ' str=' + p.add(0x28).readU32() + ']';
+                            };
                             const screen = dll.base.add(0x80b3c).readPointer();
-                            const sbpp = screen.add(0x60).readU32();
-                            const sw   = screen.add(0x58).readU32();
-                            const sh   = screen.add(0x5c).readU32();
                             const bb   = screen.add(0x6c).readPointer();
-                            const bw   = bb.add(0x20).readU16();
-                            const bh   = bb.add(0x22).readU16();
-                            const bbpp = bb.add(0x24).readU8();
-                            const bfmt = bb.add(0x25).readU8();
-                            const bstr = bb.add(0x28).readU32();
-                            const bds  = bb.add(0x48).readPointer();
+                            const secondary = dll.base.add(0x80b38).readPointer();
+                            const adest = dll.base.add(0x6e984).readPointer();
+                            const asrc  = dll.base.add(0x6e980).readPointer();
                             send({kind: 'log', msg:
-                                'SGLFMT: screen=' + screen + ' bpp=' + sbpp +
-                                ' ' + sw + 'x' + sh + ' | back_buffer=' + bb +
-                                ' w=' + bw + ' h=' + bh + ' bpp_byte=' + bbpp +
-                                ' fmt_byte=' + bfmt + ' stride=' + bstr +
-                                ' ddsurf=' + bds});
+                                'SGLFMT: screen=' + screen + ' bpp=' +
+                                screen.add(0x60).readU32() + ' ' +
+                                screen.add(0x58).readU32() + 'x' +
+                                screen.add(0x5c).readU32() + ' | ' +
+                                surf('back_buffer', bb) + ' | ' +
+                                surf('secondary', secondary) + ' | ' +
+                                surf('active_dest', adest) + ' | ' +
+                                surf('active_src', asrc)});
                         } else {
                             send({kind: 'log', msg: 'SGLFMT: ddraw_Dll.dll not found'});
                         }
@@ -2653,6 +2660,68 @@ function installSglTraceProbes() {
         'manual_frame_counter > ' + g_sgl_trace_until_frame);
 }
 
+// ─── AIM decode trace (565 investigation) ────────────────────────────────
+// Hook AIM.dll's decoders and dump the AIM_IMAGE / AIM_GFXDEF struct so we can
+// see the decoded pixel-format/depth for each texture, in retail vs port. AIM
+// is pulled in as a static import of ddraw_Dll.dll, which the engine loads via
+// LoadLibrary — so install as soon as AIM.dll appears (LoadLibrary* fallback),
+// independent of EXE VAs (works for both retail and the drop-in). The decoder
+// fires at boot during the texture preload, before the EXE-VA sgl-trace hooks.
+let g_aim_trace_installed = false;
+let g_aim_call_count = 0;
+function installAimDecodeTrace() {
+    if (g_aim_trace_installed) return true;
+    const aim = Process.findModuleByName('AIM.dll');
+    if (!aim) return false;
+    const dump = function (label, p) {
+        if (p.isNull()) return label + '=null';
+        let ws = [];
+        for (let i = 0; i < 12; i++) {
+            try { ws.push('0x' + p.add(i * 4).readU32().toString(16)); }
+            catch (_) { ws.push('?'); }
+        }
+        return label + '[' + ws.join(' ') + ']';
+    };
+    const hook = function (name, isConvertRaw, isGetFmt) {
+        const exp = aim.findExportByName(name);
+        if (!exp) { log('aim_trace: ' + name + ' NOT found'); return; }
+        Interceptor.attach(exp, {
+            onEnter: function (args) { this.s = args[0]; },
+            onLeave: function (retval) {
+                if (g_aim_call_count > 200) return;
+                g_aim_call_count++;
+                // For CONVERT_RAW the struct is fully decoded on entry; for
+                // GETFILEFORMAT it is filled on the way out. Dump on leave
+                // either way (struct persists).
+                send({kind: 'log', msg: 'AIM ' + name + ' rc=' + retval +
+                      ' ' + dump('img', this.s)});
+            },
+        });
+        log('aim_trace: hooked ' + name + ' @ ' + exp);
+    };
+    hook('?AIM_CONVERT_RAW@@YAHPAUAIM_IMAGE@@@Z', true, false);
+    hook('?AIM_GETFILEFORMAT_FROMMEM@@YAHPAUAIM_GFXDEF@@PBDPAEJ@Z', false, true);
+    hook('?AIM_CONVERT_MEMFILE@@YAHPAUAIM_IMAGE@@PBDPAEJ@Z', true, false);
+    g_aim_trace_installed = true;
+    log('aim_trace: installed on AIM.dll @ ' + aim.base);
+    return true;
+}
+function armAimDecodeTrace() {
+    if (installAimDecodeTrace()) return;
+    const k32 = Process.findModuleByName('kernel32.dll');
+    if (!k32) { err('armAimDecodeTrace', 'kernel32 not loaded'); return; }
+    const arm = function (nm, wide) {
+        const exp = k32.findExportByName(nm);
+        if (!exp) return;
+        Interceptor.attach(exp, {
+            onLeave: function () { installAimDecodeTrace(); },
+        });
+    };
+    arm('LoadLibraryA', false); arm('LoadLibraryW', true);
+    arm('LoadLibraryExA', false); arm('LoadLibraryExW', true);
+    log('aim_trace: AIM.dll not loaded yet; armed LoadLibrary* watch');
+}
+
 function installD3D9PresentTrace() {
     // Attach onEnter of one of the per-frame device methods (Present /
     // EndScene). Both fire once per rendered frame in the wrapper-rendered
@@ -2674,6 +2743,33 @@ function installD3D9PresentTrace() {
                     // IDirect3DSurface9::GetDesc (vtable[12]). Definitive read
                     // of the composite-surface bit depth. (565 investigation)
                     if (methodName === 'UpdateSurface') {
+                        // One-shot SGL surface-format dump (works in the port,
+                        // whose frame counter never advances for the gated
+                        // frame-tick probe).
+                        if (!g_sgl_fmt_probed) {
+                            g_sgl_fmt_probed = true;
+                            try {
+                                const dll = Process.findModuleByName('ddraw_Dll.dll');
+                                if (dll) {
+                                    const surf = function (lbl, p) {
+                                        if (p.isNull()) return lbl + '=null';
+                                        return lbl + '[w=' + p.add(0x20).readU16() +
+                                            ' h=' + p.add(0x22).readU16() +
+                                            ' bpp=' + p.add(0x24).readU8() +
+                                            ' fmt=' + p.add(0x25).readU8() +
+                                            ' str=' + p.add(0x28).readU32() + ']';
+                                    };
+                                    const screen = dll.base.add(0x80b3c).readPointer();
+                                    send({kind: 'log', msg: 'SGLFMT: screen=' + screen +
+                                        ' bpp=' + screen.add(0x60).readU32() + ' ' +
+                                        screen.add(0x58).readU32() + 'x' + screen.add(0x5c).readU32() +
+                                        ' | ' + surf('back_buffer', screen.add(0x6c).readPointer()) +
+                                        ' | ' + surf('secondary', dll.base.add(0x80b38).readPointer()) +
+                                        ' | ' + surf('active_dest', dll.base.add(0x6e984).readPointer()) +
+                                        ' | ' + surf('active_src', dll.base.add(0x6e980).readPointer())});
+                                }
+                            } catch (e) { err('sglfmt_updsurf', e.message); }
+                        }
                         try {
                             const srcSurf = args[1];
                             const dstSurf = args[3];
@@ -3851,6 +3947,8 @@ rpc.exports = {
             // RVA-based: retail target only.
             try { installSglCallTrace(); }
             catch (e) { err('installSglCallTrace', e.message); }
+            try { armAimDecodeTrace(); }
+            catch (e) { err('armAimDecodeTrace', e.message); }
         }
         if (g_d3d9_trace_enabled) {
             // Arm BEFORE resume — d3d9.dll is loaded by the wrapper
@@ -3860,6 +3958,8 @@ rpc.exports = {
             // ~30 ms after engine main-thread entry.
             try { installD3D9PresentTrace(); }
             catch (e) { err('installD3D9PresentTrace', e.message); }
+            try { armAimDecodeTrace(); }
+            catch (e) { err('armAimDecodeTrace', e.message); }
         }
         if (g_ddraw_trace_enabled) {
             // Arm BEFORE resume. ddraw.dll is normally pulled in by the

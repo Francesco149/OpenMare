@@ -72,6 +72,55 @@ is the 1280-layout (`E1280` etc.), so the geom-dump retail run *did* render at
 in the frida runs here but 1280 in geom-dump. Resolution is a *separate* axis
 from the 565 question (the 565 reproduces at every resolution).
 
+## Update 2 — the AIM decode and EVERY SGL surface format are identical
+
+Early-boot AIM trace (`armAimDecodeTrace`, fires before the EXE-VA sgl-trace
+hooks) + a multi-surface SGLFMT probe settled it: **nothing in the format/data
+path differs between port and retail.**
+
+- **AIM decode is byte-identical.** `AIM_CONVERT_RAW` / `_MEMFILE` /
+  `GETFILEFORMAT_FROMMEM` produce the same `AIM_IMAGE` for the same texture in
+  both: `bpp=4` (32-bit), same width/height/stride. Textures are decoded to
+  full 888 in **both**.
+- **Every SGL surface is identically formatted** (probe via `ddraw_Dll.dll`
+  base globals, dumped from the `UpdateSurface` hook so it works in the port
+  too):
+
+  ```
+  RETAIL: screen bpp=16 800x600  | back_buffer bpp=2 fmt=7 | secondary bpp=4 fmt=4 str=3200 | active_dest bpp=4 fmt=4 str=3200
+  PORT:   screen bpp=32 1280x1024| back_buffer bpp=2 fmt=7 | secondary bpp=4 fmt=4 str=7680 | active_dest bpp=4 fmt=4 str=7680
+  ```
+
+  The 2D blit **destination** (`active_dest` = the secondary surface,
+  `DAT_0506e984`/`DAT_05080b38`) is **bpp=4 / fmt=4 (32-bit) in BOTH**.
+- Port composite VALUES (LockRect on the `UpdateSurface` source) = **100 %**
+  565; retail = ~5–7 %. So the blit writes 565 into a 32-bit dest **in the port
+  only**, from 888 textures, with byte-identical surface descriptors.
+
+**Therefore the 565 is NOT a format/decode difference at all.** With every
+surface descriptor and the decoded texture identical, the only thing left is the
+**blit routine that gets selected** (the SGL 2D rasterizer dispatches a
+per-surface blend/copy routine — `FUN_05014740` reads the dest `+0x37` and
+indexes a routine table; see `sgl-renderer.md` §blend-mode) **or a global
+render-mode flag set during SGL init that the port's bring-up leaves at a
+16-bit-output default.** Screen `+0x60` bpp is NOT it (port@16 still 565;
+retail@16 is 888 — identical bpp, opposite output).
+
+## Update-2 next experiment (the precise remaining target)
+
+1. **Hook the blit worker** `FUN_05014740` (and the routine-table dispatch it
+   indexes off `+0x37`) in both port and retail; log which concrete blit/copy
+   routine address is chosen for the composite blit. If they differ, walk back
+   to what selects it.
+2. **Diff the SGL init sequence.** The port's bring-up (`src/main.c`:
+   `sgl_InitHardware` → CreateWindow → `sgl_InitScreen` →
+   `sgl_SetScreenDimensions` → `AddClipRect`) is leaner than retail's. Trace
+   retail's full SGL init call list (esp. `FUN_0501c450` global init, the
+   mode-set chain `FUN_05025030/0e0/270/340`, and anything that writes the
+   render-mode / blit-routine globals like `DAT_0505f73c`, `DAT_05080b6e`,
+   `DAT_05080acc`) and find the step the port skips or mis-orders that leaves
+   the rasterizer in a 565-output mode.
+
 ## Current best hypothesis (UNCONFIRMED) + the decisive next experiment
 
 The 565 is introduced when the SGL **decodes/blits texels** — either the texture
