@@ -7,6 +7,72 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-03 (pm34) — minimap mechanism RE-RESOLVED: a STATIC town-load build product, NOT a live render (corrects pm33 + pm32)
+
+Took pm33's "next thread" — trace the live SGL 3D world→minimap render — and in
+the course of instrumenting it **disproved the premise**: there is no live
+render. The minimap **terrain** is built **once** at town-load (`FUN_0059ceb0`)
+and is **static** for the whole town session. pm33's "in-place GPU re-render
+every frame" and pm32's "second green surface swapped in" are both wrong. A
+clean, heavily-evidenced RE correction that makes the port far more tractable
+(no SGL 3D renderer to reverse).
+
+### What landed (harness — `tools/frida/openmare-agent.js`, gated by `--minimap-watch`)
+
+- **SGL 3D-draw census**: hooks 23 SGL draw/blit/copy exports at their resolved
+  DLL fn-pointers (installed at the build hook, when the DLL is loaded), gated
+  three ways — active **clipper** == minimap clipper, **any arg** == the minimap
+  surface or an inner pointer of its struct, or `SetRenderDest`==minimap. Plus an
+  **active-clipper tracker** (dumps each clipper's 0x70 struct) and a **surface-
+  struct dump** (collects inner D3D/DDraw pointers for arg-matching). Frida can't
+  trampoline 1-byte stubs (`sgl_Begin3D`/`Finish3D`) — wrapped each attach in
+  try/catch so one un-hookable export doesn't abort the install.
+- **Green-flip mean-color sampler**: Locks `widget+0x94` at each
+  `fn_end_of_frame`, 16×16 grid mean RGB, logs on change — pins *when* the
+  surface goes green. New event kinds: `mm3d` / `mmclip` / `mmsurf` / `mmcolor`.
+
+### The finding (corrects pm33 + pm32) — see `findings/ingame-minimap.md` §pm34
+
+1. **Green at frame 337, never changes** (sampler: one event, `rgb=[70,118,67]`,
+   0 changes through f400).
+2. **Zero draws to the surface** across f337–400 (23-fn census, all 3 gates) —
+   and 0 from the 2D thunks (31k blits/frame all hit the **main** RT, a
+   different surface).
+3. **Static surface == on-screen minimap**: mean-abs-diff **8.86**, 85.5 % px
+   identical; the 11.8 % big-diff pixels are the box + markers the panel adds
+   (matches pm32's own 8.9). Pushed `display+0x94 vs on-screen panel` to the feed.
+4. **Build decompile** (`FUN_0059ceb0`): stretch `.aim` → working (`0x5000010`)
+   → CPU LUT-recolor → **blit working→display (flag 0)**. The **working→display
+   blit is the tan→green step** (the `0x5000010` format's palette applied on
+   blit-out). Fires once at town-load.
+
+### Port gap (precise)
+
+`src/minimap.c` allocates the displayed surface with flag `0x5000010`
+(`SRC_FLAGS`) and stretches+LUTs into it directly, **skipping** the
+working→display blit — so it composites the **tan** working surface. Fix: mirror
+`FUN_0059ceb0` — working (`0x5000010`) + separate display (flag **0**) +
+`DrawBitmapRect(working→display)`. **Known blocker** (already noted in the file):
+a prior two-surface attempt had the work→display blit land **all-zero** while the
+per-frame `Begin3D` 3D target was held — the blit must run with the right RT
+bound / outside `Begin3D`.
+
+### Next session — likely picks
+
+1. **Land the minimap green in the port**: implement the two-surface build in
+   `src/minimap.c` (working `0x5000010` + display flag 0 + work→disp blit),
+   solving the all-zero/`Begin3D`-target timing. Verify via a `--render-town`
+   drop-in capture → port-vs-retail panel diff to the feed (target the 8.86
+   terrain match, then add box; markers need the live sim object list).
+2. If the work→disp blit stays stubborn, fall back to reading the build's
+   green output offline and baking it, but prefer the faithful SGL path.
+3. Then the **other dynamic panel widgets** (tool-button row, top-bar
+   money/town/date text) — tractable, ini-driven, like the pm28 static chrome.
+
+Runs: `runs/minimap/{greenflip,3d-census2..7}/`. Feed: 2 minimap visuals.
+
+---
+
 ## 2026-06-03 (pm33) — minimap mechanism RESOLVED: in-place GPU re-render of the SAME surface (no swap); real renderer = SGL DLL 3D path
 
 Took pm32's open thread ("find the live terrain→minimap renderer + where

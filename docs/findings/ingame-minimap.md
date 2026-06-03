@@ -1,6 +1,89 @@
 # In-game minimap — the panel's top widget (M2 dynamic widgets)
 
-> ## ✅ MECHANISM RESOLVED (pm33, 2026-06-03): in-place GPU re-render of the SAME surface — NOT a swap
+> ## ✅ MECHANISM RESOLVED — for real (pm34, 2026-06-03): a STATIC town-load build product, NOT a live render
+>
+> **pm33 and pm32 were both wrong about the mechanism.** There is **no live
+> terrain render** — neither the "in-place GPU re-render every frame" (pm33) nor
+> the "second green surface swapped in" (pm32). The minimap **terrain** is
+> produced **once, at town-load, by the build `FUN_0059ceb0`**, and is then
+> **static** for the whole town session. The only per-frame work is compositing
+> that static surface to the panel + drawing the viewport box and town/ship
+> markers.
+>
+> ### The decisive evidence (all this session, run dirs `runs/minimap/{greenflip,3d-census2..7}/`, harness `--minimap-watch`)
+>
+> 1. **The display surface (`widget+0x94`) is GREEN at frame 337 and never
+>    changes.** A per-frame coarse-mean sampler (Lock the surface at each
+>    `fn_end_of_frame`, 16×16 grid mean, log on change) emitted **exactly one**
+>    event: `frame=337 rgb=[70,118,67]` (green). **Zero** further changes through
+>    f400. If it were re-rendered each frame the mean would still be logged once
+>    (no change) — but combined with #2 this is conclusive.
+> 2. **Nothing draws to the surface.** A census of **23 SGL draw / blit / copy
+>    exports** (`DrawScene`, `DrawSingleObject`, `DrawBackdrop`, `DrawMesh`,
+>    `DrawOdinMesh`, `DrawTriangleListVB`/indexed, `3dPoly_*`, `2dPoly_*`,
+>    `DrawLine`, `3dLine*`, `Blt`, `Blt_RC`, `DrawBitmapRectWithAlphaMask`,
+>    `OffscreenToFront[_RC]`, …), gated three ways — (a) active clipper ==
+>    minimap clipper, (b) **any argument == the minimap surface or any inner
+>    pointer of its struct**, (c) `SetRenderDest`==minimap fallback — caught
+>    **zero** draws to the surface across f337–400. The 2D-thunk hooks
+>    (`DrawBitmapRect`/`Stretch`/`Fill`) independently caught **0** to it
+>    (31k blits/frame all go to the **main** RT, a different surface).
+> 3. **The static surface == the on-screen minimap.** The bare display surface
+>    vs the on-screen panel crop (retail f380, region `(1021,42)+257×226`):
+>    **mean-abs-diff 8.86**, **85.5 %** of pixels identical (<8). The **11.8 %**
+>    big-diff pixels are the **box + markers overlay** the panel draws on top
+>    (matches pm32's independent 8.9 measurement of the same pair).
+> 4. **The build decompile says exactly this.** `FUN_0059ceb0` (below) stretches
+>    `iso\towns\<idx>.aim` into a working surface (flag `0x5000010`), CPU
+>    LUT-recolors it, then **blits working→display** (a flag-`0x5000010` →
+>    flag-`0` surface, line 50). It "fires exactly once at town-load" (pm32). The
+>    **green is produced by that working→display blit** — the `0x5000010`
+>    format's palette/colorspace is applied on blit-out. (The "teal/tan" pm32 saw
+>    was the **working** surface's raw `0x5000010` bytes; the green is the
+>    flag-`0` blit result == `+0x94`.)
+>
+> ### How pm32/pm33 went wrong (reconciled, not contradicted)
+>
+> - pm32 dumped the **working** surface (`mmwork`, `0x5000010`, tan) and the
+>   **display** surface (`+0x94`, green) and — seeing them differ — concluded
+>   `+0x94` was a *separate* live-rendered surface. In fact `+0x94` is the build's
+>   **own** output, derived from the working surface by the line-50 blit. Same
+>   lineage; the blit is the tan→green step.
+> - pm33 armed a pixel watchpoint on `+0x94` *after* the build, saw 0 CPU writes,
+>   and saw green at f380 → inferred a per-frame GPU re-render. Consistent with
+>   the truth (green written **once** during the build's GPU blit, 0 writes
+>   after) but the *per-frame* interpretation was unsupported — there are 0
+>   draws to the surface in any later frame.
+> - The per-frame `SetRenderDest(minimap)` binds pm33 saw (≈4/frame) are **not**
+>   followed by any terrain or overlay draw to that surface (census: 0). They do
+>   not alter it (sampler: 0 color change). Their exact purpose is unresolved but
+>   immaterial — the terrain is the static build product.
+>
+> ### What this means for the port
+>
+> `src/minimap.c` is **closer than thought** — no live SGL 3D renderer to port.
+> Its remaining bug: it allocates the displayed surface with flag `0x5000010`
+> (`SRC_FLAGS`) and stretches+LUTs **into it directly**, *skipping* the
+> working→display blit — so it composites the **tan working** surface. The fix is
+> to mirror `FUN_0059ceb0` faithfully: working surface (flag `0x5000010`) for the
+> stretch+LUT, a **separate** display surface (flag **0**), then
+> `DrawBitmapRect(working→display)`. **Known blocker** (noted in `minimap.c`): a
+> prior two-surface attempt had the work→display blit land **all-zero** while the
+> per-frame `Begin3D` 3D target was held — so the blit must run with the right
+> render target bound / outside `Begin3D`. That timing is the next port task.
+>
+> Harness added this session (`tools/frida/openmare-agent.js`, gated by
+> `--minimap-watch`): the **3D-draw census** (active-clipper tracker +
+> per-draw arg-match against the minimap surface struct's inner pointers +
+> clipper-struct dump) and the **green-flip mean-color sampler** at
+> `fn_end_of_frame`. Event kinds `mm3d` / `mmclip` / `mmsurf` / `mmcolor` →
+> `minimap_blit.jsonl`. Runs: `runs/minimap/{greenflip,3d-census2..7}/`.
+> Visuals pushed to the feed: *"Minimap build: working(tan) vs display+0x94(green)"*
+> and *"Minimap: build display surface vs on-screen panel (retail f380)"*.
+>
+> ---
+>
+> ## ⚠️ SUPERSEDED (pm33, 2026-06-03): "in-place GPU re-render of the SAME surface" — see pm34 above
 >
 > pm32 left one open thread and one wrong guess. The open thread ("find the live
 > terrain→minimap renderer + where `this+0x94` is reassigned") is now answered,

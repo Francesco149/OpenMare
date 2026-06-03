@@ -992,6 +992,46 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
                 f_log.write(kl + "\n"); print(kl, flush=True)
             return
 
+        if kind == "mmcolor":
+            # Per-frame coarse mean RGB of the minimap surface — pins the frame
+            # it flips teal→green (the one-time live-terrain render).
+            f_minimap.write(json.dumps(p) + "\n")
+            line = (f"[minimap] MEAN frame={p.get('frame')} rgb={p.get('rgb')} "
+                    f"wh={p.get('wh')}")
+            f_log.write(line + "\n"); print(line, flush=True)
+            return
+
+        if kind == "mmsurf":
+            # Outer minimap surface struct dump + the pointer match-set (outer
+            # handle + inner D3D/DDraw surface pointers) used by the 3D census.
+            f_minimap.write(json.dumps(p) + "\n")
+            line = (f"[minimap] SURF {p.get('surf')} {p.get('w')}x{p.get('h')} "
+                    f"matchset={p.get('matchset')}\n          words={p.get('words')}")
+            f_log.write(line + "\n"); print(line, flush=True)
+            return
+
+        if kind == "mmclip":
+            # First sight of a distinct SGL clipper (3D render target). backsMM
+            # flags the clipper whose struct references the minimap surface —
+            # i.e. the minimap's own 3D render target.
+            f_minimap.write(json.dumps(p) + "\n")
+            tag = " <== BACKS MINIMAP SURF" if p.get("backsMM") else ""
+            line = (f"[minimap] CLIPPER {p.get('clipper')} frame={p.get('frame')}{tag} "
+                    f"words={p.get('words')}")
+            f_log.write(line + "\n"); print(line, flush=True)
+            return
+
+        if kind == "mm3d":
+            # An SGL high-level draw / camera / clipper call that fired while the
+            # minimap display surface was the active render target — names how the
+            # steady-state green minimap is actually submitted (3D path).
+            f_minimap.write(json.dumps(p) + "\n")
+            line = (f"[minimap] 3D#{p.get('n')} {p.get('name')} "
+                    f"frame={p.get('frame')} args={p.get('args')} "
+                    f"argd={p.get('argd')} ret={p.get('ret')}")
+            f_log.write(line + "\n"); print(line, flush=True)
+            return
+
         if kind == "mmdestbt":
             # Backtrace captured when the minimap display surface is bound as the
             # render target — names the live green-terrain render function chain.

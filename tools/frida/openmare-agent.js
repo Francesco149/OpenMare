@@ -3701,6 +3701,67 @@ let g_mm_exc_installed      = false; // one-shot exception-handler install
 const MINIMAP_PANEL_X       = 980;   // right-panel begins at x=996; pad a little
 const MINIMAP_EVENT_CAP     = 40000;
 
+// ── Minimap 3D-render census (--minimap-watch) ────────────────────────
+// pm33 proved the steady-state green minimap is a live SGL 3D render bound
+// into the widget surface (dest == widget+0x94), NOT a 2D blit. To recover
+// *what* is submitted, we hook the high-level SGL draw + camera/clipper
+// entries at their resolved DLL fn-pointers and log only while the current
+// SetRenderDest target equals the minimap display surface (g_mm_dest_active).
+// Low-frequency calls only (a handful/frame) — we deliberately omit the hot
+// per-primitive draws (3dPoly/DrawLine/TriangleListVB, 2D DrawBitmapRect) to
+// keep turbo fast; add them in a second pass if the high-level census is dumb.
+let g_mm_dest_active     = false;  // SetRenderDest target == minimap disp surf
+let g_mm_census_installed = false;
+let g_mm3d_count         = 0;
+const MM3D_EVENT_CAP     = 800;
+// pm34: SetRenderDest (2D blit dest) and SetActiveClipper (3D render target)
+// are INDEPENDENT. pm33 watched the minimap bound as SetRenderDest — that's
+// the 2D overlay (box/markers) path. The green TERRAIN is a 3D render into a
+// CLIPPER backed by the minimap surface. So we gate the draw census on the
+// active CLIPPER (DAT_0506e92c via sgl_SetActiveClipper) matching the minimap
+// clipper, which we identify by scanning each clipper struct for the minimap
+// surface pointer (g_mm_disp_surf).
+let g_active_clipper     = 0;      // current sgl_SetActiveClipper target
+let g_mm_clipper         = 0;      // clipper whose struct references the mm surf
+const g_clippers_seen    = {};     // handle -> true (dump-once)
+// The minimap "surface" handle (widget+0x94) is itself resolved by SGL into an
+// inner D3D/DDraw surface (sgl_SetRenderDest → FUN_0500fd30). A draw/blit that
+// targets the INNER surface won't equal the outer handle, so we collect every
+// pointer-looking word inside the outer struct at build time and arg-match
+// against the whole set.
+let g_mm_surfs           = [];     // [outer handle, ...inner ptrs] to match
+// [EXE .data slot VA (holds resolved DLL fn ptr), label, #args to dump]
+const MM_SGL_CENSUS = [
+    [0x006da910, 'DrawScene',                    2],
+    [0x006daa0c, 'DrawSingleObject',             3],
+    [0x006daa2c, 'DrawBackdrop',                 2],
+    [0x006dab0c, 'DrawMesh',                     4],
+    [0x006dab1c, 'DrawOdinMesh',                 4],
+    [0x006dab04, 'DrawTriangleListVB',           4],
+    [0x006dab08, 'DrawIndexedTriangleListVB',    4],
+    [0x006daae0, '3dPoly_UV',                    4],
+    [0x006daae4, '3dPoly_COLUV',                 4],
+    [0x006daad4, '3dPoly_COLUV_indexed_dw',      4],
+    [0x006daad0, '3dPoly_UV_indexed_dw',         4],
+    [0x006daacc, '2dPoly',                       4],
+    [0x006daac0, '2dPoly_UV',                    4],
+    [0x006daa14, 'DrawLine',                     4],
+    [0x006daaf4, '3dLine',                       4],
+    [0x006daaf0, '3dLine_COL',                   4],
+    [0x006da8a4, 'SetScreenDimensions',          6],
+    [0x006daa38, 'SetActiveWorld',               1],
+    [0x006daa74, 'Begin3D',                      0],
+    [0x006da9f0, 'Finish3D',                     0],
+    // GPU blit / surface-copy family — a render elsewhere copied INTO the
+    // minimap surface is a GPU op (no CPU write, matching pm33's watchpoint).
+    // These are NOT among the 3 hooked 2D thunks. Gated by arg==mm-surf.
+    [0x006daa20, 'Blt',                          5],
+    [0x006daa1c, 'Blt_RC',                       5],
+    [0x006daa24, 'DrawBitmapRectWithAlphaMask',  6],
+    [0x006da958, 'OffscreenToFront',             3],
+    [0x006da954, 'OffscreenToFront_RC',          4],
+];
+
 function minimapTraceActive() {
     // Active in-game (var_game_mode==10) OR once we pass the explicit
     // from-frame window (catches the town-load minimap-base build, which
@@ -3744,6 +3805,16 @@ function installMinimapBlitTrace() {
     Interceptor.attach(rva(0x004bb9b0), {
         onEnter: function (args) {
             g_minimap_cur_dest = args[0].toInt32();
+            // Track whether the minimap display surface is the active render
+            // target, so the 3D-render census can gate cheaply (see
+            // installMinimap3dCensus). g_mm_disp_surf is set at the build.
+            g_mm_dest_active = !!g_mm_disp_surf &&
+                               (g_minimap_cur_dest === (g_mm_disp_surf | 0));
+            // Lazily install the 3D-render census the first time the minimap
+            // surface is the active dest: by now ddraw_Dll.dll is loaded and
+            // its sgl_* fn-pointer slots are resolved (they're NULL at agent
+            // init, before device.resume). One-shot.
+            if (g_mm_dest_active && !g_mm_census_installed) installMinimap3dCensus();
             if (!minimapTraceActive()) return;
             g_minimap_event_count++;
             send({kind: 'rdest', dest: g_minimap_cur_dest,
@@ -4093,10 +4164,38 @@ function installMinimapWatch() {
             const w = this.mmw;
             const rd = (o) => { try { return w.add(o).readS32(); } catch (_) { return null; } };
             try { g_mm_disp_surf = w.add(0x94).readU32() | 0; } catch (_) {}
+            // Dump the outer minimap surface struct + collect inner pointers so
+            // arg-match catches draws/blits to the resolved D3D/DDraw surface.
+            try {
+                const surf = ptr(g_mm_disp_surf >>> 0);
+                const words = [];
+                g_mm_surfs = [g_mm_disp_surf >>> 0];
+                for (let i = 0; i < 0x40; i++) {
+                    let v = 0; try { v = surf.add(i * 4).readU32() >>> 0; } catch (_) {}
+                    words.push('0x' + v.toString(16));
+                    if (v >= 0x10000 && v < 0x80000000 &&
+                        g_mm_surfs.indexOf(v) < 0) g_mm_surfs.push(v);
+                }
+                send({kind: 'mmsurf', frame: g_manual_frame_counter,
+                      surf: '0x' + (g_mm_disp_surf >>> 0).toString(16),
+                      w: (function(){try{return surf.add(0x20).readU16();}catch(_){return -1;}})(),
+                      h: (function(){try{return surf.add(0x22).readU16();}catch(_){return -1;}})(),
+                      words: words, matchset: g_mm_surfs.map(x => '0x' + x.toString(16)),
+                      t_ms: nowMs()});
+                log('minimap SURF struct dumped, matchset=' +
+                    JSON.stringify(g_mm_surfs.map(x => '0x' + x.toString(16))));
+            } catch (e) { log('minimap SURF dump err: ' + e); }
             log('minimap BUILD@FUN_0059ceb0 obj=' + gva(w) + ' +0x98(compX)=' + rd(0x98) +
                 ' +0x14(panX)=' + rd(0x14) + ' +0x94=0x' +
                 (function(){try{return(w.add(0x94).readU32()>>>0).toString(16);}catch(_){return '?';}})() +
                 ' frame=' + g_manual_frame_counter);
+            // Install the 3D-render census HERE (not lazily at the first
+            // SetRenderDest): the DLL is loaded by town-load so the sgl_* slots
+            // are resolved, and this fires right after the placeholder build —
+            // BEFORE the one-time green live-terrain render we're trying to
+            // catch. (Lazy install at the first dest-bind missed an early
+            // render.) g_mm_disp_surf is set just above so arg-match works.
+            installMinimap3dCensus();
             if (g_mm_watch_armed) return;
             armOnSurfacePixels(w, 'build');
         },
@@ -4148,6 +4247,158 @@ function installMinimapWatch() {
                 ' sel=' + sel + ' kids=' + JSON.stringify(kids));
         },
     });
+    // NB: the 3D-render census is installed lazily from the SetRenderDest hook
+    // on the first minimap-dest bind — at agent init (here) the ddraw_Dll.dll
+    // sgl_* fn-pointer slots are still NULL, so hooking them would no-op.
+}
+
+// Hook the high-level SGL draw + camera/clipper entries (resolved DLL fn
+// pointers, read from their EXE .data slots) and log each call that fires
+// while the minimap display surface is the active render target. This is the
+// decisive probe for "how is the steady-state green minimap drawn": it names
+// the SGL primitive(s) the EXE submits into the minimap RT and the camera /
+// clipper / world it binds first. Gated on g_mm_dest_active (set in the
+// SetRenderDest hook) so 99.99% of non-minimap calls early-return cheaply.
+function installMinimap3dCensus() {
+    if (g_mm_census_installed) return;
+    g_mm_census_installed = true;
+    // Surface dims if a handle looks like an SGL surface (w@+0x20,h@+0x22).
+    const dims = function (v) {
+        if ((v >>> 0) < 0x10000) return null;
+        try {
+            const p = ptr(v >>> 0);
+            return p.add(0x20).readU16() + 'x' + p.add(0x22).readU16() +
+                   ' bpp' + p.add(0x24).readU8() + ' f' + p.add(0x25).readU8();
+        } catch (_) { return null; }
+    };
+
+    // ── Active-clipper tracker (the real 3D render target) ────────────────
+    // sgl_SetActiveClipper thunk (EXE 0x4bb780, always present). Track the
+    // active clipper; on first sight of each distinct clipper, dump its 0x70
+    // struct and scan for the minimap surface ptr — that clipper IS the
+    // minimap's 3D render target, so subsequent draws under it are the live
+    // green terrain we're hunting.
+    Interceptor.attach(rva(0x004bb780), {
+        onEnter: function (a) {
+            let c = 0; try { c = a[0].toInt32() | 0; } catch (_) {}
+            g_active_clipper = c;
+            if (!c || (c >>> 0) < 0x10000) return;
+            if (g_clippers_seen[c >>> 0]) return;
+            g_clippers_seen[c >>> 0] = true;
+            const cp = ptr(c >>> 0);
+            const words = [];
+            let backsMM = false;
+            for (let i = 0; i < 0x1c; i++) {
+                let w = 0; try { w = cp.add(i * 4).readU32() >>> 0; } catch (_) {}
+                words.push('0x' + w.toString(16));
+                if (g_mm_disp_surf && w === (g_mm_disp_surf >>> 0)) backsMM = true;
+            }
+            if (backsMM && !g_mm_clipper) {
+                g_mm_clipper = c;
+                log('minimap CLIPPER identified = 0x' + (c >>> 0).toString(16) +
+                    ' (backs surf 0x' + (g_mm_disp_surf >>> 0).toString(16) + ')');
+            }
+            send({kind: 'mmclip', frame: g_manual_frame_counter,
+                  clipper: '0x' + (c >>> 0).toString(16), backsMM: backsMM,
+                  words: words, t_ms: nowMs()});
+        },
+    });
+
+    // ── Green-flip sampler ────────────────────────────────────────────────
+    // Pin the exact frame the minimap surface goes teal→green by Locking it at
+    // each frame boundary (fn_end_of_frame, post-render) and computing a coarse
+    // mean RGB. Logs only on significant change — localises WHEN the render
+    // happens so we can correlate it with the SGL calls of that frame.
+    try {
+        const Lock   = new NativeFunction(rva(0x004bbb00), 'void', ['pointer','pointer','int']);
+        const Unlock = new NativeFunction(rva(0x004bbb10), 'void', ['pointer']);
+        let lastKey = null;
+        Interceptor.attach(rva(0x004b8ff0), {
+            onEnter: function () {
+                if (!g_mm_disp_surf) return;
+                let r = 0, g = 0, b = 0, lw = 0, lh = 0, lp = 0, ok = false;
+                try {
+                    const surf = ptr(g_mm_disp_surf >>> 0);
+                    const out = Memory.alloc(64);
+                    Lock(surf, out, 3);
+                    const base = out.readPointer();
+                    lw = out.add(8).readS32(); lh = out.add(12).readS32();
+                    lp = out.add(16).readS32();
+                    if (!base.isNull() && lp > 0 && lh > 0 && lw > 0) {
+                        let n = 0;
+                        // coarse 16x16 grid mean
+                        for (let yy = 0; yy < 16; yy++) {
+                            const py = ((yy * lh / 16) | 0) * lp;
+                            for (let xx = 0; xx < 16; xx++) {
+                                const px = base.add(py + ((xx * lw / 16) | 0) * 4);
+                                b += px.readU8(); g += px.add(1).readU8();
+                                r += px.add(2).readU8(); n++;
+                            }
+                        }
+                        if (n) { r = (r / n) | 0; g = (g / n) | 0; b = (b / n) | 0; ok = true; }
+                    }
+                    Unlock(surf);
+                } catch (_) {}
+                if (!ok) return;
+                const key = r + ',' + g + ',' + b;
+                if (key === lastKey) return;
+                lastKey = key;
+                send({kind: 'mmcolor', frame: g_manual_frame_counter,
+                      rgb: [r, g, b], wh: [lw, lh], t_ms: nowMs()});
+                log('minimap MEAN rgb=' + key + ' frame=' + g_manual_frame_counter);
+            },
+        });
+    } catch (e) { log('minimap green-flip sampler install err: ' + e); }
+
+    let hooked = 0;
+    for (const rec of MM_SGL_CENSUS) {
+        const slot = rec[0], name = rec[1], nargs = rec[2];
+        let fn;
+        try { fn = rva(slot).readPointer(); } catch (_) { continue; }
+        if (!fn || fn.isNull()) { log('mm3d slot ' + name + ' unresolved'); continue; }
+        try {
+        Interceptor.attach(fn, {
+            onEnter: function (a) {
+                if (g_mm3d_count >= MM3D_EVENT_CAP) return;
+                const n = nargs || 0;
+                // Cheap first pass: raw ints + does any arg hit the mm surf set
+                // (outer handle or any inner D3D/DDraw surface pointer)?
+                const raw = [];
+                let argMatch = false;
+                for (let i = 0; i < n; i++) {
+                    let r = 0; try { r = a[i].toInt32() | 0; } catch (_) {}
+                    raw.push(r);
+                    if (g_mm_surfs.indexOf(r >>> 0) >= 0) argMatch = true;
+                }
+                // Fire if: the minimap clipper is the active 3D target, OR an
+                // argument is the minimap surface (a GPU blit/copy into it), OR
+                // (fallback before the clipper is identified) the dest window.
+                const active = argMatch ||
+                               (g_mm_clipper && g_active_clipper === g_mm_clipper) ||
+                               (!g_mm_clipper && g_mm_dest_active);
+                if (!active) return;
+                g_mm3d_count++;
+                const argv = [], argd = [];
+                for (let i = 0; i < n; i++) {
+                    argv.push('0x' + (raw[i] >>> 0).toString(16));
+                    let f = null; try { f = a[i].readFloat(); } catch (_) {}
+                    argd.push((f !== null && isFinite(f)) ? f : null);
+                    const d = dims(raw[i]); if (d) argd[i] = d;
+                }
+                send({kind: 'mm3d', name: name, frame: g_manual_frame_counter,
+                      n: g_mm3d_count, clipper: '0x' + (g_active_clipper >>> 0).toString(16),
+                      argMatch: argMatch, args: argv, argd: argd,
+                      ret: gva(this.returnAddress), t_ms: nowMs()});
+                log('mm3d ' + name + ' frame=' + g_manual_frame_counter +
+                    ' clip=0x' + (g_active_clipper >>> 0).toString(16) +
+                    ' args=' + JSON.stringify(argv) + ' ret=' + gva(this.returnAddress));
+            },
+        });
+        hooked++;
+        } catch (e) { log('mm3d hook SKIP ' + name + ' @' + fn + ': ' + e); }
+    }
+    log('minimap 3D census: hooked ' + hooked + '/' + MM_SGL_CENSUS.length +
+        ' SGL draw/camera entries + active-clipper tracker');
 }
 
 // ─── RPC surface ────────────────────────────────────────────────────────
