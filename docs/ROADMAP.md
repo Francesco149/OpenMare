@@ -231,10 +231,19 @@ real wins; everything else in the leaf list is a 1-caller helper.
      **Source hop CLOSED (pm31):** `grid[+0xc32c]` is the loaded asset
      `iso\towns\<idx>.aim` (272×155 RGB888; producer `FUN_0058f1b0`, seasonal
      `_Winter_<s>` variants), NOT a rasterizer — live-traced + byte-decoded.
-     Minimap is now **fully de-risked → port next.** The same `--minimap-trace`
-     log already captured the **button-row** (`0x551ffb`) + **detail-square**
-     (`0x440c3e`) draw routines. See
-     [`findings/ingame-minimap.md`](findings/ingame-minimap.md).
+     **CORRECTION (pm32): that build is only the LOADING PLACEHOLDER.** The
+     `0.aim` stretch+LUT pipeline above was ported (`src/minimap.c`) and
+     byte-verified == retail's build output (0.0 diff) — but it paints a blurry
+     teal placeholder, not the in-game minimap. The real steady-state minimap
+     is a **sharp green live terrain render** swapped into the widget's
+     display slot (`this+0x94`) after the build (which fires once @f337,
+     overlay `+0xc0`=0). **Next minimap step: find that live renderer + the
+     `this+0x94` reassignment** (pm29's downscaled-terrain-render model was
+     right). The port's composite/box/geometry are 1:1 and drop straight in
+     once the source renders. The same `--minimap-trace` log already captured
+     the **button-row** (`0x551ffb`) + **detail-square** (`0x440c3e`) draw
+     routines. See [`findings/ingame-minimap.md`](findings/ingame-minimap.md)
+     §CORRECTION + PROGRESS pm32.
   2. **32-bit texture path** — the whole port render is 16-bit 565 vs retail's
      32-bit (global; hits the verified terrain identically). Find the texture
      format-depth flag / surface bpp so chrome **and** terrain snap to bit-exact
