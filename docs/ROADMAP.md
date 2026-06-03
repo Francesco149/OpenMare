@@ -234,16 +234,23 @@ real wins; everything else in the leaf list is a 1-caller helper.
      **CORRECTION (pm32): that build is only the LOADING PLACEHOLDER.** The
      `0.aim` stretch+LUT pipeline above was ported (`src/minimap.c`) and
      byte-verified == retail's build output (0.0 diff) — but it paints a blurry
-     teal placeholder, not the in-game minimap. The real steady-state minimap
-     is a **sharp green live terrain render** swapped into the widget's
-     display slot (`this+0x94`) after the build (which fires once @f337,
-     overlay `+0xc0`=0). **Next minimap step: find that live renderer + the
-     `this+0x94` reassignment** (pm29's downscaled-terrain-render model was
-     right). The port's composite/box/geometry are 1:1 and drop straight in
-     once the source renders. The same `--minimap-trace` log already captured
-     the **button-row** (`0x551ffb`) + **detail-square** (`0x440c3e`) draw
-     routines. See [`findings/ingame-minimap.md`](findings/ingame-minimap.md)
-     §CORRECTION + PROGRESS pm32.
+     teal placeholder, not the in-game minimap.
+     **MECHANISM RESOLVED (pm33):** the real steady-state minimap is a **sharp
+     green live terrain render drawn IN PLACE into the same surface** — there is
+     **no swap** (HW write-watchpoint on `this+0x94` = 0 hits / 2377 frames; the
+     build's pointer == the steady-state composite source). It goes teal→green
+     via a **GPU render-target path** (pixel-buffer HW watchpoint = 0 CPU hits;
+     `Lock` does a GPU readback). The surface is bound as render target 4×/frame
+     (`FUN_004b58c0`/`004285c0`/`004ad680`/`004b8ff0`) and drawn via the **SGL
+     DLL 3D path** (`0x05xxxxxx`), not the 2D blit thunks (pm29's
+     downscaled-terrain-render model was right). **Next minimap step: trace the
+     SGL DLL render-to-target + draw-primitive to recover the terrain geometry
+     submission** (probes ready: `--minimap-watch`). The port's
+     composite/box/geometry are 1:1 and drop straight in once the source
+     renders. The same `--minimap-trace` log already captured the **button-row**
+     (`0x551ffb`) + **detail-square** (`0x440c3e`) draw routines. See
+     [`findings/ingame-minimap.md`](findings/ingame-minimap.md) §pm33 + PROGRESS
+     pm33.
   2. **32-bit texture path** — the whole port render is 16-bit 565 vs retail's
      32-bit (global; hits the verified terrain identically). Find the texture
      format-depth flag / surface bpp so chrome **and** terrain snap to bit-exact

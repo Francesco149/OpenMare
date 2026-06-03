@@ -7,6 +7,57 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-03 (pm33) — minimap mechanism RESOLVED: in-place GPU re-render of the SAME surface (no swap); real renderer = SGL DLL 3D path
+
+Took pm32's open thread ("find the live terrain→minimap renderer + where
+`this+0x94` is reassigned"). Built a hardware-watchpoint probe and **answered it
+— while disproving pm32's reassignment guess.** No new port code; a clean,
+well-evidenced RE correction that redirects the port toward the right target.
+
+### What landed (harness)
+
+- **`--minimap-watch`** (`tools/frida_capture.py` + `openmare-agent.js`): arms a
+  **hardware watchpoint** (frida-17 per-thread `setHardwareWatchpoint`, resolved
+  at runtime — the old static `Thread.setHardwareWatchpoint` is gone) on the live
+  minimap widget. Two modes proved out: watch `+0x94` (the display-surface
+  pointer) and watch a **pixel byte inside** the surface's locked buffer. Plus
+  `mmdestbt` (backtrace when the minimap surface is bound as render dest) and
+  `mmkids` (enumerate a container-view's child draw fns). All gated, one-shot-ish.
+
+### The finding (corrects pm32) — see `findings/ingame-minimap.md` §pm33
+
+1. **`+0x94` is never reassigned** — HW write-watchpoint = **0 hits / 2377
+   frames**. The build's `this[0x25]` pointer == the steady-state composite's
+   `src94`. pm32's "second green surface swapped in" is **wrong**.
+2. **Teal→green is a GPU render, not a CPU write** — HW watchpoint on a *pixel
+   byte* of the surface = **0 hits**, yet the surface Locks back **green**
+   (mean RGB 71/117/65) at f380. SGL `Lock` does a GPU→sysmem readback; the
+   green lives in the GPU render target.
+3. **The surface is bound as render target 4×/frame** (dest `-1/-3/-4` → the
+   minimap surface) from `FUN_004b58c0` (`0x4b5a38`), `FUN_004285c0`
+   (`0x428c04`), `FUN_004ad680` (`0x4ad86c`), `FUN_004b8ff0` (`0x4b9022`) — then
+   drawn via the **SGL DLL 3D path** (`0x05xxxxxx`), **no 2D blit thunks**. So
+   the real minimap is a **downscaled live SGL world render** into the widget's
+   own surface, ~4 passes. `FUN_004b58c0` is the generic container-view render
+   dispatcher (bind dest → child `vtable[0x9c]` draws → `vtable[0xdc]` present).
+4. **Separate from the main view**: the main RT takes 37 879 tile blits/frame
+   (`FUN_00586550` family); the minimap surface takes **zero** — it's its own
+   small SGL render, not a downscale-copy.
+
+Pushed the green render target (257×226, 3× zoom) to the feed: *"Minimap live
+render target (retail, f380) — the GREEN surface we must reproduce."*
+
+### Next
+
+- **Trace the SGL DLL** (`openmare-sgl`, `0x05xxxxxx`) render-to-target +
+  draw-primitive reached from `FUN_004b58c0`/`FUN_004285c0` to recover the
+  terrain geometry submission into the minimap RT — that's the live downscaled
+  world renderer to port. `--minimap-watch` probes are in place.
+- The placeholder port (`src/minimap.c`) + composite/box/marker geometry stay
+  1:1 and drop in once the real source renders.
+
+Runs: `runs/minimap/{watch-94b,watch-pix,early335,destbt,kids,kids2}/`.
+
 ## 2026-06-03 (pm32) — minimap PORTED (build pipeline, byte-exact) → reveals pm30/pm31 source was the LOADING PLACEHOLDER, not the real minimap
 
 Took pm31's next-pick #1 ("port the minimap, now fully de-risked"). Ported the

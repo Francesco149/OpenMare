@@ -1298,3 +1298,35 @@ thunks never see (the open hop).
 > 📍 build `FUN_0059ceb0`, draw `FUN_0059c590`, box helper `FUN_004bd680`;
 > grid `DAT_006e51ac+0xc314/+0xc318/+0xc32c`; full writeup in
 > `findings/ingame-minimap.md`. Found via `--minimap-trace` (pm30).
+
+## 46. A hardware *write*-watchpoint is blind to GPU-rendered SGL surfaces — the bytes change but the CPU never wrote them
+
+Hunting how the minimap surface goes from the teal load-placeholder to the live
+green terrain, the obvious move is a hardware watchpoint: arm one on the widget's
+display-surface slot (`+0x94`) and one on a pixel *inside* the surface's locked
+buffer, then watch who writes. **Both caught zero hits** — `+0x94` across 2377
+frames, and the center pixel byte from the build onward — *even though* the same
+surface Locks back visibly green a few frames later. The lesson: an SGL surface
+allocated `0x5000010` is a **GPU render target that's lockable**; the engine
+renders into it on the GPU (it binds it via `SetRenderDest` and submits geometry
+through the SGL DLL 3D path), and `sgl_LockTexture` performs a **GPU→sysmem
+readback on demand**. So the sysmem page you watch is only *populated at Lock
+time*, by the runtime — the actual pixel production is a GPU op the CPU
+watchpoint can never see. Two practical corollaries for this harness:
+
+- **A 0-hit CPU watchpoint on a surface is positive evidence of a GPU render,**
+  not evidence that "nothing draws here." (pm32 read the absence of 2D-thunk
+  blits the same wrong way.) To find a GPU render, watch the **`SetRenderDest`
+  binding** (which EXE fn made this surface the target) and accept that the draw
+  primitive lives DLL-side, not in the five 2D thunks.
+- **frida-17 removed the static `Thread.setHardwareWatchpoint`** — watchpoints
+  are now per-thread instance methods (`Process.getCurrentThread()
+  .setHardwareWatchpoint(id, addr, size, 'w')`), delivered through
+  `Process.setExceptionHandler` as a `single-step` exception. `--minimap-watch`
+  resolves whichever shape the runtime exposes.
+
+> 📍 surface bind sites `FUN_004b58c0`/`FUN_004285c0`/`FUN_004ad680`/
+> `FUN_004b8ff0` → SGL `0x05xxxxxx`; container-view dispatcher `FUN_004b58c0`
+> (bind dest → child `vtable[0x9c]` draw → `vtable[0xdc]` present). Harness:
+> `--minimap-watch` (`mmwatch`/`mmdestbt`/`mmkids`). See
+> `findings/ingame-minimap.md` §pm33 (2026-06-03).

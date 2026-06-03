@@ -3683,6 +3683,21 @@ let g_minimap_from_frame    = 0x7fffffff;  // trace-window override (--minimap-t
 let g_minimap_lut_done      = false; // one-shot: dumped the build's this+0xc4 LUT yet?
 let g_mm_lockdone           = false; // one-shot: logged the build's working-surface lock yet?
 let g_mm_drawdone           = false; // one-shot: logged the draw-time fields yet?
+// ── Minimap +0x94 reassignment watch (--minimap-watch) ────────────────
+// pm32 proved the build FUN_0059ceb0 only paints a teal placeholder into
+// widget+0x94; the real green live-terrain minimap is swapped into +0x94
+// after the build. Offset 0x94 is an overloaded base-class field (a mode
+// enum across dozens of classes), so static xref is useless — instead we
+// arm a HARDWARE WATCHPOINT on the live widget instance's +0x94 and catch
+// the exact instruction/function that reassigns it.
+let g_minimap_watch_enabled = false;
+let g_mm_watch_widget       = NULL;  // captured minimap-widget ptr (build ECX)
+let g_mm_disp_surf          = 0;     // minimap display-surface handle (int) from build +0x94
+let g_mm_destbt_count       = 0;     // backtraces emitted when disp bound as render-dest
+let g_mm_watch_addr         = NULL;  // the exact byte address under watch
+let g_mm_watch_armed        = false; // watchpoint currently set?
+let g_mm_watch_hits         = 0;     // how many writes caught (cap to avoid storms)
+let g_mm_exc_installed      = false; // one-shot exception-handler install
 const MINIMAP_PANEL_X       = 980;   // right-panel begins at x=996; pad a little
 const MINIMAP_EVENT_CAP     = 40000;
 
@@ -3734,6 +3749,24 @@ function installMinimapBlitTrace() {
             send({kind: 'rdest', dest: g_minimap_cur_dest,
                   frame: g_manual_frame_counter,
                   ret: gva(this.returnAddress), t_ms: nowMs()});
+            // When the minimap DISPLAY surface itself is bound as the render
+            // target, the draws that follow ARE the live green minimap render
+            // (a primitive outside the 5 hooked thunks). Emit a full backtrace
+            // to name the render function chain. (g_mm_disp_surf set at build.)
+            if (g_mm_disp_surf && g_minimap_cur_dest === g_mm_disp_surf &&
+                g_mm_destbt_count < 16) {
+                g_mm_destbt_count++;
+                let bt = [];
+                try {
+                    bt = Thread.backtrace(this.context, Backtracer.ACCURATE)
+                               .slice(0, 14).map(gva);
+                } catch (_) {}
+                send({kind: 'mmdestbt', frame: g_manual_frame_counter,
+                      n: g_mm_destbt_count, dest: '0x' + (g_mm_disp_surf >>> 0).toString(16),
+                      bt: bt, t_ms: nowMs()});
+                log('minimap DEST-bind#' + g_mm_destbt_count + ' frame=' +
+                    g_manual_frame_counter + ' bt=' + JSON.stringify(bt));
+            }
         },
     });
     // DrawBitmapRect(src_x, src_y, dst_x, dst_y, w, h)
@@ -3921,6 +3954,200 @@ function installMinimapBlitTrace() {
     log('minimap_blit_trace: hooked DrawBitmapRect/StretchBitmapRect/' +
         'FillSolidRect/SetRenderSource/SetRenderDest (panel x>=' +
         MINIMAP_PANEL_X + ') + source-load probe @FUN_0058f1b0 + LUT dump @FUN_0059ceb0');
+
+    if (g_minimap_watch_enabled) installMinimapWatch();
+}
+
+// ── Minimap +0x94 reassignment watch ───────────────────────────────────
+// Catch the exact code that swaps the green live-terrain surface into the
+// minimap widget's display slot (+0x94) after the placeholder build.
+// Strategy: capture the widget ptr on the build (FUN_0059ceb0) onLeave —
+// at which point +0x94 already holds the placeholder surface — then arm a
+// hardware write-watchpoint on widget+0x94. The build won't touch +0x94
+// again until the next town change, so the first post-build hit is the
+// reassignment we're hunting. Logs the faulting pc + a backtrace + the new
+// pointer value, then keeps logging up to a cap (to also see any re-render
+// cadence) before disarming.
+// frida 17 reworked the threads API: hardware watchpoints are now methods on
+// a *thread instance*, not statics on `Thread`. Resolve whatever shape this
+// runtime exposes, once, and return {set(addr,size,cond), unset()} or null.
+let g_hwwp = undefined;  // undefined=unprobed, null=unavailable, else {set,unset}
+function hwWatchpointApi() {
+    if (g_hwwp !== undefined) return g_hwwp;
+    const tid = Process.getCurrentThreadId();
+    // (a) frida ≤16: static on Thread
+    if (typeof Thread.setHardwareWatchpoint === 'function') {
+        g_hwwp = {
+            kind: 'static',
+            set:   (a, s, c) => Thread.setHardwareWatchpoint(0, a, s, c),
+            unset: ()        => Thread.unsetHardwareWatchpoint(0),
+        };
+        return g_hwwp;
+    }
+    // (b) frida 17: instance method on the current Thread object
+    let cur = null;
+    try { if (typeof Process.getCurrentThread === 'function') cur = Process.getCurrentThread(); } catch (_) {}
+    if (!cur) {
+        try { cur = Process.enumerateThreads().find(t => (t.id | 0) === (tid | 0)); } catch (_) {}
+    }
+    if (cur && typeof cur.setHardwareWatchpoint === 'function') {
+        g_hwwp = {
+            kind: 'thread-obj',
+            set:   (a, s, c) => cur.setHardwareWatchpoint(0, a, s, c),
+            unset: ()        => cur.unsetHardwareWatchpoint(0),
+        };
+        return g_hwwp;
+    }
+    // Diagnostics: dump what *is* exposed so we can adapt without guessing.
+    log('mmwatch: no hw-watchpoint API. Thread static keys=' +
+        Object.getOwnPropertyNames(Thread).join(',') +
+        ' | thread-obj proto keys=' +
+        (cur ? Object.getOwnPropertyNames(Object.getPrototypeOf(cur)).join(',') : 'n/a') +
+        ' | Process keys=' + Object.getOwnPropertyNames(Process).join(','));
+    g_hwwp = null;
+    return g_hwwp;
+}
+
+function installMinimapWatch() {
+    // One global exception handler decodes the watchpoint trap. On Win32 a
+    // hardware data breakpoint surfaces as a single-step exception.
+    if (!g_mm_exc_installed) {
+        g_mm_exc_installed = true;
+        Process.setExceptionHandler(function (details) {
+            if (!g_mm_watch_armed) return false;
+            if (details.type !== 'single-step' && details.type !== 'breakpoint') return false;
+            try {
+                const pc = details.context.pc;
+                let val = '?';
+                try { val = '0x' + (g_mm_watch_addr.readU32() >>> 0).toString(16); } catch (_) {}
+                g_mm_watch_hits++;
+                let bt = [];
+                try {
+                    bt = Thread.backtrace(details.context, Backtracer.ACCURATE)
+                               .slice(0, 12).map(gva);
+                } catch (_) {}
+                send({kind: 'mmwatch', frame: g_manual_frame_counter,
+                      hit: g_mm_watch_hits, pc: gva(pc), new94: val,
+                      bt: bt, t_ms: nowMs()});
+                log('minimap WATCH hit#' + g_mm_watch_hits + ' frame=' +
+                    g_manual_frame_counter + ' pc=' + gva(pc) +
+                    ' new[+0x94]=' + val + ' bt=' + JSON.stringify(bt));
+                if (g_mm_watch_hits >= 8) {
+                    const api = hwWatchpointApi();
+                    if (api) try { api.unset(); } catch (_) {}
+                    g_mm_watch_armed = false;
+                    log('minimap WATCH disarmed after ' + g_mm_watch_hits + ' hits');
+                }
+            } catch (e) { log('mmwatch exc err: ' + e); }
+            return true;  // resume execution
+        });
+    }
+
+    // Watch a PIXEL BYTE inside the minimap display surface (widget+0x94).
+    // pm-this-session proved +0x94 (the pointer) is never reassigned — the
+    // surface is re-rendered teal→green IN PLACE by a path outside the 5 hooked
+    // 2D thunks. So we lock the surface to get its pixel base, then arm a
+    // hardware write-watchpoint on a center byte. Armed at build onLeave (after
+    // the teal write), the next write to that byte is the live green renderer.
+    const Lock   = new NativeFunction(rva(0x004bbb00), 'void', ['pointer','pointer','int']);
+    const Unlock = new NativeFunction(rva(0x004bbb10), 'void', ['pointer']);
+    function armOnSurfacePixels(widget, why) {
+        const api = hwWatchpointApi();
+        if (!api) { log('mmwatch arm SKIPPED (' + why + '): no API'); return; }
+        let surf;
+        try { surf = widget.add(0x94).readPointer(); } catch (_) { return; }
+        if (!surf || surf.isNull()) { log('mmwatch arm SKIPPED (' + why + '): surf null'); return; }
+        let base = NULL, lw = 0, lh = 0, lp = 0;
+        try {
+            const out = Memory.alloc(64);
+            Lock(surf, out, 3);
+            base = out.readPointer();
+            lw = out.add(8).readS32(); lh = out.add(12).readS32(); lp = out.add(16).readS32();
+            Unlock(surf);
+        } catch (e) { log('mmwatch lock FAILED (' + why + '): ' + e); return; }
+        if (base.isNull() || lp <= 0 || lh <= 0) { log('mmwatch arm SKIPPED: bad lock dims'); return; }
+        // center pixel — likely land (written by any full re-render).
+        const off = ((lh >> 1) * lp) + ((lw >> 1) * 4);
+        const addr = base.add(off);
+        let cur = '?';
+        try { cur = '0x' + (addr.readU32() >>> 0).toString(16); } catch (_) {}
+        try {
+            api.set(addr, 4, 'w');
+            g_mm_watch_widget = widget;
+            g_mm_watch_addr = addr;
+            g_mm_watch_armed = true;
+            log('minimap PIXWATCH armed (' + why + ', api=' + api.kind + ') surf=' + gva(surf) +
+                ' base=' + base + ' ' + lw + 'x' + lh + ' pitch=' + lp +
+                ' centerByte=' + addr + ' cur=' + cur + ' frame=' + g_manual_frame_counter);
+        } catch (e) { log('mmwatch arm FAILED (' + why + '): ' + e); }
+    }
+
+    // FUN_0059ceb0 (the build) fires once at town-load and is the minimap's own
+    // display-surface builder (verified: its +0x94 == the on-screen composite
+    // source). Arm the pixel watchpoint at onLeave — teal is now in the buffer,
+    // so the first subsequent write is the green live-terrain renderer.
+    Interceptor.attach(rva(0x0059ceb0), {
+        onEnter: function () { try { this.mmw = this.context.ecx; } catch (_) { this.mmw = null; } },
+        onLeave: function () {
+            if (!this.mmw || this.mmw.isNull()) return;
+            const w = this.mmw;
+            const rd = (o) => { try { return w.add(o).readS32(); } catch (_) { return null; } };
+            try { g_mm_disp_surf = w.add(0x94).readU32() | 0; } catch (_) {}
+            log('minimap BUILD@FUN_0059ceb0 obj=' + gva(w) + ' +0x98(compX)=' + rd(0x98) +
+                ' +0x14(panX)=' + rd(0x14) + ' +0x94=0x' +
+                (function(){try{return(w.add(0x94).readU32()>>>0).toString(16);}catch(_){return '?';}})() +
+                ' frame=' + g_manual_frame_counter);
+            if (g_mm_watch_armed) return;
+            armOnSurfacePixels(w, 'build');
+        },
+    });
+
+    // FUN_004b58c0 = generic container-view render dispatcher: SetRenderDest(arg0)
+    // then for each child draw child->vtable[0x9c]. When arg0 == the minimap
+    // display surface, those children ARE the live green-terrain renderers.
+    // Enumerate them once (child ptr + vtable + vtable[0x9c] draw fn).
+    let g_mm_children_done = false;
+    Interceptor.attach(rva(0x004b58c0), {
+        onEnter: function (args) {
+            if (g_mm_children_done || !g_mm_disp_surf) return;
+            const D = g_mm_disp_surf | 0;
+            let ctx; try { ctx = this.context; } catch (_) { return; }
+            const ecxv = ctx.ecx.toInt32() | 0, edxv = ctx.edx.toInt32() | 0;
+            let a0 = 0, a1 = 0;
+            try { a0 = args[0].toInt32() | 0; a1 = args[1].toInt32() | 0; } catch (_) {}
+            // param_1 (the SetRenderDest target) may be in EDX (fastcall) or on
+            // the stack — match whichever equals the disp surface. ECX = this
+            // (the container view whose children we enumerate).
+            if (a0 !== D && a1 !== D && edxv !== D) return;
+            log('minimap b58c0 HIT ecx=0x' + (ecxv>>>0).toString(16) + ' edx=0x' +
+                (edxv>>>0).toString(16) + ' a0=0x' + (a0>>>0).toString(16) +
+                ' a1=0x' + (a1>>>0).toString(16) + ' disp=0x' + (D>>>0).toString(16));
+            let ecx = ctx.ecx;
+            if (!ecx || ecx.isNull()) return;
+            g_mm_children_done = true;
+            const rd = (p, o) => { try { return p.add(o).readU32() >>> 0; } catch (_) { return 0; } };
+            const count = rd(ecx, 0xc0);          // in_ECX[0x30]
+            const sel   = rd(ecx, 0xd4) | 0;       // in_ECX[0x35] (selected/highlight)
+            const base  = ecx.add(0x94);           // in_ECX[0x25] child array, stride 0x10
+            const kids = [];
+            for (let i = 0; i < count && i < 32; i++) {
+                const ent = base.add(i * 0x10);
+                const child = rd(ent, 0);
+                if (!child) continue;
+                const cp = ptr(child);
+                const vt = rd(cp, 0);
+                const draw9c = vt ? rd(ptr(vt), 0x9c) : 0;
+                const presdc = vt ? rd(ptr(vt), 0xdc) : 0;
+                kids.push({i: i, child: gva(cp), vt: gva(ptr(vt)),
+                           draw_9c: gva(ptr(draw9c)), pres_dc: gva(ptr(presdc)),
+                           ox: rd(ent, 4) | 0, oy: rd(ent, 8) | 0});
+            }
+            send({kind: 'mmkids', frame: g_manual_frame_counter,
+                  container: gva(ecx), count: count, sel: sel, kids: kids, t_ms: nowMs()});
+            log('minimap CHILDREN container=' + gva(ecx) + ' count=' + count +
+                ' sel=' + sel + ' kids=' + JSON.stringify(kids));
+        },
+    });
 }
 
 // ─── RPC surface ────────────────────────────────────────────────────────
@@ -3947,7 +4174,10 @@ rpc.exports = {
         g_ddraw_trace_enabled    = !!cfg.ddraw_trace;
         g_ddraw_trace_until_frame = (cfg.ddraw_trace_until_frame | 0) || 30;
         g_sgl_init_trace_enabled = !!cfg.sgl_init_trace;
-        g_minimap_trace_enabled  = !!cfg.minimap_trace;
+        g_minimap_watch_enabled  = !!cfg.minimap_watch;
+        // --minimap-watch implies the blit-trace install path (which is where
+        // the build hook + watchpoint arming live).
+        g_minimap_trace_enabled  = !!cfg.minimap_trace || g_minimap_watch_enabled;
         if (typeof cfg.minimap_from_frame === 'number' && cfg.minimap_from_frame > 0) {
             g_minimap_from_frame = cfg.minimap_from_frame | 0;
         }

@@ -1,5 +1,65 @@
 # In-game minimap — the panel's top widget (M2 dynamic widgets)
 
+> ## ✅ MECHANISM RESOLVED (pm33, 2026-06-03): in-place GPU re-render of the SAME surface — NOT a swap
+>
+> pm32 left one open thread and one wrong guess. The open thread ("find the live
+> terrain→minimap renderer + where `this+0x94` is reassigned") is now answered,
+> and the guess ("a *second* green surface is created and assigned into `+0x94`")
+> is **disproven**. Evidence — all live, run dirs `runs/minimap/{watch-94b,
+> watch-pix,early335,destbt,kids2}/`, harness `--minimap-watch` (new this session):
+>
+> 1. **`+0x94` is never reassigned.** A hardware *write*-watchpoint on the live
+>    minimap widget's `+0x94` (the display-surface slot), armed right after the
+>    build, caught **0 writes across 2377 frames**. The pointer the build stores
+>    (`this[0x25]`) is the exact same pointer the steady-state composite reads
+>    (`mmdispsurf` @f380 `src94` == build `+0x94`). So there is **no swap** — the
+>    displayed surface object is stable for the whole town session.
+>
+> 2. **The surface goes teal→green via a GPU render-target path, not a CPU
+>    write.** A hardware watchpoint on a *pixel byte inside* that surface's
+>    locked buffer (center pixel, armed after the build's teal write) also caught
+>    **0 hits**, yet the same surface Locks back **green** at f380 (mean RGB
+>    71/117/65, green-dominant). CPU never touches the readback page ⇒ the green
+>    is rendered on the **GPU** into the surface as a render target, and SGL's
+>    `Lock` does a GPU→sysmem readback on demand. (This is why pm32's `mmdispsurf`
+>    Lock saw green but no 2D blit ever targeted it.)
+>
+> 3. **The surface is bound as the render target 4× per frame** (every other
+>    engine frame, f337/339/341…). The dest transitions **screen (`-1/-3/-4`) →
+>    minimap-surface**, issued from four EXE view-render functions (reliable
+>    `this.returnAddress`, not the FUZZY backtrace — quirk #32):
+>    `0x4b5a38` **`FUN_004b58c0`**, `0x428c04` **`FUN_004285c0`**, `0x4ad86c`
+>    **`FUN_004ad680`**, `0x4b9022` **`FUN_004b8ff0`**. After each bind, **no 2D
+>    thunk draws** (Draw/Stretch/Fill all absent for this dest) — the terrain is
+>    submitted through the **SGL DLL 3D path** (`0x05xxxxxx`; the deeper —
+>    unreliable — backtrace frames point at `0x5001730`/`0x50163cd`). So the real
+>    minimap is a **downscaled live SGL render of the world** drawn straight into
+>    the widget's display surface, in ~4 passes (terrain / roads-walls / objects
+>    / overlay, inferred from the 4 distinct call sites).
+>    - `FUN_004b58c0` is a **generic container-view render dispatcher**: bind a
+>      dest, then for each child `child->vtable[0x9c](…)` (draw) + `vtable[0xdc]()`
+>      (present). The minimap's terrain is one such child's `vtable[0x9c]`.
+>
+> 4. **Distinct from the main view.** The big main-view RT (`~0xf8f4xxxx`, a
+>    different surface) takes **37 879** 8-bit tile blits/frame from the
+>    `FUN_00586550` family (`0x586693`/`0x58680e`); the minimap surface takes
+>    **zero** tile blits. The minimap is its **own** small SGL render, not a
+>    downscale-copy of the main scene (nothing ever uses the main RT as a blit
+>    source either).
+>
+> **What the port keeps (still correct):** `src/minimap.c` reproduces the f337
+> **placeholder** build byte-for-byte, and the composite/box/marker geometry is
+> 1:1. **What changes:** the placeholder is a *loading* image; the steady-state
+> minimap must be produced by replicating the **SGL 3D world→small-RT render**
+> (the 4 passes above), then composited by the existing path. **Next RE thread:**
+> trace the **SGL DLL** (`openmare-sgl`, `0x05xxxxxx`) render-to-target +
+> draw-primitive entries reached from `FUN_004b58c0`/`FUN_004285c0` to recover
+> the terrain geometry submission into the minimap RT. Probes are in place:
+> `--minimap-watch` (HW watch on `+0x94` / pixel buffer, `mmdestbt` render-dest
+> backtraces, `mmkids` child-view enumeration).
+>
+> ---
+>
 > ## ⚠️ CORRECTION (pm32, 2026-06-03): the pm30/pm31 pipeline is the LOADING PLACEHOLDER, not the real minimap
 >
 > Porting the documented build pipeline + byte-level verification against retail

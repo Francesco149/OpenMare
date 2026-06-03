@@ -439,6 +439,11 @@ class CaptureConfig:
     # which runs a few frames before the mode flips to in-game). 0 = off
     # (in-game gate only).
     minimap_from_frame: int = 0
+    # --minimap-watch: arm a hardware write-watchpoint on the live minimap
+    # widget's +0x94 (display-surface slot) right after the placeholder build,
+    # to catch the function that swaps in the real green live-terrain surface.
+    # Implies minimap_trace (shares the build-hook install path).
+    minimap_watch: bool = False
     force_resolution: tuple[int, int] | None = None
     # Fixed CRT-rand seed: pin the engine's srand(timeGetTime()) to this value
     # so the in-game scene (harbor ships / fog / water) replays identically
@@ -974,6 +979,42 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             print(line, flush=True)
             return
 
+        if kind == "mmkids":
+            # Child views of the container that renders into the minimap surface;
+            # each child's draw_9c is a candidate live green-terrain renderer.
+            f_minimap.write(json.dumps(p) + "\n")
+            line = (f"[minimap] CHILDREN container={p.get('container')} "
+                    f"count={p.get('count')} sel={p.get('sel')}")
+            f_log.write(line + "\n"); print(line, flush=True)
+            for k in p.get("kids", []):
+                kl = (f"    child[{k['i']}] obj={k['child']} vt={k['vt']} "
+                      f"draw_9c={k['draw_9c']} pres_dc={k['pres_dc']} off=({k['ox']},{k['oy']})")
+                f_log.write(kl + "\n"); print(kl, flush=True)
+            return
+
+        if kind == "mmdestbt":
+            # Backtrace captured when the minimap display surface is bound as the
+            # render target — names the live green-terrain render function chain.
+            f_minimap.write(json.dumps(p) + "\n")
+            line = (f"[minimap] DEST-bind#{p.get('n')} frame={p.get('frame')} "
+                    f"dest={p.get('dest')} bt={p.get('bt')}")
+            f_log.write(line + "\n")
+            print(line, flush=True)
+            return
+
+        if kind == "mmwatch":
+            # Hardware-watchpoint hit on the minimap widget's +0x94 (display
+            # surface). Each line is a write to that slot caught after the
+            # placeholder build — the pc + backtrace localise the function that
+            # swaps in the real green live-terrain surface.
+            f_minimap.write(json.dumps(p) + "\n")
+            line = (f"[minimap] WATCH hit#{p.get('hit')} frame={p.get('frame')} "
+                    f"pc={p.get('pc')} new[+0x94]={p.get('new94')} "
+                    f"bt={p.get('bt')}")
+            f_log.write(line + "\n")
+            print(line, flush=True)
+            return
+
         if kind == "watch":
             # Ground-truth state probe (--watch): the agent emits only when a
             # watched global changes. One JSONL line per change-frame, plus a
@@ -1172,6 +1213,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             "sgl_init_trace":    bool(cfg.sgl_init_trace),
             "minimap_trace":     bool(cfg.minimap_trace),
             "minimap_from_frame": int(cfg.minimap_from_frame),
+            "minimap_watch":     bool(cfg.minimap_watch),
             "release_cursor_clip": bool(cfg.release_cursor_clip),
             # Module name the agent's RVA table is keyed against. Derived
             # from the spawned exe's basename — matches Frida's
@@ -1555,6 +1597,12 @@ def main(argv: list[str] | None = None) -> int:
                     help="With --minimap-trace, start logging at engine frame N "
                          "regardless of game_mode (catches the town-load "
                          "minimap-base build before in-game).")
+    ap.add_argument("--minimap-watch", action="store_true",
+                    help="Arm a hardware write-watchpoint on the live minimap "
+                         "widget's +0x94 (display surface) just after the "
+                         "placeholder build, to catch the function that swaps in "
+                         "the real green live-terrain surface → mmwatch lines in "
+                         "minimap_blit.jsonl. Implies --minimap-trace.")
     ap.add_argument("--sgl-init-trace", action="store_true",
                     help="hook ddraw_Dll.dll!sgl_InitHardware entry+exit "
                          "and fcn.05002eb0 (DirectDrawEnumerate probe). "
@@ -1683,6 +1731,7 @@ def main(argv: list[str] | None = None) -> int:
         sgl_init_trace=args.sgl_init_trace,
         minimap_trace=args.minimap_trace,
         minimap_from_frame=args.minimap_trace_from_frame,
+        minimap_watch=args.minimap_watch,
         force_resolution=fr_tuple,
         rng_seed=args.rng_seed,
         release_cursor_clip=args.release_cursor_clip,
