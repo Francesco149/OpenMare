@@ -388,11 +388,15 @@ static void draw_objects(const uint32_t *grid, int W, int H,
  * frame 339).  We replicate it as a static chrome blit (asset confirmed by
  * dimension + meanAbs 6.1 vs the retail on-screen crop — the residual is the
  * 565 quant plus the two thin top strips below).  DEFERRED on top of it: a
- * 260x15 parchment-scroll lip @ y338 and a 260x13 soft shadow
- * (images/sidemenu/SchattenPergamentrolle.tga) @ y353 — the latter is an
- * *alpha shadow*, and SGL's blit is additive-only (quirk #22), so blitting it
- * would brighten where it should darken; both belong with the selected-detail
- * parchment feature, not the empty-wood background.
+ * 260x15 rolled-scroll lip @ y338 and a 260x13 soft shadow
+ * (images/sidemenu/SchattenPergamentrolle.tga) @ y353.  Both are blocked on the
+ * same wall: the lip is a runtime *alpha-composite* (parchment top +
+ * Pergamentrolle_overlay.tga + shadow blended with true alpha — no single
+ * opaque asset matches it: Pergamentrolle top scores 97 / overlay 110 meanAbs),
+ * and the shadow is an alpha shadow — SGL's exposed blit is additive-only
+ * (quirk #22), so compositing the lip or blitting the shadow would brighten
+ * where it should darken.  They land together with the cursor + the minimap
+ * bevel once the SGL-internal source-alpha blit is wired.
  *
  * Still dynamic sub-views (a later milestone): the tool-button row and the
  * top-bar money/date text — those bands read as the gray clear for now. */

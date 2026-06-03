@@ -66,11 +66,16 @@ mapped from the live `runs/minimap/build-trace` blit log):
   (that one is 246×210; the **sidemenu** one is the 260×247 carved-square wood).
   We replicate it as a static chrome blit (`build_chrome` piece F); port meanAbs
   **5.09** vs retail on the carved body. **Deferred residual** sitting on its top
-  edge: a 260×15 parchment-scroll lip @ y338 (the rolled `Pergamentrolle` top)
-  and a 260×13 *alpha shadow* (`images/sidemenu/SchattenPergamentrolle.tga`) @
-  y353 — both belong with the *selected-detail* parchment feature, and the
-  shadow can't be blitted faithfully yet (SGL blit is additive-only, quirk #22,
-  so it would brighten where it should darken).
+  edge (user-flagged on the pm38 feed confirm — "looks good other than the top
+  border missing"): a 260×15 rolled-scroll lip @ y338 and a 260×13 *alpha shadow*
+  (`images/sidemenu/SchattenPergamentrolle.tga`) @ y353. Both hit the
+  **additive-only blit wall** (quirk #22): the lip is a runtime *alpha-composite*
+  (parchment top + `Pergamentrolle_overlay.tga` + shadow blended with true alpha
+  — no single opaque asset matches it: `Pergamentrolle` top scores 97 / overlay
+  110 meanAbs vs the on-screen border), and the shadow is alpha — compositing or
+  blitting either with the additive path brightens where it should darken. They
+  land together with the **cursor** and the **minimap bevel** once the
+  SGL-internal source-alpha blit is wired (the shared blocker).
 - **Tool-button row** (y ~280–353, over chrome D): still deferred — the
   `[BUTTON0..13]` widgets (anchor/sail/convoy/news/options/build/zoom… see
   `[GAMESCREEN0]` BtnIDs). The buttons carry **no `Pos=`** in the INI — positions
