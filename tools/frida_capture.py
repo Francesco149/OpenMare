@@ -910,6 +910,17 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             f_log.write(f"[minimap] SetRenderDest({p.get('dest')}) "
                         f"@ f={p.get('frame')} ret={p.get('ret')}\n")
             return
+        if kind == "mmsrc":
+            # Minimap source-bitmap producer (FUN_0058f1b0): the exact per-town
+            # filename loaded into grid[+0xc32c] (the 272x155 source) + returned
+            # surface handle. Pins asset-vs-rasterizer + the path to extract.
+            f_minimap.write(json.dumps(p) + "\n")
+            line = (f"[minimap] SOURCE load file={p.get('file')!r} "
+                    f"flags={p.get('flags')} surf={p.get('surf')} "
+                    f"@ f={p.get('frame')}")
+            f_log.write(line + "\n")
+            print(line, flush=True)
+            return
 
         if kind == "watch":
             # Ground-truth state probe (--watch): the agent emits only when a

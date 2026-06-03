@@ -223,13 +223,16 @@ real wins; everything else in the leaf list is a 1-caller helper.
      minimap, tool-button row (`[BUTTON*]`/`AnimButton*`), the carved detail
      square, and the top-bar money/town/date text (`TopFontID`). The sub-views
      named in `[GAMESCREEN0]`. **Minimap display path RE'd live (2026-06-03
-     pm30):** build `FUN_0059ceb0` (stretch a 272×155 source → (grid_w*2+1)×grid_h
+     pm30); source = asset `iso\towns\<idx>.aim` confirmed (pm31):** build
+     `FUN_0059ceb0` (stretch a 272×155 source → (grid_w*2+1)×grid_h
      = 257×226, LUT-recolor via `this+0xc4`); draw `FUN_0059c590` (composite →
      panel (1021,42), gray viewport box 61×91 @ (1139,90), 3×3 town markers from
-     `DAT_006e2d50`, rectilinear projection). Geometry CONFIRMED visually. **One
-     hop left:** the origin of the 272×155 source `grid[+0xc32c]` (asset vs
-     non-blit rasterizer) — close it, then port. The same `--minimap-trace` log
-     already captured the **button-row** (`0x551ffb`) + **detail-square**
+     `DAT_006e2d50`, rectilinear projection). Geometry CONFIRMED visually.
+     **Source hop CLOSED (pm31):** `grid[+0xc32c]` is the loaded asset
+     `iso\towns\<idx>.aim` (272×155 RGB888; producer `FUN_0058f1b0`, seasonal
+     `_Winter_<s>` variants), NOT a rasterizer — live-traced + byte-decoded.
+     Minimap is now **fully de-risked → port next.** The same `--minimap-trace`
+     log already captured the **button-row** (`0x551ffb`) + **detail-square**
      (`0x440c3e`) draw routines. See
      [`findings/ingame-minimap.md`](findings/ingame-minimap.md).
   2. **32-bit texture path** — the whole port render is 16-bit 565 vs retail's

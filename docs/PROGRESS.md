@@ -7,6 +7,73 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-03 (pm31) — minimap source hop CLOSED: `grid[+0xc32c]` = loaded asset `iso\towns\<idx>.aim` (272×155 RGB888), not a rasterizer
+
+Picked up pm30's one remaining open ("what fills the 272×155 minimap-source
+surface `grid[+0xc32c]` — authored asset or non-blit rasterizer?") and **closed
+it: it's a loaded per-town asset, `iso\towns\<idx>.aim`.** Triple-confirmed
+(static RE + live trace + byte decode).
+
+### What landed
+
+- **Static RE — the producer is `FUN_0058f1b0`** (the *only* writer of
+  `grid[+0xc32c]`; the build `FUN_0059ceb0` only reads it). It frees any prior
+  surface, sprintf's a per-town filename, and loads it via the SGL texture
+  loader `FUN_004bb5c0` (`jmp [0x6da990]`, flags `0x5000010`):
+  - normal `%s\%u.%s` → `<base>\<townidx>.<ext>`;
+  - **seasonal** `%s\%u_Winter_%u.%s` → `<base>\<townidx>_Winter_<season>.<ext>`
+    (season `grid+0x504`, fall back season→…→0) — a *filename* variant, which is
+    itself proof it's a file load, not a render;
+  - no-town sentinel `0xff` uses a different computed name; town id is remapped
+    through `DAT_006de4e0` (quirk #39). Base path `grid+0x4c4` = same `iso\towns`
+    dir as the `.town`/`.spawn`/`.nodes` readers; extension `grid+0x4a8` = `aim`.
+- **Live trace — exact filename.** Extended `--minimap-trace` with a source
+  probe (`tools/frida/openmare-agent.js`: hook `FUN_004bb5c0`, filter to a return
+  addr inside the producer `FUN_0058f1b0`, capture arg0 = filename + the returned
+  surface). New event `kind:"mmsrc"` in `frida_capture.py` (prints + logs).
+  Caught **`iso\towns\0.aim`** at town-load (frame 337), flags `0x5000010`,
+  valid surface — town 0, no-winter. (`runs/minimap/source-trace/`.)
+- **Byte decode — confirms size + format.** `iso\towns\0.aim` (in
+  `p2arch0_eng.cpr`, 126 539 B) = `AIM\0` magic + 59-byte header + **272×155×3 =
+  126 480 B uncompressed RGB888** (AIM *NoAlpha*: `width1*3==width2`,
+  `272*3=816`; no palette). **272×155 = the live source-surface size, exactly.**
+  Rows are bottom-up. Decoded offline with no AIM.dll (skip `filesize−W*H*3`
+  header, read R,G,B) → `runs/minimap/source-trace/town0_aim.bmp`; it's a
+  recognizable iso town overview (teal water, tan coastline, green vegetation) —
+  pm29's "the iso look lives *inside* the source" confirmed.
+- **Feed:** pushed `town0_source_vs_retail.png` (raw 0.aim │ engine-stretch
+  257×226 pre-LUT │ retail minimap post-LUT) + the 4× raw decode. Colors differ
+  *only* by the build's `this+0xc4` LUT recolor (`*p=lut[*p]` on an 8-bit working
+  surface); the source identity is proven by the trace, not by color-match.
+
+### Learned / open
+
+- The minimap palette is **LUT output**, not source RGB — the build stretches
+  the 272×155 RGB888 source into an `0x5000010` 8-bit surface and remaps every
+  byte through the 256-entry LUT at `minimap+0xc4`. Reproducing that recolor
+  bit-exact is a **port** task (needs the live LUT dump + the SGL 32→8
+  quantization), not part of closing the hop.
+- `iso\towns\<idx>.aim` is a **shared low-res world overview**: the main view
+  also stretches from a 272×155 surface (16× up, `FUN_00586550`).
+- src/ already loads `.aim` via `sgl_LoadTexture`/`sgl_LoadMemoryTexture`
+  (`src/main.c` fonts/atlas) — the port can reuse that path directly.
+
+### Next session — likely picks (M2 dynamic widgets)
+
+1. **Port the minimap** (now fully de-risked): load `iso\towns\<town>.aim`,
+   stretch→257×226, recolor (grab the live `minimap+0xc4` LUT + the SGL 32→8
+   quant), composite to panel (1021,42), draw viewport box + `DAT_006e2d50`
+   markers; port|retail|diff atlas → feed. (`findings/ingame-minimap.md` §Next.)
+2. **Tool-button row / detail square** — the other two panel bands; their draw
+   routines are already in `runs/minimap/blit-trace/minimap_blit.jsonl`
+   (`0x551ffb` button-icon blitter, `0x440c3e/0x440d5b` detail-square).
+3. Carry-overs: **32-bit 565→888**; **scroll-row 44↔48 reconcile**; then the
+   **sim-object render layer** (buildings/ships/NPCs).
+
+Tooling this session: `tools/frida_capture.py --minimap-trace` (+ the new
+`mmsrc` source probe); `tools/extract/cpr.py` (extract `0.aim`); artifacts in
+`runs/minimap/source-trace/`.
+
 ## 2026-06-03 (pm30) — minimap display pipeline RE'd live: build/draw functions, sizes, projection + viewport box all pinned (geometry CONFIRMED; one source-bitmap hop left)
 
 Picked up pm29's next-pick #1 (find the minimap builder live) and **fully

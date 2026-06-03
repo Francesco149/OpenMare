@@ -6,9 +6,10 @@ static frame"). The **display pipeline is now fully RE'd from a live trace**
 (`tools/frida_capture.py --minimap-trace`, pm30): the two engine functions, the
 surface sizes, the panel position, the marker projection, and the viewport box
 are all pinned and **visually confirmed** against retail
-(`runs/minimap/mm_decoded_annot.png`, pushed to the feed). The one remaining
-open is the **origin of the 272×155 source bitmap** (`grid[+0xc32c]`) — see
-"The one open hop".
+(`runs/minimap/mm_decoded_annot.png`, pushed to the feed). The pm30 open hop —
+the **origin of the 272×155 source bitmap** (`grid[+0xc32c]`) — is now **CLOSED
+(pm31): it is a loaded per-town asset, `iso\towns\<idx>.aim`** (272×155 RGB888),
+not a rasterizer. See "Source bitmap — RESOLVED".
 
 Ground truth: retail `anchor_INGAME` @ 1280×1024
 (`runs/minimap/blit-trace/frames/anchor_INGAME.bmp`); live trace in
@@ -19,10 +20,11 @@ Ground truth: retail `anchor_INGAME` @ 1280×1024
 > right description of *what the picture looks like* but the **wrong mechanism**:
 > the display path does **no** per-tile walk. It **stretches + LUT-recolors a
 > pre-rendered 272×155 source surface** (`grid[+0xc32c]`) — a single blit, once,
-> at town-load. The iso-style imagery lives inside that 272×155 source; whether
-> *it* is a live iso render or a loaded asset is the one open hop below. The
-> marker overlay (towns/ships) is the only per-frame dynamic part, and it
-> projects with a **rectilinear** grid formula, not an iso one.
+> at town-load. The iso-style imagery lives inside that 272×155 source, which
+> (pm31) is the **loaded asset `iso\towns\<idx>.aim`** — an authored per-town iso
+> overview bitmap, NOT a live render. The marker overlay (towns/ships) is the
+> only per-frame dynamic part, and it projects with a **rectilinear** grid
+> formula, not an iso one.
 
 ## How it was found
 
@@ -138,43 +140,93 @@ height doesn't match the ~136 content" puzzle (the earlier 136 measurement was
 wrong; the 257×226 minimap surface fills the 204-tall framed area, top-clipped
 by the border).
 
-## The one open hop — what fills `grid[+0xc32c]` (the 272×155 source)
+## Source bitmap — RESOLVED (pm31): `grid[+0xc32c]` = `iso\towns\<idx>.aim`
 
-`grid[+0xc32c]` (272×155, 32-bit) is **never a blit dest and never a
-`SetRenderDest` target** in the whole capture — so it is *not* produced by the
-five SGL blit/fill primitives. It is either:
+`grid[+0xc32c]` is **never a blit dest nor a `SetRenderDest` target** in the
+capture because it is filled by a **file load**, not a blit. The producer is
+**`FUN_0058f1b0`** (the only writer of `grid[+0xc32c]` in the corpus; the build
+`FUN_0059ceb0` only *reads* it). It frees any prior surface, then sprintf's a
+per-town filename and loads it via the SGL texture loader **`FUN_004bb5c0`**
+(`jmp [0x6da990]`, flags `0x5000010`):
 
-- a **loaded asset** (an authored sea-map overview — the fixed Hanseatic world
-  map; `[SEAMAP0] BGTexFile=images/hauptscreene.bmp` is the named candidate, but
-  the extracted `images\HauptscreenE.bmp` is **246×210 8-bit**, *not* 272×155, so
-  the bound bitmap is a different/derived surface), or
-- rasterized by a **non-blit path** (direct surface lock + per-tile pixel write,
-  or a 3D/mesh render) — which *would* be the live iso walk pm29 imagined, just
-  one level below the display functions.
+```c
+// FUN_0058f1b0 (grid object = in_ECX = DAT_006e51ac), pseudo:
+if (grid[+0xc328] == 0) return;                 // gate: only if a map is set
+townidx = grid[+0xc324];                         // raw town id...
+townidx = DAT_006de4e0[townidx & 0x7f] | (townidx & 0x80);   // ...remapped (quirk #39)
+if (townidx == 0xff)                             // "no town" sentinel
+    Format(buf, "%s\\%u.%s", grid[+0x4c4], DAT_006de4b4 % grid[+0x568] + 0xc9, grid[+0x4a8]);
+else if (season == 0 or 6)                       // grid[+0x504] = season; 1/6 → summer
+    Format(buf, "%s\\%u.%s",         grid[+0x4c4], townidx, grid[+0x4a8]);   // 0.aim
+else                                             // seasonal: try Winter_<s>, fall back s-1…0
+    Format(buf, "%s\\%u_Winter_%u.%s", grid[+0x4c4], townidx, season, grid[+0x4a8]);
+grid[+0xc32c] = FUN_004bb5c0(buf, 0x5000010);    // SGL load-texture-from-file
+```
 
-Curiosity worth chasing: run-1's **main view** also stretches *from* a 272×155
-surface (16× up, `FUN_00586550` family) — so 272×155 may be a **shared low-res
-world overview** both the main view and the minimap derive from. Next session:
-hook the SGL surface **lock**/create (`FUN_004bb2a0` / the lock used at
-`FUN_0059ceb0`) or watch writes to the surface bound at `grid[+0xc32c]`, in the
-town-load window, to pin its producer + confirm whether it's asset or render.
-That nails the per-tile color source and closes the geometry story.
+- **Base path `grid[+0x4c4]`** and **extension `grid[+0x4a8]`** are CString
+  fields of the world-grid object, copied in from a config object by
+  `FUN_004f6fa0` (`FUN_0063a790(grid+0x4a8, cfg+0x64, 4)` etc). The base is the
+  same `iso\towns` dir the `.town`/`.spawn`/`.nodes` readers use (`grid+0x4c4`
+  feeds `FUN_0058e8c0`'s `%s/%u.%s` `.town` path too); the extension is `aim`.
+- **Live-traced filename (ground truth):** `--minimap-trace`'s new source probe
+  (hook on `FUN_004bb5c0` filtered to a return addr inside `FUN_0058f1b0`)
+  caught **`iso\towns\0.aim`** at town-load (frame 337), flags `0x5000010`,
+  returning a valid surface — for town 0, no-winter. The
+  **`_Winter_<season>`** filename variant is itself proof this is a file load,
+  not a render. Run: `runs/minimap/source-trace/` (`agent.log`,
+  `minimap_blit.jsonl` `kind:"mmsrc"`).
+- **The asset, extracted + decoded:** `iso\towns\0.aim` lives in
+  `p2arch0_eng.cpr` (126 539 B). Header = `AIM\0` magic + a 59-byte header, then
+  **272×155×3 = 126 480 B** of **uncompressed RGB888** (the AIM *NoAlpha*
+  encoding: `width1*3 == width2`, i.e. `272*3 = 816` stored at header off 55;
+  no palette). **272×155 matches the live source-surface size exactly.** Rows
+  are **bottom-up** (vertical-flip needed to match retail orientation —
+  structural land/water IoU 0.39→0.52 with the flip). Decode (no AIM.dll
+  needed for this file): skip `filesize − W*H*3` header bytes, read `W*H*3`
+  bytes as R,G,B. Tool: the inline decoder in PROGRESS pm31 →
+  `runs/minimap/source-trace/town0_aim.bmp`.
+
+The displayed minimap palette is **not** the source's RGB — the build stretches
+the source into an 8-bit working surface and remaps every byte through the
+256-entry LUT `this+0xc4` (`*p = lut[*p]`), so source teal/tan become the
+minimap's water-blue/land-green. (Reproducing that recolor exactly is the
+**port's** job — it needs the live LUT + the SGL 32→8 quantization, not part of
+closing this hop.) The same `iso\towns\<idx>.aim` is the **shared low-res world
+overview**: the **main view** also stretches *from* a 272×155 surface (16× up,
+`FUN_00586550` family).
 
 ## Next — port
 
-The display path is now portable offline-first:
-1. Extract/derive the 272×155 source for town 0 (or grab it live via a one-shot
-   surface dump at `grid[+0xc32c]`), apply the `this+0xc4` LUT, stretch to
-   257×226 → render into the panel at (1021,42).
-2. Draw the viewport box (gray `0x646464`) from the live scroll rect, and the
-   town/ship markers from the object list.
-3. port|retail|diff atlas to the feed for sign-off.
+The display path is now fully resolved and portable offline-first — the source
+is a plain asset the drop-in can load the same way it already loads `.aim`
+fonts/atlases (`sgl_LoadTexture`/`sgl_LoadMemoryTexture`, see `src/main.c`):
+1. Load `iso\towns\<town>.aim` (272×155) from the CPR container; for town 0 it's
+   `0.aim`. Seasonal: `iso\towns\<town>_Winter_<season>.aim` when `season∉{0,6}`,
+   falling back season→…→0. (No-town sentinel `0xff` uses a different name; town
+   id is remapped through `DAT_006de4e0`, quirk #39.)
+2. Replicate the build (`FUN_0059ceb0`): stretch 272×155 → `(grid_w*2+1)×grid_h`
+   (= 257×226 for town 0), recolor through the per-widget 256-byte LUT
+   (`this+0xc4`) — **grab the live LUT** (one-shot dump of `minimap+0xc4`, 256 B)
+   since it's runtime-built, and the SGL 32→8 quantization the stretch uses.
+3. Draw per `FUN_0059c590`: composite 257×226 → panel (1021,42); viewport box
+   (gray `0x646464`) from the live scroll rect; town/ship 3×3 markers from the
+   `DAT_006e2d50` object list (rectilinear projection).
+4. port|retail|diff atlas to the feed for sign-off.
 
-> 📍 Live decode pm30. Functions: build `FUN_0059ceb0`, draw `FUN_0059c590`,
-> box helper `FUN_004bd680`, chrome blitter `FUN_004ad829`. Harness:
-> `tools/frida_capture.py --minimap-trace [--minimap-trace-from-frame N]`
-> (agent `installMinimapBlitTrace`). Artifacts: `runs/minimap/blit-trace/`,
-> `runs/minimap/build-trace/`, `runs/minimap/mm_decoded_annot.png`,
-> `tools/analyze/minimap_annotate.py`. Related:
+**Open for the port (not the RE):** the exact LUT bytes + the 32-bit→8-bit
+quantization the engine applies when stretching the RGB888 source into the
+`0x5000010` working surface. Until those are pinned, the port can render the
+source+stretch+composite+box+markers with an *approximate* recolor; bit-exact
+needs the live LUT dump.
+
+> 📍 Live decode pm30; source hop closed pm31. Functions: build `FUN_0059ceb0`,
+> draw `FUN_0059c590`, **source producer `FUN_0058f1b0`**, loader `FUN_004bb5c0`
+> (`[0x6da990]`), box helper `FUN_004bd680`, chrome blitter `FUN_004ad829`.
+> Harness: `tools/frida_capture.py --minimap-trace [--minimap-trace-from-frame N]`
+> (agent `installMinimapBlitTrace`, now incl. the `kind:"mmsrc"` source-filename
+> probe). Artifacts: `runs/minimap/blit-trace/`, `runs/minimap/build-trace/`,
+> `runs/minimap/source-trace/` (`town0_aim.bmp`, `town0_source_vs_retail.png`),
+> `runs/minimap/mm_decoded_annot.png`, `tools/analyze/minimap_annotate.py`.
+> Related:
 > [`ingame-ui-frame.md`](ingame-ui-frame.md) (static chrome),
 > [`save-load.md`](save-load.md) (grid dims/centre ground truth).

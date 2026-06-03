@@ -3766,9 +3766,42 @@ function installMinimapBlitTrace() {
                 dx: dx, dy: dy, w: args[2].toInt32(), h: args[3].toInt32()});
         },
     });
+    // ── Source-bitmap producer probe ──────────────────────────────────
+    // The 272x155 source surface grid[+0xc32c] is filled by FUN_0058f1b0,
+    // which sprintf's a per-town filename ("<base>\<idx>.<ext>", or the
+    // "<base>\<idx>_Winter_<season>.<ext>" seasonal variant) and loads it
+    // via the SGL texture loader FUN_004bb5c0 (jmp [0x6da990]). Hook the
+    // loader; when it's called from inside FUN_0058f1b0 (the producer),
+    // capture arg0 = the filename string + the returned surface handle.
+    // This pins asset-vs-rasterizer (asset, confirmed statically) AND the
+    // exact path to extract for the port.
+    const PROD_LO = 0x0058f1b0, PROD_HI = 0x0058f340;  // FUN_0058f1b0 body
+    Interceptor.attach(rva(0x004bb5c0), {
+        onEnter: function (args) {
+            if (!g_minimap_trace_enabled) return;
+            let ret;
+            try { ret = this.returnAddress.sub(g_base).add(IMAGE_BASE).toUInt32(); }
+            catch (_) { return; }
+            if (ret < PROD_LO || ret >= PROD_HI) return;  // only the producer
+            let name = null;
+            try { name = args[0].readAnsiString(); } catch (_) {}
+            if (!name) { try { name = args[0].readPointer().readAnsiString(); } catch (_) {} }
+            this.mm_name = name;
+            this.mm_flags = '0x' + (args[1].toInt32() >>> 0).toString(16);
+        },
+        onLeave: function (retval) {
+            if (this.mm_name === undefined) return;
+            g_minimap_event_count++;
+            send({kind: 'mmsrc', frame: g_manual_frame_counter,
+                  file: this.mm_name, flags: this.mm_flags,
+                  surf: '0x' + (retval.toInt32() >>> 0).toString(16),
+                  t_ms: nowMs()});
+        },
+    });
+
     log('minimap_blit_trace: hooked DrawBitmapRect/StretchBitmapRect/' +
         'FillSolidRect/SetRenderSource/SetRenderDest (panel x>=' +
-        MINIMAP_PANEL_X + ')');
+        MINIMAP_PANEL_X + ') + source-load probe @FUN_0058f1b0');
 }
 
 // ─── RPC surface ────────────────────────────────────────────────────────
