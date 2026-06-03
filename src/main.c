@@ -1067,8 +1067,13 @@ static void minimap_build_once(void)
     static int done;
     if (done || !g_render_town || !g_world_loaded) return;
     done = 1;
+    /* The minimap colorizer reads the tile-type table worldrender owns, so make
+     * sure it's built first (idempotent — render_town_dev also calls it). */
+    worldrender_init(g_sgl_archive, log_line);
     unsigned town = (g_load_town >= 0) ? (unsigned)g_load_town : 0u;
-    minimap_build(g_sgl_archive, town, g_world.width, g_world.height, log_line);
+    minimap_build(g_sgl_archive, town, g_world.width, g_world.height,
+                  g_world.town.layer[0], g_world.town.layer[1],
+                  worldrender_tile_type, log_line);
 }
 
 static void main_loop_body(void)

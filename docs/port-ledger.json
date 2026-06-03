@@ -7,16 +7,16 @@
   "engine_proper_functions": 4164,
   "library_tail_functions": 5018,
   "tested": 36,
-  "ported": 37,
-  "unported": 9109,
-  "orphan_refs_not_in_function_table": 40,
-  "touched": 73,
+  "ported": 39,
+  "unported": 9107,
+  "orphan_refs_not_in_function_table": 41,
+  "touched": 75,
   "pct_touched": 1.7,
   "pct_tested": 0.8,
-  "engine_proper_touched": 69,
+  "engine_proper_touched": 71,
   "bytes_total": 1767587,
-  "bytes_touched": 31039,
-  "pct_bytes_touched": 1.8
+  "bytes_touched": 33799,
+  "pct_bytes_touched": 1.9
  },
  "orphan_refs": [
   "0x004027",
@@ -29,6 +29,7 @@
   "0x4bdac0",
   "0x4c0d30",
   "0x5512a0",
+  "0x552ad0",
   "0x5001060",
   "0x5001a90",
   "0x500e7e0",
@@ -103,7 +104,8 @@
    "0x4b1ad0",
    "0x4bdac0",
    "0x4c0d30",
-   "0x5512a0"
+   "0x5512a0",
+   "0x552ad0"
   ]
  },
  "functions": [
@@ -9806,8 +9808,10 @@
    "name": "FUN_004bb2a0",
    "size": 6,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "ported",
+   "src": [
+    "src/minimap.c"
+   ]
   },
   {
    "va": "0x4bb330",
@@ -10281,10 +10285,8 @@
    "name": "FUN_004bbb20",
    "size": 6,
    "is_thunk": false,
-   "status": "ported",
-   "src": [
-    "src/minimap.c"
-   ]
+   "status": "unported",
+   "src": []
   },
   {
    "va": "0x4bbb30",
@@ -21896,8 +21898,10 @@
    "name": "FUN_0054f7e0",
    "size": 2480,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "ported",
+   "src": [
+    "src/worldrender.c"
+   ]
   },
   {
    "va": "0x5502c0",
@@ -27256,7 +27260,6 @@
    "is_thunk": false,
    "status": "tested",
    "src": [
-    "src/minimap.c",
     "src/worldcam.c",
     "src/worldcam.h"
    ]
@@ -28058,7 +28061,9 @@
    "is_thunk": false,
    "status": "ported",
    "src": [
-    "src/minimap.c"
+    "src/minimap.c",
+    "src/minimap.h",
+    "src/worldrender.h"
    ]
   },
   {
@@ -28109,8 +28114,10 @@
    "name": "FUN_0059d780",
    "size": 280,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "ported",
+   "src": [
+    "src/minimap.c"
+   ]
   },
   {
    "va": "0x59d940",

@@ -249,14 +249,19 @@ real wins; everything else in the leaf list is a 1-caller helper.
      two colorize passes — NOT the terrain (this corrects pm34's ".aim blit-out
      palette" sub-claim; pm34's draw-census missed `FUN_0059ca00` because a CPU
      `Lock`+poke is not a draw export). The SGL-3D-render model (pm33) is
-     **abandoned**. **Next minimap step: port `FUN_0059ca00`** — resolve the
-     tile→type accessor `vtable[0x50]` + transcribe the color switch; the grid
-     layers are already in hand. The port's composite/box/geometry are 1:1 and
-     drop straight in once the terrain colorize lands. The same
-     `--minimap-trace` log already captured the **button-row** (`0x551ffb`) +
-     **detail-square** (`0x440c3e`) draw routines. See
-     [`findings/ingame-minimap.md`](findings/ingame-minimap.md) §pm35 + PROGRESS
-     pm35.
+     **abandoned**. **✅ PORTED (pm36):** `FUN_0059ca00` is in `src/minimap.c` —
+     the tile→type accessor `vtable[0x50]` resolved to the **`.let` param**
+     (exposed as `worldrender_tile_type`), the color switch is transcribed, and
+     the colorizer paints both `.town` layers into a flag-0 32-bit surface. The
+     minimap now renders **structurally-1:1 green terrain** (roads/water/land/
+     harbour line up with retail; port mean RGB `[75,120,66]` vs retail
+     `[83,118,64]`). **Remaining (deferred):** the `.aim` detail overlay (its
+     work→display blit needs a render context), the sim markers (need the live
+     object list), and the carved wooden frame. The same `--minimap-trace` log
+     already captured the **button-row** (`0x551ffb`) + **detail-square**
+     (`0x440c3e`) draw routines. See
+     [`findings/ingame-minimap.md`](findings/ingame-minimap.md) §pm36 + PROGRESS
+     pm36. **Pending user visual-confirm.**
   2. **32-bit texture path** — the whole port render is 16-bit 565 vs retail's
      32-bit (global; hits the verified terrain identically). Find the texture
      format-depth flag / surface bpp so chrome **and** terrain snap to bit-exact

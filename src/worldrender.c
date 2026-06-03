@@ -42,6 +42,12 @@ typedef struct {
     uint32_t colorkey;  /* .let@8 (magenta key, 0xffff00ff for terrain)       */
     int      n_sub;     /* sub-image record count                             */
     uint8_t  subA;      /* .let@0x1c — blit x-offset threshold (sprite[-0x12]) */
+    uint8_t  param;     /* .let@4 (low byte) — the sprite-class param; == the  */
+                        /* terrain-type code retail's objtable[tile]->         */
+                        /* vtable[0x50]() returns (FUN_00552ad0 = *(this-0xf),  */
+                        /* set from the param the factory FUN_0054f7e0 picks    */
+                        /* the class by).  Consumed by the minimap colorizer.   */
+    uint8_t  valid;     /* 1 once a descriptor was parsed into this slot        */
     trec_t  *sub;       /* [n_sub] {src_x, src_y, src_w, src_h}               */
     void    *tex;       /* SGL texture handle — lazily loaded on first blit   */
     int      tried;     /* 1 once a load was attempted (don't retry failures) */
@@ -75,6 +81,7 @@ static int parse_let(const uint8_t *d, int len, tile_sprite_t *t,
     if (len < 0x24 || d[0] != 0x00 || d[1] != 0x52)   /* magic 0x5200 */
         return 0;
     *out_tile    = (uint16_t)(d[2] | d[3] << 8);
+    t->param     = (uint8_t)rd32(d + 4);   /* terrain-type code (vtable[0x50]) */
     t->colorkey  = rd32(d + 8);
     int subA = d[0x1c], subB = d[0x20];
     t->subA = (uint8_t)subA;
@@ -147,6 +154,7 @@ int worldrender_init(int container, worldrender_log_fn log)
         uint16_t tid = 0;
         if (parse_let((const uint8_t *)blob, blen, &tmp, &tid) &&
             tid < MAX_TILES) {
+            tmp.valid = 1;
             g_tiles[tid] = tmp;          /* struct owns aim+sub (copied out)   */
             if (tid > g_max_tile) g_max_tile = tid;
             parsed++;
@@ -163,6 +171,13 @@ int worldrender_init(int container, worldrender_log_fn log)
         log("worldrender_init: %d tiles parsed (%d failed), max tile_id=%d",
             parsed, failed, g_max_tile);
     return parsed;
+}
+
+int worldrender_tile_type(uint16_t tile)
+{
+    if (!g_ready || tile >= MAX_TILES || !g_tiles[tile].valid)
+        return -1;
+    return g_tiles[tile].param;
 }
 
 void worldrender_shutdown(void)

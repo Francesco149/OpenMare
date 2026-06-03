@@ -8,8 +8,8 @@ own engine callees ported, so it can land today with zero new dependencies. Sort
 OpenMare's src/ is still a thin drop-in shell, so this set is small today and grows as ports land. For the *forward* port path (WinMain → title → menu → campaign) that isn't yet reachable from
 ported code, see `ROADMAP.md`.
 
-- frontier functions: **113**
-- of those, zero-dependency **leaves: 54** (recommended order below)
+- frontier functions: **164**
+- of those, zero-dependency **leaves: 58** (recommended order below)
 
 ## Leaf shortlist — portable today (top 40 by ported-caller count)
 
@@ -32,29 +32,29 @@ ported code, see `ROADMAP.md`.
 | 0x4bb9d0 | 22 | 1 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x535740 | 23 | 1 | settlement data + caravan logistics + diplomacy + building + naval ops |
 | 0x402940 | 25 | 1 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
+| 0x554c70 | 28 | 1 | settlement data + caravan logistics + diplomacy + building + naval ops |
 | 0x4643a0 | 32 | 1 | CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool |
 | 0x4aee50 | 35 | 1 | screen dispatcher + world view + archive load + SGL thunks |
 | 0x46c350 | 36 | 1 | CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool |
 | 0x4bb390 | 38 | 1 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x586030 | 44 | 1 | NPC AI + hex pathfinding + map tile render + melee |
+| 0x580f80 | 47 | 1 | NPC AI + hex pathfinding + map tile render + melee |
 | 0x568c40 | 50 | 1 | NPC AI + hex pathfinding + map tile render + melee |
 | 0x58cf70 | 56 | 1 | NPC AI + hex pathfinding + map tile render + melee |
 | 0x4429d0 | 58 | 1 | menu/UI framework + AIL audio + NPC sim + pathfinding |
 | 0x4c1b20 | 58 | 1 | window/input init + vec/matrix math + sim economy + mem/list utils |
+| 0x5825f0 | 86 | 1 | NPC AI + hex pathfinding + map tile render + melee |
 | 0x59dbe0 | 87 | 1 | NPC AI + hex pathfinding + map tile render + melee |
+| 0x582130 | 90 | 1 | NPC AI + hex pathfinding + map tile render + melee |
 | 0x568ab0 | 101 | 1 | NPC AI + hex pathfinding + map tile render + melee |
 | 0x460680 | 103 | 1 | CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool |
 | 0x593b70 | 114 | 1 | NPC AI + hex pathfinding + map tile render + melee |
 | 0x4b3d50 | 115 | 1 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x58dac0 | 126 | 1 | NPC AI + hex pathfinding + map tile render + melee |
+| 0x54e520 | 127 | 1 | settlement data + caravan logistics + diplomacy + building + naval ops |
 | 0x4aebc0 | 128 | 1 | screen dispatcher + world view + archive load + SGL thunks |
 | 0x4c78b0 | 129 | 1 | window/input init + vec/matrix math + sim economy + mem/list utils |
 | 0x595c10 | 129 | 1 | NPC AI + hex pathfinding + map tile render + melee |
-| 0x5311d0 | 133 | 1 | settlement data + caravan logistics + diplomacy + building + naval ops |
-| 0x4aec40 | 134 | 1 | screen dispatcher + world view + archive load + SGL thunks |
-| 0x58b5f0 | 144 | 1 | NPC AI + hex pathfinding + map tile render + melee |
-| 0x58b3f0 | 145 | 1 | NPC AI + hex pathfinding + map tile render + melee |
-| 0x59b410 | 151 | 1 | NPC AI + hex pathfinding + map tile render + melee |
 
 ## Full frontier by address band
 
@@ -181,37 +181,89 @@ ported code, see `ROADMAP.md`.
 | 0x503ac0 | 61 | 1 | 1 |  |
 | 0x4f99b0 | 389 | 1 | 0 | ✓ |
 
-### settlement data + caravan logistics + diplomacy + building + naval ops (14)
+### settlement data + caravan logistics + diplomacy + building + naval ops (35)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
 | 0x535740 | 23 | 1 | 0 | ✓ |
+| 0x5548b0 | 25 | 1 | 1 |  |
+| 0x5549f0 | 25 | 1 | 1 |  |
+| 0x554d40 | 25 | 1 | 1 |  |
+| 0x556080 | 25 | 1 | 1 |  |
+| 0x556160 | 25 | 1 | 1 |  |
+| 0x556240 | 25 | 1 | 1 |  |
+| 0x556de0 | 25 | 1 | 1 |  |
+| 0x556ec0 | 25 | 1 | 1 |  |
+| 0x556fa0 | 25 | 1 | 1 |  |
+| 0x5570e0 | 25 | 1 | 1 |  |
+| 0x5571c0 | 25 | 1 | 1 |  |
+| 0x5572a0 | 25 | 1 | 1 |  |
+| 0x554c70 | 28 | 1 | 0 | ✓ |
+| 0x54e2d0 | 29 | 1 | 1 |  |
+| 0x554af0 | 29 | 1 | 1 |  |
 | 0x5512d0 | 34 | 1 | 1 |  |
 | 0x551300 | 34 | 1 | 1 |  |
 | 0x558d00 | 34 | 1 | 1 |  |
 | 0x54aa70 | 97 | 1 | 1 |  |
+| 0x552820 | 108 | 1 | 3 |  |
+| 0x554190 | 109 | 1 | 2 |  |
+| 0x54e520 | 127 | 1 | 0 | ✓ |
+| 0x556380 | 129 | 1 | 3 |  |
 | 0x5311d0 | 133 | 1 | 0 | ✓ |
+| 0x554e60 | 149 | 1 | 4 |  |
 | 0x54f290 | 152 | 1 | 0 | ✓ |
+| 0x5535f0 | 174 | 1 | 2 |  |
+| 0x5557e0 | 174 | 1 | 3 |  |
 | 0x547f10 | 180 | 1 | 4 |  |
 | 0x5513f0 | 497 | 1 | 5 |  |
 | 0x54b230 | 715 | 1 | 4 |  |
 | 0x521580 | 892 | 1 | 5 |  |
 | 0x557d10 | 1953 | 1 | 36 |  |
-| 0x54f7e0 | 2480 | 1 | 53 |  |
 | 0x546870 | 2589 | 1 | 26 |  |
 
-### NPC AI + hex pathfinding + map tile render + melee (29)
+### NPC AI + hex pathfinding + map tile render + melee (59)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
 | 0x586e40 | 11 | 1 | 1 |  |
 | 0x585f90 | 17 | 1 | 0 | ✓ |
+| 0x5813f0 | 25 | 1 | 1 |  |
+| 0x581650 | 25 | 1 | 1 |  |
+| 0x581fb0 | 25 | 1 | 1 |  |
+| 0x582220 | 25 | 1 | 1 |  |
+| 0x582390 | 25 | 1 | 1 |  |
+| 0x583660 | 25 | 1 | 1 |  |
+| 0x583720 | 25 | 1 | 1 |  |
+| 0x5837e0 | 25 | 1 | 1 |  |
+| 0x5838a0 | 25 | 1 | 1 |  |
+| 0x583960 | 25 | 1 | 1 |  |
+| 0x583a20 | 25 | 1 | 1 |  |
+| 0x583d20 | 25 | 1 | 1 |  |
+| 0x584840 | 25 | 1 | 1 |  |
+| 0x584920 | 25 | 1 | 1 |  |
+| 0x584ce0 | 25 | 1 | 1 |  |
+| 0x584e00 | 25 | 1 | 1 |  |
+| 0x584ec0 | 25 | 1 | 1 |  |
+| 0x581300 | 29 | 1 | 1 |  |
+| 0x5814d0 | 29 | 1 | 1 |  |
+| 0x581d50 | 29 | 1 | 1 |  |
+| 0x582e50 | 29 | 1 | 1 |  |
+| 0x584040 | 29 | 1 | 1 |  |
+| 0x584b10 | 29 | 1 | 1 |  |
+| 0x5822a0 | 31 | 1 | 1 |  |
+| 0x584210 | 33 | 1 | 1 |  |
+| 0x582470 | 35 | 1 | 1 |  |
 | 0x586030 | 44 | 1 | 0 | ✓ |
+| 0x580f80 | 47 | 1 | 0 | ✓ |
 | 0x568c40 | 50 | 1 | 0 | ✓ |
 | 0x58cf70 | 56 | 1 | 0 | ✓ |
+| 0x580990 | 72 | 1 | 1 |  |
 | 0x586e50 | 85 | 1 | 1 |  |
+| 0x5825f0 | 86 | 1 | 0 | ✓ |
 | 0x59dbe0 | 87 | 1 | 0 | ✓ |
+| 0x582130 | 90 | 1 | 0 | ✓ |
 | 0x568ab0 | 101 | 1 | 0 | ✓ |
+| 0x582f20 | 112 | 1 | 2 |  |
 | 0x593b70 | 114 | 1 | 0 | ✓ |
 | 0x586d10 | 116 | 1 | 1 |  |
 | 0x58dac0 | 126 | 1 | 0 | ✓ |
@@ -224,7 +276,6 @@ ported code, see `ROADMAP.md`.
 | 0x590d70 | 163 | 1 | 0 | ✓ |
 | 0x58a920 | 270 | 1 | 3 |  |
 | 0x58d030 | 280 | 1 | 1 |  |
-| 0x59d780 | 280 | 1 | 0 | ✓ |
 | 0x58b090 | 286 | 1 | 1 |  |
 | 0x59da40 | 402 | 1 | 0 | ✓ |
 | 0x58b1b0 | 565 | 1 | 4 |  |

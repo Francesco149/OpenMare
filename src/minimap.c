@@ -2,46 +2,56 @@
  * minimap.c — in-game panel minimap (M2 dynamic widget).  See minimap.h and
  * docs/findings/ingame-minimap.md.
  *
- * INCOMPLETE — renders only the .aim OVERLAY, not the terrain (RE pm35,
- * 2026-06-03).  Re-reading the build FUN_0059ceb0's decompile
- * (docs/decompiled/by-address/59ceb0.c) showed it wraps the .aim stretch this
- * file reproduces in TWO calls to FUN_0059ca00 (lines 31 + 54) — and
- * FUN_0059ca00 is the REAL minimap terrain renderer: a CPU per-grid-cell
- * colorizer that Locks the display surface (this+0x94 == this[0x25]) and pokes
- * an ARGB color per cell, chosen by the cell's terrain-type code
- * (objtable[cellval]->vtable[0x50]() → a ~106-case color switch, terrain rows
- * via FUN_005303c0's 0x650-stride record table).  The green terrain you see in
- * the panel is THAT, not the .aim.  The .aim (a tan/teal overview bitmap) is
- * composited between the two colorize passes as a detail overlay.  This file
- * ports only the .aim middle (stretch+LUT+composite+box), so on its own it
- * paints the tan overlay without the green terrain underneath — a placeholder.
+ * TERRAIN colorizer — port of FUN_0059ca00 (the real minimap terrain renderer,
+ * RE pm35 2026-06-03).  The build FUN_0059ceb0 creates a flag-0 32-bit display
+ * surface sized (grid_w*2+1) × grid_h, then paints terrain into it by a CPU
+ * per-grid-cell colorize:
  *
- * This corrects pm34's "the green is the .aim's 0x5000010→flag-0 blit-out
- * palette" reconciliation: pm34's draw-census found 0 SGL draws to the surface
- * because FUN_0059ca00 writes via a CPU Lock+poke (not a draw/blit export), so
- * the census never saw it.  pm34's other claim — the minimap is a STATIC
- * town-load build product, not a live per-frame render — still holds (the
- * colorize passes are part of that one-time build).  See
- * docs/findings/ingame-minimap.md §pm35.
+ *   disp = CreateMemoryTexture(grid_w*2+1, grid_h, 0)   // 32-bit ARGB
+ *   FUN_0059ca00(0)                 // colorize from .town layer 0  → disp
+ *   if (.aim present) { stretch .aim → 8-bit work → LUT → blit work→disp }
+ *   FUN_0059ca00(1)                 // colorize from .town layer 1  → disp
  *
- *   BUILD  FUN_0059ceb0:  FUN_0059ca00(0) colorize  →  load iso/towns/<town>.aim
- *          → stretch 272×155 into a (grid_w*2+1)×grid_h surface → MINIMAP_LUT
- *          recolor → blit onto display  →  FUN_0059ca00(1) colorize.
- *          ▸ TODO: port FUN_0059ca00 (the terrain colorizer) — that lands the
- *            green.  Needs the tile→terrain-type accessor (vtable[0x50]) + the
- *            color switch; the two grid layers are already loaded (world.h
- *            this+0xc308[2]).
+ * FUN_0059ca00 walks the world grid (DAT_006e51ac: +0xc314 cols × +0xc318 rows,
+ * the two tile layers at +0xc308[param]), and per non-zero cell reads the
+ * terrain-type code via objtable[cell]->vtable[0x50]() (FUN_00552ad0 =
+ * *(byte*)(sprite-0xf) = the sprite-class param), then a ~106-case switch maps
+ * the code → a fixed ARGB color (default 0xFF5A832D grass-green; 0xe→water-blue;
+ * roads, trees, …).  It pokes 2 px per grid column (the surface is 2·w+1 wide),
+ * with the odd/even row stagger that gives the iso diamond edges.  Cells whose
+ * tile id is 0 are skipped (left as-is).
+ *
+ * The port reuses worldrender's tile table as the objtable: worldrender_tile_type
+ * (tile) returns the same param vtable[0x50] would (both read the `.let` @4) —
+ * see docs/findings/save-load.md (the `this+0x98` tile-sprite table) and
+ * ingame-minimap.md §pm35.  The two `.town` layers come straight from the loaded
+ * world (world_t.town.layer[0/1]).
+ *
+ * DEVIATIONS from retail (documented; revisit when the .aim path is ported):
+ *   - The `.aim` detail overlay (the middle stretch+LUT+blit) is NOT composited.
+ *     Its work→display blit is a GPU blit between two offscreen surfaces that
+ *     lands all-zero outside a render context (the abandoned pm34/35 two-surface
+ *     experiment), so it can't run here; the colorizer alone lands the terrain
+ *     (the actual green), which is the milestone.  The `.aim` adds harbour-water
+ *     texture detail on top — a later pass.
+ *   - The surface is pre-cleared to the deep-water color (0xFF004841, the
+ *     switch's low-param "void/sea" color) so tile-0 gaps (map border) read as
+ *     sea rather than the uninitialised/transparent black retail's `.aim` base
+ *     would otherwise cover.
+ *   - Building/town-marker switch cases (0x12/0x13 town colors; 0x2a–0x69 via
+ *     FUN_005303c0's record table) are stubbed to the default: those type codes
+ *     never appear in the `.town` terrain layers (save-load.md — layers carry
+ *     only terrain params 14/15/16/17/20/23/24/26/28/40 + tile-0 markers).
+ *
  *   DRAW   FUN_0059c590:  composite displayed → panel (panel+25,42); gray
  *          viewport box.  Markers deferred (need the live sim object list).
- *
- * The 256-entry recolor LUT is runtime-built (minimap_widget+0xc4), not in the
- * EXE image; it is dumped live and baked in below (MINIMAP_LUT).
  */
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "minimap.h"
+#include "town.h"
 #include "sgl.h"
 
 /* In-game frame geometry (shared with worldrender.c). */
@@ -64,127 +74,161 @@
 #define BOX_DX1  178
 #define BOX_DY1  138
 
-/* 256-entry recolor LUT — minimap widget +0xc4, dumped live from the build
- * (FUN_0059ceb0) at town-load via tools/frida_capture.py --minimap-trace
- * (kind:"mmlut", agent installMinimapBlitTrace).  Run: runs/minimap/lut-dump/
- * (minimap_lut.bin), town 0, no-winter, 2026-06-03.  Maps the SGL-quantized
- * 8-bit source index → the minimap display palette index. */
-static const uint8_t MINIMAP_LUT[256] = {
-    0x5d, 0x5d, 0x5d, 0x5d, 0x5d, 0x5d, 0x5d, 0x5d, 0x5d, 0x5d, 0x5d, 0x5d, 0x5d, 0x5c, 0x5c, 0x5c,
-    0x5c, 0x5c, 0x5c, 0x5c, 0x5c, 0x5c, 0x5c, 0x5c, 0x5c, 0x5c, 0x5b, 0x5b, 0x5b, 0x5b, 0x5b, 0x5b,
-    0x5b, 0x5b, 0x5b, 0x5b, 0x5b, 0x5b, 0x5b, 0x5a, 0x5a, 0x5a, 0x5a, 0x5a, 0x5a, 0x5a, 0x5a, 0x5a,
-    0x5a, 0x5a, 0x5a, 0x5a, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59,
-    0x59, 0x58, 0x58, 0x58, 0x58, 0x58, 0x58, 0x58, 0x58, 0x58, 0x58, 0x58, 0x58, 0x58, 0x57, 0x57,
-    0x57, 0x57, 0x57, 0x57, 0x57, 0x57, 0x57, 0x57, 0x57, 0x57, 0x57, 0x56, 0x56, 0x5d, 0x5e, 0x5f,
-    0x60, 0x61, 0x62, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6a, 0x6b, 0x6c, 0x6d, 0x6e, 0x6f,
-    0x70, 0x71, 0x72, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7a, 0x7b, 0x7c, 0x7d, 0x7e, 0x7f,
-    0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89, 0x8a, 0x8b, 0x8c, 0x8d, 0x8e, 0x8f,
-    0x90, 0x91, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0xa4, 0xa4, 0xa4, 0xa5, 0xa5, 0xa5, 0xa5,
-    0xa5, 0xa5, 0xa5, 0xa5, 0xa5, 0xa5, 0xa5, 0xa5, 0xa5, 0xa6, 0xa6, 0xa6, 0xa6, 0xa6, 0xa6, 0xa6,
-    0xa6, 0xa6, 0xa6, 0xa6, 0xa6, 0xa6, 0xa7, 0xa7, 0xa7, 0xa7, 0xa7, 0xa7, 0xa7, 0xa7, 0xa7, 0xa7,
-    0xa7, 0xa7, 0xa7, 0xa8, 0xa8, 0xa8, 0xa8, 0xa8, 0xa8, 0xa8, 0xa8, 0xa8, 0xa8, 0xa8, 0xa8, 0xa8,
-    0xa9, 0xa9, 0xa9, 0xa9, 0xa9, 0xa9, 0xa9, 0xa9, 0xa9, 0xa9, 0xa9, 0xa9, 0xa9, 0xaa, 0xaa, 0xaa,
-    0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xab, 0xab, 0xab, 0xab, 0xab, 0xab,
-    0xab, 0xab, 0xab, 0xab, 0xab, 0xab, 0xab, 0xac, 0xac, 0xac, 0xac, 0xac, 0xac, 0xac, 0xac, 0xac,
-};
-
-#define SRC_FLAGS   0x5000010u   /* FUN_0058f1b0 source-load + 8-bit working flag */
+/* Deep-water / "void" base — the switch's low-param group color (-0xffb7bf),
+ * used to pre-clear the surface so map-border gaps don't read black. */
+#define MM_SEA   0xFF004841u
 
 static void *g_disp;     /* displayed 32-bit surface (composited each frame)  */
-static void *g_src;      /* loaded .aim source surface (kept; freed at shutdown) */
 static int   g_comp_w;   /* = grid_w*2 + 1  (257 for town 0)                  */
 static int   g_comp_h;   /* = grid_h        (226 for town 0)                  */
 static int   g_built;
 
-int minimap_build(int container, unsigned town, int grid_w, int grid_h,
-                  minimap_log_fn log)
+/* ── the FUN_0059ca00 / FUN_0059d780 color switch ─────────────────────────
+ * type code 0x00–0x69 → ARGB.  `cur` is the existing pixel (case 0xf keeps it).
+ * Negative literals from the decompile resolved to ARGB (e.g. -0xa57cd3 =
+ * 0xFF5A832D).  type < 0 (no descriptor) falls to the grass default. */
+static uint32_t type_color(int type, uint32_t cur)
 {
+    switch (type) {
+    case 0x00: case 0x01: case 0x02: case 0x03: case 0x04: case 0x05:
+    case 0x06: case 0x07: case 0x08: case 0x09: case 0x0a: case 0x0b:
+    case 0x15: case 0x16: case 0x1b: case 0x29: case 0x2e: case 0x2f:
+    case 0x30: case 0x31: case 0x37: case 0x52:
+        return 0xFF004841u;                /* sea / void                      */
+    case 0x0e: return 0xFF226192u;         /* water-blue                      */
+    case 0x0f: return cur;                 /* passthrough (keep underlying)   */
+    case 0x10: case 0x17: case 0x18:
+        return 0xFFAB9F8Cu;                /* road / paving (tan-gray)        */
+    case 0x14: return 0xFF1C5D19u;         /* tree / bush (dark green)        */
+    case 0x2c: return 0xFF0A0099u;
+    case 0x2d: return 0xFF930012u;
+    /* 0x12/0x13 town markers (own-town vs other), 0x2a–0x69 buildings via
+     * FUN_005303c0 — never appear in `.town` terrain layers; default below. */
+    default:   return 0xFF5A832Du;         /* grass-green (switch default)    */
+    }
+}
+
+/* Write/read one pixel honouring the locked surface's bpp (4=ARGB, 2=565,
+ * 1=indexed).  The colorizer writes ARGB; convert down for narrower surfaces. */
+static void put_px(uint8_t *row, int x, int bpp, uint32_t argb)
+{
+    if (bpp >= 4) { ((uint32_t *)row)[x] = argb; return; }
+    if (bpp == 2) {
+        uint32_t r = (argb >> 16) & 0xff, g = (argb >> 8) & 0xff, b = argb & 0xff;
+        ((uint16_t *)row)[x] = (uint16_t)(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
+        return;
+    }
+    row[x] = (uint8_t)argb;
+}
+
+static uint32_t get_px(uint8_t *row, int x, int bpp)
+{
+    if (bpp >= 4) return ((uint32_t *)row)[x];
+    if (bpp == 2) {
+        uint16_t v = ((uint16_t *)row)[x];
+        uint32_t r = (v >> 11) & 0x1f, g = (v >> 5) & 0x3f, b = v & 0x1f;
+        return 0xFF000000u | (r << 19) | (g << 10) | (b << 3);
+    }
+    return row[x];
+}
+
+/* Port of FUN_0059ca00: CPU-colorize one `.town` layer into the locked display
+ * surface.  `layer` is width*height 4-byte cells (low u16 = tile id).  The
+ * surface is comp_w = 2*width+1 wide; each grid column writes 2 px, with the
+ * odd-row leading / even-row trailing single px that stagger the iso diamond. */
+static void colorize_layer(uint8_t *base, int stride, int bpp,
+                           const uint32_t *layer, int W, int H,
+                           int (*type_of)(uint16_t))
+{
+    for (int r = 0; r < H; r++) {
+        uint8_t *row = base + (size_t)r * stride;
+        const uint32_t *cells = layer + (size_t)r * W;
+        int x = 0;
+
+        if (r & 1) {                              /* odd row: leading px (col 0) */
+            uint16_t t0 = town_cell_tile(cells[0]);
+            if (t0 != 0)
+                put_px(row, x, bpp, type_color(type_of(t0), get_px(row, x, bpp)));
+            x++;
+        }
+        for (int c = 0; c < W; c++) {             /* 2 px per grid column        */
+            uint16_t tile = town_cell_tile(cells[c]);
+            if (tile != 0) {
+                uint32_t col = type_color(type_of(tile), get_px(row, x, bpp));
+                put_px(row, x,     bpp, col);
+                put_px(row, x + 1, bpp, col);
+            }
+            x += 2;
+        }
+        if (!(r & 1)) {                           /* even row: trailing px (col W-1) */
+            uint16_t tn = town_cell_tile(cells[W - 1]);
+            if (tn != 0)
+                put_px(row, x, bpp, type_color(type_of(tn), get_px(row, x, bpp)));
+            x++;
+        }
+        (void)x;   /* x == comp_w here for both row parities */
+    }
+}
+
+int minimap_build(int container, unsigned town, int grid_w, int grid_h,
+                  const uint32_t *layer0, const uint32_t *layer1,
+                  int (*tile_type)(uint16_t tile), minimap_log_fn log)
+{
+    (void)container; (void)town;
     if (g_built) return 1;
     if (!sgl_CreateMemoryTexture || !sgl_FreeMemoryTexture ||
-        !sgl_LoadMemoryTexture || !sgl_StretchBitmapRect || !sgl_DrawBitmapRect ||
-        !sgl_SetRenderSource || !sgl_SetRenderDest || !sgl_SetConstantColor ||
         !sgl_LockTexture || !sgl_UnlockTexture) {
         if (log) log("minimap_build: required SGL slots missing");
+        return 0;
+    }
+    if (!layer0 || grid_w <= 0 || grid_h <= 0) {
+        if (log) log("minimap_build: no world grid");
         return 0;
     }
 
     g_comp_w = grid_w * 2 + 1;
     g_comp_h = grid_h;
 
-    char path[64];
-    snprintf(path, sizeof path, "iso/towns/%u.aim", town);
-
-    int prior_arc = 0;
-    if (sgl_SetArchive) prior_arc = ((sgl_SetArchive_fn)sgl_SetArchive)(container);
-
-    g_src  = ((sgl_LoadMemoryTexture_fn)sgl_LoadMemoryTexture)(path, SRC_FLAGS);
-    if (!g_src) {
-        if (sgl_SetArchive) ((sgl_SetArchive_fn)sgl_SetArchive)(prior_arc);
-        if (log) log("minimap_build: load '%s' failed", path);
-        return 0;
-    }
-
-    /* Source dims for the stretch (FUN_004bbb20 GetTextureInfo → out[0]=w,[1]=h). */
-    int info[8] = {0};
-    if (sgl_GetTextureInfo) ((sgl_GetTextureInfo_fn)sgl_GetTextureInfo)(g_src, info);
-    int src_w = info[0] ? info[0] : 272;
-    int src_h = info[1] ? info[1] : 155;
-
-    int saved_clip = 0;
-    if (sgl_Set2dClippingMode)
-        saved_clip = ((sgl_Set2dClippingMode_fn)sgl_Set2dClippingMode)(0);
-
-    ((sgl_SetRenderSource_fn)sgl_SetRenderSource)((int)(intptr_t)g_src);
-    ((sgl_SetConstantColor_fn)sgl_SetConstantColor)(0xffffffffu);
-
-    /* Two surfaces, mirroring FUN_0059ceb0:
-     *   work  (flag 0x5000010) = lockable system-memory 32-bit scratch — the
-     *         stretch target + CPU LUT-recolor surface.
-     *   g_disp (flag 0)        = the displayed surface, composited each frame.
-     * The recolored work is then blit 1:1 into g_disp.  This must run OUTSIDE
-     * the per-frame Begin3D bracket: the stretch into the sysmem `work` works
-     * inside it, but the work→g_disp blit (a render to a vidmem offscreen
-     * surface) lands all-zero while Begin3D holds the 3D target — so the caller
-     * builds once before Begin3D. */
+    /* Display surface — flag 0 (32-bit ARGB, lockable for the CPU colorize).
+     * Mirrors FUN_0059ceb0's `in_ECX[0x25] = FUN_004bb2a0(comp_w, comp_h, 0)`. */
     g_disp = ((sgl_CreateMemoryTexture_fn)sgl_CreateMemoryTexture)(
-        g_comp_w, g_comp_h, SRC_FLAGS);
+        g_comp_w, g_comp_h, 0);
     if (!g_disp) {
-        if (sgl_Set2dClippingMode)
-            ((sgl_Set2dClippingMode_fn)sgl_Set2dClippingMode)(saved_clip);
-        if (sgl_SetArchive) ((sgl_SetArchive_fn)sgl_SetArchive)(prior_arc);
-        if (log) log("minimap_build: displayed-surface alloc failed");
+        if (log) log("minimap_build: display-surface alloc failed");
         return 0;
     }
-    ((sgl_SetRenderDest_fn)sgl_SetRenderDest)((int)(intptr_t)g_disp);
-
-    int saved_flags = 0;
-    if (sgl_ChangeTextureFlags)
-        saved_flags = ((sgl_ChangeTextureFlags_fn)sgl_ChangeTextureFlags)(g_src, 0);
-    ((sgl_StretchBitmapRect_fn)sgl_StretchBitmapRect)(
-        0, 0, 0, 0, src_w, src_h, g_comp_w, g_comp_h);
-    if (sgl_ChangeTextureFlags)
-        ((sgl_ChangeTextureFlags_fn)sgl_ChangeTextureFlags)(g_src, (uint32_t)saved_flags);
 
     uintptr_t lk[8] = {0};
     ((sgl_LockTexture_fn)sgl_LockTexture)(g_disp, lk, 3);
-    uint8_t *base  = (uint8_t *)lk[0];
-    int      pitch = (int)lk[4];
-    if (base && pitch > 0) {
-        uint8_t *end = base + (size_t)g_comp_h * (size_t)pitch;
-        for (uint8_t *p = base; p < end; p++) *p = MINIMAP_LUT[*p];
+    uint8_t *base   = (uint8_t *)lk[0];
+    int      stride = (int)lk[4];
+    if (!base || stride <= 0) {
+        ((sgl_UnlockTexture_fn)sgl_UnlockTexture)(g_disp);
+        ((sgl_FreeMemoryTexture_fn)sgl_FreeMemoryTexture)(g_disp);
+        g_disp = NULL;
+        if (log) log("minimap_build: surface lock failed (base=%p stride=%d)",
+                     base, stride);
+        return 0;
     }
+    int bpp = stride / g_comp_w;
+    if (bpp < 1) bpp = 1;
+
+    /* Pre-clear to sea so tile-0 gaps (map border) read as water, not black. */
+    for (int r = 0; r < g_comp_h; r++) {
+        uint8_t *row = base + (size_t)r * stride;
+        for (int x = 0; x < g_comp_w; x++) put_px(row, x, bpp, MM_SEA);
+    }
+
+    /* colorize(0) then colorize(1) — layer 0 ground, layer 1 vegetation/objects. */
+    colorize_layer(base, stride, bpp, layer0, grid_w, grid_h, tile_type);
+    if (layer1)
+        colorize_layer(base, stride, bpp, layer1, grid_w, grid_h, tile_type);
+
     ((sgl_UnlockTexture_fn)sgl_UnlockTexture)(g_disp);
 
-    if (sgl_Set2dClippingMode)
-        ((sgl_Set2dClippingMode_fn)sgl_Set2dClippingMode)(saved_clip);
-    if (sgl_SetArchive) ((sgl_SetArchive_fn)sgl_SetArchive)(prior_arc);
-
-    /* Rebind the secondary (-1) — the render target the terrain blits use. */
-    ((sgl_SetRenderDest_fn)sgl_SetRenderDest)(-1);
-
     g_built = 1;
-    if (log) log("minimap_build: %dx%d displayed from %s (src %dx%d, pitch %d)",
-                 g_comp_w, g_comp_h, path, src_w, src_h, pitch);
+    if (log) log("minimap_build: %dx%d colorized (bpp=%d, stride=%d)",
+                 g_comp_w, g_comp_h, bpp, stride);
     return 1;
 }
 
@@ -221,11 +265,9 @@ void minimap_draw(int screen_w, int screen_h)
 
 void minimap_shutdown(void)
 {
-    if (sgl_FreeMemoryTexture) {
-        if (g_disp) ((sgl_FreeMemoryTexture_fn)sgl_FreeMemoryTexture)(g_disp);
-        if (g_src)  ((sgl_FreeMemoryTexture_fn)sgl_FreeMemoryTexture)(g_src);
-    }
-    g_disp = g_src = NULL;
+    if (sgl_FreeMemoryTexture && g_disp)
+        ((sgl_FreeMemoryTexture_fn)sgl_FreeMemoryTexture)(g_disp);
+    g_disp = NULL;
     g_comp_w = g_comp_h = 0;
     g_built = 0;
 }

@@ -14,10 +14,10 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **4164** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 5018
 - non-thunk engine functions total: 9182 (of 9217 incl. thunks)
-- touched: **73** (1.7% of engine-proper) — tested 36, ported 37
-- code bytes touched: **1.8%** (31,039 / 1,767,587 B of engine-proper)
-- unported: **9109**
-- orphan refs in src/ not in this table: 40 (30 are SGL-DLL `0x05*`, 10 other)
+- touched: **75** (1.7% of engine-proper) — tested 36, ported 39
+- code bytes touched: **1.9%** (33,799 / 1,767,587 B of engine-proper)
+- unported: **9107**
+- orphan refs in src/ not in this table: 41 (30 are SGL-DLL `0x05*`, 11 other)
 
 ## tested (36) — ported + host unit suite
 
@@ -52,7 +52,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x58b680 | FUN_0058b680 | 182 | worldcam.h |
 | 0x58e8c0 | FUN_0058e8c0 | 611 | arc.h, town.c, town.h (+2) |
 | 0x58eb30 | FUN_0058eb30 | 1196 | arc.h, main.c, townrec.c (+6) |
-| 0x58f1b0 | FUN_0058f1b0 | 421 | minimap.c, worldcam.c, worldcam.h |
+| 0x58f1b0 | FUN_0058f1b0 | 421 | worldcam.c, worldcam.h |
 | 0x590ae0 | FUN_00590ae0 | 474 | worldcam.c, worldcam.h |
 | 0x590e20 | FUN_00590e20 | 264 | worldcam.h |
 | 0x590f30 | FUN_00590f30 | 1208 | worldcam.h, worldrender.c, worldrender.h |
@@ -60,7 +60,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x64f49c | FUN_0064f49c | 116 | glcfg.c |
 | 0x6592c2 | FUN_006592c2 | 29 | view.c |
 
-## ported (37) — reimplemented, no host test yet
+## ported (39) — reimplemented, no host test yet
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -77,11 +77,11 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4bad00 | FUN_004bad00 | 213 | sgl_table.h |
 | 0x4bb200 | FUN_004bb200 | 6 | main.c |
 | 0x4bb260 | FUN_004bb260 | 14 | main.c |
+| 0x4bb2a0 | FUN_004bb2a0 | 6 | minimap.c |
 | 0x4bb440 | FUN_004bb440 | 6 | main.c |
 | 0x4bb520 | FUN_004bb520 | 6 | main.c |
 | 0x4bb590 | FUN_004bb590 | 6 | main.c |
 | 0x4bba50 | FUN_004bba50 | 30 | main.c |
-| 0x4bbb20 | FUN_004bbb20 | 6 | minimap.c |
 | 0x4bc680 | FUN_004bc680 | 228 | main.c |
 | 0x4bc880 | FUN_004bc880 | 173 | arc.h, main.c |
 | 0x4bca00 | FUN_004bca00 | 46 | main.c, sgl.h |
@@ -93,13 +93,15 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4c1230 | FUN_004c1230 | 846 | main.c |
 | 0x5303c0 | FUN_005303c0 | 24 | minimap.c |
 | 0x54f330 | FUN_0054f330 | 440 | worldrender.c |
+| 0x54f7e0 | FUN_0054f7e0 | 2480 | worldrender.c |
 | 0x551000 | FUN_00551000 | 660 | worldrender.c, worldrender.h |
 | 0x552900 | FUN_00552900 | 104 | worldrender.c |
 | 0x589360 | FUN_00589360 | 2686 | worldrender.c, worldrender.h |
 | 0x591440 | FUN_00591440 | 2058 | worldrender.c |
 | 0x59c590 | FUN_0059c590 | 784 | minimap.c, minimap.h |
-| 0x59ca00 | FUN_0059ca00 | 878 | minimap.c |
+| 0x59ca00 | FUN_0059ca00 | 878 | minimap.c, minimap.h, worldrender.h |
 | 0x59ceb0 | FUN_0059ceb0 | 631 | minimap.c, minimap.h |
+| 0x59d780 | FUN_0059d780 | 280 | minimap.c |
 | 0x64be10 | FUN_0064be10 | 24 | main.c |
 
 ## SGL-DLL refs (30) — RE'd in `ddraw_Dll.dll`, not in this table

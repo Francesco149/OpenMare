@@ -7,6 +7,76 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-03 (pm36) — minimap TERRAIN colorizer PORTED: `FUN_0059ca00` lands the green, structurally 1:1 with retail
+
+Took pm35's "next pick" — port `FUN_0059ca00` — and landed it. The minimap now
+renders real green terrain (roads, water, land masses, harbour, the ship dock)
+that **structurally matches retail 1:1**, via a faithful CPU per-cell colorizer
+over the two `.town` layers. The lingering per-pixel delta (mean-abs 22.3 over
+the panel) is the documented deferrals — retail's `.aim` texture mottling, the
+colored sim markers, and the wooden frame border — not a terrain error (port
+mean RGB `[75,120,66]` vs retail `[83,118,64]`, both green-dominant).
+
+### The keystone RE — `vtable[0x50]()` == the `.let` param (resolves the shared blocker)
+
+pm35 flagged the colorizer's one unknown: `objtable[cell]->vtable[0x50]()`, the
+terrain-type code, whose backing table `save-load.md` had marked **"loader
+unidentified — the next RE target before real terrain can draw."** Resolved it
+fully offline:
+
+- `vtable[0x50]` for the terrain sprite class (`FUN_00552820`, vtable `0x673ec8`)
+  is `FUN_00552ad0` = **`return *(byte*)(this-0xf)`** — a stored class byte. The
+  cliff (`0x676ab0`) and tree (`FUN_00582f20`, which calls the base ctor) classes
+  **share the same slot** — it's inherited.
+- That byte is the **sprite-class `param`** the factory `FUN_0054f7e0(param,…)`
+  dispatches on — which is exactly the **`.let` header @ offset 4** that
+  `tools/analyze/tile_table.py` (and `worldrender.c`'s `parse_let`) already read.
+- Decisive cross-check: mapping the params present in `0.town`
+  (14/15/16/17/20/23/24/26/28/40) through the `FUN_0059ca00` switch gives
+  water 14→blue, trees 20→dark-green, roads 16/23/24→tan, grass 40→default-green,
+  param 15→passthrough — every case lands a sensible terrain color, and the
+  render matches retail. So **`tile_type == .let param`**, no live-object table
+  needed. This also unblocks the **main-view** terrain taxonomy (same `vtable[0x50]`
+  table — see save-load.md update).
+
+### What changed in the tree
+
+- **`src/worldrender.{c,h}`**: `parse_let` now keeps `.let@4` as `param` (+ a
+  `valid` flag); new export **`worldrender_tile_type(tile)`** → the type code
+  (-1 if no descriptor). worldrender's tile table **is** the engine objtable
+  (`this+0x98`), so this is the faithful `vtable[0x50]` accessor.
+- **`src/minimap.{c,h}`**: rewrote `minimap_build` as the `FUN_0059ca00` port —
+  create a **flag-0 32-bit** display surface (was wrongly 8-bit `0x5000010`),
+  `Lock`, pre-clear to sea, CPU-colorize **both** `.town` layers with the
+  transcribed type→ARGB switch (the iso diamond 2px/col + odd/even stagger),
+  `Unlock`. Surface bpp inferred at lock-time (32/16/8). Dropped the `.aim`
+  stretch+LUT placeholder (its work→display GPU blit can't run outside a render
+  context — the abandoned pm34/35 path). Signature gained `layer0/layer1` +
+  `tile_type` fn.
+- **`src/main.c`**: `minimap_build_once` now runs `worldrender_init` first
+  (idempotent) and passes `g_world.town.layer[0/1]` + `worldrender_tile_type`.
+- Docs: `findings/ingame-minimap.md` §pm36, `findings/save-load.md` (vtable[0x50]
+  resolution), `findings/engine-quirks.md`, `ROADMAP.md` M2 minimap step.
+- Capture/feed: `runs/minimap/port-colorize/` (`minimap_build: 257x226
+  colorized bpp=4`); pushed port-vs-retail minimap crop to the feed.
+
+### Next session — likely picks
+
+1. **User visual-confirm** the terrain match on the feed, then promote the
+   minimap-terrain row in `findings/verified-parity.md` (pending sign-off).
+2. **`.aim` detail overlay** — port the middle stretch+LUT+work→display blit so
+   the harbour-water texture mottling matches (needs the blit to run with the
+   right RT bound / inside a render context — the open timing problem).
+3. **Minimap frame chrome** (the carved wooden border, anims 59–62) + the
+   **viewport box** generalization (derive from live camera, not the hardcoded
+   town-0 deltas).
+4. Or pivot to the **other panel widgets** (tool-button row, top-bar text) — the
+   tile-type unblock doesn't touch those; they're ini-driven like the pm28 chrome.
+
+Run: `runs/minimap/port-colorize/`. Feed: 1 minimap comparison.
+
+---
+
 ## 2026-06-03 (pm35) — minimap TERRAIN renderer found: `FUN_0059ca00`, a CPU per-cell colorizer (corrects pm34's internal attribution)
 
 Picked pm34's "next session pick #1" — land the minimap green in the port via

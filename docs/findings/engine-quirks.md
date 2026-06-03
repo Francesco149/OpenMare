@@ -1330,3 +1330,31 @@ watchpoint can never see. Two practical corollaries for this harness:
 > (bind dest → child `vtable[0x9c]` draw → `vtable[0xdc]` present). Harness:
 > `--minimap-watch` (`mmwatch`/`mmdestbt`/`mmkids`). See
 > `findings/ingame-minimap.md` §pm33 (2026-06-03).
+
+## 47. The per-tile "terrain-type code" is just the `.let` param, smuggled through a one-byte vtable getter
+
+The minimap colorizer (`FUN_0059ca00`) and any faithful terrain-type query reach
+the per-tile type code via `objtable[tile]->vtable[0x50]()`, which looks like it
+could be anything — a computed classification, a lookup, a season-dependent
+value. It is none of those: `vtable[0x50]` = `FUN_00552ad0` is literally
+`xor eax,eax; mov al, byte [ecx-0xf]; ret` — return one stored byte. And that
+byte is set once, by the base sprite ctor `FUN_00552820`, from the **param** the
+sprite factory `FUN_0054f7e0(param,…)` already switched on to pick the class.
+The param is the **`.let` header field at offset 4**. So the whole "object table
+→ virtual dispatch → terrain type" chain collapses to *"read the number that was
+sitting at byte 4 of the tile's `.let` file all along."*
+
+The charm is the indirection: the engine builds a full sprite object per tile id
+(`this+0x98` table), gives it a vtable with a getter, and dispatches through it —
+purely so terrain (`FUN_00552820`), cliffs (`FUN_00581650`), and trees
+(`FUN_00582f20`, which just calls the terrain ctor) can **share** the getter by
+inheritance. For the port it means the type code needs no live object at all:
+`worldrender_tile_type(tile)` returns the param `parse_let` already kept. It also
+quietly resolves what `save-load.md` had filed as "the next RE target before real
+terrain can draw" — the answer was hiding in a field the `.let` parser was
+already reading and discarding.
+
+> 📍 `vtable[0x50]` = `FUN_00552ad0` @ 0x552ad0 (terrain vtable `0x673ec8+0x50`);
+> base ctor `FUN_00552820`; factory `FUN_0054f7e0`. Consumer `FUN_0059ca00`.
+> Port: `src/worldrender.c worldrender_tile_type`, `src/minimap.c`. See
+> `findings/ingame-minimap.md` §pm36 + `save-load.md` (2026-06-03).

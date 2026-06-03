@@ -32,6 +32,14 @@ typedef void (*worldrender_log_fn)(const char *fmt, ...);
  * Idempotent — a second call is a no-op. */
 int worldrender_init(int container, worldrender_log_fn log);
 
+/* Terrain-type code for a tile_id — the `.let` param (low byte), which is
+ * exactly what retail's objtable[tile]->vtable[0x50]() (FUN_00552ad0) returns:
+ * a code 0x00–0x69 the minimap colorizer (FUN_0059ca00) maps to an ARGB color.
+ * Returns -1 when no descriptor was parsed for `tile` (incl. tile 0). The
+ * tile→sprite table here IS the engine's objtable (this+0x98); see
+ * docs/findings/ingame-minimap.md §pm35 and save-load.md. */
+int worldrender_tile_type(uint16_t tile);
+
 /* Free the tile table. Does not free SGL textures (the renderer owns those;
  * they go when the SGL DLL is unloaded). */
 void worldrender_shutdown(void);

@@ -506,15 +506,23 @@ dispatched (no direct callers; reached through the live screen's draw vtable):
 | **tile-sprite table** | **`this+0x98`** | ✅ **RE'd — loader `FUN_00589360`, see below** |
 | canvas | `this+0x530` | SGL render target wrapper |
 
-The **`this+0x98` tile-sprite table** is the central unknown: an array of
-sprite/animation objects keyed by tile id, with a rich vtable (`0x14` blit,
-`0x18` blit+subid, `0x50`/`0x54` metadata — `vtable[0x54]` returns a per-subid
-table whose `+6+sub*8` u16 is the sprite's height, used in the tall-pass
-visibility test). It is **not** world data — it is an SGL resource built at
-screen/scenario init from the tile texture set; its loader is unidentified and
-is the **next RE target before the render can draw real terrain**. (Until then a
-placeholder blit keyed by tile id could prove the iso walk + camera land
-correctly against retail's first in-game frame.)
+The **`this+0x98` tile-sprite table** is an array of sprite/animation objects
+keyed by tile id, with a rich vtable (`0x14` blit, `0x18` blit+subid, `0x50`/
+`0x54` metadata — `vtable[0x54]` returns a per-subid table whose `+6+sub*8` u16
+is the sprite's height, used in the tall-pass visibility test). It is **not**
+world data — it is an SGL resource built at screen/scenario init from the tile
+texture set; **loader RE'd = `FUN_00589360`** (see below; `tools/analyze/
+tile_table.py` rebuilds it offline).
+
+> **`vtable[0x50]` RESOLVED (pm36, 2026-06-03): it returns the `.let` param.**
+> `vtable[0x50]` = `FUN_00552ad0` = `return *(byte*)(subobj-0xf)` — the byte the
+> base ctor `FUN_00552820` stores from the sprite-class **param** the factory
+> `FUN_0054f7e0(param,…)` dispatches on, i.e. the **`.let` header @ offset 4**
+> (`parse_let`/`tile_table.py` already read it). So the per-tile **terrain-type
+> code** (used by the minimap colorizer `FUN_0059ca00`, and the same taxonomy a
+> faithful main-view terrain-type query would want) is just the param — no live
+> object needed. Cliff (`0x676ab0`) and tree (`FUN_00582f20`) classes inherit the
+> same slot. See `findings/ingame-minimap.md` §pm36.
 
 Two signposts for that hunt (pm23, so the next session starts ahead):
 - The screen class is **`CLightningView`** (Ascaron's iso 2D "Lightning" view);

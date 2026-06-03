@@ -1,5 +1,49 @@
 # In-game minimap — the panel's top widget (M2 dynamic widgets)
 
+> ## ✅ TERRAIN COLORIZER PORTED (pm36, 2026-06-03): `FUN_0059ca00` lands the green; `vtable[0x50]` == the `.let` param
+>
+> pm35's port is done. The minimap renders structurally-1:1 green terrain
+> (`src/minimap.c`); the only open RE — the type-code accessor — is **resolved**.
+>
+> ### `objtable[cell]->vtable[0x50]()` is `*(byte*)(this-0xf)` == the sprite-class `param`
+>
+> - The terrain sprite class `FUN_00552820` (vtable `0x673ec8`) has
+>   `vtable[0x50]` = **`FUN_00552ad0`** = `xor eax,eax; mov al,[ecx-0xf]; ret` —
+>   a single stored byte at `subobj-0xf`. The **cliff** (`0x676ab0`) and **tree**
+>   (`FUN_00582f20`, which calls the base ctor `FUN_00552820`) classes share the
+>   same slot — it's inherited across the terrain hierarchy.
+> - That byte is the **param** the factory `FUN_0054f7e0(param, 0, 1)` dispatches
+>   the class on, and it is exactly the **`.let` header @ offset 4** that
+>   `tools/analyze/tile_table.py` and `src/worldrender.c parse_let` already read.
+>   So **`tile_type(tile) == .let param`** — no live-object table to reverse.
+> - Cross-checked decisively: the params actually present in `0.town`
+>   (14/15/16/17/20/23/24/26/28/40) each map to a sensible switch case — water
+>   14→`0xFF226192` blue, trees 20→`0xFF1C5D19` dark-green, roads 16/23/24→
+>   `0xFFAB9F8C` tan, grass 40→default `0xFF5A832D` green, param 15→passthrough —
+>   and the rendered minimap matches retail.
+>
+> ### Port (`src/minimap.c`, `src/worldrender.c`)
+>
+> - `worldrender_tile_type(tile)` exposes the param (worldrender's tile table
+>   **is** the engine objtable `this+0x98`). `minimap_build` creates a **flag-0
+>   32-bit** display surface (the build's `FUN_004bb2a0(w,h,0)` — NOT the 8-bit
+>   `0x5000010` the old `.aim` port used), Locks it, and CPU-colorizes **both**
+>   `.town` layers via the transcribed type→ARGB switch with the iso diamond
+>   layout (2 px/grid-col, odd-row leading / even-row trailing single px). The
+>   surface bpp is inferred at lock-time (32/16/8).
+> - **Deviations (deferred, documented in the file header):** the `.aim` detail
+>   overlay is dropped (its work→display GPU blit can't run outside a render
+>   context — pm34/35's abandoned path); the surface is pre-cleared to sea so
+>   map-border tile-0 gaps don't read black; the building/town-marker switch
+>   cases (0x12/0x13, 0x2a–0x69 via `FUN_005303c0`) are stubbed to default since
+>   those type codes never appear in `.town` terrain layers.
+> - Match: port mean RGB `[75,120,66]` vs retail `[83,118,64]` (both
+>   green-dominant); mean-abs 22.3 over the panel is the `.aim` mottling + sim
+>   markers + wood frame, not a terrain error. Capture `runs/minimap/port-colorize/`.
+>   **Pending user visual-confirm** before promoting the verified-parity row.
+>
+> ---
+>
 > ## ✅ TERRAIN RENDERER FOUND (pm35, 2026-06-03): `FUN_0059ca00`, a CPU per-cell terrain colorizer — the `.aim` is only an overlay
 >
 > **pm34's mechanism claim (static town-load build product) is RIGHT and stands.
