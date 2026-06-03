@@ -222,11 +222,16 @@ real wins; everything else in the leaf list is a 1-caller helper.
   1. **Dynamic panel widgets** — the bands the static chrome leaves gray:
      minimap, tool-button row (`[BUTTON*]`/`AnimButton*`), the carved detail
      square, and the top-bar money/town/date text (`TopFontID`). The sub-views
-     named in `[GAMESCREEN0]`. **Minimap surveyed (2026-06-03 pm29):** it's an
-     **iso-flattened downscaled `.town` terrain render** + viewport box in a
-     carved frame (anims 59–62) — projection CONFIRMED offline; next is a live
-     trace of the builder fn to nail scale/crop/centre + color source, then the
-     `src/` port. See [`findings/ingame-minimap.md`](findings/ingame-minimap.md).
+     named in `[GAMESCREEN0]`. **Minimap display path RE'd live (2026-06-03
+     pm30):** build `FUN_0059ceb0` (stretch a 272×155 source → (grid_w*2+1)×grid_h
+     = 257×226, LUT-recolor via `this+0xc4`); draw `FUN_0059c590` (composite →
+     panel (1021,42), gray viewport box 61×91 @ (1139,90), 3×3 town markers from
+     `DAT_006e2d50`, rectilinear projection). Geometry CONFIRMED visually. **One
+     hop left:** the origin of the 272×155 source `grid[+0xc32c]` (asset vs
+     non-blit rasterizer) — close it, then port. The same `--minimap-trace` log
+     already captured the **button-row** (`0x551ffb`) + **detail-square**
+     (`0x440c3e`) draw routines. See
+     [`findings/ingame-minimap.md`](findings/ingame-minimap.md).
   2. **32-bit texture path** — the whole port render is 16-bit 565 vs retail's
      32-bit (global; hits the verified terrain identically). Find the texture
      format-depth flag / surface bpp so chrome **and** terrain snap to bit-exact

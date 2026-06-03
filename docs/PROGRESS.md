@@ -7,6 +7,75 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-03 (pm30) — minimap display pipeline RE'd live: build/draw functions, sizes, projection + viewport box all pinned (geometry CONFIRMED; one source-bitmap hop left)
+
+Picked up pm29's next-pick #1 (find the minimap builder live) and **fully
+decoded the minimap display pipeline** from a new Frida trace — the two engine
+functions, surface sizes, panel position, marker projection, and viewport box,
+all visually confirmed against retail (user sign-off: "structurally correct").
+
+### What landed (`376c274`)
+
+- **New harness lever `--minimap-trace`** (`tools/frida_capture.py` +
+  `openmare-agent.js` `installMinimapBlitTrace`): hooks the five EXE-side SGL
+  panel-compose thunks (`DrawBitmapRect`/`StretchBitmapRect`/`FillSolidRect`/
+  `SetRenderSource`/`SetRenderDest`) and logs every blit/fill landing in the
+  right panel (or into an offscreen RT) while in-game, each carrying its
+  **issuing EXE return address** + bound source surface →
+  `runs/.../minimap_blit.jsonl`. `--minimap-trace-from-frame N` opens the
+  window early to catch the town-load build (which runs before `game_mode==10`).
+  The return addresses pinned the functions directly — no static xref hunt.
+- **Build = `FUN_0059ceb0`** (once, town-load): stretch a **272×155** source
+  surface (`grid[+0xc32c]`) → `(grid_w*2+1)×grid_h` = **257×226** (grid is
+  128×226), recolor through a **256-byte LUT** baked in the widget object
+  (`this+0xc4`, `*p=lut[*p]`), copy 1:1 → displayed surface. So the minimap
+  size is **grid-derived** and its palette is **LUT output** — NOT a live
+  per-tile iso walk. **This corrects pm29's mechanism claim** (the iso *look*
+  lives inside the 272×155 source; the display path does no per-tile walk).
+- **Draw = `FUN_0059c590`** (per frame): composite 257×226 → panel **(1021,42)**;
+  viewport box **61×91 @ (1139,90)** gray `0x646464` (4× `FUN_004bd680` lines);
+  per-town/ship **3×3 markers** from the `DAT_006e2d50` object list, projected
+  **rectilinearly** (`mx≈panel_x+2·col`, `my≈panel_y+row`).
+- **Visual confirm**: `tools/analyze/minimap_annotate.py` overlays the decoded
+  rects/markers on retail `anchor_INGAME` (`runs/minimap/mm_decoded_annot.png`,
+  pushed to feed) — every element lands on the real features. **Resolves the
+  carved-frame "204 vs 136" puzzle** (interior is 204 tall).
+- Full writeup: `findings/ingame-minimap.md` (rewritten, supersedes pm29);
+  quirk #45; widget object layout table (off `this`: +0x94 src, +0x98/9c dst,
+  +0xa4/a8 size, +0xac..b8 box corners, +0xc4 LUT, +0x25 surface).
+
+### Learned / open
+
+- **The one open hop:** `grid[+0xc32c]` (272×155, 32-bit) — the minimap's
+  source — is **never a blit dest nor a `SetRenderDest` target** in the whole
+  capture, so it's filled by a non-blit path: either a **loaded asset** (the
+  fixed Hansa sea-map; named `[SEAMAP0] BGTexFile=images/hauptscreene.bmp`, but
+  the extracted `HauptscreenE.bmp` is 246×210 8-bit, *not* 272×155 — so a
+  different/derived surface) **or** a direct lock+write / 3D render (which would
+  be pm29's live iso walk, one level down).
+- Curiosity: the **main view** also stretches from a 272×155 surface (16× up,
+  `FUN_00586550` family) → 272×155 may be a **shared low-res world overview**.
+
+### Next session — likely picks (M2 dynamic widgets)
+
+1. **Close the minimap source hop** — hook the SGL surface lock/create
+   (`FUN_004bb2a0` alloc, or the lock in `FUN_0059ceb0`) / watch writes to the
+   surface bound at `grid[+0xc32c]` in the town-load window. Confirms asset vs
+   rasterizer + the per-tile color source. Then **port the minimap**: derive/grab
+   the 272×155 source for town 0, apply the `this+0xc4` LUT, stretch→257×226,
+   render into the panel at (1021,42) + viewport box + markers; port|retail|diff
+   atlas to the feed for sign-off. (`findings/ingame-minimap.md`.)
+2. **Tool-button row / detail square** — the other two panel bands. The blit
+   trace already captured their draw routines (e.g. `0x551ffb` = button-icon
+   blitter at dst ~ (986+,…), `0x440c3e/0x440d5b` = detail-square): mine
+   `runs/minimap/blit-trace/minimap_blit.jsonl` for them next.
+3. Carry-overs: **32-bit 565→888**; **scroll-row 44↔48 reconcile**; then the
+   **sim-object render layer** (buildings/ships/NPCs).
+
+Tooling this session: `tools/frida_capture.py --minimap-trace[-from-frame]`,
+`tools/analyze/minimap_annotate.py`; artifacts in `runs/minimap/blit-trace/`,
+`runs/minimap/build-trace/`.
+
 ## 2026-06-03 (pm29) — minimap RE survey: it's an iso-flattened downscaled terrain render (projection CONFIRMED; geometry/builder pinned to a follow-up)
 
 Started M2's dynamic panel widgets (pm28 next-pick #1) with the **minimap** —
