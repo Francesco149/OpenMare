@@ -36,8 +36,11 @@ int worldrender_init(int container, worldrender_log_fn log);
  * they go when the SGL DLL is unloaded). */
 void worldrender_shutdown(void);
 
-/* Render `w`'s terrain ground pass into the active SGL render target,
- * centred on the town centre, sized for a screen_w × screen_h window.
+/* Render `w`'s terrain (clipped to the map viewport) plus the static in-game
+ * UI frame chrome (the GAMESCREEN0 top bar + right panel — see
+ * docs/findings/ingame-ui-frame.md) into the active SGL render target, sized
+ * for a screen_w × screen_h window.  Dynamic panel widgets (minimap, tool
+ * buttons, the carved detail square, money/date text) are a later milestone.
  * No-op if worldrender_init has not succeeded or `w` has no grid. */
 void worldrender_draw(const world_t *w, int screen_w, int screen_h);
 

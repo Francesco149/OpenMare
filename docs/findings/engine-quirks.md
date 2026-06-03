@@ -1246,3 +1246,28 @@ Two load-bearing gotchas for anyone classifying or decoding tiles:
 > Sprite factory `FUN_0054f7e0` @ 0x54f7e0 (param→class switch, returns
 > `alloc+0x3c` for the big classes — the `sprite[-0x3c]` category base of
 > quirk #41). Full writeup in `save-load.md`.
+
+## 44. The in-game HUD's right-side chrome is authored at 800-res and slid right by `(screen_w − 800)`
+
+`scripts/screenGame.ini` lays out the in-game UI frame as fixed-position 2D
+anims. The **per-resolution** pieces (the top-left bar `ObenLinks`, the
+bottom-right relief `RechtsUnten`) have dedicated `800`/`1024`/`1280` anim IDs
+with their own `Pos`. But the three right-edge bars — `ObenRechts` (top bar over
+the panel), `VertikalRechtsBalken` (panel left border), `HorizontalRechtsBalken`
+(panel divider) — are a single **"alle res"** anim each, and their `Pos` in the
+INI is the **800-resolution** coordinate (`516 0`, `516 42`, `540 269`). The
+engine doesn't have per-res variants for them; it **shifts them right by
+`(screen_w − 800)`** so the panel stays anchored to the right edge. At 1280 that
+is **+480**, which is exactly where they land in retail's `anchor_INGAME`
+(template-matched: `ObenRechts`→x=996, `Vertikal`→x=996, `Horizontal`→x=1020).
+
+The charming part: the panel is **always 284px** and the top bar **always 42px**,
+regardless of resolution — only the *map viewport* grows. So the whole right-side
+chrome is "the 800-layout, pushed over by however much wider than 800 you are",
+and the per-res `A`/`E` bitmaps just fill the widened top-left and the taller
+bottom-right. `src/worldrender.c build_chrome` reproduces this with
+`panel = screen_w − 284` and the bars at `panel`, `panel`, `panel+24`.
+
+> 📍 `runs/ui-frame/scripts/screenGame.ini` `[GAMESCREEN0]` + `[ANIM1..4,41..44]`;
+> port `src/worldrender.c` (`build_chrome`); full writeup in
+> `findings/ingame-ui-frame.md`.

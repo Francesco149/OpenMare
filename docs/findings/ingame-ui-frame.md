@@ -1,0 +1,105 @@
+# In-game UI frame — the static GAMESCREEN0 chrome (M2)
+
+Covers `Patrician3.exe`'s in-game HUD frame: the **42px top status bar** and the
+**right 284px panel**. This doc is the RE behind `src/worldrender.c`'s
+`draw_chrome` (the static frame only — the dynamic widgets inside the panel are
+a later milestone). Ground truth: retail `anchor_INGAME` @ 1280×1024
+(`runs/geom-dump/frames/anchor_INGAME.bmp`).
+
+## The screen is INI-driven, not hard-coded
+
+The in-game HUD is **`scripts/screenGame.ini`** (a CPR member of
+`p2arch0_eng.cpr`, `scripts\screenGame.ini`). Nothing about the layout is in the
+EXE as strings — the bitmap filenames live in `scripts/textures.ini`, selected
+by per-resolution **anim IDs** in `[GAMESCREEN0]`. That's why grepping the EXE
+for `Hauptscreen` finds nothing; the engine resolves
+anim → `[ANIMn]` → texture slot → `[TEXm]` → `images/Hauptscreen*.bmp`.
+
+Extract the configs with `tools/extract/cpr.py extract <cpr> -o <dir> --pattern
+'scripts/screenGame.ini'` (also `textures.ini`, `sidemenu.ini`, `buttons.ini`).
+
+## `[GAMESCREEN0]` — the static frame anims
+
+Five static pieces compose the frame. The per-resolution ones (`ObenLinks`,
+`RechtsUnten`) have `800`/`1024`/`1280` variants; the right-edge bars
+(`ObenRechts`, `Vertikal/HorizontalRechtsBalken`) are "alle res" with an
+**800-baseline x** that the engine shifts right by `(screen_w − 800)` (quirk
+#44). Positions below are the **confirmed 1280×1024** values — every one was
+template-matched against retail `anchor_INGAME` (E1280 matched at **meanAbs 0.00**,
+the bars within the few-level noise of the dynamic text drawn over them):
+
+| role | INI key | texture (`[TEXm]`) | size | pos @1280 | pos @800 (baseline) |
+|------|---------|--------------------|------|-----------|---------------------|
+| top bar over map | `ObenLinks{W}Anim` | `HauptscreenA{W}.bmp` | (W−284)×42 | (0, 0) | (0,0) |
+| top bar over panel | `ObenRechtsAnim`=2 | `HauptscreenB800.bmp` | 284×42 | (996, 0) | (516,0) |
+| panel left edge | `VertikalRechtsBalkenAnim`=3 | `HauptscreenC800.bmp` | 24×558 | (996, 42) | (516,42) |
+| panel divider | `HorizontalRechtsBalkenAnim`=4 | `HauptscreenD800.bmp` | 260×69 | (1020, 269) | (540,269) |
+| ship relief / wood | `RechtsUnten{W}Anim` | `HauptscreenE{W}.bmp` | 284×EH | (996, 600) | — (no E at 800) |
+
+- `W` = screen width (800 / 1024 / 1280). `A` width = `screen_w − 284` (= the map
+  viewport width). `E` height EH = **168** @1024, **424** @1280; there is no
+  `RechtsUnten800` anim (the 600px-tall panel has no room for it).
+- The right-anchored bars (B/C/D) shift by `(screen_w − 800)`: at 1280 that's
+  **+480**, confirmed by the template match landing B/C at x=996 and D at x=1020.
+- `C` is exactly 558 tall (= 600 − 42) — it borders the panel's left edge from
+  the top bar down to y=600, where `E` (which carries its own left border) takes
+  over to the bottom.
+
+So the frame at 1280×1024 is: **top bar = full 1280×42** (A1280 + B800),
+**panel left border = C** (y42–600), **a D divider**, and **E1280 = the bottom
+ship-relief + carved wood** (y600–1024). `src/worldrender.c build_chrome`
+encodes exactly this, keyed off `(screen_w, screen_h)`.
+
+## What is NOT in the static frame (deferred dynamic widgets)
+
+Inside the panel, three bands are **sub-view content**, not `GAMESCREEN0` anims,
+so they render as the gray clear until ported (a later milestone):
+
+- **Minimap** (y ~42–210): a live top-down render of the town (`[SEAMAP0]`,
+  `BGTexFile=images/hauptscreene.bmp`).
+- **Tool-button row** (y ~210–250): the `[BUTTON*]` / `AnimButton*` widgets
+  (anchor/sail/convoy/news/options/build/zoom… see `[GAMESCREEN0]` BtnIDs).
+- **Carved detail square** (y ~250–600): the town-detail / context sub-view; an
+  empty carved-wood placeholder when nothing is selected. `HauptscreenE.bmp`
+  (246×210) is *not* a fixed blit here (template-matched only ~40 meanAbs).
+
+The top bar's **money / town-name / date text** (`TopFontID`, `MoneyUpdateMS`)
+and the coin/hourglass buttons (`AnimButton1/2`) are likewise dynamic. These all
+sit *over* the static A/B chrome — which is why the A/B template match has a few
+levels of residual.
+
+## Port integration (`src/worldrender.c`)
+
+- **Clip terrain to the map viewport.** Retail clips the scrollmap to its
+  viewport; the port now does the same in `blit_cell` — each cell's dest rect is
+  trimmed to `[0, screen_w−284) × [42, screen_h)` (with the src origin shifted to
+  match) before `sgl_DrawBitmapRect`. This keeps bottom-anchored / wide-overhang
+  sprites off the chrome and out of the (not-yet-drawn) panel bands. The verified
+  map region (x<996, y≥42) is byte-identical to before.
+- **Load + blit the chrome** via `sgl_LoadTexture("images/Hauptscreen*.bmp",
+  slot, 0)` from the same archive container as the tiles (slots 0x40+), drawn
+  full-screen *after* the terrain so the opaque bitmaps overpaint any bleed.
+  `sgl_SetArchive(g_container)` is bracketed around the loads (restored after),
+  mirroring the tile loader.
+
+## Known port-wide color gap — 565 quantization (NOT chrome-specific)
+
+The port renders **every** texture at 16-bit 565 while retail's grab is 32-bit
+888: a port chrome pixel reads `(176,120,64)` where retail/the source BMP read
+`(176,122,70)` — R unchanged (5-bit ×8 aligned), G −2 (6-bit ×4), B −6 (5-bit
+×8), the textbook 5/6/5 truncation. Verified global: **100%** of the port's
+*terrain* pixels also carry the `R&7==0, G&3==0, B&7==0` signature, and
+`flags` ∈ {0,1} to `sgl_LoadTexture` doesn't change it. So this is a pre-existing
+whole-render property (the SGL texture store is 16-bit somewhere the port hasn't
+matched), affecting the already-human-verified terrain identically — **not** a
+chrome bug. The retail-side `E1280` region equals its source BMP at meanAbs 0.00,
+so retail loads these textures 32-bit; matching that is a separate
+render-fidelity item (find the format flag / surface depth the engine uses; the
+EXE calls `sgl_LoadTexture` through a wrapper, not a direct `call [0x006da97c]`,
+so trace it live rather than by static xref). Tracked as a follow-up; the chrome
+is as faithful as the rest of the render meanwhile.
+
+> 📍 Port: `src/worldrender.c` (`build_chrome`/`draw_chrome`, `blit_cell` clip).
+> Configs: `runs/ui-frame/scripts/{screenGame,textures,sidemenu}.ini`.
+> Ground truth + atlas: `runs/ui-frame/`. Geometry: `findings/save-load.md`
+> "LIVE GROUND TRUTH". Quirk #44 (the +`(W−800)` right-anchor offset).

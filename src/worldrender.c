@@ -54,6 +54,12 @@ static int            g_max_tile;     /* highest tile_id with a descriptor    */
 static int            g_container;    /* archiver.dll container for texture IO */
 static int            g_ready;        /* 1 after a successful worldrender_init */
 
+/* Map-viewport clip rect (the retail scrollmap is clipped to its viewport, so
+ * bottom-anchored / wide-overhang sprites never bleed into the top bar or the
+ * right UI panel).  Set per-frame in worldrender_draw; applied in blit_cell by
+ * trimming the dest rect (and src origin) before sgl_DrawBitmapRect. */
+static int g_clip_x0, g_clip_y0, g_clip_x1, g_clip_y1;
+
 static uint32_t rd32(const uint8_t *p)
 {
     return (uint32_t)p[0] | (uint32_t)p[1] << 8 |
@@ -192,8 +198,6 @@ static void blit_cell(uint16_t tile, uint8_t sub, int dst_x, int dst_y)
     if (tile == 0 || tile > g_max_tile) return;
     tile_sprite_t *t = &g_tiles[tile];
     if (!t->aim || t->n_sub == 0) return;
-    ensure_tex(t);
-    if (!t->tex) return;
 
     int s = sub;
     if (s >= t->n_sub) s = t->n_sub - 1;     /* clamp (FUN_00552900 guards) */
@@ -204,10 +208,22 @@ static void blit_cell(uint16_t tile, uint8_t sub, int dst_x, int dst_y)
      * shifts dst_x right by the sub-image width so the parts reassemble. */
     int dx = dst_x;
     if (sub >= t->subA) dx += r->w;
+    int dy = dst_y - r->h;                    /* bottom-anchored top edge */
+    int sx = r->x, sy = r->y, w = r->w, h = r->h;
 
+    /* Clip the dest rect to the map viewport, trimming the src origin to match
+     * (sgl_DrawBitmapRect samples a w×h block at src (sx,sy)).  Mirrors the
+     * scrollmap view's own clipper — keeps terrain off the UI chrome. */
+    if (dx < g_clip_x0) { int d = g_clip_x0 - dx; sx += d; w -= d; dx = g_clip_x0; }
+    if (dy < g_clip_y0) { int d = g_clip_y0 - dy; sy += d; h -= d; dy = g_clip_y0; }
+    if (dx + w > g_clip_x1) w = g_clip_x1 - dx;
+    if (dy + h > g_clip_y1) h = g_clip_y1 - dy;
+    if (w <= 0 || h <= 0) return;
+
+    ensure_tex(t);
+    if (!t->tex) return;
     ((sgl_SetRenderSource_fn)sgl_SetRenderSource)((int)(intptr_t)t->tex);
-    ((sgl_DrawBitmapRect_fn)sgl_DrawBitmapRect)(
-        r->x, r->y, dx, dst_y - r->h, r->w, r->h);
+    ((sgl_DrawBitmapRect_fn)sgl_DrawBitmapRect)(sx, sy, dx, dy, w, h);
 }
 
 /* iso tile height (the +0x514 vertical sub-step; the tall climb uses tile_h+1).
@@ -331,13 +347,94 @@ static void draw_objects(const uint32_t *grid, int W, int H,
 #define SCROLL_ROW 48
 #define SCROLL_COL 59
 
+/* In-game UI frame — the static GAMESCREEN0 chrome (scripts/screenGame.ini).
+ * The top bar is 42px (= VP_Y); the right panel is 284px.  The frame is five
+ * fixed blits whose retail positions were confirmed by template-matching each
+ * bitmap against retail's anchor_INGAME (HauptscreenE1280 matched 0.00, the
+ * top/edge bars within the few-px noise of the dynamic text drawn over them):
+ *
+ *   A  ObenLinks      images/HauptscreenA<W>.bmp  (W-284)x42  @ (0,    0)
+ *   B  ObenRechts     images/HauptscreenB800.bmp     284x42   @ (panel,0)
+ *   C  VertikalBalken images/HauptscreenC800.bmp      24x558  @ (panel,42)
+ *   D  HorizBalken    images/HauptscreenD800.bmp     260x69   @ (panel+24,269)
+ *   E  RechtsUnten    images/HauptscreenE<W>.bmp     284xEH   @ (panel,600)
+ *
+ * panel = screen_w-284.  The INI carries the right-anchored bars (B/C/D) at an
+ * 800-baseline x; the engine offsets them by (screen_w-800) = (panel-516).
+ * A/E pick per-resolution assets (A width = panel; E height EH = 168 @1024,
+ * 424 @1280; no E at 800 — the panel is too short).  This is the STATIC frame
+ * only; the minimap, tool-button row and the carved detail square inside the
+ * panel are dynamic sub-views (a later milestone), as are the top-bar
+ * money/date text — so those bands read as the gray clear for now. */
+#define PANEL_W 284
+#define TOPBAR_H 42
+
+typedef struct { char file[40]; int x, y, w, h; void *tex; } chrome_piece_t;
+
+#define MAX_CHROME 5
+static chrome_piece_t g_chrome[MAX_CHROME];
+static int            g_n_chrome = -1;   /* -1 = not built; >=0 = piece count */
+
+/* Build the chrome piece list for the given render resolution. */
+static void build_chrome(int screen_w, int screen_h)
+{
+    int panel = screen_w - PANEL_W;
+    int n = 0;
+#define ADD(X, Y, Wd, Ht, ...) do { \
+        snprintf(g_chrome[n].file, sizeof g_chrome[n].file, __VA_ARGS__); \
+        g_chrome[n].x = (X); g_chrome[n].y = (Y); \
+        g_chrome[n].w = (Wd); g_chrome[n].h = (Ht); \
+        g_chrome[n].tex = NULL; n++; } while (0)
+    ADD(0,          0,   panel,   TOPBAR_H, "images/HauptscreenA%d.bmp", screen_w);
+    ADD(panel,      0,   PANEL_W, TOPBAR_H, "images/HauptscreenB800.bmp");
+    ADD(panel,      42,  24,      558,      "images/HauptscreenC800.bmp");
+    ADD(panel + 24, 269, 260,     69,       "images/HauptscreenD800.bmp");
+    if (screen_h > 600) {     /* RechtsUnten exists only at 1024/1280 */
+        int eh = (screen_w >= 1280) ? 424 : 168;
+        ADD(panel, 600, PANEL_W, eh, "images/HauptscreenE%d.bmp", screen_w);
+    }
+#undef ADD
+    g_n_chrome = n;
+}
+
+/* Draw the static in-game UI chrome (called after the terrain, full-screen —
+ * the opaque bitmaps overpaint any clear/garbage in their bands).  Textures
+ * are loaded once via sgl_LoadTexture from the same archive container as the
+ * tiles, into a dedicated slot range. */
+static void draw_chrome(int screen_w, int screen_h)
+{
+    if (!sgl_LoadTexture) return;
+    if (g_n_chrome < 0) build_chrome(screen_w, screen_h);
+
+    int prior = 0;
+    if (sgl_SetArchive) prior = ((sgl_SetArchive_fn)sgl_SetArchive)(g_container);
+    for (int i = 0; i < g_n_chrome; i++) {
+        chrome_piece_t *c = &g_chrome[i];
+        if (!c->tex)
+            c->tex = ((sgl_LoadTexture_fn)sgl_LoadTexture)(c->file, 0x40 + i, 0);
+        if (!c->tex) continue;
+        ((sgl_SetRenderSource_fn)sgl_SetRenderSource)((int)(intptr_t)c->tex);
+        ((sgl_DrawBitmapRect_fn)sgl_DrawBitmapRect)(0, 0, c->x, c->y, c->w, c->h);
+    }
+    if (sgl_SetArchive) ((sgl_SetArchive_fn)sgl_SetArchive)(prior);
+}
+
 void worldrender_draw(const world_t *w, int screen_w, int screen_h)
 {
     if (!g_ready || !w || !w->town.layer[0]) return;
     if (!sgl_SetRenderSource || !sgl_DrawBitmapRect) return;
-    (void)screen_w; (void)screen_h;   /* framing is the fixed retail viewport */
 
     const int W = w->width, H = w->height;
+
+    /* Clip the terrain to the map viewport so it never bleeds into the top bar
+     * or the right UI panel (the chrome is drawn full-screen after this and is
+     * opaque, but the minimap/detail bands inside the panel are not yet drawn,
+     * so without the clip the terrain would show through them).  Right edge =
+     * screen_w−284 (= VP_W at 1280), bottom = screen_h, top = the 42px bar. */
+    g_clip_x0 = VP_X;
+    g_clip_y0 = VP_Y;
+    g_clip_x1 = screen_w - PANEL_W;
+    g_clip_y1 = screen_h;
 
     /* Exact retail framing: walk from the live scroll cell, screen origin at
      * the viewport. Screen-x of the leftmost column starts at vp_x − half_w
@@ -361,4 +458,8 @@ void worldrender_draw(const world_t *w, int screen_w, int screen_h)
     draw_layer(w->town.layer[0], W, H, scol, srow, vis_cols, vis_rows, ox, oy);
     if (w->town.layer[1])
         draw_objects(w->town.layer[1], W, H, scol, srow, vis_cols, vis_rows, ox, oy);
+
+    /* In-game UI frame chrome, painted over the clipped map (top bar + right
+     * panel).  Static GAMESCREEN0 anims only — dynamic widgets are deferred. */
+    draw_chrome(screen_w, screen_h);
 }

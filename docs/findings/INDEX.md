@@ -29,6 +29,7 @@ loaded at 0x05000000). Docs note which binary they cover.
 | doc | covers |
 |-----|--------|
 | [sgl-renderer.md](sgl-renderer.md) | SGL renderer + per-frame render path; the ported `sgl_*` surface; texture blend-mode byte `+0x37`; first-frame validation |
+| [ingame-ui-frame.md](ingame-ui-frame.md) | **M2 in-game HUD frame** — the static `GAMESCREEN0` chrome (`scripts/screenGame.ini`): the 5 frame anims (top bar A+B, panel bars C/D, ship-relief E), their `textures.ini`→`Hauptscreen*.bmp` mapping, template-confirmed 1280 positions + the `(W−800)` right-anchor offset (quirk #44), the deferred dynamic widgets, and the global 16-bit/565 render-color gap (NOT chrome-specific). Port: `src/worldrender.c` `draw_chrome` + viewport clip |
 | [ddraw-dll.md](ddraw-dll.md) | `ddraw_Dll.dll` internals — surface/back-buffer/screen object layout, the D3D9-wrapper-behind-fake-DDraw shape |
 | [gog-ddraw-wrapper.md](gog-ddraw-wrapper.md) | The **GOG** `ddraw.dll` DDraw→D3D9 wrapper (`dxcfg.exe`/`dxcfg.ini`) — window-takeover root cause (M0b), the `class=="VideoRenderer"` gate, dxcfg config behavior, the working windowed-override hook; reusable for future GOG ports |
 
