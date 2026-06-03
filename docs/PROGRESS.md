@@ -7,6 +7,73 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-03 (pm28) — in-game UI frame chrome renders; terrain clipped to the map viewport; placement VERIFIED port↔retail
+
+Picked up pm27's next-pick #1 (the in-game UI frame) and landed the **static
+GAMESCREEN0 chrome** — the 42px top bar + the right 284px panel frame — in the
+drop-in, then got a human placement sign-off. One commit.
+
+### What landed (`c3985e8`)
+
+- **RE'd the in-game HUD as INI-driven.** The frame is `scripts/screenGame.ini`
+  `[GAMESCREEN0]` (a CPR member, *not* EXE strings — the bitmap names live in
+  `textures.ini`, picked by per-resolution **anim IDs**, which is why the EXE has
+  no `Hauptscreen` string). Five static anims compose it; resolved each to
+  `images/Hauptscreen*.bmp` and **template-matched every piece against retail
+  `anchor_INGAME`** (`HauptscreenE1280` ship-relief matched at **meanAbs 0.00**):
+  A `HauptscreenA1280`(996×42)@(0,0) top-bar-over-map, B `B800`(284×42)@(996,0)
+  top-bar-over-panel, C `C800`(24×558)@(996,42) panel-left-border, D
+  `D800`(260×69)@(1020,269) divider, E `E1280`(284×424)@(996,600) ship relief.
+- **Quirk #44 — the right-anchored bars are 800-authored, slid `(W−800)` right.**
+  B/C/D are single "alle res" anims whose INI `Pos` is the 800-layout coord; the
+  engine shifts them by `screen_w−800` (= +480 @1280, confirmed by the match).
+  A/E pick per-res assets. `build_chrome` reproduces this keyed off
+  `(screen_w,screen_h)` for 800/1024/1280; `draw_chrome` loads via
+  `sgl_LoadTexture` from the tile container and blits after the terrain.
+- **Terrain now clipped to the map viewport.** `blit_cell` trims each dest rect
+  to `[0,screen_w−284) × [42,screen_h)` (shifting the src origin to match), so
+  bottom-anchored / wide-overhang sprites no longer bleed into the chrome or the
+  panel's (deferred) widget bands. The verified map region is byte-identical.
+- **VERIFICATION.** Pushed a port|retail|diff atlas to the feed; user confirmed
+  the chrome **placement/composition looks good** — recorded in
+  `findings/verified-parity.md` (placement scope). Full RE in
+  [`findings/ingame-ui-frame.md`](findings/ingame-ui-frame.md).
+
+### Learned / cleared
+
+- **The whole port render is 16-bit 565, retail's grab is 32-bit** — the diff
+  isn't pure-black even on the chrome we *do* render (user caught this). A port
+  pixel reads `(176,120,64)` where retail/the source BMP read `(176,122,70)`:
+  R unchanged, G−2, B−6 = textbook 5/6/5 truncation. **100%** of the port's
+  *terrain* pixels carry the same signature, and `flags∈{0,1}` to
+  `sgl_LoadTexture` doesn't change it — so it's a global, pre-existing render
+  property (the SGL texture store is 16-bit somewhere), hitting the already-
+  verified terrain identically, **not** a chrome bug. It's NOT a scaling-filter
+  difference (the E panel best-aligns at shift (0,0)). Tracked as its own item;
+  a 32-bit fix snaps chrome **and** terrain to bit-exact at once.
+- The panel's three remaining bands (minimap, tool-button row, carved detail
+  square) and the top-bar money/date text are dynamic sub-views (not
+  `GAMESCREEN0` anims) → render as the gray clear for now.
+
+### Next session — likely picks (M2 → dynamic in-game widgets)
+
+1. **Dynamic panel widgets** — fill the gray bands: the **minimap** (live
+   top-down render; `[SEAMAP0]` `BGTexFile=images/hauptscreene.bmp`), the
+   **tool-button row** (`[BUTTON*]`/`AnimButton*`), the **carved detail square**
+   (town-detail sub-view), and the **top-bar text** (money/town/date,
+   `TopFontID`/`MoneyUpdateMS`). These are the named `[GAMESCREEN0]` sub-views.
+2. **32-bit texture path (565→888)** — find the format-depth flag / surface bpp
+   the engine uses so the whole render goes bit-exact. The EXE calls
+   `sgl_LoadTexture` (slot `0x006da97c`) through a wrapper, not a direct
+   `call [imm]`, so trace it live rather than by static xref.
+   (`findings/ingame-ui-frame.md` §565.)
+3. **Scroll-row 44↔48 reconcile**, coastline-cliff seasonal blit (param 26),
+   then the far-larger **sim-object render layer** (buildings/ships/NPCs).
+
+Tooling this session: `runs/ui-frame/` (extracted INIs + chrome BMPs + the
+template-match + atlas); `tools/extract/cpr.py` (pull `scripts/*.ini`);
+`tools/comparison_page.build_capture_atlas`.
+
 ## 2026-06-03 (pm27) — 1280×1024 render resolution + exact in-game framing; terrain layout VERIFIED port↔retail
 
 Picked up pm26's next-picks #1–#2 (the structural-parity prerequisites for the

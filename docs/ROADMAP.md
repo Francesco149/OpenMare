@@ -210,11 +210,26 @@ real wins; everything else in the leaf list is a 1-caller helper.
   confirmed the terrain layout/framing is 1:1** (`findings/verified-parity.md`).
   Buildings/ships/NPCs (sim objects, not in the `.town`) and the in-game UI
   frame are still absent.
-- **Next: the in-game UI frame** — the 42px top status bar + the right 284px
-  panel (minimap, tool buttons, wood panels, ship relief). The big remaining
-  in-game subsystem; turns the "missing layers" diff into a real full-frame
-  comparison. (Then: reconcile the scroll-row derivation 44↔48, coastline-cliff
-  seasonal blit param 26, and — far larger — the sim-object render layer.)
+- **In-game UI frame chrome — DONE (2026-06-03 pm28).** The static
+  `GAMESCREEN0` frame (`scripts/screenGame.ini`) renders in `--render-town`:
+  42px top bar (`HauptscreenA1280`+`B800`) + right 284px panel bars
+  (`C800`/`D800`) + the ship-relief (`E1280`), positions template-confirmed vs
+  retail (`E1280` meanAbs 0.00); terrain is now clipped to the map viewport so
+  it no longer bleeds into the chrome. User-confirmed placement
+  (`findings/verified-parity.md`). See
+  [`findings/ingame-ui-frame.md`](findings/ingame-ui-frame.md) + quirk #44.
+- **Next (in-game, smaller → larger):**
+  1. **Dynamic panel widgets** — the bands the static chrome leaves gray:
+     minimap (live top-down render), tool-button row (`[BUTTON*]`/`AnimButton*`),
+     the carved detail square, and the top-bar money/town/date text
+     (`TopFontID`). The sub-views named in `[GAMESCREEN0]`.
+  2. **32-bit texture path** — the whole port render is 16-bit 565 vs retail's
+     32-bit (global; hits the verified terrain identically). Find the texture
+     format-depth flag / surface bpp so chrome **and** terrain snap to bit-exact
+     at once (`findings/ingame-ui-frame.md` §565).
+  3. Reconcile the scroll-row derivation 44↔48; coastline-cliff seasonal blit
+     (param 26); and — far larger — the sim-object render layer
+     (buildings/ships/NPCs, not in the `.town`).
 - Already ported 2026-06-02: the
   **CArcFile read plumbing** (`src/arc.c` — `arc_file`/`arc_read_member`, 7
   Archiver.dll exports), the **world-load core** (`src/world.c` —
