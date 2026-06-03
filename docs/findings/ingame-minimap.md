@@ -83,11 +83,34 @@
 > the colorizer the surface has no terrain base anyway). The faithful path is
 > the CPU colorize, mirroring the engine.
 >
-> **Next minimap step:** port `FUN_0059ca00` — resolve `vtable[0x50]`
-> (tile id → terrain-type code) from the tile objects in `DAT_006e51ac+0x98`,
-> transcribe the color `switch`, render both layers into the displayed surface
-> by CPU `Lock`+poke. Verify port `--render-town` minimap crop vs retail
-> `anchor_INGAME` panel `(1021,42)+257×226` on the feed.
+> ### Shared dependency with the main-view terrain (the actual blocker)
+>
+> The `objtable` `FUN_0059ca00` indexes — `*(DAT_006e51ac+0x98)` — is the **same
+> `this+0x98` tile-sprite table** the main scrollmap terrain renderer
+> `FUN_00590f30` uses (`save-load.md` §"the real TERRAIN + OBJECT renderer").
+> The main view calls `sprite->vtable[0x18](canvas,x,y,sub_id)` to **blit** each
+> tile; the minimap calls the same object's `vtable[0x50]()` to get its
+> **terrain-type code**. `save-load.md` already documents `vtable[0x50]/0x54` as
+> that table's **metadata** accessors and flags the table's **loader as
+> unidentified** — "the next RE target before the render can draw real terrain."
+> So the minimap terrain and the main-view terrain are blocked on the **same**
+> thing: recovering the per-tile-id metadata in `this+0x98`.
+>
+> The minimap is the **simpler consumer**: it needs only `vtable[0x50]`'s
+> type code (a CPU color lookup), not sprite blitting — so it can be the first
+> path to prove out the tile-table RE. NB: `FUN_0059ca00` reads the **global**
+> `DAT_006e51ac+0x98` (the CLightningView's table), not the minimap widget's own
+> `+0x98` (a blit-rect x — the cross-class `+0x98` collision `save-load.md` warns
+> about). Note too the port's `worldrender.c` already maps tile id → **sprite**
+> (923 tiles from `iso/let/`), but that is the *sprite*, not the terrain-type
+> *code* `vtable[0x50]` returns — the type taxonomy (0x00–0x69) is separate
+> metadata still to be recovered.
+>
+> **Next minimap step:** recover the per-tile-id terrain-type code (`vtable[0x50]`
+> on the `DAT_006e51ac+0x98` objects — trace its loader per `save-load.md`'s
+> signposts), transcribe the `FUN_0059ca00` color `switch`, then CPU `Lock`+poke
+> both `.town` layers into the displayed surface. Verify the port `--render-town`
+> minimap crop vs retail `anchor_INGAME` panel `(1021,42)+257×226` on the feed.
 >
 > ---
 >
