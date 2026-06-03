@@ -8,8 +8,8 @@ own engine callees ported, so it can land today with zero new dependencies. Sort
 OpenMare's src/ is still a thin drop-in shell, so this set is small today and grows as ports land. For the *forward* port path (WinMain → title → menu → campaign) that isn't yet reachable from
 ported code, see `ROADMAP.md`.
 
-- frontier functions: **110**
-- of those, zero-dependency **leaves: 50** (recommended order below)
+- frontier functions: **114**
+- of those, zero-dependency **leaves: 54** (recommended order below)
 
 ## Leaf shortlist — portable today (top 40 by ported-caller count)
 
@@ -17,13 +17,15 @@ ported code, see `ROADMAP.md`.
 |----|-----:|---------------:|------|
 | 0x402750 | 7 | 5 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
 | 0x4b7850 | 8 | 2 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
+| 0x4bb7a0 | 14 | 2 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x4bae80 | 53 | 2 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x4c1b90 | 7 | 1 | window/input init + vec/matrix math + sim economy + mem/list utils |
+| 0x46c340 | 9 | 1 | CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool |
 | 0x4d2ec0 | 9 | 1 | window/input init + vec/matrix math + sim economy + mem/list utils |
 | 0x4b2210 | 10 | 1 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x402960 | 12 | 1 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
 | 0x464400 | 13 | 1 | CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool |
-| 0x4bb7a0 | 14 | 1 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
+| 0x46c320 | 16 | 1 | CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool |
 | 0x4b70c0 | 16 | 1 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x585f90 | 17 | 1 | NPC AI + hex pathfinding + map tile render + melee |
 | 0x402de0 | 19 | 1 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
@@ -33,6 +35,8 @@ ported code, see `ROADMAP.md`.
 | 0x402940 | 25 | 1 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
 | 0x4643a0 | 32 | 1 | CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool |
 | 0x4aee50 | 35 | 1 | screen dispatcher + world view + archive load + SGL thunks |
+| 0x46c350 | 36 | 1 | CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool |
+| 0x4bb390 | 38 | 1 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x586030 | 44 | 1 | NPC AI + hex pathfinding + map tile render + melee |
 | 0x568c40 | 50 | 1 | NPC AI + hex pathfinding + map tile render + melee |
 | 0x58cf70 | 56 | 1 | NPC AI + hex pathfinding + map tile render + melee |
@@ -51,10 +55,6 @@ ported code, see `ROADMAP.md`.
 | 0x4aec40 | 134 | 1 | screen dispatcher + world view + archive load + SGL thunks |
 | 0x58b5f0 | 144 | 1 | NPC AI + hex pathfinding + map tile render + melee |
 | 0x58b3f0 | 145 | 1 | NPC AI + hex pathfinding + map tile render + melee |
-| 0x59b410 | 151 | 1 | NPC AI + hex pathfinding + map tile render + melee |
-| 0x54f290 | 152 | 1 | settlement data + caravan logistics + diplomacy + building + naval ops |
-| 0x586d90 | 161 | 1 | NPC AI + hex pathfinding + map tile render + melee |
-| 0x590d70 | 163 | 1 | NPC AI + hex pathfinding + map tile render + melee |
 
 ## Full frontier by address band
 
@@ -106,12 +106,15 @@ ported code, see `ROADMAP.md`.
 | 0x444ba0 | 42 | 1 | 1 |  |
 | 0x4429d0 | 58 | 1 | 0 | ✓ |
 
-### CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool (7)
+### CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool (10)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
+| 0x46c340 | 9 | 1 | 0 | ✓ |
 | 0x464400 | 13 | 1 | 0 | ✓ |
+| 0x46c320 | 16 | 1 | 0 | ✓ |
 | 0x4643a0 | 32 | 1 | 0 | ✓ |
+| 0x46c350 | 36 | 1 | 0 | ✓ |
 | 0x4624a0 | 44 | 1 | 1 |  |
 | 0x4649f0 | 99 | 1 | 1 |  |
 | 0x460680 | 103 | 1 | 0 | ✓ |
@@ -144,16 +147,16 @@ ported code, see `ROADMAP.md`.
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
 | 0x4b7850 | 8 | 2 | 0 | ✓ |
+| 0x4bb7a0 | 14 | 2 | 0 | ✓ |
 | 0x4bae80 | 53 | 2 | 0 | ✓ |
 | 0x4b2210 | 10 | 1 | 0 | ✓ |
-| 0x4bb7a0 | 14 | 1 | 0 | ✓ |
 | 0x4b70c0 | 16 | 1 | 0 | ✓ |
 | 0x4bb9d0 | 22 | 1 | 0 | ✓ |
+| 0x4bb390 | 38 | 1 | 0 | ✓ |
 | 0x4b4e30 | 54 | 1 | 1 |  |
 | 0x4be0b0 | 93 | 1 | 1 |  |
 | 0x4b3d50 | 115 | 1 | 0 | ✓ |
 | 0x4bbe40 | 164 | 1 | 0 | ✓ |
-| 0x4bd680 | 189 | 1 | 1 |  |
 | 0x4b2b00 | 204 | 1 | 0 | ✓ |
 | 0x4b1650 | 208 | 1 | 0 | ✓ |
 | 0x4bf110 | 218 | 1 | 4 |  |
@@ -198,7 +201,7 @@ ported code, see `ROADMAP.md`.
 | 0x54f7e0 | 2480 | 1 | 53 |  |
 | 0x546870 | 2589 | 1 | 27 |  |
 
-### NPC AI + hex pathfinding + map tile render + melee (28)
+### NPC AI + hex pathfinding + map tile render + melee (29)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -221,12 +224,13 @@ ported code, see `ROADMAP.md`.
 | 0x586d90 | 161 | 1 | 0 | ✓ |
 | 0x590d70 | 163 | 1 | 0 | ✓ |
 | 0x58a920 | 270 | 1 | 3 |  |
+| 0x58d030 | 280 | 1 | 1 |  |
 | 0x58b090 | 286 | 1 | 1 |  |
 | 0x59da40 | 402 | 1 | 0 | ✓ |
 | 0x58b1b0 | 565 | 1 | 4 |  |
 | 0x598280 | 607 | 1 | 4 |  |
-| 0x59ceb0 | 631 | 1 | 1 |  |
 | 0x58ad30 | 861 | 1 | 3 |  |
+| 0x59ca00 | 878 | 1 | 2 |  |
 | 0x5928a0 | 1223 | 1 | 3 |  |
 | 0x58f4e0 | 2314 | 1 | 9 |  |
 | 0x595ca0 | 4594 | 1 | 10 |  |

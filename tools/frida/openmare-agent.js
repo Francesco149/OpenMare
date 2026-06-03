@@ -3680,6 +3680,9 @@ let g_minimap_cur_src       = 0;     // last SetRenderSource arg (raw int32)
 let g_minimap_cur_dest      = -99;   // last SetRenderDest arg (-1/-3/-4=screen, >0=offscreen RT)
 let g_minimap_event_count   = 0;
 let g_minimap_from_frame    = 0x7fffffff;  // trace-window override (--minimap-trace-from-frame)
+let g_minimap_lut_done      = false; // one-shot: dumped the build's this+0xc4 LUT yet?
+let g_mm_lockdone           = false; // one-shot: logged the build's working-surface lock yet?
+let g_mm_drawdone           = false; // one-shot: logged the draw-time fields yet?
 const MINIMAP_PANEL_X       = 980;   // right-panel begins at x=996; pad a little
 const MINIMAP_EVENT_CAP     = 40000;
 
@@ -3799,9 +3802,125 @@ function installMinimapBlitTrace() {
         },
     });
 
+    // ── Build LockTexture probe ───────────────────────────────────────
+    // Log the working-surface lock struct (w,h,pitch + a pixel sample) when
+    // sgl_LockTexture (FUN_004bbb00) is called from inside the build
+    // FUN_0059ceb0 — resolves whether the 0x5000010 working surface is 8-bit
+    // (pitch≈w) or 32-bit (pitch≈w*4), and what the recolor LUT operates on.
+    Interceptor.attach(rva(0x004bbb00), {
+        onEnter: function (args) {
+            let ret;
+            try { ret = this.returnAddress.sub(g_base).add(IMAGE_BASE).toUInt32(); }
+            catch (_) { return; }
+            if (ret < 0x0059ceb0 || ret >= 0x0059d130) return;  // build body only (631 B)
+            this.mm_lockout = args[1];   // out struct ptr (2nd arg)
+        },
+        onLeave: function () {
+            if (!this.mm_lockout) return;
+            log('minimap BUILD lock fired @frame=' + g_manual_frame_counter);
+            // Dump only a late (steady-state) build — the first build is the
+            // .aim placeholder; a later one (if any) uses the real source.
+            if (g_mm_lockdone || g_manual_frame_counter < 360) return;
+            g_mm_lockdone = true;
+            try {
+                const o = this.mm_lockout;
+                const base = o.readPointer();
+                const w = o.add(8).readS32(), h = o.add(12).readS32(),
+                      pitch = o.add(16).readS32();
+                let sample = [];
+                for (let i = 0; i < 16; i++) sample.push(base.add(i).readU8());
+                // Ship the full pre-LUT work buffer (h*pitch bytes) as a blob so
+                // the port can compare retail's work surface + offline LUT.
+                const nbytes = h * pitch;
+                const blob = base.readByteArray(nbytes);
+                send({kind: 'mmwork', frame: g_manual_frame_counter,
+                      w: w, h: h, pitch: pitch, sample: sample, t_ms: nowMs()}, blob);
+                log('minimap WORK lock: ' + w + 'x' + h + ' pitch=' + pitch +
+                    ' (~' + (pitch/(w||1)).toFixed(2) + ' B/px) sample=' + sample.join(',') +
+                    ' — dumped ' + nbytes + ' B');
+            } catch (e) { log('mmlock fault: ' + e); }
+        },
+    });
+
+    // ── Draw-time field probe ─────────────────────────────────────────
+    // Hook the minimap DRAW (FUN_0059c590, __thiscall, this=ECX) onEnter and
+    // log the LIVE composite source (this+0x94), the optional overlay
+    // (this+0xc0), and the composite dst/size — to resolve whether the
+    // displayed minimap is the build's work+LUT surface (this+0x94) or the
+    // overlay (this+0xc0), which the build-time dump reads as 0 (pre-init).
+    Interceptor.attach(rva(0x0059c590), {
+        onEnter: function () {
+            if (g_mm_drawdone || g_manual_frame_counter < 380) return;  // steady in-game
+            let ecx; try { ecx = this.context.ecx; } catch (_) { return; }
+            if (ecx.isNull()) return;
+            g_mm_drawdone = true;
+            const i32=(o)=>{try{return ecx.add(o).readS32();}catch(_){return null;}};
+            const u32=(o)=>{try{return '0x'+(ecx.add(o).readU32()>>>0).toString(16);}catch(_){return null;}};
+            const f={src94:u32(0x94), overlay_c0:u32(0xc0),
+                     dst_x:i32(0x98),dst_y:i32(0x9c),cw:i32(0xa4),ch:i32(0xa8),
+                     box:[i32(0xac),i32(0xb0),i32(0xb4),i32(0xb8)]};
+            log('minimap DRAW fields='+JSON.stringify(f));
+            // Dump the LIVE composite source surface (this+0x94) pixels — is it
+            // teal (the build placeholder) or green (a refilled live render)?
+            try {
+                const surf = ecx.add(0x94).readPointer();
+                const Lock   = new NativeFunction(rva(0x004bbb00), 'void', ['pointer','pointer','int']);
+                const Unlock = new NativeFunction(rva(0x004bbb10), 'void', ['pointer']);
+                const out = Memory.alloc(64);
+                Lock(surf, out, 3);
+                const base = out.readPointer();
+                const lw = out.add(8).readS32(), lh = out.add(12).readS32(),
+                      lp = out.add(16).readS32();
+                let blob = null, nb = lh*lp;
+                if (base && !base.isNull() && nb>0 && nb<4000000) blob = base.readByteArray(nb);
+                Unlock(surf);
+                send({kind:'mmdispsurf',frame:g_manual_frame_counter,
+                      w:lw,h:lh,pitch:lp,fields:f,t_ms:nowMs()}, blob);
+                log('minimap DISP surface '+lw+'x'+lh+' pitch='+lp+' dumped '+nb+' B');
+            } catch(e){ log('mmdispsurf fault: '+e); }
+        },
+    });
+
+    // ── Recolor-LUT + widget-field dump ───────────────────────────────
+    // The minimap build FUN_0059ceb0 (__thiscall, this=ECX = the minimap
+    // widget) recolors the stretched source through a 256-byte LUT at
+    // this+0xc4 (`*p = lut[*p]`).  That LUT is runtime-built (not in the
+    // EXE image), so the port needs the live bytes baked in.  Hook the
+    // build onEnter, read ECX, ship the 256 LUT bytes as a binary blob +
+    // the load-bearing widget fields (composite dst/size, viewport-box
+    // corners, marker secondary gray).  One-shot — fires on the first
+    // town-load build the trace window catches.
+    Interceptor.attach(rva(0x0059ceb0), {
+        onEnter: function () {
+            if (g_minimap_lut_done) return;
+            let ecx;
+            try { ecx = this.context.ecx; } catch (_) { return; }
+            if (ecx.isNull()) return;
+            let lut;
+            try { lut = ecx.add(0xc4).readByteArray(256); } catch (_) { return; }
+            g_minimap_lut_done = true;
+            const i32 = (off) => { try { return ecx.add(off).readS32(); } catch (_) { return null; } };
+            const u8  = (off) => { try { return ecx.add(off).readU8();  } catch (_) { return null; } };
+            const fields = {
+                obj:        gva(ecx),
+                disp_surf:  '0x' + (ecx.add(0x94).readU32() >>> 0).toString(16),
+                comp_dst_x: i32(0x98), comp_dst_y: i32(0x9c),
+                comp_w:     i32(0xa4), comp_h:     i32(0xa8),
+                box_x0:     i32(0xac), box_y0:     i32(0xb0),
+                box_x1:     i32(0xb4), box_y1:     i32(0xb8),
+                overlay:    '0x' + (ecx.add(0xc0).readU32() >>> 0).toString(16),
+                sec_gray:   u8(0x1c8),
+                disp_w:     i32(0x2c), disp_h:     i32(0x30),
+            };
+            send({kind: 'mmlut', frame: g_manual_frame_counter,
+                  fields: fields, t_ms: nowMs()}, lut);
+            log('minimap LUT dumped @FUN_0059ceb0 fields=' + JSON.stringify(fields));
+        },
+    });
+
     log('minimap_blit_trace: hooked DrawBitmapRect/StretchBitmapRect/' +
         'FillSolidRect/SetRenderSource/SetRenderDest (panel x>=' +
-        MINIMAP_PANEL_X + ') + source-load probe @FUN_0058f1b0');
+        MINIMAP_PANEL_X + ') + source-load probe @FUN_0058f1b0 + LUT dump @FUN_0059ceb0');
 }
 
 // ─── RPC surface ────────────────────────────────────────────────────────

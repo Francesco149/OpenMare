@@ -7,16 +7,16 @@
   "engine_proper_functions": 4164,
   "library_tail_functions": 5018,
   "tested": 36,
-  "ported": 31,
-  "unported": 9115,
+  "ported": 35,
+  "unported": 9111,
   "orphan_refs_not_in_function_table": 40,
-  "touched": 67,
-  "pct_touched": 1.5,
+  "touched": 71,
+  "pct_touched": 1.6,
   "pct_tested": 0.8,
-  "engine_proper_touched": 63,
+  "engine_proper_touched": 67,
   "bytes_total": 1767587,
-  "bytes_touched": 28527,
-  "pct_bytes_touched": 1.6
+  "bytes_touched": 30137,
+  "pct_bytes_touched": 1.7
  },
  "orphan_refs": [
   "0x004027",
@@ -10281,8 +10281,10 @@
    "name": "FUN_004bbb20",
    "size": 6,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "ported",
+   "src": [
+    "src/minimap.c"
+   ]
   },
   {
    "va": "0x4bbb30",
@@ -10449,8 +10451,10 @@
    "name": "FUN_004bd680",
    "size": 189,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "ported",
+   "src": [
+    "src/minimap.c"
+   ]
   },
   {
    "va": "0x4bd7a0",
@@ -27250,6 +27254,7 @@
    "is_thunk": false,
    "status": "tested",
    "src": [
+    "src/minimap.c",
     "src/worldcam.c",
     "src/worldcam.h"
    ]
@@ -28022,8 +28027,11 @@
    "name": "FUN_0059c590",
    "size": 784,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "ported",
+   "src": [
+    "src/minimap.c",
+    "src/minimap.h"
+   ]
   },
   {
    "va": "0x59c930",
@@ -28054,8 +28062,11 @@
    "name": "FUN_0059ceb0",
    "size": 631,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "ported",
+   "src": [
+    "src/minimap.c",
+    "src/minimap.h"
+   ]
   },
   {
    "va": "0x59d400",

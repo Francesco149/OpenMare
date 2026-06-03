@@ -921,6 +921,58 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             f_log.write(line + "\n")
             print(line, flush=True)
             return
+        if kind == "mmlut":
+            # Minimap recolor LUT (256 B at minimap widget +0xc4) + the
+            # load-bearing widget fields, dumped one-shot from the build
+            # FUN_0059ceb0. The LUT is runtime-built (not in the EXE image),
+            # so the port bakes these bytes. Write the raw blob next to the
+            # JSONL line for the port to consume.
+            f_minimap.write(json.dumps(p) + "\n")
+            if data is not None and len(data) == 256:
+                lut_path = run_dir / "minimap_lut.bin"
+                lut_path.write_bytes(data)
+                line = (f"[minimap] LUT dumped ({len(data)} B) → {lut_path.name} "
+                        f"fields={p.get('fields')}")
+            else:
+                line = (f"[minimap] LUT dump BAD payload "
+                        f"(got={len(data) if data else 0}, expect 256)")
+            f_log.write(line + "\n")
+            print(line, flush=True)
+            return
+
+        if kind == "mmdispsurf":
+            # The LIVE composite-source surface (minimap this+0x94) pixels, dumped
+            # at draw time — resolves whether the displayed minimap is the build
+            # placeholder (teal) or a refilled live render (green).
+            f_minimap.write(json.dumps(p) + "\n")
+            if data is not None:
+                dp = run_dir / "minimap_dispsurf.bin"
+                import struct as _s
+                dp.write_bytes(_s.pack("<3i", int(p["w"]), int(p["h"]), int(p["pitch"])) + data)
+                line = (f"[minimap] DISP surface dumped ({len(data)} B) → {dp.name} "
+                        f"{p['w']}x{p['h']} pitch={p['pitch']} fields={p.get('fields')}")
+            else:
+                line = "[minimap] DISP surface: no payload"
+            f_log.write(line + "\n"); print(line, flush=True)
+            return
+
+        if kind == "mmwork":
+            # Full pre-LUT minimap working surface (BGRA, h*pitch bytes), dumped
+            # from the build's LockTexture. Lets the port compare retail's work
+            # surface + apply the LUT offline.
+            f_minimap.write(json.dumps(p) + "\n")
+            if data is not None:
+                wp = run_dir / "minimap_work.bin"
+                import struct as _struct
+                hdr = _struct.pack("<3i", int(p["w"]), int(p["h"]), int(p["pitch"]))
+                wp.write_bytes(hdr + data)
+                line = (f"[minimap] WORK surface dumped ({len(data)} B) → {wp.name} "
+                        f"{p['w']}x{p['h']} pitch={p['pitch']}")
+            else:
+                line = "[minimap] WORK dump: no payload"
+            f_log.write(line + "\n")
+            print(line, flush=True)
+            return
 
         if kind == "watch":
             # Ground-truth state probe (--watch): the agent emits only when a
