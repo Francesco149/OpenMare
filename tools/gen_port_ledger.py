@@ -77,15 +77,19 @@ ENGINE_PROPER_HI = 0x630000
 # when the active front moves; everything else is derived.
 CURRENT_PHASE = (
     "M2 in-game render — live 0.town terrain+vegetation renders in the drop-in "
-    "(--render-town) at a config-driven 1280x1024, framed off retail's live "
-    "viewport/scroll; user-confirmed terrain layout 1:1 (pm27). Next front: the "
-    "in-game UI frame (42px top bar + right 284px panel) — see ROADMAP.md M2."
+    "(--render-town) at 1280x1024, now with the static in-game UI frame chrome "
+    "(42px top bar + right 284px panel, terrain clipped to the map viewport); "
+    "user-confirmed terrain layout AND chrome placement 1:1 (pm28). Next front: "
+    "the dynamic panel widgets (minimap, tool buttons, detail square, top-bar "
+    "text) — see ROADMAP.md M2."
 )
 CURRENT_BLOCKER = (
-    "None hard-blocking. Open items: the in-game UI frame is unported (buildings/"
-    "ships/NPCs are sim objects, also unported); the worldcam centre→scroll "
-    "derivation lands row 44 vs live 48 (col matches), so framing is hardcoded "
-    "to the live town-0 scroll for now — see PROGRESS pm27."
+    "None hard-blocking. Open items: the dynamic in-game panel widgets are "
+    "unported (minimap/buttons/detail/text are sub-views, not GAMESCREEN0 "
+    "chrome); the whole port render is 16-bit 565 vs retail 32-bit (global, "
+    "hits the verified terrain identically — see findings/ingame-ui-frame.md "
+    "§565); the worldcam centre→scroll derivation lands row 44 vs live 48 (col "
+    "matches), so framing is hardcoded to the live town-0 scroll for now."
 )
 
 FUN_RE = re.compile(r"FUN_([0-9a-fA-F]{6,8})")
