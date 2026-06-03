@@ -84,20 +84,22 @@ levels of residual.
 
 ## Known port-wide color gap — 565 quantization (NOT chrome-specific)
 
-The port renders **every** texture at 16-bit 565 while retail's grab is 32-bit
-888: a port chrome pixel reads `(176,120,64)` where retail/the source BMP read
-`(176,122,70)` — R unchanged (5-bit ×8 aligned), G −2 (6-bit ×4), B −6 (5-bit
-×8), the textbook 5/6/5 truncation. Verified global: **100%** of the port's
-*terrain* pixels also carry the `R&7==0, G&3==0, B&7==0` signature, and
-`flags` ∈ {0,1} to `sgl_LoadTexture` doesn't change it. So this is a pre-existing
-whole-render property (the SGL texture store is 16-bit somewhere the port hasn't
-matched), affecting the already-human-verified terrain identically — **not** a
-chrome bug. The retail-side `E1280` region equals its source BMP at meanAbs 0.00,
-so retail loads these textures 32-bit; matching that is a separate
-render-fidelity item (find the format flag / surface depth the engine uses; the
-EXE calls `sgl_LoadTexture` through a wrapper, not a direct `call [0x006da97c]`,
-so trace it live rather than by static xref). Tracked as a follow-up; the chrome
-is as faithful as the rest of the render meanwhile.
+The port renders **every** texel with the 5/6/5 truncation signature
+(`R&7==0, G&3==0, B&7==0`) — a port chrome pixel reads `(176,120,64)` where the
+888 source reads `(176,122,70)` — while retail's grab is full 888. Verified
+global: **100 %** of the port's pixels carry the signature; retail's **~1 %**
+(chance rate). Affects the already-human-verified terrain identically — **not** a
+chrome bug.
+
+**Deep-dived 2026-06-03 — see [`render-565-quantization.md`](render-565-quantization.md).**
+The investigation ruled out the obvious surface-format levers: both port and
+retail use a 32-bit `A8R8G8B8` D3D9 backbuffer **and** a 32-bit `A8R8G8B8` SGL
+composite surface; the `sgl_InitScreen` bpp arg doesn't move it; texture storage
+is 32-bit in both; `AIM_SETVENDOR` is a stub. The 565 is baked into the **texel
+values** (the port's decode/blit writes 565 values into a 32-bit surface;
+retail's are 888). The exact selector is still open — next step is an
+early-boot AIM-decode trace (the texture loads fire before the `--sgl-trace`
+hooks install). Still tracked as a render-fidelity follow-up, not blocking.
 
 > 📍 Port: `src/worldrender.c` (`build_chrome`/`draw_chrome`, `blit_cell` clip).
 > Configs: `runs/ui-frame/scripts/{screenGame,textures,sidemenu}.ini`.

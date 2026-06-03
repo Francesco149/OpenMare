@@ -231,6 +231,7 @@ let g_dispatch_filtered   = {};    // hwndStr -> true once logged (dedupe noise)
 // Present. Until the DDraw hook lands, this counts message-pump iterations
 // instead — close enough for Phase A bootstrapping.
 let g_manual_frame_counter = 0;
+let g_sgl_fmt_probed = false;
 let g_shutdown_reported    = false;  // emit engine_shutdown once on WM_QUIT
 
 // Turbo, silent audio, force-resolution, input injection — all init-RPC-
@@ -1032,6 +1033,37 @@ function installFrameCounterHook() {
                 anchorTick(g_manual_frame_counter);
                 // Memory-dump oracle: ship any range due at this frame.
                 memDumpTick(g_manual_frame_counter);
+                // One-shot SGL surface-format probe (565 investigation):
+                // read DAT_05080b3c (active screen) → +0x6c (back_buffer the
+                // grab reads) → its base-surface fields, plus the screen's own
+                // +0x60 bpp. Tells us the real composite-surface depth.
+                if (!g_sgl_fmt_probed && g_manual_frame_counter >= 335) {
+                    g_sgl_fmt_probed = true;
+                    try {
+                        const dll = Process.findModuleByName('ddraw_Dll.dll');
+                        if (dll) {
+                            const screen = dll.base.add(0x80b3c).readPointer();
+                            const sbpp = screen.add(0x60).readU32();
+                            const sw   = screen.add(0x58).readU32();
+                            const sh   = screen.add(0x5c).readU32();
+                            const bb   = screen.add(0x6c).readPointer();
+                            const bw   = bb.add(0x20).readU16();
+                            const bh   = bb.add(0x22).readU16();
+                            const bbpp = bb.add(0x24).readU8();
+                            const bfmt = bb.add(0x25).readU8();
+                            const bstr = bb.add(0x28).readU32();
+                            const bds  = bb.add(0x48).readPointer();
+                            send({kind: 'log', msg:
+                                'SGLFMT: screen=' + screen + ' bpp=' + sbpp +
+                                ' ' + sw + 'x' + sh + ' | back_buffer=' + bb +
+                                ' w=' + bw + ' h=' + bh + ' bpp_byte=' + bbpp +
+                                ' fmt_byte=' + bfmt + ' stride=' + bstr +
+                                ' ddsurf=' + bds});
+                        } else {
+                            send({kind: 'log', msg: 'SGLFMT: ddraw_Dll.dll not found'});
+                        }
+                    } catch (e) { err('sgl_fmt_probe', e.message); }
+                }
                 // Engine self-quit detector: var_shutdown_flag flips to 1 when
                 // the main loop sees WM_QUIT (e.g. menu Exit → PostQuitMessage).
                 // Report it once so the driver can distinguish "engine quit on
@@ -1333,12 +1365,14 @@ function installForceWindowedHooks() {
         if (d3dpp.isNull()) return;
         const bw = d3dpp.add(0x00).readU32();
         const bh = d3dpp.add(0x04).readU32();
+        const bbfmt = d3dpp.add(0x08).readU32();   // BackBufferFormat (D3DFORMAT)
         const win_was = d3dpp.add(0x20).readU32();
         d3dpp.add(0x20).writeS32(1);
         d3dpp.add(0x30).writeU32(0);
         send({kind: 'log',
               msg: 'force_windowed[L2]: ' + where + ' Windowed ' +
-                   win_was + ' → 1, backbuffer ' + bw + 'x' + bh + ' (kept)'});
+                   win_was + ' → 1, backbuffer ' + bw + 'x' + bh +
+                   ' BackBufferFormat=' + bbfmt + ' (kept)'});
     }
 
     // Hook IDirect3DDevice9::Reset (vtable slot 0x10 = offset 0x40) on a
@@ -2476,6 +2510,29 @@ function installSglDllExportProbes() {
     });
     log('sgl_export: hooked ' + n + '/' + want.length +
         ' DLL exports (until frame ' + g_sgl_trace_until_frame + ')');
+
+    // 565-investigation: log the (path, mode) of every texture load so we can
+    // see the mode flag the engine passes (port passes 7 for tiles / 0 for
+    // chrome; the &0x10040 bit in FUN_05013350 picks AIM native vs convert).
+    ['sgl_LoadMemoryTexture', 'sgl_LoadTexture', 'sgl_LoadTextureFromMem'].forEach(function (name) {
+        const exp = sgl.findExportByName(name);
+        if (!exp) { log('texload: ' + name + ' NOT found'); return; }
+        Interceptor.attach(exp, {
+            onEnter: function (args) {
+                if (g_manual_frame_counter > g_sgl_trace_until_frame) return;
+                let path = '?';
+                try { path = args[0].readAnsiString(); } catch (_) {
+                    try { path = args[0].toString(); } catch (_) {}
+                }
+                let m1 = '', m2 = '';
+                try { m1 = args[1].toString(); } catch (_) {}
+                try { m2 = args[2].toString(); } catch (_) {}
+                send({kind: 'log', msg: 'TEXLOAD ' + name + ' path=' + path +
+                      ' arg1=' + m1 + ' arg2=' + m2 +
+                      ' frame=' + g_manual_frame_counter});
+            },
+        });
+    });
 }
 
 function installSglTraceProbes() {
@@ -2612,6 +2669,66 @@ function installD3D9PresentTrace() {
                     try { a1 = args[1].toString(); } catch (_) {}
                     try { a2 = args[2].toString(); } catch (_) {}
                     try { a3 = args[3].toString(); } catch (_) {}
+                    // For UpdateSurface(this, srcSurf, srcRect, dstSurf): query
+                    // the source (SGL composite) surface's D3D9 format via
+                    // IDirect3DSurface9::GetDesc (vtable[12]). Definitive read
+                    // of the composite-surface bit depth. (565 investigation)
+                    if (methodName === 'UpdateSurface') {
+                        try {
+                            const srcSurf = args[1];
+                            const dstSurf = args[3];
+                            const descFor = function (s) {
+                                if (s.isNull()) return 'null';
+                                const vt = s.readPointer();
+                                const getDesc = new NativeFunction(
+                                    vt.add(12 * 4).readPointer(),
+                                    'int32', ['pointer', 'pointer']);
+                                const d = Memory.alloc(64);
+                                getDesc(s, d);
+                                return 'fmt=' + d.readU32() +
+                                       ' ' + d.add(0x18).readU32() +
+                                       'x' + d.add(0x1c).readU32();
+                            };
+                            // LockRect the source (composite) surface and
+                            // sample its pixels for the R&7/G&3/B&7 565
+                            // signature — tells us whether retail's composite
+                            // holds true 888 or 565 values.
+                            let sig = 'n/a';
+                            try {
+                                if (!srcSurf.isNull()) {
+                                    const vt = srcSurf.readPointer();
+                                    const lockRect = new NativeFunction(
+                                        vt.add(13 * 4).readPointer(), 'int32',
+                                        ['pointer', 'pointer', 'pointer', 'uint32']);
+                                    const unlockRect = new NativeFunction(
+                                        vt.add(14 * 4).readPointer(), 'int32', ['pointer']);
+                                    const getDesc2 = new NativeFunction(
+                                        vt.add(12 * 4).readPointer(), 'int32',
+                                        ['pointer', 'pointer']);
+                                    const dd = Memory.alloc(64); getDesc2(srcSurf, dd);
+                                    const w = dd.add(0x18).readU32(), h = dd.add(0x1c).readU32();
+                                    const lr = Memory.alloc(8);
+                                    if (lockRect(srcSurf, lr, NULL, 0x10) === 0) {
+                                        const pitch = lr.readS32();
+                                        const bits = lr.add(4).readPointer();
+                                        let hits = 0, n = 0;
+                                        for (let y = 0; y < h; y += 11)
+                                            for (let x = 0; x < w; x += 11) {
+                                                const p = bits.add(y * pitch + x * 4);
+                                                const b = p.readU8(), g = p.add(1).readU8(), r = p.add(2).readU8();
+                                                n++;
+                                                if ((r & 7) === 0 && (g & 3) === 0 && (b & 7) === 0) hits++;
+                                            }
+                                        unlockRect(srcSurf);
+                                        sig = hits + '/' + n;
+                                    }
+                                }
+                            } catch (e) { sig = 'err:' + e.message; }
+                            send({kind: 'log', msg:
+                                'UPDSURF: src[' + descFor(srcSurf) + '] -> dst[' +
+                                descFor(dstSurf) + '] 565sig=' + sig});
+                        } catch (e) { err('updsurf_desc', e.message); }
+                    }
                     g_d3d9_trace_call_count++;
                     // Top of stack only first 3 calls per method per frame —
                     // backtrace is expensive and we mostly want the unique

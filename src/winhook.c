@@ -67,9 +67,9 @@ static void patch_pp(void *pp, const char *tag)
 {
     if (!pp) return;
     uint32_t *p = (uint32_t *)pp;
-    wh_log("winhook: %s present-params %ux%u Windowed=%u -> %dx%d",
+    wh_log("winhook: %s present-params %ux%u Windowed=%u BackBufferFormat=%u -> %dx%d",
          tag, p[PP_WIDTH_IDX], p[PP_HEIGHT_IDX], p[PP_WINDOWED_IDX],
-         g_cw, g_ch);
+         p[2] /* BackBufferFormat (D3DFORMAT) at +0x08 */, g_cw, g_ch);
     p[PP_WIDTH_IDX]    = (uint32_t)g_cw;
     p[PP_HEIGHT_IDX]   = (uint32_t)g_ch;
     p[PP_WINDOWED_IDX] = 1;   /* TRUE */
