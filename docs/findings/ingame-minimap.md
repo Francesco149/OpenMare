@@ -479,7 +479,7 @@ World grid object = `DAT_006e51ac`: `+0xc314` grid_w (128), `+0xc318` grid_h
 (226), `+0xc32c` the 272×155 source bitmap, `+0xc32c` set during world/town
 load.
 
-## Carved frame — anims 59–62 (RESOLVED: interior is 204 tall)
+## ✅ Carved frame — anims 59–62 PORTED (pm37, 2026-06-03)
 
 The carved border anims (`FUN_004ad829` chrome blitter, `[GAMESCREEN0]`
 `*RandKarte=59..62`) land at: top **260×11 @ (1020,42)**, left **9×204 @
@@ -488,6 +488,47 @@ the frame interior is **~204 px tall** (y 53→257) — this resolves pm29's "20
 height doesn't match the ~136 content" puzzle (the earlier 136 measurement was
 wrong; the 257×226 minimap surface fills the 204-tall framed area, top-clipped
 by the border).
+
+### Anim → texture resolution (pm37)
+
+Each `*RandKarte` key in `[GAMESCREEN0]` is an anim ID into screenGame.ini's
+local `[ANIMn]` table; each anim's `Frame0=TEXID subframe srcx srcy ? w h ?`
+points at a `[TEXm]` in textures.ini:
+
+| key | anim | `Frame0` | texture (`UseAlpha=true`) | subframe | size |
+|-----|------|----------|---------------------------|----------|------|
+| `LinkerRandKarte`  | 59 | `20 0 …  9 204` | `images/Hauptscreen_RahmenHoch.tga` (19×204) | (0,0) | 9×204 |
+| `RechterRandKarte` | 60 | `20 1 … 10 204` | `images/Hauptscreen_RahmenHoch.tga`          | (9,0) | 10×204 |
+| `ObererRandKarte`  | 61 | `21 0 … 260 11` | `images/Hauptscreen_RahmenQuer.tga` (260×23)  | (0,0) | 260×11 |
+| `UntererRandKarte` | 62 | `21 1 … 260 12` | `images/Hauptscreen_RahmenQuer.tga`          | (0,11)| 260×12 |
+
+Left+right share TEX20 (`RahmenHoch`, a 19×204 two-subframe atlas), top+bottom
+share TEX21 (`RahmenQuer`, 260×23). The frame outer box is a **fixed 260×227
+rect at (panel+24, 42)** wrapping the minimap composite — resolution-independent
+(`panel = screen_w−284`; left/top/bottom x = panel+24 = screen_w−260, right x =
+panel+274 = screen_w−10; y fixed 42/53/257). The asset is fixed-size regardless
+of town, so the minimap (drawn first) is overlaid at its top/bottom/left/right
+edges by the border (the "top-clipped by the border" above).
+
+### Port (`src/minimap.c draw_frame`)
+
+`minimap_draw` draws the four edge strips **last** (over the composite + the
+viewport box), via two `sgl_LoadTexture` loads (slots 0x48/0x49, bracketed by
+`sgl_SetArchive(g_container)`, cached) + four `sgl_DrawBitmapRect` blits keyed
+off `(panel, FRAME_Y)`. `SetConstantColor` is reset to white so the wood is
+untinted.
+
+**Alpha deviation (documented).** The TGAs are `UseAlpha=true` with a ~26%
+soft-alpha bevel along the inner edge (no fully-transparent texels — 0%), but
+`sgl_DrawBitmapRect` has **no source-alpha lerp** (additive-only — engine-quirks
+#22, the same wall as the title cursor). So the bevel is blitted **opaque**: a
+crisp carved edge instead of retail's soft fade into the minimap. With 0% fully
+transparent there are no corner under-RGB artifacts; only the few-px inner bevel
+differs. A 1:1 frame needs the SGL-DLL internal alpha blit (deferred with the
+cursor / own-device path). Visually the frame matches retail (the four edges are
+dark in the port|retail|diff atlas). Run: `runs/minimap/frame-port/` (port grab
+@ frame 60, comparison `frames/minimap_frame_cmp.png`, pushed to the feed —
+pending user sign-off).
 
 ## Source bitmap — RESOLVED (pm31): `grid[+0xc32c]` = `iso\towns\<idx>.aim`
 

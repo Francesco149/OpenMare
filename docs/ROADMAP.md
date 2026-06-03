@@ -255,13 +255,17 @@ real wins; everything else in the leaf list is a 1-caller helper.
      the colorizer paints both `.town` layers into a flag-0 32-bit surface. The
      minimap now renders **structurally-1:1 green terrain** (roads/water/land/
      harbour line up with retail; port mean RGB `[75,120,66]` vs retail
-     `[83,118,64]`). **Remaining (deferred):** the `.aim` detail overlay (its
-     work→display blit needs a render context), the sim markers (need the live
-     object list), and the carved wooden frame. The same `--minimap-trace` log
-     already captured the **button-row** (`0x551ffb`) + **detail-square**
-     (`0x440c3e`) draw routines. See
-     [`findings/ingame-minimap.md`](findings/ingame-minimap.md) §pm36 + PROGRESS
-     pm36. **Pending user visual-confirm.**
+     `[83,118,64]`). **✅ Carved wooden frame PORTED (pm37):** the `*RandKarte=
+     59..62` border anims (TGA atlases `RahmenHoch`/`RahmenQuer`) now wrap the
+     minimap (`src/minimap.c draw_frame`); opaque blit (additive-only alpha wall,
+     quirk #22 — soft bevel rendered crisp). **Remaining (deferred):** the `.aim`
+     detail overlay (its work→display blit needs a render context), the sim
+     markers (need the live object list), and the viewport-box generalization
+     (derive from live camera, not the hardcoded town-0 box). The same
+     `--minimap-trace` log already captured the **button-row** (`0x551ffb`) +
+     **detail-square** (`0x440c3e`) draw routines — the likely next widgets. See
+     [`findings/ingame-minimap.md`](findings/ingame-minimap.md) §pm36/pm37 +
+     PROGRESS pm37. **Pending user visual-confirm (terrain + frame).**
   2. **32-bit texture path** — the whole port render is 16-bit 565 vs retail's
      32-bit (global; hits the verified terrain identically). Find the texture
      format-depth flag / surface bpp so chrome **and** terrain snap to bit-exact

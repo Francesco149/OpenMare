@@ -78,10 +78,48 @@
  * used to pre-clear the surface so map-border gaps don't read black. */
 #define MM_SEA   0xFF004841u
 
+/* ── Carved wood frame — the minimap border (screenGame.ini [GAMESCREEN0]
+ * Linker/Rechter/Oberer/UntererRandKarte = anims 59..62).  Each anim is one
+ * Frame0=TEXID subframe ... w h: left/right share TEX20 (Hauptscreen_RahmenHoch
+ * .tga, a 19×204 two-subframe atlas), top/bottom share TEX21 (Hauptscreen_
+ * RahmenQuer.tga, 260×23).  Positions are the confirmed retail @1280 values
+ * (findings/ingame-minimap.md "Carved frame"), expressed resolution-independent
+ * off the panel origin: the frame outer box is a fixed 260×227 rect at
+ * (panel+24, 42) wrapping the minimap composite, so its edge strips overlay the
+ * composite's top/bottom/left/right rows.  Drawn last (over the composite + the
+ * viewport box), opaque.
+ *
+ * DEVIATION (documented): the TGAs are UseAlpha=true with a ~26% soft-alpha
+ * bevel along the inner edge, but `sgl_DrawBitmapRect` has no source-alpha lerp
+ * (additive-only — engine-quirks.md #22, the same wall as the title cursor), so
+ * the bevel is rendered opaque: a crisp carved edge instead of retail's soft
+ * fade into the minimap.  No fully-transparent texels (0%), so there are no
+ * corner under-RGB artifacts — only the few-px inner bevel differs.  A 1:1
+ * frame needs the SGL-DLL internal alpha blit (deferred with the cursor). */
+#define FRAME_X_OFF  24      /* outer-left = panel + 24 (= mm_x − 1, = screen_w−260) */
+#define FRAME_Y      TOPBAR_H /* outer-top = the 42px top bar bottom               */
+
+static const char *const g_frame_file[2] = {
+    "images/Hauptscreen_RahmenHoch.tga",   /* [0] left + right (vertical)   */
+    "images/Hauptscreen_RahmenQuer.tga",   /* [1] top + bottom (horizontal) */
+};
+static void *g_frame_tex[2];               /* loaded texture handles (cached) */
+
+/* dx is panel-relative; dy is FRAME_Y-relative; (sx,sy) the atlas subframe. */
+static const struct { int tex, sx, sy, w, h, dx, dy; } g_frame[4] = {
+    { 1, 0, 0,  260, 11,  FRAME_X_OFF,        0   },   /* ObererRandKarte  (top)    */
+    { 1, 0, 11, 260, 12,  FRAME_X_OFF,        215 },   /* UntererRandKarte (bottom) */
+    { 0, 0, 0,  9,   204, FRAME_X_OFF,        11  },   /* LinkerRandKarte  (left)   */
+    { 0, 9, 0,  10,  204, FRAME_X_OFF + 250,  11  },   /* RechterRandKarte (right)  */
+};
+
 static void *g_disp;     /* displayed 32-bit surface (composited each frame)  */
 static int   g_comp_w;   /* = grid_w*2 + 1  (257 for town 0)                  */
 static int   g_comp_h;   /* = grid_h        (226 for town 0)                  */
 static int   g_built;
+static int   g_container;  /* archiver.dll container for the frame-TGA loads  */
+
+static void draw_frame(int panel);
 
 /* ── the FUN_0059ca00 / FUN_0059d780 color switch ─────────────────────────
  * type code 0x00–0x69 → ARGB.  `cur` is the existing pixel (case 0xf keeps it).
@@ -174,7 +212,8 @@ int minimap_build(int container, unsigned town, int grid_w, int grid_h,
                   const uint32_t *layer0, const uint32_t *layer1,
                   int (*tile_type)(uint16_t tile), minimap_log_fn log)
 {
-    (void)container; (void)town;
+    (void)town;
+    g_container = container;   /* kept for the carved-frame TGA loads in _draw */
     if (g_built) return 1;
     if (!sgl_CreateMemoryTexture || !sgl_FreeMemoryTexture ||
         !sgl_LockTexture || !sgl_UnlockTexture) {
@@ -261,6 +300,37 @@ void minimap_draw(int screen_w, int screen_h)
 
     /* Markers deferred: the per-node 3×3 dots walk the live sim object list at
      * DAT_006e2d50, which the static --render-town world does not populate. */
+
+    /* Carved wood frame (anims 59..62) — drawn last, over the composite + box.
+     * Lazily load the two atlas TGAs once from the tile container, then blit the
+     * four edge strips (opaque; SetConstantColor reset to white so the wood is
+     * untinted). */
+    draw_frame(panel);
+}
+
+/* Load (once) and blit the four carved-frame edge strips around the minimap. */
+static void draw_frame(int panel)
+{
+    if (!sgl_LoadTexture) return;
+
+    int prior = 0;
+    if (sgl_SetArchive) prior = ((sgl_SetArchive_fn)sgl_SetArchive)(g_container);
+    for (int i = 0; i < 2; i++)
+        if (!g_frame_tex[i])
+            g_frame_tex[i] = ((sgl_LoadTexture_fn)sgl_LoadTexture)(
+                g_frame_file[i], 0x48 + i, 0);
+    if (sgl_SetArchive) ((sgl_SetArchive_fn)sgl_SetArchive)(prior);
+
+    ((sgl_SetConstantColor_fn)sgl_SetConstantColor)(0xffffffffu);
+    for (int i = 0; i < 4; i++) {
+        void *tex = g_frame_tex[g_frame[i].tex];
+        if (!tex) continue;
+        ((sgl_SetRenderSource_fn)sgl_SetRenderSource)((int)(intptr_t)tex);
+        ((sgl_DrawBitmapRect_fn)sgl_DrawBitmapRect)(
+            g_frame[i].sx, g_frame[i].sy,
+            panel + g_frame[i].dx, FRAME_Y + g_frame[i].dy,
+            g_frame[i].w, g_frame[i].h);
+    }
 }
 
 void minimap_shutdown(void)
@@ -270,4 +340,7 @@ void minimap_shutdown(void)
     g_disp = NULL;
     g_comp_w = g_comp_h = 0;
     g_built = 0;
+    /* Frame TGAs live in the SGL slot table (not memory surfaces); just drop the
+     * cached handles so a fresh draw reloads them (the slots get overwritten). */
+    g_frame_tex[0] = g_frame_tex[1] = NULL;
 }

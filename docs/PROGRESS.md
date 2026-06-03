@@ -7,6 +7,72 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-03 (pm37) — minimap CARVED FRAME ported: the wooden border (anims 59–62) now wraps the minimap
+
+Took pm36's "next pick" #3 — the carved wooden minimap border — and landed it.
+The `[GAMESCREEN0]` `*RandKarte=59..62` anims now draw around the minimap, so the
+panel widget reads as a framed minimap instead of a bare colorized rectangle.
+This is a static asset-driven unit in the shape of the pm28 chrome, and it
+closes out the minimap's *appearance* (terrain from pm36 + frame now).
+
+### The resolution — anim → atlas → bitmap
+
+Resolved the four `*RandKarte` anim IDs offline through the extracted configs
+(`runs/ui-frame/scripts/{screenGame,textures}.ini`, CRLF — strip `\r` before
+grepping):
+
+- `LinkerRandKarte=59`/`RechterRandKarte=60` → `[ANIM59/60]` → `Frame0=20 …` →
+  **TEX20 = `images/Hauptscreen_RahmenHoch.tga`**, a **19×204 two-subframe**
+  atlas (left = src(0,0) 9×204, right = src(9,0) 10×204).
+- `ObererRandKarte=61`/`UntererRandKarte=62` → `[ANIM61/62]` → `Frame0=21 …` →
+  **TEX21 = `images/Hauptscreen_RahmenQuer.tga`** (260×23: top = src(0,0) 260×11,
+  bottom = src(0,11) 260×12).
+
+The frame outer box is a **fixed 260×227 rect at (panel+24, 42)** wrapping the
+minimap composite — resolution-independent off `panel = screen_w−284`. Confirmed
+against the retail @1280 positions in `findings/ingame-minimap.md`.
+
+### The alpha wall (no new RE, but it bounds the result)
+
+Both TGAs are `UseAlpha=true` with a ~26% soft-alpha bevel on the inner edge
+(extracted + measured: 74% opaque, 26% partial, **0% fully transparent**). But
+`sgl_DrawBitmapRect` has no source-alpha lerp — it's additive-only (quirk #22,
+the title-cursor wall). So the port blits the wood **opaque**: a crisp carved
+edge vs retail's soft fade. With 0% fully-transparent texels there are no corner
+under-RGB artifacts, and at a 9px strip the bevel diff is barely perceptible. A
+1:1 frame needs the SGL-DLL internal alpha blit (deferred with the cursor).
+
+### What changed in the tree
+
+- **`src/minimap.c`**: new static `draw_frame(panel)` — lazily loads the two
+  atlas TGAs (slots 0x48/0x49, `sgl_SetArchive(g_container)` bracket, cached) and
+  blits the four edge strips with `sgl_DrawBitmapRect` (subframe src offsets),
+  white `SetConstantColor`, called last in `minimap_draw` so it overlays the
+  composite + viewport box. `minimap_build` now stashes `container` in a static
+  for the loads; `minimap_shutdown` drops the cached handles.
+- Docs: `findings/ingame-minimap.md` (frame section → ✅ PORTED + anim→tex table
+  + port notes), this entry, `ROADMAP.md` M2 minimap step.
+- Capture/feed: `runs/minimap/frame-port/` (port grab @ frame 60 + the
+  port|retail|diffx3 crop); pushed the comparison to the feed.
+
+### Next session — likely picks
+
+1. **User visual-confirm** the pm36 terrain + pm37 frame on the feed, then
+   promote the minimap rows in `findings/verified-parity.md` (pending sign-off).
+2. **Other panel widgets** (the tile-type/frame unblock doesn't touch these):
+   the **tool-button row** (`[BUTTON*]`/`AnimButton*`, draw routine `0x551ffb`
+   already captured via `--minimap-trace`) and the **carved detail square**
+   (`0x440c3e`) — both ini-driven like pm28 chrome.
+3. **Top-bar money/town/date text** (`TopFontID=2`, `MoneyUpdateMS`) — needs the
+   font path (already have `sgl_DrawText`) + live game-state values.
+4. Deferred minimap polish: the `.aim` detail overlay (open render-context
+   timing) + the viewport-box generalization (derive from live camera, not the
+   hardcoded town-0 box) + the colored sim markers (live object list).
+
+Run: `runs/minimap/frame-port/`. Feed: 1 minimap-frame comparison.
+
+---
+
 ## 2026-06-03 (pm36) — minimap TERRAIN colorizer PORTED: `FUN_0059ca00` lands the green, structurally 1:1 with retail
 
 Took pm35's "next pick" — port `FUN_0059ca00` — and landed it. The minimap now
