@@ -52,21 +52,59 @@ encodes exactly this, keyed off `(screen_w, screen_h)`.
 
 ## What is NOT in the static frame (deferred dynamic widgets)
 
-Inside the panel, three bands are **sub-view content**, not `GAMESCREEN0` anims,
-so they render as the gray clear until ported (a later milestone):
+Inside the panel, several bands are **sub-view content**, not `GAMESCREEN0`
+anims. Status as of the panel-composition sweep (pm38 — every panel draw was
+mapped from the live `runs/minimap/build-trace` blit log):
 
-- **Minimap** (y ~42–210): a live top-down render of the town (`[SEAMAP0]`,
-  `BGTexFile=images/hauptscreene.bmp`).
-- **Tool-button row** (y ~210–250): the `[BUTTON*]` / `AnimButton*` widgets
-  (anchor/sail/convoy/news/options/build/zoom… see `[GAMESCREEN0]` BtnIDs).
-- **Carved detail square** (y ~250–600): the town-detail / context sub-view; an
-  empty carved-wood placeholder when nothing is selected. `HauptscreenE.bmp`
-  (246×210) is *not* a fixed blit here (template-matched only ~40 meanAbs).
+- **Minimap** (y 42–280): ✅ PORTED (pm36 terrain + pm37 frame) — see
+  `ingame-minimap.md`.
+- **Carved detail square** (y 353–600): ✅ PORTED (pm38, empty state). The
+  town-detail / context sub-view's nothing-selected background is a **single
+  opaque 260×247 blit of `images/sidemenu/HauptscreenE.bmp`** at (panel+24,353),
+  drawn once at town-load by the generic widget-bg helper `FUN_00440b20`
+  (ret `0x440c3e`) — *not* a `GAMESCREEN0` anim and *not* root `HauptscreenE.bmp`
+  (that one is 246×210; the **sidemenu** one is the 260×247 carved-square wood).
+  We replicate it as a static chrome blit (`build_chrome` piece F); port meanAbs
+  **5.09** vs retail on the carved body. **Deferred residual** sitting on its top
+  edge: a 260×15 parchment-scroll lip @ y338 (the rolled `Pergamentrolle` top)
+  and a 260×13 *alpha shadow* (`images/sidemenu/SchattenPergamentrolle.tga`) @
+  y353 — both belong with the *selected-detail* parchment feature, and the
+  shadow can't be blitted faithfully yet (SGL blit is additive-only, quirk #22,
+  so it would brighten where it should darken).
+- **Tool-button row** (y ~280–353, over chrome D): still deferred — the
+  `[BUTTON0..13]` widgets (anchor/sail/convoy/news/options/build/zoom… see
+  `[GAMESCREEN0]` BtnIDs). The buttons carry **no `Pos=`** in the INI — positions
+  are assigned programmatically by the `GAMESCREEN0` setup, so a faithful port
+  needs the per-button layout RE (not in any current trace; they go through the
+  generic subframe-blit helper `FUN_00551f70`, ret `0x551ffb`, but the build
+  trace caught only world-space sprite draws on that path, not the panel row).
 
 The top bar's **money / town-name / date text** (`TopFontID`, `MoneyUpdateMS`)
 and the coin/hourglass buttons (`AnimButton1/2`) are likewise dynamic. These all
 sit *over* the static A/B chrome — which is why the A/B template match has a few
 levels of residual.
+
+### Panel composition map (pm38, from the live blit log @1280×1024)
+
+Every right-panel screen draw on a steady in-game frame, top→bottom (source dims;
+`ret` = issuing EXE routine). This is the canonical "what fills the panel" table:
+
+| y    | x    | w×h     | source                                  | ret       | port |
+|-----:|-----:|---------|-----------------------------------------|-----------|------|
+| 0    | 996  | 284×42  | HauptscreenB800 (top bar)               | 0x4ad829  | ✅ B |
+| 0    | 1028 | 30×47   | top-bar coin/money button               | 0x4af5e2  | ⬜   |
+| 42   | 996  | 24×558  | HauptscreenC800 (panel left bar)        | 0x4ad829  | ✅ C |
+| 42   | 1021 | 257×226 | minimap composite                       | 0x59c68f  | ✅   |
+| 42/53/257 | 1020 | karte strips | minimap carved frame (anims 59–62) | 0x4ad829 | ✅ |
+| 85–180 | 1062+ | dots/box | minimap markers + viewport box        | 0x59c818  | ⬜ (hardcoded box) |
+| 269  | 1020 | 260×69  | HauptscreenD800 (button-row bg)         | 0x4ad829  | ✅ D |
+| 338  | 1020 | 260×15  | parchment-scroll lip                    | 0x4af5e2  | ⬜   |
+| 353  | 1020 | 260×13  | SchattenPergamentrolle (alpha shadow)   | 0x440d5b  | ⬜ (additive) |
+| 353  | 1020 | 260×247 | **sidemenu/HauptscreenE (carved square)** | 0x440c3e | ✅ F |
+| 600  | 996  | 284×424 | HauptscreenE1280 (ship relief)          | 0x4ad829  | ✅ E |
+
+(Tool-button icons draw over the D band via `FUN_00551f70`; absent from the
+screen-dest log because they composite through dest=-4 — the open RE thread.)
 
 ## Port integration (`src/worldrender.c`)
 

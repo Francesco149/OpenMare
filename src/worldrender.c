@@ -373,20 +373,35 @@ static void draw_objects(const uint32_t *grid, int W, int H,
  *   C  VertikalBalken images/HauptscreenC800.bmp      24x558  @ (panel,42)
  *   D  HorizBalken    images/HauptscreenD800.bmp     260x69   @ (panel+24,269)
  *   E  RechtsUnten    images/HauptscreenE<W>.bmp     284xEH   @ (panel,600)
+ *   F  DetailSquare   images/sidemenu/HauptscreenE.bmp 260x247 @ (panel+24,353)
  *
  * panel = screen_w-284.  The INI carries the right-anchored bars (B/C/D) at an
  * 800-baseline x; the engine offsets them by (screen_w-800) = (panel-516).
  * A/E pick per-resolution assets (A width = panel; E height EH = 168 @1024,
- * 424 @1280; no E at 800 — the panel is too short).  This is the STATIC frame
- * only; the minimap, tool-button row and the carved detail square inside the
- * panel are dynamic sub-views (a later milestone), as are the top-bar
- * money/date text — so those bands read as the gray clear for now. */
+ * 424 @1280; no E at 800 — the panel is too short).
+ *
+ * F (the carved "detail square" — the empty/nothing-selected town-detail
+ * sub-view) is NOT a GAMESCREEN0 anim; retail draws it once at town-load via
+ * the generic widget-bg helper FUN_00440b20 (ret 0x440c3e) — a single opaque
+ * 260x247 blit of images/sidemenu/HauptscreenE.bmp, src(0,0), no scale, that
+ * persists on the composite surface (live trace: runs/minimap/build-trace,
+ * frame 339).  We replicate it as a static chrome blit (asset confirmed by
+ * dimension + meanAbs 6.1 vs the retail on-screen crop — the residual is the
+ * 565 quant plus the two thin top strips below).  DEFERRED on top of it: a
+ * 260x15 parchment-scroll lip @ y338 and a 260x13 soft shadow
+ * (images/sidemenu/SchattenPergamentrolle.tga) @ y353 — the latter is an
+ * *alpha shadow*, and SGL's blit is additive-only (quirk #22), so blitting it
+ * would brighten where it should darken; both belong with the selected-detail
+ * parchment feature, not the empty-wood background.
+ *
+ * Still dynamic sub-views (a later milestone): the tool-button row and the
+ * top-bar money/date text — those bands read as the gray clear for now. */
 #define PANEL_W 284
 #define TOPBAR_H 42
 
 typedef struct { char file[40]; int x, y, w, h; void *tex; } chrome_piece_t;
 
-#define MAX_CHROME 5
+#define MAX_CHROME 6
 static chrome_piece_t g_chrome[MAX_CHROME];
 static int            g_n_chrome = -1;   /* -1 = not built; >=0 = piece count */
 
@@ -404,8 +419,10 @@ static void build_chrome(int screen_w, int screen_h)
     ADD(panel,      0,   PANEL_W, TOPBAR_H, "images/HauptscreenB800.bmp");
     ADD(panel,      42,  24,      558,      "images/HauptscreenC800.bmp");
     ADD(panel + 24, 269, 260,     69,       "images/HauptscreenD800.bmp");
-    if (screen_h > 600) {     /* RechtsUnten exists only at 1024/1280 */
+    if (screen_h > 600) {     /* RechtsUnten + detail square exist only @1024/1280 */
         int eh = (screen_w >= 1280) ? 424 : 168;
+        /* F: carved detail square (empty state), fixed 260x247 @ (panel+24,353) */
+        ADD(panel + 24, 353, 260, 247, "images/sidemenu/HauptscreenE.bmp");
         ADD(panel, 600, PANEL_W, eh, "images/HauptscreenE%d.bmp", screen_w);
     }
 #undef ADD

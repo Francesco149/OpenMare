@@ -265,7 +265,16 @@ real wins; everything else in the leaf list is a 1-caller helper.
      `--minimap-trace` log already captured the **button-row** (`0x551ffb`) +
      **detail-square** (`0x440c3e`) draw routines — the likely next widgets. See
      [`findings/ingame-minimap.md`](findings/ingame-minimap.md) §pm36/pm37 +
-     PROGRESS pm37. **Pending user visual-confirm (terrain + frame).**
+     PROGRESS pm37. **(terrain + frame user-confirmed 2026-06-03.)**
+     **✅ Carved DETAIL SQUARE PORTED (pm38):** the empty town-detail panel is a
+     single opaque 260×247 blit of `images/sidemenu/HauptscreenE.bmp` @
+     (panel+24,353), drawn once at town-load by `FUN_00440b20` (ret `0x440c3e`);
+     replicated as `build_chrome` piece F in `src/worldrender.c` (meanAbs 5.09 vs
+     retail). Whole panel composition now mapped — see
+     `findings/ingame-ui-frame.md` §"Panel composition map". **Remaining panel
+     gaps:** the **tool-button row** (`[BUTTON0..13]`, no INI `Pos=` → needs the
+     `GAMESCREEN0` setup layout RE) and the **top-bar money/date text** + coin
+     button. **Pending user visual-confirm (detail square).**
   2. **32-bit texture path** — the whole port render is 16-bit 565 vs retail's
      32-bit (global; hits the verified terrain identically). Find the texture
      format-depth flag / surface bpp so chrome **and** terrain snap to bit-exact

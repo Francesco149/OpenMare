@@ -7,6 +7,78 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-04 (pm38) — carved DETAIL SQUARE ported + the whole panel mapped: the empty town-detail wood panel now fills its band
+
+Took pm37's "other panel widgets" pick and landed the **carved detail square**
+— the concentric-wood panel below the minimap that shows when nothing is
+selected. It now renders in the drop-in (`--render-town`), turning the last big
+gray gap in the right panel into the correct carved-wood square. Port meanAbs
+**5.09** vs retail on the carved body (565-quant only; clean 1:1 otherwise).
+
+### The keystone — mapped the *entire* panel composition first
+
+Before touching code, swept the live blit log
+(`runs/minimap/build-trace/minimap_blit.jsonl`) for **every** right-panel screen
+draw on a steady in-game frame and built the canonical panel-composition table
+(now in `findings/ingame-ui-frame.md` §"Panel composition map"). This pinned
+exactly which bands the port already draws (chrome A–E + minimap) and which two
+are left (the tool-button row + the detail square), and corrected the
+ui-frame doc's earlier y-estimates with measured positions.
+
+### The detail square — one opaque blit, town-load-once
+
+The empty detail square is **not** a `GAMESCREEN0` anim. Retail draws it once at
+town-load via the generic widget-bg helper `FUN_00440b20` (ret `0x440c3e`): a
+single opaque **260×247** blit, src(0,0), no scale, that persists on the
+composite surface (live trace: frame 339). Resolved the asset offline by
+dimension + visual match — it's **`images/sidemenu/HauptscreenE.bmp`** (260×247),
+distinct from root `HauptscreenE.bmp` (246×210, the ship relief base). Confirmed
+at meanAbs **6.1** asset-vs-retail-crop before porting, **5.09** port-vs-retail
+after.
+
+### Deferred (documented, not hacked)
+
+Two thin strips sit on the square's top edge: a **260×15** parchment-scroll lip
+@ y338 (the rolled `Pergamentrolle` top) and a **260×13 alpha shadow**
+(`images/sidemenu/SchattenPergamentrolle.tga`) @ y353. Both belong with the
+*selected-detail* parchment feature, and the shadow can't be blitted faithfully
+yet — SGL's blit is **additive-only** (quirk #22), so it would *brighten* where
+it should darken. Porting them with the current blit would be visibly wrong, so
+they're left as the documented top-edge residual (the bright line in the diff).
+
+### What changed in the tree
+
+- **`src/worldrender.c`**: `build_chrome` gains piece **F** (the detail square),
+  `MAX_CHROME` 5→6, gated on `screen_h > 600` alongside chrome E. Slot 0x45
+  (chrome range 0x40–0x45; minimap frame stays at 0x48/0x49). Big comment block
+  documents the asset, the one-time-composite mechanism, and the deferred
+  strips.
+- Docs: `findings/ingame-ui-frame.md` (deferred-widgets section rewritten to
+  PORTED + the full panel-composition map table), this entry, `ROADMAP.md` M2
+  step.
+- Capture/feed: `runs/detailsq/port/` (port grab + the port|retail|diffx3 crop);
+  pushed the comparison to the feed.
+
+### Next session — likely picks
+
+1. **User visual-confirm** the pm38 detail square on the feed, then promote it in
+   `findings/verified-parity.md` (pending sign-off).
+2. **Tool-button row** — the remaining panel gap. Needs the per-button layout RE:
+   `[BUTTON0..13]` carry no `Pos=`, so positions come from the `GAMESCREEN0`
+   setup code. The buttons go through `FUN_00551f70` (ret `0x551ffb`) but the
+   current build trace only caught world-space sprites on that path — a fresh
+   panel-scoped capture (or static RE of the screen ctor) is the unblock.
+3. **Top-bar money/town/date text** (`TopFontID=2`, `MoneyUpdateMS`) + the coin
+   button (30×47 @ (1028,0), ret 0x4af5e2) — needs the font path + live
+   game-state values.
+4. Deferred detail-square polish: the 15px parchment lip + 13px shadow (with the
+   selected-detail parchment feature, once additive-blit alpha is solved with
+   the cursor — quirk #22).
+
+Run: `runs/detailsq/port/`. Feed: 1 detail-square comparison.
+
+---
+
 ## 2026-06-03 (pm37) — minimap CARVED FRAME ported: the wooden border (anims 59–62) now wraps the minimap
 
 Took pm36's "next pick" #3 — the carved wooden minimap border — and landed it.
