@@ -7,6 +7,61 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-03 (pm32) — minimap PORTED (build pipeline, byte-exact) → reveals pm30/pm31 source was the LOADING PLACEHOLDER, not the real minimap
+
+Took pm31's next-pick #1 ("port the minimap, now fully de-risked"). Ported the
+documented build+draw, then **byte-level-verified against retail** — which
+proved the documented pipeline only paints the loading placeholder. A clean,
+well-evidenced RE correction; the port is the correct foundation.
+
+### What landed
+
+- **`src/minimap.c` / `.h`** — faithful port of the build `FUN_0059ceb0`
+  (load `iso/towns/<town>.aim` → `sgl_StretchBitmapRect` 272×155 → 257×226 into
+  a lockable 32-bit surface → recolor every byte through the live-dumped LUT)
+  and the draw `FUN_0059c590` (composite to panel (1021,42)/257×226 + gray
+  viewport box (1139,90)–(1199,180)). Wired into `--render-town`
+  (`render_town_dev` draws it; `minimap_build_once` builds it **before** the
+  Begin3D bracket — vidmem-offscreen blits land all-zero inside it). New SGL
+  typedefs (`sgl_CreateMemoryTexture`/`FreeMemoryTexture`/`GetTextureInfo`/
+  `LockTexture`/`UnlockTexture`/`ChangeTextureFlags`) in `sgl.h`.
+- **Live LUT capture** — the 256-entry recolor LUT (`minimap_widget+0xc4`) is
+  runtime-built (not in the EXE image); dumped via the new `--minimap-trace`
+  probe `mmlut` (`runs/minimap/lut-dump/minimap_lut.bin`) and baked into
+  `MINIMAP_LUT`. It's a **contrast-compression tone curve** (+ alpha 255→172),
+  not a teal→green recolor.
+- **New harness probes** (`tools/frida/openmare-agent.js` + `frida_capture.py`,
+  all under `--minimap-trace`): `mmlut` (LUT + widget fields), `mmlock` (build
+  working-surface pitch/bpp), `mmwork` (full pre-LUT work surface blob),
+  `mmdraw` (live draw-time fields), `mmdispsurf` (NativeFunction-locks the live
+  composite source `this+0x94` and dumps its pixels).
+
+### The finding (corrects pm30/pm31) — see `findings/ingame-minimap.md` §CORRECTION
+
+The build fires **once** (f337) from the `.aim` and produces a **blurry teal**
+surface. Our port reproduces it **byte-for-byte** (post-LUT mean-abs-diff
+**0.0** vs retail's `mmwork` dump). But retail's **steady-state** displayed
+surface (`this+0x94` @ f380, `mmdispsurf`) is a **sharp green opaque** render
+that matches the on-screen minimap (diff **8.9**) and differs from the
+placeholder by **~39**; the overlay slot `+0xc0` is 0. So `this+0x94` is
+**reassigned** to a green surface after the build — the real minimap is a
+**live downscaled terrain render** (pm29's model, wrongly discarded by pm30).
+Same landmass shape confirms it's the same world rendered properly (with roads/
+walls/buildings). 3-way visual ("placeholder | retail | real surface") on the
+feed.
+
+### Next
+
+1. **Find the live terrain→minimap renderer** + where `this+0x94` is swapped.
+   Lead: nothing draws into the *build's* `g_disp` after f337 (trace-verified),
+   so a second surface is created+rendered elsewhere and assigned in. The
+   `--minimap-trace` probes are in place to chase it.
+2. Once the real source renders, the port's composite/box/geometry (all
+   correct + 1:1) drop straight in; then markers (live sim object list) + the
+   carved frame border (anims 59–62).
+
+Runs: `runs/minimap/{lut-dump,work-dump,dispsurf,draw-probe,late-build,port-final}/`.
+
 ## 2026-06-03 (pm31) — minimap source hop CLOSED: `grid[+0xc32c]` = loaded asset `iso\towns\<idx>.aim` (272×155 RGB888), not a rasterizer
 
 Picked up pm30's one remaining open ("what fills the 272×155 minimap-source

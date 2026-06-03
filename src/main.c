@@ -49,6 +49,7 @@
 #include "anchor_trace.h"
 #include "worldload.h"
 #include "worldrender.h"
+#include "minimap.h"
 
 /* Class name is generated at runtime in register_window_class() to
  * mirror MFC's AfxRegisterWndClass output ("Afx:<hInst>:<style>:<cursor>
@@ -704,7 +705,7 @@ static int sgl_load_archives(void)
  * SGL bring-up never succeeded. */
 static void sgl_shutdown(void)
 {
-    if (g_render_town) worldrender_shutdown();   /* free the tile table */
+    if (g_render_town) { worldrender_shutdown(); minimap_shutdown(); }
     if (g_world_loaded) {     /* --load-town: release the held town world */
         world_free(&g_world);
         g_world_loaded = 0;
@@ -1047,8 +1048,27 @@ static void render_town_dev(void)
         inited = 1;
         worldrender_init(g_sgl_archive, log_line);
     }
-    if (g_world_loaded)
+    if (g_world_loaded) {
         worldrender_draw(&g_world, g_rw, g_rh);
+        /* Dynamic panel widgets — drawn AFTER the static chrome so they
+         * composite into the gray bands it leaves.  First widget: the minimap
+         * (src/minimap.c).  NOTE: minimap_build() is NOT called here — it must
+         * run OUTSIDE the Begin3D bracket (it renders to a vidmem offscreen
+         * surface, which lands all-zero while Begin3D holds the 3D target).
+         * main_loop_body builds it once before Begin3D; here we only draw. */
+        minimap_draw(g_rw, g_rh);
+    }
+}
+
+/* Build the minimap once, BEFORE the per-frame Begin3D bracket (see
+ * minimap_build / render_town_dev).  No-op until the world is loaded + built. */
+static void minimap_build_once(void)
+{
+    static int done;
+    if (done || !g_render_town || !g_world_loaded) return;
+    done = 1;
+    unsigned town = (g_load_town >= 0) ? (unsigned)g_load_town : 0u;
+    minimap_build(g_sgl_archive, town, g_world.width, g_world.height, log_line);
 }
 
 static void main_loop_body(void)
@@ -1119,6 +1139,12 @@ static void main_loop_body(void)
          * as "skip" on most blend paths.  See docs/findings/sgl-renderer.md
          * §"ClearBuffer mode bits". */
         ((sgl_ClearBuffer_fn)  sgl_ClearBuffer)  (3, 0xFF808080, 1.0f);
+
+        /* Build the minimap surface once, BEFORE Begin3D — its work→displayed
+         * blit renders to a vidmem offscreen surface, which only succeeds
+         * outside the 3D bracket (see minimap_build). */
+        minimap_build_once();
+
         ((sgl_Begin3D_fn)      sgl_Begin3D)      ();
 
         /* Retail UI draw funcs (e.g. FUN_0040cda0 lines 60 + 115) save

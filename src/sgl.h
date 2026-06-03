@@ -177,5 +177,26 @@ typedef void (*sgl_DrawText_fn)           (int x, int y, const char *str);
  * alpha / etc. — values TBD by experiment.  Used by retail's UI
  * drawing helpers (FUN_0040cda0 etc.) wrapping their per-rect ops. */
 typedef uint32_t (*sgl_SetBlendMode_fn)   (uint32_t mode);
+/* sgl_CreateMemoryTexture(w, h, flags) — allocate an offscreen memory
+ * surface.  flags 0 = the default (32-bit) render surface; 0x5000010 =
+ * the 8-bit paletted working surface used by the minimap recolor (the
+ * stretch into it does the engine's 32→8 quantization).  Returns a
+ * surface handle (pass to SetRenderSource/SetRenderDest as an int). */
+typedef void *(*sgl_CreateMemoryTexture_fn)(int w, int h, uint32_t flags);
+typedef void  (*sgl_FreeMemoryTexture_fn) (void *surf);
+/* sgl_GetTextureInfo(tex, out) — fills out[0]=width, out[1]=height
+ * (further dwords TBD).  Used by the minimap build to read the source
+ * .aim dims for the stretch. */
+typedef void  (*sgl_GetTextureInfo_fn)    (void *tex, int *out);
+/* sgl_LockTexture(tex, out, mode) — lock a memory surface for CPU pixel
+ * access.  Writes out[0]=pixel base pointer and out[4]=row pitch (bytes);
+ * out[1..3] are surface metadata (unused here).  mode 3 = read/write
+ * (the value the minimap recolor passes).  Pair with UnlockTexture. */
+typedef int   (*sgl_LockTexture_fn)       (void *tex, void *out, int mode);
+typedef void  (*sgl_UnlockTexture_fn)     (void *tex);
+/* sgl_ChangeTextureFlags(tex, flags) — set a texture's format/blend
+ * flags; returns the prior flags (save/restore protocol).  The minimap
+ * build wraps the stretch in ChangeTextureFlags(src, 0) … (restore). */
+typedef int   (*sgl_ChangeTextureFlags_fn)(void *tex, uint32_t flags);
 
 #endif /* OPENMARE_SGL_H */

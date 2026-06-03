@@ -1,5 +1,53 @@
 # In-game minimap — the panel's top widget (M2 dynamic widgets)
 
+> ## ⚠️ CORRECTION (pm32, 2026-06-03): the pm30/pm31 pipeline is the LOADING PLACEHOLDER, not the real minimap
+>
+> Porting the documented build pipeline + byte-level verification against retail
+> proved that **`FUN_0059ceb0` (the build) + `iso\towns\<idx>.aim` only paints the
+> loading placeholder**, NOT the minimap you see in-game. Evidence (all live,
+> `runs/minimap/{lut-dump,work-dump,dispsurf,draw-probe,late-build}/`):
+>
+> 1. **The build fires exactly once** — at town-load (frame ~337), from the
+>    `.aim`. It never re-runs (probe `mmlock`/"BUILD lock fired" logged a single
+>    f337 hit across the whole in-game lifetime).
+> 2. **The port reproduces that build byte-for-byte.** `src/minimap.c` loads
+>    `0.aim`, stretches 272×155→257×226 into a 32-bit lockable surface (NOT 8-bit
+>    — pitch 1028 = w·4, confirmed both sides), and LUT-recolors it. Our post-LUT
+>    surface == retail's post-LUT build output, **mean-abs-diff 0.0** (`mmwork`
+>    dump vs our `mm_work.raw`).
+> 3. **But that output is a blurry teal/tan image.** The dumped LUT
+>    (`minimap_lut.bin`, widget+0xc4) is a **contrast-compression tone curve**
+>    (lifts darks→~90, pulls brights→~168, +sets alpha 255→172), not a
+>    teal→green recolor.
+> 4. **Retail's steady-state displayed surface is a different, sharp, GREEN,
+>    opaque surface.** Dumping the live composite source (`this+0x94`) at frame
+>    380 via a NativeFunction `LockTexture` (`mmdispsurf`) gives a green render
+>    that matches retail's on-screen minimap (mean-abs-diff **8.9**) and differs
+>    from the placeholder by **~39**. The draw's overlay slot `this+0x94`+`+0xc0`:
+>    overlay is **0**, so the green IS in `this+0x94` — i.e. the display-surface
+>    slot was **reassigned** to a green surface sometime after the build.
+> 5. **Same landmass shape.** The placeholder and the green render share the
+>    coastline/landmass outline → the real minimap is a **live downscaled render
+>    of the actual world terrain** (roads, town walls, buildings drawn in) — i.e.
+>    **pm29's original model was right**; pm30 wrongly discarded it after finding
+>    the placeholder build.
+>
+> **What the port has (correct, keep):** `src/minimap.c` — the build (load +
+> stretch + LUT), the composite to panel (1021,42 / 257×226), and the viewport
+> box (corners (1139,90)–(1199,180), confirmed by the `mmdraw` probe). Geometry
+> + placement are 1:1; it renders the engine's genuine frame-337 placeholder.
+>
+> **Open (next RE thread):** find the **live terrain→minimap renderer** that
+> fills the green `this+0x94` surface and the point where `this+0x94` is
+> reassigned. Lead: nothing draws into the *build's* `g_disp` handle after f337
+> (trace-verified), so a **second surface** is created+rendered elsewhere and
+> swapped in. Probes are in place: `--minimap-trace` now also captures
+> `mmlut`/`mmlock`/`mmwork`/`mmdraw`/`mmdispsurf`. 3-way visual on the feed
+> ("Minimap port: placeholder vs real").
+>
+> Everything below pm32 describes the **placeholder** build pipeline (accurate
+> for what it is). Read it as "the loading placeholder", not "the minimap".
+
 The first of the three **dynamic** panel bands deferred by the static-chrome
 milestone (see [`ingame-ui-frame.md`](ingame-ui-frame.md) "What is NOT in the
 static frame"). The **display pipeline is now fully RE'd from a live trace**
