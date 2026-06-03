@@ -2,117 +2,179 @@
 
 The first of the three **dynamic** panel bands deferred by the static-chrome
 milestone (see [`ingame-ui-frame.md`](ingame-ui-frame.md) "What is NOT in the
-static frame"). This doc is the RE survey behind the eventual minimap port; the
-**projection is confirmed**, the **exact scale/crop/centering and color source
-are still open** (best nailed from the engine's builder function — see "Next").
+static frame"). The **display pipeline is now fully RE'd from a live trace**
+(`tools/frida_capture.py --minimap-trace`, pm30): the two engine functions, the
+surface sizes, the panel position, the marker projection, and the viewport box
+are all pinned and **visually confirmed** against retail
+(`runs/minimap/mm_decoded_annot.png`, pushed to the feed). The one remaining
+open is the **origin of the 272×155 source bitmap** (`grid[+0xc32c]`) — see
+"The one open hop".
 
 Ground truth: retail `anchor_INGAME` @ 1280×1024
-(`runs/geom-dump/frames/anchor_INGAME.bmp`); offline prototype +
-comparisons in `runs/minimap/`.
+(`runs/minimap/blit-trace/frames/anchor_INGAME.bmp`); live trace in
+`runs/minimap/blit-trace/minimap_blit.jsonl` + `runs/minimap/build-trace/`.
 
-## The three dynamic panel bands (top → bottom)
+> **Supersedes the pm29 survey model.** pm29 called the minimap "an iso-flattened,
+> downscaled **live** `.town` terrain render" (a per-tile iso walk). That is the
+> right description of *what the picture looks like* but the **wrong mechanism**:
+> the display path does **no** per-tile walk. It **stretches + LUT-recolors a
+> pre-rendered 272×155 source surface** (`grid[+0xc32c]`) — a single blit, once,
+> at town-load. The iso-style imagery lives inside that 272×155 source; whether
+> *it* is a live iso render or a loaded asset is the one open hop below. The
+> marker overlay (towns/ships) is the only per-frame dynamic part, and it
+> projects with a **rectilinear** grid formula, not an iso one.
 
-Cropping the panel (x≥996) below the 42px top bar shows three sub-views the
-static `GAMESCREEN0` anims do **not** cover (`runs/minimap/panel_upper.png`):
+## How it was found
 
-1. **Minimap** — a carved-framed map at the top of the panel (this doc).
-2. **Tool-button row** — a single row of ~9 icon buttons (coin/number, anchor,
-   ships, convoy, build, options, …) on a carved bar, just under the minimap.
-3. **Carved detail square** — the large concentric-beveled empty wood square
-   below the button row (the town-detail / context sub-view; empty when nothing
-   is selected).
+`--minimap-trace` hooks the five EXE-side SGL thunks that compose the panel —
+`DrawBitmapRect` (`FUN_004bb330`), `StretchBitmapRect` (`FUN_004bba80`),
+`FillSolidRect` (`FUN_004bb430`), `SetRenderSource` (`FUN_004bb9c0`),
+`SetRenderDest` (`FUN_004bb9b0`) — and, while in-game (or from a `--minimap-
+trace-from-frame N` window that catches the town-load build), logs every
+blit/fill whose dst lands in the right panel (`dst_x ≥ 980`) **or** that is
+issued while the active render dest is an offscreen RT. Each event carries its
+issuing **return address** (the EXE draw routine), the bound source surface +
+its dims, and the active dest. That return address is what pinned the two
+minimap functions directly; no static xref hunting.
 
-## The minimap is an ISO-FLATTENED, downscaled terrain render — CONFIRMED
+## The minimap surfaces (token values are run-specific heap ptrs; **sizes** are stable)
 
-The panel minimap is **the same `.town` layer-0 terrain grid the main view
-renders, in the same isometric projection, scaled down** — *not* a north-up
-top-down grid. Confirmed by an offline shape-match:
+| surface | size | role |
+|---------|------|------|
+| `grid[+0xc32c]` | **272×155** 32-bit | **source** — the iso-style overview. Never a blit dest / `SetRenderDest` target ⇒ filled by a **non-blit** path (open hop). |
+| temp (`this[0x25]` working) | **257×226** | stretch+recolor target; alloc'd `FUN_004bb2a0(grid_w*2+1, grid_h, flag)`; LUT-remapped in place |
+| displayed (`this[0x25]`) | **257×226** 32-bit | the surface composited to the panel each frame |
 
-- Rendered town 0's grid with `tools/analyze/town_preview.py` (which walks the
-  grid with `FUN_00590f30`'s exact iso formula: `x = col*34 + (row&1)*17`,
-  `y = row*11`), scaled it to the minimap band, and stacked it under the retail
-  minimap crop (`runs/minimap/minimap_proj_cmp.png`, `mm_compare.png`).
-- **The structure corresponds**: the coastline along the top, the water inlet
-  immediately right of the town, the gray town cluster upper-centre, and the
-  zig-zag road network all land in the same relative positions. A north-up
-  top-down projection would not produce this layout.
-- Consistency check: the minimap's **viewport box is an axis-aligned rectangle**
-  (`runs/minimap/minimap_band.png`), which is what the iso/screen-space visible
-  region projects to — another point for iso-flattened over north-up.
+`257×226 = (grid_w*2+1) × grid_h` with **grid_w=128, grid_h=226** (live
+`scrollmap_geom`: `DAT_006e51ac+0xc314 / +0xc318`). So the minimap's native
+size is **derived from the world grid**, not a fixed constant.
 
-So the minimap render is: `iso_project(grid cell)` → scale/crop into the band →
-recolor to the minimap palette → overlay the viewport rectangle.
+## Build — `FUN_0059ceb0` (once, at town-load / grid change)
 
-## Carved frame — karte-border anims 59–62
+`__thiscall`, `this` = the minimap widget object. Pseudocode (Ghidra
+`docs/decompiled/by-address/59ceb0.c`):
 
-`[GAMESCREEN0]` names four border anims (`screenGame.ini`):
-`LinkerRandKarte=59 RechterRandKarte=60 ObererRandKarte=61 UntererRandKarte=62`.
-Their `[ANIMn]` defs:
+```c
+this[0x29] = grid_w*2 + 1;                 // = 257   (DAT_006e51ac+0xc314)
+this[0x2a] = grid_h;                        // = 226   (DAT_006e51ac+0xc318)
+this[0x25] = sgl_alloc(257, 226, 0);        // render surface
+if (grid[+0xc32c] != 0) {                   // the 272×155 source bitmap
+    temp = sgl_alloc(257, 226, 0x5000010);  // 8-bit working surface
+    SetRenderDest(temp);
+    StretchBitmapRect(src=grid[+0xc32c] 272×155 → temp 257×226);   // 0x59cfc0
+    lock(temp);
+    for (p in temp pixels) *p = this->lut[*p];   // LUT recolor; lut = this+0xc4 (256 B)
+    unlock(temp);
+    SetRenderSource(temp);
+    SetRenderDest(this[0x25]);
+    DrawBitmapRect(temp → this[0x25], 1:1);       // 0x59d041
+    free(temp);
+}
+// if (this[0x25] dims) > (display dims this[0xb], this[0xc]) → extra downscale
+```
 
-| key | anim | role | Size (w×h) | TexList/frame |
-|-----|------|------|-----------|---------------|
-| LinkerRandKarte  | 59 | left edge   | 9×204  | tex 20 frame 0 |
-| RechterRandKarte | 60 | right edge  | 10×204 | tex 20 frame 1 |
-| ObererRandKarte  | 61 | top edge    | 260×11 | tex 21 frame 0 |
-| UntererRandKarte | 62 | bottom edge | 260×12 | tex 21 frame 1 |
+So: **272×155 source → stretch to 257×226 → recolor through a 256-entry LUT
+(`this+0xc4`) → that's the displayed surface.** The LUT byte-remap (`*p =
+lut[*p]`) is why the palette in the panel differs from the raw source — the
+sampled minimap colors (water/coast/land/road/town) are the *LUT outputs*, not
+the source texels.
 
-The **260** width matches the measured map-content width in the retail frame
-(~262 px, x≈1011..1273). The **204** height does **not** match the measured
-map-content height (~136 px, y≈51..187) — so either the map content is
-letterboxed inside a taller frame, or these anims are a baseline the 1280 layout
-overrides. Unresolved; pin it alongside the scale (below).
+## Draw — `FUN_0059c590` (every frame)
 
-## Colors (sampled from retail, `runs/minimap/`)
+`__thiscall`, `this` = minimap widget. Order:
 
-The minimap is **blended/averaged**, not flat per-tile-type fills (gradients
-within land and water), consistent with a downscale of a per-tile-colored
-buffer. Dominant samples from the minimap interior:
+1. **Composite** the displayed surface to the panel:
+   `DrawBitmapRect(0,0, this[0x98], this[0x9c], this[0xa4], this[0xa8])` →
+   **dst (1021,42), size 257×226** (1:1, no scale).  *(0x59c68f)*
+   - optional 2nd composite from `this[0xc0]` if non-zero (overlay surface).
+2. **Viewport box** — `SetConstantColor(0xff646464)` (gray RGB 100,100,100),
+   then 4× `FUN_004bd680` (a draw-line helper) between corners
+   `(this[0xac],this[0xb0])` and `(this[0xb4],this[0xb8])`.
+   Live: **61×91 box at (1139,90)** → corners (1139,90)–(1200,181). *(0x4bd6xx)*
+3. **Markers** — walk the object list at `DAT_006e2d50` (`node = *(node+0x30)`).
+   For each node, project its world position to the minimap and draw a **3×3
+   dot** (`FillSolidRect`, per-node color `*(node+0x34)`):  *(0x59c818)*
+   ```c
+   mx = this[0x98] + 1 + (this[0xa4] * 2*worldX) / (grid_w*2 + 1);  // ≈ 1022 + 2·col
+   my = this[0x9c] + 1 + (this[0xa8] * worldY) / (grid_h - 1);      // ≈   43 + row
+   ```
+   i.e. **rectilinear: ~2 px per grid column, ~1 px per grid row.** (If
+   `*(node+0x3a)!=0`, a 2nd gray dot, gray level `*(this+0x1c8)`.)
 
-| feature | sampled RGB | hex |
-|---------|-------------|-----|
-| water (shallow) | (43,126,190) … (31,125,188) | #2b7ebe |
-| water (deep/coast) | (0,72,65) | #004841 |
-| land (dark) | (28,93,25) | #1c5d19 |
-| land (mid) | (61,89,31) | #3d591f |
-| town shadow | (57,52,45) | #39342d |
-| road | tan ~(168,158,128) | #a89e80 |
+The 3 live markers (1160,89),(1062,89),(1068,85) overlay retail's own town dots
+1:1 in `mm_decoded_annot.png`; the red viewport box lands over the camera's
+visible region; the green composite rect and blue carved borders align with the
+wood frame — **all confirmed visually**.
 
-The offline prototype (`runs/minimap/mm_proto.png`) recolors `town_preview`'s
-category output to this palette and reproduces the retail *look* — but the
-exact per-tile color source (averaged sprite texel vs a baked category table) is
-unconfirmed.
+## Minimap widget object layout (offsets off `this`, from FUN_0059c590/ceb0)
 
-## What's NOT yet nailed (the geometry gap)
+| off | field |
+|-----|-------|
+| `+0x14 / +0x18` | panel origin x / y (1021 / 42) used for the clip rect |
+| `+0x2c / +0x30` | panel extent w / h (→ clip 257 / 226) |
+| `+0x94` | bound **source** handle for the composite (the displayed surface) |
+| `+0x98 / +0x9c` | composite **dst** x / y = **1021 / 42** |
+| `+0xa4 / +0xa8` | composite **size** w / h = **257 / 226** |
+| `+0xac / +0xb0` | viewport-box corner-1 x / y (1139 / 90) |
+| `+0xb4 / +0xb8` | viewport-box corner-2 x / y (1200 / 181) |
+| `+0xc0` | optional 2nd overlay source (0 here) |
+| `+0xc4 … +0x1c4` | **256-byte recolor LUT** (palette index → display index) |
+| `+0x1c8` | marker secondary-dot gray byte |
+| `+0x25` | displayed render surface handle |
+| `+0x29 / +0x2a` | native render dims (257 / 226) |
+| `+0x0b / +0x0c` | display dims (for the optional extra downscale) |
 
-Stacking the prototype under retail (`mm_compare.png`) shows the projection is
-right but the **scale / crop / centering differ**: retail shows more water to
-the north and a shorter vertical extent than a fit-to-box render of the whole
-grid. Working hypothesis: the engine renders at a **fixed pixels-per-tile,
-centred on the town centre** (`.town` trailer centre row 67 / col 74, see
-[`save-load.md`](save-load.md) "LIVE GROUND TRUTH"), then **crops** to the band
-— not a fit-the-whole-grid scale. This is the main thing the builder function
-will settle.
+World grid object = `DAT_006e51ac`: `+0xc314` grid_w (128), `+0xc318` grid_h
+(226), `+0xc32c` the 272×155 source bitmap, `+0xc32c` set during world/town
+load.
 
-## Next — find the builder function (then port)
+## Carved frame — anims 59–62 (RESOLVED: interior is 204 tall)
 
-The authoritative answer to scale/crop/centering **and** the color source is the
-EXE function that fills the minimap. Static hunting is broad (≈56 functions
-reference both grid dims `+0xc314/+0xc318`); do it **live** instead: in-game,
-find the function that writes the small minimap texture (hook texture
-lock/`UpdateSurface` on a ~260×136 surface, or watch writes keyed off the world
-grid `DAT_006e51ac+0xc308`). That nails:
+The carved border anims (`FUN_004ad829` chrome blitter, `[GAMESCREEN0]`
+`*RandKarte=59..62`) land at: top **260×11 @ (1020,42)**, left **9×204 @
+(1020,53)**, right **10×204 @ (1270,53)**, bottom **260×12 @ (1020,257)**. So
+the frame interior is **~204 px tall** (y 53→257) — this resolves pm29's "204
+height doesn't match the ~136 content" puzzle (the earlier 136 measurement was
+wrong; the 257×226 minimap surface fills the 204-tall framed area, top-clipped
+by the border).
 
-1. pixels-per-tile + the centre/crop rule (the geometry gap above),
-2. the per-tile → color mapping (table vs averaged texel),
-3. update cadence (built once per town-load, or per frame),
-4. the viewport-box derivation.
+## The one open hop — what fills `grid[+0xc32c]` (the 272×155 source)
 
-Then port: an offline-validated recipe first (extend `town_preview` /
-`runs/minimap/`), then the live `src/` renderer into the panel band, then a
-port|retail|diff atlas to the feed for human sign-off.
+`grid[+0xc32c]` (272×155, 32-bit) is **never a blit dest and never a
+`SetRenderDest` target** in the whole capture — so it is *not* produced by the
+five SGL blit/fill primitives. It is either:
 
-> 📍 Survey only — no `src/` yet. Projection reuses `tools/analyze/town_preview.py`
-> (iso walk of `FUN_00590f30`). Frame anims 59–62 in
-> `runs/ui-frame/scripts/screenGame.ini`. Artifacts: `runs/minimap/`.
-> Related: [`ingame-ui-frame.md`](ingame-ui-frame.md) (static chrome, the other
-> panel bands), [`save-load.md`](save-load.md) (grid + centre ground truth).
+- a **loaded asset** (an authored sea-map overview — the fixed Hanseatic world
+  map; `[SEAMAP0] BGTexFile=images/hauptscreene.bmp` is the named candidate, but
+  the extracted `images\HauptscreenE.bmp` is **246×210 8-bit**, *not* 272×155, so
+  the bound bitmap is a different/derived surface), or
+- rasterized by a **non-blit path** (direct surface lock + per-tile pixel write,
+  or a 3D/mesh render) — which *would* be the live iso walk pm29 imagined, just
+  one level below the display functions.
+
+Curiosity worth chasing: run-1's **main view** also stretches *from* a 272×155
+surface (16× up, `FUN_00586550` family) — so 272×155 may be a **shared low-res
+world overview** both the main view and the minimap derive from. Next session:
+hook the SGL surface **lock**/create (`FUN_004bb2a0` / the lock used at
+`FUN_0059ceb0`) or watch writes to the surface bound at `grid[+0xc32c]`, in the
+town-load window, to pin its producer + confirm whether it's asset or render.
+That nails the per-tile color source and closes the geometry story.
+
+## Next — port
+
+The display path is now portable offline-first:
+1. Extract/derive the 272×155 source for town 0 (or grab it live via a one-shot
+   surface dump at `grid[+0xc32c]`), apply the `this+0xc4` LUT, stretch to
+   257×226 → render into the panel at (1021,42).
+2. Draw the viewport box (gray `0x646464`) from the live scroll rect, and the
+   town/ship markers from the object list.
+3. port|retail|diff atlas to the feed for sign-off.
+
+> 📍 Live decode pm30. Functions: build `FUN_0059ceb0`, draw `FUN_0059c590`,
+> box helper `FUN_004bd680`, chrome blitter `FUN_004ad829`. Harness:
+> `tools/frida_capture.py --minimap-trace [--minimap-trace-from-frame N]`
+> (agent `installMinimapBlitTrace`). Artifacts: `runs/minimap/blit-trace/`,
+> `runs/minimap/build-trace/`, `runs/minimap/mm_decoded_annot.png`,
+> `tools/analyze/minimap_annotate.py`. Related:
+> [`ingame-ui-frame.md`](ingame-ui-frame.md) (static chrome),
+> [`save-load.md`](save-load.md) (grid dims/centre ground truth).

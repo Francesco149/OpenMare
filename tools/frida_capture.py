@@ -428,6 +428,17 @@ class CaptureConfig:
     ddraw_trace:      bool = False
     ddraw_trace_until_frame: int = 30
     sgl_init_trace:   bool = False
+    # M2 minimap hunt: hook the panel-composing SGL thunks (DrawBitmapRect /
+    # StretchBitmapRect / FillSolidRect / SetRenderSource / SetRenderDest) and
+    # log every blit/fill landing in the right panel (or into an offscreen RT)
+    # while in-game → minimap_blit.jsonl. Each event's `ret` is the EXE
+    # function issuing the blit (the widget draw routine).
+    minimap_trace:    bool = False
+    # Trace-window override for --minimap-trace: start logging at this engine
+    # frame regardless of game_mode (catches the town-load minimap-base build,
+    # which runs a few frames before the mode flips to in-game). 0 = off
+    # (in-game gate only).
+    minimap_from_frame: int = 0
     force_resolution: tuple[int, int] | None = None
     # Fixed CRT-rand seed: pin the engine's srand(timeGetTime()) to this value
     # so the in-game scene (harbor ships / fog / water) replays identically
@@ -478,6 +489,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
     arctrace_jsonl = run_dir / "arc_trace.jsonl"
     watch_jsonl  = run_dir / "watch.jsonl"
     anchor_jsonl = run_dir / "anchors.jsonl"
+    minimap_jsonl = run_dir / "minimap_blit.jsonl"
     agent_log    = run_dir / "agent.log"
 
     f_audio = audio_jsonl.open("w", buffering=1)
@@ -490,6 +502,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
     f_arc   = arctrace_jsonl.open("w", buffering=1)
     f_watch = watch_jsonl.open("w", buffering=1)
     f_anchor = anchor_jsonl.open("w", buffering=1)
+    f_minimap = minimap_jsonl.open("w", buffering=1)
     f_log   = agent_log  .open("w", buffering=1)
 
     captured: list[int] = []
@@ -883,6 +896,21 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             f_log.write(f"[anchor] {name} @ f={frame}\n")
             return
 
+        if kind == "blit":
+            # M2 minimap hunt (--minimap-trace): one line per panel/offscreen
+            # blit or fill while in-game. `ret` = the EXE function issuing it
+            # (the widget draw routine); `src`/`src_dims` = the bound source
+            # surface; `dest` = active render target (-1/-3/-4 screen, >0 RT).
+            f_minimap.write(json.dumps(p) + "\n")
+            return
+        if kind == "rdest":
+            # SetRenderDest while the minimap trace is active — reveals any
+            # offscreen-build excursion (dest flips to a positive RT index).
+            f_minimap.write(json.dumps(p) + "\n")
+            f_log.write(f"[minimap] SetRenderDest({p.get('dest')}) "
+                        f"@ f={p.get('frame')} ret={p.get('ret')}\n")
+            return
+
         if kind == "watch":
             # Ground-truth state probe (--watch): the agent emits only when a
             # watched global changes. One JSONL line per change-frame, plus a
@@ -959,6 +987,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
         f_log.close(); f_audio.close(); f_trace.close()
         f_input.close(); f_sgl.close(); f_d3d9.close(); f_ddraw.close()
         f_ct.close(); f_arc.close(); f_watch.close(); f_anchor.close()
+        f_minimap.close()
         raise SystemExit(msg) from e
 
     win_exe = wslpath_w(cfg.exe)
@@ -1078,6 +1107,8 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             "ddraw_trace":       bool(cfg.ddraw_trace),
             "ddraw_trace_until_frame": int(cfg.ddraw_trace_until_frame),
             "sgl_init_trace":    bool(cfg.sgl_init_trace),
+            "minimap_trace":     bool(cfg.minimap_trace),
+            "minimap_from_frame": int(cfg.minimap_from_frame),
             "release_cursor_clip": bool(cfg.release_cursor_clip),
             # Module name the agent's RVA table is keyed against. Derived
             # from the spawned exe's basename — matches Frida's
@@ -1164,7 +1195,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
 
     f_audio.close(); f_trace.close(); f_input.close()
     f_sgl.close();   f_d3d9.close(); f_ddraw.close(); f_ct.close(); f_arc.close()
-    f_watch.close(); f_anchor.close(); f_log.close()
+    f_watch.close(); f_anchor.close(); f_minimap.close(); f_log.close()
 
     return CaptureResult(
         exit_code=exit_code,
@@ -1450,6 +1481,17 @@ def main(argv: list[str] | None = None) -> int:
                          "Pass everything after this flag verbatim to the "
                          "spawned EXE. Use for drop-in flags like "
                          "'--exe-args --fullscreen --frames 10000'")
+    ap.add_argument("--minimap-trace", action="store_true",
+                    help="M2 minimap hunt: log in-game right-panel blits/fills "
+                         "(DrawBitmapRect/StretchBitmapRect/FillSolidRect with "
+                         "their issuing EXE return address + bound source "
+                         "surface) → minimap_blit.jsonl. Pair with "
+                         "--input-trace traces/new_game.jsonl to reach in-game.")
+    ap.add_argument("--minimap-trace-from-frame", type=int, default=0,
+                    metavar="N",
+                    help="With --minimap-trace, start logging at engine frame N "
+                         "regardless of game_mode (catches the town-load "
+                         "minimap-base build before in-game).")
     ap.add_argument("--sgl-init-trace", action="store_true",
                     help="hook ddraw_Dll.dll!sgl_InitHardware entry+exit "
                          "and fcn.05002eb0 (DirectDrawEnumerate probe). "
@@ -1576,6 +1618,8 @@ def main(argv: list[str] | None = None) -> int:
         ddraw_trace=args.ddraw_trace,
         ddraw_trace_until_frame=args.ddraw_trace_until_frame,
         sgl_init_trace=args.sgl_init_trace,
+        minimap_trace=args.minimap_trace,
+        minimap_from_frame=args.minimap_trace_from_frame,
         force_resolution=fr_tuple,
         rng_seed=args.rng_seed,
         release_cursor_clip=args.release_cursor_clip,

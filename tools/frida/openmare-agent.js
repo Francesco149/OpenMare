@@ -1031,6 +1031,14 @@ function installFrameCounterHook() {
                 watchTick(g_manual_frame_counter);
                 // Deterministic anchors: emit on screen-state transitions.
                 anchorTick(g_manual_frame_counter);
+                // Minimap blit trace: refresh the in-game gate once per frame
+                // (cheap; avoids a per-blit memory read in the thunk hooks).
+                if (g_minimap_trace_enabled) {
+                    try {
+                        g_minimap_in_game =
+                            rva(ADDR.var_game_mode).readU32() === 10;
+                    } catch (_) { /* globals not mapped yet */ }
+                }
                 // Memory-dump oracle: ship any range due at this frame.
                 memDumpTick(g_manual_frame_counter);
                 // One-shot SGL surface-format probe (565 investigation):
@@ -3649,6 +3657,120 @@ function attachToModule() {
         ' @ ' + main.base);
 }
 
+// ─── Minimap / panel blit trace (M2 dynamic widgets) ────────────────────
+// Find the in-game minimap (and the other dynamic panel widgets) by hooking
+// the five EXE-side SGL thunks that compose the right panel:
+//   DrawBitmapRect    (FUN_004bb330) — non-stretch blit (src==dst size)
+//   StretchBitmapRect (FUN_004bba80) — stretch blit (downscale → minimap?)
+//   FillSolidRect     (FUN_004bb430) — solid fill (gray bands / viewport box)
+//   SetRenderSource   (FUN_004bb9c0) — binds the source surface/texture
+//   SetRenderDest     (FUN_004bb9b0) — switches the active render target
+// While in-game (var_game_mode==10), emit a {kind:'blit'} for every blit/fill
+// whose dst lands in the right panel (dst_x >= MINIMAP_PANEL_X) OR that is
+// issued while the active dest is an offscreen surface (dest idx > 0 — a
+// widget being built into its own render target). The blit's returnAddress is
+// the EXE function issuing it — i.e. the minimap / button / detail draw
+// routine we're hunting. Each event carries the currently-bound source +
+// active dest so we can trace the minimap's source surface. SetRenderDest is
+// emitted (kind:'rdest') unconditionally while active — it's infrequent and
+// reveals any offscreen-build excursion. Bounded by MINIMAP_EVENT_CAP.
+let g_minimap_trace_enabled = false;
+let g_minimap_in_game       = false;
+let g_minimap_cur_src       = 0;     // last SetRenderSource arg (raw int32)
+let g_minimap_cur_dest      = -99;   // last SetRenderDest arg (-1/-3/-4=screen, >0=offscreen RT)
+let g_minimap_event_count   = 0;
+let g_minimap_from_frame    = 0x7fffffff;  // trace-window override (--minimap-trace-from-frame)
+const MINIMAP_PANEL_X       = 980;   // right-panel begins at x=996; pad a little
+const MINIMAP_EVENT_CAP     = 40000;
+
+function minimapTraceActive() {
+    // Active in-game (var_game_mode==10) OR once we pass the explicit
+    // from-frame window (catches the town-load minimap-base build, which
+    // runs a few frames BEFORE the mode flips to in-game).
+    return g_minimap_trace_enabled &&
+           (g_minimap_in_game || g_manual_frame_counter >= g_minimap_from_frame) &&
+           g_minimap_event_count < MINIMAP_EVENT_CAP;
+}
+
+// If a source handle looks like a mapped surface/texture pointer, read its
+// dims (w@+0x20, h@+0x22, bpp@+0x24, fmt@+0x25). Identifies the minimap's
+// source surface size directly. Returns "WxH bppN fM" or null.
+function minimapSrcDims(h) {
+    if ((h >>> 0) < 0x10000) return null;
+    try {
+        const p = ptr(h >>> 0);
+        return p.add(0x20).readU16() + 'x' + p.add(0x22).readU16() +
+               ' bpp' + p.add(0x24).readU8() + ' f' + p.add(0x25).readU8();
+    } catch (_) { return null; }
+}
+
+function emitBlit(op, ret, fields) {
+    g_minimap_event_count++;
+    const ev = {kind: 'blit', op: op, frame: g_manual_frame_counter,
+                src: '0x' + (g_minimap_cur_src >>> 0).toString(16),
+                src_dims: minimapSrcDims(g_minimap_cur_src),
+                dest: g_minimap_cur_dest,
+                ret: gva(ret), ret_abs: ret.toString(), t_ms: nowMs()};
+    for (const k in fields) ev[k] = fields[k];
+    send(ev);
+}
+
+function installMinimapBlitTrace() {
+    const destIsOffscreen = function () { return g_minimap_cur_dest > 0; };
+
+    // SetRenderSource(handle) — always track the bound source.
+    Interceptor.attach(rva(0x004bb9c0), {
+        onEnter: function (args) { g_minimap_cur_src = args[0].toInt32(); },
+    });
+    // SetRenderDest(dest_idx) — always track; emit when active.
+    Interceptor.attach(rva(0x004bb9b0), {
+        onEnter: function (args) {
+            g_minimap_cur_dest = args[0].toInt32();
+            if (!minimapTraceActive()) return;
+            g_minimap_event_count++;
+            send({kind: 'rdest', dest: g_minimap_cur_dest,
+                  frame: g_manual_frame_counter,
+                  ret: gva(this.returnAddress), t_ms: nowMs()});
+        },
+    });
+    // DrawBitmapRect(src_x, src_y, dst_x, dst_y, w, h)
+    Interceptor.attach(rva(0x004bb330), {
+        onEnter: function (args) {
+            if (!minimapTraceActive()) return;
+            const dx = args[2].toInt32(), dy = args[3].toInt32();
+            if (dx < MINIMAP_PANEL_X && !destIsOffscreen()) return;
+            emitBlit('draw', this.returnAddress, {
+                sx: args[0].toInt32(), sy: args[1].toInt32(), dx: dx, dy: dy,
+                w: args[4].toInt32(), h: args[5].toInt32()});
+        },
+    });
+    // StretchBitmapRect(src_x, src_y, dst_x, dst_y, src_w, src_h, dst_w, dst_h)
+    Interceptor.attach(rva(0x004bba80), {
+        onEnter: function (args) {
+            if (!minimapTraceActive()) return;
+            const dx = args[2].toInt32(), dy = args[3].toInt32();
+            if (dx < MINIMAP_PANEL_X && !destIsOffscreen()) return;
+            emitBlit('stretch', this.returnAddress, {
+                sx: args[0].toInt32(), sy: args[1].toInt32(), dx: dx, dy: dy,
+                sw: args[4].toInt32(), sh: args[5].toInt32(),
+                dw: args[6].toInt32(), dh: args[7].toInt32()});
+        },
+    });
+    // FillSolidRect(x, y, w, h) — current SetConstantColor; rect only.
+    Interceptor.attach(rva(0x004bb430), {
+        onEnter: function (args) {
+            if (!minimapTraceActive()) return;
+            const dx = args[0].toInt32(), dy = args[1].toInt32();
+            if (dx < MINIMAP_PANEL_X && !destIsOffscreen()) return;
+            emitBlit('fill', this.returnAddress, {
+                dx: dx, dy: dy, w: args[2].toInt32(), h: args[3].toInt32()});
+        },
+    });
+    log('minimap_blit_trace: hooked DrawBitmapRect/StretchBitmapRect/' +
+        'FillSolidRect/SetRenderSource/SetRenderDest (panel x>=' +
+        MINIMAP_PANEL_X + ')');
+}
+
 // ─── RPC surface ────────────────────────────────────────────────────────
 
 rpc.exports = {
@@ -3673,6 +3795,10 @@ rpc.exports = {
         g_ddraw_trace_enabled    = !!cfg.ddraw_trace;
         g_ddraw_trace_until_frame = (cfg.ddraw_trace_until_frame | 0) || 30;
         g_sgl_init_trace_enabled = !!cfg.sgl_init_trace;
+        g_minimap_trace_enabled  = !!cfg.minimap_trace;
+        if (typeof cfg.minimap_from_frame === 'number' && cfg.minimap_from_frame > 0) {
+            g_minimap_from_frame = cfg.minimap_from_frame | 0;
+        }
         // Target module override: drop-in binaries (openmare-debug.exe etc)
         // share the wrapper + system DLLs with retail but have a different
         // .text layout. We still attach as the agent's primary module
@@ -3976,6 +4102,12 @@ rpc.exports = {
             // or actually reaches the DirectDrawEnumerate probe.
             try { installSglInitTrace(); }
             catch (e) { err('installSglInitTrace', e.message); }
+        }
+        if (g_minimap_trace_enabled && g_is_retail_target) {
+            // Hook the panel-composing SGL thunks. RVA-based: retail only.
+            // Gating on var_game_mode==10 happens in the frame-counter tick.
+            try { installMinimapBlitTrace(); }
+            catch (e) { err('installMinimapBlitTrace', e.message); }
         }
 
         log('agent init complete');

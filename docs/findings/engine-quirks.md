@@ -1271,3 +1271,30 @@ bottom-right. `src/worldrender.c build_chrome` reproduces this with
 > 📍 `runs/ui-frame/scripts/screenGame.ini` `[GAMESCREEN0]` + `[ANIM1..4,41..44]`;
 > port `src/worldrender.c` (`build_chrome`); full writeup in
 > `findings/ingame-ui-frame.md`.
+
+## 45. The minimap is a *stretched, LUT-recolored* 272×155 bitmap — its native size is derived from the world grid, and the whole thing is built with one blit
+
+The in-game minimap *looks* like a freshly iso-walked downscale of the live
+terrain. It is not. `FUN_0059ceb0` builds it once at town-load by **stretching a
+single 272×155 source surface** (`grid[+0xc32c]`) up to `(grid_w*2+1) × grid_h`
+— which for town 0's `128 × 226` grid is exactly **257×226** — then walking the
+stretched pixels through a **256-byte recolor LUT baked into the widget object**
+at `this+0xc4` (`*p = lut[*p]`), and copying the result 1:1 to the displayed
+surface. So the minimap's palette (the water/coast/land/road colors we sampled)
+are *LUT outputs*, and its resolution is *computed from the grid dimensions*, not
+a constant. The only per-frame work (`FUN_0059c590`) is compositing that
+prebuilt surface to the panel, outlining the camera viewport in gray
+(`0xff646464`), and stamping a 3×3 dot per town/ship from the `DAT_006e2d50`
+object list — and those dots project **rectilinearly** (`mx ≈ panel_x + 2·col`,
+`my ≈ panel_y + row`), not isometrically.
+
+The charming part: two layers of indirection (grid-derived size, then a
+per-object color LUT) mean you can't read the minimap's appearance off the
+source bitmap *or* off a fixed palette — you need both the grid dims and the
+live `this+0xc4` table. And the source `grid[+0xc32c]` is filled by neither a
+blit nor a `SetRenderDest` — it slips in through a path the five panel-compose
+thunks never see (the open hop).
+
+> 📍 build `FUN_0059ceb0`, draw `FUN_0059c590`, box helper `FUN_004bd680`;
+> grid `DAT_006e51ac+0xc314/+0xc318/+0xc32c`; full writeup in
+> `findings/ingame-minimap.md`. Found via `--minimap-trace` (pm30).
