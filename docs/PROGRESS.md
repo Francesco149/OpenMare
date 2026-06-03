@@ -7,6 +7,64 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-03 (pm29) — minimap RE survey: it's an iso-flattened downscaled terrain render (projection CONFIRMED; geometry/builder pinned to a follow-up)
+
+Started M2's dynamic panel widgets (pm28 next-pick #1) with the **minimap** —
+the most prominent gray band in the port's panel. This session is an RE survey,
+not a port: it establishes *what the minimap is* and de-risks the eventual
+render, stopping at a clean point before the live-trace + C-port phase.
+
+### What landed (`docs/findings/ingame-minimap.md`)
+
+- **Projection CONFIRMED — iso-flattened, downscaled terrain.** The panel
+  minimap is the same `.town` layer-0 grid the main view renders, in the same
+  isometric projection, scaled down — **not** a north-up top-down grid. Proven
+  offline: rendered town 0 with `town_preview.py` (which uses `FUN_00590f30`'s
+  exact iso walk), scaled it into the minimap band, and stacked it under the
+  retail crop — the coastline, the water inlet right of the town, the gray town
+  cluster, and the zig-zag roads all correspond (`runs/minimap/mm_compare.png`,
+  `minimap_proj_cmp.png`). The axis-aligned viewport box is consistent with
+  iso/screen space, not a top-down diamond.
+- **Mapped the three dynamic panel bands**: minimap (top), tool-button row
+  (~9 icons), carved detail square (`runs/minimap/panel_upper.png`).
+- **Carved frame = karte-border anims 59–62** (`LinkerRandKarte`/`RechterRand`/
+  `Oberer`/`Unterer` in `[GAMESCREEN0]`): 9×204 / 10×204 / 260×11 / 260×12. The
+  260 width matches the measured map-content width; the 204 height does not
+  match the ~136 content height (letterbox or baseline override — open).
+- **Sampled the minimap palette** (water #2b7ebe / coast #004841 / land
+  #1c5d19/#3d591f / road tan / town #39342d); the blended gradients say it's a
+  downscale of a per-tile-colored buffer, not flat fills. Offline prototype
+  (`runs/minimap/mm_proto.png`) reproduces the retail *look*.
+
+### Learned / open
+
+- The projection is right but the **scale/crop/centering differ** from a
+  fit-to-box render (retail shows more water to the north, shorter vertical
+  extent). Working hypothesis: **fixed pixels-per-tile, centred on the town
+  centre (row 67/col 74), cropped to the band** — not fit-the-whole-grid. The
+  builder function settles this *and* the exact per-tile color source.
+- Decided **not** to guess the geometry into C. The authoritative path is a
+  live trace of the EXE function that fills the minimap texture (static hunting
+  is ≈56 fns referencing both grid dims — too broad). That's a fresh,
+  clean-session effort.
+
+### Next session — likely picks (M2 dynamic widgets, minimap first)
+
+1. **Find the minimap builder fn live** — in-game, hook the write to the small
+   (~260×136) minimap surface (texture lock / `UpdateSurface`, or writes keyed
+   off world grid `DAT_006e51ac+0xc308`). Nails pixels-per-tile + centre/crop,
+   the per-tile→color map, update cadence, and the viewport-box rule. Then
+   port: offline-validated recipe → `src/` renderer into the panel band →
+   port|retail|diff atlas to the feed for sign-off. (`findings/ingame-minimap.md`.)
+2. **Tool-button row / detail square** — the other two panel bands, once the
+   minimap path proves out the dynamic-widget integration.
+3. Carry-overs: **32-bit 565→888** (early-boot AIM-decode trace,
+   `findings/render-565-quantization.md`); **scroll-row 44↔48 reconcile**;
+   then the **sim-object render layer** (buildings/ships/NPCs).
+
+Tooling this session: reused `tools/analyze/town_preview.py` (iso walk) as the
+offline minimap prototype base; artifacts in `runs/minimap/`.
+
 ## 2026-06-03 (pm28) — in-game UI frame chrome renders; terrain clipped to the map viewport; placement VERIFIED port↔retail
 
 Picked up pm27's next-pick #1 (the in-game UI frame) and landed the **static

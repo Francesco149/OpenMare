@@ -220,9 +220,13 @@ real wins; everything else in the leaf list is a 1-caller helper.
   [`findings/ingame-ui-frame.md`](findings/ingame-ui-frame.md) + quirk #44.
 - **Next (in-game, smaller → larger):**
   1. **Dynamic panel widgets** — the bands the static chrome leaves gray:
-     minimap (live top-down render), tool-button row (`[BUTTON*]`/`AnimButton*`),
-     the carved detail square, and the top-bar money/town/date text
-     (`TopFontID`). The sub-views named in `[GAMESCREEN0]`.
+     minimap, tool-button row (`[BUTTON*]`/`AnimButton*`), the carved detail
+     square, and the top-bar money/town/date text (`TopFontID`). The sub-views
+     named in `[GAMESCREEN0]`. **Minimap surveyed (2026-06-03 pm29):** it's an
+     **iso-flattened downscaled `.town` terrain render** + viewport box in a
+     carved frame (anims 59–62) — projection CONFIRMED offline; next is a live
+     trace of the builder fn to nail scale/crop/centre + color source, then the
+     `src/` port. See [`findings/ingame-minimap.md`](findings/ingame-minimap.md).
   2. **32-bit texture path** — the whole port render is 16-bit 565 vs retail's
      32-bit (global; hits the verified terrain identically). Find the texture
      format-depth flag / surface bpp so chrome **and** terrain snap to bit-exact
