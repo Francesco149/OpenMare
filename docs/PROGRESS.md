@@ -58,11 +58,16 @@ move: one RE unblocks all four at once.
 
 ### Next session — likely picks
 
-1. **SGL-internal source-alpha blit (own-device / Inc 5)** — the high-leverage
-   unblock: lands the **toolbar + cursor + minimap bevel + detail lip/shadow**
-   all at once. Big scope (SGL DLL RE); the user deferred it 2026-06-02 "until
-   more of the SGL DLL is reversed" — **worth re-raising now that 4 widgets wait
-   on it.** Plan stub: `plans/sgl-impl-own-device.md`.
+1. **SGL-internal source-alpha blit (own-device / Inc 5)** — ✅ **USER-SELECTED
+   2026-06-04 as the next session's task.** The high-leverage unblock: lands the
+   **toolbar + cursor + minimap bevel + detail lip/shadow** all at once. Big
+   scope (SGL DLL RE). Boot from `plans/sgl-impl-own-device.md` +
+   `findings/sgl-renderer.md`; the `ddraw_Dll.dll` decompile is the
+   `openmare-sgl` Ghidra project (functions at `0x05xxxxxx`). The concrete goal:
+   implement `dst·(1−α)+src·α` for a 32-bit RGBA source over the secondary
+   surface — the lerp the EXE's `sgl_DrawBitmapRect` can't reach (quirk #22). The
+   live cursor blit probe `tools/analyze/cursor_blit_probe.py` and the
+   `FUN_05014740` worker are the entry points.
 2. **Top-bar money / town-name / date text** (`TopFontID=2`, `MoneyUpdateMS=60`)
    + the coin button (30×47 @ (1028,0), ret 0x4af5e2) and hourglass (35×29 @
    (1248,0)). Needs the font-glyph path; the coin/hourglass may also be alpha.
