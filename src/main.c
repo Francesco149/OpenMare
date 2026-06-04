@@ -38,6 +38,7 @@
 #include <stdint.h>
 
 #include "sgl.h"
+#include "sgl_alpha.h"
 #include "arc.h"
 #include "dev_hooks.h"
 #include "glcfg.h"
@@ -1222,23 +1223,17 @@ static void main_loop_body(void)
              * threaded in from the engine's input tick). Channel rect is
              * 40×40 even though the source texture is 64×64 — the engine
              * samples just the top-left 40-square. */
-            /* NB: this RGBA blit can NOT composite the soft feather 1:1 —
-             * the DLL's sgl_DrawBitmapRect worker (FUN_05014740) offers only
-             * opaque / additive / modulate for a 32-bit RGBA source, never a
-             * true lerp source-alpha, so the light-grey feather (RGB≈233)
-             * additively clamps toward white.  Confirmed by a live blend-byte
-             * + constant-colour + two-pass sweep and a runtime blit probe
-             * (tools/analyze/cursor_blit_probe.py): the secondary IS 32-bpp,
-             * source IS 32-bit RGBA, blend byte 3 is additive.  Retail draws
-             * this cursor through the SGL DLL's internal C2DAnimation path
-             * (it never calls FUN_05014740), which is the lerp path we can't
-             * reach from the EXE yet.  The faithful fix waits on the SGL-DLL
-             * RE (own-device / internal-blit) — see engine-quirks #22 and
-             * plans/sgl-impl-own-device.md §P0.  Index 3 is the closest the
-             * EXE blit can do, so the cursor stays visible meanwhile. */
-            ((sgl_SetRenderSource_fn)sgl_SetRenderSource)((int)g_tex_cursor);
-            ((sgl_DrawBitmapRect_fn) sgl_DrawBitmapRect) (
-                0, 0, g_mouse_x, g_mouse_y, 40, 40);
+            /* True source-alpha composite (pm40): the DLL's exposed blit
+             * (FUN_05014740) can only do opaque / additive / modulate for a
+             * 32-bit RGBA source — never the lerp the soft feather needs (the
+             * light-grey feather RGB≈233 additively clamps toward white; the
+             * baked drop-shadow vanishes).  The lerp kernels are runtime-
+             * generated in the DLL's ASSEG segment, so there's nothing to call;
+             * we CPU-composite dst*(1-a)+src*a straight into the secondary
+             * instead (src/sgl_alpha.c — same primitive that landed the
+             * toolbar).  See engine-quirks #22 (RESOLVED pm40) +
+             * sgl-renderer.md §"runtime-GENERATED". */
+            sgl_blit_alpha(g_tex_cursor, 0, 0, g_mouse_x, g_mouse_y, 40, 40);
         }
 
         if (sgl_Set2dClippingMode) {

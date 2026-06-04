@@ -55,13 +55,20 @@ render). Added to `verified-parity.md`.
   (FINAL RESOLUTION note), `ingame-ui-frame.md` (toolbar ✅), `verified-parity.md`
   (new row), this entry. Capture: `runs/toolbtn/port_toolbar*`.
 
-### Next — the remaining three widgets, now unblocked by the same primitive
+### Title cursor — ✅ also landed + user-confirmed this session
 
-1. **Title cursor** (clean, no parity conflict; the original motivating case with
-   an exact oracle) — swap its blown-out additive blit for `sgl_blit_alpha`.
-2. **Detail-square parchment lip (y338) + `SchattenPergamentrolle` shadow (y353)**
-   — composite over the confirmed body (additive to a confirmed element; safe).
-3. **Minimap inner bevel** — ⚠️ the carved frame border is user-confirmed 1:1
+Swapped the cursor's blown-out additive `sgl_DrawBitmapRect` for `sgl_blit_alpha`
+(main.c). User confirmed "the cursor looks correct **finally**" — closes the
+long-standing blown-white cursor diff (`verified-parity.md`). Two widgets down.
+
+### Next — the remaining two widgets
+
+1. **Detail-square parchment lip (y338) + `SchattenPergamentrolle` shadow (y353)**
+   — composite over the confirmed body. ⚠️ pm38 found it's a *multi-layer* alpha
+   composite (parchment top + `Pergamentrolle_overlay.tga` + shadow), not a single
+   blit, so the layer order/assets need RE before wiring `sgl_blit_alpha`.
+   **User-selected as the next task (2026-06-04).**
+2. **Minimap inner bevel** — ⚠️ the carved frame border is user-confirmed 1:1
    *opaque*; switching its strips to alpha changes a confirmed element, so
    **re-confirm with the user first** (human-verified-parity rule).
 
