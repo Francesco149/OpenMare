@@ -395,6 +395,60 @@ That pins `param_3, param_4 = dst_x, dst_y` and `param_7, param_8
 = dst_w, dst_h`.  The blit worker `FUN_05014050(...)` is called
 with `param_5, param_6` passed through unchanged.
 
+### The blend kernels are runtime-GENERATED (the `ASSEG` segment) — there is no static lerp to call; the drop-in CPU-composites instead
+
+> ✅ **RESOLVED 2026-06-04 (pm40)** — closes the alpha wall (engine-quirk #22)
+> for the drop-in.
+
+`FUN_05014050` (the blit worker) does **not** contain the per-pixel blend math.
+It computes a blend **index** `uVar3` from the source's `+0x37` byte, the
+`SetConstantColor`, and the dest format byte, then `switch`es into a table of
+~22 tiny kernels — the non-stretch set `FUN_0508d4XX` (case→kernel) and the
+stretch set `FUN_05093XXX`. Crucially **those kernels live in the SGL DLL's
+`ASSEG` PE section** (`0x0508d000..0x0509b000`, perms **`-rwx`**): they are
+**runtime-generated code** (a JIT/"compiled-sprite" blitter the DLL emits for
+the live pixel format — which is exactly why the blend table is *keyed on bpp*,
+quirk #22). They do not exist in the static image, so there is **no decompile**
+and **no fixed VA to call** — `r2`/Ghidra see only zeroed `.bss`-like bytes
+until the generator runs.
+
+Consequence for the four alpha-blocked widgets (cursor / toolbar / minimap
+bevel / detail lip+shadow): you **cannot** reach a `dst·(1−α)+src·α` lerp through
+`sgl_DrawBitmapRect`, and you **cannot** statically locate "the lerp kernel" to
+invoke it — the index `FUN_05014050` derives for a 32-bit RGBA source caps out
+at *additive* (index 3) or *modulate* (index 5); see the case-6 → additive math
+that the cursor probe confirmed. Retail composites those widgets through the
+DLL's internal **C2DAnimation** path (a different generated kernel the EXE never
+selects).
+
+The fix is the option `plans/sgl-impl-own-device.md` §P0/Inc-5 already
+sanctioned: **CPU-composite the lerp directly into the secondary's pixel
+buffer.** The secondary is a plain 32-bpp CPU surface (`+0x18` base, `+0x28`
+pitch, confirmed `pitch=3200`), and the drop-in can already `sgl_LockTexture`
+any SGL surface (the minimap recolor does). So:
+
+```c
+// src/sgl_alpha.c — sgl_blit_alpha(src_tex, sx,sy, dx,dy, w,h)
+dst_surf = *(void**)(sgl_module_base() + 0x6e984);   // DAT_0506e984 = active dest
+sgl_LockTexture(src_tex,  sl, 1);   // read-only:  sl[0]=buf sl[2]=w sl[3]=h sl[4]=pitch
+sgl_LockTexture(dst_surf, dl, 3);   // read+write (bit2 invalidates cached upload)
+// clip dst rect to both surfaces, then per pixel:
+//   a = src>>24;  out.rgb = dst.rgb + (src.rgb - dst.rgb)*a/255
+```
+
+`DAT_0506e984` is the SGL DLL's **active-dest surface global** (decompile VA
+`0x0506e984`); reading it is the ground truth for "the surface the chrome/terrain
+just landed on", so the composite goes over the right pixels regardless of which
+magic-index that dest is. Source alpha is **straight** (high byte = α); RGB
+channel order is irrelevant because src and dst share the engine's ARGB layout.
+
+**Validated 2026-06-04** on the **tool-button row** (the first widget off the
+wall): 6 `menu01.tga` cells composited over chrome-D wood — user-confirmed the
+glyphs + soft drop-shadows + continuous wood render correctly (the in-situ 3×
+panel grab matched; the earlier 5× "border" notes were just crop framing). The
+same `sgl_blit_alpha` unblocks the cursor, the minimap bevel, and the
+detail-square lip/shadow.
+
 Final semantics:
 
 | call                                  | meaning                                           |

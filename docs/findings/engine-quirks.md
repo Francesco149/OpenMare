@@ -593,6 +593,21 @@ Two traps for the drop-in, both bit us:
 > RE.** Deferred by the user 2026-06-02 until more of the SGL DLL is reversed.
 > Index 3 stays as the closest-visible stop-gap. Full data: PROGRESS 2026-06-02.
 
+> ✅ **FINAL RESOLUTION 2026-06-04 (pm40) — the lerp can't be *reached or
+> located* through the DLL; the drop-in CPU-composites it instead.** The blend
+> kernels `FUN_05014050` dispatches into (`FUN_0508d4XX` / `FUN_05093XXX`) live
+> in the SGL DLL's **runtime-generated `ASSEG` segment** (`0x0508d000`, perms
+> `-rwx`) — JIT-emitted per pixel format (hence "keyed on bpp"), with **no
+> static decompile and no fixed VA to call**. So there is no lerp kernel to
+> invoke. Fix landed: **`src/sgl_alpha.c` `sgl_blit_alpha()`** does
+> `dst·(1−α)+src·α` on the CPU directly into the secondary's pixel buffer
+> (reached via `sgl_LockTexture` of the active-dest global `DAT_0506e984`), the
+> option `plans/sgl-impl-own-device.md` §P0 already sanctioned. **Validated on
+> the tool-button row** (user-confirmed 2026-06-04). Unblocks all four widgets
+> (cursor / toolbar / minimap bevel / detail lip+shadow). Full data:
+> `findings/sgl-renderer.md` §"The blend kernels are runtime-GENERATED" +
+> PROGRESS pm40.
+
 ## 23. The engine routes input to the MFC `Afx:` frame, which shares its thread pump with foreign IME/OLE/TSF top-levels
 
 Patrician 3 is an MFC app: its main window is the classic `Afx:400000:3:0:900011:0`

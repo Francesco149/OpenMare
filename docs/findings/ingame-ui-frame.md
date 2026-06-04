@@ -76,8 +76,10 @@ mapped from the live `runs/minimap/build-trace` blit log):
   blitting either with the additive path brightens where it should darken. They
   land together with the **cursor** and the **minimap bevel** once the
   SGL-internal source-alpha blit is wired (the shared blocker).
-- **Tool-button row** (over chrome D @ y269): ✅ **fully RE'd (pm39)**, render
-  **deferred on the alpha wall** (quirk #22). The complete decode is in
+- **Tool-button row** (over chrome D @ y269): ✅ **fully RE'd (pm39)** and ✅
+  **rendered (pm40)** — composited over chrome-D wood with true source-alpha via
+  `src/sgl_alpha.c` `sgl_blit_alpha()` (the CPU lerp that retires the alpha wall,
+  quirk #22; user-confirmed 2026-06-04). The complete decode is in
   §"Tool-button row" below. In one line: it's **6 alpha icon-glyphs from
   `images/menu01.tga` (TEX16037)**, drawn **once at town-load** (frame 339 only,
   via the *chrome* blit channel `ret 0x4ad829` — **not** `FUN_00551f70`, which
@@ -108,7 +110,7 @@ Every right-panel screen draw on a steady in-game frame, top→bottom (source di
 | 42/53/257 | 1020 | karte strips | minimap carved frame (anims 59–62) | 0x4ad829 | ✅ |
 | 85–180 | 1062+ | dots/box | minimap markers + viewport box        | 0x59c818  | ⬜ (hardcoded box) |
 | 269  | 1020 | 260×69  | HauptscreenD800 (button-row bg)         | 0x4ad829  | ✅ D |
-| 269  | 1029 | 6×(32×32) | tool-button icon glyphs (menu01.tga)  | 0x4ad829  | ⬜ (RE'd pm39; alpha-blocked) |
+| 269  | 1029 | 6×(32×32) | tool-button icon glyphs (menu01.tga)  | 0x4ad829  | ✅ (pm40 — CPU alpha-composite, user-confirmed) |
 | 338  | 1020 | 260×15  | parchment-scroll lip                    | 0x4af5e2  | ⬜   |
 | 353  | 1020 | 260×13  | SchattenPergamentrolle (alpha shadow)   | 0x440d5b  | ⬜ (additive) |
 | 353  | 1020 | 260×247 | **sidemenu/HauptscreenE (carved square)** | 0x440c3e | ✅ F |

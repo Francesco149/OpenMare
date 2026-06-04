@@ -7,6 +7,66 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-04 (pm40) — THE ALPHA WALL FALLS: CPU source-alpha compositor (`sgl_blit_alpha`); toolbar rendered + user-confirmed
+
+Took pm39's user-selected task — the **SGL-internal source-alpha blit** that four
+widgets wait on (cursor, toolbar, minimap bevel, detail lip/shadow) — and landed
+it. The decisive RE turn: **there is no lerp kernel to find or call.**
+
+### Why "find the SGL lerp" was a dead end (the ASSEG discovery)
+
+`sgl_DrawBitmapRect`'s worker `FUN_05014740` → `FUN_05014050` doesn't blend
+inline; it computes a blend **index** and `switch`es into ~22 tiny kernels
+(`FUN_0508d4XX` non-stretch / `FUN_05093XXX` stretch). Those addresses sit in the
+SGL DLL's **`ASSEG` PE section** (`0x0508d000..0x0509b000`, perms **`-rwx`**) —
+i.e. **runtime-generated code** (a JIT/compiled-sprite blitter emitted for the
+live pixel format, which is *exactly* why quirk #22 saw the blend table "keyed on
+bpp"). No static decompile, no fixed VA. The index `FUN_05014050` derives for a
+32-bit RGBA source caps at *additive* (3) / *modulate* (5) — never a lerp — and
+retail's `dst·(1−α)+src·α` runs through the DLL's internal **C2DAnimation** path
+(a different generated kernel the EXE never selects). So neither calling nor
+statically replicating the kernel is possible.
+
+### The fix — CPU-composite into the secondary (the option §P0 already sanctioned)
+
+`src/sgl_alpha.c` `sgl_blit_alpha(src_tex, sx,sy, dx,dy, w,h)`:
+- dest = the SGL active-dest global **`DAT_0506e984`** (read via the new
+  `sgl_module_base()`; on Win32 `HMODULE` *is* the base, so RVA `0x6e984`);
+- `sgl_LockTexture` source (mode 1, read) + dest (mode 3, read+write — bit 2
+  invalidates the cached upload so our CPU writes get presented);
+- per pixel `out.rgb = dst.rgb + (src.rgb − dst.rgb)·a/255`, `a = src>>24`
+  (straight alpha; channel order irrelevant — src & dst share ARGB). Clipped to
+  both surfaces. The secondary is a plain 32-bpp CPU buffer, so this Just Works.
+
+### Validated — the tool-button row (pm39's deferred render)
+
+Wired pm39's toolbar through it (`worldrender.c draw_toolbar`): 6 `menu01.tga`
+neutral cells over chrome-D wood, `dy=269`, `dx=panel+33+k·41`, atlas columns
+`{224,128,64,0,192,160}`. Grab → feed (`runs/toolbtn/port_toolbar*`). **User
+confirmed correct** — glyphs + soft drop-shadows + continuous wood all right (the
+in-situ 3× matched; the 5× "border/crop" notes were my comparison framing, not the
+render). Added to `verified-parity.md`.
+
+### What changed in the tree
+
+- Code: `src/sgl_alpha.{c,h}` (new compositor), `src/sgl.{c,h}`
+  (`sgl_module_base()`), `src/worldrender.c` (`draw_toolbar` + call).
+- Docs: `sgl-renderer.md` (new §"blend kernels are runtime-GENERATED"), quirk #22
+  (FINAL RESOLUTION note), `ingame-ui-frame.md` (toolbar ✅), `verified-parity.md`
+  (new row), this entry. Capture: `runs/toolbtn/port_toolbar*`.
+
+### Next — the remaining three widgets, now unblocked by the same primitive
+
+1. **Title cursor** (clean, no parity conflict; the original motivating case with
+   an exact oracle) — swap its blown-out additive blit for `sgl_blit_alpha`.
+2. **Detail-square parchment lip (y338) + `SchattenPergamentrolle` shadow (y353)**
+   — composite over the confirmed body (additive to a confirmed element; safe).
+3. **Minimap inner bevel** — ⚠️ the carved frame border is user-confirmed 1:1
+   *opaque*; switching its strips to alpha changes a confirmed element, so
+   **re-confirm with the user first** (human-verified-parity rule).
+
+---
+
 ## 2026-06-04 (pm39) — TOOL-BUTTON ROW fully RE'd; render deferred on the alpha wall (4 widgets now wait on one SGL blit)
 
 Took pm38's pick #2 — the tool-button row, the last big gap on chrome D — and

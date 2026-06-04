@@ -23,6 +23,7 @@
 #include "town.h"
 #include "arc.h"
 #include "sgl.h"
+#include "sgl_alpha.h"
 
 /* iso geometry — scripts/iso.ini [LIGHTNINGVIEW0] TileSize=34 21,
  * DownVector=17 11.  The .let sub-rects are 34×21, so these are the real
@@ -455,6 +456,43 @@ static void draw_chrome(int screen_w, int screen_h)
     if (sgl_SetArchive) ((sgl_SetArchive_fn)sgl_SetArchive)(prior);
 }
 
+/* Tool-button row — 6 neutral icon glyphs from images/menu01.tga (TEX16037,
+ * 256×128, 8 cols × 4 state rows of 32×32) composited over chrome D's wood with
+ * true source-alpha (sgl_blit_alpha — the SGL DLL's exposed blit can't lerp;
+ * quirk #22).  Layout RE'd in pm39 (findings/ingame-ui-frame.md §"Tool-button
+ * row"): all neutral (sy=0), dy=269, dx = panel+33 + k·41, with the cells in
+ * the live draw order Schiffsliste/Vorlauf/Nachrichten/Bau/StadtVerlassen/
+ * Optionen.  Drawn after the chrome so the wood is present underneath. */
+#define TOOLBAR_Y      269
+#define TOOLBAR_CELL   32
+#define TOOLBAR_PITCH  41
+#define TOOLBAR_DX0    33   /* panel + 33 = first icon's dx (1029 @1280) */
+#define TOOLBAR_SLOT   0x4a /* free slot (chrome 0x40-45, minimap 0x48-49) */
+
+static void *g_toolbar_tex;
+
+static void draw_toolbar(int screen_w)
+{
+    if (!sgl_LoadTexture) return;
+    /* atlas column origin (sx) per icon, in the live draw order. */
+    static const int sx_order[6] = { 224, 128, 64, 0, 192, 160 };
+
+    if (!g_toolbar_tex) {
+        int prior = 0;
+        if (sgl_SetArchive) prior = ((sgl_SetArchive_fn)sgl_SetArchive)(g_container);
+        g_toolbar_tex = ((sgl_LoadTexture_fn)sgl_LoadTexture)(
+            "images/menu01.tga", TOOLBAR_SLOT, 0);
+        if (sgl_SetArchive) ((sgl_SetArchive_fn)sgl_SetArchive)(prior);
+    }
+    if (!g_toolbar_tex) return;
+
+    int panel = screen_w - PANEL_W;
+    for (int k = 0; k < 6; k++)
+        sgl_blit_alpha(g_toolbar_tex, sx_order[k], 0,
+                       panel + TOOLBAR_DX0 + k * TOOLBAR_PITCH, TOOLBAR_Y,
+                       TOOLBAR_CELL, TOOLBAR_CELL);
+}
+
 void worldrender_draw(const world_t *w, int screen_w, int screen_h)
 {
     if (!g_ready || !w || !w->town.layer[0]) return;
@@ -498,4 +536,9 @@ void worldrender_draw(const world_t *w, int screen_w, int screen_h)
     /* In-game UI frame chrome, painted over the clipped map (top bar + right
      * panel).  Static GAMESCREEN0 anims only — dynamic widgets are deferred. */
     draw_chrome(screen_w, screen_h);
+
+    /* Tool-button row — composited over chrome D's wood with true alpha (the
+     * first widget off the alpha wall, quirk #22).  The minimap is drawn
+     * separately by main.c after this returns. */
+    draw_toolbar(screen_w);
 }

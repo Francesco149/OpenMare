@@ -41,6 +41,11 @@ int sgl_load(const char *dll_path)
     return 1;
 }
 
+void *sgl_module_base(void)
+{
+    return (void *)g_sgl_dll;
+}
+
 void sgl_unload(void)
 {
     if (!g_sgl_dll) return;

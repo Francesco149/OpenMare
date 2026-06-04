@@ -199,4 +199,11 @@ typedef void  (*sgl_UnlockTexture_fn)     (void *tex);
  * build wraps the stretch in ChangeTextureFlags(src, 0) … (restore). */
 typedef int   (*sgl_ChangeTextureFlags_fn)(void *tex, uint32_t flags);
 
+/* Base load address of the resolved ddraw_Dll.dll (the SGL renderer), or
+ * NULL before sgl_load().  On Win32 the HMODULE *is* the module base VA, so
+ * an SGL DLL global at decompile VA 0x05xxxxxx is reachable as
+ * base + (VA - 0x05000000).  Used by the CPU alpha compositor to read the
+ * active dest-surface global DAT_0506e984 (see src/sgl_alpha.c). */
+void *sgl_module_base(void);
+
 #endif /* OPENMARE_SGL_H */
