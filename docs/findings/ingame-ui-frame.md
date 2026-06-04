@@ -68,14 +68,26 @@ mapped from the live `runs/minimap/build-trace` blit log):
   **5.09** vs retail on the carved body. **Deferred residual** sitting on its top
   edge (user-flagged on the pm38 feed confirm — "looks good other than the top
   border missing"): a 260×15 rolled-scroll lip @ y338 and a 260×13 *alpha shadow*
-  (`images/sidemenu/SchattenPergamentrolle.tga`) @ y353. Both hit the
-  **additive-only blit wall** (quirk #22): the lip is a runtime *alpha-composite*
-  (parchment top + `Pergamentrolle_overlay.tga` + shadow blended with true alpha
-  — no single opaque asset matches it: `Pergamentrolle` top scores 97 / overlay
-  110 meanAbs vs the on-screen border), and the shadow is alpha — compositing or
-  blitting either with the additive path brightens where it should darken. They
-  land together with the **cursor** and the **minimap bevel** once the
-  SGL-internal source-alpha blit is wired (the shared blocker).
+  (`images/sidemenu/SchattenPergamentrolle.tga`) @ y353.
+  - ✅ **SHADOW done (pm40)** — `SchattenPergamentrolle.tga` (260×13, 32-bit RGBA,
+    the genuine alpha-wall piece, ret `0x440d5b`) is now composited via
+    `src/sgl_alpha.c` `sgl_blit_alpha()` and is **1:1 with retail** (rows
+    y353..372 match `bbfmt-retail-1280 anchor_INGAME` within ±1/channel).
+    `src/worldrender.c draw_detail_lip`.
+  - ⚠️ **LIP deferred (pm40 RE)** — the blit trace shows it is **bpp1
+    (8-bit palettized, keyed)**, ret `0x4af5e2`, **NOT alpha** (so it was never
+    the alpha wall, and pm38's "parchment + overlay alpha-composite" guess was
+    wrong). It is a surface the engine **builds at runtime** — retail's lip is a
+    **dark-light-dark rolled-scroll edge** (`y338≈[53,36,17]`, `y345≈[185,165,138]`,
+    `y350≈[60,53,45]`) that **no shipped asset reproduces**: `Pergamentrolle.bmp`
+    top-15 is uniformly light `~[190,178,161]`; `Pergamentrolle_overlay.tga` is a
+    260×20 transparent-top / dark-**bottom** curl-shade (wrong gradient direction);
+    `Pergament_Line.bmp` is 357 wide. Reproducing the lip needs the **ret-0x4af5e2
+    build path RE'd** — a keyed-widget task, independent of the alpha blit. The
+    15px band stays empty (gray) meanwhile rather than ship a wrong-light lip
+    (pm38 precedent: defer over ship-wrong).
+  - The **cursor** (✅ pm40) and **minimap bevel** (open) shared the same
+    alpha-wall; the bevel touches a user-confirmed-1:1 element so needs a re-OK.
 - **Tool-button row** (over chrome D @ y269): ✅ **fully RE'd (pm39)** and ✅
   **rendered (pm40)** — composited over chrome-D wood with true source-alpha via
   `src/sgl_alpha.c` `sgl_blit_alpha()` (the CPU lerp that retires the alpha wall,
@@ -111,8 +123,8 @@ Every right-panel screen draw on a steady in-game frame, top→bottom (source di
 | 85–180 | 1062+ | dots/box | minimap markers + viewport box        | 0x59c818  | ⬜ (hardcoded box) |
 | 269  | 1020 | 260×69  | HauptscreenD800 (button-row bg)         | 0x4ad829  | ✅ D |
 | 269  | 1029 | 6×(32×32) | tool-button icon glyphs (menu01.tga)  | 0x4ad829  | ✅ (pm40 — CPU alpha-composite, user-confirmed) |
-| 338  | 1020 | 260×15  | parchment-scroll lip                    | 0x4af5e2  | ⬜   |
-| 353  | 1020 | 260×13  | SchattenPergamentrolle (alpha shadow)   | 0x440d5b  | ⬜ (additive) |
+| 338  | 1020 | 260×15  | parchment-scroll lip (**bpp1 keyed**)   | 0x4af5e2  | ⬜ (deferred — runtime-built surface, see below) |
+| 353  | 1020 | 260×13  | SchattenPergamentrolle (alpha shadow)   | 0x440d5b  | ✅ (pm40 — CPU alpha-composite, 1:1 vs retail ±1) |
 | 353  | 1020 | 260×247 | **sidemenu/HauptscreenE (carved square)** | 0x440c3e | ✅ F |
 | 600  | 996  | 284×424 | HauptscreenE1280 (ship relief)          | 0x4ad829  | ✅ E |
 

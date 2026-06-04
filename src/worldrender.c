@@ -493,6 +493,51 @@ static void draw_toolbar(int screen_w)
                        TOOLBAR_CELL, TOOLBAR_CELL);
 }
 
+/* Detail-square top border — the "top border missing" the user flagged on the
+ * carved detail square (pm38).  From the town-load blit trace (frame 339), it's
+ * TWO draws at x = panel+24 (= the detail-square left edge):
+ *   - SHADOW 260×13 @ y353, images/sidemenu/SchattenPergamentrolle.tga, 32-bit
+ *     RGBA — the true alpha drop-shadow the rolled scroll casts onto the detail
+ *     body.  THIS is the alpha-wall piece (panel map marked it "additive"); we
+ *     composite it via sgl_blit_alpha.  ✅ VERIFIED 1:1 against retail
+ *     (bbfmt-retail-1280 anchor_INGAME) — rows y353..372 match within ±3/channel.
+ *   - LIP 260×15 @ y338 (ret 0x4af5e2), an 8-bit *palettized* (keyed) surface —
+ *     NOT alpha, so NOT this task.  ⚠️ DEFERRED: it is a surface the engine
+ *     BUILDS at runtime (not a directly-loadable asset).  Retail's lip is DARK at
+ *     its top (y338 ≈ [53,36,17], lightening downward) — and no shipped asset
+ *     provides that: Pergamentrolle.bmp's top 15 rows are uniformly light
+ *     (~[190,178,161]); Pergamentrolle_overlay.tga (260×20 RGBA) is a transparent-
+ *     top / dark-BOTTOM curl-shade (wrong gradient direction); Pergament_Line.bmp
+ *     is 357 wide.  Reproducing it needs the ret-0x4af5e2 build path RE'd — a
+ *     keyed-widget task, tracked in findings/ingame-ui-frame.md.  Shipping the
+ *     too-light parchment top would be a visibly-wrong hack (pm38's precedent:
+ *     defer over ship-wrong), so the 15px lip band stays empty until then.
+ * Drawn after the chrome so the detail-square body (piece F) is under the shadow. */
+#define DETAIL_DX0   24   /* panel + 24 = detail-square left edge (1020 @1280) */
+#define SHADOW_Y     353
+#define SHADOW_W     260
+#define SHADOW_H     13
+#define SHADOW_SLOT  0x4c
+
+static void *g_shadow_tex;
+
+static void draw_detail_lip(int screen_w)
+{
+    if (!sgl_LoadTexture) return;
+
+    if (!g_shadow_tex) {
+        int prior = 0;
+        if (sgl_SetArchive) prior = ((sgl_SetArchive_fn)sgl_SetArchive)(g_container);
+        g_shadow_tex = ((sgl_LoadTexture_fn)sgl_LoadTexture)(
+            "images/sidemenu/SchattenPergamentrolle.tga", SHADOW_SLOT, 0);
+        if (sgl_SetArchive) ((sgl_SetArchive_fn)sgl_SetArchive)(prior);
+    }
+    if (!g_shadow_tex) return;
+
+    int dx = (screen_w - PANEL_W) + DETAIL_DX0;
+    sgl_blit_alpha(g_shadow_tex, 0, 0, dx, SHADOW_Y, SHADOW_W, SHADOW_H);
+}
+
 void worldrender_draw(const world_t *w, int screen_w, int screen_h)
 {
     if (!g_ready || !w || !w->town.layer[0]) return;
@@ -541,4 +586,9 @@ void worldrender_draw(const world_t *w, int screen_w, int screen_h)
      * first widget off the alpha wall, quirk #22).  The minimap is drawn
      * separately by main.c after this returns. */
     draw_toolbar(screen_w);
+
+    /* Detail-square top border: the parchment-scroll lip (keyed) + its alpha
+     * drop-shadow (sgl_blit_alpha).  Drawn after the chrome so the detail-square
+     * body (piece F) is under the shadow. */
+    draw_detail_lip(screen_w);
 }

@@ -61,13 +61,26 @@ Swapped the cursor's blown-out additive `sgl_DrawBitmapRect` for `sgl_blit_alpha
 (main.c). User confirmed "the cursor looks correct **finally**" — closes the
 long-standing blown-white cursor diff (`verified-parity.md`). Two widgets down.
 
-### Next — the remaining two widgets
+### Detail-square top — ✅ shadow landed 1:1; lip RE'd + deferred
 
-1. **Detail-square parchment lip (y338) + `SchattenPergamentrolle` shadow (y353)**
-   — composite over the confirmed body. ⚠️ pm38 found it's a *multi-layer* alpha
-   composite (parchment top + `Pergamentrolle_overlay.tga` + shadow), not a single
-   blit, so the layer order/assets need RE before wiring `sgl_blit_alpha`.
-   **User-selected as the next task (2026-06-04).**
+Took the detail-square "top border" (user-selected). The blit trace split it into
+two draws, and pm38's "multi-layer alpha composite" guess was **wrong**:
+- **Shadow** (260×13 @ y353, `SchattenPergamentrolle.tga`, 32-bit RGBA, ret
+  0x440d5b) — the genuine alpha-wall piece. Composited via `sgl_blit_alpha`
+  (`worldrender.c draw_detail_lip`); **1:1 vs retail within ±1/channel** (numeric
+  diff vs `bbfmt-retail-1280 anchor_INGAME`, rows y353..372). Done.
+- **Lip** (260×15 @ y338, ret 0x4af5e2) — the trace shows it's **bpp1 palettized
+  (keyed), NOT alpha**, so never the alpha wall. It's a surface the engine
+  **builds at runtime**: retail's lip is a dark-light-dark rolled-scroll edge no
+  shipped asset reproduces (Pergamentrolle.bmp top = uniformly light; overlay.tga
+  = wrong gradient direction; Pergament_Line = wrong width). **Deferred** as a
+  keyed-widget task (needs the ret-0x4af5e2 build-path RE); the 15px band stays
+  gray rather than ship a wrong-light lip.
+
+### Next
+
+1. **Detail-square lip** — RE the ret-0x4af5e2 runtime build that produces the
+   260×15 dark-light-dark keyed surface (independent of the alpha blit).
 2. **Minimap inner bevel** — ⚠️ the carved frame border is user-confirmed 1:1
    *opaque*; switching its strips to alpha changes a confirmed element, so
    **re-confirm with the user first** (human-verified-parity rule).
