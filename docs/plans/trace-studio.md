@@ -1,0 +1,157 @@
+# Trace Studio (OpenMare) — the port↔retail side-by-side workhorse
+
+**Status (2026-06-10): Phase S1 in progress.** Canonical plan; sibling of
+openrecet's `docs/plans/trace-studio-v2.md` (the proven design we adapt).
+Multi-session build; `/clear` at phase boundaries.
+
+## Why
+
+The user's standing directive (2026-06-10): bring OpenMare's tooling up to
+openrecet's standard, with **trace_studio as the main workhorse** — run retail
+and the port side by side, synth or record input traces, flag divergences,
+and keep a **live session** the user can open in a browser to scrub, compare,
+and confirm parity the moment a fix lands. Today's flow (one-off
+`--capture-at-anchor` grabs → crop/zoom → llm-feed pushes) verifies one still
+at a time; the studio packages the same primitives into a *recapturable,
+scrubable, ordinal-paired* session with a per-frame diff ribbon, so the loop
+"fix widget → `recapture --only port` → user scrubs + confirms" replaces
+hand-built comparison pages.
+
+## What openrecet has that we adapt
+
+`tools/trace_studio/` package (model/drive/transport/analysis/edits/record/
+server) + `tools/trace_studio_web/` SPA (Preact+htm, no build step), v2
+segmented session schema, ordinal pairing, two-tier cadence (overview stride →
+drill dense), jobs registry, mark/registry system. ~6k lines, mostly
+game-agnostic. We keep the **v2 session.json schema and the SPA contract
+verbatim** so the web tree ports nearly unchanged.
+
+## Where OpenMare differs (the adaptation surface)
+
+1. **Trace format.** openrecet replays distilled *segtraces* (button-mask rows
+   + `{wait ANCHOR}`/`{caprange}` ops) natively in both targets. OpenMare's
+   traces are **raw window-message JSONL** (`{frame, msg, wparam, lparam,
+   pt_x, pt_y}` from the DispatchMessage recorder) replayed via
+   Send/PostMessage by the retail agent at absolute frames. There is **no
+   port-side input replay yet** and no ops-in-trace.
+2. **Port reachable surface.** The drop-in renders title + MAIN_MENU live
+   (clicks = stubs that log scene_push targets), and INGAME only as a
+   **forced state** (`--render-town`, static town-0 @ 1280x1024). No saves, no
+   loading screens, no sub-screens yet.
+3. **Capture primitives.** Both targets already do **anchor-relative capture**
+   (`--capture-at-anchor NAME+k`, repeatable) + anchor streams
+   (`anchors.jsonl`); the port self-captures via sgl_GrabScreen into the game
+   dir's `grabs/`, retail captures via the Frida agent into the run dir.
+   Anchor-label keying is *more* robust than openrecet's cap-order keying
+   (scenario-test.py already relies on this).
+4. **Pixel baseline.** The port renders 16-bit 565 vs retail 32-bit (global
+   quirk, see `findings/ingame-ui-frame.md` §565) → cross-target diff is
+   never bit-exact; thresholds (differ_px / meanabs / amp) are the metric,
+   plus human eyes on the diff ribbon.
+
+## The v1 trick: windows lower to repeated anchor captures
+
+A session's capture window `(anchor, start, count, stride)` expands to
+`count` specs `ANCHOR+(start+i*stride)` on **both** targets — no new engine
+or agent capture machinery. Frame files are renamed to the openrecet label
+contract (`frame_<start+i*stride>.png`, label = anchor-relative frame), so
+ordinal pairing, the diff ribbon, drill math (`label = start + at*stride`)
+and the SPA work unchanged. Only engine change needed: `ANCHOR_CAP_MAX`
+8 → 64 (`src/main.c`).
+
+**Session spec replaces the working trace (v1).** openrecet embeds window
+ops in an editable working trace; OpenMare's raw message traces can't carry
+ops, so each session keeps a `spec.json`:
+
+```json
+{
+  "trace": "traces/new_game.jsonl",      // retail input replay (null = idle)
+  "window": {"anchor": "INGAME", "start": 0, "count": 24, "stride": 4},
+  "port":   {"args": ["--render-town"], "forced_state": true,
+              "frames": 400},
+  "retail": {"resolution": [1280, 1024], "max_frames": 1200}
+}
+```
+
+`forced_state: true` marks the port side as *jumped* to the state rather than
+having replayed there — surfaced in the manifest (`port.forced_state`) and the
+UI note, never silent. When the port gains real trace replay (S3) the spec
+migrates into trace ops and `forced_state` dies.
+
+## Phases
+
+### S1 — studio core + first live session  ← NOW (2026-06-10)
+- `ANCHOR_CAP_MAX` 8→64 (one line) so a 24–64-frame window fits.
+- `tools/trace_studio/` package: paths, model (spec/ops/segments/timeline/
+  session/drill), drive (port via run-openmare.sh + grabs collection; retail
+  via `frida_capture.run_capture` with `input_trace_path` +
+  `capture_at_anchor` expansion + `anchor_trace`; concurrent runner; caps
+  probe), transport (label rename + `frame_io.convert_dir` + ffmpeg all-intra
+  encode), analysis (pixeldiff per-label + anchor-parity verdict), edits
+  (marks registry: note/crop; apply → worklist.md), server (routes table,
+  jobs, HTTP-Range), record (wrap `--record-input`), capture orchestrator
+  (spec-driven), cli (`capture|recapture|drill|serve|triage|record`).
+- `tools/trace_studio_web/` SPA: port verbatim minus TraceEditor (segtrace
+  editor — meaningless for message traces until S3); SessionPicker, Filmstrip,
+  VideoStage (+box-select crop), DiffRibbon, ScrubBar, MarkBar, JobTray,
+  RecordPanel, IteratePanel, DrillBar, VerdictPanel.
+- Tests: `tools/test_trace_studio_*.py` (spec, session/timeline, label math,
+  drill window) wired into the pre-commit suite.
+- **First live sessions**: `ingame-panel` (port `--render-town` forced vs
+  retail `new_game.jsonl`→INGAME, window INGAME+0..; the current work front —
+  panel widgets) and `menu-idle` (true both-sides-live MAIN_MENU window).
+  Serve, user scrubs + confirms. Acceptance: kept-count parity, diff ribbon
+  flags the known gaps (565 noise, unported widgets), recapture `--only port`
+  loop works end-to-end.
+
+### S2 — divergence workflow depth
+- `triage` (ranked divergent labels from the diff curve), crop-zoom drill
+  (box-select → ≥3:1 NEAREST zoom pair render, honoring the zoom-3to1 rule),
+  per-session worklist.md from marks, feed-push button (llm-feed bridge for
+  the user's phone), SUBSCREEN coverage as port menu screens land.
+- Anchor-parity verdict hardened: ordered anchor-sequence compare within the
+  window; load/screen transitions as seams once a NOWLOADING anchor exists.
+
+### S3 — port-side trace replay (the big engine milestone)
+- OpenMare segtrace v1: distiller `tools/distill_trace.py` (raw message JSONL
+  → `{wait ANCHOR}` segments + thinned message rows + `{caprange}`/
+  `{capstride}` ops), port exe `--input-trace` (parse ops; segment gating via
+  the existing anchor_trace edge detector; dispatch rows through the wndproc
+  path at segment-relative frames), retail agent segment-gated replay
+  (rebase rows on anchor firings instead of absolute frames).
+- Then menu round-trip traces replay 1:1 on both targets; `forced_state`
+  shrinks to INGAME only (until scene_push/save-load port).
+- TraceEditor returns (message-row flavored), working-trace model from
+  openrecet (edit → recapture without re-recording).
+
+### S4 — state oracle + call-trace verdict
+- Wire the existing call-trace machinery (port `--call-trace`; retail
+  calltrace VAs via `tools/gen_calltrace_vas.py`) into a flow_diff-style
+  verdict + StatePanel state.jsonl; PHASE-CLEAN gating for ported subsystems.
+
+### Deferred / anti-goals
+- Load-seam suppression (D1) and local-disk staging (D2): pointless until the
+  port has loads; retail runs are short (≤ ~1500 turbo frames). Revisit when a
+  session's wall-clock exceeds ~60 s.
+- No SSIM, no approximate gates (harness-roadmap anti-goals hold).
+- No Wine.
+
+## Layout
+
+```
+tools/trace_studio.py            # launcher (mirrors openrecet)
+tools/trace_studio/              # package (see S1 list)
+tools/trace_studio_web/          # SPA
+runs/trace-studio/<session>/     # spec.json, session.json, port/, retail/,
+                                 # diff/, *.mp4, edits.jsonl, marks…
+```
+
+## Conventions
+- Serve: `nix develop --command python3 tools/trace_studio.py serve
+  --session <name> --port 8778` via the Bash tool's run_in_background.
+  Readiness: `curl --retry-connrefused`. Kill by port (`ss -ltnp`), never
+  `pkill -f` (self-match).
+- The user's browser is the visual oracle; headless guard = curl every
+  `/web/...` import path → 200 + `node --check` each .mjs.
+- Sessions are the standing live artifact: after any render-affecting commit,
+  `recapture <live-session> --only port` so the user can immediately check.
