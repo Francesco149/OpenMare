@@ -137,7 +137,9 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("serve", help="open the scrubbing viewer")
     s.add_argument("--session", help="session to open by default")
     s.add_argument("--host", default="127.0.0.1")
-    s.add_argument("--port", type=int, default=8778)
+    # 8778 = openrecet's studio, 8780 = OpenLords2's — the sibling projects
+    # run their studios side by side; 8781 is OpenMare's.
+    s.add_argument("--port", type=int, default=8781)
     s.add_argument("--remote", default=DEFAULT_REMOTE,
                    help="frida host:port the record panel attaches to")
     s.set_defaults(func=cmd_serve)

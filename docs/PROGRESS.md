@@ -69,7 +69,7 @@ already caught real findings. Canonical plan: `docs/plans/trace-studio.md`
 
 Fix a widget in src/ → `trace_studio.py recapture ingame-panel --only port`
 (run-openmare rebuilds; retail capture reused; ~40 s) → user scrubs
-`http://127.0.0.1:8778/?session=ingame-panel` → mark/confirm. Serve via
+`http://127.0.0.1:8781/?session=ingame-panel` → mark/confirm. Serve via
 `nix develop --command python3 tools/trace_studio.py serve --session
 ingame-panel` (background; kill by port, not pkill).
 

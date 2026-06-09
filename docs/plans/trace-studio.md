@@ -148,7 +148,9 @@ runs/trace-studio/<session>/     # spec.json, session.json, port/, retail/,
 
 ## Conventions
 - Serve: `nix develop --command python3 tools/trace_studio.py serve
-  --session <name> --port 8778` via the Bash tool's run_in_background.
+  --session <name>` via the Bash tool's run_in_background. Default port
+  **8781** (8778 = openrecet's studio, 8780 = OpenLords2's — the sibling
+  studios run side by side).
   Readiness: `curl --retry-connrefused`. Kill by port (`ss -ltnp`), never
   `pkill -f` (self-match).
 - The user's browser is the visual oracle; headless guard = curl every
