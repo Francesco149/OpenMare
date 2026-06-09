@@ -118,7 +118,7 @@ static int       g_menu_rendered;                 /* set after the first menu BG
 /* --capture-at-anchor NAME[+k]: when anchor NAME fires, grab a BMP at frame
  * (anchor_frame + k) and copy it to grabs/anchor_<label>.bmp. Mirrors the
  * retail-side --capture-at-anchor so one scenario spec drives both targets. */
-#define ANCHOR_CAP_MAX 8
+#define ANCHOR_CAP_MAX 64   /* trace-studio windows expand to one spec per frame */
 struct anchor_cap_req { char name[24]; int offset; };
 static struct anchor_cap_req g_anchor_caps[ANCHOR_CAP_MAX];
 static int       g_anchor_caps_n;
