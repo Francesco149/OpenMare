@@ -343,6 +343,18 @@ What the tail does, in order (success branch of `0x58eb30`):
 5. **Map pixel extents** `this+0xc31c = tile_w*grid_w`,
    `this+0xc320 = (grid_h>>1)*(tile_h+1)`. → `worldcam_extents`.
 
+**Scroll-origin datapoints (the row-44/47/48 reconciliation, updated pm41):**
+deriving from the town centre (row 67, col 74) via `worldcam_place` lands
+**row 44 / col 59**. The pm26 LIVE ground-truth capture sat at **row 48**
+(the old `SCROLL_ROW` hardcode — likely a user-nudged view, not the load
+state). The trace-studio `ingame-panel` session (2026-06-10) measured retail's
+**fresh new-game** scroll by phase correlation against the
+`new_game.jsonl`→INGAME capture: **row 47 / col 59**, pixel-exact (residual
+dx=dy=0). So the derivation is 3 rows off the real fresh-game placement —
+col exact, row provenance still unexplained (the centre row the derivation
+uses, or the even-row snap, hides a +3). `--scroll-cell R,C` (main.c) now
+overrides the origin per run; the studio spec pins 47,59.
+
 Viewport geometry (retail `this+0x2c/0x30` viewport px, `+0x510/0x514` tile
 px, `+0x4d0/0x4d4` half-tile px) is the live SGL scrollmap object's runtime
 state — zeroed in its **reset/init `FUN_00587530`** (see below) and set up

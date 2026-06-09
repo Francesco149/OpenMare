@@ -7,6 +7,85 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-10 (pm41) — TRACE STUDIO lands: the openrecet workhorse, ported; two live sessions; new-game scroll MEASURED (47,59)
+
+User directive: bring OpenMare to openrecet's tooling standard with
+**trace_studio as the main workhorse** — run retail and port side by side,
+flag divergences, keep a live recapturable session the user can scrub.
+Done in one session: plan, backend, SPA, two live sessions, and the loop
+already caught real findings. Canonical plan: `docs/plans/trace-studio.md`
+(phases S1–S4; S1 = this session, complete).
+
+### What landed (commits 4080651..)
+
+- **`tools/trace_studio/` package** (≈1.6k lines, adapted from openrecet):
+  model (session **spec** / ops / segments / timeline / session / drill),
+  drive (port via run-openmare.sh + grabs collection; retail via
+  `frida_capture.run_capture`; **serial** — both targets sweep the same
+  `<gamedir>/grabs/`), transport (convert + all-intra ffmpeg encode),
+  analysis (label-keyed pixeldiff + **anchor-parity verdict**), edits
+  (marks registry → `worklist.md`), record (`--record-input` wrap, recording
+  streamed live so recovery is trivial), server (routes table, jobs registry,
+  HTTP-Range), CLI (`capture|recapture|drill|serve|apply`).
+- **`tools/trace_studio_web/` SPA** (Preact+htm, no build): Filmstrip,
+  VideoStage (+box-select crop), DiffRibbon, ScrubBar, DrillBar, JobTray,
+  registry-driven MarkBar, Record/Iterate panels, Verdict/State panels.
+  TraceEditor deferred to S3 (no editable trace ops yet). Headless-verified:
+  node --check ×19, every import path 200, /api/* 200.
+- **The v1 trick:** a window `(anchor, start, count, stride)` lowers to
+  repeated `--capture-at-anchor ANCHOR+label` on BOTH targets (zero new
+  capture machinery); frames are renamed to the openrecet LABEL contract
+  (`frame_<label>.png`, label = start + k·stride) so ordinal pairing, the
+  diff ribbon, and drill math port unchanged. Sessions keep a `spec.json`
+  (the working-trace stand-in until S3 segtrace replay).
+- **Engine enablers:** `ANCHOR_CAP_MAX` 8→64; `--render-town` now reports
+  `game_mode 10` → the port fires the INGAME anchor (one anchor spec drives
+  both targets); `--scroll-cell R,C` scroll-origin override.
+- **Tests:** `tools/test_trace_studio_spec.py` (labels/drill/verdict/relabel/
+  crop) + `test_trace_studio_session.py` (v2 schema, ported verbatim).
+
+### The two live sessions (runs/trace-studio/)
+
+- **`menu-idle`** — TRUE both-sides-live: idle boot to MAIN_MENU, 24 frames
+  @ stride 2. Port cropped to its 800x600 menu content (`port.crop` — the
+  port's fixed 1280x1024 secondary is a real drop-in gap vs retail's true
+  800x600 menu surface; flag for src). **Findings:** the menu is
+  **pixel-exact except 601 px** — the cursor-position delta (known) and a
+  **V1.1 version-glyph diff** (NEW, in the session worklist). Verdict clean,
+  kept-count 24==24.
+- **`ingame-panel`** — THE work-front session (M2 panel widgets): retail
+  replays `new_game.jsonl`→INGAME@339 (rng 0xC0FFEE) at 1280x1024; port
+  forces the state (`--render-town --scroll-cell 47,59`, FORCED STATE
+  surfaced in manifest+verdict). **Scroll measured, not guessed:** phase
+  correlation vs this capture → port at 47,59 is **pixel-exact aligned**
+  (dx=dy=0; old live hardcode 48 ≈ a nudged view; worldcam derivation 44 —
+  still-open provenance, now in save-load.md). **Expected residual:**
+  retail's new-game town CONTENT (city wall/houses/stalls — game-state
+  instantiation, a real unported layer), water animation, tree drift.
+  The right-panel widget region compares cleanly — the session is the
+  recapture surface for the panel work.
+
+### The working loop from here
+
+Fix a widget in src/ → `trace_studio.py recapture ingame-panel --only port`
+(run-openmare rebuilds; retail capture reused; ~40 s) → user scrubs
+`http://127.0.0.1:8778/?session=ingame-panel` → mark/confirm. Serve via
+`nix develop --command python3 tools/trace_studio.py serve --session
+ingame-panel` (background; kill by port, not pkill).
+
+### Next session — likely picks
+
+1. **Panel widgets through the studio** (the standing M2 front): detail-square
+   lip (ret-0x4af5e2 keyed build), top-bar text, minimap content — each fix
+   lands as a `--only port` recapture the user confirms in the studio.
+2. **V1.1 version-glyph diff** (menu-idle worklist) — small, isolated.
+3. **S2 studio depth**: triage command, crop-zoom drill (zoom-3to1 rule),
+   feed-push button.
+4. **S3 segtrace replay** (the big engine milestone — port-side
+   `--input-trace`).
+
+---
+
 ## 2026-06-04 (pm40) — THE ALPHA WALL FALLS: CPU source-alpha compositor (`sgl_blit_alpha`); toolbar rendered + user-confirmed
 
 Took pm39's user-selected task — the **SGL-internal source-alpha blit** that four
