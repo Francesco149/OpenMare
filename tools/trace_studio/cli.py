@@ -1,0 +1,158 @@
+"""cli.py — thin argparse → orchestrator for the trace_studio package.
+
+  capture    drive port(+retail) → aligned scrub videos + a v2 segmented session
+  recapture  re-drive an existing session from its own spec.json
+  drill      recapture one sub-window of an OVERVIEW dense
+  serve      local http viewer (scrub videos in lockstep, mark loop)
+  apply      turn viewer marks (edits.jsonl) into the session worklist
+
+The user-facing entry point is the launcher tools/trace_studio.py.
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+
+from .capture import CaptureConfig, run_capture
+from .paths import DEFAULT_REMOTE, SESS_ROOT, WEB_DIR
+
+
+def cmd_capture(args) -> int:
+    return run_capture(CaptureConfig(
+        spec=args.spec, session=args.session, target=args.target,
+        caprange=args.caprange, capstride=args.capstride,
+        remote=args.remote, only=args.only, amp=args.amp))
+
+
+def cmd_recapture(args) -> int:
+    """Re-drive an EXISTING session from its OWN spec.json — the tweak→inspect
+    loop. Edit the spec (or just fix port code; run-openmare rebuilds), then
+    `recapture <session>`, refresh the SPA. `--only port` re-runs just the port
+    and reuses the cached retail (the fast port-fixing loop)."""
+    import json
+
+    sess_dir = SESS_ROOT / args.session
+    own = sess_dir / "spec.json"
+    if not own.exists():
+        raise SystemExit(f"trace_studio: session {args.session} has no spec.json "
+                         f"— `capture` it first")
+    mf = sess_dir / "session.json"
+    m = json.loads(mf.read_text()) if mf.exists() else {}
+    target = args.target or m.get("target", "both")
+    print(f"trace_studio: RECAPTURE {args.session} (target={target}, "
+          f"only={args.only}) from spec.json")
+    return run_capture(CaptureConfig(
+        spec=str(own), session=args.session, target=target,
+        only=args.only, remote=args.remote))
+
+
+def cmd_drill(args) -> int:
+    """DRILL: recapture one sub-window of an OVERVIEW session at DENSE cadence.
+    Maps viewer index --at → label window.start + at*stride (model/drill)."""
+    import json
+
+    from .model.drill import drill_window
+    sess_dir = SESS_ROOT / args.session
+    mf = sess_dir / "session.json"
+    if not mf.exists():
+        raise SystemExit(f"trace_studio: no session {args.session} under {SESS_ROOT}")
+    m = json.loads(mf.read_text())
+    try:
+        start, span, default_child = drill_window(m, args.session, args.at, args.span)
+    except ValueError as e:
+        raise SystemExit(f"trace_studio: session {args.session} {e}")
+    child = args.session_out or default_child
+    print(f"trace_studio: DRILL {args.session} @ viewer idx {args.at} "
+          f"(stride {int(m.get('stride', 1) or 1)}) → label window "
+          f"[{start},{span}] dense → session {child}")
+    return run_capture(CaptureConfig(
+        spec=str(sess_dir / "spec.json"), session=child,
+        target=args.target or m.get("target", "both"),
+        caprange=f"{start},{span}", capstride=1, remote=args.remote))
+
+
+def cmd_serve(args) -> int:
+    from .server.app import serve
+    sess_dir = SESS_ROOT / args.session if args.session else None
+    if sess_dir and not sess_dir.exists():
+        raise SystemExit(f"trace_studio: no session {args.session} under {SESS_ROOT}")
+    serve(SESS_ROOT, WEB_DIR, host=args.host, port=args.port,
+          default_session=args.session, remote=args.remote)
+    return 0
+
+
+def cmd_apply(args) -> int:
+    from .edits.apply import apply
+    sess_dir = SESS_ROOT / args.session
+    if not sess_dir.exists():
+        raise SystemExit(f"trace_studio: no session {args.session}")
+    res = apply(sess_dir, dry_run=args.dry_run)
+    print(f"trace_studio: {res}")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(
+        prog="trace_studio",
+        description="Run port + retail side by side; scrub, diff, mark, recapture.",
+        formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    c = sub.add_parser("capture", help="drive port+retail → aligned scrub videos")
+    c.add_argument("spec", help="spec.json path OR a tests/studio/<name> spec name")
+    c.add_argument("--session", help="session name (default: <spec>-<ts>)")
+    c.add_argument("--target", choices=("both", "openmare"), default="both")
+    c.add_argument("--caprange", help="START,COUNT window override (labels)")
+    c.add_argument("--capstride", type=int, default=None, metavar="N",
+                   help="stride override (1 = dense)")
+    c.add_argument("--only", choices=("both", "port", "retail"), default="both",
+                   help="'port' re-runs only the port and REUSES the cached "
+                        "retail capture (the fast port-fixing loop)")
+    c.add_argument("--amp", type=float, default=None,
+                   help="white-diff amplification (default: spec.amp)")
+    c.add_argument("--remote", default=DEFAULT_REMOTE)
+    c.set_defaults(func=cmd_capture)
+
+    r = sub.add_parser("recapture",
+                       help="re-drive an existing session from its spec.json")
+    r.add_argument("session")
+    r.add_argument("--only", choices=("both", "port", "retail"), default="both",
+                   help="'port' re-runs only the port + reuses cached retail")
+    r.add_argument("--target", choices=("both", "openmare"))
+    r.add_argument("--remote", default=DEFAULT_REMOTE)
+    r.set_defaults(func=cmd_recapture)
+
+    d = sub.add_parser("drill", help="recapture one OVERVIEW sub-window dense")
+    d.add_argument("session", help="the OVERVIEW session to drill into")
+    d.add_argument("--at", type=int, required=True, metavar="IDX",
+                   help="viewer index in the overview "
+                        "(→ label window.start + IDX*stride)")
+    d.add_argument("--span", type=int, default=24, metavar="N",
+                   help="dense frames from there (default 24; engine slots cap)")
+    d.add_argument("--session-out", help="child session name")
+    d.add_argument("--target", choices=("both", "openmare"))
+    d.add_argument("--remote", default=DEFAULT_REMOTE)
+    d.set_defaults(func=cmd_drill)
+
+    s = sub.add_parser("serve", help="open the scrubbing viewer")
+    s.add_argument("--session", help="session to open by default")
+    s.add_argument("--host", default="127.0.0.1")
+    s.add_argument("--port", type=int, default=8778)
+    s.add_argument("--remote", default=DEFAULT_REMOTE,
+                   help="frida host:port the record panel attaches to")
+    s.set_defaults(func=cmd_serve)
+
+    a = sub.add_parser("apply", help="marks (edits.jsonl) → session worklist.md")
+    a.add_argument("session")
+    a.add_argument("--dry-run", action="store_true")
+    a.set_defaults(func=cmd_apply)
+    return ap
+
+
+def main(argv=None) -> int:
+    args = build_parser().parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
