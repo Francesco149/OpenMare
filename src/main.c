@@ -1002,7 +1002,11 @@ static void anchor_frame_tick(void)
 {
     if (!g_anchor_active) return;
     struct anchor_world aw = {
-        .game_mode        = 1,   /* port lives in the menu shell for now (1 = in menus) */
+        /* retail var_game_mode: 10 once the world is built + the in-game
+         * render runs (here: the --render-town path with the world loaded),
+         * else 1 (menu shell). Lets --capture-at-anchor INGAME fire on the
+         * port so one anchor spec drives both targets (trace-studio S1). */
+        .game_mode        = (g_render_town && g_world_loaded) ? 10 : 1,
         .subscreen_active = 0,   /* no sub-screen object ported yet */
         .menu_ready       = g_menu_rendered,
     };
@@ -1635,6 +1639,19 @@ static void parse_cmdline(LPSTR lpCmdLine)
     if (strstr(lpCmdLine, "--render-town")) {
         g_render_town = 1;
         if (g_load_town < 0) g_load_town = 0;   /* render implies loading town 0 */
+    }
+
+    /* --scroll-cell R,C — override the scrollmap origin (trace-studio sessions
+     * pin the framing to what a given retail capture shows). */
+    p = strstr(lpCmdLine, "--scroll-cell ");
+    if (p) {
+        char *end = NULL;
+        int r = (int)strtol(p + 14, &end, 10);
+        if (end && *end == ',') {
+            int c = (int)strtol(end + 1, NULL, 10);
+            worldrender_set_scroll(r, c);
+            log_line("--scroll-cell %d,%d (scrollmap origin override)", r, c);
+        }
     }
 
     p = strstr(lpCmdLine, "--grab-frame ");

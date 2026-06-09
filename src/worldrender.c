@@ -363,6 +363,20 @@ static void draw_objects(const uint32_t *grid, int W, int H,
 #define SCROLL_ROW 48
 #define SCROLL_COL 59
 
+/* Runtime scroll-origin override (--scroll-cell R,C). Defaults to the live-
+ * measured cell above; lets trace-studio sessions pin the framing to what a
+ * given retail capture actually shows (a fresh new-game may land at the
+ * worldcam-DERIVED row 44 — the live 48 may have been a scrolled state; the
+ * studio comparison is the experiment that settles it). */
+static int g_scroll_row = SCROLL_ROW;
+static int g_scroll_col = SCROLL_COL;
+
+void worldrender_set_scroll(int row, int col)
+{
+    g_scroll_row = row;
+    g_scroll_col = col;
+}
+
 /* In-game UI frame — the static GAMESCREEN0 chrome (scripts/screenGame.ini).
  * The top bar is 42px (= VP_Y); the right panel is 284px.  The frame is five
  * fixed blits whose retail positions were confirmed by template-matching each
@@ -559,7 +573,7 @@ void worldrender_draw(const world_t *w, int screen_w, int screen_h)
      * the viewport. Screen-x of the leftmost column starts at vp_x − half_w
      * (the wide-sprite left-overhang start; save-load.md "Viewport ORIGIN
      * correction"); screen-y at the viewport top. */
-    const int scol = SCROLL_COL, srow = SCROLL_ROW;
+    const int scol = g_scroll_col, srow = g_scroll_row;
     const int ox = VP_X - HALF_W;
     const int oy = VP_Y;
 
