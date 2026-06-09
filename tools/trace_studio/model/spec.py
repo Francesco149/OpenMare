@@ -132,6 +132,28 @@ class Spec:
         return p
 
 
+def spec_from_recording(trace_path: Path) -> Spec:
+    """Synthesize a default spec for a RAW RECORDING (the studio's record→view
+    flow): replay the recording on retail, window at the LAST anchor the
+    recording entered (the scene the user ended in — what they recorded to look
+    at), dense 24 frames. The port gets NO forced args: if it can't reach the
+    anchor it captures 0 and the verdict says so honestly; edit the session's
+    spec.json (e.g. add --render-town + forced_state for INGAME) to force."""
+    from . import ops as ops_mod
+    anchor = "MAIN_MENU"
+    sidecar = trace_path.with_name(f"{trace_path.stem}.anchors.jsonl")
+    firings = ops_mod.read_anchor_stream(sidecar)
+    if firings:
+        anchor = firings[-1]["anchor"]
+    extent = ops_mod.trace_extent(trace_path) or 600
+    return Spec(
+        trace=str(trace_path),
+        window=Window(anchor=anchor, start=0, count=24, stride=1),
+        retail_max_frames=extent + 400,
+        notes=f"auto spec from recording {trace_path.name} (last anchor {anchor})",
+    )
+
+
 def resolve_spec(arg: str) -> Path:
     """A spec file path, or a name → tests/studio/<name>.spec.json."""
     p = Path(arg)

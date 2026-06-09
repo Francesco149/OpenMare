@@ -42,9 +42,31 @@ class CaptureConfig:
     amp: float | None = None
 
 
+def _looks_like_recording(path: Path) -> bool:
+    """A raw message trace (recorder output): first JSON row has frame+msg."""
+    try:
+        for ln in path.read_text().splitlines()[:5]:
+            s = ln.strip()
+            if not s or s.startswith("#"):
+                continue
+            o = json.loads(s)
+            return isinstance(o, dict) and "frame" in o and "msg" in o
+    except (OSError, json.JSONDecodeError):
+        pass
+    return False
+
+
 def run_capture(cfg: CaptureConfig) -> int:
     spec_path = spec_mod.resolve_spec(cfg.spec)
-    spec = spec_mod.load_spec(spec_path)
+    if _looks_like_recording(spec_path):
+        # The record→view flow hands us a raw recording, not a spec: synthesize
+        # one (window at the recording's last-entered anchor; see model/spec).
+        spec = spec_mod.spec_from_recording(spec_path)
+        _log(f"raw recording → auto spec: window {spec.window.anchor}"
+             f"+[0..{spec.window.last_label}] (edit the session's spec.json "
+             f"to adjust)")
+    else:
+        spec = spec_mod.load_spec(spec_path)
 
     # Window overrides (the drill path): a sub-window at dense cadence.
     if cfg.caprange:
