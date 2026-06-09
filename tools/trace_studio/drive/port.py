@@ -111,13 +111,22 @@ def capture_port(*, spec: Spec, port_dir: Path, result: dict) -> None:
         _log(result["port_error"])
     result["port_elapsed_ms"] = int((time.monotonic() - t0) * 1000)
 
-    # Collect: labelled grabs → frames/frame_<label>.bmp (label space).
+    # Collect: labelled grabs → frames/frame_<label>.bmp (label space),
+    # cropping to the spec's port content box when set (the port's fixed
+    # 1280x1024 secondary leaves menu-phase content top-left in an oversized
+    # surface — see model/spec.py port_crop).
     n = 0
     for p in sorted(grabs.glob("anchor_*.bmp")):
         lb = _label_of(p.stem, win.anchor)
         if lb is None:
             continue
-        shutil.copyfile(p, frames_dir / f"frame_{lb:05d}.bmp")
+        dst = frames_dir / f"frame_{lb:05d}.bmp"
+        if spec.port_crop:
+            from PIL import Image
+            x, y, w, h = spec.port_crop
+            Image.open(p).crop((x, y, x + w, y + h)).save(dst)
+        else:
+            shutil.copyfile(p, dst)
         p.unlink()
         n += 1
     result["port_frames"] = n

@@ -66,6 +66,12 @@ class Spec:
     port_forced_state: bool = False
     port_frames: int | None = None       # None = auto (last_label + margin)
     port_timeout_ms: int | None = None
+    # [x, y, w, h] crop applied to the port's captures at collection. The
+    # port's secondary is a fixed 1280x1024 today, so menu-phase content sits
+    # top-left in an oversized surface (retail's menu surface is a true
+    # 800x600) — a REAL drop-in gap (src/ should mode-set per scene phase like
+    # retail); the crop makes the comparison usable until that lands.
+    port_crop: tuple[int, int, int, int] | None = None
     retail_resolution: tuple[int, int] | None = None
     retail_max_frames: int = 1200
     retail_duration_ms: int = 180_000
@@ -86,6 +92,7 @@ class Spec:
         p = d.get("port") or {}
         r = d.get("retail") or {}
         res = r.get("resolution")
+        crop = p.get("crop")
         return cls(
             path=path,
             trace=d.get("trace"),
@@ -94,6 +101,7 @@ class Spec:
             port_forced_state=bool(p.get("forced_state", False)),
             port_frames=(int(p["frames"]) if p.get("frames") else None),
             port_timeout_ms=(int(p["timeout_ms"]) if p.get("timeout_ms") else None),
+            port_crop=(tuple(int(v) for v in crop) if crop else None),
             retail_resolution=(int(res[0]), int(res[1])) if res else None,
             retail_max_frames=int(r.get("max_frames", 1200)),
             retail_duration_ms=int(r.get("duration_ceiling_ms", 180_000)),
@@ -109,7 +117,8 @@ class Spec:
             "window": {"anchor": self.window.anchor, "start": self.window.start,
                        "count": self.window.count, "stride": self.window.stride},
             "port": {"args": self.port_args, "forced_state": self.port_forced_state,
-                     "frames": self.port_frames, "timeout_ms": self.port_timeout_ms},
+                     "frames": self.port_frames, "timeout_ms": self.port_timeout_ms,
+                     "crop": (list(self.port_crop) if self.port_crop else None)},
             "retail": {"resolution": (list(self.retail_resolution)
                                       if self.retail_resolution else None),
                        "max_frames": self.retail_max_frames,

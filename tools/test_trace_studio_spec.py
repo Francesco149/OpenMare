@@ -39,9 +39,11 @@ def main() -> int:
     # ── 1) spec round-trip + window expansion ────────────────────────────────
     d = {"trace": "traces/new_game.jsonl",
          "window": {"anchor": "INGAME", "start": 4, "count": 6, "stride": 8},
-         "port": {"args": ["--render-town"], "forced_state": True},
+         "port": {"args": ["--render-town"], "forced_state": True,
+                  "crop": [0, 0, 800, 600]},
          "retail": {"resolution": [1280, 1024], "max_frames": 900}}
     sp = SPEC.Spec.from_dict(d)
+    want(sp.port_crop == (0, 0, 800, 600), f"crop wrong: {sp.port_crop}")
     want(sp.window.labels == [4, 12, 20, 28, 36, 44],
          f"labels wrong: {sp.window.labels}")
     want(sp.window.last_label == 44, f"last_label wrong: {sp.window.last_label}")

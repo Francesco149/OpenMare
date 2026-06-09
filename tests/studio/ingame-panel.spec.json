@@ -1,0 +1,11 @@
+{
+  "trace": "traces/new_game.jsonl",
+  "window": {"anchor": "INGAME", "start": 0, "count": 24, "stride": 1},
+  "port": {"args": ["--render-town", "--scroll-cell", "47,59"], "forced_state": true,
+           "frames": null, "timeout_ms": 90000},
+  "retail": {"resolution": [1280, 1024], "max_frames": 450,
+             "duration_ceiling_ms": 120000, "force_windowed": true},
+  "rng_seed": 12648430,
+  "amp": 6.0,
+  "notes": "THE work-front session (M2 panel widgets): retail replays new_game.jsonl to INGAME@~339 (rng 0xC0FFEE pins boot entropy; trees carry the known per-launch heap drift); the port FORCES the state via --render-town at scroll 47,59 — the fresh-new-game scroll, MEASURED by phase correlation against this very capture (pixel-exact dx=dy=0; the old live ground truth sat at 48, the worldcam derivation says 44 — reconciliation still open, save-load.md). Expected residual diff: retail's new-game TOWN CONTENT (city wall/houses/stalls/people — game-state instantiation the port doesn't do yet), water animation, tree drift. The right-panel widget region is the comparison target; frame 0 is the INGAME entry transition (hot by nature)."
+}

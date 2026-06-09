@@ -1,0 +1,11 @@
+{
+  "trace": null,
+  "window": {"anchor": "MAIN_MENU", "start": 4, "count": 24, "stride": 2},
+  "port": {"args": [], "forced_state": false, "frames": null, "timeout_ms": null,
+           "crop": [0, 0, 800, 600]},
+  "retail": {"resolution": null, "max_frames": 400,
+             "duration_ceiling_ms": 60000, "force_windowed": true},
+  "rng_seed": 12648430,
+  "amp": 6.0,
+  "notes": "TRUE both-sides-live session: idle boot to the main menu on both targets, window at MAIN_MENU+4 (skip the entry fade-in frames), 24 frames @ stride 2. Known gaps: cursor position delta (port seeds its own cursor), 16-bit 565 secondary. rng_seed 0xC0FFEE."
+}
