@@ -1,7 +1,8 @@
 # Finding: Input trace recording via `user32!DispatchMessage*`
 
-> Last revised: 2026-06-02 (IME-window-clobber bug root-caused + fixed — see
->   §"The `g_dispatch_hwnd` IME-window-clobber bug").
+> Last revised: 2026-06-10 (anchor-gated **segtrace** replay landed — see
+>   §"Anchor-gated segtrace replay"; the 2026-06-02 IME fix below is preserved
+>   verbatim by it — only the scheduling changed).
 > Cross-references:
 > - `tools/frida/openmare-agent.js` `installInputRecorderHooks()` — the
 >   hook implementation.
@@ -535,3 +536,58 @@ Why class-based and **not** identity (`== g_create_hwnd_a`) or an ancestor walk
 > 📍 `tools/frida/openmare-agent.js` — `hwndBelongsToGame()` + the
 > `g_dispatch_hwnd` comment block; validated against retail via
 > `cutestation.soy:27042`, `runs/ingame-fix-{3,4,5}` (INGAME@339, 3/3).
+
+## Anchor-gated segtrace replay (2026-06-10, trace-studio S3 piece 3)
+
+The raw-JSONL replay above fires each recorded row at its **absolute** frame.
+That desyncs under turbo or any timing variance — a load screen that stretches
+shifts every subsequent input off its target. The fix replays a **segtrace**:
+the same anchor-gated format the port consumes (`src/input_segtrace.{c,h}`,
+distilled by `tools/distill_segtrace.py`), so retail and the port now consume
+the *same* trace file.
+
+- A segtrace interleaves `{"wait": NAME}` sync ops with input rows whose `frame`
+  is **relative** to the anchor that opened their segment.
+- On replay each side spins until the named state *actually* fires, then counts
+  frames from there — inputs after a stretchy load stay pinned to the state, not
+  the clock.
+
+**Driver** (`frida_capture.py` `_run_capture_impl`): `--input-trace` auto-detects
+a segtrace by content (any `{"wait"}` op) and passes the ordered op stream
+verbatim as `input_segtrace` (file order preserved — frames are per-segment
+relative, never globally sorted). A flat trace still takes the `input_trace`
+path unchanged.
+
+**Agent** (`openmare-agent.js`): builds `g_input_segs` — segment 0 holds
+pre-anchor / raw rows at base 0 (== absolute replay, the proven path); each later
+segment waits on an anchor. `anchorTick` (already deriving the screen-state edge
+for `anchors.jsonl`) tees each firing to `inputReplayNoteAnchor`, which arms a
+pending advance iff the *next* segment waits on that anchor. The input-force
+`onLeave` — which owns the Send/Post dispatch machinery and the IME-class-gated
+target (above) — consumes the pending advance: flush the closing segment's
+stragglers, open the next segment based at the firing frame, then drain rows due
+by the current frame (`drainSegment`). The per-row injection (`dispatchRow`) is
+byte-identical to the absolute path — **only the scheduling changed** — so the
+IME class-gate and the Send/Post/globals-poke split are untouched. The state
+machine mirrors `input_segtrace.c` (host-tested, 24 checks).
+
+**Ordering.** The frame-counter hook's `onLeave` (→ `anchorTick` → the pending
+note) is installed before the input-force hook's `onLeave` (the drain), so the
+note lands before the drain on the firing frame. It is also robust if that order
+ever flips: the segment base is captured *at* the firing frame regardless, and
+every segment's first row is at relative frame ≥ 1 (SUBSCREEN's first row is
+rel 1; INGAME has none), so no row can fire a frame late.
+
+**Verified live** (`runs/seg-verify-retail/`, retail via `cutestation.soy:27042`,
+turbo + hidden + 1280×1024, rng `0xC0FFEE`): the driver loads `116 rows across 3
+anchor-gated segments [seg0→MAIN_MENU→SUBSCREEN→INGAME]`; `input_seg_open` fires
+MAIN_MENU@1, SUBSCREEN@216, INGAME@339; the Start-Game confirm click dispatches
+at `requested=326 actual=326` (= SUBSCREEN base 216 + rel 110); the run reaches
+**INGAME@339** and captures the in-game frame — identical to the raw-absolute
+path it replaces, now turbo-immune.
+
+> 📍 `tools/frida/openmare-agent.js` — `buildSegsFromSegtrace` /
+> `inputReplayNoteAnchor` / `installInputForceHook` (`dispatchRow` +
+> `drainSegment` + the segment-gated `onLeave`); `tools/frida_capture.py`
+> `_run_capture_impl` segtrace detection; `src/input_segtrace.c` is the
+> port-side twin.

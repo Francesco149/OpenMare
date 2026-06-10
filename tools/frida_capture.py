@@ -1237,35 +1237,73 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
         # Either file shape works — we pull only those four fields. Entries
         # without a numeric `msg` are skipped (covers the legacy openrecet-style
         # `{frame, buttons}` stub, which carries no WM_* payload to replay).
+        # Two replay formats share --input-trace:
+        #   * a flat trace (absolute frames) → input_trace, the proven path;
+        #   * a segtrace (distill_segtrace.py: {wait NAME} ops interleaved with
+        #     rows whose frames are RELATIVE to each segment's anchor) → passed
+        #     verbatim as the ordered input_segtrace op stream, which the agent
+        #     segments + anchor-gates (mirroring src/input_segtrace.c). Detected
+        #     by content (any {"wait": ...} op), so .seg.jsonl or not both work.
         trace_entries: list[dict[str, int | str]] = []
+        seg_ops: list[dict[str, int | str]] = []
         if cfg.input_trace_path and cfg.input_trace_path.exists():
-            skipped = 0
+            recs: list[dict] = []
+            is_segtrace = False
             for raw in cfg.input_trace_path.read_text().splitlines():
                 line = raw.strip()
                 if not line or line.startswith("#"):
                     continue
                 rec = json.loads(line)
-                msg = rec.get("msg")
-                if not isinstance(msg, int) or msg <= 0:
-                    skipped += 1
-                    continue
-                trace_entries.append({
-                    "frame":    int(rec["frame"]),
-                    "msg":      int(msg),
-                    "wparam":   int(rec.get("wparam", 0)) & 0xffffffff,
-                    "lparam":   int(rec.get("lparam", 0)) & 0xffffffff,
-                    "msg_name": str(rec.get("msg_name", "")),
-                })
-            trace_entries.sort(key=lambda r: int(r["frame"]))
-            f_log.write(f"[input] loaded {len(trace_entries)} replay entries from "
-                        f"{cfg.input_trace_path} (force_input={cfg.force_input}, "
-                        f"skipped={skipped} non-WM_* lines)\n")
+                recs.append(rec)
+                if isinstance(rec, dict) and isinstance(rec.get("wait"), str):
+                    is_segtrace = True
+            if is_segtrace:
+                # Keep file order (frames are per-segment-relative — never sort).
+                # caprange / unknown ops are dropped (retail capture is driven by
+                # --capture-at-anchor, not the trace).
+                n_rows = 0
+                for rec in recs:
+                    if isinstance(rec.get("wait"), str):
+                        seg_ops.append({"wait": str(rec["wait"])})
+                    elif isinstance(rec.get("msg"), int) and rec["msg"] > 0:
+                        seg_ops.append({
+                            "frame":    int(rec.get("frame", 0)),
+                            "msg":      int(rec["msg"]),
+                            "wparam":   int(rec.get("wparam", 0)) & 0xffffffff,
+                            "lparam":   int(rec.get("lparam", 0)) & 0xffffffff,
+                            "msg_name": str(rec.get("msg_name", "")),
+                        })
+                        n_rows += 1
+                n_waits = sum(1 for o in seg_ops if "wait" in o)
+                f_log.write(f"[input] loaded SEGTRACE: {n_rows} rows across "
+                            f"{n_waits} anchor-gated segments from "
+                            f"{cfg.input_trace_path} "
+                            f"(force_input={cfg.force_input})\n")
+            else:
+                skipped = 0
+                for rec in recs:
+                    msg = rec.get("msg")
+                    if not isinstance(msg, int) or msg <= 0:
+                        skipped += 1
+                        continue
+                    trace_entries.append({
+                        "frame":    int(rec["frame"]),
+                        "msg":      int(msg),
+                        "wparam":   int(rec.get("wparam", 0)) & 0xffffffff,
+                        "lparam":   int(rec.get("lparam", 0)) & 0xffffffff,
+                        "msg_name": str(rec.get("msg_name", "")),
+                    })
+                trace_entries.sort(key=lambda r: int(r["frame"]))
+                f_log.write(f"[input] loaded {len(trace_entries)} replay entries from "
+                            f"{cfg.input_trace_path} (force_input={cfg.force_input}, "
+                            f"skipped={skipped} non-WM_* lines)\n")
 
         t0 = time.monotonic()
         init_cfg: dict[str, Any] = {
             "capture_frames":    list(cfg.capture_frames),
             "max_frames":        cfg.max_frames,
             "input_trace":       trace_entries,
+            "input_segtrace":    seg_ops,
             "force_input":       bool(cfg.force_input),
             "force_input_async": bool(cfg.force_input_async),
             "input_via_globals": bool(cfg.input_via_globals),

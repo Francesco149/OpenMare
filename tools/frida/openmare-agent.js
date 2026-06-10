@@ -334,9 +334,23 @@ const CALL_TRACE_FLUSH_AT  = 50000;   // hard cap on buffered events per batch
 
 let g_input_force_active   = false;
 let g_input_force_sync     = true;  // SendMessageA (sync) by default; PostMessageA when false
-let g_input_trace          = [];
-let g_input_trace_i        = 0;
+let g_input_trace          = [];    // raw-trace path: flat, ABSOLUTE-frame rows
 let g_input_force_count    = 0;
+// Anchor-gated segtrace replay (S3 piece 3). g_input_segs mirrors the parsed
+// shape of src/input_segtrace.c (host-tested there): segment 0 (wait "") holds
+// pre-anchor / raw-trace rows — base 0, i.e. absolute replay, the proven path —
+// and each later segment waits on an anchor NAME, its rows' `frame`s RELATIVE to
+// the frame that anchor fires on (rebased at replay time → turbo-immune: a load
+// that stretches can't desync the inputs after it). The replay cursor
+// (seg_i/row_i/seg_base) advances when an awaited anchor fires; g_pending_anchor
+// is set by anchorTick on the state edge and consumed in installInputForceHook's
+// onLeave (which owns the dispatch machinery) — the two run 1:1 per frame, the
+// anchor note first. See findings/input-trace.md.
+let g_input_segs           = [];    // [{wait:"NAME"|"", rows:[{frame,msg,wparam,lparam,msg_name}]}]
+let g_seg_i                = 0;     // index of the current OPEN segment
+let g_row_i                = 0;     // next row to dispatch in the current segment
+let g_seg_base             = 0;     // abs frame the current segment opened on
+let g_pending_anchor       = null;  // {name, frame} set by anchorTick, consumed by the drain
 let g_post_message_a       = null;  // NativeFunction(user32!PostMessageA), bound at install
 // Global-poke replay (default). Instead of injecting WM_MOUSEMOVE and hoping
 // Windows/the wrapper preserve the lParam, write the engine's logical cursor
@@ -449,10 +463,12 @@ function watchTick(frame) {
 // Mirrors openrecet's anchor_trace; retail-only (the RVAs are retail's).
 function anchorTick(frame) {
     if (!g_is_retail_target) return;
-    // Run the state derivation if EITHER consumer is active: anchor emission
-    // (writes anchors.jsonl) or anchor-relative capture (arms a screenshot on
-    // the entry edge). The edge detection is shared.
-    if (!g_anchor_enabled && g_capture_at_anchor.length === 0) return;
+    // Run the state derivation if ANY consumer is active: anchor emission
+    // (writes anchors.jsonl), anchor-relative capture (arms a screenshot on the
+    // entry edge), or segtrace replay (gates each segment on its {wait} anchor).
+    // The edge detection is shared.
+    if (!g_anchor_enabled && g_capture_at_anchor.length === 0 &&
+        !inputSegActive()) return;
     let state;
     try {
         const mode      = rva(ADDR.var_game_mode).readU32();
@@ -468,6 +484,9 @@ function anchorTick(frame) {
         if (g_anchor_enabled) {
             send({kind: 'anchor', anchor: state, frame: frame, t_ms: nowMs()});
         }
+        // Tee the firing to the segtrace replay: if the next segment waits on
+        // this state, note it so the drain opens that segment (base = `frame`).
+        inputReplayNoteAnchor(state, frame);
         if (state === 'INGAME') dumpScrollmapGeom(frame);
         armCaptureAtAnchor(state, frame);
     }
@@ -1985,8 +2004,66 @@ function installScreenInputProbe() {
 // pump cycle. PostMessage'd here lands in the queue before the pump runs
 // (pump comes immediately after frame_limiter returns); the engine
 // dispatches our message in the same iteration. Frame-exact replay.
+// ─── anchor-gated segtrace replay: pure cursor helpers ─────────────────
+// These mirror src/input_segtrace.c's state machine (which is host-tested with
+// 24 checks). A raw trace is segment 0 alone (base 0) → absolute replay,
+// behaviourally identical to the pre-segtrace path; a segtrace adds segments
+// that each wait on an anchor before their (rebased) rows fire.
+function inputSegTotalRows() {
+    let n = 0;
+    for (let i = 0; i < g_input_segs.length; i++) n += g_input_segs[i].rows.length;
+    return n;
+}
+// 1 once the LAST segment's rows are all dispatched. A trace still parked
+// before an un-fired {wait} is NOT done — it has rows queued behind that anchor.
+function inputReplayDone() {
+    if (g_seg_i + 1 < g_input_segs.length) return false;
+    if (g_seg_i >= g_input_segs.length)    return true;
+    return g_row_i >= g_input_segs[g_seg_i].rows.length;
+}
+// Segment replay is "active" (so anchorTick must run to gate it) only when there
+// is a real anchor-waiting segment beyond segment 0 and replay is enabled.
+function inputSegActive() {
+    return g_input_force_active && g_input_segs.length > 1;
+}
+// On a screen-state edge, note that anchor `name` fired at `frame` IFF the NEXT
+// segment is waiting on it. The drain (which owns the dispatch machinery) acts on
+// it: flush the current segment's stragglers, then open the next with base=frame.
+// Re-entering an already-passed state is ignored (a segment only waits on its own
+// anchor). One pending slot suffices: anchorTick and the drain run 1:1 per
+// frame_limiter exit, anchorTick first (its call site is in the frame-counter
+// hook's onLeave, installed before this hook — see the timing rationale below).
+function inputReplayNoteAnchor(name, frame) {
+    if (g_seg_i + 1 >= g_input_segs.length) return;
+    if (g_input_segs[g_seg_i + 1].wait !== name) return;
+    g_pending_anchor = {name: name, frame: frame >>> 0};
+}
+// Build the segment list from the driver's ordered segtrace op stream
+// (cfg.input_segtrace): {wait} opens a segment; rows append to the current
+// segment in FILE ORDER (frames are per-segment-relative — never globally
+// sorted); caprange / unknown ops are dropped (retail capture is driven by
+// capture_at_anchor specs, not the trace). Mirrors input_segtrace_parse().
+function buildSegsFromSegtrace(ops) {
+    const segs = [{wait: '', rows: []}];
+    for (let i = 0; i < ops.length; i++) {
+        const op = ops[i];
+        if (op && typeof op.wait === 'string') {
+            segs.push({wait: op.wait, rows: []});
+        } else if (op && typeof op.msg === 'number' && op.msg > 0) {
+            segs[segs.length - 1].rows.push({
+                frame:    op.frame   | 0,
+                msg:      op.msg     | 0,
+                wparam:   (op.wparam | 0) >>> 0,
+                lparam:   (op.lparam | 0) >>> 0,
+                msg_name: op.msg_name || '',
+            });
+        }
+    }
+    return segs;
+}
+
 function installInputForceHook() {
-    if (g_input_trace.length === 0) {
+    if (inputSegTotalRows() === 0) {
         log('input_force: trace is empty, hook not installed');
         return;
     }
@@ -2046,23 +2123,133 @@ function installInputForceHook() {
     };
     const isMouseMsg  = function (m) { return m >= 0x200 && m <= 0x20a; };
 
+    // Dispatch ONE replay row `e` (segment-relative frame) to `target`. The
+    // message-injection logic is IDENTICAL to the proven absolute path — only
+    // the scheduling (which rows are due) moved out to drainSegment.
+    // `requestedAbs` is the absolute frame the row was scheduled for
+    // (g_seg_base + e.frame); for a raw trace g_seg_base==0 so it == e.frame.
+    const dispatchRow = function (e, requestedAbs, target) {
+        let ok = 0;
+        let lastErr = 0;
+        let api;
+        try {
+            if (g_input_via_globals && g_mouse_x_ptr !== null &&
+                isMouseMsg(e.msg)) {
+                // Mouse-safe path: never touch the OS cursor.
+                //  (1) Pin the engine's logical cursor by writing var_mouse_x/y
+                //      directly — defends the scripted position against a stray
+                //      real WM_MOUSEMOVE and is what the per-frame poll +
+                //      feather-cursor draw read.
+                //  (2) SendMessageA the event so the engine's real handler runs:
+                //      OnMouseMove (FUN_004c0d30) dispatches the move to the
+                //      active screen (→ FUN_004b93e0) which latches the hovered
+                //      menu item / fades the gold overlay; the button handlers
+                //      dispatch the click. SendMessage is synchronous, passes
+                //      lParam verbatim (no PostMessage coord mangling), and does
+                //      NOT move the physical cursor.
+                const xy = decodeXY(e.lparam >>> 0);
+                g_mouse_hold_x = xy[0];
+                g_mouse_hold_y = xy[1];
+                g_mouse_x_ptr.writeS32(g_mouse_hold_x);
+                g_mouse_y_ptr.writeS32(g_mouse_hold_y);
+                if (e.msg === 0x200) {
+                    // Move: SendMessage (sync, verbatim lParam) so OnMouseMove's
+                    // hit-test dispatch latches the hovered item this frame.
+                    ok = sendMessageA(
+                        target, e.msg >>> 0, e.wparam >>> 0, e.lparam >>> 0);
+                    api = 'globals+SendMessageA';
+                } else if (g_suppress_real_input) {
+                    // Real-input suppression filters the message queue, so a
+                    // PostMessage'd click would be dropped too — deliver clicks
+                    // via SendMessage (bypasses the queue). Handler reads globals.
+                    ok = sendMessageA(
+                        target, e.msg >>> 0, e.wparam >>> 0, e.lparam >>> 0);
+                    api = 'globals+SendMessageA(suppress)';
+                } else {
+                    // Button/wheel: PostMessage (queued) so the engine processes
+                    // the click in its OWN pump, not reentrantly from inside this
+                    // frame-limiter hook — a reentrant Exit click starts teardown
+                    // mid-render and hangs the loop. Handler reads the pinned
+                    // globals (not the lParam), so the queue-side coord recompute
+                    // is harmless here.
+                    ok = g_post_message_a(
+                        target, e.msg >>> 0, e.wparam >>> 0, e.lparam >>> 0);
+                    api = 'globals+PostMessageA';
+                }
+                if (ok === 0 && getLastError) lastErr = getLastError();
+            } else if (g_input_force_sync) {
+                // SendMessageA: synchronous, returns LRESULT from WindowProc.
+                // Bypasses the queue + Windows' mouse-coord recomputation that
+                // mangles PostMessage'd WM_MOUSE_* lParam values. (Keyboard
+                // always lands here even in globals mode — engine reads keys.)
+                ok = sendMessageA(
+                    target, e.msg >>> 0, e.wparam >>> 0, e.lparam >>> 0);
+                api = 'SendMessageA';
+                if (ok === 0 && getLastError) lastErr = getLastError();
+            } else {
+                ok = g_post_message_a(
+                    target, e.msg >>> 0, e.wparam >>> 0, e.lparam >>> 0);
+                api = 'PostMessageA';
+                if (ok === 0 && getLastError) lastErr = getLastError();
+            }
+        } catch (ex) {
+            err('input_force.post', ex.message);
+            ok = -1;
+            api = 'exception';
+        }
+        g_input_force_count++;
+        send({kind:            'input_forced',
+              requested_frame: requestedAbs,
+              actual_frame:    frameNo(),
+              seg:             g_input_segs[g_seg_i].wait || '(abs)',
+              msg:             e.msg,
+              msg_name:        e.msg_name || '',
+              wparam:          e.wparam,
+              lparam:          e.lparam,
+              ok:              ok,
+              last_error:      lastErr,
+              api:             api,
+              target_hwnd:     hwndKey(target),
+              target_src:      (target === g_dispatch_hwnd ? 'dispatch'
+                                                           : 'create_a'),
+              seq:             g_input_force_count,
+              t_ms:            nowMs()});
+    };
+    // Dispatch the current segment's rows whose absolute frame (g_seg_base +
+    // row.frame) is <= `upto`. Mirrors input_segtrace.c drain(). `upto` =
+    // 0xffffffff flushes the whole segment (straggler flush on anchor advance).
+    const drainSegment = function (upto, target) {
+        if (g_seg_i >= g_input_segs.length) return;
+        const seg = g_input_segs[g_seg_i];
+        while (g_row_i < seg.rows.length) {
+            const e = seg.rows[g_row_i];
+            const abs = (g_seg_base + e.frame) >>> 0;
+            if (abs > upto) break;
+            g_row_i++;
+            dispatchRow(e, abs, target);
+        }
+    };
+
     Interceptor.attach(rva(ADDR.fn_frame_limiter), {
         onLeave: function () {
             // Hold the scripted cursor position against stray real moves:
-            // re-assert it every frame while the trace is still draining.
+            // re-assert it every frame while the replay still has rows to
+            // deliver (including while parked before an un-fired {wait}).
             // Costs two writes/frame and makes the physical mouse irrelevant.
             if (g_input_via_globals && g_mouse_x_ptr !== null &&
-                g_mouse_hold_x !== null &&
-                g_input_trace_i < g_input_trace.length) {
+                g_mouse_hold_x !== null && !inputReplayDone()) {
                 g_mouse_x_ptr.writeS32(g_mouse_hold_x);
                 g_mouse_y_ptr.writeS32(g_mouse_hold_y);
             }
-            if (g_input_trace_i >= g_input_trace.length) return;
-            // Pick a valid PostMessage target: dispatch HWND first (the
-            // engine's actual input target — updated every DispatchMessage),
-            // CreateWindowExA result as a fallback for the brief window
-            // before the engine has dispatched anything. If both are null
-            // or stale, skip this iter (we'll retry next frame).
+            // Nothing left to do and no anchor advance pending → idle. (A pending
+            // anchor always implies a not-yet-opened segment, so !done here.)
+            if (inputReplayDone() && g_pending_anchor === null) return;
+            // Pick a valid Send/PostMessage target: dispatch HWND first (the
+            // engine's actual input target — updated every DispatchMessage, and
+            // class-gated to the game's own window, never the IME/OLE
+            // top-levels), CreateWindowExA result as a fallback for the brief
+            // window before the engine has dispatched anything. If both are null
+            // or stale, skip this iter (retry next frame; a pending anchor waits).
             let target = null;
             if (g_dispatch_hwnd !== null &&
                 isWindow && isWindow(g_dispatch_hwnd) !== 0) {
@@ -2073,124 +2260,45 @@ function installInputForceHook() {
             }
             if (target === null) return;
             const f = frameNo();
-            while (g_input_trace_i < g_input_trace.length &&
-                   g_input_trace[g_input_trace_i].frame <= f) {
-                const e = g_input_trace[g_input_trace_i++];
-                let ok = 0;
-                let lastErr = 0;
-                let api;
-                try {
-                    if (g_input_via_globals && g_mouse_x_ptr !== null &&
-                        isMouseMsg(e.msg)) {
-                        // Mouse-safe path: never touch the OS cursor.
-                        //  (1) Pin the engine's logical cursor by writing
-                        //      var_mouse_x/y directly — defends the scripted
-                        //      position against a stray real WM_MOUSEMOVE
-                        //      (cursor wandering over the window) and is what
-                        //      the per-frame poll + feather-cursor draw read.
-                        //  (2) SendMessageA the event so the engine's real
-                        //      handler runs: OnMouseMove (FUN_004c0d30)
-                        //      dispatches the move to the active screen
-                        //      (→ FUN_004b93e0) which latches the hovered menu
-                        //      item / fades the gold overlay; the button
-                        //      handlers dispatch the click. SendMessage is
-                        //      synchronous and passes lParam verbatim (no
-                        //      PostMessage coord mangling) and does NOT move
-                        //      the physical cursor.
-                        const xy = decodeXY(e.lparam >>> 0);
-                        g_mouse_hold_x = xy[0];
-                        g_mouse_hold_y = xy[1];
-                        g_mouse_x_ptr.writeS32(g_mouse_hold_x);
-                        g_mouse_y_ptr.writeS32(g_mouse_hold_y);
-                        if (e.msg === 0x200) {
-                            // Move: SendMessage (sync, verbatim lParam) so
-                            // OnMouseMove's hit-test dispatch latches the
-                            // hovered item this frame. Coords must be exact,
-                            // hence sync (PostMessage would mangle the lParam).
-                            ok = sendMessageA(
-                                target, e.msg >>> 0, e.wparam >>> 0,
-                                e.lparam >>> 0);
-                            api = 'globals+SendMessageA';
-                        } else if (g_suppress_real_input) {
-                            // Real-input suppression filters the message queue,
-                            // so a PostMessage'd click would be dropped too —
-                            // deliver clicks via SendMessage (bypasses the
-                            // queue). The handler reads the pinned globals.
-                            ok = sendMessageA(
-                                target, e.msg >>> 0, e.wparam >>> 0,
-                                e.lparam >>> 0);
-                            api = 'globals+SendMessageA(suppress)';
-                        } else {
-                            // Button/wheel: PostMessage (queued) so the engine
-                            // processes the click in its OWN pump, not
-                            // reentrantly from inside our frame-limiter hook —
-                            // a reentrant Exit click starts teardown mid-render
-                            // and hangs the loop. The handler reads the pinned
-                            // globals (not the lParam), so the queue-side coord
-                            // recompute is harmless here.
-                            ok = g_post_message_a(
-                                target, e.msg >>> 0, e.wparam >>> 0,
-                                e.lparam >>> 0);
-                            api = 'globals+PostMessageA';
-                        }
-                        if (ok === 0 && getLastError) lastErr = getLastError();
-                    } else if (g_input_force_sync) {
-                        // SendMessageA: synchronous, returns LRESULT from
-                        // WindowProc. Bypasses the queue + Windows' mouse-
-                        // coord recomputation that mangles PostMessage'd
-                        // WM_MOUSE_* lParam values. Engine WindowProc runs
-                        // on our stack — re-entrancy risk noted in install
-                        // banner, but for sparse menu-click traces it's
-                        // empirically fine. (Keyboard always lands here even
-                        // in globals mode — the engine reads key messages.)
-                        ok = sendMessageA(
-                            target,
-                            e.msg    >>> 0,
-                            e.wparam >>> 0,
-                            e.lparam >>> 0);
-                        api = 'SendMessageA';
-                        if (ok === 0 && getLastError) lastErr = getLastError();
-                    } else {
-                        ok = g_post_message_a(
-                            target,
-                            e.msg    >>> 0,
-                            e.wparam >>> 0,
-                            e.lparam >>> 0);
-                        api = 'PostMessageA';
-                        if (ok === 0 && getLastError) lastErr = getLastError();
-                    }
-                } catch (ex) {
-                    err('input_force.post', ex.message);
-                    ok = -1;
-                    api = 'exception';
+            // Act on a just-fired anchor (noted by anchorTick, which ran earlier
+            // this same frame in the frame-counter hook's onLeave): flush the
+            // current segment's stragglers — all due by now, since the distiller
+            // buckets a row into the segment BEFORE the next anchor — then open
+            // the next segment based at the firing frame, so its rows rebase to
+            // when the state ACTUALLY arrived (turbo-immunity).
+            if (g_pending_anchor !== null) {
+                const pend = g_pending_anchor;
+                g_pending_anchor = null;
+                if (g_seg_i + 1 < g_input_segs.length &&
+                    g_input_segs[g_seg_i + 1].wait === pend.name) {
+                    drainSegment(0xffffffff, target);   // flush stragglers
+                    g_seg_i++;
+                    g_row_i = 0;
+                    g_seg_base = pend.frame;
+                    send({kind: 'input_seg_open', wait: pend.name,
+                          base: pend.frame, seg_index: g_seg_i, frame: f,
+                          t_ms: nowMs()});
                 }
-                g_input_force_count++;
-                send({kind:            'input_forced',
-                      requested_frame: e.frame,
-                      actual_frame:    f,
-                      msg:             e.msg,
-                      msg_name:        e.msg_name || '',
-                      wparam:          e.wparam,
-                      lparam:          e.lparam,
-                      ok:              ok,
-                      last_error:      lastErr,
-                      api:             api,
-                      target_hwnd:     hwndKey(target),
-                      target_src:      (target === g_dispatch_hwnd ? 'dispatch'
-                                                                   : 'create_a'),
-                      seq:             g_input_force_count,
-                      t_ms:            nowMs()});
             }
+            // Dispatch this segment's rows due by the current frame.
+            drainSegment(f, target);
         },
     });
     const mouseMethod = (g_input_via_globals && g_mouse_x_ptr !== null)
         ? 'globals-poke (var_mouse_x/y @ ' + g_mouse_x_ptr + '/' +
           g_mouse_y_ptr + ', no OS cursor)'
         : (g_input_force_sync ? 'SendMessageA' : 'PostMessageA');
+    const seg0 = g_input_segs[0].rows;
+    const nWaits = g_input_segs.reduce(
+        function (a, s) { return a + (s.wait ? 1 : 0); }, 0);
+    const shape = (nWaits > 0)
+        ? (nWaits + ' anchor-gated segments [' +
+           g_input_segs.map(function (s) { return s.wait || 'seg0'; }).join('→') +
+           ']')
+        : ('absolute, first frame=' + (seg0[0] ? seg0[0].frame : '-') +
+           ' last frame=' + (seg0.length ? seg0[seg0.length - 1].frame : '-'));
     log('input_force hook installed @ fn_frame_limiter onLeave: ' +
-        g_input_trace.length + ' entries pending, ' +
-        'first frame=' + g_input_trace[0].frame + ' ' +
-        'last frame=' + g_input_trace[g_input_trace.length - 1].frame + ' ' +
+        inputSegTotalRows() + ' rows, ' + shape + ', ' +
         'mouse=' + mouseMethod + ' ' +
         'keyboard=' + (g_input_force_sync ? 'SendMessageA' : 'PostMessageA'));
 }
@@ -4655,24 +4763,32 @@ rpc.exports = {
             return {name: String(s.name), offset: (s.offset | 0), done: false};
         });
         g_capture_labels = {};
-        // Input trace: accept the lossless recorder schema (input.jsonl
-        // entries: {frame, msg, wparam, lparam, msg_name, ...}) or the
-        // sparse extractor's --json output (input_summary.py: same field
-        // set plus 'kind'). Skip entries without a numeric msg — drops
-        // legacy {frame, buttons} masks (the old openrecet-style stub
-        // schema) which carries no WM_* payload to replay.
-        g_input_trace = (cfg.input_trace || [])
-            .filter(function (e) { return typeof e.msg === 'number' && e.msg > 0; })
-            .map(function (e) {
-                return {
-                    frame:    e.frame  | 0,
-                    msg:      e.msg    | 0,
-                    wparam:   (e.wparam | 0) >>> 0,
-                    lparam:   (e.lparam | 0) >>> 0,
-                    msg_name: e.msg_name || '',
-                };
-            })
-            .sort(function (a, b) { return a.frame - b.frame; });
+        // Build the replay segment list. A segtrace (cfg.input_segtrace: the
+        // ordered op stream incl. {wait} ops) → anchor-gated segments; otherwise
+        // the flat cfg.input_trace → a single base-0 segment, i.e. absolute
+        // replay (the proven path). input_trace accepts the lossless recorder
+        // schema (input.jsonl: {frame, msg, wparam, lparam, msg_name, ...}) or
+        // input_summary.py's --json; entries without a numeric msg are dropped
+        // (legacy {frame, buttons} masks carry no WM_* payload to replay).
+        if (cfg.input_segtrace && cfg.input_segtrace.length) {
+            g_input_segs  = buildSegsFromSegtrace(cfg.input_segtrace);
+            g_input_trace = [];   // flat raw-path list unused for segtraces
+        } else {
+            g_input_trace = (cfg.input_trace || [])
+                .filter(function (e) { return typeof e.msg === 'number' && e.msg > 0; })
+                .map(function (e) {
+                    return {
+                        frame:    e.frame  | 0,
+                        msg:      e.msg    | 0,
+                        wparam:   (e.wparam | 0) >>> 0,
+                        lparam:   (e.lparam | 0) >>> 0,
+                        msg_name: e.msg_name || '',
+                    };
+                })
+                .sort(function (a, b) { return a.frame - b.frame; });
+            g_input_segs = [{wait: '', rows: g_input_trace}];
+        }
+        g_seg_i = 0; g_row_i = 0; g_seg_base = 0; g_pending_anchor = null;
         if (cfg.force_resolution) {
             g_force_resolution_w = cfg.force_resolution[0] | 0;
             g_force_resolution_h = cfg.force_resolution[1] | 0;
@@ -4715,7 +4831,8 @@ rpc.exports = {
               suppress_real_input: g_suppress_real_input,
               call_trace: g_call_trace_enabled,
               call_trace_vas: g_call_trace_vas.length,
-              trace_entries: g_input_trace.length,
+              trace_entries: inputSegTotalRows(),
+              input_segments: g_input_segs.length,
               screenshot_frames: g_screenshot_frames_remaining.length,
               force_resolution: cfg.force_resolution || null,
               rng_seed: g_rng_seed,
