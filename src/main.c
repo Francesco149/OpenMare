@@ -1052,6 +1052,9 @@ static void render_town_dev(void)
     if (!inited) {
         inited = 1;
         worldrender_init(g_sgl_archive, log_line);
+        /* Top-bar text wants [GAMESCREEN0] TopFontID=2 (tiepolo_black20);
+         * the slot was loaded by sgl_load_test_font at boot. */
+        worldrender_set_topbar_font(g_fonts[2].font);
     }
     if (g_world_loaded) {
         worldrender_draw(&g_world, g_rw, g_rh);

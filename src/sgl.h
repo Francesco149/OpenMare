@@ -169,7 +169,9 @@ typedef void *(*sgl_MemoryFont_CreateFixed_fn)      (const char *charset,
                                                       int advance);
 typedef void (*sgl_FreeFont_fn)           (void *font);
 typedef void (*sgl_SetFont_fn)            (void *font);
-typedef void (*sgl_SetTextMode_fn)        (int mode);  /* 0 = left-align, 2 = right-align, 3 = center (x is anchor) */
+typedef void (*sgl_SetTextMode_fn)        (int mode);  /* x-anchor alignment: 2 = right, 3 = center, else left.  0 and 1
+                                                        * draw identically (DLL FUN_0500edb0 only tests ==2 / ==3);
+                                                        * retail passes 1 for left-aligned top-bar text. */
 typedef void (*sgl_DrawText_fn)           (int x, int y, const char *str);
 /* sgl_SetBlendMode(mode) — save+set the active blend mode; returns
  * prior mode (single-byte at screen+0x37 inside the SGL DLL).  Mode 0

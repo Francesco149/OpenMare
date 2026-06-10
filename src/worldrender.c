@@ -627,6 +627,125 @@ static void draw_topbar_buttons(int screen_w)
                        HOURGLASS_W, HOURGLASS_H);
 }
 
+/* Top-bar dynamic row — the einwohner/kontor icons + the five text strings
+ * (money, date, town name, population, kontor count): the last gap in the
+ * top-bar band.
+ *
+ * RE provenance (pm43, runs/topbar-text/):
+ *   - text trace (trace3, --text-trace + rng 0xC0FFEE): every in-game
+ *     sgl_DrawText with live render state.  All five strings draw with font
+ *     slot 2 ([GAMESCREEN0] TopFontID=2), constant color 0xff000000, y=3
+ *     ([GAMESCREEN0] TopBarYSpacing=3), dest -1, via FUN_004c1780 (the
+ *     font-slot DrawString: SetRenderDest, SetFont(slot+0x98),
+ *     SetTextMode(mode), DrawText(x,y,str), restore dest); per-frame caller
+ *     FUN_004285c0 (GAMESCREEN0 draw).
+ *   - alignment = sgl_SetTextMode: the SGL DrawText impl (DLL FUN_0500edb0)
+ *     does x -= width (mode 2) / x -= width/2 (mode 3), else left-aligns
+ *     (modes 0/1 draw identically).
+ *   - icons (trace2, --minimap-trace --minimap-panel-x 0): one-time
+ *     composite via the chrome channel ret 0x4ad829 — einwohner bust 32×27
+ *     at (40,0) from cell (0,0), kontor at (944,0) = (panel−52, 0) from
+ *     cell (36,0) of images/einwohner_haus_TP.tga ([TEX16033], 6 cells of
+ *     36×28: einwohner/kontor × neutral/pressed/hover; the BUTTON13/14
+ *     ANIM49/50 frames use the 32×27 sub-rect).  Retail re-draws the text
+ *     every frame into clip-limited dirty rects (the FUN_00428c70..f50
+ *     invalidation helpers); the port repaints everything per frame, so
+ *     plain paint order gives the same pixels.
+ *
+ * Text x anchors (live @1280, all derived from widget geometry):
+ *   money  left  @ panel+COIN_X+COIN_W−2 = 1056  (2px into the coin's
+ *                transparent right fringe — draw after the coin)
+ *   date   right @ panel+HOURGLASS_X+2   = 1250
+ *   town   center@ panel/2               = 498   (chrome-A width / 2)
+ *   pop    left  @ EINW_ICON_X+EINW_ICON_W = 72  (icon right edge)
+ *   kontor right @ panel−52              = 944   (icon left edge)
+ *
+ * Strings: retail formats them from live simulation state (money from
+ * GAMESCREEN0+0x7c0, reformatted on a MoneyUpdateMS=60 cadence with
+ * German thousands-dots; date from the tick clock; population/kontor per
+ * town).  The port has no simulation yet, so we draw the INGAME-entry
+ * values of the canonical comparison scenario (traces/new_game.jsonl +
+ * rng 0xC0FFEE + turbo + 1280x1024, the studio session config) captured
+ * live in trace5 — same fidelity class as the hardcoded minimap viewport
+ * box.  The money READOUT is a rolling counter: the engine re-steps the
+ * displayed value toward the live balance every MoneyUpdateMS of virtual
+ * time (observed steps +10.007/+1.007 under turbo, +107 in real time —
+ * trace5 vs trace1), so it reads 10.007 only at INGAME+0..+2 and rolls on
+ * later frames: an expected dynamic residual exactly like the coin glint
+ * (water-animation policy).  The roll's phase depends on the virtual
+ * clock, hence on --turbo — a non-turbo trace reads ~29.398 at the same
+ * anchor.  Population/town/date/kontor are window-stable. */
+#define EINW_ICON_X    40   /* live blit dst (trace2); BUTTON13 Align=center */
+#define EINW_ICON_W    32
+#define EINW_ICON_H    27
+#define EINW_CELL_SX   36   /* kontor column origin in einwohner_haus_TP.tga */
+#define KONTOR_ICON_DX 52   /* panel−52 (BUTTON14 Pos=-52, panel-relative) */
+#define TOPBAR_TEXT_Y  3    /* [GAMESCREEN0] TopBarYSpacing */
+
+static const char TOPBAR_MONEY[]  = "10.007";
+static const char TOPBAR_DATE[]   = "12.Jul 1345";
+static const char TOPBAR_TOWN[]   = "Luebeck";
+static const char TOPBAR_POP[]    = "1831";
+static const char TOPBAR_KONTOR[] = "1";
+
+static void *g_einw_tex;     /* images/einwohner_haus_TP.tga ([TEX16033]) */
+static void *g_topbar_font;  /* main.c font slot 2 (TopFontID=2) */
+
+void worldrender_set_topbar_font(void *font) { g_topbar_font = font; }
+
+static void draw_topbar_icons(int screen_w)
+{
+    if (!sgl_LoadMemoryTexture) return;
+
+    if (!g_einw_tex) {
+        int prior = 0;
+        if (sgl_SetArchive) prior = ((sgl_SetArchive_fn)sgl_SetArchive)(g_container);
+        g_einw_tex = ((sgl_LoadMemoryTexture_fn)sgl_LoadMemoryTexture)(
+            "images/einwohner_haus_TP.tga", 3);
+        if (g_log) g_log("draw_topbar_icons: einwohner_haus_TP load → %p", g_einw_tex);
+        if (sgl_SetArchive) ((sgl_SetArchive_fn)sgl_SetArchive)(prior);
+    }
+    if (!g_einw_tex) return;
+
+    int panel = screen_w - PANEL_W;
+    sgl_blit_alpha(g_einw_tex, 0, 0, EINW_ICON_X, 0, EINW_ICON_W, EINW_ICON_H);
+    sgl_blit_alpha(g_einw_tex, EINW_CELL_SX, 0, panel - KONTOR_ICON_DX, 0,
+                   EINW_ICON_W, EINW_ICON_H);
+}
+
+static void draw_topbar_text(int screen_w)
+{
+    if (!g_topbar_font || !sgl_SetFont || !sgl_SetTextMode || !sgl_DrawText ||
+        !sgl_SetConstantColor) return;
+
+    int panel = screen_w - PANEL_W;
+
+    /* Retail: FUN_004285c0 sets black once, then each FUN_004c1780 call
+     * sets font + mode before its draw.  Same call order as the live
+     * trace: money, date, town, population, kontor. */
+    ((sgl_SetConstantColor_fn)sgl_SetConstantColor)(0xff000000u);
+    ((sgl_SetFont_fn)sgl_SetFont)(g_topbar_font);
+
+    ((sgl_SetTextMode_fn)sgl_SetTextMode)(1);
+    ((sgl_DrawText_fn)sgl_DrawText)(panel + COIN_X + COIN_W - 2,
+                                    TOPBAR_TEXT_Y, TOPBAR_MONEY);
+    ((sgl_SetTextMode_fn)sgl_SetTextMode)(2);
+    ((sgl_DrawText_fn)sgl_DrawText)(panel + HOURGLASS_X + 2,
+                                    TOPBAR_TEXT_Y, TOPBAR_DATE);
+    ((sgl_SetTextMode_fn)sgl_SetTextMode)(3);
+    ((sgl_DrawText_fn)sgl_DrawText)(panel / 2, TOPBAR_TEXT_Y, TOPBAR_TOWN);
+    ((sgl_SetTextMode_fn)sgl_SetTextMode)(1);
+    ((sgl_DrawText_fn)sgl_DrawText)(EINW_ICON_X + EINW_ICON_W,
+                                    TOPBAR_TEXT_Y, TOPBAR_POP);
+    ((sgl_SetTextMode_fn)sgl_SetTextMode)(2);
+    ((sgl_DrawText_fn)sgl_DrawText)(panel - KONTOR_ICON_DX,
+                                    TOPBAR_TEXT_Y, TOPBAR_KONTOR);
+
+    /* Leave the constant color white — alpha-loaded textures modulate by
+     * it (the draw_detail_lip lesson); don't poison the next widget. */
+    ((sgl_SetConstantColor_fn)sgl_SetConstantColor)(0xffffffffu);
+}
+
 void worldrender_draw(const world_t *w, int screen_w, int screen_h)
 {
     if (!g_ready || !w || !w->town.layer[0]) return;
@@ -678,6 +797,12 @@ void worldrender_draw(const world_t *w, int screen_w, int screen_h)
 
     /* Top-bar coin + hourglass AnimButtons (static frame 0 of each). */
     draw_topbar_buttons(screen_w);
+
+    /* Top-bar einwohner/kontor icons + the five text strings (text after
+     * the coin: the money string starts 2px into the coin's transparent
+     * right fringe). */
+    draw_topbar_icons(screen_w);
+    draw_topbar_text(screen_w);
 
     /* Detail-square top border: the parchment-scroll lip (keyed) + its alpha
      * drop-shadow (sgl_blit_alpha).  Drawn after the chrome so the detail-square

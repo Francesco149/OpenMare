@@ -48,6 +48,11 @@ void worldrender_shutdown(void);
  * the live-measured town-0 cell). */
 void worldrender_set_scroll(int row, int col);
 
+/* Provide the TopFontID font handle for the top-bar text (main.c's font
+ * slot 2 = tiepolo_black20, per [GAMESCREEN0] TopFontID=2).  Call once
+ * after the font slots load; NULL (the default) leaves the text undrawn. */
+void worldrender_set_topbar_font(void *font);
+
 /* Render `w`'s terrain (clipped to the map viewport) plus the static in-game
  * UI frame chrome (the GAMESCREEN0 top bar + right panel — see
  * docs/findings/ingame-ui-frame.md) into the active SGL render target, sized

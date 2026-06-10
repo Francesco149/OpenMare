@@ -114,7 +114,11 @@ mapped from the live `runs/minimap/build-trace` blit log):
 The top bar's **money / town-name / date text** (`TopFontID`, `MoneyUpdateMS`)
 and the coin/hourglass buttons (`AnimButton1/2`) are likewise dynamic. These all
 sit *over* the static A/B chrome — which is why the A/B template match has a few
-levels of residual.
+levels of residual. ✅ **The text + the einwohner/kontor icons are ported
+(pm43)** — see §"Top-bar text + einwohner/kontor icons" below; the top-bar band
+now diffs at maxAbs 8 / 0 px > 30 vs retail on the comparison frame (565-class
+only), with the rolling money digits (quirk #49) + coin glint as the expected
+dynamic residuals on later frames.
 
 ### Panel composition map (pm38, from the live blit log @1280×1024)
 
@@ -123,7 +127,14 @@ Every right-panel screen draw on a steady in-game frame, top→bottom (source di
 
 | y    | x    | w×h     | source                                  | ret       | port |
 |-----:|-----:|---------|-----------------------------------------|-----------|------|
+| 0    | 40   | 32×27   | einwohner icon (einwohner_haus_TP cell 0,0) | 0x4ad829 | ✅ (pm43 — alpha composite) |
+| 3    | 72   | text    | population count, font 2, left          | 0x4c17c8  | ✅ (pm43 — "1831", window-stable) |
+| 3    | 498  | text    | town name, font 2, centered @ panel/2   | 0x4c17c8  | ✅ (pm43 — "Luebeck") |
+| 0    | 944  | 32×27   | kontor icon (einwohner_haus_TP cell 36,0) | 0x4ad829 | ✅ (pm43 — alpha composite) |
+| 3    | 944  | text    | kontor count, font 2, right-aligned     | 0x4c17c8  | ✅ (pm43 — "1") |
 | 0    | 996  | 284×42  | HauptscreenB800 (top bar)               | 0x4ad829  | ✅ B |
+| 3    | 1056 | text    | money readout, font 2, left             | 0x4c17c8  | ✅ (pm43 — "10.007" static; retail rolls, quirk #49) |
+| 3    | 1250 | text    | date, font 2, right-aligned             | 0x4c17c8  | ✅ (pm43 — "12.Jul 1345", window-stable) |
 | 0    | 1028 | 30×47   | top-bar coin button (frames_konto)      | 0x4af5e2  | ✅ (pm42b — static frame 0; retail glints continuously: expected dynamic residual) |
 | 0    | 1248 | 35×29   | top-bar hourglass (frames_sanduhr)      | (CAnimButton) | ✅ (pm42b — static frame 0; static in retail too, clean) |
 | 42   | 996  | 24×558  | HauptscreenC800 (panel left bar)        | 0x4ad829  | ✅ C |
@@ -268,6 +279,85 @@ The class was RE'd while chasing the lip:
   for the static port (water-animation policy); the hourglass is static in
   retail and compares clean (the only ≥30-level diffs in its band are the
   date-text tail at x≤1248 — the *text* widget, still unported).
+
+## Top-bar text + einwohner/kontor icons (pm43) — the font/text-widget path, ported
+
+The last gap in the top-bar band: five live strings + the two anchor icons.
+RE'd dynamically with the new `--text-trace` harness (one JSONL event per
+in-game `sgl_DrawText`, with live font/color/mode/dest + the issuing ret VA —
+`runs/topbar-text/trace1..5`) and `--minimap-trace --minimap-panel-x 0` (the
+icon blits, excluded from earlier traces by the right-panel x-filter).
+
+### The draw chain
+
+- **`FUN_004285c0`** (`0x4285c0`, GAMESCREEN0 vtable draw, 1628 B) draws all
+  top-bar text each frame: `sgl_SetConstantColor(0xff000000)` once, then per
+  string → **`FUN_004c1780`** (`0x4c1780`, the font-slot **DrawString**
+  method, `__thiscall(slot, dest, x, y, str, mode)`): `prior =
+  sgl_SetRenderDest(dest)`; `sgl_SetFont(slot+0x98)`; `sgl_SetTextMode(mode)`;
+  `sgl_DrawText(x, y, str)`; restore dest. (Trace `ret 0x4c17c8` = the
+  DrawText call inside it.) All five strings use **font slot 2**
+  ([GAMESCREEN0] `TopFontID=2` → tiepolo_black20) at **y=3**
+  (`TopBarYSpacing=3`), dest −1.
+- **Alignment = `sgl_SetTextMode`**: the SGL DLL DrawText impl
+  (`FUN_0500edb0`) adjusts the x anchor — `mode==2 → x −= width`,
+  `mode==3 → x −= width/2`, anything else = left (retail passes 1; 0 and 1
+  draw identically). Per-glyph advance = width byte, or the kerning table
+  when the font has one.
+- **Invalidation, not draw**: the four small helpers `FUN_00428c70/d40/e00/f50`
+  compute each string's screen rect (same widget-anchored math) and pass it to
+  `FUN_004b9650` (per-render-target clip/dirty registration). Retail's
+  per-frame chrome repaint is clipped to those dirty rects — that's how text
+  changes without re-blitting the whole bar. The port repaints everything per
+  frame, so plain paint order replaces the whole mechanism.
+
+### The five strings @1280 (live trace3/5 values, INGAME anchor)
+
+| string         | x anchor                                  | mode | engine source field |
+|----------------|-------------------------------------------|------|---------------------|
+| money "10.007" | `panel + 32 + 30 − 2 = 1056` (coin right edge − 2) | 1 (left) | inline buf `this+0x123c`, value `this+0x7c0` — an odometer, quirk #49 |
+| date "12.Jul 1345" | `panel + 252 + 2 = 1250` (hourglass x + 2) | 2 (right) | ptr `this+0x1260` |
+| town "Luebeck" | `panel/2 = 498` (chrome-A width / 2)       | 3 (center) | `DAT_006dda00[town_idx]` (global town-name table) |
+| population "1831" | `40 + 32 = 72` (einwohner icon right edge) | 1 (left) | ptr `this+0x2630` |
+| kontor count "1" | `944` (kontor icon left edge)            | 2 (right) | ptr `this+0x262c` |
+
+(There's also a sea-map variant — `this[0x98d]==1` draws four ship/convoy
+counts right-aligned under the seamap buttons, strings `this+0x261c..0x2628` —
+and a transient "Game speed: …" toast at (8, 53) in font 0. Not in the town
+scene's static frame.)
+
+Money/date formatting: the live formatter (German thousands-dots, the
+`%d.%s %d` date) is unfound in the static decompile (Ghidra gaps — the reset
+`FUN_00423720` only snprintf's `"%i"`); the port draws scenario constants, so
+it isn't needed yet. The displayed **money value depends on the virtual
+clock** (rolling counter, quirk #49): turbo reads `10.007` at the INGAME
+anchor, real-time reads `~29.398` — comparison captures must match harness
+flags, not just the seed. Population/town/date/kontor are window-stable.
+
+### The icons — `[TEX16033]` = `images/einwohner_haus_TP.tga`
+
+72×84 RGBA, **6 cells of 36×28** (2 cols × 3 rows: einwohner / kontor ×
+neutral / pressed / hover). The live draws (chrome channel `ret 0x4ad829`,
+once at town-load) blit the **32×27 sub-rect** of the neutral cells (the
+BUTTON13/14 `Size`): einwohner bust at **(40, 0)** (BUTTON13 `Pos=26 0` +
+Align=center inside its box), kontor house at **(944, 0)** = `panel − 52`
+(BUTTON14 `Pos=-52`, panel-relative). Soft alpha over wood → `sgl_blit_alpha`
+in the port, like the toolbar.
+
+Beware: `scripts/textures.ini` contains a stray control byte — plain `grep`
+treats it as binary and silently matches nothing (`grep -a` works). Cost this
+session a wrong "TEX16033 isn't in textures.ini" detour.
+
+### Port (`worldrender.c draw_topbar_icons` / `draw_topbar_text`)
+
+Drawn after chrome + coin/hourglass (the money string starts 2px into the
+coin's transparent right fringe). Font handle = main.c's slot 2, passed via
+`worldrender_set_topbar_font`. Mirrors retail's call order (money, date,
+town, pop, kontor) with per-draw SetTextMode; constant color black for the
+text block, restored to white after (the draw_detail_lip lesson). Verified:
+top-bar band maxAbs 8, 0 px > 30 vs retail on `ingame-panel` frame 1
+(comparison `runs/topbar-text/topbar_text_cmp_zoom3.png`, pushed to the feed);
+later frames diff only in the rolling money digits + coin glint (expected).
 
 ## Port integration (`src/worldrender.c`)
 

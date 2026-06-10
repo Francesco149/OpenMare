@@ -7,6 +7,77 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-10 (pm43) — top-bar TEXT lands 1:1: `--text-trace` harness, the font/text-widget path RE'd, einwohner/kontor icons, quirk #49 (the money odometer)
+
+Took pm42b's pick #1 (the top-bar money/date text — the last gap in the
+top-bar band). The band now diffs **maxAbs 8 / 0 px > 30** vs retail on the
+comparison frame — 565-class only. **Pending user sign-off** (feed: "pm43 ·
+top-bar TEXT + einwohner/kontor icons", `runs/topbar-text/topbar_text_cmp_zoom3.png`).
+
+### The harness lever first: `--text-trace`
+
+New agent trace (mirrors the minimap blit trace): hooks the `sgl_DrawText`
+thunk `FUN_004bb3e0` — **all 920 static text call sites flow through it** —
+plus the SetFont/SetConstantColor/SetTextMode/SetRenderDest state setters;
+emits one event per in-game draw with `(x, y, str, font slot, color, mode,
+dest, ret)` → `text_trace.jsonl`. One 30 s run answered position, font,
+color, alignment AND string content for every top-bar widget at once —
+massively cheaper than statically chasing the (Ghidra-gapped) formatters.
+Also `--minimap-panel-x N`: the blit-trace x-filter, exposed (0 = log
+everything; found the icon draws the right-panel filter had excluded).
+
+### What the traces pinned (full RE in `ingame-ui-frame.md` §top-bar text)
+
+- All five strings draw with **font slot 2** (`TopFontID=2`,
+  tiepolo_black20), **black**, **y=3** (`TopBarYSpacing`), via
+  `FUN_004285c0` → `FUN_004c1780` (the font-slot DrawString:
+  SetRenderDest/SetFont/SetTextMode/DrawText/restore).
+- **`sgl_SetTextMode` = x-anchor alignment** (DLL `FUN_0500edb0`): 2=right,
+  3=center, else left. `FUN_004bba90` = `sgl_StrLen` (the SGL table's own
+  name) — the measure behind the dirty-rect helpers `FUN_00428c70..f50`.
+- Anchors @1280: money left @ coin right−2 (1056); date right @ hourglass+2
+  (1250); town centered @ panel/2 (498); population left @ einwohner icon
+  edge (72); kontor count right @ kontor icon edge (944).
+- **Icons**: `[TEX16033]` = `images/einwohner_haus_TP.tga` (72×84 RGBA, 6
+  cells 36×28); live draws blit the 32×27 neutral sub-rects at (40,0) and
+  (944,0) once at town-load via the chrome channel. (`textures.ini` has a
+  stray control byte — plain grep reads it as binary and silently matches
+  nothing; `grep -a`. Cost a detour.)
+- **Quirk #49 — the money odometer**: the readout *rolls* toward the live
+  balance every `MoneyUpdateMS=60` of *virtual* time (+107/update real-time;
+  +10.007/+1.007 chunks under turbo) — so the displayed money at the INGAME
+  anchor depends on `--turbo`, not just seed/trace (10.007 turbo vs ~29.398
+  real-time). Burned three trace runs as a phantom "start money mismatch";
+  the studio's retail baseline was right all along, my CLI traces lacked
+  turbo. **Comparison runs must match harness flags, not just RNG.**
+
+### Port (`worldrender.c draw_topbar_icons` / `draw_topbar_text` + the font plumb)
+
+Icons via `sgl_blit_alpha` (RGBA-over-wood, toolbar-style). Text mirrors
+retail's exact call order with per-draw SetTextMode; font handle plumbed
+from main.c's slot 2 via the new `worldrender_set_topbar_font`. Strings are
+the INGAME-entry values of the canonical scenario (trace5: turbo + rng
+0xC0FFEE + 1280) — minimap-box fidelity class; the money digits + coin glint
+are the expected dynamic residuals on later window frames (f11: diffs
+confined to x 1039..1109). Both session sides recaptured (retail baseline
+re-pinned under today's P2.cfg); kept-count parity 24/24, verdict exit 0,
+host suite green. `sgl.h`'s stale SetTextMode comment fixed (0/1 both left).
+
+### Next session — likely picks
+
+1. **Minimap content** (markers/viewport box from live state) or the
+   **minimap inner bevel** (needs user re-OK — touches confirmed-1:1 frame).
+2. **CAnimButton anim playback** (stepper RE'd pm42b; would make the coin
+   glint + sand flow live; the money odometer #49 is the same family —
+   pairs with S3 replay).
+3. **V1.1 version-glyph diff** (menu-idle worklist) — small, isolated.
+4. **S2 studio depth** (triage cmd, crop-zoom drill, feed-push button) or
+   **S3 segtrace replay** (the big engine milestone).
+5. **Date/money live formatting** (month-name table + thousands-dots +
+   odometer stepper) — when simulation state starts feeding the HUD.
+
+---
+
 ## 2026-06-10 (pm42) — detail-square LIP ported: pm40's "runtime-built" verdict overturned — it's `menuroll/AniRolleA.bmp`; CAnimButton RE'd; quirk #48 (the −2/−3 palettized LUT)
 
 Took pm41's pick #1 (panel widgets, starting with the lip). The deferred

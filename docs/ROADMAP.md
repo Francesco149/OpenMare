@@ -222,7 +222,11 @@ real wins; everything else in the leaf list is a 1-caller helper.
   1. **Dynamic panel widgets** — the bands the static chrome leaves gray:
      minimap, tool-button row (`[BUTTON*]`/`AnimButton*`), the carved detail
      square, and the top-bar money/town/date text (`TopFontID`). The sub-views
-     named in `[GAMESCREEN0]`. **Minimap display path RE'd live (2026-06-03
+     named in `[GAMESCREEN0]`. **Top-bar text + einwohner/kontor icons ported
+     (pm43, 2026-06-10):** the font/text path RE'd live via the new
+     `--text-trace` (FUN_004285c0 → FUN_004c1780 DrawString; SetTextMode =
+     alignment; quirk #49 money odometer); band maxAbs 8 / 0 px>30 vs retail —
+     see `findings/ingame-ui-frame.md` §top-bar text. **Minimap display path RE'd live (2026-06-03
      pm30); source = asset `iso\towns\<idx>.aim` confirmed (pm31):** build
      `FUN_0059ceb0` (stretch a 272×155 source → (grid_w*2+1)×grid_h
      = 257×226, LUT-recolor via `this+0xc4`); draw `FUN_0059c590` (composite →

@@ -352,7 +352,8 @@ the convoy-action dialog, `FUN_004916e0`, `FUN_0043bbd0`).
 | `FUN_004bb8f0` | `0x006da8e0` | `sgl_SetFont`                   | `(font_handle)` from `app->+0x98`     |
 | `FUN_004bb9b0` | `0x006da8ac` | `sgl_SetRenderDest`             | `(dest_idx)` — `-1=secondary`, `-3=back_buffer`, `-4=secondary alias` |
 | `FUN_004bb9c0` | `0x006da8a8` | `sgl_SetRenderSource`           | `(src_handle_or_idx)` — bind for bitmap-draw |
-| `FUN_004bba10` | `0x006da898` | `sgl_SetTextMode`               | `(mode)`                              |
+| `FUN_004bba10` | `0x006da898` | `sgl_SetTextMode`               | `(mode)` — x-anchor alignment for DrawText: `2`=right, `3`=center, else left (DLL `FUN_0500edb0` only tests ==2/==3; retail passes 1 for left). |
+| `FUN_004bba90` | `0x006da87c` | `sgl_StrLen`                    | `(str)` — pixel width of `str` with the active font (the SGL table's own name); used by the engine's text-rect invalidation (`FUN_004c1b20` wrapper: SetFont(slot+0x98) then measure). |
 | `FUN_004bba80` | (vtable[15]) | `sgl_StretchBitmapRect`         | `(flags, src_x, src_y, dst_x, dst_y, dst_w, dst_h, src_w, src_h)` — 8 args; same vtable slot as DrawBitmapRect |
 
 Wrappers around slot calls (not bare thunks):
@@ -787,6 +788,23 @@ allocates and fills a kerning table at `this+0x18` (= per-pair
 offset adjustments, indexed `[prev_glyph * num_glyphs + cur_glyph]`).
 
 ### `sgl_DrawText` per-char blit (`FUN_0500edb0`)
+
+The impl takes `(x, y, str, text_width)` (the public entry measures first) and
+applies the **text mode** (`DAT_05099534`, set via `sgl_SetTextMode`) as an
+x-anchor adjustment before the glyph loop:
+
+```c
+if (mode == 2)      x -= text_width;       // right-aligned (x = right edge)
+else if (mode == 3) x -= text_width >> 1;  // centered      (x = center)
+/* anything else: x unchanged = left-aligned; retail passes 1 */
+```
+
+Engine-side wrapper: `FUN_004c1780` = the font-slot **DrawString** method
+`__thiscall(slot, dest, x, y, str, mode)` — `prior = sgl_SetRenderDest(dest)`,
+`sgl_SetFont(slot+0x98)`, `sgl_SetTextMode(mode)`, `sgl_DrawText(x,y,str)`,
+restore dest. It does NOT touch the constant color — callers set it (the
+top-bar text caller `FUN_004285c0` sets opaque black first). See
+`findings/ingame-ui-frame.md` §"Top-bar text".
 
 For each char in the input string:
 

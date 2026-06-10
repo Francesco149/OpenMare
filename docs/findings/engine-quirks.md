@@ -1401,3 +1401,33 @@ live, the LUT above is the acceptance test.
 > (CAnimButton::Draw, ret 0x4af5e2). Loader: `FUN_004c58d0` (TEXCOL) →
 > `FUN_004bca00` → `sgl_LoadMemoryTexture(name, 3)`. Port:
 > `src/worldrender.c draw_detail_lip`. See `findings/ingame-ui-frame.md` §lip.
+
+## 49. The money readout is an odometer — it rolls toward the live balance in `(10^k + 7)`-ish steps, so the value on screen depends on the *virtual clock*, not just the simulation
+
+The top-bar money text isn't the player's balance — it's a **rolling counter**
+chasing it. The GAMESCREEN0 view keeps a displayed value (`this+0x7c0`,
+reformatted into the inline string buffer `this+0x123c` on a
+`MoneyUpdateMS=60` cadence) that steps toward the true balance each update
+instead of snapping. Live traces of the same new-game scenario
+(`runs/topbar-text/trace1..5`, the pm43 `--text-trace` harness) show the
+readout climbing `…29.291 → 29.398 → 29.505…` (+107/update) in real time, and
+`10.007 → 20.014 → 21.021 → 22.028…` (+10.007 then +1.007/update) under
+`--turbo` — digit-magnitude chunks, always carrying that odd `+7` tail.
+
+The fun consequence: **what the money display says at a given engine frame is
+a function of the virtual-clock rate.** The INGAME-entry frame of the
+canonical comparison scenario reads `10.007` with turbo and `~29.398` without
+— same seed, same input trace, same frame index, same simulation state. Two
+pixel-identical captures must therefore match *harness flags*, not just RNG.
+(This burned the pm43 session: three trace runs hunting a "start money
+mismatch" that was really the odometer phase. The reset path
+`FUN_00423720` snprintf's a plain `"%i"` with 0 — the German thousands-dots
+live formatting + the roll stepper run elsewhere, unfound; not needed for the
+static port.)
+
+> 📍 Strings + cadence: `[GAMESCREEN0] MoneyUpdateMS=60` (screenGame.ini);
+> draw `FUN_004285c0` → `FUN_004c1780(dest, x, y, str, mode)`; reset
+> `FUN_00423720` (`this+0x7c0`, `this+0x123c`). Traces:
+> `runs/topbar-text/trace1` (real-time, 29.x) vs `trace5` (turbo, 10.007).
+> Port: `src/worldrender.c draw_topbar_text` (static INGAME-entry value,
+> coin-glint policy). See `findings/ingame-ui-frame.md` §top-bar text.
