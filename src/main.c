@@ -1204,6 +1204,18 @@ static void main_loop_body(void)
              * >800×600 until menu-at-native-res lands). */
             ((sgl_DrawBitmapRect_fn) sgl_DrawBitmapRect) (
                 0, 0, 0, 0, MENU_W, MENU_H);
+            /* "V1.1" version string, bottom-right of the menu space.  Retail
+             * draws it right after the menu BG, before the gold-hover blit
+             * (the screen draw at 0x42f280 — a Ghidra-gap fn, recovered via
+             * r2; pinned live by --text-trace: x=780 y=570 mode=2(right)
+             * font slot 2 color 0xffffffff, string literal at 0x69719c). */
+            if (g_fonts[2].font && sgl_SetFont && sgl_SetTextMode &&
+                sgl_DrawText) {
+                ((sgl_SetTextMode_fn)     sgl_SetTextMode)(2);
+                ((sgl_SetFont_fn)         sgl_SetFont)(g_fonts[2].font);
+                ((sgl_SetConstantColor_fn)sgl_SetConstantColor)(0xffffffffu);
+                ((sgl_DrawText_fn)        sgl_DrawText)(780, 570, "V1.1");
+            }
             /* The resting Hauptmenu is now on-screen — gates the MAIN_MENU
              * anchor (anchor_trace snapshot below). */
             g_menu_rendered = 1;

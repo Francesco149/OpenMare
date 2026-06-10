@@ -451,8 +451,9 @@ class CaptureConfig:
     # routine issuing the draw.
     text_trace:       bool = False
     # Trace-window override for --text-trace, like minimap_from_frame:
-    # start logging at this engine frame regardless of game_mode. 0 = off.
-    text_from_frame:  int = 0
+    # start logging at this engine frame regardless of game_mode.
+    # -1 = unset (INGAME-gated); 0 = from the very first frame.
+    text_from_frame:  int = -1
     # Override the blit-trace's dst-x filter (default 980 = right panel
     # only). 0 logs every on-screen blit — for hunting widgets that live
     # outside the right panel (e.g. the top-bar einwohner/kontor icons).
@@ -1666,10 +1667,11 @@ def main(argv: list[str] | None = None) -> int:
                          "live render state (x, y, str, font slot, color, "
                          "mode, dest, issuing EXE ret) → text_trace.jsonl. "
                          "Pair with --input-trace traces/new_game.jsonl.")
-    ap.add_argument("--text-trace-from-frame", type=int, default=0,
+    ap.add_argument("--text-trace-from-frame", type=int, default=-1,
                     metavar="N",
                     help="With --text-trace, start logging at engine frame N "
-                         "regardless of game_mode.")
+                         "regardless of game_mode (0 = from the very first "
+                         "frame; default: INGAME-gated).")
     ap.add_argument("--minimap-panel-x", type=int, default=980, metavar="X",
                     help="Blit-trace dst-x filter (default 980 = right panel "
                          "only). 0 = log every on-screen blit.")

@@ -4519,7 +4519,7 @@ rpc.exports = {
             g_minimap_from_frame = cfg.minimap_from_frame | 0;
         }
         g_text_trace_enabled = !!cfg.text_trace;
-        if (typeof cfg.text_from_frame === 'number' && cfg.text_from_frame > 0) {
+        if (typeof cfg.text_from_frame === 'number' && cfg.text_from_frame >= 0) {
             g_text_from_frame = cfg.text_from_frame | 0;
         }
         if (typeof cfg.minimap_panel_x === 'number') {

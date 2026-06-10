@@ -7,6 +7,40 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-10 (pm44) — menu V1.1 version string: bit-exact; the menu's last non-cursor diff closed
+
+Autonomous session (user away; eyeball sign-offs deferred). Took pm43's
+pick #3 — the `menu-idle` worklist's version-glyph diverge. Root cause was
+simpler than the worklist guessed: the port didn't draw the version string
+**at all** (the "draws differently" read was the diff's anti-aliased
+fringe).
+
+- **Harness fix first:** `--text-trace-from-frame 0` was silently swallowed
+  — the agent's init gate was `cfg.text_from_frame > 0`, and the driver
+  default was already 0, so "from the very first frame" was unexpressible.
+  Driver default → −1 (unset = INGAME-gated), agent accepts ≥ 0. One
+  re-run then pinned the draw in a single trace line.
+- **The retail draw** (full RE in `main-menu.md` §"V1.1 version string"):
+  menu-screen draw fn `0x42f280` (Ghidra export-gap, r2-recovered) does
+  BG → `SetTextMode(2)` + font **slot 2** (`0x6dce78` = table+2·0xa8,
+  tiepolo_black20) + white → `DrawText(780, 570, "V1.1")` (literal at
+  `0x69719c`) → gold-hover blit. Same slot the top bar uses — the port
+  already loads it at boot.
+- **Port:** `main.c`, right after the menu-BG blit, mirroring retail's call
+  order. **Numeric verdict: the version region is bit-exact (0 px > 0) on
+  all 24 `menu-idle` frames; the entire menu is 0 px > 8** — the only
+  remaining >0 residual is the known cursor-position delta (450 px,
+  maxAbs 8). Worklist updated; feed: "pm44 · V1.1 version glyphs"
+  (8× crop pair, 0 px differ) — **pending user eyeball** (deferred).
+
+### Next session — likely picks
+
+(unchanged from pm43, minus the version glyph): CAnimButton anim playback;
+minimap content (markers/viewport box); date/money live formatting; S2
+studio depth / S3 segtrace replay.
+
+---
+
 ## 2026-06-10 (pm43) — top-bar TEXT lands 1:1: `--text-trace` harness, the font/text-widget path RE'd, einwohner/kontor icons, quirk #49 (the money odometer)
 
 Took pm42b's pick #1 (the top-bar money/date text — the last gap in the

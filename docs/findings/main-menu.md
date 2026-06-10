@@ -52,6 +52,39 @@ Our drop-in already renders (1)+(2) (see `winmain-and-bootstrap.md` +
   The real menu click dispatcher **is now identified** — see §"Click dispatch
   — the real chain (pm11)" below.
 
+## The "V1.1" version string (RE'd + ported, pm44 2026-06-10)
+
+The bottom-right version text is the **one true `sgl_DrawText` call** on the
+resting menu (the old hover trace saw it; pm44's `--text-trace` from frame 0
+pinned it exactly):
+
+    {"frame": 1, "x": 780, "y": 570, "str": "V1.1", "font": 2,
+     "color": "0xffffffff", "mode": 2, "dest": -1, "ret": "0x42f343"}
+
+The issuing function starts at **`0x42f280`** (a Ghidra export-gap fn —
+`functions.csv` jumps `0x42f273 → 0x42f990`; r2 `af @ 0x42f280` recovers it).
+It is the menu screen object's full draw: base draw via `vtable+0xc8`, clip
+check `0x4bb7c0`, then
+
+    SetRenderDest(arg)            ; 0x4bb9b0
+    SetTextMode(2)                ; 0x4bba10 — right-anchored x
+    SetFont(slot2_handle)         ; ecx=0x6dce78 → call 0x4c1b90 (slot getter)
+                                  ;   0x6dce78 = font table 0x6dcd28 + 2·0xa8
+                                  ;   → slot 2 = tiepolo_black20 (TopFontID)
+    SetConstantColor(-1)          ; white — no modulation
+    DrawText(780, 570, "V1.1")    ; string literal at 0x69719c
+
+…followed by the gold-hover blit (`+0x28c` hover index < 8 → atlas rect
+draw). So retail's draw order is **BG → version text → hover overlay**.
+
+**Port:** `src/main.c`, right after the menu-BG `DrawBitmapRect` (same
+order). Recapture of the studio `menu-idle` session (`--only port`): the
+version region is **bit-exact (0 px > 0)** on all 24 frames; the whole menu
+is now 0 px > 8 — the only >0 residual is the known cursor-position delta
+(450 px, maxAbs 8, top-left region). Harness fix that unblocked the trace:
+`--text-trace-from-frame 0` used to be swallowed (`> 0` check in the agent
+init; driver now defaults -1 = unset, 0 = from the very first frame).
+
 ## The hover mechanism (fully RE'd — empirical)
 
 Hovering a menu item **smoothly fades that item's text to bright gold**
