@@ -1431,3 +1431,33 @@ static port.)
 > `runs/topbar-text/trace1` (real-time, 29.x) vs `trace5` (turbo, 10.007).
 > Port: `src/worldrender.c draw_topbar_text` (static INGAME-entry value,
 > coin-glint policy). See `findings/ingame-ui-frame.md` §top-bar text.
+
+## 50. The hourglass IS the game clock — 31 static sand frames stepped by the screen tick, plus a 200 ms turn-over flip every game day
+
+The top-bar hourglass looks like an idle sand-flow animation (30+ frames of
+`frames_sanduhr/sanduhr00*.tga` ship in its TEXCOL), and the CAnimButton
+class it instantiates has a perfectly good self-stepping animator
+(quirk-adjacent: the coin next to it uses exactly that). The engine uses
+**none of it**. A live `--animbtn-trace` of the idle new-game town (pm45,
+`runs/animbtn2/`) shows the GAMESCREEN0 *tick* (ret `0x423fed`) driving the
+widget as a **discrete game-time gauge**: every ~3740 virtual ms (~220
+engine frames) it calls `PlayAnim(col 0, total 0ms, start k, repeat 0)` —
+i.e. "set STATIC frame k" — with k marching 1, 2, … 31. After the last sand
+frame it plays the only genuine animation it ever gets: `PlayAnim(col 1,
+total 200ms, repeat 1)` (ret `0x423f97`) — a quick **turn-the-hourglass-over
+flip** — then resumes static stepping from 1. One full cycle = exactly
+**7048 engine frames ≈ 119.8 virtual seconds = one game day** (the same
+boundary the top-bar date text advances on).
+
+So "the hourglass is static in retail" (pm42b, from a 24-frame window) was
+true but misleading: it's static *between game-time ticks*, the way a clock
+hand is static between seconds. The port's frame-0 hourglass is exact for
+any short-window comparison; a live port hourglass needs game time, not an
+animator.
+
+> 📍 Trace: `runs/animbtn2/animbtn_trace.jsonl` (PlayAnim setter
+> `0x4af740`, stepper `0x4af600`, both Ghidra-gap fns); callers `0x423fed`
+> (sand step + day flip at `0x423f97`) inside the GAMESCREEN0 tick. The
+> coin's contrasting one-shot glint: `PlayAnim(col 0, 1500ms, repeat 1)`
+> at town entry (ret `0x4240c9`) → 50 ms/frame, then parks at frame 0.
+> See `findings/ingame-ui-frame.md` §CAnimButton.

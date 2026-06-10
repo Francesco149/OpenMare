@@ -4487,6 +4487,50 @@ function installTextTrace() {
         'SetRenderDest (cap ' + TEXT_EVENT_CAP + ')');
 }
 
+// ─── CAnimButton anim-program trace (--animbtn-trace) ────────────────────
+// Hooks the two CAnimButton anim-state setters (both __thiscall, Ghidra-
+// visible — unlike the gap-fn Draw/stepper they sit next to):
+//   0x4af740 PlayAnim(col, total_ms, start_frame, repeat, force)
+//       — period(+0xd0) is DERIVED: total_ms / (framecount(col) · repeat);
+//         if an anim is live and !force, the program is QUEUED
+//         ({+0xb8,+0xc0,+0xc4}) for the stepper's wrap to pick up.
+//   0x4af970 SetStaticFrame(frame) — kills any anim, pins one frame.
+// One event each, with `this` (the widget instance), the raw args, the
+// virtual clock DAT_006dccf8 and the issuing EXE ret — enough to recover
+// every widget's anim period + phase (pm45: the coin glint).
+let g_animbtn_trace_enabled = false;
+const ANIMBTN_VCLOCK_VA = 0x006dccf8;
+
+function installAnimBtnTrace() {
+    const vclk = () => { try { return rva(ANIMBTN_VCLOCK_VA).readU32(); }
+                         catch (_) { return -1; } };
+    Interceptor.attach(rva(0x004af740), {
+        onEnter: function () {
+            const esp = this.context.esp;
+            send({kind: 'animbtn', ev: 'play',
+                  obj: '0x' + this.context.ecx.toString(16),
+                  col:      esp.add(4).readU32(),
+                  total_ms: esp.add(8).readU32(),
+                  start:    esp.add(12).readU32(),
+                  repeat:   esp.add(16).readU32(),
+                  force:    esp.add(20).readU8(),
+                  vclock: vclk(), frame: g_manual_frame_counter,
+                  ret: gva(this.returnAddress), t_ms: nowMs()});
+        },
+    });
+    Interceptor.attach(rva(0x004af970), {
+        onEnter: function () {
+            const esp = this.context.esp;
+            send({kind: 'animbtn', ev: 'static',
+                  obj: '0x' + this.context.ecx.toString(16),
+                  frame_idx: esp.add(4).readU32(),
+                  vclock: vclk(), frame: g_manual_frame_counter,
+                  ret: gva(this.returnAddress), t_ms: nowMs()});
+        },
+    });
+    log('animbtn_trace: hooked PlayAnim(0x4af740) + SetStaticFrame(0x4af970)');
+}
+
 // ─── RPC surface ────────────────────────────────────────────────────────
 
 rpc.exports = {
@@ -4522,6 +4566,7 @@ rpc.exports = {
         if (typeof cfg.text_from_frame === 'number' && cfg.text_from_frame >= 0) {
             g_text_from_frame = cfg.text_from_frame | 0;
         }
+        g_animbtn_trace_enabled = !!cfg.animbtn_trace;
         if (typeof cfg.minimap_panel_x === 'number') {
             MINIMAP_PANEL_X = cfg.minimap_panel_x | 0;
         }
@@ -4839,6 +4884,11 @@ rpc.exports = {
             // Hook the DrawText thunk + text render-state setters.
             try { installTextTrace(); }
             catch (e) { err('installTextTrace', e.message); }
+        }
+        if (g_animbtn_trace_enabled && g_is_retail_target) {
+            // Hook the CAnimButton anim-program setters.
+            try { installAnimBtnTrace(); }
+            catch (e) { err('installAnimBtnTrace', e.message); }
         }
 
         log('agent init complete');

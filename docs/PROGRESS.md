@@ -7,6 +7,68 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-10 (pm45) — the coin GLINTS: CAnimButton playback ported (frame parity 23/23); `--animbtn-trace`; quirk #50 (the hourglass is the game clock)
+
+Took the standing pick #2 (CAnimButton anim playback). The decisive lever
+was another purpose-built trace, not static RE.
+
+### `--animbtn-trace` (the third trace in the text-trace family)
+
+Hooks the two CAnimButton anim-state setters (`0x4af740` PlayAnim,
+`0x4af970` SetStaticFrame — both Ghidra-visible, unlike the gap-fn
+Draw/stepper) and logs `this`, the raw args, the virtual clock and the
+issuing ret. One idle-town run (`runs/animbtn2/`) rewrote the model:
+
+- **PlayAnim semantics:** `(col, total_ms, start, repeat, force)` —
+  **period = total_ms/(framecount·repeat)**, derived; `repeat 0` = set
+  static frame; live-anim + `!force` = queue for the stepper's wrap.
+- **The coin glints ONCE, not continuously** (corrects pm42b's
+  session-window extrapolation): the GAMESCREEN0 builder fires
+  `PlayAnim(col 0, 1500ms, start 0, repeat 1)` at town entry (ret
+  `0x4240c9`, 34 virtual ms before the INGAME anchor) → **period 50 ms**,
+  one 30-frame pass, then parks at frame 0. Idle town = no re-glint.
+- **Quirk #50 — the hourglass is the game clock:** the screen tick (ret
+  `0x423fed`) sets static sand frames 1..31 every ~3740 virtual ms, plus a
+  200 ms col-1 **turn-over flip** (ret `0x423f97`) every 7048 engine
+  frames (≈119.8 virtual s = one game day). "Static in retail" was true
+  only of short windows.
+
+### Port (`worldrender.c`)
+
+All 30 konto frames load via the TEXCOL call; `coin_glint_step()` replays
+the stepper faithfully (strict `elapsed > period` gate from the `0x4af600`
+disasm, `round(elapsed/period)` steps, **re-anchor discards the residual**,
+parks at 0 after the pass) on a 17 ms/frame virtual tick (= the harness
+turbo default = the studio session cadence). Phase pinned empirically:
+PRE_MS 17 stepped one captured frame early; 0 lands retail's measured
+transitions (INGAME+2,5,8,…). Hourglass stays static frame 0 — exact for
+the window (first sand step ~160 frames after entry).
+
+**Numeric verdict (studio `ingame-panel`, `--only port` recapture):
+template-match of the coin band gives the SAME glint frame on all 23
+comparable labels (label 0 = the port's known pre-present black frame);
+the only coin-band ≥30 residual is the rolling money TEXT at x≥1056
+(quirk #49 — pick "date/money live formatting" addresses it).** Feed:
+"pm45 · coin glint ANIMATED" comparison + a retail-top/port-bottom 3×
+filmstrip — **pending user eyeball** (deferred; autonomous session).
+
+Also: two `recapture --only port` runs hit a transient WSL interop flake
+(`UtilAcceptVsock accept4 failed 110`, the exe never launched) — retries
+succeeded; nothing to fix in the drive yet, but if it recurs a single
+retry in `drive/port.py` is the move.
+
+### Next session — likely picks
+
+1. **Date/money live formatting** (month table + thousands-dots + the #49
+   odometer stepper) — closes the last top-bar residual vs retail.
+2. **Minimap content** (markers/viewport box from live state) or the
+   **minimap inner bevel** (needs user re-OK — touches confirmed-1:1 frame).
+3. **V1.1 follow-through:** user eyeball on pm44/pm45 feed items, then
+   verified-parity rows.
+4. **S2 studio depth / S3 segtrace replay** (the big engine milestone).
+
+---
+
 ## 2026-06-10 (pm44) — menu V1.1 version string: bit-exact; the menu's last non-cursor diff closed
 
 Autonomous session (user away; eyeball sign-offs deferred). Took pm43's

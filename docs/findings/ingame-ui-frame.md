@@ -135,8 +135,8 @@ Every right-panel screen draw on a steady in-game frame, top→bottom (source di
 | 0    | 996  | 284×42  | HauptscreenB800 (top bar)               | 0x4ad829  | ✅ B |
 | 3    | 1056 | text    | money readout, font 2, left             | 0x4c17c8  | ✅ (pm43 — "10.007" static; retail rolls, quirk #49) |
 | 3    | 1250 | text    | date, font 2, right-aligned             | 0x4c17c8  | ✅ (pm43 — "12.Jul 1345", window-stable) |
-| 0    | 1028 | 30×47   | top-bar coin button (frames_konto)      | 0x4af5e2  | ✅ (pm42b — static frame 0; retail glints continuously: expected dynamic residual) |
-| 0    | 1248 | 35×29   | top-bar hourglass (frames_sanduhr)      | (CAnimButton) | ✅ (pm42b — static frame 0; static in retail too, clean) |
+| 0    | 1028 | 30×47   | top-bar coin button (frames_konto)      | 0x4af5e2  | ✅ (pm45 — glint ANIMATED, stepper ported; frame parity 23/23 vs retail) |
+| 0    | 1248 | 35×29   | top-bar hourglass (frames_sanduhr)      | (CAnimButton) | ✅ (pm42b — static frame 0; = retail within short windows: it's the game clock, quirk #50) |
 | 42   | 996  | 24×558  | HauptscreenC800 (panel left bar)        | 0x4ad829  | ✅ C |
 | 42   | 1021 | 257×226 | minimap composite                       | 0x59c68f  | ✅   |
 | 42/53/257 | 1020 | karte strips | minimap carved frame (anims 59–62) | 0x4ad829 | ✅ |
@@ -263,7 +263,7 @@ The class was RE'd while chasing the lip:
   `+0xcc = FUN_004c5850(col)` (frame count), `frame = 0`. Resolved handle
   cached at `+0xb4`. `vtbl+0x98` (Update) just forwards to `vtbl+0x9c`
   (Draw) with `(arg,0,0,0)`.
-- **The two top-bar instances (pm42b, both ported as static frame 0):**
+- **The two top-bar instances (pm42b geometry; anim models corrected pm45):**
   `screenGame.ini [AnimButton1]` = the **coin/money button** — `TexCol=1`
   from `buttons.ini` = `images/frames_konto/konto00*.tga` (30×47 RGBA,
   30-frame coin-glint loop; cols 1–3 = hover `konto01*` ×25 / pressed
@@ -273,12 +273,44 @@ The class was RE'd while chasing the lip:
   ("sanduhr") — `TexCol=2` = `images/frames_sanduhr/sanduhr00*.tga` (35×29
   RGBA sand-flow anim ×30 + hover/pressed), `Pos=252 0` → **(panel+252, 0)**.
   Both RGBA-over-wood → `sgl_blit_alpha` (`worldrender.c
-  draw_topbar_buttons`). **Retail's coin glints continuously in-game** (the
-  glint anim re-queues; frame-steps every ~3 engine frames in the
-  `ingame-panel` session) so the coin band is an *expected dynamic residual*
-  for the static port (water-animation policy); the hourglass is static in
-  retail and compares clean (the only ≥30-level diffs in its band are the
-  date-text tail at x≤1248 — the *text* widget, still unported).
+  draw_topbar_buttons`).
+- **PlayAnim / the anim-program setter (`0x4af740`, `__thiscall`, 5 stack
+  args; trace flag `--animbtn-trace`, pm45):**
+  `PlayAnim(col, total_ms, start_frame, repeat, force)` → **`period(+0xd0) =
+  total_ms / (framecount(col) · repeat)`** (the INI never carries a period —
+  callers pass a total duration). If an anim is live and `!force`, the
+  program is *queued* (`{+0xb8 col, +0xc0 repeat, +0xbc start, +0xc4
+  period}`) for the stepper's wrap to swap in. `repeat 0` (with `total_ms
+  0`) = **set static frame** `start` — the stepper idles. Companion
+  `SetStaticFrame(0x4af970)`. Sibling callers found: the sidemenu roll
+  open/close (`FUN_00440e50/0ed0`: col 0, `2·DAT_006cbd98` ms over
+  framecount·2/100 repeats).
+- **The coin's real schedule (pm45, `runs/animbtn2/animbtn_trace.jsonl`) —
+  corrects pm42b's "glints continuously":** the GAMESCREEN0 builder fires
+  **one** `PlayAnim(col 0, 1500ms, start 0, repeat 1, force 1)` at town
+  entry (ret `0x4240c9`, 2 engine frames / 34 virtual ms *before* the
+  INGAME anchor) → period = 1500/30 = **50 ms**; the stepper walks the 30
+  frames once (a step every 3 engine frames at the 17 ms turbo tick) and
+  **parks at frame 0** (repeat exhausted, queue empty). No re-glint in an
+  idle town — "continuous" was the 24-frame session window fitting inside
+  the single 1.5 s pass.
+- **The hourglass is NOT stepper-driven — it's the game clock (quirk #50):**
+  the screen tick (ret `0x423fed`) sets static frames 1..31 every ~3740
+  virtual ms (~220 engine frames), then a 200 ms `col 1` turn-over flip
+  (ret `0x423f97`) each full cycle (7048 engine frames ≈ 119.8 virtual s =
+  one game day). Static frame 0 is exact for short windows (first step
+  lands ~160 frames after entry).
+- **Port (pm45): the coin glint is LIVE** — `worldrender.c` loads all 30
+  konto frames and replays the stepper faithfully (`coin_glint_step()`:
+  strict `elapsed > period` gate, `round(elapsed/period)` steps, re-anchor
+  discards the residual, parks at 0 after the single pass) on a 17 ms/frame
+  virtual tick (`VFRAME_MS`, = the harness `--turbo-step-ms` default).
+  Phase pinned empirically: `COIN_GLINT_PRE_MS 0` lands the transitions at
+  captured INGAME+2,5,8,… exactly like retail (PRE 17 was one frame early).
+  **Template-match verdict: 23/23 comparable session labels show the same
+  glint frame on both targets**; the only coin-band ≥30 residual is the
+  rolling money *text* at x≥1056 (quirk #49). The hourglass stays static
+  frame 0 (exact for the window; a live one needs game time).
 
 ## Top-bar text + einwohner/kontor icons (pm43) — the font/text-widget path, ported
 

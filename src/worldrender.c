@@ -583,13 +583,33 @@ static void draw_detail_lip(int screen_w)
  *     (30×47, a 30-frame coin-glint idle anim), Pos=32 0  → (panel+32, 0).
  *   [AnimButton2] TexCol=2 = images/frames_sanduhr/sanduhr00*.tga (35×29,
  *     sand-flow anim), Pos=252 0 → (panel+252, 0).
- * The port is a static scene: we draw frame 0 of each neutral collection.
- * Retail steps the frame via CAnimButton's pre-render slot (0x4af600:
- * frame += round(elapsed/period) on the virtual clock DAT_006dccf8, repeat/
- * queue fields +0xb8/+0xc0/+0xc4) — the coin glints continuously in-game, so
- * its band is an EXPECTED dynamic residual vs retail (same policy as water
- * animation) until the port animates widgets.  Both load via the TEXCOL call
- * sgl_LoadMemoryTexture(name, 3) (UseAlpha default — see draw_detail_lip). */
+ * Anim model (pm45, --animbtn-trace on the new-game replay — corrects
+ * pm42b's "glints continuously" session-window extrapolation):
+ *   - COIN: the GAMESCREEN0 builder queues ONE glint pass at town entry —
+ *     PlayAnim(col 0, total 1500ms, start 0, repeat 1) via 0x4af740 (ret
+ *     0x4240c9, 2 engine frames / 34 virtual ms before the INGAME anchor
+ *     fires) → period = 1500/(30·1) = 50ms.  The stepper (0x4af600) then
+ *     advances round(elapsed/period) whenever elapsed > period (strict),
+ *     re-anchors to the live vclock (residual DISCARDED), and when the
+ *     pass exhausts (frame ≥ 30, repeat 1 → queue {0,0,0}) parks at
+ *     frame 0 for good.  No re-glint in an idle town.
+ *   - HOURGLASS: never stepper-driven in the idle scene.  The screen tick
+ *     (ret 0x423fed) advances it as the GAME CLOCK: PlayAnim(col 0,
+ *     total 0, start k, repeat 0) — i.e. static frame k — every ~3740
+ *     virtual ms (~220 engine frames), k = 1..31, then a 200ms col-1
+ *     turn-over flip (ret 0x423f97) each full cycle (= 7048 engine
+ *     frames ≈ 119.8 virtual s, one game day).  See quirk #50.  The
+ *     port's static frame 0 is exact for the session window (first step
+ *     lands ~160 frames after entry, far past INGAME+23).
+ * The port replays the coin pass on its own virtual clock: 17 ms per
+ * rendered frame (= the harness --turbo-step-ms default, the studio
+ * session cadence; retail real-time at the 50 FPS gate is 20 ms/frame —
+ * same every-3-frames cadence for a 50ms period).  COIN_GLINT_PRE_MS
+ * pre-elapses the program-anchor→first-capture offset so the captured
+ * INGAME+k sequence matches retail's measured transitions (k=2,5,8,…;
+ * template-match of runs/trace-studio/ingame-panel retail frames).
+ * Both collections load via the TEXCOL call sgl_LoadMemoryTexture(name, 3)
+ * (UseAlpha default — see draw_detail_lip). */
 #define COIN_X    32   /* panel-relative INI Pos */
 #define COIN_W    30
 #define COIN_H    47
@@ -597,19 +617,57 @@ static void draw_detail_lip(int screen_w)
 #define HOURGLASS_W 35
 #define HOURGLASS_H 29
 
-static void *g_coin_tex, *g_hourglass_tex;
+#define VFRAME_MS          17  /* port virtual tick per rendered frame */
+#define COIN_GLINT_FRAMES  30
+#define COIN_GLINT_PERIOD  50  /* = 1500ms / (30 frames · repeat 1) */
+#define COIN_GLINT_PRE_MS  0   /* anchor→first-captured-frame phase (empirical:
+                                * PRE 17 landed transitions at captured k=1,4,7
+                                * — one frame early; 0 lands k=2,5,8 = retail) */
+
+static void *g_coin_tex[COIN_GLINT_FRAMES], *g_hourglass_tex;
+static int g_coin_loaded;
+static int g_coin_frame;                      /* current glint frame */
+static int g_coin_elapsed = COIN_GLINT_PRE_MS; /* vclock − program anchor */
+static int g_coin_done;                       /* repeat-1 pass exhausted */
+
+/* The CAnimButton stepper (0x4af600), one tick: called once per rendered
+ * frame.  Faithful semantics: strict elapsed > period gate, steps =
+ * round(elapsed/period), re-anchor discards the residual, exhausted pass
+ * parks at frame 0.  (Integer round-half-up: at a 17ms tick the elapsed
+ * values 17/34/51 never land on an exact half-period, so this can't
+ * diverge from retail's FPU round-to-nearest.) */
+static void coin_glint_step(void)
+{
+    g_coin_elapsed += VFRAME_MS;
+    if (g_coin_done || g_coin_elapsed <= COIN_GLINT_PERIOD) return;
+    g_coin_frame += (g_coin_elapsed + COIN_GLINT_PERIOD / 2) / COIN_GLINT_PERIOD;
+    g_coin_elapsed = 0;
+    if (g_coin_frame >= COIN_GLINT_FRAMES) {
+        g_coin_frame = 0;
+        g_coin_done = 1;
+    }
+}
 
 static void draw_topbar_buttons(int screen_w)
 {
     if (!sgl_LoadMemoryTexture) return;
 
-    if (!g_coin_tex || !g_hourglass_tex) {
+    if (!g_coin_loaded || !g_hourglass_tex) {
         int prior = 0;
         if (sgl_SetArchive) prior = ((sgl_SetArchive_fn)sgl_SetArchive)(g_container);
-        if (!g_coin_tex) {
-            g_coin_tex = ((sgl_LoadMemoryTexture_fn)sgl_LoadMemoryTexture)(
-                "images/frames_konto/konto0001.tga", 3);
-            if (g_log) g_log("draw_topbar_buttons: konto0001 load → %p", g_coin_tex);
+        if (!g_coin_loaded) {
+            char name[64];
+            int ok = 0;
+            for (int i = 0; i < COIN_GLINT_FRAMES; i++) {
+                snprintf(name, sizeof name,
+                         "images/frames_konto/konto%04d.tga", i + 1);
+                g_coin_tex[i] = ((sgl_LoadMemoryTexture_fn)sgl_LoadMemoryTexture)(
+                    name, 3);
+                if (g_coin_tex[i]) ok++;
+            }
+            g_coin_loaded = 1;
+            if (g_log) g_log("draw_topbar_buttons: konto glint frames %d/%d",
+                             ok, COIN_GLINT_FRAMES);
         }
         if (!g_hourglass_tex) {
             g_hourglass_tex = ((sgl_LoadMemoryTexture_fn)sgl_LoadMemoryTexture)(
@@ -619,9 +677,13 @@ static void draw_topbar_buttons(int screen_w)
         if (sgl_SetArchive) ((sgl_SetArchive_fn)sgl_SetArchive)(prior);
     }
 
+    coin_glint_step();
+
     int panel = screen_w - PANEL_W;
-    if (g_coin_tex)
-        sgl_blit_alpha(g_coin_tex, 0, 0, panel + COIN_X, 0, COIN_W, COIN_H);
+    void *coin = g_coin_tex[g_coin_frame] ? g_coin_tex[g_coin_frame]
+                                          : g_coin_tex[0];
+    if (coin)
+        sgl_blit_alpha(coin, 0, 0, panel + COIN_X, 0, COIN_W, COIN_H);
     if (g_hourglass_tex)
         sgl_blit_alpha(g_hourglass_tex, 0, 0, panel + HOURGLASS_X, 0,
                        HOURGLASS_W, HOURGLASS_H);

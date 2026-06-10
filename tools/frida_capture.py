@@ -450,6 +450,11 @@ class CaptureConfig:
     # (x, y, str, font slot, color, mode, dest) + `ret` = the EXE text-layout
     # routine issuing the draw.
     text_trace:       bool = False
+    # --animbtn-trace: one event per CAnimButton PlayAnim/SetStaticFrame
+    # call (this, col, total_ms, start, repeat, force, vclock, issuing ret)
+    # → animbtn_trace.jsonl.  Recovers widget anim periods/phases (the
+    # period is total_ms/(framecount·repeat), derived in PlayAnim).
+    animbtn_trace:    bool = False
     # Trace-window override for --text-trace, like minimap_from_frame:
     # start logging at this engine frame regardless of game_mode.
     # -1 = unset (INGAME-gated); 0 = from the very first frame.
@@ -510,6 +515,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
     anchor_jsonl = run_dir / "anchors.jsonl"
     minimap_jsonl = run_dir / "minimap_blit.jsonl"
     text_jsonl   = run_dir / "text_trace.jsonl"
+    animbtn_jsonl = run_dir / "animbtn_trace.jsonl"
     agent_log    = run_dir / "agent.log"
 
     f_audio = audio_jsonl.open("w", buffering=1)
@@ -524,6 +530,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
     f_anchor = anchor_jsonl.open("w", buffering=1)
     f_minimap = minimap_jsonl.open("w", buffering=1)
     f_text  = text_jsonl .open("w", buffering=1)
+    f_animbtn = animbtn_jsonl.open("w", buffering=1)
     f_log   = agent_log  .open("w", buffering=1)
 
     captured: list[int] = []
@@ -929,6 +936,10 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             # with the live render state. `ret` = the EXE text-layout routine.
             f_text.write(json.dumps(p) + "\n")
             return
+        if kind == "animbtn":
+            # --animbtn-trace: CAnimButton PlayAnim/SetStaticFrame calls.
+            f_animbtn.write(json.dumps(p) + "\n")
+            return
         if kind == "rdest":
             # SetRenderDest while the minimap trace is active — reveals any
             # offscreen-build excursion (dest flips to a positive RT index).
@@ -1276,6 +1287,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             "minimap_from_frame": int(cfg.minimap_from_frame),
             "minimap_watch":     bool(cfg.minimap_watch),
             "text_trace":        bool(cfg.text_trace),
+            "animbtn_trace":     bool(cfg.animbtn_trace),
             "text_from_frame":   int(cfg.text_from_frame),
             "minimap_panel_x":   int(cfg.minimap_panel_x),
             "release_cursor_clip": bool(cfg.release_cursor_clip),
@@ -1672,6 +1684,11 @@ def main(argv: list[str] | None = None) -> int:
                     help="With --text-trace, start logging at engine frame N "
                          "regardless of game_mode (0 = from the very first "
                          "frame; default: INGAME-gated).")
+    ap.add_argument("--animbtn-trace", action="store_true",
+                    help="Log every CAnimButton PlayAnim(col, total_ms, "
+                         "start, repeat, force) / SetStaticFrame(frame) call "
+                         "with the widget ptr, virtual clock + issuing ret → "
+                         "animbtn_trace.jsonl (anim periods/phases).")
     ap.add_argument("--minimap-panel-x", type=int, default=980, metavar="X",
                     help="Blit-trace dst-x filter (default 980 = right panel "
                          "only). 0 = log every on-screen blit.")
@@ -1812,6 +1829,7 @@ def main(argv: list[str] | None = None) -> int:
         minimap_watch=args.minimap_watch,
         text_trace=args.text_trace,
         text_from_frame=args.text_trace_from_frame,
+        animbtn_trace=args.animbtn_trace,
         minimap_panel_x=args.minimap_panel_x,
         force_resolution=fr_tuple,
         rng_seed=args.rng_seed,
