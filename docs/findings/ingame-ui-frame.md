@@ -133,7 +133,7 @@ Every right-panel screen draw on a steady in-game frame, top→bottom (source di
 | 0    | 944  | 32×27   | kontor icon (einwohner_haus_TP cell 36,0) | 0x4ad829 | ✅ (pm43 — alpha composite) |
 | 3    | 944  | text    | kontor count, font 2, right-aligned     | 0x4c17c8  | ✅ (pm43 — "1") |
 | 0    | 996  | 284×42  | HauptscreenB800 (top bar)               | 0x4ad829  | ✅ B |
-| 3    | 1056 | text    | money readout, font 2, left             | 0x4c17c8  | ✅ (pm43 — "10.007" static; retail rolls, quirk #49) |
+| 3    | 1056 | text    | money readout, font 2, left             | 0x4c17c8  | ✅ (pm46 — odometer LIVE: largest-10^k+7 stepper, quirk #49 resolved; digits match retail on every session label) |
 | 3    | 1250 | text    | date, font 2, right-aligned             | 0x4c17c8  | ✅ (pm43 — "12.Jul 1345", window-stable) |
 | 0    | 1028 | 30×47   | top-bar coin button (frames_konto)      | 0x4af5e2  | ✅ (pm45 — glint ANIMATED, stepper ported; frame parity 23/23 vs retail) |
 | 0    | 1248 | 35×29   | top-bar hourglass (frames_sanduhr)      | (CAnimButton) | ✅ (pm42b — static frame 0; = retail within short windows: it's the game clock, quirk #50) |
@@ -288,12 +288,21 @@ The class was RE'd while chasing the lip:
 - **The coin's real schedule (pm45, `runs/animbtn2/animbtn_trace.jsonl`) —
   corrects pm42b's "glints continuously":** the GAMESCREEN0 builder fires
   **one** `PlayAnim(col 0, 1500ms, start 0, repeat 1, force 1)` at town
-  entry (ret `0x4240c9`, 2 engine frames / 34 virtual ms *before* the
-  INGAME anchor) → period = 1500/30 = **50 ms**; the stepper walks the 30
-  frames once (a step every 3 engine frames at the 17 ms turbo tick) and
+  entry (ret `0x4240c9`, 2 engine frames *before* the INGAME anchor) →
+  period = 1500/30 = **50 ms**; the stepper walks the 30 frames once and
   **parks at frame 0** (repeat exhausted, queue empty). No re-glint in an
   idle town — "continuous" was the 24-frame session window fitting inside
-  the single 1.5 s pass.
+  the single 1.5 s pass. **Timeline correction (pm46):** under turbo the
+  in-game vclock advances ~**8.5 ms per engine frame** (timeGetTime is +17
+  per *call*, read every other frame — `vclock 2856 / frame 337` at entry;
+  hourglass intervals 3740 ms / 441 frames agree), so a 50 ms period =
+  a step every **6 engine frames**; and dense anchor windows sample engine
+  stride 2 (each grab stalls a frame — see AGENT-WORKFLOW §capture-at-
+  anchor), so the session shows a step every **3 labels**. pm45's "every 3
+  engine frames at the 17 ms tick" conflated labels with engine frames —
+  the port's per-rendered-frame 17 ms tick is nonetheless the correct
+  per-LABEL rate (1 port frame = 1 label = 2 engine frames ≈ 17 virtual
+  ms), which is why the glint parity held.
 - **The hourglass is NOT stepper-driven — it's the game clock (quirk #50):**
   the screen tick (ret `0x423fed`) sets static frames 1..31 every ~3740
   virtual ms (~220 engine frames), then a 200 ms `col 1` turn-over flip
@@ -360,11 +369,21 @@ scene's static frame.)
 
 Money/date formatting: the live formatter (German thousands-dots, the
 `%d.%s %d` date) is unfound in the static decompile (Ghidra gaps — the reset
-`FUN_00423720` only snprintf's `"%i"`); the port draws scenario constants, so
-it isn't needed yet. The displayed **money value depends on the virtual
-clock** (rolling counter, quirk #49): turbo reads `10.007` at the INGAME
-anchor, real-time reads `~29.398` — comparison captures must match harness
-flags, not just the seed. Population/town/date/kontor are window-stable.
+`FUN_00423720` only snprintf's `"%i"`). **pm46: the money side is now fully
+empirical-spec'd and LIVE in the port** — the odometer rule (each
+`MoneyUpdateMS` update adds the largest `10^k+7` fitting the remaining gap;
+full roll `runs/moneyroll/` lands exactly on the 30 000 start balance, quirk
+#49 RESOLVED) + a thousands-dots formatter in `worldrender.c`
+(`money_odometer_step` / `topbar_fmt_money`), updating every 4 rendered
+frames (60 ms on the 17 ms-per-label grid), phase: first in-window update at
+label 3 → the digits match retail on **every** session label (top bar 0 px
+> 30 across labels 1–23, maxAbs 8 = 565-class). The displayed money still
+depends on the virtual clock (turbo `10.007` vs real-time `~29.398` at the
+anchor) — comparison captures must match harness flags, not just the seed.
+The **date** stays a window-stable constant (it advances once per game day
+= 7048 engine frames, quirk #50; the month-name table + `%d.%s %d` live
+formatting becomes relevant only when sessions span a day boundary).
+Population/town/kontor are window-stable.
 
 ### The icons — `[TEX16033]` = `images/einwohner_haus_TP.tga`
 

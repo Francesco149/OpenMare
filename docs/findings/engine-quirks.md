@@ -1425,12 +1425,26 @@ mismatch" that was really the odometer phase. The reset path
 live formatting + the roll stepper run elsewhere, unfound; not needed for the
 static port.)
 
+**RESOLVED (pm46) — the step rule, captured whole.** A full-roll trace
+(`runs/moneyroll/`, 24 transitions to rest) pins it: every update adds
+**the largest `10^k + 7` (k ≥ 0) that still fits the remaining gap** —
+observed deltas 10 007, then 1 007 ×10, 107 ×7, 17 ×3, 8 ×2, landing
+*exactly* on the 30 000 start balance (8 fits an 8-gap; a sub-8 tail never
+occurs on this roll). So the odd `+7` isn't an increment artifact — it's
+the *step quantum itself* (`10^k` plus seven), which makes the trailing
+digits spin visibly while the magnitude digit walks. The port implements
+exactly this (`src/worldrender.c money_odometer_step` + the thousands-dots
+formatter), updating every 4 rendered frames (the 60 ms cadence quantized
+to the session's 17 ms-per-label grid) — with it, the whole top bar
+compares **0 px > 30 on every session label** (maxAbs 8 = 565-class).
+
 > 📍 Strings + cadence: `[GAMESCREEN0] MoneyUpdateMS=60` (screenGame.ini);
 > draw `FUN_004285c0` → `FUN_004c1780(dest, x, y, str, mode)`; reset
 > `FUN_00423720` (`this+0x7c0`, `this+0x123c`). Traces:
-> `runs/topbar-text/trace1` (real-time, 29.x) vs `trace5` (turbo, 10.007).
-> Port: `src/worldrender.c draw_topbar_text` (static INGAME-entry value,
-> coin-glint policy). See `findings/ingame-ui-frame.md` §top-bar text.
+> `runs/topbar-text/trace1` (real-time, 29.x) vs `trace5` (turbo, 10.007);
+> the full roll `runs/moneyroll/text_trace.jsonl`.
+> Port: `src/worldrender.c draw_topbar_text` (live odometer, pm46).
+> See `findings/ingame-ui-frame.md` §top-bar text.
 
 ## 50. The hourglass IS the game clock — 31 static sand frames stepped by the screen tick, plus a 200 ms turn-over flip every game day
 

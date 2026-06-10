@@ -729,14 +729,27 @@ static void draw_topbar_buttons(int screen_w)
  * values of the canonical comparison scenario (traces/new_game.jsonl +
  * rng 0xC0FFEE + turbo + 1280x1024, the studio session config) captured
  * live in trace5 — same fidelity class as the hardcoded minimap viewport
- * box.  The money READOUT is a rolling counter: the engine re-steps the
- * displayed value toward the live balance every MoneyUpdateMS of virtual
- * time (observed steps +10.007/+1.007 under turbo, +107 in real time —
- * trace5 vs trace1), so it reads 10.007 only at INGAME+0..+2 and rolls on
- * later frames: an expected dynamic residual exactly like the coin glint
- * (water-animation policy).  The roll's phase depends on the virtual
- * clock, hence on --turbo — a non-turbo trace reads ~29.398 at the same
- * anchor.  Population/town/date/kontor are window-stable. */
+ * box.  Population/town/date/kontor are window-stable.
+ *
+ * The money READOUT is a rolling ODOMETER (quirk #49), now LIVE (pm46):
+ * the engine re-steps a displayed value toward the live balance every
+ * MoneyUpdateMS=60 of virtual time, where each step adds the largest
+ * (10^k + 7) that still fits the remaining gap (full roll captured in
+ * runs/moneyroll/: 10.007 → 20.014 → +1.007×9 → +107×7 → +17×3 → +8×2 =
+ * exactly 30.000, the scenario start money; deltas 10007/1007/107/17/8).
+ * Timeline bookkeeping (the pm46 capture-stride discovery): under turbo
+ * the engine's vclock advances ~8.5 ms per ENGINE frame (timeGetTime is
+ * +17 per call, the main loop reads it every other frame: 2856 ms /
+ * 337 frames at town entry), and dense --capture-at-anchor windows
+ * actually sample engine stride 2 (each grab stalls one frame:
+ * label k = engine 339+2k).  Net: one CAPTURED label = one port rendered
+ * frame = 2 retail engine frames = 17 virtual ms, money updates every
+ * 8 engine frames = every 4 labels (3, 7, 11, …), the 60 ms cadence
+ * quantized to the tick grid.  Port: update every 4 draws starting at
+ * draw 4 (label k = draw k+1; first two odometer steps 0→10.007 happen
+ * pre-window).  German thousands-dots formatter (topbar_fmt_money).
+ * The DATE stays static — it advances once per game day (7048 engine
+ * frames, quirk #50), far outside any session window. */
 #define EINW_ICON_X    40   /* live blit dst (trace2); BUTTON13 Align=center */
 #define EINW_ICON_W    32
 #define EINW_ICON_H    27
@@ -744,7 +757,10 @@ static void draw_topbar_buttons(int screen_w)
 #define KONTOR_ICON_DX 52   /* panel−52 (BUTTON14 Pos=-52, panel-relative) */
 #define TOPBAR_TEXT_Y  3    /* [GAMESCREEN0] TopBarYSpacing */
 
-static const char TOPBAR_MONEY[]  = "10.007";
+#define MONEY_TARGET      30000  /* scenario start balance (the roll's landing) */
+#define MONEY_DISPLAY_0   10007  /* displayed value entering the window */
+#define MONEY_TICKS_PER_UPDATE 4 /* 60 ms cadence on the 17 ms/draw grid */
+
 static const char TOPBAR_DATE[]   = "12.Jul 1345";
 static const char TOPBAR_TOWN[]   = "Luebeck";
 static const char TOPBAR_POP[]    = "1831";
@@ -752,8 +768,44 @@ static const char TOPBAR_KONTOR[] = "1";
 
 static void *g_einw_tex;     /* images/einwohner_haus_TP.tga ([TEX16033]) */
 static void *g_topbar_font;  /* main.c font slot 2 (TopFontID=2) */
+static int  g_money_shown = MONEY_DISPLAY_0;
+static int  g_money_ticks;   /* worldrender_draw calls (1-based via ++) */
+static char g_money_str[16] = "10.007";
 
 void worldrender_set_topbar_font(void *font) { g_topbar_font = font; }
+
+/* German thousands-dots: 30000 → "30.000".  Retail's live formatter is
+ * Ghidra-gapped (quirk #49 notes); the dot grouping is fully determined
+ * by the observed strings. */
+static void topbar_fmt_money(char *dst, size_t cap, int v)
+{
+    char digits[12];
+    int n = snprintf(digits, sizeof digits, "%d", v);
+    int lead = n % 3 ? n % 3 : 3;
+    size_t o = 0;
+    for (int i = 0; i < n && o + 2 < cap; i++) {
+        if (i >= lead && (i - lead) % 3 == 0) dst[o++] = '.';
+        dst[o++] = digits[i];
+    }
+    dst[o] = 0;
+}
+
+/* One odometer step: the largest (10^k + 7) that fits the remaining gap;
+ * when not even 8 fits, snap to the target (the captured roll's last
+ * delta was exactly 8, landing on 30.000 — a sub-8 tail is unobserved,
+ * snapping is the conservative read). */
+static void money_odometer_step(void)
+{
+    g_money_ticks++;
+    if (g_money_ticks % MONEY_TICKS_PER_UPDATE) return;
+    int rem = MONEY_TARGET - g_money_shown;
+    if (rem <= 0) return;
+    int delta = 0;
+    for (int p = 1; p <= rem - 7 && p <= 100000000; p *= 10)
+        delta = p + 7;
+    g_money_shown += delta ? delta : rem;
+    topbar_fmt_money(g_money_str, sizeof g_money_str, g_money_shown);
+}
 
 static void draw_topbar_icons(int screen_w)
 {
@@ -780,6 +832,8 @@ static void draw_topbar_text(int screen_w)
     if (!g_topbar_font || !sgl_SetFont || !sgl_SetTextMode || !sgl_DrawText ||
         !sgl_SetConstantColor) return;
 
+    money_odometer_step();
+
     int panel = screen_w - PANEL_W;
 
     /* Retail: FUN_004285c0 sets black once, then each FUN_004c1780 call
@@ -790,7 +844,7 @@ static void draw_topbar_text(int screen_w)
 
     ((sgl_SetTextMode_fn)sgl_SetTextMode)(1);
     ((sgl_DrawText_fn)sgl_DrawText)(panel + COIN_X + COIN_W - 2,
-                                    TOPBAR_TEXT_Y, TOPBAR_MONEY);
+                                    TOPBAR_TEXT_Y, g_money_str);
     ((sgl_SetTextMode_fn)sgl_SetTextMode)(2);
     ((sgl_DrawText_fn)sgl_DrawText)(panel + HOURGLASS_X + 2,
                                     TOPBAR_TEXT_Y, TOPBAR_DATE);

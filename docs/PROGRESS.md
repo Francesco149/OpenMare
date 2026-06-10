@@ -7,6 +7,63 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-10 (pm46) — the money odometer LIVE (quirk #49 RESOLVED: largest-10^k+7 steps); top bar fully closed (0 px > 30, all labels); the dense-window stride artifact found
+
+Took pm45's pick #1 (date/money live formatting). Two real discoveries on
+the way to a 0-px top bar:
+
+### The odometer rule, captured whole
+
+A full-roll `--text-trace` (`runs/moneyroll/`) shows all 24 transitions:
+`10.007 → 20.014 → +1.007×9 → +107×7 → +17×3 → +8×2 = 30.000` exactly (the
+scenario start balance). The rule: **each MoneyUpdateMS update adds the
+largest `10^k + 7` (k ≥ 0) that fits the remaining gap** — the `+7` IS the
+step quantum, making the trailing digits spin while the magnitude digit
+walks. Quirk #49 updated to RESOLVED.
+
+### The dense-window stride artifact (important for ALL session math)
+
+Cross-checking the trace cadence (money changed every 8 engine frames)
+against the session captures (every 4 labels) exposed a standing harness
+artifact: **under turbo each `sgl_GrabScreen` stalls ~1 engine frame, so a
+stride-1 anchor window actually samples engine stride 2** — label `+k` =
+engine `anchor+2k` (`[shot] requested=342 actual=345…` in BOTH today's and
+the session's agent.log). Corollary measured from the animbtn vclocks: the
+in-game **virtual clock advances ~8.5 ms per engine frame** under turbo
+(timeGetTime +17 per *call*, read every other frame). Net identity: **1
+captured label = 1 port rendered frame = 2 retail engine frames ≈ 17
+virtual ms** — which is why pm45's 17 ms-per-frame port tick matched
+retail even though its "every 3 engine frames" reading conflated labels
+with engine frames (corrected in `ingame-ui-frame.md`; caveat documented
+in AGENT-WORKFLOW §capture-at-anchor).
+
+### Port
+
+`worldrender.c`: `money_odometer_step()` (the largest-fitting `10^k+7`
+stepper, update every 4 draws = 60 ms on the 17 ms grid, first in-window
+update at label 3) + `topbar_fmt_money()` (German thousands-dots). Date
+stays a window-stable constant (advances once per 7048-frame game day,
+quirk #50 — live date formatting becomes relevant only when a session
+spans a day boundary).
+
+**Numeric verdict (studio `ingame-panel` recapture): the money digits
+match retail on every label; the ENTIRE top bar is 0 px > 30 across
+labels 1–23, maxAbs 8 (pure 565-class).** The top-bar band is closed.
+Feed: "pm46 · money odometer LIVE" (retail|port 4× pairs at the
+transition labels) — **pending user eyeball** (deferred).
+
+### Next session — likely picks
+
+1. **Minimap content** (markers/viewport box from live state) or the
+   **minimap inner bevel** (needs user re-OK — touches confirmed-1:1 frame).
+2. **User eyeball queue:** pm44 (V1.1), pm45 (coin glint), pm46 (odometer)
+   feed items → verified-parity rows.
+3. **S2 studio depth / S3 segtrace replay** (the big engine milestone).
+4. **Detail-square interior** (the nothing-selected parchment) or the
+   sidemenu roll anim (PlayAnim callers `0x440e50/0ed0` are RE'd).
+
+---
+
 ## 2026-06-10 (pm45) — the coin GLINTS: CAnimButton playback ported (frame parity 23/23); `--animbtn-trace`; quirk #50 (the hourglass is the game clock)
 
 Took the standing pick #2 (CAnimButton anim playback). The decisive lever

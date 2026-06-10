@@ -209,6 +209,15 @@ fresh, even at the cost of being terse.
   `frames/anchor_<NAME[+k]>.bmp`. Robust to the frame-count non-determinism
   `--capture-frames` suffers (it pins an absolute index); the right way to
   capture a screen whose arrival frame drifts run-to-run. Repeatable.
+  **Dense-window stride caveat (pm46):** under turbo each grab stalls the
+  engine ~1 frame, so back-to-back anchor captures land at engine stride
+  ~2: label `+k` = engine frame `anchor+2k` (check `[shot] seq … requested=
+  R actual=A` in agent.log for the real mapping). Engine-frame-cadence
+  claims derived from dense windows must use the *actual* frames. Related:
+  the in-game virtual clock advances ~8.5 ms per engine frame under
+  `--turbo` (timeGetTime +17 per *call*, read every other frame), so one
+  captured label ≈ 17 virtual ms — which is why the port's 17 ms-per-
+  rendered-frame tick matches session timelines 1:1.
 
 When you add a new hook to `tools/frida/openmare-agent.js`, expose it via
 the `init({...})` RPC and add a matching CLI flag to `frida_capture.py`.
