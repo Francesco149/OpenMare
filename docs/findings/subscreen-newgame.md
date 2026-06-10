@@ -185,11 +185,19 @@ art — every text glyph aligns (user-confirmed 1:1).
    gold borders + dark fills), the ◄ ► spinner-arrow buttons, the dropdown
    down-arrows, the **First/Surname text-input pills**, and the Back/Start
    button pills. Alpha-keyed → the soft-alpha path (`src/sgl_alpha.c`, now
-   proven for the in-game toolbar/minimap-bevel, quirk #22). **Note:** the
-   `--sgl-trace` probe only caught the frame-0 init burst — the per-frame
-   menu/sub-screen `DrawBitmap` calls don't go through the hooked slot thunks
-   (unlike `sgl_DrawText`), so the widget draws need a different capture (or
-   measure geometry from the frame + find the assets in `images/`).
+   proven for the in-game toolbar/minimap-bevel, quirk #22). **The draw path is
+   NOT trace-capturable (pm57):** neither `--sgl-trace` (caught only the frame-0
+   init burst) nor `--minimap-trace` (`DrawBitmapRect`/`StretchBitmapRect`/
+   `FillSolidRect` hooks — caught only `rdest`/SetRenderDest calls at SUBSCREEN
+   frame 216, **zero blit geometry**, `runs/scene3-widgets/`) sees the menu-level
+   art. At the menu/sub-screen level the **backdrop AND the widgets** are drawn
+   by some SGL primitive outside the hooked set — only `sgl_DrawText` is on a
+   hooked path. So the pills/arrows must be ported by **measuring geometry from
+   the retail frame** (`studio newgame-subscreen` `frame_00034`, 800×600) +
+   finding the gold-pill / arrow assets in the CPR (`p2arch{0,1}_eng.cpr`),
+   not from a draw trace. (Or: RE the unhooked menu-composition primitive and
+   hook it directly.) Low perceptual payoff — thin gold borders on a screen
+   whose text is already 1:1 — so a deliberate later increment.
 2. **First/Surname default name** `Georg` / `Stromberg` — these are **NOT** in
    the text trace (0 draws): the editable name fields render via the MFC edit
    control's own paint, not the controller's `sgl_DrawText`. They come with the
