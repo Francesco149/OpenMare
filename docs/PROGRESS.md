@@ -50,7 +50,9 @@ self-replayed INGAME frame's terrain / water / bridge / roads align with retail;
 the diff residual (mean-abs ~23, 36% px>30) is the **still-unported sim-object
 layer** (buildings/ships/NPCs — not in the `.town`) + the global 16-bit 565
 floor — i.e. the *same render* as the forced `--render-town` path, now reached
-by the port on its own. Feed `pm56`. **(Pending user visual sign-off.)**
+by the port on its own. Feed `pm56`. **User-confirmed "looks good" (2026-06-10)**
+— the self-replayed INGAME frame reads correct vs retail (the residual is the
+expected sim-object layer + 565 floor, not a self-replay artifact).
 
 > Side-finding: `ingame-panel`'s cached PORT frames are **stale** (port-vs-retail
 > mean-abs 98 — its `--render-town` cache predates recent render fixes); a
