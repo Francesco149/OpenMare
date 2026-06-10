@@ -35,6 +35,23 @@ int  subscreen_newgame_init(void);
  * while the screen is up. */
 void subscreen_newgame_render(void);
 
+/* Classification of a left-click inside the new-game-setup screen.  The setup
+ * fields aren't ported, so only the two bottom buttons are WIRED widgets; a
+ * click anywhere else is inert (NONE). */
+enum {
+    SUBSCREEN_HIT_NONE  = 0,
+    SUBSCREEN_HIT_BACK  = 1,   /* Back  → pop back to the main menu          */
+    SUBSCREEN_HIT_START = 2,   /* Start → load the world, enter the in-game  */
+};
+
+/* Hit-test a left-click at (x,y) — in the 800x600 menu logical space, the
+ * coordinate space the replay's client coords arrive in — against the Back /
+ * Start gold-pill buttons.  Geometry recovered from retail (studio
+ * newgame-subscreen, frame_00034 gold borders): Back x[456,600], Start
+ * x[617,761], both y[547,577]; the recorded Start click (678,555) lands
+ * squarely in Start.  Returns one of SUBSCREEN_HIT_*. */
+int  subscreen_newgame_hit(int x, int y);
+
 /* Release the module's hold on the BG texture (the SGL renderer owns the
  * texture memory and frees it on teardown — this just drops our pointer). */
 void subscreen_newgame_shutdown(void);

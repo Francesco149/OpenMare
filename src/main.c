@@ -153,8 +153,25 @@ static int       g_render_town;     /* --render-town: dev — draw real 0.town t
  * SUBSCREEN drives both the new-game-setup render AND the SUBSCREEN anchor
  * (anchor_world.subscreen_active), so the port-side input-replay's SUBSCREEN
  * segment opens exactly as retail's does. */
-enum { SCREEN_MENU = 0, SCREEN_SUBSCREEN_NEWGAME = 3 };  /* 3 = retail sceneId */
+enum {
+    SCREEN_MENU             = 0,
+    SCREEN_SUBSCREEN_NEWGAME = 3,   /* 3 = retail sceneId                       */
+    SCREEN_INGAME           = 10,   /* port-side: reached by the replayed Start
+                                     * click loading the world (in-game is not a
+                                     * menu sceneId on retail).  See
+                                     * enter_ingame_from_subscreen. */
+};
 static int       g_screen = SCREEN_MENU;
+
+/* True when the in-game scrollmap should render (and the INGAME anchor should
+ * fire): either the --render-town dev flag (forced, world loaded at boot via
+ * --load-town) OR the live menu→new-game walk reaching SCREEN_INGAME (the
+ * replayed Start click loaded the world).  Both drive the same render_town_dev
+ * path + game_mode 10. */
+static int ingame_render_active(void)
+{
+    return g_render_town || g_screen == SCREEN_INGAME;
+}
 static int       g_skip_mfc42;      /* --no-mfc42: skip the LoadLibraryA("mfc42.dll") presence-signal */
 static glcfg_t   g_glcfg;           /* gl.cfg + game.ini parsed values */
 /* Resolved render resolution — g_glcfg.width/height when set (from gl.cfg
@@ -743,7 +760,7 @@ static int sgl_load_archives(void)
  * SGL bring-up never succeeded. */
 static void sgl_shutdown(void)
 {
-    if (g_render_town) { worldrender_shutdown(); minimap_shutdown(); }
+    if (ingame_render_active()) { worldrender_shutdown(); minimap_shutdown(); }
     if (g_world_loaded) {     /* --load-town: release the held town world */
         world_free(&g_world);
         g_world_loaded = 0;
@@ -1032,19 +1049,58 @@ static void main_scene_push(int item, unsigned controller_va, int scene_id)
              "not ported (stub)", item, scene_id, controller_va);
 }
 
-/* Route a left click to the active screen's handler.  Only the main menu
- * consumes clicks today; in a sub-screen the menu colormap is the WRONG
- * hit-test (a replayed click could spuriously land on a menu item), so we
- * deliberately keep sub-screen clicks inert until that screen's widgets are
- * ported.  Mouse tracking (g_mouse_x/y) is updated by the caller. */
+/* Start button → load the new-game world and enter the in-game scrollmap.
+ * Retail runs the Single-Game controller's Start handler — the new-game
+ * orchestrator FUN_00498760 (docs/findings/save-load.md) — which loads the
+ * world and pushes the in-game scene.  We don't reconstruct that controller;
+ * we load the SAME world via the ported reader (worldload_town, town 0 =
+ * Lübeck, the new-game start) and switch to SCREEN_INGAME, which the render
+ * loop draws via the already-verified render_town_dev path (town-0 framing,
+ * scroll 48,59 — findings/verified-parity.md).  This retires forced_state for
+ * the menu round-trip: the port now replays MAIN_MENU → SUBSCREEN → INGAME on
+ * its own.  The world load is synchronous (like retail's frame-336 load
+ * burst); the anchor-gated replay is turbo-immune, so the INGAME segment just
+ * waits on the (now port-emitted) INGAME anchor. */
+static void enter_ingame_from_subscreen(void)
+{
+    if (!g_world_loaded) {
+        if (!g_sgl_archive) {
+            log_line("Start: SGL archive not ready — holding at SUBSCREEN");
+            return;
+        }
+        log_line("Start → loading new-game world (town 0)");
+        g_world_loaded = worldload_town(&g_world, g_sgl_archive, 0u, log_line);
+    }
+    if (g_world_loaded) {
+        g_screen = SCREEN_INGAME;
+        log_line("Start → SUBSCREEN→INGAME (world loaded; live menu round-trip, "
+                 "no forced_state)");
+    } else {
+        log_line("Start: world load failed — holding at SUBSCREEN");
+    }
+}
+
+/* Route a left click to the active screen's handler.  The main menu consumes
+ * clicks via its colormap; the new-game sub-screen wires only Back/Start
+ * (subscreen_newgame_hit) — its setting fields are unported, so a click on
+ * them is deliberately inert (the menu colormap would be the WRONG hit-test).
+ * Mouse tracking (g_mouse_x/y) is updated by the caller. */
 static void screen_on_click(int mx, int my)
 {
-    if (g_screen == SCREEN_MENU)
+    if (g_screen == SCREEN_MENU) {
         menu_on_click(mx, my);
-    /* SCREEN_SUBSCREEN_NEWGAME: the new-game-setup fields + Back/Start buttons
-     * aren't ported yet, so the replay's setup/Start clicks land here and do
-     * nothing — the port holds at SUBSCREEN while retail proceeds to INGAME,
-     * i.e. forced_state shrinks to INGAME-only as the S3 plan describes. */
+        return;
+    }
+    if (g_screen == SCREEN_SUBSCREEN_NEWGAME) {
+        switch (subscreen_newgame_hit(mx, my)) {
+        case SUBSCREEN_HIT_START: enter_ingame_from_subscreen();          break;
+        case SUBSCREEN_HIT_BACK:  g_screen = SCREEN_MENU;
+                                  log_line("Back → main menu");            break;
+        default:                  break;   /* setting fields: inert */
+        }
+        return;
+    }
+    /* SCREEN_INGAME: in-game click handling is a later milestone (M3). */
 }
 
 static void input_replay_dispatch(const struct seg_row *row, void *user)
@@ -1109,10 +1165,11 @@ static void anchor_frame_tick(void)
     if (!g_anchor_active) return;
     struct anchor_world aw = {
         /* retail var_game_mode: 10 once the world is built + the in-game
-         * render runs (here: the --render-town path with the world loaded),
-         * else 1 (menu shell). Lets --capture-at-anchor INGAME fire on the
-         * port so one anchor spec drives both targets (trace-studio S1). */
-        .game_mode        = (g_render_town && g_world_loaded) ? 10 : 1,
+         * render runs — the --render-town dev path OR the live Start→INGAME
+         * walk, both with the world loaded (ingame_render_active) — else 1
+         * (menu shell). Lets --capture-at-anchor INGAME fire on the port so
+         * one anchor spec drives both targets (trace-studio S1). */
+        .game_mode        = (ingame_render_active() && g_world_loaded) ? 10 : 1,
         /* A ported sub-screen is up ⟺ the port is in one (retail: subscreen_ptr
          * != 0).  Drives the SUBSCREEN anchor so the input-replay's SUBSCREEN
          * segment opens on the port exactly as on retail. */
@@ -1188,7 +1245,7 @@ static void render_town_dev(void)
 static void minimap_build_once(void)
 {
     static int done;
-    if (done || !g_render_town || !g_world_loaded) return;
+    if (done || !ingame_render_active() || !g_world_loaded) return;
     done = 1;
     /* The minimap colorizer reads the tile-type table worldrender owns, so make
      * sure it's built first (idempotent — render_town_dev also calls it). */
@@ -1308,8 +1365,10 @@ static void main_loop_body(void)
          * Fallback: BG-load failed → magenta wash so visual divergence
          * from retail is loud.  Cursor-load failed → engine renders BG
          * but the mouse is invisible (acceptable for screenshots). */
-        if (g_render_town) {
-            /* M2 Inc-1 dev spike — draw 0.town tiles instead of the menu. */
+        if (ingame_render_active()) {
+            /* In-game scrollmap — the --render-town dev spike OR the live
+             * Start→INGAME walk (g_screen == SCREEN_INGAME).  Draw 0.town
+             * tiles + chrome + minimap instead of the menu. */
             render_town_dev();
             g_menu_rendered = 1;
         } else if (g_screen == SCREEN_SUBSCREEN_NEWGAME) {
@@ -1357,7 +1416,7 @@ static void main_loop_body(void)
             menu_scene_render();
         }
 
-        if (g_tex_cursor && !g_render_town) {
+        if (g_tex_cursor && !ingame_render_active()) {
             /* Feather cursor at the tracked mouse pos (WM_MOUSEMOVE, see
              * wndproc) — mirrors retail's per-frame input read for the
              * cursor scene's (dx, dy): docs/findings/winmain-and-bootstrap.md

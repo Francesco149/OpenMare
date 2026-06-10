@@ -44,6 +44,31 @@ void subscreen_newgame_render(void)
     ((sgl_DrawBitmapRect_fn)sgl_DrawBitmapRect)(0, 0, 0, 0, NG_W, NG_H);
 }
 
+/* ── Back / Start button hit-test (the two wired widgets) ──────────────────
+ *
+ * Retail's "Game settings" screen has Back (bottom-left) and Start
+ * (bottom-right) gold-pill buttons.  We don't RENDER them yet (text + alpha
+ * widgets, deferred — see the header), but we hit-test their rectangles so a
+ * replayed Start click drives the SUBSCREEN→INGAME world load: the transition
+ * retail runs through the Single-Game controller's Start handler (the new-game
+ * orchestrator FUN_00498760; docs/findings/save-load.md).  Rects measured off
+ * the retail frame (studio newgame-subscreen frame_00034 — the gold pill
+ * borders).  y is padded a few px past the border so the pill interior counts. */
+#define NG_BTN_Y0   545
+#define NG_BTN_Y1   580
+#define NG_BACK_X0  456
+#define NG_BACK_X1  600
+#define NG_START_X0 617
+#define NG_START_X1 761
+
+int subscreen_newgame_hit(int x, int y)
+{
+    if (y < NG_BTN_Y0 || y > NG_BTN_Y1) return SUBSCREEN_HIT_NONE;
+    if (x >= NG_BACK_X0  && x <= NG_BACK_X1)  return SUBSCREEN_HIT_BACK;
+    if (x >= NG_START_X0 && x <= NG_START_X1) return SUBSCREEN_HIT_START;
+    return SUBSCREEN_HIT_NONE;
+}
+
 void subscreen_newgame_shutdown(void)
 {
     g_ng_bg = NULL;         /* renderer owns the texture; freed on teardown */
