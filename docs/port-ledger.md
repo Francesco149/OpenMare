@@ -14,9 +14,9 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **4164** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 5018
 - non-thunk engine functions total: 9182 (of 9217 incl. thunks)
-- touched: **76** (1.7% of engine-proper) — tested 36, ported 40
-- code bytes touched: **1.9%** (34,416 / 1,767,587 B of engine-proper)
-- unported: **9106**
+- touched: **77** (1.8% of engine-proper) — tested 36, ported 41
+- code bytes touched: **2.0%** (35,329 / 1,767,587 B of engine-proper)
+- unported: **9105**
 - orphan refs in src/ not in this table: 42 (31 are SGL-DLL `0x05*`, 11 other)
 
 ## tested (36) — ported + host unit suite
@@ -60,7 +60,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x64f49c | FUN_0064f49c | 116 | glcfg.c |
 | 0x6592c2 | FUN_006592c2 | 29 | view.c |
 
-## ported (40) — reimplemented, no host test yet
+## ported (41) — reimplemented, no host test yet
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -85,13 +85,14 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4bba50 | FUN_004bba50 | 30 | main.c |
 | 0x4bc680 | FUN_004bc680 | 228 | main.c |
 | 0x4bc880 | FUN_004bc880 | 173 | arc.h, main.c |
-| 0x4bca00 | FUN_004bca00 | 46 | main.c, sgl.h |
+| 0x4bca00 | FUN_004bca00 | 46 | main.c, sgl.h, worldrender.c |
 | 0x4bccc0 | FUN_004bccc0 | 537 | main.c |
 | 0x4bd180 | FUN_004bd180 | 116 | main.c |
 | 0x4bd680 | FUN_004bd680 | 189 | minimap.c |
 | 0x4be060 | FUN_004be060 | 72 | worldload.h |
 | 0x4c0a20 | FUN_004c0a20 | 245 | main.c |
 | 0x4c1230 | FUN_004c1230 | 846 | main.c |
+| 0x4c58d0 | FUN_004c58d0 | 913 | worldrender.c |
 | 0x5303c0 | FUN_005303c0 | 24 | minimap.c |
 | 0x54f330 | FUN_0054f330 | 440 | worldrender.c |
 | 0x54f7e0 | FUN_0054f7e0 | 2480 | worldrender.c |

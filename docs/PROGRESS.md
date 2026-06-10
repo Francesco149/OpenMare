@@ -7,6 +7,79 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-10 (pm42) — detail-square LIP ported: pm40's "runtime-built" verdict overturned — it's `menuroll/AniRolleA.bmp`; CAnimButton RE'd; quirk #48 (the −2/−3 palettized LUT)
+
+Took pm41's pick #1 (panel widgets, starting with the lip). The deferred
+"runtime-built keyed surface" turned out to be a **shipped asset pm40's sweep
+missed** — the sweep checked the `Pergament*` family but not
+`images/menuroll/`.
+
+### The discovery chain
+
+1. `ret 0x4af5e2` sits in a **Ghidra export gap** (`0x4af4eb..0x4af740`) — r2
+   `af @ 0x4af4f0` recovers the function; its only data xref is **vtable
+   `0x670430` slot +0x9c** (the object model's "full animated draw"), ctor
+   `FUN_004af090`, RTTI **`CAnimButton`**. So the lip is drawn by a generic
+   INI-built widget, not a bespoke builder.
+2. The widget resolves its texture from a **texcol subobject** (`this+0x94`,
+   `FUN_004c5870` = `handles[col][frame]`) — i.e. the pixels come from a
+   *loaded texture collection*, killing the "built at runtime" theory.
+3. `sidemenu.ini`: **`[AnimButton1]` ("menu roll") → `[TEXCOL1]
+   FileMask0=images/menuroll/AniRolle*.bmp`, `;Pos=540 338`** — y exactly the
+   lip's 338, x = 540+480 = 1020 @1280 (quirk #44 shift). Two frames ship:
+   **A = the steady-state lip (260×15, 8-bit palettized, fully opaque —
+   matches retail maxAbs 3)**; B = the roll's alternate animation phase.
+4. The ±3 residual is a **zero-ambiguity per-value LUT** retail applies to
+   palettized texels: `v∈[6,129]→v−2, v∈[130,214]→v−3`; brute-force pins it
+   to exactly **`retail = ((v−1)·254)>>8`** → **quirk #48** (mechanism open;
+   suspected in the SGL ASSEG palette-upload kernels; the port draws the raw
+   palette — same fidelity class as the global 565 gap).
+
+### Port + the one real bug
+
+`worldrender.c draw_detail_lip` now blits the lip (opaque `DrawBitmapRect`)
+loaded with **retail's exact TEXCOL call** `sgl_LoadMemoryTexture(name, 3)`
+(`FUN_004c58d0` → `FUN_004bca00`; UseAlpha defaults to 1 → flags 3). First
+attempt rendered the band **black**: alpha-loaded textures **modulate by the
+current constant color**, and a stale non-white value (the port doesn't reset
+it between widget draws; retail's CAnimButton::Draw sets `this+0xe8`=white
+before every blit) zeroed the texels. Fix = set white before the blit, like
+retail. (Loader choice was isolated after: the slot loader also decodes the
+BMP fine — the constant color was the whole bug. Kept the retail-call form.)
+
+**Numbers:** lip band meanAbs **2.11** / maxAbs 6 vs retail, stable across all
+23 live session frames (port = 565-trunc of the asset; retail = LUT'd asset).
+Studio `ingame-panel` recaptured `--only port`; 4× zoom comparison
+`runs/menuroll/lip_cmp_zoom4.png` (thresholded diff: **0 px**) + interactive
+pair pushed to the feed — **pending user sign-off**, then a
+`verified-parity.md` row.
+
+### Also learned / fixed
+
+- **Session-spec artifact:** `ingame-panel`'s port side captures INGAME+0 =
+  engine frame 1 — **before the first present** → `frame_00000.png` is black.
+  Diff frames 1+ (or shift the window start by 1 in the spec); my first two
+  "no change" diffs were this red herring.
+- `worldrender.c` keeps the init logger (`g_log`) for widget-load
+  diagnostics now.
+- Docs: `ingame-ui-frame.md` (lip ✅ + new **§CAnimButton** class RE: Draw
+  anatomy, TEXCOL loader + flags formula, the second `0x4af5e2` user),
+  `engine-quirks.md` **#48**, panel-map row updated.
+
+### Next session — likely picks
+
+1. **Top-bar coin/money button** (30×47 @ (1028,0), the other `0x4af5e2`
+   draw) — same CAnimButton machinery; find its `[AnimButton]`/`[TEXCOL]` in
+   screenGame.ini (`AnimButton1/2` coin/hourglass keys) and blit the asset.
+   Then top-bar text (font path exists — fonts already load).
+2. **Minimap content** (markers/viewport box from live state) or the
+   **minimap inner bevel** (needs user re-OK — touches confirmed-1:1 frame).
+3. **V1.1 version-glyph diff** (menu-idle worklist) — small, isolated.
+4. **S2 studio depth** (triage cmd, crop-zoom drill, feed-push button) or
+   **S3 segtrace replay** (the big engine milestone).
+
+---
+
 ## 2026-06-10 (pm41) — TRACE STUDIO lands: the openrecet workhorse, ported; two live sessions; new-game scroll MEASURED (47,59)
 
 User directive: bring OpenMare to openrecet's tooling standard with

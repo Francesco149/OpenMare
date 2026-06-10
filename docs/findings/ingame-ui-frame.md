@@ -74,18 +74,26 @@ mapped from the live `runs/minimap/build-trace` blit log):
     `src/sgl_alpha.c` `sgl_blit_alpha()` and is **1:1 with retail** (rows
     y353..372 match `bbfmt-retail-1280 anchor_INGAME` within ±1/channel).
     `src/worldrender.c draw_detail_lip`.
-  - ⚠️ **LIP deferred (pm40 RE)** — the blit trace shows it is **bpp1
-    (8-bit palettized, keyed)**, ret `0x4af5e2`, **NOT alpha** (so it was never
-    the alpha wall, and pm38's "parchment + overlay alpha-composite" guess was
-    wrong). It is a surface the engine **builds at runtime** — retail's lip is a
-    **dark-light-dark rolled-scroll edge** (`y338≈[53,36,17]`, `y345≈[185,165,138]`,
-    `y350≈[60,53,45]`) that **no shipped asset reproduces**: `Pergamentrolle.bmp`
-    top-15 is uniformly light `~[190,178,161]`; `Pergamentrolle_overlay.tga` is a
-    260×20 transparent-top / dark-**bottom** curl-shade (wrong gradient direction);
-    `Pergament_Line.bmp` is 357 wide. Reproducing the lip needs the **ret-0x4af5e2
-    build path RE'd** — a keyed-widget task, independent of the alpha blit. The
-    15px band stays empty (gray) meanwhile rather than ship a wrong-light lip
-    (pm38 precedent: defer over ship-wrong).
+  - ✅ **LIP ported (pm42)** — pm40's "runtime-built surface" conclusion was
+    **WRONG**: the asset sweep checked the `Pergament*` family but missed
+    `images/menuroll/`. The lip is the **sidemenu.ini "menu roll" widget** —
+    `[AnimButton1]` → `TexCol=1` → `[TEXCOL1] FileMask0=images/menuroll/
+    AniRolle*.bmp`, with the INI's own commented `;Pos=540 338` (= x1020 @1280
+    after the +`(W−800)` shift, quirk #44; y338 exact). **`AniRolleA.bmp` is
+    exactly 260×15, 8-bit palettized, fully opaque** (all 256 palette indices
+    are real colors — the "keyed" in the trace is the texture format class,
+    not used transparency), and matches retail's steady-state band at
+    **maxAbs 3/channel**; `AniRolleB.bmp` is the alternate roll-animation
+    phase (diverges meanAbs 16 — steady state shows frame A). The ±3 residual
+    is a pure per-value LUT retail's palettized decode applies
+    (`retail = ((v−1)·254)>>8` — **quirk #48**, mechanism still open,
+    suspected in the SGL ASSEG upload kernels). Port: plain opaque
+    `sgl_DrawBitmapRect` of the raw asset (`worldrender.c draw_detail_lip`),
+    loaded with retail's exact call `sgl_LoadMemoryTexture(name, 3)` (the
+    TEXCOL loader path, see §CAnimButton below); band meanAbs 2.11 vs retail
+    (global-565 class). ⚠️ Port lesson: the draw must set
+    `sgl_SetConstantColor(white)` first — alpha-loaded textures modulate by
+    the *current* constant color, and a stale non-white left the band black.
   - The **cursor** (✅ pm40) and **minimap bevel** (open) shared the same
     alpha-wall; the bevel touches a user-confirmed-1:1 element so needs a re-OK.
 - **Tool-button row** (over chrome D @ y269): ✅ **fully RE'd (pm39)** and ✅
@@ -123,7 +131,7 @@ Every right-panel screen draw on a steady in-game frame, top→bottom (source di
 | 85–180 | 1062+ | dots/box | minimap markers + viewport box        | 0x59c818  | ⬜ (hardcoded box) |
 | 269  | 1020 | 260×69  | HauptscreenD800 (button-row bg)         | 0x4ad829  | ✅ D |
 | 269  | 1029 | 6×(32×32) | tool-button icon glyphs (menu01.tga)  | 0x4ad829  | ✅ (pm40 — CPU alpha-composite, user-confirmed) |
-| 338  | 1020 | 260×15  | parchment-scroll lip (**bpp1 keyed**)   | 0x4af5e2  | ⬜ (deferred — runtime-built surface, see below) |
+| 338  | 1020 | 260×15  | parchment-scroll lip (menuroll/AniRolleA.bmp) | 0x4af5e2  | ✅ (pm42 — opaque blit, ±3 LUT residual quirk #48) |
 | 353  | 1020 | 260×13  | SchattenPergamentrolle (alpha shadow)   | 0x440d5b  | ✅ (pm40 — CPU alpha-composite, 1:1 vs retail ±1) |
 | 353  | 1020 | 260×247 | **sidemenu/HauptscreenE (carved square)** | 0x440c3e | ✅ F |
 | 600  | 996  | 284×424 | HauptscreenE1280 (ship relief)          | 0x4ad829  | ✅ E |
@@ -198,6 +206,45 @@ toolbar needs the **SGL-DLL internal source-alpha blit** — the same blocker as
 the **title cursor**, the **minimap inner bevel**, and the **detail-square
 parchment lip/shadow**. Deferred to land with that one piece of work. Porting it
 additively now would be the visibly-wrong hack pm38 declined for the shadow.
+
+## CAnimButton — the INI-driven textured-widget class behind `ret 0x4af5e2` (pm42)
+
+Both `ret 0x4af5e2` draws in the panel map (the **parchment lip** and the
+**top-bar coin/money button**) come from one method: **`CAnimButton::Draw`**.
+The class was RE'd while chasing the lip:
+
+- **Identification:** the call at `0x4af5dd → 0x4bb330` (`sgl_DrawBitmapRect`)
+  sits in a **Ghidra function-definition gap** (`0x4af4eb..0x4af740` — the
+  decompile export has no function here; r2 `af @ 0x4af4f0` recovers it).
+  The only data xref to `0x4af4f0` is **vtable `0x670430` slot `+0x9c`** — the
+  "full animated draw" slot of the documented view object model
+  (`menu-render-callgraph.md`), in the vtable that immediately follows the
+  C2DAnimation one. Ctor `FUN_004af090` carries the RTTI string
+  **`CAnimButton`** (`0x6bb574`) and installs `0x670430` (alt ctor
+  `FUN_004af170`).
+- **`Draw` (`0x4af4f0`, `__thiscall`, 4 stack args, `ret 0x10`):** rect from
+  `this+0x14/0x18` (origin) + `this+0x2c/0x30` (extent); early-outs on
+  `vtbl+0xc8` (visible?) and `sgl_IsRectInClippingRegion`; picks a frame index
+  by **state**: `this+4==3 && this+0xdc≠−1 → 0`, `this+4==2 && this+0xe4≠−1 →
+  0`, else `(this+0xac, this+0xa8)`; resolves the texture handle via
+  `FUN_004c5870(&this+0x94, i, j)` = **`texcol->handles[col][frame]`** (cached
+  to `this+0xb0`); then `sgl_SetRenderSource(handle)`,
+  `sgl_SetRenderDest(arg)`, **`sgl_SetConstantColor(this+0xe8)`** (ctor inits
+  `−1` = white; no restore after), `0x4bbb20(handle, &rect)` (dims),
+  `sgl_DrawBitmapRect(0, 0, dx, dy, w, h)`, dest restored.
+- **The texcol subobject (`this+0x94`)** is filled by the **`[TEXCOL%u]`
+  loader `FUN_004c58d0`**: reads `Count`, **`UseAlpha` (default 1!)**,
+  `UseColorKey` (default 0, key `0xffffff` via `FUN_004bb850`), `UseFiltering`
+  (default 0); expands each `FileMask%u` wildcard and loads every matching
+  file with `FUN_004bca00(name, flags)` where
+  `flags = (UseFiltering?0x10:0) | (UseColorKey?7:0) | (UseAlpha?3:0)` —
+  `FUN_004bca00` = swap archive to `DAT_006dccc8` + **`sgl_LoadMemoryTexture
+  (name, flags)`** (`[0x6da990]`) + restore. So every default TEXCOL texture
+  loads with **flags 3**, the exact call our font loader already used.
+- **Port-relevant:** the *next* `0x4af5e2` widget (top-bar coin button 30×47
+  @ (1028,0)) is the same machinery — find its `[AnimButton]`/`[TEXCOL]`
+  entry (GAMESCREEN0's `AnimButton1/2` coin/hourglass keys) and it should
+  port as another asset blit.
 
 ## Port integration (`src/worldrender.c`)
 

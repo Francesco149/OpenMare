@@ -123,10 +123,13 @@ static int parse_let(const uint8_t *d, int len, tile_sprite_t *t,
     return 1;
 }
 
+static worldrender_log_fn g_log;
+
 int worldrender_init(int container, worldrender_log_fn log)
 {
     if (g_ready) return g_max_tile;
     g_container = container;
+    g_log = log;
 
     void *man = NULL; int manlen = 0;
     if (!arc_read_member(container, "iso/let/files.lst", &man, &manlen) ||
@@ -402,19 +405,13 @@ void worldrender_set_scroll(int row, int col)
  * persists on the composite surface (live trace: runs/minimap/build-trace,
  * frame 339).  We replicate it as a static chrome blit (asset confirmed by
  * dimension + meanAbs 6.1 vs the retail on-screen crop — the residual is the
- * 565 quant plus the two thin top strips below).  DEFERRED on top of it: a
- * 260x15 rolled-scroll lip @ y338 and a 260x13 soft shadow
- * (images/sidemenu/SchattenPergamentrolle.tga) @ y353.  Both are blocked on the
- * same wall: the lip is a runtime *alpha-composite* (parchment top +
- * Pergamentrolle_overlay.tga + shadow blended with true alpha — no single
- * opaque asset matches it: Pergamentrolle top scores 97 / overlay 110 meanAbs),
- * and the shadow is an alpha shadow — SGL's exposed blit is additive-only
- * (quirk #22), so compositing the lip or blitting the shadow would brighten
- * where it should darken.  They land together with the cursor + the minimap
- * bevel once the SGL-internal source-alpha blit is wired.
+ * 565 quant plus the two thin top strips below).  On top of it sit the 260x15
+ * rolled-scroll lip @ y338 (menuroll/AniRolleA.bmp, opaque) and the 260x13
+ * alpha shadow (sidemenu/SchattenPergamentrolle.tga, sgl_blit_alpha) @ y353 —
+ * both drawn by draw_detail_lip below.
  *
- * Still dynamic sub-views (a later milestone): the tool-button row and the
- * top-bar money/date text — those bands read as the gray clear for now. */
+ * Still dynamic sub-views (a later milestone): the top-bar money/date text and
+ * coin/hourglass buttons — those bands read as the gray clear for now. */
 #define PANEL_W 284
 #define TOPBAR_H 42
 
@@ -515,41 +512,68 @@ static void draw_toolbar(int screen_w)
  *     body.  THIS is the alpha-wall piece (panel map marked it "additive"); we
  *     composite it via sgl_blit_alpha.  ✅ VERIFIED 1:1 against retail
  *     (bbfmt-retail-1280 anchor_INGAME) — rows y353..372 match within ±3/channel.
- *   - LIP 260×15 @ y338 (ret 0x4af5e2), an 8-bit *palettized* (keyed) surface —
- *     NOT alpha, so NOT this task.  ⚠️ DEFERRED: it is a surface the engine
- *     BUILDS at runtime (not a directly-loadable asset).  Retail's lip is DARK at
- *     its top (y338 ≈ [53,36,17], lightening downward) — and no shipped asset
- *     provides that: Pergamentrolle.bmp's top 15 rows are uniformly light
- *     (~[190,178,161]); Pergamentrolle_overlay.tga (260×20 RGBA) is a transparent-
- *     top / dark-BOTTOM curl-shade (wrong gradient direction); Pergament_Line.bmp
- *     is 357 wide.  Reproducing it needs the ret-0x4af5e2 build path RE'd — a
- *     keyed-widget task, tracked in findings/ingame-ui-frame.md.  Shipping the
- *     too-light parchment top would be a visibly-wrong hack (pm38's precedent:
- *     defer over ship-wrong), so the 15px lip band stays empty until then.
+ *   - LIP 260×15 @ y338 (ret 0x4af5e2 = CAnimButton::Draw vtbl+0x9c) — the
+ *     sidemenu.ini "menu roll" widget ([AnimButton1] → [TEXCOL1]
+ *     FileMask0=images/menuroll/AniRolle*.bmp, ;Pos=540 338 → +480 @1280).
+ *     pm40's "runtime-built surface" conclusion was WRONG — the asset sweep
+ *     missed images/menuroll/: AniRolleA.bmp is exactly 260×15, 8-bit
+ *     palettized, fully opaque (all 256 indices are real colors, no key), and
+ *     matches retail's steady-state lip at maxAbs 3/channel.  The residual is
+ *     a pure per-value LUT retail applies in its palettized decode
+ *     (retail = ((v−1)·254)>>8, quirk #48) — same fidelity class as our
+ *     global 565 gap, so we draw the raw asset as a plain opaque blit.
+ *     (AniRolleB.bmp is the alternate animation phase of the roll; steady
+ *     state shows frame A.)
  * Drawn after the chrome so the detail-square body (piece F) is under the shadow. */
 #define DETAIL_DX0   24   /* panel + 24 = detail-square left edge (1020 @1280) */
+#define LIP_Y        338
+#define LIP_W        260
+#define LIP_H        15
 #define SHADOW_Y     353
 #define SHADOW_W     260
 #define SHADOW_H     13
 #define SHADOW_SLOT  0x4c
 
 static void *g_shadow_tex;
+static void *g_lip_tex;
 
 static void draw_detail_lip(int screen_w)
 {
     if (!sgl_LoadTexture) return;
 
-    if (!g_shadow_tex) {
+    if (!g_shadow_tex || !g_lip_tex) {
         int prior = 0;
         if (sgl_SetArchive) prior = ((sgl_SetArchive_fn)sgl_SetArchive)(g_container);
-        g_shadow_tex = ((sgl_LoadTexture_fn)sgl_LoadTexture)(
-            "images/sidemenu/SchattenPergamentrolle.tga", SHADOW_SLOT, 0);
+        if (!g_shadow_tex)
+            g_shadow_tex = ((sgl_LoadTexture_fn)sgl_LoadTexture)(
+                "images/sidemenu/SchattenPergamentrolle.tga", SHADOW_SLOT, 0);
+        /* Retail loads TEXCOL frames via sgl_LoadMemoryTexture(name, 3) — the
+         * [TEXCOL] defaults are UseAlpha=1 → flag bits 3 (FUN_004c58d0 →
+         * FUN_004bca00) — so we make the identical call.  (The slot-based
+         * sgl_LoadTexture also decodes the palettized BMP, with a slightly
+         * different quantization; matching retail's API keeps this path
+         * convergent once the global 565 texel gap is solved.) */
+        if (!g_lip_tex && sgl_LoadMemoryTexture) {
+            g_lip_tex = ((sgl_LoadMemoryTexture_fn)sgl_LoadMemoryTexture)(
+                "images/menuroll/AniRolleA.bmp", 3);
+            if (g_log) g_log("draw_detail_lip: AniRolleA load → %p", g_lip_tex);
+        }
         if (sgl_SetArchive) ((sgl_SetArchive_fn)sgl_SetArchive)(prior);
     }
-    if (!g_shadow_tex) return;
 
     int dx = (screen_w - PANEL_W) + DETAIL_DX0;
-    sgl_blit_alpha(g_shadow_tex, 0, 0, dx, SHADOW_Y, SHADOW_W, SHADOW_H);
+    if (g_lip_tex) {
+        /* CAnimButton::Draw (0x4af4f0) sets the constant color (this+0xe8,
+         * default −1 = white passthrough) before the blit and does not
+         * restore — alpha-loaded textures modulate by it, so a stale
+         * non-white color would tint the lip.  Do the same. */
+        if (sgl_SetConstantColor)
+            ((sgl_SetConstantColor_fn)sgl_SetConstantColor)(0xffffffffu);
+        ((sgl_SetRenderSource_fn)sgl_SetRenderSource)((int)(intptr_t)g_lip_tex);
+        ((sgl_DrawBitmapRect_fn)sgl_DrawBitmapRect)(0, 0, dx, LIP_Y, LIP_W, LIP_H);
+    }
+    if (g_shadow_tex)
+        sgl_blit_alpha(g_shadow_tex, 0, 0, dx, SHADOW_Y, SHADOW_W, SHADOW_H);
 }
 
 void worldrender_draw(const world_t *w, int screen_w, int screen_h)

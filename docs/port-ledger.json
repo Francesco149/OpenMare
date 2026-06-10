@@ -7,16 +7,16 @@
   "engine_proper_functions": 4164,
   "library_tail_functions": 5018,
   "tested": 36,
-  "ported": 40,
-  "unported": 9106,
+  "ported": 41,
+  "unported": 9105,
   "orphan_refs_not_in_function_table": 42,
-  "touched": 76,
-  "pct_touched": 1.7,
+  "touched": 77,
+  "pct_touched": 1.8,
   "pct_tested": 0.8,
-  "engine_proper_touched": 72,
+  "engine_proper_touched": 73,
   "bytes_total": 1767587,
-  "bytes_touched": 34416,
-  "pct_bytes_touched": 1.9
+  "bytes_touched": 35329,
+  "pct_bytes_touched": 2.0
  },
  "orphan_refs": [
   "0x004027",
@@ -10389,7 +10389,8 @@
    "status": "ported",
    "src": [
     "src/main.c",
-    "src/sgl.h"
+    "src/sgl.h",
+    "src/worldrender.c"
    ]
   },
   {
@@ -11260,8 +11261,10 @@
    "name": "FUN_004c58d0",
    "size": 913,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "ported",
+   "src": [
+    "src/worldrender.c"
+   ]
   },
   {
    "va": "0x4c5cc0",

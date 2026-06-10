@@ -1373,3 +1373,31 @@ already reading and discarding.
 > base ctor `FUN_00552820`; factory `FUN_0054f7e0`. Consumer `FUN_0059ca00`.
 > Port: `src/worldrender.c worldrender_tile_type`, `src/minimap.c`. See
 > `findings/ingame-minimap.md` §pm36 + `save-load.md` (2026-06-03).
+
+## 48. Retail darkens every palettized texel by a fixed `((v−1)·254)>>8` — a pure LUT with no found mechanism (yet)
+
+While porting the detail-square parchment lip (`images/menuroll/AniRolleA.bmp`,
+8-bit palettized, drawn keyed via `CAnimButton::Draw`), the asset matched
+retail's on-screen band at maxAbs 3/channel — but **never exactly**. The error
+is not noise: mapping every asset value v against retail's screen value across
+the whole 260×15 band gives a **zero-ambiguity per-value LUT**, identical on R,
+G and B: `v ∈ [6,129] → v−2`, `v ∈ [130,214] → v−3`. Brute-forcing the affine
+family finds exactly `retail = ((v−1)·254)>>8` (equivalently
+`((v−1)·127)>>7`): subtract one, then scale by 254/256. Every palettized value
+the engine shows is ~1% darker than the palette it shipped.
+
+No mechanism found yet: it is **not** 565/555 quantization (value-dependent
+steps; the opaque 24-bit chrome BMPs match at meanAbs 0.00 with no LUT), not a
+gamma curve (the fit fails), not a dest blend (the LUT is position-independent),
+and the lip's draw sets constant-color to plain white (`this+0xe8 = −1`). The
+prime suspect is the palette→ARGB conversion inside the SGL DLL's
+palettized-texture upload — which lives in the runtime-generated ASSEG kernels
+(see quirk #22's resolution), so the static decompile can't show it. The port
+draws the raw palette (correct to ±3); if the upload transform is ever pinned
+live, the LUT above is the acceptance test.
+
+> 📍 Empirical LUT: retail `bbfmt-retail-1280 anchor_INGAME` rows 338–352 ×
+> `runs/menuroll/images/menuroll/AniRolleA.bmp`. Draw: `0x4af4f0`
+> (CAnimButton::Draw, ret 0x4af5e2). Loader: `FUN_004c58d0` (TEXCOL) →
+> `FUN_004bca00` → `sgl_LoadMemoryTexture(name, 3)`. Port:
+> `src/worldrender.c draw_detail_lip`. See `findings/ingame-ui-frame.md` §lip.

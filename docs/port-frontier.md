@@ -18,7 +18,11 @@ ported code, see `ROADMAP.md`.
 | 0x402750 | 7 | 5 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
 | 0x4b7850 | 8 | 2 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x4bb7a0 | 14 | 2 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
+| 0x4aee50 | 35 | 2 | screen dispatcher + world view + archive load + SGL thunks |
 | 0x4bae80 | 53 | 2 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
+| 0x4aebc0 | 128 | 2 | screen dispatcher + world view + archive load + SGL thunks |
+| 0x4aec40 | 134 | 2 | screen dispatcher + world view + archive load + SGL thunks |
+| 0x4aecd0 | 372 | 2 | screen dispatcher + world view + archive load + SGL thunks |
 | 0x4c1b90 | 7 | 1 | window/input init + vec/matrix math + sim economy + mem/list utils |
 | 0x46c340 | 9 | 1 | CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool |
 | 0x4d2ec0 | 9 | 1 | window/input init + vec/matrix math + sim economy + mem/list utils |
@@ -34,7 +38,6 @@ ported code, see `ROADMAP.md`.
 | 0x402940 | 25 | 1 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
 | 0x554c70 | 28 | 1 | settlement data + caravan logistics + diplomacy + building + naval ops |
 | 0x4643a0 | 32 | 1 | CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool |
-| 0x4aee50 | 35 | 1 | screen dispatcher + world view + archive load + SGL thunks |
 | 0x46c350 | 36 | 1 | CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool |
 | 0x4bb390 | 38 | 1 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x586030 | 44 | 1 | NPC AI + hex pathfinding + map tile render + melee |
@@ -52,9 +55,6 @@ ported code, see `ROADMAP.md`.
 | 0x4b3d50 | 115 | 1 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x58dac0 | 126 | 1 | NPC AI + hex pathfinding + map tile render + melee |
 | 0x54e520 | 127 | 1 | settlement data + caravan logistics + diplomacy + building + naval ops |
-| 0x4aebc0 | 128 | 1 | screen dispatcher + world view + archive load + SGL thunks |
-| 0x4c78b0 | 129 | 1 | window/input init + vec/matrix math + sim economy + mem/list utils |
-| 0x595c10 | 129 | 1 | NPC AI + hex pathfinding + map tile render + melee |
 
 ## Full frontier by address band
 
@@ -133,13 +133,13 @@ ported code, see `ROADMAP.md`.
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
-| 0x4aee50 | 35 | 1 | 0 | ✓ |
+| 0x4aee50 | 35 | 2 | 0 | ✓ |
+| 0x4aeea0 | 59 | 2 | 1 |  |
+| 0x4aebc0 | 128 | 2 | 0 | ✓ |
+| 0x4aec40 | 134 | 2 | 0 | ✓ |
+| 0x4aecd0 | 372 | 2 | 0 | ✓ |
 | 0x4a63c0 | 59 | 1 | 1 |  |
-| 0x4aeea0 | 59 | 1 | 1 |  |
 | 0x4a61b0 | 87 | 1 | 2 |  |
-| 0x4aebc0 | 128 | 1 | 0 | ✓ |
-| 0x4aec40 | 134 | 1 | 0 | ✓ |
-| 0x4aecd0 | 372 | 1 | 0 | ✓ |
 | 0x4ac700 | 518 | 1 | 3 |  |
 
 ### main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader (16)
@@ -149,12 +149,12 @@ ported code, see `ROADMAP.md`.
 | 0x4b7850 | 8 | 2 | 0 | ✓ |
 | 0x4bb7a0 | 14 | 2 | 0 | ✓ |
 | 0x4bae80 | 53 | 2 | 0 | ✓ |
+| 0x4be0b0 | 93 | 2 | 1 |  |
 | 0x4b2210 | 10 | 1 | 0 | ✓ |
 | 0x4b70c0 | 16 | 1 | 0 | ✓ |
 | 0x4bb9d0 | 22 | 1 | 0 | ✓ |
 | 0x4bb390 | 38 | 1 | 0 | ✓ |
 | 0x4b4e30 | 54 | 1 | 1 |  |
-| 0x4be0b0 | 93 | 1 | 1 |  |
 | 0x4b3d50 | 115 | 1 | 0 | ✓ |
 | 0x4bbe40 | 164 | 1 | 0 | ✓ |
 | 0x4b2b00 | 204 | 1 | 0 | ✓ |
