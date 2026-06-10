@@ -150,6 +150,30 @@ def h_apply(h, m, raw):
         h._send_json({"ok": False, "error": repr(e)}, 500)
 
 
+def h_feed(h, m, raw):
+    """Render a label's NEAREST port│retail│Δ zoom (+ optional box) and push it
+    to the llm-feed for phone verification. Body: {label, box?, factor?, note?,
+    title?, diff?}. The push is best-effort — a feed-down still renders the zoom
+    on disk and returns pushed=False (never a 5xx for that)."""
+    sess = m.group(1)
+    sdir = h.server.sess_root / sess
+    if not (sdir / "session.json").is_file():
+        h._send_bytes(b"no session", "text/plain", 404)
+        return
+    d = _json(raw)
+    if "label" not in d:
+        h._send_bytes(b"need label", "text/plain", 400)
+        return
+    try:
+        from ..analysis.feed import push_zoom
+        res = push_zoom(sdir, int(d["label"]), box=d.get("box"),
+                        factor=d.get("factor"), note=d.get("note", ""),
+                        title=d.get("title", ""), diff=d.get("diff", True))
+        h._send_json(res, 200 if res.get("ok") else 400)
+    except Exception as e:                       # noqa: BLE001
+        h._send_json({"ok": False, "error": repr(e)}, 500)
+
+
 def h_notes(h, m, raw):
     sess = m.group(1)
     sdir = h.server.sess_root / sess
@@ -260,6 +284,7 @@ POST_ROUTES = [
     (r"^/s/([^/]+)/recapture$",   h_recapture),
     (r"^/s/([^/]+)/drill$",       h_drill),
     (r"^/s/([^/]+)/apply$",       h_apply),
+    (r"^/s/([^/]+)/feed$",        h_feed),
     (r"^/s/([^/]+)/spec$",        h_spec),
     (r"^/s/([^/]+)/notes$",       h_notes),
     (r"^/s/([^/]+)/clone$",       h_clone),

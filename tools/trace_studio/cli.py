@@ -6,6 +6,7 @@
   triage     rank a session's labels by divergence (find the worst frames fast)
   serve      local http viewer (scrub videos in lockstep, mark loop)
   apply      turn viewer marks (edits.jsonl) into the session worklist
+  feed       render a label's NEAREST port|retail|Δ zoom + push to the llm-feed
 
 The user-facing entry point is the launcher tools/trace_studio.py.
 """
@@ -139,6 +140,40 @@ def cmd_apply(args) -> int:
     return 0
 
 
+def cmd_feed(args) -> int:
+    """FEED: render a NEAREST port|retail|Δ zoom for a captured label (+ optional
+    box) and push it to the llm-feed (analysis/feed) so the user can make the
+    parity call on their phone. The zoom always lands on disk; the push is
+    best-effort (feed down → reported, not fatal). Box renders honour the
+    zoom-3to1 rule (≥3× NEAREST)."""
+    from .analysis.feed import push_zoom
+    sess_dir = SESS_ROOT / args.session
+    if not (sess_dir / "session.json").is_file():
+        raise SystemExit(f"trace_studio: no session {args.session} under {SESS_ROOT}")
+    box = None
+    if args.box:
+        try:
+            box = [int(v) for v in args.box.split(",")]
+            if len(box) != 4:
+                raise ValueError
+        except ValueError:
+            raise SystemExit("trace_studio: --box wants X0,Y0,X1,Y1 (native px)")
+    res = push_zoom(sess_dir, args.label, box=box, factor=args.factor,
+                    note=args.note, title=args.title, diff=not args.no_diff)
+    if not res.get("ok"):
+        raise SystemExit(f"trace_studio: {res.get('error')}")
+    where = f"box {args.box}" if box else "full frame"
+    dpart = "" if res.get("ndiff") is None else f", Δ {res['ndiff']} px"
+    print(f"trace_studio: FEED {args.session} label {res['label']} {where} → "
+          f"{res['rel']} ({res['width']}x{res['height']}, x{res['factor']}{dpart})")
+    if res.get("pushed"):
+        print(f"  pushed to llm-feed → {res['feed_url']}")
+    else:
+        print(f"  NOT pushed ({res.get('feed_error', 'feed unavailable')}); "
+              f"zoom is on disk at {res['path']}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog="trace_studio",
@@ -206,6 +241,22 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("session")
     a.add_argument("--dry-run", action="store_true")
     a.set_defaults(func=cmd_apply)
+
+    f = sub.add_parser("feed",
+                       help="render a label's port|retail|Δ zoom + push to llm-feed")
+    f.add_argument("session")
+    f.add_argument("--label", type=int, required=True,
+                   help="anchor-relative frame label (the frame_<label>.png index)")
+    f.add_argument("--box", metavar="X0,Y0,X1,Y1",
+                   help="crop rect in native frame px (default: the whole frame)")
+    f.add_argument("--factor", type=int, default=None,
+                   help="NEAREST upscale (default 6 with a box, floored at 3; "
+                        "1 for a full frame)")
+    f.add_argument("--no-diff", action="store_true",
+                   help="omit the red-tinted Δ panel")
+    f.add_argument("--note", default="", help="llm-feed note (default: Δ + zoom)")
+    f.add_argument("--title", default="", help="llm-feed title (default: auto)")
+    f.set_defaults(func=cmd_feed)
     return ap
 
 

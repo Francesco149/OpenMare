@@ -7,6 +7,55 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-10 (pm50) — trace-studio S2: crop-zoom → llm-feed push (box-select a divergence → ≥3:1 NEAREST port│retail│Δ triptych → the user's phone)
+
+S2's second piece. The user's standing verification loop is *crop a region →
+NEAREST-zoom ≥3:1 → push to the llm-feed → eyeball on the phone* (the
+`zoom-3to1` + `visual-confirmation` rules). Until now that was a hand-run
+`tools/analyze/zoom_compare.py` + `feed.py` dance, one still at a time. This
+packages it into the studio so a box-select in the scrub viewer becomes one
+click to the phone.
+
+- **`analysis/zoom.build_zoom`** — resolves a label's `port`/`retail`
+  `frame_<label>.png`, converts the SPA box `[x0,y0,x1,y1]` (corners, native px;
+  sorted so any drag works) → a crop, and NEAREST-upscales into a
+  port│retail│Δ sheet under `<sess>/zoom/`. Box renders **floor the factor at
+  3** (zoom-3to1); a whole-frame push is ×1. The Δ panel threshold is **8**
+  (== triage's gt8 criterion) so the red-tint marks structural divergence, not
+  the global 565 1-LSB floor.
+- **`analysis/feed.push_zoom`** — builds the zoom then pushes the PNG via the
+  feed's own `feed.py image`. **Best-effort**: a down feed still renders the
+  zoom on disk and reports `pushed:false` — never an exception that could break
+  the serve loop (mirrors `tools/feed_push_run`).
+- **Three surfaces, one renderer.** CLI `trace_studio.py feed <sess> --label L
+  [--box X0,Y0,X1,Y1] [--factor N]`, route `POST /s/<sess>/feed`, and a **📲
+  feed** button in the MarkBar crop lightbox + on every box-bearing mark. The
+  NEAREST renderer is now the single source of truth
+  `zoom_compare.render_sheet` (extracted from its `main()`; the standalone CLI
+  is byte-for-byte unchanged).
+
+**Validated end-to-end:** the 4 studio tests are green (new
+`test_trace_studio_zoom.py` pins box-sort, factor-floor, Δ-over-upscaled-crop,
+the missing-frame guard); SPA imports all 200 + `node --check` clean; the live
+route returns `ok/pushed` (404/400 guards hold) and the rendered triptych is
+served back. Three real `ingame-panel` f1 zooms (box 1000,60 120×80, Δ 18 144
+px) are **on the feed now** for the user to confirm the render looks right.
+
+No engine/port change. Findings: `plans/trace-studio.md` (S2 — crop-zoom+feed ✅;
+`apply`→worklist noted as already-live from S1).
+
+### Next session — likely picks
+
+1. **Continue S2 / start S3.** Remaining S2: SUBSCREEN coverage (waits on port
+   menu screens) + the anchor-parity verdict hardening. Then **S3** — the big
+   engine milestone: port `--input-trace` segtrace replay (distiller + segment
+   gating), which retires `forced_state` for the menu round-trip.
+2. **Minimap markers** (the deferred content gap) — still a scope call: fake
+   the 3 town dots from `.tow`, or wait for real sim state.
+3. **User eyeball queue:** pm44–pm50 feed items → promote verified-parity rows.
+
+---
+
 ## 2026-06-10 (pm49b) — trace-studio S2 begins: `triage` (rank divergent labels) + the studio tests are now actually enforced
 
 User confirmed pm49 and chose the **S2/S3 trace-studio milestone** as the next

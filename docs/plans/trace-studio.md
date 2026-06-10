@@ -4,7 +4,8 @@
 openrecet's `docs/plans/trace-studio-v2.md` (the proven design we adapt).
 Multi-session build; `/clear` at phase boundaries. S1 core (package + SPA +
 the `ingame-panel`/`menu-idle` live sessions + the recapture loop) is in use;
-S2 started with `triage` + the studio tests now actually enforced (pm49b).
+S2 in progress — `triage` + enforced studio tests (pm49b), then the crop-zoom →
+llm-feed push loop (pm50).
 
 ## Why
 
@@ -117,10 +118,23 @@ migrates into trace ops and `forced_state` dies.
   are now **actually run** by the pre-commit hook (a `tools/trace_studio/**`
   or `test_trace_studio_*` change gates on them — the S1 wiring that was
   claimed but missing).
-- TODO: crop-zoom drill (box-select → ≥3:1 NEAREST zoom pair render, honoring
-  the zoom-3to1 rule), per-session worklist.md from marks, feed-push button
-  (llm-feed bridge for the user's phone), SUBSCREEN coverage as port menu
-  screens land.
+- ✅ **crop-zoom → llm-feed push (pm50)** — the box→pixel-detail→phone loop the
+  user runs by hand, packaged into the studio. `analysis/zoom.build_zoom`
+  resolves a label's port+retail frame pngs, crops to the SPA box, and
+  NEAREST-upscales ≥3× (the zoom-3to1 rule, floored) into a port│retail│Δ sheet
+  on disk; `analysis/feed.push_zoom` pushes it to the llm-feed (best-effort —
+  feed-down still renders the zoom, never fatal). Surfaced three ways: CLI
+  `feed <session> --label L [--box X0,Y0,X1,Y1]`, route `POST /s/<sess>/feed`,
+  and a **📲 feed** button in the MarkBar crop lightbox + on every box mark.
+  The Δ panel uses threshold 8 (== the triage gt8 criterion), so the red-tint
+  flags structural divergence, not the 565 1-LSB floor. The NEAREST renderer is
+  the single source of truth in `tools/analyze/zoom_compare.render_sheet`
+  (refactored out of its `main()`; the CLI is unchanged). Tested
+  (`tools/test_trace_studio_zoom.py`).
+- ✅ **per-session `worklist.md` from marks** — `edits/apply.apply` + the
+  `apply` CLI/route turn a session's marks (`edits.jsonl`) into an actionable
+  divergence list (landed with S1; the `apply` path is live).
+- TODO: SUBSCREEN coverage as port menu screens land.
 - Anchor-parity verdict hardened: ordered anchor-sequence compare within the
   window; load/screen transitions as seams once a NOWLOADING anchor exists.
 

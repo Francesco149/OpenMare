@@ -11,6 +11,23 @@ import { toast } from "/web/util.mjs";
 const pad5 = (n) => String(n).padStart(5, "0");
 const frameURL = (sess, side, label) => `/s/${sess}/${side}/frames/frame_${pad5(label)}.png?v=${BUST}`;
 
+// Render a label's NEAREST port|retail|Δ zoom server-side and push it to the
+// llm-feed (the user's phone). box = [x0,y0,x1,y1] in native px, or null for the
+// whole frame. Best-effort: a feed-down still renders the zoom on disk.
+async function pushFeed(sess, label, box) {
+  toast("rendering zoom → llm-feed…");
+  try {
+    const r = await postJSON(`/s/${sess}/feed`, { label, box });
+    if (r && r.ok && r.pushed)
+      toast(`📲 pushed → feed${r.ndiff != null ? ` · Δ ${r.ndiff} px` : ""}`);
+    else if (r && r.ok)
+      toast(`zoom rendered; feed ${r.feed_error || "unavailable"}`, true);
+    else toast(`feed push failed: ${(r && (r.error || r.feed_error)) || "?"}`, true);
+  } catch {
+    toast("feed push failed", true);
+  }
+}
+
 // One side's crop: the box region of that side's native-res frame_<label>.png, scaled to `w`
 // (the full frame is positioned behind a clip window — box-select coords map 1:1). Shows a
 // "—" placeholder if that side's frame png is absent.
@@ -104,6 +121,8 @@ function CropModal({ sess, label, box, onClose }) {
   return html`<div class="lightbox" ref=${rootRef}
       onPointerDown=${onDown} onPointerMove=${onMove} onPointerUp=${onUp}>
     <button class="lb-close" onClick=${(e) => { e.stopPropagation(); onClose(); }} title="close (Esc)">✕</button>
+    <button class="lb-feed" onClick=${(e) => { e.stopPropagation(); pushFeed(sess, label, box); }}
+      title="render the NEAREST port|retail|Δ zoom server-side + push to the llm-feed (phone)">📲 feed</button>
     <div class="lb-info">retail | port | white-diff · frame ${label} · ${Math.round(scale * 100)}% <span class="dim">(wheel zoom · drag pan)</span></div>
     <div class="lb-stage">
       <${CropCell} sess=${sess} side="retail" label=${label} box=${box} w=${w} />
@@ -173,7 +192,10 @@ export function MarkBar({ sess, view, cur, setCur, markTypes, marks, setMarks,
         <div><button class="x" onClick=${() => del(i)}>✕</button>
           <span class="k">${m.kind}</span> @<a href="#"
             onClick=${(e) => { e.preventDefault(); seek(m); }}>${m.frame}</a>
-          ${m.note ? " — " + m.note : ""}${m.box ? html` <span class="dim">[box]</span>` : ""}</div>
+          ${m.note ? " — " + m.note : ""}${m.box ? html` <span class="dim">[box]</span>` : ""}
+          ${m.box && seg0 && !oow ? html` <button class="mini feed-btn"
+            title="render this box's NEAREST port|retail|Δ zoom + push to the llm-feed"
+            onClick=${() => pushFeed(sess, seg0.labelOf(m.frame), m.box)}>📲 feed</button>` : ""}</div>
         ${oow
           ? html`<div class="crop-oow" title="re-capture with a wider/shifted window to include this frame">⚠ frame ${m.frame} is outside the captured window (0–${Math.max(0, nCap - 1)})</div>`
           : (m.box && seg0 && html`<${CropThumb} sess=${sess} label=${seg0.labelOf(m.frame)} box=${m.box} />`)}
