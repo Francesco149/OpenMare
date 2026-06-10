@@ -1,13 +1,14 @@
 # Trace Studio (OpenMare) — the port↔retail side-by-side workhorse
 
-**Status (2026-06-10): S1 landed; S2 in progress; S3 begun.** Canonical plan;
-sibling of openrecet's `docs/plans/trace-studio-v2.md` (the proven design we
-adapt). Multi-session build; `/clear` at phase boundaries. S1 core (package +
+**Status (2026-06-10): S1 landed; S2 in progress; S3 core complete.** Canonical
+plan; sibling of openrecet's `docs/plans/trace-studio-v2.md` (the proven design
+we adapt). Multi-session build; `/clear` at phase boundaries. S1 core (package +
 SPA + the `ingame-panel`/`menu-idle` live sessions + the recapture loop) is in
 use; S2 — `triage` + enforced studio tests (pm49b), crop-zoom → llm-feed push
 (pm50); S3 — segtrace v1 distiller (pm51) + port `--input-trace` replay
-(pm52/pm53, menu hover verified) landed; retail segment-gating is the last
-piece.
+(pm52/pm53, menu hover verified) + **retail agent segment-gated replay (pm54,
+INGAME@339 re-verified)** all landed; both targets now consume the SAME
+segtrace. Only the TraceEditor return remains.
 
 ## Why
 
@@ -169,13 +170,20 @@ migrates into trace ops and `forced_state` dies.
   at MAIN_MENU (the SUBSCREEN/INGAME segments never open on the port) — i.e.
   `forced_state` shrinks to INGAME-only exactly as planned, until scene_push +
   the sub-screens land.
-- TODO **retail agent segment-gated replay** — rebase rows on anchor firings
-  instead of absolute frames (the agent already replays raw JSONL at absolute
-  frames + reaches INGAME@339; this gates each segment on its `{wait}` anchor
-  actually firing, so retail consumes the same segtrace the port does and gains
-  turbo-immunity). NOTE: touches the delicate proven retail replay path (the
-  IME class-gate, the frame-drain) — change carefully, re-verify INGAME@339.
-- Then menu round-trip traces replay 1:1 on both targets; `forced_state`
+- ✅ **retail agent segment-gated replay (pm54)** — `frida_capture.py` auto-
+  detects a segtrace (`--input-trace …seg.jsonl`, by content) and passes its op
+  stream as `input_segtrace`; the agent unifies replay on the port's segment
+  model (`g_input_segs`: segment 0 = raw rows at base 0 == absolute replay, the
+  proven path; later segments wait on an anchor). `anchorTick` tees each
+  screen-state edge to the replay; the input-force `onLeave` opens the awaited
+  segment based at the firing frame and drains its rebased rows — the per-row
+  injection (IME class-gate + Send/Post/globals split) is byte-identical to the
+  absolute path, **only the scheduling changed**. Both targets now consume the
+  SAME segtrace. **Re-verified live** (`runs/seg-verify-retail/`): MAIN_MENU@1 /
+  SUBSCREEN@216 / INGAME@339, confirm click at abs 326 (SUBSCREEN base 216 + rel
+  110) — turbo-immune. The `ingame-panel` spec now points at `new_game.seg.jsonl`
+  (recaptured). See findings/input-trace.md §"Anchor-gated segtrace replay".
+- Menu round-trip traces now replay anchor-gated on both targets; `forced_state`
   shrinks to INGAME only (until scene_push/save-load port).
 - TraceEditor returns (message-row flavored), working-trace model from
   openrecet (edit → recapture without re-recording).

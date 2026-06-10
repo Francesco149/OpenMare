@@ -7,6 +7,77 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-10 (pm54) — trace-studio S3 piece 3: the RETAIL agent replays the anchor-gated segtrace (INGAME@339 re-verified) — S3 core complete
+
+Continued the S3 trace-studio milestone with its last core piece. The retail
+Frida agent previously replayed the raw `new_game.jsonl` at **absolute** frames
+(reached INGAME@339, but a stretchy load under turbo would desync every input
+after it). Now retail consumes the **same anchor-gated segtrace the port does**
+(`new_game.seg.jsonl`, distilled pm51; the port replays it since pm52/53), so
+both targets are turbo-immune and fed by one format.
+
+### The change (one tested commit, agent + driver in lock-step)
+
+- **Driver** (`frida_capture.py` `_run_capture_impl`): `--input-trace`
+  auto-detects a segtrace by content (any `{"wait"}` op) and passes its ordered
+  op stream verbatim as `input_segtrace` (file order kept — frames are
+  per-segment-relative, never globally sorted). A flat trace still takes the
+  proven `input_trace` path unchanged.
+- **Agent** (`openmare-agent.js`): unified replay on the port's segment model
+  (`g_input_segs`, mirroring `src/input_segtrace.c`). Segment 0 (`wait ""`) holds
+  raw/pre-anchor rows at base 0 — i.e. **absolute replay, the proven path,
+  behaviourally identical**; each later segment waits on an anchor, its rows'
+  frames relative to that anchor's firing. `anchorTick` (already deriving the
+  screen-state edge for `anchors.jsonl`) tees each firing to
+  `inputReplayNoteAnchor`; the input-force `onLeave` consumes the pending advance
+  — flush the closing segment's stragglers, open the next based at the firing
+  frame, drain rows due this frame. The per-row injection (`dispatchRow`:
+  IME-class-gated target + the Send/Post/globals-poke split) is **byte-identical
+  to the absolute path** — only the scheduling moved, so the delicate 2026-06-02
+  IME fix is untouched. State machine mirrors `input_segtrace.c` (host-tested).
+
+### Re-verified live (the gate this piece demanded)
+
+`runs/seg-verify-retail/` (retail via `cutestation.soy:27042`, turbo + hidden +
+1280×1024, rng 0xC0FFEE): driver loads `116 rows across 3 anchor-gated segments
+[seg0→MAIN_MENU→SUBSCREEN→INGAME]`; `input_seg_open` fires MAIN_MENU@1,
+SUBSCREEN@216, INGAME@339; the Start-Game confirm click dispatches at
+`requested=326 actual=326` (= SUBSCREEN base 216 + rel 110, exactly the proven
+f326); the run reaches **INGAME@339** and captures the in-game frame —
+**identical to the raw-absolute path it replaces, now turbo-immune.**
+
+### Studio wired + session refreshed
+
+The `ingame-panel` spec now points at `traces/new_game.seg.jsonl`; `recapture
+ingame-panel --only retail` collected **24/24** INGAME-window frames, kept-count
+parity OK (port == retail == 24), anchors MAIN_MENU@1/SUBSCREEN@216/INGAME@339,
+videos (port/retail/diff) re-encoded. The recaptured retail frame is the real
+in-game scene (mean RGB ≈119,113,62, healthy variance); the port's label-0 black
+frame is the known pre-present artifact `triage` already flags (pm49b), unchanged
+(port side not recaptured). **Studio is live for the user to scrub:**
+`http://127.0.0.1:8781/?session=ingame-panel`.
+
+**Findings:** `docs/findings/input-trace.md` §"Anchor-gated segtrace replay";
+`docs/plans/trace-studio.md` S3 piece 3 ✅ (S3 core complete — only the
+TraceEditor return remains).
+
+### Next session — likely picks
+
+1. **Port menu sub-screens (scene_push).** The real unblock for a full
+   menu→in-game replay on the PORT: `menu_on_click` items 0–6 are stubs
+   (`src/menu.c` MENU_TARGET has the recovered controller VAs + scene ids).
+   Porting Single-Game's sub-screen (scene 3) lets the port replay THROUGH
+   SUBSCREEN — retiring `forced_state` for the menu round-trip (bigger milestone:
+   sub-screen render + the new-game UI).
+2. **S3 finish — TraceEditor return** (message-row flavored): openrecet's
+   working-trace model so a trace can be edited → recaptured without re-recording.
+3. **S4 — state oracle + call-trace verdict**: wire `--call-trace` into a
+   flow_diff-style verdict + StatePanel `state.jsonl` (the next phase).
+4. **User eyeball queue:** pm44–pm50 minimap items + pm53 menu-hover replay →
+   promote verified-parity rows.
+
+---
+
 ## 2026-06-10 (pm51–53) — trace-studio S3: segtrace v1 — the distiller + the PORT-side anchor-gated replay (`--input-trace`), menu hover verified live
 
 User picked the **S3 trace-studio milestone** ("the big engine milestone:
