@@ -107,15 +107,14 @@ void minimap_set_view(int world_row, int world_col)
  * off the panel origin: the frame outer box is a fixed 260×227 rect at
  * (panel+24, 42) wrapping the minimap composite, so its edge strips overlay the
  * composite's top/bottom/left/right rows.  Drawn last (over the composite + the
- * viewport box), opaque.
+ * viewport box), with true source-alpha.
  *
- * DEVIATION (documented): the TGAs are UseAlpha=true with a ~26% soft-alpha
- * bevel along the inner edge, but `sgl_DrawBitmapRect` has no source-alpha lerp
- * (additive-only — engine-quirks.md #22, the same wall as the title cursor), so
- * the bevel is rendered opaque: a crisp carved edge instead of retail's soft
- * fade into the minimap.  No fully-transparent texels (0%), so there are no
- * corner under-RGB artifacts — only the few-px inner bevel differs.  A 1:1
- * frame needs the SGL-DLL internal alpha blit (deferred with the cursor). */
+ * The TGAs are UseAlpha=true with a ~26 % soft-alpha bevel along the inner
+ * edge.  Drawn via `sgl_blit_alpha` (pm49) — the CPU source-alpha "over" lerp
+ * into the secondary (engine-quirks #22; `sgl_DrawBitmapRect` is additive-only
+ * and can't lerp) — so the bevel now FADES into the minimap beneath it,
+ * matching retail's soft inner shadow instead of the crisp opaque edge the
+ * additive path drew. */
 #define FRAME_X_OFF  24      /* outer-left = panel + 24 (= mm_x − 1, = screen_w−260) */
 #define FRAME_Y      TOPBAR_H /* outer-top = the 42px top bar bottom               */
 
@@ -431,10 +430,8 @@ void minimap_draw(int screen_w, int screen_h)
     /* Markers deferred: the per-node 3×3 dots walk the live sim object list at
      * DAT_006e2d50, which the static --render-town world does not populate. */
 
-    /* Carved wood frame (anims 59..62) — drawn last, over the composite + box.
-     * Lazily load the two atlas TGAs once from the tile container, then blit the
-     * four edge strips (opaque; SetConstantColor reset to white so the wood is
-     * untinted). */
+    /* Carved wood frame (anims 59..62) — drawn last, over the composite + box,
+     * with true source-alpha so the inner bevel fades into the minimap (pm49). */
     draw_frame(panel);
 }
 
@@ -451,15 +448,18 @@ static void draw_frame(int panel)
                 g_frame_file[i], 0x48 + i, 0);
     if (sgl_SetArchive) ((sgl_SetArchive_fn)sgl_SetArchive)(prior);
 
-    ((sgl_SetConstantColor_fn)sgl_SetConstantColor)(0xffffffffu);
+    /* Composite each edge strip with TRUE source-alpha (sgl_blit_alpha — the
+     * CPU lerp into the secondary, the same proven path the toolbar glyphs /
+     * sidemenu shadow / coin / cursor use; engine-quirks #22).  The TGAs'
+     * ~26 %-alpha inner bevel now fades softly into the minimap underneath
+     * instead of the crisp opaque edge the additive sgl_DrawBitmapRect drew.
+     * Drawn over the composite + box already on the secondary. */
     for (int i = 0; i < 4; i++) {
         void *tex = g_frame_tex[g_frame[i].tex];
         if (!tex) continue;
-        ((sgl_SetRenderSource_fn)sgl_SetRenderSource)((int)(intptr_t)tex);
-        ((sgl_DrawBitmapRect_fn)sgl_DrawBitmapRect)(
-            g_frame[i].sx, g_frame[i].sy,
-            panel + g_frame[i].dx, FRAME_Y + g_frame[i].dy,
-            g_frame[i].w, g_frame[i].h);
+        sgl_blit_alpha(tex, g_frame[i].sx, g_frame[i].sy,
+                       panel + g_frame[i].dx, FRAME_Y + g_frame[i].dy,
+                       g_frame[i].w, g_frame[i].h);
     }
 }
 

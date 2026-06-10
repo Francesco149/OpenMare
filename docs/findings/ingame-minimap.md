@@ -532,21 +532,21 @@ edges by the border (the "top-clipped by the border" above).
 
 `minimap_draw` draws the four edge strips **last** (over the composite + the
 viewport box), via two `sgl_LoadTexture` loads (slots 0x48/0x49, bracketed by
-`sgl_SetArchive(g_container)`, cached) + four `sgl_DrawBitmapRect` blits keyed
-off `(panel, FRAME_Y)`. `SetConstantColor` is reset to white so the wood is
-untinted.
+`sgl_SetArchive(g_container)`, cached) + four **`sgl_blit_alpha`** composites
+keyed off `(panel, FRAME_Y)`.
 
-**Alpha deviation (documented).** The TGAs are `UseAlpha=true` with a ~26%
-soft-alpha bevel along the inner edge (no fully-transparent texels — 0%), but
-`sgl_DrawBitmapRect` has **no source-alpha lerp** (additive-only — engine-quirks
-#22, the same wall as the title cursor). So the bevel is blitted **opaque**: a
-crisp carved edge instead of retail's soft fade into the minimap. With 0% fully
-transparent there are no corner under-RGB artifacts; only the few-px inner bevel
-differs. A 1:1 frame needs the SGL-DLL internal alpha blit (deferred with the
-cursor / own-device path). Visually the frame matches retail (the four edges are
-dark in the port|retail|diff atlas). Run: `runs/minimap/frame-port/` (port grab
-@ frame 60, comparison `frames/minimap_frame_cmp.png`, pushed to the feed —
-pending user sign-off).
+**✅ Soft-alpha bevel — RESOLVED (pm49).** The TGAs are `UseAlpha=true` with a
+~26% soft-alpha bevel along the inner edge. The frame originally used
+`sgl_DrawBitmapRect`, which is additive-only (no source-alpha lerp — engine-
+quirks #22) and so blitted the bevel **opaque** (a crisp edge, not retail's
+soft inner shadow). Now it goes through **`sgl_blit_alpha`** — the CPU
+source-alpha "over" lerp into the secondary (the same proven path as the
+toolbar glyphs / sidemenu shadow / coin / cursor; #22 RESOLVED 2026-06-02) —
+so the bevel **fades into the minimap** beneath it. **User-confirmed + numeric:
+the bevel scanline matches retail within 1–5/ch (port `[…184,192,200,56,56,88,
+192…]` vs retail `[…185,191,198,61,57,86,193…]` across the wood→shadow→minimap
+transition); the whole minimap crop drops 5.81 → 4.12 mean-abs/ch.** Studio
+`ingame-panel` recapture; feed "pm49 · minimap frame soft-alpha bevel".
 
 ## ✅ The `.aim` overlay pipeline — SOLVED (pm48, 2026-06-10): the .aim MODULATE2X's the colorize base
 

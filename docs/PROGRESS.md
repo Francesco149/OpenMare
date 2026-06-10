@@ -7,6 +7,45 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-10 (pm49) — minimap frame soft-alpha bevel: the inner border now fades (sgl_blit_alpha), user-confirmed
+
+User verified pm48 (.aim mottle matches) and named three remaining minimap
+gaps: the inner-border gradient, the town buildings/markers, and the
+everywhere-faint 565 noise. Took the first — it's self-contained and the
+alpha wall (#22) is already resolved.
+
+The carved wood frame's ~26% soft-alpha inner bevel was blitted **opaque**
+(`sgl_DrawBitmapRect` is additive-only). Switched `draw_frame` to
+**`sgl_blit_alpha`** — the CPU source-alpha "over" lerp the toolbar / sidemenu
+shadow / coin / cursor already use — so the bevel now **fades into the
+minimap** like retail. One-line change + comments; builds clean, host suite
+green.
+
+**Verdict (studio `ingame-panel` recapture): the bevel scanline matches retail
+within 1–5/ch across the wood→shadow→minimap transition; the whole minimap
+crop drops 5.81 → 4.12 mean-abs/ch.** Feed: "pm49 · minimap frame soft-alpha
+bevel — port | retail". Findings updated (frame §RESOLVED).
+
+### Next session — likely picks
+
+1. **User eyeball queue:** pm44 (V1.1), pm45 (coin glint), pm46 (odometer),
+   pm47 (viewport box), pm48 (.aim overlay), pm49 (frame bevel) → then
+   promote the verified-parity rows.
+2. **Minimap markers / town structure** — the last minimap content gap: the
+   colored town/ship 3×3 dots + the central building outlines retail draws.
+   Needs the live sim object list `DAT_006e2d50`, which the forced-state
+   `--render-town` world doesn't populate → **state-forcing, a scope call**
+   (fake the 3 known town dots from the `.tow`, or wait for real sim state?).
+   Self-contained alternative with no sim state: the **detail-square
+   interior** (nothing-selected parchment).
+3. **S2 studio depth / S3 segtrace replay** (the big engine milestone).
+4. **Sidemenu roll anim** (PlayAnim callers `0x440e50/0ed0` RE'd pm45).
+
+(The everywhere-faint 565 diff the user noted is the global 16-bit-vs-32-bit
+deviation — port-wide, not a minimap task; tracked in STATUS/ingame-ui-frame.)
+
+---
+
 ## 2026-06-10 (pm48) — minimap `.aim` overlay SOLVED + PORTED: it's a MODULATE2X of the authored painting over the colorize base (water verified 0.94 mean-abs; live render matches retail)
 
 Took pm47b's banked `.aim` pick — its "3 decisive next experiments" — and
