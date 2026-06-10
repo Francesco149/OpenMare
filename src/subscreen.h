@@ -35,6 +35,24 @@ int  subscreen_newgame_init(void);
  * while the screen is up. */
 void subscreen_newgame_render(void);
 
+/* Hand the module the three loaded SGL font handles it draws the "Game
+ * settings" dialog text with (main.c g_fonts[]):
+ *   f_value  = slot 2 (tiepolo_black20) — field values + Back/Start labels
+ *   f_label  = slot 4 (tiepolo_bold24)  — the field-row labels
+ *   f_banner = slot 5 (elgreco72)       — the ornate "Game settings" title
+ * Call once after the fonts are built (sgl_load_test_font).  NULL handles are
+ * tolerated (those draws are skipped). */
+void subscreen_newgame_set_fonts(void *f_value, void *f_label, void *f_banner);
+
+/* Draw the "Game settings" dialog TEXT on top of the backdrop: the title
+ * banner, the field-row labels, the field values, and the Back/Start button
+ * labels.  Every draw (position, font slot, color, alignment mode, string) is
+ * RE'd live from retail's scene-3 text trace (runs/scene3-oracle/, SUBSCREEN
+ * frame 216); see docs/findings/subscreen-newgame.md §"Game-settings text".
+ * Call right after subscreen_newgame_render(), inside the Begin3D bracket.
+ * No-op if the text exports / fonts are unavailable. */
+void subscreen_newgame_render_text(void);
+
 /* Classification of a left-click inside the new-game-setup screen.  The setup
  * fields aren't ported, so only the two bottom buttons are WIRED widgets; a
  * click anywhere else is inert (NONE). */

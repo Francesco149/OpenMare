@@ -133,20 +133,68 @@ replays the **full** new-game path on its own (MAIN_MENU → SUBSCREEN → INGAM
   retail's frame-336 load burst); the anchor-gated replay is turbo-immune, so
   the INGAME segment just waits on the (now port-emitted) INGAME anchor.
 
+## Game-settings text — PORTED + user-confirmed 1:1 (pm57)
+
+The dialog's **entire static-text layer** — the title banner, the field-row
+labels, the field values, and the Back/Start button labels — is ported
+(`src/subscreen.c subscreen_newgame_render_text`) and **user-confirmed 1:1**
+(2026-06-10, `findings/verified-parity.md`). It uses the **same text path as
+the in-game top-bar** (`worldrender.c draw_topbar_text`): per draw
+`sgl_SetConstantColor` → `sgl_SetFont` → `sgl_SetTextMode` → `sgl_DrawText`.
+
+> **Correction to the old "parchment panel" guess (item 1 below, retired):**
+> there is **no parchment panel**. The labels are white text drawn **directly
+> on the wood backdrop**; each value sits in a thin **gold-bordered pill**
+> (the only chrome). So the dialog is *text + pill widgets*, not a parchment
+> sheet — `images/dialogparchment/*` is unrelated to this screen.
+
+### The oracle (retail scene-3 text trace)
+
+RE'd live: `frida_capture.py --text-trace --text-trace-from-frame 150`
+(the from-frame bypasses the INGAME gate so a SUBSCREEN screen is captured)
+`--sgl-trace --sgl-trace-until-frame 260`, replaying `traces/new_game.seg.jsonl`
++ rng `0xC0FFEE`, force-windowed/turbo/hidden → `runs/scene3-oracle/`. The
+settled dialog at **SUBSCREEN frame 216** is **21 `sgl_DrawText` draws** (all
+white except the banner shadow); alignment `mode 2` = right-align (`x` = right
+edge), `mode 3` = centre (`x` = centre):
+
+| element | font | mode | (x, y) | string(s) |
+|---|---|---|---|---|
+| **banner** (shadow `0x90000000` +2px, then white) | 5 elgreco72 | 2 | (759,13)/(757,11) | `Game settings` |
+| **labels** (×9) | 4 tiepolo_bold24 | 2 | x=493, y∈{115,141,175,223,261,295,361,433,499} | `First name of trader` … `Game speed` |
+| **values** (×8) | 2 tiepolo_black20 | 3 | x=625, y∈{177,225,263,297,363,395,435,501} | `male`,`Standard Map`,`Luebeck`,`1345`,`Shopkeeper`,`Details`,`none`,`very slow` |
+| **buttons** | 2 tiepolo_black20 | 3 | (527,552)/(688,552) | `Back` / `Start` |
+
+The banner's gold look is the **font atlas's own glyph color** (elgreco72.aim
+is pre-colored), preserved because the white constant-color modulates. The
+values are the new-game **scenario defaults** (town 0 = Lübeck → ASCII
+`Luebeck`, year 1345, Shopkeeper); the port has no live controller state, so
+they are the captured constants — same fidelity class as the top-bar's
+window-stable strings. `Details` is the difficulty sub-row.
+
+### Verified
+
+Studio `newgame-subscreen` (port self-replays, `forced_state:false`): the
+settled SUBSCREEN diff drops **mean-abs 9.0 → 4.11, px>8 11% → 7.4%, px>30
+4.0%**. The Δ residual is **only** the still-deferred gold pill/arrow widget
+art — every text glyph aligns (user-confirmed 1:1).
+
 ## Deferred (next increments)
 
-1. **Settings panel** — the parchment panel + field rows + the "Game settings"
-   banner. Parchment/dialog art lives under `images/dialogparchment/`
-   (`papier.tga`, `Siegel_mit_Kogge.tga`, …) and `images/sidemenu/Pergament*`.
-   Alpha-keyed → the soft-alpha path (`src/sgl_alpha.c`, engine-quirk #22).
-2. **Field text + values** (trader name / world map=Standard Map / home
-   town=Lübeck / starting year=1345 / difficulty / game speed) — text path like
-   the in-game top-bar (`worldrender.c` top-bar text), values from the
-   controller's defaults.
-3. **Back / Start button RENDER** — the button-widget family (gold-pill art +
-   label text, alpha/font-bound). Their **behaviour is now ported** (pm56, see
-   below); only drawing them is deferred.
-4. The **World map / Home town picker** = the `Stadtauswahl.ini` Hanse-map
+1. **Gold pill / arrow widget art** — the value-field pill frames (rounded
+   gold borders + dark fills), the ◄ ► spinner-arrow buttons, the dropdown
+   down-arrows, the **First/Surname text-input pills**, and the Back/Start
+   button pills. Alpha-keyed → the soft-alpha path (`src/sgl_alpha.c`, now
+   proven for the in-game toolbar/minimap-bevel, quirk #22). **Note:** the
+   `--sgl-trace` probe only caught the frame-0 init burst — the per-frame
+   menu/sub-screen `DrawBitmap` calls don't go through the hooked slot thunks
+   (unlike `sgl_DrawText`), so the widget draws need a different capture (or
+   measure geometry from the frame + find the assets in `images/`).
+2. **First/Surname default name** `Georg` / `Stromberg` — these are **NOT** in
+   the text trace (0 draws): the editable name fields render via the MFC edit
+   control's own paint, not the controller's `sgl_DrawText`. They come with the
+   input-widget port (item 1), not the static-text layer.
+3. The **World map / Home town picker** = the `Stadtauswahl.ini` Hanse-map
    screen (`Vollansichtskarte<W>.bmp` + the 26×26 `p_global_stadt01.tga` city
    dots) — a sub-dialog reachable from this screen, a separate later increment.
 

@@ -9,7 +9,7 @@
   "tested": 36,
   "ported": 50,
   "unported": 9096,
-  "orphan_refs_not_in_function_table": 43,
+  "orphan_refs_not_in_function_table": 44,
   "touched": 86,
   "pct_touched": 2.0,
   "pct_tested": 0.8,
@@ -20,6 +20,7 @@
  },
  "orphan_refs": [
   "0x004027",
+  "0x0040eb",
   "0x005156",
   "0x402470",
   "0x402530",
@@ -100,6 +101,7 @@
   ],
   "other": [
    "0x004027",
+   "0x0040eb",
    "0x005156",
    "0x402470",
    "0x402530",
@@ -10954,6 +10956,7 @@
    "is_thunk": false,
    "status": "ported",
    "src": [
+    "src/subscreen.c",
     "src/worldrender.c"
    ]
   },

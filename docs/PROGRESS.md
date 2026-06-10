@@ -7,6 +7,74 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-10 (pm57) — new-game-setup "Game settings" dialog TEXT ported (banner + labels + values + Back/Start) — user-confirmed 1:1
+
+Picked the top pm56 candidate — **flesh out the new-game-setup screen's
+visible payload** to close the SUBSCREEN 11% diff — and landed its biggest,
+cleanest layer: the dialog's **entire static text** now renders, RE'd live and
+**user-confirmed 1:1** ("text looks 1:1, can confirm").
+
+### What landed (one tested commit)
+
+- **The retail oracle** (`runs/scene3-oracle/`): a one-off `frida_capture.py
+  --text-trace --text-trace-from-frame 150 --sgl-trace --sgl-trace-until-frame
+  260` replaying `new_game.seg.jsonl` to SUBSCREEN. The from-frame is the key
+  unlock — `--text-trace` is INGAME-gated by default, so a SUBSCREEN (menu-
+  level) screen needs the gate bypassed. Result: the settled dialog at frame
+  216 is **21 `sgl_DrawText` draws**, fully specified (x, y, font slot, color,
+  alignment mode, string).
+- **`src/subscreen.{c,h}`** — `subscreen_newgame_render_text()` + a font
+  setter. Replays the 21 draws via the **same path as the in-game top-bar**
+  (`worldrender.c draw_topbar_text`): per draw `sgl_SetConstantColor` →
+  `sgl_SetFont` → `sgl_SetTextMode` → `sgl_DrawText`. The banner is **font 5
+  elgreco72** (the first use of the big ornate font — gold because the atlas
+  glyphs are pre-colored), drawn twice (a `0x90`-alpha black +2px drop-shadow
+  then the white face); labels are **font 4** right-aligned (mode 2) at x=493;
+  values + buttons are **font 2** centred (mode 3) at x=625. All three slots
+  were already built by `sgl_load_test_font` at boot.
+- **`src/main.c`** — wires the three font handles (`g_fonts[2/4/5]`) to the
+  module at boot, and calls `subscreen_newgame_render_text()` after the
+  backdrop in the SUBSCREEN render branch.
+
+### Verified + user-confirmed
+
+Studio `newgame-subscreen` (port self-replays, `forced_state:false`):
+recapture clean (16/16, verdict exit 0). The settled SUBSCREEN diff drops
+**mean-abs 9.0 → 4.11, px>8 11% → 7.4%, px>30 4.0%**. Feed `pm57` (label-34
+crop + banner crop): every text glyph aligns with retail; the Δ residual is
+**only** the deferred gold pill/arrow widget art. **User-confirmed 1:1**
+(`findings/verified-parity.md`).
+
+### Identity notes (corrections)
+
+- **No parchment panel.** pm55's "parchment settings panel" guess was wrong —
+  the labels are white text drawn **directly on the wood**; the only chrome is
+  the thin gold pills behind values. `images/dialogparchment/*` is unrelated.
+- **`Georg`/`Stromberg`** (the editable trader-name defaults) are **NOT** in
+  the text trace — the edit fields render via the MFC edit control's own paint,
+  not the controller's `sgl_DrawText`. They belong with the input-widget port.
+- The **`--sgl-trace` probe only caught the frame-0 init burst** — the per-frame
+  menu/sub-screen `DrawBitmap` calls don't go through the hooked slot thunks
+  (unlike `sgl_DrawText`). So the widget-art increment needs a different
+  capture (or measure-from-frame + asset hunt).
+
+### Next session — likely picks
+
+1. **Gold pill / arrow widget art** (closes the rest of the SUBSCREEN diff):
+   the value-field pill frames, ◄ ► spinner + dropdown arrows, the First/
+   Surname input pills (+ their `Georg`/`Stromberg` text), and the Back/Start
+   button pills. Alpha-keyed → `sgl_blit_alpha` (now proven). Needs the widget
+   `DrawBitmap` geometry — measure from the retail frame + find the assets, or
+   a draw-capture probe that catches the menu-level blits.
+2. **The sim-object render layer** — buildings/ships/NPCs (the big INGAME diff
+   residual; not in the `.town`). The largest remaining M2 in-game gap.
+3. **Reconcile the worldcam scroll derivation** so the self-replay framing comes
+   from the loaded world, not the hardcoded `--scroll-cell` (STATUS open item).
+4. **Other sub-screen backdrops** (Options/Load/Save/Multiplayer) — cheap, same
+   seam.
+
+---
+
 ## 2026-06-10 (pm56) — port self-replays the FULL new-game path: Start button → SUBSCREEN→INGAME (forced_state RETIRED for the menu round-trip)
 
 Picked the top pm55 candidate — wire the new-game-setup screen's **Start**

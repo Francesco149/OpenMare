@@ -446,6 +446,15 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
         sgl_attach_window();
         if (g_sgl_archive) sgl_load_title_assets();
         if (g_sgl_archive) sgl_load_test_font();
+        /* New-game-setup sub-screen draws its "Game settings" dialog text with
+         * three of the loaded font slots: values + Back/Start = slot 2
+         * (tiepolo_black20), field labels = slot 4 (tiepolo_bold24), the ornate
+         * banner = slot 5 (elgreco72) — RE'd from the scene-3 text trace.  Set
+         * once here so they're ready whichever way the screen is entered.  See
+         * src/subscreen.c §"Game settings dialog text". */
+        if (g_sgl_archive)
+            subscreen_newgame_set_fonts(g_fonts[2].font, g_fonts[4].font,
+                                        g_fonts[5].font);
         /* M1: main-menu hover overlay + hit-test mask. Loads its own assets
          * (colormap via cpr, atlas via sgl_LoadTexture); fail-soft to the
          * plain baked BG. See findings/main-menu.md. */
@@ -1373,11 +1382,13 @@ static void main_loop_body(void)
             g_menu_rendered = 1;
         } else if (g_screen == SCREEN_SUBSCREEN_NEWGAME) {
             /* Single Game / new-game-setup sub-screen (scene 3) — the menu's
-             * scene_push entered it.  Full-screen "Game settings" backdrop (the
-             * settings panel / Back / Start widgets are deferred; see
-             * subscreen.c).  Keeps g_menu_rendered set so anchor capture stays
-             * armed across the hop. */
+             * scene_push entered it.  Full-screen "Game settings" backdrop, then
+             * the dialog TEXT (title banner + field labels + values + Back/Start
+             * labels, RE'd from the scene-3 text trace; subscreen.c).  The gold
+             * pill/arrow widget art is still deferred.  Keeps g_menu_rendered set
+             * so anchor capture stays armed across the hop. */
             subscreen_newgame_render();
+            subscreen_newgame_render_text();
             g_menu_rendered = 1;
         } else if (g_tex_bg) {
             ((sgl_SetRenderSource_fn)sgl_SetRenderSource)((int)g_tex_bg);

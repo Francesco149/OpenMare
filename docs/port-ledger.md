@@ -17,7 +17,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - touched: **86** (2.0% of engine-proper) — tested 36, ported 50
 - code bytes touched: **2.4%** (43,028 / 1,767,587 B of engine-proper)
 - unported: **9096**
-- orphan refs in src/ not in this table: 43 (32 are SGL-DLL `0x05*`, 11 other)
+- orphan refs in src/ not in this table: 44 (32 are SGL-DLL `0x05*`, 12 other)
 
 ## tested (36) — ported + host unit suite
 
@@ -96,7 +96,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4be060 | FUN_004be060 | 72 | worldload.h |
 | 0x4c0a20 | FUN_004c0a20 | 245 | main.c |
 | 0x4c1230 | FUN_004c1230 | 846 | main.c |
-| 0x4c1780 | FUN_004c1780 | 93 | worldrender.c |
+| 0x4c1780 | FUN_004c1780 | 93 | subscreen.c, worldrender.c |
 | 0x4c58d0 | FUN_004c58d0 | 913 | worldrender.c |
 | 0x5303c0 | FUN_005303c0 | 24 | minimap.c |
 | 0x54f330 | FUN_0054f330 | 440 | worldrender.c |
