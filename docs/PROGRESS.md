@@ -7,6 +7,72 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-10 (pm56) — port self-replays the FULL new-game path: Start button → SUBSCREEN→INGAME (forced_state RETIRED for the menu round-trip)
+
+Picked the top pm55 candidate — wire the new-game-setup screen's **Start**
+button to the world load — and landed the S3 milestone it pointed at: the port
+now walks **MAIN_MENU → SUBSCREEN → INGAME entirely by replaying**
+`new_game.seg.jsonl`, with **no `forced_state` and no `--render-town`** flag.
+
+### What landed (one tested commit, a248c24)
+
+- **`src/subscreen.{c,h}`** — `subscreen_newgame_hit(x,y)`: hit-test a click
+  against the screen's only two wired widgets, the **Back**/**Start** gold-pill
+  buttons. Rects recovered from retail (studio `newgame-subscreen` frame_00034
+  gold borders): Back `x[456,600]`, Start `x[617,761]`, both `y[547,577]`. The
+  recorded SUBSCREEN Start click (`client (678,555)`, segtrace seg-rel f110)
+  lands squarely in Start. The setup FIELDS stay unported, so a click on them is
+  deliberately inert (the menu colormap would be the wrong hit-test).
+- **`src/main.c`** — `enter_ingame_from_subscreen()`: on the Start hit, load the
+  new-game world via the already-ported reader (`worldload_town`, town 0 =
+  Lübeck) and switch to a new port-side **`SCREEN_INGAME`** state. Retail runs
+  this through the Single-Game controller's Start handler (the new-game
+  orchestrator `FUN_00498760`, `findings/save-load.md`); we don't reconstruct
+  that MFC object — we load the same world + render the same payload
+  (explicit-draw). A new helper **`ingame_render_active()`** (`= g_render_town ||
+  g_screen==SCREEN_INGAME`) centralizes "is the in-game scrollmap up" across the
+  render branch, the menu-cursor suppress, the minimap build-once gate, the
+  `game_mode==10` INGAME anchor, and shutdown — so the forced dev path AND the
+  live Start→INGAME walk drive the **same `render_town_dev`** and fire the INGAME
+  anchor identically.
+
+### Verified
+
+Headless (`--input-trace new_game.seg.jsonl`, no `--render-town`): the port
+emits **`MAIN_MENU@1` → `scene_push item 2 → SUBSCREEN` → `SUBSCREEN@206` →
+Start (678,555) → "loading new-game world (town 0)" → `SUBSCREEN→INGAME` →
+worldrender_init (923 tiles) → `INGAME@317`** — the whole journey on its own.
+
+New studio session **`newgame-ingame`** (`forced_state:false`; retail replays
+the same segtrace to INGAME@~339, reused from `ingame-panel`): port self-replays
+to INGAME@317, **24/24 window frames, kept-count parity OK, verdict exit 0**. The
+self-replayed INGAME frame's terrain / water / bridge / roads align with retail;
+the diff residual (mean-abs ~23, 36% px>30) is the **still-unported sim-object
+layer** (buildings/ships/NPCs — not in the `.town`) + the global 16-bit 565
+floor — i.e. the *same render* as the forced `--render-town` path, now reached
+by the port on its own. Feed `pm56`. **(Pending user visual sign-off.)**
+
+> Side-finding: `ingame-panel`'s cached PORT frames are **stale** (port-vs-retail
+> mean-abs 98 — its `--render-town` cache predates recent render fixes); a
+> `recapture ingame-panel --only port` would refresh it. Not touched here.
+
+### Next session — likely picks
+
+1. **Flesh out the new-game-setup screen's visible payload** (closes the
+   SUBSCREEN 11% diff): the parchment settings panel, the field labels +
+   default values (text path like the in-game top-bar), and the rendered
+   Back/Start buttons. Needs a fresh `--text-trace` retail capture of scene 3
+   (this session's retail traces are empty) to pin font/positions/strings.
+2. **The sim-object render layer** — buildings/ships/NPCs (the big INGAME diff
+   residual; not in the `.town`). The largest remaining M2 in-game gap.
+3. **Reconcile the worldcam scroll derivation** so the self-replay framing comes
+   from the loaded world, not the hardcoded `--scroll-cell` (STATUS open item).
+4. **Other sub-screen backdrops** (Options/Load/Save/Multiplayer) — cheap, same
+   seam.
+5. **S3 finish — TraceEditor return** (still open from pm54).
+
+---
+
 ## 2026-06-10 (pm55) — first ported menu SUB-SCREEN: Single Game → new-game "Game settings" (scene 3); port now REPLAYS to SUBSCREEN (forced_state retired for the menu round-trip)
 
 Picked the top "next session" candidate — **port the menu sub-screens

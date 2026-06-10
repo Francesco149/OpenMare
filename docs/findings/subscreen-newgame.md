@@ -96,6 +96,43 @@ with the wrong asset); the 11% residual is exactly the deferred settings panel
 SUBSCREEN** rather than being force-jumped — `forced_state` shrinks to
 INGAME-only for the menu round-trip (trace-studio S3).
 
+## Start button → SUBSCREEN→INGAME (pm56)
+
+The screen's **Start** button is wired to the world load, so the port now
+replays the **full** new-game path on its own (MAIN_MENU → SUBSCREEN → INGAME)
+— `forced_state` is retired for the whole menu round-trip.
+
+- **Buttons (geometry).** Retail's "Game settings" screen has two gold-pill
+  buttons at the bottom: **Back** (left) and **Start** (right). Rects measured
+  off the retail frame (studio `newgame-subscreen` frame_00034, gold borders):
+  **Back `x[456,600]`, Start `x[617,761]`, both `y[547,577]`**. The recorded
+  SUBSCREEN Start click is `client (678,555)` (segtrace `new_game.seg.jsonl`,
+  SUBSCREEN-segment-relative frame **110**) — squarely inside Start.
+  `src/subscreen.c subscreen_newgame_hit(x,y)` classifies a click into
+  NONE / BACK / START against these rects (in the 800×600 menu logical space,
+  the coordinate space the replay's client coords arrive in). The setting
+  FIELDS are still unported, so a click on them is deliberately inert.
+- **Start handler (port side).** Retail runs the Single-Game controller's Start
+  handler — the new-game orchestrator **`FUN_00498760`** (`findings/save-load.md`)
+  — which loads the world and pushes the in-game scene. We don't reconstruct
+  that MFC object; `src/main.c enter_ingame_from_subscreen()` loads the **same**
+  world via the ported reader (`worldload_town`, **town 0 = Lübeck**, the
+  new-game start) and switches to a new port-side **`SCREEN_INGAME`** state.
+  Back → `SCREEN_MENU`.
+- **In-game render.** `SCREEN_INGAME` reuses the already-verified
+  `render_town_dev` path **unchanged** (terrain + chrome + minimap). The helper
+  `ingame_render_active()` (`= g_render_town || g_screen==SCREEN_INGAME`) makes
+  the forced `--render-town` dev path and the live Start→INGAME walk drive the
+  identical render + the `game_mode==10` INGAME anchor. Framing is still pinned
+  (`--scroll-cell 47,59`) — the worldcam scroll derivation is a separate open
+  item (`STATUS.md`), not part of this milestone.
+- **Verified.** Headless replay reaches `INGAME@317` on its own; studio session
+  **`newgame-ingame`** (`forced_state:false`) shows it vs retail (terrain
+  aligned; residual = the unported sim-object layer + 565 floor — the same
+  render the forced path produces). The world load is synchronous (mirrors
+  retail's frame-336 load burst); the anchor-gated replay is turbo-immune, so
+  the INGAME segment just waits on the (now port-emitted) INGAME anchor.
+
 ## Deferred (next increments)
 
 1. **Settings panel** — the parchment panel + field rows + the "Game settings"
@@ -106,10 +143,9 @@ INGAME-only for the menu round-trip (trace-studio S3).
    town=Lübeck / starting year=1345 / difficulty / game speed) — text path like
    the in-game top-bar (`worldrender.c` top-bar text), values from the
    controller's defaults.
-3. **Back / Start buttons** — the button-widget family; Start triggers the
-   world load (M2 save/load, `findings/save-load.md`) → the SUBSCREEN→INGAME
-   transition the port still forces. The world-load decode is already ported;
-   the trigger from this screen is not.
+3. **Back / Start button RENDER** — the button-widget family (gold-pill art +
+   label text, alpha/font-bound). Their **behaviour is now ported** (pm56, see
+   below); only drawing them is deferred.
 4. The **World map / Home town picker** = the `Stadtauswahl.ini` Hanse-map
    screen (`Vollansichtskarte<W>.bmp` + the 26×26 `p_global_stadt01.tga` city
    dots) — a sub-dialog reachable from this screen, a separate later increment.
