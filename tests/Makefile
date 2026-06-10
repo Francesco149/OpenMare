@@ -67,13 +67,17 @@ OUT_TOW     := build/run_tow
 OBJS_WORLDCAM := build/worldcam.o build/test_worldcam.o
 OUT_WORLDCAM  := build/run_worldcam
 
+# --- test: input_segtrace (the port-side segtrace replay core, pure C) ---
+OBJS_SEGTRACE := build/input_segtrace.o build/test_input_segtrace.o
+OUT_SEGTRACE  := build/run_input_segtrace
+
 TEST_BINS := $(OUT_GLCFG) $(OUT_ANCHOR) $(OUT_VIEW) $(OUT_MENUSCENE) \
              $(OUT_TOWN) $(OUT_TOWNREC) $(OUT_WORLD) $(OUT_NAVMAP) $(OUT_TOW) \
-             $(OUT_WORLDCAM)
+             $(OUT_WORLDCAM) $(OUT_SEGTRACE)
 DEPS := $(OBJS_GLCFG:.o=.d) $(OBJS_ANCHOR:.o=.d) $(OBJS_VIEW:.o=.d) \
         $(OBJS_MENUSCENE:.o=.d) $(OBJS_TOWN:.o=.d) $(OBJS_TOWNREC:.o=.d) \
         $(OBJS_WORLD:.o=.d) $(OBJS_NAVMAP:.o=.d) $(OBJS_TOW:.o=.d) \
-        $(OBJS_WORLDCAM:.o=.d)
+        $(OBJS_WORLDCAM:.o=.d) $(OBJS_SEGTRACE:.o=.d)
 
 .PHONY: all run clean fixtures
 all: $(TEST_BINS)
@@ -168,6 +172,9 @@ $(OUT_TOW): $(OBJS_TOW)
 
 $(OUT_WORLDCAM): $(OBJS_WORLDCAM)
 	$(CC) $(LDFLAGS) -o $@ $(OBJS_WORLDCAM)
+
+$(OUT_SEGTRACE): $(OBJS_SEGTRACE)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_SEGTRACE)
 
 build:
 	@mkdir -p $@
