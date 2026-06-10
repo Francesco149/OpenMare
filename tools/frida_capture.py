@@ -444,6 +444,19 @@ class CaptureConfig:
     # to catch the function that swaps in the real green live-terrain surface.
     # Implies minimap_trace (shares the build-hook install path).
     minimap_watch: bool = False
+    # M2 top-bar text: hook the sgl_DrawText thunk (+ SetFont /
+    # SetConstantColor / SetTextMode / SetRenderDest state setters) and log
+    # every in-game text draw → text_trace.jsonl. Each event carries
+    # (x, y, str, font slot, color, mode, dest) + `ret` = the EXE text-layout
+    # routine issuing the draw.
+    text_trace:       bool = False
+    # Trace-window override for --text-trace, like minimap_from_frame:
+    # start logging at this engine frame regardless of game_mode. 0 = off.
+    text_from_frame:  int = 0
+    # Override the blit-trace's dst-x filter (default 980 = right panel
+    # only). 0 logs every on-screen blit — for hunting widgets that live
+    # outside the right panel (e.g. the top-bar einwohner/kontor icons).
+    minimap_panel_x:  int = 980
     force_resolution: tuple[int, int] | None = None
     # Fixed CRT-rand seed: pin the engine's srand(timeGetTime()) to this value
     # so the in-game scene (harbor ships / fog / water) replays identically
@@ -495,6 +508,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
     watch_jsonl  = run_dir / "watch.jsonl"
     anchor_jsonl = run_dir / "anchors.jsonl"
     minimap_jsonl = run_dir / "minimap_blit.jsonl"
+    text_jsonl   = run_dir / "text_trace.jsonl"
     agent_log    = run_dir / "agent.log"
 
     f_audio = audio_jsonl.open("w", buffering=1)
@@ -508,6 +522,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
     f_watch = watch_jsonl.open("w", buffering=1)
     f_anchor = anchor_jsonl.open("w", buffering=1)
     f_minimap = minimap_jsonl.open("w", buffering=1)
+    f_text  = text_jsonl .open("w", buffering=1)
     f_log   = agent_log  .open("w", buffering=1)
 
     captured: list[int] = []
@@ -908,6 +923,11 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             # surface; `dest` = active render target (-1/-3/-4 screen, >0 RT).
             f_minimap.write(json.dumps(p) + "\n")
             return
+        if kind == "text":
+            # M2 top-bar text (--text-trace): one line per in-game DrawText
+            # with the live render state. `ret` = the EXE text-layout routine.
+            f_text.write(json.dumps(p) + "\n")
+            return
         if kind == "rdest":
             # SetRenderDest while the minimap trace is active — reveals any
             # offscreen-build excursion (dest flips to a positive RT index).
@@ -1131,7 +1151,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
         f_log.close(); f_audio.close(); f_trace.close()
         f_input.close(); f_sgl.close(); f_d3d9.close(); f_ddraw.close()
         f_ct.close(); f_arc.close(); f_watch.close(); f_anchor.close()
-        f_minimap.close()
+        f_minimap.close(); f_text.close()
         raise SystemExit(msg) from e
 
     win_exe = wslpath_w(cfg.exe)
@@ -1254,6 +1274,9 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             "minimap_trace":     bool(cfg.minimap_trace),
             "minimap_from_frame": int(cfg.minimap_from_frame),
             "minimap_watch":     bool(cfg.minimap_watch),
+            "text_trace":        bool(cfg.text_trace),
+            "text_from_frame":   int(cfg.text_from_frame),
+            "minimap_panel_x":   int(cfg.minimap_panel_x),
             "release_cursor_clip": bool(cfg.release_cursor_clip),
             # Module name the agent's RVA table is keyed against. Derived
             # from the spawned exe's basename — matches Frida's
@@ -1340,7 +1363,8 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
 
     f_audio.close(); f_trace.close(); f_input.close()
     f_sgl.close();   f_d3d9.close(); f_ddraw.close(); f_ct.close(); f_arc.close()
-    f_watch.close(); f_anchor.close(); f_minimap.close(); f_log.close()
+    f_watch.close(); f_anchor.close(); f_minimap.close(); f_text.close()
+    f_log.close()
 
     return CaptureResult(
         exit_code=exit_code,
@@ -1637,6 +1661,18 @@ def main(argv: list[str] | None = None) -> int:
                     help="With --minimap-trace, start logging at engine frame N "
                          "regardless of game_mode (catches the town-load "
                          "minimap-base build before in-game).")
+    ap.add_argument("--text-trace", action="store_true",
+                    help="M2 top-bar text: log every in-game sgl_DrawText with "
+                         "live render state (x, y, str, font slot, color, "
+                         "mode, dest, issuing EXE ret) → text_trace.jsonl. "
+                         "Pair with --input-trace traces/new_game.jsonl.")
+    ap.add_argument("--text-trace-from-frame", type=int, default=0,
+                    metavar="N",
+                    help="With --text-trace, start logging at engine frame N "
+                         "regardless of game_mode.")
+    ap.add_argument("--minimap-panel-x", type=int, default=980, metavar="X",
+                    help="Blit-trace dst-x filter (default 980 = right panel "
+                         "only). 0 = log every on-screen blit.")
     ap.add_argument("--minimap-watch", action="store_true",
                     help="Arm a hardware write-watchpoint on the live minimap "
                          "widget's +0x94 (display surface) just after the "
@@ -1772,6 +1808,9 @@ def main(argv: list[str] | None = None) -> int:
         minimap_trace=args.minimap_trace,
         minimap_from_frame=args.minimap_trace_from_frame,
         minimap_watch=args.minimap_watch,
+        text_trace=args.text_trace,
+        text_from_frame=args.text_trace_from_frame,
+        minimap_panel_x=args.minimap_panel_x,
         force_resolution=fr_tuple,
         rng_seed=args.rng_seed,
         release_cursor_clip=args.release_cursor_clip,

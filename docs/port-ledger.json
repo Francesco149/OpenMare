@@ -7,16 +7,16 @@
   "engine_proper_functions": 4164,
   "library_tail_functions": 5018,
   "tested": 36,
-  "ported": 41,
-  "unported": 9105,
-  "orphan_refs_not_in_function_table": 42,
-  "touched": 77,
+  "ported": 44,
+  "unported": 9102,
+  "orphan_refs_not_in_function_table": 43,
+  "touched": 80,
   "pct_touched": 1.8,
   "pct_tested": 0.8,
-  "engine_proper_touched": 73,
+  "engine_proper_touched": 76,
   "bytes_total": 1767587,
-  "bytes_touched": 35329,
-  "pct_bytes_touched": 2.0
+  "bytes_touched": 37252,
+  "pct_bytes_touched": 2.1
  },
  "orphan_refs": [
   "0x004027",
@@ -33,6 +33,7 @@
   "0x5001060",
   "0x5001a90",
   "0x500e7e0",
+  "0x500edb0",
   "0x500fcf0",
   "0x5012e60",
   "0x5012ff0",
@@ -67,6 +68,7 @@
    "0x5001060",
    "0x5001a90",
    "0x500e7e0",
+   "0x500edb0",
    "0x500fcf0",
    "0x5012e60",
    "0x5012ff0",
@@ -2214,16 +2216,20 @@
    "name": "FUN_004285c0",
    "size": 1628,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "ported",
+   "src": [
+    "src/worldrender.c"
+   ]
   },
   {
    "va": "0x428c70",
    "name": "FUN_00428c70",
    "size": 202,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "ported",
+   "src": [
+    "src/worldrender.c"
+   ]
   },
   {
    "va": "0x428d40",
@@ -10941,8 +10947,10 @@
    "name": "FUN_004c1780",
    "size": 93,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "ported",
+   "src": [
+    "src/worldrender.c"
+   ]
   },
   {
    "va": "0x4c17e0",

@@ -1031,12 +1031,13 @@ function installFrameCounterHook() {
                 watchTick(g_manual_frame_counter);
                 // Deterministic anchors: emit on screen-state transitions.
                 anchorTick(g_manual_frame_counter);
-                // Minimap blit trace: refresh the in-game gate once per frame
-                // (cheap; avoids a per-blit memory read in the thunk hooks).
-                if (g_minimap_trace_enabled) {
+                // Minimap blit / text traces: refresh the in-game gate once
+                // per frame (cheap; avoids per-event memory reads in hooks).
+                if (g_minimap_trace_enabled || g_text_trace_enabled) {
                     try {
-                        g_minimap_in_game =
-                            rva(ADDR.var_game_mode).readU32() === 10;
+                        const ig = rva(ADDR.var_game_mode).readU32() === 10;
+                        g_minimap_in_game = ig;
+                        g_text_in_game    = ig;
                     } catch (_) { /* globals not mapped yet */ }
                 }
                 // Memory-dump oracle: ship any range due at this frame.
@@ -3698,7 +3699,10 @@ let g_mm_watch_addr         = NULL;  // the exact byte address under watch
 let g_mm_watch_armed        = false; // watchpoint currently set?
 let g_mm_watch_hits         = 0;     // how many writes caught (cap to avoid storms)
 let g_mm_exc_installed      = false; // one-shot exception-handler install
-const MINIMAP_PANEL_X       = 980;   // right-panel begins at x=996; pad a little
+let MINIMAP_PANEL_X         = 980;   // right-panel begins at x=996; pad a little
+                                     // (init cfg minimap_panel_x overrides — e.g.
+                                     // 0 to log every on-screen blit, for hunting
+                                     // widgets outside the right panel)
 const MINIMAP_EVENT_CAP     = 40000;
 
 // ── Minimap 3D-render census (--minimap-watch) ────────────────────────
@@ -4401,6 +4405,88 @@ function installMinimap3dCensus() {
         ' SGL draw/camera entries + active-clipper tracker');
 }
 
+// ─── Text-draw trace (M2 top-bar / panel text) ──────────────────────────
+// Log every EXE-side text draw with its full render state. All engine text
+// flows through the sgl_DrawText thunk (FUN_004bb3e0 — 920 static call
+// sites), so one hook sees everything. Companion state hooks track the
+// current font / constant-color / text-mode / render-dest so each event is
+// self-contained. The event's `ret` is the EXE routine issuing the draw —
+// i.e. the text-layout function to RE for the port.
+//   {kind:'text', frame, x, y, str, font (slot idx or handle), color,
+//    mode, dest, ret}
+// Font handle → slot index via the 6-slot font table at &DAT_006dcd28
+// (stride 0xa8; handle at slot+0x98 — see findings/sgl-renderer.md
+// §"Font loader").
+let g_text_trace_enabled = false;
+let g_text_in_game       = false;
+let g_text_from_frame    = 0x7fffffff;  // --text-trace-from-frame override
+let g_text_event_count   = 0;
+let g_text_cur_font      = 0;     // last sgl_SetFont arg (raw handle)
+let g_text_cur_color     = 0;     // last sgl_SetConstantColor ARGB
+let g_text_cur_mode      = -1;    // last sgl_SetTextMode arg
+let g_text_cur_dest      = -99;   // last sgl_SetRenderDest idx
+const TEXT_EVENT_CAP     = 40000;
+const FONT_TABLE_VA      = 0x006dcd28;  // &DAT_006dcd28, 6 slots × 0xa8 B
+const FONT_SLOT_STRIDE   = 0xa8;
+const FONT_SLOT_HANDLE   = 0x98;        // font handle offset inside a slot
+
+function textTraceActive() {
+    return g_text_trace_enabled &&
+           (g_text_in_game || g_manual_frame_counter >= g_text_from_frame) &&
+           g_text_event_count < TEXT_EVENT_CAP;
+}
+
+// Resolve a raw sgl font handle to its engine font-slot index (0..5), or
+// return the raw handle as hex when it isn't one of the 6 slots.
+function textFontLabel(handle) {
+    if (!handle) return null;
+    try {
+        for (let i = 0; i < 6; i++) {
+            const h = rva(FONT_TABLE_VA + i * FONT_SLOT_STRIDE +
+                          FONT_SLOT_HANDLE).readU32();
+            if (h === (handle >>> 0)) return i;
+        }
+    } catch (_) {}
+    return '0x' + (handle >>> 0).toString(16);
+}
+
+function installTextTrace() {
+    // sgl_SetFont(font_handle) — track current font.
+    Interceptor.attach(rva(0x004bb8f0), {
+        onEnter: function (a) { g_text_cur_font = a[0].toInt32(); },
+    });
+    // sgl_SetConstantColor(argb) — track current color (also modulates text).
+    Interceptor.attach(rva(0x004bb870), {
+        onEnter: function (a) { g_text_cur_color = a[0].toInt32(); },
+    });
+    // sgl_SetTextMode(mode) — track.
+    Interceptor.attach(rva(0x004bba10), {
+        onEnter: function (a) { g_text_cur_mode = a[0].toInt32(); },
+    });
+    // sgl_SetRenderDest(idx) — track (independent of the minimap trace's
+    // tracker; double-attach on the same VA is fine if both are enabled).
+    Interceptor.attach(rva(0x004bb9b0), {
+        onEnter: function (a) { g_text_cur_dest = a[0].toInt32(); },
+    });
+    // sgl_DrawText(x, y, str) — the event.
+    Interceptor.attach(rva(0x004bb3e0), {
+        onEnter: function (a) {
+            if (!textTraceActive()) return;
+            let s = null;
+            try { s = a[2].readAnsiString(); } catch (_) {}
+            g_text_event_count++;
+            send({kind: 'text', frame: g_manual_frame_counter,
+                  x: a[0].toInt32(), y: a[1].toInt32(), str: s,
+                  font: textFontLabel(g_text_cur_font),
+                  color: '0x' + (g_text_cur_color >>> 0).toString(16),
+                  mode: g_text_cur_mode, dest: g_text_cur_dest,
+                  ret: gva(this.returnAddress), t_ms: nowMs()});
+        },
+    });
+    log('text_trace: hooked DrawText/SetFont/SetConstantColor/SetTextMode/' +
+        'SetRenderDest (cap ' + TEXT_EVENT_CAP + ')');
+}
+
 // ─── RPC surface ────────────────────────────────────────────────────────
 
 rpc.exports = {
@@ -4431,6 +4517,13 @@ rpc.exports = {
         g_minimap_trace_enabled  = !!cfg.minimap_trace || g_minimap_watch_enabled;
         if (typeof cfg.minimap_from_frame === 'number' && cfg.minimap_from_frame > 0) {
             g_minimap_from_frame = cfg.minimap_from_frame | 0;
+        }
+        g_text_trace_enabled = !!cfg.text_trace;
+        if (typeof cfg.text_from_frame === 'number' && cfg.text_from_frame > 0) {
+            g_text_from_frame = cfg.text_from_frame | 0;
+        }
+        if (typeof cfg.minimap_panel_x === 'number') {
+            MINIMAP_PANEL_X = cfg.minimap_panel_x | 0;
         }
         // Target module override: drop-in binaries (openmare-debug.exe etc)
         // share the wrapper + system DLLs with retail but have a different
@@ -4741,6 +4834,11 @@ rpc.exports = {
             // Gating on var_game_mode==10 happens in the frame-counter tick.
             try { installMinimapBlitTrace(); }
             catch (e) { err('installMinimapBlitTrace', e.message); }
+        }
+        if (g_text_trace_enabled && g_is_retail_target) {
+            // Hook the DrawText thunk + text render-state setters.
+            try { installTextTrace(); }
+            catch (e) { err('installTextTrace', e.message); }
         }
 
         log('agent init complete');

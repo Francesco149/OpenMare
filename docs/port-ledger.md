@@ -14,10 +14,10 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **4164** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 5018
 - non-thunk engine functions total: 9182 (of 9217 incl. thunks)
-- touched: **77** (1.8% of engine-proper) — tested 36, ported 41
-- code bytes touched: **2.0%** (35,329 / 1,767,587 B of engine-proper)
-- unported: **9105**
-- orphan refs in src/ not in this table: 42 (31 are SGL-DLL `0x05*`, 11 other)
+- touched: **80** (1.8% of engine-proper) — tested 36, ported 44
+- code bytes touched: **2.1%** (37,252 / 1,767,587 B of engine-proper)
+- unported: **9102**
+- orphan refs in src/ not in this table: 43 (32 are SGL-DLL `0x05*`, 11 other)
 
 ## tested (36) — ported + host unit suite
 
@@ -60,7 +60,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x64f49c | FUN_0064f49c | 116 | glcfg.c |
 | 0x6592c2 | FUN_006592c2 | 29 | view.c |
 
-## ported (41) — reimplemented, no host test yet
+## ported (44) — reimplemented, no host test yet
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -70,6 +70,8 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4027a0 | FUN_004027a0 | 34 | arc.c, arc.h |
 | 0x402860 | FUN_00402860 | 20 | arc.c, arc.h |
 | 0x40cda0 | FUN_0040cda0 | 948 | main.c, sgl.h |
+| 0x4285c0 | FUN_004285c0 | 1628 | worldrender.c |
+| 0x428c70 | FUN_00428c70 | 202 | worldrender.c |
 | 0x440b20 | FUN_00440b20 | 617 | worldrender.c |
 | 0x463240 | FUN_00463240 | 2589 | main.c |
 | 0x4b8ff0 | FUN_004b8ff0 | 236 | main.c |
@@ -92,6 +94,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4be060 | FUN_004be060 | 72 | worldload.h |
 | 0x4c0a20 | FUN_004c0a20 | 245 | main.c |
 | 0x4c1230 | FUN_004c1230 | 846 | main.c |
+| 0x4c1780 | FUN_004c1780 | 93 | worldrender.c |
 | 0x4c58d0 | FUN_004c58d0 | 913 | worldrender.c |
 | 0x5303c0 | FUN_005303c0 | 24 | minimap.c |
 | 0x54f330 | FUN_0054f330 | 440 | worldrender.c |
@@ -106,11 +109,11 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x59d780 | FUN_0059d780 | 280 | minimap.c |
 | 0x64be10 | FUN_0064be10 | 24 | main.c |
 
-## SGL-DLL refs (31) — RE'd in `ddraw_Dll.dll`, not in this table
+## SGL-DLL refs (32) — RE'd in `ddraw_Dll.dll`, not in this table
 
 These `0x05xxxxxx` VAs are referenced from src/ but belong to the
 separate SGL renderer DLL (Ghidra project `openmare-sgl`). Listed
 here so they read as progress, not as dangling references.
 
-`0x5001060 0x5001a90 0x500e7e0 0x500fcf0 0x5012e60 0x5012ff0 0x5013500 0x5013800 0x5013dd0 0x5014740 0x5015440 0x5016630 0x5016770 0x50167c0 0x501bf30 0x501bf60 0x501c2a0 0x501d5b0 0x501d9d0 0x501d9f0 0x501dbf0 0x501de60 0x5021360 0x5024630 0x50246f0 0x5024cb0 0x50419f6 0x5050ad0 0x5050d70 0x50512b8 0x50921fb`
+`0x5001060 0x5001a90 0x500e7e0 0x500edb0 0x500fcf0 0x5012e60 0x5012ff0 0x5013500 0x5013800 0x5013dd0 0x5014740 0x5015440 0x5016630 0x5016770 0x50167c0 0x501bf30 0x501bf60 0x501c2a0 0x501d5b0 0x501d9d0 0x501d9f0 0x501dbf0 0x501de60 0x5021360 0x5024630 0x50246f0 0x5024cb0 0x50419f6 0x5050ad0 0x5050d70 0x50512b8 0x50921fb`
 

@@ -8,7 +8,7 @@ own engine callees ported, so it can land today with zero new dependencies. Sort
 OpenMare's src/ is still a thin drop-in shell, so this set is small today and grows as ports land. For the *forward* port path (WinMain → title → menu → campaign) that isn't yet reachable from
 ported code, see `ROADMAP.md`.
 
-- frontier functions: **164**
+- frontier functions: **165**
 - of those, zero-dependency **leaves: 58** (recommended order below)
 
 ## Leaf shortlist — portable today (top 40 by ported-caller count)
@@ -16,14 +16,15 @@ ported code, see `ROADMAP.md`.
 | VA | size | ported callers | band |
 |----|-----:|---------------:|------|
 | 0x402750 | 7 | 5 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
+| 0x4c1b90 | 7 | 2 | window/input init + vec/matrix math + sim economy + mem/list utils |
 | 0x4b7850 | 8 | 2 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x4bb7a0 | 14 | 2 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x4aee50 | 35 | 2 | screen dispatcher + world view + archive load + SGL thunks |
 | 0x4bae80 | 53 | 2 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
+| 0x4c1b20 | 58 | 2 | window/input init + vec/matrix math + sim economy + mem/list utils |
 | 0x4aebc0 | 128 | 2 | screen dispatcher + world view + archive load + SGL thunks |
 | 0x4aec40 | 134 | 2 | screen dispatcher + world view + archive load + SGL thunks |
 | 0x4aecd0 | 372 | 2 | screen dispatcher + world view + archive load + SGL thunks |
-| 0x4c1b90 | 7 | 1 | window/input init + vec/matrix math + sim economy + mem/list utils |
 | 0x46c340 | 9 | 1 | CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool |
 | 0x4d2ec0 | 9 | 1 | window/input init + vec/matrix math + sim economy + mem/list utils |
 | 0x4b2210 | 10 | 1 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
@@ -45,7 +46,6 @@ ported code, see `ROADMAP.md`.
 | 0x568c40 | 50 | 1 | NPC AI + hex pathfinding + map tile render + melee |
 | 0x58cf70 | 56 | 1 | NPC AI + hex pathfinding + map tile render + melee |
 | 0x4429d0 | 58 | 1 | menu/UI framework + AIL audio + NPC sim + pathfinding |
-| 0x4c1b20 | 58 | 1 | window/input init + vec/matrix math + sim economy + mem/list utils |
 | 0x5825f0 | 86 | 1 | NPC AI + hex pathfinding + map tile render + melee |
 | 0x59dbe0 | 87 | 1 | NPC AI + hex pathfinding + map tile render + melee |
 | 0x582130 | 90 | 1 | NPC AI + hex pathfinding + map tile render + melee |
@@ -142,7 +142,7 @@ ported code, see `ROADMAP.md`.
 | 0x4a61b0 | 87 | 1 | 2 |  |
 | 0x4ac700 | 518 | 1 | 3 |  |
 
-### main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader (16)
+### main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader (17)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -161,15 +161,16 @@ ported code, see `ROADMAP.md`.
 | 0x4b1650 | 208 | 1 | 0 | ✓ |
 | 0x4bf110 | 218 | 1 | 4 |  |
 | 0x4b8940 | 247 | 1 | 1 |  |
+| 0x4b58c0 | 399 | 1 | 1 |  |
 | 0x4be1e0 | 1184 | 1 | 5 |  |
 
 ### window/input init + vec/matrix math + sim economy + mem/list utils (6)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
-| 0x4c1b90 | 7 | 1 | 0 | ✓ |
+| 0x4c1b90 | 7 | 2 | 0 | ✓ |
+| 0x4c1b20 | 58 | 2 | 0 | ✓ |
 | 0x4d2ec0 | 9 | 1 | 0 | ✓ |
-| 0x4c1b20 | 58 | 1 | 0 | ✓ |
 | 0x4c78b0 | 129 | 1 | 0 | ✓ |
 | 0x4d8f00 | 165 | 1 | 1 |  |
 | 0x4d2ed0 | 190 | 1 | 2 |  |

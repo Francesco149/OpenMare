@@ -8,15 +8,15 @@
 ## Port coverage (engine-proper functions of `Patrician3.exe`)
 
 ```
-░░░░░░░░░░░░░░░░░░░░  1.8% touched   (0.8% host-tested, 2.0% of code bytes)
+░░░░░░░░░░░░░░░░░░░░  1.8% touched   (0.8% host-tested, 2.1% of code bytes)
 ```
 
 | status      | count | what it means                                          |
 |-------------|------:|--------------------------------------------------------|
 | tested      |    36 | ported + module covered by the host unit suite       |
-| ported      |    41 | reimplemented in src/, no host test for that module  |
-| **touched** | ** 77** | tested + ported (FUN_ provenance ref in src/)    |
-| unported    |  9105 | exists in engine, never referenced from src/         |
+| ported      |    44 | reimplemented in src/, no host test for that module  |
+| **touched** | ** 80** | tested + ported (FUN_ provenance ref in src/)    |
+| unported    |  9102 | exists in engine, never referenced from src/         |
 
 **Denominator note (read this before judging the %):** the headline % is over
 **engine-proper** functions — the **4164** below
@@ -27,13 +27,13 @@ statically-linked CRT / MSVCP60 STL / MFC42 boilerplate tail; OpenMare is a
 we never translate. Full table is **9182** non-thunk
 functions (of 9217 incl. thunks).
 
-Code-byte coverage (2.0% of engine-proper bytes) is the truer progress
+Code-byte coverage (2.1% of engine-proper bytes) is the truer progress
 signal: the engine has a long tail of tiny leaf helpers, so function count
 understates how much actual instruction volume is ported.
 
 The renderer lives in a **separate binary** — `ddraw_Dll.dll` (the SGL engine,
 Ghidra project `openmare-sgl`). Its functions are at `0x05xxxxxx` and are not in
-this table; src/ references to them (31 VAs) show under `orphan_refs_by_kind.sgl_dll`
+this table; src/ references to them (32 VAs) show under `orphan_refs_by_kind.sgl_dll`
 in `port-ledger.json`. A separate ledger for the SGL DLL is a TODO once its
 decompile is exported (see harness-roadmap.md).
 
