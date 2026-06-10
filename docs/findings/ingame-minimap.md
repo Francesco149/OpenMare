@@ -548,6 +548,77 @@ dark in the port|retail|diff atlas). Run: `runs/minimap/frame-port/` (port grab
 @ frame 60, comparison `frames/minimap_frame_cmp.png`, pushed to the feed —
 pending user sign-off).
 
+## The `.aim` overlay pipeline — mechanics RE'd, displayed transform OPEN (pm47b, 2026-06-10)
+
+Attempted the `.aim` detail-overlay port; the *mechanics* are now fully
+pinned but the *visible transform* resisted four hypotheses — banked here so
+the next session starts at the decisive experiments instead of re-deriving.
+
+### Established facts (new)
+
+- **AIM file format** (`iso/towns/0.aim`, 126 539 B): magic `"AIM\0"`,
+  header carries the string `"lala"` (a charming placeholder), dims as u32
+  at `0x2e`/`0x32` (272×155), row stride u32 at `0x36` (816 = 272·3),
+  **RGB888 pixels from byte 59** (exactly 272·155·3 to EOF). No black
+  pixels in town 0 (min channel 12, max 245, 33 501 unique colors) — it's
+  a full-coverage authored painting of the map (wave mottling, land).
+- **The recolor LUT (`widget+0xc4`, 256 B) is the `CTownMap` ctor curve** —
+  `FUN_0059c200` (RTTI `CTownMap`, vtable `0x677ac8`) fills it as
+  `i<0x5d → 0x5d − i/13`, `0x5d..0x98 → i` (identity),
+  `≥0x99 → (i/13) − 0x67 (mod 256)` — i.e. darks compress into 86..93,
+  mids pass, brights compress into 164..172 (a contrast clamp).
+  **Live-verified byte-identical** via the `mmlut` dump at build entry
+  (`runs/mmlut/minimap_lut.bin`).
+- **The build's `.aim` middle, line by line** (`FUN_0059ceb0`):
+  `Set2dClippingMode(0)` → `GetDims(aim)` → `SetRenderSource(aim)` →
+  `SetConstantColor(white)` → `work = CreateSurface(257, 226, 0x5000010)`
+  → `SetRenderDest(work)` → `prior = FUN_004bb220(aim, 0)` *(per-surface
+  flag toggle — slot name unknown, semantics unknown)* →
+  `StretchBitmapRect(0,0, 0,0, 272,155, 257,226)` → restore flag →
+  `Lock(work, 3)`; **the LUT is applied to EVERY BYTE of the locked
+  buffer** (`for p in base..base+h·stride: *p = lut[*p]` — bytes, not
+  pixels) → `Unlock` → `SetRenderSource(work)` → `SetRenderDest(display)`
+  → `DrawBitmapRect(0,0,0,0,257,226)` → restore clip → `Free(work)`.
+
+### Hypotheses tested against the session captures — ALL REJECTED
+
+Using nearest-stretch alignment (`sx = x·272/257`, `sy = y·155/226`) over
+the 2 036 strong-diff (overlay-dominant) pixels of `ingame-panel`
+INGAME+1:
+
+1. **Plain LUT'd blit** — impossible on its face: the curve never outputs
+   a channel below 86, retail mottle reads e.g. `(23, 90, 130)`.
+2. **Affine `retail = A·aim + b`** — least-squares gives nonsense
+   coefficients, mean err 13.6–18.9/channel, max ~200.
+3. **Per-byte curve over 565-PACKED pixels** (work surface = 16-bit
+   theory): mean err 70 (RGB) / 75 (BGR). Dead.
+4. **α=172 blend** (LUT'd alpha of an opaque source) over the port's
+   colorize base: fails the spot checks (computed in-session, pm47b).
+
+Also observed: retail shows **flat deep-water `(0,72,65)` with no mottle**
+in several .aim-covered areas (the overlay is *masked* somewhere — by
+水 depth? by the colorize passes painting over it?), a **marker dot**
+(`(10,0,153)`-purple) inside the region at composite (113,54), and the
+**port's own composite reads `(24,24,24)` where retail has flat deep
+water** — a separate port-side colorizer/pre-clear question worth its own
+check.
+
+### The decisive next experiments (in payoff order)
+
+1. **Dump the BUILT display surface bytes** right after `FUN_0059ceb0`
+   returns (pm34's machinery already locates `widget+0x94`; add a
+   Lock+readByteArray ship like the `mmlut` dump). Diffing *that* against
+   the LUT'd stretch separates "the build writes something else" from
+   "draw-time does something else" in one run.
+2. **Name `FUN_004bb220`** (the per-surface flag toggled to 0 around the
+   stretch): find its slot in the SGL resolve table (`0x6bbc28` records) —
+   it likely selects color-key/filter behavior for the stretch AND the
+   final blit.
+3. **3d-census the work→display blit** (the existing census hooks fire on
+   dest==display): which DLL kernel does `DrawBitmapRect` select for a
+   flag-`0x5000010` source? Additive/modulate would explain sub-86
+   channels.
+
 ## Source bitmap — RESOLVED (pm31): `grid[+0xc32c]` = `iso\towns\<idx>.aim`
 
 `grid[+0xc32c]` is **never a blit dest nor a `SetRenderDest` target** in the

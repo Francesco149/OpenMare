@@ -7,6 +7,39 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-10 (pm47b) — `.aim` overlay: mechanics fully RE'd (AIM format, the ctor-curve LUT, the build's middle), displayed transform OPEN — banked with 4 rejected hypotheses + 3 decisive next probes
+
+Attempted the minimap `.aim` detail overlay (pm47's pick #2). The
+*mechanics* landed; the *visible transform* didn't — written up in
+`ingame-minimap.md` §"`.aim` overlay pipeline" so nothing re-derives:
+
+- **AIM format pinned** (magic, dims @0x2e, stride @0x36, RGB888 @59,
+  "lala" header placeholder). Town 0 = full-coverage map painting, no
+  black pixels.
+- **The recolor LUT is the `CTownMap` ctor's contrast-compression curve**
+  (`FUN_0059c200`: darks→86..93, mids identity, brights→164..172),
+  live-verified byte-identical (`runs/mmlut/`). Applied per **byte** over
+  the whole locked work surface (R, G, B *and* A through one curve).
+- **The build middle line-by-line** (stretch → byte-LUT → blit, with an
+  unknown per-surface flag `FUN_004bb220` toggled around the stretch).
+- **Four hypotheses rejected against session pixels** (plain blit,
+  affine, 565-packed-byte curve, α=172 blend) — the displayed mottle is
+  NOT a direct function of the stretched .aim at these alignments. Also:
+  retail masks the overlay out of flat deep-water areas, and the port's
+  composite shows `(24,24,24)` where retail has `(0,72,65)` deep water (a
+  separate port-side colorizer gap worth its own check).
+- **Next probes named** (display-surface byte dump post-build; name
+  `FUN_004bb220` from the resolve table; census the work→display blit
+  kernel).
+
+No port code changed in this half-unit (docs only).
+
+### Next session — likely picks
+
+(unchanged from pm47, with the .aim item now carrying its probe list)
+
+---
+
 ## 2026-06-10 (pm47) — minimap viewport box: scroll-derived corners + the blend is ADDITIVE (not gray)
 
 Took the standing minimap-content pick, box half (markers stay deferred —
