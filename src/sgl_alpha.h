@@ -35,4 +35,12 @@
  * every frame; it only reads+writes the locked pixel windows. */
 int sgl_blit_alpha(void *src_tex, int sx, int sy, int dx, int dy, int w, int h);
 
+/* Saturating per-channel ADD of rgb_add (0x00RRGGBB) over a dest rect of the
+ * active render target — the blend retail's line/box overlays use (the
+ * minimap viewport box brightens the pixels under it by the constant color,
+ * +200 where edges overlap at corners; see findings/ingame-minimap.md
+ * §viewport box).  Same lock mechanics as sgl_blit_alpha.  Returns 1 on
+ * success. */
+int sgl_add_rect(int dx, int dy, int w, int h, unsigned rgb_add);
+
 #endif /* OPENMARE_SGL_ALPHA_H */

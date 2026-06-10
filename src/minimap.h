@@ -39,6 +39,13 @@ int  minimap_build(int container, unsigned town, int grid_w, int grid_h,
  * caller's per-frame draw chain is unaffected. */
 void minimap_draw(int screen_w, int screen_h);
 
+/* Set the WORLD scroll cell the viewport box derives from (retail: the
+ * world object's +0xc640/+0xc644 fields, fed to the box updater
+ * FUN_0059d400).  NOTE this is the pixel-aligned render-origin row + 1 —
+ * the 47↔48 provenance gap (findings/save-load.md).  Defaults to the
+ * canonical town-0 live state (48, 59). */
+void minimap_set_view(int world_row, int world_col);
+
 /* Free the displayed surface. */
 void minimap_shutdown(void);
 

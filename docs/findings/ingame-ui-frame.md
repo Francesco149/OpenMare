@@ -140,7 +140,7 @@ Every right-panel screen draw on a steady in-game frame, top→bottom (source di
 | 42   | 996  | 24×558  | HauptscreenC800 (panel left bar)        | 0x4ad829  | ✅ C |
 | 42   | 1021 | 257×226 | minimap composite                       | 0x59c68f  | ✅   |
 | 42/53/257 | 1020 | karte strips | minimap carved frame (anims 59–62) | 0x4ad829 | ✅ |
-| 85–180 | 1062+ | dots/box | minimap markers + viewport box        | 0x59c818  | ⬜ (hardcoded box) |
+| 85–180 | 1062+ | dots/box | minimap markers + viewport box        | 0x59c818  | ◐ (pm47 — box scroll-derived + ADDITIVE blend, 1:1 over matched base; markers need the live sim list, deferred) |
 | 269  | 1020 | 260×69  | HauptscreenD800 (button-row bg)         | 0x4ad829  | ✅ D |
 | 269  | 1029 | 6×(32×32) | tool-button icon glyphs (menu01.tga)  | 0x4ad829  | ✅ (pm40 — CPU alpha-composite, user-confirmed) |
 | 338  | 1020 | 260×15  | parchment-scroll lip (menuroll/AniRolleA.bmp) | 0x4af5e2  | ✅ (pm42 — opaque blit, ±3 LUT residual quirk #48) |

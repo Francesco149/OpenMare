@@ -90,3 +90,41 @@ int sgl_blit_alpha(void *src_tex, int sx, int sy, int dx, int dy, int w, int h)
     ((sgl_UnlockTexture_fn)sgl_UnlockTexture)(src_tex);
     return 1;
 }
+
+int sgl_add_rect(int dx, int dy, int w, int h, unsigned rgb_add)
+{
+    if (!sgl_LockTexture || !sgl_UnlockTexture) return 0;
+    uint8_t *mbase = (uint8_t *)sgl_module_base();
+    if (!mbase) return 0;
+    void *dst_surf = *(void **)(mbase + SGL_ACTIVE_DEST_RVA);
+    if (!dst_surf) return 0;
+
+    uintptr_t dl[8] = {0};
+    ((sgl_LockTexture_fn)sgl_LockTexture)(dst_surf, dl, 3);
+    uint8_t *dbuf = (uint8_t *)dl[LK_BASE];
+    int dw = (int)dl[LK_W], dh = (int)dl[LK_H], dstride = (int)dl[LK_STRIDE];
+    if (!dbuf || dw <= 0 || dh <= 0 || dstride < dw * 4 || dstride / dw != 4) {
+        ((sgl_UnlockTexture_fn)sgl_UnlockTexture)(dst_surf);
+        return 0;
+    }
+
+    unsigned ar = (rgb_add >> 16) & 0xff, ag = (rgb_add >> 8) & 0xff,
+             ab = rgb_add & 0xff;
+    int cx0 = dx < 0 ? 0 : dx, cy0 = dy < 0 ? 0 : dy;
+    int cx1 = dx + w > dw ? dw : dx + w, cy1 = dy + h > dh ? dh : dy + h;
+
+    for (int y = cy0; y < cy1; y++) {
+        uint32_t *drow = (uint32_t *)(dbuf + (size_t)y * dstride);
+        for (int x = cx0; x < cx1; x++) {
+            uint32_t d = drow[x];
+            unsigned r = ((d >> 16) & 0xff) + ar;
+            unsigned g = ((d >>  8) & 0xff) + ag;
+            unsigned b = ( d        & 0xff) + ab;
+            drow[x] = (d & 0xff000000u) | ((r > 255 ? 255 : r) << 16)
+                                        | ((g > 255 ? 255 : g) <<  8)
+                                        |  (b > 255 ? 255 : b);
+        }
+    }
+    ((sgl_UnlockTexture_fn)sgl_UnlockTexture)(dst_surf);
+    return 1;
+}

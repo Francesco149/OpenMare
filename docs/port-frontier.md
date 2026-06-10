@@ -51,10 +51,10 @@ ported code, see `ROADMAP.md`.
 | 0x582130 | 90 | 1 | NPC AI + hex pathfinding + map tile render + melee |
 | 0x568ab0 | 101 | 1 | NPC AI + hex pathfinding + map tile render + melee |
 | 0x460680 | 103 | 1 | CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool |
-| 0x593b70 | 114 | 1 | NPC AI + hex pathfinding + map tile render + melee |
 | 0x4b3d50 | 115 | 1 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x58dac0 | 126 | 1 | NPC AI + hex pathfinding + map tile render + melee |
 | 0x54e520 | 127 | 1 | settlement data + caravan logistics + diplomacy + building + naval ops |
+| 0x4c78b0 | 129 | 1 | window/input init + vec/matrix math + sim economy + mem/list utils |
 
 ## Full frontier by address band
 
@@ -265,13 +265,13 @@ ported code, see `ROADMAP.md`.
 | 0x582130 | 90 | 1 | 0 | ✓ |
 | 0x568ab0 | 101 | 1 | 0 | ✓ |
 | 0x582f20 | 112 | 1 | 2 |  |
-| 0x593b70 | 114 | 1 | 0 | ✓ |
 | 0x586d10 | 116 | 1 | 1 |  |
 | 0x58dac0 | 126 | 1 | 0 | ✓ |
 | 0x595c10 | 129 | 1 | 0 | ✓ |
 | 0x589130 | 140 | 1 | 3 |  |
 | 0x58b5f0 | 144 | 1 | 0 | ✓ |
 | 0x58b3f0 | 145 | 1 | 0 | ✓ |
+| 0x59d540 | 148 | 1 | 0 | ✓ |
 | 0x59b410 | 151 | 1 | 0 | ✓ |
 | 0x586d90 | 161 | 1 | 0 | ✓ |
 | 0x590d70 | 163 | 1 | 0 | ✓ |

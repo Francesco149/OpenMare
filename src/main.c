@@ -1657,7 +1657,12 @@ static void parse_cmdline(LPSTR lpCmdLine)
     }
 
     /* --scroll-cell R,C — override the scrollmap origin (trace-studio sessions
-     * pin the framing to what a given retail capture shows). */
+     * pin the framing to what a given retail capture shows).  The minimap
+     * viewport box follows the WORLD scroll cell, which sits one row below
+     * the pixel-aligned render origin (live world field +0xc640 reads 48
+     * where the aligned render row is 47 — the 47↔48 provenance gap,
+     * findings/save-load.md); keep the two coupled here so a moved framing
+     * moves the box. */
     p = strstr(lpCmdLine, "--scroll-cell ");
     if (p) {
         char *end = NULL;
@@ -1665,6 +1670,7 @@ static void parse_cmdline(LPSTR lpCmdLine)
         if (end && *end == ',') {
             int c = (int)strtol(end + 1, NULL, 10);
             worldrender_set_scroll(r, c);
+            minimap_set_view(r + 1, c);
             log_line("--scroll-cell %d,%d (scrollmap origin override)", r, c);
         }
     }

@@ -7,15 +7,15 @@
   "engine_proper_functions": 4164,
   "library_tail_functions": 5018,
   "tested": 36,
-  "ported": 44,
-  "unported": 9102,
+  "ported": 47,
+  "unported": 9099,
   "orphan_refs_not_in_function_table": 43,
-  "touched": 80,
-  "pct_touched": 1.8,
+  "touched": 83,
+  "pct_touched": 1.9,
   "pct_tested": 0.8,
-  "engine_proper_touched": 76,
+  "engine_proper_touched": 79,
   "bytes_total": 1767587,
-  "bytes_touched": 37252,
+  "bytes_touched": 37776,
   "pct_bytes_touched": 2.1
  },
  "orphan_refs": [
@@ -27527,16 +27527,20 @@
    "name": "FUN_00593b70",
    "size": 114,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "ported",
+   "src": [
+    "src/minimap.c"
+   ]
   },
   {
    "va": "0x593bf0",
    "name": "FUN_00593bf0",
    "size": 93,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "ported",
+   "src": [
+    "src/minimap.c"
+   ]
   },
   {
    "va": "0x593c50",
@@ -28097,8 +28101,11 @@
    "name": "FUN_0059d400",
    "size": 317,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "ported",
+   "src": [
+    "src/minimap.c",
+    "src/minimap.h"
+   ]
   },
   {
    "va": "0x59d540",

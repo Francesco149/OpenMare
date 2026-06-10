@@ -7,6 +7,53 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-10 (pm47) — minimap viewport box: scroll-derived corners + the blend is ADDITIVE (not gray)
+
+Took the standing minimap-content pick, box half (markers stay deferred —
+they walk the live sim object list `DAT_006e2d50`, which the forced-state
+port doesn't populate).
+
+- **Geometry from state:** the box corners now compute from the world
+  scroll cell per retail's updater `FUN_0059d400` — corner-1 from
+  `world+0xc640/+0xc644` (48, 59 live; one row below the pixel-aligned
+  render origin 47, the save-load.md provenance gap, now encoded at the
+  `--scroll-cell` handler as `minimap_set_view(r+1, c)`), corner-2 from
+  the camera visible-extent helpers `FUN_00593bf0/3b70` (30 cols / 91
+  rows at 1280×1024, resolution-derived constants until a live camera
+  exists). Formula output = the mmdraw-probe corners **(1139,90)–
+  (1199,180)** exactly; the findings' older "(1200,181)" line was wrong
+  and is superseded in `ingame-minimap.md`.
+- **The blend discovery:** retail's box is NOT opaque gray — session
+  pixels show the line helper `FUN_004bd680` **adds the 0x646464 constant
+  to the pixels under it** (saturating +100/channel; terrain (85,126,43)
+  reads (185,227,143), deep water (0,72,65) reads (100,172,165)), and the
+  four endpoint-sharing line calls cover each corner twice → **+200 at
+  corners** (clamped, e.g. (255,255,243)). The port drew opaque gray-100;
+  now `sgl_add_rect()` (new, sgl_alpha.c — same lock mechanics as
+  `sgl_blit_alpha`) reproduces the add, corner overlap included.
+- **Numeric verdict (studio recapture):** box corners land exactly; edge
+  pixels over matched base content compare within quantization (port
+  (184,228,144) vs retail (185,227,143) at the spot checks); the residual
+  along edges tracks the *underlying* content gap (the deferred `.aim`
+  overlay + markers + per-pixel colorizer class, mean edge diff ≈ the
+  adjacent-content diff) — the box adds no new error. Feed: "pm47 ·
+  minimap viewport box" — **pending user eyeball** (deferred).
+
+### Next session — likely picks
+
+1. **User eyeball queue:** pm44 (V1.1 bit-exact), pm45 (coin glint
+   filmstrip), pm46 (odometer pairs), pm47 (viewport box) → then
+   verified-parity rows.
+2. **Minimap `.aim` detail overlay** (the harbour-water mottling — the
+   biggest remaining minimap content gap) or **markers** (needs a sim
+   object list; could fake the 3 known town dots from the .tow, but that's
+   state-forcing — discuss scope).
+3. **S2 studio depth / S3 segtrace replay** (the big engine milestone).
+4. **Sidemenu roll anim** (PlayAnim callers `0x440e50/0ed0` RE'd pm45) or
+   the detail-square interior.
+
+---
+
 ## 2026-06-10 (pm46) — the money odometer LIVE (quirk #49 RESOLVED: largest-10^k+7 steps); top bar fully closed (0 px > 30, all labels); the dense-window stride artifact found
 
 Took pm45's pick #1 (date/money live formatting). Two real discoveries on

@@ -53,26 +53,43 @@
 #include "minimap.h"
 #include "town.h"
 #include "sgl.h"
+#include "sgl_alpha.h"
 
 /* In-game frame geometry (shared with worldrender.c). */
 #define PANEL_W     284
 #define TOPBAR_H    42
 #define MM_INSET_X  25      /* composite x within the panel: panel+25 (=1021 @1280) */
 
-/* Viewport box, as deltas off the composite origin (mm_x, mm_y).  The confirmed
- * live retail box for town 0 @ 1280 is (1139,90)–(1200,181) with the composite
- * at (1021,42) (findings/ingame-minimap.md), i.e. these deltas.  The box is the
- * camera's visible region projected into minimap space:
- *     bx = mm_x + 1 + comp_w*2*col / (grid_w*2+1)   ≈ mm_x + 2·col
- *     by = mm_y + 1 + comp_h*row   / (grid_h-1)      ≈ mm_y + row
- * over col∈[scroll_col, scroll_col+vp_w/tile_w], row∈[scroll_row, +vp_h/half_h].
- * The drop-in pins the town-0 @1280 scroll (worldrender SCROLL_ROW=48/COL=59),
- * so the box is hardcoded to the matching live coords; generalize via the
- * formula above once framing derives from the live camera. */
-#define BOX_DX0  118
-#define BOX_DY0  48
-#define BOX_DX1  178
-#define BOX_DY1  138
+/* Viewport box — retail computes the corners from the WORLD's scroll fields
+ * each time the scroll changes (FUN_0059d400, the box updater):
+ *     x1 = dst_x + (scroll_col · comp_w·2) / (grid_w·2 + 1)
+ *     y1 = dst_y + (scroll_row · comp_h)   / (grid_h − 1)
+ *     x2 = x1 + (vis_cols · comp_w·2) / (grid_w·2 + 1)
+ *     y2 = y1 + ((vis_rows − 1) · comp_h) / (grid_h − 1)
+ * where scroll_row/col = world+0xc640/+0xc644 (the LIVE world scroll: 48,59
+ * for the canonical town-0 state) and vis_cols/vis_rows are the camera's
+ * visible-extent helpers FUN_00593bf0/3b70 (ceil(viewport/tile) forms).  At
+ * 1280x1024 they evaluate to 30 and 91; with grid 128×226 and the composite
+ * 257×226 @ (1021,42) the corners land (1139,90)–(1199,180) — matching the
+ * mmdraw probe.  (An older findings line said (1200,181); the formula and
+ * the probe agree on (1199,180).)
+ *
+ * vis values are resolution-derived constants until the port has a live
+ * camera object; the scroll comes in via minimap_set_view (world cell —
+ * note the world scroll row = render-origin row + 1, the 47↔48 provenance
+ * gap in save-load.md). */
+#define MM_GRID_W   128
+#define MM_GRID_H   226
+#define MM_VIS_COLS 30   /* FUN_00593bf0 @ 1280x1024 */
+#define MM_VIS_ROWS 91   /* FUN_00593b70 @ 1280x1024 */
+
+static int g_view_row = 48, g_view_col = 59;   /* world scroll (canonical town-0) */
+
+void minimap_set_view(int world_row, int world_col)
+{
+    g_view_row = world_row;
+    g_view_col = world_col;
+}
 
 /* Deep-water / "void" base — the switch's low-param group color (-0xffb7bf),
  * used to pre-clear the surface so map-border gaps don't read black. */
@@ -275,8 +292,7 @@ void minimap_draw(int screen_w, int screen_h)
 {
     (void)screen_h;
     if (!g_built || !g_disp) return;
-    if (!sgl_SetRenderSource || !sgl_DrawBitmapRect || !sgl_FillSolidRect ||
-        !sgl_SetConstantColor)
+    if (!sgl_SetRenderSource || !sgl_DrawBitmapRect || !sgl_SetConstantColor)
         return;
 
     int panel = screen_w - PANEL_W;
@@ -288,15 +304,23 @@ void minimap_draw(int screen_w, int screen_h)
     ((sgl_SetRenderSource_fn)sgl_SetRenderSource)((int)(intptr_t)g_disp);
     ((sgl_DrawBitmapRect_fn)sgl_DrawBitmapRect)(0, 0, mm_x, mm_y, g_comp_w, g_comp_h);
 
-    /* Gray viewport box (4 one-pixel edges via FillSolidRect — the line helper
-     * FUN_004bd680 reduces to FillSolidRect for axis-aligned edges). */
-    int bx0 = mm_x + BOX_DX0, by0 = mm_y + BOX_DY0;
-    int bx1 = mm_x + BOX_DX1, by1 = mm_y + BOX_DY1;
-    ((sgl_SetConstantColor_fn)sgl_SetConstantColor)(0xff646464u);
-    ((sgl_FillSolidRect_fn)sgl_FillSolidRect)(bx0, by0, bx1 - bx0 + 1, 1);  /* top    */
-    ((sgl_FillSolidRect_fn)sgl_FillSolidRect)(bx1, by0, 1, by1 - by0 + 1);  /* right  */
-    ((sgl_FillSolidRect_fn)sgl_FillSolidRect)(bx0, by1, bx1 - bx0 + 1, 1);  /* bottom */
-    ((sgl_FillSolidRect_fn)sgl_FillSolidRect)(bx0, by0, 1, by1 - by0 + 1);  /* left   */
+    /* Viewport box — corners per retail's updater (FUN_0059d400; see the
+     * formula block above), edges drawn with the ADDITIVE blend the line
+     * helper FUN_004bd680 actually uses: the constant color 0xff646464
+     * BRIGHTENS the pixels under it by +100/channel (saturating), it does
+     * not paint opaque gray — session pixels: terrain (85,126,43) under an
+     * edge reads (185,227,143), deep water (0,72,65) reads (100,172,165),
+     * and the four corners, covered by two edges each, double-add to
+     * +200 (e.g. (255,255,243), clamped).  4 one-pixel edge rects, corner
+     * overlap included, mirroring the 4 endpoint-sharing line calls. */
+    int bx0 = mm_x + (g_view_col * g_comp_w * 2) / (MM_GRID_W * 2 + 1);
+    int by0 = mm_y + (g_view_row * g_comp_h)     / (MM_GRID_H - 1);
+    int bx1 = bx0  + (MM_VIS_COLS * g_comp_w * 2) / (MM_GRID_W * 2 + 1);
+    int by1 = by0  + ((MM_VIS_ROWS - 1) * g_comp_h) / (MM_GRID_H - 1);
+    sgl_add_rect(bx0, by0, bx1 - bx0 + 1, 1, 0x646464u);  /* top    */
+    sgl_add_rect(bx1, by0, 1, by1 - by0 + 1, 0x646464u);  /* right  */
+    sgl_add_rect(bx0, by1, bx1 - bx0 + 1, 1, 0x646464u);  /* bottom */
+    sgl_add_rect(bx0, by0, 1, by1 - by0 + 1, 0x646464u);  /* left   */
 
     /* Markers deferred: the per-node 3×3 dots walk the live sim object list at
      * DAT_006e2d50, which the static --render-town world does not populate. */

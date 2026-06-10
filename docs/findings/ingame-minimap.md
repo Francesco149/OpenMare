@@ -441,7 +441,25 @@ the source texels.
 2. **Viewport box** — `SetConstantColor(0xff646464)` (gray RGB 100,100,100),
    then 4× `FUN_004bd680` (a draw-line helper) between corners
    `(this[0xac],this[0xb0])` and `(this[0xb4],this[0xb8])`.
-   Live: **61×91 box at (1139,90)** → corners (1139,90)–(1200,181). *(0x4bd6xx)*
+   Live: corners **(1139,90)–(1199,180)** — per the box-updater formula AND
+   the mmdraw probe; an earlier read of this section said (1200,181),
+   superseded. *(0x4bd6xx)*
+   - **The corners are scroll-derived** (`FUN_0059d400`, runs on scroll
+     change): `x1 = dst_x + (scroll_col·w·2)/(grid_w·2+1)`, `y1 = dst_y +
+     (scroll_row·h)/(grid_h−1)`, `x2 = x1 + (vis_cols·w·2)/(grid_w·2+1)`,
+     `y2 = y1 + ((vis_rows−1)·h)/(grid_h−1)`, with scroll = the world's
+     `+0xc640/+0xc644` (48, 59 live — one row below the pixel-aligned
+     render origin 47, the save-load.md provenance gap) and
+     vis_cols/vis_rows = camera helpers `FUN_00593bf0/3b70` (ceil
+     viewport/tile forms; 30 and 91 at 1280×1024).
+   - **The blend is ADDITIVE, not opaque (pm47, from session pixels):** the
+     line helper *brightens* the pixels under it by the constant color
+     (saturating +100/channel): terrain (85,126,43) under an edge reads
+     (185,227,143); deep water (0,72,65) reads (100,172,165); the four
+     corners are covered by two endpoint-sharing lines each → **+200**
+     (e.g. (255,255,243), clamped). Port: `sgl_add_rect` (sgl_alpha.c) +
+     the formula in `minimap.c` (`minimap_set_view` feeds the world
+     scroll; verified within quantization over matched base content).
 3. **Markers** — walk the object list at `DAT_006e2d50` (`node = *(node+0x30)`).
    For each node, project its world position to the minimap and draw a **3×3
    dot** (`FillSolidRect`, per-node color `*(node+0x34)`):  *(0x59c818)*
