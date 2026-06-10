@@ -603,13 +603,40 @@ in several .aim-covered areas (the overlay is *masked* somewhere — by
 water** — a separate port-side colorizer/pre-clear question worth its own
 check.
 
-### The decisive next experiments (in payoff order)
+### Probe 1 DONE (same session): the built-surface dump — the mottle is BORN IN THE BUILD, but isn't `f(stretched .aim)`
 
-1. **Dump the BUILT display surface bytes** right after `FUN_0059ceb0`
-   returns (pm34's machinery already locates `widget+0x94`; add a
-   Lock+readByteArray ship like the `mmlut` dump). Diffing *that* against
-   the LUT'd stretch separates "the build writes something else" from
-   "draw-time does something else" in one run.
+The dump landed (`--minimap-watch` → `minimap_disp.bin/.json`, a one-shot
+Lock(mode 1) + readByteArray at `FUN_0059ceb0` onLeave; 257×226, pitch
+1028, BGRA): **the built surface IS the on-screen minimap** minus
+frame/box/markers — green terrain, roads, town, AND the blue water
+mottle (feed: "pm47b · minimap BUILT surface dump"). So the displayed
+transform is entirely a *build*-time question; draw-time is a plain
+composite.
+
+But the water still is **NOT a per-channel function of the stretched
+.aim**: over 13 258 water pixels (blue-dominant mask), per-channel
+correlation with the stretch caps at **0.84 (G) / 0.78 (R) / 0.42 (B)**
+across every sampling variant tried (floor/round/center ×
+nearest/bilinear/box). Read: the **mottle *pattern* rides the G/R
+channels, but the blue level comes from something else** (a depth-base
+per water cell?) — i.e. the water composite mixes the .aim pattern with
+a base the model doesn't include yet.
+
+### The decisive next experiments (updated)
+
+0. **Check the colorizer's water case** (`FUN_0059ca00` / the port's
+   `minimap.c` switch): does retail's water-cell paint *sample the .aim*
+   (or a depth value) per cell? If colorize(0) paints depth-blue water
+   AFTER the .aim blit… wait — colorize(0) runs *before* the .aim middle;
+   but **colorize(1)** runs after. Establish which pass paints water and
+   what it reads. (The port's own water currently shows `(24,24,24)`
+   somewhere — check what the port paints for water cells while there.)
+1. **Difference the built surface against the LUT'd stretch** —
+   `built − LUT(stretch(.aim))` per water pixel: if the residual is
+   piecewise-flat (per depth band), the model is `base(depth) +
+   k·pattern(aim)` and both pieces fall out immediately.
+   (`runs/mmdisp/minimap_disp.bin` is the ground truth; the .aim is at
+   `/tmp/aim/` — re-extract with `cpr.py --pattern "*towns/0.aim"`.)
 2. **Name `FUN_004bb220`** (the per-surface flag toggled to 0 around the
    stretch): find its slot in the SGL resolve table (`0x6bbc28` records) —
    it likely selects color-key/filter behavior for the stretch AND the

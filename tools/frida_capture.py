@@ -940,6 +940,22 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             # --animbtn-trace: CAnimButton PlayAnim/SetStaticFrame calls.
             f_animbtn.write(json.dumps(p) + "\n")
             return
+        if kind == "mmdisp":
+            # Built minimap display surface bytes (post-build, pre-box/
+            # markers), dumped one-shot at FUN_0059ceb0 onLeave. Raw blob +
+            # dims → minimap_disp.bin / .json (pm47b .aim-transform probe).
+            f_minimap.write(json.dumps(p) + "\n")
+            if data is not None:
+                (run_dir / "minimap_disp.bin").write_bytes(data)
+                (run_dir / "minimap_disp.json").write_text(json.dumps(
+                    {k: p.get(k) for k in ("w", "h", "pitch", "frame")}))
+                line = (f"[minimap] DISPLAY surface dumped ({len(data)} B, "
+                        f"{p.get('w')}x{p.get('h')} pitch={p.get('pitch')})")
+            else:
+                line = "[minimap] DISPLAY dump had no payload"
+            f_log.write(line + "\n")
+            print(line, flush=True)
+            return
         if kind == "rdest":
             # SetRenderDest while the minimap trace is active — reveals any
             # offscreen-build excursion (dest flips to a positive RT index).

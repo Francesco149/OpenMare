@@ -28,15 +28,24 @@ Attempted the minimap `.aim` detail overlay (pm47's pick #2). The
   retail masks the overlay out of flat deep-water areas, and the port's
   composite shows `(24,24,24)` where retail has `(0,72,65)` deep water (a
   separate port-side colorizer gap worth its own check).
-- **Next probes named** (display-surface byte dump post-build; name
-  `FUN_004bb220` from the resolve table; census the work→display blit
-  kernel).
+- **Probe 1 built + run in-session:** the built display surface
+  (`widget+0x94`) now dumps one-shot at `FUN_0059ceb0` onLeave
+  (`--minimap-watch` → `minimap_disp.bin/.json`; agent Lock(1) +
+  readByteArray, 232 KB). **Result: the mottle is BORN IN THE BUILD**
+  (the dump = the on-screen minimap minus frame/box/markers; feed
+  montage "pm47b") — but the water is *not* per-channel `f(stretched
+  .aim)` at any alignment/filter (corr 0.84 G / 0.42 B over 13k water
+  px): the blue level mixes in a base the model lacks (per-cell depth?).
+  Remaining probes re-ordered in `ingame-minimap.md` (check the
+  colorizer's water case first; then residual-difference the dump
+  against the LUT'd stretch).
 
-No port code changed in this half-unit (docs only).
+Tooling changed: the `mmdisp` dump (agent + driver). No port src change.
 
 ### Next session — likely picks
 
-(unchanged from pm47, with the .aim item now carrying its probe list)
+(unchanged from pm47, with the .aim item now carrying its updated probe
+list and the `minimap_disp.bin` ground truth on disk)
 
 ---
 

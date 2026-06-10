@@ -3682,6 +3682,7 @@ let g_minimap_cur_dest      = -99;   // last SetRenderDest arg (-1/-3/-4=screen,
 let g_minimap_event_count   = 0;
 let g_minimap_from_frame    = 0x7fffffff;  // trace-window override (--minimap-trace-from-frame)
 let g_minimap_lut_done      = false; // one-shot: dumped the build's this+0xc4 LUT yet?
+let g_minimap_disp_done     = false; // one-shot: dumped the built display surface yet?
 let g_mm_lockdone           = false; // one-shot: logged the build's working-surface lock yet?
 let g_mm_drawdone           = false; // one-shot: logged the draw-time fields yet?
 // ── Minimap +0x94 reassignment watch (--minimap-watch) ────────────────
@@ -4200,6 +4201,33 @@ function installMinimapWatch() {
             // catch. (Lazy install at the first dest-bind missed an early
             // render.) g_mm_disp_surf is set just above so arg-match works.
             installMinimap3dCensus();
+            // pm47b probe: dump the BUILT display surface bytes (the
+            // post-build state: colorize 0 + .aim middle + colorize 1, no
+            // box/markers yet) so the .aim displayed-transform question is
+            // answerable offline (build output vs draw-time effect).
+            if (!g_minimap_disp_done) {
+                try {
+                    const surf = this.mmw.add(0x94).readPointer();
+                    if (surf && !surf.isNull()) {
+                        const out = Memory.alloc(64);
+                        Lock(surf, out, 1);
+                        const base = out.readPointer();
+                        const lw = out.add(8).readS32(), lh = out.add(12).readS32(),
+                              lp = out.add(16).readS32();
+                        let blob = null;
+                        if (!base.isNull() && lp > 0 && lh > 0)
+                            blob = base.readByteArray(lh * lp);
+                        Unlock(surf);
+                        if (blob) {
+                            g_minimap_disp_done = true;
+                            send({kind: 'mmdisp', frame: g_manual_frame_counter,
+                                  w: lw, h: lh, pitch: lp, t_ms: nowMs()}, blob);
+                            log('minimap DISPLAY surface dumped ' + lw + 'x' + lh +
+                                ' pitch=' + lp + ' (' + (lh * lp) + ' B)');
+                        }
+                    }
+                } catch (e) { log('minimap DISPLAY dump err: ' + e); }
+            }
             if (g_mm_watch_armed) return;
             armOnSurfacePixels(w, 'build');
         },
