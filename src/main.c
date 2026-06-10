@@ -48,6 +48,7 @@
 #include "menu_scene.h"
 #include "call_trace.h"
 #include "anchor_trace.h"
+#include "input_segtrace.h"
 #include "worldload.h"
 #include "worldrender.h"
 #include "minimap.h"
@@ -115,6 +116,14 @@ static FILE     *g_anchor_fp;                     /* open --anchor-trace file, o
 static int       g_anchor_active;                 /* --anchor-trace OR --capture-at-anchor given */
 static struct anchor_trace_state g_anchor_state;  /* edge-detector state */
 static int       g_menu_rendered;                 /* set after the first menu BG draw (MAIN_MENU gate) */
+/* --input-trace <file> — replay an anchor-gated segtrace (src/input_segtrace),
+ * the port-side mirror of the retail agent's input replay. Each segment is
+ * gated on the port's own anchor firing (g_anchor_active is forced on), and the
+ * due rows drive g_mouse_x/y + menu_on_click. Loaded once at init. */
+static char                  g_input_trace_path[260];
+static struct input_segtrace g_segtrace;
+static struct input_replay   g_replay;
+static int                   g_input_trace_active;
 /* --capture-at-anchor NAME[+k]: when anchor NAME fires, grab a BMP at frame
  * (anchor_frame + k) and copy it to grabs/anchor_<label>.bmp. Mirrors the
  * retail-side --capture-at-anchor so one scenario spec drives both targets. */
@@ -449,6 +458,18 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
                      g_anchor_trace_path);
     }
 
+    /* Load the --input-trace segtrace + arm the replay (gated on anchors). */
+    if (g_input_trace_path[0]) {
+        if (input_segtrace_load(&g_segtrace, g_input_trace_path) == 0) {
+            input_replay_init(&g_replay, &g_segtrace);
+            g_input_trace_active = 1;
+            log_line("input trace → %s (%d segments)",
+                     g_input_trace_path, g_segtrace.n_segs);
+        } else {
+            log_line("input trace: failed to load %s", g_input_trace_path);
+        }
+    }
+
     g_base_time_ms = timeGetTime();
 
     /* g_max_frames=0 means "run forever"; non-zero is the harness/smoke
@@ -712,6 +733,7 @@ static void sgl_shutdown(void)
         g_world_loaded = 0;
     }
     menu_shutdown();          /* free the CPU colormap (atlas is renderer-owned) */
+    if (g_input_trace_active) input_segtrace_free(&g_segtrace);
     cpr_unload();
     if (g_sgl_ready && sgl_FreeFont) {
         for (int i = 0; i < OPENMARE_FONT_COUNT; i++) {
@@ -965,16 +987,47 @@ static int grab_screen_labeled(const char *label)
     return grab_screen_to(name);
 }
 
+/* Inject one replayed segtrace row into the port's input path — the port-side
+ * mirror of the retail agent's input_via_globals replay (findings/input-trace.md).
+ * Mouse coords come from lParam (CLIENT space), which == the port's 800x600 menu
+ * logical space because the menu traces were recorded windowed at 800x600;
+ * pt_x/pt_y (screen coords) vary with the window offset and are not used. The
+ * actions mirror wndproc: a move updates the tracked cursor (the per-frame
+ * hit-test latches the gold from it), a left-down dispatches the click. */
+static void input_replay_dispatch(const struct seg_row *row, void *user)
+{
+    int cx = (int)(short)(row->lparam & 0xffff);
+    int cy = (int)(short)((row->lparam >> 16) & 0xffff);
+    switch (row->msg) {
+    case WM_MOUSEMOVE:
+        g_mouse_x = cx; g_mouse_y = cy;
+        break;
+    case WM_LBUTTONDOWN:
+        g_mouse_x = cx; g_mouse_y = cy;
+        menu_on_click(cx, cy);    /* no-op outside the menu (hit-test → -1) */
+        break;
+    default:
+        break;                    /* button-up / keyboard: menu acts on the down edge */
+    }
+}
+
 /* Anchor sink (tee): echo every emitted anchor to stderr + the optional
- * --anchor-trace JSONL file, then resolve any --capture-at-anchor request
- * matching this anchor into a concrete scheduled grab at (frame + offset).
- * Mirrors the retail agent's anchor → screenshot scheduling. */
+ * --anchor-trace JSONL file, advance any --input-trace replay parked on this
+ * anchor, then resolve any --capture-at-anchor request matching this anchor
+ * into a concrete scheduled grab at (frame + offset). Mirrors the retail
+ * agent's anchor → (replay + screenshot) scheduling. */
 static void anchor_emit_tee(const char *name, uint32_t frame, void *user)
 {
     fprintf(stderr, "[openmare] anchor: {\"anchor\":\"%s\",\"frame\":%u}\n",
             name, frame);
     fflush(stderr);
     if (g_anchor_fp) anchor_trace_sink_jsonl(name, frame, g_anchor_fp);
+
+    /* Open the next segtrace segment if it waits on this anchor (the replay's
+     * turbo-immune gate — see input_segtrace.h). */
+    if (g_input_trace_active)
+        input_replay_on_anchor(&g_replay, name, frame,
+                               input_replay_dispatch, NULL);
 
     for (int i = 0; i < g_anchor_caps_n; i++) {
         if (strcmp(g_anchor_caps[i].name, name) != 0) continue;
@@ -1011,6 +1064,12 @@ static void anchor_frame_tick(void)
         .menu_ready       = g_menu_rendered,
     };
     anchor_trace_tick(&g_anchor_state, g_frame_counter, aw, anchor_emit_tee, NULL);
+
+    /* Dispatch this frame's due segtrace rows (after the anchor edge above may
+     * have opened a new segment). Mirrors the retail agent firing on the
+     * frame-limiter; the input lands a frame before it's rendered, like retail. */
+    if (g_input_trace_active)
+        input_replay_tick(&g_replay, g_frame_counter, input_replay_dispatch, NULL);
 
     for (int i = 0; i < g_sched_grabs_n; i++) {
         if (g_sched_grabs[i].frame == g_frame_counter && g_sched_grabs[i].label[0]) {
@@ -1763,6 +1822,21 @@ static void parse_cmdline(LPSTR lpCmdLine)
             n++;
         memcpy(g_anchor_trace_path, s, n);
         g_anchor_trace_path[n] = '\0';
+        g_anchor_active = 1;
+    }
+
+    /* --input-trace <file> — replay an anchor-gated segtrace on the port (the
+     * inverse of tools/distill_segtrace.py). Implies anchor emission: the
+     * replay gates each segment on its {wait} anchor firing on the port. Path
+     * read up to the next whitespace. */
+    p = strstr(lpCmdLine, "--input-trace ");
+    if (p) {
+        const char *s = p + 14;
+        size_t n = 0;
+        while (s[n] && s[n] != ' ' && s[n] != '\t' && n < sizeof(g_input_trace_path) - 1)
+            n++;
+        memcpy(g_input_trace_path, s, n);
+        g_input_trace_path[n] = '\0';
         g_anchor_active = 1;
     }
 
