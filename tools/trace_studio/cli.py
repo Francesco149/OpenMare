@@ -3,6 +3,7 @@
   capture    drive port(+retail) → aligned scrub videos + a v2 segmented session
   recapture  re-drive an existing session from its own spec.json
   drill      recapture one sub-window of an OVERVIEW dense
+  triage     rank a session's labels by divergence (find the worst frames fast)
   serve      local http viewer (scrub videos in lockstep, mark loop)
   apply      turn viewer marks (edits.jsonl) into the session worklist
 
@@ -71,6 +72,53 @@ def cmd_drill(args) -> int:
         caprange=f"{start},{span}", capstride=1, remote=args.remote))
 
 
+def cmd_triage(args) -> int:
+    """TRIAGE: rank a session's labels by divergence (analysis/triage) so the
+    worst frames surface without scrubbing the whole ribbon. Default metric is
+    gt8 (pixels >8/ch — the structural-divergence count that sees through the
+    565 noise floor); reports the static floor + each label's excess above it,
+    and prints `drill --at` commands for the frame-specific outliers."""
+    import json
+
+    from .analysis.triage import outliers, rank_labels
+    sess_dir = SESS_ROOT / args.session
+    mf = sess_dir / "session.json"
+    if not mf.exists():
+        raise SystemExit(f"trace_studio: no session {args.session} under {SESS_ROOT}")
+    m = json.loads(mf.read_text())
+    per = m.get("diff", {}).get("per_frame", [])
+    if not per:
+        raise SystemExit(f"trace_studio: session {args.session} has no diff curve "
+                         f"— capture with target=both first")
+    rows, floor = rank_labels(per, args.metric)
+    if args.json:
+        print(json.dumps({"metric": args.metric, "floor": floor, "rows": rows}))
+        return 0
+
+    peak = max((r["excess"] for r in rows), default=0) or 1
+    shown = rows[: args.top] if args.top else rows
+    print(f"trace_studio: TRIAGE {args.session} — {len(rows)} labels by "
+          f"{args.metric} (pixels >8/ch == structural divergence)")
+    print(f"  static floor: {args.metric}={floor}  (the constant divergence — "
+          f"unported widgets + the global 565 noise)\n")
+    print(f"  {'rank':>4} {'ord':>4} {'label':>6} {'gt8':>9} {'meanabs':>8} "
+          f"{'+floor':>9}  above-floor")
+    for i, r in enumerate(shown, 1):
+        bar = "█" * int(round(20 * r["excess"] / peak))
+        print(f"  {i:>4} {r['ordinal']:>4} {r['label']:>6} {r['gt8']:>9} "
+              f"{r['meanabs']:>8.2f} {r['excess']:>+9}  {bar}")
+    outs = outliers(rows, floor)
+    if outs:
+        print(f"\n  {len(outs)} label(s) rise >5% above the floor — drill them:")
+        for r in outs[: args.top or 8]:
+            print(f"    trace_studio.py drill {args.session} --at {r['ordinal']}"
+                  f"   # label {r['label']}, {args.metric} +{r['excess']}")
+    else:
+        print("\n  no frame-specific outliers — divergence is uniform across the "
+              "window\n  (a static port render); the floor itself is the gap to close.")
+    return 0
+
+
 def cmd_serve(args) -> int:
     from .server.app import serve
     sess_dir = SESS_ROOT / args.session if args.session else None
@@ -133,6 +181,16 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("--target", choices=("both", "openmare"))
     d.add_argument("--remote", default=DEFAULT_REMOTE)
     d.set_defaults(func=cmd_drill)
+
+    t = sub.add_parser("triage", help="rank a session's labels by divergence")
+    t.add_argument("session")
+    t.add_argument("--metric", choices=("gt8", "meanabs", "differ"), default="gt8",
+                   help="divergence metric to rank by (default gt8: pixels >8/ch)")
+    t.add_argument("--top", type=int, default=None, metavar="N",
+                   help="show only the top N labels (default: all)")
+    t.add_argument("--json", action="store_true",
+                   help="emit machine-readable JSON instead of the table")
+    t.set_defaults(func=cmd_triage)
 
     s = sub.add_parser("serve", help="open the scrubbing viewer")
     s.add_argument("--session", help="session to open by default")

@@ -42,6 +42,28 @@ if echo "$staged" | grep -qE '^(src/|tests/).*\.(c|h)$'; then
     echo "pre-commit: $(grep -oE '[0-9]+ (passed|tests? passed|OK)' /tmp/om_tests.log | tail -1 || echo 'host suite green')"
 fi
 
+# --- 2b. Run the trace_studio Python tests if the studio changed ---------
+# These are pure-logic tests (model/analysis — no frida/network), fast enough
+# to gate every studio edit. `make -C tests run` only covers the C binaries,
+# so without this the studio's tests never actually run (the S1 plan claimed
+# they were wired in — this is that wiring).
+if echo "$staged" | grep -qE '^tools/(trace_studio/|test_trace_studio_)'; then
+    echo "pre-commit: trace_studio changed → running studio tests..."
+    : >/tmp/om_ts.log
+    ts_fail=0
+    for t in tools/test_trace_studio_*.py; do
+        echo "== $t ==" >>/tmp/om_ts.log
+        run python3 "$t" >>/tmp/om_ts.log 2>&1 || ts_fail=1
+    done
+    if [ "$ts_fail" -ne 0 ]; then
+        echo "pre-commit: trace_studio tests FAILED — commit aborted:" >&2
+        tail -40 /tmp/om_ts.log >&2
+        echo "(bypass with: git commit --no-verify)" >&2
+        exit 1
+    fi
+    echo "pre-commit: trace_studio tests green ($(ls tools/test_trace_studio_*.py | wc -l) files)"
+fi
+
 # --- 3. Remind to eyeball the frame against retail after render edits ----
 if echo "$staged" | grep -qE '^src/(main|sgl|dev_hooks)\.(c|h)$|^src/sgl_impl/'; then
     echo "pre-commit: render/SGL files changed — remember to capture a frame" >&2

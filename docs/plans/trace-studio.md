@@ -1,8 +1,10 @@
 # Trace Studio (OpenMare) — the port↔retail side-by-side workhorse
 
-**Status (2026-06-10): Phase S1 in progress.** Canonical plan; sibling of
+**Status (2026-06-10): S1 landed; S2 in progress.** Canonical plan; sibling of
 openrecet's `docs/plans/trace-studio-v2.md` (the proven design we adapt).
-Multi-session build; `/clear` at phase boundaries.
+Multi-session build; `/clear` at phase boundaries. S1 core (package + SPA +
+the `ingame-panel`/`menu-idle` live sessions + the recapture loop) is in use;
+S2 started with `triage` + the studio tests now actually enforced (pm49b).
 
 ## Why
 
@@ -105,10 +107,20 @@ migrates into trace ops and `forced_state` dies.
   loop works end-to-end.
 
 ### S2 — divergence workflow depth
-- `triage` (ranked divergent labels from the diff curve), crop-zoom drill
-  (box-select → ≥3:1 NEAREST zoom pair render, honoring the zoom-3to1 rule),
-  per-session worklist.md from marks, feed-push button (llm-feed bridge for
-  the user's phone), SUBSCREEN coverage as port menu screens land.
+- ✅ **`triage` (pm49b)** — `analysis/triage.rank_labels` + the `triage` CLI:
+  ranks a session's labels by **gt8** (pixels >8/ch — sees through the 565
+  noise floor), reports the static floor + each label's excess above it, and
+  prints `drill --at` commands for the frame-specific outliers. On
+  `ingame-panel` it correctly flags only label 0 (the port pre-present black
+  frame, +487 K gt8) and treats the ~805 K clustered rest as the floor.
+  Tested (`tools/test_trace_studio_triage.py`), and the studio's Python tests
+  are now **actually run** by the pre-commit hook (a `tools/trace_studio/**`
+  or `test_trace_studio_*` change gates on them — the S1 wiring that was
+  claimed but missing).
+- TODO: crop-zoom drill (box-select → ≥3:1 NEAREST zoom pair render, honoring
+  the zoom-3to1 rule), per-session worklist.md from marks, feed-push button
+  (llm-feed bridge for the user's phone), SUBSCREEN coverage as port menu
+  screens land.
 - Anchor-parity verdict hardened: ordered anchor-sequence compare within the
   window; load/screen transitions as seams once a NOWLOADING anchor exists.
 

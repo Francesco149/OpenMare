@@ -7,6 +7,47 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-10 (pm49b) — trace-studio S2 begins: `triage` (rank divergent labels) + the studio tests are now actually enforced
+
+User confirmed pm49 and chose the **S2/S3 trace-studio milestone** as the next
+direction (minimap markers stay deferred — they need live sim state). S1 (the
+studio core + `ingame-panel`/`menu-idle` live sessions + the recapture loop) is
+in use, so this opens **S2 (divergence-workflow depth)** with its first piece.
+
+- **`triage`** (`tools/trace_studio/analysis/triage.py` + the `triage` CLI
+  command) ranks a session's labels by divergence so the worst frames surface
+  without scrubbing the whole ribbon. Default metric **gt8** (pixels >8/ch —
+  the structural-divergence count that sees through the global 565 1-LSB noise
+  floor; `differ` ranks everything the same). Reports the **static floor**
+  (min metric across the window) + each label's **excess** above it, so a
+  *temporal* divergence (a wrong animation frame) pops out from the *constant*
+  divergence (unported widgets + 565) every static frame carries; prints
+  `drill --at` commands for the >5%-above-floor outliers. On `ingame-panel` it
+  correctly flags **only label 0** (the port's pre-present black frame, +487 K
+  gt8) and treats the clustered ~805 K rest as the floor.
+- **The studio's Python tests now actually run.** `make -C tests run` only
+  covers the C binaries and pre-commit only triggered it on C changes, so the
+  `test_trace_studio_*.py` suite (which S1 *claimed* was wired in) never gated
+  a commit. Added a pre-commit step: a `tools/trace_studio/**` or
+  `test_trace_studio_*` change now runs all studio tests (pure model/analysis
+  logic — no frida) and aborts on red. New `test_trace_studio_triage.py`.
+
+No engine/port change. Findings: `plans/trace-studio.md` (S1 landed, S2 in
+progress, triage ✅).
+
+### Next session — likely picks
+
+1. **Continue S2:** crop-zoom drill (box-select → ≥3:1 NEAREST zoom pair),
+   per-session `worklist.md` from marks (the `apply` path), the llm-feed
+   push button (phone bridge). Then **S3** — port-side segtrace replay (the
+   big engine milestone: distiller + port `--input-trace` + retail
+   segment-gated replay).
+2. **Minimap markers** (the deferred content gap) — still a scope call: fake
+   the 3 town dots from `.tow`, or wait for real sim state.
+3. **User eyeball queue:** pm44–pm49 feed items → promote verified-parity rows.
+
+---
+
 ## 2026-06-10 (pm49) — minimap frame soft-alpha bevel: the inner border now fades (sgl_blit_alpha), user-confirmed
 
 User verified pm48 (.aim mottle matches) and named three remaining minimap
