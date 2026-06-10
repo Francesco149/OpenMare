@@ -1475,3 +1475,40 @@ animator.
 > coin's contrasting one-shot glint: `PlayAnim(col 0, 1500ms, repeat 1)`
 > at town entry (ret `0x4240c9`) → 50 ms/frame, then parks at frame 0.
 > See `findings/ingame-ui-frame.md` §CAnimButton.
+
+## 51. The minimap "detail" is an authored painting MODULATE2X'd over flat terrain colors — and the engine reads its "RGB888" bytes in BGR order
+
+The harbour-water mottle (and the ground texture) on the in-game minimap
+looked for six sessions (pm29–pm47b) like it might be a live render, a
+palette trick, or a depth field. It is none of those. The build
+`FUN_0059ceb0` runs **`colorize(0) → blit the per-town `.aim` painting →
+colorize(1)`**, and the middle blit is a **D3D MODULATE2X** — `out =
+2·src·dst/255` — of the (LUT-recolored) `.aim` over whatever flat
+type-color the colorizer just laid down. So the displayed pixel is
+`2 · LUT'd_aim · colorize_base / 255`: the **pattern** is the authored
+painting, the **color** is the terrain type. The tell that cracked it was a
+per-channel gain of **1.14 on blue** — a plain blit or alpha-over can only
+darken; only a 2× modulate can brighten — and `1.14 = 2·146/255` named both
+the `×2` and the base `(34,97,146)`. Verified to mean-abs **0.94** over
+12 342 water px.
+
+Two charming details fell out while pinning it:
+
+- **The "RGB888" `.aim` is consumed B,G,R.** `built_R` correlates 0.965 with
+  the file's *third* byte, not its first. The loader/blit treats the
+  little-endian 24-bit texels as BGR, so the file's authored "red" lands on
+  screen as blue and vice-versa. (Got it backwards for a session: decoding
+  the file as RGB *and* vertical-flipping it — the orientation the file
+  needs for a stand-alone *preview* — tanks the correlation to 0.12. The
+  build neither swaps nor flips; it blits the raw bytes.)
+- **The header dims are one byte off from where they were first read.** W/H/
+  stride are u32 at `0x2f`/`0x33`/`0x37` (272/155/816), not the `0x2e`/`0x32`/
+  `0x36` an earlier eyeball logged. The robust decode is `data_off = filelen
+  − W·H·3` (= 59 here), which the port uses.
+
+> 📍 Solved offline: `tools/analyze/aim_residual.py` vs the built-surface
+> dump `runs/mmdisp/minimap_disp.bin`. Build `FUN_0059ceb0`, colorizer
+> `FUN_0059ca00`, LUT ctor `FUN_0059c200`, the blend-mode toggle
+> `FUN_004bb220` (inferred = the MODULATE2X select). Port: `src/minimap.c`
+> `overlay_aim`/`modulate_aim`. Full writeup:
+> `findings/ingame-minimap.md` §"The `.aim` overlay pipeline — SOLVED".

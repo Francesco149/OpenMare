@@ -8,7 +8,7 @@ own engine callees ported, so it can land today with zero new dependencies. Sort
 OpenMare's src/ is still a thin drop-in shell, so this set is small today and grows as ports land. For the *forward* port path (WinMain → title → menu → campaign) that isn't yet reachable from
 ported code, see `ROADMAP.md`.
 
-- frontier functions: **165**
+- frontier functions: **166**
 - of those, zero-dependency **leaves: 58** (recommended order below)
 
 ## Leaf shortlist — portable today (top 40 by ported-caller count)
@@ -24,6 +24,7 @@ ported code, see `ROADMAP.md`.
 | 0x4c1b20 | 58 | 2 | window/input init + vec/matrix math + sim economy + mem/list utils |
 | 0x4aebc0 | 128 | 2 | screen dispatcher + world view + archive load + SGL thunks |
 | 0x4aec40 | 134 | 2 | screen dispatcher + world view + archive load + SGL thunks |
+| 0x4b1650 | 208 | 2 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x4aecd0 | 372 | 2 | screen dispatcher + world view + archive load + SGL thunks |
 | 0x46c340 | 9 | 1 | CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool |
 | 0x4d2ec0 | 9 | 1 | window/input init + vec/matrix math + sim economy + mem/list utils |
@@ -54,7 +55,6 @@ ported code, see `ROADMAP.md`.
 | 0x4b3d50 | 115 | 1 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x58dac0 | 126 | 1 | NPC AI + hex pathfinding + map tile render + melee |
 | 0x54e520 | 127 | 1 | settlement data + caravan logistics + diplomacy + building + naval ops |
-| 0x4c78b0 | 129 | 1 | window/input init + vec/matrix math + sim economy + mem/list utils |
 
 ## Full frontier by address band
 
@@ -142,7 +142,7 @@ ported code, see `ROADMAP.md`.
 | 0x4a61b0 | 87 | 1 | 2 |  |
 | 0x4ac700 | 518 | 1 | 3 |  |
 
-### main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader (17)
+### main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader (18)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -150,15 +150,16 @@ ported code, see `ROADMAP.md`.
 | 0x4bb7a0 | 14 | 2 | 0 | ✓ |
 | 0x4bae80 | 53 | 2 | 0 | ✓ |
 | 0x4be0b0 | 93 | 2 | 1 |  |
+| 0x4b1650 | 208 | 2 | 0 | ✓ |
 | 0x4b2210 | 10 | 1 | 0 | ✓ |
 | 0x4b70c0 | 16 | 1 | 0 | ✓ |
 | 0x4bb9d0 | 22 | 1 | 0 | ✓ |
 | 0x4bb390 | 38 | 1 | 0 | ✓ |
 | 0x4b4e30 | 54 | 1 | 1 |  |
+| 0x4b15f0 | 80 | 1 | 2 |  |
 | 0x4b3d50 | 115 | 1 | 0 | ✓ |
 | 0x4bbe40 | 164 | 1 | 0 | ✓ |
 | 0x4b2b00 | 204 | 1 | 0 | ✓ |
-| 0x4b1650 | 208 | 1 | 0 | ✓ |
 | 0x4bf110 | 218 | 1 | 4 |  |
 | 0x4b8940 | 247 | 1 | 1 |  |
 | 0x4b58c0 | 399 | 1 | 1 |  |

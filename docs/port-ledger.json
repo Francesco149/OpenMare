@@ -7,16 +7,16 @@
   "engine_proper_functions": 4164,
   "library_tail_functions": 5018,
   "tested": 36,
-  "ported": 47,
-  "unported": 9099,
+  "ported": 48,
+  "unported": 9098,
   "orphan_refs_not_in_function_table": 43,
-  "touched": 83,
+  "touched": 84,
   "pct_touched": 1.9,
   "pct_tested": 0.8,
-  "engine_proper_touched": 79,
+  "engine_proper_touched": 80,
   "bytes_total": 1767587,
-  "bytes_touched": 37776,
-  "pct_bytes_touched": 2.1
+  "bytes_touched": 38086,
+  "pct_bytes_touched": 2.2
  },
  "orphan_refs": [
   "0x004027",
@@ -28011,8 +28011,10 @@
    "name": "FUN_0059c200",
    "size": 310,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "ported",
+   "src": [
+    "src/minimap.c"
+   ]
   },
   {
    "va": "0x59c340",

@@ -7,6 +7,85 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-10 (pm48) — minimap `.aim` overlay SOLVED + PORTED: it's a MODULATE2X of the authored painting over the colorize base (water verified 0.94 mean-abs; live render matches retail)
+
+Took pm47b's banked `.aim` pick — its "3 decisive next experiments" — and
+closed it the cheap way: a **pure offline analysis** against the
+built-surface dump already on disk (`runs/mmdisp/minimap_disp.bin`), no live
+capture. The displayed transform that resisted four hypotheses is:
+
+```
+displayed = clip( 2 · LUT'd(channel-swapped .aim) · colorize_base / 255 )
+```
+
+— the **`.aim` MODULATES the flat per-cell terrain color** (D3D MODULATE2X,
+`2·src·dst/255`), it doesn't replace it. The mottle *pattern* is the
+authored painting; the *color* is the terrain type the colorizer laid down.
+
+### What pm47b had wrong (two alignment bugs + the blend)
+
+An alignment sweep (flip × stretch-mode × integer-shift × 3×3 cross-channel
+corr matrix) found the fix in one shot — correlation jumped **0.12 → 0.90
+(G) / 0.965 (R↔B)**:
+
+- **No vertical flip** — the build blits the `.aim` in its native (file) row
+  order. The "flip for retail orientation" note is about previewing the file
+  standalone, not the build.
+- **Channels read B,G,R** — `built_R` ↔ `.aim` byte 2 (corr 0.965). The
+  "RGB888" file is consumed BGR.
+- **The blend is MODULATE2X, not a copy** — a per-channel affine fit over
+  12 342 water px gave `b≈0` and gains `(0.26,0.77,1.14)` = exactly
+  `2·(34,97,146)/255`, naming the `×2` and the colorize `0xe` base. The
+  `>1` blue gain is the tell (only a 2× modulate can brighten). The explicit
+  model then checked to **mean-abs 0.94, 99.7 % of water px < 8**. This is
+  what `FUN_004bb220` (the per-surface flag toggled around the stretch)
+  selects.
+
+### Port (`src/minimap.c`)
+
+`overlay_aim` (reads `iso/towns/<town>.aim` via `arc_read_member`; dims u32
+@`0x2f`/`0x33` — the findings' `0x2e`/`0x32` was a by-one error, now fixed)
++ `modulate_aim` (the per-pixel `2·LUT'd_aim·base/255`, centre-sampled
+nearest stretch, BGR swap) inserted between the two `colorize_layer` passes,
+mirroring the engine's `colorize(0) → .aim → colorize(1)` build order. The
+LUT is generated from the RE'd `CTownMap` ctor curve (`build_lut`, verified
+byte-identical to the live dump). Fail-soft: a missing `.aim` leaves the
+pre-pm48 flat colorize intact. Builds clean.
+
+**Live verdict (studio `ingame-panel` recapture, `--only port`): the minimap
+now renders the full harbour-water mottle + ground texture + roads; overall
+mean-abs 5.81/ch over the panel crop, water 8.42/ch, and the mottle is
+clearly present (port water std matches retail's variation).** Feed: "pm48 ·
+minimap .aim overlay (MODULATE2X) — port | retail" — **pending user
+eyeball**. The remaining visible gap is the **markers** (the colored
+town/ship dots + central town detail in retail) — deferred, they walk the
+live sim object list `DAT_006e2d50` the forced-state world doesn't populate.
+
+Minor open item: the port's water std runs ~1.8× retail's on blue — the
+colorize→modulate two-pass on the (16-bit) intermediate surface double-
+quantizes; within the documented global 565 deviation, worth a glance if a
+future pass makes the minimap surface 32-bit.
+
+Tooling added: `tools/analyze/aim_residual.py` (the offline solver — decode,
+align-sweep, affine fit, explicit modulate2x check, visualization). Findings
+rewritten (`ingame-minimap.md` §SOLVED); quirk **#51** logged.
+
+### Next session — likely picks
+
+1. **User eyeball queue:** pm44 (V1.1 bit-exact), pm45 (coin glint), pm46
+   (odometer), pm47 (viewport box), **pm48 (.aim overlay)** → then promote
+   the verified-parity rows.
+2. **Minimap markers** (the biggest remaining minimap gap now): the per-node
+   3×3 town/ship dots + central town structure. Needs the live sim object
+   list `DAT_006e2d50` — the forced-state `--render-town` world doesn't
+   populate it, so this is **state-forcing** (could fake the 3 known town
+   dots from the `.tow`; discuss scope). OR the **detail-square interior**
+   (the nothing-selected parchment) — self-contained, no sim state.
+3. **S2 studio depth / S3 segtrace replay** (the big engine milestone).
+4. **Sidemenu roll anim** (PlayAnim callers `0x440e50/0ed0` RE'd pm45).
+
+---
+
 ## 2026-06-10 (pm47b) — `.aim` overlay: mechanics fully RE'd (AIM format, the ctor-curve LUT, the build's middle), displayed transform OPEN — banked with 4 rejected hypotheses + 3 decisive next probes
 
 Attempted the minimap `.aim` detail overlay (pm47's pick #2). The

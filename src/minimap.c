@@ -9,7 +9,7 @@
  *
  *   disp = CreateMemoryTexture(grid_w*2+1, grid_h, 0)   // 32-bit ARGB
  *   FUN_0059ca00(0)                 // colorize from .town layer 0  → disp
- *   if (.aim present) { stretch .aim → 8-bit work → LUT → blit work→disp }
+ *   if (.aim present) { stretch .aim → LUT → MODULATE2X over disp }  // pm48
  *   FUN_0059ca00(1)                 // colorize from .town layer 1  → disp
  *
  * FUN_0059ca00 walks the world grid (DAT_006e51ac: +0xc314 cols × +0xc318 rows,
@@ -27,13 +27,14 @@
  * ingame-minimap.md §pm35.  The two `.town` layers come straight from the loaded
  * world (world_t.town.layer[0/1]).
  *
- * DEVIATIONS from retail (documented; revisit when the .aim path is ported):
- *   - The `.aim` detail overlay (the middle stretch+LUT+blit) is NOT composited.
- *     Its work→display blit is a GPU blit between two offscreen surfaces that
- *     lands all-zero outside a render context (the abandoned pm34/35 two-surface
- *     experiment), so it can't run here; the colorizer alone lands the terrain
- *     (the actual green), which is the milestone.  The `.aim` adds harbour-water
- *     texture detail on top — a later pass.
+ * The `.aim` detail overlay IS now composited (pm48): rather than the engine's
+ * GPU work→display blit (which lands all-zero outside a render context — the
+ * abandoned pm34/35 two-surface path), the port does the equivalent on the CPU
+ * in the same locked buffer — a per-pixel MODULATE2X of the LUT'd, channel-
+ * swapped, stretched .aim over the colorize base.  See overlay_aim/modulate_aim
+ * and ingame-minimap.md §"The `.aim` overlay pipeline — SOLVED (pm48)".
+ *
+ * DEVIATIONS from retail (documented):
  *   - The surface is pre-cleared to the deep-water color (0xFF004841, the
  *     switch's low-param "void/sea" color) so tile-0 gaps (map border) read as
  *     sea rather than the uninitialised/transparent black retail's `.aim` base
@@ -48,10 +49,12 @@
  */
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "minimap.h"
 #include "town.h"
+#include "arc.h"
 #include "sgl.h"
 #include "sgl_alpha.h"
 
@@ -187,6 +190,106 @@ static uint32_t get_px(uint8_t *row, int x, int bpp)
     return row[x];
 }
 
+/* ── the `.aim` detail overlay — MODULATE2X (pm48) ────────────────────────
+ * The build (FUN_0059ceb0) blits the per-town `iso\towns\<idx>.aim` painting
+ * BETWEEN colorize(0) and colorize(1), as a D3D MODULATE2X over the colorize
+ * base (out = 2·src·dst/255).  So the displayed mottle is the LUT'd .aim
+ * *modulating* the flat per-cell terrain color, not replacing it.  Verified
+ * offline to mean-abs 0.94 / 99.7 % of water px < 8 against the built-surface
+ * dump (tools/analyze/aim_residual.py; ground truth runs/mmdisp/).  Two
+ * alignment facts that the verification pinned and the port must honour:
+ *   - NO vertical flip: the engine consumes the .aim in its native (file)
+ *     row order; the built surface is in that order too.
+ *   - Channels are read B,G,R: displayed R uses .aim file byte 2, G byte 1,
+ *     B byte 0.  (The "RGB888" file is consumed BGR by the SGL loader/blit.)
+ * Nearest stretch, centre sampling (the variant that maximised the fit). */
+
+/* The recolor LUT = the CTownMap ctor contrast curve (FUN_0059c200): darks
+ * compress into 86..93, mids pass, brights compress into 164..172.  Generated
+ * here, verified byte-identical to the live widget+0xc4 dump (runs/mmdisp). */
+static void build_lut(uint8_t lut[256])
+{
+    for (int i = 0; i < 256; i++) {
+        if (i < 0x5d)       lut[i] = (uint8_t)(0x5d - i / 13);
+        else if (i <= 0x98) lut[i] = (uint8_t)i;
+        else                lut[i] = (uint8_t)(i / 13 - 0x67);
+    }
+}
+
+/* MODULATE2X the locked display surface by the LUT'd, channel-swapped,
+ * nearest-stretched .aim.  `aim` is aw·ah RGB888 (file byte order); `aw/ah`
+ * come from the header (u32 @0x2f / @0x33).  Runs over the whole surface (the
+ * engine's blit covers it all); colorize(1) overpaints layer-1 cells after. */
+static void modulate_aim(uint8_t *base, int stride, int bpp,
+                         const uint8_t *aim, int aw, int ah,
+                         const uint8_t *lut)
+{
+    for (int y = 0; y < g_comp_h; y++) {
+        int sy = ((y * 2 + 1) * ah) / (g_comp_h * 2);   /* centre sample */
+        if (sy >= ah) sy = ah - 1;
+        uint8_t *row = base + (size_t)y * stride;
+        const uint8_t *arow = aim + (size_t)sy * aw * 3;
+        for (int x = 0; x < g_comp_w; x++) {
+            int sx = ((x * 2 + 1) * aw) / (g_comp_w * 2);
+            if (sx >= aw) sx = aw - 1;
+            const uint8_t *ap = arow + (size_t)sx * 3;  /* file bytes [0][1][2] */
+            uint32_t la_r = lut[ap[2]], la_g = lut[ap[1]], la_b = lut[ap[0]];
+            uint32_t cur = get_px(row, x, bpp);
+            uint32_t r = 2 * la_r * ((cur >> 16) & 0xff) / 255;
+            uint32_t g = 2 * la_g * ((cur >>  8) & 0xff) / 255;
+            uint32_t b = 2 * la_b * ( cur        & 0xff) / 255;
+            if (r > 255) r = 255;
+            if (g > 255) g = 255;
+            if (b > 255) b = 255;
+            put_px(row, x, bpp, 0xFF000000u | (r << 16) | (g << 8) | b);
+        }
+    }
+}
+
+/* Read iso\towns\<town>.aim from the container, then MODULATE2X it over the
+ * locked surface.  Fail-soft: any miss (no member, bad header) leaves the flat
+ * colorize intact — exactly the pre-pm48 behaviour.  NB the town index is used
+ * raw; retail remaps it through DAT_006de4e0 (quirk #39) for non-zero towns —
+ * a deviation that only matters once the port loads a town other than 0. */
+static void overlay_aim(int container, unsigned town,
+                        uint8_t *base, int stride, int bpp, minimap_log_fn log)
+{
+    char name[64];
+    snprintf(name, sizeof name, "iso/towns/%u.aim", town);
+
+    void *buf = NULL;
+    int   len = 0;
+    if (!arc_read_member(container, name, &buf, &len)) {
+        char alt[64];
+        snprintf(alt, sizeof alt, "iso\\towns\\%u.aim", town);
+        if (!arc_read_member(container, alt, &buf, &len)) {
+            if (log) log("minimap: %s not found — flat colorize (no .aim mottle)",
+                         name);
+            return;
+        }
+    }
+
+    const uint8_t *p = (const uint8_t *)buf;
+    if (len < 0x3b) { if (log) log("minimap: .aim too short (%d B)", len); goto done; }
+    uint32_t aw, ah;
+    memcpy(&aw, p + 0x2f, 4);          /* header W (u32 LE) */
+    memcpy(&ah, p + 0x33, 4);          /* header H (u32 LE) */
+    long need = (long)aw * ah * 3;
+    long data_off = (long)len - need;  /* header precedes the RGB888 block */
+    if (aw == 0 || ah == 0 || need <= 0 || data_off < 0x3b) {
+        if (log) log("minimap: .aim bad dims %ux%u (len %d)", aw, ah, len);
+        goto done;
+    }
+
+    uint8_t lut[256];
+    build_lut(lut);
+    modulate_aim(base, stride, bpp, p + data_off, (int)aw, (int)ah, lut);
+    if (log) log("minimap: .aim %ux%u modulated (MODULATE2X over colorize base)",
+                 aw, ah);
+done:
+    free(buf);
+}
+
 /* Port of FUN_0059ca00: CPU-colorize one `.town` layer into the locked display
  * surface.  `layer` is width*height 4-byte cells (low u16 = tile id).  The
  * surface is comp_w = 2*width+1 wide; each grid column writes 2 px, with the
@@ -229,7 +332,6 @@ int minimap_build(int container, unsigned town, int grid_w, int grid_h,
                   const uint32_t *layer0, const uint32_t *layer1,
                   int (*tile_type)(uint16_t tile), minimap_log_fn log)
 {
-    (void)town;
     g_container = container;   /* kept for the carved-frame TGA loads in _draw */
     if (g_built) return 1;
     if (!sgl_CreateMemoryTexture || !sgl_FreeMemoryTexture ||
@@ -275,8 +377,12 @@ int minimap_build(int container, unsigned town, int grid_w, int grid_h,
         for (int x = 0; x < g_comp_w; x++) put_px(row, x, bpp, MM_SEA);
     }
 
-    /* colorize(0) then colorize(1) — layer 0 ground, layer 1 vegetation/objects. */
+    /* colorize(0) → .aim MODULATE2X overlay → colorize(1) — the FUN_0059ceb0
+     * build order.  The .aim modulates the layer-0 terrain base (adding the
+     * harbour-water mottle + ground texture); layer-1 (roads/walls/buildings)
+     * overpaints flat on top, so it carries no mottle — matching retail. */
     colorize_layer(base, stride, bpp, layer0, grid_w, grid_h, tile_type);
+    overlay_aim(container, town, base, stride, bpp, log);
     if (layer1)
         colorize_layer(base, stride, bpp, layer1, grid_w, grid_h, tile_type);
 

@@ -548,18 +548,66 @@ dark in the port|retail|diff atlas). Run: `runs/minimap/frame-port/` (port grab
 @ frame 60, comparison `frames/minimap_frame_cmp.png`, pushed to the feed —
 pending user sign-off).
 
-## The `.aim` overlay pipeline — mechanics RE'd, displayed transform OPEN (pm47b, 2026-06-10)
+## ✅ The `.aim` overlay pipeline — SOLVED (pm48, 2026-06-10): the .aim MODULATE2X's the colorize base
 
-Attempted the `.aim` detail-overlay port; the *mechanics* are now fully
-pinned but the *visible transform* resisted four hypotheses — banked here so
-the next session starts at the decisive experiments instead of re-deriving.
+The displayed transform is closed. **The minimap detail overlay is the LUT'd
+`.aim` *modulating* the flat per-cell colorize base** — not replacing it, not a
+plain blit:
+
+```
+displayed[c] = clip( 2 * LUT'd(.aim, channel-swapped)[c] * colorize_base[c] / 255 )
+```
+
+the **`2*src*dst/255`** of D3D **MODULATE2X** (equivalently a framebuffer blend
+`SrcBlend=D3DBLEND_DESTCOLOR, DestBlend=D3DBLEND_SRCCOLOR` → `src·dst + dst·src`).
+**Verified against the built-surface dump to mean-abs 0.94 / 99.7 % of water px
+< 8** (`tools/analyze/aim_residual.py`, ground truth `runs/mmdisp/`). This
+resolves pm47b's four rejected hypotheses in one shot — they all failed on two
+alignment bugs + the wrong blend:
+
+- **No vertical flip.** The engine blits the `.aim` in its **native bottom-up**
+  row order; the built surface is bottom-up too. (The earlier "flip to match
+  retail" note is about decoding the file for *display*, not about the build —
+  the build never flips.) Sweep: flipped GG-corr 0.12, **un-flipped 0.90**.
+- **Channels are read B,G,R.** built-R ↔ .aim-byte-2, built-B ↔ .aim-byte-0
+  (`built_R` vs `aim_B` corr **0.965**). The "RGB888" file is consumed BGR by
+  the SGL loader / blit.
+- **The blend is MODULATE2X against the colorize base, not a copy.** Per-channel
+  affine fit `built = a·LUT'd_aim + b` over water gives **b≈0** and gains
+  `a = (0.26, 0.77, 1.14)` = exactly `2·(34,97,146)/255` — i.e.
+  `2·base/255` with `base` = the `FUN_0059ca00` type-`0xe` water-blue
+  `(34,97,146)`. The `>1` blue gain is the tell: a plain blit/alpha can't
+  brighten, only a 2× modulate can. **This is what `FUN_004bb220` toggles** (the
+  per-surface flag around the stretch = the blend-mode select; experiment #2 is
+  now answered by inference and can be confirmed opportunistically).
+
+### The full build model (colorize → modulate → colorize)
+
+`FUN_0059ceb0` is `colorize(0) → .aim modulate-blit → colorize(1)`
+(`FUN_0059ca00` = the per-cell flat colorizer). So per pixel:
+
+- **layer-1 cell ≠ 0** (roads/walls/buildings) → flat `colorize(1)` color,
+  **NO mottle** (painted *after* the `.aim`). Matches retail's crisp roads/town.
+- **layer-1 == 0, layer-0 ≠ 0** (water, open ground) →
+  `2·LUT'd_aim·colorize(0)_base/255` — **the mottle**, riding the flat base.
+- The mottle *pattern* is the `.aim`; the *color* is the colorize base. Deep
+  water base `(0,72,65)` (R=0) → `built_R≈0`, dark-teal subtle mottle (reads
+  "flat" — pm47b's "masked deep water" was just a near-black base × pattern).
+
+The port's `(24,24,24)` water bug is therefore a **colorize base** bug (it isn't
+painting `(34,97,146)`/`(0,72,65)` for water cells), independent of the overlay.
+
+### Established mechanics (unchanged, all confirmed)
 
 ### Established facts (new)
 
 - **AIM file format** (`iso/towns/0.aim`, 126 539 B): magic `"AIM\0"`,
   header carries the string `"lala"` (a charming placeholder), dims as u32
-  at `0x2e`/`0x32` (272×155), row stride u32 at `0x36` (816 = 272·3),
-  **RGB888 pixels from byte 59** (exactly 272·155·3 to EOF). No black
+  at **`0x2f` (W=272) / `0x33` (H=155)**, row stride u32 at **`0x37`**
+  (816 = 272·3) — the port reads these (pm48 corrected the earlier
+  `0x2e`/`0x32`/`0x36` by-one error), **RGB888 pixels from byte 59**
+  (= `len − W·H·3`; the port uses that form to be header-padding-robust).
+  Exactly 272·155·3 to EOF. No black
   pixels in town 0 (min channel 12, max 245, 33 501 unique colors) — it's
   a full-coverage authored painting of the map (wave mottling, land).
 - **The recolor LUT (`widget+0xc4`, 256 B) is the `CTownMap` ctor curve** —
@@ -580,71 +628,29 @@ the next session starts at the decisive experiments instead of re-deriving.
   pixels) → `Unlock` → `SetRenderSource(work)` → `SetRenderDest(display)`
   → `DrawBitmapRect(0,0,0,0,257,226)` → restore clip → `Free(work)`.
 
-### Hypotheses tested against the session captures — ALL REJECTED
+### How it was solved (`tools/analyze/aim_residual.py`, pm48)
 
-Using nearest-stretch alignment (`sx = x·272/257`, `sy = y·155/226`) over
-the 2 036 strong-diff (overlay-dominant) pixels of `ingame-panel`
-INGAME+1:
+A pure offline analysis against `runs/mmdisp/minimap_disp.bin` (no live
+capture). The decisive moves, in order: an **alignment sweep** (flip ×
+stretch-mode × integer-shift × 3×3 cross-channel corr matrix) found the
+un-flipped + BGR-swapped config jumps the correlation 0.12 → 0.90 (G) /
+0.965 (R↔B); then a **per-channel affine fit** over the 12 342 blue-dominant
+water px gave `b≈0` and gains `= 2·(34,97,146)/255`, naming the blend
+MODULATE2X and the base the colorize `0xe` color; then the **explicit
+`2·LUT'd_aim·base/255`** check confirmed mean-abs 0.94, 99.7 % < 8.
 
-1. **Plain LUT'd blit** — impossible on its face: the curve never outputs
-   a channel below 86, retail mottle reads e.g. `(23, 90, 130)`.
-2. **Affine `retail = A·aim + b`** — least-squares gives nonsense
-   coefficients, mean err 13.6–18.9/channel, max ~200.
-3. **Per-byte curve over 565-PACKED pixels** (work surface = 16-bit
-   theory): mean err 70 (RGB) / 75 (BGR). Dead.
-4. **α=172 blend** (LUT'd alpha of an opaque source) over the port's
-   colorize base: fails the spot checks (computed in-session, pm47b).
+pm47b's four rejected hypotheses were all run on the *flipped, RGB-ordered,
+non-modulated* surface — corr capped at 0.84 instead of 0.96, and the affine
+fit was "nonsense" because R↔B were crossed. With alignment fixed the model
+is clean and linear. **Marker dots / a handful of deep-water cells are the
+only >8 residual** (the max-err tail; they use the `(0,72,65)` base or are
+drawn at draw-time, not build-time).
 
-Also observed: retail shows **flat deep-water `(0,72,65)` with no mottle**
-in several .aim-covered areas (the overlay is *masked* somewhere — by
-水 depth? by the colorize passes painting over it?), a **marker dot**
-(`(10,0,153)`-purple) inside the region at composite (113,54), and the
-**port's own composite reads `(24,24,24)` where retail has flat deep
-water** — a separate port-side colorizer/pre-clear question worth its own
-check.
-
-### Probe 1 DONE (same session): the built-surface dump — the mottle is BORN IN THE BUILD, but isn't `f(stretched .aim)`
-
-The dump landed (`--minimap-watch` → `minimap_disp.bin/.json`, a one-shot
-Lock(mode 1) + readByteArray at `FUN_0059ceb0` onLeave; 257×226, pitch
-1028, BGRA): **the built surface IS the on-screen minimap** minus
-frame/box/markers — green terrain, roads, town, AND the blue water
-mottle (feed: "pm47b · minimap BUILT surface dump"). So the displayed
-transform is entirely a *build*-time question; draw-time is a plain
-composite.
-
-But the water still is **NOT a per-channel function of the stretched
-.aim**: over 13 258 water pixels (blue-dominant mask), per-channel
-correlation with the stretch caps at **0.84 (G) / 0.78 (R) / 0.42 (B)**
-across every sampling variant tried (floor/round/center ×
-nearest/bilinear/box). Read: the **mottle *pattern* rides the G/R
-channels, but the blue level comes from something else** (a depth-base
-per water cell?) — i.e. the water composite mixes the .aim pattern with
-a base the model doesn't include yet.
-
-### The decisive next experiments (updated)
-
-0. **Check the colorizer's water case** (`FUN_0059ca00` / the port's
-   `minimap.c` switch): does retail's water-cell paint *sample the .aim*
-   (or a depth value) per cell? If colorize(0) paints depth-blue water
-   AFTER the .aim blit… wait — colorize(0) runs *before* the .aim middle;
-   but **colorize(1)** runs after. Establish which pass paints water and
-   what it reads. (The port's own water currently shows `(24,24,24)`
-   somewhere — check what the port paints for water cells while there.)
-1. **Difference the built surface against the LUT'd stretch** —
-   `built − LUT(stretch(.aim))` per water pixel: if the residual is
-   piecewise-flat (per depth band), the model is `base(depth) +
-   k·pattern(aim)` and both pieces fall out immediately.
-   (`runs/mmdisp/minimap_disp.bin` is the ground truth; the .aim is at
-   `/tmp/aim/` — re-extract with `cpr.py --pattern "*towns/0.aim"`.)
-2. **Name `FUN_004bb220`** (the per-surface flag toggled to 0 around the
-   stretch): find its slot in the SGL resolve table (`0x6bbc28` records) —
-   it likely selects color-key/filter behavior for the stretch AND the
-   final blit.
-3. **3d-census the work→display blit** (the existing census hooks fire on
-   dest==display): which DLL kernel does `DrawBitmapRect` select for a
-   flag-`0x5000010` source? Additive/modulate would explain sub-86
-   channels.
+Opportunistic confirmations still worth grabbing (not blocking the port):
+**name `FUN_004bb220`** in the SGL resolve table to nail the exact blend
+enum, and a **3d-census of the work→display blit** to read the render-state
+the DLL kernel sets — both should independently show the modulate2x /
+`DESTCOLOR`·`SRCCOLOR` state.
 
 ## Source bitmap — RESOLVED (pm31): `grid[+0xc32c]` = `iso\towns\<idx>.aim`
 
