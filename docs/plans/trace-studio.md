@@ -1,11 +1,12 @@
 # Trace Studio (OpenMare) — the port↔retail side-by-side workhorse
 
-**Status (2026-06-10): S1 landed; S2 in progress.** Canonical plan; sibling of
-openrecet's `docs/plans/trace-studio-v2.md` (the proven design we adapt).
-Multi-session build; `/clear` at phase boundaries. S1 core (package + SPA +
-the `ingame-panel`/`menu-idle` live sessions + the recapture loop) is in use;
-S2 in progress — `triage` + enforced studio tests (pm49b), then the crop-zoom →
-llm-feed push loop (pm50).
+**Status (2026-06-10): S1 landed; S2 in progress; S3 begun.** Canonical plan;
+sibling of openrecet's `docs/plans/trace-studio-v2.md` (the proven design we
+adapt). Multi-session build; `/clear` at phase boundaries. S1 core (package +
+SPA + the `ingame-panel`/`menu-idle` live sessions + the recapture loop) is in
+use; S2 — `triage` + enforced studio tests (pm49b), crop-zoom → llm-feed push
+(pm50); S3 — the segtrace v1 distiller landed (pm51), port `--input-trace` +
+retail segment-gating next.
 
 ## Why
 
@@ -138,13 +139,28 @@ migrates into trace ops and `forced_state` dies.
 - Anchor-parity verdict hardened: ordered anchor-sequence compare within the
   window; load/screen transitions as seams once a NOWLOADING anchor exists.
 
-### S3 — port-side trace replay (the big engine milestone)
-- OpenMare segtrace v1: distiller `tools/distill_trace.py` (raw message JSONL
-  → `{wait ANCHOR}` segments + thinned message rows + `{caprange}`/
-  `{capstride}` ops), port exe `--input-trace` (parse ops; segment gating via
-  the existing anchor_trace edge detector; dispatch rows through the wndproc
-  path at segment-relative frames), retail agent segment-gated replay
-  (rebase rows on anchor firings instead of absolute frames).
+### S3 — port-side trace replay (the big engine milestone)  ← IN PROGRESS
+- ✅ **segtrace v1 distiller (pm51)** — `trace_studio.model.distill` (pure core)
+  + `tools/distill_segtrace.py` (CLI). Takes a recording's two absolute-frame
+  streams (input.jsonl messages + anchors.jsonl firings) → the anchor-gated
+  segtrace: every anchor firing becomes a `{"wait": NAME}` sync op, the messages
+  after it rebase to frames relative to it, and a spec capture window →
+  `{"caprange":[start,count,stride]}`. The emitted op vocabulary is exactly what
+  `model/segments.parse_segments` already reads, so one format feeds the studio
+  timeline, the port parser, and the retail replay. Slims off recording-only
+  fields (seq/t_ms/hwnd); `--drop-moves` for button-only. Named
+  `distill_segtrace.py` (not the plan's `distill_trace.py`) to avoid colliding
+  with the existing ddmin minimiser `tools/analyze/distill_trace.py`. Tested
+  (`test_trace_studio_distill.py`: segment/rebase + caprange + slim + a
+  round-trip through parse_segments/resolve_bases that proves the rebase is
+  invertible). Verified on the real new_game trace: New-Game click → MAIN_MENU
+  seg, Start confirm → SUBSCREEN-relative f110, caprange in the INGAME seg.
+- TODO **port exe `--input-trace`** — parse ops; segment gating via the existing
+  anchor_trace edge detector; dispatch rows through the wndproc path at
+  segment-relative frames.
+- TODO **retail agent segment-gated replay** — rebase rows on anchor firings
+  instead of absolute frames (the agent already replays raw JSONL at absolute
+  frames; this gates each segment on its `{wait}` anchor actually firing).
 - Then menu round-trip traces replay 1:1 on both targets; `forced_state`
   shrinks to INGAME only (until scene_push/save-load port).
 - TraceEditor returns (message-row flavored), working-trace model from

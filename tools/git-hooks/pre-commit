@@ -47,7 +47,7 @@ fi
 # to gate every studio edit. `make -C tests run` only covers the C binaries,
 # so without this the studio's tests never actually run (the S1 plan claimed
 # they were wired in — this is that wiring).
-if echo "$staged" | grep -qE '^tools/(trace_studio/|test_trace_studio_)'; then
+if echo "$staged" | grep -qE '^tools/(trace_studio/|test_trace_studio_|distill_segtrace)'; then
     echo "pre-commit: trace_studio changed → running studio tests..."
     : >/tmp/om_ts.log
     ts_fail=0
