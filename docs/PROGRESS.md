@@ -7,6 +7,75 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-10 (pm58) — M3 begins: the in-game SIM-OBJECT (buildings/wall/warehouses) render architecture, cracked + confirmed live
+
+Picked the top remaining pm57 candidate — the **sim-object render layer**, the
+largest INGAME gap — and **fully scoped M3** this session: identified the gap
+visually, reverse-engineered the building render architecture end to end, and
+**confirmed it with a live dump**. No port yet (the render is the next
+increment); this session's deliverable is the durable architecture finding +
+ground truth that unblocks it. See `findings/ingame-sim-objects.md`.
+
+### The gap (visually confirmed)
+
+Looked at the settled `newgame-ingame` INGAME frame (studio): the port renders
+terrain + water + roads + **vegetation** + docks + the full UI chrome (all 1:1),
+but is **missing the entire built city** — houses, the city wall, dock
+warehouses, market goods, NPCs. That absence is ~all of the diff (meanabs ~23,
+61 % px>8). So the sim-object layer is unambiguously the dominant remaining gap.
+
+### The architecture (NEW — was just "M3+, a separate object renderer, TBD")
+
+The scrollmap (CLightningView, `DAT_006e51ac`) holds a **third grid** beyond the
+two `.town` layers, plus an object table:
+
+- **`+0xc310`** = a per-cell **object-id grid** (4-byte cells: `u16 obj_id @0`,
+  `u8 sub @2`), allocated **zeroed** at world-load and populated by the runtime
+  **sim world-build** (NOT the `.town`).
+- **`+0x3fc`** = the **object table** (`obj_id → object*`). Objects are composite
+  **creature** sprites (`iso\lcr\` system; class hierarchy `FUN_0056adxx` →
+  `FUN_00557a00`; vtables `0x6758f8`/`0x6765c8`/`0x6766f8`/`0x6753e8`). A
+  multi-cell building spans several `c310` cells (same `obj_id`, distinct `sub`).
+- **Render** (vtable-dispatched, paired with terrain): `FUN_00590f30` = terrain
+  (ported); **`FUN_00591440`** = the object pass — walks `c310` and calls
+  `(+0x3fc[id])->vtable[+8]` = `FUN_00558560` → recursive `FUN_005599d0` (draws
+  sub-objects) → leaf `sgl_DrawBitmapRect`. Hit-test `FUN_0055d700` confirms the
+  `c310→+0x3fc` indexing.
+- The `+0xc6d4` "object marker" list (semi-transparent, `0xb4` alpha; set by
+  trade/caravan code) is **route/convoy markers, not buildings** — empty at fresh
+  INGAME.
+
+### Confirmed live + ruled out the offline shortcuts
+
+Added a read-only one-shot `dumpScrollmapObjects` to the Frida agent (fires at
+INGAME alongside `dumpScrollmapGeom`; reads the whole `c310` in one
+`readByteArray`, histograms ids, probes `+0x3fc`). Town-0 / Lübeck:
+**132 non-zero `c310` cells, 108 distinct objects** (vs terrain 28 928, veg
+2 815; markers 0). The building cells cluster at rows 55-59 / cols 50-80 —
+exactly retail's in-view city. Run: `runs/m3-objects-dump/`.
+
+- **`.spawn` is not the buildings:** 61 spawn pairs vs 106 building roots, only
+  **13/106** coincide → no correspondence. So placement is **runtime sim state**
+  (the new-game orchestrator `FUN_00498760`), not derivable from any file the M2
+  readers touch. That's the next RE target.
+
+### Next session — the render (two routes, both M3-scale)
+
+1. **Faithful** — port the creature object system + the world-build that
+   populates `c310`/`+0x3fc` (trace `FUN_00498760`); resolve each creature class
+   → building type. Correct, multi-session.
+2. **Draw-trace first increment** — the leaf blits ARE `sgl_DrawBitmapRect`
+   (`--sgl-trace`-hooked), so an INGAME `--sgl-trace --sgl-trace-until-frame 340`
+   captures every building blit (texture+src/dst); filter to the building region,
+   map handles→`.aim`, replay in the port. Faster visible win (like the dialog
+   text trace), not a true sim port.
+
+The sprite/blit machinery (`.let`/`.aim` + `sgl_LoadMemoryTexture`/
+`sgl_DrawBitmapRect`) is already proven; the missing piece is **placement + per-
+object sprite selection**, both sim-side.
+
+---
+
 ## 2026-06-10 (pm57) — new-game-setup "Game settings" dialog TEXT ported (banner + labels + values + Back/Start) — user-confirmed 1:1
 
 Picked the top pm56 candidate — **flesh out the new-game-setup screen's

@@ -487,7 +487,7 @@ function anchorTick(frame) {
         // Tee the firing to the segtrace replay: if the next segment waits on
         // this state, note it so the drain opens that segment (base = `frame`).
         inputReplayNoteAnchor(state, frame);
-        if (state === 'INGAME') dumpScrollmapGeom(frame);
+        if (state === 'INGAME') { dumpScrollmapGeom(frame); dumpScrollmapObjects(frame); }
         armCaptureAtAnchor(state, frame);
     }
 }
@@ -524,6 +524,99 @@ function dumpScrollmapGeom(frame) {
         log('SCROLLMAP_GEOM ' + JSON.stringify(g));
     } catch (e) {
         log('SCROLLMAP_GEOM read fault: ' + e);
+    }
+}
+
+// On first INGAME entry, dump the live in-game SIM-OBJECT layer off the
+// CLightningView (DAT_006e51ac) — the keystone for M3 (the buildings / city
+// wall / warehouses absent in the port). RE (this session, findings/save-load
+// §pm26 + FUN_00591440/FUN_0055d700): the static `.town` carries only terrain
+// (layer0 @ +0xc308) + vegetation (layer1 @ +0xc30c); the BUILDINGS are runtime
+// SIM OBJECTS referenced through a third, world-build-populated structure —
+//   * `+0xc310`  = a per-cell OBJECT-ID grid (W·H, 4-byte cells: u16 id@0, u8@2)
+//   * `+0x3fc`   = the OBJECT TABLE: id → object* (linked-list head; next =
+//                  FUN_00559970); each object draws itself via vtable[8]
+//                  (FUN_00591440's c310 walk) — NOT the +0x98 tile table.
+// This dump confirms the mechanism empirically + captures the fresh-new-game
+// placements so the port can render them. Reads c310 in one byteArray (fast),
+// histograms the object ids, and samples the +0x3fc objects (vtable + a couple
+// of fields). Emits {kind:'scrollmap_objects'} + a log line. Read-only.
+let g_scrollmap_objects_done = false;
+function dumpScrollmapObjects(frame) {
+    if (g_scrollmap_objects_done) return;
+    try {
+        const obj = rva(ADDR.var_scrollmap_ptr).readU32();
+        if (!obj) return;                 // not built yet — retry next entry
+        g_scrollmap_objects_done = true;
+        const base = ptr(obj);
+        const i32 = (off) => base.add(off).readS32();
+        const u32 = (off) => base.add(off).readU32();
+        const grid_w = i32(0xc314), grid_h = i32(0xc318);
+        const c308 = u32(0xc308), c30c = u32(0xc30c), c310 = u32(0xc310);
+        const tbl_3fc = u32(0x3fc);
+
+        // Helper: count non-zero u16-id cells in a W·H·4 grid (one readByteArray).
+        function gridStats(gptr, cap) {
+            const out = {nz: 0, sample: [], hist: {}};
+            if (!gptr || grid_w <= 0 || grid_h <= 0 ||
+                grid_w > 4096 || grid_h > 4096) return out;
+            const raw = ptr(gptr).readByteArray(grid_w * grid_h * 4);
+            const dv = new DataView(raw);
+            for (let i = 0; i < grid_w * grid_h; i++) {
+                const id = dv.getUint16(i * 4, true);
+                if (id === 0) continue;
+                out.nz++;
+                out.hist[id] = (out.hist[id] | 0) + 1;
+                if (out.sample.length < (cap | 0)) {
+                    out.sample.push({
+                        r: (i / grid_w) | 0, c: i % grid_w, id: id,
+                        b2: dv.getUint8(i * 4 + 2), b3: dv.getUint8(i * 4 + 3),
+                    });
+                }
+            }
+            return out;
+        }
+
+        const ov = gridStats(c310, 140);                 // the object-id overlay
+        const l0 = gridStats(c308, 0);                    // terrain (sanity)
+        const l1 = gridStats(c30c, 0);                    // vegetation (sanity)
+
+        // Probe the +0x3fc object table for the most-common object ids.
+        const ids = Object.keys(ov.hist).map(Number)
+                          .sort((a, b) => ov.hist[b] - ov.hist[a]);
+        const objs = [];
+        if (tbl_3fc) {
+            const t = ptr(tbl_3fc);
+            for (let k = 0; k < Math.min(16, ids.length); k++) {
+                const id = ids[k];
+                const op = t.add(id * 4).readU32();
+                const info = {id: id, count: ov.hist[id],
+                              obj: '0x' + op.toString(16)};
+                if (op) {
+                    try {
+                        const o = ptr(op);
+                        info.vtbl = '0x' + o.readU32().toString(16);
+                        info.f16  = o.add(0x16).readU16();   // the sVar3 field
+                    } catch (e) { info.err = String(e); }
+                }
+                objs.push(info);
+            }
+        }
+
+        send({kind: 'scrollmap_objects', frame: frame, t_ms: nowMs(),
+              grid_w: grid_w, grid_h: grid_h,
+              c308: '0x' + c308.toString(16), l0_nonzero: l0.nz,
+              c30c: '0x' + c30c.toString(16), l1_nonzero: l1.nz,
+              c310: '0x' + c310.toString(16), c310_nonzero: ov.nz,
+              tbl_3fc: '0x' + tbl_3fc.toString(16),
+              marker_count: i32(0xc6d0), overlay_count: i32(0x520),
+              c310_distinct_ids: ids.length, c310_id_hist: ov.hist,
+              c310_sample: ov.sample, objs: objs});
+        log('SCROLLMAP_OBJECTS c310_nz=' + ov.nz + ' distinct=' + ids.length +
+            ' (l0=' + l0.nz + ' l1=' + l1.nz + ') markers=' + i32(0xc6d0) +
+            ' overlay=' + i32(0x520));
+    } catch (e) {
+        log('SCROLLMAP_OBJECTS read fault: ' + e);
     }
 }
 
