@@ -116,6 +116,37 @@ terrain pass:
   trade/caravan code (`FUN_004791f0`/`0x47b3c0`/`0x522a00`/`0x5226c0`). Empty at
   fresh INGAME → **not the buildings.**
 
+## The placement writer chain (faithful-route launch point)
+
+Traced the *writers* of `c310`/`+0x3fc` (most `c310`-referencing functions are
+readers — render passes, hit-tests; the writers are a short chain):
+
+- **`FUN_005934e0(col, row, &obj_id, &sub)`** — the **placement primitive**:
+  `c310[grid_w·row + col] = {obj_id, sub}`; if the cell is already occupied it
+  **merges** via `FUN_00559a50` (so several objects can share a cell — a linked
+  list, walked by `FUN_00559970`). Removal: `FUN_00593540` → `FUN_00559bb0`.
+  Buildability/blocked query: `FUN_00593580` (terrain-type + occupancy).
+- **`FUN_00559810(scrollmap, obj)`** — a creature **stamps its own footprint**
+  into `c310`: it reads the object's footprint descriptor (`obj+0x24` table,
+  indexed by `obj+0xc/0xd`; per-cell offsets at `+4/+6/+8/+10`, origin
+  `obj+6/obj+10`) and calls `FUN_005934e0` once per footprint cell. This is the
+  source of the multi-cell `sub`-indexed footprints seen in the dump.
+- **Callers of `FUN_00559810`** = per-creature-class **add-to-map** methods:
+  `FUN_0057b110`, `FUN_0056e6a0`, `FUN_0057c170`, `FUN_005722a0`,
+  `FUN_00573830`, `FUN_0057e770`, `FUN_00568840`, `FUN_00559790` (the `0x57xxxx`
+  creature/sprite classes). So objects register themselves into the grid when
+  added to the map.
+
+**Still open (the next trace):** what *creates + adds* the initial buildings for
+a fresh new game — the sim world-build (`FUN_00498760` subtree / per-town
+`FUN_00595ca0`). And the **`+0x3fc` id↔object registrar** (where an object gets
+its `obj_id` slot). **Recommended method:** a live **write-trace** hooking
+`FUN_00559810`/`FUN_005934e0` during the world-load burst (engine frames
+336-337, `findings/save-load.md`) to capture, per building, the creation call
+stack — the same `--arc-file-trace`-style backtrace that located the M2 loaders.
+That hands the next session the exact sim functions + per-object type, which is
+all the faithful render needs (the sprite/blit machinery is already proven).
+
 ## Live ground truth — `dumpScrollmapObjects`
 
 Added `dumpScrollmapObjects(frame)` to `tools/frida/openmare-agent.js` (fires

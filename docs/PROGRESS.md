@@ -59,20 +59,27 @@ exactly retail's in-view city. Run: `runs/m3-objects-dump/`.
   (the new-game orchestrator `FUN_00498760`), not derivable from any file the M2
   readers touch. That's the next RE target.
 
-### Next session — the render (two routes, both M3-scale)
+### Route chosen + the placement writer chain (located)
 
-1. **Faithful** — port the creature object system + the world-build that
-   populates `c310`/`+0x3fc` (trace `FUN_00498760`); resolve each creature class
-   → building type. Correct, multi-session.
-2. **Draw-trace first increment** — the leaf blits ARE `sgl_DrawBitmapRect`
-   (`--sgl-trace`-hooked), so an INGAME `--sgl-trace --sgl-trace-until-frame 340`
-   captures every building blit (texture+src/dst); filter to the building region,
-   map handles→`.aim`, replay in the port. Faster visible win (like the dialog
-   text trace), not a true sim port.
+User chose the **faithful sim port** (over the draw-trace shortcut) — the right
+call for a preservation port. Made the first step on it: traced the *writers* of
+`c310`/`+0x3fc` (most `c310` refs are readers):
 
-The sprite/blit machinery (`.let`/`.aim` + `sgl_LoadMemoryTexture`/
-`sgl_DrawBitmapRect`) is already proven; the missing piece is **placement + per-
-object sprite selection**, both sim-side.
+- **`FUN_005934e0(col,row,&id,&sub)`** = the placement primitive — stamps the
+  `c310` cell (merge via `FUN_00559a50` if occupied; remove `FUN_00593540`;
+  buildable-query `FUN_00593580`).
+- **`FUN_00559810`** = a creature stamps its **own footprint** (from `obj+0x24`)
+  into `c310` via the primitive — the source of the multi-cell `sub` footprints.
+- Callers = per-creature-class **add-to-map** methods (`FUN_0057b110`/`0056e6a0`/
+  `0057c170`/`005722a0`/`00573830`/`0057e770`/`00568840`/`00559790`).
+
+**Next session:** trace what *creates + adds* the initial buildings for a fresh
+new game (the `FUN_00498760` sim world-build / per-town `FUN_00595ca0`) + the
+`+0x3fc` id↔object registrar. **Recommended:** a live **write-trace** hooking
+`FUN_00559810`/`FUN_005934e0` during the world-load burst (frames 336-337) to
+capture per-building creation call stacks — the `--arc-file-trace` pattern that
+found the M2 loaders. The sprite/blit machinery is already proven; the missing
+piece is **placement + per-object type**, both sim-side.
 
 ---
 
