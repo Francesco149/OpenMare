@@ -124,7 +124,8 @@ Every right-panel screen draw on a steady in-game frame, top→bottom (source di
 | y    | x    | w×h     | source                                  | ret       | port |
 |-----:|-----:|---------|-----------------------------------------|-----------|------|
 | 0    | 996  | 284×42  | HauptscreenB800 (top bar)               | 0x4ad829  | ✅ B |
-| 0    | 1028 | 30×47   | top-bar coin/money button               | 0x4af5e2  | ⬜   |
+| 0    | 1028 | 30×47   | top-bar coin button (frames_konto)      | 0x4af5e2  | ✅ (pm42b — static frame 0; retail glints continuously: expected dynamic residual) |
+| 0    | 1248 | 35×29   | top-bar hourglass (frames_sanduhr)      | (CAnimButton) | ✅ (pm42b — static frame 0; static in retail too, clean) |
 | 42   | 996  | 24×558  | HauptscreenC800 (panel left bar)        | 0x4ad829  | ✅ C |
 | 42   | 1021 | 257×226 | minimap composite                       | 0x59c68f  | ✅   |
 | 42/53/257 | 1020 | karte strips | minimap carved frame (anims 59–62) | 0x4ad829 | ✅ |
@@ -241,10 +242,32 @@ The class was RE'd while chasing the lip:
   `FUN_004bca00` = swap archive to `DAT_006dccc8` + **`sgl_LoadMemoryTexture
   (name, flags)`** (`[0x6da990]`) + restore. So every default TEXCOL texture
   loads with **flags 3**, the exact call our font loader already used.
-- **Port-relevant:** the *next* `0x4af5e2` widget (top-bar coin button 30×47
-  @ (1028,0)) is the same machinery — find its `[AnimButton]`/`[TEXCOL]`
-  entry (GAMESCREEN0's `AnimButton1/2` coin/hourglass keys) and it should
-  port as another asset blit.
+- **The anim stepper (`vtbl+0xf4` pre-render = `0x4af600`, also a Ghidra-gap
+  fn):** `if (this+0xc8 == 0) idle` (just re-resolve the handle); else
+  `period = this+0xd0`; period 0 → `frame(+0xa8)++` every tick, else
+  `steps = round((DAT_006dccf8 − this+0xd4) / period)` (virtual ms),
+  `frame += steps`, re-anchor `+0xd4`. When `frame ≥ framecount(+0xcc)`:
+  decrement repeat `+0xc8`, or if exhausted switch to the **queued program**
+  `{col ← +0xb8, repeat ← +0xc0, period ← +0xc4}` (zeroed after),
+  `+0xcc = FUN_004c5850(col)` (frame count), `frame = 0`. Resolved handle
+  cached at `+0xb4`. `vtbl+0x98` (Update) just forwards to `vtbl+0x9c`
+  (Draw) with `(arg,0,0,0)`.
+- **The two top-bar instances (pm42b, both ported as static frame 0):**
+  `screenGame.ini [AnimButton1]` = the **coin/money button** — `TexCol=1`
+  from `buttons.ini` = `images/frames_konto/konto00*.tga` (30×47 RGBA,
+  30-frame coin-glint loop; cols 1–3 = hover `konto01*` ×25 / pressed
+  `konto0201/0202`, per `HoverSet=2 PressedSet=3`), `Pos=32 0` →
+  **(panel+32, 0)** (panel-relative, ≠ the sidemenu lip's 800-baseline
+  convention — different parent view). `[AnimButton2]` = the **hourglass**
+  ("sanduhr") — `TexCol=2` = `images/frames_sanduhr/sanduhr00*.tga` (35×29
+  RGBA sand-flow anim ×30 + hover/pressed), `Pos=252 0` → **(panel+252, 0)**.
+  Both RGBA-over-wood → `sgl_blit_alpha` (`worldrender.c
+  draw_topbar_buttons`). **Retail's coin glints continuously in-game** (the
+  glint anim re-queues; frame-steps every ~3 engine frames in the
+  `ingame-panel` session) so the coin band is an *expected dynamic residual*
+  for the static port (water-animation policy); the hourglass is static in
+  retail and compares clean (the only ≥30-level diffs in its band are the
+  date-text tail at x≤1248 — the *text* widget, still unported).
 
 ## Port integration (`src/worldrender.c`)
 

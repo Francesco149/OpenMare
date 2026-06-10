@@ -576,6 +576,57 @@ static void draw_detail_lip(int screen_w)
         sgl_blit_alpha(g_shadow_tex, 0, 0, dx, SHADOW_Y, SHADOW_W, SHADOW_H);
 }
 
+/* Top-bar AnimButtons — the coin/money button and the hourglass, the two
+ * screenGame.ini [AnimButton1/2] widgets drawn over chrome B (RGBA TGAs with
+ * soft shadows onto the wood → sgl_blit_alpha, like the toolbar):
+ *   [AnimButton1] TexCol=1 (buttons.ini) = images/frames_konto/konto00*.tga
+ *     (30×47, a 30-frame coin-glint idle anim), Pos=32 0  → (panel+32, 0).
+ *   [AnimButton2] TexCol=2 = images/frames_sanduhr/sanduhr00*.tga (35×29,
+ *     sand-flow anim), Pos=252 0 → (panel+252, 0).
+ * The port is a static scene: we draw frame 0 of each neutral collection.
+ * Retail steps the frame via CAnimButton's pre-render slot (0x4af600:
+ * frame += round(elapsed/period) on the virtual clock DAT_006dccf8, repeat/
+ * queue fields +0xb8/+0xc0/+0xc4) — the coin glints continuously in-game, so
+ * its band is an EXPECTED dynamic residual vs retail (same policy as water
+ * animation) until the port animates widgets.  Both load via the TEXCOL call
+ * sgl_LoadMemoryTexture(name, 3) (UseAlpha default — see draw_detail_lip). */
+#define COIN_X    32   /* panel-relative INI Pos */
+#define COIN_W    30
+#define COIN_H    47
+#define HOURGLASS_X 252
+#define HOURGLASS_W 35
+#define HOURGLASS_H 29
+
+static void *g_coin_tex, *g_hourglass_tex;
+
+static void draw_topbar_buttons(int screen_w)
+{
+    if (!sgl_LoadMemoryTexture) return;
+
+    if (!g_coin_tex || !g_hourglass_tex) {
+        int prior = 0;
+        if (sgl_SetArchive) prior = ((sgl_SetArchive_fn)sgl_SetArchive)(g_container);
+        if (!g_coin_tex) {
+            g_coin_tex = ((sgl_LoadMemoryTexture_fn)sgl_LoadMemoryTexture)(
+                "images/frames_konto/konto0001.tga", 3);
+            if (g_log) g_log("draw_topbar_buttons: konto0001 load → %p", g_coin_tex);
+        }
+        if (!g_hourglass_tex) {
+            g_hourglass_tex = ((sgl_LoadMemoryTexture_fn)sgl_LoadMemoryTexture)(
+                "images/frames_sanduhr/sanduhr0001.tga", 3);
+            if (g_log) g_log("draw_topbar_buttons: sanduhr0001 load → %p", g_hourglass_tex);
+        }
+        if (sgl_SetArchive) ((sgl_SetArchive_fn)sgl_SetArchive)(prior);
+    }
+
+    int panel = screen_w - PANEL_W;
+    if (g_coin_tex)
+        sgl_blit_alpha(g_coin_tex, 0, 0, panel + COIN_X, 0, COIN_W, COIN_H);
+    if (g_hourglass_tex)
+        sgl_blit_alpha(g_hourglass_tex, 0, 0, panel + HOURGLASS_X, 0,
+                       HOURGLASS_W, HOURGLASS_H);
+}
+
 void worldrender_draw(const world_t *w, int screen_w, int screen_h)
 {
     if (!g_ready || !w || !w->town.layer[0]) return;
@@ -624,6 +675,9 @@ void worldrender_draw(const world_t *w, int screen_w, int screen_h)
      * first widget off the alpha wall, quirk #22).  The minimap is drawn
      * separately by main.c after this returns. */
     draw_toolbar(screen_w);
+
+    /* Top-bar coin + hourglass AnimButtons (static frame 0 of each). */
+    draw_topbar_buttons(screen_w);
 
     /* Detail-square top border: the parchment-scroll lip (keyed) + its alpha
      * drop-shadow (sgl_blit_alpha).  Drawn after the chrome so the detail-square

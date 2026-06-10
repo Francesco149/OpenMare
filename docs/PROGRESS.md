@@ -66,16 +66,53 @@ pair pushed to the feed — **pending user sign-off**, then a
   anatomy, TEXCOL loader + flags formula, the second `0x4af5e2` user),
   `engine-quirks.md` **#48**, panel-map row updated.
 
+### pm42b (same session) — top-bar coin + hourglass AnimButtons ported
+
+Took next-pick #1 immediately. Both `screenGame.ini` `[AnimButton1/2]`
+widgets land as static frame-0 alpha composites
+(`worldrender.c draw_topbar_buttons`):
+
+- **Coin/money button** — `TexCol=1` (buttons.ini) =
+  `images/frames_konto/konto00*.tga`, 30×47 RGBA ×30 glint frames (+hover
+  `konto01*` ×25, pressed `0201/0202` per `HoverSet=2 PressedSet=3`),
+  `Pos=32 0` → (panel+32, 0). **Pos here is panel-relative** (the lip's
+  sidemenu Pos was 800-screen-baseline — different parent view).
+- **Hourglass** — `TexCol=2` = `images/frames_sanduhr/sanduhr00*.tga`,
+  35×29 RGBA sand-flow frames, `Pos=252 0` → (panel+252, 0).
+- **The anim stepper RE'd** (`vtbl+0xf4` = `0x4af600`, another Ghidra-gap
+  fn): `frame += round(elapsed/period)` on the virtual clock
+  `DAT_006dccf8`, repeat counter `+0xc8`, queued next-program
+  `{+0xb8,+0xc0,+0xc4}`, frame count via `FUN_004c5850`. Documented in
+  `ingame-ui-frame.md` §CAnimButton for the eventual widget-anim port.
+- **Verification:** hourglass = static in retail, compares clean (its band's
+  only ≥30 diffs are the *date-text* tail at x≤1248 — text still unported).
+  Coin: retail **glints continuously** (steps every ~3 engine frames in the
+  session) → static port frame 0 matches retail's glint start (maxAbs 7 @
+  session frame 1) and is an **expected dynamic residual** on later frames
+  (water-animation policy). Feed: `pm42b · top-bar coin + hourglass`
+  (`runs/topbar/topbar_cmp_zoom4.png`) — pending user sign-off.
+- **Methodology note:** numeric template-matching of the hourglass against
+  the band kept failing because the *wood chrome itself* passes a naive
+  gold-color predicate and the date text pollutes the window — the 8× visual
+  + in-situ port render settled it immediately. Composite-then-compare in
+  situ beats asset-vs-screen matching for small alpha widgets.
+
+What's left in the top bar: the **money/date text** (TopFontID=2,
+MoneyUpdateMS=60) and the coin's "10.007" label — the font/text-widget
+subsystem, a fresh unit.
+
 ### Next session — likely picks
 
-1. **Top-bar coin/money button** (30×47 @ (1028,0), the other `0x4af5e2`
-   draw) — same CAnimButton machinery; find its `[AnimButton]`/`[TEXCOL]` in
-   screenGame.ini (`AnimButton1/2` coin/hourglass keys) and blit the asset.
-   Then top-bar text (font path exists — fonts already load).
+1. **Top-bar money/date TEXT** (the last gap in the top-bar band): the
+   engine's font/text widget over chrome A/B — port already loads font
+   atlases (main.c font specs), needs the glyph-layout RE + the two strings'
+   sources (money = state, date = calendar).
 2. **Minimap content** (markers/viewport box from live state) or the
    **minimap inner bevel** (needs user re-OK — touches confirmed-1:1 frame).
-3. **V1.1 version-glyph diff** (menu-idle worklist) — small, isolated.
-4. **S2 studio depth** (triage cmd, crop-zoom drill, feed-push button) or
+3. **CAnimButton anim playback in the port** (the stepper is RE'd —
+   would make the coin glint + future widget anims live; pairs with S3).
+4. **V1.1 version-glyph diff** (menu-idle worklist) — small, isolated.
+5. **S2 studio depth** (triage cmd, crop-zoom drill, feed-push button) or
    **S3 segtrace replay** (the big engine milestone).
 
 ---
