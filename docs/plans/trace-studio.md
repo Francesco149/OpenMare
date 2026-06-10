@@ -185,6 +185,17 @@ migrates into trace ops and `forced_state` dies.
   (recaptured). See findings/input-trace.md §"Anchor-gated segtrace replay".
 - Menu round-trip traces now replay anchor-gated on both targets; `forced_state`
   shrinks to INGAME only (until scene_push/save-load port).
+- ✅ **port scene_push → first sub-screen replays (pm55)** — the menu's
+  scene_push now has a port seam (`menu_set_scene_push` → `main_scene_push`),
+  and the first sub-screen renders: Single Game (item 2, scene 3) = the new-game
+  "Game settings" backdrop (`src/subscreen.c`). The port-side SUBSCREEN anchor
+  fires (`anchor_world.subscreen_active`), so the port **genuinely replays
+  MAIN_MENU → SUBSCREEN** — `forced_state` is now retired for the menu
+  round-trip up to SUBSCREEN (INGAME-only remains). New live session
+  **`newgame-subscreen`** (`forced_state:false`, both sides replay the same
+  segtrace; backdrop user-confirmed 1:1, pm55). The port drive now stages the
+  spec's input trace into the game dir so a port-replay session is
+  self-contained (`drive/port.py`).
 - TraceEditor returns (message-row flavored), working-trace model from
   openrecet (edit → recapture without re-recording).
 

@@ -1,0 +1,33 @@
+{
+  "trace": "traces/new_game.seg.jsonl",
+  "window": {
+    "anchor": "SUBSCREEN",
+    "start": 4,
+    "count": 16,
+    "stride": 2
+  },
+  "port": {
+    "args": [
+      "--input-trace",
+      "new_game.seg.jsonl"
+    ],
+    "forced_state": false,
+    "frames": 450,
+    "timeout_ms": 90000,
+    "crop": [
+      0,
+      0,
+      800,
+      600
+    ]
+  },
+  "retail": {
+    "resolution": null,
+    "max_frames": 450,
+    "duration_ceiling_ms": 120000,
+    "force_windowed": true
+  },
+  "rng_seed": 12648430,
+  "amp": 6.0,
+  "notes": "Single-Game NEW-GAME-SETUP sub-screen (scene 3) — retail's 'Game settings' dialog (trader name / world map / home town / starting year / difficulty / game speed + Back/Start). MILESTONE: the PORT genuinely REPLAYS here — forced_state:false. Both targets replay the same anchor-gated segtrace new_game.seg.jsonl; the replayed 'Single Game' click drives MAIN_MENU -> SUBSCREEN on each (retail SUBSCREEN@~216, port@~206), retiring forced_state for the menu round-trip up to SUBSCREEN (S3). Both run the menu at native 800x600; port cropped to the 800x600 logical space. Ported: the full-screen backdrop images/Background/spieleinstellungen.jpg (the dark wood-panel scene; src/subscreen.c). DEFERRED (so the diff is EXPECTED, large, over the panel region): the parchment settings panel + field rows + values, the Back/Start buttons, and the 'Game settings' banner — all text + alpha widgets (engine-quirk #22). So the diff ribbon should show backdrop parity (modulo the 565 floor) with the whole settings panel lit on retail only. NOTE: the Stadtauswahl city-map is a LATER picker (the World-map/Home-town field), not scene 3 — pm12's scene-3=Stadtauswahl note was a mis-attribution, corrected here. rng 0xC0FFEE."
+}

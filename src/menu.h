@@ -39,8 +39,20 @@ int  menu_hit_test(int mx, int my);
  * menu_scene_blit_fn. */
 void menu_gold_blit(int item, int is_gold, int alpha, const RECT *rect);
 
-/* Handle a left click at (mx,my): Exit (item 7) → PostQuitMessage(0); the
- * other items are stubbed (logged) until their target screens are RE'd. */
+/* Port's scene_push: invoked when a menu item 0..6 is activated, carrying the
+ * retail (controller_va, scene_id) recovered pm12 (MENU_TARGET; findings/
+ * main-menu.md §"Click → sub-screen dispatch").  This is the seam where the
+ * menu hands off to a sub-screen — retail's FUN_0042f4f0 jump-table →
+ * scene_push(controller, sceneId).  main.c registers a handler that enters
+ * the ported sub-screen for known scene_ids (today only scene 3 = Single Game
+ * / city selection); unported ids it just logs.  When no handler is set
+ * (headless / host paths) menu_on_click falls back to its own stub log.
+ * Exit (item 7) never reaches here — it quits directly. */
+typedef void (*menu_scene_push_fn)(int item, unsigned controller_va, int scene_id);
+void menu_set_scene_push(menu_scene_push_fn fn);
+
+/* Handle a left click at (mx,my): Exit (item 7) → PostQuitMessage(0); items
+ * 0..6 hand off via the registered scene_push (or a stub log if none). */
 void menu_on_click(int mx, int my);
 
 void menu_shutdown(void);

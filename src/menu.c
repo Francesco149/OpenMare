@@ -176,6 +176,10 @@ static const menu_target_t MENU_TARGET[8] = {
     /* 7 Exit        */ { 0,        -5 },   /* returns exit code, no scene push */
 };
 
+static menu_scene_push_fn g_scene_push;
+
+void menu_set_scene_push(menu_scene_push_fn fn) { g_scene_push = fn; }
+
 void menu_on_click(int mx, int my)
 {
     int item = menu_hit_test(mx, my);
@@ -185,11 +189,18 @@ void menu_on_click(int mx, int my)
         PostQuitMessage(0);
         return;
     }
-    /* Items 0-6 enter a sub-screen via the scene-push primitive; none of those
-     * screens are ported yet, so this is a stub.  The recovered target is
-     * logged so the next person wiring it has the controller + scene id. */
+    /* Items 0-6 hand off to their target sub-screen via the port's scene_push
+     * (retail FUN_0042f4f0 jump-table → scene_push(controller, sceneId)).  The
+     * handler decides what's renderable (today: scene 3 = Single Game). */
+    if (g_scene_push) {
+        g_scene_push(item, MENU_TARGET[item].controller_va,
+                     MENU_TARGET[item].scene_id);
+        return;
+    }
+    /* No handler registered (headless / host paths): log the recovered target
+     * so the trace still shows where retail would have gone. */
     fprintf(stderr, "[menu] click on '%s' (item %d) → retail scene_push("
-            "[0x%06x], scene_id=%d) — sub-screen not yet ported (stub)\n",
+            "[0x%06x], scene_id=%d) — no scene_push handler (stub)\n",
             ITEM_NAME[item], item,
             MENU_TARGET[item].controller_va, MENU_TARGET[item].scene_id);
 }

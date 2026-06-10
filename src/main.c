@@ -46,6 +46,7 @@
 #include "cpr.h"
 #include "menu.h"
 #include "menu_scene.h"
+#include "subscreen.h"
 #include "call_trace.h"
 #include "anchor_trace.h"
 #include "input_segtrace.h"
@@ -144,6 +145,16 @@ static int       g_load_town = -1;  /* --load-town N: dev trigger for the M2 liv
 static world_t   g_world;           /* the loaded town world (kept for the eventual scrollmap render) */
 static int       g_world_loaded;    /* 1 once g_world owns a world (needs world_free at shutdown) */
 static int       g_render_town;     /* --render-town: dev — draw real 0.town tiles via the RE'd SGL recipe (M2 Inc-1 spike) */
+
+/* Interactive/replay screen state — which menu-level screen is up.  Orthogonal
+ * to --render-town (the forced-INGAME dev path, which overrides the render).
+ * Value = the retail sceneId so the trace reads naturally.  The menu's
+ * scene_push (menu_on_click → main_scene_push) advances MENU → SUBSCREEN;
+ * SUBSCREEN drives both the new-game-setup render AND the SUBSCREEN anchor
+ * (anchor_world.subscreen_active), so the port-side input-replay's SUBSCREEN
+ * segment opens exactly as retail's does. */
+enum { SCREEN_MENU = 0, SCREEN_SUBSCREEN_NEWGAME = 3 };  /* 3 = retail sceneId */
+static int       g_screen = SCREEN_MENU;
 static int       g_skip_mfc42;      /* --no-mfc42: skip the LoadLibraryA("mfc42.dll") presence-signal */
 static glcfg_t   g_glcfg;           /* gl.cfg + game.ini parsed values */
 /* Resolved render resolution — g_glcfg.width/height when set (from gl.cfg
@@ -274,6 +285,8 @@ static void sgl_shutdown(void);
 static void frame_limiter(void);
 static void main_loop_body(void);
 static void log_line(const char *fmt, ...);
+static void main_scene_push(int item, unsigned controller_va, int scene_id);
+static void screen_on_click(int mx, int my);
 
 int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdShow)
 {
@@ -420,6 +433,9 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
          * (colormap via cpr, atlas via sgl_LoadTexture); fail-soft to the
          * plain baked BG. See findings/main-menu.md. */
         if (g_sgl_archive) menu_init();
+        /* Wire the menu's scene_push to the port's sub-screen entry (Single
+         * Game → new-game setup); see main_scene_push + src/subscreen.c. */
+        menu_set_scene_push(main_scene_push);
         /* Inc-3 Phase B: stand up the per-item two-layer scene model and point
          * its terminal raster at the SGL gold-atlas blit. The frame loop now
          * drives selection + the walk (menu_scene_*) instead of the old inline
@@ -481,7 +497,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
          * (Exit → quit) without a real WM_LBUTTONDOWN. */
         if (g_click_test && g_frame_counter == 5) {
             g_click_test = 0;
-            menu_on_click(g_mouse_x, g_mouse_y);
+            screen_on_click(g_mouse_x, g_mouse_y);
         }
     }
 
@@ -733,6 +749,7 @@ static void sgl_shutdown(void)
         g_world_loaded = 0;
     }
     menu_shutdown();          /* free the CPU colormap (atlas is renderer-owned) */
+    subscreen_newgame_shutdown();  /* drop the sub-screen BG handle (renderer-owned) */
     if (g_input_trace_active) input_segtrace_free(&g_segtrace);
     cpr_unload();
     if (g_sgl_ready && sgl_FreeFont) {
@@ -994,6 +1011,42 @@ static int grab_screen_labeled(const char *label)
  * pt_x/pt_y (screen coords) vary with the window offset and are not used. The
  * actions mirror wndproc: a move updates the tracked cursor (the per-frame
  * hit-test latches the gold from it), a left-down dispatches the click. */
+/* Port's scene_push handler, registered with the menu (menu_set_scene_push):
+ * the seam where an activated menu item enters its sub-screen.  Mirrors retail
+ * FUN_0042f4f0's jump-table → scene_push(controller, sceneId).  Today only
+ * scene 3 (Single Game / new-game setup) is renderable; the others are logged
+ * with their recovered target so the trace still shows the intended hop. */
+static void main_scene_push(int item, unsigned controller_va, int scene_id)
+{
+    if (scene_id == SCREEN_SUBSCREEN_NEWGAME) {     /* 3 = Single Game */
+        if (subscreen_newgame_init()) {
+            g_screen = SCREEN_SUBSCREEN_NEWGAME;
+            log_line("scene_push: item %d → SUBSCREEN (New-Game setup, "
+                     "scene 3)", item);
+        } else {
+            log_line("scene_push: scene 3 BG failed to load — staying on menu");
+        }
+        return;
+    }
+    log_line("scene_push: item %d → scene %d controller [0x%06x] — sub-screen "
+             "not ported (stub)", item, scene_id, controller_va);
+}
+
+/* Route a left click to the active screen's handler.  Only the main menu
+ * consumes clicks today; in a sub-screen the menu colormap is the WRONG
+ * hit-test (a replayed click could spuriously land on a menu item), so we
+ * deliberately keep sub-screen clicks inert until that screen's widgets are
+ * ported.  Mouse tracking (g_mouse_x/y) is updated by the caller. */
+static void screen_on_click(int mx, int my)
+{
+    if (g_screen == SCREEN_MENU)
+        menu_on_click(mx, my);
+    /* SCREEN_SUBSCREEN_NEWGAME: the new-game-setup fields + Back/Start buttons
+     * aren't ported yet, so the replay's setup/Start clicks land here and do
+     * nothing — the port holds at SUBSCREEN while retail proceeds to INGAME,
+     * i.e. forced_state shrinks to INGAME-only as the S3 plan describes. */
+}
+
 static void input_replay_dispatch(const struct seg_row *row, void *user)
 {
     int cx = (int)(short)(row->lparam & 0xffff);
@@ -1004,7 +1057,7 @@ static void input_replay_dispatch(const struct seg_row *row, void *user)
         break;
     case WM_LBUTTONDOWN:
         g_mouse_x = cx; g_mouse_y = cy;
-        menu_on_click(cx, cy);    /* no-op outside the menu (hit-test → -1) */
+        screen_on_click(cx, cy);  /* menu only; inert in a sub-screen */
         break;
     default:
         break;                    /* button-up / keyboard: menu acts on the down edge */
@@ -1060,7 +1113,10 @@ static void anchor_frame_tick(void)
          * else 1 (menu shell). Lets --capture-at-anchor INGAME fire on the
          * port so one anchor spec drives both targets (trace-studio S1). */
         .game_mode        = (g_render_town && g_world_loaded) ? 10 : 1,
-        .subscreen_active = 0,   /* no sub-screen object ported yet */
+        /* A ported sub-screen is up ⟺ the port is in one (retail: subscreen_ptr
+         * != 0).  Drives the SUBSCREEN anchor so the input-replay's SUBSCREEN
+         * segment opens on the port exactly as on retail. */
+        .subscreen_active = (g_screen == SCREEN_SUBSCREEN_NEWGAME),
         .menu_ready       = g_menu_rendered,
     };
     anchor_trace_tick(&g_anchor_state, g_frame_counter, aw, anchor_emit_tee, NULL);
@@ -1256,6 +1312,14 @@ static void main_loop_body(void)
             /* M2 Inc-1 dev spike — draw 0.town tiles instead of the menu. */
             render_town_dev();
             g_menu_rendered = 1;
+        } else if (g_screen == SCREEN_SUBSCREEN_NEWGAME) {
+            /* Single Game / new-game-setup sub-screen (scene 3) — the menu's
+             * scene_push entered it.  Full-screen "Game settings" backdrop (the
+             * settings panel / Back / Start widgets are deferred; see
+             * subscreen.c).  Keeps g_menu_rendered set so anchor capture stays
+             * armed across the hop. */
+            subscreen_newgame_render();
+            g_menu_rendered = 1;
         } else if (g_tex_bg) {
             ((sgl_SetRenderSource_fn)sgl_SetRenderSource)((int)g_tex_bg);
             /* Hauptmenu.jpg is authored 800×600 — drawn in the menu's logical
@@ -1288,7 +1352,7 @@ static void main_loop_body(void)
          * Hit-test the tracked mouse → set the scene's selected item, then walk
          * the view tree (menu_scene_render drives menu_gold_blit per gold layer
          * and steps the Inc-4 fade). Replaces the old inline menu_draw. */
-        if (!g_render_town) {
+        if (!g_render_town && g_screen == SCREEN_MENU) {
             menu_scene_set_selected(menu_hit_test(g_mouse_x, g_mouse_y));
             menu_scene_render();
         }
@@ -1438,7 +1502,7 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_LBUTTONDOWN:
         /* Click dispatch reads the same tracked position (matches retail's
          * button handlers, which read the cursor globals, not lParam). */
-        menu_on_click((int)(short)LOWORD(lp), (int)(short)HIWORD(lp));
+        screen_on_click((int)(short)LOWORD(lp), (int)(short)HIWORD(lp));
         return 0;
     case WM_ERASEBKGND:
         /* Suppress GDI background erase — DDraw owns the client area

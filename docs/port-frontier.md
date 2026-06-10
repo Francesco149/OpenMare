@@ -8,8 +8,8 @@ own engine callees ported, so it can land today with zero new dependencies. Sort
 OpenMare's src/ is still a thin drop-in shell, so this set is small today and grows as ports land. For the *forward* port path (WinMain → title → menu → campaign) that isn't yet reachable from
 ported code, see `ROADMAP.md`.
 
-- frontier functions: **166**
-- of those, zero-dependency **leaves: 58** (recommended order below)
+- frontier functions: **177**
+- of those, zero-dependency **leaves: 59** (recommended order below)
 
 ## Leaf shortlist — portable today (top 40 by ported-caller count)
 
@@ -50,11 +50,11 @@ ported code, see `ROADMAP.md`.
 | 0x5825f0 | 86 | 1 | NPC AI + hex pathfinding + map tile render + melee |
 | 0x59dbe0 | 87 | 1 | NPC AI + hex pathfinding + map tile render + melee |
 | 0x582130 | 90 | 1 | NPC AI + hex pathfinding + map tile render + melee |
+| 0x4b03e0 | 96 | 1 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x568ab0 | 101 | 1 | NPC AI + hex pathfinding + map tile render + melee |
 | 0x460680 | 103 | 1 | CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool |
 | 0x4b3d50 | 115 | 1 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x58dac0 | 126 | 1 | NPC AI + hex pathfinding + map tile render + melee |
-| 0x54e520 | 127 | 1 | settlement data + caravan logistics + diplomacy + building + naval ops |
 
 ## Full frontier by address band
 
@@ -85,7 +85,7 @@ ported code, see `ROADMAP.md`.
 | 0x42aae0 | 664 | 1 | 3 |  |
 | 0x422fc0 | 1002 | 1 | 9 |  |
 
-### game-screen setup + frame logic + save/load + title->menu dispatch (9)
+### game-screen setup + frame logic + save/load + title->menu dispatch (10)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -93,6 +93,7 @@ ported code, see `ROADMAP.md`.
 | 0x43e148 | 158 | 1 | 4 |  |
 | 0x4349a0 | 184 | 1 | 0 | ✓ |
 | 0x43edb0 | 193 | 1 | 1 |  |
+| 0x434b40 | 248 | 1 | 9 |  |
 | 0x43ea60 | 370 | 1 | 3 |  |
 | 0x43fba0 | 372 | 1 | 4 |  |
 | 0x43e8e0 | 380 | 1 | 2 |  |
@@ -106,7 +107,7 @@ ported code, see `ROADMAP.md`.
 | 0x444ba0 | 42 | 1 | 1 |  |
 | 0x4429d0 | 58 | 1 | 0 | ✓ |
 
-### CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool (10)
+### CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool (11)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -117,6 +118,7 @@ ported code, see `ROADMAP.md`.
 | 0x46c350 | 36 | 1 | 0 | ✓ |
 | 0x4624a0 | 44 | 1 | 1 |  |
 | 0x4649f0 | 99 | 1 | 1 |  |
+| 0x464ad0 | 102 | 1 | 2 |  |
 | 0x460680 | 103 | 1 | 0 | ✓ |
 | 0x464730 | 205 | 1 | 0 | ✓ |
 | 0x464410 | 280 | 1 | 1 |  |
@@ -129,7 +131,7 @@ ported code, see `ROADMAP.md`.
 | 0x497ee0 | 369 | 1 | 5 |  |
 | 0x49c0d0 | 462 | 1 | 2 |  |
 
-### screen dispatcher + world view + archive load + SGL thunks (8)
+### screen dispatcher + world view + archive load + SGL thunks (10)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -140,9 +142,11 @@ ported code, see `ROADMAP.md`.
 | 0x4aecd0 | 372 | 2 | 0 | ✓ |
 | 0x4a63c0 | 59 | 1 | 1 |  |
 | 0x4a61b0 | 87 | 1 | 2 |  |
+| 0x4acdd0 | 105 | 1 | 3 |  |
+| 0x4acea0 | 228 | 1 | 2 |  |
 | 0x4ac700 | 518 | 1 | 3 |  |
 
-### main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader (18)
+### main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader (21)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -157,24 +161,31 @@ ported code, see `ROADMAP.md`.
 | 0x4bb390 | 38 | 1 | 0 | ✓ |
 | 0x4b4e30 | 54 | 1 | 1 |  |
 | 0x4b15f0 | 80 | 1 | 2 |  |
+| 0x4b03e0 | 96 | 1 | 0 | ✓ |
 | 0x4b3d50 | 115 | 1 | 0 | ✓ |
+| 0x4b4920 | 147 | 1 | 2 |  |
 | 0x4bbe40 | 164 | 1 | 0 | ✓ |
 | 0x4b2b00 | 204 | 1 | 0 | ✓ |
 | 0x4bf110 | 218 | 1 | 4 |  |
 | 0x4b8940 | 247 | 1 | 1 |  |
+| 0x4b4af0 | 375 | 1 | 2 |  |
 | 0x4b58c0 | 399 | 1 | 1 |  |
 | 0x4be1e0 | 1184 | 1 | 5 |  |
 
-### window/input init + vec/matrix math + sim economy + mem/list utils (6)
+### window/input init + vec/matrix math + sim economy + mem/list utils (10)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
 | 0x4c1b90 | 7 | 2 | 0 | ✓ |
 | 0x4c1b20 | 58 | 2 | 0 | ✓ |
 | 0x4d2ec0 | 9 | 1 | 0 | ✓ |
+| 0x4c6a30 | 105 | 1 | 2 |  |
+| 0x4c99f0 | 122 | 1 | 1 |  |
 | 0x4c78b0 | 129 | 1 | 0 | ✓ |
+| 0x4c6910 | 139 | 1 | 3 |  |
 | 0x4d8f00 | 165 | 1 | 1 |  |
 | 0x4d2ed0 | 190 | 1 | 2 |  |
+| 0x4c9790 | 238 | 1 | 3 |  |
 
 ### contract bytecode VM + town economy + char mgmt + world tick + ships (2)
 

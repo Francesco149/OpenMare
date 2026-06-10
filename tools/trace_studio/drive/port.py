@@ -72,6 +72,21 @@ def capture_port(*, spec: Spec, port_dir: Path, result: dict) -> None:
     (grabs / ANCHORS_NAME).unlink(missing_ok=True)
     pre_existing = {p.name for p in grabs.iterdir()}
 
+    # Stage the spec's input trace into the game dir so the exe (cwd = game
+    # dir) finds it via a bare `--input-trace <basename>` in port_args. Keeps a
+    # port-replay session self-contained: the port replays the SAME segtrace
+    # retail does (frida_capture stages it host-side; here we mirror it into the
+    # game dir). No-op for forced_state / idle sessions (no trace).
+    if spec.trace:
+        src = spec.resolve_trace()
+        dst = gd / src.name
+        try:
+            if not dst.exists() or dst.read_bytes() != src.read_bytes():
+                shutil.copyfile(src, dst)
+                _log(f"staged input trace → {dst.name}")
+        except OSError as e:                          # noqa: BLE001 — non-fatal
+            _log(f"trace stage failed ({e!r}) — port replay may not load")
+
     win = spec.window
     cap_flags: list[str] = []
     for cs in win.cap_specs():

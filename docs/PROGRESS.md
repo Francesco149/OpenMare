@@ -7,6 +7,80 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-10 (pm55) — first ported menu SUB-SCREEN: Single Game → new-game "Game settings" (scene 3); port now REPLAYS to SUBSCREEN (forced_state retired for the menu round-trip)
+
+Picked the top "next session" candidate — **port the menu sub-screens
+(scene_push)**, "the real unblock for a full menu→in-game replay on the PORT."
+Landed the first one end-to-end and **user-confirmed 1:1** on the studio feed.
+
+### What landed (one tested commit)
+
+The menu's `scene_push` now has a port-side seam, and the first sub-screen
+renders:
+
+- **`src/subscreen.c` / `.h`** — the ported sub-screen module. First screen:
+  Single Game (menu item 2, retail **sceneId 3**) = the new-game **"Game
+  settings"** dialog. Explicit-draw (PLAN §3, like `worldrender.c draw_chrome`)
+  — we render the screen's visible payload, NOT retail's MFC controller
+  (`FUN_00496c90`, vtable `0x66f6c8`). First piece: the full-screen backdrop
+  `images/Background/spieleinstellungen.jpg` (opaque JPG, loaded slot 3 like the
+  menu BG). The settings panel / field text / Back-Start buttons are deferred
+  (text + alpha widgets, quirk #22).
+- **`src/menu.{c,h}`** — `menu_set_scene_push(fn)`: items 0–6 now hand off to a
+  registered scene_push with the recovered `(controller_va, sceneId)` (pm12
+  `MENU_TARGET`), falling back to the old stub log when none is set.
+- **`src/main.c`** — `main_scene_push` (scene 3 → enter
+  `SCREEN_SUBSCREEN_NEWGAME`; others log stub), a `screen_on_click` router
+  (clicks inert in a sub-screen — the menu colormap is the wrong hit-test), the
+  per-frame SUBSCREEN render branch, and — the load-bearing bit —
+  `anchor_world.subscreen_active = (g_screen == SUBSCREEN)` so the **SUBSCREEN
+  anchor fires on the port** and the input-replay's SUBSCREEN segment opens.
+
+### The identity correction (why verifying against retail matters)
+
+I first built the backdrop as `Vollansichtskarte800.bmp` (the Hanse city map),
+trusting pm12's note that scene 3 = `Stadtauswahl.ini` (city selection). The
+studio diff immediately said otherwise: **mean-abs 65, 99.6% of pixels
+differing** — two unrelated images. Retail's scene-3 SUBSCREEN is the **"Game
+settings"** dialog (trader name / world map / home town / starting year /
+difficulty / game speed). The Stadtauswahl city map is a **later** picker (the
+World-map/Home-town field), not the scene-3 entry — pm12 mis-attributed it.
+Re-pointed at `spieleinstellungen.jpg` → diff dropped to **mean-abs 9.0, 11%**
+(the 11% = the deferred settings panel, retail-only).
+
+### Verified live + user-confirmed
+
+New studio session **`newgame-subscreen`** (port `--input-trace
+new_game.seg.jsonl`, **`forced_state:false`** — the port genuinely replays
+there — vs retail replaying the same segtrace): `MAIN_MENU@1` → replayed Single
+Game click → `scene_push: item 2 → SUBSCREEN (scene 3)` → **`SUBSCREEN@206`**
+(retail `@~216`), 16/16 paired frames, kept-count parity OK. **User confirmed
+the background is 1:1** and the diff correctly isolates the settings panel
+(feed `pm55`). Recorded in `findings/verified-parity.md`. The port-drive now
+stages the spec's segtrace into the game dir so the replay session is
+self-contained (`tools/trace_studio/drive/port.py`).
+
+This is the milestone step the S3 plan named: **`forced_state` shrinks to
+INGAME-only** for the menu round-trip — the port walks MAIN_MENU → SUBSCREEN by
+itself now.
+
+**Findings:** `docs/findings/subscreen-newgame.md` (new); `verified-parity.md`
+(new row); `main-menu.md` scene-3 note corrected via the new finding.
+
+### Next session — likely picks
+
+1. **Flesh out the new-game-setup screen** — the settings panel (parchment +
+   field rows), the field **text** + values, and the **Back/Start** buttons.
+   Start → world load is the SUBSCREEN→INGAME transition (M2 save/load already
+   ported; just the trigger). That would let the port replay PAST SUBSCREEN.
+2. **Port the other sub-screens' backdrops** — cheap now (`Background/*.jpg` +
+   the same seam): Options (scene 2 `optionen.jpg`), Load/Save, Multiplayer.
+3. **The World-map/Home-town city picker** (`Stadtauswahl.ini` Hanse map +
+   `p_global_stadt01.tga` city dots) — the screen I first mistook for scene 3.
+4. **S3 finish — TraceEditor return** (still open from pm54).
+
+---
+
 ## 2026-06-10 (pm54) — trace-studio S3 piece 3: the RETAIL agent replays the anchor-gated segtrace (INGAME@339 re-verified) — S3 core complete
 
 Continued the S3 trace-studio milestone with its last core piece. The retail
