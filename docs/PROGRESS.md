@@ -7,6 +7,88 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-10 (pm51–53) — trace-studio S3: segtrace v1 — the distiller + the PORT-side anchor-gated replay (`--input-trace`), menu hover verified live
+
+User picked the **S3 trace-studio milestone** ("the big engine milestone:
+port-side segtrace replay") as the next direction. Landed two of its three
+pieces — the segtrace *format* + the genuinely-new *port-side replay* — in
+three tested commits. The retail side already replays raw JSONL at absolute
+frames (reaches INGAME@339); piece 3 (re-pointing it at the segtrace,
+anchor-gated) is the last step and is deferred because it touches that delicate
+proven path.
+
+### What a segtrace is (the format both targets share)
+
+A recording's two **absolute-frame** streams — the window-message trace
+(`input.jsonl`) + the anchor firings (`anchors.jsonl`) — collapse into an
+**anchor-gated** JSONL: each anchor firing → a `{"wait":NAME}` sync op, and the
+messages after it are rebased to frames **relative to that anchor**. On replay
+each side spins until the named state *actually* fires, then counts frames from
+there — so a load that stretches under turbo can't desync the inputs after it.
+The op vocabulary (`wait` / `{frame,msg,…}` input / `caprange`) is exactly what
+`model/segments.parse_segments` already read, so one format feeds the studio
+timeline, the port, and (eventually) the retail agent.
+
+### pm51 — the distiller (`tools/distill_segtrace.py` + `model/distill.py`)
+
+Pure core + thin CLI; mirrors openrecet's `emit_anchor_segments` adapted for our
+discrete message rows (we keep rows verbatim, only rewrite `frame`; slim off
+recording-only `seq/t_ms/hwnd`). Tested incl. a **round-trip** through
+`parse_segments`/`resolve_bases`/`item_abs` that proves the rebase is
+invertible. Named `distill_segtrace.py` to avoid colliding with the existing
+ddmin minimiser `tools/analyze/distill_trace.py`.
+
+### pm52 — the replay scheduler core (`src/input_segtrace.{c,h}`)
+
+The **inverse** of the distiller, as a PURE C state machine (no Win32/engine),
+split like `anchor_trace.c`: parse the segtrace, then `input_replay_on_anchor`
+opens a segment when its `{wait}` fires (base = the firing frame) and
+`input_replay_tick` dispatches due rows via a callback. Host test (24 checks,
+ASan/UBSan clean): replaying the new-game segtrace recovers the ORIGINAL
+absolute frames, and when SUBSCREEN fires LATE (250 not 216) the confirm click
+rebases to 360 not 326 — **turbo-immunity, demonstrated**.
+
+### pm53 — wired into the drop-in (`--input-trace`)
+
+`main.c`: load at init, `input_replay_on_anchor` in the anchor sink,
+`input_replay_tick` per frame, dispatch → `g_mouse_x/y` (moves) + `menu_on_click`
+(left-down). Coords from **lParam (client)**, which == the port's 800×600 menu
+logical space (menus recorded windowed at 800×600 — verified: new_game's
+Single-Game click lParam = client (298,271) = that item's atlas box; the screen
+`pt_x/pt_y` are ignored). `traces/new_game.seg.jsonl` + `.anchors.jsonl`
+sidecar committed (regenerable from `new_game.jsonl`).
+
+**Verified live** (`run-openmare.sh`, hidden+capture): `input trace →
+new_game.seg.jsonl (4 segments)`, MAIN_MENU@1 opens the segment, the gold
+**tracks the replayed cursor down onto Single Game** (captured MAIN_MENU+180/
++205 change-bbox = (180,239) = Single Game's atlas slot), then the replayed
+click hit-tests item 2 → `scene_push` stub. **Montage pushed to the feed**
+("pm53 · PORT replays new_game segtrace (MAIN_MENU hover)") — *pending user
+eyeball*. Because the menu sub-screens are unported, the replay stops at
+MAIN_MENU (SUBSCREEN/INGAME segments never open on the port) — `forced_state`
+shrinks to INGAME-only exactly as the S3 plan predicted.
+
+### Next session — likely picks
+
+1. **S3 piece 3 — retail agent segment-gated replay.** Re-point
+   `openmare-agent.js`'s replay at the segtrace: gate each segment on the
+   agent's own anchor firing (rebase rows on the firing frame) instead of
+   absolute frames, so retail consumes the SAME segtrace the port does and
+   gains turbo-immunity. **Careful:** touches the delicate proven path (the
+   `g_dispatch_hwnd` IME class-gate, the frame-drain) — re-verify INGAME@339
+   (`runs/ingame-fix-*`) after. This completes S3's core.
+2. **Port menu sub-screens (scene_push).** The real unblock for a full
+   menu→in-game replay on the port: `menu_on_click` items 0–6 are stubs
+   (`src/menu.c` MENU_TARGET has the recovered controller VAs + scene ids).
+   Porting Single-Game's sub-screen (scene 3) would let the port replay through
+   SUBSCREEN — a much bigger milestone (sub-screen render + the new-game UI).
+3. **User eyeball queue:** pm44–pm50 minimap items + **pm53 menu-hover replay**
+   → promote verified-parity rows.
+4. **Minimap markers** (still the deferred scope call: fake town-0 dots vs wait
+   for live sim state).
+
+---
+
 ## 2026-06-10 (pm50) — trace-studio S2: crop-zoom → llm-feed push (box-select a divergence → ≥3:1 NEAREST port│retail│Δ triptych → the user's phone)
 
 S2's second piece. The user's standing verification loop is *crop a region →
