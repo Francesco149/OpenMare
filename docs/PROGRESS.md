@@ -58,9 +58,13 @@ trust Ghidra's arg count):
 
 ### Next session (clearly scoped, same tool)
 
-1. **Placement data source** — what `FUN_00498760` iterates to choose each
-   building's template + origin (the per-building roster the orchestrator walks).
-   Trace the add-to-map methods' inputs / what the orchestrator reads.
+1. **Placement data source** (dispatcher already narrowed this session by mining
+   the captured backtraces): `FUN_00498760` → `FUN_0058a4f0` (town setup, pm22)
+   → group drivers `FUN_00598280` / `FUN_00595ca0` (the latter = pm58's
+   prediction, confirmed); the bulk path is a stride-8 roster loop
+   (`FUN_0055c7xx` → `FUN_00559790`). Remaining unknown = **what those read**
+   (the per-building roster: template id + fine-coord origin). Trace their args /
+   the stride-8 array base next.
 2. **`+0x3fc` id↔render-object registrar** — where written ids (2,4,6,29…) get
    their composite-sprite slots (a `+0x3fc`-write watch).
 3. **The render port** — `FUN_00591440` object pass → composite draw → blit

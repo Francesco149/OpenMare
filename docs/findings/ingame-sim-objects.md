@@ -228,15 +228,37 @@ every other sampled cell lines up. This both proves the trace is faithful and
 arg). The first-version agent had col/row swapped in the emitted `cell`; fixed
 in `installSimWriteTrace` (now `cell = grid_w·row + col`).
 
+### The dispatcher — narrowed (pm59, same trace)
+
+Mining the deeper backtrace frames (above the add-to-map `bt[0]`) localised the
+dispatch, and the dispatch site disassembles cleanly:
+
+```
+FUN_00498760 (new-game)               ret 0x499923
+  └─ FUN_0058a4f0 (town setup, pm22)  ret 0x58a8ac / 0x58a8b3 ; size 1071 [0x58a4f0,0x58a91f]
+       │  0x58a8ae  mov ecx,esi; call FUN_00598280   ; placement group A
+       └─ 0x58a8b5  mov ecx,esi; call FUN_00595ca0   ; placement group B  ← pm58's predicted per-town builder, CONFIRMED
+            └─ per-class placer (0x58b2b8/0x58b3bd/0x59833f/0x59848d) → add-to-map → stamp
+```
+
+So **`FUN_0058a4f0` (the pm22 switch-to-town orchestrator) is the placement
+dispatcher**, calling two group drivers **`FUN_00598280`** and **`FUN_00595ca0`**
+straight from the new-game orchestrator (`esi`/`ecx` = the town object).
+For the **bulk** path (`FUN_00559790`, 79×) the disasm shows a stride-8 roster
+loop — `FUN_0055c7xx`: `… add esi,8; push esi; call FUN_00559790` — i.e. it
+iterates an **8-byte-stride array** (the bulk building roster) and places each.
+(The `0x63cb50/63` CRT frames the FUZZY backtrace inserted on this path are
+noise — the call to `FUN_00559790` is direct; quirk #32.)
+
 ### Still open (next increments)
 
-1. **Placement data source.** *What* does `FUN_00498760` iterate to choose each
-   building's template + origin? The descriptors carry fine-coord origins
-   (`d6`/`da` ≈ 460–2184, ~tile-size·cell) that `FUN_00559260` turns into a grid
-   cell — but the per-building *list* (template id + position) the orchestrator
-   walks is the real sim placement source. Next trace: hook `FUN_00559790`'s /
-   the sibling methods' **inputs**, or what `FUN_00498760` reads (the town record
-   / a building roster), with the same `--sim-write-trace` machinery.
+1. **Placement data source (narrowed).** The dispatcher is known
+   (`FUN_0058a4f0` → `FUN_00598280` / `FUN_00595ca0`; bulk roster = the stride-8
+   array `FUN_0055c7xx` walks). The remaining unknown is **what those read** —
+   the per-building roster (template id + fine-coord origin `d6`/`da`) the group
+   drivers iterate. `FUN_00559260` turns each origin into a grid cell. Next
+   trace: hook `FUN_00598280`/`FUN_00595ca0` args + the stride-8 array base, or
+   `--sim-write-trace` the descriptor-builder `FUN_00559260`'s inputs.
 2. **`+0x3fc` id↔render-object registrar.** Where the written `id`s (2,4,6,29…)
    get their render-object slots in `+0x3fc` (the composite-sprite objects the
    pm58 object pass dispatches). A `+0x3fc`-write watch is the probe.
