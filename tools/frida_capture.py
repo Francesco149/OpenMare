@@ -401,6 +401,13 @@ class CaptureConfig:
     # backtrace (Ghidra VAs) + total bytes read, to arc_trace.jsonl. Locates the
     # binary save/scenario world deserializer (M2). See findings/save-load.md.
     arc_file_trace:   bool = False
+    # sim-object placement write-trace (M3): hook the scrollmap placement
+    # primitives FUN_005934e0 (per-cell stamp) + FUN_00559810 (per-object
+    # footprint) and emit each call's args + EXE-side backtrace (Ghidra VAs) to
+    # sim_write_trace.jsonl, plus an INGAME-time de-duped creator-chain summary.
+    # Locates the new-game world-build that populates +0xc310/+0x3fc (the
+    # buildings/wall/warehouses). See findings/ingame-sim-objects.md.
+    sim_write_trace:  bool = False
     # State watches: [{name, va, type}] read every frame, emitted on change to
     # watch.jsonl. The ground-truth state probe (--watch NAME=0xVA:type).
     watches:          list[dict] = field(default_factory=list)
@@ -511,6 +518,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
     ddraw_jsonl  = run_dir / "ddraw_trace.jsonl"
     calltrace_jsonl = run_dir / "call_trace.jsonl"
     arctrace_jsonl = run_dir / "arc_trace.jsonl"
+    simwrite_jsonl = run_dir / "sim_write_trace.jsonl"
     watch_jsonl  = run_dir / "watch.jsonl"
     anchor_jsonl = run_dir / "anchors.jsonl"
     minimap_jsonl = run_dir / "minimap_blit.jsonl"
@@ -526,6 +534,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
     f_ddraw = ddraw_jsonl.open("w", buffering=1)
     f_ct    = calltrace_jsonl.open("w", buffering=1)
     f_arc   = arctrace_jsonl.open("w", buffering=1)
+    f_simwrite = simwrite_jsonl.open("w", buffering=1)
     f_watch = watch_jsonl.open("w", buffering=1)
     f_anchor = anchor_jsonl.open("w", buffering=1)
     f_minimap = minimap_jsonl.open("w", buffering=1)
@@ -765,6 +774,12 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             # total bytes + Read count and the open-site backtrace (Ghidra VAs)
             # — the deserializer that read the file. See findings/save-load.md.
             f_arc.write(json.dumps(p) + "\n")
+            return
+        if kind in ("sim_write", "sim_write_summary"):
+            # M3 placement write-trace: one line per FUN_005934e0/FUN_00559810
+            # call (args + EXE backtrace), then a de-duped creator-chain summary
+            # at INGAME. See findings/ingame-sim-objects.md.
+            f_simwrite.write(json.dumps(p) + "\n")
             return
         if kind == "sgl_trace_ready":
             # EXE-thunk-side install: `installed` is the number of
@@ -1178,8 +1193,8 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
         f_log.write(msg)
         f_log.close(); f_audio.close(); f_trace.close()
         f_input.close(); f_sgl.close(); f_d3d9.close(); f_ddraw.close()
-        f_ct.close(); f_arc.close(); f_watch.close(); f_anchor.close()
-        f_minimap.close(); f_text.close()
+        f_ct.close(); f_arc.close(); f_simwrite.close(); f_watch.close()
+        f_anchor.close(); f_minimap.close(); f_text.close()
         raise SystemExit(msg) from e
 
     win_exe = wslpath_w(cfg.exe)
@@ -1319,6 +1334,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             "call_trace_frames": list(cfg.call_trace_frames),
             "screen_input_probe": bool(cfg.screen_input_probe),
             "arc_file_trace":    bool(cfg.arc_file_trace),
+            "sim_write_trace":   bool(cfg.sim_write_trace),
             "watches":           list(cfg.watches),
             "mem_dumps":         list(cfg.mem_dumps),
             "anchor_trace":      bool(cfg.anchor_trace),
@@ -1430,6 +1446,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
 
     f_audio.close(); f_trace.close(); f_input.close()
     f_sgl.close();   f_d3d9.close(); f_ddraw.close(); f_ct.close(); f_arc.close()
+    f_simwrite.close()
     f_watch.close(); f_anchor.close(); f_minimap.close(); f_text.close()
     f_log.close()
 
@@ -1681,6 +1698,13 @@ def main(argv: list[str] | None = None) -> int:
                          "filename, total bytes read, and the EXE-side open-site "
                          "backtrace (Ghidra VAs) — names the binary deserializer that "
                          "read each file. Locates the save/scenario world loader (M2).")
+    ap.add_argument("--sim-write-trace", action="store_true",
+                    help="hook the scrollmap placement primitives FUN_005934e0 "
+                         "(per-cell stamp) + FUN_00559810 (per-object footprint) and "
+                         "log every call's args + EXE-side backtrace (Ghidra VAs) to "
+                         "sim_write_trace.jsonl, then a de-duped creator-chain summary "
+                         "at INGAME. Names the new-game world-build that populates the "
+                         "object grid +0xc310 / table +0x3fc (buildings/wall, M3).")
     ap.add_argument("--sgl-trace", action="store_true",
                     help="trace every sgl_* DLL call once the engine has "
                          "populated the slot table via FUN_004bad00. Events "
@@ -1861,6 +1885,7 @@ def main(argv: list[str] | None = None) -> int:
         call_trace_frames=call_trace_frames,
         screen_input_probe=args.screen_input_probe,
         arc_file_trace=args.arc_file_trace,
+        sim_write_trace=args.sim_write_trace,
         watches=watches,
         mem_dumps=mem_dumps,
         anchor_trace=args.anchor_trace,

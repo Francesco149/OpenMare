@@ -7,6 +7,68 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-13 (pm59) — M3 world-build creation chain RESOLVED: a live placement write-trace proves `FUN_00498760` (new-game orchestrator) builds the city, cross-validated vs the grid census
+
+Continued the pm58 M3 thread: pm58 cracked the sim-object *render* architecture
++ live census but left **"what creates + adds the buildings"** as the next
+trace. This session built that trace, ran it, and **resolved the full creation
+chain** — a clean, self-contained RE increment (no render port yet; that's
+next). See `findings/ingame-sim-objects.md` §"The world-build creation chain".
+
+### The tool (new, reusable) — `--sim-write-trace`
+
+Modeled on `--arc-file-trace` (the M2 loader-finder pattern). `installSimWriteTrace`
+in `tools/frida/openmare-agent.js` hooks the two placement primitives and emits,
+per call, the args + the EXE-side FUZZY backtrace (Ghidra VAs) →
+`sim_write_trace.jsonl`, then a de-duped creator-chain summary on the first
+INGAME edge. Wired end-to-end through `frida_capture.py` (`--sim-write-trace`).
+Recording is gated to the world-build (stops at INGAME). Read-only.
+
+### Byte-level prep (r2, before hooking)
+
+Verified both primitives' conventions directly (the SGL-ctor lesson — don't
+trust Ghidra's arg count):
+- **`FUN_005934e0`** = `__thiscall`, `ret 0x10`: `ecx` = scrollmap (`DAT_006e51ac`),
+  4 stack pointer args. Writes `c310[grid_w·row+col] = {u16 id, u8 sub}`.
+- **`FUN_00559810`** = `__cdecl`: arg0 = a **footprint-template** object
+  (NOT the scrollmap — pm58's `(scrollmap,obj)` signature corrected), arg1 = a
+  placement descriptor; loads the scrollmap from the global before stamping.
+
+### What the trace proved (run `runs/m3-write-trace/`, replay → INGAME@339)
+
+- **All 267 placement calls fire in ONE burst at engine frame 337** (120
+  per-object stamps + 147 per-cell writes) — the world-load burst, producing the
+  exact grid the dump reads (132 cells / 108 objects).
+- **Root = `FUN_00498760` (the new-game orchestrator):** its body (ret `0x499923`,
+  inside [0x498760,0x499d5f]) is on the stack for **100 %** of placements, called
+  from the main loop `FUN_004b8a40` via a new-game command handler (ret
+  `0x49a96b`). This is the M2-predicted new-game driver — now confirmed as the
+  city builder.
+- **Five add-to-map call sites** stamp footprints: a dominant standalone bulk
+  placer `FUN_00559790` (79×, via a singleton template `0x6e2350`) + four
+  **byte-identical** sibling class methods (20/10/10/1×) sharing the sequence
+  `FUN_00559260` (build descriptor) → `FUN_0059b5b0` (cell buildable/occupancy
+  query) → `FUN_00559810` (stamp).
+- **Footprints 1–5 cells**, `sub` = footprint-cell index, `id` is a property of
+  the footprint template (30 distinct templates) — matches the pm58 class table.
+- **Cross-validated:** the first `place` record `{col 24,row 44,id 2,sub 4}`
+  (cell 5656) == the dump's grid cell `{r 44,c 24,id 2,sub 4}` exactly. This also
+  **fixed the primitive arg order** to `(&col,&row,&id,&sub)` (the row is the
+  multiplied arg) — the first-cut agent had col/row swapped; corrected.
+
+### Next session (clearly scoped, same tool)
+
+1. **Placement data source** — what `FUN_00498760` iterates to choose each
+   building's template + origin (the per-building roster the orchestrator walks).
+   Trace the add-to-map methods' inputs / what the orchestrator reads.
+2. **`+0x3fc` id↔render-object registrar** — where written ids (2,4,6,29…) get
+   their composite-sprite slots (a `+0x3fc`-write watch).
+3. **The render port** — `FUN_00591440` object pass → composite draw → blit
+   (machinery already proven). First visible M3 increment.
+
+No visual/studio change this session (pure sim RE + tooling); the studio
+`newgame-ingame` INGAME frame is unchanged until the render lands.
+
 ## 2026-06-10 (pm58) — M3 begins: the in-game SIM-OBJECT (buildings/wall/warehouses) render architecture, cracked + confirmed live
 
 Picked the top remaining pm57 candidate — the **sim-object render layer**, the

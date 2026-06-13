@@ -5,10 +5,13 @@ Covers `Patrician3.exe` (ImageBase `0x00400000`). Resolves the long-deferred
 (M3+)"* hand-wave (`findings/save-load.md` §pm26) into a fully-mapped
 architecture + live ground truth.
 
-> **Status:** architecture cracked + confirmed live (this session). **No port
-> yet** — the render is the next increment. The placement source is runtime sim
-> state (not the `.town`), so this is genuinely M3 (the simulation), not an M2
-> finish.
+> **Status:** architecture cracked + confirmed live (pm58); the **world-build
+> creation chain is now RESOLVED + cross-validated** via a live placement
+> write-trace (pm59 — see §"The world-build creation chain"). **No render port
+> yet.** Still open: the placement *data source* (what the orchestrator iterates
+> to choose each building's template + origin) and the `+0x3fc` id↔render-object
+> registrar. The placement source is runtime sim state (not the `.town`), so
+> this is genuinely M3 (the simulation), not an M2 finish.
 
 ## The gap (visually confirmed)
 
@@ -121,31 +124,124 @@ terrain pass:
 Traced the *writers* of `c310`/`+0x3fc` (most `c310`-referencing functions are
 readers — render passes, hit-tests; the writers are a short chain):
 
-- **`FUN_005934e0(col, row, &obj_id, &sub)`** — the **placement primitive**:
-  `c310[grid_w·row + col] = {obj_id, sub}`; if the cell is already occupied it
-  **merges** via `FUN_00559a50` (so several objects can share a cell — a linked
-  list, walked by `FUN_00559970`). Removal: `FUN_00593540` → `FUN_00559bb0`.
-  Buildability/blocked query: `FUN_00593580` (terrain-type + occupancy).
-- **`FUN_00559810(scrollmap, obj)`** — a creature **stamps its own footprint**
-  into `c310`: it reads the object's footprint descriptor (`obj+0x24` table,
-  indexed by `obj+0xc/0xd`; per-cell offsets at `+4/+6/+8/+10`, origin
-  `obj+6/obj+10`) and calls `FUN_005934e0` once per footprint cell. This is the
-  source of the multi-cell `sub`-indexed footprints seen in the dump.
-- **Callers of `FUN_00559810`** = per-creature-class **add-to-map** methods:
-  `FUN_0057b110`, `FUN_0056e6a0`, `FUN_0057c170`, `FUN_005722a0`,
-  `FUN_00573830`, `FUN_0057e770`, `FUN_00568840`, `FUN_00559790` (the `0x57xxxx`
-  creature/sprite classes). So objects register themselves into the grid when
-  added to the map.
+- **`FUN_005934e0(scrollmap /*ecx*/, &col, &row, &id, &sub)`** — the
+  **placement primitive** (`__thiscall`, `ret 0x10`): `c310[grid_w·row + col] =
+  {u16 id @0, u8 sub @2}`; if the cell is already occupied it **merges** via
+  `FUN_00559a50` (so several objects can share a cell — a linked list, walked by
+  `FUN_00559970`). Removal: `FUN_00593540` → `FUN_00559bb0`. Buildability/blocked
+  query: `FUN_00593580` (terrain-type + occupancy). **Arg order
+  `(&col, &row, …)` byte-verified** (write-trace below): the multiplied stack arg
+  (`[esp+8]`) is the row, the added one (`[esp+4]`) is the col; `scrollmap` is
+  `ecx` (== `DAT_006e51ac`).
+- **`FUN_00559810(footprint_template, placement_desc)`** — the **footprint
+  stamp** (`__cdecl`, bare `ret`). **CORRECTION (pm59):** the earlier
+  `(scrollmap, obj)` signature was wrong. Arg0 is a **footprint-template object**
+  (class vtable `0x674b5c` at `obj+0`; `obj+0x24` = the per-cell offset table,
+  `obj+0x14` = the rotation count, here 8); arg1 is a **placement descriptor**
+  (origin in fine/sub-tile coords at `+6`/`+0xa`, orientation indices at
+  `+0xc`/`+0xd`). It walks the template's cells and calls `FUN_005934e0` once per
+  cell with the scrollmap fetched from the global `DAT_006e51ac` — the source of
+  the multi-cell `sub`-indexed footprints (1–5 cells; see below).
+- **Callers of `FUN_00559810`** = per-creature-class **add-to-map** methods in
+  the `0x56xxxx`–`0x57xxxx` creature region. The five that fire during the
+  new-game world-build are pinned by the write-trace below.
 
-**Still open (the next trace):** what *creates + adds* the initial buildings for
-a fresh new game — the sim world-build (`FUN_00498760` subtree / per-town
-`FUN_00595ca0`). And the **`+0x3fc` id↔object registrar** (where an object gets
-its `obj_id` slot). **Recommended method:** a live **write-trace** hooking
-`FUN_00559810`/`FUN_005934e0` during the world-load burst (engine frames
-336-337, `findings/save-load.md`) to capture, per building, the creation call
-stack — the same `--arc-file-trace`-style backtrace that located the M2 loaders.
-That hands the next session the exact sim functions + per-object type, which is
-all the faithful render needs (the sprite/blit machinery is already proven).
+**RESOLVED (pm59) — see §"The world-build creation chain" below.** A live
+placement write-trace (`--sim-write-trace`) hooking both primitives during the
+world-load burst confirmed the full creation chain (root = `FUN_00498760`, the
+new-game orchestrator), cross-validated against the live grid census. The two
+*still-open* pieces are the placement **data source** (what the orchestrator
+iterates to pick each building's template + origin) and the `+0x3fc`
+id↔render-object registrar.
+
+## The world-build creation chain — RESOLVED (write-trace, pm59)
+
+Added a live **placement write-trace** (`frida_capture.py --sim-write-trace`,
+agent `installSimWriteTrace`): hooks both placement primitives, and per call
+emits the args + the EXE-side FUZZY backtrace (Ghidra VAs) → `sim_write_trace.jsonl`,
+then a de-duped creator-chain summary on the first INGAME edge (the build is
+done by then). Run: `runs/m3-write-trace/` (replay `new_game.seg.jsonl` → INGAME@339).
+
+**All 267 placement calls fire in one burst at engine frame 337** (120 ×
+`FUN_00559810` per-object stamps + 147 × `FUN_005934e0` per-cell writes),
+i.e. the world-load burst (`findings/save-load.md` frames 336-337), producing
+the live grid the dump reads (132 cells / 108 objects).
+
+### The chain (root → leaf), 100 % of placements
+
+```
+FUN_004b8a40  main loop                         (ret 0x4b8b1d, 79–100% of calls)
+  └─ FUN_0049a8xx  new-game command handler      (ret 0x49a96b, 100%)
+       └─ FUN_00498760  NEW-GAME ORCHESTRATOR     (ret 0x499923, 100%; size 4607 → [0x498760,0x499d5f])
+            └─ … per-class add-to-map method (5 distinct call sites) …
+                 └─ FUN_00559810(template, desc)  footprint stamp
+                      └─ FUN_005934e0(&col,&row,&id,&sub)  per-cell write
+```
+
+`0x499923` lands **inside** `FUN_00498760` (the M2-predicted new-game driver,
+`findings/save-load.md` §M2 orchestrators) in **every** backtrace, and
+`0x49a96b` in its direct caller, itself called from the main loop — so the
+**new-game orchestrator is unambiguously the city builder**. (For a *load-save*,
+the sibling driver `FUN_004335b0` is the expected root; not yet trace-confirmed.)
+
+### The five add-to-map call sites (per-object stamp `bt[0]`)
+
+| call-site (ret VA) | calls | object pointers | notes |
+|--------------------|------:|-----------------|-------|
+| `0x5597a4` (in `FUN_00559790`, 128 B standalone placer) | **79** | one **singleton** `0x6e2350` (static data) | the bulk placer — most buildings |
+| `0x57e765` | 20 | heap, distinct | sibling class method (see template below) |
+| `0x57c165` | 10 | heap, distinct | "" |
+| `0x572293` | 10 | heap, distinct | "" |
+| `0x56e693` |  1 | heap | "" |
+
+The four `0x57xxxx`/`0x56xxxx` sites are **byte-identical** code — the same
+add-to-map method compiled into sibling creature classes:
+
+```
+lea …; push args; call FUN_00559260      ; build the placement descriptor (arg1)
+mov ecx,[0x6e51ac]                        ; scrollmap
+… push; call FUN_0059b5b0 (×1–2)          ; cell query/validate (reads scrollmap +0x14/+0x18/+0x2c/+0x30 geometry)
+push esi; push edi; call FUN_00559810     ; stamp the footprint
+```
+
+So **`FUN_00559260` = build placement descriptor**, **`FUN_0059b5b0` = the
+buildable/occupancy cell query** (104 B; reads the scrollmap viewport+grid
+geometry), **`FUN_00559810` = stamp**. The bulk placer `FUN_00559790` drives
+the same stamp via a shared singleton template object.
+
+### Footprints + ids (per-cell `place` records)
+
+- **30 distinct footprint templates** stamped (obj pointers on the 120 stamps).
+- Footprint sizes by written `id`: `id 2,4` → 5 cells (`sub 0..4`); `id 6` → 4;
+  `id 29/30/31/42/44/46/48/…` → 2 cells (`sub 0,1`); singles (`id 28,32-41,43,…`)
+  → 1 cell (`sub 0`). Matches the pm58 class table (multi-cell 0x6758f8 vs
+  2-cell vs 1-cell). **`sub` is the footprint-cell index; the cell `id` is a
+  property of the template** (read from its `+0x24` cell table, not a separate
+  arg).
+
+### Cross-validation vs the live grid census
+
+The first `place` record `{col 24, row 44, id 2, sub 4}` (cell `128·44+24 =
+5656`) equals the dump's grid cell `{r 44, c 24, id 2, sub 4}` exactly — and
+every other sampled cell lines up. This both proves the trace is faithful and
+**fixes the primitive's arg order** (`&col, &row` — the row is the multiplied
+arg). The first-version agent had col/row swapped in the emitted `cell`; fixed
+in `installSimWriteTrace` (now `cell = grid_w·row + col`).
+
+### Still open (next increments)
+
+1. **Placement data source.** *What* does `FUN_00498760` iterate to choose each
+   building's template + origin? The descriptors carry fine-coord origins
+   (`d6`/`da` ≈ 460–2184, ~tile-size·cell) that `FUN_00559260` turns into a grid
+   cell — but the per-building *list* (template id + position) the orchestrator
+   walks is the real sim placement source. Next trace: hook `FUN_00559790`'s /
+   the sibling methods' **inputs**, or what `FUN_00498760` reads (the town record
+   / a building roster), with the same `--sim-write-trace` machinery.
+2. **`+0x3fc` id↔render-object registrar.** Where the written `id`s (2,4,6,29…)
+   get their render-object slots in `+0x3fc` (the composite-sprite objects the
+   pm58 object pass dispatches). A `+0x3fc`-write watch is the probe.
+3. **The render port** — `FUN_00591440` object pass → composite/recursive draw
+   (`FUN_00558560`/`FUN_005599d0`) → `sgl_DrawBitmapRect`. Blit machinery proven.
 
 ## Live ground truth — `dumpScrollmapObjects`
 
@@ -194,9 +290,15 @@ The sprite/blit machinery itself is already proven (`.let`/`.aim` +
 the missing piece is the **placement + the per-object sprite selection**, both
 sim-side.
 
-> 📍 Object pass `FUN_00591440` @ 0x591440; terrain `FUN_00590f30` @ 0x590f30;
-> object blit `FUN_00558560` @ 0x558560 → `FUN_005599d0` @ 0x5599d0 (recursive);
-> hit-test `FUN_0055d700` @ 0x55d700; ctor `FUN_0056ad30` @ 0x56ad30; object
-> table `scrollmap+0x3fc`, object-id grid `+0xc310`. Dump:
-> `dumpScrollmapObjects` in `tools/frida/openmare-agent.js`; run
-> `runs/m3-objects-dump/`.
+> 📍 **Creation:** new-game orchestrator `FUN_00498760` @ 0x498760 → add-to-map
+> methods (`FUN_00559790` @ 0x559790 bulk + sibling sites 0x57e765/0x57c165/
+> 0x572293/0x56e693) → footprint stamp `FUN_00559810` @ 0x559810 → per-cell
+> placement `FUN_005934e0` @ 0x5934e0 `(scrollmap=ecx, &col,&row,&id,&sub)`.
+> Helpers: descriptor `FUN_00559260` @ 0x559260, cell query `FUN_0059b5b0` @
+> 0x59b5b0. **Render:** object pass `FUN_00591440` @ 0x591440; terrain
+> `FUN_00590f30` @ 0x590f30; object blit `FUN_00558560` @ 0x558560 →
+> `FUN_005599d0` @ 0x5599d0 (recursive); hit-test `FUN_0055d700` @ 0x55d700;
+> ctor `FUN_0056ad30` @ 0x56ad30; object table `scrollmap+0x3fc`, object-id grid
+> `+0xc310`. **Tools:** `dumpScrollmapObjects` + `installSimWriteTrace`
+> (`--sim-write-trace`) in `tools/frida/openmare-agent.js`; runs
+> `runs/m3-objects-dump/` (census) + `runs/m3-write-trace/` (creation chain).

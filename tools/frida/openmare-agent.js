@@ -477,7 +477,8 @@ function anchorTick(frame) {
     // entry edge), or segtrace replay (gates each segment on its {wait} anchor).
     // The edge detection is shared.
     if (!g_anchor_enabled && g_capture_at_anchor.length === 0 &&
-        !inputSegActive() && !g_sgl_arm) return;
+        !inputSegActive() && !g_sgl_arm &&
+        !(g_sim_write_enabled && g_sim_write_active)) return;
     let state;
     try {
         const mode      = rva(ADDR.var_game_mode).readU32();
@@ -496,7 +497,10 @@ function anchorTick(frame) {
         // Tee the firing to the segtrace replay: if the next segment waits on
         // this state, note it so the drain opens that segment (base = `frame`).
         inputReplayNoteAnchor(state, frame);
-        if (state === 'INGAME') { dumpScrollmapGeom(frame); dumpScrollmapObjects(frame); }
+        if (state === 'INGAME') {
+            dumpScrollmapGeom(frame); dumpScrollmapObjects(frame);
+            simWriteFinalize(frame);   // build done — emit the creator-chain summary
+        }
         armCaptureAtAnchor(state, frame);
         armSglProxy(state, frame);
     }
@@ -2011,6 +2015,146 @@ function installArcFileTrace() {
     }
     log('arc_trace: hooked ' + n + ' Archiver.dll exports' +
         (g_arc_exe_lo ? '' : ' (EXE range unresolved — callers unmapped)'));
+}
+
+// ─── sim-object placement write-trace (--sim-write-trace) ─────────────────
+// M3: capture HOW the new-game world-build populates the scrollmap object
+// grid (+0xc310) + object table (+0x3fc) — the buildings / city wall / dock
+// warehouses the `.town` can't carry (findings/ingame-sim-objects.md). The
+// placement happens in a burst just before the first INGAME (engine frames
+// 336-337). We hook the two placement primitives RE'd statically:
+//   FUN_005934e0(scrollmap=ECX, &row, &col, &id, &sub)   __thiscall, ret 0x10
+//       — writes c310[grid_w*row + col] = {u16 id @0, u8 sub @2}; per-CELL stamp.
+//   FUN_00559810(object, desc)                           __cdecl, bare ret
+//       — a creature stamps its whole footprint: walks obj+0x24 (footprint
+//         table) and calls FUN_005934e0 once per cell; the scrollmap `this` it
+//         passes is the global DAT_006e51ac. Per-OBJECT; its caller is the
+//         per-class add-to-map (FUN_0057b110 / 0056e6a0 / …).
+// For each call we emit the args + the EXE-side FUZZY backtrace mapped to
+// Ghidra VAs — the creation call stack that names the sim world-build
+// (FUN_00498760 subtree / per-town FUN_00595ca0) + the +0x3fc registrar. The
+// per-call lines are the full census (object class + every footprint cell);
+// the INGAME-time summary de-dups the creator chains by frequency (FUZZY noise
+// scatters; the genuine frames recur). Read-only; no behavior change.
+let g_sim_write_enabled    = false;
+let g_sim_write_active      = true;    // false after first INGAME (build done)
+let g_sim_write_summarized  = false;
+let g_sim_exe_lo = null, g_sim_exe_hi = null;
+let g_sim_calls   = 0;
+let g_sim_chains  = {};                 // "hook|va,va,…" -> {hook,callers,count,first_frame,samples}
+const SIM_PLACE_VA = 0x005934e0;        // FUN_005934e0 placement primitive
+const SIM_STAMP_VA = 0x00559810;        // FUN_00559810 footprint stamp
+const SIM_CALL_CAP = 8000;              // backstop against post-build churn
+const SIM_SAMPLES_PER_CHAIN = 12;
+
+// FUZZY backtrace → the EXE-module frames as Ghidra VA hex strings (skips
+// frames outside Patrician3.exe). Opens are rare → cheap; mirrors arcCallers.
+function simCallers(ctx) {
+    const out = [];
+    if (g_sim_exe_lo === null) return out;
+    try {
+        const bt = Thread.backtrace(ctx, Backtracer.FUZZY);
+        for (let i = 0; i < bt.length && out.length < 16; i++) {
+            const p = bt[i];
+            if (p.compare(g_sim_exe_lo) >= 0 && p.compare(g_sim_exe_hi) < 0) {
+                out.push('0x' + p.sub(g_base).add(IMAGE_BASE).toUInt32().toString(16));
+            }
+        }
+    } catch (_) {}
+    return out;
+}
+
+function simWriteRecord(hook, rec, callers, frame) {
+    const key = hook + '|' + callers.join(',');
+    let ch = g_sim_chains[key];
+    if (!ch) {
+        ch = g_sim_chains[key] = {hook: hook, callers: callers, count: 0,
+                                  first_frame: frame, samples: []};
+    }
+    ch.count++;
+    if (ch.samples.length < SIM_SAMPLES_PER_CHAIN) ch.samples.push(rec);
+    send({kind: 'sim_write', hook: hook, frame: frame, callers: callers, rec: rec});
+}
+
+// Fired on the first INGAME edge (build complete): emit the de-duped creator
+// chains sorted by call count. Idempotent.
+function simWriteFinalize(frame) {
+    if (!g_sim_write_enabled || g_sim_write_summarized) return;
+    g_sim_write_summarized = true;
+    g_sim_write_active = false;
+    const chains = Object.keys(g_sim_chains)
+        .map(function (k) { return g_sim_chains[k]; })
+        .sort(function (a, b) { return b.count - a.count; });
+    send({kind: 'sim_write_summary', frame: frame, t_ms: nowMs(),
+          total_calls: g_sim_calls, distinct_chains: chains.length,
+          chains: chains});
+    log('SIM_WRITE done: ' + g_sim_calls + ' placement calls @ <=f' + frame +
+        ', ' + chains.length + ' distinct creator chains (→ sim_write_trace.jsonl)');
+}
+
+function installSimWriteTrace() {
+    const exe = Process.findModuleByName(MODULE_NAME);
+    if (!exe) { log('sim_write_trace: EXE module not found — skipped'); return; }
+    g_sim_exe_lo = exe.base; g_sim_exe_hi = exe.base.add(exe.size);
+    let n = 0;
+    // FUN_005934e0(scrollmap=ECX, &col, &row, &id, &sub) — per-cell stamp.
+    // Arg order (col, row) confirmed vs the live c310 grid census: the
+    // multiplied arg ([esp+8]) is the ROW, the added arg ([esp+4]) is the COL;
+    // cell = grid_w*row + col (row-major, grid_w == .town width). See
+    // findings/ingame-sim-objects.md §write-trace.
+    Interceptor.attach(rva(SIM_PLACE_VA), {
+        onEnter: function () {
+            if (!g_sim_write_active || g_sim_calls >= SIM_CALL_CAP) return;
+            g_sim_calls++;
+            const frame = g_manual_frame_counter;
+            const rec = {};
+            try {
+                const sp  = this.context.esp;
+                const sm  = this.context.ecx;             // scrollmap `this`
+                const col = sp.add(0x4 ).readPointer().readS32();
+                const row = sp.add(0x8 ).readPointer().readS32();
+                const id  = sp.add(0xc ).readPointer().readU16();
+                const sub = sp.add(0x10).readPointer().readU8();
+                let gw = 0; try { gw = sm.add(0xc314).readS32(); } catch (_) {}
+                rec.sm = gva(sm); rec.col = col; rec.row = row;
+                rec.id = id; rec.sub = sub;
+                rec.gw = gw; rec.cell = (gw > 0) ? (gw * row + col) : -1;
+            } catch (e) { rec.err = String(e); }
+            simWriteRecord('place', rec, simCallers(this.context), frame);
+        },
+    });
+    n++;
+    // FUN_00559810(object, desc) — per-object footprint stamp.
+    Interceptor.attach(rva(SIM_STAMP_VA), {
+        onEnter: function () {
+            if (!g_sim_write_active || g_sim_calls >= SIM_CALL_CAP) return;
+            g_sim_calls++;
+            const frame = g_manual_frame_counter;
+            const rec = {};
+            try {
+                const sp   = this.context.esp;
+                const obj  = sp.add(0x4).readPointer();   // the creature object
+                const desc = sp.add(0x8).readPointer();   // placement descriptor
+                rec.obj = gva(obj);
+                try { rec.vt0 = gva(obj.readPointer()); }        catch (_) {}
+                try { rec.vt4 = gva(obj.add(0x4).readPointer()); } catch (_) {}
+                try { rec.oid = obj.add(0x16).readU16(); }        catch (_) {}
+                try { rec.sz  = obj.add(0x14).readS32(); }        catch (_) {}
+                // descriptor: origin (+6/+0xa as words) + footprint indices (+0xc/+0xd)
+                try {
+                    rec.d6 = desc.add(0x6).readS16();
+                    rec.da = desc.add(0xa).readS16();
+                    rec.dc = desc.add(0xc).readU8();
+                    rec.dd = desc.add(0xd).readU8();
+                } catch (_) {}
+            } catch (e) { rec.err = String(e); }
+            simWriteRecord('stamp', rec, simCallers(this.context), frame);
+        },
+    });
+    n++;
+    log('sim_write_trace: hooked ' + n + ' placement primitives ' +
+        '(place=0x5934e0 stamp=0x559810)' +
+        (g_sim_exe_lo ? '' : ' (EXE range unresolved)'));
 }
 
 // Screen-input vtable probe (--screen-input-probe). The mouse-button/move
@@ -4872,6 +5016,10 @@ rpc.exports = {
         });
         g_screen_input_probe  = !!cfg.screen_input_probe;
         g_arc_trace_enabled   = !!cfg.arc_file_trace;
+        g_sim_write_enabled   = !!cfg.sim_write_trace;
+        g_sim_write_active    = true;
+        g_sim_write_summarized = false;
+        g_sim_calls = 0; g_sim_chains = {};
         g_call_trace_enabled  = !!cfg.call_trace;
         g_call_trace_vas      = (cfg.call_trace_vas || [])
             .map(function (v) { return v | 0; });
@@ -5101,6 +5249,12 @@ rpc.exports = {
             // its exports here catches every CArcFile open/read for the run.
             try { installArcFileTrace(); }
             catch (e) { err('installArcFileTrace', e.message); }
+        }
+        if (g_sim_write_enabled) {
+            // EXE-internal RVAs — arm before resume so the world-build burst
+            // (just before INGAME) is caught from the first placement.
+            try { installSimWriteTrace(); }
+            catch (e) { err('installSimWriteTrace', e.message); }
         }
         if (g_suppress_real_input) {
             // Pump filter — module-agnostic (hooks user32 exports), so it
