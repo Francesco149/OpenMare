@@ -120,6 +120,46 @@ terrain pass:
   trade/caravan code (`FUN_004791f0`/`0x47b3c0`/`0x522a00`/`0x5226c0`). Empty at
   fresh INGAME → **not the buildings.**
 
+### The leaf blit + sprite source — the render-port blueprint (pm60)
+
+Disassembled the composite draw to the leaf. The chain bottoms out in the
+**same SGL `SetRenderSource → DrawBitmapRect` pair the terrain already uses**
+(`src/worldrender.c`), so the blit machinery is already ported — the new work is
+the **sprite source** (the per-class `anim` object) and the composite walk.
+
+```
+FUN_00558560(sub)  [vtable+8, the per-object draw]:
+    anim = this->vtable[0x4c](this+8)     ; per-class getter → the sprite/anim object
+    FUN_00559470(anim, this+8)            ; draw THIS object's current frame  (leaf)
+    FUN_005599d0(sub)                     ; recurse into the obj+4 sub-table
+
+FUN_005599d0(sub)  [the composite recursion]:
+    e = this->[+4] + (sub & 0xff)*4       ; sub-table entry {u16 id @0, u8 sub @2}
+    if (e.id) { o = (*(scrollmap+0x3fc))[e.id];  o->vtable[8](e) }   ; tail-recurse
+
+FUN_00559470(anim, plc)  [the LEAF — proven SGL machinery]:
+    rot   = (plc[+0xc] * anim[+0x14] + 0x80) >> 8  & (anim[+0x14]-1)  ; orientation→rotation slot
+    frame = anim[+0x18][rot] + plc[+0xd]*12         ; 12-byte frame record (src x/y/w/h @0/2/4/6, off x/y @8/0xa)
+    sgl_SetRenderSource(anim[+0x34])                ; FUN_004bb9c0 → [0x6da8a8]  (the texture/source handle)
+    dst_x = scrollmap->vtable[0x6c](…) + frame.off_x + plc[+6] - scrollmap[+0xc650]   ; world→screen X
+    dst_y = scrollmap->vtable[0x70](…) + frame.off_y + plc[+0xa] - scrollmap[+0xc654]  ; world→screen Y
+    sgl_DrawBitmapRect(frame.src_x, frame.src_y, dst_x, dst_y, frame.w, frame.h)       ; FUN_004bb330 → [0x6daa28]
+```
+
+So a building renders as: **walk its `c310` cell → object → recurse the `obj+4`
+sub-table → per leaf, look up the current animation frame in the class's `anim`
+object and blit it** with the same SGL pair the terrain uses. `plc` (= `obj+8`)
+carries the orientation (`+0xc`) + subframe (`+0xd`) + fine origin (`+6`/`+0xa`).
+
+**The one remaining unknown = the `anim` sprite objects.** `this->vtable[0x4c]`
+returns a per-class animation object whose `+0x14`=rotation count, `+0x18`=the
+rotation→frame-record table, `+0x34`=the SGL source/texture handle. These are the
+`iso\lcr\` **creature sprites** (loaded by `FUN_00568c40`, `CreaturePath`; pm58).
+Resolving their on-disk format + load (→ how `+0x18`/`+0x34` get populated) is the
+**next sub-increment** — the last piece before buildings can render. Everything
+*structural* (the walk, the recursion, the coordinate transform, the SGL blit) is
+now mapped to already-ported primitives.
+
 ## The placement writer chain (faithful-route launch point)
 
 Traced the *writers* of `c310`/`+0x3fc` (most `c310`-referencing functions are
