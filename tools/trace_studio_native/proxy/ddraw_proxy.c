@@ -176,18 +176,26 @@ static void cb_reset(void){ g_cb_len = 0; }
 static int snap_tex(void *tex)
 {
     if (!tex || !r_LockTexture || !r_UnlockTexture) return -1;
+    /* lock-result struct is [buf, palette, w, h, stride] (FUN_05013dd0) */
     uint32_t out[8] = {0};
     if (!r_LockTexture(tex, out, 1)) return -1;     /* mode 1 = read-only */
     uint8_t *buf = (uint8_t*)out[0];
+    uint8_t *pal = (uint8_t*)out[1];                /* 256-ARGB palette for 8-bit sources */
     uint32_t w = out[2], h = out[3], pitch = out[4];
-    uint8_t  bpp   = *((uint8_t*)tex + OFF_BPP);
-    uint8_t  blend = *((uint8_t*)tex + OFF_BLEND);
+    uint8_t  bpp    = *((uint8_t*)tex + OFF_BPP);
+    uint8_t  blend  = *((uint8_t*)tex + OFF_BLEND);
+    uint32_t flags34   = *(uint32_t*)((uint8_t*)tex + 0x34);  /* format/colorkey-enable (bit0-2) flags */
+    uint32_t colorkey  = *(uint32_t*)((uint8_t*)tex + 0x08);  /* per-texture colorkey (sgl_GetColorKey) */
     if (!buf || !w || !h || (bpp != 4 && bpp != 1)) { r_UnlockTexture(tex);
         plog("snap_tex: skip (buf=%p w=%u h=%u bpp=%u)\n", buf, w, h, bpp); return -1; }
-    uint32_t rowbytes = w * bpp, datalen = rowbytes * h, pallen = 0;
+    /* keep the native format: 8-bit sources carry their palette so the replay can
+     * recreate a true 8-bit surface (the blit's blend/colorkey kernel is keyed on
+     * bpp, so resolving to 32-bit would change the blend semantics). */
+    uint32_t rowbytes = w * bpp, datalen = rowbytes * h;
+    uint32_t pallen = (bpp == 1 && pal) ? 1024u : 0u;   /* 256 * 4 bytes */
     bl_reset();
-    bl_u(w); bl_u(h); bl_u(bpp); bl_u(blend); bl_u(0 /*flags*/);
-    bl_u(pallen);                                   /* TODO: 8-bit palette (in-game) */
+    bl_u(w); bl_u(h); bl_u(bpp); bl_u(blend); bl_u(flags34); bl_u(colorkey);
+    bl_u(pallen); if (pallen) bl_data(pal, pallen);
     bl_u(datalen);
     for (uint32_t r=0; r<h; r++) bl_data(buf + (size_t)r*pitch, rowbytes);
     r_UnlockTexture(tex);

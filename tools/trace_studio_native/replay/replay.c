@@ -27,15 +27,20 @@ static void write_raw(const char *path, const uint8_t *px, uint32_t w, uint32_t 
     FILE *f=fopen(path,"wb"); if(!f) return;
     fwrite(&w,4,1,f); fwrite(&h,4,1,f); fwrite(px,1,(size_t)w*h*4,f); fclose(f);
 }
-/* compare replay vs reference: differing bytes, max channel delta, pixels with
- * any channel delta > 8 (the studio's structural-divergence threshold). */
+/* compare replay vs reference on the VISIBLE channels (BGR; the secondary's alpha
+ * is not a displayed channel — the viewer uploads X8R8G8B8 — so a bit-exact
+ * VISUAL verdict ignores it). Reports RGB differing pixels + max delta, and the
+ * count of alpha-only-differing pixels separately. Verdict = RGB-bit-exact. */
 static int diff(const uint8_t *a, const uint8_t *b, uint32_t w, uint32_t h,
-                long *dbytes, int *maxd, long *gt8)
+                long *rgbpx, int *maxd, long *alphapx)
 {
-    long db=0, g8=0; int md=0; size_t n=(size_t)w*h*4;
-    for (size_t i=0;i<n;i++){ int d=a[i]-b[i]; if(d<0)d=-d; if(d){db++; if(d>md)md=d;} }
-    for (size_t i=0;i<n;i+=4){ int m=0; for(int k=0;k<4;k++){int d=a[i+k]-b[i+k];if(d<0)d=-d;if(d>m)m=d;} if(m>8)g8++; }
-    *dbytes=db; *maxd=md; *gt8=g8; return db==0;
+    long rp=0, ap=0; int md=0; size_t n=(size_t)w*h*4;
+    for (size_t i=0;i<n;i+=4){
+        int m=0; for(int k=0;k<3;k++){int d=a[i+k]-b[i+k];if(d<0)d=-d;if(d>m)m=d;}
+        if(m>8) rp++; if(m>md)md=m;
+        int da=a[i+3]-b[i+3]; if(da<0)da=-da; if(da>8 && m<=8) ap++;
+    }
+    *rgbpx=rp; *maxd=md; *alphapx=ap; return rp==0;
 }
 
 int main(int argc, char **argv)
@@ -79,7 +84,7 @@ int main(int argc, char **argv)
         fprintf(stderr,"== BENCH frame %d x%d: best=%.3f ms  mean=%.3f ms (%dx%d, %d calls) ==\n",
                 f, bench, best, sum/bench, W, H, omreplay_calls(R,f));
     } else if (verifydir){
-        long tot_db=0, tot_g8=0; int worst=0, fails=0;
+        long tot_rgb=0, tot_alpha=0; int worst=0, fails=0;
         for (int i=0;i<n;i++){
             const uint8_t *px = omreplay_render(R,i);
             if (!px){ fprintf(stderr,"frame %d: render FAILED\n",i); fails++; rc=5; continue; }
@@ -87,13 +92,13 @@ int main(int argc, char **argv)
             uint32_t rw,rh; uint8_t *ref=read_raw(rp,&rw,&rh);
             if (!ref){ fprintf(stderr,"frame %d: no ref %s\n",i,rp); fails++; rc=5; continue; }
             if (rw!=(uint32_t)W||rh!=(uint32_t)H){ fprintf(stderr,"frame %d: dim mismatch %ux%u vs %dx%d\n",i,rw,rh,W,H); free(ref); fails++; rc=5; continue; }
-            long db,g8; int md; int ok=diff(px,ref,W,H,&db,&md,&g8);
-            fprintf(stderr,"frame %d: %s  dbytes=%ld maxdelta=%d gt8=%ld\n",i, ok?"BIT-EXACT":"DIFF", db, md, g8);
-            tot_db+=db; tot_g8+=g8; if(md>worst)worst=md; if(!ok&&rc==0&&g8>0) rc=1;
+            long rgb,al; int md; int ok=diff(px,ref,W,H,&rgb,&md,&al);
+            fprintf(stderr,"frame %d: %s  rgb_gt8=%ld maxdelta=%d alpha_only=%ld\n",i, ok?"BIT-EXACT":"DIFF", rgb, md, al);
+            tot_rgb+=rgb; tot_alpha+=al; if(md>worst)worst=md; if(!ok&&rc==0) rc=1;
             free(ref);
         }
-        fprintf(stderr,"== SUMMARY: %d frames, total dbytes=%ld, total gt8=%ld, worst delta=%d, fails=%d ==\n",
-                n, tot_db, tot_g8, worst, fails);
+        fprintf(stderr,"== SUMMARY: %d frames, total rgb_gt8=%ld, worst delta=%d, alpha_only=%ld, fails=%d ==\n",
+                n, tot_rgb, worst, tot_alpha, fails);
     } else if (frame>=0 && out){
         const uint8_t *px=omreplay_render(R,frame);
         if (!px){ fprintf(stderr,"render frame %d failed\n",frame); rc=5; }

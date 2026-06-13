@@ -58,12 +58,15 @@ static uint32_t step(Cur *c, OmReplay *R, int do_res, int do_calls)
     if (op==0xffffffffu || op==SGLT_EOF) return SGLT_EOF;
     switch (op) {
     case SGLT_RES_TEX: {
-        uint32_t id=cu(c), w=cu(c), h=cu(c), bpp=cu(c), blend=cu(c), flags=cu(c);
-        (void)flags;
-        uint32_t pallen=cu(c); const uint8_t *pal=c->p; c->p+=pallen; (void)pal;
+        uint32_t id=cu(c), w=cu(c), h=cu(c), bpp=cu(c), blend=cu(c), flags=cu(c), colorkey=cu(c);
+        uint32_t pallen=cu(c); const uint8_t *pal=c->p; c->p+=pallen;
         uint32_t datalen=cu(c); const uint8_t *data=c->p; c->p+=datalen;
         if (do_res && id<MAXRES) {
-            void *tex = SGL(sgl_CreateMemoryTexture_fn,sgl_CreateMemoryTexture)((int)w,(int)h, bpp==4?0u:0x5000010u);
+            /* recreate the native format: flags&0x20 selects 8-bit in Resize, so
+             * force bit 5 to match bpp; the rest of flags_34 (colorkey-enable etc.)
+             * carries through so the blit's keyed/blended kernel matches the original. */
+            uint32_t fmt = (bpp==1) ? (flags | 0x20u) : (flags & ~0x20u);
+            void *tex = SGL(sgl_CreateMemoryTexture_fn,sgl_CreateMemoryTexture)((int)w,(int)h, fmt);
             if (tex) {
                 uint32_t out[8]={0};
                 if (SGL(sgl_LockTexture_fn,sgl_LockTexture)(tex,out,3)) {
@@ -71,7 +74,10 @@ static uint32_t step(Cur *c, OmReplay *R, int do_res, int do_calls)
                     for (uint32_t r=0;r<h;r++) memcpy(db+(size_t)r*pitch, data+(size_t)r*rb, rb);
                     SGL(sgl_UnlockTexture_fn,sgl_UnlockTexture)(tex);
                 }
+                if (bpp==1 && pallen>=1024 && sgl_ChangePalette)   /* restore the 8-bit palette via vtable[11] */
+                    ((int(*)(void*,const void*))sgl_ChangePalette)(tex, pal);
                 *((uint8_t*)tex + 0x37) = (uint8_t)blend;   /* blend-mode byte */
+                *(uint32_t*)((uint8_t*)tex + 0x08) = colorkey;   /* per-texture colorkey (+0x8) */
                 R->tex[id]=tex;
             }
         }

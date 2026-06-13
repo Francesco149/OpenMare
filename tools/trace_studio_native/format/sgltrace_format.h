@@ -37,7 +37,7 @@
 
 enum {
     SGLT_DEV_PARAMS = 1,   /* w,h,bpp,refresh,fullscreen,flags */
-    SGLT_RES_TEX    = 2,   /* id,w,h,bpp,blend(+0x37),flags,pallen,pal[],datalen,data[] (tight w*bpp rows) */
+    SGLT_RES_TEX    = 2,   /* id,w,h,bpp,blend(+0x37),flags(+0x34),colorkey(+0x8),pallen,pal[],datalen,data[] */
     SGLT_RES_CLIPPER= 3,   /* id  (a render-target clipper; clip rects come from the call stream) */
     SGLT_RES_FONT   = 4,   /* id,atlas_resid,kind,cell_w,cell_h,a5,a6,charsetlen,charset[] */
     SGLT_RES_RAW    = 5,   /* id,w,h,datalen,data[] — a captured pixel-delta region (BGRA, for

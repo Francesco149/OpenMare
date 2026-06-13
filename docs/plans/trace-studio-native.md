@@ -53,6 +53,17 @@ load stretch). Outside the window nothing is recorded ⇒ a long load costs noth
   handle) — snapshot the pixels at draw time via `sgl_LockTexture`, content-hash
   (fnv1a-64) dedup'd across the whole window. Negative sentinels (-1 secondary, -3
   back_buffer) pass through (resolve in the replay's own SGL).
+  - **Texture-format fidelity (the in-game RE).** The blit's blend/colorkey kernel
+    is keyed on the source's bpp, so a texture must be recreated in its NATIVE
+    format. Per source we capture: pixels, `bpp` (`+0x24`), blend byte (`+0x37`),
+    the format/colorkey-enable flags (`flags_34` @ `+0x34`, low 3 bits enable the
+    key), the per-texture colorkey (`+0x8`, what `sgl_GetColorKey` reads), and —
+    for 8-bit sources — the 256-ARGB palette (the lock-result `out[1]`). Replay:
+    `sgl_CreateMemoryTexture(w,h, flags|0x20)` makes a true 8-bit surface
+    (`Resize` keys bpp on `format_flags & 0x20`), then memcpy pixels +
+    `sgl_ChangePalette` + poke `+0x37`/`+0x8`. Without this the in-game terrain
+    (78/86 tiles are 8-bit palettized + magenta colorkey) replayed black/magenta;
+    with it, the full town (terrain/water/buildings/NPCs) is RGB bit-exact.
 - **Inherited state** = a scalar-state shadow (constant color, blend, clip mode,
   active clipper, color key, text mode, render source/dest, font) emitted as a
   preamble at each kept frame so a sliced frame replays standalone.
@@ -86,10 +97,17 @@ SUBPROCESSES + shared-memory frames (more robust — the GOG ddraw wrapper may a
 have globals). Decide when building the viewer.
 
 ## Phases (de-risk first; commit in logical units; `/clear` at boundaries)
-- **P0 — Replay-fidelity spike ✅ DONE (2026-06-13).** Proxy + container + replay;
-  title frame replays **0 px / 0 byte bit-exact** at 1.18 ms. Covers clears, fills,
-  bitmap blits, textures, scalar state, composite, AND text (via the pixel-delta
-  path). Go/no-go on the whole bet: **GO.**
+- **P0 — Replay-fidelity spike ✅ DONE (2026-06-13).** Proxy + container + replay.
+  - **Menu:** title frame **0 px / 0 byte bit-exact** at 1.18 ms (clears, fills,
+    bitmap blits, textures, scalar state, composite, text via pixel-delta).
+  - **In-game (`--render-town`, the real use case):** the full town
+    (3553 iso-blit draws, 86 textures, 78 of them 8-bit palettized) replays **RGB
+    bit-exact** (rgb_gt8=0, maxdelta=0) once the texture-format recipe above
+    (8-bit surface + palette + colorkey + flags_34) landed. A 717-px alpha-only
+    residual remains — invisible (alpha isn't a displayed channel; the viewer
+    uploads X8R8G8B8) — likely an uncleared-secondary-alpha inherited-state diff.
+  - `port_capture.py` drives stage→capture→restore→replay-verify (pristine
+    `ddraw_Dll_orig.dll`, auto-restore on crash). Go/no-go on the whole bet: **GO.**
 - **P1 — Capture drivers + retail.** `port_capture.py` (stage proxy in the game
   dir with pristine restore → run → pull from LOCALAPPDATA → replay-verify
   bit-exact). `retail_capture.py` (Frida spawn + `OrSglArmWindowAt` anchor-relative

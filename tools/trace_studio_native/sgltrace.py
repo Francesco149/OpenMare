@@ -95,7 +95,7 @@ class Container:
                 sect_start = p
             elif t == RES_TEX:
                 rid = u(p); p += 4
-                w, h, bpp, blend, flags = struct.unpack_from("<5I", d, p); p += 20
+                p += 24                                  # w,h,bpp,blend,flags,colorkey
                 pallen = u(p); p += 4; p += pallen
                 datalen = u(p); p += 4; p += datalen
                 self.resources[rid] = (RES_TEX, rec, p); res_def.append(rid)
@@ -187,9 +187,19 @@ def dump_frame(path, idx: int) -> None:
         t = u(p); p += 4
         name = OPNAME.get(t, f"op{t}")
         if t == RES_TEX:
-            rid = u(p); w, h, bpp, blend, flags = struct.unpack_from("<5I", d, p+4)
-            print(f"  RES_TEX id={rid} {w}x{h} bpp={bpp} blend={blend}")
-            p += 4 + 20; pl = u(p); p += 4 + pl; dl = u(p); p += 4 + dl
+            rid = u(p); w, h, bpp, blend, flags, ck = struct.unpack_from("<6I", d, p+4)
+            print(f"  RES_TEX id={rid} {w}x{h} bpp={bpp} blend={blend} flags=0x{flags:x} ck=0x{ck:x}")
+            p += 4 + 24; pl = u(p); p += 4 + pl; dl = u(p); p += 4 + dl
+        elif t == RES_RAW:
+            rid = u(p); w, h = struct.unpack_from("<2I", d, p+4); p += 12; dl = u(p); p += 4 + dl
+            print(f"  RES_RAW id={rid} {w}x{h}")
+        elif t == RES_FONT:
+            rid = u(p); p += 4 + 24; cl = u(p); cs = d[p+4:p+4+cl]; p += 4 + cl
+            print(f"  RES_FONT id={rid} charset={cs!r}")
+        elif t == RES_CLIPPER:
+            print(f"  RES_CLIPPER id={u(p)}"); p += 4
+        elif t == RawBlit:
+            print(f"  RawBlit res={u(p)} dst=({struct.unpack_from('<2i', d, p+4)})"); p += 12
         elif t == Present:
             print(f"  Present {u(p)}"); p += 4
         elif t in (SetRenderSource, SetRenderDest):
