@@ -44,10 +44,39 @@ tools/trace_studio_native/
 
 ### 1. Capture — a proxy `ddraw_Dll.dll`
 Forwards all 198 `sgl_*` exports to the renamed real DLL (`ddraw_Dll_orig.dll`)
-via a generated `.def`; intercepts the ~26 render-program calls. Frame delimiter =
-`sgl_SwapBuffer`. Windowed by present-count `[capframe, capframe+capcount)` (cfg
-for the port, `OrSglArmWindowAt` export at an anchor for retail's nondeterministic
-load stretch). Outside the window nothing is recorded ⇒ a long load costs nothing.
+via a generated `.def`. Frame delimiter = `sgl_SwapBuffer`; windowed by present-
+count `[capframe, capframe+capcount)` (cfg for the port; `OrSglArmRelative` at an
+anchor for retail's nondeterministic load — the agent calls it relative to the
+proxy's own present clock). `sgl_InitScreen` forces windowed (`fullscreen=0`) +
+the studio res (1280x1024x32) so port and retail match. Retail spawns with
+`/nointro` (the Bink intro is a separate fullscreen process).
+
+**Capture layer = the SGL RASTERIZER chokepoint (user decision 2026-06-13), NOT
+the `sgl_*` draw exports.** The export-level capture is bit-exact for the port,
+but RETAIL draws the menu (and possibly in-game terrain) through the engine
+scene-graph (C2DAnimation), which blits via the surface's INTERNAL vtable,
+bypassing the exports — so it would replay blank. The robust fix: hook the
+active-dest surface's vtable where EVERY draw funnels (exports, scene-graph, AND
+`DrawText`'s per-glyph blits — which also retires the pixel-delta text hack):
+- secondary vtable @ RVA `0x50fc8` (sgl_surface, `PTR_FUN_05050fc8`):
+  - slot **15** `FUN_05014740` — blit (8 args: sx,sy,dx,dy,sw,sh,dw,dh).
+  - slot **24** `FUN_05015330` — FillSolidRect (4 args: x,y,w,h).
+  - slot **25** `FUN_05015440` — ClearBuffer (2 args: mode,color).
+  Patch these slots (VirtualProtect → save original → install a `__thiscall`
+  interceptor). At each, read the LIVE state the blit uses and emit a
+  SELF-CONTAINED op (no inherited-state shadow needed):
+  - active source `DAT_0506e980` (RVA `0x6e980`) → snapshot (snap_tex) → resid.
+  - constant color `DAT_0506e93c` (`0x6e93c`); colorkey `DAT_05080acc` (`0x80acc`).
+  - clip rect `DAT_0506e314..320` (`0x6e314/318/31c/320`); 2d-clip-mode
+    `DAT_0506e898` (`0x6e898`); source blend byte `+0x37`.
+  Emit the EXISTING ops (SetRenderSource resid + SetConstantColor + SetColorKey +
+  SetClipRect_4i + Set2dClippingMode + StretchBitmapRect/FillSolidRect/ClearBuffer)
+  so the REPLAY is ~unchanged (replay loads the real, unpatched DLL → real blit).
+The export wrappers for the DRAW calls go away; state exports stop being
+intercepted (read from globals instead); only `sgl_InitScreen` + `sgl_SwapBuffer`
+stay export-intercepted (DEV_PARAMS/windowing + frame delimiter + arm). Outside
+the window nothing is recorded. (Port `sgl_blit_alpha` CPU composites still bypass
+the vtable — keep the LockTexture-delta path for those if a port frame needs it.)
 
 - **Resources** = source bitmaps bound via `sgl_SetRenderSource(ptr)` (positive
   handle) — snapshot the pixels at draw time via `sgl_LockTexture`, content-hash

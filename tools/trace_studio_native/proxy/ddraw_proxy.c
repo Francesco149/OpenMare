@@ -350,6 +350,7 @@ __declspec(dllexport) void __stdcall OrSglArmRelative(unsigned offset, unsigned 
 
 /* ============================ intercepted exports ============================ */
 /* Each: resolve real once; if CAP, record (+ snapshot/shadow); tail-call real. */
+static void patch_secondary_vtable(void);   /* defined below (rasterizer hook) */
 
 __cdecl int sgl_InitScreen(HWND hwnd, int fullscreen, uint32_t flags, int *wh)
 {
@@ -379,6 +380,7 @@ __cdecl int sgl_InitScreen(HWND hwnd, int fullscreen, uint32_t flags, int *wh)
     plog("sgl_InitScreen(fs=%d flags=0x%x) dims=%d,%d,%d,%d -> %d\n",
          fullscreen, flags, wh?wh[0]:-1, wh?wh[1]:-1, wh?wh[2]:-1, wh?wh[3]:-1, rv);
     open_container();   /* header + DEV_PARAMS; the window gate guards recording */
+    patch_secondary_vtable();   /* MECHANISM TEST: hook the blit chokepoint */
     return rv;
 }
 
@@ -536,6 +538,40 @@ __cdecl void sgl_DrawText(int x, int y, const char *str)
  * can't know arg counts generically, these are NOT auto-forwarded here — they
  * are in the .def forward list instead, and we only flag them if a kept frame
  * is missing them. P0 menu hits none; the in-game iso/mesh path adds them. */
+
+/* ── RASTERIZER-HOOK MECHANISM TEST ──
+ * The robust capture layer hooks the active-dest surface's blit vtable (where
+ * exports, the scene-graph, AND DrawText's glyph blits all funnel). Before
+ * rewriting the capture on it, prove the mechanism: patch the secondary's
+ * vtable[15] (the blit worker FUN_05014740 @ RVA 0x14740) with a __thiscall
+ * interceptor that logs + tail-calls the original, and confirm rendering still
+ * works. RVA 0x50fc8 = the sgl_surface vtable (slot1=AcquireAsDest FUN_0501bfb0
+ * confirmed); slot 15 = +0x3c. */
+#define RVA_SEC_VTABLE 0x50fc8
+typedef int (__attribute__((thiscall)) *vtbl15_fn)(void*, int,int,int,int,int,int,int,int);
+static vtbl15_fn r_vtbl15;
+static int g_blit_hits;
+static int __attribute__((thiscall)) my_vtbl15(void *self, int a,int b,int c,int d,int e,int f,int g,int h)
+{
+    g_blit_hits++;
+    if (g_blit_hits <= 4)
+        plog("vtbl15 hit #%d self=%p src=%p args=(%d,%d,%d,%d,%d,%d,%d,%d) CAP=%d\n",
+             g_blit_hits, self, *(void**)((uint8_t*)g_orig_base+0x6e980), a,b,c,d,e,f,g,h, CAP);
+    return r_vtbl15(self, a,b,c,d,e,f,g,h);
+}
+static void patch_secondary_vtable(void)
+{
+    if (r_vtbl15 || !g_orig_base) return;
+    void **vt = (void**)((uint8_t*)g_orig_base + RVA_SEC_VTABLE);
+    DWORD old;
+    if (VirtualProtect(&vt[15], sizeof(void*), PAGE_READWRITE, &old)) {
+        r_vtbl15 = (vtbl15_fn)vt[15];
+        vt[15] = (void*)my_vtbl15;
+        VirtualProtect(&vt[15], sizeof(void*), old, &old);
+        plog("patched vtable[15]: orig=%p (expect base+0x14740=%p) my=%p\n",
+             (void*)r_vtbl15, (uint8_t*)g_orig_base+0x14740, (void*)my_vtbl15);
+    } else plog("VirtualProtect vtable[15] FAILED (%lu)\n", GetLastError());
+}
 
 BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
 {
