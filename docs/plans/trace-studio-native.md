@@ -1,11 +1,33 @@
 # Native Trace Studio — capture the SGL render program, replay bit-exact
 
-**Status (2026-06-13): P0 PROVEN — the load-bearing bet holds.** A proxy
+**Status (2026-06-13): P0 PROVEN + rasterizer-hook capture landed.** A proxy
 `ddraw_Dll.dll` captured the full title-screen SGL call + resource stream from the
 real port, and a separate `replay.exe` re-rendered every frame **0 bytes / 0
 pixels different** vs the proxy's own secondary-surface reference — at **1.18 ms /
 frame** resident reconstruction (1280×1024). Capturing the SGL command stream +
 resources IS sufficient to re-render frames exactly as the game did.
+
+**Capture rewritten to the rasterizer hook (the user's chosen layer).** Capture no
+longer wraps the `sgl_*` draw/state exports — it patches the secondary surface's
+blit/fill/clear vtable slots (15/24/25) where EVERY draw funnels, and emits a
+self-contained op group per draw (state read live from the SGL globals). Results:
+- **Port menu BIT-EXACT** through the hook (`runs/.../menu-final`, 6/6 frames
+  rgb_gt8=0) — including **text glyphs captured as slot-15 blits**, so the old
+  pixel-delta text hack + font-atlas machinery are RETIRED.
+- **Retail menu now CAPTURES** via the hook (`runs/.../retail-menu-effclip`): the
+  C2DAnimation scene-graph DOES funnel through vtable[15] — frame 0 (present 0) is
+  the full draw burst (800×600 backdrop + version text + cursor, 3 textures). This
+  validates the capture-layer decision: the exports it bypasses replayed blank;
+  the hook catches them. **Menu CONTENT (book/menu items/title/text/cursor)
+  reproduces 1:1** vs retail's own secondary reference.
+- **Open (P1):** retail's menu **backdrop background** doesn't yet replay — retail
+  clears mode-2 (no color clear), so present-0 inherits the prior loading-screen
+  pixels, and the `blend=1` backdrop composites onto them; the replay starts from a
+  fresh (black) secondary, so the surround differs (~217 K px). Needs the secondary
+  initial-state captured (a RES_RAW preamble) and/or the blend-1 kernel RE'd
+  (quirk #22 territory). Also P1: per-widget sub-rect clippers (in-game HUD
+  viewport) need the live clipper-object rect — the menu's clipper is full-DEV, so
+  the capture pins full-DEV for now. See findings/native-trace-studio-capture.md.
 
 This is OpenMare's port↔retail visual workhorse, modeled on openrecet's
 `tools/trace_studio_v3/` (RenderDoc-for-the-game: capture the render *program*,
