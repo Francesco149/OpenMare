@@ -7,6 +7,85 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-13 (pm60) — M3 creation funnel + `+0x3fc` registrar RESOLVED: every object is `factory(type)` → first-free id → `+0x3fc[id]=obj`, with the full 16-class category map (108 buildings + 26 NPCs)
+
+Continued the pm59 M3 thread. pm59 resolved the world-build *chain* (root =
+`FUN_00498760`) but left two open: the placement **data source** (#1) and the
+**`+0x3fc` id↔render-object registrar** (#2). This session **resolved #2 outright
+and mapped the creation funnel + the full per-class category breakdown** behind
+#1 — a clean, self-contained RE increment (no render port yet; still next). See
+`findings/ingame-sim-objects.md` §"The creation funnel + the `+0x3fc` registrar".
+
+### Byte-prep (r2) — the shared funnel
+
+Disassembling the two group drivers (`FUN_00598280` group A, `FUN_00595ca0` group
+B / 4594 B) showed **every** placement block funnels through ONE sequence:
+
+```
+obj = FUN_00557d10(type)        ; creature-class factory (37-case switch @0x5584b4
+                                ;   → operator new + class ctor); `type` = class
+id  = FUN_00568a70(table, 1)    ; allocate id = FIRST-FREE slot (scan from 1)
+      FUN_00568b20(table,obj,id); (*(scrollmap+0x3fc))[id] = obj   ← REGISTRAR
+obj->vtable[0x40](pos…)         ; add-to-map → descriptor/query/stamp/cell-write
+```
+
+### #2 — the `+0x3fc` registrar (RESOLVED)
+
+The id table is a `CArray<object*>` container at `scrollmap+0x3f8`; **`+0x3fc` is
+its data pointer** (`+0xc` = max id, `+0x14` = capacity). `FUN_00568a70` allocates
+the **first-free** id (so ids come out in *build order*); `FUN_00568b20` grows the
+array + writes `data[id]=obj`. (Refines pm58's loose "`+0x3fc[id]`" =
+`(*(scrollmap+0x3fc))[id]`.)
+
+### #1 — the data source: funnel + categories (RESOLVED), literal producer still open
+
+Extended `--sim-write-trace` to also hook the factory (`type` + returned obj) and
+the registrar (`obj` + `id`), correlated by object pointer / id with the pm59
+stamp/place records (run `runs/m3-create-funnel/`, replay → INGAME@339):
+
+```
+factory 401   register 134   stamp 120   place 147   (one burst, frame 337)
+```
+
+- **`type` (0..36) is the COMPONENT class, not the building id.** Register-rate
+  splits **roots** (get a `+0x3fc` id) from **sub-parts** (composite components,
+  created but never registered): e.g. `type 18` = 112 factory → 1 root (a common
+  sub-component); `type 13` = 83 factory → **3 landmark roots (ids 2,4,6) + 80
+  sub-parts** (the multi-cell composites).
+- **134 registered = 108 on-grid buildings + 26 off-grid creatures.** The 108
+  that write a `c310` cell == the live dump's 108 distinct objects **exactly**.
+  The 26 that register but never stamp are non-building creatures: **`type 15` =
+  20 NPCs/population (ids 8–27)**, `type 30` = 4 markers (ids 1,3,5,7), 2
+  singletons. The 12 building-root classes map to disjoint id bands and
+  **reconcile pm59's placer bands** (`type 16`→38–57 = sibling-A, `17`→28–37 =
+  sibling-B, `5`→59–68 = sibling-C, `6`→58 = sibling-D, `13`→2,4,6 = landmarks).
+- **ids are assigned in build order** (first-free): landmarks+markers 1–7 → NPCs
+  8–27 → sibling-class buildings 28–68 → the rand-scattered filler 69–132.
+- **Placement is deterministic + procedural, mixed.** `0x639c03` is the MSVCRT
+  `rand()` (LCG `x*0x343fd+0x269ec3`). Rand appears only for `types 0–4,8,9`
+  (≈52 roots, the ids-69–132 "filler" houses, via group B's scatter blocks); the
+  landmarks, the four sibling classes, and the 20 NPCs are placed without rand.
+  This is why the harness pins `--rng-seed`. *(Rand link is FUZZY-adjacent,
+  quirk #32 — a lead to confirm via the position math.)*
+
+### Tooling
+
+`installSimWriteTrace` (`--sim-write-trace`) now also hooks `FUN_00557d10`
+(factory) + `FUN_00568b20` (registrar); additive, gated to the build burst,
+read-only — the delicate IME/frame-drain replay path is untouched (re-verified
+INGAME@339, exit 0). No visual/studio change (pure sim RE); the `newgame-ingame`
+INGAME frame is unchanged until the render port lands.
+
+### Next session (clearly scoped)
+
+1. **Literal placement producer** — trace **where the scrollmap roster fields
+   (`+0xc5xx/+0xc6xx`) are written** at world-load (town record
+   `DAT_006de508[town]` / config), and what seeds `rand` for the filler tail.
+   This is the last hop before the placement is fully reproducible offline.
+2. **The render port** (`FUN_00591440` object pass → composite/recursive draw →
+   `sgl_DrawBitmapRect`) — inputs (c310 + `+0x3fc`) now fully mapped; the first
+   visible M3 increment.
+
 ## 2026-06-13 (pm59) — M3 world-build creation chain RESOLVED: a live placement write-trace proves `FUN_00498760` (new-game orchestrator) builds the city, cross-validated vs the grid census
 
 Continued the pm58 M3 thread: pm58 cracked the sim-object *render* architecture

@@ -2032,8 +2032,11 @@ function installArcFileTrace() {
 //         per-class add-to-map (FUN_0057b110 / 0056e6a0 / …).
 // For each call we emit the args + the EXE-side FUZZY backtrace mapped to
 // Ghidra VAs — the creation call stack that names the sim world-build
-// (FUN_00498760 subtree / per-town FUN_00595ca0) + the +0x3fc registrar. The
-// per-call lines are the full census (object class + every footprint cell);
+// (FUN_00498760 subtree / per-town FUN_00595ca0) + the +0x3fc registrar. We
+// also hook the shared creation funnel — the factory FUN_00557d10(type) and the
+// id-table registrar FUN_00568b20(table,obj,id) — capturing each object's class
+// (`type`) + its +0x3fc id live (the data-source class distribution + registrar).
+// The per-call lines are the full census (object class + every footprint cell);
 // the INGAME-time summary de-dups the creator chains by frequency (FUZZY noise
 // scatters; the genuine frames recur). Read-only; no behavior change.
 let g_sim_write_enabled    = false;
@@ -2044,6 +2047,8 @@ let g_sim_calls   = 0;
 let g_sim_chains  = {};                 // "hook|va,va,…" -> {hook,callers,count,first_frame,samples}
 const SIM_PLACE_VA = 0x005934e0;        // FUN_005934e0 placement primitive
 const SIM_STAMP_VA = 0x00559810;        // FUN_00559810 footprint stamp
+const SIM_FACTORY_VA  = 0x00557d10;     // FUN_00557d10(type) creature-class factory
+const SIM_REGISTER_VA = 0x00568b20;     // FUN_00568b20(table,obj,id) — +0x3fc registrar
 const SIM_CALL_CAP = 8000;              // backstop against post-build churn
 const SIM_SAMPLES_PER_CHAIN = 12;
 
@@ -2152,8 +2157,61 @@ function installSimWriteTrace() {
         },
     });
     n++;
-    log('sim_write_trace: hooked ' + n + ' placement primitives ' +
-        '(place=0x5934e0 stamp=0x559810)' +
+    // ── creation funnel: factory (type) + registrar (+0x3fc[id]=obj) ──────
+    // Every placement block funnels through the SAME sequence (byte-verified
+    // in both group drivers FUN_00598280 / FUN_00595ca0):
+    //   obj = FUN_00557d10(type)            creature-class factory (37-case
+    //                                        switch @0x5584b4 → operator new +
+    //                                        class ctor); `type` = class selector
+    //   id  = FUN_00568a70(table, 1)        first-free slot in the id table
+    //   FUN_00568b20(table, obj, id)        writes (*(scrollmap+0x3fc))[id]=obj
+    //                                        (table obj @ scrollmap+0x3f8: data@+4,
+    //                                        maxid@+0xc, capacity@+0x14) — the
+    //                                        +0x3fc id↔render-object registrar
+    //   obj->vtable[0x40](pos…)             add-to-map → FUN_00559260 (descriptor)
+    //                                        → FUN_0059b5b0 (query) → stamp/place
+    // Hooking the factory (type + returned obj + render vtable @obj+4) and the
+    // registrar (obj + id) ground-truths the data-source class distribution and
+    // the id↔object mapping, correlated by object pointer with the stamp/place
+    // records. Read-only; gated to the build burst like place/stamp.
+    Interceptor.attach(rva(SIM_FACTORY_VA), {
+        onEnter: function () {
+            this.sim_on = (g_sim_write_active && g_sim_calls < SIM_CALL_CAP);
+            if (!this.sim_on) return;
+            this.sim_frame   = g_manual_frame_counter;
+            this.sim_callers = simCallers(this.context);
+            try { this.sim_type = this.context.esp.add(0x4).readU32(); }   // cdecl arg0 = class id (0..36)
+            catch (_) { this.sim_type = -1; }
+        },
+        onLeave: function (retval) {
+            if (!this.sim_on) return;
+            const rec = {type: this.sim_type};
+            try {
+                rec.obj = gva(retval);                                     // new creature object
+                try { rec.vt4 = gva(retval.add(0x4).readPointer()); } catch (_) {}  // render vtable (pm58 class)
+            } catch (e) { rec.err = String(e); }
+            simWriteRecord('factory', rec, this.sim_callers, this.sim_frame);
+        },
+    });
+    n++;
+    Interceptor.attach(rva(SIM_REGISTER_VA), {
+        onEnter: function () {
+            if (!g_sim_write_active || g_sim_calls >= SIM_CALL_CAP) return;
+            const frame = g_manual_frame_counter;
+            const rec = {};
+            try {
+                const sp  = this.context.esp;
+                rec.tbl = gva(this.context.ecx);           // table object @ scrollmap+0x3f8
+                rec.obj = gva(sp.add(0x4).readPointer());  // arg0 = object
+                rec.id  = sp.add(0x8).readU32() & 0xffff;  // arg1 = id (slot), masked like the callee
+                try { rec.vt4 = gva(sp.add(0x4).readPointer().add(0x4).readPointer()); } catch (_) {}
+            } catch (e) { rec.err = String(e); }
+            simWriteRecord('register', rec, simCallers(this.context), frame);
+        },
+    });
+    n++;
+    log('sim_write_trace: hooked ' + n + ' creation primitives ' +
+        '(place=0x5934e0 stamp=0x559810 factory=0x557d10 register=0x568b20)' +
         (g_sim_exe_lo ? '' : ' (EXE range unresolved)'));
 }
 

@@ -6,12 +6,13 @@ Covers `Patrician3.exe` (ImageBase `0x00400000`). Resolves the long-deferred
 architecture + live ground truth.
 
 > **Status:** architecture cracked + confirmed live (pm58); the **world-build
-> creation chain is now RESOLVED + cross-validated** via a live placement
-> write-trace (pm59 — see §"The world-build creation chain"). **No render port
-> yet.** Still open: the placement *data source* (what the orchestrator iterates
-> to choose each building's template + origin) and the `+0x3fc` id↔render-object
-> registrar. The placement source is runtime sim state (not the `.town`), so
-> this is genuinely M3 (the simulation), not an M2 finish.
+> creation chain RESOLVED** (pm59); the **creation funnel + the `+0x3fc`
+> id↔object registrar RESOLVED**, with the full per-class category map (pm60 —
+> see §"The creation funnel + the `+0x3fc` registrar"). **No render port yet.**
+> Still open: the *literal placement producer* — what each block reads for its
+> origins (deterministic categories) / seeds `rand` off (the procedural filler
+> tail), upstream of the factory. The placement source is runtime sim state (not
+> the `.town`), so this is genuinely M3 (the simulation), not an M2 finish.
 
 ## The gap (visually confirmed)
 
@@ -273,18 +274,117 @@ noise — the call to `FUN_00559790` is direct; quirk #32.)
 
 ### Still open (next increments)
 
-1. **Placement data source (narrowed).** The dispatcher is known
-   (`FUN_0058a4f0` → `FUN_00598280` / `FUN_00595ca0`; bulk roster = the stride-8
-   array `FUN_0055c7xx` walks). The remaining unknown is **what those read** —
-   the per-building roster (template id + fine-coord origin `d6`/`da`) the group
-   drivers iterate. `FUN_00559260` turns each origin into a grid cell. Next
-   trace: hook `FUN_00598280`/`FUN_00595ca0` args + the stride-8 array base, or
-   `--sim-write-trace` the descriptor-builder `FUN_00559260`'s inputs.
-2. **`+0x3fc` id↔render-object registrar.** Where the written `id`s (2,4,6,29…)
-   get their render-object slots in `+0x3fc` (the composite-sprite objects the
-   pm58 object pass dispatches). A `+0x3fc`-write watch is the probe.
+1. **`+0x3fc` registrar — RESOLVED (pm60).** `CArray<object*>` container @
+   `scrollmap+0x3f8` (`+0x3fc` = data ptr); ids via first-free `FUN_00568a70`,
+   write via `FUN_00568b20`. See §"The creation funnel + the `+0x3fc` registrar".
+2. **Placement data source — funnel + categories RESOLVED (pm60), literal
+   producer still open.** The shared funnel (factory `type` → register → add-to-
+   map) and the full per-class category map are resolved. The remaining unknown
+   is the **literal placement producer**: what each block reads for origins
+   (the deterministic categories — landmarks, the 4 sibling classes 28–68, the
+   20 NPCs) and what seeds `rand` for the procedural filler (ids 69–132). Both
+   are upstream of the factory; the group drivers read scrollmap roster fields
+   (`+0xc5xx/+0xc6xx`) populated at world-load. Trace **where those fields are
+   written** (town record `DAT_006de508[town]` / config) next.
 3. **The render port** — `FUN_00591440` object pass → composite/recursive draw
    (`FUN_00558560`/`FUN_005599d0`) → `sgl_DrawBitmapRect`. Blit machinery proven.
+   Inputs now fully mapped (c310 grid + `+0x3fc` table population); this is the
+   first visible M3 increment.
+
+## The creation funnel + the `+0x3fc` registrar — RESOLVED (pm60)
+
+pm59 left two open: the placement **data source** (#1) and the **`+0x3fc`
+registrar** (#2). Both are now resolved. Byte-prep (r2) on the two group drivers
+showed **every** placement block — in `FUN_00598280` (group A), `FUN_00595ca0`
+(group B, 4594 B), and the per-class sites — funnels through one shared sequence:
+
+```
+obj = FUN_00557d10(type)            ; creature-class factory (37-case switch
+                                    ;   @0x5584b4 → operator new + class ctor);
+                                    ;   `type` (0..36) = the component class
+id  = FUN_00568a70(table, 1)        ; allocate id = first FREE slot (scan from 1)
+      FUN_00568b20(table, obj, id)  ; (*(scrollmap+0x3fc))[id] = obj   ← REGISTRAR
+obj->vtable[0x40](pos…)             ; add-to-map → FUN_00559260 (descriptor)
+                                    ;   → FUN_0059b5b0 (query) → FUN_00559810
+                                    ;   (stamp) → FUN_005934e0 (per-cell c310 write)
+```
+
+### #2 — the `+0x3fc` id↔object table is a `CArray<object*>` container
+
+`scrollmap+0x3f8` is a small dynamic-array container; **`+0x3fc` is its data
+pointer** (container field `+4`), `+0xc` = max live id, `+0x14` = capacity.
+(So pm58's "`+0x3fc[id]`" is shorthand for `(*(scrollmap+0x3fc))[id]`.)
+
+- **`FUN_00568a70(table, start=1)`** — allocate id: scans `data[i]` from `i=1`
+  for the first `== 0` (free) slot; returns it (or appends at the end / `1` if
+  empty). So **ids are first-free**, hence assigned in *registration = build
+  order*.
+- **`FUN_00568b20(table, obj, id)`** — grows `data` if `id ≥ capacity` (realloc
+  to `id+0x64`, memmove, free old), bumps max-id, writes `data[id] = obj`.
+
+### #1 — the data source: a per-block creature `type` + (mostly) procedural placement
+
+A live trace (`--sim-write-trace`, now also hooking the factory `FUN_00557d10`
+and the registrar `FUN_00568b20`; run `runs/m3-create-funnel/`) captured the full
+funnel during the world-build burst and correlated it by object pointer / id with
+the pm59 stamp/place records:
+
+```
+factory 401   register 134   stamp 120   place 147   (frame 337, → INGAME@339)
+```
+
+- **`type` is the COMPONENT class, not the building id.** Register-rate splits
+  **roots** (addressable objects that get a `+0x3fc` id) from **sub-parts**
+  (composite components, created by the factory but never registered):
+
+  | role | factory classes (`type`) | evidence |
+  |------|--------------------------|----------|
+  | sub-part only (0 % registered) | 7,10,11,14,**18 (112×→1)**,19–26,28,29,31–36 | created as composite parts |
+  | landmark composite | **13** (83 factory → 3 roots) | the 3 multi-cell landmarks + **80 sub-parts** |
+  | building/creature root | 0,1,2,3,4,5,6,8,9,15,16,17,30 | high register-rate |
+
+- **134 registered = 108 on-grid buildings + 26 off-grid creatures.** The 108
+  that write a `c310` cell == the live dump's 108 distinct objects exactly. The
+  26 that register but never stamp a footprint are non-building creatures
+  (NPCs/markers).
+
+  | `type` | #roots | id band | footprint | what (lead) | place |
+  |-------:|-------:|---------|----------:|-------------|-------|
+  | 13 | 3 | 2,4,6 | 4–5 cells | landmark composites (pm58 class `0x6758f8`) | deterministic |
+  | 17 | 10 | 28–37 | 1–2 | = pm59 sibling-B (`0x57c165`) | deterministic |
+  | 16 | 20 | 38–57 | 1–2 | = pm59 sibling-A (`0x57e765`) | deterministic |
+  | 6 | 1 | 58 | 1 | = pm59 sibling-D (`0x56e693`) | deterministic |
+  | 5 | 10 | 59–68 | 1 | = pm59 sibling-C (`0x572293`) | deterministic |
+  | 0,1,2,3,4,8,9 | 60 | 69–132 | 1–2 | scattered "filler" houses | **rand (procedural)** |
+  | **15** | **20** | **8–27** | — (off-grid) | **NPCs / population** | deterministic |
+  | 30 | 4 | 1,3,5,7 | — (off-grid) | town markers / key objects | deterministic |
+  | 18,27 | 2 | 133,134 | — (off-grid) | singletons | — |
+
+  (Counts sum to 108 on-grid + 26 off-grid = 134.) **ids 1–7 register first**
+  (landmarks `2,4,6` interleaved with markers `1,3,5,7`), **then NPCs 8–27**,
+  **then the sibling-class buildings 28–68**, **then the rand-scattered tail
+  69–132** — first-free allocation makes the id order == the build order.
+
+- **Placement is a MIX of deterministic + procedural.** `0x639c03` is the MSVCRT
+  `rand()` (LCG `x*0x343fd+0x269ec3`, `>>16 & 0x7fff`). Rand return-sites appear
+  in the placement frames for **types 0–4,8,9 only** (≈52 roots, the ids-69–132
+  filler houses, via group B `FUN_00595ca0`'s rand-scatter blocks); the
+  landmarks, the four sibling classes (28–68), and the 20 NPCs are placed
+  **deterministically** (no rand). This is why the harness pins `--rng-seed`:
+  the filler layout is seeded-procedural. **(Still a LEAD — the rand evidence is
+  FUZZY-backtrace-adjacent, quirk #32; confirm by tracing the position math.)**
+
+### Still genuinely open after pm60
+
+The *creation architecture* is fully mapped, but the **literal placement
+producer** for each block remains: the deterministic categories must read a
+roster (origins / counts) and the procedural tail seeds `rand` off something —
+both upstream of the factory. The group drivers read scrollmap roster fields
+(group A: `+0xc690/+0xc694` counts, arrays `+0xc6a4/+0xc6a8`, 8-byte
+`{value,flags}` entries; group B: many `+0xc5xx/+0xc6xx` fields) populated at
+world-load. Tracing **where those fields are written** (the town record
+`DAT_006de508[town]` / a config) is the next, smaller hop. The per-object
+origins themselves are already captured (pm59 stamp `d6`/`da`).
 
 ## Live ground truth — `dumpScrollmapObjects`
 
@@ -333,15 +433,23 @@ The sprite/blit machinery itself is already proven (`.let`/`.aim` +
 the missing piece is the **placement + the per-object sprite selection**, both
 sim-side.
 
-> 📍 **Creation:** new-game orchestrator `FUN_00498760` @ 0x498760 → add-to-map
-> methods (`FUN_00559790` @ 0x559790 bulk + sibling sites 0x57e765/0x57c165/
-> 0x572293/0x56e693) → footprint stamp `FUN_00559810` @ 0x559810 → per-cell
-> placement `FUN_005934e0` @ 0x5934e0 `(scrollmap=ecx, &col,&row,&id,&sub)`.
-> Helpers: descriptor `FUN_00559260` @ 0x559260, cell query `FUN_0059b5b0` @
-> 0x59b5b0. **Render:** object pass `FUN_00591440` @ 0x591440; terrain
+> 📍 **Creation:** new-game orchestrator `FUN_00498760` @ 0x498760 → dispatch
+> `FUN_0058a4f0` @ 0x58a4f0 → group drivers `FUN_00598280` @ 0x598280 (A) /
+> `FUN_00595ca0` @ 0x595ca0 (B). Per object the shared funnel is **factory
+> `FUN_00557d10` @ 0x557d10 `(type)`** (37-case switch @ `0x5584b4`) → **id-alloc
+> `FUN_00568a70` @ 0x568a70** (first-free) → **registrar `FUN_00568b20` @
+> 0x568b20 `(table,obj,id)`** writes `(*(scrollmap+0x3fc))[id]=obj` (container @
+> `scrollmap+0x3f8`) → add-to-map `obj->vtable[0x40]` (`FUN_00559790` @ 0x559790
+> bulk + sibling sites 0x57e765/0x57c165/0x572293/0x56e693) → footprint stamp
+> `FUN_00559810` @ 0x559810 → per-cell placement `FUN_005934e0` @ 0x5934e0
+> `(scrollmap=ecx, &col,&row,&id,&sub)`. Helpers: descriptor `FUN_00559260` @
+> 0x559260, cell query `FUN_0059b5b0` @ 0x59b5b0; `rand` `0x639c03`.
+> **Render:** object pass `FUN_00591440` @ 0x591440; terrain
 > `FUN_00590f30` @ 0x590f30; object blit `FUN_00558560` @ 0x558560 →
 > `FUN_005599d0` @ 0x5599d0 (recursive); hit-test `FUN_0055d700` @ 0x55d700;
 > ctor `FUN_0056ad30` @ 0x56ad30; object table `scrollmap+0x3fc`, object-id grid
 > `+0xc310`. **Tools:** `dumpScrollmapObjects` + `installSimWriteTrace`
-> (`--sim-write-trace`) in `tools/frida/openmare-agent.js`; runs
-> `runs/m3-objects-dump/` (census) + `runs/m3-write-trace/` (creation chain).
+> (`--sim-write-trace`, now also hooking factory `0x557d10` + registrar
+> `0x568b20`) in `tools/frida/openmare-agent.js`; runs `runs/m3-objects-dump/`
+> (census) + `runs/m3-write-trace/` (creation chain) + `runs/m3-create-funnel/`
+> (the pm60 funnel: factory `type` + `+0x3fc` id per object).

@@ -1512,3 +1512,32 @@ Two charming details fell out while pinning it:
 > `FUN_004bb220` (inferred = the MODULATE2X select). Port: `src/minimap.c`
 > `overlay_aim`/`modulate_aim`. Full writeup:
 > `findings/ingame-minimap.md` §"The `.aim` overlay pipeline — SOLVED".
+
+## 52. A sim object's `+0x3fc` id is a first-free array slot (build-order, not a stable identity), and its `type` is a component class — buildings are composites, so the factory runs ~3× the root count
+
+Two gotchas a sim-object port will trip on, both from the world-build creation
+funnel (pm60; `findings/ingame-sim-objects.md`):
+
+- **The `+0x3fc` object id is whatever slot was free when the object registered.**
+  `FUN_00568a70` allocates the id by scanning the `CArray<object*>` (container @
+  `scrollmap+0x3f8`, data ptr @ `+0x3fc`) for the **first `==0` slot from index
+  1**. So an object's id is an *allocation artifact* = its position in build
+  order, **not** a stable type/identity key. A fresh new-game town assigns
+  landmarks+markers 1–7, then NPCs 8–27, then sibling-class buildings 28–68, then
+  the rand-scattered filler 69–132 — purely because that's the order they
+  register. Don't key a port off the id expecting it to mean anything; the
+  *category* lives in the factory `type` (and the render vtable), not the id.
+- **The factory `type` (0..36, switch @ `0x5584b4`) is the COMPONENT class, not
+  a building.** A building is a **composite** of creature sub-parts, each made by
+  the same factory but **never registered** into `+0x3fc`. So the factory fires
+  far more than once per addressable object: a town-0 world-build is **401
+  factory calls → 134 registered roots → 108 on-grid buildings**. `type 13`
+  alone is 83 factory calls for **3** landmark roots (80 sub-parts); `type 18` is
+  112 calls for **1** root. Register-rate — not factory-count — is what
+  distinguishes a root (addressable, gets an id) from a sub-part.
+
+> 📍 Funnel: `FUN_00557d10(type)` factory → `FUN_00568a70` id-alloc →
+> `FUN_00568b20` register → `vtable[0x40]` add-to-map. Trace
+> `runs/m3-create-funnel/` (`--sim-write-trace`). Full writeup:
+> `findings/ingame-sim-objects.md` §"The creation funnel + the `+0x3fc`
+> registrar".
