@@ -1,0 +1,114 @@
+# Native Trace Studio — capture the SGL render program, replay bit-exact
+
+**Status (2026-06-13): P0 PROVEN — the load-bearing bet holds.** A proxy
+`ddraw_Dll.dll` captured the full title-screen SGL call + resource stream from the
+real port, and a separate `replay.exe` re-rendered every frame **0 bytes / 0
+pixels different** vs the proxy's own secondary-surface reference — at **1.18 ms /
+frame** resident reconstruction (1280×1024). Capturing the SGL command stream +
+resources IS sufficient to re-render frames exactly as the game did.
+
+This is OpenMare's port↔retail visual workhorse, modeled on openrecet's
+`tools/trace_studio_v3/` (RenderDoc-for-the-game: capture the render *program*,
+not screenshots; replay it on demand; scrub port|retail side-by-side, frame-exact).
+**It replaces the retired web trace studio** (all web tooling is abandoned except
+the llm-feed — user, 2026-06-13). In-game verification moves here (scrub nearby
+frames).
+
+## Why this works for Patrician (the crux RE)
+
+Patrician renders through the Ascaron **SGL renderer `ddraw_Dll.dll`** — a
+software 2D rasterizer that composites every sprite/fill/text into a CPU
+"secondary" surface, then `Blt_RC`s it to the screen back-buffer and presents via
+`sgl_SwapBuffer`. Below SGL is the GOG `ddraw.dll` → D3D9 shim, but that layer is
+just a final-surface present (a PNG — useless). **The rich render program is SGL's
+198 `sgl_*` exports** (the analog of openrecet's D3D8 draw calls).
+
+Crucially, **both the port and retail load the same real `ddraw_Dll.dll` by
+name**, so ONE proxy captures both sides with byte-identical semantics — the same
+"one shared proxy" win openrecet has. And SGL is a CPU rasterizer ⇒ replay is
+deterministic ⇒ bit-exact, even more robustly than openrecet's GPU path.
+
+See `docs/findings/sgl-renderer.md` + `ddraw-dll.md` for the SGL API/internals.
+
+## Architecture
+
+```
+tools/trace_studio_native/
+  format/sgltrace_format.h   # the flat binary container (proxy + replay + py share)
+  proxy/ddraw_proxy.c        # the capture proxy ddraw_Dll.dll (+ gen_def.py, intercept_list.h)
+  replay/replay_core.{c,h}   # resident SGL replay core (reuses src/sgl.c + winhook.c)
+  replay/replay.c            # thin CLI: --verify-dir, --frame/--out, --bench
+  sgltrace.py                # python container reader + bit-exact slicer
+  viewer/                    # native ImGui/d3d9 scrub viewer (TODO)
+```
+
+### 1. Capture — a proxy `ddraw_Dll.dll`
+Forwards all 198 `sgl_*` exports to the renamed real DLL (`ddraw_Dll_orig.dll`)
+via a generated `.def`; intercepts the ~26 render-program calls. Frame delimiter =
+`sgl_SwapBuffer`. Windowed by present-count `[capframe, capframe+capcount)` (cfg
+for the port, `OrSglArmWindowAt` export at an anchor for retail's nondeterministic
+load stretch). Outside the window nothing is recorded ⇒ a long load costs nothing.
+
+- **Resources** = source bitmaps bound via `sgl_SetRenderSource(ptr)` (positive
+  handle) — snapshot the pixels at draw time via `sgl_LockTexture`, content-hash
+  (fnv1a-64) dedup'd across the whole window. Negative sentinels (-1 secondary, -3
+  back_buffer) pass through (resolve in the replay's own SGL).
+- **Inherited state** = a scalar-state shadow (constant color, blend, clip mode,
+  active clipper, color key, text mode, render source/dest, font) emitted as a
+  preamble at each kept frame so a sliced frame replays standalone.
+- **Text + CPU composites** = `sgl_DrawText` (and later `sgl_blit_alpha`) write the
+  secondary directly, bypassing the SGL draw API and using an atlas alpha/colorkey
+  format that's not faithfully reproducible from a recreated atlas. So we capture
+  the **pixel delta**: snapshot the secondary before/after, store the changed
+  region's final pixels (content-hash dedup'd as `RES_RAW`), and replay them with a
+  straight copy (`RawBlit`). The semantic `DrawText(x,y,str)` is also recorded for
+  the studio's richer per-frame info.
+- **Readback** = the **render region** (DEV w×h, top-left of the secondary, which
+  is allocated desktop-sized) — deterministic + crops the desktop-pad garbage. Both
+  proxy reference and replay read it identically ⇒ fair bit-exact compare. The 565
+  gap lives in texel decode, so the secondary captures it.
+
+Output goes to Windows-LOCAL `%LOCALAPPDATA%\openmare\trace` (never the 9p mount —
+that throttles the engine). Config via `sgltrace.cfg` next to the DLL.
+
+### 2. Replay — resident SGL core
+`omreplay_open` brings up a real SGL screen ONCE exactly as the port does (reuses
+`src/sgl.c` + `src/winhook.c` — the proven windowed override), recreates every
+captured source bitmap (`sgl_CreateMemoryTexture` + lock + memcpy + the `+0x37`
+blend byte), and indexes each kept frame. `omreplay_render(idx)` re-issues just
+that frame's call section into the live secondary and reads it back — 1.18 ms.
+
+### Two-replay-core isolation (viewer, TODO)
+SGL uses DLL GLOBALS (active dest, the 2048-slot texture table) — unlike D3D8's
+independent devices. So two cores (port + retail) in one process need either two
+physically-distinct DLL copies (LoadLibrary → separate globals) or two replay
+SUBPROCESSES + shared-memory frames (more robust — the GOG ddraw wrapper may also
+have globals). Decide when building the viewer.
+
+## Phases (de-risk first; commit in logical units; `/clear` at boundaries)
+- **P0 — Replay-fidelity spike ✅ DONE (2026-06-13).** Proxy + container + replay;
+  title frame replays **0 px / 0 byte bit-exact** at 1.18 ms. Covers clears, fills,
+  bitmap blits, textures, scalar state, composite, AND text (via the pixel-delta
+  path). Go/no-go on the whole bet: **GO.**
+- **P1 — Capture drivers + retail.** `port_capture.py` (stage proxy in the game
+  dir with pristine restore → run → pull from LOCALAPPDATA → replay-verify
+  bit-exact). `retail_capture.py` (Frida spawn + `OrSglArmWindowAt` anchor-relative
+  arming, reusing `frida_capture.py`). Then the in-game 2D HUD (the current work
+  front) + the iso/mesh draw calls (`sgl_DrawIsoTile`/`DrawMesh`) for the world.
+- **P2 — Sync-by-identity + slice cache + window loop.** Port openrecet's
+  `(anchor#occ, offset)` join, content-addressed retail cache, window-aware
+  early-exit, capture-once/slice-many loop.
+- **P3 — Native viewer.** ImGui + d3d9 UI hosting two SGL replay cores
+  (port|retail|diff), scrub + diff ribbon + per-frame state/draw-program panels +
+  marks → llm-feed. The in-game verification workhorse the user scrubs.
+- **P4 — Retire the web trace studio.** Remove `tools/trace_studio` +
+  `trace_studio_web` + `trace_studio.py` and all references once the native studio
+  is the working tool.
+
+## Conventions
+- Build inside `nix develop`: `make -C tools/trace_studio_native/proxy` +
+  `.../replay`. mingw i686 (matches the 32-bit SGL DLL).
+- Signatures are authoritative in `src/sgl.h`; the export list comes from
+  `objdump -p vendor/original/ddraw_Dll.dll` (gen_def.py re-derives it).
+- The proxy intercept set lives in `proxy/intercept_list.h` (single source of
+  truth for the .def + the C bodies + the real-fn resolver).
