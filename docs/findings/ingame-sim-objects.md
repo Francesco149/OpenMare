@@ -160,6 +160,32 @@ Resolving their on-disk format + load (→ how `+0x18`/`+0x34` get populated) is
 *structural* (the walk, the recursion, the coordinate transform, the SGL blit) is
 now mapped to already-ported primitives.
 
+#### `iso\lcr\` sprite-asset survey (pm60) — a close cousin of the ported `.let`
+
+The building/creature sprites are **`iso\lcr\*.lcr`** (287 in `p2arch0_eng.cpr`:
+`markt.lcr` = market, `arme_frau`/`arme_mann` = NPCs, `armbrust` = crossbowman, …),
+loaded by the **same generic ISO loader `FUN_00589360`** as the already-ported
+`.let` tile sprites (`src/worldrender.c`). Extracted + byte-compared a `.lcr`
+header against the ported `.let` layout:
+
+| field | `.let` (ported) | `.lcr` (markt / armbrust) |
+|-------|-----------------|---------------------------|
+| `@0` magic u16 | `0x5200` | **`0x0600`** |
+| `@8` colorkey u32 | `0xffff00ff` (magenta) | `0xffff00ff` (markt) / `0` (unit) |
+| `@0x14/@0x18` dims | w/h | 8/8 (markt), 8/10 (armbrust) |
+| `@0x1c/@0x20` subA/subB | rect-record counts | 0x201/0x6400, 0x401/0 |
+
+So `.lcr` is **structurally a `.let` cousin** — same loader, same magenta-key
+convention, same header skeleton — differing in the magic (`0x0600`) and the
+richer per-**rotation/frame** sub-records (it animates; `.let` is static). The
+port can therefore **adapt the existing `.let` parser** (`FUN_00551000` →
+`src/worldrender.c`) for `.lcr` rather than write a new one. **Open for the next
+sub-increment:** (a) the `.lcr` sub-record/rotation-table format → how it
+populates the runtime `anim` (`+0x14` rot count, `+0x18` frame table, `+0x34`
+texture); (b) the **`type` → `.lcr` asset** mapping (which file each building
+creature class loads — via the per-`type` ctor + `iso\lcr\files.lst`). Extract:
+`tools/extract/cpr.py extract <cpr> -o <dir> --pattern '*.lcr'`.
+
 ## The placement writer chain (faithful-route launch point)
 
 Traced the *writers* of `c310`/`+0x3fc` (most `c310`-referencing functions are

@@ -76,15 +76,35 @@ read-only — the delicate IME/frame-drain replay path is untouched (re-verified
 INGAME@339, exit 0). No visual/studio change (pure sim RE); the `newgame-ingame`
 INGAME frame is unchanged until the render port lands.
 
+### Render port chosen + scoped (same session, follow-on commits)
+
+The user picked the **faithful render port** as the next M3 direction. Two
+follow-on commits scoped it (doc-only, no pixels yet):
+
+- **Draw chain mapped** (`findings/ingame-sim-objects.md` §"The leaf blit + sprite
+  source"). The composite draw `FUN_00558560`/`FUN_005599d0`/`FUN_00559470`
+  bottoms out in the **same `sgl_SetRenderSource → sgl_DrawBitmapRect` pair the
+  terrain already uses** (`FUN_004bb9c0`→`0x6da8a8`, `FUN_004bb330`→`0x6daa28`).
+  The sprite comes from the per-class `anim` object (`vtable[0x4c]`): texture
+  `+0x34`, rotation count `+0x14`, frame table `+0x18`; orientation/subframe from
+  `obj+8`. All *structure* now maps to already-ported primitives.
+- **Sprite-asset survey** — buildings are `iso\lcr\*.lcr` (287 files), loaded by
+  the **same `FUN_00589360`** as the ported `.let` tiles, and byte-compare shows
+  `.lcr` is a **structural cousin of `.let`** (same magenta colorkey + header
+  skeleton; magic `0x0600` vs `0x5200`, richer rotation/frame sub-records). The
+  port can adapt the existing `.let` parser.
+
 ### Next session (clearly scoped)
 
-1. **Literal placement producer** — trace **where the scrollmap roster fields
-   (`+0xc5xx/+0xc6xx`) are written** at world-load (town record
-   `DAT_006de508[town]` / config), and what seeds `rand` for the filler tail.
-   This is the last hop before the placement is fully reproducible offline.
-2. **The render port** (`FUN_00591440` object pass → composite/recursive draw →
-   `sgl_DrawBitmapRect`) — inputs (c310 + `+0x3fc`) now fully mapped; the first
-   visible M3 increment.
+1. **`.lcr` format + the `type`→asset map** — crack the `.lcr` rotation/frame
+   sub-records (→ the runtime `anim` `+0x14`/`+0x18`/`+0x34`) by adapting the
+   `.let` parser, and map each building `type` → its `.lcr` file (per-`type` ctor
+   + `iso\lcr\files.lst`). Last RE piece before the port.
+2. **Port the draw chain** → first buildings on screen (studio diff vs retail).
+3. *(Deferred)* **Literal placement producer** — where the `+0xc5xx/+0xc6xx`
+   roster fields are written at world-load / what seeds the `rand` filler. Needed
+   for fully-offline placement, but the render can drive off the live/captured
+   `c310`+`+0x3fc` first.
 
 ## 2026-06-13 (pm59) — M3 world-build creation chain RESOLVED: a live placement write-trace proves `FUN_00498760` (new-game orchestrator) builds the city, cross-validated vs the grid census
 
