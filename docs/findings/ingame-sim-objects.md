@@ -219,6 +219,27 @@ the same stamp via a shared singleton template object.
   property of the template** (read from its `+0x24` cell table, not a separate
   arg).
 
+### Per-class → object-id band (the "per-object type" map)
+
+Correlating each `place` record's written `id` with its add-to-map caller (the
+`bt[1]` stamp-caller) shows the five placers own **disjoint, contiguous id
+bands** — i.e. they partition the `+0x3fc` object-id space into categories:
+
+| placer (add-to-map) | cells | object-id band |
+|---------------------|------:|----------------|
+| `FUN_00559790` (bulk) | 94 | `2,4,6` (the multi-cell landmarks) + `69–132` (single-cell tail) |
+| sibling-A `0x57e765` | 29 | `38–57` |
+| sibling-B `0x57c165` | 13 | `28–37` |
+| sibling-C `0x572293` | 10 | `59–68` |
+| sibling-D `0x56e693` |  1 | `58` |
+
+The union `{2,4,6} ∪ {28–132}` = **108 ids** — exactly the dump's 108 distinct
+objects, each mapped to one placer category. So `obj_id` is banded by category,
+and each creature class owns one band; the bulk placer carries the landmark
+buildings (2/4/6) plus the long single-cell tail. (The category *labels* — which
+band is houses vs. wall vs. warehouses — await the `+0x3fc` render-object
+resolution, open-item 2.)
+
 ### Cross-validation vs the live grid census
 
 The first `place` record `{col 24, row 44, id 2, sub 4}` (cell `128·44+24 =
