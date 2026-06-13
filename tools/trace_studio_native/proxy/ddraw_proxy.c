@@ -45,6 +45,10 @@ static unsigned  g_cfg_capframe = 0xFFFFFFFFu;
 static unsigned  g_cfg_capcount = 1u;
 static int       g_cfg_armwait;
 static int       g_cfg_loaded;
+/* Force the SGL screen dims so port + retail render at the SAME res/depth (a 1:1
+ * diff). Default = the port's standard 1280x1024x32; a 32-bit secondary also shows
+ * the port's 565 texel banding vs retail's true 888. force_w=0 disables forcing. */
+static unsigned  g_cfg_force_w = 1280, g_cfg_force_h = 1024, g_cfg_force_bpp = 32;
 
 static void load_cfg(void)
 {
@@ -64,6 +68,9 @@ static void load_cfg(void)
         if      (!strcmp(key, "capframe")) g_cfg_capframe = (unsigned)strtoul(val, NULL, 0);
         else if (!strcmp(key, "capcount")) { g_cfg_capcount = (unsigned)strtoul(val, NULL, 0); if (!g_cfg_capcount) g_cfg_capcount = 1u; }
         else if (!strcmp(key, "armwait"))  g_cfg_armwait = (int)strtoul(val, NULL, 0);
+        else if (!strcmp(key, "force_w"))   g_cfg_force_w   = (unsigned)strtoul(val, NULL, 0);
+        else if (!strcmp(key, "force_h"))   g_cfg_force_h   = (unsigned)strtoul(val, NULL, 0);
+        else if (!strcmp(key, "force_bpp")) g_cfg_force_bpp = (unsigned)strtoul(val, NULL, 0);
         else if (!strcmp(key, "out") && *val) { snprintf(g_cfg_out, sizeof g_cfg_out, "%s", val); CreateDirectoryA(g_cfg_out, NULL); }
     }
     fclose(f);
@@ -322,11 +329,23 @@ static void write_frame(void)
     g_kept++;
 }
 
-/* ── runtime arm (retail anchor-relative) ── */
+/* ── runtime arm (retail anchor-relative) ──
+ * Two forms. OrSglArmWindowAt(start,count) sets an ABSOLUTE present-count window
+ * (the agent would need the proxy's present clock). OrSglArmRelative(offset,count)
+ * arms the window `offset` presents from NOW (the proxy's own g_frame) — the agent
+ * calls it the moment a target anchor fires, so no present-clock alignment between
+ * the agent (≈2× the loop counter) and the proxy is needed. Until armed the proxy
+ * idles (g_capframe unset ⇒ in_window false ⇒ nothing kept through the boot/intro). */
 __declspec(dllexport) void __stdcall OrSglArmWindowAt(unsigned start, unsigned count)
 {
     g_capframe = start; if (count) g_capcount = count;
     plog("ARM window [%u,%u) (now at present %u)\n", g_capframe, g_capframe+g_capcount, g_frame);
+}
+__declspec(dllexport) void __stdcall OrSglArmRelative(unsigned offset, unsigned count)
+{
+    g_capframe = g_frame + offset; if (count) g_capcount = count;
+    plog("ARM relative +%u count=%u -> window [%u,%u) (now at present %u)\n",
+         offset, count, g_capframe, g_capframe + g_capcount, g_frame);
 }
 
 /* ============================ intercepted exports ============================ */
@@ -336,6 +355,23 @@ __cdecl int sgl_InitScreen(HWND hwnd, int fullscreen, uint32_t flags, int *wh)
 {
     resolve_real();
     typedef int (*fn)(HWND,int,uint32_t,int*);
+    /* FORCE WINDOWED. Retail passes fullscreen=1, which makes SGL request an
+     * EXCLUSIVE-fullscreen DDraw/D3D9 device (SetCooperativeLevel) — that takes
+     * over the user's whole display and bypasses hide_window. The port passes 0
+     * (windowed cooperative level, hideable). Forcing 0 in the proxy unifies both
+     * onto the port's proven windowed path; the agent's force_windowed (winhook)
+     * + hide_window then keep the window off-screen. The secondary surface the
+     * studio captures is identical either way, so this never affects capture. */
+    if (fullscreen) plog("sgl_InitScreen: forcing fullscreen %d -> 0 (windowed capture)\n", fullscreen);
+    fullscreen = 0;
+    /* unify port + retail to the same res/depth (default 1280x1024x32) for a 1:1
+     * diff — retail natively runs 800x600x16, which would also defeat the 32-bit
+     * secondary readback. force_w=0 in the cfg leaves the engine's dims. */
+    if (wh && g_cfg_force_w) {
+        plog("sgl_InitScreen: forcing dims %d,%d,%d -> %u,%u,%u\n",
+             wh[0], wh[1], wh[2], g_cfg_force_w, g_cfg_force_h, g_cfg_force_bpp);
+        wh[0] = (int)g_cfg_force_w; wh[1] = (int)g_cfg_force_h; wh[2] = (int)g_cfg_force_bpp;
+    }
     int rv = ((fn)r_sgl_InitScreen)(hwnd, fullscreen, flags, wh);
     /* capture DEV_PARAMS: wh = {w,h,bpp,refresh} */
     if (wh) { g_dev[0]=wh[0]; g_dev[1]=wh[1]; g_dev[2]=wh[2]; g_dev[3]=wh[3]; }

@@ -390,6 +390,15 @@ let g_screenshot_fire_count       = 0;
 // machinery, so anchor-relative and absolute captures share one code path.
 // Robust to the frame-count non-determinism absolute --capture-frames suffers.
 let g_capture_at_anchor = [];        // [{name, offset, done}]
+// Native trace-studio proxy arm (cfg.sgl_arm = {anchor, offset, count}). When the
+// named anchor first fires, call the staged proxy ddraw_Dll.dll's
+// OrSglArmRelative(offset,count) so it captures `count` presents starting `offset`
+// presents AFTER the anchor — relative to the proxy's OWN present clock, so no
+// agent↔proxy clock alignment is needed. Gated: null ⇒ a silent no-op for every
+// non-trace-studio capture. See tools/trace_studio_native/.
+let g_sgl_arm = null;                // {anchor, offset, count}
+let g_sgl_arm_done = false;
+let g_sgl_arm_fn = null;             // NativeFunction(ddraw_Dll.dll!OrSglArmRelative), lazy
 // Map of armed target-frame → human label ("INGAME" / "SUBSCREEN+5") so the
 // fired screenshot_triggered event can carry a name the driver uses to write
 // anchor_<label>.bmp instead of frame_<NNNNN>.bmp.
@@ -468,7 +477,7 @@ function anchorTick(frame) {
     // entry edge), or segtrace replay (gates each segment on its {wait} anchor).
     // The edge detection is shared.
     if (!g_anchor_enabled && g_capture_at_anchor.length === 0 &&
-        !inputSegActive()) return;
+        !inputSegActive() && !g_sgl_arm) return;
     let state;
     try {
         const mode      = rva(ADDR.var_game_mode).readU32();
@@ -489,7 +498,31 @@ function anchorTick(frame) {
         inputReplayNoteAnchor(state, frame);
         if (state === 'INGAME') { dumpScrollmapGeom(frame); dumpScrollmapObjects(frame); }
         armCaptureAtAnchor(state, frame);
+        armSglProxy(state, frame);
     }
+}
+
+// Native trace-studio: when the configured anchor first fires, call the staged
+// proxy's OrSglArmRelative(offset,count) (relative to the proxy's own present
+// clock). Resolved lazily off the loaded ddraw_Dll.dll module. No-op unless
+// cfg.sgl_arm was set (so it never touches a normal capture).
+function armSglProxy(state, frame) {
+    if (!g_sgl_arm || g_sgl_arm_done || state !== g_sgl_arm.anchor) return;
+    try {
+        if (!g_sgl_arm_fn) {
+            let m = Process.findModuleByName('ddraw_Dll.dll') ||
+                    Process.findModuleByName('ddraw_dll.dll');
+            const fn = m ? m.findExportByName('OrSglArmRelative') : null;
+            if (!fn) { log('sgl_arm: OrSglArmRelative not found (proxy ddraw_Dll.dll not staged?)'); return; }
+            g_sgl_arm_fn = new NativeFunction(fn, 'void', ['uint', 'uint'], 'stdcall');
+        }
+        g_sgl_arm_fn(g_sgl_arm.offset >>> 0, g_sgl_arm.count >>> 0);
+        g_sgl_arm_done = true;
+        send({kind: 'sgl_arm', anchor: g_sgl_arm.anchor, offset: g_sgl_arm.offset,
+              count: g_sgl_arm.count, frame: frame, t_ms: nowMs()});
+        log('sgl_arm: OrSglArmRelative(+' + g_sgl_arm.offset + ', ' + g_sgl_arm.count +
+            ') on anchor ' + state + ' @ f=' + frame);
+    } catch (e) { log('sgl_arm fault: ' + e); }
 }
 
 // On first INGAME entry, dump the live CLightningView scrollmap geometry off
@@ -4855,6 +4888,11 @@ rpc.exports = {
         g_capture_at_anchor = (cfg.capture_at_anchor || []).map(function (s) {
             return {name: String(s.name), offset: (s.offset | 0), done: false};
         });
+        // Native trace-studio proxy arm (gated; null for every normal capture).
+        g_sgl_arm = (cfg.sgl_arm && cfg.sgl_arm.anchor) ? {
+            anchor: String(cfg.sgl_arm.anchor), offset: (cfg.sgl_arm.offset | 0),
+            count: (cfg.sgl_arm.count | 0) || 1 } : null;
+        g_sgl_arm_done = false; g_sgl_arm_fn = null;
         g_capture_labels = {};
         // Build the replay segment list. A segtrace (cfg.input_segtrace: the
         // ordered op stream incl. {wait} ops) → anchor-gated segments; otherwise
