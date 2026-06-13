@@ -15,6 +15,12 @@
         # MSVC 6 era, MFC42-linked, DirectDraw/ddraw.dll for rendering.
         mingw32 = pkgs.pkgsCross.mingw32.buildPackages;
 
+        # Dear ImGui source for the native Trace Studio viewer
+        # (tools/trace_studio_native/viewer) — compiled into the 32-bit viewer.exe
+        # with the Win32 + DX9 backends. Pinned as source (not a built lib) so the
+        # Makefile compiles it for the i686 target; point at it via $IMGUI_SRC.
+        imguiSrc = pkgs.imgui.src;
+
         # Python environment for tooling. Same shape as openrecet so the
         # same authoring habits transfer:
         #   - pillow / numpy / scikit-image / opencv4 for frame work
@@ -120,6 +126,11 @@
             export MINGW_CC=i686-w64-mingw32-gcc
             export MINGW_AR=i686-w64-mingw32-ar
             export MINGW_STRIP=i686-w64-mingw32-strip
+
+            # Dear ImGui source + nlohmann/json headers for the native Trace Studio
+            # viewer (tools/trace_studio_native/viewer/Makefile points here).
+            export IMGUI_SRC=${imguiSrc}
+            export NLOHMANN_JSON_INC=${pkgs.nlohmann_json}/include
 
             # Same Frida instance the openrecet sibling project uses.
             # cutestation.soy:27042 is the standing frida-server (always up on

@@ -12,6 +12,10 @@
 #define OMREPLAY_CORE_H
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct OmReplay OmReplay;
 
 /* dll_path = the REAL SGL renderer to load (e.g. "ddraw_Dll_orig.dll"). The
@@ -31,5 +35,9 @@ int omreplay_calls (const OmReplay *r, int idx);
 const uint8_t *omreplay_render(OmReplay *r, int idx);
 
 void omreplay_close(OmReplay *r);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* OMREPLAY_CORE_H */
