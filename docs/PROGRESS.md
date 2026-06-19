@@ -56,9 +56,34 @@ human-verified parity preserved — but the object layer is now scroll-coherent.
   M3 — but no longer blocked on scroll-robustness.
 - **Off-screen building tiles** (55/95 high-id) — still needs a multi-scroll
   capture; only relevant once the port actually pans.
-- **Studio `ingame-panel`** is HEAD-current and pixel-identical (0-diff), so no new
-  visual check is required; recapture `--only port` after committing if you want
-  the studio frames re-stamped at HEAD.
+- **Studio `ingame-panel`** is HEAD-current (recaptured this session, port runs
+  clean) and pixel-identical (0-diff), so no new visual check is required.
+- **Scroll-row 44↔48 reconcile — SHARPENED this session** (separate commit, static
+  r2 of `FUN_0058eb30`): the engine's initial-scroll **Y half-span** is
+  `ceil(2·(vp_h+half_h)/(tile_h+1))>>1` (=45), not `worldcam_place`'s `vy/2` (=23) —
+  the iso grid doubles in Y (X has no doubling, X is exact). worldcam's 44 lands near
+  the live 48 only because the small half-span and a too-small centre (`.town` trailer
+  67 vs the engine's ≈93) near-cancel. **Next:** capture `DAT_006de508[*(scrollmap
+  +0xc324)]+0x800` (the real centre — almost certainly game state, NOT the `.town`,
+  so the framing likely can't be derived offline until the scenario/town-record
+  populate is ported) + the load-time `vp_h`, then fix `worldcam_place`. Low urgency
+  (town-0 hardcode 48 = retail; only blocks *other* towns). See `findings/save-load.md`
+  "The Y half-span is the bug".
+
+### Landscape note (what's tractable next, from this session's triage)
+
+A studio triage of `ingame-panel` (24 labels) shows the in-game frame is ~1:1: the
+steady-state divergence is a constant floor (meanabs ~12.4) dominated by the **global
+565 quantization**, and the panel widgets are done (tool-button row / minimap bevel /
+detail lip / coin / einwohner all ported via `sgl_blit_alpha`, the now-solved alpha
+wall). Label 0 is a fade/transition frame (whole-frame ~98 meanabs), not a bug. So the
+dominant remaining *visible* gap is the **565** — but `findings/render-565-quantization.md`
+shows the obvious levers are exhausted and the decisive next experiment (compare the
+per-frame blit-worker `FUN_05014740` dispatch / an SGL-init render-mode global, port vs
+retail) needs **early-boot SGL DLL hooking** (texture loads + init fire before the
+`--sgl-trace` hooks install) — a frida-infra build-out, not a quick win. The other big
+front (live buildings/creatures) is blocked behind the **sim tick** (M3-hard, entry
+unknown). Both are multi-session; pm65 + the reconcile finding are the clean wins.
 
 ## 2026-06-19 (pm64) — M3: building TILE-DESCRIPTOR MAP resolved (leaf↔cell, 280/280) + buildings now grid-driven (pixel-neutral, 0-diff confirmed)
 
