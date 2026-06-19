@@ -234,14 +234,14 @@ port `ingame` capture (`runs/trace-studio-native/ingame/`, RES_TEX carries
   (`sgl_blit_alpha`, objects/snapshot/shadows) stay **888** (e.g. a dirt cell
   sampled `(66,39,26)`, 0.4 % 565).
 
-**∴ The 565 is introduced when the SGL applies the 888 palette → the output
-pixel format, which is 565 in the port and 888 in retail.** Same DLL, same
-`.let` assets, same flags, same 888 palette ⇒ the only free variable is that
-palette-apply output format, set at SGL init. The CPU compositor bypasses it
-(pure 32-bit math) — which is exactly why object/shadow pixels are 888 while
-`draw_layer` terrain is 565. This also explains pm68b's
-water: rid 9's palette is genuinely desaturated **and** 565-skewed, so water is
-hit twice.
+**∴** ⚠️ **SUPERSEDED by the headline box** — this paragraph's premise (the
+*secondary composite* is 565) came from a stale Jun-13 native capture; the
+current secondary is 888 (the 565 was the back_buffer all along). The durable
+facts: palettes are 888, only `draw_layer`/SGL pixels carry the back_buffer's
+565 in the grab while the CPU-compositor pixels (objects/shadows) are 888
+because they're written straight to the 32-bit secondary and sampled there.
+pm68b's water is a *separate* real gap: rid 9's palette is genuinely desaturated
+gray (a tint/variant issue, not 565).
 
 **Reusable bisection tool:** `tools/analyze/capture_565_probe.py` (pm69) reads
 any native capture's textures + composite and reports 565-signature per resource
@@ -269,13 +269,13 @@ actually reads. Result for every terrain blit (`blend=1`, `+0x37=1`,
   → (80,88,96) ≈ pm68b's measured port water (80,92,96). So **two stacked
   defects on water**: a gray palette *and* the 565 truncation.
 
-**∴ Final chain (nailed):** source indices → **888 palette** → the palette-apply
-kernel **truncates to the output format = 565** → 32-bit composite carrying 565
-values. The palette is full-colour going in; the 565 is applied at the write.
-The lever is the SGL palette-apply **output format** (565 in port / 888 in
-retail), set at SGL init — the port's leaner bring-up likely skips retail's
-`P2.cfg FARBTIEFE` / gl.cfg colour-depth → SGL-format step (`FUN_0501c450` / the
-`sgl_InitScreen` tail), leaving palette-apply at a 16-bit default.
+**∴ Final chain** — ⚠️ **PARTLY SUPERSEDED by the headline box.** The kernel does
+NOT truncate: it writes the 888 `palette[index]` as a 32-bit dword to the 32-bit
+secondary (the render is 888). The 565 is the **16-bit back_buffer** the grab
+reads downstream, not a palette-apply step. What stands here: source = 1-byte
+indices, palette = 888, kernel = `0x508e12b` faithful. The "truncates to 565"
+inference below was wrong — corrected once the secondary vs back_buffer bpps were
+measured (see headline box).
 
 **Two now-separable fix targets:**
 1. **Global 565** — the palette-apply output format. Extend the live probe to log
