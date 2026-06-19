@@ -7,6 +7,72 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-19 (pm61) — M3 `.lcr` sprite format + the runtime `anim` object RESOLVED: the last RE blocker before the building render port is gone
+
+Continued the pm60 M3 render-port thread. pm60 mapped the building draw chain to
+the proven SGL blit pair but flagged **"the one remaining unknown = the `anim`
+sprite objects"** (`vtable[0x4c]` → `+0x14` rot count, `+0x18` frame table,
+`+0x34` texture) and left the **`.lcr` format** + **`type` → asset map** as the
+next RE sub-increment. This session **resolved both** by disassembling the actual
+`.lcr` parser and cross-validating it against 287 extracted assets and the leaf
+blit — a clean, self-contained RE increment (still no pixels; the port is next).
+See `findings/ingame-sim-objects.md` §"The `.lcr` format + the `anim` object".
+
+### The parser (`FUN_00558770`) ↔ the blit (`FUN_00559470`) are one contract
+
+The `.lcr` loader is the creature class's `vtable[+0x10]`, found via the scene
+loader `FUN_00589360`'s **second** loop (the first loads `.let` tiles): it
+iterates `iso\lcr\files.lst`, and per file does `type = .lcr@0x04` →
+`obj = FUN_00557d10(type)` (the **same 37-case placement factory**) → register →
+`obj->vtable[0x10](file)` to parse. `FUN_00558770` (magic `0x0600`) fills the
+0x7c-byte creature `anim` at exactly the offsets the blit reads:
+
+- `@0x14` (u32, blob `@0x14`) = **rotation count** — always pow2 `{1,8,16,32}`
+  across all 287 (the blit masks `& (rotcount-1)`).
+- `@0x18` = `malloc(rotcount*4)`, then per rotation `@0x18[r] =
+  malloc(framecount*12)` — the **per-rotation 12-byte frame-record table**.
+- each frame record `{src_x@0, src_y@2, w@4, h@6, off_x@8, off_y@0xa}` is built
+  from an on-disk `{x1,y1,x2,y2}` rect (`w=x2-x1+1`, off relative to a per-rotation
+  anchor) — **byte-identical** to what `FUN_00559470` indexes (`anim+0x18[rot] +
+  subframe*12`, `rot=(plc[0xc]*rotcount+0x80)>>8 & (rotcount-1)`).
+- `@0x34` = the **main** `.aim` texture (length-prefixed path at the file tail,
+  e.g. `_X_markt_tp_8.aim`), `@0x38` = the **shadow** texture (`_X_markt_shd_…`),
+  both via the path-keyed cache `FUN_00557bb0`→`FUN_00557c20` (the creature analog
+  of the ported `.let` `ensure_tex`).
+
+### The `type` → asset model
+
+The `.lcr` **self-declares** its component class in `@0x04` (== `anim+0x08`), the
+0..36 id the placement factory `FUN_00557d10` switches on. The 287 files load into
+a load-order registry as concrete sprite templates; **`type 18` (111 files) +
+`type 13` (100 files)** dominate — the common-subpart and multi-cell-landmark
+classes from pm60. The body layout is a `.let` cousin (header → records →
+length-prefixed `.aim`) but richer: an optional shadow track, an optional flag-
+gated sub-animation per frame, and a trailing child-sprite list — all of which a
+first port can parse-and-skip, rendering rotation-`rot` subframe-0 only.
+
+### Nothing rendered yet (no studio change)
+
+Pure RE + docs (`findings/ingame-sim-objects.md` + this log); no `src/` or capture
+change, so the `newgame-ingame` INGAME frame is unchanged. The native trace studio
+(the in-game port↔retail workhorse) has nothing new to scrub until the draw-chain
+port lands.
+
+### Next session (the port — first M3 pixels)
+
+1. **`parse_lcr` + `blit_anim` in `src/`** — adapt `parse_let`/`ensure_tex`/
+   `blit_cell` (`src/worldrender.c`): read the header + per-rotation main frame
+   records into a creature-`anim` mirror, load `@0x34` via the existing texture
+   recipe (colorkey from `@0x08`), blit via the terrain `sgl_SetRenderSource →
+   sgl_DrawBitmapRect` pair. Skip shadow/flag/sub-anim for v1.
+2. **Port the object pass** (`FUN_00591440` → composite walk `FUN_00558560`/
+   `FUN_005599d0`) driven over the live/captured `c310`+`+0x3fc` → **first
+   buildings on screen**; capture + diff vs retail in the native studio (the
+   first human-verification checkpoint of M3).
+3. *(Deferred)* the per-object template selection (`vtable[0x4c]`) for full
+   fidelity, then idle animation (`anim+0x10` timing), then the literal placement
+   producer (pm60 open item).
+
 ## 2026-06-13 (pm60) — M3 creation funnel + `+0x3fc` registrar RESOLVED: every object is `factory(type)` → first-free id → `+0x3fc[id]=obj`, with the full 16-class category map (108 buildings + 26 NPCs)
 
 Continued the pm59 M3 thread. pm59 resolved the world-build *chain* (root =

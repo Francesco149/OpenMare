@@ -8,7 +8,11 @@ architecture + live ground truth.
 > **Status:** architecture cracked + confirmed live (pm58); the **world-build
 > creation chain RESOLVED** (pm59); the **creation funnel + the `+0x3fc`
 > id↔object registrar RESOLVED**, with the full per-class category map (pm60 —
-> see §"The creation funnel + the `+0x3fc` registrar"). **No render port yet.**
+> see §"The creation funnel + the `+0x3fc` registrar"); the **`.lcr` sprite
+> format + the runtime `anim` object RESOLVED** (pm61 — parser `FUN_00558770`
+> cross-validated against 287 assets + the leaf blit; see §"The `.lcr` format +
+> the `anim` object"). **No render port yet** — that's the next increment, and
+> the last RE blocker (the `anim` sprite source) is now gone.
 > Still open: the *literal placement producer* — what each block reads for its
 > origins (deterministic categories) / seeds `rand` off (the procedural filler
 > tail), upstream of the factory. The placement source is runtime sim state (not
@@ -185,6 +189,121 @@ populates the runtime `anim` (`+0x14` rot count, `+0x18` frame table, `+0x34`
 texture); (b) the **`type` → `.lcr` asset** mapping (which file each building
 creature class loads — via the per-`type` ctor + `iso\lcr\files.lst`). Extract:
 `tools/extract/cpr.py extract <cpr> -o <dir> --pattern '*.lcr'`.
+
+## The `.lcr` format + the `anim` object — RESOLVED (pm61)
+
+Both pm60 open items closed by disassembling the **`.lcr` parser `FUN_00558770`**
+and the **scene loader `FUN_00589360`**, cross-validated against 287 extracted
+`.lcr` headers and the leaf blit `FUN_00559470`. The load entry is the creature's
+`vtable[0x10]` = **`FUN_00567c20`** (a thin wrapper: arc-opens the file, then calls
+`FUN_00558770` to parse it into the **`anim` sub-object at `creature+0x1c`** — the
+0..0x7c creature carries the sprite/anim inline). The `.lcr` is a `.let` cousin
+(same base shape: header → records → length-prefixed `.aim` path) but a **richer
+animated** layout populating the `anim` at the offsets the blit reads
+(`+0x14`/`+0x18`/`+0x34`).
+
+### (b) The `type` → asset model: each `.lcr` self-declares its class
+
+`FUN_00589360`'s **second** loader loop (the first does `.let` tiles) iterates
+`iso\lcr\files.lst` (a flat NUL-list of 287 filenames, no ids) and per file:
+
+```
+type = (read u32 @ .lcr+0x04)          ; FUN_00558d00 = arc_Seek(+4); arc_Read(4)
+obj  = FUN_00557d10(type)              ; THE factory — 37-case switch, malloc(0x7c)+ctor
+       FUN_00568c40(obj)               ; append obj to the creature registry (CArray @ loader+8)
+obj->vtable[0x10](filename)            ; = FUN_00558770: parse the .lcr into obj
+```
+
+So **`type` is the `.lcr`'s own `@0x04` field** (== `anim+0x08`), and it is the
+**same 0..36 component-class id** the placement factory `FUN_00557d10` switches on
+(pm60). The 287 files are loaded into a load-order registry; each is one concrete
+**sprite template**. Header survey (all 287, magic `0x0600`, 0 bad):
+
+- `type@0x04 ∈ {0..36}` (35 used; 12, 33 absent). **`type 18` = 111 files, `type
+  13` = 100 files** dominate (211/287) — the composite sub-part classes (pm60:
+  `type 18` the common sub-component, `type 13` the multi-cell landmark parts);
+  the rest are 1–7 files each.
+- `rotcount@0x14 ∈ {1, 8, 16, 32}` — **always a power of two** (the blit masks
+  `& (rotcount-1)`; a non-pow2 would corrupt the rotation index).
+- `colorkey@0x08 ∈ {0, 0xff000000, 0xfffe02fe, 0xffff00ff, 0xffff01ff}` — magenta
+  variants + black + none (`.let` was always `0xffff00ff`).
+
+A placed building (composite of these) selects its template via the object's
+`vtable[0x4c]` anim getter — that per-object selection is a **draw-chain** detail
+(next increment), not part of the asset map.
+
+### (a) The on-disk `.lcr` layout (→ the runtime `anim`)
+
+Read by a single forward cursor; `FUN_00558770` fills the `anim` object (`param_2`)
+and `FUN_00557bb0` loads `.aim` textures (path-keyed cache → `FUN_00557c20` =
+`sgl_LoadMemoryTexture`-equiv with the colorkey). Fixed header (`0x1d` bytes):
+
+| off | type | → anim | meaning |
+|----:|------|--------|---------|
+| 0x00 | u16 | — | magic `0x0600` |
+| 0x02 | u16 | — | unread (file-id/version; markt 7, armbrust 0x33) |
+| 0x04 | u32 | `+0x08` | **`type`** (factory class; also read standalone by the loader) |
+| 0x08 | u32 | (key) | colorkey for texture loads |
+| 0x0c | u32 | `+0x04` | aux (markt 1) |
+| 0x10 | u32 | `+0x0c` | aux (markt 0x50) |
+| 0x14 | u32 | `+0x14` | **rotation count** (1/8/16/32) |
+| 0x18 | u32 | `+0x10` | anim rate → `anim+0x10 = max(1, 1000/rate)` ms/frame |
+| 0x1c | u8  | `+0x30` | **shadow-frames flag** (gates the `+0x24` arrays) |
+
+Then the body (cursor continues at `0x1d`):
+
+1. **Sub-parse** via the `anim`-class `vtable[+4]` = **`FUN_00558e90`**: read
+   `u32 N`, then **skip `N` u32s** (cursor += `4 + N*4`) — the *same* "count then
+   skip" idiom as the ported `.let` sub-parse `FUN_005512a0` (`parse_let`); markt
+   N=2. (Shared across all creature classes — it's the `anim` member's vtable, not
+   the per-creature one; the creature's own `vtable[1]` is unrelated cleanup.)
+2. `u32 N0 → anim+0x28`; then `N0 × {u32,u32,u32}` → `anim+0x2c` (12-byte aux
+   records; markt N0=4).
+3. `u32 Lshadow`; **if non-zero** the sprite has a shadow → alloc `anim+0x1c`
+   (rotcount ptrs) and `FUN_00557bb0(cursor → anim+0x38, key)` (the **shadow**
+   `.aim`, e.g. `_X_markt_shd_TP_8.aim`); cursor += Lshadow.
+4. **Per-rotation loop** `r = 0 .. rotcount-1`:
+   - `u32 framecount → anim+0x20[r]`; `anim+0x18[r] = malloc(framecount*12)`
+     (+ `anim+0x1c[r]` if shadow, `anim+0x24[r]` if flag).
+   - **Per frame** `f`: `u32 ax, u32 ay` (anchor); *[if shadow]* 6 u32 →
+     `anim+0x1c[r][f]`; *[if flag]* `u32 K` + `K×{x1,y1,x2,y2}` → `anim+0x24[r][f]`
+     sub-anim; then the **main** record `{x1,y1,x2,y2}` →
+     `anim+0x18[r][f]` as the 12-byte `{src_x=x1, src_y=y1, w=x2-x1+1,
+     h=y2-y1+1, off_x=x1-ax, off_y=y1-ay}`.
+5. `u32 Lmain`; `FUN_00557bb0(cursor → anim+0x34, key)` (the **main** `.aim`, e.g.
+   `_X_markt_tp_8.aim`); cursor += Lmain.
+6. `u32 M`; `M ×` the `anim`-class `vtable[+8]` = **`FUN_00558eb0`** (same
+   read-`N`-then-`N×`-recurse shape) — trailing attached/child sprites (markt M=0).
+
+The **12-byte frame record is byte-identical to what the blit reads** (`FUN_00559470`:
+`puVar1[0..5] = {src_x@0, src_y@2, w@4, h@6, off_x@8, off_y@0xa}`,
+`rot = (plc[+0xc]*rotcount + 0x80)>>8 & (rotcount-1)`, `frame = anim+0x18[rot] +
+plc[+0xd]*12`, source = `anim+0x34`). So parser and blit are two ends of one
+contract — confirmed independently.
+
+### Port plan (first increment, deferring animation)
+
+`src/worldrender.c`'s `parse_let`/`ensure_tex`/`blit_cell` are the template. A
+`parse_lcr` reads the header + per-rotation main records (steps 1–5, **skipping**
+the shadow/flag/sub-anim arrays by advancing the cursor — render frame 0 of
+rotation `rot` only) into a creature-`anim` mirror, loads `anim+0x34` via the
+existing texture recipe (colorkey from `@0x08`), and a `blit_anim(anim, orient,
+sub)` reuses the terrain `sgl_SetRenderSource → sgl_DrawBitmapRect` pair. Drive
+it from a ported object pass over the live/captured `c310`+`+0x3fc` (the
+composite walk `FUN_00558560`/`FUN_005599d0`). Static buildings (rotcount-driven
+orientation, subframe 0) come first; idle animation (`anim+0x10` timing) later.
+
+> 📍 **`.lcr`:** load wrapper `FUN_00567c20` @ 0x567c20 (creature `vtable[0x10]`,
+> arc-opens) → parser `FUN_00558770` @ 0x558770 (magic `0x0600`, fills the `anim`
+> at `creature+0x1c`); `anim`-class sub-parses `vtable[1]`=`FUN_00558e90` @
+> 0x558e90 / `vtable[2]`=`FUN_00558eb0` @ 0x558eb0 (both "read N, skip/recurse N",
+> the `.let` idiom; `anim` ctor `FUN_00558750` @ 0x558750 sets vtable 0x674b44);
+> type-read `FUN_00558d00` @ 0x558d00 (`@0x04`); scene loader
+> `FUN_00589360` @ 0x589360 (2nd loop = creatures); texture cache `FUN_00557bb0` @
+> 0x557bb0 → `FUN_00557c20` @ 0x557c20; factory `FUN_00557d10` @ 0x557d10. anim:
+> `+0x08` type, `+0x10` ms/frame, `+0x14` rotcount, `+0x18` frame-table[rot]
+> (12-byte recs), `+0x20` per-rot framecount, `+0x24` flag-anim, `+0x1c`/`+0x38`
+> shadow, `+0x34` main texture. Assets: `iso\lcr\*.lcr` (287) + `iso\lcr\files.lst`.
 
 ## The placement writer chain (faithful-route launch point)
 

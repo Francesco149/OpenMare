@@ -1541,3 +1541,23 @@ funnel (pm60; `findings/ingame-sim-objects.md`):
 > `runs/m3-create-funnel/` (`--sim-write-trace`). Full writeup:
 > `findings/ingame-sim-objects.md` §"The creation funnel + the `+0x3fc`
 > registrar".
+
+## 53. A `.lcr` sprite's rotation count is always a power of two, and the file self-declares its factory class in its own `@0x04`
+
+Two facts a creature-sprite (`.lcr`) port must bake in, from the `.lcr` parser
+`FUN_00558770` + leaf blit `FUN_00559470` (pm61; `findings/ingame-sim-objects.md`
+§"The `.lcr` format + the `anim` object"):
+
+- **The rotation count (`@0x14` → `anim+0x14`) is always a power of two**
+  (`{1,8,16,32}` across all 287 assets) — *because the blit selects the rotation
+  slot with a bit-mask*, not a modulo: `rot = (orient*rotcount + 0x80)>>8 &
+  (rotcount-1)`. A non-pow2 count would alias orientations onto the wrong frame
+  bank with no error. So the loader, the asset pipeline, and any port that
+  synthesizes a `.lcr` must keep it pow2; never `% rotcount`.
+- **The `.lcr` carries its own factory `type` in `@0x04`** (== `anim+0x08`). The
+  scene loader doesn't consult an external `type→file` table: it iterates
+  `iso\lcr\files.lst`, reads `@0x04` from each file (`FUN_00558d00` = `arc_Seek
+  (+4); arc_Read(4)`), and feeds it straight to the **same** 37-case placement
+  factory `FUN_00557d10`. The asset *is* the type declaration — which is why 287
+  files collapse onto 35 classes (`type 18`=111 files, `type 13`=100), and why
+  there's no separate manifest to port.
