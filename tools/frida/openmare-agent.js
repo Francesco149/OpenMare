@@ -678,6 +678,18 @@ function dumpScrollmapObjects(frame) {
                   grid_h: grid_h, c30c: '0x' + c30c.toString(16)}, gb);
         }
 
+        // Full live c308 (layer-0 TERRAIN) grid → c308_grid.bin (pm68): the
+        // faithful terrain co-registration check. The captured shadows align
+        // with retail's LIVE layer-0; if the runtime scatters/edits terrain
+        // detail (grass variations, dirt, flowers) vs the .town file, the
+        // port's draw_layer (which reads the file) won't co-register. The diff
+        // vs the .town file is exactly that runtime delta.
+        if (c308 && grid_w > 0 && grid_h > 0 && grid_w * grid_h < 4000000) {
+            const gb0 = ptr(c308).readByteArray(grid_w * grid_h * 4);
+            send({kind: 'c308_grid', frame: frame, grid_w: grid_w,
+                  grid_h: grid_h, c308: '0x' + c308.toString(16)}, gb0);
+        }
+
         send({kind: 'scrollmap_objects', frame: frame, t_ms: nowMs(),
               grid_w: grid_w, grid_h: grid_h,
               c308: '0x' + c308.toString(16), l0_nonzero: l0.nz,

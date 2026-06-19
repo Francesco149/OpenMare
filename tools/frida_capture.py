@@ -810,6 +810,18 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
                             f"({len(data)} bytes)\n")
                 f_log.flush()
             return
+        if kind == "c308_grid":
+            # M3 faithful terrain co-registration (pm68): the full live c308
+            # (layer-0 TERRAIN) grid as raw bytes. The diff vs the .town file's
+            # layer-0 is the runtime terrain delta (if any); needed so the port's
+            # draw_layer co-registers with the captured shadows/objects.
+            if data:
+                (run_dir / "c308_grid.bin").write_bytes(data)
+                f_log.write(f"[c308] live grid {p.get('grid_w')}x"
+                            f"{p.get('grid_h')} -> c308_grid.bin "
+                            f"({len(data)} bytes)\n")
+                f_log.flush()
+            return
         if kind == "sgl_trace_ready":
             # EXE-thunk-side install: `installed` is the number of
             # Interceptor.attach calls landed on `jmp [slot]` thunks in

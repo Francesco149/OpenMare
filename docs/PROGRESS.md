@@ -7,6 +7,55 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-19 (pm68) — M3: the terrain is PROVEN drawcall-faithful (live c308/c30c captured + diffed; frames verified) — the "darker gradient" is 565, not a missing layer
+
+Following the user's drawcall-by-drawcall scrutiny, captured the **live layer-0
+(c308) and layer-1 (c30c) grids** at INGAME@339 (extended `dumpScrollmapObjects`
+to emit `c308_grid.bin`; the proven retail-replay path, rng 0xC0FFEE — INGAME@339
+intact) and diffed them against the `.town` + the leaf trace. Result: **the port's
+terrain is faithful.**
+
+### The three proofs
+
+1. **Live c308 (terrain) grid == the `.town` layer-0, exactly** — 28928/28928 cells
+   identical (tile+sub+tall). The runtime does **not** edit terrain; `draw_layer`
+   reads the same grid retail does. (The "live grid differs" hypothesis is false
+   for layer-0.)
+2. **The port's `.let` frames match retail's terrain src-rects** — 2561/2561
+   `.let`-based terrain blits in the leaf trace have their exact `(sx,sy,w,h)` as a
+   port `.let` sub-record. The only 134 misses are **all `klippen_flut.bmp`** — a
+   runtime flood/water overlay on the coastal cliffs (NOT a `.town` tile; color
+   `0x0fffffff` ≈ 6 % alpha; y≤562, off the user's wall crop).
+3. **Per-tile pixel parity** — pure single-blit cells: base grass Δ(+2,0,−1),
+   trampelpfad Δ(0,0,−1), blumen Δ(+0,−0,−5), variations Δ within ~−11 — all within
+   the 565 floor.
+
+So the **"flat ground / much darker gradient"** the user saw is **not** a missing
+terrain layer — it's the global 565 quantization (exaggerated 4× in the diff
+crops) plus the pm67 shadow mis-order (now fixed). Layer-1: veg is unchanged
+(8 removed / 18 changed of 2242), the +581 added cells are the runtime buildings
+(pm63, already replayed).
+
+### The one real terrain drawcall gap + remaining items
+
+- **`klippen_flut` flood overlay (134 blits)** — the single terrain element the
+  port omits (runtime overlay on coastal cliffs, faint). Replayable from the leaf
+  trace like the shadows, or via its runtime producer. Off the wall crop, low
+  visual weight.
+- The dominant remaining *visible* gap is unchanged: the **global 565
+  quantization** (port renders every texel 5/6/5 vs retail 888).
+- A few captured object/creature shadows (e.g. `Laubbaum02_Schatten`) don't
+  co-register at specific cells — an occlusion edge case (the 26 runtime-modified
+  veg cells / building overdraw), not a systematic terrain gap.
+
+### Tooling
+
+`dumpScrollmapObjects` now emits `c308_grid.bin` alongside `c30c_grid.bin`
+(`tools/frida/openmare-agent.js` + the `c308_grid` handler in `frida_capture.py`).
+Capture: `runs/m3-c308/` (the documented retail-replay command). The diff scripts
+are ad-hoc (in this session's shell history); the durable facts are the three
+proofs above.
+
 ## 2026-06-19 (pm67) — M3: shadow paint-ORDER fixed (structure/veg shadows pre-pass, no longer on top of the trees) + terrain confirmed drawcall-faithful
 
 User review of the pm66 shadows flagged real gaps (drawcall-by-drawcall scrutiny):
