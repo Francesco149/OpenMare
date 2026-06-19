@@ -18,13 +18,14 @@ visible gap, and pm68b's sharper water case). No code change yet — the session
 ### What the 565 is NOT (ruled out this session)
 
 - **Not the blit kernel.** Decoded the whole `FUN_05014740`→`FUN_05014050`
-  dispatch in the real SGL DLL. Terrain (`.let`, **bpp=1 palettized**, blend=1,
-  magenta key, `+0x34=0x1030027`) dispatches to the case-1 ASSEG kernel
-  `0x50931ff` — which is a **faithful 32-bit color-keyed copy** (`dword[esi+ebp*4]`
-  → `dword[edi]`, + an MMX `maskmovq` fast path), **no format conversion**. The
-  ASSEG kernels are **static DLL code, identical in both binaries** (corrects
-  pm40's "runtime-generated" model — they have real opcodes in the `ASSEG` PE
-  section, not zeros). Same for the static bilinear path `0x5097c4a` (packs 888).
+  dispatch in the real SGL DLL; the ASSEG kernels are **static DLL code,
+  identical in both binaries** (corrects pm40's "runtime-generated" model — they
+  have real opcodes in the `ASSEG` PE section, not zeros), and the candidate
+  copy/bilinear kernels (`0x50931ff` keyed-copy, `0x5097c4a` bilinear) **pack
+  faithfully (888), no format conversion**. (Caveat: the exact terrain kernel
+  isn't 100% pinned — see the finding's "OPEN puzzle"; a bpp=1-source-vs-32-bit-
+  read contradiction needs a blit-time probe. The localization below is solid
+  regardless.)
 - **Not the loader flags.** The EXE's `FUN_0054f330` computes `flags=(key?7:3)`;
   the port replicates it exactly (`7`). Both pass the *same* flags, so both take
   the same kernel.

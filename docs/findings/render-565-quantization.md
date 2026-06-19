@@ -193,31 +193,57 @@ port `ingame` capture (`runs/trace-studio-native/ingame/`, RES_TEX carries
   (`sgl_blit_alpha`, objects/snapshot/shadows) stay **888** (e.g. a dirt cell
   sampled `(66,39,26)`, 0.4 % 565).
 
-**∴ The 565 is introduced when the SGL expands the 888 palette → the 32-bit
-working buffer the kernel reads** (at texture build/lock, `FUN_05013500` /
-`sgl_LockTexture`), targeting a **screen/output pixel format that is 565 in the
-port and 888 in retail**. Same DLL, same kernel, same 888 palette ⇒ the only
-free variable is that expansion-target format, set at SGL init. The CPU
-compositor bypasses it (pure 32-bit math) — which is exactly why object/shadow
-pixels are 888 while `draw_layer` terrain is 565. This also explains pm68b's
+**∴ The 565 is introduced when the SGL applies the 888 palette → the output
+pixel format, which is 565 in the port and 888 in retail.** Same DLL, same
+`.let` assets, same flags, same 888 palette ⇒ the only free variable is that
+palette-apply output format, set at SGL init. The CPU compositor bypasses it
+(pure 32-bit math) — which is exactly why object/shadow pixels are 888 while
+`draw_layer` terrain is 565. This also explains pm68b's
 water: rid 9's palette is genuinely desaturated **and** 565-skewed, so water is
 hit twice.
 
-**Reusable bisection tool:** `sgltrace.Container` + the RES_TEX
-`w,h,bpp,blend,flags,ck`/palette/pixel layout (script in this session's shell
-history) reads any native capture's textures + composite and reports
-565-signature per resource — the cheap port-side oracle (no frida, no rebuild).
+**Reusable bisection tool:** `tools/analyze/capture_565_probe.py` (pm69) reads
+any native capture's textures + composite and reports 565-signature per resource
+— the cheap port-side oracle (no frida, no rebuild). Run:
+`capture_565_probe.py runs/trace-studio-native/ingame --region 2 44 994 980`.
+
+### OPEN puzzle (don't take the kernel claim as settled)
+
+The exact code path from "888 palette" to "565 composite" is **NOT nailed** — a
+genuine contradiction blocks the static read and needs a **blit-time probe**:
+
+- The texture surface is `+0x24 (bpp) = 1` (1 byte/px palettized) and `+0x18`
+  points at the 1-byte index buffer; `FUN_05013500`/`FUN_05013dd0` (vtable[1])
+  keep it palettized — **no palette→32-bit expansion was found there.**
+- Yet the case-1 kernel `0x50931ff` reads the source **32 bpp**
+  (`dword[esi+ebp*4]`, `esi=[0x508d024]=src+0x18`). For a 1-byte source that is
+  incoherent — so EITHER (a) terrain doesn't actually take case 1 (the case is
+  `(cc==0xffffffff)?1:2`; the **constant color was not verified** — if terrain
+  draws with `cc≠white` it's case 2 `0x5093235`, possibly a byte-read +
+  palette-lookup kernel), OR (b) `src+0x18` is repointed to a 32-bit expanded
+  buffer between build and blit by a step not yet found.
+- **Resolve it live:** hook `FUN_05014050` in the running port (`--render-town`,
+  no replay needed — safe, no retail path) and dump `[0x508d085]` (blend),
+  `[0x506e980]` (source) + its `+0x24`/`+0x18`, `[0x508d024]` and its first 16
+  bytes, and the selected case. That says whether the blit source is 565 or 888
+  and which kernel actually runs — then the palette-apply site + its format
+  global are findable.
+
+What **is** solid regardless: palettes are 888, the composite is 565, and only
+the SGL `draw_layer` path (not the CPU compositor) quantizes — so the lever is
+the SGL palette-apply **output format** (565 in port / 888 in retail), set at
+init. Likely the port's leaner bring-up skips retail's `P2.cfg FARBTIEFE` /
+gl.cfg colour-depth → SGL-format step (`FUN_0501c450` / the `sgl_InitScreen`
+tail), leaving palette-apply at a 16-bit default.
 
 ### Update-4 next experiment (the fix target)
 
-Find the palette→32-bit expansion in `FUN_05013500` (the `+0x40==0` arm that
-calls `FUN_0501d5d0` and touches `+0x1c`) and the **format global it switches
-on**; that global's setter at SGL init is the port's missing/mis-set step.
-Cross-check by **retail ingame capture** (same proxy): if retail's rid-7 palette
-is also 888 but its composite is 888, the delta is purely that expansion format.
-Likely culprit: the port's leaner bring-up never applies the `P2.cfg FARBTIEFE` /
-gl.cfg colour-depth → SGL-format path retail runs, so the expansion defaults to
-16-bit/565.
+Either the live `FUN_05014050` probe above, OR a **retail ingame native
+capture** (same proxy): if retail's rid-7 palette is also 888 but its composite
+is 888, the delta is purely the palette-apply output format — then diff the two
+runs' SGL screen/format state for the global. (Retail native ingame needs the
+proven `traces/new_game.jsonl` replay wired into `retail_capture.py`, which today
+does only input-free anchors.)
 
 ## Update-3 next experiment (DECISIVE, cheap): dump+diff the generated kernel
 
