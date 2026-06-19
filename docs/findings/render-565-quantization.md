@@ -1,6 +1,47 @@
 # The port-wide 565 quantization vs retail's 888 — investigation (M2 fidelity)
 
-**Symptom.** Every pixel the drop-in renders carries the 5/6/5 truncation
+> ## ⭐ RESOLVED (pm69, 2026-06-19): it's the 16-bit BACK_BUFFER, not the render
+>
+> **The drop-in's 2D render is already 888-faithful. The "565" is the GRAB/PRESENT
+> path — a 16-bit back_buffer the screenshot + the GOG-wrapper present read.**
+> Measured live in the real port (`tools/analyze/blit_source_probe.py`, hooking
+> the SGL blit worker):
+>
+> | SGL surface | role | bpp | size | 565 |
+> |---|---|---|---|---|
+> | **active dest** `DAT_0506e984` | the **2D render target** (secondary) | **4 (32-bit)** | 1280×1024 | **~1.2 %** (888) ¹ |
+> | **back_buffer** `*(DAT_05080b3c)+0x6c` | the **grab + present source** | **2 (16-bit)** | 1920×1080 | 100 % (565) |
+>
+> ¹ fully-rendered, from the native proxy capture (`runs/trace-studio-native/`,
+> terrain viewport). The live probe's 100 % at the first blit is just the **black
+> clear** (0 is 565-aligned), sampled before terrain covers it.
+>
+> The terrain palettized kernel (`0x508e12b`) reads 1-byte indices, looks up an
+> **888 palette** (`[0x508d034]`), and writes `palette[index]` as a **32-bit
+> dword** to the 32-bit secondary — no quantization. So the headline table below
+> (the **grab** = 100 % 565) was measuring the **16-bit back_buffer**, NOT the
+> 2D composite. `sgl_GrabScreen` returns `*(DAT_05080b3c+0x6c)` = that
+> back_buffer (see "What the grab actually reads"), and the GOG wrapper's
+> `UpdateSurface` uploads it too — so both the screenshot and the on-screen
+> present go through 16-bit → 565.
+>
+> **The fix is the back_buffer depth, not the render.** Retail's grab is 888 ⇒
+> retail's back_buffer is 32-bit. Make the port's screen back_buffer 32-bit (set
+> at `sgl_InitScreen` / derived from the display mode; the `dims[2]` bpp arg
+> didn't move it — §"Levers ruled out" #4 — so it's another knob: the display
+> mode, `P2.cfg FARBTIEFE`, or the GOG-wrapper present-params). The whole
+> drawcall-faithful 2D render needs NO change.
+>
+> **Still open (separate, real):** the **water palette is genuinely desaturated**
+> — `wasser_neu` loads gray `(81,88,97)` in the 888 secondary vs retail's teal
+> `(86,121,126)` (pm68b). NOT a 565 artefact; a missing runtime tint / seasonal
+> variant. Verify next: a real-port grab-vs-secondary A/B + a retail back_buffer
+> bpp read to confirm 32-bit. The pm69 trail (how this was reached: blit dispatch
+> → palettized kernel → live surface bpp) is in §Update 3/4 + the live-probe
+> sections below — kept for the audit trail; **this box supersedes the framing.**
+
+**Symptom (this measured the GRAB = the 16-bit back_buffer — see the box above).**
+Every pixel the drop-in renders carries the 5/6/5 truncation
 signature (`R&7==0, G&3==0, B&7==0`); retail's grab is full 888. Measured on
 the in-game frame (`tools` ad-hoc, 20k random samples):
 
