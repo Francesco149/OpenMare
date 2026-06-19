@@ -7,6 +7,60 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-19 (pm62) — M3 FIRST PIXELS: the in-game city renders + a major RE correction (`c310` is the CREATURES, not the buildings)
+
+Followed pm61 straight into "first buildings on screen", and the very first live
+trace of the **actual** object-render pass **overturned pm58–61's core
+assumption**. Built a new capture (`--sim-obj-trace`), discovered the real
+building renderer, baked a town-0 snapshot, and **the in-game city now renders in
+the port — buildings, city wall, docks, warehouses, market, NPCs, ships — matching
+retail** (studio `newgame-ingame` label 5). See `findings/ingame-sim-objects.md`
+§"⚠ CORRECTION (pm62)".
+
+### The correction — `c310`/`+0x3fc` is the CREATURE system, NOT the buildings
+
+A live leaf-blit trace at INGAME@339 (town 0, 1280×1024) showed **every** `c310`/
+`+0x3fc` leaf draw is a **creature**: NPCs (`arme_mann`/`reiche_frau`/`bettler`/
+`kinder`), animals (`katze`/`hund`/`rehbock`/`hase`), birds (`spatz`/`möwe`), fish,
+**ships** (`kogge`/`kraier` — the multi-cell class `0x6758f8`, *not* landmark
+buildings), market stalls — all `images\creatures/*.aim` via the `.lcr` anim leaves.
+So pm58–61 RE'd the **creature/NPC system correctly** but **mislabelled it
+"buildings".** The actual buildings render through a **separate** `module_stadtkarte/`
+tile system: object pass `FUN_00591440` → walker `FUN_0059a3xx` over a **second
+object array at `scrollmap+0xc634`** (distinct from `c310`) → tile blits at
+`0x552d54` (`8bit_rathaus`/`mauer`/`mittelstands`) / `0x551ce2` (`steg`/`kran`).
+Full call-site census (3749 blits/frame) + render chains in the finding.
+
+### New tooling — `--sim-obj-trace`
+
+`tools/frida_capture.py --sim-obj-trace` (+ `installSimObjTrace` in the agent):
+arms at INGAME, captures every object-pass leaf blit fully expanded — `tex_name` +
+colorkey + src rect + dst rect + tint + call-site backtrace → `sim_obj_leaf.jsonl`.
+Self-validating (the resolved `.lcr` frame record == the final blit rect). Also
+extended `dumpScrollmapObjects` with the `+0xc634` building-grid probe.
+
+### First pixels — captured-snapshot replay (the pm61 plan, realized)
+
+`tools/distill_simobj_snapshot.py` filters the capture by call-site to the
+categories the port lacks (buildings/docks/structures/NPCs/animals/ships — not the
+terrain/trees/bushes it draws, nor the soft-alpha shadows) and bakes them (400
+blits / 93 textures) → `src/worldsim_snapshot_data.h`. `src/worldsim_snapshot.c`
+replays them through the port's own SGL blit pair (`ensure_tex` recipe + colorkeys),
+after the terrain and under the chrome — the **same hardcoded-captured-sim-state
+pattern** as the top-bar strings + minimap box. The verified terrain/trees/chrome
+are untouched. Buildings land 1:1 (white in the studio diff); remaining gaps:
+building shadows (soft-alpha, quirk #22), water animation (pre-existing), 565 floor.
+
+### Next session
+
+1. **The faithful `+0xc634` object-walker port** — finish the walker `FUN_0059a3xx`
+   (the `+0xc638` bound read), the building-object → `module_stadtkarte` tile
+   resolution, and the world→screen transform, so buildings render from the live
+   grid (not a snapshot). Validate against this snapshot.
+2. **Building shadows** + the soft-alpha `module_stadtkarte` sprites — the next
+   piece off the alpha wall (quirk #22 / `sgl_blit_alpha`).
+3. The literal placement producer (pm60 open item) stays deferred (full sim).
+
 ## 2026-06-19 (pm61) — M3 `.lcr` sprite format + the runtime `anim` object RESOLVED: the last RE blocker before the building render port is gone
 
 Continued the pm60 M3 render-port thread. pm60 mapped the building draw chain to

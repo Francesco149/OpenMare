@@ -24,6 +24,7 @@
 #include "arc.h"
 #include "sgl.h"
 #include "sgl_alpha.h"
+#include "worldsim_snapshot.h"
 
 /* iso geometry — scripts/iso.ini [LIGHTNINGVIEW0] TileSize=34 21,
  * DownVector=17 11.  The .let sub-rects are 34×21, so these are the real
@@ -897,10 +898,16 @@ void worldrender_draw(const world_t *w, int screen_w, int screen_h)
      * vegetation/object overlay (trees, bushes) drawn on top, in the same
      * top-to-bottom walk so bottom-anchored sprites occlude in painter order.
      * Buildings/ships/NPCs are NOT in the .town — they are simulation objects
-     * (a later milestone). */
+     * (the M3 object pass, replayed from a snapshot just below). */
     draw_layer(w->town.layer[0], W, H, scol, srow, vis_cols, vis_rows, ox, oy);
     if (w->town.layer[1])
         draw_objects(w->town.layer[1], W, H, scol, srow, vis_cols, vis_rows, ox, oy);
+
+    /* M3 first pixels: the in-game object pass (buildings / city wall / docks /
+     * warehouses / market / NPCs / animals / ships) — runtime sim objects the
+     * port doesn't simulate yet — replayed from a baked retail snapshot
+     * (worldsim_snapshot.c), on top of the terrain + under the chrome. */
+    worldsim_snapshot_draw(g_container);
 
     /* In-game UI frame chrome, painted over the clipped map (top bar + right
      * panel).  Static GAMESCREEN0 anims only — dynamic widgets are deferred. */

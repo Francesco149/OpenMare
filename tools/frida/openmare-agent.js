@@ -500,6 +500,7 @@ function anchorTick(frame) {
         if (state === 'INGAME') {
             dumpScrollmapGeom(frame); dumpScrollmapObjects(frame);
             simWriteFinalize(frame);   // build done — emit the creator-chain summary
+            simObjArm(state, frame);   // arm the leaf-blit trace for the next pass
         }
         armCaptureAtAnchor(state, frame);
         armSglProxy(state, frame);
@@ -640,21 +641,267 @@ function dumpScrollmapObjects(frame) {
             }
         }
 
+        // +0xc634 building/structure object array (count +0xc638) — the SECOND
+        // object system, distinct from c310/+0x3fc (which is the moving
+        // creatures). The render walker FUN_0059a3xx iterates this and draws
+        // each via vtable[8] → the module_stadtkarte tile blits (houses, wall,
+        // warehouses). Sample the first entries: ptr + vtable + type byte
+        // (+0x2c, the [0x6e2e74] category index). Stride probe: try 4-byte ptrs.
+        const c634 = u32(0xc634), c638 = i32(0xc638);
+        const c634_sample = [];
+        if (c634 && c638 > 0 && c638 < 100000) {
+            const arr = ptr(c634);
+            for (let k = 0; k < Math.min(20, c638); k++) {
+                try {
+                    const op = arr.add(k * 4).readU32();
+                    const e = {i: k, obj: '0x' + op.toString(16)};
+                    if (op > 0x10000) {
+                        const o = ptr(op);
+                        e.vtbl = '0x' + o.readU32().toString(16);
+                        e.t2c = o.add(0x2c).readU8();
+                    }
+                    c634_sample.push(e);
+                } catch (_) { break; }
+            }
+        }
+
         send({kind: 'scrollmap_objects', frame: frame, t_ms: nowMs(),
               grid_w: grid_w, grid_h: grid_h,
               c308: '0x' + c308.toString(16), l0_nonzero: l0.nz,
               c30c: '0x' + c30c.toString(16), l1_nonzero: l1.nz,
               c310: '0x' + c310.toString(16), c310_nonzero: ov.nz,
               tbl_3fc: '0x' + tbl_3fc.toString(16),
+              c634: '0x' + c634.toString(16), c634_count: c638,
+              c634_sample: c634_sample,
               marker_count: i32(0xc6d0), overlay_count: i32(0x520),
               c310_distinct_ids: ids.length, c310_id_hist: ov.hist,
               c310_sample: ov.sample, objs: objs});
+        log('SCROLLMAP_C634 count=' + c638 + ' base=0x' + c634.toString(16));
         log('SCROLLMAP_OBJECTS c310_nz=' + ov.nz + ' distinct=' + ids.length +
             ' (l0=' + l0.nz + ' l1=' + l1.nz + ') markers=' + i32(0xc6d0) +
             ' overlay=' + i32(0x520));
     } catch (e) {
         log('SCROLLMAP_OBJECTS read fault: ' + e);
     }
+}
+
+// ─── SIM-OBJECT leaf-blit trace (M3 first pixels) ───────────────────────
+// Capture the live object-render pass (FUN_00591440 → composite walk
+// FUN_00558560/FUN_005599d0 → leaf blit FUN_00559470) at the first settled
+// INGAME frame, FULLY EXPANDED into individual leaf blits. The port has no
+// sim/placement, so this snapshot drives the first buildings on screen (baked
+// as a static table, rendered through the ported lcr_parse + a new blit_anim;
+// see docs/findings/ingame-sim-objects.md §"Port plan").
+//
+// Mechanism (RE this session, r2 on FUN_00559470 — the leaf contract):
+//   FUN_00559470(anim, plc):                  // plc = drawn_obj+8
+//     rot   = (plc[0xc]*anim[0x14] + 0x80)>>8 & (anim[0x14]-1)   // orient→rot
+//     frame = anim[0x18][rot] + plc[0xd]*12   // {src_x@0,src_y@2,w@4,h@6,
+//                                             //  off_x@8,off_y@0xa}  (all s16)
+//     sgl_SetRenderSource(anim[0x34])         // the texture handle
+//     dst_y = scrollmap.vtbl[0x70]() + frame.off_y + plc[0xa] - scrollmap[0xc654]
+//     dst_x = scrollmap.vtbl[0x6c]() + frame.off_x + plc[6]   - scrollmap[0xc650]
+//     sgl_DrawBitmapRect(frame.src_x, frame.src_y, dst_x, dst_y, frame.w, frame.h)
+//
+// We hook FUN_00559470 (anim/plc context) + DrawBitmapRect (the final rect,
+// filtered to the leaf's call-site retaddr 0x559516 so terrain blits are
+// excluded), and a handle→.aim map (texture-load DLL exports). Each leaf emits
+// {kind:'simleaf', ...} with the resolved frame record AND the final blit rect
+// — self-validating ground truth: the port's lcr_frame() must reproduce `fr`,
+// and its transform the `blit` rect. Armed once at INGAME for a single frame.
+// The sim-object render pass FUN_00591440 walks the c310 object grid and
+// composite-recurses each object. There are TWO leaf-blit variants, both
+// SetRenderSource(anim+0x34) → DrawBitmapRect:
+//   * FUN_00559470 (call-site 0x559516) — the creature/NPC/animal/market path
+//     (classes 0x6753e8/0x6765c8/0x6766f8, getter → registry[+0x78]).
+//   * FUN_0056b980 (call-site 0x56ba82) — the multi-cell LANDMARK/building path
+//     (class 0x6758f8, inline registry 0x6e1950, with a per-object
+//     SetConstantColor tint + a 2-level frame table).
+// Rather than special-case both, capture EVERY DrawBitmapRect whose return
+// address falls in the creature/landmark draw region [0x558000,0x56c000) — i.e.
+// both leaves and anything they recurse into — with the bound source + the
+// active constant color. That is the full building+population snapshot the port
+// replays. (FUN_00559470's args additionally enrich the creature leaves with
+// plc/orient/frame-record context, for the eventual lcr_parse-driven port +
+// cross-validation.) See docs/findings/ingame-sim-objects.md.
+const SIMOBJ_LEAF_VA   = 0x00559470;   // FUN_00559470 creature leaf blit
+const SIMOBJ_LEAF_RET  = 0x00559516;   // its DrawBitmapRect call-site retaddr
+const SIMOBJ_DRAWRECT_VA = 0x004bb330; // FUN_004bb330 sgl_DrawBitmapRect thunk
+const SIMOBJ_SRC_VA      = 0x004bb9c0; // FUN_004bb9c0 sgl_SetRenderSource thunk
+const SIMOBJ_COLOR_VA    = 0x004bb870; // FUN_004bb870 sgl_SetConstantColor thunk
+// Scrollmap render region: the tile-blit helpers (0x55xxxx), the terrain/object
+// walkers (0x58xxxx–0x59xxxx) and the creature leaves all live here. Captures
+// the full scrollmap draw (terrain/trees/buildings/creatures); the distiller
+// filters by texture to the categories the port doesn't already draw. Excludes
+// UI/chrome/text blits (0x42xxxx/0x4axxxx).
+const SIMOBJ_REGION_LO   = 0x00550000;
+const SIMOBJ_REGION_HI   = 0x005a0000; // (exclusive)
+const SIMOBJ_EVENT_CAP = 16000;
+let g_simobj_trace_enabled = false;
+let g_simobj_armed   = false;   // INGAME reached → capture next frame's pass
+let g_simobj_done    = false;   // one frame captured → stop
+let g_simobj_target  = -1;      // the frame number being captured (latched)
+let g_simobj_count   = 0;
+let g_simobj_pending = null;    // creature {anim,plc...} from FUN_00559470 entry
+let g_simobj_cur_src = 0;       // last sgl_SetRenderSource arg (bound texture)
+let g_simobj_cur_color = 0xffffffff; // last sgl_SetConstantColor arg (tint)
+const g_simobj_tex_names = {};  // texture handle (u32) → loaded path
+const g_simobj_bt_seen = {};    // call-site ret → #backtraces emitted (discovery)
+const SIMOBJ_BT_PER_SITE = 2;   // backtraces to emit per distinct call-site
+
+function simObjArm(state, frame) {
+    if (!g_simobj_trace_enabled || g_simobj_done || g_simobj_armed) return;
+    if (state !== 'INGAME') return;
+    g_simobj_armed = true;
+    log('simobj: armed at INGAME f=' + frame + ' (capturing the next pass)');
+}
+
+// handle→path map: hook the texture-load DLL exports onLeave. The handle a
+// loader returns is what gets stored at anim+0x34 and bound via
+// SetRenderSource (the port's ensure_tex does the identical thing). The SGL
+// DLL is NOT loaded at init time (it's LoadLibrary'd during InitInstance), so
+// this is installed lazily from the frame tick — by frame 1 the DLL is up,
+// well before the world-load texture burst (~frame 337). One-shot.
+let g_simobj_texhook_done = false;
+let g_simobj_cur_key = 0;       // last sgl_SetColorKey arg (active at next load)
+const g_simobj_tex_keys = {};   // .aim path → colorkey it was loaded with
+function installSimObjTexHooks() {
+    if (g_simobj_texhook_done) return;
+    const sgl = Process.findModuleByName(SGL_DLL_NAME);
+    if (!sgl) return;             // DLL not loaded yet — retry next tick
+    g_simobj_texhook_done = true;
+    // Track the colorkey set right before each load (the port must load each
+    // sprite with the same key for transparency to match).
+    const ck = sgl.findExportByName('sgl_SetColorKey');
+    if (ck) Interceptor.attach(ck, {
+        onEnter: function (a) { g_simobj_cur_key = a[0].toInt32() >>> 0; },
+    });
+    let n = 0;
+    ['sgl_LoadMemoryTexture', 'sgl_LoadTexture', 'sgl_LoadTextureFromMem']
+    .forEach(function (name) {
+        const exp = sgl.findExportByName(name);
+        if (!exp) return;
+        Interceptor.attach(exp, {
+            onEnter: function (a) {
+                try { this.p = a[0].readAnsiString(); } catch (_) { this.p = null; }
+                this.k = g_simobj_cur_key >>> 0;
+            },
+            onLeave: function (ret) {
+                if (this.p) {
+                    g_simobj_tex_names[ret.toUInt32() >>> 0] = this.p;
+                    if (!(this.p in g_simobj_tex_keys))
+                        g_simobj_tex_keys[this.p] = this.k;
+                }
+            },
+        });
+        n++;
+    });
+    log('simobj: texture-name hooks installed (' + n + ' loaders)');
+}
+
+function installSimObjTrace() {
+    // Leaf blit FUN_00559470(anim, plc): stash the anim/plc context + resolve
+    // the frame record exactly as the engine does, so the next DrawBitmapRect
+    // (the leaf's own) can emit a complete event.
+    Interceptor.attach(rva(SIMOBJ_LEAF_VA), {
+        onEnter: function (args) {
+            if (!g_simobj_armed || g_simobj_done) return;
+            try {
+                const anim = args[0], plc = args[1];
+                const rotcount = anim.add(0x14).readU32();
+                const orient   = plc.add(0xc).readU8();
+                const subframe = plc.add(0xd).readU8();
+                const tex      = anim.add(0x34).readU32() >>> 0;
+                let rot = 0, fr = null;
+                if (rotcount > 0) {
+                    rot = (((orient * rotcount + 0x80) >>> 8) & (rotcount - 1)) >>> 0;
+                    try {
+                        const base = anim.add(0x18).readPointer();
+                        const bank = base.add(rot * 4).readPointer();
+                        const f    = bank.add(subframe * 12);
+                        fr = {sx: f.add(0).readS16(),  sy: f.add(2).readS16(),
+                              w:  f.add(4).readS16(),  h:  f.add(6).readS16(),
+                              ox: f.add(8).readS16(),  oy: f.add(0xa).readS16()};
+                    } catch (_) {}
+                }
+                g_simobj_pending = {
+                    anim: anim.toUInt32() >>> 0, tex: tex,
+                    plc_x: plc.add(6).readS16(), plc_y: plc.add(0xa).readS16(),
+                    orient: orient, subframe: subframe, rotcount: rotcount,
+                    rot: rot, fr: fr};
+            } catch (e) { g_simobj_pending = null; }
+        },
+    });
+
+    // Track the bound source + tint color (both leaf variants set them before
+    // the blit). Always on (cheap) so they're current at DrawBitmapRect time.
+    Interceptor.attach(rva(SIMOBJ_SRC_VA), {
+        onEnter: function (args) { g_simobj_cur_src = args[0].toInt32() >>> 0; },
+    });
+    Interceptor.attach(rva(SIMOBJ_COLOR_VA), {
+        onEnter: function (args) { g_simobj_cur_color = args[0].toInt32() >>> 0; },
+    });
+
+    // DrawBitmapRect(sx,sy,dx,dy,w,h): capture every blit issued from the
+    // creature/landmark draw region (both leaf variants + their recursion).
+    Interceptor.attach(rva(SIMOBJ_DRAWRECT_VA), {
+        onEnter: function (args) {
+            if (!g_simobj_armed || g_simobj_done) return;
+            let ret = 0;
+            try { ret = this.returnAddress.sub(g_base).add(IMAGE_BASE).toUInt32(); }
+            catch (_) { return; }
+            if (ret < SIMOBJ_REGION_LO || ret >= SIMOBJ_REGION_HI) {
+                g_simobj_pending = null; return;   // not a sim-object leaf
+            }
+            // Latch the first captured frame; stop once it advances.
+            if (g_simobj_target < 0) g_simobj_target = g_manual_frame_counter;
+            if (g_manual_frame_counter !== g_simobj_target) {
+                g_simobj_done = true; g_simobj_armed = false;
+                send({kind: 'simleaf_summary', frame: g_simobj_target,
+                      count: g_simobj_count, t_ms: nowMs()});
+                log('simobj: captured ' + g_simobj_count + ' leaf blits @ f=' +
+                    g_simobj_target);
+                return;
+            }
+            if (g_simobj_count >= SIMOBJ_EVENT_CAP) return;
+            g_simobj_count++;
+            // Creature-leaf context (plc/orient/fr) iff this blit came straight
+            // from FUN_00559470 (its pending matches; landmark leaves have none).
+            const p = (ret === SIMOBJ_LEAF_RET) ? g_simobj_pending : null;
+            g_simobj_pending = null;
+            const tex = g_simobj_cur_src >>> 0;
+            const tname = g_simobj_tex_names[tex] || null;
+            const ev = {kind: 'simleaf', frame: g_simobj_target, i: g_simobj_count,
+                  ret: '0x' + ret.toString(16),
+                  tex: '0x' + tex.toString(16),
+                  tex_name: tname,
+                  key: (tname && (tname in g_simobj_tex_keys))
+                       ? '0x' + (g_simobj_tex_keys[tname] >>> 0).toString(16) : null,
+                  color: '0x' + (g_simobj_cur_color >>> 0).toString(16),
+                  blit: {sx: args[0].toInt32(), sy: args[1].toInt32(),
+                         dx: args[2].toInt32(), dy: args[3].toInt32(),
+                         w:  args[4].toInt32(), h:  args[5].toInt32()}};
+            if (p) {
+                ev.anim = '0x' + p.anim.toString(16);
+                ev.plc_x = p.plc_x; ev.plc_y = p.plc_y;
+                ev.orient = p.orient; ev.subframe = p.subframe;
+                ev.rotcount = p.rotcount; ev.rot = p.rot; ev.fr = p.fr;
+            }
+            // Discovery: emit a backtrace the first few times each distinct
+            // call-site appears, to map the renderer chain (which grid walker
+            // drives the building/terrain tile blits).
+            const seen = g_simobj_bt_seen[ev.ret] | 0;
+            if (seen < SIMOBJ_BT_PER_SITE) {
+                g_simobj_bt_seen[ev.ret] = seen + 1;
+                try {
+                    ev.bt = Thread.backtrace(this.context, Backtracer.ACCURATE)
+                                  .slice(0, 12).map(gva);
+                } catch (_) {}
+            }
+            send(ev);
+        },
+    });
+    log('simobj: leaf-blit trace installed (arms at INGAME)');
 }
 
 // On entry to `state` at `frame`, arm any pending --capture-at-anchor spec for
@@ -1180,6 +1427,10 @@ function installFrameCounterHook() {
                 watchTick(g_manual_frame_counter);
                 // Deterministic anchors: emit on screen-state transitions.
                 anchorTick(g_manual_frame_counter);
+                // SIM-object texture-name hooks: install once the SGL DLL is up
+                // (lazy — it isn't loaded at init), before the world-load burst.
+                if (g_simobj_trace_enabled && !g_simobj_texhook_done)
+                    installSimObjTexHooks();
                 // Minimap blit / text traces: refresh the in-game gate once
                 // per frame (cheap; avoids per-event memory reads in hooks).
                 if (g_minimap_trace_enabled || g_text_trace_enabled) {
@@ -5075,6 +5326,7 @@ rpc.exports = {
         g_screen_input_probe  = !!cfg.screen_input_probe;
         g_arc_trace_enabled   = !!cfg.arc_file_trace;
         g_sim_write_enabled   = !!cfg.sim_write_trace;
+        g_simobj_trace_enabled = !!cfg.sim_obj_trace;
         g_sim_write_active    = true;
         g_sim_write_summarized = false;
         g_sim_calls = 0; g_sim_chains = {};
@@ -5313,6 +5565,13 @@ rpc.exports = {
             // (just before INGAME) is caught from the first placement.
             try { installSimWriteTrace(); }
             catch (e) { err('installSimWriteTrace', e.message); }
+        }
+        if (g_simobj_trace_enabled && g_is_retail_target) {
+            // Leaf-blit trace of the sim-object render pass (M3 first pixels).
+            // Texture-load hooks must be resident from world-load, so install
+            // eagerly; the leaf/DrawRect hooks gate on the INGAME arm.
+            try { installSimObjTrace(); }
+            catch (e) { err('installSimObjTrace', e.message); }
         }
         if (g_suppress_real_input) {
             // Pump filter — module-agnostic (hooks user32 exports), so it

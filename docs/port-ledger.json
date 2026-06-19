@@ -21901,7 +21901,8 @@
    "is_thunk": false,
    "status": "ported",
    "src": [
-    "src/worldrender.c"
+    "src/worldrender.c",
+    "src/worldsim_snapshot.c"
    ]
   },
   {
@@ -27440,7 +27441,8 @@
    "is_thunk": false,
    "status": "ported",
    "src": [
-    "src/worldrender.c"
+    "src/worldrender.c",
+    "src/worldsim_snapshot.h"
    ]
   },
   {

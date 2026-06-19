@@ -11,12 +11,77 @@ architecture + live ground truth.
 > see §"The creation funnel + the `+0x3fc` registrar"); the **`.lcr` sprite
 > format + the runtime `anim` object RESOLVED** (pm61 — parser `FUN_00558770`
 > cross-validated against 287 assets + the leaf blit; see §"The `.lcr` format +
-> the `anim` object"). **No render port yet** — that's the next increment, and
-> the last RE blocker (the `anim` sprite source) is now gone.
-> Still open: the *literal placement producer* — what each block reads for its
-> origins (deterministic categories) / seeds `rand` off (the procedural filler
-> tail), upstream of the factory. The placement source is runtime sim state (not
-> the `.town`), so this is genuinely M3 (the simulation), not an M2 finish.
+> the `anim` object"). The `c310`/`+0x3fc` system is fully RE'd — **but see the
+> 2026-06-19 (pm62) CORRECTION below: it is the CREATURE/NPC/ship system, NOT the
+> buildings.** **First M3 pixels landed** (pm62): the in-game object layer
+> (buildings + creatures) now renders in the port via a captured-snapshot replay.
+
+## ⚠ CORRECTION (pm62, 2026-06-19) — `c310`/`+0x3fc` is the CREATURES, not the buildings; + FIRST M3 PIXELS
+
+A live leaf-blit trace of the actual object-render pass (new tool `--sim-obj-trace`,
+town 0 / INGAME@339, 1280×1024) **overturns the core pm58–61 assumption** that the
+`c310`/`+0x3fc` object grid holds the buildings. It does **not** — every one of its
+leaf draws is a **creature**: NPCs (`_X_arme_mann`, `reiche_frau`, `bettler`,
+`kinder`…), animals (`katze`, `hund`, `rehbock`, `hase`), birds (`spatz`, `möwe`),
+fish, **ships** (`kogge`/`kraier` — these are the multi-cell class `0x6758f8`, *not*
+landmark buildings as pm58 guessed), and **market stalls** (`markt`). All via
+`images\creatures/*.aim` through the `.lcr` anim leaves `FUN_00559470` (0x559516) /
+`FUN_0056b980` (0x56ba82). So the pm58–61 RE is **correct for the creature system**
+but **mislabelled it "buildings".** The placement funnel / `.lcr` parser / `+0x3fc`
+registrar all stand — they're the **creature/NPC** machinery.
+
+**The actual buildings** (houses, city wall, docks, warehouses, market, town hall)
+are a **separate renderer**: the in-game scrollmap draws via a `module_stadtkarte/`
+tile system. Full call-site census (one INGAME frame, 3749 blits):
+
+| call-site | n | pass / content | port? |
+|-----------|--:|----------------|-------|
+| `0x586693` | 2695 | terrain pass (`FUN_00590f30`): grass/water/**roads**/cliffs/flowers | ✅ port layer 0 |
+| `0x583215` | 148 | object pass: **trees** (`laubbaum`/`nadelbaum`) | ✅ port layer 1 |
+| `0x583198` | 58 | object pass: **bushes** (`busch1x1`) | ✅ port layer 1 |
+| `0x551ffb` | 358 | object pass: **shadows** (`Schatten_*`) — soft-alpha | ✗ deferred (quirk #22) |
+| `0x5595d7` | 88 | creature **shadows** (`_X_*_shd`) — soft-alpha | ✗ deferred |
+| **`0x552d54`** | **141** | object pass: **BUILDINGS** — `8bit_mauer`/`rathaus`/`mittelstands`/`reichs` | ✗ **was missing** |
+| **`0x551ce2`** | **129** | object pass: **docks/cranes/warehouses** — `8bit_steg`/`kranlinks` | ✗ **was missing** |
+| `0x559516` | 64 | creature leaves: NPCs/market | ✗ was missing |
+| `0x585636`/`84f71`/`58127d`/`58456d` | 33 | structures: `Werft`/`Arsenal`/`Badhaus`/`geschuetzturm`/`repwerft` | ✗ was missing |
+| `0x563cf7`/`56b96a`/`56ba82`/`569333`/`55e1f9` | 28 | birds / ships / fish / archer | ✗ was missing |
+
+**Render chains (backtrace-confirmed):**
+- terrain ground: `FUN_00590f30` (terrain pass, ported as `draw_layer`) → `0x586693`.
+- buildings/trees/docks: **`FUN_00591440`** (object pass, ported as `draw_objects`)
+  → `0x558645` → walker **`FUN_0059a3xx`** → tile blits (`0x552d54` etc.). The
+  walker iterates an object array at **`scrollmap+0xc634`** (a SECOND object system,
+  distinct from `c310`/`+0x3fc`), `vtable[0x20]`→type / `vtable[8]`→draw. The port's
+  `draw_objects` only walks the `.town` layer-1 grid (trees/bushes), so it **misses
+  the runtime buildings** added to `+0xc634` at world-build. *(The exact `+0xc634`
+  layout — the `+0xc638` bound read needs the full walker analysis — is the next-
+  session lead for the faithful port.)*
+- creatures: `FUN_00591440` → `FUN_00558560`/`FUN_0056b980` → `FUN_00559470`/leaf.
+
+### First M3 pixels (pm62) — captured-snapshot replay
+
+Exactly the **pm61 plan** ("first buildings off a captured town-0 object snapshot
+baked as a static table"): `--sim-obj-trace` captures every object-pass leaf blit at
+INGAME@339 (`tex_name` + colorkey + src rect + dst rect + tint), filtered by
+call-site to the categories the port lacks (buildings/docks/structures/creatures/
+ships — excluding terrain/trees/bushes it draws + soft-alpha shadows). The distiller
+`tools/distill_simobj_snapshot.py` bakes them (400 blits / 93 textures) into
+`src/worldsim_snapshot_data.h`; `src/worldsim_snapshot.c` replays them through the
+port's SGL blit pair (same `ensure_tex` recipe as terrain), after the terrain + under
+the chrome. **Result: the in-game city now renders, matching retail** (studio
+`newgame-ingame` label 5; buildings white in the diff). Remaining gaps: building
+shadows (soft-alpha, quirk #22), the water animation (pre-existing), the 565 floor.
+This is the **same hardcoded-captured-sim-state pattern** as the top-bar money/date
+strings + the minimap box (`worldrender.c`); the faithful `+0xc634` object-walker
+port is the follow-up, validated against this snapshot.
+
+> 📍 **pm62 tooling:** `--sim-obj-trace` (`tools/frida_capture.py` →
+> `installSimObjTrace` in `tools/frida/openmare-agent.js`): leaf trace
+> `FUN_00559470`/`DrawBitmapRect` (region `[0x558000,0x56c000)`, widen for
+> discovery) + `handle→.aim`/colorkey map (texture-load DLL exports) → `sim_obj_leaf.jsonl`.
+> Building grid `scrollmap+0xc634` (count region `+0xc638`); walker `FUN_0059a3xx`.
+> Distiller `tools/distill_simobj_snapshot.py`; runs `runs/m3-snapshot/`.
 
 ## The gap (visually confirmed)
 

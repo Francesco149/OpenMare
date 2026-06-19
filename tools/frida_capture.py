@@ -408,6 +408,13 @@ class CaptureConfig:
     # Locates the new-game world-build that populates +0xc310/+0x3fc (the
     # buildings/wall/warehouses). See findings/ingame-sim-objects.md.
     sim_write_trace:  bool = False
+    # M3 first-pixels: at the first settled INGAME frame, trace the sim-object
+    # render pass (leaf blit FUN_00559470) fully expanded into individual
+    # building-sprite blits → sim_obj_leaf.jsonl. Each line carries the resolved
+    # frame record + final blit rect + texture path + plc orient/subframe — the
+    # ground-truth snapshot that drives the port's blit_anim. See
+    # findings/ingame-sim-objects.md §"Port plan".
+    sim_obj_trace:    bool = False
     # State watches: [{name, va, type}] read every frame, emitted on change to
     # watch.jsonl. The ground-truth state probe (--watch NAME=0xVA:type).
     watches:          list[dict] = field(default_factory=list)
@@ -519,6 +526,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
     calltrace_jsonl = run_dir / "call_trace.jsonl"
     arctrace_jsonl = run_dir / "arc_trace.jsonl"
     simwrite_jsonl = run_dir / "sim_write_trace.jsonl"
+    simleaf_jsonl = run_dir / "sim_obj_leaf.jsonl"
     watch_jsonl  = run_dir / "watch.jsonl"
     anchor_jsonl = run_dir / "anchors.jsonl"
     minimap_jsonl = run_dir / "minimap_blit.jsonl"
@@ -535,6 +543,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
     f_ct    = calltrace_jsonl.open("w", buffering=1)
     f_arc   = arctrace_jsonl.open("w", buffering=1)
     f_simwrite = simwrite_jsonl.open("w", buffering=1)
+    f_simleaf = simleaf_jsonl.open("w", buffering=1)
     f_watch = watch_jsonl.open("w", buffering=1)
     f_anchor = anchor_jsonl.open("w", buffering=1)
     f_minimap = minimap_jsonl.open("w", buffering=1)
@@ -780,6 +789,13 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             # call (args + EXE backtrace), then a de-duped creator-chain summary
             # at INGAME. See findings/ingame-sim-objects.md.
             f_simwrite.write(json.dumps(p) + "\n")
+            return
+        if kind in ("simleaf", "simleaf_summary"):
+            # M3 first-pixels (--sim-obj-trace): one line per sim-object leaf
+            # blit at the first INGAME frame (frame record + blit rect + texture
+            # + plc orient/subframe), then a count summary. The ground-truth
+            # snapshot for the port's building render.
+            f_simleaf.write(json.dumps(p) + "\n")
             return
         if kind == "sgl_trace_ready":
             # EXE-thunk-side install: `installed` is the number of
@@ -1193,7 +1209,8 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
         f_log.write(msg)
         f_log.close(); f_audio.close(); f_trace.close()
         f_input.close(); f_sgl.close(); f_d3d9.close(); f_ddraw.close()
-        f_ct.close(); f_arc.close(); f_simwrite.close(); f_watch.close()
+        f_ct.close(); f_arc.close(); f_simwrite.close(); f_simleaf.close()
+        f_watch.close()
         f_anchor.close(); f_minimap.close(); f_text.close()
         raise SystemExit(msg) from e
 
@@ -1335,6 +1352,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             "screen_input_probe": bool(cfg.screen_input_probe),
             "arc_file_trace":    bool(cfg.arc_file_trace),
             "sim_write_trace":   bool(cfg.sim_write_trace),
+            "sim_obj_trace":     bool(cfg.sim_obj_trace),
             "watches":           list(cfg.watches),
             "mem_dumps":         list(cfg.mem_dumps),
             "anchor_trace":      bool(cfg.anchor_trace),
@@ -1446,7 +1464,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
 
     f_audio.close(); f_trace.close(); f_input.close()
     f_sgl.close();   f_d3d9.close(); f_ddraw.close(); f_ct.close(); f_arc.close()
-    f_simwrite.close()
+    f_simwrite.close(); f_simleaf.close()
     f_watch.close(); f_anchor.close(); f_minimap.close(); f_text.close()
     f_log.close()
 
@@ -1705,6 +1723,13 @@ def main(argv: list[str] | None = None) -> int:
                          "sim_write_trace.jsonl, then a de-duped creator-chain summary "
                          "at INGAME. Names the new-game world-build that populates the "
                          "object grid +0xc310 / table +0x3fc (buildings/wall, M3).")
+    ap.add_argument("--sim-obj-trace", action="store_true",
+                    help="at the first settled INGAME frame, trace the sim-object "
+                         "render pass (leaf blit FUN_00559470) fully expanded into "
+                         "individual building-sprite blits → sim_obj_leaf.jsonl "
+                         "(frame record + blit rect + texture path + plc orient/"
+                         "subframe). The ground-truth snapshot for the M3 building "
+                         "render (first pixels). See findings/ingame-sim-objects.md.")
     ap.add_argument("--sgl-trace", action="store_true",
                     help="trace every sgl_* DLL call once the engine has "
                          "populated the slot table via FUN_004bad00. Events "
@@ -1886,6 +1911,7 @@ def main(argv: list[str] | None = None) -> int:
         screen_input_probe=args.screen_input_probe,
         arc_file_trace=args.arc_file_trace,
         sim_write_trace=args.sim_write_trace,
+        sim_obj_trace=args.sim_obj_trace,
         watches=watches,
         mem_dumps=mem_dumps,
         anchor_trace=args.anchor_trace,
