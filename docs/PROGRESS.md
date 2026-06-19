@@ -7,6 +7,59 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-19 (pm65) — M3: the in-game object layer is now SCROLL-DRIVEN by one camera (world-anchored creatures; scroll origin nailed) — pixel-neutral
+
+Picked up pm64's "next piece" (so buildings + creatures scroll as a unit) and
+landed it **without a new capture** — the existing `--sim-obj-trace` leaf data
+already carried the proof. One commit.
+
+### What changed
+
+The snapshot's **raw creature/decoration blits** (the last baked-absolute data —
+NPCs, ships, fish, birds, the archer, Werft/Arsenal decorations, sea-sparkle
+markers; 120 blits) are now **WORLD-anchored**: each stores `wx,wy = captured dst
++ the object-layer scroll origin`, and `src/worldsim_snapshot.c` renders `dst = wx
+− SCROLL_PX`. Buildings were already grid-driven (pm64); now **both classes scroll
+under one camera** (+1 col ⇒ −34 px, +1 row ⇒ −11 px for both). The depth-sort was
+never the blocker — the snapshot is one capture-ordered list, so painter order is
+preserved verbatim; the only baked-absolute remnant was the raw *coordinates*,
+which this retires.
+
+### The scroll origin `SCROLL_PX = (2023, 496)` = `scrollmap+0xc650/+0xc654`
+
+Established **four independent ways** (full writeup: `findings/ingame-sim-objects.md`
+§pm65): (1) a least-squares fit of the 64 creature leaves' own `plc_x/plc_y` →
+`screen = plc − (2023,496)`, residual ~1e-10; (2) algebra from the building scroll
+48/59 (`col·34+17`, `row·11−32`); (3) the live `dumpScrollmapGeom` `origin_x=2023`
+exact — **gotcha:** its `origin_y=538 = 496 + VP_Y(42)`, so use 496 (the
+dst-consistent value), not 538; (4) forward — `dst = plc − SCROLL_PX + frame_off`
+reproduces **64/64** creature dst (the new host pin, non-tautological since `plc`
+is captured separately from `dst`).
+
+### Validation (objective, no eyes needed)
+
+**Pixel-neutral, proven five ways:** by construction (same constants both sides);
+120/120 raw entries reconstruct to the captured dst; world anchors all fit signed
+short (241..4253 / 24..2388, no truncation); host suite **154/154**
+(`test_worldsim_obj` now 280/280 building + **64/64 creature anchor**); clean
+drop-in cross-build. So HEAD is bit-identical to the verified pm64 frame —
+human-verified parity preserved — but the object layer is now scroll-coherent.
+
+### Next session
+
+- **The full faithful creature port** (retire the *frozen snapshot* itself): the
+  raw creature positions are still the captured INGAME@339 state. Making them live
+  needs the **`c310` creature grid** (dump it as a binary payload, like pm63 did
+  for `c30c`) + the **composite-object model** (`FUN_00558560`/`FUN_005599d0`
+  recursive walk over `obj+4` sub-tables) + the `.lcr` `anim` animation
+  (`src/creature.c` already parses `.lcr`, host-tested 32/32). That's multi-session
+  M3 — but no longer blocked on scroll-robustness.
+- **Off-screen building tiles** (55/95 high-id) — still needs a multi-scroll
+  capture; only relevant once the port actually pans.
+- **Studio `ingame-panel`** is HEAD-current and pixel-identical (0-diff), so no new
+  visual check is required; recapture `--only port` after committing if you want
+  the studio frames re-stamped at HEAD.
+
 ## 2026-06-19 (pm64) — M3: building TILE-DESCRIPTOR MAP resolved (leaf↔cell, 280/280) + buildings now grid-driven (pixel-neutral, 0-diff confirmed)
 
 Executed pm63's "Next session" plan and landed both halves: the **building

@@ -40,12 +40,27 @@ import json
 import sys
 from pathlib import Path
 
-from distill_building_tiles import SCROLL_ROW, SCROLL_COL, correlate
+from distill_building_tiles import (SCROLL_ROW, SCROLL_COL, TILE_W, HALF_W,
+                                    HALF_H, VP_Y, correlate)
 
 # Leaf call-sites the PORT ALREADY DRAWS or that need soft-alpha (quirk #22):
 #   0x586693 terrain · 0x583215 trees · 0x583198 bushes  → port layers 0/1
 #   0x551ffb veg/structure shadows · 0x5595d7 creature shadows → soft-alpha, defer
 SKIP_SITES = {"0x586693", "0x583215", "0x583198", "0x551ffb", "0x5595d7"}
+
+# Object-layer scroll origin (pm65) — the screen offset the engine subtracts from
+# every object-pass blit (scrollmap+0xc650/+0xc654; live dumpScrollmapGeom gives
+# origin_x=2023, origin_y=538 at the town-0 framing).  Expressing every raw
+# creature/decoration blit as a WORLD anchor (= captured dst + this origin) makes
+# the whole object layer scroll-driven by one camera, consistent with the
+# building cells (which scroll by SCROLL_ROW/COL): a +1 col scroll shifts both by
+# -TILE_W, a +1 row scroll by -HALF_H.  Pixel-neutral at the captured framing
+# (render dst = world - origin == captured dst).  The creature leaf trace's
+# independent plc_x/plc_y confirm the X exactly and the Y up to VP_Y (the geom
+# origin sits VP_Y below the creature-anchor frame) — see findings §pm65.
+SCROLL_PX_X = SCROLL_COL * TILE_W + HALF_W       # = 2023 (== live origin_x)
+SCROLL_PX_Y = SCROLL_ROW * HALF_H - 32           # = 496  (== origin_y 538 - VP_Y 42)
+assert SCROLL_PX_X == 2023 and SCROLL_PX_Y == 496
 
 
 def main() -> int:
@@ -55,6 +70,7 @@ def main() -> int:
     ap.add_argument("--town", default="tests/fixtures/town/0.town")
     ap.add_argument("-o", "--out", default="src/worldsim_snapshot_data.h")
     ap.add_argument("--check", default="tests/objtile_dst_check.h")
+    ap.add_argument("--check-cre", default="tests/creature_anchor_check.h")
     args = ap.parse_args()
 
     # The building leaf↔cell correlation (the same one that bakes the descriptors).
@@ -73,6 +89,7 @@ def main() -> int:
     tex_index, tex_list = {}, []
     entries = []                                  # (kind, ...)
     checks = []                                   # building cells for the host test
+    cre_checks = []                               # creature plc->dst anchor checks
     n_cell = n_raw = 0
     for r in rows:
         name = r.get("tex_name")
@@ -96,9 +113,22 @@ def main() -> int:
             if name not in tex_index:
                 tex_index[name] = len(tex_list)
                 tex_list.append((name, key))
+            # WORLD anchor = captured dst + the object-layer scroll origin (pm65);
+            # the render subtracts the origin back, so it is pixel-neutral at the
+            # captured framing but now scrolls with the building cells.
+            wx = b["dx"] + SCROLL_PX_X
+            wy = b["dy"] + SCROLL_PX_Y
             entries.append(("raw", tex_index[name], b["sx"], b["sy"],
-                            b["dx"], b["dy"], b["w"], b["h"], color))
+                            wx, wy, b["w"], b["h"], color))
             n_raw += 1
+            # The creature class leaf (FUN_00559470, ret 0x559516) carries the
+            # object's own fine origin plc_x/plc_y + frame offset fr.ox/oy — an
+            # INDEPENDENT measurement that dst == plc - SCROLL_PX + frame_off, i.e.
+            # the proof SCROLL_PX is the real scrollmap origin (pinned by the test).
+            if "plc_x" in r and "fr" in r:
+                fr = r["fr"]
+                cre_checks.append((r["plc_x"], r["plc_y"], fr["ox"], fr["oy"],
+                                   b["dx"], b["dy"]))
 
     # ---- src/worldsim_snapshot_data.h ----
     o = []
@@ -108,24 +138,32 @@ def main() -> int:
     o.append(" * rng 0xC0FFEE), as an ORDERED entry list in retail painter order")
     o.append(" * (pm64). kind 1 = building CELL ref {tile,sub,idx} resolved through")
     o.append(" * worldsim_objtiles_data.h + worldsim_obj.h (the real grid + transform);")
-    o.append(" * kind 0 = raw creature/decoration blit. Replayed by "
-             "src/worldsim_snapshot.c.")
-    o.append(" * See findings/ingame-sim-objects.md §pm64. */")
+    o.append(" * kind 0 = raw creature/decoration blit, WORLD-anchored (pm65): wx,wy =")
+    o.append(" * captured dst + the object-layer scroll origin (SNAP_SCROLL_PX), so the")
+    o.append(" * render (dst = wx-X, wy-Y) is pixel-neutral at the captured framing but")
+    o.append(" * scrolls with the building cells under one camera. Replayed by")
+    o.append(" * src/worldsim_snapshot.c. See findings/ingame-sim-objects.md §pm64/§pm65. */")
     o.append("#ifndef OPENMARE_WORLDSIM_SNAPSHOT_DATA_H")
     o.append("#define OPENMARE_WORLDSIM_SNAPSHOT_DATA_H")
     o.append("")
     o.append(f"#define SNAP_SCROLL_ROW {SCROLL_ROW}")
     o.append(f"#define SNAP_SCROLL_COL {SCROLL_COL}")
+    o.append("/* Object-layer scroll origin (== live scrollmap+0xc650/+0xc654, pm65):")
+    o.append(" * the screen offset subtracted from every world-anchored raw blit.")
+    o.append(" * Derived from SNAP_SCROLL_ROW/COL so buildings + raw blits scroll as one. */")
+    o.append(f"#define SNAP_SCROLL_PX_X {SCROLL_PX_X}")
+    o.append(f"#define SNAP_SCROLL_PX_Y {SCROLL_PX_Y}")
     o.append("")
     o.append("typedef struct { const char *aim; unsigned int key; } simobj_tex_t;")
-    o.append("/* kind 0 (raw): tex,sx,sy,dx,dy,w,h,color used. "
+    o.append("/* kind 0 (raw): tex,sx,sy,wx,wy,w,h,color used. "
              "kind 1 (cell): tile,sub,idx used. */")
     o.append("typedef struct {")
     o.append("    unsigned char  kind;")
     o.append("    unsigned short tile;          /* cell: tile id   ; raw: tex index */")
     o.append("    unsigned char  sub;           /* cell: footprint sub-cell */")
     o.append("    unsigned int   idx;           /* cell: c30c grid index (row*128+col) */")
-    o.append("    short          sx, sy, dx, dy;/* raw blit src/dst */")
+    o.append("    short          sx, sy;        /* raw blit src */")
+    o.append("    short          wx, wy;        /* raw blit WORLD anchor (dst + scroll origin) */")
     o.append("    unsigned short w, h;          /* raw blit dims */")
     o.append("    unsigned int   color;         /* raw blit constant color */")
     o.append("} simobj_entry_t;")
@@ -145,8 +183,8 @@ def main() -> int:
             _k, t, s, idx = e
             o.append(f"    {{ 1, {t}, {s}, {idx}u, 0,0,0,0, 0,0, 0u }},")
         else:
-            _k, ti, sx, sy, dx, dy, w, h, color = e
-            o.append(f"    {{ 0, {ti}, 0, 0u, {sx},{sy},{dx},{dy}, {w},{h}, "
+            _k, ti, sx, sy, wx, wy, w, h, color = e
+            o.append(f"    {{ 0, {ti}, 0, 0u, {sx},{sy},{wx},{wy}, {w},{h}, "
                      f"0x{color:08x}u }},")
     o.append("};")
     o.append(f"#define SIMOBJ_ENTRY_COUNT {len(entries)}")
@@ -177,9 +215,37 @@ def main() -> int:
     c.append("#endif")
     Path(args.check).write_text("\n".join(c) + "\n")
 
+    # ---- tests/creature_anchor_check.h (host-suite RE pin, pm65) ----
+    a = []
+    a.append("/* GENERATED by tools/distill_simobj_snapshot.py — DO NOT EDIT. */")
+    a.append("/* Creature world-anchor parity (pm65): each in-game creature leaf")
+    a.append(" * (FUN_00559470, ret 0x559516) carries its object's own fine origin")
+    a.append(" * plc_x/plc_y + frame offset fr.ox/oy, measured INDEPENDENTLY of the dst.")
+    a.append(" * The object-layer scroll origin (CREANCHOR_SCROLL_PX) must satisfy")
+    a.append(" *     dst = plc - SCROLL_PX + frame_off")
+    a.append(" * for every creature — the RE proof that SCROLL_PX (2023,496) is the real")
+    a.append(" * scrollmap+0xc650/+0xc654 offset, not a curve-fit.  (plc is captured")
+    a.append(" * separately from dst, so this is non-tautological.)  Exercised by")
+    a.append(" * tests/test_worldsim_obj.c. See findings/ingame-sim-objects.md §pm65. */")
+    a.append("#ifndef OPENMARE_CREATURE_ANCHOR_CHECK_H")
+    a.append("#define OPENMARE_CREATURE_ANCHOR_CHECK_H")
+    a.append(f"#define CREANCHOR_SCROLL_PX_X {SCROLL_PX_X}")
+    a.append(f"#define CREANCHOR_SCROLL_PX_Y {SCROLL_PX_Y}")
+    a.append("typedef struct { int plc_x, plc_y, ox, oy, exp_dx, exp_dy; } "
+             "creanchor_check_t;")
+    a.append(f"#define CREANCHOR_CHECK_COUNT {len(cre_checks)}")
+    a.append("static const creanchor_check_t CREANCHOR_CHECK[CREANCHOR_CHECK_COUNT] = {")
+    for px, py, ox, oy, dx, dy in cre_checks:
+        a.append(f"    {{ {px}, {py}, {ox}, {oy}, {dx}, {dy} }},")
+    a.append("};")
+    a.append("#endif")
+    Path(args.check_cre).write_text("\n".join(a) + "\n")
+
     print(f"baked {len(entries)} entries ({n_cell} building cells + {n_raw} raw) / "
           f"{len(tex_list)} textures → {args.out}", file=sys.stderr)
-    print(f"wrote {len(checks)} building-cell parity checks → {args.check}",
+    print(f"wrote {len(checks)} building-cell + {len(cre_checks)} creature-anchor "
+          f"parity checks → {args.check}, {args.check_cre}", file=sys.stderr)
+    print(f"object-layer scroll origin SCROLL_PX = ({SCROLL_PX_X},{SCROLL_PX_Y})",
           file=sys.stderr)
     return 0
 

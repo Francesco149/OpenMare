@@ -23,6 +23,82 @@ architecture + live ground truth.
 > for 73 tiles / 207 frames, validated 280/280 (predicted dst == retail dst, 0
 > mismatch). The render transform is pinned: a building cell blits at
 > `dst = (sx [+w if flip], sy − h + 11)`. See §pm64 immediately below.
+> **pm65 (2026-06-19): the object layer is now SCROLL-DRIVEN by one camera** —
+> the raw creature/decoration blits are re-expressed as WORLD anchors (captured
+> dst + the object-layer scroll origin `SCROLL_PX = (2023, 496)` =
+> `scrollmap+0xc650/+0xc654`), retiring the last baked-absolute coordinates.
+> Pixel-neutral (120/120 raw reconstruct; render `dst = wx − SCROLL_PX`). The
+> scroll origin is confirmed four independent ways; the creatures' own `plc_x/y`
+> reproduce every dst (host test 64/64). See §pm65 immediately below.
+
+## ✅ RESOLVED (pm65, 2026-06-19) — the object layer is scroll-driven by one camera (world-anchored raw blits; the scroll origin nailed)
+
+pm64's "next piece" was the combined buildings+creatures depth-sort so the object
+layer could scroll as a unit. That depth-sort is already preserved (the snapshot
+is one capture-ordered list — §pm64), so the *only* remaining baked-absolute data
+was the **raw creature/decoration blit coordinates**. pm65 retires them: every raw
+blit is re-expressed as a **WORLD anchor** and the render subtracts a single
+**object-layer scroll origin**, so buildings (grid cells) and creatures (world
+anchors) now scroll under **one camera**. Pixel-neutral; no new capture needed —
+the existing `--sim-obj-trace` leaf data already carried the proof.
+
+### The scroll origin `SCROLL_PX = (2023, 496)` — `scrollmap+0xc650/+0xc654`
+
+The engine subtracts a screen-space scroll offset from every object-pass blit
+(pm60 leaf disasm: `dst = iso(cell) + frame.off + plc − scrollmap[+0xc650/4]`).
+That offset is `SCROLL_PX = (2023, 496)`, established **four independent ways**:
+
+1. **Least-squares fit** of the 64 creature leaves (`ret 0x559516`, which carry the
+   object's own fine origin `plc_x/plc_y` + frame offset `fr.ox/oy`):
+   `screen_anchor = plc − (2023, 496)` with residual **~1e-10** (an exact integer
+   relation, not a fit).
+2. **Algebra from the building scroll** (row 48 / col 59): `SCROLL_PX_X =
+   col·TILE_W + HALF_W = 59·34 + 17 = 2023`; `SCROLL_PX_Y = row·HALF_H − 32 =
+   48·11 − 32 = 496`.
+3. **Live `dumpScrollmapGeom`** (`runs/m3-c30c`): `origin_x = 2023` (exact),
+   `origin_y = 538`. ⚠ **`origin_y` (538) = `SCROLL_PX_Y` (496) + `VP_Y` (42)** —
+   the geom origin sits at the world frame; the dst-consistent scroll sits `VP_Y`
+   below it (because the building `sy = VP_Y + (row−scroll_row)·HALF_H` bakes the
+   42 in). **Use 496 for the dst formula, not 538.** (The X has no such offset —
+   `vp_x = 0`.)
+4. **Forward reproduction** — `dst = plc − SCROLL_PX + frame_off` reproduces all
+   **64/64** creature dst exactly (host test `test_worldsim_obj.c`, the
+   non-tautological pin: `plc` is captured independently of `dst`).
+
+### One camera for buildings + creatures
+
+A building cell `(row, col)` has world anchor `(col·34 + (row&1?17:0), row·11 +
+10)`; with `SCROLL_PX = (2023, 496)` this reproduces the §pm64 building `sx/sy`
+formula **exactly** (`sx = wx − 2023`, `sy = wy − 496`). So both classes are now
+linear in one camera: **+1 col scroll ⇒ −34 px, +1 row scroll ⇒ −11 px** for
+buildings *and* creatures. The `(row&1)` x-wobble is a per-cell property (the
+cell's own row), not a scroll term, so a uniform scroll shifts every object the
+same. This is the scroll-robust foundation; the port doesn't pan yet, but the
+object layer is no longer pinned to the screen.
+
+### Pixel-neutral + what is (not) faithful yet
+
+`tools/distill_simobj_snapshot.py` now bakes each raw blit as `wx,wy = dst +
+SCROLL_PX`; `src/worldsim_snapshot.c` renders `dst = wx − SCROLL_PX`. Same
+constants both sides ⇒ **bit-identical** to the verified pm64 frame (120/120 raw
+reconstruct to the captured dst; host suite 154/154). The 120 raw blits span all
+the object-pass animated classes — creatures/NPCs (64, the `plc`-bearing
+`0x559516`), ships (`0x56b96a`), fish (`0x569333`), birds (`0x563cf7`), the archer
+(`0x55e1f9`), structure decorations (`0x585636` Werft/Arsenal/Badhaus), and the 5
+`Animationen_Seekarte/WellenblitzTP` sea-sparkle markers (`0x598ce5`, mostly
+off-screen). **Still frozen, not simulated:** the creature *positions* are the
+captured INGAME@339 snapshot — making them live needs the `c310` grid + the
+composite-object model + animation (the full faithful creature port, future M3).
+World-anchoring only makes the frozen layer scroll-coherent. Soft-alpha shadows
+(quirk #22) stay excluded.
+
+> 📍 **pm65 anchors:** scroll origin `SCROLL_PX = (SCROLL_COL·34+17, SCROLL_ROW·11−32)
+> = (2023, 496)` = live `scrollmap+0xc650/+0xc654` (`dumpScrollmapGeom origin_x`,
+> and `origin_y − VP_Y`). Tooling: `tools/distill_simobj_snapshot.py` (emits
+> `SNAP_SCROLL_PX_X/Y` + world-anchored `wx,wy` + `tests/creature_anchor_check.h`);
+> render `src/worldsim_snapshot.c`; host pin `tests/test_worldsim_obj.c`
+> (`test_creature_anchor`, 64/64). Inputs unchanged: leaf
+> `runs/m3-snapshot/sim_obj_leaf.jsonl`, grid `runs/m3-c30c/c30c_grid.bin`.
 
 ## ✅ RESOLVED (pm64, 2026-06-19) — the building tile-descriptor map, via leaf↔cell correlation (no `+0x98` capture)
 

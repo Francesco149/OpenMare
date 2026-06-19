@@ -15,8 +15,12 @@
  *           transform, validated pixel-identical to the captured dst (280/280,
  *           tests/test_worldsim_obj.c).
  *   kind 0  RAW BLIT — a creature / animated structure decoration the port has no
- *           grid for yet (NPCs, animals, ships, birds, Werft seagulls, …), drawn
- *           at its captured {tex, src, dst, color}.
+ *           grid for yet (NPCs, animals, ships, birds, Werft seagulls, …).
+ *           WORLD-anchored (pm65): the entry carries wx,wy = captured dst + the
+ *           object-layer scroll origin (SNAP_SCROLL_PX == scrollmap+0xc650/+0xc654);
+ *           the render subtracts the origin back, so it is pixel-neutral at the
+ *           captured framing but now scrolls with the building cells under one
+ *           camera — retiring the last baked-absolute coordinates.
  *
  * All blits go through the port's own SGL pair (sgl_SetRenderSource +
  * sgl_DrawBitmapRect), the same recipe worldrender.c's terrain uses.  Textures
@@ -98,7 +102,11 @@ void worldsim_snapshot_draw(int container)
             color = 0xffffffffu;            /* buildings captured pure white */
         } else {                            /* raw creature / decoration blit */
             tex = g_simobj_handles[e->tile];
-            sx = e->sx; sy = e->sy; dx = e->dx; dy = e->dy;
+            sx = e->sx; sy = e->sy;
+            /* WORLD-anchored (pm65): subtract the object-layer scroll origin so
+             * creatures scroll with the building cells.  At the captured framing
+             * (SNAP_SCROLL_PX) this is exactly the captured dst — pixel-neutral. */
+            dx = e->wx - SNAP_SCROLL_PX_X; dy = e->wy - SNAP_SCROLL_PX_Y;
             w = e->w; h = e->h; color = e->color;
         }
         if (!tex) continue;
