@@ -43,10 +43,17 @@ from pathlib import Path
 from distill_building_tiles import (SCROLL_ROW, SCROLL_COL, TILE_W, HALF_W,
                                     HALF_H, VP_Y, correlate)
 
-# Leaf call-sites the PORT ALREADY DRAWS or that need soft-alpha (quirk #22):
+# Leaf call-sites the PORT ALREADY DRAWS (terrain + the .town vegetation):
 #   0x586693 terrain · 0x583215 trees · 0x583198 bushes  → port layers 0/1
-#   0x551ffb veg/structure shadows · 0x5595d7 creature shadows → soft-alpha, defer
-SKIP_SITES = {"0x586693", "0x583215", "0x583198", "0x551ffb", "0x5595d7"}
+# The shadow call-sites 0x551ffb (veg/structure shadows Schatten_*/*_Schatten)
+# and 0x5595d7 (creature shadows _X_*_shd) are NO LONGER skipped: they are
+# 8-bit *palettized* sprites the object pass draws with the SAME
+# SetConstantColor + sgl_DrawBitmapRect the buildings use — just with the
+# captured ~39 %-alpha constant color 0x64ffffff instead of opaque white.  They
+# are NOT the 32-bit-RGBA alpha wall (quirk #22, which only bites C2DAnimation
+# widgets), so they replay as ordinary raw blits and the SGL reproduces retail's
+# blend bit-for-bit (same DLL, same call).  See findings/ingame-sim-objects.md.
+SKIP_SITES = {"0x586693", "0x583215", "0x583198"}
 
 # Object-layer scroll origin (pm65) — the screen offset the engine subtracts from
 # every object-pass blit (scrollmap+0xc650/+0xc654; live dumpScrollmapGeom gives

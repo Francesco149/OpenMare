@@ -30,6 +30,80 @@ architecture + live ground truth.
 > Pixel-neutral (120/120 raw reconstruct; render `dst = wx − SCROLL_PX`). The
 > scroll origin is confirmed four independent ways; the creatures' own `plc_x/y`
 > reproduce every dst (host test 64/64). See §pm65 immediately below.
+> **pm66 (2026-06-19): the SHADOWS now render** (446 tree/building/creature ground
+> shadows, deferred since pm62). The "soft-alpha → quirk #22 → defer" bucketing
+> was a **misdiagnosis**: the shadow textures are **8-bit palettized** object-pass
+> sprites retail draws with the SAME `SetConstantColor(0x64ffffff)` +
+> `sgl_DrawBitmapRect` as the buildings, NOT the 32-bit-RGBA C2DAnimation alpha
+> wall (quirk #22). Fix = one line (un-skip the shadow call-sites in the distiller;
+> they replay as ordinary raw blits with the captured constant color). In-shadow
+> meanabs 17.7→11.2 vs retail. See §pm66 immediately below.
+
+## ✅ RESOLVED (pm66, 2026-06-19) — the shadows render via the ordinary object-pass blit (8-bit palettized, NOT the quirk-#22 alpha wall)
+
+The object pass's **446 shadow blits** — tree-cast ground shadows
+(`Laubbaum*_Schatten`/`Nadelbaum*_Schatten`), building/wall/dock shadows
+(`Schatten_Mauer2`/`Schatten_Steg`/`Schatten_KranLinks`/…) and creature shadows
+(`_X_*_shd`) — were deferred since pm62 as "soft-alpha, blocked on the quirk #22
+alpha wall." That was a **misdiagnosis on two counts**, both settled by a live
+texel dump (a temp port hook that `sgl_LockTexture`s each loaded shadow texture
+and histograms the bytes):
+
+1. **The shadow textures are 8-bit PALETTIZED, not 32-bit RGBA.** The lock returns
+   `stride ≈ width` (1 byte/pixel). The byte is a **palette index**: most shadows
+   are a hard 0/1 mask (`Schatten_Mauer2`, the `Laubbaum*`, `_X_markt_shd`,
+   `_X_Kraier_Schatten`, …); a few are anti-aliased coverage (`Nadelbaum01/03`
+   bytes 24..215; `_X_reiche_mann_1` up to 255). A CPU compositor that assumes
+   32-bpp (the natural first attempt, `sgl_blit_alpha_const`) **bails** on these —
+   so it drew *nothing*. The earlier "renders but too light" reading was an
+   artifact of mis-reading 4 palette bytes as one ARGB texel; the real symptom was
+   *no shadow at all*.
+2. **They are NOT the quirk #22 alpha wall.** Quirk #22 is the **32-bit-RGBA**
+   blend the EXE-exposed `sgl_DrawBitmapRect` can't reach (the cursor / toolbar
+   glyphs / detail lip — C2DAnimation-internal; resolved by the CPU
+   `sgl_blit_alpha`). The shadows are **ordinary object-pass blits**: retail draws
+   each one with the *same* `SetConstantColor(0x64ffffff)` (a ~39 %-alpha,
+   white-tinted constant color) + `sgl_DrawBitmapRect` it uses for the buildings —
+   captured verbatim in the leaf trace (`color=0x64ffffff key=0xffff00ff` for all
+   446). The port already reproduces that exact call for the buildings (verified
+   1:1), so on the **same DLL** with the **same palettized texture** the SGL
+   reproduces retail's shadow blend **bit-for-bit**. The shadows just needed to
+   **stop being skipped**.
+
+### The fix (one line) + validation
+
+`tools/distill_simobj_snapshot.py`: drop `0x551ffb`/`0x5595d7` from `SKIP_SITES`
+so they bake as ordinary **raw blits** (kind 0) carrying their captured constant
+color `0x64ffffff`, world-anchored like the creatures (pm65), in capture/painter
+order. Re-distill → `src/worldsim_snapshot_data.h` (846 entries: 280 cells + 566
+raw, +446 shadows / +62 textures). **No `src/` code change** — the `sgl_DrawBitmapRect`
+replay path already carries the constant color through `SetConstantColor`.
+
+Studio `ingame-panel` label 5: **in-shadow port↔retail meanabs 17.7 → 11.2** (now
+*below* the whole-frame 565 floor), **in-shadow luminance port 84.8 → 74.2 vs
+retail 75.7** (was 9 too light → within 1.5). Headline frame floor **gt8 587k →
+565k**, steady-state **meanabs ~12.9 → ~11.0**. Visual A/B (tree-cast ground
+shadow, dock/wall shadows): the dark blobs present in retail and absent in the
+port now match; residual diff is the global 565 grass noise only. Host suite
+**154/154**, clean cross-build.
+
+### Paint-order note (minor, deferred)
+
+Retail draws the `0x551ffb` veg/structure shadows as an **early block**
+(`i=2703..3128`, before the trees/buildings/creatures). The port draws its `.town`
+trees (layer 1, `worldrender.c draw_objects`) *then* the snapshot, so a tree's
+ground shadow paints **after** its tree (snapshot, line ~910). Visually fine —
+shadows fall on open ground offset from the trunk, and the aggregate meanabs went
+*down* — but a faithful pre-pass (draw the `0x551ffb` block before the layer-1
+veg) would remove the last cross-layer order skew. Low urgency.
+
+> 📍 **pm66 anchors:** shadow call-sites `0x551ffb` (veg/structure, 358) /
+> `0x5595d7` (creature, 88) — both `color=0x64ffffff`, `key=0xffff00ff`,
+> palettized (lock `stride≈width`, 1 byte/pixel). Fix: `SKIP_SITES` in
+> `tools/distill_simobj_snapshot.py`. Inputs unchanged (leaf
+> `runs/m3-snapshot/sim_obj_leaf.jsonl`). The "soft-alpha defer" of pm62's census
+> table is retired for the object-pass shadows (the *panel-widget* alpha note,
+> quirk #22 / `sgl_blit_alpha`, still stands for the C2DAnimation widgets).
 
 ## ✅ RESOLVED (pm65, 2026-06-19) — the object layer is scroll-driven by one camera (world-anchored raw blits; the scroll origin nailed)
 

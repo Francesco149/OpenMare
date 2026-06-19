@@ -7,6 +7,70 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-19 (pm66) — M3: the in-game SHADOWS now render (tree / building / creature ground shadows) — a one-line distiller fix, the "soft-alpha defer" was a misdiagnosis
+
+The object pass's **446 shadow blits** (tree-cast ground shadows, building/wall/
+dock shadows, creature shadows) — deferred since pm62 as "soft-alpha, blocked on
+the quirk #22 alpha wall" — now render in the port and **match retail**. The fix
+is a **one-line logic change** in the distiller; the chased "CPU constant-alpha
+compositor" turned out to be unnecessary (and is fully reverted — net-zero diff
+to `src/`).
+
+### What it actually was (the misdiagnosis, corrected)
+
+pm62 bucketed the shadows (`0x551ffb` veg/structure `Schatten_*`/`*_Schatten`,
+`0x5595d7` creature `_X_*_shd`) with the panel widgets as "soft-alpha → quirk #22
+→ defer." **Wrong on two counts**, both nailed by a live texel dump
+(`sgl_LockTexture` on each loaded shadow texture, read back via a temp port hook):
+
+1. **The shadow textures are 8-bit PALETTIZED**, not 32-bit RGBA — the lock
+   returns `stride ≈ width` (1 byte/pixel; the byte is a palette index: 0/1 hard
+   masks for most, 24..215 anti-aliased for the conifers). The CPU compositor I
+   first wrote (`sgl_blit_alpha_const`) assumes 32-bpp and **bails on them**, so
+   it drew *nothing* — that, not "too light", was the real symptom.
+2. **They are NOT the quirk #22 alpha wall.** Quirk #22 is the 32-bit-RGBA
+   C2DAnimation path the EXE can't reach (cursor / toolbar glyphs). The shadows
+   are **ordinary object-pass blits** retail draws with the *same*
+   `SetConstantColor(0x64ffffff)` + `sgl_DrawBitmapRect` as the buildings — just
+   a ~39 %-alpha constant color instead of opaque white. Same DLL + same call +
+   same palettized texture ⇒ **same blend, bit-for-bit**. The port already makes
+   that call for buildings (verified 1:1), so the shadows just needed to **stop
+   being skipped**.
+
+### The fix
+
+`tools/distill_simobj_snapshot.py`: drop `0x551ffb`/`0x5595d7` from `SKIP_SITES`
+so they bake as ordinary **raw blits** (kind 0) carrying their captured constant
+color `0x64ffffff` + magenta key, world-anchored like the creatures (pm65), in
+capture/painter order. Re-distill → `src/worldsim_snapshot_data.h` (846 entries:
+280 cells + 566 raw, +446 shadows / +62 textures). Zero `src/` code change.
+
+### Validation (objective)
+
+Studio `ingame-panel`, label 5: **in-shadow port-vs-retail meanabs 17.7 → 11.2**
+(now *below* the whole-frame 565 floor), **in-shadow luminance port 84.8 → 74.2
+vs retail 75.7** (was 9 too light, now within 1.5). Headline frame floor
+**gt8 587k → 565k, steady-state meanabs ~12.9 → ~11.0**. Visual A/B (tree-cast
+ground shadow, dock/wall shadows): the dark blobs that were present in retail and
+absent in the port now match; the residual diff is the global 565 grass noise
+only. Host suite **154/154**, clean cross-build. **Awaiting user sign-off** in the
+studio before adding to `findings/verified-parity.md`.
+
+### Next session
+
+- **Off-screen / remaining shadow tail** — only the viewport-visible shadows are
+  captured (the snapshot is one INGAME frame); same off-screen gap as the
+  buildings, irrelevant until the port pans.
+- **Veg-shadow ↔ port-tree paint order (minor):** retail draws the `0x551ffb`
+  block *before* the trees (early i=2703..3128); the port draws its `.town` trees
+  (layer 1) then the snapshot, so a tree's ground shadow paints *after* its tree.
+  Visually fine (shadows fall on open ground, offset from the trunk; meanabs went
+  *down*), but a faithful pre-pass (draw the `0x551ffb` shadows before the layer-1
+  veg) would remove the last cross-layer order skew. Low urgency.
+- The two big fronts are unchanged from pm65: the **565 quantization** (dominant
+  visible gap, needs the early-boot SGL blit-worker/​init RE) and **live sim**
+  (the M3 tick, entry unknown).
+
 ## 2026-06-19 (pm65) — M3: the in-game object layer is now SCROLL-DRIVEN by one camera (world-anchored creatures; scroll origin nailed) — pixel-neutral
 
 Picked up pm64's "next piece" (so buildings + creatures scroll as a unit) and
