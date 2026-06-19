@@ -207,34 +207,44 @@ any native capture's textures + composite and reports 565-signature per resource
 — the cheap port-side oracle (no frida, no rebuild). Run:
 `capture_565_probe.py runs/trace-studio-native/ingame --region 2 44 994 980`.
 
-### OPEN puzzle (don't take the kernel claim as settled)
+### Puzzle RESOLVED by a live blit probe (pm69) — source is palettized indices, the kernel truncates 888→565
 
-The exact code path from "888 palette" to "565 composite" is **NOT nailed** — a
-genuine contradiction blocks the static read and needs a **blit-time probe**:
+`tools/analyze/blit_source_probe.py` hooks `FUN_05014050` in the running port
+(`--render-town`, no retail replay — safe) and dumps the blit source the kernel
+actually reads. Result for every terrain blit (`blend=1`, `+0x37=1`,
+`flags=0x1030027`, `bpp=1`):
 
-- The texture surface is `+0x24 (bpp) = 1` (1 byte/px palettized) and `+0x18`
-  points at the 1-byte index buffer; `FUN_05013500`/`FUN_05013dd0` (vtable[1])
-  keep it palettized — **no palette→32-bit expansion was found there.**
-- Yet the case-1 kernel `0x50931ff` reads the source **32 bpp**
-  (`dword[esi+ebp*4]`, `esi=[0x508d024]=src+0x18`). For a 1-byte source that is
-  incoherent — so EITHER (a) terrain doesn't actually take case 1 (the case is
-  `(cc==0xffffffff)?1:2`; the **constant color was not verified** — if terrain
-  draws with `cc≠white` it's case 2 `0x5093235`, possibly a byte-read +
-  palette-lookup kernel), OR (b) `src+0x18` is repointed to a 32-bit expanded
-  buffer between build and blit by a step not yet found.
-- **Resolve it live:** hook `FUN_05014050` in the running port (`--render-town`,
-  no replay needed — safe, no retail path) and dump `[0x508d085]` (blend),
-  `[0x506e980]` (source) + its `+0x24`/`+0x18`, `[0x508d024]` and its first 16
-  bytes, and the selected case. That says whether the blit source is 565 or 888
-  and which kernel actually runs — then the palette-apply site + its format
-  global are findable.
+- **The source IS 1-byte palettized indices** — `[0x508d024]` (=`src+0x18`) holds
+  index bytes (`b6 b6 b6 …`, `00 … 37`, `e6 e6 …`), confirming `+0x24=1`. So the
+  earlier "case-1 = 32-bit copy `0x50931ff`" ID was **WRONG** — terrain does a
+  **palette-lookup** blit, and the `dword[esi+ebp*4]` kernels (`0x50931ff`,
+  `0x5093235`) are *not* the terrain path. (`FUN_05014050`'s case math must land
+  elsewhere; the byte-read + palette-lookup kernel is still un-disassembled, but
+  no longer needs to be for the diagnosis.)
+- **The palette (`[0x508d034]`=`src+0x1c`) is 888** — land atlas (1024²)
+  `0xff191917 0xff133909 0xff3d170b …`; ✔ matches the captured 888 palettes.
+- **The water sheet (512×256, rid 9) palette is desaturated GRAY** —
+  `0xff515861` = (81,88,97), `0xff555c65`, `0xff515962`. 565-truncating (81,88,97)
+  → (80,88,96) ≈ pm68b's measured port water (80,92,96). So **two stacked
+  defects on water**: a gray palette *and* the 565 truncation.
 
-What **is** solid regardless: palettes are 888, the composite is 565, and only
-the SGL `draw_layer` path (not the CPU compositor) quantizes — so the lever is
-the SGL palette-apply **output format** (565 in port / 888 in retail), set at
-init. Likely the port's leaner bring-up skips retail's `P2.cfg FARBTIEFE` /
-gl.cfg colour-depth → SGL-format step (`FUN_0501c450` / the `sgl_InitScreen`
-tail), leaving palette-apply at a 16-bit default.
+**∴ Final chain (nailed):** source indices → **888 palette** → the palette-apply
+kernel **truncates to the output format = 565** → 32-bit composite carrying 565
+values. The palette is full-colour going in; the 565 is applied at the write.
+The lever is the SGL palette-apply **output format** (565 in port / 888 in
+retail), set at SGL init — the port's leaner bring-up likely skips retail's
+`P2.cfg FARBTIEFE` / gl.cfg colour-depth → SGL-format step (`FUN_0501c450` / the
+`sgl_InitScreen` tail), leaving palette-apply at a 16-bit default.
+
+**Two now-separable fix targets:**
+1. **Global 565** — the palette-apply output format. Extend the live probe to log
+   which kernel address fires + dump the SGL output-format global(s) it reads;
+   find the init setter the port skips.
+2. **Water desaturation (pm68b)** — rid 9's palette is genuinely gray, NOT a 565
+   artefact. Same DLL + same asset load ⇒ retail's loaded water palette should be
+   the *same* gray, so retail must re-tint/​light it teal at runtime (or load a
+   different seasonal `wasser_neu` variant) — find that pass. Compare the port's
+   loaded rid-9 palette to the raw `wasser_neu` asset + a retail capture.
 
 ### Update-4 next experiment (the fix target)
 
