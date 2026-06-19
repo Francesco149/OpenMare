@@ -18,6 +18,117 @@ architecture + live ground truth.
 > **pm63 (2026-06-19): the `+0xc634` walker direction is WRONG — see the pm63
 > correction immediately below. The buildings are `c30c` (layer-1) TILES drawn by
 > the object pass `FUN_00591440`, sourced from `stadtplatz00.tow`.**
+> **pm64 (2026-06-19): the building TILE-DESCRIPTOR MAP is RESOLVED** via
+> leaf↔cell correlation — `tile_id → {aim, key, frames[sub]={src_x,src_y,w,h,flip}}`
+> for 73 tiles / 207 frames, validated 280/280 (predicted dst == retail dst, 0
+> mismatch). The render transform is pinned: a building cell blits at
+> `dst = (sx [+w if flip], sy − h + 11)`. See §pm64 immediately below.
+
+## ✅ RESOLVED (pm64, 2026-06-19) — the building tile-descriptor map, via leaf↔cell correlation (no `+0x98` capture)
+
+pm63's "Next session #1" is **done**: every in-game C30C *building* tile now has a
+recovered descriptor `tile_id → {aim, colorkey, per-sub frame records}`, built by
+correlating the captured leaf blits to the live `c30c` grid — **no `+0x98`-table
+capture needed**. Tool: `tools/distill_building_tiles.py` → `src/worldsim_objtiles_data.h`
+(`OBJTILE[tile_id]` dense + `OBJFRAME[]`); self-validating.
+
+### The render transform (pinned + verified 280/280)
+
+A building cell `(row, col, tile, sub)` renders through the **same iso transform
+the port's `draw_objects` uses** (live-measured town-0 framing, scroll row 48 /
+col 59), with **one building-class adjustment** vs the `.let` veg tiles:
+
+```
+par    = row & 1
+sx     = −17 + (col−59)·34 + (par ? 17 : 0)        ; cell screen anchor (== draw_objects)
+sy     = 42 + (row−48)·11
+frame  = OBJTILE[tile].frame[sub]                   ; {src_x, src_y, w, h, flip}
+dst_x  = sx + (flip ? w : 0)                        ; flip = the wide right-strip
+dst_y  = sy − h + 11                                ; ⚠ buildings anchor +HALF_H (11) BELOW
+sgl_DrawBitmapRect(src_x, src_y, dst_x, dst_y, w, h)
+```
+
+The **`+11` (one half-row) lower anchor** is the only difference from the verified
+veg `blit_cell` (`dst_y = sy − h`): the `.let` trees/bushes anchor at the cell
+top, the `module_stadtkarte` building blit (`FUN_00552c90`/`FUN_00551c80`) anchors
+one half-row down. Brute-forcing the anchor offset over the leaf trace landed
+`base_y = dy + h − 11` with **202/202 on-grid hits, 0 false**, and the **forward**
+direction (cell → dst) then reproduces **every** matched blit exactly: **280/280
+predicted dst == retail dst, 0 mismatch.** So a grid-driven render off these
+descriptors is **pixel-identical** to the verified pm62 snapshot — but driven by
+the real grid + real tile resolution + real transform.
+
+### The correlation method
+
+The leaf trace (`sim_obj_leaf.jsonl`, building call-sites
+`{0x552d54, 0x551ce2, 0x585636, 0x584f71, 0x58456d, 0x58127d}`) carries every
+building tile's `tex_name` + colorkey + **src rect = the frame** + dst rect. The
+captured `c30c` grid carries the cells. Inverse-transform each leaf blit's dst → a
+`c30c` cell (`row = 48 + (dy+h−11−42)/11`; `col` from `dx` on the half-tile grid,
+trying `dx` then `dx−w` to resolve the flip), look up `(tile, sub)`, accumulate
+`tile → sub → {aim, key, src, flip}`. **Result: 207 `(tile,sub)` frames, 0
+inconsistent** (each pair maps to exactly one src+flip — a strong correctness
+signal). The `flip` is per-`(tile,sub)` consistent (202 no-flip + 78 flip).
+
+### What the tiles are (the high-id mystery, solved)
+
+The recovered names confirm the `c30c` building set: walls (`8bit_mauer2`, tiles
+957–971), city gates (`8bit_stadttor_links/mitte/rechts`, `mauerendeno`), corner
+towers (`8bit_eckturm3`, `8bit_geschuetzturm`), the town hall (`8bit_rathaus`, 9
+subs), the shipyard (`8bitkomplettwerft`, 9 subs), `arsenal`/`badhaus`/`gilde`/
+`stadtkontor`/`darlehensgeber`, the house classes
+(`8bitkomplett_armenhauss/mittelstands/reichs`), the crane (`kranlinks`),
+warehouses (`lager1/2`), docks (`steg*`), `statue_luebeck`, market goods
+(`gemuese`/`stoffe`/`wurst`/`huehner`/`saecke`), `deko1..11`. The **high-id tiles
+924..1018** (not in `iso/let/`) are exactly these `8bitkomplett_*`/`8bit_mauer*`
+walls+landmarks — 40 of the 95 the overlay references are now captured.
+
+### Coverage + the off-screen gap (a future, scroll-driven capture)
+
+The single INGAME frame captures only the **viewport-visible** buildings, so only
+**40 of the 95** high-id overlay tiles get a descriptor (the other 55 belong to
+off-screen cells, **clipped anyway** at this framing — so the current viewport is
+fully covered). Scrolling the port (a future M3 piece) needs either a multi-scroll
+capture or the `+0x98` per-class sprite walk for the remaining tiles. The 162
+low-id overlay cells (`tile ≤ 923`) are `iso/let` tiles the port already parses,
+but render with the **building** anchor (`+11`) + flip, not the veg anchor — so
+the overlay path must use the captured (building-class) descriptors uniformly, not
+`g_tiles`, to avoid an 11px shift.
+
+### The 23 unmatched are animated sub-decorations, not grid tiles
+
+23 building-site blits don't land on a `c30c` cell: the Werft seagulls
+(`Werft_Moewen_Flug`/`Moewe_aufTor`), `Badhaus_Wasser`, `Arsenal_Soldat`,
+`Flagge`, `RepWerft_Kran`, one off-grid `geschuetzturm` top. These are **animated
+sub-object decorations** attached to structures (off the half-tile grid),
+rendered by the creature/sub-animation system — not C30C tiles. They stay in the
+captured-blit snapshot with the creatures.
+
+### The render-port blocker — painter order needs the COMBINED depth-sort
+
+A grid-driven building pass can't simply *replace* the building portion of the
+snapshot, because retail draws the object pass (buildings **and** creatures)
+**depth-interleaved** (grid-walk + a depth-sorted flush), and that order is not
+reproducible by a clean split:
+
+- **Building-then-creature split** floats NPCs in front of buildings: **34/97
+  creatures are occluded by a later building** in capture order (21 of them >50%
+  occluded — market vendors / men-with-carts / women / children standing partly
+  behind buildings). Drawing all buildings first un-hides them — a visible regression.
+- A uniform **ground-contact (`dy+h`) y-sort** is worse (40 overlapping pairs
+  flip): retail's order is the grid-walk+flush, not a global y-sort.
+
+So a faithful snapshot **replacement** needs buildings + creatures gridded and
+**depth-sorted together** (the c310 creature grid must land too — pm62). Until
+then, the durable artifact is **the descriptor map**; a grid-driven building blit
+can be wired *preserving capture order* (heterogeneous ordered list: building =
+cell-ref, creature = raw blit) for a pixel-neutral, scroll-ready foundation.
+
+> 📍 **pm64 tooling:** `tools/distill_building_tiles.py` (`correlate()` reusable;
+> building anchor `dst_y = sy − h + 11`, `dst_x = sx [+w if flip]`; transform
+> constants scroll 48/59, `−17`/`34`/`11`, `OX=42`) → `src/worldsim_objtiles_data.h`.
+> Inputs: leaf `runs/m3-snapshot/sim_obj_leaf.jsonl`, grid `runs/m3-c30c/c30c_grid.bin`,
+> `tests/fixtures/town/0.town`. Validated: 280/280 forward dst, 0 inconsistent pairs.
 
 ## ⚠⚠ CORRECTION (pm63, 2026-06-19) — buildings are `c30c` TILES via the object pass, NOT a `+0xc634` walker; source is `stadtplatz00.tow`
 

@@ -106,7 +106,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x551000 | FUN_00551000 | 660 | worldrender.c, worldrender.h |
 | 0x552900 | FUN_00552900 | 104 | worldrender.c |
 | 0x589360 | FUN_00589360 | 2686 | worldrender.c, worldrender.h |
-| 0x591440 | FUN_00591440 | 2058 | worldrender.c, worldsim_snapshot.h |
+| 0x591440 | FUN_00591440 | 2058 | worldrender.c, worldsim_objtiles_data.h, worldsim_snapshot.h |
 | 0x593b70 | FUN_00593b70 | 114 | minimap.c |
 | 0x593bf0 | FUN_00593bf0 | 93 | minimap.c |
 | 0x59c200 | FUN_0059c200 | 310 | minimap.c |

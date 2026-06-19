@@ -27442,6 +27442,7 @@
    "status": "ported",
    "src": [
     "src/worldrender.c",
+    "src/worldsim_objtiles_data.h",
     "src/worldsim_snapshot.h"
    ]
   },

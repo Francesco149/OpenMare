@@ -1561,3 +1561,23 @@ Two facts a creature-sprite (`.lcr`) port must bake in, from the `.lcr` parser
   factory `FUN_00557d10`. The asset *is* the type declaration — which is why 287
   files collapse onto 35 classes (`type 18`=111 files, `type 13`=100), and why
   there's no separate manifest to port.
+
+## 54. In-game building tiles anchor one half-row BELOW the veg tiles in the same object pass
+
+The object pass `FUN_00591440` draws two tile classes over the layer-1 (`c30c`)
+grid with the **same** iso transform but **different** vertical anchors:
+
+- the `.let` **vegetation** tiles (trees/bushes, `FUN_00552900`) bottom-anchor at
+  the cell top: `dst_y = sy − h`;
+- the `module_stadtkarte` **building** tiles (`8bit_rathaus`/`mauer`/docks,
+  `FUN_00552c90` ret `0x552d54` / `FUN_00551c80` ret `0x551ce2`) anchor **one
+  half-tile (HALF_H = 11px) lower**: `dst_y = sy − h + 11`.
+
+So two cells at the *same* `(row, col)` — a tree in layer-1 and a building tile —
+land 11px apart vertically, even though both come from the same grid and the same
+transform. Recovered by brute-forcing the leaf-blit→cell anchor (202/202 on-grid
+hits at `base_y = dy + h − 11`, then 280/280 forward dst exact;
+`findings/ingame-sim-objects.md` §pm64). A port that reuses the veg `blit_cell`
+verbatim for buildings draws the whole city 11px too high. The horizontal anchor
+also differs: buildings flip the wide right-strip by `+w` per a captured per-sub
+`flip` flag, where the `.let` path uses the `subA` threshold.
