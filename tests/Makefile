@@ -75,13 +75,18 @@ OUT_SEGTRACE  := build/run_input_segtrace
 OBJS_CREATURE := build/creature.o build/test_creature.o
 OUT_CREATURE  := build/run_creature
 
+# --- test: worldsim_obj (the pm64 C30C building-cell render geometry, pure C) ---
+OBJS_WORLDSIMOBJ := build/test_worldsim_obj.o
+OUT_WORLDSIMOBJ  := build/run_worldsim_obj
+
 TEST_BINS := $(OUT_GLCFG) $(OUT_ANCHOR) $(OUT_VIEW) $(OUT_MENUSCENE) \
              $(OUT_TOWN) $(OUT_TOWNREC) $(OUT_WORLD) $(OUT_NAVMAP) $(OUT_TOW) \
-             $(OUT_WORLDCAM) $(OUT_SEGTRACE) $(OUT_CREATURE)
+             $(OUT_WORLDCAM) $(OUT_SEGTRACE) $(OUT_CREATURE) $(OUT_WORLDSIMOBJ)
 DEPS := $(OBJS_GLCFG:.o=.d) $(OBJS_ANCHOR:.o=.d) $(OBJS_VIEW:.o=.d) \
         $(OBJS_MENUSCENE:.o=.d) $(OBJS_TOWN:.o=.d) $(OBJS_TOWNREC:.o=.d) \
         $(OBJS_WORLD:.o=.d) $(OBJS_NAVMAP:.o=.d) $(OBJS_TOW:.o=.d) \
-        $(OBJS_WORLDCAM:.o=.d) $(OBJS_SEGTRACE:.o=.d) $(OBJS_CREATURE:.o=.d)
+        $(OBJS_WORLDCAM:.o=.d) $(OBJS_SEGTRACE:.o=.d) $(OBJS_CREATURE:.o=.d) \
+        $(OBJS_WORLDSIMOBJ:.o=.d)
 
 .PHONY: all run clean fixtures
 all: $(TEST_BINS)
@@ -194,6 +199,9 @@ $(OUT_SEGTRACE): $(OBJS_SEGTRACE)
 
 $(OUT_CREATURE): $(OBJS_CREATURE)
 	$(CC) $(LDFLAGS) -o $@ $(OBJS_CREATURE)
+
+$(OUT_WORLDSIMOBJ): $(OBJS_WORLDSIMOBJ)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_WORLDSIMOBJ)
 
 build:
 	@mkdir -p $@

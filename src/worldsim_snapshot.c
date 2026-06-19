@@ -1,47 +1,74 @@
 /*
  * worldsim_snapshot.c — replay the baked in-game object-pass snapshot.
- * See worldsim_snapshot.h + docs/findings/ingame-sim-objects.md.
+ * See worldsim_snapshot.h + docs/findings/ingame-sim-objects.md §pm64.
  *
- * Mirrors worldrender.c's ensure_tex (texture load recipe) + blit pair: per
- * distinct texture, sgl_SetColorKey(key) + sgl_SetArchive(container) +
- * sgl_LoadMemoryTexture(aim, flags) with flags = (key ? 4 : 0) + 3 (== the
- * engine FUN_0054f330 recipe). Per blit, sgl_SetRenderSource(tex) +
- * (optional) sgl_SetConstantColor(color) + sgl_DrawBitmapRect, in the captured
- * painter order. The blit dst coords are retail's exact on-screen positions at
- * the captured framing (town 0, scroll row 48 / col 59, 1280x1024) — which the
- * port's worldrender pins to the same cell, so they land on the port terrain.
+ * The snapshot is an ORDERED entry list in retail painter order (the object
+ * pass's grid-walk + depth-flush, which a building/creature split would break —
+ * 34/97 creatures are occluded by a later building).  Two entry kinds interleave:
+ *
+ *   kind 1  BUILDING CELL — a C30C building tile {tile, sub, idx}.  Resolved at
+ *           render time: the tile descriptor (worldsim_objtiles_data.h) gives the
+ *           texture + the per-sub frame {src,w,h,flip}; worldsim_obj_cell_dst
+ *           (worldsim_obj.h) gives the screen dst from the grid index + the iso
+ *           transform (scroll 48/59, building anchor +HALF_H — quirk #54).  This
+ *           is the faithful path: real grid + real tile resolution + real
+ *           transform, validated pixel-identical to the captured dst (280/280,
+ *           tests/test_worldsim_obj.c).
+ *   kind 0  RAW BLIT — a creature / animated structure decoration the port has no
+ *           grid for yet (NPCs, animals, ships, birds, Werft seagulls, …), drawn
+ *           at its captured {tex, src, dst, color}.
+ *
+ * All blits go through the port's own SGL pair (sgl_SetRenderSource +
+ * sgl_DrawBitmapRect), the same recipe worldrender.c's terrain uses.  Textures
+ * load once via sgl_SetColorKey + sgl_SetArchive + sgl_LoadMemoryTexture(aim,
+ * key ? 7 : 3) (== the engine FUN_0054f330 recipe).
  */
 #include <stdint.h>
 #include <stdio.h>
 
 #include "worldsim_snapshot.h"
+#include "worldsim_obj.h"
 #include "sgl.h"
-#include "worldsim_snapshot_data.h"
+#include "worldsim_objtiles_data.h"   /* OBJTILE[] / OBJFRAME[] (building tiles) */
+#include "worldsim_snapshot_data.h"   /* SIMOBJ_TEX[] / SIMOBJ_ENTRY[] (ordered) */
 
 typedef unsigned int (*setcolorkey_fn)(unsigned int);
 
-static void *g_simobj_handles[SIMOBJ_TEX_COUNT];
-static int   g_simobj_loaded;   /* 1 after the one-time texture load pass */
+static void *g_simobj_handles[SIMOBJ_TEX_COUNT];  /* creature/decoration textures */
+static void *g_objtile_handles[OBJTILE_MAX];      /* building-tile textures (by id) */
+static int   g_simobj_loaded;                     /* creature textures loaded once */
 
-/* Load every distinct snapshot texture once, caching the handles. */
+/* Load one texture via the engine recipe; returns the handle (or NULL). */
+static void *load_tex(int container, const char *aim, unsigned int key)
+{
+    if (!aim || !sgl_LoadMemoryTexture) return NULL;
+    ((setcolorkey_fn)sgl_SetColorKey)(key);
+    int prior = 0;
+    if (sgl_SetArchive) prior = ((sgl_SetArchive_fn)sgl_SetArchive)(container);
+    int flags = (key ? 4 : 0) + 3;                /* 7 keyed, 3 opaque */
+    void *tex = ((sgl_LoadMemoryTexture_fn)sgl_LoadMemoryTexture)(aim, flags);
+    if (sgl_SetArchive) ((sgl_SetArchive_fn)sgl_SetArchive)(prior);
+    return tex;
+}
+
+/* Load every distinct creature/decoration texture once, caching the handles. */
 static void simobj_load_textures(int container)
 {
     if (g_simobj_loaded) return;
     g_simobj_loaded = 1;
-    if (!sgl_LoadMemoryTexture) return;
+    for (int i = 0; i < SIMOBJ_TEX_COUNT; i++)
+        g_simobj_handles[i] = load_tex(container, SIMOBJ_TEX[i].aim,
+                                       SIMOBJ_TEX[i].key);
+}
 
-    int prior = 0;
-    for (int i = 0; i < SIMOBJ_TEX_COUNT; i++) {
-        const simobj_tex_t *t = &SIMOBJ_TEX[i];
-        ((setcolorkey_fn)sgl_SetColorKey)(t->key);
-        if (sgl_SetArchive)
-            prior = ((sgl_SetArchive_fn)sgl_SetArchive)(container);
-        int flags = (t->key ? 4 : 0) + 3;   /* 7 keyed, 3 opaque */
-        g_simobj_handles[i] =
-            ((sgl_LoadMemoryTexture_fn)sgl_LoadMemoryTexture)(t->aim, flags);
-        if (sgl_SetArchive)
-            ((sgl_SetArchive_fn)sgl_SetArchive)(prior);
-    }
+/* A building tile's texture, lazily loaded + cached by tile id. */
+static void *objtile_tex(int container, unsigned tile)
+{
+    if (tile >= OBJTILE_MAX || OBJTILE[tile].nframe == 0) return NULL;
+    if (!g_objtile_handles[tile])
+        g_objtile_handles[tile] =
+            load_tex(container, OBJTILE[tile].aim, OBJTILE[tile].key);
+    return g_objtile_handles[tile];
 }
 
 void worldsim_snapshot_draw(int container)
@@ -52,18 +79,35 @@ void worldsim_snapshot_draw(int container)
     simobj_load_textures(container);
 
     uint32_t cur_color = 0xffffffffu;   /* track to minimise SetConstantColor */
-    for (int i = 0; i < SIMOBJ_BLIT_COUNT; i++) {
-        const simobj_blit_t *b = &SIMOBJ_BLIT[i];
-        void *tex = g_simobj_handles[b->tex];
+    for (int i = 0; i < SIMOBJ_ENTRY_COUNT; i++) {
+        const simobj_entry_t *e = &SIMOBJ_ENTRY[i];
+        void *tex;
+        int sx, sy, dx, dy, w, h;
+        uint32_t color;
+
+        if (e->kind == 1) {                 /* building cell — grid-driven */
+            const objtile_t *ot = &OBJTILE[e->tile];
+            if (e->tile >= OBJTILE_MAX || e->sub >= ot->nframe) continue;
+            const objframe_t *f = &OBJFRAME[ot->frame0 + e->sub];
+            if (f->w == 0) continue;        /* gap (sub not captured) */
+            tex = objtile_tex(container, e->tile);
+            sx = f->sx; sy = f->sy; w = f->w; h = f->h;
+            worldsim_obj_cell_dst(e->idx, w, h, f->flip,
+                                  SNAP_SCROLL_ROW, SNAP_SCROLL_COL, &dx, &dy);
+            color = 0xffffffffu;            /* buildings captured pure white */
+        } else {                            /* raw creature / decoration blit */
+            tex = g_simobj_handles[e->tile];
+            sx = e->sx; sy = e->sy; dx = e->dx; dy = e->dy;
+            w = e->w; h = e->h; color = e->color;
+        }
         if (!tex) continue;
 
-        if (b->color != cur_color && sgl_SetConstantColor) {
-            ((sgl_SetConstantColor_fn)sgl_SetConstantColor)(b->color);
-            cur_color = b->color;
+        if (color != cur_color && sgl_SetConstantColor) {
+            ((sgl_SetConstantColor_fn)sgl_SetConstantColor)(color);
+            cur_color = color;
         }
         ((sgl_SetRenderSource_fn)sgl_SetRenderSource)((int)(intptr_t)tex);
-        ((sgl_DrawBitmapRect_fn)sgl_DrawBitmapRect)(b->sx, b->sy, b->dx, b->dy,
-                                                    b->w, b->h);
+        ((sgl_DrawBitmapRect_fn)sgl_DrawBitmapRect)(sx, sy, dx, dy, w, h);
     }
 
     /* Leave the constant color white so the next widget isn't tinted (the

@@ -14,12 +14,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **4164** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 5018
 - non-thunk engine functions total: 9182 (of 9217 incl. thunks)
-- touched: **88** (2.0% of engine-proper) — tested 38, ported 50
+- touched: **88** (2.0% of engine-proper) — tested 39, ported 49
 - code bytes touched: **2.5%** (44,617 / 1,767,587 B of engine-proper)
 - unported: **9094**
 - orphan refs in src/ not in this table: 46 (32 are SGL-DLL `0x05*`, 14 other)
 
-## tested (38) — ported + host unit suite
+## tested (39) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -58,11 +58,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x590ae0 | FUN_00590ae0 | 474 | worldcam.c, worldcam.h |
 | 0x590e20 | FUN_00590e20 | 264 | worldcam.h |
 | 0x590f30 | FUN_00590f30 | 1208 | worldcam.h, worldrender.c, worldrender.h |
+| 0x591440 | FUN_00591440 | 2058 | worldrender.c, worldsim_obj.h, worldsim_objtiles_data.h (+1) |
 | 0x63bd1a | FUN_0063bd1a | 164 | glcfg.c |
 | 0x64f49c | FUN_0064f49c | 116 | glcfg.c |
 | 0x6592c2 | FUN_006592c2 | 29 | view.c |
 
-## ported (50) — reimplemented, no host test yet
+## ported (49) — reimplemented, no host test yet
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -106,7 +107,6 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x551000 | FUN_00551000 | 660 | worldrender.c, worldrender.h |
 | 0x552900 | FUN_00552900 | 104 | worldrender.c |
 | 0x589360 | FUN_00589360 | 2686 | worldrender.c, worldrender.h |
-| 0x591440 | FUN_00591440 | 2058 | worldrender.c, worldsim_objtiles_data.h, worldsim_snapshot.h |
 | 0x593b70 | FUN_00593b70 | 114 | minimap.c |
 | 0x593bf0 | FUN_00593bf0 | 93 | minimap.c |
 | 0x59c200 | FUN_0059c200 | 310 | minimap.c |
