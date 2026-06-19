@@ -7,13 +7,16 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
-## 2026-06-19 (pm69) — M3: the 565 gap LOCALIZED to the palettized-terrain palette→RGB expansion (palettes are 888, the blit is faithful) — static decode + empirical capture bisection
+## 2026-06-19 (pm69) — M3: the port-wide 565 is RESOLVED — it's the 16-bit BACK_BUFFER, the 2D render is 888-faithful
 
-Pure-RE session on the **port-wide 565 quantization** (the dominant remaining
-visible gap, and pm68b's sharper water case). No code change yet — the session
-*localized* the bug and ruled out the prior suspects. Full writeup:
-[`findings/render-565-quantization.md`](findings/render-565-quantization.md)
-§Update 3 + §Update 4.
+Pure-RE session on the **port-wide 565 quantization** (the "dominant remaining
+visible gap" for many sessions). **Result: it was never the render.** The SGL 2D
+composite (the secondary the terrain blits land on) is a 32-bit, 888-faithful
+surface; the 565 lives only in the **16-bit back_buffer** that `sgl_GrabScreen`
+and the GOG-wrapper present read. Every prior "composite is 565" measurement was
+reading that back_buffer. No code change yet (the fix is the back_buffer depth, a
+next-session change). Headline box + trail:
+[`findings/render-565-quantization.md`](findings/render-565-quantization.md).
 
 ### What the 565 is NOT (ruled out this session)
 
@@ -34,48 +37,56 @@ visible gap, and pm68b's sharper water case). No code change yet — the session
   **76 of 78** palettized terrain textures have an **888 palette** (rid 7, the
   1024² atlas = 0.0 % 565-sig); the 32-bit textures (minimap/detail) are 888 too.
 
-### What it IS (localized)
+### What it IS — the 16-bit back_buffer (live-measured)
 
-The composite (proxy `ref_*.raw`, the secondary) is **~76 % 565 over the terrain
-viewport** — yet the palettes are 888 and the kernel is faithful. The only place
-left is the **palette → 32-bit-blit-buffer expansion** the SGL does at
-build/lock, which targets a **screen/output pixel format that is 565 in the port
-and 888 in retail**. Confirmed by the contrast: pixels drawn by the **CPU
-compositor** (`sgl_blit_alpha`: objects/shadows/snapshot) stay **888** (it does
-pure 32-bit math, bypassing the SGL expansion), e.g. a dirt cell sampled
-`(66,39,26)`, 0.4 % 565 — only `draw_layer` terrain is 565. pm68b's water
-(rid 9/51) is hit twice: its palette is *both* desaturated *and* 565-skewed.
+A live probe (`tools/analyze/blit_source_probe.py`, hooking the SGL non-stretch
+blit dispatch in the real port) nailed it:
 
-### The open puzzle + the decisive next experiment
+- **Terrain blit decoded:** `.let` sprites are bpp=1 palettized, blend=1; they
+  dispatch to **case 12** (the palettized variant = the +11 offset when
+  `[0x508d034]` palette is non-null) → kernel **`0x508e12b`**, which reads 1-byte
+  indices, looks up an **888 palette**, and writes `palette[index]` as a **32-bit
+  dword**. No quantization — the 2D render is **888-faithful**.
+- **The two surfaces:** the **active dest** (`DAT_0506e984`, the 2D render
+  target) is **bpp=4 (32-bit), 1280×1024** — native capture's fully-rendered
+  secondary is ~1.2 % 565 (888). The **back_buffer** (`*(DAT_05080b3c)+0x6c`,
+  what `sgl_GrabScreen` + the present read) is **bpp=2 (16-bit), 1920×1080** —
+  the 565. The "100 % 565" seen at the first blit is just the **black clear**
+  (0 is 565-aligned), before terrain covers it.
 
-Same DLL, same `.let` assets, same flags, same 888 palette, **and the port MENU
-is already bit-exact to retail** (the 32-bit blit path is identical) — so why is
-the *palettized* path 565 in the port but 888 in retail? The free variable is
-the SGL screen-format state the palette-expansion reads (set at SGL init; the
-32-bit path doesn't read it, which is why the menu matches). **Decisive next
-step:** a **retail INGAME native capture** (same proxy) → diff rid-7's palette
-(expect identical 888) and the composite (expect 888 retail vs 565 port); if so
-the delta is purely that expansion format, then compare the two runs' SGL screen
-state to find the global. Likely the port's leaner bring-up skips retail's
-`P2.cfg FARBTIEFE` / gl.cfg colour-depth → SGL-format step (`FUN_0501c450` /
-`sgl_InitScreen` tail), leaving the palette-expansion at a 16-bit default.
-Retail native ingame capture needs the proven `traces/new_game.jsonl` input
-replay wired into `retail_capture.py` (today it only does input-free anchors).
+So the 888 secondary is down-converted to a 16-bit back_buffer for grab/present
+→ 565. The earlier "76 % composite" reading (a stale Jun-13 native capture) and
+every "100 % composite" reading were the back_buffer / UpdateSurface source, not
+the 2D render. The port MENU matched retail because the 32-bit path is format-
+agnostic; the back_buffer downconvert hits everything equally in the grab.
 
-### Reusable
+### The fix (next session) + the separate water gap
 
-`sgltrace.Container` + the RES_TEX `w,h,bpp,blend,flags,ck`/palette/pixel layout
-is a cheap **port-side 565 oracle** (no frida, no rebuild) — reads any native
-capture's textures + composite and reports 565-signature per resource.
+- **Fix = the back_buffer depth.** Retail's grab is 888 ⇒ its back_buffer is
+  32-bit. Make the port's screen back_buffer 32-bit. It's set at `sgl_InitScreen`
+  / the display mode (the `dims[2]` bpp arg does NOT move it — already tested),
+  so the knob is the display mode / `P2.cfg FARBTIEFE` / the GOG-wrapper
+  present-params. The drawcall-faithful 2D render needs no change.
+- **Water (pm68b) is SEPARATE and real:** `wasser_neu` loads a desaturated GRAY
+  palette `(81,88,97)` in the 888 secondary vs retail's teal `(86,121,126)` —
+  not a 565 artefact. Same DLL + same asset ⇒ retail must re-tint/​light it (or
+  load a seasonal variant); find that pass.
+
+### Reusable tooling (committed)
+
+- `tools/analyze/capture_565_probe.py` — reads any native capture's textures +
+  composite, reports 565-signature per resource (port-side oracle, no frida).
+- `tools/analyze/blit_source_probe.py` — hooks the live port's SGL blit, dumps
+  the case / source / palette / secondary+back_buffer bpp (no retail replay).
 
 ### Next session
 
-- **Get the retail INGAME native capture** (wire `new_game.jsonl` replay +
-  `--anchor INGAME` into `retail_capture.py`, reusing the proven agent config) →
-  the A/B that resolves the puzzle and points at the format global.
-- Then the fix: set the port's SGL palette-expansion format to 888 (the init
-  step retail runs that the port skips), and verify the terrain-viewport
-  565-signature drops via the capture oracle + the studio.
+- **Confirm + fix the back_buffer:** read retail's back_buffer bpp (expect 32),
+  then make the port's 32-bit and verify the grab 565-signature drops (capture
+  oracle + studio). NB the live-probe runs are timing-flaky — re-run for the
+  `[DEST]` line.
+- **Water tint:** trace the runtime water re-tint/seasonal-variant pass; compare
+  the port's loaded `wasser_neu` palette to the raw asset + a retail capture.
 
 ## 2026-06-19 (pm68b) — M3: klippen_flut overlay added + the coastal-WATER desaturation gap found (wasser_neu G/B ~−30, beyond 565)
 
