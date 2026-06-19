@@ -75,22 +75,15 @@ static void *objtile_tex(int container, unsigned tile)
     return g_objtile_handles[tile];
 }
 
-/* Structure/veg shadow pre-pass (pm67): the 0x551ffb shadows retail draws as an
- * early block BEFORE the trees/buildings.  Called between the terrain pass and
- * draw_objects so the shadows land on the bare ground UNDER the vegetation +
- * snapshot objects (not on top of them).  Plain GPU raw blits, same as the
- * snapshot's creatures — the captured 0x64ffffff constant color carries the
- * ~39 % alpha through the SGL's palettized blit. */
-void worldsim_shadow_prepass_draw(int container)
+/* Draw a list of kind-0 raw, WORLD-anchored blits via the GPU path (shared by
+ * the shadow pre-pass + the terrain overlay).  The captured constant color
+ * (0x64ffffff shadows, 0x0fffffff flood) carries the alpha through the SGL's
+ * palettized blit — same call retail makes. */
+static void draw_raw_entries(const simobj_entry_t *list, int count)
 {
-    if (!sgl_SetRenderSource || !sgl_DrawBitmapRect || !sgl_LoadMemoryTexture)
-        return;
-
-    simobj_load_textures(container);
-
     uint32_t cur_color = 0xffffffffu;
-    for (int i = 0; i < SIMOBJ_SHADOW_PRE_COUNT; i++) {
-        const simobj_entry_t *e = &SIMOBJ_SHADOW_PRE[i];
+    for (int i = 0; i < count; i++) {
+        const simobj_entry_t *e = &list[i];
         void *tex = g_simobj_handles[e->tile];
         if (!tex) continue;
         int dx = e->wx - SNAP_SCROLL_PX_X, dy = e->wy - SNAP_SCROLL_PX_Y;
@@ -103,6 +96,30 @@ void worldsim_shadow_prepass_draw(int container)
     }
     if (cur_color != 0xffffffffu && sgl_SetConstantColor)
         ((sgl_SetConstantColor_fn)sgl_SetConstantColor)(0xffffffffu);
+}
+
+/* Terrain-pass runtime overlays (pm68): klippen_flut, the coastal cliff
+ * flood/water shimmer the .town doesn't carry (so draw_layer can't regenerate
+ * it).  Called right after the terrain pass — it overlays the cliff tiles —
+ * before the shadow pre-pass, mirroring its place in retail's terrain pass. */
+void worldsim_terrain_overlay_draw(int container)
+{
+    if (!sgl_SetRenderSource || !sgl_DrawBitmapRect || !sgl_LoadMemoryTexture)
+        return;
+    simobj_load_textures(container);
+    draw_raw_entries(SIMOBJ_TERRAIN_OVERLAY, SIMOBJ_TERRAIN_OVERLAY_COUNT);
+}
+
+/* Structure/veg shadow pre-pass (pm67): the 0x551ffb shadows retail draws as an
+ * early block BEFORE the trees/buildings.  Called between the terrain pass and
+ * draw_objects so the shadows land on the bare ground UNDER the vegetation +
+ * snapshot objects (not on top of them). */
+void worldsim_shadow_prepass_draw(int container)
+{
+    if (!sgl_SetRenderSource || !sgl_DrawBitmapRect || !sgl_LoadMemoryTexture)
+        return;
+    simobj_load_textures(container);
+    draw_raw_entries(SIMOBJ_SHADOW_PRE, SIMOBJ_SHADOW_PRE_COUNT);
 }
 
 void worldsim_snapshot_draw(int container)

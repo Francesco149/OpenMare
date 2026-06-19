@@ -23,6 +23,11 @@
 #ifndef OPENMARE_WORLDSIM_SNAPSHOT_H
 #define OPENMARE_WORLDSIM_SNAPSHOT_H
 
+/* Terrain-pass runtime overlays (klippen_flut cliff flood shimmer): call right
+ * AFTER the terrain pass (draw_layer) — it overlays the cliff tiles — and before
+ * the shadow pre-pass.  The one terrain drawcall not in the .town (pm68). */
+void worldsim_terrain_overlay_draw(int container);
+
 /* Structure/veg shadow pre-pass (0x551ffb): call AFTER the terrain pass and
  * BEFORE the .town vegetation (draw_objects), so the shadows land on the bare
  * ground under the trees/buildings — retail's early-block order (pm67). */

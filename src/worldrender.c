@@ -901,6 +901,12 @@ void worldrender_draw(const world_t *w, int screen_w, int screen_h)
      * (the M3 object pass, replayed from a snapshot just below). */
     draw_layer(w->town.layer[0], W, H, scol, srow, vis_cols, vis_rows, ox, oy);
 
+    /* Terrain runtime overlays (pm68): the coastal cliff flood/water shimmer
+     * (klippen_flut) the .town doesn't carry — replayed right after the terrain
+     * (it overlays the cliff tiles), the one terrain drawcall draw_layer can't
+     * regenerate. */
+    worldsim_terrain_overlay_draw(g_container);
+
     /* Structure/veg shadow pre-pass (pm67): retail draws these (0x551ffb) as an
      * early block on the bare ground, BEFORE the trees/buildings — so they must
      * paint here, between the terrain and the vegetation, or they land on top of

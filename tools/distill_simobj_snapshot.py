@@ -53,7 +53,18 @@ from distill_building_tiles import (SCROLL_ROW, SCROLL_COL, TILE_W, HALF_W,
 # are NOT the 32-bit-RGBA alpha wall (quirk #22, which only bites C2DAnimation
 # widgets), so they replay as ordinary raw blits and the SGL reproduces retail's
 # blend bit-for-bit (same DLL, same call).  See findings/ingame-sim-objects.md.
-SKIP_SITES = {"0x586693", "0x583215", "0x583198"}
+# The terrain pass 0x586693 is handled specially (see the loop): the port
+# regenerates it from the .town via draw_layer (proven drawcall-faithful, pm68 —
+# live c308 == .town, frames match), EXCEPT the runtime-generated overlays that
+# are NOT in the .town file, which must be baked + replayed.
+SKIP_SITES = {"0x583215", "0x583198"}
+
+# Terrain-pass (0x586693) textures the port does NOT regenerate because they are
+# runtime overlays absent from the .town file: klippen_flut = the coastal cliff
+# flood/water shimmer (~6 % alpha, 134 blits at INGAME@339), the only terrain
+# drawcall pm68's audit found missing.  Baked into SIMOBJ_TERRAIN_OVERLAY[] and
+# replayed right after draw_layer (it overlays the cliff tiles).
+TERRAIN_OVERLAY_SUBSTR = ("klippen_flut",)
 
 # The structure/veg shadows (0x551ffb) are drawn by retail as a contiguous EARLY
 # block (capture i=2703..3128) that precedes ALL the trees (i=3134+), buildings
@@ -107,15 +118,21 @@ def main() -> int:
     tex_index, tex_list = {}, []
     entries = []                                  # (kind, ...) main pass (capture order)
     pre_entries = []                              # 0x551ffb shadow pre-pass (capture order)
+    terr_overlay = []                             # 0x586693 runtime overlays (klippen_flut)
     checks = []                                   # building cells for the host test
     cre_checks = []                               # creature plc->dst anchor checks
-    n_cell = n_raw = n_pre = 0
+    n_cell = n_raw = n_pre = n_terr = 0
 
-    def raw_tuple(r, b):
+    def raw_tuple(r, b, key_override=None):
         """Bake one leaf blit as a WORLD-anchored raw entry (tex_idx, sx, sy,
-        wx, wy, w, h, color); registers the texture.  pm65 anchoring."""
+        wx, wy, w, h, color); registers the texture.  pm65 anchoring.
+        key_override forces the texture's color-key (the leaf trace records the
+        SGL's live SetColorKey register, which is 0 for klippen_flut even though
+        the .bmp is magenta-keyed — pm68b)."""
         nm = r.get("tex_name")
         key = int(r.get("key") or "0", 16) if isinstance(r.get("key"), str) else 0
+        if key_override is not None:
+            key = key_override
         color = int(r.get("color") or "0xffffffff", 16) \
             if isinstance(r.get("color"), str) else 0xffffffff
         if nm not in tex_index:
@@ -129,9 +146,20 @@ def main() -> int:
         if not name:
             continue
         ret = (r.get("ret") or "").lower()
-        if ret in SKIP_SITES:
-            continue
         b = r["blit"]
+        if ret == "0x586693":                     # terrain pass — port regenerates it
+            # ...except runtime overlays absent from the .town (the cliff flood
+            # shimmer): bake those, skip the rest (draw_layer draws them).
+            if (any(s in name.lower() for s in TERRAIN_OVERLAY_SUBSTR)
+                    and b["w"] > 0 and b["h"] > 0):
+                # Klippen_Flut.bmp is magenta-keyed (mean RGB ~magenta) but the
+                # leaf trace records key=0 — force the magenta key so the padding
+                # doesn't bleed (else a 6%-alpha magenta wash over the coast).
+                terr_overlay.append(raw_tuple(r, b, key_override=0xffff00ff))
+                n_terr += 1
+            continue
+        if ret in SKIP_SITES:                     # trees/bushes — port layer 1
+            continue
         if ret in SHADOW_PRE_SITES:               # structure/veg shadow → PRE-PASS
             if b["w"] <= 0 or b["h"] <= 0:
                 continue
@@ -230,6 +258,18 @@ def main() -> int:
     o.append("};")
     o.append(f"#define SIMOBJ_SHADOW_PRE_COUNT {len(pre_entries)}")
     o.append("")
+    o.append("/* Terrain-pass runtime OVERLAYS not in the .town (kind 0 layout): the")
+    o.append(" * coastal cliff flood/water shimmer (klippen_flut, ~6% alpha). Drawn right")
+    o.append(" * after the terrain (draw_layer) — it overlays the cliff tiles — and before")
+    o.append(" * the shadow pre-pass, mirroring its place in retail's terrain pass. The one")
+    o.append(" * terrain drawcall the port can't regenerate from the .town (pm68). */")
+    o.append(f"static const simobj_entry_t SIMOBJ_TERRAIN_OVERLAY[] = {{   /* {len(terr_overlay)} "
+             f"runtime terrain overlays */")
+    for ti, sx, sy, wx, wy, w, h, color in terr_overlay:
+        o.append(f"    {{ 0, {ti}, 0, 0u, {sx},{sy},{wx},{wy}, {w},{h}, 0x{color:08x}u }},")
+    o.append("};")
+    o.append(f"#define SIMOBJ_TERRAIN_OVERLAY_COUNT {len(terr_overlay)}")
+    o.append("")
     o.append("#endif /* OPENMARE_WORLDSIM_SNAPSHOT_DATA_H */")
     Path(args.out).write_text("\n".join(o) + "\n")
 
@@ -283,8 +323,8 @@ def main() -> int:
     Path(args.check_cre).write_text("\n".join(a) + "\n")
 
     print(f"baked {len(entries)} entries ({n_cell} building cells + {n_raw} raw) + "
-          f"{n_pre} shadow pre-pass / {len(tex_list)} textures → {args.out}",
-          file=sys.stderr)
+          f"{n_pre} shadow pre-pass + {n_terr} terrain overlay / {len(tex_list)} "
+          f"textures → {args.out}", file=sys.stderr)
     print(f"wrote {len(checks)} building-cell + {len(cre_checks)} creature-anchor "
           f"parity checks → {args.check}, {args.check_cre}", file=sys.stderr)
     print(f"object-layer scroll origin SCROLL_PX = ({SCROLL_PX_X},{SCROLL_PX_Y})",

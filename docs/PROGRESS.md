@@ -7,6 +7,44 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-19 (pm68b) — M3: klippen_flut overlay added + the coastal-WATER desaturation gap found (wasser_neu G/B ~−30, beyond 565)
+
+Acting on the user's "do klippen_flut next": added the one missing terrain
+drawcall (the coastal cliff flood overlay) AND, verifying it, found the real
+coastal-water gap is **not** klippen_flut.
+
+### klippen_flut added (the one terrain drawcall the port omitted, pm68)
+
+The distiller extracts the 134 `klippen_flut.bmp` blits from the terrain pass
+(`0x586693`) into `SIMOBJ_TERRAIN_OVERLAY[]`, drawn by `worldsim_terrain_overlay_draw`
+right after `draw_layer` (it overlays the cliff tiles), before the shadow pre-pass.
+**Gotcha:** the `.bmp` is magenta-keyed (mean RGB ≈ magenta) but the leaf trace
+records `key=0` (the SGL's live SetColorKey register), so the bake forces
+`key=0xffff00ff` or the padding washes the coast magenta. It's faint (~6 % alpha)
+— faithful but low visible weight.
+
+### The real coastal gap: wasser_neu renders DESATURATED (a pm68 correction)
+
+The visible coastal water is gray in the port, teal in retail. Ruled out:
+**not animation** (both static across all 24 labels), **not klippen_flut** (open
+water at (700,360) has only `wasser_neu`, no flut), **not plain 565**. At
+(700,360): retail `(86,121,126)`, port `(80,92,96)` — R matches the 565 of retail
+(80) but **G/B are ~30 BELOW even the 565 value** (565 of (86,121,126) = (80,120,120),
+not (80,92,96)). So the port's `wasser_neu` blit loses ~24 % of G/B beyond
+quantization. This **corrects pm68's blanket "terrain faithful"**: grass / dirt /
+flowers / variations are faithful (Δ within 565), but **water is the exception** —
+it renders desaturated. Likely the same blit/decode path as the dominant 565 gap
+(the per-frame blit-worker `FUN_05014740` selection), surfaced sharply by water's
+saturated teal. The next decisive 565 experiment (early-boot SGL blit-worker /
+init diff) now has a crisp, measurable target: make port `wasser_neu` == retail.
+
+### Tooling
+
+`tools/distill_simobj_snapshot.py` (`TERRAIN_OVERLAY_SUBSTR`, `raw_tuple`
+`key_override`); `src/worldsim_snapshot.c` `worldsim_terrain_overlay_draw` +
+`draw_raw_entries` (shared with the shadow pre-pass); render hook in
+`worldrender.c`. Studio `ingame-panel` recaptured (HEAD-current).
+
 ## 2026-06-19 (pm68) — M3: the terrain is PROVEN drawcall-faithful (live c308/c30c captured + diffed; frames verified) — the "darker gradient" is 565, not a missing layer
 
 Following the user's drawcall-by-drawcall scrutiny, captured the **live layer-0
