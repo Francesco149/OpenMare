@@ -14,12 +14,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **4164** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 5018
 - non-thunk engine functions total: 9182 (of 9217 incl. thunks)
-- touched: **86** (2.0% of engine-proper) — tested 36, ported 50
-- code bytes touched: **2.4%** (43,028 / 1,767,587 B of engine-proper)
-- unported: **9096**
-- orphan refs in src/ not in this table: 44 (32 are SGL-DLL `0x05*`, 12 other)
+- touched: **88** (2.0% of engine-proper) — tested 38, ported 50
+- code bytes touched: **2.5%** (44,617 / 1,767,587 B of engine-proper)
+- unported: **9094**
+- orphan refs in src/ not in this table: 46 (32 are SGL-DLL `0x05*`, 14 other)
 
-## tested (36) — ported + host unit suite
+## tested (38) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -47,6 +47,8 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4f9b40 | FUN_004f9b40 | 307 | tow.c, tow.h, worldload.h |
 | 0x515d20 | FUN_00515d20 | 14 | worldcam.c, worldcam.h |
 | 0x51e8d0 | FUN_0051e8d0 | 199 | tow.h |
+| 0x558770 | FUN_00558770 | 1415 | creature.c, creature.h |
+| 0x559470 | FUN_00559470 | 174 | creature.h |
 | 0x58a4f0 | FUN_0058a4f0 | 1071 | worldcam.h |
 | 0x58b490 | FUN_0058b490 | 338 | worldcam.h |
 | 0x58b680 | FUN_0058b680 | 182 | worldcam.h |

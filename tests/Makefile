@@ -71,13 +71,17 @@ OUT_WORLDCAM  := build/run_worldcam
 OBJS_SEGTRACE := build/input_segtrace.o build/test_input_segtrace.o
 OUT_SEGTRACE  := build/run_input_segtrace
 
+# --- test: creature (the FUN_00558770 .lcr sprite parser, pure C) ---
+OBJS_CREATURE := build/creature.o build/test_creature.o
+OUT_CREATURE  := build/run_creature
+
 TEST_BINS := $(OUT_GLCFG) $(OUT_ANCHOR) $(OUT_VIEW) $(OUT_MENUSCENE) \
              $(OUT_TOWN) $(OUT_TOWNREC) $(OUT_WORLD) $(OUT_NAVMAP) $(OUT_TOW) \
-             $(OUT_WORLDCAM) $(OUT_SEGTRACE)
+             $(OUT_WORLDCAM) $(OUT_SEGTRACE) $(OUT_CREATURE)
 DEPS := $(OBJS_GLCFG:.o=.d) $(OBJS_ANCHOR:.o=.d) $(OBJS_VIEW:.o=.d) \
         $(OBJS_MENUSCENE:.o=.d) $(OBJS_TOWN:.o=.d) $(OBJS_TOWNREC:.o=.d) \
         $(OBJS_WORLD:.o=.d) $(OBJS_NAVMAP:.o=.d) $(OBJS_TOW:.o=.d) \
-        $(OBJS_WORLDCAM:.o=.d) $(OBJS_SEGTRACE:.o=.d)
+        $(OBJS_WORLDCAM:.o=.d) $(OBJS_SEGTRACE:.o=.d) $(OBJS_CREATURE:.o=.d)
 
 .PHONY: all run clean fixtures
 all: $(TEST_BINS)
@@ -124,11 +128,23 @@ $(TOW_FIXTURES): fixtures/tow/%.tow:
 	@rm -rf build/_fixtmp
 	@echo "wrote $@"
 
+# The creature sprites (test_creature real-fixture block). markt = a market
+# building (type 5), armbrust = a crossbowman NPC (type 10); straight out of
+# p2arch0_eng.cpr's iso\lcr\ by name. Same opt-in / gitignored convention.
+LCR_FIXTURES := fixtures/lcr/markt.lcr fixtures/lcr/armbrust.lcr
+$(LCR_FIXTURES): fixtures/lcr/%.lcr:
+	@mkdir -p $(dir $@) build/_fixtmp
+	python3 ../tools/extract/cpr.py extract ../vendor/original/p2arch0_eng.cpr \
+		-o build/_fixtmp --pattern '*lcr/$*.lcr'
+	cp build/_fixtmp/iso/lcr/$*.lcr $@
+	@rm -rf build/_fixtmp
+	@echo "wrote $@"
+
 # Aggregate, defined after all *_FIXTURES vars so the prerequisite list is
 # fully expanded at parse time (GNU make expands rule prerequisites as it
 # reads each rule — listing the vars before they exist would silently drop
 # them, which is why this lives at the foot of the fixtures block).
-fixtures: $(TOWN_FIXTURES) $(NAVMAP_FIXTURES) $(TOW_FIXTURES)
+fixtures: $(TOWN_FIXTURES) $(NAVMAP_FIXTURES) $(TOW_FIXTURES) $(LCR_FIXTURES)
 
 # Force ASan to fail loudly on any leak (mirrors openrecet).  abort_on_error
 # turns leaks/UB into SIGABRT instead of "warning + exit 0" — CI-friendly.
@@ -175,6 +191,9 @@ $(OUT_WORLDCAM): $(OBJS_WORLDCAM)
 
 $(OUT_SEGTRACE): $(OBJS_SEGTRACE)
 	$(CC) $(LDFLAGS) -o $@ $(OBJS_SEGTRACE)
+
+$(OUT_CREATURE): $(OBJS_CREATURE)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_CREATURE)
 
 build:
 	@mkdir -p $@

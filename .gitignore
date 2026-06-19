@@ -23,6 +23,7 @@ tests/fixtures/**/*.spawn
 tests/fixtures/**/*.nodes
 tests/fixtures/**/*.dat
 tests/fixtures/**/*.tow
+tests/fixtures/**/*.lcr
 
 # ─── Ghidra projects (large, contain analysis state derived from original) ─
 ghidra/projects/

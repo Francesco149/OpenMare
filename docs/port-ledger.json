@@ -6,17 +6,17 @@
   "non_thunk_functions": 9182,
   "engine_proper_functions": 4164,
   "library_tail_functions": 5018,
-  "tested": 36,
+  "tested": 38,
   "ported": 50,
-  "unported": 9096,
-  "orphan_refs_not_in_function_table": 44,
-  "touched": 86,
+  "unported": 9094,
+  "orphan_refs_not_in_function_table": 46,
+  "touched": 88,
   "pct_touched": 2.0,
   "pct_tested": 0.8,
-  "engine_proper_touched": 82,
+  "engine_proper_touched": 84,
   "bytes_total": 1767587,
-  "bytes_touched": 43028,
-  "pct_bytes_touched": 2.4
+  "bytes_touched": 44617,
+  "pct_bytes_touched": 2.5
  },
  "orphan_refs": [
   "0x004027",
@@ -31,6 +31,8 @@
   "0x4c0d30",
   "0x5512a0",
   "0x552ad0",
+  "0x558e90",
+  "0x567c20",
   "0x5001060",
   "0x5001a90",
   "0x500e7e0",
@@ -111,7 +113,9 @@
    "0x4bdac0",
    "0x4c0d30",
    "0x5512a0",
-   "0x552ad0"
+   "0x552ad0",
+   "0x558e90",
+   "0x567c20"
   ]
  },
  "functions": [
@@ -23200,8 +23204,11 @@
    "name": "FUN_00558770",
    "size": 1415,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/creature.c",
+    "src/creature.h"
+   ]
   },
   {
    "va": "0x558d00",
@@ -23320,8 +23327,10 @@
    "name": "FUN_00559470",
    "size": 174,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/creature.h"
+   ]
   },
   {
    "va": "0x559520",
