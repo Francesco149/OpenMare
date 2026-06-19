@@ -797,6 +797,19 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             # snapshot for the port's building render.
             f_simleaf.write(json.dumps(p) + "\n")
             return
+        if kind == "c30c_grid":
+            # M3 faithful building overlay (pm63): the full live c30c (layer-1)
+            # grid as raw bytes. The runtime world-build ADDS the building/dock/
+            # structure tiles to this grid; the diff vs the .town file's layer-1
+            # is the building set, which renders through the SAME object pass the
+            # port's draw_objects mirrors. Distilled by distill_c30c_overlay.py.
+            if data:
+                (run_dir / "c30c_grid.bin").write_bytes(data)
+                f_log.write(f"[c30c] live grid {p.get('grid_w')}x"
+                            f"{p.get('grid_h')} -> c30c_grid.bin "
+                            f"({len(data)} bytes)\n")
+                f_log.flush()
+            return
         if kind == "sgl_trace_ready":
             # EXE-thunk-side install: `installed` is the number of
             # Interceptor.attach calls landed on `jmp [slot]` thunks in

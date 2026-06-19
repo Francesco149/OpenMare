@@ -7,6 +7,71 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-19 (pm63) — M3 REDIRECT: buildings are `c30c` TILES via the object pass (NOT a `+0xc634` walker); source = `stadtplatz00.tow`
+
+Picked up pm62's "Next session #1" (port the `+0xc634` object-walker `FUN_0059a320`)
+and **overturned it**. The walker is real, but its premise is wrong: tracing the
+building render bottom-up + a live grid capture shows the buildings are **`c30c`
+(layer-1) TILES drawn by the *existing* object pass `FUN_00591440`** — the same
+pass the port's `draw_objects` already runs for trees/bushes — **not** a separate
+`+0xc634` list. This is a far simpler, cleaner path than pm62 envisioned. Full
+writeup: `findings/ingame-sim-objects.md` §"⚠⚠ CORRECTION (pm63)".
+
+### The three findings that redirect M3
+
+1. **`+0xc634` holds only 2 objects, not the buildings.** `+0xc638` is a **u16
+   count** (the walker reads `cmp word [esi+0xc638], bx`); the dword reads
+   `0x00400002` = `{count 2, cap 64}`. pm62 read it as i32 (`4194306`) and assumed
+   a big building array. RE'd the full container: `CArray<obj*>` @ `+0xc634`
+   (append `FUN_0059a260` / remove `FUN_0059a2c0` / draw-walker `FUN_0059a320`,
+   called from one site `0x588a36`; per-frame order = walker → `[0x6e2d50]` →
+   object pass `FUN_00591440`).
+2. **Buildings/docks/structures are `c30c` tiles.** Every building blit's
+   backtrace bottoms out at **`FUN_00591440 @ 0x591596`** (the object pass's
+   section-1 `c30c → +0x98[id] → vtable[0xc]` tile draw) — the *same* call-site as
+   the trees/bushes the port renders. The `0x558645 ← 0x59a3e7` frames pm62 read
+   as "the walker" are **identical FUZZY-backtrace noise across every leaf
+   category** (terrain, veg, building, dock), i.e. stale-stack artifacts. Per-cell
+   tile blits: `FUN_00552c90` (building, ret `0x552d54`) / `FUN_00551c80` (dock,
+   ret `0x551ce2`) — both read an **8-byte** `{src_x,src_y,w,h}` frame record (the
+   `.let` format the port's `blit_cell` already mirrors).
+3. **The buildings are file-driven, from `stadtplatz00.tow`.** The `.town` file's
+   layer-1 has 2242 veg tiles; the live `c30c` has 2815 (+573 building tiles the
+   world-build adds). The **717 overlay cells coincide 1:1 with the non-zero cells
+   of `iso/towns/stadtplatz00.tow`** (the town-square TYPE grid the port already
+   parses, `src/tow.c`). So placement is deterministic file data — *but* the
+   `.tow`-type → `c30c`-tile mapping is context-dependent (type 32 → 85 distinct
+   tiles), i.e. the world-build producer is complex (the deferred pm60 piece).
+
+### The revised port path + this session's tooling
+
+The port already has `draw_objects` + `blit_cell` + the iso transform + **all 934
+`iso/let/*.let` tiles (ids 1..923), including buildings** (`mauer1`=20/`mauer2`=192/
+`kaimauer`=233/`kranlinks`=270/`arsenal`=865). The only gaps: the **717 building
+`c30c` cells** (captured) and the **high-id tiles 924..1018** (95 of the 143
+overlay tile ids — the walls/big buildings, loaded outside `iso/let/`, need a
+`+0x98`-table capture). Built this session:
+- **`--`-less live `c30c` dump** — extended the agent's `dumpScrollmapObjects` to
+  emit the full `c30c` grid as a binary `c30c_grid` payload (+ fixed the `+0xc634`
+  count to the true u16); `frida_capture.py` writes `c30c_grid.bin`. Captured
+  town-0 at INGAME (`runs/m3-c30c/`, rng `0xC0FFEE`, matches the snapshot framing).
+- **`tools/distill_c30c_overlay.py`** — diffs live `c30c` vs the `.town` file →
+  the 717 building-overlay cells; reports which tile ids the port lacks; bakes
+  `worldsim_overlay_data.h` (cells) when `--out` is given.
+
+### Next session
+
+1. **`+0x98` tile-table capture** — extend the agent to dump `+0x98[id]` →
+   `{tex handle, count, 8-byte frame recs}` for the live `c30c` tile ids; resolve
+   handle→`.aim` name + colorkey via the leaf trace (same run, `--sim-obj-trace`).
+2. **Distill + port** — bake `worldsim_overlay_data.h` (the 717 cells) + the
+   high-id tile descriptors; load the captured tiles into `g_tiles[id]`, merge the
+   overlay into `world.layer[1]`, and let the existing `draw_objects` render the
+   buildings — **real grid + real tile resolution + real transform**, replacing
+   the baked-blit building snapshot.
+3. **Re-distill the leaf snapshot to creatures only** (`c310` leaves) to avoid
+   double-draw; validate vs retail in the studio (`newgame-ingame`).
+
 ## 2026-06-19 (pm62) — M3 FIRST PIXELS: the in-game city renders + a major RE correction (`c310` is the CREATURES, not the buildings)
 
 Followed pm61 straight into "first buildings on screen", and the very first live

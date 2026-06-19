@@ -641,13 +641,15 @@ function dumpScrollmapObjects(frame) {
             }
         }
 
-        // +0xc634 building/structure object array (count +0xc638) — the SECOND
-        // object system, distinct from c310/+0x3fc (which is the moving
-        // creatures). The render walker FUN_0059a3xx iterates this and draws
-        // each via vtable[8] → the module_stadtkarte tile blits (houses, wall,
-        // warehouses). Sample the first entries: ptr + vtable + type byte
-        // (+0x2c, the [0x6e2e74] category index). Stride probe: try 4-byte ptrs.
-        const c634 = u32(0xc634), c638 = i32(0xc638);
+        // +0xc634 object array.  pm63 CORRECTION: this is NOT the buildings.
+        // +0xc638 is a u16 COUNT (the walker FUN_0059a320 reads `word
+        // [esi+0xc638]`); the dword reads 0x00400002 = {count 2, capacity 0x40}.
+        // So +0xc634 holds only 2 objects — the buildings render through the
+        // OBJECT PASS (FUN_00591440 @ 0x591596) over the c30c (layer-1) tile
+        // grid, NOT this list (see the c30c_grid dump below).  Read the true
+        // u16 count; sample ptr + vtable + type byte (+0x2c).
+        const c634 = u32(0xc634), c638 = base.add(0xc638).readU16();
+        const c634_cap = base.add(0xc63a).readU16();
         const c634_sample = [];
         if (c634 && c638 > 0 && c638 < 100000) {
             const arr = ptr(c634);
@@ -665,6 +667,17 @@ function dumpScrollmapObjects(frame) {
             }
         }
 
+        // Full live c30c (layer-1) grid → c30c_grid.bin (binary payload). The
+        // faithful building overlay (pm63): the runtime world-build adds the
+        // building/dock/structure tiles to this grid (live ~2815 tile!=0 cells
+        // vs the .town file's 2242); the diff vs the file IS the building set,
+        // drawn through FUN_00591440's object pass (the port's draw_objects).
+        if (c30c && grid_w > 0 && grid_h > 0 && grid_w * grid_h < 4000000) {
+            const gb = ptr(c30c).readByteArray(grid_w * grid_h * 4);
+            send({kind: 'c30c_grid', frame: frame, grid_w: grid_w,
+                  grid_h: grid_h, c30c: '0x' + c30c.toString(16)}, gb);
+        }
+
         send({kind: 'scrollmap_objects', frame: frame, t_ms: nowMs(),
               grid_w: grid_w, grid_h: grid_h,
               c308: '0x' + c308.toString(16), l0_nonzero: l0.nz,
@@ -672,7 +685,7 @@ function dumpScrollmapObjects(frame) {
               c310: '0x' + c310.toString(16), c310_nonzero: ov.nz,
               tbl_3fc: '0x' + tbl_3fc.toString(16),
               c634: '0x' + c634.toString(16), c634_count: c638,
-              c634_sample: c634_sample,
+              c634_cap: c634_cap, c634_sample: c634_sample,
               marker_count: i32(0xc6d0), overlay_count: i32(0x520),
               c310_distinct_ids: ids.length, c310_id_hist: ov.hist,
               c310_sample: ov.sample, objs: objs});
