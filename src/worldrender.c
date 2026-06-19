@@ -900,6 +900,13 @@ void worldrender_draw(const world_t *w, int screen_w, int screen_h)
      * Buildings/ships/NPCs are NOT in the .town — they are simulation objects
      * (the M3 object pass, replayed from a snapshot just below). */
     draw_layer(w->town.layer[0], W, H, scol, srow, vis_cols, vis_rows, ox, oy);
+
+    /* Structure/veg shadow pre-pass (pm67): retail draws these (0x551ffb) as an
+     * early block on the bare ground, BEFORE the trees/buildings — so they must
+     * paint here, between the terrain and the vegetation, or they land on top of
+     * the trees (the "shadow over the tree" bug). */
+    worldsim_shadow_prepass_draw(g_container);
+
     if (w->town.layer[1])
         draw_objects(w->town.layer[1], W, H, scol, srow, vis_cols, vis_rows, ox, oy);
 

@@ -75,6 +75,36 @@ static void *objtile_tex(int container, unsigned tile)
     return g_objtile_handles[tile];
 }
 
+/* Structure/veg shadow pre-pass (pm67): the 0x551ffb shadows retail draws as an
+ * early block BEFORE the trees/buildings.  Called between the terrain pass and
+ * draw_objects so the shadows land on the bare ground UNDER the vegetation +
+ * snapshot objects (not on top of them).  Plain GPU raw blits, same as the
+ * snapshot's creatures — the captured 0x64ffffff constant color carries the
+ * ~39 % alpha through the SGL's palettized blit. */
+void worldsim_shadow_prepass_draw(int container)
+{
+    if (!sgl_SetRenderSource || !sgl_DrawBitmapRect || !sgl_LoadMemoryTexture)
+        return;
+
+    simobj_load_textures(container);
+
+    uint32_t cur_color = 0xffffffffu;
+    for (int i = 0; i < SIMOBJ_SHADOW_PRE_COUNT; i++) {
+        const simobj_entry_t *e = &SIMOBJ_SHADOW_PRE[i];
+        void *tex = g_simobj_handles[e->tile];
+        if (!tex) continue;
+        int dx = e->wx - SNAP_SCROLL_PX_X, dy = e->wy - SNAP_SCROLL_PX_Y;
+        if (e->color != cur_color && sgl_SetConstantColor) {
+            ((sgl_SetConstantColor_fn)sgl_SetConstantColor)(e->color);
+            cur_color = e->color;
+        }
+        ((sgl_SetRenderSource_fn)sgl_SetRenderSource)((int)(intptr_t)tex);
+        ((sgl_DrawBitmapRect_fn)sgl_DrawBitmapRect)(e->sx, e->sy, dx, dy, e->w, e->h);
+    }
+    if (cur_color != 0xffffffffu && sgl_SetConstantColor)
+        ((sgl_SetConstantColor_fn)sgl_SetConstantColor)(0xffffffffu);
+}
+
 void worldsim_snapshot_draw(int container)
 {
     if (!sgl_SetRenderSource || !sgl_DrawBitmapRect || !sgl_LoadMemoryTexture)

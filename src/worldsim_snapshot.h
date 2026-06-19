@@ -14,18 +14,25 @@
  * the follow-up; this snapshot is its visual target.
  *
  * Only the categories the port does NOT already draw are baked (buildings /
- * docks / structures / NPCs / animals / ships); the terrain (port layer 0),
- * trees/bushes (port layer 1) and soft-alpha shadows are excluded by the
- * distiller (tools/distill_simobj_snapshot.py).
+ * docks / structures / NPCs / animals / ships + their shadows); the terrain
+ * (port layer 0) and trees/bushes (port layer 1) are excluded by the distiller
+ * (tools/distill_simobj_snapshot.py). Shadows ARE included (pm66): the
+ * structure/veg shadows render in a pre-pass before the vegetation (pm67), the
+ * creature shadows interleave with their creatures in the main pass.
  */
 #ifndef OPENMARE_WORLDSIM_SNAPSHOT_H
 #define OPENMARE_WORLDSIM_SNAPSHOT_H
 
-/* Replay the baked object-pass blits into the active SGL render target.
- * `container` is the archiver.dll handle the textures load from (the same one
- * worldrender uses). Textures are loaded lazily on the first call and cached.
- * No-op if the SGL exports aren't bound. Call after the terrain + before the
- * chrome (so the opaque chrome overpaints any panel bleed). */
+/* Structure/veg shadow pre-pass (0x551ffb): call AFTER the terrain pass and
+ * BEFORE the .town vegetation (draw_objects), so the shadows land on the bare
+ * ground under the trees/buildings — retail's early-block order (pm67). */
+void worldsim_shadow_prepass_draw(int container);
+
+/* Replay the baked object-pass blits (buildings + creatures + creature shadows)
+ * into the active SGL render target. `container` is the archiver.dll handle the
+ * textures load from (the same one worldrender uses). Textures are loaded lazily
+ * on the first call and cached. No-op if the SGL exports aren't bound. Call after
+ * the vegetation + before the chrome (so the opaque chrome overpaints any bleed). */
 void worldsim_snapshot_draw(int container);
 
 #endif /* OPENMARE_WORLDSIM_SNAPSHOT_H */

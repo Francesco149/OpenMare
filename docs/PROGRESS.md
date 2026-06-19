@@ -7,6 +7,52 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-19 (pm67) — M3: shadow paint-ORDER fixed (structure/veg shadows pre-pass, no longer on top of the trees) + terrain confirmed drawcall-faithful
+
+User review of the pm66 shadows flagged real gaps (drawcall-by-drawcall scrutiny):
+the tree shadow painted **on top of** the tree, the ground looked flat vs retail's
+darker gradient, and "darker patches / a noise layer" were missing. Investigated
+each; one clean fix landed, the rest precisely characterized.
+
+### Terrain is drawcall-faithful (the "flat ground" was NOT a terrain gap)
+
+Per-tile-type pixel sampling (pure single-blit cells, port vs retail, studio
+`ingame-panel` label 5): **base grass Δ(+2,+0,−1), trampelpfad Δ(0,0,−1), blumen
+Δ(+0,−0,−5), variations Δ within ~−11** — i.e. the base terrain + flowers + dirt +
+grass-variations all reproduce retail within the 565 floor. The `.town` layer-0
+**does** carry the detail (blumen 1629 cells, variations 462, dirt 279, cliffs
+2014) and the port loads all 923 `.let` descriptors and draws them. So `draw_layer`
+is fundamentally correct — the "flat ground" perception was the shadow mis-ordering
+below, not missing terrain.
+
+### Fix: structure/veg shadows now render in a PRE-PASS (before the vegetation)
+
+Retail draws the `0x551ffb` veg/structure shadows as a contiguous **early block**
+(capture i=2703..3128) that precedes ALL trees (i=3134+) / buildings (i=3156+) —
+they paint on the bare ground, then the trees/buildings cover them. The port drew
+its `.town` trees (`draw_objects`) and the snapshot buildings AFTER the terrain,
+so the snapshot's shadows landed **on top of** them (the "shadow over the tree"
+bug). Fix: split `0x551ffb` into `SIMOBJ_SHADOW_PRE[]` and draw it between the
+terrain pass and `draw_objects` (`worldsim_shadow_prepass_draw`, called from
+`worldrender.c`); the creature shadows `0x5595d7` stay interleaved with their
+creatures. Distiller-only + the new pre-pass fn — host suite 154/154, clean build.
+Verified: the misplaced grass shadow-blob is gone; **frame floor gt8 565k→551k,
+steady meanabs ~11.0→10.19**.
+
+### Residual (characterized, needs a direction call) — the regenerate-vs-replay seam
+
+A real gap remains: grass near walls is ~15-20 lum **brighter** in the port (retail
+has a darker gradient), and some captured tree shadows (e.g. `Laubbaum02_Schatten`
+@ dst 428,761: port lum 50 vs retail 31) don't appear — because the port
+**regenerates** trees/terrain from the `.town` while the captured shadows align
+with retail's **live** layout (runtime/RNG scatter + per-tile frame selection
+diverge from the `.town`). The snapshot objects/shadows are captured; the
+terrain/veg are regenerated; the two don't perfectly co-register. Closing this to
+true drawcall-by-drawcall parity is a fork: **(A)** replay the whole terrain+veg+
+object pass from the leaf trace (exact, but frozen town-0 INGAME@339), or **(B)**
+capture the live layer-0/-1 grids (à la pm63's c30c) + fix frame selection so the
+faithful `draw_layer` co-registers (general, more RE). Deferred to the user's call.
+
 ## 2026-06-19 (pm66) — M3: the in-game SHADOWS now render (tree / building / creature ground shadows) — a one-line distiller fix, the "soft-alpha defer" was a misdiagnosis
 
 The object pass's **446 shadow blits** (tree-cast ground shadows, building/wall/

@@ -55,6 +55,17 @@ from distill_building_tiles import (SCROLL_ROW, SCROLL_COL, TILE_W, HALF_W,
 # blend bit-for-bit (same DLL, same call).  See findings/ingame-sim-objects.md.
 SKIP_SITES = {"0x586693", "0x583215", "0x583198"}
 
+# The structure/veg shadows (0x551ffb) are drawn by retail as a contiguous EARLY
+# block (capture i=2703..3128) that precedes ALL the trees (i=3134+), buildings
+# (i=3156+) and creatures (i=3200+) — i.e. they paint on the bare ground first,
+# then the trees/buildings cover them.  The port draws its .town trees (layer 1,
+# draw_objects) and the snapshot buildings AFTER the terrain, so these shadows
+# must run in their own PRE-PASS (after the terrain, before draw_objects) or they
+# land on TOP of the trees/buildings (the "shadow drawn over the tree" bug).  So
+# 0x551ffb → SIMOBJ_SHADOW_PRE[] (a separate pre-pass list); the creature shadows
+# 0x5595d7 stay interleaved in SIMOBJ_ENTRY (they sort with their creatures).
+SHADOW_PRE_SITES = {"0x551ffb"}
+
 # Object-layer scroll origin (pm65) — the screen offset the engine subtracts from
 # every object-pass blit (scrollmap+0xc650/+0xc654; live dumpScrollmapGeom gives
 # origin_x=2023, origin_y=538 at the town-0 framing).  Expressing every raw
@@ -94,10 +105,25 @@ def main() -> int:
 
     # Build the ordered entry list + the raw-blit texture table.
     tex_index, tex_list = {}, []
-    entries = []                                  # (kind, ...)
+    entries = []                                  # (kind, ...) main pass (capture order)
+    pre_entries = []                              # 0x551ffb shadow pre-pass (capture order)
     checks = []                                   # building cells for the host test
     cre_checks = []                               # creature plc->dst anchor checks
-    n_cell = n_raw = 0
+    n_cell = n_raw = n_pre = 0
+
+    def raw_tuple(r, b):
+        """Bake one leaf blit as a WORLD-anchored raw entry (tex_idx, sx, sy,
+        wx, wy, w, h, color); registers the texture.  pm65 anchoring."""
+        nm = r.get("tex_name")
+        key = int(r.get("key") or "0", 16) if isinstance(r.get("key"), str) else 0
+        color = int(r.get("color") or "0xffffffff", 16) \
+            if isinstance(r.get("color"), str) else 0xffffffff
+        if nm not in tex_index:
+            tex_index[nm] = len(tex_list)
+            tex_list.append((nm, key))
+        return (tex_index[nm], b["sx"], b["sy"],
+                b["dx"] + SCROLL_PX_X, b["dy"] + SCROLL_PX_Y, b["w"], b["h"], color)
+
     for r in rows:
         name = r.get("tex_name")
         if not name:
@@ -106,6 +132,12 @@ def main() -> int:
         if ret in SKIP_SITES:
             continue
         b = r["blit"]
+        if ret in SHADOW_PRE_SITES:               # structure/veg shadow → PRE-PASS
+            if b["w"] <= 0 or b["h"] <= 0:
+                continue
+            pre_entries.append(raw_tuple(r, b))
+            n_pre += 1
+            continue
         if r["i"] in matched_by_i:                # on-grid building → CELL ref
             t, s, idx = matched_by_i[r["i"]]
             entries.append(("cell", t, s, idx))
@@ -114,19 +146,9 @@ def main() -> int:
         else:                                     # creature / decoration → RAW blit
             if b["w"] <= 0 or b["h"] <= 0:
                 continue
-            key = int(r.get("key") or "0", 16) if isinstance(r.get("key"), str) else 0
-            color = int(r.get("color") or "0xffffffff", 16) \
-                if isinstance(r.get("color"), str) else 0xffffffff
-            if name not in tex_index:
-                tex_index[name] = len(tex_list)
-                tex_list.append((name, key))
-            # WORLD anchor = captured dst + the object-layer scroll origin (pm65);
-            # the render subtracts the origin back, so it is pixel-neutral at the
-            # captured framing but now scrolls with the building cells.
-            wx = b["dx"] + SCROLL_PX_X
-            wy = b["dy"] + SCROLL_PX_Y
-            entries.append(("raw", tex_index[name], b["sx"], b["sy"],
-                            wx, wy, b["w"], b["h"], color))
+            # WORLD-anchored (pm65): captured dst + the object-layer scroll origin;
+            # the render subtracts it back (pixel-neutral) but scrolls with the cells.
+            entries.append(("raw", *raw_tuple(r, b)))
             n_raw += 1
             # The creature class leaf (FUN_00559470, ret 0x559516) carries the
             # object's own fine origin plc_x/plc_y + frame offset fr.ox/oy — an
@@ -196,6 +218,18 @@ def main() -> int:
     o.append("};")
     o.append(f"#define SIMOBJ_ENTRY_COUNT {len(entries)}")
     o.append("")
+    o.append("/* Structure/veg shadow PRE-PASS (kind 0 layout): drawn after the terrain")
+    o.append(" * and BEFORE the .town vegetation (draw_objects) + the snapshot, mirroring")
+    o.append(" * retail's early shadow block (capture i=2703..3128 precede all trees/")
+    o.append(" * buildings) — so the shadows land on the bare ground UNDER the trees, not")
+    o.append(" * on top of them. Same SIMOBJ_TEX indices. See findings §pm67. */")
+    o.append(f"static const simobj_entry_t SIMOBJ_SHADOW_PRE[] = {{   /* {len(pre_entries)} "
+             f"structure/veg shadows */")
+    for ti, sx, sy, wx, wy, w, h, color in pre_entries:
+        o.append(f"    {{ 0, {ti}, 0, 0u, {sx},{sy},{wx},{wy}, {w},{h}, 0x{color:08x}u }},")
+    o.append("};")
+    o.append(f"#define SIMOBJ_SHADOW_PRE_COUNT {len(pre_entries)}")
+    o.append("")
     o.append("#endif /* OPENMARE_WORLDSIM_SNAPSHOT_DATA_H */")
     Path(args.out).write_text("\n".join(o) + "\n")
 
@@ -248,8 +282,9 @@ def main() -> int:
     a.append("#endif")
     Path(args.check_cre).write_text("\n".join(a) + "\n")
 
-    print(f"baked {len(entries)} entries ({n_cell} building cells + {n_raw} raw) / "
-          f"{len(tex_list)} textures → {args.out}", file=sys.stderr)
+    print(f"baked {len(entries)} entries ({n_cell} building cells + {n_raw} raw) + "
+          f"{n_pre} shadow pre-pass / {len(tex_list)} textures → {args.out}",
+          file=sys.stderr)
     print(f"wrote {len(checks)} building-cell + {len(cre_checks)} creature-anchor "
           f"parity checks → {args.check}, {args.check_cre}", file=sys.stderr)
     print(f"object-layer scroll origin SCROLL_PX = ({SCROLL_PX_X},{SCROLL_PX_Y})",
