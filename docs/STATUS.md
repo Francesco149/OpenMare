@@ -40,7 +40,7 @@ decompile is exported (see harness-roadmap.md).
 ## Current front
 
 - **Phase:** M2 in-game render — live 0.town terrain+vegetation renders in the drop-in (--render-town) at 1280x1024, now with the static in-game UI frame chrome (42px top bar + right 284px panel, terrain clipped to the map viewport); user-confirmed terrain layout AND chrome placement 1:1 (pm28). Next front: the dynamic panel widgets (minimap, tool buttons, detail square, top-bar text) — see ROADMAP.md M2.
-- **Top blocker:** None hard-blocking. Open items: the dynamic in-game panel widgets are unported (minimap/buttons/detail/text are sub-views, not GAMESCREEN0 chrome); the whole port render is 16-bit 565 vs retail 32-bit (global, hits the verified terrain identically — see findings/ingame-ui-frame.md §565); the worldcam centre→scroll derivation lands row 44 vs live 48 (col matches), so framing is hardcoded to the live town-0 scroll for now.
+- **Top blocker:** None hard-blocking. Open items: the dynamic in-game panel widgets are unported (minimap/buttons/detail/text are sub-views, not GAMESCREEN0 chrome); the grab/present shows 565 because the SGL back_buffer is 16-bit — the 2D render itself is 888-faithful (pm69, RESOLVED — the fix is the back_buffer depth, not the render; see findings/render-565-quantization.md headline box); the water palette loads desaturated gray vs retail teal (pm68b, separate real gap); the worldcam centre→scroll derivation lands row 44 vs live 48 (col matches), so framing is hardcoded to live town-0 for now.
 
 ## Where to read next
 

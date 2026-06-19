@@ -86,10 +86,12 @@ CURRENT_PHASE = (
 CURRENT_BLOCKER = (
     "None hard-blocking. Open items: the dynamic in-game panel widgets are "
     "unported (minimap/buttons/detail/text are sub-views, not GAMESCREEN0 "
-    "chrome); the whole port render is 16-bit 565 vs retail 32-bit (global, "
-    "hits the verified terrain identically — see findings/ingame-ui-frame.md "
-    "§565); the worldcam centre→scroll derivation lands row 44 vs live 48 (col "
-    "matches), so framing is hardcoded to the live town-0 scroll for now."
+    "chrome); the grab/present shows 565 because the SGL back_buffer is 16-bit "
+    "— the 2D render itself is 888-faithful (pm69, RESOLVED — the fix is the "
+    "back_buffer depth, not the render; see findings/render-565-quantization.md "
+    "headline box); the water palette loads desaturated gray vs retail teal "
+    "(pm68b, separate real gap); the worldcam centre→scroll derivation lands row "
+    "44 vs live 48 (col matches), so framing is hardcoded to live town-0 for now."
 )
 
 FUN_RE = re.compile(r"FUN_([0-9a-fA-F]{6,8})")
