@@ -86,8 +86,9 @@ void worldsim_snapshot_draw(int container)
         uint32_t color;
 
         if (e->kind == 1) {                 /* building cell — grid-driven */
+            if (e->tile >= OBJTILE_MAX) continue;
             const objtile_t *ot = &OBJTILE[e->tile];
-            if (e->tile >= OBJTILE_MAX || e->sub >= ot->nframe) continue;
+            if (e->sub >= ot->nframe) continue;
             const objframe_t *f = &OBJFRAME[ot->frame0 + e->sub];
             if (f->w == 0) continue;        /* gap (sub not captured) */
             tex = objtile_tex(container, e->tile);
