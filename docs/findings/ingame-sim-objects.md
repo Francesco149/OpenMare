@@ -118,11 +118,20 @@ reproducible by a clean split:
 - A uniform **ground-contact (`dy+h`) y-sort** is worse (40 overlapping pairs
   flip): retail's order is the grid-walk+flush, not a global y-sort.
 
-So a faithful snapshot **replacement** needs buildings + creatures gridded and
-**depth-sorted together** (the c310 creature grid must land too — pm62). Until
-then, the durable artifact is **the descriptor map**; a grid-driven building blit
-can be wired *preserving capture order* (heterogeneous ordered list: building =
-cell-ref, creature = raw blit) for a pixel-neutral, scroll-ready foundation.
+So a faithful snapshot **replacement** (dropping the creature raw-blits) needs
+buildings + creatures gridded and **depth-sorted together** (the c310 creature
+grid must land too — pm62). Until then, the buildings are wired grid-driven
+*preserving capture order* (a heterogeneous ordered list: building = cell-ref,
+creature = raw blit — `src/worldsim_snapshot.c`, the pure transform in
+`src/worldsim_obj.h`), the pixel-neutral, scroll-ready foundation.
+
+**Landed + verified (pm64).** The grid-driven render replaced the baked building
+blits. Confirmed bit-identical: host test `tests/test_worldsim_obj.c` (153/153)
+pins the transform reproducing all 280 retail dst, and a studio A/B (rebuilt the
+old render code, captured, diffed) shows **0 px differ across all 24 frames** —
+the port is deterministic, so the grid-driven buildings are exactly the verified
+pm62 pixels, now from the real grid. The descriptor map is the durable artifact;
+the c310 creature grid (→ the combined depth-sort) is the next piece.
 
 > 📍 **pm64 tooling:** `tools/distill_building_tiles.py` (`correlate()` reusable;
 > building anchor `dst_y = sy − h + 11`, `dst_x = sx [+w if flip]`; transform

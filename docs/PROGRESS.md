@@ -7,6 +7,62 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-19 (pm64) — M3: building TILE-DESCRIPTOR MAP resolved (leaf↔cell, 280/280) + buildings now grid-driven (pixel-neutral, 0-diff confirmed)
+
+Executed pm63's "Next session" plan and landed both halves: the **building
+tile-descriptor map** (the durable RE) and a **grid-driven building render**
+(faithful path), validated to the pixel. Two commits.
+
+### 1 — the descriptor map (leaf↔cell correlation, no `+0x98` capture)
+
+`tools/distill_building_tiles.py` recovers `tile_id → {aim, key, frames[sub]=
+{src_x,src_y,w,h,flip}}` for the in-game C30C building tiles by inverse-
+transforming each captured object-pass leaf blit's dst → its `c30c` cell (the
+same iso transform `draw_objects` uses, scroll 48/59) and reading off the src
+rect = the frame. **73 tiles / 207 frames, including the 40 captured high-id
+walls/landmarks (924..1018) that aren't in `iso/let/`** (`8bit_rathaus`/`mauer2`/
+`stadttor`/`werft`/`arsenal`/`gilde`/house classes/…). Baked →
+`src/worldsim_objtiles_data.h`. The render transform is **pinned**: a building
+cell blits at `dst = (sx [+w if flip], sy − h + 11)` — the **`+11` (HALF_H)
+building anchor** vs the veg tiles (engine quirk #54). Self-validating: the
+forward direction reproduces **every** captured blit's dst — **280/280, 0
+mismatch**, **0 inconsistent (tile,sub) pairs**.
+
+### 2 — buildings grid-driven (replacing the baked building blits)
+
+`src/worldsim_snapshot.c` now replays an **ordered heterogeneous entry list**
+(`tools/distill_simobj_snapshot.py`): building cells as grid refs `{tile,sub,idx}`
+resolved through the descriptors + `src/worldsim_obj.h` (the pure, host-tested
+transform), creatures/decorations as raw blits — in retail's exact painter order.
+**Why ordered-not-split:** retail depth-interleaves buildings + creatures (34/97
+creatures occluded by a later building; a y-sort flips 40 pairs), so a clean
+split would float NPCs in front of walls — capture order is kept verbatim.
+
+**Validation (objective, no eyes needed):** host test `test_worldsim_obj`
+(153/153) pins `worldsim_obj_cell_dst` reproducing all 280 retail dst exactly;
+and a studio A/B — rebuilt the OLD render code, captured, diffed vs the new
+render: **0 px differ across all 24 frames** (the port is deterministic,
+new1==new2==0). So the grid-driven render is **bit-identical** to the verified
+pm62 snapshot — human-verified parity preserved — but now driven by the real
+grid + real tile resolution + real transform. *(A scare during validation was a
+stale session backup; the clean old-vs-new A/B settled it at 0.)*
+
+### What's still gated / next session
+
+- **A faithful snapshot *replacement* (drop the creature raw-blits) needs the
+  COMBINED buildings+creatures depth-sort** — i.e. the **c310 creature grid**
+  must be captured + ported (pm62 RE'd the creature system; the grid dump +
+  descriptors are the remaining piece), so both classes depth-sort together the
+  way the object pass does. That retires the last baked-absolute data and makes
+  the whole object layer scroll-robust. **This is the top next pick.**
+- **Off-screen building tiles** — only 40/95 high-id overlay tiles were captured
+  (one INGAME frame sees only the viewport); the other 55 belong to off-screen
+  cells (clipped anyway now). A multi-scroll capture (or the `+0x98` per-class
+  sprite walk) completes the map for when the port scrolls.
+- Studio `ingame-panel` is current (HEAD render); nothing visually changed (0-diff),
+  so no new verification is required — but the city is now grid-driven if you want
+  to confirm: http://127.0.0.1:8781/?session=ingame-panel
+
 ## 2026-06-19 (pm63) — M3 REDIRECT: buildings are `c30c` TILES via the object pass (NOT a `+0xc634` walker); source = `stadtplatz00.tow`
 
 Picked up pm62's "Next session #1" (port the `+0xc634` object-walker `FUN_0059a320`)
