@@ -51,24 +51,35 @@ length-prefixed `.aim`) but richer: an optional shadow track, an optional flag-
 gated sub-animation per frame, and a trailing child-sprite list — all of which a
 first port can parse-and-skip, rendering rotation-`rot` subframe-0 only.
 
-### Nothing rendered yet (no studio change)
+### Same session — `parse_lcr` ported + host-tested (the RE realized in code)
 
-Pure RE + docs (`findings/ingame-sim-objects.md` + this log); no `src/` or capture
-change, so the `newgame-ingame` INGAME frame is unchanged. The native trace studio
-(the in-game port↔retail workhorse) has nothing new to scrub until the draw-chain
-port lands.
+Followed the crack straight into the first port increment: **`src/creature.c`
+`lcr_parse`** (pure, host-testable; mirrors `FUN_00558770`) walks the `.lcr` body
+into an `anim` mirror — rotation banks of the 12-byte frame records + the main
+`.aim` path + colorkey. The host test **`tests/test_creature.c`** validates the
+byte-walk *empirically*: a synthetic `.lcr` checks the `{x1,y1,x2,y2}→{src,wh,off}`
+transform exactly, and the real markt/armbrust/baer fixtures prove the cursor
+stays aligned through every optional shadow/flag block — the trailing main `.aim`
+lands exactly (`_X_markt_tp_8.aim` etc.), which only happens if all preceding
+blocks were consumed right. 32/32 checks, full suite green, ASan/UBSan clean.
+Still **no pixels** (the parser is data-only); the `newgame-ingame` INGAME frame
+is unchanged, so the native studio has nothing new to scrub yet.
 
 ### Next session (the port — first M3 pixels)
 
-1. **`parse_lcr` + `blit_anim` in `src/`** — adapt `parse_let`/`ensure_tex`/
-   `blit_cell` (`src/worldrender.c`): read the header + per-rotation main frame
-   records into a creature-`anim` mirror, load `@0x34` via the existing texture
-   recipe (colorkey from `@0x08`), blit via the terrain `sgl_SetRenderSource →
-   sgl_DrawBitmapRect` pair. Skip shadow/flag/sub-anim for v1.
-2. **Port the object pass** (`FUN_00591440` → composite walk `FUN_00558560`/
-   `FUN_005599d0`) driven over the live/captured `c310`+`+0x3fc` → **first
-   buildings on screen**; capture + diff vs retail in the native studio (the
-   first human-verification checkpoint of M3).
+1. **`blit_anim` + the object pass** — wire `creature.c` into the SGL side
+   (`src/worldrender.c`): a `blit_anim(anim, orient, sub, dst)` that `ensure_tex`-
+   loads `anim->aim` (colorkey from `@0x08`) and blits the `lcr_frame` via the
+   terrain `sgl_SetRenderSource → sgl_DrawBitmapRect` pair; then the object pass
+   (`FUN_00591440` → composite walk `FUN_00558560`/`FUN_005599d0`) with the
+   object→screen transform (leaf blit's `scrollmap` `vtable[0x6c]`/`[0x70]` +
+   scroll origin `+0xc650`/`+0xc654`).
+2. **The object data** — the port has no placement (unported sim), so drive the
+   first buildings off a **captured town-0 object snapshot** (extend
+   `dumpScrollmapObjects` to also dump each `+0x3fc` object's `type` + `plc`
+   origin/orient/subframe) baked as a static table → **first buildings on
+   screen**; capture + diff vs retail in the native studio (M3's first
+   human-verification checkpoint).
 3. *(Deferred)* the per-object template selection (`vtable[0x4c]`) for full
    fidelity, then idle animation (`anim+0x10` timing), then the literal placement
    producer (pm60 open item).
