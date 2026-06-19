@@ -7,6 +7,75 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-19 (pm69) — M3: the 565 gap LOCALIZED to the palettized-terrain palette→RGB expansion (palettes are 888, the blit is faithful) — static decode + empirical capture bisection
+
+Pure-RE session on the **port-wide 565 quantization** (the dominant remaining
+visible gap, and pm68b's sharper water case). No code change yet — the session
+*localized* the bug and ruled out the prior suspects. Full writeup:
+[`findings/render-565-quantization.md`](findings/render-565-quantization.md)
+§Update 3 + §Update 4.
+
+### What the 565 is NOT (ruled out this session)
+
+- **Not the blit kernel.** Decoded the whole `FUN_05014740`→`FUN_05014050`
+  dispatch in the real SGL DLL. Terrain (`.let`, **bpp=1 palettized**, blend=1,
+  magenta key, `+0x34=0x1030027`) dispatches to the case-1 ASSEG kernel
+  `0x50931ff` — which is a **faithful 32-bit color-keyed copy** (`dword[esi+ebp*4]`
+  → `dword[edi]`, + an MMX `maskmovq` fast path), **no format conversion**. The
+  ASSEG kernels are **static DLL code, identical in both binaries** (corrects
+  pm40's "runtime-generated" model — they have real opcodes in the `ASSEG` PE
+  section, not zeros). Same for the static bilinear path `0x5097c4a` (packs 888).
+- **Not the loader flags.** The EXE's `FUN_0054f330` computes `flags=(key?7:3)`;
+  the port replicates it exactly (`7`). Both pass the *same* flags, so both take
+  the same kernel.
+- **Not the palettes.** Read the port `ingame` native capture
+  (`runs/trace-studio-native/ingame/`, RES_TEX carries the palette + pixels):
+  **76 of 78** palettized terrain textures have an **888 palette** (rid 7, the
+  1024² atlas = 0.0 % 565-sig); the 32-bit textures (minimap/detail) are 888 too.
+
+### What it IS (localized)
+
+The composite (proxy `ref_*.raw`, the secondary) is **~76 % 565 over the terrain
+viewport** — yet the palettes are 888 and the kernel is faithful. The only place
+left is the **palette → 32-bit-blit-buffer expansion** the SGL does at
+build/lock, which targets a **screen/output pixel format that is 565 in the port
+and 888 in retail**. Confirmed by the contrast: pixels drawn by the **CPU
+compositor** (`sgl_blit_alpha`: objects/shadows/snapshot) stay **888** (it does
+pure 32-bit math, bypassing the SGL expansion), e.g. a dirt cell sampled
+`(66,39,26)`, 0.4 % 565 — only `draw_layer` terrain is 565. pm68b's water
+(rid 9/51) is hit twice: its palette is *both* desaturated *and* 565-skewed.
+
+### The open puzzle + the decisive next experiment
+
+Same DLL, same `.let` assets, same flags, same 888 palette, **and the port MENU
+is already bit-exact to retail** (the 32-bit blit path is identical) — so why is
+the *palettized* path 565 in the port but 888 in retail? The free variable is
+the SGL screen-format state the palette-expansion reads (set at SGL init; the
+32-bit path doesn't read it, which is why the menu matches). **Decisive next
+step:** a **retail INGAME native capture** (same proxy) → diff rid-7's palette
+(expect identical 888) and the composite (expect 888 retail vs 565 port); if so
+the delta is purely that expansion format, then compare the two runs' SGL screen
+state to find the global. Likely the port's leaner bring-up skips retail's
+`P2.cfg FARBTIEFE` / gl.cfg colour-depth → SGL-format step (`FUN_0501c450` /
+`sgl_InitScreen` tail), leaving the palette-expansion at a 16-bit default.
+Retail native ingame capture needs the proven `traces/new_game.jsonl` input
+replay wired into `retail_capture.py` (today it only does input-free anchors).
+
+### Reusable
+
+`sgltrace.Container` + the RES_TEX `w,h,bpp,blend,flags,ck`/palette/pixel layout
+is a cheap **port-side 565 oracle** (no frida, no rebuild) — reads any native
+capture's textures + composite and reports 565-signature per resource.
+
+### Next session
+
+- **Get the retail INGAME native capture** (wire `new_game.jsonl` replay +
+  `--anchor INGAME` into `retail_capture.py`, reusing the proven agent config) →
+  the A/B that resolves the puzzle and points at the format global.
+- Then the fix: set the port's SGL palette-expansion format to 888 (the init
+  step retail runs that the port skips), and verify the terrain-viewport
+  565-signature drops via the capture oracle + the studio.
+
 ## 2026-06-19 (pm68b) — M3: klippen_flut overlay added + the coastal-WATER desaturation gap found (wasser_neu G/B ~−30, beyond 565)
 
 Acting on the user's "do klippen_flut next": added the one missing terrain
