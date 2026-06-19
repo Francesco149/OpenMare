@@ -106,7 +106,134 @@ render-mode flag set during SGL init that the port's bring-up leaves at a
 16-bit-output default.** Screen `+0x60` bpp is NOT it (port@16 still 565;
 retail@16 is 888 — identical bpp, opposite output).
 
-## Update-2 next experiment (the precise remaining target)
+## Update 3 — the blit fork DECODED: terrain uses a runtime-GENERATED point kernel; the generator bakes the output format (2026-06-19, pm69)
+
+Static decode of the whole `FUN_05014740`→`FUN_05014050` dispatch (real SGL DLL
+`vendor/original/ddraw_Dll.dll`, base `0x05000000`). This pins the 565 to **the
+runtime-generated ASSEG blit kernel**, not to loader flags or surface descriptors.
+
+**The vtable[15] entry `FUN_05014740`** (`this`=DEST surface, `edi`=`[0x506e980]`
+=active SOURCE texture) copies SOURCE fields into the blitter's working globals:
+`[0x508d085] = byte[src+0x37]` (blend mode), `[0x508d034] = dword[src+0x1c]`,
+`[0x508d024]=src buf`, `[0x508d02c]=src pitch`, then calls `FUN_05014050`.
+
+**The worker `FUN_05014050`** maps the blend mode `[0x508d085]` to a switch index
+(`0/1/2/3/5`→cases; everything else → **case 0**, the opaque path) and dispatches
+a 22-entry jump table (`@0x05014354`). Opaque terrain = case 0:
+
+```
+case 0:  test byte[src+0x34], 0x10        ; bit 0x10 of the SOURCE format flags
+         je   ASSEG(0x50932d7)            ; bit CLEAR  → runtime-generated kernel
+         test [0x508d034](=src+0x1c) < 0  ; (only reached if bit set)
+         jl   ASSEG(0x50932d7)
+         call 0x5097c4a                   ; bit SET & +0x1c>=0 → STATIC bilinear 888 blit
+```
+
+- **`0x5097c4a` is a STATIC, full-color 32-bit bilinear blit** — reads 4 B/px,
+  lerps each channel (`a+(b-a)·c>>7`), packs **888** (4 bytes OR'd at bits
+  0/8/16/24, `0x05098d0c` pack tail). If terrain took this path it would be 888.
+- **`0x50932d7` is in the ASSEG segment** (`0x508d000..0x509b000`, `-rwx`,
+  runtime-generated, zeros statically) — the per-format point kernel.
+
+**Both port AND retail take the ASSEG path.** Terrain's `+0x34` bit 0x10 comes
+*only* from the texture-load flags arg (`FUN_05013500`: `+0x34 = arg_46c`;
+`FUN_05013350` forwards the loader's `arg_74h` verbatim to it). The EXE computes
+those flags in **`FUN_0054f330`**: `flags = (colorkey ? 7 : 3)` — bit 0x10
+(`=16`) is **never set**. The port replicates this exactly
+(`worldrender.c:209` `(key?4:0)+3 = 7`). So **both pass 7, bit 0x10 clear, →
+both `je ASSEG`** before the `+0x1c` test even matters. Same DLL, same kernel
+address `0x50932d7`.
+
+**∴ The 565 is in the GENERATED KERNEL itself.** The same `0x50932d7` is emitted
+**565-packing in the port, 888-packing in retail**, because the generator runs at
+SGL init off an output-format value the port's leaner bring-up leaves at a
+16-bit default. (This is consistent with every earlier ruled-out lever: surface
+descriptors, AIM decode, InitScreen bpp, `AIM_SETVENDOR` — none touch the codegen
+input.)
+
+**Render-mode globals re-identified (these are NOT the bpp lever):**
+`[0x5080acc]` = the **color key** (set by `sgl_SetColorKey` @ `0x501cdc0`);
+`[0x5080b6e]` = the **image-filter** mode (set by `sgl_SetImageFilter`
+@ `0x501d690`); `0x506e340[256]` = the **mono-filter ramp LUT** (set by
+`sgl_SetMonoFilterRamp` @ `0x501d6a0`). The texture build copies them to
+`tex+0x65c` / `tex+0x3c`. `[0x505f73c]` (default 1) only gates clearing bit 3 of
+`+0x34`. So the real codegen-format input is elsewhere — almost certainly set by
+`sgl_InitScreen` / the mode-set chain.
+
+## Update 4 — EMPIRICAL bisection: palettes are 888, the blit is faithful → 565 is in the palette→RGB EXPANSION (pm69)
+
+Corrected pm40's "runtime-generated kernel" model with the real bytes + the
+native capture. The ASSEG kernels are **static code in the DLL** (the `ASSEG` PE
+section `0x0508d000..0x0509b000`, perms `-rwx`, has real opcodes — `0x50932d7` is
+`pushal; call 0x5092e18; …`), **identical in both binaries**. So the kernel is
+not the per-process difference.
+
+**Which kernel terrain uses (decoded):** terrain `.let` sprites load **bpp=1
+palettized**, `blend=1`, magenta key `0x00ff00ff`, `+0x34` flags `0x1030027`
+(`&7 == 7`). In `FUN_05014050` blend `1` → the `cl==1` arm → `(src+0x34 & 7)==7`
++ white constant-color → **case 1 → kernel `0x50931ff`**. That kernel
+(`0x50931ff`→`0x509352d` loop) reads the source **32-bit** (`dword[esi+ebp*4]`),
+compares each px to the color key, and does a faithful **32-bit keyed copy**
+(scalar `mov [edi],ebx` + an MMX `maskmovq` fast path). **No format conversion.**
+So by blit time the palettized source is **already expanded to 32 bpp**, and the
+copy preserves whatever's there.
+
+**The native capture proves the palettes are 888, not the lever.** Reading the
+port `ingame` capture (`runs/trace-studio-native/ingame/`, RES_TEX carries
+`w,h,bpp,blend,flags,ck` + palette + pixels):
+
+- **76 of 78** palettized terrain textures have an **888 palette** (<5 %
+  565-signature; the big terrain atlas rid 7 @1024² = **0.0 %**). Only rid 9
+  (512×256, 56 %) and rid 51 (27 %) skew 565 — *those* are the desaturated-water
+  sheets (pm68b's `wasser_neu`).
+- The **32-bit** textures (minimap rid 90, detail-square 82/83, top-bar 78) are
+  **888** in the capture.
+- **But the composite (proxy `ref_*.raw`, the secondary surface) is ~76 % 565
+  over the terrain viewport** — while patches drawn by the **CPU compositor**
+  (`sgl_blit_alpha`, objects/snapshot/shadows) stay **888** (e.g. a dirt cell
+  sampled `(66,39,26)`, 0.4 % 565).
+
+**∴ The 565 is introduced when the SGL expands the 888 palette → the 32-bit
+working buffer the kernel reads** (at texture build/lock, `FUN_05013500` /
+`sgl_LockTexture`), targeting a **screen/output pixel format that is 565 in the
+port and 888 in retail**. Same DLL, same kernel, same 888 palette ⇒ the only
+free variable is that expansion-target format, set at SGL init. The CPU
+compositor bypasses it (pure 32-bit math) — which is exactly why object/shadow
+pixels are 888 while `draw_layer` terrain is 565. This also explains pm68b's
+water: rid 9's palette is genuinely desaturated **and** 565-skewed, so water is
+hit twice.
+
+**Reusable bisection tool:** `sgltrace.Container` + the RES_TEX
+`w,h,bpp,blend,flags,ck`/palette/pixel layout (script in this session's shell
+history) reads any native capture's textures + composite and reports
+565-signature per resource — the cheap port-side oracle (no frida, no rebuild).
+
+### Update-4 next experiment (the fix target)
+
+Find the palette→32-bit expansion in `FUN_05013500` (the `+0x40==0` arm that
+calls `FUN_0501d5d0` and touches `+0x1c`) and the **format global it switches
+on**; that global's setter at SGL init is the port's missing/mis-set step.
+Cross-check by **retail ingame capture** (same proxy): if retail's rid-7 palette
+is also 888 but its composite is 888, the delta is purely that expansion format.
+Likely culprit: the port's leaner bring-up never applies the `P2.cfg FARBTIEFE` /
+gl.cfg colour-depth → SGL-format path retail runs, so the expansion defaults to
+16-bit/565.
+
+## Update-3 next experiment (DECISIVE, cheap): dump+diff the generated kernel
+
+The kernel address is fixed (`0x50932d7` for case 0; the whole codegen region is
+`0x508d000..0x5094000`). Both processes run the same DLL, so **dump the ASSEG
+bytes in port vs retail and diff** — the differing bytes ARE the 565-vs-888 pack
+ops (look for `0xF800/0x07E0/0x001F` masks + 565 shifts vs the 888 `or` at
+bits 0/8/16/24). Then disassemble the generator (whatever wrote those bytes,
+runs at init) and read the single format/bpp value it switched on. That value's
+origin in `sgl_InitScreen` is the port's missing/мis-set init step.
+
+- In the **port** this is a one-shot in-process dump (the port already has
+  `sgl_module_base()`); no frida needed for the port side.
+- In **retail** dump via frida at INGAME (the proven replay path).
+
+## Update-2 next experiment (SUPERSEDED by Update 3 — kept for context)
 
 1. **Hook the blit worker** `FUN_05014740` (and the routine-table dispatch it
    indexes off `+0x37`) in both port and retail; log which concrete blit/copy
