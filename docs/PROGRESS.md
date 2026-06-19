@@ -61,11 +61,16 @@ overlay tile ids — the walls/big buildings, loaded outside `iso/let/`, need a
 
 ### Next session
 
-1. **`+0x98` tile-table capture** — extend the agent to dump `+0x98[id]` →
-   `{tex handle, count, 8-byte frame recs}` for the live `c30c` tile ids; resolve
-   handle→`.aim` name + colorkey via the leaf trace (same run, `--sim-obj-trace`).
+1. **Tile-descriptor map via leaf↔cell correlation** — the 95 high-id tiles
+   (924..1018) aren't in `iso/let/`; their sprite is a per-class sub-object via
+   `tile_obj->vtable[0x74]` (main class → global table `0x6dfcc0` stride 60; wall
+   class `0x677288` → singleton `0x6e48c0`), so a `+0x98` capture is non-trivial
+   (pm63 tried it; `+0x98[id]` is the tile object, not the sprite). **Cleaner:**
+   the leaf trace (`sim_obj_leaf.jsonl`) already has every building tile's
+   `tex_name` + frame (src rect) + colorkey; inverse-transform each blit's dst →
+   its `c30c` cell to build `tile_id → {aim, frames, key}`. No `+0x98` capture.
 2. **Distill + port** — bake `worldsim_overlay_data.h` (the 717 cells) + the
-   high-id tile descriptors; load the captured tiles into `g_tiles[id]`, merge the
+   tile descriptors; load the captured tiles into `g_tiles[id]`, merge the
    overlay into `world.layer[1]`, and let the existing `draw_objects` render the
    buildings — **real grid + real tile resolution + real transform**, replacing
    the baked-blit building snapshot.

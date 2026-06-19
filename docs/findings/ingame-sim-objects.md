@@ -77,14 +77,32 @@ the iso world→screen transform, **and all 934 `iso/let/*.let` tile descriptors
   runtime ids beyond the `.let` range — **a `+0x98`-table capture is needed**
   (id → `.aim` + 8-byte frame records + colorkey) to feed the port's `g_tiles`.
 
-**Port plan (next session):** (a) capture the `+0x98` tile table for the live
-`c30c` tile ids (extend the agent: `+0x98[id]` → tex handle + frame recs; resolve
-handle→name via the leaf trace's map); (b) distill `worldsim_overlay_data.h` =
-the 581 `c30c` cells `{idx, tile, sub, flags}` + the high-id tile descriptors;
-(c) load the captured tiles into `g_tiles[id]`, merge the overlay into
-`layer[1]`, and let the existing `draw_objects` render them — real grid + real
-tile resolution + real transform; (d) re-distill the leaf snapshot to **creatures
-only** (`c310` leaves) to avoid double-draw; (e) validate vs retail in the studio.
+**Getting the high-id tile descriptors (the snag pm63 hit).** The naïve "read
+`+0x98[id]`" capture fails: `+0x98[id]` is the tile *object*; its sprite (the
+`+0xc` handle / `+0x10` 8-byte frame table / `+0x2a` count) is a **sub-object
+reached via `tile_obj->vtable[0x74]()`, and the getter is PER-CLASS** — for the
+main building/dock class (vtbl `0x673d10`) it is a global sprite table
+`0x6dfcc0` (stride 60) indexed by `tile_obj[+0x18]` (`FUN_0054eac0`); for the
+high-id wall class (vtbl `0x677288`) it is a fixed singleton `0x6e48c0`
+(`FUN_00583ca0`) whose huge frame table is indexed by the cell `sub`. So a
+`+0x98` capture must resolve the sprite per class (invoke `vtable[0x74]` from
+frida, or replicate each getter). **Cleaner alternative: leaf↔cell correlation.**
+The leaf trace (`sim_obj_leaf.jsonl`, ret `0x552d54`/`0x551ce2`/…) already carries
+every building tile's `tex_name` + src rect (= the frame) + colorkey + dst; the
+`c30c` grid carries the cells (`tile`,`sub`,col,row). Inverse-transform each leaf
+blit's dst → a `c30c` cell (the per-cell blit is bottom-anchored: `dst_y =
+base_y - h`, `dst_x = base_x` [+w for the wide-sub flip]; the port's `blit_cell`
+mirrors this), match to a building cell → `tile_id → {aim, frames[], key}`. This
+needs no `+0x98` capture.
+
+**Port plan (next session):** (a) build the `tile_id → {aim, frames, key}` map by
+correlating `sim_obj_leaf.jsonl` ↔ the captured `c30c` grid (positions); (b)
+distill `worldsim_overlay_data.h` = the 717 `c30c` cells `{idx, tile, sub, flags}`
++ the high-id tile descriptors; (c) load the captured tiles into `g_tiles[id]`,
+merge the overlay into `layer[1]`, and let the existing `draw_objects` render them
+— real grid + real tile resolution + real transform; (d) re-distill the leaf
+snapshot to **creatures only** (`c310` leaves) to avoid double-draw; (e) validate
+vs retail in the studio.
 
 > 📍 **pm63 anchors:** object pass `FUN_00591440` @ 0x591440 (building draw =
 > section-1 `vtable[0xc]` @ `0x591593`/ret `0x591596`); per-cell tile blits
