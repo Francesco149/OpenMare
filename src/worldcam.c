@@ -121,7 +121,17 @@ void worldcam_place(const world_t *w, const worldcam_viewport_t *vp,
 
     /* requested origin = town centre cell - half the visible span. The
      * centre is the `.town` trailer words (world.town.field_a/field_b =
-     * retail local_20/local_1c). */
+     * retail local_20/local_1c).
+     *
+     * ⚠ KNOWN-OFF for Y (the row-44↔48 reconciliation, pm65 disasm of
+     * FUN_0058eb30 @ 0x58ec6e): the engine's Y centring half-span is NOT vy/2 —
+     * it is `ceil(2*(vp_h+half_h)/(tile_h+1)) >> 1` (the iso grid doubles in the
+     * row direction; X has no doubling, so X is faithful). AND the real centre is
+     * likely the town record DAT_006de508[town]+0x800, not the .town trailer. The
+     * two errors near-cancel (net −4), so town-0 lands 44 vs the live 48; fixing
+     * only the half-span regresses it. Resolve together with a live centre +
+     * load-time vp_h capture — see findings/save-load.md "The Y half-span is the
+     * bug". (X is exact: field_a 74 − 15 = col 59 ✓.) */
     req_x = w->town.field_a - vx / 2;
     req_y = w->town.field_b - vy / 2;
 

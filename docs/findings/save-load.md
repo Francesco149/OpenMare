@@ -355,6 +355,36 @@ col exact, row provenance still unexplained (the centre row the derivation
 uses, or the even-row snap, hides a +3). `--scroll-cell R,C` (main.c) now
 overrides the origin per run; the studio spec pins 47,59.
 
+> **The Y half-span is the bug — disassembled (pm65, static, `FUN_0058eb30`
+> @ 0x58ec6e–0x58ecf5).** The initial-scroll success branch computes the requested
+> origin as `req = centre − halfspan`, but the X and Y half-spans use **different
+> formulas**:
+> - **X (matches `worldcam_place`):** `vx = ceil((vp_w+half_w)/tile_w)`; `req_x =
+>   Xcentre − vx/2`. Town-0: `vx=30`, `req_x = 74 − 15 = 59`. ✓ col exact.
+> - **Y (does NOT match):** `req_y = Ycentre − (ceil(2·(vp_h+half_h)/(tile_h+1)) >> 1)`.
+>   Town-0: `r=993/22=45.14`, `ceil(2r)=91`, `halfspan = 91>>1 = 45`. `worldcam_place`
+>   instead reuses the **clamp's** `vy/2` (`vy=46` from `worldcam_visible_tiles`, the
+>   `FUN_00593b70` visible-rows formula) → halfspan **23**, not 45. So `worldcam_place`
+>   ports the X centring for Y; the engine doubles-then-halves in Y (the iso grid is
+>   doubled in the row direction). The X path has no doubling.
+>
+> So worldcam's `44` (= `67 − 23`) lands near the live `48` only because **two errors
+> partially cancel**: the half-span is too small (23 vs 45, +22) and the centre is too
+> small (`field_b=67` vs the engine's effective Ycentre, −26 → net −4). Fixing only the
+> half-span gives `67 − 45 = 22` (worse). **Both** must be fixed together:
+> 1. Y centring half-span → `ceil(2·(vp_h+half_h)/(tile_h+1)) >> 1` (a new
+>    `worldcam`-internal computation, distinct from `worldcam_visible_tiles`).
+> 2. The **centre** is almost certainly **not** the `.town` trailer (67,74) — for
+>    `req_y = Ycentre − 45 = 48` the engine's `Ycentre` ≈ **93**. The finding already
+>    flagged the real centre as `DAT_006de508[town]+0x800` (town record), assumed-but-
+>    unconfirmed to coincide with the trailer. **Next-session capture:** extend
+>    `dumpScrollmapGeom` to read `DAT_006de508[*(scrollmap+0xc324)]+0x800` (+ the
+>    **load-time** `vp_h`, which may differ from the live 982 at `FUN_0058eb30` time),
+>    then host-test `worldcam_place` against the real (centre, half-span). Until then,
+>    the hardcoded `48` is correct for town-0 and the studio retail is at 48, so parity
+>    is unaffected — this only blocks deriving the framing for *other* towns. (Not
+>    changing `worldcam_place` now: the half-span fix alone regresses the one datapoint.)
+
 Viewport geometry (retail `this+0x2c/0x30` viewport px, `+0x510/0x514` tile
 px, `+0x4d0/0x4d4` half-tile px) is the live SGL scrollmap object's runtime
 state — zeroed in its **reset/init `FUN_00587530`** (see below) and set up
