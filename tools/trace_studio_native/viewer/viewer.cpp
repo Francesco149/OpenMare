@@ -29,6 +29,7 @@ static OmReplay *g_core = nullptr;
 static LPDIRECT3DTEXTURE9 g_tex = nullptr;
 static int g_w = 0, g_h = 0, g_cur = 0, g_n = 0;
 static const char *g_container = "";
+static char g_err[256] = {0};   // last fatal error, shown in a MessageBox (no console)
 
 static bool create_device(HWND hwnd, UINT W, UINT H)
 {
@@ -69,7 +70,10 @@ static bool open_core(const char *dll)
 {
     char err[160] = {0};
     g_core = omreplay_open(g_container, dll, err, sizeof err);
-    if (!g_core) { fprintf(stderr, "omreplay_open(%s): %s\n", g_container, err); return false; }
+    if (!g_core) {
+        snprintf(g_err, sizeof g_err, "omreplay_open(%s):\n%s", g_container, err);
+        fprintf(stderr, "%s\n", g_err); return false;
+    }
     g_n = omreplay_count(g_core);
     g_w = omreplay_width(g_core); g_h = omreplay_height(g_core);
     g_dev->CreateTexture(g_w, g_h, 1, 0, D3DFMT_X8R8G8B8, D3DPOOL_MANAGED, &g_tex, nullptr);
@@ -205,10 +209,21 @@ static int do_interactive(const char *dll)
                               60, 40, 1400, 1040, nullptr, nullptr, wc.hInstance, nullptr);
     RECT crc; GetClientRect(hwnd, &crc);
     UINT cw = crc.right - crc.left, ch = crc.bottom - crc.top;
-    if (!create_device(hwnd, cw ? cw : 1400, ch ? ch : 1000)) { fprintf(stderr, "CreateDevice failed\n"); return 2; }
+    if (!create_device(hwnd, cw ? cw : 1400, ch ? ch : 1000)) {
+        MessageBoxA(nullptr, "Direct3D9 device creation failed.", "OpenMare Trace Studio", MB_ICONERROR);
+        return 2;
+    }
     imgui_init(hwnd);
-    if (!open_core(dll)) return 2;
-    ShowWindow(hwnd, SW_SHOWDEFAULT); UpdateWindow(hwnd);
+    if (!open_core(dll)) {
+        MessageBoxA(nullptr, g_err[0] ? g_err : "Failed to open the trace container.",
+                    "OpenMare Trace Studio", MB_ICONERROR);
+        return 2;
+    }
+    // SW_SHOWNORMAL (not SW_SHOWDEFAULT — don't inherit a minimized launch from the
+    // shortcut's cmd) + force the window to the foreground over the SGL core's hidden
+    // window. Without this the GUI can open behind/under the launcher.
+    ShowWindow(hwnd, SW_SHOWNORMAL); UpdateWindow(hwnd);
+    SetForegroundWindow(hwnd); BringWindowToTop(hwnd); SetActiveWindow(hwnd);
     bool running = true;
     while (running) {
         MSG m;
@@ -226,6 +241,12 @@ static int do_interactive(const char *dll)
 
 int main(int argc, char **argv)
 {
+    // GUI subsystem (-mwindows): no console pops up when launched from the desktop /
+    // Start-Menu shortcut. Reattach to the parent's console when run from a terminal
+    // so dev stderr ("viewer: N frames", --shot result) still surfaces.
+    if (AttachConsole(ATTACH_PARENT_PROCESS)) {
+        freopen("CONOUT$", "w", stdout); freopen("CONOUT$", "w", stderr);
+    }
     const char *shot = nullptr, *gamedir = nullptr, *dll = "ddraw_Dll_orig.dll";
     int col = 0;
     for (int i = 1; i < argc; i++) {
