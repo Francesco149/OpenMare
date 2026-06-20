@@ -90,7 +90,7 @@ static void draw_ui()
     ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize, ImGuiCond_Always);
     ImGui::Begin("##om", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
                  ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus);
-    if (!g_core) { ImGui::Text("no container loaded"); ImGui::End(); return; }
+    if (!g_core) { ImGui::Text("Loading %s …", g_container); ImGui::End(); return; }
 
     ImGui::TextColored(ImVec4(0.42f, 0.71f, 1.0f, 1.0f), "OpenMare trace studio");
     ImGui::SameLine(); ImGui::Text("· %s · %dx%d · %d frames · %.0f fps",
@@ -214,15 +214,24 @@ static int do_interactive(const char *dll)
         return 2;
     }
     imgui_init(hwnd);
+    // Show the window NOW — BEFORE open_core. open_core brings up the in-process SGL
+    // via the ddraw winhook in HIDE mode (winhook_install_ddraw_windowed(..,hide=1)),
+    // whose ShowWindow override then SWALLOWS any later ShowWindow on our window — it
+    // stays WS_VISIBLE-less while the render loop spins (the "CPU revs, no window"
+    // bug). Showing here, before the winhook is installed, escapes the override; a
+    // painted placeholder frame gives the user an immediate window (the core bring-up
+    // below then freezes the UI for ~1 s with no message pump). SW_SHOWNORMAL (not
+    // SW_SHOWDEFAULT) so a minimized launch from the shortcut's cmd isn't inherited.
+    ShowWindow(hwnd, SW_SHOWNORMAL); UpdateWindow(hwnd);
+    SetForegroundWindow(hwnd); BringWindowToTop(hwnd); SetActiveWindow(hwnd);
+    begin_frame(); draw_ui(); end_frame(); g_dev->Present(nullptr, nullptr, nullptr, nullptr);
     if (!open_core(dll)) {
         MessageBoxA(nullptr, g_err[0] ? g_err : "Failed to open the trace container.",
                     "OpenMare Trace Studio", MB_ICONERROR);
         return 2;
     }
-    // SW_SHOWNORMAL (not SW_SHOWDEFAULT — don't inherit a minimized launch from the
-    // shortcut's cmd) + force the window to the foreground over the SGL core's hidden
-    // window. Without this the GUI can open behind/under the launcher.
-    ShowWindow(hwnd, SW_SHOWNORMAL); UpdateWindow(hwnd);
+    // Re-assert the foreground over the SGL core's (hidden) window. The window is
+    // already visible from above; this just brings it forward after the bring-up.
     SetForegroundWindow(hwnd); BringWindowToTop(hwnd); SetActiveWindow(hwnd);
     bool running = true;
     while (running) {
@@ -234,6 +243,8 @@ static int do_interactive(const char *dll)
         if (!running) break;
         begin_frame(); handle_keys(); draw_ui(); end_frame();
         g_dev->Present(nullptr, nullptr, nullptr, nullptr);
+        Sleep(10);   // cap ~100 fps — a scrubber needs no more, and this keeps the
+                     // loop from pinning a CPU core (the "cpu revs" half of the report).
     }
     shutdown_all(); DestroyWindow(hwnd);
     return 0;
