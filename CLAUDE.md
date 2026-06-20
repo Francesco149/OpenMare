@@ -11,32 +11,35 @@ tail rather than porting it. Verify every visual against retail.
    picks. **Reverse-chronological: newest at the TOP** (`head`, not `tail`).
 3. `docs/ROADMAP.md` + `docs/port-frontier.md` — next milestones / next chips.
 4. `docs/findings/<subsystem>.md` for whatever you touch (`findings/INDEX.md` maps).
-   Active build: `docs/plans/trace-studio.md`.
+   Native trace studio: `docs/findings/native-trace-studio-capture.md` (the browser
+   SPA under `docs/plans/trace-studio.md` is ARCHIVED — don't reference it).
 
-## Trace Studio — the port↔retail visual workhorse (`docs/plans/trace-studio.md`)
-The user's main oracle: a browser SPA to scrub/compare port vs retail and confirm
-parity the moment a fix lands.
+## Trace Studio — the port↔retail visual workhorse (NATIVE viewer)
+The user's main oracle: the **native viewer**
+(`tools/trace_studio_native/viewer/viewer.exe`) — a 32-bit ImGui scrubber that
+re-renders a captured `sgltrace.bin` through the real in-process SGL core.
+**The old browser SPA (`tools/trace_studio.py`, port 8781,
+`docs/plans/trace-studio.md`) is ARCHIVED — never start, link, or reference it.**
 
-**At session start, START THE STUDIO if it isn't already running**, so the user
-can open it any time:
+**Desktop + Start-Menu shortcut** ("OpenMare Trace Studio", installed by
+`tools/trace_studio_native/install-studio-shortcut.sh`) opens the viewer on the
+CURRENT capture — a STABLE `.lnk` → `C:\openmare-studio\open-studio.bat` → reads
+`studio-current.txt` (the viewer argv) → `start viewer.exe`. **Keep it pointed at
+the live trace:** `port_capture.py` auto-updates it (`studio_pointer.write_pointer`)
+on every capture; repoint by hand with
+`python3 tools/trace_studio_native/studio_pointer.py runs/trace-studio-native/<session>`.
+(Re-run the install script after rebuilding the viewer; it refreshes the C:\ copy.)
+
+**Capture** → `runs/trace-studio-native/<session>/` (proxy-staged, restores on exit):
 ```
-ss -ltnp | grep :8781        # 8781 = OpenMare's (8778 openrecet, 8780 OpenLords2)
-# if absent, run_in_background, inside nix develop:
-nix develop --command python3 tools/trace_studio.py serve --session ingame-panel
-curl -s --retry-connrefused http://127.0.0.1:8781/web/app.mjs >/dev/null  # readiness
+nix develop --command python3 tools/trace_studio_native/port_capture.py  --session ingame --args --render-town
+nix develop --command python3 tools/trace_studio_native/retail_capture.py --session retail-menu --anchor MAIN_MENU
 ```
-Sessions live in `runs/trace-studio/` (`ingame-panel` = the work front,
-`menu-idle`). Kill by port via `ss -ltnp` — **never `pkill -f`** (self-matches).
-
-**LINK THE SESSION whenever there's something for the user to check.** Give the
-URL + say exactly what to look at, e.g.:
-> Ready to check: http://127.0.0.1:8781/?session=ingame-panel — scrub the diff
-> ribbon at label 0, the panel widgets diverge.
-
-After any render-affecting commit, `recapture <session> --only port` (or `--only
-retail` after a retail-replay change) so the user sees the new frames immediately.
-Push pixel-detail crops to the **llm-feed** (never eog/feh); box-select in the SPA
-has a 📲 feed button. Zoom ≥3:1 NEAREST for single-pixel detail.
+**After any render-affecting commit, recapture** (`port_capture.py --session …`) so
+the shortcut + the user's next click show the new frames. The viewer is single-
+container today (port OR retail; the diff ribbon is a TODO — see
+`docs/findings/native-trace-studio-capture.md`). Push pixel-detail crops to the
+**llm-feed** (never eog/feh); zoom ≥3:1 NEAREST for single-pixel detail.
 
 ## Everything runs inside `nix develop`
 `python3`, `frida`, `ghidra-*`, `i686-w64-mingw32-gcc` are flake-provided — they
@@ -50,8 +53,9 @@ are NOT on PATH outside the dev shell. (Commonly forgotten.)
   pre-commit hook — **never hand-edit**.
 - Commit autonomously in logical units; cite engine quirks
   (`findings/engine-quirks.md`) in commit messages.
-- Tests: `make -C tests run` (C host suite); studio Python tests run via the
-  pre-commit hook on `tools/trace_studio/**` changes.
+- Tests: `make -C tests run` (C host suite). The pre-commit hook still runs the
+  legacy `tools/test_trace_studio_*.py` suite when `tools/trace_studio/**` changes
+  — that's the **archived** browser studio (kept green, not the active tool).
 - Retail capture goes through `tools/frida_capture.py` against the remote
   frida-server (`cutestation.soy:27042`, baked default). The retail replay path
   (IME class-gate + frame-drain in `tools/frida/openmare-agent.js`) is delicate

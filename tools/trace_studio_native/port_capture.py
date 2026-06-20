@@ -107,6 +107,17 @@ def capture(session: str, capframe: int, capcount: int, frames: int, args: list[
         shutil.copy2(f, runs / f.name)
     print(f"[capture] container + refs -> {runs}")
 
+    # Keep the "OpenMare Trace Studio" desktop/Start-Menu shortcut pointed at this
+    # fresh capture (best-effort; no-op if C:\ is unavailable). The native viewer
+    # is the studio — the browser SPA is archived. See studio_pointer.py +
+    # install-studio-shortcut.sh.
+    try:
+        from studio_pointer import write_pointer
+        if write_pointer(runs):
+            print(f"[capture] studio shortcut -> {runs.name}")
+    except Exception as e:
+        print(f"[capture] (studio pointer not updated: {e})")
+
     if verify:
         return verify_run(runs)
     return 0
