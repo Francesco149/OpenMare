@@ -7,6 +7,75 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-20 (pm70) — M3: the port-wide 565 is FIXED — pass `sgl_InitScreen` fullscreen=1 (32-bit wrapper ddsurf)
+
+The dominant remaining visible gap for ~30 sessions is **fixed at the source**,
+port-side-verified. One line: windowed mode now passes **fullscreen=1** to
+`sgl_InitScreen` (the value retail always passes), with the winhook still pinning
+the D3D9 device to `Windowed=1`. Result (`sgl_GrabScreen`, identical code path to
+retail): in-game **100 % → 1.0 %** 565-signature (retail 0.9 %); menu content
+565 → **0.4 %**. No geometry change; the window stays a proper 1280×1024 caption
+window. Land: `src/main.c` (`g_sgl_coop_fs`, default 1; `--sgl-coop-windowed`
+reverts for A/B). Full RE: [`findings/render-565-quantization.md`](findings/render-565-quantization.md)
+headline box.
+
+### pm69's framing was wrong — the back_buffer OBJECT bpp was a red herring
+
+pm69 said "the 565 is the 16-bit back_buffer object; make it 32-bit." But the
+back_buffer **object** is `bpp=2 / fmt=7` in **both** retail and the port
+(existing SGLFMT logs), so it can't be the differentiator. The decisive new
+measurement: the **DirectDraw surface the GOG wrapper hands the SGL** at
+`back_buffer+0x48`, read live in the port via `IDirectDrawSurface7::GetSurfaceDesc`
+(new `M3 bb-probe` in `sgl_attach_window`):
+
+```
+fullscreen=0 (old): ddsurf RGBBitCount=16  Rmask=f800 Gmask=07e0 Bmask=001f  (565)  grab 100%
+fullscreen=1 (fix): ddsurf RGBBitCount=32  Rmask=ff0000 Gmask=ff00 Bmask=ff  (888)  grab 1.0%
+```
+
+The 2D render (the 32-bit secondary) was already 888-faithful, and the
+end-of-frame composite is **byte-identical** to retail's `FUN_004b8ff0`
+(`SetRenderSource(-1)`/`SetRenderDest(-3)`/`Blt_RC(0)`/`SwapBuffer(2)`). So the
+only truncation was `Blt_RC` (→`AIM_CONVERT_RAW`) packing the 888 secondary into
+the 16-bit ddsurf. Retail's ddsurf is 32-bit because retail's fullscreen=1 takes
+the SGL's exclusive-DDraw mode-set path (`FUN_050250e0` `SetDisplayMode`);
+**`bbfmt-retail` proves retail at fullscreen=1 + force_windowed still grabs 888
+windowed**, so window mode was never the lever. The port's fullscreen=0 took the
+normal-cooperative path → the wrapper emulated a 16-bit 565 surface.
+
+### How it was reached (the trail)
+
+Decoded the composite chain in the SGL DLL (`FUN_05003c50`→`FUN_05004120`→
+`AIM_CONVERT_RAW`, dest format from `FUN_05004090` = surface `+0x24/+0x25`) and
+the present (`sgl_SwapBuffer`→screen `vtable[18]`); confirmed the EXE present
+(`FUN_004b8ff0`) is identical to the port's. Measured 6 retail INGAME grabs (all
+0.9 % 888) vs the port's (100 % 565) — same `sgl_GrabScreen` code, so the
+difference had to be the surface. The `GetSurfaceDesc` probe pinned it to the
+ddsurf depth; flipping the InitScreen fullscreen arg flipped it 16↔32.
+
+### Verification (port-side; human visual deferred)
+
+- in-game terrain grab (`--render-town`): **1.0 %** 565-sig (was 100 %).
+- menu content (800×600 region): **0.4 %** (was 565); border is just black.
+- ddsurf: 32-bit 1280×1024; window: 1280×1024 caption (`WS_POPUP=0`).
+- host suite: 32/32 pass. A/B `--sgl-coop-windowed`: still 100 % (legacy 565).
+
+### Next session — likely picks
+
+1. **Human visual re-confirm** (deferred checkpoint): eyeball the 888 in-game +
+   menu frames vs retail; run the port **visibly** (not `--hide-window`) to
+   confirm the window centers correctly under fullscreen=1 + winhook (the fix was
+   verified headless via the grab + ddsurf probe, not on-screen). Re-confirm the
+   `verified-parity.md` elements still hold at 888.
+2. **Water desaturation (pm68b)** — now the top real gap. `wasser_neu` (rid 9)
+   loads a gray palette `(81,88,97)` vs retail teal `(86,121,126)`; not a 565
+   artefact. Trace the runtime water re-tint / seasonal-variant pass; compare the
+   port's loaded rid-9 palette to the raw asset + a retail capture.
+3. **Re-capture the native studio** ingame-panel/menu-idle so the user scrubs the
+   888 frames; push a port-grab vs retail-grab INGAME A/B to the llm-feed.
+4. Dynamic panel widgets: the tool-button row was alpha-blocked (pm39); `sgl_alpha.c`
+   (`sgl_blit_alpha`) now exists — check whether it unblocks the glyph blits.
+
 ## 2026-06-19 (pm69) — M3: the port-wide 565 is RESOLVED — it's the 16-bit BACK_BUFFER, the 2D render is 888-faithful
 
 Pure-RE session on the **port-wide 565 quantization** (the "dominant remaining

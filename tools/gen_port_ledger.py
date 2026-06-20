@@ -84,14 +84,16 @@ CURRENT_PHASE = (
     "text) — see ROADMAP.md M2."
 )
 CURRENT_BLOCKER = (
-    "None hard-blocking. Open items: the dynamic in-game panel widgets are "
-    "unported (minimap/buttons/detail/text are sub-views, not GAMESCREEN0 "
-    "chrome); the grab/present shows 565 because the SGL back_buffer is 16-bit "
-    "— the 2D render itself is 888-faithful (pm69, RESOLVED — the fix is the "
-    "back_buffer depth, not the render; see findings/render-565-quantization.md "
-    "headline box); the water palette loads desaturated gray vs retail teal "
-    "(pm68b, separate real gap); the worldcam centre→scroll derivation lands row "
-    "44 vs live 48 (col matches), so framing is hardcoded to live town-0 for now."
+    "None hard-blocking. The port-wide 565 is FIXED (pm70): windowed mode now "
+    "passes sgl_InitScreen fullscreen=1 so the GOG wrapper hands the SGL a 32-bit "
+    "DirectDraw surface — in-game grab 100%->1.0% 565-sig (retail 0.9%), menu "
+    "content 0.4%; --sgl-coop-windowed reverts (findings/render-565-quantization.md). "
+    "Open items: human visual re-confirm of the 888 frames + a centered VISIBLE "
+    "window is deferred (fix verified headless via grab + ddsurf probe); the water "
+    "palette loads desaturated gray vs retail teal (pm68b, separate real gap, now "
+    "the top fidelity item); the dynamic in-game panel widgets are unported "
+    "(minimap/buttons/detail/text); the worldcam centre->scroll derivation lands "
+    "row 44 vs live 48 (col matches), so framing is hardcoded to live town-0."
 )
 
 FUN_RE = re.compile(r"FUN_([0-9a-fA-F]{6,8})")

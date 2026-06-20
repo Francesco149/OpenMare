@@ -1,44 +1,64 @@
 # The port-wide 565 quantization vs retail's 888 — investigation (M2 fidelity)
 
-> ## ⭐ RESOLVED (pm69, 2026-06-19): it's the 16-bit BACK_BUFFER, not the render
+> ## ✅ FIXED (pm70, 2026-06-20): the wrapper ddsurf depth — pass `sgl_InitScreen` fullscreen=1
 >
-> **The drop-in's 2D render is already 888-faithful. The "565" is the GRAB/PRESENT
-> path — a 16-bit back_buffer the screenshot + the GOG-wrapper present read.**
-> Measured live in the real port (`tools/analyze/blit_source_probe.py`, hooking
-> the SGL blit worker):
+> **The port-wide 565 is fixed, port-side-verified.** The in-game `sgl_GrabScreen`
+> drops from **100 % → 1.0 %** 565-signature (retail = 0.9 %); the menu content
+> from 565 → **0.4 %** — with no geometry change and no window regression. The fix
+> is one line: windowed mode now passes **fullscreen=1** to `sgl_InitScreen` (the
+> retail value), with the winhook still pinning the D3D9 device to `Windowed=1`.
+> Lands in `src/main.c sgl_attach_window` (`g_sgl_coop_fs`, default 1;
+> `--sgl-coop-windowed` reverts to the legacy 565 path for A/B).
 >
-> | SGL surface | role | bpp | size | 565 |
-> |---|---|---|---|---|
-> | **active dest** `DAT_0506e984` | the **2D render target** (secondary) | **4 (32-bit)** | 1280×1024 | **~1.2 %** (888) ¹ |
-> | **back_buffer** `*(DAT_05080b3c)+0x6c` | the **grab + present source** | **2 (16-bit)** | 1920×1080 | 100 % (565) |
+> ### What it actually was (pm69's "back_buffer object 32-bit" was the wrong lever)
 >
-> ¹ fully-rendered, from the native proxy capture (`runs/trace-studio-native/`,
-> terrain viewport). The live probe's 100 % at the first blit is just the **black
-> clear** (0 is 565-aligned), sampled before terrain covers it.
+> pm69 localized the 565 to the **16-bit back_buffer** (`*(DAT_05080b3c)+0x6c`)
+> and proposed making that object 32-bit. But the back_buffer **object** is
+> `bpp=2 / fmt=7` in **BOTH** retail and the port (existing SGLFMT logs), so the
+> object depth can't be the differentiator. The real surface is the **DirectDraw
+> surface the GOG wrapper hands the SGL** at `back_buffer+0x48` — measured live
+> in the port via `IDirectDrawSurface7::GetSurfaceDesc` (the new `M3 bb-probe`):
 >
-> The terrain palettized kernel (`0x508e12b`) reads 1-byte indices, looks up an
-> **888 palette** (`[0x508d034]`), and writes `palette[index]` as a **32-bit
-> dword** to the 32-bit secondary — no quantization. So the headline table below
-> (the **grab** = 100 % 565) was measuring the **16-bit back_buffer**, NOT the
-> 2D composite. `sgl_GrabScreen` returns `*(DAT_05080b3c+0x6c)` = that
-> back_buffer (see "What the grab actually reads"), and the GOG wrapper's
-> `UpdateSurface` uploads it too — so both the screenshot and the on-screen
-> present go through 16-bit → 565.
+> | port `sgl_InitScreen` arg | ddsurf RGBBitCount | R/G/B masks | grab 565-sig |
+> |---|---|---|---|
+> | **fullscreen=0** (old) | **16** | `f800 / 07e0 / 001f` (565) | 100 % |
+> | **fullscreen=1** (fix) | **32** | `ff0000 / ff00 / ff` (888) | **1.0 %** |
 >
-> **The fix is the back_buffer depth, not the render.** Retail's grab is 888 ⇒
-> retail's back_buffer is 32-bit. Make the port's screen back_buffer 32-bit (set
-> at `sgl_InitScreen` / derived from the display mode; the `dims[2]` bpp arg
-> didn't move it — §"Levers ruled out" #4 — so it's another knob: the display
-> mode, `P2.cfg FARBTIEFE`, or the GOG-wrapper present-params). The whole
-> drawcall-faithful 2D render needs NO change.
+> The 2D render (the 32-bit **secondary**, `DAT_0506e984`) is already 888-faithful
+> (native capture ~1.2 %), and the end-of-frame composite is **byte-identical**
+> between port and retail (EXE `FUN_004b8ff0`: `SetRenderSource(-1)` /
+> `SetRenderDest(-3)` / `Blt_RC(0)` / `SwapBuffer(2)`). So the ONLY truncation was
+> `back_buffer::Blt_RC` (`FUN_05003c50`→`FUN_05004120`→`AIM_CONVERT_RAW`) packing
+> the 888 secondary into the **16-bit ddsurf** — dest format read from the surface
+> (`FUN_05004090`). Make the ddsurf 32-bit and the truncation is gone.
 >
-> **Still open (separate, real):** the **water palette is genuinely desaturated**
-> — `wasser_neu` loads gray `(81,88,97)` in the 888 secondary vs retail's teal
-> `(86,121,126)` (pm68b). NOT a 565 artefact; a missing runtime tint / seasonal
-> variant. Verify next: a real-port grab-vs-secondary A/B + a retail back_buffer
-> bpp read to confirm 32-bit. The pm69 trail (how this was reached: blit dispatch
-> → palettized kernel → live surface bpp) is in §Update 3/4 + the live-probe
-> sections below — kept for the audit trail; **this box supersedes the framing.**
+> ### Why fullscreen=1 is the knob
+>
+> Retail **always** passes fullscreen=1 (`DAT_006dcb90`). That drives the SGL
+> mode-set (`FUN_050250e0`) to `SetDisplayMode(w,h,bpp=screen+0x60)` under an
+> **EXCLUSIVE** DDraw cooperative level, so the wrapper materialises a **32-bit
+> (888)** DirectDraw back surface. Retail's *windowing* comes entirely from the
+> wrapper override — **`bbfmt-retail` proves retail at fullscreen=1 +
+> force_windowed still grabs 888 in a window** (so window mode is NOT the lever).
+> The port was passing fullscreen=0 → the SGL took the normal-cooperative path →
+> the wrapper emulated a **16-bit 565** surface (and sized it to the 1920×1080
+> desktop, not the 1280×1024 screen). With fullscreen=1 + the winhook, the
+> back_buffer + ddsurf are now 32-bit **1280×1024** (matching the screen) and the
+> window stays a proper 1280×1024 caption window — a real display-mode change
+> can't happen because the winhook pins the D3D9 device to `Windowed=1`.
+>
+> ### Still open (separate, real)
+> - **Water desaturation (pm68b)** — `wasser_neu` (rid 9) loads a gray palette
+>   `(81,88,97)` vs retail's teal `(86,121,126)`. NOT a 565 artefact (the fix
+>   above doesn't touch it); a missing runtime tint / seasonal variant. Next.
+> - **Human visual re-confirm** of the 888 frames (terrain/menu/chrome) + the
+>   full menu→new-game walk + a centered *visible* window (the fix was verified
+>   headless via the grab + ddsurf probe). Deferred to a checkpoint session.
+>
+> The pm69 trail (blit dispatch → palettized kernel → surface bpp) and the
+> ruled-out levers below are kept for the audit trail; **this box supersedes the
+> pm69 "back_buffer depth" framing** — the object bpp was a red herring; the
+> wrapper ddsurf depth (gated by the InitScreen fullscreen arg) is the truth.
 
 **Symptom (this measured the GRAB = the 16-bit back_buffer — see the box above).**
 Every pixel the drop-in renders carries the 5/6/5 truncation
