@@ -63,10 +63,12 @@ ddsurf depth; flipping the InitScreen fullscreen arg flipped it 16↔32.
 ### Next session — likely picks
 
 1. **Human visual re-confirm** (deferred checkpoint): eyeball the 888 in-game +
-   menu frames vs retail; run the port **visibly** (not `--hide-window`) to
-   confirm the window centers correctly under fullscreen=1 + winhook (the fix was
-   verified headless via the grab + ddsurf probe, not on-screen). Re-confirm the
-   `verified-parity.md` elements still hold at 888.
+   menu frames vs retail and re-confirm the `verified-parity.md` elements still
+   hold at 888 — **pixel fidelity only**. The window is already confirmed: a
+   visible run (no `--hide-window`) with fullscreen=1 gives a proper WS_CAPTION
+   1280×1024 window (the winhook rewrites the SGL's WS_POPUP attempt), no
+   borderless-desktop regression; and the native port capture (the studio oracle)
+   still works (composite 888, fails=0).
 2. **Water desaturation (pm68b)** — now the top real gap, **partially bisected**
    ([`findings/water-desaturation.md`](findings/water-desaturation.md)): the port's
    **SGL-decoded** water palette (rid 9) is unambiguously gray and it loads via the

@@ -52,8 +52,11 @@
 >   `(81,88,97)` vs retail's teal `(86,121,126)`. NOT a 565 artefact (the fix
 >   above doesn't touch it); a missing runtime tint / seasonal variant. Next.
 > - **Human visual re-confirm** of the 888 frames (terrain/menu/chrome) + the
->   full menu→new-game walk + a centered *visible* window (the fix was verified
->   headless via the grab + ddsurf probe). Deferred to a checkpoint session.
+>   full menu→new-game walk — pixel fidelity only. The *window* is already
+>   confirmed: a **visible** run (no `--hide-window`) with fullscreen=1 yields a
+>   proper `WS_CAPTION` 1280×1024 window — the winhook catches the SGL activate's
+>   `WS_POPUP` attempt and rewrites it (`SetWindowLongA WS_POPUP -> WS_CAPTION`,
+>   `CreateDevice Windowed=0 -> 1`), so no borderless-desktop regression.
 >
 > The pm69 trail (blit dispatch → palettized kernel → surface bpp) and the
 > ruled-out levers below are kept for the audit trail; **this box supersedes the
