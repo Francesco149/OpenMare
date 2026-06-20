@@ -103,6 +103,10 @@ static unsigned  g_max_frames;      /* --frames N: voluntary exit after N frames
 static unsigned  g_grab_frame = 30; /* --grab-frame N: sgl_GrabScreen at this frame (0 = never) */
 static int       g_show_msgbox;     /* --show-msgbox: skip the MessageBox→stderr dev hook */
 static int       g_fullscreen;      /* --fullscreen: pass 1 to sgl_InitScreen (default: 0 = windowed) */
+static int       g_sgl_coop_fs = 1; /* windowed-mode sgl_InitScreen fullscreen arg (pm70 565 fix):
+                                     * 1 = retail-faithful exclusive DDraw coop → 32-bit ddsurf → 888
+                                     * present; winhook still forces D3D9 Windowed=1.  --sgl-coop-windowed
+                                     * sets it 0 (legacy normal-coop → 16-bit 565) for A/B. */
 static int       g_mouse_seeded;    /* --mouse X,Y: park the cursor (headless hover capture) */
 static int       g_click_test;      /* --click: synthesize one click at the seeded cursor */
 static char      g_call_trace_path[260];          /* --call-trace <path> ("" = off) */
@@ -644,11 +648,33 @@ static int sgl_attach_window(void)
      * path (blend index 3) composites the cursor correctly. */
     int bpp = (g_glcfg.col_depth > 0) ? g_glcfg.col_depth : 32;
     int wh[4] = { g_rw, g_rh, bpp, 60 };
+    /* sgl_InitScreen fullscreen arg (PROGRESS pm70 — the 565 fix).
+     *
+     * RETAIL always passes fullscreen=1 (DAT_006dcb90), which drives the SGL
+     * mode-set chain (FUN_050250e0) to RestoreDisplayMode + SetDisplayMode at
+     * the requested bpp under an EXCLUSIVE DDraw cooperative level — so the GOG
+     * wrapper hands the SGL a 32-bit DirectDraw back surface and the present is
+     * 888.  Retail's *windowing* comes entirely from the wrapper override
+     * (force_windowed / our winhook forcing the D3D9 device Windowed=1), NOT
+     * from this arg — bbfmt-retail proves retail at fullscreen=1 + force_windowed
+     * still grabs 888.
+     *
+     * The port previously passed fullscreen=0, taking the SGL's normal-
+     * cooperative path: the wrapper then hands it a 16-bit 565 emulated surface
+     * (GetSurfaceDesc on back_buffer+0x48: RGBBitCount=16, 565 masks) and the
+     * Blt_RC composite truncates the 888 secondary → the port-wide "565 gap"
+     * (the 2D render itself is 888-faithful; see render-565-quantization.md).
+     *
+     * So: mirror retail — pass 1 whenever the winhook is providing windowing
+     * (windowed default) OR true fullscreen.  A real display-mode change can't
+     * happen because the winhook pins the D3D9 device to Windowed=1.  Gate it
+     * behind --sgl-coop-windowed=0 (g_sgl_coop_fs) for A/B. */
+    int initscreen_fs = g_fullscreen ? 1 : g_sgl_coop_fs;
     int rc = ((sgl_InitScreen_fn)sgl_InitScreen)(
-        g_hwnd, g_fullscreen, /*flags*/ 0, wh);
+        g_hwnd, initscreen_fs, /*flags*/ 0, wh);
     if (!rc) {
         log_line("sgl_InitScreen(hwnd=%p, fullscreen=%d, flags=0, %dx%d)"
-                 " returned 0", (void *)g_hwnd, g_fullscreen, wh[0], wh[1]);
+                 " returned 0", (void *)g_hwnd, initscreen_fs, wh[0], wh[1]);
         g_render_target = NULL;
         return 0;
     }
@@ -682,6 +708,63 @@ static int sgl_attach_window(void)
                  (unsigned long)exst,
                  wr.left, wr.top, wr.right, wr.bottom,
                  wr.right - wr.left, wr.bottom - wr.top);
+
+        /* M3 565-probe (PROGRESS pm70): the grab + present read the screen's
+         * back_buffer (screen+0x6c), NOT the 32-bit secondary the 2D render
+         * lands on.  back_buffer::Blt_RC (FUN_05003c50) composites the 888
+         * secondary into it via AIM_CONVERT_RAW, whose DEST format is the
+         * back_buffer object's static +0x24(bpp)/+0x25(fmt) — so if those say
+         * 16-bit the 888 render is truncated to 565 at composite time (the
+         * port-wide "565 gap").  Dump the back_buffer geometry + the SGL
+         * display-mode flags (DAT_05080bd8 desktop-mode, DAT_05080bf8 bpp
+         * override) to pin which knob leaves it 16-bit.  See
+         * findings/render-565-quantization.md §"the back_buffer depth lever". */
+        {
+            void *bb = *(void **)(screen + 0x6c);
+            if (bb) {
+                unsigned char *b = (unsigned char *)bb;
+                log_line("M3 bb-probe: back_buffer=%p +0x20(w)=%u +0x22(h)=%u "
+                         "+0x24(bpp)=%u +0x25(fmt)=%u +0x28(stride)=%u +0x04(tag)=%#x",
+                         bb, *(unsigned short *)(b + 0x20),
+                         *(unsigned short *)(b + 0x22), b[0x24], b[0x25],
+                         *(unsigned *)(b + 0x28), *(unsigned *)(b + 0x04));
+                /* The SGL object's +0x24 is its NOMINAL bpp; the surface that's
+                 * actually composited-into + presented is the wrapper DDraw
+                 * surface at back_buffer+0x48 (DAT_050889b0).  Query its REAL
+                 * pixel format via IDirectDrawSurface7::GetSurfaceDesc (vtable
+                 * slot 22 = +0x58) — this is the decisive read: retail presents
+                 * 888 (32-bit ddsurf), the port 565 (16-bit), per the UPDSURF
+                 * 565-sig delta (findings/render-565-quantization.md Lever #2). */
+                void *dds = *(void **)(b + 0x48);
+                if (dds) {
+                    unsigned char desc[0x6c];
+                    memset(desc, 0, sizeof desc);
+                    *(unsigned *)desc = 0x6c;   /* DDSURFACEDESC2.dwSize */
+                    void **vt = *(void ***)dds;
+                    long hr = ((long(__stdcall *)(void *, void *))vt[22])(dds, desc);
+                    /* ddpfPixelFormat @ +0x48: dwFlags+0x4c, dwRGBBitCount+0x54,
+                     * R/G/B masks +0x58/+0x5c/+0x60; dims dwHeight+0x08 W+0x0c. */
+                    log_line("M3 bb-probe: ddsurf=%p hr=%#lx GetSurfaceDesc "
+                             "%ux%u RGBBitCount=%u pf.flags=%#x "
+                             "Rmask=%#x Gmask=%#x Bmask=%#x", dds, hr,
+                             *(unsigned *)(desc + 0x0c), *(unsigned *)(desc + 0x08),
+                             *(unsigned *)(desc + 0x54), *(unsigned *)(desc + 0x4c),
+                             *(unsigned *)(desc + 0x58), *(unsigned *)(desc + 0x5c),
+                             *(unsigned *)(desc + 0x60));
+                } else {
+                    log_line("M3 bb-probe: back_buffer+0x48 (ddsurf) is NULL");
+                }
+            } else {
+                log_line("M3 bb-probe: back_buffer (screen+0x6c) is NULL");
+            }
+            unsigned char *mb = (unsigned char *)sgl_module_base();
+            if (mb)
+                log_line("M3 bb-probe: DAT_05080bd8(desktop?)=%#x "
+                         "DAT_05080bf8(bpp-ovr)=%#x DAT_05080b94(modeidx)=%#x",
+                         *(unsigned *)(mb + 0x80bd8),
+                         *(unsigned *)(mb + 0x80bf8),
+                         *(unsigned *)(mb + 0x80b94));
+        }
     }
     ((sgl_SetScreenDimensions_fn)sgl_SetScreenDimensions)(
         0, 0, g_rw, g_rh, 1.0f, 1000.0f);
@@ -1836,6 +1919,7 @@ static void parse_cmdline(LPSTR lpCmdLine)
     if (strstr(lpCmdLine, "--allow-multi")) g_allow_multi = 1;
     if (strstr(lpCmdLine, "--show-msgbox")) g_show_msgbox = 1;
     if (strstr(lpCmdLine, "--fullscreen"))  g_fullscreen  = 1;
+    if (strstr(lpCmdLine, "--sgl-coop-windowed")) g_sgl_coop_fs = 0; /* pm70 A/B: legacy normal-coop (16-bit 565) */
     if (strstr(lpCmdLine, "--click"))       g_click_test  = 1;
 
     const char *p = strstr(lpCmdLine, "--frames ");
