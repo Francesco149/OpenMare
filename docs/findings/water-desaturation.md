@@ -1,10 +1,16 @@
 # Coastal water renders desaturated gray vs retail's teal (pm68b → pm70)
 
-> **Status (pm70, 2026-06-20):** bisected. The raw asset is gray; the port loads
-> it faithfully; **retail re-tints/​lights the water teal at runtime** — that pass
-> is the unported gap. NOT a 565 artefact (the port-wide 565 is separately FIXED,
-> see [`render-565-quantization.md`](render-565-quantization.md)). Now the top
-> open fidelity item for the in-game scrollmap.
+> **Status (pm70, 2026-06-20):** partially bisected. The port's **SGL-decoded
+> loaded** water palette is unambiguously gray, and it loads through the same
+> `ddraw_Dll.dll` SGL retail uses — so the leading hypothesis is **retail re-tints
+> the water teal at runtime** (the unported pass). NOT a 565 artefact (the
+> port-wide 565 is separately FIXED, see
+> [`render-565-quantization.md`](render-565-quantization.md)). Now the top open
+> fidelity item for the in-game scrollmap. **Caveat:** the raw-`.lgr` byte scan is
+> UNRELIABLE (threshold-flips gray↔teal — the `.lgr` palette isn't plain RGB
+> triples), so the "asset is gray" leg rests on the SGL-decoded loaded palette,
+> NOT the byte scan; and *which* of the 10 `wasser_neu_*.lgr` variants is loaded
+> is not yet pinned. The decisive read is retail's loaded rid-9 palette (below).
 
 ## Symptom (pm68b)
 
@@ -27,17 +33,26 @@ palettized, `flags=0x1030027`, key `0xff00ff`) in the port native capture
 0xff4b525a = R75 G82 B90    0xff4d545c = R77 G84 B92    ...   (all R≈G≈B, blue-gray)
 ```
 
-The raw asset (`iso\let\Wasser_NEU.lgr` + numbered variants `wasser_neu_2..9.lgr`,
-extracted from `p2arch0_eng.cpr`) is **also gray** — a byte scan of `Wasser_NEU.lgr`
-(1459 B, the `.let`-group palette) finds **76 gray-ish RGB triples vs 1 teal-ish**.
-The port loads it through the **same `ddraw_Dll.dll` SGL** retail uses (a faithful
-decode — the SGL doesn't tint at load), so the asset's effective palette IS the
-port's gray. The separate `images\module_stadtkarte\WASSER_neu.aim` (37 KB,
-city-map water — a *different* asset) is mixed gray/teal, not the terrain sheet.
+The port loads this sheet through the **same `ddraw_Dll.dll` SGL** retail uses (a
+faithful decode — the SGL doesn't tint at load), so the **SGL-decoded palette
+above IS the asset's effective palette**, and retail's SGL would decode the *same*
+variant to the *same* gray. That is the solid leg of the argument.
 
-**∴ Both port and retail load a gray water palette; retail turns it teal at
-runtime.** The fix is to find + port retail's water **re-tint / lighting /
-seasonal-variant** pass — it is NOT a load bug and NOT a palette-swap at load.
+⚠️ **What is NOT evidence:** a raw-byte scan of `iso\let\Wasser_NEU.lgr` (1459 B)
+for RGB triples is **threshold-unreliable** — a strict gray test scored it
+76-gray-vs-1-teal, a looser test scored every `wasser_neu_*.lgr` teal-dominant.
+The `.lgr` is a `.let`-group palette in an unknown (not-plain-RGB) layout, so
+scanning arbitrary byte offsets is noise. Decode it as the SGL does (or read the
+loaded palette) before trusting any colour claim from the file bytes. There are
+**10 variants** (`Wasser_NEU.lgr`, `Wasser_neu_1.lgr`, `wasser_neu_2..9.lgr`);
+which one the port (and retail) actually load is not yet pinned — a seasonal /
+weather variant select (`P2.cfg WEATHER=3`) could still be teal.
+
+**∴ (leading hypothesis)** Both port and retail load a gray water palette and
+retail turns it teal at runtime — so the fix is retail's water **re-tint /
+lighting** pass, not a load fix. But the **variant-select** alternative (retail
+loads a *teal* `wasser_neu_<n>`) is NOT yet excluded; the retail-loaded-palette
+read below disambiguates.
 
 ## Next session — find the re-tint pass
 
