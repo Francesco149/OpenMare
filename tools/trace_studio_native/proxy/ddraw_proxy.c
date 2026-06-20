@@ -54,6 +54,15 @@ static int       g_cfg_loaded;
  * diff). Default = the port's standard 1280x1024x32; a 32-bit secondary also shows
  * the port's 565 texel banding vs retail's true 888. force_w=0 disables forcing. */
 static unsigned  g_cfg_force_w = 1280, g_cfg_force_h = 1024, g_cfg_force_bpp = 32;
+/* Force the SGL InitScreen fullscreen arg → 0 (windowed). Default on (menu
+ * captures rely on it). MUST be 0 for an INGAME capture: retail's fullscreen=1
+ * takes the exclusive-DDraw surface-setup path the town-load world-build needs;
+ * forcing 0 routes it onto the windowed-cooperative path, which renders the menu
+ * fine but HANGS the in-game world-build (the SUBSCREEN→INGAME transition never
+ * completes). With fs_force=0 the agent's force_windowed (D3D9 Windowed=1) keeps
+ * the window hideable WITHOUT changing the SGL surface path — same as the proven
+ * no-proxy INGAME control. See docs/findings/water-desaturation.md. */
+static int       g_cfg_fs_force = 1;
 
 static void load_cfg(void)
 {
@@ -73,6 +82,7 @@ static void load_cfg(void)
         if      (!strcmp(key, "capframe")) g_cfg_capframe = (unsigned)strtoul(val, NULL, 0);
         else if (!strcmp(key, "capcount")) { g_cfg_capcount = (unsigned)strtoul(val, NULL, 0); if (!g_cfg_capcount) g_cfg_capcount = 1u; }
         else if (!strcmp(key, "armwait"))  g_cfg_armwait = (int)strtoul(val, NULL, 0);
+        else if (!strcmp(key, "fs_force"))  g_cfg_fs_force   = (int)strtoul(val, NULL, 0);
         else if (!strcmp(key, "force_w"))   g_cfg_force_w   = (unsigned)strtoul(val, NULL, 0);
         else if (!strcmp(key, "force_h"))   g_cfg_force_h   = (unsigned)strtoul(val, NULL, 0);
         else if (!strcmp(key, "force_bpp")) g_cfg_force_bpp = (unsigned)strtoul(val, NULL, 0);
@@ -321,8 +331,12 @@ __cdecl int sgl_InitScreen(HWND hwnd, int fullscreen, uint32_t flags, int *wh)
      * onto the port's proven windowed path; the agent's force_windowed (winhook)
      * + hide_window then keep the window off-screen. The secondary surface the
      * studio captures is identical either way, so this never affects capture. */
-    if (fullscreen) plog("sgl_InitScreen: forcing fullscreen %d -> 0 (windowed capture)\n", fullscreen);
-    fullscreen = 0;
+    if (g_cfg_fs_force) {
+        if (fullscreen) plog("sgl_InitScreen: forcing fullscreen %d -> 0 (windowed capture)\n", fullscreen);
+        fullscreen = 0;
+    } else {
+        plog("sgl_InitScreen: fs_force=0 — passing fullscreen=%d through (agent force_windowed handles windowing)\n", fullscreen);
+    }
     /* unify port + retail to the same res/depth (default 1280x1024x32) for a 1:1
      * diff — retail natively runs 800x600x16, which would also defeat the 32-bit
      * secondary readback. force_w=0 in the cfg leaves the engine's dims. */

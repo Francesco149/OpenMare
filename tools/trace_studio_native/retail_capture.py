@@ -20,6 +20,7 @@ ddraw_Dll.dll for the run and restored on exit (even on crash).
       --session retail-menu --anchor MAIN_MENU --offset 4 --count 4 --seconds 40
 """
 import argparse
+import json
 import shutil
 import subprocess
 import sys
@@ -65,10 +66,56 @@ def ensure_pristine(game: Path):
         shutil.copy2(real, orig); print(f"[stage] created pristine ddraw_Dll_orig.dll")
 
 
+def load_trace(path: Path):
+    """Parse a recorded WM_* trace → (seg_ops, flat_entries), mirroring
+    frida_capture.py's loader. A SEGTRACE (any {"wait": NAME} op) is anchor-gated
+    and the only shape that reliably reaches past-menu anchors (INGAME) across the
+    engine's frame-count nondeterminism; a flat trace replays absolute frames.
+    Exactly one of the two lists is non-empty."""
+    recs, is_seg = [], False
+    for raw in path.read_text().splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        rec = json.loads(line)
+        recs.append(rec)
+        if isinstance(rec, dict) and isinstance(rec.get("wait"), str):
+            is_seg = True
+    seg_ops, flat = [], []
+    if is_seg:
+        for rec in recs:
+            if isinstance(rec.get("wait"), str):
+                seg_ops.append({"wait": str(rec["wait"])})
+            elif isinstance(rec.get("msg"), int) and rec["msg"] > 0:
+                seg_ops.append({"frame": int(rec.get("frame", 0)), "msg": int(rec["msg"]),
+                                "wparam": int(rec.get("wparam", 0)) & 0xffffffff,
+                                "lparam": int(rec.get("lparam", 0)) & 0xffffffff,
+                                "msg_name": str(rec.get("msg_name", ""))})
+    else:
+        for rec in recs:
+            msg = rec.get("msg")
+            if not isinstance(msg, int) or msg <= 0:
+                continue
+            flat.append({"frame": int(rec["frame"]), "msg": int(msg),
+                         "wparam": int(rec.get("wparam", 0)) & 0xffffffff,
+                         "lparam": int(rec.get("lparam", 0)) & 0xffffffff,
+                         "msg_name": str(rec.get("msg_name", ""))})
+        flat.sort(key=lambda r: int(r["frame"]))
+    return seg_ops, flat
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--session", default="retail")
     ap.add_argument("--anchor", default="MAIN_MENU", help="anchor whose entry arms the window")
+    ap.add_argument("--input-trace", type=Path, default=None,
+                    help="replay a recorded WM_* trace (seg or flat) to reach a past-menu "
+                         "anchor like INGAME, e.g. traces/new_game.seg.jsonl")
+    ap.add_argument("--scene-seed", default=None,
+                    help="CRT-rand + turbo-clock + var_total_ms pin (hex/int). Defaults to "
+                         "0xC0FFEE when --input-trace is set (the proven INGAME@339 recipe — "
+                         "the deterministic clock is what makes the dialog-confirm click land "
+                         "reproducibly); unset for the menu-only path.")
     ap.add_argument("--offset", type=int, default=4, help="presents after the anchor to start (proxy clock)")
     ap.add_argument("--count", type=int, default=4, help="presents to keep")
     ap.add_argument("--seconds", type=float, default=45.0, help="wall-clock to let retail turbo-run")
@@ -85,8 +132,42 @@ def main() -> int:
     out = localappdata_trace(); shutil.rmtree(out, ignore_errors=True); out.mkdir(parents=True, exist_ok=True)
     log = out / "sgltrace.log"
 
+    seg_ops, flat = ([], [])
+    if a.input_trace:
+        if not a.input_trace.exists():
+            raise SystemExit(f"--input-trace {a.input_trace} not found")
+        seg_ops, flat = load_trace(a.input_trace)
+        kind = f"SEGTRACE {sum('msg' in o for o in seg_ops)} rows / {sum('wait' in o for o in seg_ops)} segs" \
+               if seg_ops else f"FLAT {len(flat)} entries"
+        print(f"[input] {kind} from {a.input_trace} (force_input — drives retail to {a.anchor})")
+
+    # Determinism pin: default to 0xC0FFEE on a replay (the proven recipe), else
+    # leave the seed alone (menu-only capture needs no pin).
+    seed = None
+    if a.scene_seed is not None:
+        seed = int(a.scene_seed, 0)
+    elif a.input_trace:
+        seed = 0xC0FFEE
+    if seed is not None:
+        print(f"[seed]  rng/clock pin = 0x{seed & 0xffffffff:x}")
+
     shutil.copy2(PROXY, real)   # stage proxy AS ddraw_Dll.dll (forwards to orig)
-    print(f"[stage] proxy staged; arm {a.anchor}+{a.offset} count={a.count}")
+    # For a past-menu (INGAME) replay the proxy must be a FULLY transparent
+    # InitScreen passthrough — retail's town-load world-build only survives at its
+    # native surface config (verified: forcing EITHER fullscreen→0 OR dims→1280x1024
+    # hangs the SUBSCREEN→INGAME transition):
+    #   fs_force=0 → keep native fullscreen=1 (the exclusive-DDraw surface path the
+    #               world-build needs; the agent's force_windowed still makes the
+    #               D3D9 device windowed/hideable).
+    #   force_w=0  → keep native dims (800x600x16) — forcing 1280x1024 also hangs it.
+    # So retail runs identically to the proven no-proxy control. Retail's in-game
+    # terrain is a 32-bit BAKED offscreen (resid 7, 996x982) regardless of screen
+    # res, so the water palette/teal is readable from it either way. The menu path
+    # (no trace) keeps the proxy defaults (force 1280x1024x32 + fs_force).
+    cfg = game / "sgltrace.cfg"
+    if a.input_trace:
+        cfg.write_text("fs_force=0\nforce_w=0\n")
+        print("[stage] sgltrace.cfg: fs_force=0 force_w=0 (fully native — the only config that reaches INGAME)")
 
     detached = threading.Event(); armed = threading.Event(); msgs = []
     def on_message(message, data):
@@ -99,6 +180,15 @@ def main() -> int:
                 armed.set()
             elif p.get("kind") == "anchor":
                 print(f"[anchor] {p.get('anchor')} @ f={p.get('frame')}")
+            elif p.get("kind") == "input_seg_open":
+                print(f"[seg]    open segment wait={p.get('wait')} @ f={p.get('frame')}")
+            elif p.get("kind") == "input_forced":
+                # surface clicks (down/up), not the move flood, so the confirm is visible
+                if p.get("msg") in (513, 514, 516, 517, 0x201, 0x202, 0x204, 0x205):
+                    print(f"[click]  {p.get('msg_name')} req={p.get('requested_frame')} "
+                          f"act={p.get('actual_frame')}")
+            elif p.get("kind") == "rng_seed_pinned":
+                print(f"[seed]   pinned call={p.get('call')} -> 0x{(p.get('now') or 0):x}")
             elif p.get("kind") == "log":
                 m = str(p.get("msg", ""))
                 if any(k in m.lower() for k in ("window", "popup", "fullscreen", "createdevice", "resol", "winhook", "hide")):
@@ -120,8 +210,14 @@ def main() -> int:
     script = session.create_script(AGENT_JS.read_text())
     script.on("message", on_message); script.load()
 
+    force_input = bool(seg_ops or flat)
     init_cfg = {
-        "max_frames": a.max_frames, "input_trace": [], "force_input": False,
+        "max_frames": a.max_frames,
+        "input_trace": flat, "input_segtrace": seg_ops, "force_input": force_input,
+        # suppress real input on the hidden-window replay so a stray OS cursor
+        # can't perturb the anchor-gated clicks (matches frida_capture's
+        # hide_window&&force_input auto-enable).
+        "suppress_real_input": force_input,
         # force_windowed: override the GOG ddraw wrapper's fullscreen desktop
         # takeover (retail passes fullscreen=1; the wrapper's D3D9 windowed device
         # re-shows the window, so hide_window alone is not enough — same override
@@ -131,6 +227,8 @@ def main() -> int:
         "anchor_trace": True, "force_resolution": [res_w, res_h],
         "sgl_arm": {"anchor": a.anchor, "offset": a.offset, "count": a.count},
     }
+    if seed is not None:
+        init_cfg["rng_seed"] = seed & 0xffffffff
     print(f"[init]  force_resolution={res_w}x{res_h}, anchor-arm {a.anchor}+{a.offset}:{a.count}")
     script.exports_sync.init(init_cfg)
 
@@ -150,6 +248,7 @@ def main() -> int:
         print(f"[run]   ran {time.monotonic()-t0:.1f}s, detached={detached.is_set()}, armed={armed.is_set()}")
     finally:
         teardown()
+        cfg.unlink(missing_ok=True)
         # dev.kill is async — the process may still hold ddraw_Dll.dll for a moment,
         # so retry the restore until the file unlocks (or give up after ~10 s).
         for attempt in range(40):

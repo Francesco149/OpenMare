@@ -90,3 +90,39 @@ removed). The replay loads the real, unpatched DLL and re-issues the export
   and/or the blend-1 kernel RE'd (quirk #22). Also P1: the port's `sgl_blit_alpha`
   CPU composites (vegetation/soft sprites) bypass the vtable entirely — in-game port
   capture needs a lock-delta path for those.
+
+## Retail INGAME capture — UNLOCKED (pm71, 2026-06-20)
+
+Native SGL-container capture of **retail past the menu** (INGAME) now works — all
+prior retail native captures were MAIN_MENU only. Two fixes in
+`tools/trace_studio_native/retail_capture.py` + the proxy:
+
+- **Drive retail to INGAME.** `--input-trace traces/new_game.seg.jsonl` loads the
+  proven anchor-gated segtrace as `input_segtrace` + `force_input`, and a
+  `--scene-seed` (default `0xC0FFEE` on a replay) pins CRT-rand + turbo-clock +
+  `var_total_ms` — the determinism the SUBSCREEN→INGAME dialog-confirm needs to
+  land reproducibly (without it the confirm fires at the right frame but the
+  transition stalls). Mirrors the proven `frida_capture.py` recipe;
+  `runs/ctrl-ingame` is the no-proxy control (INGAME@339 in ~2 s).
+- **Proxy `fs_force` knob (`ddraw_proxy.c`).** The proxy's `sgl_InitScreen` override
+  forced fullscreen→0 (and dims→1280×1024×32) for menu-diff parity. That HANGS
+  retail's town-load world-build: retail re-creates the D3D9 device at town-load
+  (a 2nd `CreateDevice`), and the windowed-cooperative surface path the forced
+  fullscreen=0 takes never completes the build (vs the exclusive-DDraw path
+  fullscreen=1 takes — cf. [`render-565-quantization.md`](render-565-quantization.md)).
+  Fix: `sgltrace.cfg` `fs_force=0` (+ `force_w=0`) makes the proxy a transparent
+  InitScreen passthrough — retail runs at its native **800×600×16 fullscreen=1**,
+  with the agent's `force_windowed` doing the windowing (identical to the control).
+  `retail_capture.py` writes this cfg automatically when `--input-trace` is set.
+  Forcing EITHER fullscreen→0 OR dims→1280×1024 hangs it; native is the only config
+  that reaches INGAME.
+
+**Capture limitation surfaced.** Retail's in-game terrain is a **town-load bake**
+into a 32-bit offscreen (`resid 7`), blitted per-frame. The bake's draws render
+through *that offscreen's* surface vtable — but the proxy hooks only the
+**secondary** surface vtable, so it captures `resid 7` as a *snapshot*
+(already-baked) and never sees the bake's tile blits (0 draws-into-offscreen across
+presents 107..206). To capture an offscreen bake (e.g. to pin the water teal — see
+[`water-desaturation.md`](water-desaturation.md)) the proxy must hook offscreen
+surface vtables too, or use a Frida hook on the bake. Steady-state INGAME capture
+(sim sprites, the final composite, the baked terrain snapshot) works today.

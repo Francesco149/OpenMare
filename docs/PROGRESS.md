@@ -7,6 +7,61 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-20 (pm71) — M3: water teal localized to retail's town-load terrain BAKE + retail INGAME native capture UNLOCKED
+
+Chased the top in-game fidelity gap (coastal water gray vs retail's teal) with the
+decisive experiment pm70 set up — a **retail INGAME native SGL capture** — and in
+the process unlocked that capture path, which never worked past the menu before.
+
+### Tooling unlock — native SGL capture of retail INGAME (`retail_capture.py` + proxy)
+
+`tools/trace_studio_native/retail_capture.py` could only capture MAIN_MENU. Now it
+drives retail to **INGAME@339** via the proven `traces/new_game.seg.jsonl` segtrace
+(`--input-trace` → `input_segtrace`+`force_input`) with an `rng 0xC0FFEE` pin
+(`--scene-seed`, default on a replay — the determinism the SUBSCREEN→INGAME confirm
+click needs to land). The blocker was the **proxy's `sgl_InitScreen` override**:
+forcing fullscreen→0 (or dims→1280×1024) HANGS retail's town-load world-build
+(retail re-creates the D3D9 device at town-load; the forced windowed-cooperative
+surface path never completes the build). Added a proxy **`fs_force=0`** cfg knob so
+the proxy is a transparent passthrough — retail runs native **800×600×16
+fullscreen=1**, agent `force_windowed` does the windowing (== the no-proxy control
+`runs/ctrl-ingame`, INGAME in ~2 s). `retail-ingame` captured, 4 frames, fails=0.
+Full recipe: [`findings/native-trace-studio-capture.md`](findings/native-trace-studio-capture.md)
+§"Retail INGAME capture".
+
+### Water — the teal is in retail's terrain BAKE, a step the port skips
+
+The retail INGAME capture shows retail composites the **whole terrain ONCE into a
+32-bit offscreen** (`resid 7`, 996×982, `bpp=4`) at town-load, then blits that
+offscreen each frame. A **direct pixel read of `resid 7`** at the finding's water
+location (700,360) = **R90 G127 B131 — teal** (matches retail's measured
+(86,121,126); ~15 % of the offscreen is teal water). The port's `--render-town`
+has **no bake** — it composites the **gray** palettized `.lgr` water atlas (rid 9,
+loaded palette mean (90,96,105), confirmed gray again this session via the new
+`read_palette.py`) LIVE every frame → gray water. **∴ the teal is introduced in
+retail's town-load terrain bake.** Disambiguates pm70's candidates: not a 565
+artefact, not a per-display-frame modulate.
+
+**Honest open:** the water SOURCE is consumed *inside* the bake, which renders
+through an **offscreen surface vtable the proxy doesn't hook** (it hooks only the
+secondary), so the proxy snapshots `resid 7` already-baked and never sees the
+bake's tile blits (0 draws-into-offscreen across presents 107..206). So
+**(a) gray tiles + teal modulate** vs **(b) a teal water asset** is localized to the
+bake but not yet pinned. Next read: a Frida hook on the bake's water-tile blit (the
+offscreen vtable) or on the `.lgr` texture-load — see
+[`findings/water-desaturation.md`](findings/water-desaturation.md) §pm71.
+
+### Next session — likely picks
+
+1. **Pin the bake tint** — Frida-hook retail's offscreen water-tile blit (read its
+   `SetConstantColor`/blend + source palette) or the `.lgr` load, to settle (a) vs
+   (b). Then the port water fix is exact (interim empirical transform ≈ +5R/+33G/+29B,
+   additive — derived in the finding; defer baking it in until the op is pinned).
+2. **Replicate retail's terrain bake** in the port render (offscreen composite) —
+   the faithful path for water AND the general in-game terrain model; bigger item.
+3. The deferred pm70 picks still stand (human 888 re-confirm; native studio
+   re-capture; tool-button alpha glyphs via `sgl_blit_alpha`).
+
 ## 2026-06-20 (pm70) — M3: the port-wide 565 is FIXED — pass `sgl_InitScreen` fullscreen=1 (32-bit wrapper ddsurf)
 
 The dominant remaining visible gap for ~30 sessions is **fixed at the source**,
