@@ -67,10 +67,15 @@ ddsurf depth; flipping the InitScreen fullscreen arg flipped it 16↔32.
    confirm the window centers correctly under fullscreen=1 + winhook (the fix was
    verified headless via the grab + ddsurf probe, not on-screen). Re-confirm the
    `verified-parity.md` elements still hold at 888.
-2. **Water desaturation (pm68b)** — now the top real gap. `wasser_neu` (rid 9)
-   loads a gray palette `(81,88,97)` vs retail teal `(86,121,126)`; not a 565
-   artefact. Trace the runtime water re-tint / seasonal-variant pass; compare the
-   port's loaded rid-9 palette to the raw asset + a retail capture.
+2. **Water desaturation (pm68b)** — now the top real gap, **bisected this session**
+   ([`findings/water-desaturation.md`](findings/water-desaturation.md)): the raw
+   `iso\let\Wasser_NEU.lgr` asset palette is **gray** (byte scan: 76 grayish vs 1
+   teal) and the port loads it faithfully via the shared SGL, so **retail re-tints
+   the water teal at runtime** — find + port that pass (candidates: runtime
+   recolor like the minimap `FUN_0059ca00`, a per-blit constant-color/modulate on
+   water tiles, or a seasonal `wasser_neu_<n>` variant). Decisive next experiment:
+   a retail INGAME native capture → read retail's loaded rid-9 palette (teal ⇒
+   tint at/before load; gray ⇒ tint per-blit at draw).
 3. **Re-capture the native studio** ingame-panel/menu-idle so the user scrubs the
    888 frames; push a port-grab vs retail-grab INGAME A/B to the llm-feed.
 4. Dynamic panel widgets: the tool-button row was alpha-blocked (pm39); `sgl_alpha.c`
