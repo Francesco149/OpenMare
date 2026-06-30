@@ -74,21 +74,35 @@ never hue. Gray can't become teal through it. Ruled out; documented as
 `findings/engine-quirks.md` #56 (real, reusable engine knowledge, just not
 this bug) so it isn't re-chased.
 
+**Did pick 1 too, same session — also came up empty.** Widened
+`WATER_WIDE_FRAME_HI` to 420, filtered `water_wide` to `dest>0`, raised
+`WATER_WIDE_CAP` to 40000 (the already-exonerated `draw_layer` alone hit even
+that within frames 337-395 — pm71's "baked ONCE" model is incomplete, the
+per-tile composite recurs well past town-load), then excluded
+`ret=0x586693` specifically to finally get a clean signal: only 23 events in
+the whole `[336,420]` span, all already-understood (the minimap build +
+a shared main-view/minimap wraparound-tiling helper, `FUN_005866a0`/
+`0x58680e` — cross-referenced its source to `iso\towns\0.aim` via the
+load-name log, also raised to a 5000 cap to catch it). **No new tint
+candidate turned up in frames 336-420.** Full blow-by-blow:
+`findings/water-desaturation.md` §"pm73 continued".
+
 ### Next session — likely picks
 
-1. **Widen the bake-window probe** past frame 340, AND filter `water_wide` to
-   `dest>0` (offscreen writes only) — the unfiltered wide trace already hit
-   its 3000-event cap within just the original 5-frame `[336,340]` window
-   (mostly ordinary screen draws, not bake-relevant), so widening the frame
-   range without also cutting that noise will just spread the same budget
-   thinner. This is now the **only** remaining per-tile-adjacent lead, and
-   the most systematic (capture-driven, not another one-off hypothesis).
-2. **Other global-tint candidates independent of any single draw call**
-   (`P2.cfg WEATHER`-keyed or similar) — pick 1's wider capture may surface
-   the actual mechanism directly; if not, look for a per-channel-ASYMMETRIC
-   pass specifically (the ruled-out 0x5889e7 pass is the template for "where
-   to look" — a per-frame screen-lock — but the next one needs to vary R vs
-   G/B differently to explain the hue shift).
+1. **A mechanism invisible to draw/stretch/fill/lock instrumentation
+   entirely** — every per-call draw mechanism in frames 336-420 is now
+   either exonerated or already-understood-and-unrelated. The next
+   candidate has to be something instrumentation keyed on draw *calls* can't
+   see at all (a per-surface state read inside a rasterizer kernel, not a
+   separate pass) — or push the frame window past 420, though that gets
+   less plausible the further a "first-display finalize" would have to be
+   delayed.
+2. **A per-channel-ASYMMETRIC global pass**, if one exists — the ruled-out
+   `0x5889e7` relief-shading pass is the template for "where this kind of
+   thing lives" (a per-frame whole-screen `LockTexture(-4,...)`), but it was
+   channel-symmetric; if a tint pass exists it must vary R vs G/B
+   differently, which is a property worth checking directly in any new
+   Lock-adjacent function found, before going deep on the math.
 3. The pm70/pm71 deferred picks still stand: human 888 re-confirm; native
    studio re-capture; tool-button alpha glyphs via `sgl_blit_alpha`.
 

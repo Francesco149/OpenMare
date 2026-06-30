@@ -5311,10 +5311,27 @@ let g_water_lock_count   = 0;
 let g_water_wide_count   = 0;
 let g_water_cur_dest     = -99;  // last sgl_SetRenderDest arg
 const WATER_BLIT_CAP = 30;
-const WATER_NAME_CAP = 500;
+// pm73: 500 was eaten entirely by the town-load burst's first 2 frames
+// (336-337) — never reaching far enough to identify the source handle a
+// newly-found periodic stretch (ret 0x58680e, FUN_005866a0, a tiling/
+// wraparound background renderer) binds, which the wide trace's src-handle
+// cross-reference came up empty for. Raised an order of magnitude.
+const WATER_NAME_CAP = 5000;
 const WATER_LOCK_CAP = 60;
-const WATER_WIDE_CAP = 3000;
-const WATER_WIDE_FRAME_LO = 336, WATER_WIDE_FRAME_HI = 340;
+// pm73: widened past the original 336-340 bake window (a first-display-only
+// finalize pass could land at/after the INGAME@339 transition) and filtered
+// to dest>0 (offscreen RTs only — screen sentinels are -1/-3/-4) so the cap
+// isn't eaten by ordinary per-frame screen draws, which is what happened to
+// the original unfiltered [336,340] capture (hit the 3000 cap in just 5
+// frames, almost entirely dest<=0 noise). The bake itself turned out to be
+// LONGER than the original [336,340] assumption — re-running with LO bumped
+// to 340 still hit a 3000 cap by frame 345, all still the known, already-
+// exonerated draw_layer (ret=0x586693) tile path, just continuing past 339.
+// So the cap is raised an order of magnitude instead of chasing the bake's
+// true end frame-by-frame: one run, full [336,420] span, enough budget to
+// see the bake through to its actual end AND whatever comes after.
+const WATER_WIDE_CAP = 40000;
+const WATER_WIDE_FRAME_LO = 336, WATER_WIDE_FRAME_HI = 420;
 
 function installWaterBakeTexHook() {
     if (g_water_bake_texhook_done) return;
@@ -5519,10 +5536,29 @@ function installWaterBakeWideTrace() {
             if (g_water_bake_trace_enabled) g_water_cur_dest = a[0].toInt32();
         },
     });
-    function inWindow() {
+    // draw_layer (ret 0x586693) is the known, already-exonerated per-tile
+    // path (pm72/pm73: white constant-color, case 12, pure-copy kernel,
+    // confirmed identical for land and water). pm73's wide capture found it
+    // re-fires across MANY more frames than the original [336,339] bake
+    // estimate (seen through frame 395 in a 40000-event sample, still ~all
+    // draw_layer) — repeated calls into the same already-cleared mechanism
+    // add no new information, and at this volume they alone exhaust any cap
+    // before the trace can reach a genuinely different routine. Excluded by
+    // return address so the budget is reserved for anything else.
+    const DRAW_LAYER_RET_VA = rva(0x586693);
+    function inWindow(retAddr) {
         const f = g_manual_frame_counter;
+        // dest>0 = an offscreen RT (resid 7, the terrain bake target, is one
+        // of these); -1/-3/-4 are screen sentinels — pm73 found the original
+        // unfiltered capture was almost entirely ordinary per-frame screen
+        // draws, burning the whole cap in 5 frames. The bake (and anything
+        // that touches its target post-bake) writes into the offscreen, not
+        // the screen, so this filter shouldn't lose the candidate we're
+        // looking for while cutting the dominant noise.
         return g_water_bake_trace_enabled && g_water_wide_count < WATER_WIDE_CAP &&
-               f >= WATER_WIDE_FRAME_LO && f <= WATER_WIDE_FRAME_HI;
+               f >= WATER_WIDE_FRAME_LO && f <= WATER_WIDE_FRAME_HI &&
+               g_water_cur_dest > 0 &&
+               (retAddr === undefined || !retAddr.equals(DRAW_LAYER_RET_VA));
     }
     function emit(op, nargs, a, retAddr) {
         g_water_wide_count++;
@@ -5538,16 +5574,16 @@ function installWaterBakeWideTrace() {
     }
     // sgl_DrawBitmapRect(sx, sy, dx, dy, w, h)
     Interceptor.attach(rva(SIMOBJ_DRAWRECT_VA), {
-        onEnter: function (a) { if (inWindow()) emit('draw', 6, a, this.returnAddress); },
+        onEnter: function (a) { if (inWindow(this.returnAddress)) emit('draw', 6, a, this.returnAddress); },
     });
     // sgl_StretchBitmapRect(sx, sy, dx, dy, sw, sh, dw, dh)
     Interceptor.attach(rva(0x004bba80), {
-        onEnter: function (a) { if (inWindow()) emit('stretch', 8, a, this.returnAddress); },
+        onEnter: function (a) { if (inWindow(this.returnAddress)) emit('stretch', 8, a, this.returnAddress); },
     });
     // sgl_FillSolidRect(x, y, w, h) — not source-bound; the candidate this
     // trace exists to catch.
     Interceptor.attach(rva(0x004bb430), {
-        onEnter: function (a) { if (inWindow()) emit('fill', 4, a, this.returnAddress); },
+        onEnter: function (a) { if (inWindow(this.returnAddress)) emit('fill', 4, a, this.returnAddress); },
     });
     log('water_bake: wide window trace installed (frames ' +
         WATER_WIDE_FRAME_LO + '-' + WATER_WIDE_FRAME_HI + ', cap ' + WATER_WIDE_CAP + ')');

@@ -288,6 +288,19 @@
 >    downscale-copy of the main scene (nothing ever uses the main RT as a blit
 >    source either).
 >
+> 📍 **`0x58680e` decompiled (pm73, while chasing an unrelated water-tint
+> lead — `findings/water-desaturation.md` §"pm73 continued"):** it's inside
+> `FUN_005866a0` (`docs/decompiled/by-address/5866a0.c`), a generic flag-
+> gated **4-way wraparound/tiling stretch helper** — clips and
+> `StretchBitmapRect`s the same bound source into 4 offset positions, for a
+> scrolling viewport crossing a tile-wrap boundary. Caught it firing (rarely,
+> ~every 4 frames) with `iso\towns\0.aim` (the minimap overview asset) bound
+> as source, stretched 272×155 → 4369×2497 — so this is a SHARED helper used
+> by both the main-view tile system and (at least sometimes) something
+> overview-asset-shaped; not pursued further down this thread, just a data
+> point for whoever next traces the SGL-3D minimap render (the "Next RE
+> thread" above).
+>
 > **What the port keeps (still correct):** `src/minimap.c` reproduces the f337
 > **placeholder** build byte-for-byte, and the composite/box/marker geometry is
 > 1:1. **What changes:** the placeholder is a *loading* image; the steady-state

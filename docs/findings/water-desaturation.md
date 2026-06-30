@@ -356,6 +356,76 @@ lead; see `findings/engine-quirks.md` #56 for the mechanism itself (it's
 real, reusable engine knowledge — relevant to any future general lighting/
 relief-shading parity work — even though it isn't this bug's cause).
 
+### pm73 continued — the widened/filtered wide-window probe: no new tint candidate in [336,420]
+
+Acted on pm73's #1 next-session pick: widened `WATER_WIDE_FRAME_HI` from 340
+to 420 and added a `dest>0` filter (offscreen RTs only — the unfiltered
+capture was almost entirely ordinary per-frame screen draws). Took three
+iterations to get a clean signal:
+
+1. **`dest>0` alone still hit the 3000 cap within frames 337-339** — the
+   known, already-exonerated `draw_layer` tile path (`ret=0x586693`) alone
+   issues ~3000 individual offscreen draws in just those 3 frames (the whole
+   terrain: land+water+overlay layers across the 996×982 bake target).
+2. **Raising the cap to 40000 still hit it, now by frame 395** — and it's
+   STILL ~all `draw_layer`. This means **pm71's "baked ONCE at town-load"
+   model is incomplete**: the per-tile terrain composite recurs well past
+   the initial bake (seen through frame 395, likely tied to the replay's
+   camera/scroll input continuing to re-trigger it) — worth knowing for the
+   eventual "replicate retail's bake in the port" port work (ROADMAP.md M2),
+   but it's still the SAME already-exonerated mechanism repeating, not new
+   information for the tint search.
+3. **Excluding `ret=0x586693` specifically** (repeated calls into an
+   already-cleared mechanism add nothing) finally surfaced a clean, small
+   signal: 23 events total across the whole window, no cap hit. Two sources,
+   both already-understood:
+   - The minimap build's own `StretchBitmapRect`/`DrawBitmapRect` (frame 337
+     only, `ret=0x59cfc0`/`0x59d041` — matches the documented `FUN_0059ceb0`
+     pipeline, `findings/ingame-minimap.md`).
+   - A previously-uncharacterized but **not new** call site: `ret=0x58680e`,
+     repeating roughly every 4 frames from 337 through 417, identical args
+     each time (`StretchBitmapRect` 272×155 → 4369×2497 at a large negative
+     offset). `0x58680e` is already on record in `findings/ingame-minimap.md`
+     as part of the `FUN_00586550`/`draw_layer` family driving the **main-
+     view RT**'s tile blits (37,879/frame, that doc's own measurement) — so
+     this isn't a new code path, just a rarer invocation of it. Cross-
+     referencing the bound source handle against this run's (cap-raised
+     5000) `water_load_name` log identified it precisely: `iso\towns\0.aim`
+     — the documented minimap overview asset. The containing function
+     (`FUN_005866a0`, decompiled — `docs/decompiled/by-address/5866a0.c`) is
+     a generic flag-gated **4-way wraparound/tiling stretch helper** (clips
+     and stretches the same source into 4 offset positions to handle a
+     scrolling viewport crossing a tile-wrap boundary) — i.e. minimap/main-
+     view infrastructure, not water-specific. `SetConstantColor` was opaque
+     white here too. Noted in `findings/ingame-minimap.md` for that thread;
+     not pursued further here.
+
+**∴ no new tint candidate found in frames 336-420.** Combined with the
+ruled-out relief-shading pass, the search has now covered: the entire
+per-tile draw path (pm72/73 main), one whole-screen CPU-lock candidate
+(relief shading), and ~85 frames of offscreen-write activity post-bake. None
+carry the teal. Remaining hypothesis space: a pass further out than frame
+420 (decreasingly plausible the further a "first-display finalize" would
+have to be delayed), or a mechanism invisible to all of draw/stretch/fill/
+lock instrumentation entirely (e.g. a per-surface state read directly by a
+rasterizer kernel, not a separate pass at all).
+
+**One precise, scoped open thread from this session's `water_tex_load` data
+(not yet known to be relevant to *this* bug):** the load-time flags pm73
+captured for the `/wasser/i`-matching loads are NOT all identical —
+`wasser_neu.aim`/`Badhaus_Wasser.aim`/`Siederei_Wasser_TP.aim`/`FWasserTP.bmp`
+all show `flags=0x1000027` (`flags&7==7`, the branch `wasser_neu.aim`'s
+*blit-time* flags `0x1000027` confirmed dispatches to case 12), but
+`Werft_Wasser_gross_TP.aim`/`Werft_Wasser_klein_TP.bmp` show
+`flags=0x1000021` — `flags&7==1`, which would dispatch a **different**
+branch of `FUN_05014050` entirely (priority-4, the sub-branching one, not
+yet examined). These are shipyard-interior assets (`images/Gebaeude_innen/
+Werft/…`), almost certainly a different screen than the open-water terrain
+this finding is about (M2's "town interior screens" milestone, unstarted) —
+so this is **not** established as relevant to the coastal-water teal, just a
+factual data point worth keeping in mind if a future shipyard-interior water
+fidelity check ever comes up.
+
 ## Tools / data
 
 - **Retail INGAME capture:** `nix develop --command python3
