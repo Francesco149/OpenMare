@@ -469,6 +469,14 @@ class CaptureConfig:
     # → animbtn_trace.jsonl.  Recovers widget anim periods/phases (the
     # period is total_ms/(framecount·repeat), derived in PlayAnim).
     animbtn_trace:    bool = False
+    # --water-bake-trace (M3 water teal): hook the SGL texture-load exports
+    # for any filename matching /wasser/i and dump its surface struct
+    # (w,h,bpp,flags + the first 64 palette entries off +0x1c) the instant
+    # it loads, plus the SetRenderSource/SetConstantColor state at the first
+    # blits that bind it → water_bake_trace.jsonl. Pins findings/
+    # water-desaturation.md's open: gray-loaded+runtime-tinted vs a teal
+    # variant, and if tinted, the exact constant-color operand.
+    water_bake_trace: bool = False
     # Trace-window override for --text-trace, like minimap_from_frame:
     # start logging at this engine frame regardless of game_mode.
     # -1 = unset (INGAME-gated); 0 = from the very first frame.
@@ -532,6 +540,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
     minimap_jsonl = run_dir / "minimap_blit.jsonl"
     text_jsonl   = run_dir / "text_trace.jsonl"
     animbtn_jsonl = run_dir / "animbtn_trace.jsonl"
+    water_jsonl  = run_dir / "water_bake_trace.jsonl"
     agent_log    = run_dir / "agent.log"
 
     f_audio = audio_jsonl.open("w", buffering=1)
@@ -549,6 +558,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
     f_minimap = minimap_jsonl.open("w", buffering=1)
     f_text  = text_jsonl .open("w", buffering=1)
     f_animbtn = animbtn_jsonl.open("w", buffering=1)
+    f_water = water_jsonl.open("w", buffering=1)
     f_log   = agent_log  .open("w", buffering=1)
 
     captured: list[int] = []
@@ -996,6 +1006,15 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             # --animbtn-trace: CAnimButton PlayAnim/SetStaticFrame calls.
             f_animbtn.write(json.dumps(p) + "\n")
             return
+        if kind in ("water_tex_load", "water_load_name", "water_blit", "water_lock", "water_wide"):
+            # --water-bake-trace: water-asset load dump (palette) + the
+            # SetRenderSource/SetConstantColor state at the blits binding it.
+            f_water.write(json.dumps(p) + "\n")
+            if kind == "water_tex_load":
+                f_log.write(f"[water] LOADED {p.get('name')} handle={p.get('handle')} "
+                            f"{p.get('w')}x{p.get('h')} bpp={p.get('bpp')} "
+                            f"pal[0:4]={p.get('pal', [])[:4]}\n")
+            return
         if kind == "mmdisp":
             # Built minimap display surface bytes (post-build, pre-box/
             # markers), dumped one-shot at FUN_0059ceb0 onLeave. Raw blob +
@@ -1237,6 +1256,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
         f_ct.close(); f_arc.close(); f_simwrite.close(); f_simleaf.close()
         f_watch.close()
         f_anchor.close(); f_minimap.close(); f_text.close()
+        f_animbtn.close(); f_water.close()
         raise SystemExit(msg) from e
 
     win_exe = wslpath_w(cfg.exe)
@@ -1401,6 +1421,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             "minimap_watch":     bool(cfg.minimap_watch),
             "text_trace":        bool(cfg.text_trace),
             "animbtn_trace":     bool(cfg.animbtn_trace),
+            "water_bake_trace":  bool(cfg.water_bake_trace),
             "text_from_frame":   int(cfg.text_from_frame),
             "minimap_panel_x":   int(cfg.minimap_panel_x),
             "release_cursor_clip": bool(cfg.release_cursor_clip),
@@ -1491,6 +1512,7 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
     f_sgl.close();   f_d3d9.close(); f_ddraw.close(); f_ct.close(); f_arc.close()
     f_simwrite.close(); f_simleaf.close()
     f_watch.close(); f_anchor.close(); f_minimap.close(); f_text.close()
+    f_animbtn.close(); f_water.close()
     f_log.close()
 
     return CaptureResult(
@@ -1817,6 +1839,15 @@ def main(argv: list[str] | None = None) -> int:
                          "start, repeat, force) / SetStaticFrame(frame) call "
                          "with the widget ptr, virtual clock + issuing ret → "
                          "animbtn_trace.jsonl (anim periods/phases).")
+    ap.add_argument("--water-bake-trace", action="store_true",
+                    help="M3 water teal: dump the surface struct (w,h,bpp,"
+                         "flags + first 64 palette entries) of any loaded "
+                         "texture whose filename matches /wasser/i, plus the "
+                         "SetRenderSource/SetConstantColor state at the first "
+                         "blits binding it → water_bake_trace.jsonl. Pair "
+                         "with --input-trace traces/new_game.seg.jsonl "
+                         "--force-input --rng-seed 0xC0FFEE to reach the "
+                         "town-load bake. See findings/water-desaturation.md.")
     ap.add_argument("--minimap-panel-x", type=int, default=980, metavar="X",
                     help="Blit-trace dst-x filter (default 980 = right panel "
                          "only). 0 = log every on-screen blit.")
@@ -1960,6 +1991,7 @@ def main(argv: list[str] | None = None) -> int:
         text_trace=args.text_trace,
         text_from_frame=args.text_trace_from_frame,
         animbtn_trace=args.animbtn_trace,
+        water_bake_trace=args.water_bake_trace,
         minimap_panel_x=args.minimap_panel_x,
         force_resolution=fr_tuple,
         rng_seed=args.rng_seed,

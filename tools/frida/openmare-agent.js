@@ -1456,6 +1456,10 @@ function installFrameCounterHook() {
                 // (lazy — it isn't loaded at init), before the world-load burst.
                 if (g_simobj_trace_enabled && !g_simobj_texhook_done)
                     installSimObjTexHooks();
+                // Water-bake texture-name hook: same lazy-install reason
+                // (SGL DLL isn't mapped at agent-init).
+                if (g_water_bake_trace_enabled && !g_water_bake_texhook_done)
+                    installWaterBakeTexHook();
                 // Minimap blit / text traces: refresh the in-game gate once
                 // per frame (cheap; avoids per-event memory reads in hooks).
                 if (g_minimap_trace_enabled || g_text_trace_enabled) {
@@ -5271,6 +5275,251 @@ function installAnimBtnTrace() {
     log('animbtn_trace: hooked PlayAnim(0x4af740) + SetStaticFrame(0x4af970)');
 }
 
+// ─── Water-bake trace (M3: pin retail's terrain-bake water tint) ───────
+// pm71 localized the coastal-water teal (vs the port's gray) to retail's
+// town-load terrain BAKE (a one-time composite into a 32-bit offscreen) —
+// see findings/water-desaturation.md. Two opens it leaves: (a) is the
+// loaded water asset itself gray (matching the port) with a runtime tint
+// applied at bake time, or (b) does retail load an already-teal variant?
+// And if (a), what's the exact tint op (so the port fix is exact, not the
+// finding's empirical +5R/+33G/+29B approximation)?
+//
+// Answers both in one capture:
+//   1. Texture-load dump: hook the SGL DLL's loader exports onLeave; any
+//      loaded filename matching /wasser/i gets its surface struct read back
+//      (w,h,bpp,flags + the +0x1c palette pointer's first 64 entries —
+//      ddraw-dll.md's documented surface layout) → 'water_tex_load'. A gray
+//      dump here proves (a) (matches the port's already-confirmed gray
+//      SGL-decoded palette); teal proves (b) (or a load-time recolor).
+//      Every OTHER loaded filename is also logged (name-only, capped) as a
+//      fallback in case the live filename doesn't contain "wasser".
+//   2. Blit-time state: track the bound SetRenderSource / SetConstantColor
+//      (the EXE thunks the SIMOBJ tracker already proves safe to
+//      double-attach) and, once a water handle is known, dump the first
+//      few DrawBitmapRect/StretchBitmapRect calls that bind it — the
+//      constant-color at those calls is the candidate tint operand if (a)
+//      holds.
+let g_water_bake_trace_enabled = false;
+let g_water_bake_texhook_done  = false;
+const g_water_handles    = {};  // handle (u32) -> filename (matched /wasser/i)
+const g_water_pal_dumped = {};  // handle -> true once its palette is dumped
+let g_water_cur_src      = 0;   // last sgl_SetRenderSource arg
+let g_water_cur_color    = 0xffffffff; // last sgl_SetConstantColor arg
+let g_water_blit_count   = 0;
+let g_water_name_count   = 0;
+let g_water_lock_count   = 0;
+let g_water_wide_count   = 0;
+let g_water_cur_dest     = -99;  // last sgl_SetRenderDest arg
+const WATER_BLIT_CAP = 30;
+const WATER_NAME_CAP = 500;
+const WATER_LOCK_CAP = 60;
+const WATER_WIDE_CAP = 3000;
+const WATER_WIDE_FRAME_LO = 336, WATER_WIDE_FRAME_HI = 340;
+
+function installWaterBakeTexHook() {
+    if (g_water_bake_texhook_done) return;
+    const sgl = Process.findModuleByName(SGL_DLL_NAME);
+    if (!sgl) return;   // not loaded yet — retry next frame tick
+    g_water_bake_texhook_done = true;
+    let nhooked = 0;
+    ['sgl_LoadMemoryTexture', 'sgl_LoadTexture', 'sgl_LoadTextureFromMem']
+    .forEach(function (name) {
+        const exp = sgl.findExportByName(name);
+        if (!exp) return;
+        nhooked++;
+        Interceptor.attach(exp, {
+            onEnter: function (a) {
+                try { this.wb_name = a[0].readAnsiString(); }
+                catch (_) { this.wb_name = null; }
+            },
+            onLeave: function (ret) {
+                if (!g_water_bake_trace_enabled || !this.wb_name) return;
+                const h = ret.toUInt32() >>> 0;
+                if (h === 0) return;
+                if (g_water_name_count < WATER_NAME_CAP) {
+                    g_water_name_count++;
+                    send({kind: 'water_load_name', fn: name, name: this.wb_name,
+                          handle: '0x' + h.toString(16),
+                          frame: g_manual_frame_counter, t_ms: nowMs()});
+                }
+                if (!/wasser/i.test(this.wb_name)) return;
+                g_water_handles[h] = this.wb_name;
+                try {
+                    const surf = ptr('0x' + h.toString(16));
+                    const w = surf.add(0x20).readU16(), hh = surf.add(0x22).readU16();
+                    const bpp = surf.add(0x24).readU8();
+                    const flags = surf.add(0x34).readU32() >>> 0;
+                    const palp = surf.add(0x1c).readPointer();
+                    const pal = [];
+                    if (!palp.isNull()) {
+                        for (let i = 0; i < 64; i++) {
+                            pal.push(palp.add(i * 4).readU32() >>> 0);
+                        }
+                    }
+                    send({kind: 'water_tex_load', fn: name, name: this.wb_name,
+                          handle: '0x' + h.toString(16), w: w, h: hh, bpp: bpp,
+                          flags: '0x' + flags.toString(16), palp: palp.toString(),
+                          pal: pal, frame: g_manual_frame_counter, t_ms: nowMs()});
+                    log('water_bake: LOADED ' + this.wb_name + ' handle=0x' +
+                        h.toString(16) + ' ' + w + 'x' + hh + ' bpp=' + bpp +
+                        ' pal[0..3]=' + pal.slice(0, 4).map(function (x) {
+                            return '0x' + x.toString(16);
+                        }).join(','));
+                } catch (e) { err('water_bake.texload', e.message); }
+            },
+        });
+    });
+    log('water_bake: texture-load hooks installed (' + nhooked + ' loaders)');
+}
+
+function installWaterBakeBlitTrace() {
+    // sgl_SetRenderSource(handle) thunk — track the bound source (double-
+    // attach on an already-hooked VA is safe; SIMOBJ/minimap/text each do
+    // their own independent tracking of the same thunks).
+    Interceptor.attach(rva(SIMOBJ_SRC_VA), {
+        onEnter: function (a) {
+            if (g_water_bake_trace_enabled) g_water_cur_src = a[0].toInt32() >>> 0;
+        },
+    });
+    // sgl_SetConstantColor(argb) thunk — track the bound tint.
+    Interceptor.attach(rva(SIMOBJ_COLOR_VA), {
+        onEnter: function (a) {
+            if (g_water_bake_trace_enabled) g_water_cur_color = a[0].toInt32() >>> 0;
+        },
+    });
+    function onDraw(kindName, nargs) {
+        return function (a) {
+            if (!g_water_bake_trace_enabled) return;
+            if (g_water_blit_count >= WATER_BLIT_CAP) return;
+            if (!(g_water_cur_src in g_water_handles)) return;
+            g_water_blit_count++;
+            const raw = [];
+            for (let i = 0; i < nargs; i++) raw.push(a[i].toInt32());
+            // The load-time palette read (installWaterBakeTexHook) found
+            // +0x1c still NULL — the palette isn't wired up on the surface
+            // object itself even once bound+drawn (verified). Fall back to
+            // the GLOBAL "active palette" pointer render-565-quantization.md
+            // and blit_source_probe.py read for the port's terrain kernel
+            // (ddraw_Dll.dll-relative RVA 0x8d034) — the kernel's actual
+            // source of truth. Once per distinct handle.
+            let pal, palSrc;
+            if (!g_water_pal_dumped[g_water_cur_src]) {
+                g_water_pal_dumped[g_water_cur_src] = true;
+                try {
+                    const surf = ptr('0x' + g_water_cur_src.toString(16));
+                    let palp = surf.add(0x1c).readPointer();
+                    palSrc = 'src+0x1c';
+                    if (palp.isNull()) {
+                        const sgl = Process.findModuleByName(SGL_DLL_NAME);
+                        if (sgl) {
+                            palp = sgl.base.add(0x8d034).readPointer();
+                            palSrc = 'DAT_0506e980-global(0x8d034)';
+                        }
+                    }
+                    if (!palp.isNull()) {
+                        pal = [];
+                        for (let i = 0; i < 64; i++) {
+                            pal.push(palp.add(i * 4).readU32() >>> 0);
+                        }
+                    }
+                } catch (e) { err('water_bake.blitpal', e.message); }
+            }
+            send({kind: 'water_blit', draw: kindName, n: g_water_blit_count,
+                  src: '0x' + g_water_cur_src.toString(16),
+                  name: g_water_handles[g_water_cur_src],
+                  color: '0x' + (g_water_cur_color >>> 0).toString(16),
+                  pal: pal, palSrc: palSrc, args: raw, frame: g_manual_frame_counter,
+                  ret: gva(this.returnAddress), t_ms: nowMs()});
+        };
+    }
+    // sgl_DrawBitmapRect(sx, sy, dx, dy, w, h)
+    Interceptor.attach(rva(SIMOBJ_DRAWRECT_VA), {onEnter: onDraw('draw', 6)});
+    // sgl_StretchBitmapRect(sx, sy, dx, dy, sw, sh, dw, dh)
+    Interceptor.attach(rva(0x004bba80), {onEnter: onDraw('stretch', 8)});
+    // sgl_LockTexture(this, out_struct, mode) — CPU lock probe, bake window
+    // only. The minimap colorizer (FUN_0059ca00) proves this engine
+    // sometimes paints terrain via CPU Lock+poke rather than GPU blits; with
+    // the load-time palette confirmed gray and the tile-blit constant-color
+    // confirmed white (both checked above), a CPU tint pass on the baked
+    // offscreen (~996x982) is the next candidate. Same thunk + out-struct
+    // layout as installMinimapBlitTrace's "Build LockTexture probe".
+    Interceptor.attach(rva(0x004bbb00), {
+        onEnter: function (a) {
+            if (!g_water_bake_trace_enabled) return;
+            if (g_water_lock_count >= WATER_LOCK_CAP) return;
+            const f = g_manual_frame_counter;
+            if (f < 300 || f > 400) return;   // bake window only
+            this.wl_out = a[1];
+        },
+        onLeave: function () {
+            if (!this.wl_out) return;
+            g_water_lock_count++;
+            try {
+                const o = this.wl_out;
+                const w = o.add(8).readS32(), h = o.add(12).readS32(),
+                      pitch = o.add(16).readS32();
+                send({kind: 'water_lock', n: g_water_lock_count, w: w, h: h,
+                      pitch: pitch, frame: g_manual_frame_counter,
+                      ret: gva(this.returnAddress), t_ms: nowMs()});
+            } catch (e) { err('water_bake.lock', e.message); }
+        },
+    });
+    log('water_bake: blit-state hooks installed (cap ' + WATER_BLIT_CAP +
+        ', lock-cap ' + WATER_LOCK_CAP + ')');
+}
+
+// fcn_005861c0 (the function owning the 996x982 Lock above) turned out to be
+// a plain clear-to-black init (Lock mode 3 → write 0xff000000 to every texel
+// → Unlock) — NOT a tint. So neither the loaded palette (gray, confirmed),
+// nor the tile-blit constant-color (white, confirmed), nor this Lock explain
+// the teal. A FillSolidRect-with-blend pass wouldn't bind a "wasser"-named
+// source, so installWaterBakeBlitTrace's source-filtered hook is blind to
+// it. This unfiltered, frame-windowed trace catches EVERYTHING drawn in the
+// [336,339] bake window — including FillSolidRect and any blit bound to a
+// non-water source — to find a tint pass that touches the same region.
+function installWaterBakeWideTrace() {
+    // sgl_SetRenderSource is already tracked into g_water_cur_src by
+    // installWaterBakeBlitTrace (always installed alongside this); only
+    // SetRenderDest is new here.
+    Interceptor.attach(rva(0x004bb9b0), {        // sgl_SetRenderDest
+        onEnter: function (a) {
+            if (g_water_bake_trace_enabled) g_water_cur_dest = a[0].toInt32();
+        },
+    });
+    function inWindow() {
+        const f = g_manual_frame_counter;
+        return g_water_bake_trace_enabled && g_water_wide_count < WATER_WIDE_CAP &&
+               f >= WATER_WIDE_FRAME_LO && f <= WATER_WIDE_FRAME_HI;
+    }
+    function emit(op, nargs, a, retAddr) {
+        g_water_wide_count++;
+        const raw = [];
+        for (let i = 0; i < nargs; i++) raw.push(a[i].toInt32());
+        send({kind: 'water_wide', op: op, n: g_water_wide_count,
+              src: '0x' + g_water_cur_src.toString(16),
+              src_name: g_water_handles[g_water_cur_src] || null,
+              dest: g_water_cur_dest,
+              color: '0x' + (g_water_cur_color >>> 0).toString(16),
+              args: raw, frame: g_manual_frame_counter,
+              ret: gva(retAddr), t_ms: nowMs()});
+    }
+    // sgl_DrawBitmapRect(sx, sy, dx, dy, w, h)
+    Interceptor.attach(rva(SIMOBJ_DRAWRECT_VA), {
+        onEnter: function (a) { if (inWindow()) emit('draw', 6, a, this.returnAddress); },
+    });
+    // sgl_StretchBitmapRect(sx, sy, dx, dy, sw, sh, dw, dh)
+    Interceptor.attach(rva(0x004bba80), {
+        onEnter: function (a) { if (inWindow()) emit('stretch', 8, a, this.returnAddress); },
+    });
+    // sgl_FillSolidRect(x, y, w, h) — not source-bound; the candidate this
+    // trace exists to catch.
+    Interceptor.attach(rva(0x004bb430), {
+        onEnter: function (a) { if (inWindow()) emit('fill', 4, a, this.returnAddress); },
+    });
+    log('water_bake: wide window trace installed (frames ' +
+        WATER_WIDE_FRAME_LO + '-' + WATER_WIDE_FRAME_HI + ', cap ' + WATER_WIDE_CAP + ')');
+}
+
 // ─── RPC surface ────────────────────────────────────────────────────────
 
 rpc.exports = {
@@ -5307,6 +5556,7 @@ rpc.exports = {
             g_text_from_frame = cfg.text_from_frame | 0;
         }
         g_animbtn_trace_enabled = !!cfg.animbtn_trace;
+        g_water_bake_trace_enabled = !!cfg.water_bake_trace;
         if (typeof cfg.minimap_panel_x === 'number') {
             MINIMAP_PANEL_X = cfg.minimap_panel_x | 0;
         }
@@ -5597,6 +5847,16 @@ rpc.exports = {
             // eagerly; the leaf/DrawRect hooks gate on the INGAME arm.
             try { installSimObjTrace(); }
             catch (e) { err('installSimObjTrace', e.message); }
+        }
+        if (g_water_bake_trace_enabled && g_is_retail_target) {
+            // EXE-side RVA hooks (SetRenderSource/SetConstantColor/Draw*) —
+            // retail only, same reason as installSimObjTrace above. The
+            // texture-load half (installWaterBakeTexHook) is SGL-DLL-side
+            // and lazily installed from the frame tick instead.
+            try { installWaterBakeBlitTrace(); }
+            catch (e) { err('installWaterBakeBlitTrace', e.message); }
+            try { installWaterBakeWideTrace(); }
+            catch (e) { err('installWaterBakeWideTrace', e.message); }
         }
         if (g_suppress_real_input) {
             // Pump filter — module-agnostic (hooks user32 exports), so it
