@@ -219,6 +219,20 @@ real wins; everything else in the leaf list is a 1-caller helper.
   (`findings/verified-parity.md`). See
   [`findings/ingame-ui-frame.md`](findings/ingame-ui-frame.md) + quirk #44.
 - **Next (in-game, smaller → larger):**
+  > ⚠️ **Staleness warning (pm73, 2026-07-01):** this subsection's prose was
+  > last meaningfully updated around pm39-43; PROGRESS.md has ~30 more
+  > sessions on top of it (pm44-pm73) that fixed several items this section
+  > still calls "deferred"/"remaining" below (confirmed while chasing an
+  > unrelated water-tint lead — the discrepancy was found by accident, not a
+  > systematic audit). The two corrections below are verified against
+  > `findings/ingame-ui-frame.md` + actual `src/` code; the rest of this
+  > subsection (sim-object render layer especially — `src/worldsim_snapshot.c`/
+  > `creature.c` exist and `tests/test_worldsim_obj.c` passes 154/154, citing
+  > pm64/pm65 building+creature work this card doesn't mention at all) has
+  > **not** been re-verified and should not be trusted at face value. A full
+  > re-audit against `PROGRESS.md`'s pm44-73 entries is warranted before
+  > relying on this card for "what's left" — don't take "far larger" /
+  > "Next" framings below as current without checking the dated log first.
   1. **Dynamic panel widgets** — the bands the static chrome leaves gray:
      minimap, tool-button row (`[BUTTON*]`/`AnimButton*`), the carved detail
      square, and the top-bar money/town/date text (`TopFontID`). The sub-views
@@ -277,24 +291,30 @@ real wins; everything else in the leaf list is a 1-caller helper.
      retail). Whole panel composition now mapped — see
      `findings/ingame-ui-frame.md` §"Panel composition map". **(detail square
      user-confirmed 1:1 2026-06-04; top border deferred.)**
-     **🔍 TOOL-BUTTON ROW fully RE'd (pm39), render alpha-blocked:** 6 alpha
+     **✅ TOOL-BUTTON ROW PORTED (pm39 RE, pm40 rendered, user-confirmed
+     2026-06-04 — corrects this card, found stale pm73):** 6 alpha
      icon-glyphs from `images/menu01.tga` (`TEX16037`, 8 buttons × 4 states,
      32×32 cells) drawn once at town-load via the chrome channel `ret 0x4ad829`
      (NOT `0x551ffb` — that's the NPC-sprite path; pm38 guess corrected) at
      `dy=269`, `dx=panel+33+k·41` — L→R ShipList/Vorlauf/News/Build/LeaveTown/
-     Options (Zoom + NextPlayer hidden in single-player). **Deferred** because the
-     glyphs are alpha-on-transparent with soft wood shadows: the exposed blit is
-     additive-only (quirk #22, no `dst·(1−α)+src·α`), so opaque=black boxes /
-     additive=washed detail. **Joins the cursor + minimap bevel + detail
-     lip/shadow** — all four land together once the **SGL-internal source-alpha
-     blit** is RE'd (now the highest-leverage M2 unblock; see
-     `findings/ingame-ui-frame.md` §"Tool-button row"). **Remaining non-alpha
-     panel gap:** the **top-bar money/date text** + coin button (also likely
-     alpha/font-bound).
-  2. **32-bit texture path** — the whole port render is 16-bit 565 vs retail's
-     32-bit (global; hits the verified terrain identically). Find the texture
-     format-depth flag / surface bpp so chrome **and** terrain snap to bit-exact
-     at once (`findings/ingame-ui-frame.md` §565).
+     Options (Zoom + NextPlayer hidden in single-player). The SGL-internal
+     source-alpha wall (quirk #22) was resolved at pm40 (`src/sgl_alpha.c`
+     `sgl_blit_alpha`, a CPU lerp) and the toolbar now composites true
+     source-alpha over the chrome-D wood. **The cursor and detail lip/shadow
+     landed the same way (pm40/42)** — only the **minimap bevel** is still
+     on the old opaque/additive technique, left as-is because it's already
+     human-confirmed-1:1 and changing its blend mode needs a re-confirm, not
+     a unilateral "fix" (`findings/ingame-ui-frame.md` §"Tool-button row",
+     `findings/verified-parity.md`). **The top-bar money/date text + coin/
+     hourglass buttons are also done** (pm43/45/46 — odometer + animated
+     glint/clock, frame-parity-verified vs retail), so this is **not** a
+     remaining panel gap either.
+  2. ~~**32-bit texture path**~~ — **RESOLVED (pm70, corrects this card,
+     found stale pm73):** the port-wide 565 was the 16-bit `back_buffer`
+     DirectDraw surface the GOG wrapper handed the SGL in windowed mode, not
+     a texture-format flag; fixed by passing `sgl_InitScreen fullscreen=1`
+     (`findings/render-565-quantization.md`). Chrome and terrain are both
+     888 now.
   3. Reconcile the scroll-row derivation 44↔48; coastline-cliff seasonal blit
      (param 26); and — far larger — the sim-object render layer
      (buildings/ships/NPCs, not in the `.town`).

@@ -77,11 +77,19 @@ ENGINE_PROPER_HI = 0x630000
 # when the active front moves; everything else is derived.
 CURRENT_PHASE = (
     "M2 in-game render — live 0.town terrain+vegetation renders in the drop-in "
-    "(--render-town) at 1280x1024, now with the static in-game UI frame chrome "
+    "(--render-town) at 1280x1024, with the static in-game UI frame chrome "
     "(42px top bar + right 284px panel, terrain clipped to the map viewport); "
-    "user-confirmed terrain layout AND chrome placement 1:1 (pm28). Next front: "
-    "the dynamic panel widgets (minimap, tool buttons, detail square, top-bar "
-    "text) — see ROADMAP.md M2."
+    "user-confirmed terrain layout AND chrome placement 1:1 (pm28). Most of the "
+    "dynamic panel widgets are ALSO done now (pm38-46, found stale-vs-ROADMAP.md "
+    "pm73): top-bar text/coin/hourglass, tool-button row, detail square+lip+shadow, "
+    "minimap terrain+frame are ported and several user-confirmed (findings/"
+    "ingame-ui-frame.md, ingame-minimap.md). Genuinely open in that area: the "
+    "minimap's sim markers + viewport-box generalization + its bevel's alpha-mode "
+    "upgrade (deferred pending human re-confirm, not unilateral). Next front: the "
+    "sim-object render layer (buildings/ships/NPCs) — partially started (pm64/65 "
+    "building+creature geometry, tests/test_worldsim_obj.c) but not re-verified "
+    "this session; see ROADMAP.md M2 (flagged there as needing a fuller audit "
+    "against PROGRESS.md pm44-73 before trusting its detail)."
 )
 CURRENT_BLOCKER = (
     "None hard-blocking. The port-wide 565 is FIXED (pm70): windowed mode now "
@@ -96,9 +104,10 @@ CURRENT_BLOCKER = (
     "checked faithful — water statically proven to dispatch the identical case "
     "land uses), so the tint must be a pass outside the bake's per-tile loop or "
     "a global ambient/weather modulate, still unlocated (findings/"
-    "water-desaturation.md); the dynamic in-game panel widgets are unported "
-    "(minimap/buttons/detail/text); the worldcam centre->scroll derivation lands "
-    "row 44 vs live 48 (col matches), so framing is hardcoded to live town-0."
+    "water-desaturation.md); the dynamic panel widgets are MOSTLY ported, see "
+    "Phase above (corrects this line's old 'unported' claim, found stale pm73); "
+    "the worldcam centre->scroll derivation lands row 44 vs live 48 (col "
+    "matches), so framing is hardcoded to live town-0."
 )
 
 FUN_RE = re.compile(r"FUN_([0-9a-fA-F]{6,8})")

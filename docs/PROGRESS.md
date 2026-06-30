@@ -104,7 +104,18 @@ candidate turned up in frames 336-420.** Full blow-by-blow:
    differently, which is a property worth checking directly in any new
    Lock-adjacent function found, before going deep on the math.
 3. The pm70/pm71 deferred picks still stand: human 888 re-confirm; native
-   studio re-capture; tool-button alpha glyphs via `sgl_blit_alpha`.
+   studio re-capture. **Drop "tool-button alpha glyphs via `sgl_blit_alpha`"
+   from this recurring list — it's stale.** Checked while looking for the
+   next task (pm73): `findings/ingame-ui-frame.md` + actual `src/
+   worldrender.c` code confirm the tool-button row, cursor, and detail
+   lip/shadow were ported and user-confirmed back at **pm40 (2026-06-04)** —
+   this bullet has been carried forward unverified since pm70 (2026-06-19/20)
+   for ~4 sessions including this one's own first draft. `ROADMAP.md`'s M2
+   card had the same staleness (now corrected, with a broader staleness
+   warning — see its M2 "Next" section); only the **minimap bevel**'s
+   alpha-mode upgrade is still genuinely open there, and it's intentionally
+   left alone pending human re-confirm (it's already confirmed-1:1 via the
+   old technique).
 
 ## 2026-06-20 (pm72) — M3: water-bake per-tile path EXONERATED (load/blit/clear all faithful) — new `--water-bake-trace` probe
 
