@@ -1581,3 +1581,34 @@ hits at `base_y = dy + h − 11`, then 280/280 forward dst exact;
 verbatim for buildings draws the whole city 11px too high. The horizontal anchor
 also differs: buildings flip the wide right-strip by `+w` per a captured per-sub
 `flip` flag, where the `.let` path uses the `subA` threshold.
+
+## 55. The SGL's blit dispatch case is a pure function of 4 globals/fields — readable statically, unsafe to hook live in retail
+
+`ddraw_Dll.dll`'s non-stretch blit dispatch (`FUN_05014050`, `jmp [eax*4 +
+0x501449c]` at `+0x14219`) picks its kernel from exactly four inputs, checked
+in this priority order — no others, and notably **not** the full `+0x34` flags
+dword, only specific bits of it:
+
+1. a global blend-mode byte (`+0x8d085`) — only `==1` proceeds to (2); other
+   values take fixed-offset branches or a default;
+2. the bound source's `+0x34` flags, tested ONLY against masks `7`, `3`,
+   `0x8000`, `1` in that order (first match wins) — bits 4–14 and ≥16 are
+   never read, so two surfaces can have very different flags dwords and still
+   take the identical branch;
+3. `sgl_GetConstantColor()`'s return value, specifically whether it's `-1`
+   (opaque white / identity);
+4. whether the global active-palette pointer (`+0x8d034`) is non-null — adds
+   `+11` unconditionally in a shared epilogue all branches funnel through.
+
+Land's confirmed-faithful terrain case is 12 = `branch(flags&7==7)` base 1
+(`ConstantColor==-1`) `+11` (palette active). This is **readable from a static
+disassembly** (`r2 -q -c 'af @ 0x05014050; pdf @ 0x05014050' ddraw_Dll.dll`) —
+useful for comparing whether two different blit call sites take the same
+kernel without needing to capture `eax` live. **Do not `Interceptor.attach`
+the dispatch jmp itself (`+0x14219`) against retail** to read `eax` directly —
+the identical hook is proven safe against the port (`blit_source_probe.py`,
+same byte-identical DLL file) but **reliably crashes retail** (process-
+terminated within about one frame of the attach actually being exercised,
+independent of when in the run it's installed). Root cause not pinned; static
+reads of the four inputs above answer the same question with no live-hook
+risk (`findings/water-desaturation.md` §pm73).

@@ -7,6 +7,74 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-01 (pm73) — M3: water-bake blit `kase` PINNED (water = land = case 12) — per-tile/per-dispatch path now fully exonerated
+
+Picked up pm72's #2 next-session pick: confirm which blit-dispatch `kase`
+water's tile blits take inside the SGL DLL, to settle whether a different
+(possibly blending) case explains the teal.
+
+**First attempt failed safely-on-paper but crashed retail.** Extended
+`blit_source_probe.py`'s technique (hook `ddraw_Dll.dll+0x14219`, the
+non-stretch dispatch `jmp [eax*4+0x501449c]`, read `eax` live) into the retail
+agent, filtered to water-bound blits. The identical hook is proven safe
+against the **port** (`blit_source_probe.py`, pm69) — but **reliably crashed
+retail** on both tries: installed eagerly at SGL-DLL-load (~frame 1, mid
+`MAIN_MENU`, died within ~600 ms) and again installed lazily right before the
+bake window (frame 330, died immediately on arming, zero events ever sent).
+Confirmed via SHA1 that retail and the port load the byte-identical DLL file,
+so the crash is specific to exercising this address under retail's fuller
+render load, not a different binary. **Reverted both attempts cleanly** —
+no broken instrumentation left in the tree — and documented the negative
+result (`findings/engine-quirks.md` #55, `findings/water-desaturation.md`
+§pm73) so a future session doesn't re-attempt a live hook there.
+
+**Second attempt: static disassembly, zero retail risk, decisive.** Read the
+dispatch's case-selection function (`FUN_05014050`, the function
+`blit_source_probe.py` already names as the dispatch host) via `r2` instead of
+hooking it live. It computes the case from exactly four inputs in priority
+order: a global blend-mode byte (`+0x8d085`, must be 1), the bound surface's
+`+0x34` flags (tested ONLY against masks `7`/`3`/`0x8000`/`1` — bits 4–14 and
+≥16 are never read), `sgl_GetConstantColor()`'s return value (specifically
+`==-1`), and whether the active-palette global (`+0x8d034`) is non-null
+(`+11` in a shared epilogue). Land's confirmed case 12 = branch
+`flags&7==7`, base 1, `+11`.
+
+Extended the **already-proven-safe** EXE-side blit hook
+(`installWaterBakeBlitTrace`, the `DrawBitmapRect`/`StretchBitmapRect`
+thunks — not the DLL dispatch) to also read `bpp`/`flags`/`+0x37` off the
+bound surface plus the global `blend` byte: passive memory reads, zero new
+`Interceptor.attach` calls, zero new crash surface. Re-ran the unchanged pm72
+capture recipe (full 30 s, clean exit) and measured water's tile blits:
+`blend=1, flags=0x1000027, b37=1, bpp=1, ConstantColor=-1` (all 30 samples
+consistent on `blend`/`color`). `flags` differs from land's `0x1030027` in
+bits 16–17 — but those bits are **never read** by the dispatch function,
+and both values satisfy `flags&7==7`. Every other input matches land's
+exactly. **∴ water computes the identical case 12** — fully derived from
+static analysis + two cheap additions to an already-safe hook, no live read
+of `eax` at the dispatch site needed.
+
+**∴ the entire per-tile/per-dispatch draw path is now exonerated.** Asset
+load (pm72 #1), constant-color modulate (pm72 #2), CPU clear (pm72 #3),
+dispatch case (this session), and the case-12 kernel body (pm72 #4, a pure
+`dest[i]=palette[src[i]]` copy) are all checked and faithful. The teal cannot
+come from anything that runs once-per-tile-blit. Full writeup:
+`findings/water-desaturation.md` §pm73.
+
+### Next session — likely picks
+
+1. **Widen the bake-window probe** past frame 340, AND filter `water_wide` to
+   `dest>0` (offscreen writes only) — the unfiltered wide trace already hit
+   its 3000-event cap within just the original 5-frame `[336,340]` window
+   (mostly ordinary screen draws, not bake-relevant), so widening the frame
+   range without also cutting that noise will just spread the same budget
+   thinner. This is now the **only** remaining per-tile-adjacent lead.
+2. **A global ambient/weather tint** independent of any single draw call
+   (`P2.cfg WEATHER`-keyed or similar) — would need a different probe
+   strategy entirely (e.g. watch for a single bulk modulate over the whole
+   finished offscreen, not a per-tile hook).
+3. The pm70/pm71 deferred picks still stand: human 888 re-confirm; native
+   studio re-capture; tool-button alpha glyphs via `sgl_blit_alpha`.
+
 ## 2026-06-20 (pm72) — M3: water-bake per-tile path EXONERATED (load/blit/clear all faithful) — new `--water-bake-trace` probe
 
 Picked up pm71's #1 next-session item ("pin the bake tint"). Built a direct

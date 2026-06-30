@@ -5395,6 +5395,18 @@ function installWaterBakeBlitTrace() {
             g_water_blit_count++;
             const raw = [];
             for (let i = 0; i < nargs; i++) raw.push(a[i].toInt32());
+            // Global blend-mode byte (blit_source_probe.py's G_BLEND,
+            // ddraw_Dll.dll+0x8d085) — the dispatch fn (FUN_05014050)'s
+            // very first branch is on this byte (cl==1 is the only path
+            // that reaches the flags-bit tests at all; land's confirmed
+            // case 12 measured blend=1). Cheap global read, every call —
+            // not per-handle like the palette, since it's process state,
+            // not a property of the bound surface.
+            let blend;
+            try {
+                const sgl = Process.findModuleByName(SGL_DLL_NAME);
+                if (sgl) blend = sgl.base.add(0x8d085).readU8();
+            } catch (e) { err('water_bake.blend', e.message); }
             // The load-time palette read (installWaterBakeTexHook) found
             // +0x1c still NULL — the palette isn't wired up on the surface
             // object itself even once bound+drawn (verified). Fall back to
@@ -5402,11 +5414,29 @@ function installWaterBakeBlitTrace() {
             // and blit_source_probe.py read for the port's terrain kernel
             // (ddraw_Dll.dll-relative RVA 0x8d034) — the kernel's actual
             // source of truth. Once per distinct handle.
-            let pal, palSrc;
+            let pal, palSrc, flags, b37, bpp;
             if (!g_water_pal_dumped[g_water_cur_src]) {
                 g_water_pal_dumped[g_water_cur_src] = true;
                 try {
                     const surf = ptr('0x' + g_water_cur_src.toString(16));
+                    // blit_source_probe.py (pm69) read these same three
+                    // fields (+0x24 bpp, +0x34 flags, +0x37 selector) at the
+                    // dispatch site and found land's confirmed-faithful case
+                    // 12 always carries flags=0x1030027/b37=1/bpp=1. Reading
+                    // them here — at the EXE-side DrawBitmapRect/Stretch
+                    // thunk, already proven safe to hook — gives the same
+                    // comparison point for water WITHOUT touching the SGL
+                    // DLL's internal dispatch jmp (ddraw_Dll.dll+0x14219):
+                    // hooking that address directly crashed retail outright
+                    // (process-terminated within ~1 frame of install, both
+                    // eagerly at SGL-DLL-load and frame-gated at 330 — see
+                    // water-desaturation.md pm73). If water's blit-time
+                    // (flags, b37, bpp) matches land's, that's strong
+                    // evidence for the same dispatch case without needing
+                    // the unsafe live read of eax at the switch itself.
+                    bpp = surf.add(0x24).readU8();
+                    flags = surf.add(0x34).readU32() >>> 0;
+                    b37 = surf.add(0x37).readU8();
                     let palp = surf.add(0x1c).readPointer();
                     palSrc = 'src+0x1c';
                     if (palp.isNull()) {
@@ -5428,7 +5458,10 @@ function installWaterBakeBlitTrace() {
                   src: '0x' + g_water_cur_src.toString(16),
                   name: g_water_handles[g_water_cur_src],
                   color: '0x' + (g_water_cur_color >>> 0).toString(16),
-                  pal: pal, palSrc: palSrc, args: raw, frame: g_manual_frame_counter,
+                  blend: blend,
+                  bpp: bpp, flags: (flags === undefined) ? undefined : ('0x' + flags.toString(16)),
+                  b37: b37, pal: pal, palSrc: palSrc, args: raw,
+                  frame: g_manual_frame_counter,
                   ret: gva(this.returnAddress), t_ms: nowMs()});
         };
     }

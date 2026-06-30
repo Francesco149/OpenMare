@@ -1,5 +1,17 @@
-# Coastal water renders desaturated gray vs retail's teal (pm68b → pm72)
+# Coastal water renders desaturated gray vs retail's teal (pm68b → pm73)
 
+> **Status (pm73, 2026-07-01):** the **blit-dispatch `kase` is now also
+> exonerated** — water statically proven to dispatch the exact same case 12 as
+> land (the confirmed-faithful palette-copy kernel), via a SAFE static
+> disassembly of the dispatch fn (`FUN_05014050`) + the already-proven EXE-side
+> blit hook, with **no live hook on the dispatch instruction itself** (that was
+> tried first and reliably crashed retail — see "pm73" below, a documented
+> negative result). This closes the **entire per-tile/per-dispatch draw path**:
+> asset, constant-color, CPU-clear, dispatch case, and kernel body are now ALL
+> exonerated. The teal must come from something genuinely outside any single
+> tile's draw call: a pass outside the `[336,340]` frame window, or a global
+> ambient/weather tint applied once per surface/session. See "pm73" below.
+>
 > **Status (pm72, 2026-06-20):** the bake's **per-tile draw path is now fully
 > exonerated** — load, blit, and CPU-clear all checked and all faithful — which
 > **rules out hypothesis (b) outright** and rules out the simple "modulate" form
@@ -7,7 +19,7 @@
 > of the bake didn't capture: either a pass outside the `[336,340]` frame window,
 > or a different blit dispatch (`kase`) than the one already confirmed faithful.
 > See "pm72 — the per-tile path is exonerated" below for the four ruled-out
-> mechanisms + the narrowed next read. **Top open in-game fidelity item.**
+> mechanisms + the narrowed next read.
 >
 > **Status (pm71, 2026-06-20):** localized to retail's **terrain BAKE**. The
 > decisive retail INGAME native capture is now possible (a tooling unlock this
@@ -206,6 +218,103 @@ Reusable tool for whichever comes next: `--water-bake-trace` on
 `tools/frida_capture.py` (see "Tools / data" below) — extend its hooks rather
 than re-deriving the bake-driving recipe.
 
+## pm73 — the blit `kase` is pinned too: water = land = case 12 (the dispatch path is fully exonerated)
+
+Picked up pm72's #2 next-session pick: confirm which dispatch `kase` water's
+tile blits take. Two attempts:
+
+**Attempt 1 (live hook, FAILED — retail crashes):** extended
+`blit_source_probe.py`'s technique (hook `ddraw_Dll.dll+0x14219`, the
+non-stretch blit dispatch `jmp [eax*4+0x501449c]`, and read `eax` at `onEnter`)
+into the retail agent, gated on a bound water handle. **Reliably crashed
+retail** (`process-terminated`, engine frame stuck) on both tries: once
+installed eagerly at SGL-DLL-load (~frame 1, mid `MAIN_MENU` — died within
+~600 ms), and again installed lazily right at frame 330 (died immediately on
+arming, before a single `water_kase` event was ever sent). Since the SAME RVA,
+SAME hook style, on the SAME DLL file (byte-identical between retail and the
+port — confirmed via SHA1) is proven safe in `blit_source_probe.py` against the
+**port**, the crash is specific to hooking this address while **retail**'s full
+game (not just `--render-town`) is live — root cause not pinned (candidates:
+thread-safety of Frida's inline trampoline against a second render-adjacent
+thread, or some other reentrancy this exact address triggers only under
+retail's fuller rendering load). **Do not re-attempt a live hook on
+`ddraw_Dll.dll+0x14219` against retail** — the static approach below answers
+the same question with zero risk.
+
+**Attempt 2 (static disassembly + the already-safe blit hook, SUCCEEDED):**
+read the dispatch's case-selection function statically via `r2` instead of
+hooking it live:
+
+```
+nix develop --command r2 -q -c 'af @ 0x05014050; pdf @ 0x05014050' \
+  "/mnt/c/GOG Games/Patrician 3/ddraw_Dll.dll"
+```
+
+`FUN_05014050` (the function `blit_source_probe.py` already names as the
+dispatch host) computes the case index (`eax`) from exactly four inputs, in
+this priority order:
+
+1. **A global blend-mode byte** (`ddraw_Dll.dll+0x8d085`, `blit_source_probe
+   .py`'s `G_BLEND`): `cl = byte[0x508d085]`. Only `cl==1` falls through to the
+   surface-flags tests below; `cl` ∈ {2,3,5} take fixed-offset branches (+8,
+   +6,+0xa) and anything else defaults to base case 0. Land's confirmed case
+   12 measured `blend=1`.
+2. **The bound source surface's own `+0x34` flags**, read once via the global
+   "current source" pointer (`esi = *[0x506e980] + 0x34` — `blit_source_probe
+   .py`'s `G_SRC`). Tested ONLY against masks `7`, `3`, `0x8000`, and `1`, in
+   that priority order (first match wins) — i.e. only **bits 0–3 and bit 15**
+   of the flags dword are ever read. Land's confirmed-faithful blit measured
+   `flags=0x1030027`; `0x1030027 & 7 == 7` → first branch taken.
+3. **`sgl_GetConstantColor()`'s return value** (called at function entry,
+   result kept in `eax` through the branch tree): each branch's base value
+   depends on whether this equals `-1` (opaque white / identity).
+4. **Whether the active-palette global (`ddraw_Dll.dll+0x8d034`) is non-null**
+   — if so, `+0xb` (11) is added to the base unconditionally, in an epilogue
+   all branches funnel through.
+
+For the matched branch (`flags&7==7`): `base = (ConstantColor==-1) ? 1 : 2`,
+then `+11` if the palette is active → **12** when both hold. This is exactly
+land's confirmed case.
+
+Extended the **already-proven-safe** `installWaterBakeBlitTrace` EXE-side hook
+(the `DrawBitmapRect`/`StretchBitmapRect` thunks — not the risky DLL dispatch)
+to additionally read `bpp`/`flags`/`+0x37` off the bound surface and the
+global `blend` byte, all passive memory reads with **zero new
+`Interceptor.attach` calls** — no new crash surface. Re-ran the unchanged pm72
+capture recipe (full 30 s, clean exit, no crash) and measured water's first
+sampled tile blit (`wasser_neu.aim`, frame 337, all 30 samples consistent):
+
+```
+water:  blend=1  flags=0x1000027  b37=1  bpp=1  color=0xffffffff (ConstantColor == -1)
+land:   blend=1  flags=0x1030027  b37=1  bpp=1  (blit_source_probe.py, pm69)
+```
+
+`flags` differs — `0x1030027` vs `0x1000027`, bits 16–17 — but **those bits are
+never read by `FUN_05014050`** (only bits 0–3 and 15 are tested). Both values
+satisfy `flags&7==7`, both have `ConstantColor==-1` (matches pm72's all-white-
+constant-color finding), both have `blend==1` (confirmed across all 30
+samples), and both bind an active palette (confirmed both at load and blit
+time). **∴ water computes `base=1, +11 = 12` — the identical case land uses,**
+purely from inputs already on the record plus this session's two cheap,
+already-safe additions. No live read of `eax` at the dispatch site was needed
+or used.
+
+**∴ the per-tile/per-dispatch draw path is now exonerated end to end.** Every
+mechanism a single tile's draw call could carry a tint through — the loaded
+asset (pm72 #1), the constant-color modulate (pm72 #2), the CPU clear (pm72
+#3), the dispatch case (this session), and the case-12 kernel body itself
+(pm72 #4, a pure `dest[i]=palette[src[i]]` copy) — is now checked and
+faithful. The teal cannot come from anything that runs once-per-tile-blit; it
+must be either a separate pass outside the bake's per-tile loop (a pass
+outside `[336,340]`, e.g. a first-display finalize step touching the whole
+finished offscreen at once) or state read independently of any single draw
+call (a global ambient/weather modulate, `P2.cfg WEATHER`-keyed or similar).
+Next session should widen `WATER_WIDE_FRAME_HI` past 340 (raising
+`WATER_WIDE_CAP` and/or filtering `water_wide` to `dest>0` offscreen writes
+only, since the unfiltered wide trace already hit its 3000 cap within just the
+original 5-frame window — mostly ordinary screen draws, not bake-relevant) —
+see `tools/frida/openmare-agent.js`'s `installWaterBakeWideTrace`.
+
 ## Tools / data
 
 - **Retail INGAME capture:** `nix develop --command python3
@@ -233,3 +342,16 @@ than re-deriving the bake-driving recipe.
   `[336,340]` frame window, for finding passes that don't bind a
   "wasser"-named source). Retail-only (`g_is_retail_target`-gated); fully
   additive to the proven replay harness, no proxy DLL involved.
+- **`water_blit` now also carries `bpp`/`flags`/`b37`/`blend` (pm73)** — same
+  capture recipe, same file, run against `runs/water-bake-trace-kase` this
+  session. `blend` is a global (`ddraw_Dll.dll+0x8d085`) so it's read on every
+  sampled blit, not once per handle like the palette/flags/b37 dump.
+- **Dispatch case-selection function, static read (pm73, no live hook):**
+  `nix develop --command r2 -q -c 'af @ 0x05014050; pdf @ 0x05014050'
+  "<gamedir>/ddraw_Dll.dll"` — `FUN_05014050`, the function
+  `blit_source_probe.py` already names as the dispatch host. Confirmed the
+  retail game-dir copy and the `--render-town` port load the byte-identical
+  file (`sha1sum`); RVAs carry over unchanged between the two. **Do not
+  `Interceptor.attach` `ddraw_Dll.dll+0x14219` (the dispatch jmp itself)
+  against retail** — reliably crashes the process (see pm73 above); read the
+  case logic statically instead.
