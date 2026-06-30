@@ -1612,3 +1612,30 @@ terminated within about one frame of the attach actually being exercised,
 independent of when in the run it's installed). Root cause not pinned; static
 reads of the four inputs above answer the same question with no live-hook
 risk (`findings/water-desaturation.md` §pm73).
+
+## 56. There's an undocumented per-frame CPU relief-shading pass over the whole in-game screen — but it's channel-symmetric (luminance only, no hue shift)
+
+`Patrician3.exe`'s in-game render dispatcher (the function whose body spans
+`~0x5889e7`–`0x588b17`, called every frame post-`INGAME`) does, after the
+object/NPC passes: `LockTexture(-4 /* screen */, &rect, mode=3)`; if it
+succeeds, calls `FUN_0059e8e0` (decompiled at
+`docs/decompiled/by-address/59e8e0.c`) before unlocking. That function
+rewrites the locked screen **in place**: for each cell of a terrain-height-
+like array (`*(this+0x2c)` entries from `this+0x36`), it computes a slope
+delta `iVar8 = height[next] − height[cur]`, looks up the corresponding screen
+pixel via two projection LUTs, and overwrites all three of its R/G/B bytes as
+`clamp(channel − iVar8, 0, 255)` — i.e. a per-pixel ambient/relief darken-or-
+brighten pass driven by terrain slope, running once per frame over the whole
+viewport.
+
+**The clamp table (`DAT_006e52c7`) carries no color information** — its ctor
+(`FUN_0059d940`) fills it `table[i]=i` for `i<256`, `table[i]=0xff` for
+`256<=i<512`: a plain saturating `clamp(x,0,255)`, reused completely
+unrelated elsewhere (a single-channel terrain-smoothing pass). Crucially the
+**same** `iVar8` is subtracted from R, G, and B identically — so this pass can
+only change brightness, never hue. Found while hunting the water-teal bug
+(`findings/water-desaturation.md` §pm73) and ruled out as that bug's cause
+for exactly this reason (gray, R≈G≈B, can't become teal, G,B≫R, via a
+channel-symmetric transform) — but it's a real, previously-undocumented
+engine behavior worth knowing about for any future general lighting/relief-
+shading parity work.

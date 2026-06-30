@@ -60,6 +60,20 @@ dispatch case (this session), and the case-12 kernel body (pm72 #4, a pure
 come from anything that runs once-per-tile-blit. Full writeup:
 `findings/water-desaturation.md` §pm73.
 
+**Also found and ruled out one "global tint" candidate.** pm72's own
+`water_lock` capture already contained an unanalyzed lead: 33/40 samples are
+a previously-undocumented per-frame pass (`ret=0x5889e7`) that locks the
+**whole 1280×1024 screen** every frame and calls `FUN_0059e8e0` — a real CPU
+relief/slope-shading pass that rewrites the locked screen in place from a
+terrain-height array, via a saturating clamp table (`DAT_006e52c7`, ctor
+`FUN_0059d940`). Looked extremely promising at first (an in-place RGB
+rewrite over the whole screen, gated, once per frame) but the table's own
+initializer shows it's a **plain `clamp(x,0,255)`** applied with the **same**
+delta to R, G, and B — channel-symmetric, so it can only change brightness,
+never hue. Gray can't become teal through it. Ruled out; documented as
+`findings/engine-quirks.md` #56 (real, reusable engine knowledge, just not
+this bug) so it isn't re-chased.
+
 ### Next session — likely picks
 
 1. **Widen the bake-window probe** past frame 340, AND filter `water_wide` to
@@ -67,11 +81,14 @@ come from anything that runs once-per-tile-blit. Full writeup:
    its 3000-event cap within just the original 5-frame `[336,340]` window
    (mostly ordinary screen draws, not bake-relevant), so widening the frame
    range without also cutting that noise will just spread the same budget
-   thinner. This is now the **only** remaining per-tile-adjacent lead.
-2. **A global ambient/weather tint** independent of any single draw call
-   (`P2.cfg WEATHER`-keyed or similar) — would need a different probe
-   strategy entirely (e.g. watch for a single bulk modulate over the whole
-   finished offscreen, not a per-tile hook).
+   thinner. This is now the **only** remaining per-tile-adjacent lead, and
+   the most systematic (capture-driven, not another one-off hypothesis).
+2. **Other global-tint candidates independent of any single draw call**
+   (`P2.cfg WEATHER`-keyed or similar) — pick 1's wider capture may surface
+   the actual mechanism directly; if not, look for a per-channel-ASYMMETRIC
+   pass specifically (the ruled-out 0x5889e7 pass is the template for "where
+   to look" — a per-frame screen-lock — but the next one needs to vary R vs
+   G/B differently to explain the hue shift).
 3. The pm70/pm71 deferred picks still stand: human 888 re-confirm; native
    studio re-capture; tool-button alpha glyphs via `sgl_blit_alpha`.
 

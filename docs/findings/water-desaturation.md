@@ -315,6 +315,47 @@ only, since the unfiltered wide trace already hit its 3000 cap within just the
 original 5-frame window — mostly ordinary screen draws, not bake-relevant) —
 see `tools/frida/openmare-agent.js`'s `installWaterBakeWideTrace`.
 
+### A "global tint" candidate investigated and RULED OUT (pm73): the screen-space relief-shading pass
+
+While looking at `findings/engine-quirks.md` candidates for "code that touches
+the whole composited screen post-bake," the existing `water_lock` data (pm72's
+own capture, never fully read) already contained the lead: 33 of its 40
+samples are a **previously-unanalyzed, undocumented per-frame pass**
+(`ret=0x5889e7`, inside a 1545 B function in the in-game render dispatcher),
+locking the **full 1280×1024 screen surface** (`LockTexture(-4, &rect, mode=
+3)`, surface code `-4` = screen) every frame from 339 onward — i.e., it had
+been hiding in plain sight in data this project already had.
+
+Traced the call: on a successful lock it calls `FUN_0059e8e0` (Ghidra
+decompile at `docs/decompiled/by-address/59e8e0.c`), which — per the
+decompiled C — does an **in-place per-pixel RGB rewrite directly on the
+locked screen buffer** (`param_1` = the locked buffer pointer cached from the
+lock's out-struct, `param_5` = its stride; `puVar1 = local_28*param_5 +
+iVar12*4 + 1 + param_1` is a textbook `row*stride + col*4` address). Per
+pixel, it samples **two neighboring entries of a terrain-height-like array**
+(`in_ECX`-relative, iterated `*(in_ECX+0x2c)` times from `in_ECX+0x36`),
+derives a slope delta `iVar8 = height[next] − height[cur]`, and rewrites all
+three channels as `clamp(channel − iVar8, 0, 255)` via a lookup table
+(`DAT_006e52c7`). This is a genuine, real, previously-undocumented **per-frame
+CPU relief/slope-shading pass** over the rendered screen — exactly the shape
+of a "global tint" candidate.
+
+**Ruled out by checking the table's own initializer** (`FUN_0059d940`, the
+owning object's ctor — `docs/decompiled/all.c:227136-227151`): `DAT_006e52c7`
+is filled `table[i] = i` for `i` in `[0,256)` then `table[i] = 0xff` for `i`
+in `[256,512)` — a **plain saturating clamp**, `clamp(x,0,255)`, with **no
+color information of its own** (the same table is reused completely
+unrelated elsewhere — `docs/decompiled/all.c:227387` — to clamp a 1-byte
+terrain-smoothing pass). Critically, the **same** `iVar8` is subtracted from
+R, G, *and* B identically — a uniform per-channel darken/brighten with
+saturation, not a per-channel-asymmetric curve. **A channel-symmetric
+transform cannot turn gray (R≈G≈B) into teal (G,B ≫ R)** — it can only change
+brightness. So this pass is real, but it is **not** the water-tint mechanism.
+Noted here so a future session doesn't re-discover and re-chase the same
+lead; see `findings/engine-quirks.md` #56 for the mechanism itself (it's
+real, reusable engine knowledge — relevant to any future general lighting/
+relief-shading parity work — even though it isn't this bug's cause).
+
 ## Tools / data
 
 - **Retail INGAME capture:** `nix develop --command python3
