@@ -7,6 +7,62 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-06-20 (pm72) — M3: water-bake per-tile path EXONERATED (load/blit/clear all faithful) — new `--water-bake-trace` probe
+
+Picked up pm71's #1 next-session item ("pin the bake tint"). Built a direct
+Frida probe of retail's terrain bake (`--water-bake-trace`, new flag on
+`tools/frida_capture.py` + `tools/frida/openmare-agent.js` — fully additive,
+no proxy DLL, hooks the EXE-side SGL thunks directly so it sees the bake's
+draws the native-studio proxy is blind to). Ran it against retail driven to
+INGAME via the proven `new_game.seg.jsonl` replay + `rng 0xC0FFEE` seed.
+
+**Four mechanisms checked, all exonerated:**
+
+1. Retail's *loaded* `wasser_neu.aim` palette (read off the kernel's active-
+   palette global at first bind, since the surface's own `+0x1c` is NULL
+   until then) is **gray** — mean RGB (96.2, 97.1, 110.5), the same blue-gray
+   shape as the port's already-confirmed (90.2, 95.8, 104.8). **Rules out
+   hypothesis (b)** (a teal asset variant) outright.
+2. The water tile blits (`draw_layer` @ `0x586693`, 361 sampled, 34×21 tiles)
+   all carry `SetConstantColor(0xffffffff)` — opaque white, no tint. **Rules
+   out a simple per-tile modulate** (the leading form of hypothesis (a)).
+3. The bake's one CPU `Lock` on the 996×982 offscreen (frame 338) belongs to
+   a 112-byte function (`fcn_005861c0`, disassembled via `r2`) that's a plain
+   clear-to-opaque-black (`this->vtable[0x34]()` load → `Lock(this+0x34,
+   mode 3)` → nested loop writes literal `0xff000000` everywhere → `Unlock`)
+   — not a tint.
+4. Re-disassembled pm69's palette-expand kernel (`0x508e12b`) end to end:
+   `dest[i] = palette[src[i]]`, a pure copy with no second operand. Confirms
+   it can't be tinting anything, for whichever case dispatches to it.
+
+Bonus: the same wide probe caught a **108-instance near-transparent
+(alpha≈6%) overlay** through the same `draw_layer` call site at coastal-edge-
+shaped offsets — almost certainly the already-ported `klippen_flut` overlay
+(pm68b), and per pm68b's own measurement irrelevant to *open*-water teal
+(noted, not pursued).
+
+**∴** the per-tile draw path is now fully exonerated. The teal must come from
+something this capture didn't see: a pass outside the `[336,340]` frame
+window, a *different* blit `kase` for water specifically (never confirmed
+this session — land's case 12 is faithful, but water might not dispatch
+there), or a global ambient/weather tint the rasterizer reads independent of
+per-call `SetConstantColor`. Full writeup: `findings/water-desaturation.md`
+§pm72.
+
+### Next session — likely picks
+
+1. **Widen the bake-window probe** past frame 340 (a first-display-only
+   finalize pass would land right around/after the SUBSCREEN→INGAME
+   transition, which this session's `[336,340]` window may have just missed
+   the tail of) — `--water-bake-trace` is already built; only the
+   `WATER_WIDE_FRAME_*` bounds need adjusting.
+2. **Pin water's blit `kase`** — extend `blit_source_probe.py`'s dispatch-RVA
+   technique (`0x14219`, already proven for the port) into the retail agent,
+   filtered to `draw_layer`'s water-bound calls, to see whether it matches
+   land's confirmed-faithful case 12 or a different (possibly blending) case.
+3. The pm70/pm71 deferred picks still stand: human 888 re-confirm; native
+   studio re-capture; tool-button alpha glyphs via `sgl_blit_alpha`.
+
 ## 2026-06-20 (pm71) — M3: water teal localized to retail's town-load terrain BAKE + retail INGAME native capture UNLOCKED
 
 Chased the top in-game fidelity gap (coastal water gray vs retail's teal) with the

@@ -90,8 +90,10 @@ CURRENT_BLOCKER = (
     "content 0.4%; --sgl-coop-windowed reverts (findings/render-565-quantization.md). "
     "Open items: human visual re-confirm of the 888 frames + a centered VISIBLE "
     "window is deferred (fix verified headless via grab + ddsurf probe); the water "
-    "palette loads desaturated gray vs retail teal (pm68b, separate real gap, now "
-    "the top fidelity item); the dynamic in-game panel widgets are unported "
+    "palette loads desaturated gray vs retail teal (pm68b, top fidelity item) — "
+    "pm72 ruled out a teal asset variant, a per-tile color modulate, and the "
+    "bake's CPU clear-to-black, so the tint is still unlocated (findings/"
+    "water-desaturation.md); the dynamic in-game panel widgets are unported "
     "(minimap/buttons/detail/text); the worldcam centre->scroll derivation lands "
     "row 44 vs live 48 (col matches), so framing is hardcoded to live town-0."
 )

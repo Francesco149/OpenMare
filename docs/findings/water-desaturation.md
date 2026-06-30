@@ -1,5 +1,14 @@
-# Coastal water renders desaturated gray vs retail's teal (pm68b → pm71)
+# Coastal water renders desaturated gray vs retail's teal (pm68b → pm72)
 
+> **Status (pm72, 2026-06-20):** the bake's **per-tile draw path is now fully
+> exonerated** — load, blit, and CPU-clear all checked and all faithful — which
+> **rules out hypothesis (b) outright** and rules out the simple "modulate" form
+> of (a). The teal must come from a mechanism this session's direct Frida probe
+> of the bake didn't capture: either a pass outside the `[336,340]` frame window,
+> or a different blit dispatch (`kase`) than the one already confirmed faithful.
+> See "pm72 — the per-tile path is exonerated" below for the four ruled-out
+> mechanisms + the narrowed next read. **Top open in-game fidelity item.**
+>
 > **Status (pm71, 2026-06-20):** localized to retail's **terrain BAKE**. The
 > decisive retail INGAME native capture is now possible (a tooling unlock this
 > session — see "Retail INGAME capture" below) and it shows retail renders the
@@ -11,14 +20,6 @@
 > frame (no bake) → gray water. **So the teal is introduced in retail's town-load
 > terrain bake, a step the port does not perform.** NOT a 565 artefact (the
 > port-wide 565 is separately FIXED — [`render-565-quantization.md`](render-565-quantization.md)).
-> **Still open (honest):** the water SOURCE is consumed *inside* that bake, which
-> renders through an **offscreen surface vtable the studio proxy does not hook**
-> (it hooks only the secondary), so the proxy captures `resid 7` as an
-> already-baked *snapshot* and never sees the bake's water-tile blits. So
-> **(a) gray-source tinted at bake** vs **(b) a teal water asset baked** is now
-> localized to the bake but not yet pinned — the read needs a Frida hook on the
-> bake's water-tile blit (the offscreen vtable) or on the `.lgr` texture-load.
-> Top open in-game fidelity item.
 
 ## Symptom (pm68b)
 
@@ -126,6 +127,85 @@ ratios exceed 1). Apply as a per-water-tile modulate/overlay in `worldrender`'s
 terrain composite, then visually verify vs retail. Defer until the exact bake op
 (above) is pinned, to avoid baking in a guessed transform.
 
+## pm72 — the per-tile path is exonerated (load/blit/clear all faithful)
+
+Built a direct Frida probe of retail's bake (`--water-bake-trace`, new flag on
+`tools/frida_capture.py` + `tools/frida/openmare-agent.js` — additive, no
+proxy needed, hooks the EXE-side SGL thunks directly so it sees the bake's
+draws the studio proxy is blind to). Four checks, each closing one candidate:
+
+1. **Loaded palette is GRAY, not teal — (b) is REFUTED.** The palette pointer
+   at the surface's documented `+0x1c` (`ddraw-dll.md`) is NULL until first
+   bind, so read it off the kernel's "active palette" global
+   (`DAT_0506e980`-adjacent, `ddraw_Dll.dll+0x8d034`) at the first tile blit
+   that binds `wasser_neu.aim` instead. Result: mean RGB **(96.2, 97.1,
+   110.5)** — R≈G, B moderately higher, the same blue-gray shape as the
+   port's already-confirmed load **(90.2, 95.8, 104.8)**. Nowhere near teal
+   (86,121,126 — G and B both well above R). Retail loads the *same kind of
+   gray asset* the port does; there is no teal `wasser_neu_<n>` variant in
+   play.
+2. **Tile-blit constant-color is WHITE — the simple "modulate" form of (a) is
+   REFUTED.** Tracked `SetRenderSource`/`SetConstantColor` state at every
+   `DrawBitmapRect`/`StretchBitmapRect` that binds a `wasser_neu.aim` handle
+   during the bake (`draw_layer` @ `0x586693`, 34×21 tiles, matching
+   `iso.ini`'s `TileSize`). **361 sampled tile blits, ALL at
+   `SetConstantColor(0xffffffff)`** (opaque white = identity, no tint). A
+   uniform per-tile color modulate is not how the teal is introduced.
+3. **The bake's CPU `Lock` is a plain clear, not a tint.** A wide
+   `LockTexture` probe over the bake window caught a lock on a **996×982**
+   buffer (pitch 3984 = 996×4, i.e. the offscreen's exact dimensions) at
+   frame 338, from return address `0x5861db`. Disassembled the owning
+   function (`fcn_005861c0`, 112 B, `vendor/original/Patrician3.exe`, via
+   `r2`):
+   ```
+   this->vtable[0x34]()                  ; the per-object "load" virtual
+   surf = this+0x34                      ; now populated by the load
+   if (LockTexture(surf, &lr, /*mode*/3))
+       for (row..) for (col..) buf[col] = 0xff000000;  // opaque BLACK
+   Unlock(surf)
+   ```
+   A nested-loop clear-to-opaque-black, full stop — not a recolor. (The
+   loop's inner/outer bounds both read the *same* stack slot, i.e. the same
+   struct field; whether that's a genuine square-clear quirk or an
+   ASCII-offset misread doesn't change the conclusion — every write is the
+   literal constant `0xff000000`, no source/blend operand in sight.) This is
+   "allocate the offscreen → clear it → blit tiles on top", the unsurprising
+   shape of a fresh composite target, not the teal mechanism.
+4. **The confirmed-faithful palette kernel has no hidden operand.**
+   Re-disassembled pm69's `0x508e12b` (`ddraw_Dll.dll`) end-to-end:
+   `movzx eax, byte [edx+esi]` (read 1-byte index) → `mov eax,[ecx+eax*4]`
+   (palette[index]) → `mov [edi+edx*4], eax` (write verbatim). A pure copy,
+   no AND/blend/second-operand. Confirms pm69's framing was already exact —
+   *if* water tiles dispatch through this case, the kernel itself cannot be
+   the source of any tint.
+
+**Bonus, unrelated finding:** the same wide probe also caught a **108-instance
+near-transparent (`alpha=0x0f/255`) overlay** through the *same* `draw_layer`
+call site, bound to a distinct, not-yet-named source handle, at coastal-edge-
+shaped dest offsets (negative Y, narrow/variable width-height — shoreline
+silhouettes, not flat tiles). This is almost certainly the already-known,
+already-ported **`klippen_flut`** coastal-flood overlay (pm68b). Per pm68b's
+own measurement, **open water away from the coastline has no `klippen_flut`
+tile present**, so this overlay is very unlikely to explain the general
+open-water teal — noted for completeness, not pursued further this session.
+
+**∴ narrowed next read.** With load, the per-tile modulate, the CPU clear,
+and the known kernel all exonerated, the teal must come from one of:
+   - a pass **outside the `[336,340]` engine-frame capture window** (the
+     probe's `WATER_WIDE_FRAME_*` bounds — widen them, or watch past
+     `INGAME` for a first-display-only finalize pass), or
+   - a **different blit `kase`** for water specifically (pm69's `blit_source_
+     probe.py` showed the dispatch is a runtime switch on the source's own
+     flags; this session never confirmed *which* case number water's
+     `+0x37`/`+0x34` select in retail — it could differ from land's
+     confirmed-faithful case 12 even with identical `SetConstantColor`), or
+   - a **global ambient/weather tint** the rasterizer reads independently of
+     per-call `SetConstantColor` (a `P2.cfg WEATHER`-keyed multiply applied
+     once per surface/session, not per draw).
+Reusable tool for whichever comes next: `--water-bake-trace` on
+`tools/frida_capture.py` (see "Tools / data" below) — extend its hooks rather
+than re-deriving the bake-driving recipe.
+
 ## Tools / data
 
 - **Retail INGAME capture:** `nix develop --command python3
@@ -140,3 +220,16 @@ terrain composite, then visually verify vs retail. Defer until the exact bake op
   /tmp/water --pattern "*[Ww]asser*[Nn][Ee][Uu]*"` → `iso/let/Wasser_NEU.lgr`.
 - Measured port water (565-era grab): `(80,92,96)`; retail `(86,121,126)`;
   retail baked `resid 7`: `(90,127,131)`.
+- **Water-bake probe (pm72):** `nix develop --command python3
+  tools/frida_capture.py --run-dir runs/water-bake-trace --input-trace
+  traces/new_game.seg.jsonl --force-input --rng-seed 0xC0FFEE --force-windowed
+  --hide-window --turbo --turbo-step-ms 17 --silent-audio --anchor-trace
+  --water-bake-trace --max-frames 360 --duration-ms 30000` → `runs/
+  water-bake-trace/water_bake_trace.jsonl` (kinds: `water_tex_load` — surface
+  struct + palette dump for any `/wasser/i`-matching load; `water_load_name` —
+  every OTHER loaded filename, capped, for fallback visibility;
+  `water_blit`/`water_lock` — state at the first N draws/locks binding a
+  water handle; `water_wide` — unfiltered draws/fills/stretches in the
+  `[336,340]` frame window, for finding passes that don't bind a
+  "wasser"-named source). Retail-only (`g_is_retail_target`-gated); fully
+  additive to the proven replay harness, no proxy DLL involved.
