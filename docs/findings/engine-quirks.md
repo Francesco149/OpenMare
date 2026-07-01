@@ -2099,3 +2099,72 @@ either. `worldtick_hooks_t::fn_00535450` stays a `NULL` hook.
 > This session's r2 disassembly of both `0x535450` and `0x530400`.
 > `/opt/src/ref/p3-lib/p3-api/src/data/office.rs`. Full derivation:
 > `findings/game-world-tick.md` §"`FUN_00535450`".
+
+## 65. `FUN_00535630` resolves its own "why 15" mystery — it's a saturation ceiling, fed by a newly-found inter-town byte matrix at `GAME_WORLD+0x6c`
+
+`FUN_00535630` (97 bytes) is `FUN_00535450`'s (quirk #64) merchant-tracker
+post-processing callee — the one pm83 left unread, flagging the "why 15,
+not 0" fresh-buffer baseline as an open mystery. It answers its own
+question: 15 (`0xf`) is the exact ceiling this function clamps every
+per-town "days without an office" byte to, so seeding a fresh buffer at
+15 just starts it pre-saturated — no "just started tracking" special case
+needed anywhere else.
+
+Byte-level r2 confirms it takes exactly one argument (`ret 4`, the
+per-slot buffer pointer) — no `this`; it reads `GAME_WORLD` fields
+through the same fixed-address globals `FUN_00535450` uses
+(`DAT_006de4b0` == `GAME_WORLD+0x10`, `town_count`), not through a passed
+pointer. The "second register argument" pm83's write-up flagged at the
+call site is `this` reloaded into `ecx` right before the `call` — but
+`FUN_00535630`'s first instruction clobbers `ecx` immediately, so that
+load is provably dead. The *real* second read of that same stack slot
+happens right *after* the call (`mov edi,[esp+0x10]`), restoring `edi`
+(temporarily repurposed as a raw buffer pointer inside the caller's own
+active-merchant branch) back to `this` for the caller's next loop
+iteration — a red herring, now closed.
+
+For each town `A` where the buffer reads 0 (the merchant currently has an
+office there, per `FUN_00535450`'s zero-on-presence write), the function
+scans every town `B` and calls `FUN_00531b70(A, B)` — a new
+`__thiscall(GAME_WORLD, town_a, town_b)` accessor that bounds-checks both
+indices against `town_count` and returns a byte from
+`*(GAME_WORLD+0x6c)`, a `town_count`×`town_count` row-major matrix
+(`matrix[A*town_count+B]`) — **not previously named anywhere in this
+port or in `p3-lib`**. The byte decays to a 1-16 bucket (`(byte>>4)+1`)
+and, if smaller than `B`'s current counter, overwrites it — i.e. a town
+close enough to a real office (by whatever metric `+0x6c` encodes; a
+sea/land distance or travel-cost table is the obvious guess, unconfirmed)
+gets treated as "less absent" than its own aging counter says, down to a
+floor of 1 (self-distance never beats an actual 0). Towns with *no*
+current office presence (buffer byte `!= 0`) just get clamped to the 15
+ceiling if the daily `+1` increment pushed them over it.
+
+```c
+// FUN_00535630(buffer) — this = none; reads GAME_WORLD via fixed globals
+for (town_a = 0; town_a < town_count; town_a++) {
+    if (buffer[town_a] == 0) {                       // has an office now
+        for (town_b = 0; town_b < town_count; town_b++) {
+            byte d = FUN_00531b70(town_a, town_b);   // GAME_WORLD+0x6c matrix
+            byte decayed = (d >> 4) + 1;              // 1..16
+            if (decayed < buffer[town_b])
+                buffer[town_b] = decayed;              // proximity floor
+        }
+    } else if (buffer[town_a] > 15) {
+        buffer[town_a] = 15;                          // saturation ceiling
+    }
+}
+```
+
+Not ported — same boundary as quirks #61/#63/#64 (no merchant/town/office
+runtime data model). `GAME_WORLD+0x6c` isn't added to `gameworld_t`
+either: nothing ported reads it, and (per the same judgment call as
+quirk #64's `SUBOBJ`) speculative fields with no consumer aren't worth
+modeling yet.
+
+> 📍 `docs/decompiled/by-address/{535630,531b70}.c`. This session's r2
+> disassembly of `0x535630`, `0x531b70`, and a linear re-read of the
+> `0x535450` call site (Ghidra's decompile there elides the `this`-reload
+> the same way quirk #63 found elsewhere). `/opt/src/ref/p3-lib` checked
+> for `GAME_WORLD+0x6c`/`town+0x2c8`/`office+0x2c6` — none independently
+> named (unlike every other offset this quartet touched). Full
+> derivation: `findings/game-world-tick.md` §"`FUN_00535630`".

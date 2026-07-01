@@ -7,6 +7,69 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-01 (pm84) — M3: `FUN_00535630` shaped out — resolves pm83's "why 15" mystery + a new `GAME_WORLD+0x6c` inter-town matrix (quirk #65)
+
+Follow-on to pm83 (same session), picking up its own "Next session" pick
+#3: `FUN_00535630` (97 bytes), `FUN_00535450`'s own merchant-tracker
+post-processing callee — the one pm83 left unread. Small function, but it
+closed a real loose end and turned up a genuinely new `GAME_WORLD` field.
+
+**Resolves the "why 15, not 0" mystery.** `FUN_00535630` clamps every
+per-town "days without an office" byte to a ceiling of 15 — so
+`FUN_00535450`'s "final pass" seeding a freshly-tracked merchant's buffer
+with 15 (via `FUN_00639f20`, confirmed this session as the CRT `memset`)
+just starts it pre-saturated at the ceiling this function would clamp it
+to anyway. No separate "just initialized" case needed; the baseline was
+never mysterious, just downstream of a function this port hadn't read
+yet.
+
+**Closed pm83's other loose end too:** the "second register argument"
+feeding the call site, flagged "not analyzed." A byte-level r2 read
+(needed again — Ghidra's decompile of the *caller* elides a `this`-reload
+around the call, same pattern quirk #63 hit) showed it's a dead load:
+`this` gets reloaded into `ecx` right before the call as routine codegen,
+but `FUN_00535630` clobbers `ecx` as its very first instruction and never
+reads it. The *actual* second read of that stack slot is right *after*
+the call, restoring a register the callee's own active-branch had
+repurposed. A red herring, not a hidden parameter.
+
+**New field: `GAME_WORLD+0x6c`, a `town_count`×`town_count` byte matrix**
+— read (bounds-checked) by a new small accessor, `FUN_00531b70`, and used
+to propagate a proximity-based "coverage" value to nearby towns: any town
+within a decayed-distance bucket of an actual office gets treated as less
+stale than its own pure aging counter says. Unlike every other
+`GAME_WORLD` offset the case-0 quartet touched this week (`+0x8`, `+0x10`,
+`+0x18`, `+0x68`, `+0x74`, `+0x78`, `+0xa`, all exact `p3-lib` matches),
+`+0x6c` has **no** `p3-lib` counterpart — checked directly, nothing sits
+between its documented `+0x18` and `+0x68`. Working guess is an
+inter-town distance/travel-cost table, from usage only — not confirmed,
+and no producer/writer located this session (open question).
+
+**Not ported, no source changes this session** — same boundary as
+quirks #61/#63/#64 (no merchant/town/office runtime data model), and
+`GAME_WORLD+0x6c` is deliberately not added to `gameworld_t` either
+(nothing ported reads it, so modeling it now would be speculative). Full
+derivation: `findings/game-world-tick.md` §"`FUN_00535630`"; quirk #65 in
+`findings/engine-quirks.md`.
+
+### Next session — likely picks
+
+1. **Build a runtime merchant/town/office data model** — unchanged from
+   pm83, still the shared blocker for three shaped-but-inert callees
+   (`FUN_0054de90`, `FUN_005315c0`, `FUN_00535450`) plus now a fourth,
+   smaller one (`FUN_00535630`) riding on the same missing model.
+2. **Pivot off case-0** (fully exhausted, including its one-level-deep
+   callee) to a different dispatch slot. Cheapest candidates by size:
+   `FUN_00633a90` (68 bytes — the every-tick per-entity loop body,
+   `*0x6df270 + i*0x1024`) or `FUN_006127c0` (354 bytes — already
+   partially named "Class11 tick" via p3-lib's `HANDLE_CLASS11_TICK`).
+3. **Find `GAME_WORLD+0x6c`'s producer** — nothing writes it in any path
+   traced so far; world-load time is the obvious place to look next to
+   the towns/offices array setup, but unconfirmed.
+4. Unchanged low-priority backlog: which UI control sets speed_mode/
+   one_day_mode, the new-game day-of-year source, the water-tint search,
+   the native-studio blind-spot tooling fix, human 888 re-confirm.
+
 ## 2026-07-01 (pm83) — M3: `FUN_00535450` shaped out — the case-0 quartet is now COMPLETE (quirk #64)
 
 Follow-on to pm82 (same session), picking up its own "Next session" pick

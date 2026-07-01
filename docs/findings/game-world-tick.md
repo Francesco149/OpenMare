@@ -766,10 +766,10 @@ quirk #61):
   / increment-on-absence logic coherent. Net effect: **a per-(tracked
   merchant, town) counter of consecutive days with no office there** —
   reset to 0 the instant the merchant re-opens one, growing by 1 every day
-  they don't have one. Finishes with `FUN_00535630(buffer, ...)` — a
-  second register argument (some saved local) feeds this call too, not
-  further analyzed; the callee itself (97 bytes) is a natural next read
-  but out of scope this session.
+  they don't have one. Finishes with `FUN_00535630(buffer, ...)` —
+  **RESOLVED this session, see §"`FUN_00535630`" below**: the "second
+  register argument" is a dead/redundant `this` reload, and the callee
+  applies a proximity-decay + 15-ceiling saturation pass (quirk #65).
 - **If inactive** (`merchant+8 != 0`): reset the slot (`0xff`) and free
   its buffer (`FUN_0064f7e2`, confirmed an 11-byte thin wrapper around
   `FUN_0063a1b6` — the CRT `free()`, pairing with `FUN_0064f7b9`'s
@@ -826,6 +826,110 @@ data model the other two case-0 callees are already blocked on.
 > (`get_next_office_of_merchant_index`, already cited quirk #63). Quirk
 > #64 (`findings/engine-quirks.md`).
 
+## `FUN_00535630` — the merchant-tracker's proximity-decay + saturation pass; resolves "why 15" + a new `GAME_WORLD+0x6c` matrix (quirk #65)
+
+Follow-on to `FUN_00535450` (quirk #64, same day): its own callee,
+previously flagged "a natural next read but out of scope." 97 bytes.
+Ghidra's decompile is faithful this time (single `param_1`, no elided
+receiver) — but pm83's write-up flagged an open loose end at the *call
+site*: a "second register argument (some saved local)" feeding the call,
+not analyzed. Resolving that needed a byte-level r2 read of both
+`FUN_00535630` and the `0x535450` call site.
+
+**Confirmed a plain 1-argument free function, not a method.** `ret 4`:
+one stack argument, the per-slot 40-byte buffer pointer. No `this` — its
+first instruction overwrites `ecx` with `DAT_006de4b0` (== `GAME_WORLD+
+0x10`, `town_count`), reading `GAME_WORLD` fields through the same
+fixed-address globals `FUN_00535450` itself uses rather than through a
+passed pointer — consistent with `GAME_WORLD` being a fixed-address
+singleton: any function can address its fields via `this+off` *or* the
+bare `DAT_<addr>` constant, and the compiler picks whichever it likes.
+
+**The "second register argument" is a dead load, not a real parameter.**
+At the call site (`FUN_00535450`, `0x535546`), `ecx` is reloaded from
+`[esp+0x10]` — a stack spill of the original incoming `this`
+(`GAME_WORLD+0xe8`, pushed at function entry, `push ecx` @ `0x535450`) —
+immediately before the `call`. But `FUN_00535630` clobbers `ecx` as its
+very first instruction, so that load is provably unused. The *meaningful*
+second read of that same stack slot is the instruction right *after* the
+call returns (`mov edi,[esp+0x10]`), which restores `edi` — temporarily
+repurposed inside `FUN_00535450`'s own "active merchant" branch as a raw
+buffer pointer (`mov edi,[esi]` @ `0x535509`) — back to `this` for the
+caller's next loop iteration. Both instructions target the identical
+stack slot (`esp` returns to its pre-call value once `FUN_00535630`'s own
+`ret 4` cleans its one argument); the load-before-call is just redundant
+"reload `this` before a call" codegen that happens not to matter here,
+not a hidden parameter.
+
+**The algorithm: propagate proximity coverage, then saturate.** For each
+town `A` (`0..town_count`) where the buffer already reads 0 (per
+`FUN_00535450`'s zero-on-presence write — town `A` currently has one of
+this merchant's offices), scan every town `B` and call
+`FUN_00531b70(GAME_WORLD, A, B)` — a small (45-byte) new accessor that
+bounds-checks both indices against `town_count` (`GAME_WORLD+0x10`) and
+returns a byte from `*(GAME_WORLD+0x6c)[A * town_count + B]`: a
+**`town_count`×`town_count` row-major byte matrix, not previously named
+anywhere in this port or in `p3-lib`.** The byte decays to a 1-16 bucket
+(`(raw>>4)+1`) and, if smaller than `B`'s current counter, overwrites it
+— so a town within the matrix's "close" range of an actual office is
+treated as less-stale than its own pure aging counter says (self-distance
+never wins outright: `A`'s own decayed value bottoms out at 1, never
+`< 0`). Towns with no current presence (buffer byte `!= 0`) instead just
+get clamped to 15 if `FUN_00535450`'s daily `+1` pushed them over it:
+
+```c
+// this session's transcription — GAME_WORLD read via fixed globals, no `this` arg
+void FUN_00535630(uint8_t *buffer /* per-slot, town_count-ish bytes */) {
+    uint32_t town_count = GAME_WORLD.town_count;              // DAT_006de4b0
+    for (uint32_t a = 0; a < town_count; a++) {
+        if (buffer[a] == 0) {
+            for (uint32_t b = 0; b < town_count; b++) {
+                uint8_t raw = FUN_00531b70(a, b);              // GAME_WORLD+0x6c[a*town_count+b]
+                uint8_t decayed = (raw >> 4) + 1;               // 1..16
+                if (decayed < buffer[b]) buffer[b] = decayed;
+            }
+        } else if (buffer[a] > 15) {
+            buffer[a] = 15;
+        }
+    }
+}
+```
+
+**This closes pm83's "why 15, not 0" question**: 15 is exactly this
+function's saturation ceiling, so `FUN_00535450`'s "final pass" seeding a
+freshly-tracked merchant's buffer with 15 (via `FUN_00639f20`, confirmed
+this session as the CRT `memset` — `rep stosd` dword-fill plus a byte
+tail loop, `cdecl` cleanup, the standard MSVC intrinsic shape) means a new
+merchant simply starts pre-saturated at the ceiling this function would
+clamp it to anyway — no separate "just initialized" branch needed
+anywhere.
+
+**`GAME_WORLD+0x6c` and `FUN_00531b70` are new — not confirmed by
+`p3-lib`.** Every other `GAME_WORLD` offset the case-0 quartet touched
+(`+0x8`, `+0x10`, `+0x18`, `+0x68`, `+0x74`, `+0x78`, `+0xa`) had an exact
+`p3-lib` match; `+0x6c` doesn't (checked `game_world.rs` directly — no
+field between the documented `+0x18` and `+0x68`). Plausibly an
+inter-town distance/cost table (a "coverage radius" decay is the natural
+fit for a byte matrix gating this kind of logic), but that's a guess from
+usage, not an independently confirmed identity — left as an open question
+below rather than asserted as fact.
+
+**Not ported** — same boundary as quirks #61/#63/#64: no merchant/town/
+office runtime data model exists to hang this on. `GAME_WORLD+0x6c` is
+deliberately *not* added to `gameworld_t` either (same judgment call as
+quirk #64's `SUBOBJ`): nothing ported reads it yet, so modeling it now
+would be speculative.
+
+> 📍 `docs/decompiled/by-address/{535630,531b70}.c`. This session's r2
+> disassembly: `pdf @ 0x535630`, `pdf @ 0x531b70`, and a linear `pD 466 @
+> 0x535450` re-read (`docs/decompiled/by-address/535450.c`'s own Ghidra
+> decompile elides the call-site `this`-reload the same way quirk #63
+> found elsewhere — needed the byte-level read to resolve it).
+> `/opt/src/ref/p3-lib/p3-api/{game_world.rs,data/office.rs,town/mod.rs}`
+> checked for `GAME_WORLD+0x6c`/`town+0x2c8`/`office+0x2c6` — none
+> independently named (unlike every other offset this quartet touched).
+> Quirk #65 (`findings/engine-quirks.md`).
+
 ## Still open
 
 - **Which UI control sets `STATIC_OPERATIONS+0x92c`** (the speed-mode
@@ -852,7 +956,15 @@ data model the other two case-0 callees are already blocked on.
   `0x9f8`, independently ALSO == `findings/save-load.md`'s `DAT_006de508`),
   `+0x74` = offices array (stride `0x44c`). Still only inferred-not-
   confirmed: `+0x14` (tick — solid via usage, just not independently named
-  by `p3-lib`), `+0x8b`, `+0xe8`.
+  by `p3-lib`), `+0x8b`, `+0xe8`. **New this session (quirk #65), also
+  unconfirmed:** `+0x6c` — a pointer to a `town_count`×`town_count`
+  row-major byte matrix, read by `FUN_00531b70(GAME_WORLD, a, b)`
+  (bounds-checked). Only reader found so far; no producer/writer traced
+  yet (world-load time is the obvious place to look, alongside the
+  towns/offices arrays) and `p3-lib` has no field there at all. Distance
+  or travel-cost table is the working guess from usage (gates a
+  proximity-decay pass in `FUN_00535630`), not an independently confirmed
+  identity.
 - **The per-tick side functions are mostly still black boxes** beyond
   their call signature: `FUN_004f7bb0`, `FUN_0051ba10`,
   `FUN_0052d7d0`, `FUN_006349f0`, `FUN_00506720`, `FUN_004d85c0`,

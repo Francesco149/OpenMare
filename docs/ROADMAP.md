@@ -390,7 +390,7 @@ real wins; everything else in the leaf list is a 1-caller helper.
   success-path-only, not "either exit") and an unrelated "AUTO" heartbeat
   side-mechanism riding the same enqueue call, deliberately not ported —
   quirk #59.
-- **Since pm78 (pm79-83, 2026-07-01): wired live, epoch resolved, the
+- **Since pm78 (pm79-84, 2026-07-01): wired live, epoch resolved, the
   case-0 quartet is fully shaped — the "not yet wired" line above is
   STALE.** RESOLVED pm79: `GAME_WORLD.tick`'s epoch is the Single-Game
   settings dialog's STARTJAHR default (1345, quirk #60), and
@@ -411,8 +411,13 @@ real wins; everything else in the leaf list is a 1-caller helper.
   against `p3-lib` (`offices_count`/`town_count`/`towns`/`offices`, all
   exact offset/stride matches — `town_count` was previously the
   ambiguously-named `entity_count`), and quirk #64 cross-confirmed the
-  `+0x74`/`+0x8` offices fields a second, independent way. Full
-  session-by-session trail: `findings/game-world-tick.md`.
+  `+0x74`/`+0x8` offices fields a second, independent way. **pm84**: the
+  quartet's last loose end, `FUN_00535450`'s own `FUN_00535630` callee,
+  is shaped too (quirk #65) — a proximity-decay + 15-ceiling saturation
+  pass over the merchant-tracker buffer, closing pm83's "why 15, not 0"
+  question and turning up a new, `p3-lib`-unconfirmed `GAME_WORLD+0x6c`
+  inter-town byte matrix. Full session-by-session trail:
+  `findings/game-world-tick.md`.
 - **Entry: RESOLVED (pm75, 2026-07-01).** `GAME_WORLD` @ `0x006DE4A0` is a
   fixed-address struct (not heap+vtable — that theory was a dead lead, see
   below). Its tick counter (`+0x14`) is advanced by a plain non-virtual
