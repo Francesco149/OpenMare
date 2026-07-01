@@ -8,8 +8,8 @@ own engine callees ported, so it can land today with zero new dependencies. Sort
 OpenMare's src/ is still a thin drop-in shell, so this set is small today and grows as ports land. For the *forward* port path (WinMain → title → menu → campaign) that isn't yet reachable from
 ported code, see `ROADMAP.md`.
 
-- frontier functions: **234**
-- of those, zero-dependency **leaves: 82** (recommended order below)
+- frontier functions: **237**
+- of those, zero-dependency **leaves: 84** (recommended order below)
 
 ## Leaf shortlist — portable today (top 40 by ported-caller count)
 
@@ -207,17 +207,19 @@ ported code, see `ROADMAP.md`.
 | 0x4c7a90 | 414 | 1 | 5 |  |
 | 0x4d85c0 | 1126 | 1 | 56 |  |
 
-### contract bytecode VM + town economy + char mgmt + world tick + ships (5)
+### contract bytecode VM + town economy + char mgmt + world tick + ships (7)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
 | 0x503ac0 | 61 | 1 | 1 |  |
+| 0x500820 | 152 | 1 | 0 | ✓ |
+| 0x5006f0 | 174 | 1 | 1 |  |
 | 0x4f99b0 | 389 | 1 | 0 | ✓ |
 | 0x50dc50 | 392 | 1 | 1 |  |
 | 0x4f7bb0 | 2470 | 1 | 17 |  |
 | 0x506720 | 5519 | 1 | 54 |  |
 
-### settlement data + caravan logistics + diplomacy + building + naval ops (66)
+### settlement data + caravan logistics + diplomacy + building + naval ops (67)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -258,8 +260,10 @@ ported code, see `ROADMAP.md`.
 | 0x544830 | 109 | 1 | 1 |  |
 | 0x554190 | 109 | 1 | 2 |  |
 | 0x557bb0 | 110 | 1 | 1 |  |
+| 0x52a020 | 123 | 1 | 1 |  |
 | 0x54e520 | 127 | 1 | 0 | ✓ |
 | 0x556380 | 129 | 1 | 3 |  |
+| 0x529f90 | 133 | 1 | 0 | ✓ |
 | 0x5311d0 | 133 | 1 | 0 | ✓ |
 | 0x554e60 | 149 | 1 | 4 |  |
 | 0x54f290 | 152 | 1 | 0 | ✓ |
@@ -272,7 +276,6 @@ ported code, see `ROADMAP.md`.
 | 0x549040 | 235 | 1 | 4 |  |
 | 0x543f10 | 239 | 1 | 1 |  |
 | 0x5482d0 | 254 | 1 | 3 |  |
-| 0x5315c0 | 274 | 1 | 4 |  |
 | 0x54ca20 | 278 | 1 | 3 |  |
 | 0x549190 | 315 | 1 | 1 |  |
 | 0x52d7d0 | 376 | 1 | 1 |  |

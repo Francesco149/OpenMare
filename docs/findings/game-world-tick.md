@@ -599,6 +599,121 @@ ticking) and the live Start→INGAME path — pushed to the llm-feed
 (`x4 NEAREST` crop of the rendered top bar, both paths). The population/
 town/kontor strings are still hardcoded — no subsystem loads that data yet.
 
+## `FUN_005315c0` — monthly per-town + daily/weekly per-office tick callee; confirms `+0x68`/`+0x74`/`+0x8`/`+0x18` against p3-lib (quirk #63)
+
+`FUN_005310d0`'s case-0 sibling on the *other* side (`fn_005310d0();
+fn_005315c0(is_new_week); fn_0054de90(); fn_00535450(tick);` — pm81's own
+"next session" pick #1), `FUN_005315c0` (274 bytes) is exactly the pick
+that was flagged "worth a quick look before committing" — and paid off far
+past a quick look: a byte-level r2 read (Ghidra's decompile elides every
+`this`-pointer setup for its four callees, rendering them as zero-argument
+calls since they're all `__thiscall`s) turned into **the richest
+GAME_WORLD field confirmation yet**, cross-checked exactly against
+`p3-lib`'s independently-written `game_world.rs`/`town/mod.rs`/`office.rs`
+(`/opt/src/ref/p3-lib`, already the source for quirks #57/#58/#61).
+
+**Shape** (`this = GAME_WORLD`, `param_1 = is_new_week`):
+
+```c
+// Block A — gated on day-of-month==1 (packed clock's day byte, GAME_WORLD+0x0)
+if (*this == 1)
+    for (i = 0; i < town_count; i++)
+        FUN_0052a020(&towns[i]);              // this=town; monthly per-town step
+
+// Block B — unconditional, every day
+for (i = 0; i < town_count; i++) {
+    town = &towns[i];
+    for (office_idx = town->first_office_index;  // town+0x784
+         office_idx < offices_count;              // GAME_WORLD+0x8
+         office_idx = offices[office_idx].next_office_in_town) {  // office+0x2ca
+        FUN_00500820(&offices[office_idx]);       // this=office; daily per-office step
+        if (is_new_week)
+            FUN_005006f0(&offices[office_idx]);   // this=office; weekly per-office step
+    }
+    if (is_new_week) {
+        avg = (town->f0x2d8*3 + town->f0x2dc*2 + town->f0x2e0) * town->b0x6f8 / 10;
+        FUN_00529f90(town, avg, 1);               // this=town; weekly per-town stat update
+    }
+}
+```
+
+(`towns`/`offices` here are `GAME_WORLD+0x68`/`+0x74`; the exact asm — not
+just the Ghidra decompile — is in `docs/decompiled/by-address/5315c0.c`
+plus a live r2 disassembly this session, since Ghidra's rendering shows
+all four calls as zero-argument (`FUN_0052a020(); FUN_00500820();
+FUN_005006f0(); FUN_00529f90(arg, 1);`) — it silently drops the
+`this`-pointer `mov ecx, ...` immediately preceding each `call`. See
+quirk #63 for the general caveat: Ghidra can under-attribute a thiscall
+receiver the same way it's previously been caught under-counting stack
+args, just for a different register.)
+
+**Every offset this function touches matches `p3-lib` exactly** — the
+strongest cross-reference run yet, and it resolves three separate open
+items from this doc's own "Still open" section in one pass:
+
+| offset | this session (byte-level) | `p3-lib` (`/opt/src/ref/p3-lib/p3-api/src/…`) | match |
+|---|---|---|---|
+| `GAME_WORLD+0x08` | u16 loop-terminator bound | `game_world.rs get_offices_count()` reads `+0x08` (u16) | exact |
+| `GAME_WORLD+0x10` | u32 bound, both blocks | `game_world.rs get_towns_count()` reads `+0x10` (u16) | same offset (port keeps the u32 read width the disassembly uses — see below) |
+| `GAME_WORLD+0x68` | array ptr, stride `0x9f8`, walked `town_count` times | `game_world.rs get_town()`: `towns_address=get(0x68)`, `TOWN_SIZE=0x9F8` (`town/mod.rs`) | exact |
+| `GAME_WORLD+0x74` | array ptr, stride `0x44c`, indexed by office index | `game_world.rs get_office()`: `base=get(0x74)`, `OFFICE_SIZE=0x44C` (`data/office.rs`) | exact |
+| town `+0x784` | u16, linked-list head | `town/mod.rs get_first_office_index()` reads `+0x784` | exact |
+| office `+0x2ca` | u16, linked-list "next" | `data/office.rs get_next_office_in_town_index()` reads `+0x2ca` | exact |
+
+Two bonus resolutions this table implies, both flagged as open in this doc
+before today:
+
+- **`GAME_WORLD+0x68` is independently confirmed a *second* way**: it's
+  exactly `0x006DE4A0 + 0x68 = 0x006DE508` — `findings/save-load.md`'s
+  already-documented `DAT_006de508` ("towns array, stride `0x9f8`"),
+  found by a wholly different RE effort (the save/load work, not the tick
+  work). Same address, same stride, a third independent source.
+- **`GAME_WORLD+0x18`**, previously an open "offices/towns?" ambiguity
+  from `p3-api`'s own doc comment, is p3-lib's `get_raw_town_ids()` — a
+  **40-entry inline `TownId` array**, not a pointer at all. Not touched by
+  `FUN_005315c0`, so not independently re-confirmed this session, but the
+  ambiguity is resolved by simply reading `p3-lib` more carefully.
+
+**This closes the `entity_count`/`town_count` discrepancy this doc has
+flagged since the pm75-77 struct-layout work**: `GAME_WORLD+0x10` is the
+**town count**, full stop — not a generically-named "entity count" that
+happened to also bound towns. Renamed throughout the port:
+`gameworld_t.entity_count` → `.town_count` (mechanical, mirrors quirk
+#61's `count_a`→`merchant_count` precedent), plus two new fields for the
+now-confirmed arrays: `.offices_count` (`+0x8`), `.towns` (`+0x68`,
+`GAMEWORLD_TOWN_STRIDE=0x9f8`), `.offices` (`+0x74`,
+`GAMEWORLD_OFFICE_STRIDE=0x44c`) — `src/worldtick.{c,h}`,
+`tests/test_worldtick.c`. All three new/renamed fields default NULL/zero
+and stay inert: same "no subsystem populates this yet" boundary as
+`merchants`/`merchant_count` since quirk #61, now extended to towns and
+offices too.
+
+**Not fully RE'd, and deliberately not ported.** The four callees
+(`FUN_0052a020` 123B, `FUN_00500820` 152B, `FUN_005006f0` 174B,
+`FUN_00529f90` 133B — all small, all plausible quick reads for a future
+session) are still black boxes beyond their `this`-pointer target and, for
+`FUN_00529f90`, its two computed arguments. The weighted-average formula
+(`town[0x2d8]*3 + town[0x2dc]*2 + town[0x2e0]`, scaled by a byte weight at
+`town+0x6f8`, divided by 10) reads like a recency-weighted 3-sample
+smoothing of some per-town history (population or price trend are
+plausible guesses given the 3:2:1 recency weighting, but `p3-lib` doesn't
+independently name `+0x2d8`/`+0x2dc`/`+0x2e0`/`+0x6f8`, so this stays
+speculation, not a confirmed field identity). More importantly, as with
+`FUN_0054de90`, **the port has no runtime town/office data model at all**
+— `src/town.c`/`townrec.c` are the *static* map-load records from
+`findings/save-load.md`, a completely different struct from this
+GAME_WORLD-resident, dynamically-updated town/office record `FUN_005315c0`
+walks. Building that runtime model is the real prerequisite for porting
+this function's body (same conclusion `FUN_0054de90`'s write-up reached
+for merchants) — recorded here as groundwork.
+
+> 📍 `docs/decompiled/by-address/5315c0.c` (Ghidra decompile) + this
+> session's `r2 -q -c 'af @ 0x5315c0; pdf @ 0x5315c0'
+> vendor/original/Patrician3.exe` (byte-level, resolves the elided
+> `this`-pointer setups). `/opt/src/ref/p3-lib/p3-api/src/{game_world,
+> town/mod,data/office}.rs`. Port: `src/worldtick.{c,h}` field
+> rename+additions. Quirk #63 (`findings/engine-quirks.md`).
+
 ## Still open
 
 - **Which UI control sets `STATIC_OPERATIONS+0x92c`** (the speed-mode
@@ -611,37 +726,37 @@ town/kontor strings are still hardcoded — no subsystem loads that data yet.
   but not traced to a function the way `STARTJAHR` was; presumably a fixed
   scenario-template constant. Low priority — a single fixed number, not a
   formula gap.
-- **`GAME_WORLD`'s full struct layout** — `+0xa`/`+0x78` are now confirmed
-  as the **merchant count / merchants array** (quirk #61, §"`FUN_0054de90`"
-  above — exact match against `p3-lib`'s `get_merchant()`, both offset and
-  `MERCHANT_SIZE` stride). Still only inferred-not-confirmed: `+0x14`,
-  `+0x10`, `+0x8b`, `+0xe8` (this session's own reads), plus `+0x0`/`+0x4`
-  from the live watch (the packed clock / clockword, decoded via the
-  epoch section above but not independently named by `p3-lib`). `p3-api`'s
-  `game_world.rs` also claims offices/towns at `+0x08`/`+0x10`/`+0x18` —
-  **note `+0x10` there is typed `u16` (towns_count) but this session's
-  static read treats it as a full `u32` loop bound (`entity_count`)**, an
-  open discrepancy worth resolving before trusting either source blindly
-  at that offset (it's plausible `entity_count` isn't towns at all — nothing
-  here confirms it the way `+0xa`/`+0x78` are now confirmed as merchants).
-  `+0x0`/`+0x4` (packed clock / clockword) are no longer just "observed
-  live" either — `FUN_005310d0` (below) is the fully-RE'd function that
-  derives both from `tick`, byte-verified (immediates + a live-dumped
-  table), so their exact semantics are as solid as `+0xa`/`+0x78`'s now.
+- **`GAME_WORLD`'s full struct layout** — mostly resolved now. `+0xa`/
+  `+0x78` are the **merchant count / merchants array** (quirk #61, exact
+  match vs `p3-lib`'s `get_merchant()`). `+0x0`/`+0x4` (packed clock /
+  clockword) are fully derived from `tick` by `FUN_005310d0`, byte-verified
+  (quirk #62). **`+0x8`/`+0x10`/`+0x18`/`+0x68`/`+0x74` are now ALSO
+  confirmed** (quirk #63, §"`FUN_005315c0`" above) — `+0x8` =
+  offices_count, `+0x10` = **town_count** (this resolves the discrepancy
+  this bullet used to flag: `p3-api` types it `u16` but the disassembly
+  reads/writes the full `u32`; both agree it's the *town* count, not a
+  generic "entity count" — renamed in the port), `+0x18` = a 40-entry
+  inline `TownId` array (not a pointer), `+0x68` = towns array (stride
+  `0x9f8`, independently ALSO == `findings/save-load.md`'s `DAT_006de508`),
+  `+0x74` = offices array (stride `0x44c`). Still only inferred-not-
+  confirmed: `+0x14` (tick — solid via usage, just not independently named
+  by `p3-lib`), `+0x8b`, `+0xe8`.
 - **The per-tick side functions are mostly still black boxes** beyond
-  their call signature: `FUN_005315c0`, `FUN_00535450`, `FUN_004f7bb0`,
-  `FUN_0051ba10`, `FUN_0052d7d0`, `FUN_006349f0`, `FUN_00506720`,
-  `FUN_004d85c0`, `FUN_00613da0`, `FUN_006127c0`, `FUN_00633a90`. Each is
-  presumably a whole subsystem's per-tick step (economy/AI/ships/
-  notifications) — future sessions' scope, one at a time. Two exceptions
-  now: `FUN_0054de90`'s *shape* (not full byte-level behavior) is
-  understood (see its dedicated section) but not port-ready (no merchant
-  data model exists); `FUN_005310d0` is fully RE'd **and ported** (its own
-  section below) — `gameworld_date_from_tick()`, wired live into the
-  top-bar date text. Note `worldtick_hooks_t::fn_005310d0` itself is still
-  a `NULL` hook (the port calls the date function directly for display,
-  not through the tick-dispatch hook slot — nothing else needs the
-  side-effect of `GAME_WORLD+0x0`/`+0x4` being refreshed yet).
+  their call signature: `FUN_00535450`, `FUN_004f7bb0`, `FUN_0051ba10`,
+  `FUN_0052d7d0`, `FUN_006349f0`, `FUN_00506720`, `FUN_004d85c0`,
+  `FUN_00613da0`, `FUN_006127c0`, `FUN_00633a90`. Each is presumably a
+  whole subsystem's per-tick step (economy/AI/ships/notifications) —
+  future sessions' scope, one at a time. Three exceptions now:
+  `FUN_0054de90` and `FUN_005315c0`'s *shapes* (not full byte-level
+  behavior) are understood (see their dedicated sections) but neither is
+  port-ready (no merchant/town/office data model exists yet);
+  `FUN_005310d0` is fully RE'd **and ported** (its own section above) —
+  `gameworld_date_from_tick()`, wired live into the top-bar date text.
+  Note `worldtick_hooks_t::fn_005310d0` itself is still a `NULL` hook (the
+  port calls the date function directly for display, not through the
+  tick-dispatch hook slot — nothing else needs the side-effect of
+  `GAME_WORLD+0x0`/`+0x4` being refreshed yet); `fn_005315c0` is also
+  still `NULL` (not port-ready).
 - **`FUN_00546870`'s other operation cases** (`0xC1`-`0xC6`+) and its 23
   call sites are unexplored beyond the `0xC4` path traced here.
 - The `ROADMAP.md` subsystem-map's old `0x4e4984 (tick)` citation: confirmed

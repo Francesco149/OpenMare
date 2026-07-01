@@ -1944,3 +1944,85 @@ genuinely advances as ticks accumulate, instead of being frozen forever.
 > `TOPBAR_MONTH_ABBREV`. Full derivation: `findings/game-world-tick.md`
 > §"`FUN_005310d0`"; UI-side history: `findings/ingame-ui-frame.md`
 > "Money/date formatting".
+
+## 63. Ghidra silently drops `this`-pointer setups for thiscall callees it can't attribute — and reading the real asm turned a "quick look" into the widest `GAME_WORLD` field confirmation yet
+
+`FUN_005315c0` (274 bytes, `FUN_005310d0`'s case-0 sibling on the other
+side) decompiles in Ghidra as four calls that all take **zero arguments**:
+`FUN_0052a020(); FUN_00500820(); FUN_005006f0(); FUN_00529f90(arg, 1);`.
+That's wrong in the most misleading possible way for a `__thiscall`: Ghidra
+elided the `mov ecx, ...` immediately before each `call`, so the decompile
+reads as four parameterless calls when every one of them is actually a
+method call on a specific record pointer. A byte-level r2 read
+(`r2 -q -c 'af @ 0x5315c0; pdf @ 0x5315c0' vendor/original/Patrician3.exe`)
+recovers all four receivers, and they turn out to walk two arrays through
+`GAME_WORLD` that hadn't been named in this port before:
+
+- Gated on day-of-month==1 (the packed clock's day byte, `GAME_WORLD+0x0`):
+  for each of `GAME_WORLD+0x10` towns (array at `+0x68`, stride `0x9f8`),
+  call `FUN_0052a020(town)` — a monthly per-town step.
+- Unconditionally, every day: for each town, walk a linked list of that
+  town's offices — starting at `town+0x784`, through an array at
+  `GAME_WORLD+0x74` (stride `0x44c`), following each office's `+0x2ca`
+  "next" field, terminated at the sentinel `GAME_WORLD+0x8` — calling
+  `FUN_00500820(office)` daily and, if `is_new_week`, also
+  `FUN_005006f0(office)`. Once per town on a new week, also
+  `FUN_00529f90(town, weighted_avg, 1)`, where `weighted_avg` is a 3:2:1
+  recency-weighted average of `town+0x2d8/+0x2dc/+0x2e0` scaled by a byte
+  weight at `town+0x6f8` (plausibly population or price-trend smoothing —
+  not independently named, so not a confirmed identity, just a plausible
+  read).
+
+**Every offset this touches matches `p3-lib` exactly** — `game_world.rs`
+(`/opt/src/ref/p3-lib`, already cross-referenced for quirks #57/#58/#61):
+
+```rust
+pub fn get_offices_count(&self) -> u16 { unsafe { self.get(0x08) } }
+pub unsafe fn get_towns_count(&self) -> u16 { self.get(0x10) }
+pub fn get_town(&self, town_index: u8) -> TownPtr {
+    let towns_address: u32 = unsafe { self.get(0x68) };       // TOWN_SIZE = 0x9F8
+    TownPtr::new(towns_address + town_index as u32 * TOWN_SIZE)
+}
+pub fn get_office(&self, office_index: u16) -> OfficePtr {
+    let base_address: u32 = unsafe { self.get(0x74) };        // OFFICE_SIZE = 0x44C
+    OfficePtr::new(base_address + office_index as u32 * OFFICE_SIZE)
+}
+```
+
+— plus `TownPtr::get_first_office_index()` (`+0x784`) and
+`OfficePtr::get_next_office_in_town_index()` (`+0x2ca`), both exact
+matches for the linked-list head/next fields the disassembly reads. Two
+of these resolve open ambiguities this port had already flagged:
+`GAME_WORLD+0x68` is independently *also* `findings/save-load.md`'s
+`DAT_006de508` (`0x006DE4A0+0x68`, "towns array, stride `0x9f8`",
+found by the unrelated save/load RE effort — a third independent source
+on the same field), and `GAME_WORLD+0x18` — previously flagged as an open
+"offices/towns?" ambiguity — is p3-lib's `get_raw_town_ids()`, a 40-entry
+**inline** `TownId` array, not a pointer at all.
+
+**Resolves the `entity_count`/`town_count` naming discrepancy** flagged
+since the pm75-77 struct-layout work: `p3-api` types `GAME_WORLD+0x10` as
+`u16` (`towns_count`) while this port's disassembly read uses the full
+`u32` — both agree on *what* it counts, though: towns, not a generic
+"entity". Renamed throughout the port: `gameworld_t.entity_count` →
+`.town_count` (mirrors quirk #61's `count_a`→`merchant_count` precedent),
+plus new inert fields for the newly-confirmed arrays: `.offices_count`
+(`+0x8`), `.towns` (`+0x68`), `.offices` (`+0x74`) — `src/worldtick.{c,h}`,
+`tests/test_worldtick.c`. Mechanical rename/addition, no behavior change;
+all three stay NULL/zero, same "no subsystem populates this yet" boundary
+`merchants`/`merchant_count` have had since quirk #61.
+
+`FUN_005315c0` itself is deliberately **not ported**: its four callees
+(`FUN_0052a020` 123B, `FUN_00500820` 152B, `FUN_005006f0` 174B,
+`FUN_00529f90` 133B) are still black boxes beyond their receiver, and — as
+with `FUN_0054de90`'s merchants — the port has no runtime town/office data
+model at all (`src/town.c`/`townrec.c` are the unrelated *static* map-load
+records). `worldtick_hooks_t::fn_005315c0` stays a `NULL` hook.
+
+> 📍 `docs/decompiled/by-address/5315c0.c` (Ghidra decompile, shows the
+> elided-receiver calls); this session's r2 disassembly (byte-level,
+> resolves them). `/opt/src/ref/p3-lib/p3-api/src/{game_world,town/mod,
+> data/office}.rs`. Port: `src/worldtick.{c,h}` field rename+additions.
+> Full derivation: `findings/game-world-tick.md`
+> §"`FUN_005315c0` — monthly per-town + daily/weekly per-office tick
+> callee".

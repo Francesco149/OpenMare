@@ -58,14 +58,41 @@
  *              FUN_00530e80 at all — not modeled here, no known behavior)
  *     +0x4    clockword  day-of-year-like field; only its low u16 is read
  *                        by the catch-up loop (case 3/7 param)
+ *     +0x8    offices_count  u16; confirmed quirk #63 — exact match vs
+ *                        p3-lib's `get_offices_count()`. Terminator
+ *                        sentinel for the per-town office linked list
+ *                        `FUN_005315c0` walks (see +0x74); not modeled as
+ *                        a dispatch bound here, no office subsystem exists
  *     +0xa    merchant_count  u16; dispatch bound for stagger case 1/6 AND
  *                        the treasury-clamp record count — same field,
  *                        reused (quirk #61: confirmed as the merchant
  *                        count, not a generic "count_a" — see +0x78)
- *     +0x10   entity_count  u32; dispatch bound for case 3/7 AND the
- *                        per-tick entity-loop bound/count
+ *     +0x10   town_count  u32; dispatch bound for case 3/7 AND the
+ *                        per-tick entity-loop bound/count. Renamed from
+ *                        "entity_count" (quirk #63): confirmed exactly
+ *                        against p3-lib's `get_towns_count()` (typed u16
+ *                        there; this port keeps the full u32 read width
+ *                        the disassembly actually uses) AND, independently,
+ *                        against `FUN_005315c0`'s own +0x68 array walk
+ *                        (below) — both agree it's the town count, not a
+ *                        generic entity count
  *     +0x14   tick       u32; the live sim clock. TICKS_PER_DAY=256,
  *                        TICKS_PER_WEEK=1792 (both p3-lib cross-referenced)
+ *     +0x18   (40-entry inline `TownId` array — p3-lib's
+ *              `get_raw_town_ids()`; NOT a pointer. Resolves the old
+ *              "+0x18 offices/towns?" ambiguity flagged in
+ *              findings/game-world-tick.md. Not modeled, no consumer yet)
+ *     +0x68   towns      pointer to the towns array, stride 0x9f8
+ *                        (`GAMEWORLD_TOWN_STRIDE`); confirmed quirk #63
+ *                        two independent ways — p3-lib's `get_town()`
+ *                        (`towns_address + index*TOWN_SIZE`, TOWN_SIZE ==
+ *                        0x9f8 exactly) AND findings/save-load.md's
+ *                        already-documented `DAT_006de508` (same stride),
+ *                        which is exactly `0x006DE4A0+0x68`
+ *     +0x74   offices    pointer to the offices array, stride 0x44c
+ *                        (`GAMEWORLD_OFFICE_STRIDE`); confirmed quirk #63
+ *                        — p3-lib's `get_office()` (`base + index*
+ *                        OFFICE_SIZE`, OFFICE_SIZE == 0x44c exactly)
  *     +0x78   merchants  pointer to the merchants array, stride 0x650;
  *                        confirmed quirk #61 — `FUN_005303c0(i)` (the
  *                        accessor `FUN_0054de90`'s daily merchant walk
@@ -117,6 +144,12 @@
                                               * exactly 365 days (FUN_005310d0, quirk #61-adjacent) */
 #define GAMEWORLD_MERCHANT_STRIDE 0x650u    /* byte stride of the +0x78 merchants array; ==
                                               * p3-lib's MERCHANT_SIZE (quirk #61) */
+#define GAMEWORLD_TOWN_STRIDE     0x9f8u    /* byte stride of the +0x68 towns array; ==
+                                              * p3-lib's TOWN_SIZE, and independently ==
+                                              * findings/save-load.md's DAT_006de508 stride
+                                              * (quirk #63) */
+#define GAMEWORLD_OFFICE_STRIDE   0x44cu    /* byte stride of the +0x74 offices array; ==
+                                              * p3-lib's OFFICE_SIZE (quirk #63) */
 
 #define WORLDTICK_MODE0_CAP       8u      /* speed_mode==0 catch-up cap, ticks/call */
 #define WORLDTICK_MODE1_CAP       256u    /* speed_mode==1 catch-up cap (= one day/call) */
@@ -132,10 +165,15 @@ typedef struct {
     uint32_t tick;           /* +0x14 */
     uint32_t clockword;      /* +0x4  (only the low u16 is used) */
     uint16_t merchant_count; /* +0xa  (quirk #61) */
-    uint32_t entity_count;   /* +0x10 */
+    uint16_t offices_count;  /* +0x8  (quirk #63) */
+    uint32_t town_count;     /* +0x10 (quirk #63; renamed from entity_count) */
     uint8_t  cooldown;       /* +0x8b */
     uint8_t *merchants;      /* +0x78; NULL/merchant_count==0 -> the clamp
                               * pass is a no-op (quirk #61) */
+    uint8_t *towns;          /* +0x68; stride GAMEWORLD_TOWN_STRIDE (quirk
+                              * #63); no subsystem populates this yet */
+    uint8_t *offices;        /* +0x74; stride GAMEWORLD_OFFICE_STRIDE
+                              * (quirk #63); no subsystem populates this yet */
 } gameworld_t;
 
 /*
@@ -196,9 +234,10 @@ void static_operations_init(static_operations_t *ops);
 
 /*
  * gameworld_init() + seed .tick to GAMEWORLD_NEWGAME_TICK above. The rest
- * of gameworld_t stays zero (merchant_count/entity_count/merchants) — no
- * subsystem populates offices/towns/merchants yet, so the per-tick
- * dispatch's count-gated cases are inert no-ops until one does.
+ * of gameworld_t stays zero (merchant_count/offices_count/town_count/
+ * merchants/towns/offices) — no subsystem populates offices/towns/
+ * merchants yet, so the per-tick dispatch's count-gated cases are inert
+ * no-ops until one does.
  */
 void gameworld_init_new_game(gameworld_t *gw);
 
@@ -244,41 +283,46 @@ typedef struct {
 gameworld_date_t gameworld_date_from_tick(uint32_t tick);
 
 /*
- * The per-tick side effects FUN_00530e80 dispatches — all twelve callees
- * are unRE'd black boxes (docs/findings/game-world-tick.md "Still open"),
- * so each is a NULL-able hook rather than a guessed implementation. Naming
- * is by FUN_<va> (not a guessed semantic name) until a future session RE's
- * one for real — except `fn_0054de90`, whose SHAPE (not full byte-level
- * behavior) is now understood: quirk #61 traces it to a daily per-merchant
- * walk (allocates/refreshes an AI-context record per merchant not yet
- * cached, then steps all cached merchants' AI once) plus month/year/
- * weekday-gated "news" record queueing — still a NULL hook here, since the
- * port has no merchant data to drive it yet, but no longer a total
- * mystery. NULL hooks are simply skipped — the dispatch *shape* (which
- * tick fires which case, in what order) is what this module ports; the
- * callees themselves are future sessions' scope, one at a time.
+ * The per-tick side effects FUN_00530e80 dispatches — most callees are
+ * still unRE'd black boxes (docs/findings/game-world-tick.md "Still
+ * open"), so each is a NULL-able hook rather than a guessed
+ * implementation. Naming is by FUN_<va> (not a guessed semantic name)
+ * until a future session RE's one for real. Three exceptions so far:
+ * `fn_0054de90` (quirk #61) and `fn_005315c0` (quirk #63) both have their
+ * SHAPE (not full byte-level behavior) understood — a daily per-merchant
+ * AI walk plus "news" queueing, and a monthly-per-town + daily/weekly-
+ * per-office walk, respectively — but neither is port-ready: the port has
+ * no runtime town/office/merchant data model yet, so both stay NULL
+ * hooks. `fn_005310d0` (quirk #62) is fully RE'd AND ported, but as a
+ * standalone pure function (`gameworld_date_from_tick()`, called directly
+ * for the live top-bar date) rather than through this hook slot — nothing
+ * else needs the side effect of refreshing `GAME_WORLD+0x0`/`+0x4` yet, so
+ * its slot also stays NULL. NULL hooks are simply skipped — the dispatch
+ * *shape* (which tick fires which case, in what order) is what this
+ * module ports; the callees themselves are future sessions' scope, one at
+ * a time.
  *
  * Dispatch (tick & 7, inside the catch-up loop, one entry per case):
  *   0  if tick%256==0 (once/day): fn_005310d0(), fn_005315c0(is_new_week),
  *      fn_0054de90(), fn_00535450(tick); then gw->cooldown-- if nonzero.
  *      is_new_week = (tick % 1792 == 0).
- *   1  if bucket8 < gw->merchant_count:          fn_004f7bb0(bucket8)
- *   3  if ((day_bucket+0xff)>>3) < entity_count: fn_0051ba10(clockword_lo)
- *   4  if bucket8 < 15:                          fn_0052d7d0()
- *   6  if bucket6 < gw->merchant_count:           fn_004f7bb0(bucket6)
+ *   1  if bucket8 < gw->merchant_count:            fn_004f7bb0(bucket8)
+ *   3  if ((day_bucket+0xff)>>3) < gw->town_count: fn_0051ba10(clockword_lo)
+ *   4  if bucket8 < 15:                            fn_0052d7d0()
+ *   6  if bucket6 < gw->merchant_count:             fn_004f7bb0(bucket6)
  *      (bucket6 = (day_bucket+0x100)>>3, a distinct bucket from bucket8)
- *   7  if bucket8 < entity_count: fn_0051ba10(clockword_lo), fn_006349f0()
+ *   7  if bucket8 < gw->town_count: fn_0051ba10(clockword_lo), fn_006349f0()
  *   (cases 2, 5, default: nothing)
  *   where day_bucket = tick & 0xff, bucket8 = day_bucket >> 3.
  *
  *   every tick, unconditionally, in order:
  *     fn_00506720(tick), fn_004d85c0(tick), fn_00613da0(),
  *     fn_006127c0(1) [p3-lib cross-ref: HANDLE_CLASS11_TICK == 0x6127c0],
- *     then fn_00633a90(i) for i in [0, entity_count).
+ *     then fn_00633a90(i) for i in [0, gw->town_count).
  */
 typedef struct {
     void (*fn_005310d0)(void);
-    void (*fn_005315c0)(int is_new_week);
+    void (*fn_005315c0)(int is_new_week);   /* retail this = GAME_WORLD; quirk #63 */
     void (*fn_0054de90)(void);              /* retail this = 0x6dfc90 */
     void (*fn_00535450)(uint32_t tick);     /* retail this = GAME_WORLD+0xe8 */
     void (*fn_004f7bb0)(uint32_t bucket);

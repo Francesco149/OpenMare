@@ -11,9 +11,12 @@ void gameworld_init(gameworld_t *gw)
     gw->tick            = 0;
     gw->clockword       = 0;
     gw->merchant_count  = 0;
-    gw->entity_count    = 0;
+    gw->offices_count   = 0;
+    gw->town_count      = 0;
     gw->cooldown        = 0;
     gw->merchants       = NULL;
+    gw->towns           = NULL;
+    gw->offices         = NULL;
 }
 
 void static_operations_init(static_operations_t *ops)
@@ -154,7 +157,7 @@ void worldtick_advance(gameworld_t *gw, uint32_t target_tick, int gate,
                     hooks->fn_004f7bb0(bucket8);
                 break;
             case 3:
-                if (((day_bucket + 0xffu) >> 3) < gw->entity_count &&
+                if (((day_bucket + 0xffu) >> 3) < gw->town_count &&
                     hooks && hooks->fn_0051ba10)
                     hooks->fn_0051ba10((uint16_t)(gw->clockword & 0xffffu));
                 break;
@@ -169,7 +172,7 @@ void worldtick_advance(gameworld_t *gw, uint32_t target_tick, int gate,
                 break;
             }
             case 7:
-                if (bucket8 < gw->entity_count && hooks) {
+                if (bucket8 < gw->town_count && hooks) {
                     if (hooks->fn_0051ba10)
                         hooks->fn_0051ba10((uint16_t)(gw->clockword & 0xffffu));
                     if (hooks->fn_006349f0)
@@ -188,7 +191,7 @@ void worldtick_advance(gameworld_t *gw, uint32_t target_tick, int gate,
             if (hooks->fn_006127c0) hooks->fn_006127c0(1);
             if (hooks->fn_00633a90) {
                 uint32_t i;
-                for (i = 0; i < gw->entity_count; i++)
+                for (i = 0; i < gw->town_count; i++)
                     hooks->fn_00633a90(i);
             }
         }

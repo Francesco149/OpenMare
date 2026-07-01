@@ -7,6 +7,80 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-01 (pm82) — M3: `FUN_005315c0` shaped out — monthly per-town + daily/weekly per-office walk; resolves `entity_count`→`town_count` and confirms `+0x68`/`+0x74`/`+0x8`/`+0x18` against p3-lib (quirk #63)
+
+Follow-on to pm81 (same session), picking up its own "Next session" pick #1:
+`FUN_005315c0` (274 bytes), the last untried case-0 (once/day) tick callee,
+flagged "worth a quick look before committing." It was more than a quick
+look — Ghidra's decompile renders all four of its callees as zero-argument
+calls (`FUN_0052a020(); FUN_00500820(); FUN_005006f0(); FUN_00529f90(arg,
+1);`), silently eliding the `this`-pointer `mov ecx` each `__thiscall`
+needs; a byte-level r2 read (`af`/`pdf @ 0x5315c0` on
+`vendor/original/Patrician3.exe`) recovered all four receivers, and they
+turned out to walk two `GAME_WORLD` arrays this port hadn't named before.
+
+**Shape:** gated on day-of-month==1, call `FUN_0052a020(town)` once per
+town (a monthly per-town step). Unconditionally every day, for each town,
+walk a linked list of that town's offices (head at `town+0x784`, "next" at
+`office+0x2ca`, terminated at the offices count) calling
+`FUN_00500820(office)` daily and, on a new week, also
+`FUN_005006f0(office)`; once per town on a new week, also
+`FUN_00529f90(town, weighted_avg, 1)` where `weighted_avg` is a 3:2:1
+recency-weighted average of three town fields scaled by a per-town byte
+weight (plausibly population or price-trend smoothing — not independently
+named, so a guess, not a confirmed identity).
+
+**Every offset this touches matches `p3-lib` exactly** (`/opt/src/ref/
+p3-lib`, vendored locally, already the source for quirks #57/#58/#61):
+`GAME_WORLD+0x08` = offices_count, `+0x10` = towns_count, `+0x68` = towns
+array (`TOWN_SIZE=0x9f8`), `+0x74` = offices array (`OFFICE_SIZE=0x44c`),
+`town+0x784` = first_office_index, `office+0x2ca` =
+next_office_in_town_index — all exact matches against `p3-lib`'s
+independently-written `game_world.rs`/`town/mod.rs`/`office.rs`. Two bonus
+resolutions: `GAME_WORLD+0x68` is *also* independently `findings/
+save-load.md`'s already-documented `DAT_006de508` (`0x006DE4A0+0x68`,
+same stride, a third independent source on the same field), and
+`GAME_WORLD+0x18` — a previously-flagged open ambiguity — turns out to be
+p3-lib's `get_raw_town_ids()`, a 40-entry **inline** array, not a pointer.
+
+**This resolves the `entity_count`/`town_count` naming discrepancy**
+flagged since the pm75-77 struct-layout work: `p3-api` types
+`GAME_WORLD+0x10` as `u16` while this port's disassembly read uses the
+full `u32`, but both now agree on *what* it counts — towns, not a generic
+"entity". Renamed throughout the port (mechanical, no behavior change,
+mirrors quirk #61's `count_a`→`merchant_count` precedent):
+`gameworld_t.entity_count` → `.town_count`, plus new inert fields for the
+newly-confirmed arrays — `.offices_count`, `.towns`, `.offices` — in
+`src/worldtick.{c,h}` + `tests/test_worldtick.c`. Host suite: 81/81 green
+(rename only, no new behavior); mingw32 build clean.
+
+**Deliberately not ported.** The four callees (`FUN_0052a020` 123B,
+`FUN_00500820` 152B, `FUN_005006f0` 174B, `FUN_00529f90` 133B) are still
+black boxes beyond their receiver, and — same conclusion as `FUN_0054de90`'s
+merchants — the port has no runtime town/office data model at all
+(`src/town.c`/`townrec.c` are the unrelated *static* map-load records from
+`findings/save-load.md`). `worldtick_hooks_t::fn_005315c0` stays a `NULL`
+hook. Full derivation: `findings/game-world-tick.md` §"`FUN_005315c0`";
+quirk #63 in `findings/engine-quirks.md`. Also fixed in passing: `ROADMAP.md`'s
+M3 card still said "not yet wired into main.c's live loop" — stale since
+pm79 — corrected alongside this session's own addition.
+
+### Next session — likely picks
+
+1. **RE `FUN_00535450`** (466 bytes, `GAME_WORLD+0xe8`'s sub-object
+   callee, the fourth and last case-0 callee — `fn_00535450(tick)`) —
+   bigger than `FUN_005315c0` but completes the case-0 quartet if shaped
+   out.
+2. Build a runtime economy data model (merchants/towns/offices) — the
+   real unlock now for **both** `FUN_0054de90` and `FUN_005315c0` (unchanged
+   scope from pm80, but now serves two shaped-but-inert functions instead
+   of one).
+3. Which UI control sets `STATIC_OPERATIONS+0x92c`/`+0x928` (speed mode /
+   one-day jump) — unchanged from pm77.
+4. Unchanged low-priority backlog: the new-game day-of-year source, the
+   water-tint search, the native-studio blind-spot tooling fix, human 888
+   re-confirm.
+
 ## 2026-07-01 (pm81) — M3: `FUN_005310d0` (tick→calendar) fully RE'd and ported — the in-game top-bar date is LIVE for the first time (quirk #62)
 
 Follow-on to pm80 (same session), picking up its own "Next session" pick #2

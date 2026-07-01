@@ -390,6 +390,24 @@ real wins; everything else in the leaf list is a 1-caller helper.
   success-path-only, not "either exit") and an unrelated "AUTO" heartbeat
   side-mechanism riding the same enqueue call, deliberately not ported —
   quirk #59.
+- **Since pm78 (pm79-82, 2026-07-01): wired live, epoch resolved, three
+  callees identified/ported — the "not yet wired" line above is STALE.**
+  RESOLVED pm79: `GAME_WORLD.tick`'s epoch is the Single-Game settings
+  dialog's STARTJAHR default (1345, quirk #60), and `worldtick_step()` now
+  runs live once per frame from `main.c`'s Start→INGAME transition
+  (confirmed against the port's own build — steady pacing, correct
+  catch-up clamp, no drift). Since then: `FUN_0054de90` (quirk #61) and
+  `FUN_005315c0` (quirk #63) both got their *shapes* identified — a daily
+  per-merchant walk plus news-record queueing; a monthly-per-town +
+  daily/weekly-per-office walk — but neither is port-ready (no
+  merchant/town/office runtime data model exists yet). `FUN_005310d0`
+  (quirk #62) is fully RE'd **and ported** — `gameworld_date_from_tick()`
+  makes the in-game top-bar date genuinely live for the first time. Quirk
+  #63 also resolved `GAME_WORLD`'s remaining struct-layout ambiguity
+  against `p3-lib` (`offices_count`/`town_count`/`towns`/`offices`, all
+  exact offset/stride matches — `town_count` was previously the
+  ambiguously-named `entity_count`). Full session-by-session trail:
+  `findings/game-world-tick.md`.
 - **Entry: RESOLVED (pm75, 2026-07-01).** `GAME_WORLD` @ `0x006DE4A0` is a
   fixed-address struct (not heap+vtable — that theory was a dead lead, see
   below). Its tick counter (`+0x14`) is advanced by a plain non-virtual
@@ -424,7 +442,8 @@ real wins; everything else in the leaf list is a 1-caller helper.
   resolved entry above; next is porting `GAME_WORLD`/`STATIC_OPERATIONS` +
   the accumulator + catch-up loop (a straight port now, not research), then
   `FUN_00530e80`'s per-tick callees one at a time.
-- **Quirks:** #3 (frame counter dual-bump — sim may depend on it), #16, #57, #58.
+- **Quirks:** #3 (frame counter dual-bump — sim may depend on it), #16,
+  #57, #58, #59, #60, #61, #62, #63.
 
 ### M-input — Input subsystem `[moderate]` — **CRITICAL: not DirectInput**
 
