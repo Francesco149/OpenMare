@@ -12,10 +12,13 @@ long-standing "**Entry: unknown** ... likely needs Frida" and expands/corrects
 > `this=STATIC_OPERATIONS@0x6df2f0`) → `FUN_00546620` (the fixed-timestep
 > real-time→tick accumulator, pm76 — **468 ms/tick at normal speed,
 > live-confirmed pm77**) → enqueues a `0xC4` operation → `FUN_00530e80`
-> (`this=GAME_WORLD@0x6de4a0`, the catch-up loop, pm75). What's left open is
-> narrow: which UI control selects the speed mode, `GAME_WORLD`'s full
-> struct layout, and the per-tick side functions' own internals — none of
-> it blocks starting the port. See §"Still open" at the bottom.
+> (`this=GAME_WORLD@0x6de4a0`, the catch-up loop, pm75). **The core is now
+> PORTED** (`src/worldtick.{c,h}`, this session — structs, accumulator,
+> catch-up loop, all host-tested; see §"Port plan"). What's left open is
+> narrow: live wiring into `main.c`'s per-frame loop (blocked on the tick
+> epoch question), which UI control selects the speed mode, `GAME_WORLD`'s
+> full struct layout, and the per-tick side functions' own internals — none
+> of it blocks the port that's landed. See §"Still open" at the bottom.
 
 ## The headline
 
@@ -66,10 +69,21 @@ while (GAME_WORLD.tick < param_1) {
     for (i = 0; i < GAME_WORLD.u32[0x10]; i++)
         FUN_00633a90(/* ecx = *(u32*)0x6df270 + i*0x1024 */);
 }
-// on loop exit (target reached OR aborted): one-shot clamp pass, up to
-// GAME_WORLD.u16[0xa] records of stride 0x650 at GAME_WORLD+0x78, clamping any
-// dword > 999_999_999 down to it (a treasury/economic value ceiling).
+// on loop exit via the TARGET-REACHED arm only (see correction below):
+// one-shot clamp pass, up to GAME_WORLD.u16[0xa] records of stride 0x650 at
+// GAME_WORLD+0x78, clamping any dword > 999_999_999 down to it (a
+// treasury/economic value ceiling).
 ```
+
+> ✏️ **Correction (quirk #59, this session):** an earlier reading of this
+> function claimed the clamp pass ran "on loop exit (target reached OR
+> aborted)". A byte-level re-read while porting (`src/worldtick.c`) found
+> that's wrong: the clamp block sits *inside* the `param_1 <= tick` arm
+> only. The abort path (`param_2 != 0 && DAT_006dfc1c != param_2`, the
+> `break` above) exits straight to a bare `return` outside that arm — an
+> aborted catch-up run skips the clamp entirely. Ported faithfully in
+> `src/worldtick.c worldtick_advance()` (host-tested,
+> `tests/test_worldtick.c test_advance_gate_abort_skips_clamp`).
 
 Confirmed via `r2 -q -c 'af @ 0x530e80; pdf @ 0x530e80'` — every offset above
 (`+0x14`, `+0xa`, `+0x10`, `+0x78`, `+0x8b`, `+0xe8`) and every global
@@ -367,27 +381,56 @@ STATIC_OPERATIONS+0x92c` address identity).
   dispatcher — it's a day-boundary *consumer*, downstream of the mechanism
   documented here. Its own caller is unconfirmed.
 
-## Port plan (sketch, not started)
+## Port plan — steps 1-4 LANDED (this session), live wiring still open
 
-The full chain is now mapped end to end — main loop → operation pump →
-fixed-timestep accumulator → tick catch-up loop — so this is a straight
-porting task, not a research one, modulo the black-box callees:
+The full chain is mapped end to end — main loop → operation pump →
+fixed-timestep accumulator → tick catch-up loop — and steps 1-4 below are
+now `src/worldtick.{c,h}` (host-tested, `tests/test_worldtick.c`, 72
+checks). Modulo the black-box callees, this is no longer a research task:
 
-1. Port `GAME_WORLD` and `STATIC_OPERATIONS` as fixed-layout structs (start
-   with the confirmed offsets above; extend as more are needed).
-2. Port `FUN_00546620`'s accumulator verbatim (`elapsed_ms → ticks_due`,
-   remainder carried forward, per-mode clamp) — this is small, fully mapped,
-   and is exactly the faithful-pacing piece a naive port would get wrong
-   (no drift-free remainder carry, no catch-up cap). The mode-0/mode-1
-   `ms_per_tick` constants are known exactly (468 / 2 ms, pm77) — only which
-   UI control selects mode 1 is still open, and mode 0 is very likely the
-   default a new game starts in regardless.
-3. Port `FUN_00530e80`'s catch-up loop verbatim (the dispatch table is small
-   and fully mapped) — but its callees (`FUN_005310d0`,
-   `FUN_0054de90`, `FUN_00633a90`, etc.) are stubs until each is RE'd in
-   turn, one subsystem at a time.
-4. The `0xC4`-specific path doesn't need the full generic "Operation" queue
-   (23 unrelated call sites, `0xC1`-`0xC6`+ other cases) — the port can call
-   the accumulator + catch-up loop directly from its own per-frame update
-   without replicating the queue machinery, unless/until the multiplayer
-   milestone needs the general Operation-sync mechanism.
+1. ✅ **Ported.** `gameworld_t`/`static_operations_t` in `src/worldtick.h` —
+   fixed-layout structs with the confirmed offsets above (not a byte-exact
+   memory mirror of retail — a clean struct, like `worldcam_t`/`world_t`,
+   carrying only the fields the ported logic actually touches; full
+   provenance table in the header).
+2. ✅ **Ported.** `worldtick_accumulate()` is `FUN_00546620`'s
+   `elapsed_ms → ticks_due` conversion verbatim: remainder carried forward,
+   per-mode clamp (8/256/1), the one-day one-shot mode. Seeded with the
+   exact live-confirmed constants (`static_operations_init()`: 468/2 ms).
+   **Deliberately NOT ported** (quirk #59, found while reading the function
+   at the byte level for this): the `0xC2` "AUTO" heartbeat side-enqueue,
+   the `FUN_00612db0`/`FUN_00535740` bracket calls, and the `+0x56`
+   queue-depth gate (meaningless once the queue itself isn't ported — see
+   step 4). All orthogonal to ticking; boundary documented in
+   `src/worldtick.h`.
+3. ✅ **Ported.** `worldtick_advance()` is `FUN_00530e80`'s catch-up loop
+   verbatim — the 8-way stagger dispatch, day/week boundary calls, the five
+   unconditional every-tick calls, the per-entity loop, and the exit-time
+   treasury clamp (success-path only — see the correction above). The
+   dozen-plus callees are `worldtick_hooks_t`: NULL-able function pointers
+   named by `FUN_<va>` (not guessed semantic names), so the dispatch
+   *shape* is faithful today and each callee can be wired to a real
+   implementation independently as it's RE'd — start with `FUN_0054de90`
+   (cited by the 2026-05-29 survey and pm75 both).
+4. ✅ **Done, by direct call instead of a replicated queue.** Confirmed:
+   the `0xC4`-specific path doesn't need the full generic Operation queue.
+   `worldtick_step()` calls `worldtick_accumulate()` then, if due,
+   `worldtick_advance()` in the same step — collapsing retail's
+   enqueue-then-pump-dispatches-it round trip into one call, which pm77's
+   live finding (the in-flight flag never observed nonzero) confirms is
+   behavior-preserving. Revisit only at the multiplayer milestone, which
+   needs the general Operation-sync mechanism for other traffic (ship-
+   docked/convoy-docked/repair-complete notifications, per p3-lib).
+
+**Still open, next session:** `worldtick_step()` isn't wired into `main.c`'s
+live per-frame loop yet — deliberately deferred, not forgotten. Two
+prerequisites before that's safe: (a) `GAME_WORLD.tick`'s absolute starting
+value/epoch (still unresolved — see "Still open" above; wiring live now
+would bake in a guessed epoch), and (b) a decision on where `worldtick_step`'s
+`now_ms` comes from relative to `main.c`'s existing `timeGetTime()`-based
+frame-pacing globals (`g_base_time_ms`/`g_total_ms`, `main.c` around the
+`frame_limiter()` function) — likely its own independent checkpoint, not
+reused from the render-frame limiter, since retail's `DAT_006dccf8` is a
+free-running clock unrelated to `FUN_004bd180`'s pacing state. After that,
+`FUN_00530e80`'s dozen-plus per-tick callees remain black boxes — pick one
+per session as before.

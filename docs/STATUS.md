@@ -8,15 +8,15 @@
 ## Port coverage (engine-proper functions of `Patrician3.exe`)
 
 ```
-░░░░░░░░░░░░░░░░░░░░  2.0% touched   (0.9% host-tested, 2.5% of code bytes)
+░░░░░░░░░░░░░░░░░░░░  2.2% touched   (1.0% host-tested, 2.8% of code bytes)
 ```
 
 | status      | count | what it means                                          |
 |-------------|------:|--------------------------------------------------------|
-| tested      |    39 | ported + module covered by the host unit suite       |
+| tested      |    46 | ported + module covered by the host unit suite       |
 | ported      |    49 | reimplemented in src/, no host test for that module  |
-| **touched** | ** 88** | tested + ported (FUN_ provenance ref in src/)    |
-| unported    |  9094 | exists in engine, never referenced from src/         |
+| **touched** | ** 95** | tested + ported (FUN_ provenance ref in src/)    |
+| unported    |  9087 | exists in engine, never referenced from src/         |
 
 **Denominator note (read this before judging the %):** the headline % is over
 **engine-proper** functions — the **4164** below
@@ -27,7 +27,7 @@ statically-linked CRT / MSVCP60 STL / MFC42 boilerplate tail; OpenMare is a
 we never translate. Full table is **9182** non-thunk
 functions (of 9217 incl. thunks).
 
-Code-byte coverage (2.5% of engine-proper bytes) is the truer progress
+Code-byte coverage (2.8% of engine-proper bytes) is the truer progress
 signal: the engine has a long tail of tiny leaf helpers, so function count
 understates how much actual instruction volume is ported.
 
@@ -39,7 +39,7 @@ decompile is exported (see harness-roadmap.md).
 
 ## Current front
 
-- **Phase:** M2 in-game render — live 0.town terrain+vegetation renders in the drop-in (--render-town) at 1280x1024, with the static in-game UI frame chrome (42px top bar + right 284px panel, terrain clipped to the map viewport); user-confirmed terrain layout AND chrome placement 1:1 (pm28). Most of the dynamic panel widgets are ALSO done now (pm38-46, found stale-vs-ROADMAP.md pm73): top-bar text/coin/hourglass, tool-button row, detail square+lip+shadow, minimap terrain+frame are ported and several user-confirmed (findings/ingame-ui-frame.md, ingame-minimap.md). Genuinely open in that area: the minimap's sim markers + viewport-box generalization + its bevel's alpha-mode upgrade (deferred pending human re-confirm, not unilateral). The sim-object render layer (buildings/ships/NPCs, pm58-66) is RE-AUDITED (pm74): host suite 837/837, and a fresh visual check confirms it renders correctly post-565-fix (buildings/creatures/shadows/terrain all composite right at 888 depth) — see ROADMAP.md M2. It's a baked-snapshot replay of one town-load capture, not a live sim; the real remaining scope there is M3's tick (below), not the render layer itself. M3's tick ENTRY and its real-time->tick conversion are now BOTH RESOLVED (pm75/pm76): GAME_WORLD (0x006DE4A0, fixed-address struct, not heap+vtable) is ticked by a plain __thiscall (FUN_00530e80) reached through a generic per-'Operation' dispatcher (FUN_00546870, this=STATIC_OPERATIONS @0x6df2f0, tick = operation type 0xC4), self-enqueued once per frame by a fixed-timestep accumulator (FUN_00546620) chained straight off the main loop; full mechanism + live-retail-confirmed cadence (+1 tick every ~55 frames from INGAME) in findings/game-world-tick.md, quirks #57/#58. Next front: this is now a straight PORTING task (GAME_WORLD + STATIC_OPERATIONS structs, the accumulator, the catch-up loop) plus RE'ing FUN_00530e80's dozen-plus per-tick callees one subsystem at a time (economy/AI/ships/notifications) — see the findings doc's port plan.
+- **Phase:** M2 in-game render — live 0.town terrain+vegetation renders in the drop-in (--render-town) at 1280x1024, with the static in-game UI frame chrome (42px top bar + right 284px panel, terrain clipped to the map viewport); user-confirmed terrain layout AND chrome placement 1:1 (pm28). Most of the dynamic panel widgets are ALSO done now (pm38-46, found stale-vs-ROADMAP.md pm73): top-bar text/coin/hourglass, tool-button row, detail square+lip+shadow, minimap terrain+frame are ported and several user-confirmed (findings/ingame-ui-frame.md, ingame-minimap.md). Genuinely open in that area: the minimap's sim markers + viewport-box generalization + its bevel's alpha-mode upgrade (deferred pending human re-confirm, not unilateral). The sim-object render layer (buildings/ships/NPCs, pm58-66) is RE-AUDITED (pm74): host suite 837/837, and a fresh visual check confirms it renders correctly post-565-fix (buildings/creatures/shadows/terrain all composite right at 888 depth) — see ROADMAP.md M2. It's a baked-snapshot replay of one town-load capture, not a live sim; the real remaining scope there is M3's tick (below), not the render layer itself. M3's tick mechanism was fully mapped pm75-77 (GAME_WORLD @0x006DE4A0, fixed-address struct, ticked by FUN_00530e80 through a generic per-'Operation' dispatcher, self-enqueued by a fixed-timestep accumulator FUN_00546620 — findings/game-world-tick.md, quirks #57/#58) and its CORE IS NOW PORTED (pm78): src/worldtick.{c,h} — gameworld_t/static_operations_t structs, the accumulator, and the catch-up loop (8-way per-tick stagger, day/week boundaries, treasury clamp), all host-tested (72 checks) and calling the catch-up loop directly per frame instead of replicating retail's generic Operation queue. A byte-level re-read while porting corrected a doc bug (the treasury clamp is success-path-only, not either-exit) and found an unrelated 'AUTO' heartbeat riding the same enqueue call, deliberately not ported — quirk #59. Next front: not yet wired into main.c's live loop (GAME_WORLD.tick's absolute epoch is still unresolved — see the findings doc); RE'ing FUN_00530e80's dozen-plus per-tick callees one subsystem at a time (economy/AI/ships/notifications, worldtick_hooks_t) is the other open front — see the findings doc's port plan.
 - **Top blocker:** None hard-blocking. The port-wide 565 is FIXED (pm70): windowed mode now passes sgl_InitScreen fullscreen=1 so the GOG wrapper hands the SGL a 32-bit DirectDraw surface — in-game grab 100%->1.0% 565-sig (retail 0.9%), menu content 0.4%; --sgl-coop-windowed reverts (findings/render-565-quantization.md). Open items: human visual re-confirm of the 888 frames + a centered VISIBLE window is deferred (fix verified headless via grab + ddsurf probe); the water palette loads desaturated gray vs retail teal (pm68b, top fidelity item) — pm72/pm73 exonerated the ENTIRE per-tile draw path (asset, constant-color modulate, CPU clear, blit dispatch case, and the case-12 kernel body all checked faithful — water statically proven to dispatch the identical case land uses); pm74 found the terrain offscreen is a REUSED resource slot (shares a heap object with a never-identified 516x558 lock one frame earlier) and ruled out a stale per-surface palette-pointer leak from that reuse (findings/water-desaturation.md), so the tint must be a pass outside the bake's per-tile loop or a global ambient/weather modulate, still unlocated (findings/water-desaturation.md); the dynamic panel widgets are MOSTLY ported, see Phase above (corrects this line's old 'unported' claim, found stale pm73); the worldcam centre->scroll derivation lands row 44 vs live 48 (col matches), so framing is hardcoded to live town-0.
 
 ## Where to read next

@@ -7,6 +7,99 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-01 (pm78) — M3: the tick core is PORTED — structs, accumulator, catch-up loop, all host-tested (`src/worldtick.{c,h}`)
+
+Follow-on to pm75-77 (same thread, new session): those three sessions
+fully mapped the tick mechanism end to end but stayed pure RE. This session
+is the first to land `src/` for M3, per pm77's own "Next session" pick —
+straight porting work, not new investigation, though re-reading both
+functions at the byte level (needed to port them faithfully rather than
+from prose) turned up two things worth recording.
+
+**What landed.** `src/worldtick.{c,h}`: `gameworld_t` (the tick-relevant
+`GAME_WORLD` fields: `tick`, `clockword`, `count_a`, `entity_count`,
+`cooldown`, the treasury-clamp array) and `static_operations_t` (the
+accumulator-relevant `STATIC_OPERATIONS` fields) as clean structs — not
+byte-exact memory mirrors, matching `worldcam_t`/`world_t`'s precedent.
+`worldtick_accumulate()` ports `FUN_00546620`'s elapsed_ms→ticks_due
+conversion verbatim (remainder carry, per-mode 8/256/1 cap, the one-day
+one-shot mode), seeded with pm77's exact 468/2 ms constants.
+`worldtick_advance()` ports `FUN_00530e80`'s catch-up loop verbatim — the
+8-way per-tick stagger switch, day/week boundary calls, five unconditional
+every-tick calls, the per-entity loop, and the exit-time treasury clamp.
+The dozen-plus per-tick callees are `worldtick_hooks_t`: NULL-able function
+pointers named by `FUN_<va>` rather than a guessed semantic name, so the
+*shape* of the dispatch (which tick fires which case, gated by which
+field, in what order) is faithful today and each callee slots in
+independently once RE'd — no redesign needed later. `worldtick_step()`
+composes accumulate+advance into one per-frame call, deliberately calling
+the catch-up loop directly instead of replicating retail's generic
+Operation queue (pm77 already confirmed that round trip is synchronous
+same-frame in retail, so this is behavior-preserving, not a shortcut) —
+ROADMAP's port-plan step 4, now done.
+
+**Two finds while reading at the byte level, folded into quirk #59 and a
+doc correction:** (1) `findings/game-world-tick.md`'s prose had the
+treasury clamp running "on loop exit (target reached OR aborted)" — a
+fresh disasm read this session found that's wrong; the clamp block sits
+*inside* the target-reached arm only, and an aborted catch-up skips it
+entirely. Corrected in the finding and locked in with a host test
+(`test_advance_gate_abort_skips_clamp`). (2) `FUN_00546620` isn't purely a
+tick accumulator — it also self-enqueues an unrelated `0xC2` "AUTO"
+heartbeat operation (its target field is literally the ASCII bytes "AUTO"
+as a hex literal, `0x4f545541`), gated by its own deadline pair and a
+queue-depth counter (`+0x56`) that turned out to *also* gate the real
+`0xC4` tick enqueue — a retail Operation-queue capacity guard, meaningless
+once the queue itself isn't ported, so deliberately not modeled. Full
+story: quirk #59.
+
+**Testing.** 19 new test functions / 72 checks (`tests/test_worldtick.c`),
+mirroring `test_worldcam.c`'s pure hand-derived-expectations style — except
+for the 256-tick full-dispatch case, where hand-counting an 8-way stagger
+over 256 iterations is genuinely error-prone, so the expected counts were
+cross-checked against an independent from-scratch Python transcription of
+the raw decompile before being hard-coded into the C test (both agreed
+exactly on the first pass: `004f7bb0`×64, `0051ba10`×64, `0052d7d0`×15,
+entity loop×16384, one day-boundary at tick 256 with `is_new_week=false`).
+Also caught and locked in a genuinely surprising cross-function
+interaction: a "jump one day" request only completes if the live speed
+mode already matches the mode the jump implicitly requires — if the player
+somehow left fast-forward mid-request, the catch-up self-cancels on its
+very first tick (`test_step_one_day_mode_cancelled`). Full host suite green
+(all prior suites unaffected), plus a real mingw32 `make -C src` build
+sanity-check (the file compiles into `openmare.exe` cleanly, though it
+isn't called from anywhere yet).
+
+**Not done, deliberately.** `worldtick_step()` isn't wired into `main.c`'s
+live per-frame loop. Two open questions block that safely: `GAME_WORLD.
+tick`'s absolute starting value (~125.7M, meaning still unresolved — see
+the finding's "Still open") and where `now_ms` should come from relative
+to `main.c`'s existing frame-pacing globals (`g_base_time_ms`/`g_total_ms`,
+near `frame_limiter()` — almost certainly its own independent checkpoint,
+since retail's `DAT_006dccf8` is a free-running clock unrelated to
+`FUN_004bd180`'s render-pacing state, but not yet decided). Wiring live
+before resolving the epoch would bake in a guess; better to land the pure,
+tested logic now and wire it once that question has an answer.
+
+### Next session — likely picks
+
+1. **The tick epoch question** — where `GAME_WORLD.tick`'s ~125.7M
+   starting value comes from (save-file field? derived from a campaign
+   start date? persists across sessions?). Resolving this unblocks live
+   `main.c` wiring of `worldtick_step()` — probably a `--watch` capture at
+   a *fresh new game* start (not just mid-session, like pm75-77's captures)
+   to see what the very first in-game value actually is, cross-checked
+   against `p3-api`'s calendar math (`year = raw/93440`).
+2. **Wire `worldtick_step()` into `main.c`** once the epoch is known — needs
+   a live `gameworld_t`/`static_operations_t` pair (globals, likely next to
+   `g_world`) and a `now_ms` source decision (see above).
+3. **RE one per-tick callee** — `FUN_00530e80`'s dozen-plus black-box
+   callees are the long pole for M3 actually doing anything visible.
+   `FUN_0054de90` is still the best-cited starting point (independently
+   flagged by both the 2026-05-29 survey and pm75).
+4. Unchanged low-priority backlog from pm74/77: the water-tint search, the
+   native-studio blind-spot tooling fix, human 888 re-confirm.
+
 ## 2026-07-01 (pm77) — M3: exact tick-pacing constants live-confirmed (468ms/2ms), plus a free arithmetic find unifying two previously-separate globals
 
 Third and final follow-on this session (pm75 entry → pm76 conversion →

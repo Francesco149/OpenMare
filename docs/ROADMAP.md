@@ -25,7 +25,7 @@ visually-verifiable checkpoint against retail (the harness diffs frames).
 | 0b | True 800×600 windowed mode | ✅ done | Root cause = the **GOG `ddraw.dll` wrapper** (not the SGL DLL) forced borderless desktop window + desktop swapchain. Fixed in-process by `src/winhook.c` (IAT/vtable hook of the wrapper's window + D3D9 device-creation calls → 800×600); user-confirmed 1:1. Windowed default; `--fullscreen` skips it. See `findings/gog-ddraw-wrapper.md`. |
 | 1 | Title → main menu → settings → exit | 🔲 **next** | scene index `CMainFrame+0x214`; card below. `moderate` |
 | 2 | Campaign init: load a save, render the scrollmap | 🔲 | save loader + game-world populate + map render. `moderate`+ (binary save format still TBD) |
-| 3 | Game-world tick (`TICKS_PER_DAY=256` sim clock) | 🔲 | per-tick dispatcher `FUN_00530e80` around `GAME_WORLD` @ `0x006DE4A0`, fed by the `FUN_00546620` real-time accumulator — entry + conversion both RESOLVED pm75/pm76 (`findings/game-world-tick.md`). `hard`→now a porting task; per-tick callees still need RE one at a time |
+| 3 | Game-world tick (`TICKS_PER_DAY=256` sim clock) | 🔲 | core ported pm78 (`src/worldtick.{c,h}`, host-tested) — structs, real-time accumulator, catch-up loop; not yet wired into `main.c`'s live loop (tick epoch open), per-tick callees still need RE one at a time (`findings/game-world-tick.md`) |
 | 4 | Town interior screens (tavern, shipyard, …) | 🔲 | town/city screens cluster at `0x5e****` |
 | 5 | Ship handling + trade routes | 🔲 | `.rou` documented in p3modding; trade-route UI at `0x41****` |
 | 6 | Sea battles | 🔲 | sea-battle system at `0x60****`; math documented in p3modding |
@@ -368,8 +368,28 @@ real wins; everything else in the leaf list is a 1-caller helper.
   6-in-8-byte cells + nav_vec's discarded header word), #38 (`.tow`'s
   four-version record ladder + soft-fail cursor on OOM).
 
-### M3 — Game-world simulation tick `[hard, entry resolved pm75]`
+### M3 — Game-world simulation tick `[hard→moderate, core ported pm78]`
 
+- **Core ported (pm78, 2026-07-01).** `src/worldtick.{c,h}`: `gameworld_t`/
+  `static_operations_t` structs, `worldtick_accumulate()` (`FUN_00546620`
+  verbatim — elapsed_ms→ticks_due, remainder carry, per-mode cap, one-day
+  mode), `worldtick_advance()` (`FUN_00530e80` verbatim — the 8-way
+  per-tick stagger, day/week boundaries, unconditional every-tick calls,
+  per-entity loop, exit-time treasury clamp), and `worldtick_step()`
+  (composes the two, calling the catch-up loop directly instead of
+  replicating the generic Operation queue — see `findings/game-world-
+  tick.md` §"Port plan" step 4). Host-tested, 72 checks
+  (`tests/test_worldtick.c`), cross-checked against an independent Python
+  transcription of the dispatch for the multi-tick counts. The dozen-plus
+  per-tick callees are `worldtick_hooks_t` — NULL-able `FUN_<va>`-named
+  hooks, not yet RE'd, one subsystem at a time from here. **Not yet wired
+  into `main.c`'s live loop** — blocked on `GAME_WORLD.tick`'s absolute
+  starting value/epoch (open question) and a `now_ms` source decision; see
+  the findings doc's "Still open". A byte-level re-read while porting also
+  found and corrected a documentation bug (the treasury clamp is
+  success-path-only, not "either exit") and an unrelated "AUTO" heartbeat
+  side-mechanism riding the same enqueue call, deliberately not ported —
+  quirk #59.
 - **Entry: RESOLVED (pm75, 2026-07-01).** `GAME_WORLD` @ `0x006DE4A0` is a
   fixed-address struct (not heap+vtable — that theory was a dead lead, see
   below). Its tick counter (`+0x14`) is advanced by a plain non-virtual

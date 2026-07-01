@@ -6,17 +6,17 @@
   "non_thunk_functions": 9182,
   "engine_proper_functions": 4164,
   "library_tail_functions": 5018,
-  "tested": 39,
+  "tested": 46,
   "ported": 49,
-  "unported": 9094,
+  "unported": 9087,
   "orphan_refs_not_in_function_table": 48,
-  "touched": 88,
-  "pct_touched": 2.0,
-  "pct_tested": 0.9,
-  "engine_proper_touched": 84,
+  "touched": 95,
+  "pct_touched": 2.2,
+  "pct_tested": 1.0,
+  "engine_proper_touched": 91,
   "bytes_total": 1767587,
-  "bytes_touched": 44617,
-  "pct_bytes_touched": 2.5
+  "bytes_touched": 49221,
+  "pct_bytes_touched": 2.8
  },
  "orphan_refs": [
   "0x004027",
@@ -19127,8 +19127,11 @@
    "name": "FUN_00530e80",
    "size": 548,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldtick.c",
+    "src/worldtick.h"
+   ]
   },
   {
    "va": "0x5310d0",
@@ -19583,8 +19586,10 @@
    "name": "FUN_00535450",
    "size": 466,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldtick.h"
+   ]
   },
   {
    "va": "0x535630",
@@ -19599,8 +19604,11 @@
    "name": "FUN_00535740",
    "size": 23,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldtick.c",
+    "src/worldtick.h"
+   ]
   },
   {
    "va": "0x535760",
@@ -20927,16 +20935,21 @@
    "name": "FUN_00546620",
    "size": 590,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldtick.c",
+    "src/worldtick.h"
+   ]
   },
   {
    "va": "0x546870",
    "name": "FUN_00546870",
    "size": 2589,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldtick.h"
+   ]
   },
   {
    "va": "0x5472f0",
@@ -21263,8 +21276,10 @@
    "name": "FUN_0054aa70",
    "size": 97,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldtick.h"
+   ]
   },
   {
    "va": "0x54aae0",
@@ -32941,8 +32956,11 @@
    "name": "FUN_00612db0",
    "size": 291,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldtick.c",
+    "src/worldtick.h"
+   ]
   },
   {
    "va": "0x612ee0",

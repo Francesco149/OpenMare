@@ -79,14 +79,19 @@ OUT_CREATURE  := build/run_creature
 OBJS_WORLDSIMOBJ := build/test_worldsim_obj.o
 OUT_WORLDSIMOBJ  := build/run_worldsim_obj
 
+# --- test: worldtick (M3 FUN_00546620 accumulator + FUN_00530e80 catch-up loop, pure C) ---
+OBJS_WORLDTICK := build/worldtick.o build/test_worldtick.o
+OUT_WORLDTICK  := build/run_worldtick
+
 TEST_BINS := $(OUT_GLCFG) $(OUT_ANCHOR) $(OUT_VIEW) $(OUT_MENUSCENE) \
              $(OUT_TOWN) $(OUT_TOWNREC) $(OUT_WORLD) $(OUT_NAVMAP) $(OUT_TOW) \
-             $(OUT_WORLDCAM) $(OUT_SEGTRACE) $(OUT_CREATURE) $(OUT_WORLDSIMOBJ)
+             $(OUT_WORLDCAM) $(OUT_SEGTRACE) $(OUT_CREATURE) $(OUT_WORLDSIMOBJ) \
+             $(OUT_WORLDTICK)
 DEPS := $(OBJS_GLCFG:.o=.d) $(OBJS_ANCHOR:.o=.d) $(OBJS_VIEW:.o=.d) \
         $(OBJS_MENUSCENE:.o=.d) $(OBJS_TOWN:.o=.d) $(OBJS_TOWNREC:.o=.d) \
         $(OBJS_WORLD:.o=.d) $(OBJS_NAVMAP:.o=.d) $(OBJS_TOW:.o=.d) \
         $(OBJS_WORLDCAM:.o=.d) $(OBJS_SEGTRACE:.o=.d) $(OBJS_CREATURE:.o=.d) \
-        $(OBJS_WORLDSIMOBJ:.o=.d)
+        $(OBJS_WORLDSIMOBJ:.o=.d) $(OBJS_WORLDTICK:.o=.d)
 
 .PHONY: all run clean fixtures
 all: $(TEST_BINS)
@@ -202,6 +207,9 @@ $(OUT_CREATURE): $(OBJS_CREATURE)
 
 $(OUT_WORLDSIMOBJ): $(OBJS_WORLDSIMOBJ)
 	$(CC) $(LDFLAGS) -o $@ $(OBJS_WORLDSIMOBJ)
+
+$(OUT_WORLDTICK): $(OBJS_WORLDTICK)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_WORLDTICK)
 
 build:
 	@mkdir -p $@

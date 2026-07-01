@@ -1,0 +1,194 @@
+/*
+ * worldtick.c — GAME_WORLD's tick catch-up loop (FUN_00530e80) and STATIC_
+ * OPERATIONS's real-time->tick accumulator (FUN_00546620). See worldtick.h
+ * for the full boundary note + field provenance, and
+ * docs/findings/game-world-tick.md.
+ */
+#include "worldtick.h"
+
+void gameworld_init(gameworld_t *gw)
+{
+    gw->tick          = 0;
+    gw->clockword     = 0;
+    gw->count_a       = 0;
+    gw->entity_count  = 0;
+    gw->cooldown      = 0;
+    gw->econ_records  = NULL;
+}
+
+void static_operations_init(static_operations_t *ops)
+{
+    ops->ms_per_tick_mode0 = 468;   /* pm77 live-confirmed constant */
+    ops->ms_per_tick_mode1 = 2;     /* pm77 live-confirmed, in-game value */
+    ops->speed_mode        = 0;
+    ops->ticking_enabled   = 0;     /* retail: 0 until INGAME */
+    ops->one_day_mode      = 0;
+    ops->checkpoint_ms     = 0;
+    ops->op_in_flight      = 0;
+}
+
+/* ── FUN_00546620 @ 0x546620 — real-time->tick accumulator ──────────────
+ *
+ * See worldtick.h for the full contract. Ports only the elapsed_ms ->
+ * ticks_due conversion + the one-day one-shot mode; the 0xC2 "AUTO"
+ * side-mechanism and the FUN_00612db0/FUN_00535740 bracket calls are
+ * deliberately not ported (quirk #59). */
+int worldtick_accumulate(static_operations_t *ops, uint32_t game_tick,
+                         uint32_t now_ms, uint32_t *out_target_tick,
+                         int *out_gate)
+{
+    if (!ops->ticking_enabled)
+        return 0;
+
+    if (ops->one_day_mode) {
+        if (ops->op_in_flight)
+            return 0;
+        *out_target_tick = game_tick + GAMEWORLD_TICKS_PER_DAY;
+        *out_gate = 1;
+        ops->op_in_flight = 1;
+        return 1;
+    }
+
+    if (ops->op_in_flight)
+        return 0;
+
+    {
+        uint32_t elapsed = (now_ms > ops->checkpoint_ms)
+                          ? now_ms - ops->checkpoint_ms : 0;
+        uint32_t ms_per_tick, cap, ticks_due, remainder;
+
+        if (ops->speed_mode == 0) {
+            ms_per_tick = ops->ms_per_tick_mode0;
+            cap = WORLDTICK_MODE0_CAP;
+        } else if (ops->speed_mode == 1) {
+            ms_per_tick = ops->ms_per_tick_mode1;
+            cap = WORLDTICK_MODE1_CAP;
+        } else {
+            ms_per_tick = WORLDTICK_MODE_OTHER_MS;
+            cap = WORLDTICK_MODE_OTHER_CAP;
+        }
+
+        ticks_due = elapsed / ms_per_tick;
+        remainder = elapsed % ms_per_tick;
+        if (ticks_due > cap)
+            ticks_due = cap;
+
+        /* remainder carried forward, not discarded — the drift-free part */
+        ops->checkpoint_ms = now_ms - remainder;
+
+        if (ticks_due == 0)
+            return 0;
+
+        *out_target_tick = game_tick + ticks_due;
+        *out_gate = 0;
+        ops->op_in_flight = 1;
+        return 1;
+    }
+}
+
+/* ── FUN_00530e80 @ 0x530e80 — tick catch-up loop, this=GAME_WORLD ──────
+ *
+ * See worldtick.h for the gate/abort contract and the treasury-clamp
+ * correction (quirk #59). */
+void worldtick_advance(gameworld_t *gw, uint32_t target_tick, int gate,
+                       const static_operations_t *ops,
+                       const worldtick_hooks_t *hooks)
+{
+    uint32_t tick = gw->tick;
+
+    while (tick < target_tick) {
+        if (gate != 0 && ops->speed_mode != gate)
+            break;   /* abort: no treasury clamp on this path */
+
+        tick++;
+        gw->tick = tick;
+
+        {
+            uint32_t day_bucket = tick & 0xffu;
+            uint32_t bucket8    = day_bucket >> 3;
+
+            switch (tick & 7u) {
+            case 0:
+                if (day_bucket == 0) {
+                    int is_new_week = (tick % GAMEWORLD_TICKS_PER_WEEK) == 0;
+                    if (hooks) {
+                        if (hooks->fn_005310d0) hooks->fn_005310d0();
+                        if (hooks->fn_005315c0) hooks->fn_005315c0(is_new_week);
+                        if (hooks->fn_0054de90) hooks->fn_0054de90();
+                        if (hooks->fn_00535450) hooks->fn_00535450(tick);
+                    }
+                    if (gw->cooldown != 0)
+                        gw->cooldown--;
+                }
+                break;
+            case 1:
+                if (bucket8 < gw->count_a && hooks && hooks->fn_004f7bb0)
+                    hooks->fn_004f7bb0(bucket8);
+                break;
+            case 3:
+                if (((day_bucket + 0xffu) >> 3) < gw->entity_count &&
+                    hooks && hooks->fn_0051ba10)
+                    hooks->fn_0051ba10((uint16_t)(gw->clockword & 0xffffu));
+                break;
+            case 4:
+                if (bucket8 < 0xfu && hooks && hooks->fn_0052d7d0)
+                    hooks->fn_0052d7d0();
+                break;
+            case 6: {
+                uint32_t bucket6 = (day_bucket + 0x100u) >> 3;
+                if (bucket6 < gw->count_a && hooks && hooks->fn_004f7bb0)
+                    hooks->fn_004f7bb0(bucket6);
+                break;
+            }
+            case 7:
+                if (bucket8 < gw->entity_count && hooks) {
+                    if (hooks->fn_0051ba10)
+                        hooks->fn_0051ba10((uint16_t)(gw->clockword & 0xffffu));
+                    if (hooks->fn_006349f0)
+                        hooks->fn_006349f0();
+                }
+                break;
+            default:
+                break;
+            }
+        }
+
+        if (hooks) {
+            if (hooks->fn_00506720) hooks->fn_00506720(tick);
+            if (hooks->fn_004d85c0) hooks->fn_004d85c0(tick);
+            if (hooks->fn_00613da0) hooks->fn_00613da0();
+            if (hooks->fn_006127c0) hooks->fn_006127c0(1);
+            if (hooks->fn_00633a90) {
+                uint32_t i;
+                for (i = 0; i < gw->entity_count; i++)
+                    hooks->fn_00633a90(i);
+            }
+        }
+    }
+
+    if (tick >= target_tick && gw->count_a != 0 && gw->econ_records != NULL) {
+        uint16_t i;
+        for (i = 0; i < gw->count_a; i++) {
+            int32_t *rec = (int32_t *)(gw->econ_records +
+                                       (size_t)i * GAMEWORLD_ECON_STRIDE);
+            if (*rec > 999999999)
+                *rec = 999999999;
+        }
+    }
+}
+
+uint32_t worldtick_step(gameworld_t *gw, static_operations_t *ops,
+                        const worldtick_hooks_t *hooks, uint32_t now_ms)
+{
+    uint32_t target;
+    int gate;
+    uint32_t before = gw->tick;
+
+    if (!worldtick_accumulate(ops, gw->tick, now_ms, &target, &gate))
+        return 0;
+
+    worldtick_advance(gw, target, gate, ops, hooks);
+    ops->op_in_flight = 0;
+
+    return gw->tick - before;
+}

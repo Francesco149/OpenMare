@@ -1743,3 +1743,56 @@ speed mode changes mid-catch-up.
 
 > 📍 `findings/game-world-tick.md` §"The real-time→tick conversion". Open:
 > which UI control sets `+0x92c`/`+0x928`.
+
+## 59. `FUN_00546620` also drives an unrelated "AUTO" heartbeat through the same enqueue call — and the tick catch-up loop's treasury clamp does NOT run on an aborted catch-up
+
+Porting quirks #57/#58 (`src/worldtick.c`, this session) meant re-reading
+`FUN_00546620` and `FUN_00530e80` at the byte level rather than trusting the
+prose summary, and two things fell out that hadn't been written down yet.
+
+**The treasury clamp is success-only, not "either exit."** `FUN_00530e80`'s
+loop is `while (target <= tick) { ...clamp...; return; } if (gate mismatch)
+break; ...advance...` — the clamp block sits *inside* the "reached target"
+arm. The abort path (`break`) jumps straight to a bare `return` **outside**
+that arm, skipping the clamp entirely. An earlier write-up of this function
+said the clamp ran "on loop exit (target reached OR aborted)" — wrong, and
+now corrected in `findings/game-world-tick.md` and `src/worldtick.h`'s
+port. Concretely: cancel a fast-forward catch-up mid-run (see below) and
+any economy record sitting above the 999,999,999 ceiling stays above it
+until the *next* catch-up run happens to finish uninterrupted.
+
+**`FUN_00546620` isn't only a tick accumulator.** Bracketing the whole
+function are two unconditional-ish calls — `FUN_00612db0()` (fired if
+`+0x928!=0` at the very top, before even the `+0x914` ticking-enabled gate
+is checked, and again at the tail of the continuous-mode branch) and
+`FUN_00535740()` (fired once, right after the `+0x914` gate passes) — plus,
+inside both the one-day-mode and continuous-mode branches, a **second,
+independent enqueue**: operation type `0xC2`, target field hard-coded to
+the literal dword `0x4f545541`, which decoded as little-endian ASCII bytes
+spells **"AUTO"**. It's gated by its own deadline pair (`+0x940` next-fire
+time, `+0x944` interval, both untouched by the tick logic) plus a shared
+"is there room" counter at `+0x56` and a `+0x2c`-adjacent flags byte (bit
+`0x10` of `+0x0`, and excluded outright when `speed_mode==2`). Best read as
+a periodic engine heartbeat (autosave nudge? idle/AFK detector? — the name
+is the only hint so far) that happens to ride the exact same per-frame call
+as the tick accumulator, not part of the tick mechanism itself.
+
+**`+0x56` turned out to be load-bearing for the *real* tick enqueue too,
+not just the AUTO side effect** — it gates the `0xC4` enqueue itself
+(`< 0x34` in one-day mode, `< 0x33` in continuous mode: two slightly
+different headroom reservations against what's almost certainly one shared
+bounded pending-operations array). That's a **retail Operation-queue
+capacity guard**, meaningless once the queue itself isn't ported — this
+port's "enqueue" is a direct function call, which can't overflow an array
+that doesn't exist, so it always succeeds. Deliberately not modeled; see
+`src/worldtick.h`'s boundary note.
+
+None of this blocks the tick port — `src/worldtick.c` ports exactly the
+elapsed_ms → ticks_due conversion and the catch-up loop, and treats the
+AUTO heartbeat, `FUN_00612db0`/`FUN_00535740`, `+0x56`, and the `+0x2c`
+network-authority gate (single-player only, for now) as explicitly out of
+scope rather than silently dropped.
+
+> 📍 `docs/decompiled/by-address/{530e80,546620}.c` (byte-level, this
+> session). Port: `src/worldtick.{c,h}`. `findings/game-world-tick.md`
+> §"Port plan" now reflects the corrected clamp behavior.
