@@ -2284,3 +2284,57 @@ Not ported. `worldtick_hooks_t::fn_006127c0` stays `NULL`.
 > p3-agent/src/{lib.rs,ffi.rs}` (`HOOK1_ADDRESS`, `calculate_game_time_orig`).
 > `/opt/src/ref/p3-lib/p3-api/src/operation.rs` (`Operation::to_raw`).
 > Full derivation: `findings/game-world-tick.md` §"`FUN_006127c0`".
+
+## 68. A freshly-shaped tick callee's `GAME_WORLD` sub-array starts on the exact byte where a *different session's* unrelated sub-object ends
+
+`FUN_0052d7d0` (case 4, 376 bytes) is a small per-tick callee, but its
+`this` pointer took a 3-instruction LEA chain to decode:
+`GAME_WORLD + 0xb10 + bucket8*0x2c`, where `bucket8` is a 0-14 index the
+dispatcher derives from the tick counter. Fifteen 44-byte slots, embedded
+directly in `GAME_WORLD`, one serviced every 8 ticks for roughly the
+first half of each day.
+
+`0xb10` rang a bell: quirk #64 (`FUN_00535450`, a *completely different*
+case-0 callee, RE'd in an earlier session) sized its own `GAME_WORLD`
+sub-object (`SUBOBJ`, at `+0xe8`) at exactly `0xa28` bytes — a `0xa00`
+per-town rolling history plus a `0x28` merchant-presence tracker.
+`0xe8 + 0xa28 = 0xb10`. This session's new 15-slot array starts on the
+precise byte the earlier one ends on. Two sizes, derived independently,
+from unrelated call sites, in different sessions, agreeing to the byte —
+`GAME_WORLD`'s layout is packed tighter than "big struct with some named
+offsets and gaps" suggested; it's evidently a contiguous sequence of
+sub-objects with no padding between them, which means future sessions
+can *predict* an unexplored sub-object's likely start address from a
+neighbor's confirmed end, not just its own call site.
+
+The same session also re-hit the "reads `GAME_WORLD` through a
+fixed-address alias because `this` is a sub-object, not `GAME_WORLD`
+itself" shape quirk #65 already named — a third occurrence — and
+resolved it a little further: `GAME_WORLD` sits at the fixed VA
+`0x6de4a0` (already known), so `DAT_006de4b0`/`DAT_006de4b4` aren't a
+mysterious *second* copy of `town_count`/`tick` at all, they're just
+`0x6de4a0+0x10`/`+0x14` written out as absolute addresses — arithmetic,
+confirmed by hand, not a new alias needing independent proof each time
+it recurs.
+
+**Minor bonus, doc hygiene:** while tracing case 4's guard
+(`bucket8 < 15`), a desk-check against `GAME_WORLD.tick`'s ~125.7M
+new-game epoch (quirk #60) made the guard look like it could never fire
+(`tick>>3` at that magnitude dwarfs 15). The dispatcher actually masks a
+*register copy* to `tick & 0xff` before the switch (`and edi,0xff` at
+`0x530ead`) — `src/worldtick.h`'s own dispatch comment already modeled
+this correctly (`day_bucket`/`bucket8`), so the port was never wrong;
+`findings/game-world-tick.md`'s illustrative pseudocode just hadn't shown
+the mask, which is now fixed. A reminder that even a "confirmed via r2"
+citation on a whole function doesn't guarantee every derived quantity in
+a summary was re-checked at the same magnitude someone later desk-checks
+it at.
+
+Not ported. `worldtick_hooks_t::fn_0052d7d0` stays `NULL`.
+
+> 📍 `docs/decompiled/by-address/52d7d0.c`. This session's r2: `pdf @
+> 0x530e80` (case 4's `this` LEA chain), `pdf @ 0x52d7d0` (bare `ret`,
+> zero stack args). `python3 struct.unpack` for the three `double`
+> divisor constants at `0x6739c0`/`0x6739c8`/`0x6739d0` (30.0/40.0/50.0).
+> Quirks #60/#64/#65 (this file, cross-referenced above). Full
+> derivation: `findings/game-world-tick.md` §"`FUN_0052d7d0`".

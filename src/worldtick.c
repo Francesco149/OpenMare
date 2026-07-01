@@ -163,7 +163,7 @@ void worldtick_advance(gameworld_t *gw, uint32_t target_tick, int gate,
                 break;
             case 4:
                 if (bucket8 < 0xfu && hooks && hooks->fn_0052d7d0)
-                    hooks->fn_0052d7d0();
+                    hooks->fn_0052d7d0(bucket8);
                 break;
             case 6: {
                 uint32_t bucket6 = (day_bucket + 0x100u) >> 3;

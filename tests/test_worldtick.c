@@ -41,6 +41,7 @@ typedef struct {
     uint32_t last_004d85c0_tick;
     int      last_006127c0_param;
     uint32_t last_00633a90_index;
+    uint32_t last_0052d7d0_bucket8;
 } hook_state_t;
 
 static hook_state_t H;
@@ -51,7 +52,7 @@ static void h_0054de90(void) { H.cnt_0054de90++; }
 static void h_00535450(uint32_t tick) { H.cnt_00535450++; H.last_00535450_tick = tick; }
 static void h_004f7bb0(uint32_t bucket) { H.cnt_004f7bb0++; H.last_004f7bb0_bucket = bucket; }
 static void h_0051ba10(uint16_t cw) { H.cnt_0051ba10++; H.last_0051ba10_clockword = cw; }
-static void h_0052d7d0(void) { H.cnt_0052d7d0++; }
+static void h_0052d7d0(uint32_t bucket8) { H.cnt_0052d7d0++; H.last_0052d7d0_bucket8 = bucket8; }
 static void h_006349f0(void) { H.cnt_006349f0++; }
 static void h_00506720(uint32_t tick) { H.cnt_00506720++; H.last_00506720_tick = tick; }
 static void h_004d85c0(uint32_t tick) { H.cnt_004d85c0++; H.last_004d85c0_tick = tick; }
@@ -364,6 +365,8 @@ static void test_advance_full_dispatch_256_ticks(void)
     EXPECT(H.cnt_006349f0 == 32, "case7-only hook: got %d", H.cnt_006349f0);
     EXPECT(H.cnt_0052d7d0 == 15, "case4 fires while bucket8<15 (ticks 4..116 step 8): got %d",
            H.cnt_0052d7d0);
+    EXPECT(H.last_0052d7d0_bucket8 == 14, "last case4 hit is bucket8=14 (tick 116): got %u",
+           H.last_0052d7d0_bucket8);
     EXPECT(H.last_0051ba10_clockword == 0x1234, "clockword low16 passed through: got 0x%x",
            H.last_0051ba10_clockword);
 

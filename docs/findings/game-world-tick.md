@@ -60,22 +60,24 @@ recipe: `nix develop -c r2 -q -c 'af @ 0x530e80; pdf @ 0x530e80' vendor/original
 while (GAME_WORLD.tick < param_1) {
     if (param_2 != 0 && DAT_006dfc1c != param_2) break;   // abort if required speed mode changed mid-catch-up (pm77: DAT_006dfc1c IS STATIC_OPERATIONS+0x92c, see below)
     tick = ++GAME_WORLD.tick;                             // GAME_WORLD+0x14, stored immediately
-    switch (tick & 7) {                                   // 8-way per-tick stagger
+    day_bucket = tick & 0xff;                             // ⚠ masked to 0-255 BEFORE the switch (pm87) —
+                                                           // every shift below reads day_bucket, NEVER the raw tick
+    switch (day_bucket & 7) {                             // 8-way per-tick stagger (== tick&7, mask is a no-op here)
         case 0:
-            if ((tick & 0xff) == 0) {                     // once per 256 ticks = ONCE PER DAY
+            if (day_bucket == 0) {                        // once per 256 ticks = ONCE PER DAY
                 FUN_005310d0();
-                is_new_week = (tick % 0x700) == 0;         // 0x700 = 1792 = 7*256 = ONCE PER WEEK
+                is_new_week = (tick % 0x700) == 0;         // 0x700 = 1792 = 7*256 = ONCE PER WEEK (uses the raw tick)
                 FUN_005315c0(is_new_week);
                 ecx=0x6dfc90; FUN_0054de90();               // already flagged by old quirk #16
                 ecx=GAME_WORLD+0xe8; FUN_00535450(tick);    // sub-object tick notify
                 if (GAME_WORLD.u8[0x8b] != 0) GAME_WORLD.u8[0x8b]--;
             }
             break;
-        case 1: if ((tick>>3) < GAME_WORLD.u16[0xa])  ecx=...; FUN_004f7bb0(tick>>3);        break;
-        case 3: if (((tick+0xff)>>3) < GAME_WORLD.u32[0x10]) FUN_0051ba10(GAME_WORLD.u16[4]); break;
-        case 4: if ((tick>>3) < 0xf)                  FUN_0052d7d0();                        break;
-        case 6: if (((tick+0x100)>>3) < GAME_WORLD.u16[0xa]) FUN_004f7bb0((tick+0x100)>>3);  break;
-        case 7: if ((tick>>3) < GAME_WORLD.u32[0x10]) { FUN_0051ba10(GAME_WORLD.u16[4]); FUN_006349f0(); } break;
+        case 1: if ((day_bucket>>3) < GAME_WORLD.u16[0xa])  ecx=...; FUN_004f7bb0(day_bucket>>3);        break;
+        case 3: if (((day_bucket+0xff)>>3) < GAME_WORLD.u32[0x10]) FUN_0051ba10(GAME_WORLD.u16[4]); break;
+        case 4: if ((day_bucket>>3) < 0xf)                  FUN_0052d7d0();                        break;
+        case 6: if (((day_bucket+0x100)>>3) < GAME_WORLD.u16[0xa]) FUN_004f7bb0((day_bucket+0x100)>>3);  break;
+        case 7: if ((day_bucket>>3) < GAME_WORLD.u32[0x10]) { FUN_0051ba10(GAME_WORLD.u16[4]); FUN_006349f0(); } break;
         // case 2, case 5, default: nothing
     }
     // unconditional, EVERY tick:
@@ -102,6 +104,19 @@ while (GAME_WORLD.tick < param_1) {
 > aborted catch-up run skips the clamp entirely. Ported faithfully in
 > `src/worldtick.c worldtick_advance()` (host-tested,
 > `tests/test_worldtick.c test_advance_gate_abort_skips_clamp`).
+
+> ✏️ **Precision fix (quirk #68, this session):** the block above now
+> names `day_bucket` explicitly. Earlier revisions of this doc showed the
+> case-1/3/4/6/7 guards as bare `tick>>N` — technically ambiguous, since
+> `GAME_WORLD.tick` is a huge absolute value (~125.7M+ at new-game start,
+> pm79) and `tick>>3` at that magnitude would never satisfy any of these
+> guards. The disassembly (`and edi, 0xff` at `0x530ead`, right after the
+> `+0x14` store and before the switch) masks the *register copy* used for
+> dispatch to 0-255 first; only the memory store at `+0x14` keeps the
+> full value. `src/worldtick.h`'s dispatch comment already modeled this
+> correctly (`day_bucket = tick & 0xff, bucket8 = day_bucket >> 3`) — this
+> was a doc-only gap between the header and this file's illustrative
+> pseudocode, not a port bug.
 
 Confirmed via `r2 -q -c 'af @ 0x530e80; pdf @ 0x530e80'` — every offset above
 (`+0x14`, `+0xa`, `+0x10`, `+0x78`, `+0x8b`, `+0xe8`) and every global
@@ -1118,6 +1133,118 @@ adjacent rather than simulation-adjacent, so it may never belong in
 > "orthogonal," from an unrelated call site). Quirk #67 (`findings/
 > engine-quirks.md`).
 
+## `FUN_0052d7d0` — a 15-slot `GAME_WORLD` sub-array, byte-exact adjacent to quirk #64's `SUBOBJ`; a town-wide aggregate driving a growth/decay pair and a tick-expiring record list (quirk #68)
+
+Case 4's callee (376 bytes) — the cheapest of the remaining case-1/3/4/6/7
+candidates pm86 shortlisted. Its receiver isn't `GAME_WORLD` itself
+(unlike every case-0 callee): the dispatch site computes it from
+`day_bucket` (see the precision fix above):
+
+```
+bucket8 = day_bucket >> 3;               // 0-31; case 4 only reached while bucket8 < 15
+if (bucket8 < 0xf)
+    FUN_0052d7d0(/* this = GAME_WORLD + 0xb10 + bucket8*0x2c */);
+```
+
+`esi + edi*0x2c + 0xb10` is a literal 3-instruction LEA chain
+(`edi*5`, `edi + (edi*5)*2`, `esi + that*4 + 0xb10` — algebraically
+`edi*44`), not a Ghidra inference. Fifteen fixed slots, each 0x2c (44)
+bytes, embedded directly in `GAME_WORLD`, one slot serviced per 8-tick
+window during roughly the first half of every day (`bucket8` 0-14; the
+back half of the day, `bucket8` 15-31, services nothing here).
+
+**Structural bonus: `+0xb10` is exactly where quirk #64's `SUBOBJ` ends.**
+`SUBOBJ` (`GAME_WORLD+0xe8`) was independently sized at `0xa28` bytes
+(`0xa00`-byte rolling history + `0x28`-byte 8-slot tracker) by a
+completely unrelated call site (case 0, a different session). `0xe8 +
+0xa28 = 0xb10` exactly — this session's new 15-slot array starts on the
+byte where that one ends, zero gap. Two independently-derived offsets
+agreeing to the byte is a good cross-check on both.
+
+**The function itself, `this` = one slot (call it `SLOT`):**
+
+1. **Sum a per-town field across every town.** `SLOT+5` isn't touched
+   yet — first, unconditionally: `for town in towns: sum +=
+   *(u32*)(town+0x2d4)`, iterating `DAT_006de4b0` times over
+   `DAT_006de508`-based records stride `0x9f8`. Both globals are
+   `GAME_WORLD+0x10`/`+0x68` (town_count/towns) accessed by their fixed
+   absolute address rather than through a passed pointer — the same
+   "reads `GAME_WORLD` through fixed-address aliases because `this` is a
+   sub-object, not `GAME_WORLD`" shape quirk #65 already documented for
+   `FUN_00535630`, now recurring a third time. (`GAME_WORLD` sits at the
+   fixed VA `0x6de4a0` — `+0x10 = 0x6de4b0`, `+0x68 = 0x6de508` — so this
+   is arithmetic, not a new alias to prove.) `town+0x2d4` itself isn't
+   independently named by `p3-lib` (checked, no hit) — a new, unidentified
+   per-town field.
+2. **Scale the sum by a type selector at `SLOT+5`.** A byte 0/1/2 picks a
+   fixed divisor — `30.0`/`40.0`/`50.0` (three `double` constants at
+   `0x6739c0`/`0x6739c8`/`0x6739d0`, decoded via `struct.unpack`, not
+   guessed) — giving `delta = (int)(sum / divisor)`. Any other byte value
+   skips this entirely (`delta = 0`). The int→double and double→int
+   conversions round-trip through `FUN_0063aae4`/`FUN_00639c28` — both
+   ≥ `0x630000`, i.e. **CRT tail, not engine code** (`FUN_00639c28` is
+   already confirmed the standard MSVC `__ftol` helper,
+   `findings/winmain-and-bootstrap.md`); nothing new to RE here, just
+   `(int)(sum / divisor)` in compiler-generated clothing.
+3. **Shift `delta*200` between two clamped (source, dest) pairs.**
+   `SLOT+0xc` (dest, clamped to a max) / `SLOT+0x14` (source, clamped to
+   0), and independently `SLOT+0x10` (dest) / `SLOT+0x18` (source) — both
+   pairs move the *same* `delta*200` and clamp against the *same*
+   type-indexed max table (`DAT_00673990[SLOT.type]`, read with the raw
+   type byte, not just 0-2 — so the table has entries beyond the three
+   divisor-bearing types too). Two parallel pairs undergoing an identical
+   transfer; why two isn't identified.
+4. **Walk an intrusive circular doubly-linked list at `SLOT+0x24`,
+   evicting expired/depleted nodes.** Standard sentinel-headed
+   `next`(+0)/`prev`(+4) unlink (`prev->next=next; next->prev=prev`),
+   confirmed register-by-register, matching Ghidra's decompile exactly —
+   no elided receiver this time. A node is evicted when **`node+0x14 <
+   GAME_WORLD.tick`** (read via the same `0x6de4b4` fixed alias =
+   `GAME_WORLD+0x14`, already named `tick` elsewhere in this doc —
+   confirming this is a plain absolute-tick expiry stamp) **OR
+   `node+0xc == 0`**. Removal frees the node (`FUN_0064f7e2`, already
+   confirmed the CRT `free()` wrapper, quirk #61/#64) and decrements two
+   counters in lockstep (`SLOT+0x28` dword, `SLOT+0x1c` word — two
+   separate counts for one list, not resolved). If a global singleton
+   `DAT_006e5558` is non-NULL and its `+0x12fe` byte flag is set, removal
+   also fires `FUN_005c7810()` — **engine-proper** (`0x5c0000` band:
+   scene-graph/game-mechanics/town-screens per `ROADMAP.md`'s subsystem
+   map), read as a UI/news notify callback, not further RE'd this
+   session.
+
+**Reads overall as a per-category world aggregate: a town-wide sum feeds
+a bounded growth/decay counter, and a per-category list of tick-stamped
+records gets swept for expiry (or depletion) once a day, optionally
+notifying the UI.** Fifteen categories, a handful with a "growth divisor"
+identity (0/1/2) and the rest inert for the pair-update step — a
+world-event or price/news-index system is the shape that best fits, but
+neither the categories nor `town+0x2d4`/`DAT_006e5558` are independently
+confirmed (`p3-lib` has no hit for `0x2d4` on a town, checked). Recorded
+as a shape, not an identity.
+
+**Not ported.** `worldtick_hooks_t::fn_0052d7d0` stays `NULL` — no
+15-slot data model exists, and (same as quirks #61/#63/#64/#65) the
+per-town `+0x2d4` field needs the still-missing town data model regardless.
+Its signature now documents the `this` derivation this session resolved
+(mirroring `fn_00633a90`'s `entity_index` precedent — the call-site
+arithmetic was always available, just not decoded until now):
+
+```c
+void (*fn_0052d7d0)(uint32_t bucket8);  /* retail this = GAME_WORLD+0xb10 + bucket8*0x2c (bucket8<15); quirk #68 */
+```
+
+> 📍 `docs/decompiled/by-address/52d7d0.c`. This session's r2:
+> `pdf @ 0x530e80` (case 4's `this` LEA chain, byte-confirmed), `pdf @
+> 0x52d7d0` (bare `ret`, zero stack args, confirmed `this`-only
+> `__thiscall`; every offset above is a disassembly literal). `python3`
+> `struct.unpack('>d', ...)` for the three divisor constants at
+> `0x6739c0`/`0x6739c8`/`0x6739d0`. `/opt/src/ref/p3-lib` checked for
+> `0x2d4` on a town struct — no hit. `findings/winmain-and-bootstrap.md`
+> (`FUN_00639c28` == `__ftol`, already confirmed). Quirk #61/#64
+> (`FUN_0064f7e2` == CRT `free()`, already confirmed). Quirk #65 (the
+> fixed-address `GAME_WORLD`-alias pattern, recurring). Quirk #68
+> (`findings/engine-quirks.md`).
+
 ## Still open
 
 - **Which UI control sets `STATIC_OPERATIONS+0x92c`** (the speed-mode
@@ -1155,10 +1282,10 @@ adjacent rather than simulation-adjacent, so it may never belong in
   identity.
 - **The per-tick side functions are mostly still black boxes** beyond
   their call signature: `FUN_004f7bb0`, `FUN_0051ba10`,
-  `FUN_0052d7d0`, `FUN_006349f0`, `FUN_00506720`, `FUN_004d85c0`,
+  `FUN_006349f0`, `FUN_00506720`, `FUN_004d85c0`,
   `FUN_00613da0`. Each is presumably a whole subsystem's per-tick step
   (economy/AI/ships/notifications) — future sessions' scope, one at a
-  time. Six exceptions now — every case-0 (once/day) callee has been
+  time. Seven exceptions now — every case-0 (once/day) callee has been
   shaped out: `FUN_0054de90`, `FUN_005315c0`, and `FUN_00535450`'s
   *shapes* (not full byte-level behavior for the first two;
   `FUN_00535450` IS fully byte-verified, just not wired) are understood
@@ -1180,7 +1307,14 @@ adjacent rather than simulation-adjacent, so it may never belong in
   byte-verified as two unrelated mechanisms (a countdown-timer-list GC,
   and a UI-readiness dispatch gate through an unidentified singleton
   `DAT_006cbb10`); `fn_006127c0` also stays `NULL` — no data model for
-  either half, and the UI half may not belong in this module at all.
+  either half, and the UI half may not belong in this module at all. The
+  seventh, `FUN_0052d7d0` (case 4 — quirk #68), is fully shaped: a
+  15-slot `GAME_WORLD` sub-array (`+0xb10`, byte-adjacent to quirk #64's
+  `SUBOBJ`), each slot summing a per-town field across all towns into a
+  type-scaled growth/decay pair and sweeping a tick-expiring linked list;
+  `fn_0052d7d0` also stays `NULL` — no 15-slot data model, and the
+  per-town field it sums needs the same missing town model as the case-0
+  quartet.
 - **New this session (quirk #66): a second per-town array, unrelated to
   `GAME_WORLD`'s own `towns`/`offices`.** A pointer at fixed global
   `0x6df270` to a `town_count`-length, stride-`0x1024` array — not the
@@ -1205,6 +1339,18 @@ adjacent rather than simulation-adjacent, so it may never belong in
   encountered. Class/identity unknown; vtable not traced beyond these
   three slots. Plausibly a screen/dialog/UI-mode manager given the
   "readiness gate" shape, but that's a guess from usage, not confirmed.
+- **New this session (quirk #68): a per-town field at `+0x2d4`, a
+  type-indexed max-value table at `DAT_00673990`, and a fifth
+  fixed-address singleton `DAT_006e5558`.** `town+0x2d4` (summed across
+  all towns by `FUN_0052d7d0`) has no `p3-lib` hit — identity unknown.
+  `DAT_00673990` is read as `int[type]` with the *raw* `SLOT+5` byte, so
+  its real extent is unknown (only indices 0-2 are known-populated, via
+  the three divisor constants at `0x6739c0`/`0x6739c8`/`0x6739d0`).
+  `DAT_006e5558` gates a UI-notify callback (`FUN_005c7810`, engine-
+  proper) through a `+0x12fe` flag byte — a fifth distinct fixed-address
+  singleton this tick campaign has run into (after `GAME_WORLD`,
+  `STATIC_OPERATIONS`, the `0x6df270` array, and `DAT_006cbb10`), not
+  traced beyond that one flag read.
 - **`FUN_00546870`'s other operation cases** (`0xC1`-`0xC6`+) and its 23
   call sites are unexplored beyond the `0xC4` path traced here.
 - The `ROADMAP.md` subsystem-map's old `0x4e4984 (tick)` citation: confirmed

@@ -311,6 +311,11 @@ gameworld_date_t gameworld_date_from_tick(uint32_t tick);
  * two unrelated mechanisms — a countdown-timer-list GC and a UI-
  * readiness dispatch gate — neither ported; p3-lib's own
  * "calculate_game_time" label for it doesn't match the bytes.
+ * `fn_0052d7d0` (quirk #68) is also fully shaped — a 15-slot GAME_WORLD
+ * sub-array at +0xb10 (byte-adjacent to fn_00535450's SUBOBJ, which ends
+ * exactly there), each slot summing a per-town field into a type-scaled
+ * growth/decay pair and sweeping a tick-expiring linked list; stays
+ * NULL too, same missing town model as the case-0 quartet.
  *
  * Dispatch (tick & 7, inside the catch-up loop, one entry per case):
  *   0  if tick%256==0 (once/day): fn_005310d0(), fn_005315c0(is_new_week),
@@ -337,7 +342,7 @@ typedef struct {
     void (*fn_00535450)(uint32_t tick);     /* retail this = GAME_WORLD+0xe8; quirk #64 */
     void (*fn_004f7bb0)(uint32_t bucket);
     void (*fn_0051ba10)(uint16_t clockword_lo);
-    void (*fn_0052d7d0)(void);
+    void (*fn_0052d7d0)(uint32_t bucket8); /* retail this = GAME_WORLD+0xb10 + bucket8*0x2c (bucket8<15); quirk #68 */
     void (*fn_006349f0)(void);
     void (*fn_00506720)(uint32_t tick);     /* retail this = 0x6dd7a0 */
     void (*fn_004d85c0)(uint32_t tick);     /* retail this = 0x6dd73c */

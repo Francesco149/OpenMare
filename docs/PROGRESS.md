@@ -7,6 +7,90 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-01 (pm87) — M3: `FUN_0052d7d0` shaped out — its `GAME_WORLD` sub-array lands byte-exact against quirk #64's `SUBOBJ`, independently (quirk #68)
+
+Follow-on to pm86 (same day), picking up its own "Next session" pick #2:
+the cheapest remaining case-1/3/4/6/7 callee, `FUN_0052d7d0` (case 4,
+376 bytes). Unlike every case-0 callee, its receiver isn't `GAME_WORLD`
+itself — the dispatcher computes `this = GAME_WORLD + 0xb10 +
+bucket8*0x2c` from a 3-instruction LEA chain (`bucket8` = the tick's
+position within the current day, `>>3`, gated `<15`), a derivation
+`worldtick.h`'s original pm78 scaffolding hadn't decoded (its hook entry
+had no "retail this=" comment, unlike siblings like `fn_00633a90`).
+
+**The headline find is structural, not behavioral.** `0xb10` is exactly
+where quirk #64's `SUBOBJ` (`FUN_00535450`'s own `GAME_WORLD+0xe8`
+sub-object, sized `0xa28` bytes in an *earlier, unrelated* session) ends:
+`0xe8 + 0xa28 = 0xb10`. Two sub-object sizes, derived independently from
+different call sites in different sessions, agree to the byte —
+`GAME_WORLD` is packed tight with no padding between sub-objects, which
+means a confirmed neighbor's end can predict where the next unexplored
+one starts. `FUN_0052d7d0`'s own new region is 15 fixed 44-byte slots,
+one serviced every 8 ticks for roughly the first half of each day.
+
+**The function itself:** each slot sums a per-town field (`town+0x2d4`,
+unconfirmed identity — no `p3-lib` hit) across every town, scales it by
+a type-indexed divisor (`30.0`/`40.0`/`50.0`, decoded via
+`struct.unpack`, selected by a byte at `slot+5`; other byte values skip
+scaling), and shifts the result between two parallel (source, dest)
+clamped-pair fields — then separately sweeps an intrusive circular
+doubly-linked list on the same slot, evicting any node whose stamped
+tick has passed `GAME_WORLD.tick` or whose quantity field reads zero,
+freeing it (the already-confirmed CRT `free()` wrapper) and optionally
+firing an engine-proper UI-notify callback (`FUN_005c7810`) gated on a
+newly-seen fifth fixed-address singleton, `DAT_006e5558`. Reads overall
+as a per-category world aggregate — a town-wide sum driving a bounded
+counter, with a per-category list of tick-stamped records expiring once
+a day — but the categories themselves aren't identified. The double-
+precision int↔float roundtrip in the middle is entirely CRT tail
+(`FUN_0063aae4`/`FUN_00639c28`, the latter already confirmed `__ftol` in
+`findings/winmain-and-bootstrap.md`) wearing engine clothing — nothing
+new to RE there.
+
+**Bonus, doc hygiene:** desk-checking case 4's guard against
+`GAME_WORLD.tick`'s ~125.7M new-game epoch (quirk #60) made it look like
+dead code (`tick>>3` at that magnitude dwarfs the `<15` bound) until the
+disassembly showed the dispatcher masks a *register copy* to `tick &
+0xff` before the switch. `worldtick.h`'s own dispatch comment already
+modeled this correctly (`day_bucket`/`bucket8`) — the port was never
+wrong — but `game-world-tick.md`'s illustrative pseudocode hadn't shown
+the mask. Fixed in place, same session.
+
+**Shaped, not wired — but this time the hook signature changed.**
+`worldtick_hooks_t::fn_0052d7d0` gained a `uint32_t bucket8` parameter
+(mirroring `fn_00633a90`'s `entity_index` precedent) since the port now
+knows what a real implementation would need to recompute `this`; the
+call site (`src/worldtick.c` case 4) and the host test's hook stub
+(`tests/test_worldtick.c`) were updated to match, plus one new
+value-assertion on the last-seen `bucket8`. Full suite still green,
+82/82 `worldtick` checks (was 81), no behavior change — the hook itself
+stays `NULL`, blocked on the same missing town data model as the case-0
+quartet.
+
+### Next session — likely picks
+
+1. **`FUN_006281f0`** (6713 bytes, pm85's find) — still the biggest
+   single target in the subsystem; budget it as multi-session.
+2. **Another every-tick or case-1/3/6/7 callee** — `FUN_006349f0` (597B,
+   case-7-only) is the cheapest remaining; `FUN_0051ba10` (927B, shared
+   by case 3/7), `FUN_004f7bb0` (2470B, shared by case 1/6),
+   `FUN_004d85c0` (1126B), `FUN_00613da0` (701B), `FUN_00506720` (5519B)
+   are bigger.
+3. **Trace `DAT_006cbb10`'s class** (quirk #67) — three call sites known;
+   or now also **`DAT_006e5558`'s class** (quirk #68, one call site) —
+   either might resolve faster from a UI/dialog subsystem survey than
+   more tick-dispatch archaeology.
+4. **Build a runtime data model** — four independent missing models now
+   block shaped-but-inert callees: merchant/town/office (quirks #61/#63/
+   #64/#65, also blocks this session's `town+0x2d4` sum), the `0x6df270`
+   per-town array (quirk #66), whatever `DAT_006cbb10`/the countdown-list
+   need (quirk #67), and this session's 15-slot `+0xb10` array + its
+   tick-expiring list (quirk #68).
+5. Unchanged low-priority backlog: which UI control sets speed_mode/
+   one_day_mode, the new-game day-of-year source, `GAME_WORLD+0x6c`'s
+   producer, the water-tint search, the native-studio blind-spot
+   tooling fix, human 888 re-confirm.
+
 ## 2026-07-01 (pm86) — M3: `FUN_006127c0` shaped out — `p3-lib`'s own "calculate_game_time" label for it doesn't survive a byte-level read (quirk #67)
 
 Follow-on to pm85 (same session), picking up its own "Next session" pick
