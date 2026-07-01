@@ -315,7 +315,14 @@ gameworld_date_t gameworld_date_from_tick(uint32_t tick);
  * sub-array at +0xb10 (byte-adjacent to fn_00535450's SUBOBJ, which ends
  * exactly there), each slot summing a per-town field into a type-scaled
  * growth/decay pair and sweeping a tick-expiring linked list; stays
- * NULL too, same missing town model as the case-0 quartet.
+ * NULL too, same missing town model as the case-0 quartet. `fn_006349f0`
+ * (quirk #69) is also fully shaped — a per-town "safe to schedule?" gate
+ * (same-category mutual-exclusion scan) before enqueueing a real
+ * Operation (opcode 0x8e, unidentified) through the confirmed
+ * INSERT_INTO_PENDING_OPERATIONS helper; its single call site (case 7,
+ * bucket8<32) means it structurally never reaches town indices 32+ even
+ * though GAME_WORLD supports up to 40 — a retail gap, not a port one.
+ * Stays NULL too.
  *
  * Dispatch (tick & 7, inside the catch-up loop, one entry per case):
  *   0  if tick%256==0 (once/day): fn_005310d0(), fn_005315c0(is_new_week),
@@ -343,7 +350,7 @@ typedef struct {
     void (*fn_004f7bb0)(uint32_t bucket);
     void (*fn_0051ba10)(uint16_t clockword_lo);
     void (*fn_0052d7d0)(uint32_t bucket8); /* retail this = GAME_WORLD+0xb10 + bucket8*0x2c (bucket8<15); quirk #68 */
-    void (*fn_006349f0)(void);
+    void (*fn_006349f0)(uint32_t bucket8); /* retail this = *0x6df270 + bucket8*0x1024 (bucket8<32); quirk #69 */
     void (*fn_00506720)(uint32_t tick);     /* retail this = 0x6dd7a0 */
     void (*fn_004d85c0)(uint32_t tick);     /* retail this = 0x6dd73c */
     void (*fn_00613da0)(void);              /* retail this = 0x6e6220 */

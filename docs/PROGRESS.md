@@ -7,6 +7,84 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-01 (pm88) — M3: `FUN_006349f0` shaped out — one confirmed call site proves a per-town mechanic structurally skips towns 32+ (quirk #69)
+
+Follow-on to pm87 (same day), picking up its own "Next session" pick #2:
+`FUN_006349f0`, case 7's second callee (597 bytes) — now the cheapest
+remaining case-1/3/6/7 candidate. `r2 /r 0x6349f0` (search references,
+no full-binary analysis needed) finds exactly **one** call site in the
+whole binary — case 7 itself, `this = *0x6df270 + bucket8*0x1024`
+(quirk #66's array), `bucket8` capped 0-31 by construction (case 7 has
+no `case-6`-style second pass). One call site is the whole proof: **this
+function can never run for a town indexed 32+**, even though
+`GAME_WORLD+0x18`'s roster (quirk #63) supports up to 40 — a retail
+dispatch gap, not a port simplification, and not something that needed
+reading the callee's own body to establish.
+
+**The callee itself turned out to be a tour of this session's (and this
+campaign's) own back catalog.** It rereads `slot+0x8` the same way
+`FUN_00633a90` (quirk #66) does — a second, independent confirmation of
+that offset. It's the first call site this doc has found that *reads*
+`GAME_WORLD+0x0`/`+0x2` (day-of-month/year) rather than *writing* them —
+quirk #62's fields, closing that loop. It calls `FUN_00535740` (quirk
+#59/#67's "blank Operation" helper) with a third distinct receiver — the
+slot's own base this time, suggesting the slot's first 20 bytes are
+themselves an embedded Operation record. It rereads `town+0x2d4` (quirk
+#68, one function earlier this same session) for a single town instead
+of a sum, to compute a countdown-decrement formula scaled by a
+difficulty-shaped byte. And it elides a `this`-pointer reload on a call
+to `FUN_00629c30` exactly the way quirk #63 first flagged — recurring
+for at least the fourth time this campaign.
+
+**The shape: a per-town "safe to schedule?" gate.** Once a per-slot
+countdown depletes, the function scans other towns for one sharing this
+town's category (a new, `p3-lib`-unknown table, `DAT_006ddbc0`, stride
+`0x34`) that also looks busy or recently active; a match — or an
+exhausted search budget — just arms a short retry and returns. A clean
+scan builds and enqueues a genuine `Operation` (opcode `0x8e`/142, not
+in `p3-lib`'s enum — its highest named opcode is `0x5b`) through the
+already-identified `INSERT_INTO_PENDING_OPERATIONS` helper
+(`FUN_0054aa70`, exact address match against `p3-lib`'s own constant)
+bound to `STATIC_OPERATIONS`, with year-gated randomized args (`< 1350`
+/ `< 1400` / else, using quirk #62's confirmed year field). Reads
+overall as an anti-clustering scheduler for some per-town special
+event — plausible but not confirmed identity, same discipline as
+quirks #66/#68.
+
+**Shaped, not wired.** `worldtick_hooks_t::fn_006349f0` gained a
+`uint32_t bucket8` parameter (mirroring `fn_00633a90`/`fn_0052d7d0`
+precedent); the case-7 call site and the host test's hook stub were
+updated to match, plus one new value-assertion on the last-seen
+`bucket8`. Full suite green, 83/83 `worldtick` checks (was 82), no
+behavior change.
+
+### Next session — likely picks
+
+1. **`FUN_006281f0`** (6713 bytes, pm85's find) — still the biggest
+   single target in the subsystem; budget it as multi-session.
+2. **The remaining case-1/3/6/7 callees** — `FUN_0051ba10` (927B, shared
+   by case 3/7, and now doubly interesting since it shares case 7 with
+   this session's target), `FUN_004f7bb0` (2470B, shared by case 1/6),
+   `FUN_004d85c0` (1126B), `FUN_00613da0` (701B), `FUN_00506720` (5519B).
+3. **Trace a singleton's class** — `DAT_006cbb10` (quirk #67, three call
+   sites), `DAT_006e5558` (quirk #68, one call site), or `DAT_006cc3e8`
+   (quirk #69 — unlike the others, this one is referenced from *dozens*
+   of unrelated functions repo-wide, so a broader survey rather than a
+   single-call-site trace might be the faster way in).
+4. **Build a runtime data model** — five independent missing models now
+   block shaped-but-inert callees: merchant/town/office (quirks #61/#63/
+   #64/#65/#68), the `0x6df270` per-town array + its embedded-Operation
+   header (quirks #66/#69), whatever `DAT_006cbb10`/the countdown-list
+   need (quirk #67), the 15-slot `+0xb10` array + its tick-expiring list
+   (quirk #68), and `DAT_006ddbc0`'s per-town category table (quirk #69).
+5. **Place opcode `0x8e`** — not in `p3-lib`'s `Operation` enum; if a
+   future session identifies it, `FUN_006349f0`'s whole "reads overall
+   as" paragraph gets a lot more concrete.
+6. Unchanged low-priority backlog: which UI control sets speed_mode/
+   one_day_mode, the new-game day-of-year source, `GAME_WORLD+0x6c`'s
+   producer, the water-tint search, the native-studio blind-spot
+   tooling fix, human 888 re-confirm.
+
 ## 2026-07-01 (pm87) — M3: `FUN_0052d7d0` shaped out — its `GAME_WORLD` sub-array lands byte-exact against quirk #64's `SUBOBJ`, independently (quirk #68)
 
 Follow-on to pm86 (same day), picking up its own "Next session" pick #2:

@@ -176,7 +176,7 @@ void worldtick_advance(gameworld_t *gw, uint32_t target_tick, int gate,
                     if (hooks->fn_0051ba10)
                         hooks->fn_0051ba10((uint16_t)(gw->clockword & 0xffffu));
                     if (hooks->fn_006349f0)
-                        hooks->fn_006349f0();
+                        hooks->fn_006349f0(bucket8);
                 }
                 break;
             default:

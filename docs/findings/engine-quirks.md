@@ -2338,3 +2338,55 @@ Not ported. `worldtick_hooks_t::fn_0052d7d0` stays `NULL`.
 > divisor constants at `0x6739c0`/`0x6739c8`/`0x6739d0` (30.0/40.0/50.0).
 > Quirks #60/#64/#65 (this file, cross-referenced above). Full
 > derivation: `findings/game-world-tick.md` §"`FUN_0052d7d0`".
+
+## 69. A single confirmed call site proves a per-town mechanic structurally skips a third of the engine's own town roster
+
+`FUN_006349f0` (case 7's second callee, 597 bytes) has exactly one
+caller anywhere in the binary — `r2 /r 0x6349f0` says so directly,
+without needing a full-binary analysis pass. That caller passes `this =
+0x6df270_array + bucket8*0x1024`, where `bucket8` is `(tick&0xff)>>3`,
+capped by construction to 0-31. Case 1/6 share a `+0x100` trick so their
+combined per-merchant walk covers 64 slots a day; case 7 has no such
+second pass. One call site, one index range, zero ambiguity: **this
+function can never run for a town indexed 32 or higher**, even though
+`GAME_WORLD+0x18`'s inline roster (quirk #63) has room for 40.
+
+Whatever `FUN_006349f0` schedules — the shape reads as "is it safe to
+queue a new per-town special event without clashing with a same-category
+one nearby" (full derivation: `findings/game-world-tick.md`
+§"`FUN_006349f0`") — the bottom eight-or-so towns in a full 40-town
+roster structurally never get considered for it. Not a port bug, not a
+simplification — retail's own dispatch shape has this gap. A useful
+reminder that "single confirmed call site" is sometimes the whole
+finding: no need to read the callee at all to know a real limitation
+exists, just the one place it's reached from.
+
+**The callee itself is a small tour of this campaign's own back
+catalog.** It rereads `slot+0x8` the same way `FUN_00633a90` (quirk #66)
+does (a second, independent confirmation); it's the first documented
+*consumer* of `GAME_WORLD+0x0`/`+0x2` (day-of-month/year), which quirk
+#62 only ever showed being *written*; it calls `FUN_00535740` (quirk
+#59/#67's "blank Operation" helper) with a **third** distinct receiver
+(the slot's own base this time, suggesting the slot's first 20 bytes
+are themselves an embedded Operation record); it rereads `town+0x2d4`
+(quirk #68, this same session, one function earlier) for a single town
+instead of a sum; and it elides a `this`-pointer reload on a call to
+`FUN_00629c30` exactly the way quirk #63 first flagged, recurring for
+at least the fourth time now. On a clean run it builds and enqueues a
+genuine `Operation` — opcode `0x8e` (142), not present in `p3-lib`'s
+enum (highest named opcode there is `0x5b`) — through the already-
+identified `INSERT_INTO_PENDING_OPERATIONS` helper
+(`FUN_0054aa70`/`0x54aa70`, `p3-lib`'s own constant name, exact address
+match) bound to `STATIC_OPERATIONS`. Six separate prior findings, each
+touched by one mid-sized function.
+
+Not ported. `worldtick_hooks_t::fn_006349f0` stays `NULL`.
+
+> 📍 `docs/decompiled/by-address/6349f0.c`. This session's r2: `pdf @
+> 0x6349f0` (full register trace), `/r 0x6349f0` (single call site,
+> the towns-32+ gap). `/opt/src/ref/p3-lib` checked for opcode `0x8e`
+> and for `0x6ddbc0`/`0x6cc3e8` (no hits); `p3-agent/src/ffi.rs` for
+> `INSERT_INTO_PENDING_OPERATIONS_WRAPPER_ADDRESS == 0x54aa70` (exact
+> match, already cited `src/worldtick.h`). Quirks #59/#62/#63/#66/#67/
+> #68 (this file, cross-referenced above). Full derivation:
+> `findings/game-world-tick.md` §"`FUN_006349f0`".

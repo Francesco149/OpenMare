@@ -1245,6 +1245,115 @@ void (*fn_0052d7d0)(uint32_t bucket8);  /* retail this = GAME_WORLD+0xb10 + buck
 > fixed-address `GAME_WORLD`-alias pattern, recurring). Quirk #68
 > (`findings/engine-quirks.md`).
 
+## `FUN_006349f0` — case 7's per-town "same-category conflict" gate before enqueueing a real Operation (opcode `0x8e`); structurally reaches only towns 0-31 (quirk #69)
+
+Case 7's second callee (597 bytes) — same session as `FUN_0052d7d0`
+(pm87 continuing into pm88). `r2 /r 0x6349f0` finds exactly **one** call
+site in the whole binary: `FUN_00530e80`'s case 7, `this = *(u32*)0x6df270
++ bucket8*0x1024` (the quirk #66 array, `bucket8 = (tick&0xff)>>3`).
+Since `bucket8` is only ever 0-31 (case 7 has no `case-6`-style `+0x100`
+second pass the way case 1/6 share for merchants), **this function
+structurally never reaches towns indexed 32+**, even though
+`GAME_WORLD+0x18`'s inline roster (quirk #63) supports up to 40 — a real
+gap, not a guess (single confirmed call site, exact index math).
+
+**Confirms `slot+0x8` a second, independent way.** Before anything else,
+`if (slot+0x8 != 0) FUN_00629c30(this=slot+0x8)` — the exact offset and
+predicate `FUN_00633a90` (quirk #66) already reads as "optional
+sub-object pointer." Ghidra elides the receiver reload again here (bare
+`FUN_00629c30()` in the decompile) — the same "silently drops `this`
+setups for thiscall callees" pattern quirk #63 named, recurring for the
+fourth-plus time this campaign.
+
+**Three day-of-month-gated calls open the function**, all `this=slot`,
+none analyzed further this session (new leads, not shaped): unconditionally
+`FUN_00636230()`; `FUN_00635220()` only when `GAME_WORLD+0x0 == 1`;
+`FUN_00635440()` when `GAME_WORLD+0x0` is `8` or `22`. `GAME_WORLD+0x0`
+is the **day-of-month** byte quirk #62 already fully derived
+(`FUN_005310d0`) — this is the first call site this doc has found that
+*reads* it rather than *writes* it, a nice close of that loop, though
+the specific days (1st, 8th, 22nd) aren't otherwise explained.
+
+**A weekly reset of the slot's own embedded Operation header.** On a
+day-of-week boundary (`GAME_WORLD+0x4 % 7 == 0`), if the sub-object is
+absent or `FUN_00629c30` says "not busy," `FUN_00535740(this=slot)` —
+the quirk #59/#67-confirmed "write a blank 20-byte Operation record"
+helper — runs directly on `slot` itself (a **third** distinct receiver
+for that helper: a local stack var in quirk #67, `sub` mid-function
+below, now the slot's own base). The natural reading: **the slot's first
+20 bytes (`+0x0`..`+0x13`) are themselves an embedded `Operation`
+record** — consistent with a later read of `slot+0x0` as a "last
+activity" timestamp/opcode dword (below).
+
+**A per-town field this session already summed once, reused.** `slot+4`
+holds this town's own index; `town[slot+4]+0x2d4` — quirk #68's mystery
+field, read this time for a single town instead of summed across all —
+feeds `uVar4 = (int)((0x1019 - 0x190000/field) / 0x32)` when the field is
+`> 0x320` (800), else a flat `0x29` (41); the formula ranges roughly
+41 (near the 800 floor) up to ~82 asymptotically as the field grows. A
+byte at `DAT_006cc3e8+0x16` (0/1/2) scales it by ~0.7x/1x/1.5x.
+`DAT_006cc3e8` itself is a heavily-referenced singleton (dozens of
+unrelated functions touch it — a repo-wide grep hit, not traced to a
+single owner); a 3-level 0/1/2 byte fits `subscreen-newgame.md`'s
+documented difficulty setting, but that link isn't independently
+confirmed.
+
+**The scaled value decrements a per-slot countdown (`slot+0x1018`,
+u16).** While there's enough left, it just decrements. Once it would
+deplete, a **same-category mutual-exclusion scan** runs: for each of
+`town_count` towns (index `b`), if that town looks "busy or recently
+active" — its own sub-object non-NULL, or `GAME_WORLD.tick - slot[0] <=
+0x1bff` (7167 ticks, ≈28 days; `slot[0]` being the embedded-Operation
+timestamp/opcode dword above) — compare a **new, `p3-lib`-unknown
+town-indexed table**, `DAT_006ddbc0[b*0x34]`, against this slot's own
+town's entry. A match (or the search "budget," `difficulty+1`,
+running out) arms a 1-tick retry cooldown and returns immediately,
+generating nothing. Reaching the end of the town list clean — no match,
+budget never exhausted, including the `town_count==0` case — resets the
+countdown to 0 and falls through.
+
+**On a clean scan, if a global gate (`DAT_006df31c`) is clear, a real
+Operation gets built and enqueued.** `FUN_00535740(&local)` builds
+another blank record (yet another receiver — this time a fresh stack
+temp), then the opcode dword is overwritten to **`0x8e`** (142 — not in
+`p3-lib`'s `Operation` enum, which only names opcodes up to `0x5b`; a
+genuinely new, unidentified opcode) and `slot+4` (town index) is packed
+in as an arg. The remaining args are year-gated — `GAME_WORLD+0x2`,
+quirk #62's already-confirmed **year** field — `< 1350` → `0`; `< 1400`
+→ a `rand()`-derived value roughly in `{-1,0,1}`; else → `rand()%3` —
+plus a flat random byte. `FUN_0054aa70(this=STATIC_OPERATIONS@0x6df2f0,
+&record)` is the already-confirmed generic enqueue helper
+(`src/worldtick.h`, `p3-lib`'s `INSERT_INTO_PENDING_OPERATIONS_WRAPPER_
+ADDRESS == 0x54aa70` exactly) — so this whole scan is, concretely, "is
+it safe to schedule a new per-town event without clashing with a
+same-category one nearby, and if so, queue it for the *real* Operation
+pump (`FUN_00546870`) to eventually run."
+
+**Reads overall as a per-town "special event" scheduler with
+anti-clustering by category** — job the sub-object's absence/idleness
+and the destination-timestamp check together suggest "don't double up
+two same-category events (fairs? festivals? disasters?) too close
+together" — but neither opcode `0x8e` nor `DAT_006ddbc0`'s categories
+are independently identified. Recorded as a shape, not an identity, same
+discipline as quirks #66/#68.
+
+**Not ported.** `worldtick_hooks_t::fn_006349f0` stays `NULL` — needs the
+same town data model as everything else in this file, plus (new) a
+model for `DAT_006ddbc0` and the slot's own embedded-Operation header.
+
+> 📍 `docs/decompiled/by-address/6349f0.c`. This session's r2: `pdf @
+> 0x6349f0` (traced every receiver reload register-by-register — the
+> `FUN_00629c30` elision, all three `FUN_00535740` receivers, the
+> `STATIC_OPERATIONS`-bound enqueue), `/r 0x6349f0` (exactly one call
+> site, confirming the towns 0-31 structural cap). `/opt/src/ref/p3-lib`
+> checked for opcode `0x8e` (no hit) and for `0x6ddbc0`/`0x6cc3e8` (no
+> hit); `p3-agent/src/ffi.rs` for `FUN_0054aa70` (`INSERT_INTO_PENDING_
+> OPERATIONS_WRAPPER_ADDRESS`, already cited `src/worldtick.h`). Quirk
+> #62 (`GAME_WORLD+0x0`/`+0x2` day-of-month/year, first-read-not-write
+> here), #59/#67 (`FUN_00535740`), #63 (elided-receiver pattern), #66
+> (`slot+0x8`, second confirmation), #68 (`town+0x2d4`, second use).
+> Quirk #69 (`findings/engine-quirks.md`).
+
 ## Still open
 
 - **Which UI control sets `STATIC_OPERATIONS+0x92c`** (the speed-mode
@@ -1282,10 +1391,10 @@ void (*fn_0052d7d0)(uint32_t bucket8);  /* retail this = GAME_WORLD+0xb10 + buck
   identity.
 - **The per-tick side functions are mostly still black boxes** beyond
   their call signature: `FUN_004f7bb0`, `FUN_0051ba10`,
-  `FUN_006349f0`, `FUN_00506720`, `FUN_004d85c0`,
+  `FUN_00506720`, `FUN_004d85c0`,
   `FUN_00613da0`. Each is presumably a whole subsystem's per-tick step
   (economy/AI/ships/notifications) — future sessions' scope, one at a
-  time. Seven exceptions now — every case-0 (once/day) callee has been
+  time. Eight exceptions now — every case-0 (once/day) callee has been
   shaped out: `FUN_0054de90`, `FUN_005315c0`, and `FUN_00535450`'s
   *shapes* (not full byte-level behavior for the first two;
   `FUN_00535450` IS fully byte-verified, just not wired) are understood
@@ -1314,7 +1423,14 @@ void (*fn_0052d7d0)(uint32_t bucket8);  /* retail this = GAME_WORLD+0xb10 + buck
   type-scaled growth/decay pair and sweeping a tick-expiring linked list;
   `fn_0052d7d0` also stays `NULL` — no 15-slot data model, and the
   per-town field it sums needs the same missing town model as the case-0
-  quartet.
+  quartet. The eighth, `FUN_006349f0` (case 7's second callee — quirk
+  #69), is fully shaped: a per-town "safe to schedule?" gate — a
+  same-category mutual-exclusion scan — before enqueueing a real
+  Operation (opcode `0x8e`, unidentified) through the already-confirmed
+  `STATIC_OPERATIONS` enqueue helper; `fn_006349f0` also stays `NULL`.
+  Its single confirmed call site means it structurally never reaches
+  town indices 32+ even though the engine supports up to 40 — a real
+  gap in retail's own coverage, not a port simplification.
 - **New this session (quirk #66): a second per-town array, unrelated to
   `GAME_WORLD`'s own `towns`/`offices`.** A pointer at fixed global
   `0x6df270` to a `town_count`-length, stride-`0x1024` array — not the
@@ -1351,6 +1467,20 @@ void (*fn_0052d7d0)(uint32_t bucket8);  /* retail this = GAME_WORLD+0xb10 + buck
   singleton this tick campaign has run into (after `GAME_WORLD`,
   `STATIC_OPERATIONS`, the `0x6df270` array, and `DAT_006cbb10`), not
   traced beyond that one flag read.
+- **New this session (quirk #69): a fourth per-town-indexed structure
+  (`DAT_006ddbc0`, stride `0x34`), a heavily-referenced settings-like
+  singleton (`DAT_006cc3e8`), a new global gate (`DAT_006df31c`), and a
+  new, unidentified `Operation` opcode (`0x8e`/142).** `DAT_006ddbc0` is
+  distinct from `GAME_WORLD+0x68`'s towns (`0x9f8` stride), the
+  `0x6df270` array (`0x1024` stride), and `GAME_WORLD+0x6c`'s
+  town×town matrix (quirk #65) — a fourth, separate town-indexed
+  structure; only byte `+0`, read as a "category," is touched.
+  `DAT_006cc3e8+0x16` (a 0/1/2 byte, difficulty-shaped) is on an object a
+  repo-wide grep shows referenced from dozens of unrelated functions —
+  not traced to a single owner this session. `DAT_006df31c` gates the
+  whole enqueue step; not traced beyond the one read. Opcode `0x8e` isn't
+  in `p3-lib`'s `Operation` enum (checked; its highest named opcode is
+  `0x5b`) — a genuinely new one for a future session to place.
 - **`FUN_00546870`'s other operation cases** (`0xC1`-`0xC6`+) and its 23
   call sites are unexplored beyond the `0xC4` path traced here.
 - The `ROADMAP.md` subsystem-map's old `0x4e4984 (tick)` citation: confirmed
