@@ -118,9 +118,13 @@ uncharacterized call sites before capturing more) is worth reusing — it found
 1. **The water-tint search (pm68b-74, still open)** — pm73's remaining
    hypothesis space stands (a pass past frame 420, or a mechanism no
    call-level instrumentation can see at all), now joined by one unresolved
-   scrap from pm74: the 516×558 slot content itself was never identified
-   (likely SUBSCREEN→INGAME transition residue, not confirmed — low priority
-   unless a future lead points back at it). See `findings/water-desaturation.md`.
+   scrap from pm74: the 516×558 slot's timeline puts it right next to the
+   first `wasser_neu.aim` tile blits (same frame, load-burst-adjacent) but
+   the object's own resize to 996×982 happens a frame LATER — reasoned this
+   makes the two coincidental, not causal, but never proved it (would need a
+   `dest`/active-render-target field on `water_blit` to settle definitively).
+   Low priority unless a future lead points back at it. See
+   `findings/water-desaturation.md` §pm74.
 2. **(Optional, tooling) Fix the native-studio blind spot properly** — mirror
    `DAT_0506e984` from the real DLL into the proxy's own image (the proxy
    already resolves `g_orig_base`; syncing this one live-changing global,

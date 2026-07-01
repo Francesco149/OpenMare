@@ -484,6 +484,28 @@ seed): **`palPtr` reads `0x0` at all 4 samples on that object — both 516×558
 instances and the 996×982 instance.** No stale palette. Hypothesis killed
 cleanly, not just left unconfirmed.
 
+**Timeline check (why this wasn't chased further).** Lined up the 516×558
+slot's two clears against the same run's `water_load_name`/`water_wide`/
+`water_blit` streams by `t_ms`. Both clears sit inside a dense, unrelated
+asset-load burst (scroll/detail-square widgets — `Pergamentrolle.bmp`,
+`AniRolleA/B.bmp`, `SchattenPergamentrolle.tga` — then drop-cap letter
+glyphs, then an `Expedition/` map screen's images — `Amerika.bmp`,
+`Mittelmeer.bmp`). The minimap build (`0.aim` load → stretch → colorize
+locks) and the **first `wasser_neu.aim` tile blits** (`ret=0x586693`, the
+already-fully-exonerated case-12 path) all fire immediately *after* the
+**second** 516×558 clear — while the object's resize to 996×982 doesn't
+happen until **frame 338**, one frame later. A clear can't retroactively tint
+blits that already happened, so **the frame-337 water blits almost certainly
+target something other than this slot** (probably the recurring live
+composite ROADMAP.md M2 already notes continues past town-load, not this
+one-off offscreen) — the 516×558 clears and the water blits are most likely
+coincidental neighbors in a single busy loading frame, not causally linked.
+Didn't extend the capture again to *prove* this (would need a `dest`/active-
+render-target field on `water_blit`, another live round) — logged the
+reasoning instead of chasing a third capture on a lead that's now looking
+like noise. If a future session wants to settle it definitively, that's the
+next concrete add.
+
 **Net effect on the search.** One genuinely new fact (the slot reuse) is now
 on the record — useful context for the eventual "replicate the bake in the
 port" work regardless of the tint's cause (ROADMAP.md M2 already noted the
