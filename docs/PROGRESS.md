@@ -7,6 +7,68 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-01 (pm85) — M3: `FUN_00633a90` shaped out — first callee outside case-0; surfaces a ~6.7 KB deferred target + a second per-town array (quirk #66)
+
+Follow-on to pm84 (same session), picking up its own "Next session" pick
+#2: pivot off the now-fully-exhausted case-0 quartet to a different
+dispatch slot. Picked `FUN_00633a90` (68 bytes — the cheapest candidate,
+part of the "every tick, unconditionally" block rather than a day/week-
+gated case).
+
+**The function itself is small and fully shaped.** `FUN_00633a90` runs
+once per town every tick (`this = *(u32*)0x6df270 + i*0x1024`) and is
+just an optional-sub-object lifecycle wrapper: if a sub-object exists at
+`this+0x8`, tick it (`FUN_006281f0`), ask a 33-byte predicate
+(`FUN_00629c30`) whether to keep it, and if not — and a directly
+rechecked countdown field also reads zero — reset it (a destructor-
+shaped routine, `FUN_00627f70`) and free it. r2-confirmed bare `ret`
+(zero stack args), no elided receiver this time.
+
+**What it's managing turned out to be the interesting part.** The outer
+per-town slot lives in a **second per-town array** this port hadn't
+encountered before — base pointer at fixed global `0x6df270`, stride
+`0x1024`, distinct from `GAME_WORLD+0x68`'s towns array (stride
+`0x9f8`) and not referenced anywhere in `p3-lib`. Its optional
+sub-object reads like a per-town trading-office/depot economic actor:
+own town-index backref, fixed-capacity sub-arrays (40/22/18/15/6
+entries, read off the reset routine's loop bounds), and calls into a
+ship/order-dispatch factory plus a news/event-queue pair distinct from
+`FUN_0054de90`'s own news mechanism.
+
+**The actual per-tick economic work, `FUN_006281f0`, is deliberately
+out of scope this session — 6713 bytes, ~12× the tick dispatcher itself
+and by far the largest function this whole campaign (pm75 onward) has
+looked at.** Fully RE'ing it is its own multi-session project; this
+session stops at a surface characterization from field-usage evidence,
+same discipline already applied to the other oversized every-tick
+callees (`FUN_00506720` etc.).
+
+**Not ported, no source changes** — `worldtick_hooks_t::fn_00633a90`
+stays `NULL`. A second, independent missing data model now blocks this
+callee specifically (the `0x6df270` array + its sub-object), separate
+from the merchant/town/office model already blocking the case-0
+quartet. Full derivation: `findings/game-world-tick.md`
+§"`FUN_00633a90`"; quirk #66 in `findings/engine-quirks.md`.
+
+### Next session — likely picks
+
+1. **`FUN_006281f0`** (6713 bytes) — if the goal is finishing what this
+   session started, this is the obvious next target, but budget it as a
+   multi-session effort, not a quick follow-up like quirks #61-#66 were.
+2. **Pick a different every-tick or case-1/3/4/6/7 callee instead** —
+   cheaper options remain: `FUN_006127c0` (354 bytes, already partially
+   named "Class11 tick" via p3-lib) or the case-1/3/4/6/7 callees
+   (`FUN_0052d7d0` 376B, `FUN_0051ba10` 927B, `FUN_006349f0` 597B,
+   `FUN_004f7bb0` 2470B).
+3. **Build a runtime data model** — now genuinely two separate missing
+   models: merchant/town/office (blocks quirks #61/#63/#64/#65) and the
+   `0x6df270` per-town array (blocks quirk #66). Either would make a
+   shaped-but-inert callee port-ready.
+4. Unchanged low-priority backlog: which UI control sets speed_mode/
+   one_day_mode, the new-game day-of-year source, `GAME_WORLD+0x6c`'s
+   producer, the water-tint search, the native-studio blind-spot tooling
+   fix, human 888 re-confirm.
+
 ## 2026-07-01 (pm84) — M3: `FUN_00535630` shaped out — resolves pm83's "why 15" mystery + a new `GAME_WORLD+0x6c` inter-town matrix (quirk #65)
 
 Follow-on to pm83 (same session), picking up its own "Next session" pick

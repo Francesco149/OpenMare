@@ -14,12 +14,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **4164** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 5018
 - non-thunk engine functions total: 9182 (of 9217 incl. thunks)
-- touched: **99** (2.3% of engine-proper) — tested 51, ported 48
-- code bytes touched: **3.0%** (53,831 / 1,767,587 B of engine-proper)
-- unported: **9083**
+- touched: **100** (2.3% of engine-proper) — tested 52, ported 48
+- code bytes touched: **3.4%** (60,544 / 1,767,587 B of engine-proper)
+- unported: **9082**
 - orphan refs in src/ not in this table: 48 (34 are SGL-DLL `0x05*`, 14 other)
 
-## tested (51) — ported + host unit suite
+## tested (52) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -71,6 +71,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x590f30 | FUN_00590f30 | 1208 | worldcam.h, worldrender.c, worldrender.h |
 | 0x591440 | FUN_00591440 | 2058 | worldrender.c, worldsim_obj.h, worldsim_objtiles_data.h (+1) |
 | 0x612db0 | FUN_00612db0 | 291 | worldtick.c, worldtick.h |
+| 0x6281f0 | FUN_006281f0 | 6713 | worldtick.h |
 | 0x63bd1a | FUN_0063bd1a | 164 | glcfg.c |
 | 0x64f49c | FUN_0064f49c | 116 | glcfg.c |
 | 0x6592c2 | FUN_006592c2 | 29 | view.c |

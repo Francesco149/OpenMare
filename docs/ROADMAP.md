@@ -418,6 +418,18 @@ real wins; everything else in the leaf list is a 1-caller helper.
   question and turning up a new, `p3-lib`-unconfirmed `GAME_WORLD+0x6c`
   inter-town byte matrix. Full session-by-session trail:
   `findings/game-world-tick.md`.
+- **pm85, 2026-07-01: first callee shaped OUTSIDE case-0** (quirk #66) —
+  `FUN_00633a90`, part of the every-tick unconditional block (not a
+  day/week-gated case), runs once per town every tick. Turns out to be a
+  tiny lifecycle wrapper (tick/keep-alive/free) around an optional
+  per-town sub-object; the real work is one level down in `FUN_006281f0`
+  (6713 bytes — by far the largest function this tick campaign has
+  touched, deliberately deferred as its own future multi-session target).
+  Also surfaced a second per-town array (fixed pointer at `0x6df270`,
+  stride `0x1024`) distinct from `GAME_WORLD`'s own `towns`/`offices`,
+  unconfirmed by `p3-lib`. Not ported — a second, independent missing
+  data model (on top of the merchant/town/office one already blocking
+  the case-0 quartet).
 - **Entry: RESOLVED (pm75, 2026-07-01).** `GAME_WORLD` @ `0x006DE4A0` is a
   fixed-address struct (not heap+vtable — that theory was a dead lead, see
   below). Its tick counter (`+0x14`) is advanced by a plain non-virtual

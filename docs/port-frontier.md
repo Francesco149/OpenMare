@@ -8,8 +8,8 @@ own engine callees ported, so it can land today with zero new dependencies. Sort
 OpenMare's src/ is still a thin drop-in shell, so this set is small today and grows as ports land. For the *forward* port path (WinMain → title → menu → campaign) that isn't yet reachable from
 ported code, see `ROADMAP.md`.
 
-- frontier functions: **237**
-- of those, zero-dependency **leaves: 84** (recommended order below)
+- frontier functions: **251**
+- of those, zero-dependency **leaves: 90** (recommended order below)
 
 ## Leaf shortlist — portable today (top 40 by ported-caller count)
 
@@ -54,7 +54,7 @@ ported code, see `ROADMAP.md`.
 | 0x544de0 | 31 | 1 | settlement data + caravan logistics + diplomacy + building + naval ops |
 | 0x4643a0 | 32 | 1 | CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool |
 | 0x544e00 | 33 | 1 | settlement data + caravan logistics + diplomacy + building + naval ops |
-| 0x4d2d80 | 35 | 1 | window/input init + vec/matrix math + sim economy + mem/list utils |
+| 0x51f1f0 | 34 | 1 | settlement data + caravan logistics + diplomacy + building + naval ops |
 
 ## Full frontier by address band
 
@@ -185,7 +185,7 @@ ported code, see `ROADMAP.md`.
 | 0x4b5380 | 1042 | 1 | 4 |  |
 | 0x4be1e0 | 1184 | 1 | 5 |  |
 
-### window/input init + vec/matrix math + sim economy + mem/list utils (17)
+### window/input init + vec/matrix math + sim economy + mem/list utils (19)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -202,8 +202,10 @@ ported code, see `ROADMAP.md`.
 | 0x4c99f0 | 122 | 1 | 1 |  |
 | 0x4c6910 | 139 | 1 | 3 |  |
 | 0x4d8f00 | 165 | 1 | 1 |  |
+| 0x4d8cf0 | 182 | 1 | 1 |  |
 | 0x4d2ed0 | 190 | 1 | 2 |  |
 | 0x4c9790 | 238 | 1 | 3 |  |
+| 0x4d6530 | 326 | 1 | 4 |  |
 | 0x4c7a90 | 414 | 1 | 5 |  |
 | 0x4d85c0 | 1126 | 1 | 56 |  |
 
@@ -219,7 +221,7 @@ ported code, see `ROADMAP.md`.
 | 0x4f7bb0 | 2470 | 1 | 17 |  |
 | 0x506720 | 5519 | 1 | 54 |  |
 
-### settlement data + caravan logistics + diplomacy + building + naval ops (67)
+### settlement data + caravan logistics + diplomacy + building + naval ops (72)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -246,10 +248,12 @@ ported code, see `ROADMAP.md`.
 | 0x554af0 | 29 | 1 | 1 |  |
 | 0x544de0 | 31 | 1 | 0 | ✓ |
 | 0x544e00 | 33 | 1 | 0 | ✓ |
+| 0x51f1f0 | 34 | 1 | 0 | ✓ |
 | 0x5512d0 | 34 | 1 | 1 |  |
 | 0x551300 | 34 | 1 | 1 |  |
 | 0x558d00 | 34 | 1 | 1 |  |
 | 0x530400 | 40 | 1 | 0 | ✓ |
+| 0x51a850 | 44 | 1 | 0 | ✓ |
 | 0x54d6c0 | 74 | 1 | 1 |  |
 | 0x54bd80 | 76 | 1 | 0 | ✓ |
 | 0x54d660 | 91 | 1 | 1 |  |
@@ -260,9 +264,12 @@ ported code, see `ROADMAP.md`.
 | 0x544830 | 109 | 1 | 1 |  |
 | 0x554190 | 109 | 1 | 2 |  |
 | 0x557bb0 | 110 | 1 | 1 |  |
+| 0x51aab0 | 112 | 1 | 0 | ✓ |
+| 0x51d680 | 112 | 1 | 0 | ✓ |
 | 0x52a020 | 123 | 1 | 1 |  |
 | 0x54e520 | 127 | 1 | 0 | ✓ |
 | 0x556380 | 129 | 1 | 3 |  |
+| 0x51d5f0 | 130 | 1 | 0 | ✓ |
 | 0x529f90 | 133 | 1 | 0 | ✓ |
 | 0x5311d0 | 133 | 1 | 0 | ✓ |
 | 0x554e60 | 149 | 1 | 4 |  |
@@ -291,7 +298,7 @@ ported code, see `ROADMAP.md`.
 | 0x557d10 | 1953 | 1 | 36 |  |
 | 0x535760 | 6349 | 1 | 160 |  |
 
-### NPC AI + hex pathfinding + map tile render + melee (59)
+### NPC AI + hex pathfinding + map tile render + melee (61)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -333,8 +340,10 @@ ported code, see `ROADMAP.md`.
 | 0x59dbe0 | 87 | 1 | 0 | ✓ |
 | 0x582130 | 90 | 1 | 0 | ✓ |
 | 0x568ab0 | 101 | 1 | 0 | ✓ |
+| 0x590610 | 101 | 1 | 3 |  |
 | 0x582f20 | 112 | 1 | 2 |  |
 | 0x586d10 | 116 | 1 | 1 |  |
+| 0x58cfb0 | 116 | 1 | 0 | ✓ |
 | 0x58dac0 | 126 | 1 | 0 | ✓ |
 | 0x595c10 | 129 | 1 | 0 | ✓ |
 | 0x589130 | 140 | 1 | 3 |  |
@@ -355,13 +364,18 @@ ported code, see `ROADMAP.md`.
 | 0x58f4e0 | 2314 | 1 | 9 |  |
 | 0x595ca0 | 4594 | 1 | 10 |  |
 
-### game-mechanics engine + town screens + sea battle + commodities (5)
+### game-mechanics engine + town screens + sea battle + commodities (10)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
 | 0x6127c0 | 354 | 2 | 0 | ✓ |
+| 0x62b860 | 256 | 1 | 1 |  |
 | 0x611e50 | 335 | 1 | 4 |  |
+| 0x62e810 | 343 | 1 | 1 |  |
+| 0x62be90 | 526 | 1 | 2 |  |
+| 0x62dd70 | 562 | 1 | 5 |  |
 | 0x613da0 | 701 | 1 | 4 |  |
+| 0x62e970 | 1075 | 1 | 3 |  |
 | 0x62f5a0 | 1514 | 1 | 0 | ✓ |
 | 0x6141d0 | 1728 | 1 | 7 |  |
 

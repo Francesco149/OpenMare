@@ -2168,3 +2168,53 @@ modeling yet.
 > for `GAME_WORLD+0x6c`/`town+0x2c8`/`office+0x2c6` — none independently
 > named (unlike every other offset this quartet touched). Full
 > derivation: `findings/game-world-tick.md` §"`FUN_00535630`".
+
+## 66. The tick's every-town "unconditional" callee is a tiny lifecycle wrapper around a ~6.7 KB black box — and a second, `p3-lib`-unknown per-town array
+
+With the case-0 (once/day) quartet fully exhausted (quirks #61/#62/#63/
+#64/#65), the cheapest remaining tick callee was `FUN_00633a90` (68
+bytes) — but it's a different *kind* of callee than the quartet: not
+gated on a day/week boundary, it runs every single tick, once per town.
+
+It turns out to be almost entirely a wrapper. `FUN_00633a90` itself
+reads (confirmed, bare `ret`, no elided receiver): if this town's slot
+has an optional sub-object (`this+0x8`, may be `NULL`), tick it via
+`FUN_006281f0`, then ask `FUN_00629c30` (33 bytes) whether to keep it —
+and if not, and a directly-checked countdown field (`sub+0x3a`) also
+reads zero, run a destructor-shaped reset (`FUN_00627f70` — dozens of
+fields zeroed, two owned buffers freed via the already-confirmed
+`FUN_0064f7e2`/`FUN_0063a1b6` pair) and free the sub-object. Textbook
+optional-member lifecycle management, nothing more.
+
+The interesting part is what it's managing. `this` itself (the *outer*
+per-town slot `FUN_00633a90` receives as `this = *(u32*)0x6df270 +
+i*0x1024`) is a **second per-town array this port hadn't seen before** —
+different base pointer *and* different stride from `GAME_WORLD+0x68`'s
+towns array (`0x1024` vs `0x9f8`), and `0x6df270` doesn't appear
+anywhere in `p3-lib`. Its optional sub-object, in turn, reads like a
+per-town trading-office/depot economic actor: its own town-index
+backreference (`+0x5d3`), fixed-size sub-arrays whose capacities (40,
+22, 18, 15, 6) are directly visible as loop bounds in the reset routine,
+and calls into a ship/order-dispatch factory (`FUN_00590610`, class
+codes 8-11) plus a news/event-queue pair (`FUN_0062b860`/`FUN_0062dd70`
+— shaped just like `FUN_0054de90`'s own news-queue pair from quirk #61,
+but a *different*, unrelated pair of functions).
+
+The actual per-tick economic work is `FUN_006281f0` — **6713 bytes**,
+by a wide margin the largest function this entire tick-mechanism
+campaign (pm75 onward) has looked at, roughly 12× `FUN_00530e80`, the
+548-byte tick catch-up dispatcher itself. Deliberately not analyzed
+beyond a surface read: at this size,
+fully RE'ing it is its own multi-session project, not a "shape it out"
+afternoon.
+
+Not ported — `worldtick_hooks_t::fn_00633a90` stays `NULL`. Beyond the
+already-missing merchant/town/office data model (quirks #61/#63/#64/
+#65), this is a second, independent missing data model (the
+`0x6df270` array + its sub-object) blocking this callee specifically.
+
+> 📍 `docs/decompiled/by-address/{633a90,629c30,6278e0,6281f0,590610,
+> 62b860,62dd70}.c`. This session's r2 disassembly of `0x633a90`
+> (`pdf @ 0x633a90` — confirms bare `ret`, zero stack args).
+> `/opt/src/ref/p3-lib` checked for `0x6df270` — no match. Full
+> derivation: `findings/game-world-tick.md` §"`FUN_00633a90`".

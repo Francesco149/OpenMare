@@ -930,6 +930,89 @@ would be speculative.
 > independently named (unlike every other offset this quartet touched).
 > Quirk #65 (`findings/engine-quirks.md`).
 
+## `FUN_00633a90` — the every-tick per-town object lifecycle wrapper; its own callee is a ~6.7 KB economic-tick function, deliberately out of scope (quirk #66)
+
+First callee RE'd **outside case-0** — the case-0 quartet (quirks #61-#65)
+is fully exhausted, so this session picked the next cheapest candidate
+from the "every tick, unconditionally" block (`src/worldtick.h`'s dispatch
+comment): `FUN_00633a90`, called once per town every single tick (not
+gated on a day/week boundary like the quartet), `this = *(u32*)0x6df270 +
+i*0x1024` for `i` in `[0, gw->town_count)` — a stride-`0x1024` array whose
+*base pointer* lives at fixed global `0x6df270`, distinct from the
+`towns` array at `GAME_WORLD+0x68` (different base, different stride:
+`0x1024` vs `0x9f8`). Not named by `p3-lib` (checked — no `0x6df270`
+reference anywhere in the crate).
+
+**`FUN_00633a90` itself (68 bytes) is a plain optional-sub-object
+lifecycle wrapper — fully shaped, byte-verified.** `ret` (bare, zero
+stack args — Ghidra's `void FUN_00633a90(void)` is accurate here, unlike
+the last two sessions' elided-receiver cases). Reads as:
+
+```c
+void FUN_00633a90(void) {              // this = &slot[i], slot stride 0x1024
+    void *sub = this->at_0x8;          // +0x8: an optional sub-object pointer
+    if (sub == NULL) return;
+    FUN_006281f0(/* this=sub */);      // tick the sub-object (see below)
+    bool keep = FUN_00629c30(/* this=sub */);
+    if (!keep && sub->at_0x3a == 0) {  // re-read; free() requires BOTH
+        FUN_006278e0(/* this=sub */);  // reset/finalize (see below)
+        FUN_0064f7e2(sub);             // free() — confirmed wrapper, quirk #61/#64
+        this->at_0x8 = NULL;
+    }
+}
+```
+
+`FUN_00629c30` (33 bytes, fully read) is a small keep-alive predicate:
+`sub+0x3a != 0 ? (sub+0x6a < sub+0x3a) : (sub+0x21e != 0)` — a `u16`
+countdown at `+0x3a` gates which of two fields decides "still busy".
+Combined with `FUN_00633a90`'s own direct re-check of `sub+0x3a`, the
+**actual free condition collapses to `sub+0x3a == 0 AND sub+0x21e == 0`**
+— no active countdown *and* whatever `+0x21e` tracks reads zero too
+(usage elsewhere suggests a count or capacity field, not confirmed
+which). `FUN_006278e0` is a 5-byte thunk to `FUN_00627f70` — a long,
+mechanical all-zero reset (dozens of fields, plus freeing two more
+owned buffers via already-confirmed `FUN_0063a1b6`/`FUN_0064f7e2`) that
+reads exactly like a destructor called before the final `free()`.
+
+**`sub` reads as a per-town trading-office/depot economic actor — not
+independently confirmed, inferred from field usage.** It carries its own
+town-index backreference (`sub+0x5d3`, a byte used as `*0x9f8 +
+DAT_006de508` — i.e. an index into the *real* towns array, quirk #63's
+`+0x68`), several fixed-size sub-arrays whose reset loop bounds are
+directly visible in `FUN_00627f70` (40, 22, 18, 15, and 6 entries at
+`+0x1f`/`+0x47`/`+0x5d`/`+0x6f`/`+0x7e` respectively — plausibly per-ware
+or per-ship-class slots), and a price-setting/ship-dispatch/news-event
+call pattern (`FUN_00590610` — a 101-byte factory called with class codes
+8/9/10/11, storing a returned handle into one of those sub-arrays;
+`FUN_0062b860`/`FUN_0062dd70`, a 256+562-byte pair shaped just like
+`FUN_0054de90`'s news-queue pair but **not the same functions** — a
+distinct queue/event mechanism, not yet analyzed).
+
+**`FUN_006281f0` (6713 bytes) — the actual per-tick work — is
+deliberately NOT further analyzed this session.** It dwarfs every
+function this whole tick campaign has touched (~12× `FUN_00530e80`, the
+548-byte tick catch-up dispatcher itself); Ghidra's decompile alone is
+~900 lines of dense
+bit-twiddled field accesses with no recovered structure. Fully RE'ing it
+is realistically a multi-session project on its own, same conclusion
+already reached for `FUN_0054de90`'s callees and the other every-tick
+side functions (`FUN_00506720` 5519B, `FUN_004d85c0` 1126B,
+`FUN_00613da0` 701B, `FUN_006127c0` 354B — still black boxes). Recorded
+here as groundwork, not a finding: whoever picks this up next should
+expect the biggest single RE effort in the tick subsystem so far.
+
+**Not ported, no source changes.** `worldtick_hooks_t::fn_00633a90`
+stays a `NULL` hook — same boundary as the case-0 quartet, plus this
+session's own new one: no per-town office/depot data model exists either
+(distinct from, and in addition to, the missing merchant/town/office
+model blocking quirks #61/#63/#64/#65).
+
+> 📍 `docs/decompiled/by-address/{633a90,629c30,6278e0,6281f0,590610,
+> 62b860,62dd70}.c`. This session's r2 disassembly: `pdf @ 0x633a90`
+> (confirmed bare `ret`, no elided receiver). `/opt/src/ref/p3-lib`
+> checked for `0x6df270` — no match. Quirk #66 (`findings/
+> engine-quirks.md`).
+
 ## Still open
 
 - **Which UI control sets `STATIC_OPERATIONS+0x92c`** (the speed-mode
@@ -968,21 +1051,39 @@ would be speculative.
 - **The per-tick side functions are mostly still black boxes** beyond
   their call signature: `FUN_004f7bb0`, `FUN_0051ba10`,
   `FUN_0052d7d0`, `FUN_006349f0`, `FUN_00506720`, `FUN_004d85c0`,
-  `FUN_00613da0`, `FUN_006127c0`, `FUN_00633a90`. Each is presumably a
-  whole subsystem's per-tick step (economy/AI/ships/notifications) —
-  future sessions' scope, one at a time. Four exceptions now — every
-  case-0 (once/day) callee has been shaped out: `FUN_0054de90`,
-  `FUN_005315c0`, and `FUN_00535450`'s *shapes* (not full byte-level
-  behavior for the first two; `FUN_00535450` IS fully byte-verified, just
-  not wired) are understood (see their dedicated sections), but none of
-  the three is port-ready (no merchant/town/office data model exists
-  yet); `FUN_005310d0` is fully RE'd **and ported** (its own section
-  above) — `gameworld_date_from_tick()`, wired live into the top-bar date
-  text. Note `worldtick_hooks_t::fn_005310d0` itself is still a `NULL` hook (the
+  `FUN_00613da0`, `FUN_006127c0`. Each is presumably a whole subsystem's
+  per-tick step (economy/AI/ships/notifications) — future sessions'
+  scope, one at a time. Five exceptions now — every case-0 (once/day)
+  callee has been shaped out: `FUN_0054de90`, `FUN_005315c0`, and
+  `FUN_00535450`'s *shapes* (not full byte-level behavior for the first
+  two; `FUN_00535450` IS fully byte-verified, just not wired) are
+  understood (see their dedicated sections), but none of the three is
+  port-ready (no merchant/town/office data model exists yet);
+  `FUN_005310d0` is fully RE'd **and ported** (its own section above) —
+  `gameworld_date_from_tick()`, wired live into the top-bar date text.
+  Note `worldtick_hooks_t::fn_005310d0` itself is still a `NULL` hook (the
   port calls the date function directly for display, not through the
   tick-dispatch hook slot — nothing else needs the side-effect of
   `GAME_WORLD+0x0`/`+0x4` being refreshed yet); `fn_005315c0` and
-  `fn_00535450` are also still `NULL` (neither port-ready).
+  `fn_00535450` are also still `NULL` (neither port-ready). The fifth,
+  `FUN_00633a90` (an every-tick, not case-0, callee — quirk #66), is
+  fully shaped at its own level (an optional sub-object's tick/keep-
+  alive/free lifecycle) but its real work lives one level down in
+  `FUN_006281f0` (6713 bytes — untouched, likely the single biggest RE
+  target left in this subsystem); `fn_00633a90` also stays `NULL`.
+- **New this session (quirk #66): a second per-town array, unrelated to
+  `GAME_WORLD`'s own `towns`/`offices`.** A pointer at fixed global
+  `0x6df270` to a `town_count`-length, stride-`0x1024` array — not the
+  same base or stride as `GAME_WORLD+0x68`'s towns array (`0x9f8`
+  stride), and no `p3-lib` reference to `0x6df270` at all. Each slot has
+  an optional sub-object at `+0x8` (freed/reallocated dynamically —
+  `FUN_00633a90`'s job) that itself reads like a per-town trading-office/
+  depot economic actor (own town-index backref at `+0x5d3`; array
+  capacities 40/22/18/15/6 visible in its reset routine's loop bounds).
+  Neither the outer array's nor the sub-object's identity is independently
+  confirmed — both inferred from usage only. No allocation site for
+  either has been located (out of scope this session — would need tracing
+  backward from a write, not forward from the tick dispatch).
 - **`FUN_00546870`'s other operation cases** (`0xC1`-`0xC6`+) and its 23
   call sites are unexplored beyond the `0xC4` path traced here.
 - The `ROADMAP.md` subsystem-map's old `0x4e4984 (tick)` citation: confirmed

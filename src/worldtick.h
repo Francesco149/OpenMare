@@ -303,7 +303,11 @@ gameworld_date_t gameworld_date_from_tick(uint32_t tick);
  * its slot also stays NULL. NULL hooks are simply skipped — the dispatch
  * *shape* (which tick fires which case, in what order) is what this
  * module ports; the callees themselves are future sessions' scope, one at
- * a time.
+ * a time. Outside case-0: `fn_00633a90` (quirk #66) is also fully shaped
+ * at its own level — a tiny optional-sub-object tick/keep-alive/free
+ * wrapper — but its real work is one level down in the unRE'd
+ * `FUN_006281f0` (6713 bytes, the biggest black box in this subsystem);
+ * stays NULL too.
  *
  * Dispatch (tick & 7, inside the catch-up loop, one entry per case):
  *   0  if tick%256==0 (once/day): fn_005310d0(), fn_005315c0(is_new_week),
