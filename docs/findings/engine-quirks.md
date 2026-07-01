@@ -320,14 +320,33 @@ a baked-in record size. The ones the survey kept seeing:
 | array | base global | stride |
 |-------|-------------|-------:|
 | towns / cities | `DAT_006de508` | `0x9f8` (2552) |
-| town detail buffer | `DAT_006dd7a4` | `0x180` (384) |
-| merchant / ship records | (via `0x530400`) | `0x650` (1616) |
-| ship entity array | `DAT_006df270` | `0x1024` (4132) |
+| town detail buffer (⚠ see correction) | `DAT_006dd7a4` | `0x180` (384) |
+| merchants | via `FUN_005303c0`/`0x530400`⚠ (see correction) | `0x650` (1616) |
+| ship entity array (⚠ see correction) | `DAT_006df270` | `0x1024` (4132) |
 | battlefield entities | — | `0x180` (384) |
 
 Town index is a `ushort` masked `& 0xffff` then `* 0x9f8`. **These strides
 are load-bearing**: get one wrong and the whole array desyncs silently.
 Catalogue them as you confirm each, and keep them in one place in `src/`.
+
+> ✏️ **Correction (quirk #71, M3 tick campaign):** this row originally
+> read `merchant / ship records | (via 0x530400) | 0x650`, conflating two
+> different accessors. Byte-level RE (quirks #63/#64, and independently
+> again in `findings/game-world-tick.md` §"`FUN_0051ba10`") repeatedly
+> confirms `FUN_00530400` is the **offices** accessor (this=`GAME_WORLD`,
+> bounds-checked against `offices_count`, array at `GAME_WORLD+0x74`,
+> stride `0x44c` — not `0x650`). The real `0x650`-stride merchants array
+> (`GAME_WORLD+0x78`) is reached through `FUN_005303c0` instead (quirk
+> #61). Table corrected; the `0x44c` offices stride wasn't in this table
+> at all — add it if this sheet gets used again. **Also now suspect, not
+> yet re-derived:** `DAT_006dd7a4` — quirk #71's own `FUN_004f7bb0`
+> section finds it walked as a per-*merchant* linked list with a
+> ship-lifecycle-shaped state field, which reads more like a ship array
+> than "town detail buffer." And `DAT_006df270` — quirk #66 already
+> found it `town_count`-indexed with a per-town backreference in its sub-
+> object, not obviously ships either. Neither relabeled here (would need
+> its own independent derivation, not just a note); flagged for whoever
+> next has a reason to touch either.
 
 > 📍 Survey 2026-05-29 (bands 0x410000, 0x4a0000, 0x510000, 0x5c0000).
 
@@ -2428,3 +2447,48 @@ Not ported. `worldtick_hooks_t::fn_0051ba10` stays `NULL`.
 > (`FUN_004e4984`, "ice/sailing-season," pre-existing, unrelated
 > session). Quirk #62 (`GAME_WORLD+0x1`, month). Full derivation:
 > `findings/game-world-tick.md` §"`FUN_0051ba10`".
+
+## 71. A five-week-old survey guess conflated two accessors — three independent byte-level reads since then all agree it was wrong
+
+Quirk #11's struct-stride cheat sheet, seeded by the 2026-05-29
+subsystem survey, has carried one row unchanged since: `merchant / ship
+records | (via 0x530400) | 0x650`. This tick campaign has now
+byte-level-confirmed `FUN_00530400` three separate times, from three
+unrelated call sites, in three different sessions (quirks #63, #64, and
+again this session inside `FUN_0051ba10`) — every time, it's the same
+14-byte bounds-checked **offices** accessor: `this=GAME_WORLD`, checks
+the index against `offices_count` (`+0x8`), returns into the array at
+`GAME_WORLD+0x74`, stride `0x44c`. Not `0x650`. Not merchants. Not ships.
+
+The `0x650` stride itself was never wrong — merchants really are
+`0x650` bytes apart, at `GAME_WORLD+0x78` (quirk #61). What was wrong is
+*how you get there*: `FUN_005303c0`, a completely different function,
+one this session's `FUN_004f7bb0` also calls a close address-neighbor
+sibling of (`FUN_005303b0`, unanalyzed). Two accessors, two arrays, two
+strides — collapsed into one guessed row five weeks before the tools to
+check it byte-by-byte got pointed at this subsystem.
+
+Worth recording less for the correction itself (fixed in place, quirk
+#11 above) than for the pattern: **a single preliminary label, once
+written down, doesn't get re-questioned just because later work
+happens to walk past it three times.** Each of the three prior sessions
+that touched `FUN_00530400` was focused on something else (the offices
+array's own confirmation) and had no reason to check what quirk #11
+said about it. It took a fourth, unrelated function (`FUN_004f7bb0`)
+calling a *neighbor* of the real merchant accessor to notice the
+cheat sheet and the tick campaign's own findings didn't agree — the
+same "an inferred label is a lead, not a citation" lesson quirk #67
+already drew about an external project's naming, this time about the
+project's own five-week-old survey output.
+
+Not ported (a documentation-only correction; no `worldtick_hooks_t`
+change). Two more rows in the same table (`DAT_006dd7a4` "town detail
+buffer," `DAT_006df270` "ship entity array") are now also flagged
+suspect by this session and quirk #66 respectively, not yet
+re-derived — noted in quirk #11's correction rather than fixed blind.
+
+> 📍 `docs/findings/game-world-tick.md` §"`FUN_004f7bb0`" (full
+> derivation). Quirks #61 (`FUN_005303c0`, the real merchant accessor),
+> #63/#64 (`FUN_00530400` == offices, first two confirmations), #66
+> (`DAT_006df270`'s own already-suspect label), #67 (the same lesson,
+> applied to an external project instead of this one's own survey).

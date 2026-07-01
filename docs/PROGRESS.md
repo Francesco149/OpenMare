@@ -7,6 +7,79 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-01 (pm90) — M3: `FUN_004f7bb0` surface-characterized — corrects a five-week-old survey mislabel three sessions had already silently contradicted (quirk #71)
+
+Follow-on to pm89 (same day). `FUN_004f7bb0` (2470 bytes) is case 1 and
+6's shared callee — the per-merchant counterpart to `FUN_0051ba10`'s
+per-town walk (`this = merchants_array + bucket*0x650`, reconfirming the
+merchant stride a *third* independent way: quirk #61's treasury clamp,
+`FUN_0051ba10`'s own accessor, now this dispatch site). Same story as
+the last two sessions: ~17-20 unanalyzed callees, dense floating-point
+state, the tick subsystem's first SEH-wrapped function (SEH itself
+isn't new to the project — `winmain-and-bootstrap.md` has it already) —
+surface-characterized only, not fully shaped.
+
+**The real find is a documentation correction, not new engine
+behavior.** `engine-quirks.md` quirk #11's struct-stride cheat sheet —
+seeded by the 2026-05-29 subsystem survey, unchanged since — has listed
+`merchant / ship records | (via 0x530400) | 0x650` the whole time. This
+tick campaign has independently, byte-level-confirmed `FUN_00530400`
+*three separate times* (quirks #63, #64, and again inside pm89's own
+`FUN_0051ba10` section) as something else entirely: the **offices**
+accessor, stride `0x44c`, not `0x650`. The `0x650` merchant stride was
+never wrong, just attributed to the wrong function — the real accessor
+is `FUN_005303c0` (quirk #61). None of the three prior sessions that
+touched `FUN_00530400` had a reason to cross-check the old cheat sheet;
+it took a fourth, unrelated function calling a *neighbor* of the real
+merchant accessor to notice the mismatch. Same "an inferred label is a
+lead, not a citation" lesson quirk #67 drew about an external project's
+naming — this time about the project's own five-week-old survey output.
+Corrected in place, with two more rows in the same table (`DAT_006dd7a4`
+"town detail buffer," `DAT_006df270` "ship entity array") flagged as
+now-also-suspect but not re-derived blind.
+
+**The directly-visible body** reads as a per-merchant weekly settlement
+plus a daily "which town to focus on tomorrow" scorer: an EWMA-smoothed
+per-town interest float (`merchant+0xbf`, decayed `*0.99`/activation),
+fed by a wealth index and a same-office-category bonus, with a
+`(day+merchant_index) % town_count` rotating tie-breaker. A per-merchant
+linked list through `DAT_006dd7a4` (the now-suspect "town detail
+buffer") carries a ship-lifecycle-shaped state field — read as "probably
+ships," not confirmed. A day-of-month-`==1`-gated tail touches three
+more unanalyzed functions, left as a lead for a bigger monthly decision
+(negotiation/contract/relocation-shaped, not confirmed).
+
+**Not ported**, no behavior change — `worldtick_hooks_t::fn_004f7bb0`
+stays `NULL`, signature unchanged from pm78. Full suite still green,
+83/83 `worldtick` checks (comment-only change, count unchanged).
+
+### Next session — likely picks
+
+1. **`FUN_006281f0`** (6713B), **`FUN_0051ba10`** (927B, ~23 callees),
+   or **`FUN_004f7bb0`** (2470B, ~17 callees) — three standing
+   dedicated-deep-dive candidates now; all real multi-session efforts.
+2. **The two remaining untouched every-tick callees** —
+   `FUN_004d85c0` (1126B), `FUN_00613da0` (701B), `FUN_00506720`
+   (5519B) — every case-1/3/4/6/7 callee has now had at least a surface
+   pass; these three (all unconditional, every-tick) are the last
+   completely-untouched ones.
+3. **Trace a singleton's class** — `DAT_006cbb10` (quirk #67),
+   `DAT_006e5558` (quirk #68), or `DAT_006cc3e8` (quirk #69/#70,
+   referenced from dozens of unrelated functions repo-wide).
+4. **Re-derive the two newly-flagged cheat-sheet rows** —
+   `DAT_006dd7a4` (ships? — this session's lead) and `DAT_006df270`
+   (quirk #66's own lead) — both now flagged suspect in quirk #11 but
+   neither independently confirmed.
+5. **Build a runtime data model** — the standing five-model gap
+   (merchant/town/office, the `0x6df270` array, whatever
+   `DAT_006cbb10`/the countdown-list need, the `+0xb10` 15-slot array,
+   `DAT_006ddbc0`'s category table) is unchanged this session — nothing
+   here added a new blocked-on model, just deepened the existing ones.
+6. Unchanged low-priority backlog: which UI control sets speed_mode/
+   one_day_mode, the new-game day-of-year source, `GAME_WORLD+0x6c`'s
+   producer, the water-tint search, the native-studio blind-spot
+   tooling fix, human 888 re-confirm.
+
 ## 2026-07-01 (pm89) — M3: `FUN_0051ba10` surface-characterized — a per-town harbor ice-season flag confirms a citation from an unrelated survey session (quirk #70)
 
 Follow-on to pm88 (same day). `FUN_0051ba10` (927 bytes) is case 3 *and*

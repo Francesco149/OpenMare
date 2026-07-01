@@ -1435,6 +1435,85 @@ into, based on how many already-known fields it touches.
 > reinforced), #62 (month field, first consumer), #64 (`office+0x2c8`
 > contrast), #69 (shared closing gate). Full derivation: this section.
 
+## `FUN_004f7bb0` — case 1/6's shared per-merchant daily walk: surface-characterized; corrects a 2026-05-29-survey mislabel (quirk #71)
+
+Case 1 and case 6's shared callee (2470 bytes, `this = merchants_array +
+bucket*0x650`, confirmed `ret 4`) — the per-merchant counterpart to
+`FUN_0051ba10`'s per-town walk. The `this` computation reconfirms the
+merchant stride (`0x650`) a **third** independent way (quirk #61's
+treasury-clamp pass, `FUN_0051ba10`'s own accessor, now this callee's
+dispatch site). Like `FUN_0051ba10`, this is too large (~20 unanalyzed
+callees, dense floating-point state, the campaign's first
+`ExceptionList`/SEH-wrapped function inside this specific subsystem —
+SEH itself isn't new to the project, `findings/winmain-and-bootstrap.md`
+already has it) for a full trace this session; surface-characterized
+only, same discipline as `FUN_0051ba10`/`FUN_006281f0`.
+
+**Corrects a stale label from the 2026-05-29 subsystem survey.**
+`findings/engine-quirks.md` quirk #11's struct-stride cheat sheet has
+listed `merchant / ship records (via 0x530400)` at stride `0x650` since
+that early, broad, admittedly-preliminary survey. Both halves are now
+known wrong: `FUN_00530400` is the **offices** accessor (this=
+`GAME_WORLD`, bounds-checked against `offices_count`, array at
+`GAME_WORLD+0x74`, stride `0x44c`) — confirmed independently three times
+now (quirks #63, #64, and this session's own `FUN_0051ba10` section) —
+and the real `0x650`-stride merchants array (`GAME_WORLD+0x78`) is
+reached through `FUN_005303c0` (quirk #61), not `0x530400`. This
+session's `FUN_004f7bb0` also calls a close address neighbor,
+`FUN_005303b0` (10 bytes lower — a sibling accessor, not analyzed), for
+the same array. Table corrected below.
+
+**A second cheat-sheet row is now also suspect, flagged but not
+re-derived here:** `DAT_006dd7a4` (labeled "town detail buffer," stride
+`0x180`) is walked in *this* function as a **per-merchant linked list**
+(`merchant+0xe` is the head, each record's `+4` is a "next" index,
+terminated at `DAT_006dd894`) with a state field at `+0x134` holding
+small integers (`3`, `0xe`/14, `0x11`/17 all appear as meaningful
+values across this function and `FUN_0051ba10`). A per-merchant-owned,
+state-machine-shaped, linked record reads more like a **ship/vessel
+array** than "town detail" — `FUN_0051ba10` also references it via a
+single per-town slot (`town+0x994`, one entry, not a list), consistent
+with "the ship currently doing something at this town." Not
+independently confirmed; flagged for whoever picks this up next rather
+than re-derived from scratch.
+
+**The directly-visible body reads as: settle last week's household
+economy, then recompute a per-town 'interest' score for tomorrow.**
+On a day-of-week boundary, resets several running totals and (if a
+"trip" flag at `merchant+2` is clear) fires `FUN_004d6530` up to three
+times for nonzero balances — a settlement/payout-shaped pattern, not
+confirmed. Walks the merchant's own ship list (above) accumulating stock
+value into a normalized "wealth index" (clamped/rescaled to a 0-1000
+range at `merchant+0x47a`). Then, for every town, an EWMA-smoothed
+"interest" float (`merchant+0xbf`, `town_count` entries, decayed `*0.99`
+per activation, fed by the wealth index plus a same-office-category
+bonus) — reads as merchant AI deciding which town to focus on next,
+using a `(day + merchant_index) % town_count` rotating pick as a
+tie-breaker/exploration term. A day-of-month-`==1`-gated tail (touching
+`FUN_00548ca0`/`FUN_00469380`/`FUN_00469af0`, none analyzed) looks like
+a monthly bigger decision — a negotiation, contract, or relocation
+trigger — left as a lead.
+
+**Not ported, no source changes.** `worldtick_hooks_t::fn_004f7bb0`
+stays `NULL`; signature unchanged from pm78 (`uint32_t bucket`, already
+correct). Deferred callees: `FUN_0051a850`/`FUN_0051a880` (a paired
+call bracketing the whole function body — profiling/scope-guard shaped,
+not confirmed), `FUN_0063a790`, `FUN_00639f20`, `FUN_004d6530`,
+`FUN_004d9080`, `FUN_0052a7d0`, `FUN_00517f70`, `FUN_005303b0`,
+`FUN_004f75f0`, `FUN_004f9430`, `FUN_00548ca0`, `FUN_00469380`,
+`FUN_0064f2c1`, `FUN_00469af0`, `FUN_005308a0`, `FUN_00590680`,
+`FUN_005891c0`.
+
+> 📍 `docs/decompiled/by-address/4f7bb0.c`. This session's r2: `pdf @
+> 0x4f7bb0` (confirmed `ret 4`, the SEH prologue at entry, the merchant-
+> stride LEA chain at the case-1/6 call sites re-verified from this
+> session's earlier `FUN_00530e80` read). `findings/engine-quirks.md`
+> quirk #11 (the stale cheat-sheet row, corrected there). Quirks #61
+> (merchant stride, third confirmation), #63/#64 (`FUN_00530400`
+> identity, fourth confirmation counting this session).
+> `findings/winmain-and-bootstrap.md` (SEH precedent). Full derivation:
+> this section.
+
 ## Still open
 
 - **Which UI control sets `STATIC_OPERATIONS+0x92c`** (the speed-mode
@@ -1471,16 +1550,19 @@ into, based on how many already-known fields it touches.
   proximity-decay pass in `FUN_00535630`), not an independently confirmed
   identity.
 - **The per-tick side functions are mostly still black boxes** beyond
-  their call signature: `FUN_004f7bb0`,
+  their call signature:
   `FUN_00506720`, `FUN_004d85c0`,
   `FUN_00613da0`. Each is presumably a whole subsystem's per-tick step
   (economy/AI/ships/notifications) — future sessions' scope, one at a
-  time. `FUN_0051ba10` (case 3/7, 927 bytes) is a partial exception —
-  surface-characterized this session (quirk-adjacent, see its own
-  section: a confirmed harbor ice-season flag, a merchant-stock update,
-  a shared closing gate with quirk #69) but its ~23 callees are
-  deliberately unread, so it's not "shaped" the way the list below is —
-  likely the strongest candidate for a future dedicated deep-dive,
+  time. `FUN_0051ba10` (case 3/7, 927 bytes) and `FUN_004f7bb0` (case
+  1/6, 2470 bytes, quirk #71) are both partial exceptions —
+  surface-characterized this session (see their own sections: a
+  confirmed harbor ice-season flag and a shared closing gate for the
+  first; a third independent merchant-stride confirmation, a stale
+  2026-05-29-survey mislabel corrected, and a per-merchant "which town
+  to focus on" EWMA scorer for the second) but neither's callees (~23
+  and ~17 respectively) are read, so neither is "shaped" the way the
+  list below is — both are candidates for a future dedicated deep-dive,
   alongside `FUN_006281f0`. Eight exceptions now — every case-0
   (once/day) callee has been
   shaped out: `FUN_0054de90`, `FUN_005315c0`, and `FUN_00535450`'s

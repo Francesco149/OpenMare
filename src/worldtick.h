@@ -328,7 +328,15 @@ gameworld_date_t gameworld_date_from_tick(uint32_t tick);
  * per-town harbor ice-season flag (GAME_WORLD's month byte, Nov-Jan),
  * a merchant-stock update, and the same GAME_WORLD+0x8a/DAT_006df31c
  * closing gate fn_006349f0 uses. Likely the strongest remaining
- * dedicated-deep-dive candidate alongside FUN_006281f0.
+ * dedicated-deep-dive candidate alongside FUN_006281f0. `fn_004f7bb0`
+ * (case 1/6, quirk #71) is ALSO a partial exception, same reason: 2470
+ * bytes, ~17 unread callees. Confirmed: the merchant stride (0x650) a
+ * third independent way; a per-merchant EWMA "which town to focus on"
+ * scorer over GAME_WORLD's towns; and — the actual headline finding —
+ * retail 0x530400 (used by fn_005315c0/fn_00535450 internally, NOT a
+ * hook itself) is definitively NOT a merchant/ship accessor as
+ * engine-quirks.md's old struct-stride cheat sheet claimed; it's the
+ * offices accessor, corrected there.
  *
  * Dispatch (tick & 7, inside the catch-up loop, one entry per case):
  *   0  if tick%256==0 (once/day): fn_005310d0(), fn_005315c0(is_new_week),
@@ -353,7 +361,7 @@ typedef struct {
     void (*fn_005315c0)(int is_new_week);   /* retail this = GAME_WORLD; quirk #63 */
     void (*fn_0054de90)(void);              /* retail this = 0x6dfc90 */
     void (*fn_00535450)(uint32_t tick);     /* retail this = GAME_WORLD+0xe8; quirk #64 */
-    void (*fn_004f7bb0)(uint32_t bucket);
+    void (*fn_004f7bb0)(uint32_t bucket); /* retail this = merchants[bucket], stride 0x650; quirk #71 (partial) */
     void (*fn_0051ba10)(uint16_t clockword_lo); /* retail this = towns[index], stride 0x9f8; quirk #70 (partial) */
     void (*fn_0052d7d0)(uint32_t bucket8); /* retail this = GAME_WORLD+0xb10 + bucket8*0x2c (bucket8<15); quirk #68 */
     void (*fn_006349f0)(uint32_t bucket8); /* retail this = *0x6df270 + bucket8*0x1024 (bucket8<32); quirk #69 */
