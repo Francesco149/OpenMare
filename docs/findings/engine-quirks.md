@@ -1722,6 +1722,24 @@ A separate mode (`STATIC_OPERATIONS+0x928 == 1`) skips the accumulator
 entirely and one-shot-enqueues exactly `+0x100` (256 = `TICKS_PER_DAY`)
 ticks — a "jump one whole day" operation, presumably a UI action.
 
+**Exact constants, live-confirmed (pm77):** mode 0's `ms_per_tick`
+(`STATIC_OPERATIONS+0x8d4`) is a constant **468 ms/tick** (menu through 45s
+of in-game free-run, unchanging) — cross-checked directly against the
+measured tick cadence (`GAME_WORLD.tick` delta ÷ accumulator-checkpoint
+delta = `144612/309 = 468.03`, dead-on). Mode 1's (`+0x8d8`) reads **25
+ms/tick pre-game, 2 ms/tick once `INGAME`** — i.e. an extremely fast
+"fast-forward" pace, not a modest speed bump, capped at 256 ticks/call (a
+whole day per accumulator pass). `STATIC_OPERATIONS+0x914` (master
+ticking-enabled) is `0` through the whole menu phase and flips to `1` at
+the exact frame `INGAME` is entered. `+0x93c` (operation-in-flight) was
+never observed nonzero — the enqueue→dispatch round trip is synchronous,
+same-frame.
+
+**`DAT_006dfc1c` (the "gate" `FUN_00530e80` checks) IS
+`STATIC_OPERATIONS+0x92c`** — `0x6df2f0 + 0x92c = 0x6dfc1c` exactly. So the
+catch-up loop's `param_2` isn't a generic session token, it's literally
+"the speed mode this catch-up run requires" — each run self-aborts if the
+speed mode changes mid-catch-up.
+
 > 📍 `findings/game-world-tick.md` §"The real-time→tick conversion". Open:
-> the exact `ms_per_tick` values at `+0x8d4`/`+0x8d8`, and which UI control
-> sets `+0x92c`/`+0x928`.
+> which UI control sets `+0x92c`/`+0x928`.

@@ -7,6 +7,77 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-01 (pm77) — M3: exact tick-pacing constants live-confirmed (468ms/2ms), plus a free arithmetic find unifying two previously-separate globals
+
+Third and final follow-on this session (pm75 entry → pm76 conversion →
+pm77 exact constants). After pm76 mapped the accumulator's *shape*
+(`elapsed_ms / ms_per_tick`, clamped, remainder carried), the divisor
+values themselves (`STATIC_OPERATIONS+0x8d4`/`+0x8d8`) were still unread —
+cheap to close out with one more `--watch` capture reusing the exact same
+harness pattern as pm75, so did it rather than leaving it for a future
+session to re-derive the addresses from scratch.
+
+**Result, `runs/m3-tick-watch3/watch.jsonl`** (45s headless turbo,
+8 watched fields): mode-0 `ms_per_tick` is a flat **468 ms/tick**, constant
+across the whole capture (menu through 45s in-game) — cross-checked two
+ways at once (the raw static value AND, independently, dividing the
+measured `GAME_WORLD.tick` delta by the accumulator-checkpoint ms delta:
+`144612/309 = 468.03`, dead-on). Mode-1's divisor reads **25 ms/tick
+pre-game, 2 ms/tick once `INGAME`** — reconfigured contextually, and once
+in-game extremely fast (500 ticks/s theoretical, capped at a day/call) —
+reads as a genuine "fast-forward" mode, not a modest speed bump. The
+master ticking-enabled switch (`+0x914`) flipped `0→1` at the *exact* frame
+`INGAME` was entered. The "operation in flight" flag (`+0x93c`) was never
+once observed nonzero across 312 samples — the enqueue→dispatch round trip
+is synchronous within a single frame, not cross-frame-queued.
+
+**A free find, no tool call needed:** while writing up which globals the
+capture touched, did the arithmetic on the two already-known fixed
+addresses (`STATIC_OPERATIONS=0x6df2f0`, `DAT_006dfc1c` from pm75's
+`FUN_00530e80` disassembly) and noticed `0x6df2f0 + 0x92c = 0x6dfc1c`
+exactly. That's not a coincidence — `DAT_006dfc1c` (the "gate" pm75 called
+a generic "session validity" token) **is** `STATIC_OPERATIONS+0x92c`, the
+same speed-mode field pm76 found. Reframes `param_2` in
+`FUN_00530e80`'s catch-up loop: it's not "abort if the session changed",
+it's "abort if the speed mode changed" — the "jump one day" one-shot
+(`gate=1`) and continuous accumulation (`gate=0`) each self-cancel if the
+game leaves the speed mode that requested them. A nice example of a
+correction that fell out of just re-reading already-collected facts
+side by side, not new capture work.
+
+**Docs updated once more** (`findings/game-world-tick.md`,
+`engine-quirks.md` #58) — this also **corrects** a same-session
+approximation: pm76's write-up estimated "~935 ms/tick" from raw
+engine-frame deltas under `--turbo-step-ms 17`; that frame-counting
+shortcut doesn't map cleanly to virtual ms 1:1 (plausibly related to quirk
+#3's frame-counter dual-bump) and is wrong by ~2x — the checkpoint-delta
+measurement above (468 ms, matching the static constant exactly) is the
+number to trust, and the doc now says so explicitly rather than quietly
+swapping the number. The "Still open" list in the findings doc is now down
+to: which UI control selects each speed mode, `GAME_WORLD`'s full struct
+layout, `GAME_WORLD+0x14`'s absolute epoch, and the dozen-plus per-tick
+callee black boxes — none of which blocks starting the actual port.
+
+This feels like the natural stopping point for the tick-entry investigation
+thread specifically (three tight, cheap, high-signal follow-ons in one
+session, each answering exactly what the previous one flagged as open) —
+next real progress on M3 is `src/` work, not more RE, and that's a big
+enough scope shift to be its own session's focus rather than tacked onto
+this one.
+
+### Next session — likely picks
+
+1. **Start the M3 port** — `GAME_WORLD`/`STATIC_OPERATIONS` structs, the
+   `FUN_00546620` accumulator (with the now-exact 468ms/2ms constants), and
+   the `FUN_00530e80` catch-up loop. First session that can land `src/` for
+   M3 instead of only `findings/`.
+2. `FUN_00530e80`'s dozen-plus per-tick callees remain black boxes — pick
+   one per session as M3 porting proceeds (start with `FUN_0054de90`, cited
+   independently by both the 2026-05-29 survey and pm75).
+3. pm74's still-standing picks are unchanged: the water-tint search
+   (low priority), the native-studio blind-spot tooling fix (optional), and
+   human 888 re-confirm.
+
 ## 2026-07-01 (pm76) — M3: the real-time→tick conversion is ALSO resolved — a fixed-timestep accumulator, chained straight off the main loop
 
 Immediate follow-on to pm75 (same session, kept going per standing

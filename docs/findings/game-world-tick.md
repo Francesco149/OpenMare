@@ -1,19 +1,21 @@
-# M3 game-world tick — the entry point AND the real-time→tick conversion, RESOLVED (pm75/pm76)
+# M3 game-world tick — entry point, real-time→tick conversion, and exact pacing constants, RESOLVED (pm75/pm76/pm77)
 
 Covers `Patrician3.exe` (ImageBase `0x00400000`). Answers `ROADMAP.md` M3's
 long-standing "**Entry: unknown** ... likely needs Frida" and expands/corrects
 `engine-quirks.md` #16. See quirks #57/#58 for the load-bearing summaries.
 
 > **Status:** the whole chain from the main loop down to the tick catch-up
-> loop is now mapped end to end — cross-validated three independent ways
-> (static byte-level disasm, an unrelated community RE project, and a fresh
-> live retail capture). `FUN_00402390` (main-loop-adjacent) → `FUN_00546870`
-> (the "Operation" pump, `this=STATIC_OPERATIONS@0x6df2f0`) →
-> `FUN_00546620` (the fixed-timestep real-time→tick accumulator, pm76) →
-> enqueues a `0xC4` operation → `FUN_00530e80` (`this=GAME_WORLD@0x6de4a0`,
-> the catch-up loop, pm75). What's still open is narrower now: the exact
-> `ms_per_tick` constants, which UI control sets the speed mode, and the
-> per-tick side functions' own internals. See §"Still open" at the bottom.
+> loop is now mapped end to end, with exact pacing constants — cross-
+> validated three independent ways (static byte-level disasm, an unrelated
+> community RE project, and three live retail captures). `FUN_00402390`
+> (main-loop-adjacent) → `FUN_00546870` (the "Operation" pump,
+> `this=STATIC_OPERATIONS@0x6df2f0`) → `FUN_00546620` (the fixed-timestep
+> real-time→tick accumulator, pm76 — **468 ms/tick at normal speed,
+> live-confirmed pm77**) → enqueues a `0xC4` operation → `FUN_00530e80`
+> (`this=GAME_WORLD@0x6de4a0`, the catch-up loop, pm75). What's left open is
+> narrow: which UI control selects the speed mode, `GAME_WORLD`'s full
+> struct layout, and the per-tick side functions' own internals — none of
+> it blocks starting the port. See §"Still open" at the bottom.
 
 ## The headline
 
@@ -35,7 +37,7 @@ recipe: `nix develop -c r2 -q -c 'af @ 0x530e80; pdf @ 0x530e80' vendor/original
 
 ```
 while (GAME_WORLD.tick < param_1) {
-    if (param_2 != 0 && DAT_006dfc1c != param_2) break;   // stale-session abort
+    if (param_2 != 0 && DAT_006dfc1c != param_2) break;   // abort if required speed mode changed mid-catch-up (pm77: DAT_006dfc1c IS STATIC_OPERATIONS+0x92c, see below)
     tick = ++GAME_WORLD.tick;                             // GAME_WORLD+0x14, stored immediately
     switch (tick & 7) {                                   // 8-way per-tick stagger
         case 0:
@@ -201,16 +203,65 @@ This is a textbook **fixed-timestep accumulator with remainder carry and a
 clamped catch-up cap** — precisely the pattern a faithful port needs to
 reproduce (drop the clamp and a long stall produces a huge tick jump; drop
 the remainder carry and the sim clock drifts slow relative to real time).
-Three speed modes have three different `ms_per_tick` divisors/caps (mode 0:
-some value at `STATIC_OPERATIONS+0x8d4`, cap 8 ticks/call; mode 1: a faster
-value at `+0x8d8`, cap 256 (=1 day)/call; anything else: a fixed 3375
-ms/tick, cap 1/call) — almost certainly the game's normal/fast/pause-
-adjacent speed settings, though which UI control maps to which mode number
-isn't confirmed yet. The exact `+0x8d4`/`+0x8d8` millisecond values weren't
-read live this session — a cheap follow-up `--watch` (same recipe as below)
-would nail them exactly; the observed live cadence (+1 tick per ~55 engine
-frames ≈ 935ms under `--turbo-step-ms 17`) is consistent with whatever the
-default/mode-0 divisor is, within turbo-timing slop.
+Three speed modes have three different `ms_per_tick` divisors/caps: mode 0
+(`STATIC_OPERATIONS+0x92c == 0`) uses `+0x8d4`, cap 8 ticks/call; mode 1
+uses `+0x8d8`, cap 256 (=1 day)/call; anything else uses a fixed 3375
+ms/tick, cap 1/call.
+
+**Exact constants, live-read (pm77)**, same `--watch` recipe as below:
+`STATIC_OPERATIONS+0x8d4` (mode 0) = **468 ms/tick constant**, unchanging
+across the whole capture (menu through 45s of in-game free-run).
+`STATIC_OPERATIONS+0x8d8` (mode 1) reads **25 ms/tick pre-game** (menu/not-
+yet-loaded) and **2 ms/tick once `INGAME`** — i.e. mode 1 reconfigures
+itself contextually and, in-game, is extremely fast (500 ticks/s
+theoretical, capped at 256/call = a whole day in one accumulator pass) —
+consistent with mode 1 being a "fast-forward" speed rather than a small
+step up from mode 0. The whole 45 s capture stayed in mode 0
+(`STATIC_OPERATIONS+0x92c` read `0` throughout), so mode 1's exact retail
+trigger (which speed-control UI action selects it) is still unconfirmed —
+only its configured rate is now known.
+
+The **measured tick cadence matches the 468 ms constant exactly**: from the
+same capture, `GAME_WORLD.tick` advanced by 309 between two samples while
+`STATIC_OPERATIONS+0x938` (the ms checkpoint) advanced by 144612 —
+`144612/309 = 468.03`, i.e. dead-on. (This *corrects* an earlier same-
+session approximation that guessed ~935 ms/tick from raw engine-frame
+deltas under `--turbo-step-ms 17` — that frame-counting estimate doesn't
+map cleanly to virtual ms 1:1, plausibly related to quirk #3's frame-
+counter dual-bump; the checkpoint-delta measurement above is the reliable
+number, not the frame-delta one.)
+
+**`STATIC_OPERATIONS+0x928` (the "jump one day" one-shot mode) read `0`
+throughout** the capture (never triggered) — consistent, nothing in the
+input trace requests it.
+
+**`STATIC_OPERATIONS+0x93c` (the "operation in flight" flag) was observed
+as `0` at every single sample**, never caught mid-flight as `1` — meaning
+the enqueue-then-dispatch round trip completes **synchronously within the
+same per-frame `FUN_00546870` call** that sets it (enqueue happens at pump
+entry, the just-enqueued operation is processed later in the same pump
+call, so a once-per-frame watch never observes the transient `1`). This
+answers the "still open" question about where the flag clears: same frame,
+no cross-frame queueing for this operation type — a port can treat the
+whole enqueue→dispatch as one synchronous step per frame, no separate
+queue-draining phase needed.
+
+**`STATIC_OPERATIONS+0x914` (the master ticking-enabled switch) read `0`
+for every menu-phase sample and flipped to `1` at the exact frame `INGAME`
+was entered**, staying `1` for the rest of the capture — confirms the
+"paused/loading?" guess: ticking is genuinely gated off until a game world
+is actually live.
+
+**`DAT_006dfc1c` (the "gate" `FUN_00530e80` compares `param_2` against) IS
+`STATIC_OPERATIONS+0x92c`** — `0x6df2f0 + 0x92c = 0x6dfc1c` exactly, found
+by arithmetic on the two already-known addresses, no new tool call needed.
+So `param_2` isn't a generic "session validity" token (this doc's pm75
+framing) — it's literally **the speed mode the catch-up run requires to
+keep going**. The "jump one day" enqueue passes `gate=1` and the continuous
+accumulator passes `gate=0`, i.e. each catch-up run self-aborts if the
+speed mode changes away from the one that requested it — sensible if mode 1
+is specifically a "fast-forward through today" state a player can cancel
+mid-catch-up.
 
 **The main-loop connection.** `FUN_00546870`'s only two-hop path back to the
 main loop found so far:
@@ -264,24 +315,29 @@ The absolute starting value (**~125.7 million**, not near zero) rules out
 "ticks elapsed since this new game started" as the reading — it's some kind
 of persistent/absolute counter. Its exact epoch is unresolved (see below).
 
+**pm77 follow-up capture** (`runs/m3-tick-watch3/watch.jsonl`, 312 samples
+over 45s) — same recipe, swap the watch set for the accumulator fields
+(all offsets from `STATIC_OPERATIONS = 0x6df2f0`):
+
+```
+--watch tick=0x6de4b4:u32 --watch mode_gate=0x6dfc1c:u32 \
+--watch ms0=0x6dfbc4:u32 --watch ms1=0x6dfbc8:u32 \
+--watch checkpoint=0x6dfc28:u32 --watch inflight=0x6dfc2c:u32 \
+--watch masteron=0x6dfc04:u32 --watch onedaymode=0x6dfc18:u32
+```
+
+Results folded into §"The real-time→tick conversion" above (the exact
+`ms_per_tick` constants, the `masteron`/`INGAME` correlation, the
+never-observed-nonzero `inflight` flag, and the `DAT_006dfc1c ==
+STATIC_OPERATIONS+0x92c` address identity).
+
 ## Still open
 
-- **The exact `ms_per_tick` divisors** (`STATIC_OPERATIONS+0x8d4` for speed
-  mode 0, `+0x8d8` for mode 1) weren't read live — only their *role* (a
-  runtime-configurable ms-per-tick, presumably set when the player changes
-  game speed) is confirmed statically. A `--watch` on those two offsets
-  (same recipe as below) during a speed-change would nail the exact values
-  and let the port match retail's pacing exactly instead of approximating
-  from the ~55-frames/tick turbo observation.
 - **Which UI control sets `STATIC_OPERATIONS+0x92c`** (the speed-mode
-  selector) and `+0x928` (the "jump one day" one-shot mode) — not traced;
-  presumably the in-game speed buttons / a "skip to next day" action.
-- **The `+0x93c` "operation in flight" flag's clear site** — set to `1`
-  right before each enqueue, but this doc didn't trace where it's reset to
-  `0` (needed so the port knows exactly when the accumulator is allowed to
-  enqueue the next batch — likely on the `0xC4` operation's own completion,
-  possibly in `FUN_00546870`'s case-`0xC4` handler itself, which this doc's
-  disassembly excerpt didn't cover beyond the `FUN_00530e80` call).
+  selector) to `1`, and `+0x928` (the "jump one day" one-shot mode) to `1`
+  — not traced; presumably the in-game speed buttons / a "skip to next day"
+  action. Their *rates* are now known (pm77: mode-0 468 ms/tick, mode-1 2
+  ms/tick in-game) — just not which click sets which.
 - **The absolute meaning of `GAME_WORLD+0x14`'s starting value** (~125.7M,
   not small) — seeded from host time? A fixed campaign epoch? Persists
   across sessions? Matters for what the port should initialize it to.
@@ -322,10 +378,10 @@ porting task, not a research one, modulo the black-box callees:
 2. Port `FUN_00546620`'s accumulator verbatim (`elapsed_ms → ticks_due`,
    remainder carried forward, per-mode clamp) — this is small, fully mapped,
    and is exactly the faithful-pacing piece a naive port would get wrong
-   (no drift-free remainder carry, no catch-up cap). The exact `ms_per_tick`
-   divisors are the one still-missing constant (see "Still open") — an
-   approximate placeholder (matching the observed ~55-frames/tick cadence)
-   can unblock a visibly-ticking town before that's nailed down exactly.
+   (no drift-free remainder carry, no catch-up cap). The mode-0/mode-1
+   `ms_per_tick` constants are known exactly (468 / 2 ms, pm77) — only which
+   UI control selects mode 1 is still open, and mode 0 is very likely the
+   default a new game starts in regardless.
 3. Port `FUN_00530e80`'s catch-up loop verbatim (the dispatch table is small
    and fully mapped) — but its callees (`FUN_005310d0`,
    `FUN_0054de90`, `FUN_00633a90`, etc.) are stubs until each is RE'd in
