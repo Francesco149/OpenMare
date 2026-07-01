@@ -7,6 +7,75 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-01 (pm89) — M3: `FUN_0051ba10` surface-characterized — a per-town harbor ice-season flag confirms a citation from an unrelated survey session (quirk #70)
+
+Follow-on to pm88 (same day). `FUN_0051ba10` (927 bytes) is case 3 *and*
+7's shared callee — unlike `FUN_006349f0`, the two cases' index ranges
+(`day_bucket>>3` 0-31 and `(day_bucket+0xff)>>3` 32-63) together cover
+every town each day, no towns-32+ gap here. But the function itself is a
+different kind of target than the last three: ~23 unanalyzed callees
+and dozens of touched `town` fields. Consistent with how `FUN_006281f0`
+(quirk #66) got treated, this session stops at a surface pass rather
+than tracing all 23 — `FUN_0051ba10` is now flagged as the strongest
+remaining dedicated-deep-dive candidate alongside `FUN_006281f0`, not
+claimed as "shaped."
+
+**The one fully byte-confirmed finding is a nice one, though.** The
+function opens by reading `GAME_WORLD`'s month byte (quirk #62) and
+setting a per-*town* flag bit when it's November, December, or January
+— else clearing it. `ROADMAP.md`'s subsystem map, written independently
+months of narrative time earlier by an unrelated survey session, already
+flagged a *different* function (`FUN_004e4984`) as gating "ice/sailing-
+season logic against day-of-year ranges." Neither session was looking
+for the other; the two sightings reinforce each other precisely because
+neither cites the other. Baltic harbors freezing three months a year is
+exactly the kind of mechanic a Hanseatic trading game would model.
+
+**Everything else is characterized but not chased down**, deliberately:
+a merchant-stock update gated on a day-of-week boundary (reusing the
+already-confirmed `FUN_005303c0` merchant accessor); a 24-slot buffer
+reset; an office walk through a **new** `+0x2ca` "next" field, distinct
+from the already-confirmed `+0x2c8` merchant-scoped one (quirk #64) —
+plausibly a second, town-scoped office chain, not confirmed; and a
+closing gate — `GAME_WORLD+0x8a == 0 && DAT_006df31c == 0` — byte-
+identical to `FUN_006349f0`'s own closing gate from the *previous*
+session, now reinforced as a general "is the economic sim live" check
+rather than something specific to event-scheduling. Three more
+`GAME_WORLD` fixed-address aliases turned up too, all reinforcing
+already-confirmed fields (`offices_count`/`merchant_count` packed into
+one dword read) — no new offsets, just the quirk #65 pattern recurring
+again.
+
+**Not ported**, no source changes to the hook's behavior —
+`worldtick_hooks_t::fn_0051ba10` stays `NULL`, its signature already
+correct since pm78 (`uint16_t clockword_lo`, no change needed this
+time). Full suite still green, 83/83 `worldtick` checks (comment-only
+change, count unchanged from pm88).
+
+### Next session — likely picks
+
+1. **`FUN_006281f0`** (6713 bytes) or **`FUN_0051ba10`** (927 bytes,
+   ~23 callees) — the two standing dedicated-deep-dive candidates;
+   either is a real multi-session undertaking, not a quick follow-up.
+2. **The remaining cheap every-tick callees** — `FUN_004f7bb0` (2470B,
+   case 1/6), `FUN_004d85c0` (1126B), `FUN_00613da0` (701B),
+   `FUN_00506720` (5519B) — all still untouched black boxes.
+3. **Trace a singleton's class** — `DAT_006cbb10` (quirk #67, three call
+   sites), `DAT_006e5558` (quirk #68, one call site), or `DAT_006cc3e8`
+   (quirk #69/#70 — referenced from dozens of unrelated functions
+   repo-wide; a broader survey might be the faster way in here).
+4. **Build a runtime data model** — five independent missing models
+   block shaped-but-inert callees (see quirk #69's session for the
+   count; `FUN_0051ba10`'s partial characterization doesn't add a new
+   one, it just deepens the existing town-model need).
+5. **Place opcode `0x8e`**, and now also **`office+0x2ca`**'s identity
+   (town-scoped office chain? unconfirmed) — two small, concrete,
+   checkable leads for a future session with fresh `p3-lib` eyes.
+6. Unchanged low-priority backlog: which UI control sets speed_mode/
+   one_day_mode, the new-game day-of-year source, `GAME_WORLD+0x6c`'s
+   producer, the water-tint search, the native-studio blind-spot
+   tooling fix, human 888 re-confirm.
+
 ## 2026-07-01 (pm88) — M3: `FUN_006349f0` shaped out — one confirmed call site proves a per-town mechanic structurally skips towns 32+ (quirk #69)
 
 Follow-on to pm87 (same day), picking up its own "Next session" pick #2:

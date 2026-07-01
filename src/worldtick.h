@@ -322,7 +322,13 @@ gameworld_date_t gameworld_date_from_tick(uint32_t tick);
  * INSERT_INTO_PENDING_OPERATIONS helper; its single call site (case 7,
  * bucket8<32) means it structurally never reaches town indices 32+ even
  * though GAME_WORLD supports up to 40 — a retail gap, not a port one.
- * Stays NULL too.
+ * Stays NULL too. `fn_0051ba10` (case 3/7, quirk #70) is a PARTIAL
+ * exception, not fully shaped like the others: 927 bytes and ~23 unread
+ * callees, deliberately surface-characterized only. What's confirmed: a
+ * per-town harbor ice-season flag (GAME_WORLD's month byte, Nov-Jan),
+ * a merchant-stock update, and the same GAME_WORLD+0x8a/DAT_006df31c
+ * closing gate fn_006349f0 uses. Likely the strongest remaining
+ * dedicated-deep-dive candidate alongside FUN_006281f0.
  *
  * Dispatch (tick & 7, inside the catch-up loop, one entry per case):
  *   0  if tick%256==0 (once/day): fn_005310d0(), fn_005315c0(is_new_week),
@@ -348,7 +354,7 @@ typedef struct {
     void (*fn_0054de90)(void);              /* retail this = 0x6dfc90 */
     void (*fn_00535450)(uint32_t tick);     /* retail this = GAME_WORLD+0xe8; quirk #64 */
     void (*fn_004f7bb0)(uint32_t bucket);
-    void (*fn_0051ba10)(uint16_t clockword_lo);
+    void (*fn_0051ba10)(uint16_t clockword_lo); /* retail this = towns[index], stride 0x9f8; quirk #70 (partial) */
     void (*fn_0052d7d0)(uint32_t bucket8); /* retail this = GAME_WORLD+0xb10 + bucket8*0x2c (bucket8<15); quirk #68 */
     void (*fn_006349f0)(uint32_t bucket8); /* retail this = *0x6df270 + bucket8*0x1024 (bucket8<32); quirk #69 */
     void (*fn_00506720)(uint32_t tick);     /* retail this = 0x6dd7a0 */

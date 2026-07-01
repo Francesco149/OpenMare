@@ -2390,3 +2390,41 @@ Not ported. `worldtick_hooks_t::fn_006349f0` stays `NULL`.
 > match, already cited `src/worldtick.h`). Quirks #59/#62/#63/#66/#67/
 > #68 (this file, cross-referenced above). Full derivation:
 > `findings/game-world-tick.md` §"`FUN_006349f0`".
+
+## 70. A per-town flag bit that only makes sense next to a citation from six weeks of unrelated work: harbors freeze in winter
+
+`FUN_0051ba10` (case 3/7's shared callee, 927 bytes) opens with a tiny,
+fully byte-confirmed computation: read `GAME_WORLD`'s **month** byte
+(`ah` after loading the packed clock dword — `+0x1`, quirk #62), and if
+it's November, December, or January, set bit `0x2` of a per-*town* flags
+field; any other month, clear it.
+
+That would be a one-line footnote on its own, except `ROADMAP.md`'s
+subsystem map — written independently, in a completely different survey
+session, months of narrative time before this tick campaign started —
+already flags a *different* function, `FUN_004e4984`, as gating "ice/
+sailing-season logic against day-of-year ranges." Neither function cites
+the other; neither session that found them was looking for a
+connection. But "harbors freeze in winter" is such a specific, checkable
+claim (not "some seasonal thing," but *this exact* month range, on *a
+per-town* flag) that the two independent sightings reinforce each other
+more than either would alone. Patrician 3 is a Hanseatic trading game;
+Baltic ports icing over three months a year is exactly the kind of
+mechanic a Hanseatic trading game would model.
+
+The rest of `FUN_0051ba10` — the actual per-town daily economic step
+this flag lives inside — is deliberately NOT fully RE'd this session
+(927 bytes, ~23 unread callees; full derivation, including why this
+session stopped at a surface pass: `findings/game-world-tick.md`
+§"`FUN_0051ba10`"). Recorded now specifically because the ice-season
+connection was worth catching before moving on, not because the
+function is finished.
+
+Not ported. `worldtick_hooks_t::fn_0051ba10` stays `NULL`.
+
+> 📍 `docs/decompiled/by-address/51ba10.c`. This session's r2: `pdf @
+> 0x51ba10` (`cmp ah,2` / `cmp ah,0xa` at `0x51ba1c`/`0x51ba29`, byte-
+> level, not decompiler inference). `ROADMAP.md`'s subsystem map
+> (`FUN_004e4984`, "ice/sailing-season," pre-existing, unrelated
+> session). Quirk #62 (`GAME_WORLD+0x1`, month). Full derivation:
+> `findings/game-world-tick.md` §"`FUN_0051ba10`".

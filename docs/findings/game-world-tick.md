@@ -1354,6 +1354,87 @@ model for `DAT_006ddbc0` and the slot's own embedded-Operation header.
 > (`slot+0x8`, second confirmation), #68 (`town+0x2d4`, second use).
 > Quirk #69 (`findings/engine-quirks.md`).
 
+## `FUN_0051ba10` — case 3/7's shared per-town daily tick: surface-characterized, ~23 callees deliberately deferred; confirms a harbor ice-season flag
+
+Case 3 and case 7's shared callee (927 bytes, `this=town[index]`,
+confirmed `ret 4` — thiscall plus the one pushed `clockword_lo` arg).
+Unlike `FUN_006349f0`, case 3 (`index = (day_bucket+0xff)>>3`, range
+32-63) and case 7 (`index = day_bucket>>3`, range 0-31) **together**
+cover the *full* town range each day — no towns-32+ gap here, a direct,
+useful contrast with quirk #69's finding one dispatch slot over.
+
+This one is a different kind of target than the last three: 927 bytes
+touching several dozen distinct `town` fields and calling roughly
+**23 different unanalyzed functions** (`FUN_0051cd80`, `FUN_0063a790`,
+`FUN_00527cd0`/`d40`/`d20`, `FUN_005101d0` — called 21 times in a row
+with the *same* `this`, not a loop over an array — `FUN_004ffd40`,
+`FUN_00524920`, `FUN_004fa6f0`, `FUN_0051c830`, `FUN_0051cbe0`,
+`FUN_004fff20`, `FUN_0050fe40`, `FUN_0051c650`, `FUN_00520bd0`,
+`FUN_0051c0e0`, `FUN_00528070`, `FUN_0051bdb0`, `FUN_004fe877`,
+`FUN_00525f30`, `FUN_00528630`, `FUN_0052a170`, `FUN_0051e070`,
+`FUN_0051d870`). Ghidra's decompile is usable here (no elided-receiver
+surprises beyond the standard bare `in_ECX` for `this` — spot-checked
+against the r2 disassembly for the first quarter of the function, all
+receivers explicit). Given the breadth, this session stops at a surface
+characterization — same discipline already applied to `FUN_006281f0`
+(quirk #66) and the other oversized every-tick callees — rather than
+tracing all 23 callees.
+
+**One concrete, fully byte-confirmed finding: a harbor ice-season flag.**
+`(GAME_WORLD+0x0 >> 8) & 0xff` is `GAME_WORLD`'s **month** byte (`+0x1`,
+quirk #62's already-derived field, read here for the first time this
+doc has seen it *consumed*). If month `< 2` or `> 10` (i.e. Nov/Dec/Jan)
+sets bit `0x2` of `town+0x2c8` (a flags dword); any other month clears
+it. `ROADMAP.md`'s subsystem map already flagged a *different* function
+(`FUN_004e4984`) as gating "ice/sailing-season logic against day-of-year
+ranges" — this is the same seasonal concept landing on a per-town flag,
+a plausible Baltic-harbor-freeze mechanic (not independently confirmed,
+but the month range and the existing "ice season" citation line up
+cleanly).
+
+**Three more `GAME_WORLD` fixed-address aliases, all reinforcing
+already-confirmed fields (no new offsets).** `DAT_006dd894`/`_DAT_
+006de4a8`/`DAT_006de4aa` appear reading combined dwords: `_DAT_006de4a8`
+is loaded as one 32-bit value spanning `GAME_WORLD+0x8`..`+0xb` — its low
+16 bits are `offices_count` (`+0x8`, quirk #63) and its high 16 bits are
+`merchant_count` (`+0xa`, quirk #61, and `DAT_006de4aa` independently
+reads the same field alone) — the compiler folding two adjacent `u16`
+struct fields into one dword load. Not a new fact, just a fourth-plus
+instance of the "reads `GAME_WORLD` by fixed address, not a passed
+pointer" pattern (quirk #65) and a cheap reinforcement of two existing
+IDs.
+
+**The function's directly-visible body reads as a per-town economic
+step:** a merchant-stock update gated on a day-of-week boundary (adds
+`town+0x990` into a merchant record's running totals via the confirmed
+`FUN_005303c0` accessor, `this=GAME_WORLD`, then `FUN_00529f90(amount,
+7)` — a notify/log call with a fixed reason code `7`); a 24-slot
+(`0x18`) buffer reset at `town+0xc4..+0x18c`-ish; an office walk via the
+already-confirmed `FUN_00530400` accessor, chained through a **`+0x2ca`
+"next" field** — distinct from `office+0x2c8`'s already-confirmed
+"next office of same *merchant*" (quirk #64) — plausibly a second,
+town-scoped office chain, not independently confirmed; and a closing
+gate identical to quirk #69's own (`GAME_WORLD+0x8a == 0 &&
+DAT_006df31c == 0`) before calling two more unanalyzed functions
+(`FUN_0051e070`, `FUN_0051d870`, both `this=town`) — the same pair of
+flags gating two structurally-unrelated per-town mechanisms now,
+reinforcing that they're a general "is the economic simulation live"
+gate rather than something specific to event-scheduling.
+
+**Not ported, no source changes.** `worldtick_hooks_t::fn_0051ba10`
+stays `NULL`. Given its size and callee count, this is a stronger
+candidate than `FUN_006349f0` for a *future* dedicated multi-session
+deep-dive — likely the actual "per-town daily economic tick" the case-0
+quartet's per-town aggregates (quirk #68 among them) ultimately feed
+into, based on how many already-known fields it touches.
+
+> 📍 `docs/decompiled/by-address/51ba10.c`. This session's r2: `pdf @
+> 0x51ba10` (confirmed `ret 4`; the month-byte bit-test at `0x51ba1c`
+> read directly from `ah`, not inferred from the decompile; the closing
+> gate at `0x51bd88`). Quirks #61/#63/#65 (fixed-address aliases,
+> reinforced), #62 (month field, first consumer), #64 (`office+0x2c8`
+> contrast), #69 (shared closing gate). Full derivation: this section.
+
 ## Still open
 
 - **Which UI control sets `STATIC_OPERATIONS+0x92c`** (the speed-mode
@@ -1390,11 +1471,18 @@ model for `DAT_006ddbc0` and the slot's own embedded-Operation header.
   proximity-decay pass in `FUN_00535630`), not an independently confirmed
   identity.
 - **The per-tick side functions are mostly still black boxes** beyond
-  their call signature: `FUN_004f7bb0`, `FUN_0051ba10`,
+  their call signature: `FUN_004f7bb0`,
   `FUN_00506720`, `FUN_004d85c0`,
   `FUN_00613da0`. Each is presumably a whole subsystem's per-tick step
   (economy/AI/ships/notifications) — future sessions' scope, one at a
-  time. Eight exceptions now — every case-0 (once/day) callee has been
+  time. `FUN_0051ba10` (case 3/7, 927 bytes) is a partial exception —
+  surface-characterized this session (quirk-adjacent, see its own
+  section: a confirmed harbor ice-season flag, a merchant-stock update,
+  a shared closing gate with quirk #69) but its ~23 callees are
+  deliberately unread, so it's not "shaped" the way the list below is —
+  likely the strongest candidate for a future dedicated deep-dive,
+  alongside `FUN_006281f0`. Eight exceptions now — every case-0
+  (once/day) callee has been
   shaped out: `FUN_0054de90`, `FUN_005315c0`, and `FUN_00535450`'s
   *shapes* (not full byte-level behavior for the first two;
   `FUN_00535450` IS fully byte-verified, just not wired) are understood
