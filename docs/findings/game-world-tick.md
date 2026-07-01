@@ -81,9 +81,9 @@ while (GAME_WORLD.tick < param_1) {
         // case 2, case 5, default: nothing
     }
     // unconditional, EVERY tick:
-    ecx=0x6dd7a0;  FUN_00506720(tick);
-    ecx=0x6dd73c;  FUN_004d85c0(tick);
-    ecx=0x6e6220;  FUN_00613da0();
+    ecx=0x6dd7a0;  FUN_00506720(tick);    // <-- 0x6dd7a0 == p3-lib SHIPS_ADDRESS (quirk #72): the SHIPS class's own tick
+    ecx=0x6dd73c;  FUN_004d85c0(tick);    // <-- 0x6dd73c == p3-lib SCHEDULED_TASKS/MISSIONS_ADDRESS (quirk #72)
+    ecx=0x6e6220;  FUN_00613da0();        // <-- ship-view sub-tick interpolator — see §FUN_00613da0 (quirk #72)
     ecx=0x6e55d0;  FUN_006127c0(1);        // <-- "Class11 tick" — see p3-lib cross-ref below
     // per-entity loop, EVERY tick: stride-0x1024 records at *(u32*)0x6df270
     for (i = 0; i < GAME_WORLD.u32[0x10]; i++)
@@ -1514,6 +1514,109 @@ not confirmed), `FUN_0063a790`, `FUN_00639f20`, `FUN_004d6530`,
 > `findings/winmain-and-bootstrap.md` (SEH precedent). Full derivation:
 > this section.
 
+## `FUN_00613da0` — the every-tick ship-view interpolator; ships/convoy layout confirmed byte-exact against p3-lib; resolves quirk #11's "town detail buffer" suspect row (quirk #72)
+
+The smallest of the three previously-untouched unconditional every-tick
+callees (701 bytes, `__thiscall` on a `p3-lib`-unknown singleton at
+`0x6e6220` — the `mov ecx, 0x6e6220` at `0x531024` re-verified in r2
+this session, plain `ret`, no stack args). Fully shaped this session —
+at 701 bytes with only trivially-deferrable callees it didn't need the
+surface-only discipline of `FUN_0051ba10`/`FUN_004f7bb0`.
+
+**Structure.** The `0x6e6220` object keeps per-ship *view records* in an
+intrusive `u16`-index linked list: slot head at `this+0x10` (`0xffff`
+terminator), next[] array pointed to by `this+0xc`, and a parallel
+pointer array at `this+0x4` whose elements are the records. Each record:
+`+0x4` = ship id (clean `u32` — read as dword for array indexing, word
+for call arguments), `+0x12a` = a display-state byte, `+0x13a` = the
+smoothed `i16` this function exists to update. The object also carries a
+per-slot scratch `i16[]` at `this+0x68`, a `u16` at `+0x5c` (function is
+a no-op unless `< 0x80`; also selects a row of a `u16` table at
+`+0x2f3c`, row stride `0xff`), a last-run ms timestamp at `+0x64`, and
+an optional sub-object pointer at `+0x60` (see tail note).
+
+**Per record, per call:**
+
+```
+elapsed  = DAT_006dccf8 - this->last_ms;  this->last_ms = DAT_006dccf8;   // quirk #24's ms clock
+rate     = elapsed * 0x20 / (DAT_006dfc1c == 0 ? DAT_006dfbc4             // = STATIC_OPERATIONS+0x8d4, mode-0 ms_per_tick
+                                               : 0xd2f);                  // 3375 ms — magic-number div 0x36b06e71
+candidate = rec->smoothed + rate;                                         // via this->scratch[slot]
+ship     = DAT_006dd7a4 + rec->ship_id * 0x180;                           // ships array, stride = p3-lib SHIP_SIZE
+in_convoy = ship->convoy_id (+0x8) < convoys_size (DAT_006dd896 = SHIPS+0xf6);
+status   = in_convoy ? convoy->status (+0x12, stride 0x3c)   : ship->status (+0x134);
+target   = (in_convoy && status != 9) ? convoy->target (+0x16) : ship->target (+0x138);
+rec->smoothed = |candidate - target*0x20| > 0x20 ? target*0x20            // snap
+              : (candidate*7 + target*0x20) >> 3;                        // 7/8 EWMA ease-in
+```
+
+The advance rate is exactly **one target-unit (`0x20` sub-units) per
+tick-duration of real time**, so the natural reading is *sub-tick
+interpolation of a once-per-tick-updated sim value* — the render side of
+the fixed-timestep split. Whether the value is a motion phase or a
+facing direction is deliberately left undistinguished (nothing in this
+function says). Note the speed-mode asymmetry: only mode 0 uses the
+accumulator's `ms_per_tick`; modes 1 (turbo) *and* 2 both hit the fixed
+`0xd2f` branch, so turbo does not proportionally speed up the visual
+interpolation.
+
+**Status side dispatch** (jump table at `0x614060`, statuses `0`-`0xd`):
+`{0,1,4,5,6,7,0xa,0xc,0xd}` → `rec->state = 0`; `{2,0xb}` →
+`FUN_006135c0(id, 0)`, `rec->state = 8`; `{3}` → `FUN_006132c0(id)`;
+`{8,9}` → `FUN_006135c0(id, 0)` plus a flag that triggers a second
+full-list pass setting `rec->state = 0x18` on *every* listed ship whose
+convoy-resolved status is 8/9; anything `>= 0xe` evicts the record
+(`this->table[this->u16_5c * 0xff + slot] = 0xffff`,
+`FUN_00619330(slot)`). Cross-light from `p3-lib`'s
+`mod-scrollmap-render-all-ships`: statuses `0xf`/`0x12` are the "ship
+drawn on the scrollmap" states, so the `>= 0xe` band living outside this
+list is consistent — this list tracks ships in the `0`-`0xd` states.
+
+**The p3-lib cross-confirmation (the session's real payload).** Five
+offsets in one function match `p3-lib`'s ships model byte-exact:
+`SHIPS_ADDRESS 0x6dd7a0` (the singleton whose `+0x4`/`+0x8` array
+pointers are `DAT_006dd7a4`/`DAT_006dd7a8`), `SHIP_SIZE 0x180`,
+`CONVOY_SIZE 0x3c`, `ship.get_status() +0x134`, `ship.get_convoy_id()
++0x8`, `convoy.get_status() +0x12`, and the ships/convoys count pair
+`+0xf4`/`+0xf6` (`DAT_006dd894`'s low/high words). This resolves the
+quirk #11 row pm90 flagged suspect ("town detail buffer" → ships array,
+corrected in place) and retro-identifies pm90's per-merchant linked list
+(`merchant+0xe` head, `+4` next, state at `+0x134`) as **the merchant's
+ship list** — `ship+0x4` is `p3-lib`'s `get_next_ship_index_of_merchant`.
+It also names the receivers of both remaining untouched every-tick
+callees for free: `FUN_00506720` is the `SHIPS` class's own tick, and
+`FUN_004d85c0`'s `0x6dd73c` is `SCHEDULED_TASKS`/`MISSIONS`.
+
+**Class context.** The list is (re)built by `FUN_006141d0(idx, flag)`
+(`ret 8`, SEH-wrapped, same class — walks ships bounded by
+`DAT_006dd894` and towns via `DAT_006de508 = GAME_WORLD+0x68` at stride
+`0x9f8` = `TOWN_SIZE`, then clears `this+0x7eec` and runs this function
+once, followed by `FUN_00614080`). Its callers include `FUN_00535760`
+(6349B, world-setup-shaped, "rebuild all" `(0xff, 1)` calls) and a
+`+0xc324`-sized screen class (`FUN_00589ed0`). The object is big
+(fields out to at least `+0x7eec`).
+
+**Tail gotcha:** if `this+0x60` is nonzero the function *tail-jumps* to
+`FUN_005708f0` with `ecx = *(this+0x60)` — the callee's `this` is the
+sub-object, not the singleton. Ghidra renders this as a bare
+`FUN_005708f0()` call (the recurring elided-`ecx` gap, quirk #63).
+
+**Not ported** — needs the missing ship/convoy data model (the standing
+five-model gap now has a sixth entry: this view class + its records).
+`worldtick_hooks_t::fn_00613da0` stays `NULL`. Deferred callees:
+`FUN_006135c0` (852B), `FUN_006132c0` (764B), `FUN_00619330` (201B,
+slot-unlink-shaped), `FUN_005708f0` (64B, sub-object method),
+`FUN_006141d0` (1728B), `FUN_00614080`.
+
+> 📍 `docs/decompiled/by-address/613da0.c`. This session's r2: `pD 701 @
+> 0x613da0` (full byte read: the `0x36b06e71` reciprocal = unsigned div
+> by `0xd2f`, the `*7 >> 3` EWMA, the `0x180`/`0x3c`/`0x9f8` stride LEA
+> chains, the jump table at `0x614060`, the `jmp 0x5708f0` tail with
+> `ecx = [esi+0x60]`, and `mov ecx, 0x6e6220` at the dispatcher call
+> site `0x531024`). `p3-lib`: `p3-api/src/ships.rs`, `ship.rs`,
+> `data/convoy.rs`, `town/mod.rs`, `mod-scrollmap-render-all-ships/`.
+> Quirk #72 (the headline write-up), #11 (cheat-sheet correction).
+
 ## Still open
 
 - **Which UI control sets `STATIC_OPERATIONS+0x92c`** (the speed-mode
@@ -1551,10 +1654,13 @@ not confirmed), `FUN_0063a790`, `FUN_00639f20`, `FUN_004d6530`,
   identity.
 - **The per-tick side functions are mostly still black boxes** beyond
   their call signature:
-  `FUN_00506720`, `FUN_004d85c0`,
-  `FUN_00613da0`. Each is presumably a whole subsystem's per-tick step
-  (economy/AI/ships/notifications) — future sessions' scope, one at a
-  time. `FUN_0051ba10` (case 3/7, 927 bytes) and `FUN_004f7bb0` (case
+  `FUN_00506720` and `FUN_004d85c0` — though both receivers are now
+  *named* (quirk #72): `FUN_00506720` is the `SHIPS` class's own tick
+  (`ecx = 0x6dd7a0` = `p3-lib SHIPS_ADDRESS`, 5519B) and `FUN_004d85c0`
+  is the `SCHEDULED_TASKS`/`MISSIONS` tick (`ecx = 0x6dd73c`, 1126B).
+  `FUN_00613da0` is no longer a black box — fully shaped, see its own
+  section. Each remaining one is a whole subsystem's per-tick step —
+  future sessions' scope, one at a time. `FUN_0051ba10` (case 3/7, 927 bytes) and `FUN_004f7bb0` (case
   1/6, 2470 bytes, quirk #71) are both partial exceptions —
   surface-characterized this session (see their own sections: a
   confirmed harbor ice-season flag and a shared closing gate for the

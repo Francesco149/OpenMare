@@ -319,8 +319,9 @@ a baked-in record size. The ones the survey kept seeing:
 
 | array | base global | stride |
 |-------|-------------|-------:|
-| towns / cities | `DAT_006de508` | `0x9f8` (2552) |
-| town detail buffer (⚠ see correction) | `DAT_006dd7a4` | `0x180` (384) |
+| towns / cities | `DAT_006de508` = `GAME_WORLD+0x68` | `0x9f8` (2552) |
+| ships (✅ re-derived, quirk #72; was "town detail buffer") | `DAT_006dd7a4` = `SHIPS+0x4` | `0x180` (384) |
+| convoys (added quirk #72) | `DAT_006dd7a8` = `SHIPS+0x8` | `0x3c` (60) |
 | merchants | via `FUN_005303c0`/`0x530400`⚠ (see correction) | `0x650` (1616) |
 | ship entity array (⚠ see correction) | `DAT_006df270` | `0x1024` (4132) |
 | battlefield entities | — | `0x180` (384) |
@@ -347,6 +348,17 @@ Catalogue them as you confirm each, and keep them in one place in `src/`.
 > object, not obviously ships either. Neither relabeled here (would need
 > its own independent derivation, not just a note); flagged for whoever
 > next has a reason to touch either.
+
+> ✏️ **Correction (quirk #72, the very next session):** `DAT_006dd7a4`
+> re-derived and relabeled above — it IS the ships array. It's the `+0x4`
+> field of a `SHIPS` singleton at `0x6dd7a0` (`p3-lib`'s
+> `SHIPS_ADDRESS`), stride `0x180` = `SHIP_SIZE`, with the convoys array
+> at `SHIPS+0x8` (`DAT_006dd7a8`, stride `0x3c` = `CONVOY_SIZE`) and the
+> ships/convoys counts packed at `SHIPS+0xf4`/`+0xf6` (`DAT_006dd894`).
+> Five field offsets matched `p3-lib` byte-exact, including quirk #71's
+> "ship-lifecycle-shaped state field at `+0x134`" — literally `p3-lib`'s
+> `ship.get_status()`. `DAT_006df270` remains suspect, still not
+> re-derived.
 
 > 📍 Survey 2026-05-29 (bands 0x410000, 0x4a0000, 0x510000, 0x5c0000).
 
@@ -2492,3 +2504,76 @@ re-derived — noted in quirk #11's correction rather than fixed blind.
 > #63/#64 (`FUN_00530400` == offices, first two confirmations), #66
 > (`DAT_006df270`'s own already-suspect label), #67 (the same lesson,
 > applied to an external project instead of this one's own survey).
+
+## 72. The every-tick "ship view" stepper interpolates a 1/32-granular value toward a once-per-tick sim target — and hands the whole `p3-lib` ships/convoy layout a five-field byte-exact confirmation
+
+`FUN_00613da0` (701 bytes, `__thiscall` on a `p3-lib`-unknown singleton
+at `0x6e6220`, plain `ret`) is one of the tick dispatcher's four
+unconditional every-tick callees. Its core is a render-side smoothing
+pass over an intrusive `u16`-index linked list of per-ship view records:
+for each record, it advances a stored `i16` (`rec+0x13a`) by
+`elapsed_ms * 0x20 / ms_per_tick` and eases it toward `target * 0x20`,
+where `target` is a `u16` read from the ship (`+0x138`) or, if the ship
+is in a convoy, from the convoy (`+0x16`). Within one step (`0x20`) of
+the target it converges as `(candidate*7 + target*0x20) >> 3` (a 7/8
+EWMA); farther than one step it *snaps* to the target. Since the advance
+rate is exactly one target-unit per tick-duration of real time, this
+reads as **sub-tick interpolation of a once-per-tick-updated sim value**
+(motion phase or facing — not yet distinguished), the classic
+fixed-timestep-sim / smooth-render split.
+
+Three details worth their own lines:
+
+1. **The divisor reuses the world-tick accumulator's own constants** —
+   `DAT_006dfbc4` (= `STATIC_OPERATIONS+0x8d4`, the mode-0 `ms_per_tick`)
+   when `DAT_006dfc1c == 0`, else the fixed `0xd2f` (3375 ms) by
+   magic-number division (`0x36b06e71`). Note the asymmetry vs quirk
+   #57's three-mode accumulator: speed mode 1 (turbo, 2 ms/tick) *also*
+   falls into the `0xd2f` branch here, so the visual interpolation rate
+   deliberately does NOT scale with turbo.
+2. **Five `p3-lib` offsets confirmed byte-exact in one function**: the
+   singleton `SHIPS @ 0x6dd7a0` (`ships.rs`), ships array at `+0x4`
+   (stride `0x180` = `SHIP_SIZE`), convoys array at `+0x8` (stride
+   `0x3c` = `CONVOY_SIZE`), counts at `+0xf4`/`+0xf6`, `ship.status @
+   +0x134`, `ship.convoy_id @ +0x8`, `convoy.status @ +0x12`. This
+   resolves quirk #11's flagged-suspect "town detail buffer" row (see
+   the correction there) and retroactively identifies pm90's
+   "per-merchant linked list with a ship-lifecycle state field" as the
+   merchant's ship list (`ship+0x4` = `p3-lib`'s
+   `get_next_ship_index_of_merchant`).
+3. **A status-driven side dispatch** (jump table, statuses `0`-`0xd`;
+   the effective status is the convoy's when in one, except status 9
+   keeps the ship's own target): statuses {0,1,4,5,6,7,0xa,0xc,0xd} zero
+   a display-state byte (`rec+0x12a`); {2,0xb} call `FUN_006135c0(id,0)`
+   and set it to 8; {3} calls `FUN_006132c0(id)`; {8,9} call
+   `FUN_006135c0(id,0)` and trigger a second full-list pass that sets
+   `rec+0x12a = 0x18` on every ship whose status is 8/9; anything
+   `>= 0xe` evicts the record (`this+0x2f3c` table slot = `0xffff`,
+   `FUN_00619330(slot)`). `p3-lib`'s `mod-scrollmap-render-all-ships`
+   treats statuses `0xf`/`0x12` as "visible on the scrollmap," so the
+   `>= 0xe` band living *outside* this list is consistent.
+
+Free identities that fell out of the `SHIPS` match: the two remaining
+completely-untouched every-tick callees now have named receivers —
+`FUN_00506720(tick)` runs on `ecx = 0x6dd7a0`, i.e. it is **the SHIPS
+class's own per-tick step**, and `FUN_004d85c0(tick)` runs on
+`ecx = 0x6dd73c`, `p3-lib`'s `SCHEDULED_TASKS_ADDRESS` /
+`MISSIONS_ADDRESS`. Also reconfirmed: `DAT_006de508` (quirk #11's towns
+row) is `GAME_WORLD+0x68`, and the list-rebuild method `FUN_006141d0`
+(same class, `ret 8`) walks it at stride `0x9f8` = `p3-lib`'s
+`TOWN_SIZE`.
+
+Not ported — the view class has no runtime model yet (and depends on the
+missing ship/convoy data model); `worldtick_hooks_t::fn_00613da0` stays
+`NULL`. Deferred callees: `FUN_006135c0` (852B), `FUN_006132c0` (764B),
+`FUN_00619330` (201B), `FUN_005708f0` (64B — note its `this` is the
+*sub-object* `*(this+0x60)`, another elided-`ecx` Ghidra gap, quirk
+#63's pattern), `FUN_006141d0` (1728B rebuild), `FUN_00614080`.
+
+> 📍 `docs/findings/game-world-tick.md` §"`FUN_00613da0`" (full
+> derivation + r2 byte checks). `p3-lib`: `p3-api/src/ships.rs`,
+> `ship.rs`, `data/convoy.rs`, `town/mod.rs`,
+> `mod-scrollmap-render-all-ships`. Quirks #11 (cheat-sheet row
+> resolved), #24 (`DAT_006dccf8` ms clock, the elapsed-time source),
+> #57 (the accumulator constants this reuses), #63 (elided-`ecx`
+> pattern), #71 (the suspect flag this closes).

@@ -7,6 +7,78 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-02 (pm91) — M3: `FUN_00613da0` fully shaped — the every-tick ship-view interpolator; p3-lib's ships/convoy layout confirmed byte-exact; pm90's suspect cheat-sheet row resolved (quirk #72)
+
+Also this session: condensed `STATUS.md`'s Current-front source
+(`gen_port_ledger.py`'s `CURRENT_PHASE`/`CURRENT_BLOCKER`) from ~130
+lines of piled-up pm78-pm90 session narrative back down to the
+snapshot it was designed to be — the narrative lives here, not there.
+
+The RE target was the smallest completely-untouched unconditional
+every-tick callee: `FUN_00613da0` (701B, `__thiscall` on a
+p3-lib-unknown singleton `0x6e6220`, byte-verified at the dispatcher
+call site). At this size it got a **full shaping**, not the
+surface-only pass the last three sessions' bigger targets needed.
+
+**What it is:** the render-side half of the fixed-timestep split. Per
+listed ship (intrusive u16-index linked list of view records), it
+advances a stored i16 by `elapsed_ms * 0x20 / ms_per_tick` and eases it
+toward `target * 0x20` — snap if more than one step away, 7/8-EWMA
+converge within one. The target is a per-ship u16 (`ship+0x138`) or the
+convoy's (`convoy+0x16`) when convoyed; the rate is exactly one
+target-unit per tick-duration, i.e. **sub-tick interpolation of a
+once-per-tick sim value** (motion phase vs facing left open). Two
+noteworthy details: the divisor literally reuses the world-tick
+accumulator's own constants (`STATIC_OPERATIONS+0x8d4` in mode 0, the
+fixed `0xd2f`=3375 otherwise — so turbo mode does NOT speed up the
+visual interpolation), and a status-driven side dispatch (statuses
+0-0xd; 8/9 trigger a second whole-list flag pass; ≥0xe evicts the
+record — consistent with p3-lib's scrollmap mod treating 0xf/0x12 as
+map-visible states).
+
+**The real payload is the identification cascade.** Five offsets match
+`p3-lib`'s ships model byte-exact in one function: `SHIPS @ 0x6dd7a0`,
+ships array `+0x4` stride `0x180` (`SHIP_SIZE`), convoys `+0x8` stride
+`0x3c` (`CONVOY_SIZE`), counts `+0xf4/+0xf6`, `ship.status +0x134`,
+`ship.convoy_id +0x8`, `convoy.status +0x12`. That: (1) **resolves the
+`DAT_006dd7a4` "town detail buffer" row pm90 had just flagged suspect**
+— it's the ships array, quirk #11 corrected in place; (2)
+retro-identifies pm90's "per-merchant linked list with a ship-lifecycle
+state field" as the merchant's ship list (`ship+0x4` =
+`get_next_ship_index_of_merchant`); (3) names the receivers of BOTH
+remaining untouched every-tick callees for free — `FUN_00506720`
+(5519B) is the `SHIPS` class's own tick, `FUN_004d85c0` (1126B) is
+`SCHEDULED_TASKS`/`MISSIONS`. One session after quirk #71's "inferred
+labels are leads, not citations" lesson, the flagged row got its
+independent re-derivation and flipped from suspect to confirmed.
+
+**Not ported** — needs the missing ship/convoy data model (the standing
+model gap grows a ship-view entry); `worldtick_hooks_t::fn_00613da0`
+stays `NULL`. Deferred callees: `FUN_006135c0` (852B), `FUN_006132c0`
+(764B), `FUN_00619330` (201B), `FUN_005708f0` (64B — its `this` is the
+sub-object `*(this+0x60)`, another elided-`ecx` tail), `FUN_006141d0`
+(1728B list rebuild), `FUN_00614080`. Docs-only session, host suite
+untouched.
+
+### Next session — likely picks
+
+1. **`FUN_004d85c0`** (1126B) — the `SCHEDULED_TASKS`/`MISSIONS` tick,
+   now the smallest untouched every-tick callee, with a p3-lib model
+   (`scheduled_task.rs`, `mission.rs`) to cross-read against — the same
+   setup that made this session cheap.
+2. **`FUN_00506720`** (5519B) — the `SHIPS` tick; big, but now has a
+   fully-confirmed receiver layout to lean on.
+3. The three standing deep-dive candidates — `FUN_006281f0` (6713B),
+   `FUN_0051ba10` (927B, ~23 callees), `FUN_004f7bb0` (2470B, ~17
+   callees) — all real multi-session efforts.
+4. **Build a runtime data model** — ships/convoys just became the
+   best-documented candidate (byte-exact p3-lib layout + two tick
+   consumers shaped); merchant/town/office still block the case-0 trio.
+5. Unchanged low-priority backlog: singleton classes (`DAT_006cbb10` /
+   `DAT_006e5558` / `DAT_006cc3e8`), the `DAT_006df270` still-suspect
+   row, speed-mode UI control, `GAME_WORLD+0x6c` producer, water-tint
+   search, native-studio blind spot.
+
 ## 2026-07-01 (pm90) — M3: `FUN_004f7bb0` surface-characterized — corrects a five-week-old survey mislabel three sessions had already silently contradicted (quirk #71)
 
 Follow-on to pm89 (same day). `FUN_004f7bb0` (2470 bytes) is case 1 and
