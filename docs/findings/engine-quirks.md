@@ -1845,3 +1845,59 @@ unfound (low priority — one fixed number, empirically known already).
 > §"The new-game epoch, RESOLVED". Port: `src/worldtick.h`
 > `GAMEWORLD_NEWGAME_TICK`, wired live in `src/main.c`
 > (`enter_ingame_from_subscreen` + `main_loop_body`).
+
+## 61. `GAME_WORLD`'s "count_a"/"econ_records" fields (`+0xa`/`+0x78`) are the merchant count and merchants array — confirmed by an exact offset+stride match against an independent RE project
+
+Investigating `FUN_0054de90` (the tick catch-up loop's case-0 once-per-day
+callee, `worldtick_hooks_t::fn_0054de90`, still `NULL` in the port) to give
+it a semantic identity turned up a clean, cheap confirmation of two
+previously-placeholder `GAME_WORLD` fields. `FUN_0054de90` walks
+`GAME_WORLD+0xa` (a count) down to 0, indexing records via a 24-byte
+helper:
+
+```c
+int FUN_005303c0(int param_1) { return param_1 * 0x650 + *(int *)(in_ECX + 0x78); }
+```
+
+i.e. `index*0x650 + *(GAME_WORLD+0x78)`. `p3-lib`'s `game_world.rs`
+(vendored independently at `/opt/src/ref/p3-lib`, already cross-referenced
+for quirks #57/#58) has:
+
+```rust
+pub unsafe fn get_merchant(&self, index: u16) -> MerchantPtr {
+    let base_address: u32 = self.get(0x78);
+    MerchantPtr::new(base_address + index as u32 * MERCHANT_SIZE)
+}
+```
+
+`MERCHANT_SIZE = 0x650` (`p3-api/src/merchant.rs`). Same offset (`+0x78`),
+same stride, independently arrived at by a different RE effort — as clean
+a confirmation as quirk #58's `STATIC_OPERATIONS_ADDRESS` cross-reference
+was. `GAME_WORLD+0xa` is the **merchant count**, `+0x78` is a pointer to
+the **merchants array** (each record `0x650` bytes). The tick catch-up
+loop's exit-time clamp (each record's first dword capped at 999,999,999,
+`src/worldtick.c`) is therefore almost certainly a per-merchant cash/
+treasury ceiling — though `p3-lib` doesn't itself name offset `+0x0` of a
+merchant record, so that specific field stays an inference.
+
+Renamed throughout the port: `gameworld_t`'s `count_a`/`econ_records` →
+`merchant_count`/`merchants`, `GAMEWORLD_ECON_STRIDE` →
+`GAMEWORLD_MERCHANT_STRIDE` (mechanical rename, no behavior change —
+`src/worldtick.{c,h}`, `tests/test_worldtick.c`).
+
+`FUN_0054de90` itself (733 bytes) shapes out, at a decompile-only read, as
+a daily per-merchant AI/economy-record refresh (allocate+link an 8976-byte
+context per merchant not yet cached, then step every cached merchant once)
+plus month/year/weekday-gated small-record queueing (plausibly feeding the
+in-game logbook/letters system) — see `findings/game-world-tick.md`
+§"`FUN_0054de90`" for the full read. Not fully byte-verified and
+deliberately not ported: its own four mid-size callees are still black
+boxes, and the port has no merchant data model to drive it regardless.
+
+> 📍 `docs/decompiled/by-address/54de90.c`; `docs/decompiled/all.c` for
+> `FUN_005303c0` (`:171440`), `FUN_0064f7b9` (`:331777`, generic malloc
+> wrapper), `FUN_0054d010` (`:191691`, trivial 3-dword zeroing ctor).
+> `/opt/src/ref/p3-lib/p3-api/src/{game_world,merchant}.rs`. Port:
+> `src/worldtick.{c,h}` field rename. Full derivation:
+> `findings/game-world-tick.md` §"`FUN_0054de90` — the daily merchant
+> walk, and `+0xa`/`+0x78` confirmed as the merchant array".

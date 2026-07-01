@@ -8,12 +8,12 @@
 
 void gameworld_init(gameworld_t *gw)
 {
-    gw->tick          = 0;
-    gw->clockword     = 0;
-    gw->count_a       = 0;
-    gw->entity_count  = 0;
-    gw->cooldown      = 0;
-    gw->econ_records  = NULL;
+    gw->tick            = 0;
+    gw->clockword       = 0;
+    gw->merchant_count  = 0;
+    gw->entity_count    = 0;
+    gw->cooldown        = 0;
+    gw->merchants       = NULL;
 }
 
 void static_operations_init(static_operations_t *ops)
@@ -128,7 +128,7 @@ void worldtick_advance(gameworld_t *gw, uint32_t target_tick, int gate,
                 }
                 break;
             case 1:
-                if (bucket8 < gw->count_a && hooks && hooks->fn_004f7bb0)
+                if (bucket8 < gw->merchant_count && hooks && hooks->fn_004f7bb0)
                     hooks->fn_004f7bb0(bucket8);
                 break;
             case 3:
@@ -142,7 +142,7 @@ void worldtick_advance(gameworld_t *gw, uint32_t target_tick, int gate,
                 break;
             case 6: {
                 uint32_t bucket6 = (day_bucket + 0x100u) >> 3;
-                if (bucket6 < gw->count_a && hooks && hooks->fn_004f7bb0)
+                if (bucket6 < gw->merchant_count && hooks && hooks->fn_004f7bb0)
                     hooks->fn_004f7bb0(bucket6);
                 break;
             }
@@ -172,11 +172,11 @@ void worldtick_advance(gameworld_t *gw, uint32_t target_tick, int gate,
         }
     }
 
-    if (tick >= target_tick && gw->count_a != 0 && gw->econ_records != NULL) {
+    if (tick >= target_tick && gw->merchant_count != 0 && gw->merchants != NULL) {
         uint16_t i;
-        for (i = 0; i < gw->count_a; i++) {
-            int32_t *rec = (int32_t *)(gw->econ_records +
-                                       (size_t)i * GAMEWORLD_ECON_STRIDE);
+        for (i = 0; i < gw->merchant_count; i++) {
+            int32_t *rec = (int32_t *)(gw->merchants +
+                                       (size_t)i * GAMEWORLD_MERCHANT_STRIDE);
             if (*rec > 999999999)
                 *rec = 999999999;
         }

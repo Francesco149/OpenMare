@@ -1,4 +1,4 @@
-# M3 game-world tick — entry point, real-time→tick conversion, exact pacing constants, and the new-game epoch, RESOLVED (pm75-79)
+# M3 game-world tick — entry point, real-time→tick conversion, exact pacing constants, the new-game epoch, and the merchant array, RESOLVED (pm75-79)
 
 Covers `Patrician3.exe` (ImageBase `0x00400000`). Answers `ROADMAP.md` M3's
 long-standing "**Entry: unknown** ... likely needs Frida" and expands/corrects
@@ -20,11 +20,15 @@ long-standing "**Entry: unknown** ... likely needs Frida" and expands/corrects
 > reaches `SCREEN_INGAME`, and calls `worldtick_step()` once per frame —
 > confirmed live (the port's own log shows the tick catch-up firing,
 > correctly clamped to the 8-tick/call cap on the first call, then steady
-> ~468ms/tick after). What's left open is narrower still: which UI control
-> selects the speed mode, `GAME_WORLD`'s full struct layout, the exact
-> source of the new-game day-of-year default (12 July — see below), and the
-> per-tick side functions' own internals — none of it blocks the port
-> that's landed. See §"Still open" at the bottom.
+> ~468ms/tick after). Same session: **`GAME_WORLD+0xa`/`+0x78` are
+> confirmed as the merchant count/array** (quirk #61, §"`FUN_0054de90`"
+> below) — exact offset+stride match against `p3-lib`'s `get_merchant()` —
+> found while shaping out `FUN_0054de90`, the first per-tick callee to move
+> past total black-box status. What's left open is narrower still: which
+> UI control selects the speed mode, the rest of `GAME_WORLD`'s struct
+> layout, the exact source of the new-game day-of-year default (12 July —
+> see below), and the per-tick side functions' own internals — none of it
+> blocks the port that's landed. See §"Still open" at the bottom.
 
 ## The headline
 
@@ -449,6 +453,86 @@ roughly every 468ms of `total_ms` for the rest of the run, no drift. The
 `--render-town` dev snapshot path is deliberately NOT wired (it stays the
 static baked-snapshot replay it's documented as — see `STATUS.md`).
 
+## `FUN_0054de90` — the daily merchant walk, and `+0xa`/`+0x78` confirmed as the merchant array (quirk #61)
+
+With the tick running live, the next natural step is one of `FUN_00530e80`'s
+per-tick callees (`worldtick_hooks_t` in `src/worldtick.h`, all `NULL`
+today). `FUN_0054de90` — the case-0 (once/day) callee called
+`ecx=0x6dfc90; FUN_0054de90()` — was already the best-cited starting point
+(2026-05-29 survey, pm75). A cheap read (three small callees, no r2 needed —
+`docs/decompiled/by-address/54de90.c` plus three of its own callees in
+`all.c`) was enough to pin down its *shape* and, as a side effect, resolve
+one of the "GAME_WORLD's full struct layout" open questions.
+
+**`GAME_WORLD+0xa`/`+0x78` are the merchant array, confirmed exactly.**
+`FUN_0054de90` walks `DAT_006de4aa` (`GAME_WORLD+0xa`, this port's
+`count_a`) down to 0, fetching each record via `FUN_005303c0(i)`:
+
+```c
+int FUN_005303c0(int param_1) { return param_1 * 0x650 + *(int *)(in_ECX + 0x78); }
+```
+
+— i.e. `i*0x650 + *(GAME_WORLD+0x78)`. Compare `p3-lib`'s
+`GameWorldPtr::get_merchant()` (`p3-api/src/game_world.rs`):
+
+```rust
+pub unsafe fn get_merchant(&self, index: u16) -> MerchantPtr {
+    let base_address: u32 = self.get(0x78);
+    MerchantPtr::new(base_address + index as u32 * MERCHANT_SIZE)
+}
+```
+
+Identical offset (`+0x78`), identical stride (`MERCHANT_SIZE = 0x650`,
+`p3-api/src/merchant.rs`) — independently named by a wholly different RE
+effort. `GAME_WORLD+0xa` is therefore the **merchant count** and `+0x78` a
+pointer to the **merchants array** (stride `0x650`), not the generic
+"count_a"/"econ_records" placeholder names this port used before this
+session (renamed to `merchant_count`/`merchants` throughout
+`src/worldtick.{c,h}` and its tests — mechanical rename, no behavior
+change). The tick catch-up loop's exit-time clamp (each record's first
+dword capped at 999,999,999) is presumably a per-merchant cash/treasury
+ceiling, though p3-lib doesn't independently name offset `+0x0` of a
+merchant record, so that specific field identity stays an inference, not a
+confirmed fact.
+
+**`FUN_0054de90`'s own shape** (not yet byte-verified at the level the tick
+functions were — this is a decompile-level read): for each merchant record
+where a flags byte (`merchant+8`, bit `0x4`) is clear and the merchant
+isn't already linked into a working list (walked via a `+0x1186`-strided
+`next` pointer off `this+0xe`, `this=0x6dfc90`), it allocates an 8976-byte
+(`0x2310`) record via the generic `_malloc` wrapper (`FUN_0064f7b9`, a
+41-byte low-memory-retry helper — not subsystem-specific) and links it in.
+It then walks every merchant currently in that list and calls
+`FUN_0054ce20(is_new_day0, bVar4, bVar3)` on each — a per-merchant "step"
+call gated by three day-type flags this function computes itself:
+`bVar4` = day-of-month `(char)GAME_WORLD == 1` (`GAME_WORLD+0x0`'s packed
+clock field, low byte = day-of-month — see the epoch section above for the
+decode); `bVar3` = `bVar4 && clockword(GAME_WORLD+0x4) == 0` (day-of-month 1
+**and** day-of-year 0 → New Year's Day specifically); and a third,
+independent weekly flag `uVar8 == 6` where `uVar8 = (tick>>8) % 7` (a
+day-of-week-like counter derived from the tick's day-count). Each of the
+three conditions separately allocates+queues a small 12-byte record (via
+the same `_malloc` wrapper + a trivial 3-dword zeroing ctor, `FUN_0054d010`,
+13 bytes) tagged with a different constant (`7`, `0x18`, `0xc` — plausibly
+message/news-category IDs) through a shared queue-insert helper pair
+(`FUN_0054d6c0`/`FUN_0054d660`). Read together, this looks like: **a daily
+per-merchant AI/economy refresh, plus month/year/weekday-gated "news"
+record queueing** — plausibly feeding the in-game logbook/letters system
+(`ROADMAP.md`'s subsystem map: "Letters/logbook" band, `0x410000`-ish).
+
+**Not fully RE'd, and deliberately not ported yet.** The four mid-size
+callees this shape summary leans on (`FUN_0054d1d0` 441B, `FUN_0054d390`
+594B, `FUN_0054ce20` 421B, `FUN_0054ca20` 278B — the per-merchant "step",
+the queue-insert bodies, and the big 8976-byte record's own contents) are
+still black boxes beyond their call signature; fully resolving them is a
+multi-session effort on the scale of the tick mechanism itself (pm75-77
+took three sessions for a *smaller* function). More importantly, the port
+has **no merchant data model at all** yet — nothing populates
+`gameworld_t.merchants`/`merchant_count` — so wiring even a faithful
+`FUN_0054de90` port would be inert (a no-op loop over zero merchants) and
+premature: the real prerequisite is a merchant-loading subsystem, not this
+function. Recorded here as groundwork for whichever session builds that.
+
 ## Still open
 
 - **Which UI control sets `STATIC_OPERATIONS+0x92c`** (the speed-mode
@@ -461,20 +545,29 @@ static baked-snapshot replay it's documented as — see `STATUS.md`).
   but not traced to a function the way `STARTJAHR` was; presumably a fixed
   scenario-template constant. Low priority — a single fixed number, not a
   formula gap.
-- **`GAME_WORLD`'s full struct layout** — only the offsets exercised by
-  `FUN_00530e80` are confirmed here (`+0x14`, `+0xa`, `+0x10`, `+0x78`,
-  `+0x8b`, `+0xe8`, plus `+0x0`/`+0x4` from the live watch). `p3-api`'s
-  `game_world.rs` claims more fields (offices/towns/merchants at `+0x08`,
-  `+0x10`, `+0x18`, `+0x68`, `+0x74`, `+0x78`) — **note `+0x10` there is
-  typed `u16` (towns_count) but this session's static read treats it as a
-  full `u32` loop bound**, an open discrepancy worth resolving before
-  trusting either source blindly at that offset.
-- **The per-tick side functions are all black boxes** beyond their call
-  signature: `FUN_005310d0`, `FUN_005315c0`, `FUN_0054de90`, `FUN_00535450`,
+- **`GAME_WORLD`'s full struct layout** — `+0xa`/`+0x78` are now confirmed
+  as the **merchant count / merchants array** (quirk #61, §"`FUN_0054de90`"
+  above — exact match against `p3-lib`'s `get_merchant()`, both offset and
+  `MERCHANT_SIZE` stride). Still only inferred-not-confirmed: `+0x14`,
+  `+0x10`, `+0x8b`, `+0xe8` (this session's own reads), plus `+0x0`/`+0x4`
+  from the live watch (the packed clock / clockword, decoded via the
+  epoch section above but not independently named by `p3-lib`). `p3-api`'s
+  `game_world.rs` also claims offices/towns at `+0x08`/`+0x10`/`+0x18` —
+  **note `+0x10` there is typed `u16` (towns_count) but this session's
+  static read treats it as a full `u32` loop bound (`entity_count`)**, an
+  open discrepancy worth resolving before trusting either source blindly
+  at that offset (it's plausible `entity_count` isn't towns at all — nothing
+  here confirms it the way `+0xa`/`+0x78` are now confirmed as merchants).
+- **The per-tick side functions are mostly still black boxes** beyond
+  their call signature: `FUN_005310d0`, `FUN_005315c0`, `FUN_00535450`,
   `FUN_004f7bb0`, `FUN_0051ba10`, `FUN_0052d7d0`, `FUN_006349f0`,
   `FUN_00506720`, `FUN_004d85c0`, `FUN_00613da0`, `FUN_006127c0`,
   `FUN_00633a90`. Each is presumably a whole subsystem's per-tick step
   (economy/AI/ships/notifications) — future sessions' scope, one at a time.
+  `FUN_0054de90` is the first exception — its *shape* (not full byte-level
+  behavior) is now understood, see the dedicated section above; its own
+  four mid-size callees remain unRE'd, and there's no merchant data model
+  in the port yet regardless, so it isn't port-ready.
 - **`FUN_00546870`'s other operation cases** (`0xC1`-`0xC6`+) and its 23
   call sites are unexplored beyond the `0xC4` path traced here.
 - The `ROADMAP.md` subsystem-map's old `0x4e4984 (tick)` citation: confirmed

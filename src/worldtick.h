@@ -7,8 +7,8 @@
  * Full mechanism + byte-level disassembly + live-retail-confirmed pacing:
  * docs/findings/game-world-tick.md. Engine quirks #57 (the dispatch chain),
  * #58 (the accumulator), #59 (this session's byte-level extras + a doc
- * correction). Ghidra decompiles: docs/decompiled/by-address/{530e80,
- * 546620}.c.
+ * correction), #60 (the new-game epoch), #61 (the merchant-array field ID).
+ * Ghidra decompiles: docs/decompiled/by-address/{530e80, 546620}.c.
  *
  * Faithful boundary — what is HERE vs what is deliberately NOT:
  *
@@ -58,16 +58,26 @@
  *              FUN_00530e80 at all — not modeled here, no known behavior)
  *     +0x4    clockword  day-of-year-like field; only its low u16 is read
  *                        by the catch-up loop (case 3/7 param)
- *     +0xa    count_a    u16; dispatch bound for stagger case 1/6 AND the
- *                        treasury-clamp record count — same field, reused
+ *     +0xa    merchant_count  u16; dispatch bound for stagger case 1/6 AND
+ *                        the treasury-clamp record count — same field,
+ *                        reused (quirk #61: confirmed as the merchant
+ *                        count, not a generic "count_a" — see +0x78)
  *     +0x10   entity_count  u32; dispatch bound for case 3/7 AND the
  *                        per-tick entity-loop bound/count
  *     +0x14   tick       u32; the live sim clock. TICKS_PER_DAY=256,
  *                        TICKS_PER_WEEK=1792 (both p3-lib cross-referenced)
- *     +0x78   econ_records  pointer to a stride-0x650-byte record array;
- *                        first dword of each record clamped to 999,999,999
- *                        in the exit-time pass (a treasury/economic value
- *                        ceiling — no subsystem owns this array yet, so it
+ *     +0x78   merchants  pointer to the merchants array, stride 0x650;
+ *                        confirmed quirk #61 — `FUN_005303c0(i)` (the
+ *                        accessor `FUN_0054de90`'s daily merchant walk
+ *                        uses) is `i*0x650 + *(this+0x78)` verbatim, and
+ *                        0x650 == p3-lib's `MERCHANT_SIZE` /
+ *                        `get_merchant()`'s own `i*MERCHANT_SIZE +
+ *                        self.get(0x78)` — same offset, same stride,
+ *                        independently named. First dword of each record
+ *                        clamped to 999,999,999 in the exit-time pass
+ *                        (presumably a per-merchant cash/treasury ceiling,
+ *                        not independently confirmed by p3-lib); no
+ *                        subsystem populates this array yet, so it
  *                        defaults NULL/inert)
  *     +0x8b   cooldown   u8; decremented while nonzero, once per day
  *                        boundary (tick%256==0)
@@ -102,7 +112,8 @@
 
 #define GAMEWORLD_TICKS_PER_DAY   0x100u  /* 256; tick&0xff==0 boundary (p3-lib TICKS_PER_DAY) */
 #define GAMEWORLD_TICKS_PER_WEEK  0x700u  /* 1792 = 7*256; tick%0x700==0 boundary */
-#define GAMEWORLD_ECON_STRIDE     0x650u  /* byte stride of the +0x78 treasury-clamp records */
+#define GAMEWORLD_MERCHANT_STRIDE 0x650u  /* byte stride of the +0x78 merchants array; ==
+                                            * p3-lib's MERCHANT_SIZE (quirk #61) */
 
 #define WORLDTICK_MODE0_CAP       8u      /* speed_mode==0 catch-up cap, ticks/call */
 #define WORLDTICK_MODE1_CAP       256u    /* speed_mode==1 catch-up cap (= one day/call) */
@@ -117,10 +128,11 @@
 typedef struct {
     uint32_t tick;           /* +0x14 */
     uint32_t clockword;      /* +0x4  (only the low u16 is used) */
-    uint16_t count_a;        /* +0xa  */
+    uint16_t merchant_count; /* +0xa  (quirk #61) */
     uint32_t entity_count;   /* +0x10 */
     uint8_t  cooldown;       /* +0x8b */
-    uint8_t *econ_records;   /* +0x78; NULL/count_a==0 -> the clamp pass is a no-op */
+    uint8_t *merchants;      /* +0x78; NULL/merchant_count==0 -> the clamp
+                              * pass is a no-op (quirk #61) */
 } gameworld_t;
 
 /*
@@ -181,7 +193,7 @@ void static_operations_init(static_operations_t *ops);
 
 /*
  * gameworld_init() + seed .tick to GAMEWORLD_NEWGAME_TICK above. The rest
- * of gameworld_t stays zero (count_a/entity_count/econ_records) — no
+ * of gameworld_t stays zero (merchant_count/entity_count/merchants) — no
  * subsystem populates offices/towns/merchants yet, so the per-tick
  * dispatch's count-gated cases are inert no-ops until one does.
  */
@@ -192,18 +204,24 @@ void gameworld_init_new_game(gameworld_t *gw);
  * are unRE'd black boxes (docs/findings/game-world-tick.md "Still open"),
  * so each is a NULL-able hook rather than a guessed implementation. Naming
  * is by FUN_<va> (not a guessed semantic name) until a future session RE's
- * one for real. NULL hooks are simply skipped — the dispatch *shape*
- * (which tick fires which case, in what order) is what this module ports;
- * the callees themselves are future sessions' scope, one at a time.
+ * one for real — except `fn_0054de90`, whose SHAPE (not full byte-level
+ * behavior) is now understood: quirk #61 traces it to a daily per-merchant
+ * walk (allocates/refreshes an AI-context record per merchant not yet
+ * cached, then steps all cached merchants' AI once) plus month/year/
+ * weekday-gated "news" record queueing — still a NULL hook here, since the
+ * port has no merchant data to drive it yet, but no longer a total
+ * mystery. NULL hooks are simply skipped — the dispatch *shape* (which
+ * tick fires which case, in what order) is what this module ports; the
+ * callees themselves are future sessions' scope, one at a time.
  *
  * Dispatch (tick & 7, inside the catch-up loop, one entry per case):
  *   0  if tick%256==0 (once/day): fn_005310d0(), fn_005315c0(is_new_week),
  *      fn_0054de90(), fn_00535450(tick); then gw->cooldown-- if nonzero.
  *      is_new_week = (tick % 1792 == 0).
- *   1  if bucket8 < gw->count_a:                fn_004f7bb0(bucket8)
+ *   1  if bucket8 < gw->merchant_count:          fn_004f7bb0(bucket8)
  *   3  if ((day_bucket+0xff)>>3) < entity_count: fn_0051ba10(clockword_lo)
  *   4  if bucket8 < 15:                          fn_0052d7d0()
- *   6  if bucket6 < gw->count_a:                 fn_004f7bb0(bucket6)
+ *   6  if bucket6 < gw->merchant_count:           fn_004f7bb0(bucket6)
  *      (bucket6 = (day_bucket+0x100)>>3, a distinct bucket from bucket8)
  *   7  if bucket8 < entity_count: fn_0051ba10(clockword_lo), fn_006349f0()
  *   (cases 2, 5, default: nothing)
@@ -258,8 +276,9 @@ int worldtick_accumulate(static_operations_t *ops, uint32_t game_tick,
  * catch-up run self-cancels if the speed mode changes away from the one
  * that requested it. `ops` may be NULL only when gate==0.
  *
- * ⚠ The exit-time treasury clamp (clamping each of gw->count_a records at
- * gw->econ_records, stride GAMEWORLD_ECON_STRIDE, to a 999,999,999 ceiling)
+ * ⚠ The exit-time treasury clamp (clamping each of gw->merchant_count
+ * records at gw->merchants, stride GAMEWORLD_MERCHANT_STRIDE, to a
+ * 999,999,999 ceiling — presumably a per-merchant cash cap, quirk #61)
  * runs ONLY when the loop reaches target_tick normally. An aborted run
  * (the gate-mismatch `break`) skips it — this CORRECTS an earlier reading
  * of docs/findings/game-world-tick.md's prose ("on loop exit (target

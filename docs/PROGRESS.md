@@ -7,6 +7,67 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-01 (pm80) — M3: first per-tick callee shaped out — `FUN_0054de90` is a daily merchant walk, and it cross-confirms `GAME_WORLD+0xa`/`+0x78` as the merchant count/array (quirk #61)
+
+Follow-on to pm79 (same session), picking its own "Next session" pick #1:
+RE one of `FUN_00530e80`'s dozen-plus black-box per-tick callees, starting
+with `FUN_0054de90` (cited by both the 2026-05-29 survey and pm75). Scoped
+deliberately narrow — enough to give the function a semantic identity and
+decide whether it's port-ready, not a full byte-level verification (that
+would be a multi-session effort on the scale of pm75-77's tick-mechanism
+mapping, for a function whose prerequisite data doesn't exist in the port
+yet regardless).
+
+**The finding paid for itself twice over.** Reading `FUN_0054de90` (733B)
+plus three of its own cheap callees (a 41-byte generic `malloc` wrapper, a
+13-byte 3-dword zeroing ctor, and a 24-byte array-index helper) was enough
+to see its overall shape AND, as a bonus, resolve one of
+`findings/game-world-tick.md`'s standing "full struct layout" open
+questions: the index helper computes `i*0x650 + *(GAME_WORLD+0x78)` —
+which is *exactly* `p3-lib`'s independently-written `get_merchant()`
+(`base=self.get(0x78); base + index*MERCHANT_SIZE`, `MERCHANT_SIZE=0x650`).
+Same offset, same stride, arrived at by a wholly different RE effort.
+`GAME_WORLD+0xa` (this port's placeholder `count_a`) is the **merchant
+count**; `+0x78` (`econ_records`) is the **merchants array**. Renamed
+throughout `src/worldtick.{c,h}` + tests (`merchant_count`/`merchants`/
+`GAMEWORLD_MERCHANT_STRIDE`) — mechanical, no behavior change, host suite
+still 75/75 green and the mingw32 build still clean. Full derivation +
+quirk #61: `docs/findings/game-world-tick.md` §"`FUN_0054de90`".
+
+**`FUN_0054de90`'s own shape** (decompile-level, not byte-verified): once a
+day, for every merchant not yet in a working list, allocate an 8976-byte
+context record and link it in; then step every merchant currently in that
+list. Separately, three independent day-type conditions (day-of-month==1,
+day-of-month==1 *and* day-of-year==0 i.e. New Year's Day, and a
+day-of-week-like `(tick>>8)%7==6`) each queue a small tagged record through
+a shared insert helper — reads as month/year/weekly "news" notifications,
+plausibly feeding the in-game logbook/letters system. The tick catch-up
+loop's exit-time treasury clamp (each record's first dword capped at
+999,999,999) is now most likely a per-merchant cash ceiling, though
+`p3-lib` doesn't independently name that specific sub-field.
+
+**Deliberately not ported.** Four mid-size callees (`FUN_0054d1d0` 441B,
+`FUN_0054d390` 594B, `FUN_0054ce20` 421B, `FUN_0054ca20` 278B) remain black
+boxes, and — the real blocker — the port has no merchant-loading subsystem
+at all, so even a byte-perfect `FUN_0054de90` port would just be a no-op
+loop over zero merchants today. Recorded as groundwork, not wired.
+
+### Next session — likely picks
+
+1. Build a merchant-loading subsystem (needed before `FUN_0054de90` or any
+   economy-adjacent callee can do anything) — likely the next real M3
+   unlock, and would also resolve whether `p3-api`'s offices/towns offsets
+   (`+0x08`/`+0x10`/`+0x18`) hold up the same way merchants just did.
+2. RE a *different* per-tick callee instead, if merchant-loading looks
+   like a bigger side-quest than expected — `FUN_005310d0`/`FUN_005315c0`
+   (the other two case-0 daily/weekly callees) are the cheapest untried
+   leaves (no size info yet — worth a quick look before committing).
+3. Which UI control sets `STATIC_OPERATIONS+0x92c`/`+0x928` (speed mode /
+   one-day jump) — unchanged from pm77.
+4. Unchanged low-priority backlog: the new-game day-of-year source, the
+   water-tint search, the native-studio blind-spot tooling fix, human 888
+   re-confirm.
+
 ## 2026-07-01 (pm79) — M3: the tick epoch is RESOLVED and `worldtick_step()` is wired live into `main.c`
 
 Follow-on to pm78 (same thread), picking up its own "Next session" item #1

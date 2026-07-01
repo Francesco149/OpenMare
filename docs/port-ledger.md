@@ -14,12 +14,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **4164** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 5018
 - non-thunk engine functions total: 9182 (of 9217 incl. thunks)
-- touched: **96** (2.2% of engine-proper) — tested 47, ported 49
-- code bytes touched: **3.0%** (52,682 / 1,767,587 B of engine-proper)
-- unported: **9086**
+- touched: **97** (2.2% of engine-proper) — tested 49, ported 48
+- code bytes touched: **3.0%** (53,415 / 1,767,587 B of engine-proper)
+- unported: **9085**
 - orphan refs in src/ not in this table: 48 (34 are SGL-DLL `0x05*`, 14 other)
 
-## tested (47) — ported + host unit suite
+## tested (49) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -48,12 +48,14 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4f9b40 | FUN_004f9b40 | 307 | tow.c, tow.h, worldload.h |
 | 0x515d20 | FUN_00515d20 | 14 | worldcam.c, worldcam.h |
 | 0x51e8d0 | FUN_0051e8d0 | 199 | tow.h |
+| 0x5303c0 | FUN_005303c0 | 24 | minimap.c, worldtick.h |
 | 0x530e80 | FUN_00530e80 | 548 | worldtick.c, worldtick.h |
 | 0x535450 | FUN_00535450 | 466 | worldtick.h |
 | 0x535740 | FUN_00535740 | 23 | worldtick.c, worldtick.h |
 | 0x546620 | FUN_00546620 | 590 | main.c, worldtick.c, worldtick.h |
 | 0x546870 | FUN_00546870 | 2589 | worldtick.h |
 | 0x54aa70 | FUN_0054aa70 | 97 | worldtick.h |
+| 0x54de90 | FUN_0054de90 | 733 | worldtick.h |
 | 0x558770 | FUN_00558770 | 1415 | creature.c, creature.h |
 | 0x559470 | FUN_00559470 | 174 | creature.h |
 | 0x58a4f0 | FUN_0058a4f0 | 1071 | worldcam.h |
@@ -71,7 +73,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x64f49c | FUN_0064f49c | 116 | glcfg.c |
 | 0x6592c2 | FUN_006592c2 | 29 | view.c |
 
-## ported (49) — reimplemented, no host test yet
+## ported (48) — reimplemented, no host test yet
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -109,7 +111,6 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4c1230 | FUN_004c1230 | 846 | main.c |
 | 0x4c1780 | FUN_004c1780 | 93 | subscreen.c, worldrender.c |
 | 0x4c58d0 | FUN_004c58d0 | 913 | worldrender.c |
-| 0x5303c0 | FUN_005303c0 | 24 | minimap.c |
 | 0x54f330 | FUN_0054f330 | 440 | worldrender.c, worldsim_snapshot.c |
 | 0x54f7e0 | FUN_0054f7e0 | 2480 | worldrender.c |
 | 0x551000 | FUN_00551000 | 660 | worldrender.c, worldrender.h |

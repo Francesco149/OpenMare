@@ -75,8 +75,8 @@ static void test_init_defaults(void)
     static_operations_t ops;
 
     gameworld_init(&gw);
-    EXPECT(gw.tick == 0 && gw.count_a == 0 && gw.entity_count == 0 &&
-           gw.cooldown == 0 && gw.econ_records == NULL, "gameworld_init zeroes");
+    EXPECT(gw.tick == 0 && gw.merchant_count == 0 && gw.entity_count == 0 &&
+           gw.cooldown == 0 && gw.merchants == NULL, "gameworld_init zeroes");
 
     static_operations_init(&ops);
     EXPECT(ops.ms_per_tick_mode0 == 468, "mode0 seed: got %u", ops.ms_per_tick_mode0);
@@ -99,7 +99,7 @@ static void test_init_new_game_seeds_epoch(void)
            "new-game tick seed: got %u", gw.tick);
     EXPECT(gw.tick == 1345u * 93440u + 192u * 256u + 6u,
            "epoch decomposes as year 1345 / day-of-year 192: got %u", gw.tick);
-    EXPECT(gw.count_a == 0 && gw.entity_count == 0 && gw.econ_records == NULL,
+    EXPECT(gw.merchant_count == 0 && gw.entity_count == 0 && gw.merchants == NULL,
            "new-game seed leaves the rest zeroed (no subsystem owns them yet)");
 }
 
@@ -253,7 +253,7 @@ static void test_accumulate_in_flight_blocks_whole_block(void)
 
 static void test_advance_gating_and_case4(void)
 {
-    /* count_a=0, entity_count=0: every case gated by them is blocked. case 4's
+    /* merchant_count=0, entity_count=0: every case gated by them is blocked. case 4's
      * bound is the fixed literal 15, independent of both fields, so it still
      * fires once at tick 4 — cross-checked against an independent Python
      * transcription of the dispatch, not hand-counted alone. */
@@ -264,10 +264,10 @@ static void test_advance_gating_and_case4(void)
     worldtick_advance(&gw, 10, 0, NULL, &ALL_HOOKS);
 
     EXPECT(gw.tick == 10, "advance reaches target: got %u", gw.tick);
-    EXPECT(H.cnt_0052d7d0 == 1, "case4 fires once despite count_a=entity_count=0: got %d",
+    EXPECT(H.cnt_0052d7d0 == 1, "case4 fires once despite merchant_count=entity_count=0: got %d",
            H.cnt_0052d7d0);
     EXPECT(H.cnt_005310d0 == 0 && H.cnt_004f7bb0 == 0 && H.cnt_0051ba10 == 0 &&
-           H.cnt_006349f0 == 0, "count_a/entity_count-gated cases stay blocked");
+           H.cnt_006349f0 == 0, "merchant_count/entity_count-gated cases stay blocked");
     EXPECT(H.cnt_00506720 == 10 && H.cnt_004d85c0 == 10 && H.cnt_00613da0 == 10 &&
            H.cnt_006127c0 == 10, "unconditional hooks fire once per tick: got %d/%d/%d/%d",
            H.cnt_00506720, H.cnt_004d85c0, H.cnt_00613da0, H.cnt_006127c0);
@@ -277,13 +277,13 @@ static void test_advance_gating_and_case4(void)
 
 static void test_advance_full_dispatch_256_ticks(void)
 {
-    /* count_a=100, entity_count=64: large enough that no case-1/3/6/7 call is
+    /* merchant_count=100, entity_count=64: large enough that no case-1/3/6/7 call is
      * ever gated by them in one 256-tick day (max bucket value is 63) — turns
      * this into a pure occurrence-by-residue-class count, independently
      * cross-checked (see file header). */
     gameworld_t gw;
     gameworld_init(&gw);
-    gw.count_a      = 100;
+    gw.merchant_count      = 100;
     gw.entity_count = 64;
     gw.cooldown     = 1;
     gw.clockword    = 0x1234;
@@ -344,11 +344,11 @@ static void test_advance_gate_abort_skips_clamp(void)
 {
     gameworld_t gw;
     gameworld_init(&gw);
-    gw.count_a = 1;
-    uint8_t buf[GAMEWORLD_ECON_STRIDE];
+    gw.merchant_count = 1;
+    uint8_t buf[GAMEWORLD_MERCHANT_STRIDE];
     memset(buf, 0, sizeof buf);
     *(int32_t *)buf = 1000000000;   /* above the ceiling */
-    gw.econ_records = buf;
+    gw.merchants = buf;
 
     static_operations_t ops;
     static_operations_init(&ops);
@@ -366,16 +366,16 @@ static void test_advance_gate_match_runs_and_clamps(void)
 {
     gameworld_t gw;
     gameworld_init(&gw);
-    gw.count_a = 3;
-    uint8_t buf[3 * GAMEWORLD_ECON_STRIDE];
+    gw.merchant_count = 3;
+    uint8_t buf[3 * GAMEWORLD_MERCHANT_STRIDE];
     memset(buf, 0, sizeof buf);
-    int32_t *rec0 = (int32_t *)(buf + 0 * GAMEWORLD_ECON_STRIDE);
-    int32_t *rec1 = (int32_t *)(buf + 1 * GAMEWORLD_ECON_STRIDE);
-    int32_t *rec2 = (int32_t *)(buf + 2 * GAMEWORLD_ECON_STRIDE);
+    int32_t *rec0 = (int32_t *)(buf + 0 * GAMEWORLD_MERCHANT_STRIDE);
+    int32_t *rec1 = (int32_t *)(buf + 1 * GAMEWORLD_MERCHANT_STRIDE);
+    int32_t *rec2 = (int32_t *)(buf + 2 * GAMEWORLD_MERCHANT_STRIDE);
     *rec0 = 500;              /* below ceiling: untouched */
     *rec1 = 1000000000;       /* above ceiling: clamped */
     *rec2 = 999999999;        /* exactly at ceiling: untouched (condition is strict >) */
-    gw.econ_records = buf;
+    gw.merchants = buf;
 
     static_operations_t ops;
     static_operations_init(&ops);

@@ -8,8 +8,8 @@ own engine callees ported, so it can land today with zero new dependencies. Sort
 OpenMare's src/ is still a thin drop-in shell, so this set is small today and grows as ports land. For the *forward* port path (WinMain → title → menu → campaign) that isn't yet reachable from
 ported code, see `ROADMAP.md`.
 
-- frontier functions: **229**
-- of those, zero-dependency **leaves: 81** (recommended order below)
+- frontier functions: **235**
+- of those, zero-dependency **leaves: 83** (recommended order below)
 
 ## Leaf shortlist — portable today (top 40 by ported-caller count)
 
@@ -39,6 +39,7 @@ ported code, see `ROADMAP.md`.
 | 0x4cab50 | 11 | 1 | window/input init + vec/matrix math + sim economy + mem/list utils |
 | 0x402960 | 12 | 1 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
 | 0x464400 | 13 | 1 | CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool |
+| 0x54d010 | 13 | 1 | settlement data + caravan logistics + diplomacy + building + naval ops |
 | 0x46c320 | 16 | 1 | CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool |
 | 0x585f90 | 17 | 1 | NPC AI + hex pathfinding + map tile render + melee |
 | 0x4c7c30 | 18 | 1 | window/input init + vec/matrix math + sim economy + mem/list utils |
@@ -54,7 +55,6 @@ ported code, see `ROADMAP.md`.
 | 0x4643a0 | 32 | 1 | CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool |
 | 0x544e00 | 33 | 1 | settlement data + caravan logistics + diplomacy + building + naval ops |
 | 0x4d2d80 | 35 | 1 | window/input init + vec/matrix math + sim economy + mem/list utils |
-| 0x46c350 | 36 | 1 | CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool |
 
 ## Full frontier by address band
 
@@ -217,12 +217,13 @@ ported code, see `ROADMAP.md`.
 | 0x4f7bb0 | 2470 | 1 | 17 |  |
 | 0x506720 | 5519 | 1 | 54 |  |
 
-### settlement data + caravan logistics + diplomacy + building + naval ops (61)
+### settlement data + caravan logistics + diplomacy + building + naval ops (67)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
 | 0x547f10 | 180 | 2 | 2 |  |
 | 0x54b230 | 715 | 2 | 4 |  |
+| 0x54d010 | 13 | 1 | 0 | ✓ |
 | 0x54c3b0 | 21 | 1 | 0 | ✓ |
 | 0x54c390 | 22 | 1 | 0 | ✓ |
 | 0x5548b0 | 25 | 1 | 1 |  |
@@ -247,7 +248,9 @@ ported code, see `ROADMAP.md`.
 | 0x551300 | 34 | 1 | 1 |  |
 | 0x558d00 | 34 | 1 | 1 |  |
 | 0x530400 | 40 | 1 | 0 | ✓ |
+| 0x54d6c0 | 74 | 1 | 1 |  |
 | 0x54bd80 | 76 | 1 | 0 | ✓ |
+| 0x54d660 | 91 | 1 | 1 |  |
 | 0x54a420 | 92 | 1 | 2 |  |
 | 0x544040 | 95 | 1 | 2 |  |
 | 0x535630 | 97 | 1 | 1 |  |
@@ -271,12 +274,15 @@ ported code, see `ROADMAP.md`.
 | 0x543f10 | 239 | 1 | 1 |  |
 | 0x5482d0 | 254 | 1 | 3 |  |
 | 0x5315c0 | 274 | 1 | 4 |  |
+| 0x54ca20 | 278 | 1 | 3 |  |
 | 0x549190 | 315 | 1 | 1 |  |
 | 0x52d7d0 | 376 | 1 | 1 |  |
 | 0x547fd0 | 389 | 1 | 0 | ✓ |
+| 0x54ce20 | 421 | 1 | 4 |  |
+| 0x54d1d0 | 441 | 1 | 1 |  |
 | 0x5513f0 | 497 | 1 | 5 |  |
 | 0x5472f0 | 566 | 1 | 7 |  |
-| 0x54de90 | 733 | 1 | 7 |  |
+| 0x54d390 | 594 | 1 | 0 | ✓ |
 | 0x521580 | 892 | 1 | 5 |  |
 | 0x51ba10 | 927 | 1 | 25 |  |
 | 0x5492d0 | 1646 | 1 | 2 |  |
