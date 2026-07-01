@@ -25,6 +25,7 @@
 #include "sgl.h"
 #include "sgl_alpha.h"
 #include "worldsim_snapshot.h"
+#include "worldtick.h"
 
 /* iso geometry — scripts/iso.ini [LIGHTNINGVIEW0] TileSize=34 21,
  * DownVector=17 11.  The .let sub-rects are 34×21, so these are the real
@@ -749,8 +750,14 @@ static void draw_topbar_buttons(int screen_w)
  * quantized to the tick grid.  Port: update every 4 draws starting at
  * draw 4 (label k = draw k+1; first two odometer steps 0→10.007 happen
  * pre-window).  German thousands-dots formatter (topbar_fmt_money).
- * The DATE stays static — it advances once per game day (7048 engine
- * frames, quirk #50), far outside any session window. */
+ * The DATE advances once per game day (7048 engine frames, quirk #50) —
+ * far outside any single capture window, which is why it was hardcoded
+ * to the new-game scenario's start value for M2. Now LIVE (pm80):
+ * formatted straight from GAME_WORLD.tick via gameworld_date_from_tick()
+ * (src/worldtick.h, FUN_005310d0 — day|month<<8|year<<16, no leap years),
+ * which reproduces the exact same "12.Jul 1345" at the new-game tick and
+ * correctly advances once M3's tick has run a whole day (see
+ * docs/findings/game-world-tick.md §"FUN_005310d0"). */
 #define EINW_ICON_X    40   /* live blit dst (trace2); BUTTON13 Align=center */
 #define EINW_ICON_W    32
 #define EINW_ICON_H    27
@@ -762,7 +769,15 @@ static void draw_topbar_buttons(int screen_w)
 #define MONEY_DISPLAY_0   10007  /* displayed value entering the window */
 #define MONEY_TICKS_PER_UPDATE 4 /* 60 ms cadence on the 17 ms/draw grid */
 
-static const char TOPBAR_DATE[]   = "12.Jul 1345";
+/* English month abbreviations — retail DAT_006c0cd4 (a 12-entry pointer
+ * table at DAT_006c0d04 indexes these), live-dumped via r2: "Jan\0Feb\0
+ * Mar\0Apr\0May\0Jun\0Jul\0Aug\0Sep\0Oct\0Nov\0Dec\0", 4 bytes each. Indexed
+ * by gameworld_date_t.month (0=Jan), matching retail's packed-clock byte. */
+static const char *const TOPBAR_MONTH_ABBREV[12] = {
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+};
+
 static const char TOPBAR_TOWN[]   = "Luebeck";
 static const char TOPBAR_POP[]    = "1831";
 static const char TOPBAR_KONTOR[] = "1";
@@ -774,6 +789,14 @@ static int  g_money_ticks;   /* worldrender_draw calls (1-based via ++) */
 static char g_money_str[16] = "10.007";
 
 void worldrender_set_topbar_font(void *font) { g_topbar_font = font; }
+
+/* "%u.%s %u" — retail's live date formatter (day, month abbrev, year); see
+ * gameworld_date_from_tick's doc comment for the tick->date derivation. */
+static void topbar_fmt_date(char *dst, size_t cap, uint32_t tick)
+{
+    gameworld_date_t d = gameworld_date_from_tick(tick);
+    snprintf(dst, cap, "%u.%s %u", d.day, TOPBAR_MONTH_ABBREV[d.month], d.year);
+}
 
 /* German thousands-dots: 30000 → "30.000".  Retail's live formatter is
  * Ghidra-gapped (quirk #49 notes); the dot grouping is fully determined
@@ -828,12 +851,15 @@ static void draw_topbar_icons(int screen_w)
                    EINW_ICON_W, EINW_ICON_H);
 }
 
-static void draw_topbar_text(int screen_w)
+static void draw_topbar_text(int screen_w, uint32_t tick)
 {
     if (!g_topbar_font || !sgl_SetFont || !sgl_SetTextMode || !sgl_DrawText ||
         !sgl_SetConstantColor) return;
 
     money_odometer_step();
+
+    char date_str[16];
+    topbar_fmt_date(date_str, sizeof date_str, tick);
 
     int panel = screen_w - PANEL_W;
 
@@ -848,7 +874,7 @@ static void draw_topbar_text(int screen_w)
                                     TOPBAR_TEXT_Y, g_money_str);
     ((sgl_SetTextMode_fn)sgl_SetTextMode)(2);
     ((sgl_DrawText_fn)sgl_DrawText)(panel + HOURGLASS_X + 2,
-                                    TOPBAR_TEXT_Y, TOPBAR_DATE);
+                                    TOPBAR_TEXT_Y, date_str);
     ((sgl_SetTextMode_fn)sgl_SetTextMode)(3);
     ((sgl_DrawText_fn)sgl_DrawText)(panel / 2, TOPBAR_TEXT_Y, TOPBAR_TOWN);
     ((sgl_SetTextMode_fn)sgl_SetTextMode)(1);
@@ -863,7 +889,7 @@ static void draw_topbar_text(int screen_w)
     ((sgl_SetConstantColor_fn)sgl_SetConstantColor)(0xffffffffu);
 }
 
-void worldrender_draw(const world_t *w, int screen_w, int screen_h)
+void worldrender_draw(const world_t *w, int screen_w, int screen_h, uint32_t tick)
 {
     if (!g_ready || !w || !w->town.layer[0]) return;
     if (!sgl_SetRenderSource || !sgl_DrawBitmapRect) return;
@@ -938,7 +964,7 @@ void worldrender_draw(const world_t *w, int screen_w, int screen_h)
      * the coin: the money string starts 2px into the coin's transparent
      * right fringe). */
     draw_topbar_icons(screen_w);
-    draw_topbar_text(screen_w);
+    draw_topbar_text(screen_w, tick);
 
     /* Detail-square top border: the parchment-scroll lip (keyed) + its alpha
      * drop-shadow (sgl_blit_alpha).  Drawn after the chrome so the detail-square

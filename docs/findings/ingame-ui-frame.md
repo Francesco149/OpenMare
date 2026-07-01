@@ -378,22 +378,36 @@ and a transient "Game speed: …" toast at (8, 53) in font 0. Not in the town
 scene's static frame.)
 
 Money/date formatting: the live formatter (German thousands-dots, the
-`%d.%s %d` date) is unfound in the static decompile (Ghidra gaps — the reset
-`FUN_00423720` only snprintf's `"%i"`). **pm46: the money side is now fully
-empirical-spec'd and LIVE in the port** — the odometer rule (each
-`MoneyUpdateMS` update adds the largest `10^k+7` fitting the remaining gap;
-full roll `runs/moneyroll/` lands exactly on the 30 000 start balance, quirk
-#49 RESOLVED) + a thousands-dots formatter in `worldrender.c`
+`%d.%s %d` date) was unfound in the static decompile for a long time (Ghidra
+gaps — the reset `FUN_00423720` only snprintf's `"%i"`). **pm46: the money
+side is now fully empirical-spec'd and LIVE in the port** — the odometer
+rule (each `MoneyUpdateMS` update adds the largest `10^k+7` fitting the
+remaining gap; full roll `runs/moneyroll/` lands exactly on the 30 000 start
+balance, quirk #49 RESOLVED) + a thousands-dots formatter in `worldrender.c`
 (`money_odometer_step` / `topbar_fmt_money`), updating every 4 rendered
 frames (60 ms on the 17 ms-per-label grid), phase: first in-window update at
 label 3 → the digits match retail on **every** session label (top bar 0 px
 > 30 across labels 1–23, maxAbs 8 = 565-class). The displayed money still
 depends on the virtual clock (turbo `10.007` vs real-time `~29.398` at the
 anchor) — comparison captures must match harness flags, not just the seed.
-The **date** stays a window-stable constant (it advances once per game day
-= 7048 engine frames, quirk #50; the month-name table + `%d.%s %d` live
-formatting becomes relevant only when sessions span a day boundary).
-Population/town/kontor are window-stable.
+
+**The date's `%u.%s %u` formula is now found too, and LIVE in the port
+(pm81)** — not from this screen's own code, but from `FUN_005310d0`
+(`GAME_WORLD`'s tick→calendar recompute, `docs/findings/game-world-tick.md`
+§"`FUN_005310d0`"): `day = tick_of_year - MONTH_CUMDAYS[month] + 1`, `month`
+via a 13-entry cumulative-days table (no leap years — `TICKS_PER_YEAR` is
+exactly `365*TICKS_PER_DAY`), `year = tick / TICKS_PER_YEAR`, month name
+from a 12-entry `"Jan\0Feb\0…"` pointer table (`DAT_006c0d04`). Ported as
+`gameworld_date_from_tick()` (`src/worldtick.{c,h}`) + `topbar_fmt_date()`
+(`worldrender.c`), replacing the old hardcoded `TOPBAR_DATE` string;
+reproduces byte-identical `"12.Jul 1345"` at the new-game tick (host-tested
++ live-verified, no regression) and now genuinely advances once `GAME_WORLD.
+tick` crosses a day boundary (quirk #50's 7048-engine-frame cadence — far
+outside a normal capture window, same caveat as before, but no longer a
+window-stable *lie*: the value is computed live, not frozen).
+
+Population/town/kontor are still window-stable constants (no subsystem
+populates offices/towns/merchants yet to derive them from).
 
 ### The icons — `[TEX16033]` = `images/einwohner_haus_TP.tga`
 
@@ -419,6 +433,11 @@ text block, restored to white after (the draw_detail_lip lesson). Verified:
 top-bar band maxAbs 8, 0 px > 30 vs retail on `ingame-panel` frame 1
 (comparison `runs/topbar-text/topbar_text_cmp_zoom3.png`, pushed to the feed);
 later frames diff only in the rolling money digits + coin glint (expected).
+`worldrender_draw()` takes `tick` (main.c's `g_gameworld.tick`) and
+`draw_topbar_text` formats it live via `topbar_fmt_date` (pm81, see above) —
+verified byte-identical to the pre-pm81 hardcoded string at the new-game
+tick, both via `--render-town` (the static dev snapshot, seeded but not
+ticking) and the live Start→INGAME path (ticking).
 
 ## Port integration (`src/worldrender.c`)
 

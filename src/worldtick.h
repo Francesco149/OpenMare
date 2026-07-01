@@ -110,10 +110,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define GAMEWORLD_TICKS_PER_DAY   0x100u  /* 256; tick&0xff==0 boundary (p3-lib TICKS_PER_DAY) */
-#define GAMEWORLD_TICKS_PER_WEEK  0x700u  /* 1792 = 7*256; tick%0x700==0 boundary */
-#define GAMEWORLD_MERCHANT_STRIDE 0x650u  /* byte stride of the +0x78 merchants array; ==
-                                            * p3-lib's MERCHANT_SIZE (quirk #61) */
+#define GAMEWORLD_TICKS_PER_DAY   0x100u    /* 256; tick&0xff==0 boundary (p3-lib TICKS_PER_DAY) */
+#define GAMEWORLD_TICKS_PER_WEEK  0x700u    /* 1792 = 7*256; tick%0x700==0 boundary */
+#define GAMEWORLD_TICKS_PER_YEAR  0x16d00u  /* 93440 = 365*256 (p3-lib TICKS_PER_YEAR); the
+                                              * calendar has no leap years -- every year is
+                                              * exactly 365 days (FUN_005310d0, quirk #61-adjacent) */
+#define GAMEWORLD_MERCHANT_STRIDE 0x650u    /* byte stride of the +0x78 merchants array; ==
+                                              * p3-lib's MERCHANT_SIZE (quirk #61) */
 
 #define WORLDTICK_MODE0_CAP       8u      /* speed_mode==0 catch-up cap, ticks/call */
 #define WORLDTICK_MODE1_CAP       256u    /* speed_mode==1 catch-up cap (= one day/call) */
@@ -198,6 +201,47 @@ void static_operations_init(static_operations_t *ops);
  * dispatch's count-gated cases are inert no-ops until one does.
  */
 void gameworld_init_new_game(gameworld_t *gw);
+
+/*
+ * tick -> calendar date — `FUN_005310d0` @ 0x5310d0 (142 bytes), the
+ * catch-up loop's case-0 (once/day) "recompute the packed clock" callee
+ * (`worldtick_hooks_t::fn_005310d0`; still a NULL hook there — this is a
+ * standalone port of the pure formula, not that dispatch slot). Confirmed
+ * by direct disassembly read (`docs/decompiled/all.c` around the
+ * `FUN_005310d0` entry), not inferred:
+ *
+ *   year         = tick / GAMEWORLD_TICKS_PER_YEAR                (93440)
+ *   day_of_year  = (tick >> 8) % 365           -- retail's GAME_WORLD+0x4
+ *                                                  "clockword", 0-indexed
+ *   month        = the month `m` (0=Jan..11=Dec) with
+ *                  MONTH_CUMDAYS[m] <= day_of_year < MONTH_CUMDAYS[m+1]
+ *   day_of_month = day_of_year - MONTH_CUMDAYS[month] + 1            (1-31)
+ *
+ * `MONTH_CUMDAYS` (retail `DAT_00672d78`, live-dumped via r2: {0, 31, 59,
+ * 90, 120, 151, 181, 212, 243, 273, 304, 334, 365}) is the standard
+ * cumulative-days-per-month table for a fixed 365-day year -- this
+ * calendar has NO leap years (`GAMEWORLD_TICKS_PER_YEAR = 365 *
+ * GAMEWORLD_TICKS_PER_DAY` exactly, not 366 in any year). Retail's own
+ * function is a stateful incremental search (walks `month` up/down from
+ * its previous value); this port re-derives `month` fresh from
+ * `day_of_year` every call instead (a linear scan over 12 entries -- cheap
+ * and needs no carried state), which is behavior-preserving for every
+ * input, not just the day-by-day increments retail's call pattern
+ * actually produces.
+ *
+ * Cross-validated against the live-captured GAME_WORLD packed "clock"
+ * field (day | month<<8 | year<<16 = 0x0541060c at the new-game tick) and
+ * the independently-captured top-bar text "12.Jul 1345"
+ * (findings/ingame-ui-frame.md pm43) -- both agree with this formula
+ * exactly. See docs/findings/game-world-tick.md §"`FUN_005310d0`".
+ */
+typedef struct {
+    uint32_t year;
+    uint8_t  month;   /* 0-11 (0 = January) */
+    uint8_t  day;     /* 1-31 */
+} gameworld_date_t;
+
+gameworld_date_t gameworld_date_from_tick(uint32_t tick);
 
 /*
  * The per-tick side effects FUN_00530e80 dispatches — all twelve callees

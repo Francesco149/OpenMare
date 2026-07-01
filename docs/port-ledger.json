@@ -6,16 +6,16 @@
   "non_thunk_functions": 9182,
   "engine_proper_functions": 4164,
   "library_tail_functions": 5018,
-  "tested": 49,
+  "tested": 50,
   "ported": 48,
-  "unported": 9085,
+  "unported": 9084,
   "orphan_refs_not_in_function_table": 48,
-  "touched": 97,
-  "pct_touched": 2.2,
+  "touched": 98,
+  "pct_touched": 2.3,
   "pct_tested": 1.1,
-  "engine_proper_touched": 93,
+  "engine_proper_touched": 94,
   "bytes_total": 1767587,
-  "bytes_touched": 53415,
+  "bytes_touched": 53557,
   "pct_bytes_touched": 3.0
  },
  "orphan_refs": [
@@ -19141,8 +19141,12 @@
    "name": "FUN_005310d0",
    "size": 142,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldrender.c",
+    "src/worldtick.c",
+    "src/worldtick.h"
+   ]
   },
   {
    "va": "0x5311d0",

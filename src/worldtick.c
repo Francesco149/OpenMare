@@ -33,6 +33,28 @@ void gameworld_init_new_game(gameworld_t *gw)
     gw->tick = GAMEWORLD_NEWGAME_TICK;
 }
 
+/* ── FUN_005310d0 @ 0x5310d0 — tick -> calendar date ─────────────────────
+ *
+ * See worldtick.h for the full derivation + cross-validation. MONTH_CUMDAYS
+ * is retail's DAT_00672d78, live-dumped via r2 (not guessed). */
+static const uint16_t MONTH_CUMDAYS[13] = {
+    0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365
+};
+
+gameworld_date_t gameworld_date_from_tick(uint32_t tick)
+{
+    gameworld_date_t d;
+    uint32_t day_of_year = (tick >> 8) % 365u;
+    int m;
+
+    d.year = tick / GAMEWORLD_TICKS_PER_YEAR;
+    for (m = 0; m < 12 && MONTH_CUMDAYS[m + 1] <= day_of_year; m++)
+        ;
+    d.month = (uint8_t)m;
+    d.day   = (uint8_t)(day_of_year - MONTH_CUMDAYS[m] + 1);
+    return d;
+}
+
 /* ── FUN_00546620 @ 0x546620 — real-time->tick accumulator ──────────────
  *
  * See worldtick.h for the full contract. Ports only the elapsed_ms ->

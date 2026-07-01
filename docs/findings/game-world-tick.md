@@ -1,4 +1,4 @@
-# M3 game-world tick — entry point, real-time→tick conversion, exact pacing constants, the new-game epoch, and the merchant array, RESOLVED (pm75-79)
+# M3 game-world tick — entry point, real-time→tick conversion, exact pacing constants, the new-game epoch, the merchant array, and the calendar formula, RESOLVED (pm75-81)
 
 Covers `Patrician3.exe` (ImageBase `0x00400000`). Answers `ROADMAP.md` M3's
 long-standing "**Entry: unknown** ... likely needs Frida" and expands/corrects
@@ -24,11 +24,19 @@ long-standing "**Entry: unknown** ... likely needs Frida" and expands/corrects
 > confirmed as the merchant count/array** (quirk #61, §"`FUN_0054de90`"
 > below) — exact offset+stride match against `p3-lib`'s `get_merchant()` —
 > found while shaping out `FUN_0054de90`, the first per-tick callee to move
-> past total black-box status. What's left open is narrower still: which
-> UI control selects the speed mode, the rest of `GAME_WORLD`'s struct
-> layout, the exact source of the new-game day-of-year default (12 July —
-> see below), and the per-tick side functions' own internals — none of it
-> blocks the port that's landed. See §"Still open" at the bottom.
+> past total black-box status. **Also same session (quirk #62):**
+> `FUN_005310d0` — the sibling callee that recomputes `GAME_WORLD`'s packed
+> `clock`/`clockword` from `tick` — is fully RE'd (a 142-byte function plus
+> two live-dumped tables) and **ported**: `gameworld_date_from_tick()`
+> replaces `worldrender.c`'s hardcoded `TOPBAR_DATE` string, so the in-game
+> top-bar date is now genuinely live instead of frozen (byte-identical at
+> the new-game tick — no regression — verified both via `--render-town`
+> and the live Start→INGAME path, pushed to the llm-feed). What's left open
+> is narrower still: which UI control selects the speed mode, the rest of
+> `GAME_WORLD`'s struct layout, the exact source of the new-game
+> day-of-year default (12 July — see below), and the remaining per-tick
+> side functions' own internals — none of it blocks the port that's
+> landed. See §"Still open" at the bottom.
 
 ## The headline
 
@@ -533,6 +541,64 @@ has **no merchant data model at all** yet — nothing populates
 premature: the real prerequisite is a merchant-loading subsystem, not this
 function. Recorded here as groundwork for whichever session builds that.
 
+## `FUN_005310d0` — the tick→calendar conversion, PORTED and made the top-bar date LIVE (pm81, quirk #62)
+
+`FUN_0054de90`'s case-0 sibling callee, `FUN_005310d0` (142 bytes, called
+right before it: `fn_005310d0(); fn_005315c0(is_new_week); fn_0054de90();
+fn_00535450(tick);`), turned out to be exactly the missing piece the
+epoch section's live decode leaned on: the function that **recomputes
+`GAME_WORLD`'s packed `clock` field (`+0x0`) and `clockword` (`+0x4`) from
+the raw `tick` (`+0x14`)**, once per day.
+
+```c
+void FUN_005310d0(void) {
+    *(short *)(this + 2) = (short)(*(uint *)(this + 0x14) / 0x16d00);   // year, this+2 (u16)
+    ushort day_of_year = (ushort)((this[0x14] >> 8) % 0x16d);            // 0x16d = 365
+    *(ushort *)(this + 4) = day_of_year;                                 // clockword
+    // ... walk `this+1` (month, byte) up/down against a cumulative table
+    // until MONTH_CUMDAYS[month] <= day_of_year < MONTH_CUMDAYS[month+1] ...
+    *this = (day_of_year - MONTH_CUMDAYS[month]) + 1;                    // day-of-month, this+0
+}
+```
+
+`0x16d00` = **93440** (`GAMEWORLD_TICKS_PER_YEAR`) and `0x16d` = **365** are
+both literal immediates in the disassembly, not inferred. `MONTH_CUMDAYS`
+(retail `DAT_00672d78`) was live-dumped via r2 (`px`/`pxw`, no `af`/`aa`
+needed — it's flat data): `{0, 31, 59, 90, 120, 151, 181, 212, 243, 273,
+304, 334, 365}` — the standard cumulative-days-per-month table for a fixed
+**365-day year with no leap years** (confirmed independently by
+`GAMEWORLD_TICKS_PER_YEAR == 365 * GAMEWORLD_TICKS_PER_DAY` exactly, not
+366 in any observed year). The month **name** table (retail `DAT_006c0d04`,
+a 12-entry pointer array into a packed `"Jan\0Feb\0Mar\0…Dec\0"` blob,
+4 bytes/entry — also live-dumped via r2) confirms the byte layout end to
+end: index 6 → `"Jul"`, matching `clock`'s month byte at the new-game tick.
+
+This closes the loop the epoch section's decode leaned on empirically:
+`GAME_WORLD+0x0`/`+0x4` aren't independent state at all — they're **fully
+derived from `tick`**, recomputed fresh once a day. Ported as a pure
+function, `gameworld_date_from_tick()` (`src/worldtick.{c,h}`) — a fresh
+scan over the 12-entry table rather than retail's stateful up/down walk
+from a carried `month` (behavior-identical for every input, simpler, no
+carried state needed) — host-tested against the new-game tick (exact
+"1345-6-12") plus year/month-boundary edge cases (day-of-year 0, 30, 31,
+364). `docs/decompiled/all.c` doesn't need touching for this — the whole
+derivation came from one 142-byte function plus two flat-data dumps.
+
+**Made a real, visible difference (pm81): the top-bar date is now LIVE.**
+`findings/ingame-ui-frame.md`'s top-bar text section had hardcoded
+`TOPBAR_DATE = "12.Jul 1345"` in `worldrender.c` because, at M2, nothing
+ticked and the live formula wasn't found yet ("becomes relevant only when
+sessions span a day boundary" — pre-pm79 that was permanently true).
+With pm79's tick now running and this formula found, `worldrender_draw()`
+takes `tick` and formats the date live via `topbar_fmt_date()` +
+`TOPBAR_MONTH_ABBREV` (the same 12-entry table, English abbreviations).
+Verified byte-identical to the old hardcoded string at the new-game tick,
+both via `--render-town` (the static dev snapshot — seeded via
+`gameworld_init_new_game()` so it still shows the right date, but not
+ticking) and the live Start→INGAME path — pushed to the llm-feed
+(`x4 NEAREST` crop of the rendered top bar, both paths). The population/
+town/kontor strings are still hardcoded — no subsystem loads that data yet.
+
 ## Still open
 
 - **Which UI control sets `STATIC_OPERATIONS+0x92c`** (the speed-mode
@@ -558,16 +624,24 @@ function. Recorded here as groundwork for whichever session builds that.
   open discrepancy worth resolving before trusting either source blindly
   at that offset (it's plausible `entity_count` isn't towns at all — nothing
   here confirms it the way `+0xa`/`+0x78` are now confirmed as merchants).
+  `+0x0`/`+0x4` (packed clock / clockword) are no longer just "observed
+  live" either — `FUN_005310d0` (below) is the fully-RE'd function that
+  derives both from `tick`, byte-verified (immediates + a live-dumped
+  table), so their exact semantics are as solid as `+0xa`/`+0x78`'s now.
 - **The per-tick side functions are mostly still black boxes** beyond
-  their call signature: `FUN_005310d0`, `FUN_005315c0`, `FUN_00535450`,
-  `FUN_004f7bb0`, `FUN_0051ba10`, `FUN_0052d7d0`, `FUN_006349f0`,
-  `FUN_00506720`, `FUN_004d85c0`, `FUN_00613da0`, `FUN_006127c0`,
-  `FUN_00633a90`. Each is presumably a whole subsystem's per-tick step
-  (economy/AI/ships/notifications) — future sessions' scope, one at a time.
-  `FUN_0054de90` is the first exception — its *shape* (not full byte-level
-  behavior) is now understood, see the dedicated section above; its own
-  four mid-size callees remain unRE'd, and there's no merchant data model
-  in the port yet regardless, so it isn't port-ready.
+  their call signature: `FUN_005315c0`, `FUN_00535450`, `FUN_004f7bb0`,
+  `FUN_0051ba10`, `FUN_0052d7d0`, `FUN_006349f0`, `FUN_00506720`,
+  `FUN_004d85c0`, `FUN_00613da0`, `FUN_006127c0`, `FUN_00633a90`. Each is
+  presumably a whole subsystem's per-tick step (economy/AI/ships/
+  notifications) — future sessions' scope, one at a time. Two exceptions
+  now: `FUN_0054de90`'s *shape* (not full byte-level behavior) is
+  understood (see its dedicated section) but not port-ready (no merchant
+  data model exists); `FUN_005310d0` is fully RE'd **and ported** (its own
+  section below) — `gameworld_date_from_tick()`, wired live into the
+  top-bar date text. Note `worldtick_hooks_t::fn_005310d0` itself is still
+  a `NULL` hook (the port calls the date function directly for display,
+  not through the tick-dispatch hook slot — nothing else needs the
+  side-effect of `GAME_WORLD+0x0`/`+0x4` being refreshed yet).
 - **`FUN_00546870`'s other operation cases** (`0xC1`-`0xC6`+) and its 23
   call sites are unexplored beyond the `0xC4` path traced here.
 - The `ROADMAP.md` subsystem-map's old `0x4e4984 (tick)` citation: confirmed

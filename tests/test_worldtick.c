@@ -103,6 +103,62 @@ static void test_init_new_game_seeds_epoch(void)
            "new-game seed leaves the rest zeroed (no subsystem owns them yet)");
 }
 
+/* ── gameworld_date_from_tick (FUN_005310d0) ──
+ * Expected (year, month, day) triples hand-derived against the retail
+ * cumulative-month-days table {0,31,59,90,120,151,181,212,243,273,304,
+ * 334,365} (docs/findings/game-world-tick.md §"FUN_005310d0"). */
+
+static void test_date_new_game_epoch(void)
+{
+    /* The live-confirmed ground truth: GAME_WORLD's packed clock read
+     * exactly "12 July 1345" at this tick (runs/m3-tick-watch2/watch.jsonl),
+     * independently matching a separate session's UI screenshot text. */
+    gameworld_date_t d = gameworld_date_from_tick(GAMEWORLD_NEWGAME_TICK);
+    EXPECT(d.year == 1345 && d.month == 6 && d.day == 12,
+           "new-game date: got %u-%u-%u want 1345-6-12", d.year, d.month, d.day);
+}
+
+static void test_date_year_boundaries(void)
+{
+    /* day_of_year=0 -> Jan 1; day_of_year=364 -> Dec 31 (365-day year, no
+     * leap years -- GAMEWORLD_TICKS_PER_YEAR is exactly 365*256). */
+    gameworld_date_t jan1 = gameworld_date_from_tick(7u * GAMEWORLD_TICKS_PER_YEAR);
+    EXPECT(jan1.year == 7 && jan1.month == 0 && jan1.day == 1,
+           "day-of-year 0: got %u-%u-%u want 7-0-1", jan1.year, jan1.month, jan1.day);
+
+    gameworld_date_t dec31 = gameworld_date_from_tick(
+        7u * GAMEWORLD_TICKS_PER_YEAR + 364u * GAMEWORLD_TICKS_PER_DAY);
+    EXPECT(dec31.year == 7 && dec31.month == 11 && dec31.day == 31,
+           "day-of-year 364: got %u-%u-%u want 7-11-31",
+           dec31.year, dec31.month, dec31.day);
+}
+
+static void test_date_month_boundary(void)
+{
+    /* January has 31 days (day-of-year 0..30); Feb 1 is day-of-year 31 --
+     * the exact off-by-one the cumulative-table walk has to get right. */
+    gameworld_date_t jan31 = gameworld_date_from_tick(30u * GAMEWORLD_TICKS_PER_DAY);
+    EXPECT(jan31.month == 0 && jan31.day == 31,
+           "day-of-year 30: got month=%u day=%u want month=0 day=31",
+           jan31.month, jan31.day);
+
+    gameworld_date_t feb1 = gameworld_date_from_tick(31u * GAMEWORLD_TICKS_PER_DAY);
+    EXPECT(feb1.month == 1 && feb1.day == 1,
+           "day-of-year 31: got month=%u day=%u want month=1 day=1",
+           feb1.month, feb1.day);
+}
+
+static void test_date_ignores_sub_day_bits(void)
+{
+    /* The low 8 bits of tick are time-of-day, not date -- any two ticks in
+     * the same day (tick>>8 equal) must produce the identical date. */
+    gameworld_date_t a = gameworld_date_from_tick(GAMEWORLD_NEWGAME_TICK);
+    gameworld_date_t b = gameworld_date_from_tick(
+        (GAMEWORLD_NEWGAME_TICK & ~0xffu) | 0xffu);
+    EXPECT(a.year == b.year && a.month == b.month && a.day == b.day,
+           "sub-day bits don't affect the date");
+}
+
 /* ── worldtick_accumulate (FUN_00546620) ── */
 
 static void test_accumulate_disabled(void)
@@ -478,6 +534,11 @@ int main(void)
 {
     test_init_defaults();
     test_init_new_game_seeds_epoch();
+
+    test_date_new_game_epoch();
+    test_date_year_boundaries();
+    test_date_month_boundary();
+    test_date_ignores_sub_day_bits();
 
     test_accumulate_disabled();
     test_accumulate_one_day_mode();

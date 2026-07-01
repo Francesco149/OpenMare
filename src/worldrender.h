@@ -56,9 +56,12 @@ void worldrender_set_topbar_font(void *font);
 /* Render `w`'s terrain (clipped to the map viewport) plus the static in-game
  * UI frame chrome (the GAMESCREEN0 top bar + right panel — see
  * docs/findings/ingame-ui-frame.md) into the active SGL render target, sized
- * for a screen_w × screen_h window.  Dynamic panel widgets (minimap, tool
- * buttons, the carved detail square, money/date text) are a later milestone.
- * No-op if worldrender_init has not succeeded or `w` has no grid. */
-void worldrender_draw(const world_t *w, int screen_w, int screen_h);
+ * for a screen_w × screen_h window.  `tick` is GAME_WORLD.tick (main.c's
+ * g_gameworld.tick, seeded via gameworld_init_new_game — see its call sites)
+ * — drives the top-bar date text live via gameworld_date_from_tick
+ * (src/worldtick.h). Dynamic panel widgets (minimap, tool buttons, the
+ * carved detail square, money text) are a later milestone. No-op if
+ * worldrender_init has not succeeded or `w` has no grid. */
+void worldrender_draw(const world_t *w, int screen_w, int screen_h, uint32_t tick);
 
 #endif /* OPENMARE_WORLDRENDER_H */

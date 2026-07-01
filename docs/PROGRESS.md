@@ -7,6 +7,64 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-01 (pm81) — M3: `FUN_005310d0` (tick→calendar) fully RE'd and ported — the in-game top-bar date is LIVE for the first time (quirk #62)
+
+Follow-on to pm80 (same session), picking up its own "Next session" pick #2
+("worth a quick look before committing" — `FUN_005310d0`/`FUN_005315c0`,
+the other two case-0 daily/weekly callees, both small). `FUN_005310d0`
+(142 bytes) turned out to be a complete, self-contained win: the exact
+function that recomputes `GAME_WORLD`'s packed "clock" (`+0x0`) and
+`clockword` (`+0x4`) fields from the raw `tick` (`+0x14`) — the thing the
+epoch section's live decode (pm79) had only reverse-engineered empirically
+by reading watch data, now confirmed as an actual formula with literal
+immediates (`tick/93440` for year, `(tick>>8)%365` for day-of-year) plus
+two flat data tables live-dumped via r2 (no `af`/`aa` needed): a 13-entry
+cumulative-days-per-month table (`{0,31,59,...,365}` — confirms the
+calendar has **no leap years**, every year is exactly 365 days) and a
+12-entry month-abbreviation pointer table (`"Jan\0Feb\0...Dec\0"`).
+
+**Ported as `gameworld_date_from_tick()`** (`src/worldtick.{c,h}`) — a
+pure function, fresh-scanning the month table each call rather than
+replicating retail's stateful up/down walk from a carried previous month
+(behavior-identical for every input, simpler, no state to carry). Host-
+tested against the new-game tick (exact `1345-6-12`) plus year/month-
+boundary edges (day-of-year 0, 30, 31, 364) — 75/75 → **81/81**.
+
+**This unlocked a real, visible fix, not just another verified struct
+field.** `src/worldrender.c`'s top-bar date has been `static const char
+TOPBAR_DATE[] = "12.Jul 1345"` since M2 — hardcoded because nothing ticked
+yet and the live formula "becomes relevant only when sessions span a day
+boundary" (`findings/ingame-ui-frame.md`, pre-pm79 that was permanently
+true). With pm79's tick now running and this formula found, there's no
+reason for it to stay static. `worldrender_draw()` now takes `tick` and
+formats the date live via `topbar_fmt_date()` + a `TOPBAR_MONTH_ABBREV`
+table (`src/worldrender.c`), replacing the hardcode entirely.
+
+**Verified thoroughly, both logically and visually.** Reproduces the exact
+same `"12.Jul 1345"` at the new-game tick — confirmed via a live capture +
+crop-zoom pushed to the llm-feed, both through `--render-town` (the static
+dev snapshot — now seeded via `gameworld_init_new_game()` too, so it still
+shows the right date without ticking) and the live Start→INGAME path.
+Caught a real regression risk before it shipped: `--render-town` doesn't
+reach `enter_ingame_from_subscreen()`, so without the extra seed call it
+would have shown the zero-init epoch ("1.Jan 0") instead of the historical
+value — fixed by seeding `g_gameworld` in that boot path too (display only,
+`ticking_enabled` stays off, so the dev snapshot stays exactly as frozen
+as it's documented to be).
+
+### Next session — likely picks
+
+1. **RE `FUN_005315c0`** (274 bytes, the once-per-week case-0 sibling,
+   `is_new_week` param) — cheap (similar size to `FUN_005310d0`), and the
+   last untried case-0 callee.
+2. Build a merchant-loading subsystem (pm80's pick #1, unchanged — the
+   real unlock for `FUN_0054de90` and anything economy-adjacent).
+3. Which UI control sets `STATIC_OPERATIONS+0x92c`/`+0x928` (speed mode /
+   one-day jump) — unchanged from pm77.
+4. Unchanged low-priority backlog: the new-game day-of-year source, the
+   water-tint search, the native-studio blind-spot tooling fix, human 888
+   re-confirm.
+
 ## 2026-07-01 (pm80) — M3: first per-tick callee shaped out — `FUN_0054de90` is a daily merchant walk, and it cross-confirms `GAME_WORLD+0xa`/`+0x78` as the merchant count/array (quirk #61)
 
 Follow-on to pm79 (same session), picking its own "Next session" pick #1:

@@ -1901,3 +1901,46 @@ boxes, and the port has no merchant data model to drive it regardless.
 > `src/worldtick.{c,h}` field rename. Full derivation:
 > `findings/game-world-tick.md` §"`FUN_0054de90` — the daily merchant
 > walk, and `+0xa`/`+0x78` confirmed as the merchant array".
+
+## 62. The in-game top-bar date was a hardcoded string because the tick wasn't running yet — the retail formula is one small function plus two flat data tables, now ported and live
+
+`FUN_0054de90`'s case-0 sibling, `FUN_005310d0` (142 bytes — the tick catch-up
+loop's *other* once-per-day callee, called right before it), is the function
+that recomputes `GAME_WORLD`'s packed "clock" field (`+0x0`: day | month<<8 |
+year<<16) and `clockword` (`+0x4`: day-of-year) from the raw `tick` (`+0x14`).
+Both immediates it uses are literal in the disassembly: `tick / 0x16d00`
+(0x16d00 = 93440 = `TICKS_PER_YEAR`) for the year, `(tick>>8) % 0x16d`
+(0x16d = 365) for the day-of-year. The month/day-of-month fall out of a
+lookup against a 13-entry cumulative-days table, retail `DAT_00672d78` —
+live-dumped via r2 (`px`/`pxw`, no analysis needed, it's flat `.rdata`):
+`{0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365}`. That table
+being exactly the standard Gregorian month lengths with **no leap-year
+entry** confirms something `TICKS_PER_YEAR`'s value already implied
+(`93440 == 365*256` exactly, never `366*256`): **this calendar has no leap
+years — every year is exactly 365 days.** The month-name table (retail
+`DAT_006c0d04`, a 12-pointer array into a packed `"Jan\0Feb\0Mar\0…Dec\0"`
+blob, 4 bytes/entry, also live-dumped) closes the loop: index 6 → `"Jul"`,
+matching the packed clock's month byte at the live-captured new-game tick
+exactly.
+
+This was a nice, cheap two-for-one: reading one small function (plus two
+data dumps, no other functions needed) both gave `FUN_0054de90` a rest-of-
+the-day-boundary neighbor worth naming AND resolved why `worldrender.c`'s
+top-bar date was `static const char TOPBAR_DATE[] = "12.Jul 1345"` — a
+value hardcoded at M2 because nothing ticked yet and the live formula
+"becomes relevant only when sessions span a day boundary" (a boundary no
+capture window would ever reach). With M3's tick now running (quirks
+#60/pm79) and this formula found, the hardcode is gone: `worldrender_draw()`
+takes `tick` and formats the date live via `gameworld_date_from_tick()`
+(`src/worldtick.{c,h}`) + `topbar_fmt_date()`/`TOPBAR_MONTH_ABBREV`
+(`src/worldrender.c`). Reproduces the exact same `"12.Jul 1345"` at the
+new-game tick (host-tested + live-verified via both `--render-town` and the
+live Start→INGAME path, no regression, pushed to the llm-feed) and now
+genuinely advances as ticks accumulate, instead of being frozen forever.
+
+> 📍 `docs/decompiled/all.c` around the `FUN_005310d0` entry (disassembly
+> read, not a fresh decompile export). Port: `src/worldtick.{c,h}
+> gameworld_date_from_tick`, `src/worldrender.c topbar_fmt_date` +
+> `TOPBAR_MONTH_ABBREV`. Full derivation: `findings/game-world-tick.md`
+> §"`FUN_005310d0`"; UI-side history: `findings/ingame-ui-frame.md`
+> "Money/date formatting".

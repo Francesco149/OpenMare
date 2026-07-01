@@ -492,6 +492,13 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
                      g_load_town);
             g_world_loaded = worldload_town(&g_world, g_sgl_archive,
                                             (unsigned)g_load_town, log_line);
+            /* Seed the top-bar date to the new-game default so this static
+             * snapshot path (--render-town, no live Start/tick) still shows
+             * the historical "12.Jul 1345" instead of the zero-init epoch —
+             * deliberately NOT flipping ticking_enabled: this stays the
+             * frozen baked-snapshot replay it's documented as (see
+             * worldtick_step's call site in main_loop_body). */
+            gameworld_init_new_game(&g_gameworld);
             navmap_t nm;
             if (worldload_navmap(&nm, g_sgl_archive, log_line))
                 navmap_free(&nm);
@@ -1340,7 +1347,7 @@ static void render_town_dev(void)
         worldrender_set_topbar_font(g_fonts[2].font);
     }
     if (g_world_loaded) {
-        worldrender_draw(&g_world, g_rw, g_rh);
+        worldrender_draw(&g_world, g_rw, g_rh, g_gameworld.tick);
         /* Dynamic panel widgets — drawn AFTER the static chrome so they
          * composite into the gray bands it leaves.  First widget: the minimap
          * (src/minimap.c).  NOTE: minimap_build() is NOT called here — it must
