@@ -1682,5 +1682,46 @@ handlers (cases 1/3/4/6/7) and five *every*-tick calls (including
 effort). Live-watched in retail: `GAME_WORLD+0x14` climbs a clean +1 every
 ~55 engine frames, monotonically, from the instant `INGAME` is entered.
 
-Full mechanism, byte-level disassembly, live-capture recipe, and the still-
-open real-time→tick conversion: `findings/game-world-tick.md`.
+Full mechanism, byte-level disassembly, and live-capture recipe:
+`findings/game-world-tick.md`. The real-time→tick conversion itself
+(who enqueues `0xC4` and how) is quirk #58.
+
+## 58. The sim clock is a fixed-timestep accumulator with remainder carry and a per-speed clamped catch-up cap
+
+The tick-advance `Operation` (quirk #57, type `0xC4`) is self-enqueued once
+per frame by `FUN_00546620` (`this=STATIC_OPERATIONS`, VA `0x006DF2F0` —
+exactly `p3-lib`'s `STATIC_OPERATIONS_ADDRESS`), called from
+`FUN_00546870`'s own entry (the same "Operation" pump quirk #57 documents),
+which is itself chained off the main loop: `FUN_00402390`
+(`ecx=0x6dd7a0; call FUN_00504900` then `ecx=0x6df2f0; call FUN_00546870`)
+tail-jumps straight into `FUN_004b6e80`, a function
+`findings/menu-render-callgraph.md` already confirms is a direct child of
+`main_loop_body` (`FUN_004b8a40`).
+
+`FUN_00546620`'s math is a textbook fixed-timestep accumulator:
+
+```
+elapsed_ms   = now_ms(DAT_006dccf8) − checkpoint_ms(STATIC_OPERATIONS+0x938)
+ms_per_tick  = mode==0 ? STATIC_OPERATIONS+0x8d4
+             : mode==1 ? STATIC_OPERATIONS+0x8d8
+             : 0xd2f (3375, fixed)                    // mode = STATIC_OPERATIONS+0x92c
+ticks_due    = min(elapsed_ms / ms_per_tick, cap)      // cap = 8 / 256 / 1 respectively
+checkpoint_ms' = now_ms − (elapsed_ms % ms_per_tick)   // remainder CARRIED FORWARD, not discarded
+if ticks_due > 0: enqueue(type=0xC4, target=GAME_WORLD.tick + ticks_due, gate=0)
+```
+
+Two details a naive port would get wrong: (1) the **remainder carry** —
+`checkpoint_ms` is set to `now − remainder`, not `now`, so leftover
+fractional-tick time isn't discarded each frame (dropping this would make
+the sim clock drift slow relative to real time, worse at low frame rates);
+(2) the **per-mode catch-up cap** — at most 8 (mode 0) / 256 (mode 1) / 1
+(other) ticks are applied from a single frame's elapsed time, however large
+(dropping this would let a long stall/debugger-pause/loading-hitch fire a
+huge simulation jump in one frame instead of spreading it across several).
+A separate mode (`STATIC_OPERATIONS+0x928 == 1`) skips the accumulator
+entirely and one-shot-enqueues exactly `+0x100` (256 = `TICKS_PER_DAY`)
+ticks — a "jump one whole day" operation, presumably a UI action.
+
+> 📍 `findings/game-world-tick.md` §"The real-time→tick conversion". Open:
+> the exact `ms_per_tick` values at `+0x8d4`/`+0x8d8`, and which UI control
+> sets `+0x92c`/`+0x928`.

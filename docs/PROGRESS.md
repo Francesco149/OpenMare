@@ -7,6 +7,82 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-01 (pm76) — M3: the real-time→tick conversion is ALSO resolved — a fixed-timestep accumulator, chained straight off the main loop
+
+Immediate follow-on to pm75 (same session, kept going per standing
+instruction rather than stopping at a still-warm lead). pm75 left one
+explicit "still open" item: who enqueues the `0xC4` tick-advance operation
+and computes its target tick count from real elapsed time — the piece the
+port actually needs to drive its own loop, not just replicate the dispatch
+table.
+
+**Found it one function away.** Grepped the whole decompile for literal
+assignments of `0xc4` (not just comparisons) and got 4 hits; three landed in
+`FUN_00546620` (`0x546620`, 590 bytes) — the function immediately preceding
+`FUN_00546870` (pm75's "Operation" pump) in address order. Read it in full:
+it's a **fixed-timestep accumulator**. `elapsed_ms = now_ms(DAT_006dccf8) −
+checkpoint`; divides by a per-speed-mode `ms_per_tick` (three modes: two
+runtime-configurable divisors at `+0x8d4`/`+0x8d8`, else a fixed 3375 ms);
+clamps the result to a per-mode cap (8 / 256 / 1 ticks per call — the
+catch-up limiter); **carries the remainder forward** into the next
+checkpoint instead of discarding it (the drift-free part); if any ticks are
+due, builds a 5-`u32` stack record and calls `FUN_0054aa70(&record)` —
+which is exactly `p3-lib`'s `INSERT_INTO_PENDING_OPERATIONS_WRAPPER_ADDRESS`,
+another exact cross-reference hit. A separate one-shot mode
+(`STATIC_OPERATIONS+0x928==1`) skips the accumulator and jumps the clock
+forward exactly one day (`+0x100` ticks) in a single enqueue — presumably a
+UI "skip to next day" action, distinct from normal real-time play.
+
+**`FUN_00546870`'s `this` turned out to be a second fixed-address singleton**
+— confirmed via `r2 -q -c 'af @ 0x402390; pdr @ 0x402390'`: `FUN_00402390`
+loads `ecx=0x006DF2F0` before calling it. `0x006DF2F0` is exactly `p3-lib`'s
+`STATIC_OPERATIONS_ADDRESS` — a third independent-project cross-reference
+hit in two sessions (after `GAME_WORLD` and `HANDLE_CLASS11_TICK`), which by
+now is enough to trust `p3-lib`'s other VAs as strong leads rather than
+re-deriving everything from scratch (see pm75's cross-reference note).
+
+**And the main-loop connection fell out for free.** The same `FUN_00402390`
+disassembly shows it **tail-jumps** (`jmp`, not `call`) directly into
+`0x4b6e80` right after the two setup calls — and `0x4b6e80` is a function
+`findings/menu-render-callgraph.md` *already* documents (from an unrelated
+2026-05-29 menu-render call-graph audit) as a **direct child of
+`main_loop_body`**. So the entire chain this session and pm75 mapped —
+main loop → `FUN_00402390` → `FUN_00546870` (Operation pump) →
+`FUN_00546620` (accumulator, enqueues `0xC4`) → `FUN_00530e80` (GAME_WORLD
+catch-up loop, pm75) — sits on the ordinary once-per-frame path out of the
+main loop, not some rare or conditional branch. No new capture needed to
+confirm this; it's a direct, unambiguous read of two already-open
+disassemblies.
+
+**Updated the same docs pm75 touched**, since this is a direct continuation
+rather than a new topic: `findings/game-world-tick.md` gets a new
+"The real-time→tick conversion" section (and the "Still open" list shrinks
+to genuinely smaller items — the exact `ms_per_tick` constants, which UI
+control sets the speed mode, and one flag's clear-site); quirk #58 (new,
+the fixed-timestep-accumulator behavior itself — the remainder-carry and
+catch-up-cap are exactly the two details a naive port would get wrong);
+`ROADMAP.md`'s M3 card and milestone-table row updated to say this is now a
+**porting task**, not a research one; `STATUS.md` regenerated again. No
+`src/` changes — still pure RE, same as pm75.
+
+### Next session — likely picks
+
+1. **Start the M3 port** — `GAME_WORLD`/`STATIC_OPERATIONS` structs, the
+   `FUN_00546620` accumulator, and the `FUN_00530e80` catch-up loop can all
+   be ported now with an approximate `ms_per_tick` placeholder (exact value
+   still open); this is the first session that can produce `src/` for M3
+   instead of only `findings/`.
+2. Cheap follow-up before porting, if a session wants exact fidelity from
+   the start: one more `--watch` capture on `STATIC_OPERATIONS+0x8d4`/
+   `+0x8d8` (same recipe as pm75) to nail the real `ms_per_tick` constants
+   instead of approximating from the turbo-mode cadence.
+3. `FUN_00530e80`'s dozen-plus per-tick callees remain black boxes — pick
+   one per session as M3 porting proceeds (start with `FUN_0054de90`, cited
+   independently by both the 2026-05-29 survey and this session).
+4. pm74's still-standing picks are unchanged: the water-tint search
+   (low priority), the native-studio blind-spot tooling fix (optional), and
+   human 888 re-confirm.
+
 ## 2026-07-01 (pm75) — M3: the game-world tick ENTRY is RESOLVED — GAME_WORLD is a fixed-address struct ticked by a plain thiscall through a generic "Operation" dispatcher, not a vtable call
 
 Picked up pm74's #3 next-session pick: M3's live-sim entry, "still genuinely

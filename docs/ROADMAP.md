@@ -25,7 +25,7 @@ visually-verifiable checkpoint against retail (the harness diffs frames).
 | 0b | True 800×600 windowed mode | ✅ done | Root cause = the **GOG `ddraw.dll` wrapper** (not the SGL DLL) forced borderless desktop window + desktop swapchain. Fixed in-process by `src/winhook.c` (IAT/vtable hook of the wrapper's window + D3D9 device-creation calls → 800×600); user-confirmed 1:1. Windowed default; `--fullscreen` skips it. See `findings/gog-ddraw-wrapper.md`. |
 | 1 | Title → main menu → settings → exit | 🔲 **next** | scene index `CMainFrame+0x214`; card below. `moderate` |
 | 2 | Campaign init: load a save, render the scrollmap | 🔲 | save loader + game-world populate + map render. `moderate`+ (binary save format still TBD) |
-| 3 | Game-world tick (`TICKS_PER_DAY=256` sim clock) | 🔲 | per-tick dispatcher `FUN_00530e80` around `GAME_WORLD` @ `0x006DE4A0` — entry RESOLVED pm75 (`findings/game-world-tick.md`). `hard` (real-time→tick conversion still open) |
+| 3 | Game-world tick (`TICKS_PER_DAY=256` sim clock) | 🔲 | per-tick dispatcher `FUN_00530e80` around `GAME_WORLD` @ `0x006DE4A0`, fed by the `FUN_00546620` real-time accumulator — entry + conversion both RESOLVED pm75/pm76 (`findings/game-world-tick.md`). `hard`→now a porting task; per-tick callees still need RE one at a time |
 | 4 | Town interior screens (tavern, shipyard, …) | 🔲 | town/city screens cluster at `0x5e****` |
 | 5 | Ship handling + trade routes | 🔲 | `.rou` documented in p3modding; trade-route UI at `0x41****` |
 | 6 | Sea battles | 🔲 | sea-battle system at `0x60****`; math documented in p3modding |
@@ -380,10 +380,16 @@ real wins; everything else in the leaf list is a 1-caller helper.
   five every-tick side calls including the community-cross-referenced
   "Class11 tick"), byte-level r2 disassembly, and a live retail capture
   confirming `GAME_WORLD+0x14` climbing +1 every ~55 engine frames from
-  `INGAME` onward: `findings/game-world-tick.md`, quirk #57. **Still open:**
-  who enqueues the `0xC4` operation and computes its target tick count from
-  real elapsed time (the real-time→tick conversion the port actually needs
-  to drive its own loop) — see that doc's "Still open" section.
+  `INGAME` onward: `findings/game-world-tick.md`, quirk #57. **The
+  real-time→tick conversion is ALSO resolved (pm76):** a fixed-timestep
+  accumulator (`FUN_00546620`, `this=STATIC_OPERATIONS@0x6df2f0` — matches
+  `p3-lib`'s `STATIC_OPERATIONS_ADDRESS`) self-enqueues the `0xC4` operation
+  once per frame from elapsed real ms, with remainder carry + a per-speed
+  clamped catch-up cap — quirk #58. Chained straight off the main loop
+  (`FUN_00402390` → `FUN_00546870` → tail-jumps into the already-known
+  main-loop child `0x4b6e80`). Still open: the exact `ms_per_tick`
+  constants and which UI control sets the speed mode — see the findings
+  doc's "Still open" section.
   ~~Entry: unknown. The `GAME_WORLD` object @ `0x006DE4A0` and its vtable do
   not appear in the static export (ctor is in code Ghidra didn't surface).
   The tick seems to fire through `vtable[0x14]` reached via a scene-
@@ -395,9 +401,10 @@ real wins; everything else in the leaf list is a 1-caller helper.
 - **Approach (superseded by the above):** ~~Frida — set `ECX = 0x006DE4A0`,
   hook the candidate dispatchers, and capture the tick entry + vtable
   live.~~ The whole `0x4e****`–`0x62****` simulation block hangs off the
-  resolved entry above; next is tracing the real-time→tick conversion, then
-  porting `FUN_00530e80`'s callees one at a time.
-- **Quirks:** #3 (frame counter dual-bump — sim may depend on it), #16, #57.
+  resolved entry above; next is porting `GAME_WORLD`/`STATIC_OPERATIONS` +
+  the accumulator + catch-up loop (a straight port now, not research), then
+  `FUN_00530e80`'s per-tick callees one at a time.
+- **Quirks:** #3 (frame counter dual-bump — sim may depend on it), #16, #57, #58.
 
 ### M-input — Input subsystem `[moderate]` — **CRITICAL: not DirectInput**
 
