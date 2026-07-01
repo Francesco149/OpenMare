@@ -2218,3 +2218,69 @@ already-missing merchant/town/office data model (quirks #61/#63/#64/
 > (`pdf @ 0x633a90` — confirms bare `ret`, zero stack args).
 > `/opt/src/ref/p3-lib` checked for `0x6df270` — no match. Full
 > derivation: `findings/game-world-tick.md` §"`FUN_00633a90`".
+
+## 67. An independent RE project's own hooked function name turned out to be a placeholder — byte-level reading beats trusting an inferred label
+
+`FUN_006127c0` ("Class11 tick" per `p3-lib`, which hooks this exact call
+site — `HOOK1_ADDRESS = 0x00531036`, landing precisely inside
+`FUN_00530e80`'s body, a genuine independent confirmation of the *call
+site*) is bound in `p3-lib`'s own Rust source to a local variable named
+`calculate_game_time_orig`. That name is doing a lot of work — it reads
+like a confirmed identity. A byte-level read this session found nothing
+resembling a calendar computation anywhere in the function's 354 bytes:
+no `GAME_WORLD` touch, no clock/date field, no arithmetic that looks
+like day/month/year math. It's two unrelated mechanisms:
+
+**A countdown-timer list, evicted in place and garbage-collected
+wholesale.** An outer array (count/pointer pair on `this`) of
+stride-`0xc` records, each holding a pointer to its own stride-`8`
+inner array of `[dword, byte countdown]` pairs. Every tick: any inner
+entry whose countdown byte is `<= 1` gets evicted (swap-remove with the
+inner array's last live entry); survivors get their countdown
+decremented. If a full sweep leaves *every* inner array in *every*
+outer record empty, the whole outer array is freed. A generic
+short-lived expiry-list pattern — what it's timing isn't identified.
+
+**A UI/mode-readiness gate**, entirely independent of the above (no
+shared fields, doesn't touch the countdown structure). Gated on a flag
+byte; when set, queries a newly-encountered global singleton
+(`DAT_006cbb10`, an unfamiliar vtable-based object — not `GAME_WORLD`,
+not `STATIC_OPERATIONS`) two different ways (two distinct virtual
+calls, plus a plain field read at `+0x5a4` compared against another new
+global constant, `DAT_0066bdc0 == 10`) and, depending on the outcome,
+either dispatches through a selector-indexed callback array on `this`
+itself or defers. Reads like "is some external system ready/in a
+specific mode, and if so, fire a callback" — plausibly dialog or
+screen-transition adjacent, not simulation logic at all.
+
+**Bonus, confirmed in passing:** the entry call `FUN_00535740()` — cited
+in quirk #59 as an "orthogonal" bracket call on `FUN_00546620`, from an
+unrelated site — turns out to construct a blank/invalid `Operation`
+record. It writes exactly 20 bytes, `[0xffffffff, 0, 0, 0, 0]`, onto
+whatever address it's given via `ecx` (here, a *local stack variable*,
+not `this` — Ghidra's decompile elides that receiver too, showing a
+bare `FUN_00535740()`). `p3-lib`'s independently-authored
+`Operation::to_raw(&self) -> [u8; 0x14]` is exactly 20 bytes with the
+opcode packed into the first dword — `0xffffffff` is a clean "no
+opcode" sentinel. So `FUN_00535740` is a generic "construct an empty
+Operation" helper, not tick-specific, confirming quirk #59's
+"orthogonal" read from an independent source and call site.
+
+Not a criticism of `p3-lib` — a hooked function that never needed a
+real name beyond "the thing at this address" is a perfectly reasonable
+placeholder for a project whose goal is live gameplay hooking, not
+static RE. The lesson is narrower: an external project's variable/
+comment name is a *lead*, not a citation, until the bytes back it up —
+the same discipline this campaign has already turned on its own past
+placeholder names (`count_a`/`econ_records` → `merchant_count`/
+`merchants`, quirk #61) and on Ghidra's own decompiler output (quirk
+#63, and again this session with `FUN_00535740`'s elided receiver).
+
+Not ported. `worldtick_hooks_t::fn_006127c0` stays `NULL`.
+
+> 📍 `docs/decompiled/by-address/{6127c0,535740}.c`. This session's r2:
+> `pdf @ 0x6127c0` (`ret 4`, both loops traced register-by-register),
+> `afi @ 0x6127c0` (354-byte boundary confirmed). `/opt/src/ref/p3-lib/
+> p3-agent/src/{lib.rs,ffi.rs}` (`HOOK1_ADDRESS`, `calculate_game_time_orig`).
+> `/opt/src/ref/p3-lib/p3-api/src/operation.rs` (`Operation::to_raw`).
+> Full derivation: `findings/game-world-tick.md` §"`FUN_006127c0`".

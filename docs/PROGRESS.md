@@ -7,6 +7,79 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-01 (pm86) — M3: `FUN_006127c0` shaped out — `p3-lib`'s own "calculate_game_time" label for it doesn't survive a byte-level read (quirk #67)
+
+Follow-on to pm85 (same session), picking up its own "Next session" pick
+#2: a cheaper every-tick callee, `FUN_006127c0` (354 bytes, already
+partially named "Class11 tick" via `p3-lib`'s `HANDLE_CLASS11_TICK`).
+Picked it specifically because it had a head start: `p3-lib` hooks the
+*exact* call site this port's own dispatch trace already found
+(`HOOK1_ADDRESS = 0x00531036`, landing precisely inside `FUN_00530e80`'s
+body) — useful independent confirmation of the call site.
+
+**But the callee's own label turned out not to hold up.** `p3-lib`
+binds its trampoline's original-function pointer to a Rust variable
+named `calculate_game_time_orig` — a name that reads like a confirmed
+identity but is really just a placeholder (reasonable for a live-
+hooking project whose goal isn't static RE). A byte-level r2 read
+(register-precise through both internal loops) found nothing resembling
+calendar or clock arithmetic anywhere in the function. It's two
+unrelated mechanisms:
+
+1. **A countdown-timer list**, gated on the tick dispatch's always-true
+   argument: an outer array of records, each holding its own inner
+   array of `[dword, byte countdown]` pairs. Every tick, entries with
+   countdown `<= 1` get evicted (swap-remove with the last live entry);
+   survivors get decremented. If an entire sweep leaves nothing alive
+   anywhere, the whole outer array is freed. Generic expiry-list shape;
+   what it times isn't identified.
+2. **A UI/mode-readiness gate**, unconditional and structurally
+   unrelated to the timer list: gated on a flag byte, it queries a
+   **fourth new fixed-address singleton** this campaign has now run
+   into, `DAT_006cbb10` (an unfamiliar vtable object — distinct from
+   `GAME_WORLD`, `STATIC_OPERATIONS`, and pm85's `0x6df270` array), two
+   different ways (two virtual calls plus a plain field read compared
+   against another new global constant, `10`), then dispatches through
+   a selector-indexed callback array on `this` itself or defers.
+   Plausibly dialog/screen-transition logic, not simulation.
+
+**Bonus, confirmed in passing:** the entry call, `FUN_00535740()` —
+already cited quirk #59 as an "orthogonal" bracket call on
+`FUN_00546620`, from a completely different call site — turns out to
+construct a blank/invalid `Operation` record (20 bytes, opcode `-1` in
+the first dword), cross-matched exactly against `p3-lib`'s independently
+authored `Operation::to_raw()` layout. A nice confirmation of quirk
+#59's "orthogonal, generic helper" read, now with a concrete shape. Its
+receiver here is a **local stack variable**, not `this` — Ghidra's
+decompile elides that substitution too, the same recurring pattern
+quirks #63/#65/#66 already flagged.
+
+**Not ported, no source changes.** `worldtick_hooks_t::fn_006127c0`
+stays `NULL`. Full derivation: `findings/game-world-tick.md`
+§"`FUN_006127c0`"; quirk #67 in `findings/engine-quirks.md`.
+
+### Next session — likely picks
+
+1. **`FUN_006281f0`** (6713 bytes, pm85's find) — still the biggest
+   single target in the subsystem, budget it as multi-session.
+2. **Another every-tick or case-1/3/4/6/7 callee** — `FUN_0052d7d0`
+   (376B) and `FUN_006349f0` (597B) are the cheapest remaining;
+   `FUN_0051ba10` (927B), `FUN_004f7bb0` (2470B), `FUN_004d85c0`
+   (1126B), `FUN_00613da0` (701B), `FUN_00506720` (5519B) are bigger.
+3. **Trace `DAT_006cbb10`'s class** — three call sites now known
+   (vtable `0xc8`/`0x118`, field `+0x5a4`), enough to maybe identify it
+   from a completely different angle (e.g. the UI/dialog subsystem
+   survey) rather than more tick-dispatch archaeology.
+4. **Build a runtime data model** — now three independent missing
+   models block shaped-but-inert callees: merchant/town/office (quirks
+   #61/#63/#64/#65), the `0x6df270` per-town array (quirk #66), and
+   whatever `DAT_006cbb10`/the countdown-list turn out to need (quirk
+   #67).
+5. Unchanged low-priority backlog: which UI control sets speed_mode/
+   one_day_mode, the new-game day-of-year source, `GAME_WORLD+0x6c`'s
+   producer, the water-tint search, the native-studio blind-spot
+   tooling fix, human 888 re-confirm.
+
 ## 2026-07-01 (pm85) — M3: `FUN_00633a90` shaped out — first callee outside case-0; surfaces a ~6.7 KB deferred target + a second per-town array (quirk #66)
 
 Follow-on to pm84 (same session), picking up its own "Next session" pick

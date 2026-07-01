@@ -307,7 +307,10 @@ gameworld_date_t gameworld_date_from_tick(uint32_t tick);
  * at its own level — a tiny optional-sub-object tick/keep-alive/free
  * wrapper — but its real work is one level down in the unRE'd
  * `FUN_006281f0` (6713 bytes, the biggest black box in this subsystem);
- * stays NULL too.
+ * stays NULL too. `fn_006127c0` (quirk #67) is fully byte-verified as
+ * two unrelated mechanisms — a countdown-timer-list GC and a UI-
+ * readiness dispatch gate — neither ported; p3-lib's own
+ * "calculate_game_time" label for it doesn't match the bytes.
  *
  * Dispatch (tick & 7, inside the catch-up loop, one entry per case):
  *   0  if tick%256==0 (once/day): fn_005310d0(), fn_005315c0(is_new_week),

@@ -1013,6 +1013,111 @@ model blocking quirks #61/#63/#64/#65).
 > checked for `0x6df270` — no match. Quirk #66 (`findings/
 > engine-quirks.md`).
 
+## `FUN_006127c0` — "Class11" tick: a countdown-timer-list GC + a UI-readiness dispatch gate; p3-lib's "calculate_game_time" label doesn't match the bytes (quirk #67)
+
+Second callee shaped outside case-0, same session as `FUN_00633a90`
+(quirk #66) — the next-cheapest candidate from the "every tick,
+unconditionally" block, `ecx=0x6e55d0; FUN_006127c0(1)` (the `0x6e55d0`
+`this` was already independently r2-confirmed as a literal at the
+`FUN_00530e80` call site, not re-derived this session). Picked partly
+because it already had external scaffolding: `p3-lib` independently
+hooks the *exact* call site (`HOOK1_ADDRESS = 0x00531036`, commented
+`// Class11 tick`, landing precisely inside `FUN_00530e80`'s body) —
+a genuine cross-confirmation of the call site from an unrelated RE
+effort, matching this port's own dispatch trace exactly.
+
+**But `p3-lib`'s own label for the callee itself is a local-variable
+name, not a confirmed identity — and a byte-level read says it's
+wrong.** `p3-agent/src/ffi.rs` names its trampoline's original-function
+binding `calculate_game_time_orig`. Nothing in `FUN_006127c0`'s 354
+bytes touches `GAME_WORLD`, a clock/date field, or any calendar
+arithmetic. r2-confirmed `ret 4` (`__thiscall`, one stack arg — Ghidra's
+`char param_1` is accurate); the function is two unrelated mechanisms
+back to back:
+
+**Part 1 (gated on `param_1 != 0`, always true from the tick dispatch —
+byte-verified against Ghidra's decompile, register-precise): a
+countdown-timer list with in-place eviction and whole-array GC.**
+`this+0xc34` = an outer count `N`; `this+0xc30` = a pointer to `N`
+stride-`0xc` (12-byte) records, each `[inner_ptr: ptr, _unknown: dword,
+inner_count: dword]`. For every outer record's `inner_count` entries
+(stride 8: `[dword @ +0, byte countdown @ +4]`): if the countdown byte
+is `<= 1`, evict it (swap the last live entry's both fields into this
+slot, decrement `inner_count`, re-examine the same index next
+iteration — a standard swap-remove); else decrement the countdown byte
+and mark "at least one entry survived this pass" (a flag threaded
+through both loops). After the full sweep, if the outer array was
+non-empty but *nothing* survived anywhere, free the whole outer array
+(`FUN_0063a1b6`, the already-confirmed CRT `free()`) and zero both
+fields. Reads as a generic short-lived countdown/expiry list — ticked
+once per game-tick, evicted individually, garbage-collected wholesale
+once fully drained. Neither the outer "record" type nor what the
+countdown protects is identified; no offset here matches anything else
+this campaign has touched.
+
+**Bonus, in passing: `FUN_00535740` (already cited quirk #59 as an
+"orthogonal" bracket call on `FUN_00546620`) is a blank-`Operation`-
+record constructor, confirmed against `p3-lib`.** The call at this
+function's entry (`lea ecx,[local_20_bytes]; call FUN_00535740`) passes
+the address of a **local stack variable**, not `this` — Ghidra's
+decompile elides this receiver-substitution too (shows a bare
+`FUN_00535740();`), the same pattern quirk #63/#65/#66 keep finding.
+`FUN_00535740` writes exactly 20 bytes: `[0xffffffff, 0, 0, 0, 0]`.
+`p3-lib`'s independently-written `Operation::to_raw(&self) -> [u8; 0x14]`
+(`p3-api/src/operation.rs`) is exactly 20 bytes with the opcode in the
+first dword — `0xffffffff` is a clean "no opcode" sentinel. So
+`FUN_00535740` is a **generic "construct a blank/invalid Operation
+record" helper**, not tick-specific — consistent with quirk #59's
+"orthogonal" read, just with a confirmed shape now. In `FUN_006127c0`
+specifically, the local it constructs is never read again on any path
+in this function (no enqueue call anywhere in these 354 bytes) — most
+likely a compiler-emitted C++ scope-entry construction for a local the
+source declares unconditionally but this compiled path never populates.
+
+**Part 2 (unconditional, independent of `param_1`): a UI/mode-readiness
+gate.** Gated on a flag byte `this+0x42c`. If set: call a virtual
+method (vtable slot `0xc8`) on a **new, previously-unseen global
+singleton pointer** `DAT_006cbb10` (not referenced anywhere else in
+this project — not `GAME_WORLD`, not `STATIC_OPERATIONS`). **If that
+returns true:** check a byte-selector array on `this` itself
+(`this[*(byte*)(this+0x42d)]`, i.e. `this`'s own leading dwords used as
+a small pointer table indexed by a selector byte) — if the selected
+slot is non-null, `return` immediately (skipping the trailing cleanup
+below entirely — a genuine early exit, not a shared one). If null
+instead, call vtable slot `0x118` on the `DAT_006cbb10` object, then
+fall through to cleanup. **If that first virtual call instead returns
+false:** read a **plain data field** at `DAT_006cbb10+0x5a4` and
+compare it against a second new global constant (`DAT_0066bdc0`,
+statically `10` in the binary); only if equal, do the same
+selector-indexed lookup and, if the slot is non-null, call vtable slot
+`0x24` on it. Every path except the one early `return` finishes by
+clearing both `this+0x42c` and `this+0x3fd`. Reads as: "if a UI/mode
+change was requested, check whether some external manager is ready;
+if so, either bail out (already pending) or arm it (vtable `0x118`); if
+not ready but a *different* external state reads exactly `10`, fire a
+distinct per-slot callback (vtable `0x24`) instead" — plausibly a
+dialog/screen-transition readiness check, but `DAT_006cbb10`'s class
+isn't identified and its vtable isn't traced beyond these three call
+sites.
+
+**Not ported.** `worldtick_hooks_t::fn_006127c0` stays `NULL` — no
+countdown-list or UI-readiness-gate data model exists in the port, and
+(unlike the countdown list) the UI-readiness half looks render/dialog-
+adjacent rather than simulation-adjacent, so it may never belong in
+`worldtick.c` even once ported.
+
+> 📍 `docs/decompiled/by-address/{6127c0,535740}.c`. This session's r2:
+> `pdf @ 0x6127c0` (confirmed `ret 4`, traced every register through
+> both loops), `afi @ 0x6127c0` (confirmed 354-byte boundary). `/opt/src/
+> ref/p3-lib/p3-agent/src/lib.rs` (`HOOK1_ADDRESS = 0x531036`,
+> `// Class11 tick`) and `p3-agent/src/ffi.rs` (`HANDLE_CLASS11_TICK`,
+> `calculate_game_time_orig` — the label this session's byte read
+> doesn't support). `/opt/src/ref/p3-lib/p3-api/src/operation.rs`
+> (`Operation::to_raw`, `0x14`-byte layout, opcode-first). `docs/
+> findings/engine-quirks.md` quirk #59 (`FUN_00535740` first cited, as
+> "orthogonal," from an unrelated call site). Quirk #67 (`findings/
+> engine-quirks.md`).
+
 ## Still open
 
 - **Which UI control sets `STATIC_OPERATIONS+0x92c`** (the speed-mode
@@ -1051,15 +1156,15 @@ model blocking quirks #61/#63/#64/#65).
 - **The per-tick side functions are mostly still black boxes** beyond
   their call signature: `FUN_004f7bb0`, `FUN_0051ba10`,
   `FUN_0052d7d0`, `FUN_006349f0`, `FUN_00506720`, `FUN_004d85c0`,
-  `FUN_00613da0`, `FUN_006127c0`. Each is presumably a whole subsystem's
-  per-tick step (economy/AI/ships/notifications) — future sessions'
-  scope, one at a time. Five exceptions now — every case-0 (once/day)
-  callee has been shaped out: `FUN_0054de90`, `FUN_005315c0`, and
-  `FUN_00535450`'s *shapes* (not full byte-level behavior for the first
-  two; `FUN_00535450` IS fully byte-verified, just not wired) are
-  understood (see their dedicated sections), but none of the three is
-  port-ready (no merchant/town/office data model exists yet);
-  `FUN_005310d0` is fully RE'd **and ported** (its own section above) —
+  `FUN_00613da0`. Each is presumably a whole subsystem's per-tick step
+  (economy/AI/ships/notifications) — future sessions' scope, one at a
+  time. Six exceptions now — every case-0 (once/day) callee has been
+  shaped out: `FUN_0054de90`, `FUN_005315c0`, and `FUN_00535450`'s
+  *shapes* (not full byte-level behavior for the first two;
+  `FUN_00535450` IS fully byte-verified, just not wired) are understood
+  (see their dedicated sections), but none of the three is port-ready
+  (no merchant/town/office data model exists yet); `FUN_005310d0` is
+  fully RE'd **and ported** (its own section above) —
   `gameworld_date_from_tick()`, wired live into the top-bar date text.
   Note `worldtick_hooks_t::fn_005310d0` itself is still a `NULL` hook (the
   port calls the date function directly for display, not through the
@@ -1070,7 +1175,12 @@ model blocking quirks #61/#63/#64/#65).
   fully shaped at its own level (an optional sub-object's tick/keep-
   alive/free lifecycle) but its real work lives one level down in
   `FUN_006281f0` (6713 bytes — untouched, likely the single biggest RE
-  target left in this subsystem); `fn_00633a90` also stays `NULL`.
+  target left in this subsystem); `fn_00633a90` also stays `NULL`. The
+  sixth, `FUN_006127c0` ("Class11 tick" — quirk #67), is fully
+  byte-verified as two unrelated mechanisms (a countdown-timer-list GC,
+  and a UI-readiness dispatch gate through an unidentified singleton
+  `DAT_006cbb10`); `fn_006127c0` also stays `NULL` — no data model for
+  either half, and the UI half may not belong in this module at all.
 - **New this session (quirk #66): a second per-town array, unrelated to
   `GAME_WORLD`'s own `towns`/`offices`.** A pointer at fixed global
   `0x6df270` to a `town_count`-length, stride-`0x1024` array — not the
@@ -1084,6 +1194,17 @@ model blocking quirks #61/#63/#64/#65).
   confirmed — both inferred from usage only. No allocation site for
   either has been located (out of scope this session — would need tracing
   backward from a write, not forward from the tick dispatch).
+- **New this session (quirk #67): a third unidentified global singleton,
+  `DAT_006cbb10`.** A pointer to a polymorphic (vtable-based) object,
+  read by `FUN_006127c0`'s UI-readiness gate three ways: two virtual
+  calls (vtable slots `0xc8` and `0x118`) and one plain field read
+  (`+0x5a4`, compared against a fourth new global, `DAT_0066bdc0`,
+  statically the constant `10`). Not `GAME_WORLD`, not
+  `STATIC_OPERATIONS`, not the `0x6df270` array above — a fourth
+  distinct fixed-address singleton this tick campaign has now
+  encountered. Class/identity unknown; vtable not traced beyond these
+  three slots. Plausibly a screen/dialog/UI-mode manager given the
+  "readiness gate" shape, but that's a guess from usage, not confirmed.
 - **`FUN_00546870`'s other operation cases** (`0xC1`-`0xC6`+) and its 23
   call sites are unexplored beyond the `0xC4` path traced here.
 - The `ROADMAP.md` subsystem-map's old `0x4e4984 (tick)` citation: confirmed

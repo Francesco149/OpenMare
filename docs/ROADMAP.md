@@ -430,6 +430,16 @@ real wins; everything else in the leaf list is a 1-caller helper.
   unconfirmed by `p3-lib`. Not ported — a second, independent missing
   data model (on top of the merchant/town/office one already blocking
   the case-0 quartet).
+- **pm86, 2026-07-01: `FUN_006127c0` shaped** (quirk #67) — `p3-lib`
+  independently hooks this exact call site ("Class11 tick"), but its own
+  inferred name for the callee (`calculate_game_time_orig`) doesn't
+  match the bytes: no calendar/clock logic anywhere in it. Byte-verified
+  as two unrelated mechanisms — a countdown-timer-list GC (evict-in-
+  place + whole-array free once fully drained) and a UI/mode-readiness
+  gate through a fourth new fixed-address singleton, `DAT_006cbb10`
+  (unidentified). Bonus: confirmed `FUN_00535740` (quirk #59) constructs
+  a blank `Operation` record, cross-matched against `p3-lib`'s own
+  `Operation::to_raw()` layout. Not ported.
 - **Entry: RESOLVED (pm75, 2026-07-01).** `GAME_WORLD` @ `0x006DE4A0` is a
   fixed-address struct (not heap+vtable — that theory was a dead lead, see
   below). Its tick counter (`+0x14`) is advanced by a plain non-virtual
