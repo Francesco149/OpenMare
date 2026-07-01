@@ -219,6 +219,34 @@ real wins; everything else in the leaf list is a 1-caller helper.
   (`findings/verified-parity.md`). See
   [`findings/ingame-ui-frame.md`](findings/ingame-ui-frame.md) + quirk #44.
 - **Next (in-game, smaller → larger):**
+  > ✅ **Re-audited pm74 (2026-07-01), staleness warning resolved.** The
+  > pm73 warning below asked for a full re-check of the sim-object render
+  > layer against pm44-73 before trusting this card. Done: rebuilt HEAD,
+  > confirmed the host suite is 837/837 (incl. `test_worldsim_obj` 154/154),
+  > and pulled a fresh native-studio still (`ingame-pm70`, captured just after
+  > the pm70 565 fix — no rendering-relevant `src/` commit since) for a direct
+  > visual check. **Buildings, creatures/NPCs, market stalls, ground shadows,
+  > the city wall/gate, and the terrain all render correctly together** at
+  > 888 color depth — the pm58-66 sim-object work is healthy post-565-fix, not
+  > stale. One false alarm surfaced and was root-caused, **not** a regression:
+  > the tool-button row / coin / hourglass / detail-square shadow appeared
+  > missing in the studio still, but that's a capture-tooling blind spot
+  > (`sgl_blit_alpha` resolves the wrong DLL base under the capture proxy) —
+  > full root-cause in
+  > [`native-trace-studio-capture.md`](findings/native-trace-studio-capture.md)
+  > §"sgl_blit_alpha is fully BLIND under port capture"; the pm40-46
+  > human confirmations of those widgets stand. **What the sim-object layer
+  > actually is** (worth restating since older prose undersold it as
+  > "far larger, not started" — see the corrected bullet 3 below): a
+  > **baked-snapshot replay** of one retail town-load capture
+  > (`src/worldsim_snapshot.c` + `worldsim_snapshot_data.h`, 846 entries),
+  > scroll-driven by the same camera as the terrain (pm65) — route 2 of
+  > `findings/ingame-sim-objects.md`'s "Port plan", not the live sim (route 1,
+  > = M3 below, still unstarted). Genuinely open, unchanged from pm66: only
+  > viewport-visible objects are captured (panning off the town-0 view would
+  > show gaps), and a minor veg-shadow/tree paint-order skew (low urgency,
+  > visually fine). The below is the now-superseded pm73 warning, kept
+  > verbatim for the session trail:
   > ⚠️ **Staleness warning (pm73, 2026-07-01):** this subsection's prose was
   > last meaningfully updated around pm39-43; PROGRESS.md has ~30 more
   > sessions on top of it (pm44-pm73) that fixed several items this section
@@ -316,8 +344,16 @@ real wins; everything else in the leaf list is a 1-caller helper.
      (`findings/render-565-quantization.md`). Chrome and terrain are both
      888 now.
   3. Reconcile the scroll-row derivation 44↔48; coastline-cliff seasonal blit
-     (param 26); and — far larger — the sim-object render layer
-     (buildings/ships/NPCs, not in the `.town`).
+     (param 26). ~~far larger — the sim-object render layer (buildings/ships/
+     NPCs, not in the .town)~~ — **stale (corrected pm74): this shipped
+     pm58-66** as a baked-snapshot replay (buildings/creatures/NPCs/shadows,
+     scroll-driven, host-tested 154/154) and was re-confirmed rendering
+     correctly post-565-fix this session — see the re-audit note above. What's
+     still actually open in this area: only-viewport-visible capture (panning
+     gap), the minor veg-shadow paint-order skew (pm66, low urgency), and the
+     **live sim** driving these objects (M3 below — the baked snapshot is a
+     frozen moment, not a ticking simulation; that's the real remaining
+     "far larger" scope, not the render layer itself).
 - Already ported 2026-06-02: the
   **CArcFile read plumbing** (`src/arc.c` — `arc_file`/`arc_read_member`, 7
   Archiver.dll exports), the **world-load core** (`src/world.c` —

@@ -111,6 +111,16 @@ mapped from the live `runs/minimap/build-trace` blit log):
   land with the **cursor / minimap bevel / detail shadow** once the SGL-internal
   source-alpha blit is wired (the shared blocker).
 
+  > ⚠️ **If a native-studio port capture ever shows this row (or the coin/
+  > hourglass/detail-shadow below) as missing/plain-wood, that is a KNOWN
+  > CAPTURE-TOOLING BLIND SPOT, not a regression** — `sgl_blit_alpha` reads
+  > `sgl_module_base()`, which resolves to the ~140 KB proxy stub (not the
+  > real SGL DLL) under `port_capture.py`, so every alpha-composite silently
+  > no-ops in that one harness only. Root-caused pm74:
+  > [`native-trace-studio-capture.md`](native-trace-studio-capture.md)
+  > §"sgl_blit_alpha is fully BLIND under port capture". Verify with a direct
+  > standalone run instead (recipe in that section) before suspecting the port.
+
 The top bar's **money / town-name / date text** (`TopFontID`, `MoneyUpdateMS`)
 and the coin/hourglass buttons (`AnimButton1/2`) are likewise dynamic. These all
 sit *over* the static A/B chrome — which is why the A/B template match has a few

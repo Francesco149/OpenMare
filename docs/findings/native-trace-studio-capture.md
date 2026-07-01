@@ -89,7 +89,9 @@ removed). The replay loads the real, unpatched DLL and re-issues the export
   (~217 K px). Fix needs the secondary's initial state captured (RES_RAW preamble)
   and/or the blend-1 kernel RE'd (quirk #22). Also P1: the port's `sgl_blit_alpha`
   CPU composites (vegetation/soft sprites) bypass the vtable entirely — in-game port
-  capture needs a lock-delta path for those.
+  capture needs a lock-delta path for those. **Root-caused pm74 — see
+  §"sgl_blit_alpha is fully BLIND under port capture" below; this is a capture-tooling
+  gap, not a port defect.**
 
 ## Retail INGAME capture — UNLOCKED (pm71, 2026-06-20)
 
@@ -126,3 +128,73 @@ presents 107..206). To capture an offscreen bake (e.g. to pin the water teal —
 [`water-desaturation.md`](water-desaturation.md)) the proxy must hook offscreen
 surface vtables too, or use a Frida hook on the bake. Steady-state INGAME capture
 (sim sprites, the final composite, the baked terrain snapshot) works today.
+
+## `sgl_blit_alpha` is fully BLIND under port capture — root-caused (pm74, 2026-07-01)
+
+**Symptom.** A routine post-565-fix re-audit of the sim-object render layer (M3,
+pm58-66) via a fresh `ingame-pm70` native-studio still-frame looked mostly great
+(buildings/creatures/NPCs/shadows/terrain all present) — but the **tool-button
+row, coin, hourglass, and detail-square drop-shadow were completely absent**,
+just plain chrome wood where the icons should be. Since all four are
+`sgl_blit_alpha`-composited (`src/sgl_alpha.c`, the CPU "over" compositor that
+retired the alpha wall at pm40/42/43) and all four were previously **human-
+confirmed 1:1**, this looked like a real regression — plausibly the pm70 565 fix
+(back buffer 16-bit→32-bit) breaking a hardcoded assumption in the compositor.
+
+**It is not a regression.** Root cause, confirmed by instrumenting
+`sgl_blit_alpha` and running it two ways:
+
+- **Standalone** (`build/openmare-launcher.exe … build/openmare-debug.exe
+  --render-town`, no capture proxy): all 1200 sampled calls across 80 frames
+  report a valid `dst_surf` (1280×1024, stride 5120 — a clean, unpadded
+  screen-sized 32-bpp surface) and succeed.
+- **Under `port_capture.py`** (the SAME binary, proxy staged as `ddraw_Dll.dll`):
+  **every single call reads `dst_surf` as NULL** and bails at the first check.
+
+The mechanism: `sgl_blit_alpha` locates the SGL DLL's internal globals via
+`sgl_module_base() + RVA` (e.g. `DAT_0506e984` at RVA `0x6e984`, the "active
+dest surface" pointer — pm40's `sgl_module_base()` addition). `sgl_module_base()`
+just returns `g_sgl_dll`, the `HMODULE` from the port's own
+`LoadLibraryA("ddraw_Dll.dll")` (`src/sgl.c`). **Under the trace-studio proxy,
+"ddraw_Dll.dll" on disk IS the ~140 KB proxy stub**, not the ~540 KB real SGL
+renderer (staged separately as `ddraw_Dll_orig.dll`, per the "Staging" note in
+`port_capture.py`'s docstring). So `g_sgl_dll` resolves to the *proxy's* base
+address, and `mbase + 0x6e984` lands in the small proxy DLL's own memory —
+unmapped/zeroed, not the real DLL's live global — reading NULL every time. The
+proxy's own `read_secondary()` avoids this exact trap by keeping a *separate*
+`g_orig_base` (the real DLL's base, resolved once at `sgl_InitScreen`) for its
+own RVA reads (`RVA_SECONDARY = 0x80b38`) — but the *port's* `sgl_alpha.c` has
+no such split; it only ever knows one DLL handle, and under capture that handle
+is the wrong one.
+
+**Scope — capture/replay only, nothing else affected:**
+
+- **Live/normal play and any retail-comparison capture are unaffected.** Retail
+  doesn't run `sgl_alpha.c` at all (it's OpenMare-only glue code); the port's
+  own live/standalone runs load the real DLL as `ddraw_Dll.dll` directly (no
+  proxy), so `g_sgl_dll` is correct and every `sgl_blit_alpha` call succeeds —
+  confirmed above.
+- **The pm40/42/43/45/46 human confirmations are still valid and NOT stale.**
+  They were captured via direct live screenshots (`runs/toolbtn/port_toolbar*`
+  etc.), predating the native trace studio entirely (first native capture:
+  2026-06-13; pm40 confirmation: 2026-06-04) — no proxy was involved, so
+  `sgl_module_base()` was correct at confirmation time too. Per
+  [`verified-parity.md`](verified-parity.md)'s standing rule (don't "fix" a
+  confirmed-1:1 element on suspicion alone) this got root-caused before
+  touching any render code — the check came back negative: the port is fine,
+  the tool has a blind spot.
+- **Everything `sgl_blit_alpha`/`sgl_add_rect`-composited reads as missing in
+  ANY native-studio port capture**, present or past: tool-button row, coin,
+  hourglass, detail-square shadow, the title/in-game cursor, and any future
+  consumer of `src/sgl_alpha.c`. Don't re-diagnose this as a render bug —
+  check this section first, then verify with a direct standalone run (recipe
+  above) if in doubt.
+
+**Not fixed.** A real fix means the proxy mirroring `DAT_0506e984` (a
+*live-changing* global, not a one-time value) from the real DLL into the same
+RVA in its own module image — plausible (the proxy already tracks
+`g_orig_base` and could sync it every `SetRenderDest`/frame) but nontrivial and
+not attempted this session; the finding + workaround (verify via standalone
+run) was judged sufficient given the port itself is confirmed correct. Candidate
+for a future tooling session if the studio's blindness to alpha-composited
+widgets becomes a recurring source of false alarms.

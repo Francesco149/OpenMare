@@ -7,6 +7,103 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-01 (pm74) — M2/M3: sim-object render layer RE-AUDITED post-565-fix (healthy) + a false-alarm "toolbar regression" root-caused to a native-studio capture blind spot (tooling, not port)
+
+Picked up STATUS.md's flagged item: the sim-object render layer (pm58-66,
+buildings/creatures/shadows) was "not re-verified" since the 565 fix (pm70)
+landed after it, and pm73 independently found + flagged the same ROADMAP.md
+subsection as stale and unaudited. Did the actual audit pm73 asked for,
+instead of continuing the water-tint search (still unresolved, see pm73 —
+picked this because it's bounded and STATUS.md called it out explicitly,
+whereas the water lead had run out of cheap next steps).
+
+**Method:** host suite first (837/837, `test_worldsim_obj` 154/154 — the code
+is internally consistent with its pm64/65 ground truth). Then visual: rather
+than re-capturing, confirmed the existing `ingame-pm70` native-studio still
+postdates the pm70 565-fix commit AND no rendering-relevant `src/` file has
+changed since — so it's valid current-state ground truth. Wrote a small
+raw→PNG converter for the studio's `ref_NNNN.raw` frames (8-byte WxH header +
+BGRA topdown, same layout `frame_io.py` already uses) since no existing tool
+dumped a still from the native container; pushed frame 0 to the llm-feed.
+
+**Result: genuinely good.** Buildings, creatures/NPCs (market stalls, walking
+figures), tree/building/creature ground shadows, the city wall + gate, and the
+terrain (still gray water, the tracked separate bug) all composite correctly
+together at 888 color depth. This is real, not assumed — a full-frame visual
+plus targeted crops confirmed it directly.
+
+**A scare, then a root-cause, then a relief.** Zoomed the panel between the
+minimap and the detail square — the **tool-button row was plain wood, no
+icons**. Pixel-sampled the coin/hourglass slots and the detail-square shadow
+band too: **also missing.** All four are `sgl_blit_alpha`-composited
+(pm40/42/43) and all four were previously human-confirmed 1:1 — this read as
+a real regression, plausibly the pm70 565 fix (back buffer 16-bit→32-bit)
+breaking a hardcoded assumption in the CPU alpha compositor.
+
+Per `verified-parity.md`'s standing rule, root-caused before touching any
+render code. Instrumented `sgl_blit_alpha` (temporary, reverted after) and ran
+it two ways: **standalone** (`openmare-launcher.exe … openmare-debug.exe
+--render-town`, no capture proxy) — all 1200 sampled calls across 80 frames
+get a valid `dst_surf` (clean 1280×1024 stride-5120 surface) and succeed.
+**Under `port_capture.py`** (identical binary, proxy staged as
+`ddraw_Dll.dll`) — **every call reads `dst_surf` as NULL** and bails
+immediately.
+
+**Mechanism:** `sgl_blit_alpha` finds SGL's internal globals via
+`sgl_module_base() + RVA`; `sgl_module_base()` just returns `g_sgl_dll`, the
+port's own `LoadLibraryA("ddraw_Dll.dll")` handle. Under the trace-studio
+proxy, `ddraw_Dll.dll` on disk **is the ~140 KB proxy stub**, not the ~540 KB
+real SGL renderer (staged separately as `ddraw_Dll_orig.dll`) — so
+`sgl_module_base()` resolves to the *proxy's* base, and the RVA lands in the
+small stub's own memory instead of the real DLL's live global. The proxy's
+own capture code sidesteps this exact trap with a *separate* `g_orig_base` for
+its own RVA reads; the port's `sgl_alpha.c` has no such split because it has
+no reason to — outside this one capture harness, `ddraw_Dll.dll` is always
+the real DLL. **Not a port defect — a capture-tooling blind spot,
+scoped to exactly this one harness.**
+
+Confirmed the scope is fully closed: the pm40-46 human confirmations used
+direct live screenshots (`runs/toolbtn/port_toolbar*`), predating the native
+studio entirely (first native capture 2026-06-13, pm40 confirmation
+2026-06-04) — no proxy involved, so they were never affected and remain
+valid. Retail is unaffected too (doesn't run `sgl_alpha.c`, it's OpenMare-only
+glue). Reverted the diagnostic instrumentation cleanly (`git checkout --`,
+confirmed clean rebuild) — **zero net `src/` change this session.**
+
+Documented in full:
+[`native-trace-studio-capture.md`](findings/native-trace-studio-capture.md)
+§"sgl_blit_alpha is fully BLIND under port capture" (root cause + the
+standalone-run verification recipe for next time), cross-referenced from
+`ingame-ui-frame.md` at the toolbar row so a future session sees the warning
+before re-diagnosing. `ROADMAP.md`'s M2 "Next" section is rewritten: pm73's
+staleness warning is resolved (superseded text kept for the session trail),
+and the "far larger — sim-object render layer, not started" framing (which
+undersold pm58-66's actual shipped state) is corrected — the real remaining
+"far larger" scope is the **live sim** driving these objects (M3), not the
+render layer, which is done modulo the known viewport-only-capture gap.
+
+### Next session — likely picks
+
+1. **The water-tint search (pm68b-73, still open)** — pm73's own next-session
+   list stands: either a mechanism invisible to draw/lock instrumentation
+   entirely (a per-surface state read inside a rasterizer kernel), or push the
+   wide-probe frame window past 420. See `findings/water-desaturation.md`.
+2. **(Optional, tooling) Fix the native-studio blind spot properly** — mirror
+   `DAT_0506e984` from the real DLL into the proxy's own image (the proxy
+   already resolves `g_orig_base`; syncing this one live-changing global,
+   e.g. every `SetRenderDest` or once per frame, would make the studio see
+   `sgl_blit_alpha` composites). Not urgent — the port is confirmed correct
+   without it, this only improves the studio's own coverage — but would
+   remove a recurring false-alarm trap for future sessions.
+3. **M3 live sim entry** — still genuinely unlocated (`ROADMAP.md` M3: "Entry
+   unknown … tick seems to fire through vtable[0x14]"). This is the real
+   "far larger" scope now that the render layer is confirmed solid — needed
+   to turn the baked object snapshot into an actually-ticking town.
+4. pm70/71 deferred picks still stand: human 888 re-confirm; a fresh native
+   studio re-capture is NOT needed for the sim-object layer (this session
+   confirmed `ingame-pm70` is still valid ground truth) but would be if any
+   further `src/` render change lands.
+
 ## 2026-07-01 (pm73) — M3: water-bake blit `kase` PINNED (water = land = case 12) — per-tile/per-dispatch path now fully exonerated
 
 Picked up pm72's #2 next-session pick: confirm which blit-dispatch `kase`
