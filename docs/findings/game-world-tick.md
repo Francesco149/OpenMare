@@ -1617,6 +1617,130 @@ slot-unlink-shaped), `FUN_005708f0` (64B, sub-object method),
 > `data/convoy.rs`, `town/mod.rs`, `mod-scrollmap-render-all-ships/`.
 > Quirk #72 (the headline write-up), #11 (cheat-sheet correction).
 
+## `FUN_004d85c0` — the scheduled-task queue pump: the engine's generic "run X at tick T" timer wheel (quirk #73)
+
+The second unconditional every-tick callee, fully shaped (the *pump*;
+its ~46 opcode handlers are the deferred part — each its own small
+function, see the table). `__thiscall` on `0x6dd73c` = `p3-lib`'s
+`SCHEDULED_TASKS_ADDRESS` (`mov ecx, 0x6dd73c` at `0x531019`,
+byte-verified). Takes the current `GAME_WORLD.tick` as its one argument
+— the dispatcher passes `GAME_WORLD+0x14`, other callers pass
+`DAT_006de4b4` (the same field, absolute address form).
+
+**Container** (singleton fields derived here; `p3-lib` only has `+0x0`):
+
+```
++0x0  task array base   (records stride 0x18 = p3-lib SCHEDULED_TASK_SIZE)
++0x4  pump-running reentrancy guard (1 while draining; opcode 4 drops it
+      around its handler — the only one allowed to re-enter)
++0x8  due-list head, u16     (list sorted ASCENDING by due tick)
++0xa  free-list head, u16
++0xc  array size, u16        (indexes >= size terminate a list walk,
+                              so the 0xffff written on recycle works)
+```
+
+**Task record** (`p3-lib scheduled_task.rs` byte-exact on all three):
+
+```
++0x0  due, u32   — an ABSOLUTE GAME_WORLD.tick value (get_due_timestamp)
++0x4  next, u16  (get_next_task_index)
++0x6  opcode, u16 (get_opcode; 0xffff when recycled)
++0x8..0x17 payload (opcode-specific; opcode 0x1b keeps a heap pointer
+      at +0xc, freed via the CRT free on completion — the only one)
+```
+
+**Pump loop:** while the head task's due `<= tick`: dispatch on opcode.
+Handler protocol — nonzero return = still scheduled (the handler
+updated its own due), re-sort via `FUN_004d8dd0`; zero return or the
+default arm = completed → unlink head into the free list, opcode =
+`0xffff`. `FUN_004d8dd0` (158B, fully read) is an insertion-sort step:
+if the head's due now exceeds the next task's, unlink it and walk the
+list to its sorted slot. Enqueue pattern (from `FUN_0053a2c0`, one of
+the two non-dispatcher pump callers): fill a task record, set opcode,
+call the pump immediately with the current tick.
+
+**The opcode→handler table** (the real treasure map — `t` = task ptr;
+"resort" = the case updates due inline then re-sorts; "complete" =
+unconditionally recycled; otherwise the handler's return decides):
+
+| opcode | handler | notes |
+|-------:|---------|-------|
+| 0 | `FUN_004db330(t)` | |
+| 1 | `FUN_004db4e0(t)` | |
+| 2 | `FUN_004dbb00()` | resort |
+| 3 | `FUN_004dda40()` | due `+= 0xa00` (10 days), resort |
+| 4 | `FUN_004dfc94(head_idx)` | guard dropped around call — reentrant |
+| 5 | `FUN_004e5b84(t)` | |
+| 6 | `FUN_004e2144()` | due `+= 0x700` (weekly — the case-0 constant), resort |
+| 7 | `FUN_004e23a4(t)` | complete |
+| 8 | `FUN_004e2634(t)` | resort |
+| 9 | `FUN_004e2824(t)` | |
+| 0xa, 0x36 | `FUN_004e2cd4(t)` | |
+| 0xb | `FUN_004e37f4(t)` | |
+| 0xc | `FUN_004e38b4()` | enqueued by `FUN_0053a2c0` |
+| 0xd | `FUN_004e4984(t)` | **ice/sailing season** (3rd corroboration, cf. quirk #70), resort |
+| 0xe | `FUN_004e4a44(t)` | |
+| 0xf | `FUN_004e5664()` | complete |
+| 0x10-0x13 | `FUN_004e63e4/6744/6a54/7a14(t)` | |
+| 0x14 | `FUN_004e7bb4(t)` | survival ANDed with `DAT_006dfc18` (`STATIC_OPERATIONS+0x928`, the jump-one-day flag) |
+| 0x15 | `FUN_004e7c74(t)` | |
+| 0x16 | `FUN_004e8234(t)` | resort |
+| 0x17 | `FUN_004e8684(t+8)` | complete; handler gets the *payload* ptr |
+| 0x18 | `FUN_004e8804()` | |
+| 0x19 | `FUN_004e8e24(t)` | resort |
+| 0x1a | `FUN_004f6c10()` per merchant | walks ALL merchants backwards via `FUN_005303c0` / `GAME_WORLD+0xa` (quirk #61 byte-exact); due = `(due+0x40) & ~0xf`, resort |
+| 0x1b | `FUN_004ecf64(t)` | owns a heap block at `+0xc`, freed on completion |
+| 0x1c | `FUN_004e9094()` | |
+| 0x1d | `FUN_004e9564()` | |
+| 0x1e | `FUN_004dfd44(t)` | |
+| 0x1f | `FUN_004e0334(head_idx)` | |
+| 0x20 | `FUN_004dbbd0()` | resort |
+| 0x21 | `FUN_004dc1f0(head_idx)` | |
+| 0x22 | `FUN_004db7c0()` | resort |
+| 0x23, 0x24, 0x34 | `FUN_004e09d4()` | |
+| 0x25 | `FUN_004e1b84()` | |
+| 0x26 | `FUN_004e1e54()` | |
+| 0x27 | `FUN_004ddc00()` | |
+| 0x28 | `FUN_004ddf40()` | |
+| 0x29 | `FUN_004dde70()` | |
+| 0x2a | `FUN_004de4f0()` | resort |
+| 0x2b | `FUN_004de790()` | resort |
+| 0x2c | `FUN_004dea20()` + `FUN_004deba0()` | first throttled to once per `> 0x5cff` ticks (~93 days) via a last-run tick in payload `+0x10`; second gated on `DAT_006df31c == 0` (the sim-live gate, 3rd subsystem seen using it); due `+= payload[+0xc]` (per-task period), resort |
+| 0x2d | `FUN_004e2bc4()` | |
+| 0x2e | `FUN_004e9a94()` | |
+| 0x2f | `FUN_004ea0d4()` | |
+| 0x30 | `FUN_004ea594()` | |
+| 0x31 | `FUN_004eab94()` | complete |
+| 0x32 | `FUN_004eafe4()` | = `p3-lib SCHEDULED_TASK_OPCODE_ALDERMAN_MISSION` |
+| 0x33 | `FUN_004ec934()` | complete |
+| 0x35 | `FUN_004e94a4()` | complete |
+| 0x37 | inline | clears bit `payload[+0x8]` in `merchant(payload[+0xc])+0x608` — new per-merchant flag bitmask; complete |
+| 0x38 | `FUN_004ecb14()` | |
+| 0x39 | `FUN_004ecdf4()` | |
+| default | — | complete |
+
+Ghidra shows many handlers as zero-arg — expect the elided-`ecx`/`edx`
+pattern (quirk #63) inside them; the void-looking "resort" handlers
+necessarily reschedule through side effects on the task.
+
+**`p3-lib` caveat:** their `missions.rs`/`mission.rs` is a *second,
+conflicting* read of this same singleton (same address, same stride,
+different field meanings — `+0x8` "alderman mission id" vs the due-list
+head derived here; mission `+0x8` "end date" vs task `+0x0` due). The
+bytes match `scheduled_task.rs`; treat the missions view as an inferred
+label (quirk #67 lesson) until byte-confirmed.
+
+**Not ported** — the pump is small but meaningless without handlers;
+`worldtick_hooks_t::fn_004d85c0` stays `NULL`. The table above is the
+port plan for this subsystem: each handler is independently shapeable,
+mostly small, all in the `0x4db330`-`0x4ecf64` band.
+
+> 📍 `docs/decompiled/by-address/4d85c0.c`, `4d8dd0.c` (both fully
+> read). This session's r2: the `mov ecx, 0x6dd73c` at `0x531019`.
+> Enqueue example: `FUN_0053a2c0` (opcode `0xc`); the third pump caller
+> is `FUN_0060130b`. `p3-lib`: `p3-api/src/scheduled_tasks/` (matches),
+> `data/missions.rs` (conflicts). Quirk #73 (headline write-up).
+
 ## Still open
 
 - **Which UI control sets `STATIC_OPERATIONS+0x92c`** (the speed-mode
@@ -1652,15 +1776,13 @@ slot-unlink-shaped), `FUN_005708f0` (64B, sub-object method),
   or travel-cost table is the working guess from usage (gates a
   proximity-decay pass in `FUN_00535630`), not an independently confirmed
   identity.
-- **The per-tick side functions are mostly still black boxes** beyond
-  their call signature:
-  `FUN_00506720` and `FUN_004d85c0` — though both receivers are now
-  *named* (quirk #72): `FUN_00506720` is the `SHIPS` class's own tick
-  (`ecx = 0x6dd7a0` = `p3-lib SHIPS_ADDRESS`, 5519B) and `FUN_004d85c0`
-  is the `SCHEDULED_TASKS`/`MISSIONS` tick (`ecx = 0x6dd73c`, 1126B).
-  `FUN_00613da0` is no longer a black box — fully shaped, see its own
-  section. Each remaining one is a whole subsystem's per-tick step —
-  future sessions' scope, one at a time. `FUN_0051ba10` (case 3/7, 927 bytes) and `FUN_004f7bb0` (case
+- **One per-tick side function is still a black box** beyond its call
+  signature: `FUN_00506720` (5519B) — though its receiver is now *named*
+  (quirk #72): `ecx = 0x6dd7a0` = `p3-lib SHIPS_ADDRESS`, so it is the
+  `SHIPS` class's own per-tick step. `FUN_00613da0` and `FUN_004d85c0`
+  are no longer black boxes — fully shaped (quirks #72/#73, their own
+  sections); the latter's ~46 opcode handlers are the remaining depth
+  there. `FUN_0051ba10` (case 3/7, 927 bytes) and `FUN_004f7bb0` (case
   1/6, 2470 bytes, quirk #71) are both partial exceptions —
   surface-characterized this session (see their own sections: a
   confirmed harbor ice-season flag and a shared closing gate for the

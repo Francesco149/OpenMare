@@ -7,6 +7,63 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-02 (pm92) — M3: `FUN_004d85c0` fully shaped — the engine's generic timer wheel; ~46-handler opcode table mapped; only ONE every-tick black box left (quirk #73)
+
+Same-day follow-on to pm91, cashing in the receiver identity it found:
+`FUN_004d85c0` (1126B, `this = 0x6dd73c` = p3-lib
+`SCHEDULED_TASKS_ADDRESS`, byte-verified at the dispatcher call site)
+is not one subsystem's tick at all — it's the **scheduled-task queue
+pump**, the engine's generic "run X at tick T" mechanism. A
+sorted-ascending-by-due-tick intrusive linked list over a stride-0x18
+task array (all three p3-lib `scheduled_task.rs` offsets byte-exact:
+due `+0x0`, next `+0x4`, opcode `+0x6`), with a free-list recycle path,
+a reentrancy guard, and an insertion-sort re-sink helper
+(`FUN_004d8dd0`, 158B, fully read). Due timestamps are **absolute
+`GAME_WORLD.tick` values**; the dispatcher pumps it every tick.
+
+**The payload is the opcode→handler table** (0-0x39, ~46 distinct
+handlers, all mapped in `findings/game-world-tick.md`) — a subsystem
+treasure map where several known threads reconverge: opcode 0xd is
+`FUN_004e4984` (ROADMAP's ice/sailing-season citation, third
+corroboration); opcode 0x1a walks all merchants backwards via quirk
+#61's exact accessor+count; opcode 0x2c uses the `DAT_006df31c`
+sim-live gate (third subsystem seen using it) and a per-task period;
+opcode 0x14 is tied to the jump-one-day flag
+(`STATIC_OPERATIONS+0x928`); opcode 0x32 is p3-lib's
+`ALDERMAN_MISSION`, exactly as their enum claims; opcode 0x37 exposes a
+new per-merchant flag bitmask at `merchant+0x608`. Weekly (`0x700`) and
+10-day (`0xa00`) reschedule constants recur inline. Also flagged:
+p3-lib's `missions.rs` is a *conflicting* second read of this same
+singleton — the bytes match `scheduled_task.rs`, not it (quirk #67
+lesson applied).
+
+**Not ported** — the pump is trivial but meaningless without handlers;
+`fn_004d85c0` stays `NULL`. The handler table IS the port plan for this
+subsystem. Docs-only; host suite green (83/83 worldtick). With this,
+the tick dispatcher has exactly ONE untouched callee left:
+`FUN_00506720` (5519B), now known to be the SHIPS class tick.
+
+### Next session — likely picks
+
+1. **`FUN_00506720`** (5519B) — the SHIPS class per-tick step; the last
+   untouched every-tick callee, receiver layout fully confirmed (quirk
+   #72). Multi-session sized, but the highest-leverage single target
+   left in the tick campaign.
+2. **Timer-wheel handlers** — pick off small opcode handlers from
+   pm92's table (`0x4db330`-`0x4ecf64` band); `FUN_004e4984`
+   (ice/sailing season) is the one with three independent citations
+   already.
+3. The three standing deep-dive candidates — `FUN_006281f0` (6713B),
+   `FUN_0051ba10` (927B), `FUN_004f7bb0` (2470B).
+4. **Build the ships/convoys runtime data model** — best-documented
+   candidate (byte-exact p3-lib layout + three shaped consumers now:
+   quirks #72, #73's opcode handlers touch ships too, and the SHIPS
+   tick next).
+5. Unchanged backlog: singleton classes (`DAT_006cbb10`/`DAT_006e5558`/
+   `DAT_006cc3e8`), `DAT_006df270` suspect row, speed-mode UI control,
+   `GAME_WORLD+0x6c` producer, water-tint search, native-studio blind
+   spot.
+
 ## 2026-07-02 (pm91) — M3: `FUN_00613da0` fully shaped — the every-tick ship-view interpolator; p3-lib's ships/convoy layout confirmed byte-exact; pm90's suspect cheat-sheet row resolved (quirk #72)
 
 Also this session: condensed `STATUS.md`'s Current-front source

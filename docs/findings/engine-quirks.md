@@ -2577,3 +2577,74 @@ missing ship/convoy data model); `worldtick_hooks_t::fn_00613da0` stays
 > resolved), #24 (`DAT_006dccf8` ms clock, the elapsed-time source),
 > #57 (the accumulator constants this reuses), #63 (elided-`ecx`
 > pattern), #71 (the suspect flag this closes).
+
+## 73. The second every-tick callee is the engine's general-purpose timer wheel — a sorted-linked-list priority queue whose opcode table maps ~46 subsystem handlers in one screenful
+
+`FUN_004d85c0` (1126 bytes, `__thiscall` on `0x6dd73c` — byte-verified
+`mov ecx, 0x6dd73c` at `0x531019` — = `p3-lib`'s
+`SCHEDULED_TASKS_ADDRESS`) is the tick dispatcher's second unconditional
+every-tick callee, and it's not one subsystem's step at all: it's the
+**scheduled-task queue pump**, the engine's generic "run X at tick T"
+mechanism. Three `p3-lib` `scheduled_task.rs` offsets match byte-exact
+(stride `0x18` = `SCHEDULED_TASK_SIZE`, due timestamp `+0x0`, next index
+`+0x4`, opcode `+0x6`), and the due timestamps turn out to be **absolute
+`GAME_WORLD.tick` values** — the pump takes the current tick as its
+argument and drains the queue head while `task->due <= tick`.
+
+The container (derived here, beyond what `p3-lib` has): singleton
+`+0x0` = task-array base, `+0x4` = a pump-running reentrancy guard,
+`+0x8` = due-list head (u16), `+0xa` = free-list head (u16), `+0xc` =
+array size (u16; indexes `>= size` act as list terminators, so `0xffff`
+"just works"). The due list is kept **sorted ascending by due tick**;
+after a handler reschedules, `FUN_004d8dd0` (158B, fully read) re-sinks
+the head into position — an insertion-sort step, making the whole thing
+a poor-man's priority queue. Completed tasks are unlinked into the free
+list with opcode set to `0xffff` (plus a special case: completed
+opcode-`0x1b` tasks free a heap block at payload `+0xc` via the CRT
+`free` — the only heap-owning task type).
+
+The switch covers opcodes `0`-`0x39` with ~46 distinct handlers (full
+table in `findings/game-world-tick.md`). Handler protocol: return
+nonzero → still scheduled (handler updated its own due), re-sort;
+return zero (or fall to default) → complete and recycle. Several
+opcodes reschedule inline with now-familiar constants: `+0x700`
+(weekly, opcode 6 — the same 7-day constant as the case-0 weekly gate),
+`+0xa00` (10-day, opcode 3), `(due+0x40) & ~0xf` (opcode `0x1a`), and
+`+= payload[+0xc]` (a per-task period, opcode `0x2c`).
+
+Cross-confirmations that fell out: opcode `0xd`'s handler is
+`FUN_004e4984` — the third independent corroboration of ROADMAP's
+"ice/sailing-season" citation (after quirk #70); opcode `0x1a` walks
+*all* merchants backwards via `FUN_005303c0` bounded by
+`DAT_006de4aa` = `GAME_WORLD+0xa` (quirk #61's accessor and count,
+byte-exact reuse); opcode `0x2c` throttles on `DAT_006de4b4` =
+`GAME_WORLD.tick` deltas and gates on `DAT_006df31c == 0` (pm88/pm89's
+recurring sim-live gate, now seen from a third subsystem); opcode
+`0x14`'s survival is gated on `DAT_006dfc18` (`STATIC_OPERATIONS+0x928`,
+the "jump one day" one-shot flag from quirk #57); opcode `0x32` is
+`p3-lib`'s `SCHEDULED_TASK_OPCODE_ALDERMAN_MISSION`, exactly as their
+enum says; opcode `0x37` clears a bit in `merchant+0x608` (a
+per-merchant flag bitmask, new field). Enqueue pattern confirmed from
+`FUN_0053a2c0`: allocate/fill a task, set opcode, then call the pump
+immediately with the current tick.
+
+Note `p3-lib` carries a *second, conflicting* interpretation of the
+same singleton (`missions.rs`/`mission.rs`: `MISSIONS_ADDRESS` is the
+same `0x6dd73c`, `MISSION_SIZE` the same `0x18`, but field meanings
+disagree — e.g. `+0x8` "alderman mission id" vs the due-list head this
+read derives). The bytes here match `scheduled_task.rs`, not
+`mission.rs`; treat the missions view as another quirk #67-style
+inferred label until something byte-confirms it.
+
+Not ported — the pump itself is small and self-contained, but pumping
+it without its ~46 handlers is meaningless; `worldtick_hooks_t::
+fn_004d85c0` stays `NULL`. The opcode table is the port plan: each
+handler is an independently-shapeable, mostly-small function in the
+`0x4db330`-`0x4ecf64` band.
+
+> 📍 `docs/findings/game-world-tick.md` §"`FUN_004d85c0`" (container
+> derivation + the full opcode→handler table). `p3-lib`:
+> `p3-api/src/scheduled_tasks/`, `data/missions.rs` (the conflicting
+> view). Quirks #57 (`+0x928` flag), #61 (merchant accessor reuse),
+> #67 (inferred-label caution, applied to `mission.rs`), #70/#72 (the
+> other every-tick receivers), #71 (why labels get re-derived).
