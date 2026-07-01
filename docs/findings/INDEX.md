@@ -39,6 +39,12 @@ loaded at 0x05000000). Docs note which binary they cover.
 | [water-desaturation.md](water-desaturation.md) | **Coastal water renders gray vs retail's teal** (pm68b→pm70) — the now-top in-game fidelity gap. Bisected: the raw `iso\let\Wasser_NEU.lgr` asset palette is **gray** and the port loads it faithfully via the shared SGL, so **retail re-tints/​lights the water teal at runtime** (the unported pass). NOT a 565 artefact. Candidates (runtime recolor / per-blit modulate / seasonal variant) + the decisive retail-loaded-palette experiment |
 | [gog-ddraw-wrapper.md](gog-ddraw-wrapper.md) | The **GOG** `ddraw.dll` DDraw→D3D9 wrapper (`dxcfg.exe`/`dxcfg.ini`) — window-takeover root cause (M0b), the `class=="VideoRenderer"` gate, dxcfg config behavior, the working windowed-override hook; reusable for future GOG ports |
 
+## Simulation (M3)
+
+| doc | covers |
+|-----|--------|
+| [game-world-tick.md](game-world-tick.md) | **M3 tick entry — RESOLVED.** `GAME_WORLD` (`0x006DE4A0`) is a fixed-address struct, not a heap object; its tick counter (`+0x14`) is advanced by a plain non-virtual `__thiscall` (`FUN_00530e80`), reached through a generic per-"Operation" dispatcher (`FUN_00546870`, tick = operation type `0xC4`) — not the `vtable[0x14]` theory in quirk #16. Full per-tick dispatch table (`TICKS_PER_DAY=256`/`WEEK=1792`), cross-validated against the vendored community `p3-lib` Rust mod framework (independently hooks the same instruction) and a live retail capture (`GAME_WORLD+0x14` climbs +1 every ~55 frames from `INGAME`). Open: the real-time→tick conversion (who enqueues `0xC4` and computes its target). See quirk #57 |
+
 ## File formats & assets
 
 | doc | covers |
@@ -64,7 +70,7 @@ loaded at 0x05000000). Docs note which binary they cover.
 
 | doc | covers |
 |-----|--------|
-| [engine-quirks.md](engine-quirks.md) | Running log of load-bearing bugs, hand-rolled hashes, off-by-ones (#1–#21 and growing; #8–#21 from the 2026-05-29 subsystem survey). Faithful-reproduce targets — **cite the quirk number in commits**. |
+| [engine-quirks.md](engine-quirks.md) | Running log of load-bearing bugs, hand-rolled hashes, off-by-ones (#1–#57 and growing; #8–#21 from the 2026-05-29 subsystem survey). Faithful-reproduce targets — **cite the quirk number in commits**. |
 
 ---
 

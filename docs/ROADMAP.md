@@ -25,7 +25,7 @@ visually-verifiable checkpoint against retail (the harness diffs frames).
 | 0b | True 800×600 windowed mode | ✅ done | Root cause = the **GOG `ddraw.dll` wrapper** (not the SGL DLL) forced borderless desktop window + desktop swapchain. Fixed in-process by `src/winhook.c` (IAT/vtable hook of the wrapper's window + D3D9 device-creation calls → 800×600); user-confirmed 1:1. Windowed default; `--fullscreen` skips it. See `findings/gog-ddraw-wrapper.md`. |
 | 1 | Title → main menu → settings → exit | 🔲 **next** | scene index `CMainFrame+0x214`; card below. `moderate` |
 | 2 | Campaign init: load a save, render the scrollmap | 🔲 | save loader + game-world populate + map render. `moderate`+ (binary save format still TBD) |
-| 3 | Game-world tick (`TICKS_PER_DAY=256` sim clock) | 🔲 | per-tick dispatcher around `GAME_WORLD` @ `0x006DE4A0`. `hard` (tick entry not yet located) |
+| 3 | Game-world tick (`TICKS_PER_DAY=256` sim clock) | 🔲 | per-tick dispatcher `FUN_00530e80` around `GAME_WORLD` @ `0x006DE4A0` — entry RESOLVED pm75 (`findings/game-world-tick.md`). `hard` (real-time→tick conversion still open) |
 | 4 | Town interior screens (tavern, shipyard, …) | 🔲 | town/city screens cluster at `0x5e****` |
 | 5 | Ship handling + trade routes | 🔲 | `.rou` documented in p3modding; trade-route UI at `0x41****` |
 | 6 | Sea battles | 🔲 | sea-battle system at `0x60****`; math documented in p3modding |
@@ -52,7 +52,7 @@ is the large contiguous block `0x4e****`–`0x62****`.
 | `0x4a0000` | main UI screen dispatcher + world-view render (27-state switch); **archive/resource loading**; UI component lifecycle; town economic display; SGL thunk wrappers | `0x4a5dd0` (screen dispatch), `0x4ae030` (archive), `0x4b0120` (SGL thunks) |
 | `0x4b0000` | **main loop + frame limiter**; SGL renderer init + thunks; audio init; **config/settings parse (gl.cfg, P2.cfg)**; scene-graph dispatch; input/frame-time | `0x4b8a40` (main loop), `0x4bd180` (limiter), `0x4bc010` (cfg), `0x4bc880` (archive loader) |
 | `0x4c0000` | window init + input capture; SFX/voice audio; **vector/matrix math** (rotations); script/config parse + UI init; **game sim/economy** (cargo/production/trade); memory/list utils | `0x4c0a20` (window init), `0x4c1f60` (vec math), `0x4d3b40` (economy) |
-| `0x4e0000` | **trade-contract bytecode VM**; per-town economic sim (prices/supply/demand); character/merchant mgmt; **world-sim tick dispatcher**; ship/fleet movement; port/city state | `0x4ecf64` (contract VM), `0x4e2144` (town econ), `0x4e4984` (tick), `0x4e9564` (ship move) |
+| `0x4e0000` | **trade-contract bytecode VM**; per-town economic sim (prices/supply/demand); character/merchant mgmt; ship/fleet movement; port/city state | `0x4ecf64` (contract VM), `0x4e2144` (town econ), `0x4e4984` (day-boundary/ice-season consumer, NOT the dispatcher — corrected pm75, see below), `0x4e9564` (ship move) |
 | `0x510000` | settlement/city data mgmt; trade goods + caravan logistics; caravan/merchant pathfinding; settlement economics; message/event queue; diplomacy; building/infra; naval ops | `0x51d870` (sim step), `0x520840` (goods), `0x51f3a0` (caravan path), `0x51a070` (diplomacy) |
 | `0x560000` | NPC/entity AI state machine; **hex-grid pathfinding + LOS + terrain**; 2D anim sprite system; map/terrain tile gen+render; NPC melee; rect/bbox math | `0x560970` (NPC AI), `0x58b740` (hex pathfind), `0x595ca0` (map render), `0x579380` (melee) |
 | `0x5c0000` | scene-graph/screen lifecycle; **game-mechanics engine** (auctions/trades/warehouses/contracts); town-mgmt screens (alderman/goods/construction/welfare); ship/maritime UI; **sea-battle/naval combat**; merchant/NPC mgmt; commodity/inventory | `0x5c3dd0` (mechanics), `0x5e6190` (town screens), `0x60c1c9` (sea battle), `0x5c9a60` (commodities) |
@@ -368,16 +368,36 @@ real wins; everything else in the leaf list is a 1-caller helper.
   6-in-8-byte cells + nav_vec's discarded header word), #38 (`.tow`'s
   four-version record ladder + soft-fail cursor on OOM).
 
-### M3 — Game-world simulation tick `[hard]`
+### M3 — Game-world simulation tick `[hard, entry resolved pm75]`
 
-- **Entry:** unknown. The `GAME_WORLD` object @ `0x006DE4A0` and its vtable do
-  not appear in the static export (ctor is in code Ghidra didn't surface). The
-  tick seems to fire through `vtable[0x14]` reached via a scene-transition
-  chain (`FUN_004caad0 → FUN_004d2ed0`), not from the title main loop.
-- **Approach:** Frida — set `ECX = 0x006DE4A0`, hook the candidate dispatchers,
-  and capture the tick entry + vtable live. The whole `0x4e****`–`0x62****`
-  simulation block hangs off this.
-- **Quirks:** #3 (frame counter dual-bump — sim may depend on it), #16.
+- **Entry: RESOLVED (pm75, 2026-07-01).** `GAME_WORLD` @ `0x006DE4A0` is a
+  fixed-address struct (not heap+vtable — that theory was a dead lead, see
+  below). Its tick counter (`+0x14`) is advanced by a plain non-virtual
+  `__thiscall`, `FUN_00530e80` (`this=GAME_WORLD`, target-tick + session-gate
+  args), reached through exactly one call site: a generic per-"Operation"
+  dispatcher `FUN_00546870` where "advance the tick" is operation type
+  `0xC4`. Full dispatch table (`TICKS_PER_DAY=256`, `TICKS_PER_WEEK=1792`,
+  five every-tick side calls including the community-cross-referenced
+  "Class11 tick"), byte-level r2 disassembly, and a live retail capture
+  confirming `GAME_WORLD+0x14` climbing +1 every ~55 engine frames from
+  `INGAME` onward: `findings/game-world-tick.md`, quirk #57. **Still open:**
+  who enqueues the `0xC4` operation and computes its target tick count from
+  real elapsed time (the real-time→tick conversion the port actually needs
+  to drive its own loop) — see that doc's "Still open" section.
+  ~~Entry: unknown. The `GAME_WORLD` object @ `0x006DE4A0` and its vtable do
+  not appear in the static export (ctor is in code Ghidra didn't surface).
+  The tick seems to fire through `vtable[0x14]` reached via a scene-
+  transition chain (`FUN_004caad0 → FUN_004d2ed0`), not from the title main
+  loop.~~ — **wrong, corrected above:** no vtable is involved anywhere in
+  the chain; `FUN_004caad0`/`FUN_004d2ed0` are unrelated generic container
+  helpers (~100+ callers each) that happened to be near a `DAT_006de4a0`
+  read in one function, not causally connected.
+- **Approach (superseded by the above):** ~~Frida — set `ECX = 0x006DE4A0`,
+  hook the candidate dispatchers, and capture the tick entry + vtable
+  live.~~ The whole `0x4e****`–`0x62****` simulation block hangs off the
+  resolved entry above; next is tracing the real-time→tick conversion, then
+  porting `FUN_00530e80`'s callees one at a time.
+- **Quirks:** #3 (frame counter dual-bump — sim may depend on it), #16, #57.
 
 ### M-input — Input subsystem `[moderate]` — **CRITICAL: not DirectInput**
 

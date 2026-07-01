@@ -91,8 +91,16 @@ CURRENT_PHASE = (
     "post-565-fix (buildings/creatures/shadows/terrain all composite right at "
     "888 depth) — see ROADMAP.md M2. It's a baked-snapshot replay of one "
     "town-load capture, not a live sim; the real remaining scope there is M3's "
-    "tick (below), not the render layer itself. Next front: M3's live-sim entry "
-    "(still unlocated) to turn that static snapshot into an actually-ticking town."
+    "tick (below), not the render layer itself. M3's tick ENTRY is now "
+    "RESOLVED (pm75): GAME_WORLD (0x006DE4A0, fixed-address struct, not "
+    "heap+vtable) is ticked by a plain __thiscall (FUN_00530e80) reached "
+    "through a generic per-'Operation' dispatcher (FUN_00546870, tick = "
+    "operation type 0xC4); full dispatch table + live-retail-confirmed "
+    "cadence (+1 every ~55 frames from INGAME) in findings/game-world-tick.md, "
+    "quirk #57. Next front: trace the still-open real-time->tick conversion "
+    "(who enqueues 0xC4 and computes its target count) — the actual piece "
+    "the port needs to drive its own loop and turn the static snapshot into "
+    "an actually-ticking town."
 )
 CURRENT_BLOCKER = (
     "None hard-blocking. The port-wide 565 is FIXED (pm70): windowed mode now "

@@ -7,6 +7,116 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-01 (pm75) — M3: the game-world tick ENTRY is RESOLVED — GAME_WORLD is a fixed-address struct ticked by a plain thiscall through a generic "Operation" dispatcher, not a vtable call
+
+Picked up pm74's #3 next-session pick: M3's live-sim entry, "still genuinely
+unlocated" per `ROADMAP.md` and quirk #16 since the 2026-05-29 subsystem
+survey ("likely needs Frida — the GAME_WORLD ctor isn't in the export").
+
+**Found a vendored community reference first.** Before reaching for Frida,
+checked whether the address `0x006DE4A0` (community-known as `GAME_WORLD`)
+was documented anywhere in the sibling reference repos under `/opt/src/ref`.
+It was: `/opt/src/ref/p3-lib` is an actively-maintained Rust mod-injection
+framework for retail Patrician 3 (not part of this repo, vendored for
+reference), with `p3-api/src/game_world.rs` defining `GAME_WORLD_ADDRESS =
+0x006DE4A0`, `TICKS_PER_DAY = 256`, `TICKS_PER_YEAR = 93440`, and a
+`get_game_time_raw()` reading a `u32` at `GAME_WORLD+0x14`. Its
+`p3-agent/src/lib.rs` goes further — it live-patches a call instruction at
+`0x00531036` (labeled "Class11 tick") to hook a per-tick callback in the
+running game, with `p3-agent/src/ffi.rs` naming the hooked original
+`HANDLE_CLASS11_TICK = 0x006127C0`. Decoding their relative-call arithmetic
+by hand (`(0x531036+4) + 0x000E1786 = 0x006127C0`) reproduces their own
+constant exactly — strong evidence their Patrician3.exe and ours are
+byte-identical in this region, and a huge head start over cold Frida
+exploration.
+
+**Cross-checked against our own static decompile — clean match.**
+`docs/decompiled/functions.csv` has a function starting at the *exact*
+address `0x6127c0` (`FUN_006127c0`, 354 bytes) — no adjacent-address fuzz,
+an exact hit. Its only call site anywhere in the binary sits inside
+`FUN_00530e80` (`docs/decompiled/by-address/530e80.c`), which reads/writes
+`*(uint*)(in_ECX+0x14)` — exactly `p3-lib`'s `get_game_time_raw` offset.
+Disassembled both with r2 (`af @ ADDR; pdf @ ADDR`, per
+`AGENT-WORKFLOW.md`'s "Ghidra hides thiscall args" guidance): `FUN_00530e80`
+is a frame-rate-independent catch-up loop (`while (tick < target) { tick++;
+dispatch-by-tick&7; ...; call 0x6127c0(1); }`) with `tick&0xff==0` gating a
+once-per-256-ticks (**TICKS_PER_DAY**) branch and a nested
+once-per-1792-ticks (**TICKS_PER_WEEK**, 7×256) check inside it. Its own
+(and only) caller resolved via `axt @ 0x530e80`: VA `0x546a2f`, inside
+`FUN_00546870` — a generic per-slot **"Operation" dispatcher** (2589 bytes,
+called from 23 sites across the binary), where advancing the tick is just
+**operation type `0xC4`** among several (`0xC1`-`0xC6`+). The disassembly
+right before the call is unambiguous: `mov ecx, 0x6de4a0` — a **literal
+immediate**, not a vtable load. This **disproves** the old quirk #16 /
+`ROADMAP.md` theory that the tick fires through `vtable[0x14]` via
+`FUN_004caad0 → FUN_004d2ed0` — those two turned out to be unrelated
+generic container helpers with 100+ callers each, a dead lead from static
+inference alone.
+
+**Live-verified in retail, not just statically.** `tools/frida_capture.py`
+already supports arbitrary-address polling watches (`--watch NAME=VA:type`)
+with zero new code needed. Replayed `traces/new_game.seg.jsonl` into
+`INGAME` (`--anchor-trace`, no `--capture-at-anchor` this time — that flag
+makes the harness exit as soon as its trigger fires, which defeats a long
+free-run; learned this the hard way on the first attempt, which exited at
+frame 347) and watched `GAME_WORLD+0x14`/`+0x0`/`+0x4` for a 60-second
+headless turbo run (`runs/m3-tick-watch2/`, ~23,500 engine frames). Result:
+the tick counter climbs a clean, monotonic **+1 every ~55 engine frames**
+starting the instant `INGAME` is entered — textbook live-sim-tick behavior,
+no stalls, no skips. `GAME_WORLD+0x0`/`+0x4` (a slower "day count"/"day of
+year" pair, the latter cross-checked against `FUN_004e4984`'s ice/sailing-
+season gates) advanced by exactly +1 in lockstep, once, consistent with one
+day boundary in the observed ~427-raw-tick window (427/256 ≈ 1.67 days).
+Three-way corroboration (byte-level static + independent community project
++ fresh live capture) on the same mechanism, about as solid as this kind of
+RE gets without shipping a port yet.
+
+**Wrote it up properly**, since this unblocks the milestone everyone's been
+waiting on M2 finish for:
+[`findings/game-world-tick.md`](findings/game-world-tick.md) (new — full
+dispatch table, disassembly, live-capture recipe, and an explicit "Still
+open" section), quirk #57 in `engine-quirks.md` (+ a correction note left on
+the superseded #16, preserving the session trail per this repo's usual
+practice rather than silently rewriting it), `ROADMAP.md`'s M3 card
+rewritten (old "Entry: unknown" struck through with the correction inline,
+not deleted), the subsystem-map's stale `0x4e4984 (tick)` cell corrected
+(it's a day-boundary *consumer*, not the dispatcher), `findings/INDEX.md`
+gets a new "Simulation (M3)" section, and `STATUS.md`'s "Current front"
+prose regenerated via `tools/gen_port_ledger.py` (edited the
+`CURRENT_PHASE` constant, the sanctioned source — never hand-edit the
+derived file itself).
+
+**Explicitly NOT done this session** (scoped out, not forgotten — see the
+findings doc's "Still open"): tracing who *enqueues* the `0xC4`
+tick-advance operation and computes its target tick count from real elapsed
+time (the actual real-time→tick conversion the port needs); the absolute
+epoch/meaning of `GAME_WORLD+0x14`'s huge (~125.7M, not near-zero) starting
+value; the dozen-plus per-tick side-function black boxes
+(`FUN_005310d0`/`FUN_0054de90`/`FUN_00633a90`/etc — each its own future
+session); reconciling a `+0x10` field-width discrepancy against `p3-lib`'s
+struct layout. No `src/` changes this session — pure RE, matching the
+"locate the entry" scope of the pick.
+
+### Next session — likely picks
+
+1. **The real-time→tick conversion** — the natural next hop and the actual
+   piece the port needs: trace `FUN_00546870`'s callers/enqueue path for a
+   `0xC4`-type operation record (or `p3-lib`'s
+   `INSERT_INTO_PENDING_OPERATIONS_WRAPPER` @ `0x0054AA70`) to find what
+   computes `param_1` (target tick) from elapsed real time. Once known, M3
+   has an honest port plan for a first (even if approximate) ticking town.
+2. The water-tint search (pm68b-74, still open, low priority per pm74) — see
+   `findings/water-desaturation.md` §pm74.
+3. (Optional, tooling) Fix the native-studio `sgl_blit_alpha` blind spot
+   (pm74 #2) — not urgent, improves studio coverage only.
+4. pm70/71 deferred picks still stand: human 888 re-confirm.
+5. `p3-lib`'s other `p3-api` modules (`ships.rs`, `operation.rs`,
+   `merchant.rs`, `facility.rs`, `town/*.rs`) are now a proven-reliable
+   cross-reference source (this session validated it byte-for-byte) — worth
+   raiding for VA leads whenever a future session touches those subsystems,
+   the same way it shortcut this one from "needs Frida exploration" to
+   "confirm a specific address" in minutes.
+
 ## 2026-07-01 (pm74) — M2/M3: sim-object render layer RE-AUDITED post-565-fix (healthy) + a false-alarm "toolbar regression" root-caused to a native-studio capture blind spot (tooling, not port) + water-tint: terrain offscreen is a reused slot, stale-palette leak ruled out
 
 Picked up STATUS.md's flagged item: the sim-object render layer (pm58-66,

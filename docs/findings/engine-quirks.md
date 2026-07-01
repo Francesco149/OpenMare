@@ -410,6 +410,19 @@ misfires.
 > `FUN_0054de90`, `FUN_004d2ed0`. **Open**: locate the tick entry (likely
 > needs Frida — the GAME_WORLD ctor isn't in the export).
 
+> **RESOLVED + CORRECTED (pm75, 2026-07-01):** the tick entry is located —
+> see quirk #57 and `findings/game-world-tick.md`. Two corrections to the
+> paragraph above: (1) there is **no vtable/scene-transition chain** —
+> `GAME_WORLD` (`0x006DE4A0`) is ticked by a plain non-virtual `__thiscall`
+> (`FUN_00530e80`) reached through a generic per-"Operation" dispatcher, not
+> `vtable[0x14]`/`FUN_004caad0`/`FUN_004d2ed0` (those two are unrelated
+> generic container helpers with ~100+ unrelated callers each — a dead
+> lead). (2) the byte-packing claim above conflicts with the community
+> `p3-lib` reference (`get_month()` reads `GAME_WORLD+0x01`, not `+0x00`) —
+> unreconciled, flagged in the new doc, not fixed here to preserve the
+> session trail. `FUN_0054de90` **is** genuinely called from the real tick
+> loop (once/day branch) — that part of the 2026-05-29 survey held up.
+
 ## 17. Binary asset reads fail silently — no error propagation
 
 The low-level archive binary-read gates (`FUN_00402760` / `FUN_00402860`)
@@ -1639,3 +1652,35 @@ for exactly this reason (gray, R≈G≈B, can't become teal, G,B≫R, via a
 channel-symmetric transform) — but it's a real, previously-undocumented
 engine behavior worth knowing about for any future general lighting/relief-
 shading parity work.
+
+## 57. The game-world tick is a plain `__thiscall` on a fixed-address struct, dispatched through a generic "Operation" queue — not a vtable call
+
+`GAME_WORLD` (community-known VA `0x006DE4A0`, cross-referenced against the
+vendored `/opt/src/ref/p3-lib` Rust modding library) is not a heap object
+reached via a stored pointer — it's a fixed-address struct, and the engine
+loads that address as a **literal immediate** (`mov ecx, 0x6de4a0`) directly
+into `ECX` before a plain non-virtual call. No vtable indirection is
+involved anywhere in the chain, contrary to the `vtable[0x14]`/
+scene-transition-chain theory the 2026-05-29 subsystem survey guessed at
+(quirk #16).
+
+The tick dispatcher is `FUN_00530e80` (`this=GAME_WORLD`,
+`__thiscall(param_1: target_tick, param_2: session_gate)`): a frame-rate-
+independent catch-up loop (`while (GAME_WORLD.tick < param_1) { ... }`,
+`GAME_WORLD.tick` = the `u32` at `+0x14`) that can advance multiple ticks in
+one call. It has **exactly one caller in the whole binary** —
+`FUN_00546870`, a generic per-slot "process one queued Operation" dispatcher
+called from 23 sites — where "advance the tick" is just **operation type
+`0xC4`** among several (`0xC1`-`0xC6`+), the same generic queueable-Operation
+mechanism `p3-lib` shows also carries ship-docked/convoy-docked/repair-
+complete notifications. `TICKS_PER_DAY=256` (case `tick&0xff==0`) and
+`TICKS_PER_WEEK=1792` (`7*256`, nested inside the day case) are both live in
+the dispatch table, alongside three other per-N-tick staggered slot
+handlers (cases 1/3/4/6/7) and five *every*-tick calls (including
+`FUN_006127c0`, independently confirmed as `p3-lib`'s hooked "Class11 tick"
+— same instruction, found from scratch by a completely different RE
+effort). Live-watched in retail: `GAME_WORLD+0x14` climbs a clean +1 every
+~55 engine frames, monotonically, from the instant `INGAME` is entered.
+
+Full mechanism, byte-level disassembly, live-capture recipe, and the still-
+open real-time→tick conversion: `findings/game-world-tick.md`.
