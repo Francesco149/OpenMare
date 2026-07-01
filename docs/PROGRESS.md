@@ -7,7 +7,7 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
-## 2026-07-01 (pm74) — M2/M3: sim-object render layer RE-AUDITED post-565-fix (healthy) + a false-alarm "toolbar regression" root-caused to a native-studio capture blind spot (tooling, not port)
+## 2026-07-01 (pm74) — M2/M3: sim-object render layer RE-AUDITED post-565-fix (healthy) + a false-alarm "toolbar regression" root-caused to a native-studio capture blind spot (tooling, not port) + water-tint: terrain offscreen is a reused slot, stale-palette leak ruled out
 
 Picked up STATUS.md's flagged item: the sim-object render layer (pm58-66,
 buildings/creatures/shadows) was "not re-verified" since the 565 fix (pm70)
@@ -82,12 +82,45 @@ undersold pm58-66's actual shipped state) is corrected — the real remaining
 "far larger" scope is the **live sim** driving these objects (M3), not the
 render layer, which is done modulo the known viewport-only-capture gap.
 
+### Also this session — water-tint search: one new fact, one more hypothesis killed (pm68b-74, still open)
+
+With the audit above done, went back to the water-tint search with a
+different angle than pm73's "widen the frame window" (already tried, came up
+empty): **re-mined pm72's own `water_lock` capture** (never fully broken
+down) instead of capturing fresh data first. A full tally by
+`(ret, w, h, pitch)` surfaced **3 call sites that had never been examined**
+out of 40 samples — 2 turned out to be the already-known minimap build, but
+the third was inside the "already-understood" CPU-clear site itself: its 3
+samples are NOT one shape, they're **2× a never-mentioned 516×558 (frame
+337) + the 1 documented 996×982 (frame 338)**.
+
+Extended the (already-proven-safe, passive-read-only) `water_lock` hook to
+read the surface pointer itself — zero new `Interceptor.attach` calls, same
+pattern pm73 used on the blit hook. Result: **all 3 locks are the literal
+same heap object** — the terrain offscreen is a **reused resource slot**
+(something 516×558 one frame earlier, resized/recleared to 996×982 for the
+bake), not two unrelated mechanisms that happen to share a `ret`. Tested the
+obvious follow-on — a stale per-surface palette pointer (`+0x1c`) surviving
+the reuse from the slot's earlier life — with one more passive field read,
+reran the identical deterministic recipe (clean 30s exit both times, no
+crash): **`palPtr=0x0` at all 4 samples, both phases. Hypothesis killed
+cleanly.** Full writeup: `findings/water-desaturation.md` §pm74.
+
+Net: one genuinely new structural fact on the record (slot reuse — relevant
+context for the eventual "replicate the bake in the port" work regardless of
+the tint's cause), one more concrete hypothesis cleanly exonerated, core
+mystery unchanged. The technique itself (tally existing captures for
+uncharacterized call sites before capturing more) is worth reusing — it found
+3 leads for zero new retail risk.
+
 ### Next session — likely picks
 
-1. **The water-tint search (pm68b-73, still open)** — pm73's own next-session
-   list stands: either a mechanism invisible to draw/lock instrumentation
-   entirely (a per-surface state read inside a rasterizer kernel), or push the
-   wide-probe frame window past 420. See `findings/water-desaturation.md`.
+1. **The water-tint search (pm68b-74, still open)** — pm73's remaining
+   hypothesis space stands (a pass past frame 420, or a mechanism no
+   call-level instrumentation can see at all), now joined by one unresolved
+   scrap from pm74: the 516×558 slot content itself was never identified
+   (likely SUBSCREEN→INGAME transition residue, not confirmed — low priority
+   unless a future lead points back at it). See `findings/water-desaturation.md`.
 2. **(Optional, tooling) Fix the native-studio blind spot properly** — mirror
    `DAT_0506e984` from the real DLL into the proxy's own image (the proxy
    already resolves `g_orig_base`; syncing this one live-changing global,

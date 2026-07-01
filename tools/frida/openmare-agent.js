@@ -5500,6 +5500,7 @@ function installWaterBakeBlitTrace() {
             const f = g_manual_frame_counter;
             if (f < 300 || f > 400) return;   // bake window only
             this.wl_out = a[1];
+            this.wl_surf = a[0];   // the surface sub-object being locked
         },
         onLeave: function () {
             if (!this.wl_out) return;
@@ -5508,8 +5509,27 @@ function installWaterBakeBlitTrace() {
                 const o = this.wl_out;
                 const w = o.add(8).readS32(), h = o.add(12).readS32(),
                       pitch = o.add(16).readS32();
+                // Identify WHICH object owns this lock — fcn_005861c0 (the
+                // shared "call vtable[0x34] then Lock(this+0x34,...)" clear
+                // helper, pm72) is polymorphic: the SAME ret=0x5861db fires on
+                // more than one surface size in the pm72 data (996x982 the
+                // documented terrain bake, but ALSO 516x558, never identified).
+                // pm74 round 1 found `surf` is the IDENTICAL object pointer
+                // across the 516x558 (frame 337) and 996x982 (frame 338)
+                // locks — a REUSED slot, not a fresh alloc. Round 2: read the
+                // surface's own vtable ptr + its documented +0x1c palette
+                // pointer (render-565-quantization.md / water-desaturation.md
+                // pm70: "NULL until first bind") to check whether a STALE
+                // palette from the slot's earlier (516x558) use survives the
+                // resize into the terrain reuse. All passive reads off an
+                // already-known pointer, no new attach — pm73's pattern.
+                let surfVtbl = null, palPtr = null;
+                try { surfVtbl = gva(this.wl_surf.readPointer()); } catch (e) {}
+                try { palPtr = gva(this.wl_surf.add(0x1c).readPointer()); } catch (e) {}
                 send({kind: 'water_lock', n: g_water_lock_count, w: w, h: h,
-                      pitch: pitch, frame: g_manual_frame_counter,
+                      pitch: pitch, frame: g_manual_frame_counter, palPtr: palPtr,
+                      surf: '0x' + this.wl_surf.toUInt32().toString(16),
+                      surfVtbl: surfVtbl,
                       ret: gva(this.returnAddress), t_ms: nowMs()});
             } catch (e) { err('water_bake.lock', e.message); }
         },

@@ -1,5 +1,19 @@
-# Coastal water renders desaturated gray vs retail's teal (pm68b → pm73)
+# Coastal water renders desaturated gray vs retail's teal (pm68b → pm74)
 
+> **Status (pm74, 2026-07-01):** a **new structural fact, one more hypothesis
+> cleanly ruled out, no resolution yet.** Extended pm72's `water_lock` hook
+> (still-safe, passive reads only — no new `Interceptor.attach`) to identify
+> *which object* each of the 40 captured locks touches. Found: `fcn_005861c0`'s
+> **996×982 terrain-offscreen lock (frame 338) reuses the EXACT SAME heap
+> object** as an until-now-uncharacterized **516×558 lock, twice, one frame
+> earlier** (frame 337) — a resource-slot reuse, not two unrelated mechanisms.
+> Tested the obvious follow-on hypothesis (a stale per-surface palette
+> pointer, `surf+0x1c`, surviving from the slot's earlier life into the
+> terrain reuse) directly — **clean negative, `palPtr=0x0` at every one of
+> the 4 samples on that object** (both the 516×558 and 996×982 phases). The
+> 516×558 content itself is still unidentified (likely unrelated SUBSCREEN→
+> INGAME transition residue, not confirmed). See "pm74" below.
+>
 > **Status (pm73, 2026-07-01):** the **blit-dispatch `kase` is now also
 > exonerated** — water statically proven to dispatch the exact same case 12 as
 > land (the confirmed-faithful palette-copy kernel), via a SAFE static
@@ -426,6 +440,64 @@ so this is **not** established as relevant to the coastal-water teal, just a
 factual data point worth keeping in mind if a future shipyard-interior water
 fidelity check ever comes up.
 
+## pm74 — the terrain-offscreen lock is a REUSED slot; a stale-palette leak is ruled out
+
+Came at this from a different angle than pm73's "widen the frame window"
+(already tried, came up empty): re-examined pm72's **original** `water_lock`
+capture (`runs/water-bake-trace`, never fully broken down) instead of
+capturing new data first. `40` total `water_lock` samples had only ever been
+attributed to **two** call sites by `ret` address (`0x5889e7` relief-shading,
+`0x5861db` the CPU clear) — a full tally by `(ret, w, h, pitch)` surfaced
+**three more, never examined**: `0x59ca1c`/`0x59cfe3` (2+1 samples, 257×226 —
+turned out to be the already-known minimap build, `FUN_0059ceb0`/pm73's own
+`0x59cfc0` neighborhood) and **`0x5894ff`** (1 sample, 36×23 — a small
+palettized lock, unidentified, but too small to be a terrain-wide mechanism).
+
+**The real find was inside the already-"understood" `0x5861db` clear.** Its
+3 samples are NOT all the same shape: 2 at **516×558** (frame 337, never
+mentioned in any prior write-up — pm72's "the bake's one CPU Lock" framing
+implicitly assumed a single invocation) plus the 1 already-documented
+**996×982** (frame 338). `fcn_005861c0` is a **shared, polymorphic** clear
+helper (`this->vtable[0x34]()` then `Lock(this+0x34,...)`, pm72's own
+disassembly) — unsurprising in the abstract that it's called on more than one
+object. What's notable: extending the hook to read the surface pointer itself
+(`a[0]` in `sgl_LockTexture(this, out, mode)`, already available in
+`onEnter`, just not previously sent — zero new `Interceptor.attach` calls,
+same safe-extension pattern as pm73's blit hook) showed **all three locks
+share the literal same heap address** (`0xe81ece8` this run) — i.e. **this is
+one resource slot, reused**: something 516×558 at frame 337, then resized/
+recleared to 996×982 for the terrain bake one frame later, not two unrelated
+objects that coincidentally share a `ret`.
+
+**Follow-on hypothesis, tested and killed.** A reused slot raises an obvious
+question: does anything *other than* pixel data survive the reuse — e.g. the
+surface's documented `+0x1c` palette pointer (`render-565-quantization.md`/
+this doc's pm70 section: normally NULL until a fresh bind)? If the slot's
+*earlier* (516×558) use had bound a palette there and the resize didn't clear
+it, a later reader of `+0x1c` on the "same" surface could pick up a stale,
+unrelated palette instead of re-resolving one — a mechanism that would be
+**invisible to the tile-blit constant-color/dispatch-case checks already done**
+(pm72/73), because it doesn't route through either. Extended the hook once
+more (same pattern, one more passive field read) and reran the identical
+capture recipe (clean 30 s exit, no crash, deterministic under the pinned
+seed): **`palPtr` reads `0x0` at all 4 samples on that object — both 516×558
+instances and the 996×982 instance.** No stale palette. Hypothesis killed
+cleanly, not just left unconfirmed.
+
+**Net effect on the search.** One genuinely new fact (the slot reuse) is now
+on the record — useful context for the eventual "replicate the bake in the
+port" work regardless of the tint's cause (ROADMAP.md M2 already noted the
+bake recurs past town-load; this adds "and its target buffer is a reused
+generic offscreen slot, not dedicated terrain storage"). One more concrete
+hypothesis (stale per-surface palette pointer) is cleanly ruled out, the same
+rigor as pm72/73's other exonerations. The core mystery is unchanged: pm73's
+"remaining hypothesis space" stands as written (a pass past frame 420, or a
+mechanism no call-level instrumentation can see at all) — this session's
+angle (re-mine existing captures for uncharacterized call sites before
+capturing more) is itself worth keeping as a technique: **before adding a new
+probe, tally every distinct `ret` in data you already have** — it found three
+unexamined call sites for free.
+
 ## Tools / data
 
 - **Retail INGAME capture:** `nix develop --command python3
@@ -466,3 +538,20 @@ fidelity check ever comes up.
   `Interceptor.attach` `ddraw_Dll.dll+0x14219` (the dispatch jmp itself)
   against retail** — reliably crashes the process (see pm73 above); read the
   case logic statically instead.
+- **`water_lock` now also carries `surf`/`surfVtbl`/`palPtr` (pm74)** — same
+  hook (`ddraw_Dll.dll` export `sgl_LockTexture`, EXE-side `onEnter`/`onLeave`
+  around `rva(0x004bbb00)`), same capture recipe, run against
+  `runs/water-lock-owner-pm74`. `surf` is the raw runtime pointer (`a[0]`, the
+  object passed to Lock) — a heap address, only meaningful for
+  same-run identity comparisons (grouping/reuse detection), NOT stable
+  across runs/relaunches. `surfVtbl`/`palPtr` are `gva()`-translated
+  (`surf[0]` / `surf+0x1c` respectively) since vtables and the documented
+  palette-pointer field are static/meaningful VAs, unlike the object address
+  itself. `ret=0x5889e7` (relief-shading, screen-sentinel) reads `surf` as
+  `0xfffffffc` (`-4`) — matches `replay.c`'s documented "surface code -4 =
+  screen" convention, a useful sanity check that the new fields are reading
+  the right register.
+- **Full `ret` breakdown of a `water_lock` capture, one-liner:**
+  `python3 -c "import json,collections; c=collections.Counter((e.get('ret'),e.get('w'),e.get('h'),e.get('pitch')) for e in map(json.loads, open('<run>/water_bake_trace.jsonl')) if e.get('kind')=='water_lock'); [print(k,n) for k,n in c.most_common()]"`
+  — do this BEFORE capturing new data; it found 3 uncharacterized call sites
+  in already-existing pm72 data for free (pm74).
