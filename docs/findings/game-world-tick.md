@@ -714,6 +714,118 @@ for merchants) — recorded here as groundwork.
 > town/mod,data/office}.rs`. Port: `src/worldtick.{c,h}` field
 > rename+additions. Quirk #63 (`findings/engine-quirks.md`).
 
+## `FUN_00535450` — an 8-slot merchant office-presence tracker + a 40-town/16-day rolling history (quirk #64)
+
+The fourth and last case-0 (once/day) callee (`fn_00535450(tick)`,
+`this = GAME_WORLD+0xe8` per the existing header comment — a sub-object,
+call it `SUBOBJ`), 466 bytes, the biggest of the four. A byte-level r2
+read (Ghidra's decompile is usable here — no elided receivers this time,
+since the two accessor calls it makes are into already-familiar territory)
+confirms a self-consistent two-part layout, and its own accessor calls
+give the `+0x74`/`+0x8` offices confirmation (quirk #63) a *second*,
+independent source.
+
+**Part 1 — `SUBOBJ+0x0`..`+0x9FF`: a per-town, 16-day rolling history.**
+For each of `town_count` towns (`GAME_WORLD+0x10`, the array at `+0x68`,
+both already confirmed quirk #63), copy a raw dword from `town+0x2c8`
+into `SUBOBJ + town_index*0x40 + ((tick>>8)&0xf)*4` — a 16-slot ring
+buffer per town, indexed by day-count mod 16, refreshed once per day. A
+bit-sanitize runs on the copied value first: if bits `0x7c0000` (5 bits,
+18-22) read `>= 0x600000` as an unsigned compare, bit `0x20000` (bit 17)
+is cleared before the store. `town+0x2c8` isn't independently named by
+`p3-lib` (nearby `get_town_id()` is `+0x2c1`, a different byte), so its
+identity stays unconfirmed — a per-town metric with some kind of clamped/
+sanitized encoded sub-field is all this reveals. **This block's own size
+is a clean structural check**: 40 towns (the fixed max roster size —
+`GAME_WORLD+0x18`'s `raw_town_ids[40]`, quirk #63) × `0x40` bytes =
+exactly `0xa00`, which is precisely where Part 2 starts. Three independent
+things now agree on "40": the inline `TownId` array, this history block's
+implicit town cap, and (below) the per-slot buffer allocation size.
+
+**Part 2 — `SUBOBJ+0xa00`..`+0xa27`: up to 8 concurrently-tracked
+merchants.** Two parallel 8-entry arrays: `+0xa00` is 8 bytes (a tracked
+merchant's index, or `0xff` as an empty-slot sentinel), `+0xa08` is 8
+pointers (each to a per-slot allocated buffer). Once per day, for each of
+the 8 slots holding a valid index (`< merchant_count`, `GAME_WORLD+0xa`,
+quirk #61):
+
+- Fetch the merchant record (`FUN_005303c0`, the confirmed quirk #61
+  accessor) and check `merchant+8` (u16) `== 0` — the same "active" flag
+  `FUN_0054de90` already reads on every merchant.
+- **If active:** increment *every* town's byte in this slot's buffer by 1
+  (an aging/staleness counter), then walk this merchant's own offices —
+  `merchant+0xc` (first office index) through `FUN_00530400` (see below),
+  chained via each office's `+0x2c8` ("next office of same merchant" —
+  `p3-lib`'s `get_next_office_of_merchant_index()`, already an exact match
+  in the `FUN_005315c0` write-up, now confirmed again by a second,
+  independent call site) — and **zero** the buffer byte at index
+  `office+0x2c6` for each one. `+0x2c6` isn't named by `p3-lib` (it sits
+  between the named `+0x2c4` `merchant_index` and `+0x2c8`
+  `next_office_of_merchant_index`), but reading it as "which town this
+  office is in" is the only interpretation that makes the zero-on-presence
+  / increment-on-absence logic coherent. Net effect: **a per-(tracked
+  merchant, town) counter of consecutive days with no office there** —
+  reset to 0 the instant the merchant re-opens one, growing by 1 every day
+  they don't have one. Finishes with `FUN_00535630(buffer, ...)` — a
+  second register argument (some saved local) feeds this call too, not
+  further analyzed; the callee itself (97 bytes) is a natural next read
+  but out of scope this session.
+- **If inactive** (`merchant+8 != 0`): reset the slot (`0xff`) and free
+  its buffer (`FUN_0064f7e2`, confirmed an 11-byte thin wrapper around
+  `FUN_0063a1b6` — the CRT `free()`, pairing with `FUN_0064f7b9`'s
+  malloc-wrapper from the `FUN_0054de90` write-up).
+
+A final pass scans **all** `merchant_count` merchants (not just the 8
+slots): any that are active but not already occupying a slot claim the
+first free one (if any), getting a fresh `0x28`-byte (**40** — the same
+town cap as Part 1) buffer allocated and filled with the byte value
+`0x0f` (15, not 0 or 0xff — a deliberate non-trivial baseline, presumably
+some grace-period constant the unread `FUN_00535630` compares against).
+
+**`FUN_00530400` (40 bytes) is the `+0x74`/`+0x8` offices accessor,
+confirmed a second, independent way:**
+
+```c
+int FUN_00530400(int office_index) {   // this = GAME_WORLD
+    if ((ushort)office_index >= *(ushort *)(this + 8))   // offices_count
+        return 0;
+    return office_index * 0x44c + *(int *)(this + 0x74); // offices array
+}
+```
+
+Bounds-checked (returns 0/NULL out of range) — a stricter sibling of
+`FUN_005303c0`'s unchecked merchant accessor. Same offsets, same stride
+(`0x44c`) `FUN_005315c0` already confirmed against `p3-lib`'s
+`get_office()` — this is corroborating evidence from an unrelated call
+site, not a new fact, but it's a clean second data point for quirk #63.
+
+**Reads overall as a per-player merchant office-presence tracker.** The
+hard cap of 8 concurrently-tracked merchants lines up with Patrician 3's
+well-known max player/competitor roster (1 human + up to 7 AI), which
+makes "track office presence for the merchants that matter, not the full
+NPC merchant population" a coherent product reason for the cap — plausible
+but not independently confirmed by `p3-lib`. The per-town "days absent"
+counters this produces are a natural input to AI expansion/withdrawal
+decisions or a UI display; the bundled 16-day town-level history (Part 1)
+looks like a separate mechanism (perhaps feeding a trend graph) that just
+happens to share this callee's once-a-day timing.
+
+**Not ported — same boundary as `FUN_0054de90`/`FUN_005315c0`.** No
+source changes this session either: unlike quirks #61/#63, nothing here
+resolves an existing ambiguous port field, so there's no rename to make.
+`SUBOBJ` (the 40-town history + 8-slot tracker) isn't modeled as a port
+struct — building it before anything downstream consumes it would be
+speculative, and it needs the same missing merchant/town/office runtime
+data model the other two case-0 callees are already blocked on.
+`worldtick_hooks_t::fn_00535450` stays a `NULL` hook.
+
+> 📍 `docs/decompiled/by-address/{535450,530400}.c` +
+> `docs/decompiled/all.c` (`FUN_0064f7e2`, `FUN_0064f7b9` — both already
+> cited quirk #61). This session's r2 disassembly of both `0x535450` and
+> `0x530400`. `/opt/src/ref/p3-lib/p3-api/src/data/office.rs`
+> (`get_next_office_of_merchant_index`, already cited quirk #63). Quirk
+> #64 (`findings/engine-quirks.md`).
+
 ## Still open
 
 - **Which UI control sets `STATIC_OPERATIONS+0x92c`** (the speed-mode
@@ -742,21 +854,23 @@ for merchants) — recorded here as groundwork.
   confirmed: `+0x14` (tick — solid via usage, just not independently named
   by `p3-lib`), `+0x8b`, `+0xe8`.
 - **The per-tick side functions are mostly still black boxes** beyond
-  their call signature: `FUN_00535450`, `FUN_004f7bb0`, `FUN_0051ba10`,
+  their call signature: `FUN_004f7bb0`, `FUN_0051ba10`,
   `FUN_0052d7d0`, `FUN_006349f0`, `FUN_00506720`, `FUN_004d85c0`,
   `FUN_00613da0`, `FUN_006127c0`, `FUN_00633a90`. Each is presumably a
   whole subsystem's per-tick step (economy/AI/ships/notifications) —
-  future sessions' scope, one at a time. Three exceptions now:
-  `FUN_0054de90` and `FUN_005315c0`'s *shapes* (not full byte-level
-  behavior) are understood (see their dedicated sections) but neither is
-  port-ready (no merchant/town/office data model exists yet);
-  `FUN_005310d0` is fully RE'd **and ported** (its own section above) —
-  `gameworld_date_from_tick()`, wired live into the top-bar date text.
-  Note `worldtick_hooks_t::fn_005310d0` itself is still a `NULL` hook (the
+  future sessions' scope, one at a time. Four exceptions now — every
+  case-0 (once/day) callee has been shaped out: `FUN_0054de90`,
+  `FUN_005315c0`, and `FUN_00535450`'s *shapes* (not full byte-level
+  behavior for the first two; `FUN_00535450` IS fully byte-verified, just
+  not wired) are understood (see their dedicated sections), but none of
+  the three is port-ready (no merchant/town/office data model exists
+  yet); `FUN_005310d0` is fully RE'd **and ported** (its own section
+  above) — `gameworld_date_from_tick()`, wired live into the top-bar date
+  text. Note `worldtick_hooks_t::fn_005310d0` itself is still a `NULL` hook (the
   port calls the date function directly for display, not through the
   tick-dispatch hook slot — nothing else needs the side-effect of
-  `GAME_WORLD+0x0`/`+0x4` being refreshed yet); `fn_005315c0` is also
-  still `NULL` (not port-ready).
+  `GAME_WORLD+0x0`/`+0x4` being refreshed yet); `fn_005315c0` and
+  `fn_00535450` are also still `NULL` (neither port-ready).
 - **`FUN_00546870`'s other operation cases** (`0xC1`-`0xC6`+) and its 23
   call sites are unexplored beyond the `0xC4` path traced here.
 - The `ROADMAP.md` subsystem-map's old `0x4e4984 (tick)` citation: confirmed

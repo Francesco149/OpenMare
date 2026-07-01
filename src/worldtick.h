@@ -287,13 +287,16 @@ gameworld_date_t gameworld_date_from_tick(uint32_t tick);
  * still unRE'd black boxes (docs/findings/game-world-tick.md "Still
  * open"), so each is a NULL-able hook rather than a guessed
  * implementation. Naming is by FUN_<va> (not a guessed semantic name)
- * until a future session RE's one for real. Three exceptions so far:
- * `fn_0054de90` (quirk #61) and `fn_005315c0` (quirk #63) both have their
- * SHAPE (not full byte-level behavior) understood — a daily per-merchant
- * AI walk plus "news" queueing, and a monthly-per-town + daily/weekly-
- * per-office walk, respectively — but neither is port-ready: the port has
- * no runtime town/office/merchant data model yet, so both stay NULL
- * hooks. `fn_005310d0` (quirk #62) is fully RE'd AND ported, but as a
+ * until a future session RE's one for real. Four exceptions so far — the
+ * whole case-0 (once/day) quartet now has a documented identity:
+ * `fn_0054de90` (quirk #61), `fn_005315c0` (quirk #63), and `fn_00535450`
+ * (quirk #64) all have their SHAPE (full byte-level behavior for the
+ * latter two; decompile-level for the first) understood — a daily
+ * per-merchant AI walk plus "news" queueing; a monthly-per-town +
+ * daily/weekly-per-office walk; a 40-town/16-day rolling history plus an
+ * 8-slot merchant office-presence tracker — but none is port-ready: the
+ * port has no runtime town/office/merchant data model yet, so all three
+ * stay NULL hooks. `fn_005310d0` (quirk #62) is fully RE'd AND ported, but as a
  * standalone pure function (`gameworld_date_from_tick()`, called directly
  * for the live top-bar date) rather than through this hook slot — nothing
  * else needs the side effect of refreshing `GAME_WORLD+0x0`/`+0x4` yet, so
@@ -324,7 +327,7 @@ typedef struct {
     void (*fn_005310d0)(void);
     void (*fn_005315c0)(int is_new_week);   /* retail this = GAME_WORLD; quirk #63 */
     void (*fn_0054de90)(void);              /* retail this = 0x6dfc90 */
-    void (*fn_00535450)(uint32_t tick);     /* retail this = GAME_WORLD+0xe8 */
+    void (*fn_00535450)(uint32_t tick);     /* retail this = GAME_WORLD+0xe8; quirk #64 */
     void (*fn_004f7bb0)(uint32_t bucket);
     void (*fn_0051ba10)(uint16_t clockword_lo);
     void (*fn_0052d7d0)(void);

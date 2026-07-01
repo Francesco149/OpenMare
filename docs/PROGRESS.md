@@ -7,6 +7,65 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-01 (pm83) — M3: `FUN_00535450` shaped out — the case-0 quartet is now COMPLETE (quirk #64)
+
+Follow-on to pm82 (same session), picking up its own "Next session" pick
+#1: `FUN_00535450` (466 bytes, `this = GAME_WORLD+0xe8`), the fourth and
+last untried once-per-day tick callee. With this one shaped, all four
+case-0 callees (`FUN_005310d0` ported, `FUN_0054de90`/`FUN_005315c0`/
+`FUN_00535450` shape-understood) now have a documented identity — a full
+sweep of one entire tick-dispatch case.
+
+**Two structures, self-consistently sized.** A 40-town × 16-day rolling
+history (`SUBOBJ+0x0`..`+0x9FF`: per town, a raw `town+0x2c8` dword
+sanitized and copied into a day-count-mod-16 ring slot) sits immediately
+before an 8-slot merchant office-presence tracker (`SUBOBJ+0xa00`..
+`+0xa27`). The history block's own size — 40 towns × `0x40` bytes = 
+exactly `0xa00` — is a clean internal check that lines up with the next
+structure's start, and "40" is now confirmed three independent ways
+(the inline `TownId[40]` array from pm82, this block's implicit cap, and
+a `0x28`-byte per-merchant buffer allocation below).
+
+**The 8-slot tracker reads as a per-player merchant AI signal**: for each
+of up to 8 concurrently-tracked *active* merchants, increment every
+town's "days with no office here" counter, then zero it for any town
+where the merchant still has one (walking the merchant's own office list
+via fields `FUN_005315c0` already named last session). The cap of 8 lines
+up with Patrician 3's known max player/competitor count — plausible, not
+independently confirmed. Bonus: `FUN_00530400` (40 bytes), one of the two
+callees this function makes, is `GAME_WORLD`'s **offices** accessor
+(bounds-checked, `office_index*0x44c + GAME_WORLD+0x74`) — a second,
+independent confirmation of quirk #63's `+0x74`/`+0x8` offices fields
+from an unrelated call site.
+
+**Not ported, no source changes this session.** Same blocker as
+`FUN_0054de90`/`FUN_005315c0` (no merchant/town/office runtime data
+model) — but unlike those two, nothing here resolves an existing
+ambiguous port field, so there's no rename to make either; this was a
+pure documentation session. Full derivation: `findings/game-world-tick.md`
+§"`FUN_00535450`"; quirk #64 in `findings/engine-quirks.md`.
+
+### Next session — likely picks
+
+1. **Build a runtime merchant/town/office data model** — now the clearest
+   priority: it's the shared blocker for *three* shaped-but-inert
+   callees (`FUN_0054de90`, `FUN_005315c0`, `FUN_00535450`), not just one.
+2. **Pivot off case-0** (now fully exhausted) to a different dispatch
+   slot. Cheapest candidates by size: `FUN_00633a90` (68 bytes! — the
+   every-tick per-entity loop body, `*0x6df270 + i*0x1024`) or
+   `FUN_006127c0` (354 bytes — already partially named "Class11 tick" via
+   p3-lib's `HANDLE_CLASS11_TICK`). The case-1/3/4/6/7 callees
+   (`FUN_004f7bb0` 2470B, `FUN_0051ba10` 927B, `FUN_0052d7d0` 376B,
+   `FUN_006349f0` 597B) and the other every-tick ones (`FUN_00506720`
+   5519B, `FUN_004d85c0` 1126B, `FUN_00613da0` 701B) are all bigger.
+3. **RE `FUN_00535630`** (97 bytes — the merchant-tracker's own
+   post-processing step, takes the per-town buffer plus a second
+   register arg) — small, would likely explain the "why 15, not 0"
+   baseline mystery this session left open.
+4. Unchanged low-priority backlog: which UI control sets speed_mode/
+   one_day_mode, the new-game day-of-year source, the water-tint search,
+   the native-studio blind-spot tooling fix, human 888 re-confirm.
+
 ## 2026-07-01 (pm82) — M3: `FUN_005315c0` shaped out — monthly per-town + daily/weekly per-office walk; resolves `entity_count`→`town_count` and confirms `+0x68`/`+0x74`/`+0x8`/`+0x18` against p3-lib (quirk #63)
 
 Follow-on to pm81 (same session), picking up its own "Next session" pick #1:

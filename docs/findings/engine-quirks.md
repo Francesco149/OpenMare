@@ -2026,3 +2026,76 @@ records). `worldtick_hooks_t::fn_005315c0` stays a `NULL` hook.
 > Full derivation: `findings/game-world-tick.md`
 > §"`FUN_005315c0` — monthly per-town + daily/weekly per-office tick
 > callee".
+
+## 64. The fourth and last case-0 tick callee tracks 8 merchants' office presence per town, cross-confirming the offices array a second way
+
+`FUN_00535450` (466 bytes, `this = GAME_WORLD+0xe8`, the fourth and last
+once-per-day tick callee — after `FUN_005310d0`/`FUN_005315c0`/
+`FUN_0054de90`) closes out the case-0 quartet. Unlike `FUN_005315c0`,
+Ghidra's decompile here isn't misleading (its two callees are into
+already-familiar territory), but a byte-level r2 read still paid off: two
+self-consistent structures, and a second, independent confirmation of
+quirk #63's offices array.
+
+**A 40-town × 16-day rolling history, sized so its own boundary proves
+itself.** For each of `town_count` towns, a raw dword from `town+0x2c8`
+(not independently named by `p3-lib`) gets copied into a 16-slot ring
+buffer — one buffer per town, indexed by `(tick>>8)&0xf` (day-count mod
+16) — with a bit-sanitize first (clear bit `0x20000` if bits `0x7c0000`
+read `>= 0x600000` unsigned). Each town's buffer is `0x40` bytes; laid out
+back to back for up to 40 towns (`GAME_WORLD+0x18`'s inline `TownId[40]`,
+quirk #63), that's exactly `40 * 0x40 = 0xa00` bytes — which is precisely
+where the next structure starts. The block's own size independently
+confirms the "40 towns max" figure a third time (joining the inline array
+itself and, below, an allocation size).
+
+**An 8-slot merchant office-presence tracker, right after it.** Two
+parallel 8-entry arrays at `+0xa00` (a tracked merchant's index, `0xff` =
+empty) and `+0xa08` (8 pointers to per-slot 40-byte buffers). Once a day,
+per active tracked merchant (`merchant+8 == 0`, the same flag
+`FUN_0054de90` reads): increment *every* town's byte in that merchant's
+buffer by 1, then walk the merchant's own offices (`merchant+0xc` = first
+office index, chained via each office's `+0x2c8` =
+`get_next_office_of_merchant_index()` — already an exact `p3-lib` match in
+quirk #63, now confirmed again from an unrelated call site) and **zero**
+the buffer byte at each office's own town index (`office+0x2c6`, not named
+by `p3-lib` but the only reading that makes the logic coherent). Net
+effect: a per-(merchant, town) counter of consecutive days with no office
+there, reset the instant one reopens. Inactive merchants get their slot
+freed (`FUN_0064f7e2`, an 11-byte wrapper around the CRT `free()`, pairing
+with `FUN_0054de90`'s already-cited malloc wrapper); a final pass assigns
+free slots to any active-but-untracked merchant, seeding a fresh buffer
+with the byte value 15 (not 0) — a deliberate baseline the unread
+`FUN_00535630` presumably compares against.
+
+**`FUN_00530400` (40 bytes) is `GAME_WORLD`'s offices accessor, confirmed
+a second way:**
+
+```c
+int FUN_00530400(int office_index) {   // this = GAME_WORLD
+    if ((ushort)office_index >= *(ushort *)(this + 8))    // offices_count, +0x8
+        return 0;
+    return office_index * 0x44c + *(int *)(this + 0x74);  // offices array, +0x74
+}
+```
+
+Same offsets, same `0x44c` stride quirk #63 already matched against
+`p3-lib`'s `get_office()` — this time from `FUN_00535450`'s independent
+call site, not `FUN_005315c0`'s. A bounds-checked sibling of the unchecked
+`FUN_005303c0` merchant accessor.
+
+The 8-merchant cap lines up with Patrician 3's known max player/AI-
+competitor roster — plausible context for why office-presence tracking
+would bother with only 8 merchants out of a potentially larger NPC
+population, though `p3-lib` doesn't independently confirm the connection.
+
+Not ported: same boundary as quirks #61/#63 — the port has no merchant/
+town/office runtime data model, and unlike those two, nothing here
+resolves an existing ambiguous port field, so there's no rename to make
+either. `worldtick_hooks_t::fn_00535450` stays a `NULL` hook.
+
+> 📍 `docs/decompiled/by-address/{535450,530400}.c`; `docs/decompiled/
+> all.c` for `FUN_0064f7e2`/`FUN_0064f7b9` (already cited quirk #61).
+> This session's r2 disassembly of both `0x535450` and `0x530400`.
+> `/opt/src/ref/p3-lib/p3-api/src/data/office.rs`. Full derivation:
+> `findings/game-world-tick.md` §"`FUN_00535450`".
