@@ -86,6 +86,23 @@ static void test_init_defaults(void)
            "ops other fields start zero");
 }
 
+/* GAMEWORLD_NEWGAME_TICK (docs/findings/game-world-tick.md §"The new-game
+ * epoch, RESOLVED"): STARTJAHR's default 1345 * TICKS_PER_YEAR + day-of-year
+ * 192 * TICKS_PER_DAY + a same-day remainder of 6, matching the live-
+ * captured GAME_WORLD.tick exactly (runs/m3-tick-watch2/watch.jsonl). */
+static void test_init_new_game_seeds_epoch(void)
+{
+    gameworld_t gw;
+
+    gameworld_init_new_game(&gw);
+    EXPECT(gw.tick == GAMEWORLD_NEWGAME_TICK,
+           "new-game tick seed: got %u", gw.tick);
+    EXPECT(gw.tick == 1345u * 93440u + 192u * 256u + 6u,
+           "epoch decomposes as year 1345 / day-of-year 192: got %u", gw.tick);
+    EXPECT(gw.count_a == 0 && gw.entity_count == 0 && gw.econ_records == NULL,
+           "new-game seed leaves the rest zeroed (no subsystem owns them yet)");
+}
+
 /* ── worldtick_accumulate (FUN_00546620) ── */
 
 static void test_accumulate_disabled(void)
@@ -460,6 +477,7 @@ static void test_step_one_day_mode_cancelled(void)
 int main(void)
 {
     test_init_defaults();
+    test_init_new_game_seeds_epoch();
 
     test_accumulate_disabled();
     test_accumulate_one_day_mode();

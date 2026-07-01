@@ -7,6 +7,88 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-01 (pm79) — M3: the tick epoch is RESOLVED and `worldtick_step()` is wired live into `main.c`
+
+Follow-on to pm78 (same thread), picking up its own "Next session" item #1
+(the tick epoch question). Turned out to need no new capture at all — the
+answer was sitting statically in code neither this thread nor the earlier
+survey had read yet, and the live-watch data pm75/77 already collected was
+enough to cross-check it three independent ways.
+
+**The epoch isn't an engine constant — it's a settings-dialog default.**
+`GAME_WORLD.tick`'s ~125.7M starting value comes from the Single-Game
+"Game settings" sub-screen's **STARTJAHR** field. Its dialog-init function
+(`FUN_00497130`, found by tracing the field's *save* path `FUN_00499be0` —
+`WritePrivateProfileStringA(..., "STARTJAHR", ...)` — back to the matching
+`GetPrivateProfileIntA` load) reads `GetPrivateProfileIntA("SPIELEINST...",
+"STARTJAHR", 0x541, "P2.cfg")` — **0x541 = 1345**, the fallback used
+whenever `P2.cfg` has no `STARTJAHR` key (any fresh/never-configured
+install), clamped to `[1300,1400]` and rounded to a multiple of 5 (both
+no-ops at 1345). Cross-checked three independent ways with zero
+discrepancy: the hardcoded fallback (1345); `GAME_WORLD+0x0`'s packed
+day|month|year "clock" field, which reads exactly `0x0541060c` = "12 July
+1345" at the live-captured `INGAME` frame; and a wholly separate session's
+independently-captured top-bar screenshot text, "12.Jul 1345"
+(`findings/ingame-ui-frame.md` pm43). `tick=125725958` itself decomposes
+exactly as `1345*93440 + 192*256 + 6` (year·TICKS_PER_YEAR +
+day_of_year·TICKS_PER_DAY + a small same-day remainder). The day-of-year
+default (12 July) isn't a settings-dialog field, so its exact source is
+still unfound — low priority, one fixed number, already known empirically.
+Full derivation: `docs/findings/game-world-tick.md` §"The new-game epoch,
+RESOLVED"; `engine-quirks.md` #60.
+
+**Wired live.** With both blockers from pm78's "Still open" resolved (the
+epoch above, and — it turns out — no second question at all: `now_ms`
+needed no independent checkpoint, since `main.c`'s `g_total_ms` already
+ports the exact retail global `FUN_00546620` reads, `DAT_006dccf8`/quirk
+#24), the wiring itself was small: `src/worldtick.h` gained
+`GAMEWORLD_NEWGAME_TICK` (the confirmed constant, heavily commented with
+the derivation above) and `gameworld_init_new_game()`. `main.c`'s
+`enter_ingame_from_subscreen()` calls it + `static_operations_init()` +
+sets `ticking_enabled=1` the moment the Start click's world-load succeeds
+(retail: `STATIC_OPERATIONS+0x914` flips `0→1` exactly at the `INGAME`
+frame, pm77); `main_loop_body()` calls `worldtick_step(&g_gameworld,
+&g_static_ops, NULL, g_total_ms)` once per frame while `g_screen ==
+SCREEN_INGAME`. Deliberately NOT wired into the `--render-town` dev flag's
+path — that stays the static baked-snapshot replay it's documented as.
+
+**Verified beyond the host suite.** Added a test pinning the exact seed
+value and its decomposition (`test_init_new_game_seeds_epoch`,
+`tests/test_worldtick.c`, now 75/75). Then went further: built the real
+mingw32 `openmare.exe` and ran it standalone (headless, hidden window)
+through the recorded `new_game.seg.jsonl` replay — Menu → Single Game →
+Start → INGAME, exactly like the retail captures. The log shows the seed
+firing at Start (`tick seeded to 125725958`), then `worldtick_step` firing
+every few frames afterward: the very first catch-up call correctly clamped
+to the mode-0 8-tick/call cap (real wall-clock time spent on the
+world-load I/O had already exceeded 8×468ms by the time ticking checked
+in), then a clean +1/tick roughly every 468ms of `total_ms` for the rest
+of a 500-frame run, no drift, no crash. This is real behavior, not just
+passing assertions — the temporary verification log line was removed
+before committing; the one-time "seed" log stays (matches the existing
+"Start →" log style).
+
+**Not done, deliberately — same list as pm78, now one item shorter.**
+`FUN_00530e80`'s dozen-plus per-tick callees (`worldtick_hooks_t`) are all
+still `NULL` — the tick now *runs* live but doesn't yet touch anything a
+player (or the render path) would notice, since nothing reads
+`gameworld_t`/`static_operations_t` for rendering yet. That's the next
+thing that makes M3 visible rather than just running.
+
+### Next session — likely picks
+
+1. **RE one per-tick callee** — same pick as pm78 #3, now more clearly the
+   long pole: `FUN_00530e80`'s dozen-plus black-box callees are the only
+   thing standing between "the tick runs" and "the tick does something
+   visible." `FUN_0054de90` is still the best-cited starting point
+   (independently flagged by the 2026-05-29 survey and pm75 both).
+2. Which UI control sets `STATIC_OPERATIONS+0x92c` (speed mode) / `+0x928`
+   (one-day jump) — unchanged from pm77's "Still open".
+3. The new-game day-of-year default's source function (12 July / day 192)
+   — low priority, one fixed number, not blocking anything.
+4. Unchanged low-priority backlog from pm74/77: the water-tint search, the
+   native-studio blind-spot tooling fix, human 888 re-confirm.
+
 ## 2026-07-01 (pm78) — M3: the tick core is PORTED — structs, accumulator, catch-up loop, all host-tested (`src/worldtick.{c,h}`)
 
 Follow-on to pm75-77 (same thread, new session): those three sessions

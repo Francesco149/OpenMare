@@ -25,7 +25,7 @@ visually-verifiable checkpoint against retail (the harness diffs frames).
 | 0b | True 800×600 windowed mode | ✅ done | Root cause = the **GOG `ddraw.dll` wrapper** (not the SGL DLL) forced borderless desktop window + desktop swapchain. Fixed in-process by `src/winhook.c` (IAT/vtable hook of the wrapper's window + D3D9 device-creation calls → 800×600); user-confirmed 1:1. Windowed default; `--fullscreen` skips it. See `findings/gog-ddraw-wrapper.md`. |
 | 1 | Title → main menu → settings → exit | 🔲 **next** | scene index `CMainFrame+0x214`; card below. `moderate` |
 | 2 | Campaign init: load a save, render the scrollmap | 🔲 | save loader + game-world populate + map render. `moderate`+ (binary save format still TBD) |
-| 3 | Game-world tick (`TICKS_PER_DAY=256` sim clock) | 🔲 | core ported pm78 (`src/worldtick.{c,h}`, host-tested) — structs, real-time accumulator, catch-up loop; not yet wired into `main.c`'s live loop (tick epoch open), per-tick callees still need RE one at a time (`findings/game-world-tick.md`) |
+| 3 | Game-world tick (`TICKS_PER_DAY=256` sim clock) | 🔲 | core ported pm78, epoch resolved + wired live pm79 (`src/worldtick.{c,h}`, host-tested + confirmed running against the port's own build) — structs, real-time accumulator, catch-up loop all ticking once per frame from `main.c`'s Start→INGAME transition; per-tick callees (`worldtick_hooks_t`) still need RE one at a time before the tick is visible, not just running (`findings/game-world-tick.md`) |
 | 4 | Town interior screens (tavern, shipyard, …) | 🔲 | town/city screens cluster at `0x5e****` |
 | 5 | Ship handling + trade routes | 🔲 | `.rou` documented in p3modding; trade-route UI at `0x41****` |
 | 6 | Sea battles | 🔲 | sea-battle system at `0x60****`; math documented in p3modding |

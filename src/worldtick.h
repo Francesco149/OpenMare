@@ -148,6 +148,46 @@ void gameworld_init(gameworld_t *gw);
 void static_operations_init(static_operations_t *ops);
 
 /*
+ * The new-game tick epoch — RESOLVED (docs/findings/game-world-tick.md
+ * §"The new-game epoch, RESOLVED"). GAME_WORLD.tick's ~125.7M starting
+ * value isn't a constant the tick machinery itself picks — it's downstream
+ * of the Single-Game settings dialog's STARTJAHR ("start year") field.
+ * Retail's dialog-init `FUN_00497130` @ 0x497130 loads it with
+ * `GetPrivateProfileIntA(section="SPIELEINSTELLUNGEN", key="STARTJAHR",
+ * default=0x541, "P2.cfg")` — i.e. the year defaults to **1345** whenever
+ * P2.cfg has no STARTJAHR key (a fresh/never-configured install), clamped
+ * to [1300,1400] and rounded to a multiple of 5 (both no-ops at 1345).
+ * Confirmed live three independent ways: GAME_WORLD's packed "clock" field
+ * (+0x0: day | month<<8 | year<<16) reads exactly 0x0541060c = "12 July
+ * 1345" at the INGAME frame (runs/m3-tick-watch2/watch.jsonl); that matches
+ * the in-game top-bar date text a separate session captured independently
+ * ("12.Jul 1345", findings/ingame-ui-frame.md pm43); and tick=125725958
+ * itself decomposes exactly as `1345*93440 + 192*256 + 6` (year*
+ * TICKS_PER_YEAR + day_of_year*TICKS_PER_DAY + a small same-day remainder).
+ * The month/day (12 July, day-of-year 192) isn't a settings-dialog field —
+ * presumably a fixed scenario-template constant — so unlike the year its
+ * exact source is still unfound; a low-priority curiosity, not a blocker.
+ *
+ * This port doesn't model the settings dialog (src/subscreen.c's Start
+ * handler always loads town 0 with implicit defaults, no STARTJAHR UI), so
+ * this hardcodes the exact value two independent live retail captures
+ * measured under that default (pm75 runs/m3-tick-watch2, pm77 runs/
+ * m3-tick-watch3; both --rng-seed 0xC0FFEE replaying traces/new_game.
+ * seg.jsonl, which never touches the STARTJAHR arrows) rather than
+ * recomputing year*93440+day*256 from scratch — same precedent as
+ * worldcam's town-0 scroll-origin hardcode.
+ */
+#define GAMEWORLD_NEWGAME_TICK  125725958u
+
+/*
+ * gameworld_init() + seed .tick to GAMEWORLD_NEWGAME_TICK above. The rest
+ * of gameworld_t stays zero (count_a/entity_count/econ_records) — no
+ * subsystem populates offices/towns/merchants yet, so the per-tick
+ * dispatch's count-gated cases are inert no-ops until one does.
+ */
+void gameworld_init_new_game(gameworld_t *gw);
+
+/*
  * The per-tick side effects FUN_00530e80 dispatches — all twelve callees
  * are unRE'd black boxes (docs/findings/game-world-tick.md "Still open"),
  * so each is a NULL-able hook rather than a guessed implementation. Naming

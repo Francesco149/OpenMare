@@ -27,6 +27,12 @@ void static_operations_init(static_operations_t *ops)
     ops->op_in_flight      = 0;
 }
 
+void gameworld_init_new_game(gameworld_t *gw)
+{
+    gameworld_init(gw);
+    gw->tick = GAMEWORLD_NEWGAME_TICK;
+}
+
 /* ── FUN_00546620 @ 0x546620 — real-time->tick accumulator ──────────────
  *
  * See worldtick.h for the full contract. Ports only the elapsed_ms ->

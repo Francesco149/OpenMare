@@ -1796,3 +1796,52 @@ scope rather than silently dropped.
 > 📍 `docs/decompiled/by-address/{530e80,546620}.c` (byte-level, this
 > session). Port: `src/worldtick.{c,h}`. `findings/game-world-tick.md`
 > §"Port plan" now reflects the corrected clamp behavior.
+
+## 60. The game-world tick "epoch" isn't an engine constant at all — it's the Single-Game settings dialog's STARTJAHR default (1345), read from `P2.cfg` with a hardcoded fallback
+
+pm75-77 measured `GAME_WORLD+0x14` (the tick) starting at ~125.7M on a
+fresh new game and left its meaning open — the number is far too large to
+be "ticks since this game started," so it reads as *some* kind of absolute
+calendar counter, but nothing in the tick machinery itself (`FUN_00546620`,
+`FUN_00530e80`) sets or explains that starting value; both only advance an
+already-nonzero `tick`.
+
+The seed turns out to live somewhere totally unrelated to the tick
+functions: the Single-Game "Game settings" sub-screen (scene 3,
+`findings/subscreen-newgame.md`) has a **STARTJAHR** ("start year") field,
+and its dialog-init function (`FUN_00497130`) loads it with
+
+```
+GetPrivateProfileIntA("SPIELEINSTELLUNGEN", "STARTJAHR", 0x541, "P2.cfg")
+```
+
+`0x541` = **1345 decimal** — the fallback used whenever `P2.cfg` has no
+`STARTJAHR` key (a fresh/never-configured install). The value is then
+clamped to `[1300,1400]` and rounded to a multiple of 5 (both no-ops at
+1345, so a fresh install's default passes straight through). This is an
+ordinary **INI-persisted UI setting**, not a fixed engine/campaign
+constant — the "epoch" only *looks* fixed because every capture so far
+used a from-scratch `P2.cfg` and never touched the STARTJAHR arrows.
+
+Confirmed live, not just statically: `GAME_WORLD+0x0` (a packed
+day|month|year "clock" field distinct from the `+0x14` tick counter) reads
+exactly `0x0541060c` = **"12 July 1345"** at the `INGAME` frame
+(`runs/m3-tick-watch2/watch.jsonl`) — matching a wholly separate session's
+independently-captured top-bar screenshot text, **"12.Jul 1345"**
+(`findings/ingame-ui-frame.md` pm43), and matching `tick=125725958`'s own
+exact decomposition `1345*93440 + 192*256 + 6`. Three independent
+readings — a hardcoded fallback constant, a live packed-date field, and an
+unrelated session's UI screenshot — agree on the same year with zero
+discrepancy.
+
+The **day-of-year** (12 July / day 192) isn't a settings-dialog field —
+only the year is user-facing — so it's presumably a separate fixed
+scenario-template constant; unlike the year, its source function is still
+unfound (low priority — one fixed number, empirically known already).
+
+> 📍 `docs/decompiled/all.c:76070` (`FUN_00497130`) and `:77789`
+> (`FUN_00499be0`, the save-side confirming the field name). Full
+> derivation + the port consequence: `findings/game-world-tick.md`
+> §"The new-game epoch, RESOLVED". Port: `src/worldtick.h`
+> `GAMEWORLD_NEWGAME_TICK`, wired live in `src/main.c`
+> (`enter_ingame_from_subscreen` + `main_loop_body`).

@@ -14,17 +14,18 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **4164** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 5018
 - non-thunk engine functions total: 9182 (of 9217 incl. thunks)
-- touched: **95** (2.2% of engine-proper) — tested 46, ported 49
-- code bytes touched: **2.8%** (49,221 / 1,767,587 B of engine-proper)
-- unported: **9087**
+- touched: **96** (2.2% of engine-proper) — tested 47, ported 49
+- code bytes touched: **3.0%** (52,682 / 1,767,587 B of engine-proper)
+- unported: **9086**
 - orphan refs in src/ not in this table: 48 (34 are SGL-DLL `0x05*`, 14 other)
 
-## tested (46) — ported + host unit suite
+## tested (47) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
 | 0x43d030 | FUN_0043d030 | 4029 | menu_scene.c, menu_scene.h |
 | 0x444d30 | FUN_00444d30 | 734 | navmap.c, navmap.h, worldload.h |
+| 0x497130 | FUN_00497130 | 3461 | worldtick.h |
 | 0x4ad680 | FUN_004ad680 | 522 | view.h |
 | 0x4b1980 | FUN_004b1980 | 245 | view.c, view.h |
 | 0x4b1b10 | FUN_004b1b10 | 56 | view.c, view.h |
@@ -50,7 +51,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x530e80 | FUN_00530e80 | 548 | worldtick.c, worldtick.h |
 | 0x535450 | FUN_00535450 | 466 | worldtick.h |
 | 0x535740 | FUN_00535740 | 23 | worldtick.c, worldtick.h |
-| 0x546620 | FUN_00546620 | 590 | worldtick.c, worldtick.h |
+| 0x546620 | FUN_00546620 | 590 | main.c, worldtick.c, worldtick.h |
 | 0x546870 | FUN_00546870 | 2589 | worldtick.h |
 | 0x54aa70 | FUN_0054aa70 | 97 | worldtick.h |
 | 0x558770 | FUN_00558770 | 1415 | creature.c, creature.h |

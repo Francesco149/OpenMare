@@ -53,6 +53,7 @@
 #include "worldload.h"
 #include "worldrender.h"
 #include "minimap.h"
+#include "worldtick.h"
 
 /* Class name is generated at runtime in register_window_class() to
  * mirror MFC's AfxRegisterWndClass output ("Afx:<hInst>:<style>:<cursor>
@@ -148,6 +149,12 @@ static int       g_skip_arc;        /* --no-arc: don't try to load + register th
 static int       g_load_town = -1;  /* --load-town N: dev trigger for the M2 live world-load (-1 = off) */
 static world_t   g_world;           /* the loaded town world (kept for the eventual scrollmap render) */
 static int       g_world_loaded;    /* 1 once g_world owns a world (needs world_free at shutdown) */
+/* GAME_WORLD / STATIC_OPERATIONS (src/worldtick.h) — seeded + ticking_enabled
+ * flipped on in enter_ingame_from_subscreen(), advanced once per frame in
+ * main_loop_body() while g_screen == SCREEN_INGAME. Not touched by the
+ * --render-town dev snapshot path (see worldtick_step's call site). */
+static gameworld_t         g_gameworld;
+static static_operations_t g_static_ops;
 static int       g_render_town;     /* --render-town: dev — draw real 0.town tiles via the RE'd SGL recipe (M2 Inc-1 spike) */
 
 /* Interactive/replay screen state — which menu-level screen is up.  Orthogonal
@@ -1162,6 +1169,18 @@ static void enter_ingame_from_subscreen(void)
         }
         log_line("Start → loading new-game world (town 0)");
         g_world_loaded = worldload_town(&g_world, g_sgl_archive, 0u, log_line);
+        if (g_world_loaded) {
+            /* M3: seed GAME_WORLD's tick to the confirmed new-game epoch
+             * (docs/findings/game-world-tick.md §"The new-game epoch,
+             * RESOLVED") and flip ticking on — retail's STATIC_OPERATIONS
+             * +0x914 flips 0→1 exactly at the INGAME frame (pm77). */
+            gameworld_init_new_game(&g_gameworld);
+            static_operations_init(&g_static_ops);
+            g_static_ops.ticking_enabled = 1;
+            log_line("gameworld: tick seeded to %u (new-game epoch, "
+                     "STARTJAHR=1345 default), ticking enabled",
+                     g_gameworld.tick);
+        }
     }
     if (g_world_loaded) {
         g_screen = SCREEN_INGAME;
@@ -1355,6 +1374,16 @@ static void main_loop_body(void)
     call_trace_begin_frame(g_frame_counter);
     CALL_TRACE_ENTER(0x004b8a40);   /* FUN_004b8a40 — main_loop_body */
     apply_mouse_path();   /* scripted cursor for headless hover-anim capture */
+
+    /* M3: advance the game-world tick once per frame while truly in-game —
+     * NOT the --render-town dev flag, which stays a static baked-snapshot
+     * replay (docs/STATUS.md "Current front"). now_ms = g_total_ms, retail's
+     * own DAT_006dccf8 (quirk #24): FUN_00546620 reads that exact global,
+     * already ported here as the frame limiter's own running total. Nothing
+     * renders from gameworld_t yet, so this is inert w.r.t. every existing
+     * visual/regression test — see docs/findings/game-world-tick.md. */
+    if (g_screen == SCREEN_INGAME)
+        worldtick_step(&g_gameworld, &g_static_ops, NULL, g_total_ms);
     if (g_render_target) {
         ((sgl_SetActiveClipper_fn)sgl_SetActiveClipper)(g_render_target);
 

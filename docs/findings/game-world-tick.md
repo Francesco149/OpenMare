@@ -1,4 +1,4 @@
-# M3 game-world tick — entry point, real-time→tick conversion, and exact pacing constants, RESOLVED (pm75/pm76/pm77)
+# M3 game-world tick — entry point, real-time→tick conversion, exact pacing constants, and the new-game epoch, RESOLVED (pm75-79)
 
 Covers `Patrician3.exe` (ImageBase `0x00400000`). Answers `ROADMAP.md` M3's
 long-standing "**Entry: unknown** ... likely needs Frida" and expands/corrects
@@ -13,12 +13,18 @@ long-standing "**Entry: unknown** ... likely needs Frida" and expands/corrects
 > real-time→tick accumulator, pm76 — **468 ms/tick at normal speed,
 > live-confirmed pm77**) → enqueues a `0xC4` operation → `FUN_00530e80`
 > (`this=GAME_WORLD@0x6de4a0`, the catch-up loop, pm75). **The core is now
-> PORTED** (`src/worldtick.{c,h}`, this session — structs, accumulator,
-> catch-up loop, all host-tested; see §"Port plan"). What's left open is
-> narrow: live wiring into `main.c`'s per-frame loop (blocked on the tick
-> epoch question), which UI control selects the speed mode, `GAME_WORLD`'s
-> full struct layout, and the per-tick side functions' own internals — none
-> of it blocks the port that's landed. See §"Still open" at the bottom.
+> PORTED** (`src/worldtick.{c,h}`, pm78 — structs, accumulator, catch-up
+> loop, all host-tested; see §"Port plan"). **pm79 resolved the tick epoch**
+> (§"The new-game epoch, RESOLVED" below) and **wired it live**:
+> `main.c` seeds `GAME_WORLD.tick` + flips ticking on when the Start click
+> reaches `SCREEN_INGAME`, and calls `worldtick_step()` once per frame —
+> confirmed live (the port's own log shows the tick catch-up firing,
+> correctly clamped to the 8-tick/call cap on the first call, then steady
+> ~468ms/tick after). What's left open is narrower still: which UI control
+> selects the speed mode, `GAME_WORLD`'s full struct layout, the exact
+> source of the new-game day-of-year default (12 July — see below), and the
+> per-tick side functions' own internals — none of it blocks the port
+> that's landed. See §"Still open" at the bottom.
 
 ## The headline
 
@@ -345,6 +351,104 @@ Results folded into §"The real-time→tick conversion" above (the exact
 never-observed-nonzero `inflight` flag, and the `DAT_006dfc1c ==
 STATIC_OPERATIONS+0x92c` address identity).
 
+## The new-game epoch, RESOLVED (pm79)
+
+pm75-77 left one question open: `GAME_WORLD+0x14`'s ~125.7M starting value
+is obviously not "ticks since this new game started" (that would put the
+game 1345 *years* in), but its actual source was unknown — host time? a
+fixed campaign epoch? This session traced it to ground, purely statically
+(no new capture needed — the live watch data pm75/77 already collected
+turned out to be enough once cross-read against the right function).
+
+**The year is a settings-dialog default, not a tick-machinery constant.**
+The Single-Game "Game settings" sub-screen (`findings/subscreen-newgame.md`,
+scene 3) has a **STARTJAHR** ("start year") field — confirmed by name via
+its *save* path, `FUN_00499be0` (the dialog's "persist to `P2.cfg`"
+routine, called from the big per-widget dispatcher `FUN_00498760`):
+
+```
+FUN_0064df80(&local_10, &DAT_006ba894, *(undefined4 *)(in_ECX + 0x1ba0));
+WritePrivateProfileStringA(s_SPIELEINST_006ba8b0, s_STARTJAHR_006ba8a4,
+                           local_10, s___P2_CFG_006ba898);
+```
+
+`in_ECX+0x1ba0` is the same field `FUN_00498760`'s widget handlers step by
+`±5`, clamped to `[0x514, 0x578]` = **`[1300, 1400]`** (case `0xa`-adjacent
+increment/decrement arms) — a "starting year" slider over exactly the
+Hanseatic-era range you'd expect. Its *load* side, `FUN_00497130` (the
+dialog's "populate fields from `P2.cfg`" init, `docs/decompiled/by-address`
+via `all.c:76070`), is the smoking gun:
+
+```
+UVar4 = GetPrivateProfileIntA(s_SPIELEINST_006ba69c, s_STARTJAHR_006ba690,
+                              0x541, s___P2_CFG_006ba684);
+in_ECX[0x6e8] = UVar4;                          // 0x6e8*4 == 0x1ba0 (same field)
+if (((int)UVar4 < 0x514) || (0x578 < (int)UVar4))
+    in_ECX[0x6e8] = 0x546;                      // out-of-range fallback: 1350
+in_ECX[0x6e8] = (in_ECX[0x6e8] / 5) * 5;        // snap to a multiple of 5
+```
+
+`GetPrivateProfileIntA`'s **third argument is the "key absent" default —
+`0x541` = **1345 decimal**. A fresh/never-configured `P2.cfg` (no
+`STARTJAHR` key) yields exactly **1345**, already a multiple of 5 and
+already in-range, so it passes through both guards unchanged.
+
+**Live cross-check, byte-exact.** `runs/m3-tick-watch2/watch.jsonl`'s first
+sample (frame 339, the `INGAME` entry) has `clock=88147468` alongside
+`tick=125725958`. Decoding `clock` per its packed-date read pattern
+(`DAT_006de4a0 & 0xff`, `>> 8 & 0xff` as a month-string-table index,
+`>> 0x10` as year — used verbatim in several UI-formatter call sites, e.g.
+`all.c:615-617`) gives **day=12, month_idx=6 (0-based → July), year=1345**
+— i.e. `GAME_WORLD+0x0` reads exactly **"12 July 1345"**, matching
+`findings/ingame-ui-frame.md` pm43's independently-captured top-bar text
+**"12.Jul 1345"** verbatim, from a wholly separate session. And `tick`
+itself decomposes exactly:
+
+```
+125725958 == 1345*93440 + 192*256 + 6
+          == year*TICKS_PER_YEAR + day_of_year*TICKS_PER_DAY + 6
+```
+
+(`clockword`, the day-of-year field, read exactly `192` at the same
+sample — `day_of_year=192` with a 0-indexed Jan-1-origin calendar is
+July 12, consistent with `clock`'s decode above; the trailing `+6` is a
+few sub-day ticks past local midnight, not itself significant.) Three
+independent readings — a hardcoded fallback constant, a live packed-date
+field, and an independently-captured UI screenshot — agree exactly on
+**year 1345**. `p3-lib`'s calendar formula (`year = raw/93440`, cited as
+"unverified" in the previous version of this section) is correct after
+all; the earlier doubt was about the epoch, not the formula.
+
+**What's still not pinned down:** the day-of-year default (12 July /
+day-of-year 192) isn't a settings-dialog field — only `STARTJAHR` is
+user-facing — so it's presumably a fixed scenario-template constant, but
+its exact source function is still unfound. Low priority: it's one fixed
+number, already known empirically (see below), and doesn't gate anything.
+
+**Port consequence — wired live (pm79).** `src/worldtick.h`'s
+`GAMEWORLD_NEWGAME_TICK = 125725958` hardcodes the live-measured value
+directly (rather than recomputing `1345*93440 + 192*256 + 6` from parts,
+since the day-of-year offset isn't independently derived) — same precedent
+as `worldcam`'s town-0 scroll-origin hardcode. `main.c`'s
+`enter_ingame_from_subscreen()` calls `gameworld_init_new_game()` +
+`static_operations_init()` + sets `ticking_enabled=1` the moment the Start
+click loads the world (retail: `STATIC_OPERATIONS+0x914` flips `0→1`
+exactly at the `INGAME` frame, pm77); `main_loop_body()` calls
+`worldtick_step(&g_gameworld, &g_static_ops, NULL, g_total_ms)` once per
+frame while `g_screen == SCREEN_INGAME`. `now_ms` is `g_total_ms` — retail's
+own `DAT_006dccf8` (quirk #24), which `FUN_00546620` reads directly
+(`all.c` / `decompiled/by-address/546620.c` line 36 etc.) and which
+`main.c` already ported as the frame limiter's own running total, so no
+second independent clock was needed after all. Confirmed live (not just
+host-tested): running the port's own build through the recorded
+`new_game.seg.jsonl` replay shows the seed log firing at the Start click,
+then `worldtick_step` firing every few frames afterward — the very first
+catch-up call correctly clamped to the mode-0 8-tick/call cap (real time
+elapsed during the world-load I/O exceeded 8×468ms), then steady +1/tick
+roughly every 468ms of `total_ms` for the rest of the run, no drift. The
+`--render-town` dev snapshot path is deliberately NOT wired (it stays the
+static baked-snapshot replay it's documented as — see `STATUS.md`).
+
 ## Still open
 
 - **Which UI control sets `STATIC_OPERATIONS+0x92c`** (the speed-mode
@@ -352,13 +456,11 @@ STATIC_OPERATIONS+0x92c` address identity).
   — not traced; presumably the in-game speed buttons / a "skip to next day"
   action. Their *rates* are now known (pm77: mode-0 468 ms/tick, mode-1 2
   ms/tick in-game) — just not which click sets which.
-- **The absolute meaning of `GAME_WORLD+0x14`'s starting value** (~125.7M,
-  not small) — seeded from host time? A fixed campaign epoch? Persists
-  across sessions? Matters for what the port should initialize it to.
-  `p3-api`'s `get_game_time()` math (`year = raw/93440`, `day =
-  1+raw/256`) implies year ~1345 at that value, which doesn't read as a
-  sensible "new Hanseatic-era game" start — treat `p3-lib`'s calendar
-  interpretation as unverified against this fact until reconciled.
+- **The new-game day-of-year default's exact source** (12 July / day-of-
+  year 192) — known empirically (see §"The new-game epoch, RESOLVED" above)
+  but not traced to a function the way `STARTJAHR` was; presumably a fixed
+  scenario-template constant. Low priority — a single fixed number, not a
+  formula gap.
 - **`GAME_WORLD`'s full struct layout** — only the offsets exercised by
   `FUN_00530e80` are confirmed here (`+0x14`, `+0xa`, `+0x10`, `+0x78`,
   `+0x8b`, `+0xe8`, plus `+0x0`/`+0x4` from the live watch). `p3-api`'s
@@ -422,15 +524,19 @@ checks). Modulo the black-box callees, this is no longer a research task:
    needs the general Operation-sync mechanism for other traffic (ship-
    docked/convoy-docked/repair-complete notifications, per p3-lib).
 
-**Still open, next session:** `worldtick_step()` isn't wired into `main.c`'s
-live per-frame loop yet — deliberately deferred, not forgotten. Two
-prerequisites before that's safe: (a) `GAME_WORLD.tick`'s absolute starting
-value/epoch (still unresolved — see "Still open" above; wiring live now
-would bake in a guessed epoch), and (b) a decision on where `worldtick_step`'s
-`now_ms` comes from relative to `main.c`'s existing `timeGetTime()`-based
-frame-pacing globals (`g_base_time_ms`/`g_total_ms`, `main.c` around the
-`frame_limiter()` function) — likely its own independent checkpoint, not
-reused from the render-frame limiter, since retail's `DAT_006dccf8` is a
-free-running clock unrelated to `FUN_004bd180`'s pacing state. After that,
-`FUN_00530e80`'s dozen-plus per-tick callees remain black boxes — pick one
-per session as before.
+5. ✅ **Wired live (pm79).** Both prerequisites this section used to list
+   are resolved — see §"The new-game epoch, RESOLVED" above. `main.c`
+   seeds `g_gameworld`/`g_static_ops` and flips `ticking_enabled` on in
+   `enter_ingame_from_subscreen()`, and `main_loop_body()` calls
+   `worldtick_step(&g_gameworld, &g_static_ops, NULL, g_total_ms)` once per
+   frame while `g_screen == SCREEN_INGAME` — `now_ms` turned out to need no
+   new checkpoint at all, since `g_total_ms` already ports the exact global
+   (`DAT_006dccf8`) `FUN_00546620` reads. Confirmed live against the port's
+   own build (see above), not just host-tested.
+
+**Still open, next session:** `FUN_00530e80`'s dozen-plus per-tick callees
+remain black boxes (`worldtick_hooks_t`, all `NULL` today) — pick one per
+session, starting with `FUN_0054de90` (cited by the 2026-05-29 survey and
+pm75 both). Nothing currently reads `gameworld_t`/`static_operations_t` for
+rendering, so wiring a real callee is the next thing that would make M3's
+tick *visible*, not just running.
