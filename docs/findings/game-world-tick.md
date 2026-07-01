@@ -1632,7 +1632,9 @@ byte-verified). Takes the current `GAME_WORLD.tick` as its one argument
 ```
 +0x0  task array base   (records stride 0x18 = p3-lib SCHEDULED_TASK_SIZE)
 +0x4  pump-running reentrancy guard (1 while draining; opcode 4 drops it
-      around its handler — the only one allowed to re-enter)
+      around its handler — the only one allowed to re-enter; pm94: handlers
+      that *insert* mid-pump also drop/re-arm it around FUN_004d8cf0 — see
+      the freeze step, weather-season.md / quirk #76)
 +0x8  due-list head, u16     (list sorted ASCENDING by due tick)
 +0xa  free-list head, u16
 +0xc  array size, u16        (indexes >= size terminate a list walk,
@@ -1713,7 +1715,7 @@ unconditionally recycled; otherwise the handler's return decides):
 | 0x31 | `FUN_004eab94()` | complete |
 | 0x32 | `FUN_004eafe4()` | = `p3-lib SCHEDULED_TASK_OPCODE_ALDERMAN_MISSION` |
 | 0x33 | `FUN_004ec934()` | complete |
-| 0x35 | `FUN_004e94a4()` | complete |
+| 0x35 | `FUN_004e94a4()` | complete — **port-reopen after ice**: clears `town+0x2c8` bit `0x4000000`, posts "The port of %s is open again!" (pm94, `weather-season.md`) |
 | 0x37 | inline | clears bit `payload[+0x8]` in `merchant(payload[+0xc])+0x608` — new per-merchant flag bitmask; complete |
 | 0x38 | `FUN_004ecb14()` | |
 | 0x39 | `FUN_004ecdf4()` | |
@@ -1770,17 +1772,23 @@ freeze window brackets quirk #70's Nov-Jan harbor-ice months exactly,
 and `FUN_0051ba10`'s `param_1` (dispatcher case 3/7 passes
 `GAME_WORLD.u16[4]`) is therefore the day-of-year.
 
-Surface note on the freeze step (`FUN_004e45c4`, 954B, SEH-wrapped):
-walks all towns (`GAME_WORLD+0x68` array, `GAME_WORLD+0x10` count,
-byte-exact reuse) reading per-town state at `town+0x9bd` — the producer
-trail for quirk #70's per-town harbor ice flag, body deferred. Also
-deferred: `FUN_004f34a4` (192B), `FUN_004f3354` (330B), `FUN_004e43e4`
-(476B), `FUN_004e3f44` (708B), `FUN_004f3264` (233B),
-`FUN_0046c320`/`FUN_0046c340` (a guard pair inside the freeze step).
+**All six step-function bodies are now read (pm94)** — the full
+subsystem derivation lives in
+[`weather-season.md`](weather-season.md): the harbor-ice model
+(`town+0x9b8/0x9bc/0x9bd/0x9c0/0x9c4`, port closure via `town+0x2c8`
+bit `0x4000000` + wheel task `0x35` to reopen), the deterministic
+stack-local weather RNG (`0x46c320` family, quirk #76), the storm
+system (16-slot registry at `SHIPS+0x20`, spawners enqueue Operation
+`0x78`; the winter spawner has an original-engine table-stride bug,
+quirk #75), and the seasonal calendar-edge writers. The "guard pair"
+this note used to flag (`FUN_0046c320/340`) is that RNG's init/seed.
+One wheel-protocol detail found inside: the freeze step receives the
+wheel as `this` and **drops the `+0x4` reentrancy guard around its
+mid-pump task insert**, re-arming it after.
 
-**Not ported** — the six step functions are unread and the freeze step
-needs the town model; the handler shell itself is a trivial port once
-they exist.
+**Not ported** — the family needs the town model, the wheel, and the
+operation queue; the handler shell itself is a trivial port once they
+exist.
 
 > 📍 `docs/decompiled/by-address/4e4984.c`, `4e45c4.c` (surface).
 > Quirk #74 (headline), #73 (the wheel), #70 (harbor ice, consumer

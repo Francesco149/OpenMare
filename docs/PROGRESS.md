@@ -7,6 +7,57 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-02 (pm94) — M3: the whole weather/season family read — harbor-ice model, storm system, deterministic weather RNG; an original-engine BUG found in the winter-storm spawner (quirks #75, #76; new `findings/weather-season.md`)
+
+All six step-function bodies pm93 deferred are now read; the daily
+driver's subsystem is fully shaped end to end (new subsystem doc:
+`findings/weather-season.md`). The pieces: **harbor ice** — the freeze
+step walks all towns daily updating `town+0x9b8` (amount) with a
+latitude-derived rate `(x−2y+3600)/50` off a previously-unknown
+per-town coordinate table (`0x6ddbb0`, stride 0x34), derives the level
+byte `+0x9bd` (quirk #70's consumer value), and while frozen solid
+rolls a 1.5%-daily port closure: `town+0x2c8 |= 0x4000000`, "The port
+of %s is frozen!" through the default view, and a wheel task (opcode
+`0x35` = the reopen handler, now read too) due level+1 days out —
+dropping the wheel's `+0x4` reentrancy guard around the mid-pump
+insert. **Storms** — a 16-slot registry embedded at `SHIPS+0x20` over
+quirk #72's scrollmap-entity array; seasonal spawners roll template
+tables and enqueue **Operation `0x78`** (so weather syncs through the
+op queue); a daily scan flags towns within 151 units (bit1 of
+`town+0x9c4`). **Determinism** — the freeze/rotation steps build a
+ror-1 LCG RNG *on the stack*, seeded from a game-state hash: identical
+peers compute identical weather (quirk #76). And the headline find,
+**quirk #75**: the winter spawner advances its template table by 2
+bytes instead of 14 — six coherent designed storm records proven in
+the data, of which retail only ever reads record 0 aligned; the rest
+fire as garbage overlays or never. The drop-in must reproduce the bug.
+
+Also mapped in passing: `GAME_WORLD+0x8f` (rotating chosen-town
+cache), the speed-scale table `0x66de7c` `{120,90,60,30,20,900}`, the
+open-water grid singleton `[0x6cbdc8]` (untraced identity), and
+`FUN_0042b4c0` = post-message-via-default-view (`[0x6cbb40]`).
+
+Not ported — needs town model + wheel + op queue; the doc is the port
+plan. Docs-only; suite green.
+
+### Next session — likely picks
+
+1. **`FUN_00506720`** (5519B) — the SHIPS class per-tick step; the last
+   untouched every-tick callee (quirk #72 receiver). Multi-session
+   sized, highest-leverage single target in the tick campaign.
+2. **The Operation dispatcher's `0x78` case** — the storm-entity
+   creator / registry writer; would close the weather system's last
+   black box and open the op-opcode table the way pm92 opened the
+   wheel's.
+3. The three standing deep-dive candidates — `FUN_006281f0` (6713B),
+   `FUN_0051ba10` (927B), `FUN_004f7bb0` (2470B).
+4. **Ships/convoys runtime data model** — still the best-documented
+   build candidate (now four shaped consumers).
+5. Unchanged backlog: singleton classes (`DAT_006cbb10`/`DAT_006e5558`/
+   `DAT_006cc3e8`, now also `[0x6cbdc8]` the nav/water grid),
+   `DAT_006df270` suspect row, speed-mode UI control, `GAME_WORLD+0x6c`
+   producer, water-tint search, native-studio blind spot.
+
 ## 2026-07-02 (pm93) — M3: timer-wheel opcode 0xd shaped — the daily weather/season driver; `GAME_WORLD+0x4` day-of-year PROVEN with calendar anchors (quirk #74)
 
 Same-day chaser off pm92's opcode table: `FUN_004e4984` (181B), the

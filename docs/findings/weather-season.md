@@ -1,0 +1,218 @@
+# Weather & season system — harbor ice, storms, the deterministic weather RNG
+
+> Binary: `Patrician3.exe`. Shaped pm94 (2026-07-02), chasing pm93's deferred
+> step-function bodies. Everything below hangs off the **daily weather/season
+> driver** `FUN_004e4984` (timer-wheel opcode `0xd`, quirk #74) — see
+> `game-world-tick.md` §opcode-0xd for the dispatch shell. **Nothing here is
+> ported yet** (needs the town model + scheduled tasks + the operation queue);
+> this doc is the port plan.
+
+## The cast (all six pm93-deferred bodies now read)
+
+| fn | size | role |
+|----|-----:|------|
+| `FUN_004e45c4` | 954B | **freeze step** — daily per-town harbor-ice update (runs day-of-year >332 or <59) |
+| `FUN_004f34a4` | 192B | **thaw/normal step** — calendar-edge writers on the 1st of months 2/4/9 (runs day 59–332) |
+| `FUN_004f3354` | 330B | **every-4th-day rotation** — moves a 1-town "chosen town" flag (bit0 of `town+0x9c4`) |
+| `FUN_004f3264` | 233B | **daily storm-proximity scan** — sets/clears bit1 of `town+0x9c4` per town |
+| `FUN_004e43e4` | 476B | **winter storm spawner** (every 3rd day in winter) — contains an original-engine bug, quirk #75 |
+| `FUN_004e3f44` | 708B | **summer storm spawner** (every 3rd day, Apr–Nov) |
+
+Plus the support cast resolved along the way: the `0x46c320` RNG family, the
+port-reopen task handler `FUN_004e94a4` (wheel opcode `0x35`), the open-water
+test `FUN_004474d0`, and `FUN_00639f78` (= plain `abs(int)`, byte-read).
+
+## The weather RNG — a *stack-local*, deterministically-seeded LCG (quirk #76)
+
+`FUN_0046c320/330/340/350/380` are `__thiscall` methods on a tiny 8-byte RNG
+object (Ghidra elides `ecx` — the quirk #63 pattern; receivers byte-verified
+`lea ecx, [esp+X]` at every weather call site, i.e. **a local**, never a
+global):
+
+```
+0x46c320  init:      state = 1234567890 (0x499602d2); this[1] = 0
+0x46c340  seed(s):   state = s
+0x46c350  next:      state = ror1(state * 0xBB40E64D + 0xA205B063)
+0x46c380  rand(n):   next; return state % n
+0x46c330  "dtor":    1 byte, pure ret (nop)
+```
+
+Both weather users construct the RNG on the stack and **seed it from game
+state**, so every peer computes identical weather from identical state — the
+same multiplayer-sync discipline as the operation queue:
+
+- freeze step seed: `(s16)town[9]+0x304 + town[7]+0x31c + town[3]+0x2e0 +
+  town[0]+0x14` (four arbitrary town fields summed — a cheap state hash;
+  raw offsets `0x5cbc/0x48e4/0x20c8/0x14` off the towns base `[0x6de508]`,
+  stride `0x9f8`).
+- rotation step seed: `town[0]+0x124`.
+- the storm *spawners* instead use CRT `_rand()` (`0x639c03`) — they don't
+  mutate shared state directly; their output goes through the pending-
+  operations queue (`FUN_0054aa70`, opcode `0x78`) which is the sync point.
+
+## The harbor-ice model (per-town fields)
+
+The freeze step (`FUN_004e45c4`, SEH-wrapped, `__thiscall` — entry `ecx` is
+the **timer-wheel object** `0x6dd73c` passed down from the opcode-0xd
+handler) walks all towns (`GAME_WORLD+0x68` array / `+0x10` count) once per
+day in the freeze window. Fields:
+
+| field | meaning |
+|-------|---------|
+| `town+0x9b8` (u32) | **ice amount** |
+| `town+0x9bd` (u8) | **ice level**: `1` = open water; else `(amount>>9)+2` (so 2–5); `\|0x80` when the raw level exceeds 5 = **frozen solid** |
+| `town+0x9bc` (u8) | yesterday's level (copied from `+0x9bd` at the top of each step; a stored `0x80`-flagged value collapses to `5`); doubles as a **season marker** outside the freeze window (see thaw step) |
+| `town+0x9c0` (u32) | ice-warning countdown, in ticks (−`0x100`/day; bit2 of `+0x9c4` mirrors "counting") |
+| `town+0x9c4` (u8) | flag byte: bit0 = rotating chosen-town event (see rotation step), bit1 = storm near town (see proximity scan), bit2 = ice warning active; bit0 is force-cleared while the town has any ice |
+| `town+0x2c8` (u32) | town flags; bit `0x4000000` = **port closed by ice** |
+
+Daily ice update, keyed on absolute day-of-year `GAME_WORLD+0x4` (the freeze
+step re-checks the calendar even though its caller already gated on it):
+
+```
+rate = (x - 2*y + 3600) / 50            // per-town climate rate, see coord table below
+if day >= 333 || day < 32:  amount += (rand(60) + rate) / 3          // accumulate
+elif 32 <= day < 58:        amount -= (rate - rand(rate)) / 3, clamp ≥0   // spring melt
+else (58 <= day <= 332):    amount = 0; countdown = 0; clear bit2    // hard reset
+```
+
+`x`/`y` come from a **per-town-id static coordinate table at `0x6ddbb0`**,
+stride `0x34` (13 dwords), `+0x0` = x, `+0x4` = y, indexed by the `TownId`
+byte from `GAME_WORLD+0x18`; zero in the on-disk image (`.data`), so it's
+populated at world-load — producer untraced. Northern (small y) and eastern
+(large x) towns get a larger `rate`: Baltic ports freeze harder. The same
+table row feeds the storm-proximity scan, so `+0x0/+0x4` being *map
+coordinates* is double-confirmed.
+
+Level bookkeeping (freeze window, or leftover ice outside it): level =
+`(amount>>9)+2`, `|0x80` if >5. If the level **rose** vs yesterday: start the
+warning countdown = `rand(100) + 0x100 + rate*4` ticks, and if the speed-mode
+selector (`[0x6cc3e8]+4`, the still-unidentified singleton) is 3 or 4,
+rescale: `ceil(days) * 60 / {…,30,20}[mode] << 8` (speed-scale table at
+`0x66de7c` = `{120, 90, 60, 30, 20, 900}`; modes 3/4 stretch the warning 2–3×
+in game-days so it lasts comparably in real time).
+
+**Port closure:** while frozen solid (`0x80` set) and the port isn't already
+closed: 1.5% daily chance (`rand(0x6400) < 0x180`) to set `town+0x2c8 |=
+0x4000000`, post **"The port of %s is frozen!"** (format string `0x6b05b8`,
+town name from the global name-pointer table `0x6dda00[idx]`, posted through
+the default view `[0x6cbb40]` via `FUN_0042b4c0`), and schedule wheel task
+opcode `0x35` due `tick + (level+1) * 0x100` (= level+1 days out). To insert
+mid-pump it **drops the wheel's reentrancy guard** (`wheel+0x4 = 0`) around
+`FUN_004d8cf0` and restores it to 1 after — byte-verified; this is why the
+guard exists as a field and not a stack bool.
+
+**Reopen:** opcode `0x35` (`FUN_004e94a4`) reads the town index from task
+payload `+0x8`, clears the `0x4000000` bit, posts **"The port of %s is open
+again!"** (`0x6b05bc`).
+
+## Thaw step (`FUN_004f34a4`) — three calendar-edge writes
+
+Runs daily for day 59–332; only acts when day-of-month (`GAME_WORLD+0x0`
+packed clock, low byte, quirk #62) is 1:
+
+- month index 2: all towns `+0x9bc = 6`, `+0x9bd = 1` (ice level wiped, the
+  "yesterday" slot left at the frozen-solid cap — a season edge marker)
+- month index 4: all towns `+0x9bc = 0`
+- month index 9: all towns `+0x9bc = 1`
+
+So outside the freeze window `+0x9bc` is repurposed as a coarse season code
+(6 → 0 → 1 through the year). Consumers untraced.
+
+## Rotation step (`FUN_004f3354`) — every 4th day, one town gets bit0
+
+In the sailing season (58 < day < 334): seed the stack RNG from
+`town[0]+0x124`, clear bit0 on the previously chosen town (index cached in
+**`GAME_WORLD+0x8f`**, a previously-unmapped byte; `0xff` = none), re-roll
+`rand(town_count)` until ≠ previous, store, set bit0 of the new town's
+`+0x9c4`. In winter: clear the flag and reset `+0x8f = 0xff`. What bit0
+*means* to the consumer side is untraced (some rotating per-town event —
+gameplay-wise, candidates are things like the traveling merchant/snake
+charmer-style visitors).
+
+## Storm registry + daily proximity scan (`FUN_004f3264`)
+
+Live storms are tracked in a **16-entry registry embedded in the SHIPS
+singleton**: base `0x6dd7c0` = `SHIPS+0x20`, stride 12: `{u16 entity_index,
+s16 x, s16 y, u16 state, …}`; `entity_index` points into the scrollmap-entity
+array `[0x6dd7a4]` = `SHIPS+0x4` (stride `0x180`, quirk #72 — storms are
+scrollmap entities like ships; live coords at `entity+0x1e/+0x22`),
+`0xffff`/`>= count` = empty slot.
+
+Daily, for each town: if any registry entry is valid, `state == 0`, and its
+*cached* coords are within a 151-unit box (`abs(x_town − x_storm) < 0x97 &&
+abs(y_town − y_storm) < 0x97`) → set bit1 of `town+0x9c4`, else clear it.
+Cached-vs-live coords differ: the proximity scan uses the registry's stored
+position, the spawners' min-distance check uses the entity's live position.
+
+## Storm spawners — every 3rd day, seasonal
+
+Both run off the daily driver's every-3rd-day gates (quirk #74) **plus** the
+`DAT_006df31c == 0` sim-live gate, both spawn by enqueuing **Operation opcode
+`0x78`** = `{0x78, type, duration, x, y}` via `FUN_0054aa70`
+(`this=STATIC_OPERATIONS@0x6df2f0` — `p3-lib`'s
+`INSERT_INTO_PENDING_OPERATIONS_WRAPPER`), duration = `0xa00 + rand·0x500/0x7fff`
+ticks (10–15 days). The op handler (untraced) is what actually creates the
+entity + registry entry.
+
+Common spawn mechanics:
+- candidate position from a template `{x, y}` plus per-axis jitter
+  `rand·dx/0x7fff`, then scaled to world coords and offset `+0x44` on both
+  axes (map border margin);
+- must pass `FUN_004474d0(&pos)` — an **open-water test**: `__thiscall` on
+  the singleton at `[0x6cbdc8]` (unidentified; byte grid at `this+0x14`,
+  dims `+0x18/+0x1a`), world→cell = `(v*1000 + 0x6e8) / 0xdd0` (cell = 3.536
+  world units), cell byte must be 0. Up to 24 (winter) / 5 (summer) retries;
+- must be ≥ ~70.7 units (`dist² > 4999`) from every live storm in the
+  registry, else re-roll.
+
+**Summer** (`FUN_004e3f44`): gate `0x34 - [0x6df346] > 4` — `[0x6df346]` =
+`STATIC_OPERATIONS+0x56`, the pending-op count, `0x34` the queue capacity:
+needs >4 free slots. `day/9 < 16` (≈ before day 144 / late May) → **type 1**,
+template table `0x672758`; after → **type 0**, table `0x6726e0`. Both tables:
+14 records × 8 bytes `{s16 x, y, dx, dy}` (world = template·0xdd0/1000).
+Template index = `rand·14/0x7fff`; per-index spawn probability bands: type 1
+→ idx<2: ⅓, 2–9: ½, ≥10: 1; type 0 → idx<5: ⅓, 5–12: ½, ≥13: 1. (There's an
+orphan 15th record at `0x6727c8` — a copy of type 0's record 4 — that no
+index can reach.) Spawns at most one storm per invocation.
+
+**Winter** (`FUN_004e43e4`, type 2): iterates the template table at
+`0x6727d0` — 6 records × 14 bytes `{s16 prob, day_lo, day_hi, x, y, dx, dy}`
+(spawn probability `prob/1024`; `day_lo < day < day_hi` is an *abort* window
+≈ the sailing season, belt-and-suspenders vs the caller's winter gate;
+position = template·3 + jitter·3). The intended records are coherent — e.g.
+record 0 `{30, 90, 330, (0,0), jitter (152,36)}` = a 3% daily northern-strip
+storm; records 4/5 are far-eastern (x·3 ≈ 1173/1269). **But the loop is
+buggy** — it advances the record pointer by 2 bytes with bound `0x6727e0`,
+so it evaluates 6 *misaligned sliding windows* instead of the 6 records:
+only window 0 reads record 0 aligned; two windows read garbage overlays with
+inflated probabilities (32%/15%) and coordinates that are actually
+day-window values; two have prob 0; records 1–5 are never read as intended.
+Full derivation: **quirk #75**. A faithful port must reproduce the sliding
+windows, not the intended table.
+
+## Open trails
+
+- **Operation `0x78` handler** — the actual storm entity+registry creation
+  (op-dispatcher case; also storm drift/expiry, and who clears registry
+  entries when `duration` lapses).
+- Consumers of `town+0x9c4` bit0 (rotating event) and bit1 (storm at town),
+  and of the `+0x9bc` season code (6/0/1).
+- `[0x6cbdc8]` — the open-water grid singleton's identity (likely the
+  scrollmap/nav grid; ROADMAP's hex-grid band `0x58****`?).
+- `0x6ddbb0` town-coordinate table's producer (world-load time).
+- Relation of quirk #70's Nov–Jan bit `0x2` (set by `FUN_0051ba10` on a
+  *different* per-town flags field) to this model — two independent
+  winter flags, consumer comparison pending.
+- `GAME_WORLD+0x8f` (chosen-town cache) — `p3-lib` has no field there.
+
+> 📍 `docs/decompiled/by-address/4e45c4.c`, `4f34a4.c`, `4f3354.c`,
+> `4f3264.c`, `4e43e4.c`, `4e3f44.c`, `4e94a4.c`, `46c320.c`–`46c380.c`,
+> `4474d0.c`, `42b4c0.c`. r2 byte-checks this session: full `pdf` of
+> `0x4e45c4` (entry-`ecx` spill at `0x4e45df`, guard drop `0x4e48d4`/
+> `0x4e48e5`, stack-local RNG receivers), `0x4e43e4` (`add ebp, 2` at
+> `0x4e45a5`, bound `0x6727e0`), `0x4f3354` (seed + `0x6de52f`),
+> `0x639f78` (= abs); data dumps `px @ 0x6726e0/0x6727d0` (template
+> tables), `0x66de7c` (speed table), `0x6ddbb0` (zeros on disk).
+> Quirks #74 (daily driver), #75 (winter spawner bug), #76 (weather RNG),
+> #73 (wheel), #72 (SHIPS/entity array), #70 (Nov–Jan flag), #62 (clock).

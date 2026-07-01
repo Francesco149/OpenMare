@@ -2697,3 +2697,87 @@ them exist.
 > first appearance), #69/#70/#73 (`DAT_006df31c` sim-live gate, 4th
 > sighting). `src/worldtick.h` §calendar (the ported day-of-year
 > derivation this confirms).
+
+## 75. The winter-storm spawner has a genuine original-engine bug: it walks its template table with a `short*` increment, so 5 of its 6 records are never read aligned
+
+`FUN_004e43e4` (the every-3rd-day winter storm spawner, weather driver
+quirk #74) iterates a template table at `0x6727d0` whose records are
+byte-for-byte coherent 14-byte structs `{s16 prob, day_lo, day_hi, x,
+y, dx, dy}` — six of them, ending exactly where float constants begin
+(`0x672824`). Read aligned, they describe a sensible design: a 3%-daily
+northern-strip storm `{30, 90, 330, (0,0), jitter(152,36)}`, two
+western, two far-eastern (x·3 ≈ 1173/1269), each with a
+sailing-season abort window (day 59/90–330/364).
+
+The loop doesn't read them aligned. The record pointer advances by
+**2 bytes** per iteration (`add ebp, 2` at `0x4e45a5`) with bound
+`start+0xc` (`cmp ebp, 0x6727e0`) — the classic C bug of incrementing
+a `short*` where a struct pointer was meant, with the bound betraying
+the intended count (6 records → `+6*2`). Retail behavior, therefore:
+six *sliding windows* over the first record and a half. Window 0
+happens to coincide with record 0 (the only storm template that works
+as designed); windows 1, 2 and 5 fire with overlay garbage — window 2
+reads record 0's `day_hi` (330) as its probability (32% daily!) and
+day-window values as coordinates; windows 3/4 read prob 0 and never
+fire. Records 1–5 — most of the Baltic's designed winter-storm
+geography — are dead data.
+
+Two lessons. First, the "obvious cleanup" trap in its purest form: a
+port that walks the table with the *intended* stride would produce
+different (arguably better) weather than retail — more storms in the
+designed places, none of the 32%-probability misaligned ones. The
+drop-in must reproduce the sliding windows. Second, data can prove a
+bug that code alone can't: the disassembly is unambiguous but looks
+merely weird until the table dump shows six coherent stride-14 records
+that the stride-2 loop can't be meaning to read.
+
+Not ported (blocked on the operation queue + scrollmap entities);
+recorded in `findings/weather-season.md` §winter spawner as the
+authoritative spawn spec.
+
+> 📍 `docs/decompiled/by-address/4e43e4.c`; r2 `pdf @ 0x4e43e4`
+> (`add ebp, 2` / `cmp ebp, 0x6727e0`, byte-level), `px @ 0x6727d0`
+> (the six coherent records). `findings/weather-season.md` (full
+> storm-system derivation). Quirk #74 (the daily driver that calls
+> this).
+
+## 76. Weather rolls its dice on a stack-local RNG seeded from a game-state hash — determinism by construction, in a 1997-vintage idiom
+
+The freeze step and the chosen-town rotation (`FUN_004e45c4` /
+`FUN_004f3354`, weather family quirk #74/#75) don't use the CRT
+`rand()` the spawners use, and don't share a global RNG either. Each
+constructs an 8-byte RNG object **on its own stack frame**
+(`lea ecx, [esp+X]` at every call site — Ghidra elides the receiver,
+quirk #63 pattern), seeds it from live game state, rolls a handful of
+numbers, and lets it die with the frame. The generator
+(`FUN_0046c320/340/350/380`) is a ror-1 LCG: `state = ror1(state *
+0xBB40E64D + 0xA205B063)`, `rand(n) = state % n`; the "destructor"
+`FUN_0046c330` is literally `ret`.
+
+The seeds are the tell: the freeze step sums four arbitrary town
+fields (`town[9]+0x304 + town[7]+0x31c + town[3]+0x2e0 +
+town[0]+0x14`); the rotation reads `town[0]+0x124`. Identical world
+state → identical seed → identical weather on every peer, with zero
+network traffic and no shared-RNG ordering hazards — the same
+multiplayer-sync discipline as the operation queue, achieved by
+construction. It also explains why the storm *spawners* are exempt:
+their randomness funnels into `INSERT_INTO_PENDING_OPERATIONS`
+(Operation `0x78`), which is already a sync point, so CRT `rand()` is
+fine there.
+
+Bonus, byte-verified in passing: the freeze step receives the **timer
+wheel** (`0x6dd73c`) as its own `this` (spilled at `0x4e45df`), and
+when it schedules the port-reopen task mid-pump it *drops the wheel's
+reentrancy guard* (`wheel+0x4 = 0`) around the insert and re-arms it
+after — pm92's guard field is not just a pump latch, it's a documented
+handlers-may-insert protocol.
+
+For the port: the RNG is ~10 lines and must be bit-exact (the `%`-of-
+ror1-LCG output feeds gameplay-visible ice levels); the seeding rule
+means weather correctness is testable headlessly from a fixed world
+state, no live capture needed.
+
+> 📍 `docs/decompiled/by-address/46c320.c`–`46c380.c`, `4e45c4.c`,
+> `4f3354.c`; r2: stack-receiver + guard-drop sites in `pdf @
+> 0x4e45c4`, seed load `0x4f339d`. `findings/weather-season.md` (the
+> full family). Quirks #73 (wheel + guard), #63 (elided receivers).
