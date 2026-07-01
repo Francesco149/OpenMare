@@ -1678,7 +1678,7 @@ unconditionally recycled; otherwise the handler's return decides):
 | 0xa, 0x36 | `FUN_004e2cd4(t)` | |
 | 0xb | `FUN_004e37f4(t)` | |
 | 0xc | `FUN_004e38b4()` | enqueued by `FUN_0053a2c0` |
-| 0xd | `FUN_004e4984(t)` | **ice/sailing season** (3rd corroboration, cf. quirk #70), resort |
+| 0xd | `FUN_004e4984(t)` | **the daily weather/season driver** — fully shaped, see §below + quirk #74; self-reschedules `+0x100` (daily) |
 | 0xe | `FUN_004e4a44(t)` | |
 | 0xf | `FUN_004e5664()` | complete |
 | 0x10-0x13 | `FUN_004e63e4/6744/6a54/7a14(t)` | |
@@ -1740,6 +1740,51 @@ mostly small, all in the `0x4db330`-`0x4ecf64` band.
 > Enqueue example: `FUN_0053a2c0` (opcode `0xc`); the third pump caller
 > is `FUN_0060130b`. `p3-lib`: `p3-api/src/scheduled_tasks/` (matches),
 > `data/missions.rs` (conflicts). Quirk #73 (headline write-up).
+
+## `FUN_004e4984` — timer-wheel opcode 0xd: the daily weather/season driver; `GAME_WORLD+0x4` = day-of-year, calendar-anchored (quirk #74)
+
+Shaped as a same-session chaser off quirk #73's opcode table (181
+bytes, takes the task pointer, self-reschedules). The function ROADMAP
+and quirk #70 had independently cited as "ice/sailing-season" is the
+**daily season/weather step**, dispatched from the timer wheel once per
+day:
+
+```
+day = (u16)GAME_WORLD+0x4;                        // "clockword" — now PROVEN day-of-year
+if (day < 59 || day > 332)  FUN_004e45c4();       // freeze step  (≈ Nov 29 - Feb 28)
+else                        FUN_004f34a4();       // thaw/normal step
+if ((day & 3) == 0)         FUN_004f3354();       // every 4th day
+if (DAT_006df31c == 0) {                          // sim-live gate — 4th subsystem using it
+    if (day < 90 || day > 333) { if ((day+2)%3 == 0) FUN_004e43e4(); }   // winter periodic
+    else                       { if  (day%3    == 0) FUN_004e3f44(); }   // summer periodic (Apr 1-Nov 30)
+}
+FUN_004f3264();                                   // daily, unconditional
+task->due += 0x100;  task->payload_day_counter++; // reschedule: tomorrow
+```
+
+The calendar windows are the payoff: absolute day-of-year bounds in a
+weather function anchor `GAME_WORLD+0x4`'s meaning semantically (pm76
+inferred it from live-watch correlation, pm81's port derives it as
+`(tick >> 8) % 365` — this is the first *gameplay* confirmation). The
+freeze window brackets quirk #70's Nov-Jan harbor-ice months exactly,
+and `FUN_0051ba10`'s `param_1` (dispatcher case 3/7 passes
+`GAME_WORLD.u16[4]`) is therefore the day-of-year.
+
+Surface note on the freeze step (`FUN_004e45c4`, 954B, SEH-wrapped):
+walks all towns (`GAME_WORLD+0x68` array, `GAME_WORLD+0x10` count,
+byte-exact reuse) reading per-town state at `town+0x9bd` — the producer
+trail for quirk #70's per-town harbor ice flag, body deferred. Also
+deferred: `FUN_004f34a4` (192B), `FUN_004f3354` (330B), `FUN_004e43e4`
+(476B), `FUN_004e3f44` (708B), `FUN_004f3264` (233B),
+`FUN_0046c320`/`FUN_0046c340` (a guard pair inside the freeze step).
+
+**Not ported** — the six step functions are unread and the freeze step
+needs the town model; the handler shell itself is a trivial port once
+they exist.
+
+> 📍 `docs/decompiled/by-address/4e4984.c`, `4e45c4.c` (surface).
+> Quirk #74 (headline), #73 (the wheel), #70 (harbor ice, consumer
+> side). `src/worldtick.h` §calendar.
 
 ## Still open
 

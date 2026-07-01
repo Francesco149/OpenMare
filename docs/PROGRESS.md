@@ -7,6 +7,32 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-02 (pm93) — M3: timer-wheel opcode 0xd shaped — the daily weather/season driver; `GAME_WORLD+0x4` day-of-year PROVEN with calendar anchors (quirk #74)
+
+Same-day chaser off pm92's opcode table: `FUN_004e4984` (181B), the
+function ROADMAP and quirk #70 had already cited twice from unrelated
+directions, is the **daily season/weather step**. It branches on
+absolute day-of-year windows — freeze processing for days 333-58 (≈ Nov
+29 - Feb 28, exactly bracketing quirk #70's Nov-Jan harbor-ice months),
+a thaw step otherwise, every-4th-day and winter/summer every-3rd-day
+periodic events (the latter pair gated on the `DAT_006df31c` sim-live
+check, its 4th sighting) — then self-reschedules `due += 0x100` (one
+day). The payoff: `GAME_WORLD+0x4` ("clockword") was inferred to be
+day-of-year from watch correlation (pm76) and ported as
+`(tick>>8)%365` (pm81); absolute season windows in a weather function
+are the first *semantic* proof. Also: `FUN_0051ba10`'s argument
+(dispatcher case 3/7) is therefore the day-of-year, and the freeze step
+(`FUN_004e45c4`, surface only) walks all towns reading `town+0x9bd` —
+the producer trail for the harbor ice flag. Six step-function bodies
+deferred; not ported (needs the town model). Docs-only; suite green.
+
+### Next session — likely picks
+
+Unchanged from pm92 except: pick (b)'s flagship example is done — the
+remaining wheel handlers are mostly `0x4db330`-`0x4ecf64` unknowns;
+`FUN_004e45c4` (freeze step, town+0x9bd producer) is now the most-cited
+unread one.
+
 ## 2026-07-02 (pm92) — M3: `FUN_004d85c0` fully shaped — the engine's generic timer wheel; ~46-handler opcode table mapped; only ONE every-tick black box left (quirk #73)
 
 Same-day follow-on to pm91, cashing in the receiver identity it found:

@@ -2648,3 +2648,52 @@ handler is an independently-shapeable, mostly-small function in the
 > view). Quirks #57 (`+0x928` flag), #61 (merchant accessor reuse),
 > #67 (inferred-label caution, applied to `mission.rs`), #70/#72 (the
 > other every-tick receivers), #71 (why labels get re-derived).
+
+## 74. The daily weather/season task proves `GAME_WORLD+0x4` is the day-of-year — with hard calendar anchors: freeze processing runs Nov 29 - Feb 28
+
+`FUN_004e4984` (181 bytes) — the timer wheel's opcode-`0xd` handler
+(quirk #73), and the function ROADMAP + quirk #70 had already cited
+twice as "ice/sailing-season" from unrelated directions — turns out to
+be the **daily season/weather driver**, and it's tiny. It reads
+`DAT_006de4a4` (= `GAME_WORLD+0x4`, the field pm76 named `clockword`,
+"day-of-year-like") as a `u16` and branches on absolute calendar
+windows:
+
+- day `< 0x3b` (59) or `> 0x14c` (332) → `FUN_004e45c4` (the freeze
+  step, 954B — walks all towns via `GAME_WORLD+0x68`/`+0x10`, reading
+  per-town state at `town+0x9bd`); otherwise `FUN_004f34a4` (192B, the
+  thaw/normal step). Day 59 zero-indexed = March 1; day 332 = Nov 29 —
+  i.e. **freeze processing runs ≈ Nov 29 through Feb 28**, exactly
+  bracketing the Nov-Jan harbor-ice months quirk #70 found from the
+  consumer side.
+- every 4th day (`day & 3 == 0`) → `FUN_004f3354` (330B).
+- gated on the sim-live check `DAT_006df31c == 0` (4th subsystem seen
+  using it): outside Apr 1-Nov 30 (`day < 0x5a || day > 0x14d`), every
+  3rd day → `FUN_004e43e4` (476B); inside it, every 3rd day →
+  `FUN_004e3f44` (708B) — a winter/summer pair of periodic weather
+  events, bodies unread.
+- unconditionally daily → `FUN_004f3264` (233B).
+
+Then it reschedules itself: `task->due += 0x100` (exactly one day) and
+increments a day counter in its own payload (`task+0x8`) — confirming
+from the handler side the pump's opcode-`0xd` "handler bumps its own
+due, then resort" flow.
+
+The semantic payoff: `GAME_WORLD+0x4`'s day-of-year reading was
+inferred (pm76 live-watch correlation; pm81's ported
+`(tick >> 8) % 365`) but never anchored to gameplay meaning. Absolute
+season windows in a weather function are that anchor — this is a
+calendar field, full stop. It's also the same value case 3/7 of the
+tick dispatcher passes to `FUN_0051ba10` (its `param_1` is the
+day-of-year), which retroactively sharpens quirk #70's harbor-ice read.
+
+Not ported (the six step functions are unread; the freeze step needs
+the town model). The handler itself would be a trivial port once any of
+them exist.
+
+> 📍 `docs/decompiled/by-address/4e4984.c` (whole function quoted in
+> effect), `4e45c4.c` (surface only). Quirks #73 (the timer wheel it
+> lives in), #70 (harbor ice, the consumer side), #57 (`clockword`'s
+> first appearance), #69/#70/#73 (`DAT_006df31c` sim-live gate, 4th
+> sighting). `src/worldtick.h` §calendar (the ported day-of-year
+> derivation this confirms).
