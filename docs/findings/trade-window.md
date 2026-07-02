@@ -1,6 +1,7 @@
 # Finding: The trade window (CTradeParchment) + the in-game input dispatch
 
-> Last revised: 2026-07-02 (initial — gameplay-trace campaign inc-1 RE).
+> Last revised: 2026-07-02 (pm97 — price model FULLY RESOLVED + ported
+> `src/economy.c`; initial: gameplay-trace campaign inc-1 RE).
 > Binary: `Patrician3.exe`. Method: authored-segtrace replay
 > (`traces/trade_loop.seg.jsonl`, Space @ INGAME+200) + `--call-trace` /
 > `--text-trace` around the keypress frame (539) + static reads.
@@ -174,28 +175,108 @@ Embargo gate: `merchant+0x608` (per-town bitmask, via `FUN_005303c0`).
 | `+0x76c` | flags dword: bit `0x100` = town sells to you (gates `FUN_0052e430`); `!=0` checked before opening trade at all |
 | `+0x76d` | bit 1 = town buys from you (gates `FUN_0052e1d0`) |
 
-### Price functions (formula extraction = next-session chip)
+### Price functions — FULLY RESOLVED (pm97, x87 read)
 
-- **`FUN_0052e1d0(good, town, amount)`** — gold received when SELLING
-  `amount` to the town. Piecewise-linear over the 4 thresholds
-  `town+0x4f0+good*0x10`: walks the bands the post-sale stock spans;
-  per-band multipliers are floats **1.4 / 1.0 / 0.7** (`0x673a08/0c/10`)
-  with linear interpolation inside a band (x87 code Ghidra hides behind
-  `__ftol` — raw disasm at `0x52e2a0..0x52e3xx`). Base per-good price
-  factor still to be located (the multiplier must scale something).
-- **`FUN_0052e430(good, town, amount)`** — cost when BUYING from the town
-  (same shape; refuses to sell below min stock 2000/200 units = 1 load /
-  1 barrel — "town keeps a reserve").
-- Goods count/order: `FUN_0040a8f0()` = goods count; display order table
-  `DAT_00698538` (index→good id); name-pointer table `0x6c0bb0`
-  (`PTR_s_grain_006c0bb0[good_id]`); `DAT_00672c14[good]` = barrel-good
-  flag.
+Both are **`__thiscall`**: `this` = the fixed **economy singleton `0x6de3d8`**
+(NOT a stack arg — the pm96 pseudocode `FUN_0052e1d0(good, town, amount)`
+missed it), stack args `(int good, int town, int amount)`. Caller sets
+`ecx = 0x6de3d8` (e.g. op-1 handler `0x5373f9`).
+
+Both compute the **exact area under a piecewise-linear price-multiplier
+curve `M(s)`** over the stock range the transaction moves through, scaled
+by a per-good base price, truncated to int:
+
+```
+gold = ftol( base_price[good] * ∫ M(s) ds )      ; ftol = FUN_00639c28 (truncate toward 0)
+```
+
+`M(s)` is continuous piecewise-linear with breakpoints at the 4 per-good
+stock thresholds `T[0..3] = *(i32*)(town + 0x4f0 + good*0x10)`
+(ascending). Because each segment is linear, the engine integrates it
+**trapezoidally** — per band it accumulates `width * M(midpoint)` (the
+`fmul 0.5` at `0x66bc58` is the ½ of the trapezoid; loop tail
+`0x52e3b6` sell / `0x52e671` buy). The multiplier *level sets* differ
+sell vs buy and are the two float tables at `0x673a08` / `0x6739e8`:
+
+| curve point | s=0 | s=T0 | s=T1 | s=T2 | s=T3 | s>T3 |
+|-------------|-----|------|------|------|------|------|
+| **SELL** `M_sell` | `E64` | 1.4 | 1.0 | 0.7 | 0.5 | 0.5 |
+| **BUY** `M_buy`   | 4.0 | 1.5 | 1.0 | 0.8 | 0.6 | 0.6 |
+
+- **`E64` = the sell zero-stock (scarcity) multiplier** is NOT a
+  constant: it's `*(float*)(this+0x64)` = `*(float*)0x6de43c`, set by the
+  difficulty init at `0x52e0ce..0x52e1c3` — default **2.0** (`0x673a00`),
+  alternates **2.2** (`0x6739fc`, level 0) / **1.8** (`0x673a04`,
+  level ≥2). The buy side has no equivalent — its zero-stock level is the
+  hardcoded **4.0** (`0x6739e8`). See quirk #79.
+- SELL constants `0x673a08/0c/10/14` = **1.4 / 1.0 / 0.7 / 0.5**;
+  BUY constants `0x6739e8/ec/f0/f4/f8` = **4.0 / 1.5 / 1.0 / 0.8 / 0.6**.
+
+**SELL** (`FUN_0052e1d0`) — gold *received* selling `amount` to town:
+```
+if !(town[0x76d] & 1): return 0        ; "town buys this good" gate
+if amount < 1:         return 0
+stock = max(0, town.stock[good])       ; town+4+good*4
+gold  = base_price[good] * area_M_sell(stock, stock+amount)   ; stock RISES
+return ftol(gold)
+```
+(Fast path `0x52e255`: when `stock ≥ T3` the whole range is in the flat
+0.5 tail → `gold = amount * base_price * 0.5`.)
+
+**BUY** (`FUN_0052e430`) — cost *paid* buying `amount` from town:
+```
+if !(town[0x76c] & 0x100): return 0    ; "town sells this good" gate
+stock = town.stock[good]
+reserve = barrel_flag[good] ? 200 : 2000
+if stock < reserve: return 0           ; won't trade below 1 barrel / 1 load — manual's silent no-op
+post = stock - amount                  ; stock FALLS
+overshoot = (post < 0) ? (amount-stock)*4.0 : 0   ; buying past stock is charged flat 4.0× (quirk #80)
+cost = base_price[good] * (overshoot + area_M_buy(max(0,post), stock))
+if town.specialty (byte town[0x6f0]) == good: cost *= 1.15   ; 0x673a7c — specialty surcharge (quirk #80)
+return ftol(cost)
+```
+
+- **base_price[good]** = `*(float*)(0x673a18 + good*4)` — the 20-entry
+  per-good factor table, dumped in full below. This is the "base per-good
+  price factor" pm96 said was still to be located.
+- **barrel_flag[good]** = `*(u8*)(0x672c14 + good)` (0 = load-good,
+  reserve 2000 = 1 load; 1 = barrel-good, reserve 200 = 1 barrel).
+- The economy singleton `0x6de3d8` also holds two per-good **inverse-price
+  tables** (`this[good]` and `this[0x68+good*4]`, both = `1.0/base_price`,
+  `0x66bc80`=1.0 numerator) built by the same init — used elsewhere (avg-
+  price / units-per-gold display), not by the two price fns.
+
+### The goods table (20 goods) — names ↔ base prices ↔ unit
+
+Names from `0x6c0bb0[good]→str`; base price `0x673a18[good]`; barrel flag
+`0x672c14[good]`. Display order (`0x698538`) is identity 0..19. Goods
+count `FUN_0040a8f0()` = `goodsmgr->[0x14]`. Internal stock unit =
+barrel/200 (1 load = 2000 units = 10 barrels).
+
+| id | good | base_price | unit | id | good | base_price | unit |
+|---:|------|-----------:|------|---:|------|-----------:|------|
+| 0 | grain      | 0.0550 | load   | 10 | whale oil  | 0.4125 | barrel |
+| 1 | meat       | 0.4786 | load   | 11 | timber     | 0.0275 | load   |
+| 2 | fish       | 0.2201 | load   | 12 | iron goods | 1.2780 | barrel |
+| 3 | beer       | 0.1740 | barrel | 13 | leather    | 1.1200 | barrel |
+| 4 | salt       | 0.1425 | barrel | 14 | wool       | 0.4400 | load   |
+| 5 | honey      | 0.5500 | barrel | 15 | pitch      | 0.2780 | barrel |
+| 6 | spices     | 1.4000 | barrel | 16 | pig iron   | 0.4400 | load   |
+| 7 | wine       | 1.1000 | barrel | 17 | hemp       | 0.2200 | load   |
+| 8 | cloth      | 1.0340 | barrel | 18 | pottery    | 0.8550 | barrel |
+| 9 | skins      | 3.3825 | barrel | 19 | bricks     | 0.0399 | load   |
+
+The premium goods (skins 3.38, spices 1.4, iron goods 1.28, leather 1.12,
+wine 1.1, cloth 1.03) are exactly the strategy guides' high-profit list;
+bulk goods (grain 0.055, timber 0.0275, bricks 0.04) are cheap — the base
+table IS the economy's value backbone. Ported: `src/economy.{c,h}`
+(host-tested, 20-good table + both curves).
 
 The displayed buy/sell columns are cached per-good in the window object
 (`[good+0x149]` town stock, `[good+0x162]` own stock, `[good+0x17b]`/
-`[good+0x18f]` prices, dword-index units); their refresh site (likely
-calling `FUN_0052e1d0/e430` with the qty-per-click) is still to be read —
-it will cross-check the formula.
+`[good+0x18f]` prices); their refresh site (calling the two fns with the
+qty-per-click for the *displayed* average) is still to be read — it will
+cross-check the formula live.
 
 ## Determinism note (matters for port testing)
 

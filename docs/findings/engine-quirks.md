@@ -2871,3 +2871,75 @@ are destroyed on the spot (with event 0x17 to any open ship-list UI).
 > 📍 `docs/decompiled/by-address/516cc0.c` (wear at the top, staggered
 > op enqueue), `506720.c` (aging step ×3 sites, wreck fork),
 > `517170.c` (harbor snap). `findings/ships-convoys.md`. Quirks #77, #61.
+
+## 79. Town buy/sell prices are the exact integral under a piecewise-linear multiplier curve — with asymmetric level sets and a sell-side scarcity level that is a difficulty *variable*, not a constant
+
+The trade-window transaction price (`FUN_0052e1d0` sell, `FUN_0052e430`
+buy — both `__thiscall` on the economy singleton `0x6de3d8`) is not a
+lookup or a simple slope. Each is:
+
+```
+gold = ftol( base_price[good] * ∫ M(s) ds )
+```
+
+integrated over the stock range the trade *moves* (sell: `stock →
+stock+amount`, rising; buy: `stock → stock-amount`, falling). `M(s)` is a
+continuous piecewise-linear multiplier with breakpoints at the 4 per-good
+stock thresholds `T[0..3] = town+0x4f0+good*0x10`. The engine integrates
+each linear segment **trapezoidally** — `width * M(midpoint)` per band
+(the `fmul 0.5` at `0x66bc58` is the trapezoid ½; sell loop tail
+`0x52e3b6`, buy `0x52e671`).
+
+The two curves are **asymmetric** (a spread the player arbitrages):
+
+| point | s=0 | T0 | T1 | T2 | T3 | >T3 |
+|-------|-----|----|----|----|----|-----|
+| SELL  | **E64** | 1.4 | 1.0 | 0.7 | 0.5 | 0.5 |
+| BUY   | 4.0 | 1.5 | 1.0 | 0.8 | 0.6 | 0.6 |
+
+Levels are the float tables `0x673a08` (sell 1.4/1.0/0.7/0.5) and
+`0x6739e8` (buy 4.0/1.5/1.0/0.8/0.6). The catch: the **sell zero-stock
+level `E64` is `*(float*)(this+0x64)` = `0x6de43c`, a runtime variable**
+set by the difficulty init (`0x52e0ce..0x52e1c3`) — default **2.0**
+(`0x673a00`), alternatives **2.2** (level 0) / **1.8** (level ≥2). Every
+other level is a hardcoded constant; this one alone is data. An obvious
+port would bake 2.0 and silently break non-default difficulties. The buy
+side has no analogue — its zero-stock 4.0 is a hard constant.
+
+Consequence the manual describes but doesn't explain: "when you set a
+large number of items per transaction the average price sinks" — because
+a bigger `amount` integrates across *lower* bands, so `gold/amount` (the
+displayed unit price) falls. It's the integral, not a spot price.
+
+> 📍 r2 `pdf @ 0x52e1d0` / `@ 0x52e430`; init `@ 0x52e0ce`.
+> `findings/trade-window.md` §"Price functions — FULLY RESOLVED".
+> Ported: `src/economy.c`. See quirk #80 (buy-side edge cases).
+
+## 80. Buying past a town's stock is charged a flat 4× base, the town keeps a hard 1-barrel/1-load reserve, and buying its specialty good costs 15% extra
+
+Three buy-side (`FUN_0052e430`) rules an integral-only reading would miss,
+each a deliberate faithful-reproduce target:
+
+1. **Overshoot pricing** (`0x52e4bf`): if `amount > stock`, the part
+   beyond the town's stock (`amount - stock` units) is charged at the
+   flat top-scarcity **4.0×** base (`0x6739e8`), as if the curve
+   continues at 4.0 for `s < 0`. So a whale can buy a near-empty town
+   dry and pay a premium for the last units — you don't get to buy
+   phantom stock cheaply.
+2. **Reserve floor** (`0x52e48d`): the town refuses to sell *at all*
+   (returns 0 = the manual's "nothing happens") while its current stock
+   is below a reserve — **200** units (1 barrel) for barrel-goods,
+   **2000** units (1 load) for load-goods, keyed by the barrel flag
+   `0x672c14[good]`. The gate is on *current* stock, checked before any
+   integration.
+3. **Specialty surcharge** (`0x52e6d3`): if the good equals the town's
+   specialty (`byte town+0x6f0`), the whole cost is multiplied by
+   **1.15** (`0x673a7c`) — the town charges a premium for its own signature
+   produce. (Distinct from `town+0x6f1`, the special-standing merchant id
+   the sell gate reads.)
+
+The sell side has none of these: it always accepts (given the `+0x76d`
+bit-1 "town buys" gate), stock only rises, and there's no specialty term.
+
+> 📍 r2 `pdf @ 0x52e430`. `findings/trade-window.md`. Ported:
+> `src/economy.c` (all three, host-tested). See quirk #79.
