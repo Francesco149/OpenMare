@@ -105,9 +105,13 @@ p3-lib-confirmed fields marked `(p3)`. New fields from this read:
              0x100 storm-damage, 0x200 fleet variant, 0x1000 autoroute)
 +0x3d  u8    more view flags (bit0 sunk, bit1 aging step, bit3, bit4,
              bit5 moved-a-cell)
-+0x3e  u16   age/wear counter: +1 per tick in port once a day past +0x44,
-             −1 per 32 ticks at sea; wraps at 0x700 → +0x3f = 7
-+0x3f  u8    set to 7 when +0x3e wraps (damage/decay stage?)
++0x3e  s16   idle-age counter — ONE u16 spanning "+0x3e/+0x3f" (retail
+             writes its low/high bytes separately; the decompile renders
+             byte ops): +1 per tick in port once a day past +0x44,
+             SATURATES at 0x700 (low←0, high←7 — high byte ≈ idle days
+             0–7); −1 per 32 ticks at sea with a floor around −0x100
+             (the sea branch clamps the high byte at (char)−1). Every
+             0x100 crossing dirties the view (`dirty │= 0x200`)
 +0x40  u16   crew count (vs per-type table 0x673664; cleared on wreck)
 +0x42  u16   side-record index (see container +0x00), 0xffff = none
 +0x44  u32   tick of last departure (aging base; set on launch)
@@ -182,8 +186,9 @@ Shape:
 
 Common in-port bookkeeping ("aging step", states 0/1/10 and convoy case 1):
 once `tick > ship+0x44 + 0x100` (a day since departure/arrival), `+0x3e`
-increments each tick; every 0x100 it dirties the view (`+0x3d |= 2`), and
-at 0x700 it wraps to 0 and sets `+0x3f = 7`.
+increments each tick; every 0x100 it dirties the view (`dirty |= 0x200`),
+and it saturates at 0x700 (see the field table — the high byte counts
+idle days 0–7).
 
 ### Port-list states (walk unlinks/relinks via `ship+0x6`)
 
@@ -252,9 +257,13 @@ Walks all 16 registry slots (`SHIPS+0x20`, stride 0xc). Per live storm:
   overlay cache (`FUN_0044f940`). If the ship's own destination waypoint
   is inside the storm box, no detour.
 - Ships within **dist² < 0x310 (28 units)** of the core:
-  - **type 0** (late-summer): health −= `max_health >> 6` (min 1), flag
-    `+0x3c |= 0x100`; whole convoy if in one (convoy+0x18 |= 0x100).
-    THEN the stall (below).
+  - **type 0** (late-summer): health −= `max_health >> 6`, flag
+    `dirty |= 0x100`; if the victim is in a convoy, EVERY member takes
+    the hit, each clamped to min 1 HP — but a SOLO ship is **not
+    clamped** (storms sink loners outright; convoys only get softened).
+    Corollary: when several members of one convoy sit in the core, each
+    triggers its own convoy-wide pass — members get damaged once per
+    in-core member per storm tick. THEN the stall (below).
   - **type 1** (early-summer): stall only, no damage.
   - **type 2** (winter): health −= `max_health >> 5` (double damage),
     **no stall**.

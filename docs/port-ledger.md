@@ -14,12 +14,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **4164** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 5018
 - non-thunk engine functions total: 9182 (of 9217 incl. thunks)
-- touched: **100** (2.3% of engine-proper) — tested 52, ported 48
-- code bytes touched: **3.4%** (60,544 / 1,767,587 B of engine-proper)
-- unported: **9082**
+- touched: **111** (2.6% of engine-proper) — tested 63, ported 48
+- code bytes touched: **3.8%** (66,442 / 1,767,587 B of engine-proper)
+- unported: **9071**
 - orphan refs in src/ not in this table: 48 (34 are SGL-DLL `0x05*`, 14 other)
 
-## tested (52) — ported + host unit suite
+## tested (63) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -46,7 +46,18 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4caad0 | FUN_004caad0 | 126 | menu_scene.h |
 | 0x4f9770 | FUN_004f9770 | 437 | tow.c, tow.h |
 | 0x4f9b40 | FUN_004f9b40 | 307 | tow.c, tow.h, worldload.h |
+| 0x5051e0 | FUN_005051e0 | 170 | ships.c, ships.h |
+| 0x505290 | FUN_00505290 | 303 | ships.c |
+| 0x5053c0 | FUN_005053c0 | 1602 | ships.c, ships.h |
+| 0x507d60 | FUN_00507d60 | 570 | ships.c, ships.h |
+| 0x507fb0 | FUN_00507fb0 | 1018 | ships.c, ships.h |
+| 0x50ce50 | FUN_0050ce50 | 352 | ships.c, ships.h |
+| 0x50d040 | FUN_0050d040 | 122 | ships.c, ships.h |
+| 0x50d0c0 | FUN_0050d0c0 | 483 | ships.c, ships.h |
 | 0x515d20 | FUN_00515d20 | 14 | worldcam.c, worldcam.h |
+| 0x516840 | FUN_00516840 | 103 | ships.c, ships.h |
+| 0x516cc0 | FUN_00516cc0 | 1058 | ships.h |
+| 0x5170f0 | FUN_005170f0 | 117 | ships.c, ships.h |
 | 0x51e8d0 | FUN_0051e8d0 | 199 | tow.h |
 | 0x5303c0 | FUN_005303c0 | 24 | minimap.c, worldtick.h |
 | 0x530e80 | FUN_00530e80 | 548 | worldtick.c, worldtick.h |

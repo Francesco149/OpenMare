@@ -83,15 +83,19 @@ OUT_WORLDSIMOBJ  := build/run_worldsim_obj
 OBJS_WORLDTICK := build/worldtick.o build/test_worldtick.o
 OUT_WORLDTICK  := build/run_worldtick
 
+# --- test: ships (M3 SHIPS at-sea core: storms/movement/order-list, pure C) ---
+OBJS_SHIPS := build/ships.o build/test_ships.o
+OUT_SHIPS  := build/run_ships
+
 TEST_BINS := $(OUT_GLCFG) $(OUT_ANCHOR) $(OUT_VIEW) $(OUT_MENUSCENE) \
              $(OUT_TOWN) $(OUT_TOWNREC) $(OUT_WORLD) $(OUT_NAVMAP) $(OUT_TOW) \
              $(OUT_WORLDCAM) $(OUT_SEGTRACE) $(OUT_CREATURE) $(OUT_WORLDSIMOBJ) \
-             $(OUT_WORLDTICK)
+             $(OUT_WORLDTICK) $(OUT_SHIPS)
 DEPS := $(OBJS_GLCFG:.o=.d) $(OBJS_ANCHOR:.o=.d) $(OBJS_VIEW:.o=.d) \
         $(OBJS_MENUSCENE:.o=.d) $(OBJS_TOWN:.o=.d) $(OBJS_TOWNREC:.o=.d) \
         $(OBJS_WORLD:.o=.d) $(OBJS_NAVMAP:.o=.d) $(OBJS_TOW:.o=.d) \
         $(OBJS_WORLDCAM:.o=.d) $(OBJS_SEGTRACE:.o=.d) $(OBJS_CREATURE:.o=.d) \
-        $(OBJS_WORLDSIMOBJ:.o=.d) $(OBJS_WORLDTICK:.o=.d)
+        $(OBJS_WORLDSIMOBJ:.o=.d) $(OBJS_WORLDTICK:.o=.d) $(OBJS_SHIPS:.o=.d)
 
 .PHONY: all run clean fixtures
 all: $(TEST_BINS)
@@ -210,6 +214,9 @@ $(OUT_WORLDSIMOBJ): $(OBJS_WORLDSIMOBJ)
 
 $(OUT_WORLDTICK): $(OBJS_WORLDTICK)
 	$(CC) $(LDFLAGS) -o $@ $(OBJS_WORLDTICK)
+
+$(OUT_SHIPS): $(OBJS_SHIPS)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_SHIPS)
 
 build:
 	@mkdir -p $@

@@ -7,6 +7,55 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-02 (pm95b) — M3: `src/ships.{c,h}` lands — the SHIPS at-sea core PORTED and host-tested (100 checks); two byte-precision corrections to the pm95 read
+
+Same-day port of the morning's RE, pm95 pick 1 (first slice). New module
+`src/ships.{c,h}` implements the **at-sea core**: the container (entity +
+convoy arrays, four free lists, three active list heads, the 16-slot
+storm registry, player counters), entity alloc (`0x507d60` grow-by-0x40
+semantics) and the unlink-from-everything destructor (`FUN_00507fb0`),
+the full x-sorted order list (`FUN_0050d040` unlink / `FUN_0050ce50`
+splice with its defensive half-unlink + sea-anchor clamp /
+`FUN_0050d0c0` bubble re-sort, translated write-for-write), the
+byte-exact speed formula (`FUN_005170f0`, base table `0x67366c` dumped:
+{635, 693, 520, 578}), the **storm system** (`FUN_005051e0` spawn +
+`FUN_005053c0` storm tick + `FUN_00505290` avoidance — quirk #77
+verbatim) and the **movement/wear step** (`FUN_00516cc0` — quirk #78),
+with a `ships_env_t` seam for everything outside the container (nav
+class35, view class37, merchant/town accessors, op queue) in the
+worldtick-hooks style. The state-machine walk, convoy pump, and in-port
+AI band are the documented next slice. `tests/test_ships.c`: 100 checks
+(alloc/grow/free-list segregation, order-list sort/scan/defensive
+orphaning, hand-derived speed vectors, storm spawn/cap/expiry/
+stationarity, damage asymmetry, stall-to-cell-edge, type matrix,
+avoidance gating + safe-waypoint selection, wear cadence, derelict-op
+stagger, waypoint advance/arrival/open-sea endpoint). Suite green
+(now 15 binaries); mingw build links the module.
+
+**Two corrections to pm95's docs, caught by implementing against the
+bytes** (both fixed in quirks #77/#78 + the findings doc): (1) storm
+damage's min-1-HP clamp applies ONLY to convoy members — solo ships are
+unclamped and can be storm-sunk outright (and N in-core members of one
+convoy each trigger the convoy-wide pass: N× damage per storm tick);
+(2) `ship+0x3e/+0x3f` is ONE u16 idle-age counter that SATURATES at
+0x700 (high byte = idle days 0–7), not a wrapping counter plus a stage
+byte. Also pinned: `+0x3c/+0x3d` are one u16 dirty-flags field (the
+"storm damage" and "sinking" marks are the same bit 0x100), and the
+frozen-port bounce writes counter `0x100` = a one-day state-1 wait.
+Ledger hygiene: unported functions are cited in src/ comments as bare
+`0x...` VAs so the derived coverage counts only the 11 genuinely
+ported functions.
+
+### Next session — likely picks
+
+1. **Slice 2 of `src/ships.c`**: the `FUN_00506720` state-machine walk
+   itself (port + sea + convoy loops) over these primitives, with the
+   unread in-port AI band (`0x518860`/`0x518b80`) as NULL hooks.
+2. **`FUN_00502110`** (2271B, convoy movement) — unblocks the convoy
+   half of the machine.
+3. **Map `FUN_00535760`'s opcode table** (0x0–0xc0).
+4. Standing deep-dives / backlog per pm95.
+
 ## 2026-07-02 (pm95) — M3: the SHIPS tick fully shaped — ship/convoy state machine + the storm tick; storms turn out to be STATIONARY (quirks #77, #78; new `findings/ships-convoys.md`)
 
 The last untouched every-tick dispatcher callee is down:

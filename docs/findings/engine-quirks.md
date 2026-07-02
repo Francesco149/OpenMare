@@ -2804,9 +2804,13 @@ The mechanics a port must reproduce exactly:
   pass — exists *for this scan*.
 - **Damage** (dist² < 0x310, i.e. 28 units): type 0 (late-summer)
   `health −= max_health >> 6`; type 2 (winter) `>> 5` (double); type 1
-  (early-summer) **none**. Clamped to min 1 — storms soften, the at-sea
-  wear (quirk #78) or combat finishes. Convoy-wide when the victim is
-  in a convoy (`convoy+0x18 |= 0x100`, every member hit).
+  (early-summer) **none**. The clamp is ASYMMETRIC (correction found
+  while porting, pm95b): convoy members are clamped to min 1 HP —
+  storms only soften convoys — but a SOLO ship is **not clamped** and
+  can be sunk outright. Convoy-wide when the victim is in a convoy
+  (`convoy+0x18 |= 0x100`, every member hit) — and since each in-core
+  member triggers its own convoy-wide pass, a convoy with N ships in
+  the core damages every member N times per storm tick.
 - **The stall** (types 0 and 1 only — winter storms damage but do NOT
   stall): subtract the ship's own velocity from its 16.16 position in a
   loop, committing only while the integer cell stays the same. The
@@ -2840,12 +2844,16 @@ Three time-based behaviors a port would plausibly get wrong:
    storm or combat. At 468 ms/tick that's ~1 HP per 1.9 s. Since storm
    damage clamps to 1 HP minimum, this wear (or combat) is what
    actually sinks neglected ships (health < 1 → status 0x11 wreck).
-2. **The aging counter** (`ship+0x3e`): in port it increments once per
-   tick, but only once `tick > ship+0x44 + 0x100` — i.e. the ship has
-   been idle for a full day since its departure stamp. Every 0x100
-   increments it dirties the view; at 0x700 it wraps and sets
-   `ship+0x3f = 7`. At sea it *decays* (−1 every 32nd tick). Whatever
-   +0x3f=7 means visually, the asymmetric charge/discharge is deliberate.
+2. **The idle-age counter** (`ship+0x3e`, one u16 — retail pokes its
+   low/high bytes separately, which the decompile renders as a "+0x3f"
+   byte field): in port it increments once per tick, but only once
+   `tick > ship+0x44 + 0x100` — i.e. the ship has been idle for a full
+   day since its departure stamp. Every 0x100 increments it dirties the
+   view, and it SATURATES at 0x700 (low byte←0, high byte←7): the high
+   byte is effectively "days idle, 0–7". At sea it *decays* (−1 every
+   32nd tick, high byte floored at (char)−1). The asymmetric
+   charge/discharge is deliberate (pm95b correction: earlier text
+   called this a wrap + separate stage byte — it's one saturating u16).
 3. **Derelict recovery is multiplayer-synced**: an AI ship in status 0xf
    with no route enqueues Operation `{0, ship, town, x, y}` (town =
    destination, else the owner's home town `merchant+0x19`; coordinates

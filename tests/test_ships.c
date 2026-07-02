@@ -1,0 +1,612 @@
+/*
+ * test_ships.c — the M3 SHIPS at-sea core (src/ships.c): entity
+ * alloc/free, the x-sorted order list, the byte-exact speed formula,
+ * the storm system (quirk #77), and the movement/wear step (quirk #78).
+ *
+ * Pure logic: no fixtures, no I/O. Expected speed values are hand-derived
+ * from the FUN_005170f0 formula with the dumped 0x67366c table; storm
+ * expectations follow docs/findings/ships-convoys.md's storm-tick section
+ * verbatim (incl. the solo-vs-convoy damage-clamp asymmetry).
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "ships.h"
+
+static int failures = 0;
+static int total    = 0;
+
+#define EXPECT(cond, fmt, ...) do {                              \
+    total++;                                                     \
+    if (!(cond)) {                                               \
+        failures++;                                              \
+        fprintf(stderr, "  FAIL " #cond " — " fmt "\n",          \
+                ##__VA_ARGS__);                                  \
+    }                                                            \
+} while (0)
+
+/* ── env instrumentation ── */
+
+typedef struct {
+    int dirty_calls;
+    int drop_route_calls;
+    uint16_t last_dropped;
+    int detour_calls;
+    uint16_t last_safe_wp;
+    int aim_calls;
+    uint32_t last_aim_speed;
+    int16_t last_aim_x, last_aim_y;
+    int pos_to_town_ret;
+    int op_calls;
+    uint16_t last_op[5];
+    int event_calls;
+    uint16_t last_event_code;
+    uint8_t  last_event_merchant;
+    int ai_merchants;      /* bitmask by merchant index */
+} envstate_t;
+
+static int cb_is_ai(void *ctx, uint8_t m)
+{ return ((envstate_t *)ctx)->ai_merchants >> m & 1; }
+
+static uint8_t cb_home(void *ctx, uint8_t m)
+{ (void)ctx; (void)m; return 7; }
+
+static int cb_approach(void *ctx, uint8_t town, int16_t *x, int16_t *y)
+{ (void)ctx; *x = (int16_t)(town * 100); *y = (int16_t)(town * 100 + 50); return 1; }
+
+static uint8_t cb_detour(void *ctx, ship_t *ship, int16_t sx, int16_t sy,
+                         uint16_t safe_wp)
+{
+    envstate_t *st = (envstate_t *)ctx;
+    (void)ship; (void)sx; (void)sy;
+    st->detour_calls++;
+    st->last_safe_wp = safe_wp;
+    return 0;                 /* static test route: never heap-owned */
+}
+
+static void cb_aim(void *ctx, ship_t *ship, uint32_t speed,
+                   int16_t wx, int16_t wy)
+{
+    envstate_t *st = (envstate_t *)ctx;
+    (void)ship;
+    st->aim_calls++;
+    st->last_aim_speed = speed;
+    st->last_aim_x = wx;
+    st->last_aim_y = wy;
+}
+
+static int cb_pos_to_town(void *ctx, int16_t x, int16_t y)
+{ (void)x; (void)y; return ((envstate_t *)ctx)->pos_to_town_ret; }
+
+static void cb_dirty(void *ctx)
+{ ((envstate_t *)ctx)->dirty_calls++; }
+
+static void cb_drop_route(void *ctx, uint16_t id)
+{
+    envstate_t *st = (envstate_t *)ctx;
+    st->drop_route_calls++;
+    st->last_dropped = id;
+}
+
+static void cb_op(void *ctx, const uint16_t rec[5])
+{
+    envstate_t *st = (envstate_t *)ctx;
+    st->op_calls++;
+    memcpy(st->last_op, rec, sizeof(st->last_op));
+}
+
+static void cb_event(void *ctx, uint8_t merchant, uint16_t code,
+                     int16_t x, int16_t y, uint16_t arg)
+{
+    envstate_t *st = (envstate_t *)ctx;
+    (void)x; (void)y; (void)arg;
+    st->event_calls++;
+    st->last_event_code = code;
+    st->last_event_merchant = merchant;
+}
+
+static envstate_t ES;
+
+static int16_t ship_ix(const ship_t *e) { return (int16_t)(e->x >> 16); }
+static int16_t ship_iy(const ship_t *e) { return (int16_t)(e->y >> 16); }
+
+static ships_env_t make_env(void)
+{
+    ships_env_t env;
+    memset(&env, 0, sizeof(env));
+    memset(&ES, 0, sizeof(ES));
+    ES.pos_to_town_ret = -1;
+    env.ctx = &ES;
+    env.player = 0;
+    env.merchant_count = 4;
+    env.town_count = 40;
+    env.sim_live = 1;
+    env.merchant_is_ai = cb_is_ai;
+    env.merchant_home_town = cb_home;
+    env.town_approach = cb_approach;
+    env.nav_detour = cb_detour;
+    env.nav_aim = cb_aim;
+    env.nav_pos_to_town = cb_pos_to_town;
+    env.view_dirty = cb_dirty;
+    env.view_drop_route = cb_drop_route;
+    env.enqueue_op = cb_op;
+    env.post_event = cb_event;
+    return env;
+}
+
+static void set_pos(ship_t *e, int16_t x, int16_t y)
+{
+    e->x = (uint32_t)(uint16_t)x << 16;
+    e->y = (uint32_t)(uint16_t)y << 16;
+}
+
+/* alloc + place a plain ship at (x,y) with sane vitals */
+static uint16_t mk_ship(ships_t *s, int16_t x, int16_t y)
+{
+    uint16_t id = ships_alloc(s, 0);
+    ship_t *e = &s->ships[id];
+    set_pos(e, x, y);
+    e->owner = 0;
+    e->capacity = 1000;
+    e->max_health = 6400;
+    e->health = 6400;
+    return id;
+}
+
+/* walk the order chain leftmost-first; returns count, ids into out[] */
+static int order_chain(ships_t *s, uint16_t from, uint16_t *out, int max)
+{
+    uint16_t cur = from;
+    int n = 0;
+    /* rewind to the leftmost */
+    while (cur < s->ships_size && s->ships[cur].order_prev < s->ships_size)
+        cur = s->ships[cur].order_prev;
+    while (cur < s->ships_size && n < max) {
+        out[n++] = cur;
+        cur = s->ships[cur].order_next;
+    }
+    return n;
+}
+
+/* ── tests ── */
+
+static void test_alloc_free(void)
+{
+    ships_t s;
+    uint16_t a, b;
+    ships_init(&s);
+
+    a = ships_alloc(&s, 0);
+    EXPECT(a != SHIPS_NONE, "first alloc works");
+    EXPECT(s.ships_size == SHIPS_GROW, "grew by 0x40, got %u", s.ships_size);
+    EXPECT(s.ships[a].status == 0, "fresh record status 0");
+    EXPECT(s.ships[a].next == SHIPS_NONE, "fresh record unlinked");
+    EXPECT(s.ships[a].owner == 0xff, "fresh record unowned");
+
+    /* exhaust the first block */
+    {
+        int i;
+        for (i = 1; i < (int)SHIPS_GROW; i++)
+            (void)ships_alloc(&s, 0);
+        b = ships_alloc(&s, 0);
+        EXPECT(s.ships_size == 2 * SHIPS_GROW, "second grow, got %u",
+               s.ships_size);
+        EXPECT(b == SHIPS_GROW, "second block starts at 0x40, got %u", b);
+    }
+
+    /* free + reuse */
+    s.ships[a].flags137 = 0;
+    ships_free(&s, NULL, a);
+    EXPECT(s.ships[a].status == SHIP_ST_FREE, "freed record marked FREE");
+    EXPECT(s.free_ships == a, "freed record heads the free list");
+    ships_free(&s, NULL, a);                 /* double free must be safe */
+    EXPECT(s.free_ships == a, "double free is a no-op");
+    b = ships_alloc(&s, 0);
+    EXPECT(b == a, "freed record is reused");
+
+    /* segregated free list */
+    s.ships[b].flags137 = 1;
+    ships_free(&s, NULL, b);
+    EXPECT(s.free_ships_alt == b, "flags137 lands on the alt list");
+    {
+        uint16_t c = ships_alloc(&s, 0);
+        EXPECT(c != b, "alloc does not draw from the alt list");
+    }
+    ships_destroy(&s);
+}
+
+static void test_order_list(void)
+{
+    ships_t s;
+    uint16_t a, b, c, chain[8];
+    int n;
+    ships_init(&s);
+
+    a = mk_ship(&s, 20, 0);
+    b = mk_ship(&s, 10, 0);
+    c = mk_ship(&s, 30, 0);
+
+    /* anchor the list on `a` (retail: the first at-sea entity) */
+    s.sea_head = a;
+    s.ships[a].order_prev = SHIPS_NONE;
+    s.ships[a].order_next = SHIPS_NONE;
+
+    ships_order_splice(&s, b, SHIPS_NONE);   /* clamps to anchor a */
+    ships_order_splice(&s, c, a);
+    n = order_chain(&s, a, chain, 8);
+    EXPECT(n == 3, "3 entities linked, got %d", n);
+    EXPECT(chain[0] == b && chain[1] == a && chain[2] == c,
+           "ascending x order b(10) a(20) c(30), got %u %u %u",
+           chain[0], chain[1], chain[2]);
+
+    /* move b to the right and resort */
+    set_pos(&s.ships[b], 25, 0);
+    ships_order_resort(&s, b);
+    n = order_chain(&s, a, chain, 8);
+    EXPECT(n == 3 && chain[0] == a && chain[1] == b && chain[2] == c,
+           "resort moved b between a and c, got %u %u %u",
+           chain[0], chain[1], chain[2]);
+
+    /* unlink the middle */
+    ships_order_unlink(&s, b);
+    n = order_chain(&s, a, chain, 8);
+    EXPECT(n == 2 && chain[0] == a && chain[1] == c,
+           "unlink patched neighbors, got n=%d", n);
+    EXPECT(s.ships[b].order_prev == SHIPS_NONE &&
+           s.ships[b].order_next == SHIPS_NONE, "unlinked entity cleared");
+
+    /* re-splicing an already-linked entity only resorts */
+    set_pos(&s.ships[c], 5, 0);
+    ships_order_splice(&s, c, a);
+    n = order_chain(&s, a, chain, 8);
+    EXPECT(n == 2 && chain[0] == c && chain[1] == a,
+           "splice of linked entity resorted to front, got %u %u",
+           chain[0], chain[1]);
+    ships_destroy(&s);
+}
+
+static void test_speed(void)
+{
+    ship_t e;
+    memset(&e, 0, sizeof(e));
+    e.type = 0;                     /* base 635 */
+    e.capacity = 1000;
+    e.max_health = 1000;
+    e.health = 1000;
+    e.load = 0;
+    /* full health: factor = 1000*0x82/1000 + 0xa5 = 0x127 -> clamp 0x100;
+     * speed = ((0x1000*635)>>12) * 0x100 >> 10 = 635*256/1024 = 158 */
+    EXPECT(ship_speed(&e) == 158, "empty/full-health snaikka = 158, got %u",
+           ship_speed(&e));
+    /* half load: load_f = 0x1000 - 500*0x266/1000 = 0x1000-307 = 3789;
+     * (3789*635)>>12 = 587; *0x100>>10 = 146 */
+    e.load = 500;
+    EXPECT(ship_speed(&e) == 146, "half-load = 146, got %u", ship_speed(&e));
+    /* battered: health 10 -> 10*0x82/1000+0xa5 = 0xa6 < 0xcc floor;
+     * empty: 635 * 0xcc >> 10 = 126 */
+    e.load = 0;
+    e.health = 10;
+    EXPECT(ship_speed(&e) == 126, "low-health floor = 126, got %u",
+           ship_speed(&e));
+    /* type table: cog (2) base 520 empty full = 520*256>>10 = 130 */
+    e.type = 2;
+    e.health = 1000;
+    EXPECT(ship_speed(&e) == 130, "cog = 130, got %u", ship_speed(&e));
+    e.capacity = 0;
+    EXPECT(ship_speed(&e) == 0, "div0 guard");
+}
+
+static void test_storm_spawn_expiry(void)
+{
+    ships_t s;
+    ships_env_t env = make_env();
+    int slot, i;
+    uint16_t eid;
+
+    ships_init(&s);
+    /* anchor: one ship on the sea list so the splice has an anchor */
+    eid = mk_ship(&s, 500, 500);
+    s.sea_head = eid;
+
+    slot = ships_storm_spawn(&s, &env, 0, 0xf, 100, 100);
+    EXPECT(slot == 0, "first storm in slot 0, got %d", slot);
+    EXPECT(s.storms[0].entity < s.ships_size, "entity allocated");
+    EXPECT(s.ships[s.storms[0].entity].klass == SHIP_CLASS_STORM,
+           "class-4 entity");
+    EXPECT(ES.dirty_calls == 1, "map dirtied on spawn");
+    {
+        uint16_t chain[4];
+        int n = order_chain(&s, eid, chain, 4);
+        EXPECT(n == 2, "storm entered the order list, chain=%d", n);
+        EXPECT(chain[0] == s.storms[0].entity,
+               "storm (x=100) sorted left of the ship (x=500)");
+    }
+
+    /* fill the registry: 15 more spawn, the 17th is dropped */
+    for (i = 1; i < 16; i++)
+        EXPECT(ships_storm_spawn(&s, &env, 0, 0x100, (int16_t)(1000 + i), 0)
+                   == i, "slot %d", i);
+    EXPECT(ships_storm_spawn(&s, &env, 0, 0x100, 2000, 0) == -1,
+           "registry full -> dropped");
+
+    /* stationary + expiry: duration 0x10 -> 8 -> expired */
+    {
+        uint16_t storm = s.storms[0].entity;
+        uint32_t ox = s.ships[storm].x;
+        ships_storm_tick(&s, &env);
+        EXPECT(s.ships[storm].x == ox, "storms do not drift");
+        EXPECT(s.ships[storm].status == SHIP_ST_STORM,
+               "storm status re-forced to 0x15");
+        EXPECT(s.storms[0].duration == 7, "duration -8, got %u",
+               s.storms[0].duration);
+        ships_storm_tick(&s, &env);
+        EXPECT(s.storms[0].entity == SHIPS_NONE, "slot freed");
+        EXPECT(s.ships[storm].status == SHIP_ST_FREE, "entity freed");
+        EXPECT(s.free_ships == storm, "entity on the free list");
+        EXPECT(s.ships[storm].order_prev == SHIPS_NONE,
+               "entity left the order list");
+    }
+    ships_destroy(&s);
+}
+
+static void test_storm_damage_stall(void)
+{
+    ships_t s;
+    ships_env_t env = make_env();
+    uint16_t solo, m1, m2, far_y, far_x;
+
+    ships_init(&s);
+    solo = mk_ship(&s, 110, 105);     /* dist^2 = 100+25 < 784: in core */
+    far_y = mk_ship(&s, 110, 140);    /* |dy| = 40 > 36: outside the box */
+    far_x = mk_ship(&s, 300, 100);    /* outside the x window */
+    m1 = mk_ship(&s, 95, 95);
+    m2 = mk_ship(&s, 96, 200);   /* out of the box: only hit convoy-wide */
+    s.sea_head = solo;
+    s.ships[solo].order_prev = SHIPS_NONE;
+    s.ships[solo].order_next = SHIPS_NONE;
+    ships_order_splice(&s, far_y, SHIPS_NONE);
+    ships_order_splice(&s, far_x, SHIPS_NONE);
+    ships_order_splice(&s, m1, SHIPS_NONE);
+    ships_order_splice(&s, m2, SHIPS_NONE);
+
+    /* convoy for m1+m2 */
+    s.convoys = (convoy_t *)calloc(1, sizeof(convoy_t));
+    s.convoys_size = 1;
+    s.convoys[0].members = m1;
+    s.ships[m1].next = m2;
+    s.ships[m2].next = SHIPS_NONE;
+    s.ships[m1].convoy = 0;
+    s.ships[m2].convoy = 0;
+    s.ships[m1].health = 50;          /* would go negative unclamped */
+    s.ships[m2].health = 200;
+
+    s.ships[solo].health = 50;        /* solo: NOT clamped (quirk #77) */
+    s.ships[solo].vx = 0x8000;        /* +0.5 cells/tick */
+    s.ships[solo].x = ((uint32_t)110 << 16) | 0x8000u; /* x = 110.5 */
+
+    EXPECT(ships_storm_spawn(&s, &env, 0, 0x100, 100, 100) == 0, "spawned");
+    ships_storm_tick(&s, &env);
+
+    /* type 0: damage max>>6 = 100 */
+    EXPECT(s.ships[solo].health == 50 - 100,
+           "solo ship unclamped: %d", s.ships[solo].health);
+    EXPECT(s.ships[solo].dirty & SHIP_DIRTY_DAMAGE, "damage flag set");
+    EXPECT(s.ships[m1].health == 1, "convoy member clamped to 1, got %d",
+           s.ships[m1].health);
+    EXPECT(s.ships[m2].health == 100, "member 2 took 100, got %d",
+           s.ships[m2].health);
+    EXPECT(s.convoys[0].flags32 & 0x100u, "convoy storm-hit flag");
+    EXPECT(s.ships[far_y].health == 6400, "outside y window: untouched");
+    EXPECT(s.ships[far_x].health == 6400, "outside x window: untouched");
+
+    /* the stall rewound the fraction but not the cell */
+    EXPECT(s.ships[solo].x == ((uint32_t)110 << 16),
+           "stall rewound to the cell edge, got %08x", s.ships[solo].x);
+
+    /* convoy positions synced to the stalled member */
+    EXPECT(s.ships[m2].x == s.ships[m1].x && s.ships[m2].y == s.ships[m1].y,
+           "convoy positions synced");
+
+    ships_destroy(&s);
+}
+
+static void test_storm_types(void)
+{
+    ships_t s;
+    ships_env_t env = make_env();
+    uint16_t v;
+
+    /* type 1: stall only, no damage */
+    ships_init(&s);
+    v = mk_ship(&s, 105, 100);
+    s.sea_head = v;
+    s.ships[v].vx = 0x4000;
+    s.ships[v].x |= 0x8000u;
+    EXPECT(ships_storm_spawn(&s, &env, 1, 0x100, 100, 100) == 0, "type 1");
+    ships_storm_tick(&s, &env);
+    EXPECT(s.ships[v].health == 6400, "type 1 does no damage, got %d",
+           s.ships[v].health);
+    EXPECT((s.ships[v].x & 0xffffu) == 0, "type 1 stalls");
+    ships_destroy(&s);
+
+    /* type 2 (winter): double damage, NO stall */
+    ships_init(&s);
+    v = mk_ship(&s, 105, 100);
+    s.sea_head = v;
+    s.ships[v].vx = 0x4000;
+    s.ships[v].x |= 0x8000u;
+    EXPECT(ships_storm_spawn(&s, &env, 2, 0x100, 100, 100) == 0, "type 2");
+    ships_storm_tick(&s, &env);
+    EXPECT(s.ships[v].health == 6400 - (6400 >> 5),
+           "winter damage max>>5, got %d", s.ships[v].health);
+    EXPECT((s.ships[v].x & 0xffffu) == 0x8000u, "winter storms do not stall");
+    ships_destroy(&s);
+}
+
+static void test_storm_avoidance(void)
+{
+    ships_t s;
+    ships_env_t env = make_env();
+    uint16_t v;
+    static int16_t pts[4][2] = { {105, 100}, {102, 102}, {120, 100}, {300, 300} };
+    static ship_route_t route;
+
+    ships_init(&s);
+    v = mk_ship(&s, 105, 100);
+    s.sea_head = v;
+    s.side_count = 1;                /* one side-record exists */
+    route.points = pts;
+    route.len = 4;
+    s.ships[v].route = &route;
+    s.ships[v].route_needs_free = 0; /* static route: never freed */
+    s.ships[v].waypoint = 0;
+    s.ships[v].vx = 0x1234;
+    s.ships[v].avoid_latch = 3;      /* points[3] far from the storm */
+
+    /* no side-record: no detour */
+    s.ships[v].side_record = SHIPS_NONE;
+    EXPECT(ships_storm_spawn(&s, &env, 1, 0x100, 100, 100) == 0, "spawn");
+    ships_storm_tick(&s, &env);
+    EXPECT(ES.detour_calls == 0, "no side-record -> no avoidance");
+
+    /* with a side-record: detour to the first waypoint >36 units out */
+    s.ships[v].side_record = 0;
+    ships_storm_tick(&s, &env);
+    EXPECT(ES.detour_calls == 1, "avoidance ran");
+    EXPECT(ES.last_safe_wp == 3,
+           "wp0-wp2 are all within 36 units (wp2 is 20 away), wp3 is the "
+           "first safe one; got %u", ES.last_safe_wp);
+    ships_destroy(&s);
+}
+
+static void test_move_wear_and_derelict(void)
+{
+    ships_t s;
+    ships_env_t env = make_env();
+    uint16_t v;
+
+    ships_init(&s);
+    v = mk_ship(&s, 100, 100);
+    s.ships[v].owner = 1;
+    ES.ai_merchants = 1 << 1;        /* owner 1 is an AI merchant */
+
+    /* wear: only on tick&3==0 */
+    EXPECT(ship_move_step(&s, &env, v, 1) == 1, "keep sailing");
+    EXPECT(s.ships[v].health == 6400, "no wear off-cadence");
+    EXPECT(ship_move_step(&s, &env, v, 4) == 1, "keep sailing");
+    EXPECT(s.ships[v].health == 6399, "wear -1 on tick&3==0");
+
+    /* death by wear */
+    s.ships[v].health = 1;
+    EXPECT(ship_move_step(&s, &env, v, 8) == 0, "health<1 -> caller wrecks");
+
+    /* derelict AI: staggered synced op; (id ^ tick)&0x3f == 0 */
+    s.ships[v].health = 100;
+    s.ships[v].dest_town = 0xff;     /* invalid -> home town (7) */
+    EXPECT(ship_move_step(&s, &env, v, v ^ 0x40) == 1, "derelict step");
+    EXPECT(ES.op_calls == 1, "op enqueued");
+    EXPECT(ES.last_op[0] == 0 && ES.last_op[1] == v && ES.last_op[2] == 7,
+           "op {0, ship, home town}, got {%u,%u,%u}",
+           ES.last_op[0], ES.last_op[1], ES.last_op[2]);
+    EXPECT(ES.last_op[3] == 700 && ES.last_op[4] == 750,
+           "op carries the approach point, got {%u,%u}",
+           ES.last_op[3], ES.last_op[4]);
+    /* off-cadence: no op */
+    EXPECT(ship_move_step(&s, &env, v, (uint32_t)(v ^ 0x40) + 1) == 1, "step");
+    EXPECT(ES.op_calls == 1, "stagger gate holds");
+    ships_destroy(&s);
+}
+
+static void test_move_route(void)
+{
+    ships_t s;
+    ships_env_t env = make_env();
+    uint16_t v;
+    static int16_t pts[2][2] = { {101, 100}, {150, 150} };
+    static ship_route_t route;
+
+    ships_init(&s);
+    v = mk_ship(&s, 100, 100);
+    s.ships[v].owner = 0;            /* the human player */
+    route.points = pts;
+    route.len = 2;
+    s.ships[v].route = &route;
+    s.ships[v].waypoint = 0;
+    s.ships[v].vx = 0x10000;         /* one cell/tick east */
+    s.ships[v].load = 0;
+
+    /* tick 1: 100 -> 101 = exact hit on wp0 -> advance + re-aim */
+    EXPECT(ship_move_step(&s, &env, v, 1) == 1, "sailing");
+    EXPECT(s.ships[v].waypoint == 1, "waypoint advanced");
+    EXPECT((s.ships[v].x & 0xffffu) == 0x7fffu, "fraction re-centered");
+    EXPECT(ES.aim_calls == 1, "velocity re-aimed");
+    EXPECT(ES.last_aim_x == 150 && ES.last_aim_y == 150, "aimed at wp1");
+    EXPECT(ES.last_aim_speed == 158, "aim got the current speed, %u",
+           ES.last_aim_speed);
+    EXPECT(s.ships[v].anim_rate == (158u << 6) / 0x73 + 4,
+           "anim rate derived, got %u", s.ships[v].anim_rate);
+    EXPECT(s.ships[v].dirty & SHIP_DIRTY_MOVED, "cell-change dirty");
+
+    /* teleport onto wp1 and arrive at a town */
+    set_pos(&s.ships[v], 149, 150);
+    s.ships[v].vx = 0x10000;
+    s.ships[v].vy = 0;
+    ES.pos_to_town_ret = 3;
+    EXPECT(ship_move_step(&s, &env, v, 2) == 0, "arrival returns 0");
+    EXPECT(s.ships[v].town == 3, "docked town recorded");
+    EXPECT(ship_ix(&s.ships[v]) == 300 && ship_iy(&s.ships[v]) == 350,
+           "snapped to the approach point, got %d/%d",
+           ship_ix(&s.ships[v]), ship_iy(&s.ships[v]));
+    EXPECT(s.ships[v].vx == 0 && s.ships[v].anim_rate == 0, "stopped");
+
+    ships_destroy(&s);
+}
+
+static void test_move_open_sea_arrival(void)
+{
+    ships_t s;
+    ships_env_t env = make_env();
+    uint16_t v;
+    static int16_t pts[1][2] = { {101, 100} };
+    static ship_route_t route;
+
+    ships_init(&s);
+    v = mk_ship(&s, 100, 100);
+    s.ships[v].owner = 2;            /* human merchant (not AI) */
+    route.points = pts;
+    route.len = 1;
+    s.ships[v].route = &route;
+    s.ships[v].route_needs_free = 0;
+    s.ships[v].waypoint = 0;
+    s.ships[v].vx = 0x10000;
+    ES.pos_to_town_ret = -1;         /* not a town */
+
+    EXPECT(ship_move_step(&s, &env, v, 1) == 1, "open-sea endpoint sails on");
+    EXPECT(s.ships[v].route == NULL, "route dropped");
+    EXPECT(ES.event_calls == 1 && ES.last_event_code == 8,
+           "human owner notified with event 8");
+    EXPECT(ES.last_event_merchant == 2, "event addressed to the owner");
+    ships_destroy(&s);
+}
+
+int main(void)
+{
+    test_alloc_free();
+    test_order_list();
+    test_speed();
+    test_storm_spawn_expiry();
+    test_storm_damage_stall();
+    test_storm_types();
+    test_storm_avoidance();
+    test_move_wear_and_derelict();
+    test_move_route();
+    test_move_open_sea_arrival();
+
+    if (failures) {
+        fprintf(stderr, "test_ships: %d/%d checks FAILED\n", failures, total);
+        return 1;
+    }
+    printf("test_ships: all %d checks passed\n", total);
+    return 0;
+}

@@ -1,0 +1,720 @@
+/*
+ * ships.c — the SHIPS class at-sea core. See ships.h for the faithful
+ * boundary and docs/findings/ships-convoys.md for the full RE.
+ *
+ * Translation notes (function-by-function provenance in each block):
+ *   - All list "end" checks are `>= count` like retail (retail writes
+ *     0xffff but only ever compares against the live count).
+ *   - Deliberate deviations are marked DEVIATION and are all defensive
+ *     (NULL/zero guards where retail would fault or div0).
+ */
+#include "ships.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+/*
+ * Static per-type tables, dumped from retail .data (r2 `px` this session):
+ *   0x0067366c: 7b02 b502 0802 4202  -> {635, 693, 520, 578}
+ *               (p3-lib base_speed_ptr; Snaikka/Craier/Cog/Hulk)
+ *   0x00673664: 0a 10 1e 18          -> {10, 16, 30, 24}
+ *               (per-type crew table, retail 0x5182b0's undercrew check)
+ */
+const uint16_t ship_base_speed[4] = { 0x27b, 0x2b5, 0x208, 0x242 };
+const uint8_t  ship_base_crew[4]  = { 0x0a, 0x10, 0x1e, 0x18 };
+
+static ship_t *ship_at(ships_t *s, uint16_t id)
+{
+    return (id < s->ships_size) ? &s->ships[id] : NULL;
+}
+
+void ships_init(ships_t *s)
+{
+    unsigned i;
+    memset(s, 0, sizeof(*s));
+    s->free_side = s->free_ships = s->free_convoys = s->free_ships_alt =
+        s->port_head = s->sea_head = s->convoy_head = SHIPS_NONE;
+    for (i = 0; i < SHIPS_STORM_SLOTS; i++)
+        s->storms[i].entity = SHIPS_NONE;
+}
+
+void ships_destroy(ships_t *s)
+{
+    uint16_t i;
+    for (i = 0; i < s->ships_size; i++) {
+        ship_t *e = &s->ships[i];
+        if (e->route) {
+            if (e->route_needs_free) {
+                free(e->route->points);
+                free(e->route);
+            }
+            e->route = NULL;
+        }
+    }
+    free(s->ships);
+    free(s->convoys);
+    memset(s, 0, sizeof(*s));
+}
+
+/* reset a record to the "fresh" state ships_alloc promises */
+static void ship_reset(ship_t *e)
+{
+    memset(e, 0, sizeof(*e));
+    e->next_of_merchant = SHIPS_NONE;
+    e->next = SHIPS_NONE;
+    e->convoy = SHIPS_NONE;
+    e->order_prev = SHIPS_NONE;
+    e->order_next = SHIPS_NONE;
+    e->follow = SHIPS_NONE;
+    e->side_record = SHIPS_NONE;
+    e->trade_route = SHIPS_NONE;
+    e->owner = 0xff;
+    e->town = 0xff;
+    e->dest_town = 0xff;
+    e->prev_town = 0xff;
+}
+
+/*
+ * FUN_00507d60 (semantics; the allocator was surface-read): when the free
+ * list is empty, grow the array by SHIPS_GROW records (retail
+ * malloc/memcpy/free; realloc here) and free-list-link the new tail, then
+ * pop. The segregated free_ships_alt list is deliberately NOT drawn from
+ * (retail's policy for it is unobserved — records land there only when
+ * freed with flags137 set).
+ */
+uint16_t ships_alloc(ships_t *s, uint8_t klass)
+{
+    uint16_t id;
+    ship_t *e;
+
+    if (s->free_ships >= s->ships_size) {
+        uint32_t old = s->ships_size;
+        uint32_t grown = old + SHIPS_GROW;
+        ship_t *arr;
+        if (grown > 0xfffe)             /* DEVIATION: index space guard */
+            return SHIPS_NONE;
+        arr = (ship_t *)realloc(s->ships, grown * sizeof(ship_t));
+        if (!arr)                       /* DEVIATION: OOM guard */
+            return SHIPS_NONE;
+        s->ships = arr;
+        s->ships_size = (uint16_t)grown;
+        /* link the new tail onto the free list, ascending */
+        for (id = (uint16_t)(grown - 1); ; id--) {
+            ship_reset(&s->ships[id]);
+            s->ships[id].status = SHIP_ST_FREE;
+            s->ships[id].next = s->free_ships;
+            s->free_ships = id;
+            if (id == old)
+                break;
+        }
+    }
+
+    id = s->free_ships;
+    e = &s->ships[id];
+    s->free_ships = e->next;
+    ship_reset(e);
+    e->klass = klass;
+    return id;
+}
+
+/* ---- x-sorted order list (quirk #77's scan structure) ---------------- */
+
+/* FUN_0050d040 — unlink; neighbors only patched when they point back. */
+void ships_order_unlink(ships_t *s, uint16_t id)
+{
+    ship_t *e = ship_at(s, id);
+    if (!e)                              /* DEVIATION: retail trusts id */
+        return;
+    if (e->order_prev < s->ships_size &&
+        s->ships[e->order_prev].order_next == id)
+        s->ships[e->order_prev].order_next = e->order_next;
+    if (e->order_next < s->ships_size &&
+        s->ships[e->order_next].order_prev == id)
+        s->ships[e->order_next].order_prev = e->order_prev;
+    e->order_prev = SHIPS_NONE;
+    e->order_next = SHIPS_NONE;
+}
+
+static int16_t ship_ix(const ship_t *e) { return (int16_t)(e->x >> 16); }
+static int16_t ship_iy(const ship_t *e) { return (int16_t)(e->y >> 16); }
+
+/*
+ * FUN_0050d0c0 — bubble the entity toward its sorted position (ascending
+ * integer x). Faithful details: the left pass and right pass are
+ * exclusive (a left move suppresses the right pass); a neighbor whose
+ * back-pointer doesn't point at us orphans OUR link (retail's defensive
+ * `= 0xffff`), it does not repair the list.
+ */
+void ships_order_resort(ships_t *s, uint16_t id)
+{
+    ship_t *e = ship_at(s, id);
+    int16_t x;
+    int moved_left = 0;
+    uint16_t n;
+
+    if (!e)
+        return;
+    x = ship_ix(e);
+
+    n = e->order_prev;
+    while (n < s->ships_size) {
+        ship_t *p = &s->ships[n];
+        if (p->order_next == id) {
+            if (ship_ix(p) < x)
+                break;
+            moved_left = 1;
+            /* swap e in front of p */
+            p->order_next = e->order_next;
+            if (e->order_next < s->ships_size)
+                s->ships[e->order_next].order_prev = e->order_prev;
+            e->order_next = e->order_prev;          /* = n */
+            e->order_prev = p->order_prev;
+            p->order_prev = id;
+            if (e->order_prev < s->ships_size)
+                s->ships[e->order_prev].order_next = id;
+        } else {
+            e->order_prev = SHIPS_NONE;
+        }
+        n = e->order_prev;
+    }
+    if (moved_left)
+        return;
+
+    n = e->order_next;
+    if (n >= s->ships_size)
+        return;
+    for (;;) {
+        ship_t *p = &s->ships[n];
+        if (p->order_prev != id) {
+            e->order_next = SHIPS_NONE;
+            return;
+        }
+        if (x <= ship_ix(p))
+            return;
+        /* swap e behind p */
+        p->order_prev = e->order_prev;
+        if (e->order_prev < s->ships_size)
+            s->ships[e->order_prev].order_next = e->order_next; /* = n */
+        e->order_prev = e->order_next;              /* = n */
+        e->order_next = p->order_next;
+        if (e->order_next < s->ships_size)
+            s->ships[e->order_next].order_prev = id;
+        p->order_next = id;
+        n = e->order_next;
+        if (n >= s->ships_size)
+            return;
+    }
+}
+
+/*
+ * FUN_0050ce50 — splice `id` in after `after` (out-of-range `after`
+ * clamps to the sea anchor; empty anchor = no-op), then re-sort.
+ * An already-consistently-linked entity skips the splice and only
+ * re-sorts. An inconsistently-linked one gets retail's defensive
+ * HALF-unlink (neighbor back-pointers cleared only if they point at us;
+ * prev and next are NOT joined to each other).
+ */
+void ships_order_splice(ships_t *s, uint16_t id, uint16_t after)
+{
+    ship_t *e = ship_at(s, id);
+    ship_t *a;
+
+    if (!e)
+        return;
+    if (after >= s->ships_size) {
+        if (s->sea_head >= s->ships_size)
+            return;
+        after = s->sea_head;
+    }
+
+    if (e->order_prev < s->ships_size) {
+        int next_ok = (e->order_next >= s->ships_size) ||
+                      (s->ships[e->order_next].order_prev == id);
+        int prev_ok = (s->ships[e->order_prev].order_next == id);
+        if (next_ok && prev_ok)
+            goto resort;                 /* already linked consistently */
+        /* defensive half-unlink, verbatim */
+        if (e->order_prev < s->ships_size) {
+            if (s->ships[e->order_prev].order_next == id)
+                s->ships[e->order_prev].order_next = SHIPS_NONE;
+            e->order_prev = SHIPS_NONE;
+        }
+        if (e->order_next < s->ships_size) {
+            if (s->ships[e->order_next].order_prev == id)
+                s->ships[e->order_next].order_prev = SHIPS_NONE;
+            e->order_next = SHIPS_NONE;
+        }
+    }
+
+    a = &s->ships[after];
+    e->order_prev = after;
+    e->order_next = a->order_next;
+    a->order_next = id;
+    if (e->order_next < s->ships_size)
+        s->ships[e->order_next].order_prev = id;
+
+resort:
+    ships_order_resort(s, id);
+}
+
+/* ---- route + speed ---------------------------------------------------- */
+
+/* FUN_00516840 — release the route, notify the player's view. */
+void ship_free_route(ships_t *s, const ships_env_t *env, uint16_t id)
+{
+    ship_t *e = ship_at(s, id);
+    if (!e)
+        return;
+    if (e->route) {
+        if (e->route_needs_free) {
+            free(e->route->points);
+            free(e->route);
+            e->route_needs_free = 0;
+        }
+        e->route = NULL;
+        if (env && e->owner == env->player && env->view_drop_route)
+            env->view_drop_route(env->ctx, id);
+    }
+    e->waypoint = 0;
+    e->avoid_latch = 0;
+}
+
+/* FUN_005170f0 — see ships.h for the formula derivation. */
+uint32_t ship_speed(const ship_t *ship)
+{
+    uint32_t load_f, health_f, speed;
+
+    if (ship->capacity == 0 || ship->max_health == 0)
+        return 0;                        /* DEVIATION: retail div0 */
+    load_f = 0x1000u - (uint32_t)(((int32_t)ship->load * 0x266) /
+                                  (int32_t)ship->capacity);
+    speed = (load_f * ship_base_speed[ship->type & 3]) >> 12;
+    health_f = (uint32_t)(ship->health * 0x82) / ship->max_health + 0xa5;
+    if (health_f < 0xcc)
+        return speed * 0xcc >> 10;       /* retail floors the factor */
+    if (health_f > 0x100)
+        health_f = 0x100;
+    return health_f * speed >> 10;
+}
+
+/* ---- destructor -------------------------------------------------------- */
+
+/*
+ * FUN_00507fb0 — unlink from everything, then free. Steps retail runs
+ * that are NOT modeled yet (no data model on this side of the seam):
+ * the two UI-observer notifications (event 0x17), the side-record pool
+ * return, the trade-route ring release (retail 0x4d4dd0), the merchant
+ * chain unlink (head merchant+0xe), the per-town list unlinks
+ * (town+0x81c/+0x81e), and the convoy resync (retail 0x501be0) after a
+ * member unlink. All are documented in the findings doc's destructor
+ * section and belong to the state-machine slice.
+ */
+void ships_free(ships_t *s, const ships_env_t *env, uint16_t id)
+{
+    ship_t *e = ship_at(s, id);
+    uint16_t *cursor;
+
+    if (!e)
+        return;
+    if (e->status == SHIP_ST_FREE)       /* DEVIATION: cheap double-free
+                                          * guard replacing retail's
+                                          * free-list scan (covers the alt
+                                          * list too, which retail's scan
+                                          * of +0xe2 alone misses) */
+        return;
+
+    ship_free_route(s, env, id);
+    ships_order_unlink(s, id);
+    e->status = SHIP_ST_FREE;
+
+    /* unlink from whichever active list holds the entity */
+    for (cursor = &s->port_head; *cursor < s->ships_size;
+         cursor = &s->ships[*cursor].next) {
+        if (*cursor == id) {
+            *cursor = e->next;
+            break;
+        }
+    }
+    for (cursor = &s->sea_head; *cursor < s->ships_size;
+         cursor = &s->ships[*cursor].next) {
+        if (*cursor == id) {
+            *cursor = e->next;
+            break;
+        }
+    }
+    /* convoy membership */
+    if (e->convoy < s->convoys_size) {
+        for (cursor = &s->convoys[e->convoy].members;
+             *cursor < s->ships_size; cursor = &s->ships[*cursor].next) {
+            if (*cursor == id) {
+                *cursor = e->next;
+                break;
+            }
+        }
+    }
+    e->convoy = SHIPS_NONE;
+    e->next_of_merchant = SHIPS_NONE;
+    e->owner = 0xff;
+
+    if (e->flags137 == 0) {
+        e->next = s->free_ships;
+        s->free_ships = id;
+    } else {
+        e->next = s->free_ships_alt;
+        s->free_ships_alt = id;
+    }
+}
+
+/* ---- storms (quirk #77) ------------------------------------------------ */
+
+/* FUN_005051e0 — the Operation-0x78 handler. */
+int ships_storm_spawn(ships_t *s, const ships_env_t *env,
+                      uint16_t type, uint16_t duration, int16_t x, int16_t y)
+{
+    unsigned slot;
+    uint16_t id;
+    ship_t *e;
+
+    for (slot = 0; slot < SHIPS_STORM_SLOTS; slot++) {
+        if (s->storms[slot].entity >= s->ships_size)
+            break;
+    }
+    if (slot == SHIPS_STORM_SLOTS)
+        return -1;                       /* silently dropped: the registry
+                                          * is the real storm cap */
+
+    id = ships_alloc(s, SHIP_CLASS_STORM);
+    if (id == SHIPS_NONE)
+        return -1;
+    e = &s->ships[id];
+
+    s->storms[slot].entity = id;
+    s->storms[slot].type = type;
+    s->storms[slot].duration = duration;
+    s->storms[slot].fade = 0;
+    s->storms[slot].x = x;
+    s->storms[slot].y = y;
+    e->x = (uint32_t)(uint16_t)x << 16;
+    e->y = (uint32_t)(uint16_t)y << 16;
+
+    ships_order_splice(s, id, SHIPS_NONE);   /* clamps to the sea anchor */
+    if (env && env->view_dirty)
+        env->view_dirty(env->ctx);           /* retail [0x6cbdd8]+0x2b22=1 */
+    return (int)slot;
+}
+
+/*
+ * FUN_00505290 — storm avoidance for a ship with a side-record. NB:
+ * unlike the movement step's latch-CLEAR, the latch check here does NOT
+ * special-case latch==0 (retail asymmetry, kept).
+ */
+static void storm_avoid(ships_t *s, const ships_env_t *env, uint16_t id,
+                        int16_t sx, int16_t sy)
+{
+    ship_t *e = &s->ships[id];
+    ship_route_t *r = e->route;
+    int32_t len, i;
+
+    if (!r || r->len <= 0)
+        return;
+    len = r->len;
+    if ((int32_t)e->waypoint >= len)
+        return;
+    /* first upcoming waypoint outside the storm's influence (>36 units) */
+    for (i = e->waypoint; i < len; i++) {
+        int32_t dx = sx - r->points[i][0];
+        int32_t dy = sy - r->points[i][1];
+        if (dx * dx + dy * dy > 0x510)
+            break;
+    }
+    if (i >= len)
+        return;
+    /* already detoured here / heading into the box anyway? */
+    if ((int32_t)e->avoid_latch < len) {
+        int32_t dx = r->points[e->avoid_latch][0] - sx;
+        int32_t dy = r->points[e->avoid_latch][1] - sy;
+        if (dx < 0x25 && dx > -0x25 && dy < 0x25 && dy > -0x25)
+            return;
+    }
+
+    if (!env || !env->nav_detour)
+        return;                          /* no nav: whole avoid skipped */
+    e->route_needs_free =
+        env->nav_detour(env->ctx, e, sx, sy, (uint16_t)i);
+    if (e->owner == env->player && env->view_drop_route)
+        env->view_drop_route(env->ctx, id);
+    e->vx = 0;
+    e->vy = 0;
+    e->avoid_latch = e->waypoint;
+}
+
+/*
+ * Storm core damage: convoy members are clamped to 1 HP; a SOLO ship is
+ * NOT clamped (retail asymmetry — storms can sink loners outright but
+ * only soften convoys; quirk #77).
+ */
+static void storm_damage(ships_t *s, uint16_t victim, int shift)
+{
+    ship_t *v = &s->ships[victim];
+    if (v->convoy < s->convoys_size) {
+        convoy_t *c = &s->convoys[v->convoy];
+        uint16_t m = c->members;
+        c->flags32 |= 0x100u;
+        while (m < s->ships_size) {
+            ship_t *e = &s->ships[m];
+            e->dirty |= SHIP_DIRTY_DAMAGE;
+            e->health -= (int32_t)(e->max_health >> shift);
+            if (e->health < 1)
+                e->health = 1;
+            m = e->next;
+        }
+    } else {
+        v->dirty |= SHIP_DIRTY_DAMAGE;
+        v->health -= (int32_t)(v->max_health >> shift);
+    }
+}
+
+/* The fractional-rewind stall + convoy position sync (types 0/1). */
+static void storm_stall(ships_t *s, uint16_t victim)
+{
+    ship_t *v = &s->ships[victim];
+    if (v->vx != 0 || v->vy != 0) {
+        uint32_t x = v->x, y = v->y;
+        for (;;) {
+            x -= (uint32_t)v->vx;
+            y -= (uint32_t)v->vy;
+            if (((v->x ^ x) & 0xffff0000u) || ((v->y ^ y) & 0xffff0000u))
+                break;                   /* never cross a cell boundary */
+            v->x = x;
+            v->y = y;
+        }
+    }
+    if (v->convoy < s->convoys_size) {
+        uint16_t m = s->convoys[v->convoy].members;
+        while (m < s->ships_size) {
+            s->ships[m].x = v->x;
+            s->ships[m].y = v->y;
+            m = s->ships[m].next;
+        }
+    }
+}
+
+/* FUN_005053c0 — the storm tick (caller gates on `tick & 7 == 0`). */
+void ships_storm_tick(ships_t *s, const ships_env_t *env)
+{
+    unsigned slot;
+
+    for (slot = 0; slot < SHIPS_STORM_SLOTS; slot++) {
+        storm_slot_t *st = &s->storms[slot];
+        ship_t *e;
+        int16_t sx, sy, ylo, yhi;
+        uint16_t n;
+        int pass;
+
+        if (st->entity >= s->ships_size)
+            continue;
+        e = &s->ships[st->entity];
+        e->status = SHIP_ST_STORM;
+        sx = ship_ix(e);
+        sy = ship_iy(e);
+        ylo = (int16_t)(sy - 0x24);
+        yhi = (int16_t)(sy + 0x24);
+
+        /* the two order-list sweeps (prev = -x, next = +x) */
+        for (pass = 0; pass < 2; pass++) {
+            n = pass ? e->order_next : e->order_prev;
+            while (n < s->ships_size) {
+                ship_t *v = &s->ships[n];
+                uint16_t victim = n;
+                int16_t vx = ship_ix(v), vy = ship_iy(v);
+                n = pass ? v->order_next : v->order_prev;
+
+                if (!pass && vx < (int16_t)(sx - 0x24))
+                    break;
+                if (pass && (int16_t)(sx + 0x24) < vx)
+                    break;
+                if (vy < ylo || vy > yhi)
+                    continue;
+
+                if (v->side_record < s->side_count)
+                    storm_avoid(s, env, victim, sx, sy);
+
+                {
+                    int32_t dx = sx - ship_ix(v);
+                    int32_t dy = sy - ship_iy(v);
+                    if (dx * dx + dy * dy >= 0x310)
+                        continue;
+                }
+                if (st->type == 0) {
+                    storm_damage(s, victim, 6);
+                    storm_stall(s, victim);
+                } else if (st->type == 1) {
+                    storm_stall(s, victim);
+                } else if (st->type == 2) {
+                    storm_damage(s, victim, 5);
+                }
+            }
+        }
+
+        /* fade decay */
+        if (st->fade != 0) {
+            if (st->fade < 5) {
+                st->fade = 0;
+                if (env && env->view_dirty)
+                    env->view_dirty(env->ctx);
+            } else {
+                st->fade -= 4;
+            }
+        }
+
+        /* expiry */
+        if (st->duration < 8) {
+            uint16_t fade_was = st->fade;
+            ships_order_unlink(s, st->entity);
+            e->status = SHIP_ST_FREE;
+            e->next = s->free_ships;
+            s->free_ships = st->entity;
+            st->entity = SHIPS_NONE;
+            if (fade_was != 0 && env && env->view_dirty)
+                env->view_dirty(env->ctx);
+        } else {
+            st->duration -= 8;
+        }
+    }
+}
+
+/* ---- movement (quirk #78) ---------------------------------------------- */
+
+int ship_move_step(ships_t *s, const ships_env_t *env, uint16_t id,
+                   uint32_t tick)
+{
+    ship_t *e = ship_at(s, id);
+    ship_route_t *r;
+    int16_t old_x, old_y;
+
+    if (!e || !env)
+        return 1;
+
+    /* at-sea wear (quirk #78): real merchants only, every 4th tick */
+    if (e->owner < env->merchant_count && (tick & 3) == 0)
+        e->health -= 1;
+    if (e->health < 1)
+        return 0;                        /* the caller wrecks it */
+
+    r = e->route;
+    if (!r) {
+        /* derelict recovery: AI merchants enqueue a synced sail-home op,
+         * staggered by ship id (quirk #78) */
+        if (e->owner < env->merchant_count &&
+            env->merchant_is_ai && env->merchant_is_ai(env->ctx, e->owner)) {
+            e->autoroute = 0;
+            if (((id ^ tick) & 0x3f) == 0 && env->sim_live) {
+                uint8_t town = e->dest_town;
+                int16_t tx = 0, ty = 0;
+                if (town >= env->town_count && env->merchant_home_town)
+                    town = env->merchant_home_town(env->ctx, e->owner);
+                if (env->town_approach &&
+                    env->town_approach(env->ctx, town, &tx, &ty) &&
+                    env->enqueue_op) {
+                    uint16_t rec[5];
+                    rec[0] = 0;          /* opcode 0: send ship to town */
+                    rec[1] = id;
+                    rec[2] = town;
+                    rec[3] = (uint16_t)tx;
+                    rec[4] = (uint16_t)ty;
+                    env->enqueue_op(env->ctx, rec);
+                }
+                return 1;
+            }
+        }
+        return 1;
+    }
+
+    old_x = ship_ix(e);
+    old_y = ship_iy(e);
+    e->x += (uint32_t)e->vx;
+    e->y += (uint32_t)e->vy;
+    if (old_x != ship_ix(e) || old_y != ship_iy(e))
+        e->dirty |= SHIP_DIRTY_MOVED;
+
+    if ((int32_t)e->waypoint >= r->len)
+        return 1;                        /* past the end: inert (retail) */
+
+    /* storm-avoid latch clears once >72 units from its waypoint */
+    if (e->avoid_latch != 0 && (int32_t)e->avoid_latch < r->len) {
+        int32_t dx = r->points[e->avoid_latch][0] - ship_ix(e);
+        int32_t dy = r->points[e->avoid_latch][1] - ship_iy(e);
+        if (dx > 0x48 || dx < -0x48 || dy > 0x48 || dy < -0x48)
+            e->avoid_latch = 0;
+    }
+
+    /* exact integer hit on the current waypoint advances it */
+    if (r->points[e->waypoint][0] != ship_ix(e) ||
+        r->points[e->waypoint][1] != ship_iy(e))
+        return 1;
+
+    e->waypoint++;
+    if ((int32_t)e->waypoint < r->len) {
+        uint32_t speed;
+        /* re-center the fraction just below the cell midpoint */
+        e->x = (e->x & 0xffff0000u) | 0x7fffu;
+        e->y = (e->y & 0xffff0000u) | 0x7fffu;
+        speed = ship_speed(e);
+        if (env->nav_aim)
+            env->nav_aim(env->ctx, e, speed,
+                         r->points[e->waypoint][0],
+                         r->points[e->waypoint][1]);
+        if ((e->anim_rate ^ speed) & ~0xfu)   /* retail compares raw speed
+                                               * against the OLD anim rate */
+            e->dirty |= SHIP_DIRTY_SPEED;
+        e->anim_rate = (speed << 6) / 0x73 + 4;
+        return 1;
+    }
+
+    /* route exhausted: resolve arrival */
+    e->dirty |= SHIP_DIRTY_SPEED;
+    e->vx = 0;
+    e->vy = 0;
+    e->anim_rate = 0;
+    {
+        int town = env->nav_pos_to_town
+                       ? env->nav_pos_to_town(env->ctx, ship_ix(e), ship_iy(e))
+                       : -1;
+        if (town >= 0 && town < 0x28) {
+            e->dirty |= SHIP_DIRTY_STATUS | SHIP_DIRTY_TOWN;
+            if (e->autoroute == 0) {
+                int16_t ax, ay;
+                if (env->town_approach &&
+                    env->town_approach(env->ctx, (uint8_t)town, &ax, &ay)) {
+                    e->x = (uint32_t)(uint16_t)ax << 16;
+                    e->y = (uint32_t)(uint16_t)ay << 16;
+                }
+                e->town = (uint8_t)town;
+                return 0;                /* dock */
+            }
+            if (r->len > 1) {
+                e->status = SHIP_ST_AUTOROUTE_ARRIVED;
+                e->town = (uint8_t)town;
+                return 0;
+            }
+            e->town = 0xff;
+            e->dest_town = 0xff;
+            return 1;
+        }
+    }
+    /* open-sea endpoint: drop the route, notify a human owner */
+    if (e->route_needs_free) {
+        free(r->points);
+        free(r);
+        e->route_needs_free = 0;
+    }
+    e->route = NULL;
+    e->eta_tick = 0;
+    if (e->owner == env->player && env->view_drop_route)
+        env->view_drop_route(env->ctx, id);
+    e->dirty |= SHIP_DIRTY_TOWN;
+    if (e->owner < env->merchant_count && env->merchant_is_ai &&
+        !env->merchant_is_ai(env->ctx, e->owner) && env->post_event)
+        env->post_event(env->ctx, e->owner, 8, ship_ix(e), ship_iy(e), id);
+    return 1;
+}
