@@ -133,17 +133,26 @@ charmer-style visitors).
 ## Storm registry + daily proximity scan (`FUN_004f3264`)
 
 Live storms are tracked in a **16-entry registry embedded in the SHIPS
-singleton**: base `0x6dd7c0` = `SHIPS+0x20`, stride 12: `{u16 entity_index,
-s16 x, s16 y, u16 state, …}`; `entity_index` points into the scrollmap-entity
-array `[0x6dd7a4]` = `SHIPS+0x4` (stride `0x180`, quirk #72 — storms are
-scrollmap entities like ships; live coords at `entity+0x1e/+0x22`),
-`0xffff`/`>= count` = empty slot.
+singleton**: base `0x6dd7c0` = `SHIPS+0x20`, stride 12 (layout byte-proven by
+the creator, next section):
 
-Daily, for each town: if any registry entry is valid, `state == 0`, and its
-*cached* coords are within a 151-unit box (`abs(x_town − x_storm) < 0x97 &&
-abs(y_town − y_storm) < 0x97`) → set bit1 of `town+0x9c4`, else clear it.
-Cached-vs-live coords differ: the proximity scan uses the registry's stored
-position, the spawners' min-distance check uses the entity's live position.
+```
++0x0  u16  entity index into the scrollmap-entity array [0x6dd7a4] = SHIPS+0x4
+           (stride 0x180, quirk #72 — storms are scrollmap entities like
+           ships; live coords at entity+0x1e/+0x22); 0xffff / >= count = free
++0x2  u16  duration (ticks; 0xa00–0xf00 at spawn)
++0x4  s16  x   (spawn position, cached)
++0x6  s16  y
++0x8  u16  storm type (0/1 summer, 2 winter)
++0xa  u16  zeroed at spawn (age/state?)
+```
+
+Daily, for each town: if any registry entry is valid, **its type is 0** (the
+late-summer storm kind — the scan ignores types 1/2), and its *cached* coords
+are within a 151-unit box (`abs(x_town − x_storm) < 0x97 && abs(y_town −
+y_storm) < 0x97`) → set bit1 of `town+0x9c4`, else clear it. Cached-vs-live
+coords differ: the proximity scan uses the registry's stored position, the
+spawners' min-distance check uses the entity's live position.
 
 ## Storm spawners — every 3rd day, seasonal
 
@@ -152,8 +161,8 @@ Both run off the daily driver's every-3rd-day gates (quirk #74) **plus** the
 `0x78`** = `{0x78, type, duration, x, y}` via `FUN_0054aa70`
 (`this=STATIC_OPERATIONS@0x6df2f0` — `p3-lib`'s
 `INSERT_INTO_PENDING_OPERATIONS_WRAPPER`), duration = `0xa00 + rand·0x500/0x7fff`
-ticks (10–15 days). The op handler (untraced) is what actually creates the
-entity + registry entry.
+ticks (10–15 days). The op handler (read this session — see "Storm creation"
+below) is what actually creates the entity + registry entry.
 
 Common spawn mechanics:
 - candidate position from a template `{x, y}` plus per-axis jitter
@@ -191,11 +200,39 @@ day-window values; two have prob 0; records 1–5 are never read as intended.
 Full derivation: **quirk #75**. A faithful port must reproduce the sliding
 windows, not the intended table.
 
+## Storm creation — Operation `0x78` lands in `FUN_005051e0` (chaser, pm94b)
+
+Chasing the enqueue closed the loop, and identified a *second* opcode
+treasure map on the way: inside the Operation pump `FUN_00546870`, opcodes
+`< 0xc1` route to **`FUN_00535760` (6349B) — the low-opcode Operation
+dispatcher**, a flat `switch` over op record `[0]` with cases `0x0`–`0xc0`
+(the multiplayer-synced gameplay-action table; previously unidentified, one
+incidental citation in six weeks). Its case `0x78` calls
+`FUN_005051e0(&op[1])`.
+
+`FUN_005051e0` (170B, `__thiscall` on `SHIPS@0x6dd7a0`): scan the 16 registry
+slots for a free one (`entry+0x0 >= SHIPS+0xf4`); write `type` (`+0x8`),
+`duration` low-word (`+0x2`), zero `+0xa`; call
+**`FUN_00507d60(&entry->entity_index, slot, 4)`** — the scrollmap-entity
+allocator (570B, surface-read: grows the `SHIPS+0x4` array by `0x40` records
+of `0x180` via malloc/memcpy/free when full, free-list-links new records;
+arg 3 = `4` is the entity *class*, i.e. storm) — then store `x/y` into both
+the registry (`+0x4/+0x6`) and the live entity (`+0x1e/+0x22`), and call
+`FUN_0050ce50(entity_index, 0xffff)` (352B, unread — an entity list-link
+step). Finally, if the singleton `[0x6cbdd8]` exists, set its byte `+0x2b22`
+= 1 (a "map contents changed" dirty flag; note `0x6cbdd8` sits right next to
+the open-water grid pointer `0x6cbdc8`). If all 16 slots are occupied the
+operation is silently dropped — the registry, not the op queue, is the real
+storm cap.
+
 ## Open trails
 
-- **Operation `0x78` handler** — the actual storm entity+registry creation
-  (op-dispatcher case; also storm drift/expiry, and who clears registry
-  entries when `duration` lapses).
+- **Storm drift/expiry** — who moves storm entities, decrements
+  `entry+0x2` (duration), and frees the slot; expected in the SHIPS tick
+  (`FUN_00506720`) or a per-entity-class step. `FUN_0050ce50` (the
+  post-alloc link step) also unread.
+- **`FUN_00535760`'s full opcode table** (`0x0`–`0xc0`) — the
+  multiplayer-synced action set; a pm92-style mapping session of its own.
 - Consumers of `town+0x9c4` bit0 (rotating event) and bit1 (storm at town),
   and of the `+0x9bc` season code (6/0/1).
 - `[0x6cbdc8]` — the open-water grid singleton's identity (likely the
@@ -208,7 +245,9 @@ windows, not the intended table.
 
 > 📍 `docs/decompiled/by-address/4e45c4.c`, `4f34a4.c`, `4f3354.c`,
 > `4f3264.c`, `4e43e4.c`, `4e3f44.c`, `4e94a4.c`, `46c320.c`–`46c380.c`,
-> `4474d0.c`, `42b4c0.c`. r2 byte-checks this session: full `pdf` of
+> `4474d0.c`, `42b4c0.c`; chaser: `535760.c` (op dispatcher), `5051e0.c`
+> (storm creator), `507d60.c` (entity allocator, surface), `50ce50.c`
+> (unread). r2 byte-checks this session: full `pdf` of
 > `0x4e45c4` (entry-`ecx` spill at `0x4e45df`, guard drop `0x4e48d4`/
 > `0x4e48e5`, stack-local RNG receivers), `0x4e43e4` (`add ebp, 2` at
 > `0x4e45a5`, bound `0x6727e0`), `0x4f3354` (seed + `0x6de52f`),

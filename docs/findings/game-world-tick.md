@@ -246,6 +246,15 @@ if (STATIC_OPERATIONS.i32[+0x928] == 1) {
 `{type, ?, target_tick, gate, ?}` — `0x0054AA70` is exactly `p3-lib`'s
 `INSERT_INTO_PENDING_OPERATIONS_WRAPPER_ADDRESS`, another exact match.
 
+**Where dequeued operations go (pm94b):** inside the pump `FUN_00546870`,
+opcode `>= 0xc1` is handled by the pump's own switch (`0xc1`–`0xd4`-ish,
+engine/meta operations — `0xc4` = the tick, above); opcode `< 0xc1` routes
+to **`FUN_00535760` (6349B) — the low-opcode Operation dispatcher**, a flat
+switch over cases `0x0`–`0xc0`: the multiplayer-synced *gameplay action*
+table (the op-queue counterpart of quirk #73's wheel table; mapping it is a
+session-sized job of its own). First case read: `0x78` = spawn storm
+(`FUN_005051e0` — `findings/weather-season.md` §storm creation).
+
 This is a textbook **fixed-timestep accumulator with remainder carry and a
 clamped catch-up cap** — precisely the pattern a faithful port needs to
 reproduce (drop the clamp and a long stall produces a huge tick jump; drop

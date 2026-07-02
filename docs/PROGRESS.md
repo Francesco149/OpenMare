@@ -7,6 +7,43 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-02 (pm94b) — M3 chaser: Operation `0x78` traced to the storm creator; `FUN_00535760` identified as THE low-opcode Operation dispatcher (the synced gameplay-action table)
+
+Same-day chaser off pm94's spawner finding, closing the weather
+system's last black box — and finding the op-queue's counterpart to
+pm92's wheel table on the way. Inside the Operation pump
+(`FUN_00546870`), opcodes `< 0xc1` route to `FUN_00535760` (6349B, one
+incidental citation in six weeks, previously unidentified): a flat
+switch over cases `0x0`–`0xc0` — **the multiplayer-synced gameplay-
+action dispatch table**. Mapping it wholesale is a pm92-style session
+of its own; today only case `0x78` was cashed in: `FUN_005051e0`
+(170B, `__thiscall` on SHIPS), which finds a free slot in the 16-entry
+storm registry, allocates a **class-4 scrollmap entity** via
+`FUN_00507d60` (the entity allocator — grows the `SHIPS+0x4` array by
+0x40×0x180 with malloc/memcpy/free and free-list-links the tail;
+surface-read), stores position into registry and entity, and sets a
+dirty byte on `[0x6cbdd8]+0x2b22`. Registry layout byte-proven:
+`{entity_id, duration, x, y, type, 0}` — which **corrects pm94's field
+order** and reveals that the daily proximity scan keys on `type == 0`:
+bit1 of `town+0x9c4` flags *late-summer type-0 storms only*. All 16
+slots busy → the operation is silently dropped (the registry is the
+real storm cap). Remaining storm unknowns (drift, duration decrement,
+slot free) are expected inside the SHIPS tick — the standing next
+target. Docs-only; suite green.
+
+### Next session — likely picks
+
+1. **`FUN_00506720`** (5519B) — the SHIPS class per-tick step; now
+   additionally motivated as the likely storm drift/expiry home.
+2. **Map `FUN_00535760`'s opcode table** (`0x0`–`0xc0`) — the synced
+   gameplay-action set; the third and biggest treasure map after the
+   wheel (#73) and the pump's own high cases.
+3. The three standing deep-dive candidates — `FUN_006281f0` (6713B),
+   `FUN_0051ba10` (927B), `FUN_004f7bb0` (2470B).
+4. **Ships/convoys runtime data model** — now five shaped consumers
+   (+ the entity allocator surface).
+5. Unchanged backlog (see pm94 pick 5).
+
 ## 2026-07-02 (pm94) — M3: the whole weather/season family read — harbor-ice model, storm system, deterministic weather RNG; an original-engine BUG found in the winter-storm spawner (quirks #75, #76; new `findings/weather-season.md`)
 
 All six step-function bodies pm93 deferred are now read; the daily
