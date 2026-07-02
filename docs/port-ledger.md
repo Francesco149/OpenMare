@@ -14,19 +14,20 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **4164** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 5018
 - non-thunk engine functions total: 9182 (of 9217 incl. thunks)
-- touched: **131** (3.0% of engine-proper) — tested 83, ported 48
-- code bytes touched: **4.7%** (82,478 / 1,767,587 B of engine-proper)
-- unported: **9051**
+- touched: **133** (3.1% of engine-proper) — tested 85, ported 48
+- code bytes touched: **4.7%** (82,611 / 1,767,587 B of engine-proper)
+- unported: **9049**
 - orphan refs in src/ not in this table: 48 (34 are SGL-DLL `0x05*`, 14 other)
 
-## tested (83) — ported + host unit suite
+## tested (85) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
+| 0x40a8f0 | FUN_0040a8f0 | 4 | trade_window.c |
 | 0x43d030 | FUN_0043d030 | 4029 | menu_scene.c, menu_scene.h |
 | 0x444d30 | FUN_00444d30 | 734 | navmap.c, navmap.h, worldload.h |
 | 0x497130 | FUN_00497130 | 3461 | worldtick.h |
-| 0x4a8cf0 | FUN_004a8cf0 | 2457 | op_queue.h |
+| 0x4a8cf0 | FUN_004a8cf0 | 2457 | op_queue.h, trade_window.c, trade_window.h |
 | 0x4ad680 | FUN_004ad680 | 522 | view.h |
 | 0x4b1980 | FUN_004b1980 | 245 | view.c, view.h |
 | 0x4b1b10 | FUN_004b1b10 | 56 | view.c, view.h |
@@ -44,6 +45,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4bb780 | FUN_004bb780 | 6 | view.c, view.h |
 | 0x4bc010 | FUN_004bc010 | 1647 | glcfg.c, glcfg.h, main.c |
 | 0x4bdae0 | FUN_004bdae0 | 21 | view.c, view.h |
+| 0x4c78b0 | FUN_004c78b0 | 129 | trade_window.h |
 | 0x4caad0 | FUN_004caad0 | 126 | menu_scene.h |
 | 0x4f8690 | FUN_004f8690 | 423 | trade_op.h |
 | 0x4f8840 | FUN_004f8840 | 413 | trade_op.h |

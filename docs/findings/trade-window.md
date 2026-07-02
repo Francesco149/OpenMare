@@ -1,6 +1,12 @@
 # Finding: The trade window (CTradeParchment) + the in-game input dispatch
 
-> Last revised: 2026-07-02 (pm100 — the OP-QUEUE transport ported:
+> Last revised: 2026-07-02 (pm101 — the OP-BUILDER ported: `src/trade_window.{c,h}`
+> = block C of `FUN_004a8cf0`, the primary buy/sell click → the exact synced
+> op the window submits (opcode select + qty→units + packing), host-tested by
+> round-tripping through `op_dispatch`. Same session: `op_dispatch`'s six
+> opcodes VERIFIED against the dispatcher jump table `0x537030`, and the
+> parchment's SECOND op family discovered — see §"Two op families". Quirk #84.
+> pm100 — the OP-QUEUE transport ported:
 > `src/op_queue.{c,h}` (submit `FUN_0054aa70`/`FUN_00543f10` + the trade
 > slice of dispatch `FUN_00535760`) carries the six trade ops from submit to
 > the ported handlers; the whole window→submit→dispatch→transaction path is
@@ -139,12 +145,15 @@ Partner encoding (`+0xf0/+0xf4/+0xf8` = dwords `[0x3c]/[0x3d]/[0x3e]`):
 
 ## The transaction path — buy/sell are synced Operations (inc-2 head start)
 
-The buy/sell click (per-good price-button rows, widget arrays `+0x3f0`/
-`+0x3b0`-ish at `in_ECX[0xe8]/[0xec]`, checked via the repeat-click helper
-`FUN_004c78b0`) does NOT mutate state locally. `FUN_004a8cf0` builds a
-16-byte op `{opcode, amount, (good,partner_idx), (player,town)}` and
-submits via **`FUN_0054aa70`** (the op-queue submit; ops `<0xc1` land in
-the pm94b dispatcher **`FUN_00535760`**):
+The buy/sell click (per-good price-button rows, widget arrays at
+`in_ECX[0xe8]` buy / `[0xec]` sell, checked via the repeat-click helper
+`FUN_004c78b0`) does NOT mutate state locally. `FUN_004a8cf0` builds the
+op record (0x14 bytes — layout in §"The op-queue transport"; NOT the 16-byte
+payload the pm96 guess named) and submits via **`FUN_0054aa70`** (the
+op-queue submit; ops `<0xc1` land in the pm94b dispatcher **`FUN_00535760`**).
+This build step — block C, the primary buy/sell — is now PORTED
+(`src/trade_window.{c,h}`, pm101; see §"The op-builder — PORTED"). The six
+opcodes it emits and their dispatcher handlers:
 
 | opcode | meaning | handler |
 |--------|---------|---------|
@@ -204,6 +213,83 @@ resolve their record through the new `trade_world_t.resolve_office` seam =
 The whole **window→submit→dispatch→transaction** path is now reachable in the
 drop-in; what remains upstream is only the window's own submit call site and
 the real runtime records the views read (below).
+
+### The op-builder — PORTED (`src/trade_window.{c,h}`, pm101)
+
+`FUN_004a8cf0` (the parchment key/click handler, per-frame from the Tick)
+turns a resolved buy/sell click into the op the window submits. It fans out
+on the partner-type field `window+0xf0` into **three routing blocks that
+build TWO op families**:
+
+| block | partner types | at | op family |
+|-------|---------------|----|-----------|
+| **C** | 1 ship · 2 office · 4 convoy | `0x4a9427` | the six trade ops (below) |
+| A | 5 office | `0x4a8f04` | second family (opcode 8) |
+| B | 0 ship · 3 convoy | `0x4a91e1` | second family (opcode 8 / 0x1b) |
+
+**Block C is the primary manual buy/sell** — the ported one. Per good row it
+hit-tests the buy column (`window+0xe8`) and sell column (`window+0xec`) via
+the repeat-click helper `FUN_004c78b0`; on a hit it builds the op and submits
+to queue `0x6df2f0` via `FUN_0054aa70`.
+
+- **opcode** = f(partner_type, column), computed ARITHMETICALLY (not a
+  constant): office special-cased to `0x58` sell / `0x59` buy; ship/convoy is
+  `base + ((type!=1) ? 0x18 : 0)` with base `1` sell / `2` buy — so ship(1)→
+  1/2, convoy(4)→0x19/0x1a. Exactly the six op_dispatch handles.
+- **amount** (internal units): qty from the selected qty-button
+  (`window+0x520`: 0→1, 1→5, 2→50, 3→per-good Max), clamped to the per-good
+  Max (buy `window+0x524+good*4`, sell `window+0x588+good*4`), then —
+  - BUY: load-goods ×10 (loads→barrels); non-office clamp to remaining hold
+    `window+0x738/200 − window+0x5e8` (barrels); ×200 (→units); load-goods
+    floor to a whole load (`/2000*2000`).
+  - SELL: ×200 (barrel-good) or ×2000 (load-good); no capacity clamp/floor.
+  - amount `== 0` ⇒ no submit (`test edi,edi; je`).
+- **fields** — resolved through the push-adjusted esp (a `push` between the
+  stores shifts the frame; this CONFIRMS the op_queue.h layout):
+  `amount@+4`, `good@+8`, `partner = window+0xf4 @+0xa`, `owner = the acting
+  merchant DAT_006dfc14 @+0xc`, `town = window+0xf8 @+0xe`.
+
+Ported as `trade_window_build_op(view, good, buy, &op)` over a minimal
+`trade_parchment_t` selection view; host-tested (30 checks) incl. a full
+round-trip build → `opq_submit` → `opq_drain` → `op_dispatch` → `trade_op`.
+The widget layer that DETECTS the click (the `FUN_004c78b0` button arrays,
+the '1'..'4' qty-button key selection, the Tick's per-good Max/price refresh)
+stays a seam — the caller supplies (good, column) + the view's Max/capacity.
+
+### op_dispatch VERIFIED against the dispatcher (`FUN_00535760`)
+
+The dispatcher switches on the record's first dword (`[esi]` = opcode) through
+a 193-entry jump table at **`0x537030`** (cases 0..0xc0). The six trade cases
+resolve to EXACTLY the ported handlers — op_dispatch's opcode constants are
+confirmed correct, not guessed:
+
+| opcode | case → handler | trade_op.c |
+|--------|----------------|------------|
+| 1 | `0x537340` | `trade_op_sell` |
+| 2 | `0x537450` | `trade_op_buy` |
+| 0x19 / 0x1a | `0x539300` (both; direction by arg) | `trade_op_convoy` |
+| 0x58 | `0x53d2b0` | `trade_op_office_sell` |
+| 0x59 | `0x53d3c0` | `trade_op_office_buy` |
+
+### Two op families (quirk #84)
+
+The parchment builds two DISTINCT synced-op families, chosen by the
+partner-type PAIR — the two "modes" a partner can open the window in:
+
+| partner | block-C type → six trade ops | block-A/B type → second family |
+|---------|------------------------------|--------------------------------|
+| ship | 1 | 0 |
+| convoy | 4 | 3 |
+| office | 2 | 5 |
+
+The second family is opcodes **8** (case → `0x538100`), **9**
+(`0x538210`), **0x1b** (`0x5396b0`) — with a buy/sell byte flag at op+0xe and
+a different amount scaling (the office block's ×10). Its handlers are not yet
+decoded; what selects type 0 vs 1 (ship) / 3 vs 4 (convoy) / 2 vs 5 (office)
+at Open-time is unread (the opener `FUN_0059ae40` passes `0/1` for a ship).
+Only block C — the direct ship↔town / convoy↔town / office↔town trade — is
+ported. Do NOT assume opcode 8/9/0x1b route to the same transaction as the
+ported six; they are a separate path.
 
 ### Op-1 handler = the economy model's Rosetta stone (`FUN_00537340`)
 

@@ -3033,3 +3033,38 @@ earlier members buy), so a convoy spends down its owner's purse ship by ship.
 > 📍 r2 `pd @ 0x539571`. Ported: `src/trade_op.c trade_op_convoy` (buy
 > branch), host-tested. Contrast quirk #82 (the 64-bit solver the ship/office
 > buys use); same price model, quirk #80/#79.
+
+## 84. The trade window builds TWO synced-op families off the partner-type field — the six ported trade ops are only ONE of them
+
+The CTradeParchment key/click handler `FUN_004a8cf0` does not have a single
+"buy/sell" path. It fans out on the partner-type field `window+0xf0` into
+three routing blocks that submit **two distinct op families**:
+
+| partner | "block C" type → the six ported trade ops | "block A/B" type → a second family |
+|---------|-------------------------------------------|------------------------------------|
+| ship    | 1  (→ opcode 1 / 2)                        | 0  (→ opcode 8, buy/sell flag)     |
+| convoy  | 4  (→ opcode 0x19 / 0x1a)                  | 3  (→ opcode 0x1b)                 |
+| office  | 2  (→ opcode 0x58 / 0x59)                  | 5  (→ opcode 8)                    |
+
+Block C — the direct ship↔town / convoy↔town / office↔town trade — is the
+one the RE (trade-window.md), `op_dispatch`, and `trade_op.c` describe, and
+the one `src/trade_window.c` ports. Its six opcodes were VERIFIED against the
+dispatcher jump table `0x537030` (case 1→`0x537340`, 2→`0x537450`,
+0x19/0x1a→`0x539300`, 0x58→`0x53d2b0`, 0x59→`0x53d3c0`).
+
+The second family (blocks A `0x4a8f04` / B `0x4a91e1`) submits opcodes **8**
+(dispatcher case → `0x538100`), **9** (`0x538210`), **0x1b** (`0x5396b0`),
+with a buy/sell byte at op+0xe and a different amount scaling (the office
+block's ×10). Its handler bodies are not yet decoded, and what selects a
+partner's mode at Open-time (ship 0 vs 1 — the opener `FUN_0059ae40` passes
+`0/1`; convoy 3 vs 4; office 2 vs 5) is unread.
+
+**The trap:** the opcodes look adjacent (8 vs 1/2, 0x1b vs 0x19/0x1a) and the
+window builds both with near-identical code, but they are NOT the same
+transaction. An op with opcode 8 is not "a ship trade" — do not route it
+through the ported `trade_op.c`. The initial pm96 read ("`FUN_004a8cf0` builds
+a 16-byte op") saw only one family and missed this fork.
+
+> 📍 r2 `pdf @ 0x004a8cf0` (the three blocks) + the jump table at `0x537030`.
+> Block C ported: `src/trade_window.c`; the second family is an unported seam.
+> See trade-window.md §"Two op families".

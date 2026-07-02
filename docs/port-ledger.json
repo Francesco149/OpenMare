@@ -6,16 +6,16 @@
   "non_thunk_functions": 9182,
   "engine_proper_functions": 4164,
   "library_tail_functions": 5018,
-  "tested": 83,
+  "tested": 85,
   "ported": 48,
-  "unported": 9051,
+  "unported": 9049,
   "orphan_refs_not_in_function_table": 48,
-  "touched": 131,
-  "pct_touched": 3.0,
-  "pct_tested": 1.9,
-  "engine_proper_touched": 127,
+  "touched": 133,
+  "pct_touched": 3.1,
+  "pct_tested": 2.0,
+  "engine_proper_touched": 129,
   "bytes_total": 1767587,
-  "bytes_touched": 82478,
+  "bytes_touched": 82611,
   "pct_bytes_touched": 4.7
  },
  "orphan_refs": [
@@ -583,8 +583,10 @@
    "name": "FUN_0040a8f0",
    "size": 4,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/trade_window.c"
+   ]
   },
   {
    "va": "0x40a900",
@@ -7722,7 +7724,9 @@
    "is_thunk": false,
    "status": "tested",
    "src": [
-    "src/op_queue.h"
+    "src/op_queue.h",
+    "src/trade_window.c",
+    "src/trade_window.h"
    ]
   },
   {
@@ -11531,8 +11535,10 @@
    "name": "FUN_004c78b0",
    "size": 129,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/trade_window.h"
+   ]
   },
   {
    "va": "0x4c7940",

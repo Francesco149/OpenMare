@@ -7,6 +7,79 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-02 (pm101) — M3: the OP-BUILDER ported — `src/trade_window.{c,h}` turns a buy/sell click into the exact synced op the window submits; `op_dispatch`'s six opcodes VERIFIED against the dispatcher; the parchment's SECOND op family found (quirk #84)
+
+Continuation of pm100's gameplay-trace campaign, pick 1: the last upstream
+hop — the window's own submit call site (`FUN_004a8cf0`). Done, host-tested,
+one logical unit. Autonomous session (pure C + host suite + static RE; no
+visual/human verification).
+
+**`FUN_004a8cf0` is not one buy/sell path — it forks into TWO op families.**
+The parchment key/click handler fans out on the partner-type field
+`window+0xf0` into three routing blocks. **Block C** (types 1 ship / 2 office
+/ 4 convoy, at `0x4a9427`) is the direct trade — it builds exactly the six
+opcodes `op_dispatch`/`trade_op.c` handle. **Blocks A/B** (types 5/0/3, at
+`0x4a8f04`/`0x4a91e1`) build a **second family** — opcodes 8/9/0x1b →
+dispatcher handlers `0x538100`/`0x538210`/`0x5396b0`, bodies undecoded. The
+partner-type PAIR (ship 0 vs 1, convoy 3 vs 4, office 2 vs 5) picks the family;
+pm96's "`FUN_004a8cf0` builds a 16-byte op" saw only one fork (quirk #84). The
+opcodes look adjacent (8 vs 1/2) but are NOT the same transaction — a trap
+worth a quirk.
+
+**`op_dispatch` VERIFIED, not guessed.** The dispatcher `FUN_00535760` switches
+the record's opcode through a 193-entry jump table at `0x537030`; the six
+trade cases resolve to exactly the ported handlers (1→`0x537340`, 2→`0x537450`,
+0x19/0x1a→`0x539300`, 0x58→`0x53d2b0`, 0x59→`0x53d3c0`). pm99/pm100's opcode
+constants are confirmed correct. Block C's own opcode is computed
+**arithmetically** (office special-cased to 0x58/0x59; ship/convoy is
+`base + ((type!=1)?0x18:0)`, base 1 sell / 2 buy), and the field stores —
+read through a `push`-shifted esp — re-confirm the op_queue.h record layout
+(`amount@+4`, `good@+8`, `partner=window+0xf4@+0xa`, `owner=DAT_006dfc14@+0xc`,
+`town=window+0xf8@+0xe`).
+
+**Ported into `src/trade_window.{c,h}`** (30 host checks): `trade_window_build_op(
+view, good, buy, &op)` over a minimal `trade_parchment_t` selection view. It
+mirrors block C's opcode selection + the qty-button→internal-units amount (the
+per-good-Max clamp; buy: loads×10→barrels, non-office hold-capacity clamp
+`+0x738/200 − +0x5e8`, ×200, load-good floor `/2000*2000`; sell: ×200 barrel /
+×2000 load; amount==0 ⇒ no submit) + the field packing via `op_make_trade`.
+Tests pin each opcode per partner×column, the qty table + unit conversions,
+the Max/capacity clamps, the load floor, the zero no-op, and a full
+build→`opq_submit`→`opq_drain`→`op_dispatch`→`trade_op` round-trip (a docked
+ship's hold sells into a town, stock/gold move). The widget layer that DETECTS
+the click (the `FUN_004c78b0` button arrays, the '1'..'4' qty-key selection,
+the Tick's per-good Max/price refresh) stays a seam — the caller supplies
+(good, column) + the view's precomputed Max/capacity.
+
+Tests +30 (new `tests/test_trade_window.c`). Full host suite green (all
+modules); the mingw drop-in links `trade_window.o` (auto via `$(wildcard *.c)`).
+Not wired live yet — no CTradeParchment widget layer to originate the click.
+`findings/trade-window.md` updated (the op-builder + the op_dispatch
+verification + §"Two op families"); quirk #84 added.
+
+### Next session — likely picks
+
+1. **The widget layer that ORIGINATES the click** — port enough of the
+   CTradeParchment Tick (`FUN_004a81b0`) + the repeat-click helper
+   `FUN_004c78b0` over the per-good buy/sell button arrays (`window+0xe8/+0xec`)
+   + the qty-button key ('1'..'4') selection, so a real click drives
+   `trade_window_build_op` in the drop-in. This is the parchment widget model
+   the port has deferred; larger, and only partly host-testable.
+2. **Wire the transaction to real records** — the standing M3 unblock: a
+   world-load deserializer populating the views (`econ_town_t` +
+   `trade_merchant_t` + `trade_office_t` + the live SHIPS array) + the office
+   lookup `FUN_005308a0`. Highest leverage, biggest RE lift; unblocks the tick
+   callees too. See `save-load.md`.
+3. **Decode the SECOND op family** (quirk #84) — the handlers `0x538100`
+   (opcode 8) / `0x538210` (9) / `0x5396b0` (0x1b) and what selects a partner's
+   mode at Open-time. Resolves what the ship-0/convoy-3/office-5 modes actually
+   do (warehouse transfer? a different market?).
+4. **The town-side bookkeeping bodies** (`0x4f8690`/`0x4f8840`, the pm98/pm99
+   seams) — pure leaf reputation/turnover accumulators (423/413 B, no calls),
+   but they read ~8 still-opaque town/merchant fields (`town+0x2c8/0x2d4/0x2d8/
+   0x2dc/0x2e0` + a per-(merchant,town) reputation array at `merchant+0x124`),
+   so validation is arithmetic-only until the records are modeled. Deferred.
+
 ## 2026-07-02 (pm100) — M3: the OP-QUEUE transport ported — `src/op_queue.{c,h}` carries the six trade ops from a window submit to the ported handlers; the whole window→submit→dispatch→transaction path is now reachable in the drop-in
 
 Continuation of pm99's gameplay-trace campaign, pick 1: the sharpest chip —

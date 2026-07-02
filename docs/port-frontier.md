@@ -8,7 +8,7 @@ own engine callees ported, so it can land today with zero new dependencies. Sort
 OpenMare's src/ is still a thin drop-in shell, so this set is small today and grows as ports land. For the *forward* port path (WinMain → title → menu → campaign) that isn't yet reachable from
 ported code, see `ROADMAP.md`.
 
-- frontier functions: **420**
+- frontier functions: **419**
 - of those, zero-dependency **leaves: 141** (recommended order below)
 
 ## Leaf shortlist — portable today (top 40 by ported-caller count)
@@ -17,7 +17,6 @@ ported code, see `ROADMAP.md`.
 |----|-----:|---------------:|------|
 | 0x402750 | 7 | 5 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
 | 0x44f940 | 55 | 3 | menu/UI framework + AIL audio + NPC sim + pathfinding |
-| 0x4c78b0 | 129 | 3 | window/input init + vec/matrix math + sim economy + mem/list utils |
 | 0x4c1b90 | 7 | 2 | window/input init + vec/matrix math + sim economy + mem/list utils |
 | 0x4b7850 | 8 | 2 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x4d2ec0 | 9 | 2 | window/input init + vec/matrix math + sim economy + mem/list utils |
@@ -55,6 +54,7 @@ ported code, see `ROADMAP.md`.
 | 0x54c390 | 22 | 1 | settlement data + caravan logistics + diplomacy + building + naval ops |
 | 0x402940 | 25 | 1 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
 | 0x40a940 | 25 | 1 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
+| 0x40a960 | 25 | 1 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
 
 ## Full frontier by address band
 
@@ -100,7 +100,7 @@ ported code, see `ROADMAP.md`.
 | 0x43e4f0 | 89 | 1 | 3 |  |
 | 0x43e148 | 158 | 1 | 2 |  |
 | 0x43c450 | 174 | 1 | 4 |  |
-| 0x43edb0 | 193 | 1 | 1 |  |
+| 0x43edb0 | 193 | 1 | 0 | ✓ |
 | 0x435130 | 239 | 1 | 6 |  |
 | 0x434b40 | 248 | 1 | 9 |  |
 | 0x43ea60 | 370 | 1 | 3 |  |
@@ -202,11 +202,10 @@ ported code, see `ROADMAP.md`.
 | 0x4b5380 | 1042 | 1 | 4 |  |
 | 0x4be1e0 | 1184 | 1 | 5 |  |
 
-### window/input init + vec/matrix math + sim economy + mem/list utils (30)
+### window/input init + vec/matrix math + sim economy + mem/list utils (29)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
-| 0x4c78b0 | 129 | 3 | 0 | ✓ |
 | 0x4c1b90 | 7 | 2 | 0 | ✓ |
 | 0x4d2ec0 | 9 | 2 | 0 | ✓ |
 | 0x4c1b20 | 58 | 2 | 0 | ✓ |
