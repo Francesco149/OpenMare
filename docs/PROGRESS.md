@@ -7,6 +7,69 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-02 (pm96) — M3: gameplay-trace campaign opens — the trading loop researched, `traces/trade_loop.seg.jsonl` opens the retail trade window, the whole open path RE'd (`CTradeParchment`, new `findings/trade-window.md` + `findings/gameplay-trading-loop.md`)
+
+Course change (user): step off the at-sea/combat RE and drive the port
+from **gameplay** — build up an input trace that *plays* the game
+(the core trading loop; combat skippable), porting whatever it hits.
+
+**Research** (`findings/gameplay-trading-loop.md`): official manual
+(hotkey appendix §17.1 extracted from the Steam PDF) + strategy guides.
+The loop: town view → select ship → dock crane / **Space** = trade
+window (buy low) → **F8** sea map → right-click town → sail (worldtick
+domain) → arrive → sell high. Full hotkey + mouse-gesture tables are in
+the doc — the trace-authoring vocabulary.
+
+**Trace inc-1** (`traces/trade_loop.seg.jsonl`, committed): new_game
+canon + authored `WM_KEYDOWN/UP(VK_SPACE)` at INGAME+200/+208. Retail
+replay 2/2: the **"Trading goods" window opens over Lübeck** at the
+exact frame — 20 goods, town stock, buy/sell prices, Office 0/500
+column (the player starts WITH a Lübeck office), Ø-price, qty
+1/5/50/Max. Pushed to the feed. Determinism caveat: structure is
+run-stable, the DIGITS are not — determinism.md #4 (per-launch rand
+consumption) provably reaches the world-gen economy; port tests will
+gate on structure + baked fixtures.
+
+**RE** (`findings/trade-window.md`): the full Space→window chain —
+keystate table `0x6dcbc0` (VK-indexed, bit0 edge/bit1 level; the mouse
+"button bits" are entries +1/+2 of the same table), two-tier dispatch
+(MFC map → `CGameScreen::OnKeyDown FUN_004247a0` — ESC/Ctrl-digits/
+Enter/Tab/Pause/± only — vs per-frame keystate polls), the **Space
+poll at `0x58cc18`** inside CLightningView's tick (`0x58b7f0`, slot
++0xf4) → `FUN_0059ae40` (selection→partner logic, the manual's §8.1.4
+verbatim, incl. the no-office error parchment) → **`CTradeParchment::
+Open FUN_004a9690(type, idx, town)`**. Window factory `FUN_00424d50`
+names ~a dozen UI singletons with exact sizes (incl. the standing
+DAT_006cbb10 candidate, 0x5d8B, ctor `0x41cdc0`). Class fully mapped:
+singleton `DAT_006d9584`, vtable `0x66fea0`, Draw `FUN_004a7390`
+(sgl_DrawText, text-trace-proven), Tick `0x4a81b0`, Toggle `+0x118`,
+'1234' qty hotkeys in `FUN_004a8cf0`, layout from
+`./scripts/parchment.ini`. Click path = town-view command dispatcher
+`FUN_00594dd0` case 0x16 (dock crane). **Two data-model anchors**: the
+town array `DAT_006de508` / stride `0x9f8` / count `[0x6de4b0]`, and
+the office lookup `FUN_005308a0(merchant, town, 0)` — the announced
+approach vector into the missing town/merchant models. Harness notes:
+killed two stray retail instances (teardown hangs on long no-exit
+traces — keep runs short); call_trace.jsonl rows are FLAT (not
+batched) — a wrong parser cost three "empty" runs before the fix.
+
+### Next session — likely picks
+
+1. **Trace inc-2 (retail RE)**: '1' + a buy click in the trade window →
+   RE the transaction + price formula from the click handler; dump the
+   town goods rows (`DAT_006de508` town record internals) — the town
+   economy model, from its consumer.
+2. **Port the parchment layer skeleton**: window base (SetVisible
+   `0x4b21a0` semantics), parchment.ini geometry, `FUN_004a7390` column
+   layout → render the trade window in the drop-in over the town view,
+   fed from a baked town-goods fixture; extend port-side INGAME input
+   (keystate table + Space poll) so `trade_loop.seg.jsonl` replays
+   end-to-end on the port.
+3. **Trace inc-3**: ESC close → F8 sea map (a whole new main view — big
+   arc, the CSeaMap/class37 world).
+4. Standing picks from pm95b (ships slice 2, `FUN_00502110` convoy
+   movement, `FUN_00535760` opcode table).
+
 ## 2026-07-02 (pm95b) — M3: `src/ships.{c,h}` lands — the SHIPS at-sea core PORTED and host-tested (100 checks); two byte-precision corrections to the pm95 read
 
 Same-day port of the morning's RE, pm95 pick 1 (first slice). New module
