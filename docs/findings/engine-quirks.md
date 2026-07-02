@@ -3216,3 +3216,60 @@ counter, and both hold surprises:
 > op-derivation for all three blocks (C pm101, B pm104, A this session);
 > `src/warehouse.c` gate/`wh_unit` restored; host-tested. See
 > `findings/trade-window.md` §"The op-builder".
+
+## 88. Every trade credits a saturating merchant "turnover" total and nudges a per-(merchant,town) FAVOUR float — a sale RAISES it, a purchase LOWERS it
+
+`FUN_004f8690` (post-SALE) and `FUN_004f8840` (post-BUY) are the bookkeeping
+tail EVERY one of the six trade Operations runs after the goods + gold move
+(ship/convoy/office × sell/buy — all five call sites confirmed, all pass the
+`flag` arg as 0). Both are `__thiscall` on `this` = merchant[owner] with stack
+args `(int town, int good, int money, int amount, int flag)` — the `owner`
+being ship->owner / the convoy owner / office->owner. They do two things:
+
+1. **Saturating lifetime turnover.** `money` (gold received / cost paid) is
+   added to a merchant accumulator that (re)initialises from `money` when it is
+   `<= 0` and otherwise adds unless the sum would pass `INT32_MAX`
+   (`0x7fffffff - acc < money` → clamp). Sale and buy have their own accumulator
+   PAIR — `flag` picks which (merchant `+0x49c`/`+0x4b0` sale, `+0x4a0`/`+0x4b4`
+   buy); every trade-window op passes flag 0, so `+0x4b0`/`+0x4b4` are reserved
+   for some non-trade caller.
+
+2. **The per-(merchant,town) FAVOUR delta** (`merchant + town*12 + 0x124`,
+   dword[0], a float — a 3-dword-per-town record of which only [0] is touched
+   here). A **SALE adds** it (`fadd`), a **PURCHASE subtracts** it (`fsubr`):
+
+   ```
+   thr  = *(i32)(town + good*16 + 0x4f4)        ; the T1 price breakpoint
+          (BUY halves it: sar 1)
+   diff = thr - town.stock[good]                ; headroom; <= 0 ⇒ no favour move
+   frac = min(amount, diff) / thr / town[+0x2d4] * merchant[+0x464]
+   if (town[+0x2c8] & 0x1000) && good <= HI: frac *= 2   ; HI = 0 sale / 2 buy
+   if (town[+0x2c8] & 0x8a18):               frac *= 1.5
+   term = town[+0x2e0]*W[good][2] + town[+0x2dc]*W[good][1] + town[+0x2d8]*W[good][0]
+   favour ±= term * frac
+   ```
+
+   `W` = the per-good weight table `0x672e10` (20 goods × 3 float32, mostly
+   small multiples of 1/3). The three town demand fields `+0x2d8/+0x2dc/+0x2e0`,
+   the divisor `+0x2d4`, the flags `+0x2c8`, and the merchant scale `+0x464` are
+   opaque without the full 0x9f8 town / 0x650 merchant records; the ARITHMETIC
+   is transcribed verbatim.
+
+**Two subtleties a naive port gets wrong.** (a) The `×2` gate fires when flag
+bit `0x1000` is **set** (not clear — the `test/je` reads as "skip when clear"),
+and its GOOD range differs by side: sale doubles good 0 only, buy doubles goods
+0..2 (the food staples). (b) The two functions read town stock at **opposite
+points** relative to the stock move: the sale bookkeeping runs BEFORE the town
+stock rises (`0x537420` call precedes the `+= amount` at `0x537449`), the buy
+bookkeeping runs AFTER the town stock drops (`0x5375d3` decrement precedes the
+`0x4f8840` call) — so both see the town's stock at its post-this-trade-lower
+value. The port preserves this by firing `record_sale` before / `record_purchase`
+after the `town->stock` mutation (already the case in trade_op.c).
+
+> 📍 r2 `pdf @ 0x004f8690` / `0x004f8840`; call sites `0x537420` (ship sell) /
+> `0x5375f7` (ship buy) / `0x539458`+`0x539649` (convoy) / `0x53d36e` (office
+> sell) / `0x53d525` (office buy); weight table `pf 60f @ 0x672e10`. Ported:
+> `src/trade_book.{c,h}` (`trade_book_sale`/`trade_book_purchase` + the
+> `record_sale`/`record_purchase` adapters), wired through trade_op.c's
+> owner-carrying callbacks; host-tested (`tests/test_trade_book.c`, 40 checks).
+> See `findings/trade-window.md` §"The town-side bookkeeping".

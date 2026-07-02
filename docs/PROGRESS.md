@@ -7,6 +7,94 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-03 (pm106) — M3: the TOWN-SIDE BOOKKEEPING ported, closing the trade transaction's last two seams — `src/trade_book.{c,h}` = `FUN_004f8690` (sale) + `FUN_004f8840` (purchase), the accumulators EVERY trade Op runs after goods+gold move: a saturating merchant "turnover" total + a per-(merchant,town) FAVOUR float (a sale RAISES it, a purchase LOWERS it, weighted by three town demand fields, a 20×3 per-good weight table `0x672e10`, and a headroom fraction), wired through trade_op.c's now-`owner`-carrying `record_sale`/`record_purchase` callbacks
+
+Continuation of pm105's gameplay-trace campaign, **pick 3** (the town-side
+bookkeeping bodies — the pm98/pm99 seams). Done, host-tested, one logical unit.
+Autonomous session (pure C + host suite + r2 RE; no visual/human verification).
+
+**Why pick 3 and not pick 1/2.** The three standing picks were scoped by r2
+first: **pick 1** (wire to real records) needs the economic-record deserializer
+(town 0x9f8 / merchant 0x650), which `save-load.md` does NOT cover — it maps
+only the terrain world-load — so it's a genuine fresh multi-session RE hunt, not
+a single-session chip. **Pick 2** (click-detection) turned out to drag in the
+whole **CButton** widget object model: the repeat-click helper `FUN_004c78b0` is
+a `__thiscall` on a button with a virtual hit-test (`vtable+0x38`) + auto-repeat
+timing (`+0xb8/+0xbc/+0xd8..+0xe4`, global clock `0x6dccf8`) — framework-heavy,
+not self-contained. **Pick 3** is pure arithmetic over the merchant + town
+records, self-contained, host-testable, and it CLOSES the already-ported
+transaction's last seams — the right clean unit. Bonus: it reveals real town +
+merchant record fields (a down payment on pick 1's data model).
+
+**RE'd `FUN_004f8690`/`FUN_004f8840` (413/423 B, near-identical mirrors).** Both
+`__thiscall` on `this` = merchant[owner], stack args `(int town, int good, int
+money, int amount, int flag)` — the arg order nailed from all five call sites
+(the earlier finding's buy annotation `(merch,good,town,amount,cost)` was
+scrambled; it is `(town,good,cost,amount,0)`). Every one of the six trade Ops
+calls them (ship/convoy/office × sell/buy — xref-confirmed; all push `flag 0`).
+Two effects: (1) a **saturating lifetime "turnover" total** — `money` added to a
+merchant accumulator that re-inits from `money` when `<= 0`, else saturating-adds
+at `INT32_MAX`; sale/buy each have a PAIR (`+0x49c`/`+0x4b0`, `+0x4a0`/`+0x4b4`)
+picked by `flag` (trade path always 0). (2) a **per-(merchant,town) FAVOUR
+float** (`merchant + town*12 + 0x124`) — a **sale adds** it, a **purchase
+subtracts** it — `favour ±= (Σ town.demand[k]·W[good][k]) · frac`, where
+`frac = min(amount, T1−stock)/T1/town.divisor·merchant.scale`, ×2 for the low
+goods when town flag `0x1000` is set (good 0 sale / goods 0..2 buy), ×1.5 when
+flags & `0x8a18`; buy halves T1. `W` = the 20×3 float32 weight table `0x672e10`
+(dumped). Two load-bearing subtleties (quirk #88): the ×2 gate fires when the
+flag bit is SET (the `test/je` reads as "skip when clear") with the good range
+differing sale-vs-buy, and the two functions read town stock at OPPOSITE points
+around the stock move (sale before the `+=`, buy after the `-=`) — both see the
+lower value.
+
+**Ported `src/trade_book.{c,h}`** over minimal VIEWS (`trade_book_merchant_t`
+turnover pair + scale + caller-owned `favour[town]`; `trade_book_town_t` for the
+`+0x2c8`/`+0x2d4`/`+0x2d8..` fields — stock + T1 shared from `econ_town_t`),
+house-style double math with a float32 favour store (economy.c precision
+stance). **Wired into the transaction**: `trade_op.h`'s `record_sale`/
+`record_purchase` callbacks now carry the acting merchant `owner` (retail's
+`this`), and `trade_book_on_sale`/`_on_purchase` are ready adapters snapping onto
+them via a `trade_book_ctx_t`. All six trade_op.c call sites + the two existing
+tests (`test_trade_op`, `test_op_queue`) updated for the new signature.
+
+**Host-tested** (`tests/test_trade_book.c`, 40 checks; full suite green — the
+callback change broke nothing: trade_op 79 / op_queue 73 / trade_window 125 /
+warehouse 70 / outfitting 78 all pass; mingw drop-in links clean). Coverage: the
+saturating turnover (init/accumulate/saturate/bucket/distinct sale-buy pairs),
+the favour delta matched EXACTLY against an independent reference (sale adds/buy
+subtracts, min-headroom clamp, halved buy threshold, the ×2 good-range
+difference, the ×1.5 mask, both gates → ×3), the edge no-ops (no headroom /
+good-OOB still books turnover / town-OOB / NULL favour), and a full round-trip
+driving a real `trade_op_sell`/`trade_op_buy` through the wired adapters
+(turnover == credited gold / paid cost; favour moved the right way, acting
+merchant only). New quirk #88; `findings/trade-window.md` + `engine-quirks.md`
+updated.
+
+### Next session — likely picks
+
+1. **Wire the transactions to real records** — the standing M3 unblock (now the
+   top remaining trade-loop chip): the economic-record deserializer (town 0x9f8
+   / merchant 0x650 / office 0x44c + a live SHIPS array) that populates the
+   views ALL these ports read (`econ_town_t` + `trade_merchant_t` +
+   `trade_book_merchant_t`/`trade_book_town_t` + `trade_office_t`), plus the
+   office lookup `FUN_005308a0`. `save-load.md` covers only the terrain load, so
+   this is a fresh RE hunt (find where the burst at frames 336–337 deserializes
+   the sim/economy records) — highest leverage, biggest lift; unblocks the tick
+   callees too. The whole click→op→dispatch→transaction→bookkeeping loop is now
+   ported end to end for all three op families — what it lacks is live data.
+2. **The click-DETECTION layer** (the last trade-window seam) — but it first
+   needs the **CButton widget model** ported: the repeat-click helper
+   `FUN_004c78b0` (virtual hit-test `vtable+0x38` + auto-repeat timing
+   `+0xb8/+0xbc/+0xd8..+0xe4` off the global clock `0x6dccf8`) is high-leverage
+   UI infra used everywhere, but it's a framework chip, not a trade-window one.
+   Port the button widget first, then the parchment Tick `FUN_004a81b0`'s scan
+   over `window+0xe8/+0xec` that turns a raw click into the `(row, column)` the
+   builders consume.
+3. **A per-town/merchant field-map deep dive** — trade_book revealed town
+   `+0x2c8/+0x2d4/+0x2d8/+0x2dc/+0x2e0` and merchant `+0x124/+0x464/+0x49c..+0x4b4`;
+   cross-reference the ~20 other sim/economy writers of these to name them
+   (demand tiers? population? reputation?), a down payment on pick 1.
+
 ## 2026-07-03 (pm105) — M3: block A of `FUN_004a8cf0` ported, COMPLETING the parchment's op-derivation (blocks C+B+A) — `src/trade_window.c` gains the office/OUTFIT view's two builders (`trade_window_build_office_goods_op` = opcode-8 PROVISION goods 20..23 in a ×10 unit; `trade_window_build_outfit_op` = opcode-9 fittings/aux, incl. the AUX row at type −1) — and, correcting pm102's premise, `warehouse.c`'s good gate is restored to retail's `< 0x18` so the provision transfer round-trips
 
 Continuation of pm104's gameplay-trace campaign, **pick 1** (the last builder

@@ -14568,6 +14568,8 @@
    "is_thunk": false,
    "status": "tested",
    "src": [
+    "src/trade_book.c",
+    "src/trade_book.h",
     "src/trade_op.h"
    ]
   },
@@ -14578,6 +14580,8 @@
    "is_thunk": false,
    "status": "tested",
    "src": [
+    "src/trade_book.c",
+    "src/trade_book.h",
     "src/trade_op.h"
    ]
   },

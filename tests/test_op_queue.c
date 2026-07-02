@@ -49,16 +49,20 @@ typedef struct {
 
 static world_t G;
 
-static void cb_sale(void *ctx, uint16_t town, uint16_t good, int gold, int amount)
+static void cb_sale(void *ctx, uint16_t owner, uint16_t town, uint16_t good,
+                    int gold, int amount)
 {
     world_t *g = (world_t *)ctx;
+    (void)owner;
     g->sale_calls++;
     g->last_book_town = town; g->last_book_good = good;
     g->last_book_money = gold; g->last_book_amount = amount;
 }
-static void cb_purchase(void *ctx, uint16_t town, uint16_t good, int cost, int amount)
+static void cb_purchase(void *ctx, uint16_t owner, uint16_t town, uint16_t good,
+                        int cost, int amount)
 {
     world_t *g = (world_t *)ctx;
+    (void)owner;
     g->purchase_calls++;
     g->last_book_town = town; g->last_book_good = good;
     g->last_book_money = cost; g->last_book_amount = amount;

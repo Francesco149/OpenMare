@@ -64,7 +64,7 @@ int trade_op_sell(const trade_world_t *w, uint16_t ship_id, uint16_t good,
     gold = econ_price_sell(good, town, amount, w->sell_scarcity);
     w->merchants[ship->owner].gold += gold;
     if (w->record_sale)
-        w->record_sale(w->book_ctx, town_id, good, gold, amount);
+        w->record_sale(w->book_ctx, ship->owner, town_id, good, gold, amount);
     town->stock[good] += amount;
     return amount;
 }
@@ -111,7 +111,7 @@ int trade_op_buy(const trade_world_t *w, uint16_t ship_id, uint16_t good,
         ship_reweigh(w->ships, ship_id);
         town->stock[good] -= amount;
         if (w->record_purchase)
-            w->record_purchase(w->book_ctx, town_id, good, cost, amount);
+            w->record_purchase(w->book_ctx, ship->owner, town_id, good, cost, amount);
         return amount;
     }
     return 0;
@@ -169,7 +169,7 @@ int trade_op_convoy(const trade_world_t *w, uint16_t convoy_id, uint8_t owner,
         gold = econ_price_sell(good, town, moved, w->sell_scarcity);
         w->merchants[owner].gold += gold;
         if (w->record_sale)
-            w->record_sale(w->book_ctx, town_id, good, gold, moved);
+            w->record_sale(w->book_ctx, owner, town_id, good, gold, moved);
         town->stock[good] += moved;
         cv->flags32 |= 4u;
         return moved;
@@ -214,7 +214,7 @@ int trade_op_convoy(const trade_world_t *w, uint16_t convoy_id, uint8_t owner,
                     chunk = round_down_unit(good, chunk);
                     if (chunk > 0 && cost >= 0) {
                         if (w->record_purchase)
-                            w->record_purchase(w->book_ctx, town_id, good, cost, chunk);
+                            w->record_purchase(w->book_ctx, owner, town_id, good, cost, chunk);
                         merch->gold      -= cost;
                         town->stock[good] -= chunk;
                         ship_add_cargo(s, m, good, chunk, cost);
@@ -268,7 +268,7 @@ int trade_op_office_sell(const trade_world_t *w, trade_office_t *office,
         int gold = econ_price_sell(good, town, amount, w->sell_scarcity);
         w->merchants[office->owner].gold += gold;
         if (w->record_sale)
-            w->record_sale(w->book_ctx, office->town, good, gold, amount);
+            w->record_sale(w->book_ctx, office->owner, office->town, good, gold, amount);
     }
     office->stock[good] -= amount;
     town->stock[good]   += amount;
@@ -308,7 +308,7 @@ int trade_op_office_buy(const trade_world_t *w, trade_office_t *office,
         town->stock[good] -= amount;
         merch->gold       -= cost;
         if (w->record_purchase)
-            w->record_purchase(w->book_ctx, office->town, good, cost, amount);
+            w->record_purchase(w->book_ctx, office->owner, office->town, good, cost, amount);
     }
     return amount > 0 ? amount : 0;
 }

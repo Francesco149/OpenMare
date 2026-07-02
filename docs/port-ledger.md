@@ -47,8 +47,8 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4bdae0 | FUN_004bdae0 | 21 | view.c, view.h |
 | 0x4c78b0 | FUN_004c78b0 | 129 | trade_window.h |
 | 0x4caad0 | FUN_004caad0 | 126 | menu_scene.h |
-| 0x4f8690 | FUN_004f8690 | 423 | trade_op.h |
-| 0x4f8840 | FUN_004f8840 | 413 | trade_op.h |
+| 0x4f8690 | FUN_004f8690 | 423 | trade_book.c, trade_book.h, trade_op.h |
+| 0x4f8840 | FUN_004f8840 | 413 | trade_book.c, trade_book.h, trade_op.h |
 | 0x4f9770 | FUN_004f9770 | 437 | tow.c, tow.h |
 | 0x4f9b40 | FUN_004f9b40 | 307 | tow.c, tow.h, worldload.h |
 | 0x4ff6f0 | FUN_004ff6f0 | 137 | warehouse.c, warehouse.h |

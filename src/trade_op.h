@@ -8,10 +8,12 @@
  *     ship_add_cargo / ship_mark_dirty;
  *   - a minimal merchant VIEW (gold + per-town embargo) and the town-economy
  *     record (economy.h econ_town_t, whose stock this MUTATES);
- *   - optional bookkeeping seams for the town-side reputation/turnover
- *     accumulators (retail 0x4f8690 sell / 0x4f8840 buy) — deferred: they
- *     touch a still-unmodeled slab of the 0x9f8 town + merchant-stats
- *     records (per-good production factors, per-(merchant,town) reputation).
+ *   - the town-side reputation/turnover accumulators (retail 0x4f8690 sell /
+ *     0x4f8840 buy) — now PORTED in src/trade_book.c, reached through the
+ *     record_sale / record_purchase callbacks below (each carries the acting
+ *     merchant `owner`, retail's `this`). Their town/merchant fields live in a
+ *     still-unmodeled slab of the 0x9f8 town + 0x650 merchant records, mapped
+ *     onto trade_book.c's minimal VIEWS pending the world-load deserializer.
  *
  * Ports the whole trade-transaction family — the six synced Operations the
  * trade window submits (opcodes routed by the pm94b dispatcher FUN_00535760):
@@ -31,8 +33,9 @@
  *     stock; the town-stock move happens last).
  *   NOT here: the op-queue transport (retail packs a 16-byte record and
  *     dispatches via FUN_00535760; this is called post-dispatch with the
- *     fields unpacked); the reputation/turnover bookkeeping bodies (seams);
- *     the full 0x9f8 town / 0x650 merchant records (minimal views only).
+ *     fields unpacked); the full 0x9f8 town / 0x650 merchant records (minimal
+ *     views only — the reputation/turnover bodies themselves are ported in
+ *     trade_book.c and wired through the record_sale/record_purchase seams).
  */
 #ifndef OPENMARE_TRADE_OP_H
 #define OPENMARE_TRADE_OP_H
@@ -79,12 +82,15 @@ typedef struct {
     float             sell_scarcity;  /* E64 for econ_price_sell (difficulty) */
 
     void  *book_ctx;
-    /* retail FUN_004f8690 — town-side sale stats/reputation (NULL = skip) */
-    void (*record_sale)(void *book_ctx, uint16_t town, uint16_t good,
-                        int gold, int amount);
+    /* retail FUN_004f8690 — town-side sale stats/reputation (NULL = skip).
+     * `owner` is the acting merchant id — retail's `this` = merchant[owner]
+     * (ship->owner / convoy owner / office->owner), which the bookkeeping
+     * mutates; src/trade_book.c is the concrete implementation. */
+    void (*record_sale)(void *book_ctx, uint16_t owner, uint16_t town,
+                        uint16_t good, int gold, int amount);
     /* retail FUN_004f8840 — town-side purchase stats/reputation (NULL = skip) */
-    void (*record_purchase)(void *book_ctx, uint16_t town, uint16_t good,
-                            int cost, int amount);
+    void (*record_purchase)(void *book_ctx, uint16_t owner, uint16_t town,
+                            uint16_t good, int cost, int amount);
 
     void  *office_ctx;
     /* retail FUN_005308a0(merchant, town, 0) — resolve the (merchant, town)

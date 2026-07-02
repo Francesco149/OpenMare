@@ -1,6 +1,16 @@
 # Finding: The trade window (CTradeParchment) + the in-game input dispatch
 
-> Last revised: 2026-07-03 (pm105 — block A of `FUN_004a8cf0` ported, COMPLETING
+> Last revised: 2026-07-03 (pm106 — the TOWN-SIDE BOOKKEEPING ported, closing
+> the trade transaction's last two seams: `src/trade_book.{c,h}` =
+> `FUN_004f8690` (sale) + `FUN_004f8840` (purchase), the accumulators EVERY
+> trade Op runs after goods+gold move — a saturating merchant "turnover" total
+> plus a per-(merchant,town) FAVOUR float (a sale RAISES it, a purchase LOWERS
+> it), weighted by three town demand fields + a 20×3 per-good weight table
+> `0x672e10` and a headroom fraction. Wired through trade_op.c's now-owner-
+> carrying `record_sale`/`record_purchase` callbacks (all six ops book flag 0);
+> host-tested (trade_book 40, full suite green). Quirk #88. See §"The town-side
+> bookkeeping". Prior:
+> pm105 — block A of `FUN_004a8cf0` ported, COMPLETING
 > the parchment's op-derivation for all three blocks. Block A (partner type 5,
 > the office/OUTFIT view for one ship) has two builders in `src/trade_window.c`:
 > `trade_window_build_office_goods_op` (opcode 8 — a 4-good PROVISION transfer;
@@ -491,8 +501,9 @@ clamp amount to cargo; cargo -= amount
 FUN_005182b0(ship); FUN_00517770(ship, 4)     ; reweigh/refresh (speed model)
 gold  = FUN_0052e1d0(good, town, amount)      ; PRICE function (sell side)
 merchant[player].gold (+0x0) += gold          ; via FUN_005303c0 lookup
-FUN_004f8690(town, good, gold, amount, 0)     ; town-side stats/bookkeeping
+FUN_004f8690(town, good, gold, amount, 0)     ; town-side bookkeeping, this=merchant (trade_book.c)
 town_stock += amount                          ; DAT_006de508 + town*0x9f8 + 4 + good*4
+                                              ; NB bookkeeping runs BEFORE this += (reads pre-sale stock)
 ```
 
 Embargo gate: `merchant+0x608` (per-town bitmask, via `FUN_005303c0`).
@@ -519,7 +530,10 @@ if amount > 0:
     FUN_00517fe0(ship, amount, good)             ; add to ship cargo (+0x54)
     FUN_005182b0(ship)                           ; reweigh
     town_stock -= amount                         ; DAT_006de508 + town*0x9f8 + 4 + good*4
-    FUN_004f8840(merch, good, town, amount, cost); town-side bookkeeping (buy)
+    FUN_004f8840(town, good, cost, amount, 0)    ; town-side bookkeeping, this=merch (trade_book.c)
+                                                 ; NB runs AFTER town_stock -= (reads post-buy stock);
+                                                 ; arg order is (town,good,money,amount,flag) — the
+                                                 ; earlier "(merch,good,town,amount,cost)" was scrambled
 ```
 
 - **`FUN_0052f3e0`** — the **affordability inverse-solver**: given a gold
@@ -564,9 +578,11 @@ transaction now composes the slices landed alongside it:
   x87 cargo-value was r2-recovered; quirk #81);
 - a **minimal merchant VIEW** (`gold +0` / `embargo +0x608`) and the
   `econ_town_t` stock record (mutated in place);
-- **seams** for the town-side reputation/turnover bookkeeping (`0x4f8690`
-  sell / `0x4f8840` buy) — deferred, they touch an unmodeled slab of the
-  0x9f8 town + a per-(merchant,town) reputation array.
+- the **town-side reputation/turnover bookkeeping** (`0x4f8690` sell /
+  `0x4f8840` buy) — **now PORTED (pm106)** as `src/trade_book.{c,h}`, reached
+  through the `record_sale`/`record_purchase` callbacks (see §"The town-side
+  bookkeeping"). Their opaque slab of the 0x9f8 town + 0x650 merchant records
+  is mapped onto minimal views pending the world-load deserializer.
 
 The operation ORDER is preserved exactly (pricing + bookkeeping read
 PRE-trade stock; the town-stock move happens last). Faithful edges kept:
@@ -579,12 +595,73 @@ too (pm99)** — the whole six-opcode trade-transaction family now lives in
 `src/trade_op.c`. The **op-queue transport is ported too (pm100)** —
 `src/op_queue.{c,h}` (submit + the trade slice of dispatch `FUN_00535760`)
 carries these ops from a window submit to the handlers (see §"The op-queue
-transport" above). What's still NOT ported: the town-side reputation/turnover
-bookkeeping bodies (`0x4f8690`/`0x4f8840`, still seams); the FULL 0x9f8 town /
-0x650 merchant / 0x44c office records + the world-load deserializer that will
-populate the views these ports read; and the window's own submit call site
-(`FUN_004a8cf0` packs the record + calls `FUN_0054aa70`) plus the CTradeParchment
-widget/draw layer that turns a click into that submit.
+transport" above). The **town-side bookkeeping bodies are ported too (pm106,
+`src/trade_book.c`)** — see the dedicated section below. What's still NOT
+ported: the FULL 0x9f8 town / 0x650 merchant / 0x44c office records + the
+world-load deserializer that will populate the views these ports read; and the
+window's own submit call site (`FUN_004a8cf0` packs the record + calls
+`FUN_0054aa70`) plus the CTradeParchment widget/draw layer that turns a click
+into that submit.
+
+### The town-side bookkeeping — PORTED (`src/trade_book.{c,h}`, pm106)
+
+`FUN_004f8690` (post-SALE) and `FUN_004f8840` (post-BUY) are the last two seams
+inside the trade transaction — the accumulators EVERY one of the six trade
+Operations runs after the goods + gold have moved (verified by xref: ship
+sell/buy `0x537420`/`0x5375f7`, convoy `0x539458`+`0x539649`, office sell/buy
+`0x53d36e`/`0x53d525`; all five sites push `flag = 0`). Both are `__thiscall`
+on `this` = merchant[owner], stack args `(int town, int good, int money, int
+amount, int flag)`. They do two things (quirk #88):
+
+1. **A saturating lifetime "turnover" total** — `money` (gold received / cost
+   paid) added to a merchant accumulator that (re)inits from `money` when `<= 0`
+   and otherwise saturating-adds at `INT32_MAX`. Sale/buy each have a PAIR
+   (`+0x49c`/`+0x4b0` sale, `+0x4a0`/`+0x4b4` buy) selected by `flag`; the trade
+   path is always `flag 0`, so the `+0x4b0`/`+0x4b4` bucket belongs to some
+   non-trade caller.
+
+2. **A per-(merchant,town) FAVOUR float** (`merchant + town*12 + 0x124`,
+   dword[0]) — a **sale RAISES** it (`fadd`), a **purchase LOWERS** it
+   (`fsubr`):
+
+   ```
+   thr  = *(i32)(town + good*16 + 0x4f4)          ; T1 price breakpoint (BUY: >> 1)
+   diff = thr - town.stock[good]                  ; headroom; <= 0 ⇒ favour unchanged
+   frac = min(amount, diff) / thr / town[+0x2d4] * merchant[+0x464]
+   if (town[+0x2c8] & 0x1000) && good <= HI: frac *= 2   ; HI = 0 sale / 2 buy
+   if (town[+0x2c8] & 0x8a18):               frac *= 1.5
+   favour ±= (town[+0x2e0]*W[good][2] + town[+0x2dc]*W[good][1] + town[+0x2d8]*W[good][0]) * frac
+   ```
+
+   `W` = the per-good weight table `0x672e10` (20 goods × 3 float32, mostly
+   small multiples of ⅓), dumped verbatim into `trade_book_weight`. The town
+   fields `+0x2c8` (flags), `+0x2d4` (divisor), `+0x2d8/+0x2dc/+0x2e0` (three
+   "demand" ints) and merchant `+0x464` (scale) are opaque without the full
+   records; the arithmetic is transcribed exactly (see quirk #88 for the two
+   load-bearing subtleties: the `×2` gate fires when bit `0x1000` is SET with
+   the good range differing sale-vs-buy, and the two functions read town stock
+   at opposite points around the stock move — the port fires `record_sale`
+   BEFORE / `record_purchase` AFTER the `town->stock` mutation to match).
+
+**Ported over minimal VIEWS** — `trade_book_merchant_t` (the turnover pair +
+scale + a caller-owned `favour[town]` array — retail packs a 3-dword-per-town
+record there, only [0] is touched) and `trade_book_town_t` (the `+0x2c8`/
+`+0x2d4`/`+0x2d8..` fields; stock + T1 come from the shared `econ_town_t`).
+**Wired into the transaction**: `trade_op.h`'s `record_sale`/`record_purchase`
+callbacks now carry the acting merchant `owner` (retail's `this`), and
+`trade_book_on_sale`/`trade_book_on_purchase` are ready adapters that snap onto
+them via a `trade_book_ctx_t`. Host-tested (`tests/test_trade_book.c`, 40
+checks): the saturating turnover (init / accumulate / saturate / bucket / the
+distinct sale/buy pairs), the favour delta matched EXACTLY against an
+independent reference (sale adds / buy subtracts, the min-headroom clamp, the
+halved buy threshold, the ×2 good-gate range difference, the ×1.5 mask, both
+gates compounding to ×3), the edge no-ops (no headroom / good-OOB still books
+turnover / town-OOB / NULL favour), and a full round-trip driving a real
+`trade_op_sell`/`trade_op_buy` through the wired adapters (turnover == the
+credited gold / paid cost, favour moved the right way for the acting merchant
+only). The float chain is kept in double with a float32 favour store (economy.c
+precision stance; byte-exact x87 replication deferred, untestable live per
+determinism.md #4).
 
 ### Town record (`DAT_006de508 + town*0x9f8`) — first field map
 

@@ -96,6 +96,12 @@ OUT_ECONOMY  := build/run_economy
 OBJS_TRADEOP := build/trade_op.o build/ships.o build/economy.o build/test_trade_op.o
 OUT_TRADEOP  := build/run_trade_op
 
+# --- test: trade_book (M3 town-side sale/purchase bookkeeping FUN_004f8690/
+#     004f8840; round-trips through trade_op via the record_* adapters) ---
+OBJS_TRADEBOOK := build/trade_book.o build/trade_op.o build/ships.o \
+                  build/economy.o build/test_trade_book.o
+OUT_TRADEBOOK  := build/run_trade_book
+
 # --- test: op_queue (M3 synced-op transport + dispatch; routes into trade_op
 #     + warehouse + outfitting) ---
 OBJS_OPQUEUE := build/op_queue.o build/trade_op.o build/warehouse.o \
@@ -128,14 +134,16 @@ TEST_BINS := $(OUT_GLCFG) $(OUT_ANCHOR) $(OUT_VIEW) $(OUT_MENUSCENE) \
              $(OUT_TOWN) $(OUT_TOWNREC) $(OUT_WORLD) $(OUT_NAVMAP) $(OUT_TOW) \
              $(OUT_WORLDCAM) $(OUT_SEGTRACE) $(OUT_CREATURE) $(OUT_WORLDSIMOBJ) \
              $(OUT_WORLDTICK) $(OUT_SHIPS) $(OUT_ECONOMY) $(OUT_TRADEOP) \
-             $(OUT_OPQUEUE) $(OUT_TRADEWIN) $(OUT_WAREHOUSE) $(OUT_OUTFITTING)
+             $(OUT_TRADEBOOK) $(OUT_OPQUEUE) $(OUT_TRADEWIN) $(OUT_WAREHOUSE) \
+             $(OUT_OUTFITTING)
 DEPS := $(OBJS_GLCFG:.o=.d) $(OBJS_ANCHOR:.o=.d) $(OBJS_VIEW:.o=.d) \
         $(OBJS_MENUSCENE:.o=.d) $(OBJS_TOWN:.o=.d) $(OBJS_TOWNREC:.o=.d) \
         $(OBJS_WORLD:.o=.d) $(OBJS_NAVMAP:.o=.d) $(OBJS_TOW:.o=.d) \
         $(OBJS_WORLDCAM:.o=.d) $(OBJS_SEGTRACE:.o=.d) $(OBJS_CREATURE:.o=.d) \
         $(OBJS_WORLDSIMOBJ:.o=.d) $(OBJS_WORLDTICK:.o=.d) $(OBJS_SHIPS:.o=.d) \
-        $(OBJS_ECONOMY:.o=.d) $(OBJS_TRADEOP:.o=.d) $(OBJS_OPQUEUE:.o=.d) \
-        $(OBJS_TRADEWIN:.o=.d) $(OBJS_WAREHOUSE:.o=.d) $(OBJS_OUTFITTING:.o=.d)
+        $(OBJS_ECONOMY:.o=.d) $(OBJS_TRADEOP:.o=.d) $(OBJS_TRADEBOOK:.o=.d) \
+        $(OBJS_OPQUEUE:.o=.d) $(OBJS_TRADEWIN:.o=.d) $(OBJS_WAREHOUSE:.o=.d) \
+        $(OBJS_OUTFITTING:.o=.d)
 
 .PHONY: all run clean fixtures
 all: $(TEST_BINS)
@@ -263,6 +271,9 @@ $(OUT_ECONOMY): $(OBJS_ECONOMY)
 
 $(OUT_TRADEOP): $(OBJS_TRADEOP)
 	$(CC) $(LDFLAGS) -o $@ $(OBJS_TRADEOP)
+
+$(OUT_TRADEBOOK): $(OBJS_TRADEBOOK)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_TRADEBOOK)
 
 $(OUT_OPQUEUE): $(OBJS_OPQUEUE)
 	$(CC) $(LDFLAGS) -o $@ $(OBJS_OPQUEUE)
