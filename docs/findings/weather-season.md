@@ -144,7 +144,9 @@ the creator, next section):
 +0x4  s16  x   (spawn position, cached)
 +0x6  s16  y
 +0x8  u16  storm type (0/1 summer, 2 winter)
-+0xa  u16  zeroed at spawn (age/state?)
++0xa  u16  zeroed at spawn; the storm tick decays it by 4 per run and
+           dirties the sea-map view when it crosses to 0 (pm95; its
+           producer is still unseen — render fade/flash intensity?)
 ```
 
 Daily, for each town: if any registry entry is valid, **its type is 0** (the
@@ -232,17 +234,25 @@ storm cap.
 
 ## Open trails
 
-- **Storm drift/expiry** — who moves storm entities, decrements
-  `entry+0x2` (duration), and frees the slot; expected in the SHIPS tick
-  (`FUN_00506720`) or a per-entity-class step. `FUN_0050ce50` (the
-  post-alloc link step) also unread.
+- ~~**Storm drift/expiry**~~ **CLOSED (pm95)** — the SHIPS tick's
+  every-8th-tick tail `FUN_005053c0` is the storm tick: storms **never
+  move** (no drift exists); duration `−= 8` per run, freed when `< 8`.
+  Damage 1/64 (type 0) / 1/32 (type 2) max-health min 1, fractional-
+  movement stall for types 0/1, side-record-gated auto-avoidance.
+  Full mechanics: quirk #77 + `findings/ships-convoys.md`.
 - **`FUN_00535760`'s full opcode table** (`0x0`–`0xc0`) — the
   multiplayer-synced action set; a pm92-style mapping session of its own.
 - Consumers of `town+0x9c4` bit0 (rotating event) and bit1 (storm at town),
   and of the `+0x9bc` season code (6/0/1).
-- `[0x6cbdc8]` — the open-water grid singleton's identity (likely the
-  scrollmap/nav grid; ROADMAP's hex-grid band `0x58****`?).
-- `0x6ddbb0` town-coordinate table's producer (world-load time).
+- ~~`[0x6cbdc8]` identity~~ **CLOSED (pm95, by p3-lib cross-ref)** — it's
+  `p3-lib` **class35, the navigation singleton**: byte nav-matrix `+0x14`
+  (dims `+0x18/+0x1a` — this doc's "open-water grid"), nav-vector `+0xc`
+  (count `+0x1c`), route solver `0x445010`. See ships-convoys.md.
+- ~~`0x6ddbb0` identity/producer~~ **CLOSED (pm95, by p3-lib cross-ref)**
+  — it's static town data `+0x20`, the **"Anfahrt" harbor-approach
+  coordinates** (`TOWN_DATA 0x6ddb90`, stride 0x34, static asset data —
+  hence zeros in the on-disk exe section, filled at load). The freeze
+  rate's "latitude" is the approach point's `(x−2y)`.
 - Relation of quirk #70's Nov–Jan bit `0x2` (set by `FUN_0051ba10` on a
   *different* per-town flags field) to this model — two independent
   winter flags, consumer comparison pending.

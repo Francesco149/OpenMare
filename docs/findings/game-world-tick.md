@@ -81,7 +81,7 @@ while (GAME_WORLD.tick < param_1) {
         // case 2, case 5, default: nothing
     }
     // unconditional, EVERY tick:
-    ecx=0x6dd7a0;  FUN_00506720(tick);    // <-- 0x6dd7a0 == p3-lib SHIPS_ADDRESS (quirk #72): the SHIPS class's own tick
+    ecx=0x6dd7a0;  FUN_00506720(tick);    // <-- SHIPS tick: ship/convoy state machine + every-8th-tick storm tick — FULLY SHAPED pm95, see findings/ships-convoys.md (quirks #72/#77/#78)
     ecx=0x6dd73c;  FUN_004d85c0(tick);    // <-- 0x6dd73c == p3-lib SCHEDULED_TASKS/MISSIONS_ADDRESS (quirk #72)
     ecx=0x6e6220;  FUN_00613da0();        // <-- ship-view sub-tick interpolator — see §FUN_00613da0 (quirk #72)
     ecx=0x6e55d0;  FUN_006127c0(1);        // <-- "Class11 tick" — see p3-lib cross-ref below
@@ -1838,10 +1838,12 @@ exist.
   or travel-cost table is the working guess from usage (gates a
   proximity-decay pass in `FUN_00535630`), not an independently confirmed
   identity.
-- **One per-tick side function is still a black box** beyond its call
-  signature: `FUN_00506720` (5519B) — though its receiver is now *named*
-  (quirk #72): `ecx = 0x6dd7a0` = `p3-lib SHIPS_ADDRESS`, so it is the
-  `SHIPS` class's own per-tick step. `FUN_00613da0` and `FUN_004d85c0`
+- ~~One per-tick side function is still a black box~~ **RESOLVED (pm95)**:
+  `FUN_00506720` (5519B) is fully shaped — the ship/convoy state machine
+  over three intrusive lists, with the storm tick (`FUN_005053c0`) as its
+  every-8th-tick tail. Every every-tick dispatcher callee now has at
+  least a full shape. See `findings/ships-convoys.md`, quirks #77/#78.
+  `FUN_00613da0` and `FUN_004d85c0`
   are no longer black boxes — fully shaped (quirks #72/#73, their own
   sections); the latter's ~46 opcode handlers are the remaining depth
   there. `FUN_0051ba10` (case 3/7, 927 bytes) and `FUN_004f7bb0` (case

@@ -7,6 +7,62 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-02 (pm95) — M3: the SHIPS tick fully shaped — ship/convoy state machine + the storm tick; storms turn out to be STATIONARY (quirks #77, #78; new `findings/ships-convoys.md`)
+
+The last untouched every-tick dispatcher callee is down:
+`FUN_00506720` (5519B) is the **ship/convoy state machine** — two
+intrusive ship lists (in-port head `SHIPS+0xe8`, at-sea `+0xea`) and a
+convoy list (`+0xec`), each walked with a per-status switch, plus a
+daily (tick-of-day `0x6f`) pump of five self-destructing pirate-fleet
+objects (`SHIPS+0xc` = `DAT_006dd7ac[5]`) and an every-8th-tick tail
+`FUN_005053c0` that IS the storm tick pm94 predicted — with the twist
+that **storms never move**: no drift code exists; they sit, damage
+(`max_health>>6` type 0, `>>5` winter, none type 1), stall ships by
+rewinding their fractional movement without crossing a cell (types 0/1
+only), and expire (duration −8 per run; quirk #77). The x-sorted
+doubly-linked order list (`+0xa/+0xc`, pm94b) turns out to exist FOR
+the storm's O(local) neighbor scan; storm avoidance is gated on a
+newly-found 0x10-stride side-record pool (`SHIPS+0x0`, count `+0xf2`)
+and reroutes via nav `FUN_00447580`. Second headline: **at-sea wear**
+(quirk #78) — real-merchant ships lose 1 HP every 4th tick while
+sailing (storm damage clamps at 1 HP; wear is what sinks you), and
+derelict AI ships sail home via ops staggered by `tick ^ ship_id`.
+Four more byte-exact `p3-lib` cross-confirmations land for free:
+`ship+0x18` health / `+0x24` = `ShipRoute{points,len}` / the full speed
+formula (`0x67366c` base table, /4096 load, /1024 health factors) /
+departure routes solved by class35's `calculate_route` (`0x445010`,
+type 2) with ETA at `ship+0x48`. Identities resolved by cross-ref:
+`[0x6cbdc8]` = **class35, the navigation singleton** (pm94's open-water
+grid = its nav matrix), `[0x6cbdd8]` = **class37, the sea-map view**,
+`0x6ddbb0` = static town data **Anfahrt coords** (`0x6ddb90+0x20`),
+`DAT_006dfc14` = **local player merchant index**, `merchant+0xe` =
+ship-list head (pm90 confirmed), and a trade-route pool singleton at
+`0x6dd728` (0xdc-stride records in a ring, indexed by `ship+0x132`).
+Container now complete: four free lists (`+0xe0/+0xe2/+0xe4/+0xe6` —
+entities segregate on `ship+0x137`), per-town list heads
+`town+0x81c/+0x81e/+0x820`, four per-tick player counters
+`+0x100..+0x106`. ~25 new ship fields, full convoy layout, destructor
+(`FUN_00507fb0`) unlink protocol documented. Deferred: convoy movement
+`FUN_00502110` (2271B), the in-port AI/autotrade think band, battle
+checks. Docs-only; suite green.
+
+### Next session — likely picks
+
+1. **Build `src/ships.{c,h}`** — the SHIPS model is now the
+   best-specified missing runtime data model (container + ship + convoy
+   byte-complete, state machine mapped); a host-tested skeleton with
+   stubbed merchant/town/op-queue seams is feasible today, worldtick.c
+   pattern. Statuses 0/1/2/3/0xf/0x11 + storm tick + wear first.
+2. **`FUN_00502110`** (2271B) — convoy movement, the `FUN_00516cc0`
+   counterpart; completes the at-sea half of the machine.
+3. **Map `FUN_00535760`'s opcode table** (`0x0`–`0xc0`) — five more
+   opcodes seen enqueued this session (0, 3, 8, 0x16, 0x22) all land
+   there; the table read would name them wholesale.
+4. The three standing deep-dive candidates — `FUN_006281f0` (6713B),
+   `FUN_0051ba10` (927B), `FUN_004f7bb0` (2470B).
+5. Unchanged backlog (pm94 pick 5) minus the entries closed here
+   (`[0x6cbdc8]` identity, `0x6ddbb0` producer, DAT_006dd7a4 suspect row).
+
 ## 2026-07-02 (pm94b) — M3 chaser: Operation `0x78` traced to the storm creator; `FUN_00535760` identified as THE low-opcode Operation dispatcher (the synced gameplay-action table)
 
 Same-day chaser off pm94's spawner finding, closing the weather

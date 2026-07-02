@@ -2781,3 +2781,85 @@ state, no live capture needed.
 > `4f3354.c`; r2: stack-receiver + guard-drop sites in `pdf @
 > 0x4e45c4`, seed load `0x4f339d`. `findings/weather-season.md` (the
 > full family). Quirks #73 (wheel + guard), #63 (elided receivers).
+
+## 77. Storms never move — the "drift" everyone expects doesn't exist; instead ships stall by having their own movement rewound, fraction-only
+
+**Found:** 2026-07-02 (pm95), reading `FUN_005053c0` — the every-8th-tick
+tail of the SHIPS per-tick step, which turned out to be the storm tick
+pm94 predicted ("storm drift/expiry expected in the SHIPS tick").
+
+Half of that prediction was wrong in an interesting way: **there is no
+drift**. The storm tick contains no position update at all — a storm
+spawns, sits still for its 10–15 day duration, and expires (duration
+`−= 8` per storm tick; freed when `< 8`, entity → free list `SHIPS+0xe2`,
+status `0xff`, registry slot `0xffff`). Any port that makes storms
+wander (the natural genre assumption) diverges.
+
+The mechanics a port must reproduce exactly:
+
+- **Neighbor scan via the x-sorted order list** (`entity+0xa/+0xc`,
+  ascending `+0x1e`): walk prev while `x >= storm.x − 0x24`, next while
+  `x <= storm.x + 0x24`, filter `|Δy| <= 0x24`. This list — spliced by
+  `FUN_0050ce50`, re-sorted by the movement step's `FUN_0050d0c0` bubble
+  pass — exists *for this scan*.
+- **Damage** (dist² < 0x310, i.e. 28 units): type 0 (late-summer)
+  `health −= max_health >> 6`; type 2 (winter) `>> 5` (double); type 1
+  (early-summer) **none**. Clamped to min 1 — storms soften, the at-sea
+  wear (quirk #78) or combat finishes. Convoy-wide when the victim is
+  in a convoy (`convoy+0x18 |= 0x100`, every member hit).
+- **The stall** (types 0 and 1 only — winter storms damage but do NOT
+  stall): subtract the ship's own velocity from its 16.16 position in a
+  loop, committing only while the integer cell stays the same. The
+  fractional progress made this tick is rewound without ever crossing a
+  cell boundary — net movement in a summer storm core is zero, and the
+  implementation is "undo, clamped", not "speed = 0".
+- **Avoidance is gated on a side-record**: only ships whose `+0x42`
+  indexes a live record in the 0x10-stride pool at `SHIPS+0x0` (count
+  `+0xf2`) get the automatic detour (`FUN_00505290` → nav
+  `FUN_00447580`), with a re-detour latch in `ship+0x2` that the
+  movement step clears 72 units out. Which gameplay feature grants the
+  record (captain? weather service?) is still unidentified.
+- Storm entity status is re-forced to 0x15 every storm tick, and the
+  registry's `+0xa` field decays by 4 per storm tick, dirtying the
+  sea-map view when it crosses to 0 (producer unseen).
+
+> 📍 `docs/decompiled/by-address/5053c0.c`, `505290.c`, `50d0c0.c`;
+> r2: `ecx = edi` (SHIPS) at the `0x5079e1` call site, gate
+> `test 7` at `0x5079da`. `findings/ships-convoys.md` (the subsystem),
+> `findings/weather-season.md` (spawn side). Quirks #72, #75, #78.
+
+## 78. Ships wear out by clock, not by event: −1 HP every 4th tick at sea, an in-port aging counter that only starts a day after departure — and derelict AI ships sail home by enqueuing synced operations at themselves
+
+**Found:** 2026-07-02 (pm95), `FUN_00516cc0` (movement step) +
+`FUN_00506720` (the state machine).
+
+Three time-based behaviors a port would plausibly get wrong:
+
+1. **At-sea wear**: every tick with `tick & 3 == 0`, every
+   real-merchant-owned ship in status 0xf loses 1 health — before any
+   storm or combat. At 468 ms/tick that's ~1 HP per 1.9 s. Since storm
+   damage clamps to 1 HP minimum, this wear (or combat) is what
+   actually sinks neglected ships (health < 1 → status 0x11 wreck).
+2. **The aging counter** (`ship+0x3e`): in port it increments once per
+   tick, but only once `tick > ship+0x44 + 0x100` — i.e. the ship has
+   been idle for a full day since its departure stamp. Every 0x100
+   increments it dirties the view; at 0x700 it wraps and sets
+   `ship+0x3f = 7`. At sea it *decays* (−1 every 32nd tick). Whatever
+   +0x3f=7 means visually, the asymmetric charge/discharge is deliberate.
+3. **Derelict recovery is multiplayer-synced**: an AI ship in status 0xf
+   with no route enqueues Operation `{0, ship, town, x, y}` (town =
+   destination, else the owner's home town `merchant+0x19`; coordinates
+   from the static town data's Anfahrt point) — but only every 64th
+   tick, staggered per ship by `(tick ^ ship_id) & 0x3f == 0`, and only
+   while the sim-live gate `DAT_006df31c == 0` holds. The stagger means
+   two peers' op queues stay identical but the recovery load is spread
+   across the tick space.
+
+Also pinned here: player wrecks are never freed — status 0x11 ships
+owned by the local player get snapped to their town's harbor approach
+point (`FUN_00517170`) and persist with 0 health/crew, while AI wrecks
+are destroyed on the spot (with event 0x17 to any open ship-list UI).
+
+> 📍 `docs/decompiled/by-address/516cc0.c` (wear at the top, staggered
+> op enqueue), `506720.c` (aging step ×3 sites, wreck fork),
+> `517170.c` (harbor snap). `findings/ships-convoys.md`. Quirks #77, #61.
