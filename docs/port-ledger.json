@@ -6,17 +6,17 @@
   "non_thunk_functions": 9182,
   "engine_proper_functions": 4164,
   "library_tail_functions": 5018,
-  "tested": 69,
+  "tested": 76,
   "ported": 48,
-  "unported": 9065,
+  "unported": 9058,
   "orphan_refs_not_in_function_table": 48,
-  "touched": 117,
-  "pct_touched": 2.7,
-  "pct_tested": 1.6,
-  "engine_proper_touched": 113,
+  "touched": 124,
+  "pct_touched": 2.9,
+  "pct_tested": 1.8,
+  "engine_proper_touched": 120,
   "bytes_total": 1767587,
-  "bytes_touched": 68756,
-  "pct_bytes_touched": 3.9
+  "bytes_touched": 77842,
+  "pct_bytes_touched": 4.4
  },
  "orphan_refs": [
   "0x004027",
@@ -14555,16 +14555,20 @@
    "name": "FUN_004f8690",
    "size": 423,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/trade_op.h"
+   ]
   },
   {
    "va": "0x4f8840",
    "name": "FUN_004f8840",
    "size": 413,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/trade_op.h"
+   ]
   },
   {
    "va": "0x4f89e0",
@@ -19115,6 +19119,7 @@
    "status": "tested",
    "src": [
     "src/minimap.c",
+    "src/trade_op.h",
     "src/worldtick.h"
    ]
   },
@@ -19673,24 +19678,32 @@
    "name": "FUN_00535760",
    "size": 6349,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/trade_op.h"
+   ]
   },
   {
    "va": "0x537340",
    "name": "FUN_00537340",
    "size": 270,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/trade_op.c",
+    "src/trade_op.h"
+   ]
   },
   {
    "va": "0x537450",
    "name": "FUN_00537450",
    "size": 434,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/trade_op.c",
+    "src/trade_op.h"
+   ]
   },
   {
    "va": "0x537670",
@@ -19817,8 +19830,10 @@
    "name": "FUN_00539300",
    "size": 937,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/trade_op.h"
+   ]
   },
   {
    "va": "0x5396b0",
@@ -20145,8 +20160,10 @@
    "name": "FUN_0053d2b0",
    "size": 260,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/trade_op.h"
+   ]
   },
   {
    "va": "0x53d3c0",

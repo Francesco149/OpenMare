@@ -92,16 +92,20 @@ OUT_SHIPS  := build/run_ships
 OBJS_ECONOMY := build/economy.o build/test_economy.o
 OUT_ECONOMY  := build/run_economy
 
+# --- test: trade_op (M3 buy/sell transaction; composes ships + economy) ---
+OBJS_TRADEOP := build/trade_op.o build/ships.o build/economy.o build/test_trade_op.o
+OUT_TRADEOP  := build/run_trade_op
+
 TEST_BINS := $(OUT_GLCFG) $(OUT_ANCHOR) $(OUT_VIEW) $(OUT_MENUSCENE) \
              $(OUT_TOWN) $(OUT_TOWNREC) $(OUT_WORLD) $(OUT_NAVMAP) $(OUT_TOW) \
              $(OUT_WORLDCAM) $(OUT_SEGTRACE) $(OUT_CREATURE) $(OUT_WORLDSIMOBJ) \
-             $(OUT_WORLDTICK) $(OUT_SHIPS) $(OUT_ECONOMY)
+             $(OUT_WORLDTICK) $(OUT_SHIPS) $(OUT_ECONOMY) $(OUT_TRADEOP)
 DEPS := $(OBJS_GLCFG:.o=.d) $(OBJS_ANCHOR:.o=.d) $(OBJS_VIEW:.o=.d) \
         $(OBJS_MENUSCENE:.o=.d) $(OBJS_TOWN:.o=.d) $(OBJS_TOWNREC:.o=.d) \
         $(OBJS_WORLD:.o=.d) $(OBJS_NAVMAP:.o=.d) $(OBJS_TOW:.o=.d) \
         $(OBJS_WORLDCAM:.o=.d) $(OBJS_SEGTRACE:.o=.d) $(OBJS_CREATURE:.o=.d) \
         $(OBJS_WORLDSIMOBJ:.o=.d) $(OBJS_WORLDTICK:.o=.d) $(OBJS_SHIPS:.o=.d) \
-        $(OBJS_ECONOMY:.o=.d)
+        $(OBJS_ECONOMY:.o=.d) $(OBJS_TRADEOP:.o=.d)
 
 .PHONY: all run clean fixtures
 all: $(TEST_BINS)
@@ -226,6 +230,9 @@ $(OUT_SHIPS): $(OBJS_SHIPS)
 
 $(OUT_ECONOMY): $(OBJS_ECONOMY)
 	$(CC) $(LDFLAGS) -o $@ $(OBJS_ECONOMY)
+
+$(OUT_TRADEOP): $(OBJS_TRADEOP)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_TRADEOP)
 
 build:
 	@mkdir -p $@
