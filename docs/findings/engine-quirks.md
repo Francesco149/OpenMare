@@ -3054,17 +3054,41 @@ dispatcher jump table `0x537030` (case 1→`0x537340`, 2→`0x537450`,
 
 The second family (blocks A `0x4a8f04` / B `0x4a91e1`) submits opcodes **8**
 (dispatcher case → `0x538100`), **9** (`0x538210`), **0x1b** (`0x5396b0`),
-with a buy/sell byte at op+0xe and a different amount scaling (the office
-block's ×10). Its handler bodies are not yet decoded, and what selects a
-partner's mode at Open-time (ship 0 vs 1 — the opener `FUN_0059ae40` passes
-`0/1`; convoy 3 vs 4; office 2 vs 5) is unread.
+with a direction byte at op+0xe. **It is the WAREHOUSE TRANSFER — moving cargo
+between a ship and its own office (Kontor), with no gold and no price curve** —
+which is why it only appears for the "you have an office here" partner modes
+(ship 0 / convoy 3 / office 5).
+
+`FUN_00538100` (opcode 8, decoded) is the ship↔office move: resolve the ship's
+own office at the ship's current town (`0x5308a0(ship.owner, ship.town)`), then
+
+- **op+0xe != 0** — office → ship: clamp `amount` to the ship's free hold
+  (`0x5182b0`) and the office stock (`office+4+good*4`), add to the ship
+  (`0x5180c0`, carrying the office's avg price `office+0x3b8+good*4`), drop the
+  office stock;
+- **op+0xe == 0** — ship → office: clamp to the ship's hold of the good
+  (`ship+0x54+good*4`), drop it, add to the office (`0x4ff6f0`, carrying the
+  ship's avg price `ship+0xb4+good*4`);
+
+then reweigh the ship (`0x5182b0` + `0x517770`). 9 / 0x1b are the convoy/multi
+variants (bigger; undecoded). No merchant gold, no `econ_price_*` — a free
+in-Kontor logistics move, distinct from the market trade.
+
+**The second family re-purposes the op-record fields.** Where the trade family
+packs good@+8 / partner@+0xa / town@+0xe, opcode 8 reads **ship@+8** (stride
+0x180, bounded by the ship count `0x6dd894`), **good@+0xa** (`< 0x18`),
+**direction@+0xe**, amount@+4. So the record layout is opcode-family-specific —
+you cannot decode an op without first knowing which family its opcode belongs
+to.
 
 **The trap:** the opcodes look adjacent (8 vs 1/2, 0x1b vs 0x19/0x1a) and the
 window builds both with near-identical code, but they are NOT the same
-transaction. An op with opcode 8 is not "a ship trade" — do not route it
-through the ported `trade_op.c`. The initial pm96 read ("`FUN_004a8cf0` builds
-a 16-byte op") saw only one family and missed this fork.
+transaction — nor the same record layout. An op with opcode 8 is not "a ship
+trade" — do not route it through the ported `trade_op.c`. The initial pm96 read
+("`FUN_004a8cf0` builds a 16-byte op") saw only one family and missed this fork.
 
-> 📍 r2 `pdf @ 0x004a8cf0` (the three blocks) + the jump table at `0x537030`.
-> Block C ported: `src/trade_window.c`; the second family is an unported seam.
-> See trade-window.md §"Two op families".
+> 📍 r2 `pdf @ 0x004a8cf0` (the three blocks) + `pdf @ 0x00538100` (opcode 8) +
+> the jump table at `0x537030`. Block C (market trade) ported:
+> `src/trade_window.c`; the warehouse-transfer family is an unported seam (a
+> clean next chip — it composes the ported ship reweigh/add-cargo primitives +
+> the `trade_office_t` view). See trade-window.md §"Two op families".

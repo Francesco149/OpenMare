@@ -70,10 +70,12 @@ verification + §"Two op families"); quirk #84 added.
    `trade_merchant_t` + `trade_office_t` + the live SHIPS array) + the office
    lookup `FUN_005308a0`. Highest leverage, biggest RE lift; unblocks the tick
    callees too. See `save-load.md`.
-3. **Decode the SECOND op family** (quirk #84) — the handlers `0x538100`
-   (opcode 8) / `0x538210` (9) / `0x5396b0` (0x1b) and what selects a partner's
-   mode at Open-time. Resolves what the ship-0/convoy-3/office-5 modes actually
-   do (warehouse transfer? a different market?).
+3. **Port the WAREHOUSE-TRANSFER family** (quirk #84, now characterized) — the
+   second op family is the free ship↔office (Kontor) cargo move, no gold/price.
+   `FUN_00538100` (opcode 8, decoded) composes the already-ported ship
+   reweigh/add-cargo primitives + the `trade_office_t` view + two new helpers
+   (`0x5180c0` ship add-cargo-with-avg, `0x4ff6f0` office add-cargo); 9/0x1b are
+   the convoy/multi variants (undecoded). A clean, self-contained next unit.
 4. **The town-side bookkeeping bodies** (`0x4f8690`/`0x4f8840`, the pm98/pm99
    seams) — pure leaf reputation/turnover accumulators (423/413 B, no calls),
    but they read ~8 still-opaque town/merchant fields (`town+0x2c8/0x2d4/0x2d8/

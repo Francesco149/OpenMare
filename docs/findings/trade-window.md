@@ -282,14 +282,30 @@ partner-type PAIR — the two "modes" a partner can open the window in:
 | convoy | 4 | 3 |
 | office | 2 | 5 |
 
-The second family is opcodes **8** (case → `0x538100`), **9**
-(`0x538210`), **0x1b** (`0x5396b0`) — with a buy/sell byte flag at op+0xe and
-a different amount scaling (the office block's ×10). Its handlers are not yet
-decoded; what selects type 0 vs 1 (ship) / 3 vs 4 (convoy) / 2 vs 5 (office)
-at Open-time is unread (the opener `FUN_0059ae40` passes `0/1` for a ship).
-Only block C — the direct ship↔town / convoy↔town / office↔town trade — is
-ported. Do NOT assume opcode 8/9/0x1b route to the same transaction as the
-ported six; they are a separate path.
+The second family is opcodes **8** (case → `0x538100`), **9** (`0x538210`),
+**0x1b** (`0x5396b0`). **It is the WAREHOUSE TRANSFER** — moving cargo between
+a ship and its own office (Kontor) with no gold and no price curve — which is
+why it only shows for the "you have an office here" modes (ship 0 / convoy 3 /
+office 5), the counterpart to block C's market trade.
+
+`FUN_00538100` (opcode 8, decoded): resolve the ship's own office at its
+current town (`0x5308a0(ship.owner, ship.town)`); then op+0xe `!= 0` moves
+office → ship (clamp to free hold + office stock, `ship_add_cargo`-variant
+`0x5180c0` with the office avg price), `== 0` moves ship → office (clamp to the
+ship's hold, office add-cargo `0x4ff6f0` with the ship avg price); reweigh
+after (`0x5182b0`+`0x517770`). 9 / 0x1b are the convoy/multi variants
+(undecoded). No merchant gold, no `econ_price_*`.
+
+**The second family also re-purposes the op-record fields**: opcode 8 reads
+**ship@+8** (stride 0x180, `< 0x6dd894` ship count), **good@+0xa** (`< 0x18`),
+**direction@+0xe**, amount@+4 — NOT good@+8 / partner@+0xa / town@+0xe. So a
+record can only be decoded once you know which family its opcode belongs to.
+
+Only block C — the direct ship↔town / convoy↔town / office↔town **market**
+trade — is ported. Do NOT assume opcode 8/9/0x1b route to the ported six; they
+are a separate path with a separate layout. The warehouse-transfer family is a
+clean next chip (it composes the ported ship reweigh/add-cargo primitives + the
+`trade_office_t` view).
 
 ### Op-1 handler = the economy model's Rosetta stone (`FUN_00537340`)
 
