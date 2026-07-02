@@ -128,6 +128,75 @@ Partner encoding (`+0xf0/+0xf4/+0xf8` = dwords `[0x3c]/[0x3d]/[0x3e]`):
 | 3, 4 | convoy `DAT_006dd7a8[idx]` (stride 0x3c) → lead ship | same in-port check via lead ship |
 | 2, 5 | office (merchant, town) | capacity `+0x738` = `office+0x2ec (u16) * 2000`; office record via **`FUN_005308a0(merchant, town, 0)`** — the merchant×town office lookup, a missing-data-model anchor |
 
+## The transaction path — buy/sell are synced Operations (inc-2 head start)
+
+The buy/sell click (per-good price-button rows, widget arrays `+0x3f0`/
+`+0x3b0`-ish at `in_ECX[0xe8]/[0xec]`, checked via the repeat-click helper
+`FUN_004c78b0`) does NOT mutate state locally. `FUN_004a8cf0` builds a
+16-byte op `{opcode, amount, (good,partner_idx), (player,town)}` and
+submits via **`FUN_0054aa70`** (the op-queue submit; ops `<0xc1` land in
+the pm94b dispatcher **`FUN_00535760`**):
+
+| opcode | meaning | handler |
+|--------|---------|---------|
+| 1 | ship sells to town | `FUN_00537340` |
+| 2 | ship buys from town | `FUN_00537450` |
+| 0x19 / 0x1a | convoy sell / buy | `FUN_00539300(1/0)` |
+| 0x58 / 0x59 | office sell / buy | `FUN_0053d2b0` / `FUN_0053d3c0` |
+
+Amounts are in the **internal stock unit = barrel/200**: qty × 200 for
+barrel-goods (`DAT_00672c14[good] != 0`), qty × 2000 for load-goods
+(1 load = 10 barrels ✓). Qty-per-click from the selected button
+(`in_ECX[0x148]`: 0→1, 1→5, 2→0x32, 3→Max=clamped to stock).
+
+### Op-1 handler = the economy model's Rosetta stone (`FUN_00537340`)
+
+```
+ship  = DAT_006dd7a4[op.partner*0x180]
+cargo = ship + 0x54 + good*4          ; per-good ship cargo array (dword)
+clamp amount to cargo; cargo -= amount
+FUN_005182b0(ship); FUN_00517770(ship, 4)     ; reweigh/refresh (speed model)
+gold  = FUN_0052e1d0(good, town, amount)      ; PRICE function (sell side)
+merchant[player].gold (+0x0) += gold          ; via FUN_005303c0 lookup
+FUN_004f8690(town, good, gold, amount, 0)     ; town-side stats/bookkeeping
+town_stock += amount                          ; DAT_006de508 + town*0x9f8 + 4 + good*4
+```
+
+Embargo gate: `merchant+0x608` (per-town bitmask, via `FUN_005303c0`).
+
+### Town record (`DAT_006de508 + town*0x9f8`) — first field map
+
+| offset | meaning |
+|--------|---------|
+| `+0x4 + good*4` | per-good stock (internal units), goods 0..~0x1f |
+| `+0x4f0 + good*0x10` | per-good **price-curve threshold table**, 4 dwords (stock breakpoints) |
+| `+0x6f1` | byte, merchant id with special standing (office-owner check in the button gate) |
+| `+0x76c` | flags dword: bit `0x100` = town sells to you (gates `FUN_0052e430`); `!=0` checked before opening trade at all |
+| `+0x76d` | bit 1 = town buys from you (gates `FUN_0052e1d0`) |
+
+### Price functions (formula extraction = next-session chip)
+
+- **`FUN_0052e1d0(good, town, amount)`** — gold received when SELLING
+  `amount` to the town. Piecewise-linear over the 4 thresholds
+  `town+0x4f0+good*0x10`: walks the bands the post-sale stock spans;
+  per-band multipliers are floats **1.4 / 1.0 / 0.7** (`0x673a08/0c/10`)
+  with linear interpolation inside a band (x87 code Ghidra hides behind
+  `__ftol` — raw disasm at `0x52e2a0..0x52e3xx`). Base per-good price
+  factor still to be located (the multiplier must scale something).
+- **`FUN_0052e430(good, town, amount)`** — cost when BUYING from the town
+  (same shape; refuses to sell below min stock 2000/200 units = 1 load /
+  1 barrel — "town keeps a reserve").
+- Goods count/order: `FUN_0040a8f0()` = goods count; display order table
+  `DAT_00698538` (index→good id); name-pointer table `0x6c0bb0`
+  (`PTR_s_grain_006c0bb0[good_id]`); `DAT_00672c14[good]` = barrel-good
+  flag.
+
+The displayed buy/sell columns are cached per-good in the window object
+(`[good+0x149]` town stock, `[good+0x162]` own stock, `[good+0x17b]`/
+`[good+0x18f]` prices, dword-index units); their refresh site (likely
+calling `FUN_0052e1d0/e430` with the qty-per-click) is still to be read —
+it will cross-check the formula.
+
 ## Determinism note (matters for port testing)
 
 The window *structure* is run-stable; the **digits are not** — two

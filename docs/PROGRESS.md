@@ -53,12 +53,30 @@ killed two stray retail instances (teardown hangs on long no-exit
 traces — keep runs short); call_trace.jsonl rows are FLAT (not
 batched) — a wrong parser cost three "empty" runs before the fix.
 
+**Inc-2 head start (same session)**: the buy/sell click is a **synced
+Operation** — `FUN_004a8cf0` packs `{op, qty×200|×2000, (good,partner),
+(player,town)}` → `FUN_0054aa70` → `FUN_00535760` cases **1/2**
+(ship sell/buy), **0x19/0x1a** (convoy), **0x58/0x59** (office); six
+more opcodes of the pm95 table named. Op-1 handler `FUN_00537340`
+decoded = the economy Rosetta stone: **ship cargo array `ship+0x54` +
+good×4**, **town stock `DAT_006de508 + town×0x9f8 + 4 + good×4`**,
+merchant gold at `merchant+0x0` (`FUN_005303c0` lookup, `+0x608`
+embargo bits), and the **price functions `FUN_0052e1d0` (sell) /
+`FUN_0052e430` (buy)**: piecewise-linear over a per-good 4-threshold
+curve table `town+0x4f0+good×0x10`, band multipliers 1.4/1.0/0.7
+(`0x673a08/0c/10`), min-stock reserve 1 load/1 barrel on the buy side.
+Internal stock unit = barrel/200 (load-goods ×2000, barrel-goods ×200,
+flag `DAT_00672c14[good]`; 1 load = 10 barrels confirms the manual).
+Goods order table `DAT_00698538`, name table `0x6c0bb0`, count
+`FUN_0040a8f0`. All in findings/trade-window.md §transaction.
+
 ### Next session — likely picks
 
-1. **Trace inc-2 (retail RE)**: '1' + a buy click in the trade window →
-   RE the transaction + price formula from the click handler; dump the
-   town goods rows (`DAT_006de508` town record internals) — the town
-   economy model, from its consumer.
+1. **Finish the price formula** (x87 read of `FUN_0052e1d0/e430`
+   @0x52e2a0.., find the per-good base-price factor + the window's
+   displayed-price refresh site as cross-check), then **trace inc-2
+   live**: '1' + a buy click at fixed coords → verify stock/gold deltas
+   against the formula via a `--mem-dump` of the town record.
 2. **Port the parchment layer skeleton**: window base (SetVisible
    `0x4b21a0` semantics), parchment.ini geometry, `FUN_004a7390` column
    layout → render the trade window in the drop-in over the town view,
