@@ -218,8 +218,13 @@ allocator (570B, surface-read: grows the `SHIPS+0x4` array by `0x40` records
 of `0x180` via malloc/memcpy/free when full, free-list-links new records;
 arg 3 = `4` is the entity *class*, i.e. storm) — then store `x/y` into both
 the registry (`+0x4/+0x6`) and the live entity (`+0x1e/+0x22`), and call
-`FUN_0050ce50(entity_index, 0xffff)` (352B, unread — an entity list-link
-step). Finally, if the singleton `[0x6cbdd8]` exists, set its byte `+0x2b22`
+`FUN_0050ce50(entity_index, 0xffff)` (352B, read: entities carry an
+intrusive doubly-linked **order list** in `entity+0xa` (prev) / `+0xc`
+(next), u16 indices, `0xffff` = none — distinct from the merchant-chain at
+`+0x4` and the allocator's free-list at `+0x6`; this call unlinks the entity
+and splices it in after arg 2, where an out-of-range arg 2 clamps to the
+anchor index at `SHIPS+0xea` — i.e. "append new storm at the list anchor";
+it tail-calls `FUN_0050d0c0(id)`, unread). Finally, if the singleton `[0x6cbdd8]` exists, set its byte `+0x2b22`
 = 1 (a "map contents changed" dirty flag; note `0x6cbdd8` sits right next to
 the open-water grid pointer `0x6cbdc8`). If all 16 slots are occupied the
 operation is silently dropped — the registry, not the op queue, is the real
