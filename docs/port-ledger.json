@@ -6,17 +6,17 @@
   "non_thunk_functions": 9182,
   "engine_proper_functions": 4164,
   "library_tail_functions": 5018,
-  "tested": 79,
+  "tested": 83,
   "ported": 48,
-  "unported": 9055,
+  "unported": 9051,
   "orphan_refs_not_in_function_table": 48,
-  "touched": 127,
+  "touched": 131,
   "pct_touched": 3.0,
-  "pct_tested": 1.8,
-  "engine_proper_touched": 123,
+  "pct_tested": 1.9,
+  "engine_proper_touched": 127,
   "bytes_total": 1767587,
-  "bytes_touched": 79493,
-  "pct_bytes_touched": 4.5
+  "bytes_touched": 82478,
+  "pct_bytes_touched": 4.7
  },
  "orphan_refs": [
   "0x004027",
@@ -7720,8 +7720,10 @@
    "name": "FUN_004a8cf0",
    "size": 2457,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/op_queue.h"
+   ]
   },
   {
    "va": "0x4a9690",
@@ -19181,6 +19183,7 @@
    "is_thunk": false,
    "status": "tested",
    "src": [
+    "src/op_queue.c",
     "src/trade_op.h"
    ]
   },
@@ -19191,6 +19194,7 @@
    "is_thunk": false,
    "status": "tested",
    "src": [
+    "src/op_queue.h",
     "src/worldtick.c",
     "src/worldtick.h"
    ]
@@ -19685,6 +19689,8 @@
    "is_thunk": false,
    "status": "tested",
    "src": [
+    "src/op_queue.c",
+    "src/op_queue.h",
     "src/trade_op.h"
    ]
   },
@@ -19695,6 +19701,7 @@
    "is_thunk": false,
    "status": "tested",
    "src": [
+    "src/op_queue.h",
     "src/trade_op.c",
     "src/trade_op.h"
    ]
@@ -19706,6 +19713,7 @@
    "is_thunk": false,
    "status": "tested",
    "src": [
+    "src/op_queue.h",
     "src/trade_op.c",
     "src/trade_op.h"
    ]
@@ -19837,6 +19845,7 @@
    "is_thunk": false,
    "status": "tested",
    "src": [
+    "src/op_queue.h",
     "src/trade_op.c",
     "src/trade_op.h"
    ]
@@ -20168,6 +20177,7 @@
    "is_thunk": false,
    "status": "tested",
    "src": [
+    "src/op_queue.h",
     "src/trade_op.c",
     "src/trade_op.h"
    ]
@@ -20179,6 +20189,7 @@
    "is_thunk": false,
    "status": "tested",
    "src": [
+    "src/op_queue.h",
     "src/trade_op.c",
     "src/trade_op.h"
    ]
@@ -20740,8 +20751,10 @@
    "name": "FUN_00543dd0",
    "size": 194,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/op_queue.h"
+   ]
   },
   {
    "va": "0x543ea0",
@@ -20764,8 +20777,11 @@
    "name": "FUN_00543f10",
    "size": 239,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/op_queue.c",
+    "src/op_queue.h"
+   ]
   },
   {
    "va": "0x544000",
@@ -20780,8 +20796,10 @@
    "name": "FUN_00544040",
    "size": 95,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/op_queue.h"
+   ]
   },
   {
    "va": "0x5440a0",
@@ -21034,6 +21052,7 @@
    "is_thunk": false,
    "status": "tested",
    "src": [
+    "src/op_queue.h",
     "src/worldtick.h"
    ]
   },
@@ -21364,6 +21383,8 @@
    "is_thunk": false,
    "status": "tested",
    "src": [
+    "src/op_queue.c",
+    "src/op_queue.h",
     "src/worldtick.h"
    ]
   },

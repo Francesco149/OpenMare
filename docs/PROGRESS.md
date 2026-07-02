@@ -7,6 +7,91 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-02 (pm100) — M3: the OP-QUEUE transport ported — `src/op_queue.{c,h}` carries the six trade ops from a window submit to the ported handlers; the whole window→submit→dispatch→transaction path is now reachable in the drop-in
+
+Continuation of pm99's gameplay-trace campaign, pick 1: the sharpest chip —
+the transport that carries all six now-ported trade Operations from the
+window's submit to `trade_op.c`. Done, host-tested, one logical unit.
+Autonomous session (pure C + host suite; no visual/human verification).
+
+**The op record is 0x14 bytes / 5 dwords, not 16.** The pm96 "16-byte op"
+was the payload; the real stride the insert copies (`FUN_00543f10`, `0x14`)
+and the drain walks (`FUN_00546870`, `in_ECX + i*5`) is 20 bytes. Fields sit
+at fixed offsets the handlers read straight off ECX: opcode `+0`, amount
+`+4`, good `+8`, partner `+0xa` (ship / convoy / office-merchant id), owner
+`+0xc` (acting merchant, convoy ops), town `+0xe`. Ported as `op_t {u32 w[5]}`
+with typed accessors mirroring the exact `*(u16*)(in_ECX+n)` reads — a
+`_Static_assert` pins the 20-byte ABI, and a byte-offset test nails good@8 /
+partner@0xa / owner@0xc / town@0xe.
+
+**Submit / drain are two halves of a double-buffered command queue.**
+`FUN_0054aa70` (submit, ~170 call sites — the universal "do a synced action"
+API) is a thin MP-lockstep wrapper: `container[0] & 0xc` ("networked game")
+spins on a sync flag, single-player is a **lock-free append** into the queue
+sub-object at `container+0x48` via `FUN_00543f10` (a block list: `0x34`
+records/block, next block at `+0x420`). `FUN_00546870` (the Operations
+manager, once per world step) swaps the submit buffer to a drain buffer and
+walks it — **opcode `< 0xc1` → `FUN_00535760`** (the 0x0..0xc0 gameplay
+dispatcher, where the six trade cases live); **opcodes `0xc1..0xd4` are
+engine/network control handled inline by the manager, NOT the dispatcher**
+(the world **tick is opcode 0xc4** → `FUN_00530e80` — this session finally
+places the pm-era tick inside the same Operation stream as the trade ops).
+
+**Ported into `src/op_queue.{c,h}`** (73 host checks): the record + accessors,
+a FIFO transport (`opq_submit`/`opq_drain` — drain snapshots the count so a
+handler's re-entrant submit defers to the next drain, the retail submit/
+drain-buffer split), and `op_dispatch` routing the six trade opcodes into
+`trade_op.c`. `FUN_00535760` dispatches the six cases with **no pre-check**
+(the handlers self-validate), so `op_dispatch` is a pure field-unpacking
+router; ~40 other cases (ship/convoy/town/office notifications) stay seams,
+and `op_is_ported` reports coverage. Two faithful edges: the convoy owner is
+gated on the **full u16** (`op_owner >= merchant_count`) BEFORE the u8
+narrowing `trade_op_convoy` takes, so a high owner can't alias onto a valid
+low merchant; office ops resolve their record through a new
+`trade_world_t.resolve_office` seam (retail `FUN_005308a0`, a 0x44c-stride
+hash-chained array — still unmodeled), no-op'ing when unwired or on a miss.
+
+**The convoy sub-barrel discard (a test caveat, confirmed not a code bug).**
+My first convoy test used amount 500 (2.5 barrels of spices) and saw both
+members fully drained where 100 units should have survived — because
+`ship_reweigh`'s whole-unit floor (`wares[k] % unit`, quirk-adjacent to #81)
+**discards** the sub-barrel remainder the distribution stranded in the last
+member. But the window only ever submits whole barrel/load multiples (qty ×
+200 / × 2000), so this is unreachable in play; the test now uses barrel-
+aligned amounts (400/400 members, sell 600 → 200 survives). Good confirmation
+that the flooring is real and that `trade_op_convoy` is faithful.
+
+Tests +73 (new `tests/test_op_queue.c`): record ABI + accessors, `op_is_ported`,
+dispatch routing for all six opcodes (world mutation matches a direct
+`trade_op_*` on a pre-trade snapshot), the not-docked / seam-opcode no-ops,
+the office resolver seam (used + NULL + miss), the convoy owner full-width
+guard, and FIFO submit/drain incl. buffer growth past one block. Full host
+suite green (all modules); the mingw drop-in links `op_queue.o` (auto via the
+`$(wildcard *.c)` build). Not wired live yet — the drop-in has no
+CTradeParchment widget layer to originate a submit. `findings/trade-window.md`
+updated (the record layout table + the submit/drain architecture + the port).
+
+### Next session — likely picks
+
+1. **The window submit call site** (`FUN_004a8cf0`) — the last hop that turns
+   a buy/sell click into an `op_make_trade` + `opq_submit`. Small and now
+   fully unblocked (the record layout + transport are ported); it needs the
+   CTradeParchment qty-button state (`window+0x148`/`+0x520`) and the ×200/
+   ×2000 unit conversion. Makes the trace-authored Space→buy path submit a
+   real op in the drop-in.
+2. **Wire the transaction to real records** — the standing M3 unblock: a
+   world-load deserializer populating the views (`econ_town_t` +
+   `trade_merchant_t` + `trade_office_t` + the live SHIPS array), plus the
+   office lookup `FUN_005308a0` behind the `resolve_office` seam. Highest
+   leverage, biggest RE lift; unblocks the tick callees in the same stroke.
+   See `save-load.md`.
+3. **The town-side bookkeeping bodies** (`0x4f8690`/`0x4f8840`, the pm98/pm99
+   seams) — a reputation/turnover model over the 0x9f8 town + per-(merchant,
+   town) reputation array. Deferred with the full records.
+4. **Trace inc-2 live** (a watched session): author a buy click into
+   `trade_loop.seg.jsonl`, capture retail, verify the town-stock/merchant-gold
+   deltas match `op_dispatch(op_make_trade(...))` via a `--mem-dump`.
+
 ## 2026-07-02 (pm99) — M3: the CONVOY + OFFICE trade variants ported — the whole six-opcode trade-transaction family now lives in `src/trade_op.{c,h}`; quirk #83 (the convoy buy's own 32-bit affordability shrink)
 
 Continuation of pm98's gameplay-trace campaign, pick 3: finish the trade

@@ -14,18 +14,19 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **4164** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 5018
 - non-thunk engine functions total: 9182 (of 9217 incl. thunks)
-- touched: **127** (3.0% of engine-proper) — tested 79, ported 48
-- code bytes touched: **4.5%** (79,493 / 1,767,587 B of engine-proper)
-- unported: **9055**
+- touched: **131** (3.0% of engine-proper) — tested 83, ported 48
+- code bytes touched: **4.7%** (82,478 / 1,767,587 B of engine-proper)
+- unported: **9051**
 - orphan refs in src/ not in this table: 48 (34 are SGL-DLL `0x05*`, 14 other)
 
-## tested (79) — ported + host unit suite
+## tested (83) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
 | 0x43d030 | FUN_0043d030 | 4029 | menu_scene.c, menu_scene.h |
 | 0x444d30 | FUN_00444d30 | 734 | navmap.c, navmap.h, worldload.h |
 | 0x497130 | FUN_00497130 | 3461 | worldtick.h |
+| 0x4a8cf0 | FUN_004a8cf0 | 2457 | op_queue.h |
 | 0x4ad680 | FUN_004ad680 | 522 | view.h |
 | 0x4b1980 | FUN_004b1980 | 245 | view.c, view.h |
 | 0x4b1b10 | FUN_004b1b10 | 56 | view.c, view.h |
@@ -69,21 +70,24 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x52e430 | FUN_0052e430 | 713 | economy.c, economy.h |
 | 0x52f3e0 | FUN_0052f3e0 | 313 | economy.c, economy.h |
 | 0x5303c0 | FUN_005303c0 | 24 | minimap.c, trade_op.h, worldtick.h |
-| 0x5308a0 | FUN_005308a0 | 1168 | trade_op.h |
-| 0x530e80 | FUN_00530e80 | 548 | worldtick.c, worldtick.h |
+| 0x5308a0 | FUN_005308a0 | 1168 | op_queue.c, trade_op.h |
+| 0x530e80 | FUN_00530e80 | 548 | op_queue.h, worldtick.c, worldtick.h |
 | 0x5310d0 | FUN_005310d0 | 142 | worldrender.c, worldtick.c, worldtick.h |
 | 0x5315c0 | FUN_005315c0 | 274 | worldtick.h |
 | 0x535450 | FUN_00535450 | 466 | worldtick.h |
 | 0x535740 | FUN_00535740 | 23 | worldtick.c, worldtick.h |
-| 0x535760 | FUN_00535760 | 6349 | trade_op.h |
-| 0x537340 | FUN_00537340 | 270 | trade_op.c, trade_op.h |
-| 0x537450 | FUN_00537450 | 434 | trade_op.c, trade_op.h |
-| 0x539300 | FUN_00539300 | 937 | trade_op.c, trade_op.h |
-| 0x53d2b0 | FUN_0053d2b0 | 260 | trade_op.c, trade_op.h |
-| 0x53d3c0 | FUN_0053d3c0 | 368 | trade_op.c, trade_op.h |
+| 0x535760 | FUN_00535760 | 6349 | op_queue.c, op_queue.h, trade_op.h |
+| 0x537340 | FUN_00537340 | 270 | op_queue.h, trade_op.c, trade_op.h |
+| 0x537450 | FUN_00537450 | 434 | op_queue.h, trade_op.c, trade_op.h |
+| 0x539300 | FUN_00539300 | 937 | op_queue.h, trade_op.c, trade_op.h |
+| 0x53d2b0 | FUN_0053d2b0 | 260 | op_queue.h, trade_op.c, trade_op.h |
+| 0x53d3c0 | FUN_0053d3c0 | 368 | op_queue.h, trade_op.c, trade_op.h |
+| 0x543dd0 | FUN_00543dd0 | 194 | op_queue.h |
+| 0x543f10 | FUN_00543f10 | 239 | op_queue.c, op_queue.h |
+| 0x544040 | FUN_00544040 | 95 | op_queue.h |
 | 0x546620 | FUN_00546620 | 590 | main.c, worldtick.c, worldtick.h |
-| 0x546870 | FUN_00546870 | 2589 | worldtick.h |
-| 0x54aa70 | FUN_0054aa70 | 97 | worldtick.h |
+| 0x546870 | FUN_00546870 | 2589 | op_queue.h, worldtick.h |
+| 0x54aa70 | FUN_0054aa70 | 97 | op_queue.c, op_queue.h, worldtick.h |
 | 0x54de90 | FUN_0054de90 | 733 | worldtick.h |
 | 0x558770 | FUN_00558770 | 1415 | creature.c, creature.h |
 | 0x559470 | FUN_00559470 | 174 | creature.h |

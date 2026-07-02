@@ -46,6 +46,10 @@
  * only goods 0..ECON_NGOODS-1 are tradeable through the price model. */
 #define TRADE_NWARES 24
 
+/* Forward decl: the office record is fully defined below, but trade_world_t
+ * (the office trade ops' seam lives there) needs to name a pointer to it. */
+typedef struct trade_office_s trade_office_t;
+
 /*
  * Minimal merchant VIEW — only the two fields the trade transaction reads
  * out of the retail 0x650 record (accessor FUN_005303c0: GAME_WORLD+0x78 +
@@ -81,6 +85,16 @@ typedef struct {
     /* retail FUN_004f8840 — town-side purchase stats/reputation (NULL = skip) */
     void (*record_purchase)(void *book_ctx, uint16_t town, uint16_t good,
                             int cost, int amount);
+
+    void  *office_ctx;
+    /* retail FUN_005308a0(merchant, town, 0) — resolve the (merchant, town)
+     * office (Kontor) record. Used ONLY by the office trade ops when they are
+     * dispatched through op_queue.c (op_dispatch); the ship/convoy paths never
+     * read it. NULL seam = office ops can't resolve and become no-ops. The
+     * lookup itself is a 0x44c-stride hash-chained array under GAME_WORLD+0x74
+     * (alloc-on-miss) that the port does not model yet. */
+    trade_office_t *(*resolve_office)(void *office_ctx, uint16_t merchant,
+                                      uint16_t town);
 } trade_world_t;
 
 /*
@@ -132,12 +146,12 @@ int trade_op_convoy(const trade_world_t *w, uint16_t convoy_id, uint8_t owner,
  * (The capacity office+0x2ec is NOT read by these handlers — retail gates
  * warehouse capacity at the trade window, not in the op.)
  */
-typedef struct {
+struct trade_office_s {
     int32_t  stock[TRADE_NWARES];
     float    avg_price[TRADE_NWARES];
     uint16_t owner;
     uint8_t  town;
-} trade_office_t;
+};
 
 /*
  * op 0x58 (FUN_0053d2b0): the office sells its own warehouse stock of `good`

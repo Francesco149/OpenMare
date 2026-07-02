@@ -1,7 +1,12 @@
 # Finding: The trade window (CTradeParchment) + the in-game input dispatch
 
-> Last revised: 2026-07-02 (pm99 — the CONVOY + OFFICE trade variants ported,
-> completing the trade-transaction family in `src/trade_op.{c,h}`; quirk #83.
+> Last revised: 2026-07-02 (pm100 — the OP-QUEUE transport ported:
+> `src/op_queue.{c,h}` (submit `FUN_0054aa70`/`FUN_00543f10` + the trade
+> slice of dispatch `FUN_00535760`) carries the six trade ops from submit to
+> the ported handlers; the whole window→submit→dispatch→transaction path is
+> now reachable in the drop-in. pm99 — the CONVOY + OFFICE trade variants
+> ported, completing the trade-transaction family in `src/trade_op.{c,h}`;
+> quirk #83.
 > pm98 — the ship buy/sell TRANSACTION ported + the cargo/load &
 > affordability-solver slices; pm97 — price model FULLY RESOLVED + ported
 > `src/economy.c`; initial: gameplay-trace campaign inc-1 RE).
@@ -151,7 +156,54 @@ the pm94b dispatcher **`FUN_00535760`**):
 Amounts are in the **internal stock unit = barrel/200**: qty × 200 for
 barrel-goods (`DAT_00672c14[good] != 0`), qty × 2000 for load-goods
 (1 load = 10 barrels ✓). Qty-per-click from the selected button
-(`in_ECX[0x148]`: 0→1, 1→5, 2→0x32, 3→Max=clamped to stock).
+(`in_ECX[0x148]`: 0→1, 1→5, 2→0x32, 3→Max=clamped to stock). Because amounts
+are always a whole barrel/load multiple, the convoy distribution never
+strands a sub-unit remainder in a member (which `ship_reweigh`'s whole-unit
+floor would silently discard — a testing caveat, not a play-reachable one).
+
+### The op-queue transport — PORTED (`src/op_queue.{c,h}`, pm100)
+
+The record the window submits is **0x14 bytes / 5 dwords** (not 16 — the
+insert copies `0x14`; `FUN_00546870` walks it at `in_ECX + i*5`), packed at
+fixed offsets the handlers read straight off ECX:
+
+| off | field | read as |
+|-----|-------|---------|
+| `+0x00` dword | opcode | `*in_ECX` (switch selector) |
+| `+0x04` dword | amount | `*(int*)(in_ECX+4)` |
+| `+0x08` u16 | good | `*(u16*)(in_ECX+8)` (`< 0x18`) |
+| `+0x0a` u16 | partner | `*(u16*)(in_ECX+0xa)` — ship / convoy / office-merchant id |
+| `+0x0c` u16 | owner | `*(u16*)(in_ECX+0xc)` — acting merchant (convoy ops) |
+| `+0x0e` u16 | town | `*(u16*)(in_ECX+0xe)` (`< town_count`) |
+| `+0x10` dword | aux | opcode-specific (unused by the trade family) |
+
+**Submit** (`FUN_0054aa70`): a thin MP-lockstep wrapper — `container[0] & 0xc`
+("networked game") spins on a sync flag, but single-player is a **lock-free
+append** into the queue sub-object at `container+0x48` via the real insert
+`FUN_00543f10` (a block list: `0x34` records/block, count at `+0xe`, records
+at `+0x10`, next block at `+0x420`). Submit is the universal "do a synced
+action" API — ~170 call sites (the trade window's `FUN_004a8cf0` among them).
+
+**Drain** (`FUN_00546870`, the Operations manager, once per world step):
+swaps the submit buffer to a drain buffer (`FUN_00544040`) and walks it — for
+each record, **opcode `< 0xc1` → `FUN_00535760`** (the gameplay-action
+dispatcher, a 0x0..0xc0 switch); opcodes `0xc1..0xd4` are **engine/network
+control** handled inline by the manager, NOT the dispatcher (the world **tick
+is opcode 0xc4** → `FUN_00530e80`; see game-world-tick.md). `FUN_00535760`
+routes the six trade cases straight to their handlers with no pre-check (the
+handlers self-validate); ~40 other cases are ship/convoy/town/office
+notifications left as seams.
+
+Ported into **`src/op_queue.{c,h}`** (73 host checks): the `op_t` record +
+typed accessors (the window↔handler ABI), a FIFO transport (`opq_submit` /
+`opq_drain`, drain snapshots the count so a handler's re-entrant submit
+defers to the next drain — the retail submit/drain-buffer split), and
+`op_dispatch` wiring the six trade opcodes into `trade_op.c` (office ops
+resolve their record through the new `trade_world_t.resolve_office` seam =
+`FUN_005308a0`; every other opcode no-ops, `op_is_ported` reports coverage).
+The whole **window→submit→dispatch→transaction** path is now reachable in the
+drop-in; what remains upstream is only the window's own submit call site and
+the real runtime records the views read (below).
 
 ### Op-1 handler = the economy model's Rosetta stone (`FUN_00537340`)
 
@@ -247,12 +299,15 @@ fleets bypass); the trade-partner flag is NOT re-gated in the handler
 0 gold); fleet-owned trades return 0 (retail would credit `merchant[owner]`
 OOB, unreachable via the window). The **convoy and office variants are ported
 too (pm99)** — the whole six-opcode trade-transaction family now lives in
-`src/trade_op.c`. What's still NOT ported: the op-queue transport
-(`FUN_00535760` dispatch + the `FUN_0054aa70` enqueue) that carries these ops
-from the window's submit, the town-side reputation/turnover bookkeeping bodies
-(`0x4f8690`/`0x4f8840`, still seams), and the FULL 0x9f8 town / 0x650 merchant
-/ 0x44c office records + the world-load deserializer that will populate the
-views these ports read.
+`src/trade_op.c`. The **op-queue transport is ported too (pm100)** —
+`src/op_queue.{c,h}` (submit + the trade slice of dispatch `FUN_00535760`)
+carries these ops from a window submit to the handlers (see §"The op-queue
+transport" above). What's still NOT ported: the town-side reputation/turnover
+bookkeeping bodies (`0x4f8690`/`0x4f8840`, still seams); the FULL 0x9f8 town /
+0x650 merchant / 0x44c office records + the world-load deserializer that will
+populate the views these ports read; and the window's own submit call site
+(`FUN_004a8cf0` packs the record + calls `FUN_0054aa70`) plus the CTradeParchment
+widget/draw layer that turns a click into that submit.
 
 ### Town record (`DAT_006de508 + town*0x9f8`) — first field map
 
