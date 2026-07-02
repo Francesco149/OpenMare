@@ -165,15 +165,68 @@ town_stock += amount                          ; DAT_006de508 + town*0x9f8 + 4 + 
 
 Embargo gate: `merchant+0x608` (per-town bitmask, via `FUN_005303c0`).
 
+### Op-2 handler (buy) + the execution seams (`FUN_00537450`, pm97)
+
+The buy handler is the sell mirror plus the two clamps a purchase needs
+(a sale always fits and always pays; a buy can run out of hold or money):
+
+```
+ship = DAT_006dd7a4[op.ship*0x180]              ; op.ship = op[+0xe] (word)
+if ship+0x39 != op.town: return                 ; ship must be docked at this town
+if merchant[ship+0].embargo(+0x608) & (1<<town): return
+amount = op.amount                              ; op[+0x4]
+amount = min(amount, FUN_005182b0(ship))        ; (1) HOLD-SPACE clamp — free capacity
+amount = round_down_to_unit(amount)             ; (2) whole barrels(÷200)/loads(÷2000)
+                                                ;     reciprocals 0x51eb851f / 0x10624dd3
+cost = FUN_0052e430(good, town, amount)         ; the ported BUY price
+merch = merchant[ship+0]                         ; FUN_005303c0
+if cost > merch.gold(+0):                        ; (3) AFFORDABILITY clamp
+    FUN_0052f3e0(this=0x6de3d8, good, town, &amount, &cost)  ; inverse-solver (below)
+if amount > 0:
+    merch.gold -= cost
+    FUN_00517fe0(ship, amount, good)             ; add to ship cargo (+0x54)
+    FUN_005182b0(ship)                           ; reweigh
+    town_stock -= amount                         ; DAT_006de508 + town*0x9f8 + 4 + good*4
+    FUN_004f8840(merch, good, town, amount, cost); town-side bookkeeping (buy)
+```
+
+- **`FUN_0052f3e0`** — the **affordability inverse-solver**: given a gold
+  budget it finds the largest whole-unit `amount` whose `FUN_0052e430`
+  cost fits, and returns that `(amount, cost)`. 64-bit iterative
+  (`__allmul`/`__alldiv` `0x63a6a0`/`0x63a6e0`), same ÷200/÷2000 unit
+  rounding. It's the price-curve inverse — the "buy Max within my money"
+  path. Unread in detail (deferred with the port).
+- **Merchant model anchor** (`FUN_005303c0`): `merchant[id] =
+  *(GAME_WORLD+0x78) + id*0x650` — array pointer at `0x6de4a0+0x78`,
+  **stride 0x650**; `merchant+0` = gold, `merchant+0x608` = per-town
+  embargo bitmask. Cross-confirms quirk #61's `GAME_WORLD+0x78` =
+  merchants.
+- **Convoy / office variants**: `0x19/0x1a` → `FUN_00539300(sell=1/buy=0)`
+  (convoy `DAT_006dd7a8[idx]` → lead ship, same pipeline); `0x58/0x59` →
+  `FUN_0053d2b0`/`FUN_0053d3c0` (office↔town: no ship, capacity from
+  `office+0x2ec`, gold from the office's merchant) — all route the same
+  two ported price fns.
+
+**Why this isn't ported yet** (deferred, gated on the data model): the
+execution — as opposed to the *pricing*, which IS ported — touches three
+still-unmodeled records: the **ship** (owner `+0`, docked-town `+0x39`,
+cargo `+0x54`, hold recompute `0x5182b0`/`0x517770`/`0x517fe0` — the
+`src/ships.c` domain), the **merchant** (gold `+0`, embargo `+0x608`,
+stride 0x650), and the **town bookkeeping** side-effects (`0x4f8690`
+sell / `0x4f8840` buy) — plus the `0x52f3e0` solver. `src/economy.c`
+deliberately stops at the price boundary; a `src/trade_op.c` will compose
+these once the ship/merchant/town records land (an `*_env_t` seam in the
+`ships.c` style is the shape).
+
 ### Town record (`DAT_006de508 + town*0x9f8`) — first field map
 
 | offset | meaning |
 |--------|---------|
 | `+0x4 + good*4` | per-good stock (internal units), goods 0..~0x1f |
 | `+0x4f0 + good*0x10` | per-good **price-curve threshold table**, 4 dwords (stock breakpoints) |
+| `+0x6f0` | byte, town **specialty good** id — buying it costs 1.15x (quirk #80) |
 | `+0x6f1` | byte, merchant id with special standing (office-owner check in the button gate) |
-| `+0x76c` | flags dword: bit `0x100` = town sells to you (gates `FUN_0052e430`); `!=0` checked before opening trade at all |
-| `+0x76d` | bit 1 = town buys from you (gates `FUN_0052e1d0`) |
+| `+0x76c` | flags dword: bit `0x100` = **town is a trade partner** — the SINGLE gate for BOTH price fns (sell reads it as `byte 0x76d & 1`, buy as `dword 0x76c & 0x100` — same physical bit); whole dword `!=0` also checked before opening trade at all |
 
 ### Price functions — FULLY RESOLVED (pm97, x87 read)
 
