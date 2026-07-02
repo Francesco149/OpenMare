@@ -83,8 +83,9 @@ OUT_WORLDSIMOBJ  := build/run_worldsim_obj
 OBJS_WORLDTICK := build/worldtick.o build/test_worldtick.o
 OUT_WORLDTICK  := build/run_worldtick
 
-# --- test: ships (M3 SHIPS at-sea core: storms/movement/order-list, pure C) ---
-OBJS_SHIPS := build/ships.o build/test_ships.o
+# --- test: ships (M3 SHIPS at-sea core: storms/movement/order-list +
+#     cargo/load slice; links economy.o for the shared ware-unit table) ---
+OBJS_SHIPS := build/ships.o build/economy.o build/test_ships.o
 OUT_SHIPS  := build/run_ships
 
 # --- test: economy (M3 town trade-price model: sell/buy price curves, pure C) ---

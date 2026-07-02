@@ -6,17 +6,17 @@
   "non_thunk_functions": 9182,
   "engine_proper_functions": 4164,
   "library_tail_functions": 5018,
-  "tested": 65,
+  "tested": 68,
   "ported": 48,
-  "unported": 9069,
+  "unported": 9066,
   "orphan_refs_not_in_function_table": 48,
-  "touched": 113,
-  "pct_touched": 2.6,
-  "pct_tested": 1.5,
-  "engine_proper_touched": 109,
+  "touched": 116,
+  "pct_touched": 2.7,
+  "pct_tested": 1.6,
+  "engine_proper_touched": 112,
   "bytes_total": 1767587,
-  "bytes_touched": 67751,
-  "pct_bytes_touched": 3.8
+  "bytes_touched": 68443,
+  "pct_bytes_touched": 3.9
  },
  "orphan_refs": [
   "0x004027",
@@ -17196,8 +17196,11 @@
    "name": "FUN_00517770",
    "size": 53,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.c",
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x5177b0",
@@ -17252,8 +17255,11 @@
    "name": "FUN_00517fe0",
    "size": 219,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.c",
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x5180c0",
@@ -17276,8 +17282,11 @@
    "name": "FUN_005182b0",
    "size": 420,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.c",
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x518460",

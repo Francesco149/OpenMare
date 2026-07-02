@@ -29,6 +29,12 @@
  *     - ship_move_step(): FUN_00516cc0 — at-sea wear (quirk #78),
  *       16.16 movement, waypoint advance, arrival resolution — with
  *       hooks for the nav singleton (class35) calls.
+ *     - the cargo/load slice (the trade-Operation prerequisite): ship_
+ *       mark_dirty (FUN_00517770), ship_add_cargo (FUN_00517fe0, running
+ *       average purchase price), ship_reweigh (FUN_005182b0 — load / hold-
+ *       penalty / free-hold recompute, x87 cargo-value r2-verified). The
+ *       ware-unit rule reuses economy.h's econ_barrel_flag (the same retail
+ *       0x672c14 table); the fitting weight/crew tables are dumped here.
  *
  *   NOT here yet (the next slice — see the findings doc):
  *     - the per-tick state machine walk itself (retail 0x506720's three
@@ -36,8 +42,6 @@
  *       primitives are exactly what it composes;
  *     - convoy movement (retail 0x502110, unread) and the convoy pump;
  *     - the in-port AI/autotrade think band (retail 0x518860/0x518b80);
- *     - load recompute (retail 0x5182b0; needs the 0x672c13 ware-unit
- *       table; ship->load is caller-maintained until then);
  *     - the side-record pool at SHIPS+0x0 (payload identity unknown);
  *       only the "has one" gate (ship->side_record) is modeled;
  *     - save/load interop: these are idiomatic structs, not the retail
@@ -153,8 +157,15 @@ typedef struct {
     uint16_t  side_record;    /* +0x042; gates storm avoidance (quirk #77) */
     uint32_t  depart_tick;    /* +0x044 */
     uint32_t  eta_tick;       /* +0x048 */
-    int32_t   wares[24];      /* +0x054 */
-    uint32_t  load;           /* +0x118; quantized cargo units (speed input) */
+    int32_t   wares[24];      /* +0x054; per-good hold, internal units */
+    float     avg_price[24];  /* +0x0b4; running average purchase price per
+                               * ware unit (maintained by ship_add_cargo) */
+    int32_t   cargo_value;    /* +0x114; Sum ftol(ware * avg_price) — display */
+    uint32_t  load;           /* +0x118; quantized cargo load (speed input);
+                               * stored value is rounded UP to a mult. of 200 */
+    int32_t   hold_penalty;   /* +0x11c; hold consumed by over-crew + fittings
+                               * + aux_hold; subtracted from free capacity */
+    int32_t   crew_need;      /* +0x120; Sum fitting crew requirement — stat */
     float     load_factor_acc;/* +0x12c */
     uint16_t  voyages;        /* +0x130 */
     uint16_t  trade_route;    /* +0x132; ring pool @0x6dd728, not modeled */
@@ -162,6 +173,12 @@ typedef struct {
     uint8_t   flags136;       /* +0x136; bit0 = autotrade */
     uint8_t   flags137;       /* +0x137; nonzero -> segregated free list */
     uint16_t  counter;        /* +0x138; state countdowns; 0x100 = one-day wait */
+    uint8_t   equipment[24];  /* +0x13c; fitting slots (0..5 = a fitting from
+                               * the weight/crew tables, >=6 = empty) */
+    uint16_t  aux_hold;       /* +0x154; extra reserved hold, x10 into the
+                               * penalty (semantics unconfirmed) */
+    uint8_t   pax;            /* +0x156; bodies adding 2000 load each
+                               * (semantics unconfirmed: passengers/marines) */
     uint8_t   autoroute;      /* +0x15c */
     uint16_t  loss_arg;       /* +0x15e; payload of the crew-death Operation 0x16 */
     uint8_t   klass;          /* entity class (allocator arg 3; retail offset
@@ -346,5 +363,36 @@ int ship_move_step(ships_t *s, const ships_env_t *env, uint16_t id,
 /* Route release (FUN_00516840): free points+route when needs_free, clear
  * +0x24/+0x34/+0x02, and notify the view for the local player. */
 void ship_free_route(ships_t *s, const ships_env_t *env, uint16_t id);
+
+/* ---- cargo & load (the trade-Operation prerequisite) ------------------- */
+
+/*
+ * FUN_00517770 — OR `flag` into the ship's view-dirty word (+0x3c) and, if
+ * the ship is in a convoy, into that convoy's flags32 (+0x18). The
+ * subsystem's generic "mark this ship's view stale" primitive.
+ */
+void ship_mark_dirty(ships_t *s, uint16_t id, uint16_t flag);
+
+/*
+ * FUN_00517fe0 — add `amount` internal units of `good` to the ship's hold,
+ * folding `cost` (the gold paid) into the running average purchase price
+ * (avg_price[good]); the new ware total is re-rounded down to the good's
+ * unit (200 barrel / 2000 load / 10 supply). No-op when amount <= 0.
+ * (DEVIATION: bounds good<24 and guards the avg-price divide retail trusts
+ * its callers to keep non-zero.)
+ */
+void ship_add_cargo(ships_t *s, uint16_t id, uint16_t good, int amount,
+                    int cost);
+
+/*
+ * FUN_005182b0 — recompute the ship's cargo_value / load / hold_penalty /
+ * crew_need from its wares (each re-rounded to unit), crew, pax and fitting
+ * slots; returns the FREE hold capacity = capacity - hold_penalty -
+ * (load + pax*2000). May be negative (over capacity). NB: the STORED load
+ * (+0x118) is rounded UP to a multiple of 200, but the returned free-hold
+ * term uses the un-rounded value — retail keeps the two distinct, and the
+ * buy Operation clamps against the (un-rounded) return.
+ */
+int ship_reweigh(ships_t *s, uint16_t id);
 
 #endif /* OPENMARE_SHIPS_H */

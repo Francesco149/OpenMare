@@ -111,6 +111,9 @@ static envstate_t ES;
 static int16_t ship_ix(const ship_t *e) { return (int16_t)(e->x >> 16); }
 static int16_t ship_iy(const ship_t *e) { return (int16_t)(e->y >> 16); }
 
+static int f_near(float a, float b)
+{ float d = a - b; return d < 1e-4f && d > -1e-4f; }
+
 static ships_env_t make_env(void)
 {
     ships_env_t env;
@@ -590,6 +593,121 @@ static void test_move_open_sea_arrival(void)
     ships_destroy(&s);
 }
 
+/* ── cargo & load (the trade-Operation prerequisite) ── */
+
+static void test_cargo_load(void)
+{
+    ships_t s;
+    uint16_t v;
+    int free_hold;
+
+    ships_init(&s);
+    v = ships_alloc(&s, 0);
+    s.ships[v].type = 0;                  /* base crew 10 */
+    s.ships[v].capacity = 10000;
+
+    /* (1) empty ship: full free hold, no load/penalty */
+    free_hold = ship_reweigh(&s, v);
+    EXPECT(free_hold == 10000, "empty: free hold = capacity, got %d", free_hold);
+    EXPECT(s.ships[v].load == 0, "empty: load 0, got %u", s.ships[v].load);
+    EXPECT(s.ships[v].hold_penalty == 0, "empty: no penalty");
+
+    /* (2) cargo: load = Σ wares, cargo_value = Σ ftol(ware*avg_price).
+     * grain(0) is a load-good (unit 2000); beer(3) a barrel-good (unit 200). */
+    s.ships[v].wares[0] = 4000; s.ships[v].avg_price[0] = 0.5f;   /* -> 2000 */
+    s.ships[v].wares[3] = 600;  s.ships[v].avg_price[3] = 0.25f;  /* -> 150  */
+    free_hold = ship_reweigh(&s, v);
+    EXPECT(s.ships[v].load == 4600, "cargo load 4600, got %u", s.ships[v].load);
+    EXPECT(s.ships[v].cargo_value == 2150,
+           "cargo value 2000+150, got %d", s.ships[v].cargo_value);
+    EXPECT(free_hold == 10000 - 4600, "free hold 5400, got %d", free_hold);
+
+    /* (3) reweigh rounds each ware DOWN to its unit */
+    s.ships[v].wares[0] = 4500;           /* load-good -> 4000 */
+    s.ships[v].wares[3] = 650;            /* barrel-good -> 600 */
+    (void)ship_reweigh(&s, v);
+    EXPECT(s.ships[v].wares[0] == 4000 && s.ships[v].wares[3] == 600,
+           "wares rounded to unit, got %d/%d",
+           s.ships[v].wares[0], s.ships[v].wares[3]);
+
+    /* (4) over-crew penalty: 400 per body above base crew (10) */
+    ships_destroy(&s);
+    ships_init(&s);
+    v = ships_alloc(&s, 0);
+    s.ships[v].type = 0; s.ships[v].capacity = 10000; s.ships[v].crew = 15;
+    free_hold = ship_reweigh(&s, v);
+    EXPECT(s.ships[v].hold_penalty == 2000, "overcrew penalty (15-10)*400");
+    EXPECT(free_hold == 8000, "overcrew free hold 8000, got %d", free_hold);
+
+    /* (5) fittings: weight into penalty, crew into crew_need; slot>=6 empty */
+    ships_destroy(&s);
+    ships_init(&s);
+    v = ships_alloc(&s, 0);
+    s.ships[v].type = 0; s.ships[v].capacity = 10000;
+    s.ships[v].equipment[0] = 2;          /* weight 2000, crew 22 */
+    s.ships[v].equipment[1] = 0;          /* weight 1000, crew 9  */
+    s.ships[v].equipment[2] = 6;          /* empty: skipped */
+    free_hold = ship_reweigh(&s, v);
+    EXPECT(s.ships[v].hold_penalty == 3000, "fitting weight 2000+1000");
+    EXPECT(s.ships[v].crew_need == 31, "fitting crew 22+9, got %d",
+           s.ships[v].crew_need);
+    EXPECT(free_hold == 7000, "fitting free hold 7000, got %d", free_hold);
+
+    /* (6) pax add 2000 load each */
+    ships_destroy(&s);
+    ships_init(&s);
+    v = ships_alloc(&s, 0);
+    s.ships[v].type = 0; s.ships[v].capacity = 10000; s.ships[v].pax = 3;
+    free_hold = ship_reweigh(&s, v);
+    EXPECT(s.ships[v].load == 6000, "pax load 3*2000, got %u", s.ships[v].load);
+    EXPECT(free_hold == 4000, "pax free hold 4000, got %d", free_hold);
+
+    /* (7) stored load rounds UP to 200; the free-hold return uses the
+     * un-rounded body count (supply slot 20 has unit 10). */
+    ships_destroy(&s);
+    ships_init(&s);
+    v = ships_alloc(&s, 0);
+    s.ships[v].type = 0; s.ships[v].capacity = 10000;
+    s.ships[v].wares[20] = 35;             /* supply, unit 10 -> 30 */
+    free_hold = ship_reweigh(&s, v);
+    EXPECT(s.ships[v].load == 200, "load rounded up to 200, got %u",
+           s.ships[v].load);
+    EXPECT(free_hold == 10000 - 30, "free hold uses un-rounded 30, got %d",
+           free_hold);
+
+    /* (8) add_cargo to an empty slot: rounds, sets avg = cost/amount */
+    ships_destroy(&s);
+    ships_init(&s);
+    v = ships_alloc(&s, 0);
+    ship_add_cargo(&s, v, 3, 600, 300);    /* beer barrel-good */
+    EXPECT(s.ships[v].wares[3] == 600, "add_cargo stored 600, got %d",
+           s.ships[v].wares[3]);
+    EXPECT(f_near(s.ships[v].avg_price[3], 0.5f), "avg price 300/600=0.5, got %f",
+           s.ships[v].avg_price[3]);
+    EXPECT(s.ships[v].dirty & 4, "add_cargo marks dirty(4)");
+
+    /* (9) running weighted average across two buys */
+    ship_add_cargo(&s, v, 3, 200, 200);    /* +200 @ cost 200 -> 800 total */
+    EXPECT(s.ships[v].wares[3] == 800, "add_cargo total 800, got %d",
+           s.ships[v].wares[3]);
+    EXPECT(f_near(s.ships[v].avg_price[3], 0.625f),
+           "avg (200 + 0.5*600)/800 = 0.625, got %f", s.ships[v].avg_price[3]);
+
+    /* (10) amount<=0 is a no-op */
+    ship_add_cargo(&s, v, 3, 0, 0);
+    ship_add_cargo(&s, v, 3, -5, 100);
+    EXPECT(s.ships[v].wares[3] == 800, "add_cargo(<=0) no-op");
+
+    /* (11) mark_dirty propagates to the convoy's flags32 */
+    s.convoys = (convoy_t *)calloc(1, sizeof(convoy_t));
+    s.convoys_size = 1;
+    s.ships[v].convoy = 0;
+    ship_mark_dirty(&s, v, 0x20);
+    EXPECT(s.ships[v].dirty & 0x20, "mark_dirty set the ship word");
+    EXPECT(s.convoys[0].flags32 & 0x20, "mark_dirty propagated to the convoy");
+    ships_destroy(&s);
+}
+
 int main(void)
 {
     test_alloc_free();
@@ -602,6 +720,7 @@ int main(void)
     test_move_wear_and_derelict();
     test_move_route();
     test_move_open_sea_arrival();
+    test_cargo_load();
 
     if (failures) {
         fprintf(stderr, "test_ships: %d/%d checks FAILED\n", failures, total);

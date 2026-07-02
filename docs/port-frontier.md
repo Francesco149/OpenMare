@@ -233,7 +233,7 @@ ported code, see `ROADMAP.md`.
 | 0x50dc50 | 392 | 1 | 1 |  |
 | 0x501be0 | 496 | 1 | 0 | ✓ |
 | 0x4f7bb0 | 2470 | 1 | 17 |  |
-| 0x506720 | 5519 | 1 | 46 |  |
+| 0x506720 | 5519 | 1 | 45 |  |
 
 ### settlement data + caravan logistics + diplomacy + building + naval ops (77)
 
@@ -315,7 +315,7 @@ ported code, see `ROADMAP.md`.
 | 0x51ba10 | 927 | 1 | 25 |  |
 | 0x5492d0 | 1646 | 1 | 2 |  |
 | 0x557d10 | 1953 | 1 | 36 |  |
-| 0x535760 | 6349 | 1 | 158 |  |
+| 0x535760 | 6349 | 1 | 157 |  |
 
 ### NPC AI + hex pathfinding + map tile render + melee (61)
 

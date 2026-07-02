@@ -9,6 +9,8 @@
  *     (NULL/zero guards where retail would fault or div0).
  */
 #include "ships.h"
+#include "economy.h"           /* econ_barrel_flag / ECON_NGOODS: the shared
+                                * retail 0x672c14 ware-unit table (DRY) */
 
 #include <stdlib.h>
 #include <string.h>
@@ -60,6 +62,11 @@ void ships_destroy(ships_t *s)
 static void ship_reset(ship_t *e)
 {
     memset(e, 0, sizeof(*e));
+    /* empty fitting slots are a sentinel >= 6 (the reweigh gate is `< 6`);
+     * retail fills +0x13c with 7 (0x517e00) or 0xff (0x515750) — either
+     * reads as "no fitting". Without this a fresh (memset-0) ship would
+     * count fitting type 0 in all 24 slots. */
+    memset(e->equipment, 0xff, sizeof(e->equipment));
     e->next_of_merchant = SHIPS_NONE;
     e->next = SHIPS_NONE;
     e->convoy = SHIPS_NONE;
@@ -295,6 +302,120 @@ uint32_t ship_speed(const ship_t *ship)
     if (health_f > 0x100)
         health_f = 0x100;
     return health_f * speed >> 10;
+}
+
+/* ---- cargo & load ------------------------------------------------------
+ *
+ * The three retail "reweigh" primitives the trade Operations (op-1 sell /
+ * op-2 buy, src/trade_op.c) compose. Provenance FUN_00517770 /
+ * FUN_00517fe0 / FUN_005182b0. The ware-unit rule and its barrel-flag
+ * table are shared with the economy model (retail 0x672c14) — reused from
+ * economy.h rather than re-dumped. The two fitting tables are dumped here:
+ *   fitting weight  0x00672cb4 (u16[6]): hold each fitting consumes
+ *   fitting crew    0x00672cc8 (u8[6]):  crew each fitting needs
+ * (r2 `pv2`/`pxb` this session; slots +0x13c index them, 0..5 valid).
+ */
+static const uint16_t ship_fitting_weight[6] =
+    { 1000, 1000, 2000, 2000, 2000, 1000 };
+static const uint8_t  ship_fitting_crew[6] =
+    { 9, 10, 22, 24, 30, 18 };
+
+/* Internal-unit granularity of a ware slot: retail rounds each ware down to
+ * a whole barrel (200) / load (2000) for tradeable goods 0..19 via the
+ * 0x672c14 flag, and to x10 for the supply slots 20..23. */
+static int32_t ship_ware_unit(uint16_t good)
+{
+    if (good >= ECON_NGOODS)              /* supply slots 20..23 */
+        return 10;
+    return econ_barrel_flag[good] ? 200 : 2000;
+}
+
+/* the game's ftol (retail 0x639c28): x87 fistp, truncate toward zero. */
+static int32_t ship_ftol(double v)
+{
+    if (v >= 2147483647.0)  return 2147483647;
+    if (v <= -2147483648.0) return (-2147483647 - 1);
+    return (int32_t)v;
+}
+
+/* FUN_00517770 — mark the ship's view stale, propagating to its convoy. */
+void ship_mark_dirty(ships_t *s, uint16_t id, uint16_t flag)
+{
+    ship_t *e = ship_at(s, id);
+    if (!e)                               /* DEVIATION: retail trusts id */
+        return;
+    e->dirty |= flag;
+    if (e->convoy < s->convoys_size)
+        s->convoys[e->convoy].flags32 |= flag;
+}
+
+/* FUN_00517fe0 — add cargo, folding cost into the running average price. */
+void ship_add_cargo(ships_t *s, uint16_t id, uint16_t good, int amount,
+                    int cost)
+{
+    ship_t *e = ship_at(s, id);
+    int32_t old_amt, new_amt, unit;
+
+    if (!e || good >= 24 || amount <= 0)  /* retail gates amount>0 only */
+        return;
+    ship_mark_dirty(s, id, 4);            /* FUN_00517770(4) */
+    old_amt = e->wares[good];
+    new_amt = old_amt + amount;
+    e->wares[good] = new_amt;
+    unit = ship_ware_unit(good);
+    new_amt = (new_amt / unit) * unit;    /* round down to whole units */
+    e->wares[good] = new_amt;
+    if (new_amt != 0)                     /* DEVIATION: retail div0 guard */
+        e->avg_price[good] =
+            ((float)cost + e->avg_price[good] * (float)old_amt) /
+            (float)new_amt;
+}
+
+/* FUN_005182b0 — recompute cargo_value/load/hold_penalty; return free hold.
+ * See ships.h for the stored-load-vs-return distinction. */
+int ship_reweigh(ships_t *s, uint16_t id)
+{
+    ship_t *e = ship_at(s, id);
+    int32_t load_bodies, penalty;
+    int k;
+
+    if (!e)                               /* DEVIATION: retail trusts id */
+        return 0;
+
+    e->cargo_value = 0;
+    e->load = 0;
+    for (k = 0; k < 24; k++) {
+        int32_t unit = ship_ware_unit((uint16_t)k);
+        int32_t amt  = e->wares[k] - e->wares[k] % unit;   /* trunc toward 0 */
+        e->wares[k]     = amt;
+        e->load        += (uint32_t)amt;
+        e->cargo_value += ship_ftol((double)amt * (double)e->avg_price[k]);
+    }
+
+    e->crew_need = 0;
+    load_bodies  = (int32_t)e->load + (int32_t)e->pax * 2000;
+    e->load      = (uint32_t)load_bodies;
+
+    /* over-crew consumes hold: 400 per body above the type's base crew */
+    if (ship_base_crew[e->type & 3] < e->crew)
+        penalty = (int32_t)(e->crew - ship_base_crew[e->type & 3]) * 400;
+    else
+        penalty = 0;
+
+    /* fittings: hold weight + crew requirement */
+    for (k = 0; k < 24; k++) {
+        uint8_t slot = e->equipment[k];
+        if (slot < 6) {
+            penalty       += ship_fitting_weight[slot];
+            e->crew_need  += ship_fitting_crew[slot];
+        }
+    }
+    penalty  += (int32_t)e->aux_hold * 10;
+    e->hold_penalty = penalty;
+
+    e->load = (uint32_t)(((load_bodies + 199) / 200) * 200);  /* round up 200 */
+
+    return (int32_t)e->capacity - penalty - load_bodies;      /* un-rounded */
 }
 
 /* ---- destructor -------------------------------------------------------- */
