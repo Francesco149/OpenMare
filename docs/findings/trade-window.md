@@ -1,9 +1,10 @@
 # Finding: The trade window (CTradeParchment) + the in-game input dispatch
 
-> Last revised: 2026-07-02 (pm98 — the buy/sell TRANSACTION ported,
-> `src/trade_op.{c,h}` + the cargo/load & affordability-solver slices;
-> pm97 — price model FULLY RESOLVED + ported `src/economy.c`; initial:
-> gameplay-trace campaign inc-1 RE).
+> Last revised: 2026-07-02 (pm99 — the CONVOY + OFFICE trade variants ported,
+> completing the trade-transaction family in `src/trade_op.{c,h}`; quirk #83.
+> pm98 — the ship buy/sell TRANSACTION ported + the cargo/load &
+> affordability-solver slices; pm97 — price model FULLY RESOLVED + ported
+> `src/economy.c`; initial: gameplay-trace campaign inc-1 RE).
 > Binary: `Patrician3.exe`. Method: authored-segtrace replay
 > (`traces/trade_loop.seg.jsonl`, Space @ INGAME+200) + `--call-trace` /
 > `--text-trace` around the keypress frame (539) + static reads.
@@ -203,11 +204,25 @@ if amount > 0:
   **stride 0x650**; `merchant+0` = gold, `merchant+0x608` = per-town
   embargo bitmask. Cross-confirms quirk #61's `GAME_WORLD+0x78` =
   merchants.
-- **Convoy / office variants**: `0x19/0x1a` → `FUN_00539300(sell=1/buy=0)`
-  (convoy `DAT_006dd7a8[idx]` → lead ship, same pipeline); `0x58/0x59` →
-  `FUN_0053d2b0`/`FUN_0053d3c0` (office↔town: no ship, capacity from
-  `office+0x2ec`, gold from the office's merchant) — all route the same
-  two ported price fns.
+- **Convoy / office variants** (PORTED pm99 — `src/trade_op.c
+  trade_op_convoy` / `trade_op_office_sell` / `trade_op_office_buy`, 40 new
+  host checks): `0x19/0x1a` → `FUN_00539300(sell)` is NOT a "lead ship"
+  wrapper — it **distributes** the trade across the convoy's member ships
+  (walking `convoy+0xa` via `ship+0x6`, owner-filtered by the op's `+0xc`).
+  SELL dumps `amount` member-by-member then prices the TOTAL through the curve
+  ONCE (credit once, raise town stock once); BUY caps to
+  min(amount, Σ free hold, town stock) then buys **per member**, each chunk a
+  separate `econ_price_buy` with its own inline **32-bit** affordability
+  shrink (quirk #83 — NOT the 64-bit `0x52f3e0` solver). `0x58/0x59` →
+  `FUN_0053d2b0`/`FUN_0053d3c0` (office↔town, no ship): the office (Kontor)
+  record is the cargo holder — stock `office+0x4+good*4`, running avg
+  `office+0x3b8+good*4` (maintained by **`FUN_005007a0`** = the office's
+  add-cargo, simpler than the ship's: no unit re-round), owner `office+0x2c4`,
+  town `office+0x2c6`. Office buy has **no hold clamp** (retail gates
+  warehouse capacity `office+0x2ec` at the window, not the op) and **no
+  embargo gate**; office sell moves stock even for a fleet-owned office (just
+  skips the gold credit). Port takes a minimal `trade_office_t` view (like
+  `trade_merchant_t`). All route the same two ported price fns.
 
 **PORTED — `src/trade_op.{c,h}` (pm98)**, host-tested (39 checks). The
 transaction now composes the slices landed alongside it:
@@ -230,10 +245,14 @@ the embargo gate applies only to merchant owners (`owner < merchant_count`;
 fleets bypass); the trade-partner flag is NOT re-gated in the handler
 (retail gates the *window* upstream — a non-partner op still dumps cargo for
 0 gold); fleet-owned trades return 0 (retail would credit `merchant[owner]`
-OOB, unreachable via the window). What's still NOT ported: the op-queue
-transport (`FUN_00535760` dispatch), the convoy (`0x19/0x1a`) and office
-(`0x58/0x59`) variants, and the FULL 0x9f8 town / 0x650 merchant records +
-the world-load deserializer that will populate the views these ports read.
+OOB, unreachable via the window). The **convoy and office variants are ported
+too (pm99)** — the whole six-opcode trade-transaction family now lives in
+`src/trade_op.c`. What's still NOT ported: the op-queue transport
+(`FUN_00535760` dispatch + the `FUN_0054aa70` enqueue) that carries these ops
+from the window's submit, the town-side reputation/turnover bookkeeping bodies
+(`0x4f8690`/`0x4f8840`, still seams), and the FULL 0x9f8 town / 0x650 merchant
+/ 0x44c office records + the world-load deserializer that will populate the
+views these ports read.
 
 ### Town record (`DAT_006de508 + town*0x9f8`) — first field map
 

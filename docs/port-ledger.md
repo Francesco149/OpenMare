@@ -14,12 +14,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **4164** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 5018
 - non-thunk engine functions total: 9182 (of 9217 incl. thunks)
-- touched: **124** (2.9% of engine-proper) — tested 76, ported 48
-- code bytes touched: **4.4%** (77,842 / 1,767,587 B of engine-proper)
-- unported: **9058**
+- touched: **127** (3.0% of engine-proper) — tested 79, ported 48
+- code bytes touched: **4.5%** (79,493 / 1,767,587 B of engine-proper)
+- unported: **9055**
 - orphan refs in src/ not in this table: 48 (34 are SGL-DLL `0x05*`, 14 other)
 
-## tested (76) — ported + host unit suite
+## tested (79) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -48,6 +48,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4f8840 | FUN_004f8840 | 413 | trade_op.h |
 | 0x4f9770 | FUN_004f9770 | 437 | tow.c, tow.h |
 | 0x4f9b40 | FUN_004f9b40 | 307 | tow.c, tow.h, worldload.h |
+| 0x5007a0 | FUN_005007a0 | 115 | trade_op.c, trade_op.h |
 | 0x5051e0 | FUN_005051e0 | 170 | ships.c, ships.h |
 | 0x505290 | FUN_00505290 | 303 | ships.c |
 | 0x5053c0 | FUN_005053c0 | 1602 | ships.c, ships.h |
@@ -68,6 +69,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x52e430 | FUN_0052e430 | 713 | economy.c, economy.h |
 | 0x52f3e0 | FUN_0052f3e0 | 313 | economy.c, economy.h |
 | 0x5303c0 | FUN_005303c0 | 24 | minimap.c, trade_op.h, worldtick.h |
+| 0x5308a0 | FUN_005308a0 | 1168 | trade_op.h |
 | 0x530e80 | FUN_00530e80 | 548 | worldtick.c, worldtick.h |
 | 0x5310d0 | FUN_005310d0 | 142 | worldrender.c, worldtick.c, worldtick.h |
 | 0x5315c0 | FUN_005315c0 | 274 | worldtick.h |
@@ -76,8 +78,9 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x535760 | FUN_00535760 | 6349 | trade_op.h |
 | 0x537340 | FUN_00537340 | 270 | trade_op.c, trade_op.h |
 | 0x537450 | FUN_00537450 | 434 | trade_op.c, trade_op.h |
-| 0x539300 | FUN_00539300 | 937 | trade_op.h |
-| 0x53d2b0 | FUN_0053d2b0 | 260 | trade_op.h |
+| 0x539300 | FUN_00539300 | 937 | trade_op.c, trade_op.h |
+| 0x53d2b0 | FUN_0053d2b0 | 260 | trade_op.c, trade_op.h |
+| 0x53d3c0 | FUN_0053d3c0 | 368 | trade_op.c, trade_op.h |
 | 0x546620 | FUN_00546620 | 590 | main.c, worldtick.c, worldtick.h |
 | 0x546870 | FUN_00546870 | 2589 | worldtick.h |
 | 0x54aa70 | FUN_0054aa70 | 97 | worldtick.h |

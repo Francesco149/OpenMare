@@ -6,17 +6,17 @@
   "non_thunk_functions": 9182,
   "engine_proper_functions": 4164,
   "library_tail_functions": 5018,
-  "tested": 76,
+  "tested": 79,
   "ported": 48,
-  "unported": 9058,
+  "unported": 9055,
   "orphan_refs_not_in_function_table": 48,
-  "touched": 124,
-  "pct_touched": 2.9,
+  "touched": 127,
+  "pct_touched": 3.0,
   "pct_tested": 1.8,
-  "engine_proper_touched": 120,
+  "engine_proper_touched": 123,
   "bytes_total": 1767587,
-  "bytes_touched": 77842,
-  "pct_bytes_touched": 4.4
+  "bytes_touched": 79493,
+  "pct_bytes_touched": 4.5
  },
  "orphan_refs": [
   "0x004027",
@@ -15406,8 +15406,11 @@
    "name": "FUN_005007a0",
    "size": 115,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/trade_op.c",
+    "src/trade_op.h"
+   ]
   },
   {
    "va": "0x500820",
@@ -19176,8 +19179,10 @@
    "name": "FUN_005308a0",
    "size": 1168,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/trade_op.h"
+   ]
   },
   {
    "va": "0x530e80",
@@ -19832,6 +19837,7 @@
    "is_thunk": false,
    "status": "tested",
    "src": [
+    "src/trade_op.c",
     "src/trade_op.h"
    ]
   },
@@ -20162,6 +20168,7 @@
    "is_thunk": false,
    "status": "tested",
    "src": [
+    "src/trade_op.c",
     "src/trade_op.h"
    ]
   },
@@ -20170,8 +20177,11 @@
    "name": "FUN_0053d3c0",
    "size": 368,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/trade_op.c",
+    "src/trade_op.h"
+   ]
   },
   {
    "va": "0x53d5c0",

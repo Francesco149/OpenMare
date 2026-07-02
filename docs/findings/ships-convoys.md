@@ -18,7 +18,10 @@
 > `FUN_005182b0`/`517fe0`/`517770`; the reweigh's x87 cargo-value was
 > r2-recovered — quirk #81), both in `src/ships.{c,h}`, host-tested. The
 > cargo/load slice is what `src/trade_op.c` (the buy/sell transaction)
-> composes. Still spec-only: the per-tick state-machine walk, convoy
+> composes — and pm99's **convoy trade variant** (`trade_op_convoy` =
+> `FUN_00539300`) walks the convoy member list specified below (`convoy+0xa`
+> via `ship+0x6`, owner-filtered) to distribute a buy/sell across a convoy's
+> ships. Still spec-only: the per-tick state-machine walk, convoy
 > movement (`0x502110`), the in-port AI/autotrade band, the side-record pool.
 
 Binary: `Patrician3.exe`. Decompiled sources under

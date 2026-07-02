@@ -13,11 +13,16 @@
  *     touch a still-unmodeled slab of the 0x9f8 town + merchant-stats
  *     records (per-good production factors, per-(merchant,town) reputation).
  *
- * Ports FUN_00537340 (op 1, ship sells to town) and FUN_00537450 (op 2,
- * ship buys from town). Full RE: docs/findings/trade-window.md
- * §"The transaction path". The convoy (0x19/0x1a -> FUN_00539300) and office
- * (0x58/0x59 -> FUN_0053d2b0/3c0) variants route the same pieces (no ship,
- * gold/capacity from the office) and are a later slice.
+ * Ports the whole trade-transaction family — the six synced Operations the
+ * trade window submits (opcodes routed by the pm94b dispatcher FUN_00535760):
+ *   op 1  / 2    ship   sell/buy   FUN_00537340 / FUN_00537450
+ *   op 0x19/0x1a convoy sell/buy   FUN_00539300(sell)
+ *   op 0x58/0x59 office sell/buy   FUN_0053d2b0 / FUN_0053d3c0
+ * All route the same price oracle + cargo/load pieces. The convoy variant
+ * distributes the trade across the convoy's member ships (owner-filtered);
+ * the office (Kontor) variant has no ship — the office IS the cargo holder,
+ * with its own hold + running-average price (office_add_cargo = FUN_005007a0).
+ * Full RE: docs/findings/trade-window.md §"The transaction path".
  *
  * Faithful boundary — what is HERE vs deliberately NOT:
  *   HERE: the embargo gate, the cargo/hold/affordability clamps, the whole-
@@ -36,6 +41,10 @@
 
 #include "ships.h"
 #include "economy.h"
+
+/* Ship / office hold arrays are 24 wide in retail (ship+0x54, office+0x4);
+ * only goods 0..ECON_NGOODS-1 are tradeable through the price model. */
+#define TRADE_NWARES 24
 
 /*
  * Minimal merchant VIEW — only the two fields the trade transaction reads
@@ -93,5 +102,60 @@ int trade_op_sell(const trade_world_t *w, uint16_t ship_id, uint16_t good,
  */
 int trade_op_buy(const trade_world_t *w, uint16_t ship_id, uint16_t good,
                  int amount, uint16_t town_id);
+
+/*
+ * op 0x19 / 0x1a (FUN_00539300, `sell` picks the direction): a convoy trades
+ * with the town it is moored at, distributing the transaction across its
+ * member ships owned by `owner` (walking the member list via ship->next).
+ * `convoy_id` indexes w->ships->convoys; the convoy must be at `town_id`
+ * (convoy->town) or this is a no-op. Returns the total internal units moved.
+ *
+ * SELL dumps `amount` across members (each member's whole hold of `good` in
+ * turn until `amount` is met), then prices the TOTAL through the curve ONCE
+ * and credits owner gold once. BUY caps to min(amount, total free hold, town
+ * stock), then buys PER MEMBER — each member's chunk is a separate
+ * econ_price_buy call (the curve moves per member) with an inline 32-bit
+ * proportional affordability shrink (quirk #83 — distinct from
+ * econ_solve_affordable's 64-bit grow-back path, and it can overflow).
+ */
+int trade_op_convoy(const trade_world_t *w, uint16_t convoy_id, uint8_t owner,
+                    uint16_t good, int amount, uint16_t town_id, int sell);
+
+/*
+ * The office (Kontor) record VIEW — the fields the office trade Operations
+ * and their add-cargo helper (FUN_005007a0) read out of the retail 0x44c
+ * office record (resolved by FUN_005308a0(merchant, town, 0)):
+ *   stock      office+0x004 + good*4    per-good warehouse hold (internal units)
+ *   avg_price  office+0x3b8 + good*4    running average purchase price per unit
+ *   owner      office+0x2c4  (u16)      the merchant that owns this office
+ *   town       office+0x2c6  (u8)       the town this office sits in
+ * (The capacity office+0x2ec is NOT read by these handlers — retail gates
+ * warehouse capacity at the trade window, not in the op.)
+ */
+typedef struct {
+    int32_t  stock[TRADE_NWARES];
+    float    avg_price[TRADE_NWARES];
+    uint16_t owner;
+    uint8_t  town;
+} trade_office_t;
+
+/*
+ * op 0x58 (FUN_0053d2b0): the office sells its own warehouse stock of `good`
+ * into its town's market (clamped to what it holds); the office owner's gold
+ * is credited. Returns the units sold. Faithful edge: the stock move happens
+ * whenever office->town is valid, but the gold credit + sale bookkeeping only
+ * when office->owner is a real merchant (retail moves stock even for a
+ * fleet-owned office, just skips the pay).
+ */
+int trade_op_office_sell(const trade_world_t *w, trade_office_t *office,
+                         uint16_t good, int amount);
+
+/*
+ * op 0x59 (FUN_0053d3c0): the office buys `good` from its town's market into
+ * its own warehouse (clamped to town stock + affordability — NO hold clamp;
+ * retail gates warehouse capacity at the window). Returns the units bought.
+ */
+int trade_op_office_buy(const trade_world_t *w, trade_office_t *office,
+                        uint16_t good, int amount);
 
 #endif /* OPENMARE_TRADE_OP_H */

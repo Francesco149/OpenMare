@@ -2992,3 +2992,44 @@ re-derived secant. All arithmetic is 64-bit (`__allmul`/`__alldiv`) because
 > 📍 r2 `pdf @ 0x52f3e0`. Ported: `src/economy.c econ_solve_affordable`,
 > host-tested; consumed by `src/trade_op.c trade_op_buy`. See quirk #80
 > (the buy-side edge cases the price it inverts is built from).
+
+## 83. The CONVOY buy has its own inline affordability shrink — 32-bit, so it can overflow — instead of reusing the 64-bit solver the ship/office buys call
+
+The ship buy (`FUN_00537450`) and office buy (`FUN_0053d3c0`) both invoke
+`FUN_0052f3e0` (quirk #82) — a **64-bit** `__allmul`/`__alldiv` solver — when
+the merchant can't afford the whole amount. The **convoy** buy
+(`FUN_00539300`, buy branch) does NOT: it inlines its own shrink loop, and
+that loop does the proportional step in **32-bit signed** arithmetic:
+
+```
+0x539584  imul eax, esi     ; eax = gold * amount   — 32-bit, TRUNCATES
+0x539587  cdq
+0x539588  idiv edi          ; eax = (gold*amount) / cost
+          → round DOWN to unit (÷200 / ÷2000 via 0x51eb851f / 0x10624dd3)
+          → cost = econ_price_buy(good, town, amount)   ; re-price
+          while (gold < cost)                            ; loop until affordable
+```
+
+Two ways this differs from the solver it declined to call:
+
+1. **Overflow.** `gold * amount` is a 32-bit `imul`, so a rich merchant
+   buying a large quantity (`gold·amount ≥ 2³¹`) wraps to the low 32 bits and
+   the step goes haywire — the exact failure `FUN_0052f3e0` uses 64-bit math
+   to avoid (quirk #82's closing note). Latent in normal play (convoys rarely
+   pair huge gold with huge single-good demand) but it IS the original
+   behavior, so the port replicates it with a defined `(int32_t)((uint32_t)
+   gold * (uint32_t)amount)` wrap.
+2. **Re-derived step, no grow-back.** Each iteration recomputes
+   `amount = gold·amount/cost` from the *current* (already-shrunk) amount and
+   its freshly-priced cost — a secant-ish iteration — and simply loops until
+   affordable. There is no unit-by-unit grow-back and no "seed rounded to 0"
+   early-out; if the shrink lands on 0 the member just buys nothing and the
+   walk stops.
+
+The shrink runs **per convoy member**: each owner-matching member prices its
+own free-hold chunk against the merchant's *running* gold (decremented as
+earlier members buy), so a convoy spends down its owner's purse ship by ship.
+
+> 📍 r2 `pd @ 0x539571`. Ported: `src/trade_op.c trade_op_convoy` (buy
+> branch), host-tested. Contrast quirk #82 (the 64-bit solver the ship/office
+> buys use); same price model, quirk #80/#79.

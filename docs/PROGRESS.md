@@ -7,6 +7,93 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-02 (pm99) — M3: the CONVOY + OFFICE trade variants ported — the whole six-opcode trade-transaction family now lives in `src/trade_op.{c,h}`; quirk #83 (the convoy buy's own 32-bit affordability shrink)
+
+Continuation of pm98's gameplay-trace campaign, pick 3: finish the trade
+family. The ship buy/sell was pm98; this session ports the remaining four
+opcodes — convoy sell/buy (`0x19/0x1a`) and office sell/buy (`0x58/0x59`) —
+so `trade_op.c` now covers all six synced trade Operations. Done,
+host-tested, one logical unit. Autonomous session (pure C + host suite; no
+visual/human verification needed).
+
+**The convoy handler is NOT a "lead-ship wrapper"** (the pm98 dispatch's
+guess). `FUN_00539300(sell)` **distributes** the trade across the convoy's
+member ships — walking `convoy+0xa` via `ship+0x6`, filtered to the op's
+owner (`+0xc`). The two directions are asymmetric in a way that matters for
+pricing: **SELL** dumps `amount` member-by-member (each ship's whole hold of
+the good in turn), then prices the **TOTAL through the curve ONCE** and
+credits gold once; **BUY** caps to min(amount, Σ free hold, town stock) then
+buys **per member**, each chunk its own `econ_price_buy` (the curve moves per
+member — but the per-chunk integrals sum to the whole-quantity integral, bar
+per-call ftol rounding, which the test exploits). Reuses the pm95b/pm98 ship
+primitives verbatim (`ship_reweigh`/`ship_add_cargo`).
+
+**Quirk #83** — the convoy buy declines the 64-bit affordability solver
+(`FUN_0052f3e0`, quirk #82) the ship/office buys call, and inlines its **own
+32-bit** proportional shrink (`imul eax,esi; cdq; idiv edi` — r2-confirmed at
+`0x539584`). So `gold·amount` **truncates to 32 bits** — the exact overflow
+the 64-bit solver exists to avoid — and the step is re-derived each iteration
+with no grow-back. Latent in normal play but faithful; the port replicates
+the wrap with `(int32_t)((uint32_t)gold * (uint32_t)amount)`. The shrink runs
+per member against the merchant's *running* gold, so a convoy spends its
+owner's purse down ship by ship.
+
+**The office (Kontor) variant** introduces a new record — but only a minimal
+VIEW of it (the `trade_merchant_t` pattern): `trade_office_t` = stock
+`+0x4+good*4`, running-avg price `+0x3b8+good*4`, owner `+0x2c4`, town
+`+0x2c6`. The office IS the cargo holder (no ship), with its own add-cargo
+**`FUN_005007a0`** — simpler than the ship's (no unit re-round; the buy rounds
+before calling). Faithful edges preserved: office buy has **no hold clamp**
+(retail gates warehouse capacity `+0x2ec` at the window, not the op) and **no
+embargo gate**; office sell moves stock even for a fleet-owned office, just
+skipping the gold credit; the office buy's commit block runs even at amount 0
+when the cost is already affordable (a faithful 0-unit no-op that still books).
+The office lookup itself (`FUN_005308a0(merchant, town)` — a `0x44c`-stride
+hash-chained array under `GAME_WORLD+0x74`, alloc-on-miss) was read for the
+record layout but stays a seam: the port takes the resolved office directly,
+like it takes the resolved ship.
+
+**r2 was load-bearing again** (the pm98 lesson): confirmed the convoy loop's
+`ship_reweigh`/`ship_add_cargo` operate on the current **member** ship
+(`ecx=esi`/`edi` at `0x53940c`/`0x539669`, not the op or convoy), the office
+add-cargo's `ecx=ebp`=office, and the shrink's 32-bit width. Ghidra alone
+would have mis-attributed all three.
+
+`trade_op.c` also DRY'd: the inline `(avail/unit)*unit` in the ship buy is now
+the shared `round_down_unit(good, x)` helper the convoy/office buys use too.
+Tests +40 (39→79): convoy sell (distribution + owner filter), convoy buy
+(multi-member distribution priced against a snapshot replay + the shrink
+invariants), the not-moored gate, office sell (clamp + fleet-owner), office
+buy (stock clamp + the shared affordability path). Full host suite green
+(all modules); the mingw drop-in links `trade_op.o` (not wired live — awaits
+the op-queue consumer). `findings/trade-window.md` + `ships-convoys.md` +
+`engine-quirks.md` updated.
+
+### Next session — likely picks
+
+1. **The op-queue** (`FUN_00535760` dispatch + `FUN_0054aa70` enqueue) — now
+   the sharpest chip: it is the transport that carries all six now-ported
+   trade ops (plus the ship/convoy notifications) from the window's submit to
+   the handlers. `FUN_0054aa70` is a thin MP-lockstep sync wrapper around the
+   real insert `FUN_00543f10` (the `& 0xc` gate = "networked game"; single-
+   player is a lock-free append). `FUN_00535760` (1028-line decompile) is the
+   0x0–0xc0 opcode switch; porting the dispatch skeleton + wiring the six
+   trade cases to `trade_op_*` (and seaming the rest) makes the trade submit
+   path reachable. Most of its ~46 handlers stay unported (seams).
+2. **Wire the transaction to real records** — the standing M3 unblock: a
+   world-load deserializer populating the views (`econ_town_t` +
+   `trade_merchant_t` + `trade_office_t` + the live SHIPS array). Highest-
+   leverage but the biggest RE lift; unblocks the tick callees in the same
+   stroke. See `save-load.md` for the format.
+3. **The town-side bookkeeping bodies** (`0x4f8690`/`0x4f8840`, the pm98/pm99
+   seams) — a reputation/turnover model needing the 0x9f8 town production
+   fields + the per-(merchant,town) reputation array. Deferred with the full
+   records.
+4. **Trace inc-2 live** (a watched session): author a buy click into
+   `trade_loop.seg.jsonl`, capture retail, verify the town-stock/merchant-gold
+   deltas match `trade_op_buy` via a `--mem-dump` (gate on the delta
+   relationship — digits are nondeterministic per determinism.md #4).
+
 ## 2026-07-02 (pm98) — M3: the buy/sell TRANSACTION ported — `src/trade_op.{c,h}` composes a new SHIPS cargo/load slice + the affordability solver over minimal merchant/town views (the standing data-model blocker, routed around)
 
 Continuation of pm97's gameplay-trace campaign, pick 2: turn the RE'd-but-

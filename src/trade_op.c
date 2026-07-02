@@ -10,6 +10,14 @@ static ship_t *tw_ship(const trade_world_t *w, uint16_t id)
     return (id < w->ships->ships_size) ? &w->ships->ships[id] : NULL;
 }
 
+/* round `x` DOWN to a whole trade unit for `good` (200 barrel / 2000 load) —
+ * the reciprocal-multiply the retail handlers all inline (0x51eb851f / 0x10624dd3). */
+static int round_down_unit(uint16_t good, int x)
+{
+    int unit = econ_barrel_flag[good] ? 200 : 2000;
+    return (x / unit) * unit;
+}
+
 /* embargo gate: only merchant owners (owner < merchant_count) can be
  * embargoed — fleet/neutral owners bypass it (retail: the check is guarded
  * by `owner < DAT_006de4aa`). */
@@ -87,12 +95,9 @@ int trade_op_buy(const trade_world_t *w, uint16_t ship_id, uint16_t good,
     if (town->stock[good] < avail)
         avail = town->stock[good];
     if (avail < amount) {
-        int unit;
         if (avail < 0)                   /* over capacity: nothing fits */
             return 0;
-        unit = econ_barrel_flag[good] ? 200 : 2000;  /* whole barrel / load */
-        avail = (avail / unit) * unit;
-        amount = avail;
+        amount = round_down_unit(good, avail);   /* whole barrel / load */
     }
 
     /* price; if short of gold, solve for the largest amount that fits */
@@ -110,4 +115,200 @@ int trade_op_buy(const trade_world_t *w, uint16_t ship_id, uint16_t good,
         return amount;
     }
     return 0;
+}
+
+/* FUN_00539300 — a convoy trades with its moored town, distributing across
+ * member ships owned by `owner`. See trade_op.h for the SELL-once /
+ * BUY-per-member split and quirk #83 (the buy's 32-bit inline shrink). */
+int trade_op_convoy(const trade_world_t *w, uint16_t convoy_id, uint8_t owner,
+                    uint16_t good, int amount, uint16_t town_id, int sell)
+{
+    ships_t     *s = w->ships;
+    ship_t      *ships = s->ships;
+    convoy_t    *cv;
+    econ_town_t *town;
+    uint16_t     m;
+    int          moved = 0;
+
+    if (convoy_id >= s->convoys_size || good >= ECON_NGOODS ||
+        owner >= w->merchant_count)
+        return 0;
+    if (town_id >= w->town_count)        /* DEVIATION: bound the town index */
+        return 0;
+    cv = &s->convoys[convoy_id];
+    if (cv->town != town_id)             /* the convoy must be moored here */
+        return 0;
+    town = &w->towns[town_id];
+
+    if (sell) {
+        /* dump `amount` across members in list order, whole hold at a time */
+        int remaining = amount, gold;
+        m = cv->members;
+        while (m < s->ships_size) {
+            if (remaining < 1)
+                break;
+            if (ships[m].owner == owner) {
+                int avail = ships[m].wares[good], sold;
+                if (remaining < avail) {
+                    ships[m].wares[good] = avail - remaining;
+                    sold = remaining;
+                    remaining = 0;
+                } else {
+                    ships[m].wares[good] = 0;
+                    sold = avail;
+                    remaining -= avail;
+                }
+                moved += sold;
+                ship_reweigh(s, m);
+                ships[m].dirty |= 4u;    /* cargo-changed; convoy dirtied once below */
+            }
+            m = ships[m].next;
+        }
+        /* price the whole quantity through the curve ONCE (retail runs this
+         * unconditionally — moved==0 just prices 0 and books a 0) */
+        gold = econ_price_sell(good, town, moved, w->sell_scarcity);
+        w->merchants[owner].gold += gold;
+        if (w->record_sale)
+            w->record_sale(w->book_ctx, town_id, good, gold, moved);
+        town->stock[good] += moved;
+        cv->flags32 |= 4u;
+        return moved;
+    } else {
+        trade_merchant_t *merch = &w->merchants[owner];
+        int budget, total_hold = 0, keep_going = 1;
+
+        if (merch->gold <= 0)
+            return 0;
+
+        /* pass 1: total free hold across the owner's members */
+        for (m = cv->members; m < s->ships_size; m = ships[m].next) {
+            int fh;
+            if (ships[m].owner != owner)
+                continue;
+            fh = ship_reweigh(s, m);
+            if (fh > 0)
+                total_hold += fh;
+        }
+        budget = amount;
+        if (total_hold < budget)      budget = total_hold;
+        if (town->stock[good] < budget) budget = town->stock[good];
+
+        /* pass 2: buy per member until the budget or the money runs out */
+        m = cv->members;
+        while (m < s->ships_size) {
+            if (ships[m].owner == owner) {
+                int chunk = ship_reweigh(s, m);   /* this member's free hold */
+                int cost;
+                if (budget < chunk) { keep_going = 0; chunk = budget; }
+                if (chunk > 0) {
+                    cost = econ_price_buy(good, town, chunk);
+                    if (merch->gold < cost) {     /* inline 32-bit shrink (quirk #83) */
+                        keep_going = 0;
+                        do {
+                            int32_t prod = (int32_t)((uint32_t)merch->gold *
+                                                     (uint32_t)chunk);
+                            chunk = round_down_unit(good, prod / cost);
+                            cost  = econ_price_buy(good, town, chunk);
+                        } while (merch->gold < cost);
+                    }
+                    chunk = round_down_unit(good, chunk);
+                    if (chunk > 0 && cost >= 0) {
+                        if (w->record_purchase)
+                            w->record_purchase(w->book_ctx, town_id, good, cost, chunk);
+                        merch->gold      -= cost;
+                        town->stock[good] -= chunk;
+                        ship_add_cargo(s, m, good, chunk, cost);
+                        budget -= chunk;
+                        moved  += chunk;
+                        ship_reweigh(s, m);
+                        cv->flags32 |= 4u;
+                    }
+                }
+            }
+            if (!keep_going)
+                break;
+            m = ships[m].next;
+        }
+        return moved;
+    }
+}
+
+/* FUN_005007a0 — the office's add-cargo: fold `cost` into the running average
+ * purchase price for `good`. Unlike the ship's, it does NOT re-round the hold
+ * (the office buy rounds the amount before calling). */
+static void office_add_cargo(trade_office_t *o, uint16_t good, int amount, int cost)
+{
+    int old   = o->stock[good];
+    int total = old + amount;
+    o->stock[good] = total;
+    if (total > 0)
+        o->avg_price[good] =
+            ((float)cost + (float)old * o->avg_price[good]) / (float)total;
+}
+
+/* FUN_0053d2b0 — the office sells its own stock into its town's market. */
+int trade_op_office_sell(const trade_world_t *w, trade_office_t *office,
+                         uint16_t good, int amount)
+{
+    econ_town_t *town;
+    int avail;
+
+    if (good >= ECON_NGOODS || amount <= 0)
+        return 0;
+    avail = office->stock[good];
+    if (avail < amount)                  /* clamp to holdings (retail: no rounding) */
+        amount = avail;
+    if (office->town >= w->town_count)    /* nothing moves without a valid town */
+        return 0;
+    town = &w->towns[office->town];
+
+    /* gold credit + sale bookkeeping only for a real-merchant owner; retail
+     * moves the stock regardless (a fleet-owned office just isn't paid) */
+    if (office->owner < w->merchant_count) {
+        int gold = econ_price_sell(good, town, amount, w->sell_scarcity);
+        w->merchants[office->owner].gold += gold;
+        if (w->record_sale)
+            w->record_sale(w->book_ctx, office->town, good, gold, amount);
+    }
+    office->stock[good] -= amount;
+    town->stock[good]   += amount;
+    return amount > 0 ? amount : 0;
+}
+
+/* FUN_0053d3c0 — the office buys from its town's market into its warehouse. */
+int trade_op_office_buy(const trade_world_t *w, trade_office_t *office,
+                        uint16_t good, int amount)
+{
+    econ_town_t      *town;
+    trade_merchant_t *merch;
+    int stock, cost, commit = 0;
+
+    if (good >= ECON_NGOODS || amount <= 0)
+        return 0;
+    if (office->town >= w->town_count ||       /* DEVIATION: bound the indices — */
+        office->owner >= w->merchant_count)    /* retail trusts a valid office owner */
+        return 0;
+    town  = &w->towns[office->town];
+    merch = &w->merchants[office->owner];
+
+    stock = town->stock[good];
+    if (stock < amount)                        /* clamp to town stock (whole units) */
+        amount = round_down_unit(good, stock);
+
+    cost = econ_price_buy(good, town, amount);
+    if (cost <= merch->gold) {                 /* affordable as-is (commits even */
+        commit = 1;                            /* when amount==0 — faithful no-op) */
+    } else {
+        econ_solve_affordable(good, town, merch->gold, &cost, &amount);
+        if (amount > 0)
+            commit = 1;
+    }
+    if (commit) {
+        office_add_cargo(office, good, amount, cost);
+        town->stock[good] -= amount;
+        merch->gold       -= cost;
+        if (w->record_purchase)
+            w->record_purchase(w->book_ctx, office->town, good, cost, amount);
+    }
+    return amount > 0 ? amount : 0;
 }

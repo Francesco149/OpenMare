@@ -8,8 +8,8 @@ own engine callees ported, so it can land today with zero new dependencies. Sort
 OpenMare's src/ is still a thin drop-in shell, so this set is small today and grows as ports land. For the *forward* port path (WinMain → title → menu → campaign) that isn't yet reachable from
 ported code, see `ROADMAP.md`.
 
-- frontier functions: **414**
-- of those, zero-dependency **leaves: 131** (recommended order below)
+- frontier functions: **417**
+- of those, zero-dependency **leaves: 137** (recommended order below)
 
 ## Leaf shortlist — portable today (top 40 by ported-caller count)
 
@@ -23,11 +23,13 @@ ported code, see `ROADMAP.md`.
 | 0x4bb7a0 | 14 | 2 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x4b70c0 | 16 | 2 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x4aee50 | 35 | 2 | screen dispatcher + world view + archive load + SGL thunks |
+| 0x51a850 | 44 | 2 | settlement data + caravan logistics + diplomacy + building + naval ops |
 | 0x4bae80 | 53 | 2 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x4429d0 | 58 | 2 | menu/UI framework + AIL audio + NPC sim + pathfinding |
 | 0x4c1b20 | 58 | 2 | window/input init + vec/matrix math + sim economy + mem/list utils |
 | 0x4c7780 | 69 | 2 | window/input init + vec/matrix math + sim economy + mem/list utils |
 | 0x460680 | 103 | 2 | CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool |
+| 0x51aab0 | 112 | 2 | settlement data + caravan logistics + diplomacy + building + naval ops |
 | 0x4aebc0 | 128 | 2 | screen dispatcher + world view + archive load + SGL thunks |
 | 0x4c78b0 | 129 | 2 | window/input init + vec/matrix math + sim economy + mem/list utils |
 | 0x529f90 | 133 | 2 | settlement data + caravan logistics + diplomacy + building + naval ops |
@@ -53,8 +55,6 @@ ported code, see `ROADMAP.md`.
 | 0x54c390 | 22 | 1 | settlement data + caravan logistics + diplomacy + building + naval ops |
 | 0x402940 | 25 | 1 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
 | 0x554c70 | 28 | 1 | settlement data + caravan logistics + diplomacy + building + naval ops |
-| 0x544e30 | 29 | 1 | settlement data + caravan logistics + diplomacy + building + naval ops |
-| 0x4d8db0 | 30 | 1 | window/input init + vec/matrix math + sim economy + mem/list utils |
 
 ## Full frontier by address band
 
@@ -208,6 +208,7 @@ ported code, see `ROADMAP.md`.
 | 0x4c7780 | 69 | 2 | 0 | ✓ |
 | 0x4c78b0 | 129 | 2 | 0 | ✓ |
 | 0x4d8cf0 | 182 | 2 | 1 |  |
+| 0x4d6530 | 326 | 2 | 4 |  |
 | 0x4cab50 | 11 | 1 | 0 | ✓ |
 | 0x4c7c30 | 18 | 1 | 0 | ✓ |
 | 0x4d2e20 | 21 | 1 | 0 | ✓ |
@@ -224,7 +225,6 @@ ported code, see `ROADMAP.md`.
 | 0x4d2ed0 | 190 | 1 | 2 |  |
 | 0x4c9790 | 238 | 1 | 3 |  |
 | 0x4d74c0 | 259 | 1 | 0 | ✓ |
-| 0x4d6530 | 326 | 1 | 4 |  |
 | 0x4d7960 | 346 | 1 | 0 | ✓ |
 | 0x4d6780 | 408 | 1 | 1 |  |
 | 0x4c7a90 | 414 | 1 | 5 |  |
@@ -233,39 +233,43 @@ ported code, see `ROADMAP.md`.
 | 0x4dab00 | 1032 | 1 | 3 |  |
 | 0x4d85c0 | 1126 | 1 | 56 |  |
 
-### contract bytecode VM + town economy + char mgmt + world tick + ships (20)
+### contract bytecode VM + town economy + char mgmt + world tick + ships (23)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
+| 0x4febb0 | 21 | 1 | 2 |  |
 | 0x4f9390 | 33 | 1 | 0 | ✓ |
 | 0x503ac0 | 61 | 1 | 1 |  |
 | 0x4fe2d0 | 142 | 1 | 1 |  |
 | 0x500820 | 152 | 1 | 0 | ✓ |
 | 0x4f5900 | 164 | 1 | 1 |  |
 | 0x5006f0 | 174 | 1 | 1 |  |
+| 0x4f9430 | 286 | 1 | 0 | ✓ |
 | 0x4f8560 | 295 | 1 | 5 |  |
 | 0x4fe420 | 311 | 1 | 1 |  |
+| 0x4febd0 | 342 | 1 | 0 | ✓ |
 | 0x509b90 | 381 | 1 | 3 |  |
 | 0x4f99b0 | 389 | 1 | 0 | ✓ |
 | 0x50dc50 | 392 | 1 | 1 |  |
 | 0x501be0 | 496 | 1 | 0 | ✓ |
 | 0x4f5d80 | 580 | 1 | 8 |  |
 | 0x509d10 | 612 | 1 | 5 |  |
-| 0x4fe557 | 789 | 1 | 2 |  |
-| 0x508660 | 1074 | 1 | 4 |  |
+| 0x4fe557 | 789 | 1 | 1 |  |
+| 0x508660 | 1074 | 1 | 3 |  |
 | 0x50a580 | 1368 | 1 | 8 |  |
 | 0x50b250 | 2094 | 1 | 6 |  |
-| 0x4f7bb0 | 2470 | 1 | 17 |  |
+| 0x4f7bb0 | 2470 | 1 | 16 |  |
 | 0x506720 | 5519 | 1 | 45 |  |
 
-### settlement data + caravan logistics + diplomacy + building + naval ops (198)
+### settlement data + caravan logistics + diplomacy + building + naval ops (196)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
+| 0x51a850 | 44 | 2 | 0 | ✓ |
+| 0x51aab0 | 112 | 2 | 0 | ✓ |
 | 0x529f90 | 133 | 2 | 0 | ✓ |
 | 0x547f10 | 180 | 2 | 2 |  |
 | 0x54b230 | 715 | 2 | 4 |  |
-| 0x5308a0 | 1168 | 2 | 8 |  |
 | 0x54d010 | 13 | 1 | 0 | ✓ |
 | 0x5303b0 | 16 | 1 | 0 | ✓ |
 | 0x54c3b0 | 21 | 1 | 0 | ✓ |
@@ -293,7 +297,6 @@ ported code, see `ROADMAP.md`.
 | 0x551300 | 34 | 1 | 1 |  |
 | 0x558d00 | 34 | 1 | 1 |  |
 | 0x530400 | 40 | 1 | 0 | ✓ |
-| 0x51a850 | 44 | 1 | 0 | ✓ |
 | 0x54d6c0 | 74 | 1 | 1 |  |
 | 0x54bd80 | 76 | 1 | 0 | ✓ |
 | 0x54d660 | 91 | 1 | 1 |  |
@@ -307,7 +310,6 @@ ported code, see `ROADMAP.md`.
 | 0x554190 | 109 | 1 | 2 |  |
 | 0x53fca0 | 110 | 1 | 1 |  |
 | 0x557bb0 | 110 | 1 | 1 |  |
-| 0x51aab0 | 112 | 1 | 0 | ✓ |
 | 0x51d680 | 112 | 1 | 0 | ✓ |
 | 0x53ec30 | 118 | 1 | 1 |  |
 | 0x5436d0 | 118 | 1 | 2 |  |
@@ -332,7 +334,7 @@ ported code, see `ROADMAP.md`.
 | 0x53a010 | 145 | 1 | 1 |  |
 | 0x542e40 | 149 | 1 | 3 |  |
 | 0x554e60 | 149 | 1 | 4 |  |
-| 0x53d990 | 150 | 1 | 4 |  |
+| 0x53d990 | 150 | 1 | 3 |  |
 | 0x54f290 | 152 | 1 | 0 | ✓ |
 | 0x542380 | 159 | 1 | 0 | ✓ |
 | 0x541cc0 | 166 | 1 | 3 |  |
@@ -370,12 +372,12 @@ ported code, see `ROADMAP.md`.
 | 0x538000 | 255 | 1 | 2 |  |
 | 0x53ad90 | 256 | 1 | 0 | ✓ |
 | 0x52bd80 | 258 | 1 | 0 | ✓ |
-| 0x538100 | 260 | 1 | 3 |  |
+| 0x538100 | 260 | 1 | 2 |  |
 | 0x539b50 | 261 | 1 | 2 |  |
 | 0x537dd0 | 262 | 1 | 0 | ✓ |
 | 0x53d5c0 | 262 | 1 | 1 |  |
 | 0x53b4d0 | 266 | 1 | 1 |  |
-| 0x53ddf0 | 271 | 1 | 6 |  |
+| 0x53ddf0 | 271 | 1 | 5 |  |
 | 0x53f8b0 | 273 | 1 | 1 |  |
 | 0x537ee0 | 278 | 1 | 4 |  |
 | 0x54ca20 | 278 | 1 | 3 |  |
@@ -384,10 +386,10 @@ ported code, see `ROADMAP.md`.
 | 0x53ce30 | 281 | 1 | 5 |  |
 | 0x53b0d0 | 284 | 1 | 2 |  |
 | 0x542860 | 285 | 1 | 5 |  |
-| 0x53d190 | 286 | 1 | 4 |  |
+| 0x53d190 | 286 | 1 | 3 |  |
 | 0x541050 | 290 | 1 | 0 | ✓ |
 | 0x53e890 | 293 | 1 | 2 |  |
-| 0x51d4c0 | 297 | 1 | 2 |  |
+| 0x51d4c0 | 297 | 1 | 1 |  |
 | 0x53ecb0 | 307 | 1 | 3 |  |
 | 0x541700 | 312 | 1 | 0 | ✓ |
 | 0x549190 | 315 | 1 | 1 |  |
@@ -402,25 +404,24 @@ ported code, see `ROADMAP.md`.
 | 0x53eac0 | 361 | 1 | 5 |  |
 | 0x539dc0 | 362 | 1 | 2 |  |
 | 0x517e00 | 365 | 1 | 0 | ✓ |
-| 0x53d3c0 | 368 | 1 | 2 |  |
 | 0x541840 | 374 | 1 | 2 |  |
 | 0x52d7d0 | 376 | 1 | 1 |  |
-| 0x51b890 | 377 | 1 | 3 |  |
+| 0x51b890 | 377 | 1 | 2 |  |
 | 0x53fea0 | 381 | 1 | 4 |  |
 | 0x547fd0 | 389 | 1 | 0 | ✓ |
 | 0x53e480 | 395 | 1 | 0 | ✓ |
-| 0x53caf0 | 402 | 1 | 1 |  |
+| 0x53caf0 | 402 | 1 | 0 | ✓ |
 | 0x5421e0 | 402 | 1 | 6 |  |
 | 0x52b110 | 419 | 1 | 4 |  |
 | 0x54ce20 | 421 | 1 | 4 |  |
 | 0x539990 | 422 | 1 | 4 |  |
 | 0x537c20 | 427 | 1 | 3 |  |
-| 0x53e610 | 428 | 1 | 5 |  |
+| 0x53e610 | 428 | 1 | 4 |  |
 | 0x517410 | 440 | 1 | 0 | ✓ |
 | 0x54d1d0 | 441 | 1 | 1 |  |
 | 0x538a80 | 445 | 1 | 4 |  |
 | 0x532c50 | 455 | 1 | 1 |  |
-| 0x53cf50 | 458 | 1 | 8 |  |
+| 0x53cf50 | 458 | 1 | 7 |  |
 | 0x53a620 | 483 | 1 | 5 |  |
 | 0x53c840 | 495 | 1 | 5 |  |
 | 0x53b850 | 496 | 1 | 7 |  |
@@ -429,39 +430,39 @@ ported code, see `ROADMAP.md`.
 | 0x541ab0 | 521 | 1 | 5 |  |
 | 0x5472f0 | 566 | 1 | 7 |  |
 | 0x53aa10 | 570 | 1 | 2 |  |
-| 0x53a3e0 | 575 | 1 | 2 |  |
+| 0x53a3e0 | 575 | 1 | 1 |  |
 | 0x53b1f0 | 580 | 1 | 8 |  |
-| 0x53ba40 | 585 | 1 | 2 |  |
+| 0x53ba40 | 585 | 1 | 1 |  |
 | 0x540240 | 587 | 1 | 5 |  |
 | 0x54d390 | 594 | 1 | 0 | ✓ |
-| 0x53c050 | 612 | 1 | 2 |  |
-| 0x53b5e0 | 618 | 1 | 3 |  |
-| 0x5396b0 | 647 | 1 | 3 |  |
-| 0x5244f0 | 650 | 1 | 7 |  |
-| 0x53d6d0 | 700 | 1 | 1 |  |
+| 0x53c050 | 612 | 1 | 1 |  |
+| 0x53b5e0 | 618 | 1 | 2 |  |
+| 0x5396b0 | 647 | 1 | 2 |  |
+| 0x5244f0 | 650 | 1 | 6 |  |
+| 0x53d6d0 | 700 | 1 | 0 | ✓ |
 | 0x52acd0 | 751 | 1 | 5 |  |
-| 0x548ca0 | 869 | 1 | 5 |  |
+| 0x548ca0 | 869 | 1 | 4 |  |
 | 0x521580 | 892 | 1 | 5 |  |
 | 0x51ba10 | 927 | 1 | 25 |  |
-| 0x53bc90 | 954 | 1 | 2 |  |
-| 0x542a30 | 1031 | 1 | 11 |  |
+| 0x53bc90 | 954 | 1 | 1 |  |
+| 0x542a30 | 1031 | 1 | 10 |  |
 | 0x538de0 | 1060 | 1 | 6 |  |
-| 0x52a360 | 1122 | 1 | 5 |  |
-| 0x541d70 | 1133 | 1 | 15 |  |
-| 0x538210 | 1134 | 1 | 1 |  |
+| 0x52a360 | 1122 | 1 | 4 |  |
+| 0x541d70 | 1133 | 1 | 14 |  |
+| 0x538210 | 1134 | 1 | 0 | ✓ |
 | 0x531d50 | 1339 | 1 | 14 |  |
 | 0x53c2c0 | 1358 | 1 | 3 |  |
 | 0x542f10 | 1382 | 1 | 0 | ✓ |
 | 0x53df00 | 1401 | 1 | 6 |  |
 | 0x537670 | 1447 | 1 | 5 |  |
 | 0x514d40 | 1454 | 1 | 16 |  |
-| 0x5492d0 | 1646 | 1 | 1 |  |
+| 0x5492d0 | 1646 | 1 | 0 | ✓ |
 | 0x557d10 | 1953 | 1 | 36 |  |
-| 0x53eec0 | 2115 | 1 | 13 |  |
+| 0x53eec0 | 2115 | 1 | 11 |  |
 | 0x540520 | 2596 | 1 | 19 |  |
-| 0x522c70 | 3004 | 1 | 20 |  |
+| 0x522c70 | 3004 | 1 | 19 |  |
 
-### NPC AI + hex pathfinding + map tile render + melee (61)
+### NPC AI + hex pathfinding + map tile render + melee (63)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -516,10 +517,12 @@ ported code, see `ROADMAP.md`.
 | 0x59b410 | 151 | 1 | 0 | ✓ |
 | 0x586d90 | 161 | 1 | 0 | ✓ |
 | 0x590d70 | 163 | 1 | 0 | ✓ |
+| 0x5891c0 | 263 | 1 | 1 |  |
 | 0x58a920 | 270 | 1 | 3 |  |
 | 0x58d030 | 280 | 1 | 1 |  |
 | 0x58b090 | 286 | 1 | 1 |  |
 | 0x59da40 | 402 | 1 | 0 | ✓ |
+| 0x590680 | 441 | 1 | 8 |  |
 | 0x58b1b0 | 565 | 1 | 4 |  |
 | 0x598280 | 607 | 1 | 4 |  |
 | 0x58ad30 | 861 | 1 | 3 |  |

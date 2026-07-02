@@ -102,6 +102,42 @@ static uint16_t mk_trader(uint8_t owner, uint8_t town, uint32_t cap)
     return id;
 }
 
+/* a fresh empty convoy moored at `town`, owner `owner` (no convoy allocator is
+ * exposed, so grow the array here; ships_destroy frees it) */
+static uint16_t mk_convoy(uint8_t owner, uint8_t town)
+{
+    uint16_t id = G.ships.convoys_size;
+    convoy_t *c;
+    G.ships.convoys = realloc(G.ships.convoys, (id + 1) * sizeof(convoy_t));
+    G.ships.convoys_size = id + 1;
+    c = &G.ships.convoys[id];
+    memset(c, 0, sizeof(*c));
+    c->owner = owner;
+    c->town = town;
+    c->members = SHIPS_NONE;
+    c->next = SHIPS_NONE;
+    c->leader = SHIPS_NONE;
+    return id;
+}
+
+/* push `ship` onto `cv`'s member list (threaded through ship->next) */
+static void convoy_add(uint16_t cv, uint16_t ship)
+{
+    G.ships.ships[ship].convoy = cv;
+    G.ships.ships[ship].next = G.ships.convoys[cv].members;
+    G.ships.convoys[cv].members = ship;
+}
+
+/* an office (Kontor) owned by `owner` sitting in `town` */
+static trade_office_t mk_office(uint16_t owner, uint8_t town)
+{
+    trade_office_t o;
+    memset(&o, 0, sizeof(o));
+    o.owner = owner;
+    o.town = town;
+    return o;
+}
+
 /* ── tests ── */
 
 static void test_sell_basic(void)
@@ -318,6 +354,236 @@ static void test_roundtrip_spread(void)
     ships_destroy(&G.ships);
 }
 
+/* ── convoy trade (FUN_00539300) ── */
+
+static void test_convoy_sell(void)
+{
+    uint16_t cv, a, b;
+    econ_town_t snap;
+    int expected, ret;
+    world_init();
+    cv = mk_convoy(0, 0);
+    a = mk_trader(0, 0, 100000);  G.ships.ships[a].wares[6] = 300;
+    b = mk_trader(0, 0, 100000);  G.ships.ships[b].wares[6] = 300;
+    convoy_add(cv, a);
+    convoy_add(cv, b);            /* 600 spices spread over two members */
+    G.merchants[0].gold = 0;
+
+    snap = G.towns[0];                       /* PRE-sale stock (0) */
+    expected = econ_price_sell(6, &snap, 400, G.w.sell_scarcity);
+
+    ret = trade_op_convoy(&G.w, cv, 0, 6, 400, 0, 1);
+    EXPECT(ret == 400, "convoy sold 400 across members, got %d", ret);
+    EXPECT(G.merchants[0].gold == expected,
+           "convoy sell credits econ_price_sell of the TOTAL (%d vs %d)",
+           G.merchants[0].gold, expected);
+    EXPECT(G.towns[0].stock[6] == 400, "town stock raised by 400, got %d",
+           G.towns[0].stock[6]);
+    EXPECT(G.ships.ships[a].wares[6] + G.ships.ships[b].wares[6] == 200,
+           "members drained by 400 total, got %d",
+           G.ships.ships[a].wares[6] + G.ships.ships[b].wares[6]);
+    EXPECT((G.ships.convoys[cv].flags32 & 4u) != 0, "convoy view dirtied");
+    EXPECT(G.sale_calls == 1 && G.last_book_amount == 400,
+           "one sale booked for the whole quantity");
+    ships_destroy(&G.ships);
+}
+
+static void test_convoy_sell_owner_filter(void)
+{
+    uint16_t cv, a, b;
+    int ret;
+    world_init();
+    cv = mk_convoy(0, 0);
+    a = mk_trader(0, 0, 100000); G.ships.ships[a].wares[6] = 500;  /* owner 0 */
+    b = mk_trader(1, 0, 100000); G.ships.ships[b].wares[6] = 500;  /* owner 1 */
+    convoy_add(cv, a);
+    convoy_add(cv, b);
+
+    ret = trade_op_convoy(&G.w, cv, 0, 6, 1000, 0, 1);
+    EXPECT(ret == 500, "only owner-0 cargo eligible, sold 500, got %d", ret);
+    EXPECT(G.ships.ships[b].wares[6] == 500, "other owner's cargo untouched");
+    EXPECT(G.towns[0].stock[6] == 500, "town got exactly the eligible 500");
+    ships_destroy(&G.ships);
+}
+
+static void test_convoy_buy_distributes(void)
+{
+    uint16_t cv, a, b;
+    econ_town_t snap;
+    int c1, c2, ret;
+    world_init();
+    cv = mk_convoy(0, 0);
+    a = mk_trader(0, 0, 400);    /* small holds force the buy to span members */
+    b = mk_trader(0, 0, 400);
+    convoy_add(cv, a);
+    convoy_add(cv, b);
+    G.towns[0].stock[6] = 4000;
+    G.merchants[0].gold = 1000000;
+
+    /* the two 400-chunks price at successively lower stock (buy moves the
+     * curve down); their costs sum to the whole-800 integral bar rounding */
+    snap = G.towns[0];
+    c1 = econ_price_buy(6, &snap, 400); snap.stock[6] -= 400;
+    c2 = econ_price_buy(6, &snap, 400); snap.stock[6] -= 400;
+
+    ret = trade_op_convoy(&G.w, cv, 0, 6, 800, 0, 0);
+    EXPECT(ret == 800, "convoy bought 800 total, got %d", ret);
+    EXPECT(G.ships.ships[a].wares[6] == 400 && G.ships.ships[b].wares[6] == 400,
+           "each member loaded 400 (a=%d b=%d)",
+           G.ships.ships[a].wares[6], G.ships.ships[b].wares[6]);
+    EXPECT(G.merchants[0].gold == 1000000 - (c1 + c2),
+           "gold debited the per-member cost sum (%d vs %d)",
+           G.merchants[0].gold, 1000000 - (c1 + c2));
+    EXPECT(G.towns[0].stock[6] == 3200, "town stock dropped by 800, got %d",
+           G.towns[0].stock[6]);
+    ships_destroy(&G.ships);
+}
+
+static void test_convoy_buy_affordability(void)
+{
+    /* limited gold drives the inline 32-bit shrink (quirk #83). Check the
+     * shrink lands a self-consistent affordable whole-unit amount, rather
+     * than pinning its exact iteration count. */
+    uint16_t cv, a;
+    econ_town_t snap;
+    int ret, spent, whole;
+    world_init();
+    cv = mk_convoy(0, 0);
+    a = mk_trader(0, 0, 100000);
+    convoy_add(cv, a);
+    G.towns[0].stock[6] = 5000;
+    G.merchants[0].gold = 500;
+
+    snap = G.towns[0];
+    ret = trade_op_convoy(&G.w, cv, 0, 6, 1000, 0, 0);
+    spent = 500 - G.merchants[0].gold;
+    whole = ((ret / 200) * 200 == ret);      /* keep '%' out of the EXPECT cond */
+    EXPECT(ret > 0 && whole, "shrunk to whole barrels, got %d", ret);
+    EXPECT(spent <= 500 && G.merchants[0].gold >= 0, "stayed within budget");
+    EXPECT(spent == econ_price_buy(6, &snap, ret),
+           "gold spent == econ_price_buy(bought) on pre-trade stock (%d vs %d)",
+           spent, econ_price_buy(6, &snap, ret));
+    EXPECT(G.ships.ships[a].wares[6] == ret, "loaded exactly what was paid for");
+    EXPECT(G.towns[0].stock[6] == 5000 - ret, "town stock dropped by bought");
+    ships_destroy(&G.ships);
+}
+
+static void test_convoy_not_moored(void)
+{
+    uint16_t cv, a;
+    world_init();
+    cv = mk_convoy(0, 1);                     /* convoy is at town 1 */
+    a = mk_trader(0, 1, 100000); G.ships.ships[a].wares[6] = 500;
+    convoy_add(cv, a);
+
+    EXPECT(trade_op_convoy(&G.w, cv, 0, 6, 100, 0, 1) == 0,
+           "convoy not moored at the target town: no-op");
+    EXPECT(G.ships.ships[a].wares[6] == 500, "no cargo moved");
+    EXPECT(G.towns[0].stock[6] == 0, "target town untouched");
+    ships_destroy(&G.ships);
+}
+
+/* ── office trade (FUN_0053d2b0 / FUN_0053d3c0) ── */
+
+static void test_office_sell(void)
+{
+    trade_office_t o;
+    econ_town_t snap;
+    int expected, ret;
+    world_init();
+    o = mk_office(0, 0);
+    o.stock[6] = 1000;
+    G.merchants[0].gold = 0;
+
+    snap = G.towns[0];
+    expected = econ_price_sell(6, &snap, 400, G.w.sell_scarcity);
+
+    ret = trade_op_office_sell(&G.w, &o, 6, 400);
+    EXPECT(ret == 400, "office sold 400, got %d", ret);
+    EXPECT(G.merchants[0].gold == expected, "office owner credited price (%d vs %d)",
+           G.merchants[0].gold, expected);
+    EXPECT(o.stock[6] == 600, "office warehouse drained by 400, got %d", o.stock[6]);
+    EXPECT(G.towns[0].stock[6] == 400, "town market got the 400, got %d",
+           G.towns[0].stock[6]);
+    ships_destroy(&G.ships);
+}
+
+static void test_office_sell_clamp_and_fleet(void)
+{
+    trade_office_t o;
+    int ret;
+    world_init();
+
+    /* clamp to holdings */
+    o = mk_office(0, 0);
+    o.stock[6] = 200;
+    ret = trade_op_office_sell(&G.w, &o, 6, 500);
+    EXPECT(ret == 200, "office sell clamps to holdings, got %d", ret);
+    EXPECT(o.stock[6] == 0 && G.towns[0].stock[6] == 200, "moved exactly 200");
+
+    /* fleet-owned office (owner >= merchant_count): stock still moves, no pay */
+    world_init();
+    o = mk_office(NMERCH, 0);                 /* owner out of the merchant range */
+    o.stock[6] = 500;
+    ret = trade_op_office_sell(&G.w, &o, 6, 100);
+    EXPECT(ret == 100, "fleet office still moves stock, got %d", ret);
+    EXPECT(o.stock[6] == 400 && G.towns[0].stock[6] == 100, "stock moved");
+    EXPECT(G.sale_calls == 0, "fleet office isn't paid (no sale booked)");
+    ships_destroy(&G.ships);
+}
+
+static void test_office_buy(void)
+{
+    trade_office_t o;
+    econ_town_t snap;
+    int expected, ret;
+    world_init();
+    o = mk_office(0, 0);                       /* empty warehouse */
+    G.towns[0].stock[6] = 2000;
+    G.merchants[0].gold = 100000;
+
+    snap = G.towns[0];
+    expected = econ_price_buy(6, &snap, 400);
+
+    ret = trade_op_office_buy(&G.w, &o, 6, 400);
+    EXPECT(ret == 400, "office bought 400, got %d", ret);
+    EXPECT(G.merchants[0].gold == 100000 - expected, "gold debited price (%d vs %d)",
+           G.merchants[0].gold, 100000 - expected);
+    EXPECT(o.stock[6] == 400, "warehouse loaded 400, got %d", o.stock[6]);
+    EXPECT(G.towns[0].stock[6] == 1600, "town market dropped by 400, got %d",
+           G.towns[0].stock[6]);
+    /* office_add_cargo folds the cost into the running average (empty -> cost/qty) */
+    EXPECT(o.avg_price[6] > 0.0f, "average purchase price recorded");
+    ships_destroy(&G.ships);
+}
+
+static void test_office_buy_clamp_and_afford(void)
+{
+    trade_office_t o;
+    int ret;
+
+    /* stock clamp (whole units) */
+    world_init();
+    o = mk_office(0, 0);
+    G.towns[0].stock[6] = 600;
+    G.merchants[0].gold = 1000000;
+    ret = trade_op_office_buy(&G.w, &o, 6, 2000);
+    EXPECT(ret == 600, "office buy stock-clamped to 600, got %d", ret);
+    EXPECT(G.towns[0].stock[6] == 0 && o.stock[6] == 600, "town drained into office");
+
+    /* affordability solver (same economy as the ship buy: 1000 -> 400 @ 336) */
+    world_init();
+    o = mk_office(0, 0);
+    G.towns[0].stock[6] = 2000;
+    G.merchants[0].gold = 500;
+    ret = trade_op_office_buy(&G.w, &o, 6, 1000);
+    EXPECT(ret == 400, "office buy affordability -> 400, got %d", ret);
+    EXPECT(G.merchants[0].gold == 500 - 336, "spent solved cost 336, left %d",
+           G.merchants[0].gold);
+    EXPECT(o.stock[6] == 400, "warehouse got the affordable amount");
+    ships_destroy(&G.ships);
+}
+
 int main(void)
 {
     test_sell_basic();
@@ -329,6 +595,15 @@ int main(void)
     test_buy_affordability();
     test_buy_gates();
     test_roundtrip_spread();
+    test_convoy_sell();
+    test_convoy_sell_owner_filter();
+    test_convoy_buy_distributes();
+    test_convoy_buy_affordability();
+    test_convoy_not_moored();
+    test_office_sell();
+    test_office_sell_clamp_and_fleet();
+    test_office_buy();
+    test_office_buy_clamp_and_afford();
 
     if (failures) {
         fprintf(stderr, "test_trade_op: %d/%d checks FAILED\n", failures, total);
