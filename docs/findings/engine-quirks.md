@@ -3070,9 +3070,19 @@ own office at the ship's current town (`0x5308a0(ship.owner, ship.town)`), then
   (`ship+0x54+good*4`), drop it, add to the office (`0x4ff6f0`, carrying the
   ship's avg price `ship+0xb4+good*4`);
 
-then reweigh the ship (`0x5182b0` + `0x517770`). 9 / 0x1b are the convoy/multi
-variants (bigger; undecoded). No merchant gold, no `econ_price_*` — a free
-in-Kontor logistics move, distinct from the market trade.
+then reweigh the ship (`0x5182b0` + `0x517770`). **0x1b** (`FUN_005396b0`) is the
+CONVOY variant — the same move distributed across the convoy's owner-filtered
+member ships (deposit dumps each member's whole hold in list order; withdraw
+fills each to a whole-unit multiple of its free hold). **0x09 is NOT a goods
+transfer at all** — it is the ship OUTFITTING transfer (fittings + auxiliary), a
+THIRD thing with its own record layout; the pm101 guess that "9/0x1b are the
+convoy/multi variants" was half wrong (see quirk #85). No merchant gold, no
+`econ_price_*` — a free in-Kontor logistics move, distinct from the market trade.
+**PORTED (pm102): the goods transfer (opcodes 8 + 0x1b) is `src/warehouse.c`**,
+composing the ported ship reweigh/add-cargo primitives + a per-unit ship/office
+stow (`ship_stow_cargo` = `0x5180c0`, `office_stow_cargo` = `0x4ff6f0`), over the
+`trade_office_t` view + the `resolve_office` seam; `op_dispatch` routes both with
+the re-purposed field layout; host-tested.
 
 **The second family re-purposes the op-record fields.** Where the trade family
 packs good@+8 / partner@+0xa / town@+0xe, opcode 8 reads **ship@+8** (stride
@@ -3088,7 +3098,40 @@ trade" — do not route it through the ported `trade_op.c`. The initial pm96 rea
 ("`FUN_004a8cf0` builds a 16-byte op") saw only one family and missed this fork.
 
 > 📍 r2 `pdf @ 0x004a8cf0` (the three blocks) + `pdf @ 0x00538100` (opcode 8) +
-> the jump table at `0x537030`. Block C (market trade) ported:
-> `src/trade_window.c`; the warehouse-transfer family is an unported seam (a
-> clean next chip — it composes the ported ship reweigh/add-cargo primitives +
-> the `trade_office_t` view). See trade-window.md §"Two op families".
+> `pdf @ 0x005396b0` (opcode 0x1b) + the jump table at `0x537030`. Block C
+> (market trade) ported: `src/trade_window.c`; the warehouse GOODS transfer
+> (opcodes 8 + 0x1b) ported: `src/warehouse.c`. Opcode 9 (fittings) stays an
+> unported seam — quirk #85. See trade-window.md §"Two op families".
+
+## 85. The warehouse family's third opcode (9) is not a goods transfer — it's the ship OUTFITTING move, with a fourth op-record layout
+
+Quirk #84 found the trade window's second op family (the ship/convoy↔office
+warehouse transfer: opcodes 8, 9, 0x1b). pm101 guessed "9/0x1b are the
+convoy/multi variants" of the ship transfer 8. Decoding both proved that half
+wrong. **0x1b (`FUN_005396b0`) IS the convoy variant of 8** — same moneyless
+goods move, distributed across a convoy's owner-filtered members. **But 0x09
+(`FUN_00538210`) is a different subsystem entirely: the ship OUTFITTING
+transfer** — installing / removing *fittings* (cannons and upgrades, the
+`ship+0x13c` equipment slots) and *auxiliary units* (`ship+0x154`) against the
+office's fitting inventory (`office+0x124` per type) and aux pool
+(`office+0x2bc`), sized by the fitting weight table `DAT_00672cb4`.
+
+The tell is in the record: opcode 8/0x1b read amount@+4, partner@+8, good@+0xa,
+dir@+0xe. Opcode 9 reads a **town byte @+8 whose high bit is the direction**
+(`(op+8 & 0x80000000)` picks install vs remove — the direction is NOT at +0xe),
+a ship idx @+0xc, and it branches on **amount@+4 ≤ 5 vs > 5** to pick *fittings*
+(a type 0..5) vs *aux* — a fourth distinct interpretation of the same 5 dwords.
+The light/heavy fitting split (weight `< 2000` fills single equipment slots;
+`≥ 2000` claims paired slots, writing a `6` sentinel into the odd half) ties
+into the same `equipment[24]` model `ship_reweigh` already reads for its hold
+penalty.
+
+So "the warehouse family" is really **two goods-transfer opcodes (8, 0x1b,
+PORTED in `src/warehouse.c`) plus one outfitting opcode (9, a separate future
+slice)** — it needs the office fitting-inventory model + the weight table, none
+of which the goods transfer touches. Do not fold opcode 9 into `warehouse.c`;
+it is its own thing.
+
+> 📍 r2 `pdf @ 0x00538210`. The equipment slots + weight table are the same the
+> ship fitting model uses (`ships-convoys.md`, `ship_reweigh`). Unported seam:
+> `op_dispatch` leaves opcode 9 (`OP_XFER_FIT`) at its default no-op.

@@ -708,6 +708,52 @@ static void test_cargo_load(void)
     ships_destroy(&s);
 }
 
+/* FUN_005180c0 — ship_stow_cargo, the SIBLING of ship_add_cargo: a per-UNIT
+ * price (not a total cost), the running average over the UN-rounded total
+ * computed BEFORE the hold is re-rounded, and an explicit empty-hold branch. */
+static void test_cargo_stow(void)
+{
+    ships_t s;
+    uint16_t v;
+
+    ships_init(&s);
+    v = ships_alloc(&s, 0);
+
+    /* (1) empty slot: takes the per-unit price outright, rounds the hold */
+    ship_stow_cargo(&s, v, 3, 600, 0.5f);   /* beer barrel-good, unit 200 */
+    EXPECT(s.ships[v].wares[3] == 600, "stow stored 600, got %d", s.ships[v].wares[3]);
+    EXPECT(f_near(s.ships[v].avg_price[3], 0.5f), "empty stow avg = price 0.5, got %f",
+           s.ships[v].avg_price[3]);
+    EXPECT(s.ships[v].dirty & 4, "stow marks dirty(4)");
+
+    /* (2) running weighted average with a per-UNIT price:
+     * (200*1.0 + 600*0.5)/800 = 0.625 */
+    ship_stow_cargo(&s, v, 3, 200, 1.0f);
+    EXPECT(s.ships[v].wares[3] == 800, "stow total 800, got %d", s.ships[v].wares[3]);
+    EXPECT(f_near(s.ships[v].avg_price[3], 0.625f),
+           "running avg (200 + 0.5*600)/800 = 0.625, got %f", s.ships[v].avg_price[3]);
+
+    /* (3) the UN-rounded denominator: a non-unit-aligned amount divides by the
+     * pre-round total (1000+50=1050), then floors the hold to 1000 — a rounded
+     * denominator (1000) would give a different average. */
+    ships_destroy(&s);
+    ships_init(&s);
+    v = ships_alloc(&s, 0);
+    s.ships[v].wares[3]     = 1000;          /* 5 barrels already aboard */
+    s.ships[v].avg_price[3] = 1.0f;
+    ship_stow_cargo(&s, v, 3, 50, 3.0f);     /* +50 units (a quarter barrel) @ 3.0 */
+    EXPECT(s.ships[v].wares[3] == 1000, "hold floored to whole barrels (1000), got %d",
+           s.ships[v].wares[3]);
+    EXPECT(f_near(s.ships[v].avg_price[3], (50.0f * 3.0f + 1000.0f) / 1050.0f),
+           "avg uses the un-rounded 1050 denominator, got %f", s.ships[v].avg_price[3]);
+
+    /* (4) amount <= 0 is a no-op */
+    ship_stow_cargo(&s, v, 3, 0, 9.0f);
+    ship_stow_cargo(&s, v, 3, -5, 9.0f);
+    EXPECT(s.ships[v].wares[3] == 1000, "stow(<=0) no-op");
+    ships_destroy(&s);
+}
+
 int main(void)
 {
     test_alloc_free();
@@ -721,6 +767,7 @@ int main(void)
     test_move_route();
     test_move_open_sea_arrival();
     test_cargo_load();
+    test_cargo_stow();
 
     if (failures) {
         fprintf(stderr, "test_ships: %d/%d checks FAILED\n", failures, total);

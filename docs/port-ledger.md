@@ -14,12 +14,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **4164** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 5018
 - non-thunk engine functions total: 9182 (of 9217 incl. thunks)
-- touched: **133** (3.1% of engine-proper) — tested 85, ported 48
-- code bytes touched: **4.7%** (82,611 / 1,767,587 B of engine-proper)
-- unported: **9049**
+- touched: **138** (3.2% of engine-proper) — tested 90, ported 48
+- code bytes touched: **4.8%** (85,048 / 1,767,587 B of engine-proper)
+- unported: **9044**
 - orphan refs in src/ not in this table: 48 (34 are SGL-DLL `0x05*`, 14 other)
 
-## tested (85) — ported + host unit suite
+## tested (90) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -51,7 +51,8 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4f8840 | FUN_004f8840 | 413 | trade_op.h |
 | 0x4f9770 | FUN_004f9770 | 437 | tow.c, tow.h |
 | 0x4f9b40 | FUN_004f9b40 | 307 | tow.c, tow.h, worldload.h |
-| 0x5007a0 | FUN_005007a0 | 115 | trade_op.c, trade_op.h |
+| 0x4ff6f0 | FUN_004ff6f0 | 137 | warehouse.c, warehouse.h |
+| 0x5007a0 | FUN_005007a0 | 115 | trade_op.c, trade_op.h, warehouse.c |
 | 0x5051e0 | FUN_005051e0 | 170 | ships.c, ships.h |
 | 0x505290 | FUN_00505290 | 303 | ships.c |
 | 0x5053c0 | FUN_005053c0 | 1602 | ships.c, ships.h |
@@ -66,6 +67,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x5170f0 | FUN_005170f0 | 117 | ships.c, ships.h |
 | 0x517770 | FUN_00517770 | 53 | ships.c, ships.h |
 | 0x517fe0 | FUN_00517fe0 | 219 | ships.c, ships.h |
+| 0x5180c0 | FUN_005180c0 | 259 | ships.c, ships.h |
 | 0x5182b0 | FUN_005182b0 | 420 | ships.c, ships.h |
 | 0x51e8d0 | FUN_0051e8d0 | 199 | tow.h |
 | 0x52e1d0 | FUN_0052e1d0 | 596 | economy.c, economy.h |
@@ -81,7 +83,10 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x535760 | FUN_00535760 | 6349 | op_queue.c, op_queue.h, trade_op.h |
 | 0x537340 | FUN_00537340 | 270 | op_queue.h, trade_op.c, trade_op.h |
 | 0x537450 | FUN_00537450 | 434 | op_queue.h, trade_op.c, trade_op.h |
+| 0x538100 | FUN_00538100 | 260 | op_queue.h, warehouse.c, warehouse.h |
+| 0x538210 | FUN_00538210 | 1134 | op_queue.h, warehouse.h |
 | 0x539300 | FUN_00539300 | 937 | op_queue.h, trade_op.c, trade_op.h |
+| 0x5396b0 | FUN_005396b0 | 647 | op_queue.h, warehouse.c, warehouse.h |
 | 0x53d2b0 | FUN_0053d2b0 | 260 | op_queue.h, trade_op.c, trade_op.h |
 | 0x53d3c0 | FUN_0053d3c0 | 368 | op_queue.h, trade_op.c, trade_op.h |
 | 0x543dd0 | FUN_00543dd0 | 194 | op_queue.h |

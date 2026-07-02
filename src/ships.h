@@ -385,6 +385,17 @@ void ship_add_cargo(ships_t *s, uint16_t id, uint16_t good, int amount,
                     int cost);
 
 /*
+ * FUN_005180c0 — stow `amount` units of `good` at a known per-UNIT average
+ * price (vs ship_add_cargo, which folds a TOTAL cost). Used by the warehouse
+ * transfer (office->ship): the office already tracks a per-unit average, so
+ * the ship inherits it directly. Also differs in that the running average
+ * divides by the un-rounded (old+amount) BEFORE the hold is re-rounded to a
+ * whole unit, and an empty hold takes the price outright. Marks view dirty.
+ */
+void ship_stow_cargo(ships_t *s, uint16_t id, uint16_t good, int amount,
+                     float unit_price);
+
+/*
  * FUN_005182b0 — recompute the ship's cargo_value / load / hold_penalty /
  * crew_need from its wares (each re-rounded to unit), crew, pax and fitting
  * slots; returns the FREE hold capacity = capacity - hold_penalty -

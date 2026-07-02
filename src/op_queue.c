@@ -5,6 +5,7 @@
  * slice of FUN_00535760 (dispatch).
  */
 #include "op_queue.h"
+#include "warehouse.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -21,6 +22,18 @@ op_t op_make_trade(uint32_t opcode, int32_t amount, uint16_t good,
     return o;
 }
 
+op_t op_make_transfer(uint32_t opcode, int32_t amount, uint16_t partner,
+                      uint16_t good, uint16_t owner, uint8_t dir)
+{
+    op_t o;
+    o.w[0] = opcode;
+    o.w[1] = (uint32_t)amount;
+    o.w[2] = (uint32_t)partner | ((uint32_t)good << 16);   /* partner@8, good@0xa */
+    o.w[3] = (uint32_t)owner | ((uint32_t)dir << 16);      /* owner@0xc, dir@0xe */
+    o.w[4] = 0;
+    return o;
+}
+
 int op_is_ported(uint32_t opcode)
 {
     switch (opcode) {
@@ -30,6 +43,8 @@ int op_is_ported(uint32_t opcode)
     case OP_CONVOY_BUY:
     case OP_OFFICE_SELL:
     case OP_OFFICE_BUY:
+    case OP_XFER_SHIP:
+    case OP_XFER_CONVOY:
         return 1;
     default:
         return 0;
@@ -72,6 +87,21 @@ int op_dispatch(const op_t *op, const trade_world_t *w)
         return (op_opcode(op) == OP_OFFICE_SELL)
                    ? trade_op_office_sell(w, office, op_good(op), op_amount(op))
                    : trade_op_office_buy(w, office, op_good(op), op_amount(op));
+    }
+    case OP_XFER_SHIP:
+        /* second family: partner@+8, good@+0xa, dir@+0xe — the handler
+         * resolves the ship's own office through w->resolve_office itself. */
+        return warehouse_transfer_ship(w, op_xfer_partner(op), op_xfer_good(op),
+                                       op_amount(op), op_xfer_dir(op));
+    case OP_XFER_CONVOY: {
+        uint16_t owner = op_xfer_owner(op);
+        /* gate the FULL u16 owner before the u8 narrowing (as retail does),
+         * so a high owner can't alias onto a valid low merchant. */
+        if (owner >= w->merchant_count)
+            return 0;
+        return warehouse_transfer_convoy(w, op_xfer_partner(op), (uint8_t)owner,
+                                         op_xfer_good(op), op_amount(op),
+                                         op_xfer_dir(op));
     }
     default:
         return 0;   /* seam: every other 0x0..0xc0 handler is unported */

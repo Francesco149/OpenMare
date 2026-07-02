@@ -75,6 +75,14 @@ static inline uint16_t op_partner(const op_t *o) { return (uint16_t)(o->w[2] >> 
 static inline uint16_t op_owner(const op_t *o)   { return (uint16_t)o->w[3]; }
 static inline uint16_t op_town(const op_t *o)    { return (uint16_t)(o->w[3] >> 16); }
 
+/* Second-family (warehouse transfer) accessors — the SAME 5 dwords read with
+ * the re-purposed meanings (partner@+8, good@+0xa, owner@+0xc, dir@+0xe byte);
+ * amount is still op_amount(). */
+static inline uint16_t op_xfer_partner(const op_t *o) { return (uint16_t)o->w[2]; }
+static inline uint16_t op_xfer_good(const op_t *o)    { return (uint16_t)(o->w[2] >> 16); }
+static inline uint16_t op_xfer_owner(const op_t *o)   { return (uint16_t)o->w[3]; }
+static inline uint8_t  op_xfer_dir(const op_t *o)     { return (uint8_t)(o->w[3] >> 16); }
+
 /*
  * The ported gameplay opcodes (the trade-transaction family; FUN_00535760
  * cases). `partner` is the ship id (ship ops), convoy id (convoy ops), or
@@ -90,6 +98,22 @@ enum {
     OP_OFFICE_BUY  = 0x59,   /* FUN_0053d3c0 -> trade_op_office_buy     */
 };
 
+/*
+ * The SECOND op family — the warehouse (ship/convoy <-> office) cargo
+ * transfer (quirk #84). These RE-PURPOSE the record fields (partner@+8 /
+ * good@+0xa / owner@+0xc / dir@+0xe byte — read via the op_xfer_* accessors,
+ * NOT op_good/op_partner/op_town), so a record can only be decoded once its
+ * opcode picks the family. Built by op_make_transfer, dispatched to
+ * warehouse.c. Opcode 0x09 is the ship OUTFITTING transfer (fittings + aux) —
+ * a THIRD, distinct thing that is NOT a goods transfer and is unported (quirk
+ * #85); it is named here only so the constant isn't mistaken for a goods op.
+ */
+enum {
+    OP_XFER_SHIP   = 0x08,   /* FUN_00538100 -> warehouse_transfer_ship   */
+    OP_XFER_FIT    = 0x09,   /* FUN_00538210 -> ship fittings/aux — SEAM  */
+    OP_XFER_CONVOY = 0x1b,   /* FUN_005396b0 -> warehouse_transfer_convoy */
+};
+
 /* Opcodes below this go to the gameplay dispatcher (op_dispatch); >= this is
  * an engine/network control op handled by the Operations manager, not here. */
 #define OP_SYNCED_MAX 0xc1
@@ -102,6 +126,15 @@ enum {
  */
 op_t op_make_trade(uint32_t opcode, int32_t amount, uint16_t good,
                    uint16_t partner, uint16_t owner, uint16_t town);
+
+/*
+ * Build a SECOND-family (warehouse transfer) op record. Packs partner (ship
+ * or convoy idx) @+8, good @+0xa, owner @+0xc, dir @+0xe (byte: 0 = to office,
+ * nonzero = to ship) — the layout the op_xfer_* accessors and warehouse.c
+ * read. `owner` matters only for convoy ops.
+ */
+op_t op_make_transfer(uint32_t opcode, int32_t amount, uint16_t partner,
+                      uint16_t good, uint16_t owner, uint8_t dir);
 
 /* 1 if `opcode` has a ported handler in op_dispatch, 0 if it is a seam. */
 int op_is_ported(uint32_t opcode);

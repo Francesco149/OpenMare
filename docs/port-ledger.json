@@ -6,17 +6,17 @@
   "non_thunk_functions": 9182,
   "engine_proper_functions": 4164,
   "library_tail_functions": 5018,
-  "tested": 85,
+  "tested": 90,
   "ported": 48,
-  "unported": 9049,
+  "unported": 9044,
   "orphan_refs_not_in_function_table": 48,
-  "touched": 133,
-  "pct_touched": 3.1,
-  "pct_tested": 2.0,
-  "engine_proper_touched": 129,
+  "touched": 138,
+  "pct_touched": 3.2,
+  "pct_tested": 2.1,
+  "engine_proper_touched": 134,
   "bytes_total": 1767587,
-  "bytes_touched": 82611,
-  "pct_bytes_touched": 4.7
+  "bytes_touched": 85048,
+  "pct_bytes_touched": 4.8
  },
  "orphan_refs": [
   "0x004027",
@@ -15326,8 +15326,11 @@
    "name": "FUN_004ff6f0",
    "size": 137,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/warehouse.c",
+    "src/warehouse.h"
+   ]
   },
   {
    "va": "0x4ff780",
@@ -15417,7 +15420,8 @@
    "status": "tested",
    "src": [
     "src/trade_op.c",
-    "src/trade_op.h"
+    "src/trade_op.h",
+    "src/warehouse.c"
    ]
   },
   {
@@ -17281,8 +17285,11 @@
    "name": "FUN_005180c0",
    "size": 259,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.c",
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x5181d0",
@@ -19769,16 +19776,23 @@
    "name": "FUN_00538100",
    "size": 260,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/op_queue.h",
+    "src/warehouse.c",
+    "src/warehouse.h"
+   ]
   },
   {
    "va": "0x538210",
    "name": "FUN_00538210",
    "size": 1134,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/op_queue.h",
+    "src/warehouse.h"
+   ]
   },
   {
    "va": "0x5386c0",
@@ -19861,8 +19875,12 @@
    "name": "FUN_005396b0",
    "size": 647,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/op_queue.h",
+    "src/warehouse.c",
+    "src/warehouse.h"
+   ]
   },
   {
    "va": "0x539990",

@@ -371,6 +371,39 @@ void ship_add_cargo(ships_t *s, uint16_t id, uint16_t good, int amount,
             (float)new_amt;
 }
 
+/* FUN_005180c0 — stow `amount` units of `good` at a known per-unit average
+ * price. The SIBLING of ship_add_cargo (FUN_00517fe0), differing in three
+ * ways that matter (the warehouse transfer uses THIS, the market buy uses the
+ * other): (1) the price arg is a per-UNIT price, not a total cost; (2) the
+ * running average divides by the UN-rounded new total (old+amount), and is
+ * computed BEFORE the whole-unit re-round of the hold (add_cargo rounds
+ * first, then divides by the rounded total); (3) an explicit empty-hold
+ * branch sets the average to the price outright. Marks the view dirty first,
+ * like retail. */
+void ship_stow_cargo(ships_t *s, uint16_t id, uint16_t good, int amount,
+                     float unit_price)
+{
+    ship_t *e = ship_at(s, id);
+    int32_t old_amt, unit;
+
+    if (!e || good >= 24 || amount <= 0)  /* retail gates amount>0 only */
+        return;
+    ship_mark_dirty(s, id, 4);            /* FUN_00517770(4) — at the top */
+    old_amt = e->wares[good];
+    if (old_amt < 1) {
+        e->wares[good]     = amount;
+        e->avg_price[good] = unit_price;
+    } else {
+        int32_t total = old_amt + amount;
+        e->wares[good]     = total;
+        e->avg_price[good] =
+            ((float)amount * unit_price + (float)old_amt * e->avg_price[good]) /
+            (float)total;                 /* unrounded denominator */
+    }
+    unit = ship_ware_unit(good);
+    e->wares[good] = (e->wares[good] / unit) * unit;   /* round down AFTER avg */
+}
+
 /* FUN_005182b0 — recompute cargo_value/load/hold_penalty; return free hold.
  * See ships.h for the stored-load-vs-return distinction. */
 int ship_reweigh(ships_t *s, uint16_t id)

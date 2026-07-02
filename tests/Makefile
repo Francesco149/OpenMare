@@ -96,29 +96,37 @@ OUT_ECONOMY  := build/run_economy
 OBJS_TRADEOP := build/trade_op.o build/ships.o build/economy.o build/test_trade_op.o
 OUT_TRADEOP  := build/run_trade_op
 
-# --- test: op_queue (M3 synced-op transport + dispatch; routes into trade_op) ---
-OBJS_OPQUEUE := build/op_queue.o build/trade_op.o build/ships.o build/economy.o \
-                build/test_op_queue.o
+# --- test: op_queue (M3 synced-op transport + dispatch; routes into trade_op
+#     + warehouse) ---
+OBJS_OPQUEUE := build/op_queue.o build/trade_op.o build/warehouse.o \
+                build/ships.o build/economy.o build/test_op_queue.o
 OUT_OPQUEUE  := build/run_op_queue
 
 # --- test: trade_window (M3 CTradeParchment op-origination; block C of
 #     FUN_004a8cf0; builds the op op_queue then dispatches) ---
 OBJS_TRADEWIN := build/trade_window.o build/op_queue.o build/trade_op.o \
-                 build/ships.o build/economy.o build/test_trade_window.o
+                 build/warehouse.o build/ships.o build/economy.o \
+                 build/test_trade_window.o
 OUT_TRADEWIN  := build/run_trade_window
+
+# --- test: warehouse (M3 ship/convoy<->office cargo transfer; the SECOND op
+#     family, quirk #84; routes through op_queue dispatch) ---
+OBJS_WAREHOUSE := build/warehouse.o build/op_queue.o build/trade_op.o \
+                  build/ships.o build/economy.o build/test_warehouse.o
+OUT_WAREHOUSE  := build/run_warehouse
 
 TEST_BINS := $(OUT_GLCFG) $(OUT_ANCHOR) $(OUT_VIEW) $(OUT_MENUSCENE) \
              $(OUT_TOWN) $(OUT_TOWNREC) $(OUT_WORLD) $(OUT_NAVMAP) $(OUT_TOW) \
              $(OUT_WORLDCAM) $(OUT_SEGTRACE) $(OUT_CREATURE) $(OUT_WORLDSIMOBJ) \
              $(OUT_WORLDTICK) $(OUT_SHIPS) $(OUT_ECONOMY) $(OUT_TRADEOP) \
-             $(OUT_OPQUEUE) $(OUT_TRADEWIN)
+             $(OUT_OPQUEUE) $(OUT_TRADEWIN) $(OUT_WAREHOUSE)
 DEPS := $(OBJS_GLCFG:.o=.d) $(OBJS_ANCHOR:.o=.d) $(OBJS_VIEW:.o=.d) \
         $(OBJS_MENUSCENE:.o=.d) $(OBJS_TOWN:.o=.d) $(OBJS_TOWNREC:.o=.d) \
         $(OBJS_WORLD:.o=.d) $(OBJS_NAVMAP:.o=.d) $(OBJS_TOW:.o=.d) \
         $(OBJS_WORLDCAM:.o=.d) $(OBJS_SEGTRACE:.o=.d) $(OBJS_CREATURE:.o=.d) \
         $(OBJS_WORLDSIMOBJ:.o=.d) $(OBJS_WORLDTICK:.o=.d) $(OBJS_SHIPS:.o=.d) \
         $(OBJS_ECONOMY:.o=.d) $(OBJS_TRADEOP:.o=.d) $(OBJS_OPQUEUE:.o=.d) \
-        $(OBJS_TRADEWIN:.o=.d)
+        $(OBJS_TRADEWIN:.o=.d) $(OBJS_WAREHOUSE:.o=.d)
 
 .PHONY: all run clean fixtures
 all: $(TEST_BINS)
@@ -252,6 +260,9 @@ $(OUT_OPQUEUE): $(OBJS_OPQUEUE)
 
 $(OUT_TRADEWIN): $(OBJS_TRADEWIN)
 	$(CC) $(LDFLAGS) -o $@ $(OBJS_TRADEWIN)
+
+$(OUT_WAREHOUSE): $(OBJS_WAREHOUSE)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_WAREHOUSE)
 
 build:
 	@mkdir -p $@

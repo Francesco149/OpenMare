@@ -1,6 +1,12 @@
 # Finding: The trade window (CTradeParchment) + the in-game input dispatch
 
-> Last revised: 2026-07-02 (pm101 — the OP-BUILDER ported: `src/trade_window.{c,h}`
+> Last revised: 2026-07-02 (pm102 — the WAREHOUSE GOODS transfer ported:
+> `src/warehouse.{c,h}` = the second op family's opcodes 8 (ship↔office) + 0x1b
+> (convoy↔office), the moneyless in-Kontor cargo move; `op_dispatch` routes both
+> with the re-purposed field layout; host-tested. Same session: opcode 9 decoded
+> and found to be the ship OUTFITTING transfer, NOT a goods/convoy variant —
+> quirk #85 (corrects pm101). See §"Two op families". Prior:
+> pm101 — the OP-BUILDER ported: `src/trade_window.{c,h}`
 > = block C of `FUN_004a8cf0`, the primary buy/sell click → the exact synced
 > op the window submits (opcode select + qty→units + packing), host-tested by
 > round-tripping through `op_dispatch`. Same session: `op_dispatch`'s six
@@ -283,29 +289,44 @@ partner-type PAIR — the two "modes" a partner can open the window in:
 | office | 2 | 5 |
 
 The second family is opcodes **8** (case → `0x538100`), **9** (`0x538210`),
-**0x1b** (`0x5396b0`). **It is the WAREHOUSE TRANSFER** — moving cargo between
-a ship and its own office (Kontor) with no gold and no price curve — which is
-why it only shows for the "you have an office here" modes (ship 0 / convoy 3 /
-office 5), the counterpart to block C's market trade.
+**0x1b** (`0x5396b0`). Opcodes **8 and 0x1b are the WAREHOUSE GOODS TRANSFER** —
+moving cargo between a ship (8) or a convoy (0x1b) and its own office (Kontor)
+with no gold and no price curve — which is why it only shows for the "you have
+an office here" modes (ship 0 / convoy 3 / office 5), the counterpart to block
+C's market trade. **Opcode 9 is a THIRD thing — the ship OUTFITTING transfer
+(fittings + aux), NOT a goods move** (quirk #85; corrects the pm101 guess that
+9/0x1b were "the convoy/multi variants" — only 0x1b is).
 
-`FUN_00538100` (opcode 8, decoded): resolve the ship's own office at its
-current town (`0x5308a0(ship.owner, ship.town)`); then op+0xe `!= 0` moves
-office → ship (clamp to free hold + office stock, `ship_add_cargo`-variant
-`0x5180c0` with the office avg price), `== 0` moves ship → office (clamp to the
-ship's hold, office add-cargo `0x4ff6f0` with the ship avg price); reweigh
-after (`0x5182b0`+`0x517770`). 9 / 0x1b are the convoy/multi variants
-(undecoded). No merchant gold, no `econ_price_*`.
+`FUN_00538100` (opcode 8): resolve the ship's own office at its current town
+(`0x5308a0(ship.owner, ship.town)`); then op+0xe `!= 0` moves office → ship
+(clamp to free hold + office stock, ship stow `0x5180c0` with the office avg
+price), `== 0` moves ship → office (clamp to the ship's hold, office stow
+`0x4ff6f0` with the ship avg price); reweigh after (`0x5182b0`+`0x517770`).
+`FUN_005396b0` (opcode 0x1b) is the convoy variant — the same move DISTRIBUTED
+across the convoy's owner-filtered members (deposit dumps each member's whole
+hold in list order until the amount is met, the last member giving the
+remainder; withdraw fills each member to a whole-unit multiple of its free hold,
+skipping a member that can't fit even one unit). No merchant gold, no
+`econ_price_*`; the two per-unit stow helpers (`0x5180c0` ship / `0x4ff6f0`
+office) carry the running-average valuation across, distinct from the market
+buy's total-cost `ship_add_cargo`/`office_add_cargo` (`0x517fe0`/`0x5007a0`).
 
-**The second family also re-purposes the op-record fields**: opcode 8 reads
-**ship@+8** (stride 0x180, `< 0x6dd894` ship count), **good@+0xa** (`< 0x18`),
-**direction@+0xe**, amount@+4 — NOT good@+8 / partner@+0xa / town@+0xe. So a
-record can only be decoded once you know which family its opcode belongs to.
+**The second family also re-purposes the op-record fields**: opcodes 8/0x1b read
+**partner@+8** (ship 8 / convoy 0x1b, `< 0x6dd894`/`0x6dd896` count),
+**good@+0xa** (`< 0x18`), **owner@+0xc** (0x1b), **direction@+0xe**, amount@+4 —
+NOT good@+8 / partner@+0xa / town@+0xe. (Opcode 9 re-purposes them AGAIN — a
+town byte @+8 with the direction in its high bit — see quirk #85.) So a record
+can only be decoded once you know which family its opcode belongs to.
 
-Only block C — the direct ship↔town / convoy↔town / office↔town **market**
-trade — is ported. Do NOT assume opcode 8/9/0x1b route to the ported six; they
-are a separate path with a separate layout. The warehouse-transfer family is a
-clean next chip (it composes the ported ship reweigh/add-cargo primitives + the
-`trade_office_t` view).
+**PORTED (pm102): the warehouse GOODS transfer (opcodes 8 + 0x1b) is
+`src/warehouse.{c,h}`** — `warehouse_transfer_ship` / `warehouse_transfer_convoy`
+over the `trade_world_t` view + the `resolve_office` seam, composing the ported
+ship reweigh/mark-dirty + the new per-unit `ship_stow_cargo` (`ships.c`) +
+`office_stow_cargo` (static). `op_dispatch` now routes opcodes 8/0x1b too, with
+second-family accessors (`op_xfer_partner/good/owner/dir`) + `op_make_transfer`;
+host-tested (`tests/test_warehouse.c`, +70). Opcode **9** (the fittings
+transfer, `OP_XFER_FIT`) stays an unported seam — it needs the office
+fitting-inventory model + the weight table `0x672cb4` (quirk #85).
 
 ### Op-1 handler = the economy model's Rosetta stone (`FUN_00537340`)
 

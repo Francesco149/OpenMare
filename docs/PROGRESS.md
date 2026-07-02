@@ -7,6 +7,96 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-02 (pm102) — M3: the WAREHOUSE GOODS transfer ported — `src/warehouse.{c,h}` moves cargo ship/convoy↔office for free (the second op family's opcodes 8 + 0x1b); `op_dispatch` routes both; opcode 9 decoded and found to be the ship OUTFITTING transfer, not a convoy variant (quirk #85)
+
+Continuation of pm101's gameplay-trace campaign, pick 3: the WAREHOUSE-TRANSFER
+family (quirk #84's second op family) — the free "load/unload my own Kontor"
+move, the counterpart to block C's market trade. Done, host-tested, one logical
+unit. Autonomous session (pure C + host suite + static/r2 RE; no visual/human
+verification).
+
+**The "warehouse family" is really TWO goods opcodes + ONE outfitting opcode
+(quirk #85 corrects pm101).** pm101 guessed "9/0x1b are the convoy/multi
+variants" of the ship transfer 8. Decoding all three: **0x1b (`FUN_005396b0`)
+IS the convoy variant** of 8 — the same moneyless goods move distributed across
+a convoy's owner-filtered members. **But 0x09 (`FUN_00538210`) is a different
+subsystem: the ship OUTFITTING transfer** — installing/removing *fittings*
+(cannons/upgrades in the `ship+0x13c` equipment slots) and *auxiliary units*
+(`ship+0x154`) against the office's fitting inventory (`office+0x124`) + aux
+pool (`office+0x2bc`), sized by the weight table `0x672cb4`. It re-purposes the
+op record a FOURTH way (a town byte @+8 whose high bit is the direction; branch
+on amount ≤ 5 = fitting-type vs > 5 = aux). So opcode 9 needs the office
+fitting-inventory model none of the goods transfer touches — a separate future
+slice, left an unported seam (`OP_XFER_FIT`).
+
+**Ported the goods transfer (opcodes 8 + 0x1b) into `src/warehouse.{c,h}`**
+(70 host checks): `warehouse_transfer_ship` (`FUN_00538100`) and
+`warehouse_transfer_convoy` (`FUN_005396b0`) over the `trade_world_t` view +
+the `resolve_office` seam (the same the market office ops use). Both resolve the
+ship/convoy owner's office at its current town, `abs()` the amount, then move
+goods with NO gold and NO price curve: deposit (ship→office) clamps to the hold;
+withdraw (office→ship) clamps to free hold then office stock. The convoy variant
+DISTRIBUTES across members (deposit dumps each whole hold in list order, last
+member gives the remainder; withdraw fills each to a whole-unit multiple of its
+free hold, skipping a member that can't fit one unit). Each touched ship is
+reweighed + view-dirtied.
+
+**New ship primitive `ship_stow_cargo` (`FUN_005180c0`, `ships.{c,h}`)** — the
+SIBLING of `ship_add_cargo`: it stows cargo at a known per-UNIT price (not a
+total cost), divides the running average by the un-rounded (old+amount) BEFORE
+re-rounding the hold, and has an explicit empty-hold branch (avg = price). The
+office side has its own per-unit stow (`FUN_004ff6f0`, a static in warehouse.c),
+mirroring the same split against trade_op.c's total-cost `office_add_cargo`
+(`0x5007a0`). The two per-unit stows are how the moneyless transfer carries the
+sender's running-average valuation into the receiver.
+
+**Wired into `op_dispatch` (`op_queue.{c,h}`)** with the second-family field
+layout: `OP_XFER_SHIP=0x08` / `OP_XFER_CONVOY=0x1b` (+ `OP_XFER_FIT=0x09`
+documented as a seam), an `op_make_transfer` packer, and `op_xfer_*` accessors
+(partner@+8, good@+0xa, owner@+0xc, dir@+0xe byte) — so a submitted opcode-8
+record now dispatches to warehouse.c exactly as the trade family dispatches to
+trade_op.c. The convoy owner is gated on the full u16 before the u8 narrowing
+(same alias guard as the convoy trade).
+
+**r2 was load-bearing** (the pm98/pm99 lesson): confirmed the office lookup is
+`__thiscall this=GAME_WORLD(0x6de4a0)` with stack args `(owner, town, 0)` (the
+Ghidra `CONCAT22` was noise), and the exact ecx targets of every `__thiscall`
+the two handlers make — `0x5180c0` ecx=ship, `0x4ff6f0` ecx=office,
+reweigh/mark-dirty ecx=the touched member. Ghidra alone would have mis-attributed
+which object each stow/reweigh operates on.
+
+Tests +78 (new `tests/test_warehouse.c` +70: both directions of both handlers,
+the hold/stock/abs clamps, the whole-unit floor, member distribution + owner
+filter, the running-average transfer, not-in-port + office-seam no-ops, the
+faithful sub-unit discard, and the op_queue round-trip; `tests/test_ships.c` +8
+for `ship_stow_cargo` directly). Full host suite green (all modules; ships
+124→132, op_queue/trade_op unchanged at 73/79). The mingw drop-in links
+`warehouse.o` (auto via `$(wildcard *.c)`); not wired live yet (no
+CTradeParchment widget layer originates the click). `findings/trade-window.md`
++ `ships-convoys.md` + `engine-quirks.md` updated; quirk #85 added.
+
+### Next session — likely picks
+
+1. **The widget layer that ORIGINATES the click** (still pm101's pick 1) — port
+   enough of the CTradeParchment Tick (`FUN_004a81b0`) + the repeat-click helper
+   `FUN_004c78b0` + the '1'..'4' qty-key selection so a real click drives
+   `trade_window_build_op` (and, for the warehouse modes, the transfer builder
+   in blocks A/B) in the drop-in. Larger, only partly host-testable.
+2. **Wire the transactions to real records** — the standing M3 unblock: a
+   world-load deserializer populating the views (`econ_town_t` +
+   `trade_merchant_t` + `trade_office_t` + a live SHIPS array) + the office
+   lookup `FUN_005308a0` behind `resolve_office`. Highest leverage, biggest RE
+   lift; unblocks the tick callees too. See `save-load.md`.
+3. **Port the SHIP OUTFITTING transfer** (opcode 9, `FUN_00538210`; quirk #85)
+   — the third warehouse-family op, now characterized: fittings + aux move
+   against the office's fitting inventory (`office+0x124`/`+0x2bc`) sized by the
+   weight table `0x672cb4`. Needs the office fitting-inventory model + the
+   equipment-slot semantics (light/heavy split, the paired-slot `6` sentinel)
+   the `equipment[24]` model already half-touches in `ship_reweigh`.
+4. **The town-side bookkeeping bodies** (`0x4f8690`/`0x4f8840`, the pm98/pm99
+   seams) — deferred with the full 0x9f8 town + per-(merchant,town) reputation
+   records.
+
 ## 2026-07-02 (pm101) — M3: the OP-BUILDER ported — `src/trade_window.{c,h}` turns a buy/sell click into the exact synced op the window submits; `op_dispatch`'s six opcodes VERIFIED against the dispatcher; the parchment's SECOND op family found (quirk #84)
 
 Continuation of pm100's gameplay-trace campaign, pick 1: the last upstream

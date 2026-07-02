@@ -21,8 +21,14 @@
 > composes — and pm99's **convoy trade variant** (`trade_op_convoy` =
 > `FUN_00539300`) walks the convoy member list specified below (`convoy+0xa`
 > via `ship+0x6`, owner-filtered) to distribute a buy/sell across a convoy's
-> ships. Still spec-only: the per-tick state-machine walk, convoy
-> movement (`0x502110`), the in-port AI/autotrade band, the side-record pool.
+> ships. pm102 added **`ship_stow_cargo` = `FUN_005180c0`**, the SIBLING of
+> `ship_add_cargo`: it stows cargo at a known per-UNIT average price (vs a total
+> cost) and divides the running average by the un-rounded total BEFORE
+> re-rounding the hold — used by the moneyless warehouse transfer
+> (`src/warehouse.c`, the ship/convoy↔office move that also walks this member
+> list) to carry the office's valuation into the ship. Still spec-only: the
+> per-tick state-machine walk, convoy movement (`0x502110`), the in-port
+> AI/autotrade band, the side-record pool.
 
 Binary: `Patrician3.exe`. Decompiled sources under
 `docs/decompiled/by-address/`: `506720.c` (the tick), `5053c0.c` (storm
