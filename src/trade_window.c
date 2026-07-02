@@ -7,6 +7,12 @@
  */
 #include "trade_window.h"
 
+/* The 4 block-A provision good ids — retail table 0x69854c (bytes
+ * 14 15 16 17). These are the non-trade slots 20..23 at the tail of the
+ * 24-wide ship/office ware arrays; the office/outfit view moves them in a
+ * flat ×10 unit with the moneyless opcode-8 transfer. */
+const uint8_t trade_office_goods[TRADE_OFFICE_NGOODS] = { 0x14, 0x15, 0x16, 0x17 };
+
 /*
  * The qty-per-click for the selected button (window+0x520). Retail's switch
  * (0x4a94c2 buy / 0x4a95e7 sell): 0->1, 1->5, 2->50, and the default arm
@@ -138,5 +144,67 @@ int trade_window_build_transfer_op(const trade_parchment_t *w, uint16_t good,
      * DAT_006dfc14, dir = 1 (to ship) / 0 (to office). */
     *out = op_make_transfer(opcode, amount, w->partner_idx, good,
                             w->player_merchant, (uint8_t)(to_ship ? 1 : 0));
+    return 1;
+}
+
+int trade_window_build_office_goods_op(const trade_parchment_t *w, int row,
+                                       int to_ship, op_t *out)
+{
+    uint16_t good;
+    int      max, qty, amount;
+
+    if (row < 0 || row >= TRADE_OFFICE_NGOODS)
+        return 0;
+    good = trade_office_goods[row];    /* one of ids 20..23 (retail 0x69854c) */
+
+    /* Same direction↔Max-array cross-wiring as block B: WITHDRAW (to_ship)
+     * reads sell_max, DEPOSIT reads buy_max. Indexed by the good id (20..23),
+     * so the view's Max arrays must span at least 24 entries here. */
+    max = to_ship ? w->sell_max[good] : w->buy_max[good];
+    qty = qty_from_button(w->qty_button, max);
+    if (qty > max)                     /* clamp to the per-good Max (button 0..2) */
+        qty = max;
+
+    if (to_ship) {
+        /* WITHDRAW free-hold clamp — block A works it in INTERNAL units (vs
+         * block B's barrel form): free = hold_capacity - hold_current×200; if
+         * the requested qty×10 units overflow it, qty = free/10 (signed div,
+         * truncates toward 0 == retail's 0x66666667 imul). Faithful edge: an
+         * over-capacity ship makes `free` negative, so qty (and the amount) go
+         * negative and the handler's abs() re-withdraws — as in block B/C. */
+        int free_units = w->hold_capacity - w->hold_current * TRADE_UNITS_PER_BARREL;
+        if (qty * TRADE_OFFICE_UNIT > free_units)
+            qty = free_units / TRADE_OFFICE_UNIT;
+    }
+
+    amount = qty * TRADE_OFFICE_UNIT;   /* the flat ×10 provision unit */
+    if (amount == 0)
+        return 0;   /* retail: `test edi,edi; je` — no op submitted */
+
+    /* opcode is always 0x08 here (office/outfit mode targets a ship, never a
+     * convoy). Same op_xfer_* packing as block B. */
+    *out = op_make_transfer(OP_XFER_SHIP, amount, w->partner_idx, good,
+                            w->player_merchant, (uint8_t)(to_ship ? 1 : 0));
+    return 1;
+}
+
+int trade_window_build_outfit_op(const trade_parchment_t *w, int fitting_type,
+                                 int install, int count_max, op_t *out)
+{
+    int count;
+
+    /* count = min({1,5,50, count_max}[qty_button], count_max). count_max is the
+     * Tick's per-row Max (widget[+0x1c] install / widget[+0] remove). */
+    count = qty_from_button(w->qty_button, count_max);
+    if (count > count_max)
+        count = count_max;
+    if (count == 0)
+        return 0;   /* retail: `test eax,eax; je` — no op submitted */
+
+    /* INSTALL = buy column (dir bit clear -> strip 0); REMOVE = sell column
+     * (op's town|dir gets bit 31 -> strip 1). ship = window+0xf4, town =
+     * window+0xf8. fitting_type -1 selects aux (handler's unsigned >= 6). */
+    *out = op_make_outfit(fitting_type, w->partner_idx, w->town_idx,
+                          install ? 0 : 1, (uint32_t)count);
     return 1;
 }

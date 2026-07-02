@@ -7,13 +7,16 @@
  */
 #include "warehouse.h"
 
-/* round `x` DOWN to a whole trade unit for `good` (200 barrel / 2000 load).
- * Only goods 0..ECON_NGOODS-1 reach here (see the good gate below), where the
- * retail handler's own unit calc (`barrel_flag ? 200 : 2000`) is exact — the
- * supply slots 20..23 that would take the /10 path are never window-built for
- * a warehouse op and are outside the port's 20-good tables. */
+/* round `x` DOWN to a whole trade unit for `good`: 200 barrel / 2000 load, or
+ * 10 for the ware SUPPLY slots 20..23 (mirrors ships.c's ship_ware_unit). The
+ * supply slots ARE window-built for a warehouse op after all — block A of the
+ * trade-window handler (trade_window.c trade_window_build_office_goods_op)
+ * builds opcode-8 transfers for goods 20..23 in the ×10 unit, correcting the
+ * earlier assumption that only goods 0..19 reach here (quirk #87). */
 static int wh_unit(uint16_t good)
 {
+    if (good >= ECON_NGOODS)             /* supply slots 20..23: the ×10 unit */
+        return 10;
     return econ_barrel_flag[good] ? 200 : 2000;
 }
 
@@ -50,7 +53,7 @@ int warehouse_transfer_ship(const trade_world_t *w, uint16_t ship_id,
     trade_office_t *office;
     int             moved;
 
-    if (ship_id >= s->ships_size || good >= ECON_NGOODS)   /* retail: good < 0x18 */
+    if (ship_id >= s->ships_size || good >= TRADE_NWARES)   /* retail: good < 0x18 */
         return 0;
     ship = &s->ships[ship_id];
     if (ship->status >= 4)               /* must be in port */
@@ -98,7 +101,7 @@ int warehouse_transfer_convoy(const trade_world_t *w, uint16_t convoy_id,
     int             remaining, moved = 0;
     uint16_t        m;
 
-    if (convoy_id >= s->convoys_size || good >= ECON_NGOODS ||
+    if (convoy_id >= s->convoys_size || good >= TRADE_NWARES ||
         owner >= w->merchant_count)      /* retail gates the full-u16 owner */
         return 0;
     cv = &s->convoys[convoy_id];

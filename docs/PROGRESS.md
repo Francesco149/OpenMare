@@ -7,6 +7,86 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-03 (pm105) — M3: block A of `FUN_004a8cf0` ported, COMPLETING the parchment's op-derivation (blocks C+B+A) — `src/trade_window.c` gains the office/OUTFIT view's two builders (`trade_window_build_office_goods_op` = opcode-8 PROVISION goods 20..23 in a ×10 unit; `trade_window_build_outfit_op` = opcode-9 fittings/aux, incl. the AUX row at type −1) — and, correcting pm102's premise, `warehouse.c`'s good gate is restored to retail's `< 0x18` so the provision transfer round-trips
+
+Continuation of pm104's gameplay-trace campaign, **pick 1** (the last builder
+block), COMPLETING the op-derivation of `FUN_004a8cf0` for all three routing
+blocks (C pm101, B pm104, A this session). Done, host-tested, one logical unit.
+Autonomous session (pure C + host suite + r2 RE; no visual/human verification).
+
+**RE'd block A (`0x4a8f04`, partner type 5) — the office/OUTFIT view for one
+ship.** Reading the two sub-loops straight from `pdf` (Ghidra-undefined, 2457 B)
++ the parchment Tick `FUN_004a81b0` + `px @ 0x69854c`, the "fragile shared-index
+loop" the pm104 note flagged resolved cleanly:
+
+- **Goods sub-loop → opcode 8 (`ebp` 0..3).** The good is a fixed 4-entry table
+  `0x69854c` = **{0x14,0x15,0x16,0x17} = ids 20..23** — the non-trade SUPPLY
+  slots at the tail of the 24-wide ware arrays (matching `ships.c
+  ship_ware_unit`, which already returns unit 10 for `good >= ECON_NGOODS`). The
+  quantity is a **flat ×10** (`amount = qty×10`, no barrel-flag / ×200 / load
+  floor); otherwise it is block B (WITHDRAW buy-col dir 1 + free-hold clamp in
+  internal units, DEPOSIT sell-col dir 0; the same `sell_max↔withdraw /
+  buy_max↔deposit` cross-wiring; `op_make_transfer` packing). Opcode is always 8
+  (office mode targets a ship, never a convoy 0x1b).
+- **Fittings sub-loop → opcode 9 (`ebp` 4..10).** Fitting TYPE = `ebx = ebp−5`,
+  so the SEVEN rows are types **−1..5**: the first (`ebp=4`) is the AUX row at
+  type **−1**, which routes to aux mode via the outfitting handler's UNSIGNED
+  `>= 6` compare (quirk #86: `0xffffffff >= 6`). INSTALL = buy col (dir clear);
+  REMOVE = sell col (`or 0x80000000` → dir in **bit 31** of `window+0xf8`, quirk
+  #85). Count Max is a per-row widget `esi+ebp*4+0x6dc` (`[+0x1c]` install /
+  `[+0]` remove). Packed via `op_make_outfit`.
+
+**Ported both builders into `src/trade_window.{c,h}`** (the `0x69854c` table +
+`TRADE_OFFICE_*` / `TRADE_OUTFIT_AUX_TYPE` constants), taking the resolved
+row/type + column as parameters (sidestepping the `ebp` threading), exactly as
+B/C take the resolved good. The field derivations were transcribed from the
+push-adjusted stack stores (`c744241c08` opcode-8 base @esp+0x1c; the opcode-9
+base likewise), cross-checked against the already-ported `op_make_transfer` /
+`op_make_outfit` layouts.
+
+**Corrected pm102 + restored retail's warehouse good gate.** Block A window-
+builds opcode-8 transfers for goods 20..23 — DISPROVING pm102's stated premise
+that the supply slots "are never window-built for a warehouse op" (the basis for
+its narrowing of `warehouse_transfer_ship`'s gate from retail's `good < 0x18` to
+`< ECON_NGOODS`). Restored the gate to `< TRADE_NWARES` for both the ship and
+convoy handlers and grew `wh_unit` the `>= ECON_NGOODS → 10` supply branch
+(mirroring `ship_ware_unit`), so the provision transfer now moves end-to-end.
+The ship withdraw path already worked (it uses `ship_stow_cargo`/`ship_ware_unit`
++ the round-free `office_stow_cargo`, never `wh_unit`); no price/`base_price`
+path touches these goods, so the widening is safe.
+
+**Host-tested end to end** (`tests/test_trade_window.c` 56 → **125**; full suite
+green, warehouse 70 + outfitting 78 unaffected; mingw drop-in links clean). New
+coverage: the goods build (opcode 8, good = table[row], the ×10 unit, field
+packing, the `sell_max↔buy_max` direction cross-wiring, the internal-units
+free-hold clamp, row-OOB / zero no-ops); the fittings build (opcode 9, raw type
+packing incl. aux −1 reading unsigned `>= 6`, install/remove dir bit, ship/town/
+count fields, count-Max clamp, no-op); a **goods round-trip** (office supply →
+ship, good 20 in the ×10 unit, NO gold) and an **outfit round-trip** (a fitting
+INSTALL debiting the weight-denominated office inventory + an AUX install
+proving the −1 → unsigned-`>=6` route through `outfit_transfer`). New quirk #87;
+`findings/trade-window.md` + `engine-quirks.md` updated.
+
+### Next session — likely picks
+
+1. **Wire the transactions to real records** — the standing M3 unblock (pick 2
+   for several sessions, now the top remaining trade-loop chip): a world-load
+   deserializer populating the views (`econ_town_t` + `trade_merchant_t` +
+   `trade_office_t` incl. fittings + a live SHIPS array) + the office lookup
+   `FUN_005308a0` behind `resolve_office`. Highest leverage, biggest RE lift;
+   unblocks the tick callees too. The whole click→op→dispatch→transaction loop
+   is now ported for all three op families — what it lacks is live data.
+2. **The click-DETECTION layer** (the last trade-window seam): the parchment
+   Tick `FUN_004a81b0` proper — the `FUN_004c78b0` repeat-click scan over the
+   per-row button arrays (`window+0xe8/+0xec`), the qty-button '1'..'4'
+   selection, and the per-row Max / price / count refresh that fills the view
+   the builders read. Turns a raw click coordinate into the `(row, column)` the
+   builders consume, closing the window's input half.
+3. **The town-side bookkeeping bodies** (`0x4f8690` sell / `0x4f8840` buy, the
+   pm98/pm99 seams) — 423 B each; a reputation/turnover accumulator over a large
+   unmodeled slab of the 0x9f8 town + 0x650 merchant. Portable over extended
+   views, lower-confidence without the data model that populates those fields.
+
 ## 2026-07-03 (pm104) — M3: the WAREHOUSE-transfer OP-BUILDER ported — `src/trade_window.c trade_window_build_transfer_op` = block B of `FUN_004a8cf0`, turning a ship(0)/convoy(3) warehouse-mode click into the exact moneyless goods op (opcode 8 / 0x1b) that pm102's `warehouse.c` handlers consume — closing the click→op→dispatch→transaction loop for the GOODS transfer
 
 Continuation of pm103's gameplay-trace campaign, **pick 1** (the widget layer

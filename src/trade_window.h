@@ -13,38 +13,46 @@
  * Retail: the parchment's per-frame key/click handler FUN_004a8cf0 (2457 B,
  * called from the window's Tick). That function has THREE partner-routing
  * blocks that build TWO distinct op families off the partner-type field
- * (window+0xf0):
+ * (window+0xf0) — ALL THREE are ported here:
  *
  *   - BLOCK C (types 1 ship / 2 office / 4 convoy) — the PRIMARY manual
- *     buy/sell click. Builds opcodes {1,2 ship · 0x19,0x1a convoy ·
- *     0x58,0x59 office} — exactly the six op_dispatch/trade_op.c handles.
- *     THIS is what this file ports.
- *   - BLOCKS A/B (types 5 office / 0 ship / 3 convoy) — a SECOND op family
- *     (opcodes 8/9/0x1b → dispatcher handlers 0x538100/0x538210/0x5396b0,
- *     bodies not yet decoded). The partner-type pairs (ship 0 vs 1, convoy
- *     3 vs 4, office 2 vs 5) select which family a click builds. NOT ported
- *     here; see docs/findings/trade-window.md §"Two op families".
+ *     buy/sell click (trade_window_build_op). Builds opcodes {1,2 ship ·
+ *     0x19,0x1a convoy · 0x58,0x59 office} — exactly the six
+ *     op_dispatch/trade_op.c handles.
+ *   - BLOCK B (types 0 ship / 3 convoy) — the ship/convoy WAREHOUSE goods
+ *     transfer (trade_window_build_transfer_op): the free "load/unload my own
+ *     Kontor" move, opcode 8 (ship) / 0x1b (convoy).
+ *   - BLOCK A (type 5 office) — the office/OUTFIT view for one ship: a 4-good
+ *     PROVISION transfer (trade_window_build_office_goods_op, opcode 8, the
+ *     goods being ids 20..23 in a ×10 unit) PLUS a fittings/aux transfer
+ *     (trade_window_build_outfit_op, opcode 9). The partner-type pairs
+ *     (ship 0 vs 1, convoy 3 vs 4, office 2 vs 5) select which family/mode a
+ *     click builds. See docs/findings/trade-window.md §"The op-builder".
  *
- * What this file covers (block C only): the opcode selection from
- * (partner_type, column), the qty-button → internal-units amount
- * computation (the ×200 barrel / ×2000 load conversion, the buy-side
- * hold-capacity clamp, and the load-good whole-unit floor), and the field
- * packing (via op_queue.h's op_make_trade, at the retail offsets
- * good@8 / partner@0xa / owner@0xc / town@0xe). RE:
+ * What this file covers: the opcode selection from (partner_type, column),
+ * the qty-button → amount computation (block C's ×200 barrel / ×2000 load
+ * conversion with the buy-side hold clamp + load floor; block B's shared
+ * unit math; block A's flat ×10 provision unit + its fitting COUNT), and the
+ * field packing (via op_queue.h's op_make_trade / op_make_transfer /
+ * op_make_outfit, at the retail offsets each family uses). RE:
  * docs/findings/trade-window.md §"The op-builder".
  *
  * Faithful boundary — what is HERE vs deliberately NOT:
- *   HERE: the exact opcode/amount/field derivation block C performs once a
- *     click is resolved to (good, column) — verified against the dispatcher
- *     jump table (0x537030) and the push-adjusted record stores.
+ *   HERE: the exact opcode/amount/field derivation each block performs once a
+ *     click is resolved to (good/fitting, column) — verified against the
+ *     dispatcher jump table (0x537030) and the push-adjusted record stores.
  *   NOT here: the widget layer that DETECTS the click (the repeat-click
- *     helper FUN_004c78b0 over the per-good buy/sell button arrays
+ *     helper FUN_004c78b0 over the per-row buy/sell button arrays
  *     window+0xe8/+0xec, the qty-button selection via keys '1'..'4', the
- *     Tick's per-good Max / price refresh) — the caller supplies the
- *     resolved (good, column); the per-good Max / capacity / current-load
- *     values are read straight off a parchment view (they are computed by
- *     that Tick from the town + ship records, still unmodeled). The second
- *     op family (blocks A/B). The submit transport itself (op_queue.c).
+ *     Tick FUN_004a81b0's per-row Max / price / count refresh) — the caller
+ *     supplies the resolved (row, column) + the per-row Max/capacity values,
+ *     read straight off a parchment view (the Tick computes them from the
+ *     town + ship + office records, still unmodeled). The submit transport
+ *     itself (op_queue.c). NB block A's provision goods (ids 20..23) build a
+ *     faithful opcode-8 op, but the port's warehouse handler currently gates
+ *     good < ECON_NGOODS (pm102's 20-good narrowing; retail gates < 0x18), so
+ *     the MOVE for those four goods is deferred with the goods-20..23 model —
+ *     quirk #87.
  */
 #ifndef OPENMARE_TRADE_WINDOW_H
 #define OPENMARE_TRADE_WINDOW_H
@@ -99,17 +107,42 @@ enum {
 /*
  * Warehouse-mode partner types (window+0xf0) — the SECOND op family's modes,
  * the counterparts to the block-C market modes above. When you own an office
- * in a docked ship/convoy's town, the parchment opens in one of these and its
- * columns build the moneyless warehouse GOODS transfer (opcodes 8 / 0x1b)
- * instead of a market trade. (Office warehouse mode 5 — the goods+fittings
- * "manage my Kontor" view, block A of FUN_004a8cf0 — is NOT ported here; its
- * ×10-unit goods loop and its shared-index fittings loop (opcode 9) depend on
- * the parchment Tick's field layout, a separate slice. See trade_window.c.)
+ * in a docked ship/convoy's town, the parchment opens in one of these:
+ *   - ship 0 / convoy 3 (block B) — the moneyless warehouse GOODS transfer of
+ *     the 20 trade goods (opcodes 8 / 0x1b), trade_window_build_transfer_op.
+ *   - office 5 (block A) — the office/OUTFIT view for one ship: a 4-good
+ *     PROVISION transfer (opcode 8, trade_window_build_office_goods_op) + a
+ *     fittings/aux transfer (opcode 9, trade_window_build_outfit_op). Here
+ *     window+0xf4 is the SHIP being outfitted (not an office-owner merchant),
+ *     window+0xf8 the town.
  */
 enum {
     TRADE_PARTNER_SHIP_WH   = 0,   /* ship,   warehouse mode -> opcode 0x08 */
     TRADE_PARTNER_CONVOY_WH = 3,   /* convoy, warehouse mode -> opcode 0x1b */
+    TRADE_PARTNER_OFFICE_WH = 5,   /* office/outfit mode -> opcodes 0x08 + 0x09 */
 };
+
+/*
+ * Block A specifics (the office/outfit view). The 4 PROVISION goods it moves
+ * are a fixed 4-entry table (retail 0x69854c = {0x14,0x15,0x16,0x17} — goods
+ * 20..23, the non-trade slots at the tail of the 24-wide ship/office ware
+ * arrays). Their quantity uses a flat ×10 unit (NOT block C's barrel/load
+ * conversion): amount = display-qty × 10 internal units, no barrel-flag, no
+ * load floor.
+ */
+#define TRADE_OFFICE_NGOODS 4    /* rows in the block-A provision-goods loop */
+#define TRADE_OFFICE_UNIT   10   /* internal units per display-qty (the ×10) */
+
+/* The 4 provision good ids (retail table 0x69854c), indexed by the block-A
+ * goods ROW 0..TRADE_OFFICE_NGOODS-1. */
+extern const uint8_t trade_office_goods[TRADE_OFFICE_NGOODS];
+
+/*
+ * Block A's fitting-loop TYPE space. Rows map to op `amount` values -1..5:
+ * the FIRST row is the AUXILIARY row (type -1, which the outfitting handler
+ * routes to aux mode via its UNSIGNED `>= OUTFIT_NFITTINGS` compare — see
+ * outfitting.c); the next six are fitting types 0..5. */
+#define TRADE_OUTFIT_AUX_TYPE (-1)   /* the aux row's raw op amount (ebp-5, ebp=4) */
 
 /* 1 load = 10 barrels; 1 barrel = 200 internal stock units (so 1 load =
  * 2000). The window quotes barrel-goods in barrels and load-goods in loads. */
@@ -176,5 +209,50 @@ int trade_window_build_op(const trade_parchment_t *w, uint16_t good, int buy,
  */
 int trade_window_build_transfer_op(const trade_parchment_t *w, uint16_t good,
                                    int to_ship, op_t *out);
+
+/*
+ * Build a block-A PROVISION-goods transfer op (opcode 8) — the office/outfit
+ * view's 4-good goods loop (partner type 5, FUN_004a8cf0 @ 0x4a8f04). `row` is
+ * the goods row 0..TRADE_OFFICE_NGOODS-1; the good is trade_office_goods[row]
+ * (ids 20..23). Like block B's two columns / directions:
+ *   to_ship != 0 : WITHDRAW office -> ship (dir 1). qty capped by sell_max[good]
+ *                  AND the ship's free hold; amount = qty × TRADE_OFFICE_UNIT.
+ *   to_ship == 0 : DEPOSIT  ship -> office (dir 0). qty capped by buy_max[good]
+ *                  only (no hold clamp).
+ * Same field packing as block B (op_make_transfer: partner=window+0xf4 @+8,
+ * good @+0xa, owner=DAT_006dfc14 @+0xc, dir @+0xe) and the same deliberate
+ * sell_max↔withdraw / buy_max↔deposit cross-wiring. The unit is a FLAT ×10 (no
+ * barrel/load conversion): the withdraw free-hold clamp works in internal units
+ * (free = hold_capacity - hold_current×200; if qty×10 > free, qty = free/10).
+ *
+ * NB the view's buy_max/sell_max must be indexed up to good 23 here (≥24 wide),
+ * not just ECON_NGOODS. The op builds faithfully, but see the file header:
+ * the port's warehouse handler currently gates good < ECON_NGOODS, so the MOVE
+ * for goods 20..23 is deferred (quirk #87).
+ *
+ * Fills *out and returns 1 on a submittable op; returns 0 (leaving *out
+ * untouched) when `row` is out of range or the resolved amount is 0.
+ */
+int trade_window_build_office_goods_op(const trade_parchment_t *w, int row,
+                                       int to_ship, op_t *out);
+
+/*
+ * Build a block-A ship OUTFITTING transfer op (opcode 9) — the office/outfit
+ * view's fittings loop (FUN_004a8cf0 @ 0x4a90a0). `fitting_type` is the raw op
+ * amount: TRADE_OUTFIT_AUX_TYPE (-1) selects the AUXILIARY row, 0..5 a fitting
+ * type. `install` picks the column/direction: nonzero = INSTALL office->ship
+ * (buy column, dir bit clear); zero = REMOVE ship->office (sell column, the
+ * op's town|dir dword gets bit 31 set). `count_max` is the per-row Max the Tick
+ * computed (retail widget[+0x1c] for install / widget[+0] for remove) — the
+ * caller resolves it like the row; the count = min({1,5,50,count_max}[qty_button],
+ * count_max).
+ *
+ * Packs via op_make_outfit: amount=fitting_type @+4, town=window+0xf8|dir @+8,
+ * ship=window+0xf4 @+0xc, count @+0x10 — the outfitting.c / op_outfit_* layout.
+ * Fills *out and returns 1 on a submittable op; returns 0 (leaving *out
+ * untouched) when the resolved count is 0.
+ */
+int trade_window_build_outfit_op(const trade_parchment_t *w, int fitting_type,
+                                 int install, int count_max, op_t *out);
 
 #endif /* OPENMARE_TRADE_WINDOW_H */

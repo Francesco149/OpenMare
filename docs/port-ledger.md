@@ -17,7 +17,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - touched: **138** (3.2% of engine-proper) — tested 90, ported 48
 - code bytes touched: **4.8%** (85,048 / 1,767,587 B of engine-proper)
 - unported: **9044**
-- orphan refs in src/ not in this table: 48 (34 are SGL-DLL `0x05*`, 14 other)
+- orphan refs in src/ not in this table: 49 (34 are SGL-DLL `0x05*`, 15 other)
 
 ## tested (90) — ported + host unit suite
 

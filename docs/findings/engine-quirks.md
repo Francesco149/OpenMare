@@ -3167,3 +3167,52 @@ Two more oddities in the same handler:
 > unsigned-min-of-signed-div; host-tested incl. the negative-hold edge). The
 > fitting weight table is quirk #81's `0x672cb4` (`{1000,1000,2000,2000,2000,
 > 1000}`). See quirk #85 (the fourth record layout) + `findings/trade-window.md`.
+
+---
+
+## 87. The trade window's office/outfit mode (block A) moves 4 non-trade "supply" goods (ids 20..23) in a flat ×10 unit — and the warehouse handler DOES admit them
+
+`FUN_004a8cf0`'s block A (partner type **5**, `0x4a8f04`) is the parchment's
+office/OUTFIT view for one ship. It has two sub-loops that share the `ebp` row
+counter, and both hold surprises:
+
+- **The 4-good PROVISION loop (opcode 8, `ebp` 0..3).** The good id is NOT the
+  row — it is `byte [0x69854c + ebp]`, a fixed 4-entry table = **{0x14, 0x15,
+  0x16, 0x17}** = goods **20..23**, the four slots at the tail of the 24-wide
+  ship/office ware arrays (`ship+0x54`, `office+0x4`) that are BEYOND the 20
+  tradeable goods. Their quantity uses a **flat ×10** unit: `amount =
+  display_qty × 10` internal units — NO barrel-flag branch, NO ×200/×2000
+  conversion, NO load floor (contrast block B/C). The withdraw free-hold clamp
+  works directly in internal units (`free = hold_capacity − hold_current×200;
+  if qty×10 > free, qty = free/10`). This matches `ships.c`'s `ship_ware_unit`,
+  which already returns **10** for `good >= ECON_NGOODS` ("supply slots"). So
+  these four goods are moneyless provisions (food / ship stores) shuttled
+  ship↔Kontor, distinct from the market economy.
+
+  **Correction:** `warehouse.c` (pm102) had narrowed its handler's good gate
+  from retail's `good < 0x18` to `good < ECON_NGOODS` (20), on the stated
+  premise that "the supply slots 20..23 are never window-built for a warehouse
+  op." Block A **disproves that** — it window-builds opcode-8 transfers for
+  exactly those goods. The gate is restored to retail's `< 0x18` (=
+  `TRADE_NWARES`), and `wh_unit` grows the same `>= ECON_NGOODS → 10` supply
+  branch, so the provision transfer now moves end-to-end.
+
+- **The fitting/aux loop (opcode 9, `ebp` 4..10).** The fitting TYPE is `ebx =
+  ebp − 5`, so the SEVEN rows carry types **−1, 0, 1, 2, 3, 4, 5**: the first
+  row (`ebp = 4`) is type **−1**, the AUXILIARY row — and −1 (`0xffffffff`)
+  routes to aux mode precisely because the outfitting handler's fitting-vs-aux
+  test is an UNSIGNED `>= OUTFIT_NFITTINGS(6)` compare (quirk #86). The build
+  side reads the per-row count Max from a widget struct `esi + ebp*4 + 0x6dc`:
+  `[+0x1c]` = installable (buy column), `[+0]` = removable (sell column).
+  INSTALL is the buy column (op's town|dir dword left clear); REMOVE is the
+  sell column (`edx = window+0xf8; or edx, 0x80000000` — direction in **bit
+  31** of the town field, quirk #85). In this mode `window+0xf4` is the SHIP
+  being outfitted (not an office-owner merchant).
+
+> 📍 r2 `pdf @ 0x004a8cf0` (block A `0x4a8f04..0x4a91d3`) + `px @ 0x69854c`;
+> Tick `FUN_004a81b0` cross-checked for the per-row Max arrays. Ported:
+> `src/trade_window.c` (`trade_window_build_office_goods_op` opcode 8 +
+> `trade_window_build_outfit_op` opcode 9), completing `FUN_004a8cf0`'s
+> op-derivation for all three blocks (C pm101, B pm104, A this session);
+> `src/warehouse.c` gate/`wh_unit` restored; host-tested. See
+> `findings/trade-window.md` §"The op-builder".
