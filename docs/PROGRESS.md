@@ -7,6 +7,93 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-02 (pm98) — M3: the buy/sell TRANSACTION ported — `src/trade_op.{c,h}` composes a new SHIPS cargo/load slice + the affordability solver over minimal merchant/town views (the standing data-model blocker, routed around)
+
+Continuation of pm97's gameplay-trace campaign, pick 2: turn the RE'd-but-
+deferred trade EXECUTION into a live port. Done, host-tested, in three
+logical commits. Autonomous session (user away; no visual/human verification
+needed — pure C + host suite).
+
+The pm97 dispatch framed the buy/sell execution as blocked on "the runtime
+town(0x9f8)/merchant(0x650)/ship records." The unblock: don't model the FULL
+records — model **minimal VIEWS** of exactly the fields the transaction
+reads (the same pattern `econ_town_t` set in pm97), and **seam** the rest.
+That made the whole transaction portable now.
+
+**Slice 1 — the SHIPS cargo/load primitives** (`src/ships.{c,h}` +24 checks;
+commit 1). The three retail "reweigh" fns the trade Ops compose:
+`ship_reweigh` (`FUN_005182b0` — recompute cargo_value/load/hold_penalty/
+crew_need, return FREE hold), `ship_add_cargo` (`FUN_00517fe0` — add cargo at
+a running average purchase price), `ship_mark_dirty` (`FUN_00517770`).
+**r2 was essential**: Ghidra rendered the cargo-value accumulator as a bare
+`__ftol()` with no argument; the disassembly showed `cargo_value +=
+ftol(float32(ware) · avg_price[+0xb4])`. Dumped the fitting weight/crew
+tables (`0x672cb4` u16[6] / `0x672cc8` u8[6]). Added the ship fields these
+touch (avg_price[24], cargo_value, hold_penalty, crew_need, equipment[24],
+aux_hold, pax) and fixed `ship_reset` to seed empty fitting slots to the ≥6
+sentinel retail uses (else a fresh ship levies a phantom 24-slot penalty).
+**Quirk #81**: the stored load rounds UP to 200 but the returned free hold
+uses the un-rounded body count — a silent off-by-≤199 if you conflate them.
+Reuses `economy.h`'s `econ_barrel_flag` for the shared ware-unit table (DRY;
+`ships.o` now links `economy.o`).
+
+**Slice 2 — the affordability inverse-solver** (`src/economy.{c,h}` +section;
+commit 2). `econ_solve_affordable` (`FUN_0052f3e0`) — the "buy as much as my
+money allows" path: 64-bit proportional shrink to an affordable amount (the
+ORIGINAL cost held as a fixed divisor), then a unit-by-unit grow-back capped
+at the desired amount. **Quirk #82**: when the proportional seed rounds below
+one whole unit it early-returns 0/0 — "buy Max" with just under a barrel's
+worth of gold buys *nothing*, not one (faithful; the seed is a heuristic, not
+a floor). Tested vs an exact anchor + an invariant sweep (affordable,
+unit-aligned, maximal, cost-consistent).
+
+**Slice 3 — the transaction** (`src/trade_op.{c,h}` 39 checks; commit 3).
+`trade_op_sell` (`FUN_00537340`) + `trade_op_buy` (`FUN_00537450`) compose
+the price oracle + the cargo/load slice + a **minimal merchant view**
+(gold `+0` / embargo `+0x608`) + the `econ_town_t` stock (mutated in place),
+with **seams** for the town-side reputation/turnover bookkeeping
+(`0x4f8690`/`0x4f8840` — they touch an unmodeled slab of the 0x9f8 town + a
+per-(merchant,town) reputation array). The exact operation ORDER is
+preserved (pricing + bookkeeping read PRE-trade stock; the town-stock move
+happens last). Faithful edges: the embargo gate applies only to merchant
+owners (fleets bypass); the trade-partner flag is NOT re-gated in the handler
+(retail gates the *window* upstream — a non-partner op still dumps cargo for
+0 gold); fleet-owned trades return 0 (retail would credit `merchant[owner]`
+OOB, unreachable via the window). Tests check the COMPOSITION against a fresh
+`econ_price_*` call on a pre-trade snapshot (clamps, gates, deltas, a
+buy→sell round-trip losing gold to the arbitrage spread) — prices aren't
+re-anchored (that's `test_economy`'s job).
+
+Ledger +11 touched / +11 tested (113→124 / 65→76). Full host suite green;
+mingw drop-in links all three (not wired live — like `worldtick`/`economy`,
+standalone host-tested until a consumer calls them). `findings/trade-window.md`
++ `ships-convoys.md` updated (transaction PORTED); quirks #81/#82.
+
+### Next session — likely picks
+
+1. **Wire the transaction to real records** — the standing M3 unblock is now
+   sharply defined: a **world-load deserializer** that populates the views
+   these ports read (the 0x9f8 town-economy record → `econ_town_t` + the
+   trade fields; the 0x650 merchant → `trade_merchant_t` gold/embargo; the
+   live SHIPS array). With that, `trade_op_*` runs on real data and the tick
+   callees (pm80-90) unblock in the same stroke — they wait on the same
+   records. This is the highest-leverage next chip.
+2. **The op-queue** (`FUN_00535760`, the 0x0-0xc0 synced-action dispatcher):
+   trade ops 1/2/0x19/0x1a/0x58/0x59 are cases in it. Porting the dispatch +
+   the enqueue helper (`FUN_0054aa70`) lets the trade window's submit path
+   reach `trade_op_*` end-to-end (and carries the ship/convoy notifications).
+3. **Convoy/office trade variants** — `0x19/0x1a` (`FUN_00539300`) convoy and
+   `0x58/0x59` (`FUN_0053d2b0/3c0`) office sell/buy: same pieces, no ship
+   (office capacity from `office+0x2ec`, gold from the office's merchant).
+4. **The town-side bookkeeping bodies** (`0x4f8690`/`0x4f8840`, the pm98
+   seams): a reputation/turnover model — needs the 0x9f8 town production
+   fields (`+0x2d4/2d8/2dc/2e0`, flags `+0x2c8`) + the per-(merchant,town)
+   `+0x124` reputation array. Deferred with the full records.
+5. **Trace inc-2 live** (pm97 pick 1, deferred to a watched session): author
+   a buy click into `trade_loop.seg.jsonl`, capture retail, and verify the
+   town-stock/merchant-gold deltas match `trade_op_buy` via a `--mem-dump`
+   (gate on the delta relationship — digits are nondeterministic).
+
 ## 2026-07-02 (pm97) — M3: the trade PRICE MODEL fully resolved and PORTED — `src/economy.{c,h}` (the economy Rosetta stone) + the whole buy/sell transaction RE'd end-to-end
 
 Continuation of pm96's gameplay-trace campaign, pick 1: finish the price

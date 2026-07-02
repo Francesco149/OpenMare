@@ -1,7 +1,9 @@
 # Finding: The trade window (CTradeParchment) + the in-game input dispatch
 
-> Last revised: 2026-07-02 (pm97 — price model FULLY RESOLVED + ported
-> `src/economy.c`; initial: gameplay-trace campaign inc-1 RE).
+> Last revised: 2026-07-02 (pm98 — the buy/sell TRANSACTION ported,
+> `src/trade_op.{c,h}` + the cargo/load & affordability-solver slices;
+> pm97 — price model FULLY RESOLVED + ported `src/economy.c`; initial:
+> gameplay-trace campaign inc-1 RE).
 > Binary: `Patrician3.exe`. Method: authored-segtrace replay
 > (`traces/trade_loop.seg.jsonl`, Space @ INGAME+200) + `--call-trace` /
 > `--text-trace` around the keypress frame (539) + static reads.
@@ -207,16 +209,31 @@ if amount > 0:
   `office+0x2ec`, gold from the office's merchant) — all route the same
   two ported price fns.
 
-**Why this isn't ported yet** (deferred, gated on the data model): the
-execution — as opposed to the *pricing*, which IS ported — touches three
-still-unmodeled records: the **ship** (owner `+0`, docked-town `+0x39`,
-cargo `+0x54`, hold recompute `0x5182b0`/`0x517770`/`0x517fe0` — the
-`src/ships.c` domain), the **merchant** (gold `+0`, embargo `+0x608`,
-stride 0x650), and the **town bookkeeping** side-effects (`0x4f8690`
-sell / `0x4f8840` buy) — plus the `0x52f3e0` solver. `src/economy.c`
-deliberately stops at the price boundary; a `src/trade_op.c` will compose
-these once the ship/merchant/town records land (an `*_env_t` seam in the
-`ships.c` style is the shape).
+**PORTED — `src/trade_op.{c,h}` (pm98)**, host-tested (39 checks). The
+transaction now composes the slices landed alongside it:
+
+- the **price oracle** — `econ_price_sell`/`econ_price_buy` (already ported)
+  plus **`econ_solve_affordable`** (the `0x52f3e0` inverse-solver, now ported
+  into `src/economy.c`; quirk #82);
+- the **ship** cargo/load — `0x5182b0`/`0x517fe0`/`0x517770` ported into
+  `src/ships.c` as `ship_reweigh`/`ship_add_cargo`/`ship_mark_dirty` (the
+  x87 cargo-value was r2-recovered; quirk #81);
+- a **minimal merchant VIEW** (`gold +0` / `embargo +0x608`) and the
+  `econ_town_t` stock record (mutated in place);
+- **seams** for the town-side reputation/turnover bookkeeping (`0x4f8690`
+  sell / `0x4f8840` buy) — deferred, they touch an unmodeled slab of the
+  0x9f8 town + a per-(merchant,town) reputation array.
+
+The operation ORDER is preserved exactly (pricing + bookkeeping read
+PRE-trade stock; the town-stock move happens last). Faithful edges kept:
+the embargo gate applies only to merchant owners (`owner < merchant_count`;
+fleets bypass); the trade-partner flag is NOT re-gated in the handler
+(retail gates the *window* upstream — a non-partner op still dumps cargo for
+0 gold); fleet-owned trades return 0 (retail would credit `merchant[owner]`
+OOB, unreachable via the window). What's still NOT ported: the op-queue
+transport (`FUN_00535760` dispatch), the convoy (`0x19/0x1a`) and office
+(`0x58/0x59`) variants, and the FULL 0x9f8 town / 0x650 merchant records +
+the world-load deserializer that will populate the views these ports read.
 
 ### Town record (`DAT_006de508 + town*0x9f8`) — first field map
 

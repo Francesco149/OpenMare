@@ -2943,3 +2943,52 @@ bit-1 "town buys" gate), stock only rises, and there's no specialty term.
 
 > 📍 r2 `pdf @ 0x52e430`. `findings/trade-window.md`. Ported:
 > `src/economy.c` (all three, host-tested). See quirk #79.
+
+## 81. `FUN_005182b0` stores the ship's load rounded UP to 200 but returns free hold from the un-rounded body count
+
+The ship reweigh computes `body = quantized_cargo + pax*2000` (each ware
+already truncated to its unit; `pax` at +0x156 adds 2000 apiece), then does
+two things with it that a naive port would conflate:
+
+- it **stores** `ship+0x118` — the load the speed formula (`FUN_005170f0`)
+  reads — as `round_up(body, 200)`, always a whole multiple of 200;
+- it **returns** the FREE hold as `capacity(+0x10) − hold_penalty(+0x11c) −
+  body`, using the *un-rounded* `body`.
+
+So the number the speed model reads (`+0x118`) can be up to 199 units
+heavier than the number the buy Operation clamps against (the return).
+Baking one value for both — clamping the buy against the rounded `+0x118`,
+or speed-costing the un-rounded body — is a silent off-by-≤199 in both ship
+speed and hold capacity. The `hold_penalty` (+0x11c) itself = over-crew
+`(crew−base_crew[type&3])·400` + Σ fitting weight (table `0x672cb4` u16[6])
++ `aux_hold(+0x154)·10`; **empty fitting slots are a sentinel ≥6** (retail
+fills +0x13c with 7 @`0x517e00` / 0xff @`0x515750`), so a memset-0 ship
+would wrongly count fitting type 0 in all 24 slots and levy a phantom
+penalty.
+
+> 📍 r2 `pdf @ 0x5182b0` — the x87 `cargo_value += ftol(float32(ware) ·
+> avg_price[+0xb4])` accumulation was Ghidra-invisible (bare `__ftol()`),
+> recovered by disassembly this session. Ported: `src/ships.c ship_reweigh`,
+> host-tested. Same subsystem as quirk #78 (at-sea wear).
+
+## 82. The "buy Max" affordability solver buys NOTHING when its proportional estimate rounds below one whole unit
+
+`FUN_0052f3e0` (the buy-price inverse the op-2 handler invokes when a
+merchant can't afford the requested amount) seeds an affordable quantity by
+proportional scaling — `amount = amount · budget / cost₀`, rounded DOWN to a
+whole barrel/load — then grows it back one unit at a time. But when that
+first estimate rounds to **0** (`budget·desired < cost₀·unit` — the budget
+is worth less than one whole unit *at the desired scale*), the function
+early-returns **0/0**: it buys nothing, even though a single barrel/load
+would in fact be affordable. So pressing "buy Max" with just under a unit's
+worth of gold buys zero, not one — the proportional seed is a heuristic, not
+a floor, and retail never falls back to "try one unit."
+
+The shrink loop's divisor `cost₀` is the *original* (desired-amount) cost,
+held fixed across iterations — the step is a constant `budget/cost₀`, not a
+re-derived secant. All arithmetic is 64-bit (`__allmul`/`__alldiv`) because
+`amount·budget` overflows 32 bits.
+
+> 📍 r2 `pdf @ 0x52f3e0`. Ported: `src/economy.c econ_solve_affordable`,
+> host-tested; consumed by `src/trade_op.c trade_op_buy`. See quirk #80
+> (the buy-side edge cases the price it inverts is built from).

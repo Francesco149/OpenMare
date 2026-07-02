@@ -10,8 +10,16 @@
 > (free lists, list heads, the five pirate-fleet slots), and resolves the
 > identities of `[0x6cbdc8]` (nav singleton = p3-lib class35) and
 > `[0x6cbdd8]` (sea-map view = p3-lib class37) by cross-reference.
-> Nothing ported yet — this doc is the data-model spec the port needs.
 > Quirks #77 (storm mechanics), #78 (at-sea wear).
+>
+> **Ported since (2026-07-02):** the at-sea core (pm95b — alloc/free,
+> x-order list, speed, storm system, movement) and the **cargo/load slice**
+> (pm98 — `ship_reweigh`/`ship_add_cargo`/`ship_mark_dirty` =
+> `FUN_005182b0`/`517fe0`/`517770`; the reweigh's x87 cargo-value was
+> r2-recovered — quirk #81), both in `src/ships.{c,h}`, host-tested. The
+> cargo/load slice is what `src/trade_op.c` (the buy/sell transaction)
+> composes. Still spec-only: the per-tick state-machine walk, convoy
+> movement (`0x502110`), the in-port AI/autotrade band, the side-record pool.
 
 Binary: `Patrician3.exe`. Decompiled sources under
 `docs/decompiled/by-address/`: `506720.c` (the tick), `5053c0.c` (storm
@@ -398,15 +406,18 @@ distinct opcodes seen: 0, 3, 8, 0x16, 0x22); nav helpers `FUN_00447580`/
 
 ## Port plan sketch
 
-The SHIPS model is now the **best-specified missing runtime data model**:
-container + ship + convoy layouts above are complete enough to implement
-`src/ships.{c,h}` with the two free lists, the five list systems, and the
-state machine as a faithful skeleton (statuses 0/1/2/3/0xf/0x11 first,
-storm tick + wear for sim fidelity). Blockers for a LIVE port remain the
-merchant/town arrays (owner checks, frozen-port bits, moored lists) and
-the operation queue (five opcodes enqueued from here) — but a host-tested
-module with injected stubs for those is feasible now, mirroring the
-worldtick.c pattern.
+The SHIPS model was the **best-specified missing runtime data model**, and
+`src/ships.{c,h}` now realizes it (host-tested): the container (free lists,
+list heads, storm registry, counters), entity alloc/free, the x-order list,
+the byte-exact speed, the storm system, the movement step (pm95b), and the
+**cargo/load slice** (pm98). What's still spec-only in this doc: the per-tick
+state-machine WALK itself (the three list loops + the five fleet-slot daily
+pump — this module's primitives are what it composes), convoy movement
+(`0x502110`) and the convoy pump, and the in-port AI/autotrade band. Those
+stay blocked on a LIVE port's merchant/town arrays (owner checks, frozen-port
+bits, moored lists) and the operation queue (five opcodes enqueued from
+here) — the same standing data-model + op-queue blocker the trade transaction
+routes around with minimal views + seams.
 
 > 📍 r2 byte-checks this session: `ecx` receivers at `0x50676c`
 > (slot object → FUN_00514000), `0x50688d`/`0x5068bb`/`0x506f59`/
