@@ -1,6 +1,12 @@
 # Finding: The trade window (CTradeParchment) + the in-game input dispatch
 
-> Last revised: 2026-07-02 (pm102 — the WAREHOUSE GOODS transfer ported:
+> Last revised: 2026-07-02 (pm103 — the ship OUTFITTING transfer ported:
+> `src/outfitting.{c,h}` = the warehouse family's THIRD op (opcode 9,
+> `FUN_00538210`), installing/removing FITTINGS + AUXILIARY units against the
+> office's fitting inventory — a fourth `op_make_outfit` record layout,
+> `op_dispatch` routes `OP_XFER_FIT`; host-tested; quirk #86. The second op
+> family (quirk #84) is now COMPLETE (8 + 9 + 0x1b all ported). Prior:
+> pm102 — the WAREHOUSE GOODS transfer ported:
 > `src/warehouse.{c,h}` = the second op family's opcodes 8 (ship↔office) + 0x1b
 > (convoy↔office), the moneyless in-Kontor cargo move; `op_dispatch` routes both
 > with the re-purposed field layout; host-tested. Same session: opcode 9 decoded
@@ -324,9 +330,42 @@ over the `trade_world_t` view + the `resolve_office` seam, composing the ported
 ship reweigh/mark-dirty + the new per-unit `ship_stow_cargo` (`ships.c`) +
 `office_stow_cargo` (static). `op_dispatch` now routes opcodes 8/0x1b too, with
 second-family accessors (`op_xfer_partner/good/owner/dir`) + `op_make_transfer`;
-host-tested (`tests/test_warehouse.c`, +70). Opcode **9** (the fittings
-transfer, `OP_XFER_FIT`) stays an unported seam — it needs the office
-fitting-inventory model + the weight table `0x672cb4` (quirk #85).
+host-tested (`tests/test_warehouse.c`, +70).
+
+**PORTED (pm103): opcode 9, the ship OUTFITTING transfer, is
+`src/outfitting.{c,h}`** — `outfit_transfer` (`FUN_00538210`) installs
+(`office → ship`) / removes (`ship → office`) fittings + auxiliary units over
+the `trade_world_t` view + `resolve_office`, reusing the exposed
+`ship_fitting_weight` table (quirk #81) + `ship_reweigh`. It reads two new
+`trade_office_t` VIEW fields — `fitting_stock[6]` (`office+0x124`,
+weight-denominated) + `aux_pool` (`office+0x2bc`). `op_dispatch` routes
+`OP_XFER_FIT` with a FOURTH record layout (`op_make_outfit` + `op_outfit_*`:
+town|dir@+8 bit31, ship@+0xc, count@+0x10, type/aux@+4); host-tested
+(`tests/test_outfitting.c`, +78). The direction / clamp / inventory oddities are
+quirk #86. **The trade window's second op family (quirk #84) is now COMPLETE:
+all three opcodes (8, 9, 0x1b) are ported.** What stays a seam is only the
+window BUILDER (blocks A/B of `FUN_004a8cf0`) that originates these ops — the
+same seam the goods transfer has.
+
+**The outfitting record + fitting model (opcode 9):**
+
+| field | off | meaning |
+|-------|-----|---------|
+| amount | `+0x04` | fitting TYPE 0..5, or `≥ 6` selects AUXILIARY mode |
+| town\|dir | `+0x08` | town in the low byte; **bit 31 = direction** (set = remove ship→office, clear = install office→ship) |
+| ship | `+0x0c` | entity index (dword) |
+| count | `+0x10` | number of fittings / aux units to move |
+
+- **fitting slots** `ship+0x13c` (24 bytes): a TYPE `0..5`, or a sentinel
+  `≥ 6` = "no fitting": **6** = the paired-occupied odd half of a HEAVY mount
+  (weight ≥ 2000 claims an even+odd PAIR — type in the even, 6 in the odd),
+  **7** = a light-mount marker (an empty odd half flagging its even neighbour as
+  a preferred LIGHT slot), **0xff** = generic empty. LIGHT install fills any
+  even slot whose odd partner is 7 first, then any empty slot; the office
+  inventory is **weight-denominated** (count = `fitting_stock[type] /
+  weight[type]`). Gates: in-port + town-match + office-resolve, plus a
+  **convoy-leader remove gate** (a valid convoy's leader can't be stripped
+  unless `convoy.flags & 2` = all-same-owner).
 
 ### Op-1 handler = the economy model's Rosetta stone (`FUN_00537340`)
 

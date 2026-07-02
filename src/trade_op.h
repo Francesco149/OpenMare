@@ -145,12 +145,22 @@ int trade_op_convoy(const trade_world_t *w, uint16_t convoy_id, uint8_t owner,
  *   town       office+0x2c6  (u8)       the town this office sits in
  * (The capacity office+0x2ec is NOT read by these handlers — retail gates
  * warehouse capacity at the trade window, not in the op.)
+ *
+ * The last two fields are read ONLY by the ship OUTFITTING transfer (opcode
+ * 0x09, src/outfitting.c), never by the goods trade ops:
+ *   fitting_stock  office+0x124 + type*4   per fitting-type inventory, stored
+ *                                          WEIGHT-denominated (available count =
+ *                                          fitting_stock[type] / weight[type]);
+ *                                          each unit moves weight[type] of it
+ *   aux_pool       office+0x2bc            available auxiliary-unit count
  */
 struct trade_office_s {
     int32_t  stock[TRADE_NWARES];
     float    avg_price[TRADE_NWARES];
     uint16_t owner;
     uint8_t  town;
+    int32_t  fitting_stock[6];
+    int32_t  aux_pool;
 };
 
 /*

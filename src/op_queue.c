@@ -6,6 +6,7 @@
  */
 #include "op_queue.h"
 #include "warehouse.h"
+#include "outfitting.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -34,6 +35,18 @@ op_t op_make_transfer(uint32_t opcode, int32_t amount, uint16_t partner,
     return o;
 }
 
+op_t op_make_outfit(int32_t amount, uint16_t ship, uint16_t town, int strip,
+                    uint32_t count)
+{
+    op_t o;
+    o.w[0] = OP_XFER_FIT;
+    o.w[1] = (uint32_t)amount;                             /* type / aux mode @4 */
+    o.w[2] = (uint32_t)town | (strip ? 0x80000000u : 0u);  /* town@8 (byte), dir@bit31 */
+    o.w[3] = ship;                                         /* ship @0xc (dword) */
+    o.w[4] = count;                                        /* count @0x10 */
+    return o;
+}
+
 int op_is_ported(uint32_t opcode)
 {
     switch (opcode) {
@@ -44,6 +57,7 @@ int op_is_ported(uint32_t opcode)
     case OP_OFFICE_SELL:
     case OP_OFFICE_BUY:
     case OP_XFER_SHIP:
+    case OP_XFER_FIT:
     case OP_XFER_CONVOY:
         return 1;
     default:
@@ -103,6 +117,12 @@ int op_dispatch(const op_t *op, const trade_world_t *w)
                                          op_xfer_good(op), op_amount(op),
                                          op_xfer_dir(op));
     }
+    case OP_XFER_FIT:
+        /* the OUTFITTING transfer: a FOURTH record layout (op_outfit_*) — the
+         * ship resolves its own office through w->resolve_office in the handler. */
+        return outfit_transfer(w, op_outfit_ship(op), op_outfit_town(op),
+                               op_amount(op), op_outfit_remove(op),
+                               (int)op_outfit_count(op));
     default:
         return 0;   /* seam: every other 0x0..0xc0 handler is unported */
     }

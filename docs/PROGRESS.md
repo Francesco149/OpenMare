@@ -7,6 +7,83 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-02 (pm103) — M3: the ship OUTFITTING transfer ported — `src/outfitting.{c,h}` installs/removes FITTINGS + AUXILIARY units ship↔office against the Kontor's fitting inventory (the warehouse family's THIRD op, opcode 9); the second op family (quirk #84) is now COMPLETE (8/9/0x1b all ported); quirk #86
+
+Continuation of pm102's gameplay-trace campaign, pick 3: the last member of the
+trade window's second op family — opcode 9, the ship OUTFITTING transfer
+(`FUN_00538210`), which pm102 decoded (quirk #85) and left as the `OP_XFER_FIT`
+seam. Done, host-tested, one logical unit. Autonomous session (pure C + host
+suite + r2 RE; no visual/human verification).
+
+**Ported `FUN_00538210` into `src/outfitting.{c,h}`** (78 host checks) — kept a
+SEPARATE file on quirk #85's explicit warning ("do not fold opcode 9 into
+warehouse.c"). `outfit_transfer` moves ship FITTINGS (the `equipment[24]` slots
+`ship+0x13c`) and AUXILIARY units (`ship+0x154`) to/from the office's own
+fitting inventory, with NO gold and NO price curve — the free "fit out my ship
+from my Kontor's armoury" action, the counterpart to the goods transfer.
+INSTALL (office→ship) vs REMOVE (ship→office) is the DIRECTION bit — op+8 bit
+31, NOT op+0xe. `amount@+4 ≤ 5` = a fitting TYPE, `> 5` = AUXILIARY mode; the
+count is at op+0x10 — a **fourth** interpretation of the 5-dword record (quirk
+#85), packed by the new `op_make_outfit` + read via `op_outfit_*`.
+
+**The fitting model (r2-verified, `ship_reweigh` already half-touched it).**
+The 24 slots hold a TYPE `0..5` or a sentinel `≥ 6`: **6** = the paired half of
+a HEAVY mount (weight `≥ 2000` claims an even+odd PAIR, type in the even + 6 in
+the odd), **7** = a light-mount marker (an empty odd half flagging its even
+neighbour), **0xff** = generic empty. LIGHT fittings (weight `< 2000`) fill any
+7-flagged even slot first, then any empty slot. The weight table `0x672cb4`
+(`{1000,1000,2000,2000,2000,1000}`, quirk #81) is now **exposed from `ships.h`**
+(un-static'd) so both the reweigh and the outfitting share it. Two new
+`trade_office_t` VIEW fields carry the office's armoury: `fitting_stock[6]`
+(`office+0x124`, **weight-denominated** — count = `stock/weight`) + `aux_pool`
+(`office+0x2bc`, a plain count; each aux unit costs 10 hold).
+
+**r2 was load-bearing again (the pm98/pm99/pm102 lesson).** Confirmed the office
+lookup is `__thiscall this=GAME_WORLD` with stack args `(ship.owner, ship.town,
+0)` (same as opcode 8; the Ghidra `CONCAT22` was noise); the `ret` (no
+immediate) confirming a zero-stack-arg `__thiscall(ecx=record)`; and three
+oddities Ghidra alone would have blurred, now **quirk #86**: (a) the free-hold
+clamp is an UNSIGNED compare of a SIGNED `idiv`, so an **over-full ship (free
+hold < 0) reads as "unlimited"** and still fits out — a naive signed-min port
+does the opposite; (b) the office inventory is weight-denominated; (c) the
+light-fitting REMOVE runs a provably-dead second pass (the port keeps one). The
+convoy-integrity REMOVE gate (a valid convoy's leader can't be stripped unless
+`convoy.flags & 2` = all-same-owner) is modelled faithfully.
+
+**Wired into `op_dispatch`** as `OP_XFER_FIT` (opcode 9) with the fourth field
+layout; `op_is_ported(9)` now true. Every test binary that links `op_queue.o`
+(op_queue/trade_window/warehouse) also links `outfitting.o`. Tests +78
+(`tests/test_outfitting.c`: light/heavy install with the 6/7 sentinels, the
+office-stock + free-hold clamps, the quirk-#86 negative-hold edge, aux
+install/remove with both clamps, light remove + the even-half-of-heavy guard,
+heavy remove clearing the pair, an install↔remove inventory round-trip, the
+gates, all three arms of the convoy-leader gate, and the op_queue layout /
+dispatch / submit-drain). One stale `test_warehouse.c` assertion flipped
+(opcode 9 is no longer a seam). Full host suite green (outfitting 78; warehouse
+70; op_queue 73; ships 132 unchanged). The mingw drop-in links `outfitting.o`
+(auto via `$(wildcard *.c)`); not wired live (no CTradeParchment widget layer
+originates the click). `findings/trade-window.md` + `ships-convoys.md` +
+`engine-quirks.md` updated; quirk #86 added.
+
+### Next session — likely picks
+
+1. **The widget layer that ORIGINATES the click** (still pm101/pm102's pick 1)
+   — port enough of the CTradeParchment Tick (`FUN_004a81b0`) + the repeat-click
+   helper `FUN_004c78b0` + the '1'..'4' qty-key selection so a real click drives
+   `trade_window_build_op` AND the two transfer builders (blocks A/B, which
+   originate the warehouse GOODS + OUTFITTING ops — now that all their handlers
+   are ported, the builder is the last upstream hop). Larger, only partly
+   host-testable.
+2. **Wire the transactions to real records** — the standing M3 unblock: a
+   world-load deserializer populating the views (`econ_town_t` +
+   `trade_merchant_t` + `trade_office_t` incl. the new fitting-inventory fields
+   + a live SHIPS array) + the office lookup `FUN_005308a0` behind
+   `resolve_office`. Highest leverage, biggest RE lift; unblocks the tick
+   callees too. See `save-load.md`.
+3. **The town-side bookkeeping bodies** (`0x4f8690`/`0x4f8840`, the pm98/pm99
+   seams) — deferred with the full 0x9f8 town + per-(merchant,town) reputation
+   records.
+
 ## 2026-07-02 (pm102) — M3: the WAREHOUSE GOODS transfer ported — `src/warehouse.{c,h}` moves cargo ship/convoy↔office for free (the second op family's opcodes 8 + 0x1b); `op_dispatch` routes both; opcode 9 decoded and found to be the ship OUTFITTING transfer, not a convoy variant (quirk #85)
 
 Continuation of pm101's gameplay-trace campaign, pick 3: the WAREHOUSE-TRANSFER

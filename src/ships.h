@@ -291,6 +291,12 @@ typedef struct {
 extern const uint16_t ship_base_speed[4];   /* 0x0067366c (p3-lib base_speed_ptr) */
 extern const uint8_t  ship_base_crew[4];    /* 0x00673664 */
 
+/* Fitting weight table 0x00672cb4 (u16[6]): the hold each fitting type consumes
+ * (ship_reweigh's penalty). Types 0/1/5 are LIGHT (1000), 2/3/4 HEAVY (2000).
+ * Exposed for the outfitting transfer (src/outfitting.c), which reads it to
+ * size each install/remove against the office's fitting inventory. */
+extern const uint16_t ship_fitting_weight[6];
+
 void ships_init(ships_t *s);
 void ships_destroy(ships_t *s);   /* frees the arrays + any owned routes */
 

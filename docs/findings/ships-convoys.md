@@ -26,9 +26,16 @@
 > cost) and divides the running average by the un-rounded total BEFORE
 > re-rounding the hold — used by the moneyless warehouse transfer
 > (`src/warehouse.c`, the ship/convoy↔office move that also walks this member
-> list) to carry the office's valuation into the ship. Still spec-only: the
-> per-tick state-machine walk, convoy movement (`0x502110`), the in-port
-> AI/autotrade band, the side-record pool.
+> list) to carry the office's valuation into the ship. pm103 exposed the
+> **`ship_fitting_weight[6]` table** (`0x672cb4` = `{1000,1000,2000,2000,2000,
+> 1000}`; types 0/1/5 LIGHT, 2/3/4 HEAVY) from `ships.h` so the **ship
+> OUTFITTING transfer** (`src/outfitting.c`, opcode 9 `FUN_00538210`) can size
+> installs/removes into the `equipment[24]` slots (`ship+0x13c`) + `aux_hold`
+> (`ship+0x154`) against the office's fitting inventory — the same slots +
+> weights `ship_reweigh` reads for its hold penalty (quirk #81), now exercised
+> end-to-end (the 6/7 slot sentinels, quirk #86). Still spec-only: the per-tick
+> state-machine walk, convoy movement (`0x502110`), the in-port AI/autotrade
+> band, the side-record pool.
 
 Binary: `Patrician3.exe`. Decompiled sources under
 `docs/decompiled/by-address/`: `506720.c` (the tick), `5053c0.c` (storm

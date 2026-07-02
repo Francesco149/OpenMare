@@ -7725,6 +7725,7 @@
    "status": "tested",
    "src": [
     "src/op_queue.h",
+    "src/outfitting.h",
     "src/trade_window.c",
     "src/trade_window.h"
    ]
@@ -17217,6 +17218,7 @@
    "is_thunk": false,
    "status": "tested",
    "src": [
+    "src/outfitting.c",
     "src/ships.c",
     "src/ships.h"
    ]
@@ -17306,6 +17308,7 @@
    "is_thunk": false,
    "status": "tested",
    "src": [
+    "src/outfitting.c",
     "src/ships.c",
     "src/ships.h"
    ]
@@ -19791,6 +19794,8 @@
    "status": "tested",
    "src": [
     "src/op_queue.h",
+    "src/outfitting.c",
+    "src/outfitting.h",
     "src/warehouse.h"
    ]
   },

@@ -315,7 +315,8 @@ uint32_t ship_speed(const ship_t *ship)
  *   fitting crew    0x00672cc8 (u8[6]):  crew each fitting needs
  * (r2 `pv2`/`pxb` this session; slots +0x13c index them, 0..5 valid).
  */
-static const uint16_t ship_fitting_weight[6] =
+const uint16_t ship_fitting_weight[6] =        /* NB: exposed (ships.h) — the
+                                                * outfitting transfer reads it */
     { 1000, 1000, 2000, 2000, 2000, 1000 };
 static const uint8_t  ship_fitting_crew[6] =
     { 9, 10, 22, 24, 30, 18 };

@@ -27,7 +27,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x43d030 | FUN_0043d030 | 4029 | menu_scene.c, menu_scene.h |
 | 0x444d30 | FUN_00444d30 | 734 | navmap.c, navmap.h, worldload.h |
 | 0x497130 | FUN_00497130 | 3461 | worldtick.h |
-| 0x4a8cf0 | FUN_004a8cf0 | 2457 | op_queue.h, trade_window.c, trade_window.h |
+| 0x4a8cf0 | FUN_004a8cf0 | 2457 | op_queue.h, outfitting.h, trade_window.c (+1) |
 | 0x4ad680 | FUN_004ad680 | 522 | view.h |
 | 0x4b1980 | FUN_004b1980 | 245 | view.c, view.h |
 | 0x4b1b10 | FUN_004b1b10 | 56 | view.c, view.h |
@@ -65,10 +65,10 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x516840 | FUN_00516840 | 103 | ships.c, ships.h |
 | 0x516cc0 | FUN_00516cc0 | 1058 | ships.h |
 | 0x5170f0 | FUN_005170f0 | 117 | ships.c, ships.h |
-| 0x517770 | FUN_00517770 | 53 | ships.c, ships.h |
+| 0x517770 | FUN_00517770 | 53 | outfitting.c, ships.c, ships.h |
 | 0x517fe0 | FUN_00517fe0 | 219 | ships.c, ships.h |
 | 0x5180c0 | FUN_005180c0 | 259 | ships.c, ships.h |
-| 0x5182b0 | FUN_005182b0 | 420 | ships.c, ships.h |
+| 0x5182b0 | FUN_005182b0 | 420 | outfitting.c, ships.c, ships.h |
 | 0x51e8d0 | FUN_0051e8d0 | 199 | tow.h |
 | 0x52e1d0 | FUN_0052e1d0 | 596 | economy.c, economy.h |
 | 0x52e430 | FUN_0052e430 | 713 | economy.c, economy.h |
@@ -84,7 +84,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x537340 | FUN_00537340 | 270 | op_queue.h, trade_op.c, trade_op.h |
 | 0x537450 | FUN_00537450 | 434 | op_queue.h, trade_op.c, trade_op.h |
 | 0x538100 | FUN_00538100 | 260 | op_queue.h, warehouse.c, warehouse.h |
-| 0x538210 | FUN_00538210 | 1134 | op_queue.h, warehouse.h |
+| 0x538210 | FUN_00538210 | 1134 | op_queue.h, outfitting.c, outfitting.h (+1) |
 | 0x539300 | FUN_00539300 | 937 | op_queue.h, trade_op.c, trade_op.h |
 | 0x5396b0 | FUN_005396b0 | 647 | op_queue.h, warehouse.c, warehouse.h |
 | 0x53d2b0 | FUN_0053d2b0 | 260 | op_queue.h, trade_op.c, trade_op.h |

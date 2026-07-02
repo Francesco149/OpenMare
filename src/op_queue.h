@@ -83,6 +83,15 @@ static inline uint16_t op_xfer_good(const op_t *o)    { return (uint16_t)(o->w[2
 static inline uint16_t op_xfer_owner(const op_t *o)   { return (uint16_t)o->w[3]; }
 static inline uint8_t  op_xfer_dir(const op_t *o)     { return (uint8_t)(o->w[3] >> 16); }
 
+/* Outfitting (opcode 0x09) accessors — the FOURTH interpretation of the 5
+ * dwords (quirk #85): town in the low byte of w[2] with the DIRECTION in bit 31
+ * (set = remove ship->office), the ship at w[3], the count at w[4]; the fitting
+ * TYPE / aux-mode selector is still op_amount() (w[1]). Read via op_make_outfit. */
+static inline uint16_t op_outfit_town(const op_t *o)   { return (uint16_t)(o->w[2] & 0xffu); }
+static inline int      op_outfit_remove(const op_t *o) { return (o->w[2] & 0x80000000u) != 0; }
+static inline uint16_t op_outfit_ship(const op_t *o)   { return (uint16_t)o->w[3]; }
+static inline uint32_t op_outfit_count(const op_t *o)  { return o->w[4]; }
+
 /*
  * The ported gameplay opcodes (the trade-transaction family; FUN_00535760
  * cases). `partner` is the ship id (ship ops), convoy id (convoy ops), or
@@ -105,12 +114,13 @@ enum {
  * NOT op_good/op_partner/op_town), so a record can only be decoded once its
  * opcode picks the family. Built by op_make_transfer, dispatched to
  * warehouse.c. Opcode 0x09 is the ship OUTFITTING transfer (fittings + aux) —
- * a THIRD, distinct thing that is NOT a goods transfer and is unported (quirk
- * #85); it is named here only so the constant isn't mistaken for a goods op.
+ * a THIRD, distinct thing that is NOT a goods transfer (quirk #85): it uses a
+ * FOURTH record layout (op_make_outfit / op_outfit_*) and dispatches to
+ * outfitting.c, so its record must never be decoded with the op_xfer_* fields.
  */
 enum {
     OP_XFER_SHIP   = 0x08,   /* FUN_00538100 -> warehouse_transfer_ship   */
-    OP_XFER_FIT    = 0x09,   /* FUN_00538210 -> ship fittings/aux — SEAM  */
+    OP_XFER_FIT    = 0x09,   /* FUN_00538210 -> outfit_transfer           */
     OP_XFER_CONVOY = 0x1b,   /* FUN_005396b0 -> warehouse_transfer_convoy */
 };
 
@@ -135,6 +145,16 @@ op_t op_make_trade(uint32_t opcode, int32_t amount, uint16_t good,
  */
 op_t op_make_transfer(uint32_t opcode, int32_t amount, uint16_t partner,
                       uint16_t good, uint16_t owner, uint8_t dir);
+
+/*
+ * Build an OUTFITTING (opcode 0x09) op record — the fourth field layout (quirk
+ * #85): `amount` is the fitting TYPE (0..5) or >= OUTFIT_NFITTINGS for aux;
+ * `town` goes in the low byte of w[2] with `strip` (nonzero = remove
+ * ship->office) in bit 31; `ship` at w[3]; `count` at w[4]. Read by the
+ * op_outfit_* accessors + op_amount, dispatched to outfitting.c.
+ */
+op_t op_make_outfit(int32_t amount, uint16_t ship, uint16_t town, int strip,
+                    uint32_t count);
 
 /* 1 if `opcode` has a ported handler in op_dispatch, 0 if it is a seam. */
 int op_is_ported(uint32_t opcode);

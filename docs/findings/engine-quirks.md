@@ -3127,11 +3127,43 @@ into the same `equipment[24]` model `ship_reweigh` already reads for its hold
 penalty.
 
 So "the warehouse family" is really **two goods-transfer opcodes (8, 0x1b,
-PORTED in `src/warehouse.c`) plus one outfitting opcode (9, a separate future
-slice)** — it needs the office fitting-inventory model + the weight table, none
+`src/warehouse.c`) plus one outfitting opcode (9, `src/outfitting.c`)** — the
+outfitting op needs the office fitting-inventory model + the weight table, none
 of which the goods transfer touches. Do not fold opcode 9 into `warehouse.c`;
 it is its own thing.
 
 > 📍 r2 `pdf @ 0x00538210`. The equipment slots + weight table are the same the
-> ship fitting model uses (`ships-convoys.md`, `ship_reweigh`). Unported seam:
-> `op_dispatch` leaves opcode 9 (`OP_XFER_FIT`) at its default no-op.
+> ship fitting model uses (`ships-convoys.md`, `ship_reweigh`). PORTED (pm103):
+> `src/outfitting.c`, wired into `op_dispatch` as `OP_XFER_FIT` with a fourth
+> `op_make_outfit` record layout; host-tested. See quirk #86 for its clamp/
+> inventory oddities.
+
+---
+
+## 86. The outfitting transfer clamps with an UNSIGNED compare of a SIGNED division — so an over-full ship reads as "unlimited hold"
+
+`FUN_00538210` (the ship outfitting transfer, opcode 9) sizes each fitting/aux
+install against the ship's free hold: `count = min(count, free_hold / weight)`.
+The division is a signed `idiv` (free hold can be **negative** — an
+over-capacity ship), but the min is compiled as an **unsigned** compare
+(`cmp/jbe`, `0x53853c`/`0x5384c8`). So when `free_hold < 0`, `free_hold /
+weight` is a small negative that reinterprets as a huge unsigned, and the clamp
+does NOT restrict — an over-full ship can still be fitted out, bounded only by
+the office's stock and the free equipment slots. The aux install's `free_hold /
+10` clamp has the identical shape. (A naive signed-min port would instead clamp
+`count` to a negative and install nothing — the opposite behaviour.)
+
+Two more oddities in the same handler:
+- **The office's fitting inventory is WEIGHT-denominated.** `office+0x124 +
+  type*4` is not a count — it is a total weight: the available count is
+  `stock / weight[type]`, and each unit moved is `± weight[type]`. A Kontor
+  holding "3 light cannons" (weight 1000 each) stores **3000**, not 3.
+- **The light-fitting REMOVE runs a provably-dead second pass.** After the
+  first high→low slot scan removes every match up to `count`, an identical
+  second scan runs; by then every removable slot is already `0xff`, so it can
+  never remove anything the first pass didn't. The port keeps a single pass.
+
+> 📍 r2 `pdf @ 0x00538210`. Ported: `src/outfitting.c` (`clamp_by_div` = the
+> unsigned-min-of-signed-div; host-tested incl. the negative-hold edge). The
+> fitting weight table is quirk #81's `0x672cb4` (`{1000,1000,2000,2000,2000,
+> 1000}`). See quirk #85 (the fourth record layout) + `findings/trade-window.md`.

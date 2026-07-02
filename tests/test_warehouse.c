@@ -477,7 +477,7 @@ static void test_op_layout(void)
 
     EXPECT(op_is_ported(OP_XFER_SHIP),   "opcode 8 ported");
     EXPECT(op_is_ported(OP_XFER_CONVOY), "opcode 0x1b ported");
-    EXPECT(!op_is_ported(OP_XFER_FIT),   "opcode 9 (fittings) is a seam");
+    EXPECT(op_is_ported(OP_XFER_FIT),    "opcode 9 (outfitting) ported too");
 }
 
 /* op_dispatch routes opcode 8/0x1b to warehouse.c with the re-purposed fields,
