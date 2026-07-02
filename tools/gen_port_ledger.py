@@ -117,7 +117,17 @@ CURRENT_PHASE = (
     "three standing deep-dive candidates FUN_006281f0 (6713B) / "
     "FUN_0051ba10 (927B) / FUN_004f7bb0 (2470B); (f) trace a singleton's "
     "class (DAT_006cbb10 / DAT_006e5558 / DAT_006cc3e8) — see the port plan "
-    "in findings/game-world-tick.md."
+    "in findings/game-world-tick.md. GAMEPLAY-TRACE campaign (pm96-97, the "
+    "user's course change: drive the port from the trading loop): the "
+    "trade window opens (Space, CTradeParchment, findings/trade-window.md) "
+    "and the TOWN TRADE-PRICE MODEL is fully RE'd and PORTED — "
+    "src/economy.{c,h} (FUN_0052e1d0 sell / FUN_0052e430 buy: gold = "
+    "base_price[good] * integral of a piecewise-linear multiplier over the "
+    "stock the trade moves; 20-good tables dumped; quirks #79/#80; "
+    "host-tested), the engine's universal price oracle (25+39 call sites). "
+    "The buy/sell EXECUTION (op handlers FUN_00537340/450) is RE'd but "
+    "deferred — it, like the tick callees, waits on the runtime "
+    "town(0x9f8)/merchant(0x650)/ship records, now the top unblock target."
 )
 CURRENT_BLOCKER = (
     "None hard-blocking. Top fidelity item: the water palette loads "

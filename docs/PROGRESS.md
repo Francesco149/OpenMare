@@ -7,6 +7,99 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-02 (pm97) — M3: the trade PRICE MODEL fully resolved and PORTED — `src/economy.{c,h}` (the economy Rosetta stone) + the whole buy/sell transaction RE'd end-to-end
+
+Continuation of pm96's gameplay-trace campaign, pick 1: finish the price
+formula. Done — and ported and host-tested — plus the transaction
+execution RE'd end-to-end. Autonomous session (user away; human
+verification deferred).
+
+**RE — the two price fns FULLY RESOLVED** (`findings/trade-window.md`
+§"Price functions — FULLY RESOLVED", x87 read of `FUN_0052e1d0` sell /
+`FUN_0052e430` buy). Both are **`__thiscall`** on the fixed **economy
+singleton `0x6de3d8`** (pm96's pseudocode missed the `this`); stack args
+`(good, town, amount)`. The model:
+
+```
+gold = ftol( base_price[good] * INTEGRAL of M(s) ds )
+```
+
+integrated (trapezoidally — `fmul 0.5` @ `0x66bc58`) over the stock the
+trade *moves* (sell raises town stock, buy lowers it). `M(s)` is
+piecewise-linear through the good's 4 stock thresholds
+(`town+0x4f0+good*0x10`), with **asymmetric** level sets — the arbitrage
+spread: SELL `[E64,1.4,1.0,0.7,0.5]` (`0x673a08`), BUY
+`[4.0,1.5,1.0,0.8,0.6]` (`0x6739e8`). Resolves pm96's two open items:
+(a) the **per-good base-price factor = table `0x673a18`** (20 goods,
+dumped + mapped to names via `0x6c0bb0`: grain 0.055 … skins 3.3825 —
+the premium goods are exactly the strategy guides' high-profit list);
+(b) the sell zero-stock level **E64 = `*(float*)(this+0x64)=0x6de43c` is a
+difficulty VARIABLE** (default 2.0, alt 2.2/1.8), not a constant. Buy-side
+edges: **overshoot** charged flat 4.0×, hard **reserve floor** (200
+barrel / 2000 load = the manual's silent no-op), **specialty** good 1.15×
+(`town+0x6f0`). Quirks **#79, #80**. Correction to pm96: the sell/buy
+gates (`byte 0x76d & 1` vs `dword 0x76c & 0x100`) are the **same physical
+bit** — one "town is a trade partner" flag.
+
+**PORT — `src/economy.{c,h}` + `tests/test_economy.c` (52 checks, green)**.
+The 20-good tables (base price / barrel flag / names) dumped verbatim;
+`econ_area_curve()` integrates the curve (flat 4.0 below stock 0 = the buy
+overshoot); `econ_price_sell/buy` apply the gate, E64, reserve floor,
+overshoot, specialty. Area in double but base_price as the exact float32
+constants, so results reproduce retail's ftol off-by-ones (`1.4f*170 →
+237`, not 238). Test: integrator vs an **independent 200k-step
+dense-sample reference**, hand-computed anchors, difficulty ordering,
+every edge, the buy>sell spread. `econ_town_t` is a minimal VIEW of the
+retail 0x9f8 record; a deserializer will map it. Ledger +2 (113 touched /
+65 tested). mingw drop-in links it.
+
+**RE — the transaction EXECUTION, end-to-end** (op-1 sell `FUN_00537340`
+already had; op-2 buy `FUN_00537450` now). A buy adds two clamps a sale
+doesn't need: **hold-space** (`FUN_005182b0`) and **affordability**
+(`FUN_0052f3e0` — a 64-bit iterative **price-curve inverse-solver**: the
+"buy Max within my gold" path), with whole-barrel/load rounding
+(÷200/÷2000). Then cargo/gold/stock moves + town bookkeeping
+(`0x4f8690` sell / `0x4f8840` buy). **Merchant model anchor**
+(`FUN_005303c0`): `merchant[id] = *(GAME_WORLD+0x78) + id*0x650` (stride
+**0x650**, gold `+0`, embargo `+0x608`) — cross-confirms quirk #61.
+The two ported price fns are the engine's **universal price oracle** —
+**25 sell + 39 buy call sites** (trade window, op handlers, office/convoy,
+the whole merchant-AI / auto-trade / world-init economy). Display
+cross-check: CTradeParchment::Tick (`0x4a8480`/`0x4a850e`) prices each
+good row with exactly these two fns → `"%u"` — the port's numbers ARE the
+retail display.
+
+**Why the EXECUTION isn't ported** (deliberate boundary): it touches the
+still-unmodeled **ship** (owner/town/cargo — `src/ships.c` domain),
+**merchant** (gold/embargo, stride 0x650), and **town** runtime records —
+the same standing data-model blocker the tick callees hit. `economy.c`
+stops at the price boundary; a `src/trade_op.c` composes the execution
+once those records land (`*_env_t` seam, `ships.c` style).
+
+### Next session — likely picks
+
+1. **Trace inc-2 live** (frida, deferred to a watched session): author the
+   `1`-key + a buy click at fixed coords into `trade_loop.seg.jsonl`,
+   capture retail, and verify the town-stock/merchant-gold deltas match
+   `econ_price_buy` via a `--mem-dump` of the town record
+   (`0x6de508+town*0x9f8`) + merchant. Digits are nondeterministic
+   (determinism #4) so gate on the *delta relationship*, not absolutes.
+2. **Unblock the runtime data model** — the town-economy record (0x9f8;
+   have stock/thresholds/specialty/flags) + merchant (0x650; gold/embargo)
+   + ship trade fields. This is THE standing M3 blocker (tick callees AND
+   the trade execution wait on it); the anchors are now concrete. Then
+   `src/trade_op.c` (op-1/op-2 execution) falls out.
+3. **Parchment render skeleton** (pm96 pick 2): window base (SetVisible
+   `0x4b21a0`) + `scripts/parchment.ini` geometry + the per-row draw
+   (`FUN_004a7390`) fed by `econ_price_*` over a baked town fixture; then
+   port-side INGAME keystate + Space poll so `trade_loop.seg.jsonl`
+   replays on the port. (Visual — human verify when back.)
+4. **Trace inc-3**: ESC close → F8 sea map (big new-view arc, CSeaMap
+   class37).
+5. Standing pm95b picks (ships slice 2 `FUN_00506720`, convoy movement
+   `FUN_00502110`, the `FUN_00535760` opcode table — the trade ops
+   1/2/0x19/0x1a/0x58/0x59 are cases in it).
+
 ## 2026-07-02 (pm96) — M3: gameplay-trace campaign opens — the trading loop researched, `traces/trade_loop.seg.jsonl` opens the retail trade window, the whole open path RE'd (`CTradeParchment`, new `findings/trade-window.md` + `findings/gameplay-trading-loop.md`)
 
 Course change (user): step off the at-sea/combat RE and drive the port

@@ -331,11 +331,21 @@ bulk goods (grain 0.055, timber 0.0275, bricks 0.04) are cheap — the base
 table IS the economy's value backbone. Ported: `src/economy.{c,h}`
 (host-tested, 20-good table + both curves).
 
-The displayed buy/sell columns are cached per-good in the window object
-(`[good+0x149]` town stock, `[good+0x162]` own stock, `[good+0x17b]`/
-`[good+0x18f]` prices); their refresh site (calling the two fns with the
-qty-per-click for the *displayed* average) is still to be read — it will
-cross-check the formula live.
+**Display cross-check (pm97): the window shows exactly these two fns.**
+The refresh site is read — CTradeParchment::Tick (`FUN_004a81b0`) prices
+each good row live: `0x4a8480` = `FUN_0052e430(good, town, qty)` (buy),
+`0x4a850e` = the sell mirror, each formatted `"%u"` (`0x6bb000`) into a
+per-row buffer (`window+0x72c`, via sprintf `0x64df80`). `qty` is the
+selected qty-per-click (`window+0x520`: 1 / 5 / 0x32 / per-good Max
+`window+good*4+0x588`) converted to internal units (×200 / ×2000). So the
+**displayed unit price = econ_price_buy/sell(good, town, qty) / qty** —
+the port's numbers ARE the retail display, no separate display model.
+
+These two fns are the engine's **universal price oracle**: 25 sell + 39
+buy call sites — the trade window, the op handlers (`0x537xxx`), the
+office/convoy handlers, and the whole merchant-AI / auto-trade / world-
+init economy (`0x41xxxx`, `0x519xxx`, `0x522-524xxx`, `0x52bxxx`, …). The
+`src/economy.c` port is a high-leverage central piece.
 
 ## Determinism note (matters for port testing)
 
