@@ -147,3 +147,53 @@ int econ_price_buy(int good, const econ_town_t *t, int amount)
 
     return econ_ftol(cost);
 }
+
+/* FUN_0052f3e0 — the buy-price inverse-solver. See economy.h for the
+ * contract. Retail's 64-bit __allmul/__alldiv shrink loop keeps the
+ * ORIGINAL cost as a fixed divisor (a fixed proportional step budget/cost0
+ * per iteration), then grows back one unit at a time capped at the desired
+ * amount. */
+void econ_solve_affordable(int good, const econ_town_t *t, int budget,
+                           int *inout_cost, int *inout_amount)
+{
+    int amount, cost0, cost, unit;
+
+    if (!t || good < 0 || good >= ECON_NGOODS) {   /* defensive */
+        *inout_cost = 0; *inout_amount = 0; return;
+    }
+    if (budget < 1) {                              /* retail: param_3 < 1 */
+        *inout_cost = 0; *inout_amount = 0; return;
+    }
+    cost0 = *inout_cost;                           /* cost of the desired amount */
+    if (cost0 < 1) {                               /* DEVIATION: retail div0 guard
+                                                    * (caller passes a >0 price) */
+        *inout_cost = 0; *inout_amount = 0; return;
+    }
+    amount = *inout_amount;
+    unit = econ_barrel_flag[good] ? 200 : 2000;    /* whole barrel / load */
+
+    /* shrink: scale the amount by budget/cost0 (64-bit) until affordable */
+    for (;;) {
+        amount = (int)(((int64_t)amount * (int64_t)budget) / (int64_t)cost0);
+        amount = (amount / unit) * unit;           /* down to whole units */
+        if (amount == 0) {
+            *inout_cost = 0; *inout_amount = 0; return;
+        }
+        cost = econ_price_buy(good, t, amount);
+        if (budget >= cost)
+            break;
+    }
+
+    /* grow: add whole units while still affordable and <= the desired */
+    for (;;) {
+        int next = amount + unit;
+        *inout_cost = cost;                        /* cost of the current amount */
+        if (*inout_amount < next)                  /* would exceed the desired */
+            break;
+        cost = econ_price_buy(good, t, next);
+        if (cost >= budget)                        /* next unit unaffordable */
+            break;
+        amount = next;
+    }
+    *inout_amount = amount;
+}

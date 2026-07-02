@@ -14,12 +14,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **4164** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 5018
 - non-thunk engine functions total: 9182 (of 9217 incl. thunks)
-- touched: **116** (2.7% of engine-proper) — tested 68, ported 48
-- code bytes touched: **3.9%** (68,443 / 1,767,587 B of engine-proper)
-- unported: **9066**
+- touched: **117** (2.7% of engine-proper) — tested 69, ported 48
+- code bytes touched: **3.9%** (68,756 / 1,767,587 B of engine-proper)
+- unported: **9065**
 - orphan refs in src/ not in this table: 48 (34 are SGL-DLL `0x05*`, 14 other)
 
-## tested (68) — ported + host unit suite
+## tested (69) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -64,6 +64,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x51e8d0 | FUN_0051e8d0 | 199 | tow.h |
 | 0x52e1d0 | FUN_0052e1d0 | 596 | economy.c, economy.h |
 | 0x52e430 | FUN_0052e430 | 713 | economy.c, economy.h |
+| 0x52f3e0 | FUN_0052f3e0 | 313 | economy.c, economy.h |
 | 0x5303c0 | FUN_005303c0 | 24 | minimap.c, worldtick.h |
 | 0x530e80 | FUN_00530e80 | 548 | worldtick.c, worldtick.h |
 | 0x5310d0 | FUN_005310d0 | 142 | worldrender.c, worldtick.c, worldtick.h |

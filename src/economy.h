@@ -127,4 +127,17 @@ int econ_price_sell(int good, const econ_town_t *t, int amount, float sell_scarc
  * surcharge. FUN_0052e430. */
 int econ_price_buy(int good, const econ_town_t *t, int amount);
 
+/* The buy-price curve INVERSE — retail FUN_0052f3e0, the trade Operation's
+ * "buy as much as my money allows" path. Precondition (the caller's, always
+ * true where retail invokes it): the desired amount is UNaffordable, i.e.
+ * on entry *inout_amount holds the desired amount and *inout_cost its
+ * econ_price_buy cost, with budget < *inout_cost. On return *inout_amount /
+ * *inout_cost hold the largest whole-unit amount (<= the desired) whose cost
+ * fits `budget`, and that exact cost — or 0/0 if not even one whole unit
+ * fits. Method (verbatim): a 64-bit proportional shrink to an affordable
+ * amount, then a unit-by-unit grow-back. Uses econ_price_buy internally, so
+ * it inherits its overshoot / specialty / reserve behavior. */
+void econ_solve_affordable(int good, const econ_town_t *t, int budget,
+                           int *inout_cost, int *inout_amount);
+
 #endif /* OPENMARE_ECONOMY_H */

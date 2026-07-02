@@ -216,6 +216,64 @@ int main(void)
                buy, sell);
     }
 
+    /* ── 7. affordability inverse-solver (FUN_0052f3e0) ─────────────── */
+    {
+        make_town(&town);
+        town.stock[6] = 2000;            /* spices barrel-good, well-stocked */
+        int desired = 1000;
+        int cost0 = econ_price_buy(6, &town, desired);
+        EXPECT(cost0 == 840, "solver setup: cost(1000)=840 (got %d)", cost0);
+
+        /* budget 500 (< 840): the largest whole barrel-count that fits is
+         * 400 units @ 336; the next barrel-step (600) costs 504 > 500.
+         * (Prices carry the float32-truncation off-by-ones of the base
+         * economy — cost(400)=336 not 335 because (double)0.6f > 0.6.) */
+        {
+            int amt = desired, cost = cost0;
+            econ_solve_affordable(6, &town, 500, &cost, &amt);
+            EXPECT(amt == 400 && cost == 336,
+                   "solve budget 500 -> 400 @ 336 (got %d @ %d)", amt, cost);
+            EXPECT(cost == econ_price_buy(6, &town, amt),
+                   "solver cost == price of its amount");
+            EXPECT(amt % 200 == 0, "solver amount is whole barrels");
+            EXPECT(cost <= 500, "solver amount is affordable");
+            EXPECT(econ_price_buy(6, &town, amt + 200) >= 500,
+                   "solver amount is maximal (next barrel unaffordable)");
+        }
+
+        /* budget 0 -> nothing */
+        {
+            int amt = desired, cost = cost0;
+            econ_solve_affordable(6, &town, 0, &cost, &amt);
+            EXPECT(amt == 0 && cost == 0, "budget 0 -> 0/0 (got %d/%d)", amt, cost);
+        }
+        /* budget too small for even one barrel -> nothing (the proportional
+         * shrink rounds below a unit; faithful to retail's early 0/0) */
+        {
+            int amt = desired, cost = cost0;
+            econ_solve_affordable(6, &town, 1, &cost, &amt);
+            EXPECT(amt == 0 && cost == 0, "budget 1 -> 0/0 (got %d/%d)", amt, cost);
+        }
+
+        /* invariant sweep: whenever it returns >0, the amount is unit-aligned,
+         * <= desired, affordable, cost-consistent, and maximal */
+        for (int b = 50; b < cost0; b += 37) {
+            int amt = desired, cost = cost0;
+            econ_solve_affordable(6, &town, b, &cost, &amt);
+            EXPECT(amt % 200 == 0 && amt <= desired,
+                   "sweep b=%d: unit-aligned & <= desired (got %d)", b, amt);
+            if (amt > 0) {
+                EXPECT(econ_price_buy(6, &town, amt) <= b &&
+                       cost == econ_price_buy(6, &town, amt),
+                       "sweep b=%d: affordable & cost-consistent (%d @ %d)",
+                       b, amt, cost);
+                if (amt + 200 <= desired)
+                    EXPECT(econ_price_buy(6, &town, amt + 200) >= b,
+                           "sweep b=%d: maximal", b);
+            }
+        }
+    }
+
     printf("  %d checks, %d failures\n", total, failures);
     if (failures) { printf("FAIL\n"); return 1; }
     printf("OK\n");

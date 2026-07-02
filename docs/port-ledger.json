@@ -6,16 +6,16 @@
   "non_thunk_functions": 9182,
   "engine_proper_functions": 4164,
   "library_tail_functions": 5018,
-  "tested": 68,
+  "tested": 69,
   "ported": 48,
-  "unported": 9066,
+  "unported": 9065,
   "orphan_refs_not_in_function_table": 48,
-  "touched": 116,
+  "touched": 117,
   "pct_touched": 2.7,
   "pct_tested": 1.6,
-  "engine_proper_touched": 112,
+  "engine_proper_touched": 113,
   "bytes_total": 1767587,
-  "bytes_touched": 68443,
+  "bytes_touched": 68756,
   "pct_bytes_touched": 3.9
  },
  "orphan_refs": [
@@ -19045,8 +19045,11 @@
    "name": "FUN_0052f3e0",
    "size": 313,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/economy.c",
+    "src/economy.h"
+   ]
   },
   {
    "va": "0x52f550",
