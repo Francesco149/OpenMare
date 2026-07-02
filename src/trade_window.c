@@ -84,3 +84,59 @@ int trade_window_build_op(const trade_parchment_t *w, uint16_t good, int buy,
                          w->player_merchant, w->town_idx);
     return 1;
 }
+
+int trade_window_build_transfer_op(const trade_parchment_t *w, uint16_t good,
+                                   int to_ship, op_t *out)
+{
+    uint32_t opcode;
+    int      max, qty, barrel, amount;
+
+    if (good >= ECON_NGOODS)
+        return 0;
+
+    /* WITHDRAW (office->ship) reads sell_max + clamps to free hold; DEPOSIT
+     * (ship->office) reads buy_max, no hold clamp — see the header note on the
+     * column/array cross-wiring (window+0x588 vs +0x524 keep their offsets but
+     * flip meaning in warehouse mode). */
+    max = to_ship ? w->sell_max[good] : w->buy_max[good];
+
+    qty = qty_from_button(w->qty_button, max);
+    if (qty > max)                     /* clamp to the per-good Max (button 0..2) */
+        qty = max;
+
+    barrel = econ_barrel_flag[good];   /* 1 = barrel-good, 0 = load-good */
+    if (!barrel)
+        qty *= TRADE_BARRELS_PER_LOAD;      /* loads -> barrels */
+
+    if (to_ship) {
+        /* free-hold clamp — the SAME formula as the block-C buy (capacity is in
+         * internal units; /200 = barrels, matching hold_current). Faithful
+         * edge: an over-capacity ship yields a NEGATIVE rem, so qty goes
+         * negative and a negative amount is submitted; the handler's abs()
+         * turns it back into a withdraw. Retail does the same — its
+         * `test edi,edi; je` skips only an EXACTLY-zero amount, not a negative
+         * one (block C's buy builder shares this edge). */
+        int rem = w->hold_capacity / TRADE_UNITS_PER_BARREL - w->hold_current;
+        if (qty > rem)
+            qty = rem;
+    }
+
+    amount = qty * TRADE_UNITS_PER_BARREL;   /* barrels -> internal units */
+    if (!barrel)
+        amount = amount / TRADE_UNITS_PER_LOAD * TRADE_UNITS_PER_LOAD;
+                                             /* floor to whole loads */
+    if (amount == 0)
+        return 0;   /* retail: `test edi,edi; je` — no op submitted */
+
+    /* opcode = (type==0 ship) ? 0x08 : 0x1b — retail's neg/sbb/and-0x13/add-8
+     * arithmetic (any non-ship warehouse type resolves to the convoy op). */
+    opcode = (w->partner_type == TRADE_PARTNER_SHIP_WH) ? OP_XFER_SHIP
+                                                        : OP_XFER_CONVOY;
+
+    /* op_make_transfer packs partner@8 / good@0xa / owner@0xc / dir@0xe:
+     * partner = window+0xf4 (ship or convoy idx), owner = the acting merchant
+     * DAT_006dfc14, dir = 1 (to ship) / 0 (to office). */
+    *out = op_make_transfer(opcode, amount, w->partner_idx, good,
+                            w->player_merchant, (uint8_t)(to_ship ? 1 : 0));
+    return 1;
+}

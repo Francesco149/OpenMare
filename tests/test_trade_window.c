@@ -11,6 +11,13 @@
  * clamp, and the zero-amount no-op), and the field packing. A final block
  * round-trips a built op through the whole window->submit->drain->dispatch->
  * trade_op path.
+ *
+ * The second half covers the WAREHOUSE-transfer builder (block B of
+ * FUN_004a8cf0, trade_window_build_transfer_op): the ship(0)->0x08 /
+ * convoy(3)->0x1b opcode, the two directions (WITHDRAW office->ship dir 1 with
+ * the free-hold clamp + sell_max array; DEPOSIT ship->office dir 0 with the
+ * buy_max array, no clamp), the shared unit math, the field packing, and a
+ * round-trip that proves the transfer moves goods with NO gold change.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -282,9 +289,204 @@ static void test_roundtrip_through_dispatch(void)
     ships_destroy(&ships);
 }
 
+/* ════════════════════════════════════════════════════════════════════════
+ * Block B — the ship/convoy WAREHOUSE GOODS transfer builder
+ * (trade_window_build_transfer_op).
+ * ════════════════════════════════════════════════════════════════════════ */
+
+/* ── opcode from partner type: ship(0)->0x08, convoy(3)->0x1b, both dirs ── */
+static void test_transfer_opcodes(void)
+{
+    parch_t p;
+    op_t o;
+
+    parch_init(&p, TRADE_PARTNER_SHIP_WH, 3, 1, 2);
+    EXPECT(trade_window_build_transfer_op(&p.v, GOOD_BARREL, 1, &o) &&
+           op_opcode(&o) == OP_XFER_SHIP, "ship withdraw -> 0x08, got %#x", op_opcode(&o));
+    EXPECT(trade_window_build_transfer_op(&p.v, GOOD_BARREL, 0, &o) &&
+           op_opcode(&o) == OP_XFER_SHIP, "ship deposit -> 0x08, got %#x", op_opcode(&o));
+
+    parch_init(&p, TRADE_PARTNER_CONVOY_WH, 3, 1, 2);
+    EXPECT(trade_window_build_transfer_op(&p.v, GOOD_BARREL, 1, &o) &&
+           op_opcode(&o) == OP_XFER_CONVOY, "convoy withdraw -> 0x1b, got %#x", op_opcode(&o));
+    EXPECT(trade_window_build_transfer_op(&p.v, GOOD_BARREL, 0, &o) &&
+           op_opcode(&o) == OP_XFER_CONVOY, "convoy deposit -> 0x1b, got %#x", op_opcode(&o));
+}
+
+/* ── field packing: partner=window+0xf4 @+8, good @+0xa, owner=player @+0xc,
+ *    dir @+0xe (1 = to ship, 0 = to office) — the op_xfer_* / warehouse layout ── */
+static void test_transfer_fields(void)
+{
+    parch_t p;
+    op_t o;
+
+    parch_init(&p, TRADE_PARTNER_SHIP_WH, /*pidx*/ 0x2345, /*town*/ 9, /*player*/ 4);
+
+    EXPECT(trade_window_build_transfer_op(&p.v, GOOD_BARREL, 1, &o), "builds a withdraw op");
+    EXPECT(op_xfer_partner(&o) == 0x2345, "partner=window+0xf4 @ +8, got %#x", op_xfer_partner(&o));
+    EXPECT(op_xfer_good(&o)    == GOOD_BARREL, "good @ +0xa, got %u", op_xfer_good(&o));
+    EXPECT(op_xfer_owner(&o)   == 4, "owner=player @ +0xc, got %u", op_xfer_owner(&o));
+    EXPECT(op_xfer_dir(&o)     == 1, "withdraw dir=1 @ +0xe, got %u", op_xfer_dir(&o));
+
+    EXPECT(trade_window_build_transfer_op(&p.v, GOOD_BARREL, 0, &o), "builds a deposit op");
+    EXPECT(op_xfer_dir(&o) == 0, "deposit dir=0 @ +0xe, got %u", op_xfer_dir(&o));
+}
+
+/* ── unit math (shared with block C): barrel ×200, load ×2000 ── */
+static void test_transfer_units(void)
+{
+    parch_t p;
+    op_t o;
+
+    /* barrel-good deposit: amount = qty * 200 */
+    parch_init(&p, TRADE_PARTNER_SHIP_WH, 0, 0, 0);
+    p.v.qty_button = 1;                 /* 5 */
+    trade_window_build_transfer_op(&p.v, GOOD_BARREL, 0, &o);
+    EXPECT(op_amount(&o) == 5 * 200, "barrel deposit btn1 -> 1000, got %d", op_amount(&o));
+
+    /* load-good deposit: qty*10 barrels *200 = qty*2000, floor is a no-op */
+    p.v.qty_button = 2;                 /* 50 loads */
+    trade_window_build_transfer_op(&p.v, GOOD_LOAD, 0, &o);
+    EXPECT(op_amount(&o) == 50 * 2000, "load deposit btn2 -> 100000, got %d", op_amount(&o));
+}
+
+/* ── the direction picks the Max ARRAY: WITHDRAW reads sell_max, DEPOSIT reads
+ *    buy_max (the deliberate cross-wiring) ── */
+static void test_transfer_max_arrays(void)
+{
+    parch_t p;
+    op_t o;
+
+    parch_init(&p, TRADE_PARTNER_SHIP_WH, 0, 0, 0);
+    p.v.qty_button       = 2;           /* ask 50 */
+    p.sell_max[GOOD_BARREL] = 7;        /* withdraw cap */
+    p.buy_max[GOOD_BARREL]  = 11;       /* deposit  cap */
+
+    trade_window_build_transfer_op(&p.v, GOOD_BARREL, 1, &o);   /* withdraw */
+    EXPECT(op_amount(&o) == 7 * 200, "withdraw uses sell_max(7) -> 1400, got %d", op_amount(&o));
+    trade_window_build_transfer_op(&p.v, GOOD_BARREL, 0, &o);   /* deposit */
+    EXPECT(op_amount(&o) == 11 * 200, "deposit uses buy_max(11) -> 2200, got %d", op_amount(&o));
+}
+
+/* ── WITHDRAW clamps to free hold; DEPOSIT ignores it ── */
+static void test_transfer_hold_clamp(void)
+{
+    parch_t p;
+    op_t o;
+
+    /* capacity 4000 units = 20 barrels, 15 aboard -> 5 barrels of room. Ask 50:
+     * withdraw clamps to 5 (fills the hold), deposit does not (empties it). */
+    parch_init(&p, TRADE_PARTNER_SHIP_WH, 0, 0, 0);
+    p.v.qty_button    = 2;              /* 50 */
+    p.v.hold_capacity = 4000;
+    p.v.hold_current  = 15;
+    trade_window_build_transfer_op(&p.v, GOOD_BARREL, 1, &o);
+    EXPECT(op_amount(&o) == 5 * 200, "withdraw clamped to 5 barrels of room -> 1000, got %d",
+           op_amount(&o));
+    trade_window_build_transfer_op(&p.v, GOOD_BARREL, 0, &o);
+    EXPECT(op_amount(&o) == 50 * 200, "deposit ignores free hold -> 10000, got %d",
+           op_amount(&o));
+}
+
+/* ── the zero-amount no-op + OOB good ── */
+static void test_transfer_noop(void)
+{
+    parch_t p;
+    op_t o;
+
+    parch_init(&p, TRADE_PARTNER_SHIP_WH, 0, 0, 0);
+    p.v.qty_button = 2;
+    p.sell_max[GOOD_BARREL] = 0;        /* withdraw cap 0 */
+    memset(&o, 0xbb, sizeof(o));
+    EXPECT(trade_window_build_transfer_op(&p.v, GOOD_BARREL, 1, &o) == 0,
+           "withdraw Max 0 -> no op");
+    EXPECT(o.w[0] == 0xbbbbbbbbu, "no-op leaves *out untouched");
+    EXPECT(trade_window_build_transfer_op(&p.v, ECON_NGOODS, 1, &o) == 0, "OOB good -> no op");
+}
+
+/* the office resolve seam (retail FUN_005308a0), file-level so its address is
+ * a plain function pointer — matches test_warehouse.c's cb_resolve_office. */
+static trade_office_t *g_rt_office;
+static trade_office_t *cb_resolve_office(void *ctx, uint16_t m, uint16_t t)
+{
+    (void)ctx;
+    return (g_rt_office && m == g_rt_office->owner && t == g_rt_office->town)
+               ? g_rt_office : NULL;
+}
+
+/* ── the whole path: build a WITHDRAW click's op, drain it through dispatch,
+ *    and confirm it moves office stock into the ship with NO gold change ── */
+static void test_transfer_roundtrip(void)
+{
+    ships_t ships;
+    econ_town_t towns[NTOWNS];
+    trade_merchant_t merch[NMERCH];
+    trade_office_t office;
+    trade_world_t w;
+    parch_t p;
+    opq_t q;
+    op_t o;
+    uint16_t sid;
+    ship_t *ship;
+    int32_t gold_before, office_before;
+    int k;
+
+    memset(towns, 0, sizeof(towns));
+    memset(merch, 0, sizeof(merch));
+    memset(&office, 0, sizeof(office));
+    ships_init(&ships);
+
+    office.owner = 0; office.town = 1;
+    office.stock[GOOD_BARREL] = 5000;          /* 25 barrels in the warehouse */
+    office.avg_price[GOOD_BARREL] = 3.0f;
+    g_rt_office = &office;
+    merch[0].gold = 100000;
+
+    memset(&w, 0, sizeof(w));
+    w.ships = &ships; w.towns = towns; w.town_count = NTOWNS;
+    w.merchants = merch; w.merchant_count = NMERCH;
+    w.office_ctx = NULL; w.resolve_office = cb_resolve_office;
+
+    /* a docked, empty merchant-0 ship at town 1, clean equipment (0xff) so the
+     * free-hold math is exactly capacity - load. */
+    sid  = ships_alloc(&ships, 0);
+    ship = &ships.ships[sid];
+    ship->owner = 0; ship->town = 1; ship->type = 0;
+    ship->capacity = 100000; ship->max_health = 6400; ship->health = 6400;
+    ship->status = SHIP_ST_IDLE;
+    for (k = 0; k < 24; k++)
+        ship->equipment[k] = 0xff;
+
+    /* the parchment opened on this ship in warehouse mode; WITHDRAW button 2
+     * (50 barrels) -> amount 10000, but the office only holds 5000. */
+    parch_init(&p, TRADE_PARTNER_SHIP_WH, sid, /*town*/ 1, /*player*/ 0);
+    p.v.qty_button = 2;
+    EXPECT(trade_window_build_transfer_op(&p.v, GOOD_BARREL, 1, &o), "builds the withdraw op");
+    EXPECT(op_amount(&o) == 10000, "amount 10000, got %d", op_amount(&o));
+
+    gold_before   = merch[0].gold;
+    office_before = office.stock[GOOD_BARREL];
+
+    opq_init(&q);
+    opq_submit(&q, &o);
+    EXPECT(opq_drain(&q, &w) == 1, "one op drained");
+    opq_free(&q);
+
+    /* the handler withdrew the office's whole 5000-unit stock (< the 10000
+     * asked): ship hold rose 5000, office emptied, and NO gold moved. */
+    EXPECT(ship->wares[GOOD_BARREL] == 5000, "ship hold +5000, got %d",
+           ship->wares[GOOD_BARREL]);
+    EXPECT(office_before - office.stock[GOOD_BARREL] == 5000,
+           "office stock -5000, got %d", office_before - office.stock[GOOD_BARREL]);
+    EXPECT(merch[0].gold == gold_before, "NO gold change (%d -> %d)",
+           gold_before, merch[0].gold);
+
+    ships_destroy(&ships);
+}
+
 int main(void)
 {
-    printf("test_trade_window: CTradeParchment op-origination (block C)\n");
+    printf("test_trade_window: CTradeParchment op-origination (blocks B + C)\n");
     test_opcodes();
     test_field_packing();
     test_qty_button_units();
@@ -293,6 +495,14 @@ int main(void)
     test_buy_capacity_clamp();
     test_noop_zero();
     test_roundtrip_through_dispatch();
+
+    test_transfer_opcodes();
+    test_transfer_fields();
+    test_transfer_units();
+    test_transfer_max_arrays();
+    test_transfer_hold_clamp();
+    test_transfer_noop();
+    test_transfer_roundtrip();
 
     printf("  %d checks, %d failures\n", total, failures);
     return failures ? 1 : 0;

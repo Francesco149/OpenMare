@@ -96,6 +96,21 @@ enum {
     TRADE_PARTNER_CONVOY = 4,
 };
 
+/*
+ * Warehouse-mode partner types (window+0xf0) — the SECOND op family's modes,
+ * the counterparts to the block-C market modes above. When you own an office
+ * in a docked ship/convoy's town, the parchment opens in one of these and its
+ * columns build the moneyless warehouse GOODS transfer (opcodes 8 / 0x1b)
+ * instead of a market trade. (Office warehouse mode 5 — the goods+fittings
+ * "manage my Kontor" view, block A of FUN_004a8cf0 — is NOT ported here; its
+ * ×10-unit goods loop and its shared-index fittings loop (opcode 9) depend on
+ * the parchment Tick's field layout, a separate slice. See trade_window.c.)
+ */
+enum {
+    TRADE_PARTNER_SHIP_WH   = 0,   /* ship,   warehouse mode -> opcode 0x08 */
+    TRADE_PARTNER_CONVOY_WH = 3,   /* convoy, warehouse mode -> opcode 0x1b */
+};
+
 /* 1 load = 10 barrels; 1 barrel = 200 internal stock units (so 1 load =
  * 2000). The window quotes barrel-goods in barrels and load-goods in loads. */
 #define TRADE_BARRELS_PER_LOAD   10
@@ -125,5 +140,41 @@ enum {
  */
 int trade_window_build_op(const trade_parchment_t *w, uint16_t good, int buy,
                           op_t *out);
+
+/*
+ * Build the warehouse GOODS-transfer op a block-B click submits (block B of
+ * FUN_004a8cf0, the ship/convoy warehouse mode — partner types 0 ship / 3
+ * convoy). This is the op-BUILDER counterpart to warehouse.c's handlers: the
+ * free "load / unload my own Kontor" move, no gold and no price curve.
+ *
+ * `good` is the good id (0..ECON_NGOODS-1; the display row IS the good). Two
+ * columns / directions, matching the two warehouse buttons:
+ *   to_ship != 0 : WITHDRAW office -> ship  (window+0xe8 column, dir byte 1).
+ *                  qty capped by sell_max[good] AND the ship's free hold
+ *                  (hold_capacity/200 - hold_current) — you can only pull in
+ *                  what fits.
+ *   to_ship == 0 : DEPOSIT  ship -> office  (window+0xec column, dir byte 0).
+ *                  qty capped by buy_max[good] only (emptying the ship never
+ *                  overflows the office — retail gates warehouse capacity at
+ *                  the window, not here).
+ *
+ * NOTE the deliberate column/array cross-wiring (faithful to retail): the
+ * WITHDRAW column reads sell_max and the DEPOSIT column reads buy_max. In this
+ * mode the parchment Tick fills window+0x588 (the block-C "sell_max" slot) with
+ * "max withdrawable from the office" and window+0x524 ("buy_max") with "max
+ * depositable from the ship". So the fields keep their offsets but flip meaning.
+ *
+ * The opcode follows the partner type exactly as retail's `(type==0)?8:0x1b`
+ * arithmetic: ship (0) -> OP_XFER_SHIP, anything else -> OP_XFER_CONVOY. The
+ * amount reuses block C's unit math (load-goods pre-scaled ×10, then ×200
+ * barrels, then floor-to-×2000 loads) — see trade_window_build_op.
+ *
+ * Packs partner (ship/convoy idx = window+0xf4) @+8, good @+0xa, owner (the
+ * acting merchant DAT_006dfc14) @+0xc, dir @+0xe — the op_xfer_* / warehouse.c
+ * layout. Fills *out and returns 1 on a submittable op; returns 0 (leaving
+ * *out untouched) when the resolved amount is 0 or `good` is out of range.
+ */
+int trade_window_build_transfer_op(const trade_parchment_t *w, uint16_t good,
+                                   int to_ship, op_t *out);
 
 #endif /* OPENMARE_TRADE_WINDOW_H */

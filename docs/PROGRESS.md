@@ -7,6 +7,91 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-03 (pm104) — M3: the WAREHOUSE-transfer OP-BUILDER ported — `src/trade_window.c trade_window_build_transfer_op` = block B of `FUN_004a8cf0`, turning a ship(0)/convoy(3) warehouse-mode click into the exact moneyless goods op (opcode 8 / 0x1b) that pm102's `warehouse.c` handlers consume — closing the click→op→dispatch→transaction loop for the GOODS transfer
+
+Continuation of pm103's gameplay-trace campaign, **pick 1** (the widget layer
+that ORIGINATES the click), scoped to its clean, high-confidence half: the
+op-DERIVATION for **block B** of the parchment key/click handler
+`FUN_004a8cf0`. Done, host-tested, one logical unit. Autonomous session (pure C
++ host suite + r2 RE; no visual/human verification).
+
+**Why block B and not the whole of pick 1.** `FUN_004a8cf0` (2457 B) fans out
+on the partner-type field `window+0xf0` into THREE routing blocks. pm101 ported
+**block C** (the primary market buy/sell, `trade_window_build_op`) by extracting
+just the op-derivation and leaving the click-detection (the `FUN_004c78b0`
+button arrays + the '1'..'4' qty-key selection) as a seam. This session did the
+same for **block B** (partner types 0 ship / 3 convoy = the warehouse mode),
+which builds the SECOND family's goods ops. It deliberately left **block A**
+(office mode 5) a seam: block A pairs a 4-item **×10-unit** goods loop (opcode 8,
+via a 4-entry table `0x69854c`) with a 6-type **opcode-9 fittings** builder whose
+fitting index (`ebx = ebp − 5`) is carried across from the goods loop through a
+shared `ebp`/`var_14h` — its unit semantics + fragile shared-index loop need the
+parchment Tick (`FUN_004a81b0`) RE'd first. Block B is self-contained and maps
+1:1 onto the pm102 `warehouse.c` handlers, so it's the right clean unit.
+
+**Ported `trade_window_build_transfer_op(view, good, to_ship, &op)`** (26 host
+checks, folded into `tests/test_trade_window.c` — now 56). Block B loops the 20
+goods (`goodsmgr` count `0x40a8f0`, display order `0x698538`), hit-tests two
+columns, and on a hit builds the moneyless transfer op. The derivation (r2-read
+at `0x4a91e1..0x4a9427`):
+
+- **opcode** `(partner_type == 0) ? 0x08 : 0x1b` — retail's branchless
+  `neg; sbb; and 0x13; add 8` off `window+0xf0` (ship 0 → 8, any nonzero →
+  0x1b), landing exactly on `warehouse_transfer_ship` / `_convoy`.
+- **two columns = two directions**, the load-bearing subtlety: col `window+0xe8`
+  → WITHDRAW office→ship (dir 1), qty capped by **`sell_max`** (`+0x588`) AND the
+  free-hold clamp `window+0x734/200 − window+0x584`; col `window+0xec` → DEPOSIT
+  ship→office (dir 0), qty capped by **`buy_max`** (`+0x524`), NO clamp. So the
+  `sell_max`/`buy_max` arrays **keep their block-C offsets but flip meaning** in
+  warehouse mode — a naive port that assumes the left "buy" column reads
+  `buy_max` gets it backwards.
+- **amount** — the SAME unit math as block C's buy (load ×10 → ×200 → floor
+  ×2000); `amount == 0` ⇒ no submit. Faithful edge kept: an over-capacity ship
+  yields a negative withdraw amount that the handler's `abs()` re-withdraws
+  (retail skips only an exactly-zero amount; block C shares this).
+- **fields** `amount@+4 / partner=window+0xf4@+8 / good@+0xa /
+  owner=DAT_006dfc14@+0xc / dir@+0xe` — the `op_xfer_*` layout via
+  `op_make_transfer`.
+
+**r2 was load-bearing again.** The Ghidra gap (2457 B, undefined) meant reading
+the three blocks straight from `pdf`; the stack-var offsets (`afvd`) resolved the
+op record base (`var_1ch`@esp+0x3c → amount@+4, w[2]@+8, w[3]@+0xc), which is how
+the field packing + the `sell_max`↔`buy_max` cross-wiring were pinned. The
+opcode arithmetic (`sbb`/`and 0x13`) and the ×10/×200/×2000 conversions were
+transcribed verbatim.
+
+**Host-tested end to end.** The round-trip builds a WITHDRAW op, submits +
+drains it through `op_dispatch` → `warehouse_transfer_ship`, and asserts the
+office↔ship move touches **no gold** (the distinguishing behavior vs the market
+trade). Coverage: opcode per type, both directions, the field packing, the unit
+math, the direction→Max-array selection (withdraw=`sell_max`, deposit=`buy_max`),
+the withdraw free-hold clamp vs the deposit no-clamp, and the zero/OOB no-ops.
+Full host suite green (trade_window 56; every other suite unchanged); the mingw
+drop-in links cleanly (`$(wildcard *.c)`). No new engine quirk — the
+cross-wiring is faithful field-usage, not a bug; the negative-amount edge is
+block C's, already documented. `findings/trade-window.md` updated (block table +
+the §"Block B" subsection + the "what stays a seam" note now points at block A
+only).
+
+### Next session — likely picks
+
+1. **Block A of `FUN_004a8cf0`** (the office-mode goods+fittings builder) — the
+   last builder block: RE the parchment Tick (`FUN_004a81b0`) enough to nail the
+   ×10 goods unit, the 4-entry `0x69854c` table, and the opcode-9 fittings
+   builder's shared-index loop, then port it alongside block B. Completes the
+   whole `FUN_004a8cf0` op-derivation for all three families.
+2. **Wire the transactions to real records** — the standing M3 unblock (pick 2
+   for several sessions): a world-load deserializer populating the views
+   (`econ_town_t` + `trade_merchant_t` + `trade_office_t` incl. fittings + a live
+   SHIPS array) + the office lookup `FUN_005308a0` behind `resolve_office`.
+   Highest leverage, biggest RE lift; unblocks the tick callees too.
+3. **The town-side bookkeeping bodies** (`0x4f8690` sell / `0x4f8840` buy, the
+   pm98/pm99 seams) — 423 B each; `0x4f8690` is a reputation/turnover
+   accumulator reading a large unmodeled slab of the 0x9f8 town (`+0x2c8` flags,
+   `+0x2d4/8/c/e0`) + 0x650 merchant (`+0x124` per-town reputation matrix,
+   `+0x464`, `+0x49c/+0x4b0` turnover). Portable over extended views but
+   lower-confidence without the data model that populates those fields.
+
 ## 2026-07-02 (pm103) — M3: the ship OUTFITTING transfer ported — `src/outfitting.{c,h}` installs/removes FITTINGS + AUXILIARY units ship↔office against the Kontor's fitting inventory (the warehouse family's THIRD op, opcode 9); the second op family (quirk #84) is now COMPLETE (8/9/0x1b all ported); quirk #86
 
 Continuation of pm102's gameplay-trace campaign, pick 3: the last member of the

@@ -1,6 +1,18 @@
 # Finding: The trade window (CTradeParchment) + the in-game input dispatch
 
-> Last revised: 2026-07-02 (pm103 — the ship OUTFITTING transfer ported:
+> Last revised: 2026-07-03 (pm104 — the WAREHOUSE-transfer OP-BUILDER ported:
+> `src/trade_window.c trade_window_build_transfer_op` = block B of
+> `FUN_004a8cf0`, the ship(0)/convoy(3) warehouse mode → the moneyless goods
+> transfer op (opcode 8 ship / 0x1b convoy). Turns a resolved (good, column)
+> click into the exact op `warehouse.c` consumes: `(type==0)?8:0x1b` opcode, two
+> directions (WITHDRAW office→ship dir 1 + free-hold clamp reading sell_max;
+> DEPOSIT ship→office dir 0 reading buy_max, no clamp), shared ×200/×2000 unit
+> math, field packing partner@8/good@0xa/owner@0xc/dir@0xe. Host-tested by
+> round-tripping build→submit→drain→dispatch→`warehouse_transfer_ship` (NO gold
+> moves). Block A (office mode 5 — the ×10-unit goods loop + the opcode-9
+> fittings loop) stays a seam (its units + shared-index fittings loop need the
+> Tick's field layout). See §"The op-builder". Prior:
+> pm103 — the ship OUTFITTING transfer ported:
 > `src/outfitting.{c,h}` = the warehouse family's THIRD op (opcode 9,
 > `FUN_00538210`), installing/removing FITTINGS + AUXILIARY units against the
 > office's fitting inventory — a fourth `op_make_outfit` record layout,
@@ -233,13 +245,13 @@ turns a resolved buy/sell click into the op the window submits. It fans out
 on the partner-type field `window+0xf0` into **three routing blocks that
 build TWO op families**:
 
-| block | partner types | at | op family |
-|-------|---------------|----|-----------|
-| **C** | 1 ship · 2 office · 4 convoy | `0x4a9427` | the six trade ops (below) |
-| A | 5 office | `0x4a8f04` | second family (opcode 8) |
-| B | 0 ship · 3 convoy | `0x4a91e1` | second family (opcode 8 / 0x1b) |
+| block | partner types | at | op family | ported |
+|-------|---------------|----|-----------|--------|
+| **C** | 1 ship · 2 office · 4 convoy | `0x4a9427` | the six trade ops (below) | pm101 |
+| **B** | 0 ship · 3 convoy | `0x4a91e1` | second family (opcode 8 / 0x1b) | **pm104** |
+| A | 5 office | `0x4a8f04` | second family (opcode 8 goods ×10 + opcode 9 fittings) | seam |
 
-**Block C is the primary manual buy/sell** — the ported one. Per good row it
+**Block C is the primary manual buy/sell** — the first ported. Per good row it
 hit-tests the buy column (`window+0xe8`) and sell column (`window+0xec`) via
 the repeat-click helper `FUN_004c78b0`; on a hit it builds the op and submits
 to queue `0x6df2f0` via `FUN_0054aa70`.
@@ -267,6 +279,52 @@ round-trip build → `opq_submit` → `opq_drain` → `op_dispatch` → `trade_o
 The widget layer that DETECTS the click (the `FUN_004c78b0` button arrays,
 the '1'..'4' qty-button key selection, the Tick's per-good Max/price refresh)
 stays a seam — the caller supplies (good, column) + the view's Max/capacity.
+
+#### Block B — the ship/convoy WAREHOUSE-transfer builder — PORTED (pm104)
+
+Block B (`0x4a91e1`, partner types **0 ship / 3 convoy**) is the op-BUILDER
+counterpart to `warehouse.c`'s handlers: the free "load/unload my own Kontor"
+move. It loops the 20 goods (`goodsmgr` count `0x40a8f0`, display order
+`0x698538`), hit-tests two columns via `FUN_004c78b0`, and on a hit builds the
+moneyless transfer op and submits to `0x6df2f0`. The derivation:
+
+- **opcode** = `(partner_type == 0) ? 0x08 : 0x1b` — retail computes it with the
+  branchless `neg edx; sbb edx,edx; and edx,0x13; add edx,8` idiom off
+  `window+0xf0` (type 0 → 8, any nonzero → 0x1b), matching `warehouse.c`'s
+  `warehouse_transfer_ship` (8) / `warehouse_transfer_convoy` (0x1b).
+- **two columns = two directions** (this is the load-bearing subtlety a naive
+  port gets wrong):
+  - col **`window+0xe8`** → **WITHDRAW office → ship** (dir byte **1**). qty
+    capped by **`sell_max` (`window+0x588+good*4`)** AND the free-hold clamp
+    `window+0x734/200 − window+0x584` (barrels) — you can only pull in what fits.
+  - col **`window+0xec`** → **DEPOSIT ship → office** (dir byte **0**). qty
+    capped by **`buy_max` (`window+0x524+good*4`)** only, no hold clamp (emptying
+    the ship never overflows the office).
+  - So the **`sell_max`/`buy_max` arrays keep their block-C offsets but flip
+    meaning** in warehouse mode (the Tick fills `+0x588` with "max withdrawable
+    from office", `+0x524` with "max depositable from ship"). Do not assume the
+    visually-left "buy" column reads `buy_max` — it reads `sell_max`.
+- **amount** — the SAME unit math as block C's buy path: load-goods pre-scaled
+  ×10 (loads→barrels), then ×200 (→units), then floor-to-×2000 (whole loads);
+  `amount == 0` ⇒ no submit. (Faithful edge: an over-capacity ship makes the
+  withdraw's free-hold `rem` negative, so a NEGATIVE amount is submitted and the
+  handler's `abs()` turns it back into a withdraw — retail's `test edi,edi; je`
+  skips only an exactly-zero amount; block C's buy builder shares this.)
+- **fields** — `amount@+4`, `partner = window+0xf4 @+8`, `good@+0xa`,
+  `owner = DAT_006dfc14 @+0xc`, `dir@+0xe` — the `op_xfer_*` layout, packed via
+  `op_make_transfer`.
+
+Ported as `trade_window_build_transfer_op(view, good, to_ship, &op)` over the
+same `trade_parchment_t` view (reused — the fields align; provenance for
+`hold_capacity`/`hold_current` differs: `window+0x734`/`+0x584` here vs
+`+0x738`/`+0x5e8` for block C). Host-tested (26 checks) incl. a round-trip
+build → dispatch → `warehouse_transfer_ship` proving the office↔ship move
+touches **no gold**. **Block A** (office mode 5) is still a seam: it pairs a
+4-item **×10-unit** goods loop (opcode 8, via a 4-entry table `0x69854c`) with a
+6-type **opcode-9 fittings** loop whose fitting index (`ebx = ebp − 5`) is
+carried across from the goods loop through a shared `ebp`/`var_14h` — the loop
+structure + the ×10 unit + the fitting-button array layout need the parchment
+Tick (`FUN_004a81b0`) RE'd first, so it's deferred.
 
 ### op_dispatch VERIFIED against the dispatcher (`FUN_00535760`)
 
@@ -343,9 +401,13 @@ weight-denominated) + `aux_pool` (`office+0x2bc`). `op_dispatch` routes
 town|dir@+8 bit31, ship@+0xc, count@+0x10, type/aux@+4); host-tested
 (`tests/test_outfitting.c`, +78). The direction / clamp / inventory oddities are
 quirk #86. **The trade window's second op family (quirk #84) is now COMPLETE:
-all three opcodes (8, 9, 0x1b) are ported.** What stays a seam is only the
-window BUILDER (blocks A/B of `FUN_004a8cf0`) that originates these ops — the
-same seam the goods transfer has.
+all three opcodes (8, 9, 0x1b) are ported.** The window BUILDER that originates
+the GOODS transfer (opcodes 8/0x1b) is now ported too — **block B** of
+`FUN_004a8cf0` (`trade_window_build_transfer_op`, pm104; see §"The op-builder").
+What stays a seam is only **block A** (office mode 5: the ×10-unit goods loop +
+the opcode-9 fittings builder) — its unit + shared-index loop structure need
+the parchment Tick RE'd first — plus, for all blocks, the widget layer that
+DETECTS the click.
 
 **The outfitting record + fitting model (opcode 9):**
 
