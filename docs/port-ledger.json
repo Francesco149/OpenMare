@@ -6,16 +6,16 @@
   "non_thunk_functions": 9182,
   "engine_proper_functions": 4164,
   "library_tail_functions": 5018,
-  "tested": 63,
+  "tested": 65,
   "ported": 48,
-  "unported": 9071,
+  "unported": 9069,
   "orphan_refs_not_in_function_table": 48,
-  "touched": 111,
+  "touched": 113,
   "pct_touched": 2.6,
-  "pct_tested": 1.4,
-  "engine_proper_touched": 107,
+  "pct_tested": 1.5,
+  "engine_proper_touched": 109,
   "bytes_total": 1767587,
-  "bytes_touched": 66442,
+  "bytes_touched": 67751,
   "pct_bytes_touched": 3.8
  },
  "orphan_refs": [
@@ -18966,16 +18966,22 @@
    "name": "FUN_0052e1d0",
    "size": 596,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/economy.c",
+    "src/economy.h"
+   ]
   },
   {
    "va": "0x52e430",
    "name": "FUN_0052e430",
    "size": 713,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/economy.c",
+    "src/economy.h"
+   ]
   },
   {
    "va": "0x52e700",

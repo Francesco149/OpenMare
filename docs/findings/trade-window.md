@@ -212,9 +212,15 @@ sell vs buy and are the two float tables at `0x673a08` / `0x6739e8`:
 - SELL constants `0x673a08/0c/10/14` = **1.4 / 1.0 / 0.7 / 0.5**;
   BUY constants `0x6739e8/ec/f0/f4/f8` = **4.0 / 1.5 / 1.0 / 0.8 / 0.6**.
 
+Both gates test **the same physical bit**: sell's `byte(town+0x76d) & 1`
+is byte 0x76d bit 0 = the dword `(town+0x76c)` bit 8 = `0x100` = buy's
+`dword(town+0x76c) & 0x100`. So one flag — "this town is an active trade
+partner" — gates buy and sell alike (corrects the pm96 field map's two
+separate rows).
+
 **SELL** (`FUN_0052e1d0`) — gold *received* selling `amount` to town:
 ```
-if !(town[0x76d] & 1): return 0        ; "town buys this good" gate
+if !(town+0x76c & 0x100): return 0     ; town-is-a-trade-partner gate (byte 0x76d bit0)
 if amount < 1:         return 0
 stock = max(0, town.stock[good])       ; town+4+good*4
 gold  = base_price[good] * area_M_sell(stock, stock+amount)   ; stock RISES
@@ -225,7 +231,7 @@ return ftol(gold)
 
 **BUY** (`FUN_0052e430`) — cost *paid* buying `amount` from town:
 ```
-if !(town[0x76c] & 0x100): return 0    ; "town sells this good" gate
+if !(town+0x76c & 0x100): return 0     ; same trade-partner gate as sell
 stock = town.stock[good]
 reserve = barrel_flag[good] ? 200 : 2000
 if stock < reserve: return 0           ; won't trade below 1 barrel / 1 load — manual's silent no-op

@@ -8,15 +8,15 @@
 ## Port coverage (engine-proper functions of `Patrician3.exe`)
 
 ```
-█░░░░░░░░░░░░░░░░░░░  2.6% touched   (1.4% host-tested, 3.8% of code bytes)
+█░░░░░░░░░░░░░░░░░░░  2.6% touched   (1.5% host-tested, 3.8% of code bytes)
 ```
 
 | status      | count | what it means                                          |
 |-------------|------:|--------------------------------------------------------|
-| tested      |    63 | ported + module covered by the host unit suite       |
+| tested      |    65 | ported + module covered by the host unit suite       |
 | ported      |    48 | reimplemented in src/, no host test for that module  |
-| **touched** | **111** | tested + ported (FUN_ provenance ref in src/)    |
-| unported    |  9071 | exists in engine, never referenced from src/         |
+| **touched** | **113** | tested + ported (FUN_ provenance ref in src/)    |
+| unported    |  9069 | exists in engine, never referenced from src/         |
 
 **Denominator note (read this before judging the %):** the headline % is over
 **engine-proper** functions — the **4164** below
