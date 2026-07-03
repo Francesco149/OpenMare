@@ -1,0 +1,202 @@
+# The GAME_WORLD economic-record model (M3)
+
+Covers `Patrician3.exe` (ImageBase `0x00400000`). Resolves the standing M3
+blocker's *first half* — **what the runtime town / merchant / office records
+are, where they hang off `GAME_WORLD`, and how they are addressed** — the data
+model the whole ported trade loop (`src/economy.c`, `trade_op.c`, `trade_book.c`,
+`warehouse.c`, `outfitting.c`) reads through minimal VIEWS but nothing yet
+populates. The *second half* (the deserializer / initializer that fills these
+arrays) is scoped at the foot of this doc; it is a separate, larger hunt.
+
+> This is the consumer-anchored companion to
+> [`trade-window.md`](trade-window.md) (the transaction) and
+> [`game-world-tick.md`](game-world-tick.md) (the tick). Where those name the
+> records in passing (`DAT_006de508`, `FUN_005303c0`, `FUN_005308a0`), this doc
+> decodes the container + accessors byte-for-byte.
+
+## `GAME_WORLD` (`0x006DE4A0`) is a container of three parallel entity arrays
+
+`GAME_WORLD` is the fixed-address struct at `0x6de4a0`
+([`game-world-tick.md`](game-world-tick.md), quirk #57). Beyond the tick
+counter (`+0x14`) it is, among other things, the **owner of the three
+economic-entity arrays** — towns, merchants, and offices (Kontors) — each a
+heap block of fixed-stride records, addressed as `*(GAME_WORLD + ptr_off) +
+id*stride`. Confirmed from the two accessors below (both take `this = ecx =
+GAME_WORLD`):
+
+| GAME_WORLD off | field | type | meaning |
+|----------------|-------|------|---------|
+| `+0x08` | `office_sentinel` | u16 | the office directory's "null index" terminator (see below); inits to `0x40` |
+| `+0x0a` | `merchant_count` | u16 | live merchant count (`DAT_006de4aa`); `id >= this` = fleet/neutral |
+| `+0x10` | `town_count` | u32 | live town count (`DAT_006de4b0`) |
+| `+0x68` | **`towns`** | ptr | → town array, **stride `0x9f8`** (this IS `DAT_006de508`) |
+| `+0x74` | **`offices`** | ptr | → office array, **stride `0x44c`** (lazily grown, see below) |
+| `+0x78` | **`merchants`** | ptr | → merchant array, **stride `0x650`** |
+| `+0x7e` | `office_freelist` | u16 | head of the office array's free-slot list (alloc bookkeeping) |
+| `+0x8a` | (flag) | u8 | gates one branch of the office allocator |
+
+**`DAT_006de508` is `*(GAME_WORLD+0x68)`, not a separate global.** Every doc so
+far treated `DAT_006de508` as "the town array base, stride 0x9f8"; it is
+literally the `towns` pointer field embedded in `GAME_WORLD` at `+0x68`. This
+unifies the three arrays: `towns@+0x68`, `offices@+0x74`, `merchants@+0x78` are
+the same three-pointer shape, addressed the same way. (The 1011 absolute refs
+to `0x6de508` are all *reads* through the absolute-address form; there is **no**
+absolute *store* — the pointer is written `mov [this+0x68], eax` inside the
+initializer where `GAME_WORLD` is a register, so the literal `0x6de508` never
+appears. Same for the counts: no absolute write to `0x6de4b0`/`0x6de4aa`
+exists.)
+
+## Accessors
+
+### Merchant — `FUN_005303c0` (`merchant[id]`)
+
+24 bytes, `__thiscall (this=GAME_WORLD, int id)`, `ret 4`. Pure index:
+
+```
+merchant[id] = *(u8**)(GAME_WORLD + 0x78) + id*0x650
+```
+
+The `id*0x650` is a lea-chain (`id*101*16`: `lea ×5; lea ×5` → `×25`, `+id` →
+`×101`, `shl 4` → `×1616 = 0x650`), then `+ [ecx+0x78]`. No bounds check — the
+caller gates `id < merchant_count`. (Quirk #61 first cited this;
+now decoded in full.)
+
+### Town — inline `id*0x9f8` (no standalone accessor fn)
+
+The town record address is computed inline wherever needed (e.g. inside
+`FUN_005308a0` at `0x5308e5`): `town*0x9f8` via `lea ×5; shl 6` (`×320`), `sub`
+(`×319`), `shl 3` (`×2552 = 0x9f8`), then `+ [this+0x68]`:
+
+```
+town[id] = *(u8**)(GAME_WORLD + 0x68) + id*0x9f8
+```
+
+The `×0x9f8` fingerprint `c1 e0 06  2b c1  c1 e0 03` (`shl eax,6; sub eax,ecx;
+shl eax,3`) appears at `0x53afaf`, `0x5a701a`, `0x5e3371` (register-specific —
+the real site count is higher; the compiler varies allocation).
+
+### Office (Kontor) — `FUN_005308a0` (the directory lookup)
+
+`__thiscall (this=GAME_WORLD, int town, int merchant, int alloc_flag)`,
+`ret 0xc`. The office array is **not** a flat `id*stride` array keyed by a
+merchant id — it is a pool of `0x44c`-byte records organised as **one singly-
+linked chain per town**, so an office is found by `(town, owning-merchant)`.
+
+The **read path** (`alloc_flag == 0` — the form all six trade Operations call,
+`FUN_005308a0(GAME_WORLD, town, player_merchant, 0)`):
+
+```c
+office_find(town, merchant):
+    if (u16)town     >= GAME_WORLD.town_count[+0x10]:     return NULL
+    if (u16)merchant >= GAME_WORLD.merchant_count[+0xa]:  return NULL
+    sentinel = GAME_WORLD.u16[+0x8]                 // "null index" terminator
+    idx = town[town].u16[+0x784]                    // this town's chain head
+    while idx < sentinel:                           // >= sentinel = end of chain
+        off = &offices[idx]                         // stride 0x44c
+        if off.u16[+0x2c4] == merchant: return off  // owner match
+        idx = off.u16[+0x2ca]                        // next office in this town
+    return NULL
+```
+
+So the office directory is a per-town linked list threaded through the office
+records themselves; at most one office per merchant per town. This is exactly
+`trade_op.h`'s `resolve_office` seam (currently NULL) and is ported in
+`src/office.{c,h}` (read path; host-tested).
+
+**The write path (`alloc_flag != 0`) is deliberately NOT ported** — it is the
+lazy grow-and-insert allocator, and it is UI/state-entangled: it `realloc`s the
+office block (`0x64f7b9` + per-slot ctor `0x4febb0` loop, `add 0x44c`), threads
+the free list (`+0x7e`, `+0x2c8`), then fires **minimap office-marker draws**
+for the local player (`0x590680`/`0x5891c0`, gated on `[0x6dfc14]` local-player
+and `[0x6e51ac]` scrollmap), a global side-table poke
+(`[0x6cbdd8]+0x28cc`), and list lock/unlock (`0x51a850`/`0x51a880`). New offices
+are created when a merchant first trades at / builds in a town — a sim event,
+not something the trade Op read path needs.
+
+**Office record layout** (stride `0x44c`; the trade fields are in
+[`trade-window.md`](trade-window.md) / `trade_op.h`, the directory fields are
+new here):
+
+| office off | type | meaning |
+|------------|------|---------|
+| `+0x004 + good*4` | i32×24 | per-good warehouse stock (internal units) |
+| `+0x124 + type*4` | i32×6 | per fitting-type inventory (weight-denominated) |
+| `+0x2bc` | i32 | auxiliary-unit pool |
+| `+0x2c0` | u32 | (set from `DAT_006de4b4` at create — a gen/counter, unident.) |
+| `+0x2c4` | u16 | **owner** merchant id (`0xffff` = free slot) |
+| `+0x2c6` | u8 | **town** id |
+| `+0x2c8` | u16 | free-list next (allocator bookkeeping) |
+| `+0x2ca` | u16 | **chain next** — next office index in this town's directory |
+| `+0x2ec` | u16 | capacity (× 2000 = hold cap; read at the window, not the op) |
+| `+0x3b8 + good*4` | f32×24 | per-good running average purchase price |
+
+Office ctor `FUN_004febb0` = base ctor `FUN_0052de70` + sub-init
+`FUN_004febd0(0)`.
+
+## Town record (`towns[id]`, stride `0x9f8`) — consolidated field map
+
+The fields the ported trade loop reads, plus the ones this hunt added
+(`+0x784`, `+0x800..`). Semantics are inferred where noted; the offsets/strides
+are byte-confirmed.
+
+| town off | type | meaning | source |
+|----------|------|---------|--------|
+| `+0x004 + good*4` | i32×~24 | per-good **stock** (internal units) | economy.c |
+| `+0x2c8` | u32 | favour-book **status flags** (bit `0x1000` low-good ×2; mask `0x8a18` ×1.5) | trade_book.c (quirk #88) |
+| `+0x2d4` | i32 | favour **frac divisor** (market-size scale) | trade_book.c |
+| `+0x2d8 / +0x2dc / +0x2e0` | i32×3 | favour **demand** fields (weighted per-good) | trade_book.c |
+| `+0x4f0 + good*0x10` | i32×4 | per-good **price-curve thresholds** T[0..3] (ascending stock breakpoints) | economy.c (quirk #79) |
+| `+0x6f0` | u8 | **specialty** good id (buy surcharge ×1.15) | economy.c (quirk #80) |
+| `+0x6f1` | u8 | merchant id with special standing (office-owner gate) | trade-window.md |
+| `+0x76c` | u32 | **trade-partner** flags — bit `0x100` gates buy AND sell | economy.c |
+| `+0x784` | u16 | **office directory chain head** (first office index in this town, `>= sentinel` = none) | this doc (`FUN_005308a0`) |
+| `+0x800 / +0x801` | u8×2 | map **centre** — row (`field_a`), col (`field_b`) at load (used by `FUN_005308a0`→`FUN_00590680` recentre) | save-load.md pm21/worldcam |
+| `+0x802..+0x805` | u8×4 | two more (row,col) pairs (alt centres for the recentre call) | this doc |
+| `+0x9b8 / +0x9bc / +0x9bd / +0x9c0 / +0x9c4` | mixed | harbor-ice model (freeze/closure) | weather-season.md |
+
+## Merchant record (`merchants[id]`, stride `0x650`) — consolidated field map
+
+| merchant off | type | meaning | source |
+|--------------|------|---------|--------|
+| `+0x000` | i32 | **gold** (credited on sell, debited on buy) | trade_op.c |
+| `+0x124 + town*12` | f32 (dword[0] of a 3-dword/town record) | per-town **favour** (sale raises, purchase lowers) | trade_book.c (quirk #88) |
+| `+0x464` | f32 | favour-delta **scale** | trade_book.c |
+| `+0x49c / +0x4a0` | i32×2 | lifetime **sale** turnover (bucket by flag; trade always flag 0 → `+0x49c`) | trade_book.c |
+| `+0x4b0 / +0x4b4` | i32×2 | lifetime **buy** turnover (flag 0 → `+0x4b0`) | trade_book.c |
+| `+0x608` | u32/bitmask | per-town **embargo** (bit `town&0x1f` set = may not trade there) | trade_op.c (quirk #61) |
+
+The favour record at `+0x124` is 3 dwords per town (`town*12`); only dword[0]
+(the favour float) is touched by the trade bookkeeping — the other two are
+unidentified (likely last-visit tick / a second reputation axis).
+
+## What the port still needs (the deserializer / initializer — pick 1's second half)
+
+The accessors + the office directory lookup are ported; **nothing allocates or
+fills the three arrays**. Two population paths exist, driven by the two
+orchestrators `save-load.md` already names:
+
+- **New game (`FUN_00498760` subtree).** The town economies are **procedurally
+  generated**, and — per [`determinism.md`](determinism.md) issue #4, confirmed
+  in `trade-window.md` — the digits (stocks/prices/gold) are **per-launch
+  nondeterministic** (world-gen consumes `rand` off a boot-contaminated state).
+  So a faithful new-game init port is blocked on determinism #4 and is not
+  cleanly host-testable — a poor first target.
+- **Load save (`FUN_004335b0` subtree).** The records are **deserialized from
+  the save** — deterministic, and (like the `.town` terrain half already ported)
+  host-testable against a real save file. This is the **tractable** path to
+  live economy data, and the recommended next chip: find where `FUN_004335b0`'s
+  load burst reads the `0x9f8`/`0x650`/`0x44c` record blocks (the economy analog
+  of the terrain readers in `save-load.md`), and port the deserializer over the
+  field maps above.
+
+The **allocation** itself (the `malloc` + `mov [GAME_WORLD+0x68/74/78], eax`)
+is `this`-relative and invisible to absolute search; it is low-value for the
+port anyway (the drop-in allocates its own arrays — what it needs is the
+*field data*, not retail's heap layout). Counts land in `GAME_WORLD+0xa/+0x10`
+the same `this`-relative way.
+
+> 📍 Accessors: merchant `FUN_005303c0` @ 0x5303c0; office directory
+> `FUN_005308a0` @ 0x5308a0 (read path `0x5308a0..0x530975`); office ctor
+> `FUN_004febb0` @ 0x4febb0. Container: `GAME_WORLD` @ 0x6de4a0
+> (`towns@+0x68`=`DAT_006de508`, `offices@+0x74`, `merchants@+0x78`). Port:
+> `src/office.{c,h}` (directory lookup). Quirk #89.

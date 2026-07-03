@@ -3273,3 +3273,40 @@ after the `town->stock` mutation (already the case in trade_op.c).
 > `record_sale`/`record_purchase` adapters), wired through trade_op.c's
 > owner-carrying callbacks; host-tested (`tests/test_trade_book.c`, 40 checks).
 > See `findings/trade-window.md` §"The town-side bookkeeping".
+
+## 89. `GAME_WORLD` owns three parallel entity arrays — and the offices are not id-keyed but a per-town singly-linked chain, found by (town, owning-merchant)
+
+The runtime economy lives in three heap arrays hanging off the fixed `GAME_WORLD`
+struct (`0x6de4a0`), all addressed `*(GAME_WORLD + off) + id*stride`:
+**towns** `+0x68` stride `0x9f8`, **offices** `+0x74` stride `0x44c`,
+**merchants** `+0x78` stride `0x650`; counts at `+0x10` (towns) / `+0xa`
+(merchants). The much-cited `DAT_006de508` is simply **`*(GAME_WORLD+0x68)`** —
+the towns pointer field, not a separate global (there is no absolute *store* to
+`0x6de508`; the write is `mov [this+0x68], eax` in the `this`-relative
+initializer, so the literal never appears — likewise the counts). The merchant
+accessor `FUN_005303c0` is a pure `id*0x650 + [gw+0x78]`.
+
+The **offices are the trap**: unlike towns/merchants they are **not** a flat
+id-keyed array. They are a pool of `0x44c`-byte records organised as **one
+singly-linked chain per town**, so an office is resolved by the pair
+`(town, owning-merchant)`, not by an id. Each town's chain head is a u16 office
+index in the town record (`town+0x784`); each office's chain-next is `office+0x2ca`;
+the owner is `office+0x2c4`, town `office+0x2c6`. A "null index" sentinel at
+`GAME_WORLD+0x8` terminates a chain (`head`/`next` `>= sentinel` = end). The
+lookup `FUN_005308a0(GAME_WORLD, town, merchant, alloc_flag)` walks that chain;
+**all six trade Operations call it with `alloc_flag = 0`** (the read path). At
+most one office per merchant per town.
+
+The `alloc_flag != 0` path is a lazy grow-and-insert allocator that is
+**UI/state-entangled** — it reallocs the office block (per-slot ctor
+`FUN_004febb0`), threads a free list (`GAME_WORLD+0x7e`, `office+0x2c8`, distinct
+from the chain-next `+0x2ca`), and fires **local-player minimap office-marker
+draws** (`FUN_00590680`/`FUN_005891c0`, gated on the local player `[0x6dfc14]`
++ the live scrollmap `[0x6e51ac]`) plus a global side-table poke. New offices
+are a sim event (a merchant first opening a Kontor), never something the trade
+Op read path triggers — so the port omits it (documented boundary).
+
+> 📍 r2 `pdf @ 0x5303c0` (merchant accessor) / `pdf @ 0x5308a0` (office
+> directory; read path `0x5308a0..0x530975`). Ported (read path): `src/office.{c,h}`
+> `office_find`, host-tested (`tests/test_office.c`, 23 checks). Full model:
+> `findings/economy-records.md`.

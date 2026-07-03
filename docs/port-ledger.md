@@ -14,12 +14,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **4164** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 5018
 - non-thunk engine functions total: 9182 (of 9217 incl. thunks)
-- touched: **138** (3.2% of engine-proper) — tested 90, ported 48
-- code bytes touched: **4.8%** (85,048 / 1,767,587 B of engine-proper)
-- unported: **9044**
+- touched: **140** (3.3% of engine-proper) — tested 92, ported 48
+- code bytes touched: **4.9%** (85,752 / 1,767,587 B of engine-proper)
+- unported: **9042**
 - orphan refs in src/ not in this table: 49 (34 are SGL-DLL `0x05*`, 15 other)
 
-## tested (90) — ported + host unit suite
+## tested (92) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -74,7 +74,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x52e430 | FUN_0052e430 | 713 | economy.c, economy.h |
 | 0x52f3e0 | FUN_0052f3e0 | 313 | economy.c, economy.h |
 | 0x5303c0 | FUN_005303c0 | 24 | minimap.c, trade_op.h, worldtick.h |
-| 0x5308a0 | FUN_005308a0 | 1168 | op_queue.c, trade_op.h |
+| 0x5308a0 | FUN_005308a0 | 1168 | office.c, office.h, op_queue.c (+1) |
 | 0x530e80 | FUN_00530e80 | 548 | op_queue.h, worldtick.c, worldtick.h |
 | 0x5310d0 | FUN_005310d0 | 142 | worldrender.c, worldtick.c, worldtick.h |
 | 0x5315c0 | FUN_005315c0 | 274 | worldtick.h |
@@ -98,12 +98,14 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x54de90 | FUN_0054de90 | 733 | worldtick.h |
 | 0x558770 | FUN_00558770 | 1415 | creature.c, creature.h |
 | 0x559470 | FUN_00559470 | 174 | creature.h |
+| 0x5891c0 | FUN_005891c0 | 263 | office.h |
 | 0x58a4f0 | FUN_0058a4f0 | 1071 | worldcam.h |
 | 0x58b490 | FUN_0058b490 | 338 | worldcam.h |
 | 0x58b680 | FUN_0058b680 | 182 | worldcam.h |
 | 0x58e8c0 | FUN_0058e8c0 | 611 | arc.h, town.c, town.h (+2) |
 | 0x58eb30 | FUN_0058eb30 | 1196 | arc.h, main.c, townrec.c (+6) |
 | 0x58f1b0 | FUN_0058f1b0 | 421 | worldcam.c, worldcam.h |
+| 0x590680 | FUN_00590680 | 441 | office.h |
 | 0x590ae0 | FUN_00590ae0 | 474 | worldcam.c, worldcam.h |
 | 0x590e20 | FUN_00590e20 | 264 | worldcam.h |
 | 0x590f30 | FUN_00590f30 | 1208 | worldcam.h, worldrender.c, worldrender.h |

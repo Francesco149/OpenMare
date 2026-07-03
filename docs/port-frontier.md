@@ -8,8 +8,8 @@ own engine callees ported, so it can land today with zero new dependencies. Sort
 OpenMare's src/ is still a thin drop-in shell, so this set is small today and grows as ports land. For the *forward* port path (WinMain → title → menu → campaign) that isn't yet reachable from
 ported code, see `ROADMAP.md`.
 
-- frontier functions: **416**
-- of those, zero-dependency **leaves: 141** (recommended order below)
+- frontier functions: **419**
+- of those, zero-dependency **leaves: 142** (recommended order below)
 
 ## Leaf shortlist — portable today (top 40 by ported-caller count)
 
@@ -17,6 +17,7 @@ ported code, see `ROADMAP.md`.
 |----|-----:|---------------:|------|
 | 0x402750 | 7 | 5 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
 | 0x44f940 | 55 | 3 | menu/UI framework + AIL audio + NPC sim + pathfinding |
+| 0x58dac0 | 126 | 3 | NPC AI + hex pathfinding + map tile render + melee |
 | 0x4c1b90 | 7 | 2 | window/input init + vec/matrix math + sim economy + mem/list utils |
 | 0x4b7850 | 8 | 2 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x4d2ec0 | 9 | 2 | window/input init + vec/matrix math + sim economy + mem/list utils |
@@ -33,6 +34,7 @@ ported code, see `ROADMAP.md`.
 | 0x4aebc0 | 128 | 2 | screen dispatcher + world view + archive load + SGL thunks |
 | 0x529f90 | 133 | 2 | settlement data + caravan logistics + diplomacy + building + naval ops |
 | 0x4aec40 | 134 | 2 | screen dispatcher + world view + archive load + SGL thunks |
+| 0x586d90 | 161 | 2 | NPC AI + hex pathfinding + map tile render + melee |
 | 0x4349a0 | 184 | 2 | game-screen setup + frame logic + save/load + title->menu dispatch |
 | 0x4b1650 | 208 | 2 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x6127c0 | 354 | 2 | game-mechanics engine + town screens + sea battle + commodities |
@@ -53,8 +55,6 @@ ported code, see `ROADMAP.md`.
 | 0x4bb9d0 | 22 | 1 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x54c390 | 22 | 1 | settlement data + caravan logistics + diplomacy + building + naval ops |
 | 0x402940 | 25 | 1 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
-| 0x40a940 | 25 | 1 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
-| 0x40a960 | 25 | 1 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
 
 ## Full frontier by address band
 
@@ -261,7 +261,7 @@ ported code, see `ROADMAP.md`.
 | 0x508660 | 1074 | 1 | 3 |  |
 | 0x50a580 | 1368 | 1 | 8 |  |
 | 0x50b250 | 2094 | 1 | 6 |  |
-| 0x4f7bb0 | 2470 | 1 | 16 |  |
+| 0x4f7bb0 | 2470 | 1 | 14 |  |
 | 0x506720 | 5519 | 1 | 45 |  |
 
 ### settlement data + caravan logistics + diplomacy + building + naval ops (192)
@@ -442,7 +442,7 @@ ported code, see `ROADMAP.md`.
 | 0x53d6d0 | 700 | 1 | 0 | ✓ |
 | 0x52acd0 | 751 | 1 | 5 |  |
 | 0x548ca0 | 869 | 1 | 4 |  |
-| 0x521580 | 892 | 1 | 5 |  |
+| 0x521580 | 892 | 1 | 3 |  |
 | 0x51ba10 | 927 | 1 | 25 |  |
 | 0x53bc90 | 954 | 1 | 1 |  |
 | 0x542a30 | 1031 | 1 | 10 |  |
@@ -459,12 +459,15 @@ ported code, see `ROADMAP.md`.
 | 0x557d10 | 1953 | 1 | 36 |  |
 | 0x53eec0 | 2115 | 1 | 11 |  |
 | 0x540520 | 2596 | 1 | 19 |  |
-| 0x522c70 | 3004 | 1 | 19 |  |
+| 0x522c70 | 3004 | 1 | 17 |  |
 
-### NPC AI + hex pathfinding + map tile render + melee (63)
+### NPC AI + hex pathfinding + map tile render + melee (66)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
+| 0x58dac0 | 126 | 3 | 0 | ✓ |
+| 0x586d90 | 161 | 2 | 0 | ✓ |
+| 0x5928a0 | 1223 | 2 | 3 |  |
 | 0x586e40 | 11 | 1 | 1 |  |
 | 0x585f90 | 17 | 1 | 0 | ✓ |
 | 0x5813f0 | 25 | 1 | 1 |  |
@@ -494,6 +497,7 @@ ported code, see `ROADMAP.md`.
 | 0x584210 | 33 | 1 | 1 |  |
 | 0x582470 | 35 | 1 | 1 |  |
 | 0x586030 | 44 | 1 | 0 | ✓ |
+| 0x586ce0 | 46 | 1 | 0 | ✓ |
 | 0x580f80 | 47 | 1 | 0 | ✓ |
 | 0x568c40 | 50 | 1 | 0 | ✓ |
 | 0x58cf70 | 56 | 1 | 0 | ✓ |
@@ -507,25 +511,24 @@ ported code, see `ROADMAP.md`.
 | 0x582f20 | 112 | 1 | 2 |  |
 | 0x586d10 | 116 | 1 | 1 |  |
 | 0x58cfb0 | 116 | 1 | 0 | ✓ |
-| 0x58dac0 | 126 | 1 | 0 | ✓ |
 | 0x595c10 | 129 | 1 | 0 | ✓ |
 | 0x589130 | 140 | 1 | 3 |  |
 | 0x58b5f0 | 144 | 1 | 0 | ✓ |
 | 0x58b3f0 | 145 | 1 | 0 | ✓ |
 | 0x59d540 | 148 | 1 | 0 | ✓ |
 | 0x59b410 | 151 | 1 | 0 | ✓ |
-| 0x586d90 | 161 | 1 | 0 | ✓ |
 | 0x590d70 | 163 | 1 | 0 | ✓ |
-| 0x5891c0 | 263 | 1 | 1 |  |
+| 0x599d40 | 207 | 1 | 1 |  |
+| 0x580da0 | 213 | 1 | 1 |  |
 | 0x58a920 | 270 | 1 | 3 |  |
+| 0x582650 | 275 | 1 | 2 |  |
 | 0x58d030 | 280 | 1 | 1 |  |
 | 0x58b090 | 286 | 1 | 1 |  |
 | 0x59da40 | 402 | 1 | 0 | ✓ |
-| 0x590680 | 441 | 1 | 8 |  |
+| 0x58db40 | 548 | 1 | 3 |  |
 | 0x58b1b0 | 565 | 1 | 4 |  |
 | 0x598280 | 607 | 1 | 4 |  |
 | 0x58ad30 | 861 | 1 | 3 |  |
-| 0x5928a0 | 1223 | 1 | 3 |  |
 | 0x58f4e0 | 2314 | 1 | 9 |  |
 | 0x595ca0 | 4594 | 1 | 10 |  |
 

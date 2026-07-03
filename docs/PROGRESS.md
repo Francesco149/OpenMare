@@ -7,6 +7,81 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-03 (pm107) — M3: the GAME_WORLD economic-record MODEL mapped + the office (Kontor) directory lookup PORTED — `docs/findings/economy-records.md` decodes the three parallel entity arrays hanging off GAME_WORLD (`0x6de4a0`) — towns `+0x68` (= `DAT_006de508`, stride `0x9f8`) / offices `+0x74` (stride `0x44c`) / merchants `+0x78` (stride `0x650`) — and their accessors; `src/office.{c,h}` ports the per-town office-chain read lookup (`FUN_005308a0`, `alloc_flag=0` — the form all six trade ops call), closing `trade_op.h`'s `resolve_office` seam's read path (quirk #89)
+
+Continuation of pm106's gameplay-trace campaign, **pick 1** (wire the
+transactions to real records) — but attacked from its foundation: the record
+MODEL, since porting the deserializer blind was the wrong first move (see below).
+Done, host-tested, one logical unit. Autonomous session (pure C + host suite +
+r2 RE; no visual/human verification).
+
+**Why the model, not the deserializer.** Pick 1's headline ask ("find where the
+frames-336–337 burst deserializes the sim/economy records") rests on two
+assumptions that r2 dismantled this session: (1) the new-game path does **not**
+deserialize the economy — it **procedurally generates** it, and per
+`determinism.md` #4 the digits are per-launch **RNG-nondeterministic**, so a
+faithful new-game init port is neither cleanly portable nor host-testable — a
+poor first target; (2) the array **allocation** + the count writes are all
+**`this`-relative** (`mov [GAME_WORLD+0x68], eax` / `[+0x10]`), invisible to
+absolute-address search (1011 refs to `0x6de508`, **zero** stores) — and
+low-value anyway, since the drop-in allocates its own memory; it needs the
+*field data*, not retail's heap layout. So the tractable unblock is the
+**load-save** path (`FUN_004335b0`, deterministic, fixture-testable) — and the
+prerequisite for porting *any* of it is the record **model**, which is what this
+session nails.
+
+**RE'd the GAME_WORLD entity-array container** (from the two accessors, both
+`__thiscall this=GAME_WORLD`). `GAME_WORLD` (`0x6de4a0`) owns three parallel
+heap arrays: **towns** `+0x68` (stride `0x9f8`), **offices** `+0x74` (stride
+`0x44c`), **merchants** `+0x78` (stride `0x650`); counts `+0x10` (towns) / `+0xa`
+(merchants); office sentinel `+0x8` / free-list `+0x7e`. **`DAT_006de508` is
+literally `*(GAME_WORLD+0x68)`** — the towns pointer, not a separate global. The
+merchant accessor `FUN_005303c0` = `id*0x650 + [gw+0x78]` (fully decoded — the
+lea-chain is `id*101*16`).
+
+**The offices are the trap.** Unlike towns/merchants they are **not** id-keyed:
+`FUN_005308a0` resolves an office by `(town, owning-merchant)` via a **per-town
+singly-linked chain** — head in the town record (`town+0x784`), next in the
+office record (`office+0x2ca`), owner `office+0x2c4`, town `office+0x2c6`;
+a sentinel (`gw+0x8`) terminates. All six trade Ops call it with `alloc_flag=0`
+(read path). The `alloc_flag≠0` grow-and-insert path is UI-entangled (reallocs +
+per-slot ctor `FUN_004febb0` + local-player **minimap office-marker draws**
+`FUN_00590680`/`FUN_005891c0` + a free-list threaded on `+0x2c8`) and is a sim
+event, never triggered by the read path — omitted (documented boundary).
+
+**Ported `src/office.{c,h}`** — `office_find(offices, sentinel,
+town_office_head, town_count, merchant_count, town, merchant)`, the read-path
+chain walk over minimal `office_link_t{owner,next}` VIEWS (like econ_town_t),
+returning the office index or `OFFICE_NONE`. Faithful u16 arithmetic; one
+defensive deviation (a hop guard so malformed cyclic data returns NONE instead
+of spinning — never fires on acyclic data). This is the concrete `resolve_office`
+read path (wire it once a world-load builds the office array + per-town heads).
+Host-tested (`tests/test_office.c`, 23 checks: single/multi-hop hits, per-town
+keying — the same merchant's distinct office in two towns — misses, empty chain,
+town/merchant bounds, free-slot skip, the cycle guard, and the sentinel-boundary
+head). Full suite green (the new module is standalone — nothing else changed);
+mingw drop-in links clean (`src/Makefile` globs `*.c`, so `office.c` is in the
+build though not yet called).
+
+**Findings:** new `docs/findings/economy-records.md` (the container + accessors +
+consolidated town/merchant/office field maps + the deserializer scoping);
+`engine-quirks.md` #89; `INDEX.md` row added.
+
+### Next session — likely picks
+
+1. **The load-save economy deserializer** — now the top trade-loop chip. Find
+   where `FUN_004335b0`'s load burst reads the `0x9f8` town / `0x650` merchant /
+   `0x44c` office record blocks (the economy analog of the terrain readers in
+   `save-load.md`), and port it over `economy-records.md`'s field maps — the
+   deterministic, fixture-testable path to LIVE economy data (needs a real save
+   file as a fixture). Unblocks the whole ported trade loop + the tick callees.
+2. **The per-town/merchant field-map deep dive** (pm106 pick 3, still open) —
+   name the opaque town `+0x2c8/+0x2d4/+0x2d8..+0x2e0` (demand/divisor/flags) and
+   merchant `+0x124/+0x464` (favour/scale) by cross-referencing their writers;
+   `economy-records.md` now has the anchored offsets to hang this off.
+3. **The click-DETECTION layer** (pm106 pick 2) — still needs the CButton widget
+   model (`FUN_004c78b0`) ported first; unchanged.
+
 ## 2026-07-03 (pm106) — M3: the TOWN-SIDE BOOKKEEPING ported, closing the trade transaction's last two seams — `src/trade_book.{c,h}` = `FUN_004f8690` (sale) + `FUN_004f8840` (purchase), the accumulators EVERY trade Op runs after goods+gold move: a saturating merchant "turnover" total + a per-(merchant,town) FAVOUR float (a sale RAISES it, a purchase LOWERS it, weighted by three town demand fields, a 20×3 per-good weight table `0x672e10`, and a headroom fraction), wired through trade_op.c's now-`owner`-carrying `record_sale`/`record_purchase` callbacks
 
 Continuation of pm105's gameplay-trace campaign, **pick 3** (the town-side
