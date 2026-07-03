@@ -154,7 +154,7 @@ OUT_WORLDSAVE  := build/run_worldsave
 #     the ported trade ops against the loaded missav\1.pat economy) ---
 OBJS_WORLDSTATE := build/worldstate.o build/worldsave.o build/savegame.o \
                    build/worldtick.o build/trade_op.o build/economy.o \
-                   build/ships.o build/test_worldstate.o
+                   build/ships.o build/mtrack.o build/test_worldstate.o
 OUT_WORLDSTATE  := build/run_worldstate
 
 # --- test: econ_tick (M3 daily/weekly/monthly town+office economic tick,
@@ -162,8 +162,17 @@ OUT_WORLDSTATE  := build/run_worldstate
 #     loaded missav\1.pat economy — links the full worldstate chain) ---
 OBJS_ECONTICK := build/econ_tick.o build/worldtick.o build/worldstate.o \
                  build/worldsave.o build/savegame.o build/trade_op.o \
-                 build/economy.o build/ships.o build/test_econ_tick.o
+                 build/economy.o build/ships.o build/mtrack.o \
+                 build/test_econ_tick.o
 OUT_ECONTICK  := build/run_econ_tick
+
+# --- test: mtrack (M3 daily merchant office-presence tracker, FUN_00535450 +
+#     FUN_00535630; synthetic byte-exact + a few days over the loaded
+#     missav\1.pat tracker state — links the full worldstate chain) ---
+OBJS_MTRACK := build/mtrack.o build/worldtick.o build/worldstate.o \
+               build/worldsave.o build/savegame.o build/trade_op.o \
+               build/economy.o build/ships.o build/test_mtrack.o
+OUT_MTRACK  := build/run_mtrack
 
 TEST_BINS := $(OUT_GLCFG) $(OUT_ANCHOR) $(OUT_VIEW) $(OUT_MENUSCENE) \
              $(OUT_TOWN) $(OUT_TOWNREC) $(OUT_WORLD) $(OUT_NAVMAP) $(OUT_TOW) \
@@ -171,7 +180,7 @@ TEST_BINS := $(OUT_GLCFG) $(OUT_ANCHOR) $(OUT_VIEW) $(OUT_MENUSCENE) \
              $(OUT_WORLDTICK) $(OUT_SHIPS) $(OUT_ECONOMY) $(OUT_OFFICE) \
              $(OUT_TRADEOP) $(OUT_TRADEBOOK) $(OUT_OPQUEUE) $(OUT_TRADEWIN) \
              $(OUT_WAREHOUSE) $(OUT_OUTFITTING) $(OUT_SAVEGAME) $(OUT_WORLDSAVE) \
-             $(OUT_WORLDSTATE) $(OUT_ECONTICK)
+             $(OUT_WORLDSTATE) $(OUT_ECONTICK) $(OUT_MTRACK)
 DEPS := $(OBJS_GLCFG:.o=.d) $(OBJS_ANCHOR:.o=.d) $(OBJS_VIEW:.o=.d) \
         $(OBJS_MENUSCENE:.o=.d) $(OBJS_TOWN:.o=.d) $(OBJS_TOWNREC:.o=.d) \
         $(OBJS_WORLD:.o=.d) $(OBJS_NAVMAP:.o=.d) $(OBJS_TOW:.o=.d) \
@@ -180,7 +189,8 @@ DEPS := $(OBJS_GLCFG:.o=.d) $(OBJS_ANCHOR:.o=.d) $(OBJS_VIEW:.o=.d) \
         $(OBJS_ECONOMY:.o=.d) $(OBJS_OFFICE:.o=.d) $(OBJS_TRADEOP:.o=.d) \
         $(OBJS_TRADEBOOK:.o=.d) $(OBJS_OPQUEUE:.o=.d) $(OBJS_TRADEWIN:.o=.d) \
         $(OBJS_WAREHOUSE:.o=.d) $(OBJS_OUTFITTING:.o=.d) $(OBJS_SAVEGAME:.o=.d) \
-        $(OBJS_WORLDSAVE:.o=.d) $(OBJS_WORLDSTATE:.o=.d) $(OBJS_ECONTICK:.o=.d)
+        $(OBJS_WORLDSAVE:.o=.d) $(OBJS_WORLDSTATE:.o=.d) $(OBJS_ECONTICK:.o=.d) \
+        $(OBJS_MTRACK:.o=.d)
 
 .PHONY: all run clean fixtures
 all: $(TEST_BINS)
@@ -368,6 +378,9 @@ $(OUT_WORLDSTATE): $(OBJS_WORLDSTATE)
 
 $(OUT_ECONTICK): $(OBJS_ECONTICK)
 	$(CC) $(LDFLAGS) -o $@ $(OBJS_ECONTICK)
+
+$(OUT_MTRACK): $(OBJS_MTRACK)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_MTRACK)
 
 build:
 	@mkdir -p $@

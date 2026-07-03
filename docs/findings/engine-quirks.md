@@ -3601,3 +3601,62 @@ missav\1.pat: 1480 gold/day of office income across 24 towns / 64 offices /
 > 0x5006f0 (weekly office) / `FUN_00529f90` @ 0x529f90 (town ledger) /
 > `FUN_004f9220` @ 0x4f9220 (favour decay). Port: `src/econ_tick.{c,h}`.
 > Map: `findings/game-world-tick.md`. GAME_WORLD offsets: quirk #63.
+
+## 97. The daily office-presence tracker's 8 buffers are heap pointers NOT in the save image, its distance-decay tops one above its own saturation ceiling, and its "free slot" test is `≥ merchant_count` (not `== 0xff`)
+
+`FUN_00535450` (the case-0 once/day callee, quirk #64) + its saturation
+helper `FUN_00535630` (quirk #65) + the accessors `FUN_00531b70`
+(town-distance matrix) / `FUN_00530400` (offices) — the per-player merchant
+office-presence tracker, now RE'd and ported (`src/mtrack.{c,h}`,
+`game-world-tick.md`). It maintains, per tracked merchant, a per-town
+"consecutive days with no office in this town" byte counter, plus a 40-town
+× 16-day rolling history. Four subtleties a naive port gets wrong:
+
+1. **The 8 per-slot buffers are heap pointers at `SUBOBJ+0xa08` — NOT part
+   of the serialized SUBOBJ image.** The SUBOBJ (`GAME_WORLD+0xe8`)
+   serializes as `0xa00` history bytes + 8 slot-index bytes (`+0xa00`); the
+   8 pointers (`+0xa08`) are runtime-only, and the `0x28`-byte buffers they
+   point to are saved **out-of-band**, one per non-`0xff` slot (`worldsave.c`
+   `blk28[]`). So a port can't walk the buffers through the image — it must
+   inline them (`slot_buf[8][0x28]`) and key each to `slot_index[i]`.
+   Retail's `malloc`(`FUN_0064f7b9`)/`free`(`FUN_0064f7e2`) then collapse to
+   "set the index sentinel" + "`memset(0x0f)` on reclaim" (a fixed array
+   can't OOM, so the malloc-fail branch is dead) — behavior-identical.
+
+2. **The history refresh sanitizes one bit conditionally.** Part 1 copies
+   `town+0x2c8` (a dword) into `history[town*0x40 + ((tick>>8)&0xf)*4]`, but
+   first: `if ((v & 0x7c0000) >= 0x600000) v &= 0xfffdffff` — i.e. clear bit
+   `0x20000` (17) when the 5-bit field at bits 18–22 reads ≥ `0x600000`
+   (`and ebx,0x7c0000 / cmp ebx,0x600000` in the disassembly). Some
+   encoded-subfield normalization; drop it and the ring stores stale bits.
+
+3. **The distance-decay tops at 16, one ABOVE the 15 saturation ceiling.**
+   `FUN_00535630` pulls each town's counter toward `(dist>>4)+1` (1..16) for
+   towns near a present office, and clamps absent towns to 15. Since a
+   missing/out-of-range matrix cell returns `0xff` → decayed `= 16`, and 16
+   never beats the 15 clamp, the whole NULL/absent-matrix path degrades
+   exactly to "clamp every aged counter to 15". Consequently a freshly
+   tracked merchant is seeded with `memset(buf, 0x0f, 0x28)` = 15 (the
+   ceiling), so retail needs no "just initialized" special case — closing
+   quirk #64's "why 15, not 0".
+
+4. **The free-slot test is `slot_index[j] ≥ merchant_count`, not `== 0xff`.**
+   The `0xff` empty-sentinel works only because `merchant_count ≤ 255`
+   (`0xff` always compares ≥ it); the same predicate also reclaims a slot
+   whose merchant index went stale past the count. And (quirk #65) Ghidra
+   elides the call-site `this`-reload before `FUN_00535630` — a provably dead
+   `mov ecx,[esp+0x10]` the callee overwrites immediately; only a byte-level
+   read shows `FUN_00535630` is a plain 1-arg free function, not a method.
+
+Same unblock as quirk #96: the save-load campaign loads every input (the
+SUBOBJ image, the `blk28[]` buffers, and the `GAME_WORLD+0x6c` matrix), so
+this runs LIVE over `missav\1.pat`. Host-tested `tests/test_mtrack.c` (31
+checks) — at mission-1 start exactly one merchant is active (the player,
+`merchant+8 == 0`), tracked with its office-towns reading 0 and every other
+town > 0.
+
+> 📍 `FUN_00535450` @ 0x535450 (driver) / `FUN_00535630` @ 0x535630
+> (saturate) / `FUN_00531b70` @ 0x531b70 (matrix) / `FUN_00530400` @
+> 0x530400 (offices). Port: `src/mtrack.{c,h}`, plumbing in
+> `src/worldstate.{c,h}`. Map: `findings/game-world-tick.md`. GAME_WORLD
+> offsets: quirks #63/#64.

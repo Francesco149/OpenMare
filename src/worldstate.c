@@ -32,6 +32,7 @@ void worldstate_free(worldstate_t *ws)
             free(ws->routes[i].points);
         free(ws->routes);
     }
+    mtrack_free(&ws->mtrack);
     memset(ws, 0, sizeof(*ws));
 }
 
@@ -263,6 +264,25 @@ int worldstate_from_pat(worldstate_t *ws, const uint8_t *dec, size_t len)
             s->storms[k].type     = g16(r, 0x8);
             s->storms[k].fade     = g16(r, 0xa);
         }
+    }
+
+    /* ── the merchant office-presence tracker state (mtrack.c / FUN_00535450) ──
+     * The SUBOBJ (GAME_WORLD+0xe8): the 40-town x 16-day history + the 8 slot
+     * indices are contiguous in the image (wsv.gw[0xe8..0xaf0]); the 8 per-slot
+     * 0x28 aging buffers live in wsv.blk28[] (retail heap, gate = index != 0xff,
+     * exactly worldsave's own load gate); the +0x6c town-distance matrix in
+     * wsv.town_dist. ws->mtrack starts zeroed (the top-of-function memset), so
+     * 0xff slots keep zero buffers. */
+    memcpy(ws->mtrack.history,    wsv.gw + 0xe8,  MTRACK_HISTORY);
+    memcpy(ws->mtrack.slot_index, wsv.gw + 0xae8, MTRACK_SLOTS);
+    for (i = 0; i < MTRACK_SLOTS; i++)
+        if (ws->mtrack.slot_index[i] != 0xff)
+            memcpy(ws->mtrack.slot_buf[i], wsv.blk28[i], MTRACK_SLOT_BUF);
+    if (towns) {
+        ws->mtrack.town_dist = malloc((size_t)towns * towns);
+        if (!ws->mtrack.town_dist)
+            goto out;
+        memcpy(ws->mtrack.town_dist, wsv.town_dist, (size_t)towns * towns);
     }
 
     ok = 1;

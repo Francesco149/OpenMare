@@ -368,7 +368,23 @@ real wins; everything else in the leaf list is a 1-caller helper.
   6-in-8-byte cells + nav_vec's discarded header word), #38 (`.tow`'s
   four-version record ladder + soft-fail cursor on OOM).
 
-### M3 — Game-world simulation tick `[hard→moderate, core ported pm78]`
+### M3 — Game-world simulation tick `[hard→moderate, core ported pm78; SIMULATES loaded state pm111-112]`
+
+- **The tick now SIMULATES loaded state (pm108-112), not just ticks the
+  clock.** The save-load campaign (pm108-110, `save-game-format.md`) loads
+  the full `.pat` main state, and `worldstate.{c,h}` maps it to the runtime
+  views, so `--load-missav N` boots the drop-in from a shipped mission
+  scenario. Two of the case-0 daily quartet's callees now run LIVE over that
+  loaded state: the **economy** (`FUN_005315c0` + cluster → `src/econ_tick.c`,
+  pm111 quirk #96 — office income → merchant turnover) and the **office-
+  presence tracker** (`FUN_00535450`/`FUN_00535630` → `src/mtrack.c`, pm112
+  quirk #97 — per-(merchant,town) days-absent counters + a 16-day town
+  history). Plus `FUN_005310d0` (date, pm81). The only unported case-0 callee
+  is `FUN_0054de90` (merchant news/logbook — black-box sub-callees). Both
+  ports are host-tested over `missav\1.pat` (inert accumulators, no pixel to
+  diff — the verification is the deterministic host suite). The every-tick
+  callees (ships/`FUN_006281f0`/etc.) remain NULL hooks. Details below +
+  `findings/game-world-tick.md`.
 
 - **Core ported (pm78, 2026-07-01).** `src/worldtick.{c,h}`: `gameworld_t`/
   `static_operations_t` structs, `worldtick_accumulate()` (`FUN_00546620`

@@ -295,13 +295,15 @@ gameworld_date_t gameworld_date_from_tick(uint32_t tick);
  * per-merchant AI walk plus "news" queueing; a monthly-per-town +
  * daily/weekly-per-office walk; a 40-town/16-day rolling history plus an
  * 8-slot merchant office-presence tracker. **`fn_005315c0` is now RE'd AND
- * PORTED (pm111, quirk #96): `src/econ_tick.c` (the daily economy tick).**
- * main.c installs `econ_tick_hook_005315c0` here and binds the live world
- * (`econ_tick_bind`) on --load-missav — the first per-tick callee wired
- * live over loaded state. The other two case-0 callees (`fn_0054de90`,
- * `fn_00535450`) stay NULL hooks pending their own ports (the runtime data
- * model they need is now loaded too — same worldstate raw records — so they
- * are unblocked, just not yet done). `fn_005310d0` (quirk #62) is fully RE'd
+ * PORTED (pm111, quirk #96): `src/econ_tick.c` (the daily economy tick);
+ * `fn_00535450` is RE'd AND PORTED too (pm112, quirk #97): `src/mtrack.c`
+ * (the office-presence tracker).** main.c installs both hooks here
+ * (`econ_tick_hook_005315c0`/`mtrack_hook_00535450`) and binds the live
+ * world (`econ_tick_bind`/`mtrack_bind`) on --load-missav — two per-tick
+ * callees now run live over loaded state, in retail order. The last case-0
+ * callee, `fn_0054de90`, stays a NULL hook pending its own port (its
+ * per-merchant sub-callees are still black boxes — a bigger lift than the
+ * other three). `fn_005310d0` (quirk #62) is fully RE'd
  * AND ported, but as a
  * standalone pure function (`gameworld_date_from_tick()`, called directly
  * for the live top-bar date) rather than through this hook slot — nothing

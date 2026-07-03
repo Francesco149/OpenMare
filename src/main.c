@@ -55,6 +55,7 @@
 #include "minimap.h"
 #include "worldtick.h"
 #include "econ_tick.h"
+#include "mtrack.h"
 #include "savegame.h"
 #include "worldstate.h"
 
@@ -162,13 +163,17 @@ static int       g_worldstate_loaded;
  * --render-town dev snapshot path (see worldtick_step's call site). */
 static gameworld_t         g_gameworld;
 static static_operations_t g_static_ops;
-/* Per-tick side-effect hooks (worldtick.h). Only the daily economy tick is
- * wired so far: econ_tick_hook_005315c0 (src/econ_tick.c = FUN_005315c0) runs
- * the loaded world's office/town economy once per game-day. It reads the
- * bound gameworld_t (econ_tick_bind, set on --load-missav); unbound it's a
- * safe no-op, so a new game (no loaded records) ticks inertly as before. */
+/* Per-tick side-effect hooks (worldtick.h). Two of the daily quartet's
+ * callees are wired so far, both over --load-missav's loaded records:
+ *   - fn_005315c0 = econ_tick_hook_005315c0 (src/econ_tick.c) — the
+ *     office/town economy tick;
+ *   - fn_00535450 = mtrack_hook_00535450 (src/mtrack.c) — the merchant
+ *     office-presence tracker.
+ * Each reads a bound gameworld_t/mtrack_t (set on --load-missav); unbound
+ * they are safe no-ops, so a new game (no loaded records) ticks inertly. */
 static worldtick_hooks_t   g_worldtick_hooks = {
     .fn_005315c0 = econ_tick_hook_005315c0,
+    .fn_00535450 = mtrack_hook_00535450,
 };
 static int       g_econ_warp;       /* --econ-warp N: fast-forward N game-days of the
                                      * loaded economy at boot (headless verification) */
@@ -1252,10 +1257,12 @@ static int load_missav_state(int n)
     if (g_gameworld.merchant_count > 0)
         worldrender_set_money_live(g_worldstate.tmerch[0].gold);
 
-    /* Wire the daily economy tick (FUN_005315c0) to the loaded world so the
-     * office/town economy actually evolves as the sim clock advances. The
-     * hook (g_worldtick_hooks.fn_005315c0) reads this exact gameworld_t. */
+    /* Wire the daily economy tick (FUN_005315c0) + the merchant office-presence
+     * tracker (FUN_00535450) to the loaded world so both evolve as the sim
+     * clock advances. The hooks (g_worldtick_hooks.fn_005315c0/fn_00535450)
+     * read this exact gameworld_t (+ the loaded mtrack state). */
     econ_tick_bind(&g_gameworld);
+    mtrack_bind(&g_gameworld, &g_worldstate.mtrack);
 
     /* --econ-warp N: fast-forward N game-days of the economy at boot (a
      * headless-verifiable demonstration — the live tick advances only ~468
@@ -1272,6 +1279,9 @@ static int load_missav_state(int n)
             t = (t / 256u + 1u) * 256u;             /* next day boundary */
             g_gameworld.tick = t;
             econ_tick_case0(&g_gameworld, (t % 1792u) == 0);
+            /* the office-presence tracker is the same case-0 slot, run right
+             * after the economy (retail order: fn_005315c0 then fn_00535450). */
+            mtrack_daily(&g_gameworld, &g_worldstate.mtrack, t);
         }
         memcpy(&after, m0 + 0x4a4, 4);
         {

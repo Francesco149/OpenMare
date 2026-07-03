@@ -884,14 +884,53 @@ decisions or a UI display; the bundled 16-day town-level history (Part 1)
 looks like a separate mechanism (perhaps feeding a trend graph) that just
 happens to share this callee's once-a-day timing.
 
-**Not ported — same boundary as `FUN_0054de90`/`FUN_005315c0`.** No
-source changes this session either: unlike quirks #61/#63, nothing here
-resolves an existing ambiguous port field, so there's no rename to make.
-`SUBOBJ` (the 40-town history + 8-slot tracker) isn't modeled as a port
-struct — building it before anything downstream consumes it would be
-speculative, and it needs the same missing merchant/town/office runtime
-data model the other two case-0 callees are already blocked on.
-`worldtick_hooks_t::fn_00535450` stays a `NULL` hook.
+### FULLY RE'd AND PORTED (pm112, quirk #97) — the office-presence tracker
+
+The blocker this section flagged — *"`SUBOBJ` isn't modeled ... it needs the
+same missing merchant/town/office runtime data model"* — is GONE, exactly as
+it was for the economy tick (quirk #96): the save-load campaign (pm108-110)
+already loads **all** of this callee's inputs. `worldsave.c`'s `gwblob_read`
+(`FUN_005351d0`) writes the SUBOBJ image (`gw[0xe8..0xaf0]` = the 0xa00
+history + the 8 slot-index bytes) and the 8 per-slot `0x28` aging buffers
+(`wsv.blk28[]`, gate = index != 0xff); the town-distance matrix goes to
+`wsv.town_dist`; the towns/offices/merchants arrays are the same ones
+`FUN_005315c0` walks. So the tracker was byte-decoded and ported:
+**`src/mtrack.{c,h}`** (`tests/test_mtrack.c`, 31 checks). `worldstate.c`
+copies the SUBOBJ/buffers/matrix into `mtrack_t` before it frees `wsv`;
+`main.c` installs `mtrack_hook_00535450` in `worldtick_hooks_t.fn_00535450`
+(the case-0 slot the dispatcher already calls right after `fn_005315c0`, in
+retail order) and binds the live world on `--load-missav`.
+
+**Faithful boundary (the one real port deviation):** retail holds the 8
+per-slot buffers as heap pointers at `SUBOBJ+0xa08` and `malloc`/`free`s
+them (`FUN_0064f7b9`/`FUN_0064f7e2`); the port inlines them as
+`slot_buf[8][0x28]` and treats `slot_index[i] == 0xff` (or `>=
+merchant_count`) as "free". A freed-then-reclaimed slot is `memset(0x0f)` on
+reclaim in **both**, so no stale content leaks — behavior-identical. The
+malloc-fail branch (retail leaves the slot un-assigned on OOM) collapses to
+the always-succeeds path, which is what a fixed array always takes.
+
+**Validated** (`tests/test_mtrack.c`): synthetic byte-exact per behavior
+(the history bit-sanitize, `mtrack_dist`, the saturation pass, slot aging +
+office-zeroing, inactive release, free-slot assignment), then the **live
+missav\1.pat** through the full worldstate chain: four daily passes, then
+Part 1's history matches `sanitize(town+0x2c8)` for every town, every
+non-free slot indexes an active merchant, the tracked count is `min(8,
+active)`, and each tracked merchant's buffer reads **0 exactly at the towns
+where it has an office** (walked independently) and **> 0 elsewhere**. At
+mission-1 start exactly **one** merchant is active (the player, `merchant+8
+== 0`); the AI competitors are dormant (`+8 != 0`) and start being tracked
+as the mission activates them — so the 8-slot machinery is real but lightly
+exercised at t=0 (the multi-slot assignment path is covered synthetically).
+Quirk #97.
+
+> 📍 `docs/decompiled/by-address/{535450,535630,531b70,530400}.c` +
+> byte-level r2 (`af @ 0x535450; pdf @ 0x535450`; every constant —
+> `0xa00`/`0xa08`/`0x2c8`/`0x2c6`/`0x9f8`/`0x28`/`0x7c0000`/`0x600000`/
+> `0xfffdffff` — a literal in the disassembly). Port: `src/mtrack.{c,h}`,
+> `tests/test_mtrack.c`; plumbing in `src/worldstate.{c,h}`; wired in
+> `main.c` (`mtrack_bind` + the `fn_00535450` hook + `--econ-warp`). Quirk
+> #64 (the RE) + #97 (the port).
 
 > 📍 `docs/decompiled/by-address/{535450,530400}.c` +
 > `docs/decompiled/all.c` (`FUN_0064f7e2`, `FUN_0064f7b9` — both already
@@ -988,11 +1027,15 @@ fit for a byte matrix gating this kind of logic), but that's a guess from
 usage, not an independently confirmed identity — left as an open question
 below rather than asserted as fact.
 
-**Not ported** — same boundary as quirks #61/#63/#64: no merchant/town/
-office runtime data model exists to hang this on. `GAME_WORLD+0x6c` is
-deliberately *not* added to `gameworld_t` either (same judgment call as
-quirk #64's `SUBOBJ`): nothing ported reads it yet, so modeling it now
-would be speculative.
+**PORTED (pm112, quirk #97)** — `mtrack_saturate()` in `src/mtrack.c`, with
+`GAME_WORLD+0x6c` (the matrix) mapped out of the save (`wsv.town_dist` ->
+`mtrack_t.town_dist`) and `FUN_00531b70` ported as `mtrack_dist()`. Now that
+`FUN_00535450` consumes it (above), the matrix is no longer speculative — it
+is a loaded, read-only input, so it lives in `mtrack_t` (not `gameworld_t`,
+which stays the lean tick-dispatch struct). Host-tested including the
+NULL-matrix degrade path (every lookup reads `0xff` -> decayed `16` never
+wins -> the buffer is only clamped to 15). See the PORTED subsection under
+`FUN_00535450` above.
 
 > 📍 `docs/decompiled/by-address/{535630,531b70}.c`. This session's r2
 > disassembly: `pdf @ 0x535630`, `pdf @ 0x531b70`, and a linear `pD 466 @

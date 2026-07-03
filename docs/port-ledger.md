@@ -14,12 +14,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **4164** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 5018
 - non-thunk engine functions total: 9182 (of 9217 incl. thunks)
-- touched: **243** (5.5% of engine-proper) — tested 195, ported 48
-- code bytes touched: **7.2%** (127,046 / 1,767,587 B of engine-proper)
-- unported: **8939**
+- touched: **246** (5.5% of engine-proper) — tested 198, ported 48
+- code bytes touched: **7.2%** (127,228 / 1,767,587 B of engine-proper)
+- unported: **8936**
 - orphan refs in src/ not in this table: 50 (34 are SGL-DLL `0x05*`, 16 other)
 
-## tested (195) — ported + host unit suite
+## tested (198) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -131,15 +131,18 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x52f3e0 | FUN_0052f3e0 | 313 | economy.c, economy.h |
 | 0x52fb60 | FUN_0052fb60 | 1741 | worldsave.c, worldsave.h |
 | 0x5303c0 | FUN_005303c0 | 24 | econ_tick.c, minimap.c, trade_op.h (+1) |
+| 0x530400 | FUN_00530400 | 40 | mtrack.c |
 | 0x5308a0 | FUN_005308a0 | 1168 | office.c, office.h, op_queue.c (+1) |
-| 0x530e80 | FUN_00530e80 | 548 | op_queue.h, worldtick.c, worldtick.h |
-| 0x5310d0 | FUN_005310d0 | 142 | econ_tick.c, econ_tick.h, worldrender.c (+2) |
+| 0x530e80 | FUN_00530e80 | 548 | mtrack.h, op_queue.h, worldtick.c (+1) |
+| 0x5310d0 | FUN_005310d0 | 142 | econ_tick.c, econ_tick.h, mtrack.h (+3) |
 | 0x5311d0 | FUN_005311d0 | 133 | worldsave.h |
-| 0x5315c0 | FUN_005315c0 | 274 | econ_tick.c, econ_tick.h, main.c (+1) |
+| 0x5315c0 | FUN_005315c0 | 274 | econ_tick.c, econ_tick.h, main.c (+2) |
+| 0x531b70 | FUN_00531b70 | 45 | mtrack.c, mtrack.h |
 | 0x533da0 | FUN_00533da0 | 217 | worldsave.c, worldsave.h |
 | 0x534830 | FUN_00534830 | 90 | worldsave.c, worldsave.h |
 | 0x5351d0 | FUN_005351d0 | 151 | worldsave.c, worldsave.h |
-| 0x535450 | FUN_00535450 | 466 | worldtick.h |
+| 0x535450 | FUN_00535450 | 466 | main.c, mtrack.c, mtrack.h (+3) |
+| 0x535630 | FUN_00535630 | 97 | mtrack.c, mtrack.h |
 | 0x535740 | FUN_00535740 | 23 | worldtick.c, worldtick.h |
 | 0x535760 | FUN_00535760 | 6349 | op_queue.c, op_queue.h, trade_op.h |
 | 0x537340 | FUN_00537340 | 270 | op_queue.h, trade_op.c, trade_op.h |
@@ -166,7 +169,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x54d100 | FUN_0054d100 | 205 | worldsave.c |
 | 0x54da60 | FUN_0054da60 | 911 | worldsave.c, worldsave.h |
 | 0x54ddf0 | FUN_0054ddf0 | 160 | worldsave.c, worldsave.h |
-| 0x54de90 | FUN_0054de90 | 733 | worldsave.c, worldsave.h, worldtick.h |
+| 0x54de90 | FUN_0054de90 | 733 | mtrack.h, worldsave.c, worldsave.h (+1) |
 | 0x558770 | FUN_00558770 | 1415 | creature.c, creature.h |
 | 0x559470 | FUN_00559470 | 174 | creature.h |
 | 0x5891c0 | FUN_005891c0 | 263 | office.h |

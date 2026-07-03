@@ -6,16 +6,16 @@
   "non_thunk_functions": 9182,
   "engine_proper_functions": 4164,
   "library_tail_functions": 5018,
-  "tested": 195,
+  "tested": 198,
   "ported": 48,
-  "unported": 8939,
+  "unported": 8936,
   "orphan_refs_not_in_function_table": 50,
-  "touched": 243,
+  "touched": 246,
   "pct_touched": 5.5,
-  "pct_tested": 4.3,
-  "engine_proper_touched": 228,
+  "pct_tested": 4.4,
+  "engine_proper_touched": 231,
   "bytes_total": 1767587,
-  "bytes_touched": 127046,
+  "bytes_touched": 127228,
   "pct_bytes_touched": 7.2
  },
  "orphan_refs": [
@@ -19326,8 +19326,10 @@
    "name": "FUN_00530400",
    "size": 40,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/mtrack.c"
+   ]
   },
   {
    "va": "0x530430",
@@ -19381,6 +19383,7 @@
    "is_thunk": false,
    "status": "tested",
    "src": [
+    "src/mtrack.h",
     "src/op_queue.h",
     "src/worldtick.c",
     "src/worldtick.h"
@@ -19395,6 +19398,7 @@
    "src": [
     "src/econ_tick.c",
     "src/econ_tick.h",
+    "src/mtrack.h",
     "src/worldrender.c",
     "src/worldtick.c",
     "src/worldtick.h"
@@ -19444,6 +19448,7 @@
     "src/econ_tick.c",
     "src/econ_tick.h",
     "src/main.c",
+    "src/mtrack.h",
     "src/worldtick.h"
    ]
   },
@@ -19468,8 +19473,11 @@
    "name": "FUN_00531b70",
    "size": 45,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/mtrack.c",
+    "src/mtrack.h"
+   ]
   },
   {
    "va": "0x531ba0",
@@ -19863,6 +19871,11 @@
    "is_thunk": false,
    "status": "tested",
    "src": [
+    "src/main.c",
+    "src/mtrack.c",
+    "src/mtrack.h",
+    "src/worldstate.c",
+    "src/worldstate.h",
     "src/worldtick.h"
    ]
   },
@@ -19871,8 +19884,11 @@
    "name": "FUN_00535630",
    "size": 97,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/mtrack.c",
+    "src/mtrack.h"
+   ]
   },
   {
    "va": "0x535740",
@@ -22027,6 +22043,7 @@
    "is_thunk": false,
    "status": "tested",
    "src": [
+    "src/mtrack.h",
     "src/worldsave.c",
     "src/worldsave.h",
     "src/worldtick.h"

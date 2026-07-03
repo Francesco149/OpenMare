@@ -43,6 +43,7 @@
 #include "economy.h"
 #include "trade_op.h"
 #include "ships.h"
+#include "mtrack.h"
 
 typedef struct {
     unsigned          ver;            /* .pat version (0x82 missions,
@@ -60,6 +61,11 @@ typedef struct {
     ships_t           ships;
     ship_route_t     *routes;         /* [ships_size] backing store for
                                        * ship->route */
+
+    mtrack_t          mtrack;         /* the daily merchant office-presence
+                                       * tracker state (GAME_WORLD+0xe8 SUBOBJ
+                                       * + the +0x6c town-distance matrix);
+                                       * consumed by mtrack.c (FUN_00535450) */
 } worldstate_t;
 
 /*

@@ -7,6 +7,85 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-03 (pm112) — M3: the daily quartet's 3rd callee SIMULATES — the merchant OFFICE-PRESENCE TRACKER (`FUN_00535450` + `FUN_00535630`) PORTED as `src/mtrack.c` and wired live: per-(merchant,town) "days-absent" counters + a 40-town/16-day history evolve over the loaded `missav\1.pat` SUBOBJ; the last fully-RE'd case-0 callee is now live (quirk #97)
+
+Straight continuation of pm111's "the loaded world SIMULATES" thread —
+same pattern, next callee. The dispatcher's case-0 (once/day) slot fires
+four callees; pm111 ported the economy (`FUN_005315c0`), `FUN_005310d0`
+(date) was ported pm81, and this session ports the **third**:
+`FUN_00535450`, the per-player merchant **office-presence tracker**, plus
+its saturation helper `FUN_00535630`. That leaves only `FUN_0054de90`
+(the merchant news/logbook walk, whose per-merchant sub-callees are still
+black boxes) — so **every fully-RE'd case-0 callee is now ported and
+running live over loaded state**.
+
+**What it does** (`src/mtrack.{c,h}`, driver `FUN_00535450`): maintains,
+per tracked merchant (up to 8 = 1 human + 7 AI), a per-town byte counter
+of "consecutive days with no office in this town" — aged +1 each day,
+zeroed the instant the merchant opens an office there, then pulled toward
+a distance-decayed floor by `FUN_00535630` (reading the `GAME_WORLD+0x6c`
+town-distance matrix via `FUN_00531b70`). Plus a separate 40-town × 16-day
+rolling history refreshed from `town+0x2c8`. A natural input to AI
+expansion/withdrawal decisions; nothing renders it (like the econ tick, it
+moves internal accumulators — no new pixel to diff).
+
+**The unblock is the same as quirk #96's:** the pm108-110 save-load work
+loads *all* of this callee's inputs. `worldsave.c`'s `gwblob_read`
+(`FUN_005351d0`) writes the SUBOBJ image (`gw[0xe8..0xaf0]`), the 8
+per-slot `0x28` aging buffers go to `wsv.blk28[]`, the matrix to
+`wsv.town_dist`; `worldstate.c` now copies all three into a new `mtrack_t`
+before it frees `wsv`. So this runs over real loaded records, not a
+speculative fresh model — resolving quirk #64/#65's "not ported: no data
+model / would be speculative."
+
+**Port subtleties worth the quirk (#97):** (1) the 8 slot buffers are
+retail heap pointers at `SUBOBJ+0xa08`, **not** serialized in the image —
+saved out-of-band per non-`0xff` slot — so the port inlines them
+(`slot_buf[8][0x28]`) and collapses malloc/free to an index-sentinel +
+`memset(0x0f)` on reclaim (behavior-identical, the OOM branch is dead for
+a fixed array); (2) the history refresh clears bit `0x20000` iff
+`(v & 0x7c0000) >= 0x600000`; (3) the distance-decay tops at 16 = one
+above the 15 saturation ceiling, so the absent/NULL-matrix path degrades
+exactly to "clamp to 15", and a fresh slot is seeded to `0x0f` (the
+ceiling) — closing quirk #64's "why 15"; (4) the free-slot test is
+`slot_index ≥ merchant_count`, not `== 0xff`.
+
+**Validated** (`tests/test_mtrack.c`, 31 checks): synthetic byte-exact per
+behavior (history sanitize, the matrix accessor, the saturation pass, slot
+aging + office-zeroing, inactive release, free-slot assignment), then the
+**live missav\1.pat** through the full worldstate chain — four daily
+passes, then Part 1's history matches `sanitize(town+0x2c8)` for every
+town, every non-free slot indexes an active merchant, tracked == `min(8,
+active)`, and each tracked merchant's buffer reads **0 exactly at its
+office-towns** (walked independently) and **> 0 elsewhere**. Finding of
+note: at mission-1 **start exactly one merchant is active** (the player,
+`merchant+8 == 0`); the AI competitors are dormant (`+8 != 0`) and get
+tracked as the mission activates them — so the multi-slot machinery is
+real but lightly exercised at t=0 (covered synthetically instead). Wired
+into `main.c` (the `fn_00535450` hook + `mtrack_bind` on `--load-missav` +
+`mtrack_daily` in the `--econ-warp` loop); the mingw32 drop-in builds
+clean and the full host suite is green (`make -C tests run`). No
+retail/human needed — the verification is the host suite over the
+deterministic fixture, same stance as pm111.
+
+### Next session — likely picks
+
+1. **Diff a mission day vs retail** (the determinism goal of the whole
+   campaign, unchanged from pm111 pick 2): a frida capture of the same
+   mission-1 day compared field-by-field against the ported tick (econ +
+   tracker) over the same loaded world. With two of the daily callees now
+   ported, the diffable surface is much larger. Needs the retail capture
+   (human/remote).
+2. **Wire the trade window's price rows to the loaded `econ_town_t`** (the
+   visible half — pm110e pick 1's second part): makes the loaded economy
+   *tangible* on screen, a real pixel to verify. The price oracle
+   (`economy.c`) + loaded `econ` are ready; the window currently opens on
+   a demo model.
+3. **`FUN_0054de90`** (the last case-0 callee): the merchant news/logbook
+   walk. Its `.pst` `0x2310` records are loaded now, but its per-merchant
+   step callees (`FUN_0054ce20` et al.) are still black boxes — a bigger,
+   multi-session lift than the other three (start by RE'ing `FUN_0054ce20`).
+
 ## 2026-07-03 (pm111) — M3: the loaded world SIMULATES — the daily economy tick (`FUN_005315c0` + 4 callees) PORTED as `src/econ_tick.c` and wired live: office income accrues to merchants once per game-day over `missav\1.pat`; `--load-missav 1 --econ-warp 30` evolves the mission-1 economy 30 days (merchant 0 turnover +1200, 13 May → 12 Jun 1300) — the first per-tick callee to run over LOADED state, not just tick the clock (quirk #96)
 
 The M3 headline finally moves from "the tick runs" to "the tick
