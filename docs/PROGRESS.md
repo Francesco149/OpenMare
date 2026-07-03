@@ -7,6 +7,41 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-03 (pm110c) — M3: the `.pst` second half PORTED — `worldsave_pst_read` = FUN_0054da60 (the 0x6dfc90 daily-merchant-walk/logbook singleton, quirk #61's data): the 0x50020000 "length bias" decodes to a version check (live `.pst` starts `0b 00 fe af`), pre-0xb payloads are DISCARDED (the tutorials' v8 members load as an EMPTY logbook), and the v0xb walk (4 blob lists + count x 0x2310 records) validates against the RETAIL AUTOSAVE — the entire load-save chain now deserializes (quirk #95; suite 2195 checks)
+
+Same-session continuation (pm110 pick 2 → the .pst). Two discoveries made
+this chip cheap: (a) FUN_0054ddf0 is a pure RESET — retail throws away
+pre-0xb .pst payloads wholesale, so the shipped tutorial fixtures only
+exercise the legacy path; (b) the live GOG install carries a retail-1.51
+AUTOSAVE (`save/Ein/AUTO.pat`+`AUTO.pst`, written during the user's July 2
+retail session) — the only v0xb .pst source, AND a v0x85 .pat (above every
+shipped mission's 0x82). Both parse end-to-end: the .pat lands all seven
+blocks byte-exactly with zero trailing slack on the FIRST run against the
+0x85 gates, and the .pst walks to its final 0xAFFEAFFE marker (13 records,
+three populated news lists) with the expected 1 byte of slack. Wired as
+OPTIONAL content-agnostic fixtures (`make -C tests fixtures` copies them
+from `$OPENMARE_GAME_DIR`; tests skip cleanly when absent).
+
+**Milestone: the complete save-game chain is ported.** FUN_00549f40 (.pat,
+seven blocks) + FUN_0054da60 (.pst) + the container codec (quirk #90) —
+every byte of a retail save deserializes into host-tested structures. The
+runtime bring-up seams (name-pool resolution, nav-graph registrations,
+post-load notifies) are documented per block.
+
+### Next session — likely picks
+
+1. **Wire the loaded state into the live drop-in** (the standing pick 1,
+   now with the full chain behind it): adapt `worldsave_t`/`ws_ships_t`
+   onto `gameworld_t`/`ships_t`/econ views and boot SCREEN_INGAME from
+   `missav\1.pat`. The autosave also gives a mid-game state to test
+   against once the wiring exists.
+2. **The v0x4d campaign-chapter divergence** (unchanged; needs a retail
+   frida capture of a campaign load).
+3. **Save WRITING** (`FUN_0054a2e0`-side?): with both readers cursor-exact
+   and the 0xAFFE sentinel semantics known, a writer would let the port
+   round-trip saves — worth a survey chip.
+
+
 ## 2026-07-03 (pm110b) — M3: `FUN_00549f40` CLOSED — the NAMES block PORTED (`worldsave_names_read` = FUN_00511e30: 40 read-past town names, three 20-slot custom-name lists, the christened-ship pool with its on-load offset-table rebuild) and the whole `.pat` main state now parses with ZERO trailing slack — the final 0xAFFE is byte-exactly the last dword of all 12 fixtures (quirk #94; suite 2123 checks)
 
 Same-session continuation of pm110 (pick 2 fell immediately): FUN_00511e30

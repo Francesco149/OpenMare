@@ -652,11 +652,190 @@ static void test_mission7(void)
     free(buf);
 }
 
+/* decompress a raw .pst member (no .pat-style block offsets) */
+static uint8_t *load_pst(const char *rel, size_t *len)
+{
+    char path[512];
+    const char *root = getenv("OPENMARE_ROOT");
+    size_t rawlen;
+    unsigned char *raw, *out;
+    size_t outlen;
+
+    snprintf(path, sizeof(path), "%s/tests/%s", root ? root : "..", rel);
+    raw = slurp(path, &rawlen);
+    if (!raw) return NULL;
+    if (!savegame_decompress(raw, rawlen, &out, &outlen)) {
+        free(raw);
+        return NULL;
+    }
+    free(raw);
+    *len = outlen;
+    return out;
+}
+
+/*
+ * The .pst second half. Two fixtures, two paths:
+ *   - Tut0.pst (shipped, version 8): the legacy path — retail RESETS the
+ *     singleton and ignores the payload;
+ *   - AUTO.pst (the retail 1.51 autosave, version 0xb — optional, copied
+ *     from the live GOG install by `make fixtures`): the full walk.
+ *     Content-agnostic assertions only (an autosave changes whenever
+ *     retail runs): parse + the 0xAFFEAFFE final-marker landing + small
+ *     trailing slack + a sampled ASan truncation sweep.
+ */
+static void test_pst(void)
+{
+    size_t len;
+    uint8_t *buf = load_pst("fixtures/savegame/Tut0.pst", &len);
+    ws_pst_t ps;
+    const uint8_t *cur = NULL;
+
+    if (!buf) {
+        printf("  (fixtures/savegame/Tut0.pst missing — pst legacy block "
+               "skipped; run `make fixtures`)\n");
+    } else {
+        EXPECT(worldsave_pst_read(&ps, buf, buf + len, &cur) == 1,
+               "pst_read (legacy)");
+        if (cur) {
+            EXPECT(ps.ver == 8, "Tut0.pst version: %#x", ps.ver);
+            EXPECT(ws_pst_count(&ps) == 0 && ps.recs == NULL,
+                   "legacy reset is empty");
+            EXPECT(cur == buf + 4, "legacy cursor");
+            worldsave_pst_free(&ps);
+        }
+        free(buf);
+    }
+
+    buf = load_pst("fixtures/savegame/AUTO.pst", &len);
+    if (!buf) {
+        printf("  (fixtures/savegame/AUTO.pst missing — v0xb pst block "
+               "skipped; needs a retail autosave, see tests/Makefile)\n");
+        return;
+    }
+    cur = NULL;
+    EXPECT(worldsave_pst_read(&ps, buf, buf + len, &cur) == 1,
+           "pst_read (v0xb)");
+    if (cur) {
+        EXPECT(ps.ver == 0xb, "AUTO.pst version: %#x", ps.ver);
+        EXPECT(ws_u32(cur - 4, 0) == 0xaffeaffe, "final marker: %#x",
+               ws_u32(cur - 4, 0));
+        EXPECT((size_t)(buf + len - cur) < 8, "trailing slack: %zu",
+               (size_t)(buf + len - cur));
+        /* every segment entry blob loaded; per-record slot walk held
+         * (ASan guards the strides) */
+        {
+            int l;
+            unsigned s;
+            for (l = 0; l < 4; l++)
+                for (s = 0; s < ps.seg_count[l]; s++)
+                    EXPECT(ps.lists[l][s].count == 0 ||
+                           ps.lists[l][s].recs != NULL,
+                           "list %d seg %u blob", l, s);
+        }
+        worldsave_pst_free(&ps);
+
+        /* sampled truncation sweep */
+        {
+            size_t cut;
+            int all_clean = 1;
+            for (cut = 0; cut < len; cut += 4099) {
+                ws_pst_t p2;
+                const uint8_t *e2 = (const uint8_t *)0x1;
+                if (worldsave_pst_read(&p2, buf, buf + cut, &e2)) {
+                    /* a truncated buffer may still parse when the cut
+                     * lands beyond the final marker — only flag parses
+                     * that claim to consume more than we gave */
+                    if (e2 == NULL || e2 > buf + cut) all_clean = 0;
+                    worldsave_pst_free(&p2);
+                } else if (e2 != NULL) {
+                    all_clean = 0;
+                }
+            }
+            EXPECT(all_clean, "pst truncation paths");
+        }
+    }
+    free(buf);
+}
+
+/*
+ * The retail 1.51 autosave .pat (optional fixture, like AUTO.pst): the
+ * only version-0x85 source — retail WRITES 0x85, above every shipped
+ * mission's 0x82, so this exercises the >0x82 side of every version
+ * gate. Content-agnostic: chain all seven blocks and require the final
+ * 0xAFFE to be the buffer's last dword (the zero-trailing-slack
+ * invariant), letting record counts float.
+ */
+static void test_autosave_pat(void)
+{
+    size_t len, off;
+    unsigned ver;
+    uint8_t *buf = load_block("fixtures/savegame/AUTO.pat", &len, &ver, &off);
+    worldsave_t ws;
+    ws_ships_t sh;
+    ws_pendops_t po;
+    ws_blk4_t b4;
+    ws_timerops_t to;
+    ws_aiplayers_t aip;
+    ws_names_t nm;
+    const uint8_t *c1 = NULL, *c2 = NULL, *c3 = NULL, *c4 = NULL,
+                  *c5 = NULL, *c6 = NULL, *c7 = NULL;
+
+    if (!buf) {
+        printf("  (fixtures/savegame/AUTO.pat missing — retail-autosave "
+               "chain skipped; needs a retail autosave, see tests/Makefile)\n");
+        return;
+    }
+    EXPECT(ver >= 0x82, "AUTO.pat version: %#x", ver);
+    if (!worldsave_gw_read(&ws, buf + off, buf + len, ver, &c1)) {
+        EXPECT(0, "autosave gw_read failed");
+        free(buf);
+        return;
+    }
+    EXPECT(ws_u32(c1, 0) == 0xaffe, "autosave marker after gw");
+    if (worldsave_ships_read(&sh, &ws, c1 + 4, buf + len, &c2)) {
+        EXPECT(ws_u32(c2, 0) == 0xaffe, "autosave marker after ships");
+        if (worldsave_pendops_read(&po, c2 + 4, buf + len, &c3) &&
+            worldsave_blk4_read(&b4, c3 + 4, buf + len, &c4) &&
+            worldsave_timerops_read(&to, c4 + 4, buf + len, &c5)) {
+            EXPECT(ws_u32(c5, 0) == 0xaffe, "autosave marker after timerops");
+            if (worldsave_aiplayers_read(&aip, &sh, c5 + 4, buf + len, ver,
+                                         &c6)) {
+                EXPECT(ws_u32(c6, 0) == 0xaffe,
+                       "autosave marker after aiplayers");
+                if (worldsave_names_read(&nm, c6 + 4, buf + len, &c7)) {
+                    EXPECT(ws_u32(c7, 0) == 0xaffe, "autosave final marker");
+                    EXPECT(c7 + 4 == buf + len,
+                           "autosave .pat fully consumed (%ld short)",
+                           (long)(buf + len - (c7 + 4)));
+                    worldsave_names_free(&nm);
+                } else {
+                    EXPECT(0, "autosave names_read failed");
+                }
+                worldsave_aiplayers_free(&aip);
+            } else {
+                EXPECT(0, "autosave aiplayers_read failed");
+            }
+            worldsave_timerops_free(&to);
+            worldsave_blk4_free(&b4);
+            worldsave_pendops_free(&po);
+        } else {
+            EXPECT(0, "autosave mid-chain failed");
+        }
+        worldsave_ships_free(&sh);
+    } else {
+        EXPECT(0, "autosave ships_read failed");
+    }
+    worldsave_free(&ws);
+    free(buf);
+}
+
 int main(void)
 {
     test_mission1();
     test_mission2();
     test_mission7();
+    test_pst();
+    test_autosave_pat();
     printf("test_worldsave: %d/%d checks passed\n", total - failures, total);
     return failures ? 1 : 0;
 }

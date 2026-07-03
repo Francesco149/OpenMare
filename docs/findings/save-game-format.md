@@ -352,8 +352,17 @@ ASSET name pools, seamed; then the bring-ups `FUN_005048c0` /
 the LAST dword of every decompressed `.pat` (12/12 — the main state
 parses with zero trailing slack).
 
-**Still unported in the chain:** only the `.pst` second half
-(`FUN_0054da60`) — the `.pat` main state is fully walked.
+**The `.pst` second half is PORTED too** (`worldsave_pst_read`, quirk
+#95, below) — the ENTIRE load-save chain now deserializes.
+
+**Real-autosave validation:** the live GOG install's retail-1.51 autosave
+(`save/Ein/AUTO.pat` + `AUTO.pst`) parses end-to-end — the `.pat` is
+version **0x85** (above every shipped mission's 0x82, exercising the
+>0x82 side of every version gate) and lands the whole seven-block chain
+byte-exactly on the final 0xAFFE with zero slack; the `.pst` is version
+**0xb** (the live layout — the shipped tutorial members are legacy v8).
+Both are optional, content-agnostic test fixtures (`make -C tests
+fixtures` copies them from `$OPENMARE_GAME_DIR`).
 
 **The `0xAFFE` block markers are discarded.** Every length-prefix-looking
 dword `FUN_00549f40` reads between sub-blocks goes into a local that is never
@@ -429,10 +438,27 @@ decompressed fixture.
    **SHIPS** array (`DAT_006dd7a4`, stride `0x180` — [`ships-convoys.md`](ships-convoys.md))
    calling `FUN_005131b0` (ship post-load fixup).
 
-**`FUN_0054da60(buf)` — the `.pst` second half** (911 B) — same length-prefixed
-shape (`FUN_0054ca20` merchant-record ctor + a `0x50020000` length bias on the
-first block); the `.pst` is pure binary (no ASCII), i.e. the record arrays. Read
-it when its first sub-block is picked up.
+**`FUN_0054da60(buf)` — the `.pst` second half** (911 B, PORTED:
+`worldsave_pst_read` / `ws_pst_t`, quirk #95) — the serialized
+daily-merchant-walk / logbook singleton @ **0x6dfc90** (ecx r2-confirmed
+at the 0x547b27 call site; the quirk-#61 once-per-day consumer is
+`FUN_0054de90`, whose 0x2310 records and +0x230c chain match this block
+exactly). The `0x50020000` "length bias" is a version check in disguise:
+the stream's leading dword + 0x50020000 must equal **0xb**, i.e. the file
+starts `0b 00 fe af` — the 0xAFFE sentinel over a u16 version. Layout
+(v0xb): six u16 header scalars (record count +0xa); FOUR optional lists
+(flag byte == 1 → segments of {u32 n, n × 0x204-byte entries, u8
+has-next}; retail chains 0xc-byte nodes {count, blob, next} via
+`FUN_0054d100`), each followed by a discarded 0xAFFEAFFE marker dword;
+then count × **0x2310 records** (`FUN_0054ccc0`: 8-byte header {u16, u16,
+u8, u8, u16 extra-count} + 0x50 sub-records of 0x6c stream bytes into the
+record's contiguous 0x70-stride slots at +0x8 — retail groups them
+0x20/0x18/0x18 at +0x8/+0xe08/+0x1888 — + extra-count × 0x6c chained
+records); one final marker. Versions != 0xb are a RESET (`FUN_0054ddf0`
+frees + zeroes, payload ignored) — the tutorials' v8 members land there,
+so retail never parses their `.pst` content at all. The real v0xb
+autosave: 13 records, three populated lists (segments of 24 entries),
+1 byte of trailing slack after the final marker.
 
 The natural first chip is **`FUN_0052fb60`** (the towns/economy block): decode it
 over economy-records.md's `0x9f8` town field map, host-tested by decompressing

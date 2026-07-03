@@ -2826,3 +2826,136 @@ fail:
     *cursor_out = NULL;
     return 0;
 }
+
+/* ══ the `.pst` second half (FUN_0054da60) — the daily-merchant-walk /
+ * logbook singleton @ 0x6dfc90 (worldsave.h has the stream map; the
+ * quirk-#61 tick consumer is FUN_0054de90) ══ */
+
+void worldsave_pst_free(ws_pst_t *ps)
+{
+    int l;
+    unsigned s;
+    uint16_t i, n = ws_pst_count(ps);
+    for (l = 0; l < 4; l++) {
+        for (s = 0; s < ps->seg_count[l]; s++)
+            free(ps->lists[l][s].recs);
+        free(ps->lists[l]);
+    }
+    if (ps->recs) {
+        for (i = 0; i < n; i++)
+            free(ps->recs[i].extras);
+        free(ps->recs);
+    }
+    memset(ps, 0, sizeof(*ps));
+}
+
+/* FUN_0054d100 — one optional list: segments of {u32 count, count x
+ * 0x204 entries, u8 has-next} (retail chains 0xc-byte nodes) */
+static const uint8_t *pst_list_read(ws_pst_t *ps, int l, const uint8_t *cur,
+                                    const uint8_t *end)
+{
+    for (;;) {
+        uint32_t n;
+        uint8_t more;
+        ws_pstseg_t *ns;
+        if (!rd((uint8_t *)&n, 0, &cur, end, 4)) return NULL;
+        ns = realloc(ps->lists[l],
+                     ((size_t)ps->seg_count[l] + 1) * sizeof(ws_pstseg_t));
+        if (!ns) return NULL;
+        ps->lists[l] = ns;
+        ns = &ps->lists[l][ps->seg_count[l]];
+        ns->count = n;
+        ns->recs = NULL;
+        ps->seg_count[l]++;
+        if (n) {
+            if (!have(cur, end, (size_t)n * 0x204)) return NULL;
+            ns->recs = malloc((size_t)n * 0x204);
+            if (!ns->recs) return NULL;
+            memcpy(ns->recs, cur, (size_t)n * 0x204);
+            cur += (size_t)n * 0x204;
+        }
+        if (!rd(&more, 0, &cur, end, 1)) return NULL;
+        if (!more) break;
+    }
+    return cur;
+}
+
+/* FUN_0054ccc0 — one 0x2310 record (ctor FUN_0054ca20 is a pure list
+ * init — calloc covers it) */
+static const uint8_t *pst_rec_read(ws_pstrec_t *r, const uint8_t *cur,
+                                   const uint8_t *end)
+{
+    int i;
+    uint16_t extras;
+    if (!rd(r->raw, 0x0, &cur, end, 2)) return NULL;
+    if (!rd(r->raw, 0x2, &cur, end, 2)) return NULL;
+    if (!rd(r->raw, 0x4, &cur, end, 1)) return NULL;
+    if (!rd(r->raw, 0x5, &cur, end, 1)) return NULL;
+    if (!rd(r->raw, 0x6, &cur, end, 2)) return NULL;
+    /* 0x50 FUN_0054c500 sub-reads: 0x6c stream bytes per 0x70 slot,
+     * contiguous from +0x8 (retail's 0x20/0x18/0x18 group bases +0x8/
+     * +0xe08/+0x1888 are the same slots) */
+    for (i = 0; i < 0x50; i++)
+        if (!rd(r->raw, 0x8 + (size_t)i * 0x70, &cur, end, 0x6c)) return NULL;
+    extras = ws_u16(r->raw, 0x6);
+    if (extras) {
+        uint16_t k;
+        r->extras = calloc(extras, 0x6c);
+        if (!r->extras) return NULL;
+        for (k = 0; k < extras; k++)
+            if (!rd(r->extras[k], 0, &cur, end, 0x6c)) return NULL;
+    }
+    return cur;
+}
+
+int worldsave_pst_read(ws_pst_t *ps, const uint8_t *cur, const uint8_t *end,
+                       const uint8_t **cursor_out)
+{
+    uint32_t ver;
+    int l;
+    uint16_t count, i;
+
+    memset(ps, 0, sizeof(*ps));
+    if (!rd((uint8_t *)&ver, 0, &cur, end, 4)) goto fail;
+    ver += 0x50020000u;
+    ps->ver = ver;
+    if (ver != 0xb) {
+        /* legacy: retail resets the singleton (FUN_0054ddf0) and never
+         * touches the payload — the tutorials' v8 members land here */
+        *cursor_out = cur;
+        return 1;
+    }
+    if (!rd(ps->hdr, 0, &cur, end, 12)) goto fail;
+    for (l = 0; l < 4; l++) {
+        uint8_t flag, skip[4];
+        if (!rd(&flag, 0, &cur, end, 1)) goto fail;
+        ps->list_present[l] = flag;
+        if (flag == 1) {
+            cur = pst_list_read(ps, l, cur, end);
+            if (!cur) goto fail;
+        }
+        /* the discarded marker dword (0xAFFEAFFE in the 1.51 autosave) */
+        if (!rd(skip, 0, &cur, end, 4)) goto fail;
+    }
+    count = ws_pst_count(ps);
+    if (count) {
+        ps->recs = calloc(count, sizeof(ws_pstrec_t));
+        if (!ps->recs) goto fail;
+        for (i = 0; i < count; i++) {
+            cur = pst_rec_read(&ps->recs[i], cur, end);
+            if (!cur) goto fail;
+        }
+    }
+    {
+        uint8_t skip[4];   /* the final discarded marker */
+        if (!rd(skip, 0, &cur, end, 4)) goto fail;
+    }
+    /* (FUN_0054cb40 post-load teardown of any pre-existing chain —
+     * fresh object here, no-op) */
+    *cursor_out = cur;
+    return 1;
+fail:
+    worldsave_pst_free(ps);
+    *cursor_out = NULL;
+    return 0;
+}

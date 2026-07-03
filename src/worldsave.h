@@ -544,4 +544,66 @@ int worldsave_names_read(ws_names_t *nm, const uint8_t *cur,
                          const uint8_t *end, const uint8_t **cursor_out);
 void worldsave_names_free(ws_names_t *nm);
 
+/* ── the `.pst` second half (FUN_0054da60) — the daily-merchant-walk /
+ * logbook singleton @ 0x6dfc90 ──
+ *
+ * The OTHER member of every save slot (`<name>.pst`, its own codec
+ * stream). The target singleton is the one FUN_0054de90 walks once per
+ * game day (game-world-tick.md quirk #61: per-merchant 0x2310 records
+ * chained at +0x230c, plus date-gated "news" queues). Layout of the
+ * stream (biased leading dword: stored + 0x50020000 must equal 0xb —
+ * i.e. the file starts `0b 00 fe af`; retail 1.51 WRITES 0xb, the
+ * shipped tutorial members are v8):
+ *
+ *   - ver == 0xb: six u16 header scalars (record count at +0xa), then
+ *     FOUR optional lists (flag byte == 1 -> segments of {u32 n, n x
+ *     0x204-byte entries, u8 has-next} — the retail in-memory form is a
+ *     chain of 0xc-byte nodes {count, blob, next}), each list followed
+ *     by a discarded marker dword (the real 1.51 autosave carries
+ *     0xAFFEAFFE there — the double-monkey variant of quirk #92's
+ *     sentinel); then count x 0x2310 records — 8-byte header (u16, u16,
+ *     u8, u8, u16 extra count) + 0x50 sub-records x 0x6c stream bytes
+ *     into the record's contiguous 0x70-stride slots at +0x8 (retail
+ *     groups them 0x20/0x18/0x18 at +0x8/+0xe08/+0x1888) + extra-count
+ *     x 0x6c chained heap records; then one final discarded marker.
+ *     The real autosave leaves 1 byte of trailing slack after it.
+ *   - ver != 0xb (legacy): retail RESETS the singleton and ignores the
+ *     whole payload (FUN_0054ddf0) — reproduced: ver is reported, the
+ *     struct stays empty, and the cursor stays right after the version
+ *     dword.
+ *
+ * Cursor-neutral / seamed: the FUN_0054d010/FUN_0054d020 node ctors and
+ * dtors, the FUN_0054cb40 record-chain teardown, and the post-load
+ * FUN_0054cb40 call. Validated against the retail v0xb autosave (parse
+ * + final-marker landing + ASan truncation sweep; content-agnostic — an
+ * autosave changes) and the shipped v8 Tut0.pst (legacy path). */
+
+typedef struct { uint32_t count; uint8_t (*recs)[0x204]; } ws_pstseg_t;
+
+typedef struct {
+    uint8_t   raw[0x2310];     /* 8-B header + 0x50 x 0x70 slots (each
+                                * slot's +0x6c next ptr stays 0); the
+                                * +0x2308 head / +0x230c next stay 0 */
+    uint8_t (*extras)[0x6c];   /* [u16 raw+0x6] chained extra records,
+                                * save form */
+} ws_pstrec_t;
+
+typedef struct {
+    unsigned     ver;          /* biased version; 0xb = live layout */
+    uint8_t      hdr[0xc];     /* obj+0x0..+0xb (six u16s, count +0xa) */
+    uint8_t      list_present[4];
+    ws_pstseg_t *lists[4];     /* [seg_count[i]] segments, stream order */
+    unsigned     seg_count[4];
+    ws_pstrec_t *recs;         /* [u16 hdr+0xa] */
+} ws_pst_t;
+
+static inline uint16_t ws_pst_count(const ws_pst_t *ps) { return ws_u16(ps->hdr, 0xa); }
+
+/* `cur` is the start of the DECOMPRESSED .pst stream (savegame_decompress
+ * output). Returns 1 with *cursor_out after the final marker (ver 0xb)
+ * or right after the version dword (legacy reset). */
+int worldsave_pst_read(ws_pst_t *ps, const uint8_t *cur, const uint8_t *end,
+                       const uint8_t **cursor_out);
+void worldsave_pst_free(ws_pst_t *ps);
+
 #endif /* OPENMARE_WORLDSAVE_H */

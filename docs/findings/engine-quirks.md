@@ -3507,3 +3507,38 @@ name-table singleton @ 0x6ddaa0):
 > `FUN_005048c0`/`FUN_004d60b0` (cursor-neutral, unported). Ported:
 > `worldsave_names_read` (`src/worldsave.{c,h}`). Map:
 > `findings/save-game-format.md`.
+
+## 95. The `.pst`'s "length bias" is a version check in disguise (leading dword + 0x50020000 == 0xb → the file starts `0b 00 fe af`), pre-0xb payloads are silently DISCARDED, and the live markers are the double-monkey 0xAFFEAFFE
+
+Found porting `FUN_0054da60` (the `.pst` second half — the serialized
+daily-merchant-walk / logbook singleton @ 0x6dfc90, quirk #61's
+`FUN_0054de90` consumer):
+
+1. **pm108's ".pst length bias" decoded**: `FUN_0054da60` adds
+   `0x50020000` to the stream's first dword and requires 0xb — so a valid
+   live `.pst` begins `0b 00 fe af`: the same 0xAFFE writer sentinel
+   (quirk #92) sitting over a u16 version field. Retail 1.51 writes 0xb.
+2. **Legacy versions are thrown away, not migrated**: anything != 0xb
+   takes `FUN_0054ddf0` — free every list and record, zero the header,
+   never touch the payload. All five shipped tutorial members are v8, so
+   retail loads the tutorials with an EMPTY logbook/news state; their
+   `.pst` payload bytes are dead data on 1.51.
+3. **The v0xb walk**: six u16s (record count +0xa), four optional
+   0x204-entry blob lists (flag == 1, segment chains), each list chased
+   by a discarded marker dword that the 1.51 autosave fills with
+   **0xAFFEAFFE** (both halves of the dword this time), then count x
+   0x2310 records — 8-B header + 0x50 x 0x6c sub-records into contiguous
+   0x70 slots (+0x8, groups 0x20/0x18/0x18) + u16-counted 0x6c extras
+   chained at +0x2308/+0x230c — and one final marker, after which the
+   real autosave keeps exactly 1 byte of slack.
+4. **The retail autosave doubles as a free fixture**: `save/Ein/AUTO.pat`
+   (version 0x85 — above every shipped mission, exercising the >0x82
+   side of all `.pat` version gates; parses zero-slack through all seven
+   blocks) + `AUTO.pst` (the only v0xb source). Both wired as optional
+   content-agnostic test fixtures.
+
+> 📍 `FUN_0054da60` @ 0x54da60 (ecx = 0x6dfc90 @ 0x547b27); legacy reset
+> `FUN_0054ddf0`; list reader `FUN_0054d100`; record reader
+> `FUN_0054ccc0` + `FUN_0054c500` (0x6c memcpy); ctors `FUN_0054ca20`/
+> `FUN_0054d010`. Ported: `worldsave_pst_read` (`src/worldsave.{c,h}`).
+> Map: `findings/save-game-format.md`.

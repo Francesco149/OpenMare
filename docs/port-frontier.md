@@ -8,8 +8,8 @@ own engine callees ported, so it can land today with zero new dependencies. Sort
 OpenMare's src/ is still a thin drop-in shell, so this set is small today and grows as ports land. For the *forward* port path (WinMain → title → menu → campaign) that isn't yet reachable from
 ported code, see `ROADMAP.md`.
 
-- frontier functions: **503**
-- of those, zero-dependency **leaves: 166** (recommended order below)
+- frontier functions: **505**
+- of those, zero-dependency **leaves: 168** (recommended order below)
 
 ## Leaf shortlist — portable today (top 40 by ported-caller count)
 
@@ -49,7 +49,7 @@ ported code, see `ROADMAP.md`.
 | 0x4cab50 | 11 | 1 | window/input init + vec/matrix math + sim economy + mem/list utils |
 | 0x402960 | 12 | 1 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
 | 0x464400 | 13 | 1 | CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool |
-| 0x54d010 | 13 | 1 | settlement data + caravan logistics + diplomacy + building + naval ops |
+| 0x54c4c0 | 14 | 1 | settlement data + caravan logistics + diplomacy + building + naval ops |
 | 0x52de00 | 15 | 1 | settlement data + caravan logistics + diplomacy + building + naval ops |
 | 0x46c320 | 16 | 1 | CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool |
 | 0x5303b0 | 16 | 1 | settlement data + caravan logistics + diplomacy + building + naval ops |
@@ -327,7 +327,7 @@ ported code, see `ROADMAP.md`.
 | 0x506720 | 5519 | 1 | 45 |  |
 | 0x4ecf64 | 24270 | 1 | 60 |  |
 
-### settlement data + caravan logistics + diplomacy + building + naval ops (205)
+### settlement data + caravan logistics + diplomacy + building + naval ops (207)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -337,7 +337,7 @@ ported code, see `ROADMAP.md`.
 | 0x5116f0 | 388 | 2 | 1 |  |
 | 0x54b230 | 715 | 2 | 4 |  |
 | 0x533890 | 9 | 1 | 0 | ✓ |
-| 0x54d010 | 13 | 1 | 0 | ✓ |
+| 0x54c4c0 | 14 | 1 | 0 | ✓ |
 | 0x52de00 | 15 | 1 | 0 | ✓ |
 | 0x5303b0 | 16 | 1 | 0 | ✓ |
 | 0x511000 | 18 | 1 | 0 | ✓ |
@@ -371,6 +371,7 @@ ported code, see `ROADMAP.md`.
 | 0x530400 | 40 | 1 | 0 | ✓ |
 | 0x51b290 | 52 | 1 | 1 |  |
 | 0x5440a0 | 52 | 1 | 0 | ✓ |
+| 0x54d710 | 55 | 1 | 0 | ✓ |
 | 0x512ae0 | 58 | 1 | 0 | ✓ |
 | 0x54d6c0 | 74 | 1 | 1 |  |
 | 0x54bd80 | 76 | 1 | 0 | ✓ |
@@ -402,7 +403,7 @@ ported code, see `ROADMAP.md`.
 | 0x539c60 | 132 | 1 | 1 |  |
 | 0x53dbf0 | 135 | 1 | 1 |  |
 | 0x538930 | 137 | 1 | 1 |  |
-| 0x5434e0 | 137 | 1 | 8 |  |
+| 0x5434e0 | 137 | 1 | 7 |  |
 | 0x5424d0 | 139 | 1 | 1 |  |
 | 0x543570 | 142 | 1 | 1 |  |
 | 0x53b440 | 143 | 1 | 3 |  |
@@ -455,7 +456,6 @@ ported code, see `ROADMAP.md`.
 | 0x53ddf0 | 271 | 1 | 3 |  |
 | 0x53f8b0 | 273 | 1 | 1 |  |
 | 0x537ee0 | 278 | 1 | 2 |  |
-| 0x54ca20 | 278 | 1 | 3 |  |
 | 0x5415e0 | 280 | 1 | 0 | ✓ |
 | 0x53a2c0 | 281 | 1 | 2 |  |
 | 0x53ce30 | 281 | 1 | 5 |  |
@@ -465,6 +465,7 @@ ported code, see `ROADMAP.md`.
 | 0x51e780 | 287 | 1 | 4 |  |
 | 0x541050 | 290 | 1 | 0 | ✓ |
 | 0x53e890 | 293 | 1 | 2 |  |
+| 0x54c810 | 295 | 1 | 0 | ✓ |
 | 0x51d4c0 | 297 | 1 | 1 |  |
 | 0x53ecb0 | 307 | 1 | 3 |  |
 | 0x541700 | 312 | 1 | 0 | ✓ |
@@ -516,6 +517,7 @@ ported code, see `ROADMAP.md`.
 | 0x53b5e0 | 618 | 1 | 0 | ✓ |
 | 0x5244f0 | 650 | 1 | 5 |  |
 | 0x53d6d0 | 700 | 1 | 0 | ✓ |
+| 0x54c520 | 740 | 1 | 4 |  |
 | 0x52acd0 | 751 | 1 | 3 |  |
 | 0x548ca0 | 869 | 1 | 4 |  |
 | 0x521580 | 892 | 1 | 3 |  |

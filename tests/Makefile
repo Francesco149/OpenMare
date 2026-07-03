@@ -237,12 +237,26 @@ $(SAVEGAME_FIXTURES): fixtures/savegame/%:
 	@rm -rf build/_fixtmp
 	@echo "wrote $@"
 
+# The retail autosave from the live GOG install — the only v0xb .pst
+# source (retail 1.51 writes v0xb; the shipped tutorial members are v8).
+# Optional: skipped when no autosave exists; its test is content-agnostic
+# (an autosave changes whenever retail runs).
+AUTOSAVE_FIXTURES := fixtures/savegame/AUTO.pst fixtures/savegame/AUTO.pat
+$(AUTOSAVE_FIXTURES): fixtures/savegame/AUTO.%:
+	@mkdir -p $(dir $@)
+	@if [ -f "$${OPENMARE_GAME_DIR:-/mnt/c/GOG Games/Patrician 3}/save/Ein/AUTO.$*" ]; then \
+		cp "$${OPENMARE_GAME_DIR:-/mnt/c/GOG Games/Patrician 3}/save/Ein/AUTO.$*" $@; \
+		echo "wrote $@"; \
+	else \
+		echo "(no retail autosave found — $@ skipped)"; \
+	fi
+
 # Aggregate, defined after all *_FIXTURES vars so the prerequisite list is
 # fully expanded at parse time (GNU make expands rule prerequisites as it
 # reads each rule — listing the vars before they exist would silently drop
 # them, which is why this lives at the foot of the fixtures block).
 fixtures: $(TOWN_FIXTURES) $(NAVMAP_FIXTURES) $(TOW_FIXTURES) $(LCR_FIXTURES) \
-          $(SAVEGAME_FIXTURES)
+          $(SAVEGAME_FIXTURES) $(AUTOSAVE_FIXTURES)
 
 # Force ASan to fail loudly on any leak (mirrors openrecet).  abort_on_error
 # turns leaks/UB into SIGABRT instead of "warning + exit 0" — CI-friendly.

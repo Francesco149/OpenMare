@@ -14,12 +14,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **4164** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 5018
 - non-thunk engine functions total: 9182 (of 9217 incl. thunks)
-- touched: **229** (5.1% of engine-proper) — tested 181, ported 48
-- code bytes touched: **7.0%** (124,332 / 1,767,587 B of engine-proper)
-- unported: **8953**
+- touched: **238** (5.4% of engine-proper) — tested 190, ported 48
+- code bytes touched: **7.1%** (126,382 / 1,767,587 B of engine-proper)
+- unported: **8944**
 - orphan refs in src/ not in this table: 50 (34 are SGL-DLL `0x05*`, 16 other)
 
-## tested (181) — ported + host unit suite
+## tested (190) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -152,7 +152,16 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x546870 | FUN_00546870 | 2589 | op_queue.h, worldtick.h |
 | 0x549f40 | FUN_00549f40 | 975 | worldsave.c, worldsave.h |
 | 0x54aa70 | FUN_0054aa70 | 97 | op_queue.c, op_queue.h, worldtick.h |
-| 0x54de90 | FUN_0054de90 | 733 | worldtick.h |
+| 0x54c500 | FUN_0054c500 | 24 | worldsave.c |
+| 0x54ca20 | FUN_0054ca20 | 278 | worldsave.c |
+| 0x54cb40 | FUN_0054cb40 | 69 | worldsave.c, worldsave.h |
+| 0x54ccc0 | FUN_0054ccc0 | 344 | worldsave.c |
+| 0x54d010 | FUN_0054d010 | 13 | worldsave.h |
+| 0x54d020 | FUN_0054d020 | 46 | worldsave.h |
+| 0x54d100 | FUN_0054d100 | 205 | worldsave.c |
+| 0x54da60 | FUN_0054da60 | 911 | worldsave.c, worldsave.h |
+| 0x54ddf0 | FUN_0054ddf0 | 160 | worldsave.c, worldsave.h |
+| 0x54de90 | FUN_0054de90 | 733 | worldsave.c, worldsave.h, worldtick.h |
 | 0x558770 | FUN_00558770 | 1415 | creature.c, creature.h |
 | 0x559470 | FUN_00559470 | 174 | creature.h |
 | 0x5891c0 | FUN_005891c0 | 263 | office.h |
