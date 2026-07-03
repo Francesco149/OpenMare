@@ -322,4 +322,40 @@ int worldsave_ships_read(ws_ships_t *sh, worldsave_t *ws, const uint8_t *cur,
 
 void worldsave_ships_free(ws_ships_t *sh);
 
+/* ── the PENDING-OPERATIONS block (FUN_004d6350, the third sub-block) ──
+ * A container with its OWN leading version dword (low u16 meaningful; the
+ * shipped saves stuff 0xAFFE into the high half): head/tail u16s + a
+ * count, then count x 0x10 operation records (FUN_0051a9b0) whose payload
+ * shape depends on the opcode byte (rec+0x4): {0x29,0x47,0x63,0x83} =
+ * 8-B head + a blob sized by rec+0xc; {0x3c..0x40,0x71} = a 0x10-B head
+ * whose first dword sizes a second blob; else 8 inline bytes. The heap
+ * pointers (rec+0x8/+0xc) are kept zero in the image; payloads side. */
+typedef struct {
+    uint8_t   raw[0x10];
+    uint8_t  *blob;            /* [blob_len] (both payload shapes) */
+    uint32_t  blob_len;
+} ws_pendop_t;
+
+typedef struct {
+    unsigned     ver;          /* the block's own version (low u16) */
+    uint8_t      img[0x10];    /* container image: +0x4/+0x6 u16s, +0x8
+                                * u16, +0xa u16 (ver>=2); +0x0 ptr zero */
+    ws_pendop_t *ops;          /* [count = u16 at img+0x6] */
+} ws_pendops_t;
+
+int worldsave_pendops_read(ws_pendops_t *po, const uint8_t *cur,
+                           const uint8_t *end, const uint8_t **cursor_out);
+void worldsave_pendops_free(ws_pendops_t *po);
+
+/* ── the fourth sub-block (FUN_004d4bc0): a u16 scalar + count x 0xdc
+ * verbatim records into a heap array (this+0x4) ── */
+typedef struct {
+    uint8_t   img[0x8];        /* +0x0 u16 scalar, +0x2 u16 count */
+    uint8_t (*recs)[0xdc];
+} ws_blk4_t;
+
+int worldsave_blk4_read(ws_blk4_t *b4, const uint8_t *cur,
+                        const uint8_t *end, const uint8_t **cursor_out);
+void worldsave_blk4_free(ws_blk4_t *b4);
+
 #endif /* OPENMARE_WORLDSAVE_H */

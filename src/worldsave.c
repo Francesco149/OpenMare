@@ -1788,6 +1788,149 @@ fail:
     return 0;
 }
 
+/*
+ * ════ the PENDING-OPERATIONS block (FUN_004d6350) + block 4 ════
+ */
+
+/* ── FUN_0051a9b0 @ 0x51a9b0 — one 0x10 pending-operation record ──
+ * (array ctor FUN_0051a850 / dtor FUN_0051aab0 = alloc bookkeeping) */
+static const uint8_t *pendop_read(ws_pendop_t *op, const uint8_t *cur,
+                                  const uint8_t *end)
+{
+    uint8_t *r = op->raw;
+    uint8_t  opc;
+
+    if (!have(cur, end, 8)) return NULL;
+    r[0x0] = cur[0];
+    r[0x1] = cur[1];
+    memcpy(r + 0x2, cur + 2, 2);
+    r[0x4] = cur[4];                         /* the opcode */
+    r[0x5] = cur[5];
+    memcpy(r + 0x6, cur + 6, 2);
+    cur += 8;
+    opc = r[0x4];
+
+    if (opc == 0x29 || opc == 0x47 || opc == 0x63 || opc == 0x83) {
+        /* 8-byte head into +0x8..+0xf (the +0xc dword sizes a heap blob
+         * that REPLACES the +0x8 slot after the alloc) */
+        uint32_t n;
+        if (!have(cur, end, 8)) return NULL;
+        memcpy(r + 0x8, cur, 8);
+        cur += 8;
+        n = ws_u32(r, 0xc);
+        wr_i32(r, 0x8, 0);                   /* ptr slot stays zero */
+        if (n != 0) {
+            if (n > 0x100000 || !have(cur, end, n)) return NULL;
+            op->blob = malloc(n);
+            if (!op->blob) return NULL;
+            memcpy(op->blob, cur, n);
+            op->blob_len = n;
+            cur += n;
+        }
+        return cur;
+    }
+    if ((opc >= 0x3c && opc <= 0x40) || opc == 0x71) {
+        /* a 0x10-byte heap head whose FIRST dword sizes a second blob;
+         * the port keeps head+blob concatenated in op->blob */
+        uint32_t n;
+        if (!have(cur, end, 0x10)) return NULL;
+        memcpy(&n, cur, 4);
+        if (n > 0x100000 || !have(cur, end, 0x10 + (size_t)n)) return NULL;
+        op->blob = malloc(0x10 + (size_t)n);
+        if (!op->blob) return NULL;
+        memcpy(op->blob, cur, 0x10 + (size_t)n);
+        op->blob_len = 0x10 + n;
+        cur += 0x10 + (size_t)n;
+        return cur;
+    }
+    /* plain payload: 8 inline bytes at +0x8 */
+    if (!rd(r, 0x8, &cur, end, 8)) return NULL;
+    return cur;
+}
+
+/* ── FUN_004d6350 @ 0x4d6350 — the pending-operations container ── */
+void worldsave_pendops_free(ws_pendops_t *po)
+{
+    uint16_t i, n = ws_u16(po->img, 0x6);
+    if (po->ops) {
+        for (i = 0; i < n; i++)
+            free(po->ops[i].blob);
+        free(po->ops);
+    }
+    memset(po, 0, sizeof(*po));
+}
+
+int worldsave_pendops_read(ws_pendops_t *po, const uint8_t *cur,
+                           const uint8_t *end, const uint8_t **cursor_out)
+{
+    uint16_t n, i;
+
+    memset(po, 0, sizeof(*po));
+    if (!have(cur, end, 10)) goto fail;
+    po->ver = ws_u32(cur, 0) & 0xffff;       /* own version dword; the
+                                              * shipped saves carry 0xAFFE
+                                              * in the high half */
+    memcpy(po->img + 0x6, cur + 4, 2);       /* count */
+    memcpy(po->img + 0x4, cur + 6, 2);
+    memcpy(po->img + 0x8, cur + 8, 2);
+    cur += 10;
+    if (po->ver < 2) {
+        wr_u16(po->img, 0xa, 0);
+    } else {
+        if (!have(cur, end, 2)) goto fail;
+        memcpy(po->img + 0xa, cur, 2);
+        cur += 2;
+    }
+    n = ws_u16(po->img, 0x6);
+    if (n != 0) {
+        po->ops = calloc(n, sizeof(ws_pendop_t));
+        if (!po->ops) goto fail;
+        for (i = 0; i < n; i++) {
+            cur = pendop_read(&po->ops[i], cur, end);
+            if (!cur) goto fail;
+        }
+    }
+    *cursor_out = cur;
+    return 1;
+fail:
+    worldsave_pendops_free(po);
+    *cursor_out = NULL;
+    return 0;
+}
+
+/* ── FUN_004d4bc0 @ 0x4d4bc0 — block 4: a u16 + count x 0xdc verbatim ── */
+void worldsave_blk4_free(ws_blk4_t *b4)
+{
+    free(b4->recs);
+    memset(b4, 0, sizeof(*b4));
+}
+
+int worldsave_blk4_read(ws_blk4_t *b4, const uint8_t *cur,
+                        const uint8_t *end, const uint8_t **cursor_out)
+{
+    uint16_t n;
+
+    memset(b4, 0, sizeof(*b4));
+    if (!have(cur, end, 4)) goto fail;
+    memcpy(b4->img + 0x0, cur, 2);
+    memcpy(b4->img + 0x2, cur + 2, 2);
+    cur += 4;
+    n = ws_u16(b4->img, 0x2);
+    if (n != 0) {
+        if (!have(cur, end, (size_t)n * 0xdc)) goto fail;
+        b4->recs = malloc((size_t)n * 0xdc);
+        if (!b4->recs) goto fail;
+        memcpy(b4->recs, cur, (size_t)n * 0xdc);
+        cur += (size_t)n * 0xdc;
+    }
+    *cursor_out = cur;
+    return 1;
+fail:
+    worldsave_blk4_free(b4);
+    *cursor_out = NULL;
+    return 0;
+}
+
 /* ── FUN_0052fb60 @ 0x52fb60 — the GAME_WORLD block (header + towns) ── */
 
 void worldsave_free(worldsave_t *ws)

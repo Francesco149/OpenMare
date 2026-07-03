@@ -291,6 +291,39 @@ static void test_mission1(void)
             EXPECT(ws_u32(cur2, 0) == 0xaffe, "marker after ships: %#x",
                    ws_u32(cur2, 0));
             worldsave_ships_free(&sh);
+
+            /* === the pending-operations block (FUN_004d6350) + block 4
+             * (FUN_004d4bc0), chained after their markers === */
+            if (cur2) {
+                ws_pendops_t po;
+                ws_blk4_t b4;
+                const uint8_t *cur3 = NULL, *cur4 = NULL;
+                EXPECT(worldsave_pendops_read(&po, cur2 + 4, buf + len,
+                                              &cur3) == 1, "pendops_read");
+                if (cur3) {
+                    unsigned nb = 0;
+                    EXPECT(po.ver == 5, "pendops ver: %u", po.ver);
+                    EXPECT(ws_u16(po.img, 0x6) == 200, "pendops count: %u",
+                           ws_u16(po.img, 0x6));
+                    /* mission 1 carries live 0x71 ops with sized blobs */
+                    for (k = 0; k < 200; k++)
+                        if (po.ops[k].raw[4] == 0x71 && po.ops[k].blob_len)
+                            nb++;
+                    EXPECT(nb > 10, "0x71 op blobs: %u", nb);
+                    EXPECT((size_t)(cur3 - buf) == 0xe718a,
+                           "pendops cursor: %#zx", (size_t)(cur3 - buf));
+                    EXPECT(ws_u32(cur3, 0) == 0xaffe, "marker after pendops");
+                    EXPECT(worldsave_blk4_read(&b4, cur3 + 4, buf + len,
+                                               &cur4) == 1, "blk4_read");
+                    if (cur4) {
+                        EXPECT(ws_u16(b4.img, 2) == 0, "blk4 count: %u",
+                               ws_u16(b4.img, 2));
+                        EXPECT(ws_u32(cur4, 0) == 0xaffe, "marker after blk4");
+                        worldsave_blk4_free(&b4);
+                    }
+                    worldsave_pendops_free(&po);
+                }
+            }
         }
     }
 
