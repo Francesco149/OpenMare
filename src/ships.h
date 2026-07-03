@@ -297,6 +297,10 @@ extern const uint8_t  ship_base_crew[4];    /* 0x00673664 */
  * size each install/remove against the office's fitting inventory. */
 extern const uint16_t ship_fitting_weight[6];
 
+/* Per-fitting crew requirement (the sibling 0x673668-band table). Exposed
+ * for the save-load ship reweigh transcription (src/worldsave.c). */
+extern const uint8_t  ship_fitting_crew[6];
+
 void ships_init(ships_t *s);
 void ships_destroy(ships_t *s);   /* frees the arrays + any owned routes */
 

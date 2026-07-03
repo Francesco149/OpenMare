@@ -6,17 +6,17 @@
   "non_thunk_functions": 9182,
   "engine_proper_functions": 4164,
   "library_tail_functions": 5018,
-  "tested": 139,
+  "tested": 148,
   "ported": 48,
-  "unported": 8995,
+  "unported": 8986,
   "orphan_refs_not_in_function_table": 49,
-  "touched": 187,
-  "pct_touched": 4.1,
-  "pct_tested": 3.0,
-  "engine_proper_touched": 172,
+  "touched": 196,
+  "pct_touched": 4.3,
+  "pct_tested": 3.2,
+  "engine_proper_touched": 181,
   "bytes_total": 1767587,
-  "bytes_touched": 102071,
-  "pct_bytes_touched": 5.8
+  "bytes_touched": 108381,
+  "pct_bytes_touched": 6.1
  },
  "orphan_refs": [
   "0x004027",
@@ -4109,8 +4109,11 @@
    "name": "FUN_00445010",
    "size": 3387,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldsave.c",
+    "src/worldsave.h"
+   ]
   },
   {
    "va": "0x445d50",
@@ -4656,8 +4659,10 @@
    "name": "FUN_0045bf80",
    "size": 129,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldsave.c"
+   ]
   },
   {
    "va": "0x45c060",
@@ -15184,8 +15189,10 @@
    "name": "FUN_004fdeb0",
    "size": 156,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldsave.c"
+   ]
   },
   {
    "va": "0x4fdf50",
@@ -15546,8 +15553,10 @@
    "name": "FUN_005014e0",
    "size": 411,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldsave.c"
+   ]
   },
   {
    "va": "0x501680",
@@ -16860,8 +16869,11 @@
    "name": "FUN_00513720",
    "size": 54,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldsave.c",
+    "src/worldsave.h"
+   ]
   },
   {
    "va": "0x513760",
@@ -16892,16 +16904,21 @@
    "name": "FUN_005138b0",
    "size": 389,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldsave.c",
+    "src/worldsave.h"
+   ]
   },
   {
    "va": "0x513a40",
    "name": "FUN_00513a40",
    "size": 352,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldsave.c"
+   ]
   },
   {
    "va": "0x513ba0",
@@ -17135,8 +17152,11 @@
    "name": "FUN_00516520",
    "size": 793,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldsave.c",
+    "src/worldsave.h"
+   ]
   },
   {
    "va": "0x516840",
@@ -17291,8 +17311,11 @@
    "name": "FUN_00517990",
    "size": 639,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldsave.c",
+    "src/worldsave.h"
+   ]
   },
   {
    "va": "0x517c10",
@@ -17357,7 +17380,8 @@
    "src": [
     "src/outfitting.c",
     "src/ships.c",
-    "src/ships.h"
+    "src/ships.h",
+    "src/worldsave.c"
    ]
   },
   {

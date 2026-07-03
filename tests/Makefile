@@ -140,10 +140,12 @@ OUT_OUTFITTING  := build/run_outfitting
 OBJS_SAVEGAME := build/savegame.o build/test_savegame.o
 OUT_SAVEGAME  := build/run_savegame
 
-# --- test: worldsave (M3 GAME_WORLD .pat towns/economy-block deserializer:
-#     FUN_0052fb60 + the FUN_0051b520 town-record subtree; decompresses the
-#     shipped mission fixtures in-process via savegame.o) ---
+# --- test: worldsave (M3 .pat state deserializers: the GAME_WORLD block
+#     FUN_0052fb60 + town-record subtree, and the SHIPS block FUN_00504230
+#     [ships/convoys/fleets; links ships.o for the reweigh tables];
+#     decompresses the shipped mission fixtures in-process via savegame.o) ---
 OBJS_WORLDSAVE := build/worldsave.o build/savegame.o build/economy.o \
+                  build/ships.o \
                   build/test_worldsave.o
 OUT_WORLDSAVE  := build/run_worldsave
 

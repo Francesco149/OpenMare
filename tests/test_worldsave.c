@@ -244,6 +244,56 @@ static void test_mission1(void)
     EXPECT((size_t)(cur - buf) == 0xd7674, "cursor: %#zx", (size_t)(cur - buf));
     EXPECT(ws_u32(cur, 0) == 0xaffe, "next-block marker: %#x", ws_u32(cur, 0));
 
+    /* === the SHIPS block (FUN_00504230) chained after its marker === */
+    {
+        ws_ships_t sh;
+        const uint8_t *cur2 = NULL;
+        EXPECT(worldsave_ships_read(&sh, &ws, cur + 4, buf + len, &cur2) == 1,
+               "ships_read failed");
+        if (cur2) {
+            unsigned live = 0, k;
+            EXPECT(sh.ver == 0x82, "ships block ver: %#x", sh.ver);
+            EXPECT(ws_u16(sh.img, 0xf4) == 192, "ship count: %u",
+                   ws_u16(sh.img, 0xf4));
+            EXPECT(ws_u16(sh.img, 0xf6) == 32, "convoy count: %u",
+                   ws_u16(sh.img, 0xf6));
+            EXPECT(ws_u16(sh.img, 0xf2) == 64, "siderec count: %u",
+                   ws_u16(sh.img, 0xf2));
+            /* ship 0 "Lupus": in port (state 1) in town 0, a hulk-class
+             * type-2 with the reweighed load byte-checked */
+            EXPECT(ws_u16(sh.ships[0].raw, 0x134) == 1, "ship 0 state");
+            EXPECT(sh.ships[0].raw[0x00] == 0, "ship 0 owner");
+            EXPECT(sh.ships[0].raw[0x39] == 0, "ship 0 town");
+            EXPECT(memcmp(sh.ships[0].raw + 0x160, "Lupus", 6) == 0,
+                   "ship 0 name");
+            EXPECT(ws_i32(sh.ships[0].raw, 0x118) == 21600,
+                   "ship 0 load: %d", ws_i32(sh.ships[0].raw, 0x118));
+            /* at-sea ships have town 0xff; every live state <= 0x16 */
+            for (k = 0; k < 192; k++) {
+                uint16_t st = ws_u16(sh.ships[k].raw, 0x134);
+                if (st <= 0x16) {
+                    live++;
+                    if (st == 0xf)
+                        EXPECT(sh.ships[k].raw[0x39] == 0xff,
+                               "ship %u at-sea town", k);
+                }
+            }
+            EXPECT(live > 100, "live ships: %u", live);
+            /* every merchant's recomputed ship count (merchant+0x47c —
+             * the quirk-#92 derived field) is 4 at mission start */
+            for (k = 0; k < 24; k++)
+                EXPECT(ws_i32(ws.merchants[k].raw, 0x47c) == 4,
+                       "merchant %u ship count: %d", k,
+                       ws_i32(ws.merchants[k].raw, 0x47c));
+            /* the whole-block oracle again */
+            EXPECT((size_t)(cur2 - buf) == 0xe477e,
+                   "ships cursor: %#zx", (size_t)(cur2 - buf));
+            EXPECT(ws_u32(cur2, 0) == 0xaffe, "marker after ships: %#x",
+                   ws_u32(cur2, 0));
+            worldsave_ships_free(&sh);
+        }
+    }
+
     worldsave_free(&ws);
 
     /* defensive truncation: every failing prefix must return 0 cleanly

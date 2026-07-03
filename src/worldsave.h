@@ -209,6 +209,66 @@ typedef struct {
     uint16_t       enode_count;
 } worldsave_t;
 
+/* ── the SHIPS block (FUN_00504230, the .pat sub-block after the
+ * GAME_WORLD block) — the SHIPS container @ 0x6dd7a0
+ * (docs/findings/ships-convoys.md) ── */
+
+#define WS_SHIP_STRIDE    0x180    /* container+0x4 array (= DAT_006dd7a4) */
+#define WS_CONVOY_STRIDE  0x3c     /* container+0x8 array */
+#define WS_SIDEREC_STRIDE 0x10     /* container+0x0 array */
+#define WS_SHIPS_IMAGE    0x108    /* container image span the walk writes:
+                                    * storm registry +0x20 (16 x 0xc), list
+                                    * heads/counts +0xe0..+0x101 */
+
+/*
+ * One ship record (FUN_00517990 + core FUN_00516520): the retail 0x180
+ * byte image (field map: ships.h / ships-convoys.md — state +0x134, owner
+ * +0x0, cargo +0x54, avg prices +0xb4, name +0x160; the +0x2/+0x3a/+0x15e
+ * u16s and the core's +0x22 are BIG-endian in the save) + the owned route.
+ * A save route with needs_free(+0x36)==0 is a shared town-to-town route
+ * retail RE-SOLVES from the nav mesh at load (FUN_00445010 over the
+ * 0x6ddbb0 town-coordinate table) — route_shared marks it; the solver is
+ * not invoked here (seam; no cursor impact). The +0x24 route-pointer slot
+ * is zeroed in raw either way.
+ */
+typedef struct {
+    uint8_t   raw[WS_SHIP_STRIDE];
+    uint8_t  *route;           /* [route_len * 4] waypoint pairs (u16 x,y) */
+    uint16_t  route_len;
+    uint8_t   route_shared;
+} ws_ship_t;
+
+/*
+ * One owned-fleet controller (container+0xc ptr[5]; FUN_005138b0, ctor
+ * FUN_00513720): a 0x18-byte head (entry count u16 at head+0x8), an
+ * optional 0x6c map object (the same FUN_004f9770 shape as town+0x7a4,
+ * grid dims at map+0x4/+0x8) and count x 8-byte entries.
+ */
+typedef struct {
+    uint8_t   present;
+    uint8_t   head[0x18];
+    uint8_t   map[0x6c];
+    uint8_t  *map_grid;
+    uint8_t  *entries;
+} ws_fleet_t;
+
+/*
+ * The deserialized SHIPS block. img[] mirrors the container: free-list
+ * heads +0xe0/+0xe2/+0xe4/+0xe6, port/sea/convoy list heads +0xe8/+0xea/
+ * +0xec, side-record count +0xf2, ship count +0xf4, convoy count +0xf6,
+ * the +0xf8..+0x101 scalars, and the 16 x 0xc storm registry at +0x20
+ * (per-entry +0xa u16 zeroed on load). `ver` is the BLOCK's own leading
+ * version u16 (not the .pat version — 0x82 in the shipped fixtures).
+ */
+typedef struct {
+    uint8_t     img[WS_SHIPS_IMAGE];
+    unsigned    ver;
+    uint8_t   (*siderecs)[WS_SIDEREC_STRIDE];
+    ws_ship_t  *ships;
+    uint8_t   (*convoys)[WS_CONVOY_STRIDE];
+    ws_fleet_t  fleets[5];
+} ws_ships_t;
+
 /* little-endian image readers (host-endian-safe) */
 static inline uint8_t  ws_u8 (const uint8_t *p, size_t off) { return p[off]; }
 static inline uint16_t ws_u16(const uint8_t *p, size_t off)
@@ -246,5 +306,20 @@ int worldsave_gw_read(worldsave_t *ws, const uint8_t *cur, const uint8_t *end,
                       unsigned ver, const uint8_t **cursor_out);
 
 void worldsave_free(worldsave_t *ws);
+
+/*
+ * Deserialize the SHIPS block (FUN_00504230 — FUN_00549f40's second
+ * sub-block; `cur` starts right after its 0xAFFE marker dword). The block
+ * carries its own leading version u16 — the `.pat` version is NOT passed
+ * in retail either. `ws` supplies the merchants for the two post-load
+ * fixups retail runs here: each merchant's ship COUNT (merchant+0x47c —
+ * the quirk-#92 turnover hole, actually derived here) is recounted from
+ * its +0xe ship-chain, and dangling +0x50/+0x52 refs of state-0xf ships
+ * are cleared. Same return convention as worldsave_gw_read.
+ */
+int worldsave_ships_read(ws_ships_t *sh, worldsave_t *ws, const uint8_t *cur,
+                         const uint8_t *end, const uint8_t **cursor_out);
+
+void worldsave_ships_free(ws_ships_t *sh);
 
 #endif /* OPENMARE_WORLDSAVE_H */

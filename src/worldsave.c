@@ -17,6 +17,7 @@
 
 #include "worldsave.h"
 #include "economy.h"   /* econ_barrel_flag = the 0x672c14 ware-unit table */
+#include "ships.h"     /* ship_base_crew / fitting tables (the reweigh) */
 
 /* ── cursor helpers (defensive; retail reads unchecked) ─────────────────── */
 
@@ -408,78 +409,76 @@ static const uint8_t *town_map_hdr_read(uint8_t *r, const uint8_t *cur,
 }
 
 /*
- * ── FUN_004f9770 @ 0x4f9770 — map object + tile grid (this = town+0x7a4) ──
- * this[0] (+0x7a4) is forced to 1; the W (+0x7a8) x H (+0x7ac) byte grid
- * (retail heap ptr this+0x68 = +0x80c) lands in t->grid. The 8-byte group
- * at +0x800 carries the map centre row/col (+0x800/+0x801, save-load.md).
+ * ── FUN_004f9770 @ 0x4f9770 — a 0x6c map object + its tile grid ──
+ * Two instances exist: the town's (this = town+0x7a4) and the owned-fleet
+ * controllers' (a standalone 0x6c heap object, FUN_005138b0). `m` is the
+ * 0x6c image: m[0] forced 1, W at +0x4 x H at +0x8, the map centre
+ * row/col at +0x5c/+0x5d (town+0x800/+0x801, save-load.md), the grid heap
+ * pointer slot +0x68 kept zero (native side `*grid`).
  */
-static const uint8_t *town_grid_read(ws_town_t *t, const uint8_t *cur,
-                                     const uint8_t *end, unsigned ver)
+static const uint8_t *map_obj_read(uint8_t *m, uint8_t **grid,
+                                   const uint8_t *cur, const uint8_t *end,
+                                   unsigned ver)
 {
-    uint8_t *r = t->raw;
-    int32_t  w, h;
+    int32_t w, h;
 
-    wr_i32(r, 0x7a4, 1);
-    if (!rd(r, 0x7a8, &cur, end, 4)) return NULL;
-    if (!rd(r, 0x7ac, &cur, end, 4)) return NULL;
-    if (!rd(r, 0x7b0, &cur, end, 8)) return NULL;
-    if (!rd(r, 0x7b8, &cur, end, 8)) return NULL;
-    if (!rd(r, 0x7c0, &cur, end, 0x10)) return NULL;
+    wr_i32(m, 0x00, 1);
+    if (!rd(m, 0x04, &cur, end, 4)) return NULL;
+    if (!rd(m, 0x08, &cur, end, 4)) return NULL;
+    if (!rd(m, 0x0c, &cur, end, 8)) return NULL;
+    if (!rd(m, 0x14, &cur, end, 8)) return NULL;
+    if (!rd(m, 0x1c, &cur, end, 0x10)) return NULL;
 
     if (ver < 0x69) {
-        /* legacy: a 2-byte read into +0x808 then a byte shuffle, cursor
+        /* legacy: a 2-byte read into +0x64 then a byte shuffle, cursor
          * +0xc in total (retail: param+0x28 -> param+0x34) */
-        if (!rd(r, 0x808, &cur, end, 2)) return NULL;
-        r[0x80a] = r[0x808];
-        r[0x80b] = r[0x809];
+        if (!rd(m, 0x64, &cur, end, 2)) return NULL;
+        m[0x66] = m[0x64];
+        m[0x67] = m[0x65];
         if (!have(cur, end, 0xa)) return NULL;
         cur += 0xa;
     }
 
     if (ver < 0x7d) {
-        memset(r + 0x7d0, 0xff, 0x20);
-        memset(r + 0x7f0, 0, 0x10);
-        if (!rd(r, 0x7d0, &cur, end, 0x10)) return NULL;
+        memset(m + 0x2c, 0xff, 0x20);
+        memset(m + 0x4c, 0, 0x10);
+        if (!rd(m, 0x2c, &cur, end, 0x10)) return NULL;
         if (ver == 0x7c) {
-            if (!rd(r, 0x7f0, &cur, end, 8)) return NULL;
+            if (!rd(m, 0x4c, &cur, end, 8)) return NULL;
         }
     } else {
-        if (!rd(r, 0x7d0, &cur, end, 0x20)) return NULL;
-        if (!rd(r, 0x7f0, &cur, end, 0x10)) return NULL;
+        if (!rd(m, 0x2c, &cur, end, 0x20)) return NULL;
+        if (!rd(m, 0x4c, &cur, end, 0x10)) return NULL;
     }
 
     if (!have(cur, end, 8)) return NULL;
-    r[0x800] = cur[0];                       /* map centre row */
-    r[0x801] = cur[1];                       /* map centre col */
-    r[0x802] = cur[2];
-    r[0x803] = cur[3];
-    r[0x804] = cur[4];
-    r[0x805] = cur[5];
-    r[0x806] = cur[6];
-    r[0x807] = cur[7];
+    memcpy(m + 0x5c, cur, 8);                /* +0x5c/+0x5d = centre row/col */
     cur += 8;
     if (ver > 0x68) {
         if (!have(cur, end, 4)) return NULL;
-        r[0x808] = cur[0];
-        r[0x809] = cur[1];
-        r[0x80a] = cur[2];
-        r[0x80b] = cur[3];
+        memcpy(m + 0x64, cur, 4);
         cur += 4;
     }
 
-    w = ws_i32(r, 0x7a8);
-    h = ws_i32(r, 0x7ac);
-    free(t->grid);
-    t->grid = NULL;
+    w = ws_i32(m, 0x04);
+    h = ws_i32(m, 0x08);
+    free(*grid);
+    *grid = NULL;
     if (w > 0 && h > 0) {
         size_t n = (size_t)w * (size_t)h;
         if (!have(cur, end, n)) return NULL;
-        t->grid = malloc(n);
-        if (!t->grid) return NULL;           /* retail zeroes dims + skips */
-        memcpy(t->grid, cur, n);
+        *grid = malloc(n);
+        if (!*grid) return NULL;             /* retail zeroes dims + skips */
+        memcpy(*grid, cur, n);
         cur += n;
     }
     return cur;
+}
+
+static const uint8_t *town_grid_read(ws_town_t *t, const uint8_t *cur,
+                                     const uint8_t *end, unsigned ver)
+{
+    return map_obj_read(t->raw + 0x7a4, &t->grid, cur, end, ver);
 }
 
 /*
@@ -1302,6 +1301,491 @@ static const uint8_t *enodes_read(worldsave_t *ws, const uint8_t *cur,
     ws->enodes = arr;
     ws->enode_count = n;
     return cur;
+}
+
+/*
+ * ════ the SHIPS block (FUN_00504230 + subtree) ════
+ */
+
+/* ── FUN_004fdeb0 @ 0x4fdeb0 — one 0x10 side record ── */
+static const uint8_t *siderec_read(uint8_t *r, const uint8_t *cur,
+                                   const uint8_t *end, unsigned ver)
+{
+    if (!rd(r, 0x0, &cur, end, 2)) return NULL;
+    if (!have(cur, end, ver < 0x78 ? 0x10 : 0xe)) return NULL;
+    r[0x2] = cur[0];
+    r[0x3] = cur[1];
+    memcpy(r + 0x4, cur + 2, 4);
+    memcpy(r + 0xc, cur + 6, 2);
+    cur += 8;
+    if (ver < 0x78) cur += 2;                /* legacy 2-byte skip */
+    r[0x8] = cur[0];
+    r[0x9] = cur[1];
+    r[0xa] = cur[2];
+    r[0xb] = cur[3];
+    cur += 4;
+    if (ver < 0x78) cur += 2;                /* second legacy skip */
+    r[0xe] = (cur[0] != 0);
+    r[0xf] = cur[1];
+    return cur + 2;
+}
+
+/*
+ * FUN_005182b0 (ship_reweigh, ports in src/ships.c) transcribed onto the
+ * ship byte image — retail runs it at the end of every live-ship load to
+ * recompute the DERIVED cargo fields: per-ware unit rounding, cargo value
+ * (+0x114), quantized load (+0x118), hold penalty (+0x11c), crew need
+ * (+0x120). Field offsets per ships.h; tables shared with ships.c.
+ */
+static void ship_reweigh_raw(uint8_t *r)
+{
+    int32_t value = 0, load = 0, penalty, crew_need = 0, load_bodies;
+    int k;
+
+    for (k = 0; k < 24; k++) {
+        int32_t unit = (k >= ECON_NGOODS) ? 10
+                     : econ_barrel_flag[k] ? 200 : 2000;
+        int32_t amt = ws_i32(r, 0x54 + (size_t)k * 4);
+        float   avg;
+        double  v;
+        amt -= amt % unit;
+        wr_i32(r, 0x54 + (size_t)k * 4, amt);
+        load += amt;
+        memcpy(&avg, r + 0xb4 + (size_t)k * 4, 4);
+        v = (double)amt * (double)avg;
+        if (v >= 2147483647.0)       value += 2147483647;
+        else if (v <= -2147483648.0) value += (-2147483647 - 1);
+        else                         value += (int32_t)v;
+    }
+    wr_i32(r, 0x114, value);
+    load_bodies = load + (int32_t)r[0x156] * 2000;      /* pax */
+
+    if (ship_base_crew[r[0xe] & 3] < ws_u16(r, 0x40))
+        penalty = (int32_t)(ws_u16(r, 0x40) - ship_base_crew[r[0xe] & 3]) * 400;
+    else
+        penalty = 0;
+    for (k = 0; k < 24; k++) {
+        uint8_t slot = r[0x13c + k];
+        if (slot < 6) {
+            penalty   += ship_fitting_weight[slot];
+            crew_need += ship_fitting_crew[slot];
+        }
+    }
+    penalty += (int32_t)ws_u16(r, 0x154) * 10;          /* aux hold */
+    wr_i32(r, 0x11c, penalty);
+    wr_i32(r, 0x120, crew_need);
+    wr_i32(r, 0x118, ((load_bodies + 199) / 200) * 200);
+}
+
+/*
+ * ── FUN_00516520 @ 0x516520 — the ship core (0x54 B of fields + route) ──
+ * BE u16s at +0x2 (signed) and +0x3a. A loaded route pointer (+0x24) with
+ * needs_free(+0x36) set streams count + count x 4-B waypoints; with
+ * needs_free clear retail re-SOLVES the shared town route via
+ * FUN_00445010 over the 0x6ddbb0 town-coordinate table (indexed through
+ * the gw+0x18 slot->id table!) — seam here (route_shared), no cursor use.
+ */
+static const uint8_t *ship_core_read(ws_ship_t *sp, const uint8_t *cur,
+                                     const uint8_t *end)
+{
+    uint8_t *r = sp->raw;
+    uint32_t saved_route;
+
+    if (!have(cur, end, 0x54)) return NULL;
+    memcpy(r + 0x04, cur, 2);
+    r[0x0] = cur[2];
+    r[0xe] = cur[3];
+    r[0xf] = cur[4];
+    r[0x1] = cur[5];
+    wr_u16(r, 0x02, (uint16_t)(((int8_t)cur[6] * 0x100) + cur[7]));  /* BE */
+    memcpy(r + 0x10, cur + 0x08, 4);
+    memcpy(r + 0x14, cur + 0x0c, 4);
+    memcpy(r + 0x06, cur + 0x10, 2);
+    memcpy(r + 0x08, cur + 0x12, 2);
+    memcpy(r + 0x0a, cur + 0x14, 2);
+    memcpy(r + 0x0c, cur + 0x16, 2);
+    memcpy(r + 0x18, cur + 0x18, 4);
+    memcpy(r + 0x1c, cur + 0x1c, 4);
+    memcpy(r + 0x20, cur + 0x20, 4);
+    memcpy(&saved_route, cur + 0x24, 4);     /* the stale route POINTER */
+    memcpy(r + 0x28, cur + 0x28, 4);
+    memcpy(r + 0x2c, cur + 0x2c, 4);
+    memcpy(r + 0x30, cur + 0x30, 4);
+    memcpy(r + 0x34, cur + 0x34, 2);
+    r[0x36] = cur[0x36];
+    r[0x37] = cur[0x37];
+    r[0x38] = cur[0x38];
+    r[0x39] = cur[0x39];
+    wr_u16(r, 0x3a, (uint16_t)((cur[0x3a] << 8) | cur[0x3b]));       /* BE */
+    memcpy(r + 0x3c, cur + 0x3c, 2);
+    memcpy(r + 0x3e, cur + 0x3e, 2);
+    memcpy(r + 0x40, cur + 0x40, 2);
+    memcpy(r + 0x42, cur + 0x42, 2);
+    memcpy(r + 0x44, cur + 0x44, 4);
+    memcpy(r + 0x48, cur + 0x48, 4);
+    memcpy(r + 0x4c, cur + 0x4c, 4);
+    memcpy(r + 0x50, cur + 0x50, 4);
+    cur += 0x54;
+
+    if (saved_route != 0) {
+        if (r[0x36] != 0) {                  /* owned route: count + points */
+            uint16_t n;
+            if (!have(cur, end, 2)) return NULL;
+            n = ws_u16(cur, 0);
+            cur += 2;
+            free(sp->route);
+            sp->route = NULL;
+            sp->route_len = 0;
+            if (n != 0) {
+                if (!have(cur, end, (size_t)n * 4)) return NULL;
+                sp->route = malloc((size_t)n * 4);
+                if (!sp->route) return NULL;
+                memcpy(sp->route, cur, (size_t)n * 4);
+                cur += (size_t)n * 4;
+                sp->route_len = n;
+            }
+        } else {
+            sp->route_shared = 1;            /* re-solved by retail (seam) */
+        }
+    }
+    return cur;
+}
+
+/* ── FUN_00517990 @ 0x517990 — one ship record ── */
+static const uint8_t *ship_read(ws_ship_t *sp, const uint8_t *cur,
+                                const uint8_t *end, unsigned ver)
+{
+    uint8_t *r = sp->raw;
+    uint16_t state;
+
+    if (!rd(r, 0x134, &cur, end, 2)) return NULL;
+    state = ws_u16(r, 0x134);
+    if (ver < 0x70 && state > 9 && state < 0xff)
+        wr_u16(r, 0x134, ++state);           /* legacy state-id inserts */
+    if (ver < 0x71 && state > 10 && state < 0xff)
+        wr_u16(r, 0x134, ++state);
+
+    if (state > 0x16) {                      /* dead/free slot */
+        if (!rd(r, 0x006, &cur, end, 2)) return NULL;
+        if (ver < 0x83) {
+            r[0x137] = 0;
+        } else {
+            if (!have(cur, end, 1)) return NULL;
+            r[0x137] = cur[0];
+            cur += 1;
+        }
+        r[0x0] = 0xff;
+        wr_u16(r, 0x04, 0xffff);
+        wr_i32(r, 0x24, 0);
+        r[0x36] = 0;
+        wr_u16(r, 0x0c, 0xffff);
+        wr_u16(r, 0x0a, 0xffff);
+        return cur;
+    }
+
+    cur = ship_core_read(sp, cur, end);
+    if (!cur) return NULL;
+    if (!rd(r, 0x054, &cur, end, 0x60)) return NULL;    /* cargo */
+    if (!rd(r, 0x0b4, &cur, end, 0x60)) return NULL;    /* avg prices */
+    if (!rd(r, 0x114, &cur, end, 4)) return NULL;
+    if (!rd(r, 0x124, &cur, end, 4)) return NULL;
+    if (!rd(r, 0x128, &cur, end, 4)) return NULL;
+    if (!rd(r, 0x12c, &cur, end, 4)) return NULL;
+    if (!rd(r, 0x130, &cur, end, 2)) return NULL;
+    if (!rd(r, 0x132, &cur, end, 2)) return NULL;
+    if (!have(cur, end, 2)) return NULL;
+    r[0x136] = cur[0];
+    r[0x137] = cur[1];
+    cur += 2;
+    if (!rd(r, 0x13a, &cur, end, 1)) return NULL;
+    if (!rd(r, 0x13b, &cur, end, 1)) return NULL;
+    if (!rd(r, 0x138, &cur, end, 2)) return NULL;
+    if (!rd(r, 0x13c, &cur, end, 0x18)) return NULL;    /* equipment */
+    if (!rd(r, 0x154, &cur, end, 2)) return NULL;
+    if (!have(cur, end, 2)) return NULL;
+    r[0x156] = cur[0];                                  /* pax */
+    r[0x157] = cur[1];
+    cur += 2;
+    if (ver < 0x79) {
+        r[0x158] = 0;
+        r[0x159] = 0xff;
+        wr_u16(r, 0x15a, 0);
+    } else {
+        if (!have(cur, end, 4)) return NULL;
+        r[0x158] = cur[0];
+        r[0x159] = cur[1];
+        memcpy(r + 0x15a, cur + 2, 2);
+        cur += 4;
+    }
+    if (!have(cur, end, 0x24)) return NULL;
+    r[0x15c] = (cur[0] != 0);
+    r[0x15d] = cur[1];
+    wr_u16(r, 0x15e, (uint16_t)((cur[2] << 8) | cur[3]));            /* BE */
+    memcpy(r + 0x160, cur + 4, 0x20);                   /* the name */
+    cur += 0x24;
+    ship_reweigh_raw(r);                                /* FUN_005182b0 */
+    return cur;
+}
+
+/* ── FUN_005014e0 @ 0x5014e0 — one 0x3c convoy record ── */
+static const uint8_t *convoy_read(uint8_t *r, const uint8_t *cur,
+                                  const uint8_t *end, unsigned ver)
+{
+    uint16_t state;
+
+    if (!have(cur, end, 0x20)) return NULL;
+    r[0x0] = cur[0];
+    r[0x1] = cur[1];
+    memcpy(r + 0x02, cur + 0x02, 2);
+    memcpy(r + 0x04, cur + 0x04, 4);
+    memcpy(r + 0x08, cur + 0x08, 2);
+    memcpy(r + 0x0a, cur + 0x0a, 2);
+    memcpy(r + 0x0c, cur + 0x0c, 4);
+    memcpy(r + 0x10, cur + 0x10, 2);
+    memcpy(r + 0x12, cur + 0x12, 2);
+    state = ws_u16(r, 0x12);
+    if (ver < 0x70 && state > 9 && state < 0xff)
+        wr_u16(r, 0x12, ++state);
+    if (ver < 0x71 && state > 10 && state < 0xff)
+        wr_u16(r, 0x12, ++state);
+    memcpy(r + 0x14, cur + 0x14, 2);
+    memcpy(r + 0x16, cur + 0x16, 2);
+    memcpy(r + 0x18, cur + 0x18, 4);
+    memcpy(r + 0x1c, cur + 0x1c, 2);
+    r[0x1e] = cur[0x1e];
+    r[0x1f] = cur[0x1f];
+    cur += 0x20;
+    if (ver < 0x73) {
+        if (!rd(r, 0x02, &cur, end, 2)) return NULL;    /* re-read +0x2 */
+        if (!have(cur, end, 6)) return NULL;
+        cur += 6;                                       /* to param+0x28 */
+    }
+    if (!rd(r, 0x20, &cur, end, 4)) return NULL;
+    if (ver < 0x73) {
+        memset(r + 0x24, 0xff, 0x10);
+        memset(r + 0x34, 0xff, 4);
+        wr_u16(r, 0x38, 0xffff);
+        return cur;
+    }
+    if (!rd(r, 0x24, &cur, end, 0x10)) return NULL;
+    if (!rd(r, 0x34, &cur, end, 4)) return NULL;
+    if (!rd(r, 0x38, &cur, end, 2)) return NULL;
+    return cur;
+}
+
+/* ── FUN_005138b0 @ 0x5138b0 — one owned-fleet controller payload ──
+ * (ctor FUN_00513720 defaults applied by the caller; ver<0x7f routes to
+ * the legacy FUN_00513a40 — not ported, nothing below 0x7f validates) */
+static const uint8_t *fleet_read(ws_fleet_t *f, const uint8_t *cur,
+                                 const uint8_t *end, unsigned ver)
+{
+    uint8_t *h = f->head;
+    uint16_t n;
+
+    if (ver < 0x7f) return NULL;             /* FUN_00513a40 legacy payload */
+    if (!have(cur, end, 0x11)) return NULL;
+    memcpy(h + 0x08, cur, 2);                /* entry count */
+    memcpy(h + 0x0a, cur + 0x2, 2);
+    memcpy(h + 0x0c, cur + 0x4, 2);
+    h[0x0e] = cur[0x6];
+    h[0x0f] = cur[0x7];
+    memcpy(h + 0x10, cur + 0x8, 2);
+    memcpy(h + 0x12, cur + 0xa, 2);
+    h[0x14] = cur[0xc];
+    h[0x15] = (cur[0xd] != 0);
+    memcpy(h + 0x16, cur + 0xe, 2);
+    n = ws_u16(h, 0x08);
+    {
+        uint8_t has_map = cur[0x10];
+        cur += 0x11;
+        if (has_map) {
+            cur = map_obj_read(f->map, &f->map_grid, cur, end, ver);
+            if (!cur) return NULL;
+        }
+    }
+    free(f->entries);
+    f->entries = NULL;
+    if (n != 0) {
+        if (!have(cur, end, (size_t)n * 8)) return NULL;
+        f->entries = malloc((size_t)n * 8);
+        if (!f->entries) return NULL;
+        memcpy(f->entries, cur, (size_t)n * 8);
+        cur += (size_t)n * 8;
+    }
+    return cur;
+}
+
+/* FUN_00513720 — fleet-controller ctor defaults (nonzero ones only) */
+static void fleet_ctor_defaults(uint8_t *h)
+{
+    wr_u16(h, 0x0c, 0xffff);
+    h[0x0e] = 0xff;
+    h[0x0f] = 0xff;
+    wr_u16(h, 0x10, 0xffff);
+    wr_u16(h, 0x12, 0xffff);
+    h[0x14] = 0xff;
+}
+
+void worldsave_ships_free(ws_ships_t *sh)
+{
+    uint16_t i, n = ws_u16(sh->img, 0xf4);
+    int k;
+
+    free(sh->siderecs);
+    if (sh->ships) {
+        for (i = 0; i < n; i++)
+            free(sh->ships[i].route);
+        free(sh->ships);
+    }
+    free(sh->convoys);
+    for (k = 0; k < 5; k++) {
+        free(sh->fleets[k].map_grid);
+        free(sh->fleets[k].entries);
+    }
+    memset(sh, 0, sizeof(*sh));
+}
+
+int worldsave_ships_read(ws_ships_t *sh, worldsave_t *ws, const uint8_t *cur,
+                         const uint8_t *end, const uint8_t **cursor_out)
+{
+    uint8_t *img = sh->img;
+    uint16_t n, i;
+    unsigned ver;
+    int k;
+
+    memset(sh, 0, sizeof(*sh));
+
+    /* the container header: the block's own version u16, then 16 u16s in
+     * retail's (non-monotone) write order */
+    if (!have(cur, end, 0x22)) goto fail;
+    ver = ws_u16(cur, 0);
+    sh->ver = ver;
+    memcpy(img + 0xe0, cur + 0x02, 2);
+    memcpy(img + 0xe2, cur + 0x04, 2);
+    memcpy(img + 0xe4, cur + 0x06, 2);
+    memcpy(img + 0xe8, cur + 0x08, 2);
+    memcpy(img + 0xea, cur + 0x0a, 2);
+    memcpy(img + 0xec, cur + 0x0c, 2);
+    memcpy(img + 0xee, cur + 0x0e, 2);
+    memcpy(img + 0xf0, cur + 0x10, 2);
+    memcpy(img + 0xf2, cur + 0x12, 2);       /* side-record count */
+    memcpy(img + 0xf4, cur + 0x14, 2);       /* ship count */
+    memcpy(img + 0xf6, cur + 0x16, 2);       /* convoy count */
+    memcpy(img + 0xe6, cur + 0x18, 2);       /* segregated free head */
+    memcpy(img + 0xfa, cur + 0x1a, 2);
+    memcpy(img + 0xfc, cur + 0x1c, 2);
+    memcpy(img + 0xfe, cur + 0x1e, 2);
+    memcpy(img + 0xf8, cur + 0x20, 2);
+    cur += 0x22;
+
+    /* side records (container+0x0) */
+    n = ws_u16(img, 0xf2);
+    if (n != 0) {
+        sh->siderecs = calloc(n, WS_SIDEREC_STRIDE);
+        if (!sh->siderecs) goto fail;
+        for (i = 0; i < n; i++) {
+            cur = siderec_read(sh->siderecs[i], cur, end, ver);
+            if (!cur) goto fail;
+        }
+    }
+
+    /* ships (container+0x4 = DAT_006dd7a4). (The DAT_006cbdd8-gated
+     * FUN_0045bf80 call after the loop is a global-manager notify — no
+     * cursor use, not ported.) */
+    n = ws_u16(img, 0xf4);
+    if (n != 0) {
+        sh->ships = calloc(n, sizeof(ws_ship_t));
+        if (!sh->ships) goto fail;
+        for (i = 0; i < n; i++) {
+            cur = ship_read(&sh->ships[i], cur, end, ver);
+            if (!cur) goto fail;
+        }
+    }
+
+    /* convoys (container+0x8) */
+    n = ws_u16(img, 0xf6);
+    if (n != 0) {
+        sh->convoys = calloc(n, WS_CONVOY_STRIDE);
+        if (!sh->convoys) goto fail;
+        for (i = 0; i < n; i++) {
+            cur = convoy_read(sh->convoys[i], cur, end, ver);
+            if (!cur) goto fail;
+        }
+    }
+
+    /* the storm registry +0x20 (16 x 0xc verbatim), each entry's +0xa u16
+     * zeroed after the copy */
+    if (!rd(img, 0x20, &cur, end, 0xc0)) goto fail;
+    for (k = 0; k < 16; k++)
+        wr_u16(img, 0x2a + (size_t)k * 0xc, 0);
+
+    /* the five owned-fleet controllers (container+0xc). ver<0x63 uses a
+     * count-driven legacy loop (first img+0xf8 slots); both route into
+     * fleet_read, which rejects the pre-0x7f payload format. */
+    if (ver < 0x63) {
+        uint16_t cnt = ws_u16(img, 0xf8);
+        for (k = 0; k < 5; k++) {
+            if ((uint16_t)k >= cnt) continue;
+            fleet_ctor_defaults(sh->fleets[k].head);
+            sh->fleets[k].present = 1;
+            cur = fleet_read(&sh->fleets[k], cur, end, ver);
+            if (!cur) goto fail;
+        }
+    } else {
+        for (k = 0; k < 5; k++) {
+            uint8_t flag;
+            if (!have(cur, end, 1)) goto fail;
+            flag = *cur++;
+            if (!flag) continue;
+            fleet_ctor_defaults(sh->fleets[k].head);
+            sh->fleets[k].present = 1;
+            cur = fleet_read(&sh->fleets[k], cur, end, ver);
+            if (!cur) goto fail;
+        }
+    }
+
+    /* post-load fixup 1: recount every merchant's ships (merchant+0x47c —
+     * derived, never in the save: quirk #92) by walking its +0xe chain
+     * through ship+0x4 links */
+    if (ws && ws->merchants) {
+        uint16_t mc = ws_merchant_count(ws);
+        uint16_t sc = ws_u16(img, 0xf4);
+        for (i = mc; i-- > 0;) {
+            uint8_t *m = ws->merchants[i].raw;
+            int32_t cnt = 0;
+            uint16_t s = ws_u16(m, 0xe);
+            uint32_t steps = 0;
+            while (s < sc && steps++ <= sc) {
+                cnt++;
+                s = ws_u16(sh->ships[s].raw, 0x4);
+            }
+            wr_i32(m, 0x47c, cnt);
+        }
+    }
+
+    /* post-load fixup 2: state-0xf ships (in convoy) with +0x50/+0x52
+     * companion refs pointing at ships that are neither state 0xf nor
+     * 0x12 get the ref cleared (dangling after a lossy save) */
+    n = ws_u16(img, 0xf4);
+    for (i = 0; i < n; i++) {
+        if (ws_u16(sh->ships[i].raw, 0x134) != 0xf) continue;
+        for (k = 0; k < 2; k++) {
+            uint16_t ref = ws_u16(sh->ships[i].raw, 0x50 + (size_t)k * 2);
+            if (ref < n) {
+                uint16_t st = ws_u16(sh->ships[ref].raw, 0x134);
+                if (st != 0xf && st != 0x12)
+                    wr_u16(sh->ships[i].raw, 0x50 + (size_t)k * 2, 0xffff);
+            }
+        }
+    }
+
+    *cursor_out = cur;
+    return 1;
+
+fail:
+    worldsave_ships_free(sh);
+    *cursor_out = NULL;
+    return 0;
 }
 
 /* ── FUN_0052fb60 @ 0x52fb60 — the GAME_WORLD block (header + towns) ── */

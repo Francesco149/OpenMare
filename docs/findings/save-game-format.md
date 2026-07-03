@@ -200,6 +200,51 @@ then   [ver>0x6c] one byte -> gw+0x8f — END: the next dword is the next
        block's 0xAFFE marker (see below)
 ```
 
+## The SHIPS block — `FUN_00504230` (PORTED, `worldsave_ships_read`)
+
+`FUN_00549f40`'s second sub-block deserializes the **SHIPS container**
+(`0x6dd7a0`, [`ships-convoys.md`](ships-convoys.md)) — the live fleet the
+ported at-sea core (`src/ships.c`) needs. It carries its **own leading
+version u16** (0x82 in the fixtures; the `.pat` version is not passed in):
+
+```
++0x00  u16 block version, then 16 u16s in retail's NON-monotone write
+       order into the container: +0xe0 +0xe2 +0xe4 +0xe8 +0xea +0xec
+       +0xee +0xf0 +0xf2(siderec count) +0xf4(SHIP count) +0xf6(convoy
+       count) +0xe6(segregated free head) +0xfa +0xfc +0xfe +0xf8
+then   side records x +0xf2 (FUN_004fdeb0, 0x10 ea; two 2-byte legacy
+       skips for ver<0x78)
+then   SHIPS x +0xf4 (FUN_00517990, 0x180 records = DAT_006dd7a4):
+       state u16 (+0x134; legacy id inserts <0x70/<0x71); state>0x16 =
+       dead slot (4-B stub + defaults; ver>=0x83 adds a byte); else the
+       0x54-B core (FUN_00516520 — BE u16s at +0x2/+0x3a; the saved
+       +0x24 route POINTER selects: needs_free(+0x36) set -> u16 count +
+       count x 4-B waypoints; clear -> retail RE-SOLVES the shared town
+       route via FUN_00445010 over the 0x6ddbb0 town-coord table indexed
+       through gw+0x18 — port seam `route_shared`), cargo +0x54(0x60),
+       avg prices +0xb4(0x60), the +0x114..+0x15f scalars (BE u16 at
+       +0x15e), the 0x20-B NAME (+0x160), then FUN_005182b0 ship_reweigh
+       recomputes the derived cargo fields (transcribed onto the image;
+       tables shared with src/ships.c)
+then   convoys x +0xf6 (FUN_005014e0, 0x3c ea; state remaps as ships)
+then   the 16 x 0xc storm registry -> container+0x20 (each +0xa zeroed)
+then   the 5 owned-fleet controllers (+0xc ptrs; flag-byte-driven for
+       ver>=0x63): FUN_00513720 ctor + FUN_005138b0 = a 0x18 head +
+       optional 0x6c map object (SAME FUN_004f9770 shape as town+0x7a4,
+       with its own W x H grid) + count x 8-B entries (ver<0x7f payload
+       = FUN_00513a40, not ported)
+then   post-load fixups: every merchant's SHIP COUNT (merchant+0x47c —
+       the quirk-#92 "hole", actually THIS derived field) recounted from
+       merchant+0xe through ship+0x4 chains; state-0xf ships' dangling
+       +0x50/+0x52 companion refs cleared
+```
+
+Validated the same way: all 12 v0x82 fixtures land byte-exactly on the next
+`0xAFFE` marker; mission 1 = 192 ships / 32 convoys / 64 side records, ship
+names decode ("Lupus", "Sigel von Danzig", …), at-sea ships (state 0xf) all
+have town 0xff, and every mission-start merchant recounts to exactly 4 ships.
+Port: `worldsave_ships_read` / `ws_ships_t` (`src/worldsave.{c,h}`).
+
 **The `0xAFFE` block markers are discarded.** Every length-prefix-looking
 dword `FUN_00549f40` reads between sub-blocks goes into a local that is never
 used; the shipped v0x82 saves carry `0xAFFE` there (and in the version dword's
