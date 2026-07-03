@@ -7,6 +7,64 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-03 (pm109) — M3: the `.pat` MAIN STATE deserializes — five sub-blocks PORTED in one sweep (`src/worldsave.{c,h}`): the GAME_WORLD block (world header + 24 full 0x9f8 town records incl. the FUN_00528070 threshold re-derivation + townext/offices/MERCHANTS/the gw+0xb10 timer-slot array), the SHIPS block (192 ships/32 convoys, names decode, ship_reweigh transcribed), the pending-op queue, the 0xdc block, and the TIMER WHEEL — every one of the 12 shipped v0x82 fixtures lands byte-exact on each block's 0xAFFE marker (quirks #91/#92; tests/test_worldsave.c, 2081 checks)
+
+Continuation of pm108's pick 1 — and it went much further than the towns
+block: the trade loop's ENTIRE record set now deserializes from the shipped
+missions. Five commits, each a validated logical unit; autonomous session
+(pure C + host suite + r2; visual verification n/a). Full byte maps:
+`findings/save-game-format.md`; the record models: `economy-records.md`,
+`ships-convoys.md`.
+
+**What the trade loop gains.** Everything `economy.c`/`trade_op.c`/
+`office.c`/`trade_book.c`/`ships.c` read through views but nothing populated
+now loads from `missav\1.pat`: 24 towns (stocks / consumption / production /
+flags / office chain heads / facilities / buildings + the 128x226 tile grid
+per town), 64 offices (chains cross-check office.c's directory model 1:1),
+37 merchants (gold / favour / turnover / embargo / routes), 192 ships + 32
+convoys (positions, cargo, names — "Lupus", "Sigel von Danzig"), the pending
+synced-op queue and the FUN_004d85c0 timer wheel (two of STATUS's missing
+tick data models, incl. GAME_WORLD+0xb10 = FUN_0052d7d0's 15-slot array,
+located and loaded). Representation: retail-layout BYTE IMAGES + native side
+fields for embedded heap pointers (64-bit-host safe) + typed accessors.
+
+**The 0xAFFE oracle.** The inter-block "length" dwords FUN_00549f40 discards
+are a writer sentinel (0xAFFE); landing on `fe af 00 00` after EVERY block x
+12 fixtures is a byte-exact whole-block validation that caught a real
+transcription trap: the merchant turnover block's NEVER-WRITTEN hole at
++0x47c (quirk #92 — it's the ship count, derived by the SHIPS block's
+post-load recount).
+
+**Derived-data discoveries (quirk #91):** the saved price thresholds are
+DISCARDED on load — FUN_00528070 re-derives all four bands from flags +
+consumption + production + population; the gw+0x18/+0x40 tables double-load
+(header verbatim + per-town re-derivation, fixtures agree 1:1); a synthetic
+market ('-') building is inserted at the map centre when missing.
+
+**Documented gaps (deliberate):** the v0x4d campaign chapters don't parse
+(legacy divergence inside the town record; everything retail 1.51 WRITES is
+v0x82 and validates); the AI-trader building-walk fixup + shared-route
+re-solve (FUN_00445010) + mission 2's 12 timer-wheel date-rebases are
+cursor-neutral post-load fixups seamed with fat comments; the merchant
+ver<0x6b __ftol legacy fill refuses rather than guesses.
+
+### Next session — likely picks
+
+1. **Wire the loaded state into the live drop-in**: adapt `worldsave_t` +
+   `ws_ships_t` onto the runtime models (`gameworld_t`, `ships_t`,
+   `econ_town_t`/`trade_*` views) and boot SCREEN_INGAME from `missav\1.pat`
+   instead of the baked snapshot — the first live, deterministic economy the
+   ported trade loop can PLAY against. The office_find seam wires directly
+   (the office arrays now load).
+2. **`FUN_00611ae0`** — the polymorphic AI-player block (12 KB vtable'd
+   objects, virtual deserialize): the next unported `.pat` sub-block and a
+   genuine class-hierarchy RE campaign. Then `FUN_00511e30` + the
+   `FUN_005131b0` ship-list fixup close FUN_00549f40, and `FUN_0054da60`
+   opens the `.pst`.
+3. **The v0x4d campaign-chapter divergence** — capture a retail campaign
+   load via frida (breakpoint FUN_0051b520, dump per-town cursor positions)
+   to locate the legacy town-record delta the decompile hides.
+
 ## 2026-07-03 (pm108) — M3: the save-game format cracked + the container LZSS codec PORTED — `docs/findings/save-game-format.md` maps the load-save chain (`FUN_004335b0` → header `FUN_00547be0` → loader `FUN_005476e0` → the `.pat`/`.pst` deserializers `FUN_00549f40`/`FUN_0054da60`) and its member naming, and `src/savegame.{c,h}` = `FUN_006387e0` (the bitstream-LZSS every save member + `.rou` file is packed with) — the keystone that turns the 26 shipped `missav\*` scenarios into deterministic, decompressed economy fixtures (quirk #90)
 
 Continuation of pm107's gameplay-trace campaign, **pick 1** (the load-save

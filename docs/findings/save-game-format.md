@@ -245,6 +245,42 @@ names decode ("Lupus", "Sigel von Danzig", …), at-sea ships (state 0xf) all
 have town 0xff, and every mission-start merchant recounts to exactly 4 ships.
 Port: `worldsave_ships_read` / `ws_ships_t` (`src/worldsave.{c,h}`).
 
+## Blocks 3–5 — pending ops, the 0xdc records, the timer wheel (PORTED)
+
+- **`FUN_004d6350` (pending operations, `worldsave_pendops_read`):** its OWN
+  version dword (low u16 = 5 in the fixtures; the writer stuffs 0xAFFE into
+  the high half), head/tail u16s + count, then count × **0x10 op records**
+  (`FUN_0051a9b0`) whose payload shape is opcode-gated (byte +0x4):
+  `{0x29,0x47,0x63,0x83}` = 8-B head + a rec+0xc-sized blob;
+  `{0x3c..0x40,0x71}` = a 0x10-B head whose first dword sizes a second blob;
+  else 8 inline bytes. Fixtures: 200–1000 slots, live opcodes 0x3/0xc/0xd/
+  0xe/0x21/0x2a/0x35/0x53/0x55/0x71/0x73/0x82 (0xff = free); the 0x71 ops
+  carry 355–784-byte blobs.
+- **`FUN_004d4bc0` (block 4, `worldsave_blk4_read`):** a u16 scalar + count
+  × 0xdc verbatim records. Empty (count 0) in every shipped fixture.
+- **`FUN_004d81e0` (the TIMER WHEEL, `worldsave_timerops_read`):** the
+  serialized `FUN_004d85c0` run-X-at-tick-T queue
+  ([`game-world-tick.md`](game-world-tick.md) pm92, quirk #74): u16
+  active-list head + u16 + u16 count, count × **0x18 records verbatim**,
+  then per-opcode extras — opcode **0x1b** appends a rec+0x12 × 4-byte
+  waypoint stream (retail expands to an n×0x10 heap array + resolves
+  rec+0x8 via `FUN_00511690`); opcode **0x34** (rec+0x15 > 6, rec+0x8 ≠ 0)
+  appends a `FUN_004f3a40` chain (3 head bytes + pad, 0x7f-tagged 4-byte
+  links, terminator). Fixtures: 128–256 slots, 49–75 live 0x1b entries.
+  **Known post-load-state gap:** retail's opcode-2 date-rebase pass
+  (year-anchored events with rec+0x0 ≥ `0x42d56000` rescheduled to the
+  current date via `FUN_005311d0`/`FUN_004d8dd0`) is cursor-neutral and not
+  transcribed; **mission 2 trips it on 12 records** (all others: zero).
+
+**Still unported in the chain:** `FUN_00611ae0` — the **polymorphic AI-player
+block**: a count byte, then per entry a class-selector byte choosing a 0x1e98
+or 0x2f24 (12 KB!) C++ object (vtable `PTR_LAB_0067aaa0`, ctor
+`FUN_00603a70`) deserialized through a VIRTUAL call (`vtbl+0x10`) — porting
+it means RE'ing the computer-player class hierarchy (a multi-session
+subtree), plus a ver>0x32 tail of nested `FUN_00612a20` registrations. Then
+`FUN_00511e30`, the per-merchant SHIPS-list fixup `FUN_005131b0`, and the
+`.pst` second half (`FUN_0054da60`).
+
 **The `0xAFFE` block markers are discarded.** Every length-prefix-looking
 dword `FUN_00549f40` reads between sub-blocks goes into a local that is never
 used; the shipped v0x82 saves carry `0xAFFE` there (and in the version dword's
