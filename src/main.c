@@ -54,6 +54,7 @@
 #include "worldrender.h"
 #include "minimap.h"
 #include "worldtick.h"
+#include "econ_tick.h"
 #include "savegame.h"
 #include "worldstate.h"
 
@@ -161,6 +162,16 @@ static int       g_worldstate_loaded;
  * --render-town dev snapshot path (see worldtick_step's call site). */
 static gameworld_t         g_gameworld;
 static static_operations_t g_static_ops;
+/* Per-tick side-effect hooks (worldtick.h). Only the daily economy tick is
+ * wired so far: econ_tick_hook_005315c0 (src/econ_tick.c = FUN_005315c0) runs
+ * the loaded world's office/town economy once per game-day. It reads the
+ * bound gameworld_t (econ_tick_bind, set on --load-missav); unbound it's a
+ * safe no-op, so a new game (no loaded records) ticks inertly as before. */
+static worldtick_hooks_t   g_worldtick_hooks = {
+    .fn_005315c0 = econ_tick_hook_005315c0,
+};
+static int       g_econ_warp;       /* --econ-warp N: fast-forward N game-days of the
+                                     * loaded economy at boot (headless verification) */
 static int       g_render_town;     /* --render-town: dev — draw real 0.town tiles via the RE'd SGL recipe (M2 Inc-1 spike) */
 
 /* Interactive/replay screen state — which menu-level screen is up.  Orthogonal
@@ -1240,6 +1251,39 @@ static int load_missav_state(int n)
      * single-player missions put the human in slot 0. */
     if (g_gameworld.merchant_count > 0)
         worldrender_set_money_live(g_worldstate.tmerch[0].gold);
+
+    /* Wire the daily economy tick (FUN_005315c0) to the loaded world so the
+     * office/town economy actually evolves as the sim clock advances. The
+     * hook (g_worldtick_hooks.fn_005315c0) reads this exact gameworld_t. */
+    econ_tick_bind(&g_gameworld);
+
+    /* --econ-warp N: fast-forward N game-days of the economy at boot (a
+     * headless-verifiable demonstration — the live tick advances only ~468
+     * ms/tick, i.e. ~2 min real-time per game-day). Mirrors the dispatcher's
+     * once-per-day case-0 firing: step the tick to each successive 256-tick
+     * day boundary and run the economy tick with is_new_week = tick%1792==0. */
+    if (g_econ_warp > 0 && g_gameworld.town_count > 0) {
+        uint8_t *m0 = g_worldstate.merchants_raw;   /* merchant 0 turnover +0x4a4 */
+        int32_t before = 0, after = 0;
+        uint32_t t = g_gameworld.tick;
+        int day;
+        memcpy(&before, m0 + 0x4a4, 4);
+        for (day = 0; day < g_econ_warp; day++) {
+            t = (t / 256u + 1u) * 256u;             /* next day boundary */
+            g_gameworld.tick = t;
+            econ_tick_case0(&g_gameworld, (t % 1792u) == 0);
+        }
+        memcpy(&after, m0 + 0x4a4, 4);
+        {
+            gameworld_date_t d = gameworld_date_from_tick(g_gameworld.tick);
+            log_line("--econ-warp %d: ran %d game-days -> %u-%02u-%02u; "
+                     "merchant 0 turnover %d -> %d (+%d from office income)",
+                     g_econ_warp, g_econ_warp, d.year, (unsigned)d.month + 1,
+                     (unsigned)d.day, before, after, after - before);
+        }
+        /* keep the top-bar gold readout in step with the warped state */
+        worldrender_set_money_live(g_worldstate.tmerch[0].gold);
+    }
     return 1;
 }
 
@@ -1473,7 +1517,7 @@ static void main_loop_body(void)
      * renders from gameworld_t yet, so this is inert w.r.t. every existing
      * visual/regression test — see docs/findings/game-world-tick.md. */
     if (g_screen == SCREEN_INGAME)
-        worldtick_step(&g_gameworld, &g_static_ops, NULL, g_total_ms);
+        worldtick_step(&g_gameworld, &g_static_ops, &g_worldtick_hooks, g_total_ms);
     if (g_render_target) {
         ((sgl_SetActiveClipper_fn)sgl_SetActiveClipper)(g_render_target);
 
@@ -2005,6 +2049,9 @@ static void parse_cmdline(LPSTR lpCmdLine)
             "  --load-missav N   Dev: boot the SIM from missav\\N.pat (the M3\n"
             "                    save chain + worldstate adapter) — loaded\n"
             "                    tick/date, towns, merchants, ships, economy.\n"
+            "  --econ-warp N     Dev: with --load-missav, fast-forward N\n"
+            "                    game-days of the daily economy tick at boot\n"
+            "                    (the live tick is ~2 min real-time/day).\n"
             "  --grab-frame N    sgl_GrabScreen at frame N (default: 30, 0 = off).\n"
             "  --grab-range LO,HI  Grab every frame in [LO,HI] →\n"
             "                    grabs/seq_<frame>.bmp (animation capture).\n"
@@ -2052,6 +2099,9 @@ static void parse_cmdline(LPSTR lpCmdLine)
 
     p = strstr(lpCmdLine, "--load-missav ");
     if (p) g_load_missav = (int)strtol(p + 14, NULL, 10);
+
+    p = strstr(lpCmdLine, "--econ-warp ");
+    if (p) g_econ_warp = (int)strtol(p + 12, NULL, 10);
 
     if (strstr(lpCmdLine, "--render-town")) {
         g_render_town = 1;

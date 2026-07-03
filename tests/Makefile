@@ -157,13 +157,21 @@ OBJS_WORLDSTATE := build/worldstate.o build/worldsave.o build/savegame.o \
                    build/ships.o build/test_worldstate.o
 OUT_WORLDSTATE  := build/run_worldstate
 
+# --- test: econ_tick (M3 daily/weekly/monthly town+office economic tick,
+#     FUN_005315c0 cluster; synthetic byte-exact + a live day over the
+#     loaded missav\1.pat economy — links the full worldstate chain) ---
+OBJS_ECONTICK := build/econ_tick.o build/worldtick.o build/worldstate.o \
+                 build/worldsave.o build/savegame.o build/trade_op.o \
+                 build/economy.o build/ships.o build/test_econ_tick.o
+OUT_ECONTICK  := build/run_econ_tick
+
 TEST_BINS := $(OUT_GLCFG) $(OUT_ANCHOR) $(OUT_VIEW) $(OUT_MENUSCENE) \
              $(OUT_TOWN) $(OUT_TOWNREC) $(OUT_WORLD) $(OUT_NAVMAP) $(OUT_TOW) \
              $(OUT_WORLDCAM) $(OUT_SEGTRACE) $(OUT_CREATURE) $(OUT_WORLDSIMOBJ) \
              $(OUT_WORLDTICK) $(OUT_SHIPS) $(OUT_ECONOMY) $(OUT_OFFICE) \
              $(OUT_TRADEOP) $(OUT_TRADEBOOK) $(OUT_OPQUEUE) $(OUT_TRADEWIN) \
              $(OUT_WAREHOUSE) $(OUT_OUTFITTING) $(OUT_SAVEGAME) $(OUT_WORLDSAVE) \
-             $(OUT_WORLDSTATE)
+             $(OUT_WORLDSTATE) $(OUT_ECONTICK)
 DEPS := $(OBJS_GLCFG:.o=.d) $(OBJS_ANCHOR:.o=.d) $(OBJS_VIEW:.o=.d) \
         $(OBJS_MENUSCENE:.o=.d) $(OBJS_TOWN:.o=.d) $(OBJS_TOWNREC:.o=.d) \
         $(OBJS_WORLD:.o=.d) $(OBJS_NAVMAP:.o=.d) $(OBJS_TOW:.o=.d) \
@@ -172,7 +180,7 @@ DEPS := $(OBJS_GLCFG:.o=.d) $(OBJS_ANCHOR:.o=.d) $(OBJS_VIEW:.o=.d) \
         $(OBJS_ECONOMY:.o=.d) $(OBJS_OFFICE:.o=.d) $(OBJS_TRADEOP:.o=.d) \
         $(OBJS_TRADEBOOK:.o=.d) $(OBJS_OPQUEUE:.o=.d) $(OBJS_TRADEWIN:.o=.d) \
         $(OBJS_WAREHOUSE:.o=.d) $(OBJS_OUTFITTING:.o=.d) $(OBJS_SAVEGAME:.o=.d) \
-        $(OBJS_WORLDSAVE:.o=.d) $(OBJS_WORLDSTATE:.o=.d)
+        $(OBJS_WORLDSAVE:.o=.d) $(OBJS_WORLDSTATE:.o=.d) $(OBJS_ECONTICK:.o=.d)
 
 .PHONY: all run clean fixtures
 all: $(TEST_BINS)
@@ -357,6 +365,9 @@ $(OUT_WORLDSAVE): $(OBJS_WORLDSAVE)
 
 $(OUT_WORLDSTATE): $(OBJS_WORLDSTATE)
 	$(CC) $(LDFLAGS) -o $@ $(OBJS_WORLDSTATE)
+
+$(OUT_ECONTICK): $(OBJS_ECONTICK)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_ECONTICK)
 
 build:
 	@mkdir -p $@

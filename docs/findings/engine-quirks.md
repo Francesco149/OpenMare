@@ -3542,3 +3542,62 @@ daily-merchant-walk / logbook singleton @ 0x6dfc90, quirk #61's
 > `FUN_0054ccc0` + `FUN_0054c500` (0x6c memcpy); ctors `FUN_0054ca20`/
 > `FUN_0054d010`. Ported: `worldsave_pst_read` (`src/worldsave.{c,h}`).
 > Map: `findings/save-game-format.md`.
+
+## 96. The daily economy tick is an office→merchant income pipe with a shared town/office `+0x2c6` that means different things per record type, a town timestamp packed into a field's high 3 bytes, and a monthly standing-decay float distinct from the trade favour
+
+`FUN_005315c0` (the case-0 once/day callee, quirk #63) + its cluster
+(`FUN_0052a020`/`00500820`/`005006f0`/`00529f90`/`004f9220`) — the daily
+town/office economic tick, now fully RE'd and ported
+(`src/econ_tick.{c,h}`, `game-world-tick.md`). Four load-bearing subtleties
+a naive port gets wrong:
+
+1. **`+0x2c6` is polymorphic across the shared storage struct.** Town and
+   office records share the leading `0x2c0` storage layout, but past it they
+   diverge — and `FUN_00500820` reads BOTH in one expression: `office+0x2c6`
+   is a **byte town-index** (`towns[office+0x2c6]`), while the town it lands
+   on has a **u16 per-unit rate** at *its own* `+0x2c6`. Same offset, two
+   widths, two meanings. The daily office income is
+   `(office+0x2d2 + office+0x2d4 + 1) * town.u16@0x2c6`, booked to the
+   owning merchant's turnover pair `+0x4a4`/`+0x4a8` (owner = office+0x2c4)
+   and the office's weekly window `+0x438`.
+
+2. **A town timestamp lives in a field's high 3 bytes; its low byte is
+   reused as a weight — and the low byte is INCLUDED in the window
+   compare.** `FUN_00529f90`'s category-2 branch maintains a ~84-day
+   (`0x5400`-tick) windowed sum `town+0x6f4`, resetting when
+   `tick > town+0x6f8 + 0x5400`. But `town+0x6f8` is packed: high 3 bytes =
+   the last-update tick (day resolution — the low byte is the intra-day
+   0..255 tick, so `tick & 0xffffff00` is a day stamp), low byte = the
+   weekly-average weight the driver multiplies by. Re-stamping preserves the
+   low byte: `town+0x6f8 = (tick & 0xffffff00) | (old & 0xff)`. The window
+   compare uses the FULL dword, so the weight byte perturbs the boundary by
+   up to 255 ticks (< 1 day) — faithful ports must keep it in the compare.
+
+3. **`FUN_004f9220` decays a DIFFERENT per-town float than the trade
+   favour.** It writes `merchant + 0x120 + town*0xc` (a float, minus 10.0
+   for amount ≥ 1e6 else `amount*0.0001`); `trade_book.md`'s trade FAVOUR is
+   `merchant + 0x124 + town*0xc` — the very next dword. The per-(merchant,
+   town) record is 3 dwords/stride 12; `[0]` (+0x120) is this monthly
+   standing decay, `[1]` (+0x124) the trade favour, `[2]` (+0x128) unused.
+   Don't conflate them.
+
+4. **Ghidra elides every `__thiscall` `this`-setup in the driver**, and the
+   weekly-office callee `FUN_005006f0` calls `FUN_00529f90` with
+   `this = towns[office+0x2c6]` (the office's TOWN, not the office) — the
+   ledger it writes (`+0x700`/`+0x704`/`+0x6f4`/`+0x6f8`) is town-resident.
+   Only a byte-level read (not the decompile) shows the receiver.
+
+The blocker this quartet sat behind since pm81 — "no runtime town/office
+data model" — fell with the save-load campaign (worldstate loads the raw
+records at retail strides), so this is the first tick callee to run LIVE
+over loaded state: `--load-missav 1 --econ-warp 30` evolves the mission-1
+economy 30 game-days (merchant 0 turnover +1200 from office income).
+Host-tested `tests/test_econ_tick.c` (49 checks, incl. the live
+missav\1.pat: 1480 gold/day of office income across 24 towns / 64 offices /
+37 merchants).
+
+> 📍 `FUN_005315c0` @ 0x5315c0 (driver) → `FUN_0052a020` @ 0x52a020 (monthly
+> town) / `FUN_00500820` @ 0x500820 (daily office) / `FUN_005006f0` @
+> 0x5006f0 (weekly office) / `FUN_00529f90` @ 0x529f90 (town ledger) /
+> `FUN_004f9220` @ 0x4f9220 (favour decay). Port: `src/econ_tick.{c,h}`.
+> Map: `findings/game-world-tick.md`. GAME_WORLD offsets: quirk #63.

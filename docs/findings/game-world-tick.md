@@ -712,31 +712,81 @@ and stay inert: same "no subsystem populates this yet" boundary as
 `merchants`/`merchant_count` since quirk #61, now extended to towns and
 offices too.
 
-**Not fully RE'd, and deliberately not ported.** The four callees
-(`FUN_0052a020` 123B, `FUN_00500820` 152B, `FUN_005006f0` 174B,
-`FUN_00529f90` 133B — all small, all plausible quick reads for a future
-session) are still black boxes beyond their `this`-pointer target and, for
-`FUN_00529f90`, its two computed arguments. The weighted-average formula
-(`town[0x2d8]*3 + town[0x2dc]*2 + town[0x2e0]`, scaled by a byte weight at
-`town+0x6f8`, divided by 10) reads like a recency-weighted 3-sample
-smoothing of some per-town history (population or price trend are
-plausible guesses given the 3:2:1 recency weighting, but `p3-lib` doesn't
-independently name `+0x2d8`/`+0x2dc`/`+0x2e0`/`+0x6f8`, so this stays
-speculation, not a confirmed field identity). More importantly, as with
-`FUN_0054de90`, **the port has no runtime town/office data model at all**
-— `src/town.c`/`townrec.c` are the *static* map-load records from
-`findings/save-load.md`, a completely different struct from this
-GAME_WORLD-resident, dynamically-updated town/office record `FUN_005315c0`
-walks. Building that runtime model is the real prerequisite for porting
-this function's body (same conclusion `FUN_0054de90`'s write-up reached
-for merchants) — recorded here as groundwork.
+### FULLY RE'd AND PORTED (pm111, quirk #96) — the daily economy tick
 
-> 📍 `docs/decompiled/by-address/5315c0.c` (Ghidra decompile) + this
-> session's `r2 -q -c 'af @ 0x5315c0; pdf @ 0x5315c0'
-> vendor/original/Patrician3.exe` (byte-level, resolves the elided
-> `this`-pointer setups). `/opt/src/ref/p3-lib/p3-api/src/{game_world,
-> town/mod,data/office}.rs`. Port: `src/worldtick.{c,h}` field
-> rename+additions. Quirk #63 (`findings/engine-quirks.md`).
+The blocker this section flagged — *"the port has no runtime town/office
+data model at all"* — is GONE: the save-load campaign (pm108-110,
+`save-game-format.md`) now loads the full `0x9f8` town / `0x44c` office /
+`0x650` merchant byte-image records into `worldstate`, at the exact retail
+strides `FUN_005315c0` walks (`gameworld_t.towns/.offices/.merchants`). So
+the four callees were byte-decoded and the whole cluster ported:
+**`src/econ_tick.{c,h}`** (`tests/test_econ_tick.c`, 49 checks). It operates
+directly on the loaded byte images — no re-modeling, byte image stays the
+ground truth. Wired as the `worldtick_hooks_t.fn_005315c0` hook (bound to
+the live `gameworld_t` via `econ_tick_bind`); runs once per game-day over
+the loaded world.
+
+**What the cluster actually does — the office→merchant income pipe:**
+
+- **`FUN_00500820` daily/office** (`econ_tick_office_daily`): the core
+  income accrual. `inc = (office+0x2d2 + office+0x2d4 + 1) * W` where
+  `W = towns[office+0x2c6].u16@0x2c6` (a per-unit rate read from the
+  office's *town*; note office+0x2c6 is a **byte town-index**, town+0x2c6 a
+  **u16 rate** — same offset, different meaning in the two record types).
+  `inc` accumulates into the owning merchant's turnover pair
+  (`merchant+0x4a4`/`+0x4a8`, owner = office+0x2c4) and the office's weekly
+  window `office+0x438`; a second term `office+0x2d4 * W` → `merchant+0x4d4`.
+- **`FUN_005006f0` weekly/office** (`econ_tick_office_weekly`): rolls each
+  this-week accumulator slot into its last-week twin (dst = src+4; the
+  pairs are `{0x418,0x41c} {0x420,0x424} {0x428,0x42c} {0x430,0x434}
+  {0x438,0x43c} {0x440,0x444}` + the u16 `{0x0,0x2}`), **halves**
+  `office+0x438` (signed, toward zero) and feeds the half into the office's
+  town ledger as category 0, then zeroes the this-week slots. Resolves this
+  section's old `FUN_00529f90`-`this`-ambiguity: `this` is the office's
+  **town** (`towns[office+0x2c6]`), not the office.
+- **`FUN_00529f90`** (`econ_tick_town_stat`): the categorized town ledger.
+  `amount` → `town+0x704+cat*4` (cat < 0xb); cat < 5 also adds to the
+  running total `town+0x700`, cat 5..10 subtract; **cat==2** additionally
+  maintains a ~84-day windowed sum `town+0x6f4` whose last-update day-stamp
+  packs into `town+0x6f8`'s **high 3 bytes** (low byte = the weekly-average
+  weight `W2`, preserved). So the old "weighted-average" note was on the
+  right track but incomplete: the driver's weekly per-town stat is
+  `avg = (3*town+0x2d8 + 2*town+0x2dc + town+0x2e0) * W2 / 10` (32-bit; the
+  `*10/100` is a magic /100 of the `*10`), fed as category 1.
+- **`FUN_0052a020` monthly/town** (`econ_tick_town_monthly`, day-of-month
+  == 1): if the town's special merchant (`town+0x6f1`) is valid and the
+  town balance `(town+0x754 - town+0x73c - town+0x710 + town+0x728) > 0`,
+  decays that merchant's per-town standing float by `balance/2`; then rolls
+  the 11-dword this-month ledger `town+0x704..` into last-month
+  `town+0x730..` (`+0x2c` ahead), zeroing the source. The roll writes
+  `town+0x754` (a balance input) from `town+0x728` — but only after the
+  balance is read, so order matters (the port matches).
+- **`FUN_004f9220`** (`econ_merchant_favour_decay`): `*(float*)(merchant +
+  0x120 + slot*0xc) -= (amount >= 1e6 ? 10.0 : amount*0.0001)`. NB this
+  decays `merchant+0x120+town*12` — the dword **before**
+  `trade_book.md`'s per-(merchant,town) FAVOUR at `+0x124+town*12`: a
+  distinct field in the same 3-dword-per-town record (monthly standing
+  decay vs trade favour), not the same float.
+
+**Validated** (`tests/test_econ_tick.c`): every sub-step's arithmetic +
+field targets asserted to the byte on synthetic records, then the **live
+missav\1.pat**: one daily tick over the loaded economy yields exactly the
+independently-summed office income (**1480 gold/day** across 24 towns / 64
+offices / 37 merchants), every office `+0x438` rises by its own income, each
+merchant's turnover pair + `+0x4d4` match the summed income, and unrelated
+state (town stocks, merchant gold) is untouched. **Live in the drop-in**
+(`--load-missav 1 --econ-warp 30`): 30 game-days of the loaded mission-1
+economy → merchant 0's turnover `2920 → 4120` (+1200 office income),
+date `13 May → 12 Jun 1300` — the first time the ported world sim *evolves*
+loaded state, not just ticks the clock. Quirk #96.
+
+> 📍 `docs/decompiled/by-address/{5315c0,52a020,500820,5006f0,529f90,4f9220}.c`
+> (Ghidra) + byte-level `r2 -q -c 'af @ 0x<va>; pdf @ 0x<va>'` (resolves the
+> elided `__thiscall` `this`-setups). `/opt/src/ref/p3-lib/p3-api/src/
+> {game_world,town/mod,data/office,data/storage}.rs`. Port:
+> `src/econ_tick.{c,h}`, `tests/test_econ_tick.c`; wired in `main.c`
+> (`econ_tick_bind` + the `fn_005315c0` hook + `--econ-warp`). Quirks #63
+> (the GAME_WORLD offsets) + #96 (the cluster).
 
 ## `FUN_00535450` — an 8-slot merchant office-presence tracker + a 40-town/16-day rolling history (quirk #64)
 

@@ -294,9 +294,15 @@ gameworld_date_t gameworld_date_from_tick(uint32_t tick);
  * latter two; decompile-level for the first) understood — a daily
  * per-merchant AI walk plus "news" queueing; a monthly-per-town +
  * daily/weekly-per-office walk; a 40-town/16-day rolling history plus an
- * 8-slot merchant office-presence tracker — but none is port-ready: the
- * port has no runtime town/office/merchant data model yet, so all three
- * stay NULL hooks. `fn_005310d0` (quirk #62) is fully RE'd AND ported, but as a
+ * 8-slot merchant office-presence tracker. **`fn_005315c0` is now RE'd AND
+ * PORTED (pm111, quirk #96): `src/econ_tick.c` (the daily economy tick).**
+ * main.c installs `econ_tick_hook_005315c0` here and binds the live world
+ * (`econ_tick_bind`) on --load-missav — the first per-tick callee wired
+ * live over loaded state. The other two case-0 callees (`fn_0054de90`,
+ * `fn_00535450`) stay NULL hooks pending their own ports (the runtime data
+ * model they need is now loaded too — same worldstate raw records — so they
+ * are unblocked, just not yet done). `fn_005310d0` (quirk #62) is fully RE'd
+ * AND ported, but as a
  * standalone pure function (`gameworld_date_from_tick()`, called directly
  * for the live top-bar date) rather than through this hook slot — nothing
  * else needs the side effect of refreshing `GAME_WORLD+0x0`/`+0x4` yet, so

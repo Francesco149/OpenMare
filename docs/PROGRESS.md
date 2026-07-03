@@ -7,6 +7,68 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-03 (pm111) — M3: the loaded world SIMULATES — the daily economy tick (`FUN_005315c0` + 4 callees) PORTED as `src/econ_tick.c` and wired live: office income accrues to merchants once per game-day over `missav\1.pat`; `--load-missav 1 --econ-warp 30` evolves the mission-1 economy 30 days (merchant 0 turnover +1200, 13 May → 12 Jun 1300) — the first per-tick callee to run over LOADED state, not just tick the clock (quirk #96)
+
+The M3 headline finally moves from "the tick runs" to "the tick
+SIMULATES." The whole trade+save campaign (pm96-110) existed to unblock
+exactly this: the case-0 daily quartet has been shaped since pm81 but sat
+behind one blocker — *"the port has no runtime town/office/merchant data
+model."* The save-load work (pm108-110) delivered it: `worldstate` loads
+the full `0x9f8` town / `0x44c` office / `0x650` merchant byte images at
+the exact retail strides `FUN_005315c0` walks. So this session byte-decoded
+the four black-box callees and ported the whole cluster.
+
+**The cluster** (`src/econ_tick.{c,h}`, driver `FUN_005315c0`):
+`FUN_00500820` (daily/office — the income accrual `(office+0x2d2 +
+office+0x2d4 + 1) * town-rate` → the owning merchant's turnover pair +
+the office's weekly window), `FUN_005006f0` (weekly/office — roll
+this-week→last-week, halve + feed the town ledger), `FUN_00529f90`
+(the categorized town ledger with a ~84-day windowed sum), `FUN_0052a020`
+(monthly/town — a standing-float decay + the 11-slot ledger roll), and
+`FUN_004f9220` (the per-town standing float). It runs **directly on the
+loaded byte images** — the byte image stays the single ground truth, no
+re-modeling. Wired as the `worldtick_hooks_t.fn_005315c0` hook (bound to
+the live `gameworld_t`); the day-of-month gate derives from
+`gameworld_date_from_tick` (retail's `GAME_WORLD+0x0`, recomputed just
+before). Three subtleties worth the quirk (#96): `+0x2c6` means a byte
+town-index in an office but a u16 rate in a town (same offset, read both
+in one expression); a town timestamp is packed into a field's high 3 bytes
+with its low byte reused as a weight (and included in the window compare);
+and the monthly-decayed float (`merchant+0x120+town*12`) is the dword
+*before* trade_book.md's trade favour (`+0x124`), a distinct field.
+
+**Validated** (`tests/test_econ_tick.c`, 49 checks): synthetic byte-exact
+per sub-step, then the live `missav\1.pat` — one daily tick = exactly the
+independently-summed office income (**1480 gold/day** across 24 towns / 64
+offices / 37 merchants), every office `+0x438` up by its own income, every
+merchant turnover pair matching, and town stocks + merchant gold untouched.
+**Live in the drop-in**: `--load-missav 1 --econ-warp 30` fast-forwards 30
+game-days (the live tick is ~2 min real-time/day) — merchant 0's turnover
+`2920 → 4120`, date `13 May → 12 Jun 1300`, headless-logged. The hook is
+also installed in the real per-frame tick, so the loaded economy evolves
+daily as the sim clock advances (verified the warp doesn't stall the
+accumulator — `worldtick_accumulate`'s target is `tick + due`, relative).
+
+Note: the economy tick moves internal ACCUMULATORS (turnover, the town
+ledger, AI standing floats) that feed future weekly/monthly rollups and AI
+decisions — not the top-bar GOLD (`merchant+0x0`), which only market trades
+and payouts move. So there's no new pixel to diff; the verification is the
+host suite + the warp log (both deterministic, no retail/human needed).
+
+### Next session — likely picks
+
+1. **The other two case-0 callees, now unblocked**: `fn_0054de90` (daily
+   merchant walk + news/logbook — the `.pst` 0x2310 records worldstate
+   loads) and `fn_00535450` (the merchant office-presence tracker + the
+   `GAME_WORLD+0x6c` distance matrix, both loaded). Same pattern, same
+   host-test-over-missav validation — completes the daily quartet live.
+2. **Diff a mission day vs retail** (the determinism goal): a frida capture
+   of the same mission-1 day, compared field-by-field against the ported
+   tick over the same loaded world. Needs the retail capture (human/remote).
+3. **Wire the trade window's price rows to the loaded econ_town_t** (the
+   standing pm110e pick 1 second half — the render port that makes the
+   loaded prices visible).
+
 ## 2026-07-03 (pm110f) — M3: top-bar GOLD wired to the loaded merchant — `worldrender_set_money_live` snaps the quirk-#49 odometer to the loaded balance; the headless grab now shows "760.737" + "14.May 1300", BOTH readouts live from `missav\1.pat` (feed: pm110f) — session close: six commits, quirks #93-#95, the complete save chain + a booting drop-in
 
 Small closer on pm110e's pick 1a. The odometer's roll stays what it is (the
