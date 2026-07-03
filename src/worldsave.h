@@ -358,4 +358,35 @@ int worldsave_blk4_read(ws_blk4_t *b4, const uint8_t *cur,
                         const uint8_t *end, const uint8_t **cursor_out);
 void worldsave_blk4_free(ws_blk4_t *b4);
 
+/* ── the TIMER-WHEEL block (FUN_004d81e0, the fifth sub-block) — the
+ * scheduled-task queue FUN_004d85c0 pumps (game-world-tick.md pm92): a
+ * u16 list head (+0x8) + u16 (+0xa) + u16 count (+0xc), then count x 0x18
+ * records VERBATIM, then per-opcode extras: opcode 0x1b appends a
+ * rec+0x12-sized waypoint stream (n x 4 B; retail expands it into an
+ * n x 0x10 heap array and resolves rec+0x8 via FUN_00511690 — derived,
+ * seamed); opcode 0x34 (rec+0x15 > 6 and rec+0x8 != 0) appends a
+ * FUN_004f3a40 chain (3 head bytes + pad, then 0x7f-tagged 4-byte links,
+ * then a terminator). Blobs kept verbatim in save form. Retail's
+ * opcode-2 date-rebase pass (rec+0x0 >= 0x42d56000 -> reschedule the
+ * year-anchored event relative to the current date via FUN_005311d0 +
+ * FUN_004d8dd0, re-threading the +0x8 list) and the DAT_006dd8b4/
+ * DAT_006e5558 singleton bring-ups are cursor-neutral and NOT
+ * transcribed — a documented POST-LOAD-STATE gap: mission 2 carries 12
+ * records that trip the gate (every other fixture: none); their raw
+ * far-future dates load verbatim here where retail would rebase them. ── */
+typedef struct {
+    uint8_t   raw[0x18];       /* rec+0x8/+0xc heap slots kept zero */
+    uint8_t  *blob;            /* the opcode extra, verbatim save bytes */
+    uint32_t  blob_len;
+} ws_timerop_t;
+
+typedef struct {
+    uint8_t       img[0x10];   /* +0x8 head, +0xa, +0xc count */
+    ws_timerop_t *recs;        /* [count] */
+} ws_timerops_t;
+
+int worldsave_timerops_read(ws_timerops_t *to, const uint8_t *cur,
+                            const uint8_t *end, const uint8_t **cursor_out);
+void worldsave_timerops_free(ws_timerops_t *to);
+
 #endif /* OPENMARE_WORLDSAVE_H */

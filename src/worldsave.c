@@ -1931,6 +1931,96 @@ fail:
     return 0;
 }
 
+/*
+ * ════ the TIMER-WHEEL block (FUN_004d81e0) ════
+ */
+
+void worldsave_timerops_free(ws_timerops_t *to)
+{
+    uint16_t i, n = ws_u16(to->img, 0xc);
+    if (to->recs) {
+        for (i = 0; i < n; i++)
+            free(to->recs[i].blob);
+        free(to->recs);
+    }
+    memset(to, 0, sizeof(*to));
+}
+
+int worldsave_timerops_read(ws_timerops_t *to, const uint8_t *cur,
+                            const uint8_t *end, const uint8_t **cursor_out)
+{
+    uint16_t n, i;
+
+    memset(to, 0, sizeof(*to));
+    if (!have(cur, end, 6)) goto fail;
+    memcpy(to->img + 0x8, cur, 2);           /* active-list head */
+    memcpy(to->img + 0xa, cur + 2, 2);
+    memcpy(to->img + 0xc, cur + 4, 2);       /* record count */
+    cur += 6;
+
+    n = ws_u16(to->img, 0xc);
+    if (n != 0) {
+        to->recs = calloc(n, sizeof(ws_timerop_t));
+        if (!to->recs) goto fail;
+        /* the whole record array is ONE verbatim copy... */
+        for (i = 0; i < n; i++) {
+            if (!rd(to->recs[i].raw, 0, &cur, end, 0x18)) goto fail;
+        }
+        /* (retail creates the DAT_006dd8b4 singleton + FUN_00511270(0)
+         * here — global-manager state, no cursor use, not ported) */
+
+        /* ...then the per-opcode extras in a second pass */
+        for (i = 0; i < n; i++) {
+            uint8_t *r = to->recs[i].raw;
+            int16_t  opc = (int16_t)ws_u16(r, 0x6);
+            if (opc == 0x1b) {
+                /* rec+0x8 <- FUN_00511690(rec+0x10) resolve: seamed;
+                 * the waypoint stream is n x 4 B (expanded to n x 0x10
+                 * in retail's heap array at rec+0xc — derived) */
+                uint16_t wn = ws_u16(r, 0x12);
+                wr_i32(r, 0x8, 0);
+                wr_i32(r, 0xc, 0);
+                if (wn != 0) {
+                    if (!have(cur, end, (size_t)wn * 4)) goto fail;
+                    to->recs[i].blob = malloc((size_t)wn * 4);
+                    if (!to->recs[i].blob) goto fail;
+                    memcpy(to->recs[i].blob, cur, (size_t)wn * 4);
+                    to->recs[i].blob_len = (uint32_t)wn * 4;
+                    cur += (size_t)wn * 4;
+                }
+            } else if (opc == 0x34 && r[0x15] > 6 && ws_u32(r, 0x8) != 0) {
+                /* FUN_004f3a40: 3 head bytes + 1 pad, then 0x7f-tagged
+                 * 4-byte chain links, then one terminator byte — kept
+                 * verbatim (retail builds an 8-B node chain) */
+                const uint8_t *b = cur;
+                if (!have(cur, end, 5)) goto fail;
+                b += 4;
+                while (*b == 0x7f) {
+                    b += 5;
+                    if (!have(b, end, 1)) goto fail;
+                }
+                b += 1;
+                to->recs[i].blob = malloc((size_t)(b - cur));
+                if (!to->recs[i].blob) goto fail;
+                memcpy(to->recs[i].blob, cur, (size_t)(b - cur));
+                to->recs[i].blob_len = (uint32_t)(b - cur);
+                wr_i32(r, 0x8, 0);
+                cur = b;
+            }
+        }
+    }
+
+    /* (retail's opcode-2 date-rebase pass + FUN_005c6c80 notify run here —
+     * cursor-neutral derived rescheduling, seamed; see worldsave.h) */
+
+    *cursor_out = cur;
+    return 1;
+fail:
+    worldsave_timerops_free(to);
+    *cursor_out = NULL;
+    return 0;
+}
+
 /* ── FUN_0052fb60 @ 0x52fb60 — the GAME_WORLD block (header + towns) ── */
 
 void worldsave_free(worldsave_t *ws)

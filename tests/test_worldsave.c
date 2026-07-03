@@ -316,9 +316,35 @@ static void test_mission1(void)
                     EXPECT(worldsave_blk4_read(&b4, cur3 + 4, buf + len,
                                                &cur4) == 1, "blk4_read");
                     if (cur4) {
+                        ws_timerops_t to;
+                        const uint8_t *cur5 = NULL;
                         EXPECT(ws_u16(b4.img, 2) == 0, "blk4 count: %u",
                                ws_u16(b4.img, 2));
                         EXPECT(ws_u32(cur4, 0) == 0xaffe, "marker after blk4");
+
+                        /* the timer-wheel block: 256 slots in mission 1,
+                         * 73 opcode-0x1b entries carrying waypoint blobs */
+                        EXPECT(worldsave_timerops_read(&to, cur4 + 4,
+                                                       buf + len, &cur5) == 1,
+                               "timerops_read");
+                        if (cur5) {
+                            unsigned o1b = 0;
+                            EXPECT(ws_u16(to.img, 0xc) == 256,
+                                   "timerops count: %u", ws_u16(to.img, 0xc));
+                            for (k = 0; k < 256; k++)
+                                if ((int16_t)ws_u16(to.recs[k].raw, 6) == 0x1b) {
+                                    o1b++;
+                                    EXPECT(to.recs[k].blob_len ==
+                                           (uint32_t)ws_u16(to.recs[k].raw, 0x12) * 4,
+                                           "op %u waypoint blob", k);
+                                }
+                            EXPECT(o1b == 73, "0x1b ops: %u", o1b);
+                            EXPECT((size_t)(cur5 - buf) == 0xe92c0,
+                                   "timerops cursor: %#zx", (size_t)(cur5 - buf));
+                            EXPECT(ws_u32(cur5, 0) == 0xaffe,
+                                   "marker after timerops");
+                            worldsave_timerops_free(&to);
+                        }
                         worldsave_blk4_free(&b4);
                     }
                     worldsave_pendops_free(&po);
