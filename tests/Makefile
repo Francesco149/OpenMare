@@ -149,12 +149,21 @@ OBJS_WORLDSAVE := build/worldsave.o build/savegame.o build/economy.o \
                   build/test_worldsave.o
 OUT_WORLDSAVE  := build/run_worldsave
 
+# --- test: worldstate (M3 save-state -> runtime-model adapter: maps the
+#     worldsave byte images onto gameworld_t/ships_t/econ views and runs
+#     the ported trade ops against the loaded missav\1.pat economy) ---
+OBJS_WORLDSTATE := build/worldstate.o build/worldsave.o build/savegame.o \
+                   build/worldtick.o build/trade_op.o build/economy.o \
+                   build/ships.o build/test_worldstate.o
+OUT_WORLDSTATE  := build/run_worldstate
+
 TEST_BINS := $(OUT_GLCFG) $(OUT_ANCHOR) $(OUT_VIEW) $(OUT_MENUSCENE) \
              $(OUT_TOWN) $(OUT_TOWNREC) $(OUT_WORLD) $(OUT_NAVMAP) $(OUT_TOW) \
              $(OUT_WORLDCAM) $(OUT_SEGTRACE) $(OUT_CREATURE) $(OUT_WORLDSIMOBJ) \
              $(OUT_WORLDTICK) $(OUT_SHIPS) $(OUT_ECONOMY) $(OUT_OFFICE) \
              $(OUT_TRADEOP) $(OUT_TRADEBOOK) $(OUT_OPQUEUE) $(OUT_TRADEWIN) \
-             $(OUT_WAREHOUSE) $(OUT_OUTFITTING) $(OUT_SAVEGAME) $(OUT_WORLDSAVE)
+             $(OUT_WAREHOUSE) $(OUT_OUTFITTING) $(OUT_SAVEGAME) $(OUT_WORLDSAVE) \
+             $(OUT_WORLDSTATE)
 DEPS := $(OBJS_GLCFG:.o=.d) $(OBJS_ANCHOR:.o=.d) $(OBJS_VIEW:.o=.d) \
         $(OBJS_MENUSCENE:.o=.d) $(OBJS_TOWN:.o=.d) $(OBJS_TOWNREC:.o=.d) \
         $(OBJS_WORLD:.o=.d) $(OBJS_NAVMAP:.o=.d) $(OBJS_TOW:.o=.d) \
@@ -163,7 +172,7 @@ DEPS := $(OBJS_GLCFG:.o=.d) $(OBJS_ANCHOR:.o=.d) $(OBJS_VIEW:.o=.d) \
         $(OBJS_ECONOMY:.o=.d) $(OBJS_OFFICE:.o=.d) $(OBJS_TRADEOP:.o=.d) \
         $(OBJS_TRADEBOOK:.o=.d) $(OBJS_OPQUEUE:.o=.d) $(OBJS_TRADEWIN:.o=.d) \
         $(OBJS_WAREHOUSE:.o=.d) $(OBJS_OUTFITTING:.o=.d) $(OBJS_SAVEGAME:.o=.d) \
-        $(OBJS_WORLDSAVE:.o=.d)
+        $(OBJS_WORLDSAVE:.o=.d) $(OBJS_WORLDSTATE:.o=.d)
 
 .PHONY: all run clean fixtures
 all: $(TEST_BINS)
@@ -345,6 +354,9 @@ $(OUT_SAVEGAME): $(OBJS_SAVEGAME)
 
 $(OUT_WORLDSAVE): $(OBJS_WORLDSAVE)
 	$(CC) $(LDFLAGS) -o $@ $(OBJS_WORLDSAVE)
+
+$(OUT_WORLDSTATE): $(OBJS_WORLDSTATE)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_WORLDSTATE)
 
 build:
 	@mkdir -p $@

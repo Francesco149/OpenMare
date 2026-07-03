@@ -7,6 +7,48 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-03 (pm110d) — M3: the LOADED WORLD becomes PLAYABLE STATE — `src/worldstate.{c,h}`, the save-state→runtime-model adapter: maps worldsave's byte images onto `gameworld_t` / `ships_t` (full field-wise ship/convoy/storm mapping) / `econ_town_t` / `trade_merchant_t`, and the ported trade ops EXECUTE against the loaded `missav\1.pat` — 10 barrels of grain in mission-start Edinburgh cost 143 gold, sell back for 136, everything round-trips (tests/test_worldstate.c, 189 checks)
+
+The first half of the standing pick 1 (wire the loaded state into the live
+drop-in), done as a host-tested unit: the adapter (deliberately a separate
+layer — worldsave's byte images stay the byte-exact ground truth, so a
+mapping bug can never masquerade as a parsing bug; named worldstate because
+worldload.{c,h} is the M2 CPR→terrain glue). It runs the FULL seven-block
+chain and converts the economy slice: gameworld_t (tick/clock/counts +
+packed towns/merchants/offices raw arrays at retail strides), econ_town_t
+(stock/thresholds/specialty/flags), trade_merchant_t (gold/embargo), and
+the complete ships_t container — every ship_t field in ships.h's offset
+map, convoys, storms, list heads, owned routes as ship_route_t (shared
+routes stay NULL, worldsave's documented nav-re-solve seam).
+
+**The milestone moment**: `trade_op_buy(&w, ship 0 "Lupus", grain, 2000
+units, Edinburgh)` against the LOADED mission-1 economy debits merchant 0's
+loaded 760,737 gold by exactly `econ_price_buy` = 143 (stock 36,982 sits in
+the cheap band of the loaded+recomputed thresholds), stock drops to 34,982,
+the reweighed load rises 21,600→23,600; selling back credits 136 (the
+curve's spread — no free money) and every quantity round-trips to the
+byte. Date decodes to 13 May 1300 (not January — the epoch pin corrected).
+Unit scale documented: 200 internal units = 1 barrel, 2000 = 1 load.
+
+Also this session (pm110→pm110d recap): quirks #93/#94/#95, blocks 6+7,
+the .pst, the retail-autosave fixtures, and this adapter — the save chain
+went from "five blocks ported" to "a playable loaded world" in one day.
+
+### Next session — likely picks
+
+1. **Boot SCREEN_INGAME from the loaded state** (the second half of pick
+   1): main.c gains a `--load-missav 1` path that worldstate_from_pat's a
+   CPR member and seeds worldtick/trade with it instead of the baked
+   snapshot; the top-bar date should read "13. Mai 1300" — a headless
+   frame capture can verify the text without human eyes, and the trade
+   window should show the loaded Edinburgh prices.
+2. **The tick against loaded state**: the worldtick dispatcher's
+   count-gated cases stop being inert with real merchant/town arrays —
+   watch the daily quartet run over mission 1 and diff a day of economy
+   against retail (frida capture of the same mission day).
+3. **The v0x4d campaign chapters** (unchanged).
+
+
 ## 2026-07-03 (pm110c) — M3: the `.pst` second half PORTED — `worldsave_pst_read` = FUN_0054da60 (the 0x6dfc90 daily-merchant-walk/logbook singleton, quirk #61's data): the 0x50020000 "length bias" decodes to a version check (live `.pst` starts `0b 00 fe af`), pre-0xb payloads are DISCARDED (the tutorials' v8 members load as an EMPTY logbook), and the v0xb walk (4 blob lists + count x 0x2310 records) validates against the RETAIL AUTOSAVE — the entire load-save chain now deserializes (quirk #95; suite 2195 checks)
 
 Same-session continuation (pm110 pick 2 → the .pst). Two discoveries made
