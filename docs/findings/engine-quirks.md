@@ -3381,3 +3381,44 @@ fields met in the format so far; `FUN_0050fd40` assembles them byte-wise).
 > `src/worldsave.{c,h}`, host-tested vs `missav\1.pat`+`2.pat`
 > (`tests/test_worldsave.c`, 1713 checks). Byte map:
 > `findings/save-game-format.md`.
+
+## 92. The merchant record's turnover block has a NEVER-WRITTEN hole at +0x47c, the save's block markers are a discarded 0xAFFE sentinel, and GAME_WORLD inlines the timer-slot array at +0xb10
+
+Three structural traps in the `.pat` main-state walk beyond the towns block
+(quirk #91):
+
+1. **The merchant turnover block is NOT a contiguous dword run.** The save
+   span is 0x6c contiguous bytes, but the record destinations are 4 dwords
+   (+0x468..+0x474), **two u16s** (+0x478, +0x47a), then 22 dwords
+   (+0x480..+0x4d4) — merchant+0x47c is never written by the deserializer.
+   A "copy 0x70 bytes" shortcut desyncs the cursor by 4 and shifts every
+   later field; the corruption stays *self-consistent-looking* for
+   merchants whose tails are zeros and only blows up several records later
+   (exactly how it presented in the port — caught by the 0xAFFE landing
+   oracle). Related legacy trap: the 10 per-merchant route arrays advance
+   the cursor by `len*2` bytes normally but only **4 bytes** for ver<0x7b
+   (while still copying `len*2`) — bug-compatible retail behaviour.
+
+2. **The inter-block "length" dwords are a discarded sentinel.**
+   `FUN_00549f40` reads a dword before each sub-block into a dead local;
+   v0x82 writers emit `0xAFFE` (German: monkey) there and in the version
+   dword's low u16. They are *markers*, not lengths — but that makes the
+   post-block cursor landing on `fe af 00 00` a byte-exact whole-block
+   oracle, which the host test pins for both fixtures.
+
+3. **GAME_WORLD embeds two more save-visible regions**: a 0xa00-byte blob
+   at +0xe8 (+ 8 slot bytes at +0xae8, each non-0xff slot followed by a
+   0x28-byte block — `FUN_005351d0`, `this = gw+0xe8`), and the **inline
+   16 x 0x2c slot-object array at +0xb10** (`FUN_0052bbe0` per slot:
+   0x1c-byte head + u16 count + count x 0x10-byte intrusive-ring entries;
+   modern saves load 15 slots, ver<0x81 additionally reads-and-discards 3
+   into a stack temp). The +0xb10 array is the "15-slot array +
+   tick-expiring list" `FUN_0052d7d0`'s tick callee reads —
+   game-world-tick.md's missing data model, now located and loaded (empty
+   in every shipped fixture).
+
+> 📍 `FUN_004f4100`/`FUN_004f6fa0`/`FUN_004f6240`/`FUN_00534830` (merchant),
+> `FUN_004feff0` (office), `FUN_00633730`/`FUN_00627ad0` (townext + AI
+> trader), `FUN_005351d0`, `FUN_0052bbe0`, `FUN_00533da0`. Ported:
+> `src/worldsave.{c,h}` (tests/test_worldsave.c, 1881 checks). Byte map:
+> `findings/save-game-format.md`.

@@ -152,10 +152,61 @@ campaign chapters are 0x4d and do NOT parse yet, see the gap note below):
 +0xc6  town records x town_count (variable size; ~0x7edd each in 1.pat)
 then   the town-distance byte matrix (town_count^2 B) at gw+0x6c
        [ver>0x59: +4 skip]
-then   (NOT yet ported:) the DAT_006df270 per-town 0x1024 records, the
-       gw+0x70 0x14-B records (count gw+6), offices (0x44c), merchants
-       (0x650), trailing singletons
+then   DAT_006df270 per-town 0x1024 records x town_count (FUN_00633730):
+       +0x0(4, a tick-stamp) +0x4(1, slot) +0x1018(2) +0x101a/b(1+1)
+       + 4 interleaved byte pairs (+0x1010/+0x1014) + u8 count x 8-B list
+       payloads (+0x101c chain) + u8 count x 0x10-B payloads (+0x1020
+       chain) + u8 flag -> the embedded 0x650 AI-TRADER object
+       (FUN_00627ad0; present in missions 3/4/5/7): 4 dwords (NB dst
+       order +0x4 THEN +0x0), +0x584(4) + 7 u16s + 2 bytes, ver-gated
+       +0x5d4/+0x61c/+0x62c bytes, 5 interleaved dword pairs
+       (+0x21c/+0x230), and a [lo,hi) span of 8-B entries at +0x254
+       (bounds = the +0x6e/+0x6f bytes); its post-load building-walk
+       fixup is skipped in the port (derived AI state), its tail flag
+       derivation (+0x78/+0x79/+0x578, gated on townext+0x0 + 0x1e00 vs
+       the sim tick DAT_006de4b4 == gw+0x14) is ported
+then   gw+0x70 records x gw+0x6 u16 (FUN_004d32f0, 0x14 B verbatim)
+then   OFFICES x gw+0x8 (capacity; FUN_004feff0): owner u16 first —
+       0xffff = free slot, 4 more bytes (+0x2c8 freelist next, +0x2ca
+       chain next) and the FUN_004febd0 ctor defaults stand; else the
+       same 0x2c0 storage struct as towns (stocks at office+0x4) + the
+       directory/trade fields to +0x44a (capacity +0x2ec, avg purchase
+       prices +0x3b8; ver>0x81 adds +0x3b4, ver>=0x78 adds +0x430)
+then   MERCHANTS x gw+0xa (FUN_004f4100 -> FUN_004f6fa0 -> FUN_004f6240):
+       base 0x10c contiguous (gold +0x0, home town +0x19, TWO
+       big-endian u16s +0x22/+0xe2, the +0x33..+0x37 byte shuffle,
+       +0xf0<-src+0x40 / +0x40<-src+0x68 swap), +0x118(4), +0x11c(0x1e0),
+       +0x2fc/+0x3c4(0xa0 ea), favour scale +0x464(4), +0x39c(0x28),
+       the turnover block (0x6c B: 4 dwords, u16 +0x478, u16 +0x47a —
+       the record hole at +0x47c is NEVER written — then 22 dwords
+       +0x480..+0x4d4), the +0x4d8 sub-object (FUN_00534830: +0x60(4),
+       +0x0(0x30), ver>=0x74 +0x30(0x30)), +0x53c..+0x547 (0xc B),
+       +0x608(4), +0x548/+0x5a8(0x60 ea), then 10 u16 lens (+0x60c,
+       & 0x7fff) + len*2-byte route arrays (ptrs +0x624; ver<0x7b
+       advances only 4 B per array — bug-compatible legacy);
+       afterwards gw+0x80 <- the merchant count
+then   the GAME_WORLD +0xe8 blob (FUN_005351d0, this = gw+0xe8): 0xa00 B
+       verbatim + 8 slot bytes (+0xae8) + one 0x28 block per non-0xff slot
+then   the gw+0xb10 INLINE slot array (FUN_0052bbe0 x16, x15 for
+       ver>=0x76 [+3 discarded reads for ver<0x81]): 0x2c-B objects =
+       0x1c-B head + u16 count + count x 0x10-B ring entries — this is
+       the "+0xb10 15-slot array + tick-expiring list" game-world-tick.md
+       flagged as FUN_0052d7d0's missing data model (empty in all
+       shipped fixtures)
+then   the gw+0xe4 node list (flag byte + FUN_00533da0, recursive):
+       0x11 B fields + a u16-length blob retail reads PAST but never
+       stores + has-next flag, per node
+then   [ver>0x6c] one byte -> gw+0x8f — END: the next dword is the next
+       block's 0xAFFE marker (see below)
 ```
+
+**The `0xAFFE` block markers are discarded.** Every length-prefix-looking
+dword `FUN_00549f40` reads between sub-blocks goes into a local that is never
+used; the shipped v0x82 saves carry `0xAFFE` there (and in the version dword's
+low u16) — a writer-side sentinel (`AFFE` = German for monkey), not a length.
+The v0x4d campaign chapters carry 0 there. The port validates by LANDING on
+it: after the full block walk of each of the 12 v0x82 fixtures the cursor
+points byte-exactly at `fe af 00 00`.
 
 **One town record** (`FUN_0051b520`, this = towns + i*0x9f8; every sub-block
 below is preceded by ONE skipped tag byte — 0x7f throughout the fixtures):

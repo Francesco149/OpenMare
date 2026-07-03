@@ -184,9 +184,65 @@ static void test_mission1(void)
            ws_town_price_t(&ws.towns[0], 0, 2),
            ws_town_price_t(&ws.towns[0], 0, 3));
 
-    /* stride integrity: the cursor must land byte-exactly after the
-     * distance matrix (24 variable-size records upstream of it) */
-    EXPECT((size_t)(cur - buf) == 0xbe8b2, "cursor: %#zx", (size_t)(cur - buf));
+    /* === the post-towns blocks (townext / gw70 / offices / merchants /
+     * gw blob / slot16 / enodes) === */
+
+    /* offices: exactly as many allocated as the free-list head says, and
+     * every town's chain is the identity mapping this mission ships with
+     * (office i owned by merchant i in town i) — ties the office records
+     * to the town records AND to office.c's directory model */
+    {
+        unsigned nalloc = 0;
+        for (i = 0; i < 64; i++)
+            if (ws_u16(ws.offices[i], 0x2c4) != 0xffff) nalloc++;
+        EXPECT(nalloc == 37, "offices allocated: %u", nalloc);
+
+        /* every allocated office is reachable through exactly one town's
+         * chain, its town byte matches that chain's town, and its owner
+         * is a live merchant — the directory invariants office.c's
+         * office_find walk relies on */
+        {
+            uint8_t seen[64] = {0};
+            unsigned reach = 0;
+            for (i = 0; i < 24; i++) {
+                uint16_t idx = ws_town_office_head(&ws.towns[i]);
+                unsigned steps = 0;
+                while (idx < 64 && steps++ < 64) {
+                    EXPECT(!seen[idx], "office %u reached twice", idx);
+                    seen[idx] = 1;
+                    reach++;
+                    EXPECT(ws.offices[idx][0x2c6] == i,
+                           "office %u town byte (chain %u)", idx, i);
+                    EXPECT(ws_u16(ws.offices[idx], 0x2c4) < 37,
+                           "office %u owner", idx);
+                    idx = ws_u16(ws.offices[idx], 0x2ca);
+                }
+            }
+            EXPECT(reach == nalloc, "chain coverage: %u of %u", reach, nalloc);
+        }
+    }
+
+    /* merchants: mission starting golds (byte-loaded from the stream),
+     * home town (+0x19) = slot for the AI merchants */
+    EXPECT(ws_i32(ws.merchants[0].raw, 0) == 760737,
+           "merchant 0 gold: %d", ws_i32(ws.merchants[0].raw, 0));
+    EXPECT(ws_i32(ws.merchants[1].raw, 0) == 801039,
+           "merchant 1 gold: %d", ws_i32(ws.merchants[1].raw, 0));
+    for (i = 0; i < 24; i++)
+        EXPECT(ws.merchants[i].raw[0x19] == i, "merchant %u home", i);
+
+    /* townext / slot16 / enodes: empty in mission 1 (the AI-trader
+     * objects appear in missions 3/4/5/7 — covered by the full-corpus
+     * walk in the RE session; the fixtures here keep the suite lean) */
+    for (i = 0; i < 24; i++)
+        EXPECT(ws.townext[i].ai_present == 0, "townext %u ai", i);
+    EXPECT(ws.enode_count == 0, "enodes: %u", ws.enode_count);
+
+    /* stride integrity: the cursor must land byte-exactly at the 0xAFFE
+     * marker dword FUN_00549f40 reads before the next sub-block — the
+     * whole-block oracle (every variable-size record upstream) */
+    EXPECT((size_t)(cur - buf) == 0xd7674, "cursor: %#zx", (size_t)(cur - buf));
+    EXPECT(ws_u32(cur, 0) == 0xaffe, "next-block marker: %#x", ws_u32(cur, 0));
 
     worldsave_free(&ws);
 
@@ -195,7 +251,7 @@ static void test_mission1(void)
     {
         size_t cut;
         int all_clean = 1;
-        for (cut = 0; cut < 0xc000; cut += 61) {
+        for (cut = 0; cut < 0xd000; cut += 61) {
             worldsave_t w2;
             const uint8_t *c2 = (const uint8_t *)0x1;
             if (worldsave_gw_read(&w2, buf + off, buf + off + cut, ver, &c2)) {
@@ -242,7 +298,18 @@ static void test_mission2(void)
             EXPECT(ws_town_id(t) < ws_town_id(&ws.towns[i + 1]),
                    "town ids ascending at %u", i);
     }
-    EXPECT((size_t)(cur - buf) == 0xa6b94, "cursor: %#zx", (size_t)(cur - buf));
+    EXPECT((size_t)(cur - buf) == 0xbd9f0, "cursor: %#zx", (size_t)(cur - buf));
+    EXPECT(ws_u32(cur, 0) == 0xaffe, "next-block marker: %#x", ws_u32(cur, 0));
+
+    /* offices: 21-town identity chains again, 34 allocated */
+    {
+        unsigned nalloc = 0;
+        for (i = 0; i < ws_office_capacity(&ws); i++)
+            if (ws_u16(ws.offices[i], 0x2c4) != 0xffff) nalloc++;
+        EXPECT(nalloc == 34, "offices allocated: %u", nalloc);
+    }
+    EXPECT(ws_i32(ws.merchants[0].raw, 0) == 741475,
+           "merchant 0 gold: %d", ws_i32(ws.merchants[0].raw, 0));
 
     worldsave_free(&ws);
     free(buf);

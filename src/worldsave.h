@@ -30,19 +30,45 @@
  * mission fixtures are version 0x82, but every version gate in the retail
  * walk is transcribed.
  *
+ * …and the sub-blocks after the towns, all ported here too:
+ *
+ *   FUN_00633730  per-town 0x1024 side record (the DAT_006df270 array),
+ *                 incl. its optional embedded 0x650 AI-trader object
+ *                 (FUN_00627ad0 byte walk; ctor FUN_00627880/FUN_00627f70
+ *                 are pure resets — calloc covers them)
+ *   FUN_004d32f0  gw+0x70 records (0x14 B each, count gw+0x6)
+ *   FUN_004feff0  offices (0x44c; free slots = 6-B stub + the
+ *                 FUN_004febd0 ctor defaults, ported)
+ *   FUN_004f4100  merchants (0x650) = FUN_004f6fa0 -> FUN_004f6240 (base
+ *                 record) + FUN_00534830 (the +0x4d8 sub-object) + the 10
+ *                 variable route arrays (+0x624 ptrs, u16 lens +0x60c)
+ *   FUN_005351d0  the GAME_WORLD +0xe8 0xa00-byte blob + 8 optional 0x28
+ *                 blocks (slot bytes +0xae8)
+ *   FUN_0052bbe0  x16 (x15 for ver>=0x76) — the GAME_WORLD +0xb10 inline
+ *                 slot array (0x2c each): 0x1c-B head + u16 count + count
+ *                 x 0x10-B ring entries (the tick-scheduler slot lists)
+ *   FUN_00533da0  the gw+0xe4 singly-linked 0x14-B node list (recursive
+ *                 in retail; iterative here), each node carrying a
+ *                 length-prefixed blob retail reads PAST but never stores
+ *
  * Faithful boundary — what is HERE vs deliberately NOT:
- *   HERE (pure, host-tested): the complete header + per-town byte walk with
- *     every version gate; the town records kept as retail-layout 0x9f8 byte
- *     images (ws_town_t.raw — accessors below); the derived-threshold
- *     recompute FUN_00528070 verbatim; the legacy building-id remaps.
- *   NOT here (yet): the sub-blocks FUN_0052fb60 walks AFTER the towns —
- *     the per-town 0x1024 side array (DAT_006df270, FUN_00633730), the
- *     gw+0x70 0x14-byte records (FUN_004d32f0), offices (FUN_004feff0),
- *     merchants (FUN_004f4100), and the trailing singletons
- *     (FUN_005351d0 / FUN_0052bbe0 / FUN_00533da0). worldsave_gw_read stops
- *     after the town-distance matrix and returns the cursor for them.
- *     Also not here: the DAT_006cbdc8 singleton alloc (FUN_00444ba0) and
- *     FUN_004482c0() — global-manager bring-up with no cursor interaction.
+ *   HERE (pure, host-tested): the complete byte walk of the whole block
+ *     with every version gate; records kept as retail-layout byte images;
+ *     the derived-threshold recompute FUN_00528070 verbatim; the legacy
+ *     building-id remaps; the office free-slot ctor defaults; the
+ *     AI-trader tail flag derivation (+0x78/+0x79/+0x578, incl. the
+ *     townext-timestamp vs gw-tick gate).
+ *   NOT here: the DAT_006cbdc8 singleton alloc (FUN_00444ba0) and
+ *     FUN_004482c0() — global-manager bring-up with no cursor interaction;
+ *     the AI-trader post-load BUILDING-WALK fixup inside FUN_00627ad0
+ *     (guarded by its +0x3a/+0x6a/+0x21e fields: walks the town's
+ *     buildings via FUN_0051f1f0 for types '4'/'5'/'7'/'8', fills
+ *     ai+0x244/+0x248/+0x24c and calls the AI recomputes FUN_00632780/
+ *     FUN_0062b2b0/FUN_0062e810) — derived AI state no ported system
+ *     reads yet; the byte walk (cursor) is exact regardless. Legacy
+ *     ver<0x57 townext framing and the merchant ver<0x6b __ftol legacy
+ *     fill are transcribed as documented failures (nothing below ver 0x82
+ *     validates end-to-end anyway — see the campaign-chapter gap).
  *
  * Byte-image representation: retail records embed live heap POINTERS at
  * three town offsets (+0x75c buildings array, +0x80c map tile grid, +0x9b4
@@ -61,6 +87,14 @@
 #define WS_TOWN_STRIDE 0x9f8       /* towns array stride (gw+0x68) */
 #define WS_FACILITY_COUNT 0x15     /* 21 facilities per town (+0x840, 0x10 B) */
 #define WS_BLD_ENTRY 8             /* buildings-list entry size (+0x75c array) */
+#define WS_TOWNEXT_STRIDE 0x1024   /* per-town side records (DAT_006df270) */
+#define WS_OFFICE_STRIDE 0x44c     /* offices array stride (gw+0x74) */
+#define WS_MERCHANT_STRIDE 0x650   /* merchants array stride (gw+0x78) */
+#define WS_GW_IMAGE 0xdd0          /* GAME_WORLD image span the walk writes:
+                                    * header +0x00..+0xff, the +0xe8..+0xae7
+                                    * blob + slot bytes +0xae8 (FUN_005351d0),
+                                    * the 16 x 0x2c slot objects +0xb10
+                                    * (FUN_0052bbe0) */
 
 /*
  * One 0x14-byte town list node (the +0x9b4 singly-linked list; retail
@@ -105,20 +139,74 @@ typedef struct {
 } ws_town_t;
 
 /*
- * The deserialized world block. gw[] is the GAME_WORLD byte image for the
- * save-header region the walk writes (+0x00..+0xff): counts (+0x10 towns,
- * +0x0a merchants, +0x08 office capacity/sentinel, +0x06 aux count), the
- * tick +0x14, the two 40-entry per-slot town byte tables +0x18 (slot ->
- * town id; = retail DAT_006de4b8) and +0x40 (slot -> class byte; =
- * DAT_006de4e0) — FUN_00527ac0 re-derives their entries per town on load —
- * the office free-list head +0x7e, flag bytes +0x89..+0x8f, and the seven
- * 12-byte records at +0x90. The array-pointer slots (+0x68 towns, +0x6c
- * distance matrix, +0x70/+0x74/+0x78) stay zero; native sides below.
+ * One per-town 0x1024 side record (the DAT_006df270 array, FUN_00633730):
+ * +0x0 a u32 tick-stamp (the AI tail compares it +0x1e00 against the sim
+ * tick), +0x4 the slot byte, +0x1010/+0x1014 4 interleaved byte pairs,
+ * +0x1018 u16 / +0x101a..+0x101b bytes, then two chained lists (+0x101c:
+ * 0xc-B nodes with 8-B payload; +0x1020: 0x14-B nodes with 0x10-B payload
+ * — payloads in the side arrays here, list order = file order) and the
+ * optional embedded 0x650 AI-trader object (+0x8 in retail; `ai` here,
+ * fields at retail merchant-like offsets — FUN_00627ad0).
  */
 typedef struct {
-    uint8_t    gw[0x100];
-    ws_town_t *towns;          /* gw+0x68; [town_count] */
-    uint8_t   *town_dist;      /* gw+0x6c; [town_count * town_count] bytes */
+    uint8_t  raw[WS_TOWNEXT_STRIDE];
+    uint8_t (*list1)[8];       /* [list1_count] */
+    uint8_t (*list2)[0x10];    /* [list2_count] */
+    uint8_t  list1_count;
+    uint8_t  list2_count;
+    uint8_t  ai[WS_MERCHANT_STRIDE];
+    uint8_t  ai_present;
+} ws_townext_t;
+
+/*
+ * One merchant record (FUN_004f4100): the 0x650 byte image (gold +0x0,
+ * favour +0x124, favour scale +0x464, turnover +0x49c/+0x4b0, embargo
+ * +0x608 — economy-records.md) + the 10 variable arrays whose retail heap
+ * pointers live at +0x624+i*4 (kept zero in raw); lengths are the u16s at
+ * raw+0x60c+i*2 (& 0x7fff; bit 0x8000 is a flag kept in raw), array i is
+ * (len*2) bytes.
+ */
+typedef struct {
+    uint8_t  raw[WS_MERCHANT_STRIDE];
+    uint8_t *route[10];
+} ws_merchant_t;
+
+/* one gw+0xe4 list node (0x14 B in retail; +0x0 = next ptr). Each node's
+ * save form ends with a u16-length blob retail reads PAST but never
+ * stores, then the has-next flag byte. FILE order here. */
+typedef struct {
+    uint32_t f04, f08, f10;    /* node+0x4, +0x8, +0x10 */
+    uint8_t  b0c[4];           /* node+0xc..+0xf */
+} ws_gwnode_t;
+
+/*
+ * The deserialized world block. gw[] is the GAME_WORLD byte image for the
+ * regions the walk writes: counts (+0x10 towns, +0x0a merchants — copied
+ * to +0x80 after the merchants load, +0x08 office capacity/sentinel,
+ * +0x06 the gw70 count), the tick +0x14, the two 40-entry per-slot town
+ * byte tables +0x18 (slot -> town id; = retail DAT_006de4b8) and +0x40
+ * (slot -> class byte; = DAT_006de4e0) — FUN_00527ac0 re-derives their
+ * entries per town on load — the office free-list head +0x7e, flag bytes
+ * +0x89..+0x8f, the seven 12-byte records at +0x90, the 0xa00-byte blob
+ * at +0xe8 + its 8 slot bytes at +0xae8 (FUN_005351d0), and the 16 x 0x2c
+ * slot objects at +0xb10 (FUN_0052bbe0; per-slot entry count at
+ * slot+0x1c). Array/heap-pointer slots (+0x68/+0x6c/+0x70/+0x74/+0x78/
+ * +0xe4/+0xaf0../slot+0x24) stay zero; native sides below.
+ */
+typedef struct {
+    uint8_t        gw[WS_GW_IMAGE];
+    ws_town_t     *towns;      /* gw+0x68; [town_count] */
+    uint8_t       *town_dist;  /* gw+0x6c; [town_count * town_count] bytes */
+    ws_townext_t  *townext;    /* DAT_006df270; [town_count] */
+    uint8_t      (*gw70)[0x14];/* gw+0x70; [gw+0x6 u16] */
+    uint8_t      (*offices)[WS_OFFICE_STRIDE]; /* gw+0x74; [office capacity] */
+    ws_merchant_t *merchants;  /* gw+0x78; [merchant_count] */
+    uint8_t        blk28[8][0x28]; /* gw+0xaf0 slot blocks (valid where
+                                    * gw[0xae8+i] != 0xff) */
+    uint8_t      (*slot16[16])[0x10]; /* gw+0xb10 slot ring entries; count
+                                       * = u16 at gw+0xb10+i*0x2c+0x1c */
+    ws_gwnode_t   *enodes;     /* gw+0xe4 list, file order */
+    uint16_t       enode_count;
 } worldsave_t;
 
 /* little-endian image readers (host-endian-safe) */
@@ -144,13 +232,13 @@ static inline uint16_t ws_town_office_head(const ws_town_t *t)
 { return ws_u16(t->raw, 0x784); }
 
 /*
- * Deserialize the GAME_WORLD block (FUN_0052fb60) from `cur` with `end`
- * exclusive; `ver` is the .pat version (header high u16). On success
- * returns 1 and sets *cursor_out to the first byte after the town-distance
- * matrix (+ the ver>0x59 4-byte skip) — the start of the not-yet-ported
- * DAT_006df270 sub-block. Returns 0 on a truncated/malformed stream or
- * malloc failure (defensive deviation: retail trusts the archive), leaving
- * *ws freed/zeroed.
+ * Deserialize the complete GAME_WORLD block (FUN_0052fb60) from `cur` with
+ * `end` exclusive; `ver` is the .pat version (header high u16). On success
+ * returns 1 and sets *cursor_out to the first byte after the block — in
+ * the shipped `.pat`s that is the 0xAFFE marker dword FUN_00549f40 reads
+ * before dispatching the next sub-block (FUN_00504230). Returns 0 on a
+ * truncated/malformed stream or malloc failure (defensive deviation:
+ * retail trusts the archive), leaving *ws freed/zeroed.
  *
  * The caller owns *ws afterwards; free with worldsave_free.
  */

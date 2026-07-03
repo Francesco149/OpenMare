@@ -801,11 +801,515 @@ static const uint8_t *town_read(ws_town_t *t, uint8_t *gw, const uint8_t *cur,
     return cur;
 }
 
+/*
+ * ── FUN_00627ad0 @ 0x627ad0 — the townext AI-trader object (0x650) ──
+ * Byte walk + the tail flag derivation. The post-load BUILDING-WALK fixup
+ * (ai+0x244/+0x248/+0x24c + the FUN_00632780/FUN_0062b2b0/FUN_0062e810
+ * recomputes) is deliberately NOT transcribed — derived AI state, no
+ * cursor use; see worldsave.h. `tx` is the owning townext record (the
+ * ver<0x57 legacy frames and the tail timestamp gate read it);
+ * `tick` = gw+0x14 (retail reads the absolute DAT_006de4b4).
+ */
+static const uint8_t *ai_read(uint8_t *ai, ws_townext_t *tx, uint32_t tick,
+                              const uint8_t *cur, const uint8_t *end,
+                              unsigned ver)
+{
+    uint8_t lo, hi;
+
+    /* (FUN_00627f70 reset: frees embedded lists + zeroes scalars — the
+     * calloc'd image is already in that state) */
+    if (!have(cur, end, 0x10)) return NULL;
+    memcpy(ai + 0x004, cur, 4);
+    memcpy(ai + 0x000, cur + 4, 4);
+    memcpy(ai + 0x57c, cur + 8, 4);
+    memcpy(ai + 0x580, cur + 0xc, 4);
+    cur += 0x10;
+    if (ver < 0x57) {
+        if (!rd(tx->raw, 0x000, &cur, end, 4)) return NULL;
+    }
+    if (!have(cur, end, 0x14)) return NULL;
+    memcpy(ai + 0x584, cur, 4);
+    memcpy(ai + 0x042, cur + 0x4, 2);
+    memcpy(ai + 0x066, cur + 0x6, 2);
+    memcpy(ai + 0x03c, cur + 0x8, 2);
+    memcpy(ai + 0x068, cur + 0xa, 2);
+    memcpy(ai + 0x03a, cur + 0xc, 2);
+    memcpy(ai + 0x06a, cur + 0xe, 2);
+    memcpy(ai + 0x044, cur + 0x10, 2);
+    ai[0x78] = cur[0x12];
+    ai[0x6d] = cur[0x13];
+    cur += 0x14;
+    if (ver < 0x4b) ai[0x5d4] = 2;
+    else {
+        if (!have(cur, end, 1)) return NULL;
+        ai[0x5d4] = cur[0];
+        cur += 1;
+    }
+    if (ver < 0x56) {
+        wr_u16(tx->raw, 0x1018, 0x3fff);
+        tx->raw[0x101a] = 2;
+        ai[0x61c] = 1;
+    } else {
+        if (ver < 0x57) {
+            if (!have(cur, end, 3)) return NULL;
+            memcpy(tx->raw + 0x1018, cur, 2);
+            tx->raw[0x101a] = cur[2];
+            cur += 3;
+        }
+        if (!have(cur, end, 1)) return NULL;
+        ai[0x61c] = cur[0];
+        cur += 1;
+    }
+    if (ver < 0x60) ai[0x62c] = 0xff;
+    else {
+        if (!have(cur, end, 1)) return NULL;
+        ai[0x62c] = cur[0];
+        cur += 1;
+    }
+
+    /* five interleaved dword pairs: (+0x21c,+0x230) .. (+0x22c,+0x240) */
+    if (!have(cur, end, 0x28)) return NULL;
+    {
+        int i;
+        for (i = 0; i < 5; i++) {
+            memcpy(ai + 0x21c + (size_t)i * 4, cur + (size_t)i * 8, 4);
+            memcpy(ai + 0x230 + (size_t)i * 4, cur + (size_t)i * 8 + 4, 4);
+        }
+    }
+    cur += 0x28;
+
+    /* the +0x254 8-byte entry span [lo, hi) (0xff lo = none) */
+    if (!have(cur, end, 2)) return NULL;
+    hi = cur[0];                             /* ai+0x6e */
+    lo = cur[1];                             /* ai+0x6f */
+    ai[0x6e] = hi;
+    ai[0x6f] = lo;
+    cur += 2;
+    if (lo != 0xff && lo < hi) {
+        uint8_t b;
+        if (hi > 0x7f) return NULL;          /* would overrun the 0x650
+                                              * record (defensive; retail
+                                              * trusts the save) */
+        for (b = lo; b < hi; b++) {
+            if (!rd(ai, 0x254 + (size_t)b * 8, &cur, end, 8)) return NULL;
+        }
+    }
+
+    /* (the building-walk fixup lives here in retail — skipped, see above) */
+
+    /* tail flag derivation (+0x78/+0x79/+0x578); the timestamp gate reads
+     * townext+0x0 (+0x1e00) vs the sim tick (DAT_006de4b4 == gw+0x14) */
+    if (ws_u16(ai, 0x3c) == 0 && ws_u16(ai, 0x3a) == 0) {
+        ai[0x78] = 0;
+        ai[0x79] = 0;
+        ai[0x578] = 0xff;
+        return cur;
+    }
+    ai[0x78] = 1;
+    if (ws_u16(ai, 0x3c) == 0 && ws_u32(tx->raw, 0) + 0x1e00u <= tick) {
+        ai[0x79] = 0;
+        ai[0x578] = 0xff;
+        return cur;
+    }
+    ai[0x79] = 1;
+    ai[0x578] = 0xff;
+    return cur;
+}
+
+/*
+ * ── FUN_00633730 @ 0x633730 — one per-town 0x1024 side record ──
+ * (the DAT_006df270 array; ctor FUN_006334b0 / reset FUN_006339c0 are
+ * zero-inits the calloc'd record already satisfies)
+ */
+static const uint8_t *townext_read(ws_townext_t *tx, uint32_t tick,
+                                   const uint8_t *cur, const uint8_t *end,
+                                   unsigned ver)
+{
+    uint8_t *r = tx->raw;
+    int i;
+    uint8_t n;
+
+    if (ver < 0x57) {
+        /* legacy: the record is only the embedded AI object */
+        tx->ai_present = 1;
+        tx->ai[0x5d3] = r[4];
+        return ai_read(tx->ai, tx, tick, cur, end, ver);
+    }
+
+    if (!rd(r, 0x0000, &cur, end, 4)) return NULL;
+    if (!rd(r, 0x0004, &cur, end, 1)) return NULL;
+    if (!rd(r, 0x1018, &cur, end, 2)) return NULL;
+    if (!rd(r, 0x101a, &cur, end, 1)) return NULL;
+    if (!rd(r, 0x101b, &cur, end, 1)) return NULL;
+    if (!have(cur, end, 8)) return NULL;
+    for (i = 0; i < 4; i++) {                /* interleaved byte pairs */
+        r[0x1010 + i] = cur[2 * i];
+        r[0x1014 + i] = cur[2 * i + 1];
+    }
+    cur += 8;
+
+    /* list 1 (+0x101c chain, 8-B payloads) */
+    free(tx->list1);
+    tx->list1 = NULL;
+    tx->list1_count = 0;
+    if (!have(cur, end, 1)) return NULL;
+    n = cur[0];
+    cur += 1;
+    if (n) {
+        if (!have(cur, end, (size_t)n * 8)) return NULL;
+        tx->list1 = malloc((size_t)n * 8);
+        if (!tx->list1) return NULL;
+        memcpy(tx->list1, cur, (size_t)n * 8);
+        cur += (size_t)n * 8;
+        tx->list1_count = n;
+    }
+
+    /* list 2 (+0x1020 chain, 0x10-B payloads) */
+    free(tx->list2);
+    tx->list2 = NULL;
+    tx->list2_count = 0;
+    if (!have(cur, end, 1)) return NULL;
+    n = cur[0];
+    cur += 1;
+    if (n) {
+        if (!have(cur, end, (size_t)n * 0x10)) return NULL;
+        tx->list2 = malloc((size_t)n * 0x10);
+        if (!tx->list2) return NULL;
+        memcpy(tx->list2, cur, (size_t)n * 0x10);
+        cur += (size_t)n * 0x10;
+        tx->list2_count = n;
+    }
+
+    /* optional embedded AI trader */
+    if (!have(cur, end, 1)) return NULL;
+    n = cur[0];
+    cur += 1;
+    if (n == 0) return cur;
+    tx->ai_present = 1;
+    tx->ai[0x5d3] = r[4];                    /* obj+0x5d3 = the slot byte */
+    return ai_read(tx->ai, tx, tick, cur, end, ver);
+}
+
+/* ── FUN_004d32f0 @ 0x4d32f0 — one gw+0x70 record (0x14 B verbatim) ── */
+static const uint8_t *gw70_read(uint8_t *r, const uint8_t *cur,
+                                const uint8_t *end)
+{
+    if (!have(cur, end, 0x14)) return NULL;
+    memcpy(r, cur, 0x14);                    /* nine contiguous field reads */
+    return cur + 0x14;
+}
+
+/* ── FUN_004febd0(0) @ 0x4febd0 — office ctor defaults. Free slots keep
+ * these post-load (their save form is a 6-byte stub), so they are ported;
+ * only the non-zero writes matter on a calloc'd image. ── */
+static void office_ctor_defaults(uint8_t *r)
+{
+    wr_u16(r, 0x2c4, 0xffff);
+    wr_u16(r, 0x2c8, 0xffff);
+    r[0x2c6] = 0xff;
+    wr_u16(r, 0x2ca, 0xffff);
+    wr_u16(r, 0x2cc, 0xffff);
+    wr_u16(r, 0x2ce, 0xffff);
+    wr_u16(r, 0x2d0, 0xffff);
+    memset(r + 0x2e4, 2, 4);
+    wr_u16(r, 0x2ec, 0x32);
+    wr_u16(r, 0x2f2, 0xffff);
+}
+
+/* ── FUN_004feff0 @ 0x4feff0 — one office record (0x44c) ── */
+static const uint8_t *office_read(uint8_t *r, const uint8_t *cur,
+                                  const uint8_t *end, unsigned ver)
+{
+    if (!rd(r, 0x2c4, &cur, end, 2)) return NULL;   /* owner */
+    if (ws_u16(r, 0x2c4) == 0xffff) {               /* free slot: 6-B stub */
+        if (!rd(r, 0x2c8, &cur, end, 2)) return NULL;
+        if (!rd(r, 0x2ca, &cur, end, 2)) return NULL;
+        return cur;
+    }
+    cur = storage_read(r, cur, end, ver);           /* storage at office+0 */
+    if (!cur) return NULL;
+    if (!have(cur, end, 0x1e)) return NULL;
+    memcpy(r + 0x2c0, cur, 4);
+    memcpy(r + 0x2c8, cur + 0x4, 2);
+    r[0x2c6] = cur[0x6];                            /* town */
+    r[0x2c7] = cur[0x7];
+    memcpy(r + 0x2ca, cur + 0x8, 2);                /* chain next */
+    memcpy(r + 0x2cc, cur + 0xa, 2);
+    memcpy(r + 0x2d2, cur + 0xc, 2);
+    memcpy(r + 0x2d4, cur + 0xe, 2);
+    memcpy(r + 0x2ce, cur + 0x10, 2);
+    memcpy(r + 0x2de, cur + 0x12, 6);
+    memcpy(r + 0x2d8, cur + 0x18, 6);
+    cur += 0x1e;
+    if (ver < 0x68) memset(r + 0x2e4, 2, 4);
+    else if (!rd(r, 0x2e4, &cur, end, 4)) return NULL;
+    if (!have(cur, end, 0x12c)) return NULL;
+    memcpy(r + 0x2d0, cur, 2);
+    memcpy(r + 0x2d6, cur + 0x2, 2);
+    memcpy(r + 0x2ec, cur + 0x4, 2);                /* capacity */
+    memcpy(r + 0x2ee, cur + 0x6, 2);
+    memcpy(r + 0x2f0, cur + 0x8, 2);
+    memcpy(r + 0x2f2, cur + 0xa, 2);
+    memcpy(r + 0x2f4, cur + 0xc, 0x60);
+    memcpy(r + 0x354, cur + 0x6c, 0x60);
+    memcpy(r + 0x3b8, cur + 0xcc, 0x60);            /* avg purchase prices */
+    cur += 0x12c;
+    if (ver > 0x81) {
+        if (!rd(r, 0x3b4, &cur, end, 4)) return NULL;
+    }
+    if (!rd(r, 0x418, &cur, end, 8)) return NULL;
+    if (!rd(r, 0x420, &cur, end, 8)) return NULL;
+    if (!rd(r, 0x428, &cur, end, 8)) return NULL;
+    if (ver < 0x78) {
+        wr_i32(r, 0x430, 0);
+        wr_i32(r, 0x434, 0);
+    } else if (!rd(r, 0x430, &cur, end, 8)) return NULL;
+    if (!rd(r, 0x438, &cur, end, 8)) return NULL;
+    if (!rd(r, 0x440, &cur, end, 8)) return NULL;
+    if (!rd(r, 0x448, &cur, end, 2)) return NULL;
+    if (!rd(r, 0x44a, &cur, end, 2)) return NULL;
+    if (ver > 0x65) {
+        if (!rd(r, 0x2e8, &cur, end, 4)) return NULL;
+    }
+    return cur;
+}
+
+/* ── FUN_004f6240 @ 0x4f6240 — the merchant base record (+0x0..+0xe3,
+ * +0xf0): one contiguous 0x10c-byte save image scattered field-wise; the
+ * only reshuffles are the byte swaps at +0x33..+0x37 and the two
+ * big-endian u16 assemblies at +0x22 and +0xe2. ── */
+static const uint8_t *merchant_base_read(uint8_t *r, const uint8_t *cur,
+                                         const uint8_t *end)
+{
+    if (!have(cur, end, 0x10c)) return NULL;
+    memcpy(r + 0x00, cur, 4);                       /* gold */
+    memcpy(r + 0x04, cur + 0x04, 4);
+    memcpy(r + 0x08, cur + 0x08, 2);
+    memcpy(r + 0x0a, cur + 0x0a, 2);
+    memcpy(r + 0x0c, cur + 0x0c, 2);
+    memcpy(r + 0x0e, cur + 0x0e, 2);
+    memcpy(r + 0x10, cur + 0x10, 4);
+    memcpy(r + 0x14, cur + 0x14, 2);
+    memcpy(r + 0x16, cur + 0x16, 2);
+    memcpy(r + 0x18, cur + 0x18, 10);               /* +0x18..+0x21 bytes */
+    wr_u16(r, 0x22, (uint16_t)((cur[0x22] << 8) | cur[0x23]));  /* BE */
+    r[0x24] = cur[0x24];
+    r[0x25] = (cur[0x25] != 0);
+    r[0x26] = cur[0x26];
+    r[0x27] = cur[0x27];
+    memcpy(r + 0x28, cur + 0x28, 4);
+    memcpy(r + 0x2c, cur + 0x2c, 4);
+    r[0x30] = cur[0x30];
+    r[0x31] = cur[0x31];
+    r[0x32] = cur[0x32];
+    r[0x37] = cur[0x33];                            /* the +0x33..+0x37 swap */
+    r[0x33] = cur[0x34];
+    r[0x36] = cur[0x35];
+    memcpy(r + 0x34, cur + 0x36, 2);
+    memcpy(r + 0x38, cur + 0x38, 8);
+    memcpy(r + 0xf0, cur + 0x40, 0x28);
+    memcpy(r + 0x40, cur + 0x68, 0xa0);
+    r[0xe0] = cur[0x108];
+    r[0xe1] = cur[0x109];
+    wr_u16(r, 0xe2, (uint16_t)(cur[0x10a] + (cur[0x10b] << 8)));
+    return cur + 0x10c;
+}
+
+/* ── FUN_00534830 @ 0x534830 — the merchant +0x4d8 sub-object ── */
+static const uint8_t *merchant_sub_read(uint8_t *r, const uint8_t *cur,
+                                        const uint8_t *end, unsigned ver)
+{
+    /* r = merchant + 0x4d8 in retail; fields +0x60, +0x0(0x30), +0x30 */
+    if (!rd(r, 0x60, &cur, end, 4)) return NULL;
+    if (!rd(r, 0x00, &cur, end, 0x30)) return NULL;
+    if (ver < 0x74) {
+        memset(r + 0x30, 0, 0x30);
+        return cur;
+    }
+    if (!rd(r, 0x30, &cur, end, 0x30)) return NULL;
+    return cur;
+}
+
+/* ── FUN_004f6fa0 @ 0x4f6fa0 — the merchant core (base + tables +
+ * turnover fields + the +0x4d8 sub-object) ── */
+static const uint8_t *merchant_core_read(uint8_t *r, const uint8_t *cur,
+                                         const uint8_t *end, unsigned ver)
+{
+    cur = merchant_base_read(r, cur, end);
+    if (!cur) return NULL;
+    if (!rd(r, 0x118, &cur, end, 4)) return NULL;
+    if (ver < 0x5d) {
+        memset(r + 0x11c, 0, 0x1e0);
+        memset(r + 0x2fc, 0, 0xa0);
+        if (!have(cur, end, 0x3c0)) return NULL;    /* 0x3c4 total - the 4 */
+        cur += 0x3c0;
+    } else {
+        if (!rd(r, 0x11c, &cur, end, 0x1e0)) return NULL;
+        if (!rd(r, 0x2fc, &cur, end, 0xa0)) return NULL;
+    }
+    if (ver < 0x6e) memcpy(r + 0x3c4, r + 0x2fc, 0xa0);
+    else if (!rd(r, 0x3c4, &cur, end, 0xa0)) return NULL;
+    if (ver < 0x5e) wr_i32(r, 0x464, 0x3f800000);   /* 1.0f favour scale */
+    else if (!rd(r, 0x464, &cur, end, 4)) return NULL;
+    if (!rd(r, 0x39c, &cur, end, 0x28)) return NULL;
+    /* the turnover block: 4 dwords, TWO u16s (+0x478/+0x47a — the record
+     * hole at +0x47c is never written), then 22 dwords +0x480..+0x4d4;
+     * the save span is 0x6c contiguous bytes */
+    if (!have(cur, end, 0x6c)) return NULL;
+    memcpy(r + 0x468, cur, 0x10);
+    memcpy(r + 0x478, cur + 0x10, 2);
+    memcpy(r + 0x47a, cur + 0x12, 2);
+    memcpy(r + 0x480, cur + 0x14, 0x58);
+    cur += 0x6c;
+    return merchant_sub_read(r + 0x4d8, cur, end, ver);
+}
+
+/* ── FUN_004f4100 @ 0x4f4100 — one merchant record + route arrays ── */
+static const uint8_t *merchant_read(ws_merchant_t *m, const uint8_t *cur,
+                                    const uint8_t *end, unsigned ver)
+{
+    uint8_t *r = m->raw;
+    int i;
+
+    cur = merchant_core_read(r, cur, end, ver);
+    if (!cur) return NULL;
+    if (!have(cur, end, 0xc)) return NULL;
+    memcpy(r + 0x53c, cur, 4);
+    memcpy(r + 0x540, cur + 4, 4);
+    memcpy(r + 0x544, cur + 8, 2);
+    r[0x546] = cur[0xa];
+    r[0x547] = cur[0xb];
+    cur += 0xc;
+    if (ver < 0x6b) {
+        /* legacy: +0x548 pairs filled from an x87 __ftol chain the
+         * decompile does not expose the source of — nothing below ver
+         * 0x82 validates end-to-end anyway (campaign gap); refuse rather
+         * than guess */
+        return NULL;
+    }
+    if (!rd(r, 0x608, &cur, end, 4)) return NULL;
+    if (!rd(r, 0x548, &cur, end, 0x60)) return NULL;
+    if (ver < 0x7e) memcpy(r + 0x5a8, r + 0x548, 0x60);
+    else if (!rd(r, 0x5a8, &cur, end, 0x60)) return NULL;
+    wr_u16(r, 0x620, 0);
+    if (!rd(r, 0x60c, &cur, end, 0x14)) return NULL;
+    for (i = 0; i < 10; i++) {
+        uint16_t len = (uint16_t)(ws_u16(r, 0x60c + (size_t)i * 2) & 0x7fff);
+        free(m->route[i]);
+        m->route[i] = NULL;
+        if (len != 0) {
+            size_t n = (size_t)len * 2;
+            if (!have(cur, end, n)) return NULL;
+            m->route[i] = malloc(n);
+            if (!m->route[i]) return NULL;
+            memcpy(m->route[i], cur, n);
+            /* legacy (<0x7b) copies n bytes but advances only 4 (!) */
+            if (ver < 0x7b) {
+                if (!have(cur, end, 4)) return NULL;
+                cur += 4;
+            } else {
+                cur += n;
+            }
+        }
+    }
+    return cur;
+}
+
+/* ── FUN_005351d0 @ 0x5351d0 — the GAME_WORLD +0xe8 blob (this=gw+0xe8):
+ * 0xa00 bytes verbatim + 8 slot bytes + one 0x28 block per non-0xff slot ── */
+static const uint8_t *gwblob_read(worldsave_t *ws, const uint8_t *cur,
+                                  const uint8_t *end)
+{
+    int i;
+    if (!rd(ws->gw, 0xe8, &cur, end, 0xa00)) return NULL;
+    if (!rd(ws->gw, 0xae8, &cur, end, 8)) return NULL;
+    for (i = 0; i < 8; i++) {
+        if (ws->gw[0xae8 + i] != 0xff) {
+            if (!have(cur, end, 0x28)) return NULL;
+            memcpy(ws->blk28[i], cur, 0x28);
+            cur += 0x28;
+        }
+    }
+    return cur;
+}
+
+/* ── FUN_0052bbe0 @ 0x52bbe0 — one gw+0xb10 slot object (0x2c): 0x1c-B
+ * head + (ver>=0x72) u16 count + count x 0x10-B ring entries. `entries`
+ * may be NULL for the ver<0x81 discard reads (cursor-only). ── */
+static const uint8_t *slot16_read(uint8_t *head, uint8_t (**entries)[0x10],
+                                  const uint8_t *cur, const uint8_t *end,
+                                  unsigned ver)
+{
+    uint16_t n;
+
+    if (!have(cur, end, 0x1c)) return NULL;
+    if (head) memcpy(head, cur, 0x1c);       /* 8 bytes + 4 + 8 + 8 */
+    cur += 0x1c;
+    if (ver < 0x72) {
+        if (head) wr_u16(head, 0x1c, 0);     /* old lists emptied */
+        return cur;
+    }
+    if (!have(cur, end, 2)) return NULL;
+    n = ws_u16(cur, 0);
+    cur += 2;
+    if (head) wr_u16(head, 0x1c, n);
+    if (entries) {
+        free(*entries);
+        *entries = NULL;
+    }
+    if (n != 0) {
+        if (!have(cur, end, (size_t)n * 0x10)) return NULL;
+        if (entries) {
+            *entries = malloc((size_t)n * 0x10);
+            if (!*entries) return NULL;
+            memcpy(*entries, cur, (size_t)n * 0x10);
+        }
+        cur += (size_t)n * 0x10;
+    }
+    return cur;
+}
+
+/* ── FUN_00533da0 @ 0x533da0 — the gw+0xe4 node list (recursive in
+ * retail; iterative here). Each node: 0x11 B of fields, a u16-length blob
+ * retail reads PAST but never stores, then the has-next flag. ── */
+static const uint8_t *enodes_read(worldsave_t *ws, const uint8_t *cur,
+                                  const uint8_t *end)
+{
+    uint16_t cap = 0, n = 0;
+    ws_gwnode_t *arr = NULL;
+
+    for (;;) {
+        uint16_t bloblen;
+        if (n == cap) {
+            ws_gwnode_t *na;
+            cap = cap ? (uint16_t)(cap * 2) : 8;
+            na = realloc(arr, (size_t)cap * sizeof(*arr));
+            if (!na) { free(arr); return NULL; }
+            arr = na;
+        }
+        if (!have(cur, end, 0x12)) { free(arr); return NULL; }
+        memcpy(&arr[n].f04, cur, 4);
+        memcpy(&arr[n].f08, cur + 4, 4);
+        memcpy(arr[n].b0c, cur + 8, 4);
+        memcpy(&arr[n].f10, cur + 0xc, 4);
+        bloblen = ws_u16(cur, 0x10);
+        cur += 0x12;
+        if (!have(cur, end, (size_t)bloblen + 1)) { free(arr); return NULL; }
+        cur += bloblen;                      /* skipped, never stored */
+        n++;
+        if (*cur++ == 0) break;              /* has-next flag */
+    }
+    ws->enodes = arr;
+    ws->enode_count = n;
+    return cur;
+}
+
 /* ── FUN_0052fb60 @ 0x52fb60 — the GAME_WORLD block (header + towns) ── */
 
 void worldsave_free(worldsave_t *ws)
 {
     uint32_t i, n = ws_town_count(ws);
+    uint16_t m = ws_merchant_count(ws);
     if (ws->towns) {
         for (i = 0; i < n; i++) {
             free(ws->towns[i].bld);
@@ -815,6 +1319,26 @@ void worldsave_free(worldsave_t *ws)
         free(ws->towns);
     }
     free(ws->town_dist);
+    if (ws->townext) {
+        for (i = 0; i < n; i++) {
+            free(ws->townext[i].list1);
+            free(ws->townext[i].list2);
+        }
+        free(ws->townext);
+    }
+    free(ws->gw70);
+    free(ws->offices);
+    if (ws->merchants) {
+        for (i = 0; i < m; i++) {
+            int k;
+            for (k = 0; k < 10; k++)
+                free(ws->merchants[i].route[k]);
+        }
+        free(ws->merchants);
+    }
+    for (i = 0; i < 16; i++)
+        free(ws->slot16[i]);
+    free(ws->enodes);
     memset(ws, 0, sizeof(*ws));
 }
 
@@ -892,9 +1416,103 @@ int worldsave_gw_read(worldsave_t *ws, const uint8_t *cur, const uint8_t *end,
         cur += 4;
     }
 
-    /* === cursor now at the DAT_006df270 per-town 0x1024 sub-block ===
-     * (FUN_00633730 et al. — the rest of FUN_0052fb60 is the next chip;
-     * see worldsave.h "NOT here") */
+    /* the DAT_006df270 per-town side array (stride 0x1024; ctor
+     * FUN_006334b0 zero-inits — calloc covers it). Retail sets each
+     * record's slot byte (+0x4) to the index BEFORE deserializing (the
+     * save then overwrites it on the modern path). */
+    if (n != 0) {
+        ws->townext = calloc(n, sizeof(ws_townext_t));
+        if (!ws->townext) goto fail;
+        for (i = 0; i < n; i++) {
+            ws->townext[i].raw[4] = (uint8_t)i;
+            cur = townext_read(&ws->townext[i], ws_tick(ws), cur, end, ver);
+            if (!cur) goto fail;
+        }
+    }
+
+    /* the gw+0x70 records (count = gw+0x6 u16, 0x14 B each) */
+    {
+        uint16_t c = ws_u16(gw, 0x06);
+        if (c != 0) {
+            uint16_t k;
+            ws->gw70 = calloc(c, 0x14);
+            if (!ws->gw70) goto fail;
+            for (k = 0; k < c; k++) {
+                cur = gw70_read(ws->gw70[k], cur, end);
+                if (!cur) goto fail;
+            }
+        }
+    }
+
+    /* the offices (count = gw+0x8 u16 = the capacity/sentinel; ctor
+     * FUN_004febb0 per slot — free slots keep its defaults) */
+    {
+        uint16_t c = ws_u16(gw, 0x08);
+        if (c != 0) {
+            uint16_t k;
+            ws->offices = calloc(c, WS_OFFICE_STRIDE);
+            if (!ws->offices) goto fail;
+            for (k = 0; k < c; k++)
+                office_ctor_defaults(ws->offices[k]);
+            for (k = 0; k < c; k++) {
+                cur = office_read(ws->offices[k], cur, end, ver);
+                if (!cur) goto fail;
+            }
+        }
+    }
+
+    /* the merchants (count = gw+0xa u16), then gw+0x80 = the count */
+    {
+        uint16_t c = ws_u16(gw, 0x0a);
+        if (c != 0) {
+            uint16_t k;
+            ws->merchants = calloc(c, sizeof(ws_merchant_t));
+            if (!ws->merchants) goto fail;
+            memcpy(gw + 0x80, gw + 0x0a, 2);
+            for (k = 0; k < c; k++) {
+                cur = merchant_read(&ws->merchants[k], cur, end, ver);
+                if (!cur) goto fail;
+            }
+        }
+    }
+
+    /* the gw+0xe8 blob (FUN_005351d0) */
+    cur = gwblob_read(ws, cur, end);
+    if (!cur) goto fail;
+
+    /* the gw+0xb10 16 x 0x2c slot objects (FUN_0052bbe0): 16 for
+     * ver<0x76, else 15 + (ver<0x81) THREE discard reads into a stack
+     * temp retail immediately frees (cursor-only here) */
+    {
+        int k, nslots = (ver < 0x76) ? 16 : 15;
+        for (k = 0; k < nslots; k++) {
+            cur = slot16_read(gw + 0xb10 + (size_t)k * 0x2c,
+                              &ws->slot16[k], cur, end, ver);
+            if (!cur) goto fail;
+        }
+        if (ver >= 0x76 && ver < 0x81) {
+            for (k = 0; k < 3; k++) {
+                cur = slot16_read(NULL, NULL, cur, end, ver);
+                if (!cur) goto fail;
+            }
+        }
+    }
+
+    /* the gw+0xe4 node list (flag byte + FUN_00533da0 recursion; the
+     * pointer slot stays zero in the image, nodes in ws->enodes) */
+    if (!have(cur, end, 1)) goto fail;
+    if (*cur++ != 0) {
+        cur = enodes_read(ws, cur, end);
+        if (!cur) goto fail;
+    }
+
+    if (ver > 0x6c) {
+        if (!have(cur, end, 1)) goto fail;
+        gw[0x8f] = *cur++;
+    }
+
+    /* === end of FUN_0052fb60: in the shipped .pats the next dword is the
+     * 0xAFFE marker FUN_00549f40 reads before FUN_00504230's block === */
     *cursor_out = cur;
     return 1;
 
