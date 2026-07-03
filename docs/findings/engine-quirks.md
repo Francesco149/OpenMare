@@ -3422,3 +3422,51 @@ Three structural traps in the `.pat` main-state walk beyond the towns block
 > trader), `FUN_005351d0`, `FUN_0052bbe0`, `FUN_00533da0`. Ported:
 > `src/worldsave.{c,h}` (tests/test_worldsave.c, 1881 checks). Byte map:
 > `findings/save-game-format.md`.
+
+## 93. The `.pat` AI-player block is the pirate controller: a save byte picks the class (0x1e98 vs the 12 KB 0x2f24), units chain through a save-loaded next table, and the manager keeps a pirate↔prey ship-relation table replayed as dedup-updating registrations
+
+Found porting `FUN_00611ae0` (the sixth `.pat` sub-block) — the serialized
+state of the **Class11 manager singleton @ 0x6e55d0**, the object
+`FUN_006127c0(1)` ticks every world tick (quirk #67). The shipped fixtures
+identify the payload: missions 6/7 + tutorial 4 each carry ONE player object
+whose units control the scenario's PIRATE ships ("Pirat 1..3",
+"Fenrizwulf", "Flotte Minna", "Herr der Winde" — owner 0xff, state 0x12),
+so the "AI player" of this block is the pirate/freebooter controller, not
+the AI merchant (that one lives in the townext-embedded 0x650 object,
+quirk #91 era).
+
+1. **A byte in the save picks the C++ class** (ver >= 0x46): 0 allocates
+   the 0x1e98 base (vtable `PTR_FUN_0067ad44`), non-0 the 0x2f24 extended
+   class (vtable `PTR_LAB_0067aaa0`, +29 prefix bytes of strategy slots);
+   deserialization then goes through the VIRTUAL `vtbl+0x10`, and the
+   class predicate `vtbl+0x28` (returns 0/1) silently switches the
+   per-unit sub-objects between 0x164 and 0x1168 allocations mid-walk.
+   Every shipped fixture uses class 0 — the extended class and the
+   auto-route records (0x38 B, bitmask-gated) ship transcribed but
+   fixture-unexercised.
+
+2. **Two unit chains thread through a save-loaded table.** The player
+   stores two chain heads (+0x10 / +0x65c) and an n_all-sized u16 next
+   table; each unit's first payload dword (unit+0x4, via the embedded
+   `FUN_006263d0` record) is the controlled SHIP index. Chain 1 = the
+   pirate ships; chain 2 = CAPTURED merchant prizes (mission 7: ship 137
+   "Grote Marie", owner merchant 32, state 0x14). A unit's armament class
+   (unit+0x13c) is DERIVED on load from the live SHIPS array's 0x18
+   armament slots through two weight tables (0x672cd0 / "  MM`:" /
+   0x672ce4) — another loads-from-an-earlier-block dependency like the
+   quirk-#92 ship recount.
+
+3. **The manager's +0xc30 table is replayed, not bulk-loaded** (ver >
+   0x32): the save stores key → {u32 value, u8 flag} lists, and retail
+   re-inserts each pair through `FUN_00612a20`, which UPDATES the flag in
+   place when the value is already present (growth: keys in 100-slot
+   granules, lists in 10s). Mission 7 carries symmetric pirate↔prey ship
+   links there (96/98 ↔ 136, flag 0xf5) — a ship-relation matrix.
+
+> 📍 `FUN_00611ae0` @ 0x611ae0 (call site 0x54a1a3, ecx = 0x6e55d0);
+> ctors `FUN_00603a70`/`FUN_00618f10`; deserializers `FUN_00604600`
+> (base) / `FUN_005fbf30` (extended prefix); unit `FUN_0061a880` +
+> `FUN_006263d0`; route `FUN_00602ef0` (ctor `FUN_00602a90`); regs
+> `FUN_00612a20`. Ported: `worldsave_aiplayers_read`
+> (`src/worldsave.{c,h}`; tests/test_worldsave.c). Full map:
+> `findings/save-game-format.md`.

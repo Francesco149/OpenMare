@@ -389,4 +389,108 @@ int worldsave_timerops_read(ws_timerops_t *to, const uint8_t *cur,
                             const uint8_t *end, const uint8_t **cursor_out);
 void worldsave_timerops_free(ws_timerops_t *to);
 
+/* ── the AI-PLAYER / PIRATE block (FUN_00611ae0, the sixth sub-block) ──
+ *
+ * The serialized state of the "Class11" manager singleton @ 0x6e55d0 —
+ * the object FUN_006127c0(1) ticks EVERY world tick (game-world-tick.md,
+ * quirk #67). Its player array (mgr+0x0, u32 ptr x 0xff; the ctor also
+ * registers each object in the same table) holds polymorphic AI-player
+ * objects; the shipped fixtures show they are the PIRATE controllers:
+ * missions 6/7 + tutorial 4 each carry one whose chain-1 units control
+ * ownerless ships named "Pirat 1..3"/"Fenrizwulf"/"Flotte Minna" (owner
+ * 0xff, state 0x12) and whose chain-2 unit holds a CAPTURED merchant
+ * ship (owner = a live merchant, state 0x14 — the prize list).
+ *
+ * Class pair (selector byte per entry, ver >= 0x46; 0 in every shipped
+ * fixture):
+ *   0    -> the 0x1e98 base class  (ctor FUN_00603a70 -> FUN_00618f10,
+ *           vtable PTR_FUN_0067ad44; deserialize vtbl+0x10 = FUN_00604600)
+ *   != 0 -> the 0x2f24 extended class (same ctor, vtable PTR_LAB_0067aaa0;
+ *           deserialize FUN_005fbf30 = a 29-byte prefix — u8 +0x1e98 + 4 x
+ *           {u32 +0x1ec4, u8 +0x1eae, u8 +0x1eb2, u8 +0x1ebe} — then the
+ *           base walk; its vtbl+0x28 class predicate returns 1, switching
+ *           the per-unit objects from 0x164 to the 0x1168 extended kind)
+ *
+ * Per player (FUN_00604600): a scalar header (heavily version-gated), a
+ * count-sized group table (+0x35a/+0x5d/+0x559, the first two groups with
+ * a u32 at +0xa84), the route bitmask (+0x664, u16 word count +0xace),
+ * two n_all-sized u16 tables (chain-next +0xc and +0x8), two 0x40 x 8-B
+ * slot tables (+0x672/+0x872; only the low 0x20 read for ver <= 0x46),
+ * then the two unit CHAINS (heads +0x10/+0x65c, next via the +0xc table):
+ * each unit is FUN_0061a880 (id/status fields at +0x128..+0x162) + the
+ * embedded ship-controller record FUN_006263d0 (this = unit+0x4: the
+ * SHIP INDEX u32 at +0x4, then scalars to +0x26), then per set bit an
+ * auto-route record (FUN_00602ef0, 0x38 B). After all players, a ver>0x32
+ * registration tail replays FUN_00612a20 onto the manager's growable
+ * +0xc30 table: key -> list of {u32 value, u8 flag} (dedup-updating) —
+ * mission 7 links pirate<->prey ship ids symmetrically there (flag 0xf5).
+ *
+ * Derived/seamed (cursor-neutral, documented):
+ *   - the FUN_00619450 nav-graph registrations per live slot-table entry
+ *     and the FUN_0061a4e0/FUN_00602a90 ctor peeks they overwrite;
+ *   - unit+0x13c armament classification IS transcribed (weight tables
+ *     0x672cd0/"  MM`:"/0x672ce4 over ship+0x13c..+0x153) when the SHIPS
+ *     block is supplied, skipped when sh == NULL;
+ *   - route +0x30 (the 0x67aae0 atan-table angle) and +0x32 (ver >= 0x5c:
+ *     _rand()-scaled) — derived, left zero;
+ *   - the vtbl+0x18(0) post-load notify (FUN_00608230/FUN_00600660);
+ *   - mgr+0xc44 = DAT_006dccf8 (var_total_ms) — runtime clock, left zero;
+ *   - the ver <= 0x49 convoy-derived +0x1e90/+0x1e91 legacy fixup.
+ *
+ * Fixture coverage note: the 0x2f24 extended class, the auto-route
+ * records and every ver < 0x82 gate are transcribed from the decompile
+ * but UNEXERCISED by the shipped v0x82 fixtures (all players there are
+ * class 0 with zero route words); the header walk, unit chains and the
+ * registration tail are byte-validated by the 0xAFFE landings. */
+
+#define WS_AIP_BASE 0x1e98         /* base player class size */
+#define WS_AIP_AI   0x2f24         /* extended class size (raw[] span) */
+#define WS_AIUNIT   0x164          /* unit image (the 0x1168 extended
+                                    * unit's extra state is ctor/derived
+                                    * only — nothing loads above 0x164) */
+#define WS_AIROUTE  0x38           /* auto-route record */
+
+typedef struct { uint8_t raw[WS_AIROUTE]; uint8_t present; } ws_airoute_t;
+typedef struct { uint8_t raw[WS_AIUNIT];  uint8_t present; } ws_aiunit_t;
+
+typedef struct {
+    uint8_t       raw[WS_AIP_AI]; /* base players use [0, 0x1e98) */
+    uint8_t       is_ai;          /* class byte != 0 -> the 0x2f24 class */
+    ws_aiunit_t  *units;          /* [n_all = u16 raw+0x14], by unit id;
+                                   * the player+0x4 ptr table stays zero */
+    uint16_t     *tbl2;           /* player+0x8 table, [n_all] */
+    uint16_t     *next;           /* player+0xc chain-next table, [n_all] */
+    uint32_t     *routemask;      /* player+0x664, [u16 raw+0xace] words */
+    ws_airoute_t *routes;         /* [words * 32] by bit index */
+} ws_aiplayer_t;
+
+typedef struct { uint32_t value; uint8_t flag; } ws_aireg_entry_t;
+typedef struct { ws_aireg_entry_t *e; uint32_t count; } ws_aireg_t;
+
+typedef struct {
+    uint8_t        img[0xc48];    /* manager image: player count +0x404,
+                                   * +0x3fc = 0xff, +0x3fd/+0x3fe/+0x408/
+                                   * +0x42c; ptr slots (+0x0 array, +0xc30)
+                                   * and +0xc44 stay zero */
+    ws_aiplayer_t *players;       /* [img+0x404 u8] */
+    ws_aireg_t    *regs;          /* the +0xc30 table, [reg_count] */
+    uint32_t       reg_count;     /* mgr+0xc34 (capacity, 100-granular) */
+} ws_aiplayers_t;
+
+static inline uint8_t  ws_aip_count(const ws_aiplayers_t *ap) { return ap->img[0x404]; }
+static inline uint16_t ws_aip_nall(const ws_aiplayer_t *p)    { return ws_u16(p->raw, 0x14); }
+static inline uint32_t ws_aiunit_ship(const ws_aiunit_t *u)   { return ws_u32(u->raw, 0x4); }
+
+/*
+ * Deserialize the AI-player block (`cur` starts after its 0xAFFE marker
+ * dword; `ver` is the .pat version). `sh` may be NULL — it only feeds the
+ * derived unit+0x13c armament classification (retail reads the live SHIPS
+ * array loaded two blocks earlier). Same return convention as the other
+ * block readers.
+ */
+int worldsave_aiplayers_read(ws_aiplayers_t *ap, const ws_ships_t *sh,
+                             const uint8_t *cur, const uint8_t *end,
+                             unsigned ver, const uint8_t **cursor_out);
+void worldsave_aiplayers_free(ws_aiplayers_t *ap);
+
 #endif /* OPENMARE_WORLDSAVE_H */

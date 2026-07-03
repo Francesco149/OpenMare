@@ -272,14 +272,67 @@ Port: `worldsave_ships_read` / `ws_ships_t` (`src/worldsave.{c,h}`).
   current date via `FUN_005311d0`/`FUN_004d8dd0`) is cursor-neutral and not
   transcribed; **mission 2 trips it on 12 records** (all others: zero).
 
-**Still unported in the chain:** `FUN_00611ae0` — the **polymorphic AI-player
-block**: a count byte, then per entry a class-selector byte choosing a 0x1e98
-or 0x2f24 (12 KB!) C++ object (vtable `PTR_LAB_0067aaa0`, ctor
-`FUN_00603a70`) deserialized through a VIRTUAL call (`vtbl+0x10`) — porting
-it means RE'ing the computer-player class hierarchy (a multi-session
-subtree), plus a ver>0x32 tail of nested `FUN_00612a20` registrations. Then
-`FUN_00511e30`, the per-merchant SHIPS-list fixup `FUN_005131b0`, and the
-`.pst` second half (`FUN_0054da60`).
+## Block 6 — the AI-PLAYER / PIRATE block (`FUN_00611ae0`, PORTED)
+
+The serialized **Class11 manager singleton @ 0x6e55d0** (the every-tick
+`FUN_006127c0(1)` consumer — [`game-world-tick.md`](game-world-tick.md)
+quirk #67; ecx = 0x6e55d0 r2-confirmed at the 0x54a1a3 call site). The
+fixtures identify the payload as the **pirate controller**: missions 6/7 +
+tutorial 4 carry one player whose chain-1 units control the ownerless
+pirate ships ("Pirat 1..3", "Fenrizwulf", "Flotte Minna", "Herr der
+Winde"; owner 0xff, state 0x12) and whose chain-2 unit holds a captured
+prize (mission 7: ship 137 "Grote Marie", owner merchant 32, state 0x14).
+Quirk #93. Port: `worldsave_aiplayers_read` / `ws_aiplayers_t`.
+
+Stream: a count byte, then per player (ver >= 0x46) a **class byte** — 0 =
+the 0x1e98 base class (vtable `PTR_FUN_0067ad44`), non-0 = the 0x2f24
+extended class (`PTR_LAB_0067aaa0`; every shipped fixture: class 0) —
+then the VIRTUAL deserialize (`vtbl+0x10`):
+
+- **extended prefix** (`FUN_005fbf30`): u8 +0x1e98 + 4 × {u32 +0x1ec4,
+  u8 +0x1eae, u8 +0x1eb2, u8 +0x1ebe} (29 B), then the base walk;
+- **base walk** (`FUN_00604600`, ctor `FUN_00603a70`→`FUN_00618f10`):
+  group count u8 +0x558; chain counts u16 +0x658/+0x65a (their sum n_all
+  → +0x14) + chain heads u16 +0x10/+0x65c (ver < 0x5c: u8s + one
+  discarded byte); u16 ×6 +0x65e/+0x660/+0xad4..+0xada + u32 +0xadc;
+  ver-gated scalars (+0x12e8 ≥0x23; +0x130c/+0x130e ≥0x28; the +0x5c
+  flag ≥0x2a; +0x670/+0x671 ≥0x31; +0x1e90/+0x1e91 >0x49;
+  +0xaca/+0xacb >0x56; +0x1e94/+0xad2 ≥0x5d); per group {convoy u16
+  +0x35a, u8 +0x5d, u8 +0x559} with a u32 +0xa84 for groups 0/1 (≥0x21);
+  route-word count u16 +0xace (<0x5c: 8) + words × u32 bitmask; the
+  chain-NEXT u16[n_all] table + a second u16[n_all] table (<0x5c: 0xff
+  u8 slots each); two 0x40 × 8-B slot tables +0x672/+0x872 (only 0x20
+  slots read for ver <= 0x46; each live slot triggers two cursor-neutral
+  `FUN_00619450` nav-graph registrations — seamed); then the two **unit
+  chains** walked head→next, each unit `FUN_0061a880` (u16 id +0x128 +
+  status bytes, ver-gated +0x13e/+0x140 >0x21, +0x142/+0x144 >0x23,
+  +0x162 >0x56) + the embedded `FUN_006263d0` record (this = unit+0x4,
+  0x1d B: the controlled **SHIP index** u32 +0x4 + movement scalars to
+  +0x26); per set bitmask bit an auto-route record (`FUN_00602ef0`,
+  0x1d+2 B for v0x82; fixture-unexercised). The unit sub-objects are
+  0x164, or 0x1168 when the class predicate `vtbl+0x28` says extended.
+- **manager tail**: count → +0x404, then (ver > 0x32) a u32 outer count
+  of key → {u32 value, u32 flagword} lists replayed through
+  `FUN_00612a20` onto the growable +0xc30 table (dedup: an existing
+  value only updates its flag; keys grow in 100-slot granules). Mission
+  7: symmetric pirate↔prey ship links 96/98 ↔ 136, flag 0xf5.
+
+Derived-on-load (seamed where noted): unit+0x13c armament class is
+recomputed from the live SHIPS array's 0x18 armament slots via the
+0x672cd0/"  MM`:"/0x672ce4 weight tables (transcribed — the reader takes
+the block-2 `ws_ships_t`); route +0x30 heading (0x67aae0 atan table) and
++0x32 (`_rand()`-scaled, ver >= 0x5c) left zero; the `vtbl+0x18(0)`
+post-load notify and mgr+0xc44 = `DAT_006dccf8` (var_total_ms) seamed;
+the ver <= 0x49 convoy-derived +0x1e90/+0x1e91 legacy fixup seamed.
+
+Validated the usual way (12/12 v0x82 fixtures land on the next 0xAFFE):
+empty in 9 fixtures; missions 6/7 + tutorial 4 exercise both chains, and
+mission 7 the registration tail (now a shipped test fixture,
+`tests/fixtures/savegame/7.pat`).
+
+**Still unported in the chain:** `FUN_00511e30`, the per-merchant
+SHIPS-list fixup `FUN_005131b0`, and the `.pst` second half
+(`FUN_0054da60`).
 
 **The `0xAFFE` block markers are discarded.** Every length-prefix-looking
 dword `FUN_00549f40` reads between sub-blocks goes into a local that is never
@@ -350,7 +403,7 @@ decompressed fixture.
    decoder returning the advanced cursor): **`FUN_0052fb60(cur, ver)`** (the
    first + version-gated — the likely **towns/economy** array, stride `0x9f8`),
    then `FUN_00504230`, `FUN_004d6350`, `FUN_004d4bc0`, `FUN_004d81e0(·,ver)`,
-   `FUN_00611ae0(·,ver)`, `FUN_00511e30(·,ver)`;
+   `FUN_00611ae0(·,ver)` (PORTED, block 6 below), `FUN_00511e30(·,ver)`;
 3. a per-merchant walk (`FUN_005303c0`) over each merchant's ship list in the
    **SHIPS** array (`DAT_006dd7a4`, stride `0x180` — [`ships-convoys.md`](ships-convoys.md))
    calling `FUN_005131b0` (ship post-load fixup).

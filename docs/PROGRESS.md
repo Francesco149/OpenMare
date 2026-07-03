@@ -7,6 +7,56 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-03 (pm110) — M3: the `.pat` AI-PLAYER/PIRATE block PORTED — `worldsave_aiplayers_read` = FUN_00611ae0, the serialized Class11 singleton (0x6e55d0): the polymorphic class pair (0x1e98 base / 0x2f24 extended, save-byte-selected, virtual deserialize), per-ship unit chains (FUN_0061a880 + the FUN_006263d0 ship-controller record), the auto-route records, and the FUN_00612a20 pirate↔prey registration replay; 12/12 fixtures land on the next 0xAFFE (quirk #93; suite now 2108 checks + a new mission-7 fixture)
+
+Continuation of pm109's pick 2 — the "genuine class-hierarchy RE campaign"
+turned out to be a single-session port: the cursor-affecting surface of the
+whole subtree (FUN_00611ae0 → FUN_005fbf30/FUN_00604600 → FUN_0061a880 →
+FUN_006263d0, FUN_00602ef0, FUN_00612a20) is small once the vtables
+(PTR_FUN_0067ad44 / PTR_LAB_0067aaa0, slots +0x10/+0x18/+0x28 r2-dumped)
+resolve the virtual dispatch. Autonomous session (pure C + host suite + r2;
+visual verification n/a). Full byte map: `findings/save-game-format.md`
+block 6; quirk #93; cross-ref added at game-world-tick.md §FUN_006127c0.
+
+**What it is.** The sixth `.pat` sub-block deserializes the Class11 manager
+@ 0x6e55d0 — the singleton FUN_006127c0(1) ticks EVERY world tick (quirk
+#67) — and its player array. The shipped fixtures identify the payload as
+the **pirate controller**: missions 6/7 + tutorial 4 carry one class-0
+player whose chain-1 units control the scenario's ownerless pirate ships
+("Pirat 1..3", "Fenrizwulf", "Flotte Minna", "Herr der Winde"; owner 0xff)
+and whose chain-2 unit holds a captured merchant prize ("Grote Marie",
+owner merchant 32); mission 7 additionally populates the manager's +0xc30
+relation table with symmetric pirate↔prey ship links (96/98 ↔ 136, flag
+0xf5) — replayed through the dedup-updating FUN_00612a20 exactly as retail.
+Another cross-block dependency like the quirk-#92 ship recount: the derived
+unit armament class (unit+0x13c) recomputes from the block-2 SHIPS array's
+armament slots (weight tables 0x672cd0/"  MM`:"/0x672ce4, transcribed).
+
+**Validation.** All 12 v0x82 fixtures land byte-exactly on the next 0xAFFE
+marker (9 empty, 3 populated); `7.pat` promoted to a shipped test fixture
+(units + chains + registrations + a sampled truncation sweep under ASan);
+test_worldsave 2108/2108. Documented fixture gaps: the 0x2f24 extended
+class, the 0x38 auto-route records, and every ver<0x82 gate are transcribed
+from the decompile but unexercised (no shipped save uses them).
+
+**FUN_00549f40 is nearly closed.** Remaining in the `.pat` main chain:
+`FUN_00511e30`, then the per-merchant `FUN_005131b0` ship-list fixup — then
+`FUN_0054da60` opens the `.pst` second half.
+
+### Next session — likely picks
+
+1. **Wire the loaded state into the live drop-in** (pm109 pick 1,
+   unchanged): adapt `worldsave_t` + `ws_ships_t` onto the runtime models
+   and boot SCREEN_INGAME from `missav\1.pat` — the first live,
+   deterministic economy the ported trade loop can PLAY against.
+2. **Close FUN_00549f40**: `FUN_00511e30` + the `FUN_005131b0` ship-list
+   fixup, then start the `.pst` (`FUN_0054da60`) — the same
+   fixture-oracle workflow, probably another single-session chip.
+3. **The v0x4d campaign-chapter divergence** (pm109 pick 3, unchanged):
+   needs a retail campaign-load frida capture to locate the legacy
+   town-record delta.
+
+
 ## 2026-07-03 (pm109) — M3: the `.pat` MAIN STATE deserializes — five sub-blocks PORTED in one sweep (`src/worldsave.{c,h}`): the GAME_WORLD block (world header + 24 full 0x9f8 town records incl. the FUN_00528070 threshold re-derivation + townext/offices/MERCHANTS/the gw+0xb10 timer-slot array), the SHIPS block (192 ships/32 convoys, names decode, ship_reweigh transcribed), the pending-op queue, the 0xdc block, and the TIMER WHEEL — every one of the 12 shipped v0x82 fixtures lands byte-exact on each block's 0xAFFE marker (quirks #91/#92; tests/test_worldsave.c, 2081 checks)
 
 Continuation of pm108's pick 1 — and it went much further than the towns

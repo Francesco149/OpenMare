@@ -1039,6 +1039,13 @@ model blocking quirks #61/#63/#64/#65).
 
 ## `FUN_006127c0` — "Class11" tick: a countdown-timer-list GC + a UI-readiness dispatch gate; p3-lib's "calculate_game_time" label doesn't match the bytes (quirk #67)
 
+> **Update (pm110):** the Class11 singleton's SERIALIZED state is the
+> `.pat` sixth sub-block (`FUN_00611ae0`) — now PORTED as
+> `worldsave_aiplayers_read` (`src/worldsave.{c,h}`, quirk #93). The
+> fixtures identify Class11's player objects as the PIRATE controllers
+> (per-ship unit chains + a manager-level pirate↔prey ship-relation
+> table at +0xc30); see `save-game-format.md` block 6.
+
 Second callee shaped outside case-0, same session as `FUN_00633a90`
 (quirk #66) — the next-cheapest candidate from the "every tick,
 unconditionally" block, `ecx=0x6e55d0; FUN_006127c0(1)` (the `0x6e55d0`

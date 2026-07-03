@@ -2238,3 +2238,497 @@ fail:
     *cursor_out = NULL;
     return 0;
 }
+
+/* ══ the AI-PLAYER / PIRATE block (FUN_00611ae0, the sixth sub-block) —
+ * the Class11 manager singleton @ 0x6e55d0 (worldsave.h has the class
+ * tree + the pirate identification; game-world-tick.md quirk #67 has the
+ * every-tick consumer FUN_006127c0) ══ */
+
+/* the armament-classification weight tables: DAT_00672cd0, the inline
+ * "  MM`:" string constant, DAT_00672ce4 (bytes dumped from the exe) */
+static const uint8_t  aiw_a[6] = {0x3c, 0x50, 0x3c, 0x50, 0x5a, 0x5a};
+static const uint8_t  aiw_b[6] = {0x20, 0x20, 0x4d, 0x4d, 0x60, 0x3a};
+static const uint16_t aiw_c[6] = {0x1e0, 0xa0, 0x1e0, 0xa0, 0x78, 0x78};
+
+/* FUN_0061a4e0 ctor defaults — only the fields that survive the load are
+ * transcribed; the ctor's ship-index-0 peeks (+0x140/+0x144, the +0x13c
+ * classification) are overwritten by the ver>0x21/0x23 reads resp. the
+ * post-unit reclassification below (for ver <= 0x21/0x23 retail would
+ * keep the ship-0 garbage — legacy, left zero here) */
+static void aiunit_ctor(ws_aiunit_t *u, uint16_t id, int is_ai)
+{
+    uint8_t *r = u->raw;
+    r[0x10] = 0x80;
+    wr_u16(r, 0x128, 0xffff);
+    wr_u16(r, 0x138, id);
+    r[0x26]  = 4;
+    r[0x148] = 4;
+    r[0x14a] = 1;
+    /* the 0x1168 extended-unit alloc path resets +0x127 post-ctor */
+    r[0x127] = is_ai ? 0 : 1;
+}
+
+/* FUN_006263d0 — the embedded ship-controller record (this = unit+0x4;
+ * +0x4 is the controlled SHIP index, the rest movement/order scalars) */
+static const uint8_t *aiunit_core_read(uint8_t *r, const uint8_t *cur,
+                                       const uint8_t *end)
+{
+    if (!rd(r, 0x04, &cur, end, 4)) return NULL;
+    if (!rd(r, 0x08, &cur, end, 2)) return NULL;
+    if (!rd(r, 0x0a, &cur, end, 2)) return NULL;
+    if (!rd(r, 0x0c, &cur, end, 2)) return NULL;
+    if (!rd(r, 0x0e, &cur, end, 2)) return NULL;
+    if (!rd(r, 0x10, &cur, end, 1)) return NULL;
+    if (!rd(r, 0x11, &cur, end, 1)) return NULL;
+    if (!rd(r, 0x14, &cur, end, 4)) return NULL;
+    if (!rd(r, 0x18, &cur, end, 4)) return NULL;
+    if (!rd(r, 0x1c, &cur, end, 4)) return NULL;
+    if (!rd(r, 0x24, &cur, end, 2)) return NULL;
+    if (!rd(r, 0x26, &cur, end, 1)) return NULL;
+    return cur;
+}
+
+/* FUN_0061a880 — one AI unit (per-ship controller) */
+static const uint8_t *aiunit_read(ws_aiunit_t *u, const uint8_t *cur,
+                                  const uint8_t *end, unsigned ver,
+                                  uint16_t id, int is_ai)
+{
+    uint8_t *r = u->raw;
+    aiunit_ctor(u, id, is_ai);
+    u->present = 1;
+    if (ver < 0x5c) {
+        uint8_t v;
+        if (!rd(&v, 0, &cur, end, 1)) return NULL;
+        wr_u16(r, 0x128, v == 0xff ? 0xffff : v);
+    } else {
+        if (!rd(r, 0x128, &cur, end, 2)) return NULL;
+    }
+    if (!rd(r, 0x12a, &cur, end, 1)) return NULL;
+    if (!rd(r, 0x130, &cur, end, 1)) return NULL;
+    if (!rd(r, 0x131, &cur, end, 1)) return NULL;
+    if (!rd(r, 0x132, &cur, end, 1)) return NULL;
+    if (!rd(r, 0x13a, &cur, end, 2)) return NULL;
+    if (!rd(r, 0x13d, &cur, end, 1)) return NULL;
+    if (ver > 0x21) {
+        if (!rd(r, 0x13e, &cur, end, 1)) return NULL;
+        if (!rd(r, 0x140, &cur, end, 2)) return NULL;
+    }
+    if (ver > 0x23) {
+        if (!rd(r, 0x142, &cur, end, 1)) return NULL;
+        if (!rd(r, 0x144, &cur, end, 4)) return NULL;
+    }
+    if (ver > 0x56) {
+        if (!rd(r, 0x162, &cur, end, 1)) return NULL;
+    }
+    cur = aiunit_core_read(r, cur, end);
+    if (!cur) return NULL;
+    r[0x161] = 0;
+    r[0x148] = r[0x26];
+    return cur;
+}
+
+/* the post-unit armament classification (inline in FUN_00604600): weigh
+ * the controlled ship's 0x18 armament slots (ship+0x13c, types < 6) and
+ * set unit+0x13c = "melee-heavy" — derived; skipped when sh == NULL */
+static void aiunit_classify(ws_aiunit_t *u, const ws_ships_t *sh)
+{
+    uint32_t ship = ws_aiunit_ship(u);
+    int sum1 = 0, sum2 = 0, j;
+    if (!sh || ship >= ws_u16(sh->img, 0xf4)) return;
+    for (j = 0; j < 0x18; j++) {
+        uint8_t b = sh->ships[ship].raw[0x13c + j];
+        if (b < 6) {
+            int w = (int)aiw_a[b] * (int)aiw_b[b];
+            sum1 += w;
+            sum2 += w + (w * -0x1e0) / ((int)aiw_c[b] * 6);
+        }
+    }
+    u->raw[0x13c] = (sum2 * 0x25d < sum1 * 0x12d) ? 1 : 0;
+}
+
+/* FUN_00602ef0 — one auto-route record (0x38 B; ctor FUN_00602a90 called
+ * with (i,1,0,0,0,0,0xc,player,0,0xff,8) — only the surviving fields are
+ * transcribed, its movement math is overwritten by the reads below).
+ * UNEXERCISED by the shipped fixtures (zero route words everywhere). */
+static const uint8_t *airoute_read(ws_airoute_t *rt, const uint8_t *cur,
+                                   const uint8_t *end, unsigned ver,
+                                   uint16_t idx)
+{
+    uint8_t *r = rt->raw;
+    wr_u16(r, 0x2c, idx);
+    wr_u16(r, 0x34, 8);
+    wr_u16(r, 0x24, 0xff);
+    rt->present = 1;
+    if (!rd(r, 0x00, &cur, end, 2)) return NULL;
+    if (!rd(r, 0x02, &cur, end, 2)) return NULL;
+    if (!rd(r, 0x04, &cur, end, 2)) return NULL;
+    if (!rd(r, 0x06, &cur, end, 2)) return NULL;
+    if (!rd(r, 0x08, &cur, end, 2)) return NULL;
+    if (!rd(r, 0x0a, &cur, end, 2)) return NULL;
+    if (!rd(r, 0x0c, &cur, end, 4)) return NULL;
+    if (!rd(r, 0x10, &cur, end, 4)) return NULL;
+    if (!rd(r, 0x14, &cur, end, 4)) return NULL;
+    if (!rd(r, 0x18, &cur, end, 1)) return NULL;
+    if (!rd(r, 0x1c, &cur, end, 4)) return NULL;
+    if (ver < 0x55) {
+        wr_u16(r, 0x24, 0xffff);
+    } else if (ver < 0x5c) {
+        uint8_t v;
+        if (!rd(&v, 0, &cur, end, 1)) return NULL;
+        wr_u16(r, 0x24, v == 0xff ? 0xffff : v);
+    } else {
+        if (!rd(r, 0x24, &cur, end, 2)) return NULL;
+    }
+    /* +0x30 (the 0x67aae0 atan-table heading) and, for ver >= 0x5c,
+     * +0x32 (a _rand()-scaled respawn counter) — derived, seamed */
+    if (ver < 0x5c) {
+        uint8_t n = r[0x18], j;
+        for (j = 0; j < n; j++)
+            if (!rd(r, 0x32, &cur, end, 2)) return NULL;  /* legacy: last wins */
+    }
+    return cur;
+}
+
+/* FUN_00604600 — the base per-player deserialize (vtbl+0x10 of the
+ * 0x1e98 class; the 0x2f24 class prefixes it via aiplayer_ai_read) */
+static const uint8_t *aiplayer_base_read(ws_aiplayer_t *p, const uint8_t *cur,
+                                         const uint8_t *end, unsigned ver,
+                                         const ws_ships_t *sh)
+{
+    uint8_t *r = p->raw;
+    uint16_t n_all, words, bits;
+    uint32_t i;
+    uint8_t count;
+
+    r[0x5c] = 0;
+    if (!rd(r, 0x558, &cur, end, 1)) return NULL;   /* group count */
+    count = r[0x558];
+    if (ver < 0x5c) {
+        uint8_t v[5];
+        if (!rd(v, 0, &cur, end, 5)) return NULL;
+        wr_u16(r, 0x658, v[0]);
+        wr_u16(r, 0x65a, v[1]);
+        wr_u16(r, 0x10, v[2] == 0xff ? 0xffff : v[2]);
+        wr_u16(r, 0x65c, v[3] == 0xff ? 0xffff : v[3]);
+        /* v[4] is read and discarded by retail */
+    } else {
+        if (!rd(r, 0x658, &cur, end, 2)) return NULL;  /* chain-1 count */
+        if (!rd(r, 0x65a, &cur, end, 2)) return NULL;  /* chain-2 count */
+        if (!rd(r, 0x010, &cur, end, 2)) return NULL;  /* chain-1 head */
+        if (!rd(r, 0x65c, &cur, end, 2)) return NULL;  /* chain-2 head */
+    }
+    wr_u16(r, 0x12, 0xffff);
+    if (!rd(r, 0x65e, &cur, end, 2)) return NULL;
+    if (!rd(r, 0x660, &cur, end, 2)) return NULL;
+    if (!rd(r, 0xad4, &cur, end, 2)) return NULL;
+    if (!rd(r, 0xad6, &cur, end, 2)) return NULL;
+    if (!rd(r, 0xad8, &cur, end, 2)) return NULL;
+    if (!rd(r, 0xada, &cur, end, 2)) return NULL;
+    if (!rd(r, 0xadc, &cur, end, 4)) return NULL;
+    if (ver < 0x23) r[0x12e8] = 0;
+    else if (!rd(r, 0x12e8, &cur, end, 1)) return NULL;
+    if (ver < 0x28) {
+        wr_u16(r, 0x130c, 0);
+        r[0x130e] = 1;
+    } else {
+        if (!rd(r, 0x130c, &cur, end, 2)) return NULL;
+        if (!rd(r, 0x130e, &cur, end, 1)) return NULL;
+    }
+    for (i = 0; i < count; i++)
+        wr_u16(r, 0x15c + i * 2, 0);
+    if (ver < 0x2a) {
+        r[0x5c] = 1;
+    } else {
+        if (!rd(r, 0x5c, &cur, end, 1)) return NULL;
+        if (r[0x5c]) wr_u16(r, 0x15c, 1);
+    }
+    if (ver < 0x31) {
+        r[0x670] = 0x40;
+        r[0x671] = 5;
+    } else {
+        if (!rd(r, 0x670, &cur, end, 1)) return NULL;
+        if (!rd(r, 0x671, &cur, end, 1)) return NULL;
+    }
+    if (ver > 0x49) {
+        if (!rd(r, 0x1e90, &cur, end, 1)) return NULL;
+        if (!rd(r, 0x1e91, &cur, end, 1)) return NULL;
+    }
+    if (ver > 0x56) {
+        if (!rd(r, 0xaca, &cur, end, 1)) return NULL;
+        if (!rd(r, 0xacb, &cur, end, 1)) return NULL;
+    }
+    if (ver < 0x5d) {
+        wr_u16(r, 0x1e94, 0x800);
+        r[0xad2] = (uint8_t)((ws_u16(r, 0x35a) != 0xff) + 1);
+    } else {
+        if (!rd(r, 0x1e94, &cur, end, 2)) return NULL;
+        if (!rd(r, 0xad2, &cur, end, 1)) return NULL;
+    }
+    n_all = (uint16_t)(ws_u16(r, 0x658) + ws_u16(r, 0x65a));
+    wr_u16(r, 0x14, n_all);
+    if (n_all) {
+        p->units = calloc(n_all, sizeof(ws_aiunit_t));
+        p->tbl2  = calloc(n_all, sizeof(uint16_t));
+        p->next  = calloc(n_all, sizeof(uint16_t));
+        if (!p->units || !p->tbl2 || !p->next) return NULL;
+    }
+    /* the per-group table: convoy id (+0x35a), two flag bytes; groups 0/1
+     * carry a u32 at +0xa84 (ver >= 0x21) */
+    r[0xac8] = 1;
+    for (i = 0; i < count; i++) {
+        if (!rd(r, 0x35a + i * 2, &cur, end, 2)) return NULL;
+        if (!rd(r, 0x5d + i, &cur, end, 1)) return NULL;
+        if (!rd(r, 0x559 + i, &cur, end, 1)) return NULL;
+        if (i < 2) {
+            if (ver < 0x21) wr_i32(r, 0xa84 + i * 4, -1);
+            else if (!rd(r, 0xa84 + i * 4, &cur, end, 4)) return NULL;
+        }
+        if (r[0x5d + i] == 0) r[0xac8] = 0;
+    }
+    /* (ver <= 0x49: retail re-derives +0x1e90/+0x1e91 from the group-0/1
+     * convoy's lead ship through the side-record array — legacy-only,
+     * cursor-neutral, seamed) */
+    if (ver < 0x5c) wr_u16(r, 0xace, 8);
+    else if (!rd(r, 0xace, &cur, end, 2)) return NULL;
+    words = ws_u16(r, 0xace);
+    bits = (uint16_t)(words << 5);
+    wr_u16(r, 0xacc, bits);
+    if (words) {
+        p->routemask = calloc(words, sizeof(uint32_t));
+        p->routes    = calloc(bits, sizeof(ws_airoute_t));
+        if (!p->routemask || !p->routes) return NULL;
+        for (i = 0; i < words; i++)
+            if (!rd((uint8_t *)&p->routemask[i], 0, &cur, end, 4)) return NULL;
+    }
+    /* the two n_all u16 tables (ver < 0x5c: 0xff u8 slots each, values
+     * >= n_all -> 0xffff, extras discarded) */
+    if (ver < 0x5c) {
+        for (i = 0; i < 0xff; i++) {
+            uint8_t v;
+            if (!rd(&v, 0, &cur, end, 1)) return NULL;
+            if (i < n_all) p->next[i] = (v < n_all) ? v : 0xffff;
+        }
+        for (i = 0; i < 0xff; i++) {
+            uint8_t v;
+            if (!rd(&v, 0, &cur, end, 1)) return NULL;
+            if (i < n_all) p->tbl2[i] = (v < n_all) ? v : 0xffff;
+        }
+    } else {
+        for (i = 0; i < n_all; i++)
+            if (!rd((uint8_t *)&p->next[i], 0, &cur, end, 2)) return NULL;
+        for (i = 0; i < n_all; i++)
+            if (!rd((uint8_t *)&p->tbl2[i], 0, &cur, end, 2)) return NULL;
+    }
+    /* the two 0x40 x 8-B slot tables; slots >= lim get the 0xffff
+     * sentinel. (Retail follows each live slot with two FUN_00619450
+     * nav-graph registrations — derived global state, seamed.) */
+    {
+        uint32_t lim = (ver > 0x46) ? 0x40 : 0x20;
+        for (i = 0; i < 0x40; i++) {
+            if (i < lim) {
+                if (!rd(r, 0x672 + i * 8, &cur, end, 8)) return NULL;
+            } else {
+                wr_u16(r, 0x672 + i * 8, 0xffff);
+            }
+        }
+        for (i = 0; i < 0x40; i++) {
+            if (i < lim) {
+                if (!rd(r, 0x872 + i * 8, &cur, end, 8)) return NULL;
+            } else {
+                wr_u16(r, 0x872 + i * 8, 0xffff);
+            }
+        }
+    }
+    /* the two unit chains (defensive: retail would loop forever on a
+     * cyclic next table; we fail) */
+    {
+        int c;
+        for (c = 0; c < 2; c++) {
+            uint16_t idx = ws_u16(r, c ? 0x65c : 0x10);
+            uint32_t steps = 0;
+            while (idx != 0xffff) {
+                if (idx >= n_all || steps++ > n_all) return NULL;
+                cur = aiunit_read(&p->units[idx], cur, end, ver, idx,
+                                  p->is_ai);
+                if (!cur) return NULL;
+                aiunit_classify(&p->units[idx], sh);
+                idx = p->next[idx];
+            }
+        }
+    }
+    for (i = 0; i < bits; i++) {
+        if (p->routemask[i >> 5] & (1u << (i & 31))) {
+            cur = airoute_read(&p->routes[i], cur, end, ver, (uint16_t)i);
+            if (!cur) return NULL;
+        }
+    }
+    r[0x1e92] = 1;
+    r[0xab0] = 1;
+    r[0xab1] = (ws_u16(r, 0x35c) == 0xff && ws_u16(r, 0x35a) == 0xfe) ? 2 : 1;
+    return cur;
+}
+
+/* FUN_00603a70 (-> FUN_00618f10) ctor defaults, both classes — only the
+ * non-zero presets (calloc covers the zeroing, incl. the 0xe0-dword wipe
+ * at +0x1b10 and the vtable/heap-pointer slots) */
+static void aiplayer_ctor(ws_aiplayer_t *p, uint8_t idx)
+{
+    uint8_t *r = p->raw;
+    int i;
+    wr_u16(r, 0x10, 0xffff);  wr_u16(r, 0x12, 0xffff);
+    wr_u16(r, 0x20, 0xffff);  wr_u16(r, 0x34, 0xffff);
+    wr_u16(r, 0x44, 0xffff);
+    wr_u16(r, 0x15c, 0xffff);
+    wr_u16(r, 0x662, idx);    /* player index (also keyed in the mgr array) */
+    wr_u16(r, 0x65c, 0xffff);
+    wr_u16(r, 0xac6, 0xffff);
+    wr_u16(r, 0x130c, 0xffff);
+    wr_i32(r, 0xa7c, 0x2200);
+    wr_i32(r, 0xa80, 0x136c);
+    wr_i32(r, 0xae0, -1);
+    r[0xac4] = 0xff;
+    wr_u16(r, 0x1e94, 0x800);
+    for (i = 0; i < 0x40; i++) {
+        wr_u16(r, 0x672 + i * 8, 0xffff);
+        wr_u16(r, 0x872 + i * 8, 0xffff);
+    }
+}
+
+/* FUN_005fbf30 — the 0x2f24 extended-class deserialize: a 29-byte
+ * prefix (4 strategy slots), then the base walk. UNEXERCISED by the
+ * shipped fixtures (every player there is class 0). */
+static const uint8_t *aiplayer_ai_read(ws_aiplayer_t *p, const uint8_t *cur,
+                                       const uint8_t *end, unsigned ver,
+                                       const ws_ships_t *sh)
+{
+    uint8_t *r = p->raw;
+    int j;
+    if (!rd(r, 0x1e98, &cur, end, 1)) return NULL;
+    r[0x2f1a] = 1;
+    for (j = 0; j < 4; j++) {
+        if (!rd(r, 0x1ec4 + j * 4, &cur, end, 4)) return NULL;
+        if (!rd(r, 0x1eae + j, &cur, end, 1)) return NULL;
+        if (!rd(r, 0x1eb2 + j, &cur, end, 1)) return NULL;
+        if (!rd(r, 0x1ebe + j, &cur, end, 1)) return NULL;
+        r[0x1e99 + j] = 10;
+    }
+    return aiplayer_base_read(p, cur, end, ver, sh);
+}
+
+void worldsave_aiplayers_free(ws_aiplayers_t *ap)
+{
+    uint8_t n = ws_aip_count(ap), i;
+    uint32_t k;
+    if (ap->players) {
+        for (i = 0; i < n; i++) {
+            free(ap->players[i].units);
+            free(ap->players[i].tbl2);
+            free(ap->players[i].next);
+            free(ap->players[i].routemask);
+            free(ap->players[i].routes);
+        }
+        free(ap->players);
+    }
+    if (ap->regs) {
+        for (k = 0; k < ap->reg_count; k++) free(ap->regs[k].e);
+        free(ap->regs);
+    }
+    memset(ap, 0, sizeof(*ap));
+}
+
+/* FUN_00612a20 — one registration onto the manager's +0xc30 growable
+ * table: table grows to the key in 100-slot granules (mgr+0xc34); a
+ * value already in list[key] only has its flag updated, else append
+ * (retail grows the 8-B entry list by 10 slots; we realloc per entry) */
+static int aireg_add(ws_aiplayers_t *ap, uint32_t key, uint32_t value,
+                     uint8_t flag)
+{
+    ws_aireg_t *rg;
+    uint32_t i;
+    if (key >= ap->reg_count) {
+        uint32_t grow = (key - ap->reg_count) + 100;
+        uint32_t ncap = ap->reg_count + (grow - grow % 100);
+        ws_aireg_t *nr = realloc(ap->regs, (size_t)ncap * sizeof(ws_aireg_t));
+        if (!nr) return 0;
+        memset(nr + ap->reg_count, 0,
+               (size_t)(ncap - ap->reg_count) * sizeof(ws_aireg_t));
+        ap->regs = nr;
+        ap->reg_count = ncap;
+    } else {
+        rg = &ap->regs[key];
+        for (i = 0; i < rg->count; i++)
+            if (rg->e[i].value == value) { rg->e[i].flag = flag; return 1; }
+    }
+    rg = &ap->regs[key];
+    {
+        ws_aireg_entry_t *ne = realloc(rg->e, ((size_t)rg->count + 1)
+                                              * sizeof(ws_aireg_entry_t));
+        if (!ne) return 0;
+        rg->e = ne;
+    }
+    rg->e[rg->count].value = value;
+    rg->e[rg->count].flag  = flag;
+    rg->count++;
+    return 1;
+}
+
+int worldsave_aiplayers_read(ws_aiplayers_t *ap, const ws_ships_t *sh,
+                             const uint8_t *cur, const uint8_t *end,
+                             unsigned ver, const uint8_t **cursor_out)
+{
+    uint8_t count = 0, i;
+
+    memset(ap, 0, sizeof(*ap));
+    if (!rd(&count, 0, &cur, end, 1)) goto fail;
+    if (count) {
+        ap->players = calloc(count, sizeof(ws_aiplayer_t));
+        if (!ap->players) goto fail;
+        ap->img[0x404] = count;   /* early so the fail path frees every
+                                   * player slot (retail writes it after
+                                   * the loop; same value on success) */
+        for (i = 0; i < count; i++) {
+            ws_aiplayer_t *p = &ap->players[i];
+            if (ver >= 0x46) {
+                uint8_t cls;
+                if (!rd(&cls, 0, &cur, end, 1)) goto fail;
+                p->is_ai = cls != 0;
+            }
+            aiplayer_ctor(p, i);
+            /* (the 0x2f24 alloc path also zeroes +0x2f1c/+0x2f20 — calloc) */
+            cur = p->is_ai ? aiplayer_ai_read(p, cur, end, ver, sh)
+                           : aiplayer_base_read(p, cur, end, ver, sh);
+            if (!cur) goto fail;
+            /* vtbl+0x18(0) post-load notify (FUN_00608230/FUN_00600660)
+             * — cursor-neutral global bring-up, seamed */
+        }
+    }
+    ap->img[0x404] = count;
+    ap->img[0x3fc] = 0xff;
+    ap->img[0x42c] = 0;
+    ap->img[0x3fd] = 0;
+    /* the ver > 0x32 registration tail — replayed through aireg_add
+     * exactly as retail replays FUN_00612a20 */
+    if (ver > 0x32) {
+        uint32_t n_out, o;
+        if (!rd((uint8_t *)&n_out, 0, &cur, end, 4)) goto fail;
+        for (o = 0; o < n_out; o++) {
+            uint32_t key, n_in, k;
+            if (!rd((uint8_t *)&key, 0, &cur, end, 4)) goto fail;
+            if (!rd((uint8_t *)&n_in, 0, &cur, end, 4)) goto fail;
+            for (k = 0; k < n_in; k++) {
+                uint32_t v[2];
+                if (!rd((uint8_t *)v, 0, &cur, end, 8)) goto fail;
+                if (!aireg_add(ap, key, v[0], (uint8_t)v[1])) goto fail;
+            }
+        }
+    }
+    /* mgr+0xc44 = DAT_006dccf8 (var_total_ms — runtime clock, seamed);
+     * +0x408 = 0 */
+    ap->img[0x3fe] = 1;
+    *cursor_out = cur;
+    return 1;
+fail:
+    worldsave_aiplayers_free(ap);
+    *cursor_out = NULL;
+    return 0;
+}

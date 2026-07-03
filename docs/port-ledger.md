@@ -14,12 +14,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **4164** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 5018
 - non-thunk engine functions total: 9182 (of 9217 incl. thunks)
-- touched: **209** (4.7% of engine-proper) — tested 161, ported 48
-- code bytes touched: **6.4%** (112,892 / 1,767,587 B of engine-proper)
-- unported: **8973**
-- orphan refs in src/ not in this table: 49 (34 are SGL-DLL `0x05*`, 15 other)
+- touched: **224** (5.0% of engine-proper) — tested 176, ported 48
+- code bytes touched: **6.9%** (121,460 / 1,767,587 B of engine-proper)
+- unported: **8958**
+- orphan refs in src/ not in this table: 50 (34 are SGL-DLL `0x05*`, 16 other)
 
-## tested (161) — ported + host unit suite
+## tested (176) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -163,7 +163,22 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x590f30 | FUN_00590f30 | 1208 | worldcam.h, worldrender.c, worldrender.h |
 | 0x591440 | FUN_00591440 | 2058 | worldrender.c, worldsim_obj.h, worldsim_objtiles_data.h (+1) |
 | 0x5c6c80 | FUN_005c6c80 | 120 | worldsave.c |
+| 0x5fbf30 | FUN_005fbf30 | 175 | worldsave.c, worldsave.h |
+| 0x600660 | FUN_00600660 | 264 | worldsave.c, worldsave.h |
+| 0x602a90 | FUN_00602a90 | 770 | worldsave.c, worldsave.h |
+| 0x602ef0 | FUN_00602ef0 | 574 | worldsave.c, worldsave.h |
+| 0x603a70 | FUN_00603a70 | 323 | worldsave.c, worldsave.h |
+| 0x604600 | FUN_00604600 | 3613 | worldsave.c, worldsave.h |
+| 0x608230 | FUN_00608230 | 259 | worldsave.c, worldsave.h |
+| 0x611ae0 | FUN_00611ae0 | 495 | worldsave.c, worldsave.h |
+| 0x6127c0 | FUN_006127c0 | 354 | worldsave.c, worldsave.h |
+| 0x612a20 | FUN_00612a20 | 350 | worldsave.c, worldsave.h |
 | 0x612db0 | FUN_00612db0 | 291 | worldtick.c, worldtick.h |
+| 0x618f10 | FUN_00618f10 | 105 | worldsave.c, worldsave.h |
+| 0x619450 | FUN_00619450 | 270 | worldsave.c, worldsave.h |
+| 0x61a4e0 | FUN_0061a4e0 | 487 | worldsave.c, worldsave.h |
+| 0x61a880 | FUN_0061a880 | 337 | worldsave.c, worldsave.h |
+| 0x6263d0 | FUN_006263d0 | 192 | worldsave.c, worldsave.h |
 | 0x627880 | FUN_00627880 | 81 | worldsave.h |
 | 0x627ad0 | FUN_00627ad0 | 1171 | worldsave.c, worldsave.h |
 | 0x627f70 | FUN_00627f70 | 571 | worldsave.c, worldsave.h |

@@ -228,7 +228,7 @@ $(LCR_FIXTURES): fixtures/lcr/%.lcr:
 # RNG, so these ready-made scenarios are the only deterministic save fixtures).
 # Same opt-in / gitignored convention.
 SAVEGAME_FIXTURES := fixtures/savegame/1.pat fixtures/savegame/2.pat \
-                     fixtures/savegame/Tut0.pst
+                     fixtures/savegame/7.pat fixtures/savegame/Tut0.pst
 $(SAVEGAME_FIXTURES): fixtures/savegame/%:
 	@mkdir -p $(dir $@) build/_fixtmp
 	python3 ../tools/extract/cpr.py extract ../vendor/original/p2arch0_eng.cpr \

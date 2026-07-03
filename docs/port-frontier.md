@@ -8,8 +8,8 @@ own engine callees ported, so it can land today with zero new dependencies. Sort
 OpenMare's src/ is still a thin drop-in shell, so this set is small today and grows as ports land. For the *forward* port path (WinMain → title → menu → campaign) that isn't yet reachable from
 ported code, see `ROADMAP.md`.
 
-- frontier functions: **498**
-- of those, zero-dependency **leaves: 163** (recommended order below)
+- frontier functions: **503**
+- of those, zero-dependency **leaves: 164** (recommended order below)
 
 ## Leaf shortlist — portable today (top 40 by ported-caller count)
 
@@ -24,6 +24,7 @@ ported code, see `ROADMAP.md`.
 | 0x4d2ec0 | 9 | 2 | window/input init + vec/matrix math + sim economy + mem/list utils |
 | 0x4bb7a0 | 14 | 2 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x4b70c0 | 16 | 2 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
+| 0x4b9730 | 17 | 2 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x4f9650 | 28 | 2 | contract bytecode VM + town economy + char mgmt + world tick + ships |
 | 0x533e80 | 31 | 2 | settlement data + caravan logistics + diplomacy + building + naval ops |
 | 0x4aee50 | 35 | 2 | screen dispatcher + world view + archive load + SGL thunks |
@@ -41,7 +42,6 @@ ported code, see `ROADMAP.md`.
 | 0x4349a0 | 184 | 2 | game-screen setup + frame logic + save/load + title->menu dispatch |
 | 0x4b1650 | 208 | 2 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x446d50 | 292 | 2 | menu/UI framework + AIL audio + NPC sim + pathfinding |
-| 0x6127c0 | 354 | 2 | game-mechanics engine + town screens + sea battle + commodities |
 | 0x4aecd0 | 372 | 2 | screen dispatcher + world view + archive load + SGL thunks |
 | 0x46c340 | 9 | 1 | CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool |
 | 0x533890 | 9 | 1 | settlement data + caravan logistics + diplomacy + building + naval ops |
@@ -174,17 +174,19 @@ ported code, see `ROADMAP.md`.
 | 0x4acea0 | 228 | 1 | 2 |  |
 | 0x4aac00 | 481 | 1 | 3 |  |
 
-### main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader (25)
+### main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader (27)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
 | 0x4b7850 | 8 | 2 | 0 | ✓ |
 | 0x4bb7a0 | 14 | 2 | 0 | ✓ |
 | 0x4b70c0 | 16 | 2 | 0 | ✓ |
+| 0x4b9730 | 17 | 2 | 0 | ✓ |
 | 0x4bae80 | 53 | 2 | 0 | ✓ |
 | 0x4b4e30 | 54 | 2 | 1 |  |
 | 0x4be0b0 | 93 | 2 | 1 |  |
 | 0x4b1650 | 208 | 2 | 0 | ✓ |
+| 0x4b8380 | 395 | 2 | 2 |  |
 | 0x4b2210 | 10 | 1 | 0 | ✓ |
 | 0x4bb9d0 | 22 | 1 | 0 | ✓ |
 | 0x4bb390 | 38 | 1 | 0 | ✓ |
@@ -535,11 +537,12 @@ ported code, see `ROADMAP.md`.
 | 0x540520 | 2596 | 1 | 17 |  |
 | 0x522c70 | 3004 | 1 | 15 |  |
 
-### NPC AI + hex pathfinding + map tile render + melee (66)
+### NPC AI + hex pathfinding + map tile render + melee (68)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
 | 0x58dac0 | 126 | 3 | 0 | ✓ |
+| 0x590610 | 101 | 2 | 3 |  |
 | 0x586d90 | 161 | 2 | 0 | ✓ |
 | 0x5928a0 | 1223 | 2 | 3 |  |
 | 0x586e40 | 11 | 1 | 1 |  |
@@ -581,7 +584,6 @@ ported code, see `ROADMAP.md`.
 | 0x59dbe0 | 87 | 1 | 0 | ✓ |
 | 0x582130 | 90 | 1 | 0 | ✓ |
 | 0x568ab0 | 101 | 1 | 0 | ✓ |
-| 0x590610 | 101 | 1 | 3 |  |
 | 0x582f20 | 112 | 1 | 2 |  |
 | 0x586d10 | 116 | 1 | 1 |  |
 | 0x58cfb0 | 116 | 1 | 0 | ✓ |
@@ -599,30 +601,33 @@ ported code, see `ROADMAP.md`.
 | 0x58d030 | 280 | 1 | 1 |  |
 | 0x58b090 | 286 | 1 | 1 |  |
 | 0x59da40 | 402 | 1 | 0 | ✓ |
+| 0x58a310 | 467 | 1 | 9 |  |
 | 0x58db40 | 548 | 1 | 3 |  |
 | 0x58b1b0 | 565 | 1 | 4 |  |
 | 0x598280 | 607 | 1 | 4 |  |
 | 0x58ad30 | 861 | 1 | 3 |  |
+| 0x589ed0 | 872 | 1 | 10 |  |
 | 0x58f4e0 | 2314 | 1 | 9 |  |
 | 0x595ca0 | 4594 | 1 | 10 |  |
 
-### game-mechanics engine + town screens + sea battle + commodities (15)
+### game-mechanics engine + town screens + sea battle + commodities (16)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
-| 0x6127c0 | 354 | 2 | 0 | ✓ |
-| 0x6141d0 | 1728 | 2 | 7 |  |
+| 0x6107b9 | 877 | 2 | 1 |  |
+| 0x6141d0 | 1728 | 2 | 6 |  |
 | 0x6116a9 | 118 | 1 | 0 | ✓ |
 | 0x612c90 | 129 | 1 | 0 | ✓ |
 | 0x612d20 | 134 | 1 | 0 | ✓ |
 | 0x611309 | 181 | 1 | 0 | ✓ |
 | 0x62b860 | 256 | 1 | 1 |  |
 | 0x611e50 | 335 | 1 | 4 |  |
-| 0x611ae0 | 495 | 1 | 2 |  |
 | 0x60fec9 | 521 | 1 | 2 |  |
 | 0x62be90 | 526 | 1 | 2 |  |
 | 0x62dd70 | 562 | 1 | 5 |  |
 | 0x613da0 | 701 | 1 | 4 |  |
+| 0x61a1d0 | 774 | 1 | 0 | ✓ |
 | 0x62e970 | 1075 | 1 | 2 |  |
 | 0x62f5a0 | 1514 | 1 | 0 | ✓ |
+| 0x60f479 | 2637 | 1 | 2 |  |
 

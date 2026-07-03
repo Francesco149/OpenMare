@@ -343,6 +343,30 @@ static void test_mission1(void)
                                    "timerops cursor: %#zx", (size_t)(cur5 - buf));
                             EXPECT(ws_u32(cur5, 0) == 0xaffe,
                                    "marker after timerops");
+
+                            /* the AI-player block: EMPTY in mission 1
+                             * (count 0, no registrations) — 1 count byte
+                             * + the u32 tail count. sh is freed by now;
+                             * NULL only skips the derived classify. */
+                            if (cur5) {
+                                ws_aiplayers_t aip;
+                                const uint8_t *cur6 = NULL;
+                                EXPECT(worldsave_aiplayers_read(&aip, NULL,
+                                           cur5 + 4, buf + len, ver,
+                                           &cur6) == 1, "aiplayers_read");
+                                if (cur6) {
+                                    EXPECT(ws_aip_count(&aip) == 0,
+                                           "ai players: %u", ws_aip_count(&aip));
+                                    EXPECT(aip.reg_count == 0, "ai regs: %u",
+                                           aip.reg_count);
+                                    EXPECT((size_t)(cur6 - buf) == 0xe92c9,
+                                           "aiplayers cursor: %#zx",
+                                           (size_t)(cur6 - buf));
+                                    EXPECT(ws_u32(cur6, 0) == 0xaffe,
+                                           "marker after aiplayers");
+                                    worldsave_aiplayers_free(&aip);
+                                }
+                            }
                             worldsave_timerops_free(&to);
                         }
                         worldsave_blk4_free(&b4);
@@ -424,10 +448,138 @@ static void test_mission2(void)
     free(buf);
 }
 
+/*
+ * Mission 7 is the only shipped fixture with BOTH a live AI player and a
+ * populated manager registration table (mission 6 / tutorial 4 carry a
+ * player but no registrations): one class-0 pirate controller with two
+ * chain-1 units (the pirate ships 103 "Herr der Winde" / 144 "Santa
+ * Maria", owner 0xff) and one chain-2 unit (the captured prize 137
+ * "Grote Marie", owner = merchant 32), plus the symmetric pirate<->prey
+ * ship links (96/98 <-> 136, flag 0xf5). The armament-classify path with
+ * a non-zero result was cross-checked against mission 6 (units 0/1 -> 1)
+ * in the RE session; mission 7's ships all weigh to 0.
+ */
+static void test_mission7(void)
+{
+    size_t len, off;
+    unsigned ver;
+    uint8_t *buf = load_block("fixtures/savegame/7.pat", &len, &ver, &off);
+    worldsave_t ws;
+    ws_ships_t sh;
+    ws_pendops_t po;
+    ws_blk4_t b4;
+    ws_timerops_t to;
+    ws_aiplayers_t aip;
+    const uint8_t *c1 = NULL, *c2 = NULL, *c3 = NULL, *c4 = NULL,
+                  *c5 = NULL, *c6 = NULL;
+
+    if (!buf) {
+        printf("  (fixtures/savegame/7.pat missing — real-fixture block "
+               "skipped; run `make fixtures`)\n");
+        return;
+    }
+    EXPECT(ver == 0x82, "7.pat version: got 0x%x", ver);
+    if (!worldsave_gw_read(&ws, buf + off, buf + len, ver, &c1) ||
+        !worldsave_ships_read(&sh, &ws, c1 + 4, buf + len, &c2) ||
+        !worldsave_pendops_read(&po, c2 + 4, buf + len, &c3) ||
+        !worldsave_blk4_read(&b4, c3 + 4, buf + len, &c4) ||
+        !worldsave_timerops_read(&to, c4 + 4, buf + len, &c5)) {
+        EXPECT(0, "mission 7 pre-chain failed");
+        free(buf);
+        return;
+    }
+
+    EXPECT(worldsave_aiplayers_read(&aip, &sh, c5 + 4, buf + len, ver,
+                                    &c6) == 1, "aiplayers_read");
+    if (c6) {
+        EXPECT(ws_aip_count(&aip) == 1, "players: %u", ws_aip_count(&aip));
+        {
+            const ws_aiplayer_t *p = &aip.players[0];
+            EXPECT(p->is_ai == 0, "player class");
+            EXPECT(ws_u16(p->raw, 0x658) == 2 && ws_u16(p->raw, 0x65a) == 1,
+                   "chain counts %u/%u",
+                   ws_u16(p->raw, 0x658), ws_u16(p->raw, 0x65a));
+            EXPECT(ws_aip_nall(p) == 3, "n_all: %u", ws_aip_nall(p));
+            EXPECT(ws_u16(p->raw, 0x10) == 0 && ws_u16(p->raw, 0x65c) == 2,
+                   "chain heads %#x/%#x",
+                   ws_u16(p->raw, 0x10), ws_u16(p->raw, 0x65c));
+            /* chain 1: units 0 -> 1 (pirate ships), chain 2: unit 2 (the
+             * prize); next table threads 0->1->end */
+            EXPECT(p->units[0].present && p->units[1].present &&
+                   p->units[2].present, "units present");
+            EXPECT(p->next[0] == 1 && p->next[1] == 0xffff &&
+                   p->next[2] == 0xffff, "next table %#x/%#x/%#x",
+                   p->next[0], p->next[1], p->next[2]);
+            EXPECT(ws_aiunit_ship(&p->units[0]) == 103 &&
+                   ws_aiunit_ship(&p->units[1]) == 144 &&
+                   ws_aiunit_ship(&p->units[2]) == 137,
+                   "unit ships %u/%u/%u",
+                   ws_aiunit_ship(&p->units[0]),
+                   ws_aiunit_ship(&p->units[1]),
+                   ws_aiunit_ship(&p->units[2]));
+            /* the controlled ships in the SHIPS block: pirates are
+             * ownerless (0xff), the prize is merchant 32's */
+            EXPECT(sh.ships[103].raw[0] == 0xff && sh.ships[144].raw[0] == 0xff,
+                   "pirate ship owners");
+            EXPECT(sh.ships[137].raw[0] == 32, "prize owner: %u",
+                   sh.ships[137].raw[0]);
+            EXPECT(memcmp(sh.ships[103].raw + 0x160, "Herr der Winde", 15) == 0,
+                   "pirate flagship name");
+            /* ctor/epilogue-derived unit fields */
+            EXPECT(ws_u16(p->units[0].raw, 0x138) == 0 &&
+                   ws_u16(p->units[2].raw, 0x138) == 2, "unit id bytes");
+            EXPECT(p->units[0].raw[0x148] == p->units[0].raw[0x26],
+                   "unit 0 +0x148 mirror");
+        }
+        /* the manager registration table: the four symmetric
+         * pirate<->prey ship links, flag 0xf5, capacity 100-granular */
+        EXPECT(aip.reg_count == 200, "reg capacity: %u", aip.reg_count);
+        EXPECT(aip.regs[96].count == 1 && aip.regs[96].e[0].value == 136 &&
+               aip.regs[96].e[0].flag == 0xf5, "reg 96");
+        EXPECT(aip.regs[98].count == 1 && aip.regs[98].e[0].value == 136,
+               "reg 98");
+        EXPECT(aip.regs[136].count == 2 &&
+               aip.regs[136].e[0].value == 98 &&
+               aip.regs[136].e[1].value == 96, "reg 136");
+        /* the whole-block oracle */
+        EXPECT((size_t)(c6 - buf) == 0xf66dc, "aiplayers cursor: %#zx",
+               (size_t)(c6 - buf));
+        EXPECT(ws_u32(c6, 0) == 0xaffe, "marker after aiplayers: %#x",
+               ws_u32(c6, 0));
+        worldsave_aiplayers_free(&aip);
+    }
+
+    /* defensive truncation across the AI block (sampled; ASan guards) */
+    {
+        size_t blocklen = (size_t)(c6 - (c5 + 4)), cut;
+        int all_clean = 1;
+        for (cut = 0; cut < blocklen; cut += 7) {
+            ws_aiplayers_t a2;
+            const uint8_t *e2 = (const uint8_t *)0x1;
+            if (worldsave_aiplayers_read(&a2, &sh, c5 + 4, c5 + 4 + cut,
+                                         ver, &e2)) {
+                all_clean = 0;
+                worldsave_aiplayers_free(&a2);
+            } else if (e2 != NULL) {
+                all_clean = 0;
+            }
+        }
+        EXPECT(all_clean, "aiplayers truncation paths");
+    }
+
+    worldsave_timerops_free(&to);
+    worldsave_blk4_free(&b4);
+    worldsave_pendops_free(&po);
+    worldsave_ships_free(&sh);
+    worldsave_free(&ws);
+    free(buf);
+}
+
 int main(void)
 {
     test_mission1();
     test_mission2();
+    test_mission7();
     printf("test_worldsave: %d/%d checks passed\n", total - failures, total);
     return failures ? 1 : 0;
 }
