@@ -3337,3 +3337,47 @@ overlapping runs replicate (LZ77); the offset table `DEC @ 0x6c7b68` gives
 prefix-free distance ranges. Ported: `src/savegame.{c,h}` `savegame_decompress`,
 host-tested against real `missav\*.pat`/`.pst` (`tests/test_savegame.c`, 39
 checks). Full chain + fixtures: `findings/save-game-format.md`.
+
+## 91. The saved price thresholds are DISCARDED on load — `FUN_00528070` re-derives all four bands from flags + consumption + production, and the save's town/class bytes rebuild two GAME_WORLD tables
+
+Two things the `.pat` towns block (`FUN_0052fb60` → per-town `FUN_0051b520`)
+does that a naive "copy the record" port gets wrong:
+
+1. **The per-good price thresholds T[0..3] (`town+0x4f0`, 4×i32 × 24 slots)
+   are derived data.** Block A (`FUN_00527ac0`) copies the 0x180-byte
+   threshold region from the save — then immediately calls `FUN_00528070`
+   with `loaded = (T0[grain] > 1)`, which **overwrites every band**: base
+   T0/T1 from a status-flag mask (`town+0x2c8`, masks `0x4000a10`/`0x1000`/
+   `0x8`), scaled by (business + citizen consumption + 1) per good; supply
+   slots 20..23 from citizen consumption ×7 + a market-size term
+   (`(town+0x2d4)*10/200`, doubled under flags `0x810`); T2 = T1 +
+   production×10, T3 = T0 + T2; fixed civic bumps (wine/grain scaled by
+   GAME_WORLD byte +0x1 modes 8..0xb); population-gated bricks shaping
+   (`town+0x968 < 301`); and absolute floors 1000 (barrel-goods) / 10000
+   (load-goods, the 0x672c14 table) with monotone band separation. So the
+   bands the trade window prices against are a pure function of the loaded
+   *inputs*, not the saved threshold bytes. (The `DAT_006df270` bonus branch
+   inside it is dead on load — `FUN_0052fb60` frees + NULLs that array
+   *before* the towns loop.)
+
+2. **The two 40-entry GAME_WORLD byte tables at +0x18 / +0x40 (absolute
+   `DAT_006de4b8` / `DAT_006de4e0`) are loaded twice.** The world header
+   copies both 0x28-byte tables verbatim; then every town record re-writes
+   its slot's entries from its own bytes (`gw[0x18+slot] = town+0x2c1` (town
+   id), `gw[0x40+slot] = town+0x2c2` (class)) — the shipped saves agree 1:1,
+   which the host test uses as a cross-check. The slot byte itself
+   (`town+0x2c0`) is loaded from the save and then overwritten with the
+   array index by the towns loop.
+
+Also of note: each town record and each of its five sub-blocks is preceded by
+one **tag byte** the reader skips blind (0x7f throughout the shipped saves),
+and the town list nodes' +0xc..+0x13 payload is **big-endian** (the only BE
+fields met in the format so far; `FUN_0050fd40` assembles them byte-wise).
+
+> 📍 `FUN_0052fb60` @ 0x52fb60 (towns/economy block), `FUN_0051b520`
+> @ 0x51b520 (town record), `FUN_00528070` @ 0x528070 (threshold recompute),
+> `FUN_00527ac0`/`FUN_0052df20`/`FUN_00525e30`/`FUN_0051ec10`/`FUN_0052a2b0`/
+> `FUN_00528870`/`FUN_00510070`/`FUN_0050fd40` (sub-blocks). Ported:
+> `src/worldsave.{c,h}`, host-tested vs `missav\1.pat`+`2.pat`
+> (`tests/test_worldsave.c`, 1713 checks). Byte map:
+> `findings/save-game-format.md`.

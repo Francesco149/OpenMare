@@ -131,7 +131,74 @@ stored/negative, literal-only, an overlapping back-ref, a varlen count run) and
 the defensive error paths. Exact-length match is a strong oracle — any desync
 mis-sizes the output.
 
-## The two record deserializers — scoped for next session (NOT yet ported)
+## The towns/economy block — `FUN_0052fb60` (PORTED, `src/worldsave.{c,h}`)
+
+The first sub-block of the `.pat` main state: GAME_WORLD's world header + the
+per-town records. Byte map (offsets are block-relative; `ver` = the `.pat`
+header high u16 — the shipped mission/tutorial fixtures are all **0x82**; the
+campaign chapters are 0x4d and do NOT parse yet, see the gap note below):
+
+```
++0x00  world header (0x10 B): gw+0(1) gw+1(1) gw+2(2) gw+4(2)
+       gw+0x10(4, TOWN COUNT) gw+6(2) gw+8(2, office capacity == the
+       office-directory sentinel) gw+0xa(2, MERCHANT COUNT)
+       [ver<0x5e: +4 skip]
++0x10  flags+tables (0xb6 B): 4 flag bytes (gw+0x89 = b0!=0, gw+0x8c = b1,
+       gw+0x8a = b2==0x7f, gw+0x8b = b3); gw+0xc(4); gw+0x14(4, the SIM
+       TICK — missions decode to start year 1300, tick/93440); gw+0x7c(2);
+       gw+0x7e(2, office free-list head); gw+0x18(0x28, slot->town-id
+       table = DAT_006de4b8); gw+0x40(0x28, slot->class = DAT_006de4e0);
+       gw+0x8d/8e(2 bytes); gw+0x90(7 x 0xc records)
++0xc6  town records x town_count (variable size; ~0x7edd each in 1.pat)
+then   the town-distance byte matrix (town_count^2 B) at gw+0x6c
+       [ver>0x59: +4 skip]
+then   (NOT yet ported:) the DAT_006df270 per-town 0x1024 records, the
+       gw+0x70 0x14-B records (count gw+6), offices (0x44c), merchants
+       (0x650), trailing singletons
+```
+
+**One town record** (`FUN_0051b520`, this = towns + i*0x9f8; every sub-block
+below is preceded by ONE skipped tag byte — 0x7f throughout the fixtures):
+
+| sub-block | fn | record region | save bytes (ver 0x82) |
+|---|---|---|---|
+| A: storage + economy core | `FUN_00527ac0` (+`FUN_0052df20`) | +0x000..+0x6d3 | 0x2c0 (storage: +0(4), stocks +4(0x60), biz-cons +0x64(0x60), production +0xc4(0x60), weapons +0x124(0x18), +0x13c(0x180), cutlasses +0x2bc(4)) then 0x414 (slot/id/class/+2c3 bytes, +0x2c4..+0x2d7 scalars, +0x2d8/+0x2e8(0x10 ea), +0x2f8/+0x300/+0x308(8 ea), five 0x60 tables +0x310..+0x4ef, thresholds +0x4f0(0x180), +0x670(0x60), +0x6d0(4)) |
+| B | `FUN_00525e30` | +0x82c..+0x83f | 0x14 |
+| map + buildings | `FUN_0051ec10` (+`FUN_004fe240` this=+0x794, `FUN_004f9770` this=+0x7a4) | +0x75c..+0x792, +0x794..+0x80b + heap | 0x34 fields (incl. the office chain head +0x784) + 0x10 map hdr + capacity(+0x776) x 8-B building entries + 0x3c map-obj fields (incl. map centre +0x800/+0x801) + W(+0x7a8) x H(+0x7ac) tile grid (128x226 = the .town dims, every town) |
+| shipyard | `FUN_0052a2b0` | +0x810..+0x82b | 0x1a |
+| C: civic | `FUN_00528870` | +0x6d4..+0x75b | 0x20 + 4 + 4 + 4 + 4 + 0x2c + 0x2c (ver-gated) |
+| facilities | `FUN_00510070` x21 | +0x840 + i*0x10 | 0x10 each (one extra tag byte before the run) |
+| tail | (inline) | +0x990..+0x9e9 | 0x10+4+2+2+8(interleaved pairs +0x998/+0x99c)+2+2 + harbor-ice 10 (+0x9b8..+0x9c3) + 1 (+0x9c4) + 0x12 + 0x12 + u16 count + count x 0x14-B nodes (`FUN_0050fd40`; +0xc..+0x13 payload is BIG-endian) |
+
+Load-bearing behaviours (quirk #91): the saved thresholds are **discarded** —
+`FUN_00528070` re-derives all four bands from flags/consumption/production/
+population; the +0x18/+0x40 GAME_WORLD tables are loaded twice (header verbatim
++ per-town re-derivation — the fixtures agree 1:1, a free cross-check); the
+slot byte +0x2c0 is overwritten with the array index; a synthetic market ('-')
+building is inserted at the map centre when flag +0x76c bit 0 is set and none
+exists. Retail records embed heap pointers at +0x75c/+0x80c/+0x9b4; the port
+keeps those slots zero in the byte image and carries native side fields
+(64-bit-host safe).
+
+**Validation** (`tests/test_worldsave.c`, 1713 checks): `missav\1.pat` (24
+towns, 37 merchants, tick 121506024 = year 1300) + `2.pat` (21 towns — a
+different stride) — slot->id table vs per-record ids 1:1, every grid 128x226,
+byte-exact cursor landings (block+0xbe852 / +0xa6b34), spot fields vs the raw
+stream, threshold band monotonicity for every town x good, and sampled
+truncation of every prefix under ASan.
+
+**Known gap:** the ten `missav\01xx/02xx` campaign chapters are version
+**0x4d** and do not parse — the failure is at the very first header (the
+town count lands mid-record), and a brute-force block-start scan plus a
+grid-anchored back-solve both fail to produce a consistent layout, so the
+v0x4d divergence is inside the town record itself (an additional legacy gate
+the current decompile reads don't show — possibly in `FUN_0051ec10`'s many
+branches). Retail 1.51 must parse these (same chain, no version branch in
+`FUN_005476e0`); parking until a campaign-load trace can be captured. All
+7 numbered missions + 5 tutorials (v0x82, the format retail itself writes)
+parse and validate.
+
+## The two record deserializers — the `.pat` chain (towns block PORTED above)
 
 With decompression solved, the decompressed `.pat`/`.pst` buffers are readable
 ground truth. The two deserializers are a **sequential walk of length-prefixed

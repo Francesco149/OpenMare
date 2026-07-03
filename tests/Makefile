@@ -140,12 +140,19 @@ OUT_OUTFITTING  := build/run_outfitting
 OBJS_SAVEGAME := build/savegame.o build/test_savegame.o
 OUT_SAVEGAME  := build/run_savegame
 
+# --- test: worldsave (M3 GAME_WORLD .pat towns/economy-block deserializer:
+#     FUN_0052fb60 + the FUN_0051b520 town-record subtree; decompresses the
+#     shipped mission fixtures in-process via savegame.o) ---
+OBJS_WORLDSAVE := build/worldsave.o build/savegame.o build/economy.o \
+                  build/test_worldsave.o
+OUT_WORLDSAVE  := build/run_worldsave
+
 TEST_BINS := $(OUT_GLCFG) $(OUT_ANCHOR) $(OUT_VIEW) $(OUT_MENUSCENE) \
              $(OUT_TOWN) $(OUT_TOWNREC) $(OUT_WORLD) $(OUT_NAVMAP) $(OUT_TOW) \
              $(OUT_WORLDCAM) $(OUT_SEGTRACE) $(OUT_CREATURE) $(OUT_WORLDSIMOBJ) \
              $(OUT_WORLDTICK) $(OUT_SHIPS) $(OUT_ECONOMY) $(OUT_OFFICE) \
              $(OUT_TRADEOP) $(OUT_TRADEBOOK) $(OUT_OPQUEUE) $(OUT_TRADEWIN) \
-             $(OUT_WAREHOUSE) $(OUT_OUTFITTING) $(OUT_SAVEGAME)
+             $(OUT_WAREHOUSE) $(OUT_OUTFITTING) $(OUT_SAVEGAME) $(OUT_WORLDSAVE)
 DEPS := $(OBJS_GLCFG:.o=.d) $(OBJS_ANCHOR:.o=.d) $(OBJS_VIEW:.o=.d) \
         $(OBJS_MENUSCENE:.o=.d) $(OBJS_TOWN:.o=.d) $(OBJS_TOWNREC:.o=.d) \
         $(OBJS_WORLD:.o=.d) $(OBJS_NAVMAP:.o=.d) $(OBJS_TOW:.o=.d) \
@@ -153,7 +160,8 @@ DEPS := $(OBJS_GLCFG:.o=.d) $(OBJS_ANCHOR:.o=.d) $(OBJS_VIEW:.o=.d) \
         $(OBJS_WORLDSIMOBJ:.o=.d) $(OBJS_WORLDTICK:.o=.d) $(OBJS_SHIPS:.o=.d) \
         $(OBJS_ECONOMY:.o=.d) $(OBJS_OFFICE:.o=.d) $(OBJS_TRADEOP:.o=.d) \
         $(OBJS_TRADEBOOK:.o=.d) $(OBJS_OPQUEUE:.o=.d) $(OBJS_TRADEWIN:.o=.d) \
-        $(OBJS_WAREHOUSE:.o=.d) $(OBJS_OUTFITTING:.o=.d) $(OBJS_SAVEGAME:.o=.d)
+        $(OBJS_WAREHOUSE:.o=.d) $(OBJS_OUTFITTING:.o=.d) $(OBJS_SAVEGAME:.o=.d) \
+        $(OBJS_WORLDSAVE:.o=.d)
 
 .PHONY: all run clean fixtures
 all: $(TEST_BINS)
@@ -217,7 +225,8 @@ $(LCR_FIXTURES): fixtures/lcr/%.lcr:
 # p2arch0_eng.cpr's missav\ by name (a fresh game generates its economy from
 # RNG, so these ready-made scenarios are the only deterministic save fixtures).
 # Same opt-in / gitignored convention.
-SAVEGAME_FIXTURES := fixtures/savegame/1.pat fixtures/savegame/Tut0.pst
+SAVEGAME_FIXTURES := fixtures/savegame/1.pat fixtures/savegame/2.pat \
+                     fixtures/savegame/Tut0.pst
 $(SAVEGAME_FIXTURES): fixtures/savegame/%:
 	@mkdir -p $(dir $@) build/_fixtmp
 	python3 ../tools/extract/cpr.py extract ../vendor/original/p2arch0_eng.cpr \
@@ -317,6 +326,9 @@ $(OUT_OUTFITTING): $(OBJS_OUTFITTING)
 
 $(OUT_SAVEGAME): $(OBJS_SAVEGAME)
 	$(CC) $(LDFLAGS) -o $@ $(OBJS_SAVEGAME)
+
+$(OUT_WORLDSAVE): $(OBJS_WORLDSAVE)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_WORLDSAVE)
 
 build:
 	@mkdir -p $@
