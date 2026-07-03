@@ -6,17 +6,17 @@
   "non_thunk_functions": 9182,
   "engine_proper_functions": 4164,
   "library_tail_functions": 5018,
-  "tested": 176,
+  "tested": 181,
   "ported": 48,
-  "unported": 8958,
+  "unported": 8953,
   "orphan_refs_not_in_function_table": 50,
-  "touched": 224,
-  "pct_touched": 5.0,
-  "pct_tested": 3.9,
-  "engine_proper_touched": 209,
+  "touched": 229,
+  "pct_touched": 5.1,
+  "pct_tested": 4.0,
+  "engine_proper_touched": 214,
   "bytes_total": 1767587,
-  "bytes_touched": 121460,
-  "pct_bytes_touched": 6.9
+  "bytes_touched": 124332,
+  "pct_bytes_touched": 7.0
  },
  "orphan_refs": [
   "0x004027",
@@ -14435,16 +14435,22 @@
    "name": "FUN_004f6420",
    "size": 46,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldsave.c",
+    "src/worldsave.h"
+   ]
   },
   {
    "va": "0x4f6450",
    "name": "FUN_004f6450",
    "size": 27,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldsave.c",
+    "src/worldsave.h"
+   ]
   },
   {
    "va": "0x4f6470",
@@ -16748,8 +16754,11 @@
    "name": "FUN_00511e30",
    "size": 910,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldsave.c",
+    "src/worldsave.h"
+   ]
   },
   {
    "va": "0x5121c0",
@@ -16844,8 +16853,10 @@
    "name": "FUN_00512d40",
    "size": 626,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldsave.h"
+   ]
   },
   {
    "va": "0x512fc0",
@@ -16876,8 +16887,11 @@
    "name": "FUN_005131b0",
    "size": 1263,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldsave.c",
+    "src/worldsave.h"
+   ]
   },
   {
    "va": "0x5136a0",

@@ -364,6 +364,39 @@ static void test_mission1(void)
                                            (size_t)(cur6 - buf));
                                     EXPECT(ws_u32(cur6, 0) == 0xaffe,
                                            "marker after aiplayers");
+
+                                    /* the NAMES block — the LAST one:
+                                     * after it only the final discarded
+                                     * 0xAFFE dword remains, closing the
+                                     * whole .pat main state */
+                                    {
+                                        ws_names_t nm;
+                                        const uint8_t *cur7 = NULL;
+                                        EXPECT(worldsave_names_read(&nm,
+                                                   cur6 + 4, buf + len,
+                                                   &cur7) == 1, "names_read");
+                                        if (cur7) {
+                                            EXPECT(nm.list_count[0] == 20 &&
+                                                   nm.list_count[1] == 20 &&
+                                                   nm.list_count[2] == 20,
+                                                   "name lists %u/%u/%u",
+                                                   nm.list_count[0],
+                                                   nm.list_count[1],
+                                                   nm.list_count[2]);
+                                            EXPECT(nm.extra_count == 0 &&
+                                                   nm.pool_size == 0,
+                                                   "extra names");
+                                            EXPECT((size_t)(cur7 - buf)
+                                                       == 0xe9458,
+                                                   "names cursor: %#zx",
+                                                   (size_t)(cur7 - buf));
+                                            EXPECT(ws_u32(cur7, 0) == 0xaffe,
+                                                   "final marker");
+                                            EXPECT(cur7 + 4 == buf + len,
+                                                   ".pat fully consumed");
+                                            worldsave_names_free(&nm);
+                                        }
+                                    }
                                     worldsave_aiplayers_free(&aip);
                                 }
                             }
@@ -546,6 +579,50 @@ static void test_mission7(void)
                (size_t)(c6 - buf));
         EXPECT(ws_u32(c6, 0) == 0xaffe, "marker after aiplayers: %#x",
                ws_u32(c6, 0));
+
+        /* the NAMES block: mission 7 christens one extra ship
+         * ("Seegurke") on top of the full 20/20/20 custom lists; the
+         * block ends the .pat (final 0xAFFE = the buffer's last dword) */
+        {
+            ws_names_t nm;
+            const uint8_t *c7 = NULL;
+            EXPECT(worldsave_names_read(&nm, c6 + 4, buf + len, &c7) == 1,
+                   "names_read");
+            if (c7) {
+                EXPECT(nm.list_count[0] == 20 && nm.list_count[1] == 20 &&
+                       nm.list_count[2] == 20, "name lists %u/%u/%u",
+                       nm.list_count[0], nm.list_count[1], nm.list_count[2]);
+                EXPECT(nm.extra_count == 1 && nm.pool_size == 9,
+                       "extras %u/%u", nm.extra_count, nm.pool_size);
+                EXPECT(nm.pool && memcmp(nm.pool, "Seegurke", 9) == 0,
+                       "christened name");
+                EXPECT(nm.offsets[0] == 0 && nm.offsets[1] == 9,
+                       "offsets rebuild");
+                EXPECT((size_t)(c7 - buf) == 0xf6874,
+                       "names cursor: %#zx", (size_t)(c7 - buf));
+                EXPECT(ws_u32(c7, 0) == 0xaffe, "final marker");
+                EXPECT(c7 + 4 == buf + len, ".pat fully consumed");
+
+                /* defensive truncation across the names block */
+                {
+                    size_t blocklen = (size_t)(c7 - (c6 + 4)), cut;
+                    int all_clean = 1;
+                    for (cut = 0; cut < blocklen; cut += 3) {
+                        ws_names_t n2;
+                        const uint8_t *e2 = (const uint8_t *)0x1;
+                        if (worldsave_names_read(&n2, c6 + 4, c6 + 4 + cut,
+                                                 &e2)) {
+                            all_clean = 0;
+                            worldsave_names_free(&n2);
+                        } else if (e2 != NULL) {
+                            all_clean = 0;
+                        }
+                    }
+                    EXPECT(all_clean, "names truncation paths");
+                }
+                worldsave_names_free(&nm);
+            }
+        }
         worldsave_aiplayers_free(&aip);
     }
 

@@ -2732,3 +2732,97 @@ fail:
     *cursor_out = NULL;
     return 0;
 }
+
+/* ══ the NAMES block (FUN_00511e30, the seventh and LAST .pat sub-block)
+ * — the custom-ship-name state of the name-table singleton @ 0x6ddaa0
+ * (worldsave.h has the stream map; the asset-pool derivations and the
+ * post-block FUN_005131b0 ship-name resolver are seamed there too) ══ */
+
+void worldsave_names_free(ws_names_t *nm)
+{
+    int i;
+    for (i = 0; i < 3; i++) free(nm->lists[i]);
+    free(nm->pool);
+    free(nm->offsets);
+    memset(nm, 0, sizeof(*nm));
+}
+
+int worldsave_names_read(ws_names_t *nm, const uint8_t *cur,
+                         const uint8_t *end, const uint8_t **cursor_out)
+{
+    int i, l;
+
+    memset(nm, 0, sizeof(*nm));
+
+    /* 1. the 0x28 town-name strings — read past, never stored (retail
+     * re-derives the per-town name globals from the ASSET pool) */
+    for (i = 0; i < 0x28; i++) {
+        do {
+            if (!have(cur, end, 1)) goto fail;
+        } while (*cur++ != 0);
+    }
+
+    /* 2. the three '#'-terminated custom-name lists. Retail zeroes 20
+     * pool slots from the asset start index, then copies each string
+     * with the 0x17-char clamp (chars beyond it overwrite the last
+     * cell, so the effective max is 0x16 + NUL) — reproduced per entry
+     * into lists[l][k]. */
+    for (l = 0; l < 3; l++) {
+        if (!have(cur, end, 1)) goto fail;
+        while (*cur != '#') {
+            char e[0x18];
+            char *d = e;
+            int n = 1;
+            memset(e, 0, sizeof(e));
+            for (;;) {
+                char c;
+                if (!have(cur, end, 1)) goto fail;
+                c = (char)*cur++;
+                n++;
+                *d = c;
+                if (n < 0x18) d++;
+                if (c == 0) break;
+            }
+            {
+                char (*nl)[0x18] = realloc(nm->lists[l],
+                        ((size_t)nm->list_count[l] + 1) * 0x18);
+                if (!nl) goto fail;
+                nm->lists[l] = nl;
+                memcpy(nm->lists[l][nm->list_count[l]], e, 0x18);
+                nm->list_count[l]++;
+            }
+            if (!have(cur, end, 1)) goto fail;
+        }
+        cur++;                              /* the '#' terminator */
+    }
+
+    /* 3. (retail: the per-merchant FUN_004f6420/FUN_004f6450 name-
+     * pointer derivation runs here — asset lookups, cursor-neutral) */
+
+    /* 4. the extra-names pool + the offsets rebuild */
+    if (!rd((uint8_t *)&nm->extra_count, 0, &cur, end, 2)) goto fail;
+    if (!rd((uint8_t *)&nm->pool_size, 0, &cur, end, 2)) goto fail;
+    if (nm->pool_size) {
+        nm->pool = malloc(nm->pool_size);
+        if (!nm->pool) goto fail;
+        if (!rd(nm->pool, 0, &cur, end, nm->pool_size)) goto fail;
+    }
+    nm->offsets = calloc((size_t)nm->extra_count + 1, sizeof(uint16_t));
+    if (!nm->offsets) goto fail;
+    for (i = 1; i < nm->extra_count; i++) {
+        uint16_t o = nm->offsets[i - 1];
+        while (o < nm->pool_size && nm->pool[o]) o++;
+        /* retail's pool is rounded up + zero-padded, so its walk always
+         * terminates; an unterminated save pool fails here instead */
+        if (o >= nm->pool_size) goto fail;
+        nm->offsets[i] = (uint16_t)(o + 1);
+    }
+    nm->offsets[nm->extra_count] = nm->pool_size;
+
+    *cursor_out = cur;
+    return 1;
+fail:
+    worldsave_names_free(nm);
+    *cursor_out = NULL;
+    return 0;
+}

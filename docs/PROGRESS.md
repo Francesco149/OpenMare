@@ -7,6 +7,37 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-03 (pm110b) — M3: `FUN_00549f40` CLOSED — the NAMES block PORTED (`worldsave_names_read` = FUN_00511e30: 40 read-past town names, three 20-slot custom-name lists, the christened-ship pool with its on-load offset-table rebuild) and the whole `.pat` main state now parses with ZERO trailing slack — the final 0xAFFE is byte-exactly the last dword of all 12 fixtures (quirk #94; suite 2123 checks)
+
+Same-session continuation of pm110 (pick 2 fell immediately): FUN_00511e30
+turned out to be the NAMES block, and everything after it in FUN_00549f40
+is cursor-neutral — the FUN_005131b0 ship-name resolver (per-merchant
+chains + the five fleet controllers, with a hardcoded legacy-id remap
+"Adler der See"/"Altes Fass"/"Willeharm"/… — patch-era compat in the
+loader), the FUN_004f6420/FUN_004f6450 merchant name-pointer pass and the
+FUN_005048c0/FUN_004d60b0 bring-ups, all needing ASSET name pools the host
+port doesn't load (seamed, documented). The christened-ship pools decode
+to exactly the scenario names the resolver remaps ("Pirat 1..3",
+"Seegurke", "Altes Fass") — a nice internal cross-check.
+
+**Milestone: every byte of the `.pat` main state deserializes.** Seven
+sub-blocks, all 0xAFFE-exact across the 12 shipped v0x82 fixtures, and the
+buffer is consumed to the very last dword. Remaining in the save chain:
+only the `.pst` second half (FUN_0054da60 — the tutorials ship `.pst`
+members, so fixtures exist).
+
+### Next session — likely picks
+
+1. **Wire the loaded state into the live drop-in** (pm109/pm110 pick 1,
+   unchanged and now strictly more attractive: the whole main state
+   loads).
+2. **The `.pst` second half** (`FUN_0054da60`, 911 B, same length-prefixed
+   shape + `FUN_0054ca20` merchant-record ctor + the 0x50020000 length
+   bias): Tut0.pst is already a shipped fixture; same oracle workflow.
+3. **The v0x4d campaign-chapter divergence** (unchanged; needs a retail
+   frida capture).
+
+
 ## 2026-07-03 (pm110) — M3: the `.pat` AI-PLAYER/PIRATE block PORTED — `worldsave_aiplayers_read` = FUN_00611ae0, the serialized Class11 singleton (0x6e55d0): the polymorphic class pair (0x1e98 base / 0x2f24 extended, save-byte-selected, virtual deserialize), per-ship unit chains (FUN_0061a880 + the FUN_006263d0 ship-controller record), the auto-route records, and the FUN_00612a20 pirate↔prey registration replay; 12/12 fixtures land on the next 0xAFFE (quirk #93; suite now 2108 checks + a new mission-7 fixture)
 
 Continuation of pm109's pick 2 — the "genuine class-hierarchy RE campaign"

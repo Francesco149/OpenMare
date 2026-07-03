@@ -330,9 +330,30 @@ empty in 9 fixtures; missions 6/7 + tutorial 4 exercise both chains, and
 mission 7 the registration tail (now a shipped test fixture,
 `tests/fixtures/savegame/7.pat`).
 
-**Still unported in the chain:** `FUN_00511e30`, the per-merchant
-SHIPS-list fixup `FUN_005131b0`, and the `.pst` second half
-(`FUN_0054da60`).
+## Block 7 — the NAMES block (`FUN_00511e30`, PORTED) — `FUN_00549f40` CLOSED
+
+The custom-ship-name state of the name-table singleton @ 0x6ddaa0 (ecx
+r2-confirmed at the 0x54a1c8 call site). Quirk #94. Port:
+`worldsave_names_read` / `ws_names_t` (the stream map lives in the
+worldsave.h header comment): 0x28 town-name strings read PAST (retail
+re-derives the per-town name globals from the ASSET pool), three
+'#'-terminated 20-slot custom-name lists (0x17-char write clamp), the
+cursor-neutral merchant name-pointer pass (`FUN_004f6420`/`FUN_004f6450`,
+seamed), then the christened-ship pool (u16 count + u16 size + bytes;
+offset table REBUILT by walking NULs). 12/12 fixtures: exactly 20/20/20
+list entries; extras 0-4 ("Pirat 1..3", "Seegurke", "Altes Fass", …).
+
+After the block, `FUN_00549f40`'s tail is all cursor-neutral: the
+`FUN_005131b0` ship-name resolver over every merchant ship chain
+(`FUN_005303c0` + merchant+0xe) and the five fleet controllers
+(0x6dd7ac..0x6dd7bc), with the quirk-#94 legacy-id remap — needs the
+ASSET name pools, seamed; then the bring-ups `FUN_005048c0` /
+`FUN_004d60b0`; then ONE final discarded marker dword. That 0xAFFE is
+the LAST dword of every decompressed `.pat` (12/12 — the main state
+parses with zero trailing slack).
+
+**Still unported in the chain:** only the `.pst` second half
+(`FUN_0054da60`) — the `.pat` main state is fully walked.
 
 **The `0xAFFE` block markers are discarded.** Every length-prefix-looking
 dword `FUN_00549f40` reads between sub-blocks goes into a local that is never

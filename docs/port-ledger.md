@@ -14,12 +14,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **4164** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 5018
 - non-thunk engine functions total: 9182 (of 9217 incl. thunks)
-- touched: **224** (5.0% of engine-proper) — tested 176, ported 48
-- code bytes touched: **6.9%** (121,460 / 1,767,587 B of engine-proper)
-- unported: **8958**
+- touched: **229** (5.1% of engine-proper) — tested 181, ported 48
+- code bytes touched: **7.0%** (124,332 / 1,767,587 B of engine-proper)
+- unported: **8953**
 - orphan refs in src/ not in this table: 50 (34 are SGL-DLL `0x05*`, 16 other)
 
-## tested (176) — ported + host unit suite
+## tested (181) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -60,6 +60,8 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4f3a40 | FUN_004f3a40 | 133 | worldsave.c, worldsave.h |
 | 0x4f4100 | FUN_004f4100 | 419 | worldsave.c, worldsave.h |
 | 0x4f6240 | FUN_004f6240 | 467 | worldsave.c, worldsave.h |
+| 0x4f6420 | FUN_004f6420 | 46 | worldsave.c, worldsave.h |
+| 0x4f6450 | FUN_004f6450 | 27 | worldsave.c, worldsave.h |
 | 0x4f6fa0 | FUN_004f6fa0 | 789 | worldsave.c, worldsave.h |
 | 0x4f8690 | FUN_004f8690 | 423 | trade_book.c, trade_book.h, trade_op.h |
 | 0x4f8840 | FUN_004f8840 | 413 | trade_book.c, trade_book.h, trade_op.h |
@@ -87,6 +89,9 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x510070 | FUN_00510070 | 117 | worldsave.c, worldsave.h |
 | 0x511270 | FUN_00511270 | 1027 | worldsave.c |
 | 0x511690 | FUN_00511690 | 87 | worldsave.c, worldsave.h |
+| 0x511e30 | FUN_00511e30 | 910 | worldsave.c, worldsave.h |
+| 0x512d40 | FUN_00512d40 | 626 | worldsave.h |
+| 0x5131b0 | FUN_005131b0 | 1263 | worldsave.c, worldsave.h |
 | 0x513720 | FUN_00513720 | 54 | worldsave.c, worldsave.h |
 | 0x5138b0 | FUN_005138b0 | 389 | worldsave.c, worldsave.h |
 | 0x513a40 | FUN_00513a40 | 352 | worldsave.c |

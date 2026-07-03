@@ -3470,3 +3470,40 @@ quirk #91 era).
 > `FUN_00612a20`. Ported: `worldsave_aiplayers_read`
 > (`src/worldsave.{c,h}`; tests/test_worldsave.c). Full map:
 > `findings/save-game-format.md`.
+
+## 94. The last `.pat` sub-block is the NAMES block — 40 town names retail reads PAST, three 20-slot custom lists with a 0x17-char write clamp, and a christened-ship pool whose offset table is REBUILT on load; the final 0xAFFE is the file's last dword
+
+Found closing `FUN_00549f40` (the seventh sub-block, `FUN_00511e30` — the
+name-table singleton @ 0x6ddaa0):
+
+1. **The save's 40 town-name strings are dead data**: retail walks past
+   them and re-derives the per-town global name pointers
+   (`DAT_006dd960`/`DAT_006dda00`) from the ASSET name pool through the
+   quirk-#91 slot→id table — the same read-past-never-store pattern as
+   the gw+0xe4 node blobs.
+2. **The three '#'-terminated custom-name lists** land in the singleton's
+   list pools from asset-derived start indices, 20 slots zeroed first,
+   each string copied through a `< 0x18` cursor clamp (chars beyond 0x16
+   pile onto the last cell, the NUL included — effective max 0x16 chars).
+   Every shipped fixture carries exactly 20/20/20.
+3. **The christened-ship pool** (u16 count + u16 size + bytes — "Pirat
+   1..3", "Seegurke", "Altes Fass"…) extends the name-id space
+   (+0xdc = count+0x20) and its offset table is NOT saved — retail
+   rebuilds it by walking the NULs (offsets[0]=0, table[count]=size).
+   The post-block `FUN_005131b0` resolver then re-canonicalizes every
+   ship's name-id against the pools, with a hardcoded legacy remap for
+   ids 300/0x12d/0x12e/0x12f ("Adler der See"→2, "Altes Fass"→9,
+   "Willeharm"→0x124, "Sturmwind"→0x107, "Windgurke"→0x125,
+   "Klabauter"→0x88, "Seepott"→0xe1, "Susanna"→0x108 …) — patch-era
+   compatibility baked into the loader.
+4. After the names block `FUN_00549f40` reads ONE more discarded marker
+   dword and returns — and that 0xAFFE is byte-exactly the LAST dword of
+   every decompressed `.pat` (12/12 fixtures): the main state has no
+   trailing slack at all.
+
+> 📍 `FUN_00511e30` @ 0x511e30 (ecx = 0x6ddaa0 at the 0x54a1c8 call
+> site); resolver `FUN_005131b0` + generator `FUN_00512d40`; merchant
+> name-pointer pass `FUN_004f6420`/`FUN_004f6450`; post-load bring-ups
+> `FUN_005048c0`/`FUN_004d60b0` (cursor-neutral, unported). Ported:
+> `worldsave_names_read` (`src/worldsave.{c,h}`). Map:
+> `findings/save-game-format.md`.

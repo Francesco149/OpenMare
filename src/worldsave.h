@@ -493,4 +493,55 @@ int worldsave_aiplayers_read(ws_aiplayers_t *ap, const ws_ships_t *sh,
                              unsigned ver, const uint8_t **cursor_out);
 void worldsave_aiplayers_free(ws_aiplayers_t *ap);
 
+/* ── the NAMES block (FUN_00511e30, the seventh and LAST sub-block) ──
+ *
+ * The custom-SHIP-NAME state of the name-table singleton @ 0x6ddaa0
+ * (standard-name pools +0xb4/+0xb8 with offset tables +0xc8/+0xcc and
+ * counts +0xd8/+0xda come from game assets, not the save). Stream:
+ *
+ *   1. 0x28 town-name strings — retail reads PAST them (the per-town
+ *      global name pointers DAT_006dd960/DAT_006dda00 are re-derived
+ *      from the ASSET pool through the gw+0x18 slot->id table, quirk
+ *      #91's DAT_006de4b8) — discarded here like retail;
+ *   2. three '#'-terminated custom-name LISTS, written into the
+ *      singleton's three list pools (+0xa8/+0xac/+0xb0, offset tables
+ *      +0xbc/+0xc0/+0xc4) from the asset-derived start indices
+ *      +0xd0/+0xd2/+0xd6, 20 slots zeroed first, each entry clamped to
+ *      0x17 chars retail-style (every fixture ships exactly 20/20/20);
+ *   3. (retail: a per-merchant FUN_004f6420/FUN_004f6450 pass deriving
+ *      the merchant name pointers +0xe8/+0xe4 from the asset pools —
+ *      cursor-neutral, seamed);
+ *   4. the EXTRA-NAMES pool: u16 count + u16 pool size + the pool bytes
+ *      (the scenario's christened ship names — "Pirat 1..3", "Seegurke",
+ *      "Altes Fass" …); the singleton grows its id space (+0xdc =
+ *      count + 0x20, +0xda = standard + count) and REBUILDS the offset
+ *      table by walking the NULs (offsets[0] = 0, offsets[count] =
+ *      pool size) — reproduced here.
+ *
+ * After this block FUN_00549f40 runs the cursor-neutral ship-name
+ * resolver FUN_005131b0 over every merchant ship chain and the five
+ * fleet controllers (legacy-id remap table "Adler der See"/"Altes
+ * Fass"/… + pool lookups + the FUN_00512d40 generator — needs the ASSET
+ * name pools, seamed), reads ONE final discarded marker dword (0xAFFE —
+ * the last 4 bytes of every shipped .pat) and returns: the `.pat` main
+ * state is fully walked. */
+typedef struct {
+    char    (*lists[3])[0x18]; /* the three custom-name lists, in stream
+                                * order, entries clamped like retail */
+    uint16_t  list_count[3];
+    uint16_t  extra_count;     /* christened-name count (ids above the
+                                * standard space) */
+    uint16_t  pool_size;
+    uint8_t  *pool;            /* the extra-names pool, verbatim */
+    uint16_t *offsets;         /* [extra_count + 1], rebuilt; last =
+                                * pool_size */
+} ws_names_t;
+
+/* `cur` starts after the block's 0xAFFE marker dword. (Retail passes the
+ * .pat version too but never reads it — not a parameter here.) Same
+ * return convention as the other block readers. */
+int worldsave_names_read(ws_names_t *nm, const uint8_t *cur,
+                         const uint8_t *end, const uint8_t **cursor_out);
+void worldsave_names_free(ws_names_t *nm);
+
 #endif /* OPENMARE_WORLDSAVE_H */
