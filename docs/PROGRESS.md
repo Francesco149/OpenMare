@@ -7,6 +7,28 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-03 (pm110f) — M3: top-bar GOLD wired to the loaded merchant — `worldrender_set_money_live` snaps the quirk-#49 odometer to the loaded balance; the headless grab now shows "760.737" + "14.May 1300", BOTH readouts live from `missav\1.pat` (feed: pm110f) — session close: six commits, quirks #93-#95, the complete save chain + a booting drop-in
+
+Small closer on pm110e's pick 1a. The odometer's roll stays what it is (the
+new-game intro animation 0→30.000); a LOAD snaps display+target to the
+loaded value, and later live changes roll from there. **Player-id
+assumption documented in main.c**: merchant 0 — retail resolves the local
+player from the save DESCRIPTOR's 8-slot table (FUN_0043d030 reads
+desc+0x1d4/+0x204 into DAT_006dfc14), which the port doesn't parse yet;
+parsing the descriptor is the clean fix and would also unlock save-slot
+metadata (player name, difficulty) for a load-game UI.
+
+Operational note for future headless live runs: pass `--input-trace` as a
+WINDOWS UNC path (`\\wsl.localhost\NixOS\opt\src\OpenMare\traces\...`) —
+the exe auto-cds to the game dir, so the repo-relative form silently fails
+to load and the run idles at MAIN_MENU.
+
+**Deferred for human eyes (next session):** the pm110e/f top-bar frames on
+a visible window (both pushed to the feed), and whether booting a mission
+should ALSO switch the terrain/minimap to the mission map (currently
+town-0 Lübeck renders under mission-1 Edinburgh state — the DAT_006de4e0
+town-id→terrain remap is the missing piece).
+
 ## 2026-07-03 (pm110e) — M3: the DROP-IN boots from a mission save — `--load-missav N` wires worldstate into the live menu walk: Menu → Single Game → Start now seeds the sim from `missav\N.pat` through the in-process CPR read + savegame_decompress + the seven-block chain + the adapter; the top-bar date renders the LOADED tick ("14.May 1300" headless-grabbed at frame 420, pushed to the feed) — visual re-confirm deferred to the next human session
 
 The second half of pick 1, live in the mingw32 build. `enter_ingame_from_
