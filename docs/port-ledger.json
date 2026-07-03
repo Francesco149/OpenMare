@@ -6,11 +6,11 @@
   "non_thunk_functions": 9182,
   "engine_proper_functions": 4164,
   "library_tail_functions": 5018,
-  "tested": 92,
+  "tested": 93,
   "ported": 48,
-  "unported": 9042,
+  "unported": 9041,
   "orphan_refs_not_in_function_table": 49,
-  "touched": 140,
+  "touched": 141,
   "pct_touched": 3.3,
   "pct_tested": 2.1,
   "engine_proper_touched": 136,
@@ -34543,8 +34543,11 @@
    "name": "FUN_006387e0",
    "size": 385,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/savegame.c",
+    "src/savegame.h"
+   ]
   },
   {
    "va": "0x638980",

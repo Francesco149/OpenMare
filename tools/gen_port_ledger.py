@@ -137,7 +137,17 @@ CURRENT_PHASE = (
     "records — the 0x9f8 town + 0x650 merchant + a live SHIPS array + a "
     "world-load deserializer to populate the views these ports read — plus "
     "the op-queue that dispatches the transaction and the tick callees' "
-    "remaining data models."
+    "remaining data models. That deserializer path is now ENTERED (pm108, "
+    "findings/save-game-format.md): the load-save chain (FUN_004335b0 -> "
+    "header FUN_00547be0 -> loader FUN_005476e0 -> the .pat/.pst record "
+    "deserializers FUN_00549f40/FUN_0054da60) is mapped, and its KEYSTONE — "
+    "the bitstream-LZSS container codec every save member (and every .rou) is "
+    "packed with, FUN_006387e0 — is PORTED (src/savegame.{c,h}, quirk #90, "
+    "host-tested vs the shipped missav\\* scenarios, the deterministic save "
+    "fixtures a fresh RNG-seeded game can't provide). Next: port the record "
+    "sub-deserializers (first FUN_0052fb60, the towns/economy block) over "
+    "economy-records.md's field maps, decompressed-fixture-validated — the "
+    "live economy data the ported trade loop finally reads."
 )
 CURRENT_BLOCKER = (
     "None hard-blocking. Top fidelity item: the water palette loads "

@@ -7,6 +7,83 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-03 (pm108) — M3: the save-game format cracked + the container LZSS codec PORTED — `docs/findings/save-game-format.md` maps the load-save chain (`FUN_004335b0` → header `FUN_00547be0` → loader `FUN_005476e0` → the `.pat`/`.pst` deserializers `FUN_00549f40`/`FUN_0054da60`) and its member naming, and `src/savegame.{c,h}` = `FUN_006387e0` (the bitstream-LZSS every save member + `.rou` file is packed with) — the keystone that turns the 26 shipped `missav\*` scenarios into deterministic, decompressed economy fixtures (quirk #90)
+
+Continuation of pm107's gameplay-trace campaign, **pick 1** (the load-save
+economy deserializer — the top trade-loop chip, since the trade loop's pure
+functions are all ported but nothing populates the runtime records). Done,
+host-tested, one logical unit. Autonomous session (pure C + host suite + r2 RE +
+the `p3-lib` reference; no visual/human verification).
+
+**The fixture problem — solved, not deferred.** pm107 flagged pick 1 as needing
+a real save file (a fresh game generates its economy from RNG — non-portable,
+non-testable per `determinism.md` #4). This session found the fixtures already
+ship: `p2arch0_eng.cpr` carries **26 `MISSAV\` members** — the mission /
+tutorial / campaign scenarios, each a deterministic `.pat` (main state, +
+`.pst` second half for the tutorials). Extractable straight from the CPR by
+name; no live game needed. That turns pick 1 from "blocked on a save" into a
+concrete, ground-truth-validated port.
+
+**The load-save chain, mapped end to end** (`save-game-format.md`). The
+orchestrator `FUN_004335b0` (the `FUN_00498760` new-game twin) is only the
+post-load sim bring-up; the reads are `FUN_00547be0` (a version-gated descriptor
+header) + `FUN_005476e0` (the state loader). The loader reads TWO members per
+slot — `<prefix>\<name>.pat` (→ `FUN_00549f40`, main state) and `.pst` (→
+`FUN_0054da60`, second half) — where `<prefix>` is the save class (`Save_Ein\`
+single / `Save_Kam\` campaign / `Save_Mehr\` MP / `MISSAV\` mission). Both
+members are **codec streams**: the loader mmaps them, reads a 4-byte length
+header, and (if compressed) decompresses via `FUN_0054c480` → `FUN_006387e0`
+before handing the buffer to the deserializer.
+
+**Ported the container codec `FUN_006387e0`** — `src/savegame.{c,h}`
+`savegame_decompress`. It's the engine's bitstream **LZSS**, shared by every
+save member AND every `.rou` trade-route file (one routine, many file types).
+Byte-verified from `pdf @ 0x6387e0` + the two lookup tables dumped from the
+binary, and cross-checked against `p3-lib/p3-rou`'s independent `.rou`
+reimplementation. Two load-bearing subtleties (quirk #90): the `int32` length
+header is **signed tri-state** (`>0` compressed / `<0` stored-verbatim / `0`
+empty), and the count-continuation loop uses **one `2^n−1` mask table for both
+the mask and the all-ones terminator** — `p3-rou` splits it into two tables and
+carries a typo at index 13 (`0x1ff` for `0xfff`), which retail's single-table
+read structurally can't have (masks derived arithmetically here). One house
+defensive deviation (retail trusts the archive and never bounds-checks its
+cursor; the port refuses to over-read / underflow). Host-tested
+(`tests/test_savegame.c`, 39 checks): the real `missav\1.pat` (190 164 →
+**955 484 B**, starts `fe af 82 00` = Lübeck) + `Tut0.pst` (357 988 →
+**1 099 328 B**), validated by decompressed length + FNV-1a + spot bytes; plus
+hand-built synthetic streams (empty / stored / literal / overlapping back-ref /
+varlen count) + the defensive error paths. Exact-length match is a strong oracle
+— any bit-level desync mis-sizes the output. Full suite green (877 checks incl.
+the new 39); mingw drop-in links clean (`savegame.c` globbed into the build).
+
+**Why the codec is the right keystone, not a detour.** The two record
+deserializers (`FUN_00549f40`/`FUN_0054da60`) are each a sequential walk of ~8
+length-prefixed sub-blocks (towns/ships/office/…) — a genuine multi-session
+tree. Decompression gates ALL of it: without it the `.pat`/`.pst` bytes are
+opaque. With `savegame_decompress` landed + the fixtures extracted, the next
+session decompresses a real save and ports sub-decoders one at a time against
+`economy-records.md`'s field maps, each host-validated against the decompressed
+ground truth — the established parser pattern (town/navmap/tow), now unblocked
+for the live economy.
+
+### Next session — likely picks
+
+1. **Port `FUN_0052fb60` — the `.pat` towns/economy sub-block** (the first +
+   version-gated decoder in `FUN_00549f40`'s chain). Decode the `0x9f8` town
+   records over `economy-records.md`'s field map (stocks / price thresholds /
+   demand / gold), host-tested by decompressing `1.pat` and asserting the
+   recovered town state — the first **live, deterministic** economy data the
+   ported trade loop (`economy.c`/`trade_op.c`) can read. The concrete unblock
+   of the whole M3 trade loop.
+2. **Map the rest of `FUN_00549f40`'s chain** (`FUN_00504230`/`004d6350`/
+   `004d4bc0`/`004d81e0`/`00611ae0`/`00511e30`) + `FUN_0054da60` (`.pst`) — which
+   sub-block carries merchants (`0x650`), offices (`0x44c`), ships (`0x180`);
+   cross-ref the per-merchant SHIPS-list fixup `FUN_005131b0` at the tail.
+3. **The per-town/merchant field-map deep dive** (pm106/pm107 pick 2, still
+   open) — name the opaque town `+0x2c8/+0x2d4/+0x2d8..+0x2e0` + merchant
+   `+0x124/+0x464` by their writers; now cross-checkable against a decompressed
+   save's actual bytes.
+
 ## 2026-07-03 (pm107) — M3: the GAME_WORLD economic-record MODEL mapped + the office (Kontor) directory lookup PORTED — `docs/findings/economy-records.md` decodes the three parallel entity arrays hanging off GAME_WORLD (`0x6de4a0`) — towns `+0x68` (= `DAT_006de508`, stride `0x9f8`) / offices `+0x74` (stride `0x44c`) / merchants `+0x78` (stride `0x650`) — and their accessors; `src/office.{c,h}` ports the per-town office-chain read lookup (`FUN_005308a0`, `alloc_flag=0` — the form all six trade ops call), closing `trade_op.h`'s `resolve_office` seam's read path (quirk #89)
 
 Continuation of pm106's gameplay-trace campaign, **pick 1** (wire the

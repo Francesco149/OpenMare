@@ -56,6 +56,7 @@ loaded at 0x05000000). Docs note which binary they cover.
 |-----|--------|
 | [cpr-archives.md](cpr-archives.md) | CPR archive format (`p2arch*_eng.cpr`) — index pages, Latin-1 path entries; cross-ref p3modding spec + `tools/extract/cpr.py` / `src/arc.c` |
 | [save-load.md](save-load.md) | **M2 world-load** — the binary save/scenario deserializer (resolved). The `CArcFile` read API over `Archiver.dll`; the world-load file set + each file's deserializer (static-verified); the `.town` terrain-grid format + `.spawn`/`.nodes` record lists; new-game (`FUN_00498760`) vs load-save (`FUN_004335b0`) orchestrators. Located via the new `--arc-file-trace` probe |
+| [save-game-format.md](save-game-format.md) | **M3 save-game format** — the load-save chain (`FUN_004335b0` → header `FUN_00547be0` → loader `FUN_005476e0` → deserializers `FUN_00549f40` `.pat` / `FUN_0054da60` `.pst`), member naming (`Save_Ein\`/`Kam\`/`Mehr\`/`MISSAV\` + `.pat`/`.pst`), and the shipped `missav\*` scenarios as deterministic fixtures. **The container codec `FUN_006387e0` (bitstream LZSS, shared with `.rou`) is PORTED** (`src/savegame.{c,h}`, quirk #90, host-tested vs real `1.pat`/`Tut0.pst`) — the keystone that makes every save member readable. The two record deserializers are scoped for next session (first chip: `FUN_0052fb60` towns/economy over `economy-records.md`) |
 
 ## Input
 

@@ -3310,3 +3310,30 @@ Op read path triggers — so the port omits it (documented boundary).
 > directory; read path `0x5308a0..0x530975`). Ported (read path): `src/office.{c,h}`
 > `office_find`, host-tested (`tests/test_office.c`, 23 checks). Full model:
 > `findings/economy-records.md`.
+
+## 90. Save/`.rou` files share one bitstream-LZSS codec whose header sign picks compressed vs stored, and whose count/offset masks are one `2^n−1` table (not two)
+
+Every `.pat`/`.pst` save member and every `.rou` trade-route file is packed with
+the same routine, `FUN_006387e0` (@ 0x6387e0). Two load-bearing subtleties a
+naive port gets wrong:
+
+1. **The `int32` length header is signed and tri-state.** `> 0` = compressed
+   (value = exact decompressed length); `< 0` = **stored** (`-header` verbatim
+   bytes follow); `== 0` = empty. The state loader `FUN_005476e0` *also* reads
+   the header itself for `malloc(header & 0x3fffffff)` (top two bits are codec
+   flags) and only routes `header > 0` through the codec — but the codec
+   function honours all three, so a faithful port must too.
+2. **The count-continuation loop uses ONE `2^n−1` mask table for both the mask
+   AND the all-ones terminator test** (retail `[ecx*4 + 0x6c7bcc]`, read twice
+   per group). The independent `p3-lib/p3-rou` reference splits this into two
+   tables and carries a transcription typo (`BITMASKS_TABLE_2[13] = 0x1ff`
+   where the pattern demands `0xfff`); because retail reads the *same* table for
+   both, the values can never disagree. Derive the masks arithmetically
+   (`(1u<<e)-1`) and the bug can't exist.
+
+The bitstream is LSB-first over 32-bit LE words (== LSB-first over the byte
+stream, so no 4-byte over-read needed). Back-references copy byte-at-a-time so
+overlapping runs replicate (LZ77); the offset table `DEC @ 0x6c7b68` gives
+prefix-free distance ranges. Ported: `src/savegame.{c,h}` `savegame_decompress`,
+host-tested against real `missav\*.pat`/`.pst` (`tests/test_savegame.c`, 39
+checks). Full chain + fixtures: `findings/save-game-format.md`.

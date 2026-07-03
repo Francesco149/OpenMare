@@ -916,3 +916,10 @@ against `docs/decompiled/functions.csv`.
   - **scrollmap render** consuming the decoded grid — the visible M2 payoff.
 - `FUN_004335b0` (load-save) vs `FUN_00498760` (new-game) divergence — where a
   *saved* game injects live entity/economy state on top of the scenario base.
+  **Entered — see [`save-game-format.md`](save-game-format.md).** The chain is
+  `FUN_004335b0` → header `FUN_00547be0` → loader `FUN_005476e0` → the two
+  deserializers `FUN_00549f40` (`.pat` main state) / `FUN_0054da60` (`.pst`).
+  Every member is packed with the bitstream-LZSS **container codec `FUN_006387e0`
+  (now PORTED**, `src/savegame.{c,h}`, quirk #90), and the shipped `missav\*`
+  scenarios are the deterministic save fixtures. The record deserializers
+  themselves are the next multi-session chip (first: `FUN_0052fb60` towns).

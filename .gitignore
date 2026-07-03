@@ -24,6 +24,8 @@ tests/fixtures/**/*.nodes
 tests/fixtures/**/*.dat
 tests/fixtures/**/*.tow
 tests/fixtures/**/*.lcr
+tests/fixtures/**/*.pat
+tests/fixtures/**/*.pst
 
 # ─── Ghidra projects (large, contain analysis state derived from original) ─
 ghidra/projects/
