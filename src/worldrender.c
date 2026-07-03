@@ -785,10 +785,12 @@ static const char TOPBAR_KONTOR[] = "1";
 static void *g_einw_tex;     /* images/einwohner_haus_TP.tga ([TEX16033]) */
 static void *g_topbar_font;  /* main.c font slot 2 (TopFontID=2) */
 static int  g_money_shown = MONEY_DISPLAY_0;
+static int  g_money_target = MONEY_TARGET;
 static int  g_money_ticks;   /* worldrender_draw calls (1-based via ++) */
 static char g_money_str[16] = "10.007";
 
 void worldrender_set_topbar_font(void *font) { g_topbar_font = font; }
+
 
 /* "%u.%s %u" — retail's live date formatter (day, month abbrev, year); see
  * gameworld_date_from_tick's doc comment for the tick->date derivation. */
@@ -813,6 +815,17 @@ static void topbar_fmt_money(char *dst, size_t cap, int v)
     }
     dst[o] = 0;
 }
+/* Wire the money readout to a LIVE balance (the --load-missav path).
+ * A save load snaps the display — the quirk-#49 odometer roll is the
+ * NEW-GAME intro animation (0 -> the 30.000 scenario start), not a load
+ * behavior; subsequent live changes keep rolling through the odometer
+ * toward whatever the latest target is. */
+void worldrender_set_money_live(int value)
+{
+    g_money_target = value;
+    g_money_shown  = value;
+    topbar_fmt_money(g_money_str, sizeof g_money_str, g_money_shown);
+}
 
 /* One odometer step: the largest (10^k + 7) that fits the remaining gap;
  * when not even 8 fits, snap to the target (the captured roll's last
@@ -822,7 +835,7 @@ static void money_odometer_step(void)
 {
     g_money_ticks++;
     if (g_money_ticks % MONEY_TICKS_PER_UPDATE) return;
-    int rem = MONEY_TARGET - g_money_shown;
+    int rem = g_money_target - g_money_shown;
     if (rem <= 0) return;
     int delta = 0;
     for (int p = 1; p <= rem - 7 && p <= 100000000; p *= 10)

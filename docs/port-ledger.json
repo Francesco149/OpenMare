@@ -3262,6 +3262,7 @@
    "is_thunk": false,
    "status": "tested",
    "src": [
+    "src/main.c",
     "src/menu_scene.c",
     "src/menu_scene.h"
    ]

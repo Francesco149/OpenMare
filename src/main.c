@@ -1233,6 +1233,13 @@ static int load_missav_state(int n)
                  n, g_worldstate.tmerch[0].gold, g_worldstate.econ[0].stock[0],
                  econ_price_buy(0, &g_worldstate.econ[0], 2000));
     }
+    /* Top-bar gold <- the loaded player merchant. PLAYER-ID ASSUMPTION:
+     * merchant 0 — retail resolves the local player from the save
+     * DESCRIPTOR's 8-slot table (FUN_0043d030 reads desc+0x1d4/+0x204
+     * -> DAT_006dfc14), which the port doesn't parse yet; the shipped
+     * single-player missions put the human in slot 0. */
+    if (g_gameworld.merchant_count > 0)
+        worldrender_set_money_live(g_worldstate.tmerch[0].gold);
     return 1;
 }
 

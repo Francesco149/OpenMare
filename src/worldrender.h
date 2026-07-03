@@ -53,6 +53,11 @@ void worldrender_set_scroll(int row, int col);
  * after the font slots load; NULL (the default) leaves the text undrawn. */
 void worldrender_set_topbar_font(void *font);
 
+/* Snap the top-bar money readout (and its odometer target) to a live
+ * balance — the --load-missav path feeds the loaded player merchant's
+ * gold here; without it the readout rolls to the new-game 30.000. */
+void worldrender_set_money_live(int value);
+
 /* Render `w`'s terrain (clipped to the map viewport) plus the static in-game
  * UI frame chrome (the GAMESCREEN0 top bar + right panel — see
  * docs/findings/ingame-ui-frame.md) into the active SGL render target, sized

@@ -24,7 +24,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | VA | name | size | src |
 |----|------|-----:|-----|
 | 0x40a8f0 | FUN_0040a8f0 | 4 | trade_window.c |
-| 0x43d030 | FUN_0043d030 | 4029 | menu_scene.c, menu_scene.h |
+| 0x43d030 | FUN_0043d030 | 4029 | main.c, menu_scene.c, menu_scene.h |
 | 0x444ba0 | FUN_00444ba0 | 42 | worldsave.h |
 | 0x444d30 | FUN_00444d30 | 734 | navmap.c, navmap.h, worldload.h |
 | 0x445010 | FUN_00445010 | 3387 | worldsave.c, worldsave.h |
