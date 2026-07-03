@@ -355,6 +355,22 @@ parses with zero trailing slack).
 **The `.pst` second half is PORTED too** (`worldsave_pst_read`, quirk
 #95, below) — the ENTIRE load-save chain now deserializes.
 
+**The "descriptor" demystified (pm110f):** `FUN_00547be0` is not a
+separate-member reader — it re-opens `<prefix>\<name>.pat`, decompresses
+(or maps, when the leading length dword says stored), and copies the
+FIRST 0x28/0x3c/0x4c bytes after the version dword (the same version
+ladder) into the caller's buffer: the save-slot "descriptor" IS the
+`.pat`'s leading global-state header (the one `FUN_00549f40` loads into
+`DAT_006cc3e8`), peeked standalone for the load-game slot list. Known
+contents so far: a start-year u16 at +0x0 (0x514 = 1300 missions, 0x541
+= 1345 autosave), assorted mode/difficulty bytes (+0x8 clamps to 0xe
+unless +0xf == 6), and the player's home-town STRING near +0x27
+("L\xfcbeck", "Danzig"). The local-player MERCHANT ID is *not* here —
+`FUN_0043d030` (the post-load bring-up) reads it from an 8-slot table at
++0x1d4/+0x204 of a BIGGER setup object (the lobby/new-game settings
+record) into `DAT_006dfc14`; identifying that object is the open thread
+for replacing worldstate's merchant-0 player assumption.
+
 **Real-autosave validation:** the live GOG install's retail-1.51 autosave
 (`save/Ein/AUTO.pat` + `AUTO.pst`) parses end-to-end — the `.pat` is
 version **0x85** (above every shipped mission's 0x82, exercising the
