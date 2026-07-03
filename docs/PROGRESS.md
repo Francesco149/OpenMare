@@ -7,6 +7,42 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-03 (pm110e) — M3: the DROP-IN boots from a mission save — `--load-missav N` wires worldstate into the live menu walk: Menu → Single Game → Start now seeds the sim from `missav\N.pat` through the in-process CPR read + savegame_decompress + the seven-block chain + the adapter; the top-bar date renders the LOADED tick ("14.May 1300" headless-grabbed at frame 420, pushed to the feed) — visual re-confirm deferred to the next human session
+
+The second half of pick 1, live in the mingw32 build. `enter_ingame_from_
+subscreen` gains the missav path: after the town-0 terrain load and the
+new-game seed, `--load-missav N` reads `missav/N.pat` straight out of the
+mounted CPR (arc_read_member), decompresses, runs worldstate_from_pat and
+replaces g_gameworld with the LOADED state (tick/counts + the packed
+town/merchant/office arrays; g_worldstate owns the memory, freed at
+shutdown). Verified headless end-to-end: the new_game.seg.jsonl menu replay
+(NB: pass the trace as a Windows UNC path — the exe cd's to the game dir,
+so the old relative `traces/...` form silently fails) reaches INGAME@317
+with "--load-missav 1: v0x82, 24 towns / 37 merchants / 64 offices, 192
+ships / 32 convoys, tick 121506024 = 1300-05-13" in the log, runs clean to
+frame 600, and the frame-420 grab's top bar reads **"14.May 1300"** — the
+loaded tick (232/256 through 13 May) crossed midnight under the live
+worldtick. Feed: "pm110e: SIM boots from missav\1.pat".
+
+**Known gaps (deliberate, logged):** the top-bar GOLD readout still shows
+the baked 30.000 — not yet wired to the loaded merchant 0 (760,737); the
+terrain render stays town-0 (the town-id → terrain-index remap
+DAT_006de4e0 is the M2 integration tail); nothing consumes the loaded
+econ/ships state in-render yet beyond the date.
+
+### Next session — likely picks
+
+1. **Wire the visible readouts to the loaded state**: top-bar gold ←
+   tmerch[player].gold, and the trade window's price rows ← the loaded
+   econ_town_t (it currently opens on a demo model) — small, visible,
+   headless-verifiable chips that make the loaded economy TANGIBLE.
+2. **The tick against loaded state**: with real merchant/town arrays the
+   dispatcher's count-gated cases arm; watch a mission-1 day tick over
+   the loaded world and diff against a retail frida capture of the same
+   mission day (the determinism goal of the whole campaign).
+3. **The v0x4d campaign chapters** (unchanged; needs the frida capture).
+
+
 ## 2026-07-03 (pm110d) — M3: the LOADED WORLD becomes PLAYABLE STATE — `src/worldstate.{c,h}`, the save-state→runtime-model adapter: maps worldsave's byte images onto `gameworld_t` / `ships_t` (full field-wise ship/convoy/storm mapping) / `econ_town_t` / `trade_merchant_t`, and the ported trade ops EXECUTE against the loaded `missav\1.pat` — 10 barrels of grain in mission-start Edinburgh cost 143 gold, sell back for 136, everything round-trips (tests/test_worldstate.c, 189 checks)
 
 The first half of the standing pick 1 (wire the loaded state into the live

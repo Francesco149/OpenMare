@@ -54,6 +54,8 @@
 #include "worldrender.h"
 #include "minimap.h"
 #include "worldtick.h"
+#include "savegame.h"
+#include "worldstate.h"
 
 /* Class name is generated at runtime in register_window_class() to
  * mirror MFC's AfxRegisterWndClass output ("Afx:<hInst>:<style>:<cursor>
@@ -149,6 +151,10 @@ static int       g_skip_arc;        /* --no-arc: don't try to load + register th
 static int       g_load_town = -1;  /* --load-town N: dev trigger for the M2 live world-load (-1 = off) */
 static world_t   g_world;           /* the loaded town world (kept for the eventual scrollmap render) */
 static int       g_world_loaded;    /* 1 once g_world owns a world (needs world_free at shutdown) */
+static int       g_load_missav = -1;/* --load-missav N: boot the SIM from missav\N.pat via the M3
+                                     * save chain + worldstate adapter (-1 = off) */
+static worldstate_t g_worldstate;   /* the loaded .pat runtime state (owns g_gameworld's arrays) */
+static int       g_worldstate_loaded;
 /* GAME_WORLD / STATIC_OPERATIONS (src/worldtick.h) — seeded + ticking_enabled
  * flipped on in enter_ingame_from_subscreen(), advanced once per frame in
  * main_loop_body() while g_screen == SCREEN_INGAME. Not touched by the
@@ -871,6 +877,10 @@ static void sgl_shutdown(void)
         world_free(&g_world);
         g_world_loaded = 0;
     }
+    if (g_worldstate_loaded) {  /* --load-missav: release the loaded sim state */
+        worldstate_free(&g_worldstate);
+        g_worldstate_loaded = 0;
+    }
     menu_shutdown();          /* free the CPU colormap (atlas is renderer-owned) */
     subscreen_newgame_shutdown();  /* drop the sub-screen BG handle (renderer-owned) */
     if (g_input_trace_active) input_segtrace_free(&g_segtrace);
@@ -1167,6 +1177,65 @@ static void main_scene_push(int item, unsigned controller_va, int scene_id)
  * its own.  The world load is synchronous (like retail's frame-336 load
  * burst); the anchor-gated replay is turbo-immune, so the INGAME segment just
  * waits on the (now port-emitted) INGAME anchor. */
+/*
+ * --load-missav N: boot the SIM from the shipped mission scenario
+ * missav\N.pat — the M3 save chain (savegame_decompress + the worldsave
+ * seven-block walk, quirks #90-#95) through the worldstate adapter.
+ * Replaces the new-game tick/counts seed with the LOADED world: real
+ * towns/merchants/offices arrays, the loaded sim tick (mission 1 decodes
+ * to 13 May 1300 — the top-bar date will show it), and a live economy
+ * the trade ops can execute against. The terrain render stays town-0
+ * (the mission's town-id → terrain-index remap, retail DAT_006de4e0, is
+ * still the M2 integration tail's job). Returns 1 on success.
+ */
+static int load_missav_state(int n)
+{
+    char name[64];
+    void *raw = NULL;
+    int rawlen = 0;
+    uint8_t *dec = NULL;
+    size_t declen = 0;
+    int ok;
+
+    snprintf(name, sizeof(name), "missav/%d.pat", n);
+    if (!arc_read_member(g_sgl_archive, name, &raw, &rawlen)) {
+        snprintf(name, sizeof(name), "missav\\%d.pat", n);
+        if (!arc_read_member(g_sgl_archive, name, &raw, &rawlen)) {
+            log_line("--load-missav %d: member not found in the archive", n);
+            return 0;
+        }
+    }
+    ok = savegame_decompress(raw, (size_t)rawlen, &dec, &declen);
+    free(raw);
+    if (!ok) {
+        log_line("--load-missav %d: savegame_decompress failed", n);
+        return 0;
+    }
+    ok = worldstate_from_pat(&g_worldstate, dec, declen);
+    free(dec);
+    if (!ok) {
+        log_line("--load-missav %d: worldstate_from_pat failed", n);
+        return 0;
+    }
+    g_worldstate_loaded = 1;
+    g_gameworld = g_worldstate.gw;   /* struct copy; arrays owned by g_worldstate */
+    {
+        gameworld_date_t d = gameworld_date_from_tick(g_gameworld.tick);
+        log_line("--load-missav %d: v%#x, %u towns / %u merchants / %u offices, "
+                 "%u ships / %u convoys, tick %u = %u-%02u-%02u",
+                 n, g_worldstate.ver, g_gameworld.town_count,
+                 g_gameworld.merchant_count, g_gameworld.offices_count,
+                 g_worldstate.ships.ships_size, g_worldstate.ships.convoys_size,
+                 g_gameworld.tick, d.year, (unsigned)d.month + 1,
+                 (unsigned)d.day);
+        log_line("--load-missav %d: merchant 0 gold %d; town 0 grain stock %d, "
+                 "10 barrels cost %d gold (the live loaded economy)",
+                 n, g_worldstate.tmerch[0].gold, g_worldstate.econ[0].stock[0],
+                 econ_price_buy(0, &g_worldstate.econ[0], 2000));
+    }
+    return 1;
+}
+
 static void enter_ingame_from_subscreen(void)
 {
     if (!g_world_loaded) {
@@ -1187,6 +1256,13 @@ static void enter_ingame_from_subscreen(void)
             log_line("gameworld: tick seeded to %u (new-game epoch, "
                      "STARTJAHR=1345 default), ticking enabled",
                      g_gameworld.tick);
+
+            /* --load-missav N: swap the new-game seed for the LOADED
+             * mission state (tick + counts + the packed record arrays).
+             * Ticking stays enabled; the date/tick now advance from the
+             * mission's start instant. */
+            if (g_load_missav >= 0 && !g_worldstate_loaded)
+                load_missav_state(g_load_missav);
         }
     }
     if (g_world_loaded) {
@@ -1919,6 +1995,9 @@ static void parse_cmdline(LPSTR lpCmdLine)
             "  --load-town N     Dev: read+decode town N (.town/.spawn/.nodes\n"
             "                    + navdata + stadtplatz.tow) through the live\n"
             "                    CPR container and log the result (M2 path).\n"
+            "  --load-missav N   Dev: boot the SIM from missav\\N.pat (the M3\n"
+            "                    save chain + worldstate adapter) — loaded\n"
+            "                    tick/date, towns, merchants, ships, economy.\n"
             "  --grab-frame N    sgl_GrabScreen at frame N (default: 30, 0 = off).\n"
             "  --grab-range LO,HI  Grab every frame in [LO,HI] →\n"
             "                    grabs/seq_<frame>.bmp (animation capture).\n"
@@ -1963,6 +2042,9 @@ static void parse_cmdline(LPSTR lpCmdLine)
 
     p = strstr(lpCmdLine, "--load-town ");
     if (p) g_load_town = (int)strtol(p + 12, NULL, 10);
+
+    p = strstr(lpCmdLine, "--load-missav ");
+    if (p) g_load_missav = (int)strtol(p + 14, NULL, 10);
 
     if (strstr(lpCmdLine, "--render-town")) {
         g_render_town = 1;
