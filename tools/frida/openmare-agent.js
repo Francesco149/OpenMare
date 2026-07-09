@@ -501,6 +501,7 @@ function anchorTick(frame) {
             dumpScrollmapGeom(frame); dumpScrollmapObjects(frame);
             simWriteFinalize(frame);   // build done — emit the creator-chain summary
             simObjArm(state, frame);   // arm the leaf-blit trace for the next pass
+            g_tick_diff_armed = true;  // real daily ticks start now
         }
         armCaptureAtAnchor(state, frame);
         armSglProxy(state, frame);
@@ -2198,6 +2199,134 @@ function installCallTraceHooks() {
     log('call_trace: hooked ' + g_call_trace_n_ok + '/' +
         g_call_trace_vas.length + ' VAs (' + g_call_trace_n_fail + ' failed), ' +
         (g_call_trace_frames ? g_call_trace_frames.size + ' frame(s)' : 'every frame'));
+}
+
+// ─── tick-diff dumper (--tick-diff-va) ───────────────────────────────────
+// M3 determinism-diff ground truth. Hooks the ported case-0 daily callees
+// (FUN_005315c0 the economy, FUN_00535450 the office-presence tracker) and,
+// on their g_tick_diff_nth-th day-boundary firing, dumps the GAME_WORLD
+// econ+tracker state at onEnter (the callee's input) and onLeave (its
+// output). The port replays each callee over the 'enter' dump; its result
+// must reproduce the 'leave' dump byte-for-byte. Fully gated: inert unless
+// cfg.tick_diff_vas is non-empty, and it only READS memory + send()s — never
+// touches game or input state, so it can't perturb the replay path.
+const TD_GW = 0x6de4a0;                 // GAME_WORLD fixed VA (quirk #57)
+let g_tick_diff_vas    = [];            // [int] Ghidra VAs to hook
+let g_tick_diff_nth    = 1;             // capture the Nth (week-)boundary firing
+let g_tick_diff_week   = false;         // only count firings AT a week boundary
+                                        // (live tick % 1792 == 0), so the
+                                        // capture targets is_new_week=1 without
+                                        // depending on turbo tick pacing
+let g_tick_diff_hits   = {};            // va -> firings seen so far
+let g_tick_diff_done   = {};            // va -> enter+leave captured
+let g_tick_diff_hooked = false;
+// Only count firings AFTER the world is live (INGAME, var_game_mode==10):
+// these callees also fire during world CONSTRUCTION / pre-sim with non-live
+// args (is_new_week seen as 1536, tick behind the epoch), which are not the
+// dispatcher-driven daily ticks we want to diff. Set in anchorTick.
+let g_tick_diff_armed  = false;
+
+// Ship one GAME_WORLD region (already an absolute NativePointer) as a blob.
+function tickDiffRegion(phase, va, arg, region, addr, len) {
+    if (len <= 0) return;
+    try {
+        send({kind: 'tick_diff', phase: phase, va: va, arg: arg,
+              region: region, len: len, t_ms: nowMs()},
+             ptr(addr).readByteArray(len));
+    } catch (e) {
+        err('tickDiffRegion', region + ' @' + ptr(addr) + ' len=' + len +
+            ': ' + e.message);
+    }
+}
+
+// Dump the whole econ+tracker slice of GAME_WORLD for one phase of one callee.
+function tickDiffDump(phase, va, arg) {
+    try {
+        const office_count   = rva(TD_GW + 0x08).readU16();
+        const merchant_count = rva(TD_GW + 0x0a).readU16();
+        const town_count     = rva(TD_GW + 0x10).readU32();
+        const tick           = rva(TD_GW + 0x14).readU32();
+        send({kind: 'tick_diff_meta', phase: phase, va: va, arg: arg,
+              town_count: town_count, office_count: office_count,
+              merchant_count: merchant_count, tick: tick, t_ms: nowMs()});
+        // the GAME_WORLD header (0x0..0x20): clock, counts, tick — lets the
+        // offline comparator derive counts + tick + is_new_week with no
+        // manifest, straight from the dumps.
+        tickDiffRegion(phase, va, arg, 'gwhdr', rva(TD_GW), 0x20);
+        // the three parallel arrays (each behind a GAME_WORLD pointer)
+        tickDiffRegion(phase, va, arg, 'towns',
+            rva(TD_GW + 0x68).readPointer(), town_count * 0x9f8);
+        tickDiffRegion(phase, va, arg, 'offices',
+            rva(TD_GW + 0x74).readPointer(), office_count * 0x44c);
+        tickDiffRegion(phase, va, arg, 'merchants',
+            rva(TD_GW + 0x78).readPointer(), merchant_count * 0x650);
+        // the town-distance byte matrix (+0x6c), town_count x town_count
+        const mat = rva(TD_GW + 0x6c).readPointer();
+        if (!mat.isNull())
+            tickDiffRegion(phase, va, arg, 'matrix', mat, town_count * town_count);
+        // the SUBOBJ (+0xe8): 0xa00 history + 8 slot-index bytes (the 8
+        // pointers at +0xa08 are runtime-only — the buffers dump separately)
+        const subobj = rva(TD_GW + 0xe8);
+        tickDiffRegion(phase, va, arg, 'subobj', subobj, 0xa08);
+        // the up-to-8 per-slot 0x28 aging buffers, dumped where the slot index
+        // (subobj+0xa00+i) is live (!= 0xff), keyed slotbuf<i> so the port maps
+        // them back onto slot_buf[i].
+        for (let i = 0; i < 8; i++) {
+            const idx = subobj.add(0xa00 + i).readU8();
+            const p   = subobj.add(0xa08 + i * 4).readPointer();
+            if (idx !== 0xff && !p.isNull())
+                tickDiffRegion(phase, va, arg, 'slotbuf' + i, p, 0x28);
+        }
+    } catch (e) {
+        err('tickDiffDump', 'va=0x' + (va >>> 0).toString(16) + ' ' + phase +
+            ': ' + e.message);
+    }
+}
+
+function installTickDiffHooks() {
+    if (g_tick_diff_hooked || !g_tick_diff_vas.length) return;
+    if (!g_is_retail_target) {
+        log('tick_diff: non-retail target, VAs meaningless — skipped');
+        return;
+    }
+    for (let i = 0; i < g_tick_diff_vas.length; i++) {
+        const va = g_tick_diff_vas[i];
+        let addr;
+        try { addr = rva(va); } catch (e) { continue; }
+        try {
+            Interceptor.attach(addr, {
+                onEnter: function (args) {
+                    if (g_tick_diff_done[va] || !g_tick_diff_armed) return;
+                    // --tick-diff-week: only count week-boundary firings. The
+                    // dispatcher increments GAME_WORLD.tick (+0x14) BEFORE the
+                    // case-0 callees, so it reads the boundary tick here.
+                    if (g_tick_diff_week) {
+                        let tk = 0;
+                        try { tk = rva(TD_GW + 0x14).readU32(); } catch (_) { return; }
+                        if ((tk % 1792) !== 0) return;
+                    }
+                    const n = (g_tick_diff_hits[va] || 0) + 1;
+                    g_tick_diff_hits[va] = n;
+                    if (n < g_tick_diff_nth) return;
+                    this.td_cap = true;
+                    // __thiscall: this=ecx (GAME_WORLD[+0xe8]); param_1 = args[0]
+                    // = is_new_week (0x5315c0) / tick (0x535450).
+                    this.td_arg = args[0].toUInt32();
+                    tickDiffDump('enter', va, this.td_arg);
+                },
+                onLeave: function () {
+                    if (!this.td_cap || g_tick_diff_done[va]) return;
+                    tickDiffDump('leave', va, this.td_arg);
+                    g_tick_diff_done[va] = true;
+                    log('tick_diff: captured va=0x' + (va >>> 0).toString(16) +
+                        ' (firing #' + g_tick_diff_hits[va] + ')');
+                },
+            });
+        } catch (e) { err('installTickDiffHooks', e.message); }
+    }
+    g_tick_diff_hooked = true;
+    log('tick_diff: hooked ' + g_tick_diff_vas.length + ' VA(s), nth=' +
+        g_tick_diff_nth);
 }
 
 // ─── arc_* file-load trace (--arc-file-trace) ────────────────────────────
@@ -5700,6 +5829,12 @@ rpc.exports = {
         g_call_trace_frames   = (cfg.call_trace_frames && cfg.call_trace_frames.length)
             ? new Set(cfg.call_trace_frames.map(function (f) { return f | 0; }))
             : null;
+        // tick-diff determinism dumper: [int] VAs to hook, capture the Nth firing
+        g_tick_diff_vas       = (cfg.tick_diff_vas || [])
+            .map(function (v) { return v | 0; });
+        g_tick_diff_nth       = (cfg.tick_diff_nth | 0) || 1;
+        g_tick_diff_week      = !!cfg.tick_diff_week;
+        g_tick_diff_hits = {}; g_tick_diff_done = {}; g_tick_diff_hooked = false;
         g_screenshot_frames_remaining =
             (cfg.capture_frames || [])
                 .map(function (f) { return (f | 0) >>> 0; })
@@ -5912,6 +6047,10 @@ rpc.exports = {
         if (g_call_trace_enabled && g_is_retail_target) {
             try { installCallTraceHooks(); }
             catch (e) { err('installCallTraceHooks', e.message); }
+        }
+        if (g_tick_diff_vas.length && g_is_retail_target) {
+            try { installTickDiffHooks(); }
+            catch (e) { err('installTickDiffHooks', e.message); }
         }
         if (g_screen_input_probe) {
             try { installScreenInputProbe(); }

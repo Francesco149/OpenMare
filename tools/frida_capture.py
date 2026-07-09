@@ -421,6 +421,14 @@ class CaptureConfig:
     # Memory-dump oracle: [{addr, len, frame}] — read LEN bytes at ADDR at
     # FRAME, write memdump_<frame>_<addr>.bin (--mem-dump ADDR:LEN@FRAME).
     mem_dumps:        list[dict] = field(default_factory=list)
+    # M3 tick-diff determinism dumper: Ghidra VAs of case-0 daily callees to
+    # hook (--tick-diff-va); on the tick_diff_nth-th firing, dump the
+    # GAME_WORLD econ+tracker state at onEnter/onLeave to tickdiff/*.bin.
+    tick_diff_vas:    list[int] = field(default_factory=list)
+    tick_diff_nth:    int = 1
+    # only count firings AT a week boundary (live tick % 1792 == 0), so the
+    # capture reliably targets is_new_week=1 regardless of turbo tick pacing.
+    tick_diff_week:   bool = False
     # Anchor emission: emit screen-state transitions to anchors.jsonl
     # (MAIN_MENU/SUBSCREEN/INGAME). The port↔retail alignment pin.
     anchor_trace:     bool = False
@@ -1209,6 +1217,45 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
                             f"NO DATA (read fault?)\n")
             return
 
+        if kind == "tick_diff_meta":
+            # M3 determinism dumper header (one per callee phase): the counts
+            # the port needs to size the array blobs + the callee arg.
+            td_dir = run_dir / "tickdiff"
+            td_dir.mkdir(exist_ok=True)
+            va = int(p.get("va", 0)) & 0xffffffff
+            phase = str(p.get("phase", "?"))
+            with (td_dir / "manifest.jsonl").open("a") as mf:
+                mf.write(json.dumps({
+                    "va": f"0x{va:06x}", "phase": phase,
+                    "arg": int(p.get("arg", 0)) & 0xffffffff,
+                    "tick": int(p.get("tick", 0)) & 0xffffffff,
+                    "town_count": int(p.get("town_count", 0)),
+                    "office_count": int(p.get("office_count", 0)),
+                    "merchant_count": int(p.get("merchant_count", 0)),
+                }) + "\n")
+            f_log.write(f"[tick_diff] meta va=0x{va:06x} {phase} "
+                        f"arg={p.get('arg')} tick={p.get('tick')} "
+                        f"nt={p.get('town_count')} no={p.get('office_count')} "
+                        f"nm={p.get('merchant_count')}\n")
+            return
+
+        if kind == "tick_diff":
+            # One GAME_WORLD region blob -> tickdiff/<va>_<phase>_<region>.bin
+            td_dir = run_dir / "tickdiff"
+            td_dir.mkdir(exist_ok=True)
+            va = int(p.get("va", 0)) & 0xffffffff
+            phase = str(p.get("phase", "?"))
+            region = str(p.get("region", "?"))
+            out = td_dir / f"{va:06x}_{phase}_{region}.bin"
+            if data is not None:
+                out.write_bytes(data)
+                f_log.write(f"[tick_diff] va=0x{va:06x} {phase} {region} "
+                            f"len={len(data)} -> {out.name}\n")
+            else:
+                f_log.write(f"[tick_diff] va=0x{va:06x} {phase} {region} "
+                            f"NO DATA (read fault?)\n")
+            return
+
         if kind == "frame_tick":
             # Per-frame heartbeat from installFrameCounterHook(); fires
             # ~50/sec under normal play and far faster under turbo. We
@@ -1400,6 +1447,9 @@ def _run_capture_impl(cfg: CaptureConfig, run_dir: Path) -> CaptureResult:
             "sim_obj_trace":     bool(cfg.sim_obj_trace),
             "watches":           list(cfg.watches),
             "mem_dumps":         list(cfg.mem_dumps),
+            "tick_diff_vas":     list(cfg.tick_diff_vas),
+            "tick_diff_nth":     int(cfg.tick_diff_nth),
+            "tick_diff_week":    bool(cfg.tick_diff_week),
             "anchor_trace":      bool(cfg.anchor_trace),
             "capture_at_anchor": list(cfg.capture_at_anchor),
             "hide_window":       bool(cfg.hide_window),
@@ -1727,6 +1777,23 @@ def main(argv: list[str] | None = None) -> int:
                          "Diff across known states with "
                          "tools/analyze/memdiff_state.py. e.g. "
                          "--mem-dump 0x006d0000:65536@180")
+    ap.add_argument("--tick-diff-va", action="append", default=[], metavar="0xVA",
+                    help="M3 determinism dumper: Interceptor-hook this case-0 "
+                         "daily-tick callee (e.g. 0x5315c0 economy, 0x535450 "
+                         "office tracker) and, on its --tick-diff-nth firing, "
+                         "dump the GAME_WORLD econ+tracker state at onEnter and "
+                         "onLeave to <run-dir>/tickdiff/*.bin. Repeatable. The "
+                         "port replays each callee over the 'enter' dump and "
+                         "must reproduce 'leave' (tools/analyze/tickdiff_check).")
+    ap.add_argument("--tick-diff-nth", type=int, default=1, metavar="N",
+                    help="capture the N-th day-boundary firing of each "
+                         "--tick-diff-va (default 1; use >=2 so the tracker's "
+                         "slots are populated and the aging/saturate path runs).")
+    ap.add_argument("--tick-diff-week", action="store_true",
+                    help="only count --tick-diff-va firings AT a week boundary "
+                         "(tick %% 1792 == 0, i.e. is_new_week=1) so the capture "
+                         "reliably hits the weekly office-roll path; robust to "
+                         "turbo tick-pacing variance (pairs with --tick-diff-nth).")
     ap.add_argument("--force-resolution", default=None, metavar="WxH",
                     help="(stub) pin back-buffer size")
     ap.add_argument("--rng-seed", type=lambda s: int(s, 0), default=None,
@@ -1970,6 +2037,9 @@ def main(argv: list[str] | None = None) -> int:
         sim_obj_trace=args.sim_obj_trace,
         watches=watches,
         mem_dumps=mem_dumps,
+        tick_diff_vas=[int(v, 0) for v in args.tick_diff_va],
+        tick_diff_nth=args.tick_diff_nth,
+        tick_diff_week=args.tick_diff_week,
         anchor_trace=args.anchor_trace,
         capture_at_anchor=capture_at_anchor,
         hide_window=args.hide_window,
