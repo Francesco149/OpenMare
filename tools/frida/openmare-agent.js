@@ -6051,17 +6051,27 @@ function probeCuratedState() {
     } catch (e) { /* early boot */ }
     try {
         if (st.game_mode === 10) {
-            st.tick       = rva(PROBE_GW_TICK).readU32();
-            st.day        = Math.floor(st.tick / 256);
-            st.week_phase = st.tick % 1792;
+            // VERIFIED live (2026-07-10 harness dogfood): counts + clockword +
+            // merchant-0 gold read correctly off GAME_WORLD@0x6de4a0.
             st.clockword  = rva(PROBE_GW_CLOCKWORD).readU32() & 0xffff;
             st.town_count     = rva(PROBE_GW_TOWNCOUNT).readU32();
             st.office_count   = rva(PROBE_GW_OFFCOUNT).readU16();
             st.merchant_count = rva(PROBE_GW_MERCOUNT).readU16();
-            st.ticking    = rva(PROBE_GW_TICKING).readS32();
-            st.ms_per_tick = rva(PROBE_GW_MSPT1).readU32();
             const m0 = probeMerchantPtr(0);
             if (m0 !== null) st.gold = m0.readS32();
+            // UNVERIFIED in live retail: the port's worldtick.h gameworld_t
+            // has tick@+0x14 / ms_per_tick@+0x8d8 / ticking@+0x914, but the
+            // LIVE object at 0x6de4a0 holds HEAP POINTERS at +0x0c and +0x14
+            // (that struct is save-derived — its live in-memory layout
+            // differs). Expose the raw reads under `tick_raw` so callers see
+            // the bytes without trusting a bogus day number. Finding the real
+            // live tick offset is a harness RE target (see PROGRESS pm113).
+            st.tick_raw = {
+                at_0x14: rva(PROBE_GW_TICK).readU32(),
+                ms_per_tick_0x8d8: rva(PROBE_GW_MSPT1).readU32(),
+                ticking_0x914: rva(PROBE_GW_TICKING).readS32(),
+                note: "offsets from save-derived struct; unverified live",
+            };
         }
     } catch (e) { st.world_err = e.message; }
     return st;

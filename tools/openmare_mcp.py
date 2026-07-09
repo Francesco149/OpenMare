@@ -95,14 +95,13 @@ def _fmt_state(v):
         f"mouse=({v.get('mouse_x')},{v.get('mouse_y')})  "
         f"game_mode={v.get('game_mode')}  subscreen={v.get('subscreen')}",
     ]
-    if v.get("tick") is not None:
+    if v.get("gold") is not None or v.get("town_count") is not None:
         lines.append(
-            f"world: tick={v.get('tick')} day={v.get('day')} "
-            f"week_phase={v.get('week_phase')} clockword={v.get('clockword')} "
-            f"ticking={v.get('ticking')} ms/tick={v.get('ms_per_tick')}")
-        lines.append(
-            f"gold={v.get('gold')}  towns={v.get('town_count')} "
-            f"offices={v.get('office_count')} merchants={v.get('merchant_count')}")
+            f"world: gold={v.get('gold')} clockword={v.get('clockword')} "
+            f"towns={v.get('town_count')} offices={v.get('office_count')} "
+            f"merchants={v.get('merchant_count')}")
+        if v.get("tick_raw"):
+            lines.append(f"  tick_raw={json.dumps(v['tick_raw'])}")
     return "\n".join(lines)
 
 
