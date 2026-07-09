@@ -7,6 +7,79 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-10 (pm113) — TOOLING: the LIVE-PROBE MCP harness lands — a persistent frida session drives & probes live retail (mouse/keyboard/read/poke/engine-call/screenshot/cheats), verified boot→menu-nav→INGAME→gold-cheat; the fullscreen Bink intro fixed with `/nointro`; two RE targets surfaced
+
+The openrecet probe pattern is now in OpenMare. Goal (user request): a live
+harness to probe things static RE / deterministic traces can't easily crack,
+build cheats/memory-poking/main-thread-safe function calling to speed up
+exercising the game, and form the play-through recipe — with the **ghidra
+MCP** wired in alongside for on-demand decompile/xref.
+
+**What shipped** (all committed; details in
+[`findings/live-probe-harness.md`](findings/live-probe-harness.md)):
+
+1. **agent live-probe layer** (`tools/frida/openmare-agent.js`, `probe_mode`):
+   a per-frame op queue drained at the `fn_frame_limiter` onLeave point (the
+   engine thread — the safe place for sim-touching calls). Input ops
+   (move/click/drag/wheel/key/text) reuse the PROVEN `var_mouse_x/y`-poke +
+   `Send/PostMessage` path (identical engine code to a real player). Plus
+   typed read/reads/read_bytes/read_chain/poke, engine-thread `enqueue_call`,
+   engine-BMP `shot`, curated `state`, runtime `set_turbo` (conditional Sleep
+   swallow + monotonic virtual clock so turbo toggles live), input-lock
+   `activate`, and cheats `set_gold` / `set_ms_per_tick`.
+2. **`tools/probe_daemon.py`** — spawns retail ONCE (cutestation.soy frida)
+   with `/nointro`, bootstraps via `traces/*.seg.jsonl`, BMP→PNG grab sweep,
+   line-JSON control socket (`runs/probe/daemon.json`).
+3. **`tools/openmare_mcp.py`** — 23-tool stdlib stdio MCP skinning the daemon;
+   registered `openmare` in `.mcp.json` via a GC-pinned raw python
+   (`~/.local/state/openmare/mcp-python`).
+4. **`tools/ghidra-mcp.sh` + `.mcp.json` ghidra entry** — pyghidra-mcp over
+   the analyzed `openmare.rep` (decompile/xrefs on demand, no re-analysis).
+
+**Verified live** (screenshots on the feed): daemon boots retail hidden+turbo
+→ MAIN_MENU screenshot → probe click navigates to the Campaign screen →
+relaunch with the `new_game` bootstrap trace (rng 19937) reaches **INGAME@339**
+→ curated state reads 24 towns / 64 offices / 37 merchants → **`set_gold
+999999` round-trips** through `GAME_WORLD.merchants[0]+0` → in-game Lübeck
+harbor screenshot. The tick-diff dumper committed first as its own unit
+(pm111 pick 1 capture side).
+
+**The intro fix (user-reported):** retail played `Intro_*.bik` FULLSCREEN on
+the host monitor at boot — the Bink intro runs in a separate `binkplay.exe`
+the window-hide hooks can't catch. Spawning with `/nointro` (like
+`frida_capture`) skips it; boot-to-menu dropped 14s → 0.8s, no `binkplay.exe`
+process.
+
+**Two RE targets surfaced by dogfooding** (next-session picks, see the
+findings doc):
+
+1. **Real live tick offset.** Curated `day` read 491117 — the port's
+   save-derived `gameworld_t` puts `tick`@GW+0x14, but the LIVE object at
+   0x6de4a0 holds a **heap pointer** there (0x077e6eb6). Counts/clockword/gold
+   offsets are correct; the tick block is now exposed as `tick_raw` with a
+   note. Find the real live tick via a warp-and-diff of the GW header (the
+   harness's first self-serving RE job) and/or the ghidra MCP; also re-check
+   the `--load-missav` path where the dumper's +0x14 was validated.
+2. **CWnd-button clicks need real-coord lParam.** Menu items hit-test on
+   `var_menu_hititem` (probe clicks work); the Campaign screen's buttons
+   hit-test the raw WM lParam client coords, which the probe reconstructs from
+   logical 800×600 and misses on the hidden window. Bootstrap traces replay
+   recorded lParams verbatim, so they're faithful — reach subscreens via a
+   trace until the client-rect scale is resolved.
+
+### Next session — likely picks
+
+1. **Use the harness to nail the live tick offset** (target #1 above) — a
+   bounded win that fixes the curated state and demonstrates the
+   probe + ghidra-MCP loop the user asked to establish.
+2. **Extend the play-through recipe** — record click coords from a `--view`
+   session (or resolve the client-rect scale) so probe-driven clicks reach
+   Campaign/Load screens without a bootstrap trace; build named waypoints for
+   the in-game panels (trade window, office, minimap).
+3. **Probe the unfinished RE** — the save DESCRIPTOR player-id slot table
+   (`FUN_0043d030`, desc+0x1d4 → DAT_006dfc14) and `FUN_0054de90`'s
+   merchant news/logbook sub-callees, live, with `read_chain` + `enqueue_call`.
+
 ## 2026-07-03 (pm112) — M3: the daily quartet's 3rd callee SIMULATES — the merchant OFFICE-PRESENCE TRACKER (`FUN_00535450` + `FUN_00535630`) PORTED as `src/mtrack.c` and wired live: per-(merchant,town) "days-absent" counters + a 40-town/16-day history evolve over the loaded `missav\1.pat` SUBOBJ; the last fully-RE'd case-0 callee is now live (quirk #97)
 
 Straight continuation of pm111's "the loaded world SIMULATES" thread —

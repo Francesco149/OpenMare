@@ -71,6 +71,7 @@ loaded at 0x05000000). Docs note which binary they cover.
 | [cpp-recovery-workflow.md](cpp-recovery-workflow.md) | How to recover C++ class layouts / vtables from the MSVC6+MFC42 decompile |
 | [determinism.md](determinism.md) | Pinning the engine for bit-exact captures — CRT `rand` (`srand`@0x639bf6, 346 `_rand` sites), the turbo virtual-clock origin, `var_total_ms` (0x006dccf8, boot-contaminated accumulator, quirk #24); the open 4th source (in-game trees); the mem-dump-diff method |
 | [verified-parity.md](verified-parity.md) | **Human-confirmed parity ledger** — elements a human eyeballed and signed off as correct (don't "fix" on suspicion; re-confirm first). First in-game frame: terrain/houses/ships/NPC-sprites/UI confirmed faithful (2026-06-02). Scoped per-row. |
+| [live-probe-harness.md](live-probe-harness.md) | **The live-probe MCP harness** (pm113) — persistent frida session drives & probes live retail: agent `probe_mode` op queue (mouse/keyboard via the proven replay path, read/poke/read_chain, engine-thread calls, screenshots, `set_gold`/`set_ms_per_tick` cheats) → `probe_daemon.py` → `openmare_mcp.py` (+ sibling `ghidra` MCP). Curated-state VAs, the `/nointro` requirement, and two open RE targets (live tick offset; CWnd-button lParam) |
 
 ## Engine quirks
 
