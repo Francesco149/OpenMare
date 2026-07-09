@@ -8,8 +8,16 @@
 # agent can query on demand. REUSES the analysis in
 # ghidra/projects/openmare.rep — does NOT re-analyze (seconds to start).
 #
-# Registered as the `ghidra` MCP (stdio) in .mcp.json. Run standalone for a
-# quick smoke test:
+# Run as a SHARED HTTP daemon, NOT stdio: a `.gpr` is single-writer, so a
+# stdio registration makes every Claude session spawn its own server that
+# fights over the project lock (the 2nd session gets zero ghidra tools). One
+# persistent `systemd --user` unit (ghidra-openmare.service, :8201) owns the
+# lock; all sessions connect over http://127.0.0.1:8201/mcp (registered in
+# .mcp.json). See slopstudio docs/INFRA.md "Ghidra MCP servers".
+#   systemctl --user {status,restart} ghidra-openmare
+#   journalctl --user -u ghidra-openmare
+# The systemd unit appends the transport flags: `... ghidra-mcp.sh
+# -t streamable-http -p 8201`. Run standalone for a quick smoke test:
 #     nix develop --command bash tools/ghidra-mcp.sh --help
 #
 # pyghidra-mcp (Apache-2.0, github.com/clearbluejar/pyghidra-mcp) lives in a

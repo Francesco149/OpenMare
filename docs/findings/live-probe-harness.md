@@ -41,9 +41,15 @@ LLM  ──MCP(stdio)──▶  tools/openmare_mcp.py
 - **MCP** — 23 stdlib tools skinning the daemon; registered as `openmare` in
   `.mcp.json` via a GC-pinned raw python
   (`~/.local/state/openmare/mcp-python`, NOT `nix develop -c python3` whose
-  banner corrupts the JSON-RPC stream). The sibling `ghidra` MCP
-  (`tools/ghidra-mcp.sh` → pyghidra-mcp over `openmare.rep`) serves
-  decompile/xrefs on demand in the same session.
+  banner corrupts the JSON-RPC stream). The sibling `ghidra` MCP serves
+  decompile/xrefs on demand — run as a SHARED HTTP daemon
+  (`systemd --user ghidra-openmare.service` on :8201, `tools/ghidra-mcp.sh` →
+  pyghidra-mcp over `openmare.rep`), registered in `.mcp.json` as
+  `http://127.0.0.1:8201/mcp`. NOT stdio: a `.gpr` is single-writer, so a
+  stdio registration would make every session fight the project lock (the 2nd
+  gets zero ghidra tools). Per-project port (openlords2 8199 / openrecet 8200 /
+  openmare 8201) → no contention. See slopstudio `docs/INFRA.md`.
+  Ops: `systemctl --user {status,restart} ghidra-openmare`.
 
 ## Usage
 
