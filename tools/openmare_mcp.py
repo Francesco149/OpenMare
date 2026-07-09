@@ -97,11 +97,12 @@ def _fmt_state(v):
     ]
     if v.get("gold") is not None or v.get("town_count") is not None:
         lines.append(
-            f"world: gold={v.get('gold')} clockword={v.get('clockword')} "
-            f"towns={v.get('town_count')} offices={v.get('office_count')} "
+            f"world: gold={v.get('gold')} tick={v.get('tick')} "
+            f"day_abs={v.get('day_abs')} day_of_year={v.get('day_of_year')} "
+            f"week_phase={v.get('week_phase')}")
+        lines.append(
+            f"  towns={v.get('town_count')} offices={v.get('office_count')} "
             f"merchants={v.get('merchant_count')}")
-        if v.get("tick_raw"):
-            lines.append(f"  tick_raw={json.dumps(v['tick_raw'])}")
     return "\n".join(lines)
 
 

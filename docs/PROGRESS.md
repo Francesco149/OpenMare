@@ -50,33 +50,34 @@ the window-hide hooks can't catch. Spawning with `/nointro` (like
 `frida_capture`) skips it; boot-to-menu dropped 14s → 0.8s, no `binkplay.exe`
 process.
 
-**Two RE targets surfaced by dogfooding** (next-session picks, see the
-findings doc):
+**First harness dogfood — the live tick offset RESOLVED (and a
+self-correction).** Curated `day` first read 491117 and I wrongly called
+`GW+0x14` a "heap pointer" (it reads 0x077e____ — but only because the world
+heap shares that range). Warping the sim and watching a **date rollover** with
+the harness proved it: clockword 195→196 arrived with a **+253≈256**
+(TICKS_PER_DAY) tick delta, so `GW+0x14` IS the sim tick exactly as
+`worldtick.h` says, and `day_abs = tick/256` is a day-count from a ~year-0
+epoch (491117 ≈ 1345y) that with `day_of_year=193` reproduces the HUD's
+"13.Jul 1345". Curated state now reports `tick`/`day_abs`/`day_of_year`/
+`week_phase` correctly. Only `ms_per_tick@+0x8d8` + `ticking@+0x914` genuinely
+read 0 live (offsets don't match the live object) → kept in `tick_raw`,
+untrusted. This is the harness earning its keep: a warp-and-diff nailed in
+minutes what byte-staring mis-called.
 
-1. **Real live tick offset.** Curated `day` read 491117 — the port's
-   save-derived `gameworld_t` puts `tick`@GW+0x14, but the LIVE object at
-   0x6de4a0 holds a **heap pointer** there (0x077e6eb6). Counts/clockword/gold
-   offsets are correct; the tick block is now exposed as `tick_raw` with a
-   note. Find the real live tick via a warp-and-diff of the GW header (the
-   harness's first self-serving RE job) and/or the ghidra MCP; also re-check
-   the `--load-missav` path where the dumper's +0x14 was validated.
-2. **CWnd-button clicks need real-coord lParam.** Menu items hit-test on
-   `var_menu_hititem` (probe clicks work); the Campaign screen's buttons
-   hit-test the raw WM lParam client coords, which the probe reconstructs from
-   logical 800×600 and misses on the hidden window. Bootstrap traces replay
-   recorded lParams verbatim, so they're faithful — reach subscreens via a
-   trace until the client-rect scale is resolved.
+**One RE target still open** (see the findings doc): **CWnd-button clicks need
+real-coord lParam.** Menu items hit-test on `var_menu_hititem` (probe clicks
+work); the Campaign screen's buttons hit-test the raw WM lParam client coords,
+which the probe reconstructs from logical 800×600 and misses on the hidden
+window. Bootstrap traces replay recorded lParams verbatim, so they're faithful
+— reach subscreens via a trace until the client-rect scale is resolved.
 
 ### Next session — likely picks
 
-1. **Use the harness to nail the live tick offset** (target #1 above) — a
-   bounded win that fixes the curated state and demonstrates the
-   probe + ghidra-MCP loop the user asked to establish.
-2. **Extend the play-through recipe** — record click coords from a `--view`
+1. **Extend the play-through recipe** — record click coords from a `--view`
    session (or resolve the client-rect scale) so probe-driven clicks reach
    Campaign/Load screens without a bootstrap trace; build named waypoints for
    the in-game panels (trade window, office, minimap).
-3. **Probe the unfinished RE** — the save DESCRIPTOR player-id slot table
+2. **Probe the unfinished RE** — the save DESCRIPTOR player-id slot table
    (`FUN_0043d030`, desc+0x1d4 → DAT_006dfc14) and `FUN_0054de90`'s
    merchant news/logbook sub-callees, live, with `read_chain` + `enqueue_call`.
 

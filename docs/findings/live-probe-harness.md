@@ -81,26 +81,19 @@ Dogfood-confirmed live (2026-07-10):
 | screen | `var_game_mode` 0x6c3b18 (==10 INGAME) + `var_subscreen_ptr` 0x6c7b20 | MAIN_MENU/SUBSCREEN/INGAME |
 | mouse_x/y | 0x6dab50 / 0x6dab48 | logical cursor globals |
 | town/office/merchant counts | GW +0x10 (u32) / +0x08 (u16) / +0x0a (u16) | ✓ 24 / 64 / 37 at mission-1 |
-| clockword | GW +0x04 low u16 | ✓ 193 ≈ day-of-year for 13.Jul |
+| day_of_year (clockword) | GW +0x04 low u16 | ✓ 193 ≈ day-of-year for 13.Jul |
+| **tick** | GW +0x14 (u32) | ✓ CONFIRMED by date rollover: clockword 195→196 came with a +253≈256 (TICKS_PER_DAY) tick delta. **Looks like a pointer** (0x077e____) only because the world heap shares that range. |
+| day_abs | tick / 256 | days since a ~year-0 epoch (491117 ≈ 1345y); with day_of_year reproduces the HUD's "13.Jul 1345" — NOT day-of-current-year |
+| week_phase | tick % 1792 | 0 = week boundary |
 | gold (merchant i) | `*(GW+0x78)` + i*0x650 + 0x00 | ✓ set_gold cheat round-trips |
+
+`ms_per_tick@+0x8d8` and `ticking@+0x914` (from `worldtick.h`) both read **0**
+live while the sim is demonstrably running (clockword advancing) — those two
+offsets don't match the live object; exposed under `tick_raw`, not trusted.
 
 ## Open threads (harness RE targets)
 
-1. **Real live tick offset.** The port's `worldtick.h` `gameworld_t` puts
-   `tick`@+0x14, `ms_per_tick`@+0x8d8, `ticking`@+0x914 — but the LIVE object
-   at 0x6de4a0 holds **heap pointers** at +0x0c and +0x14 (the fresh
-   new-game world reads `at_0x14 = 0x077e6eb6`, a pointer into the same
-   0x077e____ heap as the array pointers). That struct is **save-derived**;
-   its live in-memory layout differs. The curated state exposes these as
-   `tick_raw` with a note rather than a bogus `day`. **Find the real live
-   tick field:** enable ticking + warp (`set_ms_per_tick` + `set_turbo`) and
-   diff the GW header for the dword that increments 256/day, or xref the
-   decompile (ghidra MCP) for what reads GW as the sim clock. NOTE the
-   tick-diff dumper (`--tick-diff-va`) was validated against `--load-missav`
-   (a mission SAVE load) — re-check whether +0x14 holds tick in THAT path vs
-   the new-game path (they may build the world differently).
-
-2. **CWnd-button clicks need real-coord lParam.** Main-menu items hit-test on
+1. **CWnd-button clicks need real-coord lParam.** Main-menu items hit-test on
    `var_menu_hititem` (set from the cursor globals by OnMouseMove), so probe
    clicks work there. The Campaign screen's Start/Back/Details are CWnd/owner-
    drawn buttons that hit-test on the raw `WM_LBUTTONDOWN` **lParam** client

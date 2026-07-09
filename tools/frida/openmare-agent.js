@@ -6051,26 +6051,31 @@ function probeCuratedState() {
     } catch (e) { /* early boot */ }
     try {
         if (st.game_mode === 10) {
-            // VERIFIED live (2026-07-10 harness dogfood): counts + clockword +
-            // merchant-0 gold read correctly off GAME_WORLD@0x6de4a0.
-            st.clockword  = rva(PROBE_GW_CLOCKWORD).readU32() & 0xffff;
+            // VERIFIED live (2026-07-10 harness dogfood): counts, clockword,
+            // merchant-0 gold, AND tick@+0x14 all read correctly off
+            // GAME_WORLD@0x6de4a0. tick was CONFIRMED by watching a date
+            // rollover: clockword 195→196 came with a +253≈256 tick delta
+            // (TICKS_PER_DAY), and tick/256 = a day-count from a ~year-0 epoch
+            // (491117 days ≈ 1345y) that with day_of_year=193 reproduces the
+            // HUD's "13.Jul 1345". (The value LOOKS like a pointer only
+            // because the world heap lives in the same 0x077e____ range.)
+            st.tick       = rva(PROBE_GW_TICK).readU32();
+            st.day_abs    = Math.floor(st.tick / 256);   // days since epoch
+            st.week_phase = st.tick % 1792;              // 0 = week boundary
+            st.day_of_year = rva(PROBE_GW_CLOCKWORD).readU32() & 0xffff;
             st.town_count     = rva(PROBE_GW_TOWNCOUNT).readU32();
             st.office_count   = rva(PROBE_GW_OFFCOUNT).readU16();
             st.merchant_count = rva(PROBE_GW_MERCOUNT).readU16();
             const m0 = probeMerchantPtr(0);
             if (m0 !== null) st.gold = m0.readS32();
-            // UNVERIFIED in live retail: the port's worldtick.h gameworld_t
-            // has tick@+0x14 / ms_per_tick@+0x8d8 / ticking@+0x914, but the
-            // LIVE object at 0x6de4a0 holds HEAP POINTERS at +0x0c and +0x14
-            // (that struct is save-derived — its live in-memory layout
-            // differs). Expose the raw reads under `tick_raw` so callers see
-            // the bytes without trusting a bogus day number. Finding the real
-            // live tick offset is a harness RE target (see PROGRESS pm113).
+            // UNVERIFIED: worldtick.h's ms_per_tick@+0x8d8 / ticking@+0x914
+            // both read 0 live while the sim is demonstrably running (clockword
+            // advancing) — those two offsets don't match the live object.
+            // Exposed raw so a future probe can pin them; not trusted.
             st.tick_raw = {
-                at_0x14: rva(PROBE_GW_TICK).readU32(),
                 ms_per_tick_0x8d8: rva(PROBE_GW_MSPT1).readU32(),
                 ticking_0x914: rva(PROBE_GW_TICKING).readS32(),
-                note: "offsets from save-derived struct; unverified live",
+                note: "these two offsets read 0 live; unverified",
             };
         }
     } catch (e) { st.world_err = e.message; }
