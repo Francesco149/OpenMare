@@ -477,7 +477,7 @@ function anchorTick(frame) {
     // entry edge), or segtrace replay (gates each segment on its {wait} anchor).
     // The edge detection is shared.
     if (!g_anchor_enabled && g_capture_at_anchor.length === 0 &&
-        !inputSegActive() && !g_sgl_arm &&
+        !inputSegActive() && !g_sgl_arm && !g_probe_mode &&
         !(g_sim_write_enabled && g_sim_write_active)) return;
     let state;
     try {
@@ -1405,7 +1405,21 @@ function installFrameCounterHook() {
             // compute its frame delta from it — by the time that read
             // happens, virtual time has already moved forward.
             if (g_clock_virtualised) {
-                g_virtual_now_ms = (g_virtual_now_ms + g_turbo_step_ms) >>> 0;
+                if (!g_probe_mode || g_turbo_enabled) {
+                    g_virtual_now_ms = (g_virtual_now_ms + g_turbo_step_ms) >>> 0;
+                } else {
+                    // Probe realtime: advance the virtual timeline by the real
+                    // wall-clock elapsed (clamped to one sane frame) so the
+                    // game runs at ~1× yet the clock stays monotonic across
+                    // runtime turbo toggles (a backwards jump would confuse
+                    // the limiter; a forward clamp reads as one long frame).
+                    const now = Date.now();
+                    let d = now - g_probe_real_last_ms;
+                    if (d < 0) d = 0;
+                    if (d > 100) d = 100;
+                    g_probe_real_last_ms = now;
+                    g_virtual_now_ms = (g_virtual_now_ms + d) >>> 0;
+                }
             }
             // Determinism mode: scrub the boot-contaminated time accumulator on
             // the first limiter frame, BEFORE the body computes its delta.
@@ -1594,12 +1608,27 @@ function installTurboSleepHook() {
     // host wall-clock advance between our return and the next iteration,
     // which is close enough to 0 ms that the limiter's Sleep gate is
     // skipped on the next pass too.
+    //
+    // Runtime toggle (probe mode): the replacement checks g_turbo_enabled
+    // per call, sleeping for real via kernel32!SleepEx when turbo is OFF.
+    // SleepEx (not Sleep) because a NativeFunction on the replaced Sleep
+    // address would recurse into our own callback. Non-probe callers only
+    // install this hook when turbo is on and never flip the flag, so the
+    // behavior there is identical to the old unconditional swallow.
+    const sleepExAddr = k32.findExportByName('SleepEx');
+    const realSleepEx = sleepExAddr
+        ? new NativeFunction(sleepExAddr, 'uint32', ['uint32', 'int'], 'stdcall')
+        : null;
     Interceptor.replace(sleepAddr, new NativeCallback(
-        function (ms) { /* swallow */ },
+        function (ms) {
+            if (g_turbo_enabled || realSleepEx === null) return;  // swallow
+            realSleepEx(ms >>> 0, 0);
+        },
         'void',
         ['uint32'],
         'stdcall'));
-    log('turbo v1: kernel32!Sleep no-op installed');
+    log('turbo v1: kernel32!Sleep hook installed (swallow while turbo on' +
+        (realSleepEx ? ', SleepEx passthrough while off)' : ')'));
 }
 
 function installVirtualClockHook() {
@@ -5740,6 +5769,501 @@ function installWaterBakeWideTrace() {
 
 // ─── RPC surface ────────────────────────────────────────────────────────
 
+// ─── live-probe layer (tools/probe_daemon.py) ─────────────────────────
+//
+// The persistent-session substrate behind the openmare MCP server: a probe
+// daemon spawns retail ONCE, keeps this agent alive, and drives the game
+// interactively. Mirrors openrecet's probe layer, adapted to Patrician 3's
+// mouse-driven input model: instead of a button mask, the probe enqueues
+// input OPS (move/click/key) that the drain executes at the fn_frame_limiter
+// onLeave point — the exact same var_mouse_x/y-poke + Send/PostMessage path
+// the proven trace replay uses (see dispatchRow), so probe input exercises
+// identical engine code to a real player's.
+//
+// Ownership model: while g_probe_active the real keyboard/mouse is suppressed
+// (pump filter → WM_NULL) and the probe re-asserts its pinned logical cursor
+// every frame. probe_activate(false) hands the game back to the human.
+//
+// Engine-thread calls: probe_enqueue_call queues {va,args,argt,ret,abi};
+// the drain runs them at the pre-pump point on the ENGINE thread — the only
+// safe place to call sim-touching functions (an RPC-thread call would race
+// the running sim). Results return as {kind:'call_result'} messages.
+
+let g_probe_mode         = false;  // init flag: probe infra resident
+let g_probe_active       = false;  // probe owns input (real input suppressed)
+let g_probe_ops          = [];     // FIFO [{op,...,gap}] — see probeDrainTick
+let g_probe_wait         = 0;      // frames left before the next op runs
+let g_probe_calls        = [];     // queued engine-thread calls
+let g_probe_call_id      = 0;
+let g_probe_ops_done     = 0;
+let g_probe_cursor_x     = null;   // pinned logical cursor (0..799 / 0..599)
+let g_probe_cursor_y     = null;
+let g_probe_real_last_ms = 0;      // probe realtime clock-advance bookkeeping
+let g_probe_send_a       = null;   // NativeFunction(user32!SendMessageA)
+let g_probe_post_a       = null;   // NativeFunction(user32!PostMessageA)
+let g_probe_is_window    = null;   // NativeFunction(user32!IsWindow)
+let g_probe_hook_installed = false;
+
+// GAME_WORLD fixed VA (quirk #57) + the field offsets the curated state and
+// cheats read. Sources: src/worldtick.h (tick/clockword/counts),
+// src/worldstate.c (parallel array pointers), src/trade_op.h (merchant gold
+// at +0x000 of each 0x650 record).
+const PROBE_GW           = 0x6de4a0;
+const PROBE_GW_CLOCKWORD = PROBE_GW + 0x04;   // u32; low u16 = day-of-year-like
+const PROBE_GW_OFFCOUNT  = PROBE_GW + 0x08;   // u16 office count
+const PROBE_GW_MERCOUNT  = PROBE_GW + 0x0a;   // u16 merchant count
+const PROBE_GW_TOWNCOUNT = PROBE_GW + 0x10;   // u32 town count
+const PROBE_GW_TICK      = PROBE_GW + 0x14;   // u32; 256/day, 1792/week
+const PROBE_GW_TOWNS     = PROBE_GW + 0x68;   // ptr → town[0x9f8 each]
+const PROBE_GW_OFFICES   = PROBE_GW + 0x74;   // ptr → office[0x44c each]
+const PROBE_GW_MERCHANTS = PROBE_GW + 0x78;   // ptr → merchant[0x650 each]
+const PROBE_GW_MSPT0     = PROBE_GW + 0x8d4;  // u32 ms/tick speed-mode 0 (468)
+const PROBE_GW_MSPT1     = PROBE_GW + 0x8d8;  // u32 ms/tick speed-mode 1 (2 in-game)
+const PROBE_GW_TICKING   = PROBE_GW + 0x914;  // i32 bool; 1 once in-game
+
+// Mouse-button WM_* codes + the MK_* held-button wparam for the DOWN edge.
+const PROBE_BTN = {
+    left:   {down: 0x201, up: 0x202, dbl: 0x203, mk: 0x0001},
+    right:  {down: 0x204, up: 0x205, dbl: 0x206, mk: 0x0002},
+    middle: {down: 0x207, up: 0x208, dbl: 0x209, mk: 0x0010},
+};
+
+function probeLparamXY(x, y) {
+    return (((y & 0xffff) << 16) | (x & 0xffff)) >>> 0;
+}
+
+// Current Send/PostMessage target — same two-source priority as the trace
+// replay: the class-gated dispatch HWND first, CreateWindowExA fallback.
+function probeTarget() {
+    if (g_probe_is_window === null) return null;
+    if (g_dispatch_hwnd !== null && g_probe_is_window(g_dispatch_hwnd) !== 0)
+        return g_dispatch_hwnd;
+    if (g_create_hwnd_a !== null && g_probe_is_window(g_create_hwnd_a) !== 0)
+        return g_create_hwnd_a;
+    return null;
+}
+
+// Pin the engine's logical cursor globals and remember the position (the
+// drain re-asserts it every frame while the probe is active).
+function probePinCursor(x, y) {
+    g_probe_cursor_x = x | 0;
+    g_probe_cursor_y = y | 0;
+    if (g_mouse_x_ptr !== null) {
+        g_mouse_x_ptr.writeS32(g_probe_cursor_x);
+        g_mouse_y_ptr.writeS32(g_probe_cursor_y);
+    }
+}
+
+// Execute ONE input op against `target`. Mirrors dispatchRow's proven rules:
+// moves are SendMessage (sync — the hover hit-test latches this frame);
+// clicks are PostMessage (queued — a reentrant Exit click would start
+// teardown mid-frame) unless real input is suppressed, in which case the
+// pump filter would eat a posted click too, so they go via SendMessage;
+// keyboard is always SendMessage.
+function probeExecOp(o, target) {
+    let ok = 0, api = '';
+    try {
+        switch (o.op) {
+            case 'move': {
+                probePinCursor(o.x, o.y);
+                const lp = probeLparamXY(o.x, o.y);
+                ok = g_probe_send_a(target, 0x200, 0, lp);
+                api = 'globals+SendMessageA';
+                break;
+            }
+            case 'btn': {
+                const x = (o.x !== undefined) ? o.x : g_probe_cursor_x;
+                const y = (o.y !== undefined) ? o.y : g_probe_cursor_y;
+                if (x !== null) probePinCursor(x, y);
+                const lp = probeLparamXY(x || 0, y || 0);
+                if (g_suppress_real_input) {
+                    ok = g_probe_send_a(target, o.msg >>> 0, o.wparam >>> 0, lp);
+                    api = 'globals+SendMessageA(suppress)';
+                } else {
+                    ok = g_probe_post_a(target, o.msg >>> 0, o.wparam >>> 0, lp);
+                    api = 'globals+PostMessageA';
+                }
+                break;
+            }
+            case 'wheel': {
+                // WM_MOUSEWHEEL: wparam hi = signed delta (multiples of 120),
+                // lo = MK held; lparam = SCREEN coords, but the engine reads
+                // its logical globals, so the pinned client coords suffice.
+                const x = (o.x !== undefined) ? o.x : (g_probe_cursor_x || 0);
+                const y = (o.y !== undefined) ? o.y : (g_probe_cursor_y || 0);
+                probePinCursor(x, y);
+                const wp = (((o.delta & 0xffff) << 16) >>> 0);
+                ok = g_probe_send_a(target, 0x20a, wp, probeLparamXY(x, y));
+                api = 'SendMessageA';
+                break;
+            }
+            case 'key': {
+                ok = g_probe_send_a(target, o.msg >>> 0, o.wparam >>> 0,
+                                    o.lparam >>> 0);
+                api = 'SendMessageA';
+                break;
+            }
+            default:
+                err('probeExecOp', 'unknown op ' + o.op);
+                return;
+        }
+    } catch (e) {
+        err('probeExecOp', o.op + ': ' + e.message);
+        return;
+    }
+    g_probe_ops_done++;
+    send({kind: 'probe_op', op: o.op, msg: o.msg || 0, ok: ok, api: api,
+          x: g_probe_cursor_x, y: g_probe_cursor_y,
+          seq: g_probe_ops_done, frame: frameNo(), t_ms: nowMs()});
+}
+
+// Run every queued engine call at the pre-pump point (engine thread).
+function probeRunQueuedCalls() {
+    while (g_probe_calls.length > 0) {
+        const c = g_probe_calls.shift();
+        let ret = null, error = null;
+        try {
+            const argt = c.argt || [];
+            const fn = new NativeFunction(rva(c.va), c.ret || 'int32',
+                                          argt, c.abi || 'mscdecl');
+            const argv = (c.args || []).map(function (a, i) {
+                return (argt[i] === 'pointer')
+                    ? ((typeof a === 'string') ? ptr(a) : rva(a))
+                    : a;
+            });
+            ret = fn.apply(null, argv);
+            if (ret instanceof NativePointer) ret = ret.toString();
+        } catch (e) {
+            error = e.message;
+        }
+        send({kind: 'call_result', id: c.id, ret: ret, err: error,
+              frame: frameNo(), t_ms: nowMs()});
+    }
+}
+
+// Per-frame probe drain — the probe's whole engine-thread footprint.
+function probeDrainTick() {
+    // Engine-thread calls always run (they don't need input ownership).
+    if (g_probe_calls.length > 0) probeRunQueuedCalls();
+    // Re-assert the pinned cursor against stray real moves while we own input.
+    if (g_probe_active && g_probe_cursor_x !== null && g_mouse_x_ptr !== null) {
+        g_mouse_x_ptr.writeS32(g_probe_cursor_x);
+        g_mouse_y_ptr.writeS32(g_probe_cursor_y);
+    }
+    if (g_probe_wait > 0) { g_probe_wait--; return; }
+    if (g_probe_ops.length === 0) return;
+    const target = probeTarget();
+    if (target === null) return;           // retry next frame
+    // Execute ops until one asks for a frame gap (so a move+down pair can
+    // share a frame when gap=0, but clicks default to a few frames apart).
+    while (g_probe_ops.length > 0 && g_probe_wait === 0) {
+        const o = g_probe_ops.shift();
+        probeExecOp(o, target);
+        g_probe_wait = (o.gap | 0);
+    }
+}
+
+function installProbeHook() {
+    if (g_probe_hook_installed) return;
+    const u32 = Process.findModuleByName('user32.dll');
+    if (!u32) { err('installProbeHook', 'user32.dll not loaded'); return; }
+    const sma = u32.findExportByName('SendMessageA');
+    const pma = u32.findExportByName('PostMessageA');
+    const isw = u32.findExportByName('IsWindow');
+    if (!sma || !pma || !isw) {
+        err('installProbeHook', 'user32 exports missing'); return;
+    }
+    g_probe_send_a = new NativeFunction(sma, 'int32',
+        ['pointer', 'uint32', 'uint32', 'uint32'], 'stdcall');
+    g_probe_post_a = new NativeFunction(pma, 'int32',
+        ['pointer', 'uint32', 'uint32', 'uint32'], 'stdcall');
+    g_probe_is_window = new NativeFunction(isw, 'int32', ['pointer'], 'stdcall');
+    if (g_is_retail_target) {
+        g_mouse_x_ptr = rva(ADDR.var_mouse_x);
+        g_mouse_y_ptr = rva(ADDR.var_mouse_y);
+    }
+    g_probe_real_last_ms = Date.now();
+    // Attach AFTER installFrameCounterHook so onLeave handlers run in order:
+    // counter (frame no + anchorTick) first, then the probe drain.
+    Interceptor.attach(rva(ADDR.fn_frame_limiter), {
+        onLeave: function () { probeDrainTick(); },
+    });
+    g_probe_hook_installed = true;
+    log('probe hook installed @ fn_frame_limiter onLeave (active=' +
+        g_probe_active + ', turbo=' + g_turbo_enabled + ')');
+}
+
+// Typed read/write at a Ghidra VA (probe read/reads/state/poke).
+function probeReadTyped(va, type) {
+    const p = rva(va);
+    switch (type) {
+        case 'u8':  return p.readU8();
+        case 'i8':  return p.readS8();
+        case 'u16': return p.readU16();
+        case 'i16': return p.readS16();
+        case 'u32': return p.readU32();
+        case 'f32': return p.readFloat();
+        case 'f64': return p.readDouble();
+        case 'ptr': return p.readPointer().toString();
+        default:    return p.readS32();   // 'i32'/'s32'
+    }
+}
+
+function probeWriteTyped(va, type, val) {
+    const p = rva(va);
+    switch (type) {
+        case 'u8':  p.writeU8(val & 0xff); break;
+        case 'i8':  p.writeS8(val | 0); break;
+        case 'u16': p.writeU16(val & 0xffff); break;
+        case 'i16': p.writeS16(val | 0); break;
+        case 'u32': p.writeU32(val >>> 0); break;
+        case 'f32': p.writeFloat(+val); break;
+        case 'f64': p.writeDouble(+val); break;
+        default:    p.writeS32(val | 0); break;
+    }
+}
+
+// Pointer to merchant record i (GAME_WORLD.merchants + i*0x650), or null.
+function probeMerchantPtr(i) {
+    const base = rva(PROBE_GW_MERCHANTS).readPointer();
+    if (base.isNull()) return null;
+    const n = rva(PROBE_GW_MERCOUNT).readU16();
+    if (i < 0 || i >= n) return null;
+    return base.add(i * 0x650);
+}
+
+// Curated live state — the MCP's game_state. Everything best-effort: fields
+// that fault (world not built yet) come back null rather than throwing.
+function probeCuratedState() {
+    const st = {frame: frameNo(), turbo: g_turbo_enabled,
+                probe_active: g_probe_active};
+    try {
+        const mode      = rva(ADDR.var_game_mode).readU32();
+        const subscreen = rva(ADDR.var_subscreen_ptr).readU32();
+        st.game_mode = mode;
+        st.subscreen = '0x' + subscreen.toString(16);
+        st.screen = (mode === 10) ? 'INGAME'
+                  : (subscreen !== 0 ? 'SUBSCREEN' : 'MAIN_MENU');
+    } catch (e) { st.screen = null; }
+    try {
+        st.mouse_x = rva(ADDR.var_mouse_x).readS32();
+        st.mouse_y = rva(ADDR.var_mouse_y).readS32();
+    } catch (e) { /* early boot */ }
+    try {
+        if (st.game_mode === 10) {
+            st.tick       = rva(PROBE_GW_TICK).readU32();
+            st.day        = Math.floor(st.tick / 256);
+            st.week_phase = st.tick % 1792;
+            st.clockword  = rva(PROBE_GW_CLOCKWORD).readU32() & 0xffff;
+            st.town_count     = rva(PROBE_GW_TOWNCOUNT).readU32();
+            st.office_count   = rva(PROBE_GW_OFFCOUNT).readU16();
+            st.merchant_count = rva(PROBE_GW_MERCOUNT).readU16();
+            st.ticking    = rva(PROBE_GW_TICKING).readS32();
+            st.ms_per_tick = rva(PROBE_GW_MSPT1).readU32();
+            const m0 = probeMerchantPtr(0);
+            if (m0 !== null) st.gold = m0.readS32();
+        }
+    } catch (e) { st.world_err = e.message; }
+    return st;
+}
+
+// ─── probe rpc surface (used by tools/probe_daemon.py) ──────────────────
+const PROBE_RPC = {
+    probeStatus: function () {
+        return {
+            frame: frameNo(),
+            probe_active: g_probe_active,
+            turbo: g_turbo_enabled,
+            ops_queued: g_probe_ops.length,
+            ops_done: g_probe_ops_done,
+            calls_queued: g_probe_calls.length,
+            hwnd: probeTarget() !== null,
+            anchor: g_anchor_last_state,
+            shutdown: g_shutdown_reported,
+            // Bootstrap-trace progress (when the daemon launched with one):
+            // done flips when the last segment's rows have all dispatched.
+            replay: {
+                active: g_input_force_active && inputSegTotalRows() > 0,
+                done: inputReplayDone(),
+                seg: g_seg_i, row: g_row_i,
+                total_rows: inputSegTotalRows(),
+                dispatched: g_input_force_count,
+            },
+        };
+    },
+    probeState: function () { return probeCuratedState(); },
+    // Input ownership: on=true suppresses real mouse/keyboard (probe owns);
+    // false hands the game back to the human at the machine.
+    probeActivate: function (on) {
+        g_probe_active = !!on;
+        g_suppress_real_input = g_probe_active;
+        return g_probe_active;
+    },
+    probeSetTurbo: function (on) {
+        on = !!on;
+        if (on !== g_turbo_enabled) {
+            if (!on) g_probe_real_last_ms = Date.now();
+            g_turbo_enabled = on;
+            log('probe: turbo ' + (on ? 'ON' : 'OFF') +
+                ' @ virtual ' + g_virtual_now_ms + 'ms');
+        }
+        return g_turbo_enabled;
+    },
+    // Enqueue input ops. gap = frames to wait AFTER the op (default 2 —
+    // one engine poll sees the new state before the next op fires).
+    probeMove: function (x, y, gap) {
+        g_probe_ops.push({op: 'move', x: x | 0, y: y | 0,
+                          gap: (gap === undefined) ? 2 : gap | 0});
+        return g_probe_ops.length;
+    },
+    probeClick: function (x, y, btn, dbl, gap) {
+        const b = PROBE_BTN[btn || 'left'];
+        if (!b) throw new Error('unknown button ' + btn);
+        const g = (gap === undefined) ? 2 : gap | 0;
+        g_probe_ops.push({op: 'move', x: x | 0, y: y | 0, gap: g});
+        if (dbl) {
+            // Real double-click stream: down/up, then WM_*DBLCLK/up (what
+            // the OS synthesizes when the second press lands in the
+            // double-click window — the engine sees exactly this shape).
+            g_probe_ops.push({op: 'btn', msg: b.down, wparam: b.mk, gap: g});
+            g_probe_ops.push({op: 'btn', msg: b.up, wparam: 0, gap: g});
+            g_probe_ops.push({op: 'btn', msg: b.dbl, wparam: b.mk, gap: g});
+            g_probe_ops.push({op: 'btn', msg: b.up, wparam: 0, gap: g});
+        } else {
+            g_probe_ops.push({op: 'btn', msg: b.down, wparam: b.mk, gap: g});
+            g_probe_ops.push({op: 'btn', msg: b.up, wparam: 0, gap: g});
+        }
+        return g_probe_ops.length;
+    },
+    probeDrag: function (x0, y0, x1, y1, btn, steps, gap) {
+        const b = PROBE_BTN[btn || 'left'];
+        if (!b) throw new Error('unknown button ' + btn);
+        const n = Math.max(2, steps | 0 || 8);
+        const g = (gap === undefined) ? 2 : gap | 0;
+        g_probe_ops.push({op: 'move', x: x0 | 0, y: y0 | 0, gap: g});
+        g_probe_ops.push({op: 'btn', msg: b.down, wparam: b.mk, gap: g});
+        for (let i = 1; i <= n; i++) {
+            const x = x0 + (x1 - x0) * i / n, y = y0 + (y1 - y0) * i / n;
+            g_probe_ops.push({op: 'move', x: Math.round(x), y: Math.round(y),
+                              gap: 1});
+        }
+        g_probe_ops.push({op: 'btn', msg: b.up, wparam: 0, x: x1 | 0,
+                          y: y1 | 0, gap: g});
+        return g_probe_ops.length;
+    },
+    probeWheel: function (x, y, clicks, gap) {
+        g_probe_ops.push({op: 'wheel', x: x | 0, y: y | 0,
+                          delta: ((clicks | 0) * 120) | 0,
+                          gap: (gap === undefined) ? 2 : gap | 0});
+        return g_probe_ops.length;
+    },
+    // vk = Windows virtual-key code; ch = optional WM_CHAR code to deliver
+    // between down and up (text fields read WM_CHAR, hotkeys read KEYDOWN).
+    probeKey: function (vk, ch, gap) {
+        const g = (gap === undefined) ? 2 : gap | 0;
+        g_probe_ops.push({op: 'key', msg: 0x100, wparam: vk >>> 0,
+                          lparam: 1, gap: 0});
+        if (ch) g_probe_ops.push({op: 'key', msg: 0x102, wparam: ch >>> 0,
+                                  lparam: 1, gap: 0});
+        g_probe_ops.push({op: 'key', msg: 0x101, wparam: vk >>> 0,
+                          lparam: 0xC0000001, gap: g});
+        return g_probe_ops.length;
+    },
+    probeText: function (s, gap) {
+        const g = (gap === undefined) ? 1 : gap | 0;
+        for (let i = 0; i < s.length; i++) {
+            g_probe_ops.push({op: 'key', msg: 0x102,
+                              wparam: s.charCodeAt(i) >>> 0, lparam: 1,
+                              gap: g});
+        }
+        return g_probe_ops.length;
+    },
+    probeRelease: function () {
+        const n = g_probe_ops.length;
+        g_probe_ops = [];
+        g_probe_wait = 0;
+        return n;
+    },
+    // Memory access (Ghidra VAs).
+    probeRead: function (va, type) { return probeReadTyped(va, type); },
+    probeReads: function (specs) {
+        const out = {};
+        for (let i = 0; i < specs.length; i++) {
+            const s = specs[i];
+            try { out[s.name] = probeReadTyped(s.va, s.type); }
+            catch (e) { out[s.name] = null; }
+        }
+        return out;
+    },
+    probeReadBytes: function (va, n) {
+        return rva(va).readByteArray(n | 0);
+    },
+    // Chase: read pointer at `va`, then bytes/typed at ptr+off. For heap
+    // objects behind globals (GAME_WORLD arrays, save descriptor, …).
+    probeReadChain: function (va, offsets, type, n) {
+        let p = rva(va);
+        for (let i = 0; i < offsets.length; i++) {
+            p = p.readPointer();
+            if (p.isNull()) return null;
+            p = p.add(offsets[i]);
+        }
+        if (type === 'bytes') return p.readByteArray(n | 0);
+        switch (type) {
+            case 'u8':  return p.readU8();
+            case 'u16': return p.readU16();
+            case 'u32': return p.readU32();
+            case 'f32': return p.readFloat();
+            case 'ptr': return p.readPointer().toString();
+            default:    return p.readS32();
+        }
+    },
+    probePoke: function (va, type, val) {
+        probeWriteTyped(va, type, val);
+        return true;
+    },
+    probePokeBytes: function (va, bytes) {
+        rva(va).writeByteArray(bytes);
+        return bytes.length;
+    },
+    // Engine-thread function call (runs at the next probeDrainTick).
+    probeEnqueueCall: function (va, args, argt, ret, abi) {
+        const id = ++g_probe_call_id;
+        g_probe_calls.push({id: id, va: va, args: args || [],
+                            argt: argt || [], ret: ret || 'int32',
+                            abi: abi || 'mscdecl'});
+        return id;
+    },
+    // Screenshot: fire the engine's built-in BMP grab at the next
+    // end_of_frame (writes Grab_NNNN.bmp to <gamedir>/grabs/; the daemon
+    // sweeps it). Rides the existing trigger machinery + labels.
+    probeShot: function (label) {
+        const f = frameNo();
+        g_screenshot_frames_remaining.push(f);
+        g_screenshot_frames_remaining.sort(function (a, b) { return a - b; });
+        if (label) g_capture_labels[f] = String(label);
+        return f;
+    },
+    // ── cheats ──
+    probeSetGold: function (n, merchant) {
+        const m = probeMerchantPtr(merchant | 0);
+        if (m === null) throw new Error('merchant ' + (merchant | 0) +
+                                        ' not available (world built?)');
+        m.writeS32(n | 0);
+        return m.readS32();
+    },
+    probeGetMerchant: function (i, off, len) {
+        const m = probeMerchantPtr(i | 0);
+        if (m === null) return null;
+        return m.add(off | 0).readByteArray((len | 0) || 0x650);
+    },
+    // Sim-speed cheat: scale the in-game ms/tick (mode-1 default 2ms). Turbo
+    // already fast-forwards wall time; this changes SIM time per wall ms.
+    probeSetMsPerTick: function (ms) {
+        rva(PROBE_GW_MSPT1).writeU32(ms >>> 0);
+        return rva(PROBE_GW_MSPT1).readU32();
+    },
+};
+
 rpc.exports = {
     // The single init RPC — called by the Python driver after script.load()
     // but before device.resume(pid). Every behavior flag flows through here
@@ -5811,6 +6335,18 @@ rpc.exports = {
         // Anchor emission (mirrors openrecet anchor_trace).
         g_anchor_enabled = !!cfg.anchor_trace;
         g_anchor_last_state = null;
+        // Live-probe mode (tools/probe_daemon.py): resident interactive
+        // input/call/shot infra. probe_active decides who owns input from
+        // boot (a bootstrap trace usually runs first, then the daemon flips
+        // it on). Probe mode always wants the anchor state stream.
+        g_probe_mode   = !!cfg.probe_mode;
+        g_probe_active = !!cfg.probe_active;
+        if (g_probe_mode) {
+            g_suppress_real_input = g_suppress_real_input || g_probe_active;
+            g_anchor_enabled = true;
+        }
+        g_probe_ops = []; g_probe_calls = []; g_probe_wait = 0;
+        g_probe_cursor_x = null; g_probe_cursor_y = null;
         // Memory-dump oracle specs: [{addr, len, frame}], fired once each.
         g_memdump_specs = (cfg.mem_dumps || []).map(function (m) {
             return {addr: m.addr | 0, len: m.len | 0, frame: m.frame | 0,
@@ -5992,11 +6528,13 @@ rpc.exports = {
             catch (e) { err('installRngSeedHook', e.message); }
         }
 
-        if (g_turbo_enabled) {
+        if (g_turbo_enabled || g_probe_mode) {
             // Order matters: install the virtual clock BEFORE the Sleep
             // no-op. The engine may call timeGetTime from other init
             // paths; we want those to see virtual time from the first
             // main-thread call onward. (No-op'd Sleep is order-insensitive.)
+            // Probe mode installs both unconditionally so turbo can toggle
+            // at runtime (both hooks gate on g_turbo_enabled per call).
             try { installVirtualClockHook(); }
             catch (e) { err('installVirtualClockHook', e.message); }
             try { installTurboSleepHook(); }
@@ -6022,12 +6560,13 @@ rpc.exports = {
         // hooks for g_dispatch_hwnd tracking — the engine's actually-used
         // input target, more reliable than CreateWindowExA returns which
         // get destroyed during init).
-        if (g_input_record_enabled || g_input_force_active) {
+        if (g_input_record_enabled || g_input_force_active || g_probe_mode) {
             try { installInputRecorderHooks(); }
             catch (e) { err('installInputRecorderHooks', e.message); }
         }
         if ((g_screenshot_frames_remaining.length > 0 ||
-             g_capture_at_anchor.length > 0) && g_is_retail_target) {
+             g_capture_at_anchor.length > 0 || g_probe_mode) &&
+            g_is_retail_target) {
             // Install when the caller requested absolute frames OR any
             // anchor-relative capture (those arm targets later, in anchorTick).
             // A stray hook adds an onEnter to every iteration of the ~50 FPS
@@ -6043,6 +6582,14 @@ rpc.exports = {
             // RVA-based: retail target only.
             try { installInputForceHook(); }
             catch (e) { err('installInputForceHook', e.message); }
+        }
+        if (g_probe_mode && g_is_retail_target) {
+            // Probe drain — same ordering constraint as the input-force hook
+            // above (frame counter first, then the drain; if a bootstrap
+            // trace is replaying, its hook runs before the probe's, which is
+            // idle until ops are enqueued anyway).
+            try { installProbeHook(); }
+            catch (e) { err('installProbeHook', e.message); }
         }
         if (g_call_trace_enabled && g_is_retail_target) {
             try { installCallTraceHooks(); }
@@ -6086,10 +6633,12 @@ rpc.exports = {
             try { installWaterBakeWideTrace(); }
             catch (e) { err('installWaterBakeWideTrace', e.message); }
         }
-        if (g_suppress_real_input) {
+        if (g_suppress_real_input || g_probe_mode) {
             // Pump filter — module-agnostic (hooks user32 exports), so it
             // arms even on the drop-in target, but it only matters while a
             // replay is active. Install regardless of g_is_retail_target.
+            // Probe mode installs it resident (runtime-gated on the flag)
+            // so probe_activate can lock/unlock human input on the fly.
             try { installInputSuppressionHook(); }
             catch (e) { err('installInputSuppressionHook', e.message); }
         }
@@ -6220,3 +6769,8 @@ rpc.exports = {
         };
     },
 };
+
+// Merge the live-probe RPC surface (defined above rpc.exports — see the
+// probe layer section) into the export table. camelCase keys: frida's
+// Python binding maps exports_sync.probe_status → JS probeStatus.
+Object.keys(PROBE_RPC).forEach(function (k) { rpc.exports[k] = PROBE_RPC[k]; });

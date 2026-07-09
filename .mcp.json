@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "openmare": {
+      "type": "stdio",
+      "command": "/home/headpats/.local/state/openmare/mcp-python/bin/python3",
+      "args": ["/opt/src/OpenMare/tools/openmare_mcp.py"],
+      "env": {}
+    },
+    "ghidra": {
+      "type": "stdio",
+      "command": "nix",
+      "args": ["develop", "/opt/src/OpenMare", "--command", "bash",
+               "/opt/src/OpenMare/tools/ghidra-mcp.sh"],
+      "env": {}
+    }
+  }
+}
