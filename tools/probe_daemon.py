@@ -148,7 +148,12 @@ class ProbeDaemon:
             raise SystemExit(f"frida-server unreachable at {a.remote}")
         exe = Path(a.exe).resolve()
         cwd = Path(a.cwd).resolve()
-        argv = [fc.wslpath_w(exe)]
+        # /nointro skips Intro_*.bik / Trailer.bik playback. Bink intros run
+        # in a SEPARATE process (binkplay.exe) that our window-hide hooks
+        # can't catch, so without this they play FULLSCREEN on the host's
+        # real monitor before the menu. The harness always wants it skipped
+        # (mirrors frida_capture's default). --exe-arg overrides/extends.
+        argv = [fc.wslpath_w(exe)] + list(a.exe_arg)
         win_cwd = fc.wslpath_w(cwd)
         self.device = frida.get_device_manager().add_remote_device(a.remote)
         # Reap any stray retail (a prior daemon that died without device.kill).
@@ -489,6 +494,11 @@ def main():
     ap.add_argument("--interactive", action="store_true",
                     help="leave real input to the human at boot (probe can "
                          "still read/poke/call; take input later via `input`)")
+    ap.add_argument("--exe-arg", action="append", default=["/nointro"],
+                    metavar="ARG",
+                    help="extra retail argv token (repeatable). Defaults to "
+                         "['/nointro'] — skips the fullscreen Bink intro that "
+                         "otherwise plays on the host monitor.")
     args = ap.parse_args()
 
     d = ProbeDaemon(args)
