@@ -88,16 +88,59 @@ iteration — a textbook example of the call → find-the-guard → satisfy-it l
 this whole approach runs on. (Companion: 0x18 `FUN_00509d10` = attach ship to
 convoy; 0x0c `FUN_00508660` = dock + unload.)
 
-## Roadmap — wiring the semantic action API
+## `submit_op` — the primitive, LANDED + verified (pm116)
 
-Turn these into first-class MCP tools (or `call_function`/`poke_memory` recipes),
-so the harness does things by name instead of by pixel:
+The Layer-2 transport is now a first-class MCP tool + daemon command + agent RPC,
+verified live in-game. **One primitive unlocks the whole catalog** — `trade`,
+`move_ship`, `set_route`, etc. are now thin wrappers over it.
 
-1. **`submit_op(opcode, fields…)`** — a probe RPC that pokes the 0x14-byte record
-   into an agent-owned scratch buffer and calls `FUN_0054aa70(0x6df2f0, …)`. One
-   primitive unlocks the whole catalog. (Then `trade`, `move_ship`, etc. are thin
-   wrappers.) Verify a submitted opcode reaches `FUN_00535760` via a single-session
-   agent hook, then check the world mutated.
+- **agent** (`tools/frida/openmare-agent.js`, `probeSubmitOp(words)`): allocates a
+  0x14-byte scratch record, pokes up to 5 dwords `[opcode, w1, w2, w3, w4]`, and
+  enqueues `FUN_0054aa70(0x6df2f0, op_ptr)` `__thiscall` on the ENGINE thread
+  (drained at `probeDrainTick` — never races the ops pump). The scratch buffer is
+  kept alive on the call descriptor until the submit drains; the engine copies the
+  record by value (`FUN_00543f10` memcpy of 0x14 bytes), so it's free immediately
+  after — no lifetime coupling to dispatch. Auto-arms the **dispatch observer**.
+- **dispatch observer** (`probeArmOpObserver` / `probeOpTrace`): a lazy
+  `Interceptor.attach` on `FUN_00535760` (op record in **ECX**, opcode = `*ECX`)
+  that records every op the engine actually executes into a bounded ring +
+  a never-evicting per-opcode counter. This is the single-session hook that proves
+  a submitted opcode arrived. Lazy so a plain replay/probe session is unperturbed.
+- **daemon**: `submit_op {words:[…]}` (enqueues + waits for the submit call's
+  result) and `op_trace {clear?}`. **MCP**: `submit_op` (words[] or opcode+w1..w4)
+  and `op_trace`. (New MCP tools need a server reload to be callable from an agent
+  session; the daemon+agent are live immediately — drive via the daemon socket or
+  raw `call_function` until the reload.)
+
+**Verified live (INGAME, missione-1 bootstrap, town-0):** submitting
+`{0x27, 0, 7, 11, 13}` produced EXACT town-record deltas `town0+0x50 += 7`,
+`+0x30 += 11`, `+0x34 += 13` (and `+0x48` unchanged — the `w1` sign bit was clear,
+so the `+100000` branch didn't fire), with the fields otherwise stable frame-to-
+frame (clean, not sim noise). The observer logged `counts[0x27]==1` with the exact
+record `[39,0,7,11,13]`, alongside `counts[0x94]==24` from the sim's OWN op stream
+(the turn-advance) — the observer is genuinely wired into the live drain, not just
+our submits. Two distinct records fired back-to-back applied independently
+(`+0x30 += 100` AND `+0x34 += 200`), confirming the scratch-buffer design under
+concurrent submits.
+
+**Handler reference — opcode 0x27 (town coffers poke), from `FUN_00535760`:**
+`town = w1 & 0xff` (guarded `town < town_count`); if `(int32)w1 < 0` then
+`town+0x48 += 100000`; then `town+0x50 += w2`, `town+0x30 += w3`, `town+0x34 += w4`.
+Note the field overload: the town index sits in `w1`'s low byte while `w1`'s **sign
+bit is a hidden "+100000 coffers" flag** — a `w1` of `0x80000000|town` both selects
+the town and triggers the bonus.
+
+## Roadmap — remaining semantic wrappers
+
+With the primitive landed, the rest are thin `call_function`/`submit_op` recipes
+or MCP wrappers, so the harness does things by name instead of by pixel:
+
+1. ✅ **`submit_op`** — DONE (pm116, above). Next: thin wrappers `trade(good,
+   amount, buy|sell, via)` / `move_ship(ship, dest)` / `set_route(...)` that pack
+   the family-specific record (`src/op_queue.h` `op_make_*`) and call `submit_op`.
+   The trade family (0x01/0x02/0x19/0x1a/0x58/0x59) exercises the PORTED handlers,
+   so a submit_op trade is a live cross-check of `src/trade_op.c` vs retail — but
+   it needs a valid ship/convoy/office + affordable gold (satisfy the guards first).
 2. **`dismiss_dialog`** — RE the news/event popup's close (it pauses the sim + eats
    probe input; a direct call fixes the modal blocker without the click fix).
 3. **`open_screen(name)`** — RE the in-game screen-push (analogue of the menu's

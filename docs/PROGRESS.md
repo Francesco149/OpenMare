@@ -7,6 +7,65 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-10 (pm116) — TOOLING: the `submit_op` primitive LANDS + is verified live — one RPC pokes a 0x14-byte synced-Operation record and calls `FUN_0054aa70(0x6df2f0,…)`, the engine dispatches it through `FUN_00535760`, and a single-session dispatch observer proves arrival; opcode 0x27 mutated a live town record by EXACT deltas
+
+Executed pm115's pick #1 ("one primitive unlocks the whole catalog"). The
+harness can now **drive gameplay by submitting engine actions**, not pixel-
+clicking — the strategic answer to pm114's in-game click-actuation blocker.
+Full reference: [`findings/engine-actions.md`](findings/engine-actions.md)
+§"`submit_op` — the primitive, LANDED + verified".
+
+**What shipped (all three harness layers + verified end-to-end):**
+
+1. **agent** (`tools/frida/openmare-agent.js`) — `probeSubmitOp(words)`: allocate
+   a 0x14-byte scratch record, poke up to 5 dwords `[opcode,w1,w2,w3,w4]`, enqueue
+   `FUN_0054aa70(0x6df2f0, op_ptr)` `__thiscall` on the ENGINE thread (the same
+   `probeDrainTick` seam as `call_function` — never races the ops pump). The
+   scratch buffer is kept alive on the call descriptor until the submit drains;
+   the engine copies the record by value (`FUN_00543f10` memcpy 0x14), so it's
+   free immediately after. Plus a **dispatch observer**: a lazy
+   `Interceptor.attach` on `FUN_00535760` (op record in ECX, opcode = `*ECX`) that
+   rings the executed ops + a never-evicting per-opcode counter (`probeOpTrace` /
+   `probeArmOpObserver`) — the single-session hook that proves an opcode arrived.
+2. **daemon** (`tools/probe_daemon.py`) — `submit_op {words}` (enqueue + wait on
+   the submit call's result) and `op_trace {clear?}`; factored the call-wait loop
+   into `_await_call`.
+3. **MCP** (`tools/openmare_mcp.py`) — `submit_op` (words[] or opcode+w1..w4,
+   documents the `FUN_00535760` catalog) + `op_trace`. (New MCP tools need a
+   server reload to be callable from an agent session; agent+daemon are live
+   immediately — this session verified via the daemon socket directly.)
+
+**Verified live** (INGAME via `new_game.seg.jsonl` rng 19937, 24 towns / 37
+merchants / player gold 30000): submitting `{0x27, 0, 7, 11, 13}` produced EXACT
+town-0 record deltas `+0x50 += 7`, `+0x30 += 11`, `+0x34 += 13` (and `+0x48`
+unchanged — `w1`'s sign bit was clear, so the handler's `+100000` branch correctly
+didn't fire), the fields otherwise stable frame-to-frame (clean deltas, not sim
+noise). The observer logged `counts[0x27]==1` with the exact record `[39,0,7,11,13]`
+— **and** `counts[0x94]==24` from the sim's OWN turn-advance op stream, so the
+observer is wired into the live drain, not just our submits. A back-to-back
+two-record stress (`+0x30 += 100` AND `+0x34 += 200`, applied independently)
+confirmed the scratch-buffer design under concurrent submits. Both pm115 claims
+proven: the opcode **reaches `FUN_00535760`** and **the world mutates**.
+
+**Handler fact banked** (`FUN_00535760` case 0x27): `town = w1 & 0xff` (guarded
+`town < town_count`), sign-bit of `w1` is a hidden "+100000 to `town+0x48`" flag,
+then `town+0x50 += w2`, `+0x30 += w3`, `+0x34 += w4`. The full 0x0..0xc0 switch was
+decompiled this session to pick this precondition-light effect target.
+
+### Next session — likely picks
+
+1. **Thin action wrappers over `submit_op`** — `trade(good, amount, buy|sell, via)`
+   / `move_ship(ship, dest)` / `set_route(...)` that pack the family-specific
+   record (`src/op_queue.h` `op_make_*`) and submit. The trade family
+   (0x01/0x02/0x19/0x1a/0x58/0x59) drives the PORTED handlers, so a `submit_op`
+   trade is a **live cross-check of `src/trade_op.c` vs retail** — but satisfy the
+   guards first (valid ship/convoy/office + affordable gold; pm115 hit the
+   ship-readiness gate on 0x15).
+2. **`dismiss_dialog`** — RE the news/event popup close so a direct call clears the
+   modal (fixes the sim-pause blocker without the click fix).
+3. **`open_screen(name)`** — RE the in-game screen-push so trade/office/shipyard
+   open by name.
+
 ## 2026-07-10 (pm115) — TOOLING/RE: the harness ACTION-API direction — drive the game by CALLING/POKING engine entry points, not pixel-clicking; mapped the full `FUN_00535760` gameplay-action catalog (0x0..0xc0), pinned the op-submit primitive (`FUN_0054aa70`→`0x6df2f0`), and proved live `call_function` on real engine logic (the town price oracle)
 
 User strategy steer (after pm114 found in-game clicks don't actuate): rather than

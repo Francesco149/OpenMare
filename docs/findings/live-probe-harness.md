@@ -33,12 +33,17 @@ LLM  ──MCP(stdio)──▶  tools/openmare_mcp.py
   (`dispatchRow`), so probe input exercises identical engine code to a real
   player's. Exposes `probe*` RPCs: move/click/drag/wheel/key/text,
   read/reads/read_bytes/read_chain/poke, enqueue_call, shot, set_gold,
-  set_ms_per_tick, activate (input lock), set_turbo, status, state.
+  set_ms_per_tick, activate (input lock), set_turbo, status, state, and the
+  **action API** (pm116): submit_op (submit a synced-Operation record →
+  `FUN_00535760`, the universal "do a thing" transport) + op_trace /
+  arm_op_observer (the dispatch observer that proves an opcode arrived). See
+  [`engine-actions.md`](engine-actions.md).
 - **daemon** — spawns retail (with `/nointro`, see below), bootstraps to a
   known state via an input trace (`traces/new_game.seg.jsonl` → INGAME@339),
   converts the engine's BMP grab → PNG, serves a line-JSON control socket
   (`runs/probe/daemon.json` for discovery).
-- **MCP** — 23 stdlib tools skinning the daemon; registered as `openmare` in
+- **MCP** — 25 stdlib tools skinning the daemon (added pm116: `submit_op`,
+  `op_trace`); registered as `openmare` in
   `.mcp.json` via a GC-pinned raw python
   (`~/.local/state/openmare/mcp-python`, NOT `nix develop -c python3` whose
   banner corrupts the JSON-RPC stream). The sibling `ghidra` MCP serves
@@ -136,6 +141,13 @@ The doc's "logical **800×600**" was **stale for this config**. Dogfooded live:
   pins the **globals** directly.
 
 ## In-game probe CLICKS do not actuate (pm114) — the real blocker
+
+> **Largely SIDESTEPPED by the action API (pm116).** The strategic answer to
+> this blocker (user steer, pm115) is not to fix clicking but to **drive gameplay
+> by calling/submitting engine actions** — `submit_op` (now landed + verified) +
+> `call_function` reach any RE'd action without a click. The click fix still
+> matters only for UI a call can't reach; the recipes below stay valid but are no
+> longer the critical path. See [`engine-actions.md`](engine-actions.md).
 
 Dogfooded: probe **moves** work (globals-pin drives the cursor + hover), but
 probe **clicks have no effect in-game**. Tested in a clean, non-modal, sim-frozen
