@@ -1,0 +1,87 @@
+# Engine action API — drive P3 by calling/poking, not clicking
+
+> Added pm115 (2026-07-10). The strategy shift (user direction): instead of the
+> live-probe harness pinpointing pixel click locations (brittle, and in-game
+> clicks don't even actuate — see [`live-probe-harness.md`](live-probe-harness.md)),
+> **RE the engine's action entry points so the MCP `call_function` / `poke_memory`
+> tools drive gameplay semantically** — "buy 10 grain", "send convoy to town",
+> "dismiss the news popup" — by calling the code that does the thing.
+
+This doc is the map of *what to call*. Two layers:
+
+## Layer 1 — direct function calls (reads + pure computation)
+
+Any RE'd engine function can be called on the **engine thread** via the MCP
+`call_function` (drains at the `fn_frame_limiter` pre-pump point — never races the
+sim). Proven live (pm115): the **town price oracle** (`economy.h`, quirk #79/#80),
+`__thiscall` on the fixed economy singleton `0x6de3d8`, stack args
+`(good, town, amount)`, returns gold:
+
+```
+call_function(va=0x52e430 /*buy*/, args=["0x6de3d8", good, town, amount],
+              argt=["pointer","int","int","int"], ret="int", abi="thiscall")
+```
+
+Dogfooded against live town-0 state: buy 2000 grain = **129**, sell = **124**
+(the arbitrage spread), buy 2000 skins = **73**. (`0x52e1d0` = sell.) A tiny
+amount returns 0 — grain base 0.055 × 10 = 0.55 → `ftol` → 0, correct.
+
+Other useful accessors seen all over the dispatcher:
+`FUN_005303c0(merchant)` → merchant record ptr (= `*(GW+0x78) + m*0x650`);
+`FUN_005308a0(merchant, town, 0)` → that merchant's office record in a town, or 0.
+
+## Layer 2 — the synced-Operation queue (mutating gameplay actions)
+
+**Every** gameplay mutation (a trade, a ship order, a construction, an AI/network
+decision) is a fixed **0x14-byte Operation record** (`op_queue.h`): dword[0] =
+OPCODE, then typed fields. You submit one and the engine executes it on the next
+world step. This is the universal "do a thing" transport — no UI needed.
+
+- **Submit:** `FUN_0054aa70(container, op_ptr)` `__thiscall`, container =
+  `0x6df2f0` (`STATIC_OPERATIONS`). Single-player is a **lock-free append**
+  (`FUN_00543f10`); the `container[0] & 0xc` multiplayer spin is skipped. So:
+  poke a 20-byte record into a scratch buffer, then
+  `call_function(0x54aa70, ["0x6df2f0", <op_ptr>], abi="thiscall")`.
+- **Dispatch:** once per world step the Operations manager `FUN_00546870` drains
+  the queue; each opcode `< 0xc1` → **`FUN_00535760`** (the 0x0..0xc0 action
+  switch, full decompile in ghidra `openmare.rep`); `0xc1..0xd4` are engine/net
+  control (world tick = `0xc4`).
+- **Record layout** (`op_queue.c op_make_*`): trade family = `{opcode, amount,
+  good@8, partner@0xa, owner@0xc, town@0xe}`; a second transfer family and an
+  outfitting family reorder the u16s (see `op_queue.h`).
+
+### The action catalog — `FUN_00535760` opcode → handler (pm115)
+
+Representative groups (✅ = already ported in `src/`, host-tested). The bare
+`FUN_005xxxxx` are unported seams — decompile on demand to wire a new action.
+
+| band | opcodes | what | notes |
+|------|---------|------|-------|
+| **trade** | 0x01/0x02 ✅ ship sell/buy · 0x19/0x1a ✅ convoy sell/buy · 0x58/0x59 ✅ office sell/buy · 0x00/0x04-0x07 helpers | goods ↔ gold at a town | handlers self-validate ids; price via the Layer-1 oracle |
+| **warehouse xfer** | 0x08 ✅ ship · 0x09 ✅ outfit · 0x1b ✅ convoy | moneyless goods move office↔ship | second/outfit record families |
+| **ship / convoy** | 0x03, 0x0a, **0x0c** (dock+unload, `FUN_00508660`), 0x0f, 0x15, 0x16, 0x18, 0x1c, 0x21/0x22, 0x99 | movement + state machine | the 0x505xxx–0x50axxx subsystem; **the "set a ship destination / route waypoint" ops live here** (next RE target — `FUN_00502110` convoy movement) |
+| **town / economy** | 0x27 (coffers), 0x2c/0x2f/0x40/0x41, 0x55/0x57/0x79/0x7a/0x88 | poke town record (`DAT_006de508 + town*0x9f8`) fields | direct field writes, easy to script |
+| **merchant / office** | 0x30-0x32 (embargo/relations), 0x37/0x39/0x45/0x65, 0x5a/0x62/0x63, 0xaa/0xab/0xb6 (flags) | per-merchant/office state | `FUN_005303c0` / `FUN_005308a0` accessors |
+| **news / diplomacy** | 0x89-0x8e (`FUN_006356d0`/`635990`/`635b80`/`635cd0`/`635de0`/`633af0`) | logbook/news/relation entries | the `FUN_0054de90` neighbourhood (pm113 pick 2) |
+| **player / session** | 0x94 (turn advance, walks players `DAT_006e55d0`), 0x96/0x9f/0xa0, **0xa6** (set active players → `DAT_006cbb94+0x1d4`, 500B ×4-stride; sets each merchant `+8`), 0xbd (network-failure dialog) | multiplayer / player-slot | 0xa6 is the descriptor player-id slot table (ties to `DAT_006dfc14`, the player index) |
+
+## Roadmap — wiring the semantic action API
+
+Turn these into first-class MCP tools (or `call_function`/`poke_memory` recipes),
+so the harness does things by name instead of by pixel:
+
+1. **`submit_op(opcode, fields…)`** — a probe RPC that pokes the 0x14-byte record
+   into an agent-owned scratch buffer and calls `FUN_0054aa70(0x6df2f0, …)`. One
+   primitive unlocks the whole catalog. (Then `trade`, `move_ship`, etc. are thin
+   wrappers.) Verify a submitted opcode reaches `FUN_00535760` via a single-session
+   agent hook, then check the world mutated.
+2. **`dismiss_dialog`** — RE the news/event popup's close (it pauses the sim + eats
+   probe input; a direct call fixes the modal blocker without the click fix).
+3. **`open_screen(name)`** — RE the in-game screen-push (analogue of the menu's
+   `FUN_004b90e0(controller, sceneId)`) so trade/office/shipyard open by name.
+4. **`price(good, town, amount, buy|sell)`** — trivial wrapper over the proven
+   Layer-1 oracle call; the visible half of the economy for diffing vs the port.
+
+Cross-ref: [`live-probe-harness.md`](live-probe-harness.md) (the MCP tools),
+[`trade-window.md`](trade-window.md) (op-queue RE + the trade slice port),
+`op_queue.h` (record layout + the ported handlers).

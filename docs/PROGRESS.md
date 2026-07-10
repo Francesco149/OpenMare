@@ -7,6 +7,57 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-10 (pm115) — TOOLING/RE: the harness ACTION-API direction — drive the game by CALLING/POKING engine entry points, not pixel-clicking; mapped the full `FUN_00535760` gameplay-action catalog (0x0..0xc0), pinned the op-submit primitive (`FUN_0054aa70`→`0x6df2f0`), and proved live `call_function` on real engine logic (the town price oracle)
+
+User strategy steer (after pm114 found in-game clicks don't actuate): rather than
+fix click injection and keep pinpointing pixel targets, **RE the game far enough
+that the MCP `call_function`/`poke_memory` tools drive gameplay semantically** —
+"buy 10 grain", "send convoy to town", "dismiss the popup" — by calling the code
+that does the thing. This session established that this is not only possible but
+the natural model, and mapped the catalog. Full reference:
+[`findings/engine-actions.md`](findings/engine-actions.md).
+
+**Layer 1 — direct calls, proven LIVE.** The MCP `call_function` (engine-thread,
+never races the sim) calls any RE'd function on live state. Demonstrated the town
+**price oracle** (`economy.h`, quirk #79): `FUN_0052e430`(buy)/`FUN_0052e1d0`(sell)
+`__thiscall` on the economy singleton `0x6de3d8`, stack `(good, town, amount)` →
+gold. On live town-0: buy 2000 grain = **129**, sell = **124** (the arbitrage
+spread), buy 2000 skins = **73** — real economic computation, no UI. (Tiny
+amounts return 0: grain base 0.055 × 10 → `ftol` → 0, correct.) Note: the ghidra
+MCP `decompile_function` works by bare `FUN_<va>` name (the earlier "not found"
+was an address-format issue; `disassemble` is still broken — returns a fixed
+listing regardless of address).
+
+**Layer 2 — the synced-Operation queue, the universal "do a thing" transport.**
+Every gameplay mutation is a fixed **0x14-byte opcode record** (`op_queue.h`).
+Submit via **`FUN_0054aa70(container=0x6df2f0, op_ptr)`** `__thiscall` (single-
+player is a lock-free append `FUN_00543f10`; the `&0xc` MP spin is skipped); the
+engine drains once per world step → **`FUN_00535760`**, the 0x0..0xc0 action
+switch. Decompiled the WHOLE switch (~180 opcodes) and grouped it: trade
+(0x01/0x02/0x19/0x1a/0x58/0x59 — all ✅ ported), warehouse xfer (0x08/0x09/0x1b ✅),
+**ship/convoy movement** (0x03/0x0a/**0x0c**=`FUN_00508660` dock+unload /0x0f/0x15/
+0x16/0x18/0x1c/0x21/0x22 — the 0x505xxx–0x50axxx subsystem, where "set a ship
+route/waypoint" lives, the user's example), town/economy pokes (0x27/0x55/0x57/
+0x79/0x7a/0x88 over `DAT_006de508+town*0x9f8`), merchant/office (0x30-0x32/0x5a/
+0x62/0x63/0xaa/0xab), news/diplomacy (0x89-0x8e, the `FUN_0054de90` band), and
+player/session (0x94 turn-advance, **0xa6** = set-active-players over
+`DAT_006cbb94+0x1d4`, tying back to the `DAT_006dfc14` player index).
+
+### Next session — likely picks
+
+1. **`submit_op` MCP primitive** — a probe RPC that pokes the 0x14-byte record
+   into an agent scratch buffer + calls `FUN_0054aa70(0x6df2f0, …)`; verify a
+   submitted opcode reaches `FUN_00535760` (single-session agent hook) and the
+   world mutates. One primitive unlocks the whole catalog; then `trade` /
+   `move_ship` / `set_route` are thin wrappers. (Needs an MCP-server reload to
+   expose new tools — or drive via raw `call_function` + `poke_memory` today.)
+2. **`dismiss_dialog`** — RE the news/event popup's close so a direct call clears
+   the modal (fixes the sim-pause blocker without needing the click fix).
+3. **`open_screen(name)`** — RE the in-game screen-push (analogue of the menu's
+   `FUN_004b90e0`) so trade/office/shipyard open by name.
+4. Still valuable from pm114: the in-game click-actuation fix (for the UI a call
+   can't reach) + a real sim-freeze.
+
 ## 2026-07-10 (pm114) — TOOLING: dogfooded the live-probe harness in-game — corrected the coordinate space (1280×1024 1:1, not 800×600), found the KEY recipe blocker (in-game probe CLICKS don't actuate — only globals-polled hover works), found event popups PAUSE the sim + eat no probe input, and RESOLVED the player-merchant identity (`DAT_006dfc14`=36, gold@+0) — fixing curated `gold` + `set_gold` which had been reading/writing an AI merchant
 
 Continuation of pm113's picks 1 (extend the play-through recipe) and 2 (probe
