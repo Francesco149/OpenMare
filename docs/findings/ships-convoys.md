@@ -370,6 +370,49 @@ side-record swap — model it as a plain seam call. Recommended split: land
 prim/seam-only) first, then `FUN_005017f0`, then the `FUN_00502110` driver, then
 `FUN_005029f0` last (its wreck-pool/view deps are the least-specified).
 
+### Live cross-check — VALIDATED tick-by-tick against retail (pm120)
+
+`tools/xcheck/xmove.c` (the host predictor: feeds a live-read pre-tick
+snapshot through the REAL `src/ships.c convoy_move_step`) +
+`tools/xcheck/xmove_convoy.py` (the driver: slows the sim to ~400ms/tick,
+bracket-reads coherent snapshots of an at-sea AI convoy — convoy record +
+every member ship record + the leader's route + the game tick `0x6de4b4`,
+tick re-read to prove nothing advanced mid-read — and diffs the port's
+prediction against retail's own next-tick state, field by field).
+
+**Result: 840/840 consecutive-tick pairs byte-exact** across four runs
+(convoy 21 ×2 — 5 AI members, 250+109 pairs; convoy 20, 2 members, 158;
+convoy 7, 2 members, 323), covering 28 every32 idle-age decays, ~210
+wear-phase ticks and 10 waypoint advances — leader 16.16 movement, member
+position propagation, AI wear, idle-age recovery, waypoint advance +
+fraction re-centering, resync'd convoy speed and the recomputed anim_rate
+all match. **The DOCK arrival was captured live** (convoy 7): on the
+transition tick the port predicted `ret=0, status=3`, resolved the route
+endpoint to town 18 via the same `nav_pos_to_town` value retail used,
+read the same `town_flags` (0x1600e0 → docking allowed), and produced
+ZERO field diffs against retail's post-tick state — even with the pump's
+same-tick composition on top. Convoys 20/21 also docked exactly when
+predicted (transition tick not diffed in those earlier runs).
+
+Two oracle blind spots surfaced (NOT port bugs; both decompile-confirmed):
+
+- **`anim_kind` (+0x01) is the HEADING selector** — retail `nav_aim`
+  (`FUN_00517410`) rewrites it on every re-aim (quadrant values 1/5/9/0xd
+  ± skew, masked `&0xf`; 517410.c:54-105) BEFORE `convoy_set_anim`
+  propagates it, so on aim ticks its value is nav-seam-owned (the port
+  propagates whatever the seam leaves). Field identity resolved — ships.h
+  updated.
+- **`convoy.flags32` is view-consumed** like `ship.dirty`: the resync's
+  `|= 0x20` (leader-found; 501be0.c:35) is retail-identical but the view
+  clears the aggregate between snapshot reads, so the driver tracks it
+  outside the pass/fail set.
+
+The tick-parameter identity also fell out: the step that produces the
+T→T+1 transition runs with `DAT_006de4b4 == T+1` and
+`every32 = ((T+1) & 0x1f) == 0` — the tick increments before the SHIPS
+pump, and the wear/decay phases align only under that offset (any ±1
+shift would have mismatched all 28 every32 events).
+
 ## The storm tick `FUN_005053c0` (every 8th tick) — pm94's open trail CLOSED
 
 Walks all 16 registry slots (`SHIPS+0x20`, stride 0xc). Per live storm:

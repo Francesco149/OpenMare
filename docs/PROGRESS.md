@@ -7,6 +7,53 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-10 (pm120) — XCHECK: `convoy_move_step` VALIDATED against live retail — **840/840 consecutive-tick pairs byte-exact**, including a fully-diffed live DOCK arrival (pm119 pick #2 executed)
+
+Built the movement edition of the live cross-check (the pm117 trade-op
+pattern, now for a *per-tick* function): `tools/xcheck/xmove.c` (host
+predictor — feeds a live-read pre-tick snapshot through the REAL
+`src/ships.c convoy_move_step`) + `tools/xcheck/xmove_convoy.py` (driver —
+slows the sim to ~400ms/tick, bracket-reads coherent snapshots of an at-sea
+AI convoy with the game tick re-read to prove nothing advanced mid-read,
+then diffs the port's prediction against retail's own next-tick state,
+field by field, every tick).
+
+**Result.** Four runs over three AI convoys (2/2/3/5 members): **840/840
+tick pairs, zero mismatches** on every compared field (positions, wear,
+idle-age, waypoints, statuses, towns, counters, convoy aggregates) across
+28 every32 decay events, ~210 wear-phase ticks, 10 waypoint advances and
+one live **DOCK arrival** — on the transition tick the port predicted
+`ret=0,status=3`, consumed the same `nav_pos_to_town`/`town_flags` seam
+values retail did, and STILL diffed clean under the pump's same-tick
+composition. Convoys 20/21 also docked exactly on the predicted tick.
+
+**Two field identities fell out** (oracle blind spots, decompile-confirmed,
+NOT port bugs): `ship+0x01` is the **heading selector** — retail `nav_aim`
+(0x517410) rewrites it (quadrants 1/5/9/0xd ± skew, `&0xf`) before
+`convoy_set_anim` propagates it (ships.h updated); and `convoy.flags32` is
+**view-consumed** like `ship.dirty` (the resync's `|=0x20` is
+retail-identical but cleared before the post-snapshot lands). Also pinned:
+the step runs with the tick ALREADY incremented (`DAT_006de4b4 == T+1` for
+the T→T+1 transition) and `every32 = (tick & 0x1f) == 0` — any ±1 shift
+would have broken all 28 every32 alignments.
+
+**Infra note.** The ghidra MCP daemon was decommissioned (native decompiler
+runaway → ~25GB RSS → OOM'd the box); use `docs/decompiled/all.c` or the
+Ghidra GUI. The probe daemon also died silently twice mid-session — relaunch
+with the setsid/nohup recipe and re-verify INGAME before long runs.
+
+### Next session — likely picks
+
+(unchanged from pm119 — the cross-check retires pick #2)
+
+1. **The convoy PUMP** (`FUN_00506720`'s convoy walk) — the status switch
+   that CALLS `convoy_move_step`; still leans on the merchant/town arrays +
+   op-queue (the standing data-model blocker).
+2. **`FUN_0054de90`** (last case-0 daily callee — the merchant news/logbook
+   walk) or wire the trade window's price rows to the loaded `econ_town_t`.
+3. The same xmove harness generalizes to `ship_move_step`/the storm tick if
+   those ever need a live audit — the snapshot/diff layer is function-agnostic.
+
 ## 2026-07-10 (pm119) — PORT: the convoy at-sea step `FUN_00502110` + its whole callee tree lands in `src/ships.{c,h}` — the "last big at-sea black box" is now **byte-faithful C**, host-tested (`test_ships` 193→259)
 
 Executed pm118b's pick #1 (port convoy movement) end-to-end, following the

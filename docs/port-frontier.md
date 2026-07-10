@@ -8,8 +8,8 @@ own engine callees ported, so it can land today with zero new dependencies. Sort
 OpenMare's src/ is still a thin drop-in shell, so this set is small today and grows as ports land. For the *forward* port path (WinMain → title → menu → campaign) that isn't yet reachable from
 ported code, see `ROADMAP.md`.
 
-- frontier functions: **504**
-- of those, zero-dependency **leaves: 180** (recommended order below)
+- frontier functions: **503**
+- of those, zero-dependency **leaves: 179** (recommended order below)
 
 ## Leaf shortlist — portable today (top 40 by ported-caller count)
 
@@ -43,7 +43,6 @@ ported code, see `ROADMAP.md`.
 | 0x4b1650 | 208 | 2 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x446d50 | 292 | 2 | menu/UI framework + AIL audio + NPC sim + pathfinding |
 | 0x4aecd0 | 372 | 2 | screen dispatcher + world view + archive load + SGL thunks |
-| 0x517410 | 440 | 2 | settlement data + caravan logistics + diplomacy + building + naval ops |
 | 0x46c340 | 9 | 1 | CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool |
 | 0x533890 | 9 | 1 | settlement data + caravan logistics + diplomacy + building + naval ops |
 | 0x4b2210 | 10 | 1 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
@@ -55,6 +54,7 @@ ported code, see `ROADMAP.md`.
 | 0x46c320 | 16 | 1 | CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool |
 | 0x5303b0 | 16 | 1 | settlement data + caravan logistics + diplomacy + building + naval ops |
 | 0x585f90 | 17 | 1 | NPC AI + hex pathfinding + map tile render + melee |
+| 0x4c7c30 | 18 | 1 | window/input init + vec/matrix math + sim economy + mem/list utils |
 
 ## Full frontier by address band
 
@@ -327,14 +327,13 @@ ported code, see `ROADMAP.md`.
 | 0x506720 | 5519 | 1 | 41 |  |
 | 0x4ecf64 | 24270 | 1 | 56 |  |
 
-### settlement data + caravan logistics + diplomacy + building + naval ops (206)
+### settlement data + caravan logistics + diplomacy + building + naval ops (205)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
 | 0x533e80 | 31 | 2 | 0 | ✓ |
 | 0x547f10 | 180 | 2 | 2 |  |
 | 0x5116f0 | 388 | 2 | 1 |  |
-| 0x517410 | 440 | 2 | 0 | ✓ |
 | 0x54b230 | 715 | 2 | 4 |  |
 | 0x548ca0 | 869 | 2 | 4 |  |
 | 0x533890 | 9 | 1 | 0 | ✓ |

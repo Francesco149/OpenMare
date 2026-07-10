@@ -132,10 +132,13 @@ typedef struct {
  */
 typedef struct {
     uint8_t   owner;          /* +0x000; merchant idx; 0xff none; == env player -> local */
-    uint8_t   anim_kind;      /* +0x001; propagated leader->members by convoy_set_anim
-                               * (FUN_0050a240); exact meaning unconfirmed (a view/anim
-                               * selector — set alongside anim_rate/eta). Nothing in the
-                               * ported slice READS it; modeled so the propagation is faithful */
+    uint8_t   anim_kind;      /* +0x001; the HEADING selector: retail nav_aim
+                               * (FUN_00517410) rewrites it on every re-aim
+                               * (quadrant values 1/5/9/0xd +- skew, masked &0xf
+                               * — 517410.c:54-105; live-confirmed pm120),
+                               * then convoy_set_anim (FUN_0050a240) propagates
+                               * leader->members. Nothing in the ported slice
+                               * READS it; modeled so the propagation is faithful */
     uint16_t  avoid_latch;    /* +0x002; waypoint idx of the last storm detour (quirk #77) */
     uint16_t  next_of_merchant; /* +0x004 */
     uint16_t  next;           /* +0x006; generic list link (see header) */

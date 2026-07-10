@@ -14,12 +14,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **4164** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 5018
 - non-thunk engine functions total: 9182 (of 9217 incl. thunks)
-- touched: **259** (5.9% of engine-proper) — tested 211, ported 48
-- code bytes touched: **7.5%** (132,595 / 1,767,587 B of engine-proper)
-- unported: **8923**
+- touched: **260** (5.9% of engine-proper) — tested 212, ported 48
+- code bytes touched: **7.5%** (133,035 / 1,767,587 B of engine-proper)
+- unported: **8922**
 - orphan refs in src/ not in this table: 50 (34 are SGL-DLL `0x05*`, 16 other)
 
-## tested (211) — ported + host unit suite
+## tested (212) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -115,6 +115,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x516cc0 | FUN_00516cc0 | 1058 | ships.h |
 | 0x5170f0 | FUN_005170f0 | 117 | ships.c, ships.h |
 | 0x5172a0 | FUN_005172a0 | 358 | ships.c |
+| 0x517410 | FUN_00517410 | 440 | ships.h |
 | 0x517770 | FUN_00517770 | 53 | outfitting.c, ships.c, ships.h |
 | 0x517990 | FUN_00517990 | 639 | worldsave.c, worldsave.h |
 | 0x517fe0 | FUN_00517fe0 | 219 | ships.c, ships.h |
