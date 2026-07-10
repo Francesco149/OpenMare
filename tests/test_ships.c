@@ -44,6 +44,8 @@ typedef struct {
     uint16_t last_event_code;
     uint8_t  last_event_merchant;
     int ai_merchants;      /* bitmask by merchant index */
+    int touch_count;
+    uint8_t touched[16];
 } envstate_t;
 
 static int cb_is_ai(void *ctx, uint8_t m)
@@ -106,6 +108,14 @@ static void cb_event(void *ctx, uint8_t merchant, uint16_t code,
     st->last_event_merchant = merchant;
 }
 
+static void cb_merchant_touch(void *ctx, uint8_t m)
+{
+    envstate_t *st = (envstate_t *)ctx;
+    if (st->touch_count < 16)
+        st->touched[st->touch_count] = m;
+    st->touch_count++;
+}
+
 static envstate_t ES;
 
 static int16_t ship_ix(const ship_t *e) { return (int16_t)(e->x >> 16); }
@@ -135,6 +145,7 @@ static ships_env_t make_env(void)
     env.view_drop_route = cb_drop_route;
     env.enqueue_op = cb_op;
     env.post_event = cb_event;
+    env.merchant_touch = cb_merchant_touch;
     return env;
 }
 
@@ -754,6 +765,230 @@ static void test_cargo_stow(void)
     ships_destroy(&s);
 }
 
+/* ── convoys (the at-sea step's composable primitives) ── */
+
+/* allocate a convoy array of `n` and thread `members[cnt]` through
+ * ship->next as convoy 0's member list, with `leader` as its leader. */
+static void mk_convoy(ships_t *s, int n, const uint16_t *members, int cnt,
+                      uint16_t leader)
+{
+    int i;
+    s->convoys = (convoy_t *)calloc(n, sizeof(convoy_t));
+    s->convoys_size = (uint16_t)n;
+    s->convoys[0].members = cnt ? members[0] : SHIPS_NONE;
+    s->convoys[0].leader = leader;
+    for (i = 0; i < cnt; i++) {
+        s->ships[members[i]].convoy = 0;
+        s->ships[members[i]].next =
+            (i + 1 < cnt) ? members[i + 1] : SHIPS_NONE;
+    }
+}
+
+static void test_ship_is_ready(void)
+{
+    ships_t s;
+    uint16_t v;
+    ships_init(&s);
+    s.side_count = 4;
+    v = mk_ship(&s, 0, 0);
+    /* the fit baseline: 20 crew, half+ health, crew_need>=67, has a side
+     * record, not on autoroute, no convoy */
+    s.ships[v].crew = 20;
+    s.ships[v].convoy = SHIPS_NONE;
+    s.ships[v].health = 6400; s.ships[v].max_health = 6400;
+    s.ships[v].crew_need = 100;
+    s.ships[v].side_record = 0;
+    s.ships[v].autoroute = 0;
+    EXPECT(ship_is_ready(&s, v) == 1, "baseline ship is ready");
+
+    s.ships[v].crew = 19;
+    EXPECT(ship_is_ready(&s, v) == 0, "crew<20 unfit");
+    s.ships[v].crew = 20;
+
+    /* not in a convoy + under half health -> unfit; a valid convoy rescues it */
+    s.ships[v].health = 3199;          /* max/2 = 3200 */
+    EXPECT(ship_is_ready(&s, v) == 0, "loner under half health unfit");
+    s.ships[v].convoy = 0;             /* now "in a convoy" (0 < convoys_size?) */
+    s.convoys_size = 1;                /* make convoy id 0 valid */
+    EXPECT(ship_is_ready(&s, v) == 1, "in-convoy ship ignores the health gate");
+    s.convoys_size = 0;
+    s.ships[v].convoy = SHIPS_NONE;
+    s.ships[v].health = 6400;
+
+    s.ships[v].crew_need = 66;
+    EXPECT(ship_is_ready(&s, v) == 0, "crew_need<67 unfit");
+    s.ships[v].crew_need = 67;
+    EXPECT(ship_is_ready(&s, v) == 1, "crew_need==67 fit");
+
+    s.ships[v].side_record = 4;        /* >= side_count */
+    EXPECT(ship_is_ready(&s, v) == 0, "no side-record unfit");
+    s.ships[v].side_record = 3;
+
+    s.ships[v].autoroute = 1;
+    EXPECT(ship_is_ready(&s, v) == 0, "autoroute unfit");
+    s.ships[v].autoroute = 0;
+    EXPECT(ship_is_ready(&s, v) == 1, "back to fit");
+    ships_destroy(&s);
+}
+
+static void test_convoy_resync(void)
+{
+    ships_t s;
+    uint16_t a, b, c, mem[3];
+    ships_init(&s);
+
+    /* a = leader, b same owner, c different owner */
+    a = mk_ship(&s, 0, 0);
+    b = mk_ship(&s, 0, 0);
+    c = mk_ship(&s, 0, 0);
+    s.ships[a].type = 1; s.ships[a].owner = 5; s.ships[a].status = SHIP_ST_DOCK;
+    s.ships[a].town = 9; s.ships[a].prev_town = 8; s.ships[a].dest_town = 7;
+    s.ships[a].counter = 0x20; s.ships[a].capacity = 1000;
+    s.ships[a].max_health = 6400; s.ships[a].health = 6400;
+    s.ships[b].type = 2; s.ships[b].owner = 5; s.ships[b].town = 4;
+    s.ships[b].counter = 0x10; s.ships[b].capacity = 2000;
+    s.ships[b].max_health = 6400; s.ships[b].health = 6400;
+    s.ships[c].type = 0; s.ships[c].owner = 6; s.ships[c].capacity = 4000;
+    s.ships[c].max_health = 6400; s.ships[c].health = 6400;
+
+    mem[0] = a; mem[1] = b; mem[2] = c;
+    mk_convoy(&s, 1, mem, 3, a);
+    s.convoys[0].flags = 0x2;           /* all-same-owner bit set going in */
+
+    convoy_resync(&s, 0);
+
+    EXPECT(s.convoys[0].type_mask == (1 | 2 | 0), "type mask OR = 3, got %u",
+           s.convoys[0].type_mask);
+    /* min speed: type1(693)->173, type2(520)->130, type0(635)->158; min 130 */
+    EXPECT(s.convoys[0].speed == 130, "min member speed 130, got %u",
+           s.convoys[0].speed);
+    EXPECT(s.convoys[0].status == SHIP_ST_DOCK, "adopted leader status 3");
+    EXPECT(s.convoys[0].town == 9 && s.convoys[0].prev_town == 8 &&
+           s.convoys[0].dest_town == 7, "adopted leader towns");
+    EXPECT(s.convoys[0].owner == 5, "adopted leader owner");
+    EXPECT(s.convoys[0].counter == 0x20, "counter from leader (status!=1)");
+    /* capacity: same-owner a+b = 3000; c (owner 6) excluded + clears bit1 */
+    EXPECT(s.convoys[0].capacity == 3000, "same-owner capacity 3000, got %u",
+           s.convoys[0].capacity);
+    EXPECT((s.convoys[0].flags & 0x2) == 0, "mixed owner cleared all-same bit1");
+    /* propagation: b/c adopt status 3, town 9, counter 0x20 */
+    EXPECT(s.ships[b].status == SHIP_ST_DOCK && s.ships[c].status == SHIP_ST_DOCK,
+           "members adopted convoy status");
+    EXPECT(s.ships[b].town == 9 && (s.ships[b].dirty & SHIP_DIRTY_TOWN),
+           "member town synced + dirtied, got town=%u", s.ships[b].town);
+    EXPECT(s.ships[c].counter == 0x20 && s.ships[b].counter == 0x20,
+           "members counter synced");
+    ships_destroy(&s);
+}
+
+static void test_convoy_resync_dissolve(void)
+{
+    ships_t s;
+    uint16_t a, mem[1];
+    ships_init(&s);
+    a = mk_ship(&s, 0, 0);
+    s.ships[a].status = 7;              /* case 7: dissolve */
+    s.ships[a].max_health = 6400; s.ships[a].health = 6400; s.ships[a].capacity = 100;
+    mem[0] = a;
+    mk_convoy(&s, 1, mem, 1, a);
+    convoy_resync(&s, 0);
+    EXPECT(s.convoys[0].status == 0, "status-7 leader -> convoy status 0");
+    EXPECT(s.convoys[0].leader == SHIPS_NONE, "status-7 leader dropped");
+    /* found==0: no capacity summed (propagation skipped) */
+    EXPECT(s.convoys[0].capacity == 0, "dissolve skips member propagation");
+
+    /* a status-0x10 leader forces both to sailing (0xf) */
+    s.ships[a].status = 0x10;
+    s.convoys[0].leader = a;
+    convoy_resync(&s, 0);
+    EXPECT(s.convoys[0].status == SHIP_ST_SAILING, "0x10 -> convoy 0xf");
+    EXPECT(s.ships[a].status == SHIP_ST_SAILING, "0x10 -> leader forced 0xf");
+    EXPECT(s.ships[a].dirty & SHIP_DIRTY_STATUS, "0x10 dirtied status");
+    ships_destroy(&s);
+}
+
+static void test_convoy_set_anim(void)
+{
+    ships_t s;
+    uint16_t a, b, mem[2];
+    ships_init(&s);
+    a = mk_ship(&s, 0, 0);
+    b = mk_ship(&s, 0, 0);
+    mem[0] = a; mem[1] = b;
+    mk_convoy(&s, 1, mem, 2, a);
+    convoy_set_anim(&s, 0, 1234, 56, 7);
+    EXPECT(s.ships[a].anim_rate == 56 && s.ships[b].anim_rate == 56,
+           "anim_rate set on all members");
+    EXPECT(s.ships[a].eta_tick == 1234 && s.ships[b].eta_tick == 1234,
+           "eta set on all members");
+    EXPECT(s.ships[a].anim_kind == 7 && s.ships[b].anim_kind == 7,
+           "anim_kind propagated");
+    ships_destroy(&s);
+}
+
+static void test_convoy_wreck_to_sea(void)
+{
+    ships_t s;
+    uint16_t anchor, w, chain[4];
+    int n;
+    ships_init(&s);
+
+    anchor = mk_ship(&s, 500, 0);
+    s.sea_head = anchor;
+    s.ships[anchor].order_prev = SHIPS_NONE;
+    s.ships[anchor].order_next = SHIPS_NONE;
+    s.ships[anchor].next = SHIPS_NONE;
+
+    w = mk_ship(&s, 100, 0);
+    s.ships[w].wares[0] = 4000;         /* a load-good -> load 4000 */
+    s.ships[w].capacity = 10000;
+
+    convoy_wreck_to_sea(&s, w);
+
+    EXPECT(s.sea_head == w && s.ships[w].next == anchor,
+           "wreck pushed onto the sea list head");
+    EXPECT(s.ships[w].town == 0xff, "wreck town cleared");
+    EXPECT(s.ships[w].load == 4000, "wreck reweighed (load %u)", s.ships[w].load);
+    n = order_chain(&s, anchor, chain, 4);
+    EXPECT(n == 2 && chain[0] == w && chain[1] == anchor,
+           "wreck (x=100) sorted left of the anchor (x=500) in the order list");
+    ships_destroy(&s);
+}
+
+static void test_convoy_dock_prep(void)
+{
+    ships_t s;
+    ships_env_t env = make_env();
+    uint16_t a, b, c, mem[3];
+    ships_init(&s);
+    /* owners must be < merchant_count (4); a >=mc owner skips dock-prep whole */
+    a = mk_ship(&s, 0, 0); s.ships[a].owner = 1;   /* leader */
+    b = mk_ship(&s, 0, 0); s.ships[b].owner = 2;   /* distinct owner */
+    c = mk_ship(&s, 0, 0); s.ships[c].owner = 1;   /* == leader: skipped */
+    mem[0] = a; mem[1] = b; mem[2] = c;
+    mk_convoy(&s, 1, mem, 3, a);
+
+    /* gate closed: flags low-3 != 1 */
+    s.convoys[0].flags = 0x2;
+    convoy_dock_prep(&s, &env, 0, a);
+    EXPECT(ES.touch_count == 0, "flags&7!=1: dock-prep is a no-op");
+
+    /* a leader whose owner is a fleet slot (>= merchant_count) skips it all */
+    s.convoys[0].flags = 0x1;
+    s.ships[a].owner = 9;
+    convoy_dock_prep(&s, &env, 0, a);
+    EXPECT(ES.touch_count == 0, "fleet-owned leader: dock-prep is a no-op");
+    s.ships[a].owner = 1;
+
+    /* gate open: touch leader owner (1) + each distinct member owner (2) */
+    convoy_dock_prep(&s, &env, 0, a);
+    EXPECT(ES.touch_count == 2, "touched leader + one distinct owner, got %d",
+           ES.touch_count);
+    EXPECT(ES.touched[0] == 1 && ES.touched[1] == 2,
+           "touched owners {1,2}, got {%u,%u}", ES.touched[0], ES.touched[1]);
+    ships_destroy(&s);
+}
+
 int main(void)
 {
     test_alloc_free();
@@ -768,6 +1003,12 @@ int main(void)
     test_move_open_sea_arrival();
     test_cargo_load();
     test_cargo_stow();
+    test_ship_is_ready();
+    test_convoy_resync();
+    test_convoy_resync_dissolve();
+    test_convoy_set_anim();
+    test_convoy_wreck_to_sea();
+    test_convoy_dock_prep();
 
     if (failures) {
         fprintf(stderr, "test_ships: %d/%d checks FAILED\n", failures, total);

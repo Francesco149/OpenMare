@@ -874,3 +874,206 @@ int ship_move_step(ships_t *s, const ships_env_t *env, uint16_t id,
         env->post_event(env->ctx, e->owner, 8, ship_ix(e), ship_iy(e), id);
     return 1;
 }
+
+/* ---- convoys — composable primitives (quirk-free leaf layer) ----------
+ *
+ * The convoy at-sea step (FUN_00502110) composes the functions below plus
+ * the ship primitives above. Provenance FUN_00519c40 / FUN_00501be0 /
+ * FUN_0050a240 / FUN_00505c30 / FUN_00501e10; full RE in
+ * docs/findings/ships-convoys.md "Convoy movement".
+ */
+
+static convoy_t *convoy_at(ships_t *s, uint16_t cid)
+{
+    return (cid < s->convoys_size) ? &s->convoys[cid] : NULL;
+}
+
+/* FUN_00519c40 — leader-readiness gate. Pure; see ships.h for the predicate. */
+int ship_is_ready(const ships_t *s, uint16_t id)
+{
+    const ship_t *e;
+    if (id >= s->ships_size)             /* DEVIATION: retail trusts id */
+        return 0;
+    e = &s->ships[id];
+    if (e->crew < 0x14)
+        return 0;
+    /* not in a convoy AND under half health -> unfit */
+    if (e->convoy >= s->convoys_size &&
+        e->health < (int32_t)(e->max_health >> 1))
+        return 0;
+    if (e->crew_need < 0x43)
+        return 0;
+    if (e->side_record >= s->side_count) /* must own a side-record */
+        return 0;
+    return e->autoroute == 0;
+}
+
+/*
+ * FUN_00501be0 — re-derive convoy aggregate state from its members. `this`
+ * (ecx) = the convoy. Two passes: (1) walk members accumulating type mask +
+ * min speed and, at the leader, adopt its status/town/counter (with the
+ * per-status remaps); (2) if a leader was found, propagate status/towns/
+ * counter back to every member and sum same-owner capacity. The cursor is a
+ * pointer to the current list link (starts at &members), so a `case 0x15`
+ * (storm member) or `default` write to it edits the list in place.
+ */
+void convoy_resync(ships_t *s, uint16_t cid)
+{
+    convoy_t *c = convoy_at(s, cid);
+    uint16_t *cursor;
+    uint16_t m;
+    int found = 0;
+
+    if (!c)
+        return;
+    c->type_mask = 0;
+    c->capacity  = 0;
+    c->speed     = 0xffffffffu;
+
+    cursor = &c->members;
+    m = *cursor;
+    if (m < s->ships_size) {
+        do {
+            ship_t *e = &s->ships[m];
+            uint32_t sp = ship_speed(e);
+            c->type_mask |= e->type;
+            if (sp < c->speed)
+                c->speed = sp;
+            if (*cursor != c->leader)    /* not the leader: just advance */
+                goto advance;
+
+            c->flags32 |= 0x20u;         /* leader-found */
+            switch (e->status) {
+            case 0: case 1: case 2: case 3: case 4: case 5: case 6:
+            case 0x0f: case 0x12: case 0x13: case 0x14:
+                c->status = e->status;
+                break;
+            case 7: case 8: case 0x0c: case 0x0d: case 0x0e:
+                c->status = 0;
+                c->leader = SHIPS_NONE;
+                goto reread;             /* dissolve */
+            case 9:
+                c->status = 9;
+                break;
+            case 0x0a:
+                c->status = 0x0a;
+                break;
+            default:
+                *cursor = SHIPS_NONE;    /* truncate the list here */
+                goto reread;
+            case 0x10:
+                c->status = 0x0f;
+                e->dirty |= SHIP_DIRTY_STATUS;
+                e->status = 0x0f;
+                break;
+            case 0x11:
+                c->status = 0x0f;
+                c->leader = SHIPS_NONE;
+                goto reread;
+            case 0x15:                   /* storm member: unlink it */
+                *cursor = e->next;
+                goto reread;
+            case 0x16:
+                c->status = 0x16;
+                break;
+            }
+            found = 1;
+            c->owner     = e->owner;
+            c->town      = e->town;      /* zero-extends the byte, like retail */
+            c->prev_town = e->prev_town;
+            c->dest_town = e->dest_town;
+            c->counter   = e->counter;
+        advance:
+            cursor = &e->next;
+        reread:
+            m = *cursor;
+        } while (m < s->ships_size);
+
+        if (found) {
+            m = c->members;
+            while (m < s->ships_size) {
+                ship_t *e = &s->ships[m];
+                if (c->owner == e->owner)
+                    c->capacity += e->capacity;
+                else
+                    c->flags &= 0xfffdu; /* mixed owner: clear all-same-owner */
+                if ((uint16_t)e->town != c->town) {
+                    e->dirty |= SHIP_DIRTY_TOWN;
+                    e->town = (uint8_t)c->town;
+                }
+                if (c->status == 1) {
+                    if (c->counter < e->counter)
+                        c->counter = e->counter;
+                } else {
+                    e->counter = c->counter;
+                }
+                e->prev_town = c->prev_town;
+                e->dest_town = c->dest_town;
+                e->status    = c->status;
+                m = e->next;
+            }
+            return;
+        }
+    }
+    c->leader = SHIPS_NONE;              /* no leader among the members */
+}
+
+/* FUN_0050a240 — set every member's anim_rate/eta/anim_kind. */
+void convoy_set_anim(ships_t *s, uint16_t cid, uint32_t eta,
+                     uint32_t anim_rate, uint8_t anim_kind)
+{
+    convoy_t *c = convoy_at(s, cid);
+    uint16_t m;
+
+    if (!c)
+        return;
+    m = c->members;
+    while (m < s->ships_size) {
+        ship_t *e = &s->ships[m];
+        m = e->next;                     /* retail reads next before writing */
+        e->anim_rate = anim_rate;
+        e->eta_tick  = eta;
+        e->anim_kind = anim_kind;
+    }
+}
+
+/* FUN_00505c30 — culled member -> lone wreck on the sea list. */
+void convoy_wreck_to_sea(ships_t *s, uint16_t id)
+{
+    ship_t *e = ship_at(s, id);
+    if (!e)
+        return;
+    ships_order_splice(s, id, s->sea_head);   /* splice at the sea anchor */
+    ship_reweigh(s, id);
+    e->next    = s->sea_head;                  /* push onto the sea list... */
+    e->town    = 0xff;
+    s->sea_head = id;                          /* ...as the new head */
+}
+
+/* FUN_00501e10 — dock-prep merchant-record touch (see ships.h). */
+void convoy_dock_prep(ships_t *s, const ships_env_t *env, uint16_t cid,
+                      uint16_t leader_id)
+{
+    convoy_t *c = convoy_at(s, cid);
+    ship_t *leader = ship_at(s, leader_id);
+    uint8_t lowner;
+    uint16_t m;
+
+    if (!c || !leader)
+        return;
+    if ((c->flags & 7) != 1)             /* retail gate: low 3 bits == 1 */
+        return;
+    lowner = leader->owner;
+    if (lowner >= env->merchant_count)
+        return;
+    if (env->merchant_touch)
+        env->merchant_touch(env->ctx, lowner);
+    m = c->members;
+    while (m < s->ships_size) {
+        ship_t *e = &s->ships[m];
+        if (e->owner != lowner && e->owner < env->merchant_count &&
+            env->merchant_touch)
+            env->merchant_touch(env->ctx, e->owner);
+        m = e->next;
+    }
+}

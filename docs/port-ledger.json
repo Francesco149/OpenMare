@@ -6,17 +6,17 @@
   "non_thunk_functions": 9182,
   "engine_proper_functions": 4164,
   "library_tail_functions": 5018,
-  "tested": 198,
+  "tested": 204,
   "ported": 48,
-  "unported": 8936,
+  "unported": 8930,
   "orphan_refs_not_in_function_table": 50,
-  "touched": 246,
-  "pct_touched": 5.5,
-  "pct_tested": 4.4,
-  "engine_proper_touched": 231,
+  "touched": 252,
+  "pct_touched": 5.7,
+  "pct_tested": 4.6,
+  "engine_proper_touched": 237,
   "bytes_total": 1767587,
-  "bytes_touched": 127228,
-  "pct_bytes_touched": 7.2
+  "bytes_touched": 130420,
+  "pct_bytes_touched": 7.4
  },
  "orphan_refs": [
   "0x004027",
@@ -15613,16 +15613,22 @@
    "name": "FUN_00501be0",
    "size": 496,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.c",
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x501e10",
    "name": "FUN_00501e10",
    "size": 152,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.c",
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x501eb0",
@@ -15637,8 +15643,10 @@
    "name": "FUN_00502110",
    "size": 2271,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.c"
+   ]
   },
   {
    "va": "0x5029f0",
@@ -15888,8 +15896,11 @@
    "name": "FUN_00505c30",
    "size": 85,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.c",
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x505c90",
@@ -16086,8 +16097,11 @@
    "name": "FUN_0050a240",
    "size": 108,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.c",
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x50a2b0",
@@ -17588,8 +17602,11 @@
    "name": "FUN_00519c40",
    "size": 80,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.c",
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x519c90",

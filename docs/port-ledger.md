@@ -14,12 +14,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **4164** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 5018
 - non-thunk engine functions total: 9182 (of 9217 incl. thunks)
-- touched: **246** (5.5% of engine-proper) — tested 198, ported 48
-- code bytes touched: **7.2%** (127,228 / 1,767,587 B of engine-proper)
-- unported: **8936**
+- touched: **252** (5.7% of engine-proper) — tested 204, ported 48
+- code bytes touched: **7.4%** (130,420 / 1,767,587 B of engine-proper)
+- unported: **8930**
 - orphan refs in src/ not in this table: 50 (34 are SGL-DLL `0x05*`, 16 other)
 
-## tested (198) — ported + host unit suite
+## tested (204) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -78,12 +78,17 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x5007a0 | FUN_005007a0 | 115 | trade_op.c, trade_op.h, warehouse.c |
 | 0x500820 | FUN_00500820 | 152 | econ_tick.c, econ_tick.h |
 | 0x5014e0 | FUN_005014e0 | 411 | worldsave.c |
+| 0x501be0 | FUN_00501be0 | 496 | ships.c, ships.h |
+| 0x501e10 | FUN_00501e10 | 152 | ships.c, ships.h |
+| 0x502110 | FUN_00502110 | 2271 | ships.c |
 | 0x504230 | FUN_00504230 | 1303 | worldsave.c, worldsave.h |
 | 0x5051e0 | FUN_005051e0 | 170 | ships.c, ships.h |
 | 0x505290 | FUN_00505290 | 303 | ships.c |
 | 0x5053c0 | FUN_005053c0 | 1602 | ships.c, ships.h |
+| 0x505c30 | FUN_00505c30 | 85 | ships.c, ships.h |
 | 0x507d60 | FUN_00507d60 | 570 | ships.c, ships.h |
 | 0x507fb0 | FUN_00507fb0 | 1018 | ships.c, ships.h |
+| 0x50a240 | FUN_0050a240 | 108 | ships.c, ships.h |
 | 0x50ce50 | FUN_0050ce50 | 352 | ships.c, ships.h |
 | 0x50d040 | FUN_0050d040 | 122 | ships.c, ships.h |
 | 0x50d0c0 | FUN_0050d0c0 | 483 | ships.c, ships.h |
@@ -108,6 +113,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x517fe0 | FUN_00517fe0 | 219 | ships.c, ships.h |
 | 0x5180c0 | FUN_005180c0 | 259 | ships.c, ships.h |
 | 0x5182b0 | FUN_005182b0 | 420 | outfitting.c, ships.c, ships.h (+1) |
+| 0x519c40 | FUN_00519c40 | 80 | ships.c, ships.h |
 | 0x51a850 | FUN_0051a850 | 44 | worldsave.c |
 | 0x51a9b0 | FUN_0051a9b0 | 248 | worldsave.c, worldsave.h |
 | 0x51aab0 | FUN_0051aab0 | 112 | worldsave.c |

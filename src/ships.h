@@ -128,6 +128,10 @@ typedef struct {
  */
 typedef struct {
     uint8_t   owner;          /* +0x000; merchant idx; 0xff none; == env player -> local */
+    uint8_t   anim_kind;      /* +0x001; propagated leader->members by convoy_set_anim
+                               * (FUN_0050a240); exact meaning unconfirmed (a view/anim
+                               * selector — set alongside anim_rate/eta). Nothing in the
+                               * ported slice READS it; modeled so the propagation is faithful */
     uint16_t  avoid_latch;    /* +0x002; waypoint idx of the last storm detour (quirk #77) */
     uint16_t  next_of_merchant; /* +0x004 */
     uint16_t  next;           /* +0x006; generic list link (see header) */
@@ -258,6 +262,10 @@ typedef struct {
     /* merchant seams (retail 0x5303c0 accessor fields) */
     int  (*merchant_is_ai)(void *ctx, uint8_t merchant);  /* merchant+0x8 != 0 */
     uint8_t (*merchant_home_town)(void *ctx, uint8_t merchant); /* +0x19 */
+    /* dock-prep (FUN_00501e10) "touches" each distinct member-owner's merchant
+     * record (retail calls the 0x5303c0 accessor and discards it — a cache warm
+     * / bookkeeping no-op in this model). Optional; only the visitation matters. */
+    void (*merchant_touch)(void *ctx, uint8_t merchant);
 
     /* static town data seam: the Anfahrt (harbor approach) point
      * (retail 0x6ddb90+0x20 via the GAME_WORLD+0x18 remap) */
@@ -417,5 +425,61 @@ void ship_stow_cargo(ships_t *s, uint16_t id, uint16_t good, int amount,
  * buy Operation clamps against the (un-rounded) return.
  */
 int ship_reweigh(ships_t *s, uint16_t id);
+
+/* ---- convoys (the at-sea step + its composable primitives) -------------
+ *
+ * The convoy movement chip (retail 0x502110 + callees; RE'd pm118b, see
+ * findings/ships-convoys.md "Convoy movement"). This block is the
+ * primitive/leaf layer the driver composes; the driver itself and the
+ * leader-handover live below (added with their env seams).
+ */
+
+/*
+ * FUN_00519c40 — is ship `id` fit to LEAD a convoy? Pure (reads only ship
+ * fields + the container side-record count). Ready iff: crew >= 20, AND
+ * (the ship is in a convoy OR health >= max_health/2), AND crew_need >= 67,
+ * AND it owns a side-record (side_record < side_count), AND it is not on an
+ * autoroute. Also gates opcode 0x15 (engine-actions.md) — ported once here.
+ */
+int ship_is_ready(const ships_t *s, uint16_t id);
+
+/*
+ * FUN_00501be0 — re-derive a convoy's aggregate state from its members
+ * (`this` = convoy). Walks the member list: OR the type mask, take the min
+ * member speed (ship_speed), and adopt the LEADER's status/town/counter —
+ * with the per-status remaps of the convoy pump (statuses 7/8/0xc/0xd/0xe
+ * drop the leader and dissolve; 0x10 forces leader+convoy to 0xf; a 0x15
+ * member — a storm — is unlinked from the member list; 0x11 wrecks). Then a
+ * second pass propagates status/towns/counter to every member and sums
+ * same-owner capacity (a mixed-owner member clears the all-same-owner bit1).
+ * No leader in range -> convoy.leader = SHIPS_NONE.
+ */
+void convoy_resync(ships_t *s, uint16_t cid);
+
+/*
+ * FUN_0050a240 — set every member's anim_rate (+0x30), eta (+0x48) and the
+ * leader-propagated anim_kind (+0x01). Pure member walk; a no-op if `cid` or
+ * the member head is out of range.
+ */
+void convoy_set_anim(ships_t *s, uint16_t cid, uint32_t eta,
+                     uint32_t anim_rate, uint8_t anim_kind);
+
+/*
+ * FUN_00505c30 — move a just-culled member onto the sea list as a lone
+ * wreck: splice it into the x-order list at the sea anchor, reweigh, push
+ * onto the sea list (front), town = 0xff. Composes ships_order_splice +
+ * ship_reweigh.
+ */
+void convoy_wreck_to_sea(ships_t *s, uint16_t id);
+
+/*
+ * FUN_00501e10 — dock-prep: when convoy.flags low-3-bits == 1, "touch" the
+ * leader owner's merchant record and each DISTINCT member owner's (retail
+ * discards the accessor result — a bookkeeping no-op; see env->merchant_touch).
+ * `leader_id` is retail's pbVar18 (the ENTRY leader the driver captured, which
+ * may differ from convoy.leader after a handover — passed, not re-derived).
+ */
+void convoy_dock_prep(ships_t *s, const ships_env_t *env, uint16_t cid,
+                      uint16_t leader_id);
 
 #endif /* OPENMARE_SHIPS_H */
