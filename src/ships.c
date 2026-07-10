@@ -1858,7 +1858,8 @@ static void ship_age_in_port(ship_t *e)
 }
 
 /* FUN_00501eb0 — the departure gate (case 2 at counter 0). */
-int convoy_depart_gate(ships_t *s, const ships_env_t *env, uint16_t cid)
+int convoy_depart_gate(ships_t *s, const ships_env_t *env, uint16_t cid,
+                       uint32_t tick)
 {
     convoy_t *c = convoy_at(s, cid);
     ship_t *leader;
@@ -1894,8 +1895,7 @@ int convoy_depart_gate(ships_t *s, const ships_env_t *env, uint16_t cid)
     }
 
     /* DEPART */
-    if (env->depart_prep)
-        env->depart_prep(env->ctx, c->leader);       /* FUN_00516bc0 */
+    ship_depart_prep(s, env, c->leader, tick);       /* FUN_00516bc0 */
     if (c->owner == env->player && env->view_drop_route)
         env->view_drop_route(env->ctx, c->leader);
     c->flags &= (uint16_t)~0x10u;
@@ -1998,19 +1998,12 @@ static void convoy_ai_patrol(ships_t *s, const ships_env_t *env, uint16_t cid)
         env->ai_patrol_op(env->ctx, cid);
 }
 
-/* FUN_00506720's convoy walk (the third list loop). */
-void ships_convoy_pump(ships_t *s, const ships_env_t *env, uint32_t tick)
+/* FUN_00506720's convoy walk (the third list loop; the counter zeroing
+ * lives in the callers — ships_tick once for all three walks). */
+static void convoy_walk(ships_t *s, const ships_env_t *env, uint32_t tick)
 {
     int every32 = (tick & 0x1f) == 0;
     uint16_t *cur;
-
-    /* retail zeroes all four counters once at the PUMP's entry; until the
-     * port/sea walks land, this walk owns the zeroing (it writes +0x100
-     * from case 0's member loop and +0x104/+0x106 itself) */
-    s->player_port = 0;
-    s->player_sea = 0;
-    s->player_conv_port = 0;
-    s->player_conv_sea = 0;
 
     cur = &s->convoy_head;
     while (*cur < s->convoys_size) {
@@ -2127,7 +2120,7 @@ void ships_convoy_pump(ships_t *s, const ships_env_t *env, uint32_t tick)
             if (c->owner == env->player)
                 s->player_conv_port++;
             if (c->counter == 0) {
-                if (convoy_depart_gate(s, env, cid) && env->view_depart)
+                if (convoy_depart_gate(s, env, cid, tick) && env->view_depart)
                     env->view_depart(env->ctx, c->leader);
                 convoy_member_speeds(s, cid);
                 c->flags32 = 0x20u;              /* ASSIGNMENT (retail) */
@@ -2352,4 +2345,661 @@ void ships_convoy_pump(ships_t *s, const ships_env_t *env, uint32_t tick)
         }
 next_no_advance:;
     }
+}
+
+/* public wrapper: the convoy walk alone, with its own counter zeroing
+ * (the pre-ships_tick contract the pump tests exercise) */
+void ships_convoy_pump(ships_t *s, const ships_env_t *env, uint32_t tick)
+{
+    s->player_port = 0;
+    s->player_sea = 0;
+    s->player_conv_port = 0;
+    s->player_conv_sea = 0;
+    convoy_walk(s, env, tick);
+}
+
+/* ═══════════════ the ship walks + the composed step (pm122) ═════════════
+ *
+ * Provenance FUN_00509ae0 (convoy-array grow) / FUN_00501680 (convoy ctor) /
+ * FUN_005062f0 (lone-ship wrap) / FUN_00509b90 (form a waiting convoy) /
+ * FUN_00516bc0 (depart prep) / FUN_005090e0 (launch) / FUN_00517170 (wreck
+ * snap) / FUN_00519eb0 (AI depart veto) / FUN_00506720 (the port + sea list
+ * walks and the composed per-tick step). The autotrade executor
+ * (FUN_00518860), the fleet daily (FUN_00514000) and the loss message
+ * (FUN_00519d90) stay behind seams.
+ */
+
+/*
+ * FUN_00509ae0 — grow the convoy array by 0x20 records, threading the new
+ * tail onto the free list. Retail reallocs uninitialized and relies on the
+ * free head equaling the old size at the only reachable call state;
+ * DEVIATIONS: the new tail is zeroed, and an out-of-range free head (the
+ * fresh-container 0xffff) is reset to the old size before threading.
+ */
+static void convoys_grow(ships_t *s)
+{
+    uint16_t old = s->convoys_size;
+    uint16_t nsz = (uint16_t)(old + 0x20);
+    uint16_t i;
+    convoy_t *n = (convoy_t *)realloc(s->convoys, (size_t)nsz * sizeof(convoy_t));
+    if (!n)
+        return;
+    memset(n + old, 0, 0x20 * sizeof(convoy_t));
+    s->convoys = n;
+    s->convoys_size = nsz;
+    if (s->free_convoys >= nsz)
+        s->free_convoys = old;
+    for (i = s->free_convoys; i < nsz; i++) {
+        n[i].next = (uint16_t)(i + 1);
+        n[i].status = 0xffff;            /* retail's free marker (0xff after
+                                          * a convoy_free) */
+        n[i].members = SHIPS_NONE;
+        n[i].leader = SHIPS_NONE;
+    }
+}
+
+/* pop a free convoy record, growing when the free list is dry */
+static uint16_t convoy_pop_free(ships_t *s)
+{
+    uint16_t cid;
+    if (s->free_convoys >= s->convoys_size)
+        convoys_grow(s);
+    cid = s->free_convoys;
+    if (cid >= s->convoys_size)
+        return SHIPS_NONE;               /* alloc failure (port-only path) */
+    s->free_convoys = s->convoys[cid].next;
+    return cid;
+}
+
+/* FUN_00501680 — the convoy ctor. */
+void convoy_init(ships_t *s, uint16_t cid, uint16_t id, uint16_t flags)
+{
+    convoy_t *c = convoy_at(s, cid);
+    if (!c)
+        return;
+    c->members = id;
+    c->leader = id;
+    c->flags = flags;
+    convoy_resync(s, cid);               /* derives status/towns/speed */
+    c->payout = 0;
+    c->word24 = 0xffff;                  /* the 0xff region: suppresses the
+                                          * derelict spawn (+0x24..+0x33 and
+                                          * +0x34..+0x3b are otherwise
+                                          * unmodeled) */
+    c->side_handle = 0xffff;
+    c->flags32 |= 0x4401u;
+}
+
+/* FUN_005062f0 — wrap a lone ship into a fresh convoy linked at *anchor. */
+uint16_t convoy_wrap(ships_t *s, uint16_t *anchor, uint16_t id)
+{
+    uint16_t cid = convoy_pop_free(s);
+    convoy_t *c;
+    ship_t *e;
+
+    if (cid >= s->convoys_size || id >= s->ships_size)
+        return SHIPS_NONE;               /* DEVIATION: retail trusts both */
+    c = &s->convoys[cid];
+    e = &s->ships[id];
+    c->next = *anchor;
+    *anchor = cid;
+    c->members = id;
+    c->owner = e->owner;
+    c->type_mask = e->type;
+    c->town = e->town;
+    c->prev_town = e->prev_town;
+    c->dest_town = e->dest_town;
+    c->capacity = e->capacity;
+    c->flags32 |= 0x400u;
+    e->convoy = cid;
+    convoy_init(s, cid, id, 2);
+    c->counter = 0x100;
+    c->status = e->status;
+    return cid;
+}
+
+/* FUN_00509b90 — form a WAITING convoy around docked ship `id`. */
+void convoy_form(ships_t *s, uint16_t id, int mode, int16_t wait_days,
+                 uint8_t dest)
+{
+    ship_t *e = ship_at(s, id);
+    uint16_t *pc, m, cid;
+
+    if (!e)
+        return;
+    if (!ship_is_ready(s, id) || e->status >= 2 ||
+        e->town >= 0x28 /* DAT_006de4b0 upper bound; the caller's town count
+                         * is not to hand here — retail reads the global.
+                         * DEVIATION: clamps at the engine's 0x28 max. */ ||
+        e->convoy < s->convoys_size)
+        return;
+    /* make sure a record is poppable BEFORE unlinking (retail order) */
+    if (s->free_convoys >= s->convoys_size)
+        convoys_grow(s);
+    /* unlink from the port list (search; not found -> bail, retail returns
+     * from inside the search loop) */
+    pc = &s->port_head;
+    m = *pc;
+    while (m != id) {
+        if (m >= s->ships_size)
+            return;
+        pc = &s->ships[m].next;
+        m = *pc;
+    }
+    *pc = e->next;
+    e->next = SHIPS_NONE;
+    if (mode == 0) {
+        e->dest_town = dest;
+        e->counter = (uint16_t)(wait_days << 8);
+    } else {
+        e->counter = 0;
+        e->dest_town = e->town;
+    }
+    e->dirty |= SHIP_DIRTY_STATUS;
+    e->prev_town = e->town;
+    e->status = SHIP_ST_WAIT;
+    cid = convoy_pop_free(s);
+    if (cid >= s->convoys_size)
+        return;
+    e->convoy = cid;
+    s->convoys[cid].next = s->convoy_head;
+    s->convoy_head = cid;
+    if (mode == 0 && dest != e->town)
+        convoy_init(s, cid, id, 0);      /* OPEN: others may join */
+    else
+        convoy_init(s, cid, id, 3);
+}
+
+/* FUN_00516bc0 — departure prep. */
+void ship_depart_prep(ships_t *s, const ships_env_t *env, uint16_t id,
+                      uint32_t tick)
+{
+    ship_t *e = ship_at(s, id);
+    int16_t hx = 0, hy = 0;
+
+    if (!e)
+        return;
+    e->vx = 0;
+    e->vy = 0;
+    e->prev_town = e->town;
+    if (env->town_approach)
+        env->town_approach(env->ctx, e->town, &hx, &hy);
+    e->x = (uint32_t)(uint16_t)hx << 16; /* fraction 0 on the harbor point */
+    e->y = (uint32_t)(uint16_t)hy << 16;
+    if (e->route == NULL) {
+        if (env->nav_plot) {
+            int16_t dx = 0, dy = 0;
+            uint32_t eta = tick;
+            if (env->town_approach)
+                env->town_approach(env->ctx, e->dest_town, &dx, &dy);
+            e->route_needs_free =
+                env->nav_plot(env->ctx, e, hx, hy, dx, dy, &eta);
+            e->eta_tick = eta;
+        }
+    }
+    e->waypoint = 0;
+    e->avoid_latch = 0;
+    if (e->anim_kind > 7)
+        e->anim_kind = 2;
+    else
+        e->anim_kind = (uint8_t)((e->anim_kind - 4) & 7);
+}
+
+/* FUN_005090e0 — LAUNCH: port-walk case 2 hits counter 0x40. */
+void ship_launch(ships_t *s, const ships_env_t *env, uint16_t id,
+                 uint32_t tick)
+{
+    ship_t *e = ship_at(s, id);
+    int32_t total = 0;
+
+    if (!e)
+        return;
+    e->depart_tick = tick;
+    ship_reweigh(s, id);
+    ship_depart_prep(s, env, id, tick);
+    e->dirty |= 0x28u;
+    e->status = SHIP_ST_SAILING;
+    e->counter = 0;
+    e->town = 0xff;
+    if (e->dest_town < env->town_count) {
+        int g;
+        for (g = 0; g < 24; g++)
+            if (e->wares[g] > 0)
+                total += e->wares[g];
+        if (env->wares_depart)           /* the lone-ship variant: BOTH
+                                          * ledgers at the dest town */
+            env->wares_depart(env->ctx, e->dest_town, e->dest_town, e->wares);
+    }
+    ships_order_splice(s, id, s->sea_head);
+    if (e->owner < env->merchant_count) {
+        if (env->merchant_voyage)
+            env->merchant_voyage(env->ctx, e->owner, total, e->capacity);
+        e->voyages++;
+        if (e->capacity)
+            e->load_factor_acc += (float)total / (float)e->capacity;
+        if (e->owner == env->player && env->view_drop_route)
+            env->view_drop_route(env->ctx, id);
+    } else {
+        e->status = SHIP_ST_LONER;       /* fleet launches sail as loners */
+    }
+}
+
+/* FUN_00517170 — snap a wreck onto its town's harbor point. */
+void ship_wreck_snap(ships_t *s, const ships_env_t *env, uint16_t id)
+{
+    ship_t *e = ship_at(s, id);
+    uint8_t town;
+    int16_t hx = 0, hy = 0;
+
+    if (!e)
+        return;
+    town = e->town;
+    if (town >= env->town_count) {
+        town = e->prev_town;
+        if (town >= env->town_count)
+            town = (e->dest_town < env->town_count) ? e->dest_town : 0;
+    }
+    if (env->town_approach)
+        env->town_approach(env->ctx, town, &hx, &hy);
+    e->x = (uint32_t)(uint16_t)hx << 16;
+    e->y = (uint32_t)(uint16_t)hy << 16;
+    e->dirty |= SHIP_DIRTY_MOVED;
+}
+
+/* FUN_00519eb0 — the AI depart veto: join or form a convoy. */
+int ship_depart_veto(ships_t *s, const ships_env_t *env, uint16_t *cursor,
+                     uint16_t id)
+{
+    ship_t *e = ship_at(s, id);
+    uint16_t v;
+    int open_waiting = 0;
+
+    (void)env;
+    if (!e)
+        return 0;
+    for (v = s->convoy_head; v < s->convoys_size; v = s->convoys[v].next) {
+        convoy_t *c = &s->convoys[v];
+        if ((c->flags & 2) != 0 || c->status != SHIP_ST_WAIT)
+            continue;
+        if (c->town == e->town && c->dest_town == e->dest_town) {
+            /* JOIN: pop off the port list, push onto the member list */
+            *cursor = e->next;
+            e->next = c->members;
+            c->members = id;
+            e->dirty |= 0x60u;
+            e->convoy = v;
+            e->status = SHIP_ST_WAIT;
+            c->flags32 |= 0x4002u;
+            ship_free_route(s, env, id);
+            return 1;
+        }
+        open_waiting++;
+    }
+    if (open_waiting <= 10) {
+        e->status = SHIP_ST_IDLE;
+        convoy_form(s, id, 0, 5, e->dest_town);
+        if (*cursor != id)
+            return 1;                    /* the form popped it off the list */
+    }
+    e->status = SHIP_ST_UNDOCK;
+    return 0;
+}
+
+/* the at-sea idle-age recovery step (every 32 ticks; the same ritual
+ * convoy_move_step applies to members) */
+static void ship_age_at_sea(ship_t *e)
+{
+    e->idle_age -= 1;
+    if ((uint8_t)(e->idle_age & 0xff) == 0xff) {
+        e->dirty |= SHIP_DIRTY_AGED;
+        if ((int8_t)((e->idle_age >> 8) & 0xff) < -1)
+            e->idle_age = (int16_t)((e->idle_age & 0x00ff) | 0xff00);
+    }
+}
+
+/* FUN_00506720's port-list walk (the first list loop). */
+static void port_walk(ships_t *s, const ships_env_t *env, uint32_t tick)
+{
+    uint16_t *cur = &s->port_head;
+
+    while (*cur < s->ships_size) {
+        uint16_t id = *cur;
+        ship_t *e = &s->ships[id];
+        int advance = 1;
+
+        switch (e->status) {
+        case 0x0a:
+            e->status = SHIP_ST_IDLE;
+            /* fall through */
+        case 0x00: {
+            if (e->owner == env->player)
+                s->player_port++;
+            if (e->depart_tick + 0x100 < tick)
+                ship_age_in_port(e);
+            if (!merchant_is_ai(env, e->owner)) {
+                if ((e->flags136 & 1) == 0) {
+                    if (e->prev_town == e->town) {
+                        if ((uint8_t)tick == 0 && env->presence_clear)
+                            env->presence_clear(env->ctx, e->town, e->owner);
+                    } else {
+                        if (env->presence_clear)
+                            env->presence_clear(env->ctx, e->town, e->owner);
+                        e->prev_town = e->town;
+                    }
+                } else if (env->ai_autotrade) {
+                    env->ai_autotrade(env->ctx, id);
+                }
+            } else {
+                if (env->ai_think)
+                    env->ai_think(env->ctx, id);
+                if (e->status == SHIP_ST_UNDOCK &&
+                    ship_depart_veto(s, env, cur, id))
+                    advance = 0;         /* joined/formed a convoy: the veto
+                                          * popped it, *cur is the successor */
+            }
+            break;
+        }
+        case 0x01: {
+            if (e->owner == env->player)
+                s->player_port++;
+            if (e->depart_tick + 0x100 < tick)
+                ship_age_in_port(e);
+            if (e->counter == 0) {
+                e->dirty |= SHIP_DIRTY_STATUS;
+                e->status = SHIP_ST_IDLE;
+            } else {
+                e->counter--;
+            }
+            break;
+        }
+        case 0x02: {                     /* undocking countdown */
+            uint16_t old = e->counter;
+            if (e->owner == env->player)
+                s->player_port++;
+            if (old < 0x40) {
+                e->counter = old + 1;
+                if (old == 0) {
+                    if (e->town < env->town_count && env->town_flags &&
+                        (env->town_flags(env->ctx, e->town) & 0x4000200u)) {
+                        /* port frozen: bounce to a one-day wait */
+                        e->dirty |= SHIP_DIRTY_STATUS;
+                        e->status = SHIP_ST_WAIT;
+                        e->counter = 0x100;
+                        ship_free_route(s, env, id);
+                    } else {
+                        if (env->view_depart)
+                            env->view_depart(env->ctx, id);
+                        e->dirty |= SHIP_DIRTY_SPEED;
+                        e->anim_rate = ship_speed(e) >> 1;
+                    }
+                }
+            } else {                     /* cast off: launch to the sea list */
+                ship_launch(s, env, id, tick);
+                *cur = e->next;
+                e->next = s->sea_head;
+                s->sea_head = id;
+                advance = 0;
+            }
+            break;
+        }
+        case 0x03: {                     /* docking countdown */
+            uint16_t old = e->counter;
+            if (e->owner == env->player)
+                s->player_port++;
+            if (old < 0x40) {
+                e->counter = old + 1;
+                if (old == 0) {
+                    e->anim_rate = ship_speed(e) >> 1;
+                    e->dirty |= SHIP_DIRTY_DOCKING;
+                    e->autoroute = 0;
+                    if (env->view_dock)
+                        env->view_dock(env->ctx, id);
+                }
+            } else {
+                ship_finish_dock(s, env, id, tick);
+            }
+            break;
+        }
+        case 0x04: {                     /* transfer onto the town list */
+            if (e->owner == env->player)
+                s->player_port++;
+            e->counter = 0;
+            *cur = e->next;
+            e->status = SHIP_ST_MOORED;
+            if (e->flags136 == 1)
+                e->flags136 = 2;         /* autotrade suspended while moored */
+            e->dirty |= SHIP_DIRTY_STATUS;
+            e->next = env->town_moor_ship
+                      ? env->town_moor_ship(env->ctx, e->town, id)
+                      : SHIPS_NONE;
+            advance = 0;
+            break;
+        }
+        case 0x05: {
+            if (env->view_release)
+                env->view_release(env->ctx, id);
+            e->dirty |= SHIP_DIRTY_STATUS;
+            e->counter = 0;
+            e->status = SHIP_ST_IDLE;
+            break;
+        }
+        case 0x08: case 0x09: {          /* battle band deceleration */
+            uint16_t old = e->counter;
+            if (old < 0x20) {
+                e->counter = old + 1;
+                if (old == 0) {
+                    if (env->view_depart)
+                        env->view_depart(env->ctx, id);
+                    e->dirty |= SHIP_DIRTY_SPEED;
+                    e->anim_rate = ship_speed(e) >> 1;
+                } else if (e->counter > 0x1f) {
+                    e->dirty |= SHIP_DIRTY_SPEED;
+                    e->anim_rate = 0;
+                }
+            }
+            break;
+        }
+        case 0x0c:
+            break;
+        case 0x11: {                     /* wreck in port */
+            *cur = e->next;
+            e->next = SHIPS_NONE;
+            e->convoy = SHIPS_NONE;
+            advance = 0;
+            if (e->owner >= env->merchant_count ||
+                merchant_is_ai(env, e->owner)) {
+                ships_free(s, env, id);  /* AI/fleet wrecks vanish */
+            } else {                     /* player wrecks persist, snapped */
+                if (env->view_drop_route)
+                    env->view_drop_route(env->ctx, id);
+                ship_wreck_snap(s, env, id);
+                e->target = SHIPS_NONE;
+                e->target2 = SHIPS_NONE;
+                e->health = 0;
+                e->crew = 0;
+            }
+            break;
+        }
+        default:
+            ships_free(s, env, id);      /* safety net; frees unlink via *cur */
+            advance = 0;
+            break;
+        }
+        if (advance)
+            cur = &e->next;
+    }
+}
+
+/* FUN_00506720's sea-list walk (the second list loop). */
+static void sea_walk(ships_t *s, const ships_env_t *env, uint32_t tick)
+{
+    int every32 = (tick & 0x1f) == 0;
+    uint16_t *cur = &s->sea_head;
+
+    while (*cur < s->ships_size) {
+        uint16_t id = *cur;
+        ship_t *e = &s->ships[id];
+        int advance = 1;
+
+        switch (e->status) {
+        case 0x0a: case 0x0b: case 0x16: /* begin sinking */
+            e->dirty |= SHIP_DIRTY_DAMAGE;
+            e->status = SHIP_ST_WRECK;
+            e->counter = 0;
+            e->health = 0;
+            break;
+        case 0x0f: {
+            int ret;
+            if (e->owner == env->player)
+                s->player_sea++;
+            if (every32)
+                ship_age_at_sea(e);
+            ret = ship_move_step(s, env, id, tick);
+            if (ret) {
+                if (e->follow == SHIPS_NONE ||
+                    !(env->follow_step && env->follow_step(env->ctx, id)))
+                    ships_order_resort(s, id);
+                break;
+            }
+            if (e->health < 1) {         /* lost at sea */
+                ship_free_route(s, env, id);
+                ships_order_unlink(s, id);
+                *cur = e->next;
+                e->next = SHIPS_NONE;
+                advance = 0;
+                if (env->view_dirty)
+                    env->view_dirty(env->ctx);       /* FUN_00453df0 */
+                e->dirty |= SHIP_DIRTY_STATUS;
+                e->status = SHIP_ST_WRECK;
+                e->counter = 0;
+                e->health = 0;
+                if (e->owner < env->merchant_count) {
+                    e->target = SHIPS_NONE;
+                    e->target2 = SHIPS_NONE;
+                    if (env->loss_notice)
+                        env->loss_notice(env->ctx, id);
+                    if (merchant_is_ai(env, e->owner)) {
+                        ships_free(s, env, id);
+                    } else if (env->post_event) {
+                        env->post_event(env->ctx, e->owner, 0x16,
+                                        ship_ix(e), ship_iy(e), e->loss_arg);
+                    }
+                }
+                break;
+            }
+            /* arrived: dock, bounce, or hand to the autoroute band */
+            {
+                uint32_t tf = (e->town < env->town_count && env->town_flags)
+                              ? env->town_flags(env->ctx, e->town) : 0;
+                int autoroute = (e->autoroute != 0 && e->status == 0x14);
+                if ((tf & 0x4000200u) == 0 &&
+                    ((tf & 0x400u) == 0 ||
+                     e->owner >= env->merchant_count ||
+                     (e->flags136 & 1) != 1)) {
+                    ship_free_route(s, env, id);
+                    ships_order_unlink(s, id);
+                    *cur = e->next;
+                    e->next = SHIPS_NONE;
+                    advance = 0;
+                    if (!autoroute) {    /* plain dock */
+                        e->dirty |= SHIP_DIRTY_STATUS;
+                        e->status = SHIP_ST_DOCK;
+                        e->counter = 0;
+                        e->next = s->port_head;
+                        s->port_head = id;
+                    } else {             /* wrap + the trade-route band */
+                        uint16_t anchor = SHIPS_NONE;
+                        uint16_t cid = convoy_wrap(s, &anchor, id);
+                        if (env->presence_clear)
+                            env->presence_clear(env->ctx, e->town, e->owner);
+                        ships_order_unlink(s, id);
+                        if (cid < s->convoys_size)
+                            s->convoys[cid].flags = 0x12;
+                        if (env->autoroute_arrive)
+                            env->autoroute_arrive(env->ctx, cid, id);
+                    }
+                } else if (!autoroute || (tf & 0x4000000u)) {
+                    /* frozen or blockaded: stay at sea */
+                    ship_free_route(s, env, id);
+                    e->prev_town = e->town;
+                    e->town = 0xff;
+                    e->status = SHIP_ST_SAILING;
+                    if (e->owner < env->merchant_count) {
+                        if (!merchant_is_ai(env, e->owner)) {
+                            if (e->flags136 != 0 && env->human_notify)
+                                env->human_notify(env->ctx, id);
+                        } else if (env->drift_nudge) {
+                            env->drift_nudge(env->ctx, id, e->town);
+                        }
+                    }
+                } else {
+                    /* restricted dock, autoroute: ambush check, then bounce
+                     * back onto the sea list */
+                    ship_free_route(s, env, id);
+                    ships_order_unlink(s, id);
+                    *cur = e->next;
+                    e->next = SHIPS_NONE;
+                    advance = 0;
+                    if (!(env->ambush_check &&
+                          env->ambush_check(env->ctx, id))) {
+                        ships_order_splice(s, id, s->sea_head);
+                        e->next = s->sea_head;
+                        s->sea_head = id;
+                        e->town = 0xff;
+                    }
+                }
+            }
+            break;
+        }
+        case 0x11: {                     /* wreck at sea */
+            *cur = e->next;
+            e->next = SHIPS_NONE;
+            advance = 0;
+            ships_order_unlink(s, id);
+            e->target = SHIPS_NONE;
+            e->target2 = SHIPS_NONE;
+            if (e->owner >= env->merchant_count ||
+                merchant_is_ai(env, e->owner)) {
+                if (env->view_ship_purge)
+                    env->view_ship_purge(env->ctx, id, 0x17);
+                ships_free(s, env, id);
+            }                            /* player wrecks persist */
+            break;
+        }
+        case 0x12: {                     /* loner: wrap into a convoy */
+            *cur = e->next;
+            e->next = SHIPS_NONE;
+            advance = 0;
+            if (e->health < 1) {
+                ships_order_unlink(s, id);
+                ships_free(s, env, id);
+            } else {
+                convoy_wrap(s, &s->convoy_head, id);
+            }
+            break;
+        }
+        default:
+            ships_free(s, env, id);
+            advance = 0;
+            break;
+        }
+        if (advance)
+            cur = &e->next;
+    }
+}
+
+/* FUN_00506720 — the complete SHIPS per-tick step. */
+void ships_tick(ships_t *s, const ships_env_t *env, uint32_t tick)
+{
+    s->player_port = 0;
+    s->player_sea = 0;
+    s->player_conv_port = 0;
+    s->player_conv_sea = 0;
+    if ((uint8_t)tick == 0x6f && env->fleet_daily)
+        env->fleet_daily(env->ctx);      /* FUN_00514000 over the 5 slots */
+    port_walk(s, env, tick);
+    sea_walk(s, env, tick);
+    convoy_walk(s, env, tick);
+    if ((tick & 7) == 0)
+        ships_storm_tick(s, env);
 }

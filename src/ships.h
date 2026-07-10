@@ -208,6 +208,9 @@ typedef struct {
 typedef struct {
     uint8_t   owner;          /* +0x00 */
     uint8_t   type_mask;      /* +0x01; OR of member types */
+    uint16_t  side_handle;    /* +0x02; index into the FUN_004d8db0 side
+                               * pool (the member-death view detour reads
+                               * it); ctor default 0xffff = none */
     uint32_t  capacity;       /* +0x04; sum over same-owner members */
     uint16_t  next;           /* +0x08 */
     uint16_t  members;        /* +0x0a; member list head via ship->next */
@@ -404,8 +407,12 @@ typedef struct {
      * REPROCESSES the convoy — retail leaves the walk cursor in place) */
     int  (*follow_step)(void *ctx, uint16_t id);
 
-    /* leader departure prep (FUN_00516bc0; the FUN_005090e0 sibling) */
-    void (*depart_prep)(void *ctx, uint16_t id);
+    /* route plot (class35 FUN_00445010 + the FUN_005169c0 travel-time
+     * estimate): solve (x0,y0)->(x1,y1) into ship->route, add the estimated
+     * ticks into *eta, return the needs-free flag. NULL -> no route is
+     * plotted (ship->route stays NULL and the ship will drift). */
+    uint8_t (*nav_plot)(void *ctx, ship_t *ship, int16_t x0, int16_t y0,
+                        int16_t x1, int16_t y1, uint32_t *eta);
 
     /* town in-transit ware ledgers (economy-records.md): on departure add
      * the member's 24 wares into src_town+0x370 (outbound) and — when
@@ -441,6 +448,37 @@ typedef struct {
     void (*freight_notice)(void *ctx, uint8_t to, uint8_t owner, uint16_t code,
                            uint8_t dest_town, int32_t amount,
                            uint16_t leader_arg);
+
+    /* ---- ship-walk seams (pm122; the FUN_00506720 port/sea list loops) ---- */
+
+    /* the town moored-SHIP list (town+0x81e, FUN_0052ac80): push returns
+     * the old head (stored into ship->next) */
+    uint16_t (*town_moor_ship)(void *ctx, uint16_t town, uint16_t id);
+
+    /* ship-view release (FUN_00613920; the port-walk case-5 row) */
+    void (*view_release)(void *ctx, uint16_t id);
+
+    /* the lone-ship autotrade executor (FUN_00518860: runs the trade-route
+     * slot for a docked autotrade ship — moves stock, re-departs) */
+    void (*ai_autotrade)(void *ctx, uint16_t id);
+
+    /* the fleet-slot daily pump (FUN_00514000 over the five SHIPS+0xc
+     * slots + their 8-byte-record list decay; runs at tick-of-day 0x6f) */
+    void (*fleet_daily)(void *ctx);
+
+    /* merchant voyage stats on launch (FUN_005090e0 tail): +0x544 voyage
+     * count ++, +0x540 float += cargo/capacity */
+    void (*merchant_voyage)(void *ctx, uint8_t merchant, int32_t cargo,
+                            uint32_t capacity);
+
+    /* the human ship-loss message (FUN_00519d90 — builds the 0x1b-coded
+     * loss record; internally human-gated in retail, called for every
+     * merchant owner) */
+    void (*loss_notice)(void *ctx, uint16_t id);
+
+    /* open ship-list window purge on an AI/fleet wreck (FUN_00494990 +
+     * FUN_004778a0 with event 0x17, gated on their window singletons) */
+    void (*view_ship_purge)(void *ctx, uint16_t id, uint16_t code);
 
     /* the piracy band (characterized pm121, unported): target scan
      * (FUN_0050d9e0), engage decision (FUN_00515360), boarding/battle
@@ -743,7 +781,8 @@ void convoy_disband(ships_t *s, const ships_env_t *env, uint16_t cid);
  * bounce paths ASSIGN the leader's dirty word = 0xa0 (retail 0x501f56 /
  * 0x502102 — a plain store, clobbering pending view bits).
  */
-int convoy_depart_gate(ships_t *s, const ships_env_t *env, uint16_t cid);
+int convoy_depart_gate(ships_t *s, const ships_env_t *env, uint16_t cid,
+                       uint32_t tick);
 
 /* FUN_00503cf0 — every member's anim_rate = convoy.speed >> 1. */
 void convoy_member_speeds(ships_t *s, uint16_t cid);
@@ -759,7 +798,83 @@ void convoy_battle_walk(ships_t *s, const ships_env_t *env, uint16_t cid);
  * then per-status handling — see findings/ships-convoys.md "Convoy pump"
  * for the full table. `tick` is the live game tick (the pump runs AFTER
  * the tick increment, pm120); every32 is derived internally.
+ * Zeroes the per-tick player counters itself; ships_tick() (which zeroes
+ * once for all three walks) calls the internal walk directly.
  */
 void ships_convoy_pump(ships_t *s, const ships_env_t *env, uint32_t tick);
+
+/* ---- the ship walks + the composed per-tick step (pm122) ---------------- */
+
+/*
+ * FUN_00501680 — the convoy ctor: members = leader = `id`, flags = arg,
+ * resync (derives status/towns/speed from the leader), payout 0, the
+ * 0xff-region defaults (word24 = 0xffff suppressing the derelict spawn,
+ * side_handle = 0xffff), flags32 |= 0x4401.
+ */
+void convoy_init(ships_t *s, uint16_t cid, uint16_t id, uint16_t flags);
+
+/*
+ * FUN_005062f0 — wrap a lone ship into a fresh convoy linked at *anchor
+ * (usually &ships_t.convoy_head; the sea-walk autoroute path uses a local
+ * anchor and hands the convoy to the trade-route band). Grows the convoy
+ * array by 0x20 (FUN_00509ae0) when the free list is dry. Returns the new
+ * convoy id (retail communicates it via *anchor).
+ */
+uint16_t convoy_wrap(ships_t *s, uint16_t *anchor, uint16_t id);
+
+/*
+ * FUN_00509b90 — form a WAITING convoy around docked ship `id` (the AI
+ * depart veto's "start a join-me convoy" path): requires a ready leader,
+ * status < 2, a valid town and no convoy. mode 0 -> dest = `dest`,
+ * counter = wait_days<<8 and ctor flags 0 (OPEN) when dest != cur (else 3);
+ * mode != 0 -> counter 0, dest = cur, flags 3.
+ */
+void convoy_form(ships_t *s, uint16_t id, int mode, int16_t wait_days,
+                 uint8_t dest);
+
+/*
+ * FUN_00516bc0 — departure prep: zero velocity, park the position on the
+ * town's harbor point (fraction 0), plot a route to dest_town when none
+ * exists (env->nav_plot; eta = tick + estimate), waypoint 0, avoid latch
+ * cleared, anim_kind folded (&7 after -4; >7 -> 2).
+ */
+void ship_depart_prep(ships_t *s, const ships_env_t *env, uint16_t id,
+                      uint32_t tick);
+
+/*
+ * FUN_005090e0 — LAUNCH (port-walk case 2 at counter 0x40): stamp
+ * depart_tick, reweigh, depart-prep, status 0xf, town 0xff, the dest-town
+ * in-transit adds (both ledgers AT the dest — the lone-ship variant),
+ * order-splice at the sea anchor, merchant voyage stats (+ ship voyages/
+ * load-factor), player view purge; a fleet owner goes to status 0x12.
+ * The caller moves the ship from the port list to the sea list.
+ */
+void ship_launch(ships_t *s, const ships_env_t *env, uint16_t id,
+                 uint32_t tick);
+
+/*
+ * FUN_00517170 — snap a port-list wreck onto its town's harbor point
+ * (town, else prev_town, else dest_town, else town 0).
+ */
+void ship_wreck_snap(ships_t *s, const ships_env_t *env, uint16_t id);
+
+/*
+ * FUN_00519eb0 — the AI depart veto (port-walk case 0, after ai_think
+ * chose status 2): JOIN an OPEN (flags bit1 clear) status-1 convoy with
+ * matching town+dest (popping the ship from the port list via *cursor);
+ * else, unless >10 open convoys are already waiting, FORM one
+ * (convoy_form(id,0,5,dest)). Returns 1 when the ship left the port list
+ * (the walk must not advance), 0 when it should sail alone (status 2).
+ */
+int ship_depart_veto(ships_t *s, const ships_env_t *env, uint16_t *cursor,
+                     uint16_t id);
+
+/*
+ * FUN_00506720 — the complete SHIPS per-tick step: zero the player
+ * counters, the tick-of-day-0x6f fleet daily (seam), the port-list walk,
+ * the sea-list walk, the convoy walk and the every-8th-tick storm tick.
+ * `tick` is the live game tick (already incremented, pm120).
+ */
+void ships_tick(ships_t *s, const ships_env_t *env, uint32_t tick);
 
 #endif /* OPENMARE_SHIPS_H */

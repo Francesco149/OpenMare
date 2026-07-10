@@ -66,7 +66,9 @@ typedef struct {
     /* ── convoy pump seams (pm121) ── */
     int use_gold8;                /* 1 -> gold lives in gold8[] per merchant */
     int32_t gold8[8];
-    int depart_prep_calls;
+    int nav_plot_calls;
+    int16_t last_plot_x1, last_plot_y1;
+    uint32_t nav_plot_eta;        /* added into *eta by cb_nav_plot */
     int view_depart_calls; uint16_t last_view_depart;
     int view_dock_calls;   uint16_t last_view_dock;
     int convoy_close_calls;
@@ -93,6 +95,13 @@ typedef struct {
     int pirate_decide_calls, pirate_decide_ret;
     int pirate_engage_calls; uint16_t last_engage_cid;
     int pirate_cruise_calls, pirate_cruise_ret;
+    int moor_ship_calls; uint16_t last_moor_ship_town;
+    int view_release_calls;
+    int ai_autotrade_calls;
+    int fleet_daily_calls;
+    int voyage_calls; int32_t last_voyage_cargo;
+    int loss_notice_calls;
+    int ship_purge_calls;
 } envstate_t;
 
 static int cb_is_ai(void *ctx, uint8_t m)
@@ -226,8 +235,17 @@ static void cb_merchant_set_gold(void *ctx, uint8_t m, int32_t gold)
 
 /* ── convoy pump seam callbacks ── */
 
-static void cb_depart_prep(void *ctx, uint16_t id)
-{ (void)id; ((envstate_t *)ctx)->depart_prep_calls++; }
+static uint8_t cb_nav_plot(void *ctx, ship_t *ship, int16_t x0, int16_t y0,
+                           int16_t x1, int16_t y1, uint32_t *eta)
+{
+    envstate_t *st = (envstate_t *)ctx;
+    (void)ship; (void)x0; (void)y0;
+    st->nav_plot_calls++;
+    st->last_plot_x1 = x1;
+    st->last_plot_y1 = y1;
+    *eta += st->nav_plot_eta;
+    return 0;                     /* test routes are never heap-owned */
+}
 
 static void cb_view_depart(void *ctx, uint16_t id)
 {
@@ -397,6 +415,38 @@ static int cb_pirate_cruise(void *ctx, uint16_t cid)
     return st->pirate_cruise_ret;
 }
 
+static uint16_t cb_moor_ship(void *ctx, uint16_t town, uint16_t id)
+{
+    envstate_t *st = (envstate_t *)ctx;
+    (void)id;
+    st->moor_ship_calls++;
+    st->last_moor_ship_town = town;
+    return 0xffff;
+}
+
+static void cb_view_release(void *ctx, uint16_t id)
+{ (void)id; ((envstate_t *)ctx)->view_release_calls++; }
+
+static void cb_ai_autotrade(void *ctx, uint16_t id)
+{ (void)id; ((envstate_t *)ctx)->ai_autotrade_calls++; }
+
+static void cb_fleet_daily(void *ctx)
+{ ((envstate_t *)ctx)->fleet_daily_calls++; }
+
+static void cb_voyage(void *ctx, uint8_t m, int32_t cargo, uint32_t cap)
+{
+    envstate_t *st = (envstate_t *)ctx;
+    (void)m; (void)cap;
+    st->voyage_calls++;
+    st->last_voyage_cargo = cargo;
+}
+
+static void cb_loss_notice(void *ctx, uint16_t id)
+{ (void)id; ((envstate_t *)ctx)->loss_notice_calls++; }
+
+static void cb_ship_purge(void *ctx, uint16_t id, uint16_t code)
+{ (void)id; (void)code; ((envstate_t *)ctx)->ship_purge_calls++; }
+
 static envstate_t ES;
 
 static int16_t ship_ix(const ship_t *e) { return (int16_t)(e->x >> 16); }
@@ -450,7 +500,7 @@ static ships_env_t make_env(void)
     env.pirate_reroute = cb_reroute;
     env.ambush_check = cb_ambush;
     env.follow_step = cb_follow;
-    env.depart_prep = cb_depart_prep;
+    env.nav_plot = cb_nav_plot;
     env.wares_depart = cb_wares_depart;
     env.wares_arrive = cb_wares_arrive;
     env.town_moor_convoy = cb_moor;
@@ -463,6 +513,13 @@ static ships_env_t make_env(void)
     env.pirate_decide = cb_pirate_decide;
     env.pirate_engage = cb_pirate_engage;
     env.pirate_cruise = cb_pirate_cruise;
+    env.town_moor_ship = cb_moor_ship;
+    env.view_release = cb_view_release;
+    env.ai_autotrade = cb_ai_autotrade;
+    env.fleet_daily = cb_fleet_daily;
+    env.merchant_voyage = cb_voyage;
+    env.loss_notice = cb_loss_notice;
+    env.view_ship_purge = cb_ship_purge;
     return env;
 }
 
@@ -2145,7 +2202,7 @@ static void test_depart_gate(void)
 
     /* 1: unfit leader bounces everything to status 0 */
     s.ships[a].crew = 0;
-    EXPECT(convoy_depart_gate(&s, &env, 0) == 0, "unfit leader bounces");
+    EXPECT(convoy_depart_gate(&s, &env, 0, 77) == 0, "unfit leader bounces");
     EXPECT(s.convoys[0].status == 0, "convoy back to idle");
     EXPECT(s.ships[a].dirty == 0xa0, "leader dirty ASSIGNED 0xa0");
     EXPECT(s.ships[a].dest_town == s.ships[a].town, "leader dest reset");
@@ -2159,7 +2216,7 @@ static void test_depart_gate(void)
     s.ships[a].dirty = 0;
     s.ships[a].town = 0xff;
     s.convoys[0].status = 2;
-    EXPECT(convoy_depart_gate(&s, &env, 0) == 0, "frozen port bounces");
+    EXPECT(convoy_depart_gate(&s, &env, 0, 77) == 0, "frozen port bounces");
     EXPECT(s.convoys[0].status == 1 && s.convoys[0].counter == 0x100,
            "one-day retry loop");
     EXPECT(s.ships[a].counter == 0x100 && s.ships[a].dirty == 0xa0,
@@ -2172,13 +2229,15 @@ static void test_depart_gate(void)
     s.convoys[0].counter = 0;
     s.ships[a].status = 0;
     s.ships[a].counter = 0;
-    EXPECT(convoy_depart_gate(&s, &env, 0) == 1, "gate opens");
-    EXPECT(ES.depart_prep_calls == 1, "leader departure prep ran");
+    EXPECT(convoy_depart_gate(&s, &env, 0, 77) == 1, "gate opens");
+    EXPECT(ES.nav_plot_calls == 1, "leader departure prep plotted a route");
     EXPECT(ES.drop_route_calls >= 1, "player view purge ran");
     EXPECT((s.convoys[0].flags & 0x10) == 0, "disband request cleared");
     EXPECT(s.ships[b].status == 2 && s.ships[b].dest_town == 9 &&
            s.ships[b].prev_town == 3, "manned member set to undock");
-    EXPECT(s.ships[b].eta_tick == 555, "eta copied from the leader");
+    /* the ported depart prep re-plots the routeless leader: eta = tick */
+    EXPECT(s.ships[a].eta_tick == 77, "leader eta re-derived by the prep");
+    EXPECT(s.ships[b].eta_tick == 77, "eta copied from the leader");
     EXPECT(ES.wares_depart_calls == 2, "in-transit adds per manned member");
     EXPECT(ES.last_dep_src == 3 && ES.last_dep_dst == 9,
            "in-transit towns");
@@ -2611,6 +2670,319 @@ static void test_battle_walk_and_speeds(void)
     ships_destroy(&s);
 }
 
+/* -- the ship walks + ships_tick (pm122) -- */
+
+static void test_depart_prep_and_launch(void)
+{
+    ships_t s;
+    ships_env_t env = make_env();
+    uint16_t v;
+    ships_init(&s);
+    s.side_count = 4;
+    v = mk_crewed(&s, 50, 60);
+    s.ships[v].vx = 7; s.ships[v].vy = 8;
+    s.ships[v].town = 3;
+    s.ships[v].dest_town = 9;
+    s.ships[v].anim_kind = 9;
+    ES.nav_plot_eta = 40;
+
+    ship_depart_prep(&s, &env, v, 1000);
+    EXPECT(s.ships[v].vx == 0 && s.ships[v].vy == 0, "velocity zeroed");
+    /* cb_approach: town 3 -> (300,350) */
+    EXPECT(ship_ix(&s.ships[v]) == 300 && ship_iy(&s.ships[v]) == 350,
+           "parked on the harbor point");
+    EXPECT((s.ships[v].x & 0xffff) == 0, "fraction zeroed");
+    EXPECT(ES.nav_plot_calls == 1 && ES.last_plot_x1 == 900,
+           "route plotted to the dest approach");
+    EXPECT(s.ships[v].eta_tick == 1040, "eta = tick + estimate");
+    EXPECT(s.ships[v].waypoint == 0 && s.ships[v].avoid_latch == 0,
+           "route cursor reset");
+    EXPECT(s.ships[v].anim_kind == 2, "anim kind folded (>7 -> 2)");
+
+    /* launch: wares ledger at the dest, stats, sea order splice */
+    s.ships[v].wares[0] = 500;
+    s.ships[v].wares[1] = -5;            /* negative wares don't count */
+    ES.use_gold8 = 0;
+    ship_launch(&s, &env, v, 2000);
+    EXPECT(s.ships[v].status == SHIP_ST_SAILING && s.ships[v].town == 0xff,
+           "launched to sea");
+    EXPECT(s.ships[v].depart_tick == 2000, "depart tick stamped");
+    EXPECT(ES.wares_depart_calls == 1 && ES.last_dep_src == 9 &&
+           ES.last_dep_dst == 9, "lone-ship ledgers BOTH at the dest");
+    EXPECT(s.ships[v].voyages == 1, "voyage counted");
+    EXPECT(ES.drop_route_calls >= 1, "player view purge");
+
+    /* a fleet launch becomes a loner */
+    s.ships[v].owner = 5;
+    s.ships[v].status = 2;
+    ship_launch(&s, &env, v, 2001);
+    EXPECT(s.ships[v].status == SHIP_ST_LONER, "fleet launch -> loner");
+    ships_destroy(&s);
+}
+
+static void test_wrap_and_form(void)
+{
+    ships_t s;
+    uint16_t v, w, cid;
+    ships_init(&s);
+    s.side_count = 4;
+    v = mk_crewed(&s, 10, 10);
+    s.ships[v].status = 0x0f;
+    s.ships[v].town = 4;
+    s.ships[v].prev_town = 2;
+    s.ships[v].dest_town = 6;
+
+    cid = convoy_wrap(&s, &s.convoy_head, v);
+    EXPECT(cid < s.convoys_size, "convoy allocated (grow path)");
+    EXPECT(s.convoys_size == 0x20, "array grew by 0x20");
+    EXPECT(s.convoy_head == cid, "linked at the anchor");
+    EXPECT(s.convoys[cid].leader == v && s.convoys[cid].members == v,
+           "sole member leads");
+    EXPECT(s.convoys[cid].owner == s.ships[v].owner, "owner copied");
+    EXPECT(s.convoys[cid].counter == 0x100, "wrap counter 0x100");
+    EXPECT(s.convoys[cid].status == 0x0f, "status mirrors the ship");
+    EXPECT(s.convoys[cid].word24 == 0xffff && s.convoys[cid].side_handle == 0xffff,
+           "ctor 0xff defaults (derelict suppressed)");
+    EXPECT((s.convoys[cid].flags32 & 0x4401) == 0x4401, "ctor view mask");
+    EXPECT(s.ships[v].convoy == cid, "back link");
+
+    /* form: a docked ready ship starts an OPEN waiting convoy */
+    w = mk_crewed(&s, 10, 10);
+    s.ships[w].town = 4;
+    s.ships[w].next = SHIPS_NONE;
+    s.port_head = w;
+    convoy_form(&s, w, 0, 5, 9);
+    EXPECT(s.ships[w].convoy < s.convoys_size, "formed a convoy");
+    EXPECT(s.port_head >= s.ships_size, "popped off the port list");
+    EXPECT(s.ships[w].status == SHIP_ST_WAIT && s.ships[w].counter == 0x500,
+           "waiting five days");
+    EXPECT(s.ships[w].dest_town == 9, "dest set");
+    EXPECT((s.convoys[s.ships[w].convoy].flags & 2) == 0,
+           "OPEN convoy (others may join)");
+    ships_destroy(&s);
+}
+
+static void test_depart_veto(void)
+{
+    ships_t s;
+    ships_env_t env = make_env();
+    uint16_t v, w;
+    ships_init(&s);
+    s.side_count = 4;
+    /* w waits in an open convoy 4->9; v (AI) wants the same leg */
+    w = mk_crewed(&s, 10, 10);
+    s.ships[w].town = 4;
+    s.port_head = w;
+    s.ships[w].next = SHIPS_NONE;
+    convoy_form(&s, w, 0, 5, 9);
+
+    v = mk_crewed(&s, 10, 10);
+    s.ships[v].town = 4;
+    s.ships[v].dest_town = 9;
+    s.ships[v].status = SHIP_ST_UNDOCK;
+    s.ships[v].next = SHIPS_NONE;
+    s.port_head = v;
+    EXPECT(ship_depart_veto(&s, &env, &s.port_head, v) == 1,
+           "vetoed: joined the waiting convoy");
+    EXPECT(s.ships[v].convoy == s.ships[w].convoy, "same convoy");
+    EXPECT(s.ships[v].status == SHIP_ST_WAIT, "waiting too");
+    EXPECT(s.port_head >= s.ships_size, "off the port list");
+    EXPECT(s.convoys[s.ships[w].convoy].members == v, "pushed as a member");
+
+    /* no matching convoy -> forms its own */
+    {
+        uint16_t u = mk_crewed(&s, 10, 10);
+        s.ships[u].town = 5;
+        s.ships[u].dest_town = 7;
+        s.ships[u].status = SHIP_ST_UNDOCK;
+        s.ships[u].next = SHIPS_NONE;
+        s.port_head = u;
+        EXPECT(ship_depart_veto(&s, &env, &s.port_head, u) == 1,
+               "vetoed: formed a new convoy");
+        EXPECT(s.ships[u].convoy < s.convoys_size && s.ships[u].convoy != s.ships[w].convoy,
+               "its own convoy");
+    }
+    ships_destroy(&s);
+}
+
+static void test_port_walk_cycle(void)
+{
+    ships_t s;
+    ships_env_t env = make_env();
+    uint16_t v;
+    int i;
+    ships_init(&s);
+    s.side_count = 4;
+    v = mk_crewed(&s, 5, 5);
+    s.ships[v].town = 3;
+    s.ships[v].dest_town = 9;
+    s.ships[v].status = SHIP_ST_UNDOCK;
+    s.ships[v].next = SHIPS_NONE;
+    s.port_head = v;
+    ES.nav_plot_eta = 100;
+
+    ships_tick(&s, &env, 1);             /* counter 0: view depart */
+    EXPECT(ES.view_depart_calls == 1, "cast-off view event");
+    EXPECT(s.ships[v].anim_rate == ship_speed(&s.ships[v]) >> 1,
+           "half speed while undocking");
+    for (i = 0; i < 0x40; i++)
+        ships_tick(&s, &env, 2 + i);
+    EXPECT(s.ships[v].status == SHIP_ST_SAILING, "launched");
+    EXPECT(s.port_head >= s.ships_size, "off the port list");
+    EXPECT(s.sea_head == v, "on the sea list");
+    EXPECT(ES.nav_plot_calls == 1, "route plotted at launch");
+    EXPECT(s.ships[v].order_prev < s.ships_size ||
+           s.ships[v].order_next < s.ships_size || s.sea_head == v,
+           "in the order list");
+
+    /* frozen-port bounce instead */
+    {
+        uint16_t w = mk_crewed(&s, 5, 5);
+        s.ships[w].town = 3;
+        s.ships[w].status = SHIP_ST_UNDOCK;
+        s.ships[w].next = SHIPS_NONE;
+        s.port_head = w;
+        ES.town_flag_val = 0x200;
+        ships_tick(&s, &env, 200);
+        EXPECT(s.ships[w].status == SHIP_ST_WAIT &&
+               s.ships[w].counter == 0x100, "frozen port bounces the cast-off");
+        ES.town_flag_val = 0;
+    }
+    ships_destroy(&s);
+}
+
+static void test_port_walk_moor_and_wreck(void)
+{
+    ships_t s;
+    ships_env_t env = make_env();
+    uint16_t v, w;
+    ships_init(&s);
+    v = mk_ship(&s, 5, 5);
+    w = mk_ship(&s, 6, 6);
+    s.ships[v].status = SHIP_ST_TO_TOWN;
+    s.ships[v].town = 4;
+    s.ships[v].flags136 = 1;
+    s.ships[w].status = SHIP_ST_WRECK;
+    s.ships[w].town = 4;
+    s.ships[w].crew = 9;
+    s.ships[v].next = w;
+    s.ships[w].next = SHIPS_NONE;
+    s.port_head = v;
+    ES.moor_ret = SHIPS_NONE;
+
+    ships_tick(&s, &env, 1);
+    EXPECT(s.ships[v].status == SHIP_ST_MOORED, "transferred to the town");
+    EXPECT(s.ships[v].flags136 == 2, "autotrade suspended while moored");
+    EXPECT(ES.moor_ship_calls == 1 && ES.last_moor_ship_town == 4,
+           "moored via the town SHIP-list seam");
+    /* the human wreck persists, snapped to the harbor */
+    EXPECT(s.ships[w].status == SHIP_ST_WRECK, "player wreck persists");
+    EXPECT(s.ships[w].crew == 0 && s.ships[w].health == 0, "hulk emptied");
+    EXPECT(ship_ix(&s.ships[w]) == 400, "snapped to town 4's harbor");
+    EXPECT(s.port_head >= s.ships_size, "both left the port list");
+
+    /* an AI wreck is destroyed instead */
+    s.ships[v].status = SHIP_ST_WRECK;
+    s.ships[v].owner = 2;
+    ES.ai_merchants = 1 << 2;
+    s.ships[v].next = SHIPS_NONE;
+    s.port_head = v;
+    ships_tick(&s, &env, 2);
+    EXPECT(s.ships[v].status == SHIP_ST_FREE, "AI wreck destroyed");
+    ships_destroy(&s);
+}
+
+static void test_sea_walk_dock_and_wreck(void)
+{
+    ships_t s;
+    ships_env_t env = make_env();
+    uint16_t v, w;
+    static int16_t pts[1][2];
+    static ship_route_t route;
+    ships_init(&s);
+    s.side_count = 4;
+    v = mk_crewed(&s, 200, 300);
+    s.ships[v].status = SHIP_ST_SAILING;
+    ships_order_splice(&s, v, SHIPS_NONE);
+    pts[0][0] = 200; pts[0][1] = 300;
+    route.points = pts; route.len = 1;
+    s.ships[v].route = &route;
+    s.ships[v].route_needs_free = 0;
+    s.ships[v].waypoint = 0;
+    s.ships[v].next = SHIPS_NONE;
+    s.sea_head = v;
+    ES.pos_to_town_ret = 12;
+
+    ships_tick(&s, &env, 65);
+    EXPECT(s.ships[v].status == SHIP_ST_DOCK, "arrival docks");
+    EXPECT(s.port_head == v && s.sea_head >= s.ships_size,
+           "moved sea -> port list");
+    EXPECT(s.ships[v].order_prev >= s.ships_size &&
+           s.ships[v].order_next >= s.ships_size, "off the order list");
+    EXPECT(s.ships[v].route == NULL, "route released");
+
+    /* lost at sea: human notice + persists off-list */
+    w = mk_crewed(&s, 100, 100);
+    s.ships[w].status = SHIP_ST_SAILING;
+    s.ships[w].health = 0;               /* the move step reports loss */
+    s.ships[w].loss_arg = 0x99;
+    s.ships[w].next = SHIPS_NONE;
+    s.sea_head = w;
+    ships_tick(&s, &env, 66);
+    EXPECT(s.ships[w].status == SHIP_ST_WRECK, "lost at sea");
+    EXPECT(ES.loss_notice_calls == 1, "loss message built");
+    EXPECT(ES.last_event_code == 0x16 && ES.last_event_merchant == 0,
+           "crew-death operation posted");
+    EXPECT(s.sea_head >= s.ships_size, "off the sea list");
+    ships_destroy(&s);
+}
+
+static void test_sea_walk_loner_wraps(void)
+{
+    ships_t s;
+    ships_env_t env = make_env();
+    uint16_t v;
+    ships_init(&s);
+    v = mk_ship(&s, 40, 40);
+    s.ships[v].status = SHIP_ST_LONER;
+    s.ships[v].owner = 5;                /* fleet */
+    s.ships[v].next = SHIPS_NONE;
+    s.sea_head = v;
+
+    ships_tick(&s, &env, 1);
+    EXPECT(s.ships[v].convoy < s.convoys_size, "loner wrapped into a convoy");
+    EXPECT(s.convoy_head == s.ships[v].convoy, "convoy on the active list");
+    EXPECT(s.sea_head >= s.ships_size, "off the sea list");
+    /* the new convoy pumps on the SAME tick order next tick */
+    ships_tick(&s, &env, 2);
+    EXPECT(s.convoys[s.ships[v].convoy].status != 0xff, "convoy alive");
+    ships_destroy(&s);
+}
+
+static void test_ships_tick_composition(void)
+{
+    ships_t s;
+    ships_env_t env = make_env();
+    uint16_t v;
+    ships_init(&s);
+    v = mk_ship(&s, 5, 5);
+    s.ships[v].next = SHIPS_NONE;
+    s.port_head = v;                     /* one idle player ship */
+    s.ships[v].depart_tick = 0;
+
+    ships_tick(&s, &env, 0x6f);          /* tick-of-day 0x6f */
+    EXPECT(ES.fleet_daily_calls == 1, "fleet daily at tick-of-day 0x6f");
+    ships_tick(&s, &env, 0x70);
+    EXPECT(ES.fleet_daily_calls == 1, "only once per day");
+    EXPECT(s.player_port == 1, "counters rebuilt every tick");
+
+    /* storm tick every 8th */
+    ships_tick(&s, &env, 0x78);
+    ships_tick(&s, &env, 0x79);
+    EXPECT(s.player_port == 1, "player ship still counted");
+    ships_destroy(&s);
+}
+
 int main(void)
 {
     test_alloc_free();
@@ -2665,6 +3037,15 @@ int main(void)
     test_pump_pirate();
     test_pump_ai_patrol();
     test_battle_walk_and_speeds();
+
+    test_depart_prep_and_launch();
+    test_wrap_and_form();
+    test_depart_veto();
+    test_port_walk_cycle();
+    test_port_walk_moor_and_wreck();
+    test_sea_walk_dock_and_wreck();
+    test_sea_walk_loner_wraps();
+    test_ships_tick_composition();
 
     if (failures) {
         fprintf(stderr, "test_ships: %d/%d checks FAILED\n", failures, total);
