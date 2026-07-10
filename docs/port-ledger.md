@@ -14,12 +14,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **4164** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 5018
 - non-thunk engine functions total: 9182 (of 9217 incl. thunks)
-- touched: **260** (5.9% of engine-proper) — tested 212, ported 48
-- code bytes touched: **7.5%** (133,035 / 1,767,587 B of engine-proper)
-- unported: **8922**
+- touched: **292** (6.7% of engine-proper) — tested 244, ported 48
+- code bytes touched: **9.3%** (165,055 / 1,767,587 B of engine-proper)
+- unported: **8890**
 - orphan refs in src/ not in this table: 50 (34 are SGL-DLL `0x05*`, 16 other)
 
-## tested (212) — ported + host unit suite
+## tested (244) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -30,6 +30,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x445010 | FUN_00445010 | 3387 | worldsave.c, worldsave.h |
 | 0x4482c0 | FUN_004482c0 | 390 | worldsave.c, worldsave.h |
 | 0x45bf80 | FUN_0045bf80 | 129 | worldsave.c |
+| 0x494a80 | FUN_00494a80 | 104 | ships.h |
 | 0x497130 | FUN_00497130 | 3461 | worldtick.h |
 | 0x4a8cf0 | FUN_004a8cf0 | 2457 | op_queue.h, outfitting.h, trade_window.c (+1) |
 | 0x4ad680 | FUN_004ad680 | 522 | view.h |
@@ -55,6 +56,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4d4bc0 | FUN_004d4bc0 | 155 | worldsave.c, worldsave.h |
 | 0x4d4dd0 | FUN_004d4dd0 | 165 | ships.h |
 | 0x4d6350 | FUN_004d6350 | 343 | worldsave.c, worldsave.h |
+| 0x4d6530 | FUN_004d6530 | 326 | ships.h |
 | 0x4d81e0 | FUN_004d81e0 | 825 | worldsave.c, worldsave.h |
 | 0x4d85c0 | FUN_004d85c0 | 1126 | worldsave.h |
 | 0x4d8db0 | FUN_004d8db0 | 30 | ships.h |
@@ -67,6 +69,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4f6fa0 | FUN_004f6fa0 | 789 | worldsave.c, worldsave.h |
 | 0x4f8690 | FUN_004f8690 | 423 | trade_book.c, trade_book.h, trade_op.h |
 | 0x4f8840 | FUN_004f8840 | 413 | trade_book.c, trade_book.h, trade_op.h |
+| 0x4f9050 | FUN_004f9050 | 193 | ships.h |
 | 0x4f9220 | FUN_004f9220 | 82 | econ_tick.c, econ_tick.h |
 | 0x4f9770 | FUN_004f9770 | 437 | tow.c, tow.h, worldsave.c (+1) |
 | 0x4f9b40 | FUN_004f9b40 | 307 | tow.c, tow.h, worldload.h |
@@ -84,20 +87,35 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x5017f0 | FUN_005017f0 | 996 | ships.c, ships.h |
 | 0x501be0 | FUN_00501be0 | 496 | ships.c, ships.h |
 | 0x501e10 | FUN_00501e10 | 152 | ships.c, ships.h |
+| 0x501eb0 | FUN_00501eb0 | 606 | ships.c, ships.h |
 | 0x502110 | FUN_00502110 | 2271 | ships.c, ships.h |
 | 0x5029f0 | FUN_005029f0 | 297 | ships.c, ships.h |
+| 0x503230 | FUN_00503230 | 1725 | ships.h |
+| 0x503930 | FUN_00503930 | 181 | ships.c, ships.h |
+| 0x503b50 | FUN_00503b50 | 405 | ships.c, ships.h |
+| 0x503cf0 | FUN_00503cf0 | 69 | ships.c, ships.h |
 | 0x504230 | FUN_00504230 | 1303 | worldsave.c, worldsave.h |
 | 0x5051e0 | FUN_005051e0 | 170 | ships.c, ships.h |
 | 0x505290 | FUN_00505290 | 303 | ships.c |
 | 0x5053c0 | FUN_005053c0 | 1602 | ships.c, ships.h |
 | 0x505c30 | FUN_00505c30 | 85 | ships.c, ships.h |
+| 0x505c90 | FUN_00505c90 | 1522 | ships.h |
+| 0x506720 | FUN_00506720 | 5519 | ships.c, ships.h |
 | 0x507d60 | FUN_00507d60 | 570 | ships.c, ships.h |
 | 0x507fb0 | FUN_00507fb0 | 1018 | ships.c, ships.h |
+| 0x5090e0 | FUN_005090e0 | 360 | ships.h |
 | 0x5097c0 | FUN_005097c0 | 229 | ships.h |
+| 0x509f80 | FUN_00509f80 | 630 | ships.c, ships.h |
 | 0x50a240 | FUN_0050a240 | 108 | ships.c, ships.h |
+| 0x50a3d0 | FUN_0050a3d0 | 267 | ships.c, ships.h |
+| 0x50a580 | FUN_0050a580 | 1368 | ships.c, ships.h |
+| 0x50b030 | FUN_0050b030 | 533 | ships.h |
+| 0x50ba80 | FUN_0050ba80 | 436 | ships.h |
+| 0x50bc40 | FUN_0050bc40 | 909 | ships.h |
 | 0x50ce50 | FUN_0050ce50 | 352 | ships.c, ships.h |
 | 0x50d040 | FUN_0050d040 | 122 | ships.c, ships.h |
 | 0x50d0c0 | FUN_0050d0c0 | 483 | ships.c, ships.h |
+| 0x50d9e0 | FUN_0050d9e0 | 613 | ships.h |
 | 0x50fca0 | FUN_0050fca0 | 33 | worldsave.c |
 | 0x50fd40 | FUN_0050fd40 | 182 | worldsave.c, worldsave.h |
 | 0x510070 | FUN_00510070 | 117 | worldsave.c, worldsave.h |
@@ -109,9 +127,11 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x513720 | FUN_00513720 | 54 | worldsave.c, worldsave.h |
 | 0x5138b0 | FUN_005138b0 | 389 | worldsave.c, worldsave.h |
 | 0x513a40 | FUN_00513a40 | 352 | worldsave.c |
+| 0x515360 | FUN_00515360 | 1008 | ships.h |
 | 0x515d20 | FUN_00515d20 | 14 | worldcam.c, worldcam.h |
 | 0x516520 | FUN_00516520 | 793 | worldsave.c, worldsave.h |
 | 0x516840 | FUN_00516840 | 103 | ships.c, ships.h |
+| 0x516bc0 | FUN_00516bc0 | 252 | ships.c, ships.h |
 | 0x516cc0 | FUN_00516cc0 | 1058 | ships.h |
 | 0x5170f0 | FUN_005170f0 | 117 | ships.c, ships.h |
 | 0x5172a0 | FUN_005172a0 | 358 | ships.c |
@@ -121,7 +141,11 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x517fe0 | FUN_00517fe0 | 219 | ships.c, ships.h |
 | 0x5180c0 | FUN_005180c0 | 259 | ships.c, ships.h |
 | 0x5182b0 | FUN_005182b0 | 420 | outfitting.c, ships.c, ships.h (+1) |
+| 0x518b80 | FUN_00518b80 | 474 | ships.h |
+| 0x519b50 | FUN_00519b50 | 70 | ships.h |
+| 0x519ba0 | FUN_00519ba0 | 155 | ships.c, ships.h |
 | 0x519c40 | FUN_00519c40 | 80 | ships.c, ships.h |
+| 0x519c90 | FUN_00519c90 | 242 | ships.c, ships.h |
 | 0x51a850 | FUN_0051a850 | 44 | worldsave.c |
 | 0x51a9b0 | FUN_0051a9b0 | 248 | worldsave.c, worldsave.h |
 | 0x51aab0 | FUN_0051aab0 | 112 | worldsave.c |
@@ -151,13 +175,15 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x5310d0 | FUN_005310d0 | 142 | econ_tick.c, econ_tick.h, mtrack.h (+3) |
 | 0x5311d0 | FUN_005311d0 | 133 | worldsave.h |
 | 0x5315c0 | FUN_005315c0 | 274 | econ_tick.c, econ_tick.h, main.c (+2) |
-| 0x531b70 | FUN_00531b70 | 45 | mtrack.c, mtrack.h |
+| 0x531b70 | FUN_00531b70 | 45 | mtrack.c, mtrack.h, ships.h |
 | 0x533da0 | FUN_00533da0 | 217 | worldsave.c, worldsave.h |
 | 0x534830 | FUN_00534830 | 90 | worldsave.c, worldsave.h |
+| 0x534f10 | FUN_00534f10 | 330 | ships.h |
 | 0x5351d0 | FUN_005351d0 | 151 | worldsave.c, worldsave.h |
+| 0x535400 | FUN_00535400 | 80 | ships.h |
 | 0x535450 | FUN_00535450 | 466 | main.c, mtrack.c, mtrack.h (+3) |
 | 0x535630 | FUN_00535630 | 97 | mtrack.c, mtrack.h |
-| 0x535740 | FUN_00535740 | 23 | worldtick.c, worldtick.h |
+| 0x535740 | FUN_00535740 | 23 | ships.h, worldtick.c, worldtick.h |
 | 0x535760 | FUN_00535760 | 6349 | op_queue.c, op_queue.h, trade_op.h |
 | 0x537340 | FUN_00537340 | 270 | op_queue.h, trade_op.c, trade_op.h |
 | 0x537450 | FUN_00537450 | 434 | op_queue.h, trade_op.c, trade_op.h |
@@ -173,7 +199,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x546620 | FUN_00546620 | 590 | main.c, worldtick.c, worldtick.h |
 | 0x546870 | FUN_00546870 | 2589 | op_queue.h, worldtick.h |
 | 0x549f40 | FUN_00549f40 | 975 | worldsave.c, worldsave.h |
-| 0x54aa70 | FUN_0054aa70 | 97 | op_queue.c, op_queue.h, worldtick.h |
+| 0x54aa70 | FUN_0054aa70 | 97 | op_queue.c, op_queue.h, ships.h (+1) |
 | 0x54c500 | FUN_0054c500 | 24 | worldsave.c |
 | 0x54ca20 | FUN_0054ca20 | 278 | worldsave.c |
 | 0x54cb40 | FUN_0054cb40 | 69 | worldsave.c, worldsave.h |
@@ -200,16 +226,22 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x591440 | FUN_00591440 | 2058 | worldrender.c, worldsim_obj.h, worldsim_objtiles_data.h (+1) |
 | 0x5c6c80 | FUN_005c6c80 | 120 | worldsave.c |
 | 0x5fbf30 | FUN_005fbf30 | 175 | worldsave.c, worldsave.h |
+| 0x5fbfe0 | FUN_005fbfe0 | 5412 | ships.h |
 | 0x600660 | FUN_00600660 | 264 | worldsave.c, worldsave.h |
 | 0x602a90 | FUN_00602a90 | 770 | worldsave.c, worldsave.h |
 | 0x602ef0 | FUN_00602ef0 | 574 | worldsave.c, worldsave.h |
 | 0x603a70 | FUN_00603a70 | 323 | worldsave.c, worldsave.h |
 | 0x604600 | FUN_00604600 | 3613 | worldsave.c, worldsave.h |
+| 0x605420 | FUN_00605420 | 6302 | ships.h |
 | 0x608230 | FUN_00608230 | 259 | worldsave.c, worldsave.h |
 | 0x611ae0 | FUN_00611ae0 | 495 | worldsave.c, worldsave.h |
+| 0x611d80 | FUN_00611d80 | 200 | ships.h |
 | 0x6127c0 | FUN_006127c0 | 354 | worldsave.c, worldsave.h |
 | 0x612a20 | FUN_00612a20 | 350 | worldsave.c, worldsave.h |
 | 0x612db0 | FUN_00612db0 | 291 | worldtick.c, worldtick.h |
+| 0x6130b0 | FUN_006130b0 | 113 | ships.h |
+| 0x6132c0 | FUN_006132c0 | 764 | ships.h |
+| 0x6135c0 | FUN_006135c0 | 852 | ships.h |
 | 0x618f10 | FUN_00618f10 | 105 | worldsave.c, worldsave.h |
 | 0x619450 | FUN_00619450 | 270 | worldsave.c, worldsave.h |
 | 0x61a4e0 | FUN_0061a4e0 | 487 | worldsave.c, worldsave.h |

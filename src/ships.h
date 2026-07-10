@@ -170,6 +170,12 @@ typedef struct {
     uint16_t  side_record;    /* +0x042; gates storm avoidance (quirk #77) */
     uint32_t  depart_tick;    /* +0x044 */
     uint32_t  eta_tick;       /* +0x048 */
+    uint16_t  target;         /* +0x050; pirate/intercept mark (0xffff none):
+                               * acquired by the piracy band (FUN_0050d9e0),
+                               * consumed by the convoy pump's 0x12 engage
+                               * path; the ship walk clears it on wreck */
+    uint16_t  target2;        /* +0x052; secondary mark (FUN_00505c90 shadows
+                               * it when cruising; cleared with +0x50) */
     int32_t   wares[24];      /* +0x054; per-good hold, internal units */
     float     avg_price[24];  /* +0x0b4; running average purchase price per
                                * ware unit (maintained by ship_add_cargo) */
@@ -349,11 +355,108 @@ typedef struct {
     void (*view_wreck_event)(void *ctx);
     int32_t (*merchant_gold)(void *ctx, uint8_t merchant);
     void (*merchant_set_gold)(void *ctx, uint8_t merchant, int32_t gold);
+
+    /* ---- convoy pump seams (pm121; retail FUN_00506720's convoy walk) ----
+     * All NULL-able. Full reads: findings/ships-convoys.md "Convoy pump". */
+
+    int battle_pending;      /* retail DAT_006de52a/2b (GAME_WORLD+0x8a/+0x8b):
+                              * a sea battle is up; gates the AI patrol ops */
+
+    /* ship-view class (pm91 band) */
+    void (*view_depart)(void *ctx, uint16_t id);        /* FUN_006135c0(id,0) */
+    void (*view_dock)(void *ctx, uint16_t id);          /* FUN_006132c0(id) */
+    /* open convoy-list window purge (FUN_00494a80, gated on DAT_006ce6d0 —
+     * the impl owns the is-the-window-open gate) */
+    void (*view_convoy_close)(void *ctx, uint16_t cid);
+
+    /* the in-port AI brain (0x518xxx/0x519xxx band) */
+    void (*ai_think)(void *ctx, uint16_t leader_id);    /* FUN_00518b80 */
+    void (*ai_retarget)(void *ctx, uint16_t id);        /* FUN_00519b50 */
+    /* the AI patrol mission enqueue tail of FUN_00503b50: the op-record
+     * reset (FUN_00535740), CRT rand, FUN_00534f10 arg randomization and
+     * the Operation 0x1e + 4x 0x1f enqueues (FUN_0054aa70). The pure
+     * preconditions (owner AI, no battle, sim live, every member healthy
+     * and light) live in the port; the seam is the dispatch itself. */
+    void (*ai_patrol_op)(void *ctx, uint16_t cid);
+
+    /* office-presence tracker clear (FUN_00535400, quirk #97 — src/mtrack) */
+    void (*presence_clear)(void *ctx, uint8_t town, uint8_t merchant);
+
+    /* trade-route exec band: continue the leader's route (FUN_00503230) and
+     * the autoroute-arrival attach (FUN_006130b0 -> 0x60234c / 0x611d80 +
+     * 0x5fbfe0). autoroute_arrive receives the convoy ALREADY UNLINKED from
+     * the active list and owns its fate (retail re-links or dissolves it).
+     * NB retail's 0x6130b0 args there read a STALE esi (a real engine
+     * artifact) — the seam gets the semantic (cid, leader) instead. */
+    void (*route_continue)(void *ctx, uint16_t cid);
+    void (*autoroute_arrive)(void *ctx, uint16_t cid, uint16_t leader_id);
+    /* the 0x12 come-home re-route (FUN_00611d80 + FUN_005fbfe0); the convoy
+     * is already unlinked, prev_town refreshed */
+    void (*pirate_reroute)(void *ctx, uint16_t cid, uint16_t leader_id);
+
+    /* arrival ambush check (FUN_0050ba80): a type-0x24 side record at the
+     * arrival town + a status-9 convoy there -> sea battle (FUN_00605420).
+     * Returns 1 when a battle consumed the arrival (the pump skips the
+     * autoroute attach; the convoy was already unlinked by the caller). */
+    int  (*ambush_check)(void *ctx, uint16_t id);
+
+    /* follow/escort chase step (FUN_0050b030); 1 = it intervened (the pump
+     * REPROCESSES the convoy — retail leaves the walk cursor in place) */
+    int  (*follow_step)(void *ctx, uint16_t id);
+
+    /* leader departure prep (FUN_00516bc0; the FUN_005090e0 sibling) */
+    void (*depart_prep)(void *ctx, uint16_t id);
+
+    /* town in-transit ware ledgers (economy-records.md): on departure add
+     * the member's 24 wares into src_town+0x370 (outbound) and — when
+     * dest_town is valid — dest_town+0x670 (expected); on finish-dock bump
+     * town+0x996 (arrivals) and subtract the wares from BOTH ledgers at
+     * dest_town (+0x670 clamped at 0, +0x370 not — retail asymmetry). */
+    void (*wares_depart)(void *ctx, uint16_t src_town, uint8_t dest_town,
+                         const int32_t wares[24]);
+    void (*wares_arrive)(void *ctx, uint8_t town, uint8_t dest_town,
+                         const int32_t wares[24]);
+
+    /* the town moored-convoy list (town+0x820): push returns the old head
+     * (the port stores it into convoy.next); unlink returns 1 when found —
+     * retail ABORTS the disband when the convoy is missing from the list
+     * (a NULL seam counts as found). */
+    uint16_t (*town_moor_convoy)(void *ctx, uint16_t town, uint16_t cid);
+    int  (*town_unmoor_convoy)(void *ctx, uint16_t town, uint16_t cid);
+
+    /* town-to-town distance (FUN_00531b70; the freight-rate input) */
+    int  (*town_distance)(void *ctx, uint8_t a, uint8_t b);
+
+    /* convoy-captain reputation/XP (FUN_004f9050(n, completed), __thiscall
+     * on the owner merchant) */
+    void (*captain_repute)(void *ctx, uint8_t merchant, int n, int completed);
+
+    /* merchant income/expense ledgers (+0x4c8 / +0x4bc dwords) */
+    void (*merchant_ledger)(void *ctx, uint8_t merchant, int income,
+                            int32_t amount);
+
+    /* the freight settlement notices (FUN_004d6530 messages 0x31 collected /
+     * 0x32 charged; the impl derives the route words from its own merchant
+     * records — retail builds them from owner+0x19/1a/1c/1d) */
+    void (*freight_notice)(void *ctx, uint8_t to, uint8_t owner, uint16_t code,
+                           uint8_t dest_town, int32_t amount,
+                           uint16_t leader_arg);
+
+    /* the piracy band (characterized pm121, unported): target scan
+     * (FUN_0050d9e0), engage decision (FUN_00515360), boarding/battle
+     * launch (FUN_0050bc40 — receives the convoy already unlinked), and
+     * the cruise/retarget (FUN_00505c90 — returns 1 when the convoy went
+     * home and was absorbed; the SEAM owns unlinking it in that case). */
+    int  (*pirate_scan)(void *ctx, uint16_t leader_id);
+    int  (*pirate_decide)(void *ctx, uint16_t leader_id);
+    void (*pirate_engage)(void *ctx, uint16_t cid);
+    int  (*pirate_cruise)(void *ctx, uint16_t cid);
 } ships_env_t;
 
 /* Static per-type tables, dumped from retail (provenance in ships.c). */
 extern const uint16_t ship_base_speed[4];   /* 0x0067366c (p3-lib base_speed_ptr) */
 extern const uint8_t  ship_base_crew[4];    /* 0x00673664 */
+extern const uint8_t  ship_min_crew[4];     /* 0x00673660; ship_can_sail's floor */
 
 /* Fitting weight table 0x00672cb4 (u16[6]): the hold each fitting type consumes
  * (ship_reweigh's penalty). Types 0/1/5 are LIGHT (1000), 2/3/4 HEAVY (2000).
@@ -575,5 +678,88 @@ int convoy_move_step(ships_t *s, const ships_env_t *env, uint16_t cid,
  */
 void convoy_spawn_derelict(ships_t *s, const ships_env_t *env, uint16_t cid,
                            uint32_t tick);
+
+/* ---- the convoy pump (retail FUN_00506720's convoy walk; pm121) --------
+ *
+ * The status switch that composes convoy_move_step with the in-port convoy
+ * lifecycle. The port-list and sea-list walks of FUN_00506720 are NOT here
+ * yet; until they land, ships_convoy_pump() zeroes all four per-tick player
+ * counters itself (retail zeroes them once at the pump's entry).
+ */
+
+/*
+ * FUN_00519ba0 — is ship `id` fit to PUT TO SEA ("manned")? crew >= the
+ * per-type minimum (ship_min_crew), at least one full idle day
+ * (idle_age >= 0x100), not overloaded (load <= capacity), health >= 20%
+ * of max when it owns a side-record, status outside the battle/held/wreck
+ * bands (7, 9, 0xc-0xe, >= 0x11), and its town not frozen/blocked
+ * (env->town_flags & 0x4000200). The ship_is_ready (lead) sibling.
+ */
+int ship_can_sail(const ships_t *s, const ships_env_t *env, uint16_t id);
+
+/*
+ * FUN_00519c90 — finish docking: status 0, speed 0, depart_tick = tick,
+ * the town in-transit ledgers reversed (env->wares_arrive), counter 0;
+ * a human-owned non-autotrade LONE ship posts arrival event 5.
+ */
+void ship_finish_dock(ships_t *s, const ships_env_t *env, uint16_t id,
+                      uint32_t tick);
+
+/*
+ * FUN_00509f80 — pop ship `id` out of its convoy and re-place it by the
+ * convoy's status (port list for the in-port band with the 2/3 countdown
+ * remaps, sea list for 0xf, a re-elect for 0x12); the LEADER of a 2/3/0xf
+ * convoy recursively releases every remaining member. No-op when the convoy
+ * status is outside {0,1,2,3,4,5,0xf,0x12} (retail's outer switch).
+ */
+void convoy_release_member(ships_t *s, const ships_env_t *env, uint16_t id);
+
+/*
+ * FUN_0050a3d0 — free the convoy record: DESTROYS any remaining members
+ * (ships_free — release them first if they are to survive), unlinks from
+ * the active list, pushes onto free_convoys (unless already there),
+ * status = 0xff.
+ */
+void convoy_free(ships_t *s, const ships_env_t *env, uint16_t cid);
+
+/*
+ * FUN_0050a580 — disband, with the convoy-captain freight settlement: a
+ * merchant-owned MIXED convoy that completed a leg charges every foreign
+ * member's owner ((sum max(cargo_value,100)) * dist*20 + 99)/100*10 gold,
+ * credits the owner, posts messages 0x31/0x32 and reputation; then frees.
+ * A moored (status 6) convoy is first unmoored (env->town_unmoor_convoy —
+ * retail ABORTS if it is missing from the town list). DEVIATION: the
+ * member-release loops break if the head stops moving (retail would spin
+ * forever on a convoy status FUN_00509f80 refuses to release).
+ */
+void convoy_disband(ships_t *s, const ships_env_t *env, uint16_t cid);
+
+/*
+ * FUN_00501eb0 — the departure gate (convoy case 2 at counter 0). Returns 1
+ * when the convoy departs (members to status 2 with the in-transit ware
+ * accounting, unready members dropped, resync, convoy status 2 counter 1);
+ * 0 when it bounced: leader unfit -> everything back to status 0, or dest
+ * town frozen -> status 1 with counter 0x100 (the one-day retry loop). Both
+ * bounce paths ASSIGN the leader's dirty word = 0xa0 (retail 0x501f56 /
+ * 0x502102 — a plain store, clobbering pending view bits).
+ */
+int convoy_depart_gate(ships_t *s, const ships_env_t *env, uint16_t cid);
+
+/* FUN_00503cf0 — every member's anim_rate = convoy.speed >> 1. */
+void convoy_member_speeds(ships_t *s, uint16_t cid);
+
+/*
+ * FUN_00503930 — the battle-wait (status 9) member sync: members forced to
+ * status 9 and decelerated to a stop over 0x20 ticks.
+ */
+void convoy_battle_walk(ships_t *s, const ships_env_t *env, uint16_t cid);
+
+/*
+ * FUN_00506720's convoy walk (the third list loop): reap dead convoys,
+ * then per-status handling — see findings/ships-convoys.md "Convoy pump"
+ * for the full table. `tick` is the live game tick (the pump runs AFTER
+ * the tick increment, pm120); every32 is derived internally.
+ */
+void ships_convoy_pump(ships_t *s, const ships_env_t *env, uint32_t tick);
 
 #endif /* OPENMARE_SHIPS_H */

@@ -62,6 +62,37 @@ typedef struct {
     int32_t merchant_gold_val;    /* what merchant_gold returns */
     int32_t merchant_gold_set;    /* last value written by merchant_set_gold */
     int set_gold_calls;
+
+    /* ── convoy pump seams (pm121) ── */
+    int use_gold8;                /* 1 -> gold lives in gold8[] per merchant */
+    int32_t gold8[8];
+    int depart_prep_calls;
+    int view_depart_calls; uint16_t last_view_depart;
+    int view_dock_calls;   uint16_t last_view_dock;
+    int convoy_close_calls;
+    int ai_think_calls;
+    int ai_retarget_calls; uint16_t last_retarget;
+    int ai_patrol_calls;
+    int presence_calls; uint8_t last_presence_town, last_presence_merchant;
+    int route_continue_calls;
+    int autoroute_arrive_calls; uint16_t last_arrive_cid, last_arrive_leader;
+    int reroute_calls;
+    int ambush_calls, ambush_ret;
+    int follow_calls, follow_ret;
+    int wares_depart_calls; uint16_t last_dep_src; uint8_t last_dep_dst;
+    int32_t last_dep_ware0;
+    int wares_arrive_calls; uint8_t last_arr_town, last_arr_dst;
+    int moor_calls; uint16_t last_moor_town; uint16_t moor_ret;
+    int unmoor_calls, unmoor_ret;
+    int distance_ret;
+    int repute_calls, last_repute_n, last_repute_done; uint8_t last_repute_m;
+    int ledger_calls; int32_t ledger_out, ledger_in;
+    int notice_calls; uint16_t last_notice_code; uint8_t last_notice_to;
+    int32_t last_notice_amount; uint16_t last_notice_arg;
+    int pirate_scan_calls, pirate_scan_ret;
+    int pirate_decide_calls, pirate_decide_ret;
+    int pirate_engage_calls; uint16_t last_engage_cid;
+    int pirate_cruise_calls, pirate_cruise_ret;
 } envstate_t;
 
 static int cb_is_ai(void *ctx, uint8_t m)
@@ -179,14 +210,191 @@ static uint32_t cb_town_flags(void *ctx, uint8_t town)
 { (void)town; return ((envstate_t *)ctx)->town_flag_val; }
 
 static int32_t cb_merchant_gold(void *ctx, uint8_t m)
-{ (void)m; return ((envstate_t *)ctx)->merchant_gold_val; }
+{
+    envstate_t *st = (envstate_t *)ctx;
+    return st->use_gold8 ? st->gold8[m & 7] : st->merchant_gold_val;
+}
 
 static void cb_merchant_set_gold(void *ctx, uint8_t m, int32_t gold)
 {
     envstate_t *st = (envstate_t *)ctx;
-    (void)m;
     st->set_gold_calls++;
     st->merchant_gold_set = gold;
+    if (st->use_gold8)
+        st->gold8[m & 7] = gold;
+}
+
+/* ── convoy pump seam callbacks ── */
+
+static void cb_depart_prep(void *ctx, uint16_t id)
+{ (void)id; ((envstate_t *)ctx)->depart_prep_calls++; }
+
+static void cb_view_depart(void *ctx, uint16_t id)
+{
+    envstate_t *st = (envstate_t *)ctx;
+    st->view_depart_calls++;
+    st->last_view_depart = id;
+}
+
+static void cb_view_dock(void *ctx, uint16_t id)
+{
+    envstate_t *st = (envstate_t *)ctx;
+    st->view_dock_calls++;
+    st->last_view_dock = id;
+}
+
+static void cb_convoy_close(void *ctx, uint16_t cid)
+{ (void)cid; ((envstate_t *)ctx)->convoy_close_calls++; }
+
+static void cb_ai_think(void *ctx, uint16_t id)
+{ (void)id; ((envstate_t *)ctx)->ai_think_calls++; }
+
+static void cb_ai_retarget(void *ctx, uint16_t id)
+{
+    envstate_t *st = (envstate_t *)ctx;
+    st->ai_retarget_calls++;
+    st->last_retarget = id;
+}
+
+static void cb_ai_patrol(void *ctx, uint16_t cid)
+{ (void)cid; ((envstate_t *)ctx)->ai_patrol_calls++; }
+
+static void cb_presence(void *ctx, uint8_t town, uint8_t merchant)
+{
+    envstate_t *st = (envstate_t *)ctx;
+    st->presence_calls++;
+    st->last_presence_town = town;
+    st->last_presence_merchant = merchant;
+}
+
+static void cb_route_continue(void *ctx, uint16_t cid)
+{ (void)cid; ((envstate_t *)ctx)->route_continue_calls++; }
+
+static void cb_autoroute_arrive(void *ctx, uint16_t cid, uint16_t leader)
+{
+    envstate_t *st = (envstate_t *)ctx;
+    st->autoroute_arrive_calls++;
+    st->last_arrive_cid = cid;
+    st->last_arrive_leader = leader;
+}
+
+static void cb_reroute(void *ctx, uint16_t cid, uint16_t leader)
+{ (void)cid; (void)leader; ((envstate_t *)ctx)->reroute_calls++; }
+
+static int cb_ambush(void *ctx, uint16_t id)
+{
+    envstate_t *st = (envstate_t *)ctx;
+    (void)id;
+    st->ambush_calls++;
+    return st->ambush_ret;
+}
+
+static int cb_follow(void *ctx, uint16_t id)
+{
+    envstate_t *st = (envstate_t *)ctx;
+    (void)id;
+    st->follow_calls++;
+    return st->follow_ret;
+}
+
+static void cb_wares_depart(void *ctx, uint16_t src, uint8_t dst,
+                            const int32_t wares[24])
+{
+    envstate_t *st = (envstate_t *)ctx;
+    st->wares_depart_calls++;
+    st->last_dep_src = src;
+    st->last_dep_dst = dst;
+    st->last_dep_ware0 = wares[0];
+}
+
+static void cb_wares_arrive(void *ctx, uint8_t town, uint8_t dst,
+                            const int32_t wares[24])
+{
+    envstate_t *st = (envstate_t *)ctx;
+    (void)wares;
+    st->wares_arrive_calls++;
+    st->last_arr_town = town;
+    st->last_arr_dst = dst;
+}
+
+static uint16_t cb_moor(void *ctx, uint16_t town, uint16_t cid)
+{
+    envstate_t *st = (envstate_t *)ctx;
+    (void)cid;
+    st->moor_calls++;
+    st->last_moor_town = town;
+    return st->moor_ret;
+}
+
+static int cb_unmoor(void *ctx, uint16_t town, uint16_t cid)
+{
+    envstate_t *st = (envstate_t *)ctx;
+    (void)town; (void)cid;
+    st->unmoor_calls++;
+    return st->unmoor_ret;
+}
+
+static int cb_distance(void *ctx, uint8_t a, uint8_t b)
+{ (void)a; (void)b; return ((envstate_t *)ctx)->distance_ret; }
+
+static void cb_repute(void *ctx, uint8_t m, int n, int done)
+{
+    envstate_t *st = (envstate_t *)ctx;
+    st->repute_calls++;
+    st->last_repute_m = m;
+    st->last_repute_n = n;
+    st->last_repute_done = done;
+}
+
+static void cb_ledger(void *ctx, uint8_t m, int income, int32_t amount)
+{
+    envstate_t *st = (envstate_t *)ctx;
+    (void)m;
+    st->ledger_calls++;
+    if (income) st->ledger_in += amount; else st->ledger_out += amount;
+}
+
+static void cb_notice(void *ctx, uint8_t to, uint8_t owner, uint16_t code,
+                      uint8_t dest, int32_t amount, uint16_t arg)
+{
+    envstate_t *st = (envstate_t *)ctx;
+    (void)owner; (void)dest;
+    st->notice_calls++;
+    st->last_notice_to = to;
+    st->last_notice_code = code;
+    st->last_notice_amount = amount;
+    st->last_notice_arg = arg;
+}
+
+static int cb_pirate_scan(void *ctx, uint16_t id)
+{
+    envstate_t *st = (envstate_t *)ctx;
+    (void)id;
+    st->pirate_scan_calls++;
+    return st->pirate_scan_ret;
+}
+
+static int cb_pirate_decide(void *ctx, uint16_t id)
+{
+    envstate_t *st = (envstate_t *)ctx;
+    (void)id;
+    st->pirate_decide_calls++;
+    return st->pirate_decide_ret;
+}
+
+static void cb_pirate_engage(void *ctx, uint16_t cid)
+{
+    envstate_t *st = (envstate_t *)ctx;
+    st->pirate_engage_calls++;
+    st->last_engage_cid = cid;
+}
+
+static int cb_pirate_cruise(void *ctx, uint16_t cid)
+{
+    envstate_t *st = (envstate_t *)ctx;
+    (void)cid;
+    st->pirate_cruise_calls++;
+    return st->pirate_cruise_ret;
 }
 
 static envstate_t ES;
@@ -230,6 +438,31 @@ static ships_env_t make_env(void)
     env.view_wreck_event = cb_wreck_view;
     env.merchant_gold = cb_merchant_gold;
     env.merchant_set_gold = cb_merchant_set_gold;
+    env.view_depart = cb_view_depart;
+    env.view_dock = cb_view_dock;
+    env.view_convoy_close = cb_convoy_close;
+    env.ai_think = cb_ai_think;
+    env.ai_retarget = cb_ai_retarget;
+    env.ai_patrol_op = cb_ai_patrol;
+    env.presence_clear = cb_presence;
+    env.route_continue = cb_route_continue;
+    env.autoroute_arrive = cb_autoroute_arrive;
+    env.pirate_reroute = cb_reroute;
+    env.ambush_check = cb_ambush;
+    env.follow_step = cb_follow;
+    env.depart_prep = cb_depart_prep;
+    env.wares_depart = cb_wares_depart;
+    env.wares_arrive = cb_wares_arrive;
+    env.town_moor_convoy = cb_moor;
+    env.town_unmoor_convoy = cb_unmoor;
+    env.town_distance = cb_distance;
+    env.captain_repute = cb_repute;
+    env.merchant_ledger = cb_ledger;
+    env.freight_notice = cb_notice;
+    env.pirate_scan = cb_pirate_scan;
+    env.pirate_decide = cb_pirate_decide;
+    env.pirate_engage = cb_pirate_engage;
+    env.pirate_cruise = cb_pirate_cruise;
     return env;
 }
 
@@ -1602,6 +1835,782 @@ static void test_convoy_move_idleage(void)
     ships_destroy(&s);
 }
 
+/* ── the convoy pump (pm121) ── */
+
+/* a ship that passes BOTH ship_is_ready and ship_can_sail */
+static uint16_t mk_crewed(ships_t *s, int16_t x, int16_t y)
+{
+    uint16_t id = mk_ship(s, x, y);
+    ship_t *e = &s->ships[id];
+    e->crew = 20;
+    e->crew_need = 100;
+    e->idle_age = 0x200;
+    e->side_record = 0;
+    e->town = 3;
+    return id;
+}
+
+static void test_can_sail(void)
+{
+    ships_t s;
+    ships_env_t env = make_env();
+    uint16_t v;
+    ships_init(&s);
+    s.side_count = 4;
+    v = mk_crewed(&s, 0, 0);
+    EXPECT(ship_can_sail(&s, &env, v) == 1, "baseline can sail");
+
+    s.ships[v].crew = ship_min_crew[0] - 1;
+    EXPECT(ship_can_sail(&s, &env, v) == 0, "under min crew");
+    s.ships[v].crew = ship_min_crew[0];
+    EXPECT(ship_can_sail(&s, &env, v) == 1, "at min crew");
+
+    s.ships[v].idle_age = 0x00ff;      /* no full idle day yet */
+    EXPECT(ship_can_sail(&s, &env, v) == 0, "needs one idle day");
+    s.ships[v].idle_age = 0x100;
+    EXPECT(ship_can_sail(&s, &env, v) == 1, "one idle day is enough");
+
+    s.ships[v].load = s.ships[v].capacity + 1;
+    EXPECT(ship_can_sail(&s, &env, v) == 0, "overloaded");
+    s.ships[v].load = 0;
+
+    /* side-record holders need >= 20% health; others don't */
+    s.ships[v].health = s.ships[v].max_health / 5 - 1;
+    EXPECT(ship_can_sail(&s, &env, v) == 0, "side-record + <20%% health");
+    s.ships[v].side_record = 9;        /* >= side_count: gate skipped */
+    EXPECT(ship_can_sail(&s, &env, v) == 1, "no side record ignores health");
+    s.ships[v].side_record = 0;
+    s.ships[v].health = (int32_t)s.ships[v].max_health;
+
+    s.ships[v].status = 9;
+    EXPECT(ship_can_sail(&s, &env, v) == 0, "battle band blocked");
+    s.ships[v].status = 0x0c;
+    EXPECT(ship_can_sail(&s, &env, v) == 0, "held blocked");
+    s.ships[v].status = 0x11;
+    EXPECT(ship_can_sail(&s, &env, v) == 0, "wreck blocked");
+    s.ships[v].status = 0x0f;
+    EXPECT(ship_can_sail(&s, &env, v) == 1, "sailing is fine");
+    s.ships[v].status = 0;
+
+    ES.town_flag_val = 0x200;          /* frozen port */
+    EXPECT(ship_can_sail(&s, &env, v) == 0, "frozen town blocked");
+    s.ships[v].town = 0xff;            /* at sea: the town gate is skipped */
+    EXPECT(ship_can_sail(&s, &env, v) == 1, "no town ignores the freeze");
+    ES.town_flag_val = 0;
+    ships_destroy(&s);
+}
+
+static void test_finish_dock(void)
+{
+    ships_t s;
+    ships_env_t env = make_env();
+    uint16_t v;
+    ships_init(&s);
+    v = mk_ship(&s, 10, 10);
+    s.ships[v].status = SHIP_ST_DOCK;
+    s.ships[v].anim_rate = 77;
+    s.ships[v].town = 4;
+    s.ships[v].dest_town = 9;
+    s.ships[v].counter = 5;
+    s.ships[v].convoy = SHIPS_NONE;
+    ship_finish_dock(&s, &env, v, 1234);
+    EXPECT(s.ships[v].status == 0, "docked ship idles");
+    EXPECT(s.ships[v].anim_rate == 0, "docked ship stops");
+    EXPECT(s.ships[v].depart_tick == 1234, "arrival tick recorded");
+    EXPECT(s.ships[v].counter == 0, "counter cleared");
+    EXPECT(ES.wares_arrive_calls == 1, "in-transit ledgers reversed");
+    EXPECT(ES.last_arr_town == 4 && ES.last_arr_dst == 9,
+           "ledger towns %u/%u", ES.last_arr_town, ES.last_arr_dst);
+    EXPECT(ES.event_calls == 1 && ES.last_event_code == 5,
+           "lone human ship posts arrival event 5");
+
+    /* autotrade / AI / convoyed ships stay silent */
+    ES.event_calls = 0;
+    s.ships[v].flags136 = 1;
+    ship_finish_dock(&s, &env, v, 1);
+    s.ships[v].flags136 = 0;
+    s.ships[v].convoy = 0;             /* pretend convoyed */
+    s.convoys_size = 1;
+    ship_finish_dock(&s, &env, v, 1);
+    EXPECT(ES.event_calls == 0, "autotrade/convoyed dock is silent");
+    s.convoys_size = 0;
+    ships_destroy(&s);
+}
+
+static void test_release_member(void)
+{
+    ships_t s;
+    ships_env_t env = make_env();
+    uint16_t a, b, c, mem[3];
+    ships_init(&s);
+    a = mk_ship(&s, 0, 0);
+    b = mk_ship(&s, 0, 0);
+    c = mk_ship(&s, 0, 0);
+    mem[0] = a; mem[1] = b; mem[2] = c;
+    mk_convoy(&s, 2, mem, 3, a);
+    s.convoys[0].status = 0;
+    s.convoys[0].town = 6;
+    s.convoys[0].dest_town = 8;
+
+    /* in-port release: same status, towns from the convoy, port list */
+    convoy_release_member(&s, &env, b);
+    EXPECT(s.ships[b].convoy == SHIPS_NONE, "released from the convoy");
+    EXPECT(s.ships[b].status == 0 && s.ships[b].counter == 0,
+           "in-port release keeps status 0");
+    EXPECT(s.ships[b].town == 6 && s.ships[b].dest_town == 6 &&
+           s.ships[b].prev_town == 6, "towns from the convoy record");
+    EXPECT(s.port_head == b, "pushed onto the port list");
+    EXPECT(s.convoys[0].members == a && s.ships[a].next == c,
+           "member chain re-linked");
+    EXPECT((s.convoys[0].flags32 & 0x4000) == 0,
+           "in-port release skips the 0x4000 mark (retail early return)");
+
+    /* undocking (2) non-leader: remapped onto a DOCK countdown */
+    s.convoys[0].status = 2;
+    s.convoys[0].counter = 0x10;
+    convoy_release_member(&s, &env, c);
+    EXPECT(s.ships[c].status == SHIP_ST_DOCK, "undock release re-docks");
+    EXPECT(s.ships[c].counter == 0x30, "counter mirrored 0x40-0x10");
+    EXPECT((s.convoys[0].flags32 & 0x4000) != 0, "0x4000 marked");
+
+    /* leader release of a status-2 convoy releases everyone */
+    EXPECT(s.convoys[0].members == a, "only the leader remains");
+    convoy_release_member(&s, &env, a);
+    EXPECT(s.convoys[0].members >= s.ships_size, "convoy emptied");
+    EXPECT(s.ships[a].status == 2, "the leader keeps the convoy status");
+    EXPECT(s.ships[a].dest_town == 8, "the leader keeps the dest");
+    ships_destroy(&s);
+}
+
+static void test_release_member_sea(void)
+{
+    ships_t s;
+    ships_env_t env = make_env();
+    uint16_t a, b, mem[2];
+    ships_init(&s);
+    a = mk_ship(&s, 100, 100);
+    b = mk_ship(&s, 101, 100);         /* right of the leader: stays after
+                                        * it through the splice's re-sort */
+    mem[0] = a; mem[1] = b;
+    mk_convoy(&s, 1, mem, 2, a);
+    s.convoys[0].status = 0x0f;
+    ships_order_splice(&s, a, SHIPS_NONE);
+    s.ships[b].vx = 5; s.ships[b].vy = 5; s.ships[b].anim_rate = 9;
+
+    convoy_release_member(&s, &env, b);
+    EXPECT(s.ships[b].status == SHIP_ST_SAILING, "sea release keeps sailing");
+    EXPECT(s.ships[b].town == 0xff, "no town at sea");
+    EXPECT(s.sea_head == b, "pushed onto the sea list");
+    EXPECT(s.ships[b].vx == 0 && s.ships[b].vy == 0 &&
+           s.ships[b].anim_rate == 0, "non-leader stops dead");
+    EXPECT(s.ships[a].order_next == b, "spliced next to the leader");
+
+    /* out-of-band convoy status: the release refuses */
+    s.ships[a].convoy = 0;
+    s.convoys[0].members = a;
+    s.convoys[0].status = 0x15;
+    convoy_release_member(&s, &env, a);
+    EXPECT(s.ships[a].convoy == 0, "status 0x15 release is a no-op");
+    ships_destroy(&s);
+}
+
+static void test_convoy_free_destroys(void)
+{
+    ships_t s;
+    ships_env_t env = make_env();
+    uint16_t a, b, mem[2];
+    ships_init(&s);
+    a = mk_ship(&s, 0, 0);
+    b = mk_ship(&s, 0, 0);
+    mem[0] = a; mem[1] = b;
+    mk_convoy(&s, 2, mem, 2, a);
+    s.convoy_head = 0;
+    s.convoys[0].next = SHIPS_NONE;
+    s.free_convoys = SHIPS_NONE;
+
+    convoy_free(&s, &env, 0);
+    EXPECT(ES.convoy_close_calls == 1, "open-window purge consulted");
+    EXPECT(s.ships[a].status == SHIP_ST_FREE && s.ships[b].status == SHIP_ST_FREE,
+           "remaining members are DESTROYED");
+    EXPECT(s.convoy_head >= s.convoys_size, "off the active list");
+    EXPECT(s.free_convoys == 0, "on the free list");
+    EXPECT(s.convoys[0].status == 0xff, "record marked free");
+    /* double free: already on the free list -> no re-push */
+    convoy_free(&s, &env, 0);
+    EXPECT(s.convoys[0].next >= s.convoys_size, "double free is safe");
+    ships_destroy(&s);
+}
+
+static void test_disband_freight(void)
+{
+    ships_t s;
+    ships_env_t env = make_env();
+    uint16_t a, b, c, d, mem[4];
+    ships_init(&s);
+    a = mk_ship(&s, 0, 0);             /* owner 0 (captain) */
+    b = mk_ship(&s, 0, 0);
+    c = mk_ship(&s, 0, 0);             /* owner 1, foreign */
+    d = mk_ship(&s, 0, 0);             /* owner 1, foreign */
+    s.ships[c].owner = 1;
+    s.ships[d].owner = 1;
+    s.ships[c].cargo_value = 50;       /* floors to 100 */
+    s.ships[d].cargo_value = 900;
+    s.ships[a].loss_arg = 0x77;
+    mem[0] = a; mem[1] = b; mem[2] = c; mem[3] = d;
+    mk_convoy(&s, 1, mem, 4, a);
+    s.convoy_head = 0;
+    s.convoys[0].next = SHIPS_NONE;
+    s.free_convoys = SHIPS_NONE;
+    s.convoys[0].status = 0;
+    s.convoys[0].owner = 0;
+    s.convoys[0].flags = 0;            /* MIXED: the captain-service case */
+    s.convoys[0].town = 5;
+    s.convoys[0].dest_town = 5;        /* completed leg: town==dest != prev */
+    s.convoys[0].prev_town = 3;
+    ES.use_gold8 = 1;
+    ES.gold8[0] = 1000;
+    ES.gold8[1] = 20000;
+    ES.distance_ret = 7;               /* rate = 7*20 = 140 */
+
+    convoy_disband(&s, &env, 0);
+    /* value = max(50,100)+900 = 1000; charge = ((1000*140+99)/100)*10 = 14000 */
+    EXPECT(ES.gold8[1] == 20000 - 14000, "foreign owner charged 14000, got %d",
+           ES.gold8[1]);
+    EXPECT(ES.gold8[0] == 1000 + 14000, "captain collects the total, got %d",
+           ES.gold8[0]);
+    EXPECT(ES.ledger_out == 14000 && ES.ledger_in == 14000,
+           "expense/income ledgers move");
+    EXPECT(ES.notice_calls == 2, "both sides notified");
+    EXPECT(ES.last_notice_code == 0x31 && ES.last_notice_to == 0,
+           "the collect notice (0x31) goes to the captain last");
+    EXPECT(ES.last_notice_amount == 14000 && ES.last_notice_arg == 0x77,
+           "notice payload amount/leader arg");
+    EXPECT(ES.repute_calls == 1 && ES.last_repute_done == 1 &&
+           ES.last_repute_n == 2, "captain reputation for the LAST group of 2");
+    EXPECT(s.ships[c].status == 0 && s.ships[c].convoy == SHIPS_NONE,
+           "foreign members released, not destroyed");
+    EXPECT(s.convoys[0].status == 0xff, "convoy freed");
+
+    ES.use_gold8 = 0;
+    ships_destroy(&s);
+}
+
+static void test_disband_moored_abort(void)
+{
+    ships_t s;
+    ships_env_t env = make_env();
+    uint16_t a, mem[1];
+    ships_init(&s);
+    a = mk_ship(&s, 0, 0);
+    mem[0] = a;
+    mk_convoy(&s, 1, mem, 1, a);
+    s.free_convoys = SHIPS_NONE;
+    s.convoys[0].status = 6;
+    s.convoys[0].town = 4;
+    ES.unmoor_ret = 0;                 /* not on the town list */
+    convoy_disband(&s, &env, 0);
+    EXPECT(ES.unmoor_calls == 1, "unmoor consulted");
+    EXPECT(s.convoys[0].status == 6, "retail bails: nothing disbanded");
+    EXPECT(s.ships[a].convoy == 0, "member untouched");
+
+    ES.unmoor_ret = 1;                 /* found: proceeds via status 0 */
+    convoy_disband(&s, &env, 0);
+    EXPECT(s.convoys[0].status == 0xff, "found on the list -> disbanded");
+    EXPECT(s.ships[a].convoy == SHIPS_NONE && s.ships[a].status == 0,
+           "sole member released to port before the free");
+    ships_destroy(&s);
+}
+
+static void test_depart_gate(void)
+{
+    ships_t s;
+    ships_env_t env = make_env();
+    uint16_t a, b, c, mem[3];
+    ships_init(&s);
+    s.side_count = 4;
+    a = mk_crewed(&s, 0, 0);
+    b = mk_crewed(&s, 0, 0);
+    c = mk_crewed(&s, 0, 0);
+    s.ships[c].crew = 0;               /* c cannot sail */
+    s.ships[c].owner = 1;
+    s.ships[b].wares[0] = 42;
+    mem[0] = a; mem[1] = b; mem[2] = c;
+    mk_convoy(&s, 1, mem, 3, a);
+    s.convoys[0].status = 2;
+    s.convoys[0].owner = 0;
+    s.convoys[0].flags = 2 | 0x10;
+    s.convoys[0].town = 3;
+    s.convoys[0].dest_town = 9;
+    s.ships[a].eta_tick = 555;
+
+    /* 1: unfit leader bounces everything to status 0 */
+    s.ships[a].crew = 0;
+    EXPECT(convoy_depart_gate(&s, &env, 0) == 0, "unfit leader bounces");
+    EXPECT(s.convoys[0].status == 0, "convoy back to idle");
+    EXPECT(s.ships[a].dirty == 0xa0, "leader dirty ASSIGNED 0xa0");
+    EXPECT(s.ships[a].dest_town == s.ships[a].town, "leader dest reset");
+    s.ships[a].crew = 20;
+
+    /* 2: frozen port bounces to the one-day retry. NB the leader must be
+     * townless to reach the CONVOY freeze branch — ship_can_sail reads the
+     * same town flags first and would bounce via the unfit path (retail
+     * shadows this branch identically) */
+    ES.town_flag_val = 0x200;
+    s.ships[a].dirty = 0;
+    s.ships[a].town = 0xff;
+    s.convoys[0].status = 2;
+    EXPECT(convoy_depart_gate(&s, &env, 0) == 0, "frozen port bounces");
+    EXPECT(s.convoys[0].status == 1 && s.convoys[0].counter == 0x100,
+           "one-day retry loop");
+    EXPECT(s.ships[a].counter == 0x100 && s.ships[a].dirty == 0xa0,
+           "leader mirrors the wait");
+    ES.town_flag_val = 0;
+    s.ships[a].town = 3;
+
+    /* 3: departure */
+    s.convoys[0].status = 2;
+    s.convoys[0].counter = 0;
+    s.ships[a].status = 0;
+    s.ships[a].counter = 0;
+    EXPECT(convoy_depart_gate(&s, &env, 0) == 1, "gate opens");
+    EXPECT(ES.depart_prep_calls == 1, "leader departure prep ran");
+    EXPECT(ES.drop_route_calls >= 1, "player view purge ran");
+    EXPECT((s.convoys[0].flags & 0x10) == 0, "disband request cleared");
+    EXPECT(s.ships[b].status == 2 && s.ships[b].dest_town == 9 &&
+           s.ships[b].prev_town == 3, "manned member set to undock");
+    EXPECT(s.ships[b].eta_tick == 555, "eta copied from the leader");
+    EXPECT(ES.wares_depart_calls == 2, "in-transit adds per manned member");
+    EXPECT(ES.last_dep_src == 3 && ES.last_dep_dst == 9,
+           "in-transit towns");
+    EXPECT(s.ships[c].status == 0 && s.ships[c].convoy == SHIPS_NONE,
+           "unmanned member dropped to port, status forced 0");
+    EXPECT((s.convoys[0].flags32 & 0x4020) == 0x4020, "drop marked");
+    EXPECT(s.convoys[0].status == 2 && s.convoys[0].counter == 1,
+           "convoy undocking");
+    EXPECT(s.convoys[0].prev_town == 3, "prev town recorded");
+    ships_destroy(&s);
+}
+
+static void test_pump_reaping(void)
+{
+    ships_t s;
+    ships_env_t env = make_env();
+    uint16_t a, mem[1];
+    ships_init(&s);
+    a = mk_ship(&s, 0, 0);
+    mem[0] = a;
+    mk_convoy(&s, 2, mem, 1, a);
+    s.free_convoys = SHIPS_NONE;
+    /* convoy 1: empty members -> freed; convoy 0: no leader -> disbanded */
+    s.convoy_head = 1;
+    s.convoys[1].members = SHIPS_NONE;
+    s.convoys[1].leader = SHIPS_NONE;
+    s.convoys[1].next = 0;
+    s.convoys[1].word24 = 0xffff;
+    s.convoys[0].next = SHIPS_NONE;
+    s.convoys[0].leader = SHIPS_NONE;  /* dead leader */
+    s.convoys[0].status = 0;
+
+    ships_convoy_pump(&s, &env, 1);
+    EXPECT(s.convoys[1].status == 0xff, "empty convoy reaped");
+    EXPECT(s.convoys[0].status == 0xff, "leaderless convoy disbanded");
+    EXPECT(s.ships[a].convoy == SHIPS_NONE && s.ships[a].status == 0,
+           "its member released to port");
+    EXPECT(s.convoy_head >= s.convoys_size, "active list empty");
+    ships_destroy(&s);
+}
+
+static void test_pump_wait_depart_disperse(void)
+{
+    ships_t s;
+    ships_env_t env = make_env();
+    uint16_t a, b, mem[2];
+    int i;
+    ships_init(&s);
+    s.side_count = 4;
+    a = mk_crewed(&s, 5, 5);
+    b = mk_crewed(&s, 5, 5);
+    mem[0] = a; mem[1] = b;
+    mk_convoy(&s, 1, mem, 2, a);
+    s.convoy_head = 0;
+    s.convoys[0].next = SHIPS_NONE;
+    s.free_convoys = SHIPS_NONE;
+    s.convoys[0].status = 1;
+    s.convoys[0].owner = 0;
+    s.convoys[0].town = 3;
+    s.convoys[0].dest_town = 9;
+    s.ships[a].counter = 1;
+
+    ships_convoy_pump(&s, &env, 1);    /* case 1: counter drains */
+    EXPECT(s.convoys[0].status == 2 && s.ships[b].status == 2,
+           "wait over -> undock propagated");
+
+    ships_convoy_pump(&s, &env, 2);    /* case 2 counter 0: the gate */
+    EXPECT(ES.view_depart_calls == 1 && ES.last_view_depart == a,
+           "undock view event for the leader");
+    EXPECT(s.convoys[0].flags32 == 0x20, "flags32 ASSIGNED 0x20");
+    EXPECT(s.convoys[0].counter == 1, "counting");
+
+    for (i = 0; i < 0x41; i++)         /* count 1..0x40 then disperse */
+        ships_convoy_pump(&s, &env, 3 + i);
+    EXPECT(s.convoys[0].status == SHIP_ST_SAILING, "dispersed to sea");
+    EXPECT(s.convoys[0].flags32 == 0xffffffffu,
+           "flags32 ASSIGNED all-ones (retail 0x507573)");
+    EXPECT(s.convoys[0].town == 0xff, "town cleared");
+    EXPECT(s.ships[a].status == SHIP_ST_SAILING &&
+           s.ships[b].status == SHIP_ST_SAILING, "members sail");
+    EXPECT(s.ships[a].town == 0xff && s.ships[b].town == 0xff,
+           "members' towns cleared");
+    EXPECT((s.convoys[0].flags & 2) == 2, "same-owner flag holds");
+    EXPECT(ES.ai_patrol_calls == 0, "human convoys never patrol");
+    ships_destroy(&s);
+}
+
+static void test_pump_dock_cycle(void)
+{
+    ships_t s;
+    ships_env_t env = make_env();
+    uint16_t a, b, mem[2];
+    int i;
+    ships_init(&s);
+    s.side_count = 4;
+    a = mk_crewed(&s, 5, 5);
+    b = mk_crewed(&s, 5, 5);
+    s.ships[a].town = 7; s.ships[b].town = 7;
+    s.ships[a].dest_town = 7; s.ships[b].dest_town = 7;
+    mem[0] = a; mem[1] = b;
+    mk_convoy(&s, 1, mem, 2, a);
+    s.convoy_head = 0;
+    s.convoys[0].next = SHIPS_NONE;
+    s.free_convoys = SHIPS_NONE;
+    s.convoys[0].status = 3;
+    s.convoys[0].owner = 0;
+    s.convoys[0].flags = 2;            /* pure: survives the dock */
+    s.convoys[0].town = 7;
+    s.convoys[0].payout = 500;
+    s.ships[b].autoroute = 3;
+    ES.use_gold8 = 1;
+    ES.gold8[0] = 100;
+
+    ships_convoy_pump(&s, &env, 10);   /* counter 0 -> view dock */
+    EXPECT(ES.view_dock_calls == 1 && ES.last_view_dock == a,
+           "dock view event");
+    EXPECT((s.ships[b].dirty & SHIP_DIRTY_DOCKING) != 0 &&
+           s.ships[b].autoroute == 0, "members marked docking");
+
+    for (i = 0; i < 0x40; i++)
+        ships_convoy_pump(&s, &env, 11 + i);
+    EXPECT(s.convoys[0].status == 0, "docked");
+    EXPECT(s.ships[a].status == 0 && s.ships[b].status == 0,
+           "members finished docking");
+    EXPECT(ES.wares_arrive_calls == 2, "ledgers reversed per member");
+    EXPECT(ES.gold8[0] == 600, "payout credited, got %d", ES.gold8[0]);
+    EXPECT(s.convoys[0].payout == 0, "payout cleared");
+    EXPECT(ES.last_event_code == 3, "human dock notice (op 3)");
+    EXPECT(s.convoys[0].status != 0xff, "pure convoy survives the dock");
+
+    /* a MIXED convoy disbands on dock instead */
+    s.convoys[0].status = 3;
+    s.convoys[0].counter = 0x40;
+    s.convoys[0].flags = 0;
+    s.convoys[0].town = 7;
+    s.convoys[0].dest_town = 7;
+    s.convoys[0].prev_town = 7;        /* same leg: no freight charge */
+    ships_convoy_pump(&s, &env, 100);
+    EXPECT(s.convoys[0].status == 0xff, "mixed convoy disbands after docking");
+    EXPECT(s.ships[a].convoy == SHIPS_NONE, "members released");
+    ES.use_gold8 = 0;
+    ships_destroy(&s);
+}
+
+static void test_pump_moor(void)
+{
+    ships_t s;
+    ships_env_t env = make_env();
+    uint16_t a, mem[1];
+    ships_init(&s);
+    a = mk_ship(&s, 0, 0);
+    mem[0] = a;
+    mk_convoy(&s, 1, mem, 1, a);
+    s.convoy_head = 0;
+    s.convoys[0].next = SHIPS_NONE;
+    s.free_convoys = SHIPS_NONE;
+    s.convoys[0].status = 4;
+    s.convoys[0].town = 5;
+    ES.moor_ret = SHIPS_NONE;
+
+    ships_convoy_pump(&s, &env, 1);
+    EXPECT(ES.moor_calls == 1 && ES.last_moor_town == 5,
+           "moored onto town 5's list");
+    EXPECT(s.convoys[0].status == SHIP_ST_MOORED, "convoy moored");
+    EXPECT(s.ships[a].status == SHIP_ST_MOORED, "member moored");
+    EXPECT(s.convoy_head >= s.convoys_size, "off the active list");
+
+    /* invalid town -> back to sea instead */
+    s.convoy_head = 0;
+    s.convoys[0].status = 4;
+    s.convoys[0].next = SHIPS_NONE;
+    s.convoys[0].town = 99;
+    ships_convoy_pump(&s, &env, 2);
+    EXPECT(s.convoys[0].status == SHIP_ST_SAILING, "invalid town -> status f");
+    ships_destroy(&s);
+}
+
+static void test_pump_case0(void)
+{
+    ships_t s;
+    ships_env_t env = make_env();
+    uint16_t a, b, c, mem[3];
+    ships_init(&s);
+    s.side_count = 4;
+    a = mk_crewed(&s, 0, 0);           /* leader, human owner 0 */
+    b = mk_crewed(&s, 0, 0);           /* human member */
+    c = mk_crewed(&s, 0, 0);           /* AI member (owner 2), not at dest */
+    s.ships[c].owner = 2;
+    ES.ai_merchants = 1 << 2;
+    s.ships[a].town = 3; s.ships[a].dest_town = 9;
+    s.ships[b].town = 3;
+    s.ships[c].town = 3;
+    mem[0] = a; mem[1] = b; mem[2] = c;
+    mk_convoy(&s, 1, mem, 3, a);
+    s.convoy_head = 0;
+    s.convoys[0].next = SHIPS_NONE;
+    s.free_convoys = SHIPS_NONE;
+    s.convoys[0].status = 0;
+    s.convoys[0].owner = 0;
+    s.convoys[0].town = 3;
+    s.convoys[0].dest_town = 9;
+
+    ships_convoy_pump(&s, &env, 50);
+    EXPECT(ES.presence_calls == 2, "human members clear presence (a+b)");
+    EXPECT(ES.ai_retarget_calls == 1 && ES.last_retarget == c,
+           "AI member retargeted toward the new dest");
+    EXPECT(s.ships[c].dest_town == 9, "AI member dest propagated");
+    EXPECT(s.convoys[0].status == 1, "resync propagates the leader's WAIT");
+    EXPECT(s.player_conv_port == 1, "player convoy counted");
+    EXPECT(s.player_port == 2,
+           "player-owned members (a,b) count on the SHIP port counter");
+
+    /* an AI leader thinks + gets its counter floored */
+    s.convoys[0].status = 0;
+    s.ships[a].owner = 2;
+    s.convoys[0].owner = 2;
+    s.ships[a].dest_town = s.ships[a].town = 3;   /* staying */
+    s.ships[a].counter = 7;
+    ships_convoy_pump(&s, &env, 51);
+    EXPECT(ES.ai_think_calls == 1, "AI leader thinks");
+    EXPECT(s.ships[a].counter == 0x200, "AI counter floored to 0x200");
+
+    /* disband request wins over everything */
+    s.convoys[0].status = 0;
+    s.convoys[0].flags |= 0x10;
+    ships_convoy_pump(&s, &env, 52);
+    EXPECT(s.convoys[0].status == 0xff, "flags 0x10 -> disband");
+    ships_destroy(&s);
+}
+
+static void test_pump_sea_dock(void)
+{
+    ships_t s;
+    ships_env_t env = make_env();
+    uint16_t a, b, mem[2];
+    static int16_t pts[1][2];
+    static ship_route_t route;
+    ships_init(&s);
+    s.side_count = 4;
+    a = mk_crewed(&s, 200, 300);
+    b = mk_crewed(&s, 200, 300);
+    mem[0] = a; mem[1] = b;
+    mk_convoy(&s, 1, mem, 2, a);
+    s.convoy_head = 0;
+    s.convoys[0].next = SHIPS_NONE;
+    s.free_convoys = SHIPS_NONE;
+    s.convoys[0].status = 0x0f;
+    s.convoys[0].owner = 0;
+    s.ships[a].status = 0x0f; s.ships[b].status = 0x0f;
+    ships_order_splice(&s, a, SHIPS_NONE);
+    ships_order_splice(&s, b, a);
+    pts[0][0] = 200; pts[0][1] = 300;  /* already at the endpoint */
+    route.points = pts; route.len = 1;
+    s.ships[a].route = &route;
+    s.ships[a].route_needs_free = 0;
+    s.ships[a].waypoint = 0;
+    ES.pos_to_town_ret = 12;           /* resolves to town 12, docking open */
+    ES.town_flag_val = 0;
+
+    ships_convoy_pump(&s, &env, 65);   /* not every32 */
+    EXPECT(s.convoys[0].status == SHIP_ST_DOCK, "arrived: docking");
+    EXPECT(s.ships[a].order_prev >= s.ships_size &&
+           s.ships[a].order_next >= s.ships_size &&
+           s.ships[b].order_prev >= s.ships_size &&
+           s.ships[b].order_next >= s.ships_size,
+           "leader AND members off the order list");
+    EXPECT(s.player_conv_sea == 1, "player sea convoy counted");
+    EXPECT(s.convoy_head == 0, "still on the active list (docking next)");
+    s.ships[a].route = NULL;           /* the route is a stack fixture */
+    ships_destroy(&s);
+}
+
+static void test_pump_sea_autoroute(void)
+{
+    ships_t s;
+    ships_env_t env = make_env();
+    uint16_t a, mem[1];
+    static int16_t pts[1][2];
+    static ship_route_t route;
+    ships_init(&s);
+    s.side_count = 4;
+    a = mk_crewed(&s, 200, 300);
+    mem[0] = a;
+    mk_convoy(&s, 1, mem, 1, a);
+    s.convoy_head = 0;
+    s.convoys[0].next = SHIPS_NONE;
+    s.free_convoys = SHIPS_NONE;
+    s.convoys[0].status = 0x0f;
+    s.convoys[0].owner = 0;
+    s.ships[a].status = 0x0f;
+    s.ships[a].autoroute = 1;          /* the trade-route branch */
+    ships_order_splice(&s, a, SHIPS_NONE);
+    pts[0][0] = 200; pts[0][1] = 300;
+    route.points = pts; route.len = 1;
+    s.ships[a].route = &route;
+    s.ships[a].route_needs_free = 0;
+    s.ships[a].waypoint = 0;
+    ES.pos_to_town_ret = 12;
+
+    ships_convoy_pump(&s, &env, 65);
+    EXPECT(ES.ambush_calls == 1, "arrival ambush checked");
+    EXPECT(ES.autoroute_arrive_calls == 1 && ES.last_arrive_cid == 0 &&
+           ES.last_arrive_leader == a, "handed to the trade-route band");
+    EXPECT(ES.presence_calls == 1, "presence cleared at the arrival town");
+    EXPECT(s.convoy_head >= s.convoys_size, "unlinked from the active list");
+    s.ships[a].route = NULL;
+    ships_destroy(&s);
+}
+
+static void test_pump_pirate(void)
+{
+    ships_t s;
+    ships_env_t env = make_env();
+    uint16_t a, v, mem[1];
+    ships_init(&s);
+    s.side_count = 4;
+    a = mk_crewed(&s, 100, 100);       /* the pirate leader (fleet owner) */
+    v = mk_crewed(&s, 120, 100);       /* the victim */
+    s.ships[a].owner = 5;              /* >= merchant_count: fleet */
+    s.ships[v].status = 0x0f;
+    mem[0] = a;
+    mk_convoy(&s, 1, mem, 1, a);
+    s.convoy_head = 0;
+    s.convoys[0].next = SHIPS_NONE;
+    s.free_convoys = SHIPS_NONE;
+    s.convoys[0].status = 0x12;
+    s.convoys[0].owner = 5;
+    s.convoys[0].counter = 3;
+    s.ships[a].status = 0x12;
+    s.ships[a].target = v;
+    s.convoys[0].flags = 0x40;         /* engage forced */
+
+    ships_convoy_pump(&s, &env, 65);   /* tick&3 != 0: no scan needed */
+    EXPECT(s.convoys[0].counter == 2 && s.ships[a].counter == 2,
+           "counter sync-decremented");
+    EXPECT((s.convoys[0].flags & 0x40) == 0, "engage flag consumed");
+    EXPECT(ES.pirate_engage_calls == 1 && ES.last_engage_cid == 0,
+           "boarding launched");
+    EXPECT(s.convoy_head >= s.convoys_size, "convoy handed to the battle");
+
+    /* cruise: no route, no target -> the retarget seam is consulted */
+    s.convoy_head = 0;
+    s.convoys[0].next = SHIPS_NONE;
+    s.convoys[0].status = 0x12;
+    s.convoys[0].flags = 0;
+    s.ships[a].target = SHIPS_NONE;
+    ships_convoy_pump(&s, &env, 65);   /* tick&3!=0: the scan is skipped */
+    EXPECT(ES.pirate_scan_calls == 0, "scan only every 4th tick");
+    EXPECT(ES.pirate_cruise_calls == 1, "cruise seam consulted (no route)");
+    EXPECT(s.convoy_head == 0, "still cruising on the list");
+
+    ES.pirate_scan_ret = 1;
+    ES.pirate_decide_ret = 0;
+    ships_convoy_pump(&s, &env, 68);   /* tick&3 == 0: scan runs, no engage */
+    EXPECT(ES.pirate_scan_calls == 1 && ES.pirate_decide_calls == 1,
+           "scan+decide on the 4th tick");
+    EXPECT(ES.pirate_engage_calls == 1, "no second boarding");
+    ships_destroy(&s);
+}
+
+static void test_pump_ai_patrol(void)
+{
+    ships_t s;
+    ships_env_t env = make_env();
+    uint16_t a, b, mem[2];
+    int i;
+    ships_init(&s);
+    s.side_count = 4;
+    a = mk_crewed(&s, 5, 5);
+    b = mk_crewed(&s, 5, 5);
+    s.ships[a].owner = 2;
+    s.ships[b].owner = 2;
+    ES.ai_merchants = 1 << 2;
+    mem[0] = a; mem[1] = b;
+    mk_convoy(&s, 1, mem, 2, a);
+    s.convoy_head = 0;
+    s.convoys[0].next = SHIPS_NONE;
+    s.free_convoys = SHIPS_NONE;
+    s.convoys[0].status = 2;
+    s.convoys[0].owner = 2;
+    s.convoys[0].counter = 0x41;       /* disperse on the next pump */
+    s.convoys[0].flags = 2;
+
+    ships_convoy_pump(&s, &env, 1);
+    EXPECT(s.convoys[0].status == SHIP_ST_SAILING, "dispersed");
+    EXPECT(ES.ai_patrol_calls == 1, "healthy light pure AI convoy patrols");
+    EXPECT((s.convoys[0].flags & 2) == 0,
+           "the AI check clears the purity bit (retail side effect)");
+
+    /* a damaged member suppresses the mission */
+    for (i = 0; i < 2; i++) s.ships[mem[i]].status = 0;
+    s.ships[a].order_prev = SHIPS_NONE; s.ships[a].order_next = SHIPS_NONE;
+    s.sea_head = SHIPS_NONE;
+    s.convoys[0].status = 2;
+    s.convoys[0].counter = 0x41;
+    s.convoys[0].flags = 2;
+    s.ships[b].health = 1000;          /* < 6400 - 400 */
+    ES.ai_patrol_calls = 0;
+    ships_convoy_pump(&s, &env, 2);
+    EXPECT(ES.ai_patrol_calls == 0, "a worn member cancels the patrol");
+    ships_destroy(&s);
+}
+
+static void test_battle_walk_and_speeds(void)
+{
+    ships_t s;
+    ships_env_t env = make_env();
+    uint16_t a, b, mem[2];
+    int i;
+    ships_init(&s);
+    a = mk_ship(&s, 0, 0);
+    b = mk_ship(&s, 0, 0);
+    mem[0] = a; mem[1] = b;
+    mk_convoy(&s, 1, mem, 2, a);
+    s.convoys[0].speed = 600;
+    convoy_member_speeds(&s, 0);
+    EXPECT(s.ships[a].anim_rate == 300 && s.ships[b].anim_rate == 300,
+           "member speeds = convoy speed >> 1");
+
+    s.convoys[0].status = 9;
+    s.ships[a].anim_rate = 111;
+    convoy_battle_walk(&s, &env, 0);
+    EXPECT(s.ships[a].status == 9 && s.ships[a].counter == 1,
+           "members forced into the battle wait");
+    for (i = 0; i < 0x20; i++)
+        convoy_battle_walk(&s, &env, 0);
+    EXPECT(s.ships[a].counter == 0x20 && s.ships[a].anim_rate == 0,
+           "stopped dead after 0x20 ticks");
+    EXPECT((s.ships[a].dirty & SHIP_DIRTY_SPEED) != 0, "speed dirtied");
+    ships_destroy(&s);
+}
+
 int main(void)
 {
     test_alloc_free();
@@ -1637,6 +2646,25 @@ int main(void)
     test_convoy_move_fleet();
     test_convoy_move_blockade();
     test_convoy_move_idleage();
+
+    test_can_sail();
+    test_finish_dock();
+    test_release_member();
+    test_release_member_sea();
+    test_convoy_free_destroys();
+    test_disband_freight();
+    test_disband_moored_abort();
+    test_depart_gate();
+    test_pump_reaping();
+    test_pump_wait_depart_disperse();
+    test_pump_dock_cycle();
+    test_pump_moor();
+    test_pump_case0();
+    test_pump_sea_dock();
+    test_pump_sea_autoroute();
+    test_pump_pirate();
+    test_pump_ai_patrol();
+    test_battle_walk_and_speeds();
 
     if (failures) {
         fprintf(stderr, "test_ships: %d/%d checks FAILED\n", failures, total);

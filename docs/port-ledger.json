@@ -6,17 +6,17 @@
   "non_thunk_functions": 9182,
   "engine_proper_functions": 4164,
   "library_tail_functions": 5018,
-  "tested": 212,
+  "tested": 244,
   "ported": 48,
-  "unported": 8922,
+  "unported": 8890,
   "orphan_refs_not_in_function_table": 50,
-  "touched": 260,
-  "pct_touched": 5.9,
-  "pct_tested": 4.8,
-  "engine_proper_touched": 245,
+  "touched": 292,
+  "pct_touched": 6.7,
+  "pct_tested": 5.5,
+  "engine_proper_touched": 277,
   "bytes_total": 1767587,
-  "bytes_touched": 133035,
-  "pct_bytes_touched": 7.5
+  "bytes_touched": 165055,
+  "pct_bytes_touched": 9.3
  },
  "orphan_refs": [
   "0x004027",
@@ -6986,8 +6986,10 @@
    "name": "FUN_00494a80",
    "size": 104,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x494af0",
@@ -12790,8 +12792,10 @@
    "name": "FUN_004d6530",
    "size": 326,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x4d6680",
@@ -14761,8 +14765,10 @@
    "name": "FUN_004f9050",
    "size": 193,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x4f9120",
@@ -15644,8 +15650,11 @@
    "name": "FUN_00501eb0",
    "size": 606,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.c",
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x502110",
@@ -15682,8 +15691,10 @@
    "name": "FUN_00503230",
    "size": 1725,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x5038f0",
@@ -15698,8 +15709,11 @@
    "name": "FUN_00503930",
    "size": 181,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.c",
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x5039f0",
@@ -15730,16 +15744,22 @@
    "name": "FUN_00503b50",
    "size": 405,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.c",
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x503cf0",
    "name": "FUN_00503cf0",
    "size": 69,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.c",
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x503d40",
@@ -15920,8 +15940,10 @@
    "name": "FUN_00505c90",
    "size": 1522,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x506290",
@@ -15960,8 +15982,11 @@
    "name": "FUN_00506720",
    "size": 5519,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.c",
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x507d60",
@@ -16030,8 +16055,10 @@
    "name": "FUN_005090e0",
    "size": 360,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x509250",
@@ -16104,8 +16131,11 @@
    "name": "FUN_00509f80",
    "size": 630,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.c",
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x50a240",
@@ -16139,8 +16169,11 @@
    "name": "FUN_0050a3d0",
    "size": 267,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.c",
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x50a4e0",
@@ -16155,8 +16188,11 @@
    "name": "FUN_0050a580",
    "size": 1368,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.c",
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x50aae0",
@@ -16187,8 +16223,10 @@
    "name": "FUN_0050b030",
    "size": 533,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x50b250",
@@ -16203,16 +16241,20 @@
    "name": "FUN_0050ba80",
    "size": 436,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x50bc40",
    "name": "FUN_0050bc40",
    "size": 909,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x50bfd0",
@@ -16300,8 +16342,10 @@
    "name": "FUN_0050d9e0",
    "size": 613,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x50dc50",
@@ -17081,8 +17125,10 @@
    "name": "FUN_00515360",
    "size": 1008,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x515750",
@@ -17282,8 +17328,11 @@
    "name": "FUN_00516bc0",
    "size": 252,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.c",
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x516cc0",
@@ -17533,8 +17582,10 @@
    "name": "FUN_00518b80",
    "size": 474,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x518d60",
@@ -17605,16 +17656,21 @@
    "name": "FUN_00519b50",
    "size": 70,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x519ba0",
    "name": "FUN_00519ba0",
    "size": 155,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.c",
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x519c40",
@@ -17632,8 +17688,11 @@
    "name": "FUN_00519c90",
    "size": 242,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.c",
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x519d90",
@@ -19512,7 +19571,8 @@
    "status": "tested",
    "src": [
     "src/mtrack.c",
-    "src/mtrack.h"
+    "src/mtrack.h",
+    "src/ships.h"
    ]
   },
   {
@@ -19814,8 +19874,10 @@
    "name": "FUN_00534f10",
    "size": 330,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x535080",
@@ -19897,8 +19959,10 @@
    "name": "FUN_00535400",
    "size": 80,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x535450",
@@ -19933,6 +19997,7 @@
    "is_thunk": false,
    "status": "tested",
    "src": [
+    "src/ships.h",
     "src/worldtick.c",
     "src/worldtick.h"
    ]
@@ -21656,6 +21721,7 @@
    "src": [
     "src/op_queue.c",
     "src/op_queue.h",
+    "src/ships.h",
     "src/worldtick.h"
    ]
   },
@@ -32721,8 +32787,10 @@
    "name": "FUN_005fbfe0",
    "size": 5412,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x5fe080",
@@ -32968,8 +33036,10 @@
    "name": "FUN_00605420",
    "size": 6302,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x607990",
@@ -33310,8 +33380,10 @@
    "name": "FUN_00611d80",
    "size": 200,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x611e50",
@@ -33423,8 +33495,10 @@
    "name": "FUN_006130b0",
    "size": 113,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x613190",
@@ -33455,16 +33529,20 @@
    "name": "FUN_006132c0",
    "size": 764,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x6135c0",
    "name": "FUN_006135c0",
    "size": 852,
    "is_thunk": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x613920",

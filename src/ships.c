@@ -24,6 +24,7 @@
  */
 const uint16_t ship_base_speed[4] = { 0x27b, 0x2b5, 0x208, 0x242 };
 const uint8_t  ship_base_crew[4]  = { 0x0a, 0x10, 0x1e, 0x18 };
+const uint8_t  ship_min_crew[4]   = { 0x05, 0x08, 0x0a, 0x0c }; /* 0x673660 */
 
 static ship_t *ship_at(ships_t *s, uint16_t id)
 {
@@ -1538,4 +1539,817 @@ tail:
     if (c->owner == env->player && env->view_drop_route)
         env->view_drop_route(env->ctx, c->leader);
     return result;
+}
+
+/* ═══════════════════ the convoy pump (FUN_00506720's convoy walk) ═══════
+ *
+ * Full RE (pm121): findings/ships-convoys.md "Convoy pump". Provenance
+ * FUN_00519ba0 / FUN_00519c90 / FUN_00509f80 / FUN_0050a3d0 / FUN_0050a580 /
+ * FUN_00501eb0 / FUN_00503cf0 / FUN_00503930 / FUN_00503b50 (conditions) /
+ * FUN_00506720 (the walk). The piracy band (0x50d9e0/0x515360/0x505c90/
+ * 0x50bc40), the trade-route exec band (0x503230, 0x6130b0...) and the AI
+ * brain (0x518b80/0x519b50) stay behind seams.
+ */
+
+static int merchant_is_ai(const ships_env_t *env, uint8_t m)
+{
+    return env->merchant_is_ai && env->merchant_is_ai(env->ctx, m);
+}
+
+/* FUN_00519ba0 — fit to put to sea (the ship_is_ready sibling). */
+int ship_can_sail(const ships_t *s, const ships_env_t *env, uint16_t id)
+{
+    const ship_t *e;
+    if (id >= s->ships_size)
+        return 0;                        /* DEVIATION: retail trusts the id */
+    e = &s->ships[id];
+    if (e->crew < ship_min_crew[e->type & 3])
+        return 0;
+    if ((int8_t)(e->idle_age >> 8) <= 0) /* retail reads +0x3f as a char */
+        return 0;
+    if ((int32_t)e->load > (int32_t)e->capacity)
+        return 0;
+    if (e->side_record < s->side_count && e->health * 5 < (int32_t)e->max_health)
+        return 0;
+    if (e->status == 7 || e->status == 9 ||
+        (e->status >= 0xc && e->status <= 0xe) || e->status >= 0x11)
+        return 0;
+    if (e->town < env->town_count && env->town_flags &&
+        (env->town_flags(env->ctx, e->town) & 0x4000200u))
+        return 0;
+    return 1;
+}
+
+/* FUN_00519c90 — finish docking (per ship; convoy case 3 runs it per member). */
+void ship_finish_dock(ships_t *s, const ships_env_t *env, uint16_t id,
+                      uint32_t tick)
+{
+    ship_t *e = ship_at(s, id);
+    if (!e)
+        return;                          /* DEVIATION: retail trusts the id */
+    e->dirty |= SHIP_DIRTY_STATUS;
+    e->status = SHIP_ST_IDLE;
+    e->anim_rate = 0;
+    e->depart_tick = tick;
+    if (env->wares_arrive)
+        env->wares_arrive(env->ctx, e->town, e->dest_town, e->wares);
+    if (e->owner < env->merchant_count && !merchant_is_ai(env, e->owner) &&
+        (e->flags136 & 1) == 0 && e->convoy >= s->convoys_size &&
+        env->post_event)
+        env->post_event(env->ctx, e->owner, 5, 0, (int16_t)e->town, id);
+    e->counter = 0;
+}
+
+/* FUN_00509f80 — pop `id` out of its convoy, re-place it by convoy status. */
+void convoy_release_member(ships_t *s, const ships_env_t *env, uint16_t id)
+{
+    ship_t *e = ship_at(s, id);
+    convoy_t *c;
+    uint16_t cid, *pc, m;
+    int release_rest = 0;
+
+    if (!e || e->convoy >= s->convoys_size)
+        return;
+    cid = e->convoy;
+    c = &s->convoys[cid];
+    switch (c->status) {                 /* retail's outer gate */
+    case 0x00: case 0x01: case 0x02: case 0x03:
+    case 0x04: case 0x05: case 0x0f: case 0x12:
+        break;
+    default:
+        return;
+    }
+
+    pc = &c->members;                    /* unlink from the member chain */
+    m = *pc;
+    while (m < s->ships_size) {
+        if (m == id) { *pc = e->next; break; }
+        pc = &s->ships[m].next;
+        m = *pc;
+    }
+    e->dirty |= 0x1068u;
+    e->convoy = SHIPS_NONE;
+    if (e->side_record >= s->side_count)
+        e->autoroute = 0;
+
+    switch (c->status) {
+    case 0x00: case 0x01: case 0x04:     /* in-port: same status, convoy town */
+        e->status = c->status;
+        e->counter = 0;
+        e->dest_town = e->prev_town = e->town = (uint8_t)c->town;
+        e->next = s->port_head;
+        s->port_head = id;
+        return;                          /* retail skips the 0x4000 mark */
+    case 0x02: case 0x03:                /* countdown remap onto the port list */
+        if (id == c->leader) {
+            e->status = c->status;
+            e->prev_town = e->town = (uint8_t)c->town;
+            e->dest_town = c->dest_town;
+            release_rest = 1;
+        } else {
+            e->status = SHIP_ST_DOCK;
+            if (c->status == 0x03)
+                e->counter = c->counter;
+            else
+                e->counter = (c->counter < 0x40)
+                             ? (uint16_t)(0x40 - c->counter) : 0;
+            e->prev_town = e->town = (uint8_t)c->town;
+            e->dest_town = (uint8_t)c->town;
+        }
+        e->next = s->port_head;
+        s->port_head = id;
+        break;
+    case 0x05:
+        e->status = SHIP_ST_IDLE;
+        e->counter = 0;
+        e->dest_town = e->prev_town = e->town = (uint8_t)c->town;
+        e->next = s->port_head;
+        s->port_head = id;
+        return;                          /* retail skips the 0x4000 mark */
+    case 0x0f:                           /* at sea: splice after the leader */
+        if (id != c->leader) {
+            ships_order_splice(s, id, c->leader);
+            e->anim_rate = 0;
+            e->vx = 0;
+            e->vy = 0;
+        }
+        release_rest = (id == c->leader);
+        e->next = s->sea_head;
+        s->sea_head = id;
+        e->status = SHIP_ST_SAILING;
+        e->town = 0xff;
+        break;
+    case 0x12:
+        convoy_reelect_leader(s, env, cid);
+        break;
+    }
+    c->flags32 |= 0x4000u;
+    if (release_rest) {
+        while (c->members < s->ships_size) {
+            uint16_t head = c->members;
+            convoy_release_member(s, env, head);
+            if (c->members == head)      /* DEVIATION: retail would spin */
+                break;
+        }
+    }
+}
+
+/* FUN_0050a3d0 — free the convoy record (remaining members are DESTROYED). */
+void convoy_free(ships_t *s, const ships_env_t *env, uint16_t cid)
+{
+    convoy_t *c = convoy_at(s, cid);
+    uint16_t m, *pc, f;
+
+    if (!c)
+        return;                          /* DEVIATION: retail trusts the id */
+    if (env->view_convoy_close)
+        env->view_convoy_close(env->ctx, cid);
+    m = c->members;
+    c->members = SHIPS_NONE;
+    while (m < s->ships_size) {
+        uint16_t nx = s->ships[m].next;
+        ships_free(s, env, m);
+        m = nx;
+    }
+    pc = &s->convoy_head;                /* unlink from the active list */
+    while (*pc < s->convoys_size) {
+        if (*pc == cid) { *pc = c->next; break; }
+        pc = &s->convoys[*pc].next;
+    }
+    for (f = s->free_convoys; f < s->convoys_size; f = s->convoys[f].next)
+        if (f == cid) {                  /* already free: just re-mark */
+            c->status = 0xff;
+            return;
+        }
+    c->next = s->free_convoys;
+    s->free_convoys = cid;
+    c->status = 0xff;
+}
+
+/* release-until-dry helper (the disband loops); returns the released count
+ * of members whose owner differs from the convoy's. */
+static int convoy_release_all(ships_t *s, const ships_env_t *env, convoy_t *c)
+{
+    int foreign = 0;
+    while (c->members < s->ships_size) {
+        uint16_t head = c->members;
+        if (s->ships[head].owner != c->owner)
+            foreign++;
+        convoy_release_member(s, env, head);
+        if (c->members == head)          /* DEVIATION: retail would spin */
+            break;
+    }
+    return foreign;
+}
+
+/* FUN_0050a580 — disband + the convoy-captain freight settlement. */
+void convoy_disband(ships_t *s, const ships_env_t *env, uint16_t cid)
+{
+    convoy_t *c = convoy_at(s, cid);
+    uint16_t m;
+
+    if (!c)
+        return;
+    if (env->view_convoy_close)
+        env->view_convoy_close(env->ctx, cid);
+
+    if (c->status == 6) {                /* moored: back onto the active list */
+        if (env->town_unmoor_convoy &&
+            !env->town_unmoor_convoy(env->ctx, c->town, cid))
+            return;                      /* retail bails when not on the list */
+        c->next = s->convoy_head;
+        s->convoy_head = cid;
+        c->status = 0;
+        c->counter = 0;
+        for (m = c->members; m < s->ships_size; m = s->ships[m].next) {
+            ship_t *e = &s->ships[m];
+            e->dirty |= SHIP_DIRTY_STATUS;
+            e->status = SHIP_ST_IDLE;
+            e->counter = 0;
+        }
+    }
+
+    if (c->owner < env->merchant_count && (c->flags & 2) == 0) {
+        /* the captain-service case (a mixed merchant-owned convoy) */
+        if (c->town < env->town_count && c->town == c->dest_town &&
+            c->prev_town != c->dest_town) {
+            /* completed leg: charge every foreign member's owner */
+            int rate, last_n = 0;
+            int32_t total = 0;
+            uint16_t leader_arg = (c->leader < s->ships_size)
+                                  ? s->ships[c->leader].loss_arg
+                                  : (uint16_t)0xffff;
+            if (c->prev_town >= env->town_count)
+                c->prev_town = 0;        /* retail clamp before the distance */
+            rate = env->town_distance
+                   ? (env->town_distance(env->ctx, c->prev_town,
+                                         (uint8_t)c->town) & 0xff) * 20
+                   : 0;
+            while (c->members < s->ships_size) {
+                uint16_t head = c->members;
+                uint8_t ow = s->ships[head].owner;
+                if (ow == c->owner || ow >= env->merchant_count) {
+                    convoy_release_member(s, env, head);
+                    if (c->members == head)
+                        break;           /* DEVIATION: retail would spin */
+                } else {
+                    int32_t value = 0, charge;
+                    int n = 0;
+                    uint16_t k = head;
+                    while (k < s->ships_size) {
+                        ship_t *e = &s->ships[k];
+                        uint16_t nx = e->next;
+                        if (e->owner == ow) {
+                            value += (e->cargo_value < 100) ? 100
+                                                            : e->cargo_value;
+                            n++;
+                            convoy_release_member(s, env, k);
+                            if (c->members == k && e->convoy != SHIPS_NONE)
+                                break;   /* DEVIATION guard */
+                            k = c->members; /* retail restarts at the head */
+                        } else {
+                            k = nx;
+                        }
+                    }
+                    charge = ((value * rate + 99) / 100) * 10;
+                    if (env->merchant_gold && env->merchant_set_gold)
+                        env->merchant_set_gold(env->ctx, ow,
+                            env->merchant_gold(env->ctx, ow) - charge);
+                    total += charge;
+                    if (env->merchant_ledger)
+                        env->merchant_ledger(env->ctx, ow, 0, charge);
+                    if (!merchant_is_ai(env, ow) && env->freight_notice)
+                        env->freight_notice(env->ctx, ow, c->owner, 0x32,
+                                            c->dest_town, charge, leader_arg);
+                    last_n = n;
+                }
+            }
+            if (env->captain_repute)     /* retail's local_48 = the LAST group */
+                env->captain_repute(env->ctx, c->owner, last_n, 1);
+            if (env->merchant_gold && env->merchant_set_gold)
+                env->merchant_set_gold(env->ctx, c->owner,
+                    env->merchant_gold(env->ctx, c->owner) + total);
+            if (env->merchant_ledger)
+                env->merchant_ledger(env->ctx, c->owner, 1, total);
+            if (!merchant_is_ai(env, c->owner) && env->freight_notice)
+                env->freight_notice(env->ctx, c->owner, c->owner, 0x31,
+                                    c->dest_town, total, leader_arg);
+        } else {
+            int foreign = convoy_release_all(s, env, c);
+            if (env->captain_repute)
+                env->captain_repute(env->ctx, c->owner, foreign, 0);
+        }
+    } else {
+        convoy_release_all(s, env, c);
+    }
+    convoy_free(s, env, cid);
+}
+
+/* the in-port idle-aging ritual shared by the pump's walks */
+static void ship_age_in_port(ship_t *e)
+{
+    e->idle_age += 1;
+    if (e->idle_age < 0x700) {
+        if ((e->idle_age & 0xff) == 0)
+            e->dirty |= SHIP_DIRTY_AGED;
+    } else {
+        e->idle_age = 0x700;             /* retail: +0x3e = 0, +0x3f = 7 */
+    }
+}
+
+/* FUN_00501eb0 — the departure gate (case 2 at counter 0). */
+int convoy_depart_gate(ships_t *s, const ships_env_t *env, uint16_t cid)
+{
+    convoy_t *c = convoy_at(s, cid);
+    ship_t *leader;
+    uint16_t m;
+
+    if (!c)
+        return 0;
+    if (c->leader >= s->ships_size) {
+        c->status = 0;
+        return 0;
+    }
+    leader = &s->ships[c->leader];
+    if (!ship_is_ready(s, c->leader) || !ship_can_sail(s, env, c->leader)) {
+        c->status = 0;
+        c->flags32 |= 0x20u;
+        leader->dest_town = leader->town;
+        leader->status = SHIP_ST_IDLE;
+        leader->dirty = 0xa0;            /* ASSIGNMENT (retail 0x502102) */
+        return 0;
+    }
+    if (c->town < env->town_count && env->town_flags &&
+        (env->town_flags(env->ctx, (uint8_t)c->town) & 0x4000200u)) {
+        /* the port is frozen/blocked: bounce to the one-day retry loop */
+        c->flags32 |= 0x20u;
+        c->status = SHIP_ST_WAIT;
+        c->counter = 0x100;
+        leader->dest_town = (uint8_t)c->town;
+        leader->status = SHIP_ST_WAIT;
+        leader->dirty = 0xa0;            /* ASSIGNMENT (retail 0x501f56) */
+        leader->counter = 0x100;
+        ship_free_route(s, env, c->leader);
+        return 0;
+    }
+
+    /* DEPART */
+    if (env->depart_prep)
+        env->depart_prep(env->ctx, c->leader);       /* FUN_00516bc0 */
+    if (c->owner == env->player && env->view_drop_route)
+        env->view_drop_route(env->ctx, c->leader);
+    c->flags &= (uint16_t)~0x10u;
+
+    m = c->members;
+    while (m < s->ships_size) {
+        ship_t *e = &s->ships[m];
+        uint16_t nx = e->next;           /* retail saves the link pre-release */
+        if (!ship_can_sail(s, env, m)) {
+            e->dirty |= 0x40u;
+            e->dest_town = e->town;
+            c->flags32 |= 0x4020u;
+            convoy_release_member(s, env, m);
+            e->status = SHIP_ST_IDLE;    /* forced AFTER the release (retail) */
+        } else {
+            if (env->wares_depart)
+                env->wares_depart(env->ctx, c->town, c->dest_town, e->wares);
+            if (e->owner != c->owner)
+                c->flags &= (uint16_t)~2u;
+            e->status = SHIP_ST_UNDOCK;
+            e->prev_town = (uint8_t)c->town;
+            e->dirty |= SHIP_DIRTY_STATUS;
+            e->dest_town = c->dest_town;
+            e->eta_tick = leader->eta_tick;
+        }
+        m = nx;
+    }
+    c->prev_town = (uint8_t)c->town;
+    convoy_resync(s, cid);
+    c->status = SHIP_ST_UNDOCK;
+    c->counter = 1;
+    return 1;
+}
+
+/* FUN_00503cf0 — every member's anim_rate = convoy.speed >> 1. */
+void convoy_member_speeds(ships_t *s, uint16_t cid)
+{
+    convoy_t *c = convoy_at(s, cid);
+    uint16_t m;
+    if (!c)
+        return;
+    for (m = c->members; m < s->ships_size; m = s->ships[m].next)
+        s->ships[m].anim_rate = c->speed >> 1;
+}
+
+/* FUN_00503930 — the battle-wait (status 9) member sync. */
+void convoy_battle_walk(ships_t *s, const ships_env_t *env, uint16_t cid)
+{
+    convoy_t *c = convoy_at(s, cid);
+    uint16_t m;
+    if (!c)
+        return;
+    for (m = c->members; m < s->ships_size; m = s->ships[m].next) {
+        ship_t *e = &s->ships[m];
+        if (e->status != SHIP_ST_BATTLE_B) {
+            e->dirty |= SHIP_DIRTY_STATUS;
+            e->status = SHIP_ST_BATTLE_B;
+            e->counter = 0;
+        }
+        if (e->counter < 0x20) {
+            e->counter++;
+            if (e->counter == 0) {       /* retail dead branch, kept verbatim */
+                e->dirty |= SHIP_DIRTY_SPEED;
+                e->anim_rate = ship_speed(e) >> 1;
+                if (env->view_depart)
+                    env->view_depart(env->ctx, m);
+            } else if (e->counter == 0x20) {
+                e->dirty |= SHIP_DIRTY_SPEED;
+                e->anim_rate = 0;
+            }
+        }
+    }
+}
+
+/*
+ * FUN_00503b50's pure preconditions (a freshly-dispersed PURE AI convoy
+ * turns into a patrol mission when every member is healthy and light);
+ * the enqueue tail (op-record reset + rand + ops 0x1e/0x1f) is the
+ * env->ai_patrol_op seam. NB the bit1 clear is a retail comma-expression
+ * side effect that fires for EVERY AI owner, even when the checks fail.
+ */
+static void convoy_ai_patrol(ships_t *s, const ships_env_t *env, uint16_t cid)
+{
+    convoy_t *c = &s->convoys[cid];
+    uint16_t m;
+
+    if (c->owner >= env->merchant_count || !merchant_is_ai(env, c->owner))
+        return;
+    c->flags &= (uint16_t)~2u;
+    if (env->battle_pending || !env->sim_live || c->leader >= s->ships_size)
+        return;
+    for (m = c->members; m < s->ships_size; m = s->ships[m].next) {
+        const ship_t *e = &s->ships[m];
+        if (e->health < (int32_t)e->max_health - (int32_t)(e->max_health >> 4))
+            return;
+        if ((int32_t)e->load > 5000)
+            return;
+    }
+    if (env->ai_patrol_op)
+        env->ai_patrol_op(env->ctx, cid);
+}
+
+/* FUN_00506720's convoy walk (the third list loop). */
+void ships_convoy_pump(ships_t *s, const ships_env_t *env, uint32_t tick)
+{
+    int every32 = (tick & 0x1f) == 0;
+    uint16_t *cur;
+
+    /* retail zeroes all four counters once at the PUMP's entry; until the
+     * port/sea walks land, this walk owns the zeroing (it writes +0x100
+     * from case 0's member loop and +0x104/+0x106 itself) */
+    s->player_port = 0;
+    s->player_sea = 0;
+    s->player_conv_port = 0;
+    s->player_conv_sea = 0;
+
+    cur = &s->convoy_head;
+    while (*cur < s->convoys_size) {
+        uint16_t cid = *cur;
+        convoy_t *c = &s->convoys[cid];
+        ship_t *leader;
+        uint16_t m;
+
+        if (c->members >= s->ships_size) {       /* guard 1: empty */
+            *cur = c->next;
+            c->next = SHIPS_NONE;
+            convoy_free(s, env, cid);
+            continue;
+        }
+        if (c->leader >= s->ships_size) {        /* guard 2: no leader */
+            convoy_disband(s, env, cid);         /* unlinks via *cur */
+            continue;
+        }
+        leader = &s->ships[c->leader];
+
+        switch (c->status) {
+        case 0x00: {
+            if (leader->owner == env->player)
+                s->player_conv_port++;
+            if (c->flags & 0x10) {               /* disband requested */
+                convoy_disband(s, env, cid);
+                goto next_no_advance;
+            }
+            if (!merchant_is_ai(env, leader->owner)) {
+                if (leader->flags136 & 1) {      /* human autotrade leader */
+                    if (leader->trade_route < env->trade_route_count &&
+                        ship_is_ready(s, c->leader) &&
+                        ship_can_sail(s, env, c->leader)) {
+                        if (env->route_continue)
+                            env->route_continue(env->ctx, cid);
+                    } else {
+                        leader->dirty |= 0x800u;
+                        leader->flags136 &= 0xfc;
+                        if (env->post_event)
+                            env->post_event(env->ctx, leader->owner, 0x22, 0,
+                                            (int16_t)leader->town, c->leader);
+                    }
+                }
+            } else {
+                if (env->ai_think)
+                    env->ai_think(env->ctx, c->leader);
+                if (leader->counter < 0x200)
+                    leader->counter = 0x200;
+            }
+            if (leader->town == leader->dest_town) {
+                /* staying: idle-aging pass (gated on a day since arrival) */
+                for (m = c->members; m < s->ships_size; m = s->ships[m].next) {
+                    ship_t *e = &s->ships[m];
+                    if (e->depart_tick + 0x100 < tick)
+                        ship_age_in_port(e);
+                }
+            } else {
+                /* leaving: leader to WAIT, AI members retargeted or dropped */
+                leader->prev_town = leader->town;
+                leader->status = SHIP_ST_WAIT;
+                m = c->members;
+                while (m < s->ships_size) {
+                    ship_t *e = &s->ships[m];
+                    if (e->owner == env->player)
+                        s->player_port++;        /* retail bumps +0x100 here */
+                    if (!merchant_is_ai(env, e->owner)) {
+                        if (env->presence_clear)
+                            env->presence_clear(env->ctx, e->town, e->owner);
+                        m = e->next;
+                    } else {
+                        e->dest_town = c->dest_town;
+                        if (e->dest_town != e->town) {
+                            if (env->ai_retarget)
+                                env->ai_retarget(env->ctx, m);
+                            m = e->next;
+                        } else {
+                            uint16_t head = m;
+                            convoy_release_member(s, env, m);
+                            m = c->members;      /* retail re-reads the head */
+                            if (m == head)       /* DEVIATION: no-spin guard */
+                                break;
+                        }
+                    }
+                }
+                convoy_resync(s, cid);
+            }
+            cur = &c->next;
+            break;
+        }
+        case 0x01: {                             /* waiting to depart */
+            if (leader->owner == env->player)
+                s->player_conv_port++;
+            c->counter = 0;
+            for (m = c->members; m < s->ships_size; m = s->ships[m].next) {
+                ship_t *e = &s->ships[m];
+                e->dirty |= SHIP_DIRTY_STATUS;
+                e->status = SHIP_ST_WAIT;
+                if (e->counter)
+                    e->counter--;
+                if (c->counter < e->counter)
+                    c->counter = e->counter;
+                ship_age_in_port(e);             /* ungated here (retail) */
+            }
+            if (c->counter == 0) {
+                c->prev_town = (uint8_t)c->town;
+                c->status = ((uint16_t)c->dest_town != c->town) ? 2 : 0;
+                for (m = c->members; m < s->ships_size; m = s->ships[m].next)
+                    s->ships[m].status = c->status;
+            }
+            cur = &c->next;
+            break;
+        }
+        case 0x02: {                             /* undocking */
+            if (c->owner == env->player)
+                s->player_conv_port++;
+            if (c->counter == 0) {
+                if (convoy_depart_gate(s, env, cid) && env->view_depart)
+                    env->view_depart(env->ctx, c->leader);
+                convoy_member_speeds(s, cid);
+                c->flags32 = 0x20u;              /* ASSIGNMENT (retail) */
+            } else {
+                uint16_t old = c->counter;
+                c->counter = old + 1;
+                if (old < 0x40) {
+                    s->ships[c->leader].counter = c->counter;
+                } else {                         /* disperse to sea */
+                    c->status = SHIP_ST_SAILING;
+                    c->counter = 0;
+                    c->town = 0xff;
+                    c->flags32 = 0xffffffffu;    /* retail 0x507573 */
+                    ships_order_splice(s, c->leader, s->sea_head);
+                    c->flags |= 2u;
+                    m = c->members;
+                    while (m < s->ships_size) {
+                        ship_t *e = &s->ships[m];
+                        ship_reweigh(s, m);
+                        e->dirty |= 0x28u;
+                        e->status = SHIP_ST_SAILING;
+                        e->town = 0xff;
+                        if (e->owner != c->owner)
+                            c->flags &= (uint16_t)~2u;
+                        m = e->next;
+                    }
+                    if ((c->flags & 2) == 2)
+                        convoy_ai_patrol(s, env, cid);
+                }
+            }
+            cur = &c->next;
+            break;
+        }
+        case 0x03: {                             /* docking */
+            if (c->owner == env->player)
+                s->player_conv_port++;
+            if (c->counter < 0x40) {
+                uint16_t old = c->counter;
+                c->counter = old + 1;
+                if (old == 0) {
+                    if (env->view_dock)
+                        env->view_dock(env->ctx, c->leader);
+                    for (m = c->members; m < s->ships_size;
+                         m = s->ships[m].next) {
+                        s->ships[m].dirty |= SHIP_DIRTY_DOCKING;
+                        s->ships[m].autoroute = 0;
+                    }
+                }
+                s->ships[c->leader].counter = c->counter;
+                cur = &c->next;
+            } else {                             /* docked */
+                c->status = 0;
+                for (m = c->members; m < s->ships_size; m = s->ships[m].next)
+                    ship_finish_dock(s, env, m, tick);
+                if (c->owner < env->merchant_count) {
+                    if (c->payout > 0 && env->merchant_gold &&
+                        env->merchant_set_gold)
+                        env->merchant_set_gold(env->ctx, c->owner,
+                            env->merchant_gold(env->ctx, c->owner) + c->payout);
+                    if (!merchant_is_ai(env, c->owner) &&
+                        (s->ships[c->leader].flags136 & 1) == 0 &&
+                        env->post_event)
+                        env->post_event(env->ctx, c->owner, 3, 0,
+                                        (int16_t)c->town, c->leader);
+                }
+                c->payout = 0;
+                s->ships[c->leader].counter = 0;
+                c->counter = 0;
+                if (!convoy_reelect_leader(s, env, cid) ||
+                    (c->flags & 2) == 0 || (c->flags & 0x10)) {
+                    convoy_disband(s, env, cid);
+                    goto next_no_advance;
+                }
+                cur = &c->next;
+            }
+            break;
+        }
+        case 0x04: {                             /* moor into the town */
+            if (c->town >= env->town_count) {
+                c->status = SHIP_ST_SAILING;
+                cur = &c->next;
+                break;
+            }
+            c->status = SHIP_ST_MOORED;
+            for (m = c->members; m < s->ships_size; m = s->ships[m].next) {
+                s->ships[m].dirty |= SHIP_DIRTY_STATUS;
+                s->ships[m].status = SHIP_ST_MOORED;
+            }
+            *cur = c->next;                      /* off the active list */
+            c->next = env->town_moor_convoy
+                      ? env->town_moor_convoy(env->ctx, c->town, cid)
+                      : SHIPS_NONE;
+            break;
+        }
+        case 0x09:
+            convoy_battle_walk(s, env, cid);
+            cur = &c->next;
+            break;
+        case 0x0a:
+            if (c->counter)
+                c->counter--;
+            cur = &c->next;
+            break;
+        case 0x0b: case 0x13:
+            cur = &c->next;
+            break;
+        case 0x0f: case 0x16: {                  /* at sea */
+            int ret;
+            if (c->owner == env->player)
+                s->player_conv_sea++;
+            ret = convoy_move_step(s, env, cid, tick, every32);
+            if (ret == 0) {
+                if (c->leader >= s->ships_size)
+                    goto next_no_advance;        /* guard 2 reaps next pass */
+                if (c->status == SHIP_ST_AUTOROUTE_ARRIVED) {
+                    *cur = c->next;
+                    c->next = SHIPS_NONE;
+                    ships_order_unlink(s, c->leader);
+                    if (env->ambush_check &&
+                        env->ambush_check(env->ctx, c->leader))
+                        goto next_no_advance;    /* battle consumed it */
+                    if (env->presence_clear)
+                        env->presence_clear(env->ctx, (uint8_t)c->town,
+                                            c->owner);
+                    if (env->autoroute_arrive)
+                        env->autoroute_arrive(env->ctx, cid, c->leader);
+                    goto next_no_advance;        /* the seam owns it now */
+                }
+                ships_order_unlink(s, c->leader);
+                for (m = c->members; m < s->ships_size; m = s->ships[m].next)
+                    if (s->ships[m].order_prev < s->ships_size ||
+                        s->ships[m].order_next < s->ships_size)
+                        ships_order_unlink(s, m);
+                cur = &c->next;
+            } else {
+                if (c->leader >= s->ships_size)
+                    goto next_no_advance;
+                leader = &s->ships[c->leader];
+                if (leader->convoy != cid) {     /* stale leader: fix + redo */
+                    convoy_reelect_leader(s, env, cid);
+                    goto next_no_advance;        /* retail reprocesses */
+                }
+                if (leader->follow != SHIPS_NONE) {
+                    if (env->follow_step &&
+                        env->follow_step(env->ctx, c->leader))
+                        goto next_no_advance;    /* retail reprocesses */
+                    if (leader->route == NULL ||
+                        leader->follow >= s->ships_size) {
+                        leader->vx = 0;
+                        leader->vy = 0;
+                    }
+                }
+                ships_order_resort(s, c->leader);
+                cur = &c->next;
+            }
+            break;
+        }
+        case 0x12: {                             /* pirate/escort cruise */
+            int engage = 0, ret;
+            if (leader->order_prev == SHIPS_NONE &&
+                leader->order_next == SHIPS_NONE)
+                ships_order_splice(s, c->leader, SHIPS_NONE);
+            if (c->counter) {
+                c->counter--;
+                leader->counter = c->counter;
+            }
+            if ((c->flags & 0x40) == 0) {
+                if ((tick & 3) == 0 &&
+                    env->pirate_scan &&
+                    env->pirate_scan(env->ctx, c->leader) &&
+                    env->pirate_decide &&
+                    env->pirate_decide(env->ctx, c->leader))
+                    engage = 1;
+            } else {
+                c->flags &= (uint16_t)~0x40u;
+                if (leader->target < s->ships_size &&
+                    s->ships[leader->target].owner < env->merchant_count &&
+                    (s->ships[leader->target].status == 0x0f ||
+                     s->ships[leader->target].status == 0x10))
+                    engage = 1;
+            }
+            if (engage && leader->target < s->ships_size &&
+                s->ships[leader->target].status == 0x0f) {
+                *cur = c->next;
+                c->next = SHIPS_NONE;
+                if (env->pirate_engage)
+                    env->pirate_engage(env->ctx, cid);
+                goto next_no_advance;            /* the battle owns it */
+            }
+            if (leader->route == NULL && env->pirate_cruise &&
+                env->pirate_cruise(env->ctx, cid))
+                goto next_no_advance;            /* absorbed home (seam
+                                                  * unlinked it via the list) */
+            ret = convoy_move_step(s, env, cid, tick, 1);
+            if (ret == 0) {
+                *cur = c->next;
+                c->next = SHIPS_NONE;
+                if (c->leader < s->ships_size) {
+                    ships_order_unlink(s, c->leader);
+                    c->prev_town = (uint8_t)c->town;
+                    if (env->pirate_reroute)
+                        env->pirate_reroute(env->ctx, cid, c->leader);
+                } else {
+                    convoy_free(s, env, cid);
+                }
+                goto next_no_advance;
+            }
+            ships_order_resort(s, c->leader);
+            cur = &c->next;
+            break;
+        }
+        default: {                               /* out-of-band: dissolve */
+            while (c->members < s->ships_size) {
+                uint16_t head = c->members;
+                convoy_release_member(s, env, head);
+                if (c->members == head)          /* DEVIATION: no-spin guard */
+                    break;
+            }
+            convoy_free(s, env, cid);
+            goto next_no_advance;
+        }
+        }
+next_no_advance:;
+    }
 }
