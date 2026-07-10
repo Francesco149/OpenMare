@@ -443,8 +443,11 @@ MCP** wired in alongside for on-demand decompile/xref.
 3. **`tools/openmare_mcp.py`** — 23-tool stdlib stdio MCP skinning the daemon;
    registered `openmare` in `.mcp.json` via a GC-pinned raw python
    (`~/.local/state/openmare/mcp-python`).
-4. **`tools/ghidra-mcp.sh` + `.mcp.json` ghidra entry** — pyghidra-mcp over
-   the analyzed `openmare.rep` (decompile/xrefs on demand, no re-analysis).
+4. ~~`tools/ghidra-mcp.sh` + `.mcp.json` ghidra entry — pyghidra-mcp over
+   the analyzed `openmare.rep` (decompile/xrefs on demand).~~ **DECOMMISSIONED
+   2026-07-10** (the native decompiler ran away to ~25 GB RSS and OOM'd the box);
+   the serving layer (script, venv, `.mcp.json` entry) is gone — use the static
+   export `docs/decompiled/all.c` or the Ghidra GUI on `openmare.rep` instead.
 
 **Verified live** (screenshots on the feed): daemon boots retail hidden+turbo
 → MAIN_MENU screenshot → probe click navigates to the Campaign screen →
