@@ -14,12 +14,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **4164** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 5018
 - non-thunk engine functions total: 9182 (of 9217 incl. thunks)
-- touched: **252** (5.7% of engine-proper) — tested 204, ported 48
-- code bytes touched: **7.4%** (130,420 / 1,767,587 B of engine-proper)
-- unported: **8930**
+- touched: **257** (5.8% of engine-proper) — tested 209, ported 48
+- code bytes touched: **7.5%** (132,137 / 1,767,587 B of engine-proper)
+- unported: **8925**
 - orphan refs in src/ not in this table: 50 (34 are SGL-DLL `0x05*`, 16 other)
 
-## tested (204) — ported + host unit suite
+## tested (209) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -53,9 +53,11 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4caad0 | FUN_004caad0 | 126 | menu_scene.h |
 | 0x4d32f0 | FUN_004d32f0 | 147 | worldsave.c, worldsave.h |
 | 0x4d4bc0 | FUN_004d4bc0 | 155 | worldsave.c, worldsave.h |
+| 0x4d4dd0 | FUN_004d4dd0 | 165 | ships.h |
 | 0x4d6350 | FUN_004d6350 | 343 | worldsave.c, worldsave.h |
 | 0x4d81e0 | FUN_004d81e0 | 825 | worldsave.c, worldsave.h |
 | 0x4d85c0 | FUN_004d85c0 | 1126 | worldsave.h |
+| 0x4d8db0 | FUN_004d8db0 | 30 | ships.h |
 | 0x4d8dd0 | FUN_004d8dd0 | 158 | worldsave.h |
 | 0x4f3a40 | FUN_004f3a40 | 133 | worldsave.c, worldsave.h |
 | 0x4f4100 | FUN_004f4100 | 419 | worldsave.c, worldsave.h |
@@ -78,9 +80,11 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x5007a0 | FUN_005007a0 | 115 | trade_op.c, trade_op.h, warehouse.c |
 | 0x500820 | FUN_00500820 | 152 | econ_tick.c, econ_tick.h |
 | 0x5014e0 | FUN_005014e0 | 411 | worldsave.c |
+| 0x5017f0 | FUN_005017f0 | 996 | ships.c, ships.h |
 | 0x501be0 | FUN_00501be0 | 496 | ships.c, ships.h |
 | 0x501e10 | FUN_00501e10 | 152 | ships.c, ships.h |
-| 0x502110 | FUN_00502110 | 2271 | ships.c |
+| 0x502110 | FUN_00502110 | 2271 | ships.c, ships.h |
+| 0x5029f0 | FUN_005029f0 | 297 | ships.h |
 | 0x504230 | FUN_00504230 | 1303 | worldsave.c, worldsave.h |
 | 0x5051e0 | FUN_005051e0 | 170 | ships.c, ships.h |
 | 0x505290 | FUN_00505290 | 303 | ships.c |
@@ -88,6 +92,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x505c30 | FUN_00505c30 | 85 | ships.c, ships.h |
 | 0x507d60 | FUN_00507d60 | 570 | ships.c, ships.h |
 | 0x507fb0 | FUN_00507fb0 | 1018 | ships.c, ships.h |
+| 0x5097c0 | FUN_005097c0 | 229 | ships.h |
 | 0x50a240 | FUN_0050a240 | 108 | ships.c, ships.h |
 | 0x50ce50 | FUN_0050ce50 | 352 | ships.c, ships.h |
 | 0x50d040 | FUN_0050d040 | 122 | ships.c, ships.h |

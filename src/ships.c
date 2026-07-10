@@ -1077,3 +1077,131 @@ void convoy_dock_prep(ships_t *s, const ships_env_t *env, uint16_t cid,
         m = e->next;
     }
 }
+
+/*
+ * FUN_005017f0 — leader handover. `this` = the convoy. See ships.h for the
+ * cascade. `in_order` (retail bVar3) tracks whether the lost leader was on
+ * the x-order list, so a re-elected leader inherits its spot.
+ */
+int convoy_reelect_leader(ships_t *s, const ships_env_t *env, uint16_t cid)
+{
+    convoy_t *c = convoy_at(s, cid);
+    uint16_t members, m;
+    int in_order = 0;
+
+    if (!c)
+        return 0;
+    members = c->members;
+    if (members >= s->ships_size) {      /* no members left */
+        c->leader = SHIPS_NONE;
+        return 0;
+    }
+
+    if (c->leader < s->ships_size) {
+        ship_t *old = &s->ships[c->leader];
+        /* still alive + crewed AND still a member -> keep it */
+        if (old->health > 0 && old->crew != 0) {
+            m = members;
+            while (m < s->ships_size) {
+                if (m == c->leader)
+                    return 1;
+                m = s->ships[m].next;
+            }
+        }
+        if (old->status == 0x0f || old->status == 0x10 ||
+            old->status == 0x12) {
+            in_order = (old->order_prev < s->ships_size ||
+                        old->order_next < s->ships_size);
+            ships_order_unlink(s, c->leader);
+        }
+    }
+
+    if (c->owner < env->merchant_count) {
+        /* PASS 1: a READY same-owner member inherits the leadership */
+        m = members;
+        while (m < s->ships_size) {
+            ship_t *cand = &s->ships[m];
+            if (m != c->leader && cand->owner == c->owner &&
+                ship_is_ready(s, m)) {
+                if (c->leader < s->ships_size) {   /* hand over the route slot */
+                    ship_t *old = &s->ships[c->leader];
+                    if (cand->trade_route < env->trade_route_count &&
+                        env->trade_route_release)
+                        env->trade_route_release(env->ctx, cand->trade_route);
+                    cand->trade_route = old->trade_route;
+                    old->trade_route = SHIPS_NONE;
+                    cand->status |= (uint16_t)(old->status & 1);
+                }
+                c->leader = m;
+                if (in_order)
+                    ships_order_splice(s, m, SHIPS_NONE);
+                return 1;
+            }
+            m = cand->next;
+        }
+
+        /* PASS 2: request regroup, then any same-owner member WITH a side-record */
+        c->flags |= 0x10u;
+        m = members;
+        while (m < s->ships_size) {
+            ship_t *cand = &s->ships[m];
+            if (cand->owner == c->owner && cand->side_record < s->side_count) {
+                c->leader = m;
+                if (in_order)
+                    ships_order_splice(s, m, SHIPS_NONE);
+                return 1;
+            }
+            m = cand->next;
+        }
+
+        /* PASS 3: any same-owner member (no side-record) */
+        m = members;
+        while (m < s->ships_size) {
+            ship_t *cand = &s->ships[m];
+            if (cand->owner == c->owner) {
+                c->leader = m;
+                if (in_order)
+                    ships_order_splice(s, m, SHIPS_NONE);
+                return 0;
+            }
+            m = cand->next;
+        }
+
+        /* none: adopt the first member + its owner, request regroup */
+        c->leader = members;
+        c->owner  = s->ships[members].owner;
+        c->flags32 |= 0x400u;
+        return 0;
+    }
+
+    /* fleet-owned convoy: convoy.leader IS the cursor here (retail), so a
+     * total failure advances it PAST the end -> leader >= ships_size, which
+     * the caller reads as "no leader". PASS A: first healthy member with a
+     * side-record. */
+    c->leader = members;
+    while (c->leader < s->ships_size) {
+        ship_t *cand = &s->ships[c->leader];
+        if (cand->health > 0 && cand->side_record < s->side_count) {
+            c->flags &= 0xffefu;
+            if (in_order)
+                ships_order_splice(s, c->leader, SHIPS_NONE);
+            return 1;
+        }
+        c->leader = cand->next;
+    }
+    /* PASS B: first healthy member, allocating it a side-record */
+    c->leader = members;
+    while (c->leader < s->ships_size) {
+        ship_t *cand = &s->ships[c->leader];
+        if (cand->health > 0) {
+            if (env->side_record_alloc)
+                cand->side_record = env->side_record_alloc(env->ctx);
+            c->flags &= 0xffefu;
+            if (in_order)
+                ships_order_splice(s, c->leader, SHIPS_NONE);
+            return 1;
+        }
+        c->leader = cand->next;
+    }
+    return 0;
+}

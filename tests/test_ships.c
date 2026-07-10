@@ -46,6 +46,22 @@ typedef struct {
     int ai_merchants;      /* bitmask by merchant index */
     int touch_count;
     uint8_t touched[16];
+    int route_release_calls;
+    uint16_t last_route_released;
+    int side_alloc_calls;
+    uint16_t side_alloc_ret;      /* value the alloc seam hands back */
+    int detach_calls;
+    uint16_t last_detach_cid, last_detach_ship;
+    int wreck_alloc_calls;
+    int wreck_view_calls;
+    int drift_calls;
+    uint16_t last_drift_leader, last_drift_arg;
+    int human_notify_calls;
+    uint16_t last_human_leader;
+    uint32_t town_flag_val;       /* what town_flags returns */
+    int32_t merchant_gold_val;    /* what merchant_gold returns */
+    int32_t merchant_gold_set;    /* last value written by merchant_set_gold */
+    int set_gold_calls;
 } envstate_t;
 
 static int cb_is_ai(void *ctx, uint8_t m)
@@ -116,6 +132,63 @@ static void cb_merchant_touch(void *ctx, uint8_t m)
     st->touch_count++;
 }
 
+static void cb_route_release(void *ctx, uint16_t idx)
+{
+    envstate_t *st = (envstate_t *)ctx;
+    st->route_release_calls++;
+    st->last_route_released = idx;
+}
+
+static uint16_t cb_side_alloc(void *ctx)
+{
+    envstate_t *st = (envstate_t *)ctx;
+    st->side_alloc_calls++;
+    return st->side_alloc_ret;
+}
+
+static void cb_member_detach(void *ctx, uint16_t cid, uint16_t dead)
+{
+    envstate_t *st = (envstate_t *)ctx;
+    st->detach_calls++;
+    st->last_detach_cid = cid;
+    st->last_detach_ship = dead;
+}
+
+static void cb_wreck_alloc(void *ctx, uint16_t cid, uint32_t tick)
+{ (void)cid; (void)tick; ((envstate_t *)ctx)->wreck_alloc_calls++; }
+
+static void cb_wreck_view(void *ctx)
+{ ((envstate_t *)ctx)->wreck_view_calls++; }
+
+static void cb_drift(void *ctx, uint16_t leader, uint16_t arg)
+{
+    envstate_t *st = (envstate_t *)ctx;
+    st->drift_calls++;
+    st->last_drift_leader = leader;
+    st->last_drift_arg = arg;
+}
+
+static void cb_human_notify(void *ctx, uint16_t leader)
+{
+    envstate_t *st = (envstate_t *)ctx;
+    st->human_notify_calls++;
+    st->last_human_leader = leader;
+}
+
+static uint32_t cb_town_flags(void *ctx, uint8_t town)
+{ (void)town; return ((envstate_t *)ctx)->town_flag_val; }
+
+static int32_t cb_merchant_gold(void *ctx, uint8_t m)
+{ (void)m; return ((envstate_t *)ctx)->merchant_gold_val; }
+
+static void cb_merchant_set_gold(void *ctx, uint8_t m, int32_t gold)
+{
+    envstate_t *st = (envstate_t *)ctx;
+    (void)m;
+    st->set_gold_calls++;
+    st->merchant_gold_set = gold;
+}
+
 static envstate_t ES;
 
 static int16_t ship_ix(const ship_t *e) { return (int16_t)(e->x >> 16); }
@@ -146,6 +219,17 @@ static ships_env_t make_env(void)
     env.enqueue_op = cb_op;
     env.post_event = cb_event;
     env.merchant_touch = cb_merchant_touch;
+    env.trade_route_count = 10;
+    env.trade_route_release = cb_route_release;
+    env.side_record_alloc = cb_side_alloc;
+    env.member_view_detach = cb_member_detach;
+    env.town_flags = cb_town_flags;
+    env.drift_nudge = cb_drift;
+    env.human_notify = cb_human_notify;
+    env.wreck_alloc = cb_wreck_alloc;
+    env.view_wreck_event = cb_wreck_view;
+    env.merchant_gold = cb_merchant_gold;
+    env.merchant_set_gold = cb_merchant_set_gold;
     return env;
 }
 
@@ -989,6 +1073,148 @@ static void test_convoy_dock_prep(void)
     ships_destroy(&s);
 }
 
+/* ── leader handover (FUN_005017f0) ── */
+
+static void test_reelect_keep(void)
+{
+    ships_t s;
+    ships_env_t env = make_env();
+    uint16_t a, b, mem[2];
+    ships_init(&s); s.side_count = 4;
+    a = mk_ship(&s, 0, 0); b = mk_ship(&s, 0, 0);
+    s.ships[a].owner = 1; s.ships[a].health = 100; s.ships[a].crew = 20;
+    s.ships[b].owner = 1;
+    mem[0] = a; mem[1] = b;
+    mk_convoy(&s, 1, mem, 2, a);
+    s.convoys[0].owner = 1;
+    EXPECT(convoy_reelect_leader(&s, &env, 0) == 1, "alive+crewed leader kept");
+    EXPECT(s.convoys[0].leader == a, "leader unchanged");
+    ships_destroy(&s);
+}
+
+static void test_reelect_merchant(void)
+{
+    ships_t s;
+    ships_env_t env = make_env();
+    uint16_t a, b, mem[2];
+
+    /* PASS 1: dead in-port leader; a READY same-owner member inherits + the
+     * route handover releases the candidate's own route first */
+    ships_init(&s); s.side_count = 4;
+    a = mk_ship(&s, 0, 0); b = mk_ship(&s, 0, 0);
+    s.ships[a].owner = 1; s.ships[a].health = 0; s.ships[a].status = 0;
+    s.ships[a].trade_route = 7; s.ships[a].side_record = SHIPS_NONE;
+    s.ships[b].owner = 1; s.ships[b].health = 6400; s.ships[b].max_health = 6400;
+    s.ships[b].crew = 20; s.ships[b].crew_need = 100; s.ships[b].side_record = 0;
+    s.ships[b].autoroute = 0; s.ships[b].trade_route = 3;
+    mem[0] = a; mem[1] = b; mk_convoy(&s, 1, mem, 2, a); s.convoys[0].owner = 1;
+    EXPECT(convoy_reelect_leader(&s, &env, 0) == 1, "PASS1 ready member leads");
+    EXPECT(s.convoys[0].leader == b, "new leader is the ready member");
+    EXPECT(ES.route_release_calls == 1 && ES.last_route_released == 3,
+           "candidate's own route released first");
+    EXPECT(s.ships[b].trade_route == 7 && s.ships[a].trade_route == SHIPS_NONE,
+           "old leader's route slot handed over");
+    ships_destroy(&s);
+
+    /* PASS 2: no ready member, a same-owner member with a side-record; regroup */
+    ships_init(&s); s.side_count = 4;
+    a = mk_ship(&s, 0, 0); b = mk_ship(&s, 0, 0);
+    s.ships[a].owner = 1; s.ships[a].health = 0; s.ships[a].status = 0;
+    s.ships[a].side_record = SHIPS_NONE;
+    s.ships[b].owner = 1; s.ships[b].health = 6400; s.ships[b].max_health = 6400;
+    s.ships[b].crew = 20; s.ships[b].crew_need = 100; s.ships[b].side_record = 0;
+    s.ships[b].autoroute = 1;             /* NOT ready */
+    mem[0] = a; mem[1] = b; mk_convoy(&s, 1, mem, 2, a); s.convoys[0].owner = 1;
+    EXPECT(convoy_reelect_leader(&s, &env, 0) == 1, "PASS2 side-record leads");
+    EXPECT(s.convoys[0].leader == b, "new leader is the side-record member");
+    EXPECT(s.convoys[0].flags & 0x10, "regroup flag requested");
+    ships_destroy(&s);
+
+    /* none: no same-owner member -> adopt the first member + its owner */
+    ships_init(&s); s.side_count = 4;
+    a = mk_ship(&s, 0, 0); b = mk_ship(&s, 0, 0);
+    s.ships[a].owner = 2; s.ships[a].health = 0; s.ships[a].status = 0;
+    s.ships[b].owner = 2;
+    mem[0] = a; mem[1] = b; mk_convoy(&s, 1, mem, 2, a);
+    s.convoys[0].owner = 1;               /* no member owned by 1 */
+    EXPECT(convoy_reelect_leader(&s, &env, 0) == 0, "none -> returns 0");
+    EXPECT(s.convoys[0].leader == a && s.convoys[0].owner == 2,
+           "adopted the first member + its owner");
+    EXPECT(s.convoys[0].flags32 & 0x400, "wrapped flag32 set");
+    ships_destroy(&s);
+}
+
+static void test_reelect_fleet(void)
+{
+    ships_t s;
+    ships_env_t env = make_env();
+    uint16_t a, b, mem[2];
+
+    /* PASS A: first healthy member with a side-record leads, regroup cleared */
+    ships_init(&s); s.side_count = 4;
+    a = mk_ship(&s, 0, 0); b = mk_ship(&s, 0, 0);
+    s.ships[a].owner = 9; s.ships[a].health = 0;      /* dead: skipped */
+    s.ships[b].owner = 9; s.ships[b].health = 100; s.ships[b].side_record = 0;
+    mem[0] = a; mem[1] = b; mk_convoy(&s, 1, mem, 2, a);
+    s.convoys[0].owner = 9; s.convoys[0].flags = 0x10;
+    EXPECT(convoy_reelect_leader(&s, &env, 0) == 1, "fleet PASS A");
+    EXPECT(s.convoys[0].leader == b, "healthy+side-record member leads");
+    EXPECT((s.convoys[0].flags & 0x10) == 0, "regroup cleared");
+    ships_destroy(&s);
+
+    /* PASS B: first healthy member without a side-record -> alloc one */
+    ships_init(&s); s.side_count = 4;
+    a = mk_ship(&s, 0, 0);
+    s.ships[a].owner = 9; s.ships[a].health = 100;
+    s.ships[a].side_record = SHIPS_NONE;
+    mem[0] = a; mk_convoy(&s, 1, mem, 1, a); s.convoys[0].owner = 9;
+    ES.side_alloc_ret = 2;
+    EXPECT(convoy_reelect_leader(&s, &env, 0) == 1, "fleet PASS B");
+    EXPECT(s.convoys[0].leader == a, "healthy member leads");
+    EXPECT(ES.side_alloc_calls == 1 && s.ships[a].side_record == 2,
+           "allocated a side-record for it");
+    ships_destroy(&s);
+
+    /* fail: all members dead -> leader advanced past the end, return 0 */
+    ships_init(&s); s.side_count = 4;
+    a = mk_ship(&s, 0, 0);
+    s.ships[a].owner = 9; s.ships[a].health = 0;
+    mem[0] = a; mk_convoy(&s, 1, mem, 1, a); s.convoys[0].owner = 9;
+    EXPECT(convoy_reelect_leader(&s, &env, 0) == 0, "fleet all-dead -> 0");
+    EXPECT(s.convoys[0].leader >= s.ships_size, "leader advanced past the end");
+    ships_destroy(&s);
+}
+
+static void test_reelect_order(void)
+{
+    ships_t s;
+    ships_env_t env = make_env();
+    uint16_t anchor, a, b, mem[2], chain[4];
+    int n;
+    ships_init(&s); s.side_count = 4;
+
+    anchor = mk_ship(&s, 50, 0); s.sea_head = anchor;
+    s.ships[anchor].order_prev = SHIPS_NONE;
+    s.ships[anchor].order_next = SHIPS_NONE;
+    a = mk_ship(&s, 100, 0); b = mk_ship(&s, 200, 0);
+    ships_order_splice(&s, a, anchor);    /* A joins the order list (has a neighbor) */
+    s.ships[a].owner = 1; s.ships[a].health = 0; s.ships[a].status = SHIP_ST_SAILING;
+    s.ships[a].side_record = SHIPS_NONE; s.ships[a].trade_route = SHIPS_NONE;
+    s.ships[b].owner = 1; s.ships[b].health = 6400; s.ships[b].max_health = 6400;
+    s.ships[b].crew = 20; s.ships[b].crew_need = 100; s.ships[b].side_record = 0;
+    s.ships[b].trade_route = SHIPS_NONE;
+    mem[0] = a; mem[1] = b; mk_convoy(&s, 1, mem, 2, a); s.convoys[0].owner = 1;
+
+    EXPECT(convoy_reelect_leader(&s, &env, 0) == 1, "at-sea re-elect");
+    EXPECT(s.convoys[0].leader == b, "B leads");
+    EXPECT(s.ships[a].order_prev == SHIPS_NONE &&
+           s.ships[a].order_next == SHIPS_NONE, "dead leader A order-unlinked");
+    n = order_chain(&s, anchor, chain, 4);
+    EXPECT(n == 2 && chain[0] == anchor && chain[1] == b,
+           "B re-spliced into the order list, got n=%d", n);
+    ships_destroy(&s);
+}
+
 int main(void)
 {
     test_alloc_free();
@@ -1009,6 +1235,10 @@ int main(void)
     test_convoy_set_anim();
     test_convoy_wreck_to_sea();
     test_convoy_dock_prep();
+    test_reelect_keep();
+    test_reelect_merchant();
+    test_reelect_fleet();
+    test_reelect_order();
 
     if (failures) {
         fprintf(stderr, "test_ships: %d/%d checks FAILED\n", failures, total);

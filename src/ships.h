@@ -292,9 +292,48 @@ typedef struct {
 
     /* player/event notifications (retail 0x548ca0, 869B, unread —
      * builds a message/operation; codes seen from the ships subsystem:
-     * 0, 3, 8, 0x16, 0x22). Only code 8 fires from this slice. */
+     * 0, 3, 8, 0x16, 0x22). Codes 8 (open-sea arrival) and 3 (convoy
+     * dock/blockade) fire from this subsystem. */
     void (*post_event)(void *ctx, uint8_t merchant, uint16_t code,
                        int16_t x, int16_t y, uint16_t arg);
+
+    /* ---- convoy at-sea step seams (the unmodeled side pools) ---- */
+
+    /* trade-route ring pool (retail 0x6dd728): its live count, and the
+     * release primitive FUN_004d4dd0(idx, detach=1). The re-leader releases
+     * a would-be leader's own route before it inherits the old leader's. */
+    uint16_t trade_route_count;                     /* DAT_006dd72a */
+    void (*trade_route_release)(void *ctx, uint16_t idx);
+
+    /* side-record pool (SHIPS+0x0): FUN_005097c0 pops/grows a record and
+     * returns its index. The fleet-owner re-leader path allocates one for a
+     * would-be leader that lacks it. The impl owns growing s->side_count. */
+    uint16_t (*side_record_alloc)(void *ctx);
+
+    /* the member-death view/side-record swap (FUN_004d8db0 + 4f3980/4f3ad0,
+     * the C++ __try): when a convoy member is culled at sea, retail detours
+     * the convoy's side-record view handle. Modeled as one opaque seam over
+     * the unmodeled pool; the port calls it unconditionally on member death. */
+    void (*member_view_detach)(void *ctx, uint16_t cid, uint16_t dead_ship);
+
+    /* town record flags word (retail town+0x2c8, the same word ship_move_step
+     * consults for the frozen-port bit): bit 0x4000000 = blockaded,
+     * 0x400 = docking-restricted, 0x200 = frozen. */
+    uint32_t (*town_flags)(void *ctx, uint8_t town);
+
+    /* the "drifting"/can't-reach nudge (retail 0x51a2c0) and the human-owner
+     * autotrade blockade notice (retail 0x4d5900); both address a convoy by
+     * its leader id. Effects are UI/messaging — modeled as counted seams. */
+    void (*drift_nudge)(void *ctx, uint16_t leader_id, uint16_t arg);
+    void (*human_notify)(void *ctx, uint16_t leader_id);
+
+    /* derelict spawn (FUN_005029f0) externals: alloc+init a wreck entity from
+     * the scheduled-task pool (retail 0x4d8cf0), the on-screen view event
+     * (retail 0x4885a0), and the AI salvage-bounty gold read/write. */
+    void (*wreck_alloc)(void *ctx, uint16_t convoy_id, uint32_t tick);
+    void (*view_wreck_event)(void *ctx);
+    int32_t (*merchant_gold)(void *ctx, uint8_t merchant);
+    void (*merchant_set_gold)(void *ctx, uint8_t merchant, int32_t gold);
 } ships_env_t;
 
 /* Static per-type tables, dumped from retail (provenance in ships.c). */
@@ -481,5 +520,45 @@ void convoy_wreck_to_sea(ships_t *s, uint16_t id);
  */
 void convoy_dock_prep(ships_t *s, const ships_env_t *env, uint16_t cid,
                       uint16_t leader_id);
+
+/*
+ * FUN_005017f0 — leader handover (`this` = convoy). Called when the leader
+ * is lost. If the current leader is still alive/crewed and still a member,
+ * keeps it. Otherwise order-unlinks the dead leader and, for a MERCHANT-owned
+ * convoy, tries in order: (1) a READY same-owner member (ship_is_ready) —
+ * inheriting the old leader's trade-route slot; (2) a same-owner member that
+ * owns a side-record (sets the regroup flag first); (3) any same-owner
+ * member; (4) none -> adopt the first member + its owner (flags32 |= 0x400).
+ * For a FLEET-owned convoy: the first healthy member with a side-record, else
+ * the first healthy member (allocating it a side-record). A found leader that
+ * had been in the order list is re-spliced. Returns 1 if a ready/side-record
+ * leader was installed, else 0.
+ */
+int convoy_reelect_leader(ships_t *s, const ships_env_t *env, uint16_t cid);
+
+/*
+ * FUN_00502110 — the status-0xf/0x16 convoy at-sea step, the ship_move_step
+ * counterpart. `every32` is retail's param_1 (the every-32-ticks idle-age
+ * decay gate); `tick` is the live game tick (its &3 / &0x7f phases drive the
+ * at-sea wear, quirk #78). Advances the leader, propagates its position to
+ * members applying wear (human 1HP/tick&3, AI 1HP on the 0x28/0x50/0x78
+ * phase) and culling dead members to the sea list, then resolves the leader's
+ * waypoint (advance / dock / autoroute-arrival / loner / derelict / blockade).
+ * Returns roughly "still at sea" (retail's byte). Composes the primitives
+ * above + convoy_reelect_leader + convoy_spawn_derelict + the env seams.
+ */
+int convoy_move_step(ships_t *s, const ships_env_t *env, uint16_t cid,
+                     uint32_t tick, int every32);
+
+/*
+ * FUN_005029f0 — spawn a derelict when a convoy strands in open sea (`this` =
+ * convoy). Allocates+inits a wreck entity (env->wreck_alloc), sets the convoy
+ * to status 0x13, order-unlinks the leader, fires the on-screen view event,
+ * takes an AI owner's salvage bounty into convoy.payout (gold<40001 -> 10000;
+ * else min(gold/4, 100000), deducted), and parks every member off-map at
+ * (30000,30000) status 0x13.
+ */
+void convoy_spawn_derelict(ships_t *s, const ships_env_t *env, uint16_t cid,
+                           uint32_t tick);
 
 #endif /* OPENMARE_SHIPS_H */
