@@ -276,10 +276,9 @@ class ProbeDaemon:
                     "frame_idx": frame, "vals": vals}
 
     # ── engine-thread call ──────────────────────────────────────────────────
-    def _callq(self, va, args, argt, ret, abi, timeout):
-        self._call_evt.clear()
-        cid = self.script.exports_sync.probe_enqueue_call(
-            va, args or [], argt or [], ret or "int32", abi or "mscdecl")
+    def _await_call(self, cid, timeout):
+        """Block until the agent reports the engine-thread call `cid` finished
+        (call_result message), or timeout. Shared by _callq and submit_op."""
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             if cid in self._call_results:
@@ -290,6 +289,12 @@ class ProbeDaemon:
             self._call_evt.clear()
         return {"ok": False, "err": "call timed out (engine not ticking?)",
                 "id": cid}
+
+    def _callq(self, va, args, argt, ret, abi, timeout):
+        self._call_evt.clear()
+        cid = self.script.exports_sync.probe_enqueue_call(
+            va, args or [], argt or [], ret or "int32", abi or "mscdecl")
+        return self._await_call(cid, timeout)
 
     @staticmethod
     def _vk(spec):
@@ -409,6 +414,30 @@ class ProbeDaemon:
             if cmd == "mspertick":
                 return {"ok": True,
                         "ms_per_tick": x.probe_set_ms_per_tick(int(req["ms"]))}
+            if cmd == "submit_op":
+                # Submit a synced-Operation record (docs/findings/engine-actions
+                # .md). words = up to 5 dwords [opcode, w1, w2, w3, w4]; the
+                # engine dispatches it through FUN_00535760 on the next world
+                # step. We wait for the submit call's result to confirm it ran
+                # (the gameplay effect materialises a few frames later — read
+                # state / op_trace to see it).
+                words = req.get("words")
+                if not isinstance(words, list) or not words:
+                    return {"ok": False,
+                            "err": "submit_op needs words: [opcode, w1..w4]"}
+                words = [(int(w, 0) if isinstance(w, str) else int(w)) & 0xffffffff
+                         for w in words]
+                self._call_evt.clear()
+                sub = x.probe_submit_op(words)
+                r = self._await_call(sub["id"], float(req.get("timeout", 5.0)))
+                return {"ok": r["ok"], "id": sub["id"], "opcode": sub["opcode"],
+                        "record": sub["record"], "buf": sub["buf"],
+                        "submit_err": r.get("err"), "frame": r.get("frame")}
+            if cmd == "op_trace":
+                return {"ok": True,
+                        "trace": x.probe_op_trace(bool(req.get("clear")))}
+            if cmd == "arm_observer":
+                return {"ok": True, "observer": x.probe_arm_op_observer()}
             if cmd == "anchors":
                 with self._anchor_lock:
                     evs = list(self._anchors)

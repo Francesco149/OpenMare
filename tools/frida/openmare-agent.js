@@ -5822,6 +5822,28 @@ const PROBE_GW_MSPT1     = PROBE_GW + 0x8d8;  // u32 ms/tick speed-mode 1 (2 in-
 const PROBE_GW_TICKING   = PROBE_GW + 0x914;  // i32 bool; 1 once in-game
 const PROBE_PLAYER_IDX   = 0x6dfc14;          // u8 DAT_006dfc14 — local human player's merchant index (src/ships.h:250). NOT 0: merchant 0 is an AI competitor.
 
+// ─── the synced-Operation queue: the universal "do a thing" transport ───────
+// Every gameplay mutation is a fixed 0x14-byte (5-dword) record whose first
+// dword is an OPCODE. Submit one via OP_SUBMIT(OP_CONTAINER, op_ptr) and the
+// engine executes it on the next world step, routing opcode<0xc1 through the
+// action switch OP_DISPATCH. See src/op_queue.h + docs/findings/engine-actions.md.
+const OP_SUBMIT_VA    = 0x54aa70;   // FUN_0054aa70(container, op_ptr) __thiscall;
+                                    // single-player is a lock-free append.
+const OP_CONTAINER_VA = 0x6df2f0;   // STATIC_OPERATIONS (the submit container).
+const OP_DISPATCH_VA  = 0x535760;   // FUN_00535760(op_ptr /*ECX*/,...) __fastcall
+                                    // — the 0x0..0xc0 action switch (opcode=*ECX).
+
+// Dispatch observer state (lazily armed on the first submit_op / arm call): a
+// bounded ring of the ops FUN_00535760 actually executed + a never-evicting
+// per-opcode count, so a submitted opcode's arrival is provable single-session.
+let g_op_observer_installed = false;
+let g_op_trace              = [];    // ring of {seq, frame, opcode, w:[5]}
+let g_op_counts             = {};    // opcode(dec) -> times dispatched since arm
+let g_op_trace_seq          = 0;
+const OP_TRACE_CAP          = 128;
+// Scratch records kept alive until their submit call drains (a live JS
+// reference stops Memory.alloc() from freeing the buffer the engine copies).
+
 // Mouse-button WM_* codes + the MK_* held-button wparam for the DOWN edge.
 const PROBE_BTN = {
     left:   {down: 0x201, up: 0x202, dbl: 0x203, mk: 0x0001},
@@ -5992,6 +6014,41 @@ function installProbeHook() {
     g_probe_hook_installed = true;
     log('probe hook installed @ fn_frame_limiter onLeave (active=' +
         g_probe_active + ', turbo=' + g_turbo_enabled + ')');
+}
+
+// Arm the dispatch observer: a lightweight Interceptor on the action switch
+// FUN_00535760 that records every op the engine actually executes. Lazy (only
+// armed once ops start flowing) so a plain replay/probe session is unperturbed.
+// FUN_00535760 is __fastcall with the 0x14-byte op record in ECX; opcode is its
+// first dword. We snapshot the 5 dwords into a bounded ring + bump a per-opcode
+// counter so a submit_op's arrival is provable even under a busy AI op stream.
+function installOpObserver() {
+    if (g_op_observer_installed) return true;
+    if (!g_is_retail_target) {
+        // The RVA is only meaningful against retail's .text; a drop-in build
+        // relocates it. Skip rather than attach at a wrong address.
+        err('installOpObserver', 'not retail target — observer not armed');
+        return false;
+    }
+    Interceptor.attach(rva(OP_DISPATCH_VA), {
+        onEnter: function (args) {
+            try {
+                const op = this.context.ecx;   // fastcall arg0 = op record ptr
+                const opcode = op.readU32() >>> 0;
+                g_op_counts[opcode] = (g_op_counts[opcode] || 0) + 1;
+                g_op_trace.push({
+                    seq: ++g_op_trace_seq, frame: frameNo(), opcode: opcode,
+                    w: [op.readU32() >>> 0, op.add(4).readU32() >>> 0,
+                        op.add(8).readU32() >>> 0, op.add(12).readU32() >>> 0,
+                        op.add(16).readU32() >>> 0],
+                });
+                if (g_op_trace.length > OP_TRACE_CAP) g_op_trace.shift();
+            } catch (e) { /* never let observation break the sim */ }
+        },
+    });
+    g_op_observer_installed = true;
+    log('op dispatch observer armed @ FUN_00535760');
+    return true;
 }
 
 // Typed read/write at a Ghidra VA (probe read/reads/state/poke).
@@ -6300,6 +6357,45 @@ const PROBE_RPC = {
     probeSetMsPerTick: function (ms) {
         rva(PROBE_GW_MSPT1).writeU32(ms >>> 0);
         return rva(PROBE_GW_MSPT1).readU32();
+    },
+    // ── the synced-Operation queue (docs/findings/engine-actions.md) ──
+    // Submit one 0x14-byte op record; the engine dispatches it on the next world
+    // step. `words` is up to 5 dwords [opcode, w1, w2, w3, w4] (missing ⇒ 0). We
+    // allocate a scratch record, poke it, and enqueue FUN_0054aa70(container,
+    // op_ptr) __thiscall on the ENGINE thread (drained at probeDrainTick — never
+    // races the ops pump). The scratch buffer is kept alive on the call
+    // descriptor until it drains, so the engine's by-value copy (FUN_00543f10)
+    // reads a live record. Auto-arms the dispatch observer. Returns the enqueued
+    // call id (the daemon waits for its call_result to confirm the submit ran).
+    probeSubmitOp: function (words) {
+        installOpObserver();
+        const w = [0, 0, 0, 0, 0];
+        const src = words || [];
+        for (let i = 0; i < 5 && i < src.length; i++) w[i] = src[i] >>> 0;
+        const buf = Memory.alloc(0x14);
+        for (let i = 0; i < 5; i++) buf.add(i * 4).writeU32(w[i]);
+        const id = ++g_probe_call_id;
+        g_probe_calls.push({
+            id: id, va: OP_SUBMIT_VA,
+            args: [OP_CONTAINER_VA, buf.toString()],
+            argt: ['pointer', 'pointer'], ret: 'int32', abi: 'thiscall',
+            opbuf: buf,   // keep the record alive until the call drains
+        });
+        return {id: id, opcode: w[0], record: w, buf: buf.toString()};
+    },
+    probeArmOpObserver: function () {
+        const ok = installOpObserver();
+        return {installed: ok, armed: g_op_observer_installed};
+    },
+    // Read the dispatch observer. counts = per-opcode dispatch totals since arm
+    // (never evicts — dispositive even under a busy AI op stream); recent = the
+    // last OP_TRACE_CAP executed ops. clear=true resets both.
+    probeOpTrace: function (clear) {
+        const out = {installed: g_op_observer_installed,
+                     counts: g_op_counts, recent: g_op_trace,
+                     seq: g_op_trace_seq};
+        if (clear) { g_op_trace = []; g_op_counts = {}; }
+        return out;
     },
 };
 

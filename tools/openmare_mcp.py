@@ -278,6 +278,22 @@ def tool_set_sim_speed(args):
     return [_text(json.dumps(dsend({"cmd": "mspertick", "ms": args["ms"]})))]
 
 
+def tool_submit_op(args):
+    words = args.get("words")
+    if not words:
+        # friendly form: opcode + up to four dwords → the raw 5-dword record
+        words = [args.get("opcode", 0), args.get("w1", 0), args.get("w2", 0),
+                 args.get("w3", 0), args.get("w4", 0)]
+    r = dsend({"cmd": "submit_op", "words": words,
+               "timeout": args.get("timeout", 5.0)})
+    return [_text(json.dumps(r))]
+
+
+def tool_op_trace(args):
+    r = dsend({"cmd": "op_trace", "clear": bool(args.get("clear"))})
+    return [_text(json.dumps(r.get("trace", r), indent=2))]
+
+
 def tool_anchors(args):
     r = dsend({"cmd": "anchors", "clear": bool(args.get("clear"))})
     evs = r.get("anchors", [])
@@ -436,6 +452,28 @@ TOOLS = [
      "set_turbo for maximum warp.",
      {"type": "object", "properties": {"ms": {"type": "integer"}},
       "required": ["ms"]}, tool_set_sim_speed),
+    ("submit_op", "ADVANCED/MUTATING: submit one synced-Operation record — the "
+     "universal 'do a thing' transport. Every gameplay mutation (trade, ship "
+     "order, town/merchant poke, …) is a 0x14-byte record [opcode, w1, w2, w3, "
+     "w4]; the engine dispatches it through FUN_00535760 on the next world "
+     "step (no UI/clicking needed). Pass words[] (raw dwords) OR opcode+w1..w4. "
+     "Opcode catalog + field layouts: docs/findings/engine-actions.md, "
+     "src/op_queue.h. E.g. {opcode:0x27, w1:town, w2:dcoffers, w3:d+0x30, "
+     "w4:d+0x34} adds to a town record; 0x02=ship buy, 0x59=office buy. "
+     "Confirm arrival with op_trace.",
+     {"type": "object", "properties": {
+         "words": {"type": "array", "items": {"type": ["integer", "string"]},
+                   "description": "raw record [opcode, w1, w2, w3, w4]"},
+         "opcode": {"type": "integer"}, "w1": {"type": "integer"},
+         "w2": {"type": "integer"}, "w3": {"type": "integer"},
+         "w4": {"type": "integer"}, "timeout": {"type": "number"}}},
+     tool_submit_op),
+    ("op_trace", "ADVANCED: read the op-dispatch observer — proves a submitted "
+     "opcode reached the action switch FUN_00535760. counts = per-opcode "
+     "dispatch totals since arm (dispositive); recent = the last executed op "
+     "records. clear=true resets. Armed automatically on the first submit_op.",
+     {"type": "object", "properties": {"clear": {"type": "boolean"}}},
+     tool_op_trace),
     ("quit", "Shut down the game + daemon.",
      {"type": "object", "properties": {}}, tool_quit),
 ]
