@@ -1356,6 +1356,45 @@ static void test_convoy_move_dock(void)
     ships_destroy(&s);
 }
 
+/* the 0x400 "docking-restricted" flag: a non-autoroute convoy may still dock
+ * unless the leader is on autotrade (flags136 bit0) — the exact middle term
+ * that reads the LEADER's owner/flags, not the convoy's. */
+static void test_convoy_move_dock_restricted(void)
+{
+    ships_t s;
+    ships_env_t env = make_env();
+    uint16_t a, mem[1];
+    static int16_t pts[1][2] = { {101, 100} };
+    static ship_route_t route = { pts, 1 };
+
+    /* 0x400 set + autotrade leader -> blocked (falls to the blockade branch) */
+    ships_init(&s);
+    a = mk_ship(&s, 100, 100);
+    s.ships[a].owner = 1; s.ships[a].route = &route; s.ships[a].vx = 0x10000;
+    s.ships[a].flags136 = 1;               /* autotrade */
+    mem[0] = a; mk_convoy(&s, 1, mem, 1, a);
+    s.convoys[0].owner = 1; s.convoys[0].status = SHIP_ST_SAILING;
+    s.convoys[0].flags = 2;
+    ES.pos_to_town_ret = 5; ES.town_flag_val = 0x400;
+    convoy_move_step(&s, &env, 0, 5, 0);
+    EXPECT(s.convoys[0].status != SHIP_ST_DOCK,
+           "0x400 + autotrade leader: not docked (got status %u)",
+           s.convoys[0].status);
+    ships_destroy(&s);
+
+    /* 0x400 set + NON-autotrade leader -> docks anyway */
+    ships_init(&s);
+    a = mk_ship(&s, 100, 100);
+    s.ships[a].owner = 1; s.ships[a].route = &route; s.ships[a].vx = 0x10000;
+    s.ships[a].flags136 = 0;               /* not autotrade */
+    mem[0] = a; mk_convoy(&s, 1, mem, 1, a);
+    s.convoys[0].owner = 1; s.convoys[0].status = SHIP_ST_SAILING;
+    ES.pos_to_town_ret = 5; ES.town_flag_val = 0x400;
+    EXPECT(convoy_move_step(&s, &env, 0, 5, 0) == 0, "0x400 + non-autotrade -> dock");
+    EXPECT(s.convoys[0].status == SHIP_ST_DOCK, "docked despite 0x400");
+    ships_destroy(&s);
+}
+
 static void test_convoy_move_autoroute(void)
 {
     ships_t s;
@@ -1592,6 +1631,7 @@ int main(void)
     test_convoy_move_cull();
     test_convoy_move_waypoint();
     test_convoy_move_dock();
+    test_convoy_move_dock_restricted();
     test_convoy_move_autoroute();
     test_convoy_move_strand();
     test_convoy_move_fleet();

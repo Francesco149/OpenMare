@@ -1482,7 +1482,7 @@ int convoy_move_step(ships_t *s, const ships_env_t *env, uint16_t cid,
                           ? env->town_flags(env->ctx, (uint8_t)town) : 0;
         int dock_ok = ((tf & 0x4000200u) == 0) &&
                       (((tf & 0x400u) == 0) ||
-                       (c->owner >= env->merchant_count) ||
+                       (leader->owner >= env->merchant_count) ||  /* retail: LEADER owner */
                        ((leader->flags136 & 1) != 1));
         if (dock_ok) {                   /* DOCK */
             c->town = (uint16_t)town;
