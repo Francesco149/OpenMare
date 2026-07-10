@@ -253,12 +253,17 @@ idle days 0–7).
 | 10 (0xa) | | see sinking row |
 | default | | destroy |
 
-### Convoy pump (status values shared with ships) — FULL READ (pm121)
+### Convoy pump (status values shared with ships) — FULL READ + PORTED (pm121)
 
 pm95's surface table, upgraded to a full read of the walk + every callee
-(pm121). The piracy band (0x12's deep handlers) and the trade-route exec
+(pm121) and **PORTED the same session**: `src/ships.c ships_convoy_pump`
+(+ `ship_can_sail` / `ship_finish_dock` / `convoy_release_member` /
+`convoy_free` / `convoy_disband` / `convoy_depart_gate` /
+`convoy_member_speeds` / `convoy_battle_walk`), host-tested (`test_ships`
+407). The piracy band (0x12's deep handlers) and the trade-route exec
 band (`FUN_00503230` + 0x6130b0/0x60234c/0x611d80/0x5fbfe0) remain
-characterized-not-ported — each leans on its own subsystem (see below).
+characterized-not-ported behind `ships_env_t` seams — each leans on its
+own subsystem (see below).
 
 **Walk guards (run BEFORE the status switch, per convoy):** members-head
 (`+0xa`) `>= ships_size` (empty) → unlink from the active list +
@@ -279,7 +284,7 @@ characterized-not-ported — each leans on its own subsystem (see below).
 | 0x12 | pirate/escort cruise (the PIRACY BAND — deep handlers read pm121, still unported): relink order-entity if unlinked (`FUN_0050ce50(x,0xffff)`); counter/leader-`+0x138` sync-decrement; `flags & 0x40` (engage-forced) → validate the marked target (`+0x50` sailing) → **`FUN_0050bc40` ENGAGE** (below); else every 4th tick `FUN_0050d9e0` (target scan) + `FUN_00515360` (engage decision) → same engage path. Then: leader has no route → `FUN_00505c90` (cruise/retarget, below; returned 1 → convoy absorbed home, done); `FUN_00502110(1)` move; ret==0 → unlink + (leader valid → order-unlink, `prev←town`, `FUN_00611d80`+`FUN_005fbfe0` re-route band; else `FUN_0050a3d0` free); ret==1 → `FUN_0050d0c0` re-sort. |
 | default | disband: `FUN_00509f80(member)` each + `FUN_0050a3d0(convoy)` (free) |
 
-### Convoy pump callees — READ (pm121)
+### Convoy pump callees — READ + PORTED (pm121; seam-only where noted)
 
 **`FUN_00501eb0` (606B) — the departure gate** (convoy case 2 at counter 0;
 `ecx` = convoy; returns bool "departing"). Leader invalid → status 0, ret 0.

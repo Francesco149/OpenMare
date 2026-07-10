@@ -7,6 +7,80 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-10 (pm121) — RE + PORT: the **convoy PUMP** (`FUN_00506720`'s convoy walk) lands in `src/ships.{c,h}` — the full in-port↔at-sea convoy lifecycle is now byte-faithful C, host-tested (`test_ships` 262→407)
+
+Executed pm120's pick #1 end-to-end in two committed units, per the
+"findings precede ports" workflow:
+
+**1. Full read of the walk + every callee** (`098bd2e`, ships-convoys.md
+"Convoy pump" rewritten). The nine unread callees resolved:
+
+- `FUN_00501eb0` = the **departure gate**: leader ready/manned checks
+  (`FUN_00519ba0` is the put-to-sea sibling of `ship_is_ready` — min-crew
+  table 0x673660 `{5,8,10,12}`, one-full-idle-day rule, 20%-health gate
+  for side-record holders), the frozen-port bounce to a one-day retry
+  (counter 0x100), per-member **cargo-in-transit accounting** (wares
+  added to `src_town+0x370` outbound / `dest_town+0x670` expected — and
+  reversed asymmetrically by the finish-dock `FUN_00519c90`, which also
+  bumps the `town+0x996` arrivals counter), and the unready-member drop.
+  Both bounce paths ASSIGN the leader's dirty word `= 0xa0` (r2-verified
+  0x501f56/0x502102).
+- `FUN_0050a580` = disband + the **convoy-captain freight settlement**:
+  a mixed merchant convoy completing a leg charges each foreign member's
+  owner `((Σ max(cargo_value,100))·dist·20 + 99)/100·10` gold, credits
+  the captain, moves the +0x4bc/+0x4c8 ledgers, posts messages 0x31/0x32
+  and reputation (with retail's last-group-count quirk). The economics of
+  the "join convoy" service, previously invisible.
+- `FUN_00509f80` = the universal **member release** (per-status
+  re-placement incl. the 2/3 countdown mirror and the leader's recursive
+  release; statuses 0/1/4/5 skip the `flags32 |= 0x4000` mark verbatim);
+  `FUN_0050a3d0` = the convoy free (remaining members DESTROYED).
+- `FUN_00503b50` = the **AI patrol-op enqueue** (pure healthy light AI
+  convoys enqueue synced ops 0x1e + 4×0x1f — two new rows for the
+  0x535760 opcode table) with a comma-expression side effect that strips
+  the purity bit off every AI convoy.
+- `FUN_0050ba80` = the arrival **ambush check** (a type-0x24 side record
+  at the arrival town + a status-9 battle-wait convoy → `FUN_00605420`
+  sea-battle launch instead of docking).
+- The **piracy band** characterized for seams: `FUN_0050d9e0` target scan
+  (three SAFE-RECT sea zones at 0x673568), `FUN_00515360` engage decision
+  (war-standing/strength), `FUN_00505c90` cruise/retarget (pirate anchor
+  points, blockaded-town shadowing, go-home absorb), `FUN_0050bc40`
+  boarding. Also pinned: the 0x14-arrival's `FUN_006130b0` args read a
+  **stale esi** (real retail artifact), and the walk's cursor REPROCESSES
+  a convoy after re-elect/follow-intervention (no advance).
+
+**2. The port** (`5432b06`): `ships_convoy_pump` + the eight new
+functions, all 13 status cases including disperse-to-sea
+(`flags32 = 0xffffffff`, r2 0x507573), the dock→disband decision (mixed
+convoys ALWAYS settle+disband on dock), the moor/unmoor town-list seams,
+and the 0x12 piracy case over four seams. `ship_t` gains
+`target`/`target2` (+0x50/+0x52). 27 new NULL-able `ships_env_t` seams
+(view band / AI brain / trade-route exec band / town ledgers+lists /
+freight externals / piracy band). One deliberate DEVIATION: the release
+loops break instead of reproducing retail's infinite spin on convoy
+statuses `FUN_00509f80` refuses to release (a real retail hang hazard,
+documented). +145 checks; the full suite (worldsave/worldstate/trade/
+econ/mtrack) stays green.
+
+With this, the ships subsystem's every-tick machinery is ported end to
+end for CONVOYS: pump → movement → arrival/dock/disband, over the pm120
+live-validated `convoy_move_step`.
+
+### Next session — likely picks
+
+1. **The ship walks** (`FUN_00506720`'s port + sea list loops) — the
+   convoy pump's siblings; most rows are already-ported primitives
+   (`ship_move_step`, `FUN_005090e0` launch, `FUN_00519c90` finish-dock
+   now ported) plus the AI-think seams this session added. Landing them
+   completes the whole SHIPS per-tick step; then wire it into
+   `worldtick_hooks_t` over the loaded missav state.
+2. **`FUN_0054de90`** (last case-0 daily callee — the merchant news/
+   logbook walk) or wire the trade window's price rows to the loaded
+   `econ_town_t`.
+3. An xmove-style live cross-check of the pump itself (per-tick convoy
+   status/counter transitions vs retail) if (1) wants a live oracle.
+
 ## 2026-07-10 (pm120) — XCHECK: `convoy_move_step` VALIDATED against live retail — **840/840 consecutive-tick pairs byte-exact**, including a fully-diffed live DOCK arrival (pm119 pick #2 executed)
 
 Built the movement edition of the live cross-check (the pm117 trade-op
