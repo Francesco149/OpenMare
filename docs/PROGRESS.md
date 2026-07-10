@@ -7,6 +7,79 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-10 (pm114) — TOOLING: dogfooded the live-probe harness in-game — corrected the coordinate space (1280×1024 1:1, not 800×600), found the KEY recipe blocker (in-game probe CLICKS don't actuate — only globals-polled hover works), found event popups PAUSE the sim + eat no probe input, and RESOLVED the player-merchant identity (`DAT_006dfc14`=36, gold@+0) — fixing curated `gold` + `set_gold` which had been reading/writing an AI merchant
+
+Continuation of pm113's picks 1 (extend the play-through recipe) and 2 (probe
+open RE targets live). Booted the harness to INGAME (`new_game.seg.jsonl`, rng
+19937), drove it, and probed live. Net: the recipe's **in-game clicking is
+broken** (characterized, with a fix direction), but the **economy/merchant data
+model got real live validation** and a curated-state bug was fixed. Full detail
+in [`findings/live-probe-harness.md`](findings/live-probe-harness.md).
+
+**Coordinate space — corrected.** The doc's "logical 800×600" is stale: this
+config renders/hit-tests at **1280×1024**, and the grab + cursor globals are 1:1
+with it (a `move` to (1100,500) drew the feather exactly there; the post-boot
+cursor reads (925,838), impossible in 800×600). The engine's client→logical
+scaler is **identity** (`DAT_006dcce0/e4 == DAT_006dab4c/44 == 1280×1024`), so
+pm113's "reconstructs from 800×600 scale" theory is void. The actual OS window is
+a single hidden **1920×1080** MFC frame (side-channel `EnumWindows`: one window,
+no child dialogs; GOG ddraw wrapper subclasses its WNDPROC) — the 1280×1024
+backbuffer is presented stretched to it.
+
+**The recipe blocker: in-game probe CLICKS do nothing.** Moves work (globals-pin
+drives cursor + hover), but clicks on pixel-exact targets — the ledger tool
+button, a minimap point, the Options gears — had **zero effect** in a clean,
+non-modal, sim-frozen state. Menu clicks worked (pm113) only because the menu
+hit-tests the **pinned globals** in its frame poll; in-game click *actions* need
+the click **event** actuated by the screen's `OnLButtonDown`, which the current
+path (**reentrant `SendMessage(suppress)` from the `fn_frame_limiter` drain**)
+doesn't trigger. (Cross-session frida hooks proved unreliable — a 2nd session's
+Interceptor on `SendMessageA` saw 0 calls, implausible for MFC, i.e. the daemon's
+`NativeFunction` path bypasses it; `PeekMessageA` hooks DID fire. So "0 handler
+hits" is not trustworthy evidence.) **Fix direction (next session):** deliver
+in-game clicks via **PostMessage into the engine's own queue** (like a real
+click, processed at its `PeekMessage` pump) and reconcile with the real-input
+suppress filter; verify with single-session agent logging. This is the unblock
+for named in-game waypoints — deferred until the fix lands, since blind surgery
+on the proven replay path is risky.
+
+**Event popups pause the sim + eat no probe input.** A live *"Beneke has struck
+again"* pirate popup **froze the sim tick** (frames kept rendering) and ran a
+nested modal loop that ignored ESC/Enter/clicks-on-X — the same actuation gap,
+worse. It re-fired repeatedly because `set_sim_speed`/`GW+0x8d8` does **not**
+actually gate pacing (poked to 60000 ms/tick, the sim still advanced ~3 days/min;
+the accumulator runs off real elapsed ms via `STATIC_OPERATIONS@0x6df2f0`,
+quirk #58) — so there's no clean way yet to hold an event-free state.
+
+**RE win — player-merchant identity + a curated-state bug fixed.** Curated `gold`
+read **merchant 0**, which is an **AI competitor** (~964 K gold), not the player.
+The human player is **`DAT_006dfc14`** (= 36 of 37 at mission-1; `src/ships.h:250`).
+Confirmed live byte-exact: `merchant+0` **is** cash (`merchant[36]+0 == 29808 ==`
+the HUD odometer), `merchant+0x8` (u16) `== 0` marks the active player (AI have
+`+8 != 0`, `ships.h:257`), and `set_gold merchant=36` snapped the odometer to
+777.777 on the next event (so pm113's "set_gold doesn't move the HUD" was the
+**wrong merchant**, not quirk #49 caching). **Fixed** (`openmare-agent.js`
+`probePlayerIdx()` off `DAT_006dfc14`): curated `gold` + `set_gold`'s default now
+resolve the player; `set_gold merchant=N` still targets N. Agent + daemon fixes
+are **live** (game_state now shows the player's 30000); the MCP-server default
+(`-1` sentinel) lands on the next MCP reload (the registered server process
+doesn't hot-reload). Also walked the three GW arrays live (merchants 0x650 /
+towns 0x9f8 / offices 0x44c strides all valid) and pinned `read_chain`'s
+semantics (it derefs `va` first — pass the pointer-slot VA, e.g. `GW+0x78`, not
+the struct base).
+
+### Next session — likely picks
+
+1. **Land the in-game click fix** (the recipe unblock): switch probe clicks to
+   PostMessage-into-queue + suppress-filter passthrough, verify a tool button
+   opens its screen and a news popup's `X` dismisses, then build the named
+   waypoints (trade window, office, minimap, ship list) pm113 pick 1 wanted.
+2. **Real sim freeze**: find the accumulator's ms-per-tick on
+   `STATIC_OPERATIONS@0x6df2f0` so `set_sim_speed` can hold an event-free state.
+3. **Keep probing the loaded economy live** now that the arrays + player index
+   are pinned: diff a mission day's merchant/office/town fields vs the ported
+   tick (the standing determinism goal), reading live via `read_chain`.
+
 ## 2026-07-10 (pm113) — TOOLING: the LIVE-PROBE MCP harness lands — a persistent frida session drives & probes live retail (mouse/keyboard/read/poke/engine-call/screenshot/cheats), verified boot→menu-nav→INGAME→gold-cheat; the fullscreen Bink intro fixed with `/nointro`; two RE targets surfaced
 
 The openrecet probe pattern is now in OpenMare. Goal (user request): a live
