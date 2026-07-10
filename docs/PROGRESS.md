@@ -7,6 +7,69 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-10 (pm118) — VALIDATION: the CONVOY `trade` cross-check completes the six-opcode set — **all six trade opcodes now reproduce `src/trade_op.c` byte-for-byte against the live engine** (3/3 convoy trades exact, incl. the convoy-unique quirk #83 inline 32-bit shrink), over a faithful moored player convoy created with the engine's own lone-ship wrapper
+
+Executed pm117's pick #1 (the convoy cross-check, the last two of the six trade
+opcodes: **0x19 sell / 0x1a buy**, handler `FUN_00539300` → the ported
+`trade_op_convoy`). With office+ship done in pm117, this closes the trade-family
+validation: the entire ported trade slice is proven against retail. Full
+reference: [`findings/engine-actions.md`](findings/engine-actions.md) §"`trade` —
+the CONVOY cross-check completes the six-opcode set".
+
+**The blocker was setup, not the check.** The convoy trade handler gates on a
+**moored** convoy (`convoy.town @+0x1c == op.town`), but the fresh game gives the
+player (merchant 36) one **lone** ship (109, `convoy@+8 = 0xffff`, IDLE, docked at
+town 9) and no convoy. Rather than pixel-drive the convoy UI, I created one with
+the engine's own lone-ship→convoy wrapper **`FUN_005062f0`** (`call_function`,
+`__thiscall`, `this=SHIPS 0x6dd7a0, head=&convoy_head 0x6dd88c, ship=109`): it
+pops a free convoy, copies the ship's town/dest/cap/owner/type in, threads the
+ship as sole member, backlinks `ship+8`, and inits convoy state via
+`FUN_00501680` (whose ECX is the CONVOY — it writes leader/flags/payout, NOT the
+ship). Because it copies `ship+0x39` (town) into `convoy+0x1c`, wrapping a
+**docked** ship yields a convoy **moored at that town** — and it does NOT send the
+ship to sea (verified: ship 109 stayed status-0). Result: convoy 6 = {owner 36,
+cap 36000, member 109, town 9}, stable across ticks (the sim leaves an idle
+in-port single-ship convoy alone → its member hold is a noise-free oracle).
+
+**What shipped:**
+
+1. **Harness** — `xcheck.c` gains `op=convoy_buy|convoy_sell` (one convoy + one
+   member ship, exercising the per-member distribution + price-once split);
+   `dctl.py` gains SHIPS/convoy readers (`convoy_town/members`,
+   `convoy_member_ships`, `ship_ware`) + a `poke`/`set_merchant_gold` helper to
+   stage the affordability scenario; `xtrade_convoy.py` is the driver (find-or-
+   create the convoy → read pre-state → predict → submit `via=convoy` → poll the
+   observer → compare). Same noise-free-oracle method as pm117.
+
+2. **Verified live** (INGAME `new_game.seg.jsonl` rng 19937, convoy 6 @ town 9) —
+   **3/3 exact**: convoy_buy beer ×2000 (per-member buy + price-once; −522 /
+   −2000 / +2000), convoy_sell beer ×5000 (sell distribution + cargo clamp → 2000
+   held; +485 / +2000 / −2000), and convoy_buy beer ×1000000 **on staged 500
+   gold** — the **quirk #83 inline 32-bit iterative shrink**, distinct from the
+   office/ship 64-bit `econ_solve_affordable`. It shrank a 12000-unit budget to
+   1000 units / 256 gold, matching the port exactly (had the shrink not fired the
+   amount would have been 12000). Every `(Δgold, Δtown_stock, Δholder)` matched.
+
+**The six-opcode result** (office 0x58/0x59 + ship 0x01/0x02 pm117, convoy
+0x19/0x1a here) means the whole ported trade path — `econ_price_buy/sell`,
+`econ_area_curve`, `econ_solve_affordable`, all four `trade_op_*` handlers,
+`ships.c`'s cargo/reweigh slice, and the `op_make_trade → submit_op →
+FUN_0054aa70 → FUN_00535760 → handler` transport — is live-validated byte-for-byte.
+
+### Next session — likely picks
+
+1. **`dismiss_dialog`** (pm116/117 pick #2) — RE the news/event popup close so a
+   direct call clears the modal (fixes the sim-pause + probe-input-eating blocker
+   without the click fix). The last standing harness blocker for live-driving.
+2. **`open_screen(name)`** (pm116/117 pick #3) — RE the in-game screen-push so
+   trade/office/shipyard open by name (analogue of the menu's `FUN_004b90e0`).
+3. **Multi-ship convoy** — attach a second ship (op 0x18 `FUN_00509d10`, needs a
+   ready ship) to exercise `trade_op_convoy`'s cross-member distribution with
+   >1 member (this session's convoy had one); `xtrade_convoy.py` already sums
+   owner-member holds, but `xcheck.c` models a single member.
+4. Resume the M3 port frontier: `FUN_0054de90` (last case-0 daily callee) or wire
+   the trade window's price rows to the loaded `econ_town_t` (the visible half).
+
 ## 2026-07-10 (pm117) — TOOLING/VALIDATION: the `trade` wrapper LANDS over `submit_op` — and doubles as a byte-exact LIVE cross-check of the ported trade transaction: **every submitted trade reproduced `src/trade_op.c`'s deltas to the last gold piece across FOUR of the six trade opcodes** (office + ship buy/sell; every price-curve, clamp, and the affordability inverse-solver path)
 
 Executed pm116's pick #1 ("thin action wrappers over `submit_op`") and turned it

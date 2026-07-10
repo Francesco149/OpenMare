@@ -147,6 +147,48 @@ int main(int argc, char **argv)
         return 0;
     }
 
+    if (strcmp(op, "convoy_buy") == 0 || strcmp(op, "convoy_sell") == 0) {
+        /* one convoy (id 0) with a single member ship (index 0) owned by
+         * owner 0 — mirroring the live single-ship player convoy. The trade
+         * handler distributes across members; a 1-member convoy exercises the
+         * per-member buy/sell + the price-once-per-quantity split. As with the
+         * ship case, a spacious modeled hold keeps a whole-unit BUY off the
+         * free-hold clamp (so the ship model's exactness doesn't matter); a
+         * SELL preloads the live hold and dumps it (clamp IS the test). */
+        static ship_t   ships_arr[1];
+        static convoy_t convoys_arr[1];
+        memset(ships_arr, 0, sizeof ships_arr);
+        memset(convoys_arr, 0, sizeof convoys_arr);
+        ships_t s;
+        memset(&s, 0, sizeof s);
+        s.ships        = ships_arr;
+        s.ships_size   = 1;
+        s.convoys      = convoys_arr;
+        s.convoys_size = 1;
+        w.ships = &s;
+
+        ships_arr[0].owner       = 0;
+        ships_arr[0].next        = SHIPS_NONE;  /* terminates the 1-member list */
+        ships_arr[0].capacity    = (uint32_t)argl(argc, argv, "ship_cap", 0);
+        ships_arr[0].wares[good] = (int)argl(argc, argv, "ship_wares", 0);
+        pre_hold = ships_arr[0].wares[good];
+
+        convoys_arr[0].owner   = 0;
+        convoys_arr[0].members = 0;    /* member list head = ship 0 */
+        convoys_arr[0].town    = 0;    /* moored at town 0 (== the op's town) */
+
+        int sell = (strcmp(op, "convoy_sell") == 0);
+        result_amt = trade_op_convoy(&w, 0, 0, (uint16_t)good, amount, 0, sell);
+
+        int d_gold = merchants[0].gold - pre_gold;
+        int d_town = towns[0].stock[good] - pre_town;
+        int d_ship = ships_arr[0].wares[good] - pre_hold;
+        printf("{\"amount\":%d,\"cost\":%d,\"d_gold\":%d,\"d_town_stock\":%d,"
+               "\"d_ship_wares\":%d}\n",
+               result_amt, -d_gold, d_gold, d_town, d_ship);
+        return 0;
+    }
+
     fprintf(stderr, "unknown op=%s\n", op);
     return 2;
 }

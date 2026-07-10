@@ -201,11 +201,57 @@ the office is resolved from `(partner, op_town)`, `op_town == office.town`
 always, and the port (which carries only `office.town`) matches. Submit with
 `town == office.town`.
 
-**Next (the last two trade opcodes):** a convoy cross-check (0x19/0x1a) would
-exercise `trade_op_convoy`'s per-member distribution + the inline 32-bit
-affordability shrink (quirk #83) — needs a moored convoy (the trade ops gate only
-on moored-town/cargo/embargo, not pm115's movement-op readiness gate). The four
-office+ship opcodes and `ships.c`'s cargo path are now live-validated.
+## `trade` — the CONVOY cross-check completes the six-opcode set (pm118)
+
+The last two trade opcodes (0x19 sell / 0x1a buy, handler `FUN_00539300`) are now
+live-validated too, so **all six trade opcodes reproduce `src/trade_op.c` byte-for-
+byte against the running engine**. Driver: `tools/xcheck/xtrade_convoy.py` (+ the
+`op=convoy_buy|convoy_sell` case in `xcheck.c`, + `dctl.py` convoy readers).
+
+**Getting a moored player convoy.** The convoy trade handler gates only on
+`convoy.town (+0x1c) == op.town (+0xe)` — a moored convoy — and reads just
+`convoy.members (+0x0a)` besides (it never checks convoy owner/status). The fresh
+game gives the player (merchant 36) one **lone** ship (109, `convoy@+0x08 =
+0xffff`, IDLE, docked at town 9) and no convoy. Rather than pixel-drive the convoy
+UI, create one with the engine's own lone-ship→convoy wrapper:
+
+```
+call FUN_005062f0(this=SHIPS 0x6dd7a0, head=&convoy_head 0x6dd88c, ship=109)  __thiscall
+```
+
+`FUN_005062f0` pops a free convoy, copies the ship's town/dest/capacity/owner/type
+into it, threads the ship as the sole member, backlinks `ship+0x08 = convoy`, and
+inits convoy movement state via `FUN_00501680(convoy, ship, 2)` (that helper's ECX
+is the CONVOY record — it writes leader/flags/payout, confirming it does NOT touch
+the ship). Critically it copies `ship+0x39` (town) into `convoy+0x1c`, so wrapping
+a **docked** ship yields a convoy **moored at that town** — and it does NOT send
+the ship to sea (verified: ship 109 stayed status-0 at town 9). The result
+(convoy 6: owner 36, cap 36000, member 109, town 9) sat stable across ticks — the
+sim leaves an idle in-port single-ship convoy alone, so its member hold is a
+noise-free oracle just like the office/ship cases.
+
+**Verified live** (INGAME `new_game.seg.jsonl` rng 19937, convoy 6 = {member ship
+109} moored @ town 9) — **3/3 exact**:
+
+| # | op (opcode) | good ×amount | path exercised | PORT = RETAIL (Δgold / Δtown / Δholder) |
+|--:|----|--------------|--------------|------------------------------|
+| 1 | convoy_buy (0x1a)  | beer ×2000       | per-member buy + price-once | −522 / −2000 / +2000 |
+| 2 | convoy_sell (0x19) | beer ×5000       | sell distribution + cargo clamp → 2000 held | +485 / +2000 / −2000 |
+| 3 | convoy_buy (0x1a)  | beer ×1000000 on 500 gold | **quirk #83 inline 32-bit shrink** (12000-unit budget → 1000u) | −256 / −1000 / +1000 |
+
+Test 3 staged low gold (poked merchant 36 to 500, restored after) so a whole-
+town-stock buy cost more than the player held, engaging the convoy-unique
+iterative shrink — distinct from the office/ship 64-bit `econ_solve_affordable`.
+It shrank a 12000-unit budget to 1000 units/256 gold, matching the port exactly
+(had the shrink not fired, the amount would have been 12000). This validates
+`trade_op_convoy` end-to-end: the two-pass buy (total-hold → per-member), the
+sell's dump-across-members + price-the-total-once, the cargo clamp, and quirk #83.
+
+The complete six-opcode result (office + ship from pm117, convoy here) means the
+whole ported trade slice — `econ_price_buy/sell`, `econ_area_curve`,
+`econ_solve_affordable`, `trade_op_*` (all four handlers), `ships.c`'s
+cargo/reweigh path, and the `op_make_trade → submit_op → FUN_00535760` transport —
+is proven against the live engine.
 
 ## Roadmap — remaining semantic wrappers
 
@@ -215,11 +261,11 @@ or MCP wrappers, so the harness does things by name instead of by pixel:
 1. ✅ **`submit_op`** — DONE (pm116). ✅ **`trade(good, amount, buy|sell, via)`**
    — DONE (pm117, section above): the daemon `trade` command + MCP `trade` tool,
    packing the family record via `op_make_trade` and submitting. Proven as a
-   byte-exact live cross-check of `src/trade_op.c` vs retail (5/5, office
-   buy/sell + the affordability solver). Remaining wrappers `move_ship(ship,
+   byte-exact live cross-check of `src/trade_op.c` vs retail — now **6/6 trade
+   opcodes** (office + ship pm117, convoy pm118, section above), the whole trade
+   slice proven against the live engine. Remaining wrappers `move_ship(ship,
    dest)` / `set_route(...)` follow the same shape (their handlers are unported
-   seams — RE on demand). A ship/convoy `trade` cross-check (the other four
-   trade opcodes) is the next validation chip.
+   seams — RE on demand).
 2. **`dismiss_dialog`** — RE the news/event popup's close (it pauses the sim + eats
    probe input; a direct call fixes the modal blocker without the click fix).
 3. **`open_screen(name)`** — RE the in-game screen-push (analogue of the menu's
