@@ -7,6 +7,52 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-10 (pm118b) — RE: convoy movement `FUN_00502110` READ + port-planned — the "last big at-sea black box" is characterized, and it turns out to be the **most port-ready remaining ships chip** (composes mostly EXISTING `ships_env_t` seams, not a new subsystem)
+
+Follow-on to pm118 (the live convoy context made this the natural next read).
+Surveyed the M3 port frontier for a clean next chip and found every large target
+(convoy movement, the news walk `FUN_0054de90`, the ships state-machine
+`FUN_00506720`) is a multi-function C++ subsystem with a deep dep-tree — not a
+single-session port. Per the project's "findings precede ports" workflow, I did
+the correct next step: **RE convoy movement** (`ships-convoys.md` had it marked
+"unread/deferred") and wrote it up with a port plan.
+
+**Key finding — it's far more portable than 2271B suggests.** `FUN_00502110`
+(the status-0xf/0x16 convoy at-sea step, the `ship_move_step` counterpart)
+reaches the outside world almost entirely through **seams that already exist in
+`ships_env_t`**: `nav_aim` (0x517410), `nav_pos_to_town` (0x446d50, wrapped by
+the 50-byte `FUN_00517260`), `view_drop_route` (0x44f940), `post_event`
+(0x548ca0), `merchant_is_ai` (0x5303c0). The rest is ported list primitives
+(order unlink/splice, free-route, reweigh, resync). Algorithm: leader move →
+member position-propagate + at-sea wear (quirk #78: human 1HP/`tick&3`, AI 1HP
+on the 0x28/0x50/0x78 phase) → cull dead members to the sea list → waypoint
+advance or arrival resolution (dock 3 / autoroute-arrived 0x14 / loner 0x12 /
+derelict spawn / blockade-notify). Six sub-callees characterized (re-leader
+`FUN_005017f0`, anim `FUN_0050a240`, wreck-splice `FUN_00505c30`, dock-prep
+`FUN_00501e10`, pos→town `FUN_00517260`, derelict `FUN_005029f0`), each with a
+port status; the only NEW deps are small (a town `+0x2c8` flag seam shared with
+`ship_move_step`'s frozen-port read, `FUN_00519c40` readiness shared with opcode
+0x15, and the `FUN_005029f0` wreck-pool/view seam). Full section + a
+land-order port plan in [`findings/ships-convoys.md`](findings/ships-convoys.md)
+§"Convoy movement". Also flagged a field-map refinement: `convoy+0x02` is a real
+u16 pool handle (`FUN_004d8db0`), not the padding `ships.h` currently implies.
+
+**Net:** convoy movement moves from "deferred black box" to "port-ready, plan in
+hand" — the recommended next actual PORT (land the 4 small prim/seam-only
+callees, then `FUN_005017f0`, then the driver, then `FUN_005029f0`).
+
+### Next session — likely picks
+
+1. **Port convoy movement** per the pm118b plan — the most port-ready ships chip;
+   start with `FUN_0050a240`/`FUN_00505c30`/`FUN_00517260`/`FUN_00501e10`
+   (small, compose ported prims + existing seams), host-tested like `test_ships`.
+2. **`dismiss_dialog`** — CONFIRMED blocked on the MFC nested-modal wall (the
+   `0x652xxx` `RunModalLoop` band starves the harness drain); needs the
+   PostMessage/click-actuation fix, not a call/poke. Documented so it's not
+   re-litigated blind. Lower priority until the click fix lands.
+3. Multi-ship convoy `trade` cross-check (needs a 2nd player ship) / the news
+   walk `FUN_0054de90` (completes the case-0 quartet, but a 5-callee C++ subsystem).
+
 ## 2026-07-10 (pm118) — VALIDATION: the CONVOY `trade` cross-check completes the six-opcode set — **all six trade opcodes now reproduce `src/trade_op.c` byte-for-byte against the live engine** (3/3 convoy trades exact, incl. the convoy-unique quirk #83 inline 32-bit shrink), over a faithful moored player convoy created with the engine's own lone-ship wrapper
 
 Executed pm117's pick #1 (the convoy cross-check, the last two of the six trade

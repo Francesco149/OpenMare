@@ -40,7 +40,9 @@
  *     - the per-tick state machine walk itself (retail 0x506720's three
  *       list loops + the five fleet-slot daily pump); this module's
  *       primitives are exactly what it composes;
- *     - convoy movement (retail 0x502110, unread) and the convoy pump;
+ *     - convoy movement (retail 0x502110 — now READ + port-planned, see
+       findings/ships-convoys.md "Convoy movement"; composes mostly EXISTING
+       env seams, the most port-ready remaining chip) and the convoy pump;
  *     - the in-port AI/autotrade think band (retail 0x518860/0x518b80);
  *     - the side-record pool at SHIPS+0x0 (payload identity unknown);
  *       only the "has one" gate (ship->side_record) is modeled;
