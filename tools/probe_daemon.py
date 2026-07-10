@@ -56,6 +56,56 @@ VK = {
     "4": 0x34, "5": 0x35, "6": 0x36, "7": 0x37, "8": 0x38, "9": 0x39,
 }
 
+# DAT_006dfc14 (u8) — the local human player's merchant index (quirk: NOT 0;
+# merchant 0 is an AI competitor). Used to default the convoy trade's `owner`.
+PROBE_PLAYER_IDX_VA = 0x6dfc14
+
+# The 20 tradeable goods (economy.h / findings/trade-window.md): id -> name.
+GOODS = [
+    "grain", "meat", "fish", "beer", "salt", "honey", "spices", "wine",
+    "cloth", "skins", "whale_oil", "timber", "iron_goods", "leather", "wool",
+    "pitch", "pig_iron", "hemp", "pottery", "bricks",
+]
+GOOD_ID = {name: i for i, name in enumerate(GOODS)}
+GOOD_ID.update({"whaleoil": 10, "irongoods": 12, "pigiron": 16})   # spaceless aliases
+
+# The six trade-family opcodes by (via, side) — the FUN_00535760 cases the
+# ported handlers in src/trade_op.c cover (op_queue.h OP_SHIP/CONVOY/OFFICE_*;
+# docs/findings/engine-actions.md). ship/office ignore `owner`; convoy reads it.
+TRADE_OPCODE = {
+    ("ship",   "sell"): 0x01, ("ship",   "buy"): 0x02,
+    ("convoy", "sell"): 0x19, ("convoy", "buy"): 0x1a,
+    ("office", "sell"): 0x58, ("office", "buy"): 0x59,
+}
+
+
+def _good_id(g):
+    """Resolve a good to its 0..19 id — accepts an int, a name, or a hex/dec
+    string."""
+    if isinstance(g, int):
+        return g
+    s = str(g).strip().lower().replace(" ", "_")
+    if s in GOOD_ID:
+        return GOOD_ID[s]
+    return int(s, 0)   # raises ValueError on a bad token — caller reports it
+
+
+def op_make_trade(opcode, amount, good, partner, owner, town):
+    """Pack a trade-family synced-Operation record into the 5-dword form the
+    submit primitive wants: [opcode, w1, w2, w3, w4].
+
+    This mirrors src/op_queue.c op_make_trade exactly — the layout EVERY trade
+    handler reads (verified against FUN_00537340/00537450 ship, FUN_00539300
+    convoy, FUN_0053d2b0/0053d3c0 office): amount@+4, good@+8, partner@+0xa,
+    owner@+0xc, town@+0xe. `partner` is the ship id / convoy id / office-owning
+    merchant id (per the opcode); `owner` is the acting merchant, read only by
+    the convoy ops.
+    """
+    w1 = amount & 0xffffffff
+    w2 = ((good & 0xffff) | ((partner & 0xffff) << 16)) & 0xffffffff
+    w3 = ((owner & 0xffff) | ((town & 0xffff) << 16)) & 0xffffffff
+    return [opcode & 0xffffffff, w1, w2, w3, 0]
+
 
 def load_trace_ops(path: Path):
     """Parse an input trace JSONL into (flat_rows, seg_ops) — the same two
@@ -296,6 +346,19 @@ class ProbeDaemon:
             va, args or [], argt or [], ret or "int32", abi or "mscdecl")
         return self._await_call(cid, timeout)
 
+    def _submit_words(self, words, timeout):
+        """Submit a raw 5-dword synced-Operation record and wait for the submit
+        call to drain (the gameplay effect materialises a few frames later —
+        read state / op_trace to observe it). Shared by the submit_op and trade
+        commands."""
+        x = self.script.exports_sync
+        self._call_evt.clear()
+        sub = x.probe_submit_op(words)
+        r = self._await_call(sub["id"], timeout)
+        return {"ok": r["ok"], "id": sub["id"], "opcode": sub["opcode"],
+                "record": sub["record"], "buf": sub["buf"],
+                "submit_err": r.get("err"), "frame": r.get("frame")}
+
     @staticmethod
     def _vk(spec):
         """Accept a VK int, a hex string, a single char, or a VK name."""
@@ -427,12 +490,41 @@ class ProbeDaemon:
                             "err": "submit_op needs words: [opcode, w1..w4]"}
                 words = [(int(w, 0) if isinstance(w, str) else int(w)) & 0xffffffff
                          for w in words]
-                self._call_evt.clear()
-                sub = x.probe_submit_op(words)
-                r = self._await_call(sub["id"], float(req.get("timeout", 5.0)))
-                return {"ok": r["ok"], "id": sub["id"], "opcode": sub["opcode"],
-                        "record": sub["record"], "buf": sub["buf"],
-                        "submit_err": r.get("err"), "frame": r.get("frame")}
+                return self._submit_words(words, float(req.get("timeout", 5.0)))
+            if cmd == "trade":
+                # Semantic trade wrapper over submit_op: pack the trade-family
+                # record (op_make_trade) and submit it. via ∈ {ship,convoy,
+                # office}; side ∈ {buy,sell}; partner = ship id / convoy id /
+                # office-owning merchant id (per via); owner = acting merchant
+                # (convoy only — defaults to the player idx); town = market town;
+                # amount = INTERNAL units (barrel/200; 1 load = 2000). The six
+                # opcodes drive the PORTED handlers, so a live trade cross-checks
+                # src/trade_op.c against retail.
+                try:
+                    via  = str(req.get("via", "ship")).lower()
+                    side = str(req.get("side", "buy")).lower()
+                    good = _good_id(req.get("good", 0))
+                    amount = int(req.get("amount", 0))
+                    partner = int(req.get("partner", 0))
+                    town = int(req.get("town", 0))
+                    owner = req.get("owner")
+                    if owner is None:
+                        owner = (x.probe_read(PROBE_PLAYER_IDX_VA, "u8")
+                                 if via == "convoy" else 0)
+                    owner = int(owner)
+                except (ValueError, KeyError, TypeError) as e:
+                    return {"ok": False, "err": f"trade: bad args ({e})"}
+                if (via, side) not in TRADE_OPCODE:
+                    return {"ok": False,
+                            "err": ("trade: via must be ship|convoy|office and "
+                                    f"side buy|sell (got {via!r}/{side!r})")}
+                opcode = TRADE_OPCODE[(via, side)]
+                words = op_make_trade(opcode, amount, good, partner, owner, town)
+                out = self._submit_words(words, float(req.get("timeout", 5.0)))
+                out.update({"via": via, "side": side, "good": good,
+                            "amount": amount, "partner": partner,
+                            "owner": owner, "town": town, "words": words})
+                return out
             if cmd == "op_trace":
                 return {"ok": True,
                         "trace": x.probe_op_trace(bool(req.get("clear")))}

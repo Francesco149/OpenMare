@@ -1,6 +1,14 @@
 # Finding: The trade window (CTradeParchment) + the in-game input dispatch
 
-> Last revised: 2026-07-03 (pm106 — the TOWN-SIDE BOOKKEEPING ported, closing
+> Last revised: 2026-07-10 (pm117 — the trade TRANSACTION is now LIVE-VALIDATED:
+> the `submit_op`-based `trade` wrapper (findings/engine-actions.md) submitted
+> office buy/sell trades to the live engine and their `(Δgold, Δtown_stock,
+> Δoffice_stock)` matched `src/trade_op.c` byte-for-byte, 5/5 — incl. a
+> threshold-crossing price integral and the affordability inverse-solver. The
+> six handlers' op-record layout was re-confirmed by decompile (ship is
+> `partner@+0xa`, town `@+0xe` — correcting the "op.ship = op[+0xe]" note in
+> §"Op-2 handler" below). Prior:
+> 2026-07-03 (pm106 — the TOWN-SIDE BOOKKEEPING ported, closing
 > the trade transaction's last two seams: `src/trade_book.{c,h}` =
 > `FUN_004f8690` (sale) + `FUN_004f8840` (purchase), the accumulators EVERY
 > trade Op runs after goods+gold move — a saturating merchant "turnover" total

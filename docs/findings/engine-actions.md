@@ -130,17 +130,96 @@ Note the field overload: the town index sits in `w1`'s low byte while `w1`'s **s
 bit is a hidden "+100000 coffers" flag** — a `w1` of `0x80000000|town` both selects
 the town and triggers the bonus.
 
+## `trade` — semantic wrapper + LIVE cross-check of the port (pm117)
+
+The first thin wrapper over `submit_op` LANDED, and — because the trade family
+drives the already-PORTED handlers (`src/trade_op.c`) — it doubles as a **live,
+byte-exact cross-check of the port against retail**. Result up front: **every
+submitted trade produced deltas identical to `src/trade_op.c`'s prediction**,
+down to the last gold piece — across **four of the six trade opcodes**
+(office 0x58/0x59, ship 0x01/0x02) and every price-curve / clamp / solver path.
+
+**The wrapper** (`tools/probe_daemon.py` `trade` command + `tools/openmare_mcp.py`
+`trade` tool; the agent's generic `probeSubmitOp` stays the transport). Pure
+arithmetic — `op_make_trade(opcode, amount, good, partner, owner, town)` packs
+the 5-dword record, mirroring `src/op_queue.c` exactly. The record layout was
+re-confirmed by decompiling all six handlers (`FUN_00537340`/`00537450` ship,
+`FUN_00539300` convoy, `FUN_0053d2b0`/`0053d3c0` office): every one reads
+`amount@+4, good@+8, partner@+0xa, owner@+0xc, town@+0xe` (`owner` read only by
+the convoy ops). Opcode = f(via, side): ship 0x01/0x02, convoy 0x19/0x1a, office
+0x58/0x59. `partner` = ship id / convoy id / **office-owning merchant id**; the
+office lookup is `FUN_005308a0(this=GAME_WORLD, merchant, town, alloc=0)` — a
+`__thiscall` hash-chained walk of the town's office chain (`town+0x784` head,
+`office+0x2ca` next), returning the `0x44c` record ptr or 0.
+
+**The cross-check method** (`tools/xcheck/` = `xtrade.py` + `xcheck.c` + `dctl.py`):
+per trade — (1) read the retail PRE-state (town stock + the 4 price thresholds +
+specialty + flags; the **holder's** stock — office warehouse or ship hold;
+merchant gold; the sell-scarcity E64 at `0x6de43c`); (2) feed those exact numbers
+to `xcheck`, a host build of the real `src/trade_op.c` + `economy.c` + `ships.c`,
+to get the PORT's predicted `(amount, cost, Δgold, Δtown_stock, Δholder)`;
+(3) submit the trade through the daemon `trade` command; (4) poll the dispatch
+observer until the opcode fires, then read the POST-state; (5) compare. **The
+holder-stock delta is a noise-free oracle** — only the player's own office/ship
+touches it, so it's immune to the AI/economy sim running concurrently (town-9
+measured 0 stock/gold drift over the read windows; merchant gold is likewise
+clean between day boundaries). For a ship BUY, a small whole-unit amount + a
+generously-modeled hold keeps both sides off the free-hold clamp, so the ship
+model's exactness doesn't matter (live ship-109's real free-hold, 32000, and the
+model's are both ≫ the amount).
+
+Verified live (INGAME `new_game.seg.jsonl` rng 19937, player = merchant 36; its
+sole office is in **town 9**, its one ship (idx 109) docked there):
+
+| # | op (opcode) | good ×amount | region / clamp | PORT Δgold / Δtown / Δholder | RETAIL | match |
+|--:|----|--------------|--------------|------------------------------|--------|:-----:|
+| 1 | office_buy (0x59)  | beer ×2000    | spans T0 (12163→10163)      | −522 / −2000 / +2000    | same | ✅ |
+| 2 | office_buy (0x59)  | skins ×400    | steep [0,T0]; also town-stock clamp (245→200) | −2596 / −200 / +200 | same | ✅ |
+| 3 | office_sell (0x58) | beer ×2000    | sell curve + E64=2.2        | +485 / +2000 / −2000    | same | ✅ |
+| 4 | office_buy (0x59)  | grain ×200000 | **affordability solver** (500 gold → 8000u) | −447 / −8000 / +8000 | same | ✅ |
+| 5 | office_buy (0x59)  | timber ×200000 | solver (1500 gold → 50000u) | −1484 / −50000 / +50000 | same | ✅ |
+| 6 | ship_buy (0x02)    | beer ×1000    | `ship_add_cargo`, no clamp  | −256 / −1000 / +1000    | same | ✅ |
+| 7 | ship_sell (0x01)   | beer ×5000    | **cargo clamp** → 1000 held | +240 / +1000 / −1000    | same | ✅ |
+
+This validates, against the live engine byte-for-byte: `econ_price_buy` /
+`econ_price_sell` (the universal oracle, 25+39 call sites), `econ_area_curve`
+(the trapezoidal piecewise integral, incl. a threshold-crossing span),
+`econ_solve_affordable` (`FUN_0052f3e0`, the 64-bit inverse-solver — two cases),
+`trade_op_office_buy` / `office_sell` / `trade_op_buy` / `trade_op_sell` (the
+town-stock / cargo / affordability clamps, the gold/town/holder moves, the
+operation order), `ships.c`'s `ship_add_cargo`/`ship_reweigh` (the ship-hold
+path), and the whole transport chain `op_make_trade → submit_op → FUN_0054aa70 →
+FUN_00546870 drain → FUN_00535760 → handler`. The dispatch observer independently
+logged each opcode with the exact record submitted (e.g. `[0x59, 200000,
+0x24000b, 0x90000, 0]` = buy 200000 timber(g11) via office of merchant 36 @ town
+9; `[0x2, 1000, 0x6d0003, 0x90000, 0]` = ship-109 buy 1000 beer).
+
+Subtlety banked (not a bug — the two are equal in normal use): `FUN_0053d3c0`
+(office buy) reads/prices town stock via the **op's** town field (`+0xe`) but
+DECREMENTS town stock via the **office's** own town byte (`office+0x2c6`); since
+the office is resolved from `(partner, op_town)`, `op_town == office.town`
+always, and the port (which carries only `office.town`) matches. Submit with
+`town == office.town`.
+
+**Next (the last two trade opcodes):** a convoy cross-check (0x19/0x1a) would
+exercise `trade_op_convoy`'s per-member distribution + the inline 32-bit
+affordability shrink (quirk #83) — needs a moored convoy (the trade ops gate only
+on moored-town/cargo/embargo, not pm115's movement-op readiness gate). The four
+office+ship opcodes and `ships.c`'s cargo path are now live-validated.
+
 ## Roadmap — remaining semantic wrappers
 
 With the primitive landed, the rest are thin `call_function`/`submit_op` recipes
 or MCP wrappers, so the harness does things by name instead of by pixel:
 
-1. ✅ **`submit_op`** — DONE (pm116, above). Next: thin wrappers `trade(good,
-   amount, buy|sell, via)` / `move_ship(ship, dest)` / `set_route(...)` that pack
-   the family-specific record (`src/op_queue.h` `op_make_*`) and call `submit_op`.
-   The trade family (0x01/0x02/0x19/0x1a/0x58/0x59) exercises the PORTED handlers,
-   so a submit_op trade is a live cross-check of `src/trade_op.c` vs retail — but
-   it needs a valid ship/convoy/office + affordable gold (satisfy the guards first).
+1. ✅ **`submit_op`** — DONE (pm116). ✅ **`trade(good, amount, buy|sell, via)`**
+   — DONE (pm117, section above): the daemon `trade` command + MCP `trade` tool,
+   packing the family record via `op_make_trade` and submitting. Proven as a
+   byte-exact live cross-check of `src/trade_op.c` vs retail (5/5, office
+   buy/sell + the affordability solver). Remaining wrappers `move_ship(ship,
+   dest)` / `set_route(...)` follow the same shape (their handlers are unported
+   seams — RE on demand). A ship/convoy `trade` cross-check (the other four
+   trade opcodes) is the next validation chip.
 2. **`dismiss_dialog`** — RE the news/event popup's close (it pauses the sim + eats
    probe input; a direct call fixes the modal blocker without the click fix).
 3. **`open_screen(name)`** — RE the in-game screen-push (analogue of the menu's

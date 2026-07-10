@@ -289,6 +289,17 @@ def tool_submit_op(args):
     return [_text(json.dumps(r))]
 
 
+def tool_trade(args):
+    req = {"cmd": "trade",
+           "via": args.get("via", "ship"), "side": args.get("side", "buy"),
+           "good": args.get("good", 0), "amount": args.get("amount", 0),
+           "partner": args.get("partner", 0), "town": args.get("town", 0),
+           "timeout": args.get("timeout", 5.0)}
+    if args.get("owner") is not None:
+        req["owner"] = args["owner"]
+    return [_text(json.dumps(dsend(req)))]
+
+
 def tool_op_trace(args):
     r = dsend({"cmd": "op_trace", "clear": bool(args.get("clear"))})
     return [_text(json.dumps(r.get("trace", r), indent=2))]
@@ -468,6 +479,25 @@ TOOLS = [
          "w2": {"type": "integer"}, "w3": {"type": "integer"},
          "w4": {"type": "integer"}, "timeout": {"type": "number"}}},
      tool_submit_op),
+    ("trade", "MUTATING: do a trade by NAME — the thin wrapper over submit_op "
+     "that packs the trade-family record and submits it (no UI). via ∈ "
+     "{ship,convoy,office}; side ∈ {buy,sell}; good = 0..19 or a name "
+     "(grain,beer,skins,…); amount = INTERNAL units (barrel=200, load=2000); "
+     "partner = ship id / convoy id / office-owning merchant id (per via); "
+     "town = market town; owner = acting merchant (convoy only, defaults to the "
+     "player). The six opcodes drive the PORTED handlers, so a live trade "
+     "cross-checks src/trade_op.c vs retail. Read town/office stock + merchant "
+     "gold before & after (+ op_trace) to see the deltas. e.g. "
+     "{via:office, side:buy, good:beer, amount:200, partner:36, town:0}.",
+     {"type": "object", "properties": {
+         "via": {"type": "string", "enum": ["ship", "convoy", "office"]},
+         "side": {"type": "string", "enum": ["buy", "sell"]},
+         "good": {"type": ["integer", "string"]},
+         "amount": {"type": "integer"},
+         "partner": {"type": "integer"}, "owner": {"type": "integer"},
+         "town": {"type": "integer"}, "timeout": {"type": "number"}},
+      "required": ["via", "side", "good", "amount", "partner", "town"]},
+     tool_trade),
     ("op_trace", "ADVANCED: read the op-dispatch observer — proves a submitted "
      "opcode reached the action switch FUN_00535760. counts = per-opcode "
      "dispatch totals since arm (dispositive); recent = the last executed op "

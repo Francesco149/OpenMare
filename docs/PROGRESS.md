@@ -7,6 +7,67 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-10 (pm117) — TOOLING/VALIDATION: the `trade` wrapper LANDS over `submit_op` — and doubles as a byte-exact LIVE cross-check of the ported trade transaction: **every submitted trade reproduced `src/trade_op.c`'s deltas to the last gold piece across FOUR of the six trade opcodes** (office + ship buy/sell; every price-curve, clamp, and the affordability inverse-solver path)
+
+Executed pm116's pick #1 ("thin action wrappers over `submit_op`") and turned it
+into the highest-value thing it could be: a **live ground-truth check of already-
+ported code**. The trade family drives the PORTED handlers (`src/trade_op.c`), so
+a submitted trade both *does the thing by name* AND *proves the port matches
+retail*. Full reference: [`findings/engine-actions.md`](findings/engine-actions.md)
+§"`trade` — semantic wrapper + LIVE cross-check of the port".
+
+**What shipped:**
+
+1. **The wrapper** — `tools/probe_daemon.py` gains a `trade` command and
+   `tools/openmare_mcp.py` a `trade` tool (the agent's generic `probeSubmitOp`
+   stays the transport; packing is pure and lives DRY in the daemon). `via ∈
+   {ship,convoy,office}`, `side ∈ {buy,sell}`, `good` by id or name, `amount` in
+   internal units, `partner`/`owner`/`town`. `op_make_trade()` packs the 5-dword
+   record, mirroring `src/op_queue.c`. Refactored `submit_op` + `trade` onto a
+   shared `_submit_words()`. The six trade opcodes' record layout was re-confirmed
+   by decompiling **all six handlers** (ship `FUN_00537340/450`, convoy
+   `FUN_00539300`, office `FUN_0053d2b0/3c0`): every one reads `amount@+4,
+   good@+8, partner@+0xa, owner@+0xc, town@+0xe` — matching `op_make_trade`, and
+   correcting the old trade-window.md "op.ship = op[+0xe]" scramble (the ship is
+   `partner@+0xa`; `+0xe` is town).
+2. **The cross-check harness** — `tools/xcheck/xcheck.c` is a HOST build of the real
+   `src/trade_op.c` + `economy.c` + `ships.c`: fed the exact live-read pre-state,
+   it prints the PORT's predicted `(amount, cost, Δgold, Δtown, Δoffice)`.
+   `tools/xcheck/xtrade.py` drives the loop: read retail pre-state → predict →
+   submit via the `trade` command → poll the dispatch observer → read post-state
+   → compare. **The office-stock delta is a noise-free oracle** (only the player's
+   office touches it; town-9 measured 0 drift over the read windows, so the
+   concurrent economy sim can't contaminate the measurement).
+
+**Verified live** (INGAME `new_game.seg.jsonl` rng 19937, player = merchant 36;
+its lone office + its one ship (idx 109) both @ town 9) — **7 trades, all exact**,
+covering four opcodes: office_buy beer ×2000 (spans the T0 threshold; cost 522),
+office_buy skins ×400 (steep premium region + the town-stock clamp 245→200),
+office_sell beer ×2000 (sell curve + scarcity E64=2.2; +485), the **affordability
+inverse-solver** twice (grain ×200000 on 500 gold → 8000u/447; timber ×200000 on
+1500 gold → 50000u/1484), plus **ship_buy** beer ×1000 (op 0x02 + `ship_add_cargo`;
+cost 256) and **ship_sell** beer ×5000 (op 0x01 + the cargo clamp → 1000 held;
++240). Every `(Δgold, Δtown_stock, Δholder)` matched the port EXACTLY. This
+validates against the live engine: `econ_price_buy/sell` (the universal oracle,
+25+39 call sites), `econ_area_curve` (the piecewise integral, incl. a
+threshold-crossing span), `econ_solve_affordable` (`FUN_0052f3e0`),
+`trade_op_office_buy/sell` + `trade_op_buy/sell`, `ships.c`'s
+`ship_add_cargo`/`ship_reweigh`, and the whole `op_make_trade → submit_op →
+FUN_0054aa70 → FUN_00546870 → FUN_00535760 → handler` transport. The observer
+logged each opcode (0x01/0x02/0x58/0x59) with the exact submitted record.
+
+### Next session — likely picks
+
+1. **Convoy `trade` cross-check** — the last two trade opcodes (0x19/0x1a)
+   exercise `trade_op_convoy`'s per-member distribution + the inline 32-bit
+   affordability shrink (quirk #83), the slice office+ship don't touch. Needs a
+   moored convoy (the trade ops gate only on moored-town/cargo/embargo, not
+   pm115's movement-op readiness gate). `tools/xcheck/` is the ready harness.
+2. **`dismiss_dialog`** (pm116 pick #2) — RE the news/event popup close so a
+   direct call clears the modal (fixes the sim-pause blocker without the click fix).
+3. **`open_screen(name)`** (pm116 pick #3) — RE the in-game screen-push so
+   trade/office/shipyard open by name.
+
 ## 2026-07-10 (pm116) — TOOLING: the `submit_op` primitive LANDS + is verified live — one RPC pokes a 0x14-byte synced-Operation record and calls `FUN_0054aa70(0x6df2f0,…)`, the engine dispatches it through `FUN_00535760`, and a single-session dispatch observer proves arrival; opcode 0x27 mutated a live town record by EXACT deltas
 
 Executed pm115's pick #1 ("one primitive unlocks the whole catalog"). The
