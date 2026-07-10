@@ -65,6 +65,29 @@ Representative groups (✅ = already ported in `src/`, host-tested). The bare
 | **news / diplomacy** | 0x89-0x8e (`FUN_006356d0`/`635990`/`635b80`/`635cd0`/`635de0`/`633af0`) | logbook/news/relation entries | the `FUN_0054de90` neighbourhood (pm113 pick 2) |
 | **player / session** | 0x94 (turn advance, walks players `DAT_006e55d0`), 0x96/0x9f/0xa0, **0xa6** (set active players → `DAT_006cbb94+0x1d4`, 500B ×4-stride; sets each merchant `+8`), 0xbd (network-failure dialog) | multiplayer / player-slot | 0xa6 is the descriptor player-id slot table (ties to `DAT_006dfc14`, the player index) |
 
+### Worked example — "set a ship's route waypoint" (the user's example)
+
+Pinned down (pm115): **opcode 0x15 → `FUN_00509b90`** IS the "send ship to town"
+order. `__thiscall` on the SHIPS container (the fixed struct **`0x6dd7a0`**: `+4`
+ship-view array `0x6dd7a4` stride 0x180, `+8` convoy array `0x6dd7a8` stride 0x3c,
+`+0xf4` ship count `0x6dd894`). Args from the op record: `(ship_idx, mode, p4,
+dest_town)`. With `mode==0` it writes `ship+0x38 = dest_town`, sets `ship+0x138`,
+flips ship state `+0x134 → 1`, and departs via `FUN_00501680(ship, 0)` when the
+dest differs from the current town `ship+0x39`. So either submit op
+`{0x15, ship, 0, 0, dest}` or call directly:
+`call_function(0x509b90, ["0x6dd7a0", ship, 0, 0, dest], abi="thiscall")`.
+
+**Gate (learned live):** the body only runs if `FUN_00519c40(ship_record)` passes
+— a **ship-readiness** check (`ship+0x40 ≥ 0x14` crew/hold, plus cargo/state at
+`+0x120/+0x42/+0x15c`). A direct call on the player's first ship (idx 109, owner
+36, docked at town 9 but with many `0xffff`/unprovisioned fields) **no-op'd** —
+the guard rejected it. So the recipe is right but needs a *ready* ship (or a
+convoy — the player commands convoys; the convoy-level order may be a sibling
+opcode). Finding a ship that passes `FUN_00519c40` and re-issuing is the next
+iteration — a textbook example of the call → find-the-guard → satisfy-it loop
+this whole approach runs on. (Companion: 0x18 `FUN_00509d10` = attach ship to
+convoy; 0x0c `FUN_00508660` = dock + unload.)
+
 ## Roadmap — wiring the semantic action API
 
 Turn these into first-class MCP tools (or `call_function`/`poke_memory` recipes),
