@@ -405,7 +405,7 @@ class ProbeDaemon:
             if cmd == "setgold":
                 return {"ok": True,
                         "gold": x.probe_set_gold(int(req["gold"]),
-                                                 int(req.get("merchant", 0)))}
+                                                 int(req.get("merchant", -1)))}
             if cmd == "mspertick":
                 return {"ok": True,
                         "ms_per_tick": x.probe_set_ms_per_tick(int(req["ms"]))}

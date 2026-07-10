@@ -5820,6 +5820,7 @@ const PROBE_GW_MERCHANTS = PROBE_GW + 0x78;   // ptr → merchant[0x650 each]
 const PROBE_GW_MSPT0     = PROBE_GW + 0x8d4;  // u32 ms/tick speed-mode 0 (468)
 const PROBE_GW_MSPT1     = PROBE_GW + 0x8d8;  // u32 ms/tick speed-mode 1 (2 in-game)
 const PROBE_GW_TICKING   = PROBE_GW + 0x914;  // i32 bool; 1 once in-game
+const PROBE_PLAYER_IDX   = 0x6dfc14;          // u8 DAT_006dfc14 — local human player's merchant index (src/ships.h:250). NOT 0: merchant 0 is an AI competitor.
 
 // Mouse-button WM_* codes + the MK_* held-button wparam for the DOWN edge.
 const PROBE_BTN = {
@@ -6032,6 +6033,19 @@ function probeMerchantPtr(i) {
     return base.add(i * 0x650);
 }
 
+// The local human player's merchant index (DAT_006dfc14), or 0 as a fallback.
+// Dogfood-confirmed 2026-07-10: player = index 36 of 37 (NOT 0 — merchant 0 is
+// an AI competitor with ~964k gold vs the player's 30k HUD cash). merchant+0 IS
+// gold (player[36]+0 == 29808 == the HUD odometer); merchant+8 (u16) == 0 marks
+// the active player (AI have +8 != 0, src/ships.h:257).
+function probePlayerIdx() {
+    try {
+        const i = rva(PROBE_PLAYER_IDX).readU8();
+        const n = rva(PROBE_GW_MERCOUNT).readU16();
+        return (i < n) ? i : 0;
+    } catch (e) { return 0; }
+}
+
 // Curated live state — the MCP's game_state. Everything best-effort: fields
 // that fault (world not built yet) come back null rather than throwing.
 function probeCuratedState() {
@@ -6052,7 +6066,7 @@ function probeCuratedState() {
     try {
         if (st.game_mode === 10) {
             // VERIFIED live (2026-07-10 harness dogfood): counts, clockword,
-            // merchant-0 gold, AND tick@+0x14 all read correctly off
+            // player gold, AND tick@+0x14 all read correctly off
             // GAME_WORLD@0x6de4a0. tick was CONFIRMED by watching a date
             // rollover: clockword 195→196 came with a +253≈256 tick delta
             // (TICKS_PER_DAY), and tick/256 = a day-count from a ~year-0 epoch
@@ -6066,8 +6080,13 @@ function probeCuratedState() {
             st.town_count     = rva(PROBE_GW_TOWNCOUNT).readU32();
             st.office_count   = rva(PROBE_GW_OFFCOUNT).readU16();
             st.merchant_count = rva(PROBE_GW_MERCOUNT).readU16();
-            const m0 = probeMerchantPtr(0);
-            if (m0 !== null) st.gold = m0.readS32();
+            // gold = the HUMAN PLAYER's cash (merchant DAT_006dfc14 + 0), NOT
+            // merchant 0 (an AI competitor). Dogfooded 2026-07-10: player idx 36,
+            // player[36]+0 == 29808 == the HUD odometer; merchant 0 read ~964k.
+            const pidx = probePlayerIdx();
+            st.player_idx = pidx;
+            const pm = probeMerchantPtr(pidx);
+            if (pm !== null) st.gold = pm.readS32();
             // UNVERIFIED: worldtick.h's ms_per_tick@+0x8d8 / ticking@+0x914
             // both read 0 live while the sim is demonstrably running (clockword
             // advancing) — those two offsets don't match the live object.
@@ -6260,8 +6279,13 @@ const PROBE_RPC = {
     },
     // ── cheats ──
     probeSetGold: function (n, merchant) {
-        const m = probeMerchantPtr(merchant | 0);
-        if (m === null) throw new Error('merchant ' + (merchant | 0) +
+        // merchant < 0 / null / undefined ⇒ the human player (DAT_006dfc14).
+        // Hardcoding 0 (the old default) pokes an AI competitor, which is why
+        // pm113's set_gold "round-trip" never moved the HUD (wrong merchant).
+        const idx = (merchant === undefined || merchant === null || merchant < 0)
+                    ? probePlayerIdx() : (merchant | 0);
+        const m = probeMerchantPtr(idx);
+        if (m === null) throw new Error('merchant ' + idx +
                                         ' not available (world built?)');
         m.writeS32(n | 0);
         return m.readS32();

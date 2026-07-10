@@ -271,7 +271,7 @@ def tool_call_function(args):
 
 def tool_set_gold(args):
     return [_text(json.dumps(dsend({"cmd": "setgold", "gold": args["gold"],
-                                    "merchant": args.get("merchant", 0)})))]
+                                    "merchant": args.get("merchant", -1)})))]
 
 
 def tool_set_sim_speed(args):
@@ -425,8 +425,9 @@ TOOLS = [
          "argt": {"type": "array"}, "ret": {"type": "string"},
          "abi": {"type": "string"}, "timeout": {"type": "number"}},
       "required": ["va"]}, tool_call_function),
-    ("set_gold", "CHEAT: set a merchant's gold (default merchant 0 = the "
-     "player). World must be built (INGAME).",
+    ("set_gold", "CHEAT: set a merchant's gold. Default (merchant omitted) = the "
+     "human PLAYER (DAT_006dfc14, NOT merchant 0 — that's an AI competitor). "
+     "World must be built (INGAME).",
      {"type": "object", "properties": {
          "gold": {"type": "integer"}, "merchant": {"type": "integer"}},
       "required": ["gold"]}, tool_set_gold),
