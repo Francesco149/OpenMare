@@ -7,6 +7,63 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-10 (pm119) — PORT: the convoy at-sea step `FUN_00502110` + its whole callee tree lands in `src/ships.{c,h}` — the "last big at-sea black box" is now **byte-faithful C**, host-tested (`test_ships` 193→259)
+
+Executed pm118b's pick #1 (port convoy movement) end-to-end, following the
+plan's recommended split as three committed, host-tested units:
+
+- **Phase A — the leaf prims** (`b50ab9f`): `convoy_resync` (`FUN_00501be0`,
+  re-derive type-mask/min-speed/leader-status/towns/capacity from members),
+  `convoy_set_anim` / `convoy_wreck_to_sea` / `convoy_dock_prep`
+  (`0x50a240`/`0x505c30`/`0x501e10`) and `ship_is_ready` (`0x519c40`, the pure
+  leader-readiness gate shared with opcode 0x15). No new driver seams; +36 checks.
+- **Phase B — the leader handover** (`0ac2d97`): `convoy_reelect_leader`
+  (`FUN_005017f0`, 996B) — keep-alive-leader, else the merchant cascade (ready
+  member + trade-route handover → side-record member + regroup → any member →
+  adopt first+owner) or the fleet cascade (healthy+side-record → healthy+alloc).
+  Caught + reproduced retail's cursor semantics: the fleet path advances
+  `convoy.leader` PAST the end on total failure, so a dead convoy leaves
+  `leader >= ships_size` (the caller's "no leader" sentinel). +24 checks.
+- **Phase C — the driver + derelict** (`7e57b07`): `convoy_move_step`
+  (`FUN_00502110`, 2271B) + `convoy_spawn_derelict` (`FUN_005029f0`). Leader
+  16.16 move + MOVED latch → member propagate/wear (quirk #78: human 1HP on
+  `tick&3`, AI/fleet 1HP on the 0x28/0x50/0x78 phase)/cull-to-sea → waypoint
+  resolve (sail-on / resync+aim+anim / fleet-loner / open-sea-derelict-or-notice
+  / dock / autoroute-arrived / blockade). +66 checks; 259/259 green;
+  worldsave/worldstate unaffected.
+
+**Faithful quirks reproduced.** (1) The driver reuses `param_1` (the every32
+flag) as its return byte, so the blockaded-autoroute path returns every32
+unchanged — `result` inits to every32 and only some paths override it. (2) The
+entry leader (`pbVar18`) is captured ONCE and used for all arrival reads even
+after a re-elect/cull swaps `convoy.leader` — a rare incoherence that never
+crashes (culled leaders return 0 before the aim path). (3) `convoy+0x24`
+(`convoy_t.word24`) gates the open-sea derelict spawn (`< 0x7fff`); the convoy
+ctor memsets it to 0xffff, so the default SUPPRESSES derelict — a calloc'd
+convoy would wrongly enable it, so the field carries a load-bearing default.
+
+**Seam surface.** The step reaches the still-unmodeled side pools + town flags +
+UI notices through 12 NULL-able `ships_env_t` seams (the biggest env growth yet:
+`town_flags` / `drift_nudge` / `human_notify` / `member_view_detach` /
+`wreck_alloc` / `view_wreck_event` / `merchant_gold[_set]` /
+`trade_route_release` / `side_record_alloc` / `merchant_touch`). The whole C++
+`__try` member-death view swap folds into one opaque `member_view_detach` seam.
+No new engine quirks (this ports already-documented behavior).
+
+### Next session — likely picks
+
+1. **The convoy PUMP** (`FUN_00506720`'s convoy walk, findings/ships-convoys.md
+   "Convoy pump") — the status switch that CALLS `convoy_move_step` / the dock/
+   disband band. Now that the at-sea step + resync + destructor exist, the pump
+   is the natural composer, but it still leans on the merchant/town arrays +
+   op-queue (the standing data-model blocker).
+2. **Wire a live convoy cross-check** — the `xtrade_convoy.py` harness already
+   drives a moored player convoy; extend it to send a convoy to sea (op 0x18
+   attach a 2nd ship, then depart) and validate `convoy_move_step`'s movement/
+   wear against the live engine tick-by-tick (the byte-exact oracle pattern).
+3. **`FUN_0054de90`** (last case-0 daily callee — the merchant news/logbook walk)
+   or wire the trade window's price rows to the loaded `econ_town_t`.
+
 ## 2026-07-10 (pm118b) — RE: convoy movement `FUN_00502110` READ + port-planned — the "last big at-sea black box" is characterized, and it turns out to be the **most port-ready remaining ships chip** (composes mostly EXISTING `ships_env_t` seams, not a new subsystem)
 
 Follow-on to pm118 (the live convoy context made this the natural next read).

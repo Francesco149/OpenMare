@@ -35,14 +35,18 @@
  *       penalty / free-hold recompute, x87 cargo-value r2-verified). The
  *       ware-unit rule reuses economy.h's econ_barrel_flag (the same retail
  *       0x672c14 table); the fitting weight/crew tables are dumped here.
+ *     - the convoy at-sea step (the "convoy" block at the foot of this header):
+ *       convoy_move_step (retail 0x502110) + its callees convoy_reelect_leader
+ *       (0x5017f0), convoy_resync (0x501be0), convoy_spawn_derelict (0x5029f0),
+ *       and the leaf prims (0x50a240/0x505c30/0x501e10) + ship_is_ready
+ *       (0x519c40). Reaches the unmodeled side pools (trade-route ring,
+ *       side-record, wreck) + town flags + UI notices through NULL-able seams.
  *
  *   NOT here yet (the next slice — see the findings doc):
  *     - the per-tick state machine walk itself (retail 0x506720's three
- *       list loops + the five fleet-slot daily pump); this module's
- *       primitives are exactly what it composes;
- *     - convoy movement (retail 0x502110 — now READ + port-planned, see
-       findings/ships-convoys.md "Convoy movement"; composes mostly EXISTING
-       env seams, the most port-ready remaining chip) and the convoy pump;
+ *       list loops + the five fleet-slot daily pump) AND the convoy PUMP
+ *       (the status switch that CALLS convoy_move_step); this module's
+ *       primitives — now including the convoy at-sea step — are what they compose;
  *     - the in-port AI/autotrade think band (retail 0x518860/0x518b80);
  *     - the side-record pool at SHIPS+0x0 (payload identity unknown);
  *       only the "has one" gate (ship->side_record) is modeled;
