@@ -7,6 +7,56 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-07-10 (pm122) — PORT: the ship walks land — **`FUN_00506720` is COMPLETE**: `ships_tick` is the whole retail SHIPS per-tick step in C, host-tested (`test_ships` 407→475)
+
+Immediate follow-on to pm121 (same session): the port-list and sea-list
+walks + their callee layer, byte-read then ported (`4ac9977`):
+
+- **`ship_depart_prep`** (`FUN_00516bc0`, upgraded from a seam to a port):
+  harbor-point park via the existing `town_approach` seam (the same
+  `0x6ddbb0` table) + route plot via the NEW `nav_plot` seam
+  (`FUN_00445010` + the `FUN_005169c0` eta estimate).
+- **`ship_launch`** (`FUN_005090e0`): the cast-off — with the lone-ship
+  in-transit ledger asymmetry pinned (lone ships post BOTH town ledgers
+  at the DEST; the convoy gate posts src/dest split; the finish-dock
+  reverses both at the dest).
+- **`ship_depart_veto`** (`FUN_00519eb0`): the AI convoy-pooling step —
+  join an OPEN waiting convoy on the same leg, else form a 5-day join-me
+  convoy (`convoy_form`), else sail alone. With it came the **convoy
+  allocation band**: `convoys_grow`/`convoy_init`/`convoy_wrap`/
+  `convoy_form` (`FUN_00509ae0`/`FUN_00501680`/`FUN_005062f0`/
+  `FUN_00509b90`); `convoy_t` gains `side_handle` (+0x02).
+- **`ship_wreck_snap`** (`FUN_00517170`) and the wreck rows: player hulks
+  persist snapped to the harbor, AI/fleet wrecks are destroyed (with the
+  ship-list window purge seam, event 0x17).
+- **`ships_tick`** composes it all: counters → fleet-daily seam (tick-of-
+  day 0x6f) → port walk → sea walk → convoy walk → storm tick (&7). The
+  sea 0xf row runs the pm120-validated `ship_move_step` with the every32
+  idle-age recovery, the loss path (loss-notice seam + crew-death op
+  0x16), dock / blockade-bounce / restricted-dock ambush / autoroute
+  wrap-and-band-handoff arrival resolution; loners wrap into convoys.
+
+`FUN_00518860` (lone-ship autotrade), `FUN_00514000` (fleet daily) and
+`FUN_00519d90` (loss message) stay seams — the AI/trade-route/fleet
+subsystems. 8 new NULL-able `ships_env_t` seams; +68 checks; full suite
+green. **Every instruction of the retail SHIPS pump (5519 bytes) plus its
+whole non-seam callee tree is now accounted for in `src/ships.c`.**
+
+### Next session — likely picks
+
+1. **Wire `ships_tick` live**: a `worldtick_hooks_t` slot for the SHIPS
+   pump over loaded missav state — needs worldsave/worldstate to
+   deserialize the retail ship/convoy records into `ships_t` (the .pat
+   field maps are in this doc; the runtime views exist). That makes ships
+   SAIL in the drop-in's sim, and the xmove harness can then validate the
+   pump tick-by-tick against retail (the pm120 oracle pattern, now for
+   the full step).
+2. **`FUN_0054de90`** (last case-0 daily callee) or wire the trade
+   window's price rows to the loaded `econ_town_t`.
+3. The piracy band (0x50d9e0/0x515360/0x505c90/0x50bc40) once a battle
+   model exists; the trade-route exec band (0x503230 + the 0x6130b0
+   attach) as its own campaign.
+
 ## 2026-07-10 (pm121) — RE + PORT: the **convoy PUMP** (`FUN_00506720`'s convoy walk) lands in `src/ships.{c,h}` — the full in-port↔at-sea convoy lifecycle is now byte-faithful C, host-tested (`test_ships` 262→407)
 
 Executed pm120's pick #1 end-to-end in two committed units, per the

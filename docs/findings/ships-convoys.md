@@ -634,7 +634,63 @@ Matches p3-lib `calculate_travel_time`'s factors (CAPACITY_FACTOR_MAX
 4096, HEALTH_FACTOR_MAX 256) — the fourth byte-exact p3-lib
 cross-confirmation in this subsystem.
 
-## Departure `FUN_005090e0(ship*, id)` + `FUN_00516bc0`
+## The ship walks — PORTED (pm122): `ships_tick` = the COMPLETE `FUN_00506720`
+
+The port-list and sea-list walks (`src/ships.c port_walk`/`sea_walk`) and
+the composed step `ships_tick` (counters → tick-of-day-0x6f fleet-daily
+seam → port → sea → convoy walks → every-8th-tick storm tick) landed with
+their callee layer, all byte-read:
+
+- **`FUN_00516bc0` depart prep — PORTED** (`ship_depart_prep`, replacing
+  the short-lived seam): zero velocity, park on the CURRENT town's
+  harbor point (the `0x6ddbb0` table = the existing `town_approach`
+  seam) with fraction 0, and when `route == NULL` plot one via the new
+  `nav_plot` seam (`FUN_00445010` + eta = tick + `FUN_005169c0`),
+  `waypoint = 0`, `avoid_latch = 0`, anim-kind fold (`>7 → 2`, else
+  `(k-4)&7`).
+- **`FUN_005090e0` launch — PORTED** (`ship_launch`; see the legacy
+  section below for the original read). NB the LONE-ship in-transit adds
+  hit BOTH `+0x370`/`+0x670` at the DEST town, while the convoy gate
+  (`FUN_00501eb0`) posts `src+0x370` / `dest+0x670` — and the finish-dock
+  reverses both AT the dest. Merchant stats behind `merchant_voyage`.
+- **`FUN_00519eb0` AI depart veto — PORTED** (`ship_depart_veto`): scans
+  the active convoy list for an OPEN (`flags & 2` clear) status-1 convoy
+  with the same town+dest → JOIN (pop off the port list into the member
+  list, `flags32 |= 0x4002`, own route freed); else unless > 10 open
+  convoys are already waiting, FORM one (`FUN_00509b90(id, 0, 5 days,
+  dest)`); else sail alone (status 2).
+- **`FUN_00509b90` form / `FUN_005062f0` wrap / `FUN_00501680` ctor /
+  `FUN_00509ae0` grow — PORTED** (`convoy_form`/`convoy_wrap`/
+  `convoy_init`/`convoys_grow`): the convoy allocation band. Grow adds
+  0x20 records threading the free list from the (== old size) free head;
+  the ctor memsets the `+0x24` region 0xff (word24 + the `+0x02`
+  side_handle now modeled) and ORs `flags32 |= 0x4401` into whatever was
+  there (uninitialized on a fresh grow — the port zeroes, a deviation);
+  the wrap copies owner/type/towns/capacity + `counter = 0x100`, ctor
+  flags 2; form uses ctor flags 0 (OPEN, joinable) for a real leg else 3,
+  `counter = days<<8`.
+- **`FUN_00517170` wreck snap — PORTED** (`ship_wreck_snap`): harbor
+  point of town → prev_town → dest_town → 0.
+- **`FUN_00519d90`** (the human ship-loss message, 0x1b-coded record from
+  ship type/coords/crew/side-record) stays a seam (`loss_notice`), as do
+  `FUN_00518860` (the lone-ship autotrade executor over the trade-route
+  pool — `ai_autotrade`) and `FUN_00514000` (the fleet-slot daily:
+  dissolve-flagged slots destroy their ships, else per-ship AI
+  `FUN_0051a4c0` + 8-byte-record list decay — `fleet_daily`).
+
+Walk rows worth their salt (all in the port): port case 0's human
+presence-clear fires on a TOWN CHANGE or once a day (`(u8)tick == 0`);
+case-2's cast-off bounces off a frozen port into a one-day wait
+(counter 0x100) BEFORE the launch; case 4 suspends autotrade
+(`flags136 1→2`) as it moors; the port wreck row destroys AI/fleet hulks
+but PERSISTS player wrecks (snapped to the harbor, crew/health zeroed);
+the sea 0xf arrival distinguishes dock / frozen-or-blockade bounce
+(human autotrade notified via `FUN_004d5900`, AI nudged via
+`FUN_0051a2c0`) / restricted-dock ambush-check re-splice / autoroute
+wrap+band handoff; and sea loners (0x12) wrap into fresh convoys at the
+convoy-list head every tick.
+
+## Departure `FUN_005090e0(ship*, id)` + `FUN_00516bc0` (original read)
 
 Launch (state 2 → sea list): stamp `+0x44` = tick; `FUN_005182b0`
 (recompute load `+0x118` — quantizes wares to barrel/load units via the
