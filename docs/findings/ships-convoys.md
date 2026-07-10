@@ -253,25 +253,156 @@ idle days 0–7).
 | 10 (0xa) | | see sinking row |
 | default | | destroy |
 
-### Convoy pump (status values shared with ships)
+### Convoy pump (status values shared with ships) — FULL READ (pm121)
 
-Only the observed effects; the deep handlers (`FUN_00502110` = convoy
-movement, 2271B; `FUN_0050a580`, 1368B; `FUN_0050bc40`, 909B;
-`FUN_00505c90`, 1522B) are **deferred** — each is its own read.
+pm95's surface table, upgraded to a full read of the walk + every callee
+(pm121). The piracy band (0x12's deep handlers) and the trade-route exec
+band (`FUN_00503230` + 0x6130b0/0x60234c/0x611d80/0x5fbfe0) remain
+characterized-not-ported — each leans on its own subsystem (see below).
+
+**Walk guards (run BEFORE the status switch, per convoy):** members-head
+(`+0xa`) `>= ships_size` (empty) → unlink from the active list +
+`FUN_0050a3d0` (free); leader (`+0x10`) `>= ships_size` (no leader) →
+`FUN_0050a580` (disband). Dead convoys are reaped here every tick.
 
 | conv status | behavior |
 |---|---|
-| 0 | leader in port: town frozen → members' clocks reset (status 2 wait); autoroute leader (`+0x132` valid vs `DAT_006dd72a`) → `FUN_00519c40`/`FUN_00519ba0` gates → `FUN_00503230` (continue route, 1725B unread); else `+0x136` storm-flag clear + **Operation `{owner,0,0,town,0x22,convoy}`**; leader==dest → aging pass over members, else propagate status 1. |
-| 1 | arriving: members → status 1, decrement `+0x138`, convoy+0x16 = max; when 0 → `+0x1e=+0x1c`, status = (leaderdest ? 2 : 0) propagated |
-| 2 | undocking: counter to 0x40 (syncs leader `+0x138`); at 0 `FUN_00501eb0` (member count/veto?) + `FUN_006135c0(leader)` + `FUN_00503cf0` (member speeds = convoy speed>>1), health floor 0x20; at 0x40 **disperse to sea**: status 0xf, leader spliced into x-order list, members: load recompute `FUN_005182b0`, status 0xf, `+0x39=0xff`; same-owner flag maintained; `FUN_00503b50()` if pure. |
-| 3 | docking: counter to 0x40 (at 0 `FUN_006132c0(leader)`, members `+0x3c│=0x1000`, `+0x15c=0`); at 0x40: **credit `+0x20` money to the owner** (`FUN_005303c0` accessor, quirk #61), human owner + non-autotrade leader → **Operation `{owner,0,0,+0x1c,3,leader}`**, member `+0x138` cleared, `FUN_005017f0` gate → maybe `FUN_0050a580` (disband?, 1368B unread). |
-| 4 | moor into town: members → status 6 (`+0x3c│=0x20`); convoy relinked from the active list into **`town+0x820`** (the town's convoy list, next to the ship lists +0x81c/+0x81e); invalid town → status 0xf. |
-| 9 | `FUN_00503930()` (181B, unread) |
+| 0 | leader in port. `flags & 0x10` (disband requested) → `FUN_0050a580`. Else: **human owner** + leader autotrade (`+0x136 & 1`): route slot valid (`+0x132 < DAT_006dd72a`) && `FUN_00519c40` && `FUN_00519ba0` → `FUN_00503230` (continue trade route); else leader `+0x3d │= 8`, `+0x136 &= 0xfc`, **Operation `{owner,0,0,cur_town,0x22,leader}`** (autoroute-halted notice). **AI owner**: `FUN_00518b80(leader)` think; then leader counter floored to 0x200. Then: leader dest==cur → idle-aging pass over all members (0x200-dirty variant); dest≠cur → leader `prev←cur`, leader status ← 1, per member: human-owned → `FUN_00535400(member.town, owner)` (presence-tracker clear, quirk #97); AI-owned → `dest ← convoy.dest_town`, dest≠cur → `FUN_00519b50` (AI brain retarget) else `FUN_00509f80` (release, already home); then `FUN_00501be0` resync (propagates the leader's status 1). |
+| 1 | waiting-to-depart (also the frozen-port bounce target): members → status 1 + dirty 0x20, member counters decrement, convoy counter = max(member counters); idle-aging per member; at counter 0 → `prev_town ← town`, status = (dest_town ≠ town) ? 2 : 0, propagated to all members. |
+| 2 | undocking: at counter 0 → `FUN_00501eb0` (**departure gate**, full read below); returned 1 → `FUN_006135c0(leader,0)` (view undock) + `FUN_00503cf0` (member speeds = convoy speed>>1) + **`flags32 = 0x20`** (assignment). Counter ≠ 0 → ++, syncing leader `+0x138`; at 0x40 **disperse to sea**: status 0xf, counter 0, `town = 0xff`, **`flags32 = 0xffffffff`** (r2 @0x507573 — all-ones view-event mask; flags32 is view-consumed, pm120), leader spliced at the `+0xea` anchor (`FUN_0050ce50`), `flags │= 2`, members: `FUN_005182b0` reweigh, dirty │= 0x28, status 0xf, cur town 0xff, owner≠convoy-owner clears flag bit1; pure (`flags & 2`) → `FUN_00503b50` (AI patrol-op enqueue, below). |
+| 3 | docking: counter++ to 0x40 (at old==0: `FUN_006132c0(leader)` view dock, members dirty │= 0x1000 + `+0x15c = 0`; leader `+0x138` syncs); at 0x40: status ← 0, `FUN_00519c90()` per member (finish docking), merchant owner: `payout (+0x20) > 0` → gold += payout (`FUN_005303c0`), human + leader non-autotrade → **Operation `{owner,0,0,town,3,leader}`**; payout=0, leader+convoy counters 0, `FUN_005017f0` re-elect; **disband unless** (re-elect ok && pure `flags&2` && !`flags&0x10`) → `FUN_0050a580`. Mixed (captain-service) convoys ALWAYS settle+disband on dock. |
+| 4 | moor into town: town invalid (≥ town count) → status 0xf, idle. Else status ← 6, members status 6 + dirty 0x20, unlink from the active convoy list, push onto **`town+0x820`** (the town's moored-convoy list). |
+| 9 | battle-wait: `FUN_00503930()` — members forced to status 9 (dirty 0x20, counter 0), counters ++ to 0x20; at 0x20 dirty │= 0x80 + speed = 0 (decelerate-to-stop while a battle resolves; the counter==0 view branch is dead code — fresh members start at 0). A status-9 convoy is the AMBUSH anchor `FUN_0050ba80` looks for (below). |
 | 0xa | `+0x16` counts down, then as 0xb (idle) |
 | 0xb, 0x13 | idle |
-| 0xf, 0x16 | at sea: player counter; `FUN_00502110(every32)` = **convoy movement** (2271B, PORTED pm119 as `convoy_move_step` — see the dedicated section below; arg = the every-32-ticks flag); arrival → unwrap: leader keeps sailing solo (`FUN_0050d040` + relink or `FUN_0050ce50`), autoroute leaders hand off to the trade-route exec band, stray members culled |
-| 0x12 | escort/attack: relink order-entity if unlinked (`FUN_0050ce50(x,0xffff)` — appends at the +0xea anchor); `+0x16`/leader `+0x138` sync-decrement; every 4th tick (`tick & 3 == 0`) `FUN_0050d9e0` + `FUN_00515360` checks (interception?); `FUN_00505c90(&cursor)` (1522B unread); `FUN_00502110(1)`; arrival → dock via `FUN_0050bc40` |
+| 0xf, 0x16 | at sea: player counter; `FUN_00502110(every32)` = **convoy movement** (PORTED pm119 `convoy_move_step`, VALIDATED pm120). ret==0 (arrived/stopped) + leader valid: status==0x14 (autoroute-arrived) → unwrap: unlink convoy, order-unlink leader, `FUN_0050ba80` **ambush check** (below; battle started → done); else `FUN_00535400(town,owner)` + trade-route attach band (`FUN_006130b0` <0xff → `FUN_0060234c`, else `FUN_00611d80`+`FUN_005fbfe0`). status≠0x14 → order-unlink leader + order-unlink any member with stale x-links. ret==1 (sailing): leader's `+0x8`==cid → follow-target upkeep (`+0x3a`/`FUN_0050b030`; no route or target gone → zero velocity) + `FUN_0050d0c0` re-sort; `+0x8`≠cid (inconsistent) → `FUN_005017f0` re-elect. |
+| 0x12 | pirate/escort cruise (the PIRACY BAND — deep handlers read pm121, still unported): relink order-entity if unlinked (`FUN_0050ce50(x,0xffff)`); counter/leader-`+0x138` sync-decrement; `flags & 0x40` (engage-forced) → validate the marked target (`+0x50` sailing) → **`FUN_0050bc40` ENGAGE** (below); else every 4th tick `FUN_0050d9e0` (target scan) + `FUN_00515360` (engage decision) → same engage path. Then: leader has no route → `FUN_00505c90` (cruise/retarget, below; returned 1 → convoy absorbed home, done); `FUN_00502110(1)` move; ret==0 → unlink + (leader valid → order-unlink, `prev←town`, `FUN_00611d80`+`FUN_005fbfe0` re-route band; else `FUN_0050a3d0` free); ret==1 → `FUN_0050d0c0` re-sort. |
 | default | disband: `FUN_00509f80(member)` each + `FUN_0050a3d0(convoy)` (free) |
+
+### Convoy pump callees — READ (pm121)
+
+**`FUN_00501eb0` (606B) — the departure gate** (convoy case 2 at counter 0;
+`ecx` = convoy; returns bool "departing"). Leader invalid → status 0, ret 0.
+Leader fails `FUN_00519c40` (ready) or `FUN_00519ba0` (manned) → convoy
+status 0, `flags32 │= 0x20`, leader `dest ← dest? no: +0x38 ← +0x39`
+(cur), status 0, **dirty word `= 0xa0`** (assignment, r2 @0x502102), ret 0.
+Dest town valid + frozen/blocked (`town+0x2c8 & 0x4000200`) → convoy status
+← 1, counter = 0x100, `flags32 │= 0x20`, leader dest ← dest town, status 1,
+**dirty `= 0xa0`** (@0x501f56), counter 0x100, `FUN_00516840` route free,
+ret 0 (the case-1 row then counts the 0x100 back down — the frozen-port
+retry loop). Else DEPART: `FUN_00516bc0()` (leader departure prep), player
+owner → `FUN_0044f940` view route purge, `flags &= ~0x10`; per member:
+unmanned (`FUN_00519ba0`) → dirty │= 0x40, dest←cur, convoy `flags32 │=
+0x4020`, `FUN_00509f80` release, status 0; manned → **cargo-in-transit
+accounting**: `dest_town (+0x1f)` valid → `town[dest_town]+0x670[24] +=
+member cargo (+0x54, 24 dwords)` and always `town[town(+0x1c)]+0x370[24] +=
+same` (the town economy's outbound/expected-goods ledgers,
+economy-records.md); owner≠convoy-owner clears flag bit1; member status ←
+2, `+0x37 ← convoy.town`, `+0x38 ← dest_town`, dirty │= 0x20, eta (+0x48)
+= leader's. Then `prev_town ← town`, `FUN_00501be0` resync, status ← 2,
+counter = 1, ret 1.
+
+**`FUN_00503cf0` (69B)** — every member `speed (+0x30) = convoy.speed >> 1`.
+
+**`FUN_00503930` (181B)** — battle-wait member sync (see case-9 row).
+
+**`FUN_00509f80(id) (630B) — convoy member release** (the universal "pop a
+ship out of its convoy" used everywhere): no-op unless the convoy status ∈
+{0,1,2,3,4,5,0xf,0x12}. Unlink from the member chain, ship dirty │=
+0x1068, `ship.convoy = 0xffff`, side-record invalid (`+0x42 >= side_count`)
+→ `+0x15c = 0` (autoroute off). Re-place by convoy status: 0/1/4 → ship
+status = same, counter 0, all three towns ← convoy.town, push port list;
+2/3 → leader keeps the convoy's status (+ prev/cur ← town, dest ←
+dest_town) and **releases every remaining member recursively**; non-leader
+→ status 3 (docking) with counter = (convoy status 3 ? convoy counter :
+0x40 − counter clamped ≥ 0), towns ← town, push port list; 5 → status 0,
+push port list; 0xf → non-leader order-spliced after the leader
+(`FUN_0050ce50`) with speed/velocity zeroed, push SEA list, status 0xf, cur
+town 0xff, leader again recursive-releases the rest; 0x12 →
+`FUN_005017f0` re-elect only. Always `convoy.flags32 │= 0x4000`.
+
+**`FUN_0050a3d0(cid) (267B) — convoy free**: open convoy-list window purge
+(`DAT_006ce6d0` → `FUN_00494a80`), **destroy** every remaining member
+(`FUN_00507fb0` — members must be released BEFORE freeing if they are to
+survive), unlink from the active list, push onto the free-convoy list
+(`+0xe4`) unless already linked there, status = 0xff.
+
+**`FUN_0050a580(cid) (1368B) — disband + the convoy-captain freight
+settlement** (SEH-guarded view lock `FUN_0051a850`/`0x51aab0`): status 6
+(moored) → unlink from `town+0x820`, relink to the active head, convoy +
+members status 0 counter 0. Then, merchant owner + MIXED convoy (`flags &
+2` clear — the captain-service case) + completed leg (`town` valid &&
+`town == dest_town` && `prev_town != dest_town`):
+`rate = int((FUN_00531b70(prev_town, town) & 0xff) * 20.0)` (town distance
+× 20, via x87); per FOREIGN merchant among the members: freight value =
+Σ max(`ship.cargo_value (+0x114)`, 100) over that merchant's members (each
+released via `FUN_00509f80`), **charge = ((value·rate + 99)/100)·10**,
+merchant.gold −= charge, merchant ledger `+0x4bc` += charge, human →
+message 0x32 {dest_town, charge, route words} (`FUN_004d6530`); own/fleet
+members just released. Owner: `FUN_004f9050(n_foreign, 1)` (captain
+reputation/XP), gold += Σ charges, ledger `+0x4c8` += Σ, human → message
+0x31. No completed leg → release all, `FUN_004f9050(n_foreign, 0)`. Fleet
+owner or pure convoy → release all. Always `FUN_0050a3d0` free at the end.
+
+**`FUN_00503b50` (405B) — the AI patrol-op enqueue** (pure AI convoys after
+disperse-to-sea): owner AI + no battle pending (`DAT_006de52a/2b == 0`) +
+sim live (`DAT_006df31c == 0`) + leader valid → `FUN_00535740()`; require
+EVERY member healthy (`health ≥ max − max/16`) and light (`load (+0x118) ≤
+5000`); then enqueue **Operation 0x1e** `{0x1e, 0, convoy, 0, (rand&0x1f)+0x14}`
+(via `FUN_0054aa70`) and **4× Operation 0x1f** with `FUN_00534f10(...)`
+randomizing the target words — the AI convoy's synced patrol/escort
+mission (adds ops 0x1e/0x1f to the engine-actions.md 0x535760 table).
+
+**`FUN_0050ba80(id) (436B) — the ambush/rendezvous check on arrival**: walk
+the side-record pool (`FUN_004d8db0`, head `DAT_006dd744`, count
+`DAT_006dd748`) for a **type-0x24 record whose town == the ship's cur
+town**; if found, find the active convoy in **status 9** (battle-wait)
+anchored at that town and unlink it; `FUN_00611cd0()` ≥ 0xff → relink,
+ret 0; else ensure the arriving ship has a convoy (pop free `FUN_00509ae0`
++ ctor `FUN_00501680(ship, 0x10)`, status 0x14) and **`FUN_00605420(ship,
+ambush_leader, 0, 0)` — launch the sea battle**. Ret 1 = boarding started
+(the caller skips docking).
+
+**The piracy band** (status 0x12's deep handlers; each seam-worthy, all
+lean on the nav singleton / fleet AI / battle screen):
+- `FUN_0050d9e0(leader) (613B)` — target acquire: current target (`+0x50`)
+  stays only if sailing (0xf/0x10) within radius² `SHIPS+0xfc` and outside
+  the three SAFE RECTS (`0x673568..0x673580` — protected sea zones); else
+  nearest-neighbor rescan along the x-order list both ways (x-window
+  `SHIPS+0xfe`, radius² `SHIPS+0xfa`), skipping storms (0x15) and
+  safe-rect ships. Returns "have target".
+- `FUN_00515360(leader) (1008B)` — engage decision: target not own/fleet +
+  sailing; human pirate needs war standing (merchant `+0x39c` relation
+  table vs `DAT_006cc3e8+0x13`) and counter < 0x900; AI gated by merchant
+  flag bit2 and counter == 0; then a fleet-strength comparison
+  (crew/marines/value sums via `FUN_00612930`) decides.
+- `FUN_00505c90(&cursor) (1522B)` — pirate cruise/retarget: member
+  wear check (crew below type minimum `DAT_00673660[type]`, health <
+  max·0.8, morale `+0x120` < 0x12) → worn; default waypoints toggle
+  between the two pirate anchors (0x3d2,0x317)/(0x220,0x368); crowded sea
+  (> `SHIPS+0xf8` convoys) → a random BLOCKADED town's approach (town
+  flag 0x40, coord table `DAT_006ddbb0/b4`); worn → sail home to the
+  fleet slot (`FUN_0051a470`); already home → unlink + `FUN_00514b80`
+  (fleet absorb) + ret 1 (convoy gone); else shadow the marked target's
+  nav cell (class35 `DAT_006cbdc8+0x20/+0x24` tables, the
+  `·0xdd0+500 → /1000+0x44` cell→map transform) under the seeded-RNG
+  guard (`FUN_0046c320/30/40/80`). Ends `FUN_005172a0(0xff,x,y,leader)`
+  (plot route).
+- `FUN_0050bc40(cid) (909B)` — ENGAGE/boarding: convoy → status 0x14,
+  anim-kind propagated, target taken from leader `+0x50`; target convoy's
+  members → 0x14 (human) / 0x12 (AI) + `FUN_005176c0` snap, its convoy
+  unlinked (status ← 0x14 / `FUN_0050cfb0`); lone target wrapped into a
+  fresh convoy (`FUN_005062f0`, flags 0x12, `flags32 = 0xffffffff`);
+  then `FUN_00611cd0` + order-unlink both + **`FUN_00605420(attacker,
+  defender, 0, 0)` — the sea-battle launch** (unread).
+
+**`FUN_00519b50` (70B)** — AI ship-brain retarget glue (`+0x13b ← dest`,
+plan/replan via `FUN_005193f0`/`FUN_005196b0` + `FUN_00519920`) — the
+0x519xx AI band, seam.
+
+**`FUN_00503230` (1725B)** — autoroute continue: executes the leader's
+trade-route slot (`+0x132` into the `DAT_006dd72c` pool, stride 0xdc) —
+the trade-route exec band, its own future read.
 
 ## Convoy movement `FUN_00502110(every32)` (`ecx` = CONVOY) — READ (pm118b)
 
