@@ -30,6 +30,7 @@
 
 #include "savegame.h"
 #include "worldstate.h"
+#include "op_queue.h"
 
 static int failures = 0;
 static int total    = 0;
@@ -199,6 +200,44 @@ static void test_mission1(void)
                    "no free money: buy %d sell %d",
                    cost_expect, gain_expect);
         }
+    }
+
+    /* ── the SAME trade through the OP-QUEUE path (op_make_trade -> op_dispatch)
+     *    over the loaded world — the drop-in's actual runtime route
+     *    (op_dispatch is the ported slice of FUN_00535760). Proves the transport
+     *    composes with the loaded records exactly like the direct handler,
+     *    complementing the live 6-opcode cross-check (pm117/pm118). ── */
+    {
+        trade_world_t w = worldstate_trade_world(&ws, ECON_SELL_SCARCITY_DEFAULT);
+        econ_town_t pre = ws.econ[0];       /* copy: pre-buy curve */
+        int32_t gold0 = ws.tmerch[0].gold;
+        int cost_expect = econ_price_buy(0, &pre, 2000);
+        op_t op;
+        int got;
+
+        EXPECT(op_is_ported(OP_SHIP_BUY), "ship buy routes to a ported handler");
+        EXPECT(ws.ships.ships[0].wares[0] == 0, "ship 0 grainless pre-dispatch");
+
+        op  = op_make_trade(OP_SHIP_BUY, 2000, /*good*/ 0, /*partner=ship*/ 0,
+                            /*owner*/ 0, /*town*/ 0);
+        got = op_dispatch(&op, &w);
+        EXPECT(got == 2000, "op_dispatch bought 2000: %d", got);
+        EXPECT(ws.tmerch[0].gold == gold0 - cost_expect,
+               "op_dispatch gold: %d (expected %d)",
+               ws.tmerch[0].gold, gold0 - cost_expect);
+        EXPECT(ws.econ[0].stock[0] == 36982 - 2000,
+               "op_dispatch stock: %d", ws.econ[0].stock[0]);
+        EXPECT(ws.ships.ships[0].wares[0] == 2000,
+               "op_dispatch cargo: %d", ws.ships.ships[0].wares[0]);
+
+        /* round-trip the fixture state back via an op_dispatch sell */
+        op  = op_make_trade(OP_SHIP_SELL, 2000, 0, 0, 0, 0);
+        got = op_dispatch(&op, &w);
+        EXPECT(got == 2000, "op_dispatch sold 2000: %d", got);
+        EXPECT(ws.econ[0].stock[0] == 36982,
+               "op_dispatch stock round-trip: %d", ws.econ[0].stock[0]);
+        EXPECT(ws.ships.ships[0].wares[0] == 0,
+               "op_dispatch cargo round-trip: %d", ws.ships.ships[0].wares[0]);
     }
 
     worldstate_free(&ws);

@@ -154,7 +154,8 @@ OUT_WORLDSAVE  := build/run_worldsave
 #     the ported trade ops against the loaded missav\1.pat economy) ---
 OBJS_WORLDSTATE := build/worldstate.o build/worldsave.o build/savegame.o \
                    build/worldtick.o build/trade_op.o build/economy.o \
-                   build/ships.o build/mtrack.o build/test_worldstate.o
+                   build/ships.o build/mtrack.o build/op_queue.o \
+                   build/warehouse.o build/outfitting.o build/test_worldstate.o
 OUT_WORLDSTATE  := build/run_worldstate
 
 # --- test: econ_tick (M3 daily/weekly/monthly town+office economic tick,
