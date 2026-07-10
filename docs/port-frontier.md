@@ -9,14 +9,14 @@ OpenMare's src/ is still a thin drop-in shell, so this set is small today and gr
 ported code, see `ROADMAP.md`.
 
 - frontier functions: **504**
-- of those, zero-dependency **leaves: 178** (recommended order below)
+- of those, zero-dependency **leaves: 180** (recommended order below)
 
 ## Leaf shortlist — portable today (top 40 by ported-caller count)
 
 | VA | size | ported callers | band |
 |----|-----:|---------------:|------|
 | 0x402750 | 7 | 5 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
-| 0x44f940 | 55 | 4 | menu/UI framework + AIL audio + NPC sim + pathfinding |
+| 0x44f940 | 55 | 5 | menu/UI framework + AIL audio + NPC sim + pathfinding |
 | 0x4d8cf0 | 182 | 4 | window/input init + vec/matrix math + sim economy + mem/list utils |
 | 0x58dac0 | 126 | 3 | NPC AI + hex pathfinding + map tile render + melee |
 | 0x4c1b90 | 7 | 2 | window/input init + vec/matrix math + sim economy + mem/list utils |
@@ -113,7 +113,7 @@ ported code, see `ROADMAP.md`.
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
-| 0x44f940 | 55 | 4 | 0 | ✓ |
+| 0x44f940 | 55 | 5 | 0 | ✓ |
 | 0x4429d0 | 58 | 2 | 0 | ✓ |
 | 0x446d50 | 292 | 2 | 0 | ✓ |
 | 0x444c10 | 125 | 1 | 1 |  |
@@ -239,7 +239,7 @@ ported code, see `ROADMAP.md`.
 | 0x4dea20 | 370 | 1 | 1 |  |
 | 0x4d6780 | 408 | 1 | 0 | ✓ |
 | 0x4c7a90 | 414 | 1 | 5 |  |
-| 0x4d5900 | 417 | 1 | 2 |  |
+| 0x4d5900 | 417 | 1 | 1 |  |
 | 0x4db330 | 432 | 1 | 0 | ✓ |
 | 0x4dda40 | 447 | 1 | 13 |  |
 | 0x4de790 | 557 | 1 | 2 |  |
@@ -283,7 +283,7 @@ ported code, see `ROADMAP.md`.
 | 0x4fe420 | 311 | 1 | 1 |  |
 | 0x4ecdf4 | 363 | 1 | 3 |  |
 | 0x4e8684 | 371 | 1 | 1 |  |
-| 0x509b90 | 381 | 1 | 2 |  |
+| 0x509b90 | 381 | 1 | 1 |  |
 | 0x4f99b0 | 389 | 1 | 0 | ✓ |
 | 0x50dc50 | 392 | 1 | 1 |  |
 | 0x4e7a14 | 408 | 1 | 3 |  |
@@ -323,7 +323,7 @@ ported code, see `ROADMAP.md`.
 | 0x4e4a44 | 2997 | 1 | 4 |  |
 | 0x4eafe4 | 3904 | 1 | 24 |  |
 | 0x4e6a54 | 4020 | 1 | 16 |  |
-| 0x4e09d4 | 4477 | 1 | 12 |  |
+| 0x4e09d4 | 4477 | 1 | 11 |  |
 | 0x506720 | 5519 | 1 | 41 |  |
 | 0x4ecf64 | 24270 | 1 | 56 |  |
 
@@ -437,11 +437,12 @@ ported code, see `ROADMAP.md`.
 | 0x53af30 | 211 | 1 | 0 | ✓ |
 | 0x53a170 | 213 | 1 | 2 |  |
 | 0x54bdd0 | 213 | 1 | 0 | ✓ |
-| 0x51a2c0 | 218 | 1 | 1 |  |
+| 0x51a2c0 | 218 | 1 | 0 | ✓ |
 | 0x543810 | 232 | 1 | 3 |  |
 | 0x549040 | 235 | 1 | 4 |  |
 | 0x5419c0 | 236 | 1 | 1 |  |
 | 0x512c50 | 237 | 1 | 0 | ✓ |
+| 0x5169c0 | 239 | 1 | 0 | ✓ |
 | 0x53fd10 | 242 | 1 | 1 |  |
 | 0x540f50 | 252 | 1 | 0 | ✓ |
 | 0x5414e0 | 252 | 1 | 0 | ✓ |
@@ -477,7 +478,6 @@ ported code, see `ROADMAP.md`.
 | 0x541380 | 344 | 1 | 0 | ✓ |
 | 0x538c40 | 350 | 1 | 2 |  |
 | 0x53da90 | 350 | 1 | 3 |  |
-| 0x5172a0 | 358 | 1 | 2 |  |
 | 0x53fb00 | 359 | 1 | 2 |  |
 | 0x53eac0 | 361 | 1 | 2 |  |
 | 0x539dc0 | 362 | 1 | 2 |  |
@@ -529,8 +529,8 @@ ported code, see `ROADMAP.md`.
 | 0x531d50 | 1339 | 1 | 12 |  |
 | 0x53c2c0 | 1358 | 1 | 2 |  |
 | 0x542f10 | 1382 | 1 | 0 | ✓ |
-| 0x53df00 | 1401 | 1 | 6 |  |
-| 0x537670 | 1447 | 1 | 4 |  |
+| 0x53df00 | 1401 | 1 | 5 |  |
+| 0x537670 | 1447 | 1 | 3 |  |
 | 0x514d40 | 1454 | 1 | 12 |  |
 | 0x5492d0 | 1646 | 1 | 0 | ✓ |
 | 0x557d10 | 1953 | 1 | 36 |  |

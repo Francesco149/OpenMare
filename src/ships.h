@@ -208,6 +208,14 @@ typedef struct {
     uint8_t   prev_town;      /* +0x1e */
     uint8_t   dest_town;      /* +0x1f */
     int32_t   payout;         /* +0x20; credited to the owner on docking */
+    uint16_t  word24;         /* +0x24; first u16 of a 16-byte region the convoy
+                               * ctor (FUN_00501680) memsets to 0xff. The
+                               * open-sea derelict spawn fires only when this is
+                               * < 0x7fff, so the retail 0xffff default SUPPRESSES
+                               * it — a fresh/deserialized convoy must set it to
+                               * 0xffff (semantics of the region otherwise
+                               * unmodeled). calloc'd (0) convoys would let the
+                               * derelict path fire; the deserializer maps +0x24. */
 } convoy_t;
 
 /* One storm registry slot (retail SHIPS+0x20 + slot*0xc). */

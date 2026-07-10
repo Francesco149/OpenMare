@@ -14,12 +14,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **4164** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 5018
 - non-thunk engine functions total: 9182 (of 9217 incl. thunks)
-- touched: **257** (5.8% of engine-proper) — tested 209, ported 48
-- code bytes touched: **7.5%** (132,137 / 1,767,587 B of engine-proper)
-- unported: **8925**
+- touched: **259** (5.9% of engine-proper) — tested 211, ported 48
+- code bytes touched: **7.5%** (132,595 / 1,767,587 B of engine-proper)
+- unported: **8923**
 - orphan refs in src/ not in this table: 50 (34 are SGL-DLL `0x05*`, 16 other)
 
-## tested (209) — ported + host unit suite
+## tested (211) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -80,11 +80,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x5007a0 | FUN_005007a0 | 115 | trade_op.c, trade_op.h, warehouse.c |
 | 0x500820 | FUN_00500820 | 152 | econ_tick.c, econ_tick.h |
 | 0x5014e0 | FUN_005014e0 | 411 | worldsave.c |
+| 0x501680 | FUN_00501680 | 100 | ships.h |
 | 0x5017f0 | FUN_005017f0 | 996 | ships.c, ships.h |
 | 0x501be0 | FUN_00501be0 | 496 | ships.c, ships.h |
 | 0x501e10 | FUN_00501e10 | 152 | ships.c, ships.h |
 | 0x502110 | FUN_00502110 | 2271 | ships.c, ships.h |
-| 0x5029f0 | FUN_005029f0 | 297 | ships.h |
+| 0x5029f0 | FUN_005029f0 | 297 | ships.c, ships.h |
 | 0x504230 | FUN_00504230 | 1303 | worldsave.c, worldsave.h |
 | 0x5051e0 | FUN_005051e0 | 170 | ships.c, ships.h |
 | 0x505290 | FUN_00505290 | 303 | ships.c |
@@ -113,6 +114,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x516840 | FUN_00516840 | 103 | ships.c, ships.h |
 | 0x516cc0 | FUN_00516cc0 | 1058 | ships.h |
 | 0x5170f0 | FUN_005170f0 | 117 | ships.c, ships.h |
+| 0x5172a0 | FUN_005172a0 | 358 | ships.c |
 | 0x517770 | FUN_00517770 | 53 | outfitting.c, ships.c, ships.h |
 | 0x517990 | FUN_00517990 | 639 | worldsave.c, worldsave.h |
 | 0x517fe0 | FUN_00517fe0 | 219 | ships.c, ships.h |
