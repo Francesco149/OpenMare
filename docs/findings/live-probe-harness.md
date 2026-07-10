@@ -71,6 +71,22 @@ Then drive it over `127.0.0.1:27200` (see the MCP tool list) or via the
 Windows host; `--interactive` / MCP `set_interactive` hands input to the
 human (and drops to 1×).
 
+**HARD RULE — killing the daemon must target THIS project's probe** (user
+rule, 2026-07-10, applies to all sibling projects too). Parallel projects
+(OpenLords2, openrecet, …) run their own `probe_daemon.py` with
+near-identical cmdlines (relative paths, no project discriminator), so a
+blanket `pkill -f probe_daemon` kills their live sessions. Resolve the pid
+by cwd first:
+
+```bash
+for p in $(pgrep -f probe_daemon.py); do
+  [ "$(readlink /proc/$p/cwd)" = "/opt/src/OpenMare" ] && kill "$p"
+done
+```
+
+(or match this repo's `runs/probe/daemon.json` port against `ss -tlnp`).
+Apply the same cwd filter to `pgrep`-based liveness checks.
+
 Screens are LOGICAL **800×600** regardless of window size, and every
 screenshot is that exact surface — coordinates you read off a screenshot are
 the coordinates you click.
