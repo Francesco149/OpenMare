@@ -17,13 +17,16 @@ deterministic; port functions are verified against it on identical state.
   fake Miles, scripted input, overlay): `det rh-boot` / `det rh-newgame` PASS (1 semantic hash).
 - ✅ First hybrid proof: `econ_price_sell` / `econ_price_buy` — shadow 72,919 + 5,213 calls,
   0 divergences (after the x87 float32 fix, quirk #103); `corpus --check --hybrid` PASS.
-- ☐ **★ NEXT: grow the corpus by chaining** — `record NEXT --from rh-trade-1` (Human queue): a
-  ship voyage, a load-game, another town's market. Saves/P2.CFG chain automatically (rhost README
-  §Saves); scripted traces for menus.
+- ☐ **★ NEXT: hook what rh-trade-1 already reaches** — it covers 250 of the port's 310 functions
+  (`rhost.py coverage rh-trade-1`): voyages to 2 towns + trading, the ship tick walk (`0x506720`),
+  convoy movement (`0x502110`), econ_tick, mtrack, the save WRITER, the office trade ops.
+- ☐ Grow the corpus where rh-trade-1 is blind (Human queue, `record NEXT --from rh-trade-1`): the
+  save LOADER (27 worldsave fns + `load_missav_state`), trade routes / autotrade, convoy trading
+  (`0x539300`), ship ↔ Kontor transfers, outfitting, the affordability clamp (`0x52f3e0`), a month
+  boundary (favour decay `0x4f9220`: 0 calls), a ship sold / lost.
 - ☐ Re-verify the port's earlier "1:1" claims under rhost shadow: ✅ trade_op ship sell/buy
   (`rh_views.c` marshals the port's structs); next ships (the per-tick walk), econ_tick, mtrack,
-  worldsave. The convoy / office trade ops (`0x539300`, `0x53d2b0` / `0x53d3c0`) need a scenario
-  that reaches them.
+  worldsave, the office trade ops (`0x53d2b0` / `0x53d3c0`: reached by rh-trade-1).
 - ✅ gnu11 audit (`docs/findings/x87-float-semantics.md`): port builds `-std=gnu11`; `src/x87.h`;
   favour decay + the 4 cargo folds rewritten retail-exact, oracle-verified 5×1M, 0 mismatches
   (2 were port bugs under either flag).
@@ -38,10 +41,12 @@ deterministic; port functions are verified against it on identical state.
 - ☐ Wine target (headless logic oracle on maximus), like the siblings.
 
 ### Human queue
-1. Record a chained play from your save: `python3 tools/rhost/rhost.py record rh-voyage-1 --from rh-trade-1`
-   (the window opens top-centre as before; your Kam saves + options are already on its disk). Load
-   `test-early`, send a ship to another town and trade there (or anything you like), then Alt+F4 /
-   Pause. Then `rhost.py det rh-voyage-1 -n 3` must PASS (it now also compares the saves).
+1. A short chained play from your save: `python3 tools/rhost/rhost.py record rh-load-1 --from rh-trade-1`
+   (the window opens top-centre as before; your Kam saves + options are already on its disk).
+   **Load `test-early`** (the most valuable part: the save loader is unreached), then any of: give a
+   ship an automatic trade route, trade with a convoy, move goods ship ↔ Kontor, buy weapons, try to
+   buy more than you can pay for, let the date pass a month. Alt+F4 / Pause. Then
+   `rhost.py det rh-load-1 -n 3` must PASS (it also compares the saves).
 2. Glance at a hidden-run shot: `rhost.py run rh-newgame --shot-at 1999` → the PNG in the run dir
    should look like your game (Luebeck, HUD, minimap, evening light).
 <!-- FRONT:END -->
