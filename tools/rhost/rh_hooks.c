@@ -9,6 +9,7 @@
  * its own retail VA. Add one = a wrapper + a table row, then add the name to VERIFY_HOOKS in
  * rhost.py. (openrecet origin, via OpenSummoners.) */
 #include "rhost.h"
+#include "economy.h"
 
 typedef struct {
     const char *name;
@@ -19,7 +20,61 @@ typedef struct {
     char first[256];
 } hook_t;
 
+static hook_t HOOKS[];
+static void diverged(hook_t *h, const char *fmt, ...)
+{
+    h->diverged++;
+    if (h->first[0]) return;
+    va_list ap; va_start(ap, fmt);
+    int n = snprintf(h->first, sizeof h->first, "f%u ", g_frame);
+    vsnprintf(h->first + n, sizeof h->first - n, fmt, ap);
+    va_end(ap);
+}
+
+/* ---- the trade-price model (src/economy.c): FUN_0052e1d0 sell / FUN_0052e430 buy ----
+ * __thiscall on the economy singleton 0x6de3d8 (E64 = the sell scarcity at +0x64), stack (good, town, amount);
+ * pure: they only read the town record *(0x6de508) + town*0x9f8 — a return-value shadow suffices. */
+typedef int (__attribute__((thiscall)) *econ_fn_t)(void *, int, int, int);
+static econ_town_t town_view(int town)
+{
+    econ_town_t t;
+    uint32_t r = G32(0x6de508) + (uint32_t)town * 0x9f8u;
+    for (int g = 0; g < ECON_NGOODS; g++) {
+        t.stock[g] = (int32_t)G32(r + 4 + 4 * g);
+        for (int b = 0; b < ECON_NBANDS; b++) t.thr[g][b] = (int32_t)G32(r + 0x4f0 + 16 * g + 4 * b);
+    }
+    t.specialty = G8(r + 0x6f0);
+    t.flags = G32(r + 0x76c);
+    return t;
+}
+static int __attribute__((thiscall)) w_econ_sell(void *econ, int good, int town, int amount)
+{
+    hook_t *h = &HOOKS[0];
+    h->calls++;
+    econ_town_t t = town_view(town);
+    int p = econ_price_sell(good, &t, amount, *(float *)((uint8_t *)econ + 0x64));
+    if (h->mode == 2) return p;
+    int r = ((econ_fn_t)(uintptr_t)0x52e1d0u)(econ, good, town, amount);
+    if (r != p) diverged(h, "good %d town %d amount %d stock %d: retail %d port %d", good, town, amount, t.stock[good & 31], r, p);
+    return r;
+}
+static int __attribute__((thiscall)) w_econ_buy(void *econ, int good, int town, int amount)
+{
+    hook_t *h = &HOOKS[1];
+    h->calls++;
+    econ_town_t t = town_view(town);
+    int p = econ_price_buy(good, &t, amount);
+    if (h->mode == 2) return p;
+    int r = ((econ_fn_t)(uintptr_t)0x52e430u)(econ, good, town, amount);
+    if (r != p) diverged(h, "good %d town %d amount %d stock %d T %d,%d,%d,%d spec %d: retail %d port %d", good, town, amount,
+                         t.stock[good & 31], t.thr[good & 31][0], t.thr[good & 31][1], t.thr[good & 31][2], t.thr[good & 31][3],
+                         t.specialty, r, p);
+    return r;
+}
+
 static hook_t HOOKS[] = {
+    { "econ_price_sell", 0x52e1d0u, (void *)w_econ_sell, (void *)w_econ_sell, 0, 0, 0, 0, "" },
+    { "econ_price_buy",  0x52e430u, (void *)w_econ_buy,  (void *)w_econ_buy,  0, 0, 0, 0, "" },
     { NULL, 0, NULL, NULL, 0, 0, 0, 0, "" },
 };
 

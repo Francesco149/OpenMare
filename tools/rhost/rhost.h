@@ -37,8 +37,8 @@ extern uint32_t RT_TEXT_LO, RT_TEXT_SZ, RT_DATA_LO, RT_DATA_HI, RT_IMG_HI;
 #define VA_FRAMECOUNT 0x006dccecu   /* bumped by the limiter AND the present (engine-quirks #3) */
 #define VA_FRAME_LAST 0x006dccf0u   /* limiter: last elapsed ms */
 #define VA_FRAME_SUM  0x006dccf8u   /* limiter: total ms */
-#define VA_MOUSE_X    0x006dab44u   /* pt.x (OnMouseMove 0x4c0d30) */
-#define VA_MOUSE_Y    0x006dab48u
+#define VA_MOUSE_X    0x006dab50u   /* the game cursor x (OnMouseMove 0x4c0d30) */
+#define VA_MOUSE_Y    0x006dab48u   /* the game cursor y (0x6dab4c / 0x6dab44 = the screen w / h) */
 
 #define RH_MAX_MODS 16
 typedef struct {
@@ -106,6 +106,7 @@ rh_mod_t *rh_mod_by_addr(uint32_t a);
 int  rh_mod_is_retail(HMODULE h);
 void *rh_export(rh_mod_t *m, const char *name);
 HMODULE rh_wrapper(void);
+void rh_load_rebind_wrapper(void);               /* the wrapper's message / cursor / geometry imports → retail's overrides */
 HMODULE WINAPI rh_GetModuleHandleA(LPCSTR n);                     /* retail's view of the module list */
 DWORD WINAPI rh_GetModuleFileNameA(HMODULE h, LPSTR buf, DWORD n);
 

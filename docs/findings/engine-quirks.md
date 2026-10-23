@@ -3660,3 +3660,130 @@ town > 0.
 > 0x530400 (offices). Port: `src/mtrack.{c,h}`, plumbing in
 > `src/worldstate.{c,h}`. Map: `findings/game-world-tick.md`. GAME_WORLD
 > offsets: quirks #63/#64.
+
+## 98. MSVC6 `std::string` has a never-initialized allocator byte, and the ini cache's copy constructor copies it from stack temporaries — system-DLL stack garbage lands in ~150 heap records
+
+The game's own ini reader (`FUN_004be680`, scripts/*.ini through the CPR
+archive) caches sections and keys as `std::map` nodes of MSVC6
+`basic_string`s. A `basic_string` is `{allocator (1 byte, padded to 4),
+_Ptr, _Len, _Res}`; nothing ever initializes the allocator byte, and the
+node copy constructor `FUN_004c0640` copies it verbatim
+(`*(_BYTE *)a1 = *(_BYTE *)a2`). Its source is a stack temporary — so each
+node carries whatever byte an earlier call left at that stack slot. When
+that earlier call was into DirectDraw / user32 / D3D9, the value differs per
+run (5 / 6 / 8 seen): rhost's first determinism gate showed ~150 differing
+dwords in exactly these nodes (+0x0c and +0x1c of 48-byte arena blocks).
+
+Harmless to gameplay (the allocator is empty), but it makes the heap a
+function of system-DLL internals. rhost neutralizes it at the root
+(`tools/rhost/rh_scrub.c`, from OpenSummoners' identical finding there):
+every external call runs on a separate system stack, so retail's stack only
+ever holds retail's own data.
+
+> 📍 `FUN_004c0640` @ 0x4c0640 (the copy, `++refcnt` at 0x4c067b),
+> `FUN_004be680` @ 0x4be680 (the parser). Evidence: `rhost.py det` dumps,
+> 2026-10-23 (findings/in-process-retail-host.md §4).
+
+## 99. MFC's handle maps hash the raw HWND / HMENU / HDC value, so their bucket layout is a function of the window session
+
+`CMapPtrToPtr` (static MFC in Patrician3.exe) computes `bucket =
+(key >> 4) % nHashSize` at three sites — `GetAssocAt` 0x64ee68,
+`GetValueAt` 0x64eea2, `RemoveKey` 0x64ef25 — and MFC keys its permanent /
+temporary handle maps (`afxMapHWND` 0x650519, `afxMapHMENU`, `afxMapHDC`,
+`afxMapHGDIOBJ`) by the handle VALUE. Windows numbers USER/GDI handles per
+session, so which bucket a window lands in (and the chains' order) differed
+run to run — structural heap differences no address mask can cover. rhost's
+`mfc-hash-fix` makes the three sites hash a first-seen sequence number per
+key instead (the chain still compares the real key: lookups unchanged; only
+bucket placement and iteration order move). `--no-mfc-hash-fix` = raw.
+
+> 📍 0x64ee5f / 0x64ee91 / 0x64ef14 (`CMapPtrToPtr` internals, FLIRT).
+> rhost: `mfc_hash_fix_install` (tools/rhost/rhost.c).
+
+## 100. The GOG DirectDraw wrapper patches the user32 imports of "the main module" and of `ddraw_dll.dll` from its DllMain — retail's own window/cursor calls go through the wrapper in the shipped game
+
+GOG's `ddraw.dll` (DirectDraw7 + D3D7 on Direct3D 9, ImageBase 0x18000000)
+runs `sub_18046A70(1..55)` from `DllMain(PROCESS_ATTACH)`: it finds
+`GetModuleHandleA(NULL)` (= Patrician3.exe) and `GetModuleHandleA("ddraw_dll.dll")`
+/ `"d3d_dll.dll"` and VirtualProtect-patches their imports of
+`SetWindowLongA`, `SetWindowPos`, `ShowWindow`, `MoveWindow`, `SetCursorPos`,
+`GetCursorPos`, `ClientToScreen`, `ScreenToClient`, `GetWindowRect`,
+`GetClientRect`, `GetSystemMetrics`, `PeekMessageA`, `SetWindowsHookExA`,
+`ClipCursor`, `SetCapture`, `SetFocus`, `BeginPaint`, … to its own handlers
+(unpatched again at DETACH, and from `SetCooperativeLevel` for a child
+window). Its `PeekMessageA` handler calls the wrapper's OWN import of
+PeekMessageA and then rescales mouse messages (0x200..0x20a) from the window
+client into the game's resolution through a 4:3 fit of the "desktop": on a
+1280x1024 desktop the 800x600 menu maps game = (x / 1.6, (y - 32) / 1.6).
+Since AIM.dll imports DDRAW, the wrapper attaches at process start, before
+the SGL exists — so in the shipped game only the EXE's imports are patched
+until SetCooperativeLevel.
+
+Also: its DllMain calls `EnumDisplaySettingsA(NULL, ENUM_REGISTRY_SETTINGS,
+&dm)` on a 148-byte stack `DEVMODEA` (`sub esp,94h`) whose `dmSize` it never
+sets — an implementation that trusts dmSize and writes a full 156-byte
+DEVMODEA overwrites the return address.
+
+> 📍 `sub_18046A70` (the patcher), `_DllMain@12_0` @ 0x18040440, the
+> PeekMessageA handler 0x18045ff0 (via thunk 0x180017c6). IDA target
+> `gogddraw` (tools/ida/ida.py). rhost: tools/rhost/rh_display.c / rh_load.c.
+
+## 101. Retail probes the SGL renderer and FreeLibrary()s it before loading it for real — `ddraw_Dll.dll` goes through a full DETACH and a fresh image
+
+`FUN_004bc010` (the gl.cfg / renderer check in InitInstance 0x463240)
+LoadLibraryA("ddraw_dll.dll"), resolves the 180 `sgl_*` slots
+(`FUN_004bad00`), queries the hardware, calls `sgl_ShotDown` (slot
+0x6da884) and `FreeLibrary` (`FUN_004bae80`); `sgl_boot_hardware`
+(0x4bc680) then loads it again. On Windows the second load is a fresh image
+(the first's static constructors / destructors ran): a host that keeps the
+DLL mapped across that FreeLibrary hands the second boot torn-down
+`.data` (an AV in an SGL list insert, 0x501c243). rhost refcounts its
+hand-mapped game DLLs and detaches + re-maps at zero, as Windows does.
+
+> 📍 `FUN_004bad00` / `FUN_004bae80` / `FUN_004bc010` / `FUN_004bc680`.
+
+## 102. The frame limiter sleeps the rest of a 20 ms slice (50 fps), and the only live worker thread is a 5 s music fade-out that busy-polls timeGetTime
+
+`frame_limiter` `FUN_004bd180` (per main-loop body 0x4b8a40): elapsed =
+timeGetTime - base; if the frame took < 20 ms it `Sleep(20 - took)`, else
+`Sleep(1)`; `var_total_ms` accumulates the deltas. So on a fast machine the
+game runs at exactly 50 frames per second of wall time, and a virtual clock
+that advances only in Sleep() runs it at exactly 50 frames per virtual
+second.
+
+The one worker thread that runs in single-player is `FUN_00442090`
+(AfxBeginThread from `FUN_004429d0`, called by the load-game / new-game /
+mission-load paths): it ramps the current music stream's volume down over
+5000 ms by busy-polling timeGetTime, then pauses + closes the stream and
+clears the music object's stream (+0x08) and thread (+0x120) fields. With a
+real thread, the frame on which those fields clear is OS scheduling. The
+network threads (`FUN_0054a980` / `0054b230`) run only in multiplayer; the
+SGL's and VTO.dll's `CWinThread` code is dead.
+
+> 📍 0x4bd180, 0x442090, 0x4429d0. rhost: fibers stepped at main's Sleep
+> (tools/rhost/rh_thread.c).
+
+## 103. The trade price functions round to float32 at every stack spill; under the port's `-std=c11` an `f` literal is NOT a float32 on x87
+
+Read instruction by instruction (`FUN_0052e1d0` sell / `FUN_0052e430` buy;
+quirks #79/#80 have the model): per band the slope, the intercept, the
+segment-midpoint multiplier and the running area are each `fstp`'d to a
+dword stack slot (float32), the arithmetic between spills runs at retail's
+53-bit precision, and the result is `__ftol(area * base[good])` of the
+unrounded product. Two control-flow details: sell takes the END of the range
+from the UNclamped stock (`ebp = edi + amount` before the `edi < 0` clamp),
+and buy has no amount guard (only sell rejects `amount < 1`).
+
+Port-side trap (same root cause openrecet measured in `haggle_decide`): with
+`-std=c11` (`-fexcess-precision=standard`) GCC on i686 evaluates a literal
+`0.6f` as the long double 0.6L, so `(double)n * base * 0.6f` is not retail's
+`fmul dword [0.6f]`. rhost's shadow found it on the flat 0.6 tail: 1400
+units of spices from stock 7873, retail 1176, port 1175. Constants that must
+be retail's float32 go through stored `const float` objects.
+
+Verified on identical retail state: `rhost.py verify` — econ_price_sell
+72,919 calls / econ_price_buy 5,213 calls over rh-newgame, 0 divergences;
+`corpus --check --hybrid` (the port replacing both) end state + every frame
+hash identical to pure retail.
+
+> 📍 `src/economy.c` (econ_walk / econ_band, the stored constants).

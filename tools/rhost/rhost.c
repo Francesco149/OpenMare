@@ -840,6 +840,7 @@ int main(int argc, char **argv)
     iat_override("CreateProcessA", my_CreateProcessA);
     rh_display_install();
     rh_input_install();
+    rh_load_rebind_wrapper();
     void *present = make_stub(pre_present, VA_SWAP_THUNK);
     int np = redirect_calls(VA_SWAP_THUNK, present);
     int ns = redirect_calls(VA_SRAND, my_srand);

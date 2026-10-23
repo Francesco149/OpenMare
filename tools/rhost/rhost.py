@@ -46,7 +46,7 @@ WEXE = os.environ.get("RHOST_WEXE", "om-rhost.exe")   # distinct process name fr
 VOLATILE = os.path.join(HERE, "volatile.txt")
 SSH_NOISE = re.compile(r"post-quantum|pq\.html|may need to be upgraded|store now, decrypt later")
 # hooks every `verify` / `corpus --hybrid` exercises (rh_hooks.c rows)
-VERIFY_HOOKS = []
+VERIFY_HOOKS = ["econ_price_sell", "econ_price_buy"]
 sys.path.insert(0, HERE)
 
 

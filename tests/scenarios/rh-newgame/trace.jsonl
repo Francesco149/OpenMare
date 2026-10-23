@@ -1,0 +1,14 @@
+# rh-newgame — boot → main menu → Single Game → Game settings (canonical P2.cfg: Georg Stromberg,
+# Luebeck, 1345, Shopkeeper) → Start → the first ~1700 frames in Luebeck.
+# Coordinates are window-client pixels of the 1280x1024 "desktop" (rh_display.c); the GOG wrapper maps
+# them to the 800x600 menu through its 4:3 fit (game = (x/1.6, (y-32)/1.6)), 1:1 in game.
+# Single Game = the menu hit mask's item 2 centroid (images/Options/hmenu_colormap.bmp, game 313,282).
+{"meta": {"author": "scripted", "notes": "scripted from the menu hit mask + screenshots, 2026-10-23"}}
+{"frame": 100, "move": [501, 483]}
+{"frame": 104, "ldown": [501, 483]}
+{"frame": 110, "lup": [501, 483]}
+# Start (game 690,562)
+{"frame": 300, "move": [1104, 931]}
+{"frame": 304, "ldown": [1104, 931]}
+{"frame": 310, "lup": [1104, 931]}
+{"frame": 1850, "end": 1}

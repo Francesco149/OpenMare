@@ -403,6 +403,32 @@ static HRSRC WINAPI my_FindResourceA(HMODULE h, LPCSTR n, LPCSTR t) { return Fin
 static HGLOBAL WINAPI my_LoadResource(HMODULE h, HRSRC r) { return LoadResource(RMOD(h), r); }
 static DWORD WINAPI my_SizeofResource(HMODULE h, HRSRC r) { return SizeofResource(RMOD(h), r); }
 
+/* the wrapper lives in retail's virtual world for these: its handlers (spliced into the exe's imports) call
+ * its OWN imports — PeekMessageA (then rescales mouse messages), the cursor, the window geometry — so they
+ * must reach rhost's scripted queue / virtual cursor / virtual geometry, not the OS. Bound after rhost
+ * installed its overrides (the wrapper is mapped earlier, while resolving the exe's imports). */
+void rh_load_rebind_wrapper(void)
+{
+    static const char *N[] = { "PeekMessageA", "GetMessageA", "GetCursorPos", "SetCursorPos", "ClientToScreen", "ScreenToClient",
+                               "GetWindowRect", "GetSystemMetrics", "GetKeyState", "GetAsyncKeyState", NULL };
+    rh_mod_t *w = rh_mod_by_name("ddraw.dll");
+    if (!w) return;
+    uint8_t *b = (uint8_t *)(uintptr_t)w->base;
+    IMAGE_NT_HEADERS32 *nt = (void *)(b + ((IMAGE_DOS_HEADER *)b)->e_lfanew);
+    IMAGE_DATA_DIRECTORY *idd = &nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+    int n = 0;
+    for (IMAGE_IMPORT_DESCRIPTOR *d = (void *)(b + idd->VirtualAddress); d->Name; d++) {
+        IMAGE_THUNK_DATA32 *ilt = (void *)(b + (d->OriginalFirstThunk ? d->OriginalFirstThunk : d->FirstThunk));
+        IMAGE_THUNK_DATA32 *iat = (void *)(b + d->FirstThunk);
+        for (; ilt->u1.AddressOfData; ilt++, iat++) {
+            if (ilt->u1.Ordinal & IMAGE_ORDINAL_FLAG32) continue;
+            const char *nm = (const char *)((IMAGE_IMPORT_BY_NAME *)(b + ilt->u1.AddressOfData))->Name;
+            for (int k = 0; N[k]; k++) if (!strcmp(nm, N[k])) { iat->u1.Function = (uint32_t)(uintptr_t)iat_lookup(nm); n++; }
+        }
+    }
+    rh_log("wrapper: %d imports bound to retail's virtual world (scripted queue, cursor, geometry)\n", n);
+}
+
 int rh_load_retail(const char *gamedir)
 {
     GetFullPathNameA(gamedir, sizeof g_game, g_game, NULL);

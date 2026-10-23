@@ -10,7 +10,7 @@ LDF=(-Wl,--image-base,0x200000 -Wl,--large-address-aware -Wl,--disable-dynamicba
 PORT_STD=${PORT_STD:-$(sed -n 's/^CFLAGS *?= *\(-std=[a-z0-9]*\).*/\1/p' "$S/Makefile")}
 mkdir -p "$B"
 # port modules linked into rhost for --hook (compiled exactly as the port is)
-PORT_MODS=${RHOST_PORT_MODS:-}
+PORT_MODS=${RHOST_PORT_MODS:-economy}
 PORT_OBJS=()
 for f in $PORT_MODS; do
     $CC $PORT_STD -O2 -fno-omit-frame-pointer -I"$S" -include "$H/rh_hostalloc.h" -DUNICODE=0 -D_UNICODE=0 -DWINVER=0x0500 -D_WIN32_WINNT=0x0500 \
