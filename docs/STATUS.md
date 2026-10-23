@@ -58,8 +58,16 @@ deterministic; port functions are verified against it on identical state.
   chain scenarios from it (openrecet's `record --from`).
 - ☐ Re-verify the port's earlier "1:1" claims under rhost shadow (ships, econ_tick, mtrack,
   trade_op, worldsave): one hook row each in `tools/rhost/rh_hooks.c`.
+- ✅ gnu11 audit (`docs/findings/x87-float-semantics.md`): port builds `-std=gnu11`; `src/x87.h`;
+  favour decay + the 4 cargo folds rewritten retail-exact, oracle-verified 5×1M, 0 mismatches
+  (2 were port bugs under either flag).
+- ☐ Convert + verify the 6 remaining flag-dependent float functions (`x87-affected-functions.tsv`:
+  ship_reweigh, ship_launch, book_favour, worldcam ×2, worldsave_ships_read) — oracle or hook each.
 - ☐ Port-side determinism (port↔retail by frame number) + `portshots` (retail | port at the
-  same frame). The port builds `-std=c11`: audit float literals (quirk #103) or switch to gnu11.
+  same frame). Includes setting retail's x87 CW 0x027F in the port (it runs at mingw's default
+  today) and checking it after the D3D device is created.
+- ☐ `ship_t` (`src/ships.h`) has no `+0x4c` member: everything from `target` sits 4 bytes below its
+  documented/retail offset. Add the field (make it a byte mirror) or fix the comments.
 - ☐ Wine target (headless logic oracle on maximus), like the siblings.
 
 ### Human queue
