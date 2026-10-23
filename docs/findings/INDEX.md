@@ -1,7 +1,7 @@
 # Findings index
 
 Map of the per-subsystem RE writeups under `docs/findings/`. Each doc
-captures the **why** behind a port: which Ghidra addresses cover which
+captures the **why** behind a port: which retail addresses (IDA export) cover which
 behavior, calling conventions, globals touched, and the subtle behavior
 the obvious port would miss. Findings are the *durable* output of a
 session — they outlive the conversation context.
@@ -68,6 +68,7 @@ loaded at 0x05000000). Docs note which binary they cover.
 
 | doc | covers |
 |-----|--------|
+| [in-process-retail-host.md](in-process-retail-host.md) | **rhost — the verification foundation since the 2026-10-23 reset** (`docs/audits/2026-10-23-rhost-methodology.md`). Retail Patrician 3 runs inside `rhost.exe` on the Windows box, hidden + deterministic: module slots, the SGL probe/unload/reload, the sandboxed GOG wrapper, virtual clock (50 fps limiter), fibers + per-fiber TLS, system-stack scrubbing (std::string allocator byte), MFC hash fix, fake Miles, scripted input + coordinate spaces, shadow/replace hooks (the economy x87 float32 story), coverage numbers. Supersedes the Frida drive / live-probe rows below for retail truth |
 | [cpp-recovery-workflow.md](cpp-recovery-workflow.md) | How to recover C++ class layouts / vtables from the MSVC6+MFC42 decompile |
 | [determinism.md](determinism.md) | Pinning the engine for bit-exact captures — CRT `rand` (`srand`@0x639bf6, 346 `_rand` sites), the turbo virtual-clock origin, `var_total_ms` (0x006dccf8, boot-contaminated accumulator, quirk #24); the open 4th source (in-game trees); the mem-dump-diff method |
 | [verified-parity.md](verified-parity.md) | **Human-confirmed parity ledger** — elements a human eyeballed and signed off as correct (don't "fix" on suspicion; re-confirm first). First in-game frame: terrain/houses/ships/NPC-sprites/UI confirmed faithful (2026-06-02). Scoped per-row. |

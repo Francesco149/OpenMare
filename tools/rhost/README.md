@@ -1,0 +1,108 @@
+# tools/rhost — in-process retail host (Patrician 3)
+
+Runs the user's own GOG `Patrician3.exe` (+ its game DLLs and GOG's DirectDraw wrapper) **inside
+our process** on the Windows box, **hidden** and **deterministically**, so the retail side of every
+comparison is a reproducible function of (save, input trace). Ported from openrecet's `tools/rhost`
+(its 2026-10-13 methodology reset) via OpenSummoners and DioramaEngine. Findings + measurements:
+`docs/findings/in-process-retail-host.md`; decision record: `docs/audits/2026-10-23-rhost-methodology.md`.
+
+## Quick use (from maximus; runs on the Windows box)
+
+```sh
+python3 tools/rhost/rhost.py setup                        # one-time: build, stage, runner task, game copy
+python3 tools/rhost/rhost.py boot --frames 600 --shot-at 599     # smoke: boot → main menu (hidden)
+python3 tools/rhost/rhost.py run rh-newgame --shot-at 1999       # replay a scenario
+python3 tools/rhost/rhost.py det rh-newgame -n 3                 # determinism gate (3 runs, end dumps, diff)
+python3 tools/rhost/rhost.py det rh-newgame -n 4 --calibrate     # learn new pointer/handle slots → volatile.txt
+python3 tools/rhost/rhost.py corpus --check                      # every scenario vs its expected.json
+python3 tools/rhost/rhost.py corpus --check --hybrid             # same, with every VERIFY_HOOKS port fn REPLACING retail
+python3 tools/rhost/rhost.py corpus --bless                      # (re)write expected.json from pure retail
+python3 tools/rhost/rhost.py verify                              # every scenario × every shadow hook → evidence lines
+python3 tools/rhost/rhost.py coverage rh-newgame                 # first-hit coverage of every IDA function (p3 + sgl)
+python3 tools/rhost/rhost.py record my-play [--save DIR|TGZ]     # HUMAN PLAY: visible window → tests/scenarios/my-play/
+python3 tools/rhost/rhost.py diff A.rhs B.rhs                    # classify the differences between two dumps
+python3 tools/rhost/rhost.py prune --hours 12                    # drop Windows run dirs older than 12 h (batches do it too)
+python3 tools/rhost/rhost.py run X --extra="--watch-write 2033779c@0"   # every write to a dword (+ writer chain)
+python3 tools/rhost/rhost.py run X --extra="--trap 4c0d30 --trap-max 5"  # registers at an instruction
+python3 tools/rhost/rhost.py run X --extra="--log-files --log-win --log-input --log-miles"
+```
+Results land in `/mnt/ephemeral/openmare/rhost-runs/<batch>/<run>/` (`rhost.log`, last line
+`RESULT key=value…`; `shot_fNNNNNN.png`; `state_*.rhs`). The driver rebuilds + restages
+automatically when `tools/rhost/*` or `src/` change. Common options: `--frames N --seed S
+--hook SPEC --dump-at F,..|end --shot-at F,..|end --shot-every N --hash-every N --fb-hash --show
+-j J --extra "raw rhost args"`. Raw rhost options: `rhost.c` header comment.
+
+## Scenarios — `tests/scenarios/<name>/trace.jsonl`
+
+```
+# comments
+{"meta": {...}}                                  optional
+{"savefile": "_saves/<file>.tgz"}               optional: unpacked into <run>\save\ (the game's save dir)
+{"frame": 100, "move": [501, 483]}              WM_MOUSEMOVE to the game window at frame 100
+{"frame": 104, "ldown": [501, 483]}             move + WM_LBUTTONDOWN   ("lup", "rdown", "rup" alike)
+{"frame": 110, "lup": [501, 483]}
+{"frame": 120, "keydown": 13}  {"frame": 121, "keyup": 13}  {"frame": 122, "key": 27}  {"frame": 123, "char": 65}
+{"frame": 130, "m": [[512, 0, 31719925], [513, 1, 31719925]]}   raw [msg, wParam, lParam] (what `record` writes)
+{"frame": 1850, "end": 1}                       the last frame of interest (+150 tail frames run after it)
+```
+Frame N = after N presents. Coordinates are **window-client pixels of the 1280x1024 desktop**; the
+GOG wrapper maps them into the game through a 4:3 fit: in the 800x600 menus game = (x/1.6,
+(y-32)/1.6), in game (1280x1024) 1:1. The main menu hit-tests a slanted per-pixel mask
+(`images/Options/hmenu_colormap.bmp`, findings/main-menu.md). `expected.json` (corpus gate) holds
+frame / rng / state_sem / fb (the chained hash of every presented back buffer).
+Saves are user data: `_saves/` is gitignored, never pushed.
+
+## What makes a run deterministic
+
+| source of run-to-run difference | rhost layer |
+|---|---|
+| wall clock (timeGetTime; QPC, GetTickCount, local time) | virtual: base 1,000,000 ms; advances only in Sleep(ms) — the limiter 0x4bd180 sleeps to a 20 ms slice ⇒ 50 frames / virtual s; creeps 1 ms/read after 5000 reads without a Sleep |
+| worker threads (the music fade-out 0x442090) | fibers stepped at main's Sleeps; per-fiber TLS swap; fixed thread ids 0x1000.. (`rh_thread.c`) |
+| heap placement (every module's static CRT heap, Global/LocalAlloc) | fixed-address arena 0x20000000.. (`rh_heap.c`) |
+| module placement (five game DLLs prefer 0x10000000) | fixed slots inside rhost's image hole; DLL unload/reload like Windows (`rh_load.c`) |
+| kernel handles; file-view addresses (the 248 MB CPR) | sequence-numbered fakes; a fixed view window 0x80000000.. (`rh_handles.c`) |
+| system-DLL garbage on retail's stack (MSVC6 std::string's uninitialized allocator byte, quirk #98) | every external call on a system stack, callbacks back on the retail stack (`rh_scrub.c`) |
+| MFC handle-map buckets keyed by handle values (quirk #99) | `mfc-hash-fix`: 3 hash sites hash a first-seen sequence number (`--no-mfc-hash-fix`) |
+| stored HWND/HMENU/HDC/HHOOK values, wrapper COM pointers | masked by address: `volatile.txt` (calibrated by `det --calibrate`), handle values recorded into dumps |
+| Miles audio thread | Miles replaced: silent virtual-time playback (`rh_miles.c`) |
+| intro videos (binkplay.exe), ShellExecute, FindWindowA, WinHelp | a finished process / no-ops / "not found" |
+| config, saves, registry, OS version, drives, file times, cmdline, environment | canonical `cfg/`, overlay (game dir read-only, `save\` whited out), in-memory registry, fixed values (`rh_files.c`, `rhost.c`) |
+| OS input, activation, paint, timers, broadcasts | scripted queue + window-procedure filter + synthetic activation (`rh_input.c`, `rh_display.c`) |
+
+Residual run-to-run differences: only the address-masked slots (19 today). `det` fails on any other
+class of difference.
+
+## The hidden display
+
+Retail stays in FULLSCREEN mode (its surfaces / pixel formats are the fullscreen ones) while
+nothing reaches the desktop: a fixed 1280x1024 "desktop", ChangeDisplaySettings / SPI SETs never
+applied, windows off-screen + never activated + no taskbar button, ClipCursor / SetCursorPos never
+touch the real cursor, the GOG wrapper's D3D9 device forced windowed, its window takeover ignored.
+`--show` (and `record`) put the window at (50,50) instead. See findings §3.
+
+## Hooks — port functions vs retail on identical state (`--hook shadow:NAME,replace:NAME`)
+
+`rh_hooks.c` registry; port code is linked in (`build.sh` `PORT_MODS`, compiled with the port's own
+`-std`). Shadow keeps retail's result and records divergences (`hook-result … first: …`); replace
+runs the port instead of retail (the hybrid). A port function never calls its own retail VA. Add
+one = a wrapper + a table row + the name in `VERIFY_HOOKS` (rhost.py). `rh_shadow_ex` (full-state
+shadow for functions that write state: snapshot retail modules' .data + arena + allocator + clock,
+run retail, restore, run the port, compare every dword) is available for non-pure functions.
+
+Evidence line for a commit: `rhost shadow: NAME N calls / K scenarios, 0 divergences; replace:
+corpus --check --hybrid PASS`.
+
+## Windows plumbing (separate from the siblings — all can run at once)
+
+- `ssh win` = Windows OpenSSH (PowerShell). sshd runs in session 0 (no desktop ⇒ no D3D9 device),
+  so batches go through **`win/runner.ps1`**, a FIFO queue runner in the interactive logon session:
+  scheduled task **`om-rhost-runner`** (`conhost.exe --headless`: no console window), queue
+  `C:\om-rhost\queue`. Siblings: `orc-`, `oss-`, `de-rhost-runner` — never touch their dirs/tasks.
+- `C:\om-rhost\{bin,game,runs,queue}`; the binary is `om-rhost.exe` (never kill processes by name).
+  `game\` = a pristine copy of `C:\GOG Games\Patrician 3` (`win/stage-game.ps1`; Frida-era leftovers
+  and the owner's config excluded; `cfg/` copied in).
+
+## Not yet
+
+Wine target; port-side determinism + `portshots`; SGL/D3D stream capture for the trace viewer;
+audible record mode; save-chain scenarios (`record --from`); more hooks.
