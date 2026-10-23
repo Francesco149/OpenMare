@@ -8,39 +8,68 @@
 ## Port coverage (engine-proper functions of `Patrician3.exe`)
 
 ```
-█░░░░░░░░░░░░░░░░░░░  7.0% touched   (5.9% host-tested, 9.6% of code bytes)
+█░░░░░░░░░░░░░░░░░░░  5.3% touched   (4.5% host-tested, 8.1% of code bytes)
 ```
 
 | status      | count | what it means                                          |
 |-------------|------:|--------------------------------------------------------|
-| tested      |   258 | ported + module covered by the host unit suite       |
-| ported      |    48 | reimplemented in src/, no host test for that module  |
-| **touched** | **306** | tested + ported (FUN_ provenance ref in src/)    |
-| unported    |  8876 | exists in engine, never referenced from src/         |
+| tested      |   261 | ported + module covered by the host unit suite       |
+| ported      |    46 | reimplemented in src/, no host test for that module  |
+| **touched** | **307** | tested + ported (FUN_ provenance ref in src/)    |
+| unported    |  6928 | exists in engine, never referenced from src/         |
 
-**Denominator note (read this before judging the %):** the headline % is over
-**engine-proper** functions — the **4164** below
-`0x630000`. The other **5018** functions are the
-statically-linked CRT / MSVCP60 STL / MFC42 boilerplate tail; OpenMare is a
-**drop-in** that *links* those like retail rather than porting them
-(PLAN.md §2-3), so counting them would bury real progress under ~5k functions
-we never translate. Full table is **9182** non-thunk
-functions (of 9217 incl. thunks).
+**Denominator note (read this before judging the %):** the universe is the IDA 9.4 export of
+`Patrician3.exe` (`tools/ida/ida.py export p3`). The headline % is over **engine-proper**
+functions — the **5527** below `0x630000` that FLIRT does
+not recognize as library code. The other **1708** non-thunk functions are
+the statically-linked CRT / STL / MFC42 code (FLIRT-flagged, or in the library tail at/above
+`0x630000`); OpenMare is a **drop-in** that *links* those like retail rather than
+porting them (PLAN.md §2-3). Full table is **7235** non-thunk functions
+(of 7812 incl. thunks).
 
-Code-byte coverage (9.6% of engine-proper bytes) is the truer progress
+Code-byte coverage (8.1% of engine-proper bytes) is the truer progress
 signal: the engine has a long tail of tiny leaf helpers, so function count
 understates how much actual instruction volume is ported.
 
-The renderer lives in a **separate binary** — `ddraw_Dll.dll` (the SGL engine,
-Ghidra project `openmare-sgl`). Its functions are at `0x05xxxxxx` and are not in
-this table; src/ references to them (34 VAs) show under `orphan_refs_by_kind.sgl_dll`
-in `port-ledger.json`. A separate ledger for the SGL DLL is a TODO once its
-decompile is exported (see harness-roadmap.md).
+The renderer lives in a **separate binary** — `ddraw_Dll.dll` (the SGL engine, IDA target `sgl`,
+ImageBase 0x05000000). Its functions are not in this table; src/ references to them (34 VAs)
+show under `orphan_refs_by_kind.sgl_dll` in `port-ledger.json`.
+
+Runtime evidence (port function vs retail on identical state) comes from rhost
+(`tools/rhost/`, `rhost.py verify`): see `docs/FRONT.md` and the commit evidence lines.
 
 ## Current front
 
-- **Phase:** M3 world-tick RE campaign. (M2 render state: live 0.town terrain + vegetation + full in-game UI chrome and most dynamic panel widgets render in the drop-in at 1280x1024, user-confirmed 1:1; the sim-object layer (buildings/ships/NPCs) is RE-audited and composites correctly at 888 depth, but it replays a baked snapshot of one town-load capture, not a live sim — see ROADMAP.md M2, findings/ingame-ui-frame.md, ingame-minimap.md, ingame-sim-objects.md.) The tick core is PORTED and WIRED LIVE: src/worldtick.{c,h} implements GAME_WORLD (@0x006DE4A0), the fixed-timestep accumulator, and the catch-up loop (host-tested); main.c seeds it and steps it once per frame from SCREEN_INGAME, verified live in the mingw32 build (~468ms/tick, correct catch-up clamp). gameworld_date_from_tick() drives a genuinely live top-bar date (STARTJAHR 1345 epoch, quirk #60/#62). Full story: findings/game-world-tick.md, quirks #57-#71. Dispatcher-callee coverage (pm80-90): the case-0 daily quartet is fully shaped, and every case-1/3/4/6/7 callee now has at least a surface characterization; none of the unported ones are port-ready because five runtime data models are still missing (merchant/town/office arrays; the 0x6df270 per-town array; FUN_006127c0's timer-list + DAT_006cbb10 singleton; FUN_0052d7d0's +0xb10 15-slot array + tick-expiring list; FUN_006349f0's DAT_006ddbc0 category table; plus pm91's ship/convoy + ship-view records). FUN_00613da0 and FUN_004d85c0 are fully shaped (pm91/pm92, quirks #72/#73): the every-tick ship-view sub-tick interpolator (p3-lib ships/convoy layout confirmed byte-exact, resolving the cheat-sheet's suspect DAT_006dd7a4 row) and the scheduled-task queue pump (the engine's generic run-X-at-tick-T timer wheel, ~46-handler opcode table mapped). EVERY every-tick callee is now shaped (pm95): FUN_00506720 is the ship/convoy state machine + the every-8th-tick storm tick — storms are stationary, ships wear 1 HP per 4 ticks at sea (quirks #77/#78, findings/ships-convoys.md); the SHIPS container/ship/convoy layouts are byte-complete, making ships the best-specified missing data model. Next front, in rough order of appeal: (a) DONE (pm95b + pm98): src/ships.{c,h} — the at-sea core (alloc/order-list/speed/storms/movement) plus the cargo/load slice (ship_reweigh/add_cargo/mark_dirty); (b) FUN_00502110 (2271B, convoy movement — the last big at-sea black box); (c) map FUN_00535760's synced-action opcode table 0x0-0xc0 (five opcodes seen enqueued from the SHIPS tick: 0, 3, 8, 0x16, 0x22); (d) small timer-wheel opcode handlers (0x4db330-0x4ecf64 band; opcode 0xd done, pm93/quirk #74); (e) the three standing deep-dive candidates FUN_006281f0 (6713B) / FUN_0051ba10 (927B) / FUN_004f7bb0 (2470B); (f) trace a singleton's class (DAT_006cbb10 / DAT_006e5558 / DAT_006cc3e8) — see the port plan in findings/game-world-tick.md. GAMEPLAY-TRACE campaign (pm96-97, the user's course change: drive the port from the trading loop): the trade window opens (Space, CTradeParchment, findings/trade-window.md) and the TOWN TRADE-PRICE MODEL is fully RE'd and PORTED — src/economy.{c,h} (FUN_0052e1d0 sell / FUN_0052e430 buy: gold = base_price[good] * integral of a piecewise-linear multiplier over the stock the trade moves; 20-good tables dumped; quirks #79/#80; host-tested), the engine's universal price oracle (25+39 call sites). The buy/sell TRANSACTION is now PORTED too (pm98): src/trade_op.{c,h} (op-1 sell FUN_00537340 / op-2 buy FUN_00537450) composes the price oracle + the new SHIPS cargo/load slice (ship_reweigh/add_cargo/mark_dirty = FUN_005182b0/517fe0/517770, x87-verified) + econ_solve_affordable (FUN_0052f3e0, the buy-price inverse-solver) over MINIMAL merchant (gold/embargo) and econ_town_t views, with seams for the town-side reputation bookkeeping (0x4f8690/0x4f8840); host-tested (quirks #81/#82). The standing M3 blocker narrows to the FULL runtime records — the 0x9f8 town + 0x650 merchant + a live SHIPS array + a world-load deserializer to populate the views these ports read — plus the op-queue that dispatches the transaction and the tick callees' remaining data models. That deserializer path is now ENTERED (pm108, findings/save-game-format.md): the load-save chain (FUN_004335b0 -> header FUN_00547be0 -> loader FUN_005476e0 -> the .pat/.pst record deserializers FUN_00549f40/FUN_0054da60) is mapped, and its KEYSTONE — the bitstream-LZSS container codec every save member (and every .rou) is packed with, FUN_006387e0 — is PORTED (src/savegame.{c,h}, quirk #90, host-tested vs the shipped missav\* scenarios, the deterministic save fixtures a fresh RNG-seeded game can't provide). Next: port the record sub-deserializers (first FUN_0052fb60, the towns/economy block) over economy-records.md's field maps, decompressed-fixture-validated — the live economy data the ported trade loop finally reads. THAT WHOLE CHAIN LANDED (pm108-110): the .pat main state deserializes end-to-end (src/worldsave.{c,h}, quirks #90-#95) and worldstate.{c,h} maps it onto the runtime views, so --load-missav N boots the drop-in from a shipped mission scenario. And the tick now SIMULATES that loaded state, not just ticks the clock: the case-0 daily quartet's ECONOMY (FUN_005315c0 + 4 callees, src/econ_tick.{c,h}, pm111 quirk #96 — office income accrues to merchants) and its OFFICE-PRESENCE TRACKER (FUN_00535450 + FUN_00535630, src/mtrack.{c,h}, pm112 quirk #97 — per-(merchant,town) days-absent counters + a 16-day town history, over the loaded SUBOBJ/matrix) are both PORTED and wired live (worldtick_hooks_t) over missav\1.pat; two of the four daily callees now run on real loaded records (fn_005310d0 date is a third, standalone). Remaining case-0 callee: FUN_0054de90 (the merchant news/logbook walk — still black-box sub-callees). Next: diff a mission day field-by-field vs a retail frida capture (the determinism goal; needs the capture), or wire the trade window's price rows to the loaded econ_town_t (the visible half). HARNESS ACTION-API + TRADE VALIDATION (pm115-118, the user's course change — drive gameplay by submitting engine ops, not pixel-clicking): the submit_op primitive pokes a 0x14-byte synced Operation and dispatches it through FUN_00535760 (pm116, verified via a single-session dispatch observer), and thin `trade` wrappers over it now cross-check the PORTED trade slice against the LIVE engine byte-for-byte. ALL SIX trade opcodes are now live-validated: office 0x58/0x59 + ship 0x01/0x02 (pm117) and convoy 0x19/0x1a (pm118 — via a faithful moored player convoy created with the engine's own lone-ship wrapper FUN_005062f0), covering every price-curve/clamp/solver path incl. the office/ship 64-bit econ_solve_affordable AND the convoy-unique inline 32-bit shrink (quirk #83). tools/xcheck/ is the standing harness (findings/engine-actions.md).
-- **Top blocker:** None hard-blocking. Top fidelity item: the water palette loads desaturated gray vs retail teal (pm68b) — the entire per-tile draw path is exonerated (asset, modulate, clear, blit dispatch, kernel body; plus the terrain-offscreen resource-slot reuse ruled out, pm72-74), so the tint must be a pass outside the bake's per-tile loop or a global ambient/weather modulate, still unlocated (findings/water-desaturation.md). Awaiting human eyes (deferred, not forgotten): visual re-confirm of the post-565-fix 888 frames in a centered visible window (fix verified headless — findings/render-565-quantization.md), and the minimap's sim markers + viewport-box generalization + bevel alpha-mode upgrade. Known deliberate gap: the worldcam centre->scroll derivation lands row 44 vs live 48 (col matches), so framing is hardcoded to live town-0.
+**Methodology:** in-process retail host (**rhost**), adopted 2026-10-23
+(`docs/audits/2026-10-23-rhost-methodology.md`; sibling-proven in openrecet / OpenSummoners /
+DioramaEngine). Retail Patrician 3 runs inside `rhost.exe` on the Windows box, hidden,
+deterministic; port functions are verified against it on identical state.
+
+### Phase 0 — foundation (in progress)
+- ✅ IDA 9.4 headless export (`tools/ida/ida.py`): p3 7812 fns, sgl 2672, archiver/aim/vto,
+  gogddraw; 0 decompile failures. Replaces Ghidra as the reading source.
+- ✅ rhost boots retail hidden (fixed module slots, sandboxed GOG wrapper, virtual clock, fibers,
+  fake Miles, scripted input, overlay): `det rh-boot` / `det rh-newgame` PASS (1 semantic hash).
+- ✅ First hybrid proof: `econ_price_sell` / `econ_price_buy` — shadow 72,919 + 5,213 calls,
+  0 divergences (after the x87 float32 fix, quirk #103); `corpus --check --hybrid` PASS.
+- ☐ **★ NEXT: grow the corpus** — human recordings (`rhost.py record NAME`, Human queue) of the
+  trading loop, a ship voyage, a save/load; scripted traces for menus.
+- ☐ Save-file scenarios: `{"savefile": ...}` staging into `<run>\save\` works; record a save and
+  chain scenarios from it (openrecet's `record --from`).
+- ☐ Re-verify the port's earlier "1:1" claims under rhost shadow (ships, econ_tick, mtrack,
+  trade_op, worldsave): one hook row each in `tools/rhost/rh_hooks.c`.
+- ☐ Port-side determinism (port↔retail by frame number) + `portshots` (retail | port at the
+  same frame). The port builds `-std=c11`: audit float literals (quirk #103) or switch to gnu11.
+- ☐ Wine target (headless logic oracle on maximus), like the siblings.
+
+### Human queue
+1. Record a first real play: `python3 tools/rhost/rhost.py record rh-trade-1` (a window appears
+   on the Windows desktop at 50,50; play: new game → open the market → buy/sell → Alt+F4 or
+   Pause to stop). Then `rhost.py det rh-trade-1 -n 3` must PASS.
+2. Glance at a hidden-run shot: `rhost.py run rh-newgame --shot-at 1999` → the PNG in the run dir
+   should look like your game (Luebeck, HUD, minimap, evening light).
+3. Decide: retire the Frida retail drive / live-probe MCP (`.mcp.json`, currently failing to
+   connect) and the Trace Studio retail capture path, as openrecet did (kept for reference).
 
 ## Where to read next
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Generate a derived port ledger for OpenMare.
 
-The ledger maps every engine function (from the Ghidra export
-``docs/decompiled/functions.csv`` — the decompile of ``Patrician3.exe``) to its
+The ledger maps every engine function (from the IDA 9.4 export
+``$OPENMARE_EPHE/decompiled-ida/p3/functions_ida.tsv`` — ``tools/ida/ida.py export p3``) to its
 port status, derived purely from artifacts already in the tree, so it is
 regenerated, never hand-maintained, and cannot drift:
 
@@ -14,7 +14,7 @@ regenerated, never hand-maintained, and cannot drift:
              but the module has no host test yet
   unported   present in the engine but never referenced from src/
 
-OpenMare ports (and the analysis headers in src/) carry the Ghidra
+OpenMare ports (and the analysis headers in src/) carry the
 ``FUN_<va>`` token in a provenance comment (e.g. ``glcfg.c — port of retail's
 FUN_004bc010``).  That token is the single machine-readable signal this
 generator keys on (mirrors the openrecet / OpenLords2 sibling ledgers).
@@ -30,7 +30,7 @@ generator keys on (mirrors the openrecet / OpenLords2 sibling ledgers).
    never translate.
 
 2. **Two binaries.**  The renderer lives in a separate DLL (``ddraw_Dll.dll``,
-   the SGL engine — Ghidra project ``openmare-sgl``).  Its functions are at
+   the SGL engine — IDA target ``sgl``).  Its functions are at
    ``0x05xxxxxx`` and are NOT in this table (which is ``Patrician3.exe`` only,
    ImageBase 0x00400000).  src/ references to ``FUN_05xxxxxx`` therefore land in
    the ledger's ``orphan_refs`` bucket, split out as ``sgl_dll`` so they read as
@@ -52,13 +52,19 @@ import argparse
 import csv
 import json
 import re
+import os
 import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 SRC = REPO / "src"
 TESTS = REPO / "tests"
-FUNCTIONS_CSV = REPO / "docs" / "decompiled" / "functions.csv"
+# The universe: the headless IDA 9.4 export of Patrician3.exe (tools/ida/ida.py export p3). Derived from
+# the user's binary, never committed: lives on the ephemeral disk.
+IDA_DIR = Path(os.environ.get("OPENMARE_IDA_LOCAL", "/mnt/ephemeral/openmare/decompiled-ida"))
+FUNCTIONS_TSV = IDA_DIR / "p3" / "functions_ida.tsv"
+SGL_FUNCTIONS_TSV = IDA_DIR / "sgl" / "functions_ida.tsv"
+FRONT_MD = REPO / "docs" / "FRONT.md"
 
 LEDGER_JSON = REPO / "docs" / "port-ledger.json"
 LEDGER_MD = REPO / "docs" / "port-ledger.md"
@@ -68,148 +74,44 @@ STATUS_MD = REPO / "docs" / "STATUS.md"
 # template/boilerplate tail (~5k functions).  The drop-in links these like
 # retail rather than porting them, so they inflate the denominator without
 # being real port targets.  The histogram (tools/gen_port_ledger.py was seeded
-# from `functions.csv`) shows the band 0x630000+ jumps to 347/516/1919/2261
+# from the Ghidra-era `functions.csv`) shows the band 0x630000+ jumps to 347/516/1919/2261
 # functions per 0x10000 — that step is the library wall.  Keep this honest: it
 # is a heuristic boundary, documented in STATUS, not ground truth.
 ENGINE_PROPER_HI = 0x630000
 
-# Kept out of band so STATUS stays a 60-second read.  Edit these two strings
-# when the active front moves; everything else is derived.
-CURRENT_PHASE = (
-    "M3 world-tick RE campaign. (M2 render state: live 0.town terrain + "
-    "vegetation + full in-game UI chrome and most dynamic panel widgets render "
-    "in the drop-in at 1280x1024, user-confirmed 1:1; the sim-object layer "
-    "(buildings/ships/NPCs) is RE-audited and composites correctly at 888 "
-    "depth, but it replays a baked snapshot of one town-load capture, not a "
-    "live sim — see ROADMAP.md M2, findings/ingame-ui-frame.md, "
-    "ingame-minimap.md, ingame-sim-objects.md.) The tick core is PORTED and "
-    "WIRED LIVE: src/worldtick.{c,h} implements GAME_WORLD (@0x006DE4A0), the "
-    "fixed-timestep accumulator, and the catch-up loop (host-tested); main.c "
-    "seeds it and steps it once per frame from SCREEN_INGAME, verified live "
-    "in the mingw32 build (~468ms/tick, correct catch-up clamp). "
-    "gameworld_date_from_tick() drives a genuinely live top-bar date "
-    "(STARTJAHR 1345 epoch, quirk #60/#62). Full story: "
-    "findings/game-world-tick.md, quirks #57-#71. Dispatcher-callee coverage "
-    "(pm80-90): the case-0 daily quartet is fully shaped, and every "
-    "case-1/3/4/6/7 callee now has at least a surface characterization; none "
-    "of the unported ones are port-ready because five runtime data models are "
-    "still missing (merchant/town/office arrays; the 0x6df270 per-town array; "
-    "FUN_006127c0's timer-list + DAT_006cbb10 singleton; FUN_0052d7d0's "
-    "+0xb10 15-slot array + tick-expiring list; FUN_006349f0's DAT_006ddbc0 "
-    "category table; plus pm91's ship/convoy + ship-view records). "
-    "FUN_00613da0 and FUN_004d85c0 are fully shaped (pm91/pm92, quirks "
-    "#72/#73): the every-tick ship-view sub-tick interpolator (p3-lib "
-    "ships/convoy layout confirmed byte-exact, resolving the cheat-sheet's "
-    "suspect DAT_006dd7a4 row) and the scheduled-task queue pump (the "
-    "engine's generic run-X-at-tick-T timer wheel, ~46-handler opcode table "
-    "mapped). EVERY every-tick callee is now shaped (pm95): FUN_00506720 is "
-    "the ship/convoy state machine + the every-8th-tick storm tick — storms "
-    "are stationary, ships wear 1 HP per 4 ticks at sea (quirks #77/#78, "
-    "findings/ships-convoys.md); the SHIPS container/ship/convoy layouts are "
-    "byte-complete, making ships the best-specified missing data model. Next "
-    "front, in rough order of appeal: (a) DONE (pm95b + pm98): src/ships.{c,h} "
-    "— the at-sea core (alloc/order-list/speed/storms/movement) plus the "
-    "cargo/load slice (ship_reweigh/add_cargo/mark_dirty); (b) FUN_00502110 "
-    "(2271B, convoy movement — the "
-    "last big at-sea black box); (c) map FUN_00535760's synced-action opcode "
-    "table 0x0-0xc0 (five opcodes seen enqueued from the SHIPS tick: 0, 3, "
-    "8, 0x16, 0x22); (d) small timer-wheel opcode handlers "
-    "(0x4db330-0x4ecf64 band; opcode 0xd done, pm93/quirk #74); (e) the "
-    "three standing deep-dive candidates FUN_006281f0 (6713B) / "
-    "FUN_0051ba10 (927B) / FUN_004f7bb0 (2470B); (f) trace a singleton's "
-    "class (DAT_006cbb10 / DAT_006e5558 / DAT_006cc3e8) — see the port plan "
-    "in findings/game-world-tick.md. GAMEPLAY-TRACE campaign (pm96-97, the "
-    "user's course change: drive the port from the trading loop): the "
-    "trade window opens (Space, CTradeParchment, findings/trade-window.md) "
-    "and the TOWN TRADE-PRICE MODEL is fully RE'd and PORTED — "
-    "src/economy.{c,h} (FUN_0052e1d0 sell / FUN_0052e430 buy: gold = "
-    "base_price[good] * integral of a piecewise-linear multiplier over the "
-    "stock the trade moves; 20-good tables dumped; quirks #79/#80; "
-    "host-tested), the engine's universal price oracle (25+39 call sites). "
-    "The buy/sell TRANSACTION is now PORTED too (pm98): src/trade_op.{c,h} "
-    "(op-1 sell FUN_00537340 / op-2 buy FUN_00537450) composes the price "
-    "oracle + the new SHIPS cargo/load slice (ship_reweigh/add_cargo/"
-    "mark_dirty = FUN_005182b0/517fe0/517770, x87-verified) + "
-    "econ_solve_affordable (FUN_0052f3e0, the buy-price inverse-solver) over "
-    "MINIMAL merchant (gold/embargo) and econ_town_t views, with seams for "
-    "the town-side reputation bookkeeping (0x4f8690/0x4f8840); host-tested "
-    "(quirks #81/#82). The standing M3 blocker narrows to the FULL runtime "
-    "records — the 0x9f8 town + 0x650 merchant + a live SHIPS array + a "
-    "world-load deserializer to populate the views these ports read — plus "
-    "the op-queue that dispatches the transaction and the tick callees' "
-    "remaining data models. That deserializer path is now ENTERED (pm108, "
-    "findings/save-game-format.md): the load-save chain (FUN_004335b0 -> "
-    "header FUN_00547be0 -> loader FUN_005476e0 -> the .pat/.pst record "
-    "deserializers FUN_00549f40/FUN_0054da60) is mapped, and its KEYSTONE — "
-    "the bitstream-LZSS container codec every save member (and every .rou) is "
-    "packed with, FUN_006387e0 — is PORTED (src/savegame.{c,h}, quirk #90, "
-    "host-tested vs the shipped missav\\* scenarios, the deterministic save "
-    "fixtures a fresh RNG-seeded game can't provide). Next: port the record "
-    "sub-deserializers (first FUN_0052fb60, the towns/economy block) over "
-    "economy-records.md's field maps, decompressed-fixture-validated — the "
-    "live economy data the ported trade loop finally reads. THAT WHOLE CHAIN "
-    "LANDED (pm108-110): the .pat main state deserializes end-to-end "
-    "(src/worldsave.{c,h}, quirks #90-#95) and worldstate.{c,h} maps it onto "
-    "the runtime views, so --load-missav N boots the drop-in from a shipped "
-    "mission scenario. And the tick now SIMULATES that loaded state, not just "
-    "ticks the clock: the case-0 daily quartet's ECONOMY (FUN_005315c0 + 4 "
-    "callees, src/econ_tick.{c,h}, pm111 quirk #96 — office income accrues to "
-    "merchants) and its OFFICE-PRESENCE TRACKER (FUN_00535450 + FUN_00535630, "
-    "src/mtrack.{c,h}, pm112 quirk #97 — per-(merchant,town) days-absent "
-    "counters + a 16-day town history, over the loaded SUBOBJ/matrix) are both "
-    "PORTED and wired live (worldtick_hooks_t) over missav\\1.pat; two of the "
-    "four daily callees now run on real loaded records (fn_005310d0 date is a "
-    "third, standalone). Remaining case-0 callee: FUN_0054de90 (the merchant "
-    "news/logbook walk — still black-box sub-callees). Next: diff a mission "
-    "day field-by-field vs a retail frida capture (the determinism goal; needs "
-    "the capture), or wire the trade window's price rows to the loaded "
-    "econ_town_t (the visible half). HARNESS ACTION-API + TRADE VALIDATION "
-    "(pm115-118, the user's course change — drive gameplay by submitting engine "
-    "ops, not pixel-clicking): the submit_op primitive pokes a 0x14-byte synced "
-    "Operation and dispatches it through FUN_00535760 (pm116, verified via a "
-    "single-session dispatch observer), and thin `trade` wrappers over it now "
-    "cross-check the PORTED trade slice against the LIVE engine byte-for-byte. "
-    "ALL SIX trade opcodes are now live-validated: office 0x58/0x59 + ship "
-    "0x01/0x02 (pm117) and convoy 0x19/0x1a (pm118 — via a faithful moored "
-    "player convoy created with the engine's own lone-ship wrapper FUN_005062f0), "
-    "covering every price-curve/clamp/solver path incl. the office/ship 64-bit "
-    "econ_solve_affordable AND the convoy-unique inline 32-bit shrink (quirk "
-    "#83). tools/xcheck/ is the standing harness (findings/engine-actions.md)."
-)
-CURRENT_BLOCKER = (
-    "None hard-blocking. Top fidelity item: the water palette loads "
-    "desaturated gray vs retail teal (pm68b) — the entire per-tile draw path "
-    "is exonerated (asset, modulate, clear, blit dispatch, kernel body; plus "
-    "the terrain-offscreen resource-slot reuse ruled out, pm72-74), so the "
-    "tint must be a pass outside the bake's per-tile loop or a global "
-    "ambient/weather modulate, still unlocated "
-    "(findings/water-desaturation.md). Awaiting human eyes (deferred, not "
-    "forgotten): visual re-confirm of the post-565-fix 888 frames in a "
-    "centered visible window (fix verified headless — "
-    "findings/render-565-quantization.md), and the minimap's sim markers + "
-    "viewport-box generalization + bevel alpha-mode upgrade. Known deliberate "
-    "gap: the worldcam centre->scroll derivation lands row 44 vs live 48 "
-    "(col matches), so framing is hardcoded to live town-0."
-)
-
 FUN_RE = re.compile(r"FUN_([0-9a-fA-F]{6,8})")
 
 
-def load_engine_functions() -> dict[int, dict]:
-    """All engine functions from the Ghidra export, keyed by entry VA."""
+def load_engine_functions(path: Path = None) -> dict[int, dict]:
+    """All functions of the IDA export, keyed by entry VA. FLIRT-recognized library code (the
+    statically linked MSVC6 CRT / MFC42 / STL) is flagged `lib`; a 6-byte body or IDA's j_ prefix
+    is a thunk (the SGL import jumps)."""
     funcs: dict[int, dict] = {}
-    with FUNCTIONS_CSV.open() as fh:
-        for row in csv.DictReader(fh):
+    with (path or FUNCTIONS_TSV).open() as fh:
+        next(fh)
+        for line in fh:
+            c = line.rstrip("\n").split("\t")
             try:
-                va = int(row["entry"], 16)
-            except (KeyError, ValueError):
+                va = int(c[0], 16)
+            except (IndexError, ValueError):
                 continue
+            size = int(c[1] or 0)
             funcs[va] = {
-                "name": row.get("name", ""),
-                "size": int(row.get("size") or 0),
-                "is_thunk": (row.get("is_thunk") == "true"),
+                "name": c[2],
+                "size": size,
+                "is_thunk": size <= 6 or c[2].startswith("j_"),
+                "lib": c[3] == "1",
             }
     return funcs
+
+
+def front_block() -> str:
+    """docs/FRONT.md between its FRONT:BEGIN / FRONT:END markers — the one hand-edited status block."""
+    if not FRONT_MD.exists():
+        return "_(docs/FRONT.md missing)_"
+    t = FRONT_MD.read_text()
+    m = re.search(r"<!-- FRONT:BEGIN -->\n(.*?)<!-- FRONT:END -->", t, re.S)
+    return (m.group(1) if m else t).strip()
 
 
 def tested_modules() -> set[str]:
@@ -254,12 +156,13 @@ def classify(funcs, refs):
             "name": info["name"],
             "size": info["size"],
             "is_thunk": info["is_thunk"],
+            "lib": info["lib"],
             "status": status,
             "src": files,
         }
     orphans = sorted(set(refs) - known)
     # Split orphans: 0x05xxxxxx are the SGL DLL (ddraw_Dll.dll), a separate
-    # Ghidra project — RE'd, just not in *this* function table.
+    # IDA target (`sgl`) — RE'd, just not in *this* function table.
     orphan_split = {
         "sgl_dll": [f"0x{va:06x}" for va in orphans if 0x05000000 <= va < 0x06000000],
         "other": [f"0x{va:06x}" for va in orphans
@@ -270,7 +173,7 @@ def classify(funcs, refs):
 
 def summarize(entries, funcs, orphans):
     real = {va: e for va, e in entries.items() if not e["is_thunk"]}
-    proper = {va: e for va, e in real.items() if va < ENGINE_PROPER_HI}
+    proper = {va: e for va, e in real.items() if va < ENGINE_PROPER_HI and not e["lib"]}
     by = lambda s: sum(1 for e in real.values() if e["status"] == s)
     by_proper = lambda s: sum(1 for e in proper.values() if e["status"] == s)
     counts = {
@@ -306,7 +209,7 @@ def render_json(entries, orphans, orphan_split, counts) -> str:
     payload = {
         "_generated_by": "tools/gen_port_ledger.py",
         "_note": "DERIVED FILE — do not edit by hand; run the generator. "
-                 "Output is a pure function of src/ + tests/ + functions.csv, "
+                 "Output is a pure function of src/ + tests/ + the IDA export (functions_ida.tsv), "
                  "so it is idempotent (safe for a pre-commit --check).",
         "counts": counts,
         "orphan_refs": [f"0x{va:06x}" for va in orphans],
@@ -341,29 +244,29 @@ def render_status(counts, orphan_split) -> str:
 | **touched** | **{c['touched']:>3}** | tested + ported (FUN_ provenance ref in src/)    |
 | unported    | {c['unported']:>5} | exists in engine, never referenced from src/         |
 
-**Denominator note (read this before judging the %):** the headline % is over
-**engine-proper** functions — the **{c['engine_proper_functions']}** below
-`0x{ENGINE_PROPER_HI:06x}`. The other **{c['library_tail_functions']}** functions are the
-statically-linked CRT / MSVCP60 STL / MFC42 boilerplate tail; OpenMare is a
-**drop-in** that *links* those like retail rather than porting them
-(PLAN.md §2-3), so counting them would bury real progress under ~5k functions
-we never translate. Full table is **{c['non_thunk_functions']}** non-thunk
-functions (of {c['engine_functions_total']} incl. thunks).
+**Denominator note (read this before judging the %):** the universe is the IDA 9.4 export of
+`Patrician3.exe` (`tools/ida/ida.py export p3`). The headline % is over **engine-proper**
+functions — the **{c['engine_proper_functions']}** below `0x{ENGINE_PROPER_HI:06x}` that FLIRT does
+not recognize as library code. The other **{c['library_tail_functions']}** non-thunk functions are
+the statically-linked CRT / STL / MFC42 code (FLIRT-flagged, or in the library tail at/above
+`0x{ENGINE_PROPER_HI:06x}`); OpenMare is a **drop-in** that *links* those like retail rather than
+porting them (PLAN.md §2-3). Full table is **{c['non_thunk_functions']}** non-thunk functions
+(of {c['engine_functions_total']} incl. thunks).
 
 Code-byte coverage ({c['pct_bytes_touched']}% of engine-proper bytes) is the truer progress
 signal: the engine has a long tail of tiny leaf helpers, so function count
 understates how much actual instruction volume is ported.
 
-The renderer lives in a **separate binary** — `ddraw_Dll.dll` (the SGL engine,
-Ghidra project `openmare-sgl`). Its functions are at `0x05xxxxxx` and are not in
-this table; src/ references to them ({n_sgl} VAs) show under `orphan_refs_by_kind.sgl_dll`
-in `port-ledger.json`. A separate ledger for the SGL DLL is a TODO once its
-decompile is exported (see harness-roadmap.md).
+The renderer lives in a **separate binary** — `ddraw_Dll.dll` (the SGL engine, IDA target `sgl`,
+ImageBase 0x05000000). Its functions are not in this table; src/ references to them ({n_sgl} VAs)
+show under `orphan_refs_by_kind.sgl_dll` in `port-ledger.json`.
+
+Runtime evidence (port function vs retail on identical state) comes from rhost
+(`tools/rhost/`, `rhost.py verify`): see `docs/FRONT.md` and the commit evidence lines.
 
 ## Current front
 
-- **Phase:** {CURRENT_PHASE}
-- **Top blocker:** {CURRENT_BLOCKER}
+{front_block()}
 
 ## Where to read next
 
@@ -389,7 +292,7 @@ def render_md(entries, orphans, orphan_split, counts) -> str:
         "> **DERIVED FILE** — regenerate with `python3 tools/gen_port_ledger.py`.",
         "> See `STATUS.md` for the headline.",
         "",
-        "Per-engine-function port status, derived from `functions.csv` (universe)",
+        "Per-engine-function port status, derived from the IDA export `functions_ida.tsv` (universe)",
         "and `FUN_<va>` provenance references in `src/` (each port carries a",
         "`FUN_<va>` comment). A function is **tested** when its src module",
         "has a matching `tests/test_<stem>.c`. This is the answer to",
@@ -436,7 +339,7 @@ def render_md(entries, orphans, orphan_split, counts) -> str:
                      "RE'd in `ddraw_Dll.dll`, not in this table")
         lines.append("")
         lines.append("These `0x05xxxxxx` VAs are referenced from src/ but belong to the")
-        lines.append("separate SGL renderer DLL (Ghidra project `openmare-sgl`). Listed")
+        lines.append("separate SGL renderer DLL (IDA target `sgl`). Listed")
         lines.append("here so they read as progress, not as dangling references.")
         lines.append("")
         lines.append("`" + " ".join(orphan_split["sgl_dll"]) + "`")
@@ -450,6 +353,10 @@ def main() -> int:
                     help="exit 3 if on-disk ledger differs from a fresh gen")
     args = ap.parse_args()
 
+    if not FUNCTIONS_TSV.exists():
+        print(f"gen_port_ledger: {FUNCTIONS_TSV} missing — run `python3 tools/ida/ida.py export p3`; "
+              f"derived docs NOT regenerated", file=sys.stderr)
+        return 0
     funcs = load_engine_functions()
     refs = scan_src(tested_modules())
     entries, orphans, orphan_split = classify(funcs, refs)

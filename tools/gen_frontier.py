@@ -4,8 +4,8 @@ reachable from ported code — i.e. the natural next chips.
 
 Two artifacts already in the tree make this a pure derivation (no drift):
 
-  - docs/decompiled/by-address/<va>.c — per-function Ghidra decompile; the
-    `FUN_<va>` tokens in a body are that function's call edges.
+  - the IDA 9.4 export's functions_ida.tsv (tools/ida/ida.py export p3) — every
+    function's callers / callees and FLIRT library flag.
   - docs/port-ledger.json — which VAs are already touched (run
     gen_port_ledger.py first; this script reads its output).
 
@@ -29,15 +29,16 @@ Run:  python3 tools/gen_port_ledger.py && python3 tools/gen_frontier.py
 
 from __future__ import annotations
 
-import csv
 import json
+import os
 import re
+import sys
 from collections import defaultdict
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-FUNCTIONS_CSV = REPO / "docs" / "decompiled" / "functions.csv"
-BY_ADDR = REPO / "docs" / "decompiled" / "by-address"
+IDA_DIR = Path(os.environ.get("OPENMARE_IDA_LOCAL", "/mnt/ephemeral/openmare/decompiled-ida"))
+FUNCTIONS_TSV = IDA_DIR / "p3" / "functions_ida.tsv"
 LEDGER_JSON = REPO / "docs" / "port-ledger.json"
 OUT_MD = REPO / "docs" / "port-frontier.md"
 
@@ -77,27 +78,37 @@ def band_of(va: int) -> str:
 
 
 def main() -> int:
+    if not FUNCTIONS_TSV.exists():
+        print(f"gen_frontier: {FUNCTIONS_TSV} missing — run `python3 tools/ida/ida.py export p3`; "
+              f"port-frontier.md NOT regenerated", file=sys.stderr)
+        return 0
     funcs = {}
-    with FUNCTIONS_CSV.open() as fh:
-        for r in csv.DictReader(fh):
-            try:
-                va = int(r["entry"], 16)
-            except (KeyError, ValueError):
-                continue
-            funcs[va] = {"name": r["name"], "size": int(r.get("size") or 0),
-                         "thunk": r.get("is_thunk") == "true"}
+    callees: dict[int, set[int]] = defaultdict(set)
+    callers: dict[int, set[int]] = defaultdict(set)
+    with FUNCTIONS_TSV.open() as fh:
+        next(fh)
+        for line in fh:
+            c = line.rstrip("\n").split("\t")
+            va = int(c[0], 16)
+            funcs[va] = {"name": c[2], "size": int(c[1] or 0),
+                         "thunk": c[2].startswith("j_"), "lib": c[3] == "1"}
+            for x in filter(None, c[7].split(",")):
+                cv = int(x, 16)
+                if cv != va:
+                    callees[va].add(cv)
+                    callers[cv].add(va)
 
     ledger = json.loads(LEDGER_JSON.read_text())
     touched = {int(e["va"], 16) for e in ledger["functions"] if e["status"] != "unported"}
 
     def is_thunkish(va: int, f: dict) -> bool:
-        # Ghidra flags only 35 functions as thunks, but the engine's import jump
+        # FLIRT library code is linked, not ported. And the engine's import jump
         # table — the 6-byte `jmp dword [slot]` stubs into the SGL DLL, the
         # FUN_004bbXXX family documented in src/sgl.h — isn't tagged. A 6-byte
         # x86 function is a single `jmp`/`ret` stub with no portable body; the
         # port handles those structurally (it links the DLL), so they are not
         # port targets and must not pollute the frontier.
-        return f["thunk"] or f["size"] <= 6
+        return f["thunk"] or f["size"] <= 6 or f["lib"]
 
     def is_dep(c: int) -> bool:
         # A callee counts as an unported dependency only if it is an
@@ -108,20 +119,6 @@ def main() -> int:
         if f is None or is_thunkish(c, f):
             return False
         return True
-
-    callees: dict[int, set[int]] = defaultdict(set)
-    callers: dict[int, set[int]] = defaultdict(set)
-    for f in BY_ADDR.glob("*.c"):
-        try:
-            cva = int(f.stem, 16)
-        except ValueError:
-            continue
-        for m in FUN_RE.finditer(f.read_text(errors="replace")):
-            callee = int(m.group(1), 16)
-            if callee == cva:
-                continue
-            callees[cva].add(callee)
-            callers[callee].add(cva)
 
     rows = []
     for va, info in funcs.items():
