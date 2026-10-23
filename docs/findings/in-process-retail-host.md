@@ -202,6 +202,26 @@ miss on the flat 0.6 tail — the `-std=c11` float-literal excess precision open
 REPLACING both functions the corpus ends in the identical state hash and the identical chain of
 presented-frame hashes (`corpus --check --hybrid`).
 
+**Compare-after checks** (pm127, `rh_wscheck.c`): for the save loader, which the port cannot replace
+(its parser builds host images, not retail's heap objects), the hook runs retail and then the port's
+reader on the same stream bytes, and compares the cursor and every record image with what retail left
+in memory, pointer slots by their pointees. Shadow only: `CHECK_HOOKS` in rhost.py (verify), not
+`VERIFY_HOOKS` (verify + hybrid). First result: the whole `.pat` + `.pst` chain matches retail on both
+corpus loads (`save-game-format.md` §Verified against retail's loader).
+
+**A shadow hook must be stack-transparent.** The first version of these checks (C wrappers, the port's
+parser running on retail's stack) reported 0 differences, yet rh-trade-1 and rh-campaign-church ended
+with a different semantic state hash than their pure runs (rh-voyage-1 did not). Retail reads
+uninitialized stack (quirk #98): a wrapper's frame moves the reader's frame down, and the parse leaves
+its own garbage below retail's ESP, so later retail code saw different "uninitialized" values. The
+checks now use asm thunks (`rh_wscheck.c` THUNK): the call site's thunk saves the return address and
+arguments in a static slot, plants its post label as the return address and *jumps* into retail at the
+caller's ESP; on retail's `retn N` it puts the original return address back in its stack slot, then runs
+the C check on rh_scrub's system stack (below its live top, `rh_scrub_systop_p`). Retail's stack then
+holds exactly what a pure run leaves. The older wrappers (econ / trade, small frames at shallow depth)
+have not shown the effect, but the same rule applies to every future hook: a verify run must end with
+the pure run's hashes.
+
 ## 8. Coverage
 
 `rhost.py coverage rh-newgame` (one-shot INT3 at every IDA function entry, runtime-mapped modules
@@ -210,8 +230,8 @@ the port references 191 (14.3% of the hit bytes); SGL 516 of 2,280 (22.4% of byt
 
 ## 9. Open / not yet
 
-- Save-chained scenarios: the plumbing is built (`record --from`, blob staging); no chained
-  recording exists yet.
+- Save-chained scenarios: rh-voyage-1 (`record --from rh-trade-1`, pm127) is the first; its replays
+  end with the live recording's disk state.
 - Shadow hooks so far only for pure functions; state-shadow (`rh_shadow_ex`) is ported from the
   siblings but unexercised here.
 - No port-side determinism yet (port↔retail by frame number, `portshots`).

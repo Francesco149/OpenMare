@@ -110,19 +110,27 @@ touch the real cursor, the GOG wrapper's D3D9 device forced windowed, its window
 `rh_hooks.c` registry; port code is linked in (`build.sh` `PORT_MODS`, compiled with the port's own
 `-std`). Shadow keeps retail's result and records divergences (`hook-result … first: …`); replace
 runs the port instead of retail (the hybrid). A port function never calls its own retail VA. Add
-one = a wrapper + a table row + the name in `VERIFY_HOOKS` (rhost.py). `rh_shadow_ex` (full-state
+one = a wrapper + a table row + the name in `VERIFY_HOOKS` (rhost.py; `CHECK_HOOKS` for a row with no replace wrapper). `rh_shadow_ex` (full-state
 shadow for functions that write state: snapshot retail modules' .data + arena + allocator + clock,
 run retail, restore, run the port, compare every dword) is available for non-pure functions.
 
 Evidence line for a commit: `rhost shadow: NAME N calls / K scenarios, 0 divergences; replace:
 corpus --check --hybrid PASS`.
 
+**Compare-after checks** (shadow only; `CHECK_HOOKS` in rhost.py, run by `verify`, never by `--hybrid`): for
+functions the port cannot stand in for yet. Retail runs as always; on its return the port runs on the same
+input and its output is compared with what retail left in memory. `rh_wscheck.c` does this for the save
+loader (`ws_pat`, `ws_gw`, `ws_ships`, `ws_pendops`, `ws_blk4`, `ws_timerops`, `ws_aiplayers`, `ws_names`,
+`ws_pst`): cursor landing + every record image byte for byte, pointer slots by their pointees. Each
+difference is a `ws-diff HOOK fF what[i]+0xOFF retail .. port ..` line in rhost.log (capped at 300), and
+each call logs `ws-check HOOK fF: walked … compared … differences` (the coverage of the comparison).
+
 **Oracles** (`ORACLES` in `rh_hooks.c`, `rhost.py oracle NAME|all`, openrecet's P1): for functions that
 touch only the record they are handed (monthly ticks and cargo folds the corpus rarely reaches),
 retail's function is called directly on host buffers, on N inputs from a fixed stream, at frame 2
 under retail's CW. Results are compared bit-exactly with the port's, and the run logs
 `oracle-result NAME n= mismatches=`. Port modules linked in: `build.sh` `PORT_MODS` (economy econ_tick
-worldtick ships warehouse trade_op), compiled with the port's own `-std` (gnu11).
+worldtick ships warehouse trade_op trade_book worldsave), compiled with the port's own `-std` (gnu11).
 
 ## Windows plumbing (separate from the siblings — all can run at once)
 

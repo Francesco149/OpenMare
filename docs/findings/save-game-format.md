@@ -27,6 +27,55 @@ FUN_004335b0  (load orchestrator; post-load sim-state bring-up)
        └─ member <prefix>\<name>.pst  → FUN_0054da60(buf)         second half
 ```
 
+### Verified against retail's loader under rhost (pm127)
+
+`tools/rhost/rh_wscheck.c` hooks `FUN_00549f40`, its seven sub-block readers and `FUN_0054da60`
+(compare-after, shadow only: `rhost.py verify`). Retail loads as always; when each sub-reader returns,
+the port's reader parses the same stream bytes and the hook compares (1) the cursor both land on and
+(2) every record image against retail's live record byte for byte, with the pointer slots' pointees
+compared instead. On the three corpus loads (two streams: the campaign start in rh-campaign-church f332
+and rh-trade-1 f161; the owner's own save in rh-voyage-1 f548, v0x82 `.pat` + v0xb `.pst`): **every
+cursor lands where retail's does and every image matches**:
+GAME_WORLD 1,013,788 record bytes (header image, every town + buildings / tile grids / node lists, the
+distance matrix, townext + lists + AI-trader objects, offices, 37 merchants + route arrays, the blob
+blocks, the slot lists, the +0xe4 nodes), SHIPS 137 KB (side records, ships + routes, convoys,
+fleets; the merchant ship recount), pending ops 12 KB (+ blobs), timers 6 KB, the AI manager, `.pst`
+463 KB (header, 4 lists, the record chain).
+
+What is NOT compared, each for a reason established on the way:
+- **`gw+0x88`**: `0xff` from the GAME_WORLD ctor `FUN_0052f550` at boot. Neither the pre-load reset
+  `FUN_00530230` nor the walk writes it (`--watch-write 6de528`), so it is not save state.
+- **merchant `+0xe4` / `+0xe8`**: two name-pool pointers (the ctor's defaults at the block's end; the
+  NAMES block re-derives them, `FUN_004f6450` / `FUN_004f6420`, a port seam). `FUN_004f6420` also
+  rewrites merchant `+0x1c` bit 7 (set iff `+0x1a == 0`) — a post-load change the port's names
+  reader does not make.
+- **the slot `std::list`s** (gw+0xb10 + k*0x2c + 0x20: allocator byte, sentinel, size) for all 16
+  slots (ver ≥ 0x76 loads 15; the 16th's sentinel exists from the ctor): compared as lists instead.
+- **ship `+0x36` for a shared route**: retail re-solves the route (`FUN_00445010`, a port seam) and
+  stores the solver's return there.
+- every heap-pointer slot (worldsave.h's convention), whose pointee is compared instead.
+
+Layout facts the check needed (decompile-read, then confirmed by the 0-difference result):
+`FUN_0054a310` is the pre-load **world reset** (AI manager `FUN_00611840`, logbook `FUN_0054ddf0`,
+GAME_WORLD `FUN_00530230`, SHIPS `FUN_00504750`, pending ops / block 4 / timers, names
+`FUN_005121c0`); a ship route is `+0x24 → {u32 points*, u32 count}`; a fleet controller is
+`{+0x0 map object*, +0x4 entries*, head fields +0x8..+0x17}`; a slot's ring is an MSVC6 `std::list`
+(`push_back` nodes `{next, prev, 0x10-byte value}`); a {0x3c..0x40, 0x71} pending op holds `+0x8 →
+0x10-byte head` and `+0xc → the blob`; the townext record holds `+0x8 → the 0x650 AI-trader object`
+and two tail-appended chains (`+0x101c` 0xc-byte nodes, `+0x1020` 0x14-byte nodes); the `.pst`
+singleton holds its lists at `+0xc..+0x18` and its record chain at `+0x1c` (next `+0x230c`).
+
+The ships block's reweigh (`FUN_005182b0` on each loaded ship) was a second transcription with a double
+product and saturation; it matched these saves (values in range) but not retail's arithmetic (m32 spill,
+`__ftol` low dword, quirk #106: 1M / 1M oracle mismatches). It is now `worldsave_ship_reweigh`, the same
+arithmetic as ships.c: oracle `ws_ship_reweigh` 0 / 1M.
+
+Limits: these saves carry no AI players (block 6 = the manager image only) and an empty block 4,
+and the NAMES block is checked by its cursor only. A mutation test showed the checker catches value
+changes (a gold bit: all 37 merchants; a capacity bit: 127 ships) but NOT a byte-order slip in
+fields that read the same either way in every record (merchant +0x33/+0x34, ship +0x3a): the
+corpus cannot prove those.
+
 Every one of those members is a **codec stream** — `FUN_00547be0`/`FUN_005476e0`
 `arc_CreateMemMapped` the member, read its 4-byte length header, and (if
 compressed) `malloc(len & 0x3fffffff)` + `FUN_0054c480` → **`FUN_006387e0`**

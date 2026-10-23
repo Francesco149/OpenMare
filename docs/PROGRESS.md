@@ -7,6 +7,45 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-10-23 (pm127) — rh-voyage-1 (the owner's chained play: trading + a campaign load) joins the corpus; **the save loader verified against retail** (compare-after, stack-transparent hooks); the loader's reweigh made retail-exact
+
+- **rh-voyage-1** (`8901a87`): `record --from rh-trade-1`, 9,854 frames. det -n 3 PASS (1 semantic hash),
+  its replays end with the live recording's disk state (7 files); corpus 5/5. It adds the `.pst` reader
+  (`FUN_0054da60`). Correction to pm126's note: the `.pat` loader was never unreached (rh-trade-1 loads the
+  campaign start at f161, rh-campaign-church at f332). The worldsave readers still unreached are
+  sub-readers for records these saves lack.
+- **The loader vs retail** (`tools/rhost/rh_wscheck.c`, `CHECK_HOOKS`: shadow only, no replace). The
+  hooks sit on `FUN_00549f40` + its 7 sub-readers + `FUN_0054da60`; at each return the port's reader
+  parses the same bytes and the hook compares the cursor and every record image with what retail left in
+  memory, pointer slots by their pointees. **0 differences** on all 3 loads: GAME_WORLD ~1.0 MB per load,
+  SHIPS 137 KB, pending ops, timers, the AI manager, `.pst` 463 KB. Three exclusions, each traced to its
+  writer (save-game-format.md §Verified): `gw+0x88` (ctor byte; `--watch-write` showed neither the reset
+  `FUN_00530230` nor the walk writes it), the merchant name pointers (re-derived by the NAMES block, which
+  also rewrites merchant +0x1c bit 7: a port post-load gap, FRONT), the 16th slot list. A mutation test
+  caught value changes (37 merchants, 127 ships) but not byte-order slips in fields that read the same
+  either way.
+- **A shadow hook must be stack-transparent.** The first (C-wrapper) version reported 0 differences while
+  changing rh-trade-1's and rh-campaign-church's end state: retail reads uninitialized stack (quirk #98),
+  and the wrapper frame + the parse on retail's stack changed what it read. Now asm thunks jump into
+  retail at the caller's ESP, restore the return-address slot afterwards and run the check on rh_scrub's
+  system stack; every verify run ends with the pure hashes (in-process-retail-host.md §7).
+- **`worldsave_ship_reweigh`**: the loader's per-ship reweigh was a second transcription (double product,
+  saturation). It is now ships.c's retail arithmetic (m32 spill, `__ftol` low dword, quirk #106). Oracle
+  `ws_ship_reweigh`: 0 / 1M (the old: 1M / 1M). `cstd_diff`: 8 flag-dependent functions left (was 11).
+- Tooling: the IDA knowledge pack named 4 readers `*_free` (their free functions sat under the readers'
+  section comments; reordered, so `show.py` now says `worldsave_gw_read_52FB60` etc.). The IDA export now
+  logs Hex-Rays' failure reason ("call analysis failed (code -12)", 12-16 functions depending on the
+  database state; FRONT) and retries once uncached.
+
+Evidence: `rhost shadow: ws_gw / ws_ships / ws_pendops / ws_blk4 / ws_timerops / ws_aiplayers / ws_names / ws_pat 3 calls / 3 scenarios, ws_pst 1 / 1, 0 divergences (every verify run ends with the pure hashes); econ_price_sell 131,004 / 4, econ_price_buy 48,620 / 4, trade_op_sell 246 / 2, trade_op_buy 242 / 2, 0; oracles 7 x 1M 0 mismatches (ws_ship_reweigh new); corpus --check PASS 5/5, --check --hybrid PASS 5/5`.
+
+### Next session — likely picks
+
+1. Hook what the corpus reaches (FRONT ★): the ship tick walk `0x506720`, econ_tick, mtrack, the office
+   trade ops `0x53d2b0` / `0x53d3c0`. Use the stack-transparent thunk for any hook that runs much port code.
+2. The owner's next chained play (Human queue: trade routes, Kontor transfers, a month boundary).
+3. The port's post-load gaps (FRONT) once `worldstate` drives the sim from a save.
+
 ## 2026-10-23 (pm126) — rh-trade-1 (the owner's trading play, ends in a save) joins the corpus; saves become run state (`record --from`); two rhost bugs (det ran VISIBLE; fiber handle reuse); `__ftol` = low dword (quirk #106); trade_op sell/buy verified (shadow 280 calls, hybrid PASS)
 
 - **det opened a window every run** (`766bb5a`): its `--show-rows` shared argparse dest `show`

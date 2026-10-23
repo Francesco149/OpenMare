@@ -18,6 +18,7 @@
 #include "worldsave.h"
 #include "economy.h"   /* econ_barrel_flag = the 0x672c14 ware-unit table */
 #include "ships.h"     /* ship_base_crew / fitting tables (the reweigh) */
+#include "x87.h"       /* the reweigh's spill + __ftol */
 
 /* ── cursor helpers (defensive; retail reads unchecked) ─────────────────── */
 
@@ -1335,11 +1336,15 @@ static const uint8_t *siderec_read(uint8_t *r, const uint8_t *cur,
  * ship byte image — retail runs it at the end of every live-ship load to
  * recompute the DERIVED cargo fields: per-ware unit rounding, cargo value
  * (+0x114), quantized load (+0x118), hold penalty (+0x11c), crew need
- * (+0x120). Field offsets per ships.h; tables shared with ships.c.
+ * (+0x120). Field offsets per ships.h; tables shared with ships.c. The
+ * cargo value is retail's arithmetic, as in ships.c (x87.h): `amt` spilled
+ * to m32, the product through __ftol (quirk #106), the sum wrapping mod
+ * 2^32 — oracle-verified on raw records (rh_hooks.c ws_ship_reweigh).
  */
-static void ship_reweigh_raw(uint8_t *r)
+void worldsave_ship_reweigh(uint8_t *r)
 {
-    int32_t value = 0, load = 0, penalty, crew_need = 0, load_bodies;
+    uint32_t value = 0, load = 0;
+    int32_t penalty, crew_need = 0, load_bodies;
     int k;
 
     for (k = 0; k < 24; k++) {
@@ -1347,18 +1352,15 @@ static void ship_reweigh_raw(uint8_t *r)
                      : econ_barrel_flag[k] ? 200 : 2000;
         int32_t amt = ws_i32(r, 0x54 + (size_t)k * 4);
         float   avg;
-        double  v;
         amt -= amt % unit;
         wr_i32(r, 0x54 + (size_t)k * 4, amt);
-        load += amt;
+        load += (uint32_t)amt;
         memcpy(&avg, r + 0xb4 + (size_t)k * 4, 4);
-        v = (double)amt * (double)avg;
-        if (v >= 2147483647.0)       value += 2147483647;
-        else if (v <= -2147483648.0) value += (-2147483647 - 1);
-        else                         value += (int32_t)v;
+        /* retail 0x518317: fild amt; fstp m32; fld; fmul m32 avg; __ftol */
+        value += (uint32_t)x87_ftol((long double)spill32((long double)amt) * avg);
     }
-    wr_i32(r, 0x114, value);
-    load_bodies = load + (int32_t)r[0x156] * 2000;      /* pax */
+    wr_i32(r, 0x114, (int32_t)value);
+    load_bodies = (int32_t)load + (int32_t)r[0x156] * 2000;      /* pax */
 
     if (ship_base_crew[r[0xe] & 3] < ws_u16(r, 0x40))
         penalty = (int32_t)(ws_u16(r, 0x40) - ship_base_crew[r[0xe] & 3]) * 400;
@@ -1523,7 +1525,7 @@ static const uint8_t *ship_read(ws_ship_t *sp, const uint8_t *cur,
     wr_u16(r, 0x15e, (uint16_t)((cur[2] << 8) | cur[3]));            /* BE */
     memcpy(r + 0x160, cur + 4, 0x20);                   /* the name */
     cur += 0x24;
-    ship_reweigh_raw(r);                                /* FUN_005182b0 */
+    worldsave_ship_reweigh(r);                          /* FUN_005182b0 */
     return cur;
 }
 

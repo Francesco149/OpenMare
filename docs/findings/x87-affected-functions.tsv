@@ -5,9 +5,6 @@ economy.o	econ_price_buy	round	153	146	0	0	7	4
 economy.o	econ_price_sell	round	127	128	0	0	4	2
 economy.o	econ_walk.constprop.0	x87-other	118	119	0	0	10	10
 ships.o	ship_launch	round	173	155	0	0	3	1
-ships.o	ship_reweigh	round	190	187	0	0	1	0
-trade_book.o	book_favour.part.0	round	95	82	0	0	7	1
 worldcam.o	worldcam_clamp_scroll	round	126	100	0	0	8	0
 worldcam.o	worldcam_visible_tiles	round	90	68	0	0	8	0
 worldrender.o	worldrender_init	non-float	349	369	0	0	0	0
-worldsave.o	worldsave_ships_read	round	1086	1085	0	0	1	0

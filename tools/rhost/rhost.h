@@ -128,6 +128,7 @@ void rh_heap_meta_restore(void *m);
 void rh_heap_meta_free(void *m);
 void *rh_arena_alloc(uint32_t n, int zero);   /* host-side allocations on retail's behalf (Miles buffers) */
 void rh_arena_free(void *p);
+uint32_t rh_arena_size(const void *p);   /* a live arena block's requested size, 0 if p is not one */
 
 /* rh_hostalloc.c */
 int rh_host_in(unsigned v);
@@ -195,6 +196,7 @@ void rh_scrub_wrapper_vtables(void);     /* thunk the GOG wrapper's COM vtables 
 void *rh_scrub_reverse(void *fn);        /* a retail callback the OS may call on the system stack */
 void *rh_scrub_forward(void *fn);        /* an external function retail-stack code may call */
 void rh_scrub_here(void);                /* zero the dead retail stack below the caller */
+extern volatile uint32_t *const rh_scrub_systop_p;   /* the system stack's live top (switch below it) */
 long rh_scrub_thunks(void);
 uint64_t rh_scrub_pages(void);
 

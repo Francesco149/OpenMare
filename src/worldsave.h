@@ -238,6 +238,10 @@ typedef struct {
     uint8_t   route_shared;
 } ws_ship_t;
 
+/* FUN_005182b0 (ship_reweigh) on a ship byte image: the derived cargo
+ * fields worldsave_ships_read recomputes after each live ship */
+void worldsave_ship_reweigh(uint8_t *raw);
+
 /*
  * One owned-fleet controller (container+0xc ptr[5]; FUN_005138b0, ctor
  * FUN_00513720): a 0x18-byte head (entry count u16 at head+0x8), an

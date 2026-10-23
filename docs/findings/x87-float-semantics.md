@@ -33,14 +33,15 @@ float function that has been checked against retail is written flag-independentl
 Every `src/*.c` is compiled for i686 under both flags (`-ffunction-sections`), and the
 disassembly is diffed per function. Identical code cannot behave differently.
 
-| | before | after |
-|---|---|---|
-| functions | 282 | 283 |
-| identical | 265 | 272 |
-| differing | 17 + 1 data | 11 |
+| | before | after | pm127 |
+|---|---|---|---|
+| functions | 282 | 283 | 284 |
+| identical | 265 | 272 | 276 |
+| differing | 17 + 1 data | 11 | 8 |
 
-The 11 that still differ are listed in `x87-affected-functions.tsv` (regenerate with
-`--tsv`):
+The 8 that still differ are listed in `x87-affected-functions.tsv` (regenerate with
+`--tsv`). ship_reweigh, book_favour and worldsave_ships_read are spill-explicit now, so their code
+no longer depends on the flag (rows kept below for the evidence):
 
 | function | class | status |
 |---|---|---|
@@ -48,7 +49,8 @@ The 11 that still differ are listed in `x87-affected-functions.tsv` (regenerate 
 | econ_area_curve | ldbl-literal | the IDEALIZED reference curve (`economy.h`), not a retail path |
 | ship_reweigh (`FUN_005182b0`) | round | spill-explicit (`fild; fstp m32; fld; fmul m32; __ftol`) + `x87_ftol` fixed to MSVC6's low-dword semantics (quirk #106). Oracle `ship_reweigh` 1M records (whole 0x180-byte record compared), 0 mismatches; the old double fold: 1M/1M; without the m32 spill: 264,187 |
 | book_favour (trade_book, `FUN_004f8690` / `FUN_004f8840`) | round | spill-explicit (every frac step m32; the 3 demand terms summed in ST0, one spill; fadd / fsubr into the record). rhost full-state shadow `trade_op_sell` / `trade_op_buy` (rh-trade-1): the old double chain was 1 ULP off on 33 of 280 calls → 0 / 280; hybrid PASS |
-| ship_launch (`FUN_005090e0`), worldcam_clamp_scroll / worldcam_visible_tiles (`FUN_0058eb30` / `FUN_00515d20`), worldsave_ships_read | round | **unconverted, unverified.** gnu11 behaviour now; convert per `x87.h` when each one gets an oracle or hook |
+| worldsave_ships_read (its reweigh, `FUN_005182b0` on the raw record: `worldsave_ship_reweigh`) | round | was a second, double-product transcription with saturation; now ships.c's spill-explicit arithmetic. Oracle `ws_ship_reweigh` 1M raw records (whole record), 0 mismatches; the old arithmetic: 1M / 1M. The loader check (`rh_wscheck.c`) matched every live ship of the corpus saves either way (their values stay in range) |
+| ship_launch (`FUN_005090e0`), worldcam_clamp_scroll / worldcam_visible_tiles (`FUN_0058eb30` / `FUN_00515d20`) | round | **unconverted, unverified.** gnu11 behaviour now; convert per `x87.h` when each one gets an oracle or hook |
 | worldrender_init | non-float | GCC knows `strnlen` as a builtin only under gnu11 (`-fno-builtin-strnlen` makes the code identical): same call, different register allocation |
 
 ## Oracle evidence — retail called in-process (`rhost.py oracle NAME|all`)

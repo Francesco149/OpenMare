@@ -17,21 +17,30 @@ deterministic; port functions are verified against it on identical state.
   fake Miles, scripted input, overlay): `det rh-boot` / `det rh-newgame` PASS (1 semantic hash).
 - ✅ First hybrid proof: `econ_price_sell` / `econ_price_buy` — shadow 72,919 + 5,213 calls,
   0 divergences (after the x87 float32 fix, quirk #103); `corpus --check --hybrid` PASS.
-- ☐ **★ NEXT: hook what rh-trade-1 already reaches** — it covers 250 of the port's 310 functions
-  (`rhost.py coverage rh-trade-1`): voyages to 2 towns + trading, the ship tick walk (`0x506720`),
-  convoy movement (`0x502110`), econ_tick, mtrack, the save WRITER, the office trade ops.
-- ☐ Grow the corpus where rh-trade-1 is blind (Human queue, `record NEXT --from rh-trade-1`): the
-  save LOADER (27 worldsave fns + `load_missav_state`), trade routes / autotrade, convoy trading
+- ✅ The save LOADER verified against retail (pm127, `rh_wscheck.c`, compare-after: `CHECK_HOOKS`): the
+  whole `.pat` chain (`0x549f40` + 7 sub-readers) and the `.pst` (`0x54da60`) land on retail's cursor
+  and match every record image byte for byte on the corpus's 3 loads (2 streams). The hooks are
+  stack-transparent asm thunks: the first C-wrapper version changed 2 scenarios' end state (retail reads
+  uninitialized stack), now every verify run ends with the pure hashes. Not exercised: AI players /
+  pirates (none in these saves), block 4 (empty), the NAMES block's contents (cursor only).
+- ☐ **★ NEXT: hook what the corpus reaches** (`rhost.py coverage rh-trade-1 rh-voyage-1`: 263 of the
+  port's 318 functions): the ship tick walk (`0x506720`), convoy movement (`0x502110`), econ_tick,
+  mtrack, the save WRITER, the office trade ops (`0x53d2b0` / `0x53d3c0`).
+- ☐ Port post-load gaps the loader check pinned down (they matter once `worldstate` drives the sim from a
+  save): the NAMES block's merchant fixups (`FUN_004f6420` / `FUN_004f6450`: name pointers +0xe4/+0xe8,
+  and merchant +0x1c bit 7 := `+0x1a == 0`), the shared-route re-solve (`FUN_00445010` → ship +0x24 /
+  +0x36), the timer opcode-2 date rebase, the AI-trader building walk.
+- ☐ Grow the corpus where it is blind (Human queue): trade routes / autotrade, convoy trading
   (`0x539300`), ship ↔ Kontor transfers, outfitting, the affordability clamp (`0x52f3e0`), a month
-  boundary (favour decay `0x4f9220`: 0 calls), a ship sold / lost.
-- ☐ Re-verify the port's earlier "1:1" claims under rhost shadow: ✅ trade_op ship sell/buy
-  (`rh_views.c` marshals the port's structs); next ships (the per-tick walk), econ_tick, mtrack,
-  worldsave, the office trade ops (`0x53d2b0` / `0x53d3c0`: reached by rh-trade-1).
+  boundary (favour decay `0x4f9220`: 0 calls), a ship sold / lost, a save with pirates (the AI-player
+  block). The worldsave readers still unreached are sub-readers for records these saves lack.
+- ☐ Re-verify the port's earlier "1:1" claims under rhost shadow: ✅ trade_op ship sell/buy, ✅ worldsave
+  (the load chain); next ships (the per-tick walk), econ_tick, mtrack, the office trade ops.
 - ✅ gnu11 audit (`docs/findings/x87-float-semantics.md`): port builds `-std=gnu11`; `src/x87.h`;
   favour decay + the 4 cargo folds rewritten retail-exact, oracle-verified 5×1M, 0 mismatches
   (2 were port bugs under either flag).
-- ☐ Convert + verify the 4 remaining flag-dependent float functions (`x87-affected-functions.tsv`:
-  ship_launch, worldcam ×2, worldsave_ships_read) — oracle or hook each.
+- ☐ Convert + verify the 3 remaining flag-dependent float functions (`x87-affected-functions.tsv`:
+  ship_launch, worldcam ×2) — oracle or hook each. (worldsave_ships_read ✅ pm127: oracle 0 / 1M.)
 - ☐ Port-side determinism (port↔retail by frame number) + `portshots` (retail | port at the
   same frame). Includes setting retail's x87 CW 0x027F in the port (it runs at mingw's default
   today) and checking it after the D3D device is created.
@@ -39,14 +48,18 @@ deterministic; port functions are verified against it on identical state.
   `+0x157..`): its offset COMMENTS are retail's (`rh_views.c` maps by them; the trade shadow + the
   reweigh oracle confirm every field they touch). Make it a mirror when the deserializer needs one.
 - ☐ Wine target (headless logic oracle on maximus), like the siblings.
+- ☐ IDA export: 12-16 functions fail per export, "call analysis failed (code -12)" (now in
+  `all_ida.c`); the set depends on the database's analysis state (cached vs `--fresh`). Mostly CRT, plus
+  engine `0x552d90` / `0x556680` (asm still there). pm123's export had none.
 
 ### Human queue
-1. A short chained play from your save: `python3 tools/rhost/rhost.py record rh-load-1 --from rh-trade-1`
-   (the window opens top-centre as before; your Kam saves + options are already on its disk).
-   **Load `test-early`** (the most valuable part: the save loader is unreached), then any of: give a
-   ship an automatic trade route, trade with a convoy, move goods ship ↔ Kontor, buy weapons, try to
-   buy more than you can pay for, let the date pass a month. Alt+F4 / Pause. Then
-   `rhost.py det rh-load-1 -n 3` must PASS (it also compares the saves).
-2. Glance at a hidden-run shot: `rhost.py run rh-newgame --shot-at 1999` → the PNG in the run dir
+1. The next chained play: `python3 tools/rhost/rhost.py record rh-route-1 --from rh-voyage-1` (the window
+   opens top-centre as before; your Kam saves + options are on its disk). Any of, most valuable first:
+   give a ship an automatic trade route and let it run a leg; move goods ship ↔ Kontor; trade with a
+   convoy; buy weapons / outfit a ship; try to buy more than you can pay for; let the date pass a
+   month. Alt+F4 / Pause. Then `rhost.py det rh-route-1 -n 3` must PASS (it also compares the saves).
+2. If you have (or can reach) a save where pirates are about, a load of it would exercise the
+   AI-player block, the one loader block no corpus save carries.
+3. Glance at a hidden-run shot: `rhost.py run rh-newgame --shot-at 1999` → the PNG in the run dir
    should look like your game (Luebeck, HUD, minimap, evening light).
 <!-- FRONT:END -->

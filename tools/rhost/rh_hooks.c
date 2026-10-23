@@ -7,27 +7,21 @@
  * allocator metadata + the virtual clock) and compares every state dword; retail stays
  * authoritative. REPLACE runs the port instead of retail (the hybrid). A port function never calls
  * its own retail VA. Add one = a wrapper + a table row, then add the name to VERIFY_HOOKS in
- * rhost.py. (openrecet origin, via OpenSummoners.) */
+ * rhost.py (CHECK_HOOKS for a shadow-only row: rh_wscheck.c's compare-after loader checks). (openrecet
+ * origin, via OpenSummoners.) */
 #include "rhost.h"
+#include "rh_hooks.h"
 #include "rh_views.h"
 #include "economy.h"
 #include "econ_tick.h"
 #include "ships.h"
 #include "trade_op.h"
 #include "warehouse.h"
+#include "worldsave.h"
 #include <math.h>
 
-typedef struct {
-    const char *name;
-    uint32_t va;
-    void *shadow, *replace;          /* wrappers (same calling convention as the retail function) */
-    long calls, diverged, skipped;
-    int mode;                        /* 0 off, 1 shadow, 2 replace */
-    char first[256];
-} hook_t;
-
 static hook_t HOOKS[];
-static void diverged(hook_t *h, const char *fmt, ...)
+void rh_hook_diverged(hook_t *h, const char *fmt, ...)
 {
     h->diverged++;
     if (h->first[0]) return;
@@ -50,7 +44,7 @@ static int __attribute__((thiscall)) w_econ_sell(void *econ, int good, int town,
     int p = econ_price_sell(good, &t, amount, *(float *)((uint8_t *)econ + 0x64));
     if (h->mode == 2) return p;
     int r = ((econ_fn_t)(uintptr_t)0x52e1d0u)(econ, good, town, amount);
-    if (r != p) diverged(h, "good %d town %d amount %d stock %d: retail %d port %d", good, town, amount, t.stock[good & 31], r, p);
+    if (r != p) rh_hook_diverged(h, "good %d town %d amount %d stock %d: retail %d port %d", good, town, amount, t.stock[good & 31], r, p);
     return r;
 }
 static int __attribute__((thiscall)) w_econ_buy(void *econ, int good, int town, int amount)
@@ -61,7 +55,7 @@ static int __attribute__((thiscall)) w_econ_buy(void *econ, int good, int town, 
     int p = econ_price_buy(good, &t, amount);
     if (h->mode == 2) return p;
     int r = ((econ_fn_t)(uintptr_t)0x52e430u)(econ, good, town, amount);
-    if (r != p) diverged(h, "good %d town %d amount %d stock %d T %d,%d,%d,%d spec %d: retail %d port %d", good, town, amount,
+    if (r != p) rh_hook_diverged(h, "good %d town %d amount %d stock %d T %d,%d,%d,%d spec %d: retail %d port %d", good, town, amount,
                          t.stock[good & 31], t.thr[good & 31][0], t.thr[good & 31][1], t.thr[good & 31][2], t.thr[good & 31][3],
                          t.specialty, r, p);
     return r;
@@ -90,7 +84,7 @@ static void __attribute__((thiscall)) w_favour_decay(void *merchant, int slot, u
     econ_merchant_favour_decay(g_favour_buf, (uint8_t)slot, amount);
     ((favour_fn_t)(uintptr_t)0x4f9220u)(merchant, slot, amount);
     memcpy(&r, (uint8_t *)merchant + off, 4); memcpy(&p, g_favour_buf + off, 4);
-    if (memcmp(&r, &p, 4)) diverged(h, "slot %d amount %u favour %.9g: retail %.9g port %.9g", slot, amount, f0, r, p);
+    if (memcmp(&r, &p, 4)) rh_hook_diverged(h, "slot %d amount %u favour %.9g: retail %.9g port %.9g", slot, amount, f0, r, p);
 }
 
 /* ---- the ship trade ops (src/trade_op.c): FUN_00537340 sell / FUN_00537450 buy, from the op dispatcher 0x535760 ----
@@ -147,7 +141,7 @@ static int w_trade(hook_t *h, void *op, int sell)
     }
     if (d > 0) {
         int32_t a; uint16_t g, sh, tw; memcpy(&a, c.pre + 4, 4); memcpy(&g, c.pre + 8, 2); memcpy(&sh, c.pre + 10, 2); memcpy(&tw, c.pre + 14, 2);
-        diverged(h, "%s ship %u good %u amount %d town %u — %s", sell ? "sell" : "buy", sh, g, (int)a, tw, why);
+        rh_hook_diverged(h, "%s ship %u good %u amount %d town %u — %s", sell ? "sell" : "buy", sh, g, (int)a, tw, why);
     } else if (d < 0) h->skipped++;
     return c.r;
 }
@@ -160,10 +154,20 @@ static hook_t HOOKS[] = {
     { "econ_favour_decay", 0x4f9220u, (void *)w_favour_decay, (void *)w_favour_decay, 0, 0, 0, 0, "" },
     { "trade_op_sell",   0x537340u, (void *)w_trade_sell, (void *)w_trade_sell, 0, 0, 0, 0, "" },
     { "trade_op_buy",    0x537450u, (void *)w_trade_buy,  (void *)w_trade_buy,  0, 0, 0, 0, "" },
-    { NULL, 0, NULL, NULL, 0, 0, 0, 0, "" },
+    /* the save loader, compare-after (rh_wscheck.c; shadow only) */
+    { "ws_pat",       0x549f40u, (void *)rh_ws_pat,       NULL, 0, 0, 0, 0, "", 0 },
+    { "ws_gw",        0x52fb60u, (void *)rh_ws_gw,        NULL, 0, 0, 0, 0, "", 0 },
+    { "ws_ships",     0x504230u, (void *)rh_ws_ships,     NULL, 0, 0, 0, 0, "", 0 },
+    { "ws_pendops",   0x4d6350u, (void *)rh_ws_pendops,   NULL, 0, 0, 0, 0, "", 0 },
+    { "ws_blk4",      0x4d4bc0u, (void *)rh_ws_blk4,      NULL, 0, 0, 0, 0, "", 0 },
+    { "ws_timerops",  0x4d81e0u, (void *)rh_ws_timerops,  NULL, 0, 0, 0, 0, "", 0 },
+    { "ws_aiplayers", 0x611ae0u, (void *)rh_ws_aiplayers, NULL, 0, 0, 0, 0, "", 0 },
+    { "ws_names",     0x511e30u, (void *)rh_ws_names,     NULL, 0, 0, 0, 0, "", 0 },
+    { "ws_pst",       0x54da60u, (void *)rh_ws_pst,       NULL, 0, 0, 0, 0, "", 0 },
+    { NULL, 0, NULL, NULL, 0, 0, 0, 0, "", 0 },
 };
 
-static hook_t *hook_by_name(const char *n)
+hook_t *rh_hook_find(const char *n)
 {
     for (hook_t *h = HOOKS; h->name; h++) if (!strcmp(h->name, n)) return h;
     return NULL;
@@ -183,7 +187,7 @@ void rh_hooks_install(void)
         char *c = strchr(t, ':');
         if (!c) rh_fatal("--hook %s: want shadow:NAME or replace:NAME", t);
         *c = 0;
-        hook_t *h = hook_by_name(c + 1);
+        hook_t *h = rh_hook_find(c + 1);
         if (!h) rh_fatal("--hook: unknown hook %s", c + 1);
         h->mode = !strcmp(t, "shadow") ? 1 : !strcmp(t, "replace") ? 2 : 0;
         void *w = h->mode == 1 ? h->shadow : h->mode == 2 ? h->replace : NULL;
@@ -309,6 +313,26 @@ static long oracle_office_stow_cargo(long n, char *f, size_t fn) { return oracle
  * the ship_t view of the same bytes (rh_views.c); the whole 0x180-byte record is compared (the port's writes stored
  * over the pre-call bytes), so a retail write to a field ship_t does not model is a mismatch too. */
 typedef int (__attribute__((thiscall)) *reweigh_fn_t)(void *);
+static void reweigh_input(uint8_t *rs, long i)
+{
+    for (int b = 0; b < 0x180; b += 4) { uint32_t v = orng(); memcpy(rs + b, &v, 4); }
+    for (int k = 0; k < 24; k++) {
+        int amt = i % 5 == 4 ? (int)orng() : oamount(i + k);
+        float avg = oprice();
+        memcpy(rs + 0x54 + 4 * k, &amt, 4); memcpy(rs + 0xb4 + 4 * k, &avg, 4);
+        rs[0x13c + k] = (uint8_t)(orng() % 8u);
+    }
+    if (i % 2) { uint16_t crew = (uint16_t)(orng() % 200u), aux = (uint16_t)(orng() % 100u);   /* a plausible ship */
+                 uint32_t cap = orng() % 2000000u; rs[0x156] = (uint8_t)(orng() % 50u);
+                 memcpy(rs + 0x40, &crew, 2); memcpy(rs + 0x154, &aux, 2); memcpy(rs + 0x10, &cap, 4); }
+}
+static void first_diff(char *first, size_t fn, long i, const uint8_t *r, const uint8_t *p, unsigned len, const char *extra)
+{
+    unsigned o = 0; while (o < len && !memcmp(r + (o & ~3u), p + (o & ~3u), 4)) o += 4;
+    uint32_t rv = 0, pv = 0;
+    if (o < len) { memcpy(&rv, r + o, 4); memcpy(&pv, p + o, 4); }
+    snprintf(first, fn, "input %ld: %sfirst record diff +0x%x retail %08x port %08x", i, extra, o, rv, pv);
+}
 static long oracle_ship_reweigh(long n, char *first, size_t fn)
 {
     static uint8_t rs[0x180], pre[0x180], pr[0x180];
@@ -317,16 +341,7 @@ static long oracle_ship_reweigh(long n, char *first, size_t fn)
     s.ships = &ps; s.ships_size = 1;
     long bad = 0;
     for (long i = 0; i < n; i++) {
-        for (int b = 0; b < 0x180; b += 4) { uint32_t v = orng(); memcpy(rs + b, &v, 4); }
-        for (int k = 0; k < 24; k++) {
-            int amt = i % 5 == 4 ? (int)orng() : oamount(i + k);
-            float avg = oprice();
-            memcpy(rs + 0x54 + 4 * k, &amt, 4); memcpy(rs + 0xb4 + 4 * k, &avg, 4);
-            rs[0x13c + k] = (uint8_t)(orng() % 8u);
-        }
-        if (i % 2) { uint16_t crew = (uint16_t)(orng() % 200u), aux = (uint16_t)(orng() % 100u);   /* a plausible ship */
-                     uint32_t cap = orng() % 2000000u; rs[0x156] = (uint8_t)(orng() % 50u);
-                     memcpy(rs + 0x40, &crew, 2); memcpy(rs + 0x154, &aux, 2); memcpy(rs + 0x10, &cap, 4); }
+        reweigh_input(rs, i);
         memcpy(pre, rs, sizeof pre);
         memset(&ps, 0, sizeof ps);
         rv_ship_load(&ps, rs);
@@ -336,13 +351,25 @@ static long oracle_ship_reweigh(long n, char *first, size_t fn)
         rv_ship_store(&ps, pr);
         if (rr != pp || memcmp(rs, pr, sizeof pr)) {
             if (!bad++) {
-                int o = 0; while (o < 0x180 && !memcmp(rs + (o & ~3), pr + (o & ~3), 4)) o += 4;
-                uint32_t rv = 0, pv = 0;
-                if (o < 0x180) { memcpy(&rv, rs + o, 4); memcpy(&pv, pr + o, 4); }
-                snprintf(first, fn, "input %ld: free hold retail %d port %d; first record diff +0x%x retail %08x port %08x",
-                         i, rr, pp, o, rv, pv);
+                char x[64]; snprintf(x, sizeof x, "free hold retail %d port %d; ", rr, pp);
+                first_diff(first, fn, i, rs, pr, sizeof pr, x);
             }
         }
+    }
+    return bad;
+}
+/* worldsave_ship_reweigh (src/worldsave.c): the same FUN_005182b0 on the raw 0x180 image the loader builds
+ * (worldsave_ships_read runs it after every live ship) — the whole record compared */
+static long oracle_ws_ship_reweigh(long n, char *first, size_t fn)
+{
+    static uint8_t rs[0x180], ps[0x180];
+    long bad = 0;
+    for (long i = 0; i < n; i++) {
+        reweigh_input(rs, i);
+        memcpy(ps, rs, sizeof ps);
+        ((reweigh_fn_t)(uintptr_t)0x5182b0u)(rs);
+        worldsave_ship_reweigh(ps);
+        if (memcmp(rs, ps, sizeof rs) && !bad++) first_diff(first, fn, i, rs, ps, sizeof rs, "");
     }
     return bad;
 }
@@ -354,6 +381,7 @@ static const struct { const char *name; long (*run)(long, char *, size_t); } ORA
     { "office_add_cargo", oracle_office_add_cargo },
     { "office_stow_cargo", oracle_office_stow_cargo },
     { "ship_reweigh", oracle_ship_reweigh },
+    { "ws_ship_reweigh", oracle_ws_ship_reweigh },
     { NULL, NULL },
 };
 void rh_oracle_run(const char *spec)

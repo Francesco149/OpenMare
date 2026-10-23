@@ -55,6 +55,7 @@ static void __attribute__((noinline, used)) scrub_pages(uint32_t hi, uint32_t fl
 static volatile uint32_t g_save_esp;
 static volatile uint32_t g_depth, g_ret[64], g_resp[64], g_scall[64];
 static volatile uint32_t g_systop = SYS_TOP;    /* where the next forward switch puts its frame (lowered inside callbacks) */
+volatile uint32_t *const rh_scrub_systop_p = &g_systop;   /* for host code that must run off the retail stack (rh_wscheck.c) */
 static volatile uint32_t g_rdepth, g_rret[64], g_rsp[64], g_rcall[64], g_rsys[64], g_rtmp, g_rbase;
 static uint8_t *g_rpost;
 

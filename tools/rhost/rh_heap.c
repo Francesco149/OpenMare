@@ -179,6 +179,8 @@ static void arena_free(hdr_t *h)
  * the same arena, so their addresses are as deterministic as retail's own */
 void *rh_arena_alloc(uint32_t n, int zero) { lock(); void *p = arena_alloc(n ? n : 1, zero); unlock(); return p; }
 void rh_arena_free(void *p) { if (!p) return; lock(); hdr_t *h = hdr_of(p); if (h) arena_free(h); unlock(); }
+/* the requested size of a live SMALL/LARGE block (retail's malloc'd buffers: the CRT rounds to 16), 0 if p is not one */
+uint32_t rh_arena_size(const void *p) { lock(); hdr_t *h = hdr_of(p); uint32_t n = h ? h->req : 0; unlock(); return n; }
 
 /* ---- retail IAT replacements ---- */
 static int g_bad_logged;

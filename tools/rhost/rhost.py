@@ -61,6 +61,8 @@ BLOB_SUFFIX = ".disk.tgz"
 SSH_NOISE = re.compile(r"post-quantum|pq\.html|may need to be upgraded|store now, decrypt later")
 # hooks every `verify` / `corpus --hybrid` exercises (rh_hooks.c rows)
 VERIFY_HOOKS = ["econ_price_sell", "econ_price_buy", "econ_favour_decay", "trade_op_sell", "trade_op_buy"]
+# shadow-only compare-after checks (no replace wrapper): verify runs them, --hybrid does not
+CHECK_HOOKS = ["ws_pat", "ws_gw", "ws_ships", "ws_pendops", "ws_blk4", "ws_timerops", "ws_aiplayers", "ws_names", "ws_pst"]
 sys.path.insert(0, HERE)
 
 
@@ -603,7 +605,7 @@ def cmd_verify(a):
     if not VERIFY_HOOKS:
         raise SystemExit("no hooks yet (rh_hooks.c HOOKS + VERIFY_HOOKS)")
     names = all_scenarios(a.only)
-    a.hook = ",".join(f"shadow:{h}" for h in (a.hooks.split(",") if a.hooks else VERIFY_HOOKS))
+    a.hook = ",".join(f"shadow:{h}" for h in (a.hooks.split(",") if a.hooks else VERIFY_HOOKS + CHECK_HOOKS))
     batch, bdir, res, out = run_batch(a, resolve_runs(names), "verify", fetch=("rhost.log",))
     tot = {}
     for n in names:
