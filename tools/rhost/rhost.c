@@ -1,0 +1,869 @@
+/* rhost — run retail Patrician 3 inside this process, deterministically and HIDDEN.
+ * Ported from openrecet's tools/rhost (2026-10-13), OpenSummoners and DioramaEngine to
+ * Patrician3.exe (MSVC6 + static MFC/CRT, the SGL renderer DLL on DirectDraw7/D3D7 through GOG's
+ * D3D9 wrapper, Miles audio, window-message input, one worker thread, timeGetTime-paced).
+ *
+ *   rhost.exe --exe <game>\Patrician3.exe --game <gamedir> --run <rundir> [options]
+ *
+ * Determinism (always on unless noted):
+ *   modules  the exe + every game DLL at fixed slots inside rhost's image (rh_load.c)
+ *   clock    timeGetTime = virtual; time passes only in Sleep(ms) (the limiter 0x4bd180 sleeps
+ *            each frame up to its 20 ms slice ⇒ exactly 50 frames per virtual second); after
+ *            --creep-after reads without a Sleep it creeps 1 ms/read (busy-wait breaker; a pure
+ *            function of the call sequence). Local time / time zone from the same clock (UTC).
+ *   threads  the music fade-out thread runs as a fiber at main's Sleeps (rh_thread.c)
+ *   arena    retail heaps = fixed-address deterministic allocator (rh_heap.c)  [--no-arena]
+ *   overlay  game dir read-only; writes copy-on-write to the run dir (rh_files.c)  [--no-overlay]
+ *   handles  kernel handles sequence-numbered, file views at fixed addresses (rh_handles.c)
+ *   audio    Miles replaced by a silent virtual-time model (rh_miles.c)
+ *   display  hidden: fake fixed desktop, off-screen windows, D3D9 windowed (rh_display.c) [--show]
+ *   input    scripted window messages, virtual cursor / keys (rh_input.c)
+ *   process  fixed command line / environment / startup info / OS version / registry (empty,
+ *            in memory); binkplay.exe (the intro videos) is a process that ends at once;
+ *            FindWindowA finds nothing (a parallel run, or the owner's real game, is invisible)
+ *   seed     srand(timeGetTime()) — the virtual clock makes it fixed; --seed S pins it instead
+ * Options:
+ *   --frames N        stop after N presents (default: trace end + --tail, else 3000)
+ *   --trace F         input trace .jsonl (rh_input.c)
+ *   --record F        HUMAN PLAY: visible, realtime 50 Hz, real mouse/keyboard → flat trace F
+ *   --dump-at F[,F]   state dump(s) <rundir>\state_fNNNNNN.rhs (also "end")
+ *   --shot-at F[,F]   back-buffer PNG(s) <rundir>\shot_fNNNNNN.png; --shot-every N
+ *   --hash-every N    log the state hash every N frames;  --fb-hash  chain a back-buffer hash per present
+ *   --hook SPEC       shadow:/replace: + name, comma-separated, or @file (rh_hooks.c)
+ *   --coverage F      first-hit coverage over the hex VAs in F → <rundir>\coverage.txt
+ *   --watch VA[,VA]   dwords appended to each status line
+ *   --watch-write VA[@F][,..]   hardware write watchpoints (≤4), armed at frame F
+ *   --trap VA[,VA]    log registers at an instruction (INT3; --trap-max N, --trap-frames A-B)
+ *   --screen WxH      the desktop retail sees (default 1280x1024)
+ * Output: <rundir>\rhost.log; last line "RESULT ..." (key=value, parsed by rhost.py). */
+#include "rhost.h"
+
+rh_opts_t O;
+volatile uint32_t g_frame;
+FILE *g_log;
+static FILE *g_logf;
+static char g_gamedir_abs[MAX_PATH];
+static int g_finished;
+uint32_t RT_TEXT_LO, RT_TEXT_SZ, RT_DATA_LO, RT_DATA_HI, RT_IMG_HI;
+
+void rh_log(const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt); vfprintf(stdout, fmt, ap); va_end(ap); fflush(stdout);
+    if (g_logf) { va_start(ap, fmt); vfprintf(g_logf, fmt, ap); va_end(ap); fflush(g_logf); }
+}
+void rh_fatal(const char *fmt, ...)
+{
+    char b[512]; va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, fmt, ap); va_end(ap);
+    rh_log("FATAL %s\nRESULT status=fatal frame=%u\n", b, g_frame);
+    ExitProcess(3);
+}
+
+/* ---- call-site patching (the exe's .text) ---- */
+static uint8_t *g_stub_top;
+#define STUB_LO 0x5f000000u
+int redirect_calls(uint32_t va, void *hook)
+{
+    int n = 0;
+    for (uint8_t *p = (uint8_t *)(uintptr_t)RT_TEXT_LO, *e = p + RT_TEXT_SZ - 5; p < e; p++) {
+        if (*p != 0xE8) continue;
+        uint32_t tgt = (uint32_t)(uintptr_t)p + 5 + *(int32_t *)(p + 1);
+        if (tgt != va) continue;
+        *(int32_t *)(p + 1) = (int32_t)((uint32_t)(uintptr_t)hook - ((uint32_t)(uintptr_t)p + 5));
+        n++;
+    }
+    return n;
+}
+static uint8_t *stub_page(void)
+{
+    if (!g_stub_top) {
+        g_stub_top = VirtualAlloc((void *)(uintptr_t)STUB_LO, 0x10000, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE);
+        if (g_stub_top != (uint8_t *)(uintptr_t)STUB_LO) rh_fatal("cannot map the stub page at %08x", STUB_LO);
+    }
+    return g_stub_top;
+}
+/* [pushad; pushfd; call pre; popfd; popad] jmp orig — at a fixed VA (retail .text holds rel32s to it) */
+static void *make_stub(void (*pre)(void), uint32_t orig)
+{
+    uint8_t *s = stub_page(), *p = s;
+    *p++ = 0x60; *p++ = 0x9C; *p++ = 0xE8;
+    *(int32_t *)p = (int32_t)((uint32_t)(uintptr_t)pre - ((uint32_t)(uintptr_t)p + 4)); p += 4;
+    *p++ = 0x9D; *p++ = 0x61;
+    *p++ = 0xE9; *(int32_t *)p = (int32_t)(orig - ((uint32_t)(uintptr_t)p + 4)); p += 4;
+    g_stub_top = (uint8_t *)(((uintptr_t)p + 15) & ~(uintptr_t)15);
+    return s;
+}
+
+/* ---- fixed-address host objects (fake COM / Miles handles, command line, environment) ---- */
+#define FIXED_LO 0x5f080000u
+#define FIXED_SZ 0x20000u
+static uint8_t *g_fixed_top;
+void *rh_fixed_alloc(size_t n)
+{
+    if (!g_fixed_top) {
+        g_fixed_top = VirtualAlloc((void *)(uintptr_t)FIXED_LO, FIXED_SZ, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+        if (g_fixed_top != (uint8_t *)(uintptr_t)FIXED_LO) rh_fatal("cannot map the fixed object page at %08x", FIXED_LO);
+    }
+    uint8_t *p = g_fixed_top;
+    g_fixed_top += (n + 15) & ~(size_t)15;
+    if (g_fixed_top > (uint8_t *)(uintptr_t)(FIXED_LO + FIXED_SZ)) rh_fatal("fixed object page exhausted");
+    return memset(p, 0, n);
+}
+int rh_fixed_in(uint32_t v) { return (v >= FIXED_LO && v < FIXED_LO + FIXED_SZ) || (v >= STUB_LO && v < STUB_LO + 0x10000u) ||
+                                       (v >= 0x5e000000u && v < 0x5e400000u); /* rh_scrub thunks */ }
+
+/* ---- fixed-address main stack (retail stores stack addresses in globals: CRT) ---- */
+#define MAIN_STACK_LO 0x58000000u
+#define MAIN_STACK_HI 0x59000000u
+#define STACK_GUARD   0x10000u
+static void stacks_init(void)
+{
+    if (VirtualAlloc((void *)(uintptr_t)MAIN_STACK_LO, MAIN_STACK_HI - MAIN_STACK_LO, MEM_RESERVE, PAGE_READWRITE) != (void *)(uintptr_t)MAIN_STACK_LO)
+        rh_fatal("cannot reserve the fixed stack at %08x (err %lu)", MAIN_STACK_LO, GetLastError());
+    if (!VirtualAlloc((void *)(uintptr_t)(MAIN_STACK_LO + STACK_GUARD), MAIN_STACK_HI - MAIN_STACK_LO - STACK_GUARD, MEM_COMMIT, PAGE_READWRITE))
+        rh_fatal("cannot commit the fixed stack (err %lu)", GetLastError());
+}
+static uint32_t __attribute__((noinline)) call_on_stack(void *fn, void *arg, uint32_t lo, uint32_t top)
+{
+    NT_TIB *tib = (NT_TIB *)NtCurrentTeb();
+    void *ob = tib->StackBase, *ol = tib->StackLimit; struct _EXCEPTION_REGISTRATION_RECORD *oe = tib->ExceptionList;
+    tib->StackBase = (void *)(uintptr_t)MAIN_STACK_HI; tib->StackLimit = (void *)(uintptr_t)(lo + STACK_GUARD);
+    tib->ExceptionList = (void *)(uintptr_t)0xffffffffu;
+    uint32_t r;
+    __asm__ volatile(
+        "movl %%esp, %%esi\n\t"
+        "movl %3, %%esp\n\t"
+        "pushl %2\n\t"
+        "call *%1\n\t"
+        "movl %%esi, %%esp\n\t"
+        : "=a"(r) : "r"(fn), "r"(arg), "r"(top - 64) : "esi", "ecx", "edx", "memory", "cc");
+    tib->StackBase = ob; tib->StackLimit = ol; tib->ExceptionList = oe;
+    return r;
+}
+
+/* ---- virtual time ---- */
+#define VCLOCK_BASE 1000000u
+static uint32_t g_vclock = VCLOCK_BASE, g_creep_total;
+uint32_t rh_vnow(void) { return g_vclock; }
+void rh_vadvance(uint32_t ms) { g_vclock += ms; }
+void rh_clock_save(uint32_t s[3]) { s[0] = g_vclock; s[1] = g_creep_total; s[2] = 0; }
+void rh_clock_restore(const uint32_t s[3]) { g_vclock = s[0]; g_creep_total = s[1]; }
+static DWORD WINAPI my_timeGetTime(void)
+{
+    if (rh_thread_on_time_query(g_vclock)) g_creep_total++;
+    return g_vclock;
+}
+static MMRESULT WINAPI my_timeBeginPeriod(UINT p) { (void)p; return TIMERR_NOERROR; }
+static MMRESULT WINAPI my_timeEndPeriod(UINT p) { (void)p; return TIMERR_NOERROR; }
+static DWORD WINAPI my_GetTickCount(void) { return my_timeGetTime(); }
+static BOOL WINAPI my_QueryPerformanceFrequency(LARGE_INTEGER *f) { f->QuadPart = 1000000; return TRUE; }
+static BOOL WINAPI my_QueryPerformanceCounter(LARGE_INTEGER *c) { c->QuadPart = (LONGLONG)my_timeGetTime() * 1000; return TRUE; }
+/* 2003-09-02 12:00:00 (the exe's build week) + the virtual clock since boot */
+static void vtime(SYSTEMTIME *t)
+{
+    uint64_t ft = 0x01C37149BC2B2000ull + (uint64_t)(g_vclock - VCLOCK_BASE) * 10000ull;
+    FILETIME f = { (DWORD)ft, (DWORD)(ft >> 32) };
+    FileTimeToSystemTime(&f, t);
+}
+static void WINAPI my_GetLocalTime(SYSTEMTIME *t) { vtime(t); }
+static void WINAPI my_GetSystemTime(SYSTEMTIME *t) { vtime(t); }
+static DWORD WINAPI my_GetTimeZoneInformation(TIME_ZONE_INFORMATION *z) { memset(z, 0, sizeof *z); return TIME_ZONE_ID_UNKNOWN; }
+
+/* ---- process identity the CRT / MFC copy into retail memory ---- */
+static char *g_cmdline, *g_envA;
+static WCHAR *g_envW;
+static LPSTR WINAPI my_GetCommandLineA(void) { return g_cmdline; }
+static LPCH WINAPI my_GetEnvironmentStrings(void) { return g_envA; }
+static LPWCH WINAPI my_GetEnvironmentStringsW(void) { return g_envW; }
+static BOOL WINAPI my_FreeEnvironmentStringsA(LPCH p) { (void)p; return TRUE; }
+static BOOL WINAPI my_FreeEnvironmentStringsW(LPWCH p) { (void)p; return TRUE; }
+static DWORD WINAPI my_GetEnvironmentVariableA(LPCSTR n, LPSTR b, DWORD sz) { (void)n; (void)b; (void)sz; SetLastError(ERROR_ENVVAR_NOT_FOUND); return 0; }
+static VOID WINAPI my_GetStartupInfoA(LPSTARTUPINFOA si) { memset(si, 0, sizeof *si); si->cb = sizeof *si; si->wShowWindow = SW_SHOWNORMAL; }
+static HANDLE WINAPI my_GetStdHandle(DWORD n) { (void)n; return INVALID_HANDLE_VALUE; }
+/* Windows XP SP3 (5.1.2600): what the game was built for; never the host's own version */
+static DWORD WINAPI my_GetVersion(void) { return 0x0A280105u; }
+static BOOL WINAPI my_GetVersionExA(LPOSVERSIONINFOA v)
+{
+    DWORD sz = v->dwOSVersionInfoSize;
+    memset(v, 0, sz); v->dwOSVersionInfoSize = sz;
+    v->dwMajorVersion = 5; v->dwMinorVersion = 1; v->dwBuildNumber = 2600; v->dwPlatformId = VER_PLATFORM_WIN32_NT;
+    snprintf(v->szCSDVersion, sizeof v->szCSDVersion, "Service Pack 3");
+    return TRUE;
+}
+/* the CRT keeps the PREVIOUS top-level filter (rhost's own: moves with every rebuild): retail gets NULL */
+static LPTOP_LEVEL_EXCEPTION_FILTER WINAPI my_SetUnhandledExceptionFilter(LPTOP_LEVEL_EXCEPTION_FILTER f)
+{ SetUnhandledExceptionFilter(f); return NULL; }
+static int WINAPI my_MessageBoxA(HWND h, LPCSTR text, LPCSTR cap, UINT t)
+{ (void)h; (void)t; rh_log("MessageBoxA [%s] %s (frame %u)\n", cap ? cap : "", text ? text : "", g_frame); return IDOK; }
+static BOOL WINAPI my_WinHelpA(HWND h, LPCSTR f, UINT c, ULONG_PTR d) { (void)h; (void)f; (void)c; (void)d; return TRUE; }
+static HINSTANCE WINAPI my_ShellExecuteA(HWND h, LPCSTR op, LPCSTR f, LPCSTR p, LPCSTR d, INT s)
+{ (void)h; (void)d; (void)s; rh_log("ShellExecuteA(%s, %s, %s): not run (frame %u)\n", op ? op : "", f ? f : "", p ? p : "", g_frame); return (HINSTANCE)42; }
+static HWND WINAPI my_FindWindowA(LPCSTR cls, LPCSTR name)
+{ if (O.log_win) rh_log("FindWindowA(%s, %s) -> NULL\n", HIWORD((uintptr_t)cls) ? cls : "#", name ? name : ""); return NULL; }
+/* registered message ids are session-global numbers: fixed ones per name, in first-use order */
+static char g_regmsg[32][64]; static int g_nregmsg;
+static UINT WINAPI my_RegisterWindowMessageA(LPCSTR s)
+{
+    for (int i = 0; i < g_nregmsg; i++) if (!strcmp(g_regmsg[i], s)) return 0xC100u + (UINT)i;
+    if (g_nregmsg == 32) rh_fatal("more than 32 registered window messages");
+    snprintf(g_regmsg[g_nregmsg], 64, "%s", s);
+    return 0xC100u + (UINT)g_nregmsg++;
+}
+/* binkplay.exe (InitInstance 0x463240 plays Intro_1..3.bik and waits): a process that is over at once */
+static BOOL WINAPI my_CreateProcessA(LPCSTR app, LPSTR cmd, LPSECURITY_ATTRIBUTES pa, LPSECURITY_ATTRIBUTES ta, BOOL inh,
+                                     DWORD fl, LPVOID env, LPCSTR dir, LPSTARTUPINFOA si, LPPROCESS_INFORMATION pi)
+{
+    (void)app; (void)pa; (void)ta; (void)inh; (void)fl; (void)env; (void)dir; (void)si;
+    rh_log("CreateProcessA(%s): not run — reported as finished (frame %u)\n", cmd ? cmd : app ? app : "", g_frame);
+    memset(pi, 0, sizeof *pi);
+    pi->hProcess = rh_handle_fake(CreateEventA(NULL, TRUE, TRUE, NULL));
+    pi->hThread = rh_handle_fake(CreateEventA(NULL, TRUE, TRUE, NULL));
+    pi->dwProcessId = 0x3000; pi->dwThreadId = 0x3004;
+    return TRUE;
+}
+
+/* ---- registry: empty, in memory (MFC's profile, the SGL's settings, ijl11's CPU probe) ---- */
+typedef struct { char key[160], name[64]; DWORD type, len; uint8_t data[512]; } regval_t;
+static regval_t g_reg[128]; static int g_nreg;
+static char g_rkeys[64][160]; static int g_nrkeys;
+#define RKEY_BASE 0x7C100000u
+static int rkey_of(HKEY h)
+{
+    uint32_t v = (uint32_t)(uintptr_t)h;
+    return v >= RKEY_BASE && v < RKEY_BASE + 4u * 64 ? (int)((v - RKEY_BASE) / 4) : -1;
+}
+static void rkey_path(HKEY parent, LPCSTR sub, char *out, size_t n)
+{
+    int k = rkey_of(parent);
+    const char *root = k >= 0 ? g_rkeys[k] : parent == HKEY_CURRENT_USER ? "HKCU" : parent == HKEY_LOCAL_MACHINE ? "HKLM" :
+                       parent == HKEY_CLASSES_ROOT ? "HKCR" : "HK?";
+    snprintf(out, n, "%s%s%s", root, sub && *sub ? "\\" : "", sub ? sub : "");
+}
+static HKEY rkey_new(const char *path)
+{
+    for (int i = 0; i < g_nrkeys; i++) if (!_stricmp(g_rkeys[i], path)) return (HKEY)(uintptr_t)(RKEY_BASE + 4u * i);
+    if (g_nrkeys == 64) rh_fatal("fake registry: more than 64 keys");
+    snprintf(g_rkeys[g_nrkeys], sizeof g_rkeys[0], "%s", path);
+    return (HKEY)(uintptr_t)(RKEY_BASE + 4u * g_nrkeys++);
+}
+static int rkey_exists(const char *path)
+{
+    for (int i = 0; i < g_nrkeys; i++) if (!_stricmp(g_rkeys[i], path)) return 1;
+    return 0;
+}
+static LONG WINAPI my_RegOpenKeyExA(HKEY h, LPCSTR sub, DWORD o, REGSAM s, PHKEY out)
+{
+    (void)o; (void)s;
+    char p[160]; rkey_path(h, sub, p, sizeof p);
+    if (!rkey_exists(p)) { if (O.log_win) rh_log("registry open %s: missing\n", p); return ERROR_FILE_NOT_FOUND; }
+    *out = rkey_new(p);
+    return ERROR_SUCCESS;
+}
+static LONG WINAPI my_RegOpenKeyA(HKEY h, LPCSTR sub, PHKEY out) { return my_RegOpenKeyExA(h, sub, 0, KEY_READ, out); }
+static LONG WINAPI my_RegCreateKeyExA(HKEY h, LPCSTR sub, DWORD r, LPSTR c, DWORD o, REGSAM s, LPSECURITY_ATTRIBUTES sa, PHKEY out, LPDWORD disp)
+{
+    (void)r; (void)c; (void)o; (void)s; (void)sa;
+    char p[160]; rkey_path(h, sub, p, sizeof p);
+    int had = rkey_exists(p);
+    *out = rkey_new(p);
+    if (disp) *disp = had ? REG_OPENED_EXISTING_KEY : REG_CREATED_NEW_KEY;
+    return ERROR_SUCCESS;
+}
+static LONG WINAPI my_RegCreateKeyA(HKEY h, LPCSTR sub, PHKEY out) { return my_RegCreateKeyExA(h, sub, 0, NULL, 0, KEY_ALL_ACCESS, NULL, out, NULL); }
+static LONG WINAPI my_RegCloseKey(HKEY h) { (void)h; return ERROR_SUCCESS; }
+static regval_t *rval(HKEY h, LPCSTR name, int create)
+{
+    int k = rkey_of(h);
+    if (k < 0) return NULL;
+    const char *nm = name ? name : "";
+    for (int i = 0; i < g_nreg; i++) if (!_stricmp(g_reg[i].key, g_rkeys[k]) && !_stricmp(g_reg[i].name, nm)) return &g_reg[i];
+    if (!create || g_nreg == 128) return NULL;
+    regval_t *v = &g_reg[g_nreg++]; memset(v, 0, sizeof *v);
+    snprintf(v->key, sizeof v->key, "%s", g_rkeys[k]); snprintf(v->name, sizeof v->name, "%s", nm);
+    return v;
+}
+static LONG WINAPI my_RegSetValueExA(HKEY h, LPCSTR name, DWORD r, DWORD type, const BYTE *d, DWORD n)
+{
+    (void)r;
+    regval_t *v = rval(h, name, 1);
+    if (!v) return ERROR_INVALID_HANDLE;
+    v->type = type; v->len = n > sizeof v->data ? sizeof v->data : n; memcpy(v->data, d, v->len);
+    return ERROR_SUCCESS;
+}
+static LONG WINAPI my_RegQueryValueExA(HKEY h, LPCSTR name, LPDWORD r, LPDWORD type, LPBYTE d, LPDWORD n)
+{
+    (void)r;
+    regval_t *v = rval(h, name, 0);
+    if (!v) return ERROR_FILE_NOT_FOUND;
+    if (type) *type = v->type;
+    if (d && n && *n < v->len) { *n = v->len; return ERROR_MORE_DATA; }
+    if (d) memcpy(d, v->data, v->len);
+    if (n) *n = v->len;
+    return ERROR_SUCCESS;
+}
+static LONG WINAPI my_RegDeleteValueA(HKEY h, LPCSTR name) { regval_t *v = rval(h, name, 0); if (v) v->name[0] = 0, v->key[0] = 0; return ERROR_SUCCESS; }
+static LONG WINAPI my_RegDeleteKeyA(HKEY h, LPCSTR sub) { (void)h; (void)sub; return ERROR_SUCCESS; }
+static LONG WINAPI my_RegEnumKeyA(HKEY h, DWORD i, LPSTR n, DWORD sz) { (void)h; (void)i; (void)n; (void)sz; return ERROR_NO_MORE_ITEMS; }
+static LONG WINAPI my_RegEnumKeyExA(HKEY h, DWORD i, LPSTR n, LPDWORD sz, LPDWORD r, LPSTR c, LPDWORD cs, PFILETIME t)
+{ (void)h; (void)i; (void)n; (void)sz; (void)r; (void)c; (void)cs; (void)t; return ERROR_NO_MORE_ITEMS; }
+static LONG WINAPI my_RegSetValueA(HKEY h, LPCSTR sub, DWORD type, LPCSTR d, DWORD n)
+{ HKEY k; my_RegCreateKeyA(h, sub, &k); return my_RegSetValueExA(k, NULL, 0, type, (const BYTE *)d, n); }
+static LONG WINAPI my_RegQueryValueA(HKEY h, LPCSTR sub, LPSTR d, PLONG n)
+{
+    HKEY k; if (my_RegOpenKeyExA(h, sub, 0, KEY_READ, &k)) return ERROR_FILE_NOT_FOUND;
+    DWORD l = n ? (DWORD)*n : 0; LONG r = my_RegQueryValueExA(k, NULL, NULL, NULL, (LPBYTE)d, &l); if (n) *n = (LONG)l; return r;
+}
+
+/* ---- coverage: one-shot INT3 at listed entries ---- */
+static uint32_t *g_cov_va; static uint8_t *g_cov_orig; static uint32_t *g_cov_hit; static int g_cov_n;
+static int cov_find(uint32_t va)
+{ int lo = 0, hi = g_cov_n - 1; while (lo <= hi) { int m = (lo + hi) / 2; if (g_cov_va[m] == va) return m; if (g_cov_va[m] < va) lo = m + 1; else hi = m - 1; } return -1; }
+static LONG CALLBACK cov_veh(EXCEPTION_POINTERS *e)
+{
+    if (e->ExceptionRecord->ExceptionCode != EXCEPTION_BREAKPOINT) return EXCEPTION_CONTINUE_SEARCH;
+    uint32_t a = (uint32_t)(uintptr_t)e->ExceptionRecord->ExceptionAddress;
+    int i = cov_find(a);
+    if (i < 0) return EXCEPTION_CONTINUE_SEARCH;
+    *(volatile uint8_t *)(uintptr_t)a = g_cov_orig[i];
+    if (!g_cov_hit[i]) g_cov_hit[i] = g_frame + 1;
+    e->ContextRecord->Eip = a;
+    return EXCEPTION_CONTINUE_EXECUTION;
+}
+static int cmpu(const void *a, const void *b) { uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b; return x < y ? -1 : x > y; }
+static void cov_install(void)
+{
+    FILE *f = fopen(O.coverage, "r"); if (!f) rh_fatal("cannot read %s", O.coverage);
+    unsigned v; int cap = 4096; g_cov_va = malloc(cap * 4);
+    while (fscanf(f, "%x", &v) == 1) {
+        rh_mod_t *m = rh_mod_by_addr(v);
+        if (!m || v < m->text_lo || v >= m->text_hi) continue;
+        if (g_cov_n == cap) { cap *= 2; g_cov_va = realloc(g_cov_va, cap * 4); }
+        g_cov_va[g_cov_n++] = v;
+    }
+    fclose(f);
+    qsort(g_cov_va, g_cov_n, 4, cmpu);
+    g_cov_orig = malloc(g_cov_n); g_cov_hit = calloc(g_cov_n, 4);
+    AddVectoredExceptionHandler(1, cov_veh);
+    for (int i = 0; i < g_cov_n; i++) { g_cov_orig[i] = *(uint8_t *)(uintptr_t)g_cov_va[i]; *(uint8_t *)(uintptr_t)g_cov_va[i] = 0xCC; }
+    rh_log("coverage: %d entries armed\n", g_cov_n);
+}
+static void cov_dump(void)
+{
+    if (!g_cov_n) return;
+    char p[MAX_PATH]; snprintf(p, sizeof p, "%s\\coverage.txt", O.rundir);
+    FILE *f = fopen(p, "w"); if (!f) return;
+    int hits = 0;
+    for (int i = 0; i < g_cov_n; i++) if (g_cov_hit[i]) { fprintf(f, "%08x %u\n", g_cov_va[i], g_cov_hit[i] - 1); hits++; }
+    fclose(f);
+    rh_log("coverage: %d/%d hit\n", hits, g_cov_n);
+}
+
+/* ---- --watch-write VA@FRAME: hardware write watchpoints (DR0..DR3), armed at a frame ---- */
+static uint32_t g_wva[4], g_wfr[4], g_wlast[4]; static int g_nw, g_warmed; static long g_whits[4];
+#define WATCH_ARM_CODE 0xE0551001u
+static void stack_chain(char *b, size_t n, uint32_t esp)
+{
+    int k = 0; size_t o = 0; b[0] = 0;
+    for (int i = 0; i < 512 && k < 6; i++) {
+        uint32_t v = ((uint32_t *)(uintptr_t)esp)[i];
+        rh_mod_t *m = rh_mod_by_addr(v);
+        if (m && v >= m->text_lo && v < m->text_hi) { o += snprintf(b + o, n - o, "%s%x", k ? "<" : "", v); k++; }
+    }
+}
+static LONG CALLBACK watch_veh(EXCEPTION_POINTERS *e)
+{
+    CONTEXT *c = e->ContextRecord;
+    if (e->ExceptionRecord->ExceptionCode == WATCH_ARM_CODE) {
+        uint32_t dr7 = 0;
+        for (int i = 0; i < g_nw; i++) if (g_warmed & (1 << i)) {
+            (&c->Dr0)[i] = g_wva[i];
+            dr7 |= (1u << (2 * i)) | (1u << (16 + 4 * i)) | (3u << (18 + 4 * i));
+        }
+        c->Dr7 = dr7;
+        return EXCEPTION_CONTINUE_EXECUTION;
+    }
+    if (e->ExceptionRecord->ExceptionCode != EXCEPTION_SINGLE_STEP) return EXCEPTION_CONTINUE_SEARCH;
+    uint32_t dr6 = c->Dr6;
+    int hit = 0;
+    for (int i = 0; i < g_nw; i++) if (dr6 & (1u << i)) {
+        hit = 1;
+        uint32_t nv = G32(g_wva[i]);
+        int changed = nv != g_wlast[i]; g_wlast[i] = nv;
+        if (g_whits[i]++ < 40 || (changed && g_whits[i] < 1000000)) {
+            char st[128]; stack_chain(st, sizeof st, c->Esp);
+            rh_log("watch %08x f%u eip=%08lx val=%08x [%s]\n", g_wva[i], g_frame, c->Eip, G32(g_wva[i]), st);
+        }
+    }
+    if (!hit) return EXCEPTION_CONTINUE_SEARCH;
+    c->Dr6 = 0;
+    return EXCEPTION_CONTINUE_EXECUTION;
+}
+static void watch_arm_due(void)
+{
+    int arm = 0;
+    for (int i = 0; i < g_nw; i++) if (!(g_warmed & (1 << i)) && g_wfr[i] == g_frame) { g_warmed |= 1 << i; arm = 1; }
+    if (arm) { RaiseException(WATCH_ARM_CODE, 0, 0, NULL); rh_log("watch: armed at frame %u\n", g_frame); }
+}
+/* ---- --trap VA: INT3 at an instruction, registers per hit, re-armed by single-stepping ---- */
+static uint32_t g_tva[8]; static int g_ntrap; static uint8_t g_torig[8]; static long g_thits[8]; static int g_trearm = -1;
+static LONG CALLBACK trap_veh(EXCEPTION_POINTERS *e)
+{
+    CONTEXT *c = e->ContextRecord;
+    uint32_t a = (uint32_t)(uintptr_t)e->ExceptionRecord->ExceptionAddress;
+    if (e->ExceptionRecord->ExceptionCode == EXCEPTION_BREAKPOINT) {
+        for (int i = 0; i < g_ntrap; i++) if (g_tva[i] == a) {
+            int inwin = !O.trap_f1 || (g_frame >= O.trap_f0 && g_frame <= O.trap_f1);
+            if (inwin && g_thits[i]++ < O.trap_max) {
+                const uint32_t *sp = (const uint32_t *)(uintptr_t)c->Esp;
+                rh_log("trap %08x f%u ret=%08x eax=%08lx ebx=%08lx ecx=%08lx edx=%08lx esi=%08lx edi=%08lx ebp=%08lx esp=%08lx"
+                       " args %08x %08x %08x %08x %08x %08x\n", a, g_frame, sp[0], c->Eax, c->Ebx, c->Ecx, c->Edx, c->Esi,
+                       c->Edi, c->Ebp, c->Esp, sp[1], sp[2], sp[3], sp[4], sp[5], sp[6]);
+            }
+            *(volatile uint8_t *)(uintptr_t)a = g_torig[i];
+            c->Eip = a; c->EFlags |= 0x100; g_trearm = i;
+            return EXCEPTION_CONTINUE_EXECUTION;
+        }
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+    if (e->ExceptionRecord->ExceptionCode == EXCEPTION_SINGLE_STEP && g_trearm >= 0 && !(c->Dr6 & 0xf)) {
+        *(volatile uint8_t *)(uintptr_t)g_tva[g_trearm] = 0xCC; g_trearm = -1;
+        return EXCEPTION_CONTINUE_EXECUTION;
+    }
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+/* every access violation: where, the registers, the ebp chain (first 8; retail's own handling continues) */
+/* an MSVC C++ throw (0xE06D7363): the thrown type's name from its ThrowInfo (MFC's CException family) */
+static const char *cxx_type(const EXCEPTION_RECORD *r)
+{
+    if (r->NumberParameters < 3) return "?";
+    const uint32_t *ti = (const uint32_t *)(uintptr_t)r->ExceptionInformation[2];
+    if (!ti || IsBadReadPtr(ti, 16)) return "?";
+    const uint32_t *cta = (const uint32_t *)(uintptr_t)ti[3];          /* ThrowInfo.pCatchableTypeArray */
+    if (!cta || IsBadReadPtr(cta, 8) || !cta[0]) return "?";
+    const uint32_t *ct = (const uint32_t *)(uintptr_t)cta[1];          /* first CatchableType */
+    if (!ct || IsBadReadPtr(ct, 8)) return "?";
+    const char *td = (const char *)(uintptr_t)ct[1];                   /* TypeDescriptor: vfptr, spare, name */
+    return td && !IsBadReadPtr(td, 12) ? td + 8 : "?";
+}
+static LONG CALLBACK crash_veh(EXCEPTION_POINTERS *e)
+{
+    static int n, ncxx;
+    if (e->ExceptionRecord->ExceptionCode == 0xE06D7363u && ncxx++ < 16) {
+        char b[160]; int o = 0; uint32_t *fp = (uint32_t *)(uintptr_t)e->ContextRecord->Ebp;
+        for (int i = 0; i < 8 && fp && !IsBadReadPtr(fp, 8); i++, fp = (uint32_t *)(uintptr_t)fp[0]) o += snprintf(b + o, sizeof b - o, " %08x", fp[1]);
+        rh_log("C++ throw f%u %s at %08x callers%s\n", g_frame, cxx_type(e->ExceptionRecord),
+               (unsigned)(uintptr_t)e->ExceptionRecord->ExceptionAddress, b);
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+    if (e->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION || n++ >= 8) return EXCEPTION_CONTINUE_SEARCH;
+    CONTEXT *c = e->ContextRecord;
+    char b[160]; int o = 0; uint32_t *fp = (uint32_t *)(uintptr_t)c->Ebp;
+    uintptr_t lo = c->Esp, hi = c->Esp + 0x100000;
+    for (int i = 0; i < 8 && (uintptr_t)fp >= lo && (uintptr_t)fp + 8 <= hi && !((uintptr_t)fp & 3); i++, fp = (uint32_t *)(uintptr_t)fp[0])
+        o += snprintf(b + o, sizeof b - o, " %08x", fp[1]);
+    uint32_t ret = !IsBadReadPtr((void *)(uintptr_t)c->Esp, 4) ? *(uint32_t *)(uintptr_t)c->Esp : 0;
+    rh_log("AV f%u at %08x [esp]=%08x (%s %08lx) eax=%08lx ebx=%08lx ecx=%08lx edx=%08lx esi=%08lx edi=%08lx esp=%08lx ebp=%08lx callers%s\n",
+           g_frame, (unsigned)(uintptr_t)e->ExceptionRecord->ExceptionAddress, ret,
+           e->ExceptionRecord->ExceptionInformation[0] ? "write" : "read", (unsigned long)e->ExceptionRecord->ExceptionInformation[1],
+           c->Eax, c->Ebx, c->Ecx, c->Edx, c->Esi, c->Edi, c->Esp, c->Ebp, b);
+    /* the top of the stack: code addresses (retail modules, or rhost's own .text) marked '*' */
+    char sb[640]; int so = 0;
+    for (int i = 0; i < 32 && !IsBadReadPtr((void *)(uintptr_t)(c->Esp + 4 * i), 4); i++) {
+        uint32_t v = *(uint32_t *)(uintptr_t)(c->Esp + 4 * i);
+        rh_mod_t *m = rh_mod_by_addr(v);
+        int code = (m && v >= m->text_lo && v < m->text_hi) || (v >= 0x05400000u && v < 0x05a00000u);
+        so += snprintf(sb + so, sizeof sb - so, " %08x%s", v, code ? "*" : "");
+    }
+    rh_log("  stack:%s\n", sb);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+/* ---- the MFC handle maps hash by handle VALUE (CMapPtrToPtr: bucket = (key >> 4) % size at 0x64ee68 /
+ * 0x64eea2 / 0x64ef25 — GetAssocAt, GetValueAt, RemoveKey): HWND / HMENU / HDC values are numbered by the
+ * window session, so the buckets (and the chains' order) differed run to run. The three sites hash a
+ * deterministic sequence number per distinct key instead (first-seen order: a pure function of retail's
+ * calls); the chains still compare the real key, so every lookup is unchanged — only bucket placement
+ * (and so iteration order) moves. --no-mfc-hash-fix keeps retail's hash. */
+#define KEYSEQ_N 65536
+static uint32_t g_keyseq_k[KEYSEQ_N], g_keyseq_v[KEYSEQ_N], g_nkeyseq;
+static uint32_t __cdecl key_seq(uint32_t key)
+{
+    uint32_t h = (key * 2654435761u) >> 16;
+    for (uint32_t i = 0; i < KEYSEQ_N; i++) {
+        uint32_t k = (h + i) & (KEYSEQ_N - 1);
+        if (g_keyseq_v[k] && g_keyseq_k[k] == key) return g_keyseq_v[k];
+        if (!g_keyseq_v[k]) {
+            if (g_nkeyseq >= KEYSEQ_N - 1024) rh_fatal("mfc-hash-fix: key table full");
+            g_keyseq_k[k] = key; g_keyseq_v[k] = ++g_nkeyseq;
+            return g_keyseq_v[k];
+        }
+    }
+    return 0;
+}
+static int mfc_hash_fix_install(void)
+{
+    static const struct { uint32_t va; uint8_t reg; } SITES[] = { { 0x64ee64u, 0xC6 /* esi */ }, { 0x64ee9eu, 0xC7 /* edi */ }, { 0x64ef21u, 0xC7 } };
+    int n = 0;
+    for (size_t i = 0; i < sizeof SITES / sizeof *SITES; i++) {
+        uint8_t *q = (uint8_t *)(uintptr_t)SITES[i].va;
+        int a = q[0] == 0x8B && q[1] == SITES[i].reg && q[2] == 0x33 && q[3] == 0xD2;            /* mov eax,reg; xor edx,edx */
+        int b = q[0] == 0x33 && q[1] == 0xD2 && q[2] == 0x8B && q[3] == SITES[i].reg;            /* xor edx,edx; mov eax,reg */
+        if ((!a && !b) || q[4] != 0xC1 || q[5] != 0xE8 || q[6] != 0x04) { rh_log("mfc-hash-fix: site %08x mismatch\n", SITES[i].va); continue; }
+        /* stub: mov eax,reg; push ecx; push edx; push eax; call key_seq; add esp,4; pop edx; pop ecx; xor edx,edx; ret */
+        uint8_t *c = stub_page(), *o = c;
+        *o++ = 0x8B; *o++ = SITES[i].reg;
+        *o++ = 0x51; *o++ = 0x52; *o++ = 0x50;
+        *o++ = 0xE8; *(int32_t *)o = (int32_t)((uint32_t)(uintptr_t)key_seq - ((uint32_t)(uintptr_t)o + 4)); o += 4;
+        *o++ = 0x83; *o++ = 0xC4; *o++ = 0x04;
+        *o++ = 0x5A; *o++ = 0x59;
+        *o++ = 0x33; *o++ = 0xD2;
+        *o++ = 0xC3;
+        g_stub_top = (uint8_t *)(((uintptr_t)o + 15) & ~(uintptr_t)15);
+        q[0] = 0xE8; *(int32_t *)(q + 1) = (int32_t)((uint32_t)(uintptr_t)c - (SITES[i].va + 5)); q[5] = 0x90; q[6] = 0x90;
+        n++;
+    }
+    return n;
+}
+
+/* ---- engine hooks ---- */
+typedef void (__cdecl *srand_t)(unsigned);
+static void __cdecl my_srand(unsigned s)
+{
+    rh_log("srand(%08x)%s (frame %u)\n", s, O.has_seed ? " -> pinned" : "", g_frame);
+    ((srand_t)(uintptr_t)VA_SRAND)(O.has_seed ? O.seed : s);
+}
+uint32_t rh_retail_rng(void)
+{
+    uint32_t idx = G32(VA_TLSINDEX);
+    if (!idx || idx >= 1088 || rh_in_fiber()) return 0;
+    uint32_t ptd = (uint32_t)(uintptr_t)TlsGetValue(idx);
+    return ptd ? G32(ptd + 0x14) : 0;
+}
+
+static void finish(const char *why);
+void rh_finish(const char *why) { finish(why); }
+static LARGE_INTEGER g_t0, g_qf;
+static int is_dump_frame(uint32_t f) { for (int i = 0; i < O.n_dump; i++) if (O.dump_at[i] == f) return 1; return 0; }
+static void dump_now(const char *tag) { char p[MAX_PATH]; snprintf(p, sizeof p, "%s\\state_%s.rhs", O.rundir, tag); rh_state_dump(p); }
+static uint64_t g_fb_chain = 0xcbf29ce484222325ull; static uint32_t g_fb_n;
+static void watch_str(char *wb, size_t n)
+{
+    size_t wo = 0; wb[0] = 0;
+    for (int i = 0; i < O.n_watch; i++) wo += snprintf(wb + wo, n - wo, " %x=%d", O.watch[i], (int)G32(O.watch[i]));
+}
+
+/* runs at the call of sgl_SwapBuffer (the frame's back buffer is complete): frame g_frame ends */
+static void __cdecl pre_present(void)
+{
+    if (g_finished) return;
+    if (g_nw) watch_arm_due();
+    char t[32]; snprintf(t, sizeof t, "f%06u", g_frame);
+    if (is_dump_frame(g_frame)) dump_now(t);
+    for (int i = 0; i < O.n_shot; i++) if (O.shot_at[i] == g_frame) rh_shot(t);
+    if (O.shot_every && g_frame % O.shot_every == 0) rh_shot(t);
+    if (O.log_every && g_frame % O.log_every == 0) {
+        uint16_t cw; __asm__ volatile("fnstcw %0" : "=m"(cw));
+        char wb[256]; watch_str(wb, sizeof wb);
+        rh_log("frame %u vclock=%u rng=%08x cw=%04x creep=%u kh=%u/%ld mouse=%d,%d%s\n", g_frame, g_vclock, rh_retail_rng(), cw,
+               g_creep_total, rh_handles_issued(), rh_handles_live(), (int)G32(VA_MOUSE_X), (int)G32(VA_MOUSE_Y), wb);
+    }
+    if (O.fb_hash) { uint64_t fh; if (rh_fb_hash(&fh)) { g_fb_chain = (g_fb_chain ^ fh) * 0x100000001b3ull; g_fb_n++; } }
+    if (O.hash_every && g_frame % O.hash_every == 0) {
+        rh_hash_t h; rh_state_hash(&h);
+        char fb[48] = "";
+        if (O.fb_hash) snprintf(fb, sizeof fb, " fb=%016llx", (unsigned long long)g_fb_chain);
+        rh_log("hash f%u full=%016llx sem=%016llx masked=%u%s\n", g_frame, (unsigned long long)h.full,
+               (unsigned long long)h.semantic, h.masked, fb);
+    }
+    if (g_frame >= O.frames) finish("frames");
+    g_frame++;
+    rh_thread_frame();
+    rh_input_frame(g_frame);
+    if (O.realtime) {
+        LARGE_INTEGER q; QueryPerformanceCounter(&q);
+        double due = g_frame * 20.0, now = (q.QuadPart - g_t0.QuadPart) * 1000.0 / g_qf.QuadPart;
+        if (due > now + 1) Sleep((DWORD)(due - now));
+    }
+    rh_scrub_iat();      /* imports (re)patched since (the wrapper at SetCooperativeLevel, a fresh SGL map) */
+    rh_scrub_here();     /* this hook ran host code on the retail stack */
+}
+
+static void finish(const char *why)
+{
+    if (g_finished) return;
+    g_finished = 1;
+    rh_input_finish();
+    cov_dump();
+    rh_hooks_report();
+    for (int i = 0; i < g_ntrap; i++) rh_log("trap-count %08x hits=%ld\n", g_tva[i], g_thits[i]);
+    rh_thread_report();
+    rh_miles_report();
+    rh_log("scrub: %ld thunks, %llu dirty retail-stack pages zeroed\n", rh_scrub_thunks(), (unsigned long long)rh_scrub_pages());
+    if (is_dump_frame(0xffffffffu)) dump_now("end");
+    for (int i = 0; i < O.n_shot; i++) if (O.shot_at[i] == 0xffffffffu) rh_shot("end");
+    char hs[256]; rh_heap_stats(hs, sizeof hs);
+    rh_log("%s\n", hs);
+    if (O.log_ext) rh_state_ext_report();
+    rh_hash_t h; rh_state_hash(&h);
+    LARGE_INTEGER q; QueryPerformanceCounter(&q);
+    double ms = (q.QuadPart - g_t0.QuadPart) * 1000.0 / g_qf.QuadPart;
+    char fb[64] = "";
+    if (O.fb_hash) snprintf(fb, sizeof fb, " fb=%016llx fb_frames=%u", (unsigned long long)g_fb_chain, g_fb_n);
+    rh_log("RESULT status=%s reason=%s frame=%u vclock=%u rng=%08x state_full=%016llx state_sem=%016llx masked=%u state_bytes=%u wall_ms=%.0f fps=%.0f creep=%u %s%s\n",
+           !strcmp(why, "fatal") ? "fatal" : !strcmp(why, "game-exit") ? "exit" : "ok", why, g_frame, g_vclock, rh_retail_rng(),
+           (unsigned long long)h.full, (unsigned long long)h.semantic, h.masked, h.bytes, ms, ms > 0 ? g_frame * 1000.0 / ms : 0.0,
+           g_creep_total, rh_input_status(), fb);
+    if (g_logf) fclose(g_logf);
+    ExitProcess(0);
+}
+static VOID WINAPI my_ExitProcess(UINT code) { if (!g_finished) { rh_log("retail ExitProcess(%u) at frame %u\n", code, g_frame); finish("game-exit"); } ExitProcess(code); }
+static BOOL WINAPI my_TerminateProcess(HANDLE h, UINT code)
+{
+    if (h == GetCurrentProcess()) { rh_log("retail TerminateProcess(self, %u) at frame %u\n", code, g_frame); finish("game-exit"); }
+    return TerminateProcess(h, code);
+}
+
+/* ---- CLI ---- */
+static void usage(void)
+{
+    fprintf(stderr, "usage: rhost --exe RETAIL --game DIR --run DIR [--frames N] [--seed S] [--trace F] [--record F]\n"
+                    "  [--realtime] [--dump-at F[,F|end]] [--shot-at F[,F|end]] [--shot-every N] [--hash-every N] [--fb-hash]\n"
+                    "  [--log-every N] [--hook SPEC] [--coverage F] [--tail N] [--watch VA,..] [--watch-write VA@F,..]\n"
+                    "  [--trap VA,..] [--trap-max N] [--trap-frames A-B] [--creep-after N] [--screen WxH] [--show]\n"
+                    "  [--no-arena] [--no-overlay] [--no-fiber] [--no-scrub] [--no-mfc-hash-fix] [--log-files|heap|ext|load|input|miles|thread|win]\n");
+    ExitProcess(2);
+}
+static void parse_list(const char *s, uint32_t *out, int *n, int max)
+{
+    char b[1024]; snprintf(b, sizeof b, "%s", s);
+    for (char *t = strtok(b, ","); t && *n < max; t = strtok(NULL, ","))
+        out[(*n)++] = !strcmp(t, "end") ? 0xffffffffu : strtoul(t, 0, 0);
+}
+static void parse(int argc, char **argv)
+{
+    O.tail = 150; O.log_every = 500; O.quiet = 1; O.creep_after = 5000; O.stall_wall_ms = 60000; O.trap_max = 50;
+    O.screen_w = 1280; O.screen_h = 1024;
+    for (int i = 1; i < argc; i++) {
+        const char *a = argv[i];
+        #define ARG() (i + 1 < argc ? argv[++i] : (usage(), (char *)0))
+        if (!strcmp(a, "--exe")) O.exe = ARG();
+        else if (!strcmp(a, "--game")) O.gamedir = ARG();
+        else if (!strcmp(a, "--run")) O.rundir = ARG();
+        else if (!strcmp(a, "--frames")) O.frames = strtoul(ARG(), 0, 0);
+        else if (!strcmp(a, "--seed")) { O.seed = strtoul(ARG(), 0, 0); O.has_seed = 1; }
+        else if (!strcmp(a, "--trace")) O.trace = ARG();
+        else if (!strcmp(a, "--record")) { O.record = ARG(); O.realtime = 1; O.quiet = 0; }
+        else if (!strcmp(a, "--realtime")) O.realtime = 1;
+        else if (!strcmp(a, "--dump-at")) parse_list(ARG(), O.dump_at, &O.n_dump, 128);
+        else if (!strcmp(a, "--shot-at")) parse_list(ARG(), O.shot_at, &O.n_shot, 64);
+        else if (!strcmp(a, "--shot-every")) O.shot_every = strtoul(ARG(), 0, 0);
+        else if (!strcmp(a, "--fb-hash")) O.fb_hash = 1;
+        else if (!strcmp(a, "--hash-every")) O.hash_every = strtoul(ARG(), 0, 0);
+        else if (!strcmp(a, "--log-every")) O.log_every = strtoul(ARG(), 0, 0);
+        else if (!strcmp(a, "--tail")) O.tail = strtoul(ARG(), 0, 0);
+        else if (!strcmp(a, "--hook")) O.hooks = ARG();
+        else if (!strcmp(a, "--coverage")) O.coverage = ARG();
+        else if (!strcmp(a, "--creep-after")) O.creep_after = strtoul(ARG(), 0, 0);
+        else if (!strcmp(a, "--stall-wall")) O.stall_wall_ms = strtoul(ARG(), 0, 0);
+        else if (!strcmp(a, "--screen")) { const char *v = ARG(); O.screen_w = strtoul(v, 0, 0); const char *x = strchr(v, 'x'); O.screen_h = x ? strtoul(x + 1, 0, 0) : O.screen_h; }
+        else if (!strcmp(a, "--show")) O.quiet = 0;
+        else if (!strcmp(a, "--quiet")) O.quiet = 1;
+        else if (!strcmp(a, "--no-arena")) O.no_arena = 1;
+        else if (!strcmp(a, "--no-overlay")) O.no_overlay = 1;
+        else if (!strcmp(a, "--no-fiber")) O.no_fiber = 1;
+        else if (!strcmp(a, "--no-scrub")) O.no_scrub = 1;
+        else if (!strcmp(a, "--no-mfc-hash-fix")) O.no_mfc_hash_fix = 1;
+        else if (!strcmp(a, "--log-files")) O.log_files = 1;
+        else if (!strcmp(a, "--log-heap")) O.log_heap = 1;
+        else if (!strcmp(a, "--log-ext")) O.log_ext = 1;
+        else if (!strcmp(a, "--log-load")) O.log_load = 1;
+        else if (!strcmp(a, "--log-input")) O.log_input = 1;
+        else if (!strcmp(a, "--log-miles")) O.log_miles = 1;
+        else if (!strcmp(a, "--log-thread")) O.log_thread = 1;
+        else if (!strcmp(a, "--log-win")) O.log_win = 1;
+        else if (!strcmp(a, "--trap-max")) O.trap_max = strtoul(ARG(), 0, 0);
+        else if (!strcmp(a, "--heap-trace")) { const char *v = ARG(); O.htrace_f0 = strtoul(v, 0, 0); const char *d = strchr(v, '-'); O.htrace_f1 = d ? strtoul(d + 1, 0, 0) : O.htrace_f0; }
+        else if (!strcmp(a, "--trap-frames")) { const char *v = ARG(); O.trap_f0 = strtoul(v, 0, 0); const char *d = strchr(v, '-'); O.trap_f1 = d ? strtoul(d + 1, 0, 0) : O.trap_f0; }
+        else if (!strcmp(a, "--trap")) {
+            char b[256]; snprintf(b, sizeof b, "%s", ARG());
+            for (char *t = strtok(b, ","); t && g_ntrap < 8; t = strtok(NULL, ",")) g_tva[g_ntrap++] = strtoul(t, 0, 16);
+        }
+        else if (!strcmp(a, "--watch-write")) {
+            char b[256]; snprintf(b, sizeof b, "%s", ARG());
+            for (char *t = strtok(b, ","); t && g_nw < 4; t = strtok(NULL, ",")) {
+                char *at = strchr(t, '@'); g_wfr[g_nw] = at ? strtoul(at + 1, 0, 0) : 0; if (at) *at = 0;
+                g_wva[g_nw++] = strtoul(t, 0, 16) & ~3u;
+            }
+        }
+        else if (!strcmp(a, "--watch")) {
+            char b[256]; snprintf(b, sizeof b, "%s", ARG());
+            for (char *t = strtok(b, ","); t && O.n_watch < 16; t = strtok(NULL, ",")) O.watch[O.n_watch++] = strtoul(t, 0, 16);
+        }
+        else { fprintf(stderr, "unknown option %s\n", a); usage(); }
+        #undef ARG
+    }
+    if (!O.exe || !O.gamedir || !O.rundir) usage();
+    static char rec_abs[MAX_PATH];
+    if (O.record && !strchr(O.record, ':') && O.record[0] != '\\') { snprintf(rec_abs, sizeof rec_abs, "%s\\%s", O.rundir, O.record); O.record = rec_abs; }
+    if (!O.frames) O.frames = O.record ? 0xfffffff0u : O.trace ? 0 : 3000u;
+}
+
+static void load_volatile(void)
+{
+    char p[MAX_PATH]; snprintf(p, sizeof p, "%s\\volatile.txt", O.rundir);
+    FILE *f = fopen(p, "r"); if (!f) return;
+    char line[256]; unsigned v; int n = 0;
+    while (fgets(line, sizeof line, f)) if (sscanf(line, "%x", &v) == 1) { rh_state_volatile_add(v); n++; }
+    fclose(f);
+    rh_log("volatile: %d masked addresses\n", n);
+}
+
+static void layout_from_pe(void)
+{
+    IMAGE_NT_HEADERS32 *nt = (void *)(0x400000 + ((IMAGE_DOS_HEADER *)0x400000)->e_lfanew);
+    RT_IMG_HI = 0x400000u + nt->OptionalHeader.SizeOfImage;
+    IMAGE_SECTION_HEADER *s = IMAGE_FIRST_SECTION(nt);
+    for (int i = 0; i < nt->FileHeader.NumberOfSections; i++) {
+        uint32_t lo = 0x400000u + s[i].VirtualAddress;
+        if (!memcmp(s[i].Name, ".text", 6)) { RT_TEXT_LO = lo; RT_TEXT_SZ = s[i].Misc.VirtualSize; }
+        if (!memcmp(s[i].Name, ".data", 6)) { RT_DATA_LO = lo; RT_DATA_HI = (lo + s[i].Misc.VirtualSize + 3u) & ~3u; }
+    }
+    if (nt->OptionalHeader.SizeOfImage != 0x2f9000u || 0x400000u + nt->OptionalHeader.AddressOfEntryPoint != VA_ENTRY)
+        rh_fatal("not the GOG Patrician3.exe (SizeOfImage %08x entry %08x): engine VAs would be wrong",
+                 nt->OptionalHeader.SizeOfImage, 0x400000u + nt->OptionalHeader.AddressOfEntryPoint);
+}
+
+/* wall-clock watchdog (host thread; reads g_frame only): no present for --stall-wall ms → stalled */
+static DWORD WINAPI watchdog(LPVOID p)
+{
+    (void)p;
+    uint32_t last = 0xffffffffu; DWORD since = GetTickCount();
+    for (;;) {
+        Sleep(500);
+        if (g_finished) return 0;
+        if (g_frame != last) { last = g_frame; since = GetTickCount(); continue; }
+        if (GetTickCount() - since > O.stall_wall_ms) {
+            rh_log("STALL: no present for %u ms wall at frame %u (vclock %u)\nRESULT status=stalled reason=wall frame=%u vclock=%u\n",
+                   O.stall_wall_ms, g_frame, g_vclock, g_frame, g_vclock);
+            if (g_logf) fflush(g_logf);
+            ExitProcess(4);
+        }
+    }
+}
+
+/* host-only overrides that never enter a system DLL: not worth a thunk (hot paths) */
+void *rh_scrub_skip[] = { (void *)my_timeGetTime, NULL };
+
+/* the retail process start: game DLLs attach (their CRT/MFC init), then the exe's CRT entry */
+static uint32_t __cdecl retail_main(void *arg)
+{
+    (void)arg;
+    if (g_nw) watch_arm_due();   /* @0 watchpoints: from the very start (DLL attach, CRT init, InitInstance) */
+    rh_attach_all();
+    rh_scrub_iat();              /* the wrapper's attach spliced its handlers into the exe's user32 imports */
+    rh_log("rhost: entering WinMainCRTStartup %08x (frame %u)\n", VA_ENTRY, g_frame);
+    ((void (__cdecl *)(void))(uintptr_t)VA_ENTRY)();
+    return 0;
+}
+
+RETAIL_HOLE_DEFINE
+
+int main(int argc, char **argv)
+{
+    parse(argc, argv);
+    QueryPerformanceFrequency(&g_qf); QueryPerformanceCounter(&g_t0);
+    CreateDirectoryA(O.rundir, NULL);
+    char lp[MAX_PATH]; snprintf(lp, sizeof lp, "%s\\rhost.log", O.rundir);
+    g_logf = fopen(lp, "w");
+    g_log = stdout;
+    if (!O.no_arena && rh_heap_init()) rh_fatal("heap arena reservation failed");
+    if (rh_views_reserve()) rh_fatal("cannot reserve the file-view window");
+    stacks_init();
+    GetFullPathNameA(O.gamedir, sizeof g_gamedir_abs, g_gamedir_abs, NULL);
+    for (size_t l = strlen(g_gamedir_abs); l && g_gamedir_abs[l - 1] == '\\'; ) g_gamedir_abs[--l] = 0;
+    if (!SetCurrentDirectoryA(g_gamedir_abs)) rh_fatal("cannot cd to %s", g_gamedir_abs);
+    int unresolved = rh_load_retail(g_gamedir_abs);
+    layout_from_pe();
+    rh_log("rhost: mapped %s\\Patrician3.exe (%d module(s), %d unresolved imports) text=%08x+%x data=%08x..%08x\n",
+           g_gamedir_abs, g_nmods, unresolved, RT_TEXT_LO, RT_TEXT_SZ, RT_DATA_LO, RT_DATA_HI);
+    g_cmdline = rh_fixed_alloc(MAX_PATH + 8);
+    snprintf(g_cmdline, MAX_PATH + 8, "\"%s\\Patrician3.exe\"", g_gamedir_abs);
+    static const char envA[] = "SystemRoot=C:\\Windows\0\0";
+    static const WCHAR envW[] = L"SystemRoot=C:\\Windows\0\0";
+    g_envA = rh_fixed_alloc(sizeof envA); memcpy(g_envA, envA, sizeof envA);
+    g_envW = rh_fixed_alloc(sizeof envW); memcpy(g_envW, envW, sizeof envW);
+    iat_override("GetCommandLineA", my_GetCommandLineA);
+    iat_override("GetEnvironmentStrings", my_GetEnvironmentStrings);
+    iat_override("GetEnvironmentStringsA", my_GetEnvironmentStrings);
+    iat_override("GetEnvironmentStringsW", my_GetEnvironmentStringsW);
+    iat_override("FreeEnvironmentStringsA", my_FreeEnvironmentStringsA);
+    iat_override("FreeEnvironmentStringsW", my_FreeEnvironmentStringsW);
+    iat_override("GetEnvironmentVariableA", my_GetEnvironmentVariableA);
+    iat_override("GetStartupInfoA", my_GetStartupInfoA);
+    iat_override("GetStdHandle", my_GetStdHandle);
+    iat_override("GetVersion", my_GetVersion);
+    iat_override("GetVersionExA", my_GetVersionExA);
+    iat_override("SetUnhandledExceptionFilter", my_SetUnhandledExceptionFilter);
+    iat_override("timeGetTime", my_timeGetTime);
+    iat_override("timeBeginPeriod", my_timeBeginPeriod);
+    iat_override("timeEndPeriod", my_timeEndPeriod);
+    iat_override("GetTickCount", my_GetTickCount);
+    iat_override("QueryPerformanceCounter", my_QueryPerformanceCounter);
+    iat_override("QueryPerformanceFrequency", my_QueryPerformanceFrequency);
+    iat_override("GetLocalTime", my_GetLocalTime);
+    iat_override("GetSystemTime", my_GetSystemTime);
+    iat_override("GetTimeZoneInformation", my_GetTimeZoneInformation);
+    iat_override("MessageBoxA", my_MessageBoxA);
+    iat_override("WinHelpA", my_WinHelpA);
+    iat_override("ShellExecuteA", my_ShellExecuteA);
+    iat_override("FindWindowA", my_FindWindowA);
+    iat_override("RegisterWindowMessageA", my_RegisterWindowMessageA);
+    iat_override("ExitProcess", my_ExitProcess);
+    iat_override("TerminateProcess", my_TerminateProcess);
+    iat_override("RegOpenKeyExA", my_RegOpenKeyExA);
+    iat_override("RegOpenKeyA", my_RegOpenKeyA);
+    iat_override("RegCreateKeyExA", my_RegCreateKeyExA);
+    iat_override("RegCreateKeyA", my_RegCreateKeyA);
+    iat_override("RegCloseKey", my_RegCloseKey);
+    iat_override("RegSetValueExA", my_RegSetValueExA);
+    iat_override("RegQueryValueExA", my_RegQueryValueExA);
+    iat_override("RegDeleteValueA", my_RegDeleteValueA);
+    iat_override("RegDeleteKeyA", my_RegDeleteKeyA);
+    iat_override("RegEnumKeyA", my_RegEnumKeyA);
+    iat_override("RegEnumKeyExA", my_RegEnumKeyExA);
+    iat_override("RegSetValueA", my_RegSetValueA);
+    iat_override("RegQueryValueA", my_RegQueryValueA);
+    if (!O.no_arena) rh_heap_install();
+    if (!O.no_overlay) rh_files_install();
+    rh_thread_install();
+    rh_handles_install();                            /* after files + thread: wraps their overrides */
+    iat_override("CreateProcessA", my_CreateProcessA);
+    rh_display_install();
+    rh_input_install();
+    void *present = make_stub(pre_present, VA_SWAP_THUNK);
+    int np = redirect_calls(VA_SWAP_THUNK, present);
+    int ns = redirect_calls(VA_SRAND, my_srand);
+    if (np != 3 || ns != 2) rh_fatal("engine call sites: present %d (want 3), srand %d (want 2)", np, ns);
+    rh_log("hooks: present %d sites, srand %d\n", np, ns);
+    if (!O.no_mfc_hash_fix) rh_log("mfc-hash-fix: %d/3 CMapPtrToPtr hash sites hash a first-seen sequence number\n", mfc_hash_fix_install());
+    load_volatile();
+    rh_hooks_install();
+    if (O.coverage) cov_install();
+    AddVectoredExceptionHandler(0, crash_veh);   /* last in line: the trap / watch handlers see theirs first */
+    if (g_nw) AddVectoredExceptionHandler(1, watch_veh);
+    if (g_ntrap) {
+        AddVectoredExceptionHandler(1, trap_veh);
+        for (int i = 0; i < g_ntrap; i++) { g_torig[i] = G8(g_tva[i]); G8(g_tva[i]) = 0xCC; }
+    }
+    rh_scrub_wrapper_vtables();
+    rh_scrub_iat();                                  /* last: wraps every IAT slot incl. our overrides */
+    if (O.trace && !O.frames) O.frames = rh_input_last_frame() + O.tail;
+    rh_log("rhost: seed=%s%08x frames<=%u screen=%ux%u creep_after=%u realtime=%d quiet=%d arena=%d overlay=%d fiber=%d\n",
+           O.has_seed ? "" : "virtual-clock/", O.seed, O.frames, O.screen_w, O.screen_h, O.creep_after, O.realtime, O.quiet,
+           !O.no_arena, !O.no_overlay, !O.no_fiber);
+    rh_input_frame(0);
+    if (!O.record && O.stall_wall_ms) CloseHandle(CreateThread(NULL, 0, watchdog, NULL, 0, NULL));
+    call_on_stack((void *)retail_main, NULL, MAIN_STACK_LO, MAIN_STACK_HI - 192);   /* never returns */
+    finish("entry-returned");
+    return 0;
+}

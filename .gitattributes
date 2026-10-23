@@ -1,0 +1,2 @@
+# rhost canonical game configs: byte-exact (the GOG wrapper mis-parses bare-LF ini lines)
+tools/rhost/cfg/* -text

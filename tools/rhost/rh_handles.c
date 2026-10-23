@@ -1,0 +1,239 @@
+/* rh_handles.c — deterministic kernel handle values + file-mapping addresses for retail.
+ *
+ * Kernel handle numbers depend on everything else the process opened first (driver/DLL
+ * threads, our own host), so the values retail stores (CRT __pioinfo osfhnd for open files,
+ * the archiver's file + mapping handles, event handles) differ run-to-run (openrecet
+ * measurement). Every handle-RETURNING retail import yields a fake, sequence-numbered handle;
+ * every handle-CONSUMING retail import translates it back. Handles retail never received from
+ * us (pseudo handles, NULL, INVALID_HANDLE_VALUE) pass through unchanged.
+ *
+ * Views: Archiver.dll / AIM.dll map the CPR archives (p2arch0_eng.cpr is 248 MB) and keep the
+ * view pointers. MapViewOfFile places a view wherever the address space has room, so the
+ * pointers moved run to run; here every retail view lands at the next address of a reserved
+ * window VIEW_LO..VIEW_HI (a bump pointer: a pure function of retail's map sequence). The window
+ * is reserved in 16 MB blocks; a map releases the blocks it covers, maps at the bump address and
+ * re-reserves the rest of the last block. Views are file content, not state: rh_state does not
+ * hash them (rh_is_det_addr still counts them deterministic).
+ * Installed AFTER rh_files and rh_thread so it wraps their overrides. (openrecet origin, via OpenSummoners.) */
+#include "rhost.h"
+
+#define FAKE_BASE 0x7E000000u
+#define FAKE_MAX  8192
+static HANDLE g_real[FAKE_MAX];
+static uint32_t g_next;                  /* next fake index (monotonic: never reused) */
+static CRITICAL_SECTION g_lk;
+static long g_live;
+
+HANDLE rh_handle_fake(HANDLE real)
+{
+    if (real == NULL || real == INVALID_HANDLE_VALUE) return real;
+    EnterCriticalSection(&g_lk);
+    if (g_next >= FAKE_MAX) { LeaveCriticalSection(&g_lk); rh_fatal("rh_handles: more than %d handles", FAKE_MAX); }
+    uint32_t k = g_next++;
+    g_real[k] = real; g_live++;
+    LeaveCriticalSection(&g_lk);
+    return (HANDLE)(uintptr_t)(FAKE_BASE + 4u * k);
+}
+HANDLE rh_handle_real(HANDLE h)
+{
+    uint32_t v = (uint32_t)(uintptr_t)h;
+    if (v < FAKE_BASE || v >= FAKE_BASE + 4u * FAKE_MAX || (v & 3)) return h;
+    HANDLE r = g_real[(v - FAKE_BASE) >> 2];
+    return r ? r : INVALID_HANDLE_VALUE;
+}
+static void forget(HANDLE h)
+{
+    uint32_t v = (uint32_t)(uintptr_t)h;
+    if (v < FAKE_BASE || v >= FAKE_BASE + 4u * FAKE_MAX || (v & 3)) return;
+    EnterCriticalSection(&g_lk); g_real[(v - FAKE_BASE) >> 2] = NULL; g_live--; LeaveCriticalSection(&g_lk);
+}
+#define F(h) rh_handle_fake(h)
+#define RL(h) rh_handle_real(h)
+
+/* ---- fixed-address views ---- */
+#define VIEW_LO 0x80000000u
+#define VIEW_HI 0xb0000000u
+#define VBLOCK  0x01000000u
+static uint32_t g_vtop = VIEW_LO;
+static struct { uint32_t lo, hi; } g_views[256]; static int g_nviews;
+int rh_view_in(uint32_t v) { return v >= VIEW_LO && v < VIEW_HI; }
+int rh_views_reserve(void)
+{
+    for (uint32_t a = VIEW_LO; a < VIEW_HI; a += VBLOCK)
+        if (VirtualAlloc((void *)(uintptr_t)a, VBLOCK, MEM_RESERVE, PAGE_NOACCESS) != (void *)(uintptr_t)a) return -1;
+    return 0;
+}
+/* release every reservation inside [lo, hi) (whole blocks or remainders re-reserved earlier) */
+static void release_range(uint32_t lo, uint32_t hi)
+{
+    for (uint32_t a = lo; a < hi; ) {
+        MEMORY_BASIC_INFORMATION mi;
+        if (!VirtualQuery((void *)(uintptr_t)a, &mi, sizeof mi)) break;
+        uint32_t ab = (uint32_t)(uintptr_t)mi.AllocationBase, end = (uint32_t)(uintptr_t)mi.BaseAddress + (uint32_t)mi.RegionSize;
+        if (mi.State == MEM_RESERVE && ab >= VIEW_LO) VirtualFree((void *)(uintptr_t)ab, 0, MEM_RELEASE);
+        a = end > a ? end : a + 0x10000;
+    }
+}
+static void rereserve(uint32_t lo, uint32_t hi)
+{
+    while (lo < hi) {
+        uint32_t e = (lo / VBLOCK + 1) * VBLOCK; if (e > hi) e = hi;
+        VirtualAlloc((void *)(uintptr_t)lo, e - lo, MEM_RESERVE, PAGE_NOACCESS);
+        lo = e;
+    }
+}
+static LPVOID WINAPI h_MapViewOfFile(HANDLE m, DWORD acc, DWORD hi, DWORD lo, SIZE_T n)
+{
+    HANDLE rm = RL(m);
+    SIZE_T len = n;
+    if (!len) {   /* whole mapping from the offset: ask the section (via a probe view) */
+        void *probe = MapViewOfFile(rm, acc, hi, lo, 0);
+        if (!probe) return NULL;
+        MEMORY_BASIC_INFORMATION mi; VirtualQuery(probe, &mi, sizeof mi);
+        uint32_t ab = (uint32_t)(uintptr_t)mi.AllocationBase; len = 0;
+        for (uint32_t a = ab; ; ) {
+            if (!VirtualQuery((void *)(uintptr_t)a, &mi, sizeof mi) || (uint32_t)(uintptr_t)mi.AllocationBase != ab) break;
+            len += mi.RegionSize; a += (uint32_t)mi.RegionSize;
+        }
+        UnmapViewOfFile(probe);
+    }
+    uint32_t sz = ((uint32_t)len + 0xffffu) & ~0xffffu, at = g_vtop;
+    if (at + sz > VIEW_HI || at + sz < at) rh_fatal("rh_handles: view window exhausted (%08x + %x)", at, sz);
+    uint32_t blk_end = ((at + sz + VBLOCK - 1) / VBLOCK) * VBLOCK;
+    release_range(at, blk_end);
+    void *p = MapViewOfFileEx(rm, acc, hi, lo, n, (void *)(uintptr_t)at);
+    if (p != (void *)(uintptr_t)at) {
+        DWORD e = GetLastError();
+        rereserve(at, blk_end);
+        rh_fatal("rh_handles: MapViewOfFileEx at %08x (+%x) failed (err %lu)", at, sz, e);
+    }
+    rereserve(at + sz, blk_end);
+    g_vtop = at + sz;
+    if (g_nviews < 256) { g_views[g_nviews].lo = at; g_views[g_nviews++].hi = at + sz; }
+    if (O.log_files) rh_log("view %08x +%x (f%u)\n", at, sz, g_frame);
+    return p;
+}
+static BOOL WINAPI h_UnmapViewOfFile(LPCVOID p)
+{
+    uint32_t a = (uint32_t)(uintptr_t)p;
+    if (!rh_view_in(a)) return UnmapViewOfFile(p);
+    BOOL r = UnmapViewOfFile(p);
+    for (int i = 0; i < g_nviews; i++) if (g_views[i].lo == a) {
+        rereserve(g_views[i].lo, g_views[i].hi);   /* addresses are never reused (bump) */
+        g_views[i] = g_views[--g_nviews];
+        break;
+    }
+    return r;
+}
+
+/* the previous IAT targets (possibly rhost's own overlay wrappers) */
+typedef HANDLE (WINAPI *cfa_t)(LPCSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
+typedef HANDLE (WINAPI *ct_t)(LPSECURITY_ATTRIBUTES, SIZE_T, LPTHREAD_START_ROUTINE, LPVOID, DWORD, LPDWORD);
+typedef BOOL (WINAPI *gft_t)(HANDLE, LPFILETIME, LPFILETIME, LPFILETIME);
+static cfa_t p_CreateFileA; static ct_t p_CreateThread; static gft_t p_GetFileTime;
+
+static HANDLE WINAPI h_CreateFileA(LPCSTR p, DWORD a, DWORD s, LPSECURITY_ATTRIBUTES sa, DWORD d, DWORD f, HANDLE t)
+{ return F(p_CreateFileA(p, a, s, sa, d, f, RL(t))); }
+static HANDLE WINAPI h_CreateThread(LPSECURITY_ATTRIBUTES sa, SIZE_T st, LPTHREAD_START_ROUTINE fn, LPVOID arg, DWORD fl, LPDWORD tid)
+{ return F(p_CreateThread(sa, st, fn, arg, fl, tid)); }
+static HANDLE WINAPI h_CreateEventA(LPSECURITY_ATTRIBUTES sa, BOOL man, BOOL init, LPCSTR name)
+{ (void)name; HANDLE h = F(CreateEventA(sa, man, init, NULL)); SetLastError(0); return h; }   /* unnamed: parallel runs never meet */
+static HANDLE WINAPI h_CreateMutexA(LPSECURITY_ATTRIBUTES sa, BOOL own, LPCSTR name)
+{ (void)name; HANDLE h = F(CreateMutexA(sa, own, NULL)); SetLastError(0); return h; }
+static BOOL WINAPI h_ReleaseMutex(HANDLE h) { return ReleaseMutex(RL(h)); }
+static BOOL WINAPI h_SetEvent(HANDLE h) { return SetEvent(RL(h)); }
+static BOOL WINAPI h_ResetEvent(HANDLE h) { return ResetEvent(RL(h)); }
+/* thread / wait calls chain to the previous target (rh_thread.c's fibers, which see REAL handles) */
+typedef DWORD (WINAPI *h1_t)(HANDLE);
+typedef BOOL (WINAPI *stp_t)(HANDLE, int);
+typedef int (WINAPI *gtp_t)(HANDLE);
+typedef BOOL (WINAPI *tt_t)(HANDLE, DWORD);
+typedef BOOL (WINAPI *gec_t)(HANDLE, LPDWORD);
+typedef DWORD (WINAPI *wfso_t)(HANDLE, DWORD);
+static h1_t p_ResumeThread, p_SuspendThread; static stp_t p_SetThreadPriority; static gtp_t p_GetThreadPriority;
+static tt_t p_TerminateThread; static gec_t p_GetExitCodeThread; static wfso_t p_WaitForSingleObject;
+static DWORD WINAPI h_ResumeThread(HANDLE h) { return p_ResumeThread(RL(h)); }
+static DWORD WINAPI h_SuspendThread(HANDLE h) { return p_SuspendThread(RL(h)); }
+static BOOL WINAPI h_SetThreadPriority(HANDLE h, int p) { return p_SetThreadPriority(RL(h), p); }
+static int WINAPI h_GetThreadPriority(HANDLE h) { return p_GetThreadPriority(RL(h)); }
+static BOOL WINAPI h_TerminateThread(HANDLE h, DWORD c) { return p_TerminateThread(RL(h), c); }
+static BOOL WINAPI h_GetExitCodeThread(HANDLE h, LPDWORD c) { return p_GetExitCodeThread(RL(h), c); }
+static DWORD WINAPI h_WaitForSingleObject(HANDLE h, DWORD ms) { return p_WaitForSingleObject(RL(h), ms); }
+static DWORD WINAPI h_WaitForMultipleObjects(DWORD n, const HANDLE *hs, BOOL all, DWORD ms)
+{
+    HANDLE r[MAXIMUM_WAIT_OBJECTS];
+    if (n > MAXIMUM_WAIT_OBJECTS) n = MAXIMUM_WAIT_OBJECTS;
+    for (DWORD i = 0; i < n; i++) r[i] = RL(hs[i]);
+    return WaitForMultipleObjects(n, r, all, ms);
+}
+static BOOL WINAPI h_DuplicateHandle(HANDLE sp, HANDLE s, HANDLE tp, LPHANDLE out, DWORD acc, BOOL inh, DWORD opt)
+{
+    HANDLE r = NULL;
+    BOOL ok = DuplicateHandle(RL(sp), RL(s), RL(tp), &r, acc, inh, opt);
+    if (ok && out) *out = F(r);
+    if (opt & DUPLICATE_CLOSE_SOURCE) forget(s);
+    return ok;
+}
+static HANDLE WINAPI h_CreateFileMappingA(HANDLE f, LPSECURITY_ATTRIBUTES sa, DWORD prot, DWORD hi, DWORD lo, LPCSTR name)
+{ (void)name; return F(CreateFileMappingA(RL(f), sa, prot, hi, lo, NULL)); }
+static BOOL WINAPI h_CloseHandle(HANDLE h) { BOOL r = CloseHandle(RL(h)); forget(h); return r; }
+static BOOL WINAPI h_ReadFile(HANDLE h, LPVOID b, DWORD n, LPDWORD got, LPOVERLAPPED o) { return ReadFile(RL(h), b, n, got, o); }
+static BOOL WINAPI h_WriteFile(HANDLE h, LPCVOID b, DWORD n, LPDWORD put, LPOVERLAPPED o) { return WriteFile(RL(h), b, n, put, o); }
+static DWORD WINAPI h_SetFilePointer(HANDLE h, LONG lo, PLONG hi, DWORD m) { return SetFilePointer(RL(h), lo, hi, m); }
+static DWORD WINAPI h_GetFileSize(HANDLE h, LPDWORD hi) { return GetFileSize(RL(h), hi); }
+static DWORD WINAPI h_GetFileType(HANDLE h) { return GetFileType(RL(h)); }
+static BOOL WINAPI h_GetFileTime(HANDLE h, LPFILETIME c, LPFILETIME a, LPFILETIME w) { return p_GetFileTime(RL(h), c, a, w); }
+static BOOL WINAPI h_FlushFileBuffers(HANDLE h) { return FlushFileBuffers(RL(h)); }
+static BOOL WINAPI h_SetEndOfFile(HANDLE h) { return SetEndOfFile(RL(h)); }
+static BOOL WINAPI h_LockFile(HANDLE h, DWORD a, DWORD b, DWORD c, DWORD d) { return LockFile(RL(h), a, b, c, d); }
+static BOOL WINAPI h_UnlockFile(HANDLE h, DWORD a, DWORD b, DWORD c, DWORD d) { return UnlockFile(RL(h), a, b, c, d); }
+static BOOL WINAPI h_SetStdHandle(DWORD n, HANDLE h) { (void)n; (void)h; return TRUE; }   /* never touch the host's std handles */
+
+void rh_handles_install(void)
+{
+    InitializeCriticalSection(&g_lk);
+    p_CreateFileA = (cfa_t)iat_lookup("CreateFileA");
+    p_CreateThread = (ct_t)iat_lookup("CreateThread");
+    p_GetFileTime = (gft_t)iat_lookup("GetFileTime");
+    p_ResumeThread = (h1_t)iat_lookup("ResumeThread");
+    p_SuspendThread = (h1_t)iat_lookup("SuspendThread");
+    p_SetThreadPriority = (stp_t)iat_lookup("SetThreadPriority");
+    p_GetThreadPriority = (gtp_t)iat_lookup("GetThreadPriority");
+    p_TerminateThread = (tt_t)iat_lookup("TerminateThread");
+    p_GetExitCodeThread = (gec_t)iat_lookup("GetExitCodeThread");
+    p_WaitForSingleObject = (wfso_t)iat_lookup("WaitForSingleObject");
+    iat_override("CreateFileA", h_CreateFileA);
+    iat_override("CreateThread", h_CreateThread);
+    iat_override("CreateEventA", h_CreateEventA);
+    iat_override("CreateMutexA", h_CreateMutexA);
+    iat_override("ReleaseMutex", h_ReleaseMutex);
+    iat_override("SetEvent", h_SetEvent);
+    iat_override("ResetEvent", h_ResetEvent);
+    iat_override("ResumeThread", h_ResumeThread);
+    iat_override("SuspendThread", h_SuspendThread);
+    iat_override("SetThreadPriority", h_SetThreadPriority);
+    iat_override("GetThreadPriority", h_GetThreadPriority);
+    iat_override("TerminateThread", h_TerminateThread);
+    iat_override("GetExitCodeThread", h_GetExitCodeThread);
+    iat_override("WaitForSingleObject", h_WaitForSingleObject);
+    iat_override("WaitForMultipleObjects", h_WaitForMultipleObjects);
+    iat_override("DuplicateHandle", h_DuplicateHandle);
+    iat_override("CreateFileMappingA", h_CreateFileMappingA);
+    iat_override("MapViewOfFile", h_MapViewOfFile);
+    iat_override("UnmapViewOfFile", h_UnmapViewOfFile);
+    iat_override("CloseHandle", h_CloseHandle);
+    iat_override("ReadFile", h_ReadFile);
+    iat_override("WriteFile", h_WriteFile);
+    iat_override("SetFilePointer", h_SetFilePointer);
+    iat_override("GetFileSize", h_GetFileSize);
+    iat_override("GetFileType", h_GetFileType);
+    iat_override("GetFileTime", h_GetFileTime);
+    iat_override("FlushFileBuffers", h_FlushFileBuffers);
+    iat_override("SetEndOfFile", h_SetEndOfFile);
+    iat_override("LockFile", h_LockFile);
+    iat_override("UnlockFile", h_UnlockFile);
+    iat_override("SetStdHandle", h_SetStdHandle);
+}
+
+long rh_handles_live(void) { return g_live; }
+uint32_t rh_handles_issued(void) { return g_next; }

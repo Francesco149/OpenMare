@@ -1,0 +1,19 @@
+# rhost volatile addresses: slots that hold system-DLL/COM pointers or session-numbered USER/GDI
+# handles (masked in state_sem).
+# Learned by `rhost.py det SCEN --calibrate` (only diffs that are external pointers in BOTH runs).
+006cc40c
+006dcbb4
+05069220
+05069224
+050889ac
+050889b0
+050889b8
+050889cc
+0515d5a4
+2001230c
+20012310
+20023c88
+2007a668
+2007a66c
+2007a6f8
+50100e00

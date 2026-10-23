@@ -1,0 +1,110 @@
+"""rhs.py — read rhost state dumps (.rhs, "RHS2") and diff them (from openrecet via OpenSummoners).
+
+Layout (little-endian): "RHS2" frame x87cw nranges, nranges×(lo,hi), the bytes of
+each range in order, a 128 KB bitmap (1 bit per 4 KB page: value points into a
+non-deterministic committed mapping at dump time), nvol, nvol×volatile address.
+"""
+import struct
+import sys
+from array import array
+from collections import Counter
+
+
+
+class Dump:
+    def __init__(self, path):
+        b = open(path, "rb").read()
+        magic, self.frame, self.cw, n = struct.unpack_from("<4I", b, 0)
+        if magic != 0x32534852:
+            raise ValueError(f"{path}: not an RHS2 dump")
+        off = 16
+        self.ranges = [struct.unpack_from("<2I", b, off + 8 * i) for i in range(n)]
+        off += 8 * n
+        self.words = {}
+        for lo, hi in self.ranges:
+            a = array("I")
+            a.frombytes(b[off:off + (hi - lo)])
+            self.words[lo] = a
+            off += hi - lo
+        self.ext = b[off:off + (1 << 17)]
+        off += 1 << 17
+        (nv,) = struct.unpack_from("<I", b, off)
+        self.vol = set(struct.unpack_from(f"<{nv}I", b, off + 4))
+        off += 4 + 4 * nv
+        self.handles = set()
+        if off + 4 <= len(b):   # trailer: the USER / GDI handle values the run received
+            (nh,) = struct.unpack_from("<I", b, off)
+            self.handles = set(struct.unpack_from(f"<{nh}I", b, off + 4))
+
+    def is_ext(self, v):
+        return v >= 0x10000 and (self.ext[v >> 15] >> ((v >> 12) & 7)) & 1
+
+    @staticmethod
+    def region(va):
+        if 0x400000 <= va < 0x6f9000:
+            return "exe"     # Patrician3.exe .data/.bss
+        if 0x05000000 <= va < 0x050a8000:
+            return "sgl"     # ddraw_Dll.dll
+        if 0x05100000 <= va < 0x05400000:
+            return "dll"     # Archiver / AIM / VTO / ijl11 / SchnellTransfer (rh_load.c slots)
+        return "arena"
+
+
+def classify(da, db, va, a, b):
+    if va in da.vol:
+        return "volatile-addr"
+    if a in da.handles and b in db.handles:
+        return "handle"         # session-numbered HWND / HMENU / HDC / GDI object: masked by address
+    ea, eb = da.is_ext(a), db.is_ext(b)
+    if ea and eb:
+        return "ext-ptr(both)"
+    if ea or eb:
+        return "ext-ptr(one)"
+    if is_det(a) or is_det(b):
+        return "det-ptr"
+    if (a | b) & 3 == 0 and a >= 0x10000 and b >= 0x10000 and (a ^ b) < 0x1000000:
+        return "ext-ptr(stale)"   # aligned pointers into memory unmapped at dump time (e.g. old D3D lock ptr)
+    return "value"
+
+
+def is_det(v):
+    # host image (incl. retail's modules inside its hole), heap arena + fixed stack, call stubs + fixed host
+    # objects, the file-view window (rh_handles.c), the host heap (rh_hostalloc.c) — addresses that are a pure
+    # function of the run
+    return (0x200000 <= v < 0x5a00000) or (0x20000000 <= v < 0x59000000) or \
+        (0x5e000000 <= v < 0x5e400000) or (0x5f000000 <= v < 0x5f0a0000) or (0x80000000 <= v < 0xe8000000)
+
+
+def diff(pa, pb, show=40, out=sys.stdout):
+    da, db = Dump(pa), Dump(pb)
+    if da.ranges != db.ranges:
+        print(f"range layout differs: {len(da.ranges)} vs {len(db.ranges)} ranges", file=out)
+        sa, sb = set(da.ranges), set(db.ranges)
+        for r in sorted(sa ^ sb)[:20]:
+            print(f"  {'A' if r in sa else 'B'} only {r[0]:08x}..{r[1]:08x}", file=out)
+    rows = []
+    for lo, hi in da.ranges:
+        if lo not in db.words or db.words[lo] is None:
+            continue
+        A, B = da.words[lo], db.words[lo]
+        n = min(len(A), len(B))
+        if A[:n] == B[:n]:
+            continue
+        for i in range(n):
+            if A[i] != B[i]:
+                va = lo + 4 * i
+                rows.append((va, A[i], B[i], classify(da, db, va, A[i], B[i])))
+    c = Counter(r[3] for r in rows)
+    print(f"frames {da.frame}/{db.frame}  differing dwords: {len(rows)}  " + "  ".join(f"{k}={v}" for k, v in c.most_common()), file=out)
+    real = [r for r in rows if r[3] in ("value", "det-ptr", "ext-ptr(one)", "ext-ptr(stale)")]
+    for va, a, b, k in real[:show]:
+        fa = struct.unpack("<f", struct.pack("<I", a))[0]
+        fb = struct.unpack("<f", struct.pack("<I", b))[0]
+        print(f"  {va:08x} {Dump.region(va):5s} {a:08x} {b:08x}  {k:13s} f={fa:.6g}/{fb:.6g}", file=out)
+    if len(real) > show:
+        print(f"  ... {len(real) - show} more", file=out)
+    return rows
+
+
+if __name__ == "__main__":
+    diff(sys.argv[1], sys.argv[2], int(sys.argv[3]) if len(sys.argv) > 3 else 40)
