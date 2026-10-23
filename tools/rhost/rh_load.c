@@ -297,6 +297,7 @@ static rh_mod_t *map_module(const char *name, uint32_t slot)
      * the wrapper's patches of the exe's imports must survive */
     for (int i = 0; i < g_nimp; i++) if (g_imp[i].cur != g_imp[i].orig) patch_mod(m, g_imp[i].name, g_imp[i].cur);
     if (g_frame || rh_scrub_thunks()) rh_scrub_iat();   /* a runtime map (the SGL): its external calls on the system stack from its DllMain on */
+    if (O.coverage) rh_cov_on_map(m->text_lo, m->text_hi);
     rh_log("rh_load: %s at %08x+%x (%s%s) imports %d resolved, %d unresolved\n", name, slot, sz,
            slot == ib ? "preferred base" : "relocated", m->is_exe ? ", exe" : "", m->n_resolved, m->n_unresolved);
     return m;

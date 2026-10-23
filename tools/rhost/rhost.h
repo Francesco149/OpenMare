@@ -95,6 +95,8 @@ void *rh_fixed_alloc(size_t n);     /* host objects retail may point at: fixed V
 int  rh_fixed_in(uint32_t v);
 uint32_t rh_retail_rng(void);       /* the main thread's CRT rand state (0 before the CRT is up) */
 
+void rh_cov_on_map(uint32_t lo, uint32_t hi);   /* coverage: arm a module mapped at run time */
+
 /* rh_load.c */
 int  rh_load_retail(const char *gamedir);   /* map the exe (+ its imports); returns #unresolved imports */
 void rh_attach_all(void);                   /* DllMain(PROCESS_ATTACH) of every mapped game DLL */

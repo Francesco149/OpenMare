@@ -336,7 +336,8 @@ static void cov_install(void)
     unsigned v; int cap = 4096; g_cov_va = malloc(cap * 4);
     while (fscanf(f, "%x", &v) == 1) {
         rh_mod_t *m = rh_mod_by_addr(v);
-        if (!m || v < m->text_lo || v >= m->text_hi) continue;
+        if (m && (v < m->text_lo || v >= m->text_hi)) continue;
+        if (!m && !(v >= 0x05000000u && v < 0x050a8000u)) continue;   /* only the SGL maps later */
         if (g_cov_n == cap) { cap *= 2; g_cov_va = realloc(g_cov_va, cap * 4); }
         g_cov_va[g_cov_n++] = v;
     }
@@ -344,8 +345,21 @@ static void cov_install(void)
     qsort(g_cov_va, g_cov_n, 4, cmpu);
     g_cov_orig = malloc(g_cov_n); g_cov_hit = calloc(g_cov_n, 4);
     AddVectoredExceptionHandler(1, cov_veh);
-    for (int i = 0; i < g_cov_n; i++) { g_cov_orig[i] = *(uint8_t *)(uintptr_t)g_cov_va[i]; *(uint8_t *)(uintptr_t)g_cov_va[i] = 0xCC; }
-    rh_log("coverage: %d entries armed\n", g_cov_n);
+    int armed = 0;
+    for (int i = 0; i < g_cov_n; i++) {
+        rh_mod_t *m = rh_mod_by_addr(g_cov_va[i]);
+        if (!m || m->unloaded) continue;
+        g_cov_orig[i] = *(uint8_t *)(uintptr_t)g_cov_va[i]; *(uint8_t *)(uintptr_t)g_cov_va[i] = 0xCC; armed++;
+    }
+    rh_log("coverage: %d of %d entries armed (the rest when their module maps)\n", armed, g_cov_n);
+}
+/* a module mapped (or re-mapped fresh) at run time: arm its entries not yet hit */
+void rh_cov_on_map(uint32_t lo, uint32_t hi)
+{
+    for (int i = 0; i < g_cov_n; i++)
+        if (g_cov_va[i] >= lo && g_cov_va[i] < hi && !g_cov_hit[i]) {
+            g_cov_orig[i] = *(uint8_t *)(uintptr_t)g_cov_va[i]; *(uint8_t *)(uintptr_t)g_cov_va[i] = 0xCC;
+        }
 }
 static void cov_dump(void)
 {
