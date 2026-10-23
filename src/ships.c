@@ -334,14 +334,6 @@ static int32_t ship_ware_unit(uint16_t good)
     return econ_barrel_flag[good] ? 200 : 2000;
 }
 
-/* the game's ftol (retail 0x639c28): x87 fistp, truncate toward zero. */
-static int32_t ship_ftol(double v)
-{
-    if (v >= 2147483647.0)  return 2147483647;
-    if (v <= -2147483648.0) return (-2147483647 - 1);
-    return (int32_t)v;
-}
-
 /* FUN_00517770 — mark the ship's view stale, propagating to its convoy. */
 void ship_mark_dirty(ships_t *s, uint16_t id, uint16_t flag)
 {
@@ -434,7 +426,9 @@ int ship_reweigh(ships_t *s, uint16_t id)
         int32_t amt  = e->wares[k] - e->wares[k] % unit;   /* trunc toward 0 */
         e->wares[k]     = amt;
         e->load        += (uint32_t)amt;
-        e->cargo_value += ship_ftol((double)amt * (double)e->avg_price[k]);
+        /* retail 0x518317: fild amt; fstp m32; fld; fmul m32 avg; __ftol (truncates; 0x80000000 out of range) */
+        e->cargo_value = (int32_t)((uint32_t)e->cargo_value +
+                                   (uint32_t)x87_ftol((long double)spill32((long double)amt) * e->avg_price[k]));
     }
 
     e->crew_need = 0;

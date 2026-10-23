@@ -26,7 +26,10 @@
 #define OPENMARE_X87_H
 #include <stdint.h>
 
-static inline int32_t x87_ftol(long double v) { return (int32_t)v; }                         /* __ftol */
+/* __ftol (retail 0x639c28): fistp QWORD under a truncating CW, return eax — the LOW dword of the 64-bit
+ * truncation. Out of int32 range it wraps mod 2^32 (quirk #106: neither saturation nor 0x80000000);
+ * past int64 range / NaN the int64 "indefinite" 0x8000000000000000 gives 0. */
+static inline int32_t x87_ftol(long double v) { return (int32_t)(uint32_t)(uint64_t)(int64_t)v; }
 static inline float  spill32(long double x) { volatile float  v = (float)x;  return v; }  /* fstp m32 */
 static inline double spill64(long double x) { volatile double v = (double)x; return v; }  /* fstp m64 */
 

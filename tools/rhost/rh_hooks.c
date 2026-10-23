@@ -9,6 +9,7 @@
  * its own retail VA. Add one = a wrapper + a table row, then add the name to VERIFY_HOOKS in
  * rhost.py. (openrecet origin, via OpenSummoners.) */
 #include "rhost.h"
+#include "rh_views.h"
 #include "economy.h"
 #include "econ_tick.h"
 #include "ships.h"
@@ -40,18 +41,7 @@ static void diverged(hook_t *h, const char *fmt, ...)
  * __thiscall on the economy singleton 0x6de3d8 (E64 = the sell scarcity at +0x64), stack (good, town, amount);
  * pure: they only read the town record *(0x6de508) + town*0x9f8 — a return-value shadow suffices. */
 typedef int (__attribute__((thiscall)) *econ_fn_t)(void *, int, int, int);
-static econ_town_t town_view(int town)
-{
-    econ_town_t t;
-    uint32_t r = G32(0x6de508) + (uint32_t)town * 0x9f8u;
-    for (int g = 0; g < ECON_NGOODS; g++) {
-        t.stock[g] = (int32_t)G32(r + 4 + 4 * g);
-        for (int b = 0; b < ECON_NBANDS; b++) t.thr[g][b] = (int32_t)G32(r + 0x4f0 + 16 * g + 4 * b);
-    }
-    t.specialty = G8(r + 0x6f0);
-    t.flags = G32(r + 0x76c);
-    return t;
-}
+#define town_view rv_town
 static int __attribute__((thiscall)) w_econ_sell(void *econ, int good, int town, int amount)
 {
     hook_t *h = &HOOKS[0];
@@ -251,12 +241,56 @@ static long oracle_office_cargo(long n, char *first, size_t fn, int stow)
 static long oracle_office_add_cargo(long n, char *f, size_t fn) { return oracle_office_cargo(n, f, fn, 0); }
 static long oracle_office_stow_cargo(long n, char *f, size_t fn) { return oracle_office_cargo(n, f, fn, 1); }
 
+/* FUN_005182b0 ship_reweigh: __thiscall on the ship record → free hold. A random record (every byte), then the inputs
+ * it folds made realistic: wares (hold-sized, past 2^24), avg prices, fittings 0..7 (>= 6 = empty). The port runs on
+ * the ship_t view of the same bytes (rh_views.c); the whole 0x180-byte record is compared (the port's writes stored
+ * over the pre-call bytes), so a retail write to a field ship_t does not model is a mismatch too. */
+typedef int (__attribute__((thiscall)) *reweigh_fn_t)(void *);
+static long oracle_ship_reweigh(long n, char *first, size_t fn)
+{
+    static uint8_t rs[0x180], pre[0x180], pr[0x180];
+    static ship_t ps;
+    ships_t s; memset(&s, 0, sizeof s);
+    s.ships = &ps; s.ships_size = 1;
+    long bad = 0;
+    for (long i = 0; i < n; i++) {
+        for (int b = 0; b < 0x180; b += 4) { uint32_t v = orng(); memcpy(rs + b, &v, 4); }
+        for (int k = 0; k < 24; k++) {
+            int amt = i % 5 == 4 ? (int)orng() : oamount(i + k);
+            float avg = oprice();
+            memcpy(rs + 0x54 + 4 * k, &amt, 4); memcpy(rs + 0xb4 + 4 * k, &avg, 4);
+            rs[0x13c + k] = (uint8_t)(orng() % 8u);
+        }
+        if (i % 2) { uint16_t crew = (uint16_t)(orng() % 200u), aux = (uint16_t)(orng() % 100u);   /* a plausible ship */
+                     uint32_t cap = orng() % 2000000u; rs[0x156] = (uint8_t)(orng() % 50u);
+                     memcpy(rs + 0x40, &crew, 2); memcpy(rs + 0x154, &aux, 2); memcpy(rs + 0x10, &cap, 4); }
+        memcpy(pre, rs, sizeof pre);
+        memset(&ps, 0, sizeof ps);
+        rv_ship_load(&ps, rs);
+        int rr = ((reweigh_fn_t)(uintptr_t)0x5182b0u)(rs);
+        int pp = ship_reweigh(&s, 0);
+        memcpy(pr, pre, sizeof pr);
+        rv_ship_store(&ps, pr);
+        if (rr != pp || memcmp(rs, pr, sizeof pr)) {
+            if (!bad++) {
+                int o = 0; while (o < 0x180 && !memcmp(rs + (o & ~3), pr + (o & ~3), 4)) o += 4;
+                uint32_t rv = 0, pv = 0;
+                if (o < 0x180) { memcpy(&rv, rs + o, 4); memcpy(&pv, pr + o, 4); }
+                snprintf(first, fn, "input %ld: free hold retail %d port %d; first record diff +0x%x retail %08x port %08x",
+                         i, rr, pp, o, rv, pv);
+            }
+        }
+    }
+    return bad;
+}
+
 static const struct { const char *name; long (*run)(long, char *, size_t); } ORACLES[] = {
     { "econ_favour_decay", oracle_favour_decay },
     { "ship_add_cargo", oracle_ship_add_cargo },
     { "ship_stow_cargo", oracle_ship_stow_cargo },
     { "office_add_cargo", oracle_office_add_cargo },
     { "office_stow_cargo", oracle_office_stow_cargo },
+    { "ship_reweigh", oracle_ship_reweigh },
     { NULL, NULL },
 };
 void rh_oracle_run(const char *spec)

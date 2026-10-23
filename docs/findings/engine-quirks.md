@@ -3842,3 +3842,20 @@ new-game scenario's end RNG also changed (f76ff484 -> 4ed17c1b): stale heap byte
 logic elsewhere too. Regression scenario: `tests/scenarios/rh-campaign-church`.
 
 > 📍 `tools/rhost/rhost.c` (uninit_fix_install / rh_uninit_on_map), `tools/rhost/rh_heap.c`.
+
+## 106. MSVC6 `__ftol` returns the LOW dword of a 64-bit truncation: out of int32 range it wraps mod 2^32
+
+Retail's float→int conversion `__ftol` (`0x639c28`, every `(int)` cast of an x87 value) sets the
+rounding control to truncate, stores `fistp QWORD [ebp-0Ch]`, and returns `eax` = the low dword
+(`edx` = the high one, ignored by every int32 caller). So a value past ±2^31 does not saturate and
+does not give the 32-bit "integer indefinite" 0x80000000: 2^31 → 0x80000000, 2^32+5 → 5,
+-2^31-1 → 0x7fffffff; past int64 range (and NaN) the 64-bit indefinite 0x8000000000000000 → 0.
+
+Where it shows: `ship_reweigh` (`0x5182b0`) folds `cargo_value += __ftol((float)amt * avg_price)`
+over 24 wares; a large hold at a high average price wraps the sum. The port had a saturating
+`ship_ftol` and `src/x87.h`'s `x87_ftol` was `(int32_t)v` (0x80000000 out of range): the
+`ship_reweigh` oracle (1M records) mismatched on all 1M inputs until `x87_ftol` became
+`(int32_t)(uint32_t)(uint64_t)(int64_t)v`; without retail's m32 spill of `amt` (`fild; fstp m32;
+fld`) it still mismatched 264,187 / 1M (amounts past 2^24). Both together: 0 mismatches.
+
+> 📍 `src/x87.h` (x87_ftol), `src/ships.c` (ship_reweigh), `tools/rhost/rh_hooks.c` (oracle_ship_reweigh).

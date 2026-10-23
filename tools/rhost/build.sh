@@ -10,7 +10,7 @@ LDF=(-Wl,--image-base,0x200000 -Wl,--large-address-aware -Wl,--disable-dynamicba
 PORT_STD=${PORT_STD:-$(sed -n 's/^CFLAGS *?= *\(-std=[a-z0-9]*\).*/\1/p' "$S/Makefile")}
 mkdir -p "$B"
 # port modules linked into rhost for --hook (compiled exactly as the port is)
-PORT_MODS=${RHOST_PORT_MODS:-economy econ_tick worldtick ships warehouse trade_op}
+PORT_MODS=${RHOST_PORT_MODS:-economy econ_tick worldtick ships warehouse trade_op trade_book}
 PORT_OBJS=()
 for f in $PORT_MODS; do
     $CC $PORT_STD -O2 -fno-omit-frame-pointer -I"$S" -include "$H/rh_hostalloc.h" -DUNICODE=0 -D_UNICODE=0 -DWINVER=0x0500 -D_WIN32_WINNT=0x0500 \
@@ -21,7 +21,7 @@ $CC -std=gnu11 -O2 -Wall -I"$H" -c -o "$B/rh_hostalloc.o" "$H/rh_hostalloc.c"
 LINK=($CC -std=gnu11 -O2 -Wall -Wno-unused-function -Wno-format-truncation -Wno-cast-function-type -I"$S" -I"$H"
     -include "$H/rh_hostalloc.h" "${LDF[@]}" -o "$B/rhost.exe"
     "$H"/rhost.c "$H"/rh_load.c "$H"/rh_heap.c "$H"/rh_files.c "$H"/rh_handles.c "$H"/rh_thread.c "$H"/rh_miles.c
-    "$H"/rh_display.c "$H"/rh_input.c "$H"/rh_state.c "$H"/rh_shot.c "$H"/rh_gdi.c "$H"/rh_hooks.c "$H"/rh_scrub.c
+    "$H"/rh_display.c "$H"/rh_input.c "$H"/rh_state.c "$H"/rh_shot.c "$H"/rh_gdi.c "$H"/rh_hooks.c "$H"/rh_views.c "$H"/rh_scrub.c
     "$B/rh_hostalloc.o" "${PORT_OBJS[@]}" -luser32 -lgdi32 -lwinmm -ladvapi32)
 "${LINK[@]}"
 # a FIXED SizeOfImage: the system allocations Windows / wine place right after the image (heaps retail's

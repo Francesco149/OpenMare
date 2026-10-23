@@ -46,7 +46,8 @@ The 11 that still differ are listed in `x87-affected-functions.tsv` (regenerate 
 |---|---|---|
 | econ_price_sell / econ_price_buy / econ_walk | round, x87-other | spill-explicit; the double chains between spills are equal at CW 0x027F. rhost shadow: 72,919 / 5,213 calls, 0 divergences; hybrid PASS (built gnu11) |
 | econ_area_curve | ldbl-literal | the IDEALIZED reference curve (`economy.h`), not a retail path |
-| ship_reweigh (`FUN_005182b0`), ship_launch (`FUN_005090e0`), book_favour (trade_book), worldcam_clamp_scroll / worldcam_visible_tiles (`FUN_0058eb30` / `FUN_00515d20`), worldsave_ships_read | round | **unconverted, unverified.** gnu11 behaviour now; convert per `x87.h` when each one gets an oracle or hook |
+| ship_reweigh (`FUN_005182b0`) | round | spill-explicit (`fild; fstp m32; fld; fmul m32; __ftol`) + `x87_ftol` fixed to MSVC6's low-dword semantics (quirk #106). Oracle `ship_reweigh` 1M records (whole 0x180-byte record compared), 0 mismatches; the old double fold: 1M/1M; without the m32 spill: 264,187 |
+| ship_launch (`FUN_005090e0`), book_favour (trade_book), worldcam_clamp_scroll / worldcam_visible_tiles (`FUN_0058eb30` / `FUN_00515d20`), worldsave_ships_read | round | **unconverted, unverified.** gnu11 behaviour now; convert per `x87.h` when each one gets an oracle or hook |
 | worldrender_init | non-float | GCC knows `strnlen` as a builtin only under gnu11 (`-fno-builtin-strnlen` makes the code identical): same call, different register allocation |
 
 ## Oracle evidence — retail called in-process (`rhost.py oracle NAME|all`)
@@ -62,6 +63,7 @@ stands in for retail's record.
 | ship_stow_cargo | `FUN_005180c0` | 173,565 | 211,758 | **0** |
 | office_add_cargo | `FUN_005007a0` | 227,723 | 0 | **0** |
 | office_stow_cargo | `FUN_004ff6f0` | 63,769 | 25,939 | **0** |
+| ship_reweigh | `FUN_005182b0` | — | 1,000,000 (saturating ftol) | **0** (whole record; `x87_ftol` = MSVC6's low dword, quirk #106) |
 
 Neither flag is retail-exact in general. gnu11 is less wrong on this sample (2 of 5 functions
 exact as written, vs 0 of 5 under c11), so the port switched. Two of the five were wrong under
