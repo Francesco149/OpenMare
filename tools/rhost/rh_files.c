@@ -185,12 +185,18 @@ static void add_dir(find_t *f, int *cap, const char *dir, const char *pat, const
         for (int i = 0; i < f->n; i++) if (!_stricmp(f->e[i].cFileName, d.cFileName)) dup = 1;
         if (dup) continue;
         if (f->n == *cap) { *cap = *cap ? *cap * 2 : 32; f->e = realloc(f->e, *cap * sizeof *f->e); }
+        /* a fresh zeroed record: kernel32 writes cFileName only up to its NUL, so d's tail (and
+         * cAlternateFileName, dwReserved*) is stale HOST stack — e.g. the "%s%s%s" pointer of the
+         * snprintf above — and retail copies the whole struct into its heap: a rhost rebuild
+         * moved that pointer and changed every scenario's state_sem */
+        WIN32_FIND_DATAA e = {0};
         FILETIME t = ft_of(rel);
-        d.ftCreationTime = d.ftLastAccessTime = d.ftLastWriteTime = t;
-        d.dwFileAttributes &= FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM;
-        if (!d.dwFileAttributes) d.dwFileAttributes = FILE_ATTRIBUTE_NORMAL;
-        d.cAlternateFileName[0] = 0;
-        f->e[f->n++] = d;
+        e.ftCreationTime = e.ftLastAccessTime = e.ftLastWriteTime = t;
+        e.dwFileAttributes = d.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM);
+        if (!e.dwFileAttributes) e.dwFileAttributes = FILE_ATTRIBUTE_NORMAL;
+        e.nFileSizeHigh = d.nFileSizeHigh; e.nFileSizeLow = d.nFileSizeLow;
+        strncpy(e.cFileName, d.cFileName, sizeof e.cFileName - 1);
+        f->e[f->n++] = e;
     } while (FindNextFileA(h, &d));
     FindClose(h);
 }

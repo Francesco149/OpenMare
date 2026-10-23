@@ -107,11 +107,18 @@ Screenshots / the frame hash read the SGL back buffer `IDirectDrawSurface7*` at 
 | audio (Miles timer thread) | Miles replaced (§5) |
 | intros (binkplay.exe) | a process that is over at once |
 | a parallel run or the owner's real game (FindWindowA) | FindWindowA finds nothing; events / mutexes / mappings unnamed |
+| HOST stack garbage in structs rhost hands retail (`FindFirstFileA` fills `cFileName` only up to its NUL; the rest of rhost's stack `WIN32_FIND_DATAA` — stale `snprintf` frames: a pointer into rhost's .rdata, system-stack addresses — was copied whole into retail's heap) | every directory entry is a fresh zeroed record (`rh_files.c` `add_dir`). Run-to-run this was invisible (same host binary ⇒ same garbage); it changed every `state_sem` whenever rhost was rebuilt |
 
 **Measured:** `rhost.py det rh-boot -n 4` (600 presents) and `det rh-newgame -n 4` (new game +
 ~1700 in-game frames): DETERMINISM PASS, ONE semantic hash per scenario
 (`5fb289fc15a534dd` for rh-newgame at the time), only the 19 calibrated slots differ in the full
 hash. All differences were established during init (frame 1) and none drifted later.
+**Rebuild invariance** (the gate `det` cannot see: all its runs share one host binary): a host built
+`-O1 -fno-inline` instead of `-O2` (`.text` 0x14ff0 vs 0x17a40: different code layout and stack frames)
+ends both scenarios in the identical `state_sem` (rh-boot `64250f9859a774e5`, rh-newgame
+`6a77af8f8362b756`, 2026-10-23). Repeat this check after host changes that touch what rhost writes
+into retail memory; a `corpus --check` failure on `state_sem` alone, with `fb` matching, after a
+rhost-only change is this class (scan the end dump for values inside rhost's image).
 **Speed:** ~430 fps boot→menu, ~150-200 fps in game, 3-4 parallel runs per batch; hidden.
 
 ## 5. Miles (mss32.dll) — a silent virtual-time model
