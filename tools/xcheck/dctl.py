@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# RETIRED 2026-10-23 (owner decision): retail-side truth now comes from rhost — retail running inside our own process, hidden + deterministic (tools/rhost/README.md, docs/audits/2026-10-23-rhost-methodology.md). Kept for reference only; don't extend or run it for new work.
 """Minimal client for the live-probe daemon control socket (line-delimited
 JSON over 127.0.0.1:<port from runs/probe/daemon.json>). Importable helpers
 for the trade cross-check driver, plus a CLI: `dctl.py '<json>'`."""

@@ -106,7 +106,8 @@ Gates: `rhost.py det SCEN -n 3` (only `volatile.txt` slots may differ); `rhost.p
    findings §6 "Record ≡ replay".)* Then `rhost.py det rh-trade-1 -n 3` must PASS (record ≡ replay).
 2. Look at one hidden run: `rhost.py run rh-newgame --shot-at 1999` → the PNG in the run dir.
 
-**Decisions**
+**Decisions** *(answered the same day: retire the Frida drive + MCP — done, `.mcp.json` removed,
+entry points marked RETIRED; audit and move to gnu11 — see PROGRESS pm124)*
 3. Retire the Frida retail drive, the live-probe MCP and `tools/xcheck/` formally (§4)?
 4. Move the port build to `-std=gnu11` (after an audit), or keep c11 and convert float literals as
    rhost finds them?

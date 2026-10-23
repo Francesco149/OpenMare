@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# RETIRED 2026-10-23 (owner decision): retail-side truth now comes from rhost — retail running inside our own process, hidden + deterministic (tools/rhost/README.md, docs/audits/2026-10-23-rhost-methodology.md). Kept for reference only; don't extend or run it for new work.
 """OpenMare MCP server — let an LLM PLAY and PROBE live retail Patrician 3.
 
 A stdlib-only Model-Context-Protocol server (stdio / newline-delimited JSON-RPC

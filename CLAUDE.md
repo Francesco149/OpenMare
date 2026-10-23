@@ -64,10 +64,13 @@ feel and audio only.
 **Open Phase-0 items** (FRONT): grow the corpus; re-verify earlier "1:1" claims under rhost;
 port-side determinism + portshots; `-std=c11` float-literal audit or gnu11; wine target.
 
-**Legacy — superseded, keep for reference, don't extend:**
+**Retired (owner decision 2026-10-23) — kept for reference, never run or extend:**
 - the Frida retail drive (`tools/frida_capture.py`, `tools/frida/`, remote frida-server,
   anchor traces in `traces/`, `scenario-test.py --target retail`, `retail_capture.py`);
-- the live-probe MCP (`.mcp.json`, `tools/openmare_mcp.py`) and `tools/xcheck/`;
+- the live-probe MCP (`tools/openmare_mcp.py`, `tools/probe_daemon.py`; `.mcp.json` removed) and
+  its client `tools/xcheck/`.
+
+**Legacy — superseded, keep for reference, don't extend:**
 - the Ghidra exports (`tools/ghidra-*`, `docs/decompiled*/`);
 - the browser Trace Studio SPA (`tools/trace_studio.py`, `docs/plans/trace-studio.md`) — archived
   earlier; never start or link it.

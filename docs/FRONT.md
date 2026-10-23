@@ -34,6 +34,4 @@ deterministic; port functions are verified against it on identical state.
    `rhost.py det rh-trade-1 -n 3` must PASS.
 2. Glance at a hidden-run shot: `rhost.py run rh-newgame --shot-at 1999` → the PNG in the run dir
    should look like your game (Luebeck, HUD, minimap, evening light).
-3. Decide: retire the Frida retail drive / live-probe MCP (`.mcp.json`, currently failing to
-   connect) and the Trace Studio retail capture path, as openrecet did (kept for reference).
 <!-- FRONT:END -->
