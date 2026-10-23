@@ -103,48 +103,103 @@ double econ_area_curve(const int32_t T[ECON_NBANDS], const float L[5],
     return area;
 }
 
+/* Retail's x87 stores: every fstp to a dword stack slot rounds to float32; the arithmetic between those
+ * stores runs at the 53-bit precision retail sets (CW 0x27F) — which is exactly IEEE double on SSE2 and on
+ * an x87 at PC53 (rhost). The volatile defeats excess precision on x87 builds. */
+static float econ_f32(double x) { volatile float f = (float)x; return f; }
+/* retail's .rdata float constants, as STORED floats: under -std=c11 GCC evaluates an `f` literal with
+ * x87 excess precision (0.6f reads as 0.6L, not 0.60000002f) — rhost shadow found a 1175 vs retail 1176
+ * from exactly that (the flat 0.6 tail); openrecet's haggle_decide had the same root cause */
+static const float econ_k_half = 0.5f;            /* 0x66bc58 / 0x673a14 */
+static const float econ_k_tail_buy = 0.6f;        /* 0x6739f8 */
+static const float econ_k_specialty = ECON_SPECIALTY_SURCHARGE;   /* 0x673a7c */
+static const float econ_k_overshoot = ECON_BUY_OVERSHOOT_MULT;    /* 0x6739e8 */
+static float econ_i2f(int v) { volatile float f = (float)v; return f; }   /* fild + fstp dword */
+
+/* The segment walk both price functions share (0x52e28b.. / 0x52e4fd..): from `pos` to `end`, one
+ * trapezoid per band k (pos already inside band k), float32 slope / intercept / midpoint multiplier /
+ * running area; L = the five levels at s = 0, T0..T3 (L[0] = E64 for sell, 4.0 for buy). */
+static float econ_walk(const int32_t T[ECON_NBANDS], const float L[5], int k, int pos, int end)
+{
+    float area = 0.0f;
+    for (;;) {
+        int last = 0, seg_end;
+        if (k >= 4 || end <= T[k]) { last = 1; seg_end = end; }
+        else seg_end = T[k];
+        float slope, icpt;
+        if (k == 0) {
+            slope = econ_f32(((double)L[1] - (double)L[0]) / (double)econ_i2f(T[0]));
+            icpt = L[0];
+        } else if (k < 4) {
+            slope = econ_f32(((double)L[k + 1] - (double)L[k]) / (double)econ_i2f(T[k] - T[k - 1]));
+            icpt = econ_f32((double)L[k] - (double)econ_i2f(T[k - 1]) * (double)slope);
+        } else {
+            slope = 0.0f;
+            icpt = L[4];
+        }
+        k++;
+        float mid = econ_i2f(seg_end + pos);
+        float m = econ_f32((double)mid * (double)slope * (double)econ_k_half + (double)icpt);
+        float len = econ_i2f(seg_end - pos);
+        area = econ_f32((double)len * (double)m + (double)area);
+        pos = seg_end;
+        if (last) return area;
+    }
+}
+/* the band holding `pos`: 0..3, or 4 = at / beyond T3 (the flat tail) — 0x52e23b / 0x52e4e5 */
+static int econ_band(const int32_t T[ECON_NBANDS], int pos)
+{
+    if (pos < T[0]) return 0;
+    for (int k = 1; k < 4; k++) if (pos < T[k]) return k;
+    return 4;
+}
+
 int econ_price_sell(int good, const econ_town_t *t, int amount,
                     float sell_scarcity)
 {
-    if (!t || good < 0 || good >= ECON_NGOODS) return 0;
-    if (!(t->flags & ECON_TOWN_TRADES))        return 0;   /* town+0x76c bit 0x100 */
+    if (!t || good < 0 || good >= ECON_NGOODS) return 0;   /* defensive */
+    if (!(t->flags & ECON_TOWN_TRADES))        return 0;   /* town+0x76d bit 0 */
     if (amount < 1)                            return 0;
 
-    int stock = t->stock[good];
-    if (stock < 0) stock = 0;                              /* edi clamp */
-
-    /* Sell curve: E64, 1.4, 1.0, 0.7, 0.5 (flat 0.5 tail). Selling RAISES
-     * town stock, so integrate from stock up to stock+amount. */
+    int pos = t->stock[good];
+    int end = pos + amount;                     /* from the UNclamped stock (ebp = edi + amount, 0x52e208) */
+    if (pos < 0) pos = 0;                       /* edi clamp, 0x52e235 */
+    const int32_t *T = t->thr[good];
+    int k = econ_band(T, pos);
+    if (k == 4)                                 /* the flat 0.5 tail: ftol(f32(len) * base * 0.5) */
+        return econ_ftol((double)econ_i2f(end - pos) * (double)econ_base_price[good] * (double)econ_k_half);
+    /* Sell curve: E64, 1.4, 1.0, 0.7, 0.5. Selling RAISES the town's stock: stock .. stock+amount. */
     const float L[5] = { sell_scarcity, 1.4f, 1.0f, 0.7f, 0.5f };
-    double area = econ_area_curve(t->thr[good], L,
-                                  (double)stock, (double)stock + (double)amount);
-
-    return econ_ftol((double)econ_base_price[good] * area);
+    float area = econ_walk(T, L, k, pos, end);
+    return econ_ftol((double)area * (double)econ_base_price[good]);
 }
 
 int econ_price_buy(int good, const econ_town_t *t, int amount)
 {
-    if (!t || good < 0 || good >= ECON_NGOODS) return 0;
+    if (!t || good < 0 || good >= ECON_NGOODS) return 0;   /* defensive */
     if (!(t->flags & ECON_TOWN_TRADES))        return 0;   /* same gate as sell */
-    if (amount < 1)                            return 0;   /* defensive (engine trusts caller) */
 
     int stock = t->stock[good];
     int reserve = econ_barrel_flag[good] ? ECON_RESERVE_BARREL : ECON_RESERVE_LOAD;
     if (stock < reserve) return 0;                          /* the manual's silent no-op */
 
-    /* Buy curve: 4.0, 1.5, 1.0, 0.8, 0.6 (flat 0.6 tail; flat 4.0 below
-     * s=0 for overshoot). Buying LOWERS town stock, so integrate from the
-     * post-buy stock up to the current stock. A negative lower bound is
-     * the overshoot (bought more than the town holds) — econ_area_curve's
-     * s<0 flat-L[0] region prices it at 4.0x. */
-    double post = (double)stock - (double)amount;
+    /* Buying LOWERS the town's stock: stock-amount .. stock. Units beyond the stock (overshoot) are
+     * charged flat: f32(f32(amount - stock) * 4.0), added before the base multiply (0x52e4c9). */
+    int pos = stock - amount;
+    float over = 0.0f;
+    if (pos < 0) {
+        over = econ_f32((double)econ_i2f(amount - stock) * (double)econ_k_overshoot);
+        pos = 0;
+    }
+    const int32_t *T = t->thr[good];
+    int k = econ_band(T, pos);
+    if (k == 4)                                 /* the flat 0.6 tail (no overshoot possible here) */
+        return econ_ftol((double)econ_i2f(stock - pos) * (double)econ_base_price[good] * (double)econ_k_tail_buy);
     const float L[5] = { ECON_BUY_OVERSHOOT_MULT, 1.5f, 1.0f, 0.8f, 0.6f };
-    double area = econ_area_curve(t->thr[good], L, post, (double)stock);
-
-    double cost = (double)econ_base_price[good] * area;
+    float area = econ_walk(T, L, k, pos, stock);
+    double cost = ((double)over + (double)area) * (double)econ_base_price[good];
     if ((int)t->specialty == good)                          /* town+0x6f0 */
-        cost *= (double)ECON_SPECIALTY_SURCHARGE;
-
+        cost *= (double)econ_k_specialty;
     return econ_ftol(cost);
 }
 

@@ -41,14 +41,11 @@
  *     cargo/hold, move gold + town stock, embargo/bookkeeping) are their
  *     own slice.
  *
- * Precision note: the engine computes in x87 with float32 spills at each
- * band; this port integrates the area in double but keeps base_price as
- * the exact float32 constants (so results match retail's apparent
- * off-by-ones, e.g. 1.4f*170 truncates to 237, not 238). For the small
- * transactions that occur in play the float32-spill divergence is sub-
- * integer; byte-exact x87 replication is deferred (and untestable live
- * anyway under determinism.md issue #4 — world-gen economy digits are
- * per-launch nondeterministic).
+ * Precision: both functions mirror retail's x87 sequence exactly — float32 at every stack spill (slope,
+ * intercept, the segment-midpoint multiplier, the running area), 53-bit arithmetic between spills (retail's
+ * CW 0x27F), retail's band walk, ftol of the unrounded area*base product. Verified against retail on
+ * identical state (rhost shadow, tools/rhost/rh_hooks.c). econ_area_curve below stays the IDEALIZED
+ * model (double, exact trapezoids) for analysis; the price functions no longer call it.
  */
 #ifndef OPENMARE_ECONOMY_H
 #define OPENMARE_ECONOMY_H
@@ -124,7 +121,8 @@ int econ_price_sell(int good, const econ_town_t *t, int amount, float sell_scarc
  * Returns 0 when the town isn't a trade partner, amount < 1, or the town's
  * stock is below its reserve floor (the manual's silent no-op). Applies
  * the flat-4x overshoot for units beyond stock and the 1.15x specialty
- * surcharge. FUN_0052e430. */
+ * surcharge. Retail has no amount guard here (an amount <= 0 integrates an empty / reversed range):
+ * neither does this. FUN_0052e430. */
 int econ_price_buy(int good, const econ_town_t *t, int amount);
 
 /* The buy-price curve INVERSE — retail FUN_0052f3e0, the trade Operation's
