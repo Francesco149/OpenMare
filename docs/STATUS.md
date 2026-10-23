@@ -64,8 +64,9 @@ deterministic; port functions are verified against it on identical state.
 
 ### Human queue
 1. Record a first real play: `python3 tools/rhost/rhost.py record rh-trade-1` (a window appears
-   on the Windows desktop at 50,50; play: new game → open the market → buy/sell → Alt+F4 or
-   Pause to stop). Then `rhost.py det rh-trade-1 -n 3` must PASS.
+   at the top centre of the Windows desktop, taskbar button flashing; click into it once, then
+   play: new game → open the market → buy/sell → Alt+F4 or Pause to stop; Ctrl-C aborts). Then
+   `rhost.py det rh-trade-1 -n 3` must PASS.
 2. Glance at a hidden-run shot: `rhost.py run rh-newgame --shot-at 1999` → the PNG in the run dir
    should look like your game (Luebeck, HUD, minimap, evening light).
 3. Decide: retire the Frida retail drive / live-probe MCP (`.mcp.json`, currently failing to

@@ -19,7 +19,7 @@ python3 tools/rhost/rhost.py corpus --check --hybrid             # same, with ev
 python3 tools/rhost/rhost.py corpus --bless                      # (re)write expected.json from pure retail
 python3 tools/rhost/rhost.py verify                              # every scenario × every shadow hook → evidence lines
 python3 tools/rhost/rhost.py coverage rh-newgame                 # first-hit coverage of every IDA function (p3 + sgl)
-python3 tools/rhost/rhost.py record my-play [--save DIR|TGZ]     # HUMAN PLAY: visible window → tests/scenarios/my-play/
+python3 tools/rhost/rhost.py record my-play [--save DIR|TGZ]     # HUMAN PLAY: visible window (click it once) → tests/scenarios/my-play/
 python3 tools/rhost/rhost.py diff A.rhs B.rhs                    # classify the differences between two dumps
 python3 tools/rhost/rhost.py prune --hours 12                    # drop Windows run dirs older than 12 h (batches do it too)
 python3 tools/rhost/rhost.py run X --extra="--watch-write 2033779c@0"   # every write to a dword (+ writer chain)
@@ -78,7 +78,8 @@ Retail stays in FULLSCREEN mode (its surfaces / pixel formats are the fullscreen
 nothing reaches the desktop: a fixed 1280x1024 "desktop", ChangeDisplaySettings / SPI SETs never
 applied, windows off-screen + never activated + no taskbar button, ClipCursor / SetCursorPos never
 touch the real cursor, the GOG wrapper's D3D9 device forced windowed, its window takeover ignored.
-`--show` (and `record`) put the window at (50,50) instead. See findings §3.
+`--show` (and `record`) put a visible window at the top centre of the real screen instead
+(`--show-at X,Y` to choose); retail sees exactly what a hidden run sees. See findings §3 and §6.
 
 ## Hooks — port functions vs retail on identical state (`--hook shadow:NAME,replace:NAME`)
 
@@ -97,7 +98,9 @@ corpus --check --hybrid PASS`.
 - `ssh win` = Windows OpenSSH (PowerShell). sshd runs in session 0 (no desktop ⇒ no D3D9 device),
   so batches go through **`win/runner.ps1`**, a FIFO queue runner in the interactive logon session:
   scheduled task **`om-rhost-runner`** (`conhost.exe --headless`: no console window), queue
-  `C:\om-rhost\queue`. Siblings: `orc-`, `oss-`, `de-rhost-runner` — never touch their dirs/tasks.
+  `C:\om-rhost\queue`. Siblings: `orc-` (openrecet), `oss-` (OpenSummoners), `ol2-` (OpenLords2),
+  `de-` (DioramaEngine) — never touch their dirs/tasks/processes. Ctrl-C on a batch stops only that
+  batch's processes (exe path `C:\om-rhost\bin\om-rhost.exe` + the batch id in the command line).
 - `C:\om-rhost\{bin,game,runs,queue}`; the binary is `om-rhost.exe` (never kill processes by name).
   `game\` = a pristine copy of `C:\GOG Games\Patrician 3` (`win/stage-game.ps1`; Frida-era leftovers
   and the owner's config excluded; `cfg/` copied in).

@@ -10,7 +10,9 @@
  *   - ChangeDisplaySettingsA and every SystemParametersInfoA SET (screensaver / power timeouts)
  *     are no-ops: the owner's display and settings are never changed;
  *   - every window retail or the wrapper creates lives off-screen (-32000,-32000), never
- *     activated, no taskbar button (--show / --record: a visible window at 50,50 instead);
+ *     activated, no taskbar button (--show / --record: a visible window at the top centre of the
+ *     real screen, or --show-at X,Y, that the human can click into focus; retail's own show /
+ *     z-order calls get the hidden run's flags either way, so a recording replays identically);
  *     retail sees its windows at the position it asked for (ClientToScreen, ScreenToClient,
  *     GetWindowRect, MapWindowPoints, GetWindowPlacement are shifted back); the wrapper's
  *     takeover (SetWindowLongA WS_POPUP, SetWindowPos to the desktop, ShowWindow, focus) is ignored;
@@ -27,8 +29,8 @@
 
 #define OFFX (-32000)
 #define OFFY (-32000)
-#define SHOWX 50
-#define SHOWY 50
+static int g_showx = 50, g_showy;   /* --show: set at the first top-level window (show_pos) */
+static int g_hostpos;               /* inside a host-side SetWindowPos (present_to_human): not retail's messages */
 
 /* ---- retail's windows: virtual position + the procedure retail installed ---- */
 typedef struct { HWND h; int vx, vy; WNDPROC proc; int top; } win_t;
@@ -37,6 +39,8 @@ static win_t g_w[MAXW]; static int g_nw;
 static HWND g_game;
 static int g_activated;
 volatile int rh_dispatching;   /* rh_input.c: retail is dispatching one of our scripted messages */
+extern volatile int rh_os_peek;  /* rh_input.c: inside the real PeekMessageA */
+static long g_os_sent;          /* --log-win: OS-sent messages kept from retail */
 
 HWND rh_game_hwnd(void) { return g_game; }
 
@@ -106,11 +110,23 @@ static WNDPROC retail_proc(WNDPROC p)
 }
 static LRESULT CALLBACK filter_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
 {
+    if (g_hostpos) return DefWindowProcA(h, m, wp, lp);
+    /* a message SENT while retail's PeekMessage pumps is the OS's (activation by a click, z-order, shell
+     * queries): retail never sees it — a --show window gets these, a hidden one doesn't, and MFC stores
+     * every message it sees (m_lastSentMsg) */
+    if (rh_os_peek && m != WM_CLOSE) {
+        if (O.log_win && g_os_sent++ < 200) rh_log("os-sent %04x to %p kept from retail (frame %u)\n", m, (void *)h, g_frame);
+        return DefWindowProcA(h, m, wp, lp);
+    }
     win_t *w = wfind(h);
     WNDPROC proc = retail_proc(w && w->proc ? w->proc : DefWindowProcA);
     switch (m) {
     case WM_ACTIVATEAPP: case WM_ACTIVATE: case WM_NCACTIVATE: case WM_SETFOCUS: case WM_KILLFOCUS:
     case WM_MOUSEACTIVATE: case WM_CAPTURECHANGED:
+        if (!quiet()) {   /* a human's window: clicking focuses it (keyboard reaches its queue) — retail never sees it */
+            if (m == WM_MOUSEACTIVATE) return MA_ACTIVATEANDEAT;   /* the focusing click is not a game click */
+            return DefWindowProcA(h, m, wp, lp);
+        }
         if (m == WM_NCACTIVATE) return TRUE;
         if (m == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
         return 0;
@@ -135,7 +151,7 @@ static LRESULT CALLBACK filter_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         if (w && w->top && lp) {
             WINDOWPOS wp2 = *(WINDOWPOS *)lp;
             int dx, dy; offset_of(h, &dx, &dy);
-            if (m == WM_WINDOWPOSCHANGING) { dx = (quiet() ? OFFX : SHOWX) - w->vx; dy = (quiet() ? OFFY : SHOWY) - w->vy; }
+            if (m == WM_WINDOWPOSCHANGING) { dx = (quiet() ? OFFX : g_showx) - w->vx; dy = (quiet() ? OFFY : g_showy) - w->vy; }
             wp2.x -= dx; wp2.y -= dy;
             return CallWindowProcA(proc, h, m, wp, (LPARAM)&wp2);
         }
@@ -159,6 +175,34 @@ static void track(HWND h, int vx, int vy, int top)
     if (O.log_win) rh_log("window %p '%s' top=%d at (%d,%d) proc %p (frame %u)\n", (void *)h, "", top, vx, vy, (void *)w->proc, g_frame);
 }
 
+/* --show: the first top-level window goes to the top centre of the REAL screen (the host's own
+ * GetSystemMetrics: retail's is the fake desktop) — a 1280x1024 window fits a 1080p desktop above the taskbar */
+static void show_pos(int w)
+{
+    static int done;
+    if (done) return;
+    done = 1;
+    if (O.show_at) { g_showx = O.show_x; g_showy = O.show_y; return; }
+    int sw = GetSystemMetrics(SM_CXSCREEN);
+    g_showx = w > 0 && w < sw ? (sw - w) / 2 : 0; g_showy = 0;
+}
+/* --show: once the game window is visible, put it above the other windows (no activation: Windows does not let a
+ * background process take the foreground) and flash its taskbar button; the human clicks it to focus */
+static void present_to_human(HWND h)
+{
+    static int done;
+    if (quiet() || done || h != g_game || !IsWindowVisible(h)) return;
+    done = 1;
+    g_hostpos++;
+    SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    g_hostpos--;
+    if (O.record && !O.show_at) { FLASHWINFO fi = { sizeof fi, h, FLASHW_TRAY | FLASHW_TIMERNOFG, 0, 0 }; FlashWindowEx(&fi); }
+    RECT r; GetWindowRect(h, &r);
+    rh_log("--show: game window visible at (%ld,%ld) %ldx%ld — click it to focus; Alt+F4 / Pause / close ends a recording\n",
+           r.left, r.top, r.right - r.left, r.bottom - r.top);
+}
+
 /* ---- retail's window APIs ---- */
 static ATOM WINAPI my_RegisterClassA(const WNDCLASSA *wc)
 {
@@ -173,7 +217,7 @@ static HWND WINAPI my_CreateWindowExA(DWORD ex, LPCSTR cls, LPCSTR name, DWORD s
     int vx = x == CW_USEDEFAULT ? 0 : x, vy = y == CW_USEDEFAULT ? 0 : y;
     if (top) {
         if (quiet()) { ex |= WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW; x = OFFX; y = OFFY; }
-        else { x = SHOWX; y = SHOWY; }
+        else { show_pos(w); x = g_showx; y = g_showy; }
     }
     HWND r = CreateWindowExA(ex, cls, name, st, x, y, w, h, p, m, i, lp);
     rh_handle_note((uint32_t)(uintptr_t)r);
@@ -204,9 +248,9 @@ static void place(HWND h, int *x, int *y, UINT *fl)
     win_t *w = wtop(h);
     if (!w || w->h != h) return;
     if (!(*fl & SWP_NOMOVE)) { w->vx = *x; w->vy = *y; }
-    *x = quiet() ? OFFX : SHOWX; *y = quiet() ? OFFY : SHOWY;
+    *x = quiet() ? OFFX : g_showx; *y = quiet() ? OFFY : g_showy;
     *fl &= ~SWP_NOMOVE;
-    if (quiet()) *fl |= SWP_NOACTIVATE;
+    *fl |= SWP_NOACTIVATE;
 }
 static void maybe_activate(HWND h)
 {
@@ -223,9 +267,9 @@ static BOOL WINAPI my_SetWindowPos(HWND h, HWND after, int x, int y, int cx, int
 {
     UINT f0 = fl;
     place(h, &x, &y, &fl);
-    if (quiet()) { fl |= SWP_NOZORDER | SWP_NOACTIVATE; after = NULL; }
+    fl |= SWP_NOZORDER | SWP_NOACTIVATE; after = NULL;
     BOOL r = SetWindowPos(h, after, x, y, cx, cy, fl);
-    if (f0 & SWP_SHOWWINDOW) maybe_activate(h);
+    if (f0 & SWP_SHOWWINDOW) { maybe_activate(h); present_to_human(h); }
     return r;
 }
 static BOOL WINAPI my_MoveWindow(HWND h, int x, int y, int cx, int cy, BOOL rp)
@@ -236,10 +280,13 @@ static BOOL WINAPI my_MoveWindow(HWND h, int x, int y, int cx, int cy, BOOL rp)
 }
 static BOOL WINAPI my_ShowWindow(HWND h, int cmd)
 {
-    int c = cmd;
-    if (quiet() && cmd != SW_HIDE) c = SW_SHOWNOACTIVATE;
+    /* SW_SHOWNOACTIVATE in --show too: the same messages as a hidden run — and a plain SW_SHOW would be
+     * swallowed: Windows applies the launcher's STARTUPINFO (the runner's -WindowStyle Hidden) to a
+     * process's first ShowWindow(SW_SHOW), so the --record window stayed invisible */
+    int c = cmd != SW_HIDE ? SW_SHOWNOACTIVATE : cmd;
     BOOL r = ShowWindow(h, c);
-    if (cmd != SW_HIDE) maybe_activate(h);
+    if (O.log_win) rh_log("ShowWindow(%p, %d -> %d) visible=%d (frame %u)\n", (void *)h, cmd, c, IsWindowVisible(h), g_frame);
+    if (cmd != SW_HIDE) { maybe_activate(h); present_to_human(h); }
     return r;
 }
 static HWND WINAPI my_GetForegroundWindow(void) { return g_game ? g_game : GetForegroundWindow(); }

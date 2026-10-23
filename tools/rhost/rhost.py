@@ -17,7 +17,7 @@
 Common opts: --frames N --seed S --hook SPEC --dump-at F,..|end --shot-at F,..|end --shot-every N
              --hash-every N --fb-hash --show -j J --extra "raw rhost args"
 Windows: `ssh win` (OpenSSH, PowerShell) + the interactive-session queue runner `om-rhost-runner`
-(C:\\om-rhost\\queue) — separate from the siblings' orc-/oss-/de-rhost runners, so all can run
+(C:\\om-rhost\\queue) — separate from the siblings' orc-/oss-/ol2-/de-rhost runners, so all can run
 batches at the same time. The game window never appears on the desktop (rh_display.c) except in
 `record` / `--show`. Results: /mnt/ephemeral/openmare/rhost-runs/<batch>/<run>/.
 """
@@ -42,7 +42,7 @@ LOCAL_RUNS = os.environ.get("RHOST_RUNS", os.path.join(EPHE, "rhost-runs"))
 IDA_DIR = os.environ.get("OPENMARE_IDA_LOCAL", os.path.join(EPHE, "decompiled-ida"))
 WIN = os.environ.get("RHOST_WIN", "win")
 WROOT = "C:\\om-rhost"
-WEXE = os.environ.get("RHOST_WEXE", "om-rhost.exe")   # distinct process name from the siblings' rhost / oss- / de-rhost
+WEXE = os.environ.get("RHOST_WEXE", "om-rhost.exe")   # distinct process name from the siblings' rhost / oss- / ol2- / de-rhost
 VOLATILE = os.path.join(HERE, "volatile.txt")
 SSH_NOISE = re.compile(r"post-quantum|pq\.html|may need to be upgraded|store now, decrypt later")
 # hooks every `verify` / `corpus --hybrid` exercises (rh_hooks.c rows)
@@ -81,6 +81,18 @@ def win_job(job_id, ps_path_win, timeout=14400):
           f"while (!(Test-Path '{q}\\{job_id}.done')) {{ Start-Sleep -Milliseconds 200 }}; "
           f"Get-Content '{q}\\{job_id}.out'; Remove-Item '{q}\\{job_id}.*'")
     return ssh_win(ps, timeout=timeout)
+
+
+def stop_batch(batch):
+    """stop THIS batch's processes (our exe path + the batch id in the command line — never by name: the siblings'
+    rhosts run on the same box), let the queue runner finish the job, and clear its queue files"""
+    q = WROOT + "\\queue"
+    ps = (f"Get-CimInstance Win32_Process | Where-Object {{ $_.ExecutablePath -eq '{WROOT}\\bin\\{WEXE}' -and "
+          f"$_.CommandLine -like '*\\runs\\{batch}\\*' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force; "
+          f"\"stopped pid $($_.ProcessId)\" }}; Remove-Item '{q}\\{batch}.job.ps1' -ErrorAction SilentlyContinue; "
+          f"$t = 0; while ((Test-Path '{q}\\{batch}.running.ps1') -and $t -lt 150) {{ Start-Sleep -Milliseconds 200; $t++ }}; "
+          f"Remove-Item '{q}\\{batch}.*' -ErrorAction SilentlyContinue; 'queue clear'")
+    return ssh_win(ps, timeout=120)
 
 
 # ---------------------------------------------------------------- build/stage
@@ -261,7 +273,12 @@ def run_batch(a, runs, tag, fetch=("rhost.log",)):
     batch, bdir = make_batch(a, runs, tag)
     scp(bdir, f"{WIN}:C:/om-rhost/runs/", recursive=True)
     t0 = time.time()
-    out = win_job(batch, f"{WROOT}\\runs\\{batch}\\go.ps1")
+    try:
+        out = win_job(batch, f"{WROOT}\\runs\\{batch}\\go.ps1")
+    except KeyboardInterrupt:
+        print(f"\ninterrupted: stopping batch {batch} on the Windows box ...", flush=True)
+        print(stop_batch(batch).strip())
+        raise SystemExit(130)
     results, cur = {}, None
     for line in out.splitlines():
         if line.startswith("=== "):
@@ -464,6 +481,10 @@ def cmd_record(a):
     a.extra = ((a.extra or "") + " --record trace.jsonl").strip()
     a.jobs = 1
     a.frames = a.frames or None
+    if "--show-at" not in (a.extra or ""):
+        print("recording: a 'Patrician 3' window opens at the top centre of the Windows desktop (its taskbar button\n"
+              "flashes). Click into it once — that click only focuses it — then play. Alt+F4 or Pause ends the\n"
+              "recording; Ctrl-C here aborts it (and stops the run on the Windows box).", flush=True)
     batch, bdir, res, out = run_batch(a, [(a.name, None, a.save)], "record-" + a.name, fetch=("rhost.log", "trace.jsonl"))
     print_results(res, [a.name])
     src = os.path.join(bdir, a.name, "trace.jsonl")

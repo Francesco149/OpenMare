@@ -68,6 +68,7 @@ typedef struct {
     uint32_t tail;              /* frames after the last trace entry */
     int realtime;               /* pace presents at 50 Hz wall clock (human play) */
     int quiet;                  /* window off-screen, never activated, no taskbar button (default) */
+    int show_at, show_x, show_y; /* --show-at X,Y: the --show window's position (default: top centre of the real screen) */
     int no_arena, no_overlay, no_fiber, no_scrub, no_mfc_hash_fix, fb_hash;
     int log_files, log_heap, log_ext, log_load, log_input, log_miles, log_thread, log_win;
     const char *coverage;

@@ -20,7 +20,8 @@ redistribute game assets** (never commit game data, decompiled output or saves).
 - **`ssh win`** — the Windows 11 desktop (OpenSSH on :2222, PowerShell). sshd runs in session 0
   (no desktop ⇒ no D3D), so rhost jobs go through the queue runner (`tools/rhost/README.md`).
   IDA Pro 9.4 lives here (`C:\om-ida\`). Our dirs/tasks are `C:\om-*` / `om-rhost-runner`;
-  **never touch the siblings' `C:\orc-*`, `C:\oss-*`, `C:\de-*`, never kill processes by name.**
+  **never touch the siblings' `C:\orc-*` (openrecet), `C:\oss-*` (OpenSummoners), `C:\ol2-*`
+  (OpenLords2), `C:\de-*` (DioramaEngine); never kill processes by name** (by PID + our exe path only).
 - Game: maximus `/mnt/ephemeral/gog/Patrician 3/`; Windows `C:\GOG Games\Patrician 3`
   (the owner's) and `C:\om-rhost\game\` (rhost's pristine copy).
 

@@ -100,9 +100,10 @@ Gates: `rhost.py det SCEN -n 3` (only `volatile.txt` slots may differ); `rhost.p
 ## 6. What needs you
 
 **Quick checks (≤ 5 min)**
-1. Record a first real play: `python3 tools/rhost/rhost.py record rh-trade-1` — a window appears on
-   the Windows desktop at (50,50); start a new game, open the market, buy/sell, then Alt+F4 or
-   Pause. Then `rhost.py det rh-trade-1 -n 3` must PASS (record ≡ replay).
+1. Record a first real play: `python3 tools/rhost/rhost.py record rh-trade-1` — a window appears at
+   the top centre of the Windows desktop (click into it once); start a new game, open the market,
+   buy/sell, then Alt+F4 or Pause. *(First attempt hung invisible — fixed the same day, see
+   findings §6 "Record ≡ replay".)* Then `rhost.py det rh-trade-1 -n 3` must PASS (record ≡ replay).
 2. Look at one hidden run: `rhost.py run rh-newgame --shot-at 1999` → the PNG in the run dir.
 
 **Decisions**

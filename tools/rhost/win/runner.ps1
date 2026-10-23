@@ -2,7 +2,7 @@
 # Windows OpenSSH runs commands in session 0 (no desktop ⇒ no Direct3D device for the GOG
 # DirectDraw wrapper), so the ssh side only drops jobs here: C:\om-rhost\queue\<id>.job.ps1 →
 # runs it → <id>.out (stdout+stderr) and <id>.done (exit code). FIFO; a job may fan out
-# internally. Separate from the siblings' orc-/oss-/de-rhost runners (own dir, own task, own
+# internally. Separate from the siblings' orc-/oss-/ol2-/de-rhost runners (own dir, own task, own
 # queue): all can run at the same time without seeing each other's jobs.
 $q = 'C:\om-rhost\queue'
 New-Item -ItemType Directory -Force $q | Out-Null

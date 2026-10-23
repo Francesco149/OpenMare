@@ -24,6 +24,7 @@
 #include "rhost.h"
 
 extern volatile int rh_dispatching;
+volatile int rh_os_peek;      /* inside the real PeekMessageA: messages SENT to retail's windows now are the OS's (rh_display.c) */
 
 typedef struct { UINT m; WPARAM w; LPARAM l; } ev_t;
 typedef struct { uint32_t frame; int n, cap; ev_t *e; } fev_t;
@@ -194,9 +195,34 @@ static int is_input(UINT m)
            (m >= WM_NCMOUSEMOVE && m <= WM_NCXBUTTONDBLCLK) || m == WM_MOUSEHOVER || m == WM_MOUSELEAVE ||
            m == WM_NCMOUSEHOVER || m == WM_NCMOUSELEAVE || m == WM_INPUT || m == WM_HOTKEY;
 }
+/* registered messages (0xC000..0xFFFF) retail posted itself: the only ones of that range it may receive. The ids
+ * retail gets are rhost's fixed ones (rhost.c), never registered with Windows, so an OS-posted registered message
+ * (a --show window's "TaskbarButtonCreated", ...) can carry the same number as one of retail's */
+static struct { HWND h; UINT m; WPARAM w; LPARAM l; } g_rposts[64]; static int g_nrposts;
+static BOOL WINAPI my_PostMessageA(HWND h, UINT m, WPARAM w, LPARAM l)
+{
+    if (m >= 0xC000 && m <= 0xFFFF) {
+        if (g_nrposts == 64) rh_fatal("rh_input: more than 64 pending registered-message posts");
+        g_rposts[g_nrposts].h = h; g_rposts[g_nrposts].m = m; g_rposts[g_nrposts].w = w; g_rposts[g_nrposts].l = l; g_nrposts++;
+    }
+    return PostMessageA(h, m, w, l);
+}
+static int retail_posted(const MSG *m)
+{
+    for (int i = 0; i < g_nrposts; i++)
+        if (g_rposts[i].h == m->hwnd && g_rposts[i].m == m->message && g_rposts[i].w == m->wParam && g_rposts[i].l == m->lParam) {
+            g_rposts[i] = g_rposts[--g_nrposts];
+            return 1;
+        }
+    return 0;
+}
 /* real-queue messages retail must not see (OS-originated: nondeterministic) */
 static int drop(MSG *m)
 {
+    if (m->message >= 0xC000 && m->message <= 0xFFFF && !retail_posted(m)) {
+        if (O.log_win) rh_log("os-posted %04x to %p dropped (frame %u)\n", m->message, (void *)m->hwnd, g_frame);
+        return 1;
+    }
     if (is_input(m->message)) {
         if (O.record && m->hwnd == rh_game_hwnd() && !(m->message >= WM_NCMOUSEMOVE && m->message <= WM_NCXBUTTONDBLCLK)) {
             if ((m->message == WM_SYSKEYDOWN && m->wParam == VK_F4) || (m->message == WM_KEYDOWN && m->wParam == VK_PAUSE))
@@ -234,17 +260,23 @@ static BOOL WINAPI my_PeekMessageA(LPMSG m, HWND h, UINT lo, UINT hi, UINT rm)
         return TRUE;
     }
     for (;;) {
-        if (!PeekMessageA(m, h, lo, hi, rm)) return FALSE;
-        if (!drop(m)) { stamp(m); return TRUE; }
+        rh_os_peek++;
+        BOOL got = PeekMessageA(m, h, lo, hi, rm);
+        rh_os_peek--;
+        if (!got) return FALSE;
+        if (!drop(m)) {
+            if (O.log_win) rh_log("real-queue %04x to %p wp %lx (frame %u)\n", m->message, (void *)m->hwnd, (unsigned long)m->wParam, g_frame);
+            stamp(m); return TRUE;
+        }
         g_dropped++;
-        if (!(rm & PM_REMOVE)) { MSG t; PeekMessageA(&t, m->hwnd, m->message, m->message, PM_REMOVE | PM_NOYIELD); }
+        if (!(rm & PM_REMOVE)) { MSG t; rh_os_peek++; PeekMessageA(&t, m->hwnd, m->message, m->message, PM_REMOVE | PM_NOYIELD); rh_os_peek--; }
     }
 }
 static BOOL WINAPI my_GetMessageA(LPMSG m, HWND h, UINT lo, UINT hi)
 {
     for (;;) {
         if (my_PeekMessageA(m, h, lo, hi, PM_REMOVE)) return m->message != WM_QUIT;
-        WaitMessage();   /* only reached when retail itself expects to block */
+        rh_os_peek++; WaitMessage(); rh_os_peek--;   /* only reached when retail itself expects to block */
     }
 }
 static LRESULT WINAPI my_DispatchMessageA(const MSG *m)
@@ -290,6 +322,7 @@ void rh_input_install(void)
         rh_log("trace: %d frame entries, %d messages, last frame %u\n", g_nf, nev, rh_input_last_frame());
     }
     iat_override("PeekMessageA", my_PeekMessageA);
+    iat_override("PostMessageA", my_PostMessageA);
     iat_override("GetMessageA", my_GetMessageA);
     iat_override("DispatchMessageA", my_DispatchMessageA);
     iat_override("TranslateMessage", my_TranslateMessage);

@@ -147,10 +147,32 @@ palettized mask `images/Options/hmenu_colormap.bmp` (item index per pixel; findi
 "Single Game" = item 2, centroid game (313,282) → window (501,483). The book is slanted: clicks
 between rows hit nothing.
 
-**Record ≡ replay:** `--record` shows the window (50,50) and paces at 50 fps wall time; every real
-input message is captured (keydowns TranslateMessage'd first so their WM_CHAR is captured too),
-written as the NEXT frame's `"m"` entry and delivered through the same scripted queue — a replay
-takes the identical path. Alt+F4 / Pause / closing the window ends it.
+**Record ≡ replay:** `--record` shows the window (top centre of the real screen; `--show-at X,Y`)
+and paces at 50 fps wall time; every real input message is captured (keydowns TranslateMessage'd
+first so their WM_CHAR is captured too), written as the NEXT frame's `"m"` entry and delivered
+through the same scripted queue — a replay takes the identical path. Alt+F4 / Pause / closing the
+window ends it; Ctrl-C on maximus stops the batch's own process (`rhost.py` `stop_batch`: exe path +
+batch id, never by name).
+
+What a visible window must NOT change for retail (each found by replaying rh-newgame through the
+show path off-screen, `--show-at -32000,-32000`, until its end state equalled the hidden run's):
+- **the launcher's STARTUPINFO:** the runner starts rhost `-WindowStyle Hidden`, and Windows applies
+  that to a process's first `ShowWindow(SW_SHOW)` — the first record window stayed invisible and the
+  run waited forever for an Alt+F4 nobody could give. Retail's show calls get `SW_SHOWNOACTIVATE` and
+  its SetWindowPos calls `SWP_NOZORDER|SWP_NOACTIVATE` in both modes (identical messages); the
+  window is raised (TOPMOST↔NOTOPMOST) and its taskbar button flashed host-side, unseen by retail.
+- **OS-sent messages** while retail's PeekMessage pumps (activation by the human's click, the
+  shell's `WM_GETICON`): `DefWindowProc` only. MFC stores every message it sees (its message
+  cache / `m_lastSentMsg`), so one extra message is a state difference. The focusing click is
+  eaten (`MA_ACTIVATEANDEAT`), not recorded.
+- **OS-posted registered messages** (0xC000..0xFFFF): retail's ids are rhost's fixed 0xC100+n,
+  never registered with Windows, so a real one — a taskbar window's "TaskbarButtonCreated" arrived
+  as 0xC103 = retail's 4th registered name — would run that handler. Only registered messages
+  retail posted itself (`my_PostMessageA` notes them) pass the queue filter.
+
+Measured 2026-10-23: rh-newgame through the show path ends in the hidden run's `state_sem`
+(`6a77af8f8362b756`); a 300-frame off-screen `record` and its hidden replay differ at frame 299 only
+in the 16 masked slots.
 
 ## 7. Hooks — port vs retail on identical state
 
