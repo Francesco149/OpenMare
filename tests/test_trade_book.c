@@ -8,8 +8,9 @@
  *      fraction favour delta (÷T1 / ÷divisor / ×scale, the ×2 low-good gate,
  *      the ×1.5 flag gate), sale-adds vs purchase-subtracts, and the edge
  *      no-ops (no headroom, good out of range, town out of range, NULL favour).
- *      The favour reference is transcribed independently (ref_delta) and the
- *      port must reproduce it EXACTLY (same double chain, same float32 store).
+ *      The favour reference is transcribed independently from the retail
+ *      disassembly (ref_favour: every float32 spill retail makes, as
+ *      volatile floats) and the port must reproduce it EXACTLY.
  *   2. A round-trip through trade_op.c: the owner-carrying record_sale /
  *      record_purchase callbacks wired to trade_book's adapters, so a real
  *      ship sell/buy drives the turnover + favour end to end.
@@ -38,41 +39,53 @@ static int total    = 0;
 /* Independent transcription of the favour delta — the port must match it
  * bit-for-bit (both compute the identical double expression and round the
  * float32 store the same way). thr/low_hi/sign are the per-side parameters. */
-static double ref_delta(const trade_book_merchant_t *m, const econ_town_t *econ,
+/* 0x4f8759.. (sale) / 0x4f8902.. (buy): each step lands in an m32 local; the
+ * three demand terms add in ST0 (w2 + w1, then + w0) before one spill; the
+ * last op is fadd (sale) / fsubr (buy) on the record's favour. Returns the
+ * new favour for a record holding `fav0`. */
+static float ref_favour(const trade_book_merchant_t *m, const econ_town_t *econ,
                         const trade_book_town_t *tb, int good, int amount,
-                        int thr, int low_hi, int sign)
+                        int thr, int low_hi, int sign, float fav0)
 {
-    int    stock = econ->stock[good];
-    int    diff  = thr - stock;
-    double frac, term;
+    int stock = econ->stock[good];
+    int diff  = thr - stock;
+    volatile float q, t, d;
+    long double sum;
 
     if (diff <= 0)
-        return 0.0;
-    frac  = (double)(amount < diff ? amount : diff);
-    frac /= (double)thr;
-    frac /= (double)tb->divisor;
-    frac *= (double)m->scale;
+        return fav0;
+    q = (float)(long double)(amount < diff ? amount : diff);
+    t = (float)(long double)thr;
+    q = (float)((long double)q / t);
+    t = (float)(long double)tb->divisor;
+    q = (float)((long double)q / t);
+    q = (float)((long double)q * m->scale);
     if ((tb->flags & TRADE_BOOK_FLAG_DOUBLE) && good <= low_hi)
-        frac *= 2.0;
-    if (tb->flags & TRADE_BOOK_FLAG_HALF)
-        frac *= 1.5;
-    term = (double)tb->demand[2] * (double)trade_book_weight[good][2]
-         + (double)tb->demand[1] * (double)trade_book_weight[good][1]
-         + (double)tb->demand[0] * (double)trade_book_weight[good][0];
-    return (double)sign * term * frac;
+        q = (float)((long double)q + q);
+    if (tb->flags & TRADE_BOOK_FLAG_HALF) {
+        static const float k15 = 1.5f;
+        q = (float)((long double)q * k15);
+    }
+    d = (float)(long double)tb->demand[2];
+    sum = (long double)d * trade_book_weight[good][2];
+    d = (float)(long double)tb->demand[1];
+    sum += (long double)d * trade_book_weight[good][1];
+    d = (float)(long double)tb->demand[0];
+    sum += (long double)d * trade_book_weight[good][0];
+    t = (float)sum;
+    d = sign > 0 ? (float)((long double)t * q + fav0) : (float)((long double)fav0 - (long double)t * q);
+    return d;
 }
 
 static float sale_expected(const trade_book_merchant_t *m, const econ_town_t *e,
                            const trade_book_town_t *tb, int good, int amount)
 {
-    return (float)((double)m->favour[0] + ref_delta(m, e, tb, good, amount,
-                                                     e->thr[good][1], 0, +1));
+    return ref_favour(m, e, tb, good, amount, e->thr[good][1], 0, +1, m->favour[0]);
 }
 static float buy_expected(const trade_book_merchant_t *m, const econ_town_t *e,
                           const trade_book_town_t *tb, int good, int amount)
 {
-    return (float)((double)m->favour[0] + ref_delta(m, e, tb, good, amount,
-                                                     e->thr[good][1] >> 1, 2, -1));
+    return ref_favour(m, e, tb, good, amount, e->thr[good][1] >> 1, 2, -1, m->favour[0]);
 }
 
 /* ── the weight table matches the dumped 0x672e10 values ── */
@@ -191,9 +204,9 @@ static void test_headroom_clamp(void)
 
     EXPECT(clamped_amt > small_amt, "over-headroom amount clamps to the headroom (%.6g > %.6g)",
            (double)clamped_amt, (double)small_amt);
-    EXPECT(small_amt == (float)ref_delta(&m, &econ, &tb, 4, 30, econ.thr[4][1], 0, +1),
+    EXPECT(small_amt == ref_favour(&m, &econ, &tb, 4, 30, econ.thr[4][1], 0, +1, 0.0f),
            "sub-headroom favour equals the reference");
-    EXPECT(clamped_amt == (float)ref_delta(&m, &econ, &tb, 4, 500, econ.thr[4][1], 0, +1),
+    EXPECT(clamped_amt == ref_favour(&m, &econ, &tb, 4, 500, econ.thr[4][1], 0, +1, 0.0f),
            "clamped favour equals the reference (headroom 60, not 500)");
 }
 
@@ -221,8 +234,8 @@ static void test_flag_gates(void)
 
     /* ×2 is an exact float op (exponent bump), so exact equality holds; ×1.5
      * and ×3 are not, so those check the reference exactly + the ratio within
-     * a float epsilon (the flag multiplier is applied inside the double chain,
-     * not to the already-float32-rounded `base`). */
+     * a float epsilon (the flag multiplier is applied to the spilled frac, before the
+     * demand term and the favour store round again). */
     fav[0] = 0; tb.flags = TRADE_BOOK_FLAG_DOUBLE;      /* 0x1000, good 0 → ×2 (sale gate) */
     trade_book_sale(&m, 0, &econ, &tb, 0, 0, 100, 0);
     doubled = fav[0];
@@ -232,7 +245,7 @@ static void test_flag_gates(void)
     fav[0] = 0; tb.flags = 0x8000;                      /* a bit of the 0x8a18 mask → ×1.5 */
     trade_book_sale(&m, 0, &econ, &tb, 0, 0, 100, 0);
     halved = fav[0];
-    EXPECT(halved == (float)ref_delta(&m, &econ, &tb, 0, 100, 2000, 0, +1),
+    EXPECT(halved == ref_favour(&m, &econ, &tb, 0, 100, 2000, 0, +1, 0.0f),
            "0x8a18 mask favour matches the reference");
     EXPECT(fabs((double)halved - (double)base * 1.5) < (double)base * 1e-3,
            "0x8a18 mask is ≈ ×1.5 (%.6g vs %.6g)", (double)halved, (double)base * 1.5);
@@ -240,7 +253,7 @@ static void test_flag_gates(void)
     fav[0] = 0; tb.flags = TRADE_BOOK_FLAG_DOUBLE | 0x0008;  /* both gates → ×3 */
     trade_book_sale(&m, 0, &econ, &tb, 0, 0, 100, 0);
     both = fav[0];
-    EXPECT(both == (float)ref_delta(&m, &econ, &tb, 0, 100, 2000, 0, +1),
+    EXPECT(both == ref_favour(&m, &econ, &tb, 0, 100, 2000, 0, +1, 0.0f),
            "both gates favour matches the reference");
     EXPECT(fabs((double)both - (double)base * 3.0) < (double)base * 1e-3,
            "both gates compound to ≈ ×3 (%.6g vs %.6g)", (double)both, (double)base * 3.0);
@@ -249,13 +262,13 @@ static void test_flag_gates(void)
     econ.thr[2][1] = 2000; econ.stock[2] = 0;
     fav[0] = 0; tb.flags = TRADE_BOOK_FLAG_DOUBLE;
     trade_book_sale(&m, 0, &econ, &tb, 2, 0, 100, 0);   /* sale gate is good 0 only */
-    EXPECT(fav[0] == (float)ref_delta(&m, &econ, &tb, 2, 100, 2000, 0, +1),
+    EXPECT(fav[0] == ref_favour(&m, &econ, &tb, 2, 100, 2000, 0, +1, 0.0f),
            "sale ×2 does NOT apply to good 2");
     fav[0] = 0;
     trade_book_purchase(&m, 0, &econ, &tb, 2, 0, 100, 0);  /* buy gate covers good 2 */
-    EXPECT(fav[0] == (float)ref_delta(&m, &econ, &tb, 2, 100, 1000, 2, -1),
+    EXPECT(fav[0] == ref_favour(&m, &econ, &tb, 2, 100, 1000, 2, -1, 0.0f),
            "buy ×2 DOES apply to good 2");
-    EXPECT(ref_delta(&m, &econ, &tb, 2, 100, 1000, 2, -1) != 0.0,
+    EXPECT(ref_favour(&m, &econ, &tb, 2, 100, 1000, 2, -1, 0.0f) != 0.0f,
            "…and that buy delta is non-trivial");
 }
 
@@ -383,9 +396,8 @@ static void test_roundtrip(void)
      * adapter reads the pre-sale stock (0). Compute the reference on it. */
     snap = R.towns[2];
     gold = econ_price_sell(6, &snap, 800, R.w.sell_scarcity);
-    exp_after_sale = (float)((double)bm->favour[2] +
-                             ref_delta(bm, &snap, &R.town_book[2], 6, 800,
-                                       snap.thr[6][1], 0, +1));
+    exp_after_sale = ref_favour(bm, &snap, &R.town_book[2], 6, 800,
+                                snap.thr[6][1], 0, +1, bm->favour[2]);
 
     EXPECT(trade_op_sell(&R.w, v, 6, 800, 2) == 800, "round-trip sell moved 800");
     EXPECT(bm->turnover_sale[0] == gold,
@@ -403,9 +415,8 @@ static void test_roundtrip(void)
     cost = econ_price_buy(6, &R.towns[2], 600);   /* pre-buy stock 800 */
     snap = R.towns[2];
     snap.stock[6] -= 600;                         /* the stock the adapter will see */
-    exp_after_buy = (float)((double)bm->favour[2] +
-                            ref_delta(bm, &snap, &R.town_book[2], 6, 600,
-                                      snap.thr[6][1] >> 1, 2, -1));
+    exp_after_buy = ref_favour(bm, &snap, &R.town_book[2], 6, 600,
+                               snap.thr[6][1] >> 1, 2, -1, bm->favour[2]);
 
     EXPECT(trade_op_buy(&R.w, v, 6, 600, 2) == 600, "round-trip buy moved 600");
     EXPECT(bm->turnover_buy[0] == cost,

@@ -8,6 +8,7 @@
  * SUBTRACTED (vs added) favour store — see the shared static book_favour().
  */
 #include "trade_book.h"
+#include "x87.h"
 
 /* trade_book_weight[good][k] @ 0x672e10 — float32, exact IEEE-754 values
  * (the exe's canonical round-trip decimals; thirds render as 0.333.. etc). */
@@ -58,15 +59,21 @@ static void book_accumulate(int32_t *acc, int money)
  *   frac = min(amount, thr-stock) / thr / divisor · scale
  *          · (flags&0x1000 && good<=low_good_hi ? 2 : 1)
  *          · (flags&0x8a18 ? 1.5 : 1)
- * A no-op when the headroom (thr - stock) is <= 0. Computed in double (the
- * retail float32 frac-spills are elided — see the precision note in the .h).
+ * A no-op when the headroom (thr - stock) is <= 0. Float order per the
+ * retail disassembly (0x4f8759.. sale / 0x4f8902.. buy, identical up to the
+ * last op): every frac step is spilled to an m32 local; each demand is
+ * fild + m32 spill, the three weighted terms add in ST0 (w2 + w1 first, then
+ * w0) and spill once; favour = s*frac + favour (sale: fadd) or
+ * favour - s*frac (buy: fsubr), spilled into the record. rhost shadow
+ * (trade_op_sell/buy) found the old double chain 1 ULP off on 33 of 280.
  */
 static void book_favour(trade_book_merchant_t *m, uint16_t town_id,
                         const econ_town_t *econ, const trade_book_town_t *tb,
                         int good, int amount, int thr, int low_good_hi, int sign)
 {
-    int    stock, diff;
-    double frac, term;
+    static const float K_HALF = 1.5f;    /* flt_672F28 */
+    int   stock, diff;
+    float frac, term;
 
     if (good < 0 || good >= ECON_NGOODS)
         return;
@@ -75,22 +82,23 @@ static void book_favour(trade_book_merchant_t *m, uint16_t town_id,
     if (diff <= 0)                       /* no headroom → no favour move */
         return;
 
-    frac  = (double)(amount < diff ? amount : diff);   /* min(amount, headroom) */
-    frac /= (double)thr;
-    frac /= (double)tb->divisor;
-    frac *= (double)m->scale;
+    frac = spill32((long double)(amount < diff ? amount : diff));   /* min(amount, headroom) */
+    frac = spill32((long double)frac / spill32((long double)thr));
+    frac = spill32((long double)frac / spill32((long double)tb->divisor));
+    frac = spill32((long double)frac * m->scale);
     if ((tb->flags & TRADE_BOOK_FLAG_DOUBLE) && good <= low_good_hi)
-        frac *= 2.0;
+        frac = spill32((long double)frac + frac);
     if (tb->flags & TRADE_BOOK_FLAG_HALF)
-        frac *= 1.5;
+        frac = spill32((long double)frac * K_HALF);
 
-    term = (double)tb->demand[2] * (double)trade_book_weight[good][2]
-         + (double)tb->demand[1] * (double)trade_book_weight[good][1]
-         + (double)tb->demand[0] * (double)trade_book_weight[good][0];
+    term = spill32((long double)spill32((long double)tb->demand[2]) * trade_book_weight[good][2]
+                 + (long double)spill32((long double)tb->demand[1]) * trade_book_weight[good][1]
+                 + (long double)spill32((long double)tb->demand[0]) * trade_book_weight[good][0]);
 
     if (m->favour && town_id < (uint16_t)m->ntowns)
-        m->favour[town_id] =
-            (float)((double)m->favour[town_id] + (double)sign * term * frac);
+        m->favour[town_id] = sign > 0
+            ? spill32((long double)term * frac + m->favour[town_id])
+            : spill32((long double)m->favour[town_id] - (long double)term * frac);
 }
 
 void trade_book_sale(trade_book_merchant_t *m, uint16_t town_id,

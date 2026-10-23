@@ -60,7 +60,7 @@ ENDSAVES = os.path.join(SAVES, "endsaves.json")   # trace sha256 → the blob a 
 BLOB_SUFFIX = ".disk.tgz"
 SSH_NOISE = re.compile(r"post-quantum|pq\.html|may need to be upgraded|store now, decrypt later")
 # hooks every `verify` / `corpus --hybrid` exercises (rh_hooks.c rows)
-VERIFY_HOOKS = ["econ_price_sell", "econ_price_buy", "econ_favour_decay"]
+VERIFY_HOOKS = ["econ_price_sell", "econ_price_buy", "econ_favour_decay", "trade_op_sell", "trade_op_buy"]
 sys.path.insert(0, HERE)
 
 

@@ -34,11 +34,10 @@
  *     deserializer maps the real records onto these VIEWS. The arithmetic is
  *     exact; only the field meanings are inferred.
  *
- * Precision note (same stance as economy.h): retail computes in x87 with a
- * float32 spill after each frac step; this port keeps the chain in double and
- * stores the favour back as float32 (matching the retail store). The per-step
- * spill divergence is sub-integer and, like the price model, untestable live
- * (determinism.md issue #4). Byte-exact x87 replication is deferred.
+ * Precision: the favour update mirrors retail's x87 sequence (src/x87.h): a
+ * float32 spill after each frac step, the demand terms summed in ST0, the
+ * favour store. The double chain it replaced was 1 ULP off on 33 of 280 live
+ * trades (rhost shadow trade_op_sell / trade_op_buy, rh-trade-1).
  */
 #ifndef OPENMARE_TRADE_BOOK_H
 #define OPENMARE_TRADE_BOOK_H

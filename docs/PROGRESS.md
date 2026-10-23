@@ -7,6 +7,34 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-10-23 (pm126) — rh-trade-1 (the owner's trading play, ends in a save) joins the corpus; saves become run state (`record --from`); two rhost bugs (det ran VISIBLE; fiber handle reuse); `__ftol` = low dword (quirk #106); trade_op sell/buy verified (shadow 280 calls, hybrid PASS)
+
+- **det opened a window every run** (`766bb5a`): its `--show-rows` shared argparse dest `show`
+  (default 30), and the run builder passed `--show` for any truthy value. Since the first rhost
+  commit. `--show` now only for an explicit True.
+- **Saves are state** (`6135ed7`): the overlay writes into `<rundir>\disk\`, so a run's disk state is
+  one folder → a content-addressed blob in `tests/scenarios/_saves/` (gitignored). `endsave`,
+  `record NEXT --from PREV`, `corpus --check --bless-missing`; det compares its runs' blobs. The live
+  recording and every replay left **byte-identical** saves (AUTO + test-early, P2.CFG `ZEIT=5`).
+- **Fiber handle reuse** (same commit): rh_thread knew fibers by their REAL event handle and retail's
+  CloseHandle really closed it. When the kernel reused the value for MFC's startup event, the
+  `CWinThread::CreateThread` wait returned at once, and VTO.dll's video thread (`SKDN_StartVideo`,
+  f37789 of rh-trade-1) ran on a dead frame (AV in `_AfxThreadEntry`). It came and went with the
+  handle history: det PASS ×3, then a rebuilt host crashed. The events now stay open.
+- **quirk #106** (`c0645f5`): MSVC6 `__ftol` is `fistp qword` + `eax`, so out of int32 range it
+  wraps mod 2^32. `x87_ftol` fixed; `ship_reweigh` made retail-exact. New oracle (whole 0x180-byte
+  record): 0 / 1M (old port: 1M / 1M; without the m32 spill: 264,187).
+- **trade_op verified**: `tools/rhost/rh_views.c` builds the port's structs from retail memory by
+  the documented offsets and writes them back field by field, so the full-state shadow also checks
+  the offsets. Ship sell / buy (`0x537340` / `0x537450`) on rh-trade-1: 140 + 140 calls. Everything
+  matched except 33 favour floats 1 ULP off (trade_book's double chain; retail spills m32 at every
+  step). After the spill-exact rewrite: **0 / 280**; `corpus --check --hybrid` PASS 4/4 with the
+  port replacing them. The host test's reference was the same idealized double; it is re-transcribed
+  from the disassembly.
+
+Evidence: `rhost shadow: trade_op_sell 140 calls / 1 scenario, trade_op_buy 140 / 1, 0 divergences;
+econ_price_sell 123,688 / 3, econ_price_buy 43,749 / 3, 0; replace: corpus --check --hybrid PASS 4/4`.
+
 ## 2026-10-23 (pm125) — the owner's first recording crashed on a building click: retail reads uninitialized heap (quirk #105) → uninit-fix; the play becomes scenario `rh-campaign-church`
 
 The owner played the campaign start (Lübeck, 13 May 1300) and clicked the church. AV at `0x46b49d`:

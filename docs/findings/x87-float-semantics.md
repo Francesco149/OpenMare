@@ -47,7 +47,8 @@ The 11 that still differ are listed in `x87-affected-functions.tsv` (regenerate 
 | econ_price_sell / econ_price_buy / econ_walk | round, x87-other | spill-explicit; the double chains between spills are equal at CW 0x027F. rhost shadow: 72,919 / 5,213 calls, 0 divergences; hybrid PASS (built gnu11) |
 | econ_area_curve | ldbl-literal | the IDEALIZED reference curve (`economy.h`), not a retail path |
 | ship_reweigh (`FUN_005182b0`) | round | spill-explicit (`fild; fstp m32; fld; fmul m32; __ftol`) + `x87_ftol` fixed to MSVC6's low-dword semantics (quirk #106). Oracle `ship_reweigh` 1M records (whole 0x180-byte record compared), 0 mismatches; the old double fold: 1M/1M; without the m32 spill: 264,187 |
-| ship_launch (`FUN_005090e0`), book_favour (trade_book), worldcam_clamp_scroll / worldcam_visible_tiles (`FUN_0058eb30` / `FUN_00515d20`), worldsave_ships_read | round | **unconverted, unverified.** gnu11 behaviour now; convert per `x87.h` when each one gets an oracle or hook |
+| book_favour (trade_book, `FUN_004f8690` / `FUN_004f8840`) | round | spill-explicit (every frac step m32; the 3 demand terms summed in ST0, one spill; fadd / fsubr into the record). rhost full-state shadow `trade_op_sell` / `trade_op_buy` (rh-trade-1): the old double chain was 1 ULP off on 33 of 280 calls → 0 / 280; hybrid PASS |
+| ship_launch (`FUN_005090e0`), worldcam_clamp_scroll / worldcam_visible_tiles (`FUN_0058eb30` / `FUN_00515d20`), worldsave_ships_read | round | **unconverted, unverified.** gnu11 behaviour now; convert per `x87.h` when each one gets an oracle or hook |
 | worldrender_init | non-float | GCC knows `strnlen` as a builtin only under gnu11 (`-fno-builtin-strnlen` makes the code identical): same call, different register allocation |
 
 ## Oracle evidence — retail called in-process (`rhost.py oracle NAME|all`)

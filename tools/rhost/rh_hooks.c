@@ -93,10 +93,73 @@ static void __attribute__((thiscall)) w_favour_decay(void *merchant, int slot, u
     if (memcmp(&r, &p, 4)) diverged(h, "slot %d amount %u favour %.9g: retail %.9g port %.9g", slot, amount, f0, r, p);
 }
 
+/* ---- the ship trade ops (src/trade_op.c): FUN_00537340 sell / FUN_00537450 buy, from the op dispatcher 0x535760 ----
+ * __thiscall on the 16-byte op record (+4 amount i32, +8 good u16, +10 ship u16, +14 town u16). They move the ship's
+ * cargo (+ reweigh, dirty bits, the buy's running average), the owner's gold + bookkeeping (FUN_004f8690 /
+ * FUN_004f8840), the town stock, and store the realized amount back into op+4. Full-state shadow: retail on the real
+ * records, the port on views built from them (rh_views.c) and written back field by field, so a retail write the port
+ * does not model is a divergence. The record is often on the dispatcher caller's stack (outside the snapshot): its
+ * 16 bytes are saved / restored here, and compared. The return value (retail: a leftover AX) is unused by every
+ * caller of the dispatcher, which returns it unexamined. */
+typedef int (__attribute__((thiscall)) *op_fn_t)(void *);
+typedef struct { uint8_t *op; int sell; uint8_t pre[16], ret[16]; int r; char why[64]; } trade_ctx_t;
+static void trade_retail(void *c)
+{
+    trade_ctx_t *t = c;
+    t->r = ((op_fn_t)(uintptr_t)(t->sell ? 0x537340u : 0x537450u))(t->op);
+    memcpy(t->ret, t->op, 16);
+}
+static int trade_port_run(trade_ctx_t *t)
+{
+    rv_world_t *w = rv_world_load(t->why, sizeof t->why);
+    if (!w) return -1;
+    int32_t amount; uint16_t good, ship, town;
+    memcpy(&amount, t->op + 4, 4); memcpy(&good, t->op + 8, 2); memcpy(&ship, t->op + 10, 2); memcpy(&town, t->op + 14, 2);
+    int got = t->sell ? trade_op_sell(&w->tw, ship, good, amount, town) : trade_op_buy(&w->tw, ship, good, amount, town);
+    if (got && got != amount) memcpy(t->op + 4, &got, 4);   /* the clamped amount, like retail's op+4 store */
+    rv_world_store(w);
+    return got;
+}
+static void trade_port(void *c)
+{
+    trade_ctx_t *t = c;
+    memcpy(t->op, t->pre, 16);
+    if (trade_port_run(t) < 0) rh_shadow_abort("rh_views caps");
+}
+static int w_trade(hook_t *h, void *op, int sell)
+{
+    h->calls++;
+    trade_ctx_t c = { .op = op, .sell = sell };
+    memcpy(c.pre, op, 16);
+    if (h->mode == 2) {
+        int r = trade_port_run(&c);
+        if (r < 0) rh_fatal("%s replace: %s", h->name, c.why);
+        return r;
+    }
+    if (rh_in_shadow()) { trade_retail(&c); return c.r; }
+    char why[512];
+    int d = rh_shadow_ex(h->name, trade_retail, trade_port, &c, why, sizeof why);
+    if (memcmp(c.op, c.ret, 16)) {     /* the op record: retail's bytes stay */
+        uint32_t ra, pa; memcpy(&ra, c.ret + 4, 4); memcpy(&pa, c.op + 4, 4);
+        if (d <= 0) snprintf(why, sizeof why, "%s: op record differs (amount retail %d port %d)", h->name, (int)ra, (int)pa);
+        d = 1;
+        memcpy(c.op, c.ret, 16);
+    }
+    if (d > 0) {
+        int32_t a; uint16_t g, sh, tw; memcpy(&a, c.pre + 4, 4); memcpy(&g, c.pre + 8, 2); memcpy(&sh, c.pre + 10, 2); memcpy(&tw, c.pre + 14, 2);
+        diverged(h, "%s ship %u good %u amount %d town %u — %s", sell ? "sell" : "buy", sh, g, (int)a, tw, why);
+    } else if (d < 0) h->skipped++;
+    return c.r;
+}
+static int __attribute__((thiscall)) w_trade_sell(void *op) { return w_trade(&HOOKS[3], op, 1); }
+static int __attribute__((thiscall)) w_trade_buy(void *op) { return w_trade(&HOOKS[4], op, 0); }
+
 static hook_t HOOKS[] = {
     { "econ_price_sell", 0x52e1d0u, (void *)w_econ_sell, (void *)w_econ_sell, 0, 0, 0, 0, "" },
     { "econ_price_buy",  0x52e430u, (void *)w_econ_buy,  (void *)w_econ_buy,  0, 0, 0, 0, "" },
     { "econ_favour_decay", 0x4f9220u, (void *)w_favour_decay, (void *)w_favour_decay, 0, 0, 0, 0, "" },
+    { "trade_op_sell",   0x537340u, (void *)w_trade_sell, (void *)w_trade_sell, 0, 0, 0, 0, "" },
+    { "trade_op_buy",    0x537450u, (void *)w_trade_buy,  (void *)w_trade_buy,  0, 0, 0, 0, "" },
     { NULL, 0, NULL, NULL, 0, 0, 0, 0, "" },
 };
 
