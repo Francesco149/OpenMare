@@ -195,7 +195,7 @@ def rhost_args(a, run_win, trace_win):
         args += ["--fb-hash"]
     if getattr(a, "coverage_file", None):
         args += ["--coverage", f"{run_win}\\coverage_in.txt"]
-    if getattr(a, "show", False):
+    if getattr(a, "show", False) is True:   # a visible window only on an explicit --show / record (never a stray truthy value)
         args += ["--show"]
     if getattr(a, "extra", None):
         args += shlex.split(a.extra)
@@ -374,7 +374,7 @@ def cmd_det(a):
                 bad += 1
                 continue
             print(f"--- r0 vs r{i} {lab}")
-            rows = rhs.diff(base, other, show=a.show)
+            rows = rhs.diff(base, other, show=a.show_rows)
             real = [r for r in rows if r[3] not in ("ext-ptr(both)", "ext-ptr(stale)", "volatile-addr", "handle")]
             bad += len(real)
             learned |= {r[0] for r in rows if r[3] in ("ext-ptr(both)", "ext-ptr(stale)", "handle")}
@@ -542,7 +542,7 @@ def main():
     common(p); p.set_defaults(fn=cmd_oracle)
     p = sub.add_parser("run"); p.add_argument("scenarios", nargs="+"); common(p); p.set_defaults(fn=cmd_run)
     p = sub.add_parser("det"); p.add_argument("scenario"); p.add_argument("-n", type=int, default=3)
-    p.add_argument("--calibrate", action="store_true"); p.add_argument("--show-rows", dest="show", type=int, default=30)
+    p.add_argument("--calibrate", action="store_true"); p.add_argument("--show-rows", type=int, default=30)
     common(p); p.set_defaults(fn=cmd_det)
     p = sub.add_parser("corpus"); p.add_argument("--only"); p.add_argument("--bless", action="store_true")
     p.add_argument("--check", action="store_true"); p.add_argument("--hybrid", action="store_true")
