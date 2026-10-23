@@ -1,62 +1,106 @@
-# OpenMare — Claude session guide
+# OpenMare — agent entry point
 
-OpenMare is a from-scratch, RE-driven preservation port of **Patrician 3**
-(`Patrician3.exe` engine + `ddraw_Dll.dll` SGL renderer). It's a **drop-in**:
-`src/` reimplements engine-proper functions and *links* the original CRT/MFC/STL
-tail rather than porting it. Verify every visual against retail.
+From-scratch, RE-driven preservation port of **Patrician 3** (`Patrician3.exe` engine +
+`ddraw_Dll.dll` SGL renderer). A **drop-in**: `src/` reimplements engine-proper functions and
+*links* the original CRT/MFC/STL tail rather than porting it. Goal: structural parity with the
+retail engine, proven behaviorally against the user's own GOG install. Legal line: **never
+redistribute game assets** (never commit game data, decompiled output or saves).
 
-## Orient in 60 seconds (full detail: `docs/AGENT-WORKFLOW.md`)
-1. `docs/STATUS.md` — headline % ported, current phase + blocker (DERIVED).
-2. Top 1–2 entries of `docs/PROGRESS.md` — the live thread + "Next session"
-   picks. **Reverse-chronological: newest at the TOP** (`head`, not `tail`).
-3. `docs/ROADMAP.md` + `docs/port-frontier.md` — next milestones / next chips.
-4. `docs/findings/<subsystem>.md` for whatever you touch (`findings/INDEX.md` maps).
-   Native trace studio: `docs/findings/native-trace-studio-capture.md` (the browser
-   SPA under `docs/plans/trace-studio.md` is ARCHIVED — don't reference it).
+## Session start
+1. `git log -n 5 --oneline`
+2. `docs/FRONT.md` — the active front, ★ next micro-task, human queue. (`docs/STATUS.md` =
+   derived headline + the same front.)
+3. Top entry of `docs/PROGRESS.md` (**newest at the TOP**) + `docs/findings/<subsystem>.md`
+   for whatever you touch (`findings/INDEX.md` maps).
+4. At session end: report pending human items (FRONT §Human queue), ranked by what they unblock.
 
-## Trace Studio — the port↔retail visual workhorse (NATIVE viewer)
-The user's main oracle: the **native viewer**
-(`tools/trace_studio_native/viewer/viewer.exe`) — a 32-bit ImGui scrubber that
-re-renders a captured `sgltrace.bin` through the real in-process SGL core.
-**The old browser SPA (`tools/trace_studio.py`, port 8781,
-`docs/plans/trace-studio.md`) is ARCHIVED — never start, link, or reference it.**
+**Hosts.**
+- **maximus** — this Arch box. Native `python3`/`gcc`/`i686-w64-mingw32-gcc`/`wine`;
+  `nix develop --command …` = the pinned devshell (port build, tests, hooks, `frida`/`ghidra-*`).
+- **`ssh win`** — the Windows 11 desktop (OpenSSH on :2222, PowerShell). sshd runs in session 0
+  (no desktop ⇒ no D3D), so rhost jobs go through the queue runner (`tools/rhost/README.md`).
+  IDA Pro 9.4 lives here (`C:\om-ida\`). Our dirs/tasks are `C:\om-*` / `om-rhost-runner`;
+  **never touch the siblings' `C:\orc-*`, `C:\oss-*`, `C:\de-*`, never kill processes by name.**
+- Game: maximus `/mnt/ephemeral/gog/Patrician 3/`; Windows `C:\GOG Games\Patrician 3`
+  (the owner's) and `C:\om-rhost\game\` (rhost's pristine copy).
 
-**Desktop + Start-Menu shortcut** ("OpenMare Trace Studio", installed by
-`tools/trace_studio_native/install-studio-shortcut.sh`) opens the viewer on the
-CURRENT capture — a STABLE `.lnk` → `C:\openmare-studio\open-studio.bat` → reads
-`studio-current.txt` (the viewer argv) → `start viewer.exe`. **Keep it pointed at
-the live trace:** `port_capture.py` auto-updates it (`studio_pointer.write_pointer`)
-on every capture; repoint by hand with
-`python3 tools/trace_studio_native/studio_pointer.py runs/trace-studio-native/<session>`.
-(Re-run the install script after rebuilding the viewer; it refreshes the C:\ copy.)
+## Methodology (2026-10-23 reset — `docs/audits/2026-10-23-rhost-methodology.md`)
+**Verification foundation = rhost** (`tools/rhost/`): retail Patrician 3 runs INSIDE our
+process, **hidden** and deterministically. Same scenario ⇒ the same retail state, apart from the
+calibrated slots in `volatile.txt`. ~430 fps to the menu, ~150–200 in game. Mirrors openrecet's
+reset. **Never let a run take over the desktop**: autonomous runs are hidden; only `record` and
+`--show` open a visible window, and those are for the human.
 
-**Capture** → `runs/trace-studio-native/<session>/` (proxy-staged, restores on exit):
-```
-nix develop --command python3 tools/trace_studio_native/port_capture.py  --session ingame --args --render-town
-nix develop --command python3 tools/trace_studio_native/retail_capture.py --session retail-menu --anchor MAIN_MENU
-```
-**After any render-affecting commit, recapture** (`port_capture.py --session …`) so
-the shortcut + the user's next click show the new frames. The viewer is single-
-container today (port OR retail; the diff ribbon is a TODO — see
-`docs/findings/native-trace-studio-capture.md`). Push pixel-detail crops to the
-**llm-feed** (never eog/feh); zoom ≥3:1 NEAREST for single-pixel detail.
+**Porting loop (per function):**
+1. **Read:** `python3 tools/ida/show.py VA [--asm|--xrefs]` (IDA 9.4 export in
+   `/mnt/ephemeral/openmare/decompiled-ida/<p3|sgl|…>/`: `all_ida.c`, `functions_ida.tsv` with
+   callers/callees + FLIRT lib flag); `tools/ida/peek.py` for bytes/tables. Re-export:
+   `python3 tools/ida/ida.py export [TARGET..] [--kb]`. The Ghidra tree (`docs/decompiled/`) is
+   legacy.
+2. **Write** the C port with retail semantics; cite the VA.
+3. **Verify vs retail on identical state:** wrapper + row in `tools/rhost/rh_hooks.c`, name in
+   `VERIFY_HOOKS` (`rhost.py`); `rhost.py verify` (shadow: port runs beside retail, divergences
+   reported) then `rhost.py corpus --check --hybrid` (replace: port runs INSTEAD of retail; end
+   state + frame hashes must match). A port fn never calls its own retail VA.
+4. **Commit with the evidence line:** `rhost shadow: N calls / K scenarios, 0 divergences;
+   replace: corpus --check --hybrid PASS` (or the divergence + why).
 
-## Everything runs inside `nix develop`
-`python3`, `frida`, `ghidra-*`, `i686-w64-mingw32-gcc` are flake-provided — they
-are NOT on PATH outside the dev shell. (Commonly forgotten.)
+**Scenarios.** `tests/scenarios/rh-*/trace.jsonl` (+ `expected.json`); window-client coords of
+the 1280x1024 fake desktop. New ones: `rhost.py record NAME` (the human plays on the Windows
+desktop). The older `new-game`/`title` dirs are Frida-era `scenario.yaml` specs (legacy).
+
+**Gates.**
+- `rhost.py det SCEN -n 3`: only `volatile.txt` slots may differ.
+- `rhost.py corpus --check [--hybrid]`: every scenario vs its `expected.json`
+  (`--bless` only for an intended change).
+
+**Visual checks.** Trace Studio **native** viewer (`tools/trace_studio_native/`,
+`docs/findings/native-trace-studio-capture.md`) for PORT captures (`port_capture.py`); a rhost
+SGL-stream capture for the retail side is a TODO. Retail shots: `rhost.py run SCEN --shot-at F`.
+Pixel crops → the **llm-feed** (never eog/feh), ≥3:1 NEAREST. Human eyes for visual equivalence,
+feel and audio only.
+
+**Open Phase-0 items** (FRONT): grow the corpus; re-verify earlier "1:1" claims under rhost;
+port-side determinism + portshots; `-std=c11` float-literal audit or gnu11; wine target.
+
+**Legacy — superseded, keep for reference, don't extend:**
+- the Frida retail drive (`tools/frida_capture.py`, `tools/frida/`, remote frida-server,
+  anchor traces in `traces/`, `scenario-test.py --target retail`, `retail_capture.py`);
+- the live-probe MCP (`.mcp.json`, `tools/openmare_mcp.py`) and `tools/xcheck/`;
+- the Ghidra exports (`tools/ghidra-*`, `docs/decompiled*/`);
+- the browser Trace Studio SPA (`tools/trace_studio.py`, `docs/plans/trace-studio.md`) — archived
+  earlier; never start or link it.
+
+## Parity rules
+- **Attribute a divergence before suspecting logic:** inputs → RNG → timeline → logic. rhost
+  pins all of these for retail.
+- **x87** (quirk #103): retail CW = 0x027F (53-bit). MSVC6 spills float locals to float32 and
+  `__ftol`s. Under the port's `-std=c11`, `0.6f` is evaluated as long double — keep float
+  constants in `static const float`s and mirror spills (`econ_f32` in `src/economy.c`).
+- Earlier "byte-faithful / 1:1" claims (ships, econ_tick, mtrack, trade_op, worldsave…) are
+  **unverified** until a rhost hook checks them.
+- Engine quirks (retail ground truth only) → `docs/findings/engine-quirks.md`; cite them in
+  commit messages.
+
+## Build / run / test
+- **Port:** `nix develop --command make -C src` → `build/openmare.exe` (+ `openmare-debug.exe`).
+- **Host tests:** `nix develop --command make -C tests run` (C, ASan/UBSan).
+- **rhost:** `python3 tools/rhost/rhost.py setup|boot|run|det|corpus|verify|coverage|record|diff|prune`
+  (auto build + stage). Results → `/mnt/ephemeral/openmare/rhost-runs/`. Internals and
+  measurements: `docs/findings/in-process-retail-host.md`.
+- **Saves** (`_saves/`) are user data: gitignored, never pushed.
+- **Port exe on Windows:** `tools/run-openmare.sh`.
 
 ## Conventions
-- **Subagents forbidden for RE *work*** (`PLAN.md` §7). Carve-outs: pure
-  mechanical batch + read-only survey/audit fan-outs (orchestrator synthesizes).
-- Derived files (`STATUS.md`, `port-ledger.*`, `port-frontier.md`) regenerate from
-  `tools/gen_port_ledger.py` + `tools/gen_frontier.py` and are auto-staged by the
-  pre-commit hook — **never hand-edit**.
-- Commit autonomously in logical units; cite engine quirks
-  (`findings/engine-quirks.md`) in commit messages.
-- Tests: `make -C tests run` (C host suite). The pre-commit hook still runs the
-  legacy `tools/test_trace_studio_*.py` suite when `tools/trace_studio/**` changes
-  — that's the **archived** browser studio (kept green, not the active tool).
-- Retail capture goes through `tools/frida_capture.py` against the remote
-  frida-server (`cutestation.soy:27042`, baked default). The retail replay path
-  (IME class-gate + frame-drain in `tools/frida/openmare-agent.js`) is delicate
-  and proven — change carefully and re-verify INGAME@339.
+- **Subagents forbidden for RE *work*** (`docs/PLAN.md` §7). Carve-outs: pure mechanical batch +
+  read-only survey/audit fan-outs (the orchestrator synthesizes).
+- **Commits:** logical units, without being asked; master only; push only when asked. Hooks
+  (`core.hooksPath=tools/git-hooks`, set by `tools/setup.sh`): `pre-commit` regenerates the
+  derived `STATUS.md` / `port-ledger.*` / `port-frontier.md` (**never hand-edit**; universe = the
+  IDA export) and runs the host suite on C changes; `commit-msg` stamps the co-author trailer
+  (the model name lives only there).
+- **Knowledge in `docs/`.** `FRONT.md` holds only open work; resolved arcs move to
+  `PROGRESS.md` / findings in the same edit. Archive, don't delete prose (`docs/archive/`).
+- **If a tool can't show you something, improve the tool.**
+- **Human verification:** one-command setup + exactly what to look for.
+- More: `docs/AGENT-WORKFLOW.md`.

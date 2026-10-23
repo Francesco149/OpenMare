@@ -7,7 +7,13 @@ Read at the start of every new session.
 
 - **Stay autonomous.** The user expects to be a periodic visual-confirmation
   checkpoint, not a per-step approver. Make choices and report them.
-- **Subagents are forbidden by default for RE *work*** (see `PLAN.md` §7).
+- **Methodology (2026-10-23 reset, `docs/audits/2026-10-23-rhost-methodology.md`):**
+  read IDA pseudocode (`tools/ida/show.py`), port, then verify against retail
+  running *inside our own process* — **rhost** (`tools/rhost/README.md`) — on
+  identical state: shadow (`rhost.py verify`) and replace (`rhost.py corpus
+  --check --hybrid`). Retail runs on the Windows box, **hidden**: never let an
+  autonomous run take over the owner's desktop.
+- **Subagents are forbidden by default for RE *work*** (see `docs/PLAN.md` §7).
   Inline work, even if it's long. Carve-outs: (1) pure mechanical batch
   tasks with no judgment surface (rename N symbols, regenerate a table);
   (2) **read-only survey/audit workflows** over a wide surface — fan out
@@ -15,17 +21,20 @@ Read at the start of every new session.
   then **the orchestrator synthesizes** the findings personally. The agents
   read and report; they never write code or commit understanding. See
   §"Wide audits — use a survey workflow".
-- **Everything runs inside `nix develop`.** `python3`, `frida`, `ghidra-*`,
-  `i686-w64-mingw32-gcc` are all flake-provided; outside the dev shell
-  they will not be on PATH.
+- **Port build, tests and hooks run inside `nix develop`.** maximus also has
+  native `python3` / `i686-w64-mingw32-gcc` / `wine`, which the rhost and IDA
+  drivers (`tools/rhost/rhost.py`, `tools/ida/ida.py`) use directly; `frida`
+  and `ghidra-*` (legacy) exist only in the dev shell.
 
 ## Start of every session — orient in 60 seconds
 
-1. Read `docs/STATUS.md` (derived headline: % ported, current phase + blocker).
+1. Read `docs/FRONT.md` (the active front, ★ next task, human queue; also
+   injected into the derived `docs/STATUS.md` with the % ported headline).
 2. Read the latest 1–2 entries in `docs/PROGRESS.md` for the live thread and
    the "Next session — likely picks" list.
 3. Glance at `docs/ROADMAP.md` (next milestones + subsystem map) and
-   `docs/port-frontier.md` (mechanically-derived next chips).
+   `docs/port-frontier.md` (mechanically-derived next chips, from the IDA
+   export's call graph).
 4. Open the relevant `docs/findings/<subsystem>.md` for whatever you're about
    to touch (`findings/INDEX.md` is the map).
 
@@ -52,7 +61,7 @@ the orchestrator pauses on its own and reports.
 
 The PROGRESS log + findings docs are the durable memory of this project;
 the conversation context is a working set that gets *bloated* by every
-file read of large Ghidra dumps (`docs/decompiled/all.c` alone is 10 MB).
+file read of large decompiler dumps (the IDA export's `all_ida.c` alone is 12 MB).
 **At every natural stop-and-report point, suggest the user run `/clear`**
 if the just-finished milestone was a clean unit and the next milestone
 is a fresh scope.
@@ -70,14 +79,14 @@ The right phrasing is short:
 > Good stop point — this milestone is committed and documented in
 > PROGRESS.md / `docs/findings/<file>.md`, and the next picks are written
 > down. Consider `/clear` before starting the next subsystem so the context
-> doesn't carry the Ghidra reads we just did.
+> doesn't carry the decompiler reads we just did.
 
 Why this works for OpenMare specifically:
 
 - Every session's findings land in `docs/findings/*.md` and a dated
   PROGRESS entry, so the *next* session can pick up from cold by
   reading the latest PROGRESS entries and the relevant findings doc.
-- Ghidra reads dominate context (one function dump is 5–50 KB, one
+- Decompiler reads dominate context (one function dump is 5–50 KB, one
   cross-reference grep can pull in 100s of KB). Without `/clear`
   between subsystems, a 5-hour session can balloon to 200+ K tokens
   of low-value scrollback.
@@ -96,7 +105,7 @@ Skip the `/clear` suggestion when:
 **Commit in logical units as you go**, don't let the working tree pile up.
 A good unit is "one subsystem ported", "one extractor + its format spec",
 "one harness fix + the test that proves it", "one finding documented with
-its supporting Ghidra reads". When in doubt, commit at every natural
+its supporting IDA reads". When in doubt, commit at every natural
 stop-and-report point.
 
 Conventions:
@@ -105,19 +114,23 @@ Conventions:
   `git config --local user.email` something else.
 - **Every commit Claude makes must include a co-author trailer**:
 
-      Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>
+      Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 
   Use a HEREDOC to pass the message so the trailer lands on its own line.
   This is now **enforced** by the `commit-msg` git hook
   (`tools/git-hooks/commit-msg`, wired via `core.hooksPath` in
   `tools/setup.sh`): it appends the trailer if missing and rewrites any
-  stale `Opus 4.<N>` line to the current model. The model version lives in
+  stale `Claude Opus …` line to the current model. The model version lives in
   exactly one place — that hook. The `pre-commit` hook also regenerates the
   derived port ledger + frontier and runs the host test suite on C changes;
   don't `--no-verify` past a red suite without saying why.
 - Commit only what was asked. Never `git add -A` and sweep in stray files
   (we do this every session; stay disciplined).
 - Never `git push` unless the user explicitly asks.
+- **Evidence line** for a port commit (the rhost gate, see
+  §"Verifying against retail"): `rhost shadow: NAME N calls / K scenarios,
+  0 divergences; replace: corpus --check --hybrid PASS` — or the divergence
+  and why it stands.
 - Never amend (`--amend`) or rebase (`-i`) without explicit request — a
   new commit is almost always safer.
 - Never bypass hooks (`--no-verify`) without explicit request — fix the
@@ -127,7 +140,7 @@ Conventions:
 
 When the question spans a wide surface — "what subsystems live where", "what's
 the next ring of port targets", "map every caller of X across the binary" — a
-single inline pass is slow and bloats context with Ghidra reads. **Use a
+single inline pass is slow and bloats context with decompiler reads. **Use a
 `Workflow`** (the orchestration tool): fan out **read-only `Explore` agents**,
 each owning a coherent slice (an address band, a forward-path milestone, one
 search angle), each returning a *structured card* (use a schema). Then **you,
@@ -191,118 +204,52 @@ Don't worry about being polished — a findings doc that drifts from the
 code as we port is *less* useful than no doc; bias toward keeping these
 fresh, even at the cost of being terse.
 
-## How to use the Frida harness
+## Reading the binaries — the IDA export
 
-`tools/frida_capture.py` is the canonical entry point. It accepts:
+`python3 tools/ida/ida.py export [p3 sgl archiver aim vto gogddraw] [--kb]`
+runs IDA Pro 9.4 headless on the Windows box (`C:\om-ida\`, over `ssh win`)
+and fetches, per target, into `/mnt/ephemeral/openmare/decompiled-ida/<tgt>/`
+(never committed):
 
-- `--hide-window` — almost always on; only off when the user wants to
-  watch the screen.
-- `--turbo` — almost always on; off only if you need wall-clock-accurate
-  audio (we have `silent_audio` for everything else).
-- `--silent-audio` — on by default; off if you're debugging audio.
-- `--force-resolution WxH` — pin if you're side-by-side-diffing.
-- `--input-trace <file>` — sparse JSONL.
-- `--capture-frames i,j,k` + `--max-frames N` — pin which engine frames
-  to capture and how long to run.
-- `--capture-at-anchor NAME[+k]` — grab a BMP at the frame the named
-  anchor (`MAIN_MENU`/`SUBSCREEN`/`INGAME`) is *entered*, +k frames; written
-  `frames/anchor_<NAME[+k]>.bmp`. Robust to the frame-count non-determinism
-  `--capture-frames` suffers (it pins an absolute index); the right way to
-  capture a screen whose arrival frame drifts run-to-run. Repeatable.
-  **Dense-window stride caveat (pm46):** under turbo each grab stalls the
-  engine ~1 frame, so back-to-back anchor captures land at engine stride
-  ~2: label `+k` = engine frame `anchor+2k` (check `[shot] seq … requested=
-  R actual=A` in agent.log for the real mapping). Engine-frame-cadence
-  claims derived from dense windows must use the *actual* frames. Related:
-  the in-game virtual clock advances ~8.5 ms per engine frame under
-  `--turbo` (timeGetTime +17 per *call*, read every other frame), so one
-  captured label ≈ 17 virtual ms — which is why the port's 17 ms-per-
-  rendered-frame tick matches session timelines 1:1.
+- `all_ida.c` — every function's pseudocode; `all_ida.asm` — disassembly;
+- `functions_ida.tsv` — VA, size, name, FLIRT `lib` flag, callers, callees
+  (the derived ledger/frontier read it); `data_xrefs.tsv`;
+- `strings_ida.tsv`, `imports_ida.tsv`, `rtti_ida.tsv`, `vtables_ida.tsv`.
 
-When you add a new hook to `tools/frida/openmare-agent.js`, expose it via
-the `init({...})` RPC and add a matching CLI flag to `frida_capture.py`.
-Keep the surface symmetric.
+`--kb` first applies `knowledge.<tgt>.json` (`tools/ida/gen_knowledge.py`:
+the port's doc-comment provenance → IDA names), so pseudocode reads in the
+port's vocabulary. Day to day:
 
-## Reading the decompiled output
+    python3 tools/ida/show.py 0x52e430            # pseudocode (sgl auto for 0x05xxxxxx)
+    python3 tools/ida/show.py 0x52e430 --asm      # disassembly
+    python3 tools/ida/show.py 0x52e430 --xrefs    # callers / callees
+    python3 tools/ida/peek.py -t f32 -n 4 0x6a1234  # typed values straight from the exe
 
-`tools/ghidra-headless.sh` emits:
+Cite functions by VA (`FUN_0052e430`). IDA keeps the x87 operands Ghidra
+dropped; for byte-level questions (call encodings, padding) use `--asm`.
 
-- `docs/decompiled/all.c` — flat file with every function.
-- `docs/decompiled/by-address/<addr>.c` — one file per function by entry.
-- `docs/decompiled/by-name/<name>.c` — same, by Ghidra-resolved name.
-- `docs/decompiled/functions.csv` — index (name, addr, size, thunk, cc).
+## Verifying against retail — rhost
 
-When citing Ghidra functions in findings docs, use the
-`docs/decompiled/by-address/<addr>.c` form — names rename over time but
-addresses are stable until we re-import.
+`tools/rhost/README.md` is the reference; `docs/findings/in-process-retail-host.md`
+holds the internals and measurements. In short: retail runs inside `rhost.exe`
+on the Windows box (queue runner `om-rhost-runner`, `C:\om-rhost\`), hidden,
+with a virtual clock, fixed heap/module/handle placement and scripted input,
+so a scenario is a pure function of (save, trace). Port functions are linked
+into rhost (`build.sh` `PORT_MODS`) and hooked onto retail's call sites:
 
-For fast iteration: edit a function's name in Ghidra GUI on the same
-project, then re-run `ghidra-headless.sh` with the project already
-present (it skips reanalysis and just regenerates the C tree, ~seconds).
+- **shadow** — retail runs, the port runs on the same arguments/state, results
+  are compared (`rhost.py verify` → `hook-result NAME calls= diverged=`);
+- **replace** — the port runs instead of retail (`rhost.py corpus --check
+  --hybrid`): end state and the chained hash of every presented frame must
+  equal the pure-retail `expected.json`.
 
-### When Ghidra's decompile isn't enough — drop to r2
+When a shadow diverges, the hook prints the first diverging inputs; reproduce
+with `rhost.py run SCEN --hook shadow:NAME`, add `--trap VA` / `--watch-write
+VA@F` to see retail's registers / writers. Determinism gate after any rhost
+change: `rhost.py det SCEN -n 3`.
 
-Ghidra's decompiler hides things that matter for the RE work:
-
-- The actual instruction at a call site (`call rel32` vs `call [imm32]`
-  vs `jmp [imm32]` tail-call) — Ghidra prints all of them as
-  `FUN_xxxxxxxx(args)`, but the byte form changes whether a Frida
-  inline-hook on the target will fire.
-- Byte-level surroundings of a thunk (NOP padding? next function
-  adjacent? code XREFs landing mid-function?) — relevant when a Frida
-  hook is rejected with "short prologue" or "unable to intercept".
-- Whether two-byte prefixes (`66 ...`, `f2 ...`) or compiler-inserted
-  jump-table tables sit between basic blocks.
-
-For these, drop to **radare2** (already in the dev shell). The
-canonical one-shot recipe — borrowed from sibling RE projects:
-
-    nix develop --command r2 -q -c 'af @ 0xADDR; pdf @ 0xADDR' \
-        vendor/original/Patrician3.exe 2>&1
-
-- `-q` suppresses r2's banner.
-- `af @ ADDR` analyses **only** that function (~2-3 s on this binary).
-  Do **NOT** use `-A` / `-AA` (whole-binary auto-analysis takes 2+ min
-  on `Patrician3.exe` and is almost never what you want).
-- `pdf @ ADDR` prints the function's full disassembly with bytes +
-  XREFs in the gutter.
-- If `pdf` complains "Linear size differs too much from the bbsum,
-  please use pdr instead", swap `pdf` for `pdr` — branchy functions
-  with computed jumps need recursive disasm instead of linear.
-
-Other useful per-call commands:
-
-- `pd N @ 0xADDR` — print N instructions (no function analysis needed).
-  Cheap and reliable for "what bytes are at this address?".
-- `px N @ 0xADDR` — raw hex bytes, N bytes.
-- `axt @ 0xADDR` — list XREFs *to* this address ("who calls this?").
-- `axf @ 0xADDR` — list XREFs *from* this address ("what does this
-  reach?").
-- `s ADDR; pdb` — disassemble the basic block containing ADDR.
-
-Chain multiple per-function commands with `;` inside one `-c`. Always
-pipe through the dev shell:
-
-    nix develop -c r2 -q -c '
-      af @ 0x4b8ff0; pdf @ 0x4b8ff0
-      pd 4 @ 0x4bb550
-      px 32 @ 0x4bb550
-      axt @ 0x4bb200
-    ' vendor/original/Patrician3.exe 2>&1 | head -200
-
-The output is ANSI-coloured; pipe through `| sed 's/\x1b\[[0-9;]*m//g'`
-if you need plain text for paste-into-doc.
-
-When to reach for r2 vs Ghidra:
-
-- **Ghidra first** — high-level structure, function boundaries,
-  variable typing, control flow.  90 % of the time this is enough.
-- **r2 when** — verifying a specific byte sequence; investigating
-  why a Frida hook didn't fire; checking for inline asm that the
-  decompiler swallowed; resolving relative addresses
-  (Ghidra shows `FUN_004bb550`, r2 shows `e8 be 24 00 00` so you
-  know it's a 5-byte relative call AND the math
-  `0x4b908d + 5 + 0x000024be = 0x4bb550` checks out).
+The Frida harness, the Ghidra tree and the r2 recipes that used to live here
+are archived verbatim in `docs/archive/AGENT-WORKFLOW-frida-ghidra-2026-10-23.md`.
 
 ## Build outputs (placeholder — once src/ is populated)
 

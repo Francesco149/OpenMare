@@ -7,6 +7,50 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-10-23 (pm123) — METHODOLOGY RESET: retail runs **inside our process** (rhost), hidden + deterministic, on the Windows box; IDA 9.4 replaces Ghidra; first port functions verified on identical state (0 divergences / 78,132 calls)
+
+The owner asked for openrecet's methodology (its 2026-10-13 reset, since adopted by
+OpenSummoners and DioramaEngine), run on the Windows 11 machine, with the game **hidden**
+instead of taking over the screen. Decision record: `docs/audits/2026-10-23-rhost-methodology.md`;
+internals: `docs/findings/in-process-retail-host.md`; usage: `tools/rhost/README.md`.
+
+- **IDA 9.4 headless export** (`a39fbd5`, `tools/ida/`): p3 7,812 fns, sgl 2,672, plus
+  Archiver/AIM/VTO/GOG ddraw; 0 decompile failures, ~4 min. `show.py` / `peek.py`;
+  `gen_knowledge.py` feeds port provenance back as IDA names. The derived ledger/frontier now
+  read `functions_ida.tsv` (FLIRT lib flag separates the linked CRT/MFC): 307/5,527
+  engine-proper functions touched (5.3%), frontier 562.
+- **rhost** (`eca91ae`, `f04ee60`, `tools/rhost/`): `Patrician3.exe` + 7 DLLs hand-mapped at
+  fixed slots in a 0x5200000 .bss hole; virtual clock (the 20 ms limiter ⇒ exactly 50 fps
+  virtual), fibers with per-fiber TLS (the music-fade thread), fixed heap arena / handles /
+  file views, overlay + canonical configs, fake registry, silent virtual-time Miles, system-stack
+  scrubbing, MFC hash fix, scripted window-message input + a recorder. Runs under its own queue
+  runner `om-rhost-runner` (`C:\om-rhost\`), never visible: fake 1280x1024 desktop, no mode
+  change, off-screen non-activating windows, GOG wrapper sandboxed (its D3D9 device forced
+  windowed). New quirks #98–#103 (std::string allocator byte, MFC handle hashing, GOG IAT
+  patching + DEVMODE, SGL probe/unload/reload, limiter + fade thread, price float32 spills).
+- **Gates green:** `det rh-boot` / `det rh-newgame` PASS (4 runs → 1 semantic hash; 19
+  calibrated pointer/handle slots), ~430 fps to the menu, ~150–200 in game.
+- **First hybrid proof** (`987aa4a`): shadowing `econ_price_sell` / `econ_price_buy`
+  (`FUN_0052e1d0` / `FUN_0052e430`) found 5 one-gold mismatches in 78,132 real calls — the port
+  didn't round to float32 where MSVC6 spills, and under `-std=c11` `0.6f` evaluates as long
+  double (quirk #103). Fixed → 0 divergences; with both REPLACING retail, `corpus --check
+  --hybrid` matches the end state and every presented frame's hash.
+- **Coverage** (`rhost.py coverage rh-newgame`): exe 2,581 / 6,715 non-lib fns hit (30.6% of
+  bytes), port references 191 of them (14.3% of hit bytes); SGL 516 / 2,280 (22.4%).
+- **Legacy now** (kept, not extended): the Frida retail drive + anchor traces, the live-probe
+  MCP (failing to connect anyway), `tools/xcheck/`, the Ghidra exports. `docs/FRONT.md` is the
+  new hand-edited front injected into STATUS.md; the old front is in `docs/archive/`.
+
+### Next session — likely picks
+
+1. **Grow the corpus** — the human recordings in FRONT's queue (`rhost.py record rh-trade-1`),
+   then scripted menu traces; every new scenario gets an `expected.json` via `corpus --bless`.
+2. **Re-verify the earlier "byte-faithful" ports under rhost** — one hook row each
+   (`econ_tick`, `ships`' pure helpers, `mtrack`, `trade_op`), shadow first; non-pure ones via
+   `rh_shadow_ex`. Each divergence is either a port bug or a new quirk.
+3. Port-side determinism + `portshots`, and decide c11 vs gnu11 (quirk #103) before more float
+   code is verified.
+
 ## 2026-07-10 (pm122) — PORT: the ship walks land — **`FUN_00506720` is COMPLETE**: `ships_tick` is the whole retail SHIPS per-tick step in C, host-tested (`test_ships` 407→475)
 
 Immediate follow-on to pm121 (same session): the port-list and sea-list

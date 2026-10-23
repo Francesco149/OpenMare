@@ -14,6 +14,12 @@
 > `gen_frontier.py`, to refresh. Quirks the survey found are in
 > [`findings/engine-quirks.md`](findings/engine-quirks.md) #8–#21.
 
+> **2026-10-23 — verification changed.** Milestones and ports are now verified against retail
+> running inside our process (rhost, `docs/audits/2026-10-23-rhost-methodology.md`): shadow /
+> replace hooks on identical state + the scenario corpus, not Frida frame diffs. Rows below
+> marked done/1:1 under the old harness stay **unverified** until a rhost hook or scenario
+> covers them; the open work is in [`FRONT.md`](FRONT.md).
+
 ## Milestone order (user-facing, from PLAN §5)
 
 The port advances along the path a player walks, because each milestone is a

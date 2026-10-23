@@ -15,7 +15,7 @@
 
 set -euo pipefail
 
-CLAUDE_MODEL="Claude Opus 4.8 (1M context)"
+CLAUDE_MODEL="Claude Opus 5.5"
 TRAILER="Co-Authored-By: ${CLAUDE_MODEL} <noreply@anthropic.com>"
 
 msg_file="$1"
