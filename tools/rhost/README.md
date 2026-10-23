@@ -63,6 +63,7 @@ Saves are user data: `_saves/` is gitignored, never pushed.
 | module placement (five game DLLs prefer 0x10000000) | fixed slots inside rhost's image hole; DLL unload/reload like Windows (`rh_load.c`) |
 | kernel handles; file-view addresses (the 248 MB CPR) | sequence-numbered fakes; a fixed view window 0x80000000.. (`rh_handles.c`) |
 | system-DLL garbage on retail's stack (MSVC6 std::string's uninitialized allocator byte, quirk #98) | every external call on a system stack, callbacks back on the retail stack (`rh_scrub.c`) |
+| uninitialized heap reads (quirk #105: a recycled block's stale pointer crashed a building click) | `uninit-fix`: arena + every module's MSVC6 small-block allocations zeroed (`--no-uninit-fix`) |
 | MFC handle-map buckets keyed by handle values (quirk #99) | `mfc-hash-fix`: 3 hash sites hash a first-seen sequence number (`--no-mfc-hash-fix`) |
 | stored HWND/HMENU/HDC/HHOOK values, wrapper COM pointers | masked by address: `volatile.txt` (calibrated by `det --calibrate`), handle values recorded into dumps |
 | Miles audio thread | Miles replaced: silent virtual-time playback (`rh_miles.c`) |
@@ -70,7 +71,7 @@ Saves are user data: `_saves/` is gitignored, never pushed.
 | config, saves, registry, OS version, drives, file times, cmdline, environment | canonical `cfg/`, overlay (game dir read-only, `save\` whited out), in-memory registry, fixed values (`rh_files.c`, `rhost.c`) |
 | OS input, activation, paint, timers, broadcasts | scripted queue + window-procedure filter + synthetic activation (`rh_input.c`, `rh_display.c`) |
 
-Residual run-to-run differences: only the address-masked slots (19 today). `det` fails on any other
+Residual run-to-run differences: only the address-masked slots (23 today). `det` fails on any other
 class of difference.
 
 ## The hidden display

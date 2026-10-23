@@ -3815,3 +3815,30 @@ and mirror them.
 > 📍 `src/ships.c` (ship_add_cargo / ship_stow_cargo), `src/warehouse.c` (office_stow_cargo),
 > `src/trade_op.c` (office_add_cargo), `src/econ_tick.c` (econ_merchant_favour_decay);
 > oracles in `tools/rhost/rh_hooks.c`.
+
+## 105. Retail reads uninitialized heap: the building-interior scene's mode `+0x1d30` is never initialized — on rhost's recycled heap the first building click wrote through a NULL frame array
+
+The building-interior scene object (per frame `FUN_005c94f0`; init `FUN_005c9d90` sets the mode from
+its argument) has no constructor write to its mode dword `+0x1d30`. It is only written by init, by the
+close path (`0x5c94ac`: -1) and by two mode switches (`0x5cb08c`: 4, `0x5cb7a3`: 5). On a building's
+first frame, `FUN_005c94f0` checks `mode > 0` together with the animations option (settings `+0x16c`,
+copied to `dword_6CC3E8+0x24`). If both hold, it plays the interior animation through the shared
+animation object `dword_6CC7F4` (ctor `FUN_0046afb0`: frame array `+4` = NULL, kind `+0x38` = 0xFF).
+Its idle path calls the frame loader `FUN_0046b110(kind 8)` directly, assuming the allocator
+`FUN_0046b710` ran in init. With a garbage mode, init never ran, and the loader stores the frame
+through NULL: AV at `0x46b49d`.
+
+On the owner's Windows heap the field reads <= 0 (the game works). On rhost's arena (LIFO size-class
+reuse) the block's previous owner (`0x54f442`, frame 332 of new-game setup) had left a heap pointer
+there, so the owner's first `record` (campaign start, Lübeck, 13 May 1300, a click on the church)
+crashed. Separately, `FUN_005cbf30` frees the frames (`FUN_0046b0c0`) without resetting the kind
+(the other release site `0x5cd4f8` sets 0xFF): a second latent path to the same NULL store.
+
+rhost: uninit-fix (OpenSummoners' site D) zeroes every block retail is handed: the rh_heap arena
+(HeapAlloc, and in-place realloc growth) and each module's MSVC6 `___sbh_alloc_block`
+(exe 0x640586, SGL 0x50375f5, Archiver/AIM/VTO), through a fixed-VA asm stub.
+`--no-uninit-fix` is raw retail. With the fix, the recording replays into the church interior. The
+new-game scenario's end RNG also changed (f76ff484 -> 4ed17c1b): stale heap bytes were steering game
+logic elsewhere too. Regression scenario: `tests/scenarios/rh-campaign-church`.
+
+> 📍 `tools/rhost/rhost.c` (uninit_fix_install / rh_uninit_on_map), `tools/rhost/rh_heap.c`.

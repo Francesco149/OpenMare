@@ -7,6 +7,19 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-10-23 (pm125) — the owner's first recording crashed on a building click: retail reads uninitialized heap (quirk #105) → uninit-fix; the play becomes scenario `rh-campaign-church`
+
+The owner played the campaign start (Lübeck, 13 May 1300) and clicked the church. AV at `0x46b49d`:
+the interior-animation frame loader stored through a NULL array. Cause: the building scene's mode
+`+0x1d30` is never initialized by retail, and rhost's recycled heap block held a pointer there, so
+the animation path ran without its allocator. (Traced with `--trap` / `--watch-write` on the replay;
+the recording reproduces the crash exactly.) Fix: OpenSummoners' site D: zero every arena block and
+every module's MSVC6 small-block allocation (fixed-VA stub). The replay now opens the church interior.
+`volatile.txt` 19 → 23 (calibrated); det PASS ×3 (1 hash each); corpus re-blessed, `--check --hybrid`
+PASS 3/3; oracles 0 mismatches. rh-newgame's end RNG changed: stale heap bytes were steering
+logic there too. `FUN_005cbf30` frees the frames without resetting the kind: a second latent path
+(noted in #105).
+
 ## 2026-10-23 (pm124) — record works (it hung invisible); Frida + MCP retired; **gnu11 audit**: port builds `-std=gnu11`, `src/x87.h`, 5 float functions retail-exact by oracle (2 real port bugs)
 
 Same day as pm123; the owner's first round of feedback.

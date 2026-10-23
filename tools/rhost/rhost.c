@@ -66,10 +66,11 @@ void rh_fatal(const char *fmt, ...)
 /* ---- call-site patching (the exe's .text) ---- */
 static uint8_t *g_stub_top;
 #define STUB_LO 0x5f000000u
-int redirect_calls(uint32_t va, void *hook)
+int redirect_calls(uint32_t va, void *hook) { return redirect_calls_in(RT_TEXT_LO, RT_TEXT_LO + RT_TEXT_SZ, va, hook); }
+int redirect_calls_in(uint32_t lo, uint32_t hi, uint32_t va, void *hook)
 {
     int n = 0;
-    for (uint8_t *p = (uint8_t *)(uintptr_t)RT_TEXT_LO, *e = p + RT_TEXT_SZ - 5; p < e; p++) {
+    for (uint8_t *p = (uint8_t *)(uintptr_t)lo, *e = (uint8_t *)(uintptr_t)hi - 5; p < e; p++) {
         if (*p != 0xE8) continue;
         uint32_t tgt = (uint32_t)(uintptr_t)p + 5 + *(int32_t *)(p + 1);
         if (tgt != va) continue;
@@ -518,6 +519,60 @@ static uint32_t __cdecl key_seq(uint32_t key)
     }
     return 0;
 }
+/* ---- uninit-fix (quirk #105; OpenSummoners' site D, its quirk #130): retail reads UNINITIALIZED HEAP ----
+ * The building-interior scene object (`new`ed at game start, 0x5c94f0 runs it per frame) never initializes its
+ * mode +0x1d30: a fresh building screen reads whatever the heap left there. The owner's Windows heap leaves
+ * <= 0 (nothing happens); rhost's arena reused a block whose previous owner (0x54f442, frame 332) stored a heap
+ * pointer there, so the tavern-animation path ran without its frame array (0x46b710 never allocated it) and
+ * wrote through NULL at 0x46b49d — the first recording crashed on its first building click. Zero every block
+ * retail is handed: rh_heap's arena (HeapAlloc: > the SBH threshold) and every module's MSVC6
+ * ___sbh_alloc_block (each links its own CRT), through a fixed-VA asm stub (no host frames on retail's
+ * stack). --no-uninit-fix = raw. */
+static const struct { const char *mod; uint32_t ida_base, va; } SBH_ALLOC[] = {   /* IDA export VAs */
+    { "Patrician3.exe", 0x00400000u, 0x00640586u }, { "ddraw_Dll.dll", 0x05000000u, 0x050375f5u },
+    { "Archiver.dll", 0x10000000u, 0x1000a406u }, { "AIM.dll", 0x10000000u, 0x10014991u }, { "VTO.dll", 0x10000000u, 0x10007bdbu },
+};
+static int g_uninit_on;
+void rh_uninit_on_map(const rh_mod_t *m)
+{
+    if (!g_uninit_on || m->wrapper) return;
+    for (size_t i = 0; i < sizeof SBH_ALLOC / sizeof *SBH_ALLOC; i++) {
+        if (_stricmp(m->name, SBH_ALLOC[i].mod)) continue;
+        uint32_t va = m->base + (SBH_ALLOC[i].va - SBH_ALLOC[i].ida_base);
+        static const uint8_t pro[6] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x14 };   /* push ebp; mov ebp,esp; sub esp,14h */
+        if (va < m->text_lo || va >= m->text_hi || memcmp((void *)(uintptr_t)va, pro, sizeof pro)) {
+            rh_log("uninit-fix: %s ___sbh_alloc_block %08x: not the expected prologue, not hooked\n", m->name, va);
+            return;
+        }
+        /* stub: push [esp+4]; call sbh; add esp,4; test eax,eax; jz done; push edi; push ecx; mov edi,eax;
+         *       mov ecx,[esp+12]; push eax; xor eax,eax; test ecx,ecx; jle skip; rep stosb; skip: pop eax;
+         *       pop ecx; pop edi; done: ret */
+        uint8_t *s = stub_page(), *p = s;
+        *p++ = 0xFF; *p++ = 0x74; *p++ = 0x24; *p++ = 0x04;
+        *p++ = 0xE8; *(int32_t *)p = (int32_t)(va - ((uint32_t)(uintptr_t)p + 4)); p += 4;
+        *p++ = 0x83; *p++ = 0xC4; *p++ = 0x04;
+        *p++ = 0x85; *p++ = 0xC0;
+        *p++ = 0x74; *p++ = 20;
+        *p++ = 0x57; *p++ = 0x51; *p++ = 0x89; *p++ = 0xC7;
+        *p++ = 0x8B; *p++ = 0x4C; *p++ = 0x24; *p++ = 0x0C;
+        *p++ = 0x50; *p++ = 0x31; *p++ = 0xC0;
+        *p++ = 0x85; *p++ = 0xC9; *p++ = 0x7E; *p++ = 0x02;
+        *p++ = 0xF3; *p++ = 0xAA;
+        *p++ = 0x58; *p++ = 0x59; *p++ = 0x5F;
+        *p++ = 0xC3;
+        g_stub_top = (uint8_t *)(((uintptr_t)p + 15) & ~(uintptr_t)15);
+        int n = redirect_calls_in(m->text_lo, m->text_hi, va, s);
+        rh_log("uninit-fix: %s ___sbh_alloc_block %08x: %d call sites zero their blocks (stub %08x)\n", m->name, va, n,
+               (uint32_t)(uintptr_t)s);
+        return;
+    }
+}
+static void uninit_fix_install(void)
+{
+    rh_heap_zero_alloc = 1;
+    g_uninit_on = 1;
+    for (int i = 0; i < g_nmods; i++) if (!g_mods[i].unloaded) rh_uninit_on_map(&g_mods[i]);
+}
 static int mfc_hash_fix_install(void)
 {
     static const struct { uint32_t va; uint8_t reg; } SITES[] = { { 0x64ee64u, 0xC6 /* esi */ }, { 0x64ee9eu, 0xC7 /* edi */ }, { 0x64ef21u, 0xC7 } };
@@ -649,7 +704,7 @@ static void usage(void)
                     "  [--realtime] [--dump-at F[,F|end]] [--shot-at F[,F|end]] [--shot-every N] [--hash-every N] [--fb-hash]\n"
                     "  [--log-every N] [--hook SPEC] [--coverage F] [--tail N] [--watch VA,..] [--watch-write VA@F,..]\n"
                     "  [--trap VA,..] [--trap-max N] [--trap-frames A-B] [--creep-after N] [--screen WxH] [--show] [--show-at X,Y] [--oracle NAME[:N]]\n"
-                    "  [--no-arena] [--no-overlay] [--no-fiber] [--no-scrub] [--no-mfc-hash-fix] [--log-files|heap|ext|load|input|miles|thread|win]\n");
+                    "  [--no-arena] [--no-overlay] [--no-fiber] [--no-scrub] [--no-mfc-hash-fix] [--no-uninit-fix] [--log-files|heap|ext|load|input|miles|thread|win]\n");
     ExitProcess(2);
 }
 static void parse_list(const char *s, uint32_t *out, int *n, int max)
@@ -694,6 +749,7 @@ static void parse(int argc, char **argv)
         else if (!strcmp(a, "--no-fiber")) O.no_fiber = 1;
         else if (!strcmp(a, "--no-scrub")) O.no_scrub = 1;
         else if (!strcmp(a, "--no-mfc-hash-fix")) O.no_mfc_hash_fix = 1;
+        else if (!strcmp(a, "--no-uninit-fix")) O.no_uninit_fix = 1;
         else if (!strcmp(a, "--log-files")) O.log_files = 1;
         else if (!strcmp(a, "--log-heap")) O.log_heap = 1;
         else if (!strcmp(a, "--log-ext")) O.log_ext = 1;
@@ -868,6 +924,7 @@ int main(int argc, char **argv)
     if (np != 3 || ns != 2) rh_fatal("engine call sites: present %d (want 3), srand %d (want 2)", np, ns);
     rh_log("hooks: present %d sites, srand %d\n", np, ns);
     if (!O.no_mfc_hash_fix) rh_log("mfc-hash-fix: %d/3 CMapPtrToPtr hash sites hash a first-seen sequence number\n", mfc_hash_fix_install());
+    if (!O.no_uninit_fix) uninit_fix_install();
     load_volatile();
     rh_hooks_install();
     if (O.coverage) cov_install();

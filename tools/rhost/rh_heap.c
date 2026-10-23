@@ -238,7 +238,7 @@ static LPVOID WINAPI my_HeapReAlloc(HANDLE h, DWORD fl, LPVOID p, SIZE_T n)
     void *r = NULL;
     if (!hd) { unlock(); bad_ptr("HeapReAlloc", p); return NULL; }
     if (n <= hd->cap && (hd->cls == CLS_LARGE ? n > 0x10000u : n <= 0x10000u)) {
-        if ((fl & HEAP_ZERO_MEMORY) && n > hd->req) memset((uint8_t *)p + hd->req, 0, n - hd->req);
+        if (((fl & HEAP_ZERO_MEMORY) || rh_heap_zero_alloc) && n > hd->req) memset((uint8_t *)p + hd->req, 0, n - hd->req);
         hd->req = (uint32_t)n; r = p;
     } else if (!(fl & HEAP_REALLOC_IN_PLACE_ONLY)) {
         r = arena_alloc((uint32_t)n, 0);

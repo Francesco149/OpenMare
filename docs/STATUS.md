@@ -71,7 +71,8 @@ deterministic; port functions are verified against it on identical state.
 - ☐ Wine target (headless logic oracle on maximus), like the siblings.
 
 ### Human queue
-1. Record a first real play: `python3 tools/rhost/rhost.py record rh-trade-1` (a window appears
+1. Record a first real play: `python3 tools/rhost/rhost.py record rh-trade-1` (the first attempt's
+   crash on clicking the church is fixed — quirk #105, kept as `rh-campaign-church`; a window appears
    at the top centre of the Windows desktop, taskbar button flashing; click into it once, then
    play: new game → open the market → buy/sell → Alt+F4 or Pause to stop; Ctrl-C aborts). Then
    `rhost.py det rh-trade-1 -n 3` must PASS.

@@ -69,7 +69,7 @@ typedef struct {
     int realtime;               /* pace presents at 50 Hz wall clock (human play) */
     int quiet;                  /* window off-screen, never activated, no taskbar button (default) */
     int show_at, show_x, show_y; /* --show-at X,Y: the --show window's position (default: top centre of the real screen) */
-    int no_arena, no_overlay, no_fiber, no_scrub, no_mfc_hash_fix, fb_hash;
+    int no_arena, no_overlay, no_fiber, no_scrub, no_mfc_hash_fix, no_uninit_fix, fb_hash;
     int log_files, log_heap, log_ext, log_load, log_input, log_miles, log_thread, log_win;
     const char *coverage;
     const char *hooks;          /* hook spec, see rh_hooks.c */
@@ -93,6 +93,8 @@ void rh_vadvance(uint32_t ms);     /* time passes (a Sleep) */
 void rh_clock_save(uint32_t s[3]);
 void rh_clock_restore(const uint32_t s[3]);
 int  redirect_calls(uint32_t va, void *hook);   /* every E8 rel32 call to va in the exe's .text */
+int  redirect_calls_in(uint32_t lo, uint32_t hi, uint32_t va, void *hook);   /* ... in [lo, hi) */
+void rh_uninit_on_map(const rh_mod_t *m);      /* uninit-fix: zero the module's small-block allocations */
 void *rh_fixed_alloc(size_t n);     /* host objects retail may point at: fixed VA */
 int  rh_fixed_in(uint32_t v);
 uint32_t rh_retail_rng(void);       /* the main thread's CRT rand state (0 before the CRT is up) */
