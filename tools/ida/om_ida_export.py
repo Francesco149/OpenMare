@@ -454,9 +454,12 @@ for ea in idautils.Functions():
         fa.write("\n")
     fc.write("/* ===== %s @ 0x%08x (%d bytes)%s ===== */\n" % (name, ea, size, " [FLIRT lib]" if lib else ""))
     try:
-        cfunc = ida_hexrays.decompile(ea)
+        hf = ida_hexrays.hexrays_failure_t()
+        cfunc = ida_hexrays.decompile(ea, hf)
+        if cfunc is None:   # Hex-Rays fails some functions transiently (the set varies run to run): once more, uncached
+            cfunc = ida_hexrays.decompile(ea, hf, ida_hexrays.DECOMP_NO_CACHE)
         if cfunc is None:
-            raise RuntimeError("decompile returned None")
+            raise RuntimeError("decompile returned None: %s (code %d at %x)" % (hf.desc(), hf.code, hf.errea))
         fc.write(str(cfunc) + "\n\n")
     except Exception as e:
         fails.append(ea)

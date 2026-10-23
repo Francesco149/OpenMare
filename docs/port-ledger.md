@@ -56,11 +56,11 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4c78b0 | sub_4C78B0 | 129 | trade_window.h |
 | 0x4caad0 | sub_4CAAD0 | 126 | menu_scene.h |
 | 0x4d32f0 | gw70_read_4D32F0 | 147 | worldsave.c, worldsave.h |
-| 0x4d4bc0 | worldsave_blk4_free_4D4BC0 | 155 | worldsave.c, worldsave.h |
+| 0x4d4bc0 | worldsave_blk4_read_4D4BC0 | 155 | worldsave.c, worldsave.h |
 | 0x4d4dd0 | sub_4D4DD0 | 165 | ships.h |
-| 0x4d6350 | worldsave_pendops_free_4D6350 | 343 | worldsave.c, worldsave.h |
+| 0x4d6350 | worldsave_pendops_read_4D6350 | 343 | worldsave.c, worldsave.h |
 | 0x4d6530 | sub_4D6530 | 326 | ships.h |
-| 0x4d81e0 | worldsave_timerops_free_4D81E0 | 825 | worldsave.c, worldsave.h |
+| 0x4d81e0 | worldsave_timerops_read_4D81E0 | 825 | worldsave.c, worldsave.h |
 | 0x4d85c0 | sub_4D85C0 | 1126 | worldsave.h |
 | 0x4d8db0 | sub_4D8DB0 | 30 | ships.h |
 | 0x4d8dd0 | sub_4D8DD0 | 158 | worldsave.h |
@@ -81,7 +81,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4febb0 | sub_4FEBB0 | 21 | worldsave.c |
 | 0x4febd0 | office_ctor_defaults_4FEBD0 | 342 | worldsave.c, worldsave.h |
 | 0x4feff0 | office_read_4FEFF0 | 736 | worldsave.c, worldsave.h |
-| 0x4ff6f0 | sub_4FF6F0 | 137 | warehouse.c, warehouse.h |
+| 0x4ff6f0 | office_stow_cargo_4FF6F0 | 137 | warehouse.c, warehouse.h |
 | 0x5006f0 | econ_tick_office_weekly_5006F0 | 174 | econ_tick.c, econ_tick.h |
 | 0x5007a0 | office_add_cargo_5007A0 | 115 | trade_op.c, trade_op.h, warehouse.c |
 | 0x500820 | econ_tick_office_daily_500820 | 152 | econ_tick.c, econ_tick.h |
@@ -149,7 +149,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x517990 | ship_read_517990 | 639 | worldsave.c, worldsave.h |
 | 0x517fe0 | ship_add_cargo_517FE0 | 219 | ships.c, ships.h |
 | 0x5180c0 | ship_stow_cargo_5180C0 | 259 | ships.c, ships.h |
-| 0x5182b0 | sub_5182B0 | 420 | outfitting.c, ships.c, ships.h (+1) |
+| 0x5182b0 | sub_5182B0 | 420 | outfitting.c, ships.c, ships.h (+2) |
 | 0x518860 | sub_518860 | 785 | ships.c, ships.h |
 | 0x518b80 | sub_518B80 | 474 | ships.h |
 | 0x519b50 | sub_519B50 | 70 | ships.h |
@@ -180,7 +180,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x52e1d0 | econ_price_sell_52E1D0 | 596 | economy.c, economy.h |
 | 0x52e430 | econ_price_buy_52E430 | 713 | economy.c, economy.h |
 | 0x52f3e0 | econ_solve_affordable_52F3E0 | 313 | economy.c, economy.h |
-| 0x52fb60 | worldsave_free_52FB60 | 1741 | worldsave.c, worldsave.h |
+| 0x52fb60 | worldsave_gw_read_52FB60 | 1741 | worldsave.c, worldsave.h |
 | 0x5303c0 | merchant_at_5303C0 | 24 | econ_tick.c, minimap.c, trade_op.h (+1) |
 | 0x530400 | office_at_530400 | 40 | mtrack.c |
 | 0x5308a0 | sub_5308A0 | 1168 | office.c, office.h, op_queue.c (+1) |

@@ -1849,17 +1849,6 @@ static const uint8_t *pendop_read(ws_pendop_t *op, const uint8_t *cur,
 }
 
 /* ── FUN_004d6350 @ 0x4d6350 — the pending-operations container ── */
-void worldsave_pendops_free(ws_pendops_t *po)
-{
-    uint16_t i, n = ws_u16(po->img, 0x6);
-    if (po->ops) {
-        for (i = 0; i < n; i++)
-            free(po->ops[i].blob);
-        free(po->ops);
-    }
-    memset(po, 0, sizeof(*po));
-}
-
 int worldsave_pendops_read(ws_pendops_t *po, const uint8_t *cur,
                            const uint8_t *end, const uint8_t **cursor_out)
 {
@@ -1898,13 +1887,18 @@ fail:
     return 0;
 }
 
-/* ── FUN_004d4bc0 @ 0x4d4bc0 — block 4: a u16 + count x 0xdc verbatim ── */
-void worldsave_blk4_free(ws_blk4_t *b4)
+void worldsave_pendops_free(ws_pendops_t *po)
 {
-    free(b4->recs);
-    memset(b4, 0, sizeof(*b4));
+    uint16_t i, n = ws_u16(po->img, 0x6);
+    if (po->ops) {
+        for (i = 0; i < n; i++)
+            free(po->ops[i].blob);
+        free(po->ops);
+    }
+    memset(po, 0, sizeof(*po));
 }
 
+/* ── FUN_004d4bc0 @ 0x4d4bc0 — block 4: a u16 + count x 0xdc verbatim ── */
 int worldsave_blk4_read(ws_blk4_t *b4, const uint8_t *cur,
                         const uint8_t *end, const uint8_t **cursor_out)
 {
@@ -1931,20 +1925,15 @@ fail:
     return 0;
 }
 
+void worldsave_blk4_free(ws_blk4_t *b4)
+{
+    free(b4->recs);
+    memset(b4, 0, sizeof(*b4));
+}
+
 /*
  * ════ the TIMER-WHEEL block (FUN_004d81e0) ════
  */
-
-void worldsave_timerops_free(ws_timerops_t *to)
-{
-    uint16_t i, n = ws_u16(to->img, 0xc);
-    if (to->recs) {
-        for (i = 0; i < n; i++)
-            free(to->recs[i].blob);
-        free(to->recs);
-    }
-    memset(to, 0, sizeof(*to));
-}
 
 int worldsave_timerops_read(ws_timerops_t *to, const uint8_t *cur,
                             const uint8_t *end, const uint8_t **cursor_out)
@@ -2021,43 +2010,18 @@ fail:
     return 0;
 }
 
-/* ── FUN_0052fb60 @ 0x52fb60 — the GAME_WORLD block (header + towns) ── */
-
-void worldsave_free(worldsave_t *ws)
+void worldsave_timerops_free(ws_timerops_t *to)
 {
-    uint32_t i, n = ws_town_count(ws);
-    uint16_t m = ws_merchant_count(ws);
-    if (ws->towns) {
-        for (i = 0; i < n; i++) {
-            free(ws->towns[i].bld);
-            free(ws->towns[i].grid);
-            free(ws->towns[i].nodes);
-        }
-        free(ws->towns);
+    uint16_t i, n = ws_u16(to->img, 0xc);
+    if (to->recs) {
+        for (i = 0; i < n; i++)
+            free(to->recs[i].blob);
+        free(to->recs);
     }
-    free(ws->town_dist);
-    if (ws->townext) {
-        for (i = 0; i < n; i++) {
-            free(ws->townext[i].list1);
-            free(ws->townext[i].list2);
-        }
-        free(ws->townext);
-    }
-    free(ws->gw70);
-    free(ws->offices);
-    if (ws->merchants) {
-        for (i = 0; i < m; i++) {
-            int k;
-            for (k = 0; k < 10; k++)
-                free(ws->merchants[i].route[k]);
-        }
-        free(ws->merchants);
-    }
-    for (i = 0; i < 16; i++)
-        free(ws->slot16[i]);
-    free(ws->enodes);
-    memset(ws, 0, sizeof(*ws));
+    memset(to, 0, sizeof(*to));
 }
+
+/* ── FUN_0052fb60 @ 0x52fb60 — the GAME_WORLD block (header + towns) ── */
 
 int worldsave_gw_read(worldsave_t *ws, const uint8_t *cur, const uint8_t *end,
                       unsigned ver, const uint8_t **cursor_out)
@@ -2237,6 +2201,42 @@ fail:
     worldsave_free(ws);
     *cursor_out = NULL;
     return 0;
+}
+
+void worldsave_free(worldsave_t *ws)
+{
+    uint32_t i, n = ws_town_count(ws);
+    uint16_t m = ws_merchant_count(ws);
+    if (ws->towns) {
+        for (i = 0; i < n; i++) {
+            free(ws->towns[i].bld);
+            free(ws->towns[i].grid);
+            free(ws->towns[i].nodes);
+        }
+        free(ws->towns);
+    }
+    free(ws->town_dist);
+    if (ws->townext) {
+        for (i = 0; i < n; i++) {
+            free(ws->townext[i].list1);
+            free(ws->townext[i].list2);
+        }
+        free(ws->townext);
+    }
+    free(ws->gw70);
+    free(ws->offices);
+    if (ws->merchants) {
+        for (i = 0; i < m; i++) {
+            int k;
+            for (k = 0; k < 10; k++)
+                free(ws->merchants[i].route[k]);
+        }
+        free(ws->merchants);
+    }
+    for (i = 0; i < 16; i++)
+        free(ws->slot16[i]);
+    free(ws->enodes);
+    memset(ws, 0, sizeof(*ws));
 }
 
 /* ══ the AI-PLAYER / PIRATE block (FUN_00611ae0, the sixth sub-block) —

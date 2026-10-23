@@ -24238,7 +24238,7 @@
   },
   {
    "va": "0x4d4bc0",
-   "name": "worldsave_blk4_free_4D4BC0",
+   "name": "worldsave_blk4_read_4D4BC0",
    "size": 155,
    "is_thunk": false,
    "lib": false,
@@ -24396,7 +24396,7 @@
   },
   {
    "va": "0x4d6350",
-   "name": "worldsave_pendops_free_4D6350",
+   "name": "worldsave_pendops_read_4D6350",
    "size": 343,
    "is_thunk": false,
    "lib": false,
@@ -24680,7 +24680,7 @@
   },
   {
    "va": "0x4d81e0",
-   "name": "worldsave_timerops_free_4D81E0",
+   "name": "worldsave_timerops_read_4D81E0",
    "size": 825,
    "is_thunk": false,
    "lib": false,
@@ -27460,7 +27460,7 @@
   },
   {
    "va": "0x4ff6f0",
-   "name": "sub_4FF6F0",
+   "name": "office_stow_cargo_4FF6F0",
    "size": 137,
    "is_thunk": false,
    "lib": false,
@@ -29970,7 +29970,8 @@
     "src/outfitting.c",
     "src/ships.c",
     "src/ships.h",
-    "src/worldsave.c"
+    "src/worldsave.c",
+    "src/worldsave.h"
    ]
   },
   {
@@ -32199,7 +32200,7 @@
   },
   {
    "va": "0x52fb60",
-   "name": "worldsave_free_52FB60",
+   "name": "worldsave_gw_read_52FB60",
    "size": 1741,
    "is_thunk": false,
    "lib": false,
