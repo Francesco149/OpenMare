@@ -7,10 +7,15 @@
   rhost.py boot [--frames N]              no input: boot → intro (stubbed) → main menu (smoke test)
   rhost.py run SCEN|TRACE.jsonl [..]      replay scenario(s) (tests/scenarios/<SCEN>/trace.jsonl)
   rhost.py det SCEN|boot [-n N] [--calibrate]   N runs, dump at end, diff (the determinism gate)
-  rhost.py corpus [--only RE] [--check|--bless] every scenario; expected.json gate
+  rhost.py corpus [--only RE] [--check [--bless-missing]|--bless]   every scenario; expected.json gate
   rhost.py verify [--only RE]             every scenario × every shadow hook → evidence table
   rhost.py oracle NAME|all [-n N]         retail's function called directly on N crafted inputs vs the port
-  rhost.py record NAME [--save DIR|TGZ]   HUMAN PLAY on the Windows desktop (visible, realtime) → trace
+  rhost.py endsave SCEN [--refresh]       replay SCEN (hidden), store the disk state it ends with (its saves +
+                                          P2.CFG) content-addressed in tests/scenarios/_saves → its path
+                                          (cached by the trace's sha256 in _saves/endsaves.json)
+  rhost.py record NAME [--save S | --from SCEN]   HUMAN PLAY on the Windows desktop (visible, realtime) → trace;
+                                          --save BLOB|SAVEDIR|SHA-prefix|SCEN (the disk SCEN starts from),
+                                          --from SCEN = the disk SCEN ENDS with (cached, else replayed)
   rhost.py coverage [SCEN..]              first-hit coverage of every IDA function (p3 + sgl)
   rhost.py diff A.rhs B.rhs               classify the differences between two dumps
   rhost.py prune [--hours H]              drop Windows run dirs older than H hours
@@ -24,6 +29,9 @@ batches at the same time. The game window never appears on the desktop (rh_displ
 """
 import argparse
 import datetime
+import gzip
+import hashlib
+import io
 import json
 import os
 import re
@@ -45,6 +53,11 @@ WIN = os.environ.get("RHOST_WIN", "win")
 WROOT = "C:\\om-rhost"
 WEXE = os.environ.get("RHOST_WEXE", "om-rhost.exe")   # distinct process name from the siblings' rhost / oss- / ol2- / de-rhost
 VOLATILE = os.path.join(HERE, "volatile.txt")
+# a run's disk state (<rundir>\disk: the game's own files — save\<profile>\*.pat/.pst, P2.CFG) as a
+# content-addressed blob; user data → gitignored, never pushed
+SAVES = os.path.join(SCEN, "_saves")
+ENDSAVES = os.path.join(SAVES, "endsaves.json")   # trace sha256 → the blob a replay of that trace ends with
+BLOB_SUFFIX = ".disk.tgz"
 SSH_NOISE = re.compile(r"post-quantum|pq\.html|may need to be upgraded|store now, decrypt later")
 # hooks every `verify` / `corpus --hybrid` exercises (rh_hooks.c rows)
 VERIFY_HOOKS = ["econ_price_sell", "econ_price_buy", "econ_favour_decay"]
@@ -150,30 +163,166 @@ def trace_meta(tr):
     return meta
 
 
-def scenario_inputs(name):
-    """→ (trace path, save dir/tgz or None)"""
+def scenario_trace(name):
+    """→ (trace path, its dir)"""
     if name.endswith(".jsonl") and os.path.exists(name):
         tr = os.path.abspath(name)
-        d = os.path.dirname(tr)
-    else:
-        d = os.path.join(SCEN, name)
-        tr = os.path.join(d, "trace.jsonl")
+        return tr, os.path.dirname(tr)
+    d = os.path.join(SCEN, name)
+    return os.path.join(d, "trace.jsonl"), d
+
+
+def scenario_inputs(name):
+    """→ (trace path, the disk blob / save dir it starts from, or None). A missing blob whose savefile line names
+    the scenario it came from ({"savefile": ..., "from": SCEN}) is rebuilt by replaying SCEN (blobs are gitignored)."""
+    tr, d = scenario_trace(name)
     if not os.path.exists(tr):
         raise SystemExit(f"no trace: {tr}")
     save = None
     for line in open(tr):
         line = line.strip()
         if line.startswith("{") and '"savefile"' in line:
-            ref = re.search(r'"savefile"\s*:\s*"([^"]*)"', line).group(1)
-            save = None if ref == "@fresh" else os.path.normpath(os.path.join(d, ref))
+            ref = json.loads(line)
+            save = None if ref["savefile"] == "@fresh" else os.path.normpath(os.path.join(d, ref["savefile"]))
+            if save and not os.path.exists(save):
+                if not ref.get("from"):
+                    raise SystemExit(f"{name}: its save {save} is missing (and the trace names no scenario to rebuild it from)")
+                print(f"[{name} starts from a save {ref['from']} ends with; not in {os.path.relpath(SAVES, ROOT)}: rebuilding]")
+                got = end_save(ref["from"])
+                if os.path.basename(got) != os.path.basename(save):
+                    raise SystemExit(f"{name}: {ref['from']} now ends with {os.path.basename(got)}, not the recorded "
+                                     f"{os.path.basename(save)} (its replay changed: rerecord, or restore the blob)")
     return tr, save
 
 
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def store_disk(src, prefix=""):
+    """the files under SRC (a run's disk dir; prefix "save/" for a bare save dir) → the blob in _saves holding them,
+    None when SRC has no file. The blob is a canonical .tgz (members sorted, no times / owners), named by the sha256
+    of its tar bytes, so the same disk state is one file whichever run produced it."""
+    entries = []
+    for dp, dns, fns in os.walk(src):
+        for n in dns + fns:
+            full = os.path.join(dp, n)
+            entries.append((prefix + os.path.relpath(full, src).replace(os.sep, "/"), full))
+    if not any(os.path.isfile(f) for _, f in entries):
+        return None
+    raw = io.BytesIO()
+    with tarfile.open(fileobj=raw, mode="w", format=tarfile.USTAR_FORMAT) as t:
+        for rel, full in sorted(entries, key=lambda e: e[0].lower()):
+            ti = tarfile.TarInfo(rel)
+            ti.mtime, ti.uid, ti.gid, ti.uname, ti.gname = 0, 0, 0, "", ""
+            if os.path.isdir(full):
+                ti.type, ti.mode = tarfile.DIRTYPE, 0o755
+                t.addfile(ti)
+            else:
+                ti.mode, ti.size = 0o644, os.path.getsize(full)
+                with open(full, "rb") as f:
+                    t.addfile(ti, f)
+    data = raw.getvalue()
+    blob = os.path.join(SAVES, hashlib.sha256(data).hexdigest() + BLOB_SUFFIX)
+    if not os.path.exists(blob):
+        os.makedirs(SAVES, exist_ok=True)
+        open(blob + ".tmp", "wb").write(gzip.compress(data, mtime=0))
+        os.replace(blob + ".tmp", blob)
+    return blob
+
+
+def blob_files(blob):
+    """'save/Kam/AUTO.pat 193236, ...' — what a blob holds"""
+    with tarfile.open(blob) as t:
+        return ", ".join(f"{m.name} {m.size}" for m in t.getmembers() if m.isfile())
+
+
+def save_arg(s):
+    """--save S → a blob: a .disk.tgz path, a save dir (the game's save\\: stored as a blob), a scenario name (the disk
+    it starts from) or a unique sha prefix of a blob in _saves"""
+    if os.path.isdir(s):
+        blob = store_disk(s, prefix="save/")
+        if not blob:
+            raise SystemExit(f"--save {s}: no files in that save dir")
+        return blob
+    if os.path.isfile(s):
+        return os.path.abspath(s)
+    if os.path.exists(scenario_trace(s)[0]):
+        save = scenario_inputs(s)[1]
+        if not save:
+            raise SystemExit(f"--save {s}: that scenario starts fresh (use --from {s} for the disk it ends with)")
+        return save
+    hits = [f for f in (os.listdir(SAVES) if os.path.isdir(SAVES) else []) if f.startswith(s) and f.endswith(BLOB_SUFFIX)]
+    if len(hits) != 1:
+        raise SystemExit(f"--save {s}: not a path, scenario or _saves sha" + (f" ({len(hits)} blobs match)" if hits else ""))
+    return os.path.join(SAVES, hits[0])
+
+
+def endsave_db():
+    return json.load(open(ENDSAVES)) if os.path.exists(ENDSAVES) else {}
+
+
+def end_save(name, refresh=False):
+    """the disk state scenario NAME ends with (its saves + P2.CFG): replayed hidden in rhost, or cached by the trace's
+    sha256 (the trace includes its savefile line, so its start state too) → the blob's path"""
+    tr, start = scenario_inputs(name)
+    key = sha256_file(tr)
+    e = endsave_db().get(key)
+    if e and not refresh and os.path.exists(os.path.join(SAVES, e["save"])):
+        print(f"[{name} ends with {e['save'][:16]} (f{e['frame']}; cached in {os.path.relpath(ENDSAVES, ROOT)})]")
+        return os.path.join(SAVES, e["save"])
+    print(f"[replaying {name} (hidden) for the disk state it ends with]", flush=True)
+    a = argparse.Namespace(jobs=1)
+    batch, bdir, res, out = run_batch(a, [(name, tr, start)], "endsave-" + name, fetch=("rhost.log", "disk/"))
+    r = res.get(name, {})
+    if r.get("status") != "ok":
+        raise SystemExit(f"{name}: the replay did not finish ok ({r or out[-2000:]})")
+    blob = store_disk(os.path.join(bdir, name, "disk"))
+    if not blob:
+        raise SystemExit(f"{name} leaves no file on disk: nothing to start from")
+    remember_end_save(tr, blob, r.get("frame"), name)
+    rec = trace_meta(tr).get("disk")
+    if rec:
+        same = rec == os.path.basename(blob).split(".")[0]
+        print(f"[the recording itself ended with {rec[:16]}: {'the replay matches it' if same else 'the replay DIFFERS'}]")
+    print(f"[{name} ends with {os.path.basename(blob)[:16]} (f{r.get('frame')}): {blob_files(blob)}]")
+    return blob
+
+
+def remember_end_save(trace, blob, frame, name):
+    db = endsave_db()
+    db[sha256_file(trace)] = {"save": os.path.basename(blob), "frame": frame, "scenario": name}
+    os.makedirs(SAVES, exist_ok=True)
+    json.dump(db, open(ENDSAVES + ".tmp", "w"), indent=1, sort_keys=True)
+    os.replace(ENDSAVES + ".tmp", ENDSAVES)
+
+
+def capture_end_saves(a, runs, bdir, res):
+    """every pure retail replay that ran its whole trace stores the disk state it ended with (_saves + the endsaves
+    cache, so `record --from` needs no extra replay) → {run: blob}. Hybrid (replace:) and --frames-cut runs don't."""
+    if "replace:" in (getattr(a, "hook", None) or "") or getattr(a, "frames", None):
+        return {}
+    got = {}
+    for name, trace, save, *over in runs:
+        r = res.get(name, {})
+        if not trace or over or r.get("status") != "ok" or r.get("complete") != "1":
+            continue
+        blob = store_disk(os.path.join(bdir, name, "disk"))
+        if blob:
+            remember_end_save(trace, blob, r.get("frame"), name)
+            got[name] = blob
+    return got
+
+
 def stage_save(save, rdir):
-    """a save = the game's save\\ dir: a directory or a .tar.gz of one → <rundir>\\save"""
-    dst = os.path.join(rdir, "save")
+    """a run's starting disk → <rundir>\\disk: a blob (game-relative members) or a bare save dir (→ disk\\save)"""
+    dst = os.path.join(rdir, "disk")
     if os.path.isdir(save):
-        shutil.copytree(save, dst)
+        shutil.copytree(save, os.path.join(dst, "save"))
     else:
         os.makedirs(dst)
         with tarfile.open(save) as t:
@@ -290,6 +439,10 @@ def run_batch(a, runs, tag, fetch=("rhost.log",)):
             results.setdefault(cur + "#notes", []).append(line.strip())
     for name, *_ in runs:
         for f in fetch:
+            if f.endswith("/"):      # a directory (disk/: the local copy is only what was staged — replace it)
+                shutil.rmtree(os.path.join(bdir, name, f), ignore_errors=True)
+                scp(f"{WIN}:C:/om-rhost/runs/{batch}/{name}/{f[:-1]}", os.path.join(bdir, name), recursive=True, check=False)
+                continue
             dst = os.path.join(bdir, name) if "*" in f else os.path.join(bdir, name, f)
             scp(f"{WIN}:C:/om-rhost/runs/{batch}/{name}/{f}", dst, check=False)
     print(f"[batch {batch}: {len(runs)} run(s) in {time.time() - t0:.1f}s (-j{a.jobs}) → {bdir}]")
@@ -323,9 +476,11 @@ FETCH = ("rhost.log", "shot_*.png", "stdout.txt", "stderr.txt")
 # ---------------------------------------------------------------- commands
 def cmd_run(a):
     runs = resolve_runs(a.scenarios)
-    fetch = FETCH + (("state_*.rhs",) if a.dump_at else ())
+    fetch = FETCH + (("state_*.rhs",) if a.dump_at else ()) + ("disk/",)
     batch, bdir, res, out = run_batch(a, runs, "run", fetch=fetch)
     print_results(res, [r[0] for r in runs])
+    for n, blob in capture_end_saves(a, runs, bdir, res).items():
+        print(f"    {n} ends with {os.path.basename(blob)[:16]}: {blob_files(blob)}")
     return 0 if all(res.get(r[0], {}).get("status") == "ok" for r in runs) else 1
 
 
@@ -360,8 +515,9 @@ def cmd_det(a):
         tr, save = scenario_inputs(a.scenario)
     a.dump_at = (a.dump_at + ",end") if a.dump_at else "end"
     runs = [(f"r{i}", tr, save) for i in range(a.n)]
-    batch, bdir, res, out = run_batch(a, runs, "det-" + os.path.basename(a.scenario), fetch=("rhost.log", "state_*.rhs"))
+    batch, bdir, res, out = run_batch(a, runs, "det-" + os.path.basename(a.scenario), fetch=("rhost.log", "state_*.rhs", "disk/"))
     print_results(res, [r[0] for r in runs])
+    disks = {r[0]: store_disk(os.path.join(bdir, r[0], "disk")) for r in runs}
     labels = sorted(f for f in os.listdir(os.path.join(bdir, "r0")) if f.startswith("state_") and f.endswith(".rhs")) \
         if os.path.isdir(os.path.join(bdir, "r0")) else []
     bad, learned = 0, set()
@@ -379,6 +535,13 @@ def cmd_det(a):
             bad += len(real)
             learned |= {r[0] for r in rows if r[3] in ("ext-ptr(both)", "ext-ptr(stale)", "handle")}
     sems = {res.get(r[0], {}).get("state_sem") for r in runs}
+    blobs = set(disks.values())
+    if len(blobs) > 1:      # the saves / P2.CFG a run leaves are state too
+        print("--- disk state differs: " + ", ".join(f"{n} {os.path.basename(b or 'none')[:16]}" for n, b in disks.items()))
+        bad += 1
+    elif None not in blobs:
+        print(f"--- disk state identical in all {a.n} runs: {os.path.basename(next(iter(blobs)))[:16]} ({blob_files(next(iter(blobs)))})")
+        capture_end_saves(a, runs[:1], bdir, res)
     print(f"DETERMINISM {'PASS' if not bad else 'FAIL'}: {bad} non-pointer differing dwords; "
           f"semantic hashes: {len(sems)} distinct; external-pointer slots seen: {len(learned)}")
     if a.calibrate and learned:
@@ -404,8 +567,9 @@ def cmd_corpus(a):
         a.hook = ",".join(f"replace:{h}" for h in VERIFY_HOOKS)
     a.fb_hash = True
     runs = resolve_runs(names)
-    batch, bdir, res, out = run_batch(a, runs, "corpus", fetch=FETCH)
+    batch, bdir, res, out = run_batch(a, runs, "corpus", fetch=FETCH + ("disk/",))
     print_results(res, names)
+    capture_end_saves(a, runs, bdir, res)
     rows, bad = [], 0
     for n in names:
         r = res.get(n, {})
@@ -416,6 +580,10 @@ def cmd_corpus(a):
             rows.append(f"{n}\tblessed")
         elif a.check:
             if not os.path.exists(exp_p):
+                if a.bless_missing and not a.hybrid:     # a new scenario joins the corpus (pure retail only)
+                    json.dump(got, open(exp_p, "w"), indent=1)
+                    rows.append(f"{n}\tblessed (new)")
+                    continue
                 rows.append(f"{n}\tno expected.json")
                 bad += 1
                 continue
@@ -489,6 +657,11 @@ def cmd_record(a):
     out_dir = os.path.join(SCEN, a.name)
     if os.path.exists(os.path.join(out_dir, "trace.jsonl")) and not a.force:
         raise SystemExit(f"{out_dir}/trace.jsonl exists (use --force)")
+    if a.save and a.from_:
+        raise SystemExit("--save and --from: pick one")
+    save = end_save(a.from_) if a.from_ else save_arg(a.save) if a.save else None
+    if save:
+        print(f"[starting from {os.path.basename(save)[:16]}: {blob_files(save) if not os.path.isdir(save) else save}]")
     ensure_staged()
     a.show = True
     a.extra = ((a.extra or "") + " --record trace.jsonl").strip()
@@ -498,19 +671,32 @@ def cmd_record(a):
         print("recording: a 'Patrician 3' window opens at the top centre of the Windows desktop (its taskbar button\n"
               "flashes). Click into it once — that click only focuses it — then play. Alt+F4 or Pause ends the\n"
               "recording; Ctrl-C here aborts it (and stops the run on the Windows box).", flush=True)
-    batch, bdir, res, out = run_batch(a, [(a.name, None, a.save)], "record-" + a.name, fetch=("rhost.log", "trace.jsonl"))
+    batch, bdir, res, out = run_batch(a, [(a.name, None, save)], "record-" + a.name, fetch=("rhost.log", "trace.jsonl", "disk/"))
     print_results(res, [a.name])
     src = os.path.join(bdir, a.name, "trace.jsonl")
     if not os.path.exists(src):
         raise SystemExit("no trace recorded")
     os.makedirs(out_dir, exist_ok=True)
     meta = {"recorded": datetime.datetime.now().isoformat(timespec="seconds"), "frames": res.get(a.name, {}).get("frame")}
+    disk = store_disk(os.path.join(bdir, a.name, "disk"))
+    if disk:       # what the recording itself left on disk; `endsave` checks its replay against it
+        meta["disk"] = os.path.basename(disk).split(".")[0]
     with open(os.path.join(out_dir, "trace.jsonl"), "w") as f:
         f.write(json.dumps({"meta": meta}) + "\n")
-        if a.save:
-            f.write(f'{{"savefile": "{os.path.relpath(a.save, out_dir)}"}}\n')
+        if save:
+            ref = {"savefile": os.path.relpath(save, out_dir).replace(os.sep, "/")}
+            if a.from_:
+                ref["from"] = a.from_
+            f.write(json.dumps(ref) + "\n")
         f.write(open(src).read())
     print(f"recorded → {out_dir}/trace.jsonl (verify: rhost.py det {a.name})")
+    if disk:
+        print(f"it left on disk: {blob_files(disk)} (continue from it: rhost.py record NEXT --from {a.name})")
+
+
+def cmd_endsave(a):
+    blob = end_save(a.scenario, refresh=a.refresh)
+    print(blob)
 
 
 def cmd_prune(a):
@@ -546,11 +732,14 @@ def main():
     common(p); p.set_defaults(fn=cmd_det)
     p = sub.add_parser("corpus"); p.add_argument("--only"); p.add_argument("--bless", action="store_true")
     p.add_argument("--check", action="store_true"); p.add_argument("--hybrid", action="store_true")
+    p.add_argument("--bless-missing", action="store_true", help="--check: bless scenarios that have no expected.json yet")
     common(p); p.set_defaults(fn=cmd_corpus)
     p = sub.add_parser("verify"); p.add_argument("--only"); p.add_argument("--hooks"); common(p); p.set_defaults(fn=cmd_verify)
     p = sub.add_parser("coverage"); p.add_argument("--only"); p.add_argument("scenarios", nargs="*"); common(p); p.set_defaults(fn=cmd_coverage)
     p = sub.add_parser("diff"); p.add_argument("a"); p.add_argument("b"); p.add_argument("--show", type=int, default=40); p.set_defaults(fn=cmd_diff)
-    p = sub.add_parser("record"); p.add_argument("name"); p.add_argument("--save"); p.add_argument("--force", action="store_true")
+    p = sub.add_parser("endsave"); p.add_argument("scenario"); p.add_argument("--refresh", action="store_true"); p.set_defaults(fn=cmd_endsave)
+    p = sub.add_parser("record"); p.add_argument("name"); p.add_argument("--save"); p.add_argument("--from", dest="from_")
+    p.add_argument("--force", action="store_true")
     common(p); p.set_defaults(fn=cmd_record)
     p = sub.add_parser("prune"); p.add_argument("--hours", type=float, default=12); p.set_defaults(fn=cmd_prune)
     a = ap.parse_args()

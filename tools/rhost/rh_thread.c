@@ -5,7 +5,8 @@
  * 5000 ms ramping AIL_set_stream_volume down, then pauses + closes the stream and clears the
  * music object's stream / thread fields (+0x08, +0x120). With a real thread, WHEN those fields
  * clear relative to the main thread's frames is OS scheduling. (The network threads 0x54a980 /
- * 0x54b230 run only in multiplayer; the SGL's and VTO's thread code is dead MFC.)
+ * 0x54b230 run only in multiplayer; the SGL's thread code is dead MFC. VTO.dll's MFC thread 0x10003c64
+ * does run in play: rh-trade-1 starts one at f37789 that lives ~86 frames.)
  *
  * Here CreateThread makes a Win32 FIBER. The VC6 CRT (_getptd: errno, the rand seed) and MFC
  * (_AFX_THREAD_STATE) keep per-thread state in TLS, which fibers share — so every TLS index a
@@ -47,6 +48,12 @@ static rthread_t *find(HANDLE h)
     for (int i = 0; i < g_nth; i++) if (g_th[i].ev == h) return &g_th[i];
     return NULL;
 }
+/* a fiber is known by its REAL event handle, so that value must never be reused: retail's CloseHandle of a
+ * thread handle retires only the fake (rh_handles.c), the event stays open for the run. (Closing it let the
+ * kernel hand the same value to MFC's next CreateEvent — the startup event CWinThread::CreateThread waits on —
+ * find() then took it for the dead music fiber, the wait returned at once, and VTO.dll's new thread ran later
+ * on a dead stack frame: AV in _AfxThreadEntry, rh-trade-1 f37790, depending on the process's handle history.) */
+int rh_thread_owns(HANDLE real) { return find(real) != NULL; }
 static void tls_out(rthread_t *t) { for (int i = 0; i < g_ntls; i++) t->tls[i] = TlsGetValue(g_tls_idx[i]); }
 static void tls_in(rthread_t *t) { for (int i = 0; i < g_ntls; i++) TlsSetValue(g_tls_idx[i], t->tls[i]); }
 

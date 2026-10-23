@@ -72,3 +72,7 @@ runs/
 *.swp
 *.swo
 .DS_Store
+
+# ─── Saves / disk-state blobs: user data (rhost.py endsave / record --from) ──
+_saves/
+tests/scenarios/_saves/

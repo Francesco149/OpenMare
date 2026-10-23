@@ -176,7 +176,13 @@ static BOOL WINAPI h_DuplicateHandle(HANDLE sp, HANDLE s, HANDLE tp, LPHANDLE ou
 }
 static HANDLE WINAPI h_CreateFileMappingA(HANDLE f, LPSECURITY_ATTRIBUTES sa, DWORD prot, DWORD hi, DWORD lo, LPCSTR name)
 { (void)name; return F(CreateFileMappingA(RL(f), sa, prot, hi, lo, NULL)); }
-static BOOL WINAPI h_CloseHandle(HANDLE h) { BOOL r = CloseHandle(RL(h)); forget(h); return r; }
+static BOOL WINAPI h_CloseHandle(HANDLE h)
+{
+    HANDLE r = RL(h);
+    BOOL ok = rh_thread_owns(r) ? TRUE : CloseHandle(r);   /* a fiber's event stays open (rh_thread.c find) */
+    forget(h);
+    return ok;
+}
 static BOOL WINAPI h_ReadFile(HANDLE h, LPVOID b, DWORD n, LPDWORD got, LPOVERLAPPED o) { return ReadFile(RL(h), b, n, got, o); }
 static BOOL WINAPI h_WriteFile(HANDLE h, LPCVOID b, DWORD n, LPDWORD put, LPOVERLAPPED o) { return WriteFile(RL(h), b, n, put, o); }
 static DWORD WINAPI h_SetFilePointer(HANDLE h, LONG lo, PLONG hi, DWORD m) { return SetFilePointer(RL(h), lo, hi, m); }

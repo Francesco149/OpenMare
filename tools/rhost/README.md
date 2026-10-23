@@ -20,7 +20,10 @@ python3 tools/rhost/rhost.py corpus --bless                      # (re)write exp
 python3 tools/rhost/rhost.py verify                              # every scenario × every shadow hook → evidence lines
 python3 tools/rhost/rhost.py oracle all [-n N]                   # retail functions called DIRECTLY on N crafted inputs vs the port
 python3 tools/rhost/rhost.py coverage rh-newgame                 # first-hit coverage of every IDA function (p3 + sgl)
-python3 tools/rhost/rhost.py record my-play [--save DIR|TGZ]     # HUMAN PLAY: visible window (click it once) → tests/scenarios/my-play/
+python3 tools/rhost/rhost.py record my-play                      # HUMAN PLAY: visible window (click it once) → tests/scenarios/my-play/
+python3 tools/rhost/rhost.py record my-next --from my-play       # ... starting from the saves (+ P2.CFG) my-play ENDS with
+python3 tools/rhost/rhost.py record my-x --save SAVEDIR|BLOB|SHA # ... from a save dir (the game's save\), a blob, or a sha prefix
+python3 tools/rhost/rhost.py endsave my-play [--refresh]         # the disk state my-play ends with → tests/scenarios/_saves/<sha>.disk.tgz
 python3 tools/rhost/rhost.py diff A.rhs B.rhs                    # classify the differences between two dumps
 python3 tools/rhost/rhost.py prune --hours 12                    # drop Windows run dirs older than 12 h (batches do it too)
 python3 tools/rhost/rhost.py run X --extra="--watch-write 2033779c@0"   # every write to a dword (+ writer chain)
@@ -28,7 +31,7 @@ python3 tools/rhost/rhost.py run X --extra="--trap 4c0d30 --trap-max 5"  # regis
 python3 tools/rhost/rhost.py run X --extra="--log-files --log-win --log-input --log-miles"
 ```
 Results land in `/mnt/ephemeral/openmare/rhost-runs/<batch>/<run>/` (`rhost.log`, last line
-`RESULT key=value…`; `shot_fNNNNNN.png`; `state_*.rhs`). The driver rebuilds + restages
+`RESULT key=value…`; `shot_fNNNNNN.png`; `state_*.rhs`; `disk/` = the game's files at exit). The driver rebuilds + restages
 automatically when `tools/rhost/*` or `src/` change. Common options: `--frames N --seed S
 --hook SPEC --dump-at F,..|end --shot-at F,..|end --shot-every N --hash-every N --fb-hash --show
 -j J --extra "raw rhost args"`. Raw rhost options: `rhost.c` header comment.
@@ -38,7 +41,7 @@ automatically when `tools/rhost/*` or `src/` change. Common options: `--frames N
 ```
 # comments
 {"meta": {...}}                                  optional
-{"savefile": "_saves/<file>.tgz"}               optional: unpacked into <run>\save\ (the game's save dir)
+{"savefile": "../_saves/<sha>.disk.tgz", "from": "rh-x"}   optional: the disk state the run starts with (below)
 {"frame": 100, "move": [501, 483]}              WM_MOUSEMOVE to the game window at frame 100
 {"frame": 104, "ldown": [501, 483]}             move + WM_LBUTTONDOWN   ("lup", "rdown", "rup" alike)
 {"frame": 110, "lup": [501, 483]}
@@ -51,7 +54,26 @@ GOG wrapper maps them into the game through a 4:3 fit: in the 800x600 menus game
 (y-32)/1.6), in game (1280x1024) 1:1. The main menu hit-tests a slanted per-pixel mask
 (`images/Options/hmenu_colormap.bmp`, findings/main-menu.md). `expected.json` (corpus gate) holds
 frame / rng / state_sem / fb (the chained hash of every presented back buffer).
-Saves are user data: `_saves/` is gitignored, never pushed.
+
+### Saves: a run's disk state, and chaining scenarios
+
+The game's file overlay lives in `<rundir>\disk\` (`rh_files.c`): everything retail writes (its saves
+`save\<profile>\NAME.pat/.pst`, `P2.CFG`'s options) lands there and nothing else does, so that folder IS
+the run's disk state. A **blob** is that folder as a canonical `.tgz` (game-relative members, sorted, no
+times / owners), named by the sha256 of its tar: `tests/scenarios/_saves/<sha>.disk.tgz` — user data,
+**gitignored, never pushed**. A scenario's `{"savefile": …}` blob is unpacked into `disk\` before boot
+(a bare save dir there is copied to `disk\save\`; `"@fresh"` = none).
+
+- Every pure, complete replay (`run`, `det`, `corpus` without `--hybrid` / `--frames`) fetches `disk/`
+  and records the blob it ends with in `_saves/endsaves.json` (key: the trace file's sha256, which covers
+  its own savefile line). `det` fails when its runs end with different disk states.
+- `record NEXT --from PREV` starts NEXT from the disk PREV ends with (cached, else one hidden replay) and
+  writes `{"savefile": "../_saves/<sha>.disk.tgz", "from": "PREV"}`. On a machine without the blob,
+  resolving NEXT replays PREV and checks it still ends with that sha (chains resolve recursively).
+- `record` also stores what the live recording itself left on disk and puts its sha in the trace's meta
+  (`"disk"`); `endsave` reports whether the replay matches it (rh-trade-1: byte-identical, 4 files).
+- Not carried over: file times (a staged file reports the fixed 2003 epoch, so the load menu dates every
+  staged save the same) and a deleted *game* file (a whiteout lives only in memory).
 
 ## What makes a run deterministic
 
@@ -117,4 +139,4 @@ worldtick ships warehouse trade_op), compiled with the port's own `-std` (gnu11)
 ## Not yet
 
 Wine target; port-side determinism + `portshots`; SGL/D3D stream capture for the trace viewer;
-audible record mode; save-chain scenarios (`record --from`); more hooks.
+audible record mode; more hooks.

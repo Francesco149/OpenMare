@@ -186,6 +186,7 @@ void rh_state_ext_report(void);
 int  rh_shadow(uint32_t va, const char *name, void (*port)(void), char *why, size_t whyn);
 int  rh_shadow_ex(const char *name, void (*retail)(void *), void (*port)(void *), void *ctx, char *why, size_t whyn);
 int  rh_in_shadow(void);
+int  rh_thread_owns(HANDLE real);   /* a retail fiber's handle (never really closed) */
 
 /* rh_scrub.c — external calls on a system stack; retail callbacks back on the retail stack */
 void rh_scrub_iat(void);                 /* thunk every not-yet-thunked IAT slot of the retail modules */

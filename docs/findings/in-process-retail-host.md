@@ -99,12 +99,13 @@ Screenshots / the frame hash read the SGL back buffer `IDirectDrawSurface7*` at 
 | the music fade-out thread 0x442090 (busy-polls timeGetTime for 5 s) | retail threads are FIBERS (`rh_thread.c`) stepped at main's Sleeps; a fiber reading the same time twice yields; per-fiber TLS swapping (VC6 CRT + MFC thread state live in TLS); fixed thread ids 0x1000.. (translated for SetWindowsHookEx / PostThreadMessage) |
 | heap placement (each module's static CRT heap, Global/LocalAlloc) | fixed-address arena 0x20000000..0x58000000 (`rh_heap.c`) for every retail module |
 | kernel handle numbers | sequence-numbered fakes (`rh_handles.c`) |
+| REAL handle values reused after `CloseHandle` (rhost's own fiber lookup: `rh_thread.c` knew a fiber by its real event handle; once retail closed the music fibers' handles, the kernel could give the same value to MFC's next `CreateEvent`, the startup event `CWinThread::CreateThread` waits on; the wait took it for the dead fiber and returned at once, and VTO.dll's video thread (`SKDN_StartVideo` → `AfxBeginThread`, rh-trade-1 f37789) first ran after `CreateThread` had returned: AV in `_AfxThreadEntry` reading the dead startup block. It hit or missed with the process's handle history (det PASS ×3, then a rebuilt host crashed); tell-tale: `waits-run=2` instead of 4) | a fiber's event is never really closed (retail's `CloseHandle` retires only the fake), so its value stays unique for the run |
 | file-mapping addresses (Archiver maps the 248 MB CPR) | fixed bump window 0x80000000..0xb0000000, not hashed |
 | GOG wrapper / D3D9 / user32 garbage on retail's stack (quirk #98: MSVC6 `std::string`'s never-set allocator byte copied by 0x4c0640 — ~150 heap dwords) | every external call (each retail module's IAT, re-scanned at every present; every function table in the wrapper's .rdata, i.e. its COM vtables) runs on a system stack 0x58010000..0x58700000 (`rh_scrub.c`, from OpenSummoners); retail callbacks the OS invokes there (window procedures via the filter, MFC's hook procs) switch BACK to the retail stack via reverse thunks; the system-stack top is lowered under live callbacks |
 | retail reads UNINITIALIZED HEAP (quirk #105: the building scene's mode; a recycled block's old pointer crashed the first recording) | uninit-fix: every arena block and every module's MSVC6 `___sbh_alloc_block` block is zeroed (a fixed-VA stub, no host frames on retail's stack); `--no-uninit-fix` = raw |
 | MFC handle maps hash HWND/HMENU/HDC values (quirk #99) | the three `CMapPtrToPtr` hash sites hash a first-seen sequence number (`mfc-hash-fix`) |
-| stored USER/GDI handle values, wrapper COM pointers | masked by ADDRESS (`tools/rhost/volatile.txt`, 19 slots, learned by `det --calibrate`); dumps carry the run's handle values so `rhs.py` classifies them (`handle`) |
-| config / saves / registry / command line / environment / OS version / drives / file times | canonical gl.cfg / P2.cfg / dxcfg.ini (`tools/rhost/cfg/`), overlay (game dir read-only, `save\` whited out), in-memory empty registry, fixed values (Windows XP SP3, one drive C:, file times from a 2003-09-02 epoch + the virtual clock) |
+| stored USER/GDI handle values, wrapper COM pointers | masked by ADDRESS (`tools/rhost/volatile.txt`, 24 slots, learned by `det --calibrate`); dumps carry the run's handle values so `rhs.py` classifies them (`handle`) |
+| config / saves / registry / command line / environment / OS version / drives / file times | canonical gl.cfg / P2.cfg / dxcfg.ini (`tools/rhost/cfg/`), overlay (game dir read-only, writes into `<rundir>\disk\`, `save\` whited out unless the scenario stages a save there), in-memory empty registry, fixed values (Windows XP SP3, one drive C:, file times from a 2003-09-02 epoch + the virtual clock) |
 | audio (Miles timer thread) | Miles replaced (§5) |
 | intros (binkplay.exe) | a process that is over at once |
 | a parallel run or the owner's real game (FindWindowA) | FindWindowA finds nothing; events / mutexes / mappings unnamed |
@@ -121,6 +122,18 @@ ends both scenarios in the identical `state_sem` (rh-boot `64250f9859a774e5`, rh
 into retail memory; a `corpus --check` failure on `state_sem` alone, with `fb` matching, after a
 rhost-only change is this class (scan the end dump for values inside rhost's image).
 **Speed:** ~430 fps boot→menu, ~150-200 fps in game, 3-4 parallel runs per batch; hidden.
+
+### Disk state: saves are state too
+
+`<rundir>\disk\` holds only the game's own files, so a run's disk state at exit (the saves
+`save\<profile>\NAME.pat/.pst`, `P2.CFG`'s options) is a folder; `rhost.py` packs it into a
+content-addressed blob (`tests/scenarios/_saves/<sha>.disk.tgz`, gitignored). `det` compares the
+blobs of its runs; pure complete replays cache theirs by trace sha256 (`_saves/endsaves.json`);
+`record NEXT --from PREV` stages the blob PREV ends with. **Measured (rh-trade-1, 2026-10-23):** the
+live recording and three hidden replays left byte-identical files: AUTO.pat/.pst (autosave),
+test-early.pat/.pst (the owner's save), P2.CFG (`ZEIT=0 → 5`: the owner changed an option). So
+record ≡ replay holds down to the bytes retail serializes. Not carried into a chained run: file times
+(staged files report the 2003 epoch) and deletions of game files.
 
 ## 5. Miles (mss32.dll) — a silent virtual-time model
 
@@ -197,8 +210,8 @@ the port references 191 (14.3% of the hit bytes); SGL 516 of 2,280 (22.4% of byt
 
 ## 9. Open / not yet
 
-- Only one in-game scenario (scripted new game). Human recordings and save-based scenarios are next.
-- Record mode untested with a human (plumbing tested hidden + bounded).
+- Save-chained scenarios: the plumbing is built (`record --from`, blob staging); no chained
+  recording exists yet.
 - Shadow hooks so far only for pure functions; state-shadow (`rh_shadow_ex`) is ported from the
   siblings but unexercised here.
 - No port-side determinism yet (port↔retail by frame number, `portshots`).

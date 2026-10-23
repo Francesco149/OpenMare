@@ -2,8 +2,11 @@
  *
  * The game dir stays pristine and is never written. Every retail file API that names a path
  * inside the game dir (or a relative one — cwd is the game dir) resolves through:
- *   read  : <rundir>\rel if it exists, else <gamedir>\rel (unless whited-out)
- *   write : <rundir>\rel (copied from the game dir first when the open keeps content)
+ *   read  : <rundir>\disk\rel if it exists, else <gamedir>\rel (unless whited-out)
+ *   write : <rundir>\disk\rel (copied from the game dir first when the open keeps content)
+ * <rundir>\disk holds nothing but the game's own files, so it IS the run's disk state: what a
+ * scenario stages there (its savefile blob) is what retail starts with, and what is there at exit
+ * (the saves, P2.CFG) is what a chained scenario starts from (rhost.py endsave / record --from).
  * Whited-out unless the run dir provides them: the saves under save\ (a run sees only the save
  * its scenario stages). Directory listings (FindFirstFileA: the load menu's save list) merge both
  * layers, sorted like NTFS orders them. P2.cfg goes through GetPrivateProfile*A, which opens the
@@ -301,6 +304,8 @@ void rh_files_install(void)
     for (size_t l = strlen(R); l && R[l - 1] == '\\'; ) R[--l] = 0;
     GL = strlen(G);
     CreateDirectoryA(R, NULL);
+    snprintf(R + strlen(R), sizeof R - strlen(R), "\\disk");   /* the game's files only (header) */
+    CreateDirectoryA(R, NULL);
     iat_override("CreateFileA", my_CreateFileA);
     iat_override("DeleteFileA", my_DeleteFileA);
     iat_override("GetFileAttributesA", my_GetFileAttributesA);
@@ -319,5 +324,5 @@ void rh_files_install(void)
     iat_override("GetCurrentDirectoryA", my_GetCurrentDirectoryA);
     char sp[MAX_PATH]; snprintf(sp, sizeof sp, "%s\\save", R);
     DWORD a = GetFileAttributesA(sp);
-    rh_log("overlay: game=%s run=%s save=%s\n", G, R, a != INVALID_FILE_ATTRIBUTES ? "run-dir" : "none (whited-out: no saves)");
+    rh_log("overlay: game=%s disk=%s save=%s\n", G, R, a != INVALID_FILE_ATTRIBUTES ? "staged" : "none (whited-out: no saves)");
 }

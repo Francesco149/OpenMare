@@ -13,7 +13,7 @@
  *            function of the call sequence). Local time / time zone from the same clock (UTC).
  *   threads  the music fade-out thread runs as a fiber at main's Sleeps (rh_thread.c)
  *   arena    retail heaps = fixed-address deterministic allocator (rh_heap.c)  [--no-arena]
- *   overlay  game dir read-only; writes copy-on-write to the run dir (rh_files.c)  [--no-overlay]
+ *   overlay  game dir read-only; writes copy-on-write to <rundir>\disk (rh_files.c)  [--no-overlay]
  *   handles  kernel handles sequence-numbered, file views at fixed addresses (rh_handles.c)
  *   audio    Miles replaced by a silent virtual-time model (rh_miles.c)
  *   display  hidden: fake fixed desktop, off-screen windows, D3D9 windowed (rh_display.c) [--show]
