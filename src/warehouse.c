@@ -6,6 +6,7 @@
  * valuation as they move.
  */
 #include "warehouse.h"
+#include "x87.h"
 
 /* round `x` DOWN to a whole trade unit for `good`: 200 barrel / 2000 load, or
  * 10 for the ware SUPPLY slots 20..23 (mirrors ships.c's ship_ware_unit). The
@@ -26,8 +27,8 @@ static int wh_unit(uint16_t good)
  * one takes a per-unit price (the sender already tracks one) and, like it,
  * neither re-rounds the stock nor marks anything dirty (the office isn't a
  * ship). No-op on a non-positive amount (retail's `if (0 < amount)`). */
-static void office_stow_cargo(trade_office_t *o, uint16_t good, int amount,
-                              float unit_price)
+void office_stow_cargo(trade_office_t *o, uint16_t good, int amount,
+                       float unit_price)
 {
     int old = o->stock[good];
 
@@ -36,9 +37,12 @@ static void office_stow_cargo(trade_office_t *o, uint16_t good, int amount,
     if (old > 0) {
         int total = old + amount;
         o->stock[good] = total;
-        o->avg_price[good] =
-            ((float)amount * unit_price + o->avg_price[good] * (float)old) /
-            (float)total;
+        /* retail (x87.h): fild old; fstp m64; fld m32 avg; fmul m64; fstp m64; fild amount; fstp m32
+         * (the amount rounds to float32); fld; fmul m32 unit; fadd m64; fstp m64; fild total; fstp m64;
+         * fld; fdiv m64; fstp m32 (oracle-verified, rhost.py oracle office_stow_cargo) */
+        long double t = spill64((long double)o->avg_price[good] * old);
+        t = spill64((long double)spill32(amount) * unit_price + t);
+        o->avg_price[good] = spill32(t / total);
     } else {
         o->stock[good]     = amount;
         o->avg_price[good] = unit_price;

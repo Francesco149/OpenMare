@@ -10,6 +10,7 @@
  * the ftol 0x639c28, the op-1 caller 0x537340.
  */
 #include "economy.h"
+#include "x87.h"
 
 /* base_price[good] @ 0x673a18 — float32 constants, exact IEEE-754 values
  * (grain 0.055 .. skins 3.3825). Order = good id = display order. */
@@ -103,10 +104,10 @@ double econ_area_curve(const int32_t T[ECON_NBANDS], const float L[5],
     return area;
 }
 
-/* Retail's x87 stores: every fstp to a dword stack slot rounds to float32; the arithmetic between those
- * stores runs at the 53-bit precision retail sets (CW 0x27F) — which is exactly IEEE double on SSE2 and on
- * an x87 at PC53 (rhost). The volatile defeats excess precision on x87 builds. */
-static float econ_f32(double x) { volatile float f = (float)x; return f; }
+/* Retail's x87 stores: every fstp to a dword stack slot rounds to float32 (spill32, x87.h); the arithmetic
+ * between those stores runs at the 53-bit precision retail sets (CW 0x27F) — which is exactly IEEE double
+ * on SSE2 and on an x87 at PC53 (rhost). */
+#define econ_f32(x) spill32(x)
 /* retail's .rdata float constants, as STORED floats: under -std=c11 GCC evaluates an `f` literal with
  * x87 excess precision (0.6f reads as 0.6L, not 0.60000002f) — rhost shadow found a 1175 vs retail 1176
  * from exactly that (the flat 0.6 tail); openrecet's haggle_decide had the same root cause */
@@ -114,7 +115,7 @@ static const float econ_k_half = 0.5f;            /* 0x66bc58 / 0x673a14 */
 static const float econ_k_tail_buy = 0.6f;        /* 0x6739f8 */
 static const float econ_k_specialty = ECON_SPECIALTY_SURCHARGE;   /* 0x673a7c */
 static const float econ_k_overshoot = ECON_BUY_OVERSHOOT_MULT;    /* 0x6739e8 */
-static float econ_i2f(int v) { volatile float f = (float)v; return f; }   /* fild + fstp dword */
+#define econ_i2f(v) spill32((long double)(v))   /* fild + fstp dword */
 
 /* The segment walk both price functions share (0x52e28b.. / 0x52e4fd..): from `pos` to `end`, one
  * trapezoid per band k (pos already inside band k), float32 slope / intercept / midpoint multiplier /

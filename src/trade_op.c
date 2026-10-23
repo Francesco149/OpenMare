@@ -4,6 +4,7 @@
  * path" for the RE. Ports FUN_00537340 (sell) and FUN_00537450 (buy).
  */
 #include "trade_op.h"
+#include "x87.h"
 
 static ship_t *tw_ship(const trade_world_t *w, uint16_t id)
 {
@@ -236,14 +237,19 @@ int trade_op_convoy(const trade_world_t *w, uint16_t convoy_id, uint8_t owner,
 /* FUN_005007a0 — the office's add-cargo: fold `cost` into the running average
  * purchase price for `good`. Unlike the ship's, it does NOT re-round the hold
  * (the office buy rounds the amount before calling). */
-static void office_add_cargo(trade_office_t *o, uint16_t good, int amount, int cost)
+void office_add_cargo(trade_office_t *o, uint16_t good, int amount, int cost)
 {
     int old   = o->stock[good];
     int total = old + amount;
     o->stock[good] = total;
-    if (total > 0)
-        o->avg_price[good] =
-            ((float)cost + (float)old * o->avg_price[good]) / (float)total;
+    if (total > 0) {
+        /* retail (x87.h): fld m32 avg; fstp m64; fild old; fstp m64; fld; fmul m64; fstp m64; fild cost;
+         * fstp m64; fld; fadd m64; fstp m64; fild total; fstp m64; fld; fdiv m64; fstp m32 — double
+         * intermediates (oracle-verified, rhost.py oracle office_add_cargo) */
+        long double t = spill64((long double)old * o->avg_price[good]);
+        t = spill64((long double)cost + t);
+        o->avg_price[good] = spill32(t / total);
+    }
 }
 
 /* FUN_0053d2b0 — the office sells its own stock into its town's market. */

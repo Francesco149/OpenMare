@@ -18,6 +18,7 @@ python3 tools/rhost/rhost.py corpus --check                      # every scenari
 python3 tools/rhost/rhost.py corpus --check --hybrid             # same, with every VERIFY_HOOKS port fn REPLACING retail
 python3 tools/rhost/rhost.py corpus --bless                      # (re)write expected.json from pure retail
 python3 tools/rhost/rhost.py verify                              # every scenario × every shadow hook → evidence lines
+python3 tools/rhost/rhost.py oracle all [-n N]                   # retail functions called DIRECTLY on N crafted inputs vs the port
 python3 tools/rhost/rhost.py coverage rh-newgame                 # first-hit coverage of every IDA function (p3 + sgl)
 python3 tools/rhost/rhost.py record my-play [--save DIR|TGZ]     # HUMAN PLAY: visible window (click it once) → tests/scenarios/my-play/
 python3 tools/rhost/rhost.py diff A.rhs B.rhs                    # classify the differences between two dumps
@@ -92,6 +93,13 @@ run retail, restore, run the port, compare every dword) is available for non-pur
 
 Evidence line for a commit: `rhost shadow: NAME N calls / K scenarios, 0 divergences; replace:
 corpus --check --hybrid PASS`.
+
+**Oracles** (`ORACLES` in `rh_hooks.c`, `rhost.py oracle NAME|all`, openrecet's P1): for functions that
+touch only the record they are handed (monthly ticks and cargo folds the corpus rarely reaches),
+retail's function is called directly on host buffers, on N inputs from a fixed stream, at frame 2
+under retail's CW. Results are compared bit-exactly with the port's, and the run logs
+`oracle-result NAME n= mismatches=`. Port modules linked in: `build.sh` `PORT_MODS` (economy econ_tick
+worldtick ships warehouse trade_op), compiled with the port's own `-std` (gnu11).
 
 ## Windows plumbing (separate from the siblings — all can run at once)
 

@@ -9,6 +9,7 @@
   rhost.py det SCEN|boot [-n N] [--calibrate]   N runs, dump at end, diff (the determinism gate)
   rhost.py corpus [--only RE] [--check|--bless] every scenario; expected.json gate
   rhost.py verify [--only RE]             every scenario × every shadow hook → evidence table
+  rhost.py oracle NAME|all [-n N]         retail's function called directly on N crafted inputs vs the port
   rhost.py record NAME [--save DIR|TGZ]   HUMAN PLAY on the Windows desktop (visible, realtime) → trace
   rhost.py coverage [SCEN..]              first-hit coverage of every IDA function (p3 + sgl)
   rhost.py diff A.rhs B.rhs               classify the differences between two dumps
@@ -46,7 +47,7 @@ WEXE = os.environ.get("RHOST_WEXE", "om-rhost.exe")   # distinct process name fr
 VOLATILE = os.path.join(HERE, "volatile.txt")
 SSH_NOISE = re.compile(r"post-quantum|pq\.html|may need to be upgraded|store now, decrypt later")
 # hooks every `verify` / `corpus --hybrid` exercises (rh_hooks.c rows)
-VERIFY_HOOKS = ["econ_price_sell", "econ_price_buy"]
+VERIFY_HOOKS = ["econ_price_sell", "econ_price_buy", "econ_favour_decay"]
 sys.path.insert(0, HERE)
 
 
@@ -246,7 +247,7 @@ def make_batch(a, runs, tag):
     for name in names:
         run_win = f"{WROOT}\\runs\\{batch}\\{name}"
         lines.append(f"Write-Output '=== {name}'")
-        lines.append(f"if (Test-Path '{run_win}\\rhost.log') {{ Select-String -Path '{run_win}\\rhost.log' -Pattern 'RESULT|FATAL|DIVERGE|hook-result|MessageBox|STALL' | ForEach-Object {{ $_.Line }} }}")
+        lines.append(f"if (Test-Path '{run_win}\\rhost.log') {{ Select-String -Path '{run_win}\\rhost.log' -Pattern 'RESULT|FATAL|DIVERGE|hook-result|oracle-result|MessageBox|STALL' | ForEach-Object {{ $_.Line }} }}")
         lines.append(f"if (Test-Path '{run_win}\\stderr.txt') {{ Get-Content '{run_win}\\stderr.txt' -TotalCount 5 }}")
     open(os.path.join(bdir, "go.ps1"), "w").write("\r\n".join(lines) + "\r\n")
     return batch, bdir
@@ -336,6 +337,18 @@ def cmd_boot(a):
     if not res.get("boot"):
         print(out[-3000:])
     return 0 if res.get("boot", {}).get("status") == "ok" else 1
+
+
+def cmd_oracle(a):
+    """call retail's function directly on N crafted inputs vs the port (rh_hooks.c ORACLES) — for functions the
+    corpus rarely reaches (a monthly tick); evidence: `rhost oracle NAME: N inputs, 0 mismatches`"""
+    a.frames = 10
+    a.extra = ((a.extra or "") + f" --oracle {a.name}:{a.n}").strip()
+    batch, bdir, res, out = run_batch(a, [("oracle", None, None)], "oracle-" + a.name, fetch=("rhost.log",))
+    lines = [l for l in out.splitlines() if l.startswith("oracle-result")]
+    print("\n".join(lines) or out[-3000:])
+    bad = [l for l in lines if not re.search(r"mismatches=0\b", l)]
+    return 0 if lines and not bad else 1
 
 
 def cmd_det(a):
@@ -525,6 +538,8 @@ def main():
     sub.add_parser("stage").set_defaults(fn=cmd_stage)
     sub.add_parser("setup").set_defaults(fn=cmd_setup)
     p = sub.add_parser("boot"); common(p); p.set_defaults(fn=cmd_boot)
+    p = sub.add_parser("oracle"); p.add_argument("name"); p.add_argument("-n", type=int, default=1000000)
+    common(p); p.set_defaults(fn=cmd_oracle)
     p = sub.add_parser("run"); p.add_argument("scenarios", nargs="+"); common(p); p.set_defaults(fn=cmd_run)
     p = sub.add_parser("det"); p.add_argument("scenario"); p.add_argument("-n", type=int, default=3)
     p.add_argument("--calibrate", action="store_true"); p.add_argument("--show-rows", dest="show", type=int, default=30)

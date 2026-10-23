@@ -9,6 +9,7 @@
  *     (NULL/zero guards where retail would fault or div0).
  */
 #include "ships.h"
+#include "x87.h"
 #include "economy.h"           /* econ_barrel_flag / ECON_NGOODS: the shared
                                 * retail 0x672c14 ware-unit table (DRY) */
 
@@ -368,10 +369,14 @@ void ship_add_cargo(ships_t *s, uint16_t id, uint16_t good, int amount,
     unit = ship_ware_unit(good);
     new_amt = (new_amt / unit) * unit;    /* round down to whole units */
     e->wares[good] = new_amt;
-    if (new_amt != 0)                     /* DEVIATION: retail div0 guard */
-        e->avg_price[good] =
-            ((float)cost + e->avg_price[good] * (float)old_amt) /
-            (float)new_amt;
+    if (new_amt != 0) {                   /* DEVIATION: retail div0 guard */
+        /* retail (x87.h): fild old; fstp m64; fld m32 avg; fmul m64; fstp m64; fild cost; fstp m64;
+         * fld; fadd m64; fstp m64; fild new; fstp m64; fld; fdiv m64; fstp m32 — double intermediates,
+         * one float32 rounding (oracle-verified, rhost.py oracle ship_add_cargo) */
+        long double t = spill64((long double)e->avg_price[good] * old_amt);
+        t = spill64((long double)cost + t);
+        e->avg_price[good] = spill32(t / new_amt);
+    }
 }
 
 /* FUN_005180c0 — stow `amount` units of `good` at a known per-unit average
@@ -399,9 +404,13 @@ void ship_stow_cargo(ships_t *s, uint16_t id, uint16_t good, int amount,
     } else {
         int32_t total = old_amt + amount;
         e->wares[good]     = total;
-        e->avg_price[good] =
-            ((float)amount * unit_price + (float)old_amt * e->avg_price[good]) /
-            (float)total;                 /* unrounded denominator */
+        /* retail (x87.h): fild old; fstp m32; fld; fmul m32 avg; fild amount; fstp m32; fld; fmul m32 unit;
+         * faddp; fstp m32 avg — the weighted SUM lands in the record, rounded to float32 — then fild total;
+         * fstp m32; fld avg; fdiv m32; fstp m32 (unrounded denominator; oracle-verified, rhost.py oracle
+         * ship_stow_cargo — the one-expression form missed the intermediate float32 store) */
+        e->avg_price[good] = spill32((long double)spill32(old_amt) * e->avg_price[good] +
+                                     (long double)spill32(amount) * unit_price);
+        e->avg_price[good] = spill32((long double)e->avg_price[good] / spill32(total));
     }
     unit = ship_ware_unit(good);
     e->wares[good] = (e->wares[good] / unit) * unit;   /* round down AFTER avg */

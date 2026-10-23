@@ -177,6 +177,10 @@ struct trade_office_s {
  * when office->owner is a real merchant (retail moves stock even for a
  * fleet-owned office, just skips the pay).
  */
+/* FUN_005007a0 — fold `amount` units costing `cost` in total into the office's running
+ * average (the office buy's building block; exported for the rhost oracle). */
+void office_add_cargo(trade_office_t *o, uint16_t good, int amount, int cost);
+
 int trade_op_office_sell(const trade_world_t *w, trade_office_t *office,
                          uint16_t good, int amount);
 

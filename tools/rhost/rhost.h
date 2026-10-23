@@ -73,6 +73,7 @@ typedef struct {
     int log_files, log_heap, log_ext, log_load, log_input, log_miles, log_thread, log_win;
     const char *coverage;
     const char *hooks;          /* hook spec, see rh_hooks.c */
+    const char *oracle;         /* --oracle NAME[:N]: call a retail function directly on N crafted inputs (rh_hooks.c) */
     uint32_t watch[16]; int n_watch;   /* dwords appended to each status line */
     uint32_t creep_after;       /* timeGetTime calls without a Sleep before the clock creeps 1 ms */
     uint32_t stall_wall_ms;     /* watchdog: no present for this long (wall) → RESULT status=stalled */
@@ -200,3 +201,4 @@ int  rh_fb_hash(uint64_t *out);
 /* rh_hooks.c */
 void rh_hooks_install(void);
 void rh_hooks_report(void);
+void rh_oracle_run(const char *spec);   /* --oracle: logs "oracle-result NAME n= mismatches= ..." */

@@ -35,6 +35,8 @@
  *   --watch-write VA[@F][,..]   hardware write watchpoints (≤4), armed at frame F
  *   --trap VA[,VA]    log registers at an instruction (INT3; --trap-max N, --trap-frames A-B)
  *   --screen WxH      the desktop retail sees (default 1280x1024)
+ *   --oracle NAME[:N] at frame 2 (retail booted, its CW set) call retail's function directly on N crafted
+ *                     inputs vs the port's (rh_hooks.c ORACLES), log oracle-result, finish
  *   --show / --show-at X,Y   a visible window (top centre of the real screen / at X,Y) for a human;
  *                     retail sees exactly what a hidden run sees (record ≡ replay)
  * Output: <rundir>\rhost.log; last line "RESULT ..." (key=value, parsed by rhost.py). */
@@ -591,6 +593,7 @@ static void __cdecl pre_present(void)
         rh_log("hash f%u full=%016llx sem=%016llx masked=%u%s\n", g_frame, (unsigned long long)h.full,
                (unsigned long long)h.semantic, h.masked, fb);
     }
+    if (O.oracle && g_frame == 2) { rh_oracle_run(O.oracle); finish("oracle"); return; }
     if (g_frame >= O.frames) finish("frames");
     g_frame++;
     rh_thread_frame();
@@ -645,7 +648,7 @@ static void usage(void)
     fprintf(stderr, "usage: rhost --exe RETAIL --game DIR --run DIR [--frames N] [--seed S] [--trace F] [--record F]\n"
                     "  [--realtime] [--dump-at F[,F|end]] [--shot-at F[,F|end]] [--shot-every N] [--hash-every N] [--fb-hash]\n"
                     "  [--log-every N] [--hook SPEC] [--coverage F] [--tail N] [--watch VA,..] [--watch-write VA@F,..]\n"
-                    "  [--trap VA,..] [--trap-max N] [--trap-frames A-B] [--creep-after N] [--screen WxH] [--show] [--show-at X,Y]\n"
+                    "  [--trap VA,..] [--trap-max N] [--trap-frames A-B] [--creep-after N] [--screen WxH] [--show] [--show-at X,Y] [--oracle NAME[:N]]\n"
                     "  [--no-arena] [--no-overlay] [--no-fiber] [--no-scrub] [--no-mfc-hash-fix] [--log-files|heap|ext|load|input|miles|thread|win]\n");
     ExitProcess(2);
 }
@@ -678,6 +681,7 @@ static void parse(int argc, char **argv)
         else if (!strcmp(a, "--log-every")) O.log_every = strtoul(ARG(), 0, 0);
         else if (!strcmp(a, "--tail")) O.tail = strtoul(ARG(), 0, 0);
         else if (!strcmp(a, "--hook")) O.hooks = ARG();
+        else if (!strcmp(a, "--oracle")) O.oracle = ARG();
         else if (!strcmp(a, "--coverage")) O.coverage = ARG();
         else if (!strcmp(a, "--creep-after")) O.creep_after = strtoul(ARG(), 0, 0);
         else if (!strcmp(a, "--stall-wall")) O.stall_wall_ms = strtoul(ARG(), 0, 0);

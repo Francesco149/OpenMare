@@ -10,6 +10,7 @@
  * full 32-bit range.
  */
 #include "econ_tick.h"
+#include "x87.h"
 #include <string.h>
 
 /* --- little-endian record accessors over the loaded byte images ---------
@@ -49,18 +50,21 @@ static uint8_t *town_at(const gameworld_t *gw, unsigned idx)
 }
 
 /* ===== FUN_004f9220 — per-(merchant,town) favour decay ================== */
+static const float econ_k_favour_cap = 10.0f;       /* 0x66dcd8 (m32) */
+static const float econ_k_favour_rate = 0.0001f;    /* 0x672f30 (m32): 9.99999974e-05, not 1e-4 */
 void econ_merchant_favour_decay(uint8_t *merchant, uint8_t slot, uint32_t amount)
 {
     unsigned off = 0x120u + (unsigned)slot * 0xcu;   /* (slot*3 + 0x48)*4 */
-    /* economy.c precision stance: the arithmetic is kept in double with a
-     * float32 store (byte-exact x87 replication deferred — this is an AI
-     * standing float, never compared live; determinism.md #4). */
-    double f = (double)r_f32(merchant, off);
+    /* retail, mirrored per x87.h (rhost shadow-verified):
+     *   >= 1e6: fld m32 f; fsub m32 10.0f; fstp m32
+     *   else:   fild amount; fstp m32 (the amount rounds to float32); fld; fmul m32 0.0001f;
+     *           fsubr m32 f; fstp m32
+     * (was `f -= amount * 0.0001` in double: the double constant, not retail's float32 one) */
+    long double f = r_f32(merchant, off);
     if (amount >= 1000000u)          /* retail: cmp edx, 0xf4240; jb else */
-        f -= 10.0;                   /* 0x66dcd8 = 10.0f */
+        w_f32(merchant, off, spill32(f - econ_k_favour_cap));
     else
-        f -= (double)amount * 0.0001;/* 0x672f30 = 0.0001f; param->float32 exact for <1e6 */
-    w_f32(merchant, off, (float)f);
+        w_f32(merchant, off, spill32(f - (long double)spill32((long double)amount) * econ_k_favour_rate));
 }
 
 /* ===== FUN_00529f90 — categorized town-ledger accumulator (this=town) === */

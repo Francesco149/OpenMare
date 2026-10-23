@@ -19,7 +19,7 @@
 CC = i686-w64-mingw32-gcc
 
 # WINVER 0x0500 = Windows 2000 — same era as MSVC 6 / Patrician 3 build.
-CFLAGS  ?= -std=c11 -O2 -g \
+CFLAGS  ?= -std=gnu11 -O2 -g \
            -Wall -Wextra -Wno-unused-parameter \
            -DUNICODE=0 -D_UNICODE=0 \
            -DWINVER=0x0500 -D_WIN32_WINNT=0x0500

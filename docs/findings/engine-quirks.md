@@ -3787,3 +3787,31 @@ Verified on identical retail state: `rhost.py verify` — econ_price_sell
 hash identical to pure retail.
 
 > 📍 `src/economy.c` (econ_walk / econ_band, the stored constants).
+
+**2026-10-23 addendum:** the port now builds `-std=gnu11`, and float code mirrors retail with
+`src/x87.h` (spill32 / spill64 / static const float / x87_ftol), so the result no longer
+depends on the flag. Full audit, with oracle evidence: `x87-float-semantics.md`.
+
+## 104. Retail's float rounding is a per-function spill pattern: m32 here, m64 there — the trade/cargo folds differ from one another
+
+MSVC6 rounds an x87 value only where it stores it, and the width of that store differs from
+function to function. Four sibling "running average price" folds show it (opcode bytes:
+`tools/analyze/x87_ops.py`):
+
+- `FUN_00517fe0` (ship add-cargo, total cost) and `FUN_005007a0` (office add-cargo): every
+  intermediate is `fstp m64`, so the arithmetic is effectively double and only the final average
+  rounds to float32;
+- `FUN_005180c0` (ship stow-cargo, per-unit price): both ints are spilled `fstp m32`, and the
+  weighted sum is stored INTO the record's average (float32) before
+  `avg = f32(avg / f32(total))` — two float32 roundings;
+- `FUN_004ff6f0` (office stow-cargo): an m32 amount, then m64 partial sums;
+- `FUN_004f9220` (favour decay): m32 constants `10.0f` / `0.0001f`, and an m32 spill of the
+  amount.
+
+A port that writes any of these as one C expression is off by an ulp on 2–23% of inputs, under
+either `-std` (oracle table in `x87-float-semantics.md`). The rule is to read the spill widths
+and mirror them.
+
+> 📍 `src/ships.c` (ship_add_cargo / ship_stow_cargo), `src/warehouse.c` (office_stow_cargo),
+> `src/trade_op.c` (office_add_cargo), `src/econ_tick.c` (econ_merchant_favour_decay);
+> oracles in `tools/rhost/rh_hooks.c`.

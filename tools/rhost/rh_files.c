@@ -195,7 +195,7 @@ static void add_dir(find_t *f, int *cap, const char *dir, const char *pat, const
         e.dwFileAttributes = d.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM);
         if (!e.dwFileAttributes) e.dwFileAttributes = FILE_ATTRIBUTE_NORMAL;
         e.nFileSizeHigh = d.nFileSizeHigh; e.nFileSizeLow = d.nFileSizeLow;
-        strncpy(e.cFileName, d.cFileName, sizeof e.cFileName - 1);
+        snprintf(e.cFileName, sizeof e.cFileName, "%s", d.cFileName);
         f->e[f->n++] = e;
     } while (FindNextFileA(h, &d));
     FindClose(h);

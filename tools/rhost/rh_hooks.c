@@ -10,6 +10,11 @@
  * rhost.py. (openrecet origin, via OpenSummoners.) */
 #include "rhost.h"
 #include "economy.h"
+#include "econ_tick.h"
+#include "ships.h"
+#include "trade_op.h"
+#include "warehouse.h"
+#include <math.h>
 
 typedef struct {
     const char *name;
@@ -72,9 +77,36 @@ static int __attribute__((thiscall)) w_econ_buy(void *econ, int good, int town, 
     return r;
 }
 
+/* ---- FUN_004f9220 per-(merchant,town) favour decay (src/econ_tick.c), from the monthly town tick ----
+ * __thiscall on the merchant record, stack (slot, amount), retn 8; it reads and writes exactly the float at
+ * merchant + 0x120 + slot*12 (fld / fstp [eax]) — the port runs on a private copy of that dword. */
+typedef void (__attribute__((thiscall)) *favour_fn_t)(void *, int, unsigned);
+#define FAVOUR_OFF(slot) (0x120u + (unsigned)(slot) * 0xcu)
+static uint8_t g_favour_buf[0x120 + 256 * 0xc];
+static void __attribute__((thiscall)) w_favour_decay(void *merchant, int slot, unsigned amount)
+{
+    hook_t *h = &HOOKS[2];
+    h->calls++;
+    if ((unsigned)slot > 255) {   /* the port takes a uint8_t slot */
+        h->skipped++;
+        ((favour_fn_t)(uintptr_t)0x4f9220u)(merchant, slot, amount);
+        return;
+    }
+    if (h->mode == 2) { econ_merchant_favour_decay((uint8_t *)merchant, (uint8_t)slot, amount); return; }
+    unsigned off = FAVOUR_OFF(slot);
+    float f0, r, p;
+    memcpy(&f0, (uint8_t *)merchant + off, 4);
+    memcpy(g_favour_buf + off, &f0, 4);
+    econ_merchant_favour_decay(g_favour_buf, (uint8_t)slot, amount);
+    ((favour_fn_t)(uintptr_t)0x4f9220u)(merchant, slot, amount);
+    memcpy(&r, (uint8_t *)merchant + off, 4); memcpy(&p, g_favour_buf + off, 4);
+    if (memcmp(&r, &p, 4)) diverged(h, "slot %d amount %u favour %.9g: retail %.9g port %.9g", slot, amount, f0, r, p);
+}
+
 static hook_t HOOKS[] = {
     { "econ_price_sell", 0x52e1d0u, (void *)w_econ_sell, (void *)w_econ_sell, 0, 0, 0, 0, "" },
     { "econ_price_buy",  0x52e430u, (void *)w_econ_buy,  (void *)w_econ_buy,  0, 0, 0, 0, "" },
+    { "econ_favour_decay", 0x4f9220u, (void *)w_favour_decay, (void *)w_favour_decay, 0, 0, 0, 0, "" },
     { NULL, 0, NULL, NULL, 0, 0, 0, 0, "" },
 };
 
@@ -114,4 +146,133 @@ void rh_hooks_report(void)
         if (h->mode)
             rh_log("hook-result %s mode=%s calls=%ld diverged=%ld skipped=%ld%s%s\n", h->name, h->mode == 1 ? "shadow" : "replace",
                    h->calls, h->diverged, h->skipped, h->first[0] ? " first: " : "", h->first);
+}
+
+/* ---- oracles (P1, openrecet tools/oracle): retail's function called DIRECTLY on crafted inputs vs the port ----
+ * For functions that only touch what they are handed (no globals), so a host buffer stands in for retail's
+ * record. Runs at frame 2 under retail's own CW (0x027F). Inputs: a fixed xorshift stream (reproducible). */
+static uint32_t g_orng = 0x2545f491u;
+static uint32_t orng(void) { g_orng ^= g_orng << 13; g_orng ^= g_orng >> 17; g_orng ^= g_orng << 5; return g_orng; }
+static float ofloat(long i)   /* realistic magnitudes, every fraction bit pattern; every 4th a raw finite pattern */
+{
+    float f;
+    if (i % 4 == 3) { uint32_t b; do b = orng(); while (((b >> 23) & 0xff) == 0xff); memcpy(&f, &b, 4); return f; }
+    f = (float)((int32_t)(orng() % 40001u) - 20000) / 100.0f;
+    uint32_t b; memcpy(&b, &f, 4); b ^= orng() & 0xfffu; memcpy(&f, &b, 4);
+    return f;
+}
+static long oracle_favour_decay(long n, char *first, size_t fn)
+{
+    static uint8_t rb[sizeof g_favour_buf], pb[sizeof g_favour_buf];
+    long bad = 0;
+    for (long i = 0; i < n; i++) {
+        int slot = (int)(orng() & 0xff);
+        unsigned off = FAVOUR_OFF(slot);
+        uint32_t amount = i % 5 == 0 ? orng() : i % 5 == 1 ? 999990u + orng() % 20u : i % 5 == 2 ? orng() % 20000u : orng() % 1000000u;
+        float f = ofloat(i), r, p;
+        memcpy(rb + off, &f, 4); memcpy(pb + off, &f, 4);
+        ((favour_fn_t)(uintptr_t)0x4f9220u)(rb, slot, amount);
+        econ_merchant_favour_decay(pb, (uint8_t)slot, amount);
+        memcpy(&r, rb + off, 4); memcpy(&p, pb + off, 4);
+        if (memcmp(&r, &p, 4) && !bad++)
+            snprintf(first, fn, "favour %.9g amount %u: retail %.9g port %.9g", f, amount, r, p);
+    }
+    return bad;
+}
+/* the cargo family — running-average folds. Retail thiscall on the ship / office record: (good, amount, cost)
+ * or (good, amount, float unit_price). A ship record is the port's ship_t (same layout); an office is
+ * translated (retail: stock +4 + good*4, average +0x3b8 + good*4). */
+typedef void (__attribute__((thiscall)) *cargo_i_fn_t)(void *, int, int, int);
+typedef void (__attribute__((thiscall)) *cargo_f_fn_t)(void *, int, int, float);
+static int oamount(long i)    /* hold-sized: whole units, odd lots, and past 2^24 */
+{
+    switch (i % 4) {
+    case 0: return (int)(orng() % 5000u) + 1;
+    case 1: return ((int)(orng() % 400u) + 1) * (orng() & 1 ? 2000 : 200);
+    case 2: return (int)(orng() % 3000000u) + 1;
+    default: return (int)(orng() % 40000000u) + 1;
+    }
+}
+static float oprice(void) { float f = (float)(orng() % 500000u + 1) / 100.0f; uint32_t b; memcpy(&b, &f, 4); b ^= orng() & 0x3ffu; memcpy(&f, &b, 4); return f; }
+static long oracle_ship_cargo(long n, char *first, size_t fn, int stow)
+{
+    /* retail's record: convoy +0x8, dirty +0x3c, wares +0x54, avg_price +0xb4 (the port's ship_t lacks the
+     * +0x4c field, so its later members sit 4 bytes lower: translated here) */
+    static uint8_t rs[0x200];
+    static ship_t ps;
+    ships_t s; memset(&s, 0, sizeof s);
+    s.ships = &ps; s.ships_size = 1; s.convoys_size = 0;   /* convoy 0xffff: retail's mark-dirty skips the convoy table too */
+    long bad = 0, skipped = 0;
+    for (long i = 0; i < n; i++) {
+        int good = (int)(orng() % 24u), amount = oamount(i), cost = (int)(orng() % 2000000000u);
+        int old = i % 3 == 0 ? 0 : oamount(i + 1);
+        float unit = oprice(), avg0 = oprice();
+        uint16_t cv = 0xffff;
+        memset(rs, 0, sizeof rs); memset(&ps, 0, sizeof ps);
+        memcpy(rs + 8, &cv, 2); memcpy(rs + 0x54 + 4 * good, &old, 4); memcpy(rs + 0xb4 + 4 * good, &avg0, 4);
+        ps.convoy = cv; ps.wares[good] = old; ps.avg_price[good] = avg0;
+        if (stow) { ((cargo_f_fn_t)(uintptr_t)0x5180c0u)(rs, good, amount, unit); ship_stow_cargo(&s, 0, (uint16_t)good, amount, unit); }
+        else      { ((cargo_i_fn_t)(uintptr_t)0x517fe0u)(rs, good, amount, cost); ship_add_cargo(&s, 0, (uint16_t)good, amount, cost); }
+        int rw; float ra; uint16_t rd;
+        memcpy(&rw, rs + 0x54 + 4 * good, 4); memcpy(&ra, rs + 0xb4 + 4 * good, 4); memcpy(&rd, rs + 0x3c, 2);
+        if (!stow && rw == 0 && !isfinite(ra)) { skipped++; continue; }   /* DEVIATION: the port's div0 guard */
+        if ((rw != ps.wares[good] || memcmp(&ra, &ps.avg_price[good], 4) || rd != ps.dirty) && !bad++)
+            snprintf(first, fn, "good %d old %d avg %.9g amount %d %s %.9g: retail wares %d avg %.9g dirty %x port wares %d avg %.9g dirty %x",
+                     good, old, avg0, amount, stow ? "unit" : "cost", stow ? unit : (float)cost, rw, ra, rd, ps.wares[good],
+                     ps.avg_price[good], ps.dirty);
+    }
+    if (skipped) { size_t l = strlen(first); snprintf(first + l, fn - l, "%s(%ld skipped: retail div0, port guard)", l ? " " : "", skipped); }
+    return bad;
+}
+static long oracle_ship_add_cargo(long n, char *f, size_t fn) { return oracle_ship_cargo(n, f, fn, 0); }
+static long oracle_ship_stow_cargo(long n, char *f, size_t fn) { return oracle_ship_cargo(n, f, fn, 1); }
+static long oracle_office_cargo(long n, char *first, size_t fn, int stow)
+{
+    static uint8_t ro[0x3b8 + 4 * TRADE_NWARES];
+    static trade_office_t po;
+    long bad = 0;
+    for (long i = 0; i < n; i++) {
+        int good = (int)(orng() % 24u), amount = oamount(i), cost = (int)(orng() % 2000000000u);
+        int old = i % 3 == 0 ? 0 : oamount(i + 1);
+        float unit = oprice(), avg0 = oprice();
+        memset(ro, 0, sizeof ro); memset(&po, 0, sizeof po);
+        memcpy(ro + 4 + 4 * good, &old, 4); memcpy(ro + 0x3b8 + 4 * good, &avg0, 4);
+        po.stock[good] = old; po.avg_price[good] = avg0;
+        if (stow) { ((cargo_f_fn_t)(uintptr_t)0x4ff6f0u)(ro, good, amount, unit); office_stow_cargo(&po, (uint16_t)good, amount, unit); }
+        else      { ((cargo_i_fn_t)(uintptr_t)0x5007a0u)(ro, good, amount, cost); office_add_cargo(&po, (uint16_t)good, amount, cost); }
+        int rst; float ravg;
+        memcpy(&rst, ro + 4 + 4 * good, 4); memcpy(&ravg, ro + 0x3b8 + 4 * good, 4);
+        if ((rst != po.stock[good] || memcmp(&ravg, &po.avg_price[good], 4)) && !bad++)
+            snprintf(first, fn, "good %d old %d avg %.9g amount %d %s %.9g: retail stock %d avg %.9g port stock %d avg %.9g",
+                     good, old, avg0, amount, stow ? "unit" : "cost", stow ? unit : (float)cost, rst, ravg, po.stock[good], po.avg_price[good]);
+    }
+    return bad;
+}
+static long oracle_office_add_cargo(long n, char *f, size_t fn) { return oracle_office_cargo(n, f, fn, 0); }
+static long oracle_office_stow_cargo(long n, char *f, size_t fn) { return oracle_office_cargo(n, f, fn, 1); }
+
+static const struct { const char *name; long (*run)(long, char *, size_t); } ORACLES[] = {
+    { "econ_favour_decay", oracle_favour_decay },
+    { "ship_add_cargo", oracle_ship_add_cargo },
+    { "ship_stow_cargo", oracle_ship_stow_cargo },
+    { "office_add_cargo", oracle_office_add_cargo },
+    { "office_stow_cargo", oracle_office_stow_cargo },
+    { NULL, NULL },
+};
+void rh_oracle_run(const char *spec)
+{
+    char name[64]; long n = 1000000;
+    snprintf(name, sizeof name, "%s", spec);
+    char *c = strchr(name, ':');
+    if (c) { *c = 0; n = strtol(c + 1, NULL, 10); }
+    int found = 0;
+    for (int i = 0; ORACLES[i].name; i++)
+        if (!strcmp(name, "all") || !strcmp(ORACLES[i].name, name)) {
+            char first[256] = "";
+            uint16_t cw; __asm__ volatile("fnstcw %0" : "=m"(cw));
+            long bad = ORACLES[i].run(n, first, sizeof first);
+            rh_log("oracle-result %s n=%ld mismatches=%ld cw=%04x%s%s\n", ORACLES[i].name, n, bad, cw, first[0] ? " first: " : "", first);
+            found = 1;
+        }
+    if (!found) rh_fatal("--oracle: unknown oracle %s", name);
 }

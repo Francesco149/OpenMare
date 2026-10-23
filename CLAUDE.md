@@ -42,7 +42,9 @@ reset. **Never let a run take over the desktop**: autonomous runs are hidden; on
 3. **Verify vs retail on identical state:** wrapper + row in `tools/rhost/rh_hooks.c`, name in
    `VERIFY_HOOKS` (`rhost.py`); `rhost.py verify` (shadow: port runs beside retail, divergences
    reported) then `rhost.py corpus --check --hybrid` (replace: port runs INSTEAD of retail; end
-   state + frame hashes must match). A port fn never calls its own retail VA.
+   state + frame hashes must match). A port fn never calls its own retail VA. For a function the
+   corpus rarely reaches that only touches the record it is handed: an oracle in
+   `rh_hooks.c` ORACLES, `rhost.py oracle NAME|all` (retail called directly on 1M inputs).
 4. **Commit with the evidence line:** `rhost shadow: N calls / K scenarios, 0 divergences;
    replace: corpus --check --hybrid PASS` (or the divergence + why).
 
@@ -78,9 +80,12 @@ port-side determinism + portshots; `-std=c11` float-literal audit or gnu11; wine
 ## Parity rules
 - **Attribute a divergence before suspecting logic:** inputs → RNG → timeline → logic. rhost
   pins all of these for retail.
-- **x87** (quirk #103): retail CW = 0x027F (53-bit). MSVC6 spills float locals to float32 and
-  `__ftol`s. Under the port's `-std=c11`, `0.6f` is evaluated as long double — keep float
-  constants in `static const float`s and mirror spills (`econ_f32` in `src/economy.c`).
+- **x87** (quirks #103/#104, `docs/findings/x87-float-semantics.md`): retail CW = 0x027F (53-bit);
+  MSVC6 rounds only where it spills, and the spill width (m32 vs m64) varies per function. The
+  port builds `-std=gnu11`, but neither flag is retail-exact: write float code per `src/x87.h`
+  (long double chains, `spill32`/`spill64` at retail's `fstp`s, `static const float` constants,
+  `x87_ftol`) from the disassembly — `tools/analyze/x87_ops.py VA` shows the spill widths —
+  and verify with an oracle or hook. `tools/analyze/cstd_diff.py` lists flag-dependent code.
 - Earlier "byte-faithful / 1:1" claims (ships, econ_tick, mtrack, trade_op, worldsave…) are
   **unverified** until a rhost hook checks them.
 - Engine quirks (retail ground truth only) → `docs/findings/engine-quirks.md`; cite them in

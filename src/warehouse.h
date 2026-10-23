@@ -63,6 +63,10 @@
 int warehouse_transfer_ship(const trade_world_t *w, uint16_t ship_id,
                             uint16_t good, int amount, int office_to_ship);
 
+/* FUN_004ff6f0 — fold `amount` units at a per-unit price into the office's running
+ * average (the transfer's building block; exported for the rhost oracle). */
+void office_stow_cargo(trade_office_t *o, uint16_t good, int amount, float unit_price);
+
 /*
  * op 0x1b (FUN_005396b0): the same transfer distributed across convoy
  * `convoy_id`'s member ships owned by `owner`, against the office `owner`

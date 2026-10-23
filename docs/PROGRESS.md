@@ -7,6 +7,42 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-10-23 (pm124) — record works (it hung invisible); Frida + MCP retired; **gnu11 audit**: port builds `-std=gnu11`, `src/x87.h`, 5 float functions retail-exact by oracle (2 real port bugs)
+
+Same day as pm123; the owner's first round of feedback.
+
+- **`rhost.py record` hung with no window** (`395076c`). The queue runner starts rhost
+  `-WindowStyle Hidden`, and Windows applies that to a process's first `ShowWindow(SW_SHOW)`.
+  Now retail's show / z-order calls get the hidden run's flags in both modes; `--show` places
+  the window top-centre and raises / flashes it host-side; a click focuses it (eaten, not
+  recorded). OS-sent messages during retail's PeekMessage, and OS-posted registered messages
+  (a real "TaskbarButtonCreated" arrived as 0xC103 = retail's 4th registered name), are kept
+  from retail. Proof: the show path ends in the hidden run's state hash; an off-screen record
+  and its replay differ only in masked slots. Ctrl-C stops only our own batch (exe path + batch
+  id). OpenLords2 (`C:\ol2-*`) is on the sibling list now.
+- **Retired** (`8875f0d`, owner decision): the Frida retail drive and the live-probe MCP
+  (`.mcp.json` removed; entry points marked RETIRED; `tools/xcheck/` goes with the daemon).
+- **gnu11 audit** (`docs/findings/x87-float-semantics.md`, quirks #103 addendum + #104):
+  `tools/analyze/cstd_diff.py` compiles every `src/*.c` both ways: 17 functions + 1 data section
+  differed (15 float, 1 builtin `strnlen`). `tools/analyze/x87_ops.py` shows retail's spill
+  widths, which differ per function (m32 vs m64). New `rhost.py oracle NAME|all` (openrecet's P1):
+  retail's function is called directly on 1M inputs in-process. Favour decay `FUN_004f9220` and
+  the cargo folds `FUN_00517fe0` / `FUN_005180c0` / `FUN_005007a0` / `FUN_004ff6f0` are now
+  rewritten per `src/x87.h`: **0 mismatches each, under c11 and gnu11**. Before: 2–23% off.
+  Favour decay (double `0.0001` vs retail's `0.0001f`) and ship stow (retail stores the rounded
+  sum first) were wrong under BOTH flags. Port + tests build gnu11; host suite 32/32; rhost
+  shadow 72,919 + 5,213 calls 0 divergences; hybrid PASS 2/2.
+- Side findings: the standalone port never sets retail's CW 0x027F; `ship_t` has no `+0x4c`
+  member (later fields 4 bytes below their comments). Both are in FRONT.
+
+### Next session — likely picks
+
+1. The owner's recording (`rhost.py record rh-trade-1`) → `det` → `corpus --bless`; then shadow
+   the trade functions it exercises.
+2. The 6 remaining flag-dependent float functions (FRONT): read the spills, `x87.h`, an
+   oracle each (`ship_reweigh` and `book_favour` look oracle-friendly).
+3. Port CW 0x027F + port-side determinism.
+
 ## 2026-10-23 (pm123) — METHODOLOGY RESET: retail runs **inside our process** (rhost), hidden + deterministic, on the Windows box; IDA 9.4 replaces Ghidra; first port functions verified on identical state (0 divergences / 78,132 calls)
 
 The owner asked for openrecet's methodology (its 2026-10-13 reset, since adopted by

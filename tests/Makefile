@@ -16,7 +16,7 @@
 CC      ?= gcc
 SAN     := -fsanitize=address,undefined -fno-sanitize-recover=all \
            -fno-omit-frame-pointer
-CFLAGS  := -std=c11 -g -O1 -Wall -Wextra -Wno-unused-parameter \
+CFLAGS  := -std=gnu11 -g -O1 -Wall -Wextra -Wno-unused-parameter \
            -I host_inc -I ../src -I . \
            -DOPENMARE_ROOT=\"$(abspath ..)\" \
            $(SAN) -MMD -MP
