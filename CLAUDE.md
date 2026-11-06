@@ -113,3 +113,10 @@ port-side determinism + portshots; `-std=c11` float-literal audit or gnu11; wine
 - **If a tool can't show you something, improve the tool.**
 - **Human verification:** one-command setup + exactly what to look for.
 - More: `docs/AGENT-WORKFLOW.md`.
+
+## Storage on maximus (2026-11-06)
+
+- **On cold, not local:** `/mnt/ephemeral/openmare/rhost-runs/`. The rest of `/mnt/ephemeral/openmare/` and the
+  GOG install `/mnt/ephemeral/gog/` stay local.
+- **Park run output aggressively:** once a batch is no longer needed day to day (the work it was evidence for is committed), `offload park --fast <batch dirs>` — the copy in and out of cold is cheap (~100–250 MB/s), local disk is not.
+- Before recreating any of it (re-running a batch, re-extracting, re-exporting, re-downloading), check cold: the stub `OFFLOADED.md` at the old path, `offload where <path>`, `offload list`; `offload fetch <path>` brings back the whole thing or any sub-path (the cold copy stays, so re-parking is cheap). `/mnt/ephemeral` is now a symlink to `~/data` on maximus rootfs (the btrfs array is retired); cold mirrors it 1:1 at `cold:/gigavault/staging/maximus-ephemeral/<same path>`. Policy: maximus `/opt/src/maximus/AGENTS.md` "Disk space".
