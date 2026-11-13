@@ -97,7 +97,7 @@
  },
  "office_good0": {
   "expr": "s32(my_office + 4)",
-  "note": "office stock of good 0 (+4 + 4*good, units: 200 per barrel / bale; good 4 = salt). probe-first-purchase"
+  "note": "office stock of good 0 — a VALUE: good G is s32(my_office + 4 + 4*G) (units: 200 per barrel / bale, 2000 per load; good 4 = salt). probe-first-purchase"
  },
  "luebeck_good0": {
   "expr": "s32(town_base + 9 * 0x9f8 + 4)",
@@ -245,5 +245,65 @@
  "town_tavern_head": {
   "expr": "u16(town_base + 9 * 0x9f8 + 0x82e)",
   "note": "Lübeck's tavern people list head (person index, linked by +0; FUN_00526a50). Pattern: town_base + T*0x9f8 + 0x82e. A town shows 'Captain' when the list holds a free person with kind <= 0x20. New game: captains in Torun (19), Cologne (5), Novgorod (23)"
+ },
+ "luebeck": {
+  "expr": "town_base + 9 * 0x9f8",
+  "note": "Lübeck's town record (town 9 on the standard map; town +704 = 9)"
+ },
+ "lub_offers": {
+  "expr": "(u8(luebeck + 0x9c9) != 0) + (u8(luebeck + 0x9cf) != 0) + (u8(luebeck + 0x9d5) != 0)",
+  "note": "loan offers at Lübeck's money lender: 3 slots at town +0x9c9, stride 6 (+0 term in weeks u8, +1 base amount u16); refilled by 0x4e8e24 / 0x4e8ca4 — often 0 on the first day of a new game (probe-loan)"
+ },
+ "lub_offer_amt0": {
+  "expr": "u16(luebeck + 0x9ca)",
+  "note": "slot 0's base amount; shown as 50*floor((amt + company_value/500)/50) (0x51ce80) (probe-loan)"
+ },
+ "loan_pool": {
+  "expr": "u32(0x6dd73c)",
+  "note": "the scheduler pool holding open loans: 24-byte records, type u16 +6 == 1 = loan; +0 due tick, +8 repayment u32, +12 taken tick, +16 lender (0xff = the town's), +17 borrower, +18 interest per mille/week, +19 weeks, +20 town; on repayment the borrower becomes 0xff, the type stays (0x539dc0 writes it; probe-loan)"
+ },
+ "ship2": {
+  "expr": "u16(ship + 0x4)",
+  "note": "the next ship in the player's list (ship +4 links the merchant +0xe list); a new order goes to the HEAD, so myship becomes the new ship (probe-shipyard)"
+ },
+ "ship_crew": {
+  "expr": "u16(ship + 0x40)",
+  "note": "sailors aboard (8 on the new game's crayer); the ship panel and the hire dialog show it (probe-shipyard)"
+ },
+ "ship_crew_min": {
+  "expr": "u8(0x673660 + ship_type)",
+  "note": "minimum crew to sail per type {5,8,10,12}; below it: 'The ship cannot sail because there are not enough crew members.' (probe-shipyard)"
+ },
+ "ship_type": {
+  "expr": "u8(ship + 0xe)",
+  "note": "0 snaikka, 1 crayer, 2 cog, 3 hulk (probe-shipyard)"
+ },
+ "ship_hp": {
+  "expr": "s32(ship + 0x18)",
+  "note": "hull points; while under construction (status 0xe) it is the build progress, climbing to ship_hpmax (probe-shipyard)"
+ },
+ "ship_hpmax": {
+  "expr": "s32(ship + 0x14)",
+  "note": "max hull points (snaikka 42000, crayer 78400)"
+ },
+ "yard_queue": {
+  "expr": "u16(luebeck + 0x81c)",
+  "note": "Lübeck shipyard's build list head (ship ids linked through ship +6), 0xffff = idle; no separate contract record: the order IS a ship record with status 0xe, ship +0x48 = the price paid (probe-shipyard)"
+ },
+ "cap": {
+  "expr": "persons + ship_captain * 0x10",
+  "note": "the captain's person record (probe-route-months)"
+ },
+ "cap_wage": {
+  "expr": "u16(cap + 0xc)",
+  "note": "the captain's daily wage; rises with experience (weekly letter, 22 -> 23) (probe-route-months)"
+ },
+ "office_prod0": {
+  "expr": "s32(my_office + 0xc4)",
+  "note": "the office's daily production of good 0 by its businesses (+0xc4 + 4*good; brickworks 2010/day of good 19) (probe-production)"
+ },
+ "office_cons0": {
+  "expr": "s32(my_office + 0x64)",
+  "note": "the office's daily consumption of good 0 by its businesses (+0x64 + 4*good; brickworks 1005 timber/day, good 11) (probe-production)"
  }
 }

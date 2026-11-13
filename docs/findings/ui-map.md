@@ -161,3 +161,45 @@ Speeds: see `ms_per_tick` / `speed_mode` / `ff_ms_per_tick` in vars.json; **F12*
 
 A new game's ship has no captain; Lübeck's tavern has none. Captains at the start: Torun (19), Cologne (5), Novgorod
 (23) (`town_tavern_head`, `persons` in vars.json). Lübeck → Torun ~2 days at very fast.
+
+## Money lender (probe-loan, 2026-11-13)
+
+| element | game coords |
+|---|---|
+| Lender (east view) | 470,450; menu x 1150: Take out loan 411 · Repay 438 · Grant 465 · Granted loans 492 · Buy shares 519 · Sell shares 546 |
+| "Take out loan" | title 506,290; text from 335,483, offers at y 513 / 533 / 553 — click one (~420,535, turns blue); Take out 497,736 (grey until chosen); X 689,775 |
+| "Pay off loan" | "You have the following debts outstanding" 335,483; debt rows from y 533 — click (450,540), then Pay off 497,736 |
+
+A new game's lender often has no offer on day 1 ("At present, I cannot offer you a loan." = the 3 offer slots are
+empty, `lub_offers`); a few ticks of fast-forward fill one. Offer shown "3550 at 9 weeks period. The repayment amounts to
+4672 (weekly interest 3.1%)"; repaying early still costs the full compounded sum. Refusals in 0x51ce80: −1 bad payment
+history (merchant +30), −2 "mountain of debts"; > 3 loans: "You should pay off a loan first" (0x5b36e0).
+
+## Shipyard, sailors (probe-shipyard, 2026-11-13)
+
+| element | game coords |
+|---|---|
+| Shipyard | 700,510, clickable in the EAST view (minimap `c:1180,105` first); panel "The shipyard is free." / "will be free on …"; X 689,775 closes the whole shipyard |
+| "Commission building contract" (501) | type name 595,343; prev / next type 318,440 / 668,440; stat row y 506 (capacity 328 · big 381 · small 441 · speed 495 · crew 542 · days 615 · labour 667); materials from y 553 step 20 (required 419 · stock 503 · buy 569 · cost 646); total 305,671; **Execute 497,736** |
+| "List of contracts" (521) | Date 335 · Trader 435 · Type 605, rows from y 390; Cancel contract 497,736 (90 % refund only before any hull is built) |
+| naming popup at delivery | field 497,525 (click it before typing) · Name 498,576 |
+| "Hire sailors" (tavern 1150,464) | tavern count 434,569 · ship count 568,569; < 481,576 / > 523,576 (one sailor per click; no fee); ship 497,638, arrows 371 / 623 at 666; "N (min - max)" y 676; Hire 497,736 |
+
+Lübeck 12 Jul 1345 builds snaikka 12,977 (70 days) / crayer 27,290 / cog 26,485, no hulk; paid in full at Execute
+(materials bought from the market raise the next price). Promised 20 Sep, delivered 13 Aug with a popup "Snaikka
+finished". 0 sailors: "The ship cannot sail because there are not enough crew members." (X 632,577).
+
+## Construction menu, a business (probe-production, 2026-11-13)
+
+| element | game coords |
+|---|---|
+| Construction menu (hammer) | 1165,285 (bar: News 1125 · Leave town 1205 · Options 1245) |
+| category icons y 318 | trading office 1048 · municipal 1097 · raw material 1146 · finishing 1195 · fortification 1243 (nothing for a new player) |
+| list | right panel x 1150 from y 408, 22 apart (click text y + 7); finishing: Workshop 408 · Brickworks 430 · Pitchmaker 452 |
+| "build X" panel | total cost, time, per material need / stock / buy; back 1150,572; green tiles = allowed sites |
+| placing | the ghost's anchor tile is ~40 px BELOW the drawn tile: the Brickworks went in at 383,770 (green tile drawn ~383,730). Ghost tint `u32(u32(0x6e51ac)+50892)`: 0xB4FFFFFF valid, 0xFF808080 not |
+| business panel | click the building (395,700); capacity − / + 1168,460 / 1239,460 (1 % steps) |
+
+Lübeck's lists: trading office (Warehouse, Half-timbered / Gabled / Merchant's House), municipal (Road, Well, Mint,
+School, Hospital, Chapel), raw material (Fisherman's house, Grain farm, Sawmill, Hemp farm). Brickworks: 1,000 + 1,043
+materials, 5 days, 2,010 bricks/day from 1,005 timber/day taken from the Office; "Total cost per week: 385".

@@ -214,3 +214,21 @@ Resolved by probe-sell-goods: **+0x49c = sale turnover** (0 → 38 → 225 → 1
 per-town favour float (+0x124 + town*12) does move: buying 50 salt → −0.185, selling 1 / 5 / 50 → −0.170 / −0.095 /
 +0.546; buys of 1 and 5 left it at 0. Town sell prices fall with the quantity sold (salt 38 / 37 / 31 per barrel for
 1 / 5 / 50) and buy prices rise; the window re-quotes every price as the average for the selected quantity.
+
+## Loans, businesses (agent probes, 2026-11-13 — runtime-observed, `tools/drive/vars.json`)
+
+- **Loan offers**: 3 slots per town at town +0x9c9, stride 6 (+0 term weeks u8, +1 base amount u16), refilled
+  town by town by 0x4e8e24 / 0x4e8ca4 (random amount / term); the offer builder 0x51ce80 shows
+  50·⌊(base + company_value/500)/50⌋, interest 3000/√(weeks·amount) + 15 − rank/3 ‰ per week, compounded; it
+  returns −1 (bad payment history, merchant +30) / −2 (merchant +1132/2 − merchant +1176 < 2000, "mountain of debts").
+- **Open loans** live in the scheduler pool `[0x6dd73c]` as 24-byte type-1 records (written by 0x539dc0): +0 due tick
+  (taken + 1792·weeks), +6 type u16, +8 repayment u32, +12 taken tick, +16 lender (0xff = the town's lender),
+  +17 borrower, +18 interest ‰/week, +19 weeks, +20 town. Repayment sets the borrower to 0xff (type stays 1).
+  Merchant +0x498 = total debt, refreshed only now and then.
+- **Buildings**: the town's 8-byte building entries at town +0x75c (free-slot head u16 +0x760, count u16 +0x78e):
+  +0 row u8, +1 column u8, +2 owner merchant (0xff town-owned), +3 type (0x12 = brickworks), +4 u16 chain link,
+  +6 u16 construction remaining (5 per day; the panel's days = value/5 − 1). An office chains its businesses from
+  office +0x2ce (+0x2d0 a second chain, probably houses; `sub_500330` walks both). There is no per-business record:
+  the office keeps the totals — daily production +0xc4 + 4·good, daily consumption +0x64 + 4·good (input taken
+  from the office stock). Site check `sub_47B8C0` → `sub_4FD020`: the site grid town +0x80c (width 226) byte must
+  hold (1<<cat)|0x20, cat 4 = business (table 0x672f84).

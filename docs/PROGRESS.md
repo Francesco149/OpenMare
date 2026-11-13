@@ -7,6 +7,39 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-11-14 (wave 3) — loan, shipyard, a route left alone, a business; the affordability solver hooked; the op record's amount; Vto's HMMIO made deterministic
+
+Four subagent drivers (`tools/drive/tasks/{loan,shipyard,route-months,production}.md`), each `rd check` PASS +
+`rd verify` MATCH, filed as `rd-*` scenarios. ~110–195k tokens, 9–29 min per probe.
+
+- **loan**: the lender had no offer on day 1 (empty offer slots, town +0x9c9), one appeared within ticks; 3,550 for
+  9 weeks at 3.1 %/week, repaid after 5 days for the full 4,672. Open loans = type-1 records in the scheduler pool
+  `[0x6dd73c]` (0x539dc0). economy-records.md.
+- **shipyard**: a snaikka for 12,977 (paid in full); the order is a ship record from the start (status 0xe, hp =
+  progress, head of the player's list, yard list town +0x81c); promised 20 Sep, delivered 13 Aug; 10 sailors hired.
+  The end save `save:8ef081239342` has two ships in Lübeck — the start for convoy probes. ships-convoys.md.
+- **route-months**: the route runs two round trips and then **turns itself off** ("no destination specified", op 0x24
+  from 0x518860): Lübeck's beer rose above the stop's price limit, a round with no trade halts the route. Both legs
+  lost money (captain's reports −12, −18). The captain's wage rises on the weekly tick; the 1 Aug tick does not touch a
+  route ship.
+- **production**: a Brickworks in Lübeck (1,000 + 1,043 materials, 5 days), 2,010 bricks/day from 1,005 timber/day
+  out of the Office. Buildings are 8-byte entries at town +0x75c; the office holds the per-good production /
+  consumption totals (+0xc4 / +0x64). economy-records.md.
+- Layouts → ui-map.md (lender, shipyard, sailors, construction menu); names → vars.json; DRIVER.md facts.
+- **The affordability solver `0x52f3e0` hooked** (`econ_solve_affordable`, stdcall in/out shadow). Its first run found
+  a real port gap in the trade ops: retail stores the realized amount in the op record (op+4) — **0** when the solve
+  finds nothing (the unaffordable 1-barrel buy of rd-ship-office-transfer, f1185) and on the sell's empty-hold clamp;
+  the port only returned it. `trade_op_{sell,buy}_op` now take the slot in / out like retail (42b86ac).
+- **Vto.dll's HMMIO** (`SKDN_InitVideo` keeps `mmioOpenA`'s handle at record +0x34 — a winmm heap pointer): an event
+  video (the "snaikka finished" one) made rd-shipyard hash 3 ways in 3 det runs. Masking the arena address in
+  volatile.txt was tried and is wrong (that address holds stable data in 10 other scenarios: their hashes moved);
+  rh_handles.c now hands out sequence-numbered HMMIO tokens (0x7D000000+, in the savestate) and translates them back.
+- rd: `rd ram` refuses a non-hex / > 32-bit address (a decimal one used to kill the session: `strtoul` overflow →
+  `mem_ok` wrapped), and prints the live server's error instead of a hex-decode crash.
+
+Evidence: `rhost.py det -n 3` PASS on all 4 (1 semantic hash each, Windows real device); `corpus --check
+--bless-missing` 17/17. rhost shadow + replace: see the commit.
+
 ## 2026-11-13 (wave 2) — four more agent-driven scenarios: a month boundary, ship ↔ Office + the affordability clamp, the first automatic route, save → load
 
 Four subagent drivers (DRIVER.md + `tools/drive/tasks/{month-boundary,ship-office-transfer,auto-route,save-load}.md`),

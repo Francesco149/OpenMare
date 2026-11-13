@@ -189,6 +189,21 @@ p3-lib-confirmed fields marked `(p3)`. New fields from this read:
 +0x160 char[16] name (p3)
 ```
 
+### Building a ship, crew (probe-shipyard, 2026-11-13 — runtime-observed)
+
+- A shipyard order IS a ship record from the start: Execute allocates it (owner = the buyer, status +0x134 = 0xe
+  "under construction", hp +0x18 = 0, max hp +0x14 = the type's) and puts it at the HEAD of the owner's ship list
+  (merchant +0xe, links ship +4). Ship +0x48 holds the price paid, +0x44 / +0x4c the order tick. The yard's build
+  list is town +0x81c (u16 head, linked through ship +6, 0xffff = idle). Progress = hp climbing at a per-day rate
+  from town +0x854; delivery = hp == max (13 Aug for a 70-day snaikka ordered 12 Jul). Cancel (`sub_52B110`)
+  refunds 90 % of +0x48 only while hp == 0.
+- Crew = ship +0x40 u16. Per-type tables: minimum crew u8 `0x673660` {5,8,10,12}, `0x673664` {10,16,30,24},
+  `0x673668` {6,6,5,5} (speeds).
+- An automatic route halts itself (`FUN_00518860` → `FUN_004d5ab0`, op 0x24 "no destination specified") when a
+  whole round produces no trade — rd-route-months: beer above the stop's price limit in Lübeck, so nothing to sell
+  in Rostock; ops 0x23 / 0x28 are the "condition too poor" / "crew too low" halts. A captain's wage rises with
+  experience on the weekly tick (person +0xa / +0xb / +0xc); the monthly tick does not touch a route ship.
+
 ## Convoy record (stride 0x3c)
 
 ```

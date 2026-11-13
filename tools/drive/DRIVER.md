@@ -93,7 +93,7 @@ Nothing is kept unless `--apply` / `--apply-best`.
 
 ## Patrician 3 facts (this workbench)
 
-- Named state (`rd ram R list`): `date` (GAME_WORLD 0x6de4a0+0: day | month<<8 | year<<16, month 0-based),
+- Named state (`rd ram R list`; addresses in `rd ram` are hex): `date` (GAME_WORLD 0x6de4a0+0: day | month<<8 | year<<16, month 0-based),
   `day month year`, `tick` (256 per game day), `ndays`, `me` (the player's merchant index, 36 in a new game),
   `money` (validated), `my_office`, `office_good0`, `town_base`, `luebeck_good0`, `buy_turnover`, `towns`, `merchants`, `ticking` (1 once the world
   runs), `speed_mode`, `screen_w/h` (800 menus / 1280 in game), `mouse_x/y`.
@@ -117,6 +117,15 @@ Nothing is kept unless `--apply` / `--apply-best`.
 - **Ship ↔ Office** goods: Tab, Space, then the mode button at 1150,480 (ui-map.md). Max buys are clamped to the money.
 - **Automatic routes need a captain** (`ship_captain` != 0xffff); a new game has none and Lübeck's tavern offers none —
   Torun / Cologne / Novgorod do. Route state: `ship_autotrade`, `route_stop`, `route_town` (ui-map.md: the route panel).
+- **Money lender** (470,450, east view): a new game's lender often has NO offer on day 1 (`lub_offers` 0) — a few
+  ticks of F12 fill one. Open loans: `loan_pool` (vars.json). Layout: ui-map.md.
+- **Shipyard** (700,510) is only clickable in the east view (minimap `c:1180,105` first). An order is a ship record at
+  once (status 0xe, `myship` = the new ship, `ship2` = the old one); delivered when `ship_hp == ship_hpmax`. Typing
+  a name: click the field first; `t:` loses capitals. Crew: `ship_crew` ≥ `ship_crew_min` to sail.
+- **Construction menu** (hammer 1165,285): a building's anchor tile is ~40 px BELOW the green tile it is drawn on.
+- **Automatic routes stop themselves** when a round trades nothing (price limits): `ship_autotrade` falls to 0 with
+  "trade route: no destination specified".
+- Goods of an office / town: `s32(my_office + 4 + 4*G)`, `s32(luebeck + 4 + 4*G)` (`office_good0` is a value).
 - **Load** a save: gear → Load game `cg:209,561` (main menu: `cg:290,370`) → the row `cg:450,146` → Load `cg:670,542`.
 - `rd verify` replays on the session's host and waits for a free slot when its pool is full (other agents' sessions).
 - After Start (or any load) a retail worker thread lives ~300 ticks: savestates (`ck save`, `ram mark`, search,
