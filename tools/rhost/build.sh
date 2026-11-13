@@ -18,11 +18,13 @@ for f in $PORT_MODS; do
     PORT_OBJS+=("$B/$f.o")
 done
 $CC -std=gnu11 -O2 -Wall -I"$H" -c -o "$B/rh_hostalloc.o" "$H/rh_hostalloc.c"
-LINK=($CC -std=gnu11 -O2 -Wall -Wno-unused-function -Wno-format-truncation -Wno-cast-function-type -I"$S" -I"$H"
+# the --headless fake D3D9's method tables (gen_dev9.py: default stubs + vtables + signature asserts)
+python3 "$H/gen_dev9.py" "$H/rh_dev9.c" > "$B/rh_dev9_gen.h.tmp" && mv "$B/rh_dev9_gen.h.tmp" "$B/rh_dev9_gen.h"
+LINK=($CC -std=gnu11 -O2 -Wall -Wno-unused-function -Wno-format-truncation -Wno-cast-function-type -I"$S" -I"$H" -I"$B"
     -include "$H/rh_hostalloc.h" "${LDF[@]}" -o "$B/rhost.exe"
     "$H"/rhost.c "$H"/rh_load.c "$H"/rh_heap.c "$H"/rh_files.c "$H"/rh_handles.c "$H"/rh_thread.c "$H"/rh_miles.c
-    "$H"/rh_display.c "$H"/rh_input.c "$H"/rh_state.c "$H"/rh_shot.c "$H"/rh_gdi.c "$H"/rh_hooks.c "$H"/rh_views.c "$H"/rh_wscheck.c "$H"/rh_scrub.c
-    "$B/rh_hostalloc.o" "${PORT_OBJS[@]}" -luser32 -lgdi32 -lwinmm -ladvapi32)
+    "$H"/rh_display.c "$H"/rh_input.c "$H"/rh_state.c "$H"/rh_shot.c "$H"/rh_gdi.c "$H"/rh_hooks.c "$H"/rh_views.c "$H"/rh_wscheck.c "$H"/rh_scrub.c "$H"/rh_dev9.c "$H"/rh_snap.c "$H"/rh_live.c
+    "$B/rh_hostalloc.o" "${PORT_OBJS[@]}" -luser32 -lgdi32 -lwinmm -ladvapi32 -lws2_32)
 "${LINK[@]}"
 # a FIXED SizeOfImage: the system allocations Windows / wine place right after the image (heaps retail's
 # pointers may lead into) must not move when rhost grows — pad .bss up to IMG_SIZE, relink

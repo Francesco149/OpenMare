@@ -288,6 +288,12 @@ static const struct { const char *name; void *fn; } EXPORTS[] = {
 };
 void *rh_miles_export(const char *name)
 {
+    static int reg;
+    if (!reg) {   /* the objects live in the fixed page (tracked by savestates); the counters here */
+        reg = 1;
+        rh_snap_register("miles.nobj", &g_nobj, sizeof g_nobj); rh_snap_register("miles.calls", &g_calls, sizeof g_calls);
+        rh_snap_register("miles.opens", &g_opens, sizeof g_opens); rh_snap_register("miles.prefs", g_prefs, sizeof g_prefs);
+    }
     if (!name) return NULL;
     for (size_t i = 0; i < sizeof EXPORTS / sizeof *EXPORTS; i++) if (!strcmp(EXPORTS[i].name, name)) return EXPORTS[i].fn;
     return NULL;

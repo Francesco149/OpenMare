@@ -262,3 +262,17 @@ void rh_thread_install(void)
     iat_override("SetThreadPriority", my_SetThreadPriority);
     iat_override("GetThreadPriority", my_GetThreadPriority);
 }
+
+/* savestates: refused while a retail fiber is alive (its stack and context live outside the tracked regions); the
+ * tables are host state (a restore to before a fiber's creation forgets it; its real event stays open, unused) */
+int rh_thread_busy(void)
+{
+    for (int i = 0; i < g_nth; i++) if (!g_th[i].dead) return 1;
+    return g_cur != NULL;
+}
+void rh_thread_snap_register(void)
+{
+    rh_snap_register("thread.th", g_th, sizeof g_th); rh_snap_register("thread.nth", &g_nth, sizeof g_nth);
+    rh_snap_register("thread.sleeps", &g_sleeps_main, sizeof g_sleeps_main); rh_snap_register("thread.fsleeps", &g_sleeps_fiber, sizeof g_sleeps_fiber);
+    rh_snap_register("thread.waits", &g_waits_run, sizeof g_waits_run); rh_snap_register("thread.since", &g_calls_since_sleep, sizeof g_calls_since_sleep);
+}

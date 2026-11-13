@@ -80,6 +80,12 @@ typedef struct {
     uint32_t trap_max, trap_f0, trap_f1;
     uint32_t htrace_f0, htrace_f1;   /* --heap-trace A-B: every HeapAlloc / HeapFree in this frame window */
     uint32_t screen_w, screen_h;   /* the "desktop" retail sees (GetSystemMetrics, EnumDisplaySettings) */
+    int d3d_census;             /* --d3d-census: count every real D3D9 method call the wrapper makes (logged at exit) */
+    int headless;               /* --headless: fake D3D9 under the wrapper (rh_dev9.c): no GPU / desktop needed */
+    int live, live_port;        /* --live PORT: serve rh_live.c's commands at main-loop boundaries (0 = any free port) */
+    uint32_t live_idle;         /* --live-idle S: end the session after S seconds without a command (default 1800) */
+    uint32_t live_until;        /* --live-until F: replay the --trace only to frame F, then serve */
+    const char *snap_test;      /* --snap-test A:B[:K]: savestate at A, restore at B, K passes must hash alike */
 } rh_opts_t;
 
 extern rh_opts_t O;
@@ -170,6 +176,64 @@ HWND rh_game_hwnd(void);
 void rh_handle_note(uint32_t v);                 /* a USER / GDI handle value retail received (dump classification) */
 int  rh_handles_noted(const uint32_t **out);
 void rh_display_frame(void);
+void rh_d3d_census_report(void);
+
+/* rh_dev9.c — --headless: fake Direct3D 9 under the wrapper; the wrapper's memory in the DEV region */
+#define RH_DEV_LO 0x60000000u
+#define RH_DEV_HI 0x6C000000u
+void *rh_dev9_create(UINT v);
+void *rh_dev9_wrapper_import(const char *name);   /* --headless: the wrapper's heap / VirtualAlloc / timer imports, else NULL */
+int  rh_dev_ranges(uint32_t (*out)[2], int max);
+int  rh_dev_in(uint32_t v);
+void rh_dev9_report(void);
+
+/* rh_snap.c — in-process savestates (--headless) */
+void rh_snap_committed(uint32_t lo, uint32_t hi);
+void rh_snap_decommitted(uint32_t lo, uint32_t hi);
+void rh_snap_register(const char *name, void *p, size_t n);
+void rh_snap_touch(const void *p, size_t n);
+int  rh_snap_fault(EXCEPTION_POINTERS *e);
+int  rh_snap_anchor(void);
+int  rh_snap_take(void);
+int  rh_snap_restore(int id);
+void rh_snap_free(int id);
+long rh_snap_diff(int id, uint32_t lo, uint32_t hi, void (*cb)(uint32_t va, uint32_t was, uint32_t now, void *u), void *u);
+int  rh_snap_frame(int id);
+int  rh_snap_anchored(void);
+uint32_t rh_snap_dirty(void);
+void rh_snap_stats(char *b, size_t n);
+void rh_snap_install(void);
+void rh_snap_wrap_wrapper(void);
+int  rh_fixed_ranges(uint32_t (*out)[2], int max);
+void rh_game_stack(uint32_t *lo, uint32_t *n);
+void *rh_handles_snap(void);
+void rh_handles_unsnap(void *p);
+void *rh_files_snap(void);
+void rh_files_unsnap(void *p);
+void rh_files_snap_free(void *p);
+void rh_files_dirty(void);                  /* the disk overlay changed (a write, delete, mkdir): savestates re-capture it */
+int  rh_thread_busy(void);                  /* a retail worker thread (fiber) is alive: no savestate now */
+void rh_thread_snap_register(void);
+
+/* rhost.c — the main-loop coroutine (host code at boundaries, on its own stack) */
+void rh_step(void);                         /* one main-loop iteration (main_loop_body 0x4b8a40): boundary to boundary */
+extern uint32_t g_iter;                     /* iterations done */
+
+/* rh_live.c — --live: the command server, programs, movie, screen text, explore */
+void rh_live_install(void);
+void rh_live_main(void);
+void rh_live_note(uint32_t frame, UINT m, WPARAM w, LPARAM l);   /* every message the game is given (the movie) */
+void rh_live_on_map(const rh_mod_t *m);    /* a module mapped (the SGL): its text-draw call sites */
+void rh_text_begin(void);
+void *rh_text_snap(void);
+void rh_text_unsnap(void *blob);
+void rh_snap_selftest(void);
+const char *rh_snap_test_status(void);
+void rh_shot_to(const char *path);          /* rh_shot.c: the back buffer → PNG at an explicit path */
+
+/* rh_input.c — live injection */
+void rh_input_inject(UINT m, WPARAM w, LPARAM l);   /* a message for the game window, delivered from the next pump */
+int  rh_input_trace_done(uint32_t frame);
 
 /* rh_input.c — scripted window messages + virtual cursor / key state; the recorder */
 void rh_input_install(void);

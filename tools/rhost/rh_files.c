@@ -24,6 +24,8 @@ static size_t GL;
 static char g_white[64][96]; static int g_nwhite;         /* exact game-relative paths deleted */
 static const char *g_white_prefix[] = { "save\\" };
 static long g_nopen;
+static uint32_t g_gen = 1;                                  /* bumped by every change to the overlay (savestates) */
+void rh_files_dirty(void) { g_gen++; }
 
 static int prefix_white(const char *rel)
 {
@@ -92,6 +94,7 @@ static const char *resolve(const char *path, int want_write, int keep, char *out
     snprintf(rp, sizeof rp, "%s\\%s", R, rel);
     snprintf(gp, sizeof gp, "%s\\%s", G, rel);
     if (want_write) {
+        g_gen++;
         mkparents(rp);
         if (keep && !exists(rp) && !is_white(rel) && exists(gp)) CopyFileA(gp, rp, TRUE);
         unwhite(rel);
@@ -126,6 +129,7 @@ static BOOL WINAPI my_DeleteFileA(LPCSTR p)
     snprintf(rp, sizeof rp, "%s\\%s", R, rel); snprintf(gp, sizeof gp, "%s\\%s", G, rel);
     BOOL had = exists(rp) || (!is_white(rel) && exists(gp));
     DeleteFileA(rp);
+    g_gen++;
     if (g_nwhite < 64 && !is_white(rel)) snprintf(g_white[g_nwhite++], 96, "%s", rel);
     if (O.log_files) rh_log("delete %s (f%u)\n", p, g_frame);
     if (!had) { SetLastError(ERROR_FILE_NOT_FOUND); return FALSE; }
@@ -150,6 +154,7 @@ static BOOL WINAPI my_CreateDirectoryA(LPCSTR p, LPSECURITY_ATTRIBUTES sa)
     char rp[MAX_PATH]; snprintf(rp, sizeof rp, "%s\\%s", R, rel);
     mkparents(rp);
     CreateDirectoryA(rp, sa);
+    g_gen++;
     char gp[MAX_PATH]; snprintf(gp, sizeof gp, "%s\\%s", G, rel);
     DWORD ga = GetFileAttributesA(gp);
     if (ga != INVALID_FILE_ATTRIBUTES && (ga & FILE_ATTRIBUTE_DIRECTORY)) { SetLastError(ERROR_ALREADY_EXISTS); return FALSE; }
@@ -325,4 +330,97 @@ void rh_files_install(void)
     char sp[MAX_PATH]; snprintf(sp, sizeof sp, "%s\\save", R);
     DWORD a = GetFileAttributesA(sp);
     rh_log("overlay: game=%s disk=%s save=%s\n", G, R, a != INVALID_FILE_ATTRIBUTES ? "staged" : "none (whited-out: no saves)");
+}
+
+/* ---- savestates: the overlay (<run>\disk) is state — saves, P2.CFG. A capture is every file under it (read only
+ * when the generation moved since the last capture: blobs are shared, refcounted); a restore makes the directory
+ * hold exactly the captured files again, and puts back the whiteouts / virtual write times. ---- */
+typedef struct { char rel[160]; uint32_t n; uint8_t *bytes; } ffile_t;
+typedef struct { uint32_t gen; int ref, nf; ffile_t *f; } fblob_t;
+typedef struct { fblob_t *b; char white[64][96]; int nwhite; struct { char rel[96]; uint32_t vms; } wt[256]; int nwt; } fsnap_t;
+static fblob_t *g_fcur;
+static void walk(const char *dir, const char *rel, fblob_t *b, int *cap)
+{
+    char pat[MAX_PATH]; snprintf(pat, sizeof pat, "%s\\*", dir);
+    WIN32_FIND_DATAA d; HANDLE h = FindFirstFileA(pat, &d);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        if (!strcmp(d.cFileName, ".") || !strcmp(d.cFileName, "..")) continue;
+        char p[MAX_PATH], r[MAX_PATH];
+        snprintf(p, sizeof p, "%s\\%s", dir, d.cFileName);
+        snprintf(r, sizeof r, "%s%s%s", rel, rel[0] ? "\\" : "", d.cFileName);
+        if (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) { walk(p, r, b, cap); continue; }
+        if (b->nf == *cap) { *cap = *cap ? *cap * 2 : 16; b->f = realloc(b->f, *cap * sizeof *b->f); }
+        ffile_t *f = &b->f[b->nf++]; memset(f, 0, sizeof *f);
+        snprintf(f->rel, sizeof f->rel, "%s", r);
+        HANDLE fh = CreateFileA(p, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+        if (fh != INVALID_HANDLE_VALUE) {
+            f->n = GetFileSize(fh, NULL); f->bytes = malloc(f->n ? f->n : 1);
+            DWORD got = 0; if (!ReadFile(fh, f->bytes, f->n, &got, NULL) || got != f->n) f->n = got;
+            CloseHandle(fh);
+        }
+    } while (FindNextFileA(h, &d));
+    FindClose(h);
+}
+static void blob_unref(fblob_t *b)
+{
+    if (!b || --b->ref) return;
+    for (int i = 0; i < b->nf; i++) free(b->f[i].bytes);
+    free(b->f); free(b);
+}
+void *rh_files_snap(void)
+{
+    if (!g_fcur || g_fcur->gen != g_gen) {
+        blob_unref(g_fcur);
+        g_fcur = calloc(1, sizeof *g_fcur); g_fcur->gen = g_gen; g_fcur->ref = 1;
+        int cap = 0; walk(R, "", g_fcur, &cap);
+    }
+    fsnap_t *s = malloc(sizeof *s);
+    s->b = g_fcur; g_fcur->ref++;
+    memcpy(s->white, g_white, sizeof g_white); s->nwhite = g_nwhite;
+    memcpy(s->wt, g_wt, sizeof g_wt); s->nwt = g_nwt;
+    return s;
+}
+static void rm_extra(const char *dir, const char *rel, const fblob_t *b)
+{
+    char pat[MAX_PATH]; snprintf(pat, sizeof pat, "%s\\*", dir);
+    WIN32_FIND_DATAA d; HANDLE h = FindFirstFileA(pat, &d);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        if (!strcmp(d.cFileName, ".") || !strcmp(d.cFileName, "..")) continue;
+        char p[MAX_PATH], r[MAX_PATH];
+        snprintf(p, sizeof p, "%s\\%s", dir, d.cFileName);
+        snprintf(r, sizeof r, "%s%s%s", rel, rel[0] ? "\\" : "", d.cFileName);
+        if (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) { rm_extra(p, r, b); continue; }
+        int keep = 0; for (int i = 0; i < b->nf && !keep; i++) keep = !_stricmp(b->f[i].rel, r);
+        if (!keep) DeleteFileA(p);
+    } while (FindNextFileA(h, &d));
+    FindClose(h);
+}
+void rh_files_unsnap(void *p)
+{
+    const fsnap_t *s = p;
+    memcpy(g_white, s->white, sizeof g_white); g_nwhite = s->nwhite;
+    memcpy(g_wt, s->wt, sizeof g_wt); g_nwt = s->nwt;
+    if (s->b == g_fcur && g_fcur->gen == g_gen) return;          /* nothing changed on disk since */
+    rm_extra(R, "", s->b);
+    for (int i = 0; i < s->b->nf; i++) {
+        const ffile_t *f = &s->b->f[i];
+        char q[MAX_PATH]; snprintf(q, sizeof q, "%s\\%s", R, f->rel);
+        mkparents(q);
+        HANDLE h = CreateFileA(q, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        DWORD put = 0;
+        if (h == INVALID_HANDLE_VALUE || !WriteFile(h, f->bytes, f->n, &put, NULL) || put != f->n)
+            rh_log("rh_files: could not put %s back for a savestate (err %lu)\n", f->rel, GetLastError());
+        if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+    }
+    blob_unref(g_fcur);
+    g_fcur = s->b; g_fcur->ref++;
+    g_gen = g_fcur->gen;
+}
+void rh_files_snap_free(void *p)
+{
+    fsnap_t *s = p; if (!s) return;
+    blob_unref(s->b);
+    free(s);
 }

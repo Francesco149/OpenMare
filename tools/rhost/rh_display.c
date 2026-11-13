@@ -138,6 +138,11 @@ static LRESULT CALLBACK filter_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     case WM_DWMCOMPOSITIONCHANGED: case WM_DWMNCRENDERINGCHANGED: case WM_DWMCOLORIZATIONCOLORCHANGED:
     case WM_INPUTLANGCHANGE: case WM_INPUTLANGCHANGEREQUEST: case WM_QUERYENDSESSION: case WM_ENDSESSION:
     case WM_TIMER:
+    /* the OS sends these to a desktop window only (not to --headless's message-only one); retail answers them with
+     * DefWindowProc but MFC's message-map cache (0x6ef35c / 0x6ef74c..) keeps their lookups: headless != real */
+    case WM_GETOBJECT: case WM_IME_SETCONTEXT: case WM_IME_NOTIFY: case WM_IME_CONTROL: case WM_IME_COMPOSITIONFULL:
+    case WM_IME_SELECT: case WM_IME_CHAR: case WM_IME_REQUEST: case WM_IME_KEYDOWN: case WM_IME_KEYUP:
+    case WM_IME_STARTCOMPOSITION: case WM_IME_ENDCOMPOSITION: case WM_IME_COMPOSITION:
         return DefWindowProcA(h, m, wp, lp);
     case WM_CLOSE:
         if (O.record) rh_finish("window-closed");
@@ -218,6 +223,9 @@ static HWND WINAPI my_CreateWindowExA(DWORD ex, LPCSTR cls, LPCSTR name, DWORD s
     if (top) {
         if (quiet()) { ex |= WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW; x = OFFX; y = OFFY; }
         else { show_pos(w); x = g_showx; y = g_showy; }
+        /* --headless: a message-only window (openrecet's answer): it needs no desktop and no display driver —
+         * wine without an X server refuses any other top-level window — and keeps retail's WndProc and queue */
+        if (O.headless && !p) p = HWND_MESSAGE;
     }
     HWND r = CreateWindowExA(ex, cls, name, st, x, y, w, h, p, m, i, lp);
     rh_handle_note((uint32_t)(uintptr_t)r);
@@ -463,17 +471,132 @@ static BOOL WINAPI wr_MoveWindow(HWND h, int x, int y, int cx, int cy, BOOL rp)
 static BOOL WINAPI wr_ShowWindow(HWND h, int cmd) { if (O.log_win) rh_log("wrapper: ShowWindow(%p, %d) ignored\n", (void *)h, cmd); return IsWindowVisible(h); }
 static HWND WINAPI wr_CreateWindowExA(DWORD ex, LPCSTR cls, LPCSTR name, DWORD st, int x, int y, int w, int h, HWND p, HMENU m, HINSTANCE i, LPVOID lp)
 {
-    if (!(st & WS_CHILD)) { ex |= WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW; x = OFFX; y = OFFY; st &= ~WS_VISIBLE; }
+    if (!(st & WS_CHILD)) { ex |= WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW; x = OFFX; y = OFFY; st &= ~WS_VISIBLE; if (O.headless && !p) p = HWND_MESSAGE; }
     HWND r = CreateWindowExA(ex, cls, name, st, x, y, w, h, p, m, i, lp);
     rh_log("wrapper: CreateWindowExA('%s') -> %p (hidden)\n", HIWORD((uintptr_t)cls) ? cls : "#", (void *)r);
     return r;
 }
 static HWND WINAPI wr_CreateWindowExW(DWORD ex, LPCWSTR cls, LPCWSTR name, DWORD st, int x, int y, int w, int h, HWND p, HMENU m, HINSTANCE i, LPVOID lp)
 {
-    if (!(st & WS_CHILD)) { ex |= WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW; x = OFFX; y = OFFY; st &= ~WS_VISIBLE; }
+    if (!(st & WS_CHILD)) { ex |= WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW; x = OFFX; y = OFFY; st &= ~WS_VISIBLE; if (O.headless && !p) p = HWND_MESSAGE; }
     HWND r = CreateWindowExW(ex, cls, name, st, x, y, w, h, p, m, i, lp);
     rh_log("wrapper: CreateWindowExW -> %p (hidden)\n", (void *)r);
     return r;
+}
+
+
+/* ---- --d3d-census: every real D3D9 method the wrapper calls, counted (a thunk per vtable slot:
+ * inc [count]; jmp [orig]). Tells rh_dev9.c (the --headless fake) what it must implement. ---- */
+typedef struct { const char *iface; void **vt; int n; uint32_t *cnt; void **orig; } census_t;
+static census_t g_cen[12]; static int g_ncen;
+static void patch_slot(void **vt, int i, void *fn, void **old);
+static void census_vtable(const char *iface, void *obj, int n)
+{
+    if (!O.d3d_census || !obj) return;
+    void **vt = *(void ***)obj;
+    for (int i = 0; i < g_ncen; i++) if (g_cen[i].vt == vt) return;
+    if (g_ncen == 12) return;
+    census_t *c = &g_cen[g_ncen++];
+    c->iface = iface; c->vt = vt; c->n = n;
+    c->cnt = calloc(n, 4); c->orig = calloc(n, sizeof(void *));
+    uint8_t *code = VirtualAlloc(NULL, (size_t)n * 16, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE);
+    DWORD o; VirtualProtect(vt, (size_t)n * 4, PAGE_EXECUTE_READWRITE, &o);
+    for (int i = 0; i < n; i++) {
+        uint8_t *t = code + i * 16;
+        c->orig[i] = vt[i];
+        t[0] = 0xFF; t[1] = 0x05; *(uint32_t *)(t + 2) = (uint32_t)(uintptr_t)&c->cnt[i];     /* inc dword [cnt+i] */
+        t[6] = 0xFF; t[7] = 0x25; *(uint32_t *)(t + 8) = (uint32_t)(uintptr_t)&c->orig[i];    /* jmp [orig+i] */
+        vt[i] = t;
+    }
+    VirtualProtect(vt, (size_t)n * 4, o, &o);
+    rh_log("d3d-census: %s vtable %p (%d slots)\n", iface, (void *)vt, n);
+}
+void rh_d3d_census_report(void)
+{
+    for (int k = 0; k < g_ncen; k++)
+        for (int i = 0; i < g_cen[k].n; i++)
+            if (g_cen[k].cnt[i]) rh_log("d3d-census %s %d %u\n", g_cen[k].iface, i, g_cen[k].cnt[i]);
+}
+
+/* ---- --d3d-census also records the adapter answers (d3dref lines → gen_dev9_ref.py → rh_dev9_ref.h): the
+ * --headless fake repeats the reference machine's display modes / format checks / caps exactly ---- */
+typedef UINT (WINAPI *gamc_t)(IDirect3D9 *, UINT, D3DFORMAT);
+typedef HRESULT (WINAPI *eam_t)(IDirect3D9 *, UINT, D3DFORMAT, UINT, D3DDISPLAYMODE *);
+typedef HRESULT (WINAPI *cdf_t)(IDirect3D9 *, UINT, D3DDEVTYPE, D3DFORMAT, DWORD, D3DRESOURCETYPE, D3DFORMAT);
+typedef HRESULT (WINAPI *gdc_t)(IDirect3D9 *, UINT, D3DDEVTYPE, D3DCAPS9 *);
+typedef HRESULT (WINAPI *dgdc_t)(IDirect3DDevice9 *, D3DCAPS9 *);
+typedef HRESULT (WINAPI *dgdm_t)(IDirect3DDevice9 *, UINT, D3DDISPLAYMODE *);
+typedef void (WINAPI *dggr_t)(IDirect3DDevice9 *, UINT, D3DGAMMARAMP *);
+static gamc_t p_gamc; static eam_t p_eam; static cdf_t p_cdf; static gdc_t p_gdc; static dgdc_t p_dgdc; static dgdm_t p_dgdm; static dggr_t p_dggr;
+static void hexlog(const char *tag, const void *p, size_t n)
+{
+    char *h = malloc(n * 2 + 1);
+    for (size_t i = 0; i < n; i++) snprintf(h + i * 2, 3, "%02x", ((const uint8_t *)p)[i]);
+    rh_log("d3dref %s %u %s\n", tag, (unsigned)n, h);
+    free(h);
+}
+static UINT WINAPI pr_gamc(IDirect3D9 *d, UINT a, D3DFORMAT f) { UINT r = p_gamc(d, a, f); rh_log("d3dref gamc %u %u %u\n", a, (unsigned)f, r); return r; }
+static HRESULT WINAPI pr_eam(IDirect3D9 *d, UINT a, D3DFORMAT f, UINT i, D3DDISPLAYMODE *m)
+{ HRESULT r = p_eam(d, a, f, i, m); rh_log("d3dref eam %u %u %u %08lx %u %u %u %u\n", a, (unsigned)f, i, (unsigned long)r, m->Width, m->Height, m->RefreshRate, (unsigned)m->Format); return r; }
+static HRESULT WINAPI pr_cdf(IDirect3D9 *d, UINT a, D3DDEVTYPE t, D3DFORMAT af, DWORD u, D3DRESOURCETYPE rt, D3DFORMAT f)
+{ HRESULT r = p_cdf(d, a, t, af, u, rt, f); rh_log("d3dref cdf %u %u %u %lx %u %u %08lx\n", a, (unsigned)t, (unsigned)af, (unsigned long)u, (unsigned)rt, (unsigned)f, (unsigned long)r); return r; }
+static HRESULT WINAPI pr_gdc(IDirect3D9 *d, UINT a, D3DDEVTYPE t, D3DCAPS9 *c)
+{ HRESULT r = p_gdc(d, a, t, c); char tag[32]; snprintf(tag, sizeof tag, "caps %u %u %08lx", a, (unsigned)t, (unsigned long)r); hexlog(tag, c, sizeof *c); return r; }
+static HRESULT WINAPI pr_dgdc(IDirect3DDevice9 *d, D3DCAPS9 *c) { HRESULT r = p_dgdc(d, c); char tag[32]; snprintf(tag, sizeof tag, "devcaps %08lx", (unsigned long)r); hexlog(tag, c, sizeof *c); return r; }
+static HRESULT WINAPI pr_dgdm(IDirect3DDevice9 *d, UINT sc, D3DDISPLAYMODE *m)
+{ HRESULT r = p_dgdm(d, sc, m); rh_log("d3dref devmode %u %08lx %u %u %u %u\n", sc, (unsigned long)r, m->Width, m->Height, m->RefreshRate, (unsigned)m->Format); return r; }
+static void WINAPI pr_dggr(IDirect3DDevice9 *d, UINT sc, D3DGAMMARAMP *g) { p_dggr(d, sc, g); hexlog("gamma", g, sizeof *g); }
+typedef HRESULT (WINAPI *ctex_t)(IDirect3DDevice9 *, UINT, UINT, UINT, DWORD, D3DFORMAT, D3DPOOL, IDirect3DTexture9 **, HANDLE *);
+typedef HRESULT (WINAPI *crt_t)(IDirect3DDevice9 *, UINT, UINT, D3DFORMAT, D3DMULTISAMPLE_TYPE, DWORD, BOOL, IDirect3DSurface9 **, HANDLE *);
+typedef HRESULT (WINAPI *cops_t)(IDirect3DDevice9 *, UINT, UINT, D3DFORMAT, D3DPOOL, IDirect3DSurface9 **, HANDLE *);
+typedef HRESULT (WINAPI *slock_t)(IDirect3DSurface9 *, D3DLOCKED_RECT *, const RECT *, DWORD);
+typedef HRESULT (WINAPI *tlock_t)(IDirect3DTexture9 *, UINT, D3DLOCKED_RECT *, const RECT *, DWORD);
+static ctex_t p_ctex; static crt_t p_crt; static cops_t p_cops; static slock_t p_slock; static tlock_t p_tlock;
+static void **g_slock_vt[8]; static slock_t g_slock_orig[8]; static int g_nslock;
+static HRESULT WINAPI pr_slock(IDirect3DSurface9 *s, D3DLOCKED_RECT *lr, const RECT *rc, DWORD fl);
+static HRESULT WINAPI pr_ctex(IDirect3DDevice9 *d, UINT w, UINT h, UINT l, DWORD u, D3DFORMAT f, D3DPOOL p, IDirect3DTexture9 **o, HANDLE *sh)
+{ HRESULT r = p_ctex(d, w, h, l, u, f, p, o, sh); rh_log("d3dref ctex %u %u %u %lx %u %u %08lx\n", w, h, l, (unsigned long)u, (unsigned)f, (unsigned)p, (unsigned long)r); return r; }
+static HRESULT WINAPI pr_crt(IDirect3DDevice9 *d, UINT w, UINT h, D3DFORMAT f, D3DMULTISAMPLE_TYPE ms, DWORD q, BOOL lk, IDirect3DSurface9 **o, HANDLE *sh)
+{ HRESULT r = p_crt(d, w, h, f, ms, q, lk, o, sh); rh_log("d3dref crt %u %u %u %u %lu %d %08lx\n", w, h, (unsigned)f, (unsigned)ms, (unsigned long)q, lk, (unsigned long)r); return r; }
+static HRESULT WINAPI pr_cops(IDirect3DDevice9 *d, UINT w, UINT h, D3DFORMAT f, D3DPOOL p, IDirect3DSurface9 **o, HANDLE *sh)
+{
+    HRESULT r = p_cops(d, w, h, f, p, o, sh); rh_log("d3dref cops %u %u %u %u %08lx\n", w, h, (unsigned)f, (unsigned)p, (unsigned long)r);
+    if (r == D3D_OK && *o) {
+        void **vt = *(void ***)*o; int seen = 0;
+        for (int i = 0; i < g_nslock; i++) seen |= g_slock_vt[i] == vt;
+        if (!seen && g_nslock < 8 && vt[13] != (void *)pr_slock) { g_slock_vt[g_nslock] = vt; g_slock_orig[g_nslock++] = (slock_t)vt[13]; patch_slot(vt, 13, (void *)pr_slock, NULL); }
+    }
+    return r;
+}
+static int g_nlocklog;
+static HRESULT WINAPI pr_slock(IDirect3DSurface9 *s, D3DLOCKED_RECT *lr, const RECT *rc, DWORD fl)
+{
+    slock_t orig = p_slock;
+    for (int i = 0; i < g_nslock; i++) if (g_slock_vt[i] == *(void ***)s) orig = g_slock_orig[i];
+    HRESULT r = orig(s, lr, rc, fl);
+    if (g_nlocklog < 64) {
+        D3DSURFACE_DESC d; memset(&d, 0, sizeof d); IDirect3DSurface9_GetDesc(s, &d); g_nlocklog++;
+        rh_log("d3dref slock %u %u %u %u %u %lx rect=%d pitch %d %08lx\n", d.Width, d.Height, (unsigned)d.Format, (unsigned)d.Pool, (unsigned)d.Type,
+               (unsigned long)d.Usage, rc != NULL, (int)lr->Pitch, (unsigned long)r);
+    }
+    return r;
+}
+static HRESULT WINAPI pr_tlock(IDirect3DTexture9 *t, UINT lv, D3DLOCKED_RECT *lr, const RECT *rc, DWORD fl)
+{ HRESULT r = p_tlock(t, lv, lr, rc, fl); rh_log("d3dref tlock %u rect=%d pitch %d %08lx\n", lv, rc != NULL, (int)lr->Pitch, (unsigned long)r); return r; }
+static void census_device(IDirect3DDevice9 *dev)
+{
+    if (!O.d3d_census) return;
+    void **dv = *(void ***)dev;
+    patch_slot(dv, 7, (void *)pr_dgdc, (void **)&p_dgdc); patch_slot(dv, 8, (void *)pr_dgdm, (void **)&p_dgdm); patch_slot(dv, 22, (void *)pr_dggr, (void **)&p_dggr);
+    patch_slot(dv, 23, (void *)pr_ctex, (void **)&p_ctex); patch_slot(dv, 28, (void *)pr_crt, (void **)&p_crt); patch_slot(dv, 36, (void *)pr_cops, (void **)&p_cops);
+    census_vtable("IDirect3DDevice9", dev, 119);
+    IDirect3DSurface9 *s = NULL; IDirect3DTexture9 *t = NULL; IDirect3DSwapChain9 *sc = NULL;
+    IDirect3DVertexBuffer9 *vb = NULL; IDirect3DIndexBuffer9 *ib = NULL;
+    if (IDirect3DDevice9_GetSwapChain(dev, 0, &sc) == D3D_OK) { census_vtable("IDirect3DSwapChain9", sc, 10); IDirect3DSwapChain9_Release(sc); }
+    if (IDirect3DDevice9_GetBackBuffer(dev, 0, 0, D3DBACKBUFFER_TYPE_MONO, &s) == D3D_OK) { patch_slot(*(void ***)s, 13, (void *)pr_slock, (void **)&p_slock); census_vtable("IDirect3DSurface9", s, 17); IDirect3DSurface9_Release(s); }
+    if (IDirect3DDevice9_CreateTexture(dev, 4, 4, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &t, NULL) == D3D_OK) { patch_slot(*(void ***)t, 19, (void *)pr_tlock, (void **)&p_tlock); census_vtable("IDirect3DTexture9", t, 22); IDirect3DTexture9_Release(t); }
+    if (IDirect3DDevice9_CreateVertexBuffer(dev, 64, 0, 0, D3DPOOL_MANAGED, &vb, NULL) == D3D_OK) { census_vtable("IDirect3DVertexBuffer9", vb, 14); IDirect3DVertexBuffer9_Release(vb); }
+    if (IDirect3DDevice9_CreateIndexBuffer(dev, 64, 0, D3DFMT_INDEX16, D3DPOOL_MANAGED, &ib, NULL) == D3D_OK) { census_vtable("IDirect3DIndexBuffer9", ib, 14); IDirect3DIndexBuffer9_Release(ib); }
 }
 
 /* D3D9: CreateDevice (IDirect3D9 slot 16) and Reset (IDirect3DDevice9 slot 16) always windowed */
@@ -500,14 +623,19 @@ static HRESULT WINAPI my_CreateDevice(IDirect3D9 *d3, UINT ad, D3DDEVTYPE t, HWN
     HRESULT hr = p_CreateDevice(d3, ad, t, focus, fl, pp, out);
     rh_log("d3d9 CreateDevice -> %08lx\n", (unsigned long)hr);
     if (hr == D3D_OK && *out) patch_slot(*(void ***)*out, 16, (void *)my_Reset, (void **)&p_Reset);
+    if (hr == D3D_OK && *out) census_device(*out);
     return hr;
 }
 static IDirect3D9 *WINAPI wr_Direct3DCreate9(UINT v)
 {
     typedef IDirect3D9 *(WINAPI *c9_t)(UINT);
+    if (O.headless) return (IDirect3D9 *)rh_dev9_create(v);
     c9_t real = (c9_t)(void *)GetProcAddress(GetModuleHandleA("d3d9.dll"), "Direct3DCreate9");
     IDirect3D9 *d = real ? real(v) : NULL;
     if (d) patch_slot(*(void ***)d, 16, (void *)my_CreateDevice, (void **)&p_CreateDevice);
+    if (d && O.d3d_census) { void **v = *(void ***)d; patch_slot(v, 6, (void *)pr_gamc, (void **)&p_gamc); patch_slot(v, 7, (void *)pr_eam, (void **)&p_eam);
+        patch_slot(v, 10, (void *)pr_cdf, (void **)&p_cdf); patch_slot(v, 14, (void *)pr_gdc, (void **)&p_gdc); }
+    if (d) census_vtable("IDirect3D9", d, 17);
     rh_log("wrapper: Direct3DCreate9(%u) -> %p (CreateDevice forced windowed)\n", v, (void *)d);
     return d;
 }
@@ -551,6 +679,8 @@ void *rh_display_wrapper_import(const char *name, void *real)
         { "CreateFileMappingA", (void *)wr_CreateFileMappingA }, { "OpenFileMappingA", (void *)wr_OpenFileMappingA },
         { "SetCursorPos", NULL }, { "GetCursorPos", NULL },   /* rh_input's virtual cursor, like retail's */
     };
+    void *hl = rh_dev9_wrapper_import(name);
+    if (hl) return hl;
     for (size_t k = 0; k < sizeof T / sizeof *T; k++) if (!strcmp(name, T[k].name)) {
         void *fn = T[k].fn ? T[k].fn : iat_lookup(name);
         return fn ? fn : real;
@@ -562,6 +692,8 @@ void rh_display_frame(void) { }
 
 void rh_display_install(void)
 {
+    rh_snap_register("display.w", g_w, sizeof g_w); rh_snap_register("display.nw", &g_nw, sizeof g_nw);
+    rh_snap_register("display.act", &g_activated, sizeof g_activated);
     iat_override("RegisterClassA", my_RegisterClassA);
     iat_override("LoadCursorA", h_LoadCursorA);
     iat_override("LoadIconA", h_LoadIconA);

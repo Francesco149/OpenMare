@@ -65,6 +65,132 @@ VERIFY_HOOKS = ["econ_price_sell", "econ_price_buy", "econ_favour_decay", "trade
 CHECK_HOOKS = ["ws_pat", "ws_gw", "ws_ships", "ws_pendops", "ws_blk4", "ws_timerops", "ws_aiplayers", "ws_names", "ws_pst"]
 sys.path.insert(0, HERE)
 
+# ---- targets: win (the Windows box, real devices or --headless), wine (maximus, headless: no X server, rh_dev9.c's
+# fake D3D9), bunker (tools/bunker: wine on the temporary NixOS box). A wine prefix's drive_c/om-rhost -> WINE_ROOT,
+# so retail sees the SAME Windows paths (C:\om-rhost\game, ...\runs\<batch>\<run>) as on the Windows box.
+WINE_ROOT = os.environ.get("RHOST_WINE_ROOT", os.path.join(EPHE, "rhost-wine"))
+WINE_PREFIX_HL = os.environ.get("RHOST_WINEPREFIX_HL", os.path.join(WINE_ROOT, "prefix-headless"))
+GOG_LOCAL = os.environ.get("OPENMARE_GOG", "/mnt/ephemeral/gog/Patrician 3")
+# the pristine game copy excludes what stage-game.ps1 excludes (Frida-era leftovers, the owner's config, saves)
+GAME_SKIP = re.compile(r"^(openmare-debug\.exe|ddraw_Dll_orig\.dll|.*\.seg\.jsonl|unins000\..*|goglog\.ini|P2\.cfg|dxcfg\.ini|gl\.cfg|grabs|save)$", re.I)
+WINE_EXE = "om-rhost.exe"
+
+
+def wine_env():
+    env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")}   # headless: wine's null driver
+    env.update(WINEPREFIX=WINE_PREFIX_HL, WINEDEBUG="-all", WINEDLLOVERRIDES="mscoree,mshtml=")
+    return env
+
+
+def wine_prefix():
+    if not os.path.exists(os.path.join(WINE_PREFIX_HL, "system.reg")):
+        print(f"[creating the headless wine prefix {WINE_PREFIX_HL} (once)]")
+        subprocess.run(["wineboot", "-i"], env=wine_env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=600)
+        subprocess.run(["wineserver", "-w"], env=wine_env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=600)
+    link = os.path.join(WINE_PREFIX_HL, "drive_c", "om-rhost")
+    if not os.path.islink(link):
+        os.symlink(WINE_ROOT, link)
+    return WINE_PREFIX_HL
+
+
+def exe_sha12():
+    return hashlib.sha256(open(os.path.join(BUILD, "rhost.exe"), "rb").read()).hexdigest()[:12]
+
+
+def wine_stage():
+    """build if stale; rhost.exe → WINE_ROOT/bin/<sha12>/om-rhost.exe (content-addressed: running sessions keep theirs);
+    the game: a pristine copy of the local GOG install + rhost's canonical configs (= stage-game.ps1)"""
+    if rhost_stale():
+        cmd_build()
+    d = os.path.join(WINE_ROOT, "bin", exe_sha12())
+    exe = os.path.join(d, WINE_EXE)
+    if not os.path.exists(exe):
+        os.makedirs(d, exist_ok=True)
+        shutil.copy2(os.path.join(BUILD, "rhost.exe"), exe + ".new")
+        os.replace(exe + ".new", exe)
+    game = os.path.join(WINE_ROOT, "game")
+    stamp = os.path.join(game, ".om-staged")
+    if not os.path.exists(stamp):
+        if not os.path.isdir(GOG_LOCAL):
+            raise SystemExit(f"no local game install at {GOG_LOCAL} (OPENMARE_GOG)")
+        os.makedirs(game, exist_ok=True)
+        for n in os.listdir(GOG_LOCAL):
+            if GAME_SKIP.match(n):
+                continue
+            src = os.path.join(GOG_LOCAL, n)
+            (shutil.copytree(src, os.path.join(game, n), dirs_exist_ok=True) if os.path.isdir(src) else shutil.copy2(src, game))
+        os.makedirs(os.path.join(game, "save"), exist_ok=True)
+        for f in os.listdir(os.path.join(HERE, "cfg")):
+            shutil.copy2(os.path.join(HERE, "cfg", f), os.path.join(game, f))
+        open(stamp, "w").close()
+    for f in os.listdir(os.path.join(HERE, "cfg")):        # the canonical configs follow the repo
+        if not filecmp_same(os.path.join(HERE, "cfg", f), os.path.join(game, f)):
+            shutil.copy2(os.path.join(HERE, "cfg", f), os.path.join(game, f))
+    os.makedirs(os.path.join(WINE_ROOT, "runs"), exist_ok=True)
+    wine_prefix()
+    return exe
+
+
+def filecmp_same(a, b):
+    import filecmp
+    return os.path.exists(b) and filecmp.cmp(a, b, shallow=False)
+
+
+# ---- admission on maximus: every local rhost process (a wine batch run, an `rd` session, a search worker) starts
+# through admit_local() — openrecet's lesson (2026-11-11: seven drivers' searches + a batch ran the box out of memory).
+# Counted machine-wide: ours (om-rhost.exe) and the siblings' (rhost.exe) share the box.
+LOCAL_MAX_PROCS = int(os.environ.get("RHOST_MAX_PROCS", "10"))
+LOCAL_MEM_FLOOR_GB = float(os.environ.get("RHOST_MEM_FLOOR_GB", "8"))
+
+
+def local_rhost_procs():
+    n = 0
+    for d in os.listdir("/proc"):
+        if d.isdigit():
+            try:
+                c = open(f"/proc/{d}/comm").read().strip()
+                n += c in ("rhost.exe", WINE_EXE) or (c.startswith("wine") and c != "wineserver" and any(
+                    x.endswith((b"rhost.exe",)) for x in open(f"/proc/{d}/cmdline", "rb").read().split(b"\0")))
+            except OSError:
+                continue
+    return n
+
+
+def mem_avail_gb():
+    for l in open("/proc/meminfo"):
+        if l.startswith("MemAvailable:"):
+            return int(l.split()[1]) / 1048576
+    return 0.0
+
+
+class admit_local:
+    """`with admit_local(wait): Popen(..)` — a machine-wide lock while ONE rhost process starts, after waiting (up to
+    WAIT s) for a free slot and MemAvailable above the floor"""
+    def __init__(self, wait=600, what="rhost"):
+        self.wait, self.what = wait, what
+
+    def __enter__(self):
+        import fcntl
+        os.makedirs(WINE_ROOT, exist_ok=True)
+        self.f = open(os.path.join(WINE_ROOT, "admit.lock"), "w")
+        t0 = time.time()
+        while True:
+            fcntl.flock(self.f, fcntl.LOCK_EX)
+            n, gb = local_rhost_procs(), mem_avail_gb()
+            if n < LOCAL_MAX_PROCS and gb >= LOCAL_MEM_FLOOR_GB:
+                return self
+            fcntl.flock(self.f, fcntl.LOCK_UN)
+            if time.time() - t0 >= self.wait:
+                self.f.close()
+                raise SystemExit(f"{self.what}: not admitted — {n} rhost processes on this box (cap {LOCAL_MAX_PROCS}), "
+                                 f"{gb:.1f} GB available (floor {LOCAL_MEM_FLOOR_GB:g}). Stop idle sessions (`./rd ls`, `./rd stop R`).")
+            time.sleep(2)
+
+    def __exit__(self, *exc):
+        time.sleep(0.3)
+        self.f.close()
+        return False
+
 
 def sh(cmd, check=True):
     r = subprocess.run(cmd, shell=isinstance(cmd, str), text=True)
@@ -348,6 +474,8 @@ def rhost_args(a, run_win, trace_win):
         args += ["--coverage", f"{run_win}\\coverage_in.txt"]
     if getattr(a, "show", False) is True:   # a visible window only on an explicit --show / record (never a stray truthy value)
         args += ["--show"]
+    if getattr(a, "headless", False) or getattr(a, "target", "win") != "win":   # wine / bunker are always headless
+        args += ["--headless"]
     if getattr(a, "extra", None):
         args += shlex.split(a.extra)
     return args
@@ -416,8 +544,71 @@ def prune(hours):
     return ssh_win(ps).strip()
 
 
+def run_batch_wine(a, runs, tag, fetch=()):
+    """the same batch layout, run on this host under wine, headless (no X server), -j at a time"""
+    import concurrent.futures
+    global LOCAL_RUNS
+    exe = wine_stage()
+    saved, LOCAL_RUNS = LOCAL_RUNS, os.path.join(WINE_ROOT, "runs")
+    try:
+        batch, bdir = make_batch(a, runs, tag)
+    finally:
+        LOCAL_RUNS = saved
+    env = wine_env()
+
+    def one(i):
+        name = runs[i][0]
+        rdir = os.path.join(bdir, name)
+        argv = json.load(open(os.path.join(rdir, "argv.json")))
+        log, so_path = os.path.join(rdir, "rhost.log"), os.path.join(rdir, "stdout.txt")
+        with open(so_path, "w") as so, admit_local(wait=4 * 3600, what=f"wine run {name}"):
+            p = subprocess.Popen(["wine", exe] + argv, stdout=so, stderr=subprocess.DEVNULL, env=env, cwd=rdir, start_new_session=True)
+        # a finished run can hang in wine's process teardown: RESULT in its log is the end — 20 s, then kill the group
+        t0, done_at = time.time(), None
+        while p.poll() is None:
+            time.sleep(0.5)
+            if done_at is None and os.path.exists(log) and "\nRESULT " in open(log, errors="replace").read()[-4096:]:
+                done_at = time.time()
+            if (done_at and time.time() - done_at > 20) or time.time() - t0 > getattr(a, "wine_timeout", 14400):
+                try:
+                    os.killpg(p.pid, 9)
+                except ProcessLookupError:
+                    pass
+                break
+        out = [f"=== {name}"]
+        if os.path.exists(log):
+            out += [l for l in open(log, errors="replace").read().splitlines()
+                    if re.search(r"RESULT|FATAL|DIVERGE|hook-result|oracle-result|MessageBox|STALL", l)]
+        return "\n".join(out)
+
+    t0 = time.time()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, a.jobs)) as ex:
+        out = "\n".join(ex.map(one, range(len(runs))))
+    results, cur = {}, None
+    for line in out.splitlines():
+        if line.startswith("=== "):
+            cur = line[4:].strip()
+        elif cur and line.startswith("RESULT"):
+            results[cur] = dict(kv.split("=", 1) for kv in line.split()[1:] if "=" in kv)
+        elif cur and line.strip():
+            results.setdefault(cur + "#notes", []).append(line.strip())
+    print(f"[wine batch {batch}: {len(runs)} run(s) in {time.time() - t0:.1f}s (-j{a.jobs}, headless) → {bdir}]")
+    return batch, bdir, results, out
+
+
+def bunker():
+    """tools/bunker/bunker.py: --target bunker (headless under wine on the temporary NixOS box, one bounded pool)"""
+    sys.path.insert(0, os.path.join(ROOT, "tools", "bunker"))
+    import bunker as bk
+    return bk
+
+
 def run_batch(a, runs, tag, fetch=("rhost.log",)):
     global _pruned
+    if getattr(a, "target", "win") == "wine":
+        return run_batch_wine(a, runs, tag, fetch)
+    if getattr(a, "target", "win") == "bunker":
+        return bunker().run_batch(a, runs, tag, fetch)
     ensure_staged()
     if not _pruned and PRUNE_HOURS > 0:
         prune(PRUNE_HOURS)
@@ -722,6 +913,10 @@ def main():
         p.add_argument("--show", action="store_true", help="a visible window (default: hidden off-screen)")
         p.add_argument("-j", "--jobs", type=int, default=6)
         p.add_argument("--extra", help="raw rhost.exe args, e.g. --extra=--log-files")
+        p.add_argument("--target", choices=("win", "wine", "bunker"), default=os.environ.get("RHOST_TARGET", "win"),
+                       help="win: the Windows box (default); wine: headless under wine on this host; bunker: headless on bunker")
+        p.add_argument("--headless", action="store_true", help="retail on rhost's fake D3D9 (rh_dev9.c); always on for wine / bunker")
+        p.add_argument("--wine-timeout", type=int, default=14400, help="seconds per wine run")
     sub.add_parser("build").set_defaults(fn=cmd_build)
     sub.add_parser("stage").set_defaults(fn=cmd_stage)
     sub.add_parser("setup").set_defaults(fn=cmd_setup)

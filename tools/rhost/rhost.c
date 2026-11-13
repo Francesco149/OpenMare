@@ -114,6 +114,12 @@ void *rh_fixed_alloc(size_t n)
     if (g_fixed_top > (uint8_t *)(uintptr_t)(FIXED_LO + FIXED_SZ)) rh_fatal("fixed object page exhausted");
     return memset(p, 0, n);
 }
+int rh_fixed_ranges(uint32_t (*out)[2], int max)
+{
+    if (!g_fixed_top || max < 1) return 0;
+    out[0][0] = FIXED_LO; out[0][1] = ((uint32_t)(uintptr_t)g_fixed_top + 0xfffu) & ~0xfffu;
+    return 1;
+}
 int rh_fixed_in(uint32_t v) { return (v >= FIXED_LO && v < FIXED_LO + FIXED_SZ) || (v >= STUB_LO && v < STUB_LO + 0x10000u) ||
                                        (v >= 0x5e000000u && v < 0x5e400000u); /* rh_scrub thunks */ }
 
@@ -464,6 +470,7 @@ static const char *cxx_type(const EXCEPTION_RECORD *r)
     const char *td = (const char *)(uintptr_t)ct[1];                   /* TypeDescriptor: vfptr, spare, name */
     return td && !IsBadReadPtr(td, 12) ? td + 8 : "?";
 }
+static LONG CALLBACK snap_veh(EXCEPTION_POINTERS *e) { return rh_snap_fault(e) ? EXCEPTION_CONTINUE_EXECUTION : EXCEPTION_CONTINUE_SEARCH; }
 static LONG CALLBACK crash_veh(EXCEPTION_POINTERS *e)
 {
     static int n, ncxx;
@@ -662,6 +669,146 @@ static void __cdecl pre_present(void)
     rh_scrub_here();     /* this hook ran host code on the retail stack */
 }
 
+
+/* ---- the main-loop coroutine: host work at iteration boundaries on its own stack ----
+ * main_loop_driver (0x4b70c0) is `do ret = main_loop_body(); while (ret == -1); return ret` with ONE call site
+ * (0x4b70c5, ecx = 0x6da5f0). It is entered from CWinApp::Run AND, re-entrantly, from inside main_loop_body by every
+ * modal screen (the new-game / load screens, menu scenes, mission loads: 0x430570, 0x43c090, 0x43c5f0, 0x43d030,
+ * 0x498760) — a nested loop. Its call of the body lands in hook_loop_entry; the host is a coroutine on its own stack
+ * that calls the body itself, on the game stack with ESP exactly where the unhooked call puts it, once per rh_step().
+ * A stack of game contexts (one per nesting level) tells where each level's driver is:
+ *   enter_body(d)    call the body at level d → it returns (EV_RETURN, g_loop_ret), or a modal screen enters a
+ *                    nested driver first (EV_ENTER: level d+1 pushed — the level-d iteration is suspended in it);
+ *   resume_caller(d) the level-d driver returns g_loop_ret to its caller (a modal screen closing; -3 at the top level:
+ *                    a scene switch) → the caller enters a driver again (EV_ENTER: level d anew), or level d-1's body
+ *                    returns (EV_RETURN for d-1).
+ * Between two body calls of level d nothing of retail's is live but the frames of the level-d driver and above: a
+ * savestate (rh_snap.c) saves [gesp, top) + the context stack, and restores only at the same level / stack. The
+ * per-frame work stays in the present hook (pre_present). (openrecet's tick coroutine, made re-entrant for P3.) */
+#define VA_LOOP_SITE 0x004b70c5u   /* call main_loop_body inside main_loop_driver */
+#define VA_LOOP_BODY 0x004b8a40u
+#define HOST_STACK_SZ 0x200000u
+#define MAX_LEVELS 16
+typedef struct { uint32_t gesp, gret, gregs[4], gseh; } gctx_t;
+static gctx_t g_ctx[MAX_LEVELS]; static int g_depth = -1;          /* the current level (in savestates) */
+uint32_t g_new_gesp, g_new_gret, g_new_gregs[4];                   /* hook_loop_entry fills these */
+uint32_t g_cur_gesp, g_cur_gret, g_cur_gregs[4];                   /* the context the next switch enters */
+uint32_t g_how, g_loop_ret, g_hesp, g_iter;
+#define EV_ENTER 1
+#define EV_RETURN 2
+static uint32_t g_hstack_lo, g_hstack_hi, g_hseh = 0xffffffffu, g_glimit;
+void rh_game_stack(uint32_t *lo, uint32_t *n) { *lo = g_ctx[g_depth].gesp; *n = MAIN_STACK_HI - g_ctx[g_depth].gesp; }
+int rh_loop_depth(void) { return g_depth; }
+static uint32_t tib_seh(void) { return (uint32_t)(uintptr_t)((NT_TIB *)NtCurrentTeb())->ExceptionList; }
+static void tib_set(uint32_t lo, uint32_t hi, uint32_t seh)
+{
+    NT_TIB *tib = (NT_TIB *)NtCurrentTeb();
+    tib->StackBase = (void *)(uintptr_t)hi; tib->StackLimit = (void *)(uintptr_t)lo; tib->ExceptionList = (void *)(uintptr_t)seh;
+}
+__attribute__((naked)) static void hook_loop_entry(void)
+{
+    __asm__("popl _g_new_gret\n\t"
+            "movl %ebx, _g_new_gregs\n\t movl %esi, _g_new_gregs+4\n\t movl %edi, _g_new_gregs+8\n\t movl %ebp, _g_new_gregs+12\n\t"
+            "movl %esp, _g_new_gesp\n\t"
+            "movl $1, _g_how\n\t"
+            "movl _g_hesp, %esp\n\t"
+            "popl %ebp\n\t popl %edi\n\t popl %esi\n\t popl %ebx\n\t"
+            "ret");                                     /* into host_main (first time) / out of enter_body / resume_caller */
+}
+__attribute__((naked)) static void enter_body(void)    /* host → main_loop_body at g_cur_* → host (EV_RETURN or EV_ENTER) */
+{
+    __asm__("pushl %ebx\n\t pushl %esi\n\t pushl %edi\n\t pushl %ebp\n\t"
+            "movl %esp, _g_hesp\n\t"
+            "movl _g_cur_gesp, %esp\n\t"
+            "movl _g_cur_gregs, %ebx\n\t movl _g_cur_gregs+4, %esi\n\t movl _g_cur_gregs+8, %edi\n\t movl _g_cur_gregs+12, %ebp\n\t"
+            "movl $0x6da5f0, %ecx\n\t"
+            "movl $0x4b8a40, %eax\n\t"
+            "call *%eax\n\t"
+            "movl %eax, _g_loop_ret\n\t"                /* a body returned: whichever host switch is pending gets it */
+            "movl $2, _g_how\n\t"
+            "movl _g_hesp, %esp\n\t"
+            "popl %ebp\n\t popl %edi\n\t popl %esi\n\t popl %ebx\n\t"
+            "ret");
+}
+__attribute__((naked)) static void resume_caller(void) /* host → the driver at g_cur_* returns g_loop_ret → host */
+{
+    __asm__("pushl %ebx\n\t pushl %esi\n\t pushl %edi\n\t pushl %ebp\n\t"
+            "movl %esp, _g_hesp\n\t"
+            "movl _g_cur_gesp, %esp\n\t"
+            "movl _g_cur_gregs, %ebx\n\t movl _g_cur_gregs+4, %esi\n\t movl _g_cur_gregs+8, %edi\n\t movl _g_cur_gregs+12, %ebp\n\t"
+            "movl _g_loop_ret, %eax\n\t"
+            "jmp *_g_cur_gret");
+}
+static void ctx_load(int d) { g_cur_gesp = g_ctx[d].gesp; g_cur_gret = g_ctx[d].gret; memcpy(g_cur_gregs, g_ctx[d].gregs, sizeof g_cur_gregs); }
+static void ctx_push_new(int d, uint32_t seh)
+{
+    if (d >= MAX_LEVELS) rh_fatal("main loop nested deeper than %d", MAX_LEVELS);
+    g_ctx[d].gesp = g_new_gesp; g_ctx[d].gret = g_new_gret; memcpy(g_ctx[d].gregs, g_new_gregs, sizeof g_new_gregs); g_ctx[d].gseh = seh;
+    g_depth = d;
+}
+/* back on the host after a switch: EV_ENTER pushes the new level (at depth `d_enter`); EV_RETURN is the body result */
+static void came_back(int d_enter)
+{
+    uint32_t seh = tib_seh();
+    tib_set(g_hstack_lo, g_hstack_hi, g_hseh);
+    if (g_how == EV_ENTER) ctx_push_new(d_enter, seh);
+}
+static void boundary(void)
+{
+    rh_snap_selftest();                                 /* --snap-test (rh_live.c) */
+}
+/* one main-loop iteration at the current level: boundary to boundary (the next one may be one level deeper: a modal
+ * screen opened — or shallower: it closed) */
+void rh_step(void)
+{
+    if (O.live) rh_text_begin();
+    int d = g_depth;
+    ctx_load(d);
+    tib_set(g_glimit, MAIN_STACK_HI, g_ctx[d].gseh); enter_body(); came_back(d + 1);
+    g_iter++;
+    while (g_how == EV_RETURN && g_loop_ret != 0xffffffffu) {   /* level d's driver returns to its caller */
+        if (O.log_every) rh_log("main loop level %d returns %d at frame %u (iter %u)\n", d, (int)g_loop_ret, g_frame, g_iter);
+        ctx_load(d);
+        tib_set(g_glimit, MAIN_STACK_HI, g_ctx[d].gseh); resume_caller(); came_back(d);   /* EV_ENTER: level d anew */
+        if (g_how == EV_RETURN) d--;                    /* level d-1's body returned: its iteration ends */
+        if (d < 0) rh_fatal("main loop: the top level's body returned");
+        g_depth = d;
+    }
+    boundary();
+}
+static void host_main(void)
+{
+    came_back(0);                                       /* the first entry (from CWinApp::Run): level 0 */
+    boundary();
+    if (O.live) rh_live_main();                         /* serves commands; calls rh_step() itself; never returns */
+    for (;;) rh_step();
+}
+static void host_stack_init(void)
+{
+    uint8_t *st = VirtualAlloc(NULL, HOST_STACK_SZ, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    if (!st) rh_fatal("cannot allocate the host stack");
+    g_hstack_lo = (uint32_t)(uintptr_t)st; g_hstack_hi = g_hstack_lo + HOST_STACK_SZ;
+    g_glimit = MAIN_STACK_LO + STACK_GUARD;
+    uint32_t *sp = (uint32_t *)(uintptr_t)(g_hstack_hi - 64);
+    *--sp = 0;                                          /* host_main's (never used) return address */
+    *--sp = (uint32_t)(uintptr_t)host_main;             /* hook_loop_entry's first `ret` */
+    sp -= 4;                                            /* ebx esi edi ebp */
+    g_hesp = (uint32_t)(uintptr_t)sp;
+    rh_snap_register("loop.ctx", g_ctx, sizeof g_ctx); rh_snap_register("loop.depth", &g_depth, sizeof g_depth);
+    rh_snap_register("loop.result", &g_loop_ret, sizeof g_loop_ret);
+    rh_snap_register("loop.iter", &g_iter, sizeof g_iter);
+    rh_snap_register("frame", (void *)&g_frame, sizeof g_frame);
+    rh_snap_register("vclock", &g_vclock, sizeof g_vclock); rh_snap_register("creep", &g_creep_total, sizeof g_creep_total);
+    rh_snap_register("fb.chain", &g_fb_chain, sizeof g_fb_chain); rh_snap_register("fb.n", &g_fb_n, sizeof g_fb_n);
+    rh_snap_register("keyseq.k", g_keyseq_k, sizeof g_keyseq_k); rh_snap_register("keyseq.v", g_keyseq_v, sizeof g_keyseq_v);
+    rh_snap_register("keyseq.n", &g_nkeyseq, sizeof g_nkeyseq);
+    rh_snap_register("reg", g_reg, sizeof g_reg); rh_snap_register("reg.n", &g_nreg, sizeof g_nreg);
+    rh_snap_register("reg.keys", g_rkeys, sizeof g_rkeys); rh_snap_register("reg.nkeys", &g_nrkeys, sizeof g_nrkeys);
+    rh_snap_register("regmsg", g_regmsg, sizeof g_regmsg); rh_snap_register("regmsg.n", &g_nregmsg, sizeof g_nregmsg);
+    int n = redirect_calls_in(VA_LOOP_SITE, VA_LOOP_SITE + 6, VA_LOOP_BODY, (void *)hook_loop_entry);
+    if (n != 1) rh_fatal("main-loop call site %08x: %d redirects (want 1)", VA_LOOP_SITE, n);
+}
+
 static void finish(const char *why)
 {
     if (g_finished) return;
@@ -672,6 +819,8 @@ static void finish(const char *why)
     for (int i = 0; i < g_ntrap; i++) rh_log("trap-count %08x hits=%ld\n", g_tva[i], g_thits[i]);
     rh_thread_report();
     rh_miles_report();
+    rh_d3d_census_report();
+    rh_dev9_report();
     rh_log("scrub: %ld thunks, %llu dirty retail-stack pages zeroed\n", rh_scrub_thunks(), (unsigned long long)rh_scrub_pages());
     if (is_dump_frame(0xffffffffu)) dump_now("end");
     for (int i = 0; i < O.n_shot; i++) if (O.shot_at[i] == 0xffffffffu) rh_shot("end");
@@ -683,10 +832,11 @@ static void finish(const char *why)
     double ms = (q.QuadPart - g_t0.QuadPart) * 1000.0 / g_qf.QuadPart;
     char fb[64] = "";
     if (O.fb_hash) snprintf(fb, sizeof fb, " fb=%016llx fb_frames=%u", (unsigned long long)g_fb_chain, g_fb_n);
-    rh_log("RESULT status=%s reason=%s frame=%u vclock=%u rng=%08x state_full=%016llx state_sem=%016llx masked=%u state_bytes=%u wall_ms=%.0f fps=%.0f creep=%u %s%s\n",
+    if (rh_snap_anchored()) { char ss[320]; rh_snap_stats(ss, sizeof ss); rh_log("%s\n", ss); }
+    rh_log("RESULT status=%s reason=%s frame=%u vclock=%u rng=%08x state_full=%016llx state_sem=%016llx masked=%u state_bytes=%u wall_ms=%.0f fps=%.0f creep=%u %s%s%s iter=%u\n",
            !strcmp(why, "fatal") ? "fatal" : !strcmp(why, "game-exit") ? "exit" : "ok", why, g_frame, g_vclock, rh_retail_rng(),
            (unsigned long long)h.full, (unsigned long long)h.semantic, h.masked, h.bytes, ms, ms > 0 ? g_frame * 1000.0 / ms : 0.0,
-           g_creep_total, rh_input_status(), fb);
+           g_creep_total, rh_input_status(), fb, rh_snap_test_status(), g_iter);
     if (g_logf) fclose(g_logf);
     ExitProcess(0);
 }
@@ -758,6 +908,12 @@ static void parse(int argc, char **argv)
         else if (!strcmp(a, "--log-miles")) O.log_miles = 1;
         else if (!strcmp(a, "--log-thread")) O.log_thread = 1;
         else if (!strcmp(a, "--log-win")) O.log_win = 1;
+        else if (!strcmp(a, "--d3d-census")) O.d3d_census = 1;
+        else if (!strcmp(a, "--headless")) O.headless = 1;
+        else if (!strcmp(a, "--live")) { O.live = 1; O.live_port = (int)strtol(ARG(), 0, 0); }
+        else if (!strcmp(a, "--live-idle")) O.live_idle = strtoul(ARG(), 0, 0);
+        else if (!strcmp(a, "--live-until")) O.live_until = strtoul(ARG(), 0, 0);
+        else if (!strcmp(a, "--snap-test")) O.snap_test = ARG();
         else if (!strcmp(a, "--trap-max")) O.trap_max = strtoul(ARG(), 0, 0);
         else if (!strcmp(a, "--heap-trace")) { const char *v = ARG(); O.htrace_f0 = strtoul(v, 0, 0); const char *d = strchr(v, '-'); O.htrace_f1 = d ? strtoul(d + 1, 0, 0) : O.htrace_f0; }
         else if (!strcmp(a, "--trap-frames")) { const char *v = ARG(); O.trap_f0 = strtoul(v, 0, 0); const char *d = strchr(v, '-'); O.trap_f1 = d ? strtoul(d + 1, 0, 0) : O.trap_f0; }
@@ -917,7 +1073,10 @@ int main(int argc, char **argv)
     iat_override("CreateProcessA", my_CreateProcessA);
     rh_display_install();
     rh_input_install();
+    rh_snap_install();                               /* touch-before-write wrappers (no-ops until a savestate anchors) */
     rh_load_rebind_wrapper();
+    rh_snap_wrap_wrapper();                          /* ... and the wrapper's own imports that write its (tracked) memory */
+    rh_thread_snap_register();
     void *present = make_stub(pre_present, VA_SWAP_THUNK);
     int np = redirect_calls(VA_SWAP_THUNK, present);
     int ns = redirect_calls(VA_SRAND, my_srand);
@@ -927,8 +1086,11 @@ int main(int argc, char **argv)
     if (!O.no_uninit_fix) uninit_fix_install();
     load_volatile();
     rh_hooks_install();
+    host_stack_init();                               /* the main-loop coroutine (always: one code path for every run) */
+    if (O.live) rh_live_install();
     if (O.coverage) cov_install();
     AddVectoredExceptionHandler(0, crash_veh);   /* last in line: the trap / watch handlers see theirs first */
+    if (O.headless) AddVectoredExceptionHandler(1, snap_veh);   /* first: a savestate's write-track fault is not a crash */
     if (g_nw) AddVectoredExceptionHandler(1, watch_veh);
     if (g_ntrap) {
         AddVectoredExceptionHandler(1, trap_veh);
@@ -937,6 +1099,7 @@ int main(int argc, char **argv)
     rh_scrub_wrapper_vtables();
     rh_scrub_iat();                                  /* last: wraps every IAT slot incl. our overrides */
     if (O.trace && !O.frames) O.frames = rh_input_last_frame() + O.tail;
+    if (O.live) { O.frames = 0xffffffffu; O.stall_wall_ms = 0; }   /* a session runs until told (or idle); its waits are not stalls */
     rh_log("rhost: seed=%s%08x frames<=%u screen=%ux%u creep_after=%u realtime=%d quiet=%d arena=%d overlay=%d fiber=%d\n",
            O.has_seed ? "" : "virtual-clock/", O.seed, O.frames, O.screen_w, O.screen_h, O.creep_after, O.realtime, O.quiet,
            !O.no_arena, !O.no_overlay, !O.no_fiber);

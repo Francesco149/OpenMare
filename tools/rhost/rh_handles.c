@@ -243,3 +243,31 @@ void rh_handles_install(void)
 
 long rh_handles_live(void) { return g_live; }
 uint32_t rh_handles_issued(void) { return g_next; }
+
+/* savestates (rh_snap.c): the numbering (g_next) must replay, so it is saved; of the table only the live entries.
+ * A boundary normally has none open (loads finish inside their iteration). On restore, handles opened since are
+ * closed; one that was open then and closed since cannot be reopened — it is dropped and logged. (openrecet) */
+typedef struct { uint32_t next, n; long live; int nviews; struct { uint32_t k; HANDLE h; } e[]; } hsnap_t;
+void *rh_handles_snap(void)
+{
+    uint32_t n = 0;
+    for (uint32_t k = 0; k < g_next; k++) if (g_real[k]) n++;
+    hsnap_t *s = malloc(sizeof *s + n * sizeof s->e[0]);
+    s->next = g_next; s->live = g_live; s->n = 0; s->nviews = g_nviews;
+    for (uint32_t k = 0; k < g_next; k++) if (g_real[k]) { s->e[s->n].k = k; s->e[s->n].h = g_real[k]; s->n++; }
+    return s;
+}
+void rh_handles_unsnap(void *p)
+{
+    const hsnap_t *s = p;
+    uint32_t i = 0;
+    static int warned, vwarned;
+    for (uint32_t k = 0; k < g_next; k++) {
+        HANDLE want = (i < s->n && s->e[i].k == k) ? s->e[i++].h : NULL;
+        if (g_real[k] && g_real[k] != want && !rh_thread_owns(g_real[k])) CloseHandle(g_real[k]);   /* opened after the savestate */
+        if (want && g_real[k] != want && !warned++) rh_log("rh_handles: a handle open in the savestate was closed since (#%u) — dropped\n", k);
+        g_real[k] = (g_real[k] == want) ? want : NULL;
+    }
+    g_next = s->next; g_live = s->live;
+    if (g_nviews != s->nviews && !vwarned++) rh_log("rh_handles: file views mapped since the savestate stay mapped (%d -> %d)\n", s->nviews, g_nviews);
+}

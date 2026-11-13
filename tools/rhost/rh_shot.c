@@ -59,7 +59,14 @@ static uint8_t chan(uint32_t px, DWORD mask)
     uint32_t v = (px & mask) >> sh;
     return (uint8_t)(bits >= 8 ? v >> (bits - 8) : (v << (8 - bits)) | (v >> (2 * bits - 8 > 0 ? 2 * bits - 8 : 0)));
 }
+static void shot_write(const char *tag, const char *path);
 void rh_shot(const char *tag)
+{
+    char path[MAX_PATH]; snprintf(path, sizeof path, "%s\\shot_%s.png", O.rundir, tag);
+    shot_write(tag, path);
+}
+void rh_shot_to(const char *path) { shot_write("live", path); }
+static void shot_write(const char *tag, const char *path)
 {
     IDirectDrawSurface7 *s = backbuf();
     if (!s) { rh_log("shot %s: no back buffer yet (frame %u)\n", tag, g_frame); return; }
@@ -78,7 +85,6 @@ void rh_shot(const char *tag)
         }
     }
     IDirectDrawSurface7_Unlock(s, NULL);
-    char path[MAX_PATH]; snprintf(path, sizeof path, "%s\\shot_%s.png", O.rundir, tag);
     write_png(path, rgb, w, h);
     free(rgb);
     rh_log("shot %s %dx%d %dbpp -> %s\n", tag, w, h, bpp, path);

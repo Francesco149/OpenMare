@@ -162,6 +162,7 @@ static void enqueue(const ev_t *e)
         m->wParam = mk_state(k);
     }
     g_injected++;
+    if (O.live) rh_live_note(g_frame, m->message, m->wParam, m->lParam);
 }
 
 /* at each present (and once at start): frame `frame`'s events into the fake queue */
@@ -301,6 +302,10 @@ static int WINAPI my_ToAscii(UINT vk, UINT sc, const BYTE *ks, LPWORD out, UINT 
     return ToAsciiEx(vk, sc, ks, out, fl, g_us);
 }
 
+/* --live: a message from the live server, delivered from the next pump (the movie records it at frame g_frame) */
+void rh_input_inject(UINT m, WPARAM w, LPARAM l) { ev_t e = { m, w, l }; enqueue(&e); }
+int rh_input_trace_done(uint32_t frame) { return frame >= rh_input_last_frame(); }
+
 void rh_input_install(void)
 {
     if (O.record) {
@@ -321,6 +326,11 @@ void rh_input_install(void)
         int nev = 0; for (int i = 0; i < g_nf; i++) nev += g_f[i].n;
         rh_log("trace: %d frame entries, %d messages, last frame %u\n", g_nf, nev, rh_input_last_frame());
     }
+    rh_snap_register("input.q", g_q, sizeof g_q); rh_snap_register("input.nq", &g_nq, sizeof g_nq);
+    rh_snap_register("input.cur", &g_cur, sizeof g_cur); rh_snap_register("input.cxy", &g_cx, sizeof g_cx);
+    rh_snap_register("input.cy", &g_cy, sizeof g_cy); rh_snap_register("input.keys", g_keys, sizeof g_keys);
+    rh_snap_register("input.rposts", g_rposts, sizeof g_rposts); rh_snap_register("input.nrposts", &g_nrposts, sizeof g_nrposts);
+    rh_snap_register("input.inj", &g_injected, sizeof g_injected); rh_snap_register("input.drop", &g_dropped, sizeof g_dropped);
     iat_override("PeekMessageA", my_PeekMessageA);
     iat_override("PostMessageA", my_PostMessageA);
     iat_override("GetMessageA", my_GetMessageA);
