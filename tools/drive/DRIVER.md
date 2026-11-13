@@ -22,7 +22,9 @@ screen positions, so **look first, then click**.
 5. **Checkpoint before anything you might redo:** `rd ck R save NAME`; `load NAME` returns in a fraction of a second.
    **A load is a step back in time: the movie is cut there and later checkpoints are dropped.** `rd undo` reverts
    the last state-changing command (8 deep).
-6. **Finish:** `rd check R TASK.md` prints PASS (if there is a task file), `rd verify R` prints MATCH, and you have
+6. **Finish:** `rd check R TASK.md` prints PASS with each step's first frame (if there is a task file), `rd verify R`
+   prints MATCH (a session that took savestates differs in its own hash by write-tracking residue: verify then asks
+   two clean replays, which must agree), and you have
    LOOKED at the moment the trace is about. Then report: run name, frames, each step's frame, state you named
    (address + meaning + how you validated it), game facts you learned (what is where on screen), what the tool lacked.
 
@@ -35,7 +37,7 @@ search's `--time-limit` (300 s is safe).
 rd new R --from fresh | SCENARIO[@F] | end:SCENARIO | save:SHA | RUN[:CK|@F]   [--force]
 rd play R "SPEC" [--until EXPR] [--avoid EXPR] [--watch "EXPR, EXPR"] [--every N] [--rows N]
 rd click R X Y [--game] [--right] [--wait N]     rd key R KEY [--wait N]     rd type R "TEXT"
-rd status R      rd text R [--age N | --all] [--grep RE]      rd eval R EXPR [EXPR..]
+rd status R      rd text R [--age N | --all] [--grep RE]   # default: drawn in the last 2 ticks = on screen now      rd eval R EXPR [EXPR..]
 rd look R [--at F] [--zoom X,Y,W,H] [--scale S]   rd strip R --from F --to T [--every N]   # PNG paths → Read them
 rd ram R list | read VA [N] | dwords VA [N] | str VA | define NAME --addr HEX --type T [--note ..] [--status] [--event]
           | define NAME --expr "..." | mark | diff [--lo VA --hi VA] [--save NAME] [--minus NAME] [--show N]
@@ -93,16 +95,30 @@ Nothing is kept unless `--apply` / `--apply-best`.
 
 - Named state (`rd ram R list`): `date` (GAME_WORLD 0x6de4a0+0: day | month<<8 | year<<16, month 0-based),
   `day month year`, `tick` (256 per game day), `ndays`, `me` (the player's merchant index, 36 in a new game),
-  `money` (provisional: confirm with a purchase and report), `towns`, `merchants`, `ticking` (1 once the world
+  `money` (validated), `my_office`, `office_good0`, `town_base`, `luebeck_good0`, `buy_turnover`, `towns`, `merchants`, `ticking` (1 once the world
   runs), `speed_mode`, `screen_w/h` (800 menus / 1280 in game), `mouse_x/y`.
 - `--from fresh` boots to the intro; the main menu is up after ~500 ticks (`.500`). Main menu (800x600, sprite
   entries — `rd text` shows only the version): Single Game at `cg:330,288`. Game settings: the labels / values are
   text (`rd text`); Start at `cg:687,561` → the new game loads in ~400 ticks into Lübeck, 12 Jul 1345, 30,000 gold.
+- **Space** in the town view (no ship selected) opens "Trading goods": the town ↔ your Office (Kontor). Layout in
+  `docs/findings/ui-map.md`. Goods stock units are 200 per barrel / bale (`office_good0` + 4·good).
+- Town view: click a building to open its window (Lübeck's map: `docs/findings/ui-map.md`); **right-click anywhere
+  closes** it. `parch_open` / `parch_vt` tell which window is open — use them as step predicates. Move the view by
+  clicking the minimap. Save: gear 1245,285 → `cg:368,561` → `rd type` the name → `cg:670,542`.
+- `rd text`: side-panel / dialog text is drawn once (cached): `--age 40`. Such strings also appear a second time at
+  the coordinates of the off-screen buffer they were drawn into (e.g. "Ratskeller (130,10)") — the screen copy is
+  the one inside the visible panel.
+- Ships: **Tab** selects the player's ship, **F8** the sea map, **right-click a town** there sends the selected ship;
+  names `myship ship ship_town ship_dest ship_status ship_in_dest ship_cargo0`. **Keypad +** (`k:107`) raises the
+  game speed (`ms_per_tick` 234 normal → 78 very fast): do it before long waits. Layouts: `docs/findings/ui-map.md`.
+- After Start (or any load) a retail worker thread lives ~300 ticks: savestates (`ck save`, `ram mark`, search,
+  undo) are refused meanwhile. Play `.300` first, and do not chain an action after a failed `mark`.
 - In game (1280x1024): the top bar is text — town name (498,3), money (1056,3), date (1250,3). The right column is
   the minimap and two panels; the town view is the big left area. Buildings are clicked in the town view.
-- Game time: at the default speed a game day is ~2 minutes of game time (~6,000 ticks). Headless runs ~300 ticks/s
-  in game under wine, more on Windows: a day ≈ 20 s wall. Prefer `--until` on the state you wait for over long blind
-  waits; look up how to speed the game up (game-guide.md §7) and record what works.
+- Game time: 256 sim ticks per game day; at "very slow" (the default) that is ~6,000 frames, faster at higher
+  speeds. Headless runs ~300 ticks/s in game under wine, ~800 on Windows. Prefer `--until` on the state you wait for.
+- `rd ram diff` over the whole heap is noisy (20,000 dwords): narrow with `--lo 5e0000 --hi 800000` (the exe's data)
+  or a record's range first.
 - Saves: an in-game save writes `save\<profile>\NAME.pat/.pst`; `rd endsave R` files the session's disk as a blob
   (`save:SHA`) a new run can start from — keep movies short by chaining saves.
 - A retail worker thread (the music fade-out after a load, ~250 ticks) blocks savestates: `rd ck save` / search

@@ -603,17 +603,19 @@ def win_forward(wpid, wport):
     raise SystemExit(f"no ssh forward to the live session (pid {wpid}, port {wport}) on {RH.WIN}")
 
 
-def session_args(rundir_win, trace_win=None, until=None, idle=1800):
+def session_args(rundir_win, trace_win=None, until=None, idle=1800, keep_trace=False):
     a = ["--exe", f"{RH.WROOT}\\game\\Patrician3.exe", "--game", f"{RH.WROOT}\\game", "--run", rundir_win, "--headless",
          "--live", "0", "--live-idle", str(idle)]
     if trace_win:
         a += ["--trace", trace_win]
         if until is not None:
             a += ["--live-until", str(until)]
+        if keep_trace:
+            a += ["--live-keep-trace"]
     return a
 
 
-def spawn_live(tag, movie, upto=None, idle=1800, wait=300, host=None, src_trace=None):
+def spawn_live(tag, movie, upto=None, idle=1800, wait=300, host=None, src_trace=None, keep_trace=False):
     """a live rhost (headless) that replays MOVIE (or SRC_TRACE) to frame UPTO first → the session dict
     {host, pid, port, rundir[, fwd, wport]}; `port` is always local (win: the ssh forward's)"""
     order = [host] if host else ([RD_HOST] if RD_HOST != "auto" else ["win", "bunker", "wine"])
@@ -622,7 +624,7 @@ def spawn_live(tag, movie, upto=None, idle=1800, wait=300, host=None, src_trace=
         if h != "wine" and not host_up(h):
             continue
         try:
-            return _spawn_on(h, tag, movie, upto, idle, wait if h == "wine" or len(order) == 1 else min(wait, 60), src_trace)
+            return _spawn_on(h, tag, movie, upto, idle, wait if h == "wine" or len(order) == 1 else min(wait, 60), src_trace, keep_trace)
         except NotAdmitted as e:
             print(f"[{e} — trying the next host]")
             last = e
@@ -631,7 +633,7 @@ def spawn_live(tag, movie, upto=None, idle=1800, wait=300, host=None, src_trace=
     raise SystemExit("no host for a live session (RD_HOST)")
 
 
-def _spawn_on(host, tag, movie, upto, idle, wait, src_trace):
+def _spawn_on(host, tag, movie, upto, idle, wait, src_trace, keep_trace=False):
     name = f"{tag}-{os.getpid()}-{int(time.time() * 1000) % 10 ** 9}"
     if host == "wine":
         exe = RH.wine_stage()
@@ -653,7 +655,7 @@ def _spawn_on(host, tag, movie, upto, idle, wait, src_trace):
     elif movie.ops or upto:
         movie.write(os.path.join(ld, "trace.jsonl"))
         trace_win = win + "\\trace.jsonl"
-    args = session_args(win, trace_win, upto if trace_win else None, idle)
+    args = session_args(win, trace_win, upto if trace_win else None, idle, keep_trace)
     open(os.path.join(ld, "hooks.txt"), "w").write("")
     args += ["--hook", f"@{win}\\hooks.txt"]
     if host == "win":
@@ -1076,14 +1078,18 @@ def cmd_text(a):
     it = int(Live.kv(r.live.cmd("ping"))["iter"])
     rows.sort(key=lambda t: (t["y"], t["x"]))
     print(f"screen {w}x{h} (game coords; click with cg:X,Y — or c: at the client coords in [ ])")
+    try:
+        rx = re.compile(a.grep, re.I) if a.grep else None
+    except re.error as e:
+        raise SystemExit(f"--grep: bad regex {a.grep!r}: {e}")
     for t in rows:
-        if a.grep and not re.search(a.grep, t["s"], re.I):
+        if rx and not rx.search(t["s"]):
             continue
         al = {2: " right", 3: " centre"}.get(t["mode"], "")
         age = it - t["iter"]
         print(f"  ({t['x']:4d},{t['y']:4d}) [{t['cx']:4d},{t['cy']:4d}]{al:7s} {t['s']}" + (f"   (drawn {age} ticks ago)" if age > 2 else ""))
     if not rows:
-        print(f"  (no text drawn in the last {a.age} ticks — sprite-only screens: `rd look`; older rows: --all)")
+        print(f"  (no text drawn in the last {a.age} ticks — sprite-only screens: `rd look`; panels drawn once: --age 200 / --all)")
     r.close()
 
 
@@ -1214,6 +1220,10 @@ def cmd_ram(a):
         print(b.split(b"\0")[0].decode("cp1252", errors="replace"))
     elif a.sub == "define":
         name = a.args[0]
+        if a.expr and a.addr:
+            raise SystemExit("define: --expr or --addr, not both")
+        if a.expr and a.type != "s32":
+            raise SystemExit("define: --type applies to --addr; with --expr write the read in it, e.g. --expr \"f32(0x6de4a0 + 8)\"")
         d = {"expr": a.expr} if a.expr else {"addr": a.addr, "type": a.type}
         if a.note:
             d["note"] = a.note
@@ -1365,7 +1375,7 @@ def cmd_check(a):
     """the movie replayed in a FRESH session: every step must hold in order (each after the previous), no forbid ever"""
     r = Run(a.run, lock=False)
     task = load_task(a.task)
-    h = spawn_live(f"{a.run}-check", r.movie, upto=0)
+    h = spawn_live(f"{a.run}-check", r.movie, upto=0, keep_trace=True)
     try:
         lv = Live(h["port"])
         V = r.vars
@@ -1406,22 +1416,38 @@ def cmd_check(a):
 
 
 def cmd_verify(a):
-    """a fresh session replays the movie to its head: frame, rng and the semantic state hash must equal the live session's"""
+    """a fresh session replays the movie to its head: frame, rng and the semantic state hash must equal the live session's.
+    A session that took savestates (any play / ck / mark does) runs under write tracking: a write fault's exception
+    frame lands on the game stack below ESP and retail code reading an uninitialised local sees it (openrecet's
+    "tracking residue"). When only the hash differs, a second clean replay decides: clean = clean → the movie is right."""
     r = Run(a.run)
     lv = r.attach()
     mine = Live.kv(lv.cmd("hash"))
     host = r.sess["host"]
     t0 = time.time()
-    h = spawn_live(f"{a.run}-verify", r.movie, host=host)
-    try:
-        lv2 = Live(h["port"])
-        theirs = Live.kv(lv2.cmd("hash"))
-    finally:
-        kill_session(h)
+    hs = []
+    def replay_hash(tag):
+        h = spawn_live(f"{a.run}-{tag}", r.movie, host=host)
+        try:
+            return Live.kv(Live(h["port"]).cmd("hash"))
+        finally:
+            kill_session(h)
+    theirs = replay_hash("verify")
     keys = ("frame", "rng", "sem")
     same = all(mine.get(x) == theirs.get(x) for x in keys)
-    print(f"{'MATCH' if same else 'DIFFER'} on {host} (replay {time.time() - t0:.1f}s): " +
-          "  ".join(f"{x} {mine.get(x)}{'' if mine.get(x) == theirs.get(x) else ' / replay ' + str(theirs.get(x))}" for x in keys))
+    line = "  ".join(f"{x} {mine.get(x)}{'' if mine.get(x) == theirs.get(x) else ' / replay ' + str(theirs.get(x))}" for x in keys)
+    if same:
+        print(f"MATCH on {host} (replay {time.time() - t0:.1f}s): {line}")
+    elif mine.get("frame") == theirs.get("frame") and mine.get("rng") == theirs.get("rng"):
+        second = replay_hash("verify2")
+        if second.get("sem") == theirs.get("sem"):
+            print(f"MATCH on {host} (replays {time.time() - t0:.1f}s): two clean replays agree (frame {theirs['frame']} rng {theirs['rng']} "
+                  f"sem {theirs['sem']}); the live session's hash ({mine.get('sem')}) carries write-tracking residue of its savestates")
+            same = True
+        else:
+            print(f"DIFFER: two clean replays disagree ({theirs.get('sem')} / {second.get('sem')}) — nondeterminism: report it with the run name")
+    else:
+        print(f"DIFFER on {host}: {line}")
     if r.meta.get("poked"):
         print("  (the run was POKED: memory written by hand is not in the movie)")
     r.close()
@@ -1498,7 +1524,7 @@ def main():
     p = sp.add_parser("key"); p.add_argument("run"); p.add_argument("key"); p.add_argument("--wait", type=int, default=10); p.add_argument("--until"); p.set_defaults(fn=cmd_key)
     p = sp.add_parser("type"); p.add_argument("run"); p.add_argument("text"); p.add_argument("--wait", type=int, default=5); p.set_defaults(fn=cmd_type)
     p = sp.add_parser("status"); p.add_argument("run"); p.set_defaults(fn=cmd_status)
-    p = sp.add_parser("text"); p.add_argument("run"); p.add_argument("--age", type=int, default=60, help="rows drawn in the last N ticks (default 60)")
+    p = sp.add_parser("text"); p.add_argument("run"); p.add_argument("--age", type=int, default=2, help="rows drawn in the last N ticks (default 2: what is on screen now)")
     p.add_argument("--all", action="store_true", help="every row still known (one per screen position, the newest string)"); p.add_argument("--grep"); p.set_defaults(fn=cmd_text)
     p = sp.add_parser("eval"); p.add_argument("run"); p.add_argument("exprs", nargs="+"); p.set_defaults(fn=cmd_eval)
     p = sp.add_parser("look"); p.add_argument("run"); p.add_argument("--at", type=int); p.add_argument("--zoom"); p.add_argument("--scale", type=float, default=1)

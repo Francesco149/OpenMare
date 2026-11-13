@@ -85,6 +85,7 @@ typedef struct {
     int live, live_port;        /* --live PORT: serve rh_live.c's commands at main-loop boundaries (0 = any free port) */
     uint32_t live_idle;         /* --live-idle S: end the session after S seconds without a command (default 1800) */
     uint32_t live_until;        /* --live-until F: replay the --trace only to frame F, then serve */
+    int has_live_until, live_keep_trace;   /* --live-until given (0 counts); --live-keep-trace: the trace keeps feeding while served */
     const char *snap_test;      /* --snap-test A:B[:K]: savestate at A, restore at B, K passes must hash alike */
 } rh_opts_t;
 

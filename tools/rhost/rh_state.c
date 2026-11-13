@@ -110,9 +110,9 @@ static int state_ranges(uint32_t (*r)[2])
     return n + rh_heap_ranges(r + n, MAXR - n);
 }
 
-/* USER / GDI handle VALUES retail received (rh_display.c notes them): masked by value in the semantic hash too.
- * Windows hands a session's stock objects the same values in every process, wine numbers them per process — a live
- * session and its verify replay (or two wine runs on one wineserver) differ only there. */
+/* (2026-11-13, reverted: masking USER / GDI handle VALUES made real and headless runs hash differently — the two
+ * modes note different handle sets, so a game value equal to one is masked in one mode only. The stock-object slots
+ * wine numbers per process are in volatile.txt by address instead.) */
 static uint32_t *g_hs; static int g_nhs; static uint32_t g_hmin, g_hmax;
 static void handles_sorted(void)
 {
@@ -133,14 +133,13 @@ void rh_state_hash(rh_hash_t *h)
     static uint32_t r[MAXR][2];
     int n = state_ranges(r);
     build_ext_map();
-    handles_sorted();
     uint64_t f = 1469598103934665603ull, s = f;
     uint32_t masked = 0, bytes = 0;
     for (int i = 0; i < n; i++) {
         for (const uint32_t *p = (const uint32_t *)(uintptr_t)r[i][0]; p < (const uint32_t *)(uintptr_t)r[i][1]; p++) {
             uint32_t v = *p;
             f ^= v; f *= 1099511628211ull;
-            if ((g_nvol && is_vol((uint32_t)(uintptr_t)p)) || is_handle(v)) { v = 0x9e3779b9u; masked++; }
+            if (g_nvol && is_vol((uint32_t)(uintptr_t)p)) { v = 0x9e3779b9u; masked++; }
             s ^= v; s *= 1099511628211ull;
         }
         bytes += r[i][1] - r[i][0];

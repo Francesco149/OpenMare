@@ -1,20 +1,203 @@
 {
  "_doc": "named retail state for rd expressions (validated entries; a run's own names go to <run>/vars.json). addr = VA (hex), type u8/s8/u16/s16/u32/s32/f32/f64; or expr = an expression over other names. status = shown by `rd status`; event = changes printed by `rd play`.",
- "date": {"addr": "6de4a0", "type": "u32", "note": "GAME_WORLD+0: day | month<<8 | year<<16 (0x0541060c = 12 Jul 1345; month 0-based)", "event": true},
- "day": {"expr": "date & 0xff", "status": true, "note": "day of month (1-based)"},
- "month": {"expr": "(date >> 8) & 0xff", "status": true, "note": "0 = January"},
- "year": {"expr": "date >> 16", "status": true},
- "tick": {"addr": "6de4b4", "type": "u32", "note": "GAME_WORLD+0x14: the sim clock, 256 ticks per game day (worldtick.h)"},
- "ndays": {"expr": "tick // 256", "note": "days since the epoch (tick / 256)"},
- "towns": {"addr": "6de4b0", "type": "u32", "note": "GAME_WORLD+0x10: town count (24 on the standard map)"},
- "merchants": {"addr": "6de4aa", "type": "u16", "note": "GAME_WORLD+0xa: merchant records"},
- "me": {"addr": "6dfc14", "type": "u32", "note": "the local player's merchant index (36 in a new single game)"},
- "merchant_base": {"expr": "u32(0x6de4a0 + 0x78)", "note": "the merchants array, stride 0x650"},
- "money": {"expr": "s32(merchant_base + me * 0x650)", "status": true, "event": true, "note": "PROVISIONAL: the player's merchant record +0 read 30000 at a new game's start — confirm with a purchase"},
- "speed_mode": {"addr": "6dfc1c", "type": "s32", "note": "STATIC_OPERATIONS+0x92c (0x6df2f0+0x92c): game speed mode"},
- "ticking": {"addr": "6dfc04", "type": "s32", "note": "STATIC_OPERATIONS+0x914: 1 once the world simulates (0 in the menus)", "status": true},
- "screen_w": {"addr": "6dab4c", "type": "u32", "note": "the SGL screen: 800 in the menus, 1280 in game"},
- "screen_h": {"addr": "6dab44", "type": "u32"},
- "mouse_x": {"addr": "6dab50", "type": "s32", "note": "the game cursor (game coordinates)"},
- "mouse_y": {"addr": "6dab48", "type": "s32"}
+ "date": {
+  "addr": "6de4a0",
+  "type": "u32",
+  "note": "GAME_WORLD+0: day | month<<8 | year<<16 (0x0541060c = 12 Jul 1345; month 0-based)",
+  "event": true
+ },
+ "day": {
+  "expr": "date & 0xff",
+  "status": true,
+  "note": "day of month (1-based)"
+ },
+ "month": {
+  "expr": "(date >> 8) & 0xff",
+  "status": true,
+  "note": "0 = January"
+ },
+ "year": {
+  "expr": "date >> 16",
+  "status": true
+ },
+ "tick": {
+  "addr": "6de4b4",
+  "type": "u32",
+  "note": "GAME_WORLD+0x14: the sim clock, 256 ticks per game day (worldtick.h)"
+ },
+ "ndays": {
+  "expr": "tick // 256",
+  "note": "days since the epoch (tick / 256)"
+ },
+ "towns": {
+  "addr": "6de4b0",
+  "type": "u32",
+  "note": "GAME_WORLD+0x10: town count (24 on the standard map)"
+ },
+ "merchants": {
+  "addr": "6de4aa",
+  "type": "u16",
+  "note": "GAME_WORLD+0xa: merchant records"
+ },
+ "me": {
+  "addr": "6dfc14",
+  "type": "u32",
+  "note": "the local player's merchant index (36 in a new single game)"
+ },
+ "merchant_base": {
+  "expr": "u32(0x6de4a0 + 0x78)",
+  "note": "the merchants array, stride 0x650"
+ },
+ "money": {
+  "expr": "s32(merchant_base + me * 0x650)",
+  "status": true,
+  "event": true,
+  "note": "the player's gold: merchant record +0 (validated by probe-first-purchase: 30000 \u2192 29978 \u2192 29956 = the on-screen salt price twice)"
+ },
+ "speed_mode": {
+  "addr": "6dfc1c",
+  "type": "s32",
+  "note": "STATIC_OPERATIONS+0x92c: picks ms_per_tick mode0/mode1 (probably the fast-forward); NOT the +/- game speed (stays 0 at every setting \u2014 probe-first-voyage)"
+ },
+ "ticking": {
+  "addr": "6dfc04",
+  "type": "s32",
+  "note": "STATIC_OPERATIONS+0x914: 1 once the world simulates (0 in the menus)",
+  "status": true
+ },
+ "screen_w": {
+  "addr": "6dab4c",
+  "type": "u32",
+  "note": "the SGL screen: 800 in the menus, 1280 in game"
+ },
+ "screen_h": {
+  "addr": "6dab44",
+  "type": "u32"
+ },
+ "mouse_x": {
+  "addr": "6dab50",
+  "type": "s32",
+  "note": "the game cursor (game coordinates)"
+ },
+ "mouse_y": {
+  "addr": "6dab48",
+  "type": "s32"
+ },
+ "office_base": {
+  "expr": "u32(0x6de4a0 + 0x74)",
+  "note": "the offices (Kontor) array, stride 0x44c; owner merchant at +0x2c4 (u16?), town at +0x2c6 (u8)"
+ },
+ "town_base": {
+  "expr": "u32(0x6de4a0 + 0x68)",
+  "note": "the towns array, stride 0x9f8; L\u00fcbeck = town 9 on the standard map"
+ },
+ "my_office": {
+  "expr": "office_base + 36 * 0x44c",
+  "note": "the player's L\u00fcbeck office in a NEW single game (office index 36 found by scanning owners; other starts: scan +0x2c4 == me)"
+ },
+ "office_good0": {
+  "expr": "s32(my_office + 4)",
+  "note": "office stock of good 0 (+4 + 4*good, units: 200 per barrel / bale; good 4 = salt). probe-first-purchase"
+ },
+ "luebeck_good0": {
+  "expr": "s32(town_base + 9 * 0x9f8 + 4)",
+  "note": "L\u00fcbeck's stock of good 0 (+4 + 4*good, same units)"
+ },
+ "buy_turnover": {
+  "expr": "s32(merchant_base + me * 0x650 + 0x4a0)",
+  "note": "merchant +0x4a0: buy turnover (probe-sell-goods: = money spent per purchase; src/trade_book.h agrees)"
+ },
+ "sale_turnover": {
+  "expr": "s32(merchant_base + me * 0x650 + 0x49c)",
+  "note": "merchant +0x49c: sale turnover (probe-sell-goods: = money received per sale)"
+ },
+ "favour_luebeck": {
+  "expr": "f32(merchant_base + me * 0x650 + 0x124 + 9 * 12)",
+  "note": "the player's favour in L\u00fcbeck (f32, merchant +0x124 + town*12): large buys lower it, sales raise it (probe-sell-goods)"
+ },
+ "luebeck_salt": {
+  "expr": "s32(town_base + 9 * 0x9f8 + 20)",
+  "note": "L\u00fcbeck's salt stock (200 units per barrel)"
+ },
+ "office_salt": {
+  "expr": "s32(my_office + 20)",
+  "note": "the player's L\u00fcbeck office salt (200 units per barrel)"
+ },
+ "myship": {
+  "expr": "u16(merchant_base + me * 0x650 + 0xe)",
+  "note": "the player's first ship id (109 in a new game) \u2014 merchant +0xe"
+ },
+ "ship": {
+  "expr": "u32(0x6dd7a4) + myship * 0x180",
+  "note": "that ship's record (SHIPS 0x6dd7a0 +4 = array, stride 0x180)"
+ },
+ "ship_town": {
+  "expr": "u8(ship + 0x39)",
+  "note": "current town; 0xff at sea",
+  "event": true
+ },
+ "ship_dest": {
+  "expr": "u8(ship + 0x38)",
+  "note": "destination town"
+ },
+ "ship_status": {
+  "expr": "u16(ship + 0x134)",
+  "note": "0 idle/docked, 2 undocking, 0xf sailing, 3 docking",
+  "event": true
+ },
+ "ship_x": {
+  "expr": "u16(ship + 0x1e)",
+  "note": "world position (L\u00fcbeck 975,1312; Rostock 1062,1287)"
+ },
+ "ship_y": {
+  "expr": "u16(ship + 0x22)"
+ },
+ "ship_eta": {
+  "expr": "u32(ship + 0x48)",
+  "note": "set at the order (tick + sea time)"
+ },
+ "ship_capacity": {
+  "expr": "s32(ship + 0x10)",
+  "note": "units (200 per barrel): 36000 = 180 barrels for the starting crayer"
+ },
+ "ship_cargo0": {
+  "expr": "s32(ship + 0x54)",
+  "note": "cargo of ware 0 (+0x54 + 4*ware; beer = 3, timber = 11: ware order is not alphabetical)"
+ },
+ "ship_in_dest": {
+  "expr": "ship_town == ship_dest and ship_status == 0",
+  "note": "the player's ship lies in its destination port"
+ },
+ "view_town": {
+  "addr": "6e627c",
+  "type": "u32",
+  "note": "the town the town view / top bar shows (view object 0x6e6220 +0x5c); keeps the last town on the sea map",
+  "status": true
+ },
+ "ms_per_tick": {
+  "addr": "6dfbc4",
+  "type": "u32",
+  "note": "STATIC_OPERATIONS+0x8d4: the +/- game speed (normal 234, fast 117, very fast 78)"
+ },
+ "parch_open": {
+  "addr": "6cc3c0",
+  "type": "u32",
+  "note": "open building / dialog windows (MFC pointer list 0x6cc3b4 count): 1 while one is open (probe-buildings-tour)",
+  "status": true,
+  "event": true
+ },
+ "parch_vt": {
+  "expr": "u32(u32(u32(0x6cc3bc) + 8)) if parch_open else 0",
+  "note": "the open window's object type (vtable): tavern 0x679b78, lender 0x6790c8, arsenal 0x678e68, weapon smith 0x67a2d0, harbourmaster 0x66ecf8, shipyard 0x67a798, trade 0x66fea0, market hall 0x679df0, church 0x679a48, town hall 0x67a050, guild 0x6797e8, bath 0x678f98, competition 0x6796b8, trading office 0x679cb0, barn 0x67a1a0, market square 0x679588, town info 0x679328, town gate 0x67a668",
+  "event": true
+ },
+ "click_x": {
+  "addr": "6da7f8",
+  "type": "s32",
+  "note": "the last mouse click (game coordinates)"
+ },
+ "click_y": {
+  "addr": "6da7fc",
+  "type": "s32"
+ }
 }

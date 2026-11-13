@@ -912,7 +912,8 @@ static void parse(int argc, char **argv)
         else if (!strcmp(a, "--headless")) O.headless = 1;
         else if (!strcmp(a, "--live")) { O.live = 1; O.live_port = (int)strtol(ARG(), 0, 0); }
         else if (!strcmp(a, "--live-idle")) O.live_idle = strtoul(ARG(), 0, 0);
-        else if (!strcmp(a, "--live-until")) O.live_until = strtoul(ARG(), 0, 0);
+        else if (!strcmp(a, "--live-until")) { O.live_until = strtoul(ARG(), 0, 0); O.has_live_until = 1; }
+        else if (!strcmp(a, "--live-keep-trace")) O.live_keep_trace = 1;
         else if (!strcmp(a, "--snap-test")) O.snap_test = ARG();
         else if (!strcmp(a, "--trap-max")) O.trap_max = strtoul(ARG(), 0, 0);
         else if (!strcmp(a, "--heap-trace")) { const char *v = ARG(); O.htrace_f0 = strtoul(v, 0, 0); const char *d = strchr(v, '-'); O.htrace_f1 = d ? strtoul(d + 1, 0, 0) : O.htrace_f0; }

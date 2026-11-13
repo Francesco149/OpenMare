@@ -200,3 +200,17 @@ the same `this`-relative way.
 > `FUN_004febb0` @ 0x4febb0. Container: `GAME_WORLD` @ 0x6de4a0
 > (`towns@+0x68`=`DAT_006de508`, `offices@+0x74`, `merchants@+0x78`). Port:
 > `src/office.{c,h}` (directory lookup). Quirk #89.
+
+## Correction (rd probes first-purchase + sell-goods, 2026-11-13) — RESOLVED
+
+Two salt purchases into the player's office moved merchant +0x4a0 by the price each time (22 → 44) while +0x49c and
++0x4b0 stayed 0; this document lists +0x49c/+0x4a0 as SALE turnover and +0x4b0 as buy turnover. The per-town favour
+float (+0x124 + town*12) did not move either. To settle: a sale (the same window's sell button) and the code that
+writes +0x4a0.
+
+Resolved by probe-sell-goods: **+0x49c = sale turnover** (0 → 38 → 225 → 1794, each step = the money received) and
+**+0x4a0 = buy turnover** (each step = the money paid); +0x4b0 / +0x4b4 stayed 0 (the flag≠0 pair). `src/trade_book.h`
+(sale +0x49c / +0x4b0, buy +0x4a0 / +0x4b4) was right; the consolidated table above had sale and buy swapped. The
+per-town favour float (+0x124 + town*12) does move: buying 50 salt → −0.185, selling 1 / 5 / 50 → −0.170 / −0.095 /
++0.546; buys of 1 and 5 left it at 0. Town sell prices fall with the quantity sold (salt 38 / 37 / 31 per barrel for
+1 / 5 / 50) and buy prices rise; the window re-quotes every price as the average for the selected quantity.

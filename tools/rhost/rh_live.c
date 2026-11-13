@@ -711,9 +711,9 @@ void rh_live_main(void)
 {
     /* with --trace: replay it first (its messages go into the movie), to its end or --live-until */
     if (O.trace) {
-        uint32_t until = O.live_until ? O.live_until : rh_input_last_frame();
+        uint32_t until = O.has_live_until ? O.live_until : rh_input_last_frame();
         while (g_frame < until) rh_step();
-        rh_input_trace_stop();
+        if (!O.live_keep_trace) rh_input_trace_stop();   /* rd check / scan keep it: the movie replays while they step */
         rh_log("live: replayed to frame %u (iter %u, %s)\n", g_frame, g_iter, rh_input_status());
     }
     fflush(g_log);
