@@ -48,7 +48,10 @@ deterministic; port functions are verified against it on identical state.
 ### Agent-driven coverage (2026-11-13: `tools/drive/README.md`, card `tools/drive/DRIVER.md`)
 - ✅ headless retail (fake D3D9), wine + bunker + Windows hosts, savestates, live server, `rd`, API driver
   (`agent.sh --check-credit`), game guide (`docs/reference/game-guide.md`). PROGRESS 2026-11-13.
-- ☐ **★ NEXT: the first campaign.** Probe tasks (`tools/drive/tasks/`), one behaviour each, from the guide's
+- ✅ First probe wave (4 subagent drivers, all check PASS / verify MATCH, filed + blessed: corpus 9/9): purchase,
+  sale (turnover fields settled), a voyage Lübeck → Rostock, every Lübeck building mapped (`docs/findings/ui-map.md`,
+  `parch_vt` = which window is open). ~90–140k tokens and 3–7 min per probe.
+- ☐ **★ NEXT: the campaign continues.** Probe tasks (`tools/drive/tasks/`), one behaviour each, from the guide's
   "every feature" checklist (§6) and `rhost.py coverage` gaps: every town building's window, the trade window
   both ways, ship purchase / repair / crew, convoys, auto-trade routes, the Kontor / administrator, production
   buildings, loans, the tavern people, a sea battle, a month boundary, a save + load, the career ranks. Chain
