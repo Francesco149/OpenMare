@@ -765,10 +765,17 @@ def sess_path(s, rel):
 def sess_fetch(s, rel, dst):
     """copy the session-dir file REL to DST → True when it exists"""
     if s.get("host") == "bunker":
-        data = bunker_mod().session_file(s["name"], rel)
+        BK = bunker_mod()
+        data = BK.session_file(s["name"], rel)
         if data is None:
             return False
-        open(dst, "wb").write(data)
+        if BK.session_isdir(s["name"], rel):
+            import io, tarfile
+            os.makedirs(dst, exist_ok=True)
+            with tarfile.open(fileobj=io.BytesIO(data)) as t:
+                t.extractall(dst, filter="data")
+        else:
+            open(dst, "wb").write(data)
         return True
     if s.get("host") == "win":
         return subprocess.run(["scp", "-q", "-r", f"{RH.WIN}:{s['rundir'].replace(chr(92), '/')}/{rel}", dst], capture_output=True).returncode == 0
@@ -1427,7 +1434,17 @@ def cmd_verify(a):
     t0 = time.time()
     hs = []
     def replay_hash(tag):
-        h = spawn_live(f"{a.run}-{tag}", r.movie, host=host)
+        # the replay must run on the session's host; when its pool is full (other agents' sessions), wait for a slot
+        # rather than ending without a verdict
+        for attempt in range(20):
+            try:
+                h = spawn_live(f"{a.run}-{tag}", r.movie, host=host)
+                break
+            except NotAdmitted as e:
+                if attempt == 19:
+                    raise SystemExit(f"VERIFY NOT RUN: {e}")
+                print(f"[{host} full — waiting for a slot ({attempt + 1}/20)]", flush=True)
+                time.sleep(15)
         try:
             return Live.kv(Live(h["port"]).cmd("hash"))
         finally:

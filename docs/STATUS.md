@@ -51,10 +51,15 @@ deterministic; port functions are verified against it on identical state.
 - ✅ First probe wave (4 subagent drivers, all check PASS / verify MATCH, filed + blessed: corpus 9/9): purchase,
   sale (turnover fields settled), a voyage Lübeck → Rostock, every Lübeck building mapped (`docs/findings/ui-map.md`,
   `parch_vt` = which window is open). ~90–140k tokens and 3–7 min per probe.
+- ✅ Second wave (4 drivers, all check PASS / verify MATCH, filed: rd-month-boundary, rd-ship-office-transfer,
+  rd-auto-route, rd-save-load): F12 fast-forward + the speed table; Ship ↔ Office transfers and the **affordability
+  clamp seen in retail** (Max cut to the money); the first **automatic route** (captain hired in Torun — the person
+  pool = SHIPS+0, route stop records 0x6dd72c, `ship+0x136` bit0); an in-game save → load restoring the world exactly
+  (`save:6ad1d3cc383c`). ~85–210k tokens and 11–13 min per probe. PROGRESS 2026-11-13 (wave 2).
 - ☐ **★ NEXT: the campaign continues.** Probe tasks (`tools/drive/tasks/`), one behaviour each, from the guide's
-  "every feature" checklist (§6) and `rhost.py coverage` gaps: every town building's window, the trade window
-  both ways, ship purchase / repair / crew, convoys, auto-trade routes, the Kontor / administrator, production
-  buildings, loans, the tavern people, a sea battle, a month boundary, a save + load, the career ranks. Chain
+  "every feature" checklist (§6) and `rhost.py coverage` gaps: ship purchase / repair / crew, convoys (private /
+  public, convoy trading 0x539300), the Kontor administrator, production buildings, loans, the tavern people, a sea
+  battle, a route running for months (start from `rd-auto-route`'s end), the career ranks. Chain
   by saves (`rd endsave` → `--from save:SHA`); file each accepted run (`rd file`) and bless it on the real
   device. Name state as it is found (`vars.json`); screen layouts → `docs/findings/ui-map.md`.
 - ☐ Speed: in-game ~300 ticks/s under wine (~820 Windows). Profile (`rhost --coverage`/a sampling profiler) and
@@ -86,10 +91,11 @@ deterministic; port functions are verified against it on identical state.
   save): the NAMES block's merchant fixups (`FUN_004f6420` / `FUN_004f6450`: name pointers +0xe4/+0xe8,
   and merchant +0x1c bit 7 := `+0x1a == 0`), the shared-route re-solve (`FUN_00445010` → ship +0x24 /
   +0x36), the timer opcode-2 date rebase, the AI-trader building walk.
-- ☐ Grow the corpus where it is blind (Human queue): trade routes / autotrade, convoy trading
-  (`0x539300`), ship ↔ Kontor transfers, outfitting, the affordability clamp (`0x52f3e0`), a month
-  boundary (favour decay `0x4f9220`: 0 calls), a ship sold / lost, a save with pirates (the AI-player
-  block). The worldsave readers still unreached are sub-readers for records these saves lack.
+- ☐ Grow the corpus where it is blind: wave 2's scenarios now reach the affordability solver `0x52f3e0`
+  (rd-ship-office-transfer), the office trade op `0x53d3c0`, the autotrade step `0x518860` (rd-auto-route) and
+  the monthly town tick `0x52a020` (rd-month-boundary) — hook them. Still 0 calls: favour decay `0x4f9220` (the
+  monthly tick runs but does not reach it: find its gate), convoy trading `0x539300`, `0x503230` (a route ship in a
+  convoy), `0x53d2b0`; outfitting, a ship sold / lost, a save with pirates (the AI-player block). The worldsave readers still unreached are sub-readers for records these saves lack.
 - ☐ Re-verify the port's earlier "1:1" claims under rhost shadow: ✅ trade_op ship sell/buy, ✅ worldsave
   (the load chain); next ships (the per-tick walk), econ_tick, mtrack, the office trade ops.
 - ✅ gnu11 audit (`docs/findings/x87-float-semantics.md`): port builds `-std=gnu11`; `src/x87.h`;

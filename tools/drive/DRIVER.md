@@ -111,6 +111,14 @@ Nothing is kept unless `--apply` / `--apply-best`.
 - Ships: **Tab** selects the player's ship, **F8** the sea map, **right-click a town** there sends the selected ship;
   names `myship ship ship_town ship_dest ship_status ship_in_dest ship_cargo0`. **Keypad +** (`k:107`) raises the
   game speed (`ms_per_tick` 234 normal → 78 very fast): do it before long waits. Layouts: `docs/findings/ui-map.md`.
+- **Speed for long waits:** keypad + ×4 = very fast (~1,000 frames per game day); **F12** = fast-forward (~26 frames
+  per day, `speed_mode` 1) — an event popup (X at 680,724) or a left click ends it, F12 again resumes. Prefer F12 +
+  `--until` for anything measured in days.
+- **Ship ↔ Office** goods: Tab, Space, then the mode button at 1150,480 (ui-map.md). Max buys are clamped to the money.
+- **Automatic routes need a captain** (`ship_captain` != 0xffff); a new game has none and Lübeck's tavern offers none —
+  Torun / Cologne / Novgorod do. Route state: `ship_autotrade`, `route_stop`, `route_town` (ui-map.md: the route panel).
+- **Load** a save: gear → Load game `cg:209,561` (main menu: `cg:290,370`) → the row `cg:450,146` → Load `cg:670,542`.
+- `rd verify` replays on the session's host and waits for a free slot when its pool is full (other agents' sessions).
 - After Start (or any load) a retail worker thread lives ~300 ticks: savestates (`ck save`, `ram mark`, search,
   undo) are refused meanwhile. Play `.300` first, and do not chain an action after a failed `mark`.
 - In game (1280x1024): the top bar is text — town name (498,3), money (1056,3), date (1250,3). The right column is

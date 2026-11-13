@@ -7,6 +7,33 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-11-13 (wave 2) — four more agent-driven scenarios: a month boundary, ship ↔ Office + the affordability clamp, the first automatic route, save → load
+
+Four subagent drivers (DRIVER.md + `tools/drive/tasks/{month-boundary,ship-office-transfer,auto-route,save-load}.md`),
+each `rd check` PASS + `rd verify` MATCH, filed as `rd-*` scenarios. ~85–210k tokens, 11–13 min per probe.
+
+- **month-boundary** (from the tour save): the speed table (`ms_per_tick` 468 / 351 / 234 / 117 / 78; very fast ≈
+  1,000 frames per game day) and **F12 fast-forward** = `speed_mode` 0x6dfc1c (it is the FF flag, not "mode0/1"), paced
+  by `ff_ms_per_tick` 0x6dfbc8 = 2 (~26 frames/day); popups and clicks end it. The favour decay `0x4f9220` writes
+  merchant **+0x120** of the town's own merchant only (the port's econ_tick.c agrees); the player's +0x124 favour does
+  not decay. The month change writes no letter; the tax bill is weekly.
+- **ship-office-transfer**: the trade window's four modes (Ship ↔ Office at 1150,480); **retail clamps a Max buy to
+  the money** (85 of 111 barrels, 29,882 → 121) and silently ignores an unaffordable 1-unit buy.
+- **auto-route**: a new game's ship has no captain and Lübeck's tavern has none; the person pool (SHIPS+0, "side
+  records" until now) holds captains and pirates (kind byte +8), towns list theirs from town+0x82e. Hired in Torun,
+  set Lübeck (buy beer) → Rostock (sell), the ship ran both legs alone. Route stops 0x6dd72c stride 0xdc; the active
+  flag is ship+0x136 bit0 (+0x15c stays 0 for a lone ship). ships-convoys.md updated.
+- **save-load**: an in-game save, a changed day, the load: money / date / tick / stocks / turnover / game speed all
+  restored exactly. `buy_turnover` resets daily. `save:6ad1d3cc383c`.
+- Names → vars.json (ship_captain, ship_autotrade, route_*, persons, town_tavern_head, ship_salt / ship_beer,
+  ff_ms_per_tick; notes fixed); layouts → ui-map.md; DRIVER.md facts.
+- rd fixes: `rd endsave` on bunker sessions (the disk dir came back empty: `session_file` now tars directories);
+  `rd verify` waits for a slot on the session's host instead of ending without a verdict when the pool is full.
+- Coverage: the corpus now reaches `0x52f3e0`, `0x53d3c0`, `0x518860`, `0x52a020` (FRONT).
+
+Evidence: `rhost.py det -n 3` PASS on all 4 (1 semantic hash each, Windows real device); `corpus --check
+--bless-missing`: 4 blessed, the other 9 PASS (13/13).
+
 ## 2026-11-13 — the agent-driving methodology (openrecet's `rd`, Kirby playbook) on Patrician 3: headless retail, three hosts, savestates, live server, `rd`, API driver
 
 - **Headless retail** (`tools/rhost/rh_dev9.c`): a fake Direct3D 9 under GOG's DirectDraw wrapper. `--d3d-census`

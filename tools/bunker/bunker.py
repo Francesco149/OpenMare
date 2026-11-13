@@ -226,8 +226,15 @@ def session_file(name, f):
     """bytes of file F (a relative path; a directory comes back as a tar) in the session's run dir, None when absent"""
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name) or not re.fullmatch(r"[A-Za-z0-9._/-]+", f) or ".." in f:
         return None
-    r = subprocess.run(["ssh"] + OPTS + [HOST, f"cat {W}/root/runs/drive/{name}/{f}"], capture_output=True)
+    p = f"{W}/root/runs/drive/{name}/{f}"
+    r = subprocess.run(["ssh"] + OPTS + [HOST, f"if [ -d {p} ]; then tar -C {p} -cf - .; else cat {p}; fi"], capture_output=True)
     return r.stdout if r.returncode == 0 else None
+
+
+def session_isdir(name, f):
+    """True when F in the session's run dir is a directory (session_file then returns a tar of it)"""
+    r = subprocess.run(["ssh"] + OPTS + [HOST, f"test -d {W}/root/runs/drive/{name}/{f}"], capture_output=True)
+    return r.returncode == 0
 
 
 def cmd_status(a):

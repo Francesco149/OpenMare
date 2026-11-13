@@ -68,8 +68,15 @@ tick, the storm tick, and the destructor):
 +0x00  ptr   side-record array, stride 0x10 (count +0xf2, free head +0xe0;
              rec+0x0 = next link). Ships reference one via ship+0x42.
              Having one gates automatic storm avoidance (see below);
-             FUN_00514000 counts fleet ships that own one. Identity of the
-             payload TBD (escort/patrol assignment? hired captain?).
+             FUN_00514000 counts fleet ships that own one. **= the PERSON
+             pool: captains and pirates** (probe-auto-route 2026-11-13,
+             FUN_004fdf50 / FUN_004fe190): +0 next u16, +2/+3 first-name /
+             surname index, +4 birth tick, +8 kind (<= 0x20 captain,
+             > 0x20 pirate: FUN_004fe150), +9..+11 skills, +0xc daily wage
+             u16, +0xf owner merchant (0xff = free). Towns list the people
+             in their tavern from town+0x82e (u16 head, FUN_00526a50;
+             captains FUN_005269a0, pirates FUN_005261d0). Hiring sets
+             ship+0x42 and the owner byte and unlinks from the tavern list.
 +0x04  ptr   entity array, stride 0x180 = SHIP_SIZE (= DAT_006dd7a4).
              Holds ships AND storms (class-4 entities, quirk #72).
 +0x08  ptr   convoy array, stride 0x3c = CONVOY_SIZE (= DAT_006dd7a8).
@@ -162,6 +169,10 @@ p3-lib-confirmed fields marked `(p3)`. New fields from this read:
 +0x130 u16   voyage count                     }  merchant twin at
                                                 merchant+0x540/+0x544
 +0x132 u16   trade-route (autoroute) record index — pool at 0x6dd728
+             (probe-auto-route: head 0x6dd728, count u16 0x6dd72a, array
+             ptr 0x6dd72c; stop record stride 0xdc: +0 next u16 (ring),
+             +2 town, +3 flags, +4 goods priority[24], +0x1c price limit
+             s32[24] (<0 buy at most, >0 sell at least), +0x7c qty s32[24])
 +0x134 u16   status (p3) — see the state machine below
 +0x136 u8    flags: bit0 = autotrade/AI-trade active (1→2 on transfer)
 +0x137 u8    nonzero → freed onto the segregated +0xe6 free list
@@ -170,6 +181,9 @@ p3-lib-confirmed fields marked `(p3)`. New fields from this read:
 +0x139 u8    sub-state qualifier (1 = bounced-off-frozen-port, 2 = ...)
 +0x13a i16   view: smoothed interpolation value (pm91)
 +0x15c u8    on-autoroute flag (nonzero = patrol/trade-route mode)
+             (stays 0 for a LONE ship on its automatic route — that is
+             +0x136 bit0; probe-auto-route. +0x15c is the convoy-wrapped
+             status-0x14 path)
 +0x15d u8    guarded merchant? (FUN_00514000 counts >= merchant-count)
 +0x15e u16   arg passed with op 0x16 on crew death (message payload?)
 +0x160 char[16] name (p3)

@@ -100,3 +100,64 @@ East view:
 **Options / saving:** the gear icon at 1245,285 opens the 800x600 Options screen (game speed −/+ at ~520/732,378);
 Save game `cg:368,561`; on the Save screen the name field has focus (`rd type`), Save `cg:670,542`; the game returns
 to the town view within ~200 ticks.
+
+## Trade window modes with a ship selected (probe-ship-office-transfer, 2026-11-13)
+
+Tab, then **Space**: the window opens in Town ↔ Ship mode. Four mode buttons in the right panel at x 1150: Town ↔ Ship
+(y 457) · **Ship ↔ Office (y 480)** · Town ↔ Office (y 503) · Weapons (y 530). Switching mode resets the quantity to 1.
+
+| element | game coords |
+|---|---|
+| Ship ↔ Office header | "20/180 Taggart [barrel] 5/500 Office" (ship left, office right) |
+| columns: Goods / Ship / Loading / Office / Ø-price | ship x ~430 |
+| move Office → ship / ship → Office | `<` x 476 / `>` x 532 on the good's row (same rows as the trade window); no money moves |
+| quantity 1 / 5 / 50 / Max | (444,772) / (478,772) / (~512,772) / (553,772) |
+
+- **Max buy is clamped to what you can afford** (the 0x52f3e0 solver's case): iron goods, town 111 barrels, Max price
+  shown 457 avg → bought 85 barrels at avg 350, money 29,882 → 121. A 1-unit buy you cannot afford (613 > 121) does
+  nothing, no message. With Max selected the Buy column shows the average over the whole Max quantity.
+- A new game's ship shows "20/180" loaded with an empty cargo list (crew / provisions, not goods).
+
+## Options, Save, Load screens (800x600; probe-save-load, probe-month-boundary, 2026-11-13)
+
+The gear (1245,285) opens Options; the sim pauses while it is open. At very fast speed allow ~100 ticks before the
+first click (a click 60 ticks after the gear did nothing).
+
+| screen | element | game coords |
+|---|---|---|
+| Options | Load game / Save game / Cancel / OK / Quit | 209,561 / 368,561 / 527,561 / 687,561 / 209,505 |
+| Save | name field (focused) / Back / Save | ~600,150 / 499,542 / 670,542 |
+| Load (in game or main menu `cg:290,370`) | save rows from y ~140, name at x 428, file date+time at 583 | click `cg:450,146` (first row) |
+| Load | Single player / Campaign tabs | 207,480 / 206,521 |
+| Load | Load (grey until a row is clicked) / Back / Delete savegame | 670,542 / 499,542 / 207,402 |
+
+No confirm dialogs. The world swaps 2 iterations after Load (money, date, tick, stock, game speed all restored; the view
+centre is not); the town view is drawn ~15 frames later; the music-fade worker blocks savestates ~250 ticks.
+
+## News (F7) and event popups (probe-month-boundary, 2026-11-13)
+
+| element | game coords |
+|---|---|
+| filter icons (row y 317) | Official 1045 · Personal 1092 · Trading information 1140 · Help/config ~1187 · X ~1235 |
+| list (right panel) | title 1150,359; rows from y 391: date x 1023, subject 1091, town 1245; click a row = the letter |
+| event popup close (X) | 680,724 — a popup (e.g. "Beneke has struck again") stops the world (`ticking` 0) and ends fast-forward |
+
+The month change itself produces no letter. The tax bill (office tax + sailors' wages) is weekly.
+Speeds: see `ms_per_tick` / `speed_mode` / `ff_ms_per_tick` in vars.json; **F12** = fast-forward (~26 frames/day).
+
+## Ship menu, automatic route, tavern (probe-auto-route, 2026-11-13)
+
+| element | game coords |
+|---|---|
+| ship menu row (ship selected) | y 318: Goods 1042 · Crew 1080 · Deck 1127 · Create convoy 1168 · (grey) 1210 · **Auto trade 1250** (grey without a captain; a star by the crew count = captain aboard) |
+| Auto trade panel | "Trade route" · File 1160,451 · **active** tick box 1240,451 (ticking it sends the ship to stop 1 at once) |
+| stop rows | from y 471, 20 apart: town 1088 · Goods 1184 · X 1240; "Select town" on the row below the last stop; the current stop's number is red |
+| "choose town" list | names alphabetical at x 860 from y 313, 17 apart (click ~880, y+7); ends Visby, "none"; X 1030,783 |
+| goods editor "Automatic maritime trading in TOWN" | rows beer y 331 … wool 711 (20 apart); action 426 (cycles --- → buy → sell); amount − 462 / value 493 / + 556; price − 614 / value 645 / + 682 |
+| goods editor bottom | < 328,771 · > 371,771 (prev / next town) · set-all 426 · Max 488 · 0 531 · Undo 614 · X 665,771 |
+| tavern menu | centred x 1150 from y ≈ 444, 22 apart; the panel slides in over ~20 ticks (look before clicking) |
+| hire captain dialog | Hire 497,736; ship arrows 371 / 623, 666 |
+| Torun | tavern 270,470 · Competition 190,610 · Town Hall 580,370 · Market hall 740,470; on the sea map 231,658 after the minimap click 1215,215 |
+
+A new game's ship has no captain; Lübeck's tavern has none. Captains at the start: Torun (19), Cologne (5), Novgorod
+(23) (`town_tavern_head`, `persons` in vars.json). Lübeck → Torun ~2 days at very fast.

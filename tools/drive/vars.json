@@ -52,12 +52,12 @@
   "expr": "s32(merchant_base + me * 0x650)",
   "status": true,
   "event": true,
-  "note": "the player's gold: merchant record +0 (validated by probe-first-purchase: 30000 \u2192 29978 \u2192 29956 = the on-screen salt price twice)"
+  "note": "the player's gold: merchant record +0 (validated by probe-first-purchase: 30000 → 29978 → 29956 = the on-screen salt price twice)"
  },
  "speed_mode": {
   "addr": "6dfc1c",
   "type": "s32",
-  "note": "STATIC_OPERATIONS+0x92c: picks ms_per_tick mode0/mode1 (probably the fast-forward); NOT the +/- game speed (stays 0 at every setting \u2014 probe-first-voyage)"
+  "note": "STATIC_OPERATIONS+0x92c: the FAST-FORWARD flag (F12 toggles; an event popup or a left click resets it to 0); while 1 the sim paces by ff_ms_per_tick (2) instead of ms_per_tick, and the sea map shows (probe-month-boundary)"
  },
  "ticking": {
   "addr": "6dfc04",
@@ -89,11 +89,11 @@
  },
  "town_base": {
   "expr": "u32(0x6de4a0 + 0x68)",
-  "note": "the towns array, stride 0x9f8; L\u00fcbeck = town 9 on the standard map"
+  "note": "the towns array, stride 0x9f8; Lübeck = town 9 on the standard map"
  },
  "my_office": {
   "expr": "office_base + 36 * 0x44c",
-  "note": "the player's L\u00fcbeck office in a NEW single game (office index 36 found by scanning owners; other starts: scan +0x2c4 == me)"
+  "note": "the player's Lübeck office in a NEW single game (office index 36 found by scanning owners; other starts: scan +0x2c4 == me)"
  },
  "office_good0": {
   "expr": "s32(my_office + 4)",
@@ -101,11 +101,11 @@
  },
  "luebeck_good0": {
   "expr": "s32(town_base + 9 * 0x9f8 + 4)",
-  "note": "L\u00fcbeck's stock of good 0 (+4 + 4*good, same units)"
+  "note": "Lübeck's stock of good 0 (+4 + 4*good, same units)"
  },
  "buy_turnover": {
   "expr": "s32(merchant_base + me * 0x650 + 0x4a0)",
-  "note": "merchant +0x4a0: buy turnover (probe-sell-goods: = money spent per purchase; src/trade_book.h agrees)"
+  "note": "merchant +0x4a0: buy turnover (probe-sell-goods: = money spent per purchase; src/trade_book.h agrees); reset to 0 at each day change (probe-save-load), so a per-day counter"
  },
  "sale_turnover": {
   "expr": "s32(merchant_base + me * 0x650 + 0x49c)",
@@ -113,19 +113,19 @@
  },
  "favour_luebeck": {
   "expr": "f32(merchant_base + me * 0x650 + 0x124 + 9 * 12)",
-  "note": "the player's favour in L\u00fcbeck (f32, merchant +0x124 + town*12): large buys lower it, sales raise it (probe-sell-goods)"
+  "note": "the player's favour in Lübeck (f32, merchant +0x124 + town*12): large buys lower it, sales raise it (probe-sell-goods). The monthly decay 0x4f9220 does NOT touch it: it writes +0x120 + slot*12 of the town's own merchant only (probe-month-boundary: player favour unchanged over 1 Aug)"
  },
  "luebeck_salt": {
   "expr": "s32(town_base + 9 * 0x9f8 + 20)",
-  "note": "L\u00fcbeck's salt stock (200 units per barrel)"
+  "note": "Lübeck's salt stock (200 units per barrel)"
  },
  "office_salt": {
   "expr": "s32(my_office + 20)",
-  "note": "the player's L\u00fcbeck office salt (200 units per barrel)"
+  "note": "the player's Lübeck office salt (200 units per barrel)"
  },
  "myship": {
   "expr": "u16(merchant_base + me * 0x650 + 0xe)",
-  "note": "the player's first ship id (109 in a new game) \u2014 merchant +0xe"
+  "note": "the player's first ship id (109 in a new game) — merchant +0xe"
  },
  "ship": {
   "expr": "u32(0x6dd7a4) + myship * 0x180",
@@ -147,7 +147,7 @@
  },
  "ship_x": {
   "expr": "u16(ship + 0x1e)",
-  "note": "world position (L\u00fcbeck 975,1312; Rostock 1062,1287)"
+  "note": "world position (Lübeck 975,1312; Rostock 1062,1287)"
  },
  "ship_y": {
   "expr": "u16(ship + 0x22)"
@@ -177,7 +177,12 @@
  "ms_per_tick": {
   "addr": "6dfbc4",
   "type": "u32",
-  "note": "STATIC_OPERATIONS+0x8d4: the +/- game speed (normal 234, fast 117, very fast 78)"
+  "note": "STATIC_OPERATIONS+0x8d4: the +/- game speed: very slow 468 (default, ~5,950 frames/day), slow 351, normal 234 (~3,000), fast 117, very fast 78 (~997 frames/day). A load restores the saved setting"
+ },
+ "ff_ms_per_tick": {
+  "addr": "6dfbc8",
+  "type": "u32",
+  "note": "ms per sim tick while fast-forward (speed_mode == 1): 2 → ~26 frames per game day (probe-month-boundary)"
  },
  "parch_open": {
   "addr": "6cc3c0",
@@ -199,5 +204,46 @@
  "click_y": {
   "addr": "6da7fc",
   "type": "s32"
+ },
+ "office_good": {
+  "expr": "s32(my_office + 4 + 4 * 0)",
+  "note": "pattern: office stock of good G = s32(my_office + 4 + 4*G) (200 units per barrel; ids are internal, not the screen's alphabetical order: beer 3, salt 4, timber 11, iron goods 12)"
+ },
+ "ship_salt": {
+  "expr": "s32(ship + 0x54 + 4 * 4)",
+  "note": "the ship's salt (pattern ship_cargo(G) = s32(ship + 0x54 + 4*G)); validated against the trade window's Ship column (probe-ship-office-transfer)"
+ },
+ "ship_beer": {
+  "expr": "s32(ship + 0x54 + 4 * 3)",
+  "note": "the ship's beer (good 3); probe-auto-route"
+ },
+ "ship_captain": {
+  "expr": "u16(ship + 0x42)",
+  "note": "person index of the captain aboard (person pool SHIPS+0), 0xffff = none; became 8 on hiring in Torun (probe-auto-route)"
+ },
+ "ship_autotrade": {
+  "expr": "u8(ship + 0x136) & 1",
+  "event": true,
+  "note": "1 while the ship runs its automatic route (set by the route panel's 'active' tick). ship+0x15c stays 0 for a lone route ship (probe-auto-route)"
+ },
+ "route_stop": {
+  "expr": "u16(ship + 0x132)",
+  "note": "the ship's current route stop record (index into route_pool; stops form a ring via +0)"
+ },
+ "route_pool": {
+  "expr": "u32(0x6dd72c)",
+  "note": "route stop records, stride 0xdc: +0 next (u16), +2 town (u8), +3 flags, +4 goods priority[24], +0x1c price limit[24] s32 (<0 buy at most, >0 sell at least), +0x7c quantity[24] s32 (200/barrel). Count u16 0x6dd72a (probe-auto-route)"
+ },
+ "route_town": {
+  "expr": "u8(route_pool + route_stop * 0xdc + 2)",
+  "note": "the town of the ship's current route stop"
+ },
+ "persons": {
+  "expr": "u32(0x6dd7a0)",
+  "note": "SHIPS+0: the person pool (captains AND pirates), stride 0x10: +0 next u16, +2/+3 first/surname idx, +4 birth tick, +8 kind (<=0x20 captain, >0x20 pirate: FUN_004fe150), +9..+11 skills, +0xc daily wage u16, +0xf owner (0xff free) (probe-auto-route)"
+ },
+ "town_tavern_head": {
+  "expr": "u16(town_base + 9 * 0x9f8 + 0x82e)",
+  "note": "Lübeck's tavern people list head (person index, linked by +0; FUN_00526a50). Pattern: town_base + T*0x9f8 + 0x82e. A town shows 'Captain' when the list holds a free person with kind <= 0x20. New game: captains in Torun (19), Cologne (5), Novgorod (23)"
  }
 }
