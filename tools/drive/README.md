@@ -39,7 +39,7 @@ memory in rhost's fixed regions. Why it is right:
 | `DRIVER.md` | the one-page card a driving agent reads |
 | `vars.json` | named retail state shared by all runs (validated entries only) |
 | `tasks/*.md` | task files: start, ordered predicates, forbids, prose |
-| `agent.py` / `agent.sh` | the API-billed driver (Messages API tool loop, dollar budget, log); `agent.sh --check-credit` |
+| `agent.py` / `agent.sh` | the API-billed driver (Messages API tool loop, dollar budget, log); opt-in: `RD_API_OK=1` |
 | `../rhost/rh_dev9.c` | `--headless`: the fake D3D9 + the wrapper's memory in the DEV region |
 | `../rhost/rh_snap.c` | savestates: anchor (base copy + write tracking), take / restore, diff; overlay disk, handles, threads, input |
 | `../rhost/rh_live.c` | `--live`: the command server, programs (postfix), movie, screen text, shot, `explore` |
@@ -85,9 +85,9 @@ forward that lives exactly as long as the process; bunker sessions through forwa
 3. **Hand each task to a driver** with `DRIVER.md` + the task file:
    - **a subagent of the Claude Code session** (the default; it runs on the session's model): brief = "read
      `tools/drive/DRIVER.md` and `tools/drive/tasks/NAME.md`; your run is NAME; report per the card";
-   - **`tools/drive/agent.sh tasks/NAME.md --run NAME --budget N`** when there is API credit to spend:
-     `tools/drive/agent.sh --check-credit` first (exit 0 = billable, 4 = no credit → use subagents). Exit 4 mid-run =
-     the credit ran out.
+   - **`RD_API_OK=1 tools/drive/agent.sh tasks/NAME.md --run NAME --budget N`** ONLY after the owner said in the current
+     session that API credits are available: the credit is shared by several projects and has no balance query, so
+     nothing can check it automatically (a run on a near-empty account just drains it). Without RD_API_OK=1 it refuses.
    Drivers are independent: one run each, any number side by side within the hosts' admission.
 4. **Accept:** `rd check` PASS, `rd verify` MATCH, a picture of the key moment looked at. Then `rd file R NAME`,
    `rhost.py det NAME -n 3`, `rhost.py corpus --check --bless-missing` (the Windows real-device golden).

@@ -75,7 +75,8 @@ feel and audio only.
 - Sessions: Windows box (WMI, session 0) → bunker (`tools/bunker`, own `om-bunker` pool) → wine here
   (`RD_HOST=auto|win|bunker|wine`). `rhost.py --target wine|bunker` / `--headless` for batches.
 - Coverage campaigns: write `tools/drive/tasks/NAME.md`, hand DRIVER.md + the task to a subagent (on the
-  session's model), or `tools/drive/agent.sh` when `agent.sh --check-credit` says the API account has credit.
+  session's model). `tools/drive/agent.sh` (API-billed) only with `RD_API_OK=1`, after the owner says in the session
+  that credits are available (shared across projects, no balance query).
   Game knowledge for drivers: `docs/reference/game-guide.md`.
 
 **Open Phase-0 items** (FRONT): grow the corpus (now by agents too); re-verify earlier "1:1" claims under rhost;

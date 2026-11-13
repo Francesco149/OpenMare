@@ -12,7 +12,7 @@ deterministic; port functions are verified against it on identical state.
 
 ### Agent-driven coverage (2026-11-13: `tools/drive/README.md`, card `tools/drive/DRIVER.md`)
 - ✅ headless retail (fake D3D9), wine + bunker + Windows hosts, savestates, live server, `rd`, API driver
-  (`agent.sh --check-credit`), game guide (`docs/reference/game-guide.md`). PROGRESS 2026-11-13.
+  (opt-in `RD_API_OK=1`: the owner announces credits), game guide (`docs/reference/game-guide.md`). PROGRESS 2026-11-13.
 - ✅ First probe wave (4 subagent drivers, all check PASS / verify MATCH, filed + blessed: corpus 9/9): purchase,
   sale (turnover fields settled), a voyage Lübeck → Rostock, every Lübeck building mapped (`docs/findings/ui-map.md`,
   `parch_vt` = which window is open). ~90–140k tokens and 3–7 min per probe.

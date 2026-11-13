@@ -19,7 +19,8 @@ stops on the budget, and tool results carry images. Spend = `usage` at list pric
 in <agent dir>/harness.json, so a restarted run continues its budget. The key comes from
 ANTHROPIC_API_KEY, else ~/claude-platform.txt.
 
-    tools/drive/agent.sh --check-credit     exit 0 when the account can be billed now, 4 when it has no credit
+    RD_API_OK=1 tools/drive/agent.sh …   opt-in: only after the owner said in this session that API credits are available
+                                         (the credit is shared by several projects; there is no balance query)
 
 Exit codes: 0 finished, 2 budget reached, 3 gave up / refused, 4 the API account has no credit left.
 """
@@ -159,38 +160,14 @@ def api_key():
     return open(p).read().strip() if os.path.exists(p) else None
 
 
-def check_credit(model="claude-opus-5-5"):
-    """can the account be billed right now? A 1-output-token request (~$0.0001): 0 yes, 4 no credit, 5 no key / other error.
-    The campaign driver runs this before choosing API drivers over subscription subagents."""
-    key = api_key()
-    if not key:
-        print("no API key (ANTHROPIC_API_KEY or ~/claude-platform.txt)")
-        return 5
-    client = anthropic.Anthropic(api_key=key, max_retries=2)
-    try:
-        client.messages.create(model=model, max_tokens=1, output_config={"effort": "low"}, messages=[{"role": "user", "content": "ok"}])
-    except anthropic.BadRequestError as e:
-        if "credit balance" in str(e).lower():
-            print(f"no credit: {e.message}")
-            return 4
-        print(f"bad request: {e.message}")
-        return 5
-    except anthropic.APIStatusError as e:
-        if e.status_code == 402 or "credit" in str(e).lower():
-            print(f"no credit: {e.message}")
-            return 4
-        print(f"API error {e.status_code}: {e.message}")
-        return 5
-    except anthropic.APIConnectionError as e:
-        print(f"cannot reach the API: {e}")
-        return 5
-    print("credit available")
-    return 0
+# ---- API credit is shared by several projects and the API has no balance query: nothing here can know whether a
+# run would drain it. API runs are OPT-IN: they start only with RD_API_OK=1, set after the owner said in the current
+# session that credits are available. Otherwise drivers are subagents of the Claude Code session.
+def api_ok():
+    return os.environ.get("RD_API_OK") == "1"
 
 
 def main():
-    if "--check-credit" in sys.argv:
-        return check_credit()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("task"); ap.add_argument("--run", required=True)
     ap.add_argument("--budget", type=float, default=6.0, help="dollars for this agent dir, cumulative")
@@ -205,6 +182,10 @@ def main():
     if H["spend"] >= a.budget:
         print(f"budget already used: ${H['spend']:.2f} of ${a.budget:.2f}")
         return 2
+    if not api_ok():
+        print("API runs are opt-in (shared credit, no balance query): set RD_API_OK=1 only after the owner said credits are "
+              "available in this session — not started; use a subagent driver")
+        return 4
     key = api_key()
     if not key:
         print("no API key (ANTHROPIC_API_KEY or ~/claude-platform.txt)")
