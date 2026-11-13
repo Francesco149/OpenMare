@@ -305,6 +305,8 @@ static int WINAPI my_ToAscii(UINT vk, UINT sc, const BYTE *ks, LPWORD out, UINT 
 /* --live: a message from the live server, delivered from the next pump (the movie records it at frame g_frame) */
 void rh_input_inject(UINT m, WPARAM w, LPARAM l) { ev_t e = { m, w, l }; enqueue(&e); }
 int rh_input_trace_done(uint32_t frame) { return frame >= rh_input_last_frame(); }
+/* --live: the start trace has been replayed (to --live-until): its later lines must not reach the game */
+void rh_input_trace_stop(void) { g_cur = g_nf; }
 
 void rh_input_install(void)
 {

@@ -110,18 +110,37 @@ static int state_ranges(uint32_t (*r)[2])
     return n + rh_heap_ranges(r + n, MAXR - n);
 }
 
+/* USER / GDI handle VALUES retail received (rh_display.c notes them): masked by value in the semantic hash too.
+ * Windows hands a session's stock objects the same values in every process, wine numbers them per process — a live
+ * session and its verify replay (or two wine runs on one wineserver) differ only there. */
+static uint32_t *g_hs; static int g_nhs; static uint32_t g_hmin, g_hmax;
+static void handles_sorted(void)
+{
+    const uint32_t *v; int n = rh_handles_noted(&v);
+    g_hs = realloc(g_hs, (n ? n : 1) * 4); memcpy(g_hs, v, (size_t)n * 4); g_nhs = n;
+    qsort(g_hs, (size_t)n, 4, cmp_u32);
+    g_hmin = n ? g_hs[0] : 1; g_hmax = n ? g_hs[n - 1] : 0;
+}
+static int is_handle(uint32_t v)
+{
+    if (v < g_hmin || v > g_hmax) return 0;
+    int lo = 0, hi = g_nhs - 1;
+    while (lo <= hi) { int m = (lo + hi) / 2; if (g_hs[m] == v) return 1; if (g_hs[m] < v) lo = m + 1; else hi = m - 1; }
+    return 0;
+}
 void rh_state_hash(rh_hash_t *h)
 {
     static uint32_t r[MAXR][2];
     int n = state_ranges(r);
     build_ext_map();
+    handles_sorted();
     uint64_t f = 1469598103934665603ull, s = f;
     uint32_t masked = 0, bytes = 0;
     for (int i = 0; i < n; i++) {
         for (const uint32_t *p = (const uint32_t *)(uintptr_t)r[i][0]; p < (const uint32_t *)(uintptr_t)r[i][1]; p++) {
             uint32_t v = *p;
             f ^= v; f *= 1099511628211ull;
-            if (g_nvol && is_vol((uint32_t)(uintptr_t)p)) { v = 0x9e3779b9u; masked++; }
+            if ((g_nvol && is_vol((uint32_t)(uintptr_t)p)) || is_handle(v)) { v = 0x9e3779b9u; masked++; }
             s ^= v; s *= 1099511628211ull;
         }
         bytes += r[i][1] - r[i][0];

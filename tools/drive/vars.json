@@ -1,0 +1,20 @@
+{
+ "_doc": "named retail state for rd expressions (validated entries; a run's own names go to <run>/vars.json). addr = VA (hex), type u8/s8/u16/s16/u32/s32/f32/f64; or expr = an expression over other names. status = shown by `rd status`; event = changes printed by `rd play`.",
+ "date": {"addr": "6de4a0", "type": "u32", "note": "GAME_WORLD+0: day | month<<8 | year<<16 (0x0541060c = 12 Jul 1345; month 0-based)", "event": true},
+ "day": {"expr": "date & 0xff", "status": true, "note": "day of month (1-based)"},
+ "month": {"expr": "(date >> 8) & 0xff", "status": true, "note": "0 = January"},
+ "year": {"expr": "date >> 16", "status": true},
+ "tick": {"addr": "6de4b4", "type": "u32", "note": "GAME_WORLD+0x14: the sim clock, 256 ticks per game day (worldtick.h)"},
+ "ndays": {"expr": "tick // 256", "note": "days since the epoch (tick / 256)"},
+ "towns": {"addr": "6de4b0", "type": "u32", "note": "GAME_WORLD+0x10: town count (24 on the standard map)"},
+ "merchants": {"addr": "6de4aa", "type": "u16", "note": "GAME_WORLD+0xa: merchant records"},
+ "me": {"addr": "6dfc14", "type": "u32", "note": "the local player's merchant index (36 in a new single game)"},
+ "merchant_base": {"expr": "u32(0x6de4a0 + 0x78)", "note": "the merchants array, stride 0x650"},
+ "money": {"expr": "s32(merchant_base + me * 0x650)", "status": true, "event": true, "note": "PROVISIONAL: the player's merchant record +0 read 30000 at a new game's start — confirm with a purchase"},
+ "speed_mode": {"addr": "6dfc1c", "type": "s32", "note": "STATIC_OPERATIONS+0x92c (0x6df2f0+0x92c): game speed mode"},
+ "ticking": {"addr": "6dfc04", "type": "s32", "note": "STATIC_OPERATIONS+0x914: 1 once the world simulates (0 in the menus)", "status": true},
+ "screen_w": {"addr": "6dab4c", "type": "u32", "note": "the SGL screen: 800 in the menus, 1280 in game"},
+ "screen_h": {"addr": "6dab44", "type": "u32"},
+ "mouse_x": {"addr": "6dab50", "type": "s32", "note": "the game cursor (game coordinates)"},
+ "mouse_y": {"addr": "6dab48", "type": "s32"}
+}

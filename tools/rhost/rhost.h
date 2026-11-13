@@ -234,6 +234,7 @@ void rh_shot_to(const char *path);          /* rh_shot.c: the back buffer → PN
 /* rh_input.c — live injection */
 void rh_input_inject(UINT m, WPARAM w, LPARAM l);   /* a message for the game window, delivered from the next pump */
 int  rh_input_trace_done(uint32_t frame);
+void rh_input_trace_stop(void);
 
 /* rh_input.c — scripted window messages + virtual cursor / key state; the recorder */
 void rh_input_install(void);

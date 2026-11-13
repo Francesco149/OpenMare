@@ -89,7 +89,7 @@ static mnode_t **movie_list(mnode_t *head, mnode_t *stop, size_t *n)
 #define VA_SGL_TEXT   0x0500eee0u   /* sub_500EEE0(x, y, rect*, str, len): every SGL text draw */
 #define VA_SGL_FONT   0x05080a88u   /* the current font (dword_5080A88) */
 #define VA_SGL_TMODE  0x05099534u   /* sgl_SetTextMode: 2 right, 3 centred */
-typedef struct { int32_t x, y; uint32_t font, mode, iter; uint16_t len; char s[200]; } trow_t;
+typedef struct { int32_t x, y, w; uint32_t font, mode, iter; uint16_t len; char s[200]; } trow_t;
 #define MAX_TROW 2048
 static trow_t g_trow[MAX_TROW]; static int g_ntrow, g_trow_since;
 uint32_t g_txt_esp, g_txt_stack;
@@ -98,14 +98,19 @@ __attribute__((used)) void __cdecl text_record(void)
     const uint32_t *a = (const uint32_t *)(uintptr_t)g_txt_esp;      /* [0] ret, [1] x, [2] y, [3] rect, [4] str, [5] len */
     const char *str = (const char *)(uintptr_t)a[4];
     if (!str || (uint32_t)(uintptr_t)str < 0x10000u) return;
-    int len = (int)a[5]; if (len < 0) len = 0; if (len > (int)sizeof g_trow[0].s - 1) len = (int)sizeof g_trow[0].s - 1;
-    for (int i = g_trow_since; i < g_ntrow; i++)                     /* the same row again (a redraw): keep the newest */
-        if (g_trow[i].x == (int32_t)a[1] && g_trow[i].y == (int32_t)a[2] && g_trow[i].len == len && !memcmp(g_trow[i].s, str, (size_t)len)) {
-            g_trow[i].iter = g_iter; return;
+    int len = 0; while (len < (int)sizeof g_trow[0].s - 1 && str[len]) len++;   /* a[5] is the pixel width (sgl_StrLen), not a length */
+    for (int i = 0; i < g_ntrow; i++)                                /* one row per position: the newest string wins */
+        if (g_trow[i].x == (int32_t)a[1] && g_trow[i].y == (int32_t)a[2] && g_trow[i].font == G32(VA_SGL_FONT)) {
+            g_trow[i].iter = g_iter; g_trow[i].w = (int32_t)a[5]; g_trow[i].mode = G32(VA_SGL_TMODE);
+            memcpy(g_trow[i].s, str, (size_t)len); g_trow[i].s[len] = 0; g_trow[i].len = (uint16_t)len;
+            return;
         }
-    if (g_ntrow >= MAX_TROW) return;
+    if (g_ntrow >= MAX_TROW) {                                         /* full: drop the oldest */
+        int o = 0; for (int i = 1; i < g_ntrow; i++) if (g_trow[i].iter < g_trow[o].iter) o = i;
+        g_trow[o] = g_trow[--g_ntrow];
+    }
     trow_t *t = &g_trow[g_ntrow++];
-    t->x = (int32_t)a[1]; t->y = (int32_t)a[2]; t->font = G32(VA_SGL_FONT); t->mode = G32(VA_SGL_TMODE); t->iter = g_iter;
+    t->x = (int32_t)a[1]; t->y = (int32_t)a[2]; t->w = (int32_t)a[5]; t->font = G32(VA_SGL_FONT); t->mode = G32(VA_SGL_TMODE); t->iter = g_iter;
     memcpy(t->s, str, (size_t)len); t->s[len] = 0; t->len = (uint16_t)len;
 }
 __attribute__((naked)) static void text_thunk(void)
@@ -567,7 +572,6 @@ static void command(char *line, sb_t *o)
         if ((su && u < 0) || (sa && a < 0) || nsp < 0) { free(v); sb_f(o, "err undefined program"); return; }
         uint32_t every = se ? (uint32_t)strtoul(se, 0, 10) : 0, ran = 0;
         const char *why = "end"; sb_t smp = { 0 };
-        text_clear();
         runner_t r = { v, nv, 0, 0 };
         while (runner_tick(&r)) {
             ran++;
@@ -650,13 +654,13 @@ static void command(char *line, sb_t *o)
         free(v);
     }
     else if (!strcmp(c, "text")) {
-        int last = nt >= 2 && !strcmp(tok[1], "last");
-        sb_f(o, "ok frame=%u iter=%u n=%d rows=", g_frame, g_iter, g_ntrow);
+        uint32_t age = nt >= 2 ? (uint32_t)strtoul(tok[1], 0, 10) : 0;   /* text AGE: rows drawn in the last AGE ticks (0 = all) */
+        sb_f(o, "ok frame=%u iter=%u n=%d rows=", g_frame, g_iter, g_ntrow);   /* x:y:w:font:mode:iter:hex */
         int first = 1;
         for (int i = 0; i < g_ntrow; i++) {
             const trow_t *t = &g_trow[i];
-            if (last && t->iter + 1 < g_iter) continue;
-            sb_f(o, "%s%d:%d:%x:%u:%u:", first ? "" : ";", t->x, t->y, t->font, t->mode, t->iter); first = 0;
+            if (age && t->iter + age < g_iter) continue;
+            sb_f(o, "%s%d:%d:%d:%x:%u:%u:", first ? "" : ";", t->x, t->y, t->w, t->font, t->mode, t->iter); first = 0;
             hexs(o, t->s, t->len);
         }
     }
@@ -709,6 +713,7 @@ void rh_live_main(void)
     if (O.trace) {
         uint32_t until = O.live_until ? O.live_until : rh_input_last_frame();
         while (g_frame < until) rh_step();
+        rh_input_trace_stop();
         rh_log("live: replayed to frame %u (iter %u, %s)\n", g_frame, g_iter, rh_input_status());
     }
     fflush(g_log);
