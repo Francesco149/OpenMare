@@ -182,6 +182,7 @@ void rh_d3d_census_report(void);
 #define RH_DEV_LO 0x60000000u
 #define RH_DEV_HI 0x6C000000u
 void *rh_dev9_create(UINT v);
+void rh_dev9_reserve(void);
 void *rh_dev9_wrapper_import(const char *name);   /* --headless: the wrapper's heap / VirtualAlloc / timer imports, else NULL */
 int  rh_dev_ranges(uint32_t (*out)[2], int max);
 int  rh_dev_in(uint32_t v);

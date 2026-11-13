@@ -127,6 +127,8 @@ int rh_dev_ranges(uint32_t (*out)[2], int max)
     return n;
 }
 int rh_dev_in(uint32_t v) { return O.headless && v >= RH_DEV_LO && v < RH_DEV_HI; }
+static void dev_init(void);
+void rh_dev9_reserve(void) { if (O.headless) dev_init(); }   /* main(), first thing: before any system DLL can land there */
 static void dev_init(void)
 {
     if (g_dev_committed) return;

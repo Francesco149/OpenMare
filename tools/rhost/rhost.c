@@ -1004,6 +1004,7 @@ RETAIL_HOLE_DEFINE
 int main(int argc, char **argv)
 {
     parse(argc, argv);
+    rh_dev9_reserve();                               /* --headless: the DEV region before rh_load maps retail's system DLLs */
     QueryPerformanceFrequency(&g_qf); QueryPerformanceCounter(&g_t0);
     CreateDirectoryA(O.rundir, NULL);
     char lp[MAX_PATH]; snprintf(lp, sizeof lp, "%s\\rhost.log", O.rundir);
