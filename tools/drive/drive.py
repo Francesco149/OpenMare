@@ -548,8 +548,8 @@ def win_ps(ps, timeout=600):
 def win_spawn(name, ld, args, wait, tag):
     """the session dir LD → C:\\om-rhost\\runs\\drive\\NAME; rhost started detached (WMI, outside sshd's job) in session 0
     (fine for --headless) under the machine-wide admission mutex → (windows pid, its live port)"""
-    RH.ensure_staged()
-    exe = f"{RH.WROOT}\\bin\\{RH.WEXE}"
+    RH.ensure_staged()                             # cfg / runner / the game copy / bin\<sha>\om-rhost.exe (content-addressed)
+    exe = f"{RH.WROOT}\\bin\\{RH.exe_sha12()}\\{RH.WEXE}"
     rd = f"{WIN_SESS}\\{name}"
     win_ps(f"New-Item -ItemType Directory -Force '{WIN_SESS}' | Out-Null")
     RH.scp(ld, f"{RH.WIN}:{WIN_SESS.replace(chr(92), '/')}/", recursive=True)

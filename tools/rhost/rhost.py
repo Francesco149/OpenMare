@@ -229,7 +229,7 @@ def stop_batch(batch):
     """stop THIS batch's processes (our exe path + the batch id in the command line — never by name: the siblings'
     rhosts run on the same box), let the queue runner finish the job, and clear its queue files"""
     q = WROOT + "\\queue"
-    ps = (f"Get-CimInstance Win32_Process | Where-Object {{ $_.ExecutablePath -eq '{WROOT}\\bin\\{WEXE}' -and "
+    ps = (f"Get-CimInstance Win32_Process | Where-Object {{ $_.ExecutablePath -like '{WROOT}\\bin\\*\\{WEXE}' -and "
           f"$_.CommandLine -like '*\\runs\\{batch}\\*' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force; "
           f"\"stopped pid $($_.ProcessId)\" }}; Remove-Item '{q}\\{batch}.job.ps1' -ErrorAction SilentlyContinue; "
           f"$t = 0; while ((Test-Path '{q}\\{batch}.running.ps1') -and $t -lt 150) {{ Start-Sleep -Milliseconds 200; $t++ }}; "
@@ -244,7 +244,10 @@ def cmd_build(a=None):
 
 def cmd_stage(a=None):
     ssh_win(f"New-Item -ItemType Directory -Force {WROOT}\\bin\\cfg,{WROOT}\\runs,{WROOT}\\queue,{WROOT}\\game | Out-Null; exit 0")
-    scp(os.path.join(BUILD, "rhost.exe"), f"{WIN}:C:/om-rhost/bin/{WEXE}")
+    # content-addressed (bin\\<sha12>\\om-rhost.exe): a running batch or live session locks its exe, a new build goes beside it
+    sha = exe_sha12()
+    ssh_win(f"New-Item -ItemType Directory -Force {WROOT}\\bin\\{sha} | Out-Null; exit 0")
+    scp(os.path.join(BUILD, "rhost.exe"), f"{WIN}:C:/om-rhost/bin/{sha}/{WEXE}")
     for f in os.listdir(os.path.join(HERE, "cfg")):
         scp(os.path.join(HERE, "cfg", f), f"{WIN}:C:/om-rhost/bin/cfg/{f}")
     for f in ("runner.ps1", "install-runner.ps1", "stage-game.ps1"):
@@ -270,15 +273,16 @@ def rhost_stale():
 
 
 def ensure_staged():
+    """build if stale; stage when the build (by sha) or the runner / cfg files changed since the last stage"""
     exe = os.path.join(BUILD, "rhost.exe")
     stamp = os.path.join(BUILD, ".staged")
     if rhost_stale():
         cmd_build()
     newest = max([os.path.getmtime(exe)] + [os.path.getmtime(os.path.join(HERE, d, f)) for d in ("win", "cfg")
                                             for f in os.listdir(os.path.join(HERE, d))])
-    if not os.path.exists(stamp) or os.path.getmtime(stamp) < newest:
+    if not os.path.exists(stamp) or os.path.getmtime(stamp) < newest or open(stamp).read().strip() != exe_sha12():
         cmd_stage()
-        open(stamp, "w").close()
+        open(stamp, "w").write(exe_sha12())
 
 
 # ---------------------------------------------------------------- scenarios
@@ -519,7 +523,7 @@ def make_batch(a, runs, tag):
         open(os.path.join(rdir, "argv.json"), "w").write(json.dumps(args))
         ps_args = ",".join("'" + x.replace("'", "''") + "'" for x in args)
         lines.append(f"while (@($procs | Where-Object {{ !$_.HasExited }}).Count -ge $J) {{ Start-Sleep -Milliseconds 50 }}")
-        lines.append(f"$procs += Start-Process -FilePath '{WROOT}\\bin\\{WEXE}' -ArgumentList @({ps_args}) -PassThru "
+        lines.append(f"$procs += Start-Process -FilePath '{WROOT}\\bin\\{exe_sha12()}\\{WEXE}' -ArgumentList @({ps_args}) -PassThru "
                      f"-WindowStyle Hidden -RedirectStandardOutput '{run_win}\\stdout.txt' -RedirectStandardError '{run_win}\\stderr.txt'")
         names.append(name)
     lines.append("$procs | ForEach-Object { $_.WaitForExit() }")

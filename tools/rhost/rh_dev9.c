@@ -130,8 +130,17 @@ int rh_dev_in(uint32_t v) { return O.headless && v >= RH_DEV_LO && v < RH_DEV_HI
 static void dev_init(void)
 {
     if (g_dev_committed) return;
-    if (VirtualAlloc((void *)(uintptr_t)RH_DEV_LO, RH_DEV_HI - RH_DEV_LO, MEM_RESERVE, PAGE_EXECUTE_READWRITE) != (void *)(uintptr_t)RH_DEV_LO)
+    if (VirtualAlloc((void *)(uintptr_t)RH_DEV_LO, RH_DEV_HI - RH_DEV_LO, MEM_RESERVE, PAGE_EXECUTE_READWRITE) != (void *)(uintptr_t)RH_DEV_LO) {
+        for (uint32_t a = RH_DEV_LO; a < RH_DEV_HI; ) {
+            MEMORY_BASIC_INFORMATION mi; if (!VirtualQuery((void *)(uintptr_t)a, &mi, sizeof mi)) break;
+            if (mi.State != MEM_FREE) {
+                char mod[MAX_PATH] = ""; GetModuleFileNameA((HMODULE)mi.AllocationBase, mod, sizeof mod);
+                rh_log("rh_dev9: %08x+%lx state %lx type %lx alloc %p %s\n", a, (unsigned long)mi.RegionSize, (unsigned long)mi.State, (unsigned long)mi.Type, mi.AllocationBase, mod);
+            }
+            a = (uint32_t)(uintptr_t)mi.BaseAddress + (uint32_t)mi.RegionSize;
+        }
         rh_fatal("rh_dev9: cannot reserve the DEV region %08x..%08x (err %lu)", RH_DEV_LO, RH_DEV_HI, GetLastError());
+    }
     g_dev_committed = RH_DEV_LO;
     dev_commit_to(&g_dev_committed, RH_DEV_LO + sizeof(devhdr_t), DEV_VREG_LO);
     memset(DH, 0, sizeof *DH);
