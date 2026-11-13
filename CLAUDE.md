@@ -22,6 +22,10 @@ redistribute game assets** (never commit game data, decompiled output or saves).
   IDA Pro 9.4 lives here (`C:\om-ida\`). Our dirs/tasks are `C:\om-*` / `om-rhost-runner`;
   **never touch the siblings' `C:\orc-*` (openrecet), `C:\oss-*` (OpenSummoners), `C:\ol2-*`
   (OpenLords2), `C:\de-*` (DioramaEngine); never kill processes by name** (by PID + our exe path only).
+- **bunker** — temporary NixOS box, `root@10.0.10.58` (`RHOST_BUNKER`; access is lost on reboot): rhost headless
+  under wine in OUR pool only (`/var/lib/om-bunker/`, `om-bunker-pool.service`, 4 G / 6 CPUs; `tools/bunker/`).
+  Never touch the siblings' `/var/lib/orc-bunker` / `orc-bunker-*`. Teardown: `python3 tools/bunker/bunker.py teardown`.
+- If `ssh win`'s address is stale (the box on wifi): `export RHOST_WIN=win-wifi` — rhost.py and rd take it.
 - Game: maximus `/mnt/ephemeral/gog/Patrician 3/`; Windows `C:\GOG Games\Patrician 3`
   (the owner's) and `C:\om-rhost\game\` (rhost's pristine copy).
 
@@ -63,8 +67,19 @@ SGL-stream capture for the retail side is a TODO. Retail shots: `rhost.py run SC
 Pixel crops → the **llm-feed** (never eog/feh), ≥3:1 NEAREST. Human eyes for visual equivalence,
 feel and audio only.
 
-**Open Phase-0 items** (FRONT): grow the corpus; re-verify earlier "1:1" claims under rhost;
-port-side determinism + portshots; `-std=c11` float-literal audit or gnu11; wine target.
+**Agent-driven probing (2026-11-13 — `tools/drive/README.md`, card `tools/drive/DRIVER.md`).**
+- `./rd` drives retail LIVE on rhost's headless devices (fake D3D9 under GOG's wrapper: `rh_dev9.c`): step,
+  click (`c:X,Y`, `cg:` game coords), read state by name (`tools/drive/vars.json`), screen text with positions,
+  real frames for free (`rd look`), in-process savestates, exploration search. A run = its movie (a flat trace);
+  `rd check TASK` / `rd verify` / `rd file R NAME` → a scenario nobody played.
+- Sessions: Windows box (WMI, session 0) → bunker (`tools/bunker`, own `om-bunker` pool) → wine here
+  (`RD_HOST=auto|win|bunker|wine`). `rhost.py --target wine|bunker` / `--headless` for batches.
+- Coverage campaigns: write `tools/drive/tasks/NAME.md`, hand DRIVER.md + the task to a subagent (on the
+  session's model), or `tools/drive/agent.sh` when `agent.sh --check-credit` says the API account has credit.
+  Game knowledge for drivers: `docs/reference/game-guide.md`.
+
+**Open Phase-0 items** (FRONT): grow the corpus (now by agents too); re-verify earlier "1:1" claims under rhost;
+port-side determinism + portshots; host equality (wine / bunker hash like Windows).
 
 **Retired (owner decision 2026-10-23) — kept for reference, never run or extend:**
 - the Frida retail drive (`tools/frida_capture.py`, `tools/frida/`, remote frida-server,
@@ -95,7 +110,10 @@ port-side determinism + portshots; `-std=c11` float-literal audit or gnu11; wine
 - **Port:** `nix develop --command make -C src` → `build/openmare.exe` (+ `openmare-debug.exe`).
 - **Host tests:** `nix develop --command make -C tests run` (C, ASan/UBSan).
 - **rhost:** `python3 tools/rhost/rhost.py setup|boot|run|det|corpus|verify|coverage|record|diff|prune`
-  (auto build + stage). Results → `/mnt/ephemeral/openmare/rhost-runs/`. Internals and
+  (auto build + stage; `--target win|wine|bunker`, `--headless`). Results → `/mnt/ephemeral/openmare/rhost-runs/`
+  (wine: `rhost-wine/runs/`).
+- **rd:** `./rd new|play|click|key|type|status|text|eval|look|strip|ram|ck|undo|search|check|verify|movie|endsave|file|stop|ls`
+  (`tools/drive/drive.py`); runs in `/mnt/ephemeral/openmare/drive/runs/`. Internals and
   measurements: `docs/findings/in-process-retail-host.md`.
 - **Saves** (`_saves/`) are user data: gitignored, never pushed.
 - **Port exe on Windows:** `tools/run-openmare.sh`.

@@ -7,6 +7,41 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-11-13 — the agent-driving methodology (openrecet's `rd`, Kirby playbook) on Patrician 3: headless retail, three hosts, savestates, live server, `rd`, API driver
+
+- **Headless retail** (`tools/rhost/rh_dev9.c`): a fake Direct3D 9 under GOG's DirectDraw wrapper. `--d3d-census`
+  counted what the wrapper uses on the real device (~45 methods: sysmem surfaces it locks, one UpdateSurface /
+  StretchRect / DrawPrimitiveUP / Present per frame); the adapter answers (140 modes, CheckDeviceFormat, caps) were
+  recorded on the Windows box (`ref/d3dref-win11.txt` → `rh_dev9_ref.h`). The wrapper's heap / VirtualAlloc / timer
+  go to a deterministic DEV region (0x60000000, reserved first thing in `main`). Top-level windows are message-only
+  (wine without X refuses others). Screenshots read the SGL back buffer, so **headless pictures are the real frame**.
+  Evidence: on Windows headless ≡ real device on all 5 corpus scenarios (frame, RNG, semantic hash, save bytes);
+  headless 590–2,459 fps vs 157–502 real.
+- **Three hosts**: `rhost.py --target wine` (maximus, no X) and `--target bunker` (`tools/bunker`, the temporary
+  NixOS box, own `om-bunker` pool 4 G / 6 CPUs) beside Windows. Wine / bunker match Windows in frame, RNG and
+  `.pat/.pst` bytes; the state hash differs by OS-environment slots (TLS indices, CPUID → ijl11 decode paths, system
+  colours) and P2.CFG by one INI blank line (FRONT: host equality).
+- **OS leaks closed**: WM_GETOBJECT / WM_IME_* (desktop windows only) kept from retail — MFC's message cache stored
+  them; USER / GDI handle values masked by value in the semantic hash (wine numbers stock objects per process).
+  Corpus re-blessed for both (intended).
+- **Main-loop coroutine** (`rhost.c`): the host takes over at main_loop_driver's call of main_loop_body (0x4b70c5)
+  and runs each iteration on the game stack at the native depth; re-entrant through a context stack, because every
+  modal screen (new game, load, menus) runs a nested driver from inside the body (a single-level coroutine tangled
+  them: one extra RNG draw at the new-game transition). Transparent: the corpus hashes did not move.
+- **Savestates** (`rh_snap.c`, openrecet's): anchor + write tracking + dirty-page slabs over every module's data (the
+  wrapper's too), the arena, DEV, the fixed page; plus the overlay disk (all files, re-captured by generation), handle
+  numbering, fiber / input / Miles / display / registry tables; refused while a retail fiber lives. Touch-before-write
+  wrappers on retail's imports and the wrapper's kernel32 file reads (a rewritten user32 slot of the wrapper got its
+  detour patched into our wrapper: AV). `--snap-test 700:1400:2` PASS on rh-newgame and rh-campaign-church.
+- **Live server** (`rh_live.c`) + **`rd`** (`tools/drive/drive.py`, `./rd`): P3's input model (mouse / key ops,
+  `cg:` game coordinates through the menus' 4:3 fit), screen text from the SGL's one text function `sub_500EEE0`
+  (labels, values, the top bar), free pictures, explore, check / verify / file, sessions on win (WMI session 0,
+  content-addressed exe, ~820 in-game ticks/s) → bunker → wine (~300/s). `rd verify` MATCH after the handle mask.
+- **API driver** `tools/drive/agent.py` (+ `agent.sh --check-credit`); default = subagents on the session's model.
+- **Game knowledge** for drivers: `docs/reference/game-guide.md` (manual, the game's own mission / town data,
+  community guides). Named state: `tools/drive/vars.json` (GAME_WORLD date / tick / counts, the player 0x6dfc14,
+  money provisional).
+
 ## 2026-10-23 (pm127) — rh-voyage-1 (the owner's chained play: trading + a campaign load) joins the corpus; **the save loader verified against retail** (compare-after, stack-transparent hooks); the loader's reweigh made retail-exact
 
 - **rh-voyage-1** (`8901a87`): `record --from rh-trade-1`, 9,854 frames. det -n 3 PASS (1 semantic hash),

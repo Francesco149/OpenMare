@@ -45,6 +45,24 @@ Runtime evidence (port function vs retail on identical state) comes from rhost
 DioramaEngine). Retail Patrician 3 runs inside `rhost.exe` on the Windows box, hidden,
 deterministic; port functions are verified against it on identical state.
 
+### Agent-driven coverage (2026-11-13: `tools/drive/README.md`, card `tools/drive/DRIVER.md`)
+- ✅ headless retail (fake D3D9), wine + bunker + Windows hosts, savestates, live server, `rd`, API driver
+  (`agent.sh --check-credit`), game guide (`docs/reference/game-guide.md`). PROGRESS 2026-11-13.
+- ☐ **★ NEXT: the first campaign.** Probe tasks (`tools/drive/tasks/`), one behaviour each, from the guide's
+  "every feature" checklist (§6) and `rhost.py coverage` gaps: every town building's window, the trade window
+  both ways, ship purchase / repair / crew, convoys, auto-trade routes, the Kontor / administrator, production
+  buildings, loans, the tavern people, a sea battle, a month boundary, a save + load, the career ranks. Chain
+  by saves (`rd endsave` → `--from save:SHA`); file each accepted run (`rd file`) and bless it on the real
+  device. Name state as it is found (`vars.json`); screen layouts → `docs/findings/ui-map.md`.
+- ☐ Speed: in-game ~300 ticks/s under wine (~820 Windows). Profile (`rhost --coverage`/a sampling profiler) and
+  skip proven-pure render work in live sessions (openrecet's `skip-check`: every scenario ends equal with and
+  without the skip); the game's own speed setting for long-horizon tasks.
+- ☐ Host equality: make wine / bunker hash like Windows — virtualize TlsAlloc indices, CS SpinCount, GetSysColor,
+  stock-object handles in strings (AfxRegisterWndClass), CPUID (patch `cpuid` in retail modules → the reference
+  box's answers), rh_scrub thunk order; Windows-faithful WritePrivateProfileString. Then `rd verify` across hosts.
+- ☐ `rd scan` (state per tick over a stretch of the movie), `rd lint`, `rd accept`, `search -j N` (workers on
+  several hosts), as openrecet has them.
+
 ### Phase 0 — foundation (in progress)
 - ✅ IDA 9.4 headless export (`tools/ida/ida.py`): p3 7812 fns, sgl 2672, archiver/aim/vto,
   gogddraw; 0 decompile failures. Replaces Ghidra as the reading source.
@@ -82,7 +100,6 @@ deterministic; port functions are verified against it on identical state.
 - ☐ `ship_t` (`src/ships.h`) is not a byte mirror (no `+0x4c` member, gaps at `+0x124..+0x12b`,
   `+0x157..`): its offset COMMENTS are retail's (`rh_views.c` maps by them; the trade shadow + the
   reweigh oracle confirm every field they touch). Make it a mirror when the deserializer needs one.
-- ☐ Wine target (headless logic oracle on maximus), like the siblings.
 - ☐ IDA export: 12-16 functions fail per export, "call analysis failed (code -12)" (now in
   `all_ida.c`); the set depends on the database's analysis state (cached vs `--fresh`). Mostly CRT, plus
   engine `0x552d90` / `0x556680` (asm still there). pm123's export had none.

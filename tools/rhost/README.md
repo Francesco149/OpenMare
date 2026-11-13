@@ -144,7 +144,15 @@ worldtick ships warehouse trade_op trade_book worldsave), compiled with the port
   `game\` = a pristine copy of `C:\GOG Games\Patrician 3` (`win/stage-game.ps1`; Frida-era leftovers
   and the owner's config excluded; `cfg/` copied in).
 
+## Headless, wine, bunker, savestates, live (2026-11-13)
+
+`--headless`: retail on a fake D3D9 under GOG's wrapper (`rh_dev9.c`; the wrapper's memory in the DEV region
+0x60000000..). `rhost.py --target wine` (maximus, no X server) / `--target bunker` (`tools/bunker`) are always
+headless; `--headless` on the Windows box too. `--snap-test A:B:K` exercises the savestates (`rh_snap.c`),
+`--live PORT` serves `rd` (`rh_live.c`, `tools/drive/`). The main-loop coroutine (`rhost.c`, every run) gives the
+host the boundaries between main_loop_body calls, nested modal loops included. PROGRESS 2026-11-13.
+
 ## Not yet
 
-Wine target; port-side determinism + `portshots`; SGL/D3D stream capture for the trace viewer;
-audible record mode; more hooks.
+Port-side determinism + `portshots`; SGL/D3D stream capture for the trace viewer; audible record mode; more hooks;
+wine ≡ Windows state hashes (FRONT).
