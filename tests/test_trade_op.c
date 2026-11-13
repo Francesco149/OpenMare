@@ -328,6 +328,18 @@ static void test_buy_gates(void)
     G.merchants[0].gold = 0;
     EXPECT(trade_op_buy(&G.w, v, 6, 100, 0) == 0, "no gold -> no buy");
     EXPECT(G.towns[0].stock[6] == 2000, "broke buyer moved no stock");
+
+    /* the op record's amount slot, like retail's op+4: the solve stores 0; a gate leaves it alone */
+    {
+        int32_t a = 200;
+        EXPECT(trade_op_buy_op(&G.w, v, 6, &a, 0) == 0 && a == 0, "unaffordable buy: op amount := 0");
+        G.ships.ships[v].town = 1;
+        a = 200;
+        EXPECT(trade_op_buy_op(&G.w, v, 6, &a, 0) == 0 && a == 200, "not docked: op amount untouched");
+        G.ships.ships[v].town = 0;
+        a = 400;
+        EXPECT(trade_op_sell_op(&G.w, v, 6, &a, 0) == 0 && a == 0, "empty-hold sell: op amount := 0");
+    }
     ships_destroy(&G.ships);
 }
 

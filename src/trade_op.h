@@ -123,6 +123,14 @@ int trade_op_sell(const trade_world_t *w, uint16_t ship_id, uint16_t good,
 int trade_op_buy(const trade_world_t *w, uint16_t ship_id, uint16_t good,
                  int amount, uint16_t town_id);
 
+/* The same two ops on the op record's amount slot (op+4), in / out like retail: it is rewritten with the
+ * realized amount exactly where retail stores it — the sell's cargo clamp, the buy's hold / stock clamp and the
+ * affordability solve (0 when not one whole unit fits) — and left alone otherwise. Return as above. */
+int trade_op_sell_op(const trade_world_t *w, uint16_t ship_id, uint16_t good,
+                     int32_t *op_amount, uint16_t town_id);
+int trade_op_buy_op(const trade_world_t *w, uint16_t ship_id, uint16_t good,
+                    int32_t *op_amount, uint16_t town_id);
+
 /*
  * op 0x19 / 0x1a (FUN_00539300, `sell` picks the direction): a convoy trades
  * with the town it is moored at, distributing the transaction across its

@@ -33,10 +33,17 @@ static int tw_embargoed(const trade_world_t *w, const ship_t *ship,
 int trade_op_sell(const trade_world_t *w, uint16_t ship_id, uint16_t good,
                   int amount, uint16_t town_id)
 {
+    int32_t a = amount;
+    return trade_op_sell_op(w, ship_id, good, &a, town_id);
+}
+
+int trade_op_sell_op(const trade_world_t *w, uint16_t ship_id, uint16_t good,
+                     int32_t *op_amount, uint16_t town_id)
+{
     ship_t *ship = tw_ship(w, ship_id);
     econ_town_t *town;
     int32_t *cargo;
-    int gold;
+    int gold, amount = *op_amount;
 
     if (!ship || town_id >= w->town_count || good >= ECON_NGOODS)
         return 0;                        /* DEVIATION: bound-check the ids */
@@ -54,6 +61,7 @@ int trade_op_sell(const trade_world_t *w, uint16_t ship_id, uint16_t good,
     cargo = &ship->wares[good];
     if (*cargo < amount) {
         amount = *cargo;
+        *op_amount = amount;             /* retail: op+4 := the cargo (0 too) */
         *cargo = 0;
     } else {
         *cargo -= amount;
@@ -73,10 +81,17 @@ int trade_op_sell(const trade_world_t *w, uint16_t ship_id, uint16_t good,
 int trade_op_buy(const trade_world_t *w, uint16_t ship_id, uint16_t good,
                  int amount, uint16_t town_id)
 {
+    int32_t a = amount;
+    return trade_op_buy_op(w, ship_id, good, &a, town_id);
+}
+
+int trade_op_buy_op(const trade_world_t *w, uint16_t ship_id, uint16_t good,
+                    int32_t *op_amount, uint16_t town_id)
+{
     ship_t *ship = tw_ship(w, ship_id);
     econ_town_t *town;
     trade_merchant_t *merch;
-    int free_hold, avail, cost;
+    int free_hold, avail, cost, amount = *op_amount;
 
     if (!ship || town_id >= w->town_count || good >= ECON_NGOODS)
         return 0;
@@ -99,12 +114,15 @@ int trade_op_buy(const trade_world_t *w, uint16_t ship_id, uint16_t good,
         if (avail < 0)                   /* over capacity: nothing fits */
             return 0;
         amount = round_down_unit(good, avail);   /* whole barrel / load */
+        *op_amount = amount;             /* retail: op+4 := the clamp (0 too) */
     }
 
     /* price; if short of gold, solve for the largest amount that fits */
     cost = econ_price_buy(good, town, amount);
-    if (merch->gold < cost)
+    if (merch->gold < cost) {
         econ_solve_affordable(good, town, merch->gold, &cost, &amount);
+        *op_amount = amount;             /* retail solves in place on op+4: 0 when nothing fits */
+    }
 
     if (amount > 0) {
         merch->gold -= cost;

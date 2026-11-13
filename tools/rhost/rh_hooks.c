@@ -109,8 +109,8 @@ static int trade_port_run(trade_ctx_t *t)
     if (!w) return -1;
     int32_t amount; uint16_t good, ship, town;
     memcpy(&amount, t->op + 4, 4); memcpy(&good, t->op + 8, 2); memcpy(&ship, t->op + 10, 2); memcpy(&town, t->op + 14, 2);
-    int got = t->sell ? trade_op_sell(&w->tw, ship, good, amount, town) : trade_op_buy(&w->tw, ship, good, amount, town);
-    if (got && got != amount) memcpy(t->op + 4, &got, 4);   /* the clamped amount, like retail's op+4 store */
+    int got = t->sell ? trade_op_sell_op(&w->tw, ship, good, &amount, town) : trade_op_buy_op(&w->tw, ship, good, &amount, town);
+    memcpy(t->op + 4, &amount, 4);       /* op+4 rewritten where retail stores it (trade_op_*_op) */
     rv_world_store(w);
     return got;
 }
@@ -148,12 +148,32 @@ static int w_trade(hook_t *h, void *op, int sell)
 static int __attribute__((thiscall)) w_trade_sell(void *op) { return w_trade(&HOOKS[3], op, 1); }
 static int __attribute__((thiscall)) w_trade_buy(void *op) { return w_trade(&HOOKS[4], op, 0); }
 
+/* ---- FUN_0052f3e0 the buy-price inverse solver (src/economy.c econ_solve_affordable), from the buy ops ----
+ * __stdcall (good, town, budget, int *cost, int *amount), retn 14h; pure: it reads the town through
+ * econ_price_buy and writes only *cost / *amount (both on the caller's stack) — an in/out-value shadow. */
+typedef int (__attribute__((stdcall)) *solve_fn_t)(int, int, int, int *, int *);
+static int __attribute__((stdcall)) w_solve(int good, int town, int budget, int *cost, int *amount)
+{
+    hook_t *h = &HOOKS[5];
+    h->calls++;
+    econ_town_t t = town_view(town);
+    int pc = *cost, pa = *amount, c0 = pc, a0 = pa;
+    econ_solve_affordable(good, &t, budget, &pc, &pa);
+    if (h->mode == 2) { *cost = pc; *amount = pa; return pa; }
+    int r = ((solve_fn_t)(uintptr_t)0x52f3e0u)(good, town, budget, cost, amount);
+    if (*cost != pc || *amount != pa)
+        rh_hook_diverged(h, "good %d town %d budget %d in cost %d amount %d: retail %d/%d port %d/%d",
+                         good, town, budget, c0, a0, *cost, *amount, pc, pa);
+    return r;
+}
+
 static hook_t HOOKS[] = {
     { "econ_price_sell", 0x52e1d0u, (void *)w_econ_sell, (void *)w_econ_sell, 0, 0, 0, 0, "" },
     { "econ_price_buy",  0x52e430u, (void *)w_econ_buy,  (void *)w_econ_buy,  0, 0, 0, 0, "" },
     { "econ_favour_decay", 0x4f9220u, (void *)w_favour_decay, (void *)w_favour_decay, 0, 0, 0, 0, "" },
     { "trade_op_sell",   0x537340u, (void *)w_trade_sell, (void *)w_trade_sell, 0, 0, 0, 0, "" },
     { "trade_op_buy",    0x537450u, (void *)w_trade_buy,  (void *)w_trade_buy,  0, 0, 0, 0, "" },
+    { "econ_solve_affordable", 0x52f3e0u, (void *)w_solve, (void *)w_solve, 0, 0, 0, 0, "" },
     /* the save loader, compare-after (rh_wscheck.c; shadow only) */
     { "ws_pat",       0x549f40u, (void *)rh_ws_pat,       NULL, 0, 0, 0, 0, "", 0 },
     { "ws_gw",        0x52fb60u, (void *)rh_ws_gw,        NULL, 0, 0, 0, 0, "", 0 },
