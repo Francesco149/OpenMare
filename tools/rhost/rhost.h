@@ -146,6 +146,7 @@ const char *rh_files_resolve(const char *path, int want_write, char *out, size_t
 
 /* rh_handles.c */
 void rh_handles_install(void);
+void rh_handles_mmio_snap_register(void);
 long rh_handles_live(void);
 uint32_t rh_handles_issued(void);
 HANDLE rh_handle_fake(HANDLE real);

@@ -195,6 +195,50 @@ static BOOL WINAPI h_LockFile(HANDLE h, DWORD a, DWORD b, DWORD c, DWORD d) { re
 static BOOL WINAPI h_UnlockFile(HANDLE h, DWORD a, DWORD b, DWORD c, DWORD d) { return UnlockFile(RL(h), a, b, c, d); }
 static BOOL WINAPI h_SetStdHandle(DWORD n, HANDLE h) { (void)n; (void)h; return TRUE; }   /* never touch the host's std handles */
 
+/* ---- HMMIO (winmm) ----
+ * Vto.dll's SKDN_InitVideo (an event video, e.g. "snaikka finished") opens the video with mmioOpenA and keeps
+ * the HMMIO in its record (+0x34, arena memory): winmm's handle is a pointer into winmm's own heap, a different
+ * value every run (rd-shipyard: the record at 0x212351f0, 3 semantic hashes in 3 det runs). The same scheme as the
+ * kernel handles, in its own range (CloseHandle must never see one): sequence-numbered tokens, translated back on
+ * every mmio call. The numbering is part of the savestate. */
+#define MMIO_BASE 0x7D000000u
+#define MMIO_MAX  1024
+static HMMIO g_mmio[MMIO_MAX];
+static uint32_t g_mmio_next;
+static HMMIO mm_real(HMMIO h)
+{
+    uint32_t v = (uint32_t)(uintptr_t)h;
+    if (v < MMIO_BASE || v >= MMIO_BASE + 4u * MMIO_MAX || (v & 3)) return h;
+    return g_mmio[(v - MMIO_BASE) >> 2];
+}
+typedef HMMIO (WINAPI *mmo_t)(LPSTR, LPMMIOINFO, DWORD);
+typedef MMRESULT (WINAPI *mmc_t)(HMMIO, UINT);
+typedef LONG (WINAPI *mmr_t)(HMMIO, HPSTR, LONG);
+typedef LONG (WINAPI *mms_t)(HMMIO, LONG, int);
+static mmo_t p_mmioOpenA; static mmc_t p_mmioClose; static mmr_t p_mmioRead; static mms_t p_mmioSeek;
+static HMMIO WINAPI h_mmioOpenA(LPSTR f, LPMMIOINFO i, DWORD fl)
+{
+    HMMIO r = p_mmioOpenA(f, i, fl);
+    if (!r) return r;
+    if (g_mmio_next >= MMIO_MAX) rh_fatal("rh_handles: more than %d mmio opens", MMIO_MAX);
+    g_mmio[g_mmio_next] = r;
+    return (HMMIO)(uintptr_t)(MMIO_BASE + 4u * g_mmio_next++);
+}
+static MMRESULT WINAPI h_mmioClose(HMMIO h, UINT fl)
+{
+    HMMIO r = mm_real(h);
+    uint32_t v = (uint32_t)(uintptr_t)h;
+    if (r != h) g_mmio[(v - MMIO_BASE) >> 2] = NULL;
+    return p_mmioClose(r, fl);
+}
+static LONG WINAPI h_mmioRead(HMMIO h, HPSTR b, LONG n) { return p_mmioRead(mm_real(h), b, n); }
+static LONG WINAPI h_mmioSeek(HMMIO h, LONG o, int w) { return p_mmioSeek(mm_real(h), o, w); }
+void rh_handles_mmio_snap_register(void)
+{
+    rh_snap_register("handles.mmio", g_mmio, sizeof g_mmio);
+    rh_snap_register("handles.mmio_next", &g_mmio_next, sizeof g_mmio_next);
+}
+
 void rh_handles_install(void)
 {
     InitializeCriticalSection(&g_lk);
@@ -239,6 +283,12 @@ void rh_handles_install(void)
     iat_override("LockFile", h_LockFile);
     iat_override("UnlockFile", h_UnlockFile);
     iat_override("SetStdHandle", h_SetStdHandle);
+    p_mmioOpenA = (mmo_t)iat_lookup("mmioOpenA"); p_mmioClose = (mmc_t)iat_lookup("mmioClose");
+    p_mmioRead = (mmr_t)iat_lookup("mmioRead"); p_mmioSeek = (mms_t)iat_lookup("mmioSeek");
+    if (p_mmioOpenA && p_mmioClose && p_mmioRead && p_mmioSeek) {
+        iat_override("mmioOpenA", h_mmioOpenA); iat_override("mmioClose", h_mmioClose);
+        iat_override("mmioRead", h_mmioRead); iat_override("mmioSeek", h_mmioSeek);
+    }
 }
 
 long rh_handles_live(void) { return g_live; }

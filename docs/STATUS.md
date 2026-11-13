@@ -56,12 +56,18 @@ deterministic; port functions are verified against it on identical state.
   clamp seen in retail** (Max cut to the money); the first **automatic route** (captain hired in Torun — the person
   pool = SHIPS+0, route stop records 0x6dd72c, `ship+0x136` bit0); an in-game save → load restoring the world exactly
   (`save:6ad1d3cc383c`). ~85–210k tokens and 11–13 min per probe. PROGRESS 2026-11-13 (wave 2).
+- ✅ Third wave (4 drivers, all PASS / MATCH, filed: rd-loan, rd-shipyard, rd-route-months, rd-production): the lender
+  + the loan pool, a ship ordered and delivered (orders are ship records), a route that halts itself after two
+  unprofitable rounds, a Brickworks producing into the Office. Corpus 17. PROGRESS 2026-11-14 (wave 3).
 - ☐ **★ NEXT: the campaign continues.** Probe tasks (`tools/drive/tasks/`), one behaviour each, from the guide's
-  "every feature" checklist (§6) and `rhost.py coverage` gaps: ship purchase / repair / crew, convoys (private /
-  public, convoy trading 0x539300), the Kontor administrator, production buildings, loans, the tavern people, a sea
-  battle, a route running for months (start from `rd-auto-route`'s end), the career ranks. Chain
-  by saves (`rd endsave` → `--from save:SHA`); file each accepted run (`rd file`) and bless it on the real
-  device. Name state as it is found (`vars.json`); screen layouts → `docs/findings/ui-map.md`.
+  "every feature" checklist (§6) and `rhost.py coverage` gaps: **convoys** from the two-ship save `save:8ef081239342`
+  (private convoy, convoy trading 0x539300 — still 0 calls), a route that keeps running (set its price limits so a
+  round always trades, then months), ship repair / Improve, the Kontor administrator, the tavern people (trader,
+  weapons dealer), a sea battle, the guild, the career ranks. Chain by saves (`rd endsave` → `--from save:SHA`); file
+  each accepted run (`rd file`) and bless it on the real device. Don't rebuild rhost while drivers run: a rebuild
+  ends their sessions.
+- ☐ rd: a strided `any` / `count` in expressions (an open loan, the ship list), state at a past frame in `rd eval`,
+  `rd text` showing cached dialog text stale, `--from RUN@F` not inheriting the parent's names, `t:` dropping capitals.
 - ☐ Speed: in-game ~300 ticks/s under wine (~820 Windows). Profile (`rhost --coverage`/a sampling profiler) and
   skip proven-pure render work in live sessions (openrecet's `skip-check`: every scenario ends equal with and
   without the skip); the game's own speed setting for long-horizon tasks.
@@ -91,9 +97,9 @@ deterministic; port functions are verified against it on identical state.
   save): the NAMES block's merchant fixups (`FUN_004f6420` / `FUN_004f6450`: name pointers +0xe4/+0xe8,
   and merchant +0x1c bit 7 := `+0x1a == 0`), the shared-route re-solve (`FUN_00445010` → ship +0x24 /
   +0x36), the timer opcode-2 date rebase, the AI-trader building walk.
-- ☐ Grow the corpus where it is blind: wave 2's scenarios now reach the affordability solver `0x52f3e0`
-  (rd-ship-office-transfer), the office trade op `0x53d3c0`, the autotrade step `0x518860` (rd-auto-route) and
-  the monthly town tick `0x52a020` (rd-month-boundary) — hook them. Still 0 calls: favour decay `0x4f9220` (the
+- ☐ Grow the corpus where it is blind: ✅ the affordability solver `0x52f3e0` hooked (wave 3). Still to hook: the
+  office trade op `0x53d3c0`, the autotrade step `0x518860` (rd-auto-route, rd-route-months) and the monthly town
+  tick `0x52a020` (rd-month-boundary). Still 0 calls: favour decay `0x4f9220` (the
   monthly tick runs but does not reach it: find its gate), convoy trading `0x539300`, `0x503230` (a route ship in a
   convoy), `0x53d2b0`; outfitting, a ship sold / lost, a save with pirates (the AI-player block). The worldsave readers still unreached are sub-readers for records these saves lack.
 - ☐ Re-verify the port's earlier "1:1" claims under rhost shadow: ✅ trade_op ship sell/buy, ✅ worldsave

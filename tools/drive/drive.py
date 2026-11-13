@@ -1199,6 +1199,24 @@ def cmd_strip(a):
     r.close()
 
 
+def ram_addr(t):
+    """a VA in hex ('2123520c', '0x2123520c'); refuses what is not a 32-bit hex number instead of sending it on"""
+    try:
+        va = int(t, 16)
+    except ValueError:
+        raise SystemExit(f"rd ram: {t!r} is not a hex address (addresses are hex: 0x... or bare hex)")
+    if not 0 <= va <= 0xffffffff:
+        raise SystemExit(f"rd ram: {t!r} = 0x{va:x} is past 32 bits (a decimal number read as hex? addresses are hex)")
+    return va
+
+
+def ram_bytes(lv, va, n):
+    h = lv.cmd(f"r {va:x} {n}")
+    if not h.startswith("ok"):
+        raise SystemExit(f"rd ram: {h.strip()}")
+    return bytes.fromhex(h[3:])
+
+
 def cmd_ram(a):
     r = Run(a.run)
     lv = r.attach() if a.sub != "list" else None
@@ -1207,23 +1225,22 @@ def cmd_ram(a):
             src = d.get("expr") or f"{d.get('type', 's32')} @ {d['addr']}"
             print(f"  {n:18s} {src:40s} {d.get('note', '')}")
     elif a.sub == "read":
-        va, n = int(a.args[0], 16), int(a.args[1], 0) if len(a.args) > 1 else 64
-        h = lv.cmd(f"r {va:x} {n}")[3:]
-        b = bytes.fromhex(h)
+        va, n = ram_addr(a.args[0]), int(a.args[1], 0) if len(a.args) > 1 else 64
+        b = ram_bytes(lv, va, n)
         for i in range(0, len(b), 16):
             ch = b[i:i + 16]
             print(f"  {va + i:08x}  {ch.hex(' '):48s}  {''.join(chr(c) if 32 <= c < 127 else '.' for c in ch)}")
     elif a.sub == "dwords":
-        va, n = int(a.args[0], 16), int(a.args[1], 0) if len(a.args) > 1 else 16
-        b = bytes.fromhex(lv.cmd(f"r {va:x} {4 * n}")[3:])
+        va, n = ram_addr(a.args[0]), int(a.args[1], 0) if len(a.args) > 1 else 16
+        b = ram_bytes(lv, va, 4 * n)
         import struct
         for i in range(n):
             v = struct.unpack_from("<I", b, 4 * i)[0]
             f = struct.unpack_from("<f", b, 4 * i)[0]
             print(f"  {va + 4 * i:08x}  {v:08x}  {v if v < 1 << 31 else v - (1 << 32):12d}  {f:.6g}")
     elif a.sub == "str":
-        va = int(a.args[0], 16)
-        b = bytes.fromhex(lv.cmd(f"r {va:x} 256")[3:])
+        va = ram_addr(a.args[0])
+        b = ram_bytes(lv, va, 256)
         print(b.split(b"\0")[0].decode("cp1252", errors="replace"))
     elif a.sub == "define":
         name = a.args[0]

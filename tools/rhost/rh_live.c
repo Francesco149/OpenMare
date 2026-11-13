@@ -162,6 +162,7 @@ static long g_bad_reads;
 
 static int mem_ok(uint32_t a, uint32_t n)
 {
+    if (a + n < a) return 0;     /* wraps past 4 GB (e.g. an overflowed strtoul = 0xffffffff): the walk below never ends */
     if (a >= RT_IMG_LO && a + n <= RT_IMG_HI && a + n >= a) return 1;
     MEMORY_BASIC_INFORMATION mi;
     for (uint32_t p = a & ~0xfffu; p < a + n; ) {

@@ -794,6 +794,7 @@ static void host_stack_init(void)
     *--sp = (uint32_t)(uintptr_t)host_main;             /* hook_loop_entry's first `ret` */
     sp -= 4;                                            /* ebx esi edi ebp */
     g_hesp = (uint32_t)(uintptr_t)sp;
+    rh_handles_mmio_snap_register();
     rh_snap_register("loop.ctx", g_ctx, sizeof g_ctx); rh_snap_register("loop.depth", &g_depth, sizeof g_depth);
     rh_snap_register("loop.result", &g_loop_ret, sizeof g_loop_ret);
     rh_snap_register("loop.iter", &g_iter, sizeof g_iter);
