@@ -219,6 +219,7 @@ int rh_shadow(uint32_t va, const char *name, void (*port)(void), char *why, size
     return diff ? 1 : 0;
     #undef COPY_OUT
     #undef COPY_IN
+    #undef IN_STK
 }
 
 /* ---- closure-form shadow (port functions that call retail, write anywhere) ---- */
@@ -245,6 +246,10 @@ int rh_shadow_ex(const char *name, void (*retail)(void *), void (*port)(void *),
     uint16_t cw; __asm__ volatile("fnstcw %0" : "=m"(cw));
     uint32_t clk0[3], clk1[3]; rh_clock_save(clk0);
     void *meta = rh_heap_meta_save();
+    static uint8_t *ms_pre, *ms_ret;   /* the fake Miles pool (host memory, outside the state ranges): a sound retail
+                                        * starts must not be "still playing" for the port phase */
+    if (!ms_pre) { ms_pre = malloc(rh_miles_state_size()); ms_ret = malloc(rh_miles_state_size()); }
+    rh_miles_state_save(ms_pre);
     COPY_OUT(g_pre);
     g_shadow_depth++;
     retail(ctx);
@@ -261,6 +266,8 @@ int rh_shadow_ex(const char *name, void (*retail)(void *), void (*port)(void *),
     COPY_OUT(g_ret);
     void *meta_ret = rh_heap_meta_save();
     rh_clock_save(clk1);
+    rh_miles_state_save(ms_ret);
+    rh_miles_state_restore(ms_pre);
     COPY_IN(g_pre);
     rh_heap_meta_restore(meta);
     rh_clock_restore(clk0);
@@ -271,6 +278,7 @@ int rh_shadow_ex(const char *name, void (*retail)(void *), void (*port)(void *),
     g_port_phase = 0;
     g_shadow_depth--;
     memcpy((void *)(uintptr_t)(sp - SHX_DEAD), g_shx_dead, SHX_DEAD);
+    rh_miles_state_restore(ms_ret);   /* retail's playback state stays (not compared) */
     if (g_abort_what) {   /* the port reached an external effect retail already performed: keep retail's result */
         snprintf(why, whyn, "%s: port phase reached %s; not compared", name, g_abort_what);
         g_abort_what = NULL;
@@ -283,6 +291,12 @@ int rh_shadow_ex(const char *name, void (*retail)(void *), void (*port)(void *),
     }
     long diff = 0; int k = 0;
     int w = snprintf(why, whyn, "%s:", name);
+    /* a retail global left pointing into the stack (e.g. 0x6d8ce0, the va_list a formatter 0x64d410 keeps) holds a
+     * call-depth residue: both values inside the current stack = equal (the semantic hash masks such pointers too) */
+    NT_TIB *tib = (NT_TIB *)NtCurrentTeb();
+    uint32_t stk_lo = (uint32_t)(uintptr_t)tib->StackLimit, stk_hi = (uint32_t)(uintptr_t)tib->StackBase;
+    #define IN_STK(v) ((v) >= stk_lo && (v) < stk_hi)
+    int stk_resid = 0;
     size_t o = 0;
     for (int i = 0; i < n; i++) {
         size_t l = r[i][1] - r[i][0];
@@ -290,6 +304,7 @@ int rh_shadow_ex(const char *name, void (*retail)(void *), void (*port)(void *),
         if (memcmp(a, b, l))
             for (size_t q = 0; q < l / 4; q++)
                 if (a[q] != b[q]) {
+                    if (IN_STK(a[q]) && IN_STK(b[q])) { stk_resid = 1; continue; }
                     if (k++ < 6 && w < (int)whyn - 48)
                         w += snprintf(why + w, whyn - w, " %08x r%08x/p%08x", r[i][0] + (uint32_t)q * 4, a[q], b[q]);
                     diff++;
@@ -301,7 +316,8 @@ int rh_shadow_ex(const char *name, void (*retail)(void *), void (*port)(void *),
         if (w < (int)whyn - 48) w += snprintf(why + w, whyn - w, " clock r%u/%u p%u/%u", clk1[0], clk1[1], clk2[0], clk2[1]);
         diff++;
     }
-    if (diff) { COPY_IN(g_ret); if (w < (int)whyn - 24) snprintf(why + w, whyn - w, " (%ld differ)", diff); }
+    if (diff || stk_resid) COPY_IN(g_ret);   /* retail stays authoritative, residue included */
+    if (diff && w < (int)whyn - 24) snprintf(why + w, whyn - w, " (%ld differ)", diff);
     rh_heap_meta_restore(meta_ret);
     rh_clock_restore(clk1);
     __asm__ volatile("fldcw %0" : : "m"(cw));

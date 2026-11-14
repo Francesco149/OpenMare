@@ -14,12 +14,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **5527** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 1708
 - non-thunk engine functions total: 7235 (of 7812 incl. thunks)
-- touched: **307** (5.3% of engine-proper) — tested 261, ported 46
-- code bytes touched: **8.1%** (174,333 / 2,165,454 B of engine-proper)
-- unported: **6928**
+- touched: **313** (5.4% of engine-proper) — tested 267, ported 46
+- code bytes touched: **8.2%** (178,419 / 2,165,454 B of engine-proper)
+- unported: **6922**
 - orphan refs in src/ not in this table: 38 (34 are SGL-DLL `0x05*`, 4 other)
 
-## tested (261) — ported + host unit suite
+## tested (267) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -58,6 +58,9 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4d32f0 | gw70_read_4D32F0 | 147 | worldsave.c, worldsave.h |
 | 0x4d4bc0 | worldsave_blk4_read_4D4BC0 | 155 | worldsave.c, worldsave.h |
 | 0x4d4dd0 | sub_4D4DD0 | 165 | ships.h |
+| 0x4d4e80 | sub_4D4E80 | 214 | ships.c, ships.h |
+| 0x4d5200 | sub_4D5200 | 1780 | ships.c, ships.h |
+| 0x4d5ab0 | sub_4D5AB0 | 407 | ships.c, ships.h |
 | 0x4d6350 | worldsave_pendops_read_4D6350 | 343 | worldsave.c, worldsave.h |
 | 0x4d6530 | sub_4D6530 | 326 | ships.h |
 | 0x4d81e0 | worldsave_timerops_read_4D81E0 | 825 | worldsave.c, worldsave.h |
@@ -107,6 +110,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x506720 | sub_506720 | 5519 | ships.c, ships.h |
 | 0x507d60 | ships_alloc_507D60 | 570 | ships.c, ships.h |
 | 0x507fb0 | ships_free_507FB0 | 1018 | ships.c, ships.h |
+| 0x509030 | sub_509030 | 65 | ships.c, ships.h |
 | 0x5090e0 | ship_launch_5090E0 | 360 | ships.c, ships.h |
 | 0x5097c0 | sub_5097C0 | 229 | ships.h |
 | 0x509ae0 | sub_509AE0 | 162 | ships.c, ships.h |
@@ -143,7 +147,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x516cc0 | ship_move_step_516CC0 | 1058 | ships.h |
 | 0x5170f0 | ship_speed_5170F0 | 117 | ships.c, ships.h |
 | 0x517170 | ship_wreck_snap_517170 | 102 | ships.c, ships.h |
-| 0x5172a0 | sub_5172A0 | 358 | ships.c |
+| 0x5172a0 | sub_5172A0 | 358 | ships.c, ships.h |
 | 0x517410 | sub_517410 | 440 | ships.h |
 | 0x517770 | ship_mark_dirty_517770 | 53 | outfitting.c, ships.c, ships.h |
 | 0x517990 | ship_read_517990 | 639 | worldsave.c, worldsave.h |
@@ -175,6 +179,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x52a020 | econ_tick_town_monthly_52A020 | 123 | econ_tick.c, econ_tick.h |
 | 0x52a2b0 | town_shipyard_read_52A2B0 | 163 | worldsave.c, worldsave.h |
 | 0x52ac80 | sub_52AC80 | 76 | ships.h |
+| 0x52acd0 | sub_52ACD0 | 751 | ships.h |
 | 0x52bbe0 | slot16_read_52BBE0 | 416 | worldsave.c, worldsave.h |
 | 0x52df20 | storage_read_52DF20 | 203 | worldsave.c, worldsave.h |
 | 0x52e1d0 | econ_price_sell_52E1D0 | 596 | economy.c, economy.h |
@@ -183,7 +188,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x52fb60 | worldsave_gw_read_52FB60 | 1741 | worldsave.c, worldsave.h |
 | 0x5303c0 | merchant_at_5303C0 | 24 | econ_tick.c, minimap.c, trade_op.h (+1) |
 | 0x530400 | office_at_530400 | 40 | mtrack.c |
-| 0x5308a0 | sub_5308A0 | 1168 | office.c, office.h, op_queue.c (+1) |
+| 0x5308a0 | sub_5308A0 | 1168 | office.c, office.h, op_queue.c (+3) |
 | 0x530e80 | worldtick_advance_530E80 | 548 | mtrack.h, op_queue.h, worldtick.c (+1) |
 | 0x5310d0 | sub_5310D0 | 142 | econ_tick.c, econ_tick.h, mtrack.h (+3) |
 | 0x5311d0 | sub_5311D0 | 133 | worldsave.h |
@@ -193,7 +198,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x534830 | merchant_sub_read_534830 | 90 | worldsave.c, worldsave.h |
 | 0x534f10 | sub_534F10 | 330 | ships.h |
 | 0x5351d0 | gwblob_read_5351D0 | 151 | worldsave.c, worldsave.h |
-| 0x535400 | sub_535400 | 80 | ships.h |
+| 0x535400 | sub_535400 | 80 | ships.c, ships.h |
 | 0x535450 | mtrack_daily_535450 | 466 | main.c, mtrack.c, mtrack.h (+3) |
 | 0x535630 | mtrack_saturate_535630 | 97 | mtrack.c, mtrack.h |
 | 0x535740 | sub_535740 | 23 | ships.h, worldtick.c, worldtick.h |
@@ -211,6 +216,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x544040 | sub_544040 | 95 | op_queue.h |
 | 0x546620 | worldtick_accumulate_546620 | 590 | main.c, worldtick.c, worldtick.h |
 | 0x546870 | opq_drain_546870 | 2589 | op_queue.h, worldtick.h |
+| 0x548ca0 | sub_548CA0 | 869 | ships.h |
 | 0x549f40 | sub_549F40 | 975 | worldsave.c, worldsave.h |
 | 0x54aa70 | sub_54AA70 | 97 | op_queue.c, op_queue.h, ships.h (+1) |
 | 0x54c500 | sub_54C500 | 24 | worldsave.c |

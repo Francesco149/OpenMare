@@ -6,17 +6,17 @@
   "non_thunk_functions": 7235,
   "engine_proper_functions": 5527,
   "library_tail_functions": 1708,
-  "tested": 261,
+  "tested": 267,
   "ported": 46,
-  "unported": 6928,
+  "unported": 6922,
   "orphan_refs_not_in_function_table": 38,
-  "touched": 307,
-  "pct_touched": 5.3,
-  "pct_tested": 4.5,
-  "engine_proper_touched": 291,
+  "touched": 313,
+  "pct_touched": 5.4,
+  "pct_tested": 4.6,
+  "engine_proper_touched": 297,
   "bytes_total": 2165454,
-  "bytes_touched": 174333,
-  "pct_bytes_touched": 8.1
+  "bytes_touched": 178419,
+  "pct_bytes_touched": 8.2
  },
  "orphan_refs": [
   "0x004027",
@@ -24283,8 +24283,11 @@
    "size": 214,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.c",
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x4d4f60",
@@ -24301,8 +24304,11 @@
    "size": 1780,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.c",
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x4d5900",
@@ -24319,8 +24325,11 @@
    "size": 407,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.c",
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x4d5c50",
@@ -28223,8 +28232,11 @@
    "size": 65,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.c",
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x509080",
@@ -29824,7 +29836,8 @@
    "lib": false,
    "status": "tested",
    "src": [
-    "src/ships.c"
+    "src/ships.c",
+    "src/ships.h"
    ]
   },
   {
@@ -31766,8 +31779,10 @@
    "size": 751,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x52afc0",
@@ -32309,6 +32324,8 @@
     "src/office.c",
     "src/office.h",
     "src/op_queue.c",
+    "src/ships.c",
+    "src/ships.h",
     "src/trade_op.h"
    ]
   },
@@ -32940,6 +32957,7 @@
    "lib": false,
    "status": "tested",
    "src": [
+    "src/ships.c",
     "src/ships.h"
    ]
   },
@@ -34751,8 +34769,10 @@
    "size": 869,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x549040",

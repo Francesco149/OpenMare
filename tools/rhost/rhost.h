@@ -170,6 +170,9 @@ DWORD rh_real_tid(DWORD t);                   /* retail's fixed thread ids → t
 /* rh_miles.c — mss32.dll replacement: silent, virtual-time playback */
 void *rh_miles_export(const char *name);
 void rh_miles_report(void);
+size_t rh_miles_state_size(void);
+void rh_miles_state_save(void *b);
+void rh_miles_state_restore(const void *b);
 
 /* rh_display.c — the hidden display: window sandbox, fake desktop, D3D9 forced windowed */
 void rh_display_install(void);

@@ -31,6 +31,20 @@ static int g_nobj;
 static long g_calls, g_opens;
 static int g_prefs[64];
 
+/* the playback state as one blob (rh_shadow_ex: both phases start from the same Miles state, retail's is kept) */
+#define MILES_STATE_N (MAXOBJ * sizeof(mobj_t) + sizeof(int))
+size_t rh_miles_state_size(void) { return MILES_STATE_N; }
+void rh_miles_state_save(void *b)
+{
+    if (g_obj) memcpy(b, g_obj, MAXOBJ * sizeof *g_obj); else memset(b, 0, MAXOBJ * sizeof(mobj_t));
+    memcpy((uint8_t *)b + MAXOBJ * sizeof(mobj_t), &g_nobj, sizeof g_nobj);
+}
+void rh_miles_state_restore(const void *b)
+{
+    if (g_obj) memcpy(g_obj, b, MAXOBJ * sizeof *g_obj);
+    memcpy(&g_nobj, (const uint8_t *)b + MAXOBJ * sizeof(mobj_t), sizeof g_nobj);
+}
+
 static mobj_t *alloc_obj(int kind)
 {
     if (!g_obj) g_obj = rh_fixed_alloc(MAXOBJ * sizeof *g_obj);
