@@ -767,6 +767,13 @@ the loaded world.
   `trade_book.md`'s per-(merchant,town) FAVOUR at `+0x124+town*12`: a
   distinct field in the same 3-dword-per-town record (monthly standing
   decay vs trade favour), not the same float.
+  **Why the corpus never reaches it (2026-11-14):** `town+0x6f1` is the
+  town's MAYOR (written by the election `0x528e60`, called from `0x4dbb00`,
+  and by op 0x46 — a vacant post taken by a merchant of home rank ≥ 5;
+  `0x5286e0` resets it to 0xff). In the corpus's 1,560 monthly calls the gate
+  never passed (no mayor, or a balance ≤ 0; which one is not yet read). A hook needs a save with
+  a mayor: a campaign entry that starts with one, or a year passing
+  (an election).
 
 **Validated** (`tests/test_econ_tick.c`): every sub-step's arithmetic +
 field targets asserted to the byte on synthetic records, then the **live

@@ -147,7 +147,7 @@ are byte-confirmed.
 | `+0x2d8 / +0x2dc / +0x2e0` | i32×3 | favour **demand** fields (weighted per-good) | trade_book.c |
 | `+0x4f0 + good*0x10` | i32×4 | per-good **price-curve thresholds** T[0..3] (ascending stock breakpoints) | economy.c (quirk #79) |
 | `+0x6f0` | u8 | **specialty** good id (buy surcharge ×1.15) | economy.c (quirk #80) |
-| `+0x6f1` | u8 | merchant id with special standing (office-owner gate) | trade-window.md |
+| `+0x6f1` | u8 | **the town's mayor** (merchant id; ≥ merchant count = none). Written by the election `0x528e60` (old mayor → `0x4f75f0`) and op 0x46 (seats a merchant of home rank ≥ 5 only while the post is vacant); `5286e0` clears it to 0xff. Gates the monthly mayor-standing decay `0x4f9220` (game-world-tick.md) | trade-window.md, 2026-11-14 |
 | `+0x76c` | u32 | **trade-partner** flags — bit `0x100` gates buy AND sell | economy.c |
 | `+0x784` | u16 | **office directory chain head** (first office index in this town, `>= sentinel` = none) | this doc (`FUN_005308a0`) |
 | `+0x800 / +0x801` | u8×2 | map **centre** — row (`field_a`), col (`field_b`) at load (used by `FUN_005308a0`→`FUN_00590680` recentre) | save-load.md pm21/worldcam |
