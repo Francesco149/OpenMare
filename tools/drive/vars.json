@@ -305,5 +305,57 @@
  "office_cons0": {
   "expr": "s32(my_office + 0x64)",
   "note": "the office's daily consumption of good 0 by its businesses (+0x64 + 4*good; brickworks 1005 timber/day, good 11) (probe-production)"
+ },
+ "off_wpn0": {
+  "expr": "s32(my_office + 0x124)",
+  "note": "office ship-weapon stock, type 0 (+0x124 + 4*T: 0 small catapult, 1 small ballista, 2 large catapult, 3 large ballista, 4 bombard, 5 cannon); WEIGHT units: 1000 per light (0, 1, 5), 2000 per heavy (2, 3, 4) (probe-weapons-trader)"
+ },
+ "off_cutl": {
+  "expr": "s32(my_office + 0x2bc)",
+  "note": "office cutlasses, a plain count (probe-weapons-trader)"
+ },
+ "ship_wstr": {
+  "expr": "s32(ship + 0x120)",
+  "note": "weapon strength: sum over the 24 mount bytes ship+0x13c (< 6 = a weapon type) of u8 table 0x672cc8 {9,10,22,24,30,18}; a convoy LEAD needs >= 67 (ship_is_ready 0x519c40) (probe-convoy)"
+ },
+ "ship_slot0": {
+  "expr": "u8(ship + 0x13c)",
+  "note": "weapon mount 0 of 24 (+0x13c + i): 0-5 weapon type, 6 second half of a heavy mount, 7 no mount here, 0xff empty mount; a new game's crayer carries 4 small catapults (probe-weapons-trader, probe-repair)"
+ },
+ "ship_cutl": {
+  "expr": "u16(ship + 0x154)",
+  "note": "cutlasses aboard (each adds 10 to the hold penalty +0x11c; a catapult 1000) (probe-weapons-trader)"
+ },
+ "ship_convoy": {
+  "expr": "u16(ship + 8)",
+  "note": "the ship's convoy id, 0xffff = none (probe-convoy)"
+ },
+ "ship_level": {
+  "expr": "u8(ship + 0xf)",
+  "note": "improvement level 0-2 (a new game's crayer is 2 = Improve greyed); Improve: capacity x0.8, hpmax x1.2 per level, the yard repairs the gap (probe-repair)"
+ },
+ "ship_name_idx": {
+  "expr": "u16(ship + 0x15e)",
+  "note": "index into the ship-name pool 0x6ddaa0; the name string is ship+0x160 char[16] (probe-repair)"
+ },
+ "convoys_in_port": {
+  "expr": "u16(0x6dd8a4)",
+  "note": "sea-map top-bar counter (SHIPS+0x104); ships_in_port +0x100, ships_at_sea +0x102, convoys_at_sea +0x106; ships in a convoy are not counted as ships (probe-convoy)"
+ },
+ "convoys_at_sea": {
+  "expr": "u16(0x6dd8a6)",
+  "note": "sea-map top-bar counter (SHIPS+0x106) (probe-convoy)"
+ },
+ "lub_trader": {
+  "expr": "u8(luebeck + 0x83e)",
+  "note": "tavern trader: 0xff present, the merchant id while talking, 0 once the deal is done (reader 0x5265e0) (probe-weapons-trader)"
+ },
+ "lub_wdealer": {
+  "expr": "u8(luebeck + 0x83d)",
+  "note": "tavern weapons dealer: 0xff present (0x526280 also needs >= 10 units of a hand-weapon ware 20-23 in town) (probe-weapons-trader)"
+ },
+ "route_lim0": {
+  "expr": "s32(route_pool + 0x1c)",
+  "note": "route stop 0, good 0 limit (+0x1c + 4*good): 0 = no action, < 0 = buy at most |v|, > 0 = sell at least v — the action IS the sign; amount at +0x7c + 4*good (200 per barrel) (probe-route-steady)"
  }
 }

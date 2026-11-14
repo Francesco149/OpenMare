@@ -203,3 +203,30 @@ finished". 0 sailors: "The ship cannot sail because there are not enough crew me
 Lübeck's lists: trading office (Warehouse, Half-timbered / Gabled / Merchant's House), municipal (Road, Well, Mint,
 School, Hospital, Chapel), raw material (Fisherman's house, Grain farm, Sawmill, Hemp farm). Brickworks: 1,000 + 1,043
 materials, 5 days, 2,010 bricks/day from 1,005 timber/day taken from the Office; "Total cost per week: 385".
+
+## Weapons, tavern people, convoy, Improve, route goods editor (probe wave 4, 2026-11-14)
+
+| element | game coords |
+|---|---|
+| Weapon smith "Ship's weapons" (1150,468) | title 506,290; columns Smithy 504 · Buy 538 · Sell 596 · Office 635; rows small catapult ~392 · small ballista ~448 · large catapult ~500 · large ballista ~552 · bombard ~604 · cannon ~656 · Cutlass ~704 (52 apart); **click the Buy price to buy one** — it goes to the OFFICE; X 689,775 |
+| Weapon smith "Hand weapons" (495) | greyed for a new player (mayor only) |
+| Trade window, Weapons mode (1150,530) | Ship ~422 · `<` 476 (office → ship) / `>` 532 · Office 598 · Ø-price 694; rows bow ~355, carbine 375, crossbow 395, sword 415, Cutlass 435, small catapult 455, small ballista 475, large catapult 495, large ballista 515, bombard 535, cannon 555; quantity 1 / 5 / 50 / Max at 444 / 478 / 512 / 554, y 772 |
+| Deck view (ship menu 1127,318) | right panel: crew / cutlass icons y 415; deck diagram 1030–1270 × 480–580 |
+| Trading office "Stock of weapons" (462) | Goods 467 · Stock 567; rows from y 528, 20 apart (bow … cannon, Cutlass); zero shows blank |
+| Tavern menu (Lübeck, day 1) | Trader 444 · Sailors 466 · Weapons dealer 488 · Pirate 510 (x 1150); entries shift up 2 px once the trader is gone. Torun: Sailors 437 · Captain 459 · Informer 481 · Weapons dealer 503 · Pirate 525 |
+| "Talk to trader" | **Accept offer 497,736** → "Where should the goods be delivered?" `<` 371,666 · Office 497,658 · `>` 623,666 → **Load goods 497,736** |
+| "Talk to weapons dealer" | ship chooser `<` 371,587 / `>` 623,587; columns Type 401 · Trader 439 · Buy 501 · Sell 561 · Ship 623; rows sword 656, bow 676, crossbow 696, carbine 716 (click Buy: one onto the SHIP's cargo, wares 20–23) |
+| "Talk to pirate" | ship chooser y 666; "all the Hanse" 391,736 · "before Luebeck" 603,736 |
+| hire captain | "He demands N as daily wage" 355,543; Hire 497,736 |
+| "Create convoy" (ship menu 1168,318) → "Chooses an action" | option row ~380,536 ("Form private convoy" / "Join convoy NAME"); OK 500,565 (grey until chosen); X 647,565 |
+| refusal "Convoy cannot be formed" | text 419,473…; requirement icons ~430–520,560–580; X 567,640 |
+| convoy side panel | "Convoy NAME" 1054,359; members Ship 1028 / Type 1134 from y 467 (lead = one flag, member = two) |
+| "Move sailors" (right-click ANOTHER own ship in port, even a convoy) | captain row y 517, crew row y 555, cutlass row y 593, arrows < 468 / > 530; X 683,607 |
+| Shipyard "Change ship's name" (581) | name field 523,592 (click, backspace ×20, type); **Change name 497,736** |
+| Shipyard "Improve ship" (561) | stats y 506 (capacity 328 · big 381 · small 441 · hp % 490 · crew 532 · days 615 · labour 667); level − 451,541 / + 543,541; materials from y 583; **Upgrade ship 497,736**. Repair / Improve are greyed (silently) when no ship qualifies |
+| Route goods editor (route panel Goods 1184,466 / 486) | "Automatic maritime trading in TOWN" 498,273; columns Goods 352 · action 426 · Amount 496 · Price 648; rows beer 331 … 20 apart … wool 711; action cycles `---` → buy (blue ←) → sell (orange →); holding +/− autorepeats (~0.23 per tick) |
+| Options → Save | name field pre-filled with the last name (`cg:600,149`: `k:end`, backspaces); the first Save click sometimes does nothing |
+
+Prices, Lübeck 12 Jul 1345: small catapult 329 / sells 164, small ballista 492, large catapult 818, large ballista
+1,307, bombard 1,796, cannon 2,285, cutlass 100 flat; dealer sword 296, bow 235 (rise per purchase). The tavern
+trader's price is for the whole lot (15 loads timber for 562, from the town's stock into the Office).

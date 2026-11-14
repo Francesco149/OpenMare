@@ -143,6 +143,16 @@ Nothing is kept unless `--apply` / `--apply-best`.
 - Sessions run on the Windows box when it answers, else bunker, else wine here (`RD_HOST=auto`); `rd ls` shows
   where. `rd verify` replays on the session's host.
 
+- **`rd endsave` files the session's disk: save IN GAME first** (gear → Save, `k:end` + backspaces over the
+  pre-filled name), else you get the start save's SHA back.
+- **Convoys:** a lead needs crew ≥ 20, a captain, hp ≥ ½ and weapon strength `ship_wstr` ≥ 67 (the crayer's 4 small
+  catapults = 36: buy weapons at the smith → Office → Weapons mode onto the ship). Join = select the ship, Create
+  convoy (1168,318), "Join convoy X", OK — right-clicking a convoy opens "Move sailors" instead.
+- **Improve / Repair** are silently greyed when no ship qualifies (a new game's crayer is already level 2).
+- **Route goods:** the limit's sign is the action (`route_lim0`); a stop whose market is empty halts the route.
+- F12 can end without a visible popup: check `speed_mode` in long waits. `--until` on a predicate that is already
+  true stops after one tick, mid-click (a button left down): make the wait its own `play`.
+
 ## What not to do
 
 - Do not read other runs' movies or `tests/scenarios/*/trace.jsonl` for the inputs of your task: the trace must be

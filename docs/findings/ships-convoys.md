@@ -819,3 +819,29 @@ same way (NULL-able seams over the unmodeled side pools + town flags).
 > Quirks: #77 (storm mechanics), #78 (at-sea wear), #72 (entity array),
 > #75/#76 (spawners/RNG), #70 (frozen ports), #65 (GAME_WORLD+0xe8
 > consumer), #61 (merchant accessor).
+
+## Agent-probe observations, wave 4 (2026-11-14: rd-convoy, rd-repair, rd-weapons-trader)
+
+- **Convoy lead requirements** (`ship_is_ready` 0x519c40, from `convoy_form` 0x509b90): crew `+0x40` ≥ 20; hp ≥ half
+  of hpmax when not yet in a convoy; **weapon strength `+0x120` ≥ 67**; a captain (`+0x42` < the person count
+  `u16 0x6dd892`); `+0x15c == 0`. The guide's "weapon strength ≥ 10" is the display scale, not the field. Refusal:
+  "Convoy cannot be formed / You have not chosen a suitable convoy leader."
+- **Weapon strength** `+0x120` = Σ over the 24 mount bytes `+0x13c` (value < 6 = a weapon type; 6 = second half of a
+  heavy mount; 7 = no mount; 0xff = empty mount) of the u8 table 0x672cc8 = {9, 10, 22, 24, 30, 18} (small catapult,
+  small ballista, large catapult, large ballista, bombard, cannon). A new game's crayer: 4 small catapults (36).
+- **Convoy record, observed** (convoy 1, formed in Torun, joined in Lübeck, sailed to Rostock): owner 36, type mask 1,
+  capacity = Σ members (36000 → 66000), member head `+0xa` (the joiner goes to the HEAD; leader stays in `+0x10`),
+  speed `+0xc` = the slowest member (173 → 158), status `+0x12` 0 in port / 2 sailing, flags `+0x14` = 3, towns
+  `+0x1c/+0x1e/+0x1f`. A player convoy is not dissolved on docking. Active list head SHIPS+0xec, free head +0xe4.
+- **Top-bar counters** SHIPS+0x100 / +0x102 / +0x104 / +0x106 = ships in port / at sea / convoys in port / at sea;
+  convoy members are not counted as ships.
+- **Improve** (shipyard; `sub_504AC0` case 2 gates `+0xf` level < 2, status ≤ 1, `+0x136` bit0 clear): per level
+  capacity ×0.8 and hpmax ×1.2 at the ORDER; status := 7 (in the yard for an upgrade, `sub_508660`), the yard repairs
+  the hp gap (~1,400 hp/day in Lübeck; town +0x814 accumulates restored hp), status back to 0 when hp = hpmax.
+  Level 1 opens the 4 small mounts (`+0x13c..` 07 → ff), level 2 the 2 big ones. The town pays the materials from
+  its stock (timber 2,000 / iron goods 200 / pitch 200 units per unit of need). Yard repair/upgrade list head:
+  town +0x81e (ships linked through ship +6). Repair (`case 1`) needs hp < hpmax.
+- **Names:** `+0x15e` u16 = index into the ship-name pool 0x6ddaa0 (a rename registers the string: 0x53cce0 →
+  0x512d40); `+0x160` char[16] = the name.
+- **Cutlasses** `+0x154` u16; each adds 10 to the hold penalty `+0x11c` (a light weapon 1000). Hand weapons
+  (sword / bow / crossbow / carbine) are cargo wares 20–23, 10 units each.

@@ -7,6 +7,35 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-11-14 (wave 4) — a convoy, a route that keeps trading, Improve / rename, weapons + the tavern trader
+
+Four subagent drivers (`tools/drive/tasks/{convoy,route-steady,repair,weapons-trader}.md`), each `rd check` PASS +
+`rd verify` MATCH (all on bunker: the Windows box was on wifi, `RHOST_WIN=win-wifi`), filed as `rd-*`. ~150–180k
+tokens, 39–43 min per probe, about half of it waiting for a bunker verify slot (pool cap 4).
+
+- **convoy** (from `save:8ef081239342`): the first "Create convoy" was refused — a lead needs crew ≥ 20, a captain,
+  hp ≥ ½ and **weapon strength ship+0x120 ≥ 67** (`ship_is_ready` 0x519c40; the guide's "10" is the display scale).
+  Weapons bought (smith → Office → Weapons mode), 12 sailors, a captain hired in Torun, convoy formed there, the
+  snaikka joined in Lübeck ("Join convoy X"; the guide's right-click opens "Move sailors"), sailed to Rostock.
+  Convoy record matches ships-convoys.md; end save `save:d3f695679db1` (a docked two-ship convoy).
+- **route-steady** (from rd-auto-route's end): the first edit still halted — Lübeck's beer market was EMPTY, which no
+  limit fixes. Reversed beer + iron goods both ways: ~19 round trips in 37 days, never halted, money 29,361 →
+  35,690. The route-stop limit's sign IS the action (`+0x1c + 4·good`). `save:5234c757f877`.
+- **repair**: a new game's crayer is already level 2 (Improve greyed) and undamaged (Repair greyed), both silently;
+  rename works (name pool 0x6ddaa0). A snaikka ordered + Improved to level 1: capacity ×0.8, hpmax ×1.2 at once,
+  status 7 while the yard repairs the gap, materials from the town's stock.
+- **weapons-trader**: the office / town weapon stock (+0x124 + 4·T, weight units; cutlasses +0x2bc), the ship's 24
+  mount bytes (+0x13c; the crayer has 4 small catapults), the tavern people bytes (town +0x83c..0x83f), the trader's
+  deal (15 timber for 562 into the Office), the dealer's hand weapons (cargo wares 20–23).
+- Layouts → ui-map.md; names → vars.json (13); ships-convoys.md / economy-records.md; DRIVER.md facts; game-guide
+  corrections (convoy threshold, right-click).
+- Tool notes from the drivers (FRONT): editing rhost sources while drivers run makes `rd` rebuild under them (it
+  happened: a link error mid-session, recovered by a replay); `rd endsave` without an in-game save hands back the
+  start SHA; `--until` already true stops mid-click; verify's wait for a slot is reported as replay time.
+
+Evidence: `rhost.py det -n 3` PASS on all 4 (1 semantic hash each, Windows real device); `corpus --check
+--bless-missing` 21/21.
+
 ## 2026-11-14 (wave 3) — loan, shipyard, a route left alone, a business; the affordability solver hooked; the op record's amount; Vto's HMMIO made deterministic
 
 Four subagent drivers (`tools/drive/tasks/{loan,shipyard,route-months,production}.md`), each `rd check` PASS +

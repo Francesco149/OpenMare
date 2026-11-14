@@ -59,15 +59,20 @@ deterministic; port functions are verified against it on identical state.
 - ✅ Third wave (4 drivers, all PASS / MATCH, filed: rd-loan, rd-shipyard, rd-route-months, rd-production): the lender
   + the loan pool, a ship ordered and delivered (orders are ship records), a route that halts itself after two
   unprofitable rounds, a Brickworks producing into the Office. Corpus 17. PROGRESS 2026-11-14 (wave 3).
+- ✅ Fourth wave (4 drivers, all PASS / MATCH, filed: rd-convoy, rd-route-steady, rd-repair, rd-weapons-trader): a
+  private convoy (lead needs weapon strength ≥ 67), a route trading 19 rounds without halting, Improve / rename, the
+  weapon smith + the tavern trader / dealer. Corpus 21. PROGRESS 2026-11-14 (wave 4).
 - ☐ **★ NEXT: the campaign continues.** Probe tasks (`tools/drive/tasks/`), one behaviour each, from the guide's
-  "every feature" checklist (§6) and `rhost.py coverage` gaps: **convoys** from the two-ship save `save:8ef081239342`
-  (private convoy, convoy trading 0x539300 — still 0 calls), a route that keeps running (set its price limits so a
-  round always trades, then months), ship repair / Improve, the Kontor administrator, the tavern people (trader,
-  weapons dealer), a sea battle, the guild, the career ranks. Chain by saves (`rd endsave` → `--from save:SHA`); file
-  each accepted run (`rd file`) and bless it on the real device. Don't rebuild rhost while drivers run: a rebuild
-  ends their sessions.
-- ☐ rd: a strided `any` / `count` in expressions (an open loan, the ship list), state at a past frame in `rd eval`,
-  `rd text` showing cached dialog text stale, `--from RUN@F` not inheriting the parent's names, `t:` dropping capitals.
+  "every feature" checklist (§6) and `rhost.py coverage` gaps: **convoy trading** from `save:d3f695679db1` (a docked
+  two-ship convoy in Rostock: Space → trade as a convoy — 0x539300, still 0 calls), the Kontor administrator, a sea
+  battle (Beneke is about), the guild (join at ~50k), a public convoy, the career ranks, Repair after damage.
+  Chain by saves (save IN GAME before `rd endsave`); file each accepted run (`rd file`) and bless it on the real
+  device. **Don't edit rhost sources (`tools/rhost/*.c`, the port modules it links) while drivers run:** `rd`
+  rebuilds on change and the sessions die or fail to link.
+- ☐ rd: a strided `any` / `count` in expressions (an open loan, the ship list; list / generator expressions, `hex()`),
+  state at a past frame in `rd eval`, `rd text` showing cached dialog text stale, `--from RUN@F` not inheriting the
+  parent's names, `t:` dropping capitals; `--until` already true stops mid-click (finish the token); `rd endsave` should
+  warn when the disk is unchanged; verify should report its slot wait apart from the replay; a "selected ship" name.
 - ☐ Speed: in-game ~300 ticks/s under wine (~820 Windows). Profile (`rhost --coverage`/a sampling profiler) and
   skip proven-pure render work in live sessions (openrecet's `skip-check`: every scenario ends equal with and
   without the skip); the game's own speed setting for long-horizon tasks.

@@ -201,7 +201,7 @@ Citizens: click to hear their opinion of you and their needs. Travellers on road
 - Transfer between two own ships in the same port: select one, right-click the other (town view) → "Move crew" (sailors, captain, cutlasses).
 - Blocked from sailing when: too few crew, overloaded, too damaged, morale too low, under repair, reserved for blockade/outrigger.
 - Morale 0–4; restore by shore leave (do repairs at the same time). Ignored morale → **mutiny**: ship heads to nearest port, crew and much cargo lost.
-- Convoy: needs a lead ship with damage < 50%, weapon strength ≥ 10, crew ≥ 20 and a captain. Private or **public** (guild member; destination published 5 days; joiners pay you on arrival; dissolving with joiners hurts reputation). Join a rival's public convoy via the convoy button; leave any time.
+- Convoy: needs a lead ship with damage < 50%, weapon strength ≥ 10 (display scale; retail field ship+0x120 ≥ 67 — probe-convoy 2026-11-14), crew ≥ 20 and a captain. Private or **public** (guild member; destination published 5 days; joiners pay you on arrival; dissolving with joiners hurts reputation). Join a rival's public convoy via the convoy button; leave any time.
 - Expeditions (§5) need a convoy.
 
 ### Ship types [M p.27, 63]
@@ -404,7 +404,7 @@ Economy/events: town-hall contract · tavern trader offer · informer · travell
 | Ctrl+right-click water | add a waypoint (max 8) |
 | Right-click town on sea map/mini-map | sail and dock; if already docked: open trade; with no ship selected and your office there: trade window |
 | Right-click own ship (another selected, town view) | crew/captain/cutlass transfer |
-| Right-click convoy (ship selected, town view) | add ship to convoy |
+| Right-click convoy (ship selected, town view) | add ship to convoy — **not in retail** (probe-convoy: it opens "Move sailors"; join via Create convoy → "Join convoy X") |
 | Right-click enemy ship | attack |
 | Right-click any window | close it (not movies) |
 | ESC | close window / options menu (skip intro) |

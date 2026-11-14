@@ -232,3 +232,18 @@ per-town favour float (+0x124 + town*12) does move: buying 50 salt → −0.185,
   the office keeps the totals — daily production +0xc4 + 4·good, daily consumption +0x64 + 4·good (input taken
   from the office stock). Site check `sub_47B8C0` → `sub_4FD020`: the site grid town +0x80c (width 226) byte must
   hold (1<<cat)|0x20, cat 4 = business (table 0x672f84).
+
+## Weapons, tavern people, route limits (probe wave 4, 2026-11-14)
+
+- **Office / town weapon stock:** `+0x124 + 4·T` (T = 0 small catapult … 5 cannon) in WEIGHT units (1000 light /
+  2000 heavy), cutlasses `+0x2bc` as a count — the same fields on the office record and on the town record (the town's
+  = the weapon smith's stock). The smith sells into the Office; the trade window's Weapons mode moves office → ship.
+  Matches `src/outfitting.h` (`fitting_stock`, `aux_pool`).
+- **Tavern people bytes** on the town record: `+0x83e` trader (0xff present, the merchant id while talking, 0 after
+  the deal; reader 0x5265e0), `+0x83d` weapons dealer (0x526280: also needs ≥ 10 units of a ware 20–23 in town),
+  `+0x83c` / `+0x83f` two more (readers 0x526120 / 0x5261a0; unidentified). Sailors: `+0x82c`. Captains / pirates are
+  person records on the town's list (`+0x82e`).
+- **Route stop goods** (0x6dd72c pool, stride 0xdc): `+0x1c + 4·good` s32 limit whose SIGN is the action (0 none,
+  < 0 buy at most |v|, > 0 sell at least v); `+0x7c + 4·good` s32 amount (200 per barrel); `+4..` priority bytes.
+  A route stays up only while every round trades something: an empty market halts it whatever the limit
+  ("no destination specified" — Lübeck's beer ran out in 5 days in late July).
