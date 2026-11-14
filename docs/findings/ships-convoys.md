@@ -1018,3 +1018,16 @@ ways, from the trade window's Weapons mode (crayer "Hero in the Sun", Lübeck, J
   a piece) are ordinary cargo on the opcode-8 path, no mounts, no penalty, no money.
 - clamps: Max installs at most the free mounts (4 of 7 small catapults offered — the hold was not the limit); a move
   asks for more than the source holds → the source's count. Money never moves; weapons do not count toward office space.
+
+## A ship sunk in a manual battle (probe wave 12, 2026-11-14: rd-sink-ship)
+
+The Reorganisation fleet (5 crayers, weapon strength 432) sank Beneke's crayer "Haithabu" (ship 96) in the manual battle
+view, then fled. A battle sinking does NOT take the sea walk's 0x11 wreck path:
+- during the battle the record barely moves: hull +0x18 = 0, view flag +0x3d bit0 for a tick, crew / weapon strength
+  drop; status stays 0x12 and the battle object's counts (+0x658 / +0x65a = 5 / 2) do not count the sunk ship;
+- everything happens on the tick the battle object (`u32(0x6e55d0)`) is torn down: the ship goes 0x12 → **0xff**
+  (freed onto the alt free list SHIPS+0xe6 — its +0x137 = 0xcd), its side record back to the pool (+0x42 := 0xffff),
+  the route pointer cleared; convoy id / crew / x / y left stale; the pirate convoy re-elects (the cog, ship 98);
+  `0x6e59d4` (the AI-player count) 1 → 0. No scheduler wreck / derelict task, no money, no letter — two popups only.
+- pirates are hidden (x / y 0x7fff) most of the time and show only within ~45 units of the player's ships.
+Next: find the teardown that frees the sunk ships (the battle object's dtor path from `0x6e55d0`).
