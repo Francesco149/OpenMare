@@ -113,6 +113,20 @@ static int is_thunk(uint32_t v) { return v >= CODE_LO && v < CODE_LO + CODE_SZ; 
 
 /* tail shared by both thunks: eax = the new frame (ret slot), its args copied from [esp+20];
  * pop edi/esi/ecx, restore eax, switch esp, jmp target */
+/* the depth arrays hold 64 frames: a deeper nesting (an external ↔ retail recursion) used to overwrite the next
+ * arrays silently — stop with the cause instead (ecx = the depth about to be used) */
+static void __attribute__((noreturn, used, cdecl)) depth_overflow(uint32_t depth, uint32_t rev)
+{ rh_fatal("rh_scrub: %s call depth %u exceeds 64 (an external <-> retail recursion?)", rev ? "reverse" : "forward", depth); __builtin_unreachable(); }
+static uint8_t *emit_depth_guard(uint8_t *p, int rev)
+{
+    *p++ = 0x83; *p++ = 0xF9; *p++ = 63;                               /* cmp ecx,63 */
+    *p++ = 0x76; *p++ = 9;                                             /* jbe ok: over push, push, call, int3 */
+    *p++ = 0x6A; *p++ = (uint8_t)rev;                                  /* push rev */
+    *p++ = 0x51;                                                       /* push ecx */
+    *p++ = 0xE8; p = emit32(p, (uint32_t)(uintptr_t)depth_overflow - ((uint32_t)(uintptr_t)p + 4));   /* call (no return) */
+    *p++ = 0xCC;                                                       /* int3 */
+    return p;
+}
 static uint8_t *emit_switch(uint8_t *p, uint32_t post, uint32_t target)
 {
     *p++ = 0x8D; *p++ = 0x74; *p++ = 0x24; *p++ = 0x14;                /* lea esi,[esp+20] */
@@ -147,7 +161,7 @@ static void *thunk(uint32_t target)
 static void *thunk_new(uint32_t target)
 {
     code_init();
-    if (g_code + 128 > (uint8_t *)(uintptr_t)(CODE_LO + CODE_SZ)) rh_fatal("rh_scrub: thunk space exhausted");
+    if (g_code + 160 > (uint8_t *)(uintptr_t)(CODE_LO + CODE_SZ)) rh_fatal("rh_scrub: thunk space exhausted");
     uint8_t *s = g_code, *p = s;
     *p++ = 0x50;                                                       /* push eax */
     *p++ = 0x64; *p++ = 0xA1; p = emit32(p, 0x24);                    /* mov eax,fs:[0x24] */
@@ -159,6 +173,7 @@ static void *thunk_new(uint32_t target)
     *p++ = 0x73; uint8_t *j3 = p++;                                    /* jae direct */
     *p++ = 0x51; *p++ = 0x56; *p++ = 0x57;                             /* push ecx/esi/edi */
     *p++ = 0x8B; *p++ = 0x0D; p = emit32(p, (uint32_t)(uintptr_t)&g_depth);   /* mov ecx,[g_depth] */
+    p = emit_depth_guard(p, 0);
     *p++ = 0x8B; *p++ = 0x44; *p++ = 0x24; *p++ = 0x10;                /* mov eax,[esp+16] (ret) */
     *p++ = 0x89; *p++ = 0x04; *p++ = 0x8D; p = emit32(p, (uint32_t)(uintptr_t)g_ret);
     *p++ = 0x8D; *p++ = 0x44; *p++ = 0x24; *p++ = 0x10;                /* lea eax,[esp+16] */
@@ -185,7 +200,7 @@ void *rh_scrub_reverse(void *fn)
 {
     if (O.no_scrub || !fn) return fn;
     code_init();
-    if (g_code + 160 > (uint8_t *)(uintptr_t)(CODE_LO + CODE_SZ)) rh_fatal("rh_scrub: thunk space exhausted");
+    if (g_code + 192 > (uint8_t *)(uintptr_t)(CODE_LO + CODE_SZ)) rh_fatal("rh_scrub: thunk space exhausted");
     uint32_t target = (uint32_t)(uintptr_t)fn;
     uint8_t *s = g_code, *p = s;
     *p++ = 0x50;                                                       /* push eax */
@@ -201,6 +216,7 @@ void *rh_scrub_reverse(void *fn)
     *p++ = 0xA3; p = emit32(p, (uint32_t)(uintptr_t)&g_rbase);
     *p++ = 0x51; *p++ = 0x56; *p++ = 0x57;                             /* push ecx/esi/edi */
     *p++ = 0x8B; *p++ = 0x0D; p = emit32(p, (uint32_t)(uintptr_t)&g_rdepth);  /* mov ecx,[g_rdepth] */
+    p = emit_depth_guard(p, 1);
     *p++ = 0x8B; *p++ = 0x44; *p++ = 0x24; *p++ = 0x10;                /* mov eax,[esp+16] (ret into system code) */
     *p++ = 0x89; *p++ = 0x04; *p++ = 0x8D; p = emit32(p, (uint32_t)(uintptr_t)g_rret);
     *p++ = 0x8D; *p++ = 0x44; *p++ = 0x24; *p++ = 0x10;                /* lea eax,[esp+16] */
