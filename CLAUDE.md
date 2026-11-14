@@ -116,7 +116,11 @@ port-side determinism + portshots; host equality (wine / bunker hash like Window
 - **rd:** `./rd new|play|click|key|type|status|text|eval|look|strip|ram|ck|undo|search|check|verify|movie|endsave|file|stop|ls`
   (`tools/drive/drive.py`); runs in `/mnt/ephemeral/openmare/drive/runs/`. Internals and
   measurements: `docs/findings/in-process-retail-host.md`.
-- **Saves** (`_saves/`) are user data: gitignored, never pushed.
+- **Saves** (`_saves/`) are user data: gitignored, never pushed, never committed (pre-commit refuses any `_saves`
+  path). Back them up with `tools/backup-saves.sh` (cold, copy only) after filing scenarios. **Git worktrees:** never put
+  a link under `_saves` and never `git add -A` there — rhost.py finds the main checkout's `_saves` itself
+  (`$RHOST_SAVES` overrides); a committed link once replaced master's blobs on merge (git deletes ignored files that
+  collide with tracked paths).
 - **Port exe on Windows:** `tools/run-openmare.sh`.
 
 ## Conventions

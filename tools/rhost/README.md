@@ -70,6 +70,10 @@ times / owners), named by the sha256 of its tar: `tests/scenarios/_saves/<sha>.d
 - `record NEXT --from PREV` starts NEXT from the disk PREV ends with (cached, else one hidden replay) and
   writes `{"savefile": "../_saves/<sha>.disk.tgz", "from": "PREV"}`. On a machine without the blob,
   resolving NEXT replays PREV and checks it still ends with that sha (chains resolve recursively).
+- `tests/scenarios/saves-index.json` (**tracked**): blob → the scenario whose replay ends with it, updated by every
+  replay that records an end save. A missing blob whose savefile line names no `"from"` (rd-filed traces) is rebuilt
+  from it, recursively. Back the blobs up with `tools/backup-saves.sh`; in a git worktree rhost.py uses the main
+  checkout's `_saves` (`$RHOST_SAVES` overrides) — never link or commit anything under `_saves`.
 - `record` also stores what the live recording itself left on disk and puts its sha in the trace's meta
   (`"disk"`); `endsave` reports whether the replay matches it (rh-trade-1: byte-identical, 4 files).
 - Not carried over: file times (a staged file reports the fixed 2003 epoch, so the load menu dates every

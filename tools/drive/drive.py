@@ -1522,6 +1522,10 @@ def cmd_file(a):
         raise SystemExit(f"{d} exists (--force)")
     os.makedirs(d, exist_ok=True)
     r.movie.write(os.path.join(d, "trace.jsonl"), comment=f"{a.name} — rd run {a.run} (from {r.meta.get('from')})", rel_to=d)
+    # the blobs this run's endsaves made: name their producer in the tracked saves index, so a lost blob is rebuilt
+    # by replay (rhost.py scenario_inputs) — "NAME" when the endsave is the movie's end, else "NAME@F"
+    for f, blob in sorted((r.meta.get("endsaves") or {}).items(), key=lambda kv: int(kv[0])):
+        RH.saves_index_put(blob, a.name if int(f) >= r.movie.frame else f"{a.name}@{f}")
     print(f"filed {os.path.relpath(d, ROOT)}/trace.jsonl ({len(r.movie.ops)} messages, {r.movie.frame} frames) — "
           f"then: rhost.py det {a.name} -n 3; rhost.py corpus --check --bless-missing")
 

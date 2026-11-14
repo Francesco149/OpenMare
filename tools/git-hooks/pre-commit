@@ -18,6 +18,18 @@ cd "$(git rev-parse --show-toplevel)"
 # nix wrapper — python3/make live in the dev shell on this host.
 run() { nix develop --command "$@"; }
 
+# --- 0. Never commit user data / gitignored blob dirs ----------------------
+# (2026-11-14: a worktree's `_saves` symlink got committed and a squash merge
+#  replaced master's gitignored _saves/ with it — git deletes ignored files
+#  that collide with tracked paths. The blobs had to be rebuilt by replay.)
+bad="$(git diff --cached --name-only --diff-filter=ACMRT | grep -E '(^|/)_saves(/|$)' || true)"
+if [ -n "$bad" ]; then
+    echo "pre-commit: refusing to commit save blobs / a _saves link (user data, gitignored):" >&2
+    echo "$bad" >&2
+    echo "  unstage: git rm -r --cached <path>   (in a worktree, rhost finds the main checkout's _saves itself)" >&2
+    exit 1
+fi
+
 # --- 1. Regenerate + stage the derived ledger + frontier -----------------
 if run python3 tools/gen_port_ledger.py >/tmp/om_ledger.log 2>&1 \
    && run python3 tools/gen_frontier.py >>/tmp/om_ledger.log 2>&1; then

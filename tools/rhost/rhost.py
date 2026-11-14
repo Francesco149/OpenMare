@@ -55,8 +55,46 @@ WEXE = os.environ.get("RHOST_WEXE", "om-rhost.exe")   # distinct process name fr
 VOLATILE = os.path.join(HERE, "volatile.txt")
 # a run's disk state (<rundir>\disk: the game's own files — save\<profile>\*.pat/.pst, P2.CFG) as a
 # content-addressed blob; user data → gitignored, never pushed
-SAVES = os.path.join(SCEN, "_saves")
+def _saves_dir():
+    """the save blobs (gitignored user data): $RHOST_SAVES, else this checkout's, else — in a git worktree whose own
+    copy is missing — the MAIN checkout's (so a worktree never needs a link under the ignored path; a committed
+    link once replaced master's real _saves/ on merge)."""
+    if os.environ.get("RHOST_SAVES"):
+        return os.environ["RHOST_SAVES"]
+    own = os.path.join(SCEN, "_saves")
+    if os.path.isdir(own) and not os.path.islink(own) and os.listdir(own):
+        return own
+    try:
+        common = subprocess.run(["git", "-C", ROOT, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                                capture_output=True, text=True, check=True).stdout.strip()
+        main = os.path.join(os.path.dirname(common), "tests", "scenarios", "_saves")
+        if os.path.isdir(main) and os.path.realpath(main) != os.path.realpath(own):
+            return main
+    except (OSError, subprocess.CalledProcessError):
+        pass
+    return own
+
+
+SAVES = _saves_dir()
 ENDSAVES = os.path.join(SAVES, "endsaves.json")   # trace sha256 → the blob a replay of that trace ends with
+# TRACKED (unlike the blobs): blob name → the scenario whose replay ends with it, so a lost blob is rebuilt by
+# replaying its producer (recursively) even when the trace's savefile line names no "from" (rd file's don't)
+SAVES_INDEX = os.path.join(SCEN, "saves-index.json")
+
+
+def saves_index():
+    return json.load(open(SAVES_INDEX)) if os.path.exists(SAVES_INDEX) else {}
+
+
+def saves_index_put(blob, producer):
+    """blob name → "SCEN" (its replay ends with it) or "SCEN@F" (holds it at frame F); keeps a live entry"""
+    idx = saves_index()
+    old = idx.get(blob)
+    if old == producer or (old and os.path.isdir(os.path.join(SCEN, old.split("@")[0]))):
+        return
+    idx[blob] = producer
+    json.dump(idx, open(SAVES_INDEX + ".tmp", "w"), indent=1, sort_keys=True)
+    os.replace(SAVES_INDEX + ".tmp", SAVES_INDEX)
 BLOB_SUFFIX = ".disk.tgz"
 SSH_NOISE = re.compile(r"post-quantum|pq\.html|may need to be upgraded|store now, decrypt later")
 # hooks every `verify` / `corpus --hybrid` exercises (rh_hooks.c rows)
@@ -326,7 +364,10 @@ def scenario_inputs(name):
             save = None if ref["savefile"] == "@fresh" else os.path.normpath(os.path.join(d, ref["savefile"]))
             if save and not os.path.exists(save):
                 if not ref.get("from"):
-                    raise SystemExit(f"{name}: its save {save} is missing (and the trace names no scenario to rebuild it from)")
+                    ref["from"] = saves_index().get(os.path.basename(save))
+                if not ref.get("from"):
+                    raise SystemExit(f"{name}: its save {save} is missing (and neither the trace nor "
+                                     f"{os.path.relpath(SAVES_INDEX, ROOT)} names a scenario to rebuild it from)")
                 print(f"[{name} starts from a save {ref['from']} ends with; not in {os.path.relpath(SAVES, ROOT)}: rebuilding]")
                 got = end_save(ref["from"])
                 if os.path.basename(got) != os.path.basename(save):
@@ -409,14 +450,18 @@ def endsave_db():
 def end_save(name, refresh=False):
     """the disk state scenario NAME ends with (its saves + P2.CFG): replayed hidden in rhost, or cached by the trace's
     sha256 (the trace includes its savefile line, so its start state too) → the blob's path"""
+    cut = None
+    if "@" in name:                       # "SCEN@F": the disk SCEN's replay holds at frame F (an rd endsave taken
+        name, f = name.rsplit("@", 1)     # mid-movie: the filed scenario runs on past it)
+        cut = int(f)
     tr, start = scenario_inputs(name)
-    key = sha256_file(tr)
+    key = sha256_file(tr) + (f"@{cut}" if cut else "")
     e = endsave_db().get(key)
     if e and not refresh and os.path.exists(os.path.join(SAVES, e["save"])):
         print(f"[{name} ends with {e['save'][:16]} (f{e['frame']}; cached in {os.path.relpath(ENDSAVES, ROOT)})]")
         return os.path.join(SAVES, e["save"])
     print(f"[replaying {name} (hidden) for the disk state it ends with]", flush=True)
-    a = argparse.Namespace(jobs=1)
+    a = argparse.Namespace(jobs=1, frames=cut)
     batch, bdir, res, out = run_batch(a, [(name, tr, start)], "endsave-" + name, fetch=("rhost.log", "disk/"))
     r = res.get(name, {})
     if r.get("status") != "ok":
@@ -424,6 +469,15 @@ def end_save(name, refresh=False):
     blob = store_disk(os.path.join(bdir, name, "disk"))
     if not blob:
         raise SystemExit(f"{name} leaves no file on disk: nothing to start from")
+    if cut:
+        if r.get("frame") != cut:
+            raise SystemExit(f"{name}@{cut}: the replay stopped at f{r.get('frame')}")
+        db = endsave_db()
+        db[key] = {"save": os.path.basename(blob), "frame": cut, "scenario": f"{name}@{cut}"}
+        json.dump(db, open(ENDSAVES + ".tmp", "w"), indent=1, sort_keys=True)
+        os.replace(ENDSAVES + ".tmp", ENDSAVES)
+        print(f"[{name}@{cut} holds {os.path.basename(blob)[:16]}: {blob_files(blob)}]")
+        return blob
     remember_end_save(tr, blob, r.get("frame"), name)
     rec = trace_meta(tr).get("disk")
     if rec:
@@ -439,6 +493,21 @@ def remember_end_save(trace, blob, frame, name):
     os.makedirs(SAVES, exist_ok=True)
     json.dump(db, open(ENDSAVES + ".tmp", "w"), indent=1, sort_keys=True)
     os.replace(ENDSAVES + ".tmp", ENDSAVES)
+    b = os.path.basename(blob)
+    starts = None
+    for line in open(trace):
+        if '"savefile"' in line:
+            starts = os.path.basename(json.loads(line)["savefile"])
+            break
+        if line.startswith('{"frame"'):
+            break
+    # a scenario that ends with the blob it started from (no in-game save) is no producer: it would recurse
+    if name and starts != b and os.path.isdir(os.path.join(SCEN, name)):
+        idx = saves_index()
+        if idx.get(b) != name and (b not in idx or not os.path.isdir(os.path.join(SCEN, idx[b]))):
+            idx[b] = name
+            json.dump(idx, open(SAVES_INDEX + ".tmp", "w"), indent=1, sort_keys=True)
+            os.replace(SAVES_INDEX + ".tmp", SAVES_INDEX)
 
 
 def capture_end_saves(a, runs, bdir, res):
@@ -747,6 +816,15 @@ def cmd_det(a):
     elif None not in blobs:
         print(f"--- disk state identical in all {a.n} runs: {os.path.basename(next(iter(blobs)))[:16]} ({blob_files(next(iter(blobs)))})")
         capture_end_saves(a, runs[:1], bdir, res)
+        # an `rd endsave` blob that names this scenario as its producer must BE its replay's end disk: other
+        # scenarios start from it, and a live session's disk once differed from the clean replay's (2026-11-14: the
+        # lost blobs could not be rebuilt byte-equal; their dependents had to be re-pointed)
+        end = os.path.basename(next(iter(blobs)))
+        for blob, prod in saves_index().items():
+            if prod == a.scenario and blob != end:
+                print(f"--- ENDSAVE MISMATCH: the index's {blob[:16]} (rd endsave) is not the replay's end disk "
+                      f"{end[:16]}: start dependents from save:{end[:12]} (re-point their savefile line)")
+                bad += 1
     print(f"DETERMINISM {'PASS' if not bad else 'FAIL'}: {bad} non-pointer differing dwords; "
           f"semantic hashes: {len(sems)} distinct; external-pointer slots seen: {len(learned)}")
     if a.calibrate and learned:

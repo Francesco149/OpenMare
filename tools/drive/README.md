@@ -90,11 +90,14 @@ forward that lives exactly as long as the process; bunker sessions through forwa
      nothing can check it automatically (a run on a near-empty account just drains it). Without RD_API_OK=1 it refuses.
    Drivers are independent: one run each, any number side by side within the hosts' admission.
 4. **Accept:** `rd check` PASS, `rd verify` MATCH, a picture of the key moment looked at. Then `rd file R NAME`,
-   `rhost.py det NAME -n 3`, `rhost.py corpus --check --bless-missing` (the Windows real-device golden).
+   `rhost.py det NAME -n 3`, `rhost.py corpus --check --bless-missing` (the Windows real-device golden), then
+   `tools/backup-saves.sh` (the new end-save blobs to cold).
 5. **Keep what was learned:** names → `vars.json` (after you validated them), game facts → `DRIVER.md`'s facts and
    `docs/findings/`, screen layouts (what is where) → `docs/findings/ui-map.md`, tool gaps → fix the tool.
-6. **Chain by saves:** every replay starts at boot, so keep movies short: save in game, `rd endsave R`, start the next
-   run `--from save:SHA`.
+6. **Chain by saves:** every replay starts at boot, so keep movies short: save in game, `rd endsave R` as the run's
+   LAST command, start the next run `--from save:SHA`. `rd file` names the producer of each endsave blob in the tracked
+   `tests/scenarios/saves-index.json` (rebuild-by-replay if the blob is lost), and `rhost.py det NAME` FAILS when the
+   replay's end disk is not that blob (a live session's disk once differed: start dependents from the replay's).
 
 ## Limits and known gaps
 
