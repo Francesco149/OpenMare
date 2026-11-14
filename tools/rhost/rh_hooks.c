@@ -320,6 +320,80 @@ static void __attribute__((thiscall)) w_autotrade(void *ship, int id)
     else if (d < 0) h->skipped++;
 }
 
+/* ---- FUN_00503230 a convoy on a trade route (src/ships.c convoy_route_continue), from the ship walk 0x506720 ----
+ * __thiscall on the convoy record, no stack args. The same glue as the autotrade executor (views + retail callees,
+ * the at_* seams); its own: the scratch stop (0x4d4c90 / 0x4d4dd0), the office lookup + trade split (0x5308a0 once,
+ * 0x4d5200 per member), the side pool (SHIPS+0, 16-byte records), the kind-7 chronicle record (0x51a850 ctor,
+ * 0x4d6530 to the owner, 0x51a880 dtor). */
+static uint16_t cr_stop_alloc(void *c)
+{ (void)c; uint16_t r; AT_CALL(r = (uint16_t)((short (__attribute__((thiscall)) *)(void *))(uintptr_t)0x4d4c90u)((void *)AT_RING)); return r; }
+static void cr_ring_free(void *c, uint16_t idx)
+{ (void)c; AT_CALL(((void (__attribute__((thiscall)) *)(void *, int, int))(uintptr_t)0x4d4dd0u)((void *)AT_RING, idx, 0)); }
+static int cr_office(void *c, uint8_t owner, uint8_t town)
+{ (void)c; int r; AT_CALL(r = ((int (__attribute__((thiscall)) *)(void *, int, int, int))(uintptr_t)0x5308a0u)((void *)0x6de4a0u, owner, town, 0)); return r; }
+static void cr_trade_office(void *c, uint16_t id, int office)
+{ (void)c; AT_CALL(((void (__attribute__((thiscall)) *)(void *, void *, int))(uintptr_t)0x4d5200u)((void *)AT_RING, at_rec(id), office)); }
+static const uint8_t *cr_side_rec(void *c, uint16_t idx)
+{ (void)c; return idx < G16(AT_SHIPS + 0xf2) ? (const uint8_t *)(uintptr_t)(G32(AT_SHIPS) + idx * 16u) : NULL; }
+static void cr_report(void *c, uint8_t owner, uint8_t town, uint16_t w8, uint16_t w10, int32_t amount)
+{
+    (void)c;
+    uint8_t rec[16];
+    ((void (__attribute__((thiscall)) *)(void *))(uintptr_t)0x51a850u)(rec);
+    rec[4] = 7; rec[5] = town;
+    memcpy(rec + 8, &w8, 2); memcpy(rec + 10, &w10, 2); memcpy(rec + 12, &amount, 4);
+    AT_CALL(((char (__attribute__((thiscall)) *)(void *, int, void *))(uintptr_t)0x4d6530u)((void *)0x6dd730u, owner, rec));
+    ((void (__attribute__((thiscall)) *)(void *))(uintptr_t)0x51a880u)(rec);
+}
+typedef struct { uint8_t *convoy; int cid; char why[64]; } cr_ctx_t;
+static int cr_port_run(cr_ctx_t *t)
+{
+    g_atwhy = t->why;
+    if (!(g_atw = rv_world_load(t->why, sizeof t->why))) return -1;
+    g_atw->ships.side_count = G16(AT_SHIPS + 0xf2);
+    ships_env_t env = { 0 };
+    env.merchant_count = G8(0x6de4a0u + 0x0a);
+    env.town_count = G8(0x6de4a0u + 0x10);
+    env.trade_route_count = G16(AT_RING + 2);
+    env.town_flags = at_town_flags;
+    env.route_stop = at_route_stop;
+    env.town_flags76c = at_town_flags76c;
+    env.yard_repair = at_yard_repair;
+    env.route_stop_ok = at_route_stop_ok;
+    env.sail_to = at_sail_to;
+    env.route_notice = at_route_notice;
+    env.route_stop_alloc = cr_stop_alloc;
+    env.route_ring_free = cr_ring_free;
+    env.route_office = cr_office;
+    env.route_trade_office = cr_trade_office;
+    env.side_rec = cr_side_rec;
+    env.route_report = cr_report;
+    convoy_route_continue(&g_atw->ships, &env, (uint16_t)t->cid);
+    rv_world_store(g_atw);
+    return 0;
+}
+static void cr_retail(void *c) { ((void (__attribute__((thiscall)) *)(void *))(uintptr_t)0x503230u)(((cr_ctx_t *)c)->convoy); }
+static void cr_port(void *c) { if (cr_port_run(c) < 0) rh_shadow_abort("rh_views caps"); }
+static void __attribute__((thiscall)) w_convoy_route(void *convoy)
+{
+    hook_t *h = rh_hook_find("convoy_route_continue");
+    h->calls++;
+    uint32_t base = G32(AT_SHIPS + 0x08), off = (uint32_t)(uintptr_t)convoy - base;
+    cr_ctx_t c = { .convoy = convoy, .cid = (int)(off / 0x3cu) };
+    if (off % 0x3cu || c.cid >= G16(AT_SHIPS + 0xf6)) {
+        rh_hook_diverged(h, "convoy %p is not a record", convoy);
+        cr_retail(&c);
+        return;
+    }
+    if (h->mode == 2) { if (cr_port_run(&c) < 0) rh_fatal("%s replace: %s", h->name, c.why); return; }
+    if (rh_in_shadow()) { cr_retail(&c); return; }
+    char why[512];
+    int d = rh_shadow_ex(h->name, cr_retail, cr_port, &c, why, sizeof why);
+    if (d > 0) rh_hook_diverged(h, "convoy %d town %u status %u — %s", c.cid, G16((uint32_t)(uintptr_t)convoy + 0x1c),
+                                G16((uint32_t)(uintptr_t)convoy + 0x12), why);
+    else if (d < 0) h->skipped++;
+}
+
 /* ---- FUN_0052a020 the monthly per-town tick (src/econ_tick.c econ_tick_town_monthly), from the day driver 0x5315c0 ----
  * __thiscall on the town record, no stack args. The port works on the retail byte images themselves (gameworld_t
  * points at GAME_WORLD's arrays): the special merchant's favour decay (FUN_004f9220, the port's own) + the 11-dword
@@ -362,6 +436,7 @@ static hook_t HOOKS[] = {
     { "ship_autotrade_step", 0x518860u, (void *)w_autotrade, (void *)w_autotrade, 0, 0, 0, 0, "" },
     { "econ_tick_town_monthly", 0x52a020u, (void *)w_town_monthly, (void *)w_town_monthly, 0, 0, 0, 0, "" },
     { "trade_op_convoy", 0x539300u, (void *)w_convoy_trade, (void *)w_convoy_trade, 0, 0, 0, 0, "" },
+    { "convoy_route_continue", 0x503230u, (void *)w_convoy_route, (void *)w_convoy_route, 0, 0, 0, 0, "" },
     /* the save loader, compare-after (rh_wscheck.c; shadow only) */
     { "ws_pat",       0x549f40u, (void *)rh_ws_pat,       NULL, 0, 0, 0, 0, "", 0 },
     { "ws_gw",        0x52fb60u, (void *)rh_ws_gw,        NULL, 0, 0, 0, 0, "", 0 },

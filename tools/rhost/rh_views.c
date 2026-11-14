@@ -36,10 +36,10 @@ static const field_t SHIP_F[] = {
     F(ship_t, crew, 0x040), F(ship_t, side_record, 0x042), F(ship_t, depart_tick, 0x044),
     F(ship_t, eta_tick, 0x048), F(ship_t, target, 0x050), F(ship_t, target2, 0x052),
     F(ship_t, wares, 0x054), F(ship_t, avg_price, 0x0b4), F(ship_t, cargo_value, 0x114),
-    F(ship_t, load, 0x118), F(ship_t, hold_penalty, 0x11c), F(ship_t, crew_need, 0x120),
+    F(ship_t, load, 0x118), F(ship_t, hold_penalty, 0x11c), F(ship_t, crew_need, 0x120), F(ship_t, route_income, 0x124),
     F(ship_t, load_factor_acc, 0x12c), F(ship_t, voyages, 0x130), F(ship_t, trade_route, 0x132),
     F(ship_t, status, 0x134), F(ship_t, flags136, 0x136), F(ship_t, flags137, 0x137),
-    F(ship_t, counter, 0x138), F(ship_t, equipment, 0x13c), F(ship_t, aux_hold, 0x154),
+    F(ship_t, counter, 0x138), F(ship_t, brain_dest, 0x13b), F(ship_t, equipment, 0x13c), F(ship_t, aux_hold, 0x154),
     F(ship_t, pax, 0x156), F(ship_t, autoroute, 0x15c), F(ship_t, loss_arg, 0x15e),
 };
 static const field_t CONVOY_F[] = {

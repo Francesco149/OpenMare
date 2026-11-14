@@ -1724,6 +1724,232 @@ void ship_autotrade_step(ships_t *s, const ships_env_t *env, uint16_t id)
     }
 }
 
+/*
+ * FUN_00503230 — a convoy on a trade route (thiscall convoy; the ship walk's
+ * route_continue). The route lives on the LEADER (trade_route = the ring stop,
+ * flags136 bit0), the convoy trades as one (rd-route-convoy, 2026-11-14).
+ *  At the stop's town (convoy town == stop town):
+ *   1. a "repair" stop (+3 bit0) in a yard town (+0x76c & 0x40): a member
+ *      under 90 % (9·hpmax > 10·hp, signed) puts the convoy in status 4; a
+ *      yard-less town consumes the flag (byte − 1). Status 4: the leader's
+ *      repair order (FUN_0052acd0) → flags136 := 2 and out; refused → 0.
+ *   2. a scratch copy of the stop (a fresh ring record, a one-record ring,
+ *      flags 0) carries the stop's per-good amounts (+0x7c) across the
+ *      members: each same-owner member (member-list order) trades on it
+ *      (FUN_004d5200 with the owner's office in the stop's town), its route
+ *      swapped to the copy and back (the leader to the real stop; a member
+ *      borrows the leader's side record for the trade when it has none). The
+ *      cargo deltas feed the copy's amounts (+= delta where the limit +0x1c
+ *      is > 0 — a buy —, else −= delta). A report stop (+3 bit2) collects
+ *      the members' route_income. The in-port wait = max(64, 1280 − idle_age)
+ *      over members whose idle-age byte is < 2. The copy is freed.
+ *   3. → the departure (below), after the report record if flagged.
+ *  Elsewhere: an unfit leader stops the route (0x22). Otherwise the first
+ *   same-owner member for which the leader's current stop is worth it
+ *   (FUN_004d5ab0, run with the member on the leader's stop) sets the leader
+ *   status 1 / counter 1 / dest = the stop's town; none → the departure.
+ *  Departure: an unfit leader stops the route (0x22); else walk the ring from
+ *   the leader's stop: the first next stop worth it for some member → convoy
+ *   + leader status 1, counter = the wait, dest, sail (FUN_005172a0); a full
+ *   lap → off, notice 0x25. A member owned by another merchant ends a member
+ *   walk as if the stop were worth it (retail's `break`).
+ */
+static uint8_t *rstop_raw(const ships_env_t *env, uint16_t idx)
+{
+    return (uint8_t *)route_stop(env, idx);
+}
+static void convoy_route_off(ship_t *lead, const ships_env_t *env,
+                             uint16_t code, uint16_t leader_id)
+{
+    lead->dirty |= SHIP_DIRTY_STORMOFF;  /* byte +0x3d |= 8 */
+    lead->flags136 &= 0xfc;
+    if (env->route_notice)
+        env->route_notice(env->ctx, lead->owner, lead->town, code, leader_id);
+}
+/* one member walk: is the leader's current stop worth it for some member?
+ * 1 = yes (or a member of another owner ended the walk), 0 = no member. */
+static int convoy_route_any_ok(ships_t *s, const ships_env_t *env,
+                               const convoy_t *c, const ship_t *lead)
+{
+    uint16_t m = c->members;
+    while (m < s->ships_size) {
+        ship_t *e = ship_at(s, m);
+        int ok;
+        if (!e || e->owner != c->owner)
+            return 1;
+        if (m != c->leader) {
+            if (env->route_ring_free)
+                env->route_ring_free(env->ctx, e->trade_route);
+            e->trade_route = 0xffff;
+        }
+        e->trade_route = lead->trade_route;
+        ok = env->route_stop_ok ? env->route_stop_ok(env->ctx, m) : 0;
+        if (m != c->leader)
+            e->trade_route = 0xffff;
+        if (ok)
+            return 1;
+        m = e->next;
+    }
+    return 0;
+}
+void convoy_route_continue(ships_t *s, const ships_env_t *env, uint16_t cid)
+{
+    convoy_t *c;
+    ship_t *lead;
+    uint8_t *stop, *copy;
+    uint16_t stop_idx, copy_idx, wait = 64, start;
+    int report, office;
+    int32_t income = 0;
+
+    if (cid >= s->convoys_size)
+        return;                          /* DEVIATION: retail trusts the id */
+    c = &s->convoys[cid];
+    lead = ship_at(s, c->leader);
+    if (!lead)
+        return;                          /* DEVIATION */
+    stop_idx = lead->trade_route;
+    stop = rstop_raw(env, stop_idx);
+    if (!stop)
+        return;                          /* DEVIATION: retail trusts the ring */
+    report = (stop[3] & 4) == 4;
+
+    if (c->town == stop[2]) {
+        if (stop[3] & 1) {
+            uint32_t tf = env->town_flags76c
+                              ? env->town_flags76c(env->ctx, (uint8_t)c->town) : 0;
+            if (tf & 0x40) {
+                for (uint16_t m = c->members; m < s->ships_size; ) {
+                    ship_t *e = ship_at(s, m);
+                    if (!e)
+                        break;
+                    if ((int32_t)(9u * e->max_health) > (int32_t)(10u * (uint32_t)e->health))
+                        c->status = 4;
+                    m = e->next;
+                }
+            } else {
+                stop[3] = (uint8_t)(stop[3] - 1);
+            }
+        }
+        if (c->status == 4) {
+            if (env->yard_repair && env->yard_repair(env->ctx, (uint8_t)c->town, c->leader)) {
+                lead->flags136 = 2;
+                return;
+            }
+            c->status = 0;
+        }
+        copy_idx = env->route_stop_alloc ? env->route_stop_alloc(env->ctx) : 0xffff;
+        copy = rstop_raw(env, copy_idx);
+        if (!copy)
+            return;                      /* DEVIATION: retail writes through the -1 */
+        memmove(copy, stop, ROUTE_STOP_SIZE);
+        copy[3] = 0;
+        copy[0] = (uint8_t)copy_idx;
+        copy[1] = (uint8_t)(copy_idx >> 8);
+        office = env->route_office ? env->route_office(env->ctx, c->owner, copy[2]) : 0;
+        for (uint16_t m = c->members; m < s->ships_size; ) {
+            ship_t *e = ship_at(s, m);
+            if (!e)
+                break;
+            if (e->owner == c->owner) {
+                int32_t before[24];
+                uint16_t saved = e->trade_route;
+                memcpy(before, e->wares, sizeof before);
+                e->trade_route = copy_idx;
+                if (e->side_record >= s->side_count)
+                    e->side_record = lead->side_record;
+                if (env->route_trade_office)
+                    env->route_trade_office(env->ctx, m, office);
+                if (m == c->leader) {
+                    e->trade_route = stop_idx;
+                } else {
+                    e->trade_route = saved;
+                    if (e->side_record == lead->side_record)
+                        e->side_record = 0xffff;
+                }
+                for (int g = 0; g < 24; g++) {
+                    int32_t lim, acc;
+                    if (before[g] == e->wares[g])
+                        continue;
+                    memcpy(&lim, copy + 0x1c + 4 * g, 4);
+                    memcpy(&acc, copy + 0x7c + 4 * g, 4);
+                    if (lim > 0)
+                        acc = (int32_t)((uint32_t)acc + (uint32_t)e->wares[g] - (uint32_t)before[g]);
+                    else
+                        acc = (int32_t)((uint32_t)acc + (uint32_t)before[g] - (uint32_t)e->wares[g]);
+                    memcpy(copy + 0x7c + 4 * g, &acc, 4);
+                }
+                if (report) {
+                    income = (int32_t)((uint32_t)income + (uint32_t)e->route_income);
+                    e->route_income = 0;
+                }
+                if ((int8_t)((uint16_t)e->idle_age >> 8) < 2 &&
+                    wait < (uint16_t)(1280 - (uint16_t)e->idle_age))
+                    wait = (uint16_t)(1280 - (uint16_t)e->idle_age);
+            }
+            m = e->next;
+        }
+        if (env->route_ring_free)
+            env->route_ring_free(env->ctx, copy_idx);
+    } else {
+        report = 0;
+        if (!ship_can_sail(s, env, c->leader)) {
+            convoy_route_off(lead, env, 0x22, c->leader);
+            return;
+        }
+        if (c->members < s->ships_size) {
+            if (convoy_route_any_ok(s, env, c, lead)) {
+                uint8_t *r;
+                lead->status = 1;
+                lead->counter = 1;
+                r = rstop_raw(env, lead->trade_route);
+                if (r) {
+                    lead->dest_town = r[2];
+                    lead->brain_dest = r[2];
+                }
+                return;
+            }
+        }
+    }
+
+    /* the departure (retail LABEL_35) */
+    if (report && env->route_report) {
+        const uint8_t *sr = env->side_rec ? env->side_rec(env->ctx, lead->side_record) : NULL;
+        uint16_t w10 = sr ? (uint16_t)(sr[3] + (sr[2] << 8)) : 0;
+        env->route_report(env->ctx, c->owner, lead->town,
+                          (uint16_t)(lead->loss_arg | 0x8000), w10, income);
+    }
+    if (!ship_can_sail(s, env, c->leader)) {
+        convoy_route_off(lead, env, 0x22, c->leader);
+        return;
+    }
+    start = lead->trade_route;
+    for (;;) {
+        uint8_t *r = rstop_raw(env, lead->trade_route);
+        if (!r) {                        /* DEVIATION: retail trusts the ring */
+            convoy_route_off(lead, env, 0x25, c->leader);
+            return;
+        }
+        lead->trade_route = (uint16_t)(r[0] | (r[1] << 8));
+        if (lead->trade_route == start) {
+            convoy_route_off(lead, env, 0x25, c->leader);
+            return;
+        }
+        if (c->members < s->ships_size && convoy_route_any_ok(s, env, c, lead))
+            break;
+    }
+    c->status = 1;
+    lead->status = 1;
+    lead->counter = wait;
+    {
+        uint8_t *r = rstop_raw(env, lead->trade_route);
+        uint8_t t = r ? r[2] : 0xff;
+        lead->dest_town = t;
+        lead->brain_dest = t;
+        if (env->sail_to)
+            env->sail_to(env->ctx, c->leader, t);
+    }
+}
+
 /* FUN_00519c90 — finish docking (per ship; convoy case 3 runs it per member). */
 void ship_finish_dock(ships_t *s, const ships_env_t *env, uint16_t id,
                       uint32_t tick)

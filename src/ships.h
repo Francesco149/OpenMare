@@ -185,6 +185,9 @@ typedef struct {
     int32_t   hold_penalty;   /* +0x11c; hold consumed by over-crew + fittings
                                * + aux_hold; subtracted from free capacity */
     int32_t   crew_need;      /* +0x120; Sum fitting crew requirement — stat */
+    int32_t   route_income;   /* +0x124; trade money of the route's last stops: a
+                               * convoy stop flagged 4 (report) sums the members'
+                               * into a chronicle record and zeroes it (0x503230) */
     float     load_factor_acc;/* +0x12c */
     uint16_t  voyages;        /* +0x130 */
     uint16_t  trade_route;    /* +0x132; ring pool @0x6dd728, not modeled */
@@ -192,6 +195,8 @@ typedef struct {
     uint8_t   flags136;       /* +0x136; bit0 = autotrade */
     uint8_t   flags137;       /* +0x137; nonzero -> segregated free list */
     uint16_t  counter;        /* +0x138; state countdowns; 0x100 = one-day wait */
+    uint8_t   brain_dest;     /* +0x13b; the AI brain's / a route's destination
+                               * copy (FUN_00519b50; 0x503230 sets it with +0x38) */
     uint8_t   equipment[24];  /* +0x13c; fitting slots (0..5 = a fitting from
                                * the weight/crew tables, >=6 = empty) */
     uint16_t  aux_hold;       /* +0x154; extra reserved hold, x10 into the
@@ -254,6 +259,7 @@ typedef struct {
     uint8_t   flags;          /* +0x3; bit0 = repair at this stop (decremented
                                * when the town's yard cannot) */
 } route_stop_t;
+#define ROUTE_STOP_SIZE 0xdcu      /* the ring record stride (pool 0x6dd728) */
 
 /* The SHIPS container (retail fixed singleton @ 0x6dd7a0). */
 typedef struct {
@@ -495,6 +501,23 @@ typedef struct {
      * sailors) */
     void (*route_notice)(void *ctx, uint8_t owner, uint8_t town,
                          uint16_t code, uint16_t id);
+
+    /* convoy_route_continue's own seams (FUN_00503230). All NULL-able.
+     * route_stop_alloc: FUN_004d4c90 (a fresh ring record; may grow the pool —
+     * retail keeps the stop pointer it read before, as the port does);
+     * route_ring_free: FUN_004d4dd0(pool, idx, 0) (a ring back to the free
+     * list, no renames); route_office: FUN_005308a0(owner, town, 0);
+     * route_trade_office: FUN_004d5200(pool, ship, office);
+     * side_rec: the 16-byte side record (SHIPS+0 pool), NULL if none;
+     * route_report: build the kind-7 chronicle record (FUN_0051a850 ctor,
+     * +5 town, +8 w8, +0xa w10, +0xc amount) and FUN_004d6530 it to owner. */
+    uint16_t (*route_stop_alloc)(void *ctx);
+    void (*route_ring_free)(void *ctx, uint16_t idx);
+    int  (*route_office)(void *ctx, uint8_t owner, uint8_t town);
+    void (*route_trade_office)(void *ctx, uint16_t id, int office);
+    const uint8_t *(*side_rec)(void *ctx, uint16_t idx);
+    void (*route_report)(void *ctx, uint8_t owner, uint8_t town, uint16_t w8,
+                         uint16_t w10, int32_t amount);
 
     /* the fleet-slot daily pump (FUN_00514000 over the five SHIPS+0xc
      * slots + their 8-byte-record list decay; runs at tick-of-day 0x6f) */
@@ -777,6 +800,8 @@ void ships_route_rename(ships_t *s, uint16_t from, uint16_t to);
  * is another town, else repairs / trades here and departs for the next stop
  * worth it — or switches the route off with a notice. */
 void ship_autotrade_step(ships_t *s, const ships_env_t *env, uint16_t id);
+/* FUN_00503230 — a convoy on a trade route (the walk's route_continue) */
+void convoy_route_continue(ships_t *s, const ships_env_t *env, uint16_t cid);
 
 /*
  * FUN_00519c90 — finish docking: status 0, speed 0, depart_tick = tick,
