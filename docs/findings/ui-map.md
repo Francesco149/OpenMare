@@ -260,3 +260,23 @@ trader's price is for the whole lot (15 loads timber for 562, from the town's st
 | the default letter | impound 424,752 · release 549,752 · X 647,752 (the due-day letter arrives as a banner: F7 → Personal) |
 | Options → Save game | cg:368,561, only once the Options screen is fully up (~60 ticks after the gear click) |
 | weapon smith panel | slides in: "Ship's weapons" at 1150,397 settles at 1150,468 after ~30 ticks |
+
+## Statistics, chronicle, inhabitants, news (probe wave 12, 2026-11-14: rd-views-survey)
+
+| what | where / state |
+|---|---|
+| top bar | population + face 55,14 → inhabitants panel (vt 0x66aba0) · "Own buildings" 960,12 (u8 0x6c3ffc) · coins 1040,10 → Statistics (vt 0x66fc28) · hourglass 1270,12 → Chronicle (vt 0x66bdd0, shared with the sea-battle popup / letters) |
+| Statistics tabs (y 318) | company 1055 · competition 1105 · town data 1170 · town comparison 1235; each tab's menu at x 1150 from y 421, 27 apart; X 723,763 |
+| company → overview | periods at y 741: 4 weeks 328, 3 / 6 / 12 months 449 / 570 / 691; graphs: periods at y 608, legend x 344 y 638–704 |
+| Goods Supply | Office 486 · Market hall 555 · buy price 655; → 295, < 418, Choose town 510, > 603 (y 763) |
+| chronicle | scroll 830,105 / 830,917, X 817,961 |
+| News (F7) | Del deletes the OPEN letter; rows u16 0x6cca2c, selection u16 0x6cca32 |
+| F6 ship overview | vt 0x66ecf8; column toggle 668,186, X 728,186 |
+
+State behind them: the player's statistics history `[0x6dfcac]` (a 32-entry daily ring of 112-byte entries, index
+u16 +2: +8 company value f32, +12 cash, +16/+20 wages, +28/+32 goods sold / bought, +36 trading tax, +40 rent, +44
+repairs, +48 building, +52 ship building, +56 bonuses, +60 misc income, +64/+76 misc spending, +68/+72 autotrade; a
+24-entry long-term ring at +6280); company value = merchant +0x46c; per-town history records `[[0x6dfca0]+4]` (0x204 bytes;
++0x1e0.. the weekly rich / wealthy / poor / beggars snapshot); the chronicle pool `[0x6dd730]` (600 × 16 bytes: +0 date,
+month bit 0x80 = a chronicle entry, +4 link to the previous, +6 town, +7 type — 0x55 election: votes +12 / cast +14, 0x0c
+guild join, 0x0d new office, 0x2a pirate plunder), newest = u16 0x6dd738.

@@ -450,3 +450,15 @@ disagree on one stack byte):
   buys a ship (> 20,000 a larger one for 20,000): the snaikka "Satyrn" (hp 30176 / 42000, crew 5) docked in Lübeck,
   the rest as goods aboard (6,000 timber) + 13 gold; letter "Impounding". The record lives on (lender = borrower =
   0xff, repayment 13) until its due.
+
+## A business auctioned (probe wave 12, 2026-11-14: rd-business-auction)
+
+From rd-production's end (Lübeck, Jul 1345, a Brickworks): the building panel's tab bar (y 318) has Demolish (1043:
+"Do you really want to demolish this building?") and **Auction** (1082) — the auction does nothing unless the owner is
+a member of THAT town's guild (joined: fee 22,700). "…auction this building with a reserve price of 800?":
+- a **type-54 scheduler record** (pool `[0x6dd73c]`, 24 bytes): +0 due (20 days out), +8 building id, +14 u16 price /
+  high bid, +16 u16 step (100), +20 state (2 registered → 3 → 4 bidding → 5, 6 → 8 sold), +21 town, +23 bidder; the town
+  points at it from **+0x9a2** (0xffff when none). Bids step every 10 ticks on the auction day.
+- sold to merchant 27 for 900: the building entry (town +0x75c, 8 bytes: row, column, owner, type, link, construction)
+  owner 36 → 27, moved from the seller's office chain (+0x2ce) to the buyer's; seller +810 (the guild keeps 10 %),
+  letter "Auctioned off"; the office production / consumption totals move with it (the buyer's at 80 % on the first day).
