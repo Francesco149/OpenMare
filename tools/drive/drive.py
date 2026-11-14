@@ -1174,7 +1174,7 @@ def cmd_strip(a):
         # the rest of the movie's messages are replayed from the trace the side session got: give it the whole movie
         side.stop()
         side.live = None
-        h = spawn_live(side.name, r.movie, upto=frames[0])
+        h = spawn_live(side.name, r.movie, upto=frames[0], keep_trace=True)   # the movie keeps replaying past FROM
         side.sess, side.live = h, Live(h["port"])
         for f in frames:
             k = Live.kv(side.live.cmd("ping"))
