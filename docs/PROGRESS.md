@@ -7,6 +7,25 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-11-14 (wave 10) — a loan granted, church / feast / bribe, a price guarantee, the siege machinery
+
+Four subagent drivers (`tools/drive/tasks/{grant-loan,social-acts,price-guarantee,siege-watch}.md`), each `rd check`
+PASS + `rd verify` MATCH (bunker; verifies waited ~30 min for a slot: the pool cap of 4), filed; `det -n 3` PASS
+(Windows, 1 hash each, no new volatile slots). Findings all in economy-records.md.
+- **grant-loan** → rd-grant-loan: a granted loan is the taken loan's type-1 scheduler record with lender / borrower
+  flipped; five interest levels; the compounded sum arrives once on the due day.
+- **social-acts** → rd-social: church donation, feast (guests = pct × population, goods table 0x6734e8) and bath-house
+  bribe (stored per town, +0x6dc..+0x6df) all raise the per-town float merchant +0x120 + town·12.
+- **price-guarantee** → rd-price-guarantee: kind 0 pays loads × price per hand-over; 3 / 7 settles as +26 reliability,
+  no money, no letter.
+- **siege-watch** → rd-siege-watch: town+0x2c8 bit 0x10 = siege and the whole flag table (by the tooltip code); the
+  per-town siege object and the prince countdown; no siege live in the window (a valid result).
+- **Hook:** the convoy at-sea step `0x502110` (`convoy_move_step`) hooked — a full-state shadow of every call ran the
+  corpus at ~13 fps, so shadow mode samples 1 call in 16 (see the commit for the evidence). A Ctrl-C'd rhost batch now
+  stops its job script first (it had kept launching runs).
+
+---
+
 ## 2026-11-14 (wave 9) — a contract fulfilled, a public convoy, the Fire, the tutorials
 
 Four subagent drivers (`tools/drive/tasks/{contract-trader,public-convoy,fire-play,tutorial-survey}.md`), each `rd

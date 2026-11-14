@@ -184,6 +184,12 @@ Nothing is kept unless `--apply` / `--apply-best`.
 - **Tutorials** (parts 2–5): fixed text pages; the strip's arrows (back 982,967 / forward 982,998) move `tut_step`, nothing
   watches the game. Part 5 starts IN a manual battle. Not savable.
 
+- **Town status bits** (town+0x2c8): 0x8 plague, 0x10 siege, 0x200 blockade, 0x400 boycott, 0x800 pirates, 0x1000
+  famine, 0x8000 fire, 0x10000 weapons needed, 0x4000000 frozen; the map icons lag (a delayed copy).
+- **Contracts / loans / feasts / auctions are scheduler records** (`[0x6dd73c]`, 24 bytes; +6 type: 1 loan, 7 feast,
+  10 auction, 17 contract): find them by type, never by a fixed index. Popups pause long `--until` waits: loop on
+  `--until "... or parch_open == 1"` and close them.
+
 ## What not to do
 
 - Do not read other runs' movies or `tests/scenarios/*/trace.jsonl` for the inputs of your task: the trace must be

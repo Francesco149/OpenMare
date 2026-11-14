@@ -359,3 +359,58 @@ The Stiff Breeze in Rostock by 10. Sep 1346 in order to deliver 7 wool."
   partial kind 0 → +61 × delivered / total. Then the record re-arms every 256 ticks feeding one load a day of the good
   into the town's market (taker := 0xff). The decompile also adds to merchant +0x4c8, which read 0 — unexplained.
   `save:f32525402ae8`.
+
+## Town status flags and sieges (probe wave 10, 2026-11-14: rd-siege-watch)
+
+**town+0x2c8 bits** (each mapped by the tooltip code 0x4528d0 to its string, read live): 0x8 plague · 0x10 **siege**
+("The town is under siege") · 0x200 harbour blockaded · 0x400 boycott · 0x800 pirates · 0x1000 famine · 0x8000 fire
+· 0x10000 weapons needed · 0x4000000 frozen · `(flags >> 18) & 0x1f` = the good the town needs ("skins needed"). The
+sea-map icons read a delayed copy: `0x6de588 + 4·(16·T + slot)`, 16 old snapshots ANDed with the live word (0x535300).
+**Sieges:** a 4132-byte per-town object at `*0x6df270 + 4132·T` (+4 town, +8 the siege record, 0x650 bytes). Start =
+op 0x8E → 0x633af0 (needs town+1900 bit 0x100 and ≥ 3 buildings of certain kinds; 0x629c60 sets bit 0x10); 0x6281f0
+clears it when the attackers retreat (+0x3c countdown at half) or lose; +0x3a then counts 2 × word 53 down per tick
+and 0x633a90 frees the record at 0 (silently — no letter). Attackers words 271–279 (strength weights 120 / 30 / 40 /
+45 / 378), defenders 281–287. The prince countdown object+0x1018 (0x6349f0): −41 per day at this setting; at 0 →
+op 0x8E unless a siege ran nearby within 0x1BFF ticks; delivering the prince's demanded goods (+4112, 4 slots;
+0x635740) raises it. In the Black Death save Cologne's siege had ended by ~4 Apr 1349; Lübeck's and town 22's
+leftover records were freed 17–20 May. `save:e8c18e2bcf69`.
+
+**A price guarantee (kind 0) partly delivered (probe wave 10, rd-price-guarantee):** "Price guarantee for meat in
+Visby … at 2019 per load … a delivery of 7 … by 21. Sep." Each hand-over pays loads × price at once (also into sale
+turnover merchant +0x49c; "I give you 4038 for your current supply. Please remember that 5 meat are still missing …");
++16 counts down, +18 stays. The broker dialog picks the quantity (a partial hand-over is a choice). Settled 3 / 7 at the
+deadline: reliability +int(61 × 3 / 7) = +26, no money, **no letter**; the record re-armed (+16 = 0, +18 = 6), the town
+slot freed. Reliability drifts −1 a day toward 20 × rank in between (80 → 70). `save:fce4da1efd4e`.
+
+## Granting a loan (probe wave 10, 2026-11-14: rd-grant-loan)
+
+Lübeck's lender → Grant loan: "The shopkeeper Dietbert Müller requests 3605 at a term of 17 weeks" (and two more);
+"Offer loan" → "How high should the interest be?" — five levels (for 3605 / 17 weeks: very low 1.9 % → 4964, low 2.1 %
+→ 5132, normal 2.4 % → 5395, high 2.6 % → 5577, very high 2.8 % → 5764), Confirm; the borrower accepts at once.
+- **A granted loan = a type-1 scheduler record written by the same 0x539dc0 as a taken one**, direction flipped: +16
+  lender (the player), +17 borrower 0xff (a citizen); +0 due = taken + 1792 × weeks, +8 the repayment (compounded
+  weekly: 3605 × 1.024^17), +12 taken tick, +18 rate ‰/week, +19 weeks, +20 town. Applicant slots: town +0x9ca + 6·slot
+  (0–2 offers to the player, 3–5 applicants; from the decompile).
+- The money leaves through 0x4f8fe0, which also adds (4 − level) × amount × 1.25e-5 × merchant[+0x464] to the per-town
+  float merchant + 4·(3·town + 72) — a lower rate earns more of it (decompile only).
+- No weekly booking; the whole sum arrives on the due day ("A loan of 5395 that you gave on 12. Sep 1346 in Luebeck was
+  repaid today."), the record freed. The "Loans granted" window shows the 1st of the month, not the real due day.
+  `save:5631f3e42752`.
+
+## Church, feast, bath house (probe wave 10, 2026-11-14: rd-social)
+
+All three raise ONE per-town float, **merchant +0x120 + town·12** (dword 0 of the per-town record; dword 1 = the trade
+favour) — there is no per-class reputation in the record. It decays slowly (0.75 → 0.713 in 5 days).
+- **Church donation** (op 0x32 → 0x4fe2d0; steps of 500): money −n, merchant +0x4bc += n (an expense counter, reset
+  weekly), town +0x794 += n (the church pool, cap 12000·(difficulty+1) − 1), the float += n·0.0003 / (difficulty+1) ·
+  merchant[+0x464] (0x4f8af0): 2,500 → +0.75.
+- **Feast** ("Announce celebration", 1,084 for the musicians): a type-7 scheduler record (+8 merchant, +12 town),
+  run by 0x4e23a4 on the day: pct = clamp(int(merchant +0x2fc + town·4) + 39, 0, 99), guests = pct × population / 100
+  (844); a good counts when guests × factor ≤ office stock (table 0x6734e8: grain 3, meat 2, fish 2, beer 2, honey 1,
+  wine 2) and is consumed at 2 × guests × factor (×4 with town flag 0x1000 — famine), rounded up to a barrel / load;
+  the float += (n_goods >> 1) × 0.5, or −1.0 with none; town +0x2d0 := the feast tick when n_goods ≥ 2. Letter
+  "Festival": "It was a fantastic celebration with 844 guests …".
+- **Bath-house bribe** (op 66; refused = op 67, −2.0): the 4 citizens appear each with a 7 % roll when the panel opens
+  (256-tick cooldown after leaving); accepted when amount ≥ 500·(rand%11 + 4k + 16), k from the home rank (doubled if
+  another merchant holds the slot); stored per town: the briber's index in town +0x6dc..+0x6df (names +0x6d4 / +0x6d8);
+  the float += min(amount·0.0001, 3) (15,000 → +1.5). `save:590a07521f9b`.
