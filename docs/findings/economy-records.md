@@ -142,9 +142,10 @@ are byte-confirmed.
 | town off | type | meaning | source |
 |----------|------|---------|--------|
 | `+0x004 + good*4` | i32×~24 | per-good **stock** (internal units) | economy.c |
-| `+0x2c8` | u32 | favour-book **status flags** (bit `0x1000` low-good ×2; mask `0x8a18` ×1.5) | trade_book.c (quirk #88) |
-| `+0x2d4` | i32 | favour **frac divisor** (market-size scale) | trade_book.c |
-| `+0x2d8 / +0x2dc / +0x2e0` | i32×3 | favour **demand** fields (weighted per-good) | trade_book.c |
+| `+0x2c8` | u32 | town **status flags** (favour book: bit `0x1000` low-good ×2; mask `0x8a18` ×1.5). **Bit `0x8` = plague** (sea-map icon `0x453ee0` via `0x535300`, the knowledge table 0x6de588 delays it a few days; rd-plague); `0x80` = per-town guild membership; `0xC0` = auction-eligible | trade_book.c (quirk #88); rd-plague, rd-guild-wait |
+| `+0x2d4` | i32 | **population** (the top-bar figure = +0x2d8 + +0x2dc + +0x2e0 + +0x2e4; rd-plague) — the favour code divides by it | trade_book.c; rd-plague 2026-11-14 |
+| `+0x2d8 / +0x2dc / +0x2e0 / +0x2e4` | i32×4 | inhabitants by class: rich / wealthy / poor / beggars (the favour code weighs the first three as demand) | trade_book.c; rd-plague |
+| `+0x306` | s16 | 50 → −15 on the tick the plague bit sets (meaning open) | rd-plague |
 | `+0x4f0 + good*0x10` | i32×4 | per-good **price-curve thresholds** T[0..3] (ascending stock breakpoints) | economy.c (quirk #79) |
 | `+0x6f0` | u8 | **specialty** good id (buy surcharge ×1.15) | economy.c (quirk #80) |
 | `+0x6f1` | u8 | **the town's mayor** (merchant id; ≥ merchant count = none). Written by the election `0x528e60` (old mayor → `0x4f75f0`) and op 0x46 (seats a merchant of home rank ≥ 5 only while the post is vacant); `5286e0` clears it to 0xff. Gates the monthly mayor-standing decay `0x4f9220` (game-world-tick.md) | trade-window.md, 2026-11-14 |
@@ -300,3 +301,61 @@ Auctions 433, Auction hall 455 (greyed until the day before an auction).
   opens), re-armed to the auction day 00:00. Minimum bid 7,900 for a 15-load snaikka.
 - **Sale (1 Sep):** owner 36 → 27 (an AI merchant), status 0xc → 1, the ship pushed on the buyer's list (ship +4
   next); money +7,470 = 8,300 gross − the guild's 10 % fee (830), told by an official letter. `save:ed2ded57581a`.
+
+## Guild auctions: the generator and the state machine (probe wave 7, 2026-11-14: rd-guild-wait)
+
+From the decompile, checked in memory over Sep 1345 – Jan 1346 (no auction reached Lübeck: a valid negative result).
+- **Generator `0x4dd400`** (~once a year): op 0x38 requests spaced 31,488 + rand(0..32767) ticks (123–251 days) to a
+  random town with a 0xC0 bit in town+0x2c8, until the year ends — ~1–3 town auctions a year Hanse-wide (global
+  `rand()`, so the player's inputs move them: Bergen in one branch, Bremen in another). Op 0x38 (`0x535760`) makes an
+  opcode-10 task in the scheduler `[0x6dd73c]` (+20 state 0, +21 town, due ≥ 40 days out).
+- **State machine `0x4e2cd4`** (opcode 10 = ship, 0x36 = building), byte +20: 0 a new ship allocated in the town
+  (+8), wait 14 days → 1 waiting → 2 the hall opens (town+0x9a2 := the task index; a notice to each human merchant
+  with its bit in +22) → 3 auction day (start price +14 from `0x4da860`, step +16) → 4–6 AI bids (`0x4f4400`; high bid
+  +14, bidder +23) → 7 the sale (`0x509250`; the seller gets 90 %) → 8 clean-up (town+0x9a2 := 0xffff, the task freed).
+  The player's own registration `0x4da510` (op 0x36) enters at state 1 with +22 = 0 and sets the ship status 12.
+
+## The Black Death played (probe wave 8, 2026-11-14: rd-plague)
+
+`save:80e4801df1a6` → 13 May 1349 (`save:c03c9d427d0d`). The plague = town+0x2c8 bit 0x8 (no popup or letter; only the
+sea-map icon, tooltip "There is an outbreak of the plague in the city"). Riga at load (clear by 30 Mar), London 16–26
+Mar, Cologne 14 Apr, Hamburg 23 Apr, Bremen 30 Apr, Lübeck 9 May, Rostock 13 May; Gdansk never (to 13 May). Lübeck lost
+~9 % in its first 4 infected days (3068 → 2459 by 13 May). Tax bills drain ~30k each (370k → 117k). A beer + grain
+delivery to Hamburg only moved the town's stock (no visible population effect within a week). "Appointed councillor"
+(Gdansk) on 1 Apr.
+
+## The Fire: buildings destroyed and rebuilt (probe wave 9, 2026-11-14: rd-fire)
+
+From `fire0` (`save:d5ccb360e8f2`): "Fire in Luebeck" on 22 Apr 1358 (a popup; a minimap fire icon), out by 28 Apr.
+- **Town +0x2c8 bit 0x8000 = fire** (0x600e0 → 0x680e0; read at 0x4dc1f0 / 0x4e1e54 / 0x4ecf64 / 0x58b7f0; the setter not
+  found). Bits 0x7c0000 of the word change on their own.
+- **The building list +0x75c** (8-byte entries {row, col, owner, type, link u16, remaining, flags}): +0x776 = its size
+  (384), not a count; a destroyed entry = `ff ff ff ff` + a free-chain link at +4; free head `u16(+0x760)`; the
+  construction chain head `u16(+0x762)` (linked by +4, new orders appended at the tail, owners mixed: town, AI, player).
+  The fire destroyed 71 of 264 (36 town, 19 the player's, 16 AI). Construction remaining = byte +6 (a 10-day house
+  starts at 50, −5 per day — not economy-records' "days = value/5 − 1"). `u8(+0x774)` = open construction orders.
+- A Half-timbered House (type 0x1b): 5,079 (25 bricks / 2 timber / 2 iron goods; missing goods bought from the town),
+  10 days, on the burnt tiles. Letter: "The construction work on a building in Luebeck was completed on 18.05.1358. A
+  new Half-timbered House is ready for use by your trading office."
+- Population 6,046 (15 Apr) → 3,209 (19 May), still falling after the houses. The top bar's 944,3 number = the
+  player's buildings in the town (28 → 10 after the fire), not ships (game-guide's "28 ships" for the Fire start).
+  `save:494c22f5eb02`.
+
+## A town-hall contract fulfilled (probe wave 9, 2026-11-14: rd-contract)
+
+From rd-year-2's end (`save:ccefefafaf76`, a Trader, reliability 21). Notices (verbatim kinds): "Price guarantee for
+cloth in Luebeck … at 384 per barrel … delivery of 29 … by 12. Sep.", "Bonus for wool in Rostock … supply us by 10-9 with
+7 a fixed price of 12257 equals 1751 per .", "The Prince's Decree …". The wool bonus taken: "Meet Peter Lindström in the
+The Stiff Breeze in Rostock by 10. Sep 1346 in order to deliver 7 wool."
+- **The accepted contract = a 24-byte scheduler record** (`[0x6dd73c]`, from the free head HIWORD(0x6dd744)), its index
+  in the TARGET town's slot `town+0x830` (and +0x832); the notice slot (0x6de530 table) blanked. Fields: +0 due tick
+  (the deadline), +6 type 17, +8 town, +9 good, +10/+11 the broker (+11 = name index), +12 deadline, +16 loads left,
+  +18 loads total, +20 price per load, +22 taker, +23 kind (1 = bonus; 0 = price guarantee).
+- **Delivery:** the broker is the tavern's first menu row only while the town slot holds a record whose taker is the
+  player (`0x526880`); "Hand over supplies" queues op 0x51 → `0x53c050`: goods from the player's ships docked there (or
+  the office), +16 −= n; kind 0 pays per load at once; +16 == 0 frees the town slot.
+- **Payout at the due tick (`0x4e6744`):** full delivery → reliability merchant+0x22 +61 (cap 30000), kind 1 pays +18 ×
+  +20 in one sum (+12,257; "Trading information: Fulfilled", letter 90); partial kind 1 → reliability −66, letter 91;
+  partial kind 0 → +61 × delivered / total. Then the record re-arms every 256 ticks feeding one load a day of the good
+  into the town's market (taker := 0xff). The decompile also adds to merchant +0x4c8, which read 0 — unexplained.
+  `save:f32525402ae8`.

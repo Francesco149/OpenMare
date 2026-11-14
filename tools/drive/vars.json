@@ -476,5 +476,48 @@
  "ai_trader_obj": {
   "expr": "u32(u32(0x6df270) + 9 * 0x1024 + 8)",
   "note": "the AI-trader object of town 9 (townext + 8; 0 = none; replace 9 for another town) (missions-survey)"
+ },
+ "battle_us": {
+  "expr": "u16(pirate_slot0 + 0x658)",
+  "note": "our ship count in the battle object (rd-battle-won)"
+ },
+ "battle_them": {
+  "expr": "u16(pirate_slot0 + 0x65a)",
+  "note": "the enemy's ship count in the battle object; a capture moves one to battle_us (rd-battle-won)"
+ },
+ "lub_plague": {
+  "expr": "(u32(town_base + 9 * 0x9f8 + 0x2c8) >> 3) & 1",
+  "status": true,
+  "note": "Luebeck has the plague (town+0x2c8 bit 0x8; replace 9 for another town) (rd-plague)"
+ },
+ "lub_pop": {
+  "expr": "s32(town_base + 9 * 0x9f8 + 0x2d4)",
+  "note": "Luebeck's population (town+0x2d4 = rich+wealthy+poor+beggars at +0x2d8..+0x2e4) (rd-plague)"
+ },
+ "lub_mayor": {
+  "expr": "u8(town_base + 9 * 0x9f8 + 0x6f1)",
+  "note": "Luebeck's mayor (merchant index; 0xff none, 0xfc..0xff placeholders that fail the monthly gate) (rd-year-1)"
+ },
+ "lub_auction_slot": {
+  "expr": "u16(town_base + 9 * 0x9f8 + 0x9a2)",
+  "note": "scheduler index of Luebeck's open auction, 0xffff none (rd-guild-wait)"
+ },
+ "tut_obj": {
+  "addr": "6ee120",
+  "type": "u32",
+  "note": "the tutorial text object (vtable 0x67b6a8; 0 = no tutorial) — set by the Tutorial menu 0x4abb80 (rd-tutorials)"
+ },
+ "tut_part": {
+  "expr": "s32(tut_obj + 0x2a4)",
+  "note": "the running tutorial, 0-based (part 2 = 1) (rd-tutorials)"
+ },
+ "tut_step": {
+  "expr": "s32(tut_obj + 0x28c)",
+  "status": true,
+  "note": "the tutorial page; ONLY the strip's arrows move it (forward 0x637c20 / back 0x637cf0) — no game state is watched (rd-tutorials)"
+ },
+ "tut_nsteps": {
+  "expr": "s32(tut_obj + 0x288)",
+  "note": "pages in the part: 43 / 37 / 34 / 17 for parts 2-5 (rd-tutorials)"
  }
 }

@@ -68,7 +68,11 @@ The tutorials are scripted saves (`missav\tut0..4.pat/.pst`) [RE].
 Retail starts (rd-missions-start-1..3, 2026-11-14): advancement — Lübeck 13 May 1300, 30,000, 1 ship; flying trader —
 29 Apr 1305, 30,000, its own 21-town map, a Snaikka + Crayer + office arrive by letter; Reorganisation — 6 Jul 1358,
 472,242, rank 2, 23 ships; Poor Harvest — 5 Nov 1357, 80,000 (a tax bill takes ~40k on day 1), rank 2, 11 ships;
-The Fire — 15 Apr 1358, 392,113, rank 3, 28 ships; Tutorial 1 — 17 Sep 1345, 187,008, 7 ships, cannot be saved.
+The Fire — 15 Apr 1358, 392,113, rank 3, 28 buildings in Lübeck (the top-bar number, rd-fire); Tutorial 1 — 17 Sep 1345, 187,008, 7 ships, cannot be saved.
+Tutorials 2–5 (rd-tutorials): Ships — Lübeck 5 Oct 1345, 175,377, Viking + Lydia, 43 pages; Trading — 10 Jul 1345,
+109,712, Viking, 37 pages; Building towns — 11 Oct 1345, 159,102, 34 pages; Sea battles — 3 Jan 1346, 84,815, starts
+IN a manual battle (three empty ships), 17 pages. None can be saved; the pages advance only by the strip's arrows (the
+tutorial object 0x6ee120 watches no game state), Quit returns to the Tutorial list.
 
 The manual says "seven scenarios" and that difficulty is chosen under **Details** before **Start** [M p.15].
 

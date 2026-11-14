@@ -774,6 +774,14 @@ the loaded world.
   never passed (no mayor, or a balance ≤ 0; which one is not yet read). A hook needs a save with
   a mayor: a campaign entry that starts with one, or a year passing
   (an election).
+  **A year of elections (rd-year-1/2, 2026-11-14):** each election is a type-2 timer record (pool `0x6dd73c`: +0 due,
+  +8 day of year, +14 town, +15 day, +16 month), rescheduled a year on by `0x4dbb00` after `0x528e60`. Only 12 towns
+  hold one (6, 20, 19, 17, 8, 10, 21, 16, 15, 5, 9, 18). Candidates (`0x528cf0`): home town = the town, in its guild
+  (merchant+0x468 bit), home rank ≥ 5, `0x4f9360`. With none, four placeholders 0xff / 0xfe / 0xfd / 0xfc are weighed
+  `byte_6737B4` {59, 65, 70, 80} + noise ≤ 31, so **0xfc always wins** — and fails the monthly gate (< merchant count).
+  In 1345–46 no merchant passed home rank 4: every election gave 0xfc, no letter (the type-56 notice needs a real
+  winner). `town+0x6f3` = consecutive re-elections of the same winner (new → 0, same → +1, wraps past 250 to 0xfa).
+  A real mayor needs a merchant of home rank ≥ 5 in the guild (a long game, a rich campaign start) or op 0x46.
 
 **Validated** (`tests/test_econ_tick.c`): every sub-step's arithmetic +
 field targets asserted to the byte on synthetic records, then the **live

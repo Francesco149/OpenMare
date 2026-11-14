@@ -7,6 +7,27 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-11-14 (wave 8) — a battle won, a year of elections, the Black Death, a guild auction that never came; three ports
+
+**Ports (between the waves):** the convoy route step `0x503230` (`convoy_route_continue`, hooked: 4 calls, 0
+divergences, replace PASS); the timer wheel's opcode-2 date rebase (the flying trader's 12 records; `ws_timerops` 0 /
+37 loads) and the tutorials' .pst cursor (`ws_pst` 0 / 28) — both exposed by wave 7's mission scenarios.
+**Tools:** rh_thread's cap of 8 retail threads (a year of popups killed rd-year-1; now 256, dead fibers freed).
+
+Four subagent drivers (`tools/drive/tasks/{battle-won,year-election,plague-play,guild-bid}.md`), each `rd check` PASS
++ `rd verify` MATCH, filed. ~140–300k tokens, 10–25 min per probe.
+- **battle-won** → rd-battle-won: five crayers from the Reorganisation fleet captured Beneke's cog; firing is
+  automatic (Space does nothing), capture mode per ship, the battle object's counts +0x658 / +0x65a. ships-convoys.md.
+- **year-election** → rd-year-1 / rd-year-2 (chained: the thread cap): every election in the 12 electing towns gave the
+  placeholder 0xfc (no merchant of home rank ≥ 5), so favour decay stays unreached; +0x6f3 = consecutive re-elections.
+  game-world-tick.md.
+- **plague-play** → rd-plague: 9 game weeks; the plague = town+0x2c8 bit 8 (no popup), +0x2d4 is the POPULATION
+  (economy-records.md corrected), the spread London → Cologne → Hamburg → Bremen → Lübeck → Rostock.
+- **guild-bid** → rd-guild-wait: no auction reached Lübeck in 4½ months (a valid negative); the generator `0x4dd400`
+  and the state machine `0x4e2cd4` read. economy-records.md.
+
+---
+
 ## 2026-11-14 (wave 7) — the guild + a ship auction, a convoy on a route, a manual battle, every campaign entry
 
 Four subagent drivers (`tools/drive/tasks/{guild-auction,route-convoy,battle-manual,missions-survey}.md`), each `rd

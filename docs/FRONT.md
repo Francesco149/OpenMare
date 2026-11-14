@@ -39,11 +39,15 @@ deterministic; port functions are verified against it on identical state.
   lost), rd-missions-start-1..3 + rd-missions-load-1/2 (every campaign entry started, saved, loaded: the Fire carries an
   AI player, Reorganisation / Poor Harvest AI traders). The headless device leak fixed (rh_dev9). Corpus 37. PROGRESS
   2026-11-14 (wave 7).
+- ✅ Eighth wave (4 drivers, 5 scenarios, all PASS / MATCH): rd-battle-won (a pirate cog captured: firing is automatic,
+  capture mode, the battle object's counts), rd-year-1/2 (a year of elections: all 12 gave the placeholder 0xfc — no
+  merchant reached home rank 5), rd-plague (the Black Death 9 weeks: town+0x2c8 bit 8, +0x2d4 = population),
+  rd-guild-wait (no auction came; the auction generator + state machine read). PROGRESS 2026-11-14 (wave 8).
 - ☐ **★ NEXT: the campaign continues.** Probe tasks (`tools/drive/tasks/`), one behaviour each, from the guide's
-  "every feature" checklist (§6) and `rhost.py coverage` gaps: a battle WON (a stronger convoy, sailors + weapons first;
-  how firing works in the manual view), a public convoy (guild member now: `save:ed2ded57581a`), bid in a guild auction, the career ranks (Trader: then a town-hall contract —
-  reliability must climb to 20 first), the Black Death / Fire missions played (plague, rebuilding), a year passing (the mayor election `0x528e60`:
-  town+0x6f1 is the mayor and gates favour decay `0x4f9220`), outfitting. Chain by saves (save IN GAME before
+  "every feature" checklist (§6) and `rhost.py coverage` gaps: a real mayor (a merchant of home rank ≥ 5 in the guild —
+  the Fire starts at rank 3: a rank-up, then an election — gates favour decay `0x4f9220`), a public convoy (guild
+  member: `save:ed2ded57581a`), the career ranks + a town-hall contract (reliability ≥ 20), the Fire mission played
+  (rebuilding), a town under siege (Cologne, Black Death), outfitting, the tutorial parts 2–5. Chain by saves (save IN GAME before
   `rd endsave`); file each accepted run (`rd file`) and bless it on the real device. **Don't edit rhost sources
   (`tools/rhost/*.c`, the port modules it links) while drivers run:** `rd` rebuilds on change and the sessions die or
   fail to link.
@@ -56,6 +60,8 @@ deterministic; port functions are verified against it on identical state.
   Wave 7 asks: `rd play --hit VA` (count a function's executions: evidence that a probe reached it), `rd ram diff
   --small` / a diff over a known pool (the scheduler 0x6dd73c, the chronicle 0x6dd730), `rd ram read {EXPR}`, the
   retail death reason (rhost.log) in rd's SessionEnded, tooltips / names for the battle view.
+  Wave 8 asks: `count` / `any` over a record array (the 598-token limit: the scheduler, 37 merchants, 24 towns),
+  `town_name(T)`, a scheduler / task-pool dump, a sea-map screen ↔ world transform, a per-popup text log.
 - ☐ Speed: in-game ~300 ticks/s under wine (~820 Windows). Profile (`rhost --coverage`/a sampling profiler) and
   skip proven-pure render work in live sessions (openrecet's `skip-check`: every scenario ends equal with and
   without the skip); the game's own speed setting for long-horizon tasks.

@@ -172,6 +172,18 @@ Nothing is kept unless `--apply` / `--apply-best`.
   `cg:686,534`. In game gear → Quit `cg:209,505` → Yes `cg:303,352` returns to the Campaign list. Load screen: Campaign
   tab `cg:206,521`, rows y = 146 + 20·k (alphabetical). Clear the save-name field first: `k:end (k:back .2)x16`.
 
+- **Battles:** ships fire on their own once given a target (select, right-click the enemy). The deck's Fire button
+  (~1228,393; red → grey while reloading) fires a salvo — the tutorial says Space / keypad-0 do the same, rd-battle-won
+  measured no effect from Space (untested on a selected ship in range). Capture mode stays on per
+  ship until Ins: turn it off before a weak ship meets a second enemy. Pirates: wait on their route, never chase.
+- **Long fast-forwards:** event popups end F12 (and each starts a video thread); a year is ~12k frames. Watch `money`:
+  missions drain fast (tax bills, theft letters). The plague and elections send NO popup (state only: `lub_plague`,
+  `lub_mayor`).
+- **Guild auctions** are rare (~1–3 a year Hanse-wide, random towns): don't wait for one in a given town.
+
+- **Tutorials** (parts 2–5): fixed text pages; the strip's arrows (back 982,967 / forward 982,998) move `tut_step`, nothing
+  watches the game. Part 5 starts IN a manual battle. Not savable.
+
 ## What not to do
 
 - Do not read other runs' movies or `tests/scenarios/*/trace.jsonl` for the inputs of your task: the trace must be

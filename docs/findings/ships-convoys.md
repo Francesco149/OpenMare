@@ -974,3 +974,35 @@ then north-west; meeting it head-on works, chasing does not). At 19.8 units the 
   pirate convoy 16, status 0x12; seekuh fled ("Using the wind conditions in the best possible way, you brought
   yourself to safety."), alone, status 0xf; the convoy record freed. **No letter** under manual steering (only the
   two popups), unlike auto-resolve's "Your attack was a total failure!". `save:1b9ce04cdfb3`.
+
+## A sea battle won (probe wave 8, 2026-11-14: rd-battle-won)
+
+From the Reorganisation mission (`save:d5ccb360e8f2`, "reorg"): five crayers (weapon strength 432, crew 155, 30
+cutlasses) parked on Beneke's route west of Aalborg (waiting works, chasing does not), attacked, steered manually.
+- **Firing is automatic:** select ships (Select all 1042,285), right-click an enemy — they manoeuvre and fire when in
+  range. Space every 20 ticks for 400 ticks left the enemy's hp identical to no input from the same checkpoint.
+- **Capture:** select one ship, Capture (1085,285; a red dot; the mode STAYS on for that ship), right-click the enemy:
+  it sails alongside, keeps firing, boards by itself once the enemy crew is low (5 left vs 18 + 30 cutlasses). Ins
+  toggles it off; a forgotten mode lost a weak ship to a second boarding in a discarded branch.
+- **The battle object** `u32(0x6e55d0)`: +4 → participant pointers (each +4 = ship id; ours first), `u16(+0x658)` our
+  count, `u16(+0x65a)` theirs (capture: 5 → 6, 2 → 1). The prize: owner 0xff → the player, joins our convoy (`ship+8`),
+  status 0x14 → 0xf at the end, crew split (the boarder 18 → 8, the prize 10), weapon strength 196 → 50, no captain.
+  The fled pirate → 0x12. Weapons wear (a load 70 → 39). Once every enemy fled, the white flag becomes Quit (1210,285).
+- No money, rank, reputation or letter: only the popups ("Boarding battle / The crew of the "Maria Magdalena" has
+  captured the cog "Neptunius" of the pirate Hagen Beneke."). `save:c88972fbeaf5`.
+
+## A public convoy (probe wave 9, 2026-11-14: rd-public-convoy)
+
+From the Reorganisation fleet (`save:c88972fbeaf5`, already a guild member). Create convoy (1168,318) with a ready lone
+ship: "Form private convoy" (322,513) / "Form public convoy" (322,529), OK (500,581); public → "choose town" (alphabetical,
+x 860, Aalborg y 329, 17 px rows) → "The public convoy Maria Magdalena will be leaving in 5 days with the destination
+Rostock."
+- `convoy_form` 0x509b90 → `convoy_init` 0x501680 with flags **3 for private** (or a destination = the current town),
+  **0 for public**: convoy +0x14 = 3 private / 0 public (the AI public convoys in the array: 0). Destination: convoy
+  +0x1f and the lead +0x38. Departure countdown: lead +0x138 = convoy +0x16 = days << 8 (public; 0 = sail now for a
+  private one); status 1 while waiting (0 for a private convoy in port), 2 departing.
+- The guild's Convoys page ("public convoys", guild menu 1150,472) lists ~15 AI public convoys Hanse-wide ("Convoy NAME
+  / FROM -> TO / Sail: D. Mon YYYY" or "at sea"; ships / health % / crew) and ours after forming.
+- No AI ship joined during the 5-day wait or the trip; +0x20 (the arrival payment) stayed 0; +0x24..+0x37 stayed 0xff
+  (perhaps the joiners' record — unvalidated). The readiness check 0x519c40 also wants ship +0x15c == 0.
+  `save:a1f5b1593167` (money ~27k, a day before a ~60k weekly bill: a dead end for chaining).
