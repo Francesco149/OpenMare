@@ -3880,3 +3880,29 @@ over 24 wares; a large hold at a high average price wraps the sum. The port had 
 fld`) it still mismatched 264,187 / 1M (amounts past 2^24). Both together: 0 mismatches.
 
 > 📍 `src/x87.h` (x87_ftol), `src/ships.c` (ship_reweigh), `tools/rhost/rh_hooks.c` (oracle_ship_reweigh).
+
+## 107. The ship destructor scans the town ship lists from town 5 for a fleet-slot ship (it reuses the slot loop's counter)
+
+`ships_free_507FB0` unlinks a dying entity from the port list, else the sea list, else the per-town ship lists
+(town `+0x81c`, then `+0x81e`, town by town until one held it). The town loop starts at a local that the
+FLEET-owner branch (owner ≥ the merchant count: `FUN_00515f00` over the five slot chains) leaves at 5 — the slot
+loop counts a different register down and sets the local to 5 at entry. So a fleet ship moored in towns 0..4 is never
+unlinked from that town's list (its record goes onto the free list while still linked). Merchant-owned ships scan from
+town 0. Two more retail details of the destructor: the double-free check walks the MAIN free list (+0xe2) only — an
+entity on the alt list (+0xe6, freed with +0x137 ≠ 0) is pushed again; and ship +8 (the convoy) is left as it was.
+
+> 📍 `src/ships.c` ships_free (re-ported 2026-11-14 from the IDA decompile; the earlier port missed the side pool,
+> the trade ring, the owner chains, the town lists and the convoy resync).
+
+## 108. The sea walk keeps its cursor when a ship is held off a frozen / blockaded port — the ship steps twice that tick
+
+In `0x506720`'s sea-list loop only the "still at sea" path advances the cursor (`lea ebx, [esi+6]`); every other case
+unlinks the ship, so `*cursor` already names the next one. Two cases neither unlink nor advance: a ship that arrives at
+a port flagged 0x4000200 (ice / blockade) with no autoroute (or 0x4000000) — route freed, `+0x37` := town, `+0x39` :=
+0xff, status 0xf — and the sinking marks (status 0xa / 0xb / 0x16 → 0x11, counter kept). So the same entity runs again
+at once: the held ship goes through `ship_move_step` a second time (townless now), the sinking ship is processed as a
+wreck in the same tick. Likewise a chase step `FUN_0050b030` that intervened leaves the cursor in place. rd-winter-ice
+(Ladoga closed by ice, a ship parked on its approach point) shows the held state.
+
+> 📍 `src/ships.c` sea_walk; asm 0x506cc3 (the only `lea ebx,[esi+6]`), 0x506e96 / 0x5070cf (no cursor move).
+

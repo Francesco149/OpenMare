@@ -300,88 +300,88 @@ build/%.o: %.c | build
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 $(OUT_GLCFG): $(OBJS_GLCFG)
-	$(CC) $(LDFLAGS) -o $@ $(OBJS_GLCFG)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_GLCFG) -lm
 
 $(OUT_ANCHOR): $(OBJS_ANCHOR)
-	$(CC) $(LDFLAGS) -o $@ $(OBJS_ANCHOR)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_ANCHOR) -lm
 
 $(OUT_VIEW): $(OBJS_VIEW)
-	$(CC) $(LDFLAGS) -o $@ $(OBJS_VIEW)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_VIEW) -lm
 
 $(OUT_MENUSCENE): $(OBJS_MENUSCENE)
-	$(CC) $(LDFLAGS) -o $@ $(OBJS_MENUSCENE)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_MENUSCENE) -lm
 
 $(OUT_TOWN): $(OBJS_TOWN)
-	$(CC) $(LDFLAGS) -o $@ $(OBJS_TOWN)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_TOWN) -lm
 
 $(OUT_TOWNREC): $(OBJS_TOWNREC)
-	$(CC) $(LDFLAGS) -o $@ $(OBJS_TOWNREC)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_TOWNREC) -lm
 
 $(OUT_WORLD): $(OBJS_WORLD)
-	$(CC) $(LDFLAGS) -o $@ $(OBJS_WORLD)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_WORLD) -lm
 
 $(OUT_NAVMAP): $(OBJS_NAVMAP)
-	$(CC) $(LDFLAGS) -o $@ $(OBJS_NAVMAP)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_NAVMAP) -lm
 
 $(OUT_TOW): $(OBJS_TOW)
-	$(CC) $(LDFLAGS) -o $@ $(OBJS_TOW)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_TOW) -lm
 
 $(OUT_WORLDCAM): $(OBJS_WORLDCAM)
-	$(CC) $(LDFLAGS) -o $@ $(OBJS_WORLDCAM)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_WORLDCAM) -lm
 
 $(OUT_SEGTRACE): $(OBJS_SEGTRACE)
-	$(CC) $(LDFLAGS) -o $@ $(OBJS_SEGTRACE)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_SEGTRACE) -lm
 
 $(OUT_CREATURE): $(OBJS_CREATURE)
-	$(CC) $(LDFLAGS) -o $@ $(OBJS_CREATURE)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_CREATURE) -lm
 
 $(OUT_WORLDSIMOBJ): $(OBJS_WORLDSIMOBJ)
-	$(CC) $(LDFLAGS) -o $@ $(OBJS_WORLDSIMOBJ)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_WORLDSIMOBJ) -lm
 
 $(OUT_WORLDTICK): $(OBJS_WORLDTICK)
-	$(CC) $(LDFLAGS) -o $@ $(OBJS_WORLDTICK)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_WORLDTICK) -lm
 
 $(OUT_SHIPS): $(OBJS_SHIPS)
-	$(CC) $(LDFLAGS) -o $@ $(OBJS_SHIPS)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_SHIPS) -lm
 
 $(OUT_ECONOMY): $(OBJS_ECONOMY)
-	$(CC) $(LDFLAGS) -o $@ $(OBJS_ECONOMY)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_ECONOMY) -lm
 
 $(OUT_OFFICE): $(OBJS_OFFICE)
-	$(CC) $(LDFLAGS) -o $@ $(OBJS_OFFICE)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_OFFICE) -lm
 
 $(OUT_TRADEOP): $(OBJS_TRADEOP)
-	$(CC) $(LDFLAGS) -o $@ $(OBJS_TRADEOP)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_TRADEOP) -lm
 
 $(OUT_TRADEBOOK): $(OBJS_TRADEBOOK)
-	$(CC) $(LDFLAGS) -o $@ $(OBJS_TRADEBOOK)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_TRADEBOOK) -lm
 
 $(OUT_OPQUEUE): $(OBJS_OPQUEUE)
-	$(CC) $(LDFLAGS) -o $@ $(OBJS_OPQUEUE)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_OPQUEUE) -lm
 
 $(OUT_TRADEWIN): $(OBJS_TRADEWIN)
-	$(CC) $(LDFLAGS) -o $@ $(OBJS_TRADEWIN)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_TRADEWIN) -lm
 
 $(OUT_WAREHOUSE): $(OBJS_WAREHOUSE)
-	$(CC) $(LDFLAGS) -o $@ $(OBJS_WAREHOUSE)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_WAREHOUSE) -lm
 
 $(OUT_OUTFITTING): $(OBJS_OUTFITTING)
-	$(CC) $(LDFLAGS) -o $@ $(OBJS_OUTFITTING)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_OUTFITTING) -lm
 
 $(OUT_SAVEGAME): $(OBJS_SAVEGAME)
-	$(CC) $(LDFLAGS) -o $@ $(OBJS_SAVEGAME)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_SAVEGAME) -lm
 
 $(OUT_WORLDSAVE): $(OBJS_WORLDSAVE)
-	$(CC) $(LDFLAGS) -o $@ $(OBJS_WORLDSAVE)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_WORLDSAVE) -lm
 
 $(OUT_WORLDSTATE): $(OBJS_WORLDSTATE)
-	$(CC) $(LDFLAGS) -o $@ $(OBJS_WORLDSTATE)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_WORLDSTATE) -lm
 
 $(OUT_ECONTICK): $(OBJS_ECONTICK)
-	$(CC) $(LDFLAGS) -o $@ $(OBJS_ECONTICK)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_ECONTICK) -lm
 
 $(OUT_MTRACK): $(OBJS_MTRACK)
-	$(CC) $(LDFLAGS) -o $@ $(OBJS_MTRACK)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_MTRACK) -lm
 
 build:
 	@mkdir -p $@

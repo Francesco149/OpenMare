@@ -81,21 +81,19 @@ typedef struct {
     int reroute_calls;
     int ambush_calls, ambush_ret;
     int follow_calls, follow_ret;
-    int wares_depart_calls; uint16_t last_dep_src; uint8_t last_dep_dst;
-    int32_t last_dep_ware0;
-    int wares_arrive_calls; uint8_t last_arr_town, last_arr_dst;
-    int moor_calls; uint16_t last_moor_town; uint16_t moor_ret;
-    int unmoor_calls, unmoor_ret;
+    int32_t ledger[16][2][24];   /* per town: +0x370 outbound, +0x670 expected */
+    uint16_t arrivals[16];
+    uint16_t convoy_list[16];          /* town +0x820 heads */
+    uint16_t ship_list[16][2];         /* town +0x81c / +0x81e heads */
+    uint8_t merchant_raw[0x650];
     int distance_ret;
     int repute_calls, last_repute_n, last_repute_done; uint8_t last_repute_m;
     int ledger_calls; int32_t ledger_out, ledger_in;
-    int notice_calls; uint16_t last_notice_code; uint8_t last_notice_to;
-    int32_t last_notice_amount; uint16_t last_notice_arg;
+    int notice_calls; uint8_t last_notice_to; uint8_t last_notice[16];
     int pirate_scan_calls, pirate_scan_ret;
     int pirate_decide_calls, pirate_decide_ret;
     int pirate_engage_calls; uint16_t last_engage_cid;
     int pirate_cruise_calls, pirate_cruise_ret;
-    int moor_ship_calls; uint16_t last_moor_ship_town;
     int view_release_calls;
     int ai_autotrade_calls;
     int fleet_daily_calls;
@@ -200,17 +198,19 @@ static void cb_wreck_alloc(void *ctx, uint16_t cid, uint32_t tick)
 static void cb_wreck_view(void *ctx)
 { ((envstate_t *)ctx)->wreck_view_calls++; }
 
-static void cb_drift(void *ctx, uint16_t leader, uint16_t arg)
+static void cb_drift(void *ctx, uint16_t rec, uint16_t leader, uint16_t arg)
 {
     envstate_t *st = (envstate_t *)ctx;
+    (void)rec;
     st->drift_calls++;
     st->last_drift_leader = leader;
     st->last_drift_arg = arg;
 }
 
-static void cb_human_notify(void *ctx, uint16_t leader)
+static void cb_human_notify(void *ctx, uint16_t rec, uint16_t leader)
 {
     envstate_t *st = (envstate_t *)ctx;
+    (void)rec;
     st->human_notify_calls++;
     st->last_human_leader = leader;
 }
@@ -288,7 +288,7 @@ static void cb_presence(void *ctx, uint8_t town, uint8_t merchant)
 static void cb_route_continue(void *ctx, uint16_t cid)
 { (void)cid; ((envstate_t *)ctx)->route_continue_calls++; }
 
-static void cb_autoroute_arrive(void *ctx, uint16_t cid, uint16_t leader)
+static void cb_autoroute_arrive(void *ctx, uint16_t cid, uint16_t leader, uint8_t town)
 {
     envstate_t *st = (envstate_t *)ctx;
     st->autoroute_arrive_calls++;
@@ -315,42 +315,20 @@ static int cb_follow(void *ctx, uint16_t id)
     return st->follow_ret;
 }
 
-static void cb_wares_depart(void *ctx, uint16_t src, uint8_t dst,
-                            const int32_t wares[24])
-{
-    envstate_t *st = (envstate_t *)ctx;
-    st->wares_depart_calls++;
-    st->last_dep_src = src;
-    st->last_dep_dst = dst;
-    st->last_dep_ware0 = wares[0];
-}
+static int32_t *cb_town_ledger(void *ctx, uint16_t town, int which)
+{ return ((envstate_t *)ctx)->ledger[town & 15][which]; }
 
-static void cb_wares_arrive(void *ctx, uint8_t town, uint8_t dst,
-                            const int32_t wares[24])
-{
-    envstate_t *st = (envstate_t *)ctx;
-    (void)wares;
-    st->wares_arrive_calls++;
-    st->last_arr_town = town;
-    st->last_arr_dst = dst;
-}
+static uint16_t *cb_arrivals(void *ctx, uint16_t town)
+{ return &((envstate_t *)ctx)->arrivals[town & 15]; }
 
-static uint16_t cb_moor(void *ctx, uint16_t town, uint16_t cid)
-{
-    envstate_t *st = (envstate_t *)ctx;
-    (void)cid;
-    st->moor_calls++;
-    st->last_moor_town = town;
-    return st->moor_ret;
-}
+static uint16_t *cb_convoy_list(void *ctx, uint16_t town)
+{ return &((envstate_t *)ctx)->convoy_list[town & 15]; }
 
-static int cb_unmoor(void *ctx, uint16_t town, uint16_t cid)
-{
-    envstate_t *st = (envstate_t *)ctx;
-    (void)town; (void)cid;
-    st->unmoor_calls++;
-    return st->unmoor_ret;
-}
+static uint16_t *cb_ship_list(void *ctx, uint16_t town, int which)
+{ return &((envstate_t *)ctx)->ship_list[town & 15][which & 1]; }
+
+static const uint8_t *cb_merchant_raw(void *ctx, uint8_t m)
+{ (void)m; return ((envstate_t *)ctx)->merchant_raw; }
 
 static int cb_distance(void *ctx, uint8_t a, uint8_t b)
 { (void)a; (void)b; return ((envstate_t *)ctx)->distance_ret; }
@@ -372,16 +350,12 @@ static void cb_ledger(void *ctx, uint8_t m, int income, int32_t amount)
     if (income) st->ledger_in += amount; else st->ledger_out += amount;
 }
 
-static void cb_notice(void *ctx, uint8_t to, uint8_t owner, uint16_t code,
-                      uint8_t dest, int32_t amount, uint16_t arg)
+static void cb_chronicle(void *ctx, uint8_t to, const uint8_t rec[16])
 {
     envstate_t *st = (envstate_t *)ctx;
-    (void)owner; (void)dest;
     st->notice_calls++;
     st->last_notice_to = to;
-    st->last_notice_code = code;
-    st->last_notice_amount = amount;
-    st->last_notice_arg = arg;
+    memcpy(st->last_notice, rec, 16);
 }
 
 static int cb_pirate_scan(void *ctx, uint16_t id)
@@ -413,15 +387,6 @@ static int cb_pirate_cruise(void *ctx, uint16_t cid)
     (void)cid;
     st->pirate_cruise_calls++;
     return st->pirate_cruise_ret;
-}
-
-static uint16_t cb_moor_ship(void *ctx, uint16_t town, uint16_t id)
-{
-    envstate_t *st = (envstate_t *)ctx;
-    (void)id;
-    st->moor_ship_calls++;
-    st->last_moor_ship_town = town;
-    return 0xffff;
 }
 
 static void cb_view_release(void *ctx, uint16_t id)
@@ -460,6 +425,8 @@ static ships_env_t make_env(void)
     ships_env_t env;
     memset(&env, 0, sizeof(env));
     memset(&ES, 0, sizeof(ES));
+    memset(ES.convoy_list, 0xff, sizeof ES.convoy_list);
+    memset(ES.ship_list, 0xff, sizeof ES.ship_list);
     ES.pos_to_town_ret = -1;
     env.ctx = &ES;
     env.player = 0;
@@ -501,19 +468,19 @@ static ships_env_t make_env(void)
     env.ambush_check = cb_ambush;
     env.follow_step = cb_follow;
     env.nav_plot = cb_nav_plot;
-    env.wares_depart = cb_wares_depart;
-    env.wares_arrive = cb_wares_arrive;
-    env.town_moor_convoy = cb_moor;
-    env.town_unmoor_convoy = cb_unmoor;
+    env.town_ledger = cb_town_ledger;
+    env.town_arrivals = cb_arrivals;
+    env.town_convoy_list = cb_convoy_list;
+    env.town_ship_list = cb_ship_list;
+    env.merchant_raw = cb_merchant_raw;
     env.town_distance = cb_distance;
     env.captain_repute = cb_repute;
     env.merchant_ledger = cb_ledger;
-    env.freight_notice = cb_notice;
+    env.chronicle = cb_chronicle;
     env.pirate_scan = cb_pirate_scan;
     env.pirate_decide = cb_pirate_decide;
     env.pirate_engage = cb_pirate_engage;
     env.pirate_cruise = cb_pirate_cruise;
-    env.town_moor_ship = cb_moor_ship;
     env.view_release = cb_view_release;
     env.ai_autotrade = cb_ai_autotrade;
     env.fleet_daily = cb_fleet_daily;
@@ -1970,14 +1937,18 @@ static void test_finish_dock(void)
     s.ships[v].dest_town = 9;
     s.ships[v].counter = 5;
     s.ships[v].convoy = SHIPS_NONE;
+    s.ships[v].wares[0] = 30;
+    ES.ledger[9][1][0] = 20;          /* expected clamps at 0, outbound not */
+    ES.ledger[9][0][0] = 20;
     ship_finish_dock(&s, &env, v, 1234);
     EXPECT(s.ships[v].status == 0, "docked ship idles");
     EXPECT(s.ships[v].anim_rate == 0, "docked ship stops");
     EXPECT(s.ships[v].depart_tick == 1234, "arrival tick recorded");
     EXPECT(s.ships[v].counter == 0, "counter cleared");
-    EXPECT(ES.wares_arrive_calls == 1, "in-transit ledgers reversed");
-    EXPECT(ES.last_arr_town == 4 && ES.last_arr_dst == 9,
-           "ledger towns %u/%u", ES.last_arr_town, ES.last_arr_dst);
+    EXPECT(ES.arrivals[4] == 1, "arrival counted at the town");
+    EXPECT(ES.ledger[9][1][0] == 0 && ES.ledger[9][0][0] == -10,
+           "dest ledgers reversed: expected %d outbound %d",
+           ES.ledger[9][1][0], ES.ledger[9][0][0]);
     EXPECT(ES.event_calls == 1 && ES.last_event_code == 5,
            "lone human ship posts arrival event 5");
 
@@ -2127,21 +2098,23 @@ static void test_disband_freight(void)
     ES.use_gold8 = 1;
     ES.gold8[0] = 1000;
     ES.gold8[1] = 20000;
-    ES.distance_ret = 7;               /* rate = 7*20 = 140 */
+    ES.distance_ret = 7;               /* X = floor(sqrt(7*20)) = 11 */
 
     convoy_disband(&s, &env, 0);
-    /* value = max(50,100)+900 = 1000; charge = ((1000*140+99)/100)*10 = 14000 */
-    EXPECT(ES.gold8[1] == 20000 - 14000, "foreign owner charged 14000, got %d",
+    /* group value = max(50,100)+900 = 1000; charge = 10*((11*floor(sqrt(1000)) + 99)/100)
+     * = 10*((11*31 + 99)/100) = 40 */
+    EXPECT(ES.gold8[1] == 20000 - 40, "foreign owner charged 40, got %d",
            ES.gold8[1]);
-    EXPECT(ES.gold8[0] == 1000 + 14000, "captain collects the total, got %d",
+    EXPECT(ES.gold8[0] == 1000 + 40, "captain collects the total, got %d",
            ES.gold8[0]);
-    EXPECT(ES.ledger_out == 14000 && ES.ledger_in == 14000,
+    EXPECT(ES.ledger_out == 40 && ES.ledger_in == 40,
            "expense/income ledgers move");
     EXPECT(ES.notice_calls == 2, "both sides notified");
-    EXPECT(ES.last_notice_code == 0x31 && ES.last_notice_to == 0,
+    EXPECT(ES.last_notice[4] == 0x31 && ES.last_notice_to == 0,
            "the collect notice (0x31) goes to the captain last");
-    EXPECT(ES.last_notice_amount == 14000 && ES.last_notice_arg == 0x77,
-           "notice payload amount/leader arg");
+    EXPECT(ES.last_notice[8] == 40 && ES.last_notice[14] == 0x77 &&
+           ES.last_notice[10] == 0x77 && ES.last_notice[5] == 5,
+           "notice payload: amount, leader word (+0xe; +0xa kept from the 0x32), dest");
     EXPECT(ES.repute_calls == 1 && ES.last_repute_done == 1 &&
            ES.last_repute_n == 2, "captain reputation for the LAST group of 2");
     EXPECT(s.ships[c].status == 0 && s.ships[c].convoy == SHIPS_NONE,
@@ -2164,13 +2137,12 @@ static void test_disband_moored_abort(void)
     s.free_convoys = SHIPS_NONE;
     s.convoys[0].status = 6;
     s.convoys[0].town = 4;
-    ES.unmoor_ret = 0;                 /* not on the town list */
+    /* town 4's moored list is empty: not on it */
     convoy_disband(&s, &env, 0);
-    EXPECT(ES.unmoor_calls == 1, "unmoor consulted");
     EXPECT(s.convoys[0].status == 6, "retail bails: nothing disbanded");
     EXPECT(s.ships[a].convoy == 0, "member untouched");
 
-    ES.unmoor_ret = 1;                 /* found: proceeds via status 0 */
+    ES.convoy_list[4] = 0;             /* found: proceeds via status 0 */
     convoy_disband(&s, &env, 0);
     EXPECT(s.convoys[0].status == 0xff, "found on the list -> disbanded");
     EXPECT(s.ships[a].convoy == SHIPS_NONE && s.ships[a].status == 0,
@@ -2238,9 +2210,8 @@ static void test_depart_gate(void)
     /* the ported depart prep re-plots the routeless leader: eta = tick */
     EXPECT(s.ships[a].eta_tick == 77, "leader eta re-derived by the prep");
     EXPECT(s.ships[b].eta_tick == 77, "eta copied from the leader");
-    EXPECT(ES.wares_depart_calls == 2, "in-transit adds per manned member");
-    EXPECT(ES.last_dep_src == 3 && ES.last_dep_dst == 9,
-           "in-transit towns");
+    EXPECT(ES.ledger[3][0][0] == 42 && ES.ledger[9][1][0] == 42,
+           "in-transit adds: outbound at the town, expected at the dest");
     EXPECT(s.ships[c].status == 0 && s.ships[c].convoy == SHIPS_NONE,
            "unmanned member dropped to port, status forced 0");
     EXPECT((s.convoys[0].flags32 & 0x4020) == 0x4020, "drop marked");
@@ -2269,6 +2240,7 @@ static void test_pump_reaping(void)
     s.convoys[0].next = SHIPS_NONE;
     s.convoys[0].leader = SHIPS_NONE;  /* dead leader */
     s.convoys[0].status = 0;
+    s.convoys[0].dest_town = 1;        /* not at its dest: members released */
 
     ships_convoy_pump(&s, &env, 1);
     EXPECT(s.convoys[1].status == 0xff, "empty convoy reaped");
@@ -2362,7 +2334,7 @@ static void test_pump_dock_cycle(void)
     EXPECT(s.convoys[0].status == 0, "docked");
     EXPECT(s.ships[a].status == 0 && s.ships[b].status == 0,
            "members finished docking");
-    EXPECT(ES.wares_arrive_calls == 2, "ledgers reversed per member");
+    EXPECT(ES.arrivals[7] == 2, "an arrival per member");
     EXPECT(ES.gold8[0] == 600, "payout credited, got %d", ES.gold8[0]);
     EXPECT(s.convoys[0].payout == 0, "payout cleared");
     EXPECT(ES.last_event_code == 3, "human dock notice (op 3)");
@@ -2377,7 +2349,9 @@ static void test_pump_dock_cycle(void)
     s.convoys[0].prev_town = 7;        /* same leg: no freight charge */
     ships_convoy_pump(&s, &env, 100);
     EXPECT(s.convoys[0].status == 0xff, "mixed convoy disbands after docking");
-    EXPECT(s.ships[a].convoy == SHIPS_NONE, "members released");
+    /* prev == dest: the plain release (asm 0x50a712 → 0x50aa10) */
+    EXPECT(s.ships[a].convoy == SHIPS_NONE && s.ships[a].status == 0,
+           "members released");
     ES.use_gold8 = 0;
     ships_destroy(&s);
 }
@@ -2396,11 +2370,9 @@ static void test_pump_moor(void)
     s.free_convoys = SHIPS_NONE;
     s.convoys[0].status = 4;
     s.convoys[0].town = 5;
-    ES.moor_ret = SHIPS_NONE;
-
     ships_convoy_pump(&s, &env, 1);
-    EXPECT(ES.moor_calls == 1 && ES.last_moor_town == 5,
-           "moored onto town 5's list");
+    EXPECT(ES.convoy_list[5] == 0 && s.convoys[0].next == SHIPS_NONE,
+           "pushed onto town 5's moored list");
     EXPECT(s.convoys[0].status == SHIP_ST_MOORED, "convoy moored");
     EXPECT(s.ships[a].status == SHIP_ST_MOORED, "member moored");
     EXPECT(s.convoy_head >= s.convoys_size, "off the active list");
@@ -2700,15 +2672,16 @@ static void test_depart_prep_and_launch(void)
     EXPECT(s.ships[v].anim_kind == 2, "anim kind folded (>7 -> 2)");
 
     /* launch: wares ledger at the dest, stats, sea order splice */
-    s.ships[v].wares[0] = 500;
-    s.ships[v].wares[1] = -5;            /* negative wares don't count */
+    s.ships[v].wares[0] = 4000;          /* whole units survive the reweigh */
+    s.ships[v].wares[1] = -4000;         /* negative wares don't count */
+    memset(ES.ledger, 0, sizeof ES.ledger);
     ES.use_gold8 = 0;
     ship_launch(&s, &env, v, 2000);
     EXPECT(s.ships[v].status == SHIP_ST_SAILING && s.ships[v].town == 0xff,
            "launched to sea");
     EXPECT(s.ships[v].depart_tick == 2000, "depart tick stamped");
-    EXPECT(ES.wares_depart_calls == 1 && ES.last_dep_src == 9 &&
-           ES.last_dep_dst == 9, "lone-ship ledgers BOTH at the dest");
+    EXPECT(ES.ledger[9][0][0] == 4000 && ES.ledger[9][1][0] == 4000 &&
+           ES.ledger[9][0][1] == 0, "lone-ship ledgers BOTH at the dest, positive wares only");
     EXPECT(s.ships[v].voyages == 1, "voyage counted");
     EXPECT(ES.drop_route_calls >= 1, "player view purge");
 
@@ -2868,13 +2841,12 @@ static void test_port_walk_moor_and_wreck(void)
     s.ships[v].next = w;
     s.ships[w].next = SHIPS_NONE;
     s.port_head = v;
-    ES.moor_ret = SHIPS_NONE;
 
     ships_tick(&s, &env, 1);
     EXPECT(s.ships[v].status == SHIP_ST_MOORED, "transferred to the town");
     EXPECT(s.ships[v].flags136 == 2, "autotrade suspended while moored");
-    EXPECT(ES.moor_ship_calls == 1 && ES.last_moor_ship_town == 4,
-           "moored via the town SHIP-list seam");
+    EXPECT(ES.ship_list[4][1] == v && s.ships[v].next == SHIPS_NONE,
+           "appended to town 4's ship list (+0x81e)");
     /* the human wreck persists, snapped to the harbor */
     EXPECT(s.ships[w].status == SHIP_ST_WRECK, "player wreck persists");
     EXPECT(s.ships[w].crew == 0 && s.ships[w].health == 0, "hulk emptied");

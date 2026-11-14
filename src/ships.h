@@ -237,6 +237,9 @@ typedef struct {
                                * 0xffff (semantics of the region otherwise
                                * unmodeled). calloc'd (0) convoys would let the
                                * derelict path fire; the deserializer maps +0x24. */
+    uint8_t   ff26[20];       /* +0x26..+0x39: the rest of the ctor's 0xff fill
+                               * (FUN_00501680: memset +0x24 16 bytes, +0x34 4
+                               * bytes, +0x38 u16 := 0xffff); unmodeled otherwise */
 } convoy_t;
 
 /* One storm registry slot (retail SHIPS+0x20 + slot*0xc). */
@@ -262,14 +265,17 @@ typedef struct {
 #define ROUTE_STOP_SIZE 0xdcu      /* the ring record stride (pool 0x6dd728) */
 
 /* The SHIPS container (retail fixed singleton @ 0x6dd7a0). */
-typedef struct {
+typedef struct ships_s ships_t;
+struct ships_s {
     ship_t   *ships;          /* +0x04; also holds storms (class-4 entities) */
     uint16_t  ships_size;     /* +0xf4 */
     convoy_t *convoys;        /* +0x08 */
     uint16_t  convoys_size;   /* +0xf6 */
     storm_slot_t storms[SHIPS_STORM_SLOTS]; /* +0x20 */
-    uint16_t  side_count;     /* +0xf2; side-record pool size (pool not modeled) */
-    uint16_t  free_side;      /* +0xe0 (unused until the pool is modeled) */
+    uint16_t  side_count;     /* +0xf2; side-record pool size */
+    uint16_t  free_side;      /* +0xe0; side-pool free head */
+    uint8_t  *side_pool;      /* +0x00; the side records (16 bytes, +0 = the
+                               * free-list link); NULL = not modeled */
     uint16_t  free_ships;     /* +0xe2 */
     uint16_t  free_convoys;   /* +0xe4 */
     uint16_t  free_ships_alt; /* +0xe6; entities freed with flags137 != 0 */
@@ -280,7 +286,12 @@ typedef struct {
     uint16_t  player_sea;     /* +0x102 } zeroed at tick start */
     uint16_t  player_conv_port; /* +0x104 */
     uint16_t  player_conv_sea;  /* +0x106 */
-} ships_t;
+    /* convoy-pool growth (retail FUN_00509ae0: +0x20 records, the new tail
+     * on the free list): NULL = realloc here; set = the owner of the array
+     * grows it (s->convoys must stay valid, convoys_size / free_convoys
+     * updated) — a host whose arrays live elsewhere */
+    void    (*grow_convoys)(ships_t *s);
+};
 
 /*
  * Environment seams — everything the at-sea core reaches OUTSIDE the
@@ -324,6 +335,7 @@ typedef struct {
 
     /* view (class37) */
     void (*view_dirty)(void *ctx);                    /* +0x2b22 = 1 */
+    void (*view_invalidate)(void *ctx);               /* FUN_00453df0: its rect */
     void (*view_drop_route)(void *ctx, uint16_t id);  /* retail 0x44f940 */
     /* the heap a solved route lives on (retail operator delete 0x64f7e2): a
      * route the port did not allocate must go back to its owner's heap.
@@ -367,9 +379,12 @@ typedef struct {
 
     /* the "drifting"/can't-reach nudge (retail 0x51a2c0) and the human-owner
      * autotrade blockade notice (retail 0x4d5900); both address a convoy by
-     * its leader id. Effects are UI/messaging — modeled as counted seams. */
-    void (*drift_nudge)(void *ctx, uint16_t leader_id, uint16_t arg);
-    void (*human_notify)(void *ctx, uint16_t leader_id);
+     * its leader id. Effects are UI/messaging — modeled as counted seams.
+     * rec_id = the record retail passes as `this` / the record argument:
+     * the convoy step's ENTRY leader (retail's v3, which a member death may
+     * have replaced as c->leader), the lone ship itself in the sea walk. */
+    void (*drift_nudge)(void *ctx, uint16_t rec_id, uint16_t leader_id, uint16_t arg);
+    void (*human_notify)(void *ctx, uint16_t rec_id, uint16_t leader_id);
 
     /* derelict spawn (FUN_005029f0) externals: alloc+init a wreck entity from
      * the scheduled-task pool (retail 0x4d8cf0), the on-screen view event
@@ -412,7 +427,10 @@ typedef struct {
      * NB retail's 0x6130b0 args there read a STALE esi (a real engine
      * artifact) — the seam gets the semantic (cid, leader) instead. */
     void (*route_continue)(void *ctx, uint16_t cid);
-    void (*autoroute_arrive)(void *ctx, uint16_t cid, uint16_t leader_id);
+    /* town = the town retail passes on (FUN_005fbfe0's third argument):
+     * the convoy's +0x1e, the lone ship's +0x39 */
+    void (*autoroute_arrive)(void *ctx, uint16_t cid, uint16_t leader_id,
+                             uint8_t town);
     /* the 0x12 come-home re-route (FUN_00611d80 + FUN_005fbfe0); the convoy
      * is already unlinked, prev_town refreshed */
     void (*pirate_reroute)(void *ctx, uint16_t cid, uint16_t leader_id);
@@ -434,24 +452,21 @@ typedef struct {
     uint8_t (*nav_plot)(void *ctx, ship_t *ship, int16_t x0, int16_t y0,
                         int16_t x1, int16_t y1, uint32_t *eta);
 
-    /* town in-transit ware ledgers (economy-records.md): on departure add
-     * the member's 24 wares into src_town+0x370 (outbound) and — when
-     * dest_town is valid — dest_town+0x670 (expected); on finish-dock bump
-     * town+0x996 (arrivals) and subtract the wares from BOTH ledgers at
-     * dest_town (+0x670 clamped at 0, +0x370 not — retail asymmetry). */
-    void (*wares_depart)(void *ctx, uint16_t src_town, uint8_t dest_town,
-                         const int32_t wares[24]);
-    void (*wares_arrive)(void *ctx, uint8_t town, uint8_t dest_town,
-                         const int32_t wares[24]);
+    /* the town in-transit ware ledgers (economy-records.md), raw town
+     * memory: which 0 = +0x370 outbound s32[24], 1 = +0x670 expected
+     * s32[24]; town_arrivals = the u16 +0x996. Retail indexes the town
+     * array with whatever it holds (no bound check) — the port checks
+     * where retail checks and nowhere else. NULL = no ledgers. */
+    int32_t  *(*town_ledger)(void *ctx, uint16_t town, int which);
+    uint16_t *(*town_arrivals)(void *ctx, uint16_t town);
 
-    /* the town moored-convoy list (town+0x820): push returns the old head
-     * (the port stores it into convoy.next); unlink returns 1 when found —
-     * retail ABORTS the disband when the convoy is missing from the list
-     * (a NULL seam counts as found). */
-    uint16_t (*town_moor_convoy)(void *ctx, uint16_t town, uint16_t cid);
-    int  (*town_unmoor_convoy)(void *ctx, uint16_t town, uint16_t cid);
+    /* the town moored-convoy list head (town+0x820, chained through convoy
+     * +8); NULL = none. A moor pushes at the head; a disband of a moored
+     * convoy unlinks it and ABORTS when it is missing (retail). */
+    uint16_t *(*town_convoy_list)(void *ctx, uint16_t town);
 
-    /* town-to-town distance (FUN_00531b70; the freight-rate input) */
+    /* town-to-town distance byte (FUN_00531b70; 0xff when either is not a
+     * town or the table is missing) */
     int  (*town_distance)(void *ctx, uint8_t a, uint8_t b);
 
     /* convoy-captain reputation/XP (FUN_004f9050(n, completed), __thiscall
@@ -462,18 +477,16 @@ typedef struct {
     void (*merchant_ledger)(void *ctx, uint8_t merchant, int income,
                             int32_t amount);
 
-    /* the freight settlement notices (FUN_004d6530 messages 0x31 collected /
-     * 0x32 charged; the impl derives the route words from its own merchant
-     * records — retail builds them from owner+0x19/1a/1c/1d) */
-    void (*freight_notice)(void *ctx, uint8_t to, uint8_t owner, uint16_t code,
-                           uint8_t dest_town, int32_t amount,
-                           uint16_t leader_arg);
+    /* the merchant record's raw bytes (read-only; the freight notice's
+     * route words read +0x19/+0x1a/+0x1c/+0x1d/+0x39c+home); NULL = none */
+    const uint8_t *(*merchant_raw)(void *ctx, uint8_t merchant);
+
+    /* a chronicle record to a merchant (FUN_004d6530 on the pool 0x6dd730):
+     * rec = the 16-byte record image as the port built it from the ctor's
+     * defaults (FUN_0051a850: +1 0x80, +2 0xffff, +4/+5 0xff, +8.. 0) */
+    void (*chronicle)(void *ctx, uint8_t to, const uint8_t rec[16]);
 
     /* ---- ship-walk seams (pm122; the FUN_00506720 port/sea list loops) ---- */
-
-    /* the town moored-SHIP list (town+0x81e, FUN_0052ac80): push returns
-     * the old head (stored into ship->next) */
-    uint16_t (*town_moor_ship)(void *ctx, uint16_t town, uint16_t id);
 
     /* ship-view release (FUN_00613920; the port-walk case-5 row) */
     void (*view_release)(void *ctx, uint16_t id);
@@ -550,6 +563,18 @@ typedef struct {
     int  (*pirate_decide)(void *ctx, uint16_t leader_id);
     void (*pirate_engage)(void *ctx, uint16_t cid);
     int  (*pirate_cruise)(void *ctx, uint16_t cid);
+
+    /* ---- the destructor's owner / town seams (FUN_00507fb0) ---- */
+    /* a fleet-slot ship leaves the five slot chains (FUN_00515f00 each) */
+    void (*fleet_forget)(void *ctx, uint16_t id);
+    /* the merchant's ship-chain head (merchant +0xe; chained through ship
+     * +4); NULL = none */
+    uint16_t *(*merchant_fleet_head)(void *ctx, uint8_t merchant);
+    /* FUN_004f5900 on the merchant after a ship left its chain */
+    void (*merchant_fleet_changed)(void *ctx, uint8_t merchant);
+    /* the town's ship lists (which 0 = town +0x81c, 1 = +0x81e; chained
+     * through ship +6); NULL = none */
+    uint16_t *(*town_ship_list)(void *ctx, uint16_t town, int which);
 } ships_env_t;
 
 /* Static per-type tables, dumped from retail (provenance in ships.c). */
@@ -809,7 +834,7 @@ void convoy_route_continue(ships_t *s, const ships_env_t *env, uint16_t cid);
 
 /*
  * FUN_00519c90 — finish docking: status 0, speed 0, depart_tick = tick,
- * the town in-transit ledgers reversed (env->wares_arrive), counter 0;
+ * the town in-transit ledgers reversed (env->town_ledger), counter 0;
  * a human-owned non-autotrade LONE ship posts arrival event 5.
  */
 void ship_finish_dock(ships_t *s, const ships_env_t *env, uint16_t id,
@@ -834,13 +859,15 @@ void convoy_free(ships_t *s, const ships_env_t *env, uint16_t cid);
 
 /*
  * FUN_0050a580 — disband, with the convoy-captain freight settlement: a
- * merchant-owned MIXED convoy that completed a leg charges every foreign
- * member's owner ((sum max(cargo_value,100)) * dist*20 + 99)/100*10 gold,
- * credits the owner, posts messages 0x31/0x32 and reputation; then frees.
- * A moored (status 6) convoy is first unmoored (env->town_unmoor_convoy —
- * retail ABORTS if it is missing from the town list). DEVIATION: the
- * member-release loops break if the head stops moving (retail would spin
- * forever on a convoy status FUN_00509f80 refuses to release).
+ * merchant-owned MIXED convoy (flags bit1 clear) back at its destination
+ * charges each foreign owner's group 10·((X·⌊√Σ max(cargo_value,100)⌋ + 99)
+ * / 100) gold, X = ⌊√(20·dist(prev, town))⌋ (unsigned arithmetic), credits
+ * the owner, posts chronicle kinds 0x32 / 0x31 and reputation; then frees.
+ * prev == dest (no leg sailed) releases everyone like the not-at-dest case
+ * (reputation for the foreign count, completed = 0). A moored (status 6) convoy is first unmoored (retail ABORTS if it
+ * is missing from the town list). DEVIATION: the member-release loops
+ * break if the head stops moving (retail would spin forever on a convoy
+ * status FUN_00509f80 refuses to release).
  */
 void convoy_disband(ships_t *s, const ships_env_t *env, uint16_t cid);
 

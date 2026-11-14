@@ -87,9 +87,9 @@ static void cb_view_detach(void *c, uint16_t cid, uint16_t dead)
 { (void)c; seam("member_view_detach cid=%u dead=%u", cid, dead); }
 static uint32_t cb_town_flags(void *c, uint8_t t)
 { (void)c; seam("town_flags town=%u -> 0x%x", t, town_flag_words[t]); return town_flag_words[t]; }
-static void cb_nudge(void *c, uint16_t lid, uint16_t arg)
-{ (void)c; seam("drift_nudge leader=%u arg=%u", lid, arg); }
-static void cb_notify(void *c, uint16_t lid) { (void)c; seam("human_notify leader=%u", lid); }
+static void cb_nudge(void *c, uint16_t rec, uint16_t lid, uint16_t arg)
+{ (void)c; (void)rec; seam("drift_nudge leader=%u arg=%u", lid, arg); }
+static void cb_notify(void *c, uint16_t rec, uint16_t lid) { (void)c; (void)rec; seam("human_notify leader=%u", lid); }
 static void cb_wreck_alloc(void *c, uint16_t cid, uint32_t tick)
 { (void)c; seam("wreck_alloc cid=%u tick=%u", cid, tick); }
 static void cb_wreck_event(void *c) { (void)c; seam("view_wreck_event"); }

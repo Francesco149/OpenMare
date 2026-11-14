@@ -14,12 +14,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **5527** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 1708
 - non-thunk engine functions total: 7235 (of 7812 incl. thunks)
-- touched: **317** (5.4% of engine-proper) — tested 271, ported 46
-- code bytes touched: **8.3%** (179,703 / 2,165,454 B of engine-proper)
-- unported: **6918**
+- touched: **319** (5.5% of engine-proper) — tested 273, ported 46
+- code bytes touched: **8.3%** (179,973 / 2,165,454 B of engine-proper)
+- unported: **6916**
 - orphan refs in src/ not in this table: 38 (34 are SGL-DLL `0x05*`, 4 other)
 
-## tested (271) — ported + host unit suite
+## tested (273) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -30,7 +30,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x444d30 | sub_444D30 | 734 | navmap.c, navmap.h, worldload.h |
 | 0x445010 | sub_445010 | 3387 | ships.h, worldsave.c, worldsave.h |
 | 0x4482c0 | sub_4482C0 | 390 | worldsave.c, worldsave.h |
-| 0x453df0 | sub_453DF0 | 56 | ships.c |
+| 0x453df0 | sub_453DF0 | 56 | ships.c, ships.h |
 | 0x45bf80 | sub_45BF80 | 129 | worldsave.c |
 | 0x4778a0 | sub_4778A0 | 290 | ships.h |
 | 0x494990 | sub_494990 | 233 | ships.h |
@@ -58,7 +58,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4d32f0 | gw70_read_4D32F0 | 147 | worldsave.c, worldsave.h |
 | 0x4d4bc0 | worldsave_blk4_read_4D4BC0 | 155 | worldsave.c, worldsave.h |
 | 0x4d4c90 | sub_4D4C90 | 308 | ships.h |
-| 0x4d4dd0 | sub_4D4DD0 | 165 | ships.h |
+| 0x4d4dd0 | sub_4D4DD0 | 165 | ships.c, ships.h |
 | 0x4d4e80 | sub_4D4E80 | 214 | ships.c, ships.h |
 | 0x4d5200 | sub_4D5200 | 1780 | ships.c, ships.h |
 | 0x4d5ab0 | sub_4D5AB0 | 407 | ships.c, ships.h |
@@ -70,6 +70,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4d8dd0 | sub_4D8DD0 | 158 | worldsave.c, worldsave.h |
 | 0x4f3a40 | sub_4F3A40 | 133 | worldsave.c, worldsave.h |
 | 0x4f4100 | merchant_read_4F4100 | 419 | worldsave.c, worldsave.h |
+| 0x4f5900 | sub_4F5900 | 164 | ships.c, ships.h |
 | 0x4f6240 | merchant_base_read_4F6240 | 467 | worldsave.c, worldsave.h |
 | 0x4f6420 | sub_4F6420 | 46 | worldsave.c, worldsave.h |
 | 0x4f6450 | sub_4F6450 | 27 | worldsave.c, worldsave.h |
@@ -142,6 +143,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x514000 | sub_514000 | 1170 | ships.c, ships.h |
 | 0x515360 | sub_515360 | 1008 | ships.h |
 | 0x515d20 | sub_515D20 | 14 | worldcam.c, worldcam.h |
+| 0x515f00 | sub_515F00 | 106 | ships.c, ships.h |
 | 0x516520 | sub_516520 | 793 | worldsave.c, worldsave.h |
 | 0x516840 | ship_free_route_516840 | 103 | ships.c, ships.h |
 | 0x5169c0 | sub_5169C0 | 239 | ships.h |
@@ -181,7 +183,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x529f90 | econ_tick_town_stat_529F90 | 133 | econ_tick.c, econ_tick.h |
 | 0x52a020 | econ_tick_town_monthly_52A020 | 123 | econ_tick.c, econ_tick.h |
 | 0x52a2b0 | town_shipyard_read_52A2B0 | 163 | worldsave.c, worldsave.h |
-| 0x52ac80 | sub_52AC80 | 76 | ships.h |
+| 0x52ac80 | sub_52AC80 | 76 | ships.c |
 | 0x52acd0 | sub_52ACD0 | 751 | ships.c, ships.h |
 | 0x52bbe0 | slot16_read_52BBE0 | 416 | worldsave.c, worldsave.h |
 | 0x52df20 | storage_read_52DF20 | 203 | worldsave.c, worldsave.h |

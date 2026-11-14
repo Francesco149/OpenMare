@@ -13,6 +13,7 @@
 #include "economy.h"           /* econ_barrel_flag / ECON_NGOODS: the shared
                                 * retail 0x672c14 ware-unit table (DRY) */
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -471,68 +472,140 @@ int ship_reweigh(ships_t *s, uint16_t id)
 /* ---- destructor -------------------------------------------------------- */
 
 /*
- * FUN_00507fb0 — unlink from everything, then free. Steps retail runs
- * that are NOT modeled yet (no data model on this side of the seam):
- * the two UI-observer notifications (event 0x17), the side-record pool
- * return, the trade-route ring release (retail 0x4d4dd0), the merchant
- * chain unlink (head merchant+0xe), the per-town list unlinks
- * (town+0x81c/+0x81e), and the convoy resync (retail 0x501be0) after a
- * member unlink. All are documented in the findings doc's destructor
- * section and belong to the state-machine slice.
+ * FUN_00507fb0 — the destructor: unlink the entity from everything, then
+ * push it on a free list. Retail order, each step as retail runs it:
+ *  1. the two open-window purges (event 0x17; env->view_ship_purge owns
+ *     the window-singleton gates);
+ *  2. the route (FUN_00516840);
+ *  3. the side record back to the side pool (SHIPS+0, 16-byte records, +0
+ *     = next; free head SHIPS+0xe0) unless the free list already holds it;
+ *     the ship's +0x42 := 0xffff either way;
+ *  4. the x-order list (unlink when linked, else both links := 0xffff);
+ *  5. the trade-route ring back to the pool (FUN_004d4dd0(pool, idx, 0));
+ *  6. a double free returns here: retail scans the MAIN free list (+0xe2)
+ *     only, so an entity on the alt list (+0xe6) is freed again;
+ *  7. status := 0xff; the owner chain: fleet-slot owners (>= the merchant
+ *     count) leave all five slot chains (FUN_00515f00), merchants their
+ *     +0xe chain (through ship +4) and get FUN_004f5900; owner := 0xff,
+ *     +4 := 0xffff;
+ *  8. the active lists: port, else sea, else the per-town ship lists
+ *     (town +0x81c, then +0x81e, town by town until a town held it). The
+ *     town scan of a FLEET-owned ship starts at town 5 (retail reuses the
+ *     slot loop's counter) — quirk #107;
+ *  9. the convoy member list (+ convoy_resync when unlinked). Retail
+ *     compares the convoy index with the SHIP count (the port also
+ *     requires a valid convoy) and leaves ship +8 as it was;
+ * 10. the free list: +0x137 != 0 → the alt list (+0xe6), else +0xe2.
  */
 void ships_free(ships_t *s, const ships_env_t *env, uint16_t id)
 {
-    ship_t *e = ship_at(s, id);
-    uint16_t *cursor;
+    ship_t *e;
+    uint16_t *cur, v;
+    unsigned t, t0 = 0;
 
-    if (!e)
+    if (id >= s->ships_size)
         return;
-    if (e->status == SHIP_ST_FREE)       /* DEVIATION: cheap double-free
-                                          * guard replacing retail's
-                                          * free-list scan (covers the alt
-                                          * list too, which retail's scan
-                                          * of +0xe2 alone misses) */
-        return;
-
+    e = &s->ships[id];
+    if (env && env->view_ship_purge)
+        env->view_ship_purge(env->ctx, id, 0x17);
     ship_free_route(s, env, id);
-    ships_order_unlink(s, id);
-    e->status = SHIP_ST_FREE;
 
-    /* unlink from whichever active list holds the entity */
-    for (cursor = &s->port_head; *cursor < s->ships_size;
-         cursor = &s->ships[*cursor].next) {
-        if (*cursor == id) {
-            *cursor = e->next;
-            break;
+    if (e->side_record < s->side_count) {
+        uint16_t r = e->side_record;
+        for (v = s->free_side; v < s->side_count && v != r;
+             v = s->side_pool ? *(uint16_t *)(s->side_pool + 16u * v) : SHIPS_NONE)
+            ;
+        if (v >= s->side_count && s->side_pool) {   /* not on the free list */
+            *(uint16_t *)(s->side_pool + 16u * r) = s->free_side;
+            s->free_side = r;
         }
     }
-    for (cursor = &s->sea_head; *cursor < s->ships_size;
-         cursor = &s->ships[*cursor].next) {
-        if (*cursor == id) {
-            *cursor = e->next;
-            break;
-        }
+    e->side_record = SHIPS_NONE;
+
+    if (e->order_prev < s->ships_size || e->order_next < s->ships_size) {
+        ships_order_unlink(s, id);
+    } else {
+        e->order_prev = SHIPS_NONE;
+        e->order_next = SHIPS_NONE;
     }
-    /* convoy membership */
-    if (e->convoy < s->convoys_size) {
-        for (cursor = &s->convoys[e->convoy].members;
-             *cursor < s->ships_size; cursor = &s->ships[*cursor].next) {
-            if (*cursor == id) {
-                *cursor = e->next;
-                break;
+    if (env && e->trade_route < env->trade_route_count) {
+        if (env->route_ring_free)
+            env->route_ring_free(env->ctx, e->trade_route);
+        e->trade_route = SHIPS_NONE;
+    }
+
+    for (v = s->free_ships; v < s->ships_size; v = s->ships[v].next)
+        if (v == id)
+            return;                      /* already free (main list only) */
+
+    e->status = SHIP_ST_FREE;
+    if (!env || e->owner >= env->merchant_count) {
+        if (env && env->fleet_forget)
+            env->fleet_forget(env->ctx, id);   /* the 5 slot chains */
+        t0 = 5;                          /* quirk #107 */
+        e->owner = 0xff;
+    } else {
+        uint8_t m = e->owner;
+        cur = env->merchant_fleet_head ? env->merchant_fleet_head(env->ctx, m) : NULL;
+        if (cur) {
+            while (*cur < s->ships_size) {
+                if (*cur == id)
+                    *cur = e->next_of_merchant;
+                else
+                    cur = &s->ships[*cur].next_of_merchant;
             }
         }
+        e->owner = 0xff;
+        if (env->merchant_fleet_changed)
+            env->merchant_fleet_changed(env->ctx, m);
     }
-    e->convoy = SHIPS_NONE;
     e->next_of_merchant = SHIPS_NONE;
-    e->owner = 0xff;
 
-    if (e->flags137 == 0) {
-        e->next = s->free_ships;
-        s->free_ships = id;
-    } else {
+    for (cur = &s->port_head; *cur < s->ships_size && *cur != id;
+         cur = &s->ships[*cur].next)
+        ;
+    if (*cur >= s->ships_size)
+        for (cur = &s->sea_head; *cur < s->ships_size && *cur != id;
+             cur = &s->ships[*cur].next)
+            ;
+    if (*cur < s->ships_size) {
+        *cur = e->next;
+    } else if (env && env->town_ship_list) {
+        for (t = t0; t < env->town_count; t++) {
+            int found = 0, w;
+            for (w = 0; w < 2; w++) {
+                cur = env->town_ship_list(env->ctx, (uint16_t)t, w);
+                if (!cur)
+                    continue;
+                for (; *cur < s->ships_size && *cur != id;
+                     cur = &s->ships[*cur].next)
+                    ;
+                if (*cur < s->ships_size) {
+                    *cur = e->next;
+                    found = 1;
+                }
+            }
+            if (found)
+                break;
+        }
+    }
+
+    if (e->convoy < s->ships_size && e->convoy < s->convoys_size) {
+        for (cur = &s->convoys[e->convoy].members;
+             *cur < s->ships_size && *cur != id; cur = &s->ships[*cur].next)
+            ;
+        if (*cur < s->ships_size) {
+            *cur = e->next;
+            convoy_resync(s, e->convoy);
+        }
+    }
+
+    if (e->flags137 != 0) {
         e->next = s->free_ships_alt;
         s->free_ships_alt = id;
+    } else {
+        e->next = s->free_ships;
+        s->free_ships = id;
     }
 }
 
@@ -1381,7 +1454,7 @@ int convoy_move_step(ships_t *s, const ships_env_t *env, uint16_t cid,
             env->merchant_is_ai(env->ctx, leader->owner) && env->drift_nudge) {
             uint16_t arg = env->town_count
                 ? (uint16_t)(leader->prev_town % env->town_count) : 0;
-            env->drift_nudge(env->ctx, c->leader, arg);
+            env->drift_nudge(env->ctx, leader_id, c->leader, arg);
         }
         c->flags32 |= 0x80u;
         convoy_stop_members(s, c);
@@ -1523,7 +1596,7 @@ int convoy_move_step(ships_t *s, const ships_env_t *env, uint16_t cid,
                            !env->merchant_is_ai(env->ctx, c->owner);
             if (is_human && (c->flags & 2)) {
                 if ((leader->flags136 & 1) == 1 && env->human_notify)
-                    env->human_notify(env->ctx, c->leader);
+                    env->human_notify(env->ctx, leader_id, c->leader);
                 if (leader->dest_town == (uint8_t)town) {
                     if (env->post_event)
                         env->post_event(env->ctx, c->owner, 3,
@@ -1532,7 +1605,7 @@ int convoy_move_step(ships_t *s, const ships_env_t *env, uint16_t cid,
                     leader->flags136 &= 0xfcu;
                 }
             } else if (env->drift_nudge) {
-                env->drift_nudge(env->ctx, c->leader, (uint16_t)town);
+                env->drift_nudge(env->ctx, leader_id, c->leader, (uint16_t)town);
             }
         }
         /* (retail's fleet-owner else FUN_005172a0 is unreachable here) */
@@ -1970,8 +2043,20 @@ void ship_finish_dock(ships_t *s, const ships_env_t *env, uint16_t id,
     e->status = SHIP_ST_IDLE;
     e->anim_rate = 0;
     e->depart_tick = tick;
-    if (env->wares_arrive)
-        env->wares_arrive(env->ctx, e->town, e->dest_town, e->wares);
+    /* retail: arrivals at the town; both ledgers at the DEST town lose the
+     * cargo (+0x670 clamped at 0, +0x370 not) — no bound checks */
+    if (env->town_arrivals)
+        ++*env->town_arrivals(env->ctx, e->town);
+    if (env->town_ledger) {
+        int32_t *exp = env->town_ledger(env->ctx, e->dest_town, 1);
+        int32_t *out = env->town_ledger(env->ctx, e->dest_town, 0);
+        for (int g = 0; g < 24; g++) {
+            exp[g] -= e->wares[g];
+            out[g] -= e->wares[g];
+            if (exp[g] < 0)
+                exp[g] = 0;
+        }
+    }
     if (e->owner < env->merchant_count && !merchant_is_ai(env, e->owner) &&
         (e->flags136 & 1) == 0 && e->convoy >= s->convoys_size &&
         env->post_event)
@@ -2105,37 +2190,33 @@ void convoy_free(ships_t *s, const ships_env_t *env, uint16_t cid)
     c->status = 0xff;
 }
 
-/* release-until-dry helper (the disband loops); returns the released count
- * of members whose owner differs from the convoy's. */
-static int convoy_release_all(ships_t *s, const ships_env_t *env, convoy_t *c)
-{
-    int foreign = 0;
-    while (c->members < s->ships_size) {
-        uint16_t head = c->members;
-        if (s->ships[head].owner != c->owner)
-            foreign++;
-        convoy_release_member(s, env, head);
-        if (c->members == head)          /* DEVIATION: retail would spin */
-            break;
-    }
-    return foreign;
-}
 
 /* FUN_0050a580 — disband + the convoy-captain freight settlement. */
 void convoy_disband(ships_t *s, const ships_env_t *env, uint16_t cid)
 {
     convoy_t *c = convoy_at(s, cid);
     uint16_t m;
+    uint8_t rec[16];                     /* retail's stack record (0x51a850 ctor) */
+    unsigned n33 = 0;                    /* retail local_48 */
 
     if (!c)
         return;
+    memset(rec, 0, sizeof rec);
+    rec[1] = 0x80; rec[2] = 0xff; rec[3] = 0xff; rec[4] = 0xff; rec[5] = 0xff;
     if (env->view_convoy_close)
         env->view_convoy_close(env->ctx, cid);
 
     if (c->status == 6) {                /* moored: back onto the active list */
-        if (env->town_unmoor_convoy &&
-            !env->town_unmoor_convoy(env->ctx, c->town, cid))
-            return;                      /* retail bails when not on the list */
+        uint16_t *p = env->town_convoy_list
+                      ? env->town_convoy_list(env->ctx, c->town) : NULL;
+        if (p) {
+            while (*p != cid) {
+                if (*p >= s->convoys_size)
+                    return;              /* retail bails when not on the list */
+                p = &s->convoys[*p].next;
+            }
+            *p = c->next;
+        }
         c->next = s->convoy_head;
         s->convoy_head = cid;
         c->status = 0;
@@ -2148,78 +2229,111 @@ void convoy_disband(ships_t *s, const ships_env_t *env, uint16_t cid)
         }
     }
 
-    if (c->owner < env->merchant_count && (c->flags & 2) == 0) {
-        /* the captain-service case (a mixed merchant-owned convoy) */
-        if (c->town < env->town_count && c->town == c->dest_town &&
-            c->prev_town != c->dest_town) {
-            /* completed leg: charge every foreign member's owner */
-            int rate, last_n = 0;
-            int32_t total = 0;
-            uint16_t leader_arg = (c->leader < s->ships_size)
-                                  ? s->ships[c->leader].loss_arg
-                                  : (uint16_t)0xffff;
+    if (c->owner >= env->merchant_count || (c->flags & 2)) {
+        while (c->members < s->ships_size) {
+            uint16_t head = c->members;
+            convoy_release_member(s, env, head);
+            if (c->members == head)
+                break;                   /* DEVIATION: retail would spin */
+        }
+    } else if (c->town < env->town_count && c->town == c->dest_town &&
+               c->prev_town != c->dest_town) {
+        /* back at the destination of a real leg: the captain service is
+         * settled (prev == dest joins the plain release below, asm 0x50a712) */
+        uint32_t total = 0;
+        {
+            int x;
+            uint16_t w35, w36, w37;
+            uint32_t sum = 0;
             if (c->prev_town >= env->town_count)
-                c->prev_town = 0;        /* retail clamp before the distance */
-            rate = env->town_distance
-                   ? (env->town_distance(env->ctx, c->prev_town,
-                                         (uint8_t)c->town) & 0xff) * 20
-                   : 0;
-            while (c->members < s->ships_size) {
-                uint16_t head = c->members;
-                uint8_t ow = s->ships[head].owner;
+                c->prev_town = 0;
+            x = (int)(int64_t)sqrt((double)(20 * (env->town_distance
+                    ? (env->town_distance(env->ctx, c->prev_town, (uint8_t)c->town) & 0xff)
+                    : 0xff)));
+            w35 = (c->leader < s->ships_size) ? s->ships[c->leader].loss_arg
+                                              : (uint16_t)0xffff;
+            if (c->owner >= env->merchant_count) {   /* (unreachable here) */
+                w36 = 1; w37 = 0;
+            } else {
+                const uint8_t *mr = env->merchant_raw
+                                    ? env->merchant_raw(env->ctx, c->owner) : NULL;
+                w36 = mr ? (uint16_t)(mr[0x1a] + (mr[0x39c + mr[0x19]] << 8)) : 0;
+                w37 = mr ? (uint16_t)(mr[0x1d] + (mr[0x1c] << 8)) : 0;
+            }
+            m = c->members;
+            while (m < s->ships_size) {
+                uint8_t ow = s->ships[m].owner;
                 if (ow == c->owner || ow >= env->merchant_count) {
-                    convoy_release_member(s, env, head);
-                    if (c->members == head)
+                    convoy_release_member(s, env, m);
+                    if (c->members == m)
                         break;           /* DEVIATION: retail would spin */
                 } else {
-                    int32_t value = 0, charge;
-                    int n = 0;
-                    uint16_t k = head;
-                    while (k < s->ships_size) {
-                        ship_t *e = &s->ships[k];
-                        uint16_t nx = e->next;
+                    uint32_t v19 = 0;
+                    n33 = 0;
+                    while (m < s->ships_size) {
+                        ship_t *e = &s->ships[m];
                         if (e->owner == ow) {
-                            value += (e->cargo_value < 100) ? 100
-                                                            : e->cargo_value;
-                            n++;
-                            convoy_release_member(s, env, k);
-                            if (c->members == k && e->convoy != SHIPS_NONE)
+                            int32_t cv = e->cargo_value;
+                            v19 += (uint32_t)(cv >= 100 ? cv : 100);
+                            n33++;
+                            convoy_release_member(s, env, m);
+                            if (c->members == m)
                                 break;   /* DEVIATION guard */
-                            k = c->members; /* retail restarts at the head */
+                            m = c->members;   /* retail restarts at the head */
                         } else {
-                            k = nx;
+                            m = e->next;
                         }
                     }
-                    charge = ((value * rate + 99) / 100) * 10;
+                    if (v19 != 0)        /* unsigned, as retail */
+                        v19 = 10u * (((uint32_t)x * (uint32_t)(int64_t)sqrt((double)v19) + 99u) / 100u);
+                    if (env->merchant_ledger)
+                        env->merchant_ledger(env->ctx, ow, 0, (int32_t)v19);
                     if (env->merchant_gold && env->merchant_set_gold)
                         env->merchant_set_gold(env->ctx, ow,
-                            env->merchant_gold(env->ctx, ow) - charge);
-                    total += charge;
-                    if (env->merchant_ledger)
-                        env->merchant_ledger(env->ctx, ow, 0, charge);
-                    if (!merchant_is_ai(env, ow) && env->freight_notice)
-                        env->freight_notice(env->ctx, ow, c->owner, 0x32,
-                                            c->dest_town, charge, leader_arg);
-                    last_n = n;
+                            env->merchant_gold(env->ctx, ow) - (int32_t)v19);
+                    sum += v19;
+                    if (!merchant_is_ai(env, ow) && env->chronicle) {
+                        rec[4] = 0x32;
+                        rec[5] = c->dest_town;
+                        memcpy(rec + 8, &(uint16_t){ (uint16_t)v19 }, 2);
+                        memcpy(rec + 10, &w35, 2);
+                        memcpy(rec + 12, &w36, 2);
+                        memcpy(rec + 14, &w37, 2);
+                        env->chronicle(env->ctx, ow, rec);
+                    }
                 }
+                m = c->members;
             }
-            if (env->captain_repute)     /* retail's local_48 = the LAST group */
-                env->captain_repute(env->ctx, c->owner, last_n, 1);
-            if (env->merchant_gold && env->merchant_set_gold)
-                env->merchant_set_gold(env->ctx, c->owner,
-                    env->merchant_gold(env->ctx, c->owner) + total);
-            if (env->merchant_ledger)
-                env->merchant_ledger(env->ctx, c->owner, 1, total);
-            if (!merchant_is_ai(env, c->owner) && env->freight_notice)
-                env->freight_notice(env->ctx, c->owner, c->owner, 0x31,
-                                    c->dest_town, total, leader_arg);
-        } else {
-            int foreign = convoy_release_all(s, env, c);
-            if (env->captain_repute)
-                env->captain_repute(env->ctx, c->owner, foreign, 0);
+            total = sum;
+        }
+        if (env->captain_repute)
+            env->captain_repute(env->ctx, c->owner, (int)n33, 1);
+        if (env->merchant_gold && env->merchant_set_gold)
+            env->merchant_set_gold(env->ctx, c->owner,
+                env->merchant_gold(env->ctx, c->owner) + (int32_t)total);
+        if (env->merchant_ledger)
+            env->merchant_ledger(env->ctx, c->owner, 1, (int32_t)total);
+        if (!merchant_is_ai(env, c->owner) && env->chronicle) {
+            uint16_t w35 = (c->leader < s->ships_size) ? s->ships[c->leader].loss_arg
+                                                       : (uint16_t)0xffff;
+            /* retail writes +4/+5/+8/+0xe only: +0xa/+0xc keep the last
+             * charged group's words (or the ctor's 0); +0xe = the leader word */
+            rec[4] = 0x31;
+            rec[5] = c->dest_town;
+            memcpy(rec + 8, &(uint16_t){ (uint16_t)total }, 2);
+            memcpy(rec + 14, &w35, 2);
+            env->chronicle(env->ctx, c->owner, rec);
         }
     } else {
-        convoy_release_all(s, env, c);
+        for (m = c->members; m < s->ships_size; m = c->members) {
+            if (s->ships[m].owner != c->owner)
+                n33++;
+            convoy_release_member(s, env, m);
+            if (c->members == m)
+                break;                   /* DEVIATION: retail would spin */
+        }
+        if (c->owner < env->merchant_count && env->captain_repute)
+            env->captain_repute(env->ctx, c->owner, (int)n33, 0);
     }
     convoy_free(s, env, cid);
 }
@@ -2290,8 +2404,17 @@ int convoy_depart_gate(ships_t *s, const ships_env_t *env, uint16_t cid,
             convoy_release_member(s, env, m);
             e->status = SHIP_ST_IDLE;    /* forced AFTER the release (retail) */
         } else {
-            if (env->wares_depart)
-                env->wares_depart(env->ctx, c->town, c->dest_town, e->wares);
+            if (env->town_ledger) {      /* every ware, signed (retail) */
+                int g;
+                if (c->dest_town < env->town_count) {
+                    int32_t *exp = env->town_ledger(env->ctx, c->dest_town, 1);
+                    for (g = 0; g < 24; g++)
+                        exp[g] += e->wares[g];
+                }
+                int32_t *out = env->town_ledger(env->ctx, c->town, 0);
+                for (g = 0; g < 24; g++)
+                    out[g] += e->wares[g];
+            }
             if (e->owner != c->owner)
                 c->flags &= (uint16_t)~2u;
             e->status = SHIP_ST_UNDOCK;
@@ -2589,9 +2712,13 @@ static void convoy_walk(ships_t *s, const ships_env_t *env, uint32_t tick)
                 s->ships[m].status = SHIP_ST_MOORED;
             }
             *cur = c->next;                      /* off the active list */
-            c->next = env->town_moor_convoy
-                      ? env->town_moor_convoy(env->ctx, c->town, cid)
-                      : SHIPS_NONE;
+            {   /* pushed at the head of town +0x820 */
+                uint16_t *p = env->town_convoy_list
+                              ? env->town_convoy_list(env->ctx, c->town) : NULL;
+                c->next = p ? *p : SHIPS_NONE;
+                if (p)
+                    *p = cid;
+            }
             break;
         }
         case 0x09:
@@ -2625,7 +2752,7 @@ static void convoy_walk(ships_t *s, const ships_env_t *env, uint32_t tick)
                         env->presence_clear(env->ctx, (uint8_t)c->town,
                                             c->owner);
                     if (env->autoroute_arrive)
-                        env->autoroute_arrive(env->ctx, cid, c->leader);
+                        env->autoroute_arrive(env->ctx, cid, c->leader, c->prev_town);
                     goto next_no_advance;        /* the seam owns it now */
                 }
                 ships_order_unlink(s, c->leader);
@@ -2757,6 +2884,10 @@ void ships_convoy_pump(ships_t *s, const ships_env_t *env, uint32_t tick)
  */
 static void convoys_grow(ships_t *s)
 {
+    if (s->grow_convoys) {
+        s->grow_convoys(s);
+        return;
+    }
     uint16_t old = s->convoys_size;
     uint16_t nsz = (uint16_t)(old + 0x20);
     uint16_t i;
@@ -2801,6 +2932,7 @@ void convoy_init(ships_t *s, uint16_t cid, uint16_t id, uint16_t flags)
     c->flags = flags;
     convoy_resync(s, cid);               /* derives status/towns/speed */
     c->payout = 0;
+    memset(c->ff26, 0xff, sizeof c->ff26);
     c->word24 = 0xffff;                  /* the 0xff region: suppresses the
                                           * derelict spawn (+0x24..+0x33 and
                                           * +0x34..+0x3b are otherwise
@@ -2942,20 +3074,32 @@ void ship_launch(ships_t *s, const ships_env_t *env, uint16_t id,
     e->town = 0xff;
     if (e->dest_town < env->town_count) {
         int g;
+        /* the lone-ship variant: positive wares only, BOTH ledgers at the
+         * dest town */
+        int32_t *exp = env->town_ledger ? env->town_ledger(env->ctx, e->dest_town, 1) : NULL;
+        int32_t *out = env->town_ledger ? env->town_ledger(env->ctx, e->dest_town, 0) : NULL;
         for (g = 0; g < 24; g++)
-            if (e->wares[g] > 0)
+            if (e->wares[g] > 0) {
+                if (exp) {
+                    exp[g] += e->wares[g];
+                    out[g] += e->wares[g];
+                }
                 total += e->wares[g];
-        if (env->wares_depart)           /* the lone-ship variant: BOTH
-                                          * ledgers at the dest town */
-            env->wares_depart(env->ctx, e->dest_town, e->dest_town, e->wares);
+            }
     }
     ships_order_splice(s, id, s->sea_head);
     if (e->owner < env->merchant_count) {
         if (env->merchant_voyage)
             env->merchant_voyage(env->ctx, e->owner, total, e->capacity);
         e->voyages++;
-        if (e->capacity)
-            e->load_factor_acc += (float)total / (float)e->capacity;
+        /* retail (x87.h): fild total; fstp m32; fild cap; fstp m32; fld; fdiv
+         * m32; fstp m32 q; then q + the m32 accumulator, fstp m32 (a zero
+         * capacity divides to inf, as retail) */
+        {
+            float q = spill32((long double)spill32((long double)total) /
+                              (long double)spill32((long double)(int32_t)e->capacity));
+            e->load_factor_acc = spill32((long double)q + (long double)e->load_factor_acc);
+        }
         if (e->owner == env->player && env->view_drop_route)
             env->view_drop_route(env->ctx, id);
     } else {
@@ -3148,9 +3292,18 @@ static void port_walk(ships_t *s, const ships_env_t *env, uint32_t tick)
             if (e->flags136 == 1)
                 e->flags136 = 2;         /* autotrade suspended while moored */
             e->dirty |= SHIP_DIRTY_STATUS;
-            e->next = env->town_moor_ship
-                      ? env->town_moor_ship(env->ctx, e->town, id)
-                      : SHIPS_NONE;
+            e->next = SHIPS_NONE;
+            {   /* FUN_0052ac80: APPEND at the tail of town +0x81e (no-op when
+                 * the ship is already listed) */
+                uint16_t *p = env->town_ship_list
+                              ? env->town_ship_list(env->ctx, e->town, 1) : NULL;
+                if (p) {
+                    while (*p < s->ships_size && *p != id)
+                        p = &s->ships[*p].next;
+                    if (*p >= s->ships_size)
+                        *p = id;
+                }
+            }
             advance = 0;
             break;
         }
@@ -3224,8 +3377,10 @@ static void sea_walk(ships_t *s, const ships_env_t *env, uint32_t tick)
         case 0x0a: case 0x0b: case 0x16: /* begin sinking */
             e->dirty |= SHIP_DIRTY_DAMAGE;
             e->status = SHIP_ST_WRECK;
-            e->counter = 0;
             e->health = 0;
+            advance = 0;                 /* retail: the cursor stays, the same
+                                          * entity runs again as a wreck (0x11)
+                                          * this tick; the counter is kept */
             break;
         case 0x0f: {
             int ret;
@@ -3238,6 +3393,9 @@ static void sea_walk(ships_t *s, const ships_env_t *env, uint32_t tick)
                 if (e->follow == SHIPS_NONE ||
                     !(env->follow_step && env->follow_step(env->ctx, id)))
                     ships_order_resort(s, id);
+                else
+                    advance = 0;         /* the chase step intervened: retail
+                                          * keeps the cursor (runs it again) */
                 break;
             }
             if (e->health < 1) {         /* lost at sea */
@@ -3246,8 +3404,8 @@ static void sea_walk(ships_t *s, const ships_env_t *env, uint32_t tick)
                 *cur = e->next;
                 e->next = SHIPS_NONE;
                 advance = 0;
-                if (env->view_dirty)
-                    env->view_dirty(env->ctx);       /* FUN_00453df0 */
+                if (env->view_invalidate)
+                    env->view_invalidate(env->ctx);  /* FUN_00453df0 */
                 e->dirty |= SHIP_DIRTY_STATUS;
                 e->status = SHIP_ST_WRECK;
                 e->counter = 0;
@@ -3295,20 +3453,24 @@ static void sea_walk(ships_t *s, const ships_env_t *env, uint32_t tick)
                         if (cid < s->convoys_size)
                             s->convoys[cid].flags = 0x12;
                         if (env->autoroute_arrive)
-                            env->autoroute_arrive(env->ctx, cid, id);
+                            env->autoroute_arrive(env->ctx, cid, id, e->town);
                     }
-                } else if (!autoroute || (tf & 0x4000000u)) {
-                    /* frozen or blockaded: stay at sea */
+                } else if (e->autoroute == 0 || (tf & 0x4000000u)) {
+                    /* frozen or blockaded: stay at sea (retail tests +0x15c
+                     * alone here, not the status) */
                     ship_free_route(s, env, id);
                     e->prev_town = e->town;
                     e->town = 0xff;
                     e->status = SHIP_ST_SAILING;
+                    advance = 0;         /* quirk #108: retail keeps the cursor,
+                                          * so the held ship steps AGAIN this
+                                          * tick (now townless) */
                     if (e->owner < env->merchant_count) {
                         if (!merchant_is_ai(env, e->owner)) {
                             if (e->flags136 != 0 && env->human_notify)
-                                env->human_notify(env->ctx, id);
+                                env->human_notify(env->ctx, id, id);
                         } else if (env->drift_nudge) {
-                            env->drift_nudge(env->ctx, id, e->town);
+                            env->drift_nudge(env->ctx, id, id, e->town);
                         }
                     }
                 } else {
