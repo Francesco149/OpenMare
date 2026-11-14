@@ -845,3 +845,50 @@ same way (NULL-able seams over the unmodeled side pools + town flags).
   0x512d40); `+0x160` char[16] = the name.
 - **Cutlasses** `+0x154` u16; each adds 10 to the hold penalty `+0x11c` (a light weapon 1000). Hand weapons
   (sword / bow / crossbow / carbine) are cargo wares 20–23, 10 units each.
+
+## Convoy trading observed (probe wave 5, 2026-11-14: rd-convoy-trade)
+
+The convoy trade op `0x539300` (opcodes 0x1a buy / 0x19 sell) reached for the first time, from `save:d3f695679db1`
+(lead crayer 109, member snaikka 126; member list head `cv+0xa` = 126):
+- the window's "Convoy" column = the SUM over members; the header = convoy load / capacity (`cv+4`, 66000 = 330 barrels,
+  weapon weight included) labelled with the lead's name;
+- a buy fills members in **member-list order, not the lead first** (here the snaikka, then the crayer): each gets
+  min(its free space, what is left), rounded down to whole barrels / loads (table `0x672c14[good]`); Max is clamped to
+  the convoy's total free space;
+- a sell drains in the same order (list head first);
+- selecting one member alone (the "Ship overview" arrow) trades through the single-ship op on that ship (op 2), not 0x539300.
+
+## A hired pirate (probe wave 5, 2026-11-14: rd-hire-pirate)
+
+From `save:8ef081239342`, the Lübeck tavern pirate ("10 henchmen … demands 50% of the loot", no fee) given the snaikka
+(ship 126) "before Luebeck":
+- the ship leaves the player: owner +0x00 36 → 0xff, out of the player's list (+4 link 0xffff, SHIPS+0x100 drops);
+  captain +0x42 = the pirate's person (29; the person's +0xf owner byte = the player; the tavern list town+0x82e
+  empties); crew + the henchmen;
+- status 2 → **0x12** in a fresh owner-0xff convoy it leads (convoy +0x12 = 0x12, +0x14 = 2); a new convoy each sortie;
+- between sorties it parks off-map at x/y 0x7fff (the hideout, convoy 0xffff) and comes back REFITTED: level +0xf
+  0 → 2, hpmax ×1.4 and full repair, capacity 30,000 → 18,000, ballistas / catapults in the mounts (`ship_wstr` 84),
+  cutlasses +0x154;
+- booty letters ("Your share of the goods and gold amounts to N") credit the money at once: 5,603 (27 Aug), 2,346
+  (8 Sep). The sea map does not draw the hired ship.
+- **The AI-player singleton 0x6e55d0 gets no unit for it**: an object (FUN_00611cd0, 0x1e98 bytes, vtable 0x67ad44)
+  lives there only for the ~5 ticks of a sea battle (seen: world pirate ship 96 vs merchant 30's ship 103) — so an
+  in-game save carries no quirk-#93 unit; that still needs a mission / scenario start.
+
+## A sea battle (probe wave 5, 2026-11-14: rd-sea-battle)
+
+From `save:d3f695679db1` the convoy hunted the pirate crayer "Stoneheart" (Habakuk Beneke; ship 96, owner 0xff,
+status 0x12, wstr 108) around its hideout at world (1079,701) east of Aalborg, by parking on its path and right-
+clicking it (lead `+0x3a` = 96; the chase drops at ~112 units — the convoy is slower). The battle started at ~18 units:
+**convoy + lead status 0x14** ("Your convoy "Taggart" is attacking the crayer "Stoneheart" of the pirate Habakuk
+Beneke."; the "Steer manually" popup auto-closes after ~492 ticks → auto-resolve). Guns (hp 77,299 → 71,522 vs
+106,351 → 104,211), boarding (crews 19 vs 20 → 11 vs 16), the crayer CAPTURED (owner → 0xff, into pirate convoy 8,
+crew split 7 / 7), our convoy dissolved, the snaikka fled (status 0xf). Letter: "Your attack was a total failure!"
+(seekuh 98 % fled, Taggart 91 % captured, Stoneheart 97 %). No money moves. The pirate stays 0x12 throughout;
+GAME_WORLD+0x8a/+0x8b ("battle pending") did not change.
+
+**Why pirates never attacked the player on their own:** the attack decision `0x515360` refuses a human target unless
+`u8([0x6cc3e8]+0x13) + merchant[+0x39c + merchant[+0x19]] >= 2` (a difficulty-style byte + the player's rank in the
+home town, read from the decompile — both 0 here); it also wants the target sailing (0xf/0x10) with cargo, the pirate
+≥ 2000 free hold, the target not faster, `7·(crew + max(crew, wstr))` target ≤ 10·(the same) pirate, and no safe zone
+(`0x50e340`). Ship names: a string at ship +0x160. Pirates: owner 0xff + status 0x12 (owner-0xff status 0x15 = storms).

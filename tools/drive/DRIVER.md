@@ -153,6 +153,15 @@ Nothing is kept unless `--apply` / `--apply-best`.
 - F12 can end without a visible popup: check `speed_mode` in long waits. `--until` on a predicate that is already
   true stops after one tick, mid-click (a button left down): make the wait its own `play`.
 
+- **Convoy trade:** select the convoy by clicking its ship sprite in the harbour (the "Ship overview" arrow selects ONE
+  ship); Space may need pressing twice. Buys fill members in member-list order (`cv_head` first), not the lead first.
+- **Kontor manager:** office tab Total → Employ (391,766); orders in the "Trading Office" tab; he trades once a day at
+  `tick % 256 == 8·town + 7`. Names `mgr_*`.
+- **Pirates** are owner 0xff + status 0x12 (0x15 = storms). They do not attack a low-rank player on their own (0x515360):
+  attack them (park on the path, right-click the pirate; ~18 units starts the battle, convoy status 0x14). A hired pirate
+  takes the ship (owner 0xff), pays booty by letter. The 0x6e55d0 battle object lives ~5 ticks only.
+- Letters: F7 → Personal (1092,317); the top-right banners do not open them.
+
 ## What not to do
 
 - Do not read other runs' movies or `tests/scenarios/*/trace.jsonl` for the inputs of your task: the trace must be

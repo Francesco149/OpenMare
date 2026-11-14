@@ -247,3 +247,24 @@ per-town favour float (+0x124 + town*12) does move: buying 50 salt → −0.185,
   < 0 buy at most |v|, > 0 sell at least v); `+0x7c + 4·good` s32 amount (200 per barrel); `+4..` priority bytes.
   A route stays up only while every round trades something: an empty market halts it whatever the limit
   ("no destination specified" — Lübeck's beer ran out in 5 days in late July).
+
+## The Kontor administrator (probe-manager, 2026-11-14 — rd-manager)
+
+Office record fields (validated by `rd ram mark` / `diff` around each UI edit, readers 0x4ff780 / 0x4fff20):
+
+| office + | meaning |
+|---|---|
+| 0x2d6 u16 | automation flags: bit0 = manager orders active (set by the first order edit; 0x4fff20 then runs the manager trade 0x4ff780 daily); bit1 → 0x4ffc20, bit4 → 0x4ffa30 (unread) |
+| 0x2f2 u16 | the administrator: person index into the pool `[0x6dd7a0]` (stride 16; person +12 = daily wage 10, +10 = skill); ≥ `u16[0x6dd892]` = none |
+| 0x2f4 + 4·G s32 | price limit per unit; the SIGN is the action (0 none, < 0 buy at most \|v\|, > 0 sell at least v) — the same convention as the route stops; default \|v\| = the town's current price |
+| 0x354 + 4·G s32 | target stock (200 per barrel): buy UP TO / sell DOWN TO it; the tab's "Stock" column shows this |
+| 0x3b4 u32 | store bitmask (bit G): "Lock min. store quantity for auto trade ships" — 0x4ff780 does not read it |
+| 0x420 s32 | the manager's balance this week (+ buys, − sales), zeroed at the week roll |
+
+How he trades (0x4ff780, goods 23 → 0), once a day inside the town's daily routine 0x51ba10 (town N's turn at `tick % 256 == 8N + 7`; Lübeck = 79):
+- buy: target − stock, clamped by how much the town supplies before its price passes the limit (0x52ec50); price 0x52e430 × the skill factor 2·(50 − b/43)/100; only if he can pay it all;
+- sell: stock − target, clamped by how far the town takes it before the price falls to the limit (0x52ea80); price 0x52e1d0, no skill factor;
+- booking on the flag-1 path: buys → merchant +0x4b4, sales → +0x4b0 (hand trades use +0x4a0 / +0x49c); each buy updates the office average price +0x3b8.
+
+Observed: 12 Jul (f2125) 19.27 barrels of beer for 873 (limit 46/barrel stopped him short of the 20 target) and 8 barrels of
+salt sold for 230 in the same tick; day 15 the last 146 units of beer for 33. Wage 10/day; the week roll took 222.

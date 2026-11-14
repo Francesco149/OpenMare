@@ -7,6 +7,27 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-11-14 (wave 5) — convoy trading, the Kontor manager, a hired pirate, a sea battle
+
+Four subagent drivers (`tools/drive/tasks/{convoy-trade,manager,hire-pirate,sea-battle}.md`), each `rd check` PASS +
+`rd verify` MATCH (Windows box over wifi), filed as `rd-*`. ~140–250k tokens, 6–15 min per probe.
+
+- **convoy-trade** (from `save:d3f695679db1`): the convoy trade op `0x539300` reached for the first time (buy + sell):
+  the window shows the members' sum; buys fill and sells drain in member-list order, not lead first. `save:d9e2d078596a`.
+- **manager**: hired (10/day); office +0x2f2 person, +0x2f4 limits (sign = action), +0x354 targets, +0x3b4 store bits,
+  +0x2d6 bit0; he trades daily in the town routine at `tick%256 == 8N+7`, booking on the +0x4b0/+0x4b4 pair.
+  economy-records.md. `save:a14b62114a1d`.
+- **hire-pirate**: the snaikka goes owner 0xff / status 0x12 under the pirate captain, refitted at an off-map hideout,
+  two booty letters (+7,949). The 0x6e55d0 object exists only for ~5 ticks of a battle: an in-game save carries no
+  quirk-#93 unit (that still needs a mission start). `save:e66372e2c385`.
+- **sea-battle**: pirates never attack a low-rank player (0x515360 gate read from the decompile), so the convoy hunted
+  Stoneheart (Beneke) and lost — auto-resolve, the crayer captured, the snaikka fled; convoy status 0x14 = in battle.
+  `save:34defd1f5237` (a world with the pirates after a battle).
+- Docs: ships-convoys.md, economy-records.md, ui-map.md; vars.json (+17 names); DRIVER.md facts.
+
+Evidence: `rhost.py det -n 3` PASS on all 4 (1 semantic hash each, Windows real device); `corpus --check
+--bless-missing` 25/25.
+
 ## 2026-11-14 (wave 4) — a convoy, a route that keeps trading, Improve / rename, weapons + the tavern trader
 
 Four subagent drivers (`tools/drive/tasks/{convoy,route-steady,repair,weapons-trader}.md`), each `rd check` PASS +

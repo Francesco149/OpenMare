@@ -27,10 +27,14 @@ deterministic; port functions are verified against it on identical state.
 - ✅ Fourth wave (4 drivers, all PASS / MATCH, filed: rd-convoy, rd-route-steady, rd-repair, rd-weapons-trader): a
   private convoy (lead needs weapon strength ≥ 67), a route trading 19 rounds without halting, Improve / rename, the
   weapon smith + the tavern trader / dealer. Corpus 21. PROGRESS 2026-11-14 (wave 4).
+- ✅ Fifth wave (4 drivers, all PASS / MATCH, filed: rd-convoy-trade, rd-manager, rd-hire-pirate, rd-sea-battle): convoy
+  trading (0x539300 reached), the Kontor manager, a hired pirate, a sea battle lost to Beneke. Corpus 25. PROGRESS
+  2026-11-14 (wave 5).
 - ☐ **★ NEXT: the campaign continues.** Probe tasks (`tools/drive/tasks/`), one behaviour each, from the guide's
-  "every feature" checklist (§6) and `rhost.py coverage` gaps: **convoy trading** from `save:d3f695679db1` (a docked
-  two-ship convoy in Rostock: Space → trade as a convoy — 0x539300, still 0 calls), the Kontor administrator, a sea
-  battle (Beneke is about), the guild (join at ~50k), a public convoy, the career ranks, Repair after damage.
+  "every feature" checklist (§6) and `rhost.py coverage` gaps: **Repair after damage** from `save:34defd1f5237` (the
+  battered snaikka after the battle), a battle WON (a stronger convoy; capture / plunder), a manual battle, the guild
+  (join at ~50k), a public convoy, the career ranks (pirates only attack the player from rank/difficulty sum ≥ 2),
+  a mission start with pirates (the AI-player block in a save: hired pirates and battles leave none).
   Chain by saves (save IN GAME before `rd endsave`); file each accepted run (`rd file`) and bless it on the real
   device. **Don't edit rhost sources (`tools/rhost/*.c`, the port modules it links) while drivers run:** `rd`
   rebuilds on change and the sessions die or fail to link.
@@ -70,7 +74,7 @@ deterministic; port functions are verified against it on identical state.
 - ☐ Grow the corpus where it is blind: ✅ the affordability solver `0x52f3e0` hooked (wave 3); ✅ the office trade ops
   `0x53d2b0` / `0x53d3c0` hooked (8 + 15 calls). Still to hook: the autotrade step `0x518860` (rd-auto-route, rd-route-months) and the monthly town
   tick `0x52a020` (rd-month-boundary). Still 0 calls: favour decay `0x4f9220` (the
-  monthly tick runs but does not reach it: find its gate), convoy trading `0x539300`, `0x503230` (a route ship in a
+  monthly tick runs but does not reach it: find its gate), convoy trading `0x539300` (reached by rd-convoy-trade: hook it), `0x503230` (a route ship in a
   convoy); outfitting, a ship sold / lost, a save with pirates (the AI-player block). The worldsave readers still unreached are sub-readers for records these saves lack.
 - ☐ Re-verify the port's earlier "1:1" claims under rhost shadow: ✅ trade_op ship sell/buy, ✅ worldsave
   (the load chain), ✅ the office trade ops; next ships (the per-tick walk), econ_tick, mtrack.
@@ -96,7 +100,8 @@ deterministic; port functions are verified against it on identical state.
    convoy; buy weapons / outfit a ship; try to buy more than you can pay for; let the date pass a
    month. Alt+F4 / Pause. Then `rhost.py det rh-route-1 -n 3` must PASS (it also compares the saves).
 2. If you have (or can reach) a save where pirates are about, a load of it would exercise the
-   AI-player block, the one loader block no corpus save carries.
+   AI-player block, the one loader block no corpus save carries. (Agents keep trying: a hired pirate and a sea
+   battle leave no unit in a save; a campaign / mission start is the next attempt.)
 3. Glance at a hidden-run shot: `rhost.py run rh-newgame --shot-at 1999` → the PNG in the run dir
    should look like your game (Luebeck, HUD, minimap, evening light).
 <!-- FRONT:END -->

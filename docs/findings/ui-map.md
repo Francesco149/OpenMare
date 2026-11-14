@@ -230,3 +230,21 @@ materials, 5 days, 2,010 bricks/day from 1,005 timber/day taken from the Office;
 Prices, Lübeck 12 Jul 1345: small catapult 329 / sells 164, small ballista 492, large catapult 818, large ballista
 1,307, bombard 1,796, cannon 2,285, cutlass 100 flat; dealer sword 296, bow 235 (rise per purchase). The tavern
 trader's price is for the whole lot (15 loads timber for 562, from the town's stock into the Office).
+
+## Convoy trade window, Kontor manager (probe wave 5, 2026-11-14)
+
+| element | game coords / notes |
+|---|---|
+| sea map, left-click own convoy icon | "Ship overview TOWN": rows Ship 267 / Type 380 / Status 440 from y 153, 20 apart; the arrow at 247 selects that ship ALONE (not the convoy); Sort by 386,218; X 727,218 |
+| convoy select (town view) | left-click the convoy's ship sprite in the harbour (Rostock 285,390) → panel "Convoy NAME" 1054,359 · capacity 1246,359 · goods load 1246,383 · weapon load 1246,408 · members from y 474 |
+| trade window, convoy selected | Space (the first Space after selecting is sometimes ignored: press again), or right-click the docked town on the sea map. Header "TOWN N" 468,307 (N = the town's total stock in barrel-equivalents) · "load/cap LEADNAME" 528,307 (red near full) · columns Goods 380 · Town 422 · Buy 476 · Sell 532 · **Convoy** 598 (sum over members) · Ø-price 677 |
+| mode buttons, convoy in a town with your office (x 1150) | Town ↔ Convoy 457 · Convoy ↔ Office 480 · Town ↔ Office 503 · Weapons 530 (grey for a convoy); none without an office |
+| Trading office → Total, no manager | "Employ administrator" 497,766 → "… A manager costs 10 per day." → Employ 391,766 · Cancel 603,766; hired: "The trading office administrator receives 10 per day.", Dismiss 497,766 |
+| Total tab | balance rows y 408–538 (Rental income, Costs of loan, Land taxes, Trading Office, Manager (Stage N), Other, Total); week x 535, Prognose x 635. The shown Total leaves out the Manager line |
+| Trading Office tab (1150,499) | rows beer 356 … wool 736, 20 apart (click text y + 7); action button 404 (--- → buy ← → sell → ---); qty − 439 / value 469 / + 527 (1 barrel per click); store toggle 548; "max"/"min" 588; price − 599 / value 629 / + 677; X 689,775 |
+| "Talk to pirate" | ship name 497,638; capacity / hull % / crew 437 / 496 / 555 at y 676; `<` 371,666 · `>` 623,666; "all the Hanse" 391,736 · "before Luebeck" 603,736 · X 690,775 → "The pirates take the Snaikka NAME and set sail." |
+| letters | top-right banners do not open them: F7 → Personal 1092,317, rows y 398 / 414 / 430 (x ~1110); letter X 616,705 |
+| sea map flags | blue own · white foreign merchant · **black + number = a pirate convoy**; ~1 px per world unit, recentred on the selected ship |
+| chase / attack | right-click an enemy sprite (`ship_follow` = its id); right-click water = sail to open sea (dest 0xff); left-click a foreign ship = spyglass panel (name 1028,359, owner 1028,379) |
+| "Sea battle" popup | text ~355,512 · Steer manually 476,592 · X 625,592 · auto-closes after ~492 ticks; `parch_vt` 0x66bdd0 |
+| bar icons y 285 | Ship overview 1045 · fast-forward 1085 · News 1125; News → Personal rows from y 398, letter X 583,657 |

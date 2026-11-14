@@ -357,5 +357,69 @@
  "route_lim0": {
   "expr": "s32(route_pool + 0x1c)",
   "note": "route stop 0, good 0 limit (+0x1c + 4*good): 0 = no action, < 0 = buy at most |v|, > 0 = sell at least v — the action IS the sign; amount at +0x7c + 4*good (200 per barrel) (probe-route-steady)"
+ },
+ "cv": {
+  "expr": "u32(0x6dd7a8) + ship_convoy * 0x3c",
+  "note": "the convoy record of myship (stride 0x3c): +4 capacity, +0xa member list head (via ship+6), +0x10 lead, +0x12 status, +0x1c town, +0x1f destination (probe-convoy-trade)"
+ },
+ "cv_town": {
+  "expr": "u16(cv + 0x1c)",
+  "note": "convoy's town; docked = cv_town == T and cv_status == 0 (probe-convoy-trade)"
+ },
+ "cv_status": {
+  "expr": "u16(cv + 0x12)",
+  "note": "convoy status (ship status values: 0 docked, 2 undocking) (probe-convoy-trade)"
+ },
+ "cv_dest": {
+  "expr": "u8(cv + 0x1f)",
+  "note": "convoy destination town (probe-convoy-trade)"
+ },
+ "cv_head": {
+  "expr": "u32(0x6dd7a4) + u16(cv + 0xa) * 0x180",
+  "note": "first ship of the convoy's member list: the convoy trade op 0x539300 fills / drains it FIRST, not the lead (probe-convoy-trade)"
+ },
+ "cv_lead": {
+  "expr": "u32(0x6dd7a4) + u16(cv + 0x10) * 0x180",
+  "note": "the convoy's lead ship record (probe-convoy-trade)"
+ },
+ "mgr_person": {
+  "expr": "u16(my_office + 0x2f2)",
+  "note": "office administrator: person index into the pool [0x6dd7a0] (stride 16; +12 daily wage, +10 skill), >= u16(0x6dd892) = none (probe-manager)"
+ },
+ "mgr_hired": {
+  "expr": "1 if u16(my_office + 0x2f2) < u16(0x6dd892) else 0",
+  "note": "the office has an administrator (probe-manager)"
+ },
+ "mgr_flags": {
+  "expr": "u16(my_office + 0x2d6)",
+  "note": "office automation flags: bit0 = manager orders active (0x4fff20 runs the manager trade 0x4ff780 daily) (probe-manager)"
+ },
+ "mgr_lim0": {
+  "expr": "s32(my_office + 0x2f4)",
+  "note": "manager price limit, good 0 (+0x2f4 + 4*G): 0 none, < 0 buy at most |v|, > 0 sell at least v (probe-manager)"
+ },
+ "mgr_qty0": {
+  "expr": "s32(my_office + 0x354)",
+  "note": "manager target stock, good 0 (+0x354 + 4*G, 200 per barrel): buy up to / sell down to (probe-manager)"
+ },
+ "mgr_store": {
+  "expr": "u32(my_office + 0x3b4)",
+  "note": "bit G = 'Lock min. store quantity for auto trade ships' (probe-manager)"
+ },
+ "mgr_ledger": {
+  "expr": "s32(my_office + 0x420)",
+  "note": "the manager's trade balance this week (+ buys, - sales), zeroed at the week roll (probe-manager)"
+ },
+ "pirate_slot0": {
+  "expr": "u32(0x6e55d0)",
+  "note": "sea-battle / pirate controller slot (FUN_00611cd0): non-zero only for the ~5 ticks of a battle (probe-hire-pirate)"
+ },
+ "ship_follow": {
+  "expr": "u16(ship + 0x3a)",
+  "note": "chase / attack target (right-click a ship on the sea map), 0xffff none (probe-sea-battle)"
+ },
+ "conv_status": {
+  "expr": "u16(u32(0x6dd7a8) + ship_convoy * 0x3c + 0x12)",
+  "note": "the selected ship's convoy status: 0 port, 2 undocking, 0xf sea, 0x14 IN A SEA BATTLE (probe-sea-battle)"
  }
 }
