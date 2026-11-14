@@ -19,6 +19,7 @@
 #include "trade_op.h"
 #include "warehouse.h"
 #include "office.h"
+#include "mtrack.h"
 #include "worldsave.h"
 #include <math.h>
 
@@ -933,6 +934,53 @@ static int __attribute__((thiscall)) w_econ_case0(void *gwp, int week)
     return 0;
 }
 
+/* ---- FUN_00535450 the daily merchant office-presence tracker (src/mtrack.c mtrack_daily), from the world tick ----
+ * __thiscall on SUBOBJ = GAME_WORLD+0xe8, stack (tick). The SUBOBJ image (16-day history ring +0, slot ids +0xa00)
+ * and the 8 slot buffers (heap pointers at +0xa08) are copied into the port's mtrack_t and back; a new slot's
+ * buffer is retail's operator new(0x28) (0x64f7b9) at the port's slot_alloc, in retail's order. */
+#define MT_SUB 0x6de588u
+static uint32_t g_mt_new[MTRACK_SLOTS];
+static int mt_alloc(void *c, unsigned i)
+{ (void)c; g_mt_new[i] = (uint32_t)(uintptr_t)((void *(__cdecl *)(unsigned))(uintptr_t)0x64f7b9u)(MTRACK_SLOT_BUF); return g_mt_new[i] != 0; }
+typedef struct { uint32_t tick; } mk_ctx_t;
+static void mk_retail(void *c) { ((void (__attribute__((thiscall)) *)(void *, uint32_t))(uintptr_t)0x535450u)((void *)MT_SUB, ((mk_ctx_t *)c)->tick); }
+static void mk_port(void *c)
+{
+    static mtrack_t mt;
+    memset(&mt, 0, sizeof mt);
+    memcpy(mt.history, (const void *)(uintptr_t)MT_SUB, MTRACK_HISTORY);
+    memcpy(mt.slot_index, (const void *)(uintptr_t)(MT_SUB + 0xa00), MTRACK_SLOTS);
+    for (int i = 0; i < MTRACK_SLOTS; i++) {
+        uint32_t b = G32(MT_SUB + 0xa08 + 4 * i);
+        if (b) memcpy(mt.slot_buf[i], (const void *)(uintptr_t)b, MTRACK_SLOT_BUF);
+        g_mt_new[i] = 0;
+    }
+    mt.town_dist = (uint8_t *)(uintptr_t)G32(0x6de4a0u + 0x6c);
+    mt.slot_alloc = mt_alloc;
+    gameworld_t gw = gw_view();
+    mtrack_daily(&gw, &mt, ((mk_ctx_t *)c)->tick);
+    memcpy((void *)(uintptr_t)MT_SUB, mt.history, MTRACK_HISTORY);
+    memcpy((void *)(uintptr_t)(MT_SUB + 0xa00), mt.slot_index, MTRACK_SLOTS);
+    for (int i = 0; i < MTRACK_SLOTS; i++) {
+        if (g_mt_new[i]) *(uint32_t *)(uintptr_t)(MT_SUB + 0xa08 + 4 * i) = g_mt_new[i];
+        uint32_t b = G32(MT_SUB + 0xa08 + 4 * i);
+        if (b) memcpy((void *)(uintptr_t)b, mt.slot_buf[i], MTRACK_SLOT_BUF);
+    }
+}
+static void __attribute__((thiscall)) w_mtrack(void *sub, uint32_t tick)
+{
+    hook_t *h = rh_hook_find("mtrack_daily");
+    mk_ctx_t c = { tick };
+    h->calls++;
+    if (sub != (void *)MT_SUB) { rh_hook_diverged(h, "this %p is not SUBOBJ", sub); mk_retail(&c); return; }
+    if (h->mode == 2) { mk_port(&c); return; }
+    if (rh_in_shadow()) { mk_retail(&c); return; }
+    char why[512];
+    int d = rh_shadow_ex(h->name, mk_retail, mk_port, &c, why, sizeof why);
+    if (d > 0) rh_hook_diverged(h, "tick %u — %s", tick, why);
+    else if (d < 0) h->skipped++;
+}
+
 static hook_t HOOKS[] = {
     { "econ_price_sell", 0x52e1d0u, (void *)w_econ_sell, (void *)w_econ_sell, 0, 0, 0, 0, "" },
     { "econ_price_buy",  0x52e430u, (void *)w_econ_buy,  (void *)w_econ_buy,  0, 0, 0, 0, "" },
@@ -950,6 +998,7 @@ static hook_t HOOKS[] = {
     { "ship_move_step", 0x516cc0u, (void *)w_ship_move, (void *)w_ship_move, 0, 0, 0, 0, "" },
     { "ships_tick", 0x506720u, (void *)w_ships_tick, (void *)w_ships_tick, 0, 0, 0, 0, "" },
     { "econ_tick_case0", 0x5315c0u, (void *)w_econ_case0, (void *)w_econ_case0, 0, 0, 0, 0, "" },
+    { "mtrack_daily", 0x535450u, (void *)w_mtrack, (void *)w_mtrack, 0, 0, 0, 0, "" },
     /* the save loader, compare-after (rh_wscheck.c; shadow only) */
     { "ws_pat",       0x549f40u, (void *)rh_ws_pat,       NULL, 0, 0, 0, 0, "", 0 },
     { "ws_gw",        0x52fb60u, (void *)rh_ws_gw,        NULL, 0, 0, 0, 0, "", 0 },

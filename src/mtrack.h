@@ -73,6 +73,10 @@ typedef struct {
     uint8_t  slot_index[MTRACK_SLOTS];          /* SUBOBJ+0xa00: tracked merchant id, or 0xff */
     uint8_t  slot_buf[MTRACK_SLOTS][MTRACK_SLOT_BUF]; /* SUBOBJ+0xa08 heap bufs, inlined */
     uint8_t *town_dist;                         /* GAME_WORLD+0x6c: [tc*tc] bytes (owned), or NULL */
+    /* a newly assigned slot's buffer (retail: operator new(0x28) at SUBOBJ+0xa08+4*slot, the old one
+     * leaked; a failed allocation leaves the slot free). NULL = the inline buffer, always succeeds. */
+    int    (*slot_alloc)(void *ctx, unsigned slot);
+    void    *alloc_ctx;
 } mtrack_t;
 
 /*

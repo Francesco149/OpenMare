@@ -122,8 +122,10 @@ void mtrack_daily(gameworld_t *gw, mtrack_t *mt, uint32_t tick)
             continue;
         for (i = 0; i < MTRACK_SLOTS; i++) {
             if (mt->slot_index[i] >= mc) {          /* free slot (0xff or stale) */
-                mt->slot_index[i] = (uint8_t)m;
-                memset(mt->slot_buf[i], 0x0f, MTRACK_SLOT_BUF);
+                if (!mt->slot_alloc || mt->slot_alloc(mt->alloc_ctx, i)) {
+                    mt->slot_index[i] = (uint8_t)m;
+                    memset(mt->slot_buf[i], 0x0f, MTRACK_SLOT_BUF);
+                }
                 break;
             }
         }
