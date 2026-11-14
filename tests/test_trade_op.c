@@ -595,6 +595,30 @@ static void test_office_buy_clamp_and_afford(void)
     EXPECT(G.merchants[0].gold == 500 - 336, "spent solved cost 336, left %d",
            G.merchants[0].gold);
     EXPECT(o.stock[6] == 400, "warehouse got the affordable amount");
+
+    /* the op record's amount slot (retail op+4): the solve stores its result, 0 when nothing fits */
+    {
+        int32_t a = 1000;
+        world_init();
+        o = mk_office(0, 0);
+        G.towns[0].stock[6] = 2000;
+        G.merchants[0].gold = 500;
+        EXPECT(trade_op_office_buy_op(&G.w, &o, 6, &a, 0) == 400 && a == 400, "office buy: op amount := 400");
+        G.merchants[0].gold = 0;
+        a = 200;
+        EXPECT(trade_op_office_buy_op(&G.w, &o, 6, &a, 0) == 0 && a == 0, "unaffordable office buy: op amount := 0");
+        a = 5000;
+        EXPECT(trade_op_office_sell_op(&G.w, &o, 6, &a, 0) == 400 && a == 400, "office sell clamp: op amount := 400");
+        /* the op's town prices the sale; the office's own town takes the stock */
+        {
+            int t0 = G.towns[0].stock[6], t1 = G.towns[1].stock[6];
+            o.stock[6] = 200;
+            a = 200;
+            trade_op_office_sell_op(&G.w, &o, 6, &a, 1);
+            EXPECT(G.towns[0].stock[6] == t0 + 200 && G.towns[1].stock[6] == t1,
+                   "office sell: stock lands in the office's town, not the op's");
+        }
+    }
     ships_destroy(&G.ships);
 }
 

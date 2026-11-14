@@ -191,6 +191,10 @@ void office_add_cargo(trade_office_t *o, uint16_t good, int amount, int cost);
 
 int trade_op_office_sell(const trade_world_t *w, trade_office_t *office,
                          uint16_t good, int amount);
+/* The retail form: `town_id` = the op's town (op+14: price + bookkeeping); `*op_amount` = the op
+ * record's amount (op+4), rewritten by the holdings clamp exactly where retail stores it. */
+int trade_op_office_sell_op(const trade_world_t *w, trade_office_t *office,
+                            uint16_t good, int32_t *op_amount, uint16_t town_id);
 
 /*
  * op 0x59 (FUN_0053d3c0): the office buys `good` from its town's market into
@@ -199,5 +203,9 @@ int trade_op_office_sell(const trade_world_t *w, trade_office_t *office,
  */
 int trade_op_office_buy(const trade_world_t *w, trade_office_t *office,
                         uint16_t good, int amount);
+/* The retail form: `town_id` = the op's town (op+14: stock clamp, price, solve); the office's own
+ * town loses the stock and books it. `*op_amount` (op+4) takes the clamp and the solve's result. */
+int trade_op_office_buy_op(const trade_world_t *w, trade_office_t *office,
+                           uint16_t good, int32_t *op_amount, uint16_t town_id);
 
 #endif /* OPENMARE_TRADE_OP_H */

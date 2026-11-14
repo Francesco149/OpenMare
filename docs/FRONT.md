@@ -67,13 +67,13 @@ deterministic; port functions are verified against it on identical state.
   save): the NAMES block's merchant fixups (`FUN_004f6420` / `FUN_004f6450`: name pointers +0xe4/+0xe8,
   and merchant +0x1c bit 7 := `+0x1a == 0`), the shared-route re-solve (`FUN_00445010` → ship +0x24 /
   +0x36), the timer opcode-2 date rebase, the AI-trader building walk.
-- ☐ Grow the corpus where it is blind: ✅ the affordability solver `0x52f3e0` hooked (wave 3). Still to hook: the
-  office trade op `0x53d3c0`, the autotrade step `0x518860` (rd-auto-route, rd-route-months) and the monthly town
+- ☐ Grow the corpus where it is blind: ✅ the affordability solver `0x52f3e0` hooked (wave 3); ✅ the office trade ops
+  `0x53d2b0` / `0x53d3c0` hooked (wave 4: 8 + 15 calls). Still to hook: the autotrade step `0x518860` (rd-auto-route, rd-route-months) and the monthly town
   tick `0x52a020` (rd-month-boundary). Still 0 calls: favour decay `0x4f9220` (the
   monthly tick runs but does not reach it: find its gate), convoy trading `0x539300`, `0x503230` (a route ship in a
-  convoy), `0x53d2b0`; outfitting, a ship sold / lost, a save with pirates (the AI-player block). The worldsave readers still unreached are sub-readers for records these saves lack.
+  convoy); outfitting, a ship sold / lost, a save with pirates (the AI-player block). The worldsave readers still unreached are sub-readers for records these saves lack.
 - ☐ Re-verify the port's earlier "1:1" claims under rhost shadow: ✅ trade_op ship sell/buy, ✅ worldsave
-  (the load chain); next ships (the per-tick walk), econ_tick, mtrack, the office trade ops.
+  (the load chain), ✅ the office trade ops; next ships (the per-tick walk), econ_tick, mtrack.
 - ✅ gnu11 audit (`docs/findings/x87-float-semantics.md`): port builds `-std=gnu11`; `src/x87.h`;
   favour decay + the 4 cargo folds rewritten retail-exact, oracle-verified 5×1M, 0 mismatches
   (2 were port bugs under either flag).

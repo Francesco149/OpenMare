@@ -270,69 +270,86 @@ void office_add_cargo(trade_office_t *o, uint16_t good, int amount, int cost)
     }
 }
 
-/* FUN_0053d2b0 — the office sells its own stock into its town's market. */
-int trade_op_office_sell(const trade_world_t *w, trade_office_t *office,
-                         uint16_t good, int amount)
+/* FUN_0053d2b0 — the office sells its own stock into its town's market.
+ * Retail reads two towns: the op's town (op+14) prices the sale and books it; the office's own town
+ * (office+0x2c6) is where the stock lands (equal in normal use: the op is built for the office's town).
+ * The holdings clamp is stored back into the op record (op+4) — `*op_amount`. */
+int trade_op_office_sell_op(const trade_world_t *w, trade_office_t *office,
+                            uint16_t good, int32_t *op_amount, uint16_t town_id)
 {
-    econ_town_t *town;
-    int avail;
+    int amount = *op_amount, avail;
 
     if (good >= ECON_NGOODS || amount <= 0)
         return 0;
     avail = office->stock[good];
     if (avail < amount)                  /* clamp to holdings (retail: no rounding) */
-        amount = avail;
+        *op_amount = amount = avail;
     if (office->town >= w->town_count)    /* nothing moves without a valid town */
         return 0;
-    town = &w->towns[office->town];
 
     /* gold credit + sale bookkeeping only for a real-merchant owner; retail
      * moves the stock regardless (a fleet-owned office just isn't paid) */
     if (office->owner < w->merchant_count) {
-        int gold = econ_price_sell(good, town, amount, w->sell_scarcity);
+        if (town_id >= w->town_count)    /* DEVIATION: retail trusts the op's town */
+            return 0;
+        int gold = econ_price_sell(good, &w->towns[town_id], amount, w->sell_scarcity);
         w->merchants[office->owner].gold += gold;
         if (w->record_sale)
-            w->record_sale(w->book_ctx, office->owner, office->town, good, gold, amount);
+            w->record_sale(w->book_ctx, office->owner, town_id, good, gold, amount);
     }
     office->stock[good] -= amount;
-    town->stock[good]   += amount;
+    w->towns[office->town].stock[good] += amount;
     return amount > 0 ? amount : 0;
 }
 
-/* FUN_0053d3c0 — the office buys from its town's market into its warehouse. */
-int trade_op_office_buy(const trade_world_t *w, trade_office_t *office,
-                        uint16_t good, int amount)
+int trade_op_office_sell(const trade_world_t *w, trade_office_t *office,
+                         uint16_t good, int amount)
+{
+    int32_t a = amount;
+    return trade_op_office_sell_op(w, office, good, &a, office->town);
+}
+
+/* FUN_0053d3c0 — the office buys from its town's market into its warehouse. The op's town (op+14)
+ * gives the stock clamp, the price and the solve; the office's town (office+0x2c6) loses the stock and
+ * books the purchase. The clamp and the solver store into the op record (op+4) — `*op_amount`. */
+int trade_op_office_buy_op(const trade_world_t *w, trade_office_t *office,
+                           uint16_t good, int32_t *op_amount, uint16_t town_id)
 {
     econ_town_t      *town;
     trade_merchant_t *merch;
-    int stock, cost, commit = 0;
+    int stock, cost, amount = *op_amount;
 
     if (good >= ECON_NGOODS || amount <= 0)
         return 0;
-    if (office->town >= w->town_count ||       /* DEVIATION: bound the indices — */
-        office->owner >= w->merchant_count)    /* retail trusts a valid office owner */
+    if (town_id >= w->town_count || office->town >= w->town_count ||   /* DEVIATION: bound the  */
+        office->owner >= w->merchant_count)                             /* indices retail trusts */
         return 0;
-    town  = &w->towns[office->town];
+    town  = &w->towns[town_id];
     merch = &w->merchants[office->owner];
 
     stock = town->stock[good];
     if (stock < amount)                        /* clamp to town stock (whole units) */
-        amount = round_down_unit(good, stock);
+        *op_amount = amount = round_down_unit(good, stock);
 
     cost = econ_price_buy(good, town, amount);
-    if (cost <= merch->gold) {                 /* affordable as-is (commits even */
-        commit = 1;                            /* when amount==0 — faithful no-op) */
-    } else {
+    if (merch->gold < cost) {                  /* retail solves in place on op+4 */
         econ_solve_affordable(good, town, merch->gold, &cost, &amount);
-        if (amount > 0)
-            commit = 1;
+        *op_amount = amount;
+        if (amount <= 0)
+            return 0;
     }
-    if (commit) {
-        office_add_cargo(office, good, amount, cost);
-        town->stock[good] -= amount;
-        merch->gold       -= cost;
-        if (w->record_purchase)
-            w->record_purchase(w->book_ctx, office->owner, office->town, good, cost, amount);
-    }
+    /* affordable as-is commits even when amount == 0 (a faithful no-op) */
+    office_add_cargo(office, good, amount, cost);
+    w->towns[office->town].stock[good] -= amount;
+    merch->gold -= cost;
+    if (w->record_purchase)
+        w->record_purchase(w->book_ctx, office->owner, office->town, good, cost, amount);
     return amount > 0 ? amount : 0;
+}
+
+int trade_op_office_buy(const trade_world_t *w, trade_office_t *office,
+                        uint16_t good, int amount)
+{
+    int32_t a = amount;
+    return trade_op_office_buy_op(w, office, good, &a, office->town);
 }

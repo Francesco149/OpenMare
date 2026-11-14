@@ -17,6 +17,7 @@
 #include "ships.h"
 #include "trade_op.h"
 #include "warehouse.h"
+#include "office.h"
 #include "worldsave.h"
 #include <math.h>
 
@@ -96,12 +97,52 @@ static void __attribute__((thiscall)) w_favour_decay(void *merchant, int slot, u
  * 16 bytes are saved / restored here, and compared. The return value (retail: a leftover AX) is unused by every
  * caller of the dispatcher, which returns it unexamined. */
 typedef int (__attribute__((thiscall)) *op_fn_t)(void *);
-typedef struct { uint8_t *op; int sell; uint8_t pre[16], ret[16]; int r; char why[64]; } trade_ctx_t;
+typedef struct { uint8_t *op; int sell, office; uint8_t pre[16], ret[16]; int r; char why[64]; } trade_ctx_t;
 static void trade_retail(void *c)
 {
     trade_ctx_t *t = c;
-    t->r = ((op_fn_t)(uintptr_t)(t->sell ? 0x537340u : 0x537450u))(t->op);
+    uint32_t va = t->office ? (t->sell ? 0x53d2b0u : 0x53d3c0u) : (t->sell ? 0x537340u : 0x537450u);
+    t->r = ((op_fn_t)(uintptr_t)va)(t->op);
     memcpy(t->ret, t->op, 16);
+}
+
+/* The office trade ops (FUN_0053d2b0 sell / FUN_0053d3c0 buy, opcodes 0x58 / 0x59): the same 16-byte op record,
+ * +10 = the merchant, +14 = the town. Retail resolves the office with FUN_005308a0(merchant, town, 0) — the port's
+ * office_find over the retail chain (offices GAME_WORLD+0x74 stride 0x44c, sentinel GAME_WORLD+0x8, town head
+ * town+0x784, owner +0x2c4, next +0x2ca) — then works on the trade_office_t view (stock +0x4, avg +0x3b8, owner
+ * +0x2c4, town +0x2c6), written back after. */
+#define OFFICE_STRIDE 0x44cu
+#define RV_MAX_OFFICES 4096
+static uint32_t office_resolve(uint16_t merchant, uint16_t town)
+{
+    static office_link_t links[RV_MAX_OFFICES];
+    static uint16_t heads[RV_MAX_TOWNS];
+    uint16_t sent = G16(0x6de4a0u + 0x08), nt = G16(0x6de4a0u + 0x10), nm = G16(0x6de4a0u + 0x0a);
+    uint32_t offices = G32(0x6de4a0u + 0x74), towns = G32(0x6de4a0u + 0x68);
+    if (sent > RV_MAX_OFFICES || nt > RV_MAX_TOWNS) return 0;
+    for (unsigned i = 0; i < sent; i++) {
+        links[i].owner = G16(offices + i * OFFICE_STRIDE + 0x2c4);
+        links[i].next = G16(offices + i * OFFICE_STRIDE + 0x2ca);
+    }
+    for (unsigned t = 0; t < nt; t++) heads[t] = G16(towns + t * 0x9f8u + 0x784);
+    uint16_t i = office_find(links, sent, heads, nt, nm, town, merchant);
+    return i == OFFICE_NONE ? 0 : offices + i * OFFICE_STRIDE;
+}
+static int office_port_run(trade_ctx_t *t, rv_world_t *w, int32_t *amount, uint16_t good, uint16_t merchant, uint16_t town)
+{
+    if (good >= 0x18 || *amount <= 0) return 0;     /* retail gates before the lookup */
+    uint32_t r = office_resolve(merchant, town);
+    if (!r) return 0;
+    static trade_office_t o;
+    memset(&o, 0, sizeof o);
+    memcpy(o.stock, (const void *)(uintptr_t)(r + 0x4), sizeof o.stock);
+    memcpy(o.avg_price, (const void *)(uintptr_t)(r + 0x3b8), sizeof o.avg_price);
+    o.owner = G16(r + 0x2c4); o.town = G8(r + 0x2c6);
+    int got = t->sell ? trade_op_office_sell_op(&w->tw, &o, good, amount, town)
+                      : trade_op_office_buy_op(&w->tw, &o, good, amount, town);
+    memcpy((void *)(uintptr_t)(r + 0x4), o.stock, sizeof o.stock);
+    memcpy((void *)(uintptr_t)(r + 0x3b8), o.avg_price, sizeof o.avg_price);
+    return got;
 }
 static int trade_port_run(trade_ctx_t *t)
 {
@@ -109,7 +150,8 @@ static int trade_port_run(trade_ctx_t *t)
     if (!w) return -1;
     int32_t amount; uint16_t good, ship, town;
     memcpy(&amount, t->op + 4, 4); memcpy(&good, t->op + 8, 2); memcpy(&ship, t->op + 10, 2); memcpy(&town, t->op + 14, 2);
-    int got = t->sell ? trade_op_sell_op(&w->tw, ship, good, &amount, town) : trade_op_buy_op(&w->tw, ship, good, &amount, town);
+    int got = t->office ? office_port_run(t, w, &amount, good, ship, town)
+            : t->sell ? trade_op_sell_op(&w->tw, ship, good, &amount, town) : trade_op_buy_op(&w->tw, ship, good, &amount, town);
     memcpy(t->op + 4, &amount, 4);       /* op+4 rewritten where retail stores it (trade_op_*_op) */
     rv_world_store(w);
     return got;
@@ -120,10 +162,10 @@ static void trade_port(void *c)
     memcpy(t->op, t->pre, 16);
     if (trade_port_run(t) < 0) rh_shadow_abort("rh_views caps");
 }
-static int w_trade(hook_t *h, void *op, int sell)
+static int w_trade(hook_t *h, void *op, int sell, int office)
 {
     h->calls++;
-    trade_ctx_t c = { .op = op, .sell = sell };
+    trade_ctx_t c = { .op = op, .sell = sell, .office = office };
     memcpy(c.pre, op, 16);
     if (h->mode == 2) {
         int r = trade_port_run(&c);
@@ -141,12 +183,15 @@ static int w_trade(hook_t *h, void *op, int sell)
     }
     if (d > 0) {
         int32_t a; uint16_t g, sh, tw; memcpy(&a, c.pre + 4, 4); memcpy(&g, c.pre + 8, 2); memcpy(&sh, c.pre + 10, 2); memcpy(&tw, c.pre + 14, 2);
-        rh_hook_diverged(h, "%s ship %u good %u amount %d town %u — %s", sell ? "sell" : "buy", sh, g, (int)a, tw, why);
+        rh_hook_diverged(h, "%s %s %u good %u amount %d town %u — %s", sell ? "sell" : "buy", office ? "merchant" : "ship",
+                         sh, g, (int)a, tw, why);
     } else if (d < 0) h->skipped++;
     return c.r;
 }
-static int __attribute__((thiscall)) w_trade_sell(void *op) { return w_trade(&HOOKS[3], op, 1); }
-static int __attribute__((thiscall)) w_trade_buy(void *op) { return w_trade(&HOOKS[4], op, 0); }
+static int __attribute__((thiscall)) w_trade_sell(void *op) { return w_trade(&HOOKS[3], op, 1, 0); }
+static int __attribute__((thiscall)) w_trade_buy(void *op) { return w_trade(&HOOKS[4], op, 0, 0); }
+static int __attribute__((thiscall)) w_office_sell(void *op) { return w_trade(&HOOKS[6], op, 1, 1); }
+static int __attribute__((thiscall)) w_office_buy(void *op) { return w_trade(&HOOKS[7], op, 0, 1); }
 
 /* ---- FUN_0052f3e0 the buy-price inverse solver (src/economy.c econ_solve_affordable), from the buy ops ----
  * __stdcall (good, town, budget, int *cost, int *amount), retn 14h; pure: it reads the town through
@@ -174,6 +219,8 @@ static hook_t HOOKS[] = {
     { "trade_op_sell",   0x537340u, (void *)w_trade_sell, (void *)w_trade_sell, 0, 0, 0, 0, "" },
     { "trade_op_buy",    0x537450u, (void *)w_trade_buy,  (void *)w_trade_buy,  0, 0, 0, 0, "" },
     { "econ_solve_affordable", 0x52f3e0u, (void *)w_solve, (void *)w_solve, 0, 0, 0, 0, "" },
+    { "trade_op_office_sell", 0x53d2b0u, (void *)w_office_sell, (void *)w_office_sell, 0, 0, 0, 0, "" },
+    { "trade_op_office_buy",  0x53d3c0u, (void *)w_office_buy,  (void *)w_office_buy,  0, 0, 0, 0, "" },
     /* the save loader, compare-after (rh_wscheck.c; shadow only) */
     { "ws_pat",       0x549f40u, (void *)rh_ws_pat,       NULL, 0, 0, 0, 0, "", 0 },
     { "ws_gw",        0x52fb60u, (void *)rh_ws_gw,        NULL, 0, 0, 0, 0, "", 0 },
