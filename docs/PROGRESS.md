@@ -26,6 +26,11 @@ candidate milestones are. Engine specifics belong in
     two pirates + a prize), saved in game and loaded back — **the first corpus save carrying the AI-player block**
     (quirk #93 runtime note). `save:80e4801df1a6`. The unit is freed within ~3 game days.
 - vars.json +7 names (reliability, rank_home, notices, ship_spend, cv_free_head / cv_active_head, aip_count).
+- **The loader on the first mission save:** rd-campaign-blackdeath made two loader checks diverge for the first time —
+  `ws_aiplayers` (the player's embedded node graph, `0x61a1d0` / `0x619450`, which earlier ports had taken for
+  global nav state) and `ws_gw` (the AI-trader building walk inside `0x627ad0`: `0x5252f0`, `0x632780`, `0x62b2b0`,
+  `0x62e810`, skipped as "derived" until a save had AI traders owning buildings). Both ported; full verify: every
+  loader check 0 divergences (16 loads / 15 scenarios).
 - Tool notes (FRONT): `rd text` on the sea map needs an on-screen filter; no "panel settled" signal; `--until` + F12
   overshoots; a cross-run `rd ram diff`; `rd eval` at a past frame (already listed).
 

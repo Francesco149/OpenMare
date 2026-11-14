@@ -801,18 +801,208 @@ static const uint8_t *town_read(ws_town_t *t, uint8_t *gw, const uint8_t *cur,
     return cur;
 }
 
+/* FUN_0051f1f0 — a town's building entry (8 B: +0 x, +1 y, +2 owner code,
+ * +3 type, +4 u16 next, +6 flag), NULL past the capacity u16 +0x776 */
+static const uint8_t *town_bld(const ws_town_t *t, uint32_t i)
+{
+    if (i >= ws_u16(t->raw, 0x776) || !t->bld) return NULL;
+    return t->bld + (size_t)i * WS_BLD_ENTRY;
+}
+
+/* FUN_004fcfe0 on the town map object (+0x7a4): slot a's two bytes
+ * (+0x7b0 + 2a) inside the grid's w (+0x7a8) / h (+0x7ac) */
+static int town_map_ok(const ws_town_t *t, unsigned a)
+{
+    if (a > 3) return 0;
+    return (int32_t)t->raw[0x7b0 + 2 * a] < (int32_t)ws_u32(t->raw, 0x7a8) &&
+           (int32_t)t->raw[0x7b1 + 2 * a] < (int32_t)ws_u32(t->raw, 0x7ac);
+}
+
+/* FUN_005252f0 — a town's code for the walk: with the head +0x766 inside
+ * the list, 1 when the chain from +0x768 reaches a 0xfe-owned entry, else 0
+ * (and 0 when the head entry is >= 0xfe); otherwise from the map slots:
+ * 2 / 1 / 0, or 0xff */
+static uint8_t town_bld_code(const ws_town_t *t)
+{
+    uint16_t n = ws_u16(t->raw, 0x776), i;
+    if (ws_u16(t->raw, 0x766) < n) {
+        if (t->bld[(size_t)ws_u16(t->raw, 0x766) * WS_BLD_ENTRY + 2] >= 0xfe) return 0;
+        i = ws_u16(t->raw, 0x768);
+        if (i >= n) return 0;
+        while (t->bld[(size_t)i * WS_BLD_ENTRY + 2] != 0xfe) {
+            i = ws_u16(t->bld + (size_t)i * WS_BLD_ENTRY, 4);
+            if (i >= n) return 0;
+        }
+        return 1;
+    }
+    if (!town_map_ok(t, 2)) return 2;
+    if (!town_map_ok(t, 1)) return 1;
+    return (uint8_t)-town_map_ok(t, 0);
+}
+
+/* FUN_00632780 — the anchor tiles from the selected building (+0x244 +
+ * 4*ai[0x6d]): +0x8..+0xe, +0x5a2..+0x5a8, +0x5ca..+0x5d2. 16-bit stores. */
+static int ai_anchor(uint8_t *ai, const ws_town_t *t)
+{
+    uint32_t bi = ws_u32(ai, 0x244 + 4u * ai[0x6d]);
+    const uint8_t *b = town_bld(t, bi);
+    uint8_t x, y, ty;
+    uint16_t v4, cell_x;
+    int32_t gi;
+    if (!b) return 1;
+    x = b[0]; y = b[1]; ty = b[3];
+    v4 = (uint16_t)(y - 3);
+    wr_u16(ai, 0x0a, v4);
+    if ((ty == 55 || ty == 52) && (v4 & 1) == 0)      wr_u16(ai, 0x08, (uint16_t)(x + 1));
+    else if ((ty == 56 || ty == 53) && (v4 & 1) == 1) wr_u16(ai, 0x08, (uint16_t)(x - 1));
+    else                                               wr_u16(ai, 0x08, x);
+    wr_u16(ai, 0x5a2, (uint16_t)((ty == 55 || ty == 52) ? x + 2 : x - 2));
+    wr_u16(ai, 0x5a4, (uint16_t)(y - 4));
+    wr_u16(ai, 0x5a6, x);
+    wr_u16(ai, 0x5a8, y);
+    wr_u16(ai, 0x0c, x);
+    wr_u16(ai, 0x0e, (uint16_t)(y - 4));
+    /* the grid byte at column +0xc (u16), row y-4 (signed), stride h */
+    cell_x = ws_u16(ai, 0x0c);
+    gi = (int32_t)cell_x * (int32_t)ws_u32(t->raw, 0x7ac) + ((int32_t)y - 4);
+    if (!t->grid || gi < 0 ||
+        gi >= (int32_t)ws_u32(t->raw, 0x7a8) * (int32_t)ws_u32(t->raw, 0x7ac))
+        return 0;                    /* DEVIATION: retail reads outside the grid */
+    if (t->grid[gi] & 0x80) {
+        int r = (ty == 55 || ty == 52);
+        ai[0x5d2] = r ? 0xe0 : 0x20;
+        wr_u16(ai, 0x5ca, (uint16_t)(r ? x + 1 : x - 1));
+        wr_u16(ai, 0x5cc, (uint16_t)(r ? x + 3 : x - 3));
+        wr_u16(ai, 0x5ce, y);
+        wr_u16(ai, 0x5d0, (uint16_t)(y - 4));
+    } else {
+        int r = (ty == 55 || ty == 52);
+        uint16_t v11 = ws_u16(ai, 0x08);
+        wr_u16(ai, 0x0e, (uint16_t)(ws_u16(ai, 0x0e) + 3));
+        wr_u16(ai, 0x0c, (uint16_t)(r ? v11 + 1 : v11 - 1));
+        ai[0x5d2] = r ? 0x60 : 0xa0;
+        wr_u16(ai, 0x5cc, (uint16_t)(r ? v11 + 1 : v11 - 1));
+        wr_u16(ai, 0x5ca, (uint16_t)(r ? v11 - 1 : v11 + 1));
+        wr_u16(ai, 0x5ce, ws_u16(ai, 0x0a));
+        wr_u16(ai, 0x5d0, (uint16_t)(ws_u16(ai, 0x0a) - 4));
+    }
+    return 1;
+}
+
+/* FUN_0062b2b0 — when u16 ai+0x242 != 0, rebuild the +0x250 list: every
+ * free (+6 == 0) type-50/51 building of the used chain (+0x768) within
+ * (2dx)^2 + (dy-2)^2 <= 72 of the selected building; the count becomes the
+ * number found. (Retail reallocs to the SAVED count and appends past it if
+ * more match — a heap overrun; the port sizes by the matches.) */
+static int ai_near_rebuild(uint8_t *ai, ws_townext_t *tx, const ws_town_t *t)
+{
+    uint16_t n = ws_u16(t->raw, 0x776), found = 0;
+    uint32_t i;
+    const uint8_t *sel;
+    free(tx->ai_near);
+    tx->ai_near = NULL;
+    if (ws_u16(ai, 0x242) == 0) return 1;
+    i = ws_u16(t->raw, 0x768);
+    if (i >= n) { wr_u16(ai, 0x242, 0); return 1; }
+    sel = town_bld(t, ws_u32(ai, 0x244 + 4u * ai[0x6d]));
+    do {
+        const uint8_t *b = town_bld(t, i);
+        if (b[6] == 0 && (b[3] == 50 || b[3] == 51)) {
+            int dx, dy;
+            if (!sel) return 0;      /* retail dereferences NULL */
+            dx = 2 * ((int)sel[0] - (int)b[0]);
+            dy = (int)sel[1] - (int)b[1] - 2;
+            if (dx * dx + dy * dy <= 72) {
+                void *q = realloc(tx->ai_near, (size_t)(found + 1) * 12);
+                if (!q) return 0;
+                tx->ai_near = q;
+                memset(tx->ai_near[found], 0, 12);
+                tx->ai_near[found][0] = (uint8_t)found;
+                memcpy(tx->ai_near[found] + 8, &i, 4);
+                found++;
+            }
+        }
+        i = ws_u16(b, 4);
+    } while (i < n);
+    wr_u16(ai, 0x242, found);
+    return 1;
+}
+
+/* FUN_0062e810 — pick ai+0x6c from the +0x250 list: (town u32 +0x2e0) mod
+ * the number of free type-50 entries (else type-51), advanced past every
+ * entry of the other kind up to it */
+static int ai_near_pick(uint8_t *ai, const ws_townext_t *tx, const ws_town_t *t)
+{
+    uint16_t cnt = ws_u16(ai, 0x242), k;
+    uint32_t n50 = 0, n51 = 0, j;
+    uint8_t want;
+    if (!cnt) return 1;
+    for (k = 0; k < cnt; k++) {
+        const uint8_t *b = town_bld(t, ws_u32(tx->ai_near[k], 8));
+        if (!b) return 0;
+        if (b[6] == 0) { if (b[3] == 50) n50++; else n51++; }
+    }
+    want = n50 ? 50 : 51;
+    if (!(n50 ? n50 : n51)) return 0;        /* retail divides by zero */
+    ai[0x6c] = (uint8_t)((int32_t)ws_u32(t->raw, 0x2e0) % (int32_t)(n50 ? n50 : n51));
+    for (j = 0; j <= ai[0x6c]; j++) {
+        const uint8_t *b;
+        if (j >= cnt) return 0;      /* retail reads past the list */
+        b = town_bld(t, ws_u32(tx->ai_near[j], 8));
+        if (!b) return 0;
+        if (b[6] != 0 || b[3] != want) ai[0x6c]++;
+    }
+    return 1;
+}
+
+/* FUN_00627ad0's building walk: three building indices (+0x244/+0x248/
+ * +0x24c), each walk stopping at a type 52/53/55/56 building owned by
+ * code 255 - town_bld_code, then the anchors and the near list. */
+static int ai_bldwalk(uint8_t *ai, ws_townext_t *tx, const ws_town_t *t)
+{
+    uint8_t code = town_bld_code(t), wrapped = 0, k;
+    uint16_t n = ws_u16(t->raw, 0x776);
+    const uint8_t *e = NULL;
+    if (code == 0xff) {
+        wr_u16(ai, 0x08, 0xffff);
+    } else {
+        wr_i32(ai, 0x244, ws_u16(t->raw, 0x768));
+        for (k = 0; k < 3; k++) {
+            uint32_t cur = ws_u32(ai, 0x244 + 4u * k);
+            while (cur < n) {
+                uint8_t ty;
+                e = town_bld(t, cur);
+                ty = e[3];
+                if ((ty == 55 || ty == 56 || ty == 52 || ty == 53) && e[2] == (uint8_t)(255 - code))
+                    break;
+                if (wrapped || ws_u16(e, 4) < n) cur = ws_u16(e, 4);
+                else { wrapped = 1; cur = ws_u16(t->raw, 0x762); }
+                wr_i32(ai, 0x244 + 4u * k, (int32_t)cur);
+            }
+            if (k != 2) {
+                uint32_t nx;
+                if (!e) return 0;    /* DEVIATION: retail reads a stale pointer */
+                if (wrapped || ws_u16(e, 4) < n) nx = ws_u16(e, 4);
+                else { wrapped = 1; nx = ws_u16(t->raw, 0x762); }
+                wr_i32(ai, 0x248 + 4u * k, (int32_t)nx);
+            }
+        }
+        if (!ai_anchor(ai, t)) return 0;
+    }
+    if (!ai_near_rebuild(ai, tx, t)) return 0;
+    return ai_near_pick(ai, tx, t);
+}
+
 /*
  * ── FUN_00627ad0 @ 0x627ad0 — the townext AI-trader object (0x650) ──
- * Byte walk + the tail flag derivation. The post-load BUILDING-WALK fixup
- * (ai+0x244/+0x248/+0x24c + the FUN_00632780/FUN_0062b2b0/FUN_0062e810
- * recomputes) is deliberately NOT transcribed — derived AI state, no
- * cursor use; see worldsave.h. `tx` is the owning townext record (the
+ * Byte walk, the post-load building walk (ai_bldwalk) and the tail flag
+ * derivation. `tx` is the owning townext record (the
  * ver<0x57 legacy frames and the tail timestamp gate read it);
  * `tick` = gw+0x14 (retail reads the absolute DAT_006de4b4).
  */
 static const uint8_t *ai_read(uint8_t *ai, ws_townext_t *tx, uint32_t tick,
                               const uint8_t *cur, const uint8_t *end,
-                              unsigned ver)
+                              unsigned ver, const ws_town_t *towns, unsigned ntowns)
 {
     uint8_t lo, hi;
 
@@ -895,7 +1085,11 @@ static const uint8_t *ai_read(uint8_t *ai, ws_townext_t *tx, uint32_t tick,
         }
     }
 
-    /* (the building-walk fixup lives here in retail — skipped, see above) */
+    /* the post-load building walk (gated on +0x3a / +0x21e) */
+    if (ws_u16(ai, 0x3a) != 0 || ws_u16(ai, 0x21e) != 0) {
+        if (ai[0x5d3] >= ntowns || !towns) return NULL;  /* retail: any slot */
+        if (!ai_bldwalk(ai, tx, &towns[ai[0x5d3]])) return NULL;
+    }
 
     /* tail flag derivation (+0x78/+0x79/+0x578); the timestamp gate reads
      * townext+0x0 (+0x1e00) vs the sim tick (DAT_006de4b4 == gw+0x14) */
@@ -923,7 +1117,7 @@ static const uint8_t *ai_read(uint8_t *ai, ws_townext_t *tx, uint32_t tick,
  */
 static const uint8_t *townext_read(ws_townext_t *tx, uint32_t tick,
                                    const uint8_t *cur, const uint8_t *end,
-                                   unsigned ver)
+                                   unsigned ver, const ws_town_t *towns, unsigned ntowns)
 {
     uint8_t *r = tx->raw;
     int i;
@@ -933,7 +1127,7 @@ static const uint8_t *townext_read(ws_townext_t *tx, uint32_t tick,
         /* legacy: the record is only the embedded AI object */
         tx->ai_present = 1;
         tx->ai[0x5d3] = r[4];
-        return ai_read(tx->ai, tx, tick, cur, end, ver);
+        return ai_read(tx->ai, tx, tick, cur, end, ver, towns, ntowns);
     }
 
     if (!rd(r, 0x0000, &cur, end, 4)) return NULL;
@@ -987,7 +1181,7 @@ static const uint8_t *townext_read(ws_townext_t *tx, uint32_t tick,
     if (n == 0) return cur;
     tx->ai_present = 1;
     tx->ai[0x5d3] = r[4];                    /* obj+0x5d3 = the slot byte */
-    return ai_read(tx->ai, tx, tick, cur, end, ver);
+    return ai_read(tx->ai, tx, tick, cur, end, ver, towns, ntowns);
 }
 
 /* ── FUN_004d32f0 @ 0x4d32f0 — one gw+0x70 record (0x14 B verbatim) ── */
@@ -2108,7 +2302,7 @@ int worldsave_gw_read(worldsave_t *ws, const uint8_t *cur, const uint8_t *end,
         if (!ws->townext) goto fail;
         for (i = 0; i < n; i++) {
             ws->townext[i].raw[4] = (uint8_t)i;
-            cur = townext_read(&ws->townext[i], ws_tick(ws), cur, end, ver);
+            cur = townext_read(&ws->townext[i], ws_tick(ws), cur, end, ver, ws->towns, n);
             if (!cur) goto fail;
         }
     }
@@ -2222,6 +2416,7 @@ void worldsave_free(worldsave_t *ws)
         for (i = 0; i < n; i++) {
             free(ws->townext[i].list1);
             free(ws->townext[i].list2);
+            free(ws->townext[i].ai_near);
         }
         free(ws->townext);
     }

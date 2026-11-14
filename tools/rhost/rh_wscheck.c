@@ -234,7 +234,16 @@ static void cmp_townext(chk_t *c, const worldsave_t *w)
         diffb(c, "townext", i, r, x->raw, WS_TOWNEXT_STRIDE, M, 3);
         uint32_t ai = P32(r + 0x8);
         if (!ai != !x->ai_present) note(c, "townext[%u].ai: retail %08x port %s", i, ai, x->ai_present ? "present" : "absent");
-        else if (ai && RP(c, ai, "townext.ai", i)) diffb(c, "townext.ai", i, (const void *)(uintptr_t)ai, x->ai, WS_MERCHANT_STRIDE, NULL, 0);
+        else if (ai && RP(c, ai, "townext.ai", i)) {
+            /* +0x250 = the near list (FUN_0062b2b0): pointer masked, entries compared without the f32 frame clock */
+            static const msk_t AM[] = { { 0x250, 4 } };
+            const uint8_t *ra = (const uint8_t *)(uintptr_t)ai;
+            diffb(c, "townext.ai", i, ra, x->ai, WS_MERCHANT_STRIDE, AM, 1);
+            unsigned nn = ws_u16(x->ai, 0x242);
+            const uint8_t *nl = nn ? RP(c, P32(ra + 0x250), "townext.ai.near", i) : NULL;
+            static const msk_t NM[] = { { 4, 4 } };
+            for (unsigned k2 = 0; nl && k2 < nn; k2++) diffb(c, "townext.ai.near", (int)(i << 8 | k2), nl + k2 * 12, x->ai_near[k2], 12, NM, 1);
+        }
         /* the two chains, appended at the tail (file order): {8-B payload, next +0x8} / {0x10-B payload, next +0x10} */
         const uint8_t *nd = RP(c, P32(r + 0x101c), "townext.list1", i);
         unsigned k = 0;

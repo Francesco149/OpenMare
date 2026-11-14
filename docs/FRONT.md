@@ -69,16 +69,15 @@ deterministic; port functions are verified against it on identical state.
   and match every record image byte for byte on the corpus's 3 loads (2 streams). The hooks are
   stack-transparent asm thunks: the first C-wrapper version changed 2 scenarios' end state (retail reads
   uninitialized stack), now every verify run ends with the pure hashes. Not exercised: block 4 (empty), the NAMES block's contents (cursor only).
-  ✅ rd-campaign-blackdeath (the first save with the pirate controller): `ws_aiplayers` 0 divergences on both loads
-  (the player's node graph ported). **☐ `ws_gw` diverges there:** 64 bytes in `townext.ai[1]` / `[7]` (+0x8..+0xe,
-  +0x244..+0x24c, +0x5a2..+0x5d2), at the mission load (f607) and the in-game load (f1223).
+  ✅ rd-campaign-blackdeath (the first save with the pirate controller + AI traders owning buildings): `ws_aiplayers`
+  and `ws_gw` 0 divergences on both loads (the player's node graph and the AI-trader building walk ported).
 - ☐ **★ NEXT: hook what the corpus reaches** (`rhost.py coverage rh-trade-1 rh-voyage-1`: 263 of the
   port's 318 functions): the ship tick walk (`0x506720`), convoy movement (`0x502110`), econ_tick,
   mtrack, the save WRITER, the office trade ops (`0x53d2b0` / `0x53d3c0`).
 - ☐ Port post-load gaps the loader check pinned down (they matter once `worldstate` drives the sim from a
   save): the NAMES block's merchant fixups (`FUN_004f6420` / `FUN_004f6450`: name pointers +0xe4/+0xe8,
   and merchant +0x1c bit 7 := `+0x1a == 0`), the shared-route re-solve (`FUN_00445010` → ship +0x24 /
-  +0x36), the timer opcode-2 date rebase, the AI-trader building walk.
+  +0x36), the timer opcode-2 date rebase.
 - ☐ Grow the corpus where it is blind: ✅ the affordability solver `0x52f3e0` hooked (wave 3); ✅ the office trade ops
   `0x53d2b0` / `0x53d3c0` hooked (8 + 15 calls). ✅ the autotrade step `0x518860` ported (`ship_autotrade_step`) + hooked (97 calls / 3
   scenarios) and the monthly town tick `0x52a020` hooked (1,560 calls / 20). ✅ convoy trading `0x539300` hooked (8 calls / 2). Still 0 calls: favour decay `0x4f9220` (the

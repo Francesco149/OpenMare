@@ -210,8 +210,10 @@ then   DAT_006df270 per-town 0x1024 records x town_count (FUN_00633730):
        order +0x4 THEN +0x0), +0x584(4) + 7 u16s + 2 bytes, ver-gated
        +0x5d4/+0x61c/+0x62c bytes, 5 interleaved dword pairs
        (+0x21c/+0x230), and a [lo,hi) span of 8-B entries at +0x254
-       (bounds = the +0x6e/+0x6f bytes); its post-load building-walk
-       fixup is skipped in the port (derived AI state), its tail flag
+       (bounds = the +0x6e/+0x6f bytes); its post-load building walk
+       (types 52/53/55/56 -> +0x244/+0x248/+0x24c, anchors 0x632780, the +0x250
+       near list 0x62b2b0, the pick 0x62e810) is ported (ai_bldwalk; first seen
+       non-trivial in the Black Death mission save, rd-campaign-blackdeath), its tail flag
        derivation (+0x78/+0x79/+0x578, gated on townext+0x0 + 0x1e00 vs
        the sim tick DAT_006de4b4 == gw+0x14) is ported
 then   gw+0x70 records x gw+0x6 u16 (FUN_004d32f0, 0x14 B verbatim)

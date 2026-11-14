@@ -8,8 +8,8 @@ own engine callees ported, so it can land today with zero new dependencies. Sort
 OpenMare's src/ is still a thin drop-in shell, so this set is small today and grows as ports land. For the *forward* port path (WinMain → title → menu → campaign) that isn't yet reachable from
 ported code, see `ROADMAP.md`.
 
-- frontier functions: **563**
-- of those, zero-dependency **leaves: 223** (recommended order below)
+- frontier functions: **562**
+- of those, zero-dependency **leaves: 224** (recommended order below)
 
 ## Leaf shortlist — portable today (top 40 by ported-caller count)
 
@@ -316,7 +316,7 @@ ported code, see `ROADMAP.md`.
 | 0x4f9430 | 286 | 1 | 0 | ✓ |
 | 0x4f8560 | 295 | 1 | 2 |  |
 | 0x4fe420 | 311 | 1 | 1 |  |
-| 0x4ecdf4 | 363 | 1 | 3 |  |
+| 0x4ecdf4 | 363 | 1 | 1 |  |
 | 0x4e8684 | 371 | 1 | 0 | ✓ |
 | 0x4f99b0 | 389 | 1 | 0 | ✓ |
 | 0x50dc50 | 392 | 1 | 1 |  |
@@ -331,7 +331,7 @@ ported code, see `ROADMAP.md`.
 | 0x509d10 | 612 | 1 | 3 |  |
 | 0x4e23a4 | 652 | 1 | 5 |  |
 | 0x4e1b84 | 715 | 1 | 3 |  |
-| 0x4ecb14 | 726 | 1 | 2 |  |
+| 0x4ecb14 | 726 | 1 | 1 |  |
 | 0x4e1e54 | 743 | 1 | 3 |  |
 | 0x4e6744 | 769 | 1 | 0 | ✓ |
 | 0x4fe557 | 789 | 1 | 1 |  |
@@ -342,12 +342,12 @@ ported code, see `ROADMAP.md`.
 | 0x4eab94 | 1101 | 1 | 2 |  |
 | 0x4e8234 | 1102 | 1 | 1 |  |
 | 0x4e8804 | 1173 | 1 | 1 |  |
-| 0x4ea0d4 | 1213 | 1 | 2 |  |
+| 0x4ea0d4 | 1213 | 1 | 1 |  |
 | 0x4e5664 | 1299 | 1 | 3 |  |
 | 0x4e9564 | 1315 | 1 | 7 |  |
 | 0x4e7c74 | 1414 | 1 | 3 |  |
 | 0x4ea594 | 1499 | 1 | 5 |  |
-| 0x4e9a94 | 1556 | 1 | 5 |  |
+| 0x4e9a94 | 1556 | 1 | 4 |  |
 | 0x4e38b4 | 1639 | 1 | 2 |  |
 | 0x4e0334 | 1684 | 1 | 3 |  |
 | 0x4e5b84 | 2034 | 1 | 1 |  |
@@ -357,9 +357,9 @@ ported code, see `ROADMAP.md`.
 | 0x4eafe4 | 3904 | 1 | 18 |  |
 | 0x4e6a54 | 4020 | 1 | 13 |  |
 | 0x4e09d4 | 4477 | 1 | 9 |  |
-| 0x4ecf64 | 24270 | 1 | 54 |  |
+| 0x4ecf64 | 24270 | 1 | 53 |  |
 
-### settlement data + caravan logistics + diplomacy + building + naval ops (228)
+### settlement data + caravan logistics + diplomacy + building + naval ops (227)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -448,7 +448,6 @@ ported code, see `ROADMAP.md`.
 | 0x540490 | 144 | 1 | 2 |  |
 | 0x53a010 | 145 | 1 | 0 | ✓ |
 | 0x5159c0 | 146 | 1 | 0 | ✓ |
-| 0x5252f0 | 147 | 1 | 1 |  |
 | 0x518d60 | 148 | 1 | 0 | ✓ |
 | 0x542e40 | 149 | 1 | 2 |  |
 | 0x554e60 | 149 | 1 | 7 |  |
@@ -513,7 +512,7 @@ ported code, see `ROADMAP.md`.
 | 0x541050 | 290 | 1 | 0 | ✓ |
 | 0x53e890 | 293 | 1 | 1 |  |
 | 0x54c810 | 295 | 1 | 0 | ✓ |
-| 0x51d4c0 | 297 | 1 | 1 |  |
+| 0x51d4c0 | 297 | 1 | 0 | ✓ |
 | 0x513ec0 | 307 | 1 | 2 |  |
 | 0x53ecb0 | 307 | 1 | 3 |  |
 | 0x541700 | 312 | 1 | 0 | ✓ |
@@ -521,7 +520,7 @@ ported code, see `ROADMAP.md`.
 | 0x5386c0 | 319 | 1 | 0 | ✓ |
 | 0x541200 | 323 | 1 | 1 |  |
 | 0x53cce0 | 327 | 1 | 2 |  |
-| 0x522b20 | 328 | 1 | 5 |  |
+| 0x522b20 | 328 | 1 | 4 |  |
 | 0x541380 | 344 | 1 | 0 | ✓ |
 | 0x538c40 | 350 | 1 | 1 |  |
 | 0x53da90 | 350 | 1 | 2 |  |

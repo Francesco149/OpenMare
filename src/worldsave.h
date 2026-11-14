@@ -57,15 +57,15 @@
  *     the derived-threshold recompute FUN_00528070 verbatim; the legacy
  *     building-id remaps; the office free-slot ctor defaults; the
  *     AI-trader tail flag derivation (+0x78/+0x79/+0x578, incl. the
- *     townext-timestamp vs gw-tick gate).
+ *     townext-timestamp vs gw-tick gate); the AI-trader post-load
+ *     BUILDING WALK inside FUN_00627ad0 (gated on +0x3a / +0x21e: the
+ *     town's buildings via FUN_0051f1f0 for types 52/53/55/56 ->
+ *     ai+0x244/+0x248/+0x24c, then FUN_00632780 anchors, FUN_0062b2b0 the
+ *     +0x250 near list (its f32 frame-clock field seamed to 0),
+ *     FUN_0062e810 the pick ai+0x6c) — verified on rd-campaign-blackdeath.
  *   NOT here: the DAT_006cbdc8 singleton alloc (FUN_00444ba0) and
- *     FUN_004482c0() — global-manager bring-up with no cursor interaction;
- *     the AI-trader post-load BUILDING-WALK fixup inside FUN_00627ad0
- *     (guarded by its +0x3a/+0x6a/+0x21e fields: walks the town's
- *     buildings via FUN_0051f1f0 for types '4'/'5'/'7'/'8', fills
- *     ai+0x244/+0x248/+0x24c and calls the AI recomputes FUN_00632780/
- *     FUN_0062b2b0/FUN_0062e810) — derived AI state no ported system
- *     reads yet; the byte walk (cursor) is exact regardless. Legacy
+ *     FUN_004482c0() — global-manager bring-up with no cursor interaction.
+ *     Legacy
  *     ver<0x57 townext framing and the merchant ver<0x6b __ftol legacy
  *     fill are transcribed as documented failures (nothing below ver 0x82
  *     validates end-to-end anyway — see the campaign-chapter gap).
@@ -156,6 +156,10 @@ typedef struct {
     uint8_t  list2_count;
     uint8_t  ai[WS_MERCHANT_STRIDE];
     uint8_t  ai_present;
+    /* the AI object's +0x250 list (FUN_0062b2b0, rebuilt on load): 12-B
+     * entries {u8 index, f32 the frame clock (seamed: 0 here), u32 building},
+     * count = u16 ai+0x242 */
+    uint8_t (*ai_near)[12];
 } ws_townext_t;
 
 /*

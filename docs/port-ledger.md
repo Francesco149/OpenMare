@@ -14,12 +14,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **5527** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 1708
 - non-thunk engine functions total: 7235 (of 7812 incl. thunks)
-- touched: **314** (5.4% of engine-proper) — tested 268, ported 46
-- code bytes touched: **8.3%** (179,193 / 2,165,454 B of engine-proper)
-- unported: **6921**
+- touched: **316** (5.4% of engine-proper) — tested 270, ported 46
+- code bytes touched: **8.3%** (179,395 / 2,165,454 B of engine-proper)
+- unported: **6919**
 - orphan refs in src/ not in this table: 38 (34 are SGL-DLL `0x05*`, 4 other)
 
-## tested (268) — ported + host unit suite
+## tested (270) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -79,6 +79,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4f9220 | econ_merchant_favour_decay_4F9220 | 82 | econ_tick.c, econ_tick.h |
 | 0x4f9770 | tow_header_size_4F9770 | 437 | tow.c, tow.h, worldsave.c (+1) |
 | 0x4f9b40 | sub_4F9B40 | 307 | tow.c, tow.h, worldload.h |
+| 0x4fcfe0 | sub_4FCFE0 | 55 | worldsave.c |
 | 0x4fdeb0 | sub_4FDEB0 | 156 | worldsave.c |
 | 0x4fe240 | town_map_hdr_read_4FE240 | 101 | worldsave.c, worldsave.h |
 | 0x4febb0 | sub_4FEBB0 | 21 | worldsave.c |
@@ -170,7 +171,8 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x51e8d0 | sub_51E8D0 | 199 | tow.h |
 | 0x51ec10 | town_map_read_51EC10 | 1079 | worldsave.c, worldsave.h |
 | 0x51f100 | town_bld_alloc_51F100 | 239 | worldsave.c, worldsave.h |
-| 0x51f1f0 | sub_51F1F0 | 34 | worldsave.h |
+| 0x51f1f0 | sub_51F1F0 | 34 | worldsave.c, worldsave.h |
+| 0x5252f0 | sub_5252F0 | 147 | worldsave.c |
 | 0x525e30 | town_block_b_525E30 | 164 | worldsave.c, worldsave.h |
 | 0x527ac0 | town_block_a_527AC0 | 527 | worldsave.c, worldsave.h |
 | 0x528070 | sub_528070 | 1319 | worldsave.c, worldsave.h |
