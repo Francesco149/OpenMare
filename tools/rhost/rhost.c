@@ -124,8 +124,8 @@ int rh_fixed_in(uint32_t v) { return (v >= FIXED_LO && v < FIXED_LO + FIXED_SZ) 
                                        (v >= 0x5e000000u && v < 0x5e400000u); /* rh_scrub thunks */ }
 
 /* ---- fixed-address main stack (retail stores stack addresses in globals: CRT) ---- */
-#define MAIN_STACK_LO 0x58000000u
-#define MAIN_STACK_HI 0x59000000u
+#define MAIN_STACK_LO RH_MAIN_STACK_LO
+#define MAIN_STACK_HI RH_MAIN_STACK_HI
 #define STACK_GUARD   0x10000u
 static void stacks_init(void)
 {

@@ -10,6 +10,10 @@
 #include <windows.h>
 #include <stdint.h>
 #include <stdio.h>
+
+/* the fixed-address main stack (rhost.c stacks_init) */
+#define RH_MAIN_STACK_LO 0x58000000u
+#define RH_MAIN_STACK_HI 0x59000000u
 #include <stdlib.h>
 #include <string.h>
 #include <stdarg.h>

@@ -102,11 +102,13 @@ void rh_state_ext_report(void)
 }
 static int is_ext(uint32_t v) { return v >= 0x10000u && (g_ext[v >> 15] >> ((v >> 12) & 7) & 1); }
 
+static int g_nmodr;      /* the first g_nmodr ranges state_ranges returns are module .data / .bss */
 static int state_ranges(uint32_t (*r)[2])
 {
     int n = 0;
     for (int i = 0; i < g_nmods; i++)
         for (int k = 0; !g_mods[i].wrapper && !g_mods[i].unloaded && k < g_mods[i].ndata; k++) { r[n][0] = g_mods[i].data[k][0]; r[n][1] = g_mods[i].data[k][1] & ~3u; n++; }
+    g_nmodr = n;
     return n + rh_heap_ranges(r + n, MAXR - n);
 }
 
@@ -140,6 +142,11 @@ void rh_state_hash(rh_hash_t *h)
             uint32_t v = *p;
             f ^= v; f *= 1099511628211ull;
             if (g_nvol && is_vol((uint32_t)(uintptr_t)p)) { v = 0x9e3779b9u; masked++; }
+            /* a retail GLOBAL pointing into the fixed main stack is call-depth residue (0x6d8ce0[]: the pointers the
+             * CRT formatter 0x64d410 leaves into its caller's buffer): its value moves with the frame sizes of
+             * whatever ran — a port function in replace mode — not with game state. The shadow compares them the
+             * same way (rh_shadow_ex IN_STK). */
+            else if (i < g_nmodr && v >= RH_MAIN_STACK_LO && v < RH_MAIN_STACK_HI) { v = 0x9e3779b9u; masked++; }
             s ^= v; s *= 1099511628211ull;
         }
         bytes += r[i][1] - r[i][0];

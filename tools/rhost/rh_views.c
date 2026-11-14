@@ -48,7 +48,7 @@ static const field_t CONVOY_F[] = {
     F(convoy_t, speed, 0x0c), F(convoy_t, leader, 0x10), F(convoy_t, status, 0x12),
     F(convoy_t, flags, 0x14), F(convoy_t, counter, 0x16), F(convoy_t, flags32, 0x18),
     F(convoy_t, town, 0x1c), F(convoy_t, prev_town, 0x1e), F(convoy_t, dest_town, 0x1f),
-    F(convoy_t, payout, 0x20), F(convoy_t, word24, 0x24),
+    F(convoy_t, payout, 0x20), F(convoy_t, word24, 0x24), F(convoy_t, ff26, 0x26),
 };
 static const field_t TOWN_F[] = {
     F(econ_town_t, stock, 0x004), F(econ_town_t, thr, 0x4f0), F(econ_town_t, specialty, 0x6f0),
@@ -68,6 +68,15 @@ static const field_t BOOK_F[] = {
     { offsetof(trade_book_merchant_t, turnover_buy) + 4, 0x4b4, 4 },
     F(trade_book_merchant_t, scale, 0x464),
 };
+/* the SHIPS container header (ships_t, src/ships.h): the storm registry, the side-pool / free-list / active-list
+ * heads, the side-pool size, the per-tick player counters. The side records stay retail memory (side_pool). */
+static const field_t HDR_F[] = {
+    F(ships_t, storms, 0x20), F(ships_t, free_side, 0xe0), F(ships_t, free_ships, 0xe2),
+    F(ships_t, free_convoys, 0xe4), F(ships_t, free_ships_alt, 0xe6), F(ships_t, port_head, 0xe8),
+    F(ships_t, sea_head, 0xea), F(ships_t, convoy_head, 0xec), F(ships_t, side_count, 0xf2),
+    F(ships_t, player_port, 0x100), F(ships_t, player_sea, 0x102), F(ships_t, player_conv_port, 0x104),
+    F(ships_t, player_conv_sea, 0x106),
+};
 #define FAVOUR_OFF(town) (0x124u + (uint32_t)(town) * 12u)
 #define N(a) (sizeof a / sizeof *a)
 
@@ -80,6 +89,13 @@ static void store_f(const void *port, uint32_t rec, const field_t *f, size_t n)
     for (size_t i = 0; i < n; i++) memcpy((void *)(uintptr_t)(rec + f[i].retail), (const uint8_t *)port + f[i].port, f[i].size);
 }
 
+void (*rv_grow_convoys)(ships_t *s);
+static void hdr_load(rv_world_t *w)
+{
+    load_f(&w->ships, SHIPS, HDR_F, sizeof HDR_F / sizeof *HDR_F);
+    w->ships.side_pool = (uint8_t *)(uintptr_t)G32(SHIPS);
+    w->ships.grow_convoys = rv_grow_convoys;
+}
 static rv_world_t g_w;
 
 int rv_ships_only;
@@ -109,6 +125,7 @@ rv_world_t *rv_world_load(char *why, size_t whyn)
         for (unsigned i = 0; i < ns; i++) load_f(&w->ship[i], ships + i * SHIP_STRIDE, SHIP_F, N(SHIP_F));
         for (unsigned i = 0; i < nc; i++) load_f(&w->convoy[i], convoys + i * CONVOY_STRIDE, CONVOY_F, N(CONVOY_F));
         memset(&w->ships, 0, sizeof w->ships);
+        hdr_load(w);
         w->ships.ships = w->ship; w->ships.ships_size = (uint16_t)ns;
         w->ships.convoys = w->convoy; w->ships.convoys_size = (uint16_t)nc;
         w->tw = (trade_world_t){ 0 };   /* town / merchant counts 0: rv_world_store leaves them alone */
@@ -131,6 +148,7 @@ rv_world_t *rv_world_load(char *why, size_t whyn)
         w->book[m].favour = w->favour[m];
         w->book[m].ntowns = (int)nt;
     }
+    hdr_load(w);
     w->ships.ships = w->ship; w->ships.ships_size = (uint16_t)ns;
     w->ships.convoys = w->convoy; w->ships.convoys_size = (uint16_t)nc;
     w->book_ctx = (trade_book_ctx_t){ w->book, (uint8_t)nm, w->town, w->town_book, (uint16_t)nt };
@@ -155,6 +173,7 @@ void rv_world_store(const rv_world_t *w)
         store_f(&w->ship[rv_one_ship], ships + rv_one_ship * SHIP_STRIDE, SHIP_F, N(SHIP_F));
         return;
     }
+    store_f(&w->ships, SHIPS, HDR_F, N(HDR_F));
     for (unsigned i = 0; i < w->ships.ships_size; i++) store_f(&w->ship[i], ships + i * SHIP_STRIDE, SHIP_F, N(SHIP_F));
     for (unsigned i = 0; i < w->ships.convoys_size; i++) store_f(&w->convoy[i], convoys + i * CONVOY_STRIDE, CONVOY_F, N(CONVOY_F));
     for (unsigned t = 0; t < w->tw.town_count; t++) {

@@ -11,6 +11,7 @@
  * origin, via OpenSummoners.) */
 #include "rhost.h"
 #include "rh_hooks.h"
+#include "x87.h"
 #include "rh_views.h"
 #include "economy.h"
 #include "econ_tick.h"
@@ -244,7 +245,7 @@ static void at_reload(void)
 }
 static uint8_t *at_rec(uint16_t id) { return (uint8_t *)(uintptr_t)(G32(AT_SHIPS + 0x04) + id * 0x180u); }
 static uint32_t at_town(uint8_t t) { return G32(0x6de4a0u + 0x68) + t * 0x9f8u; }
-#define AT_CALL(expr) do { rv_world_store(g_atw); expr; at_reload(); } while (0)
+#define AT_CALL(...) do { rv_world_store(g_atw); __VA_ARGS__; at_reload(); } while (0)
 static void at_presence_clear(void *c, uint8_t town, uint8_t m)
 { (void)c; AT_CALL(((void (__attribute__((thiscall)) *)(void *, int, int))(uintptr_t)0x535400u)((void *)0x6de588u, town, m)); }
 static route_stop_t *at_route_stop(void *c, uint16_t idx)
@@ -405,15 +406,14 @@ static void __attribute__((thiscall)) w_convoy_route(void *convoy)
  * routes; the member-death detour (0x4d8db0 / 0x4f3980 / 0x4f3ad0) as retail guards it; the derelict spawn's task,
  * view event and salvage gold (cm_wreck_alloc ...). */
 typedef struct { uint8_t *convoy; int cid, every32, ret; uint16_t leader0; char why[64]; } cm_ctx_t;
-static cm_ctx_t *g_cm;
 static int cm_is_ai(void *c, uint8_t m)
 { (void)c; return m < G16(0x6de4a0u + 0x0a) && G16(G32(0x6de4a0u + 0x78) + m * 0x650u + 8) != 0; }
 static void cm_post(void *c, uint8_t m, uint16_t code, int16_t x, int16_t y, uint16_t arg)
 { (void)c; AT_CALL(((void (__attribute__((thiscall)) *)(void *, int, int, int, int, int, int))(uintptr_t)0x548ca0u)((void *)0x6df2f0u, m, 0, x, y, code, arg)); }
-static void cm_drift(void *c, uint16_t leader, uint16_t arg)
-{ (void)c; AT_CALL(((void (__attribute__((thiscall)) *)(void *, int, int))(uintptr_t)0x51a2c0u)(at_rec(g_cm->leader0), leader, arg & 0xff)); }
-static void cm_human(void *c, uint16_t leader)
-{ (void)c; AT_CALL(((void (__attribute__((thiscall)) *)(void *, void *, int))(uintptr_t)0x4d5900u)((void *)AT_RING, at_rec(g_cm->leader0), leader)); }
+static void cm_drift(void *c, uint16_t rec, uint16_t leader, uint16_t arg)
+{ (void)c; AT_CALL(((void (__attribute__((thiscall)) *)(void *, int, int))(uintptr_t)0x51a2c0u)(at_rec(rec), leader, arg & 0xff)); }
+static void cm_human(void *c, uint16_t rec, uint16_t leader)
+{ (void)c; AT_CALL(((void (__attribute__((thiscall)) *)(void *, void *, int))(uintptr_t)0x4d5900u)((void *)AT_RING, at_rec(rec), leader)); }
 static void cm_drop_route(void *c, uint16_t id)
 { (void)c; AT_CALL(((void (__attribute__((thiscall)) *)(void *, int))(uintptr_t)0x44f940u)((void *)(uintptr_t)G32(0x6cbdd8u), id)); }
 static void cm_aim(void *c, ship_t *ship, uint32_t speed, int16_t wx, int16_t wy)
@@ -474,7 +474,7 @@ static void cm_set_gold(void *c, uint8_t m, int32_t g) { (void)c; g_atw->merchan
 static int cm_port_run(cm_ctx_t *t)
 {
     rv_ships_only = 0; rv_one_ship = -1;   /* (a ship_move_step shadow abort may have left them set) */
-    g_atwhy = t->why; g_cm = t;
+    g_atwhy = t->why;
     if (!(g_atw = rv_world_load(t->why, sizeof t->why))) return -1;
     g_atw->ships.side_count = G16(AT_SHIPS + 0xf2);
     ships_env_t env = { 0 };
@@ -615,6 +615,259 @@ static char __attribute__((thiscall)) w_ship_move(void *ship, int id)
     return (char)g_sm_retail_ret;
 }
 
+/* ---- FUN_00506720 the SHIPS per-tick step (src/ships.c ships_tick), from the world tick 0x530e80 ----
+ * __thiscall on SHIPS, stack (tick = GAME_WORLD+0x14). The port walks the port / sea / convoy lists itself (the
+ * move steps, the convoy route step, launch / dock / disband / free are its own code); every retail callee it
+ * reaches through ships_env_t is glued here, at its retail call shape: the views are stored, retail runs on the
+ * real records, the views are reloaded (AT_CALL). List heads / ledgers the port walks itself are raw retail
+ * pointers (town +0x81c / +0x81e / +0x820 / +0x370 / +0x670 / +0x996, merchant +0xe). */
+#define ST_VIEW   ((void *)0x6e6220u)        /* the ship-view class (FUN_006135c0 / 6132c0 / 613920) */
+#define ST_BATTLE ((void *)0x6e55d0u)        /* the attack-session slots (FUN_006130b0 / 611d80) */
+typedef void (__attribute__((thiscall)) *th0_t)(void *);
+typedef void (__attribute__((thiscall)) *th1_t)(void *, int);
+typedef void (__attribute__((thiscall)) *th2_t)(void *, int, int);
+typedef char (__attribute__((thiscall)) *thc1_t)(void *, int);
+static void st_fleet_daily(void *c)
+{
+    (void)c;
+    AT_CALL(for (int k = 0; k < 5; k++) { uint32_t p = G32(AT_SHIPS + 0xc + 4 * k);
+                                          if (p) ((th1_t)(uintptr_t)0x514000u)((void *)(uintptr_t)p, k); });
+}
+static void st_view_depart(void *c, uint16_t id) { (void)c; AT_CALL(((th2_t)(uintptr_t)0x6135c0u)(ST_VIEW, id, 0)); }
+static void st_view_dock(void *c, uint16_t id) { (void)c; AT_CALL(((th1_t)(uintptr_t)0x6132c0u)(ST_VIEW, id)); }
+static void st_view_release(void *c, uint16_t id) { (void)c; AT_CALL(((th1_t)(uintptr_t)0x613920u)(ST_VIEW, id)); }
+static void st_view_convoy_close(void *c, uint16_t cid)
+{ (void)c; uint32_t v = G32(0x6ce6d0u); if (v) AT_CALL(((th1_t)(uintptr_t)0x494a80u)((void *)(uintptr_t)v, cid)); }
+static void st_view_ship_purge(void *c, uint16_t id, uint16_t code)
+{
+    (void)c;
+    AT_CALL(uint32_t v = G32(0x6ce6d0u); if (v) ((th2_t)(uintptr_t)0x494990u)((void *)(uintptr_t)v, id, code);
+            v = G32(0x6cc950u); if (v) ((th2_t)(uintptr_t)0x4778a0u)((void *)(uintptr_t)v, id, code));
+}
+static void st_view_invalidate(void *c) { (void)c; AT_CALL(((th0_t)(uintptr_t)0x453df0u)((void *)(uintptr_t)G32(0x6cbdd8u))); }
+static void st_view_dirty(void *c) { (void)c; *(uint8_t *)(uintptr_t)(G32(0x6cbdd8u) + 0x2b22) = 1; }
+static void st_ai_think(void *c, uint16_t id) { (void)c; AT_CALL(((th1_t)(uintptr_t)0x518b80u)(at_rec(id), id)); }
+static void st_ai_retarget(void *c, uint16_t id) { (void)c; AT_CALL(((th0_t)(uintptr_t)0x519b50u)(at_rec(id))); }
+static void st_ai_autotrade(void *c, uint16_t id) { (void)c; AT_CALL(((th1_t)(uintptr_t)0x518860u)(at_rec(id), id)); }
+static uint8_t *st_convoy(uint16_t cid) { return (uint8_t *)(uintptr_t)(G32(AT_SHIPS + 0x08) + cid * 0x3cu); }
+static void st_ai_patrol(void *c, uint16_t cid) { (void)c; AT_CALL(((th0_t)(uintptr_t)0x503b50u)(st_convoy(cid))); }
+static void st_route_continue(void *c, uint16_t cid) { (void)c; AT_CALL(((th0_t)(uintptr_t)0x503230u)(st_convoy(cid))); }
+/* the attack-session tail (FUN_006130b0 → 0x60234c, else 0x611d80 + 0x5fbfe0): the lone ship's variant reads the
+ * ship's town / owner and passes its town; the convoy's reads a STALE esi in retail (the port gives the leader's)
+ * and passes convoy +0x1e. `town` = the passed town. */
+static void st_attack_tail(uint16_t lead, uint8_t town)
+{
+    uint8_t *e = at_rec(lead);
+    uint8_t k = ((uint8_t (__attribute__((thiscall)) *)(void *, int, int))(uintptr_t)0x6130b0u)(ST_BATTLE, e[0x39], e[0]);
+    if (k != 0xff) {
+        ((int (__attribute__((thiscall)) *)(void *, int))(uintptr_t)0x60234cu)((void *)(uintptr_t)G32(0x6e55d0u + 4u * k), lead);
+    } else {
+        k = ((uint8_t (__attribute__((thiscall)) *)(void *))(uintptr_t)0x611d80u)(ST_BATTLE);
+        ((char (__attribute__((thiscall)) *)(void *, int, int))(uintptr_t)0x5fbfe0u)((void *)(uintptr_t)G32(0x6e55d0u + 4u * k), lead, town);
+    }
+}
+static void st_autoroute_arrive(void *c, uint16_t cid, uint16_t lead, uint8_t town)
+{ (void)c; (void)cid; AT_CALL(st_attack_tail(lead, town)); }
+static void st_pirate_reroute(void *c, uint16_t cid, uint16_t lead)
+{
+    (void)c;
+    AT_CALL(uint8_t k = ((uint8_t (__attribute__((thiscall)) *)(void *))(uintptr_t)0x611d80u)(ST_BATTLE);
+            ((char (__attribute__((thiscall)) *)(void *, int, int))(uintptr_t)0x5fbfe0u)((void *)(uintptr_t)G32(0x6e55d0u + 4u * k), lead, st_convoy(cid)[0x1c]));
+}
+static int st_ambush(void *c, uint16_t id) { (void)c; int r; AT_CALL(r = (uint8_t)((thc1_t)(uintptr_t)0x50ba80u)((void *)AT_SHIPS, id)); return r; }
+static int st_follow(void *c, uint16_t id) { (void)c; int r; AT_CALL(r = (uint8_t)((thc1_t)(uintptr_t)0x50b030u)((void *)AT_SHIPS, id)); return r; }
+static int st_pirate_scan(void *c, uint16_t id) { (void)c; int r; AT_CALL(r = (uint8_t)((thc1_t)(uintptr_t)0x50d9e0u)((void *)AT_SHIPS, id)); return r; }
+static int st_pirate_decide(void *c, uint16_t id) { (void)c; int r; AT_CALL(r = (uint8_t)((char (__cdecl *)(int))(uintptr_t)0x515360u)(id)); return r; }
+static void st_pirate_engage(void *c, uint16_t cid) { (void)c; AT_CALL(((thc1_t)(uintptr_t)0x50bc40u)((void *)AT_SHIPS, cid)); }
+/* FUN_00505c90(SHIPS, &cursor): retail hands it the ADDRESS of its walk-cursor variable (a pointer to the u16
+ * list slot holding the convoy); it unlinks through **cursor */
+static int st_pirate_cruise(void *c, uint16_t cid)
+{
+    (void)c; int r;
+    AT_CALL(uint16_t *slot = (uint16_t *)(uintptr_t)(AT_SHIPS + 0xec);
+            while (*slot != cid && *slot < G16(AT_SHIPS + 0xf6)) slot = (uint16_t *)(st_convoy(*slot) + 8);
+            r = (uint8_t)((char (__attribute__((thiscall)) *)(void *, void *))(uintptr_t)0x505c90u)((void *)AT_SHIPS, &slot));
+    return r;
+}
+/* the departure route plot (FUN_00516bc0's tail): FUN_00445010(nav, {&pts, 2}, &ship->route) → +0x36, then the
+ * travel-time estimate FUN_005169c0(ship, route) */
+static uint8_t st_nav_plot(void *c, ship_t *ship, int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint32_t *eta)
+{
+    (void)c; uint16_t id = (uint16_t)(ship - g_atw->ships.ships); uint8_t r;
+    AT_CALL(uint8_t *e = at_rec(id);
+            int16_t pts[4] = { x0, y0, x1, y1 };
+            uint32_t arg[2] = { (uint32_t)(uintptr_t)pts, 2 };
+            r = (uint8_t)((char (__attribute__((thiscall)) *)(void *, void *, void *))(uintptr_t)0x445010u)((void *)(uintptr_t)G32(0x6cbdc8u), arg, e + 0x24);
+            e[0x36] = r;
+            *eta += ((uint32_t (__attribute__((thiscall)) *)(void *, uint32_t))(uintptr_t)0x5169c0u)(e, G32((uint32_t)(uintptr_t)e + 0x24)));
+    return r;
+}
+/* the storm detour (FUN_00505290 → FUN_00447580): (nav, &route, storm point, ship point, safe wp, wp, needs-free) */
+static uint8_t st_nav_detour(void *c, ship_t *ship, int16_t sx, int16_t sy, uint16_t safe)
+{
+    (void)c; uint16_t id = (uint16_t)(ship - g_atw->ships.ships); uint8_t r;
+    AT_CALL(uint8_t *e = at_rec(id); uint32_t ea = (uint32_t)(uintptr_t)e;
+            uint32_t sp = (uint16_t)sx | ((uint32_t)(uint16_t)sy << 16), pp = G16(ea + 0x1e) | ((uint32_t)G16(ea + 0x22) << 16);
+            r = (uint8_t)((char (__attribute__((thiscall)) *)(void *, void *, int, int, int, int, int))(uintptr_t)0x447580u)(
+                    (void *)(uintptr_t)G32(0x6cbdc8u), e + 0x24, (int)sp, (int)pp, safe, G16(ea + 0x34), e[0x36] != 0));
+    return r;
+}
+static int32_t *st_town_ledger(void *c, uint16_t t, int which) { (void)c; return (int32_t *)(uintptr_t)(G32(0x6de4a0u + 0x68) + t * 0x9f8u + (which ? 0x670u : 0x370u)); }
+static uint16_t *st_town_arrivals(void *c, uint16_t t) { (void)c; return (uint16_t *)(uintptr_t)(G32(0x6de4a0u + 0x68) + t * 0x9f8u + 0x996u); }
+static uint16_t *st_town_convoy_list(void *c, uint16_t t) { (void)c; return (uint16_t *)(uintptr_t)(G32(0x6de4a0u + 0x68) + t * 0x9f8u + 0x820u); }
+static uint16_t *st_town_ship_list(void *c, uint16_t t, int w) { (void)c; return (uint16_t *)(uintptr_t)(G32(0x6de4a0u + 0x68) + t * 0x9f8u + (w ? 0x81eu : 0x81cu)); }
+static int st_town_distance(void *c, uint8_t a, uint8_t b)
+{ (void)c; return (uint8_t)((char (__attribute__((thiscall)) *)(void *, unsigned, unsigned))(uintptr_t)0x531b70u)((void *)0x6de4a0u, a, b); }
+static uint32_t st_merch(uint8_t m) { return G32(0x6de4a0u + 0x78) + m * 0x650u; }
+static void st_captain_repute(void *c, uint8_t m, int n, int done)
+{ (void)c; AT_CALL(((int (__attribute__((thiscall)) *)(void *, unsigned, int))(uintptr_t)0x4f9050u)((void *)(uintptr_t)st_merch(m), (unsigned)n, done)); }
+static void st_merchant_ledger(void *c, uint8_t m, int income, int32_t amount)
+{ (void)c; *(int32_t *)(uintptr_t)(st_merch(m) + (income ? 0x4c8u : 0x4bcu)) += amount; }
+static const uint8_t *st_merchant_raw(void *c, uint8_t m) { (void)c; return (const uint8_t *)(uintptr_t)st_merch(m); }
+static uint16_t *st_merchant_fleet_head(void *c, uint8_t m) { (void)c; return (uint16_t *)(uintptr_t)(st_merch(m) + 0xe); }
+static void st_merchant_fleet_changed(void *c, uint8_t m) { (void)c; AT_CALL(((th0_t)(uintptr_t)0x4f5900u)((void *)(uintptr_t)st_merch(m))); }
+static void st_fleet_forget(void *c, uint16_t id)
+{
+    (void)c;
+    AT_CALL(for (int k = 0; k < 5; k++) { uint32_t p = G32(AT_SHIPS + 0xc + 4 * k);
+                                          if (p) ((th1_t)(uintptr_t)0x515f00u)((void *)(uintptr_t)p, id); });
+}
+static void st_chronicle(void *c, uint8_t to, const uint8_t img[16])
+{
+    (void)c;
+    uint8_t rec[16];
+    ((th0_t)(uintptr_t)0x51a850u)(rec);
+    memcpy(rec + 4, img + 4, 12);
+    AT_CALL(((char (__attribute__((thiscall)) *)(void *, int, void *))(uintptr_t)0x4d6530u)((void *)0x6dd730u, to, rec));
+    ((th0_t)(uintptr_t)0x51a880u)(rec);
+}
+static void st_loss_notice(void *c, uint16_t id) { (void)c; AT_CALL(((th0_t)(uintptr_t)0x519d90u)(at_rec(id))); }
+/* FUN_005090e0's merchant tail: fild cargo, fstp m32; fild cap, fstp m32; fdiv m32; fstp m32 q; q + [m+0x540]
+ * m32 → [m+0x540]; ++[m+0x544] u16 */
+static void st_merchant_voyage(void *c, uint8_t m, int32_t cargo, uint32_t cap)
+{
+    (void)c; uint32_t r = st_merch(m);
+    float q = spill32((long double)spill32((long double)cargo) / (long double)spill32((long double)(int32_t)cap));
+    float *acc = (float *)(uintptr_t)(r + 0x540);
+    *acc = spill32((long double)q + (long double)*acc);
+    ++*(uint16_t *)(uintptr_t)(r + 0x544);
+}
+static void st_grow_convoys(ships_t *s)
+{
+    (void)s;
+    AT_CALL(((th0_t)(uintptr_t)0x509ae0u)((void *)AT_SHIPS));
+}
+typedef struct { uint32_t tick; char why[64]; } st_ctx_t;
+static int st_port_run(st_ctx_t *t)
+{
+    rv_ships_only = 0; rv_one_ship = -1;
+    g_atwhy = t->why;
+    rv_grow_convoys = st_grow_convoys;
+    if (!(g_atw = rv_world_load(t->why, sizeof t->why))) { rv_grow_convoys = NULL; return -1; }
+    ships_env_t env = { 0 };
+    env.player = G8(0x6dfc14u);
+    env.merchant_count = G8(0x6de4a0u + 0x0a);
+    env.town_count = G8(0x6de4a0u + 0x10);
+    env.trade_route_count = G16(AT_RING + 2);
+    env.sim_live = G32(0x6df31cu) == 0;
+    env.battle_pending = G8(0x6de52au) || G8(0x6de52bu);
+    env.merchant_is_ai = cm_is_ai;
+    env.merchant_home_town = sm_home;
+    env.town_approach = sm_approach;
+    env.enqueue_op = sm_enqueue;
+    env.nav_aim = cm_aim;
+    env.nav_pos_to_town = cm_town_at;
+    env.nav_plot = st_nav_plot;
+    env.nav_detour = st_nav_detour;
+    env.view_dirty = st_view_dirty;
+    env.view_invalidate = st_view_invalidate;
+    env.view_drop_route = cm_drop_route;
+    env.route_free = cm_route_free;
+    env.post_event = cm_post;
+    env.trade_route_release = cm_ring_release;
+    env.side_record_alloc = cm_side_alloc;
+    env.member_view_detach = cm_detach;
+    env.town_flags = at_town_flags;
+    env.drift_nudge = cm_drift;
+    env.human_notify = cm_human;
+    env.wreck_alloc = cm_wreck_alloc;
+    env.view_wreck_event = cm_view_wreck;
+    env.merchant_gold = cm_gold;
+    env.merchant_set_gold = cm_set_gold;
+    env.view_depart = st_view_depart;
+    env.view_dock = st_view_dock;
+    env.view_convoy_close = st_view_convoy_close;
+    env.ai_think = st_ai_think;
+    env.ai_retarget = st_ai_retarget;
+    env.ai_patrol_op = st_ai_patrol;
+    env.presence_clear = at_presence_clear;
+    env.route_continue = st_route_continue;
+    env.autoroute_arrive = st_autoroute_arrive;
+    env.pirate_reroute = st_pirate_reroute;
+    env.ambush_check = st_ambush;
+    env.follow_step = st_follow;
+    env.town_ledger = st_town_ledger;
+    env.town_arrivals = st_town_arrivals;
+    env.town_convoy_list = st_town_convoy_list;
+    env.town_distance = st_town_distance;
+    env.captain_repute = st_captain_repute;
+    env.merchant_ledger = st_merchant_ledger;
+    env.merchant_raw = st_merchant_raw;
+    env.chronicle = st_chronicle;
+    env.view_release = st_view_release;
+    env.ai_autotrade = st_ai_autotrade;
+    env.route_stop = at_route_stop;
+    env.route_stop_free = at_route_stop_free;
+    env.town_flags76c = at_town_flags76c;
+    env.yard_repair = at_yard_repair;
+    env.route_trade = at_route_trade;
+    env.route_stop_ok = at_route_stop_ok;
+    env.sail_to = at_sail_to;
+    env.route_notice = at_route_notice;
+    env.route_stop_alloc = cr_stop_alloc;
+    env.route_ring_free = cr_ring_free;
+    env.route_office = cr_office;
+    env.route_trade_office = cr_trade_office;
+    env.side_rec = cr_side_rec;
+    env.route_report = cr_report;
+    env.fleet_daily = st_fleet_daily;
+    env.merchant_voyage = st_merchant_voyage;
+    env.loss_notice = st_loss_notice;
+    env.view_ship_purge = st_view_ship_purge;
+    env.pirate_scan = st_pirate_scan;
+    env.pirate_decide = st_pirate_decide;
+    env.pirate_engage = st_pirate_engage;
+    env.pirate_cruise = st_pirate_cruise;
+    env.fleet_forget = st_fleet_forget;
+    env.merchant_fleet_head = st_merchant_fleet_head;
+    env.merchant_fleet_changed = st_merchant_fleet_changed;
+    env.town_ship_list = st_town_ship_list;
+    ships_tick(&g_atw->ships, &env, t->tick);
+    rv_world_store(g_atw);
+    rv_grow_convoys = NULL;
+    return 0;
+}
+static void st_retail(void *c) { ((th1_t)(uintptr_t)0x506720u)((void *)AT_SHIPS, (int)((st_ctx_t *)c)->tick); }
+static void st_port(void *c) { if (st_port_run(c) < 0) rh_shadow_abort("rh_views caps"); }
+/* once per game tick; a full-state shadow every tick is affordable, but the convoy / ship steps inside already
+ * sample — keep the walk at 1 in ST_SAMPLE as well so a verify run stays near the others' pace */
+#define ST_SAMPLE 8
+static void __attribute__((thiscall)) w_ships_tick(void *ships, int tick)
+{
+    hook_t *h = rh_hook_find("ships_tick");
+    static uint32_t seen;
+    st_ctx_t c = { .tick = (uint32_t)tick };
+    if (ships != (void *)AT_SHIPS) { rh_hook_diverged(h, "this %p is not SHIPS", ships); st_retail(&c); return; }
+    if (h->mode != 2 && !rh_in_shadow() && (seen++ % ST_SAMPLE) != 0) { st_retail(&c); return; }
+    h->calls++;
+    if (h->mode == 2) { if (st_port_run(&c) < 0) rh_fatal("%s replace: %s", h->name, c.why); return; }
+    if (rh_in_shadow()) { st_retail(&c); return; }
+    char why[512];
+    int d = rh_shadow_ex(h->name, st_retail, st_port, &c, why, sizeof why);
+    if (d > 0) rh_hook_diverged(h, "tick %u — %s", c.tick, why);
+    else if (d < 0) h->skipped++;
+}
+
 /* ---- FUN_0052a020 the monthly per-town tick (src/econ_tick.c econ_tick_town_monthly), from the day driver 0x5315c0 ----
  * __thiscall on the town record, no stack args. The port works on the retail byte images themselves (gameworld_t
  * points at GAME_WORLD's arrays): the special merchant's favour decay (FUN_004f9220, the port's own) + the 11-dword
@@ -660,6 +913,7 @@ static hook_t HOOKS[] = {
     { "convoy_route_continue", 0x503230u, (void *)w_convoy_route, (void *)w_convoy_route, 0, 0, 0, 0, "" },
     { "convoy_move_step", 0x502110u, (void *)w_convoy_move, (void *)w_convoy_move, 0, 0, 0, 0, "" },
     { "ship_move_step", 0x516cc0u, (void *)w_ship_move, (void *)w_ship_move, 0, 0, 0, 0, "" },
+    { "ships_tick", 0x506720u, (void *)w_ships_tick, (void *)w_ships_tick, 0, 0, 0, 0, "" },
     /* the save loader, compare-after (rh_wscheck.c; shadow only) */
     { "ws_pat",       0x549f40u, (void *)rh_ws_pat,       NULL, 0, 0, 0, 0, "", 0 },
     { "ws_gw",        0x52fb60u, (void *)rh_ws_gw,        NULL, 0, 0, 0, 0, "", 0 },

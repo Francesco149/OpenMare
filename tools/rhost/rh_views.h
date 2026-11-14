@@ -32,6 +32,8 @@ extern int rv_ships_only;
 /* >= 0: load / store only that ship record (no convoys, towns, merchants) — the port must touch nothing else */
 extern int rv_one_ship;
 rv_world_t *rv_world_load(char *why, size_t whyn);
+/* the convoy-pool growth rv_world_load puts in ships.grow_convoys (rh_hooks: retail FUN_00509ae0 + a reload) */
+extern void (*rv_grow_convoys)(ships_t *s);
 /* write every modeled field back to its retail record (fields the port does not model are untouched) */
 void rv_world_store(const rv_world_t *w);
 
