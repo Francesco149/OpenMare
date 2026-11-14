@@ -95,7 +95,8 @@ deterministic; port functions are verified against it on identical state.
   ✅ rd-campaign-blackdeath (the first save with the pirate controller + AI traders owning buildings): `ws_aiplayers`
   and `ws_gw` 0 divergences on both loads (the player's node graph and the AI-trader building walk ported).
 - ☐ **★ NEXT: hook what the corpus reaches** (`rhost.py coverage rh-trade-1 rh-voyage-1`: 263 of the
-  port's 318 functions): the ship tick walk (`0x506720`), convoy movement (`0x502110`), econ_tick,
+  port's 318 functions): ✅ convoy movement (`0x502110`, sampled shadow 152k calls + hybrid), ✅ the convoy route step (`0x503230`); the ship
+  tick walk (`0x506720`: its port-list / sea-list walks and `ship_move_step` 0x516cc0 next), econ_tick,
   mtrack, the save WRITER, the office trade ops (`0x53d2b0` / `0x53d3c0`).
 - ☐ Port post-load gaps the loader check pinned down (they matter once `worldstate` drives the sim from a
   save): the NAMES block's merchant fixups (`FUN_004f6420` / `FUN_004f6450`: name pointers +0xe4/+0xe8,
