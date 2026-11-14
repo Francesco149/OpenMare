@@ -73,8 +73,8 @@ deterministic; port functions are verified against it on identical state.
   +0x36), the timer opcode-2 date rebase, the AI-trader building walk.
 - ☐ Grow the corpus where it is blind: ✅ the affordability solver `0x52f3e0` hooked (wave 3); ✅ the office trade ops
   `0x53d2b0` / `0x53d3c0` hooked (8 + 15 calls). ✅ the autotrade step `0x518860` ported (`ship_autotrade_step`) + hooked (97 calls / 3
-  scenarios) and the monthly town tick `0x52a020` hooked (1,560 calls / 20). Still 0 calls: favour decay `0x4f9220` (the
-  monthly tick runs but does not reach it: find its gate), convoy trading `0x539300` (reached by rd-convoy-trade: hook it), `0x503230` (a route ship in a
+  scenarios) and the monthly town tick `0x52a020` hooked (1,560 calls / 20). ✅ convoy trading `0x539300` hooked (8 calls / 2). Still 0 calls: favour decay `0x4f9220` (the
+  monthly tick runs but does not reach it: find its gate), `0x503230` (a route ship in a
   convoy); outfitting, a ship sold / lost, a save with pirates (the AI-player block). The worldsave readers still unreached are sub-readers for records these saves lack.
 - ☐ Re-verify the port's earlier "1:1" claims under rhost shadow: ✅ trade_op ship sell/buy, ✅ worldsave
   (the load chain), ✅ the office trade ops; next ships (the per-tick walk), econ_tick, mtrack.

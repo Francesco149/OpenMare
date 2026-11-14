@@ -97,10 +97,12 @@ static void __attribute__((thiscall)) w_favour_decay(void *merchant, int slot, u
  * 16 bytes are saved / restored here, and compared. The return value (retail: a leftover AX) is unused by every
  * caller of the dispatcher, which returns it unexamined. */
 typedef int (__attribute__((thiscall)) *op_fn_t)(void *);
-typedef struct { uint8_t *op; int sell, office; uint8_t pre[16], ret[16]; int r; char why[64]; } trade_ctx_t;
+typedef int (__attribute__((thiscall)) *cv_op_fn_t)(void *, int);
+typedef struct { uint8_t *op; int sell, office, convoy; uint8_t pre[16], ret[16]; int r; char why[64]; } trade_ctx_t;
 static void trade_retail(void *c)
 {
     trade_ctx_t *t = c;
+    if (t->convoy) { t->r = ((cv_op_fn_t)(uintptr_t)0x539300u)(t->op, t->sell); memcpy(t->ret, t->op, 16); return; }
     uint32_t va = t->office ? (t->sell ? 0x53d2b0u : 0x53d3c0u) : (t->sell ? 0x537340u : 0x537450u);
     t->r = ((op_fn_t)(uintptr_t)va)(t->op);
     memcpy(t->ret, t->op, 16);
@@ -150,6 +152,13 @@ static int trade_port_run(trade_ctx_t *t)
     if (!w) return -1;
     int32_t amount; uint16_t good, ship, town;
     memcpy(&amount, t->op + 4, 4); memcpy(&good, t->op + 8, 2); memcpy(&ship, t->op + 10, 2); memcpy(&town, t->op + 14, 2);
+    if (t->convoy) {                     /* +10 = the convoy, +12 = the owner; retail never writes op+4 */
+        uint16_t owner; memcpy(&owner, t->op + 12, 2);
+        int got = owner > 0xff ? 0      /* the port's owner is a u8; retail rejects >= the merchant count */
+                : trade_op_convoy(&w->tw, ship, (uint8_t)owner, good, amount, town, t->sell);
+        rv_world_store(w);
+        return got;
+    }
     int got = t->office ? office_port_run(t, w, &amount, good, ship, town)
             : t->sell ? trade_op_sell_op(&w->tw, ship, good, &amount, town) : trade_op_buy_op(&w->tw, ship, good, &amount, town);
     memcpy(t->op + 4, &amount, 4);       /* op+4 rewritten where retail stores it (trade_op_*_op) */
@@ -162,10 +171,10 @@ static void trade_port(void *c)
     memcpy(t->op, t->pre, 16);
     if (trade_port_run(t) < 0) rh_shadow_abort("rh_views caps");
 }
-static int w_trade(hook_t *h, void *op, int sell, int office)
+static int w_trade_ex(hook_t *h, void *op, int sell, int office, int convoy)
 {
     h->calls++;
-    trade_ctx_t c = { .op = op, .sell = sell, .office = office };
+    trade_ctx_t c = { .op = op, .sell = sell, .office = office, .convoy = convoy };
     memcpy(c.pre, op, 16);
     if (h->mode == 2) {
         int r = trade_port_run(&c);
@@ -183,11 +192,16 @@ static int w_trade(hook_t *h, void *op, int sell, int office)
     }
     if (d > 0) {
         int32_t a; uint16_t g, sh, tw; memcpy(&a, c.pre + 4, 4); memcpy(&g, c.pre + 8, 2); memcpy(&sh, c.pre + 10, 2); memcpy(&tw, c.pre + 14, 2);
-        rh_hook_diverged(h, "%s %s %u good %u amount %d town %u — %s", sell ? "sell" : "buy", office ? "merchant" : "ship",
+        rh_hook_diverged(h, "%s %s %u good %u amount %d town %u — %s", sell ? "sell" : "buy", convoy ? "convoy" : office ? "merchant" : "ship",
                          sh, g, (int)a, tw, why);
     } else if (d < 0) h->skipped++;
     return c.r;
 }
+static int w_trade(hook_t *h, void *op, int sell, int office) { return w_trade_ex(h, op, sell, office, 0); }
+/* The convoy trade op (FUN_00539300, opcodes 0x19 sell / 0x1a buy): __thiscall (op, sell) on the same 16-byte op
+ * record, +10 = the convoy, +12 = the owner (merchant), +14 = the town (must be the convoy's +0x1c). Sell drains the
+ * owner's members in list order and prices the sum once; buy splits the budget member by member (quirk #83). */
+static int __attribute__((thiscall)) w_convoy_trade(void *op, int sell) { return w_trade_ex(rh_hook_find("trade_op_convoy"), op, sell, 0, 1); }
 static int __attribute__((thiscall)) w_trade_sell(void *op) { return w_trade(&HOOKS[3], op, 1, 0); }
 static int __attribute__((thiscall)) w_trade_buy(void *op) { return w_trade(&HOOKS[4], op, 0, 0); }
 static int __attribute__((thiscall)) w_office_sell(void *op) { return w_trade(&HOOKS[6], op, 1, 1); }
@@ -347,6 +361,7 @@ static hook_t HOOKS[] = {
     { "trade_op_office_buy",  0x53d3c0u, (void *)w_office_buy,  (void *)w_office_buy,  0, 0, 0, 0, "" },
     { "ship_autotrade_step", 0x518860u, (void *)w_autotrade, (void *)w_autotrade, 0, 0, 0, 0, "" },
     { "econ_tick_town_monthly", 0x52a020u, (void *)w_town_monthly, (void *)w_town_monthly, 0, 0, 0, 0, "" },
+    { "trade_op_convoy", 0x539300u, (void *)w_convoy_trade, (void *)w_convoy_trade, 0, 0, 0, 0, "" },
     /* the save loader, compare-after (rh_wscheck.c; shadow only) */
     { "ws_pat",       0x549f40u, (void *)rh_ws_pat,       NULL, 0, 0, 0, 0, "", 0 },
     { "ws_gw",        0x52fb60u, (void *)rh_ws_gw,        NULL, 0, 0, 0, 0, "", 0 },
