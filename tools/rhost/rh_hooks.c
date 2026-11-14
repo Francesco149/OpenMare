@@ -874,6 +874,18 @@ static void __attribute__((thiscall)) w_ships_tick(void *ships, int tick)
  * ledger roll. Full-state shadow. */
 typedef void (__attribute__((thiscall)) *town_fn_t)(void *);
 static void mt_retail(void *c) { ((town_fn_t)(uintptr_t)0x52a020u)(c); }
+static gameworld_t gw_view(void)
+{
+    gameworld_t gw = { 0 };
+    gw.merchant_count = G16(0x6de4a0u + 0x0a);
+    gw.offices_count = G16(0x6de4a0u + 0x08);
+    gw.town_count = G16(0x6de4a0u + 0x10);
+    gw.tick = G32(0x6de4a0u + 0x14);
+    gw.merchants = (uint8_t *)(uintptr_t)G32(0x6de4a0u + 0x78);
+    gw.towns = (uint8_t *)(uintptr_t)G32(0x6de4a0u + 0x68);
+    gw.offices = (uint8_t *)(uintptr_t)G32(0x6de4a0u + 0x74);
+    return gw;
+}
 static void mt_port(void *c)
 {
     gameworld_t gw = { 0 };
@@ -898,6 +910,29 @@ static void __attribute__((thiscall)) w_town_monthly(void *town)
     else if (d < 0) h->skipped++;
 }
 
+/* ---- FUN_005315c0 the daily economy pass (src/econ_tick.c econ_tick_case0), from the world tick ----
+ * __thiscall on GAME_WORLD, stack (char is_new_week). The port works on the retail records themselves: the monthly
+ * town pass on day 1 (it derives the day from the tick; retail reads GAME_WORLD+0, which 0x5310d0 just wrote from
+ * the same tick), every office's daily / weekly pass, the weekly per-town stat. Full-state shadow (once a day). */
+typedef struct { int week; } ec_ctx_t;
+static void ec_retail(void *c)
+{ ((void (__attribute__((thiscall)) *)(void *, int))(uintptr_t)0x5315c0u)((void *)0x6de4a0u, ((ec_ctx_t *)c)->week); }
+static void ec_port(void *c) { gameworld_t gw = gw_view(); econ_tick_case0(&gw, ((ec_ctx_t *)c)->week); }
+static int __attribute__((thiscall)) w_econ_case0(void *gwp, int week)
+{
+    hook_t *h = rh_hook_find("econ_tick_case0");
+    ec_ctx_t c = { (uint8_t)week };
+    h->calls++;
+    if (gwp != (void *)0x6de4a0u) { rh_hook_diverged(h, "this %p is not GAME_WORLD", gwp); ec_retail(&c); return 0; }
+    if (h->mode == 2) { ec_port(&c); return 0; }
+    if (rh_in_shadow()) { ec_retail(&c); return 0; }
+    char why[512];
+    int d = rh_shadow_ex(h->name, ec_retail, ec_port, &c, why, sizeof why);
+    if (d > 0) rh_hook_diverged(h, "tick %u week %d — %s", G32(0x6de4a0u + 0x14), c.week, why);
+    else if (d < 0) h->skipped++;
+    return 0;
+}
+
 static hook_t HOOKS[] = {
     { "econ_price_sell", 0x52e1d0u, (void *)w_econ_sell, (void *)w_econ_sell, 0, 0, 0, 0, "" },
     { "econ_price_buy",  0x52e430u, (void *)w_econ_buy,  (void *)w_econ_buy,  0, 0, 0, 0, "" },
@@ -914,6 +949,7 @@ static hook_t HOOKS[] = {
     { "convoy_move_step", 0x502110u, (void *)w_convoy_move, (void *)w_convoy_move, 0, 0, 0, 0, "" },
     { "ship_move_step", 0x516cc0u, (void *)w_ship_move, (void *)w_ship_move, 0, 0, 0, 0, "" },
     { "ships_tick", 0x506720u, (void *)w_ships_tick, (void *)w_ships_tick, 0, 0, 0, 0, "" },
+    { "econ_tick_case0", 0x5315c0u, (void *)w_econ_case0, (void *)w_econ_case0, 0, 0, 0, 0, "" },
     /* the save loader, compare-after (rh_wscheck.c; shadow only) */
     { "ws_pat",       0x549f40u, (void *)rh_ws_pat,       NULL, 0, 0, 0, 0, "", 0 },
     { "ws_gw",        0x52fb60u, (void *)rh_ws_gw,        NULL, 0, 0, 0, 0, "", 0 },
