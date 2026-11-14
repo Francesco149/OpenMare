@@ -2983,8 +2983,103 @@ static void test_ships_tick_composition(void)
     ships_destroy(&s);
 }
 
+/* ---- ship_autotrade_step (FUN_00518860) ---- */
+static route_stop_t g_at_ring[4];
+static int g_at_freed, g_at_traded, g_at_ok_at, g_at_ok_calls, g_at_sail, g_at_code, g_at_repair, g_at_notices;
+static route_stop_t *at_stop(void *c, uint16_t i) { (void)c; return i < 4 ? &g_at_ring[i] : NULL; }
+static void at_free(void *c, uint16_t i) { (void)c; g_at_freed = i; }
+static uint32_t at_f76c(void *c, uint8_t t) { (void)c; return t == 2 ? 0x40u : 0; }
+static int at_repair(void *c, uint8_t t, uint16_t id) { (void)c; (void)t; (void)id; g_at_repair++; return 1; }
+static void at_trade(void *c, uint16_t id) { (void)c; (void)id; g_at_traded++; }
+static int at_ok(void *c, uint16_t id) { (void)c; (void)id; return ++g_at_ok_calls == g_at_ok_at; }
+static void at_sail(void *c, uint16_t id, uint8_t d) { (void)c; (void)id; g_at_sail = d; }
+static void at_notice(void *c, uint8_t o, uint8_t t, uint16_t code, uint16_t id)
+{ (void)c; (void)o; (void)t; (void)id; g_at_code = code; g_at_notices++; }
+
+static void test_autotrade_step(void)
+{
+    ships_t s;
+    ships_env_t env = { 0 };
+    uint16_t v, w;
+    ship_t *e;
+    ships_init(&s);
+    env.town_count = 10;
+    env.trade_route_count = 4;
+    env.route_stop = at_stop; env.route_stop_free = at_free; env.town_flags76c = at_f76c;
+    env.yard_repair = at_repair; env.route_trade = at_trade; env.route_stop_ok = at_ok;
+    env.sail_to = at_sail; env.route_notice = at_notice;
+    v = mk_ship(&s, 0, 0);
+    w = mk_ship(&s, 0, 0);
+    e = &s.ships[v];
+#define AT_RESET() do { g_at_freed = -1; g_at_traded = g_at_ok_calls = g_at_repair = g_at_notices = 0; \
+    g_at_sail = g_at_code = -1; g_at_ok_at = 0; } while (0)
+    /* ring 0 -> 1 -> 2 -> 0; stop 3 dead (town 0xff) pointing at itself */
+    g_at_ring[0] = (route_stop_t){ 1, 5, 0 };
+    g_at_ring[1] = (route_stop_t){ 2, 6, 0 };
+    g_at_ring[2] = (route_stop_t){ 0, 7, 0 };
+    g_at_ring[3] = (route_stop_t){ 3, 0xff, 0 };
+
+    /* a stop in another town: sail there, nothing else */
+    AT_RESET();
+    e->town = 5; e->trade_route = 1; e->status = 0;
+    ship_autotrade_step(&s, &env, v);
+    EXPECT(e->status == 2 && e->dest_town == 6 && e->prev_town == 5 && g_at_traded == 0, "other-town stop: status 2");
+
+    /* here: trade, wait, then the next stop worth it (the 2nd tried) */
+    AT_RESET();
+    e->town = 5; e->trade_route = 0; e->status = 0; e->crew = 20; e->type = 0;
+    e->health = 100; e->max_health = 100; e->idle_age = 0x0010; e->counter = 0x20;
+    g_at_ok_at = 2;
+    ship_autotrade_step(&s, &env, v);
+    EXPECT(g_at_traded == 1 && e->status == 1, "traded, status 1");
+    EXPECT(e->counter == (uint16_t)(0x20 + 0x500 - 0x0010) && (e->idle_age >> 8) == 1, "young ship: counter += 0x500-age, age byte 1");
+    EXPECT(e->trade_route == 2 && g_at_sail == 7 && e->dest_town == 7, "second stop chosen, sails to 7");
+
+    /* a full lap with nothing worth it: off with 0x24 */
+    AT_RESET();
+    e->town = 5; e->trade_route = 0; e->flags136 = 3; e->dirty = 0; e->idle_age = 0x0300;
+    ship_autotrade_step(&s, &env, v);
+    EXPECT(e->counter == 0x40, "old ship: counter 0x40");
+    EXPECT(g_at_code == 0x24 && e->flags136 == 0 && (e->dirty & 0x0800) && e->trade_route == 0, "lap: off, 0x24");
+
+    /* unfit (too few sailors): off with 0x28 */
+    AT_RESET();
+    e->trade_route = 0; e->flags136 = 1; e->crew = 0;
+    ship_autotrade_step(&s, &env, v);
+    EXPECT(g_at_code == 0x28 && g_at_ok_calls == 0, "unfit: 0x28");
+    e->crew = 20;
+
+    /* dead stop: unlinked (one-stop ring -> 0xffff), every rider follows, record freed, route off */
+    AT_RESET();
+    e->trade_route = 3; s.ships[w].trade_route = 3;
+    ship_autotrade_step(&s, &env, v);
+    EXPECT(e->trade_route == 0xffff && s.ships[w].trade_route == 0xffff && g_at_freed == 3, "dead stop unlinked");
+    EXPECT(g_at_code == 0 && g_at_notices == 1, "no live stop: off, notice 0");
+
+    /* repair flag: a town without the yard consumes it; a yard town under 90 % repairs */
+    AT_RESET();
+    g_at_ring[0].flags = 1; e->town = 5; e->trade_route = 0;
+    ship_autotrade_step(&s, &env, v);
+    EXPECT(g_at_ring[0].flags == 0 && g_at_traded == 1, "no yard: flag consumed, trades");
+    AT_RESET();
+    g_at_ring[2].flags = 1; e->town = 7; e->trade_route = 2; e->health = 89;
+    ship_autotrade_step(&s, &env, v);
+    EXPECT(g_at_repair == 0 && g_at_ring[2].flags == 0, "town 7 has no yard");
+    AT_RESET();
+    g_at_ring[2] = (route_stop_t){ 0, 2, 1 }; e->town = 2; e->trade_route = 2;
+    ship_autotrade_step(&s, &env, v);
+    EXPECT(g_at_repair == 1 && g_at_traded == 0 && g_at_ring[2].flags == 1, "yard + 89 pct: repair, return");
+    AT_RESET();
+    e->health = 90;
+    ship_autotrade_step(&s, &env, v);
+    EXPECT(g_at_repair == 0 && g_at_traded == 1 && g_at_ring[2].flags == 1, "yard + 90 pct: no repair, flag kept");
+#undef AT_RESET
+    ships_destroy(&s);
+}
+
 int main(void)
 {
+    test_autotrade_step();
     test_alloc_free();
     test_order_list();
     test_speed();

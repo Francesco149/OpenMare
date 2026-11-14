@@ -892,3 +892,15 @@ GAME_WORLD+0x8a/+0x8b ("battle pending") did not change.
 home town, read from the decompile — both 0 here); it also wants the target sailing (0xf/0x10) with cargo, the pirate
 ≥ 2000 free hold, the target not faster, `7·(crew + max(crew, wstr))` target ≤ 10·(the same) pirate, and no safe zone
 (`0x50e340`). Ship names: a string at ship +0x160. Pirates: owner 0xff + status 0x12 (owner-0xff status 0x15 = storms).
+
+## The autotrade executor `FUN_00518860` — PORTED (2026-11-14: `ship_autotrade_step`, src/ships.c)
+
+thiscall (ship, u16 id — the walk's cursor). Presence clear (0x535400); dead stops (town ≥ count) unlinked — the ship
+takes the stop's next (0xffff for a one-stop ring), every rider follows (0x509030 = `ships_route_rename`), the record
+is freed (0x4d4e80); no live stop → route off (flags136 &= 0xfc, dirty |= 0x800, notice 0 via 0x548ca0(owner, 0, 0,
+town, code, id)). A stop in another town → status 2 / dest. Here: the stop's repair flag (+3 bit0) sends the ship to a
+yard town (+0x76c & 0x40) under 90 % (0x52acd0, early return), else a yard-less town consumes it (byte − 1); trade
+(0x5308a0 office + 0x4d5200), status 1, counter 0x40 (idle-age high byte ≥ 2) or += 0x500 − idle_age, that byte ≥ 1;
+unfit (`ship_can_sail`) → off with 0x23 (hp < hpmax/10) / 0x28 (crew < minimum) / 0; else the ring lap for a stop
+worth it (0x4d5ab0) → 0x5172a0(dest, 0, 0, id), a full lap → off with 0x24 ("no destination specified"). The route-
+stop head is `route_stop_t` {next, town, flags}. rhost: shadow 97 calls / 3 scenarios, 0 divergences; replace PASS.

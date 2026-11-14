@@ -1583,6 +1583,147 @@ int ship_can_sail(const ships_t *s, const ships_env_t *env, uint16_t id)
     return 1;
 }
 
+/* FUN_00509030 — every ship on route stop `from` moves to `to`. */
+void ships_route_rename(ships_t *s, uint16_t from, uint16_t to)
+{
+    uint16_t i;
+    for (i = 0; i < s->ships_size; i++)
+        if (s->ships[i].trade_route == from)
+            s->ships[i].trade_route = to;
+}
+
+static route_stop_t *route_stop(const ships_env_t *env, uint16_t idx)
+{
+    return env->route_stop ? env->route_stop(env->ctx, idx) : NULL;
+}
+
+/* the route switches itself off: autotrade bits cleared, the view flag, the
+ * notice (518860's three tails) */
+static void autotrade_off(ship_t *e, const ships_env_t *env, uint16_t id,
+                          uint16_t code)
+{
+    e->flags136 &= 0xfc;
+    e->dirty |= SHIP_DIRTY_STORMOFF;     /* byte +0x3d |= 8 */
+    if (env->route_notice)
+        env->route_notice(env->ctx, e->owner, e->town, code, id);
+}
+
+/*
+ * FUN_00518860 — the autotrade executor (thiscall ship, arg = the ship id,
+ * which retail passes on to the notice and the departure).
+ *  1. FUN_00535400: clear the owner's presence mark in the town.
+ *  2. Dead stops (town >= town count) are unlinked: the ship moves to the
+ *     stop's next (0xffff for a one-stop ring), every ship on the stop
+ *     follows (FUN_00509030), the record is freed (FUN_004d4e80). No live
+ *     stop left -> the route switches off, notice 0.
+ *  3. A stop in another town: sail there (status 2, dest = the stop's town).
+ *  4. Here: a stop flagged "repair" goes to the yard when the town's yard
+ *     repairs (+0x76c & 0x40) and the ship is under 90 % (9·hpmax > 10·hp,
+ *     signed); the repair order returns early. A town without the yard
+ *     consumes the flag (byte -1).
+ *  5. Trade (FUN_005308a0 + FUN_004d5200), status 1, the in-port wait:
+ *     counter = 0x40 once the idle age's high byte is >= 2, else counter +=
+ *     0x500 - idle_age; that byte is raised to at least 1.
+ *  6. Unfit to sail -> off with 0x23 (hp < hpmax/10, signed), 0x28 (crew
+ *     under the type's minimum) or 0. Else walk the ring from the stop for
+ *     the next stop worth it (FUN_004d5ab0) and sail (FUN_005172a0); a full
+ *     lap without one -> off, 0x24 ("no destination specified").
+ */
+void ship_autotrade_step(ships_t *s, const ships_env_t *env, uint16_t id)
+{
+    ship_t *e = ship_at(s, id);
+    route_stop_t *r;
+    uint16_t cur, start;
+    int8_t age;
+
+    if (!e)
+        return;                          /* DEVIATION: retail trusts the id */
+    if (env->presence_clear)
+        env->presence_clear(env->ctx, e->town, e->owner);
+
+    for (;;) {
+        cur = e->trade_route;
+        if (cur >= env->trade_route_count || !(r = route_stop(env, cur))) {
+            autotrade_off(e, env, id, 0);
+            return;
+        }
+        if (r->town < env->town_count)
+            break;
+        e->trade_route = (r->next == cur) ? 0xffff : r->next;
+        ships_route_rename(s, cur, e->trade_route);
+        if (env->route_stop_free)
+            env->route_stop_free(env->ctx, cur);
+    }
+
+    if (r->town != e->town) {
+        e->dest_town = r->town;
+        e->status = 2;
+        e->prev_town = e->town;
+        return;
+    }
+
+    if (r->flags & 1) {
+        uint32_t tf = env->town_flags76c
+                          ? env->town_flags76c(env->ctx, e->town) : 0;
+        if (tf & 0x40) {
+            if ((int32_t)(9u * e->max_health) > (int32_t)(10u * (uint32_t)e->health) &&
+                env->yard_repair && env->yard_repair(env->ctx, e->town, id))
+                return;
+        } else {
+            r->flags = (uint8_t)(r->flags - 1);
+        }
+    }
+
+    e->prev_town = e->town;
+    if (env->route_trade)
+        env->route_trade(env->ctx, id);
+    age = (int8_t)((uint16_t)e->idle_age >> 8);   /* read after the trade */
+    e->status = 1;
+    if (age >= 2)
+        e->counter = 0x40;
+    else
+        e->counter = (uint16_t)(e->counter + 0x500 - (uint16_t)e->idle_age);
+    if (age < 1)
+        e->idle_age = (int16_t)(((uint16_t)e->idle_age & 0xff) | 0x100);
+
+    if (!ship_can_sail(s, env, id)) {
+        uint16_t code;
+        if (e->health < (int32_t)e->max_health / 10)
+            code = 0x23;
+        else if (e->crew < ship_min_crew[e->type & 3])
+            code = 0x28;
+        else
+            code = 0;
+        autotrade_off(e, env, id, code);
+        return;
+    }
+
+    start = e->trade_route;
+    for (;;) {
+        r = route_stop(env, e->trade_route);
+        if (!r) {                        /* DEVIATION: retail trusts the ring */
+            autotrade_off(e, env, id, 0x24);
+            return;
+        }
+        e->trade_route = r->next;
+        if (e->trade_route == start) {
+            autotrade_off(e, env, id, 0x24);
+            return;
+        }
+        if (env->route_stop_ok && env->route_stop_ok(env->ctx, id)) {
+            r = route_stop(env, e->trade_route);
+            if (!r) {
+                autotrade_off(e, env, id, 0x24);
+                return;
+            }
+            e->dest_town = r->town;
+            if (env->sail_to)
+                env->sail_to(env->ctx, id, r->town);
+            return;
+        }
+    }
+}
+
 /* FUN_00519c90 — finish docking (per ship; convoy case 3 runs it per member). */
 void ship_finish_dock(ships_t *s, const ships_env_t *env, uint16_t id,
                       uint32_t tick)

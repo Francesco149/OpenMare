@@ -245,6 +245,16 @@ typedef struct {
     uint16_t  fade;           /* +0xa; -4 per storm tick, view-dirty at 0 */
 } storm_slot_t;
 
+/* The head of a trade-route ring record (pool 0x6dd728: +0 free head,
+ * +2 count, +4 records; stride 0xdc). The rest (per-good actions / limits
+ * from +0x1c) is not modeled here. */
+typedef struct {
+    uint16_t  next;           /* +0x0; ring link (a one-stop ring points at itself) */
+    uint8_t   town;           /* +0x2; >= town count = a dead stop */
+    uint8_t   flags;          /* +0x3; bit0 = repair at this stop (decremented
+                               * when the town's yard cannot) */
+} route_stop_t;
+
 /* The SHIPS container (retail fixed singleton @ 0x6dd7a0). */
 typedef struct {
     ship_t   *ships;          /* +0x04; also holds storms (class-4 entities) */
@@ -461,6 +471,30 @@ typedef struct {
     /* the lone-ship autotrade executor (FUN_00518860: runs the trade-route
      * slot for a docked autotrade ship — moves stock, re-departs) */
     void (*ai_autotrade)(void *ctx, uint16_t id);
+
+    /* ship_autotrade_step's own seams (FUN_00518860, ported; the walk still
+     * enters it through ai_autotrade). All NULL-able.
+     * route_stop: the trade-route ring record idx (pool 0x6dd728 stride 0xdc,
+     * route_stop_t is its head), NULL when the impl has none. */
+    route_stop_t *(*route_stop)(void *ctx, uint16_t idx);
+    void (*route_stop_free)(void *ctx, uint16_t idx);       /* FUN_004d4e80 */
+    /* town record +0x76c (econ_town_t.flags); 0x40 = the yard repairs */
+    uint32_t (*town_flags76c)(void *ctx, uint8_t town);
+    /* the stop's repair order at the town's yard (FUN_0052acd0(town, ship));
+     * nonzero = the ship went in for repair */
+    int  (*yard_repair)(void *ctx, uint8_t town, uint16_t id);
+    /* trade at the stop: FUN_004d5200(ship, FUN_005308a0(owner, town, 0)) —
+     * the owner's office in the town, then the stop's goods actions */
+    void (*route_trade)(void *ctx, uint16_t id);
+    /* FUN_004d5ab0: the stop at ship->trade_route is worth sailing to */
+    int  (*route_stop_ok)(void *ctx, uint16_t id);
+    /* FUN_005172a0(ship, dest, 0, 0, id): set sail for dest */
+    void (*sail_to)(void *ctx, uint16_t id, uint8_t dest);
+    /* FUN_00548ca0(owner, 0, 0, town, code, id): the route notice (code 0 =
+     * stopped, 0x23 = too damaged, 0x24 = no destination, 0x28 = too few
+     * sailors) */
+    void (*route_notice)(void *ctx, uint8_t owner, uint8_t town,
+                         uint16_t code, uint16_t id);
 
     /* the fleet-slot daily pump (FUN_00514000 over the five SHIPS+0xc
      * slots + their 8-byte-record list decay; runs at tick-of-day 0x6f) */
@@ -734,6 +768,15 @@ void convoy_spawn_derelict(ships_t *s, const ships_env_t *env, uint16_t cid,
  * (env->town_flags & 0x4000200). The ship_is_ready (lead) sibling.
  */
 int ship_can_sail(const ships_t *s, const ships_env_t *env, uint16_t id);
+
+/* FUN_00509030 — every ship on route stop `from` moves to `to`. */
+void ships_route_rename(ships_t *s, uint16_t from, uint16_t to);
+
+/* FUN_00518860 — the autotrade executor for a docked route ship (the walk's
+ * status-0 row with flags136 bit0): drops dead stops, sails on when the stop
+ * is another town, else repairs / trades here and departs for the next stop
+ * worth it — or switches the route off with a notice. */
+void ship_autotrade_step(ships_t *s, const ships_env_t *env, uint16_t id);
 
 /*
  * FUN_00519c90 — finish docking: status 0, speed 0, depart_tick = tick,

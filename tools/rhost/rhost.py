@@ -61,7 +61,8 @@ BLOB_SUFFIX = ".disk.tgz"
 SSH_NOISE = re.compile(r"post-quantum|pq\.html|may need to be upgraded|store now, decrypt later")
 # hooks every `verify` / `corpus --hybrid` exercises (rh_hooks.c rows)
 VERIFY_HOOKS = ["econ_price_sell", "econ_price_buy", "econ_favour_decay", "trade_op_sell", "trade_op_buy", "econ_solve_affordable",
-                "trade_op_office_sell", "trade_op_office_buy"]
+                "trade_op_office_sell", "trade_op_office_buy",
+                "ship_autotrade_step", "econ_tick_town_monthly"]
 # shadow-only compare-after checks (no replace wrapper): verify runs them, --hybrid does not
 CHECK_HOOKS = ["ws_pat", "ws_gw", "ws_ships", "ws_pendops", "ws_blk4", "ws_timerops", "ws_aiplayers", "ws_names", "ws_pst"]
 sys.path.insert(0, HERE)
