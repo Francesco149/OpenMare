@@ -7,6 +7,25 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-11-14 (evening) — wave 11; the whole SHIPS tick hooked; the save blobs lost and guarded
+
+- **Wave 11** (4 subagent drivers from save:5631f3e42752): rd-outfitting, rd-winter-ice, rd-tavern-people filed
+  (check PASS, verify MATCH, det PASS); loan-default found how a default is decided (at the grant, 0x51d270) and the
+  impound path, but one stack byte differs between its replays (FRONT). Findings: economy-records.md (tavern bytes,
+  defaults), weather-season.md (a winter observed), ships-convoys.md (outfitting), ui-map.md.
+- **`ships_tick` (0x506720) hooked**, the whole walk replacing retail: ~65 seams glued at their retail call shapes.
+  Reading the asm against the port found real port bugs — ships_free was an approximation (now the faithful
+  destructor, quirk #107), convoy_disband's freight formula was wrong (sqrt-based in retail), the sea walk re-runs a
+  held / sinking ship the same tick (quirk #108), the town ship-list add appends, the convoy ctor's 0xff fill.
+  Evidence: shadow 36,485 sampled calls / 38 scenarios + 181,146 every-tick calls, 0 divergences; hybrid PASS 53/53.
+  state_sem now masks retail globals holding main-stack addresses (call-depth residue; corpus re-blessed).
+- **The save blobs were lost** (a worktree symlink committed under the ignored `_saves`, then merged) and rebuilt by
+  replay; nine session-made blobs were not replayable byte-equal, so their dependents now start from replayed disks
+  (each still PASSes its blessed end hashes). Guards: .gitignore + pre-commit, worktree-aware SAVES, the tracked
+  `saves-index.json` (rebuild recursively), det's ENDSAVE MISMATCH, `tools/backup-saves.sh` (blobs now on cold).
+
+---
+
 ## 2026-11-14 (session end) — the at-sea steps hooked
 
 - `convoy_move_step` (0x502110) + `ship_move_step` (0x516cc0) hooked; both replace retail in `corpus --check

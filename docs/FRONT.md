@@ -51,6 +51,11 @@ deterministic; port functions are verified against it on identical state.
   scheduler record as a taken loan, flipped), rd-social (church / feast / bath bribe: one per-town reputation float),
   rd-price-guarantee (paid per load; a partial delivery settles as reliability only), rd-siege-watch (town+0x2c8 bit
   0x10 + the full flag table; no live siege in the window). PROGRESS 2026-11-14 (wave 10).
+- ✅ Eleventh wave (4 drivers; 3 filed, all PASS / MATCH): rd-outfitting (op 9 `0x538210` reached both ways),
+  rd-winter-ice (Ladoga closed by ice, a held ship parks on the approach point), rd-tavern-people (+0x83c burglar,
+  +0x83f traveller, +0x82c informer). loan-default (a default + impound, rolled at the grant) NOT filed: its replays
+  disagree on one stack byte the letter window copies (`0x41da05`, src 0x58fff81c+0x11) — an rh_scrub gap to chase.
+  PROGRESS 2026-11-14 (wave 11).
 - ☐ **★ NEXT: the campaign continues.** Probe tasks (`tools/drive/tasks/`), one behaviour each, from the guide's
   "every feature" checklist (§6) and `rhost.py coverage` gaps: a real mayor (a merchant of home rank ≥ 5 in the guild —
   the Fire starts at rank 3: a rank-up, then an election — gates favour decay `0x4f9220`), a public convoy (guild
@@ -97,10 +102,10 @@ deterministic; port functions are verified against it on identical state.
   ✅ rd-campaign-blackdeath (the first save with the pirate controller + AI traders owning buildings): `ws_aiplayers`
   and `ws_gw` 0 divergences on both loads (the player's node graph and the AI-trader building walk ported).
 - ☐ **★ NEXT: hook what the corpus reaches** (`rhost.py coverage rh-trade-1 rh-voyage-1`: 263 of the
-  port's 318 functions): ✅ convoy movement (`0x502110`, sampled shadow 152k calls + hybrid), ✅ the convoy route step (`0x503230`), ✅
-  `ship_move_step` (`0x516cc0`: hybrid + a partial sampled shadow — a full `verify` with it now samples 1/256: run one
-  and record the totals); the ship tick walk (`0x506720` itself: port-list / sea-list walks), econ_tick,
-  mtrack, the save WRITER, the office trade ops (`0x53d2b0` / `0x53d3c0`).
+  port's 318 functions): ✅ convoy movement (`0x502110`), ✅ the convoy route step (`0x503230`), ✅ `ship_move_step`
+  (`0x516cc0`), ✅ **the whole SHIPS tick `0x506720`** (`ships_tick`: shadow 36k sampled + 181k every-tick calls, 0
+  divergences; hybrid PASS 53/53 — ships_free / convoy_disband re-ported on the way); next econ_tick, mtrack, the
+  save WRITER; the per-entity hooks' full `verify` totals (convoy 1/16, ship 1/256 sampling).
 - ☐ Port post-load gaps the loader check pinned down (they matter once `worldstate` drives the sim from a
   save): the NAMES block's merchant fixups (`FUN_004f6420` / `FUN_004f6450`: name pointers +0xe4/+0xe8,
   and merchant +0x1c bit 7 := `+0x1a == 0`), the shared-route re-solve (`FUN_00445010` → ship +0x24 /
@@ -126,6 +131,10 @@ deterministic; port functions are verified against it on identical state.
 - ☐ IDA export: 12-16 functions fail per export, "call analysis failed (code -12)" (now in
   `all_ida.c`); the set depends on the database's analysis state (cached vs `--fresh`). Mostly CRT, plus
   engine `0x552d90` / `0x556680` (asm still there). pm123's export had none.
+
+- ☐ rhost: a stack byte nondeterminism (loan-default: a 32-byte stack record at 0x58fff81c, byte +0x11 never
+  written, copied into the letter window by `0x41da05` at the default letter) — find which external call leaves
+  varying bytes on the retail stack (rh_scrub) so the run can be filed.
 
 ### Human queue
 1. The next chained play: `python3 tools/rhost/rhost.py record rh-route-1 --from rh-voyage-1` (the window
