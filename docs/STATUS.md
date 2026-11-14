@@ -103,7 +103,7 @@ deterministic; port functions are verified against it on identical state.
   and merchant +0x1c bit 7 := `+0x1a == 0`), the shared-route re-solve (`FUN_00445010` → ship +0x24 /
   +0x36), the timer opcode-2 date rebase, the AI-trader building walk.
 - ☐ Grow the corpus where it is blind: ✅ the affordability solver `0x52f3e0` hooked (wave 3); ✅ the office trade ops
-  `0x53d2b0` / `0x53d3c0` hooked (wave 4: 8 + 15 calls). Still to hook: the autotrade step `0x518860` (rd-auto-route, rd-route-months) and the monthly town
+  `0x53d2b0` / `0x53d3c0` hooked (8 + 15 calls). Still to hook: the autotrade step `0x518860` (rd-auto-route, rd-route-months) and the monthly town
   tick `0x52a020` (rd-month-boundary). Still 0 calls: favour decay `0x4f9220` (the
   monthly tick runs but does not reach it: find its gate), convoy trading `0x539300`, `0x503230` (a route ship in a
   convoy); outfitting, a ship sold / lost, a save with pirates (the AI-player block). The worldsave readers still unreached are sub-readers for records these saves lack.
