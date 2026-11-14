@@ -376,12 +376,10 @@ void worldsave_blk4_free(ws_blk4_t *b4);
  * FUN_004f3a40 chain (3 head bytes + pad, then 0x7f-tagged 4-byte links,
  * then a terminator). Blobs kept verbatim in save form. Retail's
  * opcode-2 date-rebase pass (rec+0x0 >= 0x42d56000 -> reschedule the
- * year-anchored event relative to the current date via FUN_005311d0 +
- * FUN_004d8dd0, re-threading the +0x8 list) and the DAT_006dd8b4/
- * DAT_006e5558 singleton bring-ups are cursor-neutral and NOT
- * transcribed — a documented POST-LOAD-STATE gap: mission 2 carries 12
- * records that trip the gate (every other fixture: none); their raw
- * far-future dates load verbatim here where retail would rebase them. ── */
+ * year-anchored event into the head's year via FUN_005311d0 +
+ * FUN_004d8dd0, re-threading the +0x8 list) IS ported (timerops_rebase;
+ * mission 2 carries 12 such records — rd-missions-start-1). The
+ * DAT_006dd8b4 / DAT_006e5558 singleton bring-ups are not. ── */
 typedef struct {
     uint8_t   raw[0x18];       /* rec+0x8/+0xc heap slots kept zero */
     uint8_t  *blob;            /* the opcode extra, verbatim save bytes */

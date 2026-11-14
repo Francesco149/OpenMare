@@ -24758,6 +24758,7 @@
    "lib": false,
    "status": "tested",
    "src": [
+    "src/worldsave.c",
     "src/worldsave.h"
    ]
   },
@@ -32386,6 +32387,7 @@
    "lib": false,
    "status": "tested",
    "src": [
+    "src/worldsave.c",
     "src/worldsave.h"
    ]
   },

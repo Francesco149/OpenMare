@@ -67,7 +67,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4d81e0 | worldsave_timerops_read_4D81E0 | 825 | worldsave.c, worldsave.h |
 | 0x4d85c0 | sub_4D85C0 | 1126 | worldsave.h |
 | 0x4d8db0 | sub_4D8DB0 | 30 | ships.h |
-| 0x4d8dd0 | sub_4D8DD0 | 158 | worldsave.h |
+| 0x4d8dd0 | sub_4D8DD0 | 158 | worldsave.c, worldsave.h |
 | 0x4f3a40 | sub_4F3A40 | 133 | worldsave.c, worldsave.h |
 | 0x4f4100 | merchant_read_4F4100 | 419 | worldsave.c, worldsave.h |
 | 0x4f6240 | merchant_base_read_4F6240 | 467 | worldsave.c, worldsave.h |
@@ -194,7 +194,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x5308a0 | sub_5308A0 | 1168 | office.c, office.h, op_queue.c (+3) |
 | 0x530e80 | worldtick_advance_530E80 | 548 | mtrack.h, op_queue.h, worldtick.c (+1) |
 | 0x5310d0 | sub_5310D0 | 142 | econ_tick.c, econ_tick.h, mtrack.h (+3) |
-| 0x5311d0 | sub_5311D0 | 133 | worldsave.h |
+| 0x5311d0 | sub_5311D0 | 133 | worldsave.c, worldsave.h |
 | 0x5315c0 | econ_tick_case0_5315C0 | 274 | econ_tick.c, econ_tick.h, main.c (+2) |
 | 0x531b70 | mtrack_dist_531B70 | 45 | mtrack.c, mtrack.h, ships.h |
 | 0x533da0 | enodes_read_533DA0 | 217 | worldsave.c, worldsave.h |

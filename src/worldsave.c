@@ -2131,6 +2131,93 @@ void worldsave_blk4_free(ws_blk4_t *b4)
  * ════ the TIMER-WHEEL block (FUN_004d81e0) ════
  */
 
+/* FUN_005311d0 (stdcall tick, &day, &month, &year): the calendar of a
+ * tick with retail's month table DAT_00672d78 — the month comes out 1-based
+ * and the day subtracts the LOW BYTE of the previous month's cumulative days
+ * (byte_672D76[2·m]), so Oct–Dec days are off by 256 (truncated to a byte). */
+static void timer_calendar(uint32_t tick, uint8_t *day, uint8_t *month, uint16_t *year)
+{
+    static const uint16_t cum[13] = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365 };
+    int32_t days = (int32_t)tick >> 8;
+    uint16_t y = (uint16_t)(days / 365);
+    int32_t v = days - 365 * y;
+    uint8_t m = 0;
+    *year = y;
+    if (v >= 0) {
+        do
+            m++;
+        while (m < 13 && cum[m] <= v);
+    }
+    *month = m;
+    *day = (uint8_t)(v - (m ? (cum[m - 1] & 0xff) : 0) + 1);
+}
+
+/* FUN_004d8dd0: the head record sifts down the tick-sorted active list. */
+static void timer_sift_head(ws_timerops_t *to)
+{
+    uint16_t n = ws_u16(to->img, 0xc), h = ws_u16(to->img, 0x8), nx, link_owner;
+    uint8_t *hr, *pr;
+    if (h >= n) return;
+    hr = to->recs[h].raw;
+    nx = ws_u16(hr, 0x4);
+    if (nx >= n || ws_u32(hr, 0) < ws_u32(to->recs[nx].raw, 0))
+        return;
+    memcpy(to->img + 0x8, &nx, 2);                 /* the head moves on */
+    link_owner = nx;
+    for (;;) {
+        pr = to->recs[link_owner].raw;
+        nx = ws_u16(pr, 0x4);
+        if (nx >= n) {                             /* to the tail */
+            uint16_t ff = 0xffff;
+            memcpy(hr + 0x4, &ff, 2);
+            memcpy(pr + 0x4, &h, 2);
+            return;
+        }
+        if (ws_u32(hr, 0) < ws_u32(to->recs[nx].raw, 0)) {
+            memcpy(hr + 0x4, &nx, 2);
+            memcpy(pr + 0x4, &h, 2);
+            return;
+        }
+        link_owner = nx;
+    }
+}
+
+/* The opcode-2 rebase (FUN_004d81e0's tail): a year-anchored event (opcode
+ * 2, tick >= 0x42d56000) is unlinked, its day-of-year (+0x8 mod 365) is put
+ * into the head's year + 250, pushed a year at a time past the head's tick,
+ * its calendar (+0xf day, +0x10 month) refreshed, pushed on the head and
+ * sifted into place. The walk resumes at the unlinked record's old link. */
+static void timerops_rebase(ws_timerops_t *to)
+{
+    uint16_t n = ws_u16(to->img, 0xc), cur;
+    uint8_t *link = to->img + 0x8;                 /* the link that leads to cur */
+    if (!to->recs) return;
+    cur = ws_u16(link, 0);
+    while (cur < n) {
+        uint8_t *r = to->recs[cur].raw;
+        if (ws_u16(r, 0x6) == 2 && ws_u32(r, 0) >= 0x42d56000u) {
+            uint16_t head, doy, yr;
+            uint32_t ht, t;
+            memcpy(link, r + 0x4, 2);              /* unlink */
+            doy = (uint16_t)(ws_u16(r, 0x8) % 365);
+            memcpy(r + 0x8, &doy, 2);
+            head = ws_u16(to->img, 0x8);
+            ht = head < n ? ws_u32(to->recs[head].raw, 0) : 0;   /* DEVIATION: retail reads past */
+            t = ((uint32_t)(doy + 365u * (ht / 0x16d00u)) << 8) + 250u;
+            while (t <= ht)
+                t += 93440u;
+            wr_i32(r, 0, (int32_t)t);
+            timer_calendar(t, r + 0xf, r + 0x10, &yr);
+            memcpy(r + 0x4, &head, 2);              /* push on the head */
+            memcpy(to->img + 0x8, &cur, 2);
+            timer_sift_head(to);
+        } else {
+            link = r + 0x4;
+        }
+        cur = ws_u16(link, 0);
+    }
+}
+
 int worldsave_timerops_read(ws_timerops_t *to, const uint8_t *cur,
                             const uint8_t *end, const uint8_t **cursor_out)
 {
@@ -2195,8 +2282,8 @@ int worldsave_timerops_read(ws_timerops_t *to, const uint8_t *cur,
         }
     }
 
-    /* (retail's opcode-2 date-rebase pass + FUN_005c6c80 notify run here —
-     * cursor-neutral derived rescheduling, seamed; see worldsave.h) */
+    timerops_rebase(to);
+    /* (FUN_005c6c80 notify of the DAT_006e5558 singleton: not ported) */
 
     *cursor_out = cur;
     return 1;
@@ -3219,13 +3306,16 @@ int worldsave_pst_read(ws_pst_t *ps, const uint8_t *cur, const uint8_t *end,
     uint16_t count, i;
 
     memset(ps, 0, sizeof(*ps));
+    const uint8_t *start = cur;
     if (!rd((uint8_t *)&ver, 0, &cur, end, 4)) goto fail;
     ver += 0x50020000u;
     ps->ver = ver;
     if (ver != 0xb) {
         /* legacy: retail resets the singleton (FUN_0054ddf0) and never
-         * touches the payload — the tutorials' v8 members land here */
-        *cursor_out = cur;
+         * touches the payload — the tutorials' v8 members land here; it
+         * returns the cursor it was handed, version dword unread
+         * (rd-missions-load-1's tutorial start) */
+        *cursor_out = start;
         return 1;
     }
     if (!rd(ps->hdr, 0, &cur, end, 12)) goto fail;
