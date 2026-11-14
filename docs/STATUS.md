@@ -139,8 +139,8 @@ deterministic; port functions are verified against it on identical state.
 - ☐ **★ NEXT: hook what the corpus reaches** (`rhost.py coverage rh-trade-1 rh-voyage-1`: 263 of the
   port's 318 functions): ✅ convoy movement (`0x502110`), ✅ the convoy route step (`0x503230`), ✅ `ship_move_step`
   (`0x516cc0`), ✅ **the whole SHIPS tick `0x506720`** (`ships_tick`: shadow 36k sampled + 181k every-tick calls, 0
-  divergences; hybrid PASS 53/53 — ships_free / convoy_disband re-ported on the way); next econ_tick, mtrack, the
-  save WRITER; the per-entity hooks' full `verify` totals (convoy 1/16, ship 1/256 sampling).
+  divergences; hybrid PASS 53/53 — ships_free / convoy_disband re-ported on the way), ✅ the daily economy pass
+  `0x5315c0` (`econ_tick_case0`: 3,102 calls / 47 scenarios, 0 divergences; hybrid PASS); next mtrack, the save WRITER; the per-entity hooks' full `verify` totals (convoy 1/16, ship 1/256 sampling).
 - ☐ Port post-load gaps the loader check pinned down (they matter once `worldstate` drives the sim from a
   save): the NAMES block's merchant fixups (`FUN_004f6420` / `FUN_004f6450`: name pointers +0xe4/+0xe8,
   and merchant +0x1c bit 7 := `+0x1a == 0`), the shared-route re-solve (`FUN_00445010` → ship +0x24 /
