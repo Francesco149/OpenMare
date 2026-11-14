@@ -32,7 +32,9 @@ typedef struct {
     uint32_t runs, yields, last_t;
     void *tls[MAXTLS];
 } rthread_t;
-#define MAXT 8
+/* every thread ever created keeps its slot (its event handle must stay unique, see rh_thread_owns); a popup's
+ * event video starts one, so a long game makes dozens (rd-year-1: the 9th killed the run at the old cap of 8) */
+#define MAXT 256
 static rthread_t g_th[MAXT]; static int g_nth;
 static rthread_t g_main;           /* the main thread's TLS values while a fiber runs */
 static LPVOID g_main_fiber;
@@ -84,9 +86,16 @@ static VOID CALLBACK fiber_entry(LPVOID p)
     my_ExitThread(t->fn(t->arg));
 }
 
+/* a dead fiber's stack (1 MB reserved each) is freed from the main fiber: 256 of them would not fit */
+static void reap(void)
+{
+    for (int i = 0; i < g_nth; i++)
+        if (g_th[i].dead && g_th[i].fiber && &g_th[i] != g_cur) { DeleteFiber(g_th[i].fiber); g_th[i].fiber = NULL; }
+}
 static HANDLE WINAPI my_CreateThread(LPSECURITY_ATTRIBUTES sa, SIZE_T stack, LPTHREAD_START_ROUTINE fn, LPVOID arg, DWORD fl, LPDWORD tid)
 {
     (void)sa;
+    if (!g_cur) reap();
     if (g_nth >= MAXT) rh_fatal("rh_thread: more than %d retail threads", MAXT);
     if (!g_main_fiber) {
         g_main_fiber = ConvertThreadToFiber(NULL);
