@@ -65,6 +65,11 @@ The tutorials are scripted saves (`missav\tut0..4.pat/.pst`) [RE].
 | 6 | Mission: The Fire | Rich merchant in Lübeck, a week before a big fire. Rebuild population to its pre-fire level. | 6 months |
 | 7 | Mission: The Black Death | Travelling merchant in Gdansk, 1349; plague spreads from London to Cologne, Hamburg, Bremen, Lübeck, Rostock, Gdansk. Supply the towns, boost healthcare (hospitals/chapels). Restore the original Hanse population. | 4 months |
 
+Retail starts (rd-missions-start-1..3, 2026-11-14): advancement — Lübeck 13 May 1300, 30,000, 1 ship; flying trader —
+29 Apr 1305, 30,000, its own 21-town map, a Snaikka + Crayer + office arrive by letter; Reorganisation — 6 Jul 1358,
+472,242, rank 2, 23 ships; Poor Harvest — 5 Nov 1357, 80,000 (a tax bill takes ~40k on day 1), rank 2, 11 ships;
+The Fire — 15 Apr 1358, 392,113, rank 3, 28 ships; Tutorial 1 — 17 Sep 1345, 187,008, 7 ships, cannot be saved.
+
 The manual says "seven scenarios" and that difficulty is chosen under **Details** before **Start** [M p.15].
 
 ### Single Game: "Game settings" screen [M p.15–16; RE `subscreen-newgame.md`]

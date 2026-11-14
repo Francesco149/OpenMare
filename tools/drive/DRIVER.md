@@ -162,6 +162,16 @@ Nothing is kept unless `--apply` / `--apply-best`.
   takes the ship (owner 0xff), pays booty by letter. The 0x6e55d0 battle object lives ~5 ticks only.
 - Letters: F7 → Personal (1092,317); the top-right banners do not open them.
 
+- **Guild** (820,500, centre view; menu x 1150: Join 411, Auctions 433, Auction hall 455): the fee is ~21k for a small
+  merchant (Join greyed below it). Membership `guild_member`; a registered ship is status 0xc until the auction day.
+- **Convoy routes:** Auto trade (1250,318) works on a selected convoy (captain on the lead); the route lives on the lead
+  (`lead_auto`, `lead_stop`); the convoy trades as one, member-list head first.
+- **Manual battle:** "Steer manually" (477,593) in the battle popup; `in_battle` (speed_mode 2) for its duration. Top row
+  y 285: Capture 1085 (Ins), Plunder 1130 (Del), Flee 1165 (Home), White flag 1210. The result comes as popups, no letter.
+- **Campaign menu:** main menu Tutorial `cg:310,222`, Campaign `cg:310,250`; rows x≈460, y = 169 + 24·k; Start
+  `cg:686,534`. In game gear → Quit `cg:209,505` → Yes `cg:303,352` returns to the Campaign list. Load screen: Campaign
+  tab `cg:206,521`, rows y = 146 + 20·k (alphabetical). Clear the save-name field first: `k:end (k:back .2)x16`.
+
 ## What not to do
 
 - Do not read other runs' movies or `tests/scenarios/*/trace.jsonl` for the inputs of your task: the trace must be

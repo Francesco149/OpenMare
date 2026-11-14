@@ -937,3 +937,40 @@ The snaikka damaged in rd-sea-battle (hp 41183/42000; it loses ~2 hp/tick under 
   Lübeck) and the restored hp to town +0x814; a full ship leaves the list, status 5 → 0, notice 10 (7 = upgrade).
   The "1 day" repair ended on the first yard tick, 43 ticks after the order. **No materials** are taken (the 102
   units of good 15 `0x50e570` takes daily are production, repair or not).
+
+## A convoy on an automatic route (probe wave 7, 2026-11-14: rd-route-convoy)
+
+From `save:d3f695679db1` (the docked convoy in Rostock): select the convoy (its sprite), **Auto trade (1250,318) works
+for a convoy** (captain on the lead). Two stops Rostock ↔ Lübeck (salt one way, timber back — neither market had
+beer), "active" ticked, two full laps under F12.
+- **The route lives on the LEAD ship**, as for a single ship: `+0x136` bit0 (0 → 1 on "active"; the member's stays 0)
+  and the stop head `+0x132` (0xffff → 0 on the first town; the member's stays 0xffff). Stop records in `0x6dd72c`
+  (stride 220 for the convoy path read by `0x503230`: `ship[conv+0x10]+0x132`); the pool count `0x6dd72a` went 0 → 150
+  when the first stop was made. The stop head advances at each stop's trade tick (0 → 1 at Rostock, 1 → 0 at Lübeck).
+- Convoy status per stop: 3 (docking) → 1 (trade tick; 0 never lasts a whole tick) → 2 (undocking) → 15 (at sea, town
+  0xff) → 3; all members carry the same status.
+- **The convoy trades as one, member-list head first:** every buy went into the snaikka (`cv_head`), the lead's
+  cargo stayed 0 (the amounts never exceeded the head's room: the spill into the next member is untested). A price
+  limit stopped the Lübeck salt sale at 6 of 10 barrels.
+- The convoy route panel sits ~8 px lower than the single ship's (header y 451, stops 471 / 491); the editor rows ~7
+  px higher. `save:1f85c53f57c9`. Execution of `0x503230` inferred from the statuses: check with the corpus coverage.
+
+## A manual sea battle (probe wave 7, 2026-11-14: rd-battle-manual)
+
+From `save:d3f695679db1`, unstrengthened: the convoy (Taggart crayer + seekuh snaikka) met Beneke's "Stoneheart" (ship
+96) between Malmö and Aalborg (the pirate leaves its hideout ~(1080,713) — x/y 0x7fff while hidden — and runs south,
+then north-west; meeting it head-on works, chasing does not). At 19.8 units the "Sea battle" popup: "Steer manually"
+(477,593) / X (625,593).
+- **In the manual battle view `speed_mode` (0x6dfc1c) = 2** for the whole battle (0 = normal, 1 = F12); `0x541180` and
+  op 0x94 in `0x535760` call `0x612d20` when it is 2, else `0x612c90`. `view_town` → 0xff; convoy + ships status 0x14.
+  **The 0x6e55d0 battle object (vtable 0x67ad44) lives through the whole manual battle** (~9,400 frames; ~5 ticks
+  under auto-resolve), 0 again after. The game clock nearly stops (`tick` +38 over the battle).
+- Hull `ship+0x18` (s32) and crew `ship+0x40` (u16) update live; the label shows crew · hp % · reload. Battle
+  position / heading are not in the ship record (sprite objects, vtable 0x675948 — unmapped).
+- Buttons, top row y 285: Select all 1042 · Capture 1085 (Ins) · Plunder 1130 (Del) · Flee 1165 (Home) · White flag
+  1210 · Options 1245. Space / keypad-0 fired nothing visible (the pirate's hp never moved: the firing control is not
+  understood yet).
+- Outcome: Taggart boarded and lost ("Your ship "Taggart" lost the boarding fight …"; crew 15 → 2) → owner 0xff, into
+  pirate convoy 16, status 0x12; seekuh fled ("Using the wind conditions in the best possible way, you brought
+  yourself to safety."), alone, status 0xf; the convoy record freed. **No letter** under manual steering (only the
+  two popups), unlike auto-resolve's "Your attack was a total failure!". `save:1b9ce04cdfb3`.

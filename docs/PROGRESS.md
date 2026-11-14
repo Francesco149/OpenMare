@@ -7,6 +7,34 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-11-14 (wave 7) — the guild + a ship auction, a convoy on a route, a manual battle, every campaign entry
+
+Four subagent drivers (`tools/drive/tasks/{guild-auction,route-convoy,battle-manual,missions-survey}.md`), each `rd
+check` PASS + `rd verify` MATCH, filed as 8 scenarios; `rhost.py det -n 3` PASS on the Windows real device, 1 semantic
+hash each (after `--calibrate`: 15 external-pointer slots joined `volatile.txt`, so every expected.json was re-blessed —
+only `state_sem` moved, frame / rng / fb unchanged). ~130–200k tokens, 10–20 min per probe.
+- **guild-auction** → rd-guild-auction: the fee (21,200) paid with a loan; membership = merchant +0x468 (a bit per
+  town); a registered ship = status 0xc + a scheduler event type 10 in `[0x6dd73c]`; sold on the day to an AI merchant
+  for 8,300 − the guild's 10 %. economy-records.md. `save:ed2ded57581a`.
+- **route-convoy** → rd-route-convoy: Auto trade works for a convoy; the route lives on the LEAD ship (+0x136 / +0x132);
+  the convoy trades as one, member-list head first. **`0x503230` reached: 1,779 calls** (coverage). ships-convoys.md.
+  `save:1f85c53f57c9`.
+- **battle-manual** → rd-battle-manual: the manual view = `speed_mode` 2; the 0x6e55d0 battle object lives through
+  the whole battle; boarding lost, the snaikka fled; no letter (popups only). Firing not understood (no hits).
+  ships-convoys.md. `save:1b9ce04cdfb3`.
+- **missions-survey** → rd-missions-start-1/2/3, rd-missions-load-1/2: all 5 remaining campaign entries + tutorial 1
+  started, saved, loaded back; the Fire carries an AI player for one day (`fire0`), Reorganisation and Poor Harvest have
+  AI traders owning buildings (the `ws_gw` walk), the flying trader is a 21-town map, tutorials cannot be saved.
+  engine-quirks.md #93, save-game-format.md, game-guide.md. `save:d5ccb360e8f2`.
+- **Tool:** the headless fake D3D9 never freed a device (a self-reference via the back buffer): a session died after ~10
+  screen-mode switches; fixed (6ead96e). Found by the missions driver, which chained 5 runs around it.
+- **RE (read-only, while the drivers ran):** town+0x6f1 is the mayor — the gate that keeps favour decay `0x4f9220`
+  unreached (game-world-tick.md).
+
+Evidence: `corpus --check --hybrid` PASS 37/37 (Windows, after the re-bless).
+
+---
+
 ## 2026-11-14 (wave 6) — convoy trading hooked; leave / dissolve, a repair, the notices gate, and the first save with a pirate unit
 
 - **Hook:** the convoy trade op `0x539300` (`trade_op_convoy`, op 0x19 / 0x1a) — shadow 8 calls / 2 scenarios, 0

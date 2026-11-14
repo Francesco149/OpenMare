@@ -14,12 +14,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **5527** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 1708
 - non-thunk engine functions total: 7235 (of 7812 incl. thunks)
-- touched: **316** (5.4% of engine-proper) — tested 270, ported 46
-- code bytes touched: **8.3%** (179,395 / 2,165,454 B of engine-proper)
-- unported: **6919**
+- touched: **317** (5.4% of engine-proper) — tested 271, ported 46
+- code bytes touched: **8.3%** (179,703 / 2,165,454 B of engine-proper)
+- unported: **6918**
 - orphan refs in src/ not in this table: 38 (34 are SGL-DLL `0x05*`, 4 other)
 
-## tested (270) — ported + host unit suite
+## tested (271) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -57,6 +57,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4caad0 | sub_4CAAD0 | 126 | menu_scene.h |
 | 0x4d32f0 | gw70_read_4D32F0 | 147 | worldsave.c, worldsave.h |
 | 0x4d4bc0 | worldsave_blk4_read_4D4BC0 | 155 | worldsave.c, worldsave.h |
+| 0x4d4c90 | sub_4D4C90 | 308 | ships.h |
 | 0x4d4dd0 | sub_4D4DD0 | 165 | ships.h |
 | 0x4d4e80 | sub_4D4E80 | 214 | ships.c, ships.h |
 | 0x4d5200 | sub_4D5200 | 1780 | ships.c, ships.h |
@@ -97,7 +98,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x501eb0 | convoy_depart_gate_501EB0 | 606 | ships.c, ships.h |
 | 0x502110 | convoy_move_step_502110 | 2271 | ships.c, ships.h |
 | 0x5029f0 | convoy_spawn_derelict_5029F0 | 297 | ships.c, ships.h |
-| 0x503230 | sub_503230 | 1725 | ships.h |
+| 0x503230 | sub_503230 | 1725 | ships.c, ships.h |
 | 0x503930 | convoy_battle_walk_503930 | 181 | ships.c, ships.h |
 | 0x503b50 | convoy_ai_patrol_503B50 | 405 | ships.c, ships.h |
 | 0x503cf0 | convoy_member_speeds_503CF0 | 69 | ships.c, ships.h |
@@ -163,7 +164,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x519c90 | ship_finish_dock_519C90 | 242 | ships.c, ships.h |
 | 0x519d90 | sub_519D90 | 286 | ships.c, ships.h |
 | 0x519eb0 | ship_depart_veto_519EB0 | 257 | ships.c, ships.h |
-| 0x51a850 | sub_51A850 | 44 | worldsave.c |
+| 0x51a850 | sub_51A850 | 44 | ships.h, worldsave.c |
 | 0x51a9b0 | sub_51A9B0 | 248 | worldsave.c, worldsave.h |
 | 0x51aab0 | sub_51AAB0 | 112 | worldsave.c |
 | 0x51b100 | sub_51B100 | 388 | worldsave.c |
@@ -181,7 +182,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x52a020 | econ_tick_town_monthly_52A020 | 123 | econ_tick.c, econ_tick.h |
 | 0x52a2b0 | town_shipyard_read_52A2B0 | 163 | worldsave.c, worldsave.h |
 | 0x52ac80 | sub_52AC80 | 76 | ships.h |
-| 0x52acd0 | sub_52ACD0 | 751 | ships.h |
+| 0x52acd0 | sub_52ACD0 | 751 | ships.c, ships.h |
 | 0x52bbe0 | slot16_read_52BBE0 | 416 | worldsave.c, worldsave.h |
 | 0x52df20 | storage_read_52DF20 | 203 | worldsave.c, worldsave.h |
 | 0x52e1d0 | econ_price_sell_52E1D0 | 596 | economy.c, economy.h |

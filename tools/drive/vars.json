@@ -57,7 +57,7 @@
  "speed_mode": {
   "addr": "6dfc1c",
   "type": "s32",
-  "note": "STATIC_OPERATIONS+0x92c: the FAST-FORWARD flag (F12 toggles; an event popup or a left click resets it to 0); while 1 the sim paces by ff_ms_per_tick (2) instead of ms_per_tick, and the sea map shows (probe-month-boundary)"
+  "note": "STATIC_OPERATIONS+0x92c: the FAST-FORWARD flag (F12 toggles; an event popup or a left click resets it to 0); while 1 the sim paces by ff_ms_per_tick (2) instead of ms_per_tick, and the sea map shows (probe-month-boundary); 2 = in the MANUAL battle view (the whole battle; rd-battle-manual)"
  },
  "ticking": {
   "addr": "6dfc04",
@@ -450,5 +450,31 @@
   "addr": "6e59d4",
   "type": "u8",
   "note": "AI-player/pirate manager 0x6e55d0 +0x404: player count (quirk #93); 1 at the Black Death mission start (2 pirates + a prize), freed within ~3 days; 0 in a single game (rd-campaign-blackdeath)"
+ },
+ "guild_mask": {
+  "expr": "u32(merchant_base + me * 0x650 + 0x468)",
+  "note": "merchant +0x468: guild membership, one bit per town (bit 9 = Luebeck; join 0 -> 0x200) (rd-guild-auction)"
+ },
+ "guild_member": {
+  "expr": "(guild_mask >> 9) & 1",
+  "status": true,
+  "note": "member of the Luebeck guild (rd-guild-auction)"
+ },
+ "lead_auto": {
+  "expr": "u8(cv_lead + 0x136) & 1",
+  "note": "the convoy's route is active: lives on the LEAD ship (+0x136 bit0), not the convoy record (rd-route-convoy)"
+ },
+ "lead_stop": {
+  "expr": "u16(cv_lead + 0x132)",
+  "note": "the convoy lead's current route stop (0x6dd72c record index; advances on each stop's trade tick) (rd-route-convoy)"
+ },
+ "in_battle": {
+  "expr": "speed_mode == 2",
+  "status": true,
+  "note": "in the manual sea-battle view (rd-battle-manual)"
+ },
+ "ai_trader_obj": {
+  "expr": "u32(u32(0x6df270) + 9 * 0x1024 + 8)",
+  "note": "the AI-trader object of town 9 (townext + 8; 0 = none; replace 9 for another town) (missions-survey)"
  }
 }

@@ -6,16 +6,16 @@
   "non_thunk_functions": 7235,
   "engine_proper_functions": 5527,
   "library_tail_functions": 1708,
-  "tested": 270,
+  "tested": 271,
   "ported": 46,
-  "unported": 6919,
+  "unported": 6918,
   "orphan_refs_not_in_function_table": 38,
-  "touched": 316,
+  "touched": 317,
   "pct_touched": 5.4,
   "pct_tested": 4.6,
-  "engine_proper_touched": 300,
+  "engine_proper_touched": 301,
   "bytes_total": 2165454,
-  "bytes_touched": 179395,
+  "bytes_touched": 179703,
   "pct_bytes_touched": 8.3
  },
  "orphan_refs": [
@@ -24263,8 +24263,10 @@
    "size": 308,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/ships.h"
+   ]
   },
   {
    "va": "0x4d4dd0",
@@ -27810,6 +27812,7 @@
    "lib": false,
    "status": "tested",
    "src": [
+    "src/ships.c",
     "src/ships.h"
    ]
   },
@@ -30325,6 +30328,7 @@
    "lib": false,
    "status": "tested",
    "src": [
+    "src/ships.h",
     "src/worldsave.c"
    ]
   },
@@ -31786,6 +31790,7 @@
    "lib": false,
    "status": "tested",
    "src": [
+    "src/ships.c",
     "src/ships.h"
    ]
   },

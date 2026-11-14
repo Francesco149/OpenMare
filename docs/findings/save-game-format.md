@@ -552,3 +552,15 @@ real-fixture block skips when absent.
 > @ 0x549f40 (`.pat`) / `FUN_0054da60` @ 0x54da60 (`.pst`). Port: `src/savegame.{c,h}`,
 > `tests/test_savegame.c`. Quirk #90. Refs: `p3-lib/p3-rou` (codec cross-check),
 > `p3modding.github.io/.../rou.md`.
+
+
+## Campaign saves in the corpus (probe wave 7, 2026-11-14)
+
+`save:d5ccb360e8f2` (`save/Kam/`): advancement, flying, reorg, harvest, fire, fire0 — loaded back by rd-missions-load-1/2.
+- **AI-trader objects** (`u32(u32(0x6df270) + T*0x1024 + 8)`, 0 = none): Reorganisation — Visby (town 16, +0x3a 0,
+  +0x21e 10: the `0x627ad0` building walk runs and finds buildings 117 / 138 / 189, types 56 / 56 / 55, owner byte 0xfe);
+  Poor Harvest — Gdansk (18; +0x3a 1187; buildings 56 / 20 / 1) and Riga (20; +0x3a 1620; 39 / 20 / 9), owner byte 0xff,
+  types 55 / 56. The free games, advancement, flying and Fire have none. Building owner / type: `u8(u32(town+0x75c) + i*8
+  + 2)` / `+3`, count `u16(town+0x776)`.
+- The flying trader is a different map: 21 towns (Lübeck = 7), 34 merchants, the player = 33. The others: 24 towns, 37.
+- Tutorial worlds cannot be saved (Save / Load greyed in Options).

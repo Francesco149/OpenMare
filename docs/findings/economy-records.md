@@ -284,3 +284,19 @@ salt sold for 230 in the same tick; day 15 the last 146 units of beer for 33. Wa
   `0x6dd73c` (the loans' pool) due at the deadline (payload: town, good, broker name, deadline, amount, price, taker,
   kind), stores its index in the town's slot +0x830 (else +0x832; 0xffff = free), letter type 26 to the taker, and
   blanks that town's notices. A contract probe needs a Trader-rank start with reliability ≥ 20.
+
+## The guild and a ship auction (probe wave 7, 2026-11-14: rd-guild-auction)
+
+From `save:8ef081239342` (Lübeck, 13 Aug 1345). The guild is at 820,500 in the centre view; menu x 1150: Join 411,
+Auctions 433, Auction hall 455 (greyed until the day before an auction).
+- **Join:** fee 21,200 for a merchant worth ~15k ("Are you willing to pay the admission fee of 21200 ?"; Join greyed
+  while money < fee; a lender loan of 13,050 covered it). Membership = **merchant +0x468, a bitmask by town** (0 →
+  0x200, bit 9 = Lübeck; retail tests `(1<<town) & merchant+0x468`, or any bit when town+0x2c8 lacks 0x80). Also:
+  merchant +0x4bc (an expense counter) 0 → 21,200 (back to 0 on the 1st), the Lübeck float merchant +0x18c
+  (+0x120 + town·12) +1.0, and a 16-byte record pushed on `[0x6dd730]` (chronicle?).
+- **Register a ship:** status `ship+0x134` 0 → **0xc = registered for auction**; the owner keeps it (still in the
+  list) until the sale. The auction is a scheduler event in `[0x6dd73c]` (24-byte records, the loan pool's pool):
+  +0 due tick, +4 next, **+6 type 10 = ship auction**, +8 ship id, +21 town; first due the day before (the hall
+  opens), re-armed to the auction day 00:00. Minimum bid 7,900 for a 15-load snaikka.
+- **Sale (1 Sep):** owner 36 → 27 (an AI merchant), status 0xc → 1, the ship pushed on the buyer's list (ship +4
+  next); money +7,470 = 8,300 gross − the guild's 10 % fee (830), told by an official letter. `save:ed2ded57581a`.

@@ -13,10 +13,10 @@
 
 | status      | count | what it means                                          |
 |-------------|------:|--------------------------------------------------------|
-| tested      |   270 | ported + module covered by the host unit suite       |
+| tested      |   271 | ported + module covered by the host unit suite       |
 | ported      |    46 | reimplemented in src/, no host test for that module  |
-| **touched** | **316** | tested + ported (FUN_ provenance ref in src/)    |
-| unported    |  6919 | exists in engine, never referenced from src/         |
+| **touched** | **317** | tested + ported (FUN_ provenance ref in src/)    |
+| unported    |  6918 | exists in engine, never referenced from src/         |
 
 **Denominator note (read this before judging the %):** the universe is the IDA 9.4 export of
 `Patrician3.exe` (`tools/ida/ida.py export p3`). The headline % is over **engine-proper**
@@ -69,11 +69,16 @@ deterministic; port functions are verified against it on identical state.
   rd-campaign-blackdeath): leave / dissolve a convoy, a repair after damage (paid up front, the yard tick), the notices
   table + the reliability gate (a Shopkeeper never gets a contract), **the first save with the pirate controller**
   (Black Death mission start, saved + loaded). Corpus 29. PROGRESS 2026-11-14 (wave 6).
+- ✅ Seventh wave (4 drivers, 8 scenarios, all PASS / MATCH): rd-guild-auction (join + a ship auctioned and sold),
+  rd-route-convoy (a convoy on a route: **0x503230 reached**, 1,779 calls), rd-battle-manual (the manual battle view;
+  lost), rd-missions-start-1..3 + rd-missions-load-1/2 (every campaign entry started, saved, loaded: the Fire carries an
+  AI player, Reorganisation / Poor Harvest AI traders). The headless device leak fixed (rh_dev9). Corpus 37. PROGRESS
+  2026-11-14 (wave 7).
 - ☐ **★ NEXT: the campaign continues.** Probe tasks (`tools/drive/tasks/`), one behaviour each, from the guide's
-  "every feature" checklist (§6) and `rhost.py coverage` gaps: a battle WON (a stronger convoy; capture / plunder), a
-  manual battle, the guild (join at ~50k), a public convoy, the career ranks (Trader: then a town-hall contract —
-  reliability must climb to 20 first), the Black Death mission played a few days (pirates attack? the unit freed), the
-  other missions (3–6) and the tutorial, a ship sold / lost, outfitting. Chain by saves (save IN GAME before
+  "every feature" checklist (§6) and `rhost.py coverage` gaps: a battle WON (a stronger convoy, sailors + weapons first;
+  how firing works in the manual view), a public convoy (guild member now: `save:ed2ded57581a`), bid in a guild auction, the career ranks (Trader: then a town-hall contract —
+  reliability must climb to 20 first), the Black Death / Fire missions played (plague, rebuilding), a year passing (the mayor election `0x528e60`:
+  town+0x6f1 is the mayor and gates favour decay `0x4f9220`), outfitting. Chain by saves (save IN GAME before
   `rd endsave`); file each accepted run (`rd file`) and bless it on the real device. **Don't edit rhost sources
   (`tools/rhost/*.c`, the port modules it links) while drivers run:** `rd` rebuilds on change and the sessions die or
   fail to link.
@@ -83,6 +88,9 @@ deterministic; port functions are verified against it on identical state.
   cross-run `rd ram diff`, `--from RUN@F` not inheriting the
   parent's names, `t:` dropping capitals; `--until` already true stops mid-click (finish the token); `rd endsave` should
   warn when the disk is unchanged; verify should report its slot wait apart from the replay; a "selected ship" name.
+  Wave 7 asks: `rd play --hit VA` (count a function's executions: evidence that a probe reached it), `rd ram diff
+  --small` / a diff over a known pool (the scheduler 0x6dd73c, the chronicle 0x6dd730), `rd ram read {EXPR}`, the
+  retail death reason (rhost.log) in rd's SessionEnded, tooltips / names for the battle view.
 - ☐ Speed: in-game ~300 ticks/s under wine (~820 Windows). Profile (`rhost --coverage`/a sampling profiler) and
   skip proven-pure render work in live sessions (openrecet's `skip-check`: every scenario ends equal with and
   without the skip); the game's own speed setting for long-horizon tasks.
@@ -115,9 +123,9 @@ deterministic; port functions are verified against it on identical state.
   +0x36), the timer opcode-2 date rebase.
 - ☐ Grow the corpus where it is blind: ✅ the affordability solver `0x52f3e0` hooked (wave 3); ✅ the office trade ops
   `0x53d2b0` / `0x53d3c0` hooked (8 + 15 calls). ✅ the autotrade step `0x518860` ported (`ship_autotrade_step`) + hooked (97 calls / 3
-  scenarios) and the monthly town tick `0x52a020` hooked (1,560 calls / 20). ✅ convoy trading `0x539300` hooked (8 calls / 2). Still 0 calls: favour decay `0x4f9220` (the
-  monthly tick runs but does not reach it: find its gate), `0x503230` (a route ship in a
-  convoy); outfitting, a ship sold / lost, a save with pirates (the AI-player block). The worldsave readers still unreached are sub-readers for records these saves lack.
+  scenarios) and the monthly town tick `0x52a020` hooked (1,560 calls / 20). ✅ convoy trading `0x539300` hooked (8 calls / 2). ✅ `0x503230` reached (rd-route-convoy: port + hook it next).
+  Still 0 calls: favour decay `0x4f9220` (gate = a town with a mayor, town+0x6f1: needs an election or a world with
+  mayors); outfitting. The worldsave readers still unreached are sub-readers for records these saves lack.
 - ☐ Re-verify the port's earlier "1:1" claims under rhost shadow: ✅ trade_op ship sell/buy, ✅ worldsave
   (the load chain), ✅ the office trade ops; next ships (the per-tick walk), econ_tick, mtrack.
 - ✅ gnu11 audit (`docs/findings/x87-float-semantics.md`): port builds `-std=gnu11`; `src/x87.h`;

@@ -3485,6 +3485,13 @@ Earlier ports took these for global nav state and skipped them; the compare-afte
 player. Ported in `worldsave_aiplayers_read` (aigraph_*). "Rise of the Hanseatic League" starts with 0 (one run
 showed 1 for a moment on day 6: a battle object).
 
+**Every campaign entry (probe wave 7, 2026-11-14: rd-missions-start-1..3, rd-missions-load-1/2).** Count at the start
+(one game day in): The advancement 0, The flying trader 0, Reorganisation 0, Poor Harvest 0, Tutorial part 1 0;
+**Mission: The Fire 1** — a class-0 player (vtable 0x67ad44), chain 1 = units for ships 101 / 99 (owner 0xff, 0x12),
+chain 2 = ship 115 (owner merchant 29, status 0x14: a prize); freed by day 2 (ship 115 → 0xf). Only `fire0` (saved
+at the start) carries it; loaded back, the player is at a new address with the same units. A battle in the manual
+view keeps the object alive throughout (rd-battle-manual, ships-convoys.md).
+
 ## 94. The last `.pat` sub-block is the NAMES block — 40 town names retail reads PAST, three 20-slot custom lists with a 0x17-char write clamp, and a christened-ship pool whose offset table is REBUILT on load; the final 0xAFFE is the file's last dword
 
 Found closing `FUN_00549f40` (the seventh sub-block, `FUN_00511e30` — the
