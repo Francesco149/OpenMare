@@ -1,6 +1,7 @@
 {
  "03e776b0506fd6d19aa2304bcf805d1dff6a75fe676e072ce4f3b5ffd83ce662.disk.tgz": "rh-voyage-1",
  "0b01107bd82dac5de677fc45860f3eba43abd44e0156ac74e832b7cb4f842512.disk.tgz": "rd-battle-won",
+ "0b47cb22b272bac37e0edd6699c5559356a8ce78866bb6182b33224e8055fc75.disk.tgz": "rd-views-survey",
  "1524fee4df07701acf3dfb4d3d0b8ed0e2b7518dfae836321a7a8b5bc06a49e3.disk.tgz": "rd-save-load",
  "15af646f453a65650f469f5b1eb4e1630ad354827dd899d57677305c6f538cb8.disk.tgz": "rd-grant-loan",
  "1be86c986102c5d6348d120d227c19d10b22574620e7da52952fe9430b17afb3.disk.tgz": "rd-production",
@@ -9,6 +10,7 @@
  "2b19be944117b548dd61eddcb87d8c90a7fdc89868234cda0d44bcbd81a230f4.disk.tgz": "rd-fire",
  "34defd1f5237f9863944a0b9cbd039b218722089d072aee70521b55d963dc035.disk.tgz": "rd-sea-battle",
  "3943a165d3c9baa3513f64f913d5a8654d76f0c5c8c039b898d9dca3b9f3dd85.disk.tgz": "rd-tavern-people",
+ "4bd640fa03a40b6e8b0c212e32b86ec9520ac852432f01013db895ac9a1af143.disk.tgz": "rd-sink-ship",
  "53da45ad4d91d4be13e684bb32e562b98a001943ee8fac5e711c5cdeb0627713.disk.tgz": "rd-guild-wait",
  "55011660b0c97edb05abe3c291a7874604fbf378ab6cf5f41a6a554a58a516fc.disk.tgz": "rd-missions-start-1",
  "5957a4f6d60e28f3dd8d8dff3b89741a7290fa0e8d0b2f9ef87553e27c94614b.disk.tgz": "rd-winter-ice",
@@ -27,6 +29,7 @@
  "c707cfd0237029670dd7115946dab57bac37e7433c3f904b1ffc6cd290d12c64.disk.tgz": "rh-trade-1",
  "c9548af1089101d8239fc6d517c9245e8b555bc8f5356c1a727e76982148acda.disk.tgz": "rd-outfitting",
  "c9f2f46d7211dbb729b5085215154d62d4f3fd4628ca24a26f8c1c66500498e1.disk.tgz": "rd-public-convoy",
+ "cafbe1aad83828c19dbbc1b5c62b68cff6dd0d10909e9a279e4fd239e33e1773.disk.tgz": "rd-smuggler",
  "d3f695679db1cbd5d5a4fdb0c8f5b331abfbf775f0496d4834c0babcd12b8855.disk.tgz": "rd-convoy",
  "d610eb3f276714931af625db3f7e1facc674e26cd13ed8fde4a31eb42af3ef4d.disk.tgz": "rd-price-guarantee",
  "d9e2d078596af2a904f408b54e531930c320618af00dca7e898f9e806409e193.disk.tgz": "rd-convoy-trade",
@@ -36,5 +39,6 @@
  "ed2ded57581ace31114e3dcadb5ce3bde23c3542b8f5f6514d5ad62636ba0f33.disk.tgz": "rd-guild-auction",
  "ed57a07f8ede7cb96d23827f76b11f0f7a3ab1e1e21130a3941874217cb9d900.disk.tgz": "rd-missions-start-3",
  "f446283b73e469ef2a2cda5dfcec72cecf104aa56efa35da232397a0839b8b77.disk.tgz": "rd-social",
+ "fa9086d1e7e244e11b0dd2f9b827c093e89b07522273d59ad76f00fa171b57fe.disk.tgz": "rd-business-auction",
  "fef3d71cb5ff09fb5d0ed762d0e21d52edbed88778b5c2c4592964e3fb15a554.disk.tgz": "rh-newgame"
 }

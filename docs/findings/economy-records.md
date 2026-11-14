@@ -431,8 +431,8 @@ favour) — there is no per-class reputation in the record. It decays slowly (0.
   text built from current state (shortages, a pirate sighting) — no new record; merchant `+0x4bc` (the week's
   miscellaneous spending) takes the price.
 - Side rooms seen: Escort (Lübeck → Aalborg 4,800, paid on docking), Smuggler (Rostock; 38 free storage, 10 + 10
-  days), a transport order (Visby). Accepted jobs go to the player's mission list (16-byte pool 0x6dd730, head merchant
-  `+0xa`); the scheduler's type-27 records point at them. No treasure map came.
+  days), a transport order (Visby). An accepted job is a **type-27 scheduler record** running a mission script (wave 12
+  below); the 16-byte pool 0x6dd730 (head merchant `+0xa`) is the letters / chronicle pool. No treasure map came.
 
 **A defaulting borrower** (loan-default, Lübeck Jan–Apr 1347; the run is not in the corpus — see FRONT, its replays
 disagree on one stack byte):
@@ -462,3 +462,20 @@ a member of THAT town's guild (joined: fee 22,700). "…auction this building wi
 - sold to merchant 27 for 900: the building entry (town +0x75c, 8 bytes: row, column, owner, type, link, construction)
   owner 36 → 27, moved from the seller's office chain (+0x2ce) to the buyer's; seller +810 (the guild keeps 10 %),
   letter "Auctioned off"; the office production / consumption totals move with it (the buyer's at 80 % on the first day).
+
+## A smuggling job (probe wave 12, 2026-11-14: rd-smuggler)
+
+Side-room jobs are **type-27 scheduler records** (pool `[0x6dd73c]`) that run a small mission script (interpreter
+0x4ecf64; +0x10 script id — 8 = the smuggler, two instances run at once; +0x14 the script pc — 23 offered, 32 waiting
+for the pickup, 46 carrying; +12 → the script's variables: 0 offering town, 1 deadline tick, 2 taker (−1 nobody), 3
+loads asked, 5 destination). Offers ask 4–43 LOADS (2,000 units each; "32 [barrel]" = 32 loads) — generated from the
+clock, not rand(); an offer stays 7 days in a tavern, then moves.
+- pickup: every 20 ticks, the taker's ship in the offering town (status < 4, no autoroute) with free loads ≥ the ask (a
+  cog / hulk excluded when the dest's town+0x2c8 bit 0 is set) → ship +0x156 = the packages (loads), +0x137 = 1, the
+  deadline := now + 10 days. The packages count in the hold (ship +0x118).
+- delivery (ship status 0 in the dest): caught with odds max(space − cover, space/5) / (2·space), cover = barrel cargo
+  /10 in loads minus the packages (no cover 50 %, ≥ 0.8·space cover → the 10 % floor). Success: 150 per load, merchant
+  **+0x16 notoriety +32** (0x4f36e0), letter "Packages collected". Caught (decode only): a type-5 scheduler record (the
+  trial handler 0x4e5b84: +8 merchant, +9 town), a letter, the packages removed. A timeout: a letter only.
+- this run: Rostock's 32-load ask was beyond the crayer (~16 loads after fittings) and timed out; Ladoga → Rostock, 5
+  loads with 5 loads of beer as cover, paid 750.

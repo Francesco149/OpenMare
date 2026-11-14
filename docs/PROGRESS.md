@@ -7,6 +7,19 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-11-14 (late) — econ_tick + mtrack hooked; wave 12; the wrapper's system-stack wndproc found
+
+- **Hooks:** the daily economy pass `0x5315c0` (`econ_tick_case0`) and the office-presence tracker `0x535450`
+  (`mtrack_daily`, retail's per-slot `operator new` through a `slot_alloc` seam) — each 3,102 calls / 47 scenarios, 0
+  divergences; hybrid PASS (now 57/57 with every hook replacing retail).
+- **Wave 12** (4 drivers, filed + blessed): rd-business-auction, rd-views-survey, rd-sink-ship, rd-smuggler (findings in
+  economy-records.md, ships-convoys.md, ui-map.md). Corpus 57; blobs backed up to cold.
+- **rhost:** loan-default's nondeterminism traced to the GOG wrapper calling retail's window procedure on rh_scrub's
+  system stack (FRONT has the full chain and why the quick fix crashed); rh_scrub's depth arrays are now bounded
+  (fatal instead of a silent overwrite; corpus re-blessed, state_sem only); `--trap` logs the deep return chain.
+
+---
+
 ## 2026-11-14 (evening) — wave 11; the whole SHIPS tick hooked; the save blobs lost and guarded
 
 - **Wave 11** (4 subagent drivers from save:5631f3e42752): rd-outfitting, rd-winter-ice, rd-tavern-people filed

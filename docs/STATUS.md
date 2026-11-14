@@ -91,6 +91,10 @@ deterministic; port functions are verified against it on identical state.
   +0x83f traveller, +0x82c informer). loan-default (a default + impound, rolled at the grant) NOT filed: its replays
   disagree on one stack byte the letter window copies (`0x41da05`, src 0x58fff81c+0x11) — an rh_scrub gap to chase.
   PROGRESS 2026-11-14 (wave 11).
+- ✅ Twelfth wave (4 drivers, all PASS / MATCH, filed + blessed): rd-business-auction (a building auction: guild
+  membership required, a type-54 scheduler record, town +0x9a2), rd-views-survey (statistics rings, the letters /
+  chronicle pool 0x6dd730), rd-sink-ship (a battle sinking frees the ship at the battle teardown, not via 0x11),
+  rd-smuggler (type-27 mission-script records; caught odds by cover cargo). Corpus 57. PROGRESS 2026-11-14 (wave 12).
 - ☐ **★ NEXT: the campaign continues.** Probe tasks (`tools/drive/tasks/`), one behaviour each, from the guide's
   "every feature" checklist (§6) and `rhost.py coverage` gaps: a real mayor (a merchant of home rank ≥ 5 in the guild —
   the Fire starts at rank 3: a rank-up, then an election — gates favour decay `0x4f9220`), a public convoy (guild
