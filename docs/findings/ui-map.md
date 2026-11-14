@@ -248,3 +248,15 @@ trader's price is for the whole lot (15 loads timber for 562, from the town's st
 | chase / attack | right-click an enemy sprite (`ship_follow` = its id); right-click water = sail to open sea (dest 0xff); left-click a foreign ship = spyglass panel (name 1028,359, owner 1028,379) |
 | "Sea battle" popup | text ~355,512 · Steer manually 476,592 · X 625,592 · auto-closes after ~492 ticks; `parch_vt` 0x66bdd0 |
 | bar icons y 285 | Ship overview 1045 · fast-forward 1085 · News 1125; News → Personal rows from y 398, letter X 583,657 |
+
+## Tavern menu, Grant loan, letters (probe wave 11, 2026-11-14)
+
+| what | where |
+|---|---|
+| tavern menu (x 1150) | rows from y 437, 22 apart, in this order when present: Trader / broker, Sailors, Captain, Informer, Traveller, Weapons dealer, Burglar, Pirate, Side room — click ~7 px below the text y; X 689,775 closes the tavern |
+| informer / traveller / burglar / side-room dialog | the action button ("Buy information" / "Accept order" / "Distribute order" / "Escort") at 497,736; traveller ship chooser < 371 / > 623 at y 666 |
+| taverns, default town view | Rostock "The Stiff Breeze" 270,560 · Aalborg "Pils Cellar" 474,801 · Visby "Kobold" 290,880 |
+| Grant loan (money lender) | applicant rows y 543 / 593 / 643 · Offer loan 497,736 · interest − 431,534 / + 563,534 · Confirm 497,736 |
+| the default letter | impound 424,752 · release 549,752 · X 647,752 (the due-day letter arrives as a banner: F7 → Personal) |
+| Options → Save game | cg:368,561, only once the Options screen is fully up (~60 ticks after the gear click) |
+| weapon smith panel | slides in: "Ship's weapons" at 1150,397 settles at 1150,468 after ~30 ticks |

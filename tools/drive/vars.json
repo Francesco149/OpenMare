@@ -519,5 +519,69 @@
  "tut_nsteps": {
   "expr": "s32(tut_obj + 0x288)",
   "note": "pages in the part: 43 / 37 / 34 / 17 for parts 2-5 (rd-tutorials)"
+ },
+ "ship_hold_pen": {
+  "expr": "s32(ship + 0x11c)",
+  "note": "ship +0x11c: hold taken by fittings: weight table 0x672cb4 per mounted weapon (1000 light / 2000 heavy) + 10 per cutlass; the trade window header's 'used' = cargo + this/200 (outfitting)"
+ },
+ "off_wpn_sc": {
+  "expr": "s32(my_office + 0x124)",
+  "note": "office small catapult stock in weight units (1000 each)"
+ },
+ "off_wpn_lc": {
+  "expr": "s32(my_office + 0x12c)",
+  "note": "office large catapult stock, weight units (2000 each)"
+ },
+ "doy": {
+  "expr": "u16(0x6de4a0 + 4)",
+  "note": "GAME_WORLD+4: day of year 0-based (1 Jan = 0; 11 Jan = 10). The freeze step 0x4e45c4 runs while doy > 332 or < 59"
+ },
+ "ladoga_ice": {
+  "expr": "u8(town_base + 22*0x9f8 + 0x9bd)",
+  "note": "ladoga (town 22) ice level town+0x9bd: 1 open, 2-5 = (amount>>9)+2, |0x80 frozen solid"
+ },
+ "ladoga_closed": {
+  "expr": "(u32(town_base + 22*0x9f8 + 0x2c8) >> 26) & 1",
+  "note": "ladoga (town 22) port closed by ice (town+0x2c8 bit 0x4000000)"
+ },
+ "lub_burglar": {
+  "expr": "u8(luebeck + 0x83c)",
+  "note": "tavern burglar (town +0x83c): 0xff present (shown only if the town's office chain town+0x784 has >= 2 offices, reader 0x526120), the merchant id while talking; offers a burglary at a competitor's office in town (17000 vs an 'inexperienced merchant' in Luebeck, Jan 1347)"
+ },
+ "lub_informer": {
+  "expr": "u8(luebeck + 0x82c)",
+  "note": "tavern informer (town +0x82c): informer id 0..19 = present (menu slot 2832 when < 0x14), 0xff none; 20 informers spread over 24 towns, moved by message 0x79 (8 towns per message)"
+ },
+ "lub_traveller": {
+  "expr": "u8(luebeck + 0x83f)",
+  "note": "tavern traveller (town +0x83f, reader 0x5261a0): 0xff present, the merchant id while talking / aboard; dest town +0x834 u8, pay +0x836 u16, deadline tick +0x838 u32 (set by message 0x7a; gone when < 9 days remain)"
+ },
+ "vt_informer": {
+  "expr": "u8(town_base + view_town*0x9f8 + 0x82c)",
+  "note": "informer id in the viewed town's tavern (< 20 present)"
+ },
+ "vt_traveller": {
+  "expr": "u8(town_base + view_town*0x9f8 + 0x83f)",
+  "note": "traveller byte of the viewed town (0xff present)"
+ },
+ "vt_burglar": {
+  "expr": "u8(town_base + view_town*0x9f8 + 0x83c)",
+  "note": "burglar byte of the viewed town"
+ },
+ "ship_passengers": {
+  "expr": "u8(ship + 0x157)",
+  "note": "ship +0x157: travellers aboard (0 -> 1 when the tavern traveller boards; probe tavern-people)"
+ },
+ "misc_week": {
+  "expr": "s32(merchant_base + me*0x650 + 0x4bc)",
+  "note": "merchant +0x4bc: the week's miscellaneous spending (informer tips: 0 -> 230; reset at the week roll; probe tavern-people)"
+ },
+ "vt_ice": {
+  "expr": "u8(town_base + view_town*0x9f8 + 0x9bd)",
+  "note": "ice level of the viewed town (town+0x9bd): 1 open water, 2-5 = (amount +0x9b8 >> 9) + 2, |0x80 frozen solid (probe winter-ice)"
+ },
+ "vt_closed": {
+  "expr": "(u32(town_base + view_town*0x9f8 + 0x2c8) >> 26) & 1",
+  "note": "the viewed town's port closed by ice / blockade (town+0x2c8 bit 0x4000000; probe winter-ice: the ticker 'The port of X is frozen.')"
  }
 }

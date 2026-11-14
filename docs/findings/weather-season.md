@@ -232,6 +232,20 @@ the open-water grid pointer `0x6cbdc8`). If all 16 slots are occupied the
 operation is silently dropped — the registry, not the op queue, is the real
 storm cap.
 
+## Observed: a winter (probe wave 11, 2026-11-14: rd-winter-ice, Jan–Mar 1347)
+
+- On 11 Jan every one of the 24 towns carried ice (level 3–5); frozen solid (`+0x9bd` | 0x80): Ladoga + Novgorod by
+  doy 18, then Bergen, Oslo, Stockholm, Visby, Riga, Reval (doy 29); the melt released them one a day (Oslo / Visby doy
+  34 … Ladoga 41); every town back to level 1 / amount 0 by doy 59.
+- **Only Ladoga closed** (`town+0x2c8` bit 0x4000000), doy 18 → 25 = (level & 0x7f) + 1 days, as the model says;
+  ticker lines (top-left, no popup, no letter): "The port of Ladoga is frozen." / "The port of Ladoga is open again.";
+  the sea map draws only a **snowflake icon** next to the town — no ice region.
+- A ship ordered to the closed port is not refused and does not slow down in ice (movement never reads `+0x9bd`). On
+  arrival the sea walk 0x506720 frees its route, `+0x37` := the town, `+0x39` := 0xff, status 0xf: it **parks on the
+  approach point** (with AI ships), loses the selection, and — quirk #108 — the walk steps it a second time that tick.
+  **After the thaw it stays there** (status 0xf until re-ordered; a right-click on the town docked it at once).
+- `doy` = u16 GAME_WORLD+4 (0-based).
+
 ## Open trails
 
 - ~~**Storm drift/expiry**~~ **CLOSED (pm95)** — the SHIPS tick's

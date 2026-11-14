@@ -242,7 +242,7 @@ per-town favour float (+0x124 + town*12) does move: buying 50 salt → −0.185,
   Matches `src/outfitting.h` (`fitting_stock`, `aux_pool`).
 - **Tavern people bytes** on the town record: `+0x83e` trader (0xff present, the merchant id while talking, 0 after
   the deal; reader 0x5265e0), `+0x83d` weapons dealer (0x526280: also needs ≥ 10 units of a ware 20–23 in town),
-  `+0x83c` / `+0x83f` two more (readers 0x526120 / 0x5261a0; unidentified). Sailors: `+0x82c`. Captains / pirates are
+  `+0x83c` the burglar / `+0x83f` the traveller (wave 11 below). `+0x82c` is the INFORMER (not the sailors). Captains / pirates are
   person records on the town's list (`+0x82e`).
 - **Route stop goods** (0x6dd72c pool, stride 0xdc): `+0x1c + 4·good` s32 limit whose SIGN is the action (0 none,
   < 0 buy at most |v|, > 0 sell at least v); `+0x7c + 4·good` s32 amount (200 per barrel); `+4..` priority bytes.
@@ -414,3 +414,39 @@ favour) — there is no per-class reputation in the record. It decays slowly (0.
   (256-tick cooldown after leaving); accepted when amount ≥ 500·(rand%11 + 4k + 16), k from the home rank (doubled if
   another merchant holds the slot); stored per town: the briber's index in town +0x6dc..+0x6df (names +0x6d4 / +0x6d8);
   the float += min(amount·0.0001, 3) (15,000 → +1.5). `save:590a07521f9b`.
+
+## Tavern burglar / traveller / informer, a defaulting borrower (probe wave 11, 2026-11-14: rd-tavern-people, loan-default)
+
+**Tavern bytes** (town record; rd-tavern-people, Lübeck → Aalborg → Rostock → Visby, Jan–Feb 1347):
+- `+0x83c` **burglar** (reader 0x526120): 0xff present — listed only when the town's office chain (`+0x784` / office
+  `+0x2ca`) holds ≥ 2 offices; the merchant id while talking. The daily routine sets it 0 / 0xff (≥ 3 offices + a
+  population formula). Offer: "This burglary will cost you 17000" against a chosen competitor (not bought).
+- `+0x83f` **traveller** (reader 0x5261a0): 0xff present, the merchant id while talking, 0 after accepting; dest town
+  `+0x834` u8, pay `+0x836` u16, deadline tick `+0x838` u32 — set by message 0x7a from the spawner 0x4dc6b0 (called by
+  0x4dda40 with the informer shuffle, message 0x79 from 0x4dc800). About one traveller every 10 days in a random town;
+  dest ≥ 3 distance units away (besieged / blockaded towns weighted up); deadline 11–14 days, gone once < 9 remain;
+  pay ≈ distance × 256 × (32..46)/40 (Rostock → Visby 1,185). Aboard: ship `+0x157` (passengers) 0 → 1 → 0 on delivery.
+- `+0x82c` **informer**: an informer id 0..19 = present (20 informers over 24 towns, reshuffled by message 0x79 about
+  every 10 days), 0xff none; it keeps the id while talking and goes 0xff after a tip is bought. A tip (220–230) is
+  text built from current state (shortages, a pirate sighting) — no new record; merchant `+0x4bc` (the week's
+  miscellaneous spending) takes the price.
+- Side rooms seen: Escort (Lübeck → Aalborg 4,800, paid on docking), Smuggler (Rostock; 38 free storage, 10 + 10
+  days), a transport order (Visby). Accepted jobs go to the player's mission list (16-byte pool 0x6dd730, head merchant
+  `+0xa`); the scheduler's type-27 records point at them. No treasure map came.
+
+**A defaulting borrower** (loan-default, Lübeck Jan–Apr 1347; the run is not in the corpus — see FRONT, its replays
+disagree on one stack byte):
+- **The outcome is decided at the grant.** 0x51d270 (the offer, recomputed while the Grant dialog refreshes): for a
+  citizen borrower, when repayment R > L = 5000·(class + 1) it rolls `(rand() & 0x3ff) < 75·n`, n = (R − L + 1250) /
+  1250; a hit stores `rand() % 78 + 51` in the low byte of the scheduler record's +12 (the taken tick's low byte) —
+  nonzero = this loan will default. class = the applicant's byte +0 (record +21; 0x4e8ca4: amount / 5000 + rand%5 − 2,
+  clamped 0..7). Rate ‰/week = int((8 + level)·(300/√(weeks·amount) + 1.2)), level 0 very low … 4 very high.
+- **Due day** (0x4db4e0, the type-1 case of the scheduler dispatch 0x4d85c0): flag 0 → letter 38 "repaid", money += R,
+  record freed; flag ≠ 0 with a human lender → letter 121, the record's rate (+18) := 0 and its due += 2560 (10 days).
+  Letter "Repayment": "… that unreliable trader Walpot from Luebeck is not able to repay his debt of 23986 to you. …
+  Please decide in the next 10 days whether you wish to go ahead with impounding." Buttons impound / release.
+- **Choices** (op 0x77 → 0x53eec0): wait → the record is freed silently at the new due; release → Lübeck reputation
+  + R·5e-5, lender := 0xff; **impound** → reputation − R·5e-5, the debt cut to R·(256 − flag)/256 (15,178), > 15,000
+  buys a ship (> 20,000 a larger one for 20,000): the snaikka "Satyrn" (hp 30176 / 42000, crew 5) docked in Lübeck,
+  the rest as goods aboard (6,000 timber) + 13 gold; letter "Impounding". The record lives on (lender = borrower =
+  0xff, repayment 13) until its due.

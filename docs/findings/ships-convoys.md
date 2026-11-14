@@ -1006,3 +1006,15 @@ Rostock."
 - No AI ship joined during the 5-day wait or the trip; +0x20 (the arrival payment) stayed 0; +0x24..+0x37 stayed 0xff
   (perhaps the joiners' record — unvalidated). The readiness check 0x519c40 also wants ship +0x15c == 0.
   `save:a1f5b1593167` (money ~27k, a day before a ~60k weekly bill: a dead end for chaining).
+
+## Outfitting observed (probe wave 11, 2026-11-14: rd-outfitting)
+
+The ship outfitting transfer (op 9 → `0x538210`, quirks #85 / #86, `src/outfitting.c`) reached for the first time, both
+ways, from the trade window's Weapons mode (crayer "Hero in the Sun", Lübeck, Jan 1347):
+- only ship weapons touch the mount bytes `+0x13c..+0x153`: an install takes the **lowest** free mount (a heavy weapon
+  the pair 6/7: type + the 6 sentinel), a removal clears from the **highest** mount down; weapon strength `+0x120` and
+  the hold penalty `+0x11c` (1000 light / 2000 heavy, 10 per cutlass) follow. The player never picks a mount.
+- cutlasses change only the counts (ship `+0x154`, office `+0x2bc`) and the penalty; hand weapons (wares 20–23, 10 units
+  a piece) are ordinary cargo on the opcode-8 path, no mounts, no penalty, no money.
+- clamps: Max installs at most the free mounts (4 of 7 small catapults offered — the hold was not the limit); a move
+  asks for more than the source holds → the source's count. Money never moves; weapons do not count toward office space.
