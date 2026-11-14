@@ -386,15 +386,23 @@ static void cov_dump(void)
 /* ---- --watch-write VA@FRAME: hardware write watchpoints (DR0..DR3), armed at a frame ---- */
 static uint32_t g_wva[4], g_wfr[4], g_wlast[4]; static int g_nw, g_warmed; static long g_whits[4];
 #define WATCH_ARM_CODE 0xE0551001u
-static void stack_chain(char *b, size_t n, uint32_t esp)
+/* code addresses (retail modules' .text) found scanning up from esp: the likely return chain. `deep` scans 8192
+ * dwords for up to 24 entries and marks each with its stack slot (for --trap: which stack, which frame) */
+static void stack_chain_ex(char *b, size_t n, uint32_t esp, int deep)
 {
-    int k = 0; size_t o = 0; b[0] = 0;
-    for (int i = 0; i < 512 && k < 6; i++) {
-        uint32_t v = ((uint32_t *)(uintptr_t)esp)[i];
+    int k = 0, kmax = deep ? 64 : 6, imax = deep ? 16384 : 512; size_t o = 0; b[0] = 0;
+    for (int i = 0; i < imax && k < kmax && o + 24 < n; i++) {
+        uint32_t a = esp + 4u * (uint32_t)i;
+        if (a >= RH_MAIN_STACK_HI) break;
+        uint32_t v = *(uint32_t *)(uintptr_t)a;
         rh_mod_t *m = rh_mod_by_addr(v);
-        if (m && v >= m->text_lo && v < m->text_hi) { o += snprintf(b + o, n - o, "%s%x", k ? "<" : "", v); k++; }
+        if (m && v >= m->text_lo && v < m->text_hi) {
+            o += deep ? snprintf(b + o, n - o, "%s%x@%x", k ? "<" : "", v, a) : snprintf(b + o, n - o, "%s%x", k ? "<" : "", v);
+            k++;
+        }
     }
 }
+static void stack_chain(char *b, size_t n, uint32_t esp) { stack_chain_ex(b, n, esp, 0); }
 static LONG CALLBACK watch_veh(EXCEPTION_POINTERS *e)
 {
     CONTEXT *c = e->ContextRecord;
@@ -443,6 +451,8 @@ static LONG CALLBACK trap_veh(EXCEPTION_POINTERS *e)
                 rh_log("trap %08x f%u ret=%08x eax=%08lx ebx=%08lx ecx=%08lx edx=%08lx esi=%08lx edi=%08lx ebp=%08lx esp=%08lx"
                        " args %08x %08x %08x %08x %08x %08x\n", a, g_frame, sp[0], c->Eax, c->Ebx, c->Ecx, c->Edx, c->Esi,
                        c->Edi, c->Ebp, c->Esp, sp[1], sp[2], sp[3], sp[4], sp[5], sp[6]);
+                char st[2048]; stack_chain_ex(st, sizeof st, c->Esp, 1);
+                rh_log("trap %08x chain %s\n", a, st);
             }
             *(volatile uint8_t *)(uintptr_t)a = g_torig[i];
             c->Eip = a; c->EFlags |= 0x100; g_trearm = i;

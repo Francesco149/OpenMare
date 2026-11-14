@@ -132,9 +132,16 @@ deterministic; port functions are verified against it on identical state.
   `all_ida.c`); the set depends on the database's analysis state (cached vs `--fresh`). Mostly CRT, plus
   engine `0x552d90` / `0x556680` (asm still there). pm123's export had none.
 
-- ☐ rhost: a stack byte nondeterminism (loan-default: a 32-byte stack record at 0x58fff81c, byte +0x11 never
-  written, copied into the letter window by `0x41da05` at the default letter) — find which external call leaves
-  varying bytes on the retail stack (rh_scrub) so the run can be filed.
+- ☐ rhost: **the GOG wrapper runs retail's window procedure on the SYSTEM stack** (diagnosed 2026-11-14 from
+  loan-default's replay disagreement): the wrapper subclasses the game window, `my_SetWindowLongA(GWL_WNDPROC)` hands it
+  the RAW retail procedure as the old proc, and the wrapper's own proc later calls it directly — so MFC / game message
+  handling under it (here the letter window 0x47f3b0, called via SGL 0x5024af0 ← wrapper 0x1035f4a…) runs over system-
+  DLL garbage: a struct padding byte (var_474+1, never written) picks up a system-heap pointer byte left by a file API
+  (eip 0x773f15a1) and lands in the window object (0x41da05 copy). Handing the wrapper `retail_proc(old)` (a reverse
+  thunk) crashed at frame 0 inside the thunk: `g_depth` = 0x8d (> its 64-entry arrays) — rh_scrub's forward-depth
+  bookkeeping is unbalanced around the wrapper's subclass calls; fix that (bound / audit g_depth), then retry. Then
+  re-file loan-default (`rd file loan-default rd-loan-default`; start blob = rd-grant-loan's end 15af646f…).
+  Tool: `--trap VA` now logs the deep return chain with stack slots (`trap VA chain ret@slot<…`).
 
 ### Human queue
 1. The next chained play: `python3 tools/rhost/rhost.py record rh-route-1 --from rh-voyage-1` (the window
