@@ -325,6 +325,10 @@ typedef struct {
     /* view (class37) */
     void (*view_dirty)(void *ctx);                    /* +0x2b22 = 1 */
     void (*view_drop_route)(void *ctx, uint16_t id);  /* retail 0x44f940 */
+    /* the heap a solved route lives on (retail operator delete 0x64f7e2): a
+     * route the port did not allocate must go back to its owner's heap.
+     * NULL = libc free (the port's own routes). */
+    void (*route_free)(void *ctx, void *p);
 
     /* operation queue: rec[5] = the raw operation payload words
      * (retail 0x54aa70 / INSERT_INTO_PENDING_OPERATIONS_WRAPPER) */

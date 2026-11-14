@@ -269,6 +269,18 @@ resort:
 /* ---- route + speed ---------------------------------------------------- */
 
 /* FUN_00516840 — release the route, notify the player's view. */
+/* a solved route's two blocks back to their heap (env->route_free, else libc) */
+static void route_mem_free(const ships_env_t *env, ship_route_t *r)
+{
+    if (env && env->route_free) {
+        env->route_free(env->ctx, r->points);
+        env->route_free(env->ctx, r);
+    } else {
+        free(r->points);
+        free(r);
+    }
+}
+
 void ship_free_route(ships_t *s, const ships_env_t *env, uint16_t id)
 {
     ship_t *e = ship_at(s, id);
@@ -276,8 +288,7 @@ void ship_free_route(ships_t *s, const ships_env_t *env, uint16_t id)
         return;
     if (e->route) {
         if (e->route_needs_free) {
-            free(e->route->points);
-            free(e->route);
+            route_mem_free(env, e->route);
             e->route_needs_free = 0;
         }
         e->route = NULL;
@@ -864,8 +875,7 @@ int ship_move_step(ships_t *s, const ships_env_t *env, uint16_t id,
     }
     /* open-sea endpoint: drop the route, notify a human owner */
     if (e->route_needs_free) {
-        free(r->points);
-        free(r);
+        route_mem_free(env, r);
         e->route_needs_free = 0;
     }
     e->route = NULL;
@@ -1424,8 +1434,7 @@ int convoy_move_step(ships_t *s, const ships_env_t *env, uint16_t cid,
     if (town < 0 || town >= (int)env->town_count) {  /* open sea (merchant owner) */
         if ((int32_t)leader->waypoint == route->len) {
             if (leader->route_needs_free) {
-                free(route->points);
-                free(route);
+                route_mem_free(env, route);
                 leader->route_needs_free = 0;
             }
             leader->route = NULL;
