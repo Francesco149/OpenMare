@@ -264,11 +264,13 @@ static void *obj_new(uint32_t size, void *const *vt, uint32_t kind, obj_t *owner
 }
 static ULONG obj_addref(obj_t *o) { return o->owner ? (ULONG)InterlockedIncrement(&o->owner->ref) : (ULONG)InterlockedIncrement(&o->ref); }
 static void obj_destroy(obj_t *o);
+static void dev_destroy(obj_t *o);
 static ULONG obj_release(obj_t *o)
 {
-    if (o->owner) return (ULONG)InterlockedDecrement(&o->owner->ref);   /* a texture level / the back buffer: lives with its owner */
+    if (o->owner) return obj_release(o->owner);   /* a texture level / the back buffer: lives with its owner */
     LONG r = InterlockedDecrement(&o->ref);
-    if (r == 0 && o->kind != K_D3D && o->kind != K_DEV) obj_destroy(o);
+    if (r == 0 && o->kind == K_DEV) dev_destroy(o);   /* each screen-mode switch makes a new device: free the old (~18 MB) */
+    else if (r == 0 && o->kind != K_D3D) obj_destroy(o);
     return r < 0 ? 0 : (ULONG)r;
 }
 static void surf_free(surf_t *s) { if (s) { dev_free(s->bits); dev_free(s); } }
@@ -282,12 +284,14 @@ static void obj_destroy(obj_t *o)
     default: dev_free(o); return;
     }
 }
-static void ref_set(obj_t **slot, void *nw)   /* a device binding: AddRef the new, Release the old */
+/* A device binding: AddRef the new, Release the old. A child of the binding device itself (its back buffer as a
+ * render target) is an internal reference, as in real d3d9 — counting it kept every device alive forever. */
+static void ref_set_dev(obj_t *dev, obj_t **slot, void *nw)
 {
-    obj_t *n = nw;
-    if (n) obj_addref(n);
-    if (*slot) obj_release(*slot);
+    obj_t *n = nw, *old = *slot;
     *slot = n;
+    if (n && n->owner != dev) obj_addref(n);
+    if (old && old->owner != dev) obj_release(old);
 }
 /* QueryInterface: IUnknown or the object's own interface only (a real d3d9 object answers E_NOINTERFACE to IID_IDirect3D9Ex:
  * a yes made the wrapper call D3D9Ex methods past the end of the vtable) */
@@ -383,9 +387,12 @@ static void dev_backbuffer(dev_t *d)
     D3DFORMAT f = d->pp.BackBufferFormat != D3DFMT_UNKNOWN ? d->pp.BackBufferFormat : REF_MODE.Format;
     d->pp.BackBufferWidth = w; d->pp.BackBufferHeight = h; d->pp.BackBufferFormat = f;
     if (!d->pp.BackBufferCount) d->pp.BackBufferCount = 1;
-    if (d->sc->bb) surf_free(d->sc->bb);
+    if (d->sc->bb) {
+        for (int i = 0; i < 4; i++) if (d->rt[i] == d->sc->bb) d->rt[i] = NULL;
+        surf_free(d->sc->bb);
+    }
     d->sc->bb = surf_new(d, w, h, f, D3DPOOL_DEFAULT, D3DUSAGE_RENDERTARGET, D3DRTYPE_SURFACE, &d->o, 0);
-    ref_set((obj_t **)&d->rt[0], d->sc->bb);
+    ref_set_dev(&d->o, (obj_t **)&d->rt[0], d->sc->bb);
 }
 static HRESULT WINAPI IDirect3D9_x_CreateDevice(IDirect3D9 *This, UINT a, D3DDEVTYPE t, HWND focus, DWORD fl, D3DPRESENT_PARAMETERS *pp, struct IDirect3DDevice9 **out)
 {
@@ -403,6 +410,20 @@ static HRESULT WINAPI IDirect3D9_x_CreateDevice(IDirect3D9 *This, UINT a, D3DDEV
            (unsigned)d->pp.BackBufferFormat, pp->Windowed, (void *)focus, (void *)d);
     *out = (IDirect3DDevice9 *)d;
     return S_OK;
+}
+
+static void dev_destroy(obj_t *o)
+{
+    dev_t *d = (dev_t *)o;
+    obj_t **slots[] = { (obj_t **)&d->rt[0], (obj_t **)&d->rt[1], (obj_t **)&d->rt[2], (obj_t **)&d->rt[3], (obj_t **)&d->ds,
+                        &d->decl, &d->vs, &d->ps, &d->ib, &d->vb[0], &d->vb[1], &d->vb[2], &d->vb[3] };
+    for (unsigned i = 0; i < sizeof slots / sizeof *slots; i++) ref_set_dev(o, slots[i], NULL);
+    for (int i = 0; i < 16; i++) ref_set_dev(o, &d->tex[i], NULL);
+    if (d->sc) { surf_free(d->sc->bb); dev_free(d->sc); }
+    if (DH->dev == (uint32_t)(uintptr_t)d) DH->dev = 0;
+    rh_log("dev9: device %p destroyed (frame %u; DEV live %u blocks, %u bytes, top +%uK)\n", (void *)d, g_frame, DH->live, DH->bytes, (DH->top - RH_DEV_LO) >> 10);
+    dev_free(d);
+    if (DH->d3d) obj_release((obj_t *)(uintptr_t)DH->d3d);   /* CreateDevice's AddRef */
 }
 
 /* ---- IDirect3DDevice9 ---- */
@@ -532,10 +553,10 @@ static void surf_fill(surf_t *s, const RECT *r, D3DCOLOR c)
 }
 static HRESULT WINAPI IDirect3DDevice9_x_ColorFill(IDirect3DDevice9 *This, IDirect3DSurface9 *s, const RECT *r, D3DCOLOR c) { (void)This; surf_fill((surf_t *)s, r, c); return S_OK; }
 static HRESULT WINAPI IDirect3DDevice9_x_SetRenderTarget(IDirect3DDevice9 *This, DWORD i, IDirect3DSurface9 *rt)
-{ if (i >= 4) return D3DERR_INVALIDCALL; ref_set((obj_t **)&D(This)->rt[i], rt); return S_OK; }
+{ if (i >= 4) return D3DERR_INVALIDCALL; ref_set_dev(&D(This)->o, (obj_t **)&D(This)->rt[i], rt); return S_OK; }
 static HRESULT WINAPI IDirect3DDevice9_x_GetRenderTarget(IDirect3DDevice9 *This, DWORD i, IDirect3DSurface9 **out)
 { if (i >= 4 || !D(This)->rt[i]) { *out = NULL; return D3DERR_NOTFOUND; } obj_addref(&D(This)->rt[i]->o); *out = (IDirect3DSurface9 *)D(This)->rt[i]; return S_OK; }
-static HRESULT WINAPI IDirect3DDevice9_x_SetDepthStencilSurface(IDirect3DDevice9 *This, IDirect3DSurface9 *s) { ref_set((obj_t **)&D(This)->ds, s); return S_OK; }
+static HRESULT WINAPI IDirect3DDevice9_x_SetDepthStencilSurface(IDirect3DDevice9 *This, IDirect3DSurface9 *s) { ref_set_dev(&D(This)->o, (obj_t **)&D(This)->ds, s); return S_OK; }
 static HRESULT WINAPI IDirect3DDevice9_x_GetDepthStencilSurface(IDirect3DDevice9 *This, IDirect3DSurface9 **out)
 { if (!D(This)->ds) { *out = NULL; return D3DERR_NOTFOUND; } obj_addref(&D(This)->ds->o); *out = (IDirect3DSurface9 *)D(This)->ds; return S_OK; }
 static HRESULT WINAPI IDirect3DDevice9_x_BeginScene(IDirect3DDevice9 *This) { D(This)->scenes++; return S_OK; }
@@ -566,7 +587,7 @@ static HRESULT WINAPI IDirect3DDevice9_x_EndStateBlock(IDirect3DDevice9 *This, I
 static HRESULT WINAPI IDirect3DDevice9_x_GetTexture(IDirect3DDevice9 *This, DWORD st, IDirect3DBaseTexture9 **out)
 { if (st >= 16) { *out = NULL; return D3DERR_INVALIDCALL; } obj_t *t = D(This)->tex[st]; if (t) obj_addref(t); *out = (IDirect3DBaseTexture9 *)t; return S_OK; }
 static HRESULT WINAPI IDirect3DDevice9_x_SetTexture(IDirect3DDevice9 *This, DWORD st, IDirect3DBaseTexture9 *t)
-{ if (st < 16) ref_set(&D(This)->tex[st], t); return S_OK; }
+{ if (st < 16) ref_set_dev(&D(This)->o, &D(This)->tex[st], t); return S_OK; }
 static HRESULT WINAPI IDirect3DDevice9_x_GetTextureStageState(IDirect3DDevice9 *This, DWORD st, D3DTEXTURESTAGESTATETYPE t, DWORD *v)
 { *v = st < 8 && (uint32_t)t < 33 ? D(This)->tss[st][t] : 0; return S_OK; }
 static HRESULT WINAPI IDirect3DDevice9_x_SetTextureStageState(IDirect3DDevice9 *This, DWORD st, D3DTEXTURESTAGESTATETYPE t, DWORD v)
@@ -585,26 +606,26 @@ static HRESULT WINAPI IDirect3DDevice9_x_DrawIndexedPrimitive(IDirect3DDevice9 *
 { (void)t; (void)b; (void)mi; (void)nv; (void)si; (void)pc; D(This)->draws++; return S_OK; }
 static HRESULT WINAPI IDirect3DDevice9_x_CreateVertexDeclaration(IDirect3DDevice9 *This, const D3DVERTEXELEMENT9 *e, IDirect3DVertexDeclaration9 **out)
 { (void)This; (void)e; *out = obj_new(sizeof(blob_t), vt_IDirect3DVertexDeclaration9, K_DECL, NULL); return S_OK; }
-static HRESULT WINAPI IDirect3DDevice9_x_SetVertexDeclaration(IDirect3DDevice9 *This, IDirect3DVertexDeclaration9 *d) { ref_set(&D(This)->decl, d); return S_OK; }
+static HRESULT WINAPI IDirect3DDevice9_x_SetVertexDeclaration(IDirect3DDevice9 *This, IDirect3DVertexDeclaration9 *d) { ref_set_dev(&D(This)->o, &D(This)->decl, d); return S_OK; }
 static HRESULT WINAPI IDirect3DDevice9_x_GetVertexDeclaration(IDirect3DDevice9 *This, IDirect3DVertexDeclaration9 **out)
 { obj_t *o = D(This)->decl; if (o) obj_addref(o); *out = (IDirect3DVertexDeclaration9 *)o; return S_OK; }
 static HRESULT WINAPI IDirect3DDevice9_x_SetFVF(IDirect3DDevice9 *This, DWORD f) { D(This)->fvf = f; return S_OK; }
 static HRESULT WINAPI IDirect3DDevice9_x_GetFVF(IDirect3DDevice9 *This, DWORD *f) { *f = D(This)->fvf; return S_OK; }
 static HRESULT WINAPI IDirect3DDevice9_x_CreateVertexShader(IDirect3DDevice9 *This, const DWORD *bc, IDirect3DVertexShader9 **out)
 { (void)This; (void)bc; *out = obj_new(sizeof(blob_t), vt_IDirect3DVertexShader9, K_VS, NULL); return S_OK; }
-static HRESULT WINAPI IDirect3DDevice9_x_SetVertexShader(IDirect3DDevice9 *This, IDirect3DVertexShader9 *s) { ref_set(&D(This)->vs, s); return S_OK; }
+static HRESULT WINAPI IDirect3DDevice9_x_SetVertexShader(IDirect3DDevice9 *This, IDirect3DVertexShader9 *s) { ref_set_dev(&D(This)->o, &D(This)->vs, s); return S_OK; }
 static HRESULT WINAPI IDirect3DDevice9_x_GetVertexShader(IDirect3DDevice9 *This, IDirect3DVertexShader9 **out)
 { obj_t *o = D(This)->vs; if (o) obj_addref(o); *out = (IDirect3DVertexShader9 *)o; return S_OK; }
 static HRESULT WINAPI IDirect3DDevice9_x_SetStreamSource(IDirect3DDevice9 *This, UINT n, IDirect3DVertexBuffer9 *b, UINT off, UINT stride)
-{ if (n >= 4) return D3DERR_INVALIDCALL; ref_set(&D(This)->vb[n], b); D(This)->vboff[n] = off; D(This)->vbstride[n] = stride; return S_OK; }
+{ if (n >= 4) return D3DERR_INVALIDCALL; ref_set_dev(&D(This)->o, &D(This)->vb[n], b); D(This)->vboff[n] = off; D(This)->vbstride[n] = stride; return S_OK; }
 static HRESULT WINAPI IDirect3DDevice9_x_GetStreamSource(IDirect3DDevice9 *This, UINT n, IDirect3DVertexBuffer9 **b, UINT *off, UINT *stride)
 { if (n >= 4) return D3DERR_INVALIDCALL; obj_t *o = D(This)->vb[n]; if (o) obj_addref(o); *b = (IDirect3DVertexBuffer9 *)o; *off = D(This)->vboff[n]; *stride = D(This)->vbstride[n]; return S_OK; }
-static HRESULT WINAPI IDirect3DDevice9_x_SetIndices(IDirect3DDevice9 *This, IDirect3DIndexBuffer9 *b) { ref_set(&D(This)->ib, b); return S_OK; }
+static HRESULT WINAPI IDirect3DDevice9_x_SetIndices(IDirect3DDevice9 *This, IDirect3DIndexBuffer9 *b) { ref_set_dev(&D(This)->o, &D(This)->ib, b); return S_OK; }
 static HRESULT WINAPI IDirect3DDevice9_x_GetIndices(IDirect3DDevice9 *This, IDirect3DIndexBuffer9 **out)
 { obj_t *o = D(This)->ib; if (o) obj_addref(o); *out = (IDirect3DIndexBuffer9 *)o; return S_OK; }
 static HRESULT WINAPI IDirect3DDevice9_x_CreatePixelShader(IDirect3DDevice9 *This, const DWORD *bc, IDirect3DPixelShader9 **out)
 { (void)This; (void)bc; *out = obj_new(sizeof(blob_t), vt_IDirect3DPixelShader9, K_PS, NULL); return S_OK; }
-static HRESULT WINAPI IDirect3DDevice9_x_SetPixelShader(IDirect3DDevice9 *This, IDirect3DPixelShader9 *s) { ref_set(&D(This)->ps, s); return S_OK; }
+static HRESULT WINAPI IDirect3DDevice9_x_SetPixelShader(IDirect3DDevice9 *This, IDirect3DPixelShader9 *s) { ref_set_dev(&D(This)->o, &D(This)->ps, s); return S_OK; }
 static HRESULT WINAPI IDirect3DDevice9_x_GetPixelShader(IDirect3DDevice9 *This, IDirect3DPixelShader9 **out)
 { obj_t *o = D(This)->ps; if (o) obj_addref(o); *out = (IDirect3DPixelShader9 *)o; return S_OK; }
 static HRESULT WINAPI IDirect3DDevice9_x_CreateQuery(IDirect3DDevice9 *This, D3DQUERYTYPE t, IDirect3DQuery9 **out)
