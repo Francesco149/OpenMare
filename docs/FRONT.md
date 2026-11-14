@@ -43,11 +43,15 @@ deterministic; port functions are verified against it on identical state.
   capture mode, the battle object's counts), rd-year-1/2 (a year of elections: all 12 gave the placeholder 0xfc — no
   merchant reached home rank 5), rd-plague (the Black Death 9 weeks: town+0x2c8 bit 8, +0x2d4 = population),
   rd-guild-wait (no auction came; the auction generator + state machine read). PROGRESS 2026-11-14 (wave 8).
+- ✅ Ninth wave (4 drivers, 4 scenarios, all PASS / MATCH): rd-contract (a town-hall bonus contract taken as a Trader,
+  delivered, paid: a scheduler record in town+0x830, the payout 0x4e6744), rd-public-convoy (formed + sailed; no
+  joiner), rd-fire (the Fire: bit 0x8000, 71 buildings lost, two houses rebuilt), rd-tutorials (parts 2–5: pages only).
+  Corpus 46. PROGRESS 2026-11-14 (wave 9).
 - ☐ **★ NEXT: the campaign continues.** Probe tasks (`tools/drive/tasks/`), one behaviour each, from the guide's
   "every feature" checklist (§6) and `rhost.py coverage` gaps: a real mayor (a merchant of home rank ≥ 5 in the guild —
   the Fire starts at rank 3: a rank-up, then an election — gates favour decay `0x4f9220`), a public convoy (guild
-  member: `save:ed2ded57581a`), the career ranks + a town-hall contract (reliability ≥ 20), the Fire mission played
-  (rebuilding), a town under siege (Cologne, Black Death), outfitting, the tutorial parts 2–5. Chain by saves (save IN GAME before
+  member — a joiner paying on arrival never came), a town under siege (Cologne, Black Death), outfitting, a price
+  guarantee contract (kind 0, paid per load), the Prince at the gate (Councillor+), a ship lost / sunk. Chain by saves (save IN GAME before
   `rd endsave`); file each accepted run (`rd file`) and bless it on the real device. **Don't edit rhost sources
   (`tools/rhost/*.c`, the port modules it links) while drivers run:** `rd` rebuilds on change and the sessions die or
   fail to link.

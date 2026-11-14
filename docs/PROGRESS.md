@@ -7,6 +7,23 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-11-14 (wave 9) — a contract fulfilled, a public convoy, the Fire, the tutorials
+
+Four subagent drivers (`tools/drive/tasks/{contract-trader,public-convoy,fire-play,tutorial-survey}.md`), each `rd
+check` PASS + `rd verify` MATCH, filed; `det -n 3` PASS (Windows, 1 hash each, after 12 more external-pointer slots
+joined volatile.txt → every expected.json re-blessed, only state_sem moved); `corpus --check --hybrid` PASS 46/46.
+- **contract-trader** → rd-contract: a Trader (reliability 21) takes "Bonus for wool in Rostock", hands 7 loads to the
+  broker in the tavern (op 0x51 → 0x53c050), is paid 12,257 at the deadline (0x4e6744; reliability +61). The accepted
+  contract is a scheduler record indexed from the target town's +0x830. economy-records.md.
+- **public-convoy** → rd-public-convoy: convoy +0x14 = 0 for public (3 private), a 5-day departure countdown, the
+  guild's "public convoys" list; no AI joiner. ships-convoys.md.
+- **fire-play** → rd-fire: "Fire in Luebeck" 22 Apr 1358 (town +0x2c8 bit 0x8000), 71 of 264 buildings destroyed, the
+  building list / free chain / construction chain decoded, two Half-timbered Houses ordered and finished. economy-records.md.
+- **tutorial-survey** → rd-tutorials: parts 2–5 are fixed page sequences (the tutorial object 0x6ee120 watches no
+  state); part 5 starts inside a manual battle. game-guide.md.
+
+---
+
 ## 2026-11-14 (wave 8) — a battle won, a year of elections, the Black Death, a guild auction that never came; three ports
 
 **Ports (between the waves):** the convoy route step `0x503230` (`convoy_route_continue`, hooked: 4 calls, 0
