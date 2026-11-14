@@ -552,7 +552,36 @@ per-merchant AI/economy refresh, plus month/year/weekday-gated "news"
 record queueing** — plausibly feeding the in-game logbook/letters system
 (`ROADMAP.md`'s subsystem map: "Letters/logbook" band, `0x410000`-ish).
 
-**Not fully RE'd, and deliberately not ported yet.** The four mid-size
+**Spec of the callees (read 2026-11-14 from the IDA export; not yet ported — FRONT).** `this` = 0x6dfc90 is the
+STATISTICS object (rd-views-survey: its +0x1c list is the player's history `[0x6dfcac]`, +0x10 the per-town one
+`[0x6dfca0]`). Fields: +0 u16 day counter (& 0xfff), +2 / +4 u16 week / month counts (capped 24), +8 u16 year count,
++0xc / +0x10 / +0x14 / +0x18 the town-snapshot lists (daily, weekly, monthly, yearly), +0x1c the merchant-record list,
++0x20..+0x23 day / week / month / year "changed" flags (OR-ed).
+- **Town snapshots** — a 12-byte node `{u32 n_towns, u8 *data (516 bytes per town), node *next}` (ctor 0x54d010
+  zeroes; `operator new(0xc)`). Daily: 0x54d1d0 fills a node per town: [0..23] office stock Σ + town +0x64..
+  (+ +0x5b8…), [24..47] office +0xc4 sums, [48..71] / [72..95] / [96..119] other per-good town arrays (one of them
+  town +0x6c8.. zeroed after the copy), +0x1fc = town +0x996 arrivals (then zeroed), +0x200 = town +0x2c8 flags,
+  +0x1e0.. = town +0x2d8..+0x2e4 (the four classes), +0x1f0/+0x1f6 two u16 triples from town +0x300 / +0x308. The node
+  is pushed at the list head (0x54d6c0 frees the old successor chain beyond, recursively via 0x54d710) and the list is
+  cut to 31 (0x54d660). Weekly (day-of-week 6) / monthly (day 1: the month's day count from `word_672d92[month]`) /
+  yearly (1 Jan): 0x54d390 averages the first N daily (resp. monthly) nodes — u32 sums, then unsigned / signed division
+  by the number of nodes actually summed, flags AND 0xfbfffff9 — pushed and cut to 24.
+- **Merchant records** — `operator new(0x2310)` per active merchant (merchant +8 bit 4 clear) not yet listed (ctor
+  0x54ca20: +0 merchant, +2 day index & 0x1f, +4 / +5 week / month index, +6 year count, +0x2308 year list, +0x230c
+  next); three rings of 112-byte entries with a back link at +0x6c: 32 daily at +8, 24 weekly at +0xd88, 24 monthly at
+  +0x1888 (+ one spare each). Step 0x54ce20(day0, month, year): capture today into the next daily slot (0x54c520),
+  on a new week average the last 7 daily entries into the next weekly slot (0x54c810 adds, 0x54c940 divides), on a
+  new month the month's days into the next monthly slot, on 1 Jan average the last 12 monthly entries into a new
+  0x70-byte node pushed on the year list.
+- **The 112-byte entry** (0x54c520 capture, f32 unless noted): +0 company value (merchant +0x46c as float), +4 cash
+  (merchant +0, 0 if ≤ 0), +8.. the merchant's day accumulators +0x484 / +0x494 / +0x498 / +0x4a0 / +0x49c / +0x4a4 /
+  +0x48c / +0x4ac / +0x4c0 / +0x4c4 / +0x4c8 / +0x4b8 / +0x4bc / +0x4b0 / +0x4b4 / +0x4cc (each zeroed after the copy),
+  +0x48 Σ positive office stock, +0x4c Σ stock × the per-good weight table 0x673a18 (f32), +0x56/+0x58/+0x5a u16
+  office counts (space short, +0x2d4, offices), +0x5c count of managers / ships, +0x60 merchant +0x474, +0x54 u16
+  merchant +0x478, +0x50 merchant +0x470, +0x64 = (float) 0x4f9580(merchant, home), +0x68 = (float)(s16) 0x4f73d0(merchant).
+  The float spill widths are still to be read (`tools/analyze/x87_ops.py`) before porting.
+
+**(Older note, superseded by the spec above:)** Not fully RE'd, and deliberately not ported yet. The four mid-size
 callees this shape summary leans on (`FUN_0054d1d0` 441B, `FUN_0054d390`
 594B, `FUN_0054ce20` 421B, `FUN_0054ca20` 278B — the per-merchant "step",
 the queue-insert bodies, and the big 8976-byte record's own contents) are

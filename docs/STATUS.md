@@ -145,7 +145,9 @@ deterministic; port functions are verified against it on identical state.
   (`0x516cc0`), ✅ **the whole SHIPS tick `0x506720`** (`ships_tick`: shadow 36k sampled + 181k every-tick calls, 0
   divergences; hybrid PASS 53/53 — ships_free / convoy_disband re-ported on the way), ✅ the daily economy pass
   `0x5315c0` (`econ_tick_case0`: 3,102 calls / 47 scenarios, 0 divergences; hybrid PASS), ✅ the office-presence tracker `0x535450` (`mtrack_daily`,
-  same totals; hybrid PASS); next the save WRITER (unported: a large job), the news / logbook walk `0x54de90`; the per-entity hooks' full `verify` totals (convoy 1/16, ship 1/256 sampling).
+  same totals; hybrid PASS); next the save WRITER (unported: a large job), the daily statistics roll `0x54de90` (`this` = 0x6dfc90: its
+  +0x1c list = the per-merchant 0x2310-byte history records, +0x10 the per-town ones rd-views-survey mapped; seven
+  callees 0x54d010 / 54d1d0 / 54d390 / 54d6c0 / 54d660 / 54ca20 / 54ce20, heap-linked 12-byte nodes, f32 sums — a session); the per-entity hooks' full `verify` totals (convoy 1/16, ship 1/256 sampling).
 - ☐ Port post-load gaps the loader check pinned down (they matter once `worldstate` drives the sim from a
   save): the NAMES block's merchant fixups (`FUN_004f6420` / `FUN_004f6450`: name pointers +0xe4/+0xe8,
   and merchant +0x1c bit 7 := `+0x1a == 0`), the shared-route re-solve (`FUN_00445010` → ship +0x24 /
