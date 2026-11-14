@@ -7,6 +7,12 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-11-14 — the owner looked at hidden-run frames (showcase)
+
+A private showcase page of agent-played clips + stills (rhost headless frames via `rd strip` / `rd look`, ffmpeg) was
+reviewed by the owner: the hidden runs look like the game. That closes the "glance at a hidden-run shot" human item.
+Building it found `rd strip` replaying no inputs past FROM (fixed: keep_trace).
+
 ## 2026-11-14 (wave 5) — convoy trading, the Kontor manager, a hired pirate, a sea battle
 
 Four subagent drivers (`tools/drive/tasks/{convoy-trade,manager,hire-pirate,sea-battle}.md`), each `rd check` PASS +

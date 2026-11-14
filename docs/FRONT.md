@@ -102,6 +102,4 @@ deterministic; port functions are verified against it on identical state.
 2. If you have (or can reach) a save where pirates are about, a load of it would exercise the
    AI-player block, the one loader block no corpus save carries. (Agents keep trying: a hired pirate and a sea
    battle leave no unit in a save; a campaign / mission start is the next attempt.)
-3. Glance at a hidden-run shot: `rhost.py run rh-newgame --shot-at 1999` → the PNG in the run dir
-   should look like your game (Luebeck, HUD, minimap, evening light).
 <!-- FRONT:END -->
