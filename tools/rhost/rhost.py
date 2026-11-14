@@ -232,7 +232,12 @@ def stop_batch(batch):
     """stop THIS batch's processes (our exe path + the batch id in the command line — never by name: the siblings'
     rhosts run on the same box), let the queue runner finish the job, and clear its queue files"""
     q = WROOT + "\\queue"
-    ps = (f"Get-CimInstance Win32_Process | Where-Object {{ $_.ExecutablePath -like '{WROOT}\\bin\\*\\{WEXE}' -and "
+    # the job script first: it launches the batch's remaining runs as slots free (stopping only the exes let it
+    # start the next ones — a Ctrl-C'd verify kept running for an hour, 2026-11-14)
+    ps = (f"Get-CimInstance Win32_Process | Where-Object {{ $_.Name -eq 'powershell.exe' -and "
+          f"$_.CommandLine -like '*\\queue\\{batch}.running.ps1*' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force; "
+          f"\"stopped job pid $($_.ProcessId)\" }}; "
+          f"Get-CimInstance Win32_Process | Where-Object {{ $_.ExecutablePath -like '{WROOT}\\bin\\*\\{WEXE}' -and "
           f"$_.CommandLine -like '*\\runs\\{batch}\\*' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force; "
           f"\"stopped pid $($_.ProcessId)\" }}; Remove-Item '{q}\\{batch}.job.ps1' -ErrorAction SilentlyContinue; "
           f"$t = 0; while ((Test-Path '{q}\\{batch}.running.ps1') -and $t -lt 150) {{ Start-Sleep -Milliseconds 200; $t++ }}; "
