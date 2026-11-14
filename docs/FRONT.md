@@ -69,6 +69,8 @@ deterministic; port functions are verified against it on identical state.
   Wave 7 asks: `rd play --hit VA` (count a function's executions: evidence that a probe reached it), `rd ram diff
   --small` / a diff over a known pool (the scheduler 0x6dd73c, the chronicle 0x6dd730), `rd ram read {EXPR}`, the
   retail death reason (rhost.log) in rd's SessionEnded, tooltips / names for the battle view.
+  rhost: a Ctrl-C'd Windows batch still kept running twice (stop_batch's job-script kill did not fire on SIGINT to
+  the local rhost.py — the batches were stopped by PID by hand); make the interrupt path reliable and test it.
   Wave 8 asks: `count` / `any` over a record array (the 598-token limit: the scheduler, 37 merchants, 24 towns),
   `town_name(T)`, a scheduler / task-pool dump, a sea-map screen ↔ world transform, a per-popup text log.
 - ☐ Speed: in-game ~300 ticks/s under wine (~820 Windows). Profile (`rhost --coverage`/a sampling profiler) and
@@ -95,8 +97,9 @@ deterministic; port functions are verified against it on identical state.
   ✅ rd-campaign-blackdeath (the first save with the pirate controller + AI traders owning buildings): `ws_aiplayers`
   and `ws_gw` 0 divergences on both loads (the player's node graph and the AI-trader building walk ported).
 - ☐ **★ NEXT: hook what the corpus reaches** (`rhost.py coverage rh-trade-1 rh-voyage-1`: 263 of the
-  port's 318 functions): ✅ convoy movement (`0x502110`, sampled shadow 152k calls + hybrid), ✅ the convoy route step (`0x503230`); the ship
-  tick walk (`0x506720`: its port-list / sea-list walks and `ship_move_step` 0x516cc0 next), econ_tick,
+  port's 318 functions): ✅ convoy movement (`0x502110`, sampled shadow 152k calls + hybrid), ✅ the convoy route step (`0x503230`), ✅
+  `ship_move_step` (`0x516cc0`: hybrid + a partial sampled shadow — a full `verify` with it now samples 1/256: run one
+  and record the totals); the ship tick walk (`0x506720` itself: port-list / sea-list walks), econ_tick,
   mtrack, the save WRITER, the office trade ops (`0x53d2b0` / `0x53d3c0`).
 - ☐ Port post-load gaps the loader check pinned down (they matter once `worldstate` drives the sim from a
   save): the NAMES block's merchant fixups (`FUN_004f6420` / `FUN_004f6450`: name pointers +0xe4/+0xe8,

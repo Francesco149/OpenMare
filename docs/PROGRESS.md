@@ -7,6 +7,17 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-11-14 (session end) — the at-sea steps hooked
+
+- `convoy_move_step` (0x502110) + `ship_move_step` (0x516cc0) hooked; both replace retail in `corpus --check
+  --hybrid` (PASS 50/50). Two methods learned (tools/rhost/README.md): glue every seam (an unglued derelict path
+  showed only as `skipped` in shadow but changed 12 hybrid end states), and per-entity-per-tick hooks need cheap views
+  (`rv_one_ship` / `rv_ships_only`) plus a sampled shadow (1/16 convoys, 1/256 ships).
+- Open for the next session (FRONT): a full `verify` to record the sampled ship_move_step totals; the ship walk
+  0x506720 itself; probe wave 11 (a live siege, outfitting, a ship sunk, marriage); rhost's Ctrl-C path.
+
+---
+
 ## 2026-11-14 (wave 10) — a loan granted, church / feast / bribe, a price guarantee, the siege machinery
 
 Four subagent drivers (`tools/drive/tasks/{grant-loan,social-acts,price-guarantee,siege-watch}.md`), each `rd check`
