@@ -421,5 +421,34 @@
  "conv_status": {
   "expr": "u16(u32(0x6dd7a8) + ship_convoy * 0x3c + 0x12)",
   "note": "the selected ship's convoy status: 0 port, 2 undocking, 0xf sea, 0x14 IN A SEA BATTLE (probe-sea-battle)"
+ },
+ "reliability": {
+  "expr": "s16(merchant_base + me*0x650 + 0x22)",
+  "note": "merchant +0x22 s16: reliability; Town hall notice Accept (0x5e7730) refuses below 20 ('Order will not be granted / not reliable enough'); moves +-1 per call of 0x4f7bb0 toward 20*rank(home town, merchant +0x39c+home) - u8(+0x17); convoy disband 0x4f9050 adds 20*n / -30*n"
+ },
+ "rank_home": {
+  "expr": "u8(merchant_base + me*0x650 + 0x39c + u8(merchant_base + me*0x650 + 0x19))",
+  "note": "the player's social rank in the home town (merchant +0x19 home town, +0x39c + town rank bytes; 0 = Shopkeeper)"
+ },
+ "notices": {
+  "expr": "0x6de530",
+  "note": "town-hall notice table 0x6de530: 7 records x 12 bytes (+0 town u8 (>= towns = empty), +1 good u8, +2 kind (0 price guarantee per load, 1 bonus fixed total), +3 amount (loads), +4 deadline tick u32 (low byte ff), +8 price per load u16); slot 7 = the Prince's decree from the per-town object 0x6df270 + 4132*town + 4112"
+ },
+ "ship_spend": {
+  "expr": "s32(merchant_base + me * 0x650 + 0x4ac)",
+  "note": "merchant +0x4ac: ship repair expenses accumulator; 0x52acd0 adds the repair cost (115) (probe-repair-damage)"
+ },
+ "cv_free_head": {
+  "expr": "u16(0x6dd884)",
+  "note": "SHIPS+0xe4 free-convoy list head"
+ },
+ "cv_active_head": {
+  "expr": "u16(0x6dd88c)",
+  "note": "SHIPS+0xec active convoy list head"
+ },
+ "aip_count": {
+  "addr": "6e59d4",
+  "type": "u8",
+  "note": "AI-player/pirate manager 0x6e55d0 +0x404: player count (quirk #93); 1 at the Black Death mission start (2 pirates + a prize), freed within ~3 days; 0 in a single game (rd-campaign-blackdeath)"
  }
 }

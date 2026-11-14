@@ -7,6 +7,30 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-11-14 (wave 6) — convoy trading hooked; leave / dissolve, a repair, the notices gate, and the first save with a pirate unit
+
+- **Hook:** the convoy trade op `0x539300` (`trade_op_convoy`, op 0x19 / 0x1a) — shadow 8 calls / 2 scenarios, 0
+  divergences; `corpus --check --hybrid` PASS 25/25.
+- Four subagent drivers (`tools/drive/tasks/{convoy-leave,repair-damage,town-contract,campaign-start}.md`), each `rd
+  check` PASS + `rd verify` MATCH (Windows box over wifi), filed. ~125–145k tokens, 5–8 min per probe.
+  - **convoy-leave** → rd-convoy-leave: "Disband convoy" on a member = leave, on the leader = dissolve (one op 0x17);
+    leaving does not resync the convoy's capacity / speed; dissolve frees the record but leaves leader / capacity
+    stale. ships-convoys.md. `save:e82ef8e925df`.
+  - **repair-damage** → rd-repair-damage: the sea battle's snaikka repaired in Lübeck: paid up front (`0x52acd0`,
+    cost formula `0x52a9e0` = the dialog's 115), no materials, the yard adds 100·w hp on the town's daily tick
+    (`0x508aa0`). ships-convoys.md. `save:abd24843513b`.
+  - **town-contract** → rd-town-notices (a refusal, verified): the notice table `0x6de530` mapped; Accept `0x5e7730`
+    needs reliability merchant+0x22 ≥ 20, which tracks 20 × home rank — a Shopkeeper never gets a contract (game
+    guide corrected). economy-records.md. No end save.
+  - **campaign-start** → rd-campaign-blackdeath: "Mission: The Black Death" starts with the pirate controller (count 1:
+    two pirates + a prize), saved in game and loaded back — **the first corpus save carrying the AI-player block**
+    (quirk #93 runtime note). `save:80e4801df1a6`. The unit is freed within ~3 game days.
+- vars.json +7 names (reliability, rank_home, notices, ship_spend, cv_free_head / cv_active_head, aip_count).
+- Tool notes (FRONT): `rd text` on the sea map needs an on-screen filter; no "panel settled" signal; `--until` + F12
+  overshoots; a cross-run `rd ram diff`; `rd eval` at a past frame (already listed).
+
+---
+
 ## 2026-11-14 — the owner looked at hidden-run frames (showcase)
 
 A private showcase page of agent-played clips + stills (rhost headless frames via `rd strip` / `rd look`, ffmpeg) was

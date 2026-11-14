@@ -103,7 +103,7 @@ Social rank is reviewed **at the start of each month**; a rank once gained is **
 
 | rank | manual requirement | notes |
 |---|---|---|
-| Shopkeeper | start | may join the home-town guild, take town-hall contracts |
+| Shopkeeper | start | may join the home-town guild, take town-hall contracts — **retail correction (rd-town-notices):** Accept (0x5e7730) refuses while reliability merchant+0x22 < 20, which the daily pass 0x4f7bb0 steers toward 20 × home rank: a Shopkeeper never qualifies, contracts need Trader+ |
 | Trader | wealth > 100,000 and "some citizens have heard of you" | |
 | Merchant | wealth > 200,000, rising reputation | |
 | Travelling Merchant | wealth > 300,000 **and member of the home-town guild** | |

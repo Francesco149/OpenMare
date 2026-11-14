@@ -268,3 +268,19 @@ How he trades (0x4ff780, goods 23 → 0), once a day inside the town's daily rou
 
 Observed: 12 Jul (f2125) 19.27 barrels of beer for 873 (limit 46/barrel stopped him short of the 20 target) and 8 barrels of
 salt sold for 230 in the same tick; day 15 the last 146 units of beer for 33. Wage 10/day; the week roll took 222.
+
+## Town-hall notices and reliability (probe wave 6, 2026-11-14: rd-town-notices)
+
+- **Notice table `0x6de530`**: 7 records × 12 bytes — +0 town u8 (≥ towns = empty), +1 good, +2 kind (0 price
+  guarantee per load, 1 bonus with a fixed total), +3 amount (loads), +4 deadline u32 (day<<8 | 0xff), +8 price per
+  load u16. Slot 7 = the Prince's decree from the per-town object `0x6df270 + 4132·town + 4112`. Regenerated over
+  time (not a pool). Every field checked against the screen on 2 and 12 Sep 1345.
+- **Accept** (`0x5e7730`) refuses any notice while **reliability** s16 merchant +0x22 < 20 ("Order will not be
+  granted — You are held to be not reliable enough"). The daily merchant pass `0x4f7bb0` steps reliability ±1 toward
+  20 × home-town rank (merchant +0x39c + home +0x19; adjusted above 6) − u8 +0x17: at rank 0 the target is 0 and it
+  flips 0 ↔ 1 daily, so **a Shopkeeper never gets a contract** (the game guide said otherwise; corrected). Other
+  writers: convoy disband `0x4f9050` (+20·n / −30·n), a failed contract −60 (`0x4f8ca0`).
+- A granted Accept (decompile only, unobserved): op 61 → `0x53a620` makes a type-17 record in the scheduler pool
+  `0x6dd73c` (the loans' pool) due at the deadline (payload: town, good, broker name, deadline, amount, price, taker,
+  kind), stores its index in the town's slot +0x830 (else +0x832; 0xffff = free), letter type 26 to the taker, and
+  blanks that town's notices. A contract probe needs a Trader-rank start with reliability ≥ 20.

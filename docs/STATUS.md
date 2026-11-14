@@ -65,16 +65,22 @@ deterministic; port functions are verified against it on identical state.
 - ✅ Fifth wave (4 drivers, all PASS / MATCH, filed: rd-convoy-trade, rd-manager, rd-hire-pirate, rd-sea-battle): convoy
   trading (0x539300 reached), the Kontor manager, a hired pirate, a sea battle lost to Beneke. Corpus 25. PROGRESS
   2026-11-14 (wave 5).
+- ✅ Sixth wave (4 drivers, all PASS / MATCH, filed: rd-convoy-leave, rd-repair-damage, rd-town-notices,
+  rd-campaign-blackdeath): leave / dissolve a convoy, a repair after damage (paid up front, the yard tick), the notices
+  table + the reliability gate (a Shopkeeper never gets a contract), **the first save with the pirate controller**
+  (Black Death mission start, saved + loaded). Corpus 29. PROGRESS 2026-11-14 (wave 6).
 - ☐ **★ NEXT: the campaign continues.** Probe tasks (`tools/drive/tasks/`), one behaviour each, from the guide's
-  "every feature" checklist (§6) and `rhost.py coverage` gaps: **Repair after damage** from `save:34defd1f5237` (the
-  battered snaikka after the battle), a battle WON (a stronger convoy; capture / plunder), a manual battle, the guild
-  (join at ~50k), a public convoy, the career ranks (pirates only attack the player from rank/difficulty sum ≥ 2),
-  a mission start with pirates (the AI-player block in a save: hired pirates and battles leave none).
-  Chain by saves (save IN GAME before `rd endsave`); file each accepted run (`rd file`) and bless it on the real
-  device. **Don't edit rhost sources (`tools/rhost/*.c`, the port modules it links) while drivers run:** `rd`
-  rebuilds on change and the sessions die or fail to link.
+  "every feature" checklist (§6) and `rhost.py coverage` gaps: a battle WON (a stronger convoy; capture / plunder), a
+  manual battle, the guild (join at ~50k), a public convoy, the career ranks (Trader: then a town-hall contract —
+  reliability must climb to 20 first), the Black Death mission played a few days (pirates attack? the unit freed), the
+  other missions (3–6) and the tutorial, a ship sold / lost, outfitting. Chain by saves (save IN GAME before
+  `rd endsave`); file each accepted run (`rd file`) and bless it on the real device. **Don't edit rhost sources
+  (`tools/rhost/*.c`, the port modules it links) while drivers run:** `rd` rebuilds on change and the sessions die or
+  fail to link.
 - ☐ rd: a strided `any` / `count` in expressions (an open loan, the ship list; list / generator expressions, `hex()`),
-  state at a past frame in `rd eval`, `rd text` showing cached dialog text stale, `--from RUN@F` not inheriting the
+  state at a past frame in `rd eval`, `rd text` showing cached dialog text stale, `rd text` on the sea map swamped by off-screen town labels (an
+  on-screen filter), a "panel settled" signal (the shipyard panel animates ~30 ticks), `--until` + F12 overshooting, a
+  cross-run `rd ram diff`, `--from RUN@F` not inheriting the
   parent's names, `t:` dropping capitals; `--until` already true stops mid-click (finish the token); `rd endsave` should
   warn when the disk is unchanged; verify should report its slot wait apart from the replay; a "selected ship" name.
 - ☐ Speed: in-game ~300 ticks/s under wine (~820 Windows). Profile (`rhost --coverage`/a sampling profiler) and
@@ -97,8 +103,11 @@ deterministic; port functions are verified against it on identical state.
   whole `.pat` chain (`0x549f40` + 7 sub-readers) and the `.pst` (`0x54da60`) land on retail's cursor
   and match every record image byte for byte on the corpus's 3 loads (2 streams). The hooks are
   stack-transparent asm thunks: the first C-wrapper version changed 2 scenarios' end state (retail reads
-  uninitialized stack), now every verify run ends with the pure hashes. Not exercised: AI players /
-  pirates (none in these saves), block 4 (empty), the NAMES block's contents (cursor only).
+  uninitialized stack), now every verify run ends with the pure hashes. Not exercised: block 4 (empty), the NAMES block's contents (cursor only).
+  **☐ rd-campaign-blackdeath (the first save with the pirate controller) diverges:** `ws_aiplayers` 23 fields (player
+  +0x18..+0x5a pointers / heads, +0x668, +0xa74; unit +0x12c / +0x14c / +0x154) and `ws_gw` 64 bytes in
+  `townext.ai[1]` / `[7]` (+0x8..+0xe, +0x244..+0x24c, +0x5a2..+0x5d2) — both at the mission load (f607) and the
+  in-game load (f1223). The corpus end state is unaffected (compare-after, retail authoritative).
 - ☐ **★ NEXT: hook what the corpus reaches** (`rhost.py coverage rh-trade-1 rh-voyage-1`: 263 of the
   port's 318 functions): the ship tick walk (`0x506720`), convoy movement (`0x502110`), econ_tick,
   mtrack, the save WRITER, the office trade ops (`0x53d2b0` / `0x53d3c0`).
@@ -134,9 +143,6 @@ deterministic; port functions are verified against it on identical state.
    give a ship an automatic trade route and let it run a leg; move goods ship ↔ Kontor; trade with a
    convoy; buy weapons / outfit a ship; try to buy more than you can pay for; let the date pass a
    month. Alt+F4 / Pause. Then `rhost.py det rh-route-1 -n 3` must PASS (it also compares the saves).
-2. If you have (or can reach) a save where pirates are about, a load of it would exercise the
-   AI-player block, the one loader block no corpus save carries. (Agents keep trying: a hired pirate and a sea
-   battle leave no unit in a save; a campaign / mission start is the next attempt.)
 
 ## Where to read next
 

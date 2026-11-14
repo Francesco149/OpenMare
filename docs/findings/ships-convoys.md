@@ -904,3 +904,36 @@ yard town (+0x76c & 0x40) under 90 % (0x52acd0, early return), else a yard-less 
 unfit (`ship_can_sail`) → off with 0x23 (hp < hpmax/10) / 0x28 (crew < minimum) / 0; else the ring lap for a stop
 worth it (0x4d5ab0) → 0x5172a0(dest, 0, 0, id), a full lap → off with 0x24 ("no destination specified"). The route-
 stop head is `route_stop_t` {next, town, flags}. rhost: shadow 97 calls / 3 scenarios, 0 divergences; replace PASS.
+
+## Leave / dissolve a convoy (probe wave 6, 2026-11-14: rd-convoy-leave)
+
+- No "Leave convoy" button: with a convoy ship selected the ship menu (y 318) shows 1168 "Convoy view" and 1210
+  "Disband convoy". Disband on a MEMBER asks "Should the ship X leave the convoy?", on the LEADER "Should the convoy
+  X be disbanded?" (Yes 425,569 / No 526,569; dialog vtable 0x66bdd0). Both queue op **0x17 {ship}** → 0x539270:
+  leader → disband 0x50a580, else release-member 0x509f80 (op 0x16 {convoy} = disband by id; 0x15 form 0x509b90;
+  0x18 → 0x509d10, likely join — read from op_dispatch 0x535760, not caught in RAM).
+- **Leave** (one tick after Yes): ship +0x08 → 0xffff, +0x06 → 0 (the port list), +0x37 prev town 9 → 10; pushed on
+  the port-list head SHIPS+0xe8. The convoy's member head +0x0a moves to the remaining ship. **Not resynced:**
+  capacity +0x04 stays the two-ship sum (66000) 300 ticks later; speed +0x0c, type mask +0x01, flags32 +0x18 unchanged.
+- **Dissolve:** the record is freed — status +0x12 → 0xff, members → 0xffff, +0x08 := old free head; SHIPS+0xe4 (free
+  head) := the convoy; unlinked from the MIDDLE of the active list (the predecessor's +0x08 re-pointed; head +0xec
+  unchanged). Leader +0x10 and capacity are left stale. The lead ship goes to the port list as on leave.
+- **Re-form** pops the same record off the free list, capacity fresh (36000 = the lead alone), pushed at the active
+  head (+0xec); the join restores 66000 and the member order 126 → 109.
+
+## A repair after damage (probe wave 6, 2026-11-14: rd-repair-damage)
+
+The snaikka damaged in rd-sea-battle (hp 41183/42000; it loses ~2 hp/tick under sail), repaired in Lübeck.
+- Order: `0x52acd0` (thiscall town, ship; callers 0x503230, the autotrade executor 0x518860 — the route stop's repair
+  bit — and op_dispatch 0x535760). **Charges up front**: money −= cost, merchant +0x4ac (repair expenses) += cost,
+  `0x4f9120(merchant, town, hp gap)` (merchant +0x18c float 0.4022 → 0.4195), status := 4, ship +0x138 := 0. An
+  undamaged ship or too little money → a refusal notice via 0x4d6530, status stays 0.
+- Cost `0x52a9e0`: `((16·capacity·dmg·rate / (2000·hpmax)) >> 4) + 1`, dmg = max(hpmax − hp, hpmax/100), rate from
+  the town float +0x818 (< 3 → 330, 3..12 → 315, < 13 → 300, else 285 / 270; bounds from a garbled x87 decompile):
+  Lübeck 2.28 → 330, capacity 30000, dmg 969 → 115 = the dialog. Days `0x52aad0`: ceil(dmg / (100·w)), w = u16
+  town +0x854 (16 in Lübeck, min 6). The quote routine `0x52b670` also prices Improve (0 levels → no materials).
+- The yard: the list head town +0x81e (ships linked through +0x06), status 4 → 6 on insertion (Improve uses 7). The
+  daily yard work `0x508aa0` (from `0x50e570` at `tick%256 == 8·town + 7`) adds 100·w hp per listed ship (1,600/day in
+  Lübeck) and the restored hp to town +0x814; a full ship leaves the list, status 5 → 0, notice 10 (7 = upgrade).
+  The "1 day" repair ended on the first yard tick, 43 ticks after the order. **No materials** are taken (the 102
+  units of good 15 `0x50e570` takes daily are production, repair or not).

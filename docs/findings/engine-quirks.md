@@ -3471,6 +3471,14 @@ quirk #91 era).
 > (`src/worldsave.{c,h}`; tests/test_worldsave.c). Full map:
 > `findings/save-game-format.md`.
 
+**Runtime-observed (probe wave 6, 2026-11-14: rd-campaign-blackdeath, `save:80e4801df1a6`).** A fresh "Mission: The
+Black Death" start (Gdansk, 9 Mar 1349) has count u8 0x6e59d4 (+0x404) = 1, the class-0 player (vtable 0x67ad44),
+n_all = 3: chain 1 = ships 103 → 144 (owner 0xff, status 0x12), chain 2 = ship 137 (owner 32, status 0x14), the
++0xc30 table 200 slots. An in-game save + load (Campaign tab) restores the same player address and units; the +0xc30
+table is a new allocation (replayed). Left running, ship 137 goes 0x14 → 1 and the player is freed: the count is 0
+by 12 Mar — only a save in the first ~3 days carries the unit. "Rise of the Hanseatic League" starts with 0 (one run
+showed 1 for a moment on day 6: a battle object).
+
 ## 94. The last `.pat` sub-block is the NAMES block — 40 town names retail reads PAST, three 20-slot custom lists with a 0x17-char write clamp, and a christened-ship pool whose offset table is REBUILT on load; the final 0xAFFE is the file's last dword
 
 Found closing `FUN_00549f40` (the seventh sub-block, `FUN_00511e30` — the
