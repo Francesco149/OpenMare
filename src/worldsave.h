@@ -457,6 +457,19 @@ void worldsave_timerops_free(ws_timerops_t *to);
 typedef struct { uint8_t raw[WS_AIROUTE]; uint8_t present; } ws_airoute_t;
 typedef struct { uint8_t raw[WS_AIUNIT];  uint8_t present; } ws_aiunit_t;
 
+/* The player's embedded node graph (the 0x618f10 base object, player +0x18..+0x5a): FUN_0061a1d0 grows it 32
+ * nodes / 64 half-node slots at a time, FUN_00619450 adds a node (type, owner, two u16 pairs) and pushes it on two
+ * doubly linked half-node lists. The scalars live in raw (+0x20 free head, +0x34 / +0x44 list heads, +0x54 high
+ * water, +0x56 node capacity, +0x58 slot capacity, +0x5a layer count); the per-layer tables (+0x48/+0x4c/+0x50,
+ * `layers` x 4·cap bytes) are all zero after a load and not kept. */
+typedef struct {
+    uint8_t  *type;               /* +0x18 [cap] */
+    uint16_t *owner;              /* +0x1c [cap] */
+    uint16_t *freenext;           /* +0x24 [cap] */
+    uint16_t *boxa, *la1, *la2;   /* +0x28 / +0x2c / +0x30 [2·cap] */
+    uint16_t *boxb, *lb1, *lb2;   /* +0x38 / +0x3c / +0x40 [2·cap] */
+} ws_aigraph_t;
+
 typedef struct {
     uint8_t       raw[WS_AIP_AI]; /* base players use [0, 0x1e98) */
     uint8_t       is_ai;          /* class byte != 0 -> the 0x2f24 class */
@@ -466,6 +479,8 @@ typedef struct {
     uint16_t     *next;           /* player+0xc chain-next table, [n_all] */
     uint32_t     *routemask;      /* player+0x664, [u16 raw+0xace] words */
     ws_airoute_t *routes;         /* [words * 32] by bit index */
+    ws_aigraph_t  graph;          /* player +0x18..+0x5a */
+    uint16_t     *unode0, *unode6;/* player +0xa74 / +0xa78 [n_all]: each unit's type-0 / type-6 node */
 } ws_aiplayer_t;
 
 typedef struct { uint32_t value; uint8_t flag; } ws_aireg_entry_t;

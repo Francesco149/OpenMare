@@ -6,17 +6,17 @@
   "non_thunk_functions": 7235,
   "engine_proper_functions": 5527,
   "library_tail_functions": 1708,
-  "tested": 267,
+  "tested": 268,
   "ported": 46,
-  "unported": 6922,
+  "unported": 6921,
   "orphan_refs_not_in_function_table": 38,
-  "touched": 313,
+  "touched": 314,
   "pct_touched": 5.4,
   "pct_tested": 4.6,
-  "engine_proper_touched": 297,
+  "engine_proper_touched": 298,
   "bytes_total": 2165454,
-  "bytes_touched": 178419,
-  "pct_bytes_touched": 8.2
+  "bytes_touched": 179193,
+  "pct_bytes_touched": 8.3
  },
  "orphan_refs": [
   "0x004027",
@@ -56940,8 +56940,11 @@
    "size": 774,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldsave.c",
+    "src/worldsave.h"
+   ]
   },
   {
    "va": "0x61a4e0",

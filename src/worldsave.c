@@ -2266,6 +2266,10 @@ static void aiunit_ctor(ws_aiunit_t *u, uint16_t id, int is_ai)
     r[0x26]  = 4;
     r[0x148] = 4;
     r[0x14a] = 1;
+    wr_i32(r, 0x14c, -1);
+    r[0x154] = 0xff;
+    r[0x161] = 12;
+    /* +0x12c = the owning player (a pointer: left zero) */
     /* the 0x1168 extended-unit alloc path resets +0x127 post-ctor */
     r[0x127] = is_ai ? 0 : 1;
 }
@@ -2391,6 +2395,88 @@ static const uint8_t *airoute_read(ws_airoute_t *rt, const uint8_t *cur,
     return cur;
 }
 
+/* FUN_0061a1d0 — take a node slot off the free list, growing every array
+ * by 32 nodes (64 half-node slots) and adding a layer when it is empty.
+ * Returns 0 when the slot capacity is exhausted (retail goes on with 0xffff). */
+static int aigraph_grow(ws_aiplayer_t *p)
+{
+    uint8_t *r = p->raw;
+    ws_aigraph_t *g = &p->graph;
+    uint16_t cap0, cap, ecap, i;
+    if (ws_u16(r, 0x20) != 0xffff) return 1;
+    ecap = ws_u16(r, 0x58);
+    if (ecap >= 0xffbf) return 0;
+    cap0 = ws_u16(r, 0x56);
+    cap = (uint16_t)(cap0 + 32);
+    ecap = (uint16_t)(ecap + 64);
+    wr_u16(r, 0x20, cap0);
+    wr_u16(r, 0x56, cap);
+    wr_u16(r, 0x5a, (uint16_t)(ws_u16(r, 0x5a) + 1));
+    wr_u16(r, 0x58, ecap);
+#define GROW(f, n) do { void *q_ = realloc(g->f, (size_t)(n) * sizeof *g->f); if (!q_) return 0; g->f = q_; } while (0)
+    GROW(type, cap); GROW(owner, cap); GROW(freenext, cap);
+    GROW(boxa, ecap); GROW(la1, ecap); GROW(la2, ecap);
+    GROW(boxb, ecap); GROW(lb1, ecap); GROW(lb2, ecap);
+#undef GROW
+    /* retail leaves the new tails uninitialized (never read before written) */
+    memset(g->type + cap0, 0, 32);
+    memset(g->owner + cap0, 0, 64); memset(g->freenext + cap0, 0, 64);
+    memset(g->boxa + 2 * cap0, 0, 128); memset(g->la1 + 2 * cap0, 0, 128); memset(g->la2 + 2 * cap0, 0, 128);
+    memset(g->boxb + 2 * cap0, 0, 128); memset(g->lb1 + 2 * cap0, 0, 128); memset(g->lb2 + 2 * cap0, 0, 128);
+    for (i = cap0; i < cap - 1; i++) g->freenext[i] = (uint16_t)(i + 1);
+    g->freenext[cap - 1] = 0xffff;
+    return 1;
+}
+
+/* push half-node pair (2n, 2n+1) on the list (l1, l2, head at raw+hoff) */
+static void aigraph_link(uint8_t *r, uint16_t *l1, uint16_t *l2, unsigned hoff, uint16_t n)
+{
+    uint16_t head = ws_u16(r, hoff), a = (uint16_t)(2 * n), b = (uint16_t)(2 * n + 1);
+    l1[b] = head;
+    l2[b] = a;
+    if (head != 0xffff) l2[head] = b;
+    l1[a] = b;
+    l2[a] = 0xffff;
+    wr_u16(r, hoff, a);
+}
+
+/* FUN_00619450 — add a node: type, owner (an u8 argument), pairs
+ * (a4, a6) at +0x28 and (a5, a7) at +0x38 */
+static uint16_t aigraph_add(ws_aiplayer_t *p, uint8_t type, uint8_t owner,
+                            uint16_t a4, uint16_t a5, uint16_t a6, uint16_t a7)
+{
+    uint8_t *r = p->raw;
+    ws_aigraph_t *g = &p->graph;
+    uint16_t n;
+    if (!aigraph_grow(p)) return 0xffff;
+    n = ws_u16(r, 0x20);
+    wr_u16(r, 0x20, g->freenext[n]);
+    g->type[n] = type;
+    g->owner[n] = owner;
+    g->boxa[2 * n] = a4; g->boxa[2 * n + 1] = a6;
+    g->boxb[2 * n] = a5; g->boxb[2 * n + 1] = a7;
+    aigraph_link(r, g->la1, g->la2, 0x34, n);
+    aigraph_link(r, g->lb1, g->lb2, 0x44, n);
+    if (n >= ws_u16(r, 0x54)) wr_u16(r, 0x54, (uint16_t)(n + 1));
+    return n;
+}
+
+/* the two nodes FUN_00604600 adds for a live slot (w0 != 0xffff) of a
+ * 0x40 x 8-B table: a box from the slot (types 3 / 2), then that box grown
+ * by 200 (types 5 / 4). 16-bit arithmetic, as retail stores it. */
+static void aigraph_slot(ws_aiplayer_t *p, const uint8_t *s, uint8_t t1, uint8_t t2, uint8_t idx)
+{
+    const ws_aigraph_t *g = &p->graph;
+    uint16_t w0 = ws_u16(s, 0), w1 = ws_u16(s, 2), w2 = ws_u16(s, 4), w3 = ws_u16(s, 6), n;
+    if (w0 == 0xffff) return;
+    n = aigraph_add(p, t1, idx,
+                    (uint16_t)(17 * ((w1 & 1) + 2 * w0 - w2 + 1)), (uint16_t)(17 * (w1 - w2 - w3 + 1)),
+                    (uint16_t)(17 * ((w1 & 1) + 2 * w0 + w3 + 1)), (uint16_t)(17 * (w1 + 1)));
+    if (n == 0xffff) return;
+    aigraph_add(p, t2, idx, (uint16_t)(g->boxa[2 * n] - 200), (uint16_t)(g->boxb[2 * n] - 200),
+                (uint16_t)(g->boxa[2 * n + 1] + 200), (uint16_t)(g->boxb[2 * n + 1] + 200));
+}
+
 /* FUN_00604600 — the base per-player deserialize (vtbl+0x10 of the
  * 0x1e98 class; the 0x2f24 class prefixes it via aiplayer_ai_read) */
 static const uint8_t *aiplayer_base_read(ws_aiplayer_t *p, const uint8_t *cur,
@@ -2472,7 +2558,9 @@ static const uint8_t *aiplayer_base_read(ws_aiplayer_t *p, const uint8_t *cur,
         p->units = calloc(n_all, sizeof(ws_aiunit_t));
         p->tbl2  = calloc(n_all, sizeof(uint16_t));
         p->next  = calloc(n_all, sizeof(uint16_t));
-        if (!p->units || !p->tbl2 || !p->next) return NULL;
+        p->unode0 = calloc(n_all, sizeof(uint16_t));
+        p->unode6 = calloc(n_all, sizeof(uint16_t));
+        if (!p->units || !p->tbl2 || !p->next || !p->unode0 || !p->unode6) return NULL;
     }
     /* the per-group table: convoy id (+0x35a), two flag bytes; groups 0/1
      * carry a u32 at +0xa84 (ver >= 0x21) */
@@ -2522,8 +2610,7 @@ static const uint8_t *aiplayer_base_read(ws_aiplayer_t *p, const uint8_t *cur,
             if (!rd((uint8_t *)&p->tbl2[i], 0, &cur, end, 2)) return NULL;
     }
     /* the two 0x40 x 8-B slot tables; slots >= lim get the 0xffff
-     * sentinel. (Retail follows each live slot with two FUN_00619450
-     * nav-graph registrations — derived global state, seamed.) */
+     * sentinel; each live slot adds two graph nodes (aigraph_slot) */
     {
         uint32_t lim = (ver > 0x46) ? 0x40 : 0x20;
         for (i = 0; i < 0x40; i++) {
@@ -2532,6 +2619,7 @@ static const uint8_t *aiplayer_base_read(ws_aiplayer_t *p, const uint8_t *cur,
             } else {
                 wr_u16(r, 0x672 + i * 8, 0xffff);
             }
+            aigraph_slot(p, r + 0x672 + i * 8, 3, 5, (uint8_t)i);
         }
         for (i = 0; i < 0x40; i++) {
             if (i < lim) {
@@ -2539,6 +2627,7 @@ static const uint8_t *aiplayer_base_read(ws_aiplayer_t *p, const uint8_t *cur,
             } else {
                 wr_u16(r, 0x872 + i * 8, 0xffff);
             }
+            aigraph_slot(p, r + 0x872 + i * 8, 2, 4, (uint8_t)i);
         }
     }
     /* the two unit chains (defensive: retail would loop forever on a
@@ -2553,6 +2642,8 @@ static const uint8_t *aiplayer_base_read(ws_aiplayer_t *p, const uint8_t *cur,
                 cur = aiunit_read(&p->units[idx], cur, end, ver, idx,
                                   p->is_ai);
                 if (!cur) return NULL;
+                p->unode0[idx] = aigraph_add(p, 0, (uint8_t)idx, 0, 0, 0, 0);
+                p->unode6[idx] = aigraph_add(p, 6, (uint8_t)idx, 0, 0, 0, 0);
                 aiunit_classify(&p->units[idx], sh);
                 idx = p->next[idx];
             }
@@ -2560,6 +2651,13 @@ static const uint8_t *aiplayer_base_read(ws_aiplayer_t *p, const uint8_t *cur,
     }
     for (i = 0; i < bits; i++) {
         if (p->routemask[i >> 5] & (1u << (i & 31))) {
+            /* FUN_00602a90(k, 1, 0, 0, 0, 0, 12, ...) before the read: the
+             * start point (1,0)->(0,0) moved 30 along it = (30, 0); a type-1
+             * node of half-size 80 (raw+0xac8 set) or 5, its id at +0x2e */
+            uint16_t hs = r[0xac8] ? 80 : 5;
+            wr_u16(p->routes[i].raw, 0x2e,
+                   aigraph_add(p, 1, (uint8_t)i, (uint16_t)(30 - hs), (uint16_t)(0 - hs),
+                               (uint16_t)(30 + hs), (uint16_t)(0 + hs)));
             cur = airoute_read(&p->routes[i], cur, end, ver, (uint16_t)i);
             if (!cur) return NULL;
         }
@@ -2628,6 +2726,14 @@ void worldsave_aiplayers_free(ws_aiplayers_t *ap)
             free(ap->players[i].next);
             free(ap->players[i].routemask);
             free(ap->players[i].routes);
+            free(ap->players[i].unode0);
+            free(ap->players[i].unode6);
+            {
+                ws_aigraph_t *g = &ap->players[i].graph;
+                free(g->type); free(g->owner); free(g->freenext);
+                free(g->boxa); free(g->la1); free(g->la2);
+                free(g->boxb); free(g->lb1); free(g->lb2);
+            }
         }
         free(ap->players);
     }

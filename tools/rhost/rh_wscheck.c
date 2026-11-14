@@ -446,6 +446,31 @@ static void post_timerops(const ts_t *t)
     done(&c);
 }
 
+/* the player's node graph (ws_aigraph_t): each array over the high-water mark (the written nodes), every layer
+ * table all zero over its capacity */
+static void post_aigraph(chk_t *c, unsigned i, const uint8_t *pp, const ws_aiplayer_t *p)
+{
+    const ws_aigraph_t *g = &p->graph;
+    unsigned hw = ws_u16(p->raw, 0x54), cap = ws_u16(p->raw, 0x56), layers = ws_u16(p->raw, 0x5a);
+    if (!hw) return;
+    diffp(c, "aigraph.type", i, P32(pp + 0x18), g->type, hw);
+    diffp(c, "aigraph.owner", i, P32(pp + 0x1c), g->owner, hw * 2);
+    diffp(c, "aigraph.freenext", i, P32(pp + 0x24), g->freenext, hw * 2);
+    diffp(c, "aigraph.boxa", i, P32(pp + 0x28), g->boxa, hw * 4);
+    diffp(c, "aigraph.la1", i, P32(pp + 0x2c), g->la1, hw * 4);
+    diffp(c, "aigraph.la2", i, P32(pp + 0x30), g->la2, hw * 4);
+    diffp(c, "aigraph.boxb", i, P32(pp + 0x38), g->boxb, hw * 4);
+    diffp(c, "aigraph.lb1", i, P32(pp + 0x3c), g->lb1, hw * 4);
+    diffp(c, "aigraph.lb2", i, P32(pp + 0x40), g->lb2, hw * 4);
+    void *z = calloc(cap ? cap : 1, 4);
+    if (!z) return;
+    for (unsigned t = 0; t < 3; t++) {
+        const uint8_t *tab = RP(c, P32(pp + 0x48 + t * 4), "aigraph.layers", (int)i);
+        for (unsigned l = 0; tab && l < layers; l++) diffp(c, "aigraph.layer", (int)(i << 8 | t << 4 | l), P32(tab + l * 4), z, cap * 4);
+    }
+    free(z);
+}
+
 /* ---- FUN_00611ae0: the AI-player manager — its image, each player (vtable +0x0, the unit / +0x8 / +0xc /
  * +0x664 tables), the units ---- */
 static void post_aiplayers(const ts_t *t)
@@ -464,12 +489,18 @@ static void post_aiplayers(const ts_t *t)
         static const msk_t IM[] = { { 0, 0x3fc }, { 0xc30, 8 }, { 0xc44, 4 } };
         diffb(&c, "aimgr", 0, M, ap.img, sizeof ap.img, IM, 3);
         if (P32(M + 0xc34) != ap.reg_count) note(&c, "aimgr.regs: retail capacity %u port %u", P32(M + 0xc34), ap.reg_count);
-        static const msk_t PM[] = { { 0, 0x10 }, { 0x664, 4 } }, UM[] = { { 0, 4 } };
+        /* player: vtable + table pointers (+0x0..+0xf), the graph's array pointers (+0x18/+0x1c, +0x24..+0x30,
+         * +0x38..+0x40, +0x48..+0x50), the routemask / route-table pointers (+0x664 / +0x668), the unit-node
+         * tables (+0xa74 / +0xa78); unit: vtable, the owning player (+0x12c) */
+        static const msk_t PM[] = { { 0, 0x10 }, { 0x18, 8 }, { 0x24, 0x10 }, { 0x38, 0xc }, { 0x48, 0xc },
+                                    { 0x664, 8 }, { 0xa74, 8 } },
+                           UM[] = { { 0, 4 }, { 0x12c, 4 } };
         for (unsigned i = 0; i < ws_aip_count(&ap); i++) {
             const ws_aiplayer_t *p = &ap.players[i];
             const uint8_t *pp = RP(&c, P32(M + i * 4), "aiplayer", i);
             if (!pp) { note(&c, "aiplayer[%u]: retail NULL", i); continue; }
-            diffb(&c, "aiplayer", i, pp, p->raw, p->is_ai ? WS_AIP_AI : WS_AIP_BASE, PM, 2);
+            diffb(&c, "aiplayer", i, pp, p->raw, p->is_ai ? WS_AIP_AI : WS_AIP_BASE, PM, 7);
+            post_aigraph(&c, i, pp, p);
             unsigned nall = ws_aip_nall(p);
             diffp(&c, "aiplayer.tbl2", i, P32(pp + 8), p->tbl2, nall * 2);
             diffp(&c, "aiplayer.next", i, P32(pp + 0xc), p->next, nall * 2);
@@ -478,7 +509,13 @@ static void post_aiplayers(const ts_t *t)
             for (unsigned u = 0; ut && u < nall; u++) {
                 const uint8_t *up = RP(&c, P32(ut + u * 4), "aiunit", (int)(i << 8 | u));
                 if (!up != !p->units[u].present) note(&c, "aiunit[%u.%u]: retail %p port %s", i, u, (const void *)up, p->units[u].present ? "present" : "absent");
-                else if (up) diffb(&c, "aiunit", (int)(i << 8 | u), up, p->units[u].raw, WS_AIUNIT, UM, 1);
+                else if (up) {
+                    diffb(&c, "aiunit", (int)(i << 8 | u), up, p->units[u].raw, WS_AIUNIT, UM, 2);
+                    if (P32(up + 0x12c) != P32(M + i * 4)) note(&c, "aiunit[%u.%u]+0x12c: retail %08x, not its player %08x", i, u, P32(up + 0x12c), P32(M + i * 4));
+                    const uint8_t *n0 = RP(&c, P32(pp + 0xa74), "aiplayer.unode0", i), *n6 = RP(&c, P32(pp + 0xa78), "aiplayer.unode6", i);
+                    if (n0 && ws_u16(n0, u * 2) != p->unode0[u]) note(&c, "aiplayer[%u].unode0[%u]: retail %u port %u", i, u, ws_u16(n0, u * 2), p->unode0[u]);
+                    if (n6 && ws_u16(n6, u * 2) != p->unode6[u]) note(&c, "aiplayer[%u].unode6[%u]: retail %u port %u", i, u, ws_u16(n6, u * 2), p->unode6[u]);
+                }
             }
         }
         worldsave_aiplayers_free(&ap);

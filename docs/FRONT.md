@@ -69,10 +69,9 @@ deterministic; port functions are verified against it on identical state.
   and match every record image byte for byte on the corpus's 3 loads (2 streams). The hooks are
   stack-transparent asm thunks: the first C-wrapper version changed 2 scenarios' end state (retail reads
   uninitialized stack), now every verify run ends with the pure hashes. Not exercised: block 4 (empty), the NAMES block's contents (cursor only).
-  **☐ rd-campaign-blackdeath (the first save with the pirate controller) diverges:** `ws_aiplayers` 23 fields (player
-  +0x18..+0x5a pointers / heads, +0x668, +0xa74; unit +0x12c / +0x14c / +0x154) and `ws_gw` 64 bytes in
-  `townext.ai[1]` / `[7]` (+0x8..+0xe, +0x244..+0x24c, +0x5a2..+0x5d2) — both at the mission load (f607) and the
-  in-game load (f1223). The corpus end state is unaffected (compare-after, retail authoritative).
+  ✅ rd-campaign-blackdeath (the first save with the pirate controller): `ws_aiplayers` 0 divergences on both loads
+  (the player's node graph ported). **☐ `ws_gw` diverges there:** 64 bytes in `townext.ai[1]` / `[7]` (+0x8..+0xe,
+  +0x244..+0x24c, +0x5a2..+0x5d2), at the mission load (f607) and the in-game load (f1223).
 - ☐ **★ NEXT: hook what the corpus reaches** (`rhost.py coverage rh-trade-1 rh-voyage-1`: 263 of the
   port's 318 functions): the ship tick walk (`0x506720`), convoy movement (`0x502110`), econ_tick,
   mtrack, the save WRITER, the office trade ops (`0x53d2b0` / `0x53d3c0`).

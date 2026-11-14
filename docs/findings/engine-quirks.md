@@ -3476,7 +3476,13 @@ Black Death" start (Gdansk, 9 Mar 1349) has count u8 0x6e59d4 (+0x404) = 1, the 
 n_all = 3: chain 1 = ships 103 → 144 (owner 0xff, status 0x12), chain 2 = ship 137 (owner 32, status 0x14), the
 +0xc30 table 200 slots. An in-game save + load (Campaign tab) restores the same player address and units; the +0xc30
 table is a new allocation (replayed). Left running, ship 137 goes 0x14 → 1 and the player is freed: the count is 0
-by 12 Mar — only a save in the first ~3 days carries the unit. "Rise of the Hanseatic League" starts with 0 (one run
+by 12 Mar — only a save in the first ~3 days carries the unit. The load also builds the player's **node graph**
+(the 0x618f10 base, +0x18..+0x5a; grow `0x61a1d0`: +32 nodes / +64 half-node slots / +1 zeroed layer; add `0x619450`:
+type, owner u8, two u16 pairs, pushed on two doubly linked half-node lists): two nodes per live slot of each 0x40-slot
+table (types 3 / 5 and 2 / 4; the second = the first's box ±200), two per unit (types 0 / 6; ids in the n_all tables
++0xa74 / +0xa78), one per route (type 1, from the route ctor `0x602a90`). Mission 7: 48 nodes (cap 64, 2 layers).
+Earlier ports took these for global nav state and skipped them; the compare-after check showed they live in the
+player. Ported in `worldsave_aiplayers_read` (aigraph_*). "Rise of the Hanseatic League" starts with 0 (one run
 showed 1 for a moment on day 6: a battle object).
 
 ## 94. The last `.pat` sub-block is the NAMES block — 40 town names retail reads PAST, three 20-slot custom lists with a 0x17-char write clamp, and a christened-ship pool whose offset table is REBUILT on load; the final 0xAFFE is the file's last dword

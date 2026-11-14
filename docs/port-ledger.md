@@ -14,12 +14,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **5527** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 1708
 - non-thunk engine functions total: 7235 (of 7812 incl. thunks)
-- touched: **313** (5.4% of engine-proper) — tested 267, ported 46
-- code bytes touched: **8.2%** (178,419 / 2,165,454 B of engine-proper)
-- unported: **6922**
+- touched: **314** (5.4% of engine-proper) — tested 268, ported 46
+- code bytes touched: **8.3%** (179,193 / 2,165,454 B of engine-proper)
+- unported: **6921**
 - orphan refs in src/ not in this table: 38 (34 are SGL-DLL `0x05*`, 4 other)
 
-## tested (267) — ported + host unit suite
+## tested (268) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -267,6 +267,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x613920 | sub_613920 | 396 | ships.h |
 | 0x618f10 | sub_618F10 | 105 | worldsave.c, worldsave.h |
 | 0x619450 | sub_619450 | 270 | worldsave.c, worldsave.h |
+| 0x61a1d0 | sub_61A1D0 | 774 | worldsave.c, worldsave.h |
 | 0x61a4e0 | aiunit_ctor_61A4E0 | 487 | worldsave.c, worldsave.h |
 | 0x61a880 | aiunit_read_61A880 | 337 | worldsave.c, worldsave.h |
 | 0x6263d0 | aiunit_core_read_6263D0 | 192 | worldsave.c, worldsave.h |
