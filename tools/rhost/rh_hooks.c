@@ -148,6 +148,7 @@ static int office_port_run(trade_ctx_t *t, rv_world_t *w, int32_t *amount, uint1
 }
 static int trade_port_run(trade_ctx_t *t)
 {
+    rv_ships_only = 0; rv_one_ship = -1;
     rv_world_t *w = rv_world_load(t->why, sizeof t->why);
     if (!w) return -1;
     int32_t amount; uint16_t good, ship, town;
@@ -279,6 +280,7 @@ static void at_route_notice(void *c, uint8_t owner, uint8_t town, uint16_t code,
 }
 static int at_port_run(at_ctx_t *t)
 {
+    rv_ships_only = 0; rv_one_ship = -1;   /* (a ship_move_step shadow abort may have left them set) */
     g_atwhy = t->why;
     if (!(g_atw = rv_world_load(t->why, sizeof t->why))) return -1;
     g_atw->ships.side_count = G16(AT_SHIPS + 0xf2);
@@ -348,6 +350,7 @@ static void cr_report(void *c, uint8_t owner, uint8_t town, uint16_t w8, uint16_
 typedef struct { uint8_t *convoy; int cid; char why[64]; } cr_ctx_t;
 static int cr_port_run(cr_ctx_t *t)
 {
+    rv_ships_only = 0; rv_one_ship = -1;   /* (a ship_move_step shadow abort may have left them set) */
     g_atwhy = t->why;
     if (!(g_atw = rv_world_load(t->why, sizeof t->why))) return -1;
     g_atw->ships.side_count = G16(AT_SHIPS + 0xf2);
@@ -470,6 +473,7 @@ static int32_t cm_gold(void *c, uint8_t m) { (void)c; return g_atw->merchant[m].
 static void cm_set_gold(void *c, uint8_t m, int32_t g) { (void)c; g_atw->merchant[m].gold = g; }
 static int cm_port_run(cm_ctx_t *t)
 {
+    rv_ships_only = 0; rv_one_ship = -1;   /* (a ship_move_step shadow abort may have left them set) */
     g_atwhy = t->why; g_cm = t;
     if (!(g_atw = rv_world_load(t->why, sizeof t->why))) return -1;
     g_atw->ships.side_count = G16(AT_SHIPS + 0xf2);
@@ -534,6 +538,83 @@ static char __attribute__((thiscall)) w_convoy_move(void *convoy, int every32)
     return (char)g_cm_retail_ret;
 }
 
+/* ---- FUN_00516cc0 the lone ship's at-sea step (src/ships.c ship_move_step), from the ship walk 0x506720 ----
+ * __thiscall on the ship record, stack (u16 id), returns the "still at sea" byte. The cm_* / at_* glue; its own: the
+ * harbour approach point (dword_6DDBB0 / B4 [13 × byte_6DE4B8[town]]), the merchant home town (+0x19), sim_live
+ * (DAT_006df31c == 0), and the sail-home op 0x54aa70 — retail's record is FIVE DWORDS {0, id, town, x, y}, the
+ * port's seam five u16s (widened here). Shadow samples 1 call in 16 like the convoy step (every ship at sea, every
+ * tick). */
+typedef struct { uint8_t *ship; int id, ret; char why[64]; } sm_ctx_t;
+static uint8_t sm_home(void *c, uint8_t m) { (void)c; return G8(G32(0x6de4a0u + 0x78) + m * 0x650u + 0x19); }
+static int sm_approach(void *c, uint8_t town, int16_t *x, int16_t *y)
+{
+    (void)c; uint32_t k = 13u * G8(0x6de4b8u + town);
+    *x = (int16_t)G32(0x6ddbb0u + 4 * k); *y = (int16_t)G32(0x6ddbb4u + 4 * k);
+    return 1;
+}
+static void sm_enqueue(void *c, const uint16_t rec[5])
+{
+    (void)c;
+    uint32_t r[5] = { rec[0], rec[1], rec[2], (uint32_t)(int32_t)(int16_t)rec[3], (uint32_t)(int32_t)(int16_t)rec[4] };
+    AT_CALL(((void (__attribute__((thiscall)) *)(void *, void *))(uintptr_t)0x54aa70u)((void *)0x6df2f0u, r));
+}
+static int sm_port_run(sm_ctx_t *t)
+{
+    g_atwhy = t->why;
+    /* ship_move_step touches its own record only, and a post-load catch-up runs ~300k calls in one frame (two
+     * game weeks x ~86 ships at sea): the full views (~200 us a call) stalled it — load / store that one ship */
+    rv_one_ship = t->id;
+    if (!(g_atw = rv_world_load(t->why, sizeof t->why))) { rv_one_ship = -1; return -1; }
+    g_atw->ships.side_count = G16(AT_SHIPS + 0xf2);
+    ships_env_t env = { 0 };
+    env.player = G8(0x6dfc14u);
+    env.merchant_count = G8(0x6de4a0u + 0x0a);
+    env.town_count = G8(0x6de4a0u + 0x10);
+    env.sim_live = G32(0x6df31cu) == 0;
+    env.merchant_is_ai = cm_is_ai;
+    env.merchant_home_town = sm_home;
+    env.town_approach = sm_approach;
+    env.enqueue_op = sm_enqueue;
+    env.nav_aim = cm_aim;
+    env.nav_pos_to_town = cm_town_at;
+    env.view_drop_route = cm_drop_route;
+    env.post_event = cm_post;
+    env.route_free = cm_route_free;
+    t->ret = ship_move_step(&g_atw->ships, &env, (uint16_t)t->id, G32(0x6de4b4u)) & 0xff;
+    rv_world_store(g_atw);
+    rv_one_ship = -1;
+    return 0;
+}
+static int g_sm_retail_ret;
+static void sm_retail(void *c)
+{
+    sm_ctx_t *t = c;
+    g_sm_retail_ret = (uint8_t)((char (__attribute__((thiscall)) *)(void *, int))(uintptr_t)0x516cc0u)(t->ship, t->id);
+}
+static void sm_port(void *c) { if (sm_port_run(c) < 0) rh_shadow_abort("rh_views caps"); }
+#define SM_SAMPLE 256   /* ~2.5M calls per scenario: 1/16 was still hours of full-state shadows */
+static char __attribute__((thiscall)) w_ship_move(void *ship, int id)
+{
+    hook_t *h = rh_hook_find("ship_move_step");
+    static uint32_t seen;
+    sm_ctx_t c = { .ship = ship, .id = id & 0xffff };
+    if (h->mode != 2 && !rh_in_shadow() && (seen++ % SM_SAMPLE) != 0) { sm_retail(&c); return (char)g_sm_retail_ret; }
+    h->calls++;
+    if (at_rec((uint16_t)c.id) != ship) {
+        rh_hook_diverged(h, "ship %p is not record %d", ship, c.id);
+        sm_retail(&c);
+        return (char)g_sm_retail_ret;
+    }
+    if (h->mode == 2) { if (sm_port_run(&c) < 0) rh_fatal("%s replace: %s", h->name, c.why); return (char)c.ret; }
+    if (rh_in_shadow()) { sm_retail(&c); return (char)g_sm_retail_ret; }
+    char why[512];
+    int d = rh_shadow_ex(h->name, sm_retail, sm_port, &c, why, sizeof why);
+    if (d > 0) rh_hook_diverged(h, "ship %d status %u wp %u — %s", c.id, G16((uint32_t)(uintptr_t)ship + 0x134), G16((uint32_t)(uintptr_t)ship + 0x34), why);
+    else if (d == 0 && c.ret != g_sm_retail_ret) rh_hook_diverged(h, "ship %d: returns retail %d port %d", c.id, g_sm_retail_ret, c.ret);
+    else if (d < 0) h->skipped++;
+    return (char)g_sm_retail_ret;
+}
+
 /* ---- FUN_0052a020 the monthly per-town tick (src/econ_tick.c econ_tick_town_monthly), from the day driver 0x5315c0 ----
  * __thiscall on the town record, no stack args. The port works on the retail byte images themselves (gameworld_t
  * points at GAME_WORLD's arrays): the special merchant's favour decay (FUN_004f9220, the port's own) + the 11-dword
@@ -578,6 +659,7 @@ static hook_t HOOKS[] = {
     { "trade_op_convoy", 0x539300u, (void *)w_convoy_trade, (void *)w_convoy_trade, 0, 0, 0, 0, "" },
     { "convoy_route_continue", 0x503230u, (void *)w_convoy_route, (void *)w_convoy_route, 0, 0, 0, 0, "" },
     { "convoy_move_step", 0x502110u, (void *)w_convoy_move, (void *)w_convoy_move, 0, 0, 0, 0, "" },
+    { "ship_move_step", 0x516cc0u, (void *)w_ship_move, (void *)w_ship_move, 0, 0, 0, 0, "" },
     /* the save loader, compare-after (rh_wscheck.c; shadow only) */
     { "ws_pat",       0x549f40u, (void *)rh_ws_pat,       NULL, 0, 0, 0, 0, "", 0 },
     { "ws_gw",        0x52fb60u, (void *)rh_ws_gw,        NULL, 0, 0, 0, 0, "", 0 },

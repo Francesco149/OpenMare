@@ -82,6 +82,8 @@ static void store_f(const void *port, uint32_t rec, const field_t *f, size_t n)
 
 static rv_world_t g_w;
 
+int rv_ships_only;
+int rv_one_ship = -1;
 rv_world_t *rv_world_load(char *why, size_t whyn)
 {
     rv_world_t *w = &g_w;
@@ -90,8 +92,30 @@ rv_world_t *rv_world_load(char *why, size_t whyn)
         snprintf(why, whyn, "rh_views: ships %u convoys %u towns %u merchants %u over the caps", ns, nc, nt, nm);
         return NULL;
     }
-    memset(w, 0, sizeof *w);
     uint32_t ships = G32(SHIPS + 0x04), convoys = G32(SHIPS + 0x08);
+    if (rv_one_ship >= 0 && (unsigned)rv_one_ship < ns) {   /* a hook whose port touches one ship record only */
+        memset(&w->ships, 0, sizeof w->ships);
+        memset(&w->ship[rv_one_ship], 0, sizeof w->ship[0]);
+        load_f(&w->ship[rv_one_ship], ships + rv_one_ship * SHIP_STRIDE, SHIP_F, N(SHIP_F));
+        w->ships.ships = w->ship; w->ships.ships_size = (uint16_t)ns;
+        w->ships.convoys = w->convoy; w->ships.convoys_size = 0;
+        w->tw = (trade_world_t){ 0 };
+        w->tw.ships = &w->ships;
+        return w;
+    }
+    if (rv_ships_only) {        /* a per-ship-per-tick hook: the ships and convoys only (the full world is ~1 MB) */
+        memset(w->ship, 0, ns * sizeof w->ship[0]);
+        memset(w->convoy, 0, nc * sizeof w->convoy[0]);
+        for (unsigned i = 0; i < ns; i++) load_f(&w->ship[i], ships + i * SHIP_STRIDE, SHIP_F, N(SHIP_F));
+        for (unsigned i = 0; i < nc; i++) load_f(&w->convoy[i], convoys + i * CONVOY_STRIDE, CONVOY_F, N(CONVOY_F));
+        memset(&w->ships, 0, sizeof w->ships);
+        w->ships.ships = w->ship; w->ships.ships_size = (uint16_t)ns;
+        w->ships.convoys = w->convoy; w->ships.convoys_size = (uint16_t)nc;
+        w->tw = (trade_world_t){ 0 };   /* town / merchant counts 0: rv_world_store leaves them alone */
+        w->tw.ships = &w->ships;
+        return w;
+    }
+    memset(w, 0, sizeof *w);
     uint32_t towns = G32(GAME_WORLD + 0x68), merchants = G32(GAME_WORLD + 0x78);
     for (unsigned i = 0; i < ns; i++) load_f(&w->ship[i], ships + i * SHIP_STRIDE, SHIP_F, N(SHIP_F));
     for (unsigned i = 0; i < nc; i++) load_f(&w->convoy[i], convoys + i * CONVOY_STRIDE, CONVOY_F, N(CONVOY_F));
@@ -127,6 +151,10 @@ void rv_world_store(const rv_world_t *w)
 {
     uint32_t ships = G32(SHIPS + 0x04), convoys = G32(SHIPS + 0x08);
     uint32_t towns = G32(GAME_WORLD + 0x68), merchants = G32(GAME_WORLD + 0x78);
+    if (rv_one_ship >= 0 && (unsigned)rv_one_ship < w->ships.ships_size) {
+        store_f(&w->ship[rv_one_ship], ships + rv_one_ship * SHIP_STRIDE, SHIP_F, N(SHIP_F));
+        return;
+    }
     for (unsigned i = 0; i < w->ships.ships_size; i++) store_f(&w->ship[i], ships + i * SHIP_STRIDE, SHIP_F, N(SHIP_F));
     for (unsigned i = 0; i < w->ships.convoys_size; i++) store_f(&w->convoy[i], convoys + i * CONVOY_STRIDE, CONVOY_F, N(CONVOY_F));
     for (unsigned t = 0; t < w->tw.town_count; t++) {

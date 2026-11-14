@@ -27,6 +27,10 @@ typedef struct {
 } rv_world_t;
 
 /* build the views from retail memory (NULL: a count exceeds the RV_MAX_* caps — `why` says which) */
+/* nonzero: rv_world_load builds only the ships + convoys (merchants / towns untouched by load and store) */
+extern int rv_ships_only;
+/* >= 0: load / store only that ship record (no convoys, towns, merchants) — the port must touch nothing else */
+extern int rv_one_ship;
 rv_world_t *rv_world_load(char *why, size_t whyn);
 /* write every modeled field back to its retail record (fields the port does not model are untouched) */
 void rv_world_store(const rv_world_t *w);
