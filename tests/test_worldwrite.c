@@ -404,6 +404,8 @@ static void masks_aimgr(const ws_aiplayers_t *ap, uint32_t end)
     }
 }
 
+static int g_files_equal, g_pst_files_equal;
+
 static int roundtrip_one(const char *dir, const char *name)
 {
     char path[1024];
@@ -416,9 +418,10 @@ static int roundtrip_one(const char *dir, const char *name)
     fclose(f);
     uint8_t *buf; size_t len;
     if (!savegame_decompress(raw, (size_t)rl, &buf, &len)) { free(raw); EXPECT(0, "%s: decompress", name); return 1; }
-    free(raw);
+    uint8_t *rawkeep = raw;
+    size_t rawlen = (size_t)rl;
     unsigned ver = buf[2] | buf[3] << 8;
-    if (ver != 0x85) { printf("  %s: version %#x (the writer writes 0x85) — skipped\n", name, ver); free(buf); return 1; }
+    if (ver != 0x85) { printf("  %s: version %#x (the writer writes 0x85) — skipped\n", name, ver); free(buf); free(rawkeep); return 1; }
     pat_t *P = calloc(1, sizeof *P);
     const uint8_t *e = buf + len, *c1, *c2, *c3, *c4, *c5, *c6, *c7;
     int ok = worldsave_gw_read(&P->ws, buf + 0x60, e, ver, &c1)
@@ -500,6 +503,15 @@ static int roundtrip_one(const char *dir, const char *name)
         }
         EXPECT(nd == 0, "%s: %u bytes differ (%u masked)", name, nd, nm);
         if (!nd && on == len) printf("  %s: .pat round trip 0x%zx bytes equal (%u masked bytes)\n", name, len, nm);
+        if (!nd && !nm && on == len) {
+            /* nothing the loader re-derives differs: the port's whole FILE (writer + the compressor FUN_006381e0)
+             * must be retail's file byte for byte */
+            uint8_t *pk = malloc((size_t)on + 4);
+            size_t pl = savegame_compress(out, on, pk);
+            EXPECT(pl == rawlen && !memcmp(pk, rawkeep, pl), "%s.pat: the port's file differs from retail's", name);
+            g_files_equal += pl == rawlen && !memcmp(pk, rawkeep, pl);
+            free(pk);
+        }
         free(out);
         arena_free(A);
     }
@@ -509,6 +521,7 @@ static int roundtrip_one(const char *dir, const char *name)
     }
     free(P);
     free(buf);
+    free(rawkeep);
     return 1;
 }
 
@@ -526,12 +539,13 @@ static void roundtrip_pst(const char *dir, const char *name)
     fclose(f);
     uint8_t *buf; size_t len;
     if (got != (size_t)rl || !savegame_decompress(raw, (size_t)rl, &buf, &len)) { free(raw); EXPECT(0, "%s.pst: decompress", name); return; }
-    free(raw);
+    uint8_t *rawkeep = raw;
+    size_t rawlen = (size_t)rl;
     ws_pst_t ps;
     const uint8_t *ce;
     int ok = worldsave_pst_read(&ps, buf, buf + len, &ce);
     EXPECT(ok, "%s.pst: read", name);
-    if (ok && ps.ver != 0xb) { worldsave_pst_free(&ps); free(buf); return; }
+    if (ok && ps.ver != 0xb) { worldsave_pst_free(&ps); free(buf); free(rawkeep); return; }
     if (ok) {
         arena_t *A = arena_new();
         uint32_t o = WW_PST;
@@ -566,12 +580,23 @@ static void roundtrip_pst(const char *dir, const char *name)
         EXPECT(on == sz || on + 1 == sz, "%s.pst: written 0x%x, sizer 0x%x", name, on, sz);
         EXPECT(len == sz, "%s.pst: the file 0x%zx = the sizer 0x%x", name, len, sz);
         EXPECT(on <= len && !memcmp(out, buf, on), "%s.pst: written bytes differ from the file", name);
+        if (on <= len && len <= (size_t)sz && !memcmp(out, buf, on)) {
+            /* the whole file: retail packs sizer-many bytes, the slack byte past the stream is its uninitialized
+             * malloc byte (taken from the file here) */
+            memcpy(out + on, buf + on, len - on);
+            uint8_t *pk = malloc(len + 4);
+            size_t pl = savegame_compress(out, len, pk);
+            EXPECT(pl == rawlen && !memcmp(pk, rawkeep, pl), "%s.pst: the port's file differs from retail's", name);
+            g_pst_files_equal += pl == rawlen && !memcmp(pk, rawkeep, pl);
+            free(pk);
+        }
         EXPECT(!A->bad, "%s.pst: arena misses %d", name, A->bad);
         free(out);
         arena_free(A);
         worldsave_pst_free(&ps);
     }
     free(buf);
+    free(rawkeep);
 }
 
 static void test_roundtrip(void)
@@ -594,6 +619,8 @@ static void test_roundtrip(void)
         }
         closedir(dp);
     }
+    if (n) printf("  whole files written by the port equal to retail's: %d .pat (those with no loader-re-derived byte), %d .pst\n",
+                  g_files_equal, g_pst_files_equal);
     if (!n) printf("  (no saves in %s — round trip skipped; `make fixtures` copies some from the scenario corpus)\n", dir);
 }
 

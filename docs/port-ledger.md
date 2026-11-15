@@ -14,12 +14,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **5527** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 1708
 - non-thunk engine functions total: 7235 (of 7812 incl. thunks)
-- touched: **405** (7.0% of engine-proper) — tested 359, ported 46
-- code bytes touched: **9.2%** (199,500 / 2,165,454 B of engine-proper)
-- unported: **6830**
+- touched: **407** (7.0% of engine-proper) — tested 361, ported 46
+- code bytes touched: **9.2%** (199,598 / 2,165,454 B of engine-proper)
+- unported: **6828**
 - orphan refs in src/ not in this table: 38 (34 are SGL-DLL `0x05*`, 4 other)
 
-## tested (359) — ported + host unit suite
+## tested (361) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -275,12 +275,13 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x544040 | sub_544040 | 95 | op_queue.h |
 | 0x546620 | worldtick_accumulate_546620 | 590 | main.c, worldtick.c, worldtick.h |
 | 0x546870 | opq_drain_546870 | 2589 | op_queue.h, worldtick.h |
-| 0x5472f0 | sub_5472F0 | 993 | worldwrite.h |
+| 0x5472f0 | sub_5472F0 | 993 | savegame.c, savegame.h, worldwrite.h |
 | 0x548ca0 | sub_548CA0 | 869 | ships.h |
 | 0x549c60 | sub_549C60 | 90 | worldwrite.c, worldwrite.h |
 | 0x549cc0 | sub_549CC0 | 639 | worldwrite.c, worldwrite.h |
 | 0x549f40 | sub_549F40 | 975 | worldsave.c, worldsave.h |
 | 0x54aa70 | sub_54AA70 | 97 | op_queue.c, op_queue.h, ships.h (+1) |
+| 0x54c410 | sub_54C410 | 98 | savegame.c, savegame.h |
 | 0x54c4c0 | sub_54C4C0 | 14 | stats.h |
 | 0x54c500 | sub_54C500 | 24 | worldsave.c |
 | 0x54c520 | sub_54C520 | 740 | stats.c, stats.h |
@@ -373,6 +374,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x633730 | sub_633730 | 644 | worldsave.c, worldsave.h |
 | 0x6339c0 | sub_6339C0 | 199 | worldsave.c |
 | 0x636920 | sub_636920 | 35 | worldsave.c |
+| 0x6381e0 | sub_6381E0 | 147 | savegame.c, savegame.h |
 | 0x6387e0 | savegame_decompress_6387E0 | 385 | savegame.c, savegame.h |
 | 0x639da8 | ??_M@YGXPAXIHP6EX0@Z@Z | 128 | worldsave.c |
 | 0x639e9c | ??_L@YGXPAXIHP6EX0@Z1@Z | 130 | worldsave.c |

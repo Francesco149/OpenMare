@@ -17,6 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#include <dirent.h>
 
 #include "savegame.h"
 
@@ -190,6 +191,78 @@ static void test_errors(void)
            "null outlen accepted");
 }
 
+/* ── the compressor (FUN_006381e0): retail's own files re-packed byte for byte ── */
+
+static int recompress_one(const char *path)
+{
+    size_t clen = 0;
+    uint8_t *raw = slurp(path, &clen);
+    if (!raw) return 0;
+    uint8_t *plain = NULL;
+    size_t plen = 0;
+    int ok = savegame_decompress(raw, clen, &plain, &plen);
+    EXPECT(ok == 1, "%s: decompress", path);
+    if (ok) {
+        uint8_t *re = malloc(plen + 4);
+        size_t rl = savegame_compress(plain, plen, re);
+        size_t at = 0;
+        while (at < rl && at < clen && re[at] == raw[at]) at++;
+        EXPECT(rl == clen && at == clen, "%s: recompressed %zu bytes vs retail's %zu, first difference at %zu",
+               path, rl, clen, at);
+        free(re);
+        free(plain);
+    }
+    free(raw);
+    return 1;
+}
+
+static void test_recompress(void)
+{
+    char path[1024];
+    int n = 0;
+    snprintf(path, sizeof path, "%s/tests/fixtures/savegame/1.pat", OPENMARE_ROOT);
+    n += recompress_one(path);
+    snprintf(path, sizeof path, "%s/tests/fixtures/savegame/Tut0.pst", OPENMARE_ROOT);
+    n += recompress_one(path);
+    /* every in-game save of the scenario corpus (`make ww-fixtures`), written by retail's FUN_005472f0 */
+    char def[600];
+    snprintf(def, sizeof def, "%s/tests/fixtures/savegame/ww", OPENMARE_ROOT);
+    const char *dir = getenv("OPENMARE_WW_SAVES") ? getenv("OPENMARE_WW_SAVES") : def;
+    DIR *dp = opendir(dir);
+    if (dp) {
+        struct dirent *de;
+        while ((de = readdir(dp))) {
+            size_t l = strlen(de->d_name);
+            if (l < 5 || (strcmp(de->d_name + l - 4, ".pat") && strcmp(de->d_name + l - 4, ".pst"))) continue;
+            snprintf(path, sizeof path, "%s/%s", dir, de->d_name);
+            n += recompress_one(path);
+        }
+        closedir(dp);
+    }
+    printf("  recompress: %d retail streams\n", n);
+
+    /* the stored forms: short input, incompressible input; and a synthetic round trip */
+    uint8_t small[15], out[1 << 16];
+    for (int i = 0; i < 15; i++) small[i] = (uint8_t)i;
+    EXPECT(savegame_compress(small, 15, out) == 19 && out[0] == 0xf1 && out[3] == 0xff && out[4] == 0,
+           "len < 16 → stored");
+    static uint8_t noise[4096], back[4096 + 4];
+    uint32_t x = 12345;
+    for (int i = 0; i < 4096; i++) { x = x * 1103515245u + 12345u; noise[i] = (uint8_t)(x >> 16); }
+    size_t nl = savegame_compress(noise, sizeof noise, back);
+    EXPECT(nl == sizeof noise + 4 && (int32_t)(back[0] | back[1] << 8 | back[2] << 16 | (uint32_t)back[3] << 24) == -4096,
+           "incompressible → stored (%zu)", nl);
+    static uint8_t mix[20000];
+    for (int i = 0; i < 20000; i++) mix[i] = (i % 1000 < 600) ? 0 : (i % 7 < 3 ? (uint8_t)(i * 31) : (uint8_t)"Luebeck"[i % 7]);
+    static uint8_t packed[20004];
+    size_t ml = savegame_compress(mix, sizeof mix, packed);
+    uint8_t *dec = NULL;
+    size_t dl = 0;
+    EXPECT(ml > 0 && ml < sizeof mix && savegame_decompress(packed, ml, &dec, &dl) == 1 && dl == sizeof mix &&
+           memcmp(dec, mix, sizeof mix) == 0, "synthetic round trip (%zu → %zu)", sizeof mix, ml);
+    free(dec);
+}
+
 int main(void)
 {
     printf("test_savegame: container codec (FUN_006387e0)\n");
@@ -216,6 +289,7 @@ int main(void)
 
     test_synthetic();
     test_errors();
+    test_recompress();
 
     printf("test_savegame: %d/%d checks passed\n", total - failures, total);
     return failures ? 1 : 0;

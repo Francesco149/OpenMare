@@ -77,4 +77,19 @@
 int savegame_decompress(const uint8_t *src, size_t srclen,
                         uint8_t **out, size_t *outlen);
 
+/*
+ * savegame_compress — the compressor side of the codec: FUN_0054c410 →
+ * FUN_006381e0 (hand-written asm, 0x6381e0..0x6387dc).
+ *
+ * Packs `len` bytes of `src` into `dst`, which must hold `len + 4` bytes (the
+ * save writer FUN_005472f0 allocates exactly that), and returns the stream's
+ * byte count — the file retail writes. Inputs under 16 bytes, and inputs whose
+ * packed form would reach `len` bytes, come out STORED (header -len + the raw
+ * bytes); everything else as the LZSS bitstream above, with retail's exact
+ * token choices (a 510-position window over u16-keyed hash chains, the
+ * equal-byte run shortcut, first-longest match), so the output is retail's
+ * byte for byte. Returns 0 only on malloc failure.
+ */
+size_t savegame_compress(const uint8_t *src, size_t len, uint8_t *dst);
+
 #endif /* OPENMARE_SAVEGAME_H */

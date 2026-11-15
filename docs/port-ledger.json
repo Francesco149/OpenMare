@@ -6,16 +6,16 @@
   "non_thunk_functions": 7235,
   "engine_proper_functions": 5527,
   "library_tail_functions": 1708,
-  "tested": 359,
+  "tested": 361,
   "ported": 46,
-  "unported": 6830,
+  "unported": 6828,
   "orphan_refs_not_in_function_table": 38,
-  "touched": 405,
+  "touched": 407,
   "pct_touched": 7.0,
   "pct_tested": 6.2,
-  "engine_proper_touched": 387,
+  "engine_proper_touched": 388,
   "bytes_total": 2165454,
-  "bytes_touched": 199500,
+  "bytes_touched": 199598,
   "pct_bytes_touched": 9.2
  },
  "orphan_refs": [
@@ -34847,6 +34847,8 @@
    "lib": false,
    "status": "tested",
    "src": [
+    "src/savegame.c",
+    "src/savegame.h",
     "src/worldwrite.h"
    ]
   },
@@ -35349,8 +35351,11 @@
    "size": 98,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/savegame.c",
+    "src/savegame.h"
+   ]
   },
   {
    "va": "0x54c480",
@@ -58517,8 +58522,11 @@
    "size": 147,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/savegame.c",
+    "src/savegame.h"
+   ]
   },
   {
    "va": "0x638274",
