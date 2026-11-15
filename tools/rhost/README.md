@@ -165,6 +165,11 @@ headless; `--headless` on the Windows box too. `--snap-test A:B:K` exercises the
 `--live PORT` serves `rd` (`rh_live.c`, `tools/drive/`). The main-loop coroutine (`rhost.c`, every run) gives the
 host the boundaries between main_loop_body calls, nested modal loops included. PROGRESS 2026-11-13.
 
+`--own-ddraw` (implies `--headless`): rhost's own DirectDraw + an emulation of the wrapper's window layer instead of
+GOG's wrapper (`rh_ddraw.c`; same rng / frames / fb on the whole corpus, state_sem differs by host artifacts —
+findings/in-process-retail-host.md §4 "Own DirectDraw"). `--ddraw-census` (wrapper runs): the wrapper's COM calls,
+answers and patched imports → `rhost.log` + `ddraw_census.txt` (input of `gen_ddraw_ref.py`).
+
 ## Not yet
 
 Port-side determinism + `portshots`; SGL/D3D stream capture for the trace viewer; audible record mode; more hooks;

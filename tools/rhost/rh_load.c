@@ -188,6 +188,10 @@ static void *resolve_one(const char *dll, const char *name /* or ordinal */, con
     imp_t *e = for_wrapper ? NULL : imp_find(key);
     if (e && e->cur != e->orig) return e->cur;      /* an override already installed */
     void *p = NULL;
+    if (O.own_ddraw && !for_wrapper && name_eq(dll, "ddraw.dll")) {   /* rh_ddraw.c in place of GOG's wrapper: never mapped */
+        p = rh_ddraw_export(name);
+        return p ? imp_add(key, p)->cur : NULL;                          /* external code: thunked onto the system stack */
+    }
     const slot_t *s = slot_of(dll);
     if (s) {
         rh_mod_t *m = rh_mod_by_name(dll);

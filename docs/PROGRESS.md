@@ -7,6 +7,29 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-11-15 (late) — an own DirectDraw for rhost (`--own-ddraw`): corpus-equal to GOG's wrapper
+
+The FRONT's optional item, done as an experiment (`tools/rhost/rh_ddraw.c`, off by default):
+- **Census first** (`--ddraw-census`): a counting stub per wrapper COM-table entry + the wrapper's answers logged. Retail
+  uses little DirectDraw: IDirectDraw v1 / IDirectDraw2 (not 7), a primary + one back buffer, Lock / Unlock, one Blt
+  back → primary per frame, WaitForVerticalBlank, 66 / 426 enumerated modes. The SGL rasterizes in software, so a
+  surface is plain memory in the DEV region; method tables generated (`gen_ddraw.py`), answers from the census
+  (`gen_ddraw_ref.py` → `rh_ddraw_ref.h`).
+- **The surprise: the wrapper's window layer.** The first own-DDraw run booted at 2900 fps but ignored every click:
+  the wrapper patches 20 user32/gdi32 imports of the exe + 3 of the SGL, shows retail a W×H window at (0,0) and maps the
+  cursor / mouse messages between the 1280x1024 desktop and the 800x600 menu mode (scale 1.6f, y offset **31**,
+  constants 0.49f / 0.5f, a wParam 0x80 "mapped" mark), with a patch / restore / enable state machine across the SGL's
+  probe objects, and a window procedure in front of retail's. All emulated, x87-exact (findings/gog-ddraw-wrapper.md
+  "The wrapper's window layer").
+- **Result** (Windows, headless): `corpus --check --extra=--own-ddraw` → 58/58 with the expected rng, frame and **fb**
+  (every frame of every scenario renders identically); state_sem differs only by host artifacts (thunk addresses, the
+  CRT TLS index, DEV contents, one quirk-#98 stack byte). det PASS (rh-newgame, rd-loan-default with byte-identical
+  saves), snap-test PASS. Speed +4% on the corpus (319 vs 307 fps), +25% at boot. Host equality: unchanged (bunker vs
+  Windows ~880k dwords either way) — the wrapper is not where wine and Windows part.
+- Next (owner): make it the default (re-bless state_sem everywhere) or keep it optional.
+
+---
+
 ## 2026-11-15 (later) — the GOG wrapper's system-stack calls closed; loan-default filed
 
 The open rhost item ("the GOG wrapper runs retail's window procedure on the SYSTEM stack") is resolved without

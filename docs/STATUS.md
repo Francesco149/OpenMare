@@ -174,9 +174,11 @@ deterministic; port functions are verified against it on identical state.
 - ☐ IDA export: 12-16 functions fail per export, "call analysis failed (code -12)" (now in
   `all_ida.c`); the set depends on the database's analysis state (cached vs `--fresh`). Mostly CRT, plus
   engine `0x552d90` / `0x556680` (asm still there). pm123's export had none.
-- ☐ rhost: the own DirectDraw7 layer in place of GOG's wrapper (owner OK'd shipping one) is no longer needed for
-  determinism (the wrapper's system-stack calls are closed, PROGRESS 2026-11-15); it would still remove the wrapper's
-  host differences (wine / bunker vs Windows) and its D3D9 cost. Optional.
+- ☐ rhost `--own-ddraw` (own DirectDraw + the wrapper's window layer emulated, `rh_ddraw.c`; PROGRESS 2026-11-15
+  late): corpus 58/58 same rng / frames / fb, det + snap-test PASS, +4% speed; state_sem differs by host artifacts only.
+  Making it the DEFAULT = re-bless every expected.json (state_sem) — the owner's call. Host equality is NOT helped by it
+  (bunker vs Windows ~880k dwords either way). Not emulated: the wrapper's WH_MOUSE hook mapping (retail never asks),
+  the gamma-control interface (fb equal without it).
 
 ### Human queue
 1. The next chained play: `python3 tools/rhost/rhost.py record rh-route-1 --from rh-voyage-1` (the window

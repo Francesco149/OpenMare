@@ -745,7 +745,7 @@ def print_results(results, names):
             print("    " + note)
 
 
-FETCH = ("rhost.log", "shot_*.png", "stdout.txt", "stderr.txt")
+FETCH = ("rhost.log", "shot_*.png", "stdout.txt", "stderr.txt", "ddraw_*.txt")
 
 
 # ---------------------------------------------------------------- commands

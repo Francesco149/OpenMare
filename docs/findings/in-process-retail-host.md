@@ -135,6 +135,28 @@ test-early.pat/.pst (the owner's save), P2.CFG (`ZEIT=0 → 5`: the owner change
 record ≡ replay holds down to the bytes retail serializes. Not carried into a chained run: file times
 (staged files report the 2003 epoch) and deletions of game files.
 
+### Own DirectDraw instead of GOG's wrapper (`--own-ddraw`, experiment 2026-11-15)
+
+`rh_ddraw.c`: `--own-ddraw` (implies `--headless`) resolves the SGL's / AIM's `DDRAW.dll` imports to rhost's own
+DirectDraw; the wrapper is never mapped. Objects, method tables and pixels live in the DEV region (savestates, fixed
+addresses); the methods are host code reached through rh_scrub forward thunks, enumeration callbacks through reverse
+thunks; method tables are generated (`gen_ddraw.py`, unimplemented methods log + DDERR_UNSUPPORTED); the answers
+(modes, caps) are the wrapper's (`rh_ddraw_ref.h` from `--ddraw-census`, `gen_ddraw_ref.py`). Surfaces are plain
+memory (the SGL rasterizes in software); Blt clips like the wrapper (the primary blit arrives at the client position).
+**The wrapper's window layer is emulated too** (findings/gog-ddraw-wrapper.md "The wrapper's window layer"): its
+import handlers in the exe + the SGL with its patch / restore / enable state machine, its window procedure in front
+of retail's, x87-exact coordinate maps; pass-through calls go where the wrapper's own imports go under rhost.
+`--ddraw-census` (with the wrapper) counts its COM calls and logs its answers, its window globals and the imports
+it patched.
+
+Measured (Windows box, headless): **corpus 58/58 with the expected rng, frame count and fb chain**; state_sem differs
+in every scenario only by host artifacts — forward-thunk addresses (the wrapper's ~2000 vtable thunks shift later
+ones), each retail module's CRT TLS index (the wrapper's CRT took two slots), the DEV region's contents, and one
+quirk-#98 stack byte (the std::string allocator copy 0x4c067e: `0xa7` left by the wrapper, 0 here). `det` PASS
+(rh-newgame, rd-loan-default — its saves byte-identical to the wrapper run's); `--snap-test` PASS (savestate base 98
+MB vs 178 MB). Speed: corpus 319 vs 307 fps (+4%), boot 1791 vs 1435 fps. Host equality NOT improved: bunker vs
+Windows differ by ~880k dwords either way (the wrapper accounts for 7) — the cross-host sources are elsewhere.
+
 ## 5. Miles (mss32.dll) — a silent virtual-time model
 
 Retail imports 43 `AIL_` functions (only the exe). `rh_miles.c` implements them over handle objects

@@ -480,6 +480,15 @@ static LONG WINAPI wr_SetWindowLongA(HWND h, int idx, LONG v)
     }
     return old;
 }
+/* rh_ddraw.c (--own-ddraw) puts its emulation of the wrapper's window procedure in front of retail's, as the wrapper
+ * does (wr_SetWindowLongA above): the old procedure comes back as its retail-stack thunk */
+LONG rh_display_own_subclass(HWND h, WNDPROC front)
+{
+    LONG old = my_SetWindowLongA(h, GWL_WNDPROC, (LONG)(uintptr_t)front);
+    LONG r = (LONG)(uintptr_t)retail_proc((WNDPROC)(uintptr_t)old);
+    rh_log("own-ddraw: subclass %p, old proc %08lx handed as %08lx (frame %u)\n", (void *)front, (unsigned long)old, (unsigned long)r, g_frame);
+    return r;
+}
 static BOOL WINAPI wr_SetWindowPos(HWND h, HWND after, int x, int y, int cx, int cy, UINT fl)
 {
     if (O.log_win) rh_log("wrapper: SetWindowPos(%p, %d,%d %dx%d, %x) ignored\n", (void *)h, x, y, cx, cy, fl);

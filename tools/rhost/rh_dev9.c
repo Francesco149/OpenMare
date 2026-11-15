@@ -126,6 +126,8 @@ int rh_dev_ranges(uint32_t (*out)[2], int max)
     if (n < max && DH->vtop > DEV_VREG_LO) { out[n][0] = DEV_VREG_LO; out[n][1] = DH->vtop; n++; }
     return n;
 }
+void *rh_dev_alloc(uint32_t n) { return dev_alloc(n); }   /* rh_ddraw.c: the own DirectDraw's objects + pixels */
+void rh_dev_free(void *p) { dev_free(p); }
 int rh_dev_in(uint32_t v) { return O.headless && v >= RH_DEV_LO && v < RH_DEV_HI; }
 static void dev_init(void);
 void rh_dev9_reserve(void) { if (O.headless) dev_init(); }   /* main(), first thing: before any system DLL can land there */

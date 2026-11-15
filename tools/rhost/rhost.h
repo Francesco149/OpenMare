@@ -87,6 +87,8 @@ typedef struct {
     uint32_t htrace_f0, htrace_f1;   /* --heap-trace A-B: every HeapAlloc / HeapFree in this frame window */
     uint32_t screen_w, screen_h;   /* the "desktop" retail sees (GetSystemMetrics, EnumDisplaySettings) */
     int d3d_census;             /* --d3d-census: count every real D3D9 method call the wrapper makes (logged at exit) */
+    int own_ddraw;              /* --own-ddraw: rh_ddraw.c's DirectDraw instead of GOG's wrapper (implies --headless) */
+    int ddraw_census;           /* --ddraw-census: the wrapper's COM calls counted + its answers logged (rh_ddraw.c) */
     int headless;               /* --headless: fake D3D9 under the wrapper (rh_dev9.c): no GPU / desktop needed */
     int live, live_port;        /* --live PORT: serve rh_live.c's commands at main-loop boundaries (0 = any free port) */
     uint32_t live_idle;         /* --live-idle S: end the session after S seconds without a command (default 1800) */
@@ -199,6 +201,16 @@ int  rh_dev_ranges(uint32_t (*out)[2], int max);
 int  rh_dev_in(uint32_t v);
 void rh_dev9_report(void);
 
+/* rh_ddraw.c — DirectDraw without GOG's wrapper (experiment) + the wrapper census */
+void rh_ddraw_census_wrap(void);
+void *rh_ddraw_export(const char *name);
+void rh_ddraw_attach(void);               /* --own-ddraw: the wrapper's DllMain-time patch of the exe's imports */
+LONG rh_display_own_subclass(HWND h, WNDPROC front);   /* --own-ddraw: DirectDrawCreate / DirectDrawEnumerateA, else NULL */
+void *rh_dev_alloc(uint32_t n);           /* rh_dev9.c's DEV allocator (zeroed blocks) */
+void rh_dev_free(void *p);
+void rh_ddraw_census_frame(void);
+void rh_ddraw_report(void);
+
 /* rh_snap.c — in-process savestates (--headless) */
 void rh_snap_committed(uint32_t lo, uint32_t hi);
 void rh_snap_decommitted(uint32_t lo, uint32_t hi);
@@ -276,6 +288,7 @@ int rh_scrub_describe(char *b, int n);    /* --trap: the scrub frames (forward r
 void rh_scrub_here(void);                /* zero the dead retail stack below the caller */
 extern volatile uint32_t *const rh_scrub_systop_p;   /* the system stack's live top (switch below it) */
 long rh_scrub_thunks(void);
+uint32_t rh_scrub_target(uint32_t v);    /* a forward thunk's target (else v) */
 uint64_t rh_scrub_pages(void);
 
 /* rh_shot.c */

@@ -305,6 +305,12 @@ void rh_scrub_wrapper_vtables(void)
     }
     rh_log("scrub: wrapper %d function tables, %d entries wrapped\n", tabs, n);
 }
+uint32_t rh_scrub_target(uint32_t v)   /* a forward thunk's target (else v) */
+{
+    if (!is_thunk(v)) return v;
+    for (int k = 0; k < 16384; k++) if (g_fmap[k].target && (uint32_t)(uintptr_t)g_fmap[k].thunk == v) return g_fmap[k].target;
+    return v;
+}
 long rh_scrub_thunks(void) { return g_nthunks + g_nrev; }
 void *rh_scrub_forward(void *fn) { return O.no_scrub || !fn ? fn : thunk((uint32_t)(uintptr_t)fn); }
 void __attribute__((noinline)) rh_scrub_here(void)

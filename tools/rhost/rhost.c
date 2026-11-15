@@ -686,6 +686,7 @@ static void __cdecl pre_present(void)
         rh_log("frame %u vclock=%u rng=%08x cw=%04x creep=%u kh=%u/%ld mouse=%d,%d%s\n", g_frame, g_vclock, rh_retail_rng(), cw,
                g_creep_total, rh_handles_issued(), rh_handles_live(), (int)G32(VA_MOUSE_X), (int)G32(VA_MOUSE_Y), wb);
     }
+    rh_ddraw_census_frame();
     if (O.fb_hash) { uint64_t fh; if (rh_fb_hash(&fh)) { g_fb_chain = (g_fb_chain ^ fh) * 0x100000001b3ull; g_fb_n++; } }
     if (O.hash_every && g_frame % O.hash_every == 0) {
         rh_hash_t h; rh_state_hash(&h);
@@ -861,6 +862,7 @@ static void finish(const char *why)
     rh_miles_report();
     rh_d3d_census_report();
     rh_dev9_report();
+    rh_ddraw_report();
     rh_log("scrub: %ld thunks, %llu dirty retail-stack pages zeroed\n", rh_scrub_thunks(), (unsigned long long)rh_scrub_pages());
     if (is_dump_frame(0xffffffffu)) dump_now("end");
     for (int i = 0; i < O.n_shot; i++) if (O.shot_at[i] == 0xffffffffu) rh_shot("end");
@@ -950,6 +952,8 @@ static void parse(int argc, char **argv)
         else if (!strcmp(a, "--log-win")) O.log_win = 1;
         else if (!strcmp(a, "--d3d-census")) O.d3d_census = 1;
         else if (!strcmp(a, "--headless")) O.headless = 1;
+        else if (!strcmp(a, "--ddraw-census")) O.ddraw_census = 1;
+        else if (!strcmp(a, "--own-ddraw")) O.own_ddraw = O.headless = 1;
         else if (!strcmp(a, "--live")) { O.live = 1; O.live_port = (int)strtol(ARG(), 0, 0); }
         else if (!strcmp(a, "--live-idle")) O.live_idle = strtoul(ARG(), 0, 0);
         else if (!strcmp(a, "--live-until")) { O.live_until = strtoul(ARG(), 0, 0); O.has_live_until = 1; }
@@ -1036,6 +1040,7 @@ static uint32_t __cdecl retail_main(void *arg)
     (void)arg;
     if (g_nw) watch_arm_due();   /* @0 watchpoints: from the very start (DLL attach, CRT init, InitInstance) */
     rh_attach_all();
+    rh_ddraw_attach();           /* --own-ddraw: what the wrapper's DllMain does to the exe's imports */
     rh_scrub_iat();              /* the wrapper's attach spliced its handlers into the exe's user32 imports */
     rh_log("rhost: entering WinMainCRTStartup %08x (frame %u)\n", VA_ENTRY, g_frame);
     ((void (__cdecl *)(void))(uintptr_t)VA_ENTRY)();
@@ -1140,6 +1145,7 @@ int main(int argc, char **argv)
         AddVectoredExceptionHandler(1, trap_veh);
         for (int i = 0; i < g_ntrap; i++) { g_torig[i] = G8(g_tva[i]); G8(g_tva[i]) = 0xCC; }
     }
+    rh_ddraw_census_wrap();                          /* --ddraw-census: counting stubs first, the scrub thunks wrap them */
     rh_scrub_wrapper_vtables();
     rh_scrub_iat();                                  /* last: wraps every IAT slot incl. our overrides */
     if (O.trace && !O.frames) O.frames = rh_input_last_frame() + O.tail;
