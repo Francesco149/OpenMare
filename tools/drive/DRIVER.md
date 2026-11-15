@@ -28,6 +28,10 @@ screen positions, so **look first, then click**.
    LOOKED at the moment the trace is about. Then report: run name, frames, each step's frame, state you named
    (address + meaning + how you validated it), game facts you learned (what is where on screen), what the tool lacked.
 
+Several drivers run at once and share the scratchpad: keep your helper scripts / notes in a folder named after your
+run (`<scratchpad>/<run>_drv/`) and pass the run name explicitly — a generic `ff.sh` once got overwritten by another
+driver's loop and played inputs into the wrong run.
+
 One command at a time per run (a run is locked while a command works). Give shell calls a timeout above a
 search's `--time-limit` (300 s is safe).
 
