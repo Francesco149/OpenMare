@@ -3918,3 +3918,20 @@ Porting note: the per-good weight table 0x673a18 must be taken as BIT PATTERNS �
 below retail's 0x3ce147af, which surfaced as 1-ulp divergences in 9 of 3,219 shadowed days.
 
 > 📍 `src/stats.c`.
+
+## 110. A save → load cycle is not the identity: cargo is rounded DOWN to whole units, and four other fields change
+
+The save writer (`FUN_00549cc0` tree, src/worldwrite.c) serializes memory verbatim, but retail's loader re-derives
+fields after reading them, so a reloaded game differs from the one that was saved:
+- **ship cargo**: the loader's reweigh (`FUN_005182b0`, per live ship) does `amt -= amt % unit` (2000 / 200 barrel
+  goods / 10 for the four non-economy slots) on every cargo dword +0x54.., then recomputes the cargo value +0x114.
+  Partial units a ship carries are LOST on load; several of the corpus's retail-written saves carry such cargo
+  (e.g. `steady`, `flying`, `battlewon`).
+- **town price thresholds** +0x4f0..+0x670: recomputed from the stock / population (`FUN_00528070`).
+- **free building slots**: bytes 0/1 (the coords) of each free-chain entry := 0xff (`FUN_0051ec10`'s walk).
+- **the storm registry** (SHIPS +0x20, 16 × 0xc): each entry's +0xa u16 := 0.
+- the town +0x9b4 node list and the other pushed-at-head lists reverse their order at every load.
+Pointer values also go into the file verbatim (ship +0x24 route, pending-op +0x8 blob, scheduler +0x8 / +0xc) and are
+ignored on load. tests/test_worldwrite.c's round trip masks exactly these bytes, each with its reason.
+
+> 📍 `src/worldsave.c` worldsave_ship_reweigh / town_map_read; `tests/test_worldwrite.c` masks.

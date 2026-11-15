@@ -8,8 +8,8 @@ own engine callees ported, so it can land today with zero new dependencies. Sort
 OpenMare's src/ is still a thin drop-in shell, so this set is small today and grows as ports land. For the *forward* port path (WinMain → title → menu → campaign) that isn't yet reachable from
 ported code, see `ROADMAP.md`.
 
-- frontier functions: **550**
-- of those, zero-dependency **leaves: 221** (recommended order below)
+- frontier functions: **555**
+- of those, zero-dependency **leaves: 227** (recommended order below)
 
 ## Leaf shortlist — portable today (top 40 by ported-caller count)
 
@@ -244,6 +244,7 @@ ported code, see `ROADMAP.md`.
 | 0x4d2ec0 | 9 | 2 | 0 | ✓ |
 | 0x4c1b20 | 58 | 2 | 0 | ✓ |
 | 0x4c7780 | 69 | 2 | 0 | ✓ |
+| 0x4d6780 | 408 | 2 | 0 | ✓ |
 | 0x4d5900 | 417 | 2 | 0 | ✓ |
 | 0x4cab50 | 11 | 1 | 0 | ✓ |
 | 0x4c7c30 | 18 | 1 | 0 | ✓ |
@@ -268,7 +269,6 @@ ported code, see `ROADMAP.md`.
 | 0x4d60b0 | 281 | 1 | 0 | ✓ |
 | 0x4d7960 | 346 | 1 | 0 | ✓ |
 | 0x4dea20 | 370 | 1 | 0 | ✓ |
-| 0x4d6780 | 408 | 1 | 0 | ✓ |
 | 0x4c7a90 | 414 | 1 | 5 |  |
 | 0x4db330 | 432 | 1 | 0 | ✓ |
 | 0x4dda40 | 447 | 1 | 13 |  |
@@ -286,7 +286,7 @@ ported code, see `ROADMAP.md`.
 | 0x4dbbd0 | 1559 | 1 | 7 |  |
 | 0x4deba0 | 4340 | 1 | 6 |  |
 
-### contract bytecode VM + town economy + char mgmt + world tick + ships (66)
+### contract bytecode VM + town economy + char mgmt + world tick + ships (67)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -296,6 +296,7 @@ ported code, see `ROADMAP.md`.
 | 0x503ac0 | 61 | 2 | 0 | ✓ |
 | 0x4f95c0 | 141 | 2 | 0 | ✓ |
 | 0x50b250 | 2094 | 2 | 4 |  |
+| 0x4f6ce0 | 11 | 1 | 0 | ✓ |
 | 0x4f3ad0 | 32 | 1 | 0 | ✓ |
 | 0x4f9390 | 33 | 1 | 0 | ✓ |
 | 0x5048c0 | 57 | 1 | 1 |  |
@@ -357,7 +358,7 @@ ported code, see `ROADMAP.md`.
 | 0x4e09d4 | 4477 | 1 | 9 |  |
 | 0x4ecf64 | 24270 | 1 | 53 |  |
 
-### settlement data + caravan logistics + diplomacy + building + naval ops (217)
+### settlement data + caravan logistics + diplomacy + building + naval ops (220)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -371,11 +372,14 @@ ported code, see `ROADMAP.md`.
 | 0x5196b0 | 610 | 2 | 0 | ✓ |
 | 0x5193f0 | 693 | 2 | 0 | ✓ |
 | 0x54b230 | 715 | 2 | 3 |  |
+| 0x54c400 | 7 | 1 | 0 | ✓ |
+| 0x54c3f0 | 9 | 1 | 0 | ✓ |
 | 0x52de00 | 15 | 1 | 0 | ✓ |
 | 0x511000 | 18 | 1 | 0 | ✓ |
 | 0x54c3b0 | 21 | 1 | 0 | ✓ |
 | 0x54c390 | 22 | 1 | 0 | ✓ |
 | 0x52de70 | 23 | 1 | 0 | ✓ |
+| 0x54c4e0 | 24 | 1 | 0 | ✓ |
 | 0x5548b0 | 25 | 1 | 1 |  |
 | 0x5549f0 | 25 | 1 | 1 |  |
 | 0x554d40 | 25 | 1 | 1 |  |
@@ -414,6 +418,7 @@ ported code, see `ROADMAP.md`.
 | 0x515d30 | 94 | 1 | 0 | ✓ |
 | 0x53da30 | 94 | 1 | 1 |  |
 | 0x5185c0 | 97 | 1 | 0 | ✓ |
+| 0x54c410 | 98 | 1 | 0 | ✓ |
 | 0x5348b0 | 103 | 1 | 0 | ✓ |
 | 0x552820 | 108 | 1 | 5 |  |
 | 0x544830 | 109 | 1 | 0 | ✓ |
@@ -561,7 +566,6 @@ ported code, see `ROADMAP.md`.
 | 0x521580 | 892 | 1 | 2 |  |
 | 0x51ba10 | 927 | 1 | 22 |  |
 | 0x53bc90 | 954 | 1 | 1 |  |
-| 0x5472f0 | 993 | 1 | 8 |  |
 | 0x542a30 | 1031 | 1 | 8 |  |
 | 0x5483d0 | 1048 | 1 | 2 |  |
 | 0x538de0 | 1060 | 1 | 3 |  |
@@ -655,7 +659,7 @@ ported code, see `ROADMAP.md`.
 | 0x58f4e0 | 2314 | 1 | 9 |  |
 | 0x595ca0 | 4594 | 1 | 10 |  |
 
-### game-mechanics engine + town screens + sea battle + commodities (23)
+### game-mechanics engine + town screens + sea battle + commodities (24)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -666,6 +670,7 @@ ported code, see `ROADMAP.md`.
 | 0x612d20 | 134 | 2 | 0 | ✓ |
 | 0x611cd0 | 176 | 2 | 0 | ✓ |
 | 0x6107b9 | 877 | 2 | 1 |  |
+| 0x61a780 | 12 | 1 | 0 | ✓ |
 | 0x60d259 | 52 | 1 | 0 | ✓ |
 | 0x607990 | 58 | 1 | 0 | ✓ |
 | 0x6116a9 | 118 | 1 | 0 | ✓ |

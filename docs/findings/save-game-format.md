@@ -118,6 +118,33 @@ missav\tut0.pat … tut4.pat    tutorials  (+ Tut0.pst … Tut4.pst second halve
 These are the **ground-truth save fixtures** — extractable straight from the
 CPR by name (`cpr.py extract … --pattern '*missav/…'`), no live game needed.
 
+## The WRITER — `FUN_005472f0` → `FUN_00549cc0` / `FUN_0054d870` (PORTED, `src/worldwrite.{c,h}`)
+
+The save request (`FUN_005472f0`, from the op-queue drain) sizes the state (`FUN_00549c60` = the seven block sizers +
+124), allocates that many bytes, serializes (`FUN_00549cc0`), compresses (`FUN_0054c410` → `FUN_006381e0`, the
+implode side of the codec — not ported yet) and writes `<dir>\<name>.pat`; then the same for the `.pst`
+(`FUN_0054d7f0` / `FUN_0054d870`). The dirs: `save\Kam` (settings +0xd == 5), `save\Ein` (3), `save\Mehr` (< 3).
+
+`.pat` stream: `0x0085AFFE` (version 0x85) · the 0x4c settings record (refreshed first: +0x1a/+0x1b/+0x1c from
+GAME_WORLD's date bytes, +0x1e the player's home slot unless the request's flags & 0xc, +0x27 its town name (strcpy,
+may run past 0x14 and is cut at +0x3b), +0x3b = merchant +0x1a << 7 | the home-rank byte, +0x3c 16 zero bytes) · the
+request object's dwords +0x8d4/+0x8d8/+0x8dc · 0xAFFE · then GAME_WORLD `FUN_0052f870`, SHIPS `FUN_00504010` (leads
+with u16 0x85), pending ops `FUN_004d62b0` (leads with 0xAFFE0005), the 0xdc ring `FUN_004d4b60`, the scheduler
+`FUN_004d80f0`, the AI manager `FUN_00611950` (the object AT 0x6e55d0 — IDA's pseudo-code shows it as a pointer;
+per player a class byte = vtbl+0x28, then vtbl+0xc: `FUN_00604220` / `FUN_005fbea0`), names `FUN_00511c60` (40 ×
+"A\0" where the town names were) — each followed by 0xAFFE. Every byte of the output is written (no gaps).
+`.pst`: 0xAFFE000B · obj +0x0..+0xc · four lists (flag, segments, 0xAFFEAFFE) · the records (the 0x2310 head + 0x50 ×
+0x6c + the chained extras) · 0xAFFEAFFE. Its sizer counts the third list one byte large, so a `.pst` with that list
+carries one byte of slack.
+
+Writers and sizers mutate (worldwrite.h lists each: free office tags, the names' NULs, the blob slots of departed
+merchants FREED by the sizer, ship +0x36, the .pst counts). What a save → load cycle changes: quirk #110.
+
+Verified: rhost compare-after hooks on all 23 functions (`rh_wwcheck.c`: the port re-runs on the same objects into
+scratch, every byte of retail's `[dst, end)` compared) — 57 in-game saves across 41 corpus scenarios, 0 divergences;
+host round trip (`tests/test_worldwrite.c`, `make ww-fixtures`): all 167 retail-written `.pat` + `.pst` of the
+corpus's save disks parse → rebuild retail memory → write back byte-exact, the quirk-#110 bytes masked.
+
 ## The container codec — `FUN_006387e0` (PORTED)
 
 The engine's bitstream **LZSS**, used for **every** `.pat`/`.pst` save member

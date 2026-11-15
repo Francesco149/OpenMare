@@ -179,13 +179,20 @@ OUT_MTRACK  := build/run_mtrack
 OBJS_STATS := build/stats.o build/worldtick.o build/test_stats.o
 OUT_STATS  := build/run_stats
 
+# --- test: worldwrite (the save writer FUN_00549cc0 / FUN_0054d870 over retail-layout memory; synthetic + a read ->
+#     write round trip of retail-written saves through an arena adapter) ---
+OBJS_WORLDWRITE := build/worldwrite.o build/worldsave.o build/savegame.o build/economy.o build/ships.o \
+                   build/test_worldwrite.o
+OUT_WORLDWRITE  := build/run_worldwrite
+
 TEST_BINS := $(OUT_GLCFG) $(OUT_ANCHOR) $(OUT_VIEW) $(OUT_MENUSCENE) \
              $(OUT_TOWN) $(OUT_TOWNREC) $(OUT_WORLD) $(OUT_NAVMAP) $(OUT_TOW) \
              $(OUT_WORLDCAM) $(OUT_SEGTRACE) $(OUT_CREATURE) $(OUT_WORLDSIMOBJ) \
              $(OUT_WORLDTICK) $(OUT_SHIPS) $(OUT_ECONOMY) $(OUT_OFFICE) \
              $(OUT_TRADEOP) $(OUT_TRADEBOOK) $(OUT_OPQUEUE) $(OUT_TRADEWIN) \
              $(OUT_WAREHOUSE) $(OUT_OUTFITTING) $(OUT_SAVEGAME) $(OUT_WORLDSAVE) \
-             $(OUT_WORLDSTATE) $(OUT_ECONTICK) $(OUT_MTRACK) $(OUT_STATS)
+             $(OUT_WORLDSTATE) $(OUT_ECONTICK) $(OUT_MTRACK) $(OUT_STATS) \
+             $(OUT_WORLDWRITE)
 DEPS := $(OBJS_GLCFG:.o=.d) $(OBJS_ANCHOR:.o=.d) $(OBJS_VIEW:.o=.d) \
         $(OBJS_MENUSCENE:.o=.d) $(OBJS_TOWN:.o=.d) $(OBJS_TOWNREC:.o=.d) \
         $(OBJS_WORLD:.o=.d) $(OBJS_NAVMAP:.o=.d) $(OBJS_TOW:.o=.d) \
@@ -195,9 +202,9 @@ DEPS := $(OBJS_GLCFG:.o=.d) $(OBJS_ANCHOR:.o=.d) $(OBJS_VIEW:.o=.d) \
         $(OBJS_TRADEBOOK:.o=.d) $(OBJS_OPQUEUE:.o=.d) $(OBJS_TRADEWIN:.o=.d) \
         $(OBJS_WAREHOUSE:.o=.d) $(OBJS_OUTFITTING:.o=.d) $(OBJS_SAVEGAME:.o=.d) \
         $(OBJS_WORLDSAVE:.o=.d) $(OBJS_WORLDSTATE:.o=.d) $(OBJS_ECONTICK:.o=.d) \
-        $(OBJS_MTRACK:.o=.d) $(OBJS_STATS:.o=.d)
+        $(OBJS_MTRACK:.o=.d) $(OBJS_STATS:.o=.d) $(OBJS_WORLDWRITE:.o=.d)
 
-.PHONY: all run clean fixtures
+.PHONY: all run clean fixtures ww-fixtures
 all: $(TEST_BINS)
 
 run: $(TEST_BINS)
@@ -287,7 +294,18 @@ $(AUTOSAVE_FIXTURES): fixtures/savegame/AUTO.%:
 # fully expanded at parse time (GNU make expands rule prerequisites as it
 # reads each rule — listing the vars before they exist would silently drop
 # them, which is why this lives at the foot of the fixtures block).
-fixtures: $(TOWN_FIXTURES) $(NAVMAP_FIXTURES) $(TOW_FIXTURES) $(LCR_FIXTURES) \
+# Retail-written saves for test_worldwrite's round trip: every .pat/.pst on the scenario corpus's save disks
+# (tests/scenarios/_saves — user data, gitignored like every fixture), named <disk hash>-<save name>.
+WW_SAVES_SRC ?= scenarios/_saves
+ww-fixtures:
+	@mkdir -p fixtures/savegame/ww
+	@for t in $(WW_SAVES_SRC)/*.disk.tgz; do \
+		[ -f "$$t" ] || continue; h=$$(basename $$t | cut -c1-12); \
+		tar xzf $$t -C fixtures/savegame/ww --wildcards 'save/*/*.pat' 'save/*/*.pst' \
+			--transform "s|.*/|$$h-|" 2>/dev/null || true; \
+	done; echo "fixtures/savegame/ww: $$(ls fixtures/savegame/ww | wc -l) files"
+
+fixtures: ww-fixtures $(TOWN_FIXTURES) $(NAVMAP_FIXTURES) $(TOW_FIXTURES) $(LCR_FIXTURES) \
           $(SAVEGAME_FIXTURES) $(AUTOSAVE_FIXTURES)
 
 # Force ASan to fail loudly on any leak (mirrors openrecet).  abort_on_error
@@ -389,6 +407,9 @@ $(OUT_MTRACK): $(OBJS_MTRACK)
 
 $(OUT_STATS): $(OBJS_STATS)
 	$(CC) $(LDFLAGS) -o $@ $(OBJS_STATS) -lm
+
+$(OUT_WORLDWRITE): $(OBJS_WORLDWRITE)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_WORLDWRITE) -lm
 
 build:
 	@mkdir -p $@

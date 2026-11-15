@@ -7,6 +7,23 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-11-15 — the save writer ported and verified
+
+- **`src/worldwrite.c`**: the `.pat` writer `0x549cc0` (header + GAME_WORLD / SHIPS / pending ops / ring / scheduler /
+  AI players / names, ~45 functions incl. the per-record writers and every sizer) and the `.pst` writer `0x54d870`, over
+  retail-layout memory through a `mem(addr)` seam (the stats.c pattern). IDA's pseudo-code shows the AI manager
+  0x6e55d0 as a pointer; it is the object itself (the first run crashed on it).
+- **rhost** `rh_wwcheck.c`: 23 hooks; shadow = a stack-transparent compare-after (the port re-runs on the same objects
+  into scratch, every byte of retail's output compared; the writers' mutations are idempotent), replace = the port.
+  Evidence: 57 in-game saves across 41 scenarios, 0 divergences (2,106 merchant / 3,648 office / 8,704 ship / 1,365
+  town records); `corpus --check --hybrid` PASS 57/57.
+- **Host round trip** `tests/test_worldwrite.c` (+ `make ww-fixtures`: the corpus disks' saves): read → an arena
+  adapter rebuilds retail memory from the ws_* images → write → all 167 `.pat` + `.pst` byte-exact. What differs is
+  what retail's loader re-derives — quirk #110: cargo rounded DOWN to whole units on load, the price thresholds, free
+  building coords, the storm registry's +0xa.
+
+---
+
 ## 2026-11-14 (late) — econ_tick + mtrack hooked; wave 12; the wrapper's system-stack wndproc found
 
 - **Hooks:** the daily economy pass `0x5315c0` (`econ_tick_case0`) and the office-presence tracker `0x535450`

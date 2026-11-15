@@ -6,17 +6,17 @@
   "non_thunk_functions": 7235,
   "engine_proper_functions": 5527,
   "library_tail_functions": 1708,
-  "tested": 286,
+  "tested": 359,
   "ported": 46,
-  "unported": 6903,
+  "unported": 6830,
   "orphan_refs_not_in_function_table": 38,
-  "touched": 332,
-  "pct_touched": 5.7,
-  "pct_tested": 4.9,
-  "engine_proper_touched": 316,
+  "touched": 405,
+  "pct_touched": 7.0,
+  "pct_tested": 6.2,
+  "engine_proper_touched": 387,
   "bytes_total": 2165454,
-  "bytes_touched": 183171,
-  "pct_bytes_touched": 8.5
+  "bytes_touched": 199500,
+  "pct_bytes_touched": 9.2
  },
  "orphan_refs": [
   "0x004027",
@@ -24060,8 +24060,11 @@
    "size": 147,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x4d32f0",
@@ -24225,8 +24228,11 @@
    "size": 23,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x4d4b60",
@@ -24234,8 +24240,11 @@
    "size": 90,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x4d4bc0",
@@ -24395,8 +24404,11 @@
    "size": 53,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x4d62b0",
@@ -24404,8 +24416,11 @@
    "size": 150,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x4d6350",
@@ -24679,8 +24694,11 @@
    "size": 106,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x4d80f0",
@@ -24688,8 +24706,11 @@
    "size": 229,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x4d81e0",
@@ -26075,8 +26096,10 @@
    "size": 21,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c"
+   ]
   },
   {
    "va": "0x4f39e0",
@@ -26084,8 +26107,11 @@
    "size": 83,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x4f3a40",
@@ -26150,8 +26176,10 @@
    "size": 44,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c"
+   ]
   },
   {
    "va": "0x4f4010",
@@ -26159,8 +26187,11 @@
    "size": 236,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x4f4100",
@@ -26372,8 +26403,10 @@
    "size": 423,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c"
+   ]
   },
   {
    "va": "0x4f6240",
@@ -26498,8 +26531,10 @@
    "size": 681,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c"
+   ]
   },
   {
    "va": "0x4f6fa0",
@@ -26905,8 +26940,10 @@
    "size": 11,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c"
+   ]
   },
   {
    "va": "0x4f9680",
@@ -26914,8 +26951,11 @@
    "size": 229,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x4f9770",
@@ -27276,8 +27316,11 @@
    "size": 113,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x4fdeb0",
@@ -27341,8 +27384,10 @@
    "size": 84,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c"
+   ]
   },
   {
    "va": "0x4fe240",
@@ -27448,8 +27493,10 @@
    "size": 23,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c"
+   ]
   },
   {
    "va": "0x4fed50",
@@ -27457,8 +27504,11 @@
    "size": 657,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x4feff0",
@@ -27689,8 +27739,11 @@
    "size": 271,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x5014e0",
@@ -27976,8 +28029,11 @@
    "size": 155,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x504010",
@@ -27985,8 +28041,11 @@
    "size": 543,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x504230",
@@ -28895,8 +28954,10 @@
    "size": 96,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c"
+   ]
   },
   {
    "va": "0x50fd40",
@@ -28952,8 +29013,10 @@
    "size": 117,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c"
+   ]
   },
   {
    "va": "0x510070",
@@ -29212,8 +29275,11 @@
    "size": 207,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x511c60",
@@ -29221,8 +29287,11 @@
    "size": 458,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x511e30",
@@ -29412,8 +29481,10 @@
    "size": 33,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c"
+   ]
   },
   {
    "va": "0x5137e0",
@@ -29421,8 +29492,11 @@
    "size": 204,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x5138b0",
@@ -29707,8 +29781,11 @@
    "size": 72,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x5162d0",
@@ -29716,8 +29793,11 @@
    "size": 589,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x516520",
@@ -29906,8 +29986,10 @@
    "size": 27,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c"
+   ]
   },
   {
    "va": "0x5177d0",
@@ -29915,8 +29997,11 @@
    "size": 440,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x517990",
@@ -30360,8 +30445,10 @@
    "size": 53,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c"
+   ]
   },
   {
    "va": "0x51a8d0",
@@ -30369,8 +30456,11 @@
    "size": 214,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x51a9b0",
@@ -30448,8 +30538,10 @@
    "size": 96,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c"
+   ]
   },
   {
    "va": "0x51b330",
@@ -30457,8 +30549,11 @@
    "size": 488,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x51b520",
@@ -30795,8 +30890,10 @@
    "size": 50,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c"
+   ]
   },
   {
    "va": "0x51ea30",
@@ -30804,8 +30901,10 @@
    "size": 469,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c"
+   ]
   },
   {
    "va": "0x51ec10",
@@ -31229,8 +31328,10 @@
    "size": 163,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c"
+   ]
   },
   {
    "va": "0x525e30",
@@ -31439,8 +31540,10 @@
    "size": 417,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c"
+   ]
   },
   {
    "va": "0x527ac0",
@@ -31535,8 +31638,10 @@
    "size": 199,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c"
+   ]
   },
   {
    "va": "0x528870",
@@ -31715,8 +31820,10 @@
    "size": 163,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c"
+   ]
   },
   {
    "va": "0x52a2b0",
@@ -31867,8 +31974,11 @@
    "size": 165,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x52bbe0",
@@ -32032,8 +32142,10 @@
    "size": 139,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c"
+   ]
   },
   {
    "va": "0x52df20",
@@ -32224,8 +32336,11 @@
    "size": 261,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x52f870",
@@ -32233,8 +32348,11 @@
    "size": 751,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x52fb60",
@@ -32637,8 +32755,10 @@
    "size": 20,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c"
+   ]
   },
   {
    "va": "0x533d10",
@@ -32646,8 +32766,11 @@
    "size": 138,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x533da0",
@@ -32793,8 +32916,10 @@
    "size": 58,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c"
+   ]
   },
   {
    "va": "0x534830",
@@ -32906,8 +33031,11 @@
    "size": 99,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x535160",
@@ -32915,8 +33043,11 @@
    "size": 98,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x5351d0",
@@ -34714,8 +34845,10 @@
    "size": 993,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x5476e0",
@@ -34887,8 +35020,11 @@
    "size": 90,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x549cc0",
@@ -34896,8 +35032,11 @@
    "size": 639,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x549f40",
@@ -35317,7 +35456,8 @@
    "src": [
     "src/stats.c",
     "src/stats.h",
-    "src/worldsave.c"
+    "src/worldsave.c",
+    "src/worldwrite.h"
    ]
   },
   {
@@ -35338,8 +35478,10 @@
    "size": 53,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c"
+   ]
   },
   {
    "va": "0x54cbd0",
@@ -35347,8 +35489,10 @@
    "size": 230,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c"
+   ]
   },
   {
    "va": "0x54ccc0",
@@ -35403,8 +35547,10 @@
    "size": 35,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c"
+   ]
   },
   {
    "va": "0x54d080",
@@ -35412,8 +35558,10 @@
    "size": 127,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c"
+   ]
   },
   {
    "va": "0x54d100",
@@ -35528,8 +35676,11 @@
    "size": 117,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x54d870",
@@ -35537,8 +35688,11 @@
    "size": 488,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x54da60",
@@ -55589,8 +55743,10 @@
    "size": 9,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c"
+   ]
   },
   {
    "va": "0x5fbea0",
@@ -55598,8 +55754,11 @@
    "size": 144,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x5fbf30",
@@ -55861,8 +56020,11 @@
    "size": 194,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x602ef0",
@@ -55930,8 +56092,10 @@
    "size": 209,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c"
+   ]
   },
   {
    "va": "0x604220",
@@ -55939,8 +56103,11 @@
    "size": 985,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x604600",
@@ -56406,8 +56573,11 @@
    "size": 86,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x611950",
@@ -56415,8 +56585,11 @@
    "size": 393,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x611ae0",
@@ -57052,8 +57225,11 @@
    "size": 228,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x61a880",
@@ -57271,8 +57447,11 @@
    "size": 192,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x6263d0",
@@ -57348,8 +57527,10 @@
    "size": 34,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c"
+   ]
   },
   {
    "va": "0x627920",
@@ -57357,8 +57538,11 @@
    "size": 427,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x627ad0",
@@ -57817,8 +58001,10 @@
    "size": 112,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c"
+   ]
   },
   {
    "va": "0x6335a0",
@@ -57826,8 +58012,11 @@
    "size": 389,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/worldwrite.c",
+    "src/worldwrite.h"
+   ]
   },
   {
    "va": "0x633730",

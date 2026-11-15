@@ -14,12 +14,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **5527** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 1708
 - non-thunk engine functions total: 7235 (of 7812 incl. thunks)
-- touched: **332** (5.7% of engine-proper) — tested 286, ported 46
-- code bytes touched: **8.5%** (183,171 / 2,165,454 B of engine-proper)
-- unported: **6903**
+- touched: **405** (7.0% of engine-proper) — tested 359, ported 46
+- code bytes touched: **9.2%** (199,500 / 2,165,454 B of engine-proper)
+- unported: **6830**
 - orphan refs in src/ not in this table: 38 (34 are SGL-DLL `0x05*`, 4 other)
 
-## tested (286) — ported + host unit suite
+## tested (359) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -55,25 +55,38 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4bdae0 | view_base_get_height_4BDAE0 | 21 | view.c, view.h |
 | 0x4c78b0 | sub_4C78B0 | 129 | trade_window.h |
 | 0x4caad0 | sub_4CAAD0 | 126 | menu_scene.h |
+| 0x4d3250 | sub_4D3250 | 147 | worldwrite.c, worldwrite.h |
 | 0x4d32f0 | gw70_read_4D32F0 | 147 | worldsave.c, worldsave.h |
+| 0x4d4b40 | sub_4D4B40 | 23 | worldwrite.c, worldwrite.h |
+| 0x4d4b60 | sub_4D4B60 | 90 | worldwrite.c, worldwrite.h |
 | 0x4d4bc0 | worldsave_blk4_read_4D4BC0 | 155 | worldsave.c, worldsave.h |
 | 0x4d4c90 | sub_4D4C90 | 308 | ships.h |
 | 0x4d4dd0 | sub_4D4DD0 | 165 | ships.c, ships.h |
 | 0x4d4e80 | sub_4D4E80 | 214 | ships.c, ships.h |
 | 0x4d5200 | sub_4D5200 | 1780 | ships.c, ships.h |
 | 0x4d5ab0 | sub_4D5AB0 | 407 | ships.c, ships.h |
+| 0x4d6270 | sub_4D6270 | 53 | worldwrite.c, worldwrite.h |
+| 0x4d62b0 | sub_4D62B0 | 150 | worldwrite.c, worldwrite.h |
 | 0x4d6350 | worldsave_pendops_read_4D6350 | 343 | worldsave.c, worldsave.h |
 | 0x4d6530 | sub_4D6530 | 326 | ships.h |
+| 0x4d8080 | sub_4D8080 | 106 | worldwrite.c, worldwrite.h |
+| 0x4d80f0 | sub_4D80F0 | 229 | worldwrite.c, worldwrite.h |
 | 0x4d81e0 | worldsave_timerops_read_4D81E0 | 825 | worldsave.c, worldsave.h |
 | 0x4d85c0 | sub_4D85C0 | 1126 | worldsave.h |
 | 0x4d8db0 | sub_4D8DB0 | 30 | ships.h |
 | 0x4d8dd0 | sub_4D8DD0 | 158 | worldsave.c, worldsave.h |
+| 0x4f39c0 | sub_4F39C0 | 21 | worldwrite.c |
+| 0x4f39e0 | sub_4F39E0 | 83 | worldwrite.c, worldwrite.h |
 | 0x4f3a40 | sub_4F3A40 | 133 | worldsave.c, worldsave.h |
+| 0x4f3fe0 | sub_4F3FE0 | 44 | worldwrite.c |
+| 0x4f4010 | sub_4F4010 | 236 | worldwrite.c, worldwrite.h |
 | 0x4f4100 | merchant_read_4F4100 | 419 | worldsave.c, worldsave.h |
 | 0x4f5900 | sub_4F5900 | 164 | ships.c, ships.h |
+| 0x4f6090 | sub_4F6090 | 423 | worldwrite.c |
 | 0x4f6240 | merchant_base_read_4F6240 | 467 | worldsave.c, worldsave.h |
 | 0x4f6420 | sub_4F6420 | 46 | worldsave.c, worldsave.h |
 | 0x4f6450 | sub_4F6450 | 27 | worldsave.c, worldsave.h |
+| 0x4f6cf0 | sub_4F6CF0 | 681 | worldwrite.c |
 | 0x4f6fa0 | merchant_core_read_4F6FA0 | 789 | worldsave.c, worldsave.h |
 | 0x4f73d0 | sub_4F73D0 | 178 | stats.h |
 | 0x4f8690 | trade_book_sale_4F8690 | 423 | trade_book.c, trade_book.h, trade_op.h |
@@ -81,18 +94,25 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4f9050 | sub_4F9050 | 193 | ships.h |
 | 0x4f9220 | econ_merchant_favour_decay_4F9220 | 82 | econ_tick.c, econ_tick.h |
 | 0x4f9580 | sub_4F9580 | 61 | stats.h |
+| 0x4f9670 | sub_4F9670 | 11 | worldwrite.c |
+| 0x4f9680 | sub_4F9680 | 229 | worldwrite.c, worldwrite.h |
 | 0x4f9770 | tow_header_size_4F9770 | 437 | tow.c, tow.h, worldsave.c (+1) |
 | 0x4f9b40 | sub_4F9B40 | 307 | tow.c, tow.h, worldload.h |
 | 0x4fcfe0 | sub_4FCFE0 | 55 | worldsave.c |
+| 0x4fde30 | sub_4FDE30 | 113 | worldwrite.c, worldwrite.h |
 | 0x4fdeb0 | sub_4FDEB0 | 156 | worldsave.c |
+| 0x4fe1e0 | sub_4FE1E0 | 84 | worldwrite.c |
 | 0x4fe240 | town_map_hdr_read_4FE240 | 101 | worldsave.c, worldsave.h |
 | 0x4febb0 | sub_4FEBB0 | 21 | worldsave.c |
 | 0x4febd0 | office_ctor_defaults_4FEBD0 | 342 | worldsave.c, worldsave.h |
+| 0x4fed30 | sub_4FED30 | 23 | worldwrite.c |
+| 0x4fed50 | sub_4FED50 | 657 | worldwrite.c, worldwrite.h |
 | 0x4feff0 | office_read_4FEFF0 | 736 | worldsave.c, worldsave.h |
 | 0x4ff6f0 | office_stow_cargo_4FF6F0 | 137 | warehouse.c, warehouse.h |
 | 0x5006f0 | econ_tick_office_weekly_5006F0 | 174 | econ_tick.c, econ_tick.h |
 | 0x5007a0 | office_add_cargo_5007A0 | 115 | trade_op.c, trade_op.h, warehouse.c |
 | 0x500820 | econ_tick_office_daily_500820 | 152 | econ_tick.c, econ_tick.h |
+| 0x5013d0 | sub_5013D0 | 271 | worldwrite.c, worldwrite.h |
 | 0x5014e0 | convoy_read_5014E0 | 411 | worldsave.c |
 | 0x501680 | convoy_init_501680 | 100 | ships.c, ships.h |
 | 0x5017f0 | convoy_reelect_leader_5017F0 | 996 | ships.c, ships.h |
@@ -105,6 +125,8 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x503930 | convoy_battle_walk_503930 | 181 | ships.c, ships.h |
 | 0x503b50 | convoy_ai_patrol_503B50 | 405 | ships.c, ships.h |
 | 0x503cf0 | convoy_member_speeds_503CF0 | 69 | ships.c, ships.h |
+| 0x503f70 | sub_503F70 | 155 | worldwrite.c, worldwrite.h |
+| 0x504010 | sub_504010 | 543 | worldwrite.c, worldwrite.h |
 | 0x504230 | sub_504230 | 1303 | worldsave.c, worldsave.h |
 | 0x5051e0 | ships_storm_spawn_5051E0 | 170 | ships.c, ships.h |
 | 0x505290 | storm_avoid_505290 | 303 | ships.c |
@@ -132,20 +154,28 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x50d0c0 | ships_order_resort_50D0C0 | 483 | ships.c, ships.h |
 | 0x50d9e0 | sub_50D9E0 | 613 | ships.h |
 | 0x50fca0 | sub_50FCA0 | 33 | worldsave.c |
+| 0x50fce0 | sub_50FCE0 | 96 | worldwrite.c |
 | 0x50fd40 | town_node_read_50FD40 | 182 | worldsave.c, worldsave.h |
+| 0x50fff0 | sub_50FFF0 | 117 | worldwrite.c |
 | 0x510070 | town_facility_read_510070 | 117 | worldsave.c, worldsave.h |
 | 0x511270 | sub_511270 | 1027 | worldsave.c |
 | 0x511690 | sub_511690 | 87 | worldsave.c, worldsave.h |
+| 0x511b90 | sub_511B90 | 207 | worldwrite.c, worldwrite.h |
+| 0x511c60 | sub_511C60 | 458 | worldwrite.c, worldwrite.h |
 | 0x511e30 | sub_511E30 | 910 | worldsave.c, worldsave.h |
 | 0x512d40 | sub_512D40 | 626 | worldsave.h |
 | 0x5131b0 | sub_5131B0 | 1263 | worldsave.c, worldsave.h |
 | 0x513720 | fleet_ctor_defaults_513720 | 54 | worldsave.c, worldsave.h |
+| 0x5137b0 | sub_5137B0 | 33 | worldwrite.c |
+| 0x5137e0 | sub_5137E0 | 204 | worldwrite.c, worldwrite.h |
 | 0x5138b0 | sub_5138B0 | 389 | worldsave.c, worldsave.h |
 | 0x513a40 | sub_513A40 | 352 | worldsave.c |
 | 0x514000 | sub_514000 | 1170 | ships.c, ships.h |
 | 0x515360 | sub_515360 | 1008 | ships.h |
 | 0x515d20 | sub_515D20 | 14 | worldcam.c, worldcam.h |
 | 0x515f00 | sub_515F00 | 106 | ships.c, ships.h |
+| 0x516280 | sub_516280 | 72 | worldwrite.c, worldwrite.h |
+| 0x5162d0 | sub_5162D0 | 589 | worldwrite.c, worldwrite.h |
 | 0x516520 | sub_516520 | 793 | worldsave.c, worldsave.h |
 | 0x516840 | ship_free_route_516840 | 103 | ships.c, ships.h |
 | 0x5169c0 | sub_5169C0 | 239 | ships.h |
@@ -156,6 +186,8 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x5172a0 | sub_5172A0 | 358 | ships.c, ships.h |
 | 0x517410 | sub_517410 | 440 | ships.h |
 | 0x517770 | ship_mark_dirty_517770 | 53 | outfitting.c, ships.c, ships.h |
+| 0x5177b0 | sub_5177B0 | 27 | worldwrite.c |
+| 0x5177d0 | sub_5177D0 | 440 | worldwrite.c, worldwrite.h |
 | 0x517990 | ship_read_517990 | 639 | worldsave.c, worldsave.h |
 | 0x517fe0 | ship_add_cargo_517FE0 | 219 | ships.c, ships.h |
 | 0x5180c0 | ship_stow_cargo_5180C0 | 259 | ships.c, ships.h |
@@ -169,29 +201,43 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x519d90 | sub_519D90 | 286 | ships.c, ships.h |
 | 0x519eb0 | ship_depart_veto_519EB0 | 257 | ships.c, ships.h |
 | 0x51a850 | sub_51A850 | 44 | ships.h, worldsave.c |
+| 0x51a890 | sub_51A890 | 53 | worldwrite.c |
+| 0x51a8d0 | sub_51A8D0 | 214 | worldwrite.c, worldwrite.h |
 | 0x51a9b0 | sub_51A9B0 | 248 | worldsave.c, worldsave.h |
 | 0x51aab0 | sub_51AAB0 | 112 | worldsave.c |
 | 0x51b100 | sub_51B100 | 388 | worldsave.c |
+| 0x51b2d0 | sub_51B2D0 | 96 | worldwrite.c |
+| 0x51b330 | sub_51B330 | 488 | worldwrite.c, worldwrite.h |
 | 0x51b520 | town_read_51B520 | 695 | worldsave.c, worldsave.h |
 | 0x51e8d0 | sub_51E8D0 | 199 | tow.h |
+| 0x51e9f0 | sub_51E9F0 | 50 | worldwrite.c |
+| 0x51ea30 | sub_51EA30 | 469 | worldwrite.c |
 | 0x51ec10 | town_map_read_51EC10 | 1079 | worldsave.c, worldsave.h |
 | 0x51f100 | town_bld_alloc_51F100 | 239 | worldsave.c, worldsave.h |
 | 0x51f1f0 | sub_51F1F0 | 34 | worldsave.c, worldsave.h |
 | 0x5252f0 | sub_5252F0 | 147 | worldsave.c |
+| 0x525d80 | sub_525D80 | 163 | worldwrite.c |
 | 0x525e30 | town_block_b_525E30 | 164 | worldsave.c, worldsave.h |
+| 0x527910 | sub_527910 | 417 | worldwrite.c |
 | 0x527ac0 | town_block_a_527AC0 | 527 | worldsave.c, worldsave.h |
 | 0x528070 | sub_528070 | 1319 | worldsave.c, worldsave.h |
+| 0x5287a0 | sub_5287A0 | 199 | worldwrite.c |
 | 0x528870 | town_block_c_528870 | 315 | worldsave.c, worldsave.h |
 | 0x529f90 | econ_tick_town_stat_529F90 | 133 | econ_tick.c, econ_tick.h |
 | 0x52a020 | econ_tick_town_monthly_52A020 | 123 | econ_tick.c, econ_tick.h |
+| 0x52a200 | sub_52A200 | 163 | worldwrite.c |
 | 0x52a2b0 | town_shipyard_read_52A2B0 | 163 | worldsave.c, worldsave.h |
 | 0x52ac80 | sub_52AC80 | 76 | ships.c |
 | 0x52acd0 | sub_52ACD0 | 751 | ships.c, ships.h |
+| 0x52bb30 | sub_52BB30 | 165 | worldwrite.c, worldwrite.h |
 | 0x52bbe0 | slot16_read_52BBE0 | 416 | worldsave.c, worldsave.h |
+| 0x52de90 | sub_52DE90 | 139 | worldwrite.c |
 | 0x52df20 | storage_read_52DF20 | 203 | worldsave.c, worldsave.h |
 | 0x52e1d0 | econ_price_sell_52E1D0 | 596 | economy.c, economy.h |
 | 0x52e430 | econ_price_buy_52E430 | 713 | economy.c, economy.h |
 | 0x52f3e0 | econ_solve_affordable_52F3E0 | 313 | economy.c, economy.h |
+| 0x52f760 | sub_52F760 | 261 | worldwrite.c, worldwrite.h |
+| 0x52f870 | sub_52F870 | 751 | worldwrite.c, worldwrite.h |
 | 0x52fb60 | worldsave_gw_read_52FB60 | 1741 | worldsave.c, worldsave.h |
 | 0x5303b0 | sub_5303B0 | 16 | stats.h |
 | 0x5303c0 | merchant_at_5303C0 | 24 | econ_tick.c, minimap.c, trade_op.h (+1) |
@@ -202,9 +248,14 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x5311d0 | sub_5311D0 | 133 | worldsave.c, worldsave.h |
 | 0x5315c0 | econ_tick_case0_5315C0 | 274 | econ_tick.c, econ_tick.h, main.c (+2) |
 | 0x531b70 | mtrack_dist_531B70 | 45 | mtrack.c, mtrack.h, ships.h |
+| 0x533cf0 | sub_533CF0 | 20 | worldwrite.c |
+| 0x533d10 | sub_533D10 | 138 | worldwrite.c, worldwrite.h |
 | 0x533da0 | enodes_read_533DA0 | 217 | worldsave.c, worldsave.h |
+| 0x5347f0 | sub_5347F0 | 58 | worldwrite.c |
 | 0x534830 | merchant_sub_read_534830 | 90 | worldsave.c, worldsave.h |
 | 0x534f10 | sub_534F10 | 330 | ships.h |
+| 0x5350f0 | sub_5350F0 | 99 | worldwrite.c, worldwrite.h |
+| 0x535160 | sub_535160 | 98 | worldwrite.c, worldwrite.h |
 | 0x5351d0 | gwblob_read_5351D0 | 151 | worldsave.c, worldsave.h |
 | 0x535400 | sub_535400 | 80 | ships.c, ships.h |
 | 0x535450 | mtrack_daily_535450 | 466 | main.c, mtrack.c, mtrack.h (+3) |
@@ -224,7 +275,10 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x544040 | sub_544040 | 95 | op_queue.h |
 | 0x546620 | worldtick_accumulate_546620 | 590 | main.c, worldtick.c, worldtick.h |
 | 0x546870 | opq_drain_546870 | 2589 | op_queue.h, worldtick.h |
+| 0x5472f0 | sub_5472F0 | 993 | worldwrite.h |
 | 0x548ca0 | sub_548CA0 | 869 | ships.h |
+| 0x549c60 | sub_549C60 | 90 | worldwrite.c, worldwrite.h |
+| 0x549cc0 | sub_549CC0 | 639 | worldwrite.c, worldwrite.h |
 | 0x549f40 | sub_549F40 | 975 | worldsave.c, worldsave.h |
 | 0x54aa70 | sub_54AA70 | 97 | op_queue.c, op_queue.h, ships.h (+1) |
 | 0x54c4c0 | sub_54C4C0 | 14 | stats.h |
@@ -232,18 +286,24 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x54c520 | sub_54C520 | 740 | stats.c, stats.h |
 | 0x54c810 | sub_54C810 | 295 | stats.c, stats.h |
 | 0x54c940 | sub_54C940 | 218 | stats.c, stats.h |
-| 0x54ca20 | sub_54CA20 | 278 | stats.c, stats.h, worldsave.c |
+| 0x54ca20 | sub_54CA20 | 278 | stats.c, stats.h, worldsave.c (+1) |
 | 0x54cb40 | sub_54CB40 | 69 | worldsave.c, worldsave.h |
+| 0x54cb90 | sub_54CB90 | 53 | worldwrite.c |
+| 0x54cbd0 | sub_54CBD0 | 230 | worldwrite.c |
 | 0x54ccc0 | sub_54CCC0 | 344 | worldsave.c |
 | 0x54ce20 | sub_54CE20 | 421 | stats.c, stats.h |
 | 0x54d010 | sub_54D010 | 13 | stats.c, stats.h, worldsave.h |
 | 0x54d020 | sub_54D020 | 46 | worldsave.h |
+| 0x54d050 | sub_54D050 | 35 | worldwrite.c |
+| 0x54d080 | sub_54D080 | 127 | worldwrite.c |
 | 0x54d100 | pst_list_read_54D100 | 205 | worldsave.c |
 | 0x54d1d0 | sub_54D1D0 | 441 | stats.c, stats.h |
 | 0x54d390 | sub_54D390 | 594 | stats.c, stats.h |
 | 0x54d660 | sub_54D660 | 91 | stats.c, stats.h |
 | 0x54d6c0 | sub_54D6C0 | 74 | stats.c, stats.h |
 | 0x54d710 | sub_54D710 | 55 | stats.c, stats.h |
+| 0x54d7f0 | sub_54D7F0 | 117 | worldwrite.c, worldwrite.h |
+| 0x54d870 | sub_54D870 | 488 | worldwrite.c, worldwrite.h |
 | 0x54da60 | sub_54DA60 | 911 | worldsave.c, worldsave.h |
 | 0x54ddf0 | sub_54DDF0 | 160 | worldsave.c, worldsave.h |
 | 0x54de90 | sub_54DE90 | 733 | mtrack.h, stats.c, stats.h (+3) |
@@ -265,15 +325,22 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x590f30 | sub_590F30 | 1208 | worldcam.h, worldrender.c, worldrender.h |
 | 0x591440 | sub_591440 | 2058 | worldrender.c, worldsim_obj.h, worldsim_objtiles_data.h (+1) |
 | 0x5c6c80 | sub_5C6C80 | 120 | worldsave.c |
+| 0x5fbe90 | sub_5FBE90 | 9 | worldwrite.c |
+| 0x5fbea0 | sub_5FBEA0 | 144 | worldwrite.c, worldwrite.h |
 | 0x5fbf30 | aiplayer_ai_read_5FBF30 | 175 | worldsave.c, worldsave.h |
 | 0x5fbfe0 | sub_5FBFE0 | 5412 | ships.h |
 | 0x600660 | sub_600660 | 264 | worldsave.c, worldsave.h |
 | 0x602a90 | sub_602A90 | 770 | worldsave.c, worldsave.h |
+| 0x602e20 | sub_602E20 | 194 | worldwrite.c, worldwrite.h |
 | 0x602ef0 | sub_602EF0 | 574 | worldsave.c, worldsave.h |
 | 0x603a70 | sub_603A70 | 323 | worldsave.c, worldsave.h |
+| 0x604140 | sub_604140 | 209 | worldwrite.c |
+| 0x604220 | sub_604220 | 985 | worldwrite.c, worldwrite.h |
 | 0x604600 | sub_604600 | 3613 | worldsave.c, worldsave.h |
 | 0x605420 | sub_605420 | 6302 | ships.h |
 | 0x608230 | sub_608230 | 259 | worldsave.c, worldsave.h |
+| 0x6118f0 | sub_6118F0 | 86 | worldwrite.c, worldwrite.h |
+| 0x611950 | sub_611950 | 393 | worldwrite.c, worldwrite.h |
 | 0x611ae0 | sub_611AE0 | 495 | worldsave.c, worldsave.h |
 | 0x611d80 | sub_611D80 | 200 | ships.h |
 | 0x6127c0 | sub_6127C0 | 354 | worldsave.c, worldsave.h |
@@ -287,9 +354,13 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x619450 | sub_619450 | 270 | worldsave.c, worldsave.h |
 | 0x61a1d0 | sub_61A1D0 | 774 | worldsave.c, worldsave.h |
 | 0x61a4e0 | aiunit_ctor_61A4E0 | 487 | worldsave.c, worldsave.h |
+| 0x61a790 | sub_61A790 | 228 | worldwrite.c, worldwrite.h |
 | 0x61a880 | aiunit_read_61A880 | 337 | worldsave.c, worldsave.h |
+| 0x626310 | sub_626310 | 192 | worldwrite.c, worldwrite.h |
 | 0x6263d0 | aiunit_core_read_6263D0 | 192 | worldsave.c, worldsave.h |
 | 0x627880 | sub_627880 | 81 | worldsave.h |
+| 0x6278f0 | sub_6278F0 | 34 | worldwrite.c |
+| 0x627920 | sub_627920 | 427 | worldwrite.c, worldwrite.h |
 | 0x627ad0 | sub_627AD0 | 1171 | worldsave.c, worldsave.h |
 | 0x627f70 | sub_627F70 | 571 | worldsave.c, worldsave.h |
 | 0x6281f0 | sub_6281F0 | 6713 | worldtick.h |
@@ -297,6 +368,8 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x62e810 | sub_62E810 | 343 | worldsave.c, worldsave.h |
 | 0x632780 | sub_632780 | 538 | worldsave.c, worldsave.h |
 | 0x6334b0 | sub_6334B0 | 108 | worldsave.c |
+| 0x633530 | sub_633530 | 112 | worldwrite.c |
+| 0x6335a0 | sub_6335A0 | 389 | worldwrite.c, worldwrite.h |
 | 0x633730 | sub_633730 | 644 | worldsave.c, worldsave.h |
 | 0x6339c0 | sub_6339C0 | 199 | worldsave.c |
 | 0x636920 | sub_636920 | 35 | worldsave.c |
