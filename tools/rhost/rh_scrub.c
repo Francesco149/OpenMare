@@ -35,6 +35,10 @@ static long g_nthunks, g_nrev;
 #define RETAIL_HI 0x59000000u
 
 static uint8_t *emit32(uint8_t *p, uint32_t v) { *(uint32_t *)p = v; return p + 4; }
+/* the thunks' conditional jumps to their direct path are NEAR (jcc rel32): the reverse thunk's body grew past 127
+ * bytes with the depth guard, and its rel8 jumps wrapped to 89 bytes BEFORE the thunk (0xC000001D at thunk-0x47
+ * whenever a reverse thunk was entered off the system stack, e.g. the wrapper's window procedure at activation) */
+static void rel32_to(uint8_t *at, uint8_t *dst) { *(int32_t *)at = (int32_t)(dst - (at + 4)); }
 
 static uint64_t g_scrubbed_pages;
 static void __attribute__((noinline, used)) scrub_pages(uint32_t hi, uint32_t floor)
@@ -166,11 +170,11 @@ static void *thunk_new(uint32_t target)
     *p++ = 0x50;                                                       /* push eax */
     *p++ = 0x64; *p++ = 0xA1; p = emit32(p, 0x24);                    /* mov eax,fs:[0x24] */
     *p++ = 0x3D; p = emit32(p, g_main_tid);                            /* cmp eax,main */
-    *p++ = 0x75; uint8_t *j1 = p++;                                    /* jne direct */
+    *p++ = 0x0F; *p++ = 0x85; uint8_t *j1 = p; p += 4;                                    /* jne direct */
     *p++ = 0x81; *p++ = 0xFC; p = emit32(p, RETAIL_LO);                /* cmp esp,RETAIL_LO */
-    *p++ = 0x72; uint8_t *j2 = p++;                                    /* jb direct (not on the retail stack) */
+    *p++ = 0x0F; *p++ = 0x82; uint8_t *j2 = p; p += 4;                                    /* jb direct (not on the retail stack) */
     *p++ = 0x81; *p++ = 0xFC; p = emit32(p, RETAIL_HI);                /* cmp esp,RETAIL_HI */
-    *p++ = 0x73; uint8_t *j3 = p++;                                    /* jae direct */
+    *p++ = 0x0F; *p++ = 0x83; uint8_t *j3 = p; p += 4;                                    /* jae direct */
     *p++ = 0x51; *p++ = 0x56; *p++ = 0x57;                             /* push ecx/esi/edi */
     *p++ = 0x8B; *p++ = 0x0D; p = emit32(p, (uint32_t)(uintptr_t)&g_depth);   /* mov ecx,[g_depth] */
     p = emit_depth_guard(p, 0);
@@ -185,7 +189,7 @@ static void *thunk_new(uint32_t target)
     *p++ = 0x89; *p++ = 0x0D; p = emit32(p, (uint32_t)(uintptr_t)&g_depth);
     p = emit_switch(p, (uint32_t)(uintptr_t)g_post, target);
     uint8_t *dp = p;
-    *j1 = (uint8_t)(dp - (j1 + 1)); *j2 = (uint8_t)(dp - (j2 + 1)); *j3 = (uint8_t)(dp - (j3 + 1));
+    rel32_to(j1, dp); rel32_to(j2, dp); rel32_to(j3, dp);
     *p++ = 0x58;                                                       /* direct: pop eax; jmp target */
     *p++ = 0xE9; p = emit32(p, target - ((uint32_t)(uintptr_t)p + 4));
     g_code = (uint8_t *)(((uintptr_t)p + 15) & ~(uintptr_t)15);
@@ -205,12 +209,12 @@ void *rh_scrub_reverse(void *fn)
     uint8_t *s = g_code, *p = s;
     *p++ = 0x50;                                                       /* push eax */
     *p++ = 0x81; *p++ = 0xFC; p = emit32(p, STACK_FLOOR);              /* cmp esp,STACK_FLOOR */
-    *p++ = 0x72; uint8_t *j1 = p++;                                    /* jb direct */
+    *p++ = 0x0F; *p++ = 0x82; uint8_t *j1 = p; p += 4;                                    /* jb direct */
     *p++ = 0x81; *p++ = 0xFC; p = emit32(p, SYS_TOP);                  /* cmp esp,SYS_TOP */
-    *p++ = 0x73; uint8_t *j2 = p++;                                    /* jae direct (retail stack already, or a fiber) */
+    *p++ = 0x0F; *p++ = 0x83; uint8_t *j2 = p; p += 4;                                    /* jae direct (retail stack already, or a fiber) */
     *p++ = 0xA1; p = emit32(p, (uint32_t)(uintptr_t)&g_depth);         /* mov eax,[g_depth] */
     *p++ = 0x85; *p++ = 0xC0;                                          /* test eax,eax */
-    *p++ = 0x74; uint8_t *j3 = p++;                                    /* jz direct */
+    *p++ = 0x0F; *p++ = 0x84; uint8_t *j3 = p; p += 4;                                    /* jz direct */
     *p++ = 0x8B; *p++ = 0x04; *p++ = 0x85; p = emit32(p, (uint32_t)(uintptr_t)g_resp - 4);   /* mov eax,[g_resp+eax*4-4] */
     *p++ = 0x2D; p = emit32(p, 0x400);                                 /* sub eax,1024 */
     *p++ = 0xA3; p = emit32(p, (uint32_t)(uintptr_t)&g_rbase);
@@ -232,7 +236,7 @@ void *rh_scrub_reverse(void *fn)
     *p++ = 0x89; *p++ = 0x0D; p = emit32(p, (uint32_t)(uintptr_t)&g_rdepth);
     p = emit_switch(p, (uint32_t)(uintptr_t)g_rpost, target);
     uint8_t *dp = p;
-    *j1 = (uint8_t)(dp - (j1 + 1)); *j2 = (uint8_t)(dp - (j2 + 1)); *j3 = (uint8_t)(dp - (j3 + 1));
+    rel32_to(j1, dp); rel32_to(j2, dp); rel32_to(j3, dp);
     *p++ = 0x58;
     *p++ = 0xE9; p = emit32(p, target - ((uint32_t)(uintptr_t)p + 4));
     g_code = (uint8_t *)(((uintptr_t)p + 15) & ~(uintptr_t)15);
@@ -311,3 +315,14 @@ void __attribute__((noinline)) rh_scrub_here(void)
 }
 uint64_t rh_scrub_pages(void) { return g_scrubbed_pages; }
 uint32_t rh_scrub_retail_top(void) { return RETAIL_HI; }
+/* --trap: the scrub's live frames — each forward switch's retail return address (the external call retail is inside)
+ * and each reverse entry's system return address; retail code found running on the system stack with no reverse
+ * frame above the innermost forward one was called back by external code some other way */
+int rh_scrub_describe(char *b, int n)
+{
+    int o = snprintf(b, n, "depth %u rdepth %u systop %08x fwd", g_depth, g_rdepth, g_systop);
+    for (uint32_t i = 0; i < g_depth && i < 64 && o < n - 24; i++) o += snprintf(b + o, n - o, " %08x@%08x", g_ret[i], g_resp[i]);
+    o += snprintf(b + o, n - o, " rev");
+    for (uint32_t i = 0; i < g_rdepth && i < 64 && o < n - 24; i++) o += snprintf(b + o, n - o, " %08x@%08x", g_rret[i], g_rsp[i]);
+    return o;
+}

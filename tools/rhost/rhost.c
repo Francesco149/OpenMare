@@ -33,6 +33,8 @@
  *   --coverage F      first-hit coverage over the hex VAs in F → <rundir>\coverage.txt
  *   --watch VA[,VA]   dwords appended to each status line
  *   --watch-write VA[@F][,..]   hardware write watchpoints (≤4), armed at frame F
+ *   --watch-ext                 with --watch-write: only writes made outside the retail modules (a busy stack slot)
+ *   --trap-mem ADDR             with --trap: 16 dwords at ADDR (hex) per hit
  *   --trap VA[,VA]    log registers at an instruction (INT3; --trap-max N, --trap-frames A-B)
  *   --screen WxH      the desktop retail sees (default 1280x1024)
  *   --oracle NAME[:N] at frame 2 (retail booted, its CW set) call retail's function directly on N crafted
@@ -390,7 +392,7 @@ static uint32_t g_wva[4], g_wfr[4], g_wlast[4]; static int g_nw, g_warmed; stati
  * dwords for up to 24 entries and marks each with its stack slot (for --trap: which stack, which frame) */
 static void stack_chain_ex(char *b, size_t n, uint32_t esp, int deep)
 {
-    int k = 0, kmax = deep ? 64 : 6, imax = deep ? 16384 : 512; size_t o = 0; b[0] = 0;
+    int k = 0, kmax = deep ? 160 : 6, imax = deep ? 16384 : 512; size_t o = 0; b[0] = 0;
     for (int i = 0; i < imax && k < kmax && o + 24 < n; i++) {
         uint32_t a = esp + 4u * (uint32_t)i;
         if (a >= RH_MAIN_STACK_HI) break;
@@ -399,6 +401,14 @@ static void stack_chain_ex(char *b, size_t n, uint32_t esp, int deep)
         if (m && v >= m->text_lo && v < m->text_hi) {
             o += deep ? snprintf(b + o, n - o, "%s%x@%x", k ? "<" : "", v, a) : snprintf(b + o, n - o, "%s%x", k ? "<" : "", v);
             k++;
+        } else if (deep && v >= 0x01000000u && (v >> 28) != 5) {   /* a system DLL's code (named): where external code called in */
+            HMODULE hm = NULL; char nm[64];
+            if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)(uintptr_t)v, &hm) && hm &&
+                hm != GetModuleHandleA(NULL) && GetModuleFileNameA(hm, nm, sizeof nm)) {
+                const char *bn = strrchr(nm, '\\'); bn = bn ? bn + 1 : nm;
+                o += snprintf(b + o, n - o, "%s%s+%x@%x", k ? "<" : "", bn, v - (uint32_t)(uintptr_t)hm, a);
+                k++;
+            }
         }
     }
 }
@@ -422,6 +432,15 @@ static LONG CALLBACK watch_veh(EXCEPTION_POINTERS *e)
         hit = 1;
         uint32_t nv = G32(g_wva[i]);
         int changed = nv != g_wlast[i]; g_wlast[i] = nv;
+        if (O.watch_ext) {   /* a busy stack slot: only the writes external code makes (system / host code on the retail stack) */
+            rh_mod_t *m = rh_mod_by_addr((uint32_t)c->Eip);
+            if (m && !m->wrapper) continue;
+            if (g_whits[i]++ < 2000) {
+                char st[512]; stack_chain_ex(st, sizeof st, c->Esp, 1);
+                rh_log("watch-ext %08x f%u eip=%08lx val=%08x esp=%08lx [%s]\n", g_wva[i], g_frame, c->Eip, nv, c->Esp, st);
+            }
+            continue;
+        }
         if (g_whits[i]++ < 40 || (changed && g_whits[i] < 1000000)) {
             char st[128]; stack_chain(st, sizeof st, c->Esp);
             rh_log("watch %08x f%u eip=%08lx val=%08x [%s]\n", g_wva[i], g_frame, c->Eip, G32(g_wva[i]), st);
@@ -451,8 +470,14 @@ static LONG CALLBACK trap_veh(EXCEPTION_POINTERS *e)
                 rh_log("trap %08x f%u ret=%08x eax=%08lx ebx=%08lx ecx=%08lx edx=%08lx esi=%08lx edi=%08lx ebp=%08lx esp=%08lx"
                        " args %08x %08x %08x %08x %08x %08x\n", a, g_frame, sp[0], c->Eax, c->Ebx, c->Ecx, c->Edx, c->Esi,
                        c->Edi, c->Ebp, c->Esp, sp[1], sp[2], sp[3], sp[4], sp[5], sp[6]);
-                char st[2048]; stack_chain_ex(st, sizeof st, c->Esp, 1);
+                static char st[8192]; stack_chain_ex(st, sizeof st, c->Esp, 1);
                 rh_log("trap %08x chain %s\n", a, st);
+                { char sd[1024]; rh_scrub_describe(sd, sizeof sd); rh_log("trap %08x scrub %s\n", a, sd); }
+                if (O.trap_mem) {   /* --trap-mem ADDR: 16 dwords there (a stack struct's garbage) */
+                    char mb[200]; int o = 0;
+                    for (int k = 0; k < 16; k++) o += snprintf(mb + o, sizeof mb - o, " %08x", ((volatile uint32_t *)(uintptr_t)O.trap_mem)[k]);
+                    rh_log("trap %08x mem %08x:%s\n", a, O.trap_mem, mb);
+                }
             }
             *(volatile uint8_t *)(uintptr_t)a = g_torig[i];
             c->Eip = a; c->EFlags |= 0x100; g_trearm = i;
@@ -867,7 +892,7 @@ static void usage(void)
 {
     fprintf(stderr, "usage: rhost --exe RETAIL --game DIR --run DIR [--frames N] [--seed S] [--trace F] [--record F]\n"
                     "  [--realtime] [--dump-at F[,F|end]] [--shot-at F[,F|end]] [--shot-every N] [--hash-every N] [--fb-hash]\n"
-                    "  [--log-every N] [--hook SPEC] [--coverage F] [--tail N] [--watch VA,..] [--watch-write VA@F,..]\n"
+                    "  [--log-every N] [--hook SPEC] [--coverage F] [--tail N] [--watch VA,..] [--watch-write VA@F,..] [--watch-ext]\n"
                     "  [--trap VA,..] [--trap-max N] [--trap-frames A-B] [--creep-after N] [--screen WxH] [--show] [--show-at X,Y] [--oracle NAME[:N]]\n"
                     "  [--no-arena] [--no-overlay] [--no-fiber] [--no-scrub] [--no-mfc-hash-fix] [--no-uninit-fix] [--log-files|heap|ext|load|input|miles|thread|win]\n");
     ExitProcess(2);
@@ -931,6 +956,8 @@ static void parse(int argc, char **argv)
         else if (!strcmp(a, "--live-keep-trace")) O.live_keep_trace = 1;
         else if (!strcmp(a, "--snap-test")) O.snap_test = ARG();
         else if (!strcmp(a, "--trap-max")) O.trap_max = strtoul(ARG(), 0, 0);
+        else if (!strcmp(a, "--watch-ext")) O.watch_ext = 1;
+        else if (!strcmp(a, "--trap-mem")) O.trap_mem = strtoul(ARG(), 0, 16);
         else if (!strcmp(a, "--heap-trace")) { const char *v = ARG(); O.htrace_f0 = strtoul(v, 0, 0); const char *d = strchr(v, '-'); O.htrace_f1 = d ? strtoul(d + 1, 0, 0) : O.htrace_f0; }
         else if (!strcmp(a, "--trap-frames")) { const char *v = ARG(); O.trap_f0 = strtoul(v, 0, 0); const char *d = strchr(v, '-'); O.trap_f1 = d ? strtoul(d + 1, 0, 0) : O.trap_f0; }
         else if (!strcmp(a, "--trap")) {

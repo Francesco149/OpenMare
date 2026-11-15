@@ -239,10 +239,18 @@ static HWND WINAPI my_CreateWindowExA(DWORD ex, LPCSTR cls, LPCSTR name, DWORD s
 static LONG WINAPI my_SetWindowLongA(HWND h, int idx, LONG v)
 {
     win_t *w = wfind(h);
-    if (w && idx == GWL_WNDPROC) { LONG old = (LONG)(uintptr_t)w->proc; w->proc = (WNDPROC)(uintptr_t)v; return old; }
+    if (w && idx == GWL_WNDPROC) {
+        for (int i = 0; i < g_nrev; i++) if ((LONG)(uintptr_t)g_rev[i].rev == v) v = (LONG)(uintptr_t)g_rev[i].proc;   /* the wrapper restoring */
+        LONG old = (LONG)(uintptr_t)w->proc; w->proc = (WNDPROC)(uintptr_t)v; return old;
+    }
     if (w && w->top && idx == GWL_EXSTYLE && quiet()) v |= WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
     return SetWindowLongA(h, idx, v);
 }
+/* retail chaining to a procedure it saved itself (the SGL's subclass 0x05024850 → CallWindowProcA(MFC's AfxWndProc)):
+ * user32 would call that retail procedure on the system stack — hand it the retail-stack thunk instead (loan-default:
+ * the letter window 0x41da05 copied a padding byte that system code had left there) */
+static LRESULT WINAPI my_CallWindowProcA(WNDPROC p, HWND h, UINT m, WPARAM wp, LPARAM lp) { return CallWindowProcA(retail_proc(p), h, m, wp, lp); }
+static LRESULT WINAPI my_CallWindowProcW(WNDPROC p, HWND h, UINT m, WPARAM wp, LPARAM lp) { return CallWindowProcW(retail_proc(p), h, m, wp, lp); }
 static LONG WINAPI my_GetWindowLongA(HWND h, int idx)
 {
     win_t *w = wfind(h);
@@ -458,7 +466,19 @@ static LONG WINAPI wr_SetWindowLongA(HWND h, int idx, LONG v)
         if (O.log_win) rh_log("wrapper: SetWindowLongA(%p, %d, %08lx) ignored\n", (void *)h, idx, (unsigned long)v);
         return GetWindowLongA(h, idx);
     }
-    return my_SetWindowLongA(h, idx, v);
+    LONG old = my_SetWindowLongA(h, idx, v);
+    /* the wrapper subclasses the game window and later calls the old procedure itself (CallWindowProcA from its own
+     * proc, 0x18044100): hand it the retail-stack thunk, so retail's message handling never runs on the system stack
+     * (loan-default: a letter window copied a system-heap byte out of an unwritten stack slot). Only the wrapper's
+     * OWN subclass (the new proc in its module): retail's SetWindowLongA calls pass through the wrapper's handler too,
+     * and MFC must keep the raw values it stores. */
+    rh_mod_t *nm = rh_mod_by_addr((uint32_t)v);
+    if (idx == GWL_WNDPROC && nm && nm->wrapper) {
+        LONG r = (LONG)(uintptr_t)retail_proc((WNDPROC)(uintptr_t)old);
+        if (O.log_win) rh_log("wrapper: subclass %08lx, old proc %08lx handed as %08lx (frame %u)\n", (unsigned long)v, (unsigned long)old, (unsigned long)r, g_frame);
+        return r;
+    }
+    return old;
 }
 static BOOL WINAPI wr_SetWindowPos(HWND h, HWND after, int x, int y, int cx, int cy, UINT fl)
 {
@@ -719,6 +739,8 @@ void rh_display_install(void)
     iat_override("CreateWindowExA", my_CreateWindowExA);
     iat_override("SetWindowLongA", my_SetWindowLongA);
     iat_override("GetWindowLongA", my_GetWindowLongA);
+    iat_override("CallWindowProcA", my_CallWindowProcA);
+    iat_override("CallWindowProcW", my_CallWindowProcW);
     iat_override("SetWindowPos", my_SetWindowPos);
     iat_override("MoveWindow", my_MoveWindow);
     iat_override("ShowWindow", my_ShowWindow);

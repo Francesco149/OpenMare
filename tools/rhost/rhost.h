@@ -82,6 +82,8 @@ typedef struct {
     uint32_t creep_after;       /* timeGetTime calls without a Sleep before the clock creeps 1 ms */
     uint32_t stall_wall_ms;     /* watchdog: no present for this long (wall) → RESULT status=stalled */
     uint32_t trap_max, trap_f0, trap_f1;
+    int watch_ext;
+    uint32_t trap_mem;   /* --trap-mem ADDR: dump 16 dwords there at each --trap hit */   /* --watch-ext: --watch-write logs only writes from code outside the retail modules (a stack slot) */
     uint32_t htrace_f0, htrace_f1;   /* --heap-trace A-B: every HeapAlloc / HeapFree in this frame window */
     uint32_t screen_w, screen_h;   /* the "desktop" retail sees (GetSystemMetrics, EnumDisplaySettings) */
     int d3d_census;             /* --d3d-census: count every real D3D9 method call the wrapper makes (logged at exit) */
@@ -270,6 +272,7 @@ void rh_scrub_iat(void);                 /* thunk every not-yet-thunked IAT slot
 void rh_scrub_wrapper_vtables(void);     /* thunk the GOG wrapper's COM vtables */
 void *rh_scrub_reverse(void *fn);        /* a retail callback the OS may call on the system stack */
 void *rh_scrub_forward(void *fn);        /* an external function retail-stack code may call */
+int rh_scrub_describe(char *b, int n);    /* --trap: the scrub frames (forward ret addresses, reverse entries) */
 void rh_scrub_here(void);                /* zero the dead retail stack below the caller */
 extern volatile uint32_t *const rh_scrub_systop_p;   /* the system stack's live top (switch below it) */
 long rh_scrub_thunks(void);

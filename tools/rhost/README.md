@@ -28,6 +28,8 @@ python3 tools/rhost/rhost.py diff A.rhs B.rhs                    # classify the 
 python3 tools/rhost/rhost.py prune --hours 12                    # drop Windows run dirs older than 12 h (batches do it too)
 python3 tools/rhost/rhost.py run X --extra="--watch-write 2033779c@0"   # every write to a dword (+ writer chain)
 python3 tools/rhost/rhost.py run X --extra="--trap 4c0d30 --trap-max 5"  # registers at an instruction
+python3 tools/rhost/rhost.py run X --extra="--trap 41da05 --trap-mem 58fff800"  # + 16 dwords there, the scrub frames (depth/rdepth)
+python3 tools/rhost/rhost.py run X --extra="--watch-write 58fff82c@5400 --watch-ext"  # only non-retail writers (NB: a hot stack slot can stall the run)
 python3 tools/rhost/rhost.py run X --extra="--log-files --log-win --log-input --log-miles"
 ```
 Results land in `/mnt/ephemeral/openmare/rhost-runs/<batch>/<run>/` (`rhost.log`, last line
