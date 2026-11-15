@@ -60,15 +60,19 @@ deterministic; port functions are verified against it on identical state.
   membership required, a type-54 scheduler record, town +0x9a2), rd-views-survey (statistics rings, the letters /
   chronicle pool 0x6dd730), rd-sink-ship (a battle sinking frees the ship at the battle teardown, not via 0x11),
   rd-smuggler (type-27 mission-script records; caught odds by cover cargo). Corpus 57. PROGRESS 2026-11-14 (wave 12).
+- ✅ Thirteenth wave (4 drivers, all PASS / MATCH, filed + blessed): rd-rank-up (**Councillor reached**: the review
+  0x4f75f0's thresholds, the reputation rebuild, one sale to the Prince at the gate), rd-marriage (broker → candidate →
+  wedding → dowry → feast), rd-siege-live (Lübeck besieged 1–30 Apr 1349 and fallen: the record's phases + strength
+  formulas), rd-town-hall (Town info, the candidature flag, the council-chamber gate). Corpus 62. PROGRESS 2026-11-15.
 - ☐ **★ NEXT: the campaign continues.** Probe tasks (`tools/drive/tasks/`), one behaviour each, from the guide's
-  "every feature" checklist (§6) and `rhost.py coverage` gaps: a real mayor (a merchant of home rank ≥ 5 in the guild —
-  the Fire starts at rank 3: a rank-up, then an election — gates favour decay `0x4f9220`), a public convoy (guild
-  member — a joiner paying on arrival never came), a live siege (the Black Death before ~4 Apr 1349, or ~55 days on from
-  `save:e8c18e2bcf69` — money runs out first), outfitting, the Prince at the gate (Councillor+), a ship lost / sunk,
-  marriage. Chain by saves (save IN GAME before
-  `rd endsave`); file each accepted run (`rd file`) and bless it on the real device. **Don't edit rhost sources
-  (`tools/rhost/*.c`, the port modules it links) while drivers run:** `rd` rebuilds on change and the sessions die or
-  fail to link.
+  "every feature" checklist (§6) and `rhost.py coverage` gaps. Chain from `save:b9fb6f42e1d9` (Councillor in Lübeck,
+  1 Jul 1358, ~87k, money drains ~25k / week): **rank 4 → 5 (Patrician: reputation ≥ 60, company value ≥ 900k)**, then
+  candidature + the Lübeck election 22 Nov 1358 → a real mayor (gates favour decay `0x4f9220`); a council meeting
+  (Councillor votes: a type-46 motion record); a delivery agreement with the Prince. Also: a public convoy joiner, a
+  ship lost in a storm, a child (rd-marriage's `save:6373e7a62413`), a trial (a smuggler caught). Chain by saves (save
+  IN GAME before `rd endsave`); file each accepted run (`rd file`) and bless it on the real device. **Don't edit rhost
+  sources (`tools/rhost/*.c`, the port modules it links, any `src/*.c`: rhost rebuilds on any src change) while drivers
+  run** — port work goes in a worktree meanwhile.
 - ☐ rd: a strided `any` / `count` in expressions (an open loan, the ship list; list / generator expressions, `hex()`),
   state at a past frame in `rd eval`, `rd text` showing cached dialog text stale, `rd text` on the sea map swamped by off-screen town labels (an
   on-screen filter), a "panel settled" signal (the shipyard panel animates ~30 ticks), `--until` + F12 overshooting, a
@@ -80,6 +84,9 @@ deterministic; port functions are verified against it on identical state.
   retail death reason (rhost.log) in rd's SessionEnded, tooltips / names for the battle view.
   rhost: a Ctrl-C'd Windows batch still kept running twice (stop_batch's job-script kill did not fire on SIGINT to
   the local rhost.py — the batches were stopped by PID by hand); make the interrupt path reliable and test it.
+  Wave 13 asks: `rd check` / `verify` should queue for a slot like verify does (not "not admitted"), `--watch` > ~32
+  expressions fails without saying why, a town-index → name lookup, the F7 letter list in `rd text`, a dialog-text
+  predicate (a bath citizen present), F12 + `--until` leaving speed_mode inverted after a popup.
   Wave 8 asks: `count` / `any` over a record array (the 598-token limit: the scheduler, 37 merchants, 24 towns),
   `town_name(T)`, a scheduler / task-pool dump, a sea-map screen ↔ world transform, a per-popup text log.
 - ☐ Speed: in-game ~300 ticks/s under wine (~820 Windows). Profile (`rhost --coverage`/a sampling profiler) and

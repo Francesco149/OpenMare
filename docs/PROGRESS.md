@@ -7,6 +7,30 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-11-15 (night) — wave 13: Councillor, a marriage, a live siege, the town hall; the codec's compressor
+
+- **The compressor ported** (`savegame_compress`, `FUN_0054c410` → `0x6381e0`, hand-written asm): u16-keyed hash chains
+  over a 510-position ring, the equal-byte run shortcut, first-longest match, the stored fallback. All 334 retail-written
+  corpus streams re-pack byte for byte; the port writes all 167 `.pst` FILES whole (writer + compressor; no `.pat` can:
+  quirk #110's loader-re-derived bytes). Done in a worktree while the drivers ran. save-game-format.md.
+- **Wave 13** (4 subagent drivers, all check PASS / verify MATCH / det PASS, blessed: corpus 62/62):
+  - rank-up → rd-rank-up: Lübeck's Councillor on 1 Jul 1358 (Fire mission); the review `0x4f75f0` (reputation /
+    company value / guild per step), the daily reputation rebuild in `0x4f7bb0` (stable / social / favour floats +
+    fleet / workforce / buildings), what moves each; the town gate's pages and one pitch sale (the prince countdown +0x1018).
+  - marriage → rd-marriage: the 90-day broker `0x4e8234`, candidate (14 days, not 5), wedding `0x4e7c74` (merchant
+    +0x28..+0x33), dowry on the day, the feast `0x4e23a4` (guest count + per-guest goods).
+  - siege-live → rd-siege-live: five sieges in the Black Death window, all silent (no letter unless home / mayor);
+    Lübeck's followed from approach to fall: strengths, countdowns, the loot (coffers → town+0x724).
+  - town-hall-politics → rd-town-hall: every page verbatim; the candidature flag merchant+0x118; candidates need rank ≥ 5,
+    the council chamber rank ≥ 4 + a motion / Diet record.
+  Findings: economy-records.md (four sections). Shared names added to vars.json (married, rep_home, cand_accept,
+  siege_mask, prince_home).
+- **Incident:** a driver ran another driver's generic `ff.sh` from the shared scratchpad and played ~1,300 frames of
+  inputs into its run; the victim cut its movie back to its own last input (`rd new … --from RUN@F`) and re-verified
+  (same end SHA). DRIVER.md now asks for per-run scratch folders. The Windows box answered only on `win-wifi`.
+
+---
+
 ## 2026-11-15 (late) — an own DirectDraw for rhost (`--own-ddraw`): corpus-equal to GOG's wrapper
 
 The FRONT's optional item, done as an experiment (`tools/rhost/rh_ddraw.c`, off by default):

@@ -583,5 +583,25 @@
  "vt_closed": {
   "expr": "(u32(town_base + view_town*0x9f8 + 0x2c8) >> 26) & 1",
   "note": "the viewed town's port closed by ice / blockade (town+0x2c8 bit 0x4000000; probe winter-ice: the ticker 'The port of X is frozen.')"
+ },
+ "married": {
+  "expr": "u8(merchant_base + me*0x650 + 0x31) < 0xff",
+  "note": "the player is married: merchant +0x31 = the spouse's town (0xff single; rd-marriage, written by the wedding 0x4e7c74)"
+ },
+ "rep_home": {
+  "expr": "f32(merchant_base + me*0x650 + 0x2fc + 4*u8(merchant_base + me*0x650 + 0x19))",
+  "note": "the player's reputation score in the home town (rebuilt daily by 0x4f7bb0; the rank review 0x4f75f0 needs 7/12/20/40/60; rd-rank-up)"
+ },
+ "cand_accept": {
+  "expr": "u32(merchant_base + me*0x650 + 0x118)",
+  "note": "mayor candidature accepted (Town info Yes/No; 0x4f9360; rd-town-hall)"
+ },
+ "siege_mask": {
+  "expr": "(((u32(town_base + 0*0x9f8 + 0x2c8) >> 4) & 1) << 0) + (((u32(town_base + 1*0x9f8 + 0x2c8) >> 4) & 1) << 1) + (((u32(town_base + 2*0x9f8 + 0x2c8) >> 4) & 1) << 2) + (((u32(town_base + 3*0x9f8 + 0x2c8) >> 4) & 1) << 3) + (((u32(town_base + 4*0x9f8 + 0x2c8) >> 4) & 1) << 4) + (((u32(town_base + 5*0x9f8 + 0x2c8) >> 4) & 1) << 5) + (((u32(town_base + 6*0x9f8 + 0x2c8) >> 4) & 1) << 6) + (((u32(town_base + 7*0x9f8 + 0x2c8) >> 4) & 1) << 7) + (((u32(town_base + 8*0x9f8 + 0x2c8) >> 4) & 1) << 8) + (((u32(town_base + 9*0x9f8 + 0x2c8) >> 4) & 1) << 9) + (((u32(town_base + 10*0x9f8 + 0x2c8) >> 4) & 1) << 10) + (((u32(town_base + 11*0x9f8 + 0x2c8) >> 4) & 1) << 11) + (((u32(town_base + 12*0x9f8 + 0x2c8) >> 4) & 1) << 12) + (((u32(town_base + 13*0x9f8 + 0x2c8) >> 4) & 1) << 13) + (((u32(town_base + 14*0x9f8 + 0x2c8) >> 4) & 1) << 14) + (((u32(town_base + 15*0x9f8 + 0x2c8) >> 4) & 1) << 15) + (((u32(town_base + 16*0x9f8 + 0x2c8) >> 4) & 1) << 16) + (((u32(town_base + 17*0x9f8 + 0x2c8) >> 4) & 1) << 17) + (((u32(town_base + 18*0x9f8 + 0x2c8) >> 4) & 1) << 18) + (((u32(town_base + 19*0x9f8 + 0x2c8) >> 4) & 1) << 19) + (((u32(town_base + 20*0x9f8 + 0x2c8) >> 4) & 1) << 20) + (((u32(town_base + 21*0x9f8 + 0x2c8) >> 4) & 1) << 21) + (((u32(town_base + 22*0x9f8 + 0x2c8) >> 4) & 1) << 22) + (((u32(town_base + 23*0x9f8 + 0x2c8) >> 4) & 1) << 23)",
+  "note": "bit T = town T under siege (town +0x2c8 bit 0x10; rd-siege-live). The siege record: u32(u32(0x6df270) + T*4132 + 8), 0 = none"
+ },
+ "prince_home": {
+  "expr": "s32(u32(0x6df270) + u8(merchant_base + me*0x650 + 0x19)*4132 + 0x1018)",
+  "note": "the home town's prince countdown (−41/day; 0 → a siege; a gate sale raises it; rd-rank-up)"
  }
 }

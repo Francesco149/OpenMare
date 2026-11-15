@@ -478,3 +478,86 @@ clock, not rand(); an offer stays 7 days in a tavern, then moves.
   trial handler 0x4e5b84: +8 merchant, +9 town), a letter, the packages removed. A timeout: a letter only.
 - this run: Rostock's 32-load ask was beyond the crayer (~16 loads after fittings) and timed out; Ladoga → Rostock, 5
   loads with 5 loads of beer as cover, paid 750.
+
+## Marriage (probe wave 13, 2026-11-15: rd-marriage)
+
+- **The broker** `0x4e8234` = scheduler record type 0x16 (`[0x6dd73c]`, one record; rescheduled +90 days after it fires).
+  Per merchant: skip the married (`merchant+0x31` < merchant count) and anyone with now ≥ `+0x28` / `+0x2c` (both
+  0xffffffff while single); score = min(company value `+0x46c` / 10000, 30) + min(reputation `0x4f73d0`, 30) ≥ 20,
+  adjusted by the s8 `+0x17` (0 here → +10); a human merchant needs score ≥ the sum of four town nibbles (17 here).
+  Not within 42 days of an earlier offer, not while a candidate is pending. Fee 1000 × (3..8). AI merchants get
+  society-wedding news instead. Offer letter type 33 (fee at +12 of the letter record), "Please let me know in the next
+  14 days"; Accept 476,720.
+- **The candidate** `0x4e8684` (scheduler type 0x17): letter type 34, a name + home town + portrait, **14 days** to
+  agree (the guide's 5 is wrong); Accept 476,768 → letter 51 "Congratulations! Your wedding … will take place on <date>",
+  the record becomes type 0x15 (the wedding) due that day.
+- **The wedding** `0x4e7c74` (type 0x15): writes merchant `+0x31` = the spouse's town (0xff single — the "married"
+  predicate; 0x5c59d0 shows "not married" while `+0x31` ≥ the count), `+0x30` spouse name index, `+0x28` her birth
+  tick, `+0x2c` the wedding tick, `+0x27` = 8, `+0x32` = 0, `+0x33` = 1; letters 35 (society) + 37 (dowry) **on the
+  day**; the dowry = 1–2 ships of class 0–3 with cargo, scaled by Σ ship+0x10 / 40000 (here a snaikka with 29 barrels,
+  at the spouse's town); the record becomes a type-7 feast in the home town.
+- **The feast** `0x4e23a4`: guests = (reputation + 39) % of the population (1,468 of 3,497); per guest grain 3, meat 2,
+  fish 2, beer 2, honey 1, wine 2 (table 0x6734e8), taken from the home Office; letter 36 ("relatively successful …
+  not all the 1468 guests were satisfactorily provided for").
+- Letters: the player's newest = `merchant+0xa` into the 16-byte pool `[0x6dd730]` (+0 date, month byte | 0x80, +4
+  type, +6 u16 next). `save:6373e7a62413` (married, 29 Aug 1358).
+
+## A land siege followed live (probe wave 13, 2026-11-15: rd-siege-live)
+
+Black Death mission, 9 Mar – 24 May 1349: Bergen (11) and Riga (20) besieged at the load (bits cleared 18 / 20 Mar),
+Cologne (5) ~10 Mar – ~5 Apr, Ladoga (22) 29 Mar – 24 Apr, **Lübeck (9) 1 – 30 Apr** (2 – 26 Apr in a pass without the
+player's voyage: the dates move with the world). The siege object's +8 is a **pointer** to the 0x650-byte record (0 =
+none; record +1491 = the town).
+- **Silent:** `0x629c60` notifies only the home town's merchant / its mayor — no letter / popup for any of these.
+  `0x633af0` sends op 139 to a player of rank ≥ 5 in the same region.
+- **Phases (record words, u16 at 2·k):** w33 (+0x42) the approach, −~260 / day (3312 at the start); then fighting
+  (byte +0x77 = 1; the army visible at the gate: infantry, 4 catapults, a siege tower). Strengths: attackers 72·w271 +
+  18·w273 + 24·w275 + 27·w277 + 280·w279; defenders 72·w281 + 18·w283 + 24·w285 + 27·w287 + 432 / 1080 per defensive
+  building. Attackers > 2 × defenders arms w30 (+0x3c) = w52 (2560); at w52/2 the town **falls**: `0x633db0` the loot,
+  op 56, `0x634c50(…, 1)`, the bit cleared. 3 × attackers < defenders (or w271 = 0) → the town wins: bit cleared at
+  once, +20 to the four mood words town+0x300..+0x306 (never seen). Then w29 (+0x3a) = 2·w53 counts down, the record
+  is freed at 0 (~24 days).
+- **Lübeck fell** (all three followed to the end fell): attackers 13/6/5/0 + 3 engines vs defenders 10/10 at the start,
+  5 + 3 vs 8 at the fall. The fall wrote coffers town+0x700 16,770 → 0 and +0x724 0 → 16,770 (the loot), goods taken
+  (good 6 1228 → 28, good 12 21930 → 3130), the per-town object +0 := the end tick (the "siege nearby" gate), +0x1018
+  low word := 0x3fdf (the prince countdown reset). Population 2847 → 2576 → 2100 (plague from 7 May).
+  `save:e5229cb5d2fe`.
+
+## Town hall: candidature, council chamber (probe wave 13, 2026-11-15: rd-town-hall)
+
+Lübeck in the Fire mission (rank 3, guild member): Town info lists the mayor and **the four placeholder candidates**
+(0xff..0xfc shown as named citizens: "The competent Lord Mayor Johann König", …), the next election 22 Nov 1358 (the
+type-2 record: Lübeck = town 9 does hold elections on this map); Hanseatic info the Alderman + the Diet 7 Sep 1358 in
+Lübeck (type-32 record; the Diet town = byte 2 of `0x6de52c`). Lübeck's town hall has an 8th entry, the Alderman's
+office (y 556).
+- **Candidature** = `merchant+0x118` (Yes / No at 580,665 / 636,665; `0x4f9360` reads it, overridden while merchant+8
+  ≠ 0). No refusal text: the candidate test `0x528cf0` just leaves the player off — home rank 3 fails (≥ 5).
+- **Council chamber** (menu gate `0x5a9780` case 4): town+0x2c8 & 0xE0 and home rank ≥ 4, then a type-46 motion record
+  due by today (`0x4da060`, voter bitmask +19) or the Diet town with a type-32 / 33 record today and the player's voter
+  bit (`0x4d9d40`). `th_page` = `s32(u32(u32(0x6cc3bc)+8)+0x18e4)` while `parch_vt == 0x67a050` (0 notices … 7
+  Alderman's office). `save:9af2897dee2e`.
+
+## The monthly rank review; the Prince at the gate (probe wave 13, 2026-11-15: rd-rank-up)
+
+- **Review** `0x4f75f0` (this = merchant, arg = town), from the daily merchant pass `0x4f7bb0` for the home town on the
+  1st (GAME_WORLD day byte = 1). Rank byte `merchant+0x39c+town`; one step per review; bytes 6 / 7 special (mayor,
+  override). A failed step → `0x4f7510` (notices 94 / 95). Thresholds — reputation `f32 merchant+0x2fc+4·town`,
+  company value `+0x46c`, guild bit `+0x468`:
+  0→1 ≥ 7 / 100k · 1→2 ≥ 12 / 200k · 2→3 ≥ 20 / 300k + guild · 3→4 ≥ 40 / 500k + guild · 4→5 ≥ 60 / 900k + guild.
+  Promotion popup "Appointed councillor — You are now a member of the council in the town of Luebeck."
+- **The reputation score** is rebuilt daily by `0x4f7bb0` (old → `+0x3c4`): min(fleet capacity / 100,000, 5) +
+  min(company value·1e-5, 5) (× `+0x464`, 1.0) in every town; +1 for the town's outrigger slot (town+0x994) if ours;
+  office workforce (office +0x2de..+0x2e2 × 0.003, weights table 0x672df0 {1.0, 0.62, 0.42}); +0.01·u16(building+4)
+  per building; `+0x32` for the spouse's town (merchant +0x31, rd-marriage); plus three per-town floats (12-byte
+  record): **stable** `+0x11c` (no decay) + **social** `+0x120` × 0.99 + **favour** `+0x124` × 0.99 (both decay 1 %
+  a day), clamped ≥ 0.
+- **Moving them (measured):** stable — a building order (`0x521900`): Hospital / Chapel +1.0 while
+  5000·(town+0x771 + +0x773) < population, School / Mint +1.0, Well +0.1. Favour — selling a good while the town's
+  stock is under its 2nd price threshold (10 loads of meat +2.0). Social — a bath bribe min(amount·1e-4, 3), once per
+  citizen; a church donation amount·0.0003 (cap: the church pool town+0x794). Bath citizens: `0x5a0830` rolls 7 % each
+  of 4 when the panel opens, reused for a day (panel +212 + 4·town). Fire save: 19.1 → 43.07 in six weeks.
+- **The town gate** (parch_vt 0x67a668; Lübeck: minimap 1170,150, gate ≈ 955,640): Presents (mayor) / Goods for sale /
+  Delivery agreements / Loan (Patrician). "The Prince is interested in the following goods:" four goods with prices
+  (spices 314, grain 119, pitch 57, pig iron 922); a delivery agreement = 6 deliveries on the 7th / 21st at a fixed
+  price. A sale raises the **prince countdown** `*0x6df270 + 4132·T + 0x1018` (the siege gate, −41 / day): 50 pitch
+  +1,024. `save:b9fb6f42e1d9` (Councillor, 1 Jul 1358).
