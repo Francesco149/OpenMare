@@ -51,7 +51,7 @@ if echo "$staged" | grep -qE '^(src/|tests/).*\.(c|h)$'; then
         echo "(bypass with: git commit --no-verify)" >&2
         exit 1
     fi
-    echo "pre-commit: $(grep -oE '[0-9]+ (passed|tests? passed|OK)' /tmp/om_tests.log | tail -1 || echo 'host suite green')"
+    echo "pre-commit: host suite green ($(grep -c '^== ' /tmp/om_tests.log) test binaries)"
 fi
 
 # --- 2b. Run the trace_studio Python tests if the studio changed ---------
