@@ -112,8 +112,9 @@ deterministic; port functions are verified against it on identical state.
   `0x5315c0` (`econ_tick_case0`: 3,102 calls / 47 scenarios, 0 divergences; hybrid PASS), ✅ the office-presence tracker `0x535450` (`mtrack_daily`,
   same totals; hybrid PASS); ✅ **the save WRITER** (`src/worldwrite.c`: `.pat` 0x549cc0 + the seven block writers + sizers, `.pst` 0x54d870 — 23
   hooks, retail-layout memory behind a mem seam: 57 in-game saves / 41 scenarios, 0 divergences; hybrid PASS 57/57; host
-  round trip of all 167 retail-written saves byte-exact, quirk #110 masked) — next for it: the implode side of the codec
-  (`FUN_0054c410` → `0x6381e0`) so the port can write a save file itself, ✅ the daily statistics roll `0x54de90` (`stats_daily`: 3,219 calls / 51 scenarios, 0 divergences; hybrid PASS 57/57); per-entity totals recorded: convoy_move_step 182,834 sampled calls / 42 scenarios, ship_move_step 73,687 / 42, 0 divergences.
+  round trip of all 167 retail-written saves byte-exact, quirk #110 masked) — and ✅ the compressor
+  (`FUN_0054c410` → `0x6381e0`, `savegame_compress`: all 334 corpus streams re-packed byte-exact; the port writes every
+  `.pst` file whole), ✅ the daily statistics roll `0x54de90` (`stats_daily`: 3,219 calls / 51 scenarios, 0 divergences; hybrid PASS 57/57); per-entity totals recorded: convoy_move_step 182,834 sampled calls / 42 scenarios, ship_move_step 73,687 / 42, 0 divergences.
 - ☐ Port post-load gaps the loader check pinned down (they matter once `worldstate` drives the sim from a
   save): the NAMES block's merchant fixups (`FUN_004f6420` / `FUN_004f6450`: name pointers +0xe4/+0xe8,
   and merchant +0x1c bit 7 := `+0x1a == 0`), the shared-route re-solve (`FUN_00445010` → ship +0x24 /

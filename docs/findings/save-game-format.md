@@ -122,7 +122,7 @@ CPR by name (`cpr.py extract … --pattern '*missav/…'`), no live game needed.
 
 The save request (`FUN_005472f0`, from the op-queue drain) sizes the state (`FUN_00549c60` = the seven block sizers +
 124), allocates that many bytes, serializes (`FUN_00549cc0`), compresses (`FUN_0054c410` → `FUN_006381e0`, the
-implode side of the codec — not ported yet) and writes `<dir>\<name>.pat`; then the same for the `.pst`
+compressor side of the codec — ported, below) and writes `<dir>\<name>.pat`; then the same for the `.pst`
 (`FUN_0054d7f0` / `FUN_0054d870`). The dirs: `save\Kam` (settings +0xd == 5), `save\Ein` (3), `save\Mehr` (< 3).
 
 `.pat` stream: `0x0085AFFE` (version 0x85) · the 0x4c settings record (refreshed first: +0x1a/+0x1b/+0x1c from
@@ -580,6 +580,34 @@ real-fixture block skips when absent.
 > `tests/test_savegame.c`. Quirk #90. Refs: `p3-lib/p3-rou` (codec cross-check),
 > `p3modding.github.io/.../rou.md`.
 
+
+## The compressor — `FUN_0054c410` → `FUN_006381e0` (PORTED, 2026-11-15)
+
+The save writer `FUN_005472f0` packs its `sizer`-many bytes with `FUN_0054c410(src, dst, len)` into a `len + 4`
+buffer and writes the returned count — the file is exactly the compressor's output. `FUN_0054c410` mallocs two work
+tables (0x40000 = 0x10000 head dwords, 0x17e8 = 510 nodes × 12) and calls `FUN_006381e0`, hand-written asm
+(pusha / popa, register arguments, globals 0x6c7b20..0x6c7cb8):
+
+- **Hash chains, a 510-position window.** One chain per u16 key `in[i] | in[i+1] << 8` (exact, no collisions); every
+  input position is inserted once, in order, at its chain's head (`0x638434`); after 510 inserts the ring slot's old
+  node — the oldest, a chain's tail — is unlinked first. Distances therefore stay ≤ 509 = the type-7 maximum.
+- **A token at i** (`0x6384d4`): if `in[i] == in[i+1]` and at least 3 equal bytes follow on, a literal + a
+  distance-0 copy of the run (no chain search). Else the chain walk: each candidate already matches 2 bytes; extend;
+  a candidate reaching the input's end is taken at once; otherwise the FIRST longest wins (strictly longer replaces).
+  No chain → a literal. No length cap. The caller inserts every position the token covers.
+- **Encoding** = the decoder's inverse: distance `d = i − src − 1` → type t by ranges 1/5/13/29/61/125/253, value
+  `((d − (2^(t+1) − 2)) << 4) | t << 1 | 1` in 5 + t bits; length − 2 as all-ones groups of e = 2, 3, … bits (the mask
+  table 0x6c7bcc = 2^e − 1, 32 entries). Bits LSB-first into 32-bit words (`0x638728`).
+- **Stored fallback:** `len < 16`, or a word store that brings the output to ≥ `len` bytes — the bit writer then
+  rewrites its caller's return address to `0x63826c` (header `−len` + the raw bytes). The final partial word is always
+  stored, a zero word when the cursor sits on a boundary. The first word is the header (`len`, 32 bits).
+
+**Verified offline** (`tests/test_savegame.c` `test_recompress`): every in-game save of the scenario corpus
+(`make -C tests ww-fixtures`: 167 `.pat` + 167 `.pst`, all compressed, ratios 0.05–0.50) decompressed and re-packed
+byte for byte. `tests/test_worldwrite.c` now also packs the port's writer output: all 167 `.pst` FILES equal
+retail's (the one slack byte past the stream is retail's uninitialized malloc byte, taken from the file); no `.pat`
+can, since each holds bytes the loader re-derives (quirk #110) that the reader's image does not carry. Port:
+`savegame_compress` in `src/savegame.{c,h}`.
 
 ## Campaign saves in the corpus (probe wave 7, 2026-11-14)
 

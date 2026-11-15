@@ -135,3 +135,216 @@ fail:
     free(buf);
     return 0;
 }
+
+/* ══ the compressor: FUN_0054c410 → FUN_006381e0 (hand-written asm) ═════════
+ *
+ * The save writer FUN_005472f0 serializes the state into a buffer of `len`
+ * bytes and packs it with FUN_0054c410(src, dst, len) into a `len + 4` buffer;
+ * the file is exactly the returned byte count. FUN_0054c410 mallocs the two
+ * work tables and calls FUN_006381e0, a pusha/popa asm routine over globals
+ * @ 0x6c7b20..0x6c7cb8, register calling conventions:
+ *   0x6382a4  init: the head table (0x10000 dwords @ [0x6c7b30], one chain per
+ *             u16 key = in[i] | in[i+1] << 8) zeroed, cursors reset
+ *   0x638434  insert(esi): a node of the 510-node ring @ [0x6c7b34] (12 bytes:
+ *             {pos, next = older, prev = newer}) at the head of its key's
+ *             chain; once 510 inserts are done the slot's old node — the
+ *             oldest, i.e. a chain's tail — is unlinked first
+ *   0x6384d4  one token at esi; returns ecx = how many positions to insert
+ *   0x638728  the bit writer (eax = value, edx = bit count), LSB-first into
+ *             32-bit words; a word store that brings the output to >= len
+ *             unwinds into 0x638274: the STORED form (header = -len, raw bytes)
+ *   0x638274  stored (also for len < 16)
+ * Every distinctive choice below is the asm's: the run shortcut (in[i] ==
+ * in[i+1] with >= 3 equal bytes → a literal + a distance-0 copy, no chain
+ * search), the chain walk keeping the FIRST longest match (strictly longer
+ * replaces) and stopping at a match that reaches the end, no length cap, the
+ * trailing literal when one byte is left, and the final word always stored
+ * (a zero word when the bit cursor sits on a word boundary).
+ */
+#define SGC_RING 510                    /* 0x1fe: nodes in the ring @ [0x6c7b34] */
+
+typedef struct { size_t pos; int next, prev; } sgc_node_t;   /* -1 = retail's NULL */
+
+typedef struct {
+    const uint8_t *in;
+    size_t         len;
+    uint8_t       *out;
+    size_t         written;             /* 0x6c7b2c */
+    uint32_t       acc;                 /* 0x6c7b54 */
+    unsigned       bitpos;              /* 0x6c7b50 */
+    int           *heads;               /* [0x6c7b30], 0x10000 entries */
+    sgc_node_t     ring[SGC_RING];      /* [0x6c7b34] */
+    int            slot;                /* 0x6c7b48 */
+    size_t         count;               /* 0x6c7b4c: inserts so far */
+} sgc_t;
+
+static void sgc_store32(uint8_t *p, uint32_t v)
+{
+    p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24);
+}
+
+/* 0x638728; returns 0 when retail unwinds to the stored form */
+static int sgc_put(sgc_t *c, uint32_t v, unsigned n)
+{
+    c->acc |= v << c->bitpos;           /* bitpos < 32 here */
+    c->bitpos += n;
+    if (c->bitpos < 32)
+        return 1;
+    sgc_store32(c->out + c->written, c->acc);
+    c->written += 4;
+    if (c->len <= c->written)
+        return 0;
+    if (c->bitpos == 32) {
+        c->bitpos = 0;
+        c->acc = 0;
+    } else {
+        c->bitpos -= 32;
+        c->acc = v >> (n - c->bitpos);
+    }
+    return 1;
+}
+
+static unsigned sgc_key(const sgc_t *c, size_t i)
+{
+    /* retail word-loads [esi]; at i == len - 1 (only a node inserted by a match
+     * that reaches the end, never searched afterwards) it reads one byte past the
+     * input — any value is output-neutral */
+    return c->in[i] | (i + 1 < c->len ? (unsigned)c->in[i + 1] << 8 : 0u);
+}
+
+/* 0x638434 (+ the caller's inc [0x6c7b4c]) */
+static void sgc_insert(sgc_t *c, size_t i)
+{
+    if (c->count >= SGC_RING) {
+        if (c->slot == SGC_RING)
+            c->slot = 0;
+        sgc_node_t *r = &c->ring[c->slot];
+        if (r->prev >= 0)
+            c->ring[r->prev].next = -1;
+        else
+            c->heads[sgc_key(c, r->pos)] = -1;
+    }
+    unsigned k = sgc_key(c, i);
+    int old = c->heads[k];
+    if (old >= 0)
+        c->ring[old].prev = c->slot;
+    c->heads[k] = c->slot;
+    c->ring[c->slot].pos = i;
+    c->ring[c->slot].next = old;
+    c->ring[c->slot].prev = -1;
+    c->slot++;
+    c->count++;
+}
+
+/* 0x6384d4: one token at *pi (the run shortcut advances it by one); returns the
+ * number of positions the caller inserts, 0 = unwind to stored */
+static size_t sgc_token(sgc_t *c, size_t *pi)
+{
+    const uint8_t *in = c->in;
+    size_t i = *pi, src = 0, mlen = 0;
+
+    if (in[i] == in[i + 1]) {
+        size_t n = 1;
+        for (size_t p = i + 2; p < c->len && in[p] == in[i + n]; p++)
+            n++;
+        if (n >= 2) {
+            src = i;
+            mlen = n;
+            if (!sgc_put(c, (uint32_t)in[i] << 1, 9))
+                return 0;
+            sgc_insert(c, i);
+            *pi = ++i;
+            goto encode;
+        }
+    }
+    int node = c->heads[sgc_key(c, i)];
+    if (node < 0)
+        return sgc_put(c, (uint32_t)in[i] << 1, 9) ? 1 : 0;
+    do {
+        size_t p0 = c->ring[node].pos, n = 2;
+        for (size_t p = i + 2;; p++, n++) {
+            if (p >= c->len) {
+                src = p0;
+                mlen = n;
+                goto encode;
+            }
+            if (in[p] != in[p0 + n])
+                break;
+        }
+        if (mlen < n) {
+            src = p0;
+            mlen = n;
+        }
+        node = c->ring[node].next;
+    } while (node >= 0);
+
+encode:;
+    /* distance d = i - src - 1 → flag 1, type t (3 bits), t + 1 raw bits above base 2^(t+1) - 2 */
+    uint32_t d = (uint32_t)(i - src - 1);
+    unsigned t = 0;
+    while (t < 7 && d > (2u << (t + 1)) - 3u)   /* 1, 5, 13, 29, 61, 125, 253 */
+        t++;
+    uint32_t base = (2u << t) - 2u;
+    if (!sgc_put(c, ((d - base) << 4) | (t << 1) | 1u, 5 + t))
+        return 0;
+    /* count - 2 as all-ones groups of e = 2, 3, … bits (masks @ 0x6c7bcc) */
+    uint32_t rest = (uint32_t)(mlen - 2);
+    unsigned e = 2;
+    while (rest >= (1u << e) - 1u) {
+        rest -= (1u << e) - 1u;
+        if (!sgc_put(c, (1u << e) - 1u, e))
+            return 0;
+        e++;
+    }
+    if (!sgc_put(c, rest, e))
+        return 0;
+    return mlen;
+}
+
+static size_t sgc_stored(const uint8_t *src, size_t len, uint8_t *dst)
+{
+    sgc_store32(dst, (uint32_t)-(int32_t)len);  /* 0x638274 */
+    for (size_t i = 0; i < len; i++)
+        dst[4 + i] = src[i];
+    return len + 4;
+}
+
+size_t savegame_compress(const uint8_t *src, size_t len, uint8_t *dst)
+{
+    if (len < 16)
+        return sgc_stored(src, len, dst);
+    sgc_t *c = malloc(sizeof *c);
+    int *heads = malloc(0x10000 * sizeof *heads);
+    if (!c || !heads) {
+        free(c);
+        free(heads);
+        return 0;
+    }
+    for (size_t k = 0; k < 0x10000; k++)
+        heads[k] = -1;
+    *c = (sgc_t){ .in = src, .len = len, .out = dst, .heads = heads };
+
+    size_t i = 0;
+    if (!sgc_put(c, (uint32_t)len, 32) || !sgc_put(c, (uint32_t)src[0] << 1, 9))
+        goto stored;
+    sgc_insert(c, i++);
+    do {
+        size_t n = sgc_token(c, &i);
+        if (!n)
+            goto stored;
+        while (n--)
+            sgc_insert(c, i++);
+    } while (i < len - 1);
+    if (i != len && !sgc_put(c, (uint32_t)src[i] << 1, 9))
+        goto stored;
+    sgc_store32(c->out + c->written, c->acc);   /* always one more word */
+    size_t w = c->written + 4;
+    free(heads);
+    free(c);
+    return w;
+
+stored:
+    free(heads);
+    free(c);
+    return sgc_stored(src, len, dst);
+}
