@@ -26,7 +26,7 @@ The FRONT's optional item, done as an experiment (`tools/rhost/rh_ddraw.c`, off 
   CRT TLS index, DEV contents, one quirk-#98 stack byte). det PASS (rh-newgame, rd-loan-default with byte-identical
   saves), snap-test PASS. Speed +4% on the corpus (319 vs 307 fps), +25% at boot. Host equality: unchanged (bunker vs
   Windows ~880k dwords either way) — the wrapper is not where wine and Windows part.
-- Next (owner): make it the default (re-bless state_sem everywhere) or keep it optional.
+- Owner decision: it stays optional (not the default) unless it becomes more useful later.
 
 ---
 

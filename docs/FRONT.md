@@ -141,7 +141,8 @@ deterministic; port functions are verified against it on identical state.
   engine `0x552d90` / `0x556680` (asm still there). pm123's export had none.
 - ☐ rhost `--own-ddraw` (own DirectDraw + the wrapper's window layer emulated, `rh_ddraw.c`; PROGRESS 2026-11-15
   late): corpus 58/58 same rng / frames / fb, det + snap-test PASS, +4% speed; state_sem differs by host artifacts only.
-  Making it the DEFAULT = re-bless every expected.json (state_sem) — the owner's call. Host equality is NOT helped by it
+  Owner (2026-11-15): stays OPTIONAL, not the default — revisit only if it becomes more useful (defaulting = re-bless every
+  expected.json's state_sem). Host equality is NOT helped by it
   (bunker vs Windows ~880k dwords either way). Not emulated: the wrapper's WH_MOUSE hook mapping (retail never asks),
   the gamma-control interface (fb equal without it).
 
