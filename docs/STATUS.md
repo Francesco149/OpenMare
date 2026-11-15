@@ -185,6 +185,16 @@ deterministic; port functions are verified against it on identical state.
   bookkeeping is unbalanced around the wrapper's subclass calls; fix that (bound / audit g_depth), then retry. Then
   re-file loan-default (`rd file loan-default rd-loan-default`; start blob = rd-grant-loan's end 15af646f…).
   Tool: `--trap VA` now logs the deep return chain with stack slots (`trap VA chain ret@slot<…`).
+  2026-11-15 retry (arrays bounded now): handing the wrapper `retail_proc(old)` from `wr_SetWindowLongA` kills EVERY
+  run at frame 0 with 0xC000001D at 0x5e04ef79 — inside rh_scrub's thunk space, 0x47 bytes BEFORE the reverse thunk
+  0x5e04efc0 (edi/ecx), esp on the RETAIL stack (0x58fff758), reached from user32's CallWindowProc (75b5931d ←
+  wrapper 01044521). So the wrapper calls the thunk through CallWindowProcA from the retail stack, and control lands
+  mid-thunk-space: suspect user32 treating the value as a WNDPROC handle / the A↔W thunking path, or a jump into a
+  neighbouring thunk. Next: dump the code bytes around the fault (the crash handler now logs illegal-instruction
+  faults), try `--trap 0x5e04efc0`. If this stays brittle, the clean exit is OUR OWN DirectDraw7/D3D7 layer instead of
+  GOG's wrapper (owner OK'd shipping one): it would remove the subclass, the system-stack proc and the wrapper's host
+  differences at once; cost: the SGL's DirectDraw surface / blit / lock subset (docs/findings/ddraw-dll.md) on GDI or
+  D3D9 for --show, nothing for headless.
 
 ### Human queue
 1. The next chained play: `python3 tools/rhost/rhost.py record rh-route-1 --from rh-voyage-1` (the window

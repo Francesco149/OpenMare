@@ -491,7 +491,11 @@ static LONG CALLBACK crash_veh(EXCEPTION_POINTERS *e)
                (unsigned)(uintptr_t)e->ExceptionRecord->ExceptionAddress, b);
         return EXCEPTION_CONTINUE_SEARCH;
     }
-    if (e->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION || n++ >= 8) return EXCEPTION_CONTINUE_SEARCH;
+    DWORD xc = e->ExceptionRecord->ExceptionCode;   /* AV + the faults that otherwise end a run with no trace */
+    if ((xc != EXCEPTION_ACCESS_VIOLATION && xc != EXCEPTION_ILLEGAL_INSTRUCTION && xc != EXCEPTION_PRIV_INSTRUCTION &&
+         xc != EXCEPTION_STACK_OVERFLOW) || n++ >= 8) return EXCEPTION_CONTINUE_SEARCH;
+    if (xc != EXCEPTION_ACCESS_VIOLATION) rh_log("fault %08lx f%u at %08x (below: its registers)\n", (unsigned long)xc, g_frame,
+                                                  (unsigned)(uintptr_t)e->ExceptionRecord->ExceptionAddress);
     CONTEXT *c = e->ContextRecord;
     char b[160]; int o = 0; uint32_t *fp = (uint32_t *)(uintptr_t)c->Ebp;
     uintptr_t lo = c->Esp, hi = c->Esp + 0x100000;
