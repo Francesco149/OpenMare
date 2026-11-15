@@ -175,13 +175,17 @@ OBJS_MTRACK := build/mtrack.o build/worldtick.o build/worldstate.o \
                build/economy.o build/ships.o build/test_mtrack.o
 OUT_MTRACK  := build/run_mtrack
 
+# --- test: stats (the daily statistics roll, FUN_0054de90; synthetic world + fake heap) ---
+OBJS_STATS := build/stats.o build/worldtick.o build/test_stats.o
+OUT_STATS  := build/run_stats
+
 TEST_BINS := $(OUT_GLCFG) $(OUT_ANCHOR) $(OUT_VIEW) $(OUT_MENUSCENE) \
              $(OUT_TOWN) $(OUT_TOWNREC) $(OUT_WORLD) $(OUT_NAVMAP) $(OUT_TOW) \
              $(OUT_WORLDCAM) $(OUT_SEGTRACE) $(OUT_CREATURE) $(OUT_WORLDSIMOBJ) \
              $(OUT_WORLDTICK) $(OUT_SHIPS) $(OUT_ECONOMY) $(OUT_OFFICE) \
              $(OUT_TRADEOP) $(OUT_TRADEBOOK) $(OUT_OPQUEUE) $(OUT_TRADEWIN) \
              $(OUT_WAREHOUSE) $(OUT_OUTFITTING) $(OUT_SAVEGAME) $(OUT_WORLDSAVE) \
-             $(OUT_WORLDSTATE) $(OUT_ECONTICK) $(OUT_MTRACK)
+             $(OUT_WORLDSTATE) $(OUT_ECONTICK) $(OUT_MTRACK) $(OUT_STATS)
 DEPS := $(OBJS_GLCFG:.o=.d) $(OBJS_ANCHOR:.o=.d) $(OBJS_VIEW:.o=.d) \
         $(OBJS_MENUSCENE:.o=.d) $(OBJS_TOWN:.o=.d) $(OBJS_TOWNREC:.o=.d) \
         $(OBJS_WORLD:.o=.d) $(OBJS_NAVMAP:.o=.d) $(OBJS_TOW:.o=.d) \
@@ -191,7 +195,7 @@ DEPS := $(OBJS_GLCFG:.o=.d) $(OBJS_ANCHOR:.o=.d) $(OBJS_VIEW:.o=.d) \
         $(OBJS_TRADEBOOK:.o=.d) $(OBJS_OPQUEUE:.o=.d) $(OBJS_TRADEWIN:.o=.d) \
         $(OBJS_WAREHOUSE:.o=.d) $(OBJS_OUTFITTING:.o=.d) $(OBJS_SAVEGAME:.o=.d) \
         $(OBJS_WORLDSAVE:.o=.d) $(OBJS_WORLDSTATE:.o=.d) $(OBJS_ECONTICK:.o=.d) \
-        $(OBJS_MTRACK:.o=.d)
+        $(OBJS_MTRACK:.o=.d) $(OBJS_STATS:.o=.d)
 
 .PHONY: all run clean fixtures
 all: $(TEST_BINS)
@@ -382,6 +386,9 @@ $(OUT_ECONTICK): $(OBJS_ECONTICK)
 
 $(OUT_MTRACK): $(OBJS_MTRACK)
 	$(CC) $(LDFLAGS) -o $@ $(OBJS_MTRACK) -lm
+
+$(OUT_STATS): $(OBJS_STATS)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_STATS) -lm
 
 build:
 	@mkdir -p $@

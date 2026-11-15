@@ -20,6 +20,7 @@
 #include "warehouse.h"
 #include "office.h"
 #include "mtrack.h"
+#include "stats.h"
 #include "worldsave.h"
 #include <math.h>
 
@@ -981,6 +982,50 @@ static void __attribute__((thiscall)) w_mtrack(void *sub, uint32_t tick)
     else if (d < 0) h->skipped++;
 }
 
+/* ---- FUN_0054de90 the daily statistics roll (src/stats.c stats_daily), from the world tick ----
+ * __thiscall on the STATISTICS object 0x6dfc90, no args, returns the year flag. The records ARE retail heap memory:
+ * addresses map to themselves, allocation / free are retail's operator new / delete in the port's (= retail's)
+ * order, the two merchant helpers are retail's (0x4f9580 / 0x4f73d0). */
+#define SR_OBJ 0x6dfc90u
+static uint8_t *sr_mem(void *c, uint32_t a) { (void)c; return (uint8_t *)(uintptr_t)a; }
+static uint32_t sr_alloc(void *c, uint32_t n) { (void)c; return (uint32_t)(uintptr_t)((void *(__cdecl *)(unsigned))(uintptr_t)0x64f7b9u)(n); }
+static void sr_free(void *c, uint32_t a) { (void)c; ((void (__cdecl *)(void *))(uintptr_t)0x64f7e2u)((void *)(uintptr_t)a); }
+static int16_t sr_4f9580(void *c, uint8_t m, uint8_t home)
+{ (void)c; return ((int16_t (__attribute__((thiscall)) *)(void *, unsigned))(uintptr_t)0x4f9580u)((void *)(uintptr_t)(G32(0x6de4a0u + 0x78) + m * 0x650u), home); }
+static int16_t sr_4f73d0(void *c, uint8_t m)
+{ (void)c; return (int16_t)((int64_t (__attribute__((thiscall)) *)(void *))(uintptr_t)0x4f73d0u)((void *)(uintptr_t)(G32(0x6de4a0u + 0x78) + m * 0x650u)); }
+typedef struct { int ret; } sr_ctx_t;
+static void sr_retail(void *c) { ((sr_ctx_t *)c)->ret = (uint8_t)((char (__attribute__((thiscall)) *)(void *))(uintptr_t)0x54de90u)((void *)SR_OBJ); }
+static int g_sr_port_ret;
+static void sr_port(void *c)
+{
+    (void)c;
+    stats_env_t env = { 0 };
+    env.mem = sr_mem; env.alloc = sr_alloc; env.free = sr_free;
+    env.merchant_4f9580 = sr_4f9580; env.merchant_4f73d0 = sr_4f73d0;
+    env.pool20 = (const uint8_t *)(uintptr_t)G32(0x6de4a0u + 0x70);
+    env.pool20_count = G16(0x6de4a0u + 0x06);
+    env.side_count = G16(0x6dd7a0u + 0xf2);
+    gameworld_t gw = gw_view();
+    gw.clockword = G32(0x6de4a0u + 0x04);
+    g_sr_port_ret = stats_daily((uint8_t *)(uintptr_t)SR_OBJ, &gw, &env);
+}
+static char __attribute__((thiscall)) w_stats_daily(void *obj)
+{
+    hook_t *h = rh_hook_find("stats_daily");
+    sr_ctx_t c = { 0 };
+    h->calls++;
+    if (obj != (void *)SR_OBJ) { rh_hook_diverged(h, "this %p is not the statistics object", obj); sr_retail(&c); return (char)c.ret; }
+    if (h->mode == 2) { sr_port(&c); return (char)g_sr_port_ret; }
+    if (rh_in_shadow()) { sr_retail(&c); return (char)c.ret; }
+    char why[512];
+    int d = rh_shadow_ex(h->name, sr_retail, sr_port, &c, why, sizeof why);
+    if (d > 0) rh_hook_diverged(h, "tick %u — %s", G32(0x6de4a0u + 0x14), why);
+    else if (d == 0 && c.ret != g_sr_port_ret) rh_hook_diverged(h, "returns retail %d port %d", c.ret, g_sr_port_ret);
+    else if (d < 0) h->skipped++;
+    return (char)c.ret;
+}
+
 static hook_t HOOKS[] = {
     { "econ_price_sell", 0x52e1d0u, (void *)w_econ_sell, (void *)w_econ_sell, 0, 0, 0, 0, "" },
     { "econ_price_buy",  0x52e430u, (void *)w_econ_buy,  (void *)w_econ_buy,  0, 0, 0, 0, "" },
@@ -999,6 +1044,7 @@ static hook_t HOOKS[] = {
     { "ships_tick", 0x506720u, (void *)w_ships_tick, (void *)w_ships_tick, 0, 0, 0, 0, "" },
     { "econ_tick_case0", 0x5315c0u, (void *)w_econ_case0, (void *)w_econ_case0, 0, 0, 0, 0, "" },
     { "mtrack_daily", 0x535450u, (void *)w_mtrack, (void *)w_mtrack, 0, 0, 0, 0, "" },
+    { "stats_daily", 0x54de90u, (void *)w_stats_daily, (void *)w_stats_daily, 0, 0, 0, 0, "" },
     /* the save loader, compare-after (rh_wscheck.c; shadow only) */
     { "ws_pat",       0x549f40u, (void *)rh_ws_pat,       NULL, 0, 0, 0, 0, "", 0 },
     { "ws_gw",        0x52fb60u, (void *)rh_ws_gw,        NULL, 0, 0, 0, 0, "", 0 },

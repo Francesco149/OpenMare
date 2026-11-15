@@ -3906,3 +3906,15 @@ wreck in the same tick. Likewise a chase step `FUN_0050b030` that intervened lea
 
 > 📍 `src/ships.c` sea_walk; asm 0x506cc3 (the only `lea ebx,[esi+6]`), 0x506e96 / 0x5070cf (no cursor move).
 
+## 109. The statistics history averages raw float BITS as integers, and never divides two float sums
+
+The daily statistics roll's 112-byte merchant entries (`FUN_0054c520` capture, `FUN_0054c810` add, `FUN_0054c940`
+average — docs/findings/game-world-tick.md §"FUN_0054de90"): three fields are copied from the merchant as raw float bits
+(+0x08 ← merchant +0x484, +0x50 ← +0x470, +0x60 ← +0x474) and then summed as 32-bit INTEGERS and averaged with `idiv`
+(+0x50) / `div` (+0x60) — the week / month / year values of those fields are meaningless bit soup. +0x14 / +0x18
+(floats from +0x49c / +0x4a0) are summed as floats but the average never divides them: weekly / monthly entries hold
+7× / ~30× the daily value. Also: merchant +0x498 is read every day but never zeroed (the other accumulators are).
+Porting note: the per-good weight table 0x673a18 must be taken as BIT PATTERNS — the decimal 0.0275f rounds one ulp
+below retail's 0x3ce147af, which surfaced as 1-ulp divergences in 9 of 3,219 shadowed days.
+
+> 📍 `src/stats.c`.

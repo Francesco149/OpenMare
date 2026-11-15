@@ -6,17 +6,17 @@
   "non_thunk_functions": 7235,
   "engine_proper_functions": 5527,
   "library_tail_functions": 1708,
-  "tested": 273,
+  "tested": 286,
   "ported": 46,
-  "unported": 6916,
+  "unported": 6903,
   "orphan_refs_not_in_function_table": 38,
-  "touched": 319,
-  "pct_touched": 5.5,
-  "pct_tested": 4.7,
-  "engine_proper_touched": 303,
+  "touched": 332,
+  "pct_touched": 5.7,
+  "pct_tested": 4.9,
+  "engine_proper_touched": 316,
   "bytes_total": 2165454,
-  "bytes_touched": 179973,
-  "pct_bytes_touched": 8.3
+  "bytes_touched": 183171,
+  "pct_bytes_touched": 8.5
  },
  "orphan_refs": [
   "0x004027",
@@ -26528,8 +26528,10 @@
    "size": 178,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/stats.h"
+   ]
   },
   {
    "va": "0x4f7490",
@@ -26874,8 +26876,10 @@
    "size": 61,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/stats.h"
+   ]
   },
   {
    "va": "0x4f95c0",
@@ -32259,8 +32263,10 @@
    "size": 16,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/stats.h"
+   ]
   },
   {
    "va": "0x5303c0",
@@ -35231,8 +35237,10 @@
    "size": 14,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/stats.h"
+   ]
   },
   {
    "va": "0x54c4d0",
@@ -35269,8 +35277,11 @@
    "size": 740,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/stats.c",
+    "src/stats.h"
+   ]
   },
   {
    "va": "0x54c810",
@@ -35278,8 +35289,11 @@
    "size": 295,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/stats.c",
+    "src/stats.h"
+   ]
   },
   {
    "va": "0x54c940",
@@ -35287,8 +35301,11 @@
    "size": 218,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/stats.c",
+    "src/stats.h"
+   ]
   },
   {
    "va": "0x54ca20",
@@ -35298,6 +35315,8 @@
    "lib": false,
    "status": "tested",
    "src": [
+    "src/stats.c",
+    "src/stats.h",
     "src/worldsave.c"
    ]
   },
@@ -35348,8 +35367,11 @@
    "size": 421,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/stats.c",
+    "src/stats.h"
+   ]
   },
   {
    "va": "0x54d010",
@@ -35359,6 +35381,8 @@
    "lib": false,
    "status": "tested",
    "src": [
+    "src/stats.c",
+    "src/stats.h",
     "src/worldsave.h"
    ]
   },
@@ -35408,8 +35432,11 @@
    "size": 441,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/stats.c",
+    "src/stats.h"
+   ]
   },
   {
    "va": "0x54d390",
@@ -35417,8 +35444,11 @@
    "size": 594,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/stats.c",
+    "src/stats.h"
+   ]
   },
   {
    "va": "0x54d660",
@@ -35426,8 +35456,11 @@
    "size": 91,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/stats.c",
+    "src/stats.h"
+   ]
   },
   {
    "va": "0x54d6c0",
@@ -35435,8 +35468,11 @@
    "size": 74,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/stats.c",
+    "src/stats.h"
+   ]
   },
   {
    "va": "0x54d710",
@@ -35444,8 +35480,11 @@
    "size": 55,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/stats.c",
+    "src/stats.h"
+   ]
   },
   {
    "va": "0x54d750",
@@ -35534,6 +35573,8 @@
    "status": "tested",
    "src": [
     "src/mtrack.h",
+    "src/stats.c",
+    "src/stats.h",
     "src/worldsave.c",
     "src/worldsave.h",
     "src/worldtick.h"

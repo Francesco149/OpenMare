@@ -14,12 +14,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **5527** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 1708
 - non-thunk engine functions total: 7235 (of 7812 incl. thunks)
-- touched: **319** (5.5% of engine-proper) — tested 273, ported 46
-- code bytes touched: **8.3%** (179,973 / 2,165,454 B of engine-proper)
-- unported: **6916**
+- touched: **332** (5.7% of engine-proper) — tested 286, ported 46
+- code bytes touched: **8.5%** (183,171 / 2,165,454 B of engine-proper)
+- unported: **6903**
 - orphan refs in src/ not in this table: 38 (34 are SGL-DLL `0x05*`, 4 other)
 
-## tested (273) — ported + host unit suite
+## tested (286) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -75,10 +75,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4f6420 | sub_4F6420 | 46 | worldsave.c, worldsave.h |
 | 0x4f6450 | sub_4F6450 | 27 | worldsave.c, worldsave.h |
 | 0x4f6fa0 | merchant_core_read_4F6FA0 | 789 | worldsave.c, worldsave.h |
+| 0x4f73d0 | sub_4F73D0 | 178 | stats.h |
 | 0x4f8690 | trade_book_sale_4F8690 | 423 | trade_book.c, trade_book.h, trade_op.h |
 | 0x4f8840 | trade_book_purchase_4F8840 | 413 | trade_book.c, trade_book.h, trade_op.h |
 | 0x4f9050 | sub_4F9050 | 193 | ships.h |
 | 0x4f9220 | econ_merchant_favour_decay_4F9220 | 82 | econ_tick.c, econ_tick.h |
+| 0x4f9580 | sub_4F9580 | 61 | stats.h |
 | 0x4f9770 | tow_header_size_4F9770 | 437 | tow.c, tow.h, worldsave.c (+1) |
 | 0x4f9b40 | sub_4F9B40 | 307 | tow.c, tow.h, worldload.h |
 | 0x4fcfe0 | sub_4FCFE0 | 55 | worldsave.c |
@@ -191,6 +193,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x52e430 | econ_price_buy_52E430 | 713 | economy.c, economy.h |
 | 0x52f3e0 | econ_solve_affordable_52F3E0 | 313 | economy.c, economy.h |
 | 0x52fb60 | worldsave_gw_read_52FB60 | 1741 | worldsave.c, worldsave.h |
+| 0x5303b0 | sub_5303B0 | 16 | stats.h |
 | 0x5303c0 | merchant_at_5303C0 | 24 | econ_tick.c, minimap.c, trade_op.h (+1) |
 | 0x530400 | office_at_530400 | 40 | mtrack.c |
 | 0x5308a0 | sub_5308A0 | 1168 | office.c, office.h, op_queue.c (+3) |
@@ -224,16 +227,26 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x548ca0 | sub_548CA0 | 869 | ships.h |
 | 0x549f40 | sub_549F40 | 975 | worldsave.c, worldsave.h |
 | 0x54aa70 | sub_54AA70 | 97 | op_queue.c, op_queue.h, ships.h (+1) |
+| 0x54c4c0 | sub_54C4C0 | 14 | stats.h |
 | 0x54c500 | sub_54C500 | 24 | worldsave.c |
-| 0x54ca20 | sub_54CA20 | 278 | worldsave.c |
+| 0x54c520 | sub_54C520 | 740 | stats.c, stats.h |
+| 0x54c810 | sub_54C810 | 295 | stats.c, stats.h |
+| 0x54c940 | sub_54C940 | 218 | stats.c, stats.h |
+| 0x54ca20 | sub_54CA20 | 278 | stats.c, stats.h, worldsave.c |
 | 0x54cb40 | sub_54CB40 | 69 | worldsave.c, worldsave.h |
 | 0x54ccc0 | sub_54CCC0 | 344 | worldsave.c |
-| 0x54d010 | sub_54D010 | 13 | worldsave.h |
+| 0x54ce20 | sub_54CE20 | 421 | stats.c, stats.h |
+| 0x54d010 | sub_54D010 | 13 | stats.c, stats.h, worldsave.h |
 | 0x54d020 | sub_54D020 | 46 | worldsave.h |
 | 0x54d100 | pst_list_read_54D100 | 205 | worldsave.c |
+| 0x54d1d0 | sub_54D1D0 | 441 | stats.c, stats.h |
+| 0x54d390 | sub_54D390 | 594 | stats.c, stats.h |
+| 0x54d660 | sub_54D660 | 91 | stats.c, stats.h |
+| 0x54d6c0 | sub_54D6C0 | 74 | stats.c, stats.h |
+| 0x54d710 | sub_54D710 | 55 | stats.c, stats.h |
 | 0x54da60 | sub_54DA60 | 911 | worldsave.c, worldsave.h |
 | 0x54ddf0 | sub_54DDF0 | 160 | worldsave.c, worldsave.h |
-| 0x54de90 | sub_54DE90 | 733 | mtrack.h, worldsave.c, worldsave.h (+1) |
+| 0x54de90 | sub_54DE90 | 733 | mtrack.h, stats.c, stats.h (+3) |
 | 0x5512a0 | sub_5512A0 | 47 | creature.c, worldrender.c |
 | 0x558770 | sub_558770 | 1415 | creature.c, creature.h |
 | 0x558e90 | sub_558E90 | 19 | creature.c |

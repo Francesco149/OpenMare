@@ -568,7 +568,7 @@ STATISTICS object (rd-views-survey: its +0x1c list is the player's history `[0x6
   by the number of nodes actually summed, flags AND 0xfbfffff9 — pushed and cut to 24.
 - **Merchant records** — `operator new(0x2310)` per active merchant (merchant +8 bit 4 clear) not yet listed (ctor
   0x54ca20: +0 merchant, +2 day index & 0x1f, +4 / +5 week / month index, +6 year count, +0x2308 year list, +0x230c
-  next); three rings of 112-byte entries with a back link at +0x6c: 32 daily at +8, 24 weekly at +0xd88, 24 monthly at
+  next); three rings of 112-byte entries with a back link at +0x6c: 32 daily at +8, 24 weekly at +0xe08, 24 monthly at
   +0x1888 (+ one spare each). Step 0x54ce20(day0, month, year): capture today into the next daily slot (0x54c520),
   on a new week average the last 7 daily entries into the next weekly slot (0x54c810 adds, 0x54c940 divides), on a
   new month the month's days into the next monthly slot, on 1 Jan average the last 12 monthly entries into a new
@@ -576,10 +576,10 @@ STATISTICS object (rd-views-survey: its +0x1c list is the player's history `[0x6
 - **The 112-byte entry** (0x54c520 capture, f32 unless noted): +0 company value (merchant +0x46c as float), +4 cash
   (merchant +0, 0 if ≤ 0), +8.. the merchant's day accumulators +0x484 / +0x494 / +0x498 / +0x4a0 / +0x49c / +0x4a4 /
   +0x48c / +0x4ac / +0x4c0 / +0x4c4 / +0x4c8 / +0x4b8 / +0x4bc / +0x4b0 / +0x4b4 / +0x4cc (each zeroed after the copy),
-  +0x48 Σ positive office stock, +0x4c Σ stock × the per-good weight table 0x673a18 (f32), +0x56/+0x58/+0x5a u16
+  +0x48 Σ positive office production (+0xc4), +0x4c Σ production × the per-good weight table 0x673a18 (f32), +0x56/+0x58/+0x5a u16
   office counts (space short, +0x2d4, offices), +0x5c count of managers / ships, +0x60 merchant +0x474, +0x54 u16
   merchant +0x478, +0x50 merchant +0x470, +0x64 = (float) 0x4f9580(merchant, home), +0x68 = (float)(s16) 0x4f73d0(merchant).
-  The float spill widths are still to be read (`tools/analyze/x87_ops.py`) before porting.
+  Every float op is an m32 spill. **PORTED** (src/stats.c `stats_daily`, hooked: quirk #109).
 
 **(Older note, superseded by the spec above:)** Not fully RE'd, and deliberately not ported yet. The four mid-size
 callees this shape summary leans on (`FUN_0054d1d0` 441B, `FUN_0054d390`
