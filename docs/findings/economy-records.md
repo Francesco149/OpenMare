@@ -434,8 +434,7 @@ favour) — there is no per-class reputation in the record. It decays slowly (0.
   days), a transport order (Visby). An accepted job is a **type-27 scheduler record** running a mission script (wave 12
   below); the 16-byte pool 0x6dd730 (head merchant `+0xa`) is the letters / chronicle pool. No treasure map came.
 
-**A defaulting borrower** (loan-default, Lübeck Jan–Apr 1347; the run is not in the corpus — see FRONT, its replays
-disagree on one stack byte):
+**A defaulting borrower** (loan-default, Lübeck Jan–Apr 1347; scenario rd-loan-default):
 - **The outcome is decided at the grant.** 0x51d270 (the offer, recomputed while the Grant dialog refreshes): for a
   citizen borrower, when repayment R > L = 5000·(class + 1) it rolls `(rand() & 0x3ff) < 75·n`, n = (R − L + 1250) /
   1250; a hit stores `rand() % 78 + 51` in the low byte of the scheduler record's +12 (the taken tick's low byte) —

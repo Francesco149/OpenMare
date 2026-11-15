@@ -7,6 +7,34 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-11-15 (later) — the GOG wrapper's system-stack calls closed; loan-default filed
+
+The open rhost item ("the GOG wrapper runs retail's window procedure on the SYSTEM stack") is resolved without
+replacing the wrapper. Three fixes in `tools/rhost/`:
+- **rh_scrub's reverse thunk was broken on its direct path.** Last session's depth guard grew the thunk body past 127
+  bytes, so its `jb`/`jae`/`jz` (rel8) to the direct path wrapped to 89 bytes BEFORE the thunk: the 0xC000001D at
+  thunk−0x47 was garbage decoded 18 bytes into the preceding thunk. The conditional jumps are now near (jcc rel32), in
+  the forward thunk too. (Hook procs never took that path; the wrapper's subclass, called at the synthetic
+  activation, did.)
+- **The wrapper's subclass gets the retail-stack thunk** (`wr_SetWindowLongA`: only when the new procedure is in the
+  wrapper's module; retail's own SetWindowLongA calls pass through the wrapper's handler too and keep raw values; a
+  restore maps the thunk back).
+- **`CallWindowProcA/W` overridden for retail modules:** the SGL's subclass 0x05024850 chains to MFC's procedure via
+  CallWindowProcA, and user32 ran it on the system stack. This was loan-default's actual leak (the letter window's
+  0x41da05 copy at f5383, nested in the SGL's forward call 0x050249ff). Found with new trap output: `--trap-mem ADDR`,
+  the scrub frames per trap (`depth/rdepth`, each forward switch's retail return address), system DLLs named in the
+  deep chain, plus `--watch-ext` (only non-retail writers; a hot stack slot stalls the run).
+
+Evidence: `det rd-loan-default -n 3` 1 semantic hash (was 3); `det rh-trade-1` / `det rd-fire -n 3` PASS. The corpus
+was re-blessed with state_sem changes only (fb / rng / frames unchanged); `corpus --check --hybrid` PASS 58/58. Diffs: thunk addresses everywhere (the forward
+thunks grew 12 bytes); in 9 scenarios that reach the SGL's chain, residue that no longer comes from system code (e.g.
+rh-trade-1: one padding byte, two stale pointers). rd-loan-default joined the corpus (start = rd-grant-loan's rebuilt
+end 15af646f…, end 0f3bfc9fad18). Corpus 58. Still unthunked: system functions retail resolves via GetProcAddress (only
+IsProcessorFeaturePresent at boot). The own DirectDraw7 layer is no longer needed for determinism (FRONT keeps it as
+optional, for host equality and speed).
+
+---
+
 ## 2026-11-15 — the save writer ported and verified
 
 - **`src/worldwrite.c`**: the `.pat` writer `0x549cc0` (header + GAME_WORLD / SHIPS / pending ops / ring / scheduler /

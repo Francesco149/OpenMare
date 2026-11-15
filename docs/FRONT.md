@@ -53,8 +53,8 @@ deterministic; port functions are verified against it on identical state.
   0x10 + the full flag table; no live siege in the window). PROGRESS 2026-11-14 (wave 10).
 - ✅ Eleventh wave (4 drivers; 3 filed, all PASS / MATCH): rd-outfitting (op 9 `0x538210` reached both ways),
   rd-winter-ice (Ladoga closed by ice, a held ship parks on the approach point), rd-tavern-people (+0x83c burglar,
-  +0x83f traveller, +0x82c informer). loan-default (a default + impound, rolled at the grant) NOT filed: its replays
-  disagree on one stack byte the letter window copies (`0x41da05`, src 0x58fff81c+0x11) — an rh_scrub gap to chase.
+  +0x83f traveller, +0x82c informer). loan-default (a default + impound, rolled at the grant) filed 2026-11-15 as
+  rd-loan-default once rhost's two system-stack leaks were closed (PROGRESS 2026-11-15).
   PROGRESS 2026-11-14 (wave 11).
 - ✅ Twelfth wave (4 drivers, all PASS / MATCH, filed + blessed): rd-business-auction (a building auction: guild
   membership required, a type-54 scheduler record, town +0x9a2), rd-views-survey (statistics rings, the letters /
@@ -65,7 +65,7 @@ deterministic; port functions are verified against it on identical state.
   the Fire starts at rank 3: a rank-up, then an election — gates favour decay `0x4f9220`), a public convoy (guild
   member — a joiner paying on arrival never came), a live siege (the Black Death before ~4 Apr 1349, or ~55 days on from
   `save:e8c18e2bcf69` — money runs out first), outfitting, the Prince at the gate (Councillor+), a ship lost / sunk,
-  marriage, a defaulting borrower. Chain by saves (save IN GAME before
+  marriage. Chain by saves (save IN GAME before
   `rd endsave`); file each accepted run (`rd file`) and bless it on the real device. **Don't edit rhost sources
   (`tools/rhost/*.c`, the port modules it links) while drivers run:** `rd` rebuilds on change and the sessions die or
   fail to link.
@@ -139,27 +139,9 @@ deterministic; port functions are verified against it on identical state.
 - ☐ IDA export: 12-16 functions fail per export, "call analysis failed (code -12)" (now in
   `all_ida.c`); the set depends on the database's analysis state (cached vs `--fresh`). Mostly CRT, plus
   engine `0x552d90` / `0x556680` (asm still there). pm123's export had none.
-
-- ☐ rhost: **the GOG wrapper runs retail's window procedure on the SYSTEM stack** (diagnosed 2026-11-14 from
-  loan-default's replay disagreement): the wrapper subclasses the game window, `my_SetWindowLongA(GWL_WNDPROC)` hands it
-  the RAW retail procedure as the old proc, and the wrapper's own proc later calls it directly — so MFC / game message
-  handling under it (here the letter window 0x47f3b0, called via SGL 0x5024af0 ← wrapper 0x1035f4a…) runs over system-
-  DLL garbage: a struct padding byte (var_474+1, never written) picks up a system-heap pointer byte left by a file API
-  (eip 0x773f15a1) and lands in the window object (0x41da05 copy). Handing the wrapper `retail_proc(old)` (a reverse
-  thunk) crashed at frame 0 inside the thunk: `g_depth` = 0x8d (> its 64-entry arrays) — rh_scrub's forward-depth
-  bookkeeping is unbalanced around the wrapper's subclass calls; fix that (bound / audit g_depth), then retry. Then
-  re-file loan-default (`rd file loan-default rd-loan-default`; start blob = rd-grant-loan's end 15af646f…).
-  Tool: `--trap VA` now logs the deep return chain with stack slots (`trap VA chain ret@slot<…`).
-  2026-11-15 retry (arrays bounded now): handing the wrapper `retail_proc(old)` from `wr_SetWindowLongA` kills EVERY
-  run at frame 0 with 0xC000001D at 0x5e04ef79 — inside rh_scrub's thunk space, 0x47 bytes BEFORE the reverse thunk
-  0x5e04efc0 (edi/ecx), esp on the RETAIL stack (0x58fff758), reached from user32's CallWindowProc (75b5931d ←
-  wrapper 01044521). So the wrapper calls the thunk through CallWindowProcA from the retail stack, and control lands
-  mid-thunk-space: suspect user32 treating the value as a WNDPROC handle / the A↔W thunking path, or a jump into a
-  neighbouring thunk. Next: dump the code bytes around the fault (the crash handler now logs illegal-instruction
-  faults), try `--trap 0x5e04efc0`. If this stays brittle, the clean exit is OUR OWN DirectDraw7/D3D7 layer instead of
-  GOG's wrapper (owner OK'd shipping one): it would remove the subclass, the system-stack proc and the wrapper's host
-  differences at once; cost: the SGL's DirectDraw surface / blit / lock subset (docs/findings/ddraw-dll.md) on GDI or
-  D3D9 for --show, nothing for headless.
+- ☐ rhost: the own DirectDraw7 layer in place of GOG's wrapper (owner OK'd shipping one) is no longer needed for
+  determinism (the wrapper's system-stack calls are closed, PROGRESS 2026-11-15); it would still remove the wrapper's
+  host differences (wine / bunker vs Windows) and its D3D9 cost. Optional.
 
 ### Human queue
 1. The next chained play: `python3 tools/rhost/rhost.py record rh-route-1 --from rh-voyage-1` (the window
