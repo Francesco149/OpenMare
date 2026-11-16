@@ -1171,33 +1171,34 @@ retail's `DAT_006de4e0` / `DAT_006de4b0`, not yet sourced live.
 > (`0xfe - (this[0xf] & 3)`). Our port `src/worldcam.c`
 > (`worldcam_resolve_index`). See the camera-tail section in `save-load.md`.
 
-## 40. The visible-tile count compares the truncated ratio against *twice* itself, not against itself
+## 40. The visible-row count is ceil(2·r): the iso grid's rows are doubled (corrected 2026-11-16)
 
-When the world loader places the camera (`FUN_0058eb30` success branch) and
-again every time the scroll moves (`FUN_00590ae0`), it computes how many iso
-tiles span the viewport so it can centre and clamp. The X axis is an ordinary
-ceil: `vx = ceil((vp_w + half_w) / tile_w)` — truncate, bump if the truncation
-lost anything. The Y axis is *not*:
+When the world loader places the camera (`FUN_0058eb30` success branch), every
+time the scroll moves (`FUN_00590ae0`) and in the row-count getter
+`FUN_00593b70`, the engine computes how many iso tiles span the viewport. X is an
+ordinary ceil, Y ceils the **doubled** ratio (rows step by half a tile):
 
 ```c
-float r = (float)(vp_h + half_h) / (float)(tile_h + 1);
-int t = (int)r;                 // trunc(r)
-if ((float)t != r + r) t++;     // compare against 2*r, not r
-vy = t;
+vx = ceil32((float)(vp_w + half_w) / (float)tile_w);
+float r = (float)(vp_h + half_h) / (float)(tile_h + 1);   // fstp m32
+float r2 = r + r;                                         // fadd st,st; fstp m32
+vy = ftol(r2); if ((float)vy != r2) vy++;                 // ceil32(2r)
 ```
 
-The comparison is against `2*r`, so for any `r > 0` the `!=` is essentially
-always true and `vy = trunc(r) + 1`; only `r == 0` yields `vy == 0`. The
-doubling is almost certainly a fossil of the isometric **half-row** geometry
-(rows step by `half_h`, so two screen rows cover one tile-row of `tile_h+1`),
-hand-inlined into a ceil that no longer reads like one. We reproduce the
-`!= 2*r` compare verbatim rather than "fixing" it to a plain ceil, because the
-two differ exactly on the integer-`r` boundary (`r = 20.0` gives `vy = 21`,
-not `20`) and that one-tile overscan is load-bearing for the clamp range.
+So a 616-px-high viewport over 32-px rows (r = 19.25) spans **39** rows, not 20;
+the loader's Y centring half-span is `vy >> 1` (`cdq; sub; sar 1`) of that.
 
-> 📍 `0x58eb30` (loader, success branch), `0x590ae0` (`FUN_00590ae0`, the
-> scroll setter — same math duplicated). Our port `src/worldcam.c`
-> (`worldcam_visible_tiles`). See the camera-tail section in `save-load.md`.
+**Correction.** This entry first said Y truncates `r` and compares against `2r`
+(`vy = trunc(r) + 1`, a "fossil"): a misread of the Ghidra decompile. The IDA
+disassembly shows `__ftol` taking the doubled value at all three sites
+(`0x58ecbd`, `0x590b8e`, `FUN_00593b70`). The port carried the misread until
+2026-11-16; the oracles `worldcam_rows` (0x593b70) and `worldcam_scroll` (the
+whole of 0x590ae0's span + clamp + even-row snap) now match retail on 1M inputs
+each under CW 0x027F (the old formula: 892,254 / 1M mismatches).
+
+> 📍 `0x58eb30` @ 0x58ec18..0x58ece2, `0x590ae0` @ 0x590b02..0x590bb1,
+> `0x593b70`. Our port `src/worldcam.c` (`worldcam_visible_tiles`,
+> `worldcam_clamp_scroll`). See the camera-tail section in `save-load.md`.
 
 ## 41. The terrain renderer hides next to a look-alike overlay, and a building's "height" is one byte in the tile cell
 

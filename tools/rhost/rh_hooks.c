@@ -22,6 +22,7 @@
 #include "mtrack.h"
 #include "stats.h"
 #include "worldsave.h"
+#include "worldcam.h"
 #include <math.h>
 
 static hook_t HOOKS[];
@@ -405,8 +406,8 @@ static void __attribute__((thiscall)) w_convoy_route(void *convoy)
  * retail callees); the seams are retail's own calls at their call sites: 0x5303c0 merchant +8 (AI), 0x548ca0 the
  * notice, 0x51a2c0 the drift nudge (on the ENTRY leader's record, as retail's v3), 0x4d5900, 0x44f940 on
  * [0x6cbdd8], 0x517410 aim, 0x517260 the town at a point, 0x4d4dd0(.., 1), 0x5097c0(SHIPS, 1), operator delete for
- * routes; the member-death detour (0x4d8db0 / 0x4f3980 / 0x4f3ad0) as retail guards it; the derelict spawn's task,
- * view event and salvage gold (cm_wreck_alloc ...). */
+ * routes; the member-death detour (0x4d8db0 / 0x4f3980 / 0x4f3ad0) as retail guards it; the expedition departure's task,
+ * view event and travel gold (cm_expedition_sched ...). */
 typedef struct { uint8_t *convoy; int cid, every32, ret; uint16_t leader0; char why[64]; } cm_ctx_t;
 static int cm_is_ai(void *c, uint8_t m)
 { (void)c; return m < G16(0x6de4a0u + 0x0a) && G16(G32(0x6de4a0u + 0x78) + m * 0x650u + 8) != 0; }
@@ -448,10 +449,10 @@ static void cm_detach(void *c, uint16_t cid, uint16_t dead)
     }
     at_reload();
 }
-/* the derelict spawn's externals (0x5029f0): a type-18 scheduler task (0x4d8cf0(pool, due) — its edi argument is
+/* the expedition departure's externals (0x5029f0): a type-18 scheduler task (0x4d8cf0(pool, due) — its edi argument is
  * overwritten unread) carrying the leader's convoy field, the map view event 0x4885a0 when [0x6ce6d0]+148 == 3, and
  * the AI owner's gold (merchant +0, mapped in the views: read / write the view) */
-static void cm_wreck_alloc(void *c, uint16_t cid, uint32_t tick)
+static void cm_expedition_sched(void *c, uint16_t cid, uint32_t tick)
 {
     (void)c;
     uint16_t lead = g_atw->ships.convoys[cid].leader;
@@ -462,7 +463,7 @@ static void cm_wreck_alloc(void *c, uint16_t cid, uint32_t tick)
     *(uint16_t *)(t + 8) = g_atw->ships.ships[lead].convoy;
     *(uint32_t *)(t + 12) = tick;
 }
-static void cm_view_wreck(void *c)
+static void cm_view_expedition(void *c)
 {
     (void)c;
     uint32_t v = G32(0x6ce6d0u);
@@ -496,8 +497,8 @@ static int cm_port_run(cm_ctx_t *t)
     env.trade_route_release = cm_ring_release;
     env.side_record_alloc = cm_side_alloc;
     env.member_view_detach = cm_detach;
-    env.wreck_alloc = cm_wreck_alloc;
-    env.view_wreck_event = cm_view_wreck;
+    env.expedition_sched_alloc = cm_expedition_sched;
+    env.view_expedition_event = cm_view_expedition;
     env.merchant_gold = cm_gold;
     env.merchant_set_gold = cm_set_gold;
     t->ret = convoy_move_step(&g_atw->ships, &env, (uint16_t)t->cid, G32(0x6de4b4u), t->every32) & 0xff;
@@ -792,8 +793,8 @@ static int st_port_run(st_ctx_t *t)
     env.town_flags = at_town_flags;
     env.drift_nudge = cm_drift;
     env.human_notify = cm_human;
-    env.wreck_alloc = cm_wreck_alloc;
-    env.view_wreck_event = cm_view_wreck;
+    env.expedition_sched_alloc = cm_expedition_sched;
+    env.view_expedition_event = cm_view_expedition;
     env.merchant_gold = cm_gold;
     env.merchant_set_gold = cm_set_gold;
     env.view_depart = st_view_depart;
@@ -1289,6 +1290,74 @@ static long oracle_ws_ship_reweigh(long n, char *first, size_t fn)
     return bad;
 }
 
+/* worldcam (src/worldcam.c): the visible-tile span + the scroll clamp. Retail FUN_00593b70 (the Y rows alone,
+ * thiscall, pure) and FUN_00590ae0 (the scroll setter: span, clamp, even-row snap, then +0xc640/+0xc644 written)
+ * on a host buffer laid out as the scrollmap object. 0x590ae0 ends in FUN_004b9650 on the global 0x6da5f0 with the
+ * rect (x, y, x+[+0x2c], y+[+0x30]); it returns early when the width or height is 0, so every sample zeroes vp_w or
+ * vp_h (the span reads only the sums vp+half, which stay fully random). */
+typedef int (__attribute__((thiscall)) *wc_rows_fn_t)(void *);
+typedef char (__attribute__((thiscall)) *wc_scroll_fn_t)(void *, int, int);
+static uint8_t g_wc_obj[0xc700];
+static int32_t wc_geom(long i)    /* pixel-sized mostly; every 8th a wide value (the int sums wrap like retail's) */
+{
+    switch (i % 8) {
+    case 7: return (int32_t)orng();
+    case 6: return (int32_t)(orng() % 2000001u) - 1000000;
+    default: return (int32_t)(orng() % 4097u);
+    }
+}
+static void wc_input(long i, worldcam_viewport_t *vp)
+{
+    vp->vp_w = wc_geom(i); vp->vp_h = wc_geom(i + 1);
+    vp->half_w = wc_geom(i + 2); vp->half_h = wc_geom(i + 3);
+    do vp->tile_w = (i % 3) ? (int32_t)(orng() % 129u) : wc_geom(i + 5); while (vp->tile_w == 0);
+    do vp->tile_h = (i % 3) ? (int32_t)(orng() % 129u) - 1 : wc_geom(i + 6); while (vp->tile_h + 1 == 0);
+    if (i & 1) vp->vp_w = 0; else vp->vp_h = 0;   /* FUN_004b9650's early return (see above) */
+}
+static void wc_store(uint8_t *o, const worldcam_viewport_t *vp)
+{
+    memcpy(o + 0x2c, &vp->vp_w, 4);   memcpy(o + 0x30, &vp->vp_h, 4);
+    memcpy(o + 0x4d0, &vp->half_w, 4); memcpy(o + 0x4d4, &vp->half_h, 4);
+    memcpy(o + 0x510, &vp->tile_w, 4); memcpy(o + 0x514, &vp->tile_h, 4);
+}
+static long oracle_worldcam_rows(long n, char *first, size_t fn)
+{
+    long bad = 0;
+    for (long i = 0; i < n; i++) {
+        worldcam_viewport_t vp; int vx, vy;
+        wc_input(i, &vp);
+        wc_store(g_wc_obj, &vp);
+        int r = ((wc_rows_fn_t)(uintptr_t)0x593b70u)(g_wc_obj);
+        worldcam_visible_tiles(&vp, &vx, &vy);
+        if (r != vy && !bad++)
+            snprintf(first, fn, "vp_h %d half_h %d tile_h %d: retail %d port %d", vp.vp_h, vp.half_h, vp.tile_h, r, vy);
+    }
+    return bad;
+}
+static long oracle_worldcam_scroll(long n, char *first, size_t fn)
+{
+    long bad = 0;
+    for (long i = 0; i < n; i++) {
+        worldcam_viewport_t vp; int sx, sy, rx, ry;
+        wc_input(i, &vp);
+        memset(g_wc_obj, 0, sizeof g_wc_obj);
+        wc_store(g_wc_obj, &vp);
+        int32_t gw = (i % 4) ? (int32_t)(orng() % 513u) : wc_geom(i + 7);
+        int32_t gh = (i % 4) ? (int32_t)(orng() % 513u) : wc_geom(i + 8);
+        int32_t qx = (i % 5) ? (int32_t)(orng() % 700u) - 100 : wc_geom(i + 9);
+        int32_t qy = (i % 5) ? (int32_t)(orng() % 700u) - 100 : wc_geom(i + 10);
+        int32_t sent = 0x7eadbeef;
+        memcpy(g_wc_obj + 0xc314, &gw, 4); memcpy(g_wc_obj + 0xc318, &gh, 4);
+        memcpy(g_wc_obj + 0xc640, &sent, 4); memcpy(g_wc_obj + 0xc644, &sent, 4);
+        ((wc_scroll_fn_t)(uintptr_t)0x590ae0u)(g_wc_obj, qx, qy);
+        memcpy(&ry, g_wc_obj + 0xc640, 4); memcpy(&rx, g_wc_obj + 0xc644, 4);
+        worldcam_clamp_scroll(&vp, gw, gh, qx, qy, &sx, &sy);
+        if ((rx != sx || ry != sy) && !bad++)
+            snprintf(first, fn, "vp %d+%d/%d %d+%d/%d grid %dx%d req (%d,%d): retail (%d,%d) port (%d,%d)",
+                     vp.vp_w, vp.half_w, vp.tile_w, vp.vp_h, vp.half_h, vp.tile_h, gw, gh, qx, qy, rx, ry, sx, sy);
+    }
+    return bad;
+}
 static const struct { const char *name; long (*run)(long, char *, size_t); } ORACLES[] = {
     { "econ_favour_decay", oracle_favour_decay },
     { "ship_add_cargo", oracle_ship_add_cargo },
@@ -1297,6 +1366,8 @@ static const struct { const char *name; long (*run)(long, char *, size_t); } ORA
     { "office_stow_cargo", oracle_office_stow_cargo },
     { "ship_reweigh", oracle_ship_reweigh },
     { "ws_ship_reweigh", oracle_ws_ship_reweigh },
+    { "worldcam_rows", oracle_worldcam_rows },
+    { "worldcam_scroll", oracle_worldcam_scroll },
     { NULL, NULL },
 };
 void rh_oracle_run(const char *spec)
