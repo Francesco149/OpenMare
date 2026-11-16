@@ -335,7 +335,9 @@ class Spec:
         if k == "t":
             ops = []
             for ch in arg:
-                v = vk_of(ch) if (ch.isalnum() and ch.isascii()) else (0x20 if ch == " " else 0)
+                # punctuation needs its OEM key-down too: the name fields read WM_KEYDOWN ('-' was dropped; k:189 typed
+                # it — wave 15 / 17 asks)
+                v = vk_of(ch) if (ch.isalnum() and ch.isascii()) else {" ": 0x20, "-": 0xBD, ".": 0xBE, ",": 0xBC}.get(ch, 0)
                 if v:
                     ops.append(f"kd:{v}")
                 ops.append(f"ch:{ord(ch)}")
@@ -1401,7 +1403,7 @@ def cmd_check(a):
     """the movie replayed in a FRESH session: every step must hold in order (each after the previous), no forbid ever"""
     r = Run(a.run, lock=False)
     task = load_task(a.task)
-    h = spawn_live(f"{a.run}-check", r.movie, upto=0, keep_trace=True)
+    h = spawn_live_queued(f"{a.run}-check", r.movie, "CHECK", upto=0, keep_trace=True)
     try:
         lv = Live(h["port"])
         V = r.vars
@@ -1441,6 +1443,19 @@ def cmd_check(a):
         kill_session(h)
 
 
+def spawn_live_queued(tag, movie, what, **kw):
+    """spawn_live, but when the host's pool is full (other agents' sessions) wait for a slot (20 × 15 s) rather than
+    ending without a verdict — check and verify both (wave 13 / 17 asks: check said "not admitted")"""
+    for attempt in range(20):
+        try:
+            return spawn_live(tag, movie, **kw)
+        except NotAdmitted as e:
+            if attempt == 19:
+                raise SystemExit(f"{what} NOT RUN: {e}")
+            print(f"[pool full — waiting for a slot ({attempt + 1}/20)]", flush=True)
+            time.sleep(15)
+
+
 def cmd_verify(a):
     """a fresh session replays the movie to its head: frame, rng and the semantic state hash must equal the live session's.
     A session that took savestates (any play / ck / mark does) runs under write tracking: a write fault's exception
@@ -1453,17 +1468,8 @@ def cmd_verify(a):
     t0 = time.time()
     hs = []
     def replay_hash(tag):
-        # the replay must run on the session's host; when its pool is full (other agents' sessions), wait for a slot
-        # rather than ending without a verdict
-        for attempt in range(20):
-            try:
-                h = spawn_live(f"{a.run}-{tag}", r.movie, host=host)
-                break
-            except NotAdmitted as e:
-                if attempt == 19:
-                    raise SystemExit(f"VERIFY NOT RUN: {e}")
-                print(f"[{host} full — waiting for a slot ({attempt + 1}/20)]", flush=True)
-                time.sleep(15)
+        # the replay must run on the session's host
+        h = spawn_live_queued(f"{a.run}-{tag}", r.movie, "VERIFY", host=host)
         try:
             return Live.kv(Live(h["port"]).cmd("hash"))
         finally:
@@ -1688,7 +1694,7 @@ def cmd_pilot(a):
                     break
             if a.stop_money and p.world().money >= a.stop_money:
                 break
-            if a.until_date and (p.world().date >> 8) >= a.until_date:
+            if a.until_date and p.world().date >= a.until_date:
                 break
     except (RuntimeError, StopIteration) as e:
         print(f"pilot stopped: {e}")
@@ -1840,8 +1846,8 @@ def main():
     p.set_defaults(fn=cmd_trade)
     p = sp.add_parser("pilot", help="trading autopilot: N legs (sell → plan → buy → sail) for one ship")
     p.add_argument("run"); p.add_argument("--calls", type=int, default=1, help="port calls (one ship: sell, buy, sail) before stopping")
-    p.add_argument("--ship", type=int, action="append", help="pilot this ship (repeatable; default: every idle own ship not on a route / in a convoy)")
-    p.add_argument("--until-date", type=lambda v: (lambda d, m, y: (int(y) << 8) | (int(m) - 1))(*v.split(".")), help="stop at D.M.YYYY (day ignored: the month)")
+    p.add_argument("--ship", type=int, nargs="+", action="extend", help="pilot these ships (--ship 120 113 or repeated; default: every idle own ship not on a route / in a convoy)")
+    p.add_argument("--until-date", type=lambda v: (lambda d, m, y: (int(y) << 16) | ((int(m) - 1) << 8) | int(d))(*v.split(".")), help="stop once the date reaches D.M.YYYY (day-exact; wave 17 ask)")
     p.add_argument("--keep", type=int, default=2000, help="money never spent on cargo")
     p.add_argument("--margin", type=float, default=0.05, help="sell a good only above its cost basis * (1 + margin)")
     p.add_argument("--avoid", action="append", help="never sail here"); p.add_argument("--to", action="append", help="force leg i's destination")

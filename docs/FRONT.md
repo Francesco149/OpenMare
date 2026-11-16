@@ -102,10 +102,10 @@ deterministic; port functions are verified against it on identical state.
   Alderman Diet 4 Sep 1347 in Cologne; in parallel a pirate-hunt mission (kind 2) from the same save, the Alderman
   election as a candidate. Open: what wrote `0x6de52c+1` 0xff → 0xfc in Sep 1346 (an Alderman election without
   candidates?). **Don't edit rhost / rd sources while drivers run** (port work in a worktree).
-- ☐ Wave 17 asks: bunker `pool.py` `pool_free` crashes on a missing cgroup `memory.max` (verify then prints "did not
-  start" and exits 0 — must be "no room" + retry, and a non-zero exit); `rd check` "not admitted" should queue like
-  verify; `rd pilot --until-date` ignores the day; `--ship` list; skip crewless ships; `--no-home`; `rd type` '-'
-  (VK 189); `rd sched R [--type N]` (two drivers wrote their own); a write-watch `rd ram R watch VA`; `rd hits R VA`;
+- ☐ Wave 17 asks: ✅ bunker `pool.py` crashing on a missing cgroup `memory.max` (`ensure` waits for the memory files,
+  `pool_free` re-ensures + retries, else "no room"); ✅ `rd check` queues for a slot like verify; ✅ `rd pilot
+  --until-date` day-exact; ✅ `--ship 120 113`; ✅ `rd type` '-' (OEM key-downs; '.' is refused by the game's name
+  field itself) — all 2026-11-16. Open: pilot skipping crewless ships; `--no-home`; `rd sched R [--type N]` (two drivers wrote their own); a write-watch `rd ram R watch VA`; `rd hits R VA`;
   `rd trade` saying when no click landed; `rd trade tooffice/toship`; convoy / expedition commands; an undo for a whole
   pilot run; a multi-town buy planner for big contracts.
 - ☐ Wave 15 asks: ✅ `rd wait R --date D.M.YYYY | --until EXPR` (F12 re-armed, popups logged with dates + closed;

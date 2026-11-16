@@ -41,7 +41,7 @@ def gc(n):
 def ensure():
     with open(f"{W}/.pool.lock", "w") as lk:
         fcntl.flock(lk, fcntl.LOCK_EX)
-        if subprocess.run(["systemctl", "is-active", "--quiet", f"{UNIT}.service"]).returncode == 0 and os.path.exists(CG + "/cgroup.procs"):
+        if subprocess.run(["systemctl", "is-active", "--quiet", f"{UNIT}.service"]).returncode == 0 and cg_ready():
             return
         subprocess.run(["systemctl", "reset-failed", f"{UNIT}.service"], stderr=subprocess.DEVNULL)
         subprocess.run(["systemd-run", "--quiet", "--collect", f"--unit={UNIT}",
@@ -49,13 +49,32 @@ def ensure():
                         "-p", f"CPUQuota={os.environ.get('OM_QUOTA', '600%')}", "-p", f"AllowedCPUs={os.environ.get('OM_CPUS', '0-3,6-9')}",
                         "sleep", "infinity"], check=True)
         for _ in range(50):
-            if os.path.exists(CG + "/cgroup.procs"):
+            if cg_ready():
                 return
             time.sleep(0.1)
         raise SystemExit("pool unit did not come up")
 
 
+def cg_ready():
+    """the unit's cgroup is up WITH its memory controller files (cgroup.procs appears a moment before memory.max: a
+    pool_free in that window crashed two wave-17 verifies with FileNotFoundError)"""
+    return all(os.path.exists(f"{CG}/{f}") for f in ("cgroup.procs", "memory.max", "memory.current", "memory.stat"))
+
+
 def pool_free():
+    """bytes the pool can still take (see _pool_free); re-ensures the unit and retries if its cgroup files are missing
+    (the unit restarting / not yet up), and reports 'no room' rather than crashing if they stay missing"""
+    for _ in range(3):
+        try:
+            return _pool_free()
+        except OSError:
+            ensure()
+            time.sleep(0.2)
+    host = next(int(l.split()[1]) << 10 for l in open("/proc/meminfo") if l.startswith("MemAvailable:"))
+    return 0, host
+
+
+def _pool_free():
     """bytes the pool can still take: MemoryMax − (current − reclaimable page cache); and the host's MemAvailable"""
     mx = int(open(CG + "/memory.max").read().split()[0])
     cur = int(open(CG + "/memory.current").read())
@@ -137,9 +156,12 @@ def cmd_run(argv):
     threading.Thread(target=watch, daemon=True).start()
     _, st = os.waitpid(pid, 0)
     rc = os.waitstatus_to_exitcode(st)
-    f, h = pool_free()
-    print(f"[bunker {name}] pool memory.peak {int(open(CG + '/memory.peak').read()) >> 20} MB, free in the bound {f >> 20} MB "
-          f"(MemoryMax {open(CG + '/memory.max').read().strip()})", flush=True)
+    try:
+        f, h = _pool_free()
+        print(f"[bunker {name}] pool memory.peak {int(open(CG + '/memory.peak').read()) >> 20} MB, free in the bound "
+              f"{f >> 20} MB (MemoryMax {open(CG + '/memory.max').read().strip()})", flush=True)
+    except OSError:
+        pass
     sys.exit(rc)
 
 
@@ -242,7 +264,7 @@ def cmd_kill(argv):
 
 def cmd_stat(argv):
     try:
-        free, host = pool_free()
+        free, host = _pool_free()
         peak = int(open(CG + "/memory.peak").read()) >> 20
     except OSError:
         print("pool: down")
