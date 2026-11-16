@@ -1595,7 +1595,8 @@ def cmd_trade(a):
         if not m:
             raise SystemExit(f"rd trade: no good {name!r}")
         return m[0]
-    ship = next((s for s in w0.ships if s["town"] < w0.ntowns and (a.ship is None or s["id"] == a.ship)), None)
+    want = a.ship if a.ship is not None else r.ev("sel_ship")[0]       # the window trades with the SELECTED ship
+    ship = next((s for s in w0.ships if s["town"] < w0.ntowns and s["id"] == want), None)
     orders = []       # (side, good, count | 'max')
     toks = a.orders
     i = 0
@@ -1650,6 +1651,10 @@ def cmd_pilot(a):
     lv = r.attach()
     p = P.Pilot(r, lambda va, n: ram_bytes(lv, va, n), screen_text)
     w = p.world()
+    if a.reserve:
+        town, _, goods = a.reserve.partition(":")
+        p.reserve = {(w.town(town).id, next(g for g in range(20) if P.M.GOODS[g].startswith(k.strip().lower()))): int(v) * 1
+                     for k, v in (kv.split("=") for kv in goods.split(","))}
     if a.ship:
         sids = a.ship
     else:
@@ -1671,7 +1676,8 @@ def cmd_pilot(a):
                     raise RuntimeError("no ship docked within the wait")
             for sid in docked:
                 to = a.to[calls] if a.to and calls < len(a.to) else None
-                if p.turn(sid, a.keep, a.margin, avoid, to=to, home_bias=a.home_bias) == "parked":
+                res = p.turn(sid, a.keep, a.margin, avoid, to=to, home_bias=a.home_bias)
+                if res in ("parked", "stuck"):
                     parked.add(sid)
                 else:
                     parked.clear()          # money came in: parked ships may buy again
@@ -1687,7 +1693,11 @@ def cmd_pilot(a):
     finally:
         p.save()
         w1 = p.world()
-        cargo = sum(P.M.cargo_value(w1.towns[s["town"]] if s["town"] < w1.ntowns else w1.towns[s["dest"]], s["cargo"]) for s in w1.ships if s["id"] in sids)
+        cargo = sum(P.M.cargo_value(w1.towns[t], s["cargo"]) for s in w1.ships if s["id"] in sids
+                    for t in [s["town"] if s["town"] < w1.ntowns else s["dest"]] if t < w1.ntowns)
+        lost = [s["id"] for s in w1.ships if s["id"] in sids and s["town"] >= w1.ntowns and s["dest"] >= w1.ntowns]
+        if lost:
+            print(f"ships at sea with NO destination (send them by hand): {lost}")
         print(f"money {m0} -> {w1.money} ({w1.money - m0:+d}; + cargo aboard worth ~{cargo}) in {r.movie.frame - f0} frames, {d0} -> {w1.datestr()}")
         print(f"company value {w1.value}, home rank {w1.rank}, reputation {w1.rep:.2f}")
         r.close()
@@ -1753,7 +1763,7 @@ def main():
     p = sp.add_parser("market", help="markets of every town from RAM: me | prices | best | plan | dist")
     p.add_argument("run"); p.add_argument("view", nargs="?", default="me", choices=("me", "prices", "best", "plan", "dist"))
     p.add_argument("--town", action="append", help="town name prefix (repeatable); plan: the buying town")
-    p.add_argument("--good", action="append", help="good name prefix (repeatable)")
+    p.add_argument("--good", action="extend", nargs="+", help="good name prefixes")
     p.add_argument("--to", action="append", help="plan: only these destinations")
     p.add_argument("--ship", type=int, help="plan: this ship id (default: the first docked ship)")
     p.add_argument("--space", type=int, help="plan: free hold in barrels (default: the ship's)")
@@ -1772,6 +1782,7 @@ def main():
     p.add_argument("--margin", type=float, default=0.05, help="sell a good only above its cost basis * (1 + margin)")
     p.add_argument("--avoid", action="append", help="never sail here"); p.add_argument("--to", action="append", help="force leg i's destination")
     p.add_argument("--stop-money", type=int)
+    p.add_argument("--reserve", help="never buy these below a stock, e.g. 'Luebeck:pitch=40,cloth=5' (shipyard materials)")
     p.add_argument("--home-bias", type=float, default=0.3, help="weight up trips that sell goods the home town is short of (reputation)")
     p.set_defaults(fn=cmd_pilot)
     p = sp.add_parser("stop"); p.add_argument("run"); p.set_defaults(fn=cmd_stop)

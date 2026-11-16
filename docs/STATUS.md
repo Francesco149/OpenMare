@@ -104,17 +104,23 @@ deterministic; port functions are verified against it on identical state.
   `[0x6df270]+0x101c`, two deliveries by `0x635440`), rd-child (a daughter: the 10-day lottery `0x4dda40`, 279 days after
   the wedding; no reputation term), rd-patrician (**not promoted**: company value `+0x46c`'s formula read and recomputed;
   value falls ~10k / week, 666k vs 900k at 1 Sep). Corpus 66. PROGRESS 2026-11-16.
-- ☐ **★ NEXT: the campaign continues.** Probe tasks (`tools/drive/tasks/`), one behaviour each, from the guide's
-  "every feature" checklist (§6) and `rhost.py coverage` gaps. **The Fire mission is lost on 23 Oct 1358** (continue
-  playing works) and its saves drain ~20k / week, so Patrician from rd-patrician's `save:365d49409b0f` needs a long
-  trade build-up first (the strongest lever measured: granting loans counts the whole repayment as company value) — or
-  another mission / world where a mayor exists (favour decay `0x4f9220` is still 0 calls: gate = a town with a mayor).
-  Open from the Councillor saves: the other three motion kinds (walls / military / extra tax), the Diet (7 Sep 1358 in
-  Lübeck), a missed Prince delivery filed (only seen in a discarded branch). Also: a public convoy joiner, a ship lost in
-  a storm, a trial (a smuggler caught), a second child (the cap: strlen(name) % 3 + 2). Chain by saves (save IN GAME
-  before `rd endsave`); file each accepted run (`rd file`) and bless it on the real device. **Don't edit rhost
-  sources (`tools/rhost/*.c`, the port modules it links, any `src/*.c`: rhost rebuilds on any src change) while drivers
-  run** — port work goes in a worktree meanwhile.
+- ✅ **Playing well (2026-11-16):** `rd market` (every market from RAM, retail's price formulas — quotes = the trade
+  window's), `rd trade`, **`rd pilot`** (the trading autopilot for the whole fleet), `tools/drive/PLAYBOOK.md`, the
+  game-guide research pass (p3modding formulas). One crayer 30k → 370k in 4 months (rd-pilot-trade); a driver playing
+  the playbook from a new game reached **Councillor, 7 ships, value 1.04M on 1 Jan 1346** (rd-fleet-build,
+  `save:e921011bae07`). PROGRESS 2026-11-16 (playing well).
+- ☐ **★ NEXT: the campaign continues — from a free game now, not the Fire mission.** Start rich probes from
+  `save:e921011bae07` (Councillor, Lübeck, 642k, 7 ships; next review 1 Feb 1346) and grow it with `rd pilot`:
+  **Patrician** (value is there; reputation 41 → 60 is the gate: loans at very low interest, church, buildings outside
+  the walls, home-bias selling), the **mayor election** (favour decay `0x4f9220`: a town with a mayor), the four council
+  motions, the Diet, Alderman, expeditions (a convoy), production with a fleet to move it. Also: a public convoy joiner, a
+  ship lost in a storm, a trial, a second child. Chain by saves (save IN GAME before `rd endsave`); file each accepted
+  run (`rd file`) and bless it on the real device. **Don't edit rhost sources (`tools/rhost/*.c`, the port modules it
+  links, any `src/*.c`: rhost rebuilds on any src change) while drivers run** — port work goes in a worktree meanwhile.
+- ☐ rd pilot / navigation asks (rd-fleet-build): `rd goto R TOWN` (town view / sea map reliably: ~30 % of the driver's
+  calls), `rd send R SHIP TOWN`, `rd wait R --ship ID --docked T` (closing popups), `rd trade R tooffice GOOD:N`, `rd crew
+  R SHIP N` (tavern hire; the pilot idles a 0-crew ship), `rd yard R plan TYPE` (missing materials + where to buy), a
+  per-ship `--avoid`, sailor reputation / wages in `rd market me`, re-sending a ship left at sea with no destination.
 - ☐ rd: a strided `any` / `count` in expressions (an open loan, the ship list; list / generator expressions, `hex()`),
   state at a past frame in `rd eval`, `rd text` showing cached dialog text stale, `rd text` on the sea map swamped by off-screen town labels (an
   on-screen filter), a "panel settled" signal (the shipyard panel animates ~30 ticks), `--until` + F12 overshooting, a

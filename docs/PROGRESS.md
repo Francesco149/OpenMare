@@ -7,6 +7,31 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-11-16 (playing well) — rd market / rd trade / rd pilot, the playbook; a new game to Councillor in 5½ months
+
+Progress through the game had become the blocker (the Fire saves drain, no rich free game), so this session taught the
+drivers to play for profit:
+- **`rd market`** reads all 24 towns (stock, the four price breakpoints, specialty, status), the player's ships /
+  offices, and prices them with a Python mirror of `0x52e1d0` / `0x52e430`: equal to the trade window's quotes live
+  (20 goods), within 1 gold of `src/economy.c` on 20k random cases. Views: me / prices / best / plan / dist.
+- **`rd trade`** clicks buy / sell orders (1 / 5 / 50 / Max) in the open window; **`rd pilot`** runs the fleet: each
+  docked own ship sells above its cost basis, picks the next town by profit per day (inbound cargo of other ships counted,
+  return cargo at half weight, home-bias for reputation, river towns skipped for cogs / hulks, `--reserve` for yard
+  materials), buys, sails; F12 to the next docking; popups / sea battles / mutiny handled and logged. ~2 s per call.
+- RE found on the way (ui-map.md "Sea map geometry"): names `[0x6dda00 + 4·town]`, the sea-distance matrix
+  `[GAME_WORLD+0x6c]`, dots = static record pair 0 (screen = dot − scroll; scroll from the always-drawn labels), the
+  minimap transform (a click on a town dot enters it), the selection object `[0x6ce6d0]` (`sel_ship`).
+- **rd-pilot-trade**: one crayer 30k → 370k cash, 12 Jul → 3 Nov 1345, Trader (det PASS, corpus 67/67).
+- **rd-fleet-build** (a subagent driver given only DRIVER.md + PLAYBOOK.md): 7 ships (snaikkas first), guild 14.4k,
+  ~150k lent at very low interest, church donations to 45.5k → **Councillor on 1 Jan 1346, value 1.04M, 642k cash**;
+  check PASS / verify MATCH; `save:e921011bae07`. Its gaps list fixed the pilot (crash on a ship at sea without a
+  destination, rivers, battle / mutiny messages, reserves) and filled FRONT's rd asks.
+- Research (game-guide.md "Scaling up", PLAYBOOK.md): reputation, not company value, gates the ranks; the p3modding
+  formulas (loans granted at very low interest + amount / 80k × 4, church 0.0003 / gold, tenants, bribes) match ours
+  where measured.
+
+---
+
 ## 2026-11-16 — wave 14: a council motion, a Prince's delivery agreement, a child; Patrician not reached
 
 Four subagent drivers (all check PASS / verify MATCH / det PASS, filed + blessed: corpus 66):

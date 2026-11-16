@@ -30,6 +30,18 @@ aboard and go to the next town that pays.
   Malmö: d 1–3) pay best per day early on: each call earns 3–15k.
 - **Two ships (rd-shipyard's end, 15k cash):** net worth 15k → ~53k in 11 days (the second ship parks while money is
   short, then sails as soon as the first ship's sales come in).
+- **A driver playing this playbook from a new game (rd-fleet-build, 2026-11-16):** 30k on 12 Jul 1345 → **Councillor,
+  7 ships, company value 1.04M, 642k cash on 1 Jan 1346**. Trader 1 Sep, Merchant 1 Oct, Travelling merchant 1 Nov,
+  Councillor 1 Jan (reputation 41.25 vs 40 needed). The pilot's gain grew ~+3k/day (1 crayer) → +6k (2) → +9–12k (5–6).
+  Its end: `save:e921011bae07` — start here for anything that needs a rich Councillor.
+
+| 1st of | money | company value | reputation | rank |
+|---|---|---|---|---|
+| Sep 1345 | 115k | 189k | 15.8 | Trader |
+| Oct | 243k | 343k | 20.2 | Merchant |
+| Nov | 400k | 618k | 33.3 | Travelling merchant |
+| Dec | 535k | 850k | 32.1 | — |
+| Jan 1346 | 642k | 1,040k | 41.25 | Councillor |
 - **Company value** (`company_value`, merchant +0x46c, rebuilt daily) = money + loans (+ repayment sums of loans you
   GRANTED, − of loans taken) + per ship its build value × hp% (snaikka 13.2k, crayer 26.9k, cog 24.3k, hulk 37.7k) +
   cargo × base price + offices (23.2k each away from home) + buildings at cost + office goods × base price
@@ -43,22 +55,30 @@ reputation from the start. Measured: the pilot alone took Lübeck reputation 1.3
 
 1. **Keep every ship moving with cargo** (`rd pilot`; `--home-bias` (default 0.3) weights up trips that sell what the
    home town is short of — the favour term). An idle ship earns nothing and costs crew wages.
-2. **More hulls** as soon as cash allows a ship AND its first cargo (~25k): the Lübeck shipyard builds a snaikka for
-   ~13k, a crayer ~27k, a cog ~26.5k for ~1.6× a crayer's hold (rd-shipyard: ordered 12 Jul, delivered 13 Aug); crew from
-   the tavern (Hire sailors, no fee; snaikka min 5, crayer 8, cog 10, hulk 12). New ships join `rd pilot` automatically.
-   The yard levels up with orders (a hulk needs ~2 cogs ordered first [guide, 2 src]). Guild auctions are rare.
+2. **More hulls** — the main lever. Snaikkas (~12–14k) pay best per gold early; later ones come with a 190-barrel hold.
+   Crayer ~23.5k, cog ~22.5k (1.6× a crayer's hold, but **no rivers**: Cologne, Torun, Novgorod, Riga — the pilot skips
+   them for cogs / hulks). The yard takes **one order at a time** ("will be free on …") and delivers well before its
+   promised date (real builds 35–50 % of nominal; the nominal time falls as the yard levels: crayer 106 → 47 days).
+   **Materials, not money, gate orders**: pitch (snaikka 20, crayer 30, cog 40), cloth (crayer 5) — Execute greys out
+   with the short material in red; the yard counts the office's stock and the cargo of your ships docked there. Run the
+   pilot with `--reserve "Luebeck:pitch=40,cloth=5"` so it does not buy the yard's materials, or bring pitch in and move
+   it ship → office (mode 1150,487). Crew: tavern Hire sailors (no fee; min snaikka 5, crayer 8, cog 10, hulk 12) — a
+   delivered ship has 0 crew and the pilot cannot hire. Guild auctions are rare.
 3. **Reputation, cheapest first** (home town; the formulas are p3modding's read of this exe [P3M, 1 source — verify in
    IDA before relying on a number]; "measured" = rhost):
    - **Grant a loan at very LOW interest**: reputation + amount / 80,000 × {very low 4, low 3, normal 2, high 1, very
      high 0} [P3M] — 80k at very low = +4. (At very HIGH interest the repayment sum counts as company value instead:
      measured, +0.7..+1.07 value per gold.) A borrower's safe repayment sum is 5k (Shopkeeper) .. 30k (Patrician);
      above it defaults get likely [P3M]. The repayment is capped at 65k.
-   - **Church donation**: + 0.0003 per gold (measured), the pool caps it (~12k a fill ⇒ +3.6).
-   - **Guild membership** +1 [P3M] — and it is required from Travelling merchant on. Join early: the fee rises with
-     wealth (~21k measured for a small merchant; ~25k → 75k cap [guide]); it drops (≈5k) while company value is low.
+   - **Church donation**: + 0.0003 per gold (measured); the dialog took up to 45.5k in Dec 1345 (500 per + click).
+   - Reputation from loans and donations **lands days later** (45.5k donated + 29k lent: −0.26 the next day, +1.9 three
+     days later) — act a week before the 1st. The pilot's own selling (`--home-bias 1.0`) moved it as much.
+   - **Guild membership** +1 [P3M] — and it is required from Travelling merchant on. Join in the first weeks: 14.4k on
+     26 Jul 1345 (rd-fleet-build), ~21k in another early save; it rises with wealth (cap ~75k [guide]).
    - **Sell goods the town lacks** (favour, measured: 10 loads of meat into a short market +2.0; decays 1 %/day, so keep
      supplying: steady state ≈ 100 × the daily gain).
-   - **Buildings**: Hospital / Chapel / School / Mint +1.0 each, Well +0.1 (measured); **tenants**: count × rent factor ×
+   - **Buildings**: Hospital / Chapel / School / Mint +1.0 each, Well +0.1 (measured; School 47.6k, Mint 64.4k, Hospital
+     34.2k, Chapel 29.2k, each 80 bricks + timber + iron goods; Hospital / Chapel only OUTSIDE the first walls); **tenants**: count × rent factor ×
      0.003 (no rent 1.0 .. very high 0) [P3M] — 1,000 rent-free tenants +3.
    - Feast +1.5 (measured); feeding the poor = the goods' value × 0.0003 [P3M]; a bath bribe min(amount·1e-4, 3)
      (measured), a failed one −2 [P3M].
@@ -93,8 +113,13 @@ reputation 20 / 40 / 60, not value.
 - **Repair** when `rd market R me` shows hp < 70 % (shipyard; the pilot drops ships at hp ≤ ½).
 - **Winter** (Nov–Mar): northern ports freeze (status bit 0x4000000; the pilot skips frozen towns, but a ship already
   heading to one waits at sea). Prefer the western Baltic and the North Sea in winter.
-- **Pirates** leave a low-rank player alone (0x515360); from Councillor on, arm ships or sail in convoys. Trading ships
-  are better unarmed [guide, 2 src]: auto-battles lose armed traders.
+- **Pirates** leave a low-rank player alone (0x515360) — attacks began at Travelling merchant (rank 3, Nov 1345): the
+  "Sea battle: … attacked by Beneke" message; the pilot closes it (X 626,592 = auto battle) and logs it. Losses were
+  small. Trading ships are better unarmed [guide, 2 src].
+- **Mutiny** ("The crew is mutinous and refuses to sail. Provide more shore leave"): the pilot leaves the ship in port
+  and says so; give it time in port / more crew.
+- A ship can end up **at sea with no destination** (after a battle?): the pilot reports it at the end — send it by hand
+  (select it, F8, right-click a town).
 - **Captains:** dismissing one sets your sailor reputation to 0 — below 4 no tavern hires sailors for you [P3M]. Don't.
 - **Storage:** goods beyond an office's space cost rent (1 per load per day, or per barrel per week — sources conflict):
   leave surplus aboard an idle ship instead.
@@ -102,6 +127,10 @@ reputation 20 / 40 / 60, not value.
   report with its money, company value, fleet and rank.
 
 ## 4. What the pilot does not do (yet)
+- Crew (hire / shore leave), repairs, ships at sea without a destination, a per-ship `--avoid`.
+- Navigation helpers the driver wanted: `rd goto R TOWN`, `rd send R SHIP TOWN`, `rd wait R --ship ID`, `rd trade R
+  tooffice GOOD:N` (FRONT). Meanwhile: Lübeck's minimap dot (1124,208) enters Lübeck from the sea map; a town where
+  you have no ship or office cannot be entered ("Information about X"); F8 re-centres the sea map on the selected ship.
 - Office stock: it never loads from / unloads to an office, and does not use managers.
 - Convoys, routes, captains: ships on a route or in a convoy are left alone.
 - Repairs, crew, buying ships, loans, the guild: yours to do (ui-map.md has every panel).

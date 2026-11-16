@@ -26,7 +26,8 @@ MINI_M0, MINI_S0, MINI_K = (1150, 200), (690, 706), (9.233, 7.92)
 MINI_BOX = (1032, 50, 1268, 255)
 VIEW = (12, 60, 984, 990)              # where a dot may be clicked
 VIEW_CENTRE = (498, 520)
-TRADE_VT, POPUP_VT = 0x66fea0, 0x66e7f0
+TRADE_VT, POPUP_VT, MSG_VT = 0x66fea0, 0x66e7f0, 0x66bdd0
+RIVER_TOWNS = {"Cologne", "Torun", "Novgorod", "Riga"}   # "Only snaikkas and crayers can sail on rivers." (fleet-build)
 TRADE_ROWS = ["beer", "bricks", "cloth", "fish", "grain", "hemp", "honey", "iron goods", "leather", "meat", "pig iron",
               "pitch", "pottery", "salt", "skins", "spices", "timber", "whale oil", "wine", "wool"]
 TRADE_QTY = {1: 444, 5: 478, 50: 512, "max": 553}
@@ -37,6 +38,8 @@ class Pilot:
         self.r, self.read, self.screen_text, self.log = r, read, screen_text, log
         self.state_p = os.path.join(r.dir, "pilot.json")
         self.st = json.load(open(self.state_p)) if os.path.exists(self.state_p) else {"basis": {}, "legs": []}
+        self.mutiny = False
+        self.reserve = {}          # (town, good) -> barrels / loads never bought below (--reserve)
 
     def save(self):
         json.dump(self.st, open(self.state_p, "w"), indent=1)
@@ -127,8 +130,23 @@ class Pilot:
                 self.log(f"    popup: {txt[:300]}")
                 self.st.setdefault("popups", []).append([self.ev("date"), txt[:300]])
                 self.play("c:680,724 .10")
+            elif vt == MSG_VT:
+                rows, _ = self.screen_text(self.r, 3)
+                names = {t.name for t in self.world().towns}
+                txt = " ".join(x["s"] for x in sorted(rows, key=lambda x: (x["y"], x["x"]))
+                               if 300 < x["y"] < 700 and 250 < x["x"] < 760 and x["s"] not in names)
+                self.log(f"    message: {txt[:300]}")
+                self.st.setdefault("popups", []).append([self.ev("date"), txt[:300]])
+                if "mutin" in txt.lower():
+                    self.mutiny = True
+                for xy in ("626,592", "628,576", "632,577"):     # sea battle (→ auto battle) / river / crew messages
+                    self.play(f"c:{xy} .10")
+                    if self.ev("parch_open") != 1:
+                        break
             elif vt == TRADE_VT:
                 self.play("c:649,772 .10")
+            elif self.ev("speed_mode") == 1:
+                return                          # the fast-forward map overlay counts as an open window
             else:
                 self.play("rc:498,1010 .10")
         if self.ev("parch_open") == 1:
@@ -223,6 +241,8 @@ class Pilot:
         for dst in w.towns:
             if dst.id == src.id or not dst.trades or dst.id in avoid or dst.status & (0x8 | 0x10 | 0x200 | 0x4000000):
                 continue
+            if s["type"] >= 2 and dst.name in RIVER_TOWNS:      # cogs and hulks cannot sail up rivers
+                continue
             q, c, rv = M.fill_plan(src, dst, s["free"], max(0, w.money - keep))
             # the goods already aboard count at the destination too
             aboard = M.cargo_value(dst, s["cargo"])
@@ -312,6 +332,9 @@ class Pilot:
                 for g, v in cargo.items():
                     w.towns[int(d.split(":")[1])].stock[int(g)] += v
         inbound.pop(next((k for k in inbound if k.split(":")[0] == str(sid)), ""), None)
+        for (rt, g), n in self.reserve.items():   # shipyard materials etc.: plan as if that stock were not there
+            if rt == here.id:
+                w.towns[rt].stock[g] = max(0, w.towns[rt].stock[g] - n * M.unit(g))
         if to is not None:
             dst = w.town(to)
             q, c, rv = M.fill_plan(here, dst, self.ship(w, sid)["free"], max(0, w.money - keep))
@@ -335,7 +358,14 @@ class Pilot:
                  f"bought {', '.join(f'{n} {g}' for g, n in bought) or 'nothing'} (-{spent}, forecast {rv}) → {dst.name}")
         if arrived:
             self.st["legs"].append(dict(arrived, sold=got, arrived=w.datestr(), ticks=w.tick - arrived["t0"]))
-        self.send(sid, dst.id)
+        self.mutiny = False
+        try:
+            self.send(sid, dst.id)
+        except RuntimeError as e:
+            self.close_windows()
+            self.log(f"    {s['name']} did not sail ({'mutiny: give shore leave / more crew' if self.mutiny else e}) — left in port")
+            self.save()
+            return "stuck"
         self.st["sailing"][str(sid)] = dict(ship=sid, frm=here.name, to=dst.name, d=w.dist[here.id][dst.id], t0=w.tick,
                                            spent=spent, forecast=rv, left=w.datestr())
         self.save()
