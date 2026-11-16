@@ -109,14 +109,24 @@ deterministic; port functions are verified against it on identical state.
   game-guide research pass (p3modding formulas). One crayer 30k → 370k in 4 months (rd-pilot-trade); a driver playing
   the playbook from a new game reached **Councillor, 7 ships, value 1.04M on 1 Jan 1346** (rd-fleet-build,
   `save:e921011bae07`). PROGRESS 2026-11-16 (playing well).
-- ☐ **★ NEXT: the campaign continues — from a free game now, not the Fire mission.** Start rich probes from
-  `save:e921011bae07` (Councillor, Lübeck, 642k, 7 ships; next review 1 Feb 1346) and grow it with `rd pilot`:
-  **Patrician** (value is there; reputation 41 → 60 is the gate: loans at very low interest, church, buildings outside
-  the walls, home-bias selling), the **mayor election** (favour decay `0x4f9220`: a town with a mayor), the four council
-  motions, the Diet, Alderman, expeditions (a convoy), production with a fleet to move it. Also: a public convoy joiner, a
-  ship lost in a storm, a trial, a second child. Chain by saves (save IN GAME before `rd endsave`); file each accepted
-  run (`rd file`) and bless it on the real device. **Don't edit rhost sources (`tools/rhost/*.c`, the port modules it
-  links, any `src/*.c`: rhost rebuilds on any src change) while drivers run** — port work goes in a worktree meanwhile.
+- ✅ Fifteenth wave (4 drivers from the Councillor save, all check PASS / verify MATCH, filed): rd-patrician-free
+  (**Patrician on 1 Feb 1346**, rep 41 → 70: the favour pump, Church Extension, loans — `save:aa825ce43624`),
+  rd-expedition (a convoy to the Mediterranean and back: ops 0x1e / 0x1f, the departure `0x5029f0` — renamed in the
+  port —, the type-18 return record, the Med town table `0x6defb0`, Santander + Izmir discovered), rd-storm (the
+  registry measured, a lone captainless ship SUNK, a captain detours), rd-convoy-joiner (an AI joiner `0x519eb0` by
+  look-ahead, the arrival payment both ways, convoy +0x20..+0x38 = the mission block). PROGRESS 2026-11-16 (wave 15).
+- ☐ **★ NEXT: the mayor chain from `save:aa825ce43624`** (Patrician, Lübeck, 921k, 1 Feb 1346). Lübeck's election is
+  **21 Jan 1347** (mayor = citizen placeholder Ulrich Albers, `town+0x6f1` = 0xfc): get on the candidate list (Town
+  info), raise rep with the favour pump + Extension, bribes / a feast just before, vote on the day → a **merchant mayor**
+  (favour decay `0x4f9220` finally reached; then coffers, the four motions as mayor, towers / troops). In parallel from
+  the same save: a second expedition with Trade / Contracts orders (a Mediterranean contract), production + the fleet
+  moving it, the Diet / Alderman letter once mayor. Chain by saves; file + bless each accepted run. **Don't edit rhost
+  sources while drivers run** (port work in a worktree).
+- ☐ Wave 15 asks: **F12 is a toggle and every docking ticker / popup resets it** — an `rd wait R --until EXPR` that
+  re-arms F12 and logs popup text (three drivers wrote their own loops); `rd send R SHIP TOWN|X,Y` + a sea-map world ↔
+  screen helper; `any()` / loops in expressions (16 storm slots × ships blow the 598-token limit); the pilot: mutinies /
+  shore leave, a selected AI convoy blocking Space, `--ship` taking several ids; `rd type` dropping '-'; a convoy dump /
+  a future-peek (checkpoint, F12 N days collecting events, return); `hex()`; tooltips for buildings in `rd text`.
 - ☐ rd pilot / navigation asks (rd-fleet-build): `rd goto R TOWN` (town view / sea map reliably: ~30 % of the driver's
   calls), `rd send R SHIP TOWN`, `rd wait R --ship ID --docked T` (closing popups), `rd trade R tooffice GOOD:N`, `rd crew
   R SHIP N` (tavern hire; the pilot idles a 0-crew ship), `rd yard R plan TYPE` (missing materials + where to buy), a
