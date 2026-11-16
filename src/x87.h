@@ -33,4 +33,17 @@ static inline int32_t x87_ftol(long double v) { return (int32_t)(uint32_t)(uint6
 static inline float  spill32(long double x) { volatile float  v = (float)x;  return v; }  /* fstp m32 */
 static inline double spill64(long double x) { volatile double v = (double)x; return v; }  /* fstp m64 */
 
+/* The x87 control word. Retail's MSVC6 CRT starts every thread at 0x027F (53-bit precision, round to nearest, all
+ * exceptions masked) and rhost measured that value every frame; mingw's startup leaves 0x037F (64-bit), so the port
+ * sets retail's word itself (WinMain) and re-asserts it each frame — a D3D device created without
+ * D3DCREATE_FPU_PRESERVE (or any DLL) may change it under us. */
+#define X87_RETAIL_CW 0x027Fu
+#if defined(__i386__) || defined(__x86_64__)
+static inline uint16_t x87_get_cw(void) { uint16_t cw; __asm__ volatile ("fnstcw %0" : "=m"(cw)); return cw; }
+static inline void     x87_set_cw(uint16_t cw) { __asm__ volatile ("fldcw %0" : : "m"(cw)); }
+#else
+static inline uint16_t x87_get_cw(void) { return X87_RETAIL_CW; }
+static inline void     x87_set_cw(uint16_t cw) { (void)cw; }
+#endif
+
 #endif
