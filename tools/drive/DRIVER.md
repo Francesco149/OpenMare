@@ -219,6 +219,13 @@ Nothing is kept unless `--apply` / `--apply-best`.
   open sea on the sea map** with a ship selected: it sails there.
 - **Sea map geometry** (ui-map.md): a left click on the minimap scrolls the sea map — but ON a town's minimap dot it
   enters that town's view; left-click a town's dot on the sea map = its town view; right-click it = send / trade.
+- **F12 is a toggle:** `k:f12` while fast-forward is already on turns it OFF (two drivers lost ~25k slow frames each):
+  read `speed_mode` first. An in-game save name takes at most **12 characters**.
+- **Storms** (registry `0x6dd7c0`, 16 × 12 bytes; ships-convoys.md wave 15): a white cloud sprite on the sea map, drawn
+  only near an own ship (none on the minimap). A lone ship WITHOUT a captain sails straight through and can sink
+  (winter: −hpmax/32 every 8 ticks); with a captain its route bends round. Hire captains in river towns / Edinburgh.
+- **Public convoys:** an AI ship joins only if it departs from the same town to the same destination during the wait
+  (`0x519eb0`); find one by look-ahead (checkpoint, F12 + dump the waiting convoys, reload, form earlier).
 
 ## What not to do
 

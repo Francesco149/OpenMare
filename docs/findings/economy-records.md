@@ -640,3 +640,31 @@ cooldown, **+0x101c the agreement list head**, +0x1020 the overland-route list.
   costs, +0x4a8 the office daily charge (town u16 +0x2c6 × (office +0x2d2 + +0x2d4 + 1)), +0x4d0 storage; +0x498 debt.
   Production records (20 bytes, `[0x6de4a0+0x70]`): +4 workers, +6 type, +8 next. Office managers' buy orders (limit
   9,999) re-buy what the player sells in that town the next day. `save:365d49409b0f`.
+
+## Councillor → Patrician in a free game; the reputation levers measured (probe wave 15, 2026-11-16: rd-patrician-free)
+
+From `save:e921011bae07` (Councillor, 1 Jan 1346): **Patrician at the 1 Feb 1346 review** (rep_home 41.25 → 70.02,
+company value 1,040,207 → 1,363,501, money 642k → 921k). Popup: "Rank of Patrician — You now belong to the most
+respected citizens of Luebeck." (banner "Increase in social standing"). `save:aa825ce43624` (in-game name
+`patrician-fr`: names cap at 12 characters).
+- **The rebuild** (`0x4f7bb0`, ~50 ticks into each day; the review on the 1st sees it): reputation = base + stable +
+  social × 0.99 + favour × 0.99, the floats at merchant `+0x11c / +0x120 / +0x124 + 12·town` (stable / social /
+  favour); base here ~8.18 (value capped at 5, fleet, …).
+- **Favour (trade) — the cheapest lever:** a sale raises it while the town's stock is below the good's first price
+  threshold T1; a purchase lowers it only while the stock is below T1 / 2. With the stock between, buy 10 + sell 10
+  nets +0.43 for ~53 gold (salt, beer, wine in Lübeck: 33.9 → 45.3 for ~1.3k). Buying 40 at once crosses T1 / 2 and
+  loses favour (30 beer: −0.80). Selling shortages: +2.76 / +1.56 / +2.46 for three cargoes (paid, not spent).
+- **The church record** `town+0x794`: +0 donation pool (cap 12,000, drains 100 / day), +4 Extension funds (cap 20,000
+  at level 0), +8 day counter, +15 level. A Donation counts only `12000 − pool` (0.0003 / gold: 2,000 → +0.6; the
+  dialog took 45,500 and kept it all); Extension 20,000 → **+6.0** social; the next level needs > 100 days + goods.
+- **Granting a loan** (`0x4f8fe0`, at the grant): social += (4 − rate) × amount × 1.25e-5 (19,913 at very low → +0.996;
+  three loans 32,309 → +1.62).
+- **Feeding the poor:** the goods' Lübeck sale price × 0.0003, from office stock only; below an internal value of 10
+  nothing (7 loads fish +0.99, 5 grain +0.20, 49 beer +0.80, 1 load fish 0).
+- **Mayor:** "Lord Mayor of Luebeck is the competent Ulrich Albers. The next Lord Mayor's election takes place on 21.
+  Jan 1347." Candidates: Albers (mayor), Councillor Thomas von Vogelheide, Patricians Georg Stromberg and Tancred von
+  Gotland — not us yet (`cand_accept` = 1). `town+0x6f1` reads 0xfc: a value ≥ the merchant count is a placeholder
+  CITIZEN mayor, name slot `(−1 − b) & 3` in the town bytes `+0x6d4 / +0x6d8 / +0x6e0 / +0x6e4` (read where AI letters
+  name a town's mayor) — so the earlier elections' "0xfc" were real citizen mayors, and favour decay `0x4f9220` waits
+  for a MERCHANT mayor.
+

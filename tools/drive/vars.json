@@ -496,7 +496,7 @@
  },
  "lub_mayor": {
   "expr": "u8(town_base + 9 * 0x9f8 + 0x6f1)",
-  "note": "Luebeck's mayor (merchant index; 0xff none, 0xfc..0xff placeholders that fail the monthly gate) (rd-year-1)"
+  "note": "Luebeck's mayor: a merchant index, or >= the merchant count = a placeholder CITIZEN mayor (name slot (-1-b)&3 in town+0x6d4/+0x6d8/+0x6e0/+0x6e4; 0xfc = 'Ulrich Albers' in the free game, rd-patrician-free). Favour decay 0x4f9220 needs a MERCHANT mayor (rd-year-1)"
  },
  "lub_auction_slot": {
   "expr": "u16(town_base + 9 * 0x9f8 + 0x9a2)",
@@ -628,5 +628,47 @@
   "expr": "u16(u32(u32(0x6ce6d0) + 0xa0)) if sel_kind == 1 else 0xffff",
   "note": "the selected ship's id (the selection object [0x6ce6d0] +0xa0 -> a record whose +0 = ship id); 0xffff when no ship is selected. Space / sea-map right-clicks act on THIS ship",
   "status": true
+ },
+ "storm_n": {
+  "expr": "sum(u16(0x6dd7c0) != 0xffff, u16(0x6dd7cc) != 0xffff, u16(0x6dd7d8) != 0xffff, u16(0x6dd7e4) != 0xffff, u16(0x6dd7f0) != 0xffff, u16(0x6dd7fc) != 0xffff, u16(0x6dd808) != 0xffff, u16(0x6dd814) != 0xffff, u16(0x6dd820) != 0xffff, u16(0x6dd82c) != 0xffff, u16(0x6dd838) != 0xffff, u16(0x6dd844) != 0xffff, u16(0x6dd850) != 0xffff, u16(0x6dd85c) != 0xffff, u16(0x6dd868) != 0xffff, u16(0x6dd874) != 0xffff)",
+  "note": "live storm registry slots (SHIPS 0x6dd7a0 +0x20, 16 x 12 bytes; slot +0 = entity id, 0xffff free) (rd-storm / rd-convoy-joiner, wave 15)",
+  "status": true
+ },
+ "storm0_ent": {
+  "addr": "6dd7c0",
+  "type": "u16",
+  "note": "storm slot 0: entity index (ship array, status 0x15), 0xffff = free"
+ },
+ "storm0_life": {
+  "addr": "6dd7c2",
+  "type": "u16",
+  "note": "storm slot 0: remaining duration in ticks (-8 per storm tick; 0xa00-0xf00 at spawn)"
+ },
+ "storm0_x": {
+  "addr": "6dd7c4",
+  "type": "s16",
+  "note": "storm slot 0: x (cached, world/sea-map units = ship +0x1e)"
+ },
+ "storm0_y": {
+  "addr": "6dd7c6",
+  "type": "s16",
+  "note": "storm slot 0: y"
+ },
+ "storm0_type": {
+  "addr": "6dd7c8",
+  "type": "u16",
+  "note": "storm slot 0: 0 late summer (damage hp>>6 + stall), 1 early summer (stall only), 2 winter (damage hp>>5, no stall)"
+ },
+ "escort_income": {
+  "expr": "s32(merchant_base+me*0x650+0x4c8)",
+  "note": "merchant +0x4c8: += the freight the foreign members paid, at the disband 0x50a580 (10 for Icarus Luebeck->Visby); a weekly income counter like +0x4bc (rd-storm / rd-convoy-joiner, wave 15)"
+ },
+ "escorted_n": {
+  "expr": "s8(merchant_base+me*0x650+0x20)",
+  "note": "merchant +0x20 s8: += foreign ships escorted on a completed leg (0x4f9050; -= on an incomplete one), clamp +-127"
+ },
+ "escort_score": {
+  "expr": "s16(merchant_base+me*0x650+0x22)",
+  "note": "merchant +0x22 s16: += 20 per foreign ship escorted to its destination, -30 per one released short (0x4f9050)"
  }
 }

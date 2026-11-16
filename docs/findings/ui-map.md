@@ -300,3 +300,17 @@ repairs, +48 building, +52 ship building, +56 bonuses, +60 misc income, +64/+76 
 +0x1e0.. the weekly rich / wealthy / poor / beggars snapshot); the chronicle pool `[0x6dd730]` (600 × 16 bytes: +0 date,
 month bit 0x80 = a chronicle entry, +4 link to the previous, +6 town, +7 type — 0x55 election: votes +12 / cast +14, 0x0c
 guild join, 0x0d new office, 0x2a pirate plunder), newest = u16 0x6dd738.
+
+## The expedition dialog (probe wave 15, 2026-11-16: rd-expedition)
+
+Select the convoy (click its ship sprite), F8, scroll the sea map south-west (minimap 1040,250), **right-click** the
+brown arrow at (93,850) (a left click deselects). Dialog "start expedition" (`parch_vt` 0x679458):
+- Chart 298–698 × 330–480 (lit = known coasts; a red dot = a known town; elsewhere = "coast"); chart X 684,471.
+- "Chosen location" / "Demand for goods" / "Offer of goods" lines at y 530 / 554 / 578; buy checkmarks for the two
+  offered goods 431,587 and 581,587.
+- A destination: click the chart, then a slot — 1st 333,623 · 2nd 533,623 · 3rd 333,647 · 4th 533,647; each slot's
+  Goods button (463 / 663 × 623 / 647) shows that town again.
+- Gold − 340,731 / + 460,731 (500 per click); the order button 573,731 cycles Trade → Contracts → Explore; "let's go"
+  498,755 (grey until a destination is set); dialog X 678,767.
+- The result letter: F7 → "Trade information" (1140,318) → row "Expedition".
+

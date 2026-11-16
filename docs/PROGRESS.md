@@ -7,6 +7,33 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-11-16 (wave 15) — Patrician, an expedition, a storm sinking, a convoy joiner; quirk #40 corrected
+
+Four subagent drivers from rd-fleet-build's Councillor save (`save:e921011bae07`), all check PASS / verify MATCH:
+- **patrician-free → rd-patrician-free:** Patrician at the 1 Feb 1346 review (rep 41.25 → 70.02, value 1.36M). The
+  favour pump (buy 10 / sell 10 between T1 / 2 and T1: +0.43 for ~53 gold) dwarfs every other lever; Church Extension
+  20k = +6; a Donation counts only the pool's room (`town+0x794`); loans `0x4f8fe0` at the grant. Lübeck's election 21
+  Jan 1347; its mayor is a citizen placeholder (`town+0x6f1` ≥ merchant count → name slot (−1−b)&3) — the earlier
+  elections' 0xfc was real, not a wrong offset. `save:aa825ce43624`.
+- **expedition → rd-expedition:** a one-ship convoy to Pisa + two coasts (Explore, 5,000 gold), 6 Jan → 4 Apr; ops
+  0x1e / 0x1f, the exit `0x5029f0` (status 0x13 off-map, a type-18 return record ~75 days), the Mediterranean table
+  `0x6defb0`, Santander + Izmir discovered (+0.5 × merchant+0x464 social in all towns). The port's
+  "convoy_spawn_derelict" was this: renamed `convoy_expedition_depart` (+ `exp_dest0_x`). The dialog in ui-map.md.
+- **storm → rd-storm:** the registry `0x6dd7c0` read live; winter −hpmax/32 per storm tick; a lone ship without a
+  captain sails through and **sinks** ("Your ship snaikka 2 has sunk."), one with a captain detours (latch +0x2).
+- **convoy-joiner → rd-convoy-joiner:** the AI join `0x519eb0` (same town + destination during the wait — found by
+  look-ahead), the arrival payment both ways (+10 / −210, the √ formula; the findings' version corrected), convoy
+  +0x20..+0x38 = the mission block (travel gold, 4 waypoints, buy flags, order).
+- **Port (worktree, merged after the drivers):** `worldcam_visible_tiles`: retail's Y is ceil(2r) at all three sites —
+  the port and quirk #40 had trunc(r) vs 2r from the Ghidra era. x87-exact rewrite + a wrap-safe clamp; oracles
+  `worldcam_rows` (0x593b70) and `worldcam_scroll` (0x590ae0) 1M each, 0 mismatches (the old formula 892k). The last of
+  the flag-dependent float functions is closed; the camera centre stays open.
+Docs: economy-records.md, ships-convoys.md (two sections), ui-map.md (the expedition dialog), PLAYBOOK (the pump, the
+church), DRIVER.md facts, shared vars (storm slot 0, escort counters, the mayor note). ~195–275k tokens and 18–41 min per
+driver.
+
+---
+
 ## 2026-11-16 (playing well) — rd market / rd trade / rd pilot, the playbook; a new game to Councillor in 5½ months
 
 Progress through the game had become the blocker (the Fire saves drain, no rich free game), so this session taught the

@@ -367,10 +367,12 @@ settlement** (SEH-guarded view lock `FUN_0051a850`/`0x51aab0`): status 6
 members status 0 counter 0. Then, merchant owner + MIXED convoy (`flags &
 2` clear — the captain-service case) + completed leg (`town` valid &&
 `town == dest_town` && `prev_town != dest_town`):
-`rate = int((FUN_00531b70(prev_town, town) & 0xff) * 20.0)` (town distance
-× 20, via x87); per FOREIGN merchant among the members: freight value =
+`X = ⌊√(20·d)⌋`, d = `FUN_00531b70(prev_town, town) & 0xff` (the sea
+distance); per FOREIGN merchant among the members: freight value =
 Σ max(`ship.cargo_value (+0x114)`, 100) over that merchant's members (each
-released via `FUN_00509f80`), **charge = ((value·rate + 99)/100)·10**,
+released via `FUN_00509f80`), **charge = 10·((X·⌊√value⌋ + 99)/100)**
+(corrected 2026-11-16: two square roots, as `src/ships.h` has them; measured
+live in rd-convoy-joiner: d 4 → 10, d 8 + value 28,387 → 210),
 merchant.gold −= charge, merchant ledger `+0x4bc` += charge, human →
 message 0x32 {dest_town, charge, route words} (`FUN_004d6530`); own/fleet
 members just released. Owner: `FUN_004f9050(n_foreign, 1)` (captain
@@ -1006,6 +1008,81 @@ Rostock."
 - No AI ship joined during the 5-day wait or the trip; +0x20 (the arrival payment) stayed 0; +0x24..+0x37 stayed 0xff
   (perhaps the joiners' record — unvalidated). The readiness check 0x519c40 also wants ship +0x15c == 0.
   `save:a1f5b1593167` (money ~27k, a day before a ~60k weekly bill: a dead end for chaining).
+
+## A public convoy joined, the arrival payment; storms measured (probe wave 15, 2026-11-16)
+
+From the free game's Councillor save (`save:e921011bae07`).
+
+**rd-convoy-joiner** (`save:16907e73840c`):
+- **The AI join** `0x519eb0`: in the port walk, for an AI-owned ship whose think (`0x518b80`) decided to depart. It
+  joins the FIRST open convoy in the active list that is still waiting (flags bit1 clear, status 1) with town
+  `cv+0x1c` == the ship's town and destination `cv+0x1f` == the ship's destination: the ship goes to the member HEAD
+  (`cv+0xa`), ship `+8` = convoy, status 1, `cv+0x18 |= 0x4002` (seen: head 0x6d → 0x40, flags32 0 → 0x4002). No
+  match → it forms its own public convoy (≤ 10 waiting) or sails alone. Escort strength and the owner play no part;
+  the only gate is an AI departure from the same town to the same destination within the wait (Lübeck: ~1 per 5–7
+  days; Hanse-wide ~2.5 / day) — why rd-public-convoy got none. Found by look-ahead (F12 + a convoy dump, reload,
+  form two days earlier): Icarus (ship 64, merchant 16) joined Victoria Lübeck → Visby on 11 Jan 1346.
+- **The payment** (`0x50a580` above; a public convoy has flags 0, so it always disbands on docking): AI ships keep
+  `+0x114` = 0, so an AI joiner pays the minimum (d 4: **+10**, letter "Convoy": "…You have received a bonus of 10 for
+  the safe escort."). Our cog in the AI convoy Ruth (d 8, cargo value 28,387) was charged **210** ("The sum of 210 was
+  transferred to the convoy leader for it's participation in this convoy."). The escort owner per foreign ship
+  (`0x4f9050`): merchant `+0x22` += 20, `+0x20` += 1, and the per-town float `+0x120 + 12·town` += 0.1 in EVERY town
+  (an unfinished leg: −30 / −0.2). Merchant `+0x4c8` = escort income (0 → 10). `+0x4bc` read 0 after the charge
+  (a weekly reset? unconfirmed).
+- **Convoy `+0x20..+0x38` is the mission block, not joiners:** `+0x20` money carried (op 0x1e `0x539b50` takes it
+  from the owner; the derelict spawn `0x5029f0` sets the AI owner's gold / 4 clamped 10k..100k; paid to the owner on
+  docking, refunded by the move op `0x537670` when `+0x38` < 3); `+0x24..+0x33` four (x, y) u16 waypoints and
+  `+0x34..+0x37` a byte each (op 0x1f `0x539c60`); `+0x38` op 0x1e's word ((rand & 0x1f) + 0x14, the AI patrol). Seen
+  live: AI convoy 18 (merchant 22, status 0x13) carrying 100,000 with its waypoints set.
+- UI: Create convoy lists "Join convoy NAME; DD.MM.YYYY TOWN" for AI public convoys waiting in town; a joiner needs
+  no captain or weapons. Two large ballistas (1,316 each) took a crayer's weapon strength 36 → 84.
+
+**rd-storm** (`save:a567b3aee788`) — the storm tick above, measured live:
+- Registry at `0x6dd7c0` (SHIPS+0x20), 16 × 12 bytes: entity id u16 (0xffff free), life u16 (ticks), x / y s16 (the
+  ships' world coordinates; equal to the entity's +0x1e / +0x22), type u16 (0 late summer, 1 early summer, 2 winter),
+  +0xa the fade. A freed slot keeps its x / y / type, life < 8. Slot 0 in January: a type-2 storm at (575,244), 992
+  ticks left; reused on 8 Jan at (573,414), 3,609 ticks.
+- Winter (type 2): every tick ≡ 0 mod 8 inside dist² < 784, −`hpmax >> 5` (1,312 on a 42,000-HP snaikka) + the wear;
+  straight through the centre 6 hits in 46 ticks (38,173 → 30,279); 24 units off centre 3 hits; no stall (~1.2
+  units / tick throughout).
+- **A lone player ship sinks:** parked in the core, HP fell 1,313 per storm tick to −1,256 (no clamp), then status
+  0x11, HP 0; banner "Your ship snaikka 2 has sunk.", letter "Sank": "What a tragic lost: The snaikka snaikka 2 sank in
+  the floods today, taking 6 sailors with it." (Convoy members' clamp not measured.)
+- **Avoidance needs a captain:** without one the ship holds its straight line through the core; with one, entering
+  the ±36 box grew the route 4 → 9 points, latch `+0x2` = 3, a detour north at dist² 1,220–1,600, no storm damage;
+  the latch returns to 0 once past. No message or letter for damage or avoidance.
+- On screen a storm is a white cloud / whitecap sprite on the sea map, drawn only near an own ship; the minimap
+  showed nothing (game-guide's "blinking black diamond" was not seen).
+
+## A Mediterranean expedition (probe wave 15, 2026-11-16: rd-expedition)
+
+`save:9e4718521994`. A one-ship private convoy (crayer Victoria: crew 28, weapon strength 100 after 2 large catapults +
+2 small ballistas, captain Lars Küchmeister from Torun) sent out 6 Jan 1346: 1st Pisa, 2nd the Spanish coast, 3rd the
+eastern Mediterranean coast, order Explore, 5,000 gold; back 4 Apr, docked in Torun 14 Apr (37 % hull; a pirate attack
+on the way home, auto battle survived).
+- **"let's go"** queues op **0x1e** (`0x539b50`: the gold from the merchant's money onto convoy `+0x20`, the destination
+  slots cleared, the lead sent to the exit point (118,1600)) and one op **0x1f** (`0x539c60`) per destination:
+  `+0x24 + 4i` = x | y << 16 (0xffffffff unused), `+0x34 + i` buy toggles (read 0x030303), `+0x38` the order word
+  (0 with Explore; 0xffff after the return).
+- **Departure** `0x5029f0` (the port's `convoy_expedition_depart`; once misread as a "derelict spawn") at the exit
+  rect: status 0x13, members at (30000,30000), off the sea lists, a **type-18 scheduler record** (+8 convoy, +12
+  departure tick, +0 due tick, ~75 days on; handler `0x4e6a54`). Return: the convoy reappears at (118,1600), status
+  0xf, and sails home.
+- **The Mediterranean town table** `0x6defb0`, stride 44: +0 / +1 goods offered, +2 / +3 wanted, +4 chart slot, +6
+  discoverer merchant (0xff unknown), +8 discovery tick, +0xc / +0x10 stock of the two offered goods. Before: Pisa
+  (record 4) found by merchant 10; after: Santander (1) and Izmir (9) name the player (36). Known-town mask merchant
+  `+0x4d8 + 0x60` (0x212), the chart-reveal bits the 24 dwords before it.
+- **Reputation per discovery** (`0x4f8bd0`): + 0.5 × f32 merchant `+0x464` to all 40 social floats `+0x11c + 12t`
+  (read 1.0 after two), merchant `+0x14` += 384. Popup "New transhipment area" for every discoverer, including AI
+  merchants ("The experienced Councillor Georg Stromberg from Luebeck has found new trading possibilities in the
+  Mediterranean area.").
+- **The letter** (F7 → Trade information 1140,318 → "Expedition"): "The convoy led by the Victoria has successfully
+  returned from an expedition / You owe to the trained eyes of your lookout and to your captain's nose that two new,
+  profitable trading possibilities, namely Santander and Izmir, could be discovered. / In Pisa the following transaction
+  was made: 5 skins sold at 1014 (total: 5068) · 20 honey sold at 164 (total: 3286) · 53 cloth bought at 210 (total:
+  11134) · 12 pottery bought at 172 (total: 2059) / Contracts: No new contracts have been signed. / You have given your
+  captain Lars Küchmeister 5000 to take with him on his voyage. He returns with 161."
+- Open: `rep_home` fell 46.8 → 30.0 between 6 Feb and 4 Apr (the fleet sat idle with mutinies; untraced).
 
 ## Outfitting observed (probe wave 11, 2026-11-14: rd-outfitting)
 

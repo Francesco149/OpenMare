@@ -66,8 +66,15 @@ reputation from the start. Measured: the pilot alone took Lübeck reputation 1.3
    delivered ship has 0 crew and the pilot cannot hire. Guild auctions are rare.
 3. **Reputation, cheapest first** (home town; the formulas are p3modding's read of this exe [P3M, 1 source — verify in
    IDA before relying on a number]; "measured" = rhost):
+   - **The favour pump — by far the cheapest (measured, rd-patrician-free: 41 → 70 in January for ~1.3k gold):** in the
+     home market, buy 10 then sell 10 back of goods whose stock lies between T1/2 and T1 (salt, beer, wine in Lübeck):
+     favour rises on a sale while the stock is below the first price threshold T1 and falls on a purchase only below
+     T1/2, so each round nets +0.43 for ~53 gold. Buying 40 at once dips below T1/2 and loses favour.
+   - **Church Extension** (church menu): 20,000 at level 0 = +6.0 (3.0 per 10k, the real church lever). A Church
+     **Donation** only counts up to `12000 − pool` (pool `town+0x794`, drains 100 / day): the dialog takes 45.5k and
+     keeps all of it, but only the pool's room counts — donate ≤ 2k at a time.
    - **Grant a loan at very LOW interest**: reputation + amount / 80,000 × {very low 4, low 3, normal 2, high 1, very
-     high 0} [P3M] — 80k at very low = +4. (At very HIGH interest the repayment sum counts as company value instead:
+     high 0} [P3M; IDA `0x4f8fe0`: (4 − rate) × amount × 1.25e-5, credited at the grant — measured 19,913 → +0.996] — 80k at very low = +4. (At very HIGH interest the repayment sum counts as company value instead:
      measured, +0.7..+1.07 value per gold.) A borrower's safe repayment sum is 5k (Shopkeeper) .. 30k (Patrician);
      above it defaults get likely [P3M]. The repayment is capped at 65k.
    - **Church donation**: + 0.0003 per gold (measured); the dialog took up to 45.5k in Dec 1345 (500 per + click).
@@ -80,7 +87,7 @@ reputation from the start. Measured: the pilot alone took Lübeck reputation 1.3
    - **Buildings**: Hospital / Chapel / School / Mint +1.0 each, Well +0.1 (measured; School 47.6k, Mint 64.4k, Hospital
      34.2k, Chapel 29.2k, each 80 bricks + timber + iron goods; Hospital / Chapel only OUTSIDE the first walls); **tenants**: count × rent factor ×
      0.003 (no rent 1.0 .. very high 0) [P3M] — 1,000 rent-free tenants +3.
-   - Feast +1.5 (measured); feeding the poor = the goods' value × 0.0003 [P3M]; a bath bribe min(amount·1e-4, 3)
+   - Feast +1.5 (measured); feeding the poor = the goods' value (home sale price) × 0.0003, office stock only, and a batch under an internal value of 10 earns nothing (measured: 7 loads of fish +0.99, 1 load 0); a bath bribe min(amount·1e-4, 3)
      (measured), a failed one −2 [P3M].
 4. **Company value**: money + granted loans' repayment sums + ships + offices + buildings at cost + goods at base price.
    Cheap once trade runs; the big rank steps need 300k / 500k / 900k.
