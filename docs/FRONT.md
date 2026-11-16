@@ -173,8 +173,8 @@ deterministic; port functions are verified against it on identical state.
   corrected** (Y = ceil(2r), the port's trunc(r) was a misread); `ship_launch` was converted earlier and runs inside the
   hooked SHIPS tick (shadow 0 divergences). Open: the camera's centre (save-load.md, update 2026-11-16).
 - ☐ Port-side determinism (port↔retail by frame number) + `portshots` (retail | port at the
-  same frame). Includes setting retail's x87 CW 0x027F in the port (it runs at mingw's default
-  today) and checking it after the D3D device is created.
+  same frame). ✅ the port runs at retail's x87 CW 0x027F (WinMain + re-asserted per frame; mingw starts at 0x037F —
+  2026-11-16); open: does the wrapper's CreateDevice change it in a real-desktop port run (the log says so).
 - ☐ `ship_t` (`src/ships.h`) is not a byte mirror (no `+0x4c` member, gaps at `+0x124..+0x12b`,
   `+0x157..`): its offset COMMENTS are retail's (`rh_views.c` maps by them; the trade shadow + the
   reweigh oracle confirm every field they touch). Make it a mirror when the deserializer needs one.
