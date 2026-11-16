@@ -38,7 +38,7 @@
 > **CONVOY MOVEMENT PORTED (2026-07-10, pm119):** the whole `FUN_00502110`
 > at-sea chip now lives in `src/ships.{c,h}` (host-tested, `test_ships` +66):
 > `convoy_move_step` (the driver) + `convoy_reelect_leader` (`0x5017f0`),
-> `convoy_resync` (`0x501be0`), `convoy_spawn_derelict` (`0x5029f0`), the leaf
+> `convoy_resync` (`0x501be0`), `convoy_expedition_depart` (`0x5029f0`, once "convoy_spawn_derelict"), the leaf
 > prims `convoy_set_anim`/`convoy_wreck_to_sea`/`convoy_dock_prep`
 > (`0x50a240`/`0x505c30`/`0x501e10`) and `ship_is_ready` (`0x519c40`). It reaches
 > the still-unmodeled side pools (trade-route ring, side-record, wreck) + the
@@ -475,8 +475,8 @@ decay gate); `ecx` = the convoy record; returns a bool (roughly "still at sea").
      - **fleet/neutral owner** (`owner >= merchant_count`) → free route, status
        `0x12` (loner) or hop to a valid adjacent town.
      - **no town (open sea)** → free the route; a SPECIAL sea rect
-       (`x<0x82`, `0x578<y<0x708`) triggers `FUN_005029f0` (**derelict spawn**,
-       below); else notify the human owner (`post_event` code 3 = stranded,
+       (`x<0x82`, `0x578<y<0x708`) triggers `FUN_005029f0` (**the expedition departure** — once
+       read as a "derelict spawn"; rd-expedition 2026-11-16, see wave 15 below); else notify the human owner (`post_event` code 3 = stranded,
        the `FUN_00548ca0` seam) and reset members.
      - **arrived at town `t`**: autoroute (`leader+0x15c != 0`) and `t` not
        blockaded (`town+0x2c8 & 0x4000000`) → status `0x14` (autoroute-arrived),
@@ -497,7 +497,7 @@ decay gate); `ecx` = the convoy record; returns a bool (roughly "still at sea").
 | `FUN_0050a240` | 108 | anim setter: for all members, `+0x30 = anim`, `+0x48 = eta`, `+0x01 = anim_kind` | `convoy_set_anim` (pure) |
 | `FUN_00505c30` | 85 | wreck→sea-list: `FUN_0050ce50` splice at `+0xea`, `ship_reweigh`, relink, town=0xff | `convoy_wreck_to_sea` (pure) |
 | `FUN_00501e10` | 152 | dock-prep: touch the owner + each distinct member-owner merchant record (`FUN_005303c0`) | `convoy_dock_prep` (`merchant_touch` seam) |
-| `FUN_005029f0` | 297 | **derelict spawn**: alloc a wreck record (`FUN_004d8cf0(tick)`), status 0x13, unlink leader from x-order, view event if on-screen (`FUN_004885a0`), salvage bounty from owner cash (`gold>>2`, clamp 0x2710..100000, deducted), members → offscreen (30000,30000) status 0x13 | `convoy_spawn_derelict` (`wreck_alloc`/`view_wreck_event`/`merchant_gold[_set]` seams; member reposition pure) |
+| `FUN_005029f0` | 297 | **the expedition departure** (once read as a derelict spawn): the type-18 scheduler record (`FUN_004d8cf0(tick)`) that returns it, status 0x13, unlink leader from x-order, view event if on-screen (`FUN_004885a0`), an AI owner's travel gold from its cash (`gold>>2`, clamp 0x2710..100000, deducted), members → offscreen (30000,30000) status 0x13 | `convoy_expedition_depart` (`expedition_sched_alloc`/`view_expedition_event`/`merchant_gold[_set]` seams; member reposition pure) |
 
 **Field-map refinement:** `FUN_00502110` reads **`convoy+0x02`** as a u16 index
 (`< DAT_006dd748`) into the `FUN_004d8db0` pool — a per-convoy handle used on
@@ -506,7 +506,7 @@ the port folds this whole member-death side-record/view swap (the C++ `__try`)
 into ONE opaque `member_view_detach(cid, dead_ship)` seam, so the `+0x02` handle
 + pool gating live behind it (unmodeled). Separately, **`convoy+0x24`** — the
 first u16 of the 16-byte 0xff region the convoy ctor `FUN_00501680` memsets — is
-now modeled as `convoy_t.word24`: the open-sea derelict spawn fires only when
+now modeled as `convoy_t.exp_dest0_x` (expedition destination 0): the expedition exit fires only when
 `< 0x7fff`, so the retail 0xffff default SUPPRESSES it (a calloc'd/deserialized
 convoy must set it to 0xffff; the deserializer maps `+0x24`).
 

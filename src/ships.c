@@ -1315,22 +1315,22 @@ static void convoy_stop_members(ships_t *s, convoy_t *c)
     }
 }
 
-/* FUN_005029f0 — spawn a derelict; see ships.h. */
-void convoy_spawn_derelict(ships_t *s, const ships_env_t *env, uint16_t cid,
-                           uint32_t tick)
+/* FUN_005029f0 — a convoy leaves on its Mediterranean expedition; see ships.h. */
+void convoy_expedition_depart(ships_t *s, const ships_env_t *env, uint16_t cid,
+                              uint32_t tick)
 {
     convoy_t *c = convoy_at(s, cid);
     uint16_t m;
 
     if (!c)
         return;
-    if (env->wreck_alloc)                /* alloc+init the wreck entity (pool) */
-        env->wreck_alloc(env->ctx, cid, tick);
+    if (env->expedition_sched_alloc)                /* the type-18 scheduler record (the return) */
+        env->expedition_sched_alloc(env->ctx, cid, tick);
     c->status = 0x13;
     ships_order_unlink(s, c->leader);
-    if (env->view_wreck_event)
-        env->view_wreck_event(env->ctx);
-    /* salvage bounty from an AI convoy owner's cash */
+    if (env->view_expedition_event)
+        env->view_expedition_event(env->ctx);
+    /* an AI owner's travel gold (the player's comes from op 0x1e) */
     if (c->owner < env->merchant_count && env->merchant_is_ai &&
         env->merchant_is_ai(env->ctx, c->owner)) {
         int32_t gold = env->merchant_gold
@@ -1512,10 +1512,10 @@ int convoy_move_step(ships_t *s, const ships_env_t *env, uint16_t cid,
             }
             leader->route = NULL;
             leader->waypoint = 0;
-            /* the derelict sea rect (word24 gate + the x<0x82, 0x578<y<0x708 box) */
-            if (c->word24 < 0x7fff && ship_ix(leader) < 0x82 &&
+            /* the expedition exit (an expedition destination set + the south-west x<0x82, 0x578<y<0x708 box) */
+            if (c->exp_dest0_x < 0x7fff && ship_ix(leader) < 0x82 &&
                 ship_iy(leader) > 0x578 && ship_iy(leader) < 0x708) {
-                convoy_spawn_derelict(s, env, cid, tick);
+                convoy_expedition_depart(s, env, cid, tick);
                 if (c->owner == env->player && env->view_drop_route)
                     env->view_drop_route(env->ctx, c->leader);
                 return 0;
@@ -2933,10 +2933,10 @@ void convoy_init(ships_t *s, uint16_t cid, uint16_t id, uint16_t flags)
     convoy_resync(s, cid);               /* derives status/towns/speed */
     c->payout = 0;
     memset(c->ff26, 0xff, sizeof c->ff26);
-    c->word24 = 0xffff;                  /* the 0xff region: suppresses the
-                                          * derelict spawn (+0x24..+0x33 and
-                                          * +0x34..+0x3b are otherwise
-                                          * unmodeled) */
+    c->exp_dest0_x = 0xffff;                  /* the 0xff region = no expedition
+                                          * destinations (+0x24..+0x33 = 4 x|y<<16,
+                                          * +0x34..+0x37 buy flags, +0x38 the
+                                          * order: otherwise unmodeled) */
     c->side_handle = 0xffff;
     c->flags32 |= 0x4401u;
 }

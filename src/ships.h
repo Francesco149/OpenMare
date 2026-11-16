@@ -37,7 +37,7 @@
  *       0x672c14 table); the fitting weight/crew tables are dumped here.
  *     - the convoy at-sea step (the "convoy" block at the foot of this header):
  *       convoy_move_step (retail 0x502110) + its callees convoy_reelect_leader
- *       (0x5017f0), convoy_resync (0x501be0), convoy_spawn_derelict (0x5029f0),
+ *       (0x5017f0), convoy_resync (0x501be0), convoy_expedition_depart (0x5029f0),
  *       and the leaf prims (0x50a240/0x505c30/0x501e10) + ship_is_ready
  *       (0x519c40). Reaches the unmodeled side pools (trade-route ring,
  *       side-record, wreck) + town flags + UI notices through NULL-able seams.
@@ -228,15 +228,17 @@ typedef struct {
     uint16_t  town;           /* +0x1c */
     uint8_t   prev_town;      /* +0x1e */
     uint8_t   dest_town;      /* +0x1f */
-    int32_t   payout;         /* +0x20; credited to the owner on docking */
-    uint16_t  word24;         /* +0x24; first u16 of a 16-byte region the convoy
-                               * ctor (FUN_00501680) memsets to 0xff. The
-                               * open-sea derelict spawn fires only when this is
-                               * < 0x7fff, so the retail 0xffff default SUPPRESSES
-                               * it — a fresh/deserialized convoy must set it to
-                               * 0xffff (semantics of the region otherwise
-                               * unmodeled). calloc'd (0) convoys would let the
-                               * derelict path fire; the deserializer maps +0x24. */
+    int32_t   payout;         /* +0x20; credited to the owner on docking — the
+                               * expedition's travel gold (rd-expedition) */
+    uint16_t  exp_dest0_x;    /* +0x24; x of expedition destination 0 (+0x24..+0x33
+                               * = 4 destinations as x | y<<16, 0xffffffff unused;
+                               * +0x34..+0x37 per-destination buy flags; +0x38 the
+                               * order — ops 0x1e / 0x1f). The ctor (FUN_00501680)
+                               * memsets the region to 0xff; the expedition exit
+                               * fires only when this is < 0x7fff, so a fresh /
+                               * deserialized convoy must keep 0xffff (calloc'd 0
+                               * would read as a destination); the deserializer
+                               * maps +0x24. */
     uint8_t   ff26[20];       /* +0x26..+0x39: the rest of the ctor's 0xff fill
                                * (FUN_00501680: memset +0x24 16 bytes, +0x34 4
                                * bytes, +0x38 u16 := 0xffff); unmodeled otherwise */
@@ -386,11 +388,11 @@ typedef struct {
     void (*drift_nudge)(void *ctx, uint16_t rec_id, uint16_t leader_id, uint16_t arg);
     void (*human_notify)(void *ctx, uint16_t rec_id, uint16_t leader_id);
 
-    /* derelict spawn (FUN_005029f0) externals: alloc+init a wreck entity from
+    /* expedition departure (FUN_005029f0) externals: the type-18 record from
      * the scheduled-task pool (retail 0x4d8cf0), the on-screen view event
-     * (retail 0x4885a0), and the AI salvage-bounty gold read/write. */
-    void (*wreck_alloc)(void *ctx, uint16_t convoy_id, uint32_t tick);
-    void (*view_wreck_event)(void *ctx);
+     * (retail 0x4885a0), and the AI owner's travel-gold read/write. */
+    void (*expedition_sched_alloc)(void *ctx, uint16_t convoy_id, uint32_t tick);
+    void (*view_expedition_event)(void *ctx);
     int32_t (*merchant_gold)(void *ctx, uint8_t merchant);
     void (*merchant_set_gold)(void *ctx, uint8_t merchant, int32_t gold);
 
@@ -785,23 +787,26 @@ int convoy_reelect_leader(ships_t *s, const ships_env_t *env, uint16_t cid);
  * at-sea wear, quirk #78). Advances the leader, propagates its position to
  * members applying wear (human 1HP/tick&3, AI 1HP on the 0x28/0x50/0x78
  * phase) and culling dead members to the sea list, then resolves the leader's
- * waypoint (advance / dock / autoroute-arrival / loner / derelict / blockade).
+ * waypoint (advance / dock / autoroute-arrival / loner / expedition / blockade).
  * Returns roughly "still at sea" (retail's byte). Composes the primitives
- * above + convoy_reelect_leader + convoy_spawn_derelict + the env seams.
+ * above + convoy_reelect_leader + convoy_expedition_depart + the env seams.
  */
 int convoy_move_step(ships_t *s, const ships_env_t *env, uint16_t cid,
                      uint32_t tick, int every32);
 
 /*
- * FUN_005029f0 — spawn a derelict when a convoy strands in open sea (`this` =
- * convoy). Allocates+inits a wreck entity (env->wreck_alloc), sets the convoy
- * to status 0x13, order-unlinks the leader, fires the on-screen view event,
- * takes an AI owner's salvage bounty into convoy.payout (gold<40001 -> 10000;
- * else min(gold/4, 100000), deducted), and parks every member off-map at
- * (30000,30000) status 0x13.
+ * FUN_005029f0 — the EXPEDITION departure (rd-expedition, 2026-11-16; once
+ * misnamed a "derelict spawn"): a convoy with an expedition destination
+ * (+0x24 < 0x7fff, written by op 0x1f 0x539c60) reaching the south-west exit
+ * rect. Allocates the type-18 scheduler record that brings it back ~75 days
+ * later (env->expedition_sched_alloc; handler 0x4e6a54), sets the convoy to
+ * status 0x13, order-unlinks the leader, fires the on-screen view event,
+ * takes an AI owner's travel gold into convoy.payout (+0x20; gold<40001 ->
+ * 10000; else min(gold/4, 100000), deducted — the player's comes from op
+ * 0x1e 0x539b50), and parks every member off-map at (30000,30000) status 0x13.
  */
-void convoy_spawn_derelict(ships_t *s, const ships_env_t *env, uint16_t cid,
-                           uint32_t tick);
+void convoy_expedition_depart(ships_t *s, const ships_env_t *env, uint16_t cid,
+                              uint32_t tick);
 
 /* ---- the convoy pump (retail FUN_00506720's convoy walk; pm121) --------
  *
@@ -907,7 +912,7 @@ void ships_convoy_pump(ships_t *s, const ships_env_t *env, uint32_t tick);
 /*
  * FUN_00501680 — the convoy ctor: members = leader = `id`, flags = arg,
  * resync (derives status/towns/speed from the leader), payout 0, the
- * 0xff-region defaults (word24 = 0xffff suppressing the derelict spawn,
+ * 0xff-region defaults (exp_dest0_x = 0xffff = no expedition destination,
  * side_handle = 0xffff), flags32 |= 0x4401.
  */
 void convoy_init(ships_t *s, uint16_t cid, uint16_t id, uint16_t flags);

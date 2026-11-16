@@ -125,7 +125,7 @@ corpus --check --hybrid PASS`.
 
 **Glue every seam, never skip one** (convoy_move_step, 2026-11-14): a seam left NULL or wired to
 `rh_shadow_abort` shows up in shadow only as a `skipped` count, but in replace mode the abort is a no-op
-and the port silently runs the path without the effect (a derelict's task + salvage gold: 12 hybrid
+and the port silently runs the path without the effect (an AI expedition departure's task + travel gold: 12 hybrid
 scenarios ended with another state hash while shadow said 0 divergences). **Sampling** (a hook shadowing
 1 call in N because a full-state shadow per call is too slow, e.g. every convoy every tick) leaves rare
 paths to the hybrid: run `corpus --check --hybrid` before trusting a sampled shadow.

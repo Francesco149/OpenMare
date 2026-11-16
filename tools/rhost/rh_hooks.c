@@ -406,8 +406,8 @@ static void __attribute__((thiscall)) w_convoy_route(void *convoy)
  * retail callees); the seams are retail's own calls at their call sites: 0x5303c0 merchant +8 (AI), 0x548ca0 the
  * notice, 0x51a2c0 the drift nudge (on the ENTRY leader's record, as retail's v3), 0x4d5900, 0x44f940 on
  * [0x6cbdd8], 0x517410 aim, 0x517260 the town at a point, 0x4d4dd0(.., 1), 0x5097c0(SHIPS, 1), operator delete for
- * routes; the member-death detour (0x4d8db0 / 0x4f3980 / 0x4f3ad0) as retail guards it; the derelict spawn's task,
- * view event and salvage gold (cm_wreck_alloc ...). */
+ * routes; the member-death detour (0x4d8db0 / 0x4f3980 / 0x4f3ad0) as retail guards it; the expedition departure's task,
+ * view event and travel gold (cm_expedition_sched ...). */
 typedef struct { uint8_t *convoy; int cid, every32, ret; uint16_t leader0; char why[64]; } cm_ctx_t;
 static int cm_is_ai(void *c, uint8_t m)
 { (void)c; return m < G16(0x6de4a0u + 0x0a) && G16(G32(0x6de4a0u + 0x78) + m * 0x650u + 8) != 0; }
@@ -449,10 +449,10 @@ static void cm_detach(void *c, uint16_t cid, uint16_t dead)
     }
     at_reload();
 }
-/* the derelict spawn's externals (0x5029f0): a type-18 scheduler task (0x4d8cf0(pool, due) — its edi argument is
+/* the expedition departure's externals (0x5029f0): a type-18 scheduler task (0x4d8cf0(pool, due) — its edi argument is
  * overwritten unread) carrying the leader's convoy field, the map view event 0x4885a0 when [0x6ce6d0]+148 == 3, and
  * the AI owner's gold (merchant +0, mapped in the views: read / write the view) */
-static void cm_wreck_alloc(void *c, uint16_t cid, uint32_t tick)
+static void cm_expedition_sched(void *c, uint16_t cid, uint32_t tick)
 {
     (void)c;
     uint16_t lead = g_atw->ships.convoys[cid].leader;
@@ -463,7 +463,7 @@ static void cm_wreck_alloc(void *c, uint16_t cid, uint32_t tick)
     *(uint16_t *)(t + 8) = g_atw->ships.ships[lead].convoy;
     *(uint32_t *)(t + 12) = tick;
 }
-static void cm_view_wreck(void *c)
+static void cm_view_expedition(void *c)
 {
     (void)c;
     uint32_t v = G32(0x6ce6d0u);
@@ -497,8 +497,8 @@ static int cm_port_run(cm_ctx_t *t)
     env.trade_route_release = cm_ring_release;
     env.side_record_alloc = cm_side_alloc;
     env.member_view_detach = cm_detach;
-    env.wreck_alloc = cm_wreck_alloc;
-    env.view_wreck_event = cm_view_wreck;
+    env.expedition_sched_alloc = cm_expedition_sched;
+    env.view_expedition_event = cm_view_expedition;
     env.merchant_gold = cm_gold;
     env.merchant_set_gold = cm_set_gold;
     t->ret = convoy_move_step(&g_atw->ships, &env, (uint16_t)t->cid, G32(0x6de4b4u), t->every32) & 0xff;
@@ -793,8 +793,8 @@ static int st_port_run(st_ctx_t *t)
     env.town_flags = at_town_flags;
     env.drift_nudge = cm_drift;
     env.human_notify = cm_human;
-    env.wreck_alloc = cm_wreck_alloc;
-    env.view_wreck_event = cm_view_wreck;
+    env.expedition_sched_alloc = cm_expedition_sched;
+    env.view_expedition_event = cm_view_expedition;
     env.merchant_gold = cm_gold;
     env.merchant_set_gold = cm_set_gold;
     env.view_depart = st_view_depart;

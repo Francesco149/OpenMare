@@ -48,7 +48,7 @@ static const field_t CONVOY_F[] = {
     F(convoy_t, speed, 0x0c), F(convoy_t, leader, 0x10), F(convoy_t, status, 0x12),
     F(convoy_t, flags, 0x14), F(convoy_t, counter, 0x16), F(convoy_t, flags32, 0x18),
     F(convoy_t, town, 0x1c), F(convoy_t, prev_town, 0x1e), F(convoy_t, dest_town, 0x1f),
-    F(convoy_t, payout, 0x20), F(convoy_t, word24, 0x24), F(convoy_t, ff26, 0x26),
+    F(convoy_t, payout, 0x20), F(convoy_t, exp_dest0_x, 0x24), F(convoy_t, ff26, 0x26),
 };
 static const field_t TOWN_F[] = {
     F(econ_town_t, stock, 0x004), F(econ_town_t, thr, 0x4f0), F(econ_town_t, specialty, 0x6f0),

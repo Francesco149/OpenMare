@@ -52,8 +52,8 @@ typedef struct {
     uint16_t side_alloc_ret;      /* value the alloc seam hands back */
     int detach_calls;
     uint16_t last_detach_cid, last_detach_ship;
-    int wreck_alloc_calls;
-    int wreck_view_calls;
+    int exp_sched_calls;
+    int exp_view_calls;
     int drift_calls;
     uint16_t last_drift_leader, last_drift_arg;
     int human_notify_calls;
@@ -192,11 +192,11 @@ static void cb_member_detach(void *ctx, uint16_t cid, uint16_t dead)
     st->last_detach_ship = dead;
 }
 
-static void cb_wreck_alloc(void *ctx, uint16_t cid, uint32_t tick)
-{ (void)cid; (void)tick; ((envstate_t *)ctx)->wreck_alloc_calls++; }
+static void cb_exp_sched(void *ctx, uint16_t cid, uint32_t tick)
+{ (void)cid; (void)tick; ((envstate_t *)ctx)->exp_sched_calls++; }
 
-static void cb_wreck_view(void *ctx)
-{ ((envstate_t *)ctx)->wreck_view_calls++; }
+static void cb_exp_view(void *ctx)
+{ ((envstate_t *)ctx)->exp_view_calls++; }
 
 static void cb_drift(void *ctx, uint16_t rec, uint16_t leader, uint16_t arg)
 {
@@ -451,8 +451,8 @@ static ships_env_t make_env(void)
     env.town_flags = cb_town_flags;
     env.drift_nudge = cb_drift;
     env.human_notify = cb_human_notify;
-    env.wreck_alloc = cb_wreck_alloc;
-    env.view_wreck_event = cb_wreck_view;
+    env.expedition_sched_alloc = cb_exp_sched;
+    env.view_expedition_event = cb_exp_view;
     env.merchant_gold = cb_merchant_gold;
     env.merchant_set_gold = cb_merchant_set_gold;
     env.view_depart = cb_view_depart;
@@ -1118,7 +1118,7 @@ static void mk_convoy(ships_t *s, int n, const uint16_t *members, int cnt,
     s->convoys_size = (uint16_t)n;
     s->convoys[0].members = cnt ? members[0] : SHIPS_NONE;
     s->convoys[0].leader = leader;
-    s->convoys[0].word24 = 0xffff;    /* retail ctor default: suppresses derelict */
+    s->convoys[0].exp_dest0_x = 0xffff;    /* retail ctor default: no expedition destination */
     for (i = 0; i < cnt; i++) {
         s->ships[members[i]].convoy = 0;
         s->ships[members[i]].next =
@@ -1724,7 +1724,7 @@ static void test_convoy_move_strand(void)
     EXPECT(s.ships[a].vx == 0 && s.ships[a].anim_rate == 0, "members stopped");
     ships_destroy(&s);
 
-    /* open-sea strand in the special rect + word24<0x7fff: derelict + bounty */
+    /* the south-west exit rect + an expedition destination (exp_dest0_x<0x7fff): the expedition departs */
     ships_init(&s);
     a = mk_ship(&s, 50, 1600);            /* x<0x82, 0x578<y<0x708 */
     s.ships[a].owner = 2; ES.ai_merchants = 1 << 2;
@@ -1735,12 +1735,12 @@ static void test_convoy_move_strand(void)
     }
     mem[0] = a; mk_convoy(&s, 1, mem, 1, a);
     s.convoys[0].owner = 2; s.convoys[0].status = SHIP_ST_SAILING;
-    s.convoys[0].word24 = 0;              /* enable derelict (< 0x7fff) */
+    s.convoys[0].exp_dest0_x = 0;              /* an expedition destination set (< 0x7fff) */
     ES.pos_to_town_ret = -1; ES.merchant_gold_val = 80000;
-    EXPECT(convoy_move_step(&s, &env, 0, 5, 0) == 0, "derelict spawn returns 0");
-    EXPECT(ES.wreck_alloc_calls == 1 && ES.wreck_view_calls == 1,
-           "wreck entity + view event");
-    EXPECT(s.convoys[0].status == 0x13, "convoy status 0x13 (derelict)");
+    EXPECT(convoy_move_step(&s, &env, 0, 5, 0) == 0, "expedition departure returns 0");
+    EXPECT(ES.exp_sched_calls == 1 && ES.exp_view_calls == 1,
+           "type-18 scheduler record + view event");
+    EXPECT(s.convoys[0].status == 0x13, "convoy status 0x13 (on the expedition)");
     EXPECT(ship_ix(&s.ships[a]) == 30000 && ship_iy(&s.ships[a]) == 30000,
            "member parked off-map");
     EXPECT(s.ships[a].status == 0x13, "member status 0x13");
@@ -2236,7 +2236,7 @@ static void test_pump_reaping(void)
     s.convoys[1].members = SHIPS_NONE;
     s.convoys[1].leader = SHIPS_NONE;
     s.convoys[1].next = 0;
-    s.convoys[1].word24 = 0xffff;
+    s.convoys[1].exp_dest0_x = 0xffff;
     s.convoys[0].next = SHIPS_NONE;
     s.convoys[0].leader = SHIPS_NONE;  /* dead leader */
     s.convoys[0].status = 0;
@@ -2714,8 +2714,8 @@ static void test_wrap_and_form(void)
     EXPECT(s.convoys[cid].owner == s.ships[v].owner, "owner copied");
     EXPECT(s.convoys[cid].counter == 0x100, "wrap counter 0x100");
     EXPECT(s.convoys[cid].status == 0x0f, "status mirrors the ship");
-    EXPECT(s.convoys[cid].word24 == 0xffff && s.convoys[cid].side_handle == 0xffff,
-           "ctor 0xff defaults (derelict suppressed)");
+    EXPECT(s.convoys[cid].exp_dest0_x == 0xffff && s.convoys[cid].side_handle == 0xffff,
+           "ctor 0xff defaults (no expedition destination)");
     EXPECT((s.convoys[cid].flags32 & 0x4401) == 0x4401, "ctor view mask");
     EXPECT(s.ships[v].convoy == cid, "back link");
 
