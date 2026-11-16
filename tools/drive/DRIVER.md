@@ -50,6 +50,7 @@ rd search R --goal EXPR [--avoid EXPR] [--cell "(a, b)"] [--actions SPEC ..] [--
 rd check R TASK.md     rd verify R     rd movie R     rd endsave R     rd stop R     rd ls
 rd market R [me | prices | best | plan | dist] [--town T ..] [--good G ..] [--to T ..] [--space BBL] [--money M]
 rd trade R buy GOOD:N .. | sell GOOD:N|max .. | sell all | plan TOWN       # clicks in the OPEN trade window
+rd wait R [--until EXPR] [--date D.M.YYYY] [--max-frames N] [--stop-on-popup | --stop-on-popup-re RE] [--keep-fast]
 rd pilot R [--calls N] [--ship ID ..] [--keep GOLD] [--margin F] [--avoid T ..] [--to T ..] [--until-date D.M.YYYY] [--stop-money M]
 ```
 
@@ -125,6 +126,9 @@ Nothing is kept unless `--apply` / `--apply-best`.
 - Ships: **Tab** selects the player's ship, **F8** the sea map, **right-click a town** there sends the selected ship;
   names `myship ship ship_town ship_dest ship_status ship_in_dest ship_cargo0`. **Keypad +** (`k:107`) raises the
   game speed (`ms_per_tick` 234 normal → 78 very fast): do it before long waits. Layouts: `docs/findings/ui-map.md`.
+- **Long waits: `rd wait R --date D.M.YYYY` / `--until EXPR`** — F12 kept armed (re-pressed after every popup or
+  docking ticker that ends it), each popup / message printed with its date and closed (`--stop-on-popup` leaves it
+  open; `--stop-on-popup-re RE` stops after a matching one), normal speed at the end. 5 game months ≈ 4k frames, 5 s.
 - **Speed for long waits:** keypad + ×4 = very fast (~1,000 frames per game day); **F12** = fast-forward (~26 frames
   per day, `speed_mode` 1) — an event popup (X at 680,724) or a left click ends it, F12 again resumes. Prefer F12 +
   `--until` for anything measured in days.

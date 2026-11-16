@@ -1705,6 +1705,68 @@ def cmd_pilot(a):
         r.close()
 
 
+def cmd_wait(a):
+    """fast-forward (F12, re-armed after every popup / docking ticker that resets it) until EXPR or a date; popups and
+    messages are logged with their date and closed (pilot.py's close_windows), or stop on them (--stop-on-popup)"""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import pilot as P
+    r = Run(a.run)
+    lv = r.attach()
+    p = P.Pilot(r, lambda va, n: ram_bytes(lv, va, n), screen_text, log=lambda s: None)
+    conds = []
+    if a.until:
+        conds.append(f"({a.until})")
+    if a.date:
+        d, m, y = (int(v) for v in a.date.split("."))
+        conds.append(f"(date >> 16) * 512 + ((date >> 8) & 0xff) * 32 + (date & 0xff) >= {y * 512 + (m - 1) * 32 + d}")
+    if not conds:
+        raise SystemExit("rd wait: give --until EXPR and/or --date D.M.YYYY")
+    cond = " or ".join(conds)
+    f0, d0 = r.movie.frame, p.world().datestr()
+    seen = len(p.st.get("popups", []))
+    why = "max frames"
+    try:
+        while r.movie.frame - f0 < a.max_frames:
+            if p.ev(cond):
+                why = "condition"
+                break
+            if p.ev("parch_open") == 1 and p.ev("speed_mode") != 1:
+                if a.stop_on_popup:
+                    why = "popup open"
+                    break
+                p.close_windows()
+                for date, txt in p.st.get("popups", [])[seen:]:
+                    print(f"  [{P.M.World(p.read).datestr() if date is None else date_str(date)}] {txt}")
+                    if a.stop_on_popup_re and re.search(a.stop_on_popup_re, txt, re.I):
+                        why = f"popup matched {a.stop_on_popup_re!r}"
+                seen = len(p.st.get("popups", []))
+                if why.startswith("popup matched"):
+                    break
+                continue
+            if p.ev("speed_mode") != 1:
+                p.play("k:f12 .2")
+            step = min(20000, a.max_frames - (r.movie.frame - f0))
+            if step <= 0:
+                break
+            p.play(f".{step}", until=f"{cond} or parch_open == 1 or speed_mode != 1")
+    except RuntimeError as e:
+        why = f"stopped: {e}"
+    finally:
+        p.save()
+        if not a.keep_fast and p.ev("speed_mode") == 1:
+            p.play(".5")
+            if p.ev("speed_mode") == 1:
+                p.play("k:f12 .5")
+        w = p.world()
+        print(f"wait {r.name}: {why} — {d0} -> {w.datestr()}, {r.movie.frame - f0} frames, frame {r.movie.frame}, "
+              f"money {w.money}, speed_mode {p.ev('speed_mode')}, parch_open {p.ev('parch_open')}")
+        r.close()
+
+
+def date_str(d):
+    return f"{d & 0xff} {['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][(d >> 8) & 0xff]} {d >> 16}"
+
+
 def cmd_stop(a):
     r = Run(a.run)
     r.stop()
@@ -1787,6 +1849,14 @@ def main():
     p.add_argument("--reserve", help="never buy these below a stock, e.g. 'Luebeck:pitch=40,cloth=5' (shipyard materials)")
     p.add_argument("--home-bias", type=float, default=0.3, help="weight up trips that sell goods the home town is short of (reputation)")
     p.set_defaults(fn=cmd_pilot)
+    p = sp.add_parser("wait", help="fast-forward (F12 kept armed) until EXPR / a date; popups logged + closed")
+    p.add_argument("run"); p.add_argument("--until", help="stop on the tick this turns true")
+    p.add_argument("--date", help="stop on D.M.YYYY (inclusive)")
+    p.add_argument("--max-frames", type=int, default=200000)
+    p.add_argument("--stop-on-popup", action="store_true", help="stop with any popup / message OPEN instead of closing it")
+    p.add_argument("--stop-on-popup-re", help="close + log popups, but stop after one whose text matches RE")
+    p.add_argument("--keep-fast", action="store_true", help="leave F12 on at the end (default: back to normal speed)")
+    p.set_defaults(fn=cmd_wait)
     p = sp.add_parser("stop"); p.add_argument("run"); p.set_defaults(fn=cmd_stop)
     p = sp.add_parser("ls"); p.set_defaults(fn=cmd_ls)
     a = ap.parse_args()

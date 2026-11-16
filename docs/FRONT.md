@@ -87,8 +87,8 @@ deterministic; port functions are verified against it on identical state.
   the same save: a second expedition with Trade / Contracts orders (a Mediterranean contract), production + the fleet
   moving it, the Diet / Alderman letter once mayor. Chain by saves; file + bless each accepted run. **Don't edit rhost
   sources while drivers run** (port work in a worktree).
-- ☐ Wave 15 asks: **F12 is a toggle and every docking ticker / popup resets it** — an `rd wait R --until EXPR` that
-  re-arms F12 and logs popup text (three drivers wrote their own loops); `rd send R SHIP TOWN|X,Y` + a sea-map world ↔
+- ☐ Wave 15 asks: ✅ `rd wait R --date D.M.YYYY | --until EXPR` (F12 re-armed, popups logged with dates + closed;
+  2026-11-16); `rd send R SHIP TOWN|X,Y` + a sea-map world ↔
   screen helper; `any()` / loops in expressions (16 storm slots × ships blow the 598-token limit); the pilot: mutinies /
   shore leave, a selected AI convoy blocking Space, `--ship` taking several ids; `rd type` dropping '-'; a convoy dump /
   a future-peek (checkpoint, F12 N days collecting events, return); `hex()`; tooltips for buildings in `rd text`.
