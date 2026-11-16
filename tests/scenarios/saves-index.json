@@ -22,6 +22,7 @@
  "6373e7a62413354f0d67f29ff205b99e8457d147eee3f2c5d739b8a03311867f.disk.tgz": "rd-marriage",
  "729ae52baae8477ceebbaa0a9aa6b714b89f7a5db931b0e781464b02f86c283f.disk.tgz": "rd-route-steady",
  "80e4801df1a667a80f4ad492e2db767ae1468195ad261447791f6da767ac1d25.disk.tgz": "rd-campaign-blackdeath",
+ "81decd5b3fb9ddeec7de615272943a5a7e16301d232cb6134fd989b42b83a88f.disk.tgz": "rd-expedition-trade",
  "8ab844ab33c0ca299675acf04933f38d902256ca5abed4cbaa5a5360a9877ca9.disk.tgz": "rd-contract",
  "8ef08123934237aabd6f4c443aa83caad4183925ee167913c5de56b27d0b450c.disk.tgz": "rd-shipyard",
  "908b0b817fdca7560691c4574ec6dc17f4058eb15cdefc40d0c9e1ab10cd3fe8.disk.tgz": "rd-auto-route",
@@ -31,6 +32,7 @@
  "a14b62114a1daa5d47c0b3f1b82741c31638bb19fc1d8944e09e5887c081ad35.disk.tgz": "rd-manager",
  "a567b3aee7887ea7980c764d5de434dd17f7360893852f97d8c9268aa4b93896.disk.tgz": "rd-storm",
  "a6159548b215d7bc88ae9c565a8bec636da8962dd558c079b5c7e943189c46d1.disk.tgz": "rd-battle-manual",
+ "aa5b2b63998a17a80dbc757ae9b0c1e86e6c07555e8f474a854a2caaba295c8e.disk.tgz": "rd-production-chain",
  "aa825ce436246b5e0026b296adcfcf111f007558a2ababd10f763375f1a8e30e.disk.tgz": "rd-patrician-free",
  "abd24843513b2134da36f6ffac7bcccde15287f8d9b6a71c03dc6a14fa501596.disk.tgz": "rd-repair-damage",
  "b4227b770f5f3fcc14b98fbeb17f94b8ec8f7ab4e12831daffa0ec5d744f51d0.disk.tgz": "rd-missions-start-2",
@@ -55,5 +57,6 @@
  "ed57a07f8ede7cb96d23827f76b11f0f7a3ab1e1e21130a3941874217cb9d900.disk.tgz": "rd-missions-start-3",
  "f446283b73e469ef2a2cda5dfcec72cecf104aa56efa35da232397a0839b8b77.disk.tgz": "rd-social",
  "fa9086d1e7e244e11b0dd2f9b827c093e89b07522273d59ad76f00fa171b57fe.disk.tgz": "rd-business-auction",
+ "fbb3a1d6e85b205c13228125822be17f51a422191e48956755c12acb31566cd8.disk.tgz": "rd-mayor",
  "fef3d71cb5ff09fb5d0ed762d0e21d52edbed88778b5c2c4592964e3fb15a554.disk.tgz": "rh-newgame"
 }
