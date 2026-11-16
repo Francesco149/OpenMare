@@ -130,7 +130,7 @@ Caveats from players (conflict):
 - Check reputation: left-click any citizen in town, or the trading office's **Personal** tab [M p.44].
 
 ### Family [M p.45; S-OLD]
-After first successes, a marriage broker letter offers to find a spouse for a small fee. Accept → a letter with a candidate picture; **5 days** to agree. The wedding date follows; stock the feast goods in your trading office before the wedding day (market square rules). The dowry arrives the day after the wedding (can be large; [S-OLD]: one or two ships with goods **(1 src)**). Children raise standing.
+After first successes, a marriage broker letter offers to find a spouse for a small fee. Accept → a letter with a candidate picture; **5 days** to agree. The wedding date follows; stock the feast goods in your trading office before the wedding day (market square rules). The dowry arrives the day after the wedding (can be large; [S-OLD]: one or two ships with goods **(1 src)**). Children raise standing. *(Measured, rd-marriage / rd-child: 14 days to agree, the dowry comes ON the wedding day; a child ≥ 279 days after the wedding, a 10-day lottery; this build's reputation rebuild has no child term.)*
 
 ### Councillor [M p.45]
 Vote in council meetings (enter the council chamber in the town hall **only on the meeting day**). Propose a motion via Town hall > Town Info > Make offer/Propose motion. Contact the regional Prince at the home-town **gate**: sell him goods (bulk, low prices, raises his satisfaction), delivery agreements (never break them), see his mood under Gifts. An unhappy prince besieges the town.
@@ -157,7 +157,7 @@ Vote in council meetings (enter the council chamber in the town hall **only on t
   - Alderman can buy weapons in any town; can call an **extraordinary Diet** only after a reported town event (export taxes, extra taxes, warehouse looting, a town sending pirates). Measures: fine (paid by that town's mayor to the other towns' coffers), boycott (2 guard ships; no docking), blockade (no ship in or out), pirate-hunt convoy (1 warship + 4 escorts from traders). You may be asked to provide ships; refusing hurts reputation.
 
 ### Bribery and trials [M p.49; TIPS]
-- Bath house: bribe influential citizens; each bribe holds for **the next vote only**. Council/mayor votes need bribed people from the home town; at a Diet bribes from all towns count. Bribed members wait for your vote and copy it; you have about **5 seconds** to vote. In a mayoral election each bribe = **20% of the rich citizens' votes**.
+- Bath house: bribe influential citizens; each bribe holds for **the next vote only**. Council/mayor votes need bribed people from the home town; at a Diet bribes from all towns count. Bribed members wait for your vote and copy it; you have about **5 seconds** to vote *(measured, rd-council-meeting: no timer — the human votes any time on the meeting day; the AI votes trickle in over the day)*. In a mayoral election each bribe = **20% of the rich citizens' votes**.
 - Trials: two bribes (the two judges) make you safe; the verdict weighs plaintiff, evidence and the two judges. [TIPS]: 35–40k per councillor, one bribe covers one charge **(1 src)**.
 
 ---

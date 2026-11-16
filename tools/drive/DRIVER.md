@@ -194,6 +194,16 @@ Nothing is kept unless `--apply` / `--apply-best`.
   10 auction, 17 contract): find them by type, never by a fixed index. Popups pause long `--until` waits: loop on
   `--until "... or parch_open == 1"` and close them.
 
+- **The Fire mission's later saves** (from `save:b9fb6f42e1d9` on): money drains ~20k / week (wages, office charge,
+  storage, ships) — cut it first in long runs (Office tab Total → dismiss the manager; a business panel's − at 1168,460
+  sets production %; demolish = the business, tab 1043,318, Yes 425,576). An office manager's buy orders re-buy what you
+  sell in his town the next day. The mission is LOST on 23 Oct 1358 whatever you do: "continue playing" (428,718), then
+  the Game ends table's OK `cg:415,557` — its X quits. Event popups share parch_vt 0x66e7f0: `rd text` before closing.
+- `rd new --from save:SHA` boots to the main menu; a campaign save loads from the Campaign tab (`cg:206,521`).
+- **Council** (Councillor): Town hall → Town info → Make offer (497,729) proposes a motion (free); the chamber opens on
+  the meeting day only, no timer. **Prince** (town gate, menu x 1150): Delivery agreements 501 — supplied only from the
+  Office in that town. Names: `home_headtax`, `prince_agr`, `company_value`, `kids`.
+
 ## What not to do
 
 - Do not read other runs' movies or `tests/scenarios/*/trace.jsonl` for the inputs of your task: the trace must be

@@ -7,6 +7,27 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-11-16 — wave 14: a council motion, a Prince's delivery agreement, a child; Patrician not reached
+
+Four subagent drivers (all check PASS / verify MATCH / det PASS, filed + blessed: corpus 66):
+- council-meeting → rd-council-meeting: Make offer in Town info proposes a motion (free); the type-46 record's layout
+  (kind, vote pools, cast counts, the human-voter mask); the meeting `0x4e9a94` splits 22 votes by a per-kind formula and
+  casts one every 4 ticks; the human's vote has no timer. Per-head tax 10 → 11 %, passed 16–6.
+- prince-delivery → rd-prince-delivery: agreements are 12-byte nodes on the per-town Prince record (`[0x6df270] +
+  4132·T + 0x101c`), not scheduler records; `0x635440` delivers on day bytes 8 / 22 from the Office in that town only;
+  a missed date costs the mood countdown 410 (a discarded branch); the three mood texts.
+- child → rd-child: the 10-day lottery `0x4dda40` → `0x53fea0`, 279 days after the wedding, a per-name child cap; the
+  letter "Baby boom"; no reputation term in this build. The Fire mission is lost on 23 Oct 1358 regardless (continue
+  playing works); the driver first cut the save's ~20k / week drain.
+- patrician → rd-patrician: no promotion at 1 Aug / 1 Sep. Company value `merchant+0x46c` read (money, loans' repayment
+  sums, ships, offices + buildings + goods at base price) and recomputed within 12 gold; it falls ~10k a week from this
+  save, reputation sits ~40 (needs 60 / 900k). Granting loans is the strongest lever (the whole repayment counts).
+Findings: economy-records.md (four sections); game-guide corrections (the vote timer, children); shared names
+`company_value`, `kids`, `home_headtax`, `prince_agr`; DRIVER.md facts for the Fire saves. ~145–290k tokens and 7–27 min
+per driver.
+
+---
+
 ## 2026-11-15 (night) — wave 13: Councillor, a marriage, a live siege, the town hall; the codec's compressor
 
 - **The compressor ported** (`savegame_compress`, `FUN_0054c410` → `0x6381e0`, hand-written asm): u16-keyed hash chains

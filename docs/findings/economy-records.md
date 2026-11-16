@@ -561,3 +561,82 @@ office (y 556).
   (spices 314, grain 119, pitch 57, pig iron 922); a delivery agreement = 6 deliveries on the 7th / 21st at a fixed
   price. A sale raises the **prince countdown** `*0x6df270 + 4132·T + 0x1018` (the siege gate, −41 / day): 50 pitch
   +1,024. `save:b9fb6f42e1d9` (Councillor, 1 Jul 1358).
+
+## Council motions and the meeting (probe wave 14, 2026-11-16: rd-council-meeting)
+
+Lübeck, Fire mission, the player a Councillor (rank 4). Town hall (870,360) → Town info (1150,453) → **Make offer**
+(497,729): "Choose which proposal is to be voted on at the next council meeting." — Enlarge town walls (y 619), Expand
+military (643), Change tax per head (667: "− 10 % +", + 460,729, OK 603,729), Levy extra tax (691: a gold amount).
+Free. Op 0x48 → `0x53b010` creates the record (a town without a council, town+0x2c8 & 0xE0 == 0: kind 0 becomes a
+type-49 record at once, kind 3 applies directly). "A decision on the proposal to adjust the tax per head to 11% will be
+made on 15. Jul."
+- **The motion record** (scheduler type 46, 24 bytes): +0 meeting time (day<<8 | tick, +4 per voting step), +4 next,
+  +6 type, +8 gold (kind 0), +12 town, +13 kind (0 extra tax, 1 walls, 2 military, 3 per-head tax), +14 / +15 yes / no
+  still to cast, +16 / +17 / +18 yes / no / abstain cast, +19 human councillors yet to vote (bitmask), +20 new rate
+  (kind 3), +21 flag (kind 1), +22 proposer. One AI-less motion already existed in town 23 (kind 2, proposer 0xff).
+- **The meeting** `0x4e9a94` (scheduler case 0x2E). Tick 0: 22 council votes, minus each bribed slot (town+1756..1759)
+  and each human councillor's weight (rank 4: 1, 5: 2, ≥ 6: 3; the human's bit into +19, a notice). The rest split by
+  kind: 0 by population + amount, 1 by the walls state, 2 by population (×2 under siege) + town+2464, 3 above the
+  current rate yes share = 10·(25−r)·(cur−r+50)·1e-4 (0.686 here: 12 yes / 6 no), below it 0.9. One vote moves from
+  the pools to the cast counts every 4 ticks (every tick after tick 220). Day end, yes > no: kind 0 → a type-49
+  extra-tax record, 1 → `0x522b20` walls, 2 → town+2464 += 10, 3 → `0x52a150` town+1784 := rate (10 if > 20); notice
+  107 "Official writing: Council Meeting" to the mayor + the proposer; the record freed.
+- **The vote** (council chamber, parch_vt 0x67a050, enabled on the meeting day only): "Accept / Reject the motion /
+  Abstain" (x 335, y 594 / 610 / 626), Cast vote 497,736; tallies are stroke marks. **No timer**: the human votes any
+  time that day while its +19 bit is set (the guide's "5 seconds" = the AI trickle). Op 0x49 → `0x53b0d0`: +weight to
+  yes, the bribed citizens whose slot is the voter move to the voter's side (no pool 12 → yes pool 15), the bit cleared.
+  "The proposal was accepted by 16 votes to 6, with 0 abstentions. A new tax rate has been set at 11%."
+  `save:e4eb87561094` (16 Jul 1358).
+
+## The Prince's delivery agreements (probe wave 14, 2026-11-16: rd-prince-delivery)
+
+Not a scheduler record: the per-town **Prince record** `[0x6df270] + 4132·T`: +4 town, +8 the siege object pointer,
++0x1010..+0x1013 the four goods he wants (0xff none), +0x1018 u16 the mood countdown (cap 0x4fff), +0x101b a sale
+cooldown, **+0x101c the agreement list head**, +0x1020 the overland-route list.
+- **Node** (12 bytes, heap): +0 good, +1 deliveries left (6), +2 deliveries made (0xff = skip the first date), +3
+  merchant, +4 u16 amount per delivery (loads for load goods, else barrels: table 0x672c14; field max 100 / 500), +6
+  u16 price per unit, +8 next. Confirm (`0x5f2550`) → op 138.
+- **Delivery** `0x635440`, from the Prince's daily tick `0x6349f0` on day bytes 8 / 22 (= "the 7th and 21st", ~80 ticks
+  into the next day). Draws only from the player's **Office in the Prince's town**. Success: money and merchant
+  +0x4c8 += amount × price, the goods out, +2 += 1, countdown += (loads·5 | barrels) · 512 / 25. Short: countdown
+  −410 (floor 1), nothing else, no letter. +1 decrements on every date; the node is freed at 0.
+- Daily decay of the countdown 41 by default (~72 / day for Lübeck here); 0 → op 142, the siege.
+- **Mood text** (`0x5f0680`): left == 6 "The Prince is pleased with the contract and is looking forward to a long and
+  fruitful trading relationship with you."; 10·(6−left) ≥ 13·done "The Prince is cross about your current attitude to
+  delivery."; else "The Prince is pleased with your good trading relationship."
+- Measured: pig iron, 1 load per delivery at 1010 (market 2,736: a loss); 8 Jul skipped, 22 Jul / 8 Aug delivered
+  (office 4325 → 2325 → 325), a discarded branch's short 22 Aug: −483 = −410 − the day's decay. Gate menu x 1150:
+  Presents 457, Goods for sale 479, Delivery agreements 501, Loan 523 (the panel slides ~40 ticks). `save:120c4d3d0473`.
+
+## Children (probe wave 14, 2026-11-16: rd-child)
+
+- **The lottery** `0x4dda40` = scheduler type 3, every 2560 ticks (10 days): a random start merchant, 3–10 tried in a
+  row with `0x4f69b0`; the first that qualifies gets a child. **Gate:** married (+0x31 < count), now > +0x28 (spouse's
+  birth tick), now − 71,424 ≥ +0x2c (**279 days** after the wedding), +0x36 < strlen(first name +0x1c) % 3 + 2 (the
+  cap), no child in the last 279 days. Name: a free slot of the boy (≤ 0x7f) / girl (bit 7) list.
+- **The handler** `0x53fea0` (op 0x87 via `0x54aa70`): re-checks, a 16-byte record in the person pool `0x6dd7a0`
+  (+0 next, +2 name (bit 7 girl), +3 = merchant+29, +4 birth tick, +8..+11 rand & 0x7f, +0xf 0xff), pushed onto
+  merchant +0x34 (u16 head), +0x36 += 1; letter type 122 to a human merchant: "Baby boom" — "Rejoice! Sing and shout
+  from the rooftops! Today our darling daughter Adriane was born. …".
+- **No reputation term**: `0x4f7bb0` never reads +0x34 / +0x36 (the guide's "children raise standing" is not this
+  build's rebuild). The Personal tab shows only "Children 1".
+- Measured: wedding 29 Aug 1358, gate open ~4 Jun 1359, born 9 Jul 1359 (3–4 draws). The Fire mission is lost on
+  23 Oct 1358 regardless ("continue playing" 428,718, then the Game ends table OK `cg:415,557`; its X quits).
+  `save:5796e05b9544`.
+
+## Company value; Councillor → Patrician not reached (probe wave 14, 2026-11-16: rd-patrician)
+
+- **Company value** `merchant+0x46c`, rebuilt daily by `0x4f7bb0`: money + loans (`0x4d9080`, type-1 scheduler records:
+  + the repayment sum of loans granted, − of loans taken) + per ship (not status 14 / 17) cargo × base price (table
+  `0x673a18`) + `0x52a7d0` (build value × hp / hp max: snaikka 13,208, crayer 26,925, cog 24,298, hulk 37,700) + per
+  office `0x500330`: 23,202 away from home + `0x51f220` per building in its two chains (+0x2ce / +0x2d0) + goods × base
+  price. Recomputed 666,204 vs the game's 666,192 (float rounding).
+- **Levers per gold:** granting a loan at very high interest counts the whole repayment at once (+0.7..+1.07 value per
+  gold, borrowed money included); a sale gains price − base; buildings count at cost (no gain); church donations are
+  capped by the pool (town+0x794 11,899 / 11,999); a feast +1.5 reputation.
+- **Reviews:** 1 Jul rep 43.07 / value 729,670; 1 Aug 41.88 / 691,728; 1 Sep 40.10 / 666,192 (needs 60 / 900k): value
+  falls ~10k a week even after cutting the drain from ~20k to ~12k a week (production set to 0 %). Not closable from
+  this save without a long trade build-up. Weekly accumulators: merchant +0x480 wages, +0x488 rent income, +0x490 ship
+  costs, +0x4a8 the office daily charge (town u16 +0x2c6 × (office +0x2d2 + +0x2d4 + 1)), +0x4d0 storage; +0x498 debt.
+  Production records (20 bytes, `[0x6de4a0+0x70]`): +4 workers, +6 type, +8 next. Office managers' buy orders (limit
+  9,999) re-buy what the player sells in that town the next day. `save:365d49409b0f`.

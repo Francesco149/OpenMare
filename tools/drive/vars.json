@@ -603,5 +603,21 @@
  "prince_home": {
   "expr": "s32(u32(0x6df270) + u8(merchant_base + me*0x650 + 0x19)*4132 + 0x1018)",
   "note": "the home town's prince countdown (−41/day; 0 → a siege; a gate sale raises it; rd-rank-up)"
+ },
+ "company_value": {
+  "expr": "s32(merchant_base + me*0x650 + 0x46c)",
+  "note": "the player's company value (rebuilt daily by 0x4f7bb0: money + granted − taken loan repayment sums (0x4d9080) + ships (cargo at base price + 0x52a7d0 build value × hp/max) + offices (0x500330); the rank review needs 100k..900k; rd-patrician)"
+ },
+ "kids": {
+  "expr": "u8(merchant_base + me*0x650 + 0x36)",
+  "note": "the player's children count (+0x34 u16 newest child in the person pool 0x6dd7a0; the birth lottery 0x4dda40 → 0x53fea0; rd-child)"
+ },
+ "home_headtax": {
+  "expr": "u8(town_base + u8(merchant_base + me*0x650 + 0x19)*0x9f8 + 0x6f8)",
+  "note": "the home town's per-head tax % (town +1784; a passed kind-3 council motion writes it via 0x52a150; rd-council-meeting)"
+ },
+ "prince_agr": {
+  "expr": "u32(u32(0x6df270) + u8(merchant_base + me*0x650 + 0x19)*4132 + 0x101c)",
+  "note": "head of the home Prince's delivery-agreement list (12-byte nodes: +0 good, +1 left, +2 done (0xff = first date skipped), +3 merchant, +4 u16 amount, +6 u16 price, +8 next; 0 = none; rd-prince-delivery)"
  }
 }
