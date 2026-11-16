@@ -28,7 +28,7 @@ static int total    = 0;
  * ratios are easy to verify by hand:
  *   visible_x = ceil((800 + 32) / 64)         = ceil(13.0)   = 13
  *   r_y       = (600 + 16) / (31 + 1)          = 616/32 = 19.25
- *   visible_y = trunc(19.25) + (19 != 38.5)    = 19 + 1      = 20
+ *   visible_y = ceil(2 * 19.25) = ceil(38.5)                = 39
  */
 static const worldcam_viewport_t VP = {
     .vp_w = 800, .vp_h = 600,
@@ -74,7 +74,7 @@ static void test_visible_tiles(void)
     int vx = -1, vy = -1;
     worldcam_visible_tiles(&VP, &vx, &vy);
     EXPECT(vx == 13, "visible_x: got %d want 13", vx);
-    EXPECT(vy == 20, "visible_y: got %d want 20", vy);
+    EXPECT(vy == 39, "visible_y: got %d want 39", vy);
 
     /* exact-division x: (800+32)/64 = 13.0 → no ceil bump. Already 13 above.
      * Force a non-integer x ratio: half_w 40 → 840/64 = 13.125 → 14. */
@@ -83,13 +83,13 @@ static void test_visible_tiles(void)
     worldcam_visible_tiles(&v, &vx, &vy);
     EXPECT(vx == 14, "visible_x ceil: got %d want 14", vx);
 
-    /* exact y ratio: r integer → trunc(r) != 2r still true (for r>0), so it
-     * is trunc(r)+1, NOT r. e.g. (vp_h+half_h)=640, denom 32 → r=20.0,
-     * trunc=20, 2r=40, 20!=40 → 21. The engine's doubling formula. */
+    /* exact y ratio: (vp_h+half_h)=640, denom 32 → r=20.0, 2r=40.0 exact →
+     * no bump: 40. (Quirk #40 as first read — trunc(r) vs 2r → 21 — was a
+     * misread; retail's __ftol takes the doubled value, 0x590b8e.) */
     v = VP;
     v.vp_h = 624;   /* (624+16)=640 → 640/32 = 20.0 */
     worldcam_visible_tiles(&v, &vx, &vy);
-    EXPECT(vy == 21, "visible_y doubling-formula: got %d want 21", vy);
+    EXPECT(vy == 40, "visible_y exact 2r: got %d want 40", vy);
 
     /* divide-by-zero guards → 0 span on that axis. */
     v = VP; v.tile_w = 0;
@@ -117,10 +117,10 @@ static void test_extents(void)
 static void test_clamp(void)
 {
     int sx = -1, sy = -1;
-    /* visible_x=13, visible_y=20 for VP; grid 128x226. */
+    /* visible_x=13, visible_y=39 for VP; grid 128x226. */
 
-    /* in-range request passes (y even). req (61,64): hi_x=115, hi_y=206;
-     * 61<115, 205<=64? no → (61,64); 64 even → 64. */
+    /* in-range request passes (y even). req (61,64): hi_x=115, hi_y=187;
+     * 61<115, 186<=64? no → (61,64); 64 even → 64. */
     worldcam_clamp_scroll(&VP, 128, 226, 61, 64, &sx, &sy);
     EXPECT(sx == 61 && sy == 64, "in-range: got (%d,%d) want (61,64)", sx, sy);
 
@@ -132,14 +132,16 @@ static void test_clamp(void)
     worldcam_clamp_scroll(&VP, 128, 226, 9999, 10, &sx, &sy);
     EXPECT(sx == 115, "x over-max: got %d want 115", sx);
 
-    /* over-max y → grid_h - visible_y = 226-20 = 206 (even). */
+    /* over-max y → grid_h - visible_y = 226-39 = 187, snapped even → 186. */
     worldcam_clamp_scroll(&VP, 128, 226, 10, 9999, &sx, &sy);
-    EXPECT(sy == 206, "y over-max: got %d want 206", sy);
+    EXPECT(sy == 186, "y over-max: got %d want 186", sy);
 
-    /* y upper off-by-one: hi_y=206, hi_y-1=205. req_y=205 → 205<=205 → set
-     * to 206, then even (already even). */
-    worldcam_clamp_scroll(&VP, 128, 226, 10, 205, &sx, &sy);
-    EXPECT(sy == 206, "y off-by-one upper: got %d want 206", sy);
+    /* y upper off-by-one: hi_y=187, hi_y-1=186. req_y=186 → 186<=186 → set
+     * to 187, then the even snap → 186; req_y=185 passes, snaps to 184. */
+    worldcam_clamp_scroll(&VP, 128, 226, 10, 186, &sx, &sy);
+    EXPECT(sy == 186, "y off-by-one upper: got %d want 186", sy);
+    worldcam_clamp_scroll(&VP, 128, 226, 10, 185, &sx, &sy);
+    EXPECT(sy == 184, "y below the upper test: got %d want 184", sy);
 
     /* odd in-range y snaps down to even: req_y=63 → stays in range, snap→62. */
     worldcam_clamp_scroll(&VP, 128, 226, 10, 63, &sx, &sy);
@@ -161,12 +163,12 @@ static void test_place(void)
     worldcam_t cam;
     worldcam_place(&w, &VP, &cam);
 
-    EXPECT(cam.visible_x == 13 && cam.visible_y == 20,
+    EXPECT(cam.visible_x == 13 && cam.visible_y == 39,
            "place visible: got (%d,%d)", cam.visible_x, cam.visible_y);
-    /* req_x = 67 - 13/2 = 67-6 = 61; req_y = 74 - 20/2 = 64. Both in range,
-     * 64 even → scroll (61,64). */
-    EXPECT(cam.scroll_x == 61 && cam.scroll_y == 64,
-           "place scroll: got (%d,%d) want (61,64)", cam.scroll_x, cam.scroll_y);
+    /* req_x = 67 - 13/2 = 61; req_y = 74 - 39/2 = 55 (retail 0x58ece4: cdq;
+     * sub; sar 1). Both in range; 55 snaps even → scroll (61,54). */
+    EXPECT(cam.scroll_x == 61 && cam.scroll_y == 54,
+           "place scroll: got (%d,%d) want (61,54)", cam.scroll_x, cam.scroll_y);
     EXPECT(cam.extent_x == 8192 && cam.extent_y == 3616,
            "place extents: got (%d,%d)", cam.extent_x, cam.extent_y);
 }

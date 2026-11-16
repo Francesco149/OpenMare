@@ -362,9 +362,9 @@ static void draw_objects(const uint32_t *grid, int W, int H,
 /* Top-left visible cell (scroll origin), measured live for 0.town @ 1280×1024.
  * Used directly so the framing is bit-exact against retail's anchor_INGAME.
  * Deriving it from the town centre (row 67, col 74) via worldcam_place lands
- * at row 44 / col 59 — the col matches, the row is off by 4 (the centre /
- * visible-Y provenance is an open reconciliation item; see save-load.md
- * "World-load camera/scroll tail" + the LIVE GROUND TRUTH back-solve). */
+ * at row 22 / col 59 — the col matches; the row's half-span is retail's
+ * (quirk #40, oracle-verified 2026-11-16) but the centre is not (see
+ * save-load.md "World-load camera/scroll tail", update 2026-11-16). */
 #define SCROLL_ROW 48
 #define SCROLL_COL 59
 

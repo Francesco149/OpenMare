@@ -154,8 +154,10 @@ deterministic; port functions are verified against it on identical state.
 - ✅ gnu11 audit (`docs/findings/x87-float-semantics.md`): port builds `-std=gnu11`; `src/x87.h`;
   favour decay + the 4 cargo folds rewritten retail-exact, oracle-verified 5×1M, 0 mismatches
   (2 were port bugs under either flag).
-- ☐ Convert + verify the 3 remaining flag-dependent float functions (`x87-affected-functions.tsv`:
-  ship_launch, worldcam ×2) — oracle or hook each. (worldsave_ships_read ✅ pm127: oracle 0 / 1M.)
+- ✅ The 3 remaining flag-dependent float functions: `worldcam_visible_tiles` / `worldcam_clamp_scroll` converted per
+  x87.h + oracles `worldcam_rows` (0x593b70) / `worldcam_scroll` (0x590ae0), 1M each, 0 mismatches — **quirk #40
+  corrected** (Y = ceil(2r), the port's trunc(r) was a misread); `ship_launch` was converted earlier and runs inside the
+  hooked SHIPS tick (shadow 0 divergences). Open: the camera's centre (save-load.md, update 2026-11-16).
 - ☐ Port-side determinism (port↔retail by frame number) + `portshots` (retail | port at the
   same frame). Includes setting retail's x87 CW 0x027F in the port (it runs at mingw's default
   today) and checking it after the D3D device is created.

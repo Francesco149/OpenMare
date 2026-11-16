@@ -384,6 +384,13 @@ overrides the origin per run; the studio spec pins 47,59.
 >    the hardcoded `48` is correct for town-0 and the studio retail is at 48, so parity
 >    is unaffected — this only blocks deriving the framing for *other* towns. (Not
 >    changing `worldcam_place` now: the half-span fix alone regresses the one datapoint.)
+>
+> **Update 2026-11-16:** the half-span is now retail's. `worldcam_visible_tiles`'s Y was
+> itself the misread (quirk #40, corrected): retail's `vy` is `ceil32(2r)` at all three
+> sites, so `worldcam_place`'s `vy / 2` IS the loader's `ceil(2r) >> 1`; oracle-verified
+> (`rhost.py oracle worldcam_rows` / `worldcam_scroll`, 1M each, 0 mismatches). For
+> town-0 that gives `67 − 45 = 22` against the live 48, so the **centre** (item 2) is
+> now the one open error; `worldrender.c` keeps its hardcoded 48 until it is read.
 
 Viewport geometry (retail `this+0x2c/0x30` viewport px, `+0x510/0x514` tile
 px, `+0x4d0/0x4d4` half-tile px) is the live SGL scrollmap object's runtime

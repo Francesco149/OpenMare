@@ -6,8 +6,8 @@
   "non_thunk_functions": 7235,
   "engine_proper_functions": 5527,
   "library_tail_functions": 1708,
-  "tested": 361,
-  "ported": 46,
+  "tested": 362,
+  "ported": 45,
   "unported": 6828,
   "orphan_refs_not_in_function_table": 38,
   "touched": 407,
@@ -47679,9 +47679,10 @@
    "size": 114,
    "is_thunk": false,
    "lib": false,
-   "status": "ported",
+   "status": "tested",
    "src": [
-    "src/minimap.c"
+    "src/minimap.c",
+    "src/worldcam.c"
    ]
   },
   {

@@ -7,6 +7,7 @@
  * docs/findings/save-load.md (M2 camera-tail section).
  */
 #include "worldcam.h"
+#include "x87.h"
 
 /* ── town-index remap (FUN_0058eb30 @ 0x58eb44 / FUN_0058f1b0 @ 0x58f1c0) ──
  *
@@ -30,31 +31,42 @@ int worldcam_resolve_index(int raw, const uint8_t *remap, int remap_count,
                              * fallback is already a byte. */
 }
 
-/* ── visible iso-tile span (FUN_00590ae0 @ 0x590ae0, dup'd in 0x58eb30) ──
+/* ── visible iso-tile span (FUN_00590ae0 @ 0x590b02..0x590bb1; the same code
+ *    inline in FUN_0058eb30 @ 0x58ec18..0x58ece2, and FUN_00593b70 = Y alone) ──
  *
- *   vx = ceil((vp_w + half_w) / tile_w)
- *   r  = (vp_h + half_h) / (tile_h + 1)
- *   vy = trunc(r) + (trunc(r) != 2*r ? 1 : 0)      ← the engine's odd formula
+ *   vx = ceil32((vp_w + half_w) / tile_w)
+ *   vy = ceil32(2 * ((vp_h + half_h) / (tile_h + 1)))   ← the iso grid's doubled rows
  *
- * The float ops mirror retail exactly; the divide-by-zero guards are the
- * drop-in's (retail geometry is never zero). */
+ * x87-exact (src/x87.h): every operand goes through an m32 slot (fild; fstp m32),
+ * the quotient is spilled m32, Y doubles it with `fadd st,st` and spills again;
+ * __ftol truncates (fistp m64, low dword) and the bump compares the m32-spilled
+ * integer against the m32 value (`test ah,44h`: bump when not equal). The int
+ * sums wrap like retail's `add`. The divide-by-zero guards are the drop-in's
+ * (retail geometry is never zero; retail would ftol an infinity).
+ *
+ * Quirk #40 (corrected 2026-11-16 from the IDA disassembly): Y truncates 2r, not r. */
 void worldcam_visible_tiles(const worldcam_viewport_t *vp, int *vx, int *vy)
 {
-    int tx = 0, ty = 0;
+    int32_t tx = 0, ty = 0;
 
     if (vp->tile_w != 0) {
-        float ratio = (float)(vp->vp_w + vp->half_w) / (float)vp->tile_w;
-        tx = (int)ratio;                 /* __ftol: trunc toward zero */
-        if ((float)tx != ratio)          /* ceil */
+        int32_t sum = (int32_t)((uint32_t)vp->vp_w + (uint32_t)vp->half_w);
+        float r = spill32((long double)spill32((long double)sum) /
+                          (long double)spill32((long double)vp->tile_w));
+        tx = x87_ftol((long double)r);
+        if (spill32((long double)tx) != r)
             tx++;
     }
 
     {
-        int denom = vp->tile_h + 1;
+        int32_t denom = (int32_t)((uint32_t)vp->tile_h + 1u);
         if (denom != 0) {
-            float r = (float)(vp->vp_h + vp->half_h) / (float)denom;
-            ty = (int)r;                 /* __ftol: trunc(r) */
-            if ((float)ty != r + r)      /* compare against 2*r — quirk #40 */
+            int32_t sum = (int32_t)((uint32_t)vp->vp_h + (uint32_t)vp->half_h);
+            float r = spill32((long double)spill32((long double)sum) /
+                              (long double)spill32((long double)denom));
+            float r2 = spill32((long double)r + (long double)r);
+            ty = x87_ftol((long double)r2);
+            if (spill32((long double)ty) != r2)
                 ty++;
         }
     }
@@ -84,7 +96,7 @@ void worldcam_clamp_scroll(const worldcam_viewport_t *vp, int grid_w, int grid_h
     if (px < 0) {
         px = 0;
     } else {
-        int hi = grid_w - vx;
+        int32_t hi = (int32_t)((uint32_t)grid_w - (uint32_t)vx);   /* retail's sub wraps */
         if (hi <= px) px = hi;
     }
 
@@ -92,8 +104,8 @@ void worldcam_clamp_scroll(const worldcam_viewport_t *vp, int grid_w, int grid_h
     if (py < 0) {
         py = 0;
     } else {
-        int hi = grid_h - vy;
-        if (hi - 1 <= py) py = hi;
+        int32_t hi = (int32_t)((uint32_t)grid_h - (uint32_t)vy);
+        if ((int32_t)((uint32_t)hi - 1u) <= py) py = hi;   /* lea edi,[edx-1]: wraps */
     }
 
     /* even-row snap: py -= (py mod 2), retail's sign-correct `& 0x80000001`
@@ -103,7 +115,7 @@ void worldcam_clamp_scroll(const worldcam_viewport_t *vp, int grid_w, int grid_h
         unsigned u = (unsigned)py & 0x80000001u;
         if ((int)u < 0)
             u = ((u - 1u) | 0xfffffffeu) + 1u;
-        py = py - (int)u;
+        py = (int32_t)((uint32_t)py - u);
     }
 
     if (scroll_x) *scroll_x = px;
@@ -123,15 +135,11 @@ void worldcam_place(const world_t *w, const worldcam_viewport_t *vp,
      * centre is the `.town` trailer words (world.town.field_a/field_b =
      * retail local_20/local_1c).
      *
-     * ⚠ KNOWN-OFF for Y (the row-44↔48 reconciliation, pm65 disasm of
-     * FUN_0058eb30 @ 0x58ec6e): the engine's Y centring half-span is NOT vy/2 —
-     * it is `ceil(2*(vp_h+half_h)/(tile_h+1)) >> 1` (the iso grid doubles in the
-     * row direction; X has no doubling, so X is faithful). AND the real centre is
-     * likely the town record DAT_006de508[town]+0x800, not the .town trailer. The
-     * two errors near-cancel (net −4), so town-0 lands 44 vs the live 48; fixing
-     * only the half-span regresses it. Resolve together with a live centre +
-     * load-time vp_h capture — see findings/save-load.md "The Y half-span is the
-     * bug". (X is exact: field_a 74 − 15 = col 59 ✓.) */
+     * Both half-spans are retail's (`cdq; sub; sar 1` of vx / vy; vy = ceil(2r),
+     * quirk #40). ⚠ The CENTRE is not: the .town trailer gives town-0 row 67 → 22,
+     * the live scroll is 48 — the engine's centre is likely the town record
+     * DAT_006de508[town]+0x800 (findings/save-load.md "The Y half-span is the bug",
+     * update 2026-11-16). */
     req_x = w->town.field_a - vx / 2;
     req_y = w->town.field_b - vy / 2;
 

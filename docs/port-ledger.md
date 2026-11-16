@@ -14,12 +14,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **5527** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 1708
 - non-thunk engine functions total: 7235 (of 7812 incl. thunks)
-- touched: **407** (7.0% of engine-proper) — tested 361, ported 46
+- touched: **407** (7.0% of engine-proper) — tested 362, ported 45
 - code bytes touched: **9.2%** (199,598 / 2,165,454 B of engine-proper)
 - unported: **6828**
 - orphan refs in src/ not in this table: 38 (34 are SGL-DLL `0x05*`, 4 other)
 
-## tested (361) — ported + host unit suite
+## tested (362) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -325,6 +325,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x590e20 | sub_590E20 | 264 | worldcam.h |
 | 0x590f30 | sub_590F30 | 1208 | worldcam.h, worldrender.c, worldrender.h |
 | 0x591440 | sub_591440 | 2058 | worldrender.c, worldsim_obj.h, worldsim_objtiles_data.h (+1) |
+| 0x593b70 | sub_593B70 | 114 | minimap.c, worldcam.c |
 | 0x5c6c80 | sub_5C6C80 | 120 | worldsave.c |
 | 0x5fbe90 | sub_5FBE90 | 9 | worldwrite.c |
 | 0x5fbea0 | sub_5FBEA0 | 144 | worldwrite.c, worldwrite.h |
@@ -385,7 +386,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x64f7e2 | sub_64F7E2 | 11 | worldsave.c |
 | 0x6592c2 | ?DeflateRect@CRect@@QAEXPBUtagRECT@@@Z | 29 | view.c |
 
-## ported (46) — reimplemented, no host test yet
+## ported (45) — reimplemented, no host test yet
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -426,7 +427,6 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x551000 | parse_let_551000 | 660 | worldrender.c, worldrender.h |
 | 0x552900 | sub_552900 | 104 | worldrender.c |
 | 0x589360 | sub_589360 | 2686 | worldrender.c, worldrender.h |
-| 0x593b70 | sub_593B70 | 114 | minimap.c |
 | 0x593bf0 | sub_593BF0 | 93 | minimap.c |
 | 0x59c200 | sub_59C200 | 310 | minimap.c |
 | 0x59c590 | sub_59C590 | 784 | minimap.c, minimap.h |
