@@ -141,6 +141,14 @@ static HRESULT WINAPI hook_CreateDevice(void *self, UINT adapter, int devtype,
 {
     patch_pp(pp, "CreateDevice");
     HRESULT hr = real_CreateDevice(self, adapter, devtype, hfocus, flags, pp, ret);
+    /* the x87 CW check (x87.h): D3D9 drops the calling thread to 24-bit precision unless
+     * D3DCREATE_FPU_PRESERVE (0x2) is in the wrapper's flags */
+    {
+        unsigned short cw;
+        __asm__ volatile ("fnstcw %0" : "=m"(cw));
+        wh_log("winhook: CreateDevice flags 0x%lx (FPU_PRESERVE %s) hr 0x%lx, x87 CW after 0x%04x",
+               (unsigned long)flags, (flags & 0x2) ? "yes" : "no", (unsigned long)hr, cw);
+    }
     /* Patch the returned device's Reset slot so a later device reset keeps
      * the client-size backbuffer. */
     if (hr == 0 /*D3D_OK*/ && ret && *ret) {

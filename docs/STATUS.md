@@ -209,7 +209,7 @@ deterministic; port functions are verified against it on identical state.
   hooked SHIPS tick (shadow 0 divergences). Open: the camera's centre (save-load.md, update 2026-11-16).
 - ☐ Port-side determinism (port↔retail by frame number) + `portshots` (retail | port at the
   same frame). ✅ the port runs at retail's x87 CW 0x027F (WinMain + re-asserted per frame; mingw starts at 0x037F —
-  2026-11-16); open: does the wrapper's CreateDevice change it in a real-desktop port run (the log says so).
+  2026-11-16); the wrapper's CreateDevice passes FPU_PRESERVE (flags 0x82, measured on the desktop): it stays.
 - ☐ `ship_t` (`src/ships.h`) is not a byte mirror (no `+0x4c` member, gaps at `+0x124..+0x12b`,
   `+0x157..`): its offset COMMENTS are retail's (`rh_views.c` maps by them; the trade shadow + the
   reweigh oracle confirm every field they touch). Make it a mirror when the deserializer needs one.

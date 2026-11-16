@@ -28,9 +28,10 @@ float function that has been checked against retail is written flag-independentl
   0x027F before any float code (mingw's startup word is **0x037F**, 64-bit precision — measured: the
   log line `x87 CW: startup 0x037f -> retail 0x027f`), and `main_loop_body` re-asserts it every frame,
   logging the first change (`x87 CW changed to 0x.... before frame N`) — a D3D9 device created
-  without `D3DCREATE_FPU_PRESERVE` drops the thread to 24-bit precision. Open: whether the wrapper's
-  CreateDevice does that in the port's real-desktop run (headless wine has no window: the frame check
-  never ran there). Every result rhost verified was computed at retail's CW (port code inside retail's thread).
+  without `D3DCREATE_FPU_PRESERVE` drops the thread to 24-bit precision. **Settled on the Windows desktop
+  (2026-11-16, hidden window, 300 frames):** GOG's wrapper creates the device with flags **0x82**
+  (`D3DCREATE_MIXED_VERTEXPROCESSING | D3DCREATE_FPU_PRESERVE`): CW 0x027F right after CreateDevice,
+  and the per-frame check never fired. (Logged by `winhook.c`'s CreateDevice hook.) Every result rhost verified was computed at retail's CW (port code inside retail's thread).
 
 ## Sweep — `tools/analyze/cstd_diff.py`
 Every `src/*.c` is compiled for i686 under both flags (`-ffunction-sections`), and the
