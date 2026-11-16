@@ -58,6 +58,7 @@
 #include "mtrack.h"
 #include "savegame.h"
 #include "worldstate.h"
+#include "x87.h"
 
 /* Class name is generated at runtime in register_window_class() to
  * mirror MFC's AfxRegisterWndClass output ("Afx:<hInst>:<style>:<cursor>
@@ -342,6 +343,9 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
 {
     (void)hPrev; (void)nCmdShow;
     g_hInstance = hInst;
+    /* retail's CRT-start x87 CW (x87.h): before any float code runs */
+    uint16_t cw0 = x87_get_cw();
+    x87_set_cw(X87_RETAIL_CW);
 
     parse_cmdline(lpCmdLine);
 
@@ -404,6 +408,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
 
     log_line("OpenMare starting (hide_window=%d, max_frames=%u)",
              g_hide_window, g_max_frames);
+    log_line("x87 CW: startup 0x%04x -> retail 0x%04x", cw0, x87_get_cw());
 
     timeBeginPeriod(1);
 
@@ -1511,8 +1516,25 @@ static void minimap_build_once(void)
                   worldrender_tile_type, log_line);
 }
 
+/* retail's x87 CW, re-asserted once per frame: anything that changed it (a D3D device without FPU_PRESERVE, a DLL)
+ * is logged the first time and undone, so every frame's float code runs at 0x027F as retail's does */
+static void x87_cw_frame_check(void)
+{
+    static int reported;
+    uint16_t cw = x87_get_cw();
+    if (cw != X87_RETAIL_CW) {
+        if (!reported) {
+            log_line("x87 CW changed to 0x%04x before frame %u (restored to 0x%04x)", cw,
+                     (unsigned)g_frame_counter, X87_RETAIL_CW);
+            reported = 1;
+        }
+        x87_set_cw(X87_RETAIL_CW);
+    }
+}
+
 static void main_loop_body(void)
 {
+    x87_cw_frame_check();
     /* Open the call-trace frame BEFORE any probe fires this frame (sets the
      * gate from the frame filter), then mark our entry. */
     call_trace_begin_frame(g_frame_counter);

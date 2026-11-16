@@ -24,10 +24,13 @@ float function that has been checked against retail is written flag-independentl
   - `-std=c11` (`-fexcess-precision=standard`) evaluates `0.6f` / `0.0001` as long double, and
     rounds at every float assignment, cast and parameter;
   - `-std=gnu11` (fast) keeps literals at their own value, but elides float casts and assignments.
-- **The standalone port never sets the CW** (no `_controlfp` / `fldcw` in `src/`): it runs at
-  mingw's default, not retail's 0x027F. Every result rhost verified was computed at retail's CW
-  (port code running inside retail's thread). Setting 0x027F in the port (and checking it after
-  the D3D device is created) is a port-side determinism item (FRONT).
+- **The standalone port sets retail's CW** (2026-11-16, `x87_set_cw` in `src/x87.h`): WinMain loads
+  0x027F before any float code (mingw's startup word is **0x037F**, 64-bit precision — measured: the
+  log line `x87 CW: startup 0x037f -> retail 0x027f`), and `main_loop_body` re-asserts it every frame,
+  logging the first change (`x87 CW changed to 0x.... before frame N`) — a D3D9 device created
+  without `D3DCREATE_FPU_PRESERVE` drops the thread to 24-bit precision. Open: whether the wrapper's
+  CreateDevice does that in the port's real-desktop run (headless wine has no window: the frame check
+  never ran there). Every result rhost verified was computed at retail's CW (port code inside retail's thread).
 
 ## Sweep — `tools/analyze/cstd_diff.py`
 Every `src/*.c` is compiled for i686 under both flags (`-ffunction-sections`), and the
