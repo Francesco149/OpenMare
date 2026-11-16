@@ -99,13 +99,20 @@ deterministic; port functions are verified against it on identical state.
   0x4f75f0's thresholds, the reputation rebuild, one sale to the Prince at the gate), rd-marriage (broker → candidate →
   wedding → dowry → feast), rd-siege-live (Lübeck besieged 1–30 Apr 1349 and fallen: the record's phases + strength
   formulas), rd-town-hall (Town info, the candidature flag, the council-chamber gate). Corpus 62. PROGRESS 2026-11-15.
+- ✅ Fourteenth wave (4 drivers, all PASS / MATCH, filed + blessed): rd-council-meeting (a tax motion proposed, voted,
+  passed 16–6: the type-46 record + the meeting `0x4e9a94`), rd-prince-delivery (an agreement in the Prince record
+  `[0x6df270]+0x101c`, two deliveries by `0x635440`), rd-child (a daughter: the 10-day lottery `0x4dda40`, 279 days after
+  the wedding; no reputation term), rd-patrician (**not promoted**: company value `+0x46c`'s formula read and recomputed;
+  value falls ~10k / week, 666k vs 900k at 1 Sep). Corpus 66. PROGRESS 2026-11-16.
 - ☐ **★ NEXT: the campaign continues.** Probe tasks (`tools/drive/tasks/`), one behaviour each, from the guide's
-  "every feature" checklist (§6) and `rhost.py coverage` gaps. Chain from `save:b9fb6f42e1d9` (Councillor in Lübeck,
-  1 Jul 1358, ~87k, money drains ~25k / week): **rank 4 → 5 (Patrician: reputation ≥ 60, company value ≥ 900k)**, then
-  candidature + the Lübeck election 22 Nov 1358 → a real mayor (gates favour decay `0x4f9220`); a council meeting
-  (Councillor votes: a type-46 motion record); a delivery agreement with the Prince. Also: a public convoy joiner, a
-  ship lost in a storm, a child (rd-marriage's `save:6373e7a62413`), a trial (a smuggler caught). Chain by saves (save
-  IN GAME before `rd endsave`); file each accepted run (`rd file`) and bless it on the real device. **Don't edit rhost
+  "every feature" checklist (§6) and `rhost.py coverage` gaps. **The Fire mission is lost on 23 Oct 1358** (continue
+  playing works) and its saves drain ~20k / week, so Patrician from rd-patrician's `save:365d49409b0f` needs a long
+  trade build-up first (the strongest lever measured: granting loans counts the whole repayment as company value) — or
+  another mission / world where a mayor exists (favour decay `0x4f9220` is still 0 calls: gate = a town with a mayor).
+  Open from the Councillor saves: the other three motion kinds (walls / military / extra tax), the Diet (7 Sep 1358 in
+  Lübeck), a missed Prince delivery filed (only seen in a discarded branch). Also: a public convoy joiner, a ship lost in
+  a storm, a trial (a smuggler caught), a second child (the cap: strlen(name) % 3 + 2). Chain by saves (save IN GAME
+  before `rd endsave`); file each accepted run (`rd file`) and bless it on the real device. **Don't edit rhost
   sources (`tools/rhost/*.c`, the port modules it links, any `src/*.c`: rhost rebuilds on any src change) while drivers
   run** — port work goes in a worktree meanwhile.
 - ☐ rd: a strided `any` / `count` in expressions (an open loan, the ship list; list / generator expressions, `hex()`),
@@ -122,6 +129,11 @@ deterministic; port functions are verified against it on identical state.
   Wave 13 asks: `rd check` / `verify` should queue for a slot like verify does (not "not admitted"), `--watch` > ~32
   expressions fails without saying why, a town-index → name lookup, the F7 letter list in `rd text`, a dialog-text
   predicate (a bath citizen present), F12 + `--until` leaving speed_mode inverted after a popup.
+  Wave 14 asks: a scheduler finder in expressions (`sched_find(type, off, val)`: predicates pinned to a fixed slot
+  today), `rd find "Trading office"` (the player's buildings + screen positions from the records), telling event popups
+  apart (Mission lost shares parch_vt 0x66e7f0 with news), the first F12 after a `ck load` / undo being eaten, `(…)x100`
+  → "bad ops" (x25 works), `rd new --from save:` loading the save itself, `--watch --every` printing only the header
+  under F12, a manager's standing orders, a finance readout (the weekly accumulators), `str()` / town names.
   Wave 8 asks: `count` / `any` over a record array (the 598-token limit: the scheduler, 37 merchants, 24 towns),
   `town_name(T)`, a scheduler / task-pool dump, a sea-map screen ↔ world transform, a per-popup text log.
 - ☐ Speed: in-game ~300 ticks/s under wine (~820 Windows). Profile (`rhost --coverage`/a sampling profiler) and
