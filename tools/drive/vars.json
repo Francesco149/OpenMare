@@ -619,5 +619,14 @@
  "prince_agr": {
   "expr": "u32(u32(0x6df270) + u8(merchant_base + me*0x650 + 0x19)*4132 + 0x101c)",
   "note": "head of the home Prince's delivery-agreement list (12-byte nodes: +0 good, +1 left, +2 done (0xff = first date skipped), +3 merchant, +4 u16 amount, +6 u16 price, +8 next; 0 = none; rd-prince-delivery)"
+ },
+ "sel_kind": {
+  "expr": "u32(u32(0x6ce6d0) + 0xac)",
+  "note": "the current selection's kind (FUN_004885a0 on [0x6ce6d0]): 0 none, 1 ship (2026-11-16, read from FUN_0059ae40's call)"
+ },
+ "sel_ship": {
+  "expr": "u16(u32(u32(0x6ce6d0) + 0xa0)) if sel_kind == 1 else 0xffff",
+  "note": "the selected ship's id (the selection object [0x6ce6d0] +0xa0 -> a record whose +0 = ship id); 0xffff when no ship is selected. Space / sea-map right-clicks act on THIS ship",
+  "status": true
  }
 }

@@ -58,6 +58,26 @@ Buying = click a row's buy-price button: the quantity selected moves from the to
 
 Lübeck → Rostock in a crayer: ~201 sim ticks (~64 undocking + 72 at sea + 64 docking), 0.79 game day.
 
+### Sea map geometry (2026-11-16, rd market / rd pilot)
+
+- **Town dots** = the first coordinate pair of the static town record: `0x6ddb90 + 0x34 * row`, row = `u8 0x6de4b8[town]`
+  (pairs at +0x00, +0x08, +0x10, +0x18; +0x20 = the harbour approach). **screen = dot − S** (S = the map scroll; 1 px
+  per world unit). The view is x 0..996, y 41..~1000. S is not a plain pair in RAM (searched): rd derives it from the
+  labels.
+- **Town name labels** are drawn every frame for ALL towns, off-screen too (5 shadow copies x±1 / y±1): the 2nd copy =
+  dot − S + a per-town offset (`LABEL_OFF` in `tools/drive/pilot.py`, e.g. Lübeck (−15, −8), Malmö (14, −17)). The
+  median over towns of `dot − label + offset` = S, robust to a panel or message repeating a town's name.
+- **Minimap** (the sea map's, x 1032..1268, y 50..255): a left click at m scrolls to S = (690, 706) + (9.233, 7.92) ·
+  (m − (1150, 200)), clamped at the map edges. A click ON a town's minimap dot enters that town's view.
+- **Names** `[0x6dda00 + 4·town]` (indexed by town id, not the static row; "Luebeck" spelled so). **Sea distances:**
+  a towns × towns byte matrix at `[GAME_WORLD+0x6c]` (Lübeck: Rostock 1, Malmö / Stettin 2, Gdansk 3, Stockholm 5, Hamburg
+  6 — around Jutland, Novgorod 9). Crayer days per port call (docking + trading) ≈ 0.3 + 0.75 · d (rd pilot, 50 legs: d1 1.09, d2 1.78,
+  d3 2.53, d4 3.43, d5 3.96).
+- **Selection:** `[0x6ce6d0]` (FUN_004885a0's object): +0xac kind (0 none, 1 ship), +0xa0 → a record whose u16 +0 = the
+  ship id (`sel_kind`, `sel_ship`). Tab cycles the player's ships in the town view (126 → 109 → 126 with two ships in
+  Lübeck); on the sea map Tab does nothing. After a ship docks the sea map stays up; right-click the docked town = its
+  trade window for the selected ship.
+
 ## Lübeck town view: buildings (probe-buildings-tour, 2026-11-13; save:9186aa9b3eef = the tour's in-game save "tour")
 
 Move the view by clicking the minimap: **centre** `cg:1145,118` (market square, old town), **east** `cg:1180,105`

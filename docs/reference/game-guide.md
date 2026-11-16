@@ -22,6 +22,9 @@
 | **[F-MAYOR]** | GOG forum, https://www.gog.com/forum/patrician_series/questions_about_becoming_mayor_finding_captains | player anecdotes |
 | **[F-TIPS]** | GOG forum, https://www.gog.com/forum/patrician_series/three_tips_you_may_find_useful | bugs and workarounds |
 | **[BLOG]** | http://patrician3tipsandtricks.blogspot.com/ (2008) | route price limits |
+| **[P3M]** | p3modding "Patrician 3 Insights", https://p3modding.github.io/print.html — reverse engineering of the same `Patrician3.exe` with VAs | formulas; one source, but checkable in our IDA export (2026-11-16) |
+| **[GS]** | GameStar Patrizier 2 tips 02/2001 and 12/2001 (download.gamestar.de PDFs); Gameswelt P2 beginner / expert tips and walkthrough | German P2-era; numbers may differ |
+| **[F-PROD]** | GOG forum "P3 production woes", https://www.gog.com/forum/patrician_series/p3_production_woes_how_do_you_handle_it ; Steam threads 1780513643845057494, 350540974012876691, 2632849318062566281 (app 33570) | player experience |
 | **[WIKI]** | https://en.wikipedia.org/wiki/Patrician_II:_Quest_for_Power ; add-on features: https://www.gameswelt.de/patrizier-ii/news/die-features-der-erweiterung-im-detail-63211 | lineage |
 
 Marks: **(1 src)** = found in only one source; **(conflict)** = sources disagree;
@@ -328,6 +331,40 @@ Notes: the standard map file names 40 candidate sites; 16 are unused on the 24-t
 7. Expand: northern circuit Stockholm (buy iron goods) → Visby → Riga → Reval → Ladoga → Novgorod (sell iron goods; buy skins in Riga/Reval/Novgorod); automate it once you have a captain and an office in Stockholm.
 - Other cheap reputation and cash: sell spices/bulk goods to the Prince at the gate once Councillor; town-hall contracts for wine, wool, cloth pay well [TIPS].
 - Supply sizing formula **(1 src)** [S-OLD]: barrels to ship = ((weekly need − weekly production)/7) × (2 × travel days + 2).
+
+### Scaling up: what the 2026-11-16 research added (see also `tools/drive/PLAYBOOK.md`)
+- **Measured with rd pilot [RE]:** one crayer trading the western Baltic (Lübeck, Rostock, Stettin, Gdansk, Torun, Malmö,
+  later Hamburg / Bremen / Cologne) took 30k (12 Jul 1345) → 370k cash (3 Nov 1345), company value 406k, promoted
+  Trader on the way; reputation 9.85 then gated Merchant (needs 12). Company value grows far faster than reputation.
+- **Reputation terms [P3M, 0x4F7BB0]:** company value and fleet capacity add at most 5 each (÷ 100,000); tenants: count ×
+  rent factor (none 1.0 / low 0.62 / normal 0.42 / high 0.23 / very high 0) × 0.003; church donation 0.0003 per gold
+  (≤ 12,000 a fill); feeding the poor: the goods' value × 0.0003; **granting a loan: amount / 80,000 × {very low 4, low 3,
+  normal 2, high 1, very high 0}**; a successful bribe amount × 0.0001 (≤ 3), failed −2; guild +1; crimes −1..−8.
+  The tenant / church / bribe numbers match our measurements (economy-records.md).
+- **Loans granted [P3M]:** the borrower's safe repayment sum by rank 5k (Shopkeeper) .. 30k (Patrician) in 5k steps; above
+  it the default chance ≈ 75 × ((repayment − safe + 1250) / 1250) / 1024; repayment capped at 65,000.
+- **Ships [P3M 0x52B2C0]:** price = base + structure markup (900 small .. 600 hulk) + a yard utilization markup + the
+  materials. Base by quality 0/1/2: snaikka 7,650 / 8,200 / 8,800, crayer 18,260 / 18,720 / 19,890, cog 16,560 /
+  16,500 / 17,490, hulk 22,968 / 23,040 / 24,840. Hold (loads) by level 0–3: snaikka 15/19/23/25, crayer 28/31/34/35, cog
+  45/48/52/55, hulk 55/59/65/70. The cog is cheaper than the crayer for ~1.6× the hold. A hulk is offered after ~2 cogs
+  were ordered [GS, 2 src]; orders level the yard (build time snaikka 98 → 45 days, hulk 224 → 77 at the top) (1 src).
+- **Captains [P3M; F-MAYOR]:** ~2 in a tavern at a time; trade skill discount 2 × (xp // 43) %, capped 10 % at xp 215.
+  **Dismissing a captain sets your sailor reputation to 0 — below 4 no sailors can be hired** (recovers +1 per tick to
+  20). Auto-trade captains buy one unit at a time (their average price exceeds the limit).
+- **Production [GS; F-PROD, 2–3 src]:** pays less than trading until many ships move its goods; worth it for iron goods
+  (Lübeck: unit cost < 260–270 with cheap pig iron + timber from Aalborg / Oslo, sells 400+), wine, skins, beer, pig iron;
+  rarely bricks / pitch / hemp / salt / pottery. Build only what you cannot buy at your limit. ~4 beggars per worker;
+  land tax is paid on idle buildings; build the next house at 80–90 % occupancy.
+- **Automation [F-PROD, 3 src]:** a stationary route (one town twice with a skipped town between) is the strongest
+  automatic trader; a manager: reserve a week of inputs, lock it from routes, buy quantity = the stock cap. Hubs: a Malmö
+  warehouse served six Baltic towns with 15–18 ships (1 src).
+- **Bribes [P3M 0x529E20]:** the expected bribe = 500 × (rand % 11 + 4 × factor[rank] + 16), doubled if the councillor is
+  already bribed: ~8–13k for a Shopkeeper .. 38–43k for an Alderman. Each councillor is at the bath 7 % of the time.
+- **Storage beyond the office (conflict):** 1 gold per load per day [S-OLD] vs per barrel per week [GS]: leave surplus
+  aboard an idle ship.
+- **Pace data [forum, 1 src]:** trade only, 5–6 ships growing to 11: 1.5M company value by month 10, ~2.0M at 12 months.
+  Start supplying the home town ≥ 8 months before a mayor election.
+
 
 ---
 

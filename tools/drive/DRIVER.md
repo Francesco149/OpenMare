@@ -48,7 +48,17 @@ rd ram R list | read VA [N] | dwords VA [N] | str VA | define NAME --addr HEX --
 rd ck R save NAME | load NAME | list      rd undo R
 rd search R --goal EXPR [--avoid EXPR] [--cell "(a, b)"] [--actions SPEC ..] [--score EXPR] [--apply | --apply-best] [--time-limit S]
 rd check R TASK.md     rd verify R     rd movie R     rd endsave R     rd stop R     rd ls
+rd market R [me | prices | best | plan | dist] [--town T ..] [--good G ..] [--to T ..] [--space BBL] [--money M]
+rd trade R buy GOOD:N .. | sell GOOD:N|max .. | sell all | plan TOWN       # clicks in the OPEN trade window
+rd pilot R [--calls N] [--ship ID ..] [--keep GOLD] [--margin F] [--avoid T ..] [--to T ..] [--until-date D.M.YYYY] [--stop-money M]
 ```
+
+**Trading well: read `tools/drive/PLAYBOOK.md` before any task that needs money.** In short: `rd market R me` (your
+ships, cargo, offices, where the cargo sells best), `rd market R plan` (the best cargo + destination from where the ship
+lies, priced with retail's own formulas: the quotes equal the trade window's to the gold), `rd trade R plan TOWN` (buys
+that cargo in the open window), and **`rd pilot R --calls N`**: the autopilot — each docked own ship sells what pays,
+picks the next town by profit per day, buys, sails; F12 until the next ship docks; popups are logged and closed. A
+port call costs ~2 s. Measured: one crayer 6.5k → 68k in 11 game days; two ships 15k → ~53k net in 11 days.
 
 **Input SPEC** — tokens separated by spaces (shell-quote the whole spec):
 
@@ -203,6 +213,12 @@ Nothing is kept unless `--apply` / `--apply-best`.
 - **Council** (Councillor): Town hall → Town info → Make offer (497,729) proposes a motion (free); the chamber opens on
   the meeting day only, no timer. **Prince** (town gate, menu x 1150): Delivery agreements 501 — supplied only from the
   Office in that town. Names: `home_headtax`, `prince_agr`, `company_value`, `kids`.
+
+- **Selection:** `sel_ship` = the selected ship (0xffff none). **Tab cycles your ships in the TOWN view only** (not on the
+  sea map); the selection persists onto the sea map, where a right-click on a town sends THAT ship. **Never right-click
+  open sea on the sea map** with a ship selected: it sails there.
+- **Sea map geometry** (ui-map.md): a left click on the minimap scrolls the sea map — but ON a town's minimap dot it
+  enters that town's view; left-click a town's dot on the sea map = its town view; right-click it = send / trade.
 
 ## What not to do
 

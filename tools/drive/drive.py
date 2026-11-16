@@ -1530,6 +1530,169 @@ def cmd_file(a):
           f"then: rhost.py det {a.name} -n 3; rhost.py corpus --check --bless-missing")
 
 
+def cmd_market(a):
+    """the Hanse's markets out of RAM, priced with retail's formulas (tools/drive/market.py)"""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import market as M
+    r = Run(a.run)
+    lv = r.attach()
+    cache = {}
+    def rd(va, n):
+        k = (va, n)
+        if k not in cache:
+            cache[k] = ram_bytes(lv, va, n)
+        return cache[k]
+    w = M.World(rd)
+    goods = []
+    for g in (a.good or []):
+        m = [i for i, n in enumerate(M.GOODS) if n.startswith(g.lower())]
+        if not m:
+            raise SystemExit(f"rd market: no good {g!r} (goods: {', '.join(M.GOODS)})")
+        goods.append(m[0])
+    view = a.view
+    if view == "me":
+        M.report_me(w)
+    elif view == "prices":
+        M.report_prices(w, [w.town(t) for t in a.town] if a.town else w.towns, goods)
+    elif view == "best":
+        M.report_best(w, goods)
+    elif view == "plan":
+        ship = None
+        if a.ship is not None:
+            ship = next((s for s in w.ships if s["id"] == a.ship), None)
+        elif w.ships:
+            ship = next((s for s in w.ships if s["town"] < w.ntowns), w.ships[0])
+        src = w.town(a.town[0]) if a.town else (w.towns[ship["town"]] if ship and ship["town"] < w.ntowns else None)
+        if src is None:
+            raise SystemExit("rd market plan: the ship is at sea — name the town: --town NAME")
+        space = a.space * 200 if a.space else (ship["free"] if ship else 36000)
+        money = a.money if a.money is not None else w.money
+        legs = [w.town(t) for t in a.to] if a.to else None
+        M.report_plan(w, src, space, money, top=a.top, goods=goods or None, back=not a.oneway, legs=legs)
+    elif view == "dist":
+        ts = [w.town(t) for t in a.town] if a.town else w.towns
+        print("sea steps (GAME_WORLD+0x6c) ~ days: " + f"{M.sea_days(1):.1f} d per 1, {M.sea_days(5):.1f} per 5")
+        print(" " * 12 + " ".join(f"{t.name[:4]:>4s}" for t in w.towns))
+        for t in ts:
+            print(f"{t.name:12s}" + " ".join(f"{w.dist[t.id][u.id]:4d}" for u in w.towns))
+    r.close()
+
+
+def cmd_trade(a):
+    """click a trade-window plan: 'buy iron:42 wine:35', 'sell all', 'sell fish:max', 'plan Malmo' (fill_plan).
+    Works in any mode of the open trade window: buy = the left price / '<' column (x 476), sell = the right / '>' (532)."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import market as M
+    r = Run(a.run)
+    lv = r.attach()
+    if r.ev("parch_vt")[0] != 0x66fea0:
+        raise SystemExit("rd trade: the trade window is not open (Space in town; Tab first for the ship)")
+    def world():
+        return M.World(lambda va, n: ram_bytes(lv, va, n))
+    w0 = world()
+    def good(name):
+        m = [g for g in range(20) if M.GOODS[g].startswith(name.lower())]
+        if not m:
+            raise SystemExit(f"rd trade: no good {name!r}")
+        return m[0]
+    ship = next((s for s in w0.ships if s["town"] < w0.ntowns and (a.ship is None or s["id"] == a.ship)), None)
+    orders = []       # (side, good, count | 'max')
+    toks = a.orders
+    i = 0
+    side = None
+    while i < len(toks):
+        t = toks[i]
+        if t in ("buy", "sell"):
+            side = t
+        elif t == "plan":
+            i += 1
+            src = w0.towns[ship["town"]] if ship else w0.town(a.town)
+            dst = w0.town(toks[i])
+            space = ship["free"] if ship else 10 ** 9
+            q, c, rv = M.fill_plan(src, dst, space, w0.money - a.keep)
+            print(f"plan {src.name} -> {dst.name}: " + ", ".join(M.fmt_q(g, v) for g, v in q.items()) + f"  cost ~{c}, sells ~{rv}")
+            orders += [("buy", g, v // M.unit(g)) for g, v in q.items()]
+        elif t == "all" and side == "sell":
+            if not ship:
+                raise SystemExit("rd trade: sell all needs a docked ship")
+            orders += [("sell", g, "max") for g in range(20) if ship["cargo"][g] > 0]
+        elif ":" in t and side:
+            gname, n = t.rsplit(":", 1)
+            orders.append((side, good(gname.replace("_", " ")), "max" if n == "max" else int(n)))
+        else:
+            raise SystemExit(f"rd trade: bad token {t!r} (buy GOOD:N .. | sell GOOD:N|max .. | sell all | plan TOWN)")
+        i += 1
+    if not orders:
+        raise SystemExit("rd trade: nothing to do")
+    import pilot as P
+    P.Pilot(r, lambda va, n: ram_bytes(lv, va, n), screen_text).click_orders(orders)
+    w1 = world()
+    print(f"money {w0.money} -> {w1.money} ({w1.money - w0.money:+d})")
+    if ship:
+        s1 = next(s for s in w1.ships if s["id"] == ship["id"])
+        d = [(g, s1["cargo"][g] - ship["cargo"][g]) for g in range(20) if s1["cargo"][g] != ship["cargo"][g]]
+        if d:
+            print(f"ship {ship['name']}: " + ", ".join(f"{v / M.unit(g):+g} {M.GOODS[g]}" for g, v in d) + f"; hold free {s1['free'] // 200} bbl")
+    for t, o in w1.offices.items():
+        o0 = w0.offices.get(t)
+        if o0:
+            d = [(g, o["stock"][g] - o0["stock"][g]) for g in range(20) if o["stock"][g] != o0["stock"][g]]
+            if d:
+                print(f"office {w1.towns[t].name}: " + ", ".join(f"{v / M.unit(g):+g} {M.GOODS[g]}" for g, v in d))
+    r.close()
+
+
+def cmd_pilot(a):
+    """the trading autopilot (tools/drive/pilot.py): sell → plan → buy → sail for one ship or the fleet, N port calls"""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import pilot as P
+    r = Run(a.run)
+    lv = r.attach()
+    p = P.Pilot(r, lambda va, n: ram_bytes(lv, va, n), screen_text)
+    w = p.world()
+    if a.ship:
+        sids = a.ship
+    else:
+        sids = [s["id"] for s in w.ships if not s["auto"] and s["convoy"] == 0xffff and s["status"] in (0, 2, 3, 0xf)
+                and s["hp"] * 2 > s["hpmax"]]
+    avoid = {w.town(t).id for t in (a.avoid or [])}
+    m0, f0, d0 = w.money, r.movie.frame, w.datestr()
+    print(f"pilot {r.name}: ships {sids}, {d0}, money {m0}, keep {a.keep}, margin {a.margin}")
+    calls, parked = 0, set()
+    try:
+        while calls < a.calls:
+            w = p.world()
+            docked = [s for s in sids if p.ship(w, s)["town"] < w.ntowns and p.ship(w, s)["status"] == 0 and s not in parked]
+            if not docked:
+                if all(s in parked for s in sids):
+                    raise RuntimeError("every ship is parked (no money for cargo): sell office stock, take a loan, or lower --keep")
+                docked = [s for s in p.wait_any([s for s in sids if s not in parked]) if s not in parked]
+                if not docked:
+                    raise RuntimeError("no ship docked within the wait")
+            for sid in docked:
+                to = a.to[calls] if a.to and calls < len(a.to) else None
+                if p.turn(sid, a.keep, a.margin, avoid, to=to, home_bias=a.home_bias) == "parked":
+                    parked.add(sid)
+                else:
+                    parked.clear()          # money came in: parked ships may buy again
+                calls += 1
+                if calls >= a.calls:
+                    break
+            if a.stop_money and p.world().money >= a.stop_money:
+                break
+            if a.until_date and (p.world().date >> 8) >= a.until_date:
+                break
+    except (RuntimeError, StopIteration) as e:
+        print(f"pilot stopped: {e}")
+    finally:
+        p.save()
+        w1 = p.world()
+        cargo = sum(P.M.cargo_value(w1.towns[s["town"]] if s["town"] < w1.ntowns else w1.towns[s["dest"]], s["cargo"]) for s in w1.ships if s["id"] in sids)
+        print(f"money {m0} -> {w1.money} ({w1.money - m0:+d}; + cargo aboard worth ~{cargo}) in {r.movie.frame - f0} frames, {d0} -> {w1.datestr()}")
+        print(f"company value {w1.value}, home rank {w1.rank}, reputation {w1.rep:.2f}")
+        r.close()
+
+
 def cmd_stop(a):
     r = Run(a.run)
     r.stop()
@@ -1587,6 +1750,30 @@ def main():
     p = sp.add_parser("movie"); p.add_argument("run"); p.set_defaults(fn=cmd_movie)
     p = sp.add_parser("endsave"); p.add_argument("run"); p.set_defaults(fn=cmd_endsave)
     p = sp.add_parser("file"); p.add_argument("run"); p.add_argument("name"); p.add_argument("--force", action="store_true"); p.set_defaults(fn=cmd_file)
+    p = sp.add_parser("market", help="markets of every town from RAM: me | prices | best | plan | dist")
+    p.add_argument("run"); p.add_argument("view", nargs="?", default="me", choices=("me", "prices", "best", "plan", "dist"))
+    p.add_argument("--town", action="append", help="town name prefix (repeatable); plan: the buying town")
+    p.add_argument("--good", action="append", help="good name prefix (repeatable)")
+    p.add_argument("--to", action="append", help="plan: only these destinations")
+    p.add_argument("--ship", type=int, help="plan: this ship id (default: the first docked ship)")
+    p.add_argument("--space", type=int, help="plan: free hold in barrels (default: the ship's)")
+    p.add_argument("--money", type=int, help="plan: budget (default: all your money)")
+    p.add_argument("--top", type=int, default=8); p.add_argument("--oneway", action="store_true", help="plan: no return cargo")
+    p.set_defaults(fn=cmd_market)
+    p = sp.add_parser("trade", help="click buy / sell orders in the open trade window and report what moved")
+    p.add_argument("run"); p.add_argument("orders", nargs="+", help="buy GOOD:N .. | sell GOOD:N|max .. | sell all | plan TOWN")
+    p.add_argument("--ship", type=int); p.add_argument("--town"); p.add_argument("--keep", type=int, default=0, help="plan: money to keep back")
+    p.set_defaults(fn=cmd_trade)
+    p = sp.add_parser("pilot", help="trading autopilot: N legs (sell → plan → buy → sail) for one ship")
+    p.add_argument("run"); p.add_argument("--calls", type=int, default=1, help="port calls (one ship: sell, buy, sail) before stopping")
+    p.add_argument("--ship", type=int, action="append", help="pilot this ship (repeatable; default: every idle own ship not on a route / in a convoy)")
+    p.add_argument("--until-date", type=lambda v: (lambda d, m, y: (int(y) << 8) | (int(m) - 1))(*v.split(".")), help="stop at D.M.YYYY (day ignored: the month)")
+    p.add_argument("--keep", type=int, default=2000, help="money never spent on cargo")
+    p.add_argument("--margin", type=float, default=0.05, help="sell a good only above its cost basis * (1 + margin)")
+    p.add_argument("--avoid", action="append", help="never sail here"); p.add_argument("--to", action="append", help="force leg i's destination")
+    p.add_argument("--stop-money", type=int)
+    p.add_argument("--home-bias", type=float, default=0.3, help="weight up trips that sell goods the home town is short of (reputation)")
+    p.set_defaults(fn=cmd_pilot)
     p = sp.add_parser("stop"); p.add_argument("run"); p.set_defaults(fn=cmd_stop)
     p = sp.add_parser("ls"); p.set_defaults(fn=cmd_ls)
     a = ap.parse_args()
