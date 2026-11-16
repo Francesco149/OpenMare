@@ -157,6 +157,24 @@ worldtick ships warehouse trade_op trade_book worldsave), compiled with the port
   `game\` = a pristine copy of `C:\GOG Games\Patrician 3` (`win/stage-game.ps1`; Frida-era leftovers
   and the owner's config excluded; `cfg/` copied in).
 
+## Stopping and leaks (hardened 2026-11-16)
+
+A batch ends with its client on every host, however the client dies:
+- **Windows:** Ctrl-C / SIGTERM / SIGHUP (also SIGINT inherited ignored by a `&` job) → `stop_batch` (job script by PID ≠
+  its own — it used to match its own command line and kill itself before the exes: the 2026-11-14 "kept running" bug),
+  then the exes. A client killed outright (SIGKILL, a dropped link): **the lease** — rhost.py renews
+  `queue\<batch>.alive` every 20 s over its own short ssh (`lease_beat`); `go.ps1` stops its runs and exits once it is
+  older than `RHOST_LEASE_S` (180 s). The renewal can't live on the box: Windows' sshd leaves a remote command running
+  after its client is gone. win_job's waiting loop on the box also ends when its job files vanish. Every `ssh_win`
+  child gets `PR_SET_PDEATHSIG`.
+- **wine (maximus):** runs are `setpriv --pdeathsig TERM`; an interrupt kills the started groups, starts nothing new.
+  `reap_wine_orphans` (at every `admit_local`, after every wine kill, `rhost.py reap` by hand): processes carrying our
+  `WINEPREFIX` (raw or resolved — `/mnt/ephemeral` is a symlink) while no wineserver of that prefix lives = wineboot's
+  system processes a group kill left behind (the sibling OpenSummoners found 5-day-old ones).
+- **bunker:** the local ssh is `setpriv --pdeathsig`; `pool.py run` stops the container when its client goes (ppid →
+  1 on a plain connection; POLLERR on its stdout under the ControlMaster, where sshd-session stays).
+Tested 2026-11-16: SIGTERM / SIGINT / SIGKILL on each host → nothing of ours left on any of them.
+
 ## Headless, wine, bunker, savestates, live (2026-11-13)
 
 `--headless`: retail on a fake D3D9 under GOG's wrapper (`rh_dev9.c`; the wrapper's memory in the DEV region

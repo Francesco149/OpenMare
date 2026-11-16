@@ -198,6 +198,55 @@ def local_rhost_procs():
     return n
 
 
+def reap_wine_orphans(prefix=None, min_age=30.0, quiet=False):
+    """kill (by PID) processes of OUR wine prefix whose wineserver is gone. A killpg(9) of a run / an rd session can
+    take the wineserver while wineboot's system processes (services, winedevice, plugplay, svchost, explorer, rpcss —
+    started outside our process group) stay alive forever: the sibling OpenSummoners found 5-day-old ones on
+    2026-11-16. Only processes whose environ carries WINEPREFIX == our prefix are touched, and only those older than
+    MIN_AGE s (a starting `wine` runs briefly before it spawns its wineserver)."""
+    prefix = prefix or WINE_PREFIX_HL
+    # the env carries the path as given (/mnt/ephemeral is a symlink): match it raw and resolved, with or without '/'
+    want = {b"WINEPREFIX=" + f.encode() + t for f in {prefix, os.path.realpath(prefix)} for t in (b"", b"/")}
+    try:
+        hz, boot = os.sysconf("SC_CLK_TCK"), float(open("/proc/uptime").read().split()[0])
+    except (OSError, ValueError):
+        return 0
+    procs, server = [], False
+    for d in os.listdir("/proc"):
+        if not d.isdigit() or int(d) == os.getpid():
+            continue
+        try:
+            env = open(f"/proc/{d}/environ", "rb").read().split(b"\0")
+            if want.isdisjoint(env):
+                continue
+            comm = open(f"/proc/{d}/comm").read().strip()
+            start = int(open(f"/proc/{d}/stat").read().rsplit(")", 1)[1].split()[19]) / hz
+        except (OSError, ValueError, IndexError):
+            continue
+        if comm.startswith("wineserver"):
+            server = True
+            break
+        procs.append((int(d), comm, boot - start))
+    if server:
+        return 0
+    n = 0
+    for pid, comm, age in procs:
+        if age >= min_age:
+            try:
+                os.kill(pid, 9)
+                n += 1
+                if not quiet:
+                    print(f"[reaped wine orphan pid {pid} ({comm}, {age / 3600:.1f} h old, no wineserver for {prefix})]")
+            except (ProcessLookupError, PermissionError):
+                pass
+    return n
+
+
+def cmd_reap(a=None):
+    n = reap_wine_orphans()
+    print(f"reaped {n} wine orphan(s) of {WINE_PREFIX_HL}")
+
+
 def mem_avail_gb():
     for l in open("/proc/meminfo"):
         if l.startswith("MemAvailable:"):
@@ -218,6 +267,7 @@ class admit_local:
         t0 = time.time()
         while True:
             fcntl.flock(self.f, fcntl.LOCK_EX)
+            reap_wine_orphans()
             n, gb = local_rhost_procs(), mem_avail_gb()
             if n < LOCAL_MAX_PROCS and gb >= LOCAL_MEM_FLOOR_GB:
                 return self
@@ -241,8 +291,19 @@ def sh(cmd, check=True):
     return r
 
 
+def _die_with_parent():
+    """preexec: the child gets SIGTERM when rhost.py dies (even by SIGKILL) — an orphaned ssh would keep a Windows
+    batch's lease alive"""
+    import ctypes
+    try:
+        ctypes.CDLL(None).prctl(1, 15)     # PR_SET_PDEATHSIG, SIGTERM
+    except (OSError, AttributeError):
+        pass
+
+
 def ssh_win(ps, timeout=7200):
-    r = subprocess.run(["ssh", "-o", "BatchMode=yes", WIN, ps], text=True, capture_output=True, timeout=timeout)
+    r = subprocess.run(["ssh", "-o", "BatchMode=yes", WIN, ps], text=True, capture_output=True, timeout=timeout,
+                       preexec_fn=_die_with_parent)
     err = "\n".join(l for l in r.stderr.splitlines() if not SSH_NOISE.search(l))
     if r.returncode != 0:
         raise SystemExit(f"ssh win failed ({r.returncode}): {ps[:300]}\n{err}")
@@ -261,8 +322,13 @@ def win_job(job_id, ps_path_win, timeout=14400):
     """run C:\\...\\x.ps1 in the INTERACTIVE session through the om-rhost queue runner"""
     q = WROOT + "\\queue"
     ps = (f"if (!(Get-ScheduledTask -TaskName om-rhost-runner -ErrorAction SilentlyContinue)) {{ 'NO RUNNER: rhost.py setup'; exit 3 }}; "
+          f"Set-Content '{q}\\{job_id}.alive' ''; "
           f"Copy-Item '{ps_path_win}' '{q}\\{job_id}.tmp'; Move-Item '{q}\\{job_id}.tmp' '{q}\\{job_id}.job.ps1'; "
-          f"while (!(Test-Path '{q}\\{job_id}.done')) {{ Start-Sleep -Milliseconds 200 }}; "
+          # Windows' sshd leaves this loop running when the client dies: it must end on its own once the job is gone
+          # (stop_batch deletes <id>.* — .done included — so waiting for .done alone looped forever)
+          f"while (!(Test-Path '{q}\\{job_id}.done')) {{ Start-Sleep -Milliseconds 200; "
+          f"if (!(Test-Path '{q}\\{job_id}.done') -and !(Test-Path '{q}\\{job_id}.job.ps1') -and "
+          f"!(Test-Path '{q}\\{job_id}.running.ps1')) {{ 'JOB VANISHED'; exit 5 }} }}; "
           f"Get-Content '{q}\\{job_id}.out'; Remove-Item '{q}\\{job_id}.*'")
     return ssh_win(ps, timeout=timeout)
 
@@ -273,8 +339,10 @@ def stop_batch(batch):
     q = WROOT + "\\queue"
     # the job script first: it launches the batch's remaining runs as slots free (stopping only the exes let it
     # start the next ones — a Ctrl-C'd verify kept running for an hour, 2026-11-14)
-    ps = (f"Get-CimInstance Win32_Process | Where-Object {{ $_.Name -eq 'powershell.exe' -and "
-          f"$_.CommandLine -like '*\\queue\\{batch}.running.ps1*' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force; "
+    # (exclude $PID: THIS command's own powershell carries '<batch>.running.ps1' in its command line too — matching it
+    # killed the stop before it reached the exes, the 2026-11-14 "Ctrl-C'd batch kept running" bug)
+    ps = (f"Get-CimInstance Win32_Process | Where-Object {{ $_.Name -eq 'powershell.exe' -and $_.ProcessId -ne $PID -and "
+          f"$_.CommandLine -like '*-File*\\queue\\{batch}.running.ps1*' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force; "
           f"\"stopped job pid $($_.ProcessId)\" }}; "
           f"Get-CimInstance Win32_Process | Where-Object {{ $_.ExecutablePath -like '{WROOT}\\bin\\*\\{WEXE}' -and "
           f"$_.CommandLine -like '*\\runs\\{batch}\\*' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force; "
@@ -563,12 +631,50 @@ def rhost_args(a, run_win, trace_win):
     return args
 
 
+LEASE_S = int(os.environ.get("RHOST_LEASE_S", "180"))
+BEAT_S = 20
+
+
+class lease_beat:
+    """`with lease_beat(batch):` — renew C:\\om-rhost\\queue\\<batch>.alive from THIS process every BEAT_S s. The
+    renewal must come from here: Windows' sshd leaves a remote command running after its client is gone (measured
+    2026-11-16), so a loop on the box would renew forever. rhost.py dies → the lease lapses → go.ps1 stops its runs."""
+    def __init__(self, batch):
+        self.alive = f"{WROOT}\\queue\\{batch}.alive"
+
+    def __enter__(self):
+        import threading
+        self.stop = threading.Event()
+        self.t = threading.Thread(target=self.beat, daemon=True)
+        self.t.start()
+        return self
+
+    def beat(self):
+        while not self.stop.wait(BEAT_S):
+            try:
+                subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", WIN,
+                                f"if (Test-Path '{self.alive}') {{ [IO.File]::SetLastWriteTime('{self.alive}', (Get-Date)) }}"],
+                               capture_output=True, timeout=40)
+            except (subprocess.SubprocessError, OSError):
+                pass
+
+    def __exit__(self, *exc):
+        self.stop.set()
+        return False
+
+
 def make_batch(a, runs, tag):
     """runs: list of (run_name, trace_path|None, save|None)"""
     batch = datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + tag
     bdir = os.path.join(LOCAL_RUNS, batch)
     os.makedirs(bdir)
-    lines = ["$ErrorActionPreference = 'Continue'", f"$J = {max(1, a.jobs)}", "$procs = @()"]
+    lines = ["$ErrorActionPreference = 'Continue'", f"$J = {max(1, a.jobs)}", "$procs = @()",
+             # the lease (lease_beat renews <batch>.alive every BEAT_S s from rhost.py): a client that died without
+             # stopping the batch (SIGKILL, a dropped link, a crashed agent) lets it run on — stop our runs and exit
+             f"$alive = '{WROOT}\\queue\\{batch}.alive'",
+             "function Check-Lease { if ((Test-Path $alive) -and ((Get-Date) - (Get-Item $alive).LastWriteTime).TotalSeconds "
+             f"-gt {LEASE_S}) {{ $procs | Where-Object {{ !$_.HasExited }} | ForEach-Object {{ Stop-Process -Id $_.Id -Force }}; "
+             "Write-Output 'LEASE EXPIRED: the client is gone, batch stopped'; exit 4 } }"]
     names = []
     for name, trace, save, *over in runs:      # over: [hook spec] — a per-run --hook
         rdir = os.path.join(bdir, name)
@@ -600,11 +706,11 @@ def make_batch(a, runs, tag):
         args += ["--hook", f"@{run_win}\\hooks.txt"]
         open(os.path.join(rdir, "argv.json"), "w").write(json.dumps(args))
         ps_args = ",".join("'" + x.replace("'", "''") + "'" for x in args)
-        lines.append(f"while (@($procs | Where-Object {{ !$_.HasExited }}).Count -ge $J) {{ Start-Sleep -Milliseconds 50 }}")
+        lines.append(f"while (@($procs | Where-Object {{ !$_.HasExited }}).Count -ge $J) {{ Check-Lease; Start-Sleep -Milliseconds 50 }}")
         lines.append(f"$procs += Start-Process -FilePath '{WROOT}\\bin\\{exe_sha12()}\\{WEXE}' -ArgumentList @({ps_args}) -PassThru "
                      f"-WindowStyle Hidden -RedirectStandardOutput '{run_win}\\stdout.txt' -RedirectStandardError '{run_win}\\stderr.txt'")
         names.append(name)
-    lines.append("$procs | ForEach-Object { $_.WaitForExit() }")
+    lines.append("while (@($procs | Where-Object { !$_.HasExited }).Count -gt 0) { Check-Lease; Start-Sleep -Milliseconds 200 }")
     for name in names:
         run_win = f"{WROOT}\\runs\\{batch}\\{name}"
         lines.append(f"Write-Output '=== {name}'")
@@ -637,25 +743,37 @@ def run_batch_wine(a, runs, tag, fetch=()):
     finally:
         LOCAL_RUNS = saved
     env = wine_env()
+    import threading
+    stop, live = threading.Event(), {}
+    # a run dies with its worker thread (rhost.py killed, even by SIGKILL): its session would otherwise run on for hours
+    pdeath = ["setpriv", "--pdeathsig", "TERM"] if shutil.which("setpriv") else []
 
     def one(i):
         name = runs[i][0]
+        if stop.is_set():
+            return f"=== {name}\ninterrupted"
         rdir = os.path.join(bdir, name)
         argv = json.load(open(os.path.join(rdir, "argv.json")))
         log, so_path = os.path.join(rdir, "rhost.log"), os.path.join(rdir, "stdout.txt")
         with open(so_path, "w") as so, admit_local(wait=4 * 3600, what=f"wine run {name}"):
-            p = subprocess.Popen(["wine", exe] + argv, stdout=so, stderr=subprocess.DEVNULL, env=env, cwd=rdir, start_new_session=True)
+            if stop.is_set():
+                return f"=== {name}\ninterrupted"
+            p = subprocess.Popen(pdeath + ["wine", exe] + argv, stdout=so, stderr=subprocess.DEVNULL, env=env, cwd=rdir,
+                                 start_new_session=True)
+            live[i] = p
         # a finished run can hang in wine's process teardown: RESULT in its log is the end — 20 s, then kill the group
         t0, done_at = time.time(), None
         while p.poll() is None:
             time.sleep(0.5)
             if done_at is None and os.path.exists(log) and "\nRESULT " in open(log, errors="replace").read()[-4096:]:
                 done_at = time.time()
-            if (done_at and time.time() - done_at > 20) or time.time() - t0 > getattr(a, "wine_timeout", 14400):
+            if stop.is_set() or (done_at and time.time() - done_at > 20) or time.time() - t0 > getattr(a, "wine_timeout", 14400):
                 try:
                     os.killpg(p.pid, 9)
                 except ProcessLookupError:
                     pass
+                p.wait()
+                reap_wine_orphans(min_age=5, quiet=True)   # the group kill can take the wineserver, not its children
                 break
         out = [f"=== {name}"]
         if os.path.exists(log):
@@ -664,8 +782,31 @@ def run_batch_wine(a, runs, tag, fetch=()):
         return "\n".join(out)
 
     t0 = time.time()
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, a.jobs)) as ex:
+    import signal
+
+    def as_interrupt(sig, frame):
+        raise KeyboardInterrupt(f"signal {sig}")
+    old = {sg: signal.signal(sg, as_interrupt) for sg in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+    ex = concurrent.futures.ThreadPoolExecutor(max_workers=max(1, a.jobs))
+    try:
         out = "\n".join(ex.map(one, range(len(runs))))
+    except KeyboardInterrupt:
+        for sg in old:
+            signal.signal(sg, signal.SIG_IGN)
+        stop.set()
+        for p in list(live.values()):
+            try:
+                os.killpg(p.pid, 9)
+            except ProcessLookupError:
+                pass
+        ex.shutdown(wait=True, cancel_futures=True)
+        reap_wine_orphans(min_age=5, quiet=True)
+        print(f"\ninterrupted: wine batch {batch} stopped ({len(live)} run(s) started)", flush=True)
+        raise SystemExit(130)
+    finally:
+        for sg, h in old.items():
+            signal.signal(sg, h)
+    ex.shutdown(wait=True)
     results, cur = {}, None
     for line in out.splitlines():
         if line.startswith("=== "):
@@ -698,12 +839,24 @@ def run_batch(a, runs, tag, fetch=("rhost.log",)):
     batch, bdir = make_batch(a, runs, tag)
     scp(bdir, f"{WIN}:C:/om-rhost/runs/", recursive=True)
     t0 = time.time()
+    import signal
+
+    def as_interrupt(sig, frame):
+        raise KeyboardInterrupt(f"signal {sig}")
+    # SIGINT too: a background `&` job starts with SIGINT ignored, and Python inherits that
+    old = {sg: signal.signal(sg, as_interrupt) for sg in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
     try:
-        out = win_job(batch, f"{WROOT}\\runs\\{batch}\\go.ps1")
+        with lease_beat(batch):
+            out = win_job(batch, f"{WROOT}\\runs\\{batch}\\go.ps1")
     except KeyboardInterrupt:
+        for sg in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(sg, signal.SIG_IGN)
         print(f"\ninterrupted: stopping batch {batch} on the Windows box ...", flush=True)
-        print(stop_batch(batch).strip())
+        print(stop_batch(batch).strip(), flush=True)
         raise SystemExit(130)
+    finally:
+        for sg, h in old.items():
+            signal.signal(sg, h)
     results, cur = {}, None
     for line in out.splitlines():
         if line.startswith("=== "):
@@ -1030,6 +1183,7 @@ def main():
     p.add_argument("--force", action="store_true")
     common(p); p.set_defaults(fn=cmd_record)
     p = sub.add_parser("prune"); p.add_argument("--hours", type=float, default=12); p.set_defaults(fn=cmd_prune)
+    sub.add_parser("reap").set_defaults(fn=cmd_reap)
     a = ap.parse_args()
     if not hasattr(a, "jobs"):
         a.jobs = 1

@@ -7,6 +7,24 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-11-16 — stray-process sweep; batches now die with their client on every host
+
+Session-start sweep: nothing of ours stray on maximus (no wine under our prefix), Windows (only `om-rhost-runner`) or
+bunker (our pool idle; the wine trees there were `oss-bunker-pool`). Testing the kill paths found four leaks, each
+reproduced, fixed and re-tested (SIGTERM / SIGINT / SIGKILL per host → nothing of ours left):
+- **Windows Ctrl-C (the FRONT ask):** `stop_batch` matched powershell by `*\queue\<batch>.running.ps1*`, and its OWN
+  ssh-side command line contains that text — it killed itself (ssh 255) before stopping the exes. Now `$PID` is excluded.
+  SIGTERM / SIGHUP and an inherited-ignored SIGINT (`&` jobs) take the same path.
+- **A client killed outright:** Windows' sshd leaves a remote command running after its client disconnects, and a
+  SIGKILL'd rhost.py left its `ssh` child alive. Now: `PR_SET_PDEATHSIG` on ssh children, and a lease (`lease_beat`
+  renews `<batch>.alive` from rhost.py every 20 s; `go.ps1` stops its runs when it is 180 s old). win_job's waiting
+  loop on the box looped forever once `stop_batch` deleted `.done` — it now ends when its job files vanish.
+- **wine:** runs under `setpriv --pdeathsig`, interrupts kill the started groups; `reap_wine_orphans` (wineboot's
+  system processes outliving a dead wineserver — the sibling's 5-day leak; reproduced here by killing the wineserver).
+- **bunker:** `pool.py run` stops the container when its client goes (ppid → 1, or POLLERR on stdout under the
+  ControlMaster); the local ssh dies with rhost.py.
+Details: `tools/rhost/README.md` §Stopping and leaks.
+
 ## 2026-11-16 (wave 15) — Patrician, an expedition, a storm sinking, a convoy joiner; quirk #40 corrected
 
 Four subagent drivers from rd-fleet-build's Councillor save (`save:e921011bae07`), all check PASS / verify MATCH:

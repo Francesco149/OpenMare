@@ -737,6 +737,8 @@ def kill_session(s):
         os.killpg(s["pid"], signal.SIGKILL)
     except (ProcessLookupError, PermissionError):
         pass
+    time.sleep(0.5)
+    RH.reap_wine_orphans(min_age=5, quiet=True)   # the group kill can take the wineserver but not wineboot's children
     rundir = s.get("rundir")
     if rundir and os.path.realpath(rundir).startswith(os.path.realpath(SESS) + os.sep):
         shutil.rmtree(rundir, ignore_errors=True)

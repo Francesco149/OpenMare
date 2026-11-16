@@ -19,6 +19,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -44,6 +45,7 @@ FLOOR_MB = int(os.environ.get("RD_BUNKER_MEM_FLOOR_MB", "1024"))
 CTL = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/om-{os.getuid()}", f"om-bunker-{re.sub(r'[^A-Za-z0-9.]', '_', HOST)}.ctl")
 OPTS = ["-o", "BatchMode=yes", "-o", f"ControlPath={CTL}", "-o", "ControlMaster=no", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=4"]
 RSH = "ssh " + " ".join(OPTS)
+PDEATH = ["setpriv", "--pdeathsig", "TERM"] if shutil.which("setpriv") else []
 
 
 def master_up():
@@ -78,7 +80,9 @@ def up(timeout=3):
 def ssh(cmd, check=True, capture=False, input=None, timeout=None):
     if not ensure_master():
         raise SystemExit(f"bunker ({HOST}) unreachable: no ssh master")
-    r = subprocess.run(["ssh"] + OPTS + [HOST, cmd], text=input is None or isinstance(input, str),
+    # setpriv --pdeathsig: the ssh dies with this process (even a SIGKILL'd rhost.py) — an orphaned ssh keeps its channel,
+    # so pool.py run never sees the client go and the batch runs on for hours
+    r = subprocess.run(PDEATH + ["ssh"] + OPTS + [HOST, cmd], text=input is None or isinstance(input, str),
                        stdout=subprocess.PIPE if capture else None, input=input, timeout=timeout)
     if check and r.returncode:
         raise SystemExit(f"ssh {HOST}: exit {r.returncode}: {cmd[:200]}")

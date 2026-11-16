@@ -140,8 +140,6 @@ deterministic; port functions are verified against it on identical state.
   Wave 7 asks: `rd play --hit VA` (count a function's executions: evidence that a probe reached it), `rd ram diff
   --small` / a diff over a known pool (the scheduler 0x6dd73c, the chronicle 0x6dd730), `rd ram read {EXPR}`, the
   retail death reason (rhost.log) in rd's SessionEnded, tooltips / names for the battle view.
-  rhost: a Ctrl-C'd Windows batch still kept running twice (stop_batch's job-script kill did not fire on SIGINT to
-  the local rhost.py — the batches were stopped by PID by hand); make the interrupt path reliable and test it.
   Wave 13 asks: `rd check` / `verify` should queue for a slot like verify does (not "not admitted"), `--watch` > ~32
   expressions fails without saying why, a town-index → name lookup, the F7 letter list in `rd text`, a dialog-text
   predicate (a bath citizen present), F12 + `--until` leaving speed_mode inverted after a popup.

@@ -111,6 +111,30 @@ def cmd_run(argv):
     if pid == 0:
         join()
         os.execv(gc("bwrap") + "/bin/bwrap", bwrap_argv(rw) + argv)
+    # sshd leaves a non-tty command running when the client is gone (measured 2026-11-16). Two signs: a plain connection's
+    # sshd-session exits (ppid -> 1); under a ControlMaster it stays, but the channel's close closes our stdout pipe
+    # (POLLERR on fd 1). Either = rhost.py died / was interrupted → end the container (bwrap --die-with-parent: wine too)
+    import select
+    import threading
+    ppid0 = os.getppid()
+    po = select.poll()
+    po.register(1, 0)                                  # no events requested: POLLERR / POLLHUP are always reported
+
+    def watch():
+        while True:
+            time.sleep(2)
+            gone = os.getppid() != ppid0 or any(ev & (select.POLLERR | select.POLLHUP | select.POLLNVAL) for _, ev in po.poll(0))
+            if gone:
+                try:
+                    print(f"[bunker {name}] client gone: stopping the container", file=sys.stderr, flush=True)
+                except OSError:
+                    pass
+                try:
+                    os.kill(pid, 9)
+                except ProcessLookupError:
+                    pass
+                return
+    threading.Thread(target=watch, daemon=True).start()
     _, st = os.waitpid(pid, 0)
     rc = os.waitstatus_to_exitcode(st)
     f, h = pool_free()
