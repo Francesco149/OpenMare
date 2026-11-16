@@ -663,8 +663,80 @@ respected citizens of Luebeck." (banner "Increase in social standing"). `save:aa
   nothing (7 loads fish +0.99, 5 grain +0.20, 49 beer +0.80, 1 load fish 0).
 - **Mayor:** "Lord Mayor of Luebeck is the competent Ulrich Albers. The next Lord Mayor's election takes place on 21.
   Jan 1347." Candidates: Albers (mayor), Councillor Thomas von Vogelheide, Patricians Georg Stromberg and Tancred von
-  Gotland — not us yet (`cand_accept` = 1). `town+0x6f1` reads 0xfc: a value ≥ the merchant count is a placeholder
+  Gotland. **Correction (rd-mayor, 2026-11-16): Patrician Georg Stromberg IS the player** (merchant +0xe8 = the
+  first-name pointer, "Georg"): we were already listed (`cand_accept` = 1); rd-patrician-free misread it. `town+0x6f1` reads 0xfc: a value ≥ the merchant count is a placeholder
   CITIZEN mayor, name slot `(−1 − b) & 3` in the town bytes `+0x6d4 / +0x6d8 / +0x6e0 / +0x6e4` (read where AI letters
   name a town's mayor) — so the earlier elections' "0xfc" were real citizen mayors, and favour decay `0x4f9220` waits
   for a MERCHANT mayor.
 
+### The mayor election (rd-mayor, wave 16, 2026-11-16) — the first merchant mayor in the corpus
+
+- **Candidates `0x528cf0`** (this = town): a merchant qualifies when `0x4f9360` ≠ 0 (the player: merchant +0x118),
+  its guild bit for the town is set (merchant +0x468), home town (+0x19) = the town and home rank (+0x39c + town) ≥ 5.
+  Score = `int(f32 merchant +0x2fc + 4·town)` (= rep_home, truncated by `0x4f9580`), inserted into a descending top-4
+  list seeded with the placeholders 0xfc = 80, 0xfd = 70, 0xfe = 65, 0xff = 59 (`0x6737b4[(−1−id) & 3]`); a merchant
+  enters only by beating a placeholder STRICTLY (a tie stops the insertion).
+- **Election `0x528e60`:** no merchant listed → the placeholders get +0..31 noise and 0xfc always wins (every 1345–46
+  election). Otherwise a pool of 120 votes; each bath-bribe slot (town +0x6dc..+0x6df) naming a listed candidate = +3
+  to that candidate, −3 from the pool, the slot cleared to 0xff; then each candidate gets `pool·score / Σscores`
+  (integer division); the highest total wins, a tie goes to the earlier list position. town +0x6f1 := the winner,
+  the rank review `0x4f75f0` runs for the old and the new mayor, +0x6f3 := 0 (new) or +1 (re-elected), popup type 5
+  to the winner, a type-56 scheduler record on the first re-election.
+- **So:** no bribe needs int(rep_home) ≥ 81; one bribe ≥ 75; two ≥ 70. Measured: rep 88 + one bribe → 3 + ⌊117·88/303⌋
+  = 36 vs Albers ⌊117·80/303⌋ = 30, Vogelheide 27, Tancred 25 — the retail letter's exact numbers.
+- **What the election wrote:** +0x6dc ff24ffff → ffffffff (the bribe spent), the placeholder ranks +0x6e4 05 05 04 06
+  → 05 05 04 04 (Albers 6 → 4), +0x6f1 0xfc → 0x24 (us), merchant +0x3a5 (home rank) 5 → 6 (Lord Mayor).
+- **Reputation over the year** (no levers Feb–Dec 1346): rep_home 70.0 → 10.1; social and favour ×0.99 / day, stable
+  0 all year; the floor ≈ 8.2 = fleet 3.18 + company value (capped 5). Open: social fell faster than ×0.99 in spring
+  (8.81 → 4.08 Apr → May) — another drain. Won on the favour pump (timber in Lübeck, +1.57 / cycle for ~100 gold:
+  favour 1.39 → 80.6 in two days), one 30k bath bribe (Vogelheide, +3.0 social, +3 votes) and a 2,000 donation.
+- **As mayor:** Town hall → Town Coffers enabled (lines: personal + land taxes, extra taxes, donations / withdrawals,
+  guard upkeep, walls / towers, outriggers, sieges, other; Donate / Take gold). The monthly town tick `0x52a020`
+  penalises a merchant mayor's social by (cur[9] + last[9] − last[3] − cur[3]) / 2 · 1e-4 when > 0 (coffer lines at
+  town +0x704, last month +0x730). That penalty IS favour decay `0x4f9220`: its only caller, the monthly town tick,
+  calls it only for a merchant mayor AND a positive (cur[9] + last[9] − last[3] − cur[3]) — gold TAKEN from the coffers
+  (line 9) beyond the donations (line 3). rd-mayor never touched the coffers: 0 calls. **rd-mayor-coffers** (from
+  `save:fbb3a1d6e85b`): Town hall → Town Coffers → Take gold (the dialog offers the whole 14,371) → OK; money +14,371,
+  coffers 0, line 9 = 14,371; at 1 Mar social 2.98 → 1.53 = ×0.99²⁹ (2.23) − 14,371/2 · 1e-4 (0.72). The first
+  live call of `0x4f9220`.
+
+
+## Production: buildings, production records, the daily producers (probe wave 16, 2026-11-16: rd-production-chain)
+
+From `save:aa825ce43624`: an office + iron smelter + sawmill + cattle farm in Aalborg, a workshop + pitchmaker in
+Lübeck, managers in both offices, a convoy on an automatic route between them, 1 Feb → 1 Aug 1346
+(`save:aa5b2b63998a`). Validated by mark / diff around each placement and against the decompile.
+- **Town building entries** (pointer town +0x75c, 8 bytes): +0 row, +1 column, +2 owner, +3 type, +4 u16 link (the
+  office's business chain, linked on completion), +6 u8 construction left (−5 / day), +7 u8 (0xff on the cattle farm
+  only). Count u16 town +0x78e, next free town +0x760. Types (good table 0x672c2c): 0x7 workshop, 0xa cattle farm,
+  0xb sawmill, 0xe iron smelter, 0x12 brickworks, 0x13 pitchmaker.
+- **The office is not a building entry:** its record exists from the placement (Aalborg = office 39); capacity u16
+  +0x2ec = 0 while building, 50 loads when ready — its businesses already produce into it before. Office +0x2ca next
+  office in the town, +0x2cc production-record head, +0x2ce business chain head, +0x2d2 u16 business count, +0 u16 := 1
+  when a producer's inputs were clamped.
+- **Production records** (pool `[0x6de510]` = GAME_WORLD+0x70, 20 bytes, one per (office, business type), chained
+  +8): +0 u32 productivity ×1024 (town u16 +0x848 + 16·type, ×1.03 / 1.06 / 1.10 at 3 / 6 / 9 buildings: 0x4d3490 /
+  0x4d36e0), +4 u16 workers, +6 type, +7 town, +0xa u16 cap from finished buildings, +0xc u16 buildings × workers per
+  building (0x6729d0: 30; pitchmaker / brickworks 15), +0xe statistics workers, +0x10 f32 capacity (the panel's %).
+- **Daily producers `0x4d3780`** (per type): output credited to office +0xc4 + 4g (full potential), demand to +0x64 +
+  4g, actual output clamped by the input stock (proportionally, office +0 := 1). At 30 workers, productivity 1024:
+  workshop (0x50fbc0) 20·prod·W >> 10 = 600 units / day iron goods from 600 timber + 600 pig iron; smelter 1000 pig
+  iron; sawmill 4000 timber; cattle farm (0x50f460) 500 meat + 200 leather from 145 salt (meat/4 + leather/10) + 40
+  timber (leather/5); pitchmaker 200 pitch from 200 timber.
+- **Costs:** wages / day = W · byte_672a00[type] / 3 (workshop 16 per worker); the panel's "Total cost per week" =
+  7 · (buildings · town u16 +0x2c6 + wages) (smelter 3360 = 7 · (40 + 30·44/3)).
+- **Limits:** workers (hired gradually: target round(+0xc × capacity + 0.4), capped at +0xa, the shortfall queued in
+  0x6dd628 ≤ 12 per request — 16 / 30 → 30 / 30 in ~2 weeks), inputs in the office stock, the capacity %. NOT the
+  office space (stock above 50 loads is still produced and kept).
+- **Reputation:** buildings and workers added nothing to stable / social in either town (Lübeck stable 0 all along;
+  social and favour ×0.99 / day). The producing town's reputation rose only through favour from selling there.
+- **Money:** July (the one clean month) +21.5k cash, company value +11.1k; the office Total tab (21–27 Jul): Lübeck
+  wages 3465, land tax 840, manager trade +2495, manager 224 → −1810; Aalborg 6790 / 1120 / +3612 / 91 → −4298 (the
+  convoy's iron-goods sales are not in either office balance). The tab's second row reads "Costs of loan" but holds the
+  business wages. June's company value fell 61k — cause not found.
+- **Route ↔ office (`0x4d5200`):** price limit 0 + the amount's sign = an office transfer (< 0 ship → office via
+  0x4ff6f0, > 0 office → ship via 0x500ec0 + the free hold), whole barrels / loads only; limit > 0 sell to the town at ≥
+  limit, < 0 buy at ≤ |limit|. **0x500ec0 reads the store lock:** available = stock − the manager's target (+0x354) when
+  bit +0x3b4 is set and a manager exists (the office table above calls that lock unread — the route reads it). In a
+  convoy the lead's route drives it and every member trades (a captainless member borrows the lead's captain:
+  0x503230); the stop amounts are one budget across the members. Crew takes hold space.

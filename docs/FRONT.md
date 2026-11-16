@@ -80,13 +80,19 @@ deterministic; port functions are verified against it on identical state.
   port —, the type-18 return record, the Med town table `0x6defb0`, Santander + Izmir discovered), rd-storm (the
   registry measured, a lone captainless ship SUNK, a captain detours), rd-convoy-joiner (an AI joiner `0x519eb0` by
   look-ahead, the arrival payment both ways, convoy +0x20..+0x38 = the mission block). PROGRESS 2026-11-16 (wave 15).
-- ☐ **★ NEXT: the mayor chain from `save:aa825ce43624`** (Patrician, Lübeck, 921k, 1 Feb 1346). Lübeck's election is
-  **21 Jan 1347** (mayor = citizen placeholder Ulrich Albers, `town+0x6f1` = 0xfc): get on the candidate list (Town
-  info), raise rep with the favour pump + Extension, bribes / a feast just before, vote on the day → a **merchant mayor**
-  (favour decay `0x4f9220` finally reached; then coffers, the four motions as mayor, towers / troops). In parallel from
-  the same save: a second expedition with Trade / Contracts orders (a Mediterranean contract), production + the fleet
-  moving it, the Diet / Alderman letter once mayor. Chain by saves; file + bless each accepted run. **Don't edit rhost
-  sources while drivers run** (port work in a worktree).
+- ✅ Sixteenth wave (3 drivers from the Patrician save, all check PASS / verify MATCH, filed + det PASS): rd-mayor
+  (**Lord Mayor of Lübeck, 21 Jan 1347**, 36 votes to 30: the election `0x528e60` read — 120 votes split by int(rep_home)
+  against placeholders 80 / 70 / 65, +3 per bath bribe — `save:fbb3a1d6e85b`), rd-production-chain (Aalborg ↔ Lübeck
+  businesses + managers + a route convoy: production records, the daily producers, output limits —
+  `save:aa5b2b63998a`), rd-expedition-trade (Trade + Contracts: the sale / purchase / contract formulas, the full
+  Mediterranean table — `save:81decd5b3fb9`). Then rd-mayor-coffers (by hand: gold taken from the coffers → **favour
+  decay `0x4f9220`'s first live call**, shadow 1 call / 0 divergences). PROGRESS 2026-11-16 (wave 16).
+- ☐ **★ NEXT: the mayor's term from `save:fbb3a1d6e85b`** (Lord Mayor, 1 Feb 1347, 930k): the four council motions as
+  mayor (2 votes), towers / walls from the coffers, armoury troops, a gift to the Prince; the Hanse council letter →
+  the Alderman's office → an Alderman mission (game-guide "Alderman"). In parallel: a Mediterranean contract delivered
+  (the Pisa skins contract, 1,088 by 22 Nov 1346 — from `save:81decd5b3fb9`), a demotion check (rep_home fell to ~20 in
+  rd-production-chain: does a Patrician drop below 60 lose the rank?). **Don't edit rhost / rd sources while drivers
+  run** (port work in a worktree).
 - ☐ Wave 15 asks: ✅ `rd wait R --date D.M.YYYY | --until EXPR` (F12 re-armed, popups logged with dates + closed;
   2026-11-16); `rd send R SHIP TOWN|X,Y` + a sea-map world ↔
   screen helper; `any()` / loops in expressions (16 storm slots × ships blow the 598-token limit); the pilot: mutinies /
@@ -155,8 +161,8 @@ deterministic; port functions are verified against it on identical state.
 - ☐ Grow the corpus where it is blind: ✅ the affordability solver `0x52f3e0` hooked (wave 3); ✅ the office trade ops
   `0x53d2b0` / `0x53d3c0` hooked (8 + 15 calls). ✅ the autotrade step `0x518860` ported (`ship_autotrade_step`) + hooked (97 calls / 3
   scenarios) and the monthly town tick `0x52a020` hooked (1,560 calls / 20). ✅ convoy trading `0x539300` hooked (8 calls / 2). ✅ `0x503230` reached (rd-route-convoy: port + hook it next).
-  Still 0 calls: favour decay `0x4f9220` (gate = a town with a mayor, town+0x6f1: needs an election or a world with
-  mayors); outfitting. The worldsave readers still unreached are sub-readers for records these saves lack.
+  ✅ favour decay `0x4f9220` reached (rd-mayor-coffers: shadow 1 call, 0 divergences — the gate is a merchant mayor
+  who TOOK coffer gold, not just a mayor). The worldsave readers still unreached are sub-readers for records these saves lack.
 - ☐ Re-verify the port's earlier "1:1" claims under rhost shadow: ✅ trade_op ship sell/buy, ✅ worldsave
   (the load chain), ✅ the office trade ops; next ships (the per-tick walk), econ_tick, mtrack.
 - ✅ gnu11 audit (`docs/findings/x87-float-semantics.md`): port builds `-std=gnu11`; `src/x87.h`;

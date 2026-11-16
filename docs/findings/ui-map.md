@@ -314,3 +314,56 @@ brown arrow at (93,850) (a left click deselects). Dialog "start expedition" (`pa
   498,755 (grey until a destination is set); dialog X 678,767.
 - The result letter: F7 → "Trade information" (1140,318) → row "Expedition".
 
+
+## Town info, bath, coffers, letters (probe wave 16, 2026-11-16: rd-mayor)
+
+- **Town info** candidate list: text rows y 526 / 542 / 558 / 574 at x 335 (the player's own name is listed like the
+  placeholders — Georg Stromberg in this world); Candidature Yes 580,665 / No 636,665; Make offer 497,729.
+- **Bath house** (710,550 in the centre view): Have a bath 1150,461; citizens listed from 1150,488. Bribe dialog:
+  − 439,619 / amount 496,619 / + 574,619 (1,000 per click), Bribe 497,729.
+- **Church donation:** + 574,619 (500 per click), Deliver donation 497,729.
+- **As mayor, Town hall:** Town Coffers 1150,541 (enabled for the mayor only; the first click after entering the town
+  hall drew an empty picture, a second opened the window). Council Chamber stays grey except on meeting days.
+- **Coffers** ("Balance from 1st X to date"): rows at x 335, y 470..582 (personal + land taxes, extra taxes, donations
+  and withdrawals, guard upkeep, walls / towers, outrigger ships, sieges, other), Total y 614, Available y 646; Last
+  month 497,697 · Donate gold 391,729 · Take gold 603,729. Take-gold dialog: − 340,737 · amount 390,737 · + 460,737 ·
+  OK 603,737.
+- **Letters (F7):** tabs at y 317 — Official 1048, Personal 1092, Trading information 1140, Configure 1185; rows from
+  y 391 (x ~1110). The election result is an Official letter (votes per candidate).
+- **Election popup:** parch_vt 0x66e7f0, "You are a Lord Mayor", X at 680,724.
+- **Save** from Options: "Save game" `cg:368,561` sometimes needs a second click after the Options screen appears.
+
+## Route editor details, business panel, move sailors, repair (probe wave 16, 2026-11-16: rd-production-chain)
+
+- **Route editor:** a stop's action cycles `---` → Buying from town → Selling to the town → Transfer from office →
+  Transfer to office. **Trap: the bottom `0` button (531,771) zeroes ALL goods' amounts at that stop** (their actions
+  fall back to `---`). `Max` (488,771) acts on the selected row only = the row whose action / + / − was clicked last
+  (clicking the good's name does not select it). Price + / − = 1 per click (~0.23 per tick held).
+- **Route File** (File 1160,451): name list ~900,528, Load 872,575, Save 921,575, Delete 972,575 — Save + Load copies a
+  route to another ship.
+- **Move sailors** (right-click another own ship in port): captain arrows 468 / 530 at y 517, crew y 556, cutlasses
+  y 594, X 668,606.
+- **Shipyard Repair:** red arrows 318 / 668 at y 440 browse ships; name 605,440, days 615,506, cost 667,506, Repair
+  497,736. A ship under repair has no ship modes in the trade window.
+- **Business panel:** "Businesses of this type" 1079,400, status 1067,427, workers "30 (max. 30)" 1066,454, capacity
+  − 1168 / % 1195 / + 1239 at y 454, cost 1040,481, production line y 501.
+- **Positions:** sea-map minimap dots Aalborg 1116,142, Ripen 1104,174, Stockholm 1184,97. Aalborg view after a
+  minimap entry: office 280,495, smelter 120,290, tavern 474,801; Lübeck: office 170,285. Tavern menu rows shift by a
+  row between days (Sailors y 437 vs 457): read `rd text` first.
+- In-game save names: `rd type` drops '-' and names cap at 12 characters ("productionch").
+
+## The expedition chart, Edinburgh (probe wave 16, 2026-11-16: rd-expedition-trade)
+
+- **Chart pixel ↔ chart coords** (`0x534a40`): px = 298 + 1.8868·x − 350.9, py = 330 + 1.8868·y − 30.2. Click targets
+  (the grid point nearest each town): Pisa 500,351 · Nizza 475,351 · Palermo 523,404 · Neapolis 590,415 · Izmir
+  623,398 · record 6 492,388 · 5 513,370 · 2 421,385 · 0 356,373 · 11 440,417 · 10 690,438.
+- **Dialog:** gold + held (`ld:460,731 .N lu:`) climbs ~0.24 steps of 500 per tick (100k ≈ 850 ticks); one click on
+  the order button = Trade → Contracts; buy checkmarks 431,587 / 581,587 (on by default; only for named towns — a
+  "coast" slot's Goods button is grey); "Chosen location" reads "coast" for an undiscovered spot.
+- **Edinburgh:** tavern "The Caledonian" 585,650 (menu x 1150: Sailors 417, Captain 439, Informer 461, Weapons dealer
+  483, Pirate 505, Side room 527); sea map: minimap 1075,147, then the town dot 99,422. Hire captain: Hire 497,736,
+  ship chooser 497,638.
+- **Trade window, Weapons mode** (1150,528): rows y 452 + 20·k (small catapult … cannon), `<` office → ship x 476.
+  Weapon smith "Ship's weapons": Buy column x 538, rows 389 / 441 / 493 / 545 / 597 / 649 / 701.
+- **F7 letters:** rows y 398 + 16·k at x 1110; the body is not in `rd text` (only `rd look` shows it); 1140,318
+  closes the panel.

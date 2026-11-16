@@ -670,5 +670,85 @@
  "escort_score": {
   "expr": "s16(merchant_base+me*0x650+0x22)",
   "note": "merchant +0x22 s16: += 20 per foreign ship escorted to its destination, -30 per one released short (0x4f9050)"
+ },
+ "rep_stable": {
+  "expr": "f32(merchant_base + me*0x650 + 0x11c + 12*u8(merchant_base + me*0x650 + 0x19))",
+  "note": "home-town STABLE reputation float (no decay; buildings). The daily rebuild 0x4f7bb0 sums stable + social + favour + the base terms (rd-mayor)"
+ },
+ "rep_social": {
+  "expr": "f32(merchant_base + me*0x650 + 0x120 + 12*u8(merchant_base + me*0x650 + 0x19))",
+  "note": "home-town SOCIAL float (x0.99/day): bath bribe +min(amt*1e-4, 3) (30k -> +3.0), church donation 2000 -> +0.60 (rd-mayor)"
+ },
+ "rep_favour": {
+  "expr": "f32(merchant_base + me*0x650 + 0x124 + 12*u8(merchant_base + me*0x650 + 0x19))",
+  "note": "home-town trade FAVOUR float (x0.99/day); buy N with stock >= T1/2 then sell N back = +N/T1*w per cycle (Luebeck timber 46 loads: +1.57 for ~100 gold) (rd-mayor)"
+ },
+ "home_rank": {
+  "expr": "u8(merchant_base + me*0x650 + 0x39c + u8(merchant_base + me*0x650 + 0x19))",
+  "note": "rank in the home town (= rank_home): 5 Patrician, 6 Lord Mayor (written by the review 0x4f75f0 after the election) (rd-mayor)"
+ },
+ "lub_bribe": {
+  "expr": "u32(town_base + 9*0x9f8 + 0x6dc)",
+  "note": "Luebeck bath-bribe slots: 4 bytes, the briber's merchant id per citizen slot (0xff none); a slot naming a listed candidate = +3 votes in the election 0x528e60, then cleared to 0xff (rd-mayor)"
+ },
+ "lub_reelect": {
+  "expr": "u8(town_base + 9*0x9f8 + 0x6f3)",
+  "note": "consecutive re-elections of Luebeck's mayor (0 = new winner) (rd-mayor)"
+ },
+ "lub_coffers": {
+  "expr": "s32(town_base + 9*0x9f8 + 0x700)",
+  "note": "Luebeck's town coffers, 'Available' on the coffers window (rd-mayor)"
+ },
+ "lub_coffer_month": {
+  "expr": "town_base + 9*0x9f8 + 0x704",
+  "note": "ADDRESS of this month's 11 coffer-line dwords ([0]+[1] personal + land taxes, [5] guard upkeep; last month at +0x730); the monthly town tick 0x52a020 penalises a merchant mayor's social by (cur[9]+last[9]-last[3]-cur[3])/2*1e-4 when > 0 (rd-mayor)"
+ },
+ "prod_pool": {
+  "expr": "u32(0x6de4a0 + 0x70)",
+  "note": "production records, 20 B per (office, business type): +0 u32 productivity x1024, +4 u16 workers, +6 type, +7 town, +8 next, +0xa worker cap (finished buildings), +0xc max workers, +0xe stat workers, +0x10 f32 capacity %; head = office +0x2cc (rd-production-chain)"
+ },
+ "office_prodrec": {
+  "expr": "u16(my_office + 0x2cc)",
+  "note": "head of the office's production-record chain (index into prod_pool) (rd-production-chain)"
+ },
+ "office_biz_head": {
+  "expr": "u16(my_office + 0x2ce)",
+  "note": "head of the office's business-building chain (town +0x75c entries, linked via +4 on completion) (rd-production-chain)"
+ },
+ "office_biz_n": {
+  "expr": "u16(my_office + 0x2d2)",
+  "note": "businesses of the office (rd-production-chain)"
+ },
+ "office_cap": {
+  "expr": "u16(my_office + 0x2ec)",
+  "note": "office capacity in loads: 0 while under construction, 50 when ready (rd-production-chain)"
+ },
+ "office_short": {
+  "expr": "u16(my_office)",
+  "note": "1 after a producer's inputs were clamped by the office stock (0x50fbc0 / 0x50f460) (rd-production-chain)"
+ },
+ "lub_bld": {
+  "expr": "u32(luebeck + 0x75c)",
+  "note": "Luebeck's building entries, 8 B: row, col, owner, type, u16 link, u8 construction left (-5/day), u8 flag; count u16 town +0x78e, next free +0x760 (rd-production-chain)"
+ },
+ "exp_sold": {
+  "expr": "s32(merchant_base + me*0x650 + 0x4b0)",
+  "note": "expedition sales total of the current trip (0x52d4f0; = the letter's sale totals; back to 0 after the return) (rd-expedition-trade)"
+ },
+ "exp_bought": {
+  "expr": "s32(merchant_base + me*0x650 + 0x4b4)",
+  "note": "expedition purchases total of the current trip (0x52d6b0) (rd-expedition-trade)"
+ },
+ "med_known": {
+  "expr": "u32(merchant_base + me*0x650 + 0x538)",
+  "note": "the player's known Mediterranean towns, bit = record of the table 0x6defb0 (0x4f9400) (rd-expedition / rd-expedition-trade)"
+ },
+ "guild_med_known": {
+  "expr": "u32(0x6df2d8)",
+  "note": "the guild-shared known-Mediterranean mask (0x4f9400 also writes it for a guild member): why towns other merchants found are clickable (rd-expedition-trade)"
+ },
+ "med_tab": {
+  "expr": "0x6defb0",
+  "note": "ADDRESS of the Mediterranean town table, 13 x 44 B: +0/+1 offered goods, +2/+3 wanted, +4 chart slot, +5 kind, +6 discoverer (0xff none), +8 discovery tick, +0xc/+0x10 offered stock, +0x14/+0x18 demand filled, +0x1c contract count, +0x24 contract list (rd-expedition-trade)"
  }
 }

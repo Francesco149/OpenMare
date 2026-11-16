@@ -7,6 +7,31 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-11-16 (wave 16) — Lord Mayor, a production chain, Trade / Contracts expeditions; favour decay reached
+
+Three subagent drivers from rd-patrician-free's save (`save:aa825ce43624`), all check PASS / verify MATCH, filed, det
+PASS × 3, blessed:
+- **mayor → rd-mayor:** elected Lord Mayor of Lübeck on 21 Jan 1347, 36 votes to Albers' 30. The election `0x528e60`
+  read and confirmed to the vote: 120 votes split by int(rep_home) against the citizen placeholders (80 / 70 / 65),
+  +3 per bath bribe naming a candidate — no bribe needs rep 81. The player was on the list all along (we are "Georg
+  Stromberg": rd-patrician-free misread it). Won with a timber favour pump (+1.57 / cycle for ~100 gold), one bribe and
+  a donation. Reputation fell 70 → 10 over a lever-free 1346. `save:fbb3a1d6e85b`.
+- **production-chain → rd-production-chain:** businesses in Aalborg + Lübeck, managers, a route convoy; the building
+  entries (town +0x75c), production records (`[0x6de510]`), the daily producers `0x4d3780` (per-type rates), the
+  output limits (workers, inputs — not office space), the route ↔ office transfer rules and the store lock read by
+  `0x500ec0`; buildings add nothing to reputation; pirates never attack empty ships. `save:aa5b2b63998a`.
+- **expedition-trade → rd-expedition-trade:** a Trade expedition (4 stops, 100k) and a Contracts one (a Pisa skins
+  contract signed); the order word (0 / 1 / 2), the sale / purchase / contract formulas (`0x52d4f0` / `0x52d6b0` /
+  `0x52c6c0`) matched every letter total, the full Mediterranean table, an unsigned-weapon-strength pirate formula
+  (quirk candidate). `save:81decd5b3fb9`.
+- **rd-mayor-coffers (by hand, wine):** favour decay's real gate is a merchant mayor who took coffer gold (the monthly
+  town tick's only call). 14,371 taken → at 1 Mar social −0.72 extra = 14,371/2 · 1e-4. Verify: `econ_favour_decay`
+  1 call, 0 divergences — the last of the port's 0-call hooks reached. rd-mayor's verify: 0 divergences on every hook
+  (ships_tick 11,689 calls, office trade ops 510 + 510, monthly town tick 288).
+- Tools: `rd wait` (F12 kept armed, popups logged) used by all three; DRIVER.md's Load row fixed (the list is
+  alphabetical; row 0 is usually AUTO). Asks: `rd route` (the stop editor's `0` button zeroes every good), a pump
+  command, `rd letters` (letter bodies are not in `rd text`), `rd type` keeping '-', pilot `--until EXPR`.
+
 ## 2026-11-16 — stray-process sweep; batches now die with their client on every host
 
 Session-start sweep: nothing of ours stray on maximus (no wine under our prefix), Windows (only `om-rhost-runner`) or

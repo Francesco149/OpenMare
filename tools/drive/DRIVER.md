@@ -144,7 +144,7 @@ Nothing is kept unless `--apply` / `--apply-best`.
 - **Automatic routes stop themselves** when a round trades nothing (price limits): `ship_autotrade` falls to 0 with
   "trade route: no destination specified".
 - Goods of an office / town: `s32(my_office + 4 + 4*G)`, `s32(luebeck + 4 + 4*G)` (`office_good0` is a value).
-- **Load** a save: gear → Load game `cg:209,561` (main menu: `cg:290,370`) → the row `cg:450,146` → Load `cg:670,542`.
+- **Load** a save: gear → Load game `cg:209,561` (main menu: `cg:290,370`) → the row `cg:450,146 + 20·k` (the list is ALPHABETICAL: k = the save's place in it — row 0 is often AUTO; `rd look` the list first) → Load `cg:670,542`.
 - `rd verify` replays on the session's host and waits for a free slot when its pool is full (other agents' sessions).
 - After Start (or any load) a retail worker thread lives ~300 ticks: savestates (`ck save`, `ram mark`, search,
   undo) are refused meanwhile. Play `.300` first, and do not chain an action after a failed `mark`.

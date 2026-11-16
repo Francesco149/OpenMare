@@ -70,6 +70,15 @@ reputation from the start. Measured: the pilot alone took Lübeck reputation 1.3
      home market, buy 10 then sell 10 back of goods whose stock lies between T1/2 and T1 (salt, beer, wine in Lübeck):
      favour rises on a sale while the stock is below the first price threshold T1 and falls on a purchase only below
      T1/2, so each round nets +0.43 for ~53 gold. Buying 40 at once dips below T1/2 and loses favour.
+     **Bigger rounds (rd-mayor):** the gain per cycle is N/T1 · w(g), w = Σ class population × W[g][c] / population
+     (W at 0x672e10), so pick a good with a big w and stock ≈ T1 and pump in larger N: **timber in Lübeck** (w 3.33)
+     `rd trade R buy timber:46` then `sell timber:46` = **+1.57 per cycle for ~100 gold** (favour 1.39 → 80.6 in two
+     days). Lübeck's w: grain 3.94, fish / beer 3.50, timber 3.33, meat 2.71, whale oil 2.47, cloth 1.94, bricks 1.61.
+     T1 = `s32(town + 16·g + 0x4f4)`, stock `s32(town + 4 + 4·g)`. Favour decays ×0.99 / day: pump just before the
+     review / election it is for.
+   - **Lord Mayor (rd-mayor):** the election `0x528e60` splits 120 votes by int(rep_home) against the placeholders (80,
+     70, 65); each bath bribe of a listed candidate's citizen = +3 votes. No bribe: int(rep_home) ≥ 81; one bribe ≥ 75.
+     Pump the week before the election day (Town info shows it).
    - **Church Extension** (church menu): 20,000 at level 0 = +6.0 (3.0 per 10k, the real church lever). A Church
      **Donation** only counts up to `12000 − pool` (pool `town+0x794`, drains 100 / day): the dialog takes 45.5k and
      keeps all of it, but only the pool's room counts — donate ≤ 2k at a time.

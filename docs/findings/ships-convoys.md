@@ -895,6 +895,13 @@ home town, read from the decompile — both 0 here); it also wants the target sa
 ≥ 2000 free hold, the target not faster, `7·(crew + max(crew, wstr))` target ≤ 10·(the same) pirate, and no safe zone
 (`0x50e340`). Ship names: a string at ship +0x160. Pirates: owner 0xff + status 0x12 (owner-0xff status 0x15 = storms).
 
+**Measured on a route (rd-production-chain, 2026-11-16; Patrician = rank 5 passes the gate):** summed over a convoy,
+S = Σcrew + Σmax(crew, wstr); attacked iff 7·S ≤ 10·P and the target carries cargo — **empty ships are never
+attacked**. A lone armed crayer was attacked on 3 of 3 loaded trips (captured once); a cog lead at 33 crew dropped to 17
+in an attack by 2 pirate crayers, below the convoy-lead minimum 20, and the route stopped; cog 45 crew + 4 large
+ballistas (strength 96) + a crayer (28 crew, strength 114) survived and kept sailing. Mounts: a cog takes 4 large
+ballistas, a crayer 4 large ballistas + 2 small catapults.
+
 ## The autotrade executor `FUN_00518860` — PORTED (2026-11-14: `ship_autotrade_step`, src/ships.c)
 
 thiscall (ship, u16 id — the walk's cursor). Presence clear (0x535400); dead stops (town ≥ count) unlinked — the ship
@@ -1083,6 +1090,54 @@ on the way home, auto battle survived).
   11134) · 12 pottery bought at 172 (total: 2059) / Contracts: No new contracts have been signed. / You have given your
   captain Lars Küchmeister 5000 to take with him on his voyage. He returns with 161."
 - Open: `rep_home` fell 46.8 → 30.0 between 6 Feb and 4 Apr (the fleet sat idle with mutinies; untraced).
+  (rd-mayor measured the same fall with the fleet trading: social and favour decay ×0.99 / day with nothing feeding
+  them — economy-records.md "The mayor election".)
+
+### Trade and Contracts expeditions, the settlement read (probe wave 16, 2026-11-16: rd-expedition-trade)
+
+`save:81decd5b3fb9`. A cog lead (4 large ballistas, strength 96, 25 crew, captain hired in Edinburgh) with beer / honey
+/ iron goods / pitch: **Trade** to Pisa, Palermo, Nizza, Neapolis with 100,000 gold (10 Feb → 24 Apr), then
+**Contracts** to Pisa + Nizza with 20,000 (29 Apr → 26 May).
+- **Convoy mission block** (op 0x1e `0x539b50` {+4 gold, +8 convoy, +10 order}: the gold clamped to the money; op 0x1f
+  `0x539c60` {+4 convoy, +6 slot, +8 x, +10 y, +12 flags} per destination): `+0x20` gold, `+0x24 + 4i` destinations,
+  `+0x34 + i` buy flags (bit 0 the first offered good, bit 1 the second), **`+0x38` order: 0 Explore, 1 Trade,
+  2 Contracts** (0xffff after the return).
+- **Handler `0x4e6a54`** per destination: `0x52be90` matches it to a table record — a discovered town needs the exact
+  chart coordinates (`0x673858[slot]`), an undiscovered one the grid point (list `[0x6df2e0]`, 339 points) within 5
+  units (7 with Explore); `0x4f9400` sets the known bit (and the guild-shared mask `0x6df2d8` when merchant +0x468 ≠ 0
+  — why a guild member sees towns others found), `0x52d0b0` discovers (only with a captain on the lead), `0x52bfe0`
+  trades.
+- **Selling `0x52d4f0`:** every member with hull > 0 sells all its cargo of the town's two wanted goods: n = min(cargo,
+  cap − filled) (filled = record +0x14 + 4i; cap `0x673984[kind]` = 100,000 / 200,000), unit price = base ×
+  (H − (H − L)·(filled + n/2)/cap), base = f32 `0x673a18[good]` per unit; H / L = 1.6 / 1.3 with Trade, 1.5 / 1.2
+  otherwise, 2.0 / 1.5 for kind 2. Proceeds → convoy +0x20 and merchant **+0x4b0**.
+- **Buying `0x52d6b0`:** the free hold in whole barrels — pass 0 the first offered good (half the hold when both buy
+  bits are set, all of it with bit 0 alone), pass 1 the second, pass 2 the first again; each capped by the town stock
+  (+0xc + 4k) and scaled by gold / cost when short (the 20k Contracts trip bought only 91 + 3); unit price = base ×
+  (H − (H − L)·(stock − n/2)/cap2), cap2 `0x673990[kind]`, H / L = 1.2 / 0.9 with Trade, 1.3 / 1.0 otherwise. Paid from
+  +0x20, merchant **+0x4b4**, spread over the members from the list head. Every letter total matched to the gold.
+- **Contracts `0x52c6c0`:** only with order 2, record kind < 2, and no earlier trade at that stop — in effect one per
+  expedition, at the first stop. A std::list node on record +0x24 (+0x1c counts): merchant u16, slot, kind (1 = they
+  buy our wanted good, 0 = we buy theirs), quantity u32, price per barrel u32, deadline = signing + 46,080 ticks (180
+  days). Price (160,000 + rand 20,000)/100,000 × base × 200 (kind 1) or (80,000 + rand 30,000)/100,000 × base × 200
+  (kind 0); quantity (0.5..1.0) × Σ town population (+0x2d4) / 50 + 500. Signed: "A trader in Pisa has promised to buy
+  1088 skins by 22.11.1346 at a price of 1190."
+- **Timing and risk:** due tick = Σ leg distances << 7 / convoy speed (+0xc), ×1.5 with Explore (68 days here); −640
+  hull per ship per day; rand(11) = 9 a storm (−20..40 % max hull, −10..20 % cogs / hulks); rand(11) = 10 pirates:
+  damage = max(0, hpmax × 0.3..0.6 − (√(54,880,000 × (avg wstr − 9)/5) + 2800)) — (avg − 9) is UNSIGNED: below 9 it
+  wraps to full protection (a quirk candidate, not yet seen live); then on rand(11) = 10, or 6..9 with avg wstr < 12,
+  and > 5,000 gold aboard, the captain loses (20..49)·√gold. Hull 0 → sunk (status 0x11, a type-52 message). The letter
+  = chronicle entry 99 (`0x4d6530`).
+- **The return:** money += the rest of +0x20 on the return tick itself (+75,351 = 100,000 + 52,288 sold − 76,937
+  bought), not at docking; +0x4b0 / +0x4b4 back to 0 by 1 Jun. Palermo / Nizza / Neapolis discovered: merchant
+  +0x538 0 → 0x198, the guild mask 0x10 → 0x198, all 40 per-town floats +0x11c + 12t 0 → 1.5, rep_home unmoved. The
+  trip LOST money (bought 55.5k in the North, sold 52.3k there; the 76.9k cargo brought 59.6k in Edinburgh).
+- **The table, filled in** (13 × 44 B; +5 kind, +0x14 / +0x18 demand filled, +0x1c contract count, +0x24 contracts):
+  wants / offers per record — 0 (217,40) skins+pitch / wine+pottery; 1 Santander pitch+skins / wine+pottery; 2
+  (249,46) beer+skins / wine+cloth; 3 Nizza beer+skins / wine+cloth; 4 Pisa skins+honey / cloth+pottery; 5 (301,36)
+  pitch+honey / cloth+pottery; 6 (287,47) iron goods+honey / wine+pottery; 7 Palermo iron goods+pitch / wine+pottery;
+  8 Neapolis pitch+iron goods / spices+pottery; 9 Izmir pitch+iron goods / spices+pottery; 10 (394,74) and 11 (261,64)
+  pitch+iron goods / spices+cloth; 12 unused.
 
 ## Outfitting observed (probe wave 11, 2026-11-14: rd-outfitting)
 
