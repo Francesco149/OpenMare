@@ -601,8 +601,8 @@
   "note": "bit T = town T under siege (town +0x2c8 bit 0x10; rd-siege-live). The siege record: u32(u32(0x6df270) + T*4132 + 8), 0 = none"
  },
  "prince_home": {
-  "expr": "s32(u32(0x6df270) + u8(merchant_base + me*0x650 + 0x19)*4132 + 0x1018)",
-  "note": "the home town's prince countdown (−41/day; 0 → a siege; a gate sale raises it; rd-rank-up)"
+  "expr": "u16(u32(0x6df270) + u8(merchant_base + me*0x650 + 0x19)*4132 + 0x1018)",
+  "note": "the home town's prince countdown, u16 (−41..45/day; 0 → a siege; a gate sale raises it; a mayor's present +amount·256/3125, cap 0x4fff; rd-rank-up, rd-mayor-term)"
  },
  "company_value": {
   "expr": "s32(merchant_base + me*0x650 + 0x46c)",

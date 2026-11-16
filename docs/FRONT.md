@@ -87,12 +87,27 @@ deterministic; port functions are verified against it on identical state.
   `save:aa5b2b63998a`), rd-expedition-trade (Trade + Contracts: the sale / purchase / contract formulas, the full
   Mediterranean table — `save:81decd5b3fb9`). Then rd-mayor-coffers (by hand: gold taken from the coffers → **favour
   decay `0x4f9220`'s first live call**, shadow 1 call / 0 divergences). PROGRESS 2026-11-16 (wave 16).
-- ☐ **★ NEXT: the mayor's term from `save:fbb3a1d6e85b`** (Lord Mayor, 1 Feb 1347, 930k): the four council motions as
-  mayor (2 votes), towers / walls from the coffers, armoury troops, a gift to the Prince; the Hanse council letter →
-  the Alderman's office → an Alderman mission (game-guide "Alderman"). In parallel: a Mediterranean contract delivered
-  (the Pisa skins contract, 1,088 by 22 Nov 1346 — from `save:81decd5b3fb9`), a demotion check (rep_home fell to ~20 in
-  rd-production-chain: does a Patrician drop below 60 lose the rank?). **Don't edit rhost / rd sources while drivers
-  run** (port work in a worktree).
+- ✅ Seventeenth wave (4 drivers, all check PASS / verify MATCH on bunker, filed + det PASS on bunker; **bless pending:
+  the Windows box was unreachable**): rd-mayor-term (a port bombard from the coffers — the order pays MARGINAL material
+  prices —, a troop unit needing swords in the mayor's office, an Expand-military motion: the mayor casts 2 but reserves
+  3 seats, a pass adds 10 units; a present to the Prince — `save:1126afef9bfb`), rd-alderman (the Hanse council letter's
+  gate S ≥ 120 read + reached by pumping favour; the Alderman's office; an overland route Cologne–Bremen accepted, round
+  1 of 130 consumed — `save:c050290d1f0c`), rd-med-contract (a Pisa contract part-delivered, then expired SILENTLY:
+  `0x52c6c0` fulfils without a deadline check, `0x52d7d0` erases — `save:a4fb7eb64430`), rd-demotion (**no demotion**
+  by reputation / value: only the offices drop, 6 → 5, 7 → 5 / 2 — `save:8f539e59052c`). PROGRESS 2026-11-16 (wave 17).
+- ☐ **Bless wave 17 on Windows** once `ssh win` answers: `rhost.py corpus --check --bless-missing` (rd-alderman,
+  rd-demotion, rd-med-contract, rd-mayor-term), then `det … -n 3` on Windows.
+- ☐ **★ NEXT: finish the overland route from `save:c050290d1f0c`** (129 rounds: ~1,180 loads + 99 more iron goods,
+  deadline 5 Oct 1347; a supply plan across towns — then the barns, the success letter, the candidate list) and the
+  Alderman Diet 4 Sep 1347 in Cologne; in parallel a pirate-hunt mission (kind 2) from the same save, the Alderman
+  election as a candidate. Open: what wrote `0x6de52c+1` 0xff → 0xfc in Sep 1346 (an Alderman election without
+  candidates?). **Don't edit rhost / rd sources while drivers run** (port work in a worktree).
+- ☐ Wave 17 asks: bunker `pool.py` `pool_free` crashes on a missing cgroup `memory.max` (verify then prints "did not
+  start" and exits 0 — must be "no room" + retry, and a non-zero exit); `rd check` "not admitted" should queue like
+  verify; `rd pilot --until-date` ignores the day; `--ship` list; skip crewless ships; `--no-home`; `rd type` '-'
+  (VK 189); `rd sched R [--type N]` (two drivers wrote their own); a write-watch `rd ram R watch VA`; `rd hits R VA`;
+  `rd trade` saying when no click landed; `rd trade tooffice/toship`; convoy / expedition commands; an undo for a whole
+  pilot run; a multi-town buy planner for big contracts.
 - ☐ Wave 15 asks: ✅ `rd wait R --date D.M.YYYY | --until EXPR` (F12 re-armed, popups logged with dates + closed;
   2026-11-16); `rd send R SHIP TOWN|X,Y` + a sea-map world ↔
   screen helper; `any()` / loops in expressions (16 storm slots × ships blow the 598-token limit); the pilot: mutinies /

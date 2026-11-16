@@ -545,6 +545,14 @@ office (y 556).
   company value `+0x46c`, guild bit `+0x468`:
   0→1 ≥ 7 / 100k · 1→2 ≥ 12 / 200k · 2→3 ≥ 20 / 300k + guild · 3→4 ≥ 40 / 500k + guild · 4→5 ≥ 60 / 900k + guild.
   Promotion popup "Appointed councillor — You are now a member of the council in the town of Luebeck."
+- **No demotion by reputation / value (rd-demotion, wave 17, 2026-11-16):** the switch on the rank byte has no down
+  path for ranks 0–5 (rank 5 = the default case, a no-op: `0x4f7873` `cmp edx,7; ja`). Before the switch: the Alderman
+  (`u8 0x6de52c+1` == the merchant's index) → every town's byte := 7; the town's mayor (`town+0x6f1`) → 6. In the
+  switch: **6 → 5** (`0x4f7b0e`, the mayor's office lost) and **7 → 5, or → 2 (Merchant) without the town's guild bit**
+  (`0x4f7b31`, the Alderman's office lost) — the only writes that lower a rank. Every byte store to `[..+39Ch]` in the
+  binary that targets a merchant lies in `0x4f75f0` (0x4f7653 / 7699 / 78b1 / 79b6 / 7a27 / 7a99 / 7ae2 / 7b0e / 7b31).
+  Played (`save:aa5b2b63998a` → `save:8f539e59052c`, 1 Aug → 1 Nov 1346, no reputation levers): rank 5 at each 1st,
+  rep_home 20.7 → 26.3 → 22.7 → **19.9**, company value 1.25M → 2.18M; no letter.
 - **The reputation score** is rebuilt daily by `0x4f7bb0` (old → `+0x3c4`): min(fleet capacity / 100,000, 5) +
   min(company value·1e-5, 5) (× `+0x464`, 1.0) in every town; +1 for the town's outrigger slot (town+0x994) if ours;
   office workforce (office +0x2de..+0x2e2 × 0.003, weights table 0x672df0 {1.0, 0.62, 0.42}); +0.01·u16(building+4)
@@ -740,3 +748,57 @@ Lübeck, managers in both offices, a convoy on an automatic route between them, 
   bit +0x3b4 is set and a manager exists (the office table above calls that lock unread — the route reads it). In a
   convoy the lead's route drives it and every member trades (a captainless member borrows the lead's captain:
   0x503230); the stop amounts are one budget across the members. Crew takes hold space.
+
+
+## Toward Alderman: the Hanse council letter, the Alderman's office, an overland route (probe wave 17, 2026-11-16: rd-alderman)
+
+From rd-mayor's save (`save:fbb3a1d6e85b`, Lord Mayor of Lübeck, 1 Feb 1347) → `save:c050290d1f0c` (9 Mar 1347).
+- **The Alderman** `u8 0x6de52c+1` (0xfc = a placeholder citizen, named through the town bytes +0x6d4 / +0x6d8 like a
+  citizen mayor), his town `u8 0x6de52c+2` (5 = Cologne, also the Diet's town). The Diet = scheduler type-32 record
+  (due 4 Sep 1347, +8 = the town). Town hall → Hanseatic info: "Alderman of the Hanseatic League is the competent Sigmar
+  Kinski from Cologne. The following Lord Mayors have been nominated for the next Alderman election on 4. Sep 1347 in
+  Cologne: …" (four mayors). rd-demotion saw `0x6de52c+1` go 0xff → 0xfc during Sep 1346 (an election? open).
+- **The letter's gate** (`0x4f75f0`, the mayor branch, while merchant `+0x37` == 0): S = 2·(rep[h] − stable[h] −
+  favour[h] − social[h]) + Σ_all towns favour[i] + Σ_towns with flags `+0x2c8 & 0xC0` (stable[i] + social[i]); when
+  `ftol(S) ≥ u8 0x6737b8` (120): `+0x37` := 1, `0x5326e0` (if `0x6df31c == 0`), and for the human letter type 109 into
+  the letters pool `0x6dd730` (`0x4d6530`). Measured: S = 90.7 on 1 Feb (no letter); 36 Lübeck timber pump cycles on 28
+  Feb–1 Mar → S = 126.1 → the letter on 1 Mar ("Official writing: Alderman", from Cologne: "…Come to my office in the
+  town hall, Cologne…"). So the pump the day before the 1st is enough; favour in every town counts.
+- **Offers** exist before the visit as scheduler type-50 records: +12 kind (0 found a town, 1 overland route, 2 pirate,
+  3 pirate hideout, 4 not offered), +13 = the taker (0xff = open). Cologne's town hall gains "Alderman's office" (menu x
+  1150, y 563); the window pages offers with < 391,736 / Accept order 497,736 / > 603,736.
+- **The overland route (kind 1) accepted** (Cologne ↔ Bremen): record +8 deadline tick (5 Oct 1347), +13 := the player,
+  +15 := 1, +16 / +17 the two towns, +18 = 130 rounds left, +20..+23 the delivered timber / bricks / iron goods / hemp
+  (2 high bits each in +19, so ≤ 1023); both towns' `+0x76c` gain bit 0x8000 (the gate's "Overland route" entry). The
+  handler `0x4eafe4` case 1, every 384 ticks: if the stock covers one round (bytes `0x672bf0` = 3 / 4 / 1 / 2) it
+  takes it and decrements +18 — 130 rounds = 390 / 520 / 130 / 260 (= the guide's Cologne–Bremen totals), ≥ 195 days of
+  a 215-day window; at 0 it places a barn (building type 0x27) in both towns via `0x521900` (success = both barns,
+  `0x4ec354`); due ≥ deadline → letter 112 (failure, kind := 5 — read, not played). Delivered at the gates (town gate →
+  Overland route, a non-citizen may deliver) 4 + 7 Mar; the first round consumed on 9 Mar (130 → 129).
+
+
+## A term as Lord Mayor: a tower, a troop unit, a motion, a present (probe wave 17, 2026-11-16: rd-mayor-term)
+
+From rd-mayor's save (`save:fbb3a1d6e85b`) → `save:1126afef9bfb` (14 Mar 1347; Lübeck = town 9).
+- **Coffer lines** (town +0x704, eleven dwords; last month +0x730): [0] + [1] personal + land taxes, [3] donations,
+  [5] guard upkeep, [6] walls / towers, [9] withdrawals, [10] other. A 100,000 donation → line [3], no social change.
+- **A tower** (Construction → Fortification, not the town hall): the order `0x523830` charges stat line [6] through
+  `0x529f90` at the market's MARGINAL buy prices of its materials (quote 11,283, paid 12,401 — the bricks / timber /
+  iron goods leave the market; the player's office stock goes in too and is paid for). A town building entry (+0x75c):
+  owner 0xff (the town), type 0x30 port bombard (0x30–0x33 the four tower types, counted in u8 town +0x788 by
+  `0x524b70` / `0x524c30`), construction 200 − 5 / day (= 6 weeks), linked on completion.
+- **Troops:** u8 town +0x9a0 = units the council authorised (10 at start); +0x998 / +0x99c 4 bytes each (watch,
+  archers, crossbow, musket) on duty / in training. Form unit `0x5b0930`: needs ≥ 50 weapon units (5 swords) **in the
+  mayor's own office** ("The weapons needed by this unit are not available in your trading office."), ≥ 20 beggars
+  (s32 +0x2e4; they become poor: +0x2e0 += 20), duty + training < authorised; then op 0x41. One week's training; +231 /
+  week upkeep per watch unit. Town +0x844 +5 too (unknown).
+- **A motion as mayor** (Expand military, decided at the next meeting): the type-46 record as in rd-council-meeting.
+  **Votes:** casting `0x53b0d0` gives 1 vote at rank ≤ 4, 2 at rank 5–6, 3 at rank 7; the meeting `0x4e9a94` reserves
+  1 seat at rank 4, 2 at rank 5, 3 at rank ≥ 6 — so a mayor (rank 6) reserves 3 and casts 2: one of the 22 is lost
+  (21 cast: yes 12, no 9). Passed: **authorised units += 10** (`0x4e9a94`) although the letter and the chamber say "an
+  additional unit" ("Luebeck, 15. 2. 1347 / Today the council reached a decision that the military is to be granted an
+  additional unit."). Quirk candidate.
+- **A present to the Prince** (gate → Presents, mayor only): op 0x88 caps the amount at the coffers, books it on line
+  [10], then `0x6348e0`: mood (u16 `[0x6df270] + 4132·town + 0x1018`) += amount·256/3125, capped 0x4fff; ≥ 250,000
+  sets the cap; exactly 1 → (mood & 0xf000) − 1. 5,000 → +409. The mood then falls ~45 / day.
+- The election moved on: next 21 Jan 1348, Albers listed as a Councillor.

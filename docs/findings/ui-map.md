@@ -99,7 +99,7 @@ Centre view:
 | Barn | 340,700 | Barn | Land trade 484 |
 | Market square | 480,420 | dialog "Announce celebration" (5 Aug 1345, cost 1027) | Announce 498,605 (right-click = cancel, free) |
 | Town information | 690,480 | dialog "Information about Luebeck" | population, Lord Mayor, production lists |
-| Town gate | 790,720 / 50,860 | Town gate | "You must be a councillor…"; Presents 464, Goods for sale 486, Delivery agreements 508, Loan 530 |
+| Town gate | 790,720 / 50,860 | Town gate | "You must be a councillor…"; Presents 464, Goods for sale 486, Delivery agreements 508, Loan 530, Overland route 552 (only with an overland mission: rd-alderman). Presents (mayor): + 578,697 (1,000 / click), − 439,697, Give 497,737 |
 | Harbourmaster | 60,120 | dialog "Ship overview Luebeck" (top) | Sort by Name 386,186; X 728,186 |
 | Trade (dock crane) | 530,240 | Trading goods (= Space) | — |
 | Houses | 200,430 … | right panel only, no window | size, owner, dwelling counts |
@@ -367,3 +367,19 @@ brown arrow at (93,850) (a left click deselects). Dialog "start expedition" (`pa
   Weapon smith "Ship's weapons": Buy column x 538, rows 389 / 441 / 493 / 545 / 597 / 649 / 701.
 - **F7 letters:** rows y 398 + 16·k at x 1110; the body is not in `rd text` (only `rd look` shows it); 1140,318
   closes the panel.
+
+## Mayor / Alderman screens (probe wave 17, 2026-11-16: rd-mayor-term, rd-alderman)
+
+| what | where |
+|---|---|
+| Town Coffers (mayor) | Donate gold 391,729; + 460,737 (10,000 / click); OK 603,737 |
+| Fortification (towers) | Construction (hammer 1165,285) → Fortification 1243,318: Port bombard 415, Port cannon 437, Gate bombard 459, Gate cannon 481, Pitch shoot 503 (x ~1150); click the green site tile ITSELF (no 40 px offset) |
+| Arsenal (Lübeck east view 555,390) | select a row first (Town watch 340,452, rows 20 apart), then Form unit 429,669; Dismiss 567,669; X 667,690 |
+| Make offer (motion) | Town info 1150,453 → Make offer 497,729 → Expand military 497,643 → Confirm 497,729 |
+| Council Chamber vote | "Accept the motion" click spot 380,602 (≈ 8 px below the text origin); Cast vote 497,737 |
+| Cologne | sea-map dot 502,905; town hall 600,330 → Alderman's office 1150,563 (below Town Coffers 541); gate 240,790 (200,430 after Tab) |
+| Alderman's office | < 391,736 · Accept order 497,736 · > 603,736 · X 689,775 |
+| Overland route panel (gate) | rows y 619 / 639 / 659 / 679 (timber / bricks / iron goods / hemp), "->" x 550; amounts 1 = 525, 5 = 560, 50 = 594, Max = 636 (y 736); X 689,775 |
+| Bremen | sea-map dot 505,636; gate 600,990 |
+
+After `rd pilot` the view is often another town: F8 → minimap 1124,208 (Lübeck) before town-hall coordinates.

@@ -7,6 +7,29 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-11-16 (wave 17) — a mayor's term, the Alderman letter + an overland mission, a Med contract expired, no demotion
+
+Four subagent drivers (session model), all check PASS / verify MATCH on bunker, filed, det PASS on bunker. Not yet
+blessed: `ssh win` unreachable all session (expected.json are Windows-reference hashes).
+- **mayor-term → rd-mayor-term** (`save:fbb3a1d6e85b` → `save:1126afef9bfb`): a port bombard ordered from the coffers
+  (`0x523830`: paid at the market's marginal material prices, 12,401 vs the 11,283 quote), a town-watch unit
+  (`0x5b0930`: swords in the mayor's OWN office, ≥ 20 beggars, under the authorised count), an Expand-military motion
+  passed 12–9 (the mayor casts 2 votes but the meeting reserves 3 seats; the pass adds 10 authorised units though the
+  letter says one — quirk candidate), a 5,000 present to the Prince (+409 mood: amount·256/3125). The coffer lines
+  mapped.
+- **alderman → rd-alderman** (`save:fbb3a1d6e85b` → `save:c050290d1f0c`): the Hanse council letter's gate in the rank
+  review (S = 2·base + Σ favour + Σ flagged stable+social ≥ 120, merchant +0x37 latch) read, then reached by 36 favour
+  pump cycles the day before 1 Mar; the Alderman's office in Cologne, the five offers (type-50 records), an overland route
+  Cologne–Bremen accepted: 130 rounds of 3 / 4 / 1 / 2 loads every 1.5 days, barns at the end; round 1 consumed.
+- **med-contract → rd-med-contract** (`save:81decd5b3fb9` → `save:a4fb7eb64430`): 619 of 1,088 skins delivered
+  (736,610), the rest expired on 23 Nov with no letter and no penalty (`0x52d7d0`); late skins sold at the market; a new
+  kind-0 contract signed. The Hanse holds only ~400 loads of skins.
+- **demotion → rd-demotion** (`save:aa5b2b63998a` → `save:8f539e59052c`): the rank review lowers a rank only when an
+  office is lost (6 → 5, 7 → 5 or 2); a Patrician at rep_home 19.9 stayed rank 5 over three reviews.
+Docs: economy-records.md (three sections + the rank review note), ships-convoys.md (the contract), ui-map.md (mayor /
+Alderman screens), DRIVER.md (fortification placement), vars (`prince_home` is u16). ~105–255k tokens and 28–57 min per
+driver.
+
 ## 2026-11-16 (wave 16) — Lord Mayor, a production chain, Trade / Contracts expeditions; favour decay reached
 
 Three subagent drivers from rd-patrician-free's save (`save:aa825ce43624`), all check PASS / verify MATCH, filed, det

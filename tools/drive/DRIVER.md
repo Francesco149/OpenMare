@@ -140,7 +140,8 @@ Nothing is kept unless `--apply` / `--apply-best`.
 - **Shipyard** (700,510) is only clickable in the east view (minimap `c:1180,105` first). An order is a ship record at
   once (status 0xe, `myship` = the new ship, `ship2` = the old one); delivered when `ship_hp == ship_hpmax`. Typing
   a name: click the field first; `t:` loses capitals. Crew: `ship_crew` ≥ `ship_crew_min` to sail.
-- **Construction menu** (hammer 1165,285): a building's anchor tile is ~40 px BELOW the green tile it is drawn on.
+- **Construction menu** (hammer 1165,285): a building's anchor tile is ~40 px BELOW the green tile it is drawn on —
+  except Fortification sites (towers): click the green site tile itself (rd-mayor-term).
 - **Automatic routes stop themselves** when a round trades nothing (price limits): `ship_autotrade` falls to 0 with
   "trade route: no destination specified".
 - Goods of an office / town: `s32(my_office + 4 + 4*G)`, `s32(luebeck + 4 + 4*G)` (`office_good0` is a value).

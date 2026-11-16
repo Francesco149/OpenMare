@@ -1139,6 +1139,32 @@ on the way home, auto battle survived).
   8 Neapolis pitch+iron goods / spices+pottery; 9 Izmir pitch+iron goods / spices+pottery; 10 (394,74) and 11 (261,64)
   pitch+iron goods / spices+cloth; 12 unused.
 
+## A Mediterranean contract delivered, expired, re-signed (probe wave 17, 2026-11-16: rd-med-contract)
+
+From rd-expedition-trade's save (`save:81decd5b3fb9`, 1 Jun 1346: a signed Pisa contract, 1,088 skins at 1,190 by
+22 Nov 1346) → `save:a4fb7eb64430` (2 Dec 1346).
+- **The contract node** (Med record 4 = Pisa, `0x6defb0 + 4·44`: +0x24 a std::list head, +0x28 its size, +0x1c a
+  count): node +8 u16 merchant, +10 slot, +11 kind (1 = the town buys), +12 qty left (loads), +16 price per load,
+  +20 deadline tick.
+- **Fulfil** `0x52c6c0` (from `0x52bfe0`, per destination of `0x4e6a54`: first a7 = 1 fulfil, then a7 = 0 sign) runs
+  for ANY order: the node with merchant == the convoy owner and kind 1; per member with hp > 0, min(its cargo of the
+  good, 200 · qty left); pay = units / 200 · price into the purse (convoy +0x20) and merchant `+0x4b0` (`exp_sold`);
+  qty decreases; at 0 the node is freed. **No deadline check here.** Trip 1: 619 × 1,190 = 736,610 = exp_sold; the
+  purse then bought cloth + pottery (the buy flags were on); money +592,778 on the return tick. No reputation /
+  reliability change.
+- **Expiry** `0x52d7d0` (the daily Med record tick, `worldtick_advance 0x530e80` case 4 at tick % 256 == 8·rec + 4):
+  refills the offered stock (+0xc / +0x10, by 200 · 25 · int(√population / 30|40|50 by kind), capped at
+  `0x673990[kind]`), lowers the demand filled (+0x14 / +0x18) by the same, and erases every node with deadline < now
+  or qty == 0. Measured: the node went at the first tick-36 slot after 22 Nov (predicted tick 125853732). **Silent: no
+  letter, no money or reputation change** (a town-hall contract costs −66 reliability). Trip 2's 528 skins, arriving
+  after the expiry, sold at the market (`0x52d4f0`, Contracts factors 1.5 / 1.2; each member priced from the same
+  "filled" level within one visit: 410 → ≈931.5, 118 → ≈990.8 per load, 498,845 in the letter).
+- **Signing** (order 2, record kind < 2, no node of this merchant in the town, the first-stop flag): a kind-0 node
+  (the town SELLS: 1,230 cloth at 175 by 31 May 1347), deadline = the return tick + 46,080.
+- Market fact: 1,088 loads of skins ≈ 2.5 × the whole Hanse's stock (~400, +~10 / town / day) — a big contract is a
+  months-long gathering job. Expedition wear: 640 hp / day / ship away; a pirate attack "unsuccessful" still cost the
+  cog 126,000 → 82,000.
+
 ## Outfitting observed (probe wave 11, 2026-11-14: rd-outfitting)
 
 The ship outfitting transfer (op 9 → `0x538210`, quirks #85 / #86, `src/outfitting.c`) reached for the first time, both
