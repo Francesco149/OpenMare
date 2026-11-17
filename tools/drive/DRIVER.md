@@ -9,6 +9,12 @@ sub-goal, not one per click.
 are the real frames and cost nothing: `rd look R` writes a PNG you can Read. The game is mouse-driven: you click at
 screen positions, so **look first, then click**.
 
+> **DISK LOW = stop.** If any `rd` / `rhost.py` command prints **`DISK LOW`** (exit code 75: a host — the Windows box,
+> bunker or maximus — is short of disk, and runs refuse to start there), STOP your task at once. Do not retry, do not
+> delete files anywhere, do not raise the limit, do not switch hosts (`RD_HOST`) to get around it. Report to the
+> orchestrator the line it prints ("DISK LOW on HOST (…): fix disk space before I continue.") and end your turn; you
+> are resumed once the orchestrator has fixed it. The same for a refusal naming an **sshd pile-up** on the Windows box.
+
 ## The loop
 
 1. **Read the task and what it points to** (findings docs, `docs/reference/game-guide.md` for how the game is
@@ -239,3 +245,4 @@ Nothing is kept unless `--apply` / `--apply-best`.
   your own. Reading findings docs, the game guide and the decompile is the point.
 - Do not kill processes by name; `rd stop R` ends your session. Do not touch other projects' dirs (`C:\orc-*`, …).
 - Do not commit; report instead.
+- Never work around a DISK LOW / sshd pile-up refusal (see the top of this card): stop and report it.

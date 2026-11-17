@@ -159,9 +159,25 @@ def stage():
         return f"C:\\om-rhost\\bin\\{sha}\\{rhost.WINE_EXE}"
 
 
+BUNKER_FREE_MIN_GB = float(os.environ.get("RHOST_BUNKER_FREE_MIN_GB", "3"))
+
+
+def disk_check():
+    """bunker: runs refuse to start when our pool's filesystem is short of disk (rhost.disk_refuse: the agent stops and
+    reports to the orchestrator)"""
+    out = ssh(f"df -Pk {W} | tail -1", capture=True, check=False)
+    try:
+        free = int(out.split()[3]) / 2 ** 20
+    except (ValueError, IndexError):
+        return
+    if free < BUNKER_FREE_MIN_GB:
+        rhost.disk_refuse("bunker", W, round(free, 1), BUNKER_FREE_MIN_GB)
+
+
 def run_batch(b, runs, tag, fetch=None, keep=False):
     """rhost.run_batch for --target bunker: make_batch locally (the argv.json `--target wine` would run), push, run in one
     container in the pool (-j at a time), fetch the run dirs → (batch, local bdir, {name: RESULT}, out)"""
+    disk_check()
     exe = stage()
     os.makedirs(LOCAL, exist_ok=True)
     saved, rhost.LOCAL_RUNS = rhost.LOCAL_RUNS, LOCAL
@@ -197,6 +213,7 @@ def run_batch(b, runs, tag, fetch=None, keep=False):
 def spawn_session(name, files, args, wait, cap=MAX_SESSIONS, floor_mb=FLOOR_MB):
     """FILES {relpath: bytes} → C:\\om-rhost\\runs\\drive\\NAME on the bunker; admitted + started detached in the pool
     → ("LIVE", pid, port) | ("NOADMIT", msg) | ("NOSTART", msg). One ssh round trip: the dir travels as a tar on stdin."""
+    disk_check()
     exe = stage()
     files = dict(files, **{"spawn.json": json.dumps({"exe": exe, "args": args}).encode()})
     buf = io.BytesIO()

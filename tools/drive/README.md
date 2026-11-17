@@ -90,6 +90,11 @@ forward that lives exactly as long as the process; bunker sessions through forwa
      session that API credits are available: the credit is shared by several projects and has no balance query, so
      nothing can check it automatically (a run on a near-empty account just drains it). Without RD_API_OK=1 it refuses.
    Drivers are independent: one run each, any number side by side within the hosts' admission.
+   **A driver that reports `DISK LOW on HOST` (rd / rhost exit 75) has stopped on purpose:** runs refuse to start on a
+   host short of disk (Windows C: < 4 GB — a full C: wedged the box on 2026-11-17 —, maximus < 5 GB, bunker < 3 GB).
+   Fix it before resuming any driver: our own space first (`rhost.py prune --hours 0` for `C:\om-rhost\runs`, `offload
+   park` for local batches, bunker's pool dir), the owner for anything that is not ours; then SendMessage the driver to
+   continue. `agent.sh` drivers exit 75 by themselves.
 4. **Accept:** `rd check` PASS, `rd verify` MATCH, a picture of the key moment looked at. Then `rd file R NAME`,
    `rhost.py det NAME -n 3`, `rhost.py corpus --check --bless-missing` (the Windows real-device golden), then
    `tools/backup-saves.sh` (the new end-save blobs to cold).

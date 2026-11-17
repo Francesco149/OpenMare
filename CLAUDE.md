@@ -25,6 +25,11 @@ redistribute game assets** (never commit game data, decompiled output or saves).
 - **bunker** — temporary NixOS box, `root@10.0.10.58` (`RHOST_BUNKER`; access is lost on reboot): rhost headless
   under wine in OUR pool only (`/var/lib/om-bunker/`, `om-bunker-pool.service`, 4 G / 6 CPUs; `tools/bunker/`).
   Never touch the siblings' `/var/lib/orc-bunker` / `orc-bunker-*`. Teardown: `python3 tools/bunker/bunker.py teardown`.
+- **Disk space gates every run** (2026-11-17: a full C: wedged the Windows box — every sshd session born then spun a
+  core): runs refuse to start when the Windows C: < 4 GB, maximus < 5 GB or bunker < 3 GB free, exit 75 `DISK LOW`.
+  Drivers stop and report it; the orchestrator frees our space (`rhost.py prune --hours 0`, `offload park`) or asks the
+  owner, then resumes them. Never work around it. No ssh/scp client to the box may end a session on its own (rhost.py
+  `SSH_OPTS`: no ServerAlive give-up, no kill, no retry after a mid-transfer failure).
 - If `ssh win`'s address is stale (the box on wifi): `export RHOST_WIN=win-wifi` — rhost.py and rd take it.
 - Game: maximus `/mnt/ephemeral/gog/Patrician 3/`; Windows `C:\GOG Games\Patrician 3`
   (the owner's) and `C:\om-rhost\game\` (rhost's pristine copy).

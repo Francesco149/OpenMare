@@ -96,6 +96,10 @@ def tool_rd(args, run):
         return "rd did not return within 900 s", True
     out = (r.stdout + ("\n" + r.stderr if r.stderr.strip() else "")).strip()
     out = "\n".join(l for l in out.splitlines() if not re.search(r"post-quantum|store now, decrypt later|may need to be upgraded", l))
+    if r.returncode == 75:    # rhost.DISK_LOW_EXIT: a host is short of disk — the run stops here, the orchestrator fixes it
+        print(out, file=sys.stderr, flush=True)
+        print(f"\n[agent stopped: DISK LOW (rd exit 75). Fix disk space, then resume run {run}.]", file=sys.stderr, flush=True)
+        sys.exit(75)
     if len(out) > 7000:
         out = out[:3500] + f"\n… [{len(out) - 7000} characters cut] …\n" + out[-3500:]
     return out or f"(no output, exit {r.returncode})", r.returncode not in (0, 1)

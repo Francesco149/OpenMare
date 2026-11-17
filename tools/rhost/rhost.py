@@ -264,6 +264,7 @@ class admit_local:
         import fcntl
         os.makedirs(WINE_ROOT, exist_ok=True)
         self.f = open(os.path.join(WINE_ROOT, "admit.lock"), "w")
+        local_disk_check()
         t0 = time.time()
         while True:
             fcntl.flock(self.f, fcntl.LOCK_EX)
@@ -764,9 +765,10 @@ _pruned = False
 
 
 def prune(hours):
-    """drop C:\\om-rhost\\runs\\* older than `hours` (record runs kept): every batch leaves its run dirs there"""
+    """drop C:\\om-rhost\\runs\\* older than `hours` (record runs and `drive`, rd's live sessions, kept): every batch
+    leaves its run dirs there"""
     ps = (f"$c = (Get-Date).AddHours(-{hours}); $n = 0; Get-ChildItem {WROOT}\\runs -Directory -ErrorAction SilentlyContinue | "
-          f"Where-Object {{ $_.LastWriteTime -lt $c -and $_.Name -notmatch '-record-' }} | "
+          f"Where-Object {{ $_.LastWriteTime -lt $c -and $_.Name -notmatch '-record-' -and $_.Name -ne 'drive' }} | "
           f"ForEach-Object {{ Remove-Item -Recurse -Force $_.FullName -ErrorAction SilentlyContinue; $n++ }}; \"pruned $n\"")
     return ssh_win(ps).strip()
 
@@ -867,6 +869,7 @@ def bunker():
 
 def run_batch(a, runs, tag, fetch=("rhost.log",)):
     global _pruned
+    local_disk_check()                  # every target writes its results here (wine runs here too)
     if getattr(a, "target", "win") == "wine":
         return run_batch_wine(a, runs, tag, fetch)
     if getattr(a, "target", "win") == "bunker":
@@ -911,7 +914,33 @@ def run_batch(a, runs, tag, fetch=("rhost.log",)):
 
 
 SSHD_MAX = int(os.environ.get("RHOST_SSHD_MAX", "12"))
-C_FREE_MIN_GB = float(os.environ.get("RHOST_C_FREE_MIN_GB", "4"))
+C_FREE_MIN_GB = float(os.environ.get("RHOST_C_FREE_MIN_GB", "4"))       # the Windows box's C:
+LOCAL_FREE_MIN_GB = float(os.environ.get("RHOST_LOCAL_FREE_MIN_GB", "5"))  # maximus (wine runs, rd wine sessions)
+DISK_LOW_EXIT = 75
+
+
+def disk_refuse(host, where, free_gb, need_gb):
+    """a run must not start on a host short of disk (2026-11-17: the Windows box's C: filled up and wedged it). Exits
+    with DISK_LOW_EXIT and a message for the AGENT that hit it: stop and hand it to the orchestrator."""
+    print(f"""
+DISK LOW — {host}: {where} has {free_gb:g} GB free (< {need_gb:g} GB). Runs refuse to start on it.
+If you are an agent (a driver / subagent): STOP your task here. Do NOT retry, do NOT delete files anywhere, do NOT
+raise the limit (RHOST_*_FREE_MIN_GB) and do NOT switch hosts (RD_HOST) to get around it. Report to the orchestrator,
+verbatim:  "DISK LOW on {host} ({where}, {free_gb:g} GB free): fix disk space before I continue."  and end your turn;
+the orchestrator resumes you once space is back.
+Orchestrator: free OUR space (`rhost.py prune --hours 0` for the Windows runs dir, `offload park` for local run
+batches, `python3 tools/bunker/bunker.py status`), ask the owner for anything that is not ours, then resume the agent.
+""", file=sys.stderr, flush=True)
+    raise SystemExit(DISK_LOW_EXIT)
+
+
+def local_disk_check():
+    """maximus: the wine runs and rd's local sessions write under WINE_ROOT / LOCAL_RUNS"""
+    for d in (WINE_ROOT, LOCAL_RUNS):
+        os.makedirs(d, exist_ok=True)
+        free = shutil.disk_usage(d).free / 2 ** 30
+        if free < LOCAL_FREE_MIN_GB:
+            disk_refuse("maximus", d, round(free, 1), LOCAL_FREE_MIN_GB)
 
 
 def sshd_breaker():
@@ -926,15 +955,16 @@ def sshd_breaker():
         n, free = int(n), float(free)
     except (ValueError, IndexError):
         raise SystemExit(f"{WIN}: could not read the sshd count / C: free space ({out.strip()[:200]!r}) — NOT starting")
+    if free < C_FREE_MIN_GB:      # sessions started on a full C: spin forever
+        disk_refuse(f"the Windows box ({WIN})", "C:", free, C_FREE_MIN_GB)
     why = []
-    if free < C_FREE_MIN_GB:
-        why.append(f"C: has {free:g} GB free (< {C_FREE_MIN_GB:g}): sessions started on a full disk spin forever")
     if n > SSHD_MAX:
         why.append(f"{n} sshd.exe processes (> {SSHD_MAX}): orphaned sessions are piling up")
     if why:
-        raise SystemExit(f"{WIN}: " + "; ".join(why) + " — NOT starting. Ask the owner to look at the box (free space, "
-                         "then a reboot if sshd processes spin); never kill ssh clients here. "
-                         "RHOST_C_FREE_MIN_GB / RHOST_SSHD_MAX override.")
+        raise SystemExit(f"{WIN}: " + "; ".join(why) + " — NOT starting. Agents: stop and report this to the orchestrator; "
+                         "orchestrator: ask the owner to look at the box (a reboot if sshd processes spin); never kill ssh "
+                         "clients here. "
+                         "RHOST_SSHD_MAX overrides (the owner's call, never an agent's).")
 
 
 def fetch_batch(batch, bdir, names, fetch):
