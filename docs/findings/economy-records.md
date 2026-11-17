@@ -827,6 +827,16 @@ Accept → `save:4e0bfcd8d6e0`, 9 Mar 1347), rd-overland-fail (`save:c050290d1f0
   the office stays blocked ~4 weeks after the letter. `+0x37` unchanged. rd-overland-fail also saw home reputation
   106 → 12.7 between Mar and Dec 1347 (a Lübeck siege from 10 Dec; cause not attributed).
 
+- **Ported (2026-11-17, `src/career.c`, rhost shadow 0 divergences):** the score `0x4f73d0` (career_hanse_score, 30k
+  calls / 14 scenarios), the held mission `0x4ec694` (career_held_mission, 29k / 10), the pirate-ship callback
+  `0x4ec864` (career_pirate_defeated, 5 / 4 — incl. rd-pirate-hunt's capture), the merchant's title byte `0x4f9430`
+  (career_merchant_title: a = +0x15 + value/40000, b = +0x1b; the a ladder 0..7 when b/120 ≤ a/200, else the b ladder
+  8..14 — 8.8k / 13), the Diet's picker `0x529700` (career_diet_candidates: the 24-byte candidate rows — towns,
+  titles, ranks, name bytes, merchants; quirk #112 — 330 / 8), the placeholder ranks `0x529f20`
+  (career_town_placeholder_ranks, quirk #113). Not yet: the Diet handler `0x4dbbd0` (needs the rank review `0x4f75f0`,
+  `0x5299f0` and the letter / poster seams), the type-50 handler `0x4eafe4`, the
+  success `0x4ec354`, Accept `0x53b440` → `0x4ebf54`.
+
 ## The overland route completed, the 1347 Diet (probe wave 18, 2026-11-17: rd-overland-route)
 
 `save:c050290d1f0c` (9 Mar 1347, 129 rounds left) → `save:a6ddc058987c` (9 Oct 1347, success, `+0x37` = 2).
@@ -874,6 +884,57 @@ Accept → `save:4e0bfcd8d6e0`, 9 Mar 1347), rd-overland-fail (`save:c050290d1f0
   Wallenstein from Reval: 6 votes / Anton van Berge from Stockholm: 4 votes / Therefore Georg Stromberg has been
   elected." Lübeck's town hall gains the Alderman's office (1150,563): "Nothing special has been happening of late."
 - Social stood at 1.86–1.87 in EVERY town in Oct 1347 (Lübeck 2.07), ×0.99 / day — source unknown (not `0x4ec354`).
+
+## The Alderman's powers: the office, Hanse Days, weapons (probe wave 19, 2026-11-17: rd-alderman-powers)
+
+`save:649e03d79d3f` (in-game save **`candidate`**, 5 Sep 1348: the Alderman save; `alderman` / `AUTO` are older) →
+`save:7fc0d774734d` (`alderman2`, 16 Mar 1349). Ui: ui-map.md "Alderman's office".
+- **The office as Alderman** (Lübeck town hall): "Meetings" ("Nothing special has been happening of late.") / Tasks
+  (497,766 toggles). Tasks offers all five kinds to the Alderman too (found a town W, overland route E, pirate hunt,
+  hideout, prosperity of a North town). Opening it ages offers (+14 += 2), withdraws / re-creates a kind-4 record.
+- **Town events = scheduler type-48 records:** +8 the event tick (0 once a Hanse Day is called on it), +12 the
+  recommendation (0 pirate fleet, 1 blockade, 2 boycott, 3 large fine, 4 moderate, 5 small, 6 no action), +18 the
+  offending town, +19 the kind (0 export tax, 1 extra tax, 2 / 5 pirates despatched, 4 Hanse coffers plundered, 6
+  trading offices plundered). Writers: the extra-tax path `0x4eab94` and `0x53fca0` (from the op dispatcher). The
+  office lists those with +8 ≠ 0 due within 29 days (`0x4d9ea0`): "A Hanse Day could be called due to the following
+  events: …", then the advisor's recommendation ("The competent Lord Mayor … recommends no action against …").
+- **Calling a Hanse Day (op 74)** → a type-33 record due +14 days: +8 the Diet town, +9 offender, +10 kind, +11
+  recommendation, +14 the measure (6 no action … 1 blockade), +15 bribed seats, +16 / +17 pending yes / no, +18 / +19
+  cast, +22 the human-voter mask. **The vote `0x4dc1f0`:** AI votes = 38 − merchant-held seats − human rank votes, the
+  "no" share = (2·recommendation − 2·measure + 7 + (Σ town+4) mod 5) / 16 (cap 16/16); our 3 rank votes (rank 7) go to
+  yes, each bribed seat moves to yes. A moderate fine against a "no action" advice: 11 / 24; a small fine 16 / 19 (a
+  tie fails); with two Lübeck councillors bribed at 60,000 each (35,000 refused) **15 / 18 → carried 20 to 18**.
+- **A fine** (80k small / 120k moderate / 160k large, capped at the offender's coffers): Novgorod coffers `+0x700`
+  −80,000 (line [10] `+0x72c` += 80,000); every other town's line [4] `+0x714` += 80,000 / 23 = 3,478. No `+0x2c8` bit.
+  Boycott = a type-35 record, blockade type 36, the pirate-hunt fleet type 52 (from code; the status bits 0x400 / 0x200
+  not seen: a boycott of Oslo against a "no action" advice was rejected 35–3). Bribed seats (town `+0x6dc`, 0x24 =
+  us) outlived the Hanse Day, back to −1 by 1 Mar 1349 (cause not found).
+- **Weapons (`0x5aaa30` / `0x5aada0`):** ship weapons need your own office in the town (`0x5308a0`); hand weapons need
+  the town's mayor OR (an office there AND `0x6de52c+1` == you). So the Alderman only extends HAND weapons to towns with
+  an office — the guide's "weapons in any town" is wrong for this build (Hamburg, no office: both greyed).
+
+## A pirate hideout attacked and lost (Alderman mission kind 3; probe wave 19, 2026-11-17: rd-pirate-hideout)
+
+`save:a6ddc058987c` (9 Oct 1347, `+0x37` = 2) → `save:dbc28cae2241` (`hideout`, 13 Nov 1347, failed; `+0x37` 2).
+- **The record** (type 50, kind 3): offer +16 = the pirate-fleet slot `[0x6dd7ac]`, +17 = the hideout site; the offer's
+  deadline = the start of the month 7 months on (`0x5326e0` case 3). **Accept** (`0x4ebf54` case 3): +8 := now + 7,680
+  (30 days), +13 := taker, +15 := 1, +20 u16 := 0xffff; letter 110 with a map ("…Find the exact location of the
+  hideaway… Whatever you plunder… is yours to keep.").
+- **The site table `0x6ddb90`** (52-byte entries: +0 / +4 the 22×22 icon box, +0x20 / +0x24 the position; site 1 =
+  192,860, off the English coast). **The fleet object `[0x6dd7ac]`:** +0 the battle scene, +4 8-byte entries (x, y, +3
+  type, +4 next, +6 hp, +7 heading; count +8 — types 48 / 49 = towers; this site had none: one 0x24 + fourteen 0x1b),
+  +12 every fleet ship (linked by ship +4), +18 the reserve list (ship +6), +16 the battle convoy, +20 level, +21 dying.
+- **`0x4eafe4` case 3:** a taker's ship within distance² < 200 → **discovered**: +18 0 → 1, merchant `+0xe1` := the
+  site, `0x5144a0` tops each fleet's reserve up to `byte_673658[difficulty]`. A sailing (status 0xf) taker ship at
+  distance EXACTLY 0 (right-click inside the icon box sends it there, `0x446e80`) → the battle: status 0x14, +20 := the
+  ship; the reserve becomes a defending convoy, each refit by `0x51a4e0` to weapon strength 20·type·(lvl+1)+50.
+  Success (code): +18 := 2 only when no fleet ship survived and no tower entry has hp +6 < 200 (`0x514920` returns
+  survivors to the reserve), so fleeing pirates keep it open. Failure at the deadline: +12 := 5, re-armed +28 days,
+  `+0xe1` := 0xff, `+0x37` unchanged; "Hanseatic League withdraws its contract", letter "Unsuccessful".
+- **Played:** 7 ships in one convoy (a captain is required for the lead: the only ones were in Gdansk / Torun) vs 6
+  defenders (2 cogs at 132 → 176 after the refit, 4 crayers): firepower ~200 vs ~780, every ship of ours fled
+  (auto-resolve; deterministic). Accept only once an armed, captained convoy is near the site: the 30 days start at
+  Accept.
 
 ## Founding a town: Windau (Alderman mission kind 0; probe wave 18, 2026-11-17: rd-found-town)
 

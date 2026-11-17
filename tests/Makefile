@@ -179,6 +179,10 @@ OUT_MTRACK  := build/run_mtrack
 OBJS_STATS := build/stats.o build/worldtick.o build/test_stats.o
 OUT_STATS  := build/run_stats
 
+# --- test: career (the Hanse score FUN_004f73d0, the held Alderman mission FUN_004ec694; synthetic world) ---
+OBJS_CAREER := build/career.o build/test_career.o
+OUT_CAREER  := build/run_career
+
 # --- test: worldwrite (the save writer FUN_00549cc0 / FUN_0054d870 over retail-layout memory; synthetic + a read ->
 #     write round trip of retail-written saves through an arena adapter) ---
 OBJS_WORLDWRITE := build/worldwrite.o build/worldsave.o build/savegame.o build/economy.o build/ships.o \
@@ -192,7 +196,7 @@ TEST_BINS := $(OUT_GLCFG) $(OUT_ANCHOR) $(OUT_VIEW) $(OUT_MENUSCENE) \
              $(OUT_TRADEOP) $(OUT_TRADEBOOK) $(OUT_OPQUEUE) $(OUT_TRADEWIN) \
              $(OUT_WAREHOUSE) $(OUT_OUTFITTING) $(OUT_SAVEGAME) $(OUT_WORLDSAVE) \
              $(OUT_WORLDSTATE) $(OUT_ECONTICK) $(OUT_MTRACK) $(OUT_STATS) \
-             $(OUT_WORLDWRITE)
+             $(OUT_WORLDWRITE) $(OUT_CAREER)
 DEPS := $(OBJS_GLCFG:.o=.d) $(OBJS_ANCHOR:.o=.d) $(OBJS_VIEW:.o=.d) \
         $(OBJS_MENUSCENE:.o=.d) $(OBJS_TOWN:.o=.d) $(OBJS_TOWNREC:.o=.d) \
         $(OBJS_WORLD:.o=.d) $(OBJS_NAVMAP:.o=.d) $(OBJS_TOW:.o=.d) \
@@ -202,7 +206,7 @@ DEPS := $(OBJS_GLCFG:.o=.d) $(OBJS_ANCHOR:.o=.d) $(OBJS_VIEW:.o=.d) \
         $(OBJS_TRADEBOOK:.o=.d) $(OBJS_OPQUEUE:.o=.d) $(OBJS_TRADEWIN:.o=.d) \
         $(OBJS_WAREHOUSE:.o=.d) $(OBJS_OUTFITTING:.o=.d) $(OBJS_SAVEGAME:.o=.d) \
         $(OBJS_WORLDSAVE:.o=.d) $(OBJS_WORLDSTATE:.o=.d) $(OBJS_ECONTICK:.o=.d) \
-        $(OBJS_MTRACK:.o=.d) $(OBJS_STATS:.o=.d) $(OBJS_WORLDWRITE:.o=.d)
+        $(OBJS_MTRACK:.o=.d) $(OBJS_STATS:.o=.d) $(OBJS_WORLDWRITE:.o=.d) $(OBJS_CAREER:.o=.d)
 
 .PHONY: all run clean fixtures ww-fixtures
 all: $(TEST_BINS)
@@ -407,6 +411,9 @@ $(OUT_MTRACK): $(OBJS_MTRACK)
 
 $(OUT_STATS): $(OBJS_STATS)
 	$(CC) $(LDFLAGS) -o $@ $(OBJS_STATS) -lm
+
+$(OUT_CAREER): $(OBJS_CAREER)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS_CAREER) -lm
 
 $(OUT_WORLDWRITE): $(OBJS_WORLDWRITE)
 	$(CC) $(LDFLAGS) -o $@ $(OBJS_WORLDWRITE) -lm

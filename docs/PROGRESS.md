@@ -7,6 +7,28 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-11-17 (wave 19 + career port) — Hanse Day, a hideout lost; the career leaves ported
+
+- **`rd sched R [--type N]`**: the scheduler pool walked in due order with type names (wave 18's most-asked tool).
+- **Drivers (bunker; check PASS / verify MATCH, filed, det PASS × 3):** rd-alderman-powers — the Alderman's office,
+  the type-48 town-event records, a Hanse Day called (type 33) and voted (`0x4dc1f0`'s AI split read and matched), a
+  small fine on Novgorod carried 20–18 after two 60,000 bath bribes (−80,000 from its coffers, 3,478 to each other
+  town), a boycott rejected 35–3; the weapon gate (`0x5aaa30` / `0x5aada0`) — the Alderman gets hand weapons in towns
+  with an office, not "weapons anywhere". rd-pirate-hideout — kind 3 accepted, the site found (distance² < 200), the
+  battle at distance 0 against a refit reserve (~780 vs ~200 firepower), all ours fled, the contract withdrawn. Both
+  bless pending (the Windows box on wifi: `RHOST_WIN=win-wifi`).
+- **Ported (`src/career.c`, tests/test_career.c 28 checks):** `0x4f73d0` (30k shadow calls / 14 scenarios), `0x4ec694`
+  (29k / 10), `0x4ec864` (5 / 4), `0x4f9430` (8.8k / 13), `0x529700` (330 / 8), `0x529f20`; 0 divergences. Quirks #112
+  (the Diet picker's town rows take their rank from a stale register) and #113 (a citizen Alderman's mayor never
+  shows rank 7).
+- Hybrid (Windows): CORPUS 85/86 blessed scenarios PASS with the six career hooks replaced; **rd-demotion FAILs on a
+  pre-existing `ships_tick` divergence** (bisected on bunker; career-only replace = retail; FRONT has the details).
+- **The Windows box wedged again** (C: full → every new sshd session spun from birth; our scp give-up + retry fed it):
+  every ssh/scp client now uses `SSH_OPTS` (no client-side give-up), a batch's results come back as one tar, and runs
+  refuse to start on a host short of disk (exit 75 `DISK LOW`: agents stop and report to the orchestrator).
+- Lesson: `rhost.py verify` rebuilds rhost.exe, which restarted the drivers' live sessions mid-task — port in a
+  worktree while drivers run (FRONT said so).
+
 ## 2026-11-17 (wave 18) — Alderman: the missions, the Diet, elected
 
 Subagent drivers on bunker (the Windows link was flaky), all check PASS / verify MATCH, filed, det PASS × 3 on bunker:

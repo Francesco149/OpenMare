@@ -23,6 +23,7 @@
 #include "stats.h"
 #include "worldsave.h"
 #include "worldcam.h"
+#include "career.h"
 #include <math.h>
 
 static hook_t HOOKS[];
@@ -1027,6 +1028,141 @@ static char __attribute__((thiscall)) w_stats_daily(void *obj)
     return (char)c.ret;
 }
 
+/* ---- FUN_004f73d0 the Hanse standing score (src/career.c) ----
+ * __thiscall on the merchant record, no args, returns __ftol's edx:eax. Pure: reads the merchant's per-town floats,
+ * GAME_WORLD+0x10 (town count) and the towns' +0x2c8 — a return-value shadow. Callers: the daily statistics roll,
+ * the rank review / letter gate, the Diet + its picker, the broker, the Alderman-mission handler. */
+typedef int64_t (__attribute__((thiscall)) *score_fn_t)(void *);
+static int64_t __attribute__((thiscall)) w_hanse_score(void *merchant)
+{
+    hook_t *h = rh_hook_find("career_hanse_score");
+    h->calls++;
+    gameworld_t gw = { 0 };
+    gw.town_count = G32(0x6de4a0u + 0x10);
+    gw.towns = (uint8_t *)(uintptr_t)G32(0x6de4a0u + 0x68);
+    int32_t p = career_hanse_score((const uint8_t *)merchant, &gw);
+    if (h->mode == 2) return (int64_t)p;
+    int64_t r = ((score_fn_t)(uintptr_t)0x4f73d0u)(merchant);
+    if ((int32_t)r != p)
+        rh_hook_diverged(h, "merchant %u: retail %d port %d", (unsigned)(((uintptr_t)merchant - G32(0x6de4a0u + 0x78)) / 0x650u), (int32_t)r, p);
+    return r;
+}
+
+/* ---- FUN_004ec694 the held Alderman mission (src/career.c) ----
+ * __thiscall on the scheduler 0x6dd73c, stack (merchant), retn 4, returns ax. Pure read — a return-value shadow.
+ * Callers: the Alderman's office 0x5e6730, the Accept op 0x53b440, 0x526b40, 0x5ac240, 0x5f0df0, 0x5f2a20. */
+typedef uint32_t (__attribute__((thiscall)) *held_fn_t)(void *, uint32_t);
+static uint32_t __attribute__((thiscall)) w_held_mission(void *sched, uint32_t merchant)
+{
+    hook_t *h = rh_hook_find("career_held_mission");
+    h->calls++;
+    gameworld_t gw = { 0 };
+    gw.merchant_count = (uint16_t)(G32(0x6de4a0u + 0x8) >> 16);
+    gw.merchants = (uint8_t *)(uintptr_t)G32(0x6de4a0u + 0x78);
+    const uint8_t *b = sched;
+    sched_view_t v = { (uint8_t *)(uintptr_t)*(const uint32_t *)b, *(const uint16_t *)(b + 8), *(const uint16_t *)(b + 0xa),
+                       *(const uint16_t *)(b + 0xc) };
+    uint16_t p = career_held_mission(&v, &gw, merchant);
+    if (h->mode == 2) return p;   /* retail: eax = 0xffff or the zero-extended index */
+    uint32_t r = ((held_fn_t)(uintptr_t)0x4ec694u)(sched, merchant);
+    if ((uint16_t)r != p) rh_hook_diverged(h, "merchant %u: retail %u port %u", merchant, (unsigned)(uint16_t)r, (unsigned)p);
+    return r;
+}
+
+/* ---- FUN_004ec864 a pirate ship beaten → the pirate-hunt record (src/career.c) ----
+ * __thiscall on the scheduler, stack (ship, victor), retn 8; writes one byte of one type-50 record (+12 or +22);
+ * eax is a leftover both callers overwrite. Shadow: the port on a copy of the pool, compared with retail's after. */
+typedef void (__attribute__((thiscall)) *pdef_fn_t)(void *, uint32_t, uint32_t);
+static uint8_t g_pdef_copy[0x10000];   /* static: no host allocation inside retail's process state */
+static void __attribute__((thiscall)) w_pirate_defeated(void *sched, uint32_t ship, uint32_t victor)
+{
+    hook_t *h = rh_hook_find("career_pirate_defeated");
+    h->calls++;
+    gameworld_t gw = { 0 };
+    gw.merchant_count = (uint16_t)(G32(0x6de4a0u + 0x8) >> 16);
+    const uint8_t *b = sched;
+    sched_view_t v = { (uint8_t *)(uintptr_t)*(const uint32_t *)b, *(const uint16_t *)(b + 8), *(const uint16_t *)(b + 0xa),
+                       *(const uint16_t *)(b + 0xc) };
+    const uint8_t *ships = (const uint8_t *)(uintptr_t)G32(0x6dd7a4u), *side = (const uint8_t *)(uintptr_t)G32(0x6dd7a0u);
+    uint16_t side_count = *(const uint16_t *)(uintptr_t)0x6dd892u;
+    if (h->mode == 2) { career_pirate_defeated(&v, &gw, ships, side, side_count, ship, victor); return; }
+    size_t n = (size_t)v.size * SCHED_REC;
+    if (n > sizeof g_pdef_copy) { h->skipped++; ((pdef_fn_t)(uintptr_t)0x4ec864u)(sched, ship, victor); return; }
+    memcpy(g_pdef_copy, v.pool, n);
+    sched_view_t pv = v; pv.pool = g_pdef_copy;
+    career_pirate_defeated(&pv, &gw, ships, side, side_count, ship, victor);
+    ((pdef_fn_t)(uintptr_t)0x4ec864u)(sched, ship, victor);
+    for (size_t i = 0; i < n; i++)
+        if (g_pdef_copy[i] != v.pool[i]) {
+            rh_hook_diverged(h, "ship %u victor %u: record %u +%u retail %02x port %02x", ship, victor, (unsigned)(i / SCHED_REC),
+                             (unsigned)(i % SCHED_REC), v.pool[i], g_pdef_copy[i]);
+            break;
+        }
+}
+
+/* ---- FUN_004f9430 the merchant's title byte (src/career.c) ----
+ * __thiscall on the merchant, no args, returns al. Pure — a return-value shadow. */
+typedef uint32_t (__attribute__((thiscall)) *title_fn_t)(void *);
+static uint32_t __attribute__((thiscall)) w_title(void *merchant)
+{
+    hook_t *h = rh_hook_find("career_merchant_title");
+    h->calls++;
+    uint8_t p = career_merchant_title((const uint8_t *)merchant);
+    if (h->mode == 2) return p;
+    uint32_t r = ((title_fn_t)(uintptr_t)0x4f9430u)(merchant);
+    if ((uint8_t)r != p)
+        rh_hook_diverged(h, "+15 %u +1b %u value %d: retail %u port %u", ((uint8_t *)merchant)[0x15], ((uint8_t *)merchant)[0x1b],
+                         *(int32_t *)((uint8_t *)merchant + 0x46c), (unsigned)(uint8_t)r, (unsigned)p);
+    return r;
+}
+
+/* ---- FUN_00529700 the Diet's candidates (src/career.c) ----
+ * cdecl (out): writes out[0..23], returns al. Reads the towns, the merchants, GAME_WORLD+0x8d / +0x8e. Shadow: the
+ * port into a local buffer, retail into out, the 24 bytes + al compared. Callers: the Diet 0x4dbbd0, Hanseatic info
+ * 0x5e39f0, 0x5e4160. */
+typedef uint32_t (__attribute__((cdecl)) *cand_fn_t)(uint8_t *);
+static uint32_t __attribute__((cdecl)) w_diet_candidates(uint8_t *out)
+{
+    hook_t *h = rh_hook_find("career_diet_candidates");
+    h->calls++;
+    gameworld_t gw = { 0 };
+    gw.town_count = G32(0x6de4a0u + 0x10);
+    gw.towns = (uint8_t *)(uintptr_t)G32(0x6de4a0u + 0x68);
+    gw.merchant_count = (uint16_t)(G32(0x6de4a0u + 0x8) >> 16);
+    gw.merchants = (uint8_t *)(uintptr_t)G32(0x6de4a0u + 0x78);
+    uint8_t ald = *(volatile uint8_t *)(uintptr_t)0x6de52du, ald_town = *(volatile uint8_t *)(uintptr_t)0x6de52eu;
+    if (h->mode == 2) return career_diet_candidates(&gw, ald, ald_town, out);
+    uint8_t pb[24];
+    uint8_t p = career_diet_candidates(&gw, ald, ald_town, pb);
+    uint32_t r = ((cand_fn_t)(uintptr_t)0x529700u)(out);
+    if (memcmp(pb, out, 24) || (uint8_t)r != p) {
+        char a[80], b[80];
+        for (int i = 0; i < 24; i++) { sprintf(a + 3 * i, "%02x ", out[i]); sprintf(b + 3 * i, "%02x ", pb[i]); }
+        rh_hook_diverged(h, "alderman %u town %u al %u/%u: retail %s port %s", ald, ald_town, (unsigned)(uint8_t)r, p, a, b);
+    }
+    return r;
+}
+
+/* ---- FUN_00529f20 a town's placeholder ranks after a Diet (src/career.c) ----
+ * __thiscall on the town, writes +0x6e4..+0x6e7 only; al unused. Shadow: the port on a copy of those 4 bytes. */
+typedef void (__attribute__((thiscall)) *pranks_fn_t)(void *);
+static void __attribute__((thiscall)) w_placeholder_ranks(void *town)
+{
+    hook_t *h = rh_hook_find("career_town_placeholder_ranks");
+    h->calls++;
+    uint16_t nm = (uint16_t)(G32(0x6de4a0u + 0x8) >> 16);
+    uint8_t ald = *(volatile uint8_t *)(uintptr_t)0x6de52du, ald_town = *(volatile uint8_t *)(uintptr_t)0x6de52eu;
+    uint8_t *t = town;
+    if (h->mode == 2) { career_town_placeholder_ranks(t, nm, ald, ald_town); return; }
+    static uint8_t cp[GAMEWORLD_TOWN_STRIDE];
+    memcpy(cp, t, GAMEWORLD_TOWN_STRIDE);
+    career_town_placeholder_ranks(cp, nm, ald, ald_town);
+    ((pranks_fn_t)(uintptr_t)0x529f20u)(town);
+    if (memcmp(cp, t, GAMEWORLD_TOWN_STRIDE))
+        rh_hook_diverged(h, "town %u mayor %02x alderman %02x/%u: retail %02x %02x %02x %02x port %02x %02x %02x %02x", t[0x2c0],
+                         t[0x6f1], ald, ald_town, t[0x6e4], t[0x6e5], t[0x6e6], t[0x6e7], cp[0x6e4], cp[0x6e5], cp[0x6e6], cp[0x6e7]);
+}
+
 static hook_t HOOKS[] = {
     { "econ_price_sell", 0x52e1d0u, (void *)w_econ_sell, (void *)w_econ_sell, 0, 0, 0, 0, "" },
     { "econ_price_buy",  0x52e430u, (void *)w_econ_buy,  (void *)w_econ_buy,  0, 0, 0, 0, "" },
@@ -1046,6 +1182,12 @@ static hook_t HOOKS[] = {
     { "econ_tick_case0", 0x5315c0u, (void *)w_econ_case0, (void *)w_econ_case0, 0, 0, 0, 0, "" },
     { "mtrack_daily", 0x535450u, (void *)w_mtrack, (void *)w_mtrack, 0, 0, 0, 0, "" },
     { "stats_daily", 0x54de90u, (void *)w_stats_daily, (void *)w_stats_daily, 0, 0, 0, 0, "" },
+    { "career_hanse_score", 0x4f73d0u, (void *)w_hanse_score, (void *)w_hanse_score, 0, 0, 0, 0, "" },
+    { "career_held_mission", 0x4ec694u, (void *)w_held_mission, (void *)w_held_mission, 0, 0, 0, 0, "" },
+    { "career_pirate_defeated", 0x4ec864u, (void *)w_pirate_defeated, (void *)w_pirate_defeated, 0, 0, 0, 0, "" },
+    { "career_merchant_title", 0x4f9430u, (void *)w_title, (void *)w_title, 0, 0, 0, 0, "" },
+    { "career_diet_candidates", 0x529700u, (void *)w_diet_candidates, (void *)w_diet_candidates, 0, 0, 0, 0, "" },
+    { "career_town_placeholder_ranks", 0x529f20u, (void *)w_placeholder_ranks, (void *)w_placeholder_ranks, 0, 0, 0, 0, "" },
     /* the save writer (rh_wwcheck.c): shadow = compare-after thunk, replace = the port */
     { "ww_pat", 0x549cc0u, (void *)rh_ww_pat, (void *)rh_wwr_pat, 0, 0, 0, 0, "", 0 },
     { "ww_pat_size", 0x549c60u, (void *)rh_ww_pat_size, (void *)rh_wwr_patsz, 0, 0, 0, 0, "", 0 },

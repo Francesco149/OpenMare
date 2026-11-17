@@ -151,6 +151,12 @@ deterministic; port functions are verified against it on identical state.
 - ✅ Career code ported (`src/career.c`, 2026-11-17): `0x4f73d0` score, `0x4ec694` held mission, `0x4ec864` pirate
   callback, `0x4f9430` title, `0x529700` Diet picker (quirk #112), `0x529f20` placeholder ranks (quirk #113) — rhost
   shadow 0 divergences (economy-records.md "Alderman missions" for the counts).
+- ☐ **★ NEXT (port bug found 2026-11-17): `ships_tick` replace diverges on rd-demotion** — the first scenario that
+  exercises it there (hybrid CORPUS 85/86 blessed: only rd-demotion FAILs; bisected on bunker to `ships_tick` alone; the
+  career hooks alone = retail). Full-rate shadow (`ST_SAMPLE 1`): 23,492 calls, 1 divergence — frame 23316, tick
+  125832449: ship 114 (status 0x0f at sea, alone, health 4 → 1 this tick: storm damage, 3 storms active) keeps
+  `counter` +0x138 = 0x40 in retail; the port writes 0. The view mapping is right; find the port path that zeroes it
+  (`./rd new X --from rd-demotion@23315` on bunker, ship record at `[0x6dd7a4] + 114·0x180`).
 - ☐ **★ NEXT:** a pirate hideout WON (accept only with a strong captained convoy near the site; towers: types 48 / 49;
   a site with towers), a blockade / boycott passed (needs ~16 bribed seats or an advice that matches: read the status
   bits 0x200 / 0x400 and the type-35 / 36 records), the 4 Sep 1349 Diet in Lübeck (re-election). Port: the Diet

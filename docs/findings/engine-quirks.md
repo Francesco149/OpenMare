@@ -3949,4 +3949,31 @@ of favour (every town) — which is why rd-alderman's and rd-alderman-elected's 
 309 after 114 Lübeck pump cycles (Lübeck favour 17 → 290) in rd-alderman-elected; the merchant then outranks every
 citizen-mayor town (score 200) and takes slot 0 of the Diet.
 
-> 📍 Not ported yet (`0x4f75f0` mayor branch, `0x4f73d0`). Port with the fixed index 0; cite this quirk.
+> 📍 `0x4f73d0` ported: `src/career.c` career_hanse_score (fixed index 0; rhost shadow 0 divergences). The rank
+> review's mayor branch `0x4f75f0` is not ported yet.
+
+## 112. The Diet's candidate list gives every town candidate rank 6 or 7 by a stale register
+
+The Diet's picker `FUN_00529700` (src/career.c career_diet_candidates) writes, for each of its four candidates, a row
+of display bytes (title, rank, two name bytes). For a TOWN candidate (a citizen mayor) the rank byte is
+`6 + (alderman_town == edi)` (`0x5299a3..0x5299b3`: `cmp edx, edi; setz dl; add dl, 6`) — but `edi` is not the
+candidate's town: it is whatever the merchant loop above left in it, the home town (`merchant +0x19`) of the LAST
+merchant the loop considered (not the Alderman; any merchant, admitted or not), or the town count when the merchant
+loop never ran its body. The intended test is evidently "this candidate is the Alderman's town" (rank 7 for the
+incumbent); retail gives all town rows the same rank, 7 exactly when the last merchant in the array lives in the
+Alderman's town. A second, related read: an EMPTY slot (fewer than four candidates: town byte 0xff) is still read as a
+town row, from `towns + 255·0x9f8` — past the 25-town array (heap bytes). Both reproduced as is.
+
+> 📍 `src/career.c` career_diet_candidates; tests/test_career.c pins both ranks.
+
+## 113. After a Diet a citizen Alderman's own mayor is never shown at rank 7
+
+`FUN_00529f20` (src/career.c career_town_placeholder_ranks), run by the Diet `0x4dbbd0` on every town, resets the
+four citizen placeholders' rank bytes (town `+0x6e4..+0x6e7` := 5, 5, 4, 4) and gives the citizen mayor's slot
+i = 3 − (mayor & 3) rank 6 — or 7 when the town is the Alderman's (`+0x2c0` == `0x6de52c+2`) AND `0x6de52c+1 == i`
+(`0x529f6a..0x529f74`: the RAW Alderman byte against the slot index). A citizen Alderman's byte is the placeholder
+0xfc..0xff, never 0..3, so the mayor-Alderman's slot gets 6 like any mayor; the `== i` test can only hold for merchant
+bytes 0..3, which are not citizens (a merchant mayor skips the slot entirely). The intended test is evidently
+`3 − (alderman & 3) == i`. Reproduced as is.
+
+> 📍 `src/career.c` career_town_placeholder_ranks; tests/test_career.c.
