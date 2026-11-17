@@ -55,9 +55,10 @@ class Pilot:
 
     # ---------------------------------------------------------------- the sea map
     def dots(self):
-        rows = self.read(M.STATIC_ROW, 24)
+        n = len(self.world().towns)          # 25+ once a town is founded (Alderman mission kind 0)
+        rows = self.read(M.STATIC_ROW, n)
         td = self.read(M.TOWN_DATA, 0x34 * 40)
-        return {t: struct.unpack_from("<II", td, 0x34 * rows[t]) for t in range(24)}
+        return {t: struct.unpack_from("<II", td, 0x34 * rows[t]) for t in range(n)}
 
     def scroll(self):
         """S from the town labels; None when the sea map is not up"""
@@ -69,7 +70,7 @@ class Pilot:
             c = sorted((x["x"], x["y"]) for x in rows if x["s"] == t.name)
             # the label is 5 shadow copies (x±1, y±1); the same name elsewhere (a panel, a message) is not
             cl = [p for p in c if sum(abs(p[0] - q[0]) <= 2 and abs(p[1] - q[1]) <= 2 for q in c) >= 4]
-            if len(cl) < 4:
+            if len(cl) < 4 or t.id not in LABEL_OFF:    # a founded town's label offset is not calibrated
                 continue
             lx, ly = min(a for a, b in cl) + 1, min(b for a, b in cl) + 1
             ox, oy = LABEL_OFF[t.id]
