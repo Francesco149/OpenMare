@@ -301,6 +301,14 @@ def _die_with_parent():
         pass
 
 
+# EVERY ssh / scp client to the Windows box uses these options. Win32-OpenSSH orphans a session whose client goes away
+# mid-command and the orphan spins a core; a loaded box then stalls new sessions, whose clients give up too — a
+# self-feeding loop that wedged the box twice on 2026-11-17 (33 orphans in the morning: lease-beat kills; 21 in the
+# afternoon: scp's ServerAliveCountMax=4 gave up after 60 s of stall, then retried, about once a minute). So a client
+# NEVER ends a session on its own: no ServerAlive* (off), no subprocess timeout, no kill; ConnectTimeout only bounds a
+# connect that never reached the server (no session exists yet). A truly dead link ends through TCP keepalive (hours).
+SSH_OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=0", "-o", "TCPKeepAlive=yes"]
+
 # a connection refused before the session started (sshd's MaxStartups throttling, a flaky wifi link): the remote
 # command never ran, so retrying is safe
 SSH_PRECONNECT = re.compile(r"kex_exchange_identification|Connection reset by peer|Connection closed by \S+ port|"
@@ -319,8 +327,8 @@ def ssh_win(ps, timeout=None):
     """run a PowerShell command on the box. NEVER kill the client mid-command (Win32-OpenSSH orphans the session and it
     spins a core: 2026-11-17) — no subprocess timeout, no pdeathsig, its own process group (Ctrl-C reaches rhost.py
     only). Every remote command we send ends on its own (win_job's wait ends at .done / JOB VANISHED, stop_batch is
-    bounded); a dead link ends through ServerAlive. `timeout` is accepted and ignored."""
-    r = _retrying(["ssh", "-o", "BatchMode=yes", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=8", WIN, ps],
+    bounded); a dead link ends through TCP keepalive (SSH_OPTS). `timeout` is accepted and ignored."""
+    r = _retrying(["ssh"] + SSH_OPTS + [WIN, ps],
                   text=True, capture_output=True, start_new_session=True)
     err = "\n".join(l for l in r.stderr.splitlines() if not SSH_NOISE.search(l))
     if r.returncode != 0:
@@ -329,12 +337,12 @@ def ssh_win(ps, timeout=None):
 
 
 def scp(src, dst, recursive=False, check=True):
-    cmd = ["scp", "-q", "-o", "BatchMode=yes", "-o", "LogLevel=ERROR", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4"] + (["-r"] if recursive else []) + [src, dst]
-    for i in range(5):     # a copy is idempotent: retry any failure (the link drops connections)
-        r = subprocess.run(cmd, text=True, capture_output=True)
-        if r.returncode == 0:
-            break
-        time.sleep(1.5 * (i + 1))
+    """one copy to / from the box. Retried ONLY when the connection failed before a session existed (SSH_PRECONNECT);
+    a copy that failed mid-transfer is NOT retried — a retry loop against a stalled box is what fed the 2026-11-17
+    afternoon wedge (each give-up left a spinning session, each retry opened another). Never killed, no keepalive
+    abort (SSH_OPTS)."""
+    cmd = ["scp", "-q"] + SSH_OPTS + ["-o", "LogLevel=ERROR"] + (["-r"] if recursive else []) + [src, dst]
+    r = _retrying(cmd, text=True, capture_output=True)
     if check and r.returncode != 0:
         raise SystemExit(f"scp failed: {' '.join(cmd)}\n{r.stderr}")
     return r.returncode == 0
@@ -683,8 +691,7 @@ class lease_beat:
             if self.p is not None and self.p.poll() is None:
                 continue
             try:
-                self.p = subprocess.Popen(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15",
-                                           "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4", WIN, ps],
+                self.p = subprocess.Popen(["ssh"] + SSH_OPTS + [WIN, ps],
                                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                           stderr=subprocess.DEVNULL, start_new_session=True)
             except OSError:
@@ -868,6 +875,7 @@ def run_batch(a, runs, tag, fetch=("rhost.log",)):
     if not _pruned and PRUNE_HOURS > 0:
         prune(PRUNE_HOURS)
         _pruned = True
+    sshd_breaker()
     batch, bdir = make_batch(a, runs, tag)
     scp(bdir, f"{WIN}:C:/om-rhost/runs/", recursive=True)
     t0 = time.time()
@@ -897,16 +905,67 @@ def run_batch(a, runs, tag, fetch=("rhost.log",)):
             results[cur] = dict(kv.split("=", 1) for kv in line.split()[1:] if "=" in kv)
         elif cur and line.strip():
             results.setdefault(cur + "#notes", []).append(line.strip())
-    for name, *_ in runs:
-        for f in fetch:
-            if f.endswith("/"):      # a directory (disk/: the local copy is only what was staged — replace it)
-                shutil.rmtree(os.path.join(bdir, name, f), ignore_errors=True)
-                scp(f"{WIN}:C:/om-rhost/runs/{batch}/{name}/{f[:-1]}", os.path.join(bdir, name), recursive=True, check=False)
-                continue
-            dst = os.path.join(bdir, name) if "*" in f else os.path.join(bdir, name, f)
-            scp(f"{WIN}:C:/om-rhost/runs/{batch}/{name}/{f}", dst, check=False)
+    fetch_batch(batch, bdir, [r[0] for r in runs], fetch)
     print(f"[batch {batch}: {len(runs)} run(s) in {time.time() - t0:.1f}s (-j{a.jobs}) → {bdir}]")
     return batch, bdir, results, out
+
+
+SSHD_MAX = int(os.environ.get("RHOST_SSHD_MAX", "12"))
+C_FREE_MIN_GB = float(os.environ.get("RHOST_C_FREE_MIN_GB", "4"))
+
+
+def sshd_breaker():
+    """refuse to start Windows work on a box that is wedging. 2026-11-17 afternoon: C: filled up, and from then EVERY new
+    Win32-OpenSSH session spun a core from birth (CPU time = age; sessions born after space was freed: ~0) — the
+    client gave up, retried, and each retry added a spinning session. So: C: free space ≥ C_FREE_MIN_GB and no sshd
+    pile-up (every sshd.exe of every project counts: the listener + 2 per live session) before any work starts."""
+    out = ssh_win("'{0} {1}' -f @(Get-Process -Name sshd -ErrorAction SilentlyContinue).Count, "
+                  "[math]::Round((Get-PSDrive C).Free / 1GB, 1)")
+    try:
+        n, free = out.strip().splitlines()[-1].split()
+        n, free = int(n), float(free)
+    except (ValueError, IndexError):
+        raise SystemExit(f"{WIN}: could not read the sshd count / C: free space ({out.strip()[:200]!r}) — NOT starting")
+    why = []
+    if free < C_FREE_MIN_GB:
+        why.append(f"C: has {free:g} GB free (< {C_FREE_MIN_GB:g}): sessions started on a full disk spin forever")
+    if n > SSHD_MAX:
+        why.append(f"{n} sshd.exe processes (> {SSHD_MAX}): orphaned sessions are piling up")
+    if why:
+        raise SystemExit(f"{WIN}: " + "; ".join(why) + " — NOT starting. Ask the owner to look at the box (free space, "
+                         "then a reboot if sshd processes spin); never kill ssh clients here. "
+                         "RHOST_C_FREE_MIN_GB / RHOST_SSHD_MAX override.")
+
+
+def fetch_batch(batch, bdir, names, fetch):
+    """bring a batch's result files back in ONE archive: the box tars them (PowerShell collects the paths, bsdtar
+    `tar.exe` packs), one scp copies it, tar unpacks here — 2 connections for the whole batch instead of ~6 per run
+    (the per-file scp loop opened ~500 sessions for a corpus run: 2026-11-17). A `dir/` entry replaces the staged
+    local copy."""
+    pats = [f[:-1] if f.endswith("/") else f for f in fetch]
+    rb = f"{WROOT}\\runs\\{batch}"
+    ps = (f"$b = '{rb}'; $names = @({', '.join(repr(n) for n in names)}); $pats = @({', '.join(repr(x) for x in pats)}); "
+          "$l = New-Object System.Collections.Generic.List[string]; "
+          "foreach ($n in $names) { foreach ($p in $pats) { Get-Item -Path (Join-Path (Join-Path $b $n) $p) "
+          "-ErrorAction SilentlyContinue | ForEach-Object { $l.Add($n + '/' + $_.Name) } } }; "
+          "[IO.File]::WriteAllLines(\"$b\\fetch.lst\", $l); "
+          "tar.exe -cf \"$b\\fetch.tar\" -C $b -T \"$b\\fetch.lst\" 2>&1 | Out-Null; 'n=' + $l.Count")
+    out = ssh_win(ps)
+    for n in names:
+        for f in fetch:
+            if f.endswith("/"):
+                shutil.rmtree(os.path.join(bdir, n, f), ignore_errors=True)
+    tarp = os.path.join(bdir, "fetch.tar")
+    if not scp(f"{WIN}:C:/om-rhost/runs/{batch}/fetch.tar", tarp, check=False):
+        print(f"[fetch: the result archive did not copy ({out.strip()}) — NOT retried (a stalled box). Fetch it later by hand: "
+              f"scp {WIN}:C:/om-rhost/runs/{batch}/fetch.tar {tarp}]", flush=True)
+        return
+    sh(["tar", "-xf", tarp, "-C", bdir])
+    os.remove(tarp)
+    # fetched → the batch dir on the box has served its purpose: drop it now (C: filled up 2026-11-17; the 12-hour prune
+    # stays as the backstop for batches that never got fetched); record runs are the human's — kept
+    if "-record-" not in batch:
+        ssh_win(f"Remove-Item -Recurse -Force '{rb}' -ErrorAction SilentlyContinue; exit 0")
 
 
 def resolve_runs(names):

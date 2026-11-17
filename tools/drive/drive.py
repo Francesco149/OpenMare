@@ -552,9 +552,8 @@ def local_listening(port):
 def win_ps(ps, timeout=600):
     for attempt in range(4):
         # never kill the client mid-command (Win32-OpenSSH orphans the session, spinning a core: 2026-11-17); every
-        # command sent here ends on its own; `timeout` is ignored, a dead link ends through ServerAlive
-        r = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ServerAliveInterval=15",
-                            "-o", "ServerAliveCountMax=8", RH.WIN, ps], text=True, capture_output=True,
+        # command sent here ends on its own; `timeout` is ignored, no keepalive abort (RH.SSH_OPTS: 2026-11-17)
+        r = subprocess.run(["ssh"] + RH.SSH_OPTS + [RH.WIN, ps], text=True, capture_output=True,
                            start_new_session=True)
         if r.returncode == 255 and attempt < 3:
             time.sleep(2 + 3 * attempt)
@@ -566,6 +565,7 @@ def win_ps(ps, timeout=600):
 def win_spawn(name, ld, args, wait, tag):
     """the session dir LD → C:\\om-rhost\\runs\\drive\\NAME; rhost started detached (WMI, outside sshd's job) in session 0
     (fine for --headless) under the machine-wide admission mutex → (windows pid, its live port)"""
+    RH.sshd_breaker()                              # no new work on a box with an sshd pile-up (2026-11-17)
     RH.ensure_staged()                             # cfg / runner / the game copy / bin\<sha>\om-rhost.exe (content-addressed)
     exe = f"{RH.WROOT}\\bin\\{RH.exe_sha12()}\\{RH.WEXE}"
     rd = f"{WIN_SESS}\\{name}"
@@ -604,8 +604,8 @@ def win_spawn(name, ld, args, wait, tag):
 def win_forward(wpid, wport):
     for attempt in range(4):
         lp = free_local_port()
-        f = subprocess.Popen(["ssh", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=30",
-                              "-o", "ServerAliveCountMax=4", "-L", f"127.0.0.1:{lp}:127.0.0.1:{wport}", RH.WIN,
+        f = subprocess.Popen(["ssh"] + RH.SSH_OPTS + ["-o", "ExitOnForwardFailure=yes",
+                              "-L", f"127.0.0.1:{lp}:127.0.0.1:{wport}", RH.WIN,
                               f"Wait-Process -Id {wpid} -ErrorAction SilentlyContinue"],
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         t0 = time.time()
