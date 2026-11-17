@@ -97,11 +97,11 @@ deterministic; port functions are verified against it on identical state.
   by reputation / value: only the offices drop, 6 → 5, 7 → 5 / 2 — `save:8f539e59052c`). PROGRESS 2026-11-16 (wave 17).
 - ☐ **Bless wave 17 on Windows** once `ssh win` answers: `rhost.py corpus --check --bless-missing` (rd-alderman,
   rd-demotion, rd-med-contract, rd-mayor-term), then `det … -n 3` on Windows.
-- ☐ **★ NEXT: finish the overland route from `save:c050290d1f0c`** (129 rounds: ~1,180 loads + 99 more iron goods,
+- ☐ **★ NEXT (wave 18 running 2026-11-17: overland-route, pirate-hunt, found-town): finish the overland route from `save:c050290d1f0c`** (129 rounds: ~1,180 loads + 99 more iron goods,
   deadline 5 Oct 1347; a supply plan across towns — then the barns, the success letter, the candidate list) and the
   Alderman Diet 4 Sep 1347 in Cologne; in parallel a pirate-hunt mission (kind 2) from the same save, the Alderman
-  election as a candidate. Open: what wrote `0x6de52c+1` 0xff → 0xfc in Sep 1346 (an Alderman election without
-  candidates?). **Don't edit rhost / rd sources while drivers run** (port work in a worktree).
+  election as a candidate. (`0x6de52c+1` 0xff → 0xfc in Sep 1346 = the 1346 Diet won by a citizen-mayor town: `0x4dbbd0`,
+  economy-records.md; a merchant candidate needs `+0x37` ≥ 4.) **Don't edit rhost / rd sources while drivers run** (port work in a worktree).
 - ☐ Wave 17 asks: ✅ bunker `pool.py` crashing on a missing cgroup `memory.max` (`ensure` waits for the memory files,
   `pool_free` re-ensures + retries, else "no room"); ✅ `rd check` queues for a slot like verify; ✅ `rd pilot
   --until-date` day-exact; ✅ `--ship 120 113`; ✅ `rd type` '-' (OEM key-downs; '.' is refused by the game's name
