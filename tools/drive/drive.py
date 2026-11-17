@@ -1311,6 +1311,42 @@ def cmd_ram(a):
     r.close()
 
 
+SCHED_NAMES = {1: "loan", 2: "election", 3: "child lottery", 5: "smuggler caught", 6: "weekly", 7: "feast",
+               10: "auction", 13: "weather (daily)", 17: "contract", 18: "expedition return", 22: "broker",
+               26: "merchant walk", 27: "mission script", 32: "Diet", 46: "council motion", 49: "motion decided",
+               50: "Alderman mission", 53: "port reopen", 54: "building auction", 56: "re-election notice"}
+
+
+def cmd_sched(a):
+    """the scheduler pool [0x6dd73c] (24-byte records: +0 due tick, +4 next u16, +6 type u16, +8.. payload), the due
+    list in order. Header: +0 base, +8 due head u16, +0xa free head u16, +0xc size u16 (game-world-tick.md quirk #73)"""
+    import struct
+    r = Run(a.run)
+    lv = r.attach()
+    hdr = ram_bytes(lv, 0x6dd73c, 16)
+    base, head, free, size = struct.unpack_from("<I", hdr, 0)[0], *struct.unpack_from("<HHH", hdr, 8)
+    tick = struct.unpack("<I", ram_bytes(lv, 0x6de4b4, 4))[0]
+    pool = ram_bytes(lv, base, 24 * size)
+    rows, seen, i = [], set(), head
+    while i < size and i not in seen:
+        seen.add(i)
+        due, nxt, typ = struct.unpack_from("<IHH", pool, 24 * i)
+        rows.append((i, due, typ, pool[24 * i + 8:24 * i + 24]))
+        i = nxt
+    want = set(a.type or [])
+    if a.all:  # records off the due list that still carry a type (none expected: the pump recycles to 0xffff)
+        rows += [(j, *struct.unpack_from("<I2xH", pool, 24 * j), pool[24 * j + 8:24 * j + 24]) for j in range(size)
+                 if j not in seen and struct.unpack_from("<H", pool, 24 * j + 6)[0] != 0xffff]
+    print(f"scheduler: {len(seen)} due of {size} slots (free head {free}), tick 0x{tick:x} = day {tick >> 8}")
+    for i, due, typ, pl in rows:
+        if want and typ not in want:
+            continue
+        dd = (due - tick) / 256 if due >= tick else -(tick - due) / 256
+        print(f"  [{i:4d}] type {typ:3d} {SCHED_NAMES.get(typ, ''):18s} due 0x{due:08x} ({dd:+8.1f} d)  {pl.hex(' ')}"
+              + ("" if i in seen else "  (off list)"))
+    r.close()
+
+
 def cmd_ck(a):
     r = Run(a.run)
     cks = r.meta.setdefault("checkpoints", {})
@@ -1836,6 +1872,9 @@ def main():
     p.add_argument("--status", action="store_true"); p.add_argument("--event", action="store_true")
     p.add_argument("--lo"); p.add_argument("--hi"); p.add_argument("--save"); p.add_argument("--minus"); p.add_argument("--show", type=int, default=60)
     p.set_defaults(fn=cmd_ram)
+    p = sp.add_parser("sched", help="the scheduler pool [0x6dd73c] in due order: loans, contracts, missions, the Diet ...")
+    p.add_argument("run"); p.add_argument("--type", type=lambda v: int(v, 0), action="append", help="only this type (repeatable; 0x.. ok)")
+    p.add_argument("--all", action="store_true", help="also typed slots off the due list"); p.set_defaults(fn=cmd_sched)
     p = sp.add_parser("ck"); p.add_argument("run"); p.add_argument("op", choices=("save", "load", "list")); p.add_argument("name", nargs="?"); p.set_defaults(fn=cmd_ck)
     p = sp.add_parser("undo"); p.add_argument("run"); p.set_defaults(fn=cmd_undo)
     p = sp.add_parser("search"); p.add_argument("run"); p.add_argument("--goal", required=True); p.add_argument("--avoid"); p.add_argument("--cell")

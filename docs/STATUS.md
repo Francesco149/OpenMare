@@ -146,7 +146,7 @@ deterministic; port functions are verified against it on identical state.
   powers from `save:649e03d79d3f` (the Alderman's office, a Diet in Lübeck 4 Sep 1349, the Hanse Day fines) and a pirate
   hideout (kind 3). Port the career code the corpus now reaches: the Diet `0x4dbbd0`, the type-50 handler `0x4eafe4`,
   `0x4ec354` / `0x4ec864` (port work in a worktree while drivers run).
-- ☐ Wave 18 asks (most-asked first): **`rd sched R [--type N]`** (all four drivers wrote their own scheduler dump);
+- ☐ Wave 18 asks (most-asked first): ✅ **`rd sched R [--type N]`** (2026-11-17: the due list with type names + days);
   `rd send R SHIP TOWN` + select / attack ship N on the sea map by id (world → screen; a missed right-click sends the
   selected ship to open sea); a favour-pump command (target + tick budget); `rd endsave` on a stopped run re-replays the
   whole movie (read the disk from the last state, or document endsave-before-stop); `rd verify` waiting on the run's
@@ -155,7 +155,7 @@ deterministic; port functions are verified against it on identical state.
 - ☐ Wave 17 asks: ✅ bunker `pool.py` crashing on a missing cgroup `memory.max` (`ensure` waits for the memory files,
   `pool_free` re-ensures + retries, else "no room"); ✅ `rd check` queues for a slot like verify; ✅ `rd pilot
   --until-date` day-exact; ✅ `--ship 120 113`; ✅ `rd type` '-' (OEM key-downs; '.' is refused by the game's name
-  field itself) — all 2026-11-16. Open: pilot skipping crewless ships; `--no-home`; `rd sched R [--type N]` (two drivers wrote their own); a write-watch `rd ram R watch VA`; `rd hits R VA`;
+  field itself) — all 2026-11-16. Open: pilot skipping crewless ships; `--no-home`; a write-watch `rd ram R watch VA`; `rd hits R VA`;
   `rd trade` saying when no click landed; `rd trade tooffice/toship`; convoy / expedition commands; an undo for a whole
   pilot run; a multi-town buy planner for big contracts.
 - ☐ Wave 15 asks: ✅ `rd wait R --date D.M.YYYY | --until EXPR` (F12 re-armed, popups logged with dates + closed;

@@ -70,6 +70,7 @@ forward that lives exactly as long as the process; bunker sessions through forwa
 ./rd status t                                  # frame, date, money, …
 ./rd ck t save ingame
 ./rd ram t mark; ./rd play t "c:640,400 .30"; ./rd ram t diff     # what a click changed
+./rd sched t --type 50                       # the scheduler pool in due order (loans, contracts, missions, the Diet)
 ./rd verify t                                  # a fresh replay reaches the same state hash
 ./rd file t new-game-luebeck                   # → tests/scenarios/new-game-luebeck/trace.jsonl
 ```

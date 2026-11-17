@@ -206,7 +206,8 @@ Nothing is kept unless `--apply` / `--apply-best`.
 - **Town status bits** (town+0x2c8): 0x8 plague, 0x10 siege, 0x200 blockade, 0x400 boycott, 0x800 pirates, 0x1000
   famine, 0x8000 fire, 0x10000 weapons needed, 0x4000000 frozen; the map icons lag (a delayed copy).
 - **Contracts / loans / feasts / auctions are scheduler records** (`[0x6dd73c]`, 24 bytes; +6 type: 1 loan, 7 feast,
-  10 auction, 17 contract): find them by type, never by a fixed index. Popups pause long `--until` waits: loop on
+  10 auction, 17 contract): find them by type, never by a fixed index — **`rd sched R [--type N]`** lists the pool in due
+  order (type name, days to due, the 16 payload bytes); don't write your own dump. Popups pause long `--until` waits: loop on
   `--until "... or parch_open == 1"` and close them.
 
 - **The Fire mission's later saves** (from `save:b9fb6f42e1d9` on): money drains ~20k / week (wages, office charge,
