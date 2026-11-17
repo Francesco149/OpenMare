@@ -875,6 +875,37 @@ Accept → `save:4e0bfcd8d6e0`, 9 Mar 1347), rd-overland-fail (`save:c050290d1f0
   elected." Lübeck's town hall gains the Alderman's office (1150,563): "Nothing special has been happening of late."
 - Social stood at 1.86–1.87 in EVERY town in Oct 1347 (Lübeck 2.07), ×0.99 / day — source unknown (not `0x4ec354`).
 
+## Founding a town: Windau (Alderman mission kind 0; probe wave 18, 2026-11-17: rd-found-town)
+
+`save:a6f18b24e77a` (20 Dec 1347, the office open after the failed route) → `save:b9096ca98815` (18 Nov 1348, success;
+`+0x37` 1 → 3: a kind-0 success counts twice in `0x4ec354`).
+- **The offer** (`0x5326e0` case 0, only while the town count < 26): deadline +8 = this month + 25 months; **+16..+19 a
+  business bitmask** from `0x532e30` — the 3 goods with the lowest Hanse-wide supply / demand, bit `1 << (byte_672c88[good]
+  − 3)` (0x92 = fisherman / apiary / sawmill: exactly the raw-material tab the new town offered); +20 the site = a free
+  entry of the 40-site table `0x6ddbb0` (52 bytes: x +0, y +4, region +16), the free site of the preferred region
+  farthest from the towns (Σ of the 5 nearest squared distances); +21 = `byte_672d50[site]` (copied at Accept to
+  `0x6de4e0[town]`, likely the name index); +22 0xff → the new town's index.
+- **Accept wakes the town at once:** count `0x6de4b0` 24 → 25, `0x6de4b8[24]` := the site, the town array `0x6de508`
+  reallocated; town 24 exists with 38 people ("The town will be called Windau. The port has already been constructed. …
+  attract at least 1000 citizens by 1. Jan 1350. and construct the town wall."). In the same window offer 145 (kind 4)
+  went kind 5 and a new kind-4 record appeared (unexplained).
+- **Success:** `0x4ea0d4` (a founded-town milestone record) sets town `+0x76c |= 0x100` when population ≥ 1000 and
+  `0x5252f0` gives 1 / 2 (or no town building of type ≥ 0x36); `0x4eafe4` checks town[+22] `& 0x100` every 512 ticks.
+  0x100 is also what lets the market trade: before it every price is 0 (goods moved to the town are given away).
+- **Population** (+0x2d4 total, +0x2d8 / +0x2dc / +0x2e0 / +0x2e4 rich / wealthy / poor / beggars; housing caps u16
+  +0x2f8 / +0x2fa / +0x2fc): hard cap `0x51c0e0` = 400, 500 with the town hall (`+0x76c` bit 2), 1000 with the wall
+  (bit 0x10; +250 for 0x20, +250 for 0x80), unlimited with 0x200. `0x51bf90` rescales the population to 4 × workers
+  (town +0x844 per business + office staff); beggars fill jobs (`0x51cbe0`). Measured: 397 (cap 400, famine), 500 after
+  sawmills (town-hall cap), 940 / 1000 within a month of the wall.
+- **`+0x76c` building bits** (`0x521900`): 0x1 market hall (type 0x23), 0x2 town hall (0x20, needs 0x1), 0x4 weapon
+  smith (type 3, needs 0x2), 0x8 armoury (0x21, needs 0x4), 0x10 the wall complete (`0x522c70`); +0x766 = wall pieces
+  left (90 → 255 when complete). Wall pieces are paid from the town coffers (+0x784; stat line +0x7a0) — the player was
+  paid for the materials. No Hanse bit 0x40 at the end (`+0x2c8` = 0x21000).
+- **Costs** (gold / time / bricks-timber-iron): market hall 4,000 / 6 wk / 50-20-20; trading office 13,000 / 6 wk /
+  50-20-20; town hall 8,000 / 8 wk / 80-50-50; weapon smith + armoury 4,000 / 6 wk / 50-20-20 each; half-timbered house
+  5,000 / 10 d / 25-2-2; sawmill 3,000 / 10 d / 25-2-2; wall piece ~750–1,300 / 5 d / 10-1-1. Materials come from docked
+  ships until the office exists. ~1,300 loads of bricks in all (7 ships, ~10-day rounds).
+
 ## A term as Lord Mayor: a tower, a troop unit, a motion, a present (probe wave 17, 2026-11-16: rd-mayor-term)
 
 From rd-mayor's save (`save:fbb3a1d6e85b`) → `save:1126afef9bfb` (14 Mar 1347; Lübeck = town 9).
