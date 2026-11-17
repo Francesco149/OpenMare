@@ -137,10 +137,11 @@ deterministic; port functions are verified against it on identical state.
   `+0x37` = 4, Lord Mayor re-elected, **Alderman at the 4 Sep 1348 Diet**, 15 votes to 9 — `save:649e03d79d3f`). The
   career is complete; rd-found-town: **Windau founded**, 1,000 citizens + the wall, 18 Nov 1348 (`save:b9096ca98815`). The Diet `0x4dbbd0` / picker `0x529700` / score `0x4f73d0` read (quirk #111: the score's base
   term is town 0's). PROGRESS 2026-11-17 (wave 18).
-- ☐ **Bless waves 17 + 18 on Windows** (rd-alderman, rd-demotion, rd-med-contract, rd-mayor-term, rd-mission-lock,
-  rd-pirate-hunt, rd-overland-fail, rd-overland-route, rd-alderman-elected, rd-found-town): on 2026-11-17 every Windows run stalled —
-  real device at frame 0 (CreateDevice: desktop locked?), headless at the save load (~frame 575), the control rd-mayor
-  too; C: had 1.3 GB free and four sshd processes had ~27,000 s CPU each (not ours to kill). Human queue item 0.
+- ✅ Waves 17 + 18 blessed on Windows (real device, 2026-11-17, CORPUS PASS 11/11 with the control rd-mayor) after the
+  box was rebooted: it had filled twice with orphaned `sshd.exe -R` processes spinning a core each (our lease beat killed
+  its ssh after 40 s; Win32-OpenSSH orphans a session whose client dies mid-command). Fixed: no ssh client is ever killed
+  mid-command (rhost.py lease beat / ssh_win, drive.py win_ps / forward / stop), `rd` probes the box by its TCP banner,
+  and the SYSTEM task `om-sshd-watchdog` (tools/rhost/win/) reaps true orphans conservatively.
 - ☐ **★ NEXT:** the Alderman's
   powers from `save:649e03d79d3f` (the Alderman's office, a Diet in Lübeck 4 Sep 1349, the Hanse Day fines) and a pirate
   hideout (kind 3). Port the career code the corpus now reaches: the Diet `0x4dbbd0`, the type-50 handler `0x4eafe4`,
@@ -253,10 +254,6 @@ deterministic; port functions are verified against it on identical state.
   the gamma-control interface (fb equal without it).
 
 ### Human queue
-0. **The Windows box** (2026-11-17): C: has ~1.3 GB free (ours: 3.6 GB in `C:\om-*`), four `sshd.exe` at ~27,000 s CPU
-   each (and ~40 % of new ssh connections reset), and corpus runs stall there (real device at CreateDevice — is the
-   desktop locked? — and headless at the save load). Free disk / restart sshd / unlock the desktop, then
-   `RHOST_WIN=win-wifi python3 tools/rhost/rhost.py corpus --check --bless-missing` (the agent can run it).
 1. The next chained play: `python3 tools/rhost/rhost.py record rh-route-1 --from rh-voyage-1` (the window
    opens top-centre as before; your Kam saves + options are on its disk). Any of, most valuable first:
    give a ship an automatic trade route and let it run a leg; move goods ship ↔ Kontor; trade with a

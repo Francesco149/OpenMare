@@ -491,10 +491,22 @@ class NotAdmitted(SystemExit):
 
 
 def win_up(timeout=4):
+    """sshd's banner over TCP: no ssh session (killing a session's client mid-command orphans a spinning sshd.exe on
+    the Windows box, 2026-11-17)"""
+    import socket
+    host, port = RH.WIN, 22
     try:
-        r = subprocess.run(["ssh", "-o", "BatchMode=yes", f"-o", f"ConnectTimeout={timeout}", RH.WIN, "exit 0"], capture_output=True, timeout=timeout + 4)
-        return r.returncode == 0
-    except subprocess.TimeoutExpired:
+        cfg = subprocess.run(["ssh", "-G", RH.WIN], capture_output=True, text=True, timeout=5).stdout
+        for l in cfg.splitlines():
+            k, _, v = l.partition(" ")
+            if k == "hostname":
+                host = v
+            elif k == "port":
+                port = int(v)
+        with socket.create_connection((host, port), timeout=timeout) as c:
+            c.settimeout(timeout)
+            return c.recv(64).startswith(b"SSH-")
+    except (OSError, subprocess.SubprocessError, ValueError):
         return False
 
 
@@ -539,7 +551,11 @@ def local_listening(port):
 
 def win_ps(ps, timeout=600):
     for attempt in range(4):
-        r = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", RH.WIN, ps], text=True, capture_output=True, timeout=timeout)
+        # never kill the client mid-command (Win32-OpenSSH orphans the session, spinning a core: 2026-11-17); every
+        # command sent here ends on its own; `timeout` is ignored, a dead link ends through ServerAlive
+        r = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ServerAliveInterval=15",
+                            "-o", "ServerAliveCountMax=8", RH.WIN, ps], text=True, capture_output=True,
+                           start_new_session=True)
         if r.returncode == 255 and attempt < 3:
             time.sleep(2 + 3 * attempt)
             continue
@@ -593,14 +609,12 @@ def win_forward(wpid, wport):
                               f"Wait-Process -Id {wpid} -ErrorAction SilentlyContinue"],
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         t0 = time.time()
-        while f.poll() is None and time.time() - t0 < 30:
+        while f.poll() is None and time.time() - t0 < 60:
             if local_listening(lp):
                 return f.pid, lp
             time.sleep(0.05)
-        try:
-            os.killpg(f.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
-            pass
+        # not listening: abandon it, never kill it (its remote Wait-Process ends with the session's rhost; a kill
+        # would orphan a spinning sshd.exe on the box — 2026-11-17)
         time.sleep(1 + 2 * attempt)
     raise SystemExit(f"no ssh forward to the live session (pid {wpid}, port {wport}) on {RH.WIN}")
 
@@ -723,17 +737,22 @@ def kill_session(s):
         BK.kill_session(s["pid"], s["name"])
         return
     if s.get("host") == "win":
-        if s.get("fwd"):
-            try:
-                os.killpg(s["fwd"], signal.SIGKILL)
-            except (ProcessLookupError, PermissionError):
-                pass
+        # the rhost first: the forward's remote Wait-Process then returns and its ssh exits by itself — killing the
+        # forward's client mid-command orphaned a spinning sshd.exe on the box (2026-11-17)
         rd = s.get("rundir", "")
         if rd.startswith(WIN_SESS + "\\") and s.get("pid"):
             win_ps(f"$p = Get-CimInstance Win32_Process -Filter 'ProcessId={int(s['pid'])}'; "
                    f"if ($p -and $p.Name -eq '{RH.WEXE}' -and $p.CommandLine -like '*{rd}*') {{ Stop-Process -Id {int(s['pid'])} -Force; "
                    f"Wait-Process -Id {int(s['pid'])} -Timeout 10 -ErrorAction SilentlyContinue }}; "
                    f"Remove-Item '{rd}' -Recurse -Force -ErrorAction SilentlyContinue; exit 0", timeout=120)
+        if s.get("fwd"):
+            t0 = time.time()
+            while time.time() - t0 < 30:
+                try:
+                    os.kill(s["fwd"], 0)
+                except (ProcessLookupError, PermissionError):
+                    break
+                time.sleep(0.2)
         return
     try:
         os.killpg(s["pid"], signal.SIGKILL)

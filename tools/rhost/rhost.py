@@ -315,9 +315,13 @@ def _retrying(cmd, attempts=6, **kw):
         time.sleep(1.5 * (i + 1))
 
 
-def ssh_win(ps, timeout=7200):
-    r = _retrying(["ssh", "-o", "BatchMode=yes", WIN, ps], text=True, capture_output=True, timeout=timeout,
-                  preexec_fn=_die_with_parent)
+def ssh_win(ps, timeout=None):
+    """run a PowerShell command on the box. NEVER kill the client mid-command (Win32-OpenSSH orphans the session and it
+    spins a core: 2026-11-17) — no subprocess timeout, no pdeathsig, its own process group (Ctrl-C reaches rhost.py
+    only). Every remote command we send ends on its own (win_job's wait ends at .done / JOB VANISHED, stop_batch is
+    bounded); a dead link ends through ServerAlive. `timeout` is accepted and ignored."""
+    r = _retrying(["ssh", "-o", "BatchMode=yes", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=8", WIN, ps],
+                  text=True, capture_output=True, start_new_session=True)
     err = "\n".join(l for l in r.stderr.splitlines() if not SSH_NOISE.search(l))
     if r.returncode != 0:
         raise SystemExit(f"ssh win failed ({r.returncode}): {ps[:300]}\n{err}")
@@ -667,17 +671,27 @@ class lease_beat:
         self.t.start()
         return self
 
+    # One SHORT command per beat, never killed and never overlapping. (2026-11-17: the old beat killed its ssh after 40 s;
+    # on a loaded box PowerShell took longer and every kill orphaned a Win32-OpenSSH session process spinning a core — 33
+    # of them, ssh down. A stdin-fed single session doesn't work either: PowerShell over Win32-OpenSSH sees stdin lines
+    # only at EOF, and didn't exit on EOF.) A beat still running when the next is due is simply skipped; one in flight
+    # when rhost.py dies finishes on its own (own process group, no pdeathsig) — it renews once more at most.
     def beat(self):
+        self.p = None
+        ps = f"if (Test-Path '{self.alive}') {{ [IO.File]::SetLastWriteTime('{self.alive}', (Get-Date)) }}"
         while not self.stop.wait(BEAT_S):
+            if self.p is not None and self.p.poll() is None:
+                continue
             try:
-                subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", WIN,
-                                f"if (Test-Path '{self.alive}') {{ [IO.File]::SetLastWriteTime('{self.alive}', (Get-Date)) }}"],
-                               capture_output=True, timeout=40)
-            except (subprocess.SubprocessError, OSError):
-                pass
+                self.p = subprocess.Popen(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15",
+                                           "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4", WIN, ps],
+                                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                          stderr=subprocess.DEVNULL, start_new_session=True)
+            except OSError:
+                self.p = None
 
     def __exit__(self, *exc):
-        self.stop.set()
+        self.stop.set()                         # an in-flight beat is left to finish (never kill an ssh client)
         return False
 
 
