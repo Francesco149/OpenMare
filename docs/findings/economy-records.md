@@ -826,6 +826,30 @@ Accept → `save:4e0bfcd8d6e0`, 9 Mar 1347), rd-overland-fail (`save:c050290d1f0
   the office stays blocked ~4 weeks after the letter. `+0x37` unchanged. rd-overland-fail also saw home reputation
   106 → 12.7 between Mar and Dec 1347 (a Lübeck siege from 10 Dec; cause not attributed).
 
+## The overland route completed, the 1347 Diet (probe wave 18, 2026-11-17: rd-overland-route)
+
+`save:c050290d1f0c` (9 Mar 1347, 129 rounds left) → `save:a6ddc058987c` (9 Oct 1347, success, `+0x37` = 2).
+- **The record** (pool index 63 in this save): +0 next round tick, +8 deadline, +18 rounds left, +19..+23 the stocks;
+  the gate panel's "x / total" column = the stocks. **The gate draws from every own ship docked in that town** (also
+  ships still docking: "your warehoused goods").
+- **`0x4eafe4` case 1, refined:** a round the stock can't cover consumes nothing but still moves the due tick +384;
+  after a consumed round, if due ≥ deadline and the stock covers every remaining round, the deadline := due + 512 — so
+  only having the TOTAL in stock by the deadline matters, not the pace. At 0 rounds the deadline is pushed every pass
+  (it can no longer fail); success waits for both barns (type 0x27, owner 0xff; +6 = 100 when placed, linked into town
+  +0x764 at 0): round 0 on 18 Sep, success on 9 Oct, after the original 5 Oct deadline. Then the record is freed.
+- **Supply:** everything in stock by 1 May (~290k in materials at rising marginal prices; cargo on the way back +87k).
+  Hemp is the bottleneck: ~10 per town Hanse-wide, +1–4 per town per week.
+- **Success:** popup "Contract completed — You have completed the overland trade route between Cologne and Bremen…",
+  letter 111 "Reputation" signed by the Alderman; `+0x37` 1 → 2 (`0x4ec354`, the only merchant byte besides money and
+  the daily floats); reliability / reputation unchanged. Five new offers at once (kinds 2, 1, 3, 0, 4; kind 1 Ladoga ↔
+  Novgorod, 90 rounds = the guide's 270 / 360 / 90 / 180). Home reputation fell 106.5 → 24.2 over the seven months
+  without pumping (rank stays 6).
+- **The 4 Sep 1347 Diet** (type-32, pool index 0): candidates +8..+11 = towns 05 15 06 10 (Cologne, Reval, Bremen,
+  Visby: four citizen mayors; we, at `+0x37` = 1, not listed); pre-split votes 0e 07 07 07 → the result 0e 09 06 06 in
+  +12..+15; re-armed exactly +93,440. "The Lord Mayors standing for election got the following number of votes: Sigmar
+  Kinski from Cologne: 14 votes / Niels Wallenstein from Reval: 9 votes / Tancred Kubatzki from Bremen: 6 votes / Erik
+  Malberg from Visby: 6 votes / Therefore Sigmar Kinski has been elected." `0x6de52c+1/+2` stayed 0xfc / 5.
+
 ## A term as Lord Mayor: a tower, a troop unit, a motion, a present (probe wave 17, 2026-11-16: rd-mayor-term)
 
 From rd-mayor's save (`save:fbb3a1d6e85b`) → `save:1126afef9bfb` (14 Mar 1347; Lübeck = town 9).
