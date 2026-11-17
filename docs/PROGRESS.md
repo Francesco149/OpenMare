@@ -7,6 +7,25 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-11-17 (wave 18) — Alderman: the missions, the Diet, elected
+
+Subagent drivers on bunker (the Windows link was flaky), all check PASS / verify MATCH, filed, det PASS × 3 on bunker:
+- **The Diet read first (code):** the only writer of the Alderman byte `0x6de52c+1` is the type-32 handler `0x4dbbd0`
+  — rd-demotion's 0xff → 0xfc in Sep 1346 was the 1346 Diet won by a citizen-mayor town. The picker `0x529700` admits
+  merchants with `+0x37` ≥ 4 and a score `0x4f73d0` > 200 (quirk #111: its base term is town 0's).
+- **rd-mission-lock** (from rd-alderman's end save): one mission at a time — `0x4ec694` in the office window and the
+  Accept op. **rd-pirate-hunt** (from rd-alderman's run @8755, before its Accept): Walpot's crayer captured (a capture
+  counts: `0x540520` → `0x4ec864`), `+0x37` 1 → 2 — the mission counter. **rd-overland-fail**: the route left to its
+  deadline (letter 112, kind 5, the office blocked 28 more days). **rd-overland-route**: Cologne ↔ Bremen completed
+  (the gate draws from docked ships; only the total by the deadline matters; hemp is the bottleneck), barns, the 1347
+  Diet. **rd-alderman-elected**: two more pirate hunts (`+0x37` = 4), re-elected Lord Mayor (pump before the 20th: the
+  rebuild runs before the election tick), 114 favour-pump cycles (S 37 → 309), **Alderman at the 4 Sep 1348 Diet**,
+  15–9 (`save:649e03d79d3f`). The career Shopkeeper → Alderman is now covered end to end by the corpus.
+- Tools: rhost.py retries pre-session ssh failures and any scp (keepalives); **a corpus bless no longer accepts a run
+  that did not finish** — a batch of stalled Windows runs (frame 0) had blessed five scenarios (discarded).
+- Not done: the Windows bless (every Windows run stalled: human queue item 0); found-town (kind 0) still running.
+  ~150–330k tokens and 5–72 min per driver.
+
 ## 2026-11-16 (wave 17) — a mayor's term, the Alderman letter + an overland mission, a Med contract expired, no demotion
 
 Four subagent drivers (session model), all check PASS / verify MATCH on bunker, filed, det PASS on bunker. Not yet

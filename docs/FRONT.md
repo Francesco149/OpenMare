@@ -95,13 +95,27 @@ deterministic; port functions are verified against it on identical state.
   1 of 130 consumed — `save:c050290d1f0c`), rd-med-contract (a Pisa contract part-delivered, then expired SILENTLY:
   `0x52c6c0` fulfils without a deadline check, `0x52d7d0` erases — `save:a4fb7eb64430`), rd-demotion (**no demotion**
   by reputation / value: only the offices drop, 6 → 5, 7 → 5 / 2 — `save:8f539e59052c`). PROGRESS 2026-11-16 (wave 17).
-- ☐ **Bless wave 17 on Windows** once `ssh win` answers: `rhost.py corpus --check --bless-missing` (rd-alderman,
-  rd-demotion, rd-med-contract, rd-mayor-term), then `det … -n 3` on Windows.
-- ☐ **★ NEXT (wave 18 running 2026-11-17: overland-route, pirate-hunt, found-town): finish the overland route from `save:c050290d1f0c`** (129 rounds: ~1,180 loads + 99 more iron goods,
-  deadline 5 Oct 1347; a supply plan across towns — then the barns, the success letter, the candidate list) and the
-  Alderman Diet 4 Sep 1347 in Cologne; in parallel a pirate-hunt mission (kind 2) from the same save, the Alderman
-  election as a candidate. (`0x6de52c+1` 0xff → 0xfc in Sep 1346 = the 1346 Diet won by a citizen-mayor town: `0x4dbbd0`,
-  economy-records.md; a merchant candidate needs `+0x37` ≥ 4.) **Don't edit rhost / rd sources while drivers run** (port work in a worktree).
+- ✅ Eighteenth wave (2026-11-17; drivers on bunker, all check PASS / verify MATCH, filed, det PASS × 3 on bunker):
+  rd-mission-lock (one Alderman mission at a time: `0x4ec694`), rd-pirate-hunt (a notorious pirate CAPTURED: `0x540520`
+  → `0x4ec864`), rd-overland-fail (the route let expire: letter 112, kind 5, a 28-day block), rd-overland-route
+  (Cologne ↔ Bremen completed, barns, the 1347 Diet read), **rd-alderman-elected** (two more pirate hunts → merchant
+  `+0x37` = 4, Lord Mayor re-elected, **Alderman at the 4 Sep 1348 Diet**, 15 votes to 9 — `save:649e03d79d3f`). The
+  career is complete. The Diet `0x4dbbd0` / picker `0x529700` / score `0x4f73d0` read (quirk #111: the score's base
+  term is town 0's). PROGRESS 2026-11-17 (wave 18).
+- ☐ **Bless waves 17 + 18 on Windows** (rd-alderman, rd-demotion, rd-med-contract, rd-mayor-term, rd-mission-lock,
+  rd-pirate-hunt, rd-overland-fail, rd-overland-route, rd-alderman-elected): on 2026-11-17 every Windows run stalled —
+  real device at frame 0 (CreateDevice: desktop locked?), headless at the save load (~frame 575), the control rd-mayor
+  too; C: had 1.3 GB free and four sshd processes had ~27,000 s CPU each (not ours to kill). Human queue item 0.
+- ☐ **★ NEXT:** found-town (kind 0) from `save:a6f18b24e77a` (wave 18 running: found-town-2); then the Alderman's
+  powers from `save:649e03d79d3f` (the Alderman's office, a Diet in Lübeck 4 Sep 1349, the Hanse Day fines) and a pirate
+  hideout (kind 3). Port the career code the corpus now reaches: the Diet `0x4dbbd0`, the type-50 handler `0x4eafe4`,
+  `0x4ec354` / `0x4ec864` (port work in a worktree while drivers run).
+- ☐ Wave 18 asks (most-asked first): **`rd sched R [--type N]`** (all four drivers wrote their own scheduler dump);
+  `rd send R SHIP TOWN` + select / attack ship N on the sea map by id (world → screen; a missed right-click sends the
+  selected ship to open sea); a favour-pump command (target + tick budget); `rd endsave` on a stopped run re-replays the
+  whole movie (read the disk from the last state, or document endsave-before-stop); `rd verify` waiting on the run's
+  own live session's pool slot; `rd check` silent while queued; letters (F7) verbatim in `rd wait`'s log; town-gate
+  helpers; vars `cand_ctr` (merchant +0x37), `alderman` / `alderman_town`, the held mission (type 50, taker == me).
 - ☐ Wave 17 asks: ✅ bunker `pool.py` crashing on a missing cgroup `memory.max` (`ensure` waits for the memory files,
   `pool_free` re-ensures + retries, else "no room"); ✅ `rd check` queues for a slot like verify; ✅ `rd pilot
   --until-date` day-exact; ✅ `--ship 120 113`; ✅ `rd type` '-' (OEM key-downs; '.' is refused by the game's name
@@ -204,6 +218,10 @@ deterministic; port functions are verified against it on identical state.
   the gamma-control interface (fb equal without it).
 
 ### Human queue
+0. **The Windows box** (2026-11-17): C: has ~1.3 GB free (ours: 3.6 GB in `C:\om-*`), four `sshd.exe` at ~27,000 s CPU
+   each (and ~40 % of new ssh connections reset), and corpus runs stall there (real device at CreateDevice — is the
+   desktop locked? — and headless at the save load). Free disk / restart sshd / unlock the desktop, then
+   `RHOST_WIN=win-wifi python3 tools/rhost/rhost.py corpus --check --bless-missing` (the agent can run it).
 1. The next chained play: `python3 tools/rhost/rhost.py record rh-route-1 --from rh-voyage-1` (the window
    opens top-centre as before; your Kam saves + options are on its disk). Any of, most valuable first:
    give a ship an automatic trade route and let it run a leg; move goods ship ↔ Kontor; trade with a

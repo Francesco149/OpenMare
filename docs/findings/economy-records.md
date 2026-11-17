@@ -758,8 +758,8 @@ From rd-mayor's save (`save:fbb3a1d6e85b`, Lord Mayor of Lübeck, 1 Feb 1347) �
   (due 4 Sep 1347, +8 = the town). Town hall → Hanseatic info: "Alderman of the Hanseatic League is the competent Sigmar
   Kinski from Cologne. The following Lord Mayors have been nominated for the next Alderman election on 4. Sep 1347 in
   Cologne: …" (four mayors). rd-demotion saw `0x6de52c+1` go 0xff → 0xfc during Sep 1346: the 1346 Diet (below).
-- **The letter's gate** (`0x4f75f0`, the mayor branch, while merchant `+0x37` == 0): S = 2·(rep[h] − stable[h] −
-  favour[h] − social[h]) + Σ_all towns favour[i] + Σ_towns with flags `+0x2c8 & 0xC0` (stable[i] + social[i]); when
+- **The letter's gate** (`0x4f75f0`, the mayor branch, while merchant `+0x37` == 0): S = 2·(rep[0] − stable[0] −
+  favour[0] − social[0]) (**town 0, not home: quirk #111**) + Σ_all towns favour[i] + Σ_towns with flags `+0x2c8 & 0xC0` (stable[i] + social[i]); when
   `ftol(S) ≥ u8 0x6737b8` (120): `+0x37` := 1, `0x5326e0` (if `0x6df31c == 0`), and for the human letter type 109 into
   the letters pool `0x6dd730` (`0x4d6530`). Measured: S = 90.7 on 1 Feb (no letter); 36 Lübeck timber pump cycles on 28
   Feb–1 Mar → S = 126.1 → the letter on 1 Mar ("Official writing: Alderman", from Cologne: "…Come to my office in the
@@ -782,7 +782,8 @@ From rd-mayor's save (`save:fbb3a1d6e85b`, Lord Mayor of Lübeck, 1 Feb 1347) �
   +23 := the Diet town (`0x6de52c+2`), candidates from `0x529700` into +8..+11 — slot 0 the incumbent's town (score
   200 for a citizen Alderman), then Hanse towns (`+0x2c8 & 0x40`, not the Diet town) whose mayor is a citizen, ranked
   by population `+0x2d4`, then merchants (not the incumbent) whose home town has bit 0x40 and **merchant `+0x37` ≥ 4**,
-  ranked by `0x4f73d0`; a town slot whose mayor byte is ≤ the merchant count is stored as that merchant | 0x80 (`jbe`:
+  by the score `0x4f73d0` (the letter gate's S, quirk #111) — inserted only when it beats a seated candidate, and the
+  citizen-mayor towns all score 200, so a merchant needs S > 200 (then slot 0, which also wins ties); a town slot whose mayor byte is ≤ the merchant count is stored as that merchant | 0x80 (`jbe`:
   off by one, harmless), else the town index. +22 = the count of merchant-held town seats (town `+0x6dc..+0x6df`
   bytes below the merchant count), +20 the bitmask of merchants with home rank ≥ 4 (votes: 1, 2 at rank 6, 3 at 7),
   +21 derived from the two against a total of 38; the remaining 38 − votes are pre-split over the candidates by
@@ -849,6 +850,30 @@ Accept → `save:4e0bfcd8d6e0`, 9 Mar 1347), rd-overland-fail (`save:c050290d1f0
   +12..+15; re-armed exactly +93,440. "The Lord Mayors standing for election got the following number of votes: Sigmar
   Kinski from Cologne: 14 votes / Niels Wallenstein from Reval: 9 votes / Tancred Kubatzki from Bremen: 6 votes / Erik
   Malberg from Visby: 6 votes / Therefore Sigmar Kinski has been elected." `0x6de52c+1/+2` stayed 0xfc / 5.
+
+## Alderman elected: two pirate hunts, the 1348 Diet (probe wave 18, 2026-11-17: rd-alderman-elected)
+
+`save:a6ddc058987c` (9 Oct 1347, `+0x37` = 2) → `save:649e03d79d3f` (Sep 1348, **Alderman**, home rank 7).
+- **Missions 3 + 4 = two pirate hunts** (Walpot again in a new offer, then Harkon's "Soltwedel"): a crayer with 28 crew +
+  cutlasses captures in one auto battle; a weaker prize crew (19 / 13 cutlasses) was boarded and lost — the outcome is
+  deterministic (the popup's X after 7 / 23 / 61 ticks: the same loss). `+0x37` 2 → 3 → 4; the 4th letter (flagged
+  0x80) adds "You will be added to the list of candidates standing for the next Alderman elections". No money or
+  reputation from a success. In `0x4ec354` a kind-0 (found a town) success adds 1 to `+0x37` TWICE.
+- **Hanseatic info `0x5e39f0`** lists the picker's four, then the player as a 5th line when `+0x37` ≥ 4 but not picked
+  (S = 63); at S = 309 we were first: "The well-mannered Georg Stromberg from Luebeck".
+- **Only human merchants vote** (merchant `+8 == 0`); `0x548ca0` is the event poster (type 0xd). No vote dialog; our 2
+  rank votes don't show in the totals.
+- **The pump** (Lübeck, 30 Aug 1348, per 10 units bought / sold back): fish −0.40 / +1.92, grain 0 / +0.77, cloth
+  −0.32 / +0.37, pottery −0.88 / +0.63, whale oil −1.03 / +0.52; best: the cog buying grain 25 + fish 14 and selling
+  them back, +2.18 / cycle for ~400 gold, ~8 ticks of game time. Favour has no cap. 114 cycles: Lübeck favour 17 →
+  290, S 37 → 309. **January trap:** rep_home is rebuilt once a day (~tick 50), the mayor election runs at tick 250 of
+  21 Jan — pump on the 19th or earlier (re-elected with rep_home 88.55; re-election count `+0x6f3` = 1).
+- **The 4 Sep 1348 Diet:** candidates a4 05 15 0f (us | 0x80, Cologne, Reval, Stockholm), +20 = 01 (us, rank ≥ 4),
+  votes 0f 09 06 04 → `0x6de52c+1` 0xfc → 0x24 (us), `+2` 5 → 9 (Lübeck), home rank 6 → 7, re-armed +93,440 with +23 =
+  9 (the next Diet in Lübeck). "Georg Stromberg from Luebeck: 15 votes / Sigmar Kinski from Cologne: 9 votes / Niels
+  Wallenstein from Reval: 6 votes / Anton van Berge from Stockholm: 4 votes / Therefore Georg Stromberg has been
+  elected." Lübeck's town hall gains the Alderman's office (1150,563): "Nothing special has been happening of late."
+- Social stood at 1.86–1.87 in EVERY town in Oct 1347 (Lübeck 2.07), ×0.99 / day — source unknown (not `0x4ec354`).
 
 ## A term as Lord Mayor: a tower, a troop unit, a motion, a present (probe wave 17, 2026-11-16: rd-mayor-term)
 

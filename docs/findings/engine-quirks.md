@@ -3936,3 +3936,17 @@ Pointer values also go into the file verbatim (ship +0x24 route, pending-op +0x8
 ignored on load. tests/test_worldwrite.c's round trip masks exactly these bytes, each with its reason.
 
 > 📍 `src/worldsave.c` worldsave_ship_reweigh / town_map_read; `tests/test_worldwrite.c` masks.
+
+## 111. The Alderman score takes its "home" term from TOWN 0, not the merchant's home town
+
+The Hanse council letter's gate (the mayor branch of the rank review `0x4f75f0`, `0x4f76xx`) and the Diet's candidate
+score `0x4f73d0` both compute S = 2·(rep − stable − favour − social) + Σ_all towns favour[i] + Σ_towns with `+0x2c8 &
+0xC0` (stable[i] + social[i]) — but the first term reads the FIXED offsets merchant `+0x2fc` / `+0x11c` / `+0x124` /
+`+0x120`, i.e. the arrays' index 0 (town 0, Edinburgh on Standard24), not `+4·home` / `+12·home` (the review's own
+argument `a2` is the home town and is used for the rank bytes right above). So the "base" reputation that counts
+double is the merchant's standing in town 0, which a Baltic player rarely touches; in practice S is carried by the Σ
+of favour (every town) — which is why rd-alderman's and rd-alderman-elected's favour pumps worked. Measured: S = 63 →
+309 after 114 Lübeck pump cycles (Lübeck favour 17 → 290) in rd-alderman-elected; the merchant then outranks every
+citizen-mayor town (score 200) and takes slot 0 of the Diet.
+
+> 📍 Not ported yet (`0x4f75f0` mayor branch, `0x4f73d0`). Port with the fixed index 0; cite this quirk.
