@@ -383,3 +383,18 @@ brown arrow at (93,850) (a left click deselects). Dialog "start expedition" (`pa
 | Bremen | sea-map dot 505,636; gate 600,990 |
 
 After `rd pilot` the view is often another town: F8 → minimap 1124,208 (Lübeck) before town-hall coordinates.
+
+## Alderman's office, Hanse Day, weapon smith gate (probe wave 19, 2026-11-17: rd-alderman-powers, rd-pirate-hideout)
+
+- Town hall (Lübeck view 870,360) → Alderman's office 1150,563. Main page "Meetings" (text 335,474); **Tasks / Meetings
+  toggle 497,766**. Tasks: pager < 391,736 / Accept 497,736 / > 603,736 (y 729 on some texts — read `rd text`).
+- With a town event: the line at 335,514 (click 450,521) → the advisor's line at 335,650 → measures: no action
+  359,714, small fine 497,714, moderate fine 636,714, large fine 359,736, Boycott 497,736 ("Pirate fleet" when the
+  offender is not a town), Blockade 636,736.
+- Hanse Day: the Council Chamber is enabled that day: Accept 380,650, Cast vote 497,737 (no timer).
+- Bath house bribe of a councillor: 35,000 refused ("What am I supposed to do with this pittance?…"), 60,000 taken.
+- Hamburg weapon smith (no office) at 640,630 in the view entered from the sea map: both tabs greyed.
+- Hideout: after discovery a sea-map right-click INSIDE the hideout icon box sends the selected convoy to the exact
+  site (open-sea clicks land a few units off). Tab cannot select a convoy: click the lead's sprite; with a member
+  selected a right-click asks "Should the ship X leave the convoy?". Battle popup → Steer manually 477,593, Select all
+  1042,285, Ins = capture.

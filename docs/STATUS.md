@@ -8,15 +8,15 @@
 ## Port coverage (engine-proper functions of `Patrician3.exe`)
 
 ```
-█░░░░░░░░░░░░░░░░░░░  7.0% touched   (6.2% host-tested, 9.2% of code bytes)
+█░░░░░░░░░░░░░░░░░░░  7.1% touched   (6.3% host-tested, 9.3% of code bytes)
 ```
 
 | status      | count | what it means                                          |
 |-------------|------:|--------------------------------------------------------|
-| tested      |   362 | ported + module covered by the host unit suite       |
+| tested      |   367 | ported + module covered by the host unit suite       |
 | ported      |    45 | reimplemented in src/, no host test for that module  |
-| **touched** | **407** | tested + ported (FUN_ provenance ref in src/)    |
-| unported    |  6828 | exists in engine, never referenced from src/         |
+| **touched** | **412** | tested + ported (FUN_ provenance ref in src/)    |
+| unported    |  6823 | exists in engine, never referenced from src/         |
 
 **Denominator note (read this before judging the %):** the universe is the IDA 9.4 export of
 `Patrician3.exe` (`tools/ida/ida.py export p3`). The headline % is over **engine-proper**
@@ -27,7 +27,7 @@ the statically-linked CRT / STL / MFC42 code (FLIRT-flagged, or in the library t
 porting them (PLAN.md §2-3). Full table is **7235** non-thunk functions
 (of 7812 incl. thunks).
 
-Code-byte coverage (9.2% of engine-proper bytes) is the truer progress
+Code-byte coverage (9.3% of engine-proper bytes) is the truer progress
 signal: the engine has a long tail of tiny leaf helpers, so function count
 understates how much actual instruction volume is ported.
 
@@ -142,10 +142,25 @@ deterministic; port functions are verified against it on identical state.
   its ssh after 40 s; Win32-OpenSSH orphans a session whose client dies mid-command). Fixed: no ssh client is ever killed
   mid-command (rhost.py lease beat / ssh_win, drive.py win_ps / forward / stop), `rd` probes the box by its TCP banner,
   and the SYSTEM task `om-sshd-watchdog` (tools/rhost/win/) reaps true orphans conservatively.
-- ☐ **★ NEXT:** the Alderman's
-  powers from `save:649e03d79d3f` (the Alderman's office, a Diet in Lübeck 4 Sep 1349, the Hanse Day fines) and a pirate
-  hideout (kind 3). Port the career code the corpus now reaches: the Diet `0x4dbbd0`, the type-50 handler `0x4eafe4`,
-  `0x4ec354` / `0x4ec864` (port work in a worktree while drivers run).
+- ✅ Nineteenth wave (2026-11-17; 2 drivers on bunker, check PASS / verify MATCH, filed, det PASS × 3 on bunker; **bless
+  pending**): rd-alderman-powers (the office as Alderman, **a Hanse Day**: the type-48 event records, the type-33 vote
+  `0x4dc1f0`, two 60k bath bribes → a small fine on Novgorod carried 20–18, a boycott of Oslo rejected 35–3; the weapon
+  gate: the Alderman only extends HAND weapons to towns with an office — `save:7fc0d774734d`), rd-pirate-hideout (kind 3
+  accepted, discovered, attacked and lost: the site table `0x6ddb90`, the fleet object `[0x6dd7ac]`, the battle at
+  distance 0, the withdrawal — `save:dbc28cae2241`).
+- ✅ Career code ported (`src/career.c`, 2026-11-17): `0x4f73d0` score, `0x4ec694` held mission, `0x4ec864` pirate
+  callback, `0x4f9430` title, `0x529700` Diet picker (quirk #112), `0x529f20` placeholder ranks (quirk #113) — rhost
+  shadow 0 divergences (economy-records.md "Alderman missions" for the counts).
+- ☐ **★ NEXT:** a pirate hideout WON (accept only with a strong captained convoy near the site; towers: types 48 / 49;
+  a site with towers), a blockade / boycott passed (needs ~16 bribed seats or an advice that matches: read the status
+  bits 0x200 / 0x400 and the type-35 / 36 records), the 4 Sep 1349 Diet in Lübeck (re-election). Port: the Diet
+  `0x4dbbd0` (seams: the rank review `0x4f75f0`, `0x5299f0` text, the poster `0x548ca0`), the Hanse Day vote
+  `0x4dc1f0`, the type-50 handler `0x4eafe4`, `0x4ec354`. **Port work in a worktree while drivers run** (a rebuild of
+  rhost.exe restarts their live sessions).
+- ☐ Wave 19 asks: a ship / fleet / convoy dump (pirates, battle convoys, fleet lists); a captain finder across towns
+  (tavern lists `town+0x82e`); `hex()` in rd eval; why a building placement is refused; the in-game save names + dates of
+  a start save without loading each; manual-battle visibility (positions, targets); `rd ram mark` surviving a session
+  restart.
 - ☐ Wave 18 asks (most-asked first): ✅ **`rd sched R [--type N]`** (2026-11-17: the due list with type names + days);
   `rd send R SHIP TOWN` + select / attack ship N on the sea map by id (world → screen; a missed right-click sends the
   selected ship to open sea); a favour-pump command (target + tick budget); `rd endsave` on a stopped run re-replays the

@@ -2,6 +2,8 @@
 
 start: save:649e03d79d3f
 
+Load the in-game save **`candidate`** (load row 2, `cg:450,186`) — NOT `alderman` / `AUTO` (both older).
+
 The end disk of rd-alderman-elected (wave 18): a free game, home Lübeck, **Alderman** (`0x6de52c+1` = 0x24 = us,
 `+2` = 9 = Lübeck), Lord Mayor of Lübeck, home rank 7, Sep 1348. Load it from the main menu (DRIVER.md "Loading a
 save"); check the date and `0x6de52c+1` first.

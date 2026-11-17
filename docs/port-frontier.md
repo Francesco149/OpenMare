@@ -8,7 +8,7 @@ own engine callees ported, so it can land today with zero new dependencies. Sort
 OpenMare's src/ is still a thin drop-in shell, so this set is small today and grows as ports land. For the *forward* port path (WinMain → title → menu → campaign) that isn't yet reachable from
 ported code, see `ROADMAP.md`.
 
-- frontier functions: **554**
+- frontier functions: **553**
 - of those, zero-dependency **leaves: 226** (recommended order below)
 
 ## Leaf shortlist — portable today (top 40 by ported-caller count)
@@ -283,10 +283,10 @@ ported code, see `ROADMAP.md`.
 | 0x4dc1f0 | 1187 | 1 | 2 |  |
 | 0x4ddf40 | 1392 | 1 | 1 |  |
 | 0x4dfd44 | 1499 | 1 | 1 |  |
-| 0x4dbbd0 | 1559 | 1 | 7 |  |
+| 0x4dbbd0 | 1559 | 1 | 5 |  |
 | 0x4deba0 | 4340 | 1 | 6 |  |
 
-### contract bytecode VM + town economy + char mgmt + world tick + ships (67)
+### contract bytecode VM + town economy + char mgmt + world tick + ships (66)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -312,8 +312,7 @@ ported code, see `ROADMAP.md`.
 | 0x4e37f4 | 190 | 1 | 1 |  |
 | 0x505b60 | 197 | 1 | 1 |  |
 | 0x4e2bc4 | 269 | 1 | 0 | ✓ |
-| 0x4f9430 | 286 | 1 | 0 | ✓ |
-| 0x4f8560 | 295 | 1 | 2 |  |
+| 0x4f8560 | 295 | 1 | 1 |  |
 | 0x4fe420 | 311 | 1 | 1 |  |
 | 0x4ecdf4 | 363 | 1 | 1 |  |
 | 0x4e8684 | 371 | 1 | 0 | ✓ |
@@ -330,7 +329,7 @@ ported code, see `ROADMAP.md`.
 | 0x509d10 | 612 | 1 | 3 |  |
 | 0x4e23a4 | 652 | 1 | 4 |  |
 | 0x4e1b84 | 715 | 1 | 3 |  |
-| 0x4ecb14 | 726 | 1 | 1 |  |
+| 0x4ecb14 | 726 | 1 | 0 | ✓ |
 | 0x4e1e54 | 743 | 1 | 3 |  |
 | 0x4e6744 | 769 | 1 | 0 | ✓ |
 | 0x4fe557 | 789 | 1 | 1 |  |
@@ -338,25 +337,25 @@ ported code, see `ROADMAP.md`.
 | 0x4e2824 | 892 | 1 | 0 | ✓ |
 | 0x4e9094 | 1039 | 1 | 3 |  |
 | 0x508660 | 1074 | 1 | 3 |  |
-| 0x4eab94 | 1101 | 1 | 2 |  |
+| 0x4eab94 | 1101 | 1 | 1 |  |
 | 0x4e8234 | 1102 | 1 | 0 | ✓ |
 | 0x4e8804 | 1173 | 1 | 1 |  |
 | 0x4ea0d4 | 1213 | 1 | 1 |  |
-| 0x4e5664 | 1299 | 1 | 3 |  |
+| 0x4e5664 | 1299 | 1 | 2 |  |
 | 0x4e9564 | 1315 | 1 | 7 |  |
 | 0x4e7c74 | 1414 | 1 | 3 |  |
-| 0x4ea594 | 1499 | 1 | 5 |  |
+| 0x4ea594 | 1499 | 1 | 4 |  |
 | 0x4e9a94 | 1556 | 1 | 4 |  |
 | 0x4e38b4 | 1639 | 1 | 2 |  |
-| 0x4e0334 | 1684 | 1 | 2 |  |
+| 0x4e0334 | 1684 | 1 | 1 |  |
 | 0x4e5b84 | 2034 | 1 | 1 |  |
-| 0x4f7bb0 | 2470 | 1 | 8 |  |
+| 0x4f7bb0 | 2470 | 1 | 7 |  |
 | 0x4e2cd4 | 2807 | 1 | 13 |  |
 | 0x4e4a44 | 2997 | 1 | 3 |  |
-| 0x4eafe4 | 3904 | 1 | 17 |  |
+| 0x4eafe4 | 3904 | 1 | 16 |  |
 | 0x4e6a54 | 4020 | 1 | 13 |  |
 | 0x4e09d4 | 4477 | 1 | 9 |  |
-| 0x4ecf64 | 24270 | 1 | 53 |  |
+| 0x4ecf64 | 24270 | 1 | 52 |  |
 
 ### settlement data + caravan logistics + diplomacy + building + naval ops (219)
 
@@ -440,7 +439,7 @@ ported code, see `ROADMAP.md`.
 | 0x5434e0 | 137 | 1 | 7 |  |
 | 0x5424d0 | 139 | 1 | 1 |  |
 | 0x543570 | 142 | 1 | 1 |  |
-| 0x53b440 | 143 | 1 | 2 |  |
+| 0x53b440 | 143 | 1 | 1 |  |
 | 0x539270 | 144 | 1 | 1 |  |
 | 0x540490 | 144 | 1 | 2 |  |
 | 0x53a010 | 145 | 1 | 0 | ✓ |
@@ -549,12 +548,12 @@ ported code, see `ROADMAP.md`.
 | 0x53c840 | 495 | 1 | 1 |  |
 | 0x53b850 | 496 | 1 | 5 |  |
 | 0x5513f0 | 497 | 1 | 5 |  |
-| 0x53a810 | 499 | 1 | 2 |  |
+| 0x53a810 | 499 | 1 | 1 |  |
 | 0x541ab0 | 521 | 1 | 5 |  |
 | 0x52ec50 | 564 | 1 | 0 | ✓ |
 | 0x53aa10 | 570 | 1 | 1 |  |
 | 0x53a3e0 | 575 | 1 | 0 | ✓ |
-| 0x53b1f0 | 580 | 1 | 3 |  |
+| 0x53b1f0 | 580 | 1 | 2 |  |
 | 0x53ba40 | 585 | 1 | 1 |  |
 | 0x540240 | 587 | 1 | 1 |  |
 | 0x51a070 | 590 | 1 | 2 |  |
@@ -575,11 +574,11 @@ ported code, see `ROADMAP.md`.
 | 0x542f10 | 1382 | 1 | 0 | ✓ |
 | 0x53df00 | 1401 | 1 | 2 |  |
 | 0x537670 | 1447 | 1 | 1 |  |
-| 0x514d40 | 1454 | 1 | 7 |  |
+| 0x514d40 | 1454 | 1 | 6 |  |
 | 0x5492d0 | 1646 | 1 | 0 | ✓ |
 | 0x557d10 | 1953 | 1 | 36 |  |
-| 0x53eec0 | 2115 | 1 | 7 |  |
-| 0x540520 | 2596 | 1 | 11 |  |
+| 0x53eec0 | 2115 | 1 | 6 |  |
+| 0x540520 | 2596 | 1 | 10 |  |
 | 0x522c70 | 3004 | 1 | 12 |  |
 
 ### NPC AI + hex pathfinding + map tile render + melee (71)

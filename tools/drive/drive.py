@@ -1313,8 +1313,9 @@ def cmd_ram(a):
 
 SCHED_NAMES = {1: "loan", 2: "election", 3: "child lottery", 5: "smuggler caught", 6: "weekly", 7: "feast",
                10: "auction", 13: "weather (daily)", 17: "contract", 18: "expedition return", 22: "broker",
-               26: "merchant walk", 27: "mission script", 32: "Diet", 46: "council motion", 49: "motion decided",
-               50: "Alderman mission", 53: "port reopen", 54: "building auction", 56: "re-election notice"}
+               26: "merchant walk", 27: "mission script", 32: "Diet", 33: "Hanse Day", 35: "boycott", 36: "blockade",
+               46: "council motion", 48: "Hanse Day event", 49: "motion decided", 50: "Alderman mission",
+               52: "pirate-hunt fleet", 53: "port reopen", 54: "building auction", 56: "re-election notice"}
 
 
 def cmd_sched(a):

@@ -14,12 +14,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **5527** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 1708
 - non-thunk engine functions total: 7235 (of 7812 incl. thunks)
-- touched: **407** (7.0% of engine-proper) — tested 362, ported 45
-- code bytes touched: **9.2%** (199,598 / 2,165,454 B of engine-proper)
-- unported: **6828**
+- touched: **412** (7.1% of engine-proper) — tested 367, ported 45
+- code bytes touched: **9.3%** (201,036 / 2,165,454 B of engine-proper)
+- unported: **6823**
 - orphan refs in src/ not in this table: 38 (34 are SGL-DLL `0x05*`, 4 other)
 
-## tested (362) — ported + host unit suite
+## tested (367) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -75,6 +75,8 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4d85c0 | sub_4D85C0 | 1126 | worldsave.h |
 | 0x4d8db0 | sub_4D8DB0 | 30 | ships.h |
 | 0x4d8dd0 | sub_4D8DD0 | 158 | worldsave.c, worldsave.h |
+| 0x4ec694 | sub_4EC694 | 101 | career.c, career.h |
+| 0x4ec864 | sub_4EC864 | 199 | career.c, career.h |
 | 0x4f39c0 | sub_4F39C0 | 21 | worldwrite.c |
 | 0x4f39e0 | sub_4F39E0 | 83 | worldwrite.c, worldwrite.h |
 | 0x4f3a40 | sub_4F3A40 | 133 | worldsave.c, worldsave.h |
@@ -88,11 +90,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4f6450 | sub_4F6450 | 27 | worldsave.c, worldsave.h |
 | 0x4f6cf0 | sub_4F6CF0 | 681 | worldwrite.c |
 | 0x4f6fa0 | merchant_core_read_4F6FA0 | 789 | worldsave.c, worldsave.h |
-| 0x4f73d0 | sub_4F73D0 | 178 | stats.h |
+| 0x4f73d0 | sub_4F73D0 | 178 | career.c, career.h, stats.h |
 | 0x4f8690 | trade_book_sale_4F8690 | 423 | trade_book.c, trade_book.h, trade_op.h |
 | 0x4f8840 | trade_book_purchase_4F8840 | 413 | trade_book.c, trade_book.h, trade_op.h |
 | 0x4f9050 | sub_4F9050 | 193 | ships.h |
 | 0x4f9220 | econ_merchant_favour_decay_4F9220 | 82 | econ_tick.c, econ_tick.h |
+| 0x4f9430 | sub_4F9430 | 286 | career.c, career.h |
 | 0x4f9580 | sub_4F9580 | 61 | stats.h |
 | 0x4f9670 | sub_4F9670 | 11 | worldwrite.c |
 | 0x4f9680 | sub_4F9680 | 229 | worldwrite.c, worldwrite.h |
@@ -223,6 +226,8 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x528070 | sub_528070 | 1319 | worldsave.c, worldsave.h |
 | 0x5287a0 | sub_5287A0 | 199 | worldwrite.c |
 | 0x528870 | town_block_c_528870 | 315 | worldsave.c, worldsave.h |
+| 0x529700 | sub_529700 | 748 | career.c, career.h |
+| 0x529f20 | sub_529F20 | 104 | career.c, career.h |
 | 0x529f90 | econ_tick_town_stat_529F90 | 133 | econ_tick.c, econ_tick.h |
 | 0x52a020 | econ_tick_town_monthly_52A020 | 123 | econ_tick.c, econ_tick.h |
 | 0x52a200 | sub_52A200 | 163 | worldwrite.c |
