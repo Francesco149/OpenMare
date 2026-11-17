@@ -2898,10 +2898,13 @@ static void test_sea_walk_dock_and_wreck(void)
     s.ships[w].status = SHIP_ST_SAILING;
     s.ships[w].health = 0;               /* the move step reports loss */
     s.ships[w].loss_arg = 0x99;
+    s.ships[w].counter = 0x40;           /* a convoy's countdown, culled with it */
     s.ships[w].next = SHIPS_NONE;
     s.sea_head = w;
     ships_tick(&s, &env, 66);
     EXPECT(s.ships[w].status == SHIP_ST_WRECK, "lost at sea");
+    EXPECT(s.ships[w].counter == 0x40,
+           "lost at sea keeps +0x138 (retail 0x506720; rd-demotion ship 114)");
     EXPECT(ES.loss_notice_calls == 1, "loss message built");
     EXPECT(ES.last_event_code == 0x16 && ES.last_event_merchant == 0,
            "crew-death operation posted");

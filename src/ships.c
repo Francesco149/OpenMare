@@ -3408,8 +3408,7 @@ static void sea_walk(ships_t *s, const ships_env_t *env, uint32_t tick)
                     env->view_invalidate(env->ctx);  /* FUN_00453df0 */
                 e->dirty |= SHIP_DIRTY_STATUS;
                 e->status = SHIP_ST_WRECK;
-                e->counter = 0;
-                e->health = 0;
+                e->health = 0;           /* retail leaves +0x138 as it was */
                 if (e->owner < env->merchant_count) {
                     e->target = SHIPS_NONE;
                     e->target2 = SHIPS_NONE;

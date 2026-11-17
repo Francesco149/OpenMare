@@ -7,6 +7,18 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-11-17 (ships_tick fix) — a culled convoy member keeps its counter
+
+- rd-demotion's hybrid failure was a `ships_tick` port bug. At tick 125832448 the convoy wear culls ship 114 (convoy 4,
+  health 1 → 0) onto the sea list at status 0x0f. On the next tick the sea walk's lost-at-sea branch (retail
+  `0x506720`) writes status 0x11 + health 0 and leaves +0x138 alone; the port also zeroed the counter (0x40 → 0).
+  Found with a live rd session at frame 23315 + a per-phase log in a full-rate shadow. Removed; regression check in
+  tests/test_ships.c; findings ships-convoys.md.
+- Evidence: rhost shadow `ships_tick` (ST_SAMPLE 1) 23,492 calls / rd-demotion, 0 divergences; replace `ships_tick`
+  alone + every hook group on bunker = bunker's pure retail; corpus --check --hybrid rd-demotion PASS on Windows.
+- Host note: on bunker, rd-demotion's pure retail ends at 91e2f401, but the Windows bless is f9fde13c. A bunker hybrid
+  "FAIL" against expected.json there is the host, not the port.
+
 ## 2026-11-17 (wave 19 + career port) — Hanse Day, a hideout lost; the career leaves ported
 
 - **`rd sched R [--type N]`**: the scheduler pool walked in due order with type names (wave 18's most-asked tool).
