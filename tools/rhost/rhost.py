@@ -1030,6 +1030,11 @@ def cmd_corpus(a):
         r = res.get(n, {})
         exp_p = os.path.join(SCEN, n, "expected.json")
         got = {k: r.get(k) for k in ("status", "frame", "rng", "state_sem", "fb")}
+        if (a.bless or (a.bless_missing and not os.path.exists(exp_p))) and (got["status"] != "ok" or not got["frame"]):
+            # never bless a run that did not finish (a stalled device at frame 0 once blessed 5 scenarios)
+            rows.append(f"{n}\tNOT blessed: status={got['status']} frame={got['frame']}")
+            bad += 1
+            continue
         if a.bless:
             json.dump(got, open(exp_p, "w"), indent=1)
             rows.append(f"{n}\tblessed")
