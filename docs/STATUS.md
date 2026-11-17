@@ -135,13 +135,13 @@ deterministic; port functions are verified against it on identical state.
   → `0x4ec864`), rd-overland-fail (the route let expire: letter 112, kind 5, a 28-day block), rd-overland-route
   (Cologne ↔ Bremen completed, barns, the 1347 Diet read), **rd-alderman-elected** (two more pirate hunts → merchant
   `+0x37` = 4, Lord Mayor re-elected, **Alderman at the 4 Sep 1348 Diet**, 15 votes to 9 — `save:649e03d79d3f`). The
-  career is complete. The Diet `0x4dbbd0` / picker `0x529700` / score `0x4f73d0` read (quirk #111: the score's base
+  career is complete; rd-found-town: **Windau founded**, 1,000 citizens + the wall, 18 Nov 1348 (`save:b9096ca98815`). The Diet `0x4dbbd0` / picker `0x529700` / score `0x4f73d0` read (quirk #111: the score's base
   term is town 0's). PROGRESS 2026-11-17 (wave 18).
 - ☐ **Bless waves 17 + 18 on Windows** (rd-alderman, rd-demotion, rd-med-contract, rd-mayor-term, rd-mission-lock,
-  rd-pirate-hunt, rd-overland-fail, rd-overland-route, rd-alderman-elected): on 2026-11-17 every Windows run stalled —
+  rd-pirate-hunt, rd-overland-fail, rd-overland-route, rd-alderman-elected, rd-found-town): on 2026-11-17 every Windows run stalled —
   real device at frame 0 (CreateDevice: desktop locked?), headless at the save load (~frame 575), the control rd-mayor
   too; C: had 1.3 GB free and four sshd processes had ~27,000 s CPU each (not ours to kill). Human queue item 0.
-- ☐ **★ NEXT:** found-town (kind 0) from `save:a6f18b24e77a` (wave 18 running: found-town-2); then the Alderman's
+- ☐ **★ NEXT:** the Alderman's
   powers from `save:649e03d79d3f` (the Alderman's office, a Diet in Lübeck 4 Sep 1349, the Hanse Day fines) and a pirate
   hideout (kind 3). Port the career code the corpus now reaches: the Diet `0x4dbbd0`, the type-50 handler `0x4eafe4`,
   `0x4ec354` / `0x4ec864` (port work in a worktree while drivers run).
