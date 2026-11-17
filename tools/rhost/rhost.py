@@ -301,9 +301,23 @@ def _die_with_parent():
         pass
 
 
+# a connection refused before the session started (sshd's MaxStartups throttling, a flaky wifi link): the remote
+# command never ran, so retrying is safe
+SSH_PRECONNECT = re.compile(r"kex_exchange_identification|Connection reset by peer|Connection closed by \S+ port|"
+                            r"Connection timed out during banner|ssh_exchange_identification")
+
+
+def _retrying(cmd, attempts=6, **kw):
+    for i in range(attempts):
+        r = subprocess.run(cmd, **kw)
+        if r.returncode != 255 or not SSH_PRECONNECT.search(r.stderr or "") or i == attempts - 1:
+            return r
+        time.sleep(1.5 * (i + 1))
+
+
 def ssh_win(ps, timeout=7200):
-    r = subprocess.run(["ssh", "-o", "BatchMode=yes", WIN, ps], text=True, capture_output=True, timeout=timeout,
-                       preexec_fn=_die_with_parent)
+    r = _retrying(["ssh", "-o", "BatchMode=yes", WIN, ps], text=True, capture_output=True, timeout=timeout,
+                  preexec_fn=_die_with_parent)
     err = "\n".join(l for l in r.stderr.splitlines() if not SSH_NOISE.search(l))
     if r.returncode != 0:
         raise SystemExit(f"ssh win failed ({r.returncode}): {ps[:300]}\n{err}")
@@ -311,8 +325,12 @@ def ssh_win(ps, timeout=7200):
 
 
 def scp(src, dst, recursive=False, check=True):
-    cmd = ["scp", "-q", "-o", "BatchMode=yes", "-o", "LogLevel=ERROR"] + (["-r"] if recursive else []) + [src, dst]
-    r = subprocess.run(cmd, text=True, capture_output=True)
+    cmd = ["scp", "-q", "-o", "BatchMode=yes", "-o", "LogLevel=ERROR", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4"] + (["-r"] if recursive else []) + [src, dst]
+    for i in range(5):     # a copy is idempotent: retry any failure (the link drops connections)
+        r = subprocess.run(cmd, text=True, capture_output=True)
+        if r.returncode == 0:
+            break
+        time.sleep(1.5 * (i + 1))
     if check and r.returncode != 0:
         raise SystemExit(f"scp failed: {' '.join(cmd)}\n{r.stderr}")
     return r.returncode == 0
