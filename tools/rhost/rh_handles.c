@@ -233,6 +233,30 @@ static MMRESULT WINAPI h_mmioClose(HMMIO h, UINT fl)
 }
 static LONG WINAPI h_mmioRead(HMMIO h, HPSTR b, LONG n) { return p_mmioRead(mm_real(h), b, n); }
 static LONG WINAPI h_mmioSeek(HMMIO h, LONG o, int w) { return p_mmioSeek(mm_real(h), o, w); }
+/* the shadow (rh_state.c rh_shadow_ex) rewinds both fake sequences with memory: the port phase must get the values
+ * retail's phase got (retail stores them: CWinThread's handle, VTO's HMMIO at its record +0x34 — rd-alderman-powers
+ * f9873, a letter's event video), so the real handles behind them are the port phase's (the retail phase's leak) */
+static HANDLE g_mark_real[FAKE_MAX];
+static HMMIO g_mark_mmio[MMIO_MAX];
+static uint32_t g_mark_mmio_next;
+uint32_t rh_handle_mark(void)
+{
+    EnterCriticalSection(&g_lk); uint32_t n = g_next; memcpy(g_mark_real, g_real, n * sizeof *g_real); LeaveCriticalSection(&g_lk);
+    g_mark_mmio_next = g_mmio_next;
+    memcpy(g_mark_mmio, g_mmio, g_mmio_next * sizeof *g_mmio);
+    return n;
+}
+void rh_handle_rewind(uint32_t n)
+{
+    EnterCriticalSection(&g_lk);
+    memcpy(g_real, g_mark_real, n * sizeof *g_real);
+    for (uint32_t k = n; k < g_next; k++) g_real[k] = NULL;
+    g_next = n;
+    LeaveCriticalSection(&g_lk);
+    memcpy(g_mmio, g_mark_mmio, g_mark_mmio_next * sizeof *g_mmio);
+    for (uint32_t k = g_mark_mmio_next; k < g_mmio_next; k++) g_mmio[k] = NULL;
+    g_mmio_next = g_mark_mmio_next;
+}
 void rh_handles_mmio_snap_register(void)
 {
     rh_snap_register("handles.mmio", g_mmio, sizeof g_mmio);

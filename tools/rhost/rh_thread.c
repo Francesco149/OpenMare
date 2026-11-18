@@ -113,6 +113,21 @@ static HANDLE WINAPI my_CreateThread(LPSECURITY_ATTRIBUTES sa, SIZE_T stack, LPT
     rh_log("thread: CreateThread(fn %p, arg %p, flags %lx) -> fiber %lx (frame %u)\n", (void *)fn, arg, (unsigned long)fl, (unsigned long)t->tid, g_frame);
     return t->ev;
 }
+/* the shadow rewinds the threads a shadowed call created with memory (rh_state.c rh_shadow_ex): the retail phase's
+ * fibers are dropped (their objects were rolled back), so the port phase's CreateThread gets the same slot + tid
+ * instead of a second fiber on the same object (rd-alderman-powers f9873: a letter's VTO.dll video thread twice —
+ * the survivor ran on a freed object, AV f10195). Their events stay open (rh_thread_owns: never reused). */
+int rh_thread_mark(void) { return g_nth; }
+void rh_thread_rewind(int n)
+{
+    if (g_cur || n > g_nth) return;
+    for (int i = n; i < g_nth; i++) {
+        if (g_th[i].fiber) DeleteFiber(g_th[i].fiber);
+        g_th[i].fiber = NULL; g_th[i].dead = 1; g_th[i].ev = NULL;
+    }
+    if (n < g_nth) rh_log("thread: shadow rewind drops %d fiber(s) (frame %u)\n", g_nth - n, g_frame);
+    g_nth = n;
+}
 static VOID WINAPI my_ExitThread(DWORD code)
 {
     rthread_t *t = g_cur;

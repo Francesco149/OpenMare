@@ -258,6 +258,8 @@ int rh_shadow_ex(const char *name, void (*retail)(void *), void (*port)(void *),
     if (!ms_pre) { ms_pre = malloc(rh_miles_state_size()); ms_ret = malloc(rh_miles_state_size()); }
     rh_miles_state_save(ms_pre);
     COPY_OUT(g_pre);
+    uint32_t hmark = rh_handle_mark();
+    int tmark = rh_thread_mark();
     g_shadow_depth++;
     retail(ctx);
     g_shadow_depth--;
@@ -278,6 +280,8 @@ int rh_shadow_ex(const char *name, void (*retail)(void *), void (*port)(void *),
     COPY_IN(g_pre);
     rh_heap_meta_restore(meta);
     rh_clock_restore(clk0);
+    rh_handle_rewind(hmark);
+    rh_thread_rewind(tmark);
     __asm__ volatile("fldcw %0" : : "m"(cw));
     g_shadow_depth++;
     g_port_phase = 1; g_abort_what = NULL;

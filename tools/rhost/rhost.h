@@ -158,6 +158,10 @@ void rh_handles_mmio_snap_register(void);
 long rh_handles_live(void);
 uint32_t rh_handles_issued(void);
 HANDLE rh_handle_fake(HANDLE real);
+uint32_t rh_handle_mark(void);         /* rh_shadow_ex: the fake sequence + table before the retail phase */
+void rh_handle_rewind(uint32_t mark);
+int  rh_thread_mark(void);             /* rh_shadow_ex: drop the fibers the retail phase created */
+void rh_thread_rewind(int mark);
 HANDLE rh_handle_real(HANDLE h);
 int  rh_views_reserve(void);
 int  rh_view_in(uint32_t v);

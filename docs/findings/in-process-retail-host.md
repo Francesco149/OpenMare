@@ -254,8 +254,13 @@ the port references 191 (14.3% of the hit bytes); SGL 516 of 2,280 (22.4% of byt
 
 - Save-chained scenarios: rh-voyage-1 (`record --from rh-trade-1`, pm127) is the first; its replays
   end with the live recording's disk state.
-- Shadow hooks so far only for pure functions; state-shadow (`rh_shadow_ex`) is ported from the
-  siblings but unexercised here.
+- State-shadow (`rh_shadow_ex`, rh_state.c) runs retail, rolls the state ranges + heap metadata + clock + Miles back,
+  runs the port, compares. **Host-side sequences retail stores must roll back too** (2026-11-18): the fake kernel
+  handle and HMMIO sequences (`rh_handle_mark` / `rh_handle_rewind`, rh_handles.c) and the fibers the retail phase
+  created (`rh_thread_mark` / `rh_thread_rewind`, rh_thread.c — dropped, their events stay open). Without it a shadowed
+  call that sends a letter started VTO.dll's event-video thread twice on one object (the Hanse Day `0x4dc1f0`'s phase 0,
+  rd-alderman-powers f9873: the survivor AV'd at f10195), and the port phase's HMMIO token was one higher (VTO's record
+  +0x34: a 1-dword divergence). The log says `thread: shadow rewind drops N fiber(s)`.
 - No port-side determinism yet (port↔retail by frame number, `portshots`).
 - No wine target, no D3D/SGL stream capture from rhost for the trace viewer.
 - MSVC6 CRT small-block-heap block reuse can carry stale bytes (OpenSummoners' site D); not seen
