@@ -7,6 +7,18 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-11-18 — the Accept set-up (0x4ebf54) and the offer validity (0x532c50) ported
+
+- **Ported (`src/career.c`, tests/test_career.c 82 checks):** `career_accept_setup` (per-kind deadlines, the route
+  table `0x672bf8`, the route towns' 0x8000 flag, a founded town's founder `+0x6f1` + type-57 record, the chronicles
+  with the Alderman's name `0x5333c0` and retail's calendar `0x5311d0`) and `career_offer_valid`. The mission
+  handler's seams take the port's versions when those hooks are in replace mode. economy-records.md "The Accept set-up …".
+- **Evidence:** shadow accept 9 calls / 5 scenarios (kinds 0–3), offer_valid 1,127 / 10, 0 divergences; hybrid PASS
+  88/88 on Windows, then 10/10 on the mission scenarios with the seams routed through the port.
+- **Host note:** the wired address of `ssh win` was unreachable (`RHOST_WIN=win-wifi` worked), and 25 real-device runs
+  died with `SetDisplayMode failed` mid-batch (the desktop's display went away); they passed on a rerun.
+- **Next (FRONT ★):** the rank review `0x4f75f0` (1.4 KB, x87), the Hanse Day follow-ups `0x4e09d4` (4.5 KB).
+
 ## 2026-11-18 — the Alderman missions ported (0x4eafe4 + 0x4ec354); quirk #114
 
 - **Ported (`src/career.c`, tests/test_career.c 59 checks):** the Alderman-mission handler `0x4eafe4` (scheduler type
