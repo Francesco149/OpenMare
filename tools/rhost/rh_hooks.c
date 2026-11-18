@@ -1236,8 +1236,14 @@ static void dt_notice(void *c, uint8_t m, uint16_t town, uint16_t code, uint16_t
 static void dt_letter(void *c, uint16_t code, uint16_t m, uint16_t town)
 { (void)c; if (code == 37) rh_letter(code, m, town, 0x6dd750u, 0x6dd751u); else rh_letter(code, m, town, 0x6dd752u, 0x6dd753u); }
 static void dt_player_elected(void *c) { (void)c; ((void (__attribute__((thiscall)) *)(void *))(uintptr_t)0x5499f0u)((void *)0x6df2f0u); }
+static void __attribute__((thiscall)) w_rank_review(void *m, int town);
 static void dt_rank_review(void *c, uint8_t m, uint8_t town)
-{ (void)c; ((void (__attribute__((thiscall)) *)(void *, int))(uintptr_t)0x4f75f0u)((void *)(uintptr_t)(G32(0x6de4a0u + 0x78) + m * 0x650u), town); }
+{
+    (void)c;
+    void *mp = (void *)(uintptr_t)(G32(0x6de4a0u + 0x78) + m * 0x650u);
+    if (rh_hook_find("career_rank_review")->mode == 2) { w_rank_review(mp, town); return; }
+    ((void (__attribute__((thiscall)) *)(void *, int))(uintptr_t)0x4f75f0u)(mp, town);
+}
 static void dt_result_text(void *c, uint8_t *slots, uint8_t *cast, uint8_t old_town, uint8_t town)
 { (void)c; ((void (__attribute__((cdecl)) *)(void *, void *, int, int))(uintptr_t)0x5299f0u)(slots, cast, old_town, town); }
 static void dt_port(void *c)
@@ -1449,6 +1455,44 @@ static uint32_t __attribute__((thiscall)) w_offer_valid(void *gwp, uint32_t idx)
     return r;
 }
 
+/* ---- FUN_004f75f0 the rank review (src/career.c) ----
+ * __thiscall on a merchant, (town), retn 4; no return value. Writes the merchant's rank bytes, +0x37, +0x24; the
+ * chronicle (0x51a850 + 0x4d6530) and the offers 0x5326e0 are retail's own calls. Shadow: rh_shadow_ex. */
+typedef struct { void *m; int town; } rr_ctx_t;
+#define RR_PER_FRAME 64u
+static void rr_offers(void *c) { (void)c; ((char (__attribute__((thiscall)) *)(void *))(uintptr_t)0x5326e0u)((void *)0x6de4a0u); }
+static void rr_retail(void *c) { rr_ctx_t *t = c; ((void (__attribute__((thiscall)) *)(void *, int))(uintptr_t)0x4f75f0u)(t->m, t->town); }
+static void rr_port(void *c)
+{
+    rr_ctx_t *t = c;
+    gameworld_t gw = gw_view();
+    gw.town_count = G32(0x6de4a0u + 0x10);
+    rank_env_t env = { t, am_chronicle, rr_offers };
+    career_rank_review(t->m, (uint32_t)t->town, &gw, G8(0x6de52du), G8(0x6de52eu), (const uint8_t *)(uintptr_t)G32(0x6dd730u),
+                       G16(0x6dd736u), G32(0x6df31cu), &env);
+}
+static void __attribute__((thiscall)) w_rank_review(void *m, int town)
+{
+    hook_t *h = rh_hook_find("career_rank_review");
+    h->calls++;
+    rr_ctx_t c = { m, town };
+    if (h->mode == 2) { rr_port(&c); return; }
+    if (rh_in_shadow()) { rr_retail(&c); return; }
+    /* the new-game set-up reviews every merchant × town ~5k times in one frame: a shadow each would starve the
+     * 60 s present watchdog. Shadow the first RR_PER_FRAME calls of a frame, run the rest as retail (counted). */
+    static uint32_t rr_frame = 0xffffffffu, rr_n;
+    if (rr_frame != g_frame) {
+        if (rr_n > RR_PER_FRAME) rh_log("%s: f%u ran %u calls past the per-frame shadow cap as retail\n", h->name, rr_frame, rr_n - RR_PER_FRAME);
+        rr_frame = g_frame; rr_n = 0;
+    }
+    if (++rr_n > RR_PER_FRAME) { rr_retail(&c); return; }
+    uint32_t rank = ((const uint8_t *)m)[0x39c + (uint32_t)town];
+    char why[512];
+    int d = rh_shadow_ex(h->name, rr_retail, rr_port, &c, why, sizeof why);
+    if (d > 0) rh_hook_diverged(h, "town %d rank %u — %s", town, rank, why);
+    else if (d < 0) { h->skipped++; rh_log("%s skipped (f%u town %d): %s\n", h->name, g_frame, town, why); }
+}
+
 static hook_t HOOKS[] = {
     { "econ_price_sell", 0x52e1d0u, (void *)w_econ_sell, (void *)w_econ_sell, 0, 0, 0, 0, "" },
     { "econ_price_buy",  0x52e430u, (void *)w_econ_buy,  (void *)w_econ_buy,  0, 0, 0, 0, "" },
@@ -1479,6 +1523,7 @@ static hook_t HOOKS[] = {
     { "career_alderman_mission", 0x4eafe4u, (void *)w_alderman_mission_entry, (void *)w_alderman_mission_entry, 0, 0, 0, 0, "" },
     { "career_offer_valid", 0x532c50u, (void *)w_offer_valid, (void *)w_offer_valid, 0, 0, 0, 0, "" },
     { "career_accept_setup", 0x4ebf54u, (void *)w_accept_setup, (void *)w_accept_setup, 0, 0, 0, 0, "" },
+    { "career_rank_review", 0x4f75f0u, (void *)w_rank_review, (void *)w_rank_review, 0, 0, 0, 0, "" },
     /* the save writer (rh_wwcheck.c): shadow = compare-after thunk, replace = the port */
     { "ww_pat", 0x549cc0u, (void *)rh_ww_pat, (void *)rh_wwr_pat, 0, 0, 0, 0, "", 0 },
     { "ww_pat_size", 0x549c60u, (void *)rh_ww_pat_size, (void *)rh_wwr_patsz, 0, 0, 0, 0, "", 0 },

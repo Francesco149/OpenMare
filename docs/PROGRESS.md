@@ -7,6 +7,22 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-11-18 — the rank review (0x4f75f0) ported
+
+- **Ported (`src/career.c`, tests/test_career.c 95 checks):** `career_rank_review` + the rank letter `0x4f7510` + the
+  letter lookup `0x4d7ac0`. "Self" is the owner byte of the merchant's first office (`office+0x2c4`), not his index;
+  the Hanse letter (chronicle 109, the offers `0x5326e0`) gates on the score at ≥ 120; the rank letter is sent once per
+  level. The Diet's rank-review seam takes the port in replace mode. economy-records.md "The rank review … ported".
+- **rhost:** the new-game set-up reviews every merchant × town ~9.5k times in frame 311; a shadow per call starved the
+  60 s present watchdog (16 new-game scenarios "stalled"). The hook shadows the first 64 calls of a frame and runs the
+  rest as retail (logged).
+- **Evidence:** rhost shadow career_rank_review 515,138 calls / 87 scenarios, 0 divergences; replace: corpus --check
+  --hybrid on Windows PASS 88/88.
+- **Host notes:** maximus OOM'd once mid-verify (the batch stopped cleanly); `ssh win` reachable only as `win-wifi`;
+  the box briefly sat at 13 sshd (busy siblings, none spinning, C: 407 GB free) and the guard held our run until it
+  dropped.
+- **Next (FRONT ★):** the Hanse Day follow-ups `0x4e09d4` (types 35 / 36 / 52, 4.5 KB).
+
 ## 2026-11-18 — the Accept set-up (0x4ebf54) and the offer validity (0x532c50) ported
 
 - **Ported (`src/career.c`, tests/test_career.c 82 checks):** `career_accept_setup` (per-kind deadlines, the route

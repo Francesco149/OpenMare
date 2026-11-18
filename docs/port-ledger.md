@@ -14,12 +14,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **5527** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 1708
 - non-thunk engine functions total: 7235 (of 7812 incl. thunks)
-- touched: **420** (7.3% of engine-proper) — tested 375, ported 45
-- code bytes touched: **9.7%** (210,049 / 2,165,454 B of engine-proper)
-- unported: **6815**
+- touched: **423** (7.3% of engine-proper) — tested 378, ported 45
+- code bytes touched: **9.8%** (211,710 / 2,165,454 B of engine-proper)
+- unported: **6812**
 - orphan refs in src/ not in this table: 38 (34 are SGL-DLL `0x05*`, 4 other)
 
-## tested (375) — ported + host unit suite
+## tested (378) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -69,6 +69,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4d62b0 | sub_4D62B0 | 150 | worldwrite.c, worldwrite.h |
 | 0x4d6350 | worldsave_pendops_read_4D6350 | 343 | worldsave.c, worldsave.h |
 | 0x4d6530 | sub_4D6530 | 326 | ships.h |
+| 0x4d7ac0 | sub_4D7AC0 | 70 | career.c, career.h |
 | 0x4d8080 | sub_4D8080 | 106 | worldwrite.c, worldwrite.h |
 | 0x4d80f0 | sub_4D80F0 | 229 | worldwrite.c, worldwrite.h |
 | 0x4d81e0 | worldsave_timerops_read_4D81E0 | 825 | worldsave.c, worldsave.h |
@@ -96,6 +97,8 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4f6cf0 | sub_4F6CF0 | 681 | worldwrite.c |
 | 0x4f6fa0 | merchant_core_read_4F6FA0 | 789 | worldsave.c, worldsave.h |
 | 0x4f73d0 | sub_4F73D0 | 178 | career.c, career.h, stats.h |
+| 0x4f7510 | sub_4F7510 | 220 | career.c, career.h |
+| 0x4f75f0 | sub_4F75F0 | 1371 | career.c, career.h |
 | 0x4f8690 | trade_book_sale_4F8690 | 423 | trade_book.c, trade_book.h, trade_op.h |
 | 0x4f8840 | trade_book_purchase_4F8840 | 413 | trade_book.c, trade_book.h, trade_op.h |
 | 0x4f9050 | sub_4F9050 | 193 | ships.h |

@@ -386,6 +386,65 @@ int main(void)
         w32(AT + GAMEWORLD_TOWN_STRIDE, TOWN_POPULATION, 1500);
         EXPECT(career_offer_valid(&pp, 2, 0, &ag, rows, &sh) == 0, "kind 4: half reached");
     }
+    {   /* the rank review FUN_004f75f0 (+ the rank letter 0x4f7510, the letter lookup 0x4d7ac0) */
+        static uint8_t RT[3 * GAMEWORLD_TOWN_STRIDE], RM[2 * GAMEWORLD_MERCHANT_STRIDE], OF[2 * GAMEWORLD_OFFICE_STRIDE];
+        static uint8_t LT[4 * 16];
+        gameworld_t rg = { 0 };
+        rg.towns = RT; rg.town_count = 3; rg.merchant_count = 2; rg.merchants = RM; rg.offices = OF; rg.offices_count = 2;
+        uint8_t *m = RM + GAMEWORLD_MERCHANT_STRIDE;
+        w16(m, MERCH_OFFICE_HEAD, 1); OF[GAMEWORLD_OFFICE_STRIDE + OFFICE_OWNER] = 1;
+        m[MERCH_HOME] = 0; m[0x1c] = 0x11; m[0x1d] = 0x22;
+        for (int t = 0; t < 3; t++) RT[t * GAMEWORLD_TOWN_STRIDE + TOWN_MAYOR] = 0xfe;
+        int offers = 0;
+        rank_env_t env = { &offers, am_chron, 0 };
+        memset(am_n, 0, sizeof am_n);
+        uint8_t *rk = m + MERCH_HOME_RANK;
+        career_rank_review(m, 0, &rg, 1, 2, LT, 4, 0, &env);
+        EXPECT(rk[0] == 7 && rk[1] == 7 && rk[2] == 7, "Alderman: all 7");
+        memset(rk, 0, 3);
+        wf(m, MERCH_REP, 6.99f);
+        career_rank_review(m, 0, &rg, 0xfc, 2, LT, 4, 0, &env);
+        EXPECT(rk[0] == 0 && am_n[3] == 0, "rep < 7: nothing");
+        wf(m, MERCH_REP, 7.0f); w32(m, MERCH_VALUE, 99999);
+        for (int i = 0; i < 4; i++) w16(LT + i * 16, 6, 0xffff);
+        w16(m, MERCH_LETTER_HEAD, 0xffff);
+        career_rank_review(m, 0, &rg, 0xfc, 2, LT, 4, 0, &env);
+        EXPECT(rk[0] == 0 && am_n[3] == 2 && am_chr[4] == 95 && rd16t(am_chr + 10) == 1 && rd16t(am_chr + 8) == 1 && am_chr_to == 1,
+               "value short: the rank letter 94 + 95 (n %d, kind %u)", am_n[3], am_chr[4]);
+        w16(m, MERCH_LETTER_HEAD, 2); LT[2 * 16 + 4] = 95; w16(LT + 2 * 16, 10, 1);
+        career_rank_review(m, 0, &rg, 0xfc, 2, LT, 4, 0, &env);
+        EXPECT(am_n[3] == 2, "letter already held: none");
+        w32(m, MERCH_VALUE, 100000);
+        career_rank_review(m, 0, &rg, 0xfc, 2, LT, 4, 0, &env);
+        EXPECT(rk[0] == 1 && am_n[3] == 2 && m[0x24] == 0, "home: rank 1, no chronicle");
+        wf(m, MERCH_REP + 4, 7.0f);
+        career_rank_review(m, 1, &rg, 0xfc, 2, LT, 4, 0, &env);
+        EXPECT(rk[1] == 1 && m[0x24] == 1 && am_n[3] == 3 && am_chr[4] == 0x82 && am_chr[5] == 1 && rd16t(am_chr + 10) == 1,
+               "away: rank 1 + the chronicle 0x82");
+        rk[1] = 2; wf(m, MERCH_REP + 4, 99.0f); w32(m, MERCH_VALUE, 1000000);
+        career_rank_review(m, 1, &rg, 0xfc, 2, LT, 4, 0, &env);
+        EXPECT(rk[1] == 2, "rank 2 without the town bit: nothing");
+        w32(m, MERCH_RANK_TOWNS, 2);
+        career_rank_review(m, 1, &rg, 0xfc, 2, LT, 4, 0, &env);
+        EXPECT(rk[1] == 3, "rank 2 → 3 with the bit");
+        rk[1] = 7; career_rank_review(m, 1, &rg, 0xfc, 2, LT, 4, 0, &env);
+        EXPECT(rk[1] == 5, "7 → 5 with the bit");
+        rk[2] = 7; career_rank_review(m, 2, &rg, 0xfc, 2, LT, 4, 0, &env);
+        EXPECT(rk[2] == 2, "7 → 2 without");
+        rk[2] = 6; career_rank_review(m, 2, &rg, 0xfc, 2, LT, 4, 0, &env);
+        EXPECT(rk[2] == 5, "6 → 5");
+        /* the mayor: rank 6 + the Hanse letter gate (score from town 0's rep: 2·rep0 here, every flag clear) */
+        RT[2 * GAMEWORLD_TOWN_STRIDE + TOWN_MAYOR] = 1; rk[2] = 0;
+        wf(m, MERCH_REP, 59.9f);
+        int n0 = am_n[3];
+        career_rank_review(m, 2, &rg, 0xfc, 2, LT, 4, 1, &env);
+        EXPECT(rk[2] == 6 && m[MERCH_CANDIDATE] == 0 && am_n[3] == n0, "mayor: 6, score 119 < 120");
+        wf(m, MERCH_REP, 60.0f);
+        RT[2 * GAMEWORLD_TOWN_STRIDE + 0x6d4 + 3] = 0x33; RT[2 * GAMEWORLD_TOWN_STRIDE + 0x6d8 + 3] = 0x44;
+        career_rank_review(m, 2, &rg, 0xfc, 2, LT, 4, 1, &env);
+        EXPECT(m[MERCH_CANDIDATE] == 1 && am_n[3] == n0 + 1 && am_chr[4] == 109 && am_chr[5] == 2 && am_chr[8] == 4
+               && am_chr[9] == 0x33 && am_chr[10] == 0x44 && am_chr[12] == 0x11, "mayor: the Hanse letter 109");
+    }
     printf("test_career: %d/%d checks passed\n", checks - fails, checks);
     return fails != 0;
 }

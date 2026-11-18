@@ -271,4 +271,36 @@ void career_accept_setup(const sched_ref_t *s, uint16_t idx, const gameworld_t *
 int career_offer_valid(uint8_t *const *pool, uint16_t sched_count, uint32_t idx, const gameworld_t *gw,
                        const uint8_t *town_rows, const ships_ref_t *sh);
 
+/* FUN_004f75f0 (thiscall merchant, town; retn 4) — the rank review: the merchant's rank byte +0x39c[town]. Callers:
+ * the Diet 0x4dbbd0, 0x4f7bb0, the mayor election 0x528e60, 0x53a810. `self` = the owner byte (+0x2c4) of the office
+ * at the merchant's office head +0xc (0 when that index ≥ the office count) — his own index in practice.
+ *  self == the Alderman: every town's rank := 7.
+ *  self == town +0x6f1 (the mayor): rank := 6; while +0x37 == 0 and (int16) score 0x4f73d0 ≥ 120 (u8 0x6737b8):
+ *    +0x37 := 1, the offers 0x5326e0(GAME_WORLD) when 0x6df31c == 0, and for a human the chronicle 109 to self (+5
+ *    the Alderman's town; a citizen Alderman: +8 = 4, +9 / +10 his town's name bytes +0x6d4 / +0x6d8 [3 − (a & 3)];
+ *    +11 title, +12 / +13 the name bytes +0x1c / +0x1d).
+ *  else by the rank r, b = +0x468 bit town, rep = +0x2fc[town] (f32):
+ *    0: rep ≥ 7: value +0x46c ≥ 100000 → 1, and for a town ≠ home and a human: +0x24++, the chronicle 0x82 to self
+ *       (+5 town, w8 title, w10 home rank, w12 / w14 the name bytes); else the rank letter 1.
+ *    1: rep ≥ 12, value ≥ 200000 → 2, else letter 2.  2: b, rep ≥ 20, 300000 → 3 / letter 3.
+ *    3: b, rep ≥ 40, 500000 → 4 / letter 4.  4: b, rep ≥ 60, 900000 → 5 / letter 5.  5: nothing.  6: → 5.
+ *    7: → b ? 5 : 2.  > 7: nothing.
+ *  The rank letter n (FUN_004f7510): town == home, a human, and no kind-95 letter with w10 == n in his letter list
+ *  (FUN_004d7ac0: 16-byte records of 0x6dd730 from merchant +0xa, +6 next) → the chronicles 94 then 95 to self (+5
+ *  home, w8 self, w10 n, w12 / w14 the name bytes).
+ * `letters` / `letters_size` = 0x6dd730's +0 / +6; `offers_gate` = 0x6df31c. */
+typedef struct {
+    void *ctx;
+    void (*chronicle)(void *ctx, int32_t to, const uint8_t rec[16]);     /* as mission_env_t's */
+    void (*offers)(void *ctx);                                           /* 0x5326e0(GAME_WORLD) */
+} rank_env_t;
+#define MERCH_OFFICE_HEAD   0x0cu   /* u16 */
+#define MERCH_LETTER_HEAD   0x0au   /* u16: the head of his letters in 0x6dd730 */
+#define MERCH_REP           0x2fcu  /* f32 [town] */
+#define MERCH_RANK_TOWNS    0x468u  /* u32: bit town */
+#define OFFICE_OWNER        0x2c4u  /* u8 */
+int career_has_rank_letter(const uint8_t *letters, uint16_t letters_size, uint32_t head, uint32_t level);
+void career_rank_review(uint8_t *merchant, uint32_t town, const gameworld_t *gw, uint8_t alderman, uint8_t alderman_town,
+                        const uint8_t *letters, uint16_t letters_size, uint32_t offers_gate, const rank_env_t *env);
+
 #endif

@@ -978,6 +978,27 @@ Both scheduler handlers keep their phase in the **low byte of the record's due t
   rd-pirate-hunt: kinds 0–3; kind 4 not reached by the corpus), career_offer_valid 1,127 calls / 10 scenarios, 0
   divergences.
 
+## The rank review `0x4f75f0` ported (2026-11-18, `src/career.c`)
+
+`career_rank_review` (+ the rank letter `0x4f7510` and the letter lookup `0x4d7ac0`; spec in career.h). Read from the
+code, adding to "The monthly rank review" above:
+- **Who "self" is:** the review compares the Alderman byte and the town's mayor `+0x6f1` with the OWNER byte
+  (`office+0x2c4`) of the office at the merchant's office head `+0xc`, not with the merchant's index — the same thing
+  while he owns an office; with no office (head ≥ the office count) it is 0, i.e. merchant 0's identity.
+- **The Hanse letter (the mayor branch)** needs `(int16) S ≥ 120` (the .rdata byte `0x6737b8`), S = `0x4f73d0`'s
+  score (quirk #111). It sets `+0x37` := 1, calls the offer generator `0x5326e0` while `0x6df31c` == 0, and for a
+  human sends chronicle 109 to him: +5 the Alderman's town, +8 = 4 with the town's placeholder name bytes for a
+  citizen Alderman (+8..+10 stay 0 for a merchant Alderman), +11 his title, +12 / +13 his name bytes.
+- **Rank 0 → 1 away from home** (a human): `+0x24` += 1 and chronicle 0x82 (w8 title, w10 the HOME rank, the name
+  bytes). At home nothing is sent.
+- **The rank letter** (`0x4f7510`, value short of the step's threshold) goes only for the home town and a human, and
+  only once per level: it walks his letters (pool `0x6dd730` from merchant `+0xa`) for a kind-95 record with w10 == the
+  level; none → chronicles 94 then 95 (one record, the kind byte rewritten between).
+- The rep tests are `fcomp` m32 against .rdata floats 7 / 12 / 20 / 40 / 60 (C0 → skip, so NaN skips); the value
+  tests are signed.
+- Evidence: rhost shadow 515,138 calls / 87 scenarios, 0 divergences (the new-game burst at frame 311 shadowed 64 per
+  frame, the rest run as retail); hybrid PASS 88/88.
+
 ## A pirate hideout attacked and lost (Alderman mission kind 3; probe wave 19, 2026-11-17: rd-pirate-hideout)
 
 `save:a6ddc058987c` (9 Oct 1347, `+0x37` = 2) → `save:dbc28cae2241` (`hideout`, 13 Nov 1347, failed; `+0x37` 2).

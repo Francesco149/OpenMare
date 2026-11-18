@@ -3950,7 +3950,7 @@ of favour (every town) — which is why rd-alderman's and rd-alderman-elected's 
 citizen-mayor town (score 200) and takes slot 0 of the Diet.
 
 > 📍 `0x4f73d0` ported: `src/career.c` career_hanse_score (fixed index 0; rhost shadow 0 divergences). The rank
-> review's mayor branch `0x4f75f0` is not ported yet.
+> review `0x4f75f0` (career_rank_review, 2026-11-18) gates the Hanse letter on the same score.
 
 ## 112. The Diet's candidate list gives every town candidate rank 6 or 7 by a stale register
 

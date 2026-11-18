@@ -9,7 +9,7 @@ OpenMare's src/ is still a thin drop-in shell, so this set is small today and gr
 ported code, see `ROADMAP.md`.
 
 - frontier functions: **562**
-- of those, zero-dependency **leaves: 230** (recommended order below)
+- of those, zero-dependency **leaves: 231** (recommended order below)
 
 ## Leaf shortlist — portable today (top 40 by ported-caller count)
 
@@ -286,7 +286,7 @@ ported code, see `ROADMAP.md`.
 | 0x4dfd44 | 1499 | 1 | 1 |  |
 | 0x4deba0 | 4340 | 1 | 6 |  |
 
-### contract bytecode VM + town economy + char mgmt + world tick + ships (69)
+### contract bytecode VM + town economy + char mgmt + world tick + ships (68)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -346,21 +346,20 @@ ported code, see `ROADMAP.md`.
 | 0x4ea0d4 | 1213 | 1 | 1 |  |
 | 0x4e5664 | 1299 | 1 | 2 |  |
 | 0x4e9564 | 1315 | 1 | 7 |  |
-| 0x4f75f0 | 1371 | 1 | 2 |  |
 | 0x4e7c74 | 1414 | 1 | 3 |  |
 | 0x4ea594 | 1499 | 1 | 4 |  |
 | 0x4e9a94 | 1556 | 1 | 4 |  |
 | 0x4e38b4 | 1639 | 1 | 2 |  |
 | 0x4e0334 | 1684 | 1 | 1 |  |
 | 0x4e5b84 | 2034 | 1 | 1 |  |
-| 0x4f7bb0 | 2470 | 1 | 7 |  |
+| 0x4f7bb0 | 2470 | 1 | 6 |  |
 | 0x4e2cd4 | 2807 | 1 | 13 |  |
 | 0x4e4a44 | 2997 | 1 | 3 |  |
 | 0x4e6a54 | 4020 | 1 | 13 |  |
 | 0x4e09d4 | 4477 | 1 | 9 |  |
 | 0x4ecf64 | 24270 | 1 | 51 |  |
 
-### settlement data + caravan logistics + diplomacy + building + naval ops (224)
+### settlement data + caravan logistics + diplomacy + building + naval ops (225)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -554,7 +553,7 @@ ported code, see `ROADMAP.md`.
 | 0x53c840 | 495 | 1 | 1 |  |
 | 0x53b850 | 496 | 1 | 5 |  |
 | 0x5513f0 | 497 | 1 | 5 |  |
-| 0x53a810 | 499 | 1 | 1 |  |
+| 0x53a810 | 499 | 1 | 0 | ✓ |
 | 0x541ab0 | 521 | 1 | 5 |  |
 | 0x52ec50 | 564 | 1 | 0 | ✓ |
 | 0x53aa10 | 570 | 1 | 1 |  |
@@ -578,6 +577,7 @@ ported code, see `ROADMAP.md`.
 | 0x52a360 | 1122 | 1 | 4 |  |
 | 0x541d70 | 1133 | 1 | 12 |  |
 | 0x53c2c0 | 1358 | 1 | 2 |  |
+| 0x5326e0 | 1369 | 1 | 3 |  |
 | 0x542f10 | 1382 | 1 | 0 | ✓ |
 | 0x53df00 | 1401 | 1 | 2 |  |
 | 0x537670 | 1447 | 1 | 1 |  |

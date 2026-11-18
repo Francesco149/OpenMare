@@ -901,3 +901,103 @@ int career_offer_valid(uint8_t *const *pool, uint16_t sched_count, uint32_t idx,
         return 1;
     }
 }
+
+/* FUN_004d7ac0 — asm 0x4d7ac0..0x4d7b05: i from head while i < size (u16 compare): kind +4 == 95 && u16 +10 == level. */
+int career_has_rank_letter(const uint8_t *letters, uint16_t letters_size, uint32_t head, uint32_t level)
+{
+    for (uint32_t i = head; i < letters_size; i = rd16(letters + i * 16u + 6)) {
+        const uint8_t *r = letters + i * 16u;
+        if (r[4] == 95 && rd16(r + 10) == level) return 1;
+    }
+    return 0;
+}
+
+/* FUN_004f7510 — asm 0x4f7510..0x4f75eb; one record, +4 rewritten between the two sends. */
+static void rank_letter(const uint8_t *m, uint8_t self, uint32_t town, uint16_t level, const uint8_t *letters,
+                        uint16_t letters_size, const rank_env_t *env)
+{
+    if (town != m[MERCH_HOME] || !is_human(m)) return;
+    if (career_has_rank_letter(letters, letters_size, rd16(m + MERCH_LETTER_HEAD), level)) return;
+    uint8_t rec[16];
+    memset(rec, 0, 16);
+    rec[5] = m[MERCH_HOME];
+    wr16(rec + 8, self);
+    wr16(rec + 10, level);
+    wr16(rec + 12, m[0x1c]);
+    wr16(rec + 14, m[0x1d]);
+    rec[4] = 94;
+    env->chronicle(env->ctx, self, rec);
+    rec[4] = 95;
+    env->chronicle(env->ctx, self, rec);
+}
+
+/* FUN_004f75f0 — asm 0x4f75f0..0x4f7b4b. The town compares are the full dword; the bit is `1 << cl`. The rep tests are
+ * fcomp m32 + `test ah, 1` (C0): skipped when rep < c or unordered. The value tests are signed (`jl`). The score gate
+ * is `cmp cx, ax; jg` with cx the zero-extended byte 0x6737b8 (.rdata 120). */
+void career_rank_review(uint8_t *m, uint32_t town, const gameworld_t *gw, uint8_t alderman, uint8_t alderman_town,
+                        const uint8_t *letters, uint16_t letters_size, uint32_t offers_gate, const rank_env_t *env)
+{
+    uint16_t oi = rd16(m + MERCH_OFFICE_HEAD);
+    uint8_t self = oi < gw->offices_count ? gw->offices[oi * GAMEWORLD_OFFICE_STRIDE + OFFICE_OWNER] : 0;
+    uint8_t *rank = m + MERCH_HOME_RANK;
+    if (alderman == self) {
+        for (uint32_t i = 0; i < gw->town_count; i++) rank[i] = 7;
+        return;
+    }
+    if (town_at(gw, town)[TOWN_MAYOR] == self) {
+        rank[town] = 6;
+        if (m[MERCH_CANDIDATE] != 0) return;
+        if ((int16_t)career_hanse_score(m, gw) < 120) return;
+        m[MERCH_CANDIDATE] = 1;
+        if (offers_gate == 0) env->offers(env->ctx);
+        if (!is_human(m)) return;
+        uint8_t rec[16];
+        memset(rec, 0, 16);
+        rec[4] = 109;
+        rec[5] = alderman_town;
+        if (alderman >= gw->merchant_count) {
+            const uint8_t *t = town_at(gw, alderman_town) + (3u - (alderman & 3u));
+            rec[8] = 4;
+            rec[9] = t[0x6d4];
+            rec[10] = t[0x6d8];
+        }
+        rec[11] = career_merchant_title(m);
+        rec[12] = m[0x1c];
+        rec[13] = m[0x1d];
+        env->chronicle(env->ctx, self, rec);
+        return;
+    }
+    uint32_t flags;
+    memcpy(&flags, m + MERCH_RANK_TOWNS, 4);
+    int bit = (flags & (1u << (town & 31u))) != 0;
+    float rep = rf(m, MERCH_REP + 4u * town);
+    int32_t value;
+    memcpy(&value, m + MERCH_VALUE, 4);
+    static const float need_rep[5] = { 7.0f, 12.0f, 20.0f, 40.0f, 60.0f };
+    static const int32_t need_value[5] = { 100000, 200000, 300000, 500000, 900000 };
+    uint8_t r = rank[town];
+    switch (r) {
+    case 0: case 1: case 2: case 3: case 4:
+        if (r >= 2 && !bit) return;
+        if (!(rep >= need_rep[r])) return;
+        if (value < need_value[r]) { rank_letter(m, self, town, (uint16_t)(r + 1), letters, letters_size, env); return; }
+        rank[town] = (uint8_t)(r + 1);
+        if (r != 0 || town == m[MERCH_HOME] || !is_human(m)) return;
+        m[0x24]++;
+        {
+            uint8_t rec[16];
+            memset(rec, 0, 16);
+            rec[4] = 0x82;
+            rec[5] = (uint8_t)town;
+            wr16(rec + 8, career_merchant_title(m));
+            wr16(rec + 10, rank[m[MERCH_HOME]]);
+            wr16(rec + 12, m[0x1c]);
+            wr16(rec + 14, m[0x1d]);
+            env->chronicle(env->ctx, self, rec);
+        }
+        return;
+    case 6: rank[town] = 5; return;
+    case 7: rank[town] = bit ? 5 : 2; return;
+    default: return;
+    }
+}
