@@ -155,4 +155,82 @@ typedef struct {
 void career_diet(uint8_t *rec, const gameworld_t *gw, uint8_t *alderman, uint8_t *alderman_town, uint32_t local_player,
                  const diet_env_t *env);
 
+/* FUN_004eafe4 (thiscall the scheduler) — the Alderman mission (scheduler type 50), the dispatcher's case 0x32; the
+ * record is the due-list head. Returns 1 (keep, re-sorted) or 0 (free). Record: +0 due, +8 deadline, +12 kind (0
+ * found a town, 1 overland route, 2 pirate hunt, 3 pirate hideout, 4 prosperity, 5 withdrawn), +13 taker (≥ the
+ * merchant count = an open offer), +14 age, +15 set up, +16.. per kind.
+ *  open offer: kind ≥ 5 or not valid (0x532c50) → 0. age < 63 → age += 2, due += 0x200. Else the LOWEST AI merchant
+ *    (+8 ≠ 0) with 0 < +0x37 < 4 and (int16) score > 0 takes it (+13), +15 := 0, due += (clockword & 0xffff) + 0x300,
+ *    → +13 < the count.
+ *  taken, +15 == 0: the scheduler's +4 := 0, the accept set-up 0x4ebf54(idx), +4 := 1, due += 0x100 → 1.
+ *  due ≥ deadline: the taker's stable −1.0 in every town with +0x2c8 & 0xC0 (0x4f9170); a human taker: the chronicle
+ *    (code 112, to him: kind, title | home rank << 5, his name bytes +0x1c / +0x1d, the Alderman's name bytes, two
+ *    kind bytes), kind 1 also re-offers the route as a new record (due + 1, deadline due + 0xBA00, +13 := the first
+ *    town), kind 3 clears his +0xe1; the notice 0x1e and, for the local player, letter 36 (him, 0). Then kind := 5,
+ *    due := now + 0x1c00, deadline := due + 1 → 1.
+ *  else by kind:
+ *   0: the new town (+22) has +0x76c & 0x100 → the success; else due += 0x200.
+ *   1: a town index ≥ the town count → 0. Rounds left (+18): due += 0x180; the stock (+20..+23, 2 high bits each in
+ *      +19) covers one round of `0x672bf0` (3 / 4 / 1 / 2) → take it, +18--; at 0 a barn (type 0x27) in both towns;
+ *      then due ≥ deadline and the stock covers every remaining round → deadline := due + 0x200. No rounds: due +=
+ *      0x200 (deadline := due + 1 when passed); both towns hold a type-0x27 building → the success, → 0.
+ *   2: +22 == 0: the pirate ship (+16) still status 0x12 with the captain bytes +18 / +20, else +22 := 2; due += 0x400.
+ *      +22 == 1 → the success, 0. Else a human taker: the notice 0x1e + letter 36 (local, 1), → 0.
+ *   3: +18 == 0 (searching): the fleet slot +16 (< 5, set, fleet +0xe == the site +17) else +18 := 3, due += 0x100.
+ *      Each taker ship within distance² < 200 of the site → +18 := 1, his +0xe1 := site, every fleet tops up its
+ *      reserve (0x5144a0); otherwise the step min(64, 22 / 12 / 6 / 2 by distance² < 4096 / ≤ 1024 / ≤ 512 / ≤ 256).
+ *      +18 == 1 (found): the slot check fails → +18 := 3, due += 1. +20 (the battling ship) moved off the site → 0xffff.
+ *      A sailing (status 0xf) taker ship ≠ +20 AT the site → the battle (its convoy or a new one; 0x50e280, join a
+ *      battle of the fleet or start one with +20 := the ship), due += 64. Else due += the step (31, & 3 / & 7 or 1 by
+ *      distance² < 225 / < 1600 / < 64). +18 == 2 → +0xe1 := 0xff, the success. ≥ 3 → +0xe1 := 0xff, the failure
+ *      notice + letter 36 (local, 1) for a human, → 0.
+ *   4: town +18's population ≥ +16 u16 → the success; else due += 0x700 capped at deadline − 1.
+ *   5: the office redraw (0x6e558c) → 0.
+ * The success (FUN_004ec354): the taker's +0x37 += 1 (twice for kind 0; the chronicle's kind byte | 0x80 when it
+ * reaches 4); the chronicle (code 111) to all (−2), and for a human to him + the notice 0x1f; the local player gets the
+ * letter 31 + kind (kind, the two kind bytes) and the office refresh 0x5e94b0. */
+typedef struct {
+    uint8_t *const *pool;        /* scheduler +0 (re-read after the seams that can move it) */
+    int32_t *lock;               /* scheduler +4 */
+    const uint16_t *head;        /* scheduler +8: the record */
+} sched_ref_t;
+typedef struct {
+    uint8_t *const *side;        /* SHIPS+0: 16-byte side records */
+    uint8_t *const *ships;       /* SHIPS+4: 0x180-byte ships */
+    uint8_t *const *convoys;     /* SHIPS+8: 60-byte convoys */
+    uint8_t *const *fleets;      /* SHIPS+0xc: the five pirate-fleet objects (NULL = none) */
+    const uint16_t *side_count, *ship_count, *convoy_count;   /* SHIPS+0xf2 / +0xf4 / +0xf6 */
+    const uint8_t *sites;        /* 0x6ddbb0: 52-byte sites, i32 x +0, y +4 */
+} ships_ref_t;
+typedef struct {
+    void *ctx;
+    int (*offer_valid)(void *ctx, uint16_t idx);                          /* 0x532c50(GAME_WORLD, idx) */
+    void (*accept_setup)(void *ctx, uint16_t idx);                        /* 0x4ebf54(sched, idx) */
+    uint8_t *(*sched_alloc)(void *ctx, uint32_t due);                     /* 0x4d8cf0(sched, due) */
+    void (*chronicle)(void *ctx, int32_t to, const uint8_t rec[16]);      /* bytes 4, 5, 8..15 over 0x51a850; 0x4d6530 */
+    void (*notice)(void *ctx, uint8_t merchant, uint16_t town, uint16_t code);   /* 0x548ca0(m, 0, 0, town, code, m) */
+    void (*letter)(void *ctx, uint16_t code, uint16_t a, uint16_t b, int strings); /* strings: 0x6dd77e + 2·n */
+    void (*office_refresh)(void *ctx);                                    /* 0x5e94b0([0x6e558c]) when open */
+    void (*office_redraw)(void *ctx);                                     /* kind 5: the same rect via the vtable */
+    void (*place_barn)(void *ctx, uint8_t *town);                         /* 0x4f9c80(town+0x7a4, ..) + 0x521900 */
+    void (*fleet_top_up)(void *ctx, uint8_t *fleet, uint16_t site);       /* 0x5144a0 */
+    int (*convoy_ready)(void *ctx, uint16_t convoy);                      /* 0x50a4e0 */
+    int (*ship_ready)(void *ctx, uint16_t ship);                          /* 0x505b60 */
+    void (*order_unlink)(void *ctx, uint16_t ship);                       /* 0x50d040 */
+    uint16_t (*convoy_wrap)(void *ctx, uint16_t ship);                    /* 0x5062f0 */
+    void (*convoy_target)(void *ctx, uint16_t convoy, uint8_t site);      /* 0x50e280 */
+    int (*fleet_ready)(void *ctx, uint8_t *fleet);                        /* 0x515d00 */
+    uint8_t (*battle_find)(void *ctx, uint8_t side, uint8_t owner);       /* 0x6130b0(0x6e55d0, ..): 0xff = none */
+    void (*battle_join)(void *ctx, uint8_t battle, uint16_t lead);        /* 0x60234c */
+    void (*fleet_deploy)(void *ctx, uint8_t *fleet);                      /* 0x514530 */
+    uint8_t (*battle_new)(void *ctx);                                     /* 0x611d80(0x6e55d0) */
+    void (*battle_start)(void *ctx, uint8_t battle, uint16_t lead, uint8_t side); /* 0x5fbfe0 */
+} mission_env_t;
+#define MERCH_SITE         0xe1u    /* u8: the hideout site found (0xff = none) */
+#define MERCH_SHIP_HEAD    0x0eu    /* u16: the merchant's ship list (ship +4 links) */
+#define TOWN_BUILD_FLAGS   0x76cu   /* u32 */
+/* `alderman` / `alderman_town` = GAME_WORLD+0x8d / +0x8e; `local_player` = 0x6dfc14; gw->tick = now, gw->clockword. */
+int career_alderman_mission(const sched_ref_t *s, const gameworld_t *gw, const ships_ref_t *sh, uint8_t alderman,
+                            uint8_t alderman_town, uint32_t local_player, const mission_env_t *env);
+
 #endif

@@ -11,6 +11,8 @@ static uint8_t towns[3 * GAMEWORLD_TOWN_STRIDE], merchants[2 * GAMEWORLD_MERCHAN
 static void wf(uint8_t *p, unsigned o, float v) { memcpy(p + o, &v, 4); }
 static void w32(uint8_t *p, unsigned o, uint32_t v) { memcpy(p + o, &v, 4); }
 static void w16(uint8_t *p, unsigned o, uint16_t v) { memcpy(p + o, &v, 2); }
+static uint32_t rd32t(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return v; }
+static uint16_t rd16t(const uint8_t *p) { uint16_t v; memcpy(&v, p, 2); return v; }
 static void rec(unsigned i, uint16_t next, uint16_t type, uint8_t taker) { w16(pool + i * SCHED_REC, 4, next); w16(pool + i * SCHED_REC, 6, type); pool[i * SCHED_REC + 13] = taker; }
 
 static int hd_notices, hd_letters, hd_chron; static uint16_t hd_w[4]; static uint32_t hd_amt[8]; static int hd_nl;
@@ -25,6 +27,31 @@ static void dt_letter(void *c, uint16_t code, uint16_t m, uint16_t t) { (void)c;
 static void dt_elected_f(void *c) { (void)c; dt_elected++; }
 static void dt_review(void *c, uint8_t m, uint8_t t) { (void)c; (void)m; (void)t; dt_reviews++; }
 static void dt_text(void *c, uint8_t *s, uint8_t *k, uint8_t o, uint8_t t) { (void)c; (void)s; (void)k; (void)o; (void)t; dt_texts++; }
+
+/* the Alderman mission seams: counters */
+static int am_n[24]; static uint16_t am_lcode, am_lb; static int am_lstr; static uint8_t am_chr[16]; static int32_t am_chr_to;
+static uint8_t am_alloc[SCHED_REC];
+static int am_valid(void *c, uint16_t i) { (void)c; (void)i; am_n[0]++; return 1; }
+static void am_accept(void *c, uint16_t i) { (void)c; (void)i; am_n[1]++; }
+static uint8_t *am_al(void *c, uint32_t d) { (void)c; am_n[2]++; memset(am_alloc, 0, sizeof am_alloc); w32(am_alloc, 0, d); return am_alloc; }
+static void am_chron(void *c, int32_t to, const uint8_t r[16]) { (void)c; am_n[3]++; am_chr_to = to; memcpy(am_chr, r, 16); }
+static void am_note(void *c, uint8_t m, uint16_t t, uint16_t code) { (void)c; (void)m; (void)t; (void)code; am_n[4]++; }
+static void am_let(void *c, uint16_t code, uint16_t a, uint16_t b, int st) { (void)c; (void)a; am_n[5]++; am_lcode = code; am_lb = b; am_lstr = st; }
+static void am_ref(void *c) { (void)c; am_n[6]++; }
+static void am_redraw(void *c) { (void)c; am_n[7]++; }
+static void am_barn(void *c, uint8_t *t) { (void)c; (void)t; am_n[8]++; }
+static void am_topup(void *c, uint8_t *f, uint16_t s) { (void)c; (void)f; (void)s; am_n[9]++; }
+static int am_cready(void *c, uint16_t v) { (void)c; (void)v; return 1; }
+static int am_sready(void *c, uint16_t v) { (void)c; (void)v; return 1; }
+static void am_unlink(void *c, uint16_t v) { (void)c; (void)v; am_n[10]++; }
+static uint16_t am_wrap(void *c, uint16_t v) { (void)c; (void)v; am_n[11]++; return 0; }
+static void am_target(void *c, uint16_t v, uint8_t s) { (void)c; (void)v; (void)s; am_n[12]++; }
+static int am_fready(void *c, uint8_t *f) { (void)c; (void)f; return 0; }
+static uint8_t am_bfind(void *c, uint8_t s, uint8_t o) { (void)c; (void)s; (void)o; return 0xff; }
+static void am_bjoin(void *c, uint8_t b, uint16_t l) { (void)c; (void)b; (void)l; am_n[13]++; }
+static void am_deploy(void *c, uint8_t *f) { (void)c; (void)f; am_n[14]++; }
+static uint8_t am_bnew(void *c) { (void)c; am_n[15]++; return 0; }
+static void am_bstart(void *c, uint8_t b, uint16_t l, uint8_t s) { (void)c; (void)b; (void)l; (void)s; am_n[16]++; }
 
 int main(void)
 {
@@ -193,6 +220,75 @@ int main(void)
         R[0] = 0xfc; R[12] = 0; R[13] = 7; R[16] = R[17] = 0;
         career_diet(R, &dg, &ald, &ald_town, 0, &de);      /* town 0 (citizen mayor 0xfe) wins */
         EXPECT(ald == 0xfe && ald_town == 0 && dt_reviews == 1 + 3, "a citizen Alderman: %x town %u reviews %d", ald, ald_town, dt_reviews);
+    }
+
+    /* the Alderman missions 0x4eafe4 / 0x4ec354 (3 towns, merchant 0 human + local, merchant 1 AI) */
+    {
+        static uint8_t AT[3 * GAMEWORLD_TOWN_STRIDE], AM[2 * GAMEWORLD_MERCHANT_STRIDE], P[2 * SCHED_REC];
+        static uint8_t SHIPS[2 * SHIP_REC_SIZE], CONV[60], SIDE[16], FLEET[32], SITES[52 * 4], BUILD[16];
+        gameworld_t ag = { 0 };
+        ag.towns = AT; ag.merchants = AM; ag.town_count = 3; ag.merchant_count = 2; ag.tick = 0x10000; ag.clockword = 0x12345;
+        uint8_t *pp = P, *sp = SHIPS, *cp = CONV, *sd = SIDE, *fl[5] = { FLEET, 0, 0, 0, 0 };
+        uint16_t nside = 1, nships = 2, nconv = 1, head = 0;
+        int32_t lock = 1;
+        sched_ref_t sr = { &pp, &lock, &head };
+        ships_ref_t sh = { &sd, &sp, &cp, fl, &nside, &nships, &nconv, SITES };
+        mission_env_t ae = { 0, am_valid, am_accept, am_al, am_chron, am_note, am_let, am_ref, am_redraw, am_barn, am_topup,
+                             am_cready, am_sready, am_unlink, am_wrap, am_target, am_fready, am_bfind, am_bjoin, am_deploy,
+                             am_bnew, am_bstart };
+        uint8_t *R = P, *M0 = AM, *M1 = AM + GAMEWORLD_MERCHANT_STRIDE;
+        w16(M1, MERCH_AI, 1);
+        /* an open offer ages, then an AI candidate with a positive score takes it */
+        w32(R, 0, 0x1000); w32(R, 8, 0x9000); R[12] = 2; R[13] = 0xff; R[14] = 0x3d;
+        EXPECT(career_alderman_mission(&sr, &ag, &sh, 0xff, 1, 0, &ae) == 1 && R[14] == 0x3f && rd32t(R) == 0x1200, "ages");
+        M1[MERCH_CANDIDATE] = 2; wf(M1, MERCH_REP0, 10.0f);
+        EXPECT(career_alderman_mission(&sr, &ag, &sh, 0xff, 1, 0, &ae) == 1 && R[13] == 1 && R[15] == 0
+               && rd32t(R) == 0x1200 + 0x2345 + 0x300, "the AI takes it: taker %u due %x", R[13], rd32t(R));
+        /* taken, not set up → the accept set-up with the lock dropped */
+        EXPECT(career_alderman_mission(&sr, &ag, &sh, 0xff, 1, 0, &ae) == 1 && am_n[1] == 1 && lock == 1, "accept set-up");
+        /* the deadline: a human taker (the local player), kind 2 → chronicle 112, letter 36, kind 5 */
+        R[13] = 0; R[15] = 1; w32(R, 0, 0x9000); M0[MERCH_HOME] = 1;
+        wf(M0, MERCH_TOWN_STABLE, 5.0f); AT[TOWN_FLAGS] = 0x40;
+        EXPECT(career_alderman_mission(&sr, &ag, &sh, 0xff, 1, 0, &ae) == 1 && R[12] == 5 && rd32t(R) == 0x11c00
+               && am_chr[4] == 112 && am_lcode == 36 && am_lb == 0 && am_lstr == 0, "deadline: kind %u code %u", R[12], am_chr[4]);
+        { float f; memcpy(&f, M0 + MERCH_TOWN_STABLE, 4); EXPECT(f == 4.0f, "stable −1: %f", (double)f); }
+        EXPECT(career_alderman_mission(&sr, &ag, &sh, 0xff, 1, 0, &ae) == 0 && am_n[7] == 1, "kind 5 → redraw, freed");
+        /* kind 1: one round taken from the stock; the last round places both barns */
+        R[12] = 1; R[16] = 1; R[17] = 2; R[18] = 2; R[19] = 0x01; w32(R, 0, 0x2000); w32(R, 8, 0x8000);
+        R[20] = 5; R[21] = 3; R[22] = 2; R[23] = 4;   /* timber 5 + 256 (high bits 01), bricks 3 < 4 */
+        EXPECT(career_alderman_mission(&sr, &ag, &sh, 0xff, 1, 0, &ae) == 1 && R[18] == 2 && R[20] == 5 && rd32t(R) == 0x2180,
+               "short of bricks → nothing taken: rounds %u", R[18]);
+        R[21] = 8;
+        career_alderman_mission(&sr, &ag, &sh, 0xff, 1, 0, &ae);
+        EXPECT(R[18] == 1 && R[20] == 2 && R[19] == 0x01 && R[21] == 4 && R[22] == 1 && R[23] == 2 && am_n[8] == 0,
+               "a round taken: rounds %u timber %u hi %x", R[18], R[20], R[19]);
+        career_alderman_mission(&sr, &ag, &sh, 0xff, 1, 0, &ae);
+        EXPECT(R[18] == 0 && R[20] == 255 && R[19] == 0 && R[21] == 0 && am_n[8] == 2 && rd32t(R) == 0x2480,
+               "the last round: %u, timber %u hi %x barns %d", R[18], R[20], R[19], am_n[8]);
+        /* rounds done: success when both towns have a barn */
+        uint8_t *bp = BUILD; BUILD[3] = 0x27; w16(BUILD, 4, 9);
+        for (int t = 1; t <= 2; t++) { uint8_t *tw = AT + t * GAMEWORLD_TOWN_STRIDE; memcpy(tw + 0x75c, &bp, sizeof bp); w16(tw, 0x776, 1); w16(tw, 0x764, 0); }
+        M0[MERCH_CANDIDATE] = 3;
+        EXPECT(career_alderman_mission(&sr, &ag, &sh, 0xff, 1, 0, &ae) == 0 && M0[MERCH_CANDIDATE] == 4 && am_chr[4] == 111
+               && (am_chr[8] & 0x80) && am_lcode == 32 && am_lstr == 3 && am_n[6] == 1, "the route's success: +0x37 %u code %u",
+               M0[MERCH_CANDIDATE], am_lcode);
+        /* kind 4: the deadline cap */
+        R[12] = 4; R[18] = 2; w16(R, 16, 1000); w32(R, 0, 0x3000); w32(R, 8, 0x3500);
+        EXPECT(career_alderman_mission(&sr, &ag, &sh, 0xff, 1, 0, &ae) == 1 && rd32t(R) == 0x34ff, "kind 4 capped: %x", rd32t(R));
+        w32(AT + 2 * GAMEWORLD_TOWN_STRIDE, TOWN_POPULATION, 1000);
+        EXPECT(career_alderman_mission(&sr, &ag, &sh, 0xff, 1, 0, &ae) == 0 && am_lcode == 35, "kind 4 success");
+        /* kind 3: a taker ship near the site is found, then a sailing one AT the site starts the battle */
+        R[12] = 3; R[16] = 0; R[17] = 1; R[18] = 0; w32(R, 0, 0x4000); w32(R, 8, 0x9000);
+        FLEET[0xe] = 1; w32(SITES, 52 + 0, 100); w32(SITES, 52 + 4, 200);
+        w16(M0, MERCH_SHIP_HEAD, 0); w16(SHIPS, 4, 0xffff); w16(SHIPS, 0x1e, 110); w16(SHIPS, 0x22, 200);  /* d² 100 */
+        EXPECT(career_alderman_mission(&sr, &ag, &sh, 0xff, 1, 0, &ae) == 1 && R[18] == 1 && M0[MERCH_SITE] == 1 && am_n[9] == 1
+               && rd32t(R) == 0x4040, "found: +18 %u due %x", R[18], rd32t(R));
+        w16(R, 20, 0xffff); w16(SHIPS, 0x1e, 100); w16(SHIPS, 0x134, 0xf); w16(SHIPS, 8, 0xffff);
+        EXPECT(career_alderman_mission(&sr, &ag, &sh, 0xff, 1, 0, &ae) == 1 && rd16t(R + 20) == 0 && am_n[11] == 1 && am_n[16] == 1
+               && rd16t(SHIPS + 0x134) == 0x14 && rd16t(CONV + 0x14) == 0x12 && rd32t(R) == 0x4080, "battle: +20 %u", rd16t(R + 20));
+        R[18] = 4;
+        EXPECT(career_alderman_mission(&sr, &ag, &sh, 0xff, 1, 0, &ae) == 0 && M0[MERCH_SITE] == 0xff && am_lcode == 36 && am_lstr == 2
+               && am_lb == 1, "hideout failed");
     }
     printf("test_career: %d/%d checks passed\n", checks - fails, checks);
     return fails != 0;

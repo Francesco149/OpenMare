@@ -834,8 +834,8 @@ Accept → `save:4e0bfcd8d6e0`, 9 Mar 1347), rd-overland-fail (`save:c050290d1f0
   8..14 — 8.8k / 13), the Diet's picker `0x529700` (career_diet_candidates: the 24-byte candidate rows — towns,
   titles, ranks, name bytes, merchants; quirk #112 — 330 / 8), the placeholder ranks `0x529f20`
   (career_town_placeholder_ranks, quirk #113). Not yet: the Diet handler `0x4dbbd0` (needs the rank review `0x4f75f0`,
-  `0x5299f0` and the letter / poster seams), the type-50 handler `0x4eafe4`, the
-  success `0x4ec354`, Accept `0x53b440` → `0x4ebf54`.
+  `0x5299f0` and the letter / poster seams), Accept `0x53b440` → `0x4ebf54` (the handler `0x4eafe4` +
+  the success `0x4ec354`: ported 2026-11-18, below).
 
 ## The overland route completed, the 1347 Diet (probe wave 18, 2026-11-17: rd-overland-route)
 
@@ -934,6 +934,28 @@ Both scheduler handlers keep their phase in the **low byte of the record's due t
 - Evidence: shadow Diet 732 calls / 3 scenarios (rd-demotion, rd-overland-route, rd-alderman-elected), Hanse Day 1,350 /
   3 (rd-alderman-powers, rd-overland-route, rd-alderman-elected), 0 divergences — after the shadow learned to rewind
   the host-side handle / fiber sequences (in-process-retail-host.md §9). Hybrid PASS on the four.
+
+## The Alderman-mission handler `0x4eafe4` + the success `0x4ec354` ported (2026-11-18, `src/career.c`)
+
+`career_alderman_mission` (spec in career.h). Read from the code, beyond the sections above:
+- **An open offer** ages +2 per 512 ticks to 63; then the LOWEST-indexed AI merchant with 0 < `+0x37` < 4 and a
+  positive (int16) score takes it, due += (clockword & 0xffff) + 0x300; with none it is freed.
+- **The deadline** (any kind): the taker loses 1.0 stable reputation in every town with `+0x2c8 & 0xC0` (`0x4f9170`,
+  AI takers too); a human gets chronicle 112, notice 0x1e, letter 36. **A failed overland route is re-offered:** a new
+  type-50 record (kind 1, deadline +0xBA00 = 186 days, +13 := the first town's index, +19 0xff, +20 dword −1).
+- **Kind 4 (prosperity):** success when town +18's population ≥ +16 (u16), checked every 0x700 ticks, the last check
+  pinned to deadline − 1.
+- **Kind 3, searching:** the poll step shrinks with the nearest taker ship's distance² (< 4096: 22, ≤ 1024: 12, ≤ 512:
+  6, ≤ 256: 2; else 64); every ship within < 200 re-runs the discovery. Found: the step is 31, & 7 / & 3 / 1 closer in.
+  At distance 0 a convoyed ship takes its whole convoy (flags 0x20, status 0x14), a lone ship is wrapped in a new
+  convoy; the battle joins an open battle of that fleet (`0x6130b0`) when the fleet is ready (`0x515d00`), else a new
+  one (`0x611d80` / `0x5fbfe0`, +20 := the ship).
+- **The success** (all kinds): chronicle 111 to all (−2), and for a human to him + notice 0x1f; the local player's
+  letter is 31 + kind with the two kind bytes, then the office window refresh.
+- The barns' tile search starts from uninitialized stack (quirk #114).
+- Evidence: shadow 1,945 calls / 10 scenarios (rd-alderman 82, -elected 137, -powers 202, rd-found-town 626,
+  rd-mission-lock 10, rd-missions-start-1 4, rd-overland-fail 283, rd-overland-route 291 incl. the barn round,
+  rd-pirate-hideout 230, rd-pirate-hunt 80), 0 divergences, 2 skipped (arena commit moved mid-call).
 
 ## A pirate hideout attacked and lost (Alderman mission kind 3; probe wave 19, 2026-11-17: rd-pirate-hideout)
 

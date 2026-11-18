@@ -14,12 +14,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **5527** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 1708
 - non-thunk engine functions total: 7235 (of 7812 incl. thunks)
-- touched: **414** (7.1% of engine-proper) — tested 369, ported 45
-- code bytes touched: **9.4%** (203,782 / 2,165,454 B of engine-proper)
-- unported: **6821**
+- touched: **417** (7.2% of engine-proper) — tested 372, ported 45
+- code bytes touched: **9.6%** (208,408 / 2,165,454 B of engine-proper)
+- unported: **6818**
 - orphan refs in src/ not in this table: 38 (34 are SGL-DLL `0x05*`, 4 other)
 
-## tested (369) — ported + host unit suite
+## tested (372) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -77,6 +77,8 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4d8dd0 | sub_4D8DD0 | 158 | worldsave.c, worldsave.h |
 | 0x4dbbd0 | sub_4DBBD0 | 1559 | career.c, career.h |
 | 0x4dc1f0 | sub_4DC1F0 | 1187 | career.c, career.h |
+| 0x4eafe4 | sub_4EAFE4 | 3904 | career.c, career.h |
+| 0x4ec354 | sub_4EC354 | 651 | career.c, career.h |
 | 0x4ec694 | sub_4EC694 | 101 | career.c, career.h |
 | 0x4ec864 | sub_4EC864 | 199 | career.c, career.h |
 | 0x4f39c0 | sub_4F39C0 | 21 | worldwrite.c |
@@ -96,6 +98,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4f8690 | trade_book_sale_4F8690 | 423 | trade_book.c, trade_book.h, trade_op.h |
 | 0x4f8840 | trade_book_purchase_4F8840 | 413 | trade_book.c, trade_book.h, trade_op.h |
 | 0x4f9050 | sub_4F9050 | 193 | ships.h |
+| 0x4f9170 | sub_4F9170 | 71 | career.c |
 | 0x4f9220 | econ_merchant_favour_decay_4F9220 | 82 | econ_tick.c, econ_tick.h |
 | 0x4f9430 | sub_4F9430 | 286 | career.c, career.h |
 | 0x4f9580 | sub_4F9580 | 61 | stats.h |

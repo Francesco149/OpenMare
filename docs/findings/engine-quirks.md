@@ -3977,3 +3977,19 @@ bytes 0..3, which are not citizens (a merchant mayor skips the slot entirely). T
 `3 − (alderman & 3) == i`. Reproduced as is.
 
 > 📍 `src/career.c` career_town_placeholder_ranks; tests/test_career.c.
+
+## 114. The overland route's barns are placed from an uninitialized stack point
+
+When the last round of an Alderman overland route (scheduler type 50, kind 1) is delivered, `FUN_004eafe4`
+(`0x4eb52d..0x4eb5bc`) places a barn (building type 0x27) in both towns by `0x4f9c80(town+0x7a4, &x, &y, 0x27, 0, 1)`
+then `0x521900(town, 0xff, x, y, 0x27, 0)`. `x` / `y` are two dwords of the handler's own frame (`[E−0x34]`,
+`[E−0x38]`, E = the return-address slot) that nothing in `0x4eafe4` writes first. `0x4f9c80` READS them as the start
+point: a byte past the map (`+4` / `+8`) is clamped to the town's default (`+0x5c` / `+0x5d`), otherwise the search
+spirals out from that tile and writes the found tile's bytes back; `0x521900` then takes the dwords whole (upper
+bytes = the leftovers). So the first barn's tile depends on whatever the scheduler dispatcher's earlier callees left on
+the stack, and the second town's search starts from the first town's result. Deterministic in retail (rhost det PASS),
+but not a game rule: the port keeps the two dwords in its seam (rhost captures the caller's leftovers at entry), a
+native build starts from 0, 0.
+
+> 📍 `src/career.c` career_alderman_mission (place_barn seam); tools/rhost/rh_hooks.c (`w_alderman_mission_entry`,
+> `am_call_retail`).

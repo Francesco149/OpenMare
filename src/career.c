@@ -399,3 +399,338 @@ void career_diet(uint8_t *r, const gameworld_t *gw, uint8_t *alderman, uint8_t *
     r[23] = *alderman_town;
     r[0] = 0;
 }
+
+/* ---- the Alderman missions: FUN_004eafe4 + FUN_004ec354 ---- */
+
+static uint8_t *merch(const gameworld_t *gw, uint32_t i) { return gw->merchants + i * GAMEWORLD_MERCHANT_STRIDE; }
+static uint8_t *town_at(const gameworld_t *gw, uint32_t i) { return gw->towns + i * GAMEWORLD_TOWN_STRIDE; }
+static uint16_t rd16(const uint8_t *p) { uint16_t v; memcpy(&v, p, 2); return v; }
+static void wr16(uint8_t *p, uint16_t v) { memcpy(p, &v, 2); }
+static void wr32(uint8_t *p, uint32_t v) { memcpy(p, &v, 4); }
+static int is_human(const uint8_t *m) { return rd16(m + MERCH_AI) == 0; }
+
+/* the chronicle head both 0x4eafe4 (code 112) and 0x4ec354 (code 111) build: +4 code, +5 the Alderman's town, +8
+ * kind, +9 title | home rank << 5, +10 / +11 the taker's name bytes, +12 / +13 the Alderman's (a citizen Alderman's
+ * from the town's placeholder slot 3 − (byte & 3)) */
+static void chron_head(uint8_t rec[16], uint8_t code, const uint8_t *r, const uint8_t *m, const gameworld_t *gw,
+                       uint8_t alderman, uint8_t alderman_town)
+{
+    memset(rec, 0, 16);
+    rec[4] = code;
+    rec[5] = alderman_town;
+    rec[8] = r[12];
+    rec[9] = (uint8_t)(career_merchant_title(m) + (m[MERCH_HOME_RANK + m[MERCH_HOME]] << 5));
+    rec[10] = m[0x1c];
+    rec[11] = m[0x1d];
+    if (alderman < gw->merchant_count) {
+        const uint8_t *a = merch(gw, alderman);
+        rec[12] = a[0x1c];
+        rec[13] = a[0x1d];
+    } else {
+        const uint8_t *t = town_at(gw, alderman_town) + (3u - (alderman & 3u));
+        rec[12] = t[0x6d4];
+        rec[13] = t[0x6d8];
+    }
+}
+
+/* FUN_004ec354 — asm 0x4ec354..0x4ec5de. */
+static void mission_success(uint8_t *r, const gameworld_t *gw, uint8_t alderman, uint8_t alderman_town,
+                            uint32_t local_player, const mission_env_t *env)
+{
+    uint8_t *m = merch(gw, r[13]);
+    uint8_t rec[16];
+    m[MERCH_CANDIDATE]++;
+    chron_head(rec, 111, r, m, gw, alderman, alderman_town);
+    if (m[MERCH_CANDIDATE] == 4) rec[8] |= 0x80;
+    uint16_t code = 0;
+    switch (r[12]) {
+    case 0:
+        rec[14] = r[22]; rec[15] = 0;
+        if (++m[MERCH_CANDIDATE] == 4) rec[8] |= 0x80;
+        code = 31;
+        break;
+    case 1: code = 32; rec[14] = r[16]; rec[15] = r[17]; break;
+    case 2: code = 33; rec[14] = r[18]; rec[15] = r[20]; break;
+    case 3: code = 34; rec[14] = r[17]; rec[15] = 0; break;
+    case 4: code = 35; rec[14] = r[18]; rec[15] = 0; break;
+    default: break;
+    }
+    env->chronicle(env->ctx, -2, rec);
+    if (!is_human(m)) return;
+    env->chronicle(env->ctx, r[13], rec);
+    env->notice(env->ctx, r[13], alderman_town, 0x1f);
+    if (r[13] != local_player) return;
+    env->letter(env->ctx, code, r[12], (uint16_t)(rec[15] + (rec[14] << 8)), 3);
+    env->office_refresh(env->ctx);
+}
+
+/* the failure notice + letter 36 (cases 2 / 3: strings 1 / 2) */
+static void mission_failed(const uint8_t *r, const gameworld_t *gw, uint8_t alderman_town, uint32_t local_player,
+                           int strings, const mission_env_t *env)
+{
+    if (!is_human(merch(gw, r[13]))) return;
+    env->notice(env->ctx, r[13], alderman_town, 0x1e);
+    if (r[13] == local_player) env->letter(env->ctx, 36, (uint16_t)local_player, 1, strings);
+}
+
+/* does the town hold a building of type 0x27 (a barn)? the list +0x764 → 0x51f1f0 entries (8 bytes at +0x75c: +3
+ * type, +4 next), ended by an index ≥ the count +0x776 */
+static int town_has_barn(const uint8_t *t)
+{
+    const uint8_t *arr;
+    memcpy(&arr, t + 0x75c, sizeof arr);
+    uint16_t n = rd16(t + 0x776);
+    for (uint32_t i = rd16(t + 0x764); i < n; i = rd16(arr + 8 * i + 4))
+        if (arr[8 * i + 3] == 0x27) return 1;
+    return 0;
+}
+
+static int32_t site_d2(const uint8_t *ship, const uint8_t *sites, uint8_t site)
+{
+    int32_t dx = (int16_t)rd16(ship + 0x1e) - rd32(sites + 52u * site);
+    int32_t dy = (int16_t)rd16(ship + 0x22) - rd32(sites + 52u * site + 4);
+    return dy * dy + dx * dx;
+}
+
+/* the fleet slot +16 still holds the fleet for site +17 */
+static uint8_t *hideout_fleet(const uint8_t *r, const ships_ref_t *sh)
+{
+    if (r[16] >= 5) return 0;
+    uint8_t *f = sh->fleets[r[16]];
+    return f && f[0xe] == r[17] ? f : 0;
+}
+
+/* FUN_004eafe4 — asm 0x4eafe4..0x4ebf23. */
+int career_alderman_mission(const sched_ref_t *s, const gameworld_t *gw, const ships_ref_t *sh, uint8_t alderman,
+                            uint8_t alderman_town, uint32_t local_player, const mission_env_t *env)
+{
+    static const uint8_t need[4] = { 3, 4, 1, 2 };   /* dword_672bf0 */
+    uint16_t idx = *s->head;
+    uint8_t *r = *s->pool + (uint32_t)idx * SCHED_REC;
+    uint32_t nm = gw->merchant_count;
+    uint32_t due = (uint32_t)rd32(r), deadline = (uint32_t)rd32(r + 8);
+
+    if (r[13] >= nm) {                                   /* an open offer */
+        if (r[12] >= 5 || !env->offer_valid(env->ctx, idx)) return 0;
+        if (r[14] < 0x3f) { r[14] += 2; wr32(r, due + 0x200); return 1; }
+        for (uint32_t i = nm; i-- > 0;) {
+            const uint8_t *m = merch(gw, i);
+            if (is_human(m)) continue;
+            uint8_t c = m[MERCH_CANDIDATE];
+            if (c && c < 4 && (int16_t)career_hanse_score(m, gw) > 0) r[13] = (uint8_t)i;
+        }
+        r[15] = 0;
+        wr32(r, (uint32_t)rd32(r) + (gw->clockword & 0xffffu) + 0x300u);
+        return r[13] < nm;
+    }
+    if (r[15] == 0) {                                    /* taken, not set up */
+        *s->lock = 0;
+        env->accept_setup(env->ctx, idx);
+        *s->lock = 1;
+        r = *s->pool + (uint32_t)*s->head * SCHED_REC;
+        wr32(r, (uint32_t)rd32(r) + 0x100u);
+        return 1;
+    }
+    if (due >= deadline) {                               /* the deadline passed */
+        uint8_t *m = merch(gw, r[13]);
+        for (uint32_t t = gw->town_count; t-- > 0;)     /* FUN_004f9170 */
+            if (town_at(gw, t)[TOWN_FLAGS] & 0xC0) {
+                long double v = (long double)rf(m, MERCH_TOWN_STABLE + MERCH_TOWN_STRIDE * t) - 1.0L;
+                float f = spill32(v);
+                memcpy(m + MERCH_TOWN_STABLE + MERCH_TOWN_STRIDE * t, &f, 4);
+            }
+        if (is_human(m)) {
+            uint8_t rec[16];
+            chron_head(rec, 112, r, m, gw, alderman, alderman_town);
+            switch (r[12]) {
+            case 0: rec[14] = r[22]; rec[15] = 0; break;
+            case 1: {
+                rec[14] = r[16]; rec[15] = r[17];
+                *s->lock = 0;
+                uint8_t *n = env->sched_alloc(env->ctx, (uint32_t)rd32(r) + 1);
+                *s->lock = 1;
+                r = *s->pool + (uint32_t)*s->head * SCHED_REC;
+                wr16(n + 6, rd16(r + 6));
+                n[12] = 1;
+                wr32(n + 8, (uint32_t)rd32(r) + 0xba00u);
+                n[13] = r[16]; n[14] = r[14]; n[15] = r[15]; n[16] = r[16]; n[17] = r[17]; n[18] = r[18];
+                n[19] = 0xff;
+                wr32(n + 20, 0xffffffffu);
+                break;
+            }
+            case 2: rec[14] = r[18]; rec[15] = r[20]; break;
+            case 3: rec[14] = r[17]; rec[15] = 0; merch(gw, r[13])[MERCH_SITE] = 0xff; break;
+            case 4: rec[14] = r[18]; rec[15] = 0; break;
+            default: break;
+            }
+            env->chronicle(env->ctx, r[13], rec);
+            env->notice(env->ctx, r[13], alderman_town, 0x1e);
+            if (r[13] == local_player) env->letter(env->ctx, 36, (uint16_t)local_player, 0, 0);
+        }
+        r[12] = 5;
+        uint32_t d = gw->tick + 0x1c00u;
+        wr32(r, d);
+        wr32(r + 8, d + 1);
+        return 1;
+    }
+
+    switch (r[12]) {
+    case 0:
+        if (rd32(town_at(gw, r[22]) + TOWN_BUILD_FLAGS) & 0x100) break;   /* → the success */
+        wr32(r, due + 0x200);
+        return 1;
+
+    case 1: {
+        if (r[16] >= gw->town_count || r[17] >= gw->town_count) return 0;
+        if (r[18]) {
+            wr32(r, due + 0x180);
+            for (int i = 0; i < 4; i++)
+                if ((int32_t)(r[20 + i] + (((r[19] >> (2 * i)) & 3u) << 8)) < need[i]) return 1;
+            for (int i = 0; i < 4; i++) {
+                int32_t v = (int32_t)(((r[19] >> (2 * i)) & 3u) << 8) - need[i] + r[20 + i];
+                r[20 + i] = (uint8_t)v;
+                r[19] = (uint8_t)((r[19] & ~(3u << (2 * i))) | ((v & 0x300) >> (8 - 2 * i)));
+            }
+            if (--r[18] == 0) {
+                env->place_barn(env->ctx, town_at(gw, r[16]));
+                env->place_barn(env->ctx, town_at(gw, r[17]));
+            }
+            due = (uint32_t)rd32(r);
+            if (due >= (uint32_t)rd32(r + 8)) {
+                for (int i = 0; i < 4; i++)
+                    if ((int32_t)(r[20 + i] + (((r[19] >> (2 * i)) & 3u) << 8)) < (int32_t)need[i] * r[18]) return 1;
+                wr32(r + 8, due + 0x200);
+            }
+            return 1;
+        }
+        wr32(r, due + 0x200);
+        if (due + 0x200 >= deadline) wr32(r + 8, due + 0x201);
+        if (!town_has_barn(town_at(gw, r[16])) || !town_has_barn(town_at(gw, r[17]))) return 1;
+        break;
+    }
+
+    case 2:
+        if (r[22] == 0) {
+            uint16_t ship = rd16(r + 16);
+            int ok = 0;
+            if (ship < *sh->ship_count) {
+                const uint8_t *p = *sh->ships + (uint32_t)ship * SHIP_REC_SIZE;
+                uint16_t cap = rd16(p + SHIP_CAPTAIN);
+                if (rd16(p + 0x134) == 0x12 && cap < *sh->side_count) {
+                    const uint8_t *c = *sh->side + 16u * cap;
+                    ok = c[2] == rd16(r + 18) && c[3] == rd16(r + 20);
+                }
+            }
+            if (!ok) r[22] = 2;
+            wr32(r, due + 0x400);
+            return 1;
+        }
+        if (r[22] == 1) break;
+        mission_failed(r, gw, alderman_town, local_player, 1, env);
+        return 0;
+
+    case 3:
+        if (r[18] == 0) {                                /* searching */
+            uint8_t *f = hideout_fleet(r, sh);
+            if (!f) { r[18] = 3; wr32(r, due + 0x100); return 1; }
+            int32_t step = 64;
+            for (uint32_t i = rd16(merch(gw, r[13]) + MERCH_SHIP_HEAD); i < *sh->ship_count;) {
+                const uint8_t *p = *sh->ships + i * SHIP_REC_SIZE;
+                i = rd16(p + 4);
+                int32_t d2 = site_d2(p, sh->sites, r[17]);
+                if (d2 < 200) {
+                    r[18] = 1;
+                    merch(gw, r[13])[MERCH_SITE] = r[17];
+                    for (int k = 0; k < 5; k++)
+                        if (sh->fleets[k]) env->fleet_top_up(env->ctx, sh->fleets[k], r[17]);
+                } else if (d2 < 0x1000) {
+                    int32_t v = d2 > 0x400 ? 22 : d2 > 0x200 ? 12 : 2 + 4 * (d2 > 0x100);
+                    if (v < step) step = v;
+                }
+            }
+            wr32(r, (uint32_t)rd32(r) + (uint32_t)step);
+            return 1;
+        }
+        if (r[18] == 1) {                                /* found: wait for a ship at the site */
+            if (!hideout_fleet(r, sh)) { r[18] = 3; wr32(r, due + 1); return 1; }
+            uint16_t bs = rd16(r + 20);
+            if (bs < *sh->ship_count) {
+                const uint8_t *p = *sh->ships + (uint32_t)bs * SHIP_REC_SIZE;
+                const uint8_t *st = sh->sites + 52u * r[17];
+                if ((int16_t)rd16(p + 0x1e) != rd32(st) || (int16_t)rd16(p + 0x22) != rd32(st + 4)) wr16(r + 20, 0xffff);
+            }
+            int32_t step = 31;
+            for (uint32_t i = rd16(merch(gw, r[13]) + MERCH_SHIP_HEAD); i < *sh->ship_count;) {
+                uint8_t *p = *sh->ships + i * SHIP_REC_SIZE;
+                uint32_t ship = i;
+                i = rd16(p + 4);
+                if (ship == rd16(r + 20) || rd16(p + 0x134) != 0xf) continue;
+                int32_t d2 = site_d2(p, sh->sites, r[17]);
+                if (d2 != 0) {
+                    if (d2 < 64) step = 1;
+                    else if (d2 < 225) step &= 3;
+                    else if (d2 < 1600) step &= 7;
+                    continue;
+                }
+                uint16_t conv = rd16(p + 8);
+                if (conv < *sh->convoy_count) {
+                    if (!env->convoy_ready(env->ctx, conv)) continue;
+                    uint8_t *c = *sh->convoys + 60u * conv;
+                    wr16(c + 0x12, 0x14);
+                    wr32(c + 0x18, (uint32_t)rd32(c + 0x18) | 0x20);
+                    for (uint32_t k = rd16(c + 0xa); k < *sh->ship_count;) {
+                        uint8_t *q = *sh->ships + k * SHIP_REC_SIZE;
+                        k = rd16(q + 6);
+                        wr16(q + 0x3c, rd16(q + 0x3c) | 0x20);
+                        wr16(q + 0x134, 0x14);
+                    }
+                    env->order_unlink(env->ctx, rd16(c + 0x10));
+                } else {
+                    if (!env->ship_ready(env->ctx, (uint16_t)ship)) continue;
+                    p[0x3c] |= 0x20;
+                    wr16(p + 0x134, 0x14);
+                    env->order_unlink(env->ctx, (uint16_t)ship);
+                    conv = env->convoy_wrap(env->ctx, (uint16_t)ship);
+                    wr16(*sh->convoys + 60u * conv + 0x14, 0x12);
+                }
+                env->convoy_target(env->ctx, conv, r[17]);
+                uint8_t side = (uint8_t)(0xfe - r[16]);
+                uint8_t b = 0xff;
+                if (env->fleet_ready(env->ctx, sh->fleets[r[16]]))
+                    b = env->battle_find(env->ctx, side, (*sh->convoys)[60u * conv]);
+                if (b != 0xff) {
+                    env->battle_join(env->ctx, b, rd16(*sh->convoys + 60u * conv + 0x10));
+                } else {
+                    wr16(r + 20, (uint16_t)ship);
+                    env->fleet_deploy(env->ctx, sh->fleets[r[16]]);
+                    b = env->battle_new(env->ctx);
+                    env->battle_start(env->ctx, b, rd16(*sh->convoys + 60u * conv + 0x10), side);
+                }
+                wr32(r, (uint32_t)rd32(r) + 64);
+                return 1;
+            }
+            wr32(r, (uint32_t)rd32(r) + (uint32_t)step);
+            return 1;
+        }
+        merch(gw, r[13])[MERCH_SITE] = 0xff;
+        if (r[18] == 2) break;
+        mission_failed(r, gw, alderman_town, local_player, 2, env);
+        return 0;
+
+    case 4:
+        if (rd32(town_at(gw, r[18]) + TOWN_POPULATION) >= (int32_t)rd16(r + 16)) break;
+        if (due + 0x700 <= deadline) { wr32(r, due + 0x700); return 1; }
+        wr32(r, due + 1);
+        if (due + 1 < deadline) wr32(r, deadline - 1);
+        return 1;
+
+    case 5:
+        env->office_redraw(env->ctx);
+        return 0;
+
+    default:
+        return 0;
+    }
+    mission_success(r, gw, alderman, alderman_town, local_player, env);
+    return 0;
+}

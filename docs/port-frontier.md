@@ -8,8 +8,8 @@ own engine callees ported, so it can land today with zero new dependencies. Sort
 OpenMare's src/ is still a thin drop-in shell, so this set is small today and grows as ports land. For the *forward* port path (WinMain → title → menu → campaign) that isn't yet reachable from
 ported code, see `ROADMAP.md`.
 
-- frontier functions: **556**
-- of those, zero-dependency **leaves: 226** (recommended order below)
+- frontier functions: **564**
+- of those, zero-dependency **leaves: 230** (recommended order below)
 
 ## Leaf shortlist — portable today (top 40 by ported-caller count)
 
@@ -17,8 +17,8 @@ ported code, see `ROADMAP.md`.
 |----|-----:|---------------:|------|
 | 0x44f940 | 55 | 9 | menu/UI framework + AIL audio + NPC sim + pathfinding |
 | 0x402750 | 7 | 5 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
+| 0x4d8cf0 | 182 | 5 | window/input init + vec/matrix math + sim economy + mem/list utils |
 | 0x4f9650 | 28 | 4 | contract bytecode VM + town economy + char mgmt + world tick + ships |
-| 0x4d8cf0 | 182 | 4 | window/input init + vec/matrix math + sim economy + mem/list utils |
 | 0x4b9730 | 17 | 3 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
 | 0x46c350 | 36 | 3 | CWinApp/CMainFrame bootstrap + text render + sprite/blit + string pool |
 | 0x512ae0 | 58 | 3 | settlement data + caravan logistics + diplomacy + building + naval ops |
@@ -143,10 +143,10 @@ ported code, see `ROADMAP.md`.
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
+| 0x469380 | 396 | 4 | 4 |  |
+| 0x469af0 | 4189 | 4 | 9 |  |
 | 0x46c350 | 36 | 3 | 0 | ✓ |
 | 0x460680 | 103 | 2 | 0 | ✓ |
-| 0x469380 | 396 | 2 | 4 |  |
-| 0x469af0 | 4189 | 2 | 9 |  |
 | 0x4643a0 | 32 | 1 | 0 | ✓ |
 | 0x464f30 | 43 | 1 | 1 |  |
 | 0x4624a0 | 44 | 1 | 1 |  |
@@ -241,7 +241,7 @@ ported code, see `ROADMAP.md`.
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
-| 0x4d8cf0 | 182 | 4 | 0 | ✓ |
+| 0x4d8cf0 | 182 | 5 | 0 | ✓ |
 | 0x4c1b90 | 7 | 2 | 0 | ✓ |
 | 0x4d2ec0 | 9 | 2 | 0 | ✓ |
 | 0x4c1b20 | 58 | 2 | 0 | ✓ |
@@ -286,7 +286,7 @@ ported code, see `ROADMAP.md`.
 | 0x4dfd44 | 1499 | 1 | 1 |  |
 | 0x4deba0 | 4340 | 1 | 6 |  |
 
-### contract bytecode VM + town economy + char mgmt + world tick + ships (67)
+### contract bytecode VM + town economy + char mgmt + world tick + ships (70)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -295,6 +295,7 @@ ported code, see `ROADMAP.md`.
 | 0x4f3980 | 23 | 2 | 0 | ✓ |
 | 0x503ac0 | 61 | 2 | 0 | ✓ |
 | 0x4f95c0 | 141 | 2 | 0 | ✓ |
+| 0x505b60 | 197 | 2 | 1 |  |
 | 0x50b250 | 2094 | 2 | 4 |  |
 | 0x4f6ce0 | 11 | 1 | 0 | ✓ |
 | 0x4f3ad0 | 32 | 1 | 0 | ✓ |
@@ -306,11 +307,12 @@ ported code, see `ROADMAP.md`.
 | 0x50cfb0 | 134 | 1 | 0 | ✓ |
 | 0x4f6c10 | 136 | 1 | 0 | ✓ |
 | 0x4fe2d0 | 142 | 1 | 1 |  |
+| 0x50a4e0 | 151 | 1 | 1 |  |
 | 0x4e4984 | 181 | 1 | 6 |  |
 | 0x4e94a4 | 185 | 1 | 1 |  |
 | 0x4e7bb4 | 189 | 1 | 0 | ✓ |
 | 0x4e37f4 | 190 | 1 | 1 |  |
-| 0x505b60 | 197 | 1 | 1 |  |
+| 0x50e280 | 191 | 1 | 0 | ✓ |
 | 0x4e2bc4 | 269 | 1 | 0 | ✓ |
 | 0x4f8560 | 295 | 1 | 1 |  |
 | 0x4fe420 | 311 | 1 | 1 |  |
@@ -335,11 +337,13 @@ ported code, see `ROADMAP.md`.
 | 0x4fe557 | 789 | 1 | 1 |  |
 | 0x4e63e4 | 860 | 1 | 0 | ✓ |
 | 0x4e2824 | 892 | 1 | 0 | ✓ |
+| 0x4ebf54 | 990 | 1 | 3 |  |
 | 0x4e9094 | 1039 | 1 | 3 |  |
 | 0x508660 | 1074 | 1 | 3 |  |
 | 0x4eab94 | 1101 | 1 | 1 |  |
 | 0x4e8234 | 1102 | 1 | 0 | ✓ |
 | 0x4e8804 | 1173 | 1 | 1 |  |
+| 0x4f9c80 | 1201 | 1 | 0 | ✓ |
 | 0x4ea0d4 | 1213 | 1 | 1 |  |
 | 0x4e5664 | 1299 | 1 | 2 |  |
 | 0x4e9564 | 1315 | 1 | 7 |  |
@@ -353,12 +357,11 @@ ported code, see `ROADMAP.md`.
 | 0x4f7bb0 | 2470 | 1 | 7 |  |
 | 0x4e2cd4 | 2807 | 1 | 13 |  |
 | 0x4e4a44 | 2997 | 1 | 3 |  |
-| 0x4eafe4 | 3904 | 1 | 16 |  |
 | 0x4e6a54 | 4020 | 1 | 13 |  |
 | 0x4e09d4 | 4477 | 1 | 9 |  |
 | 0x4ecf64 | 24270 | 1 | 52 |  |
 
-### settlement data + caravan logistics + diplomacy + building + naval ops (221)
+### settlement data + caravan logistics + diplomacy + building + naval ops (225)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -368,6 +371,7 @@ ported code, see `ROADMAP.md`.
 | 0x547f10 | 180 | 2 | 2 |  |
 | 0x51a2c0 | 218 | 2 | 0 | ✓ |
 | 0x5116f0 | 388 | 2 | 1 |  |
+| 0x532c50 | 455 | 2 | 0 | ✓ |
 | 0x519920 | 555 | 2 | 2 |  |
 | 0x5196b0 | 610 | 2 | 0 | ✓ |
 | 0x5193f0 | 693 | 2 | 0 | ✓ |
@@ -392,6 +396,7 @@ ported code, see `ROADMAP.md`.
 | 0x5570e0 | 25 | 1 | 1 |  |
 | 0x5571c0 | 25 | 1 | 1 |  |
 | 0x5572a0 | 25 | 1 | 1 |  |
+| 0x515d00 | 28 | 1 | 0 | ✓ |
 | 0x51a3a0 | 28 | 1 | 0 | ✓ |
 | 0x554c70 | 28 | 1 | 0 | ✓ |
 | 0x51a4c0 | 29 | 1 | 0 | ✓ |
@@ -438,6 +443,7 @@ ported code, see `ROADMAP.md`.
 | 0x53dbf0 | 135 | 1 | 1 |  |
 | 0x538930 | 137 | 1 | 1 |  |
 | 0x5434e0 | 137 | 1 | 7 |  |
+| 0x5144a0 | 139 | 1 | 1 |  |
 | 0x5424d0 | 139 | 1 | 1 |  |
 | 0x543570 | 142 | 1 | 1 |  |
 | 0x53b440 | 143 | 1 | 1 |  |
@@ -543,7 +549,6 @@ ported code, see `ROADMAP.md`.
 | 0x5499f0 | 429 | 1 | 2 |  |
 | 0x514b80 | 438 | 1 | 2 |  |
 | 0x538a80 | 445 | 1 | 1 |  |
-| 0x532c50 | 455 | 1 | 0 | ✓ |
 | 0x53cf50 | 458 | 1 | 6 |  |
 | 0x52ea80 | 463 | 1 | 0 | ✓ |
 | 0x53a620 | 483 | 1 | 1 |  |
@@ -567,6 +572,7 @@ ported code, see `ROADMAP.md`.
 | 0x51ba10 | 927 | 1 | 22 |  |
 | 0x53bc90 | 954 | 1 | 1 |  |
 | 0x5299f0 | 970 | 1 | 2 |  |
+| 0x514530 | 999 | 1 | 7 |  |
 | 0x542a30 | 1031 | 1 | 8 |  |
 | 0x5483d0 | 1048 | 1 | 2 |  |
 | 0x538de0 | 1060 | 1 | 3 |  |
@@ -583,6 +589,7 @@ ported code, see `ROADMAP.md`.
 | 0x53eec0 | 2115 | 1 | 6 |  |
 | 0x540520 | 2596 | 1 | 10 |  |
 | 0x522c70 | 3004 | 1 | 12 |  |
+| 0x521900 | 3369 | 1 | 12 |  |
 
 ### NPC AI + hex pathfinding + map tile render + melee (71)
 
@@ -660,7 +667,7 @@ ported code, see `ROADMAP.md`.
 | 0x58f4e0 | 2314 | 1 | 9 |  |
 | 0x595ca0 | 4594 | 1 | 10 |  |
 
-### game-mechanics engine + town screens + sea battle + commodities (24)
+### game-mechanics engine + town screens + sea battle + commodities (25)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -671,9 +678,11 @@ ported code, see `ROADMAP.md`.
 | 0x612d20 | 134 | 2 | 0 | ✓ |
 | 0x611cd0 | 176 | 2 | 0 | ✓ |
 | 0x6107b9 | 877 | 2 | 1 |  |
+| 0x60234c | 1147 | 2 | 1 |  |
 | 0x61a780 | 12 | 1 | 0 | ✓ |
 | 0x60d259 | 52 | 1 | 0 | ✓ |
 | 0x607990 | 58 | 1 | 0 | ✓ |
+| 0x5e94b0 | 70 | 1 | 0 | ✓ |
 | 0x6116a9 | 118 | 1 | 0 | ✓ |
 | 0x611309 | 181 | 1 | 0 | ✓ |
 | 0x612930 | 232 | 1 | 0 | ✓ |
@@ -685,7 +694,6 @@ ported code, see `ROADMAP.md`.
 | 0x62dd70 | 562 | 1 | 5 |  |
 | 0x613da0 | 701 | 1 | 1 |  |
 | 0x62e970 | 1075 | 1 | 2 |  |
-| 0x60234c | 1147 | 1 | 1 |  |
 | 0x62f5a0 | 1514 | 1 | 0 | ✓ |
 | 0x60f479 | 2637 | 1 | 2 |  |
 

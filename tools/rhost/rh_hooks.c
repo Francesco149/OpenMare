@@ -1265,6 +1265,120 @@ static void __attribute__((thiscall)) w_diet(void *sched)
     else if (d < 0) { h->skipped++; rh_log("%s skipped (f%u phase %u): %s\n", h->name, g_frame, phase, why); }
 }
 
+/* ---- FUN_004eafe4 the Alderman mission (src/career.c) ----
+ * __thiscall on the scheduler 0x6dd73c, no args, plain retn; eax 0 / 1 (the dispatcher 0x4d85c0, case 0x32). Writes
+ * the head record, the taker's +0x37 / +0xe1 / stable floats, ship / convoy flags; the accept set-up, the
+ * allocation, the chronicle / notices / letters, the barns, the fleets and battles are retail's own calls. */
+typedef struct { void *sched; int ret; uint32_t bx, by; } am_ctx_t;
+/* The barns (case 1, last round): retail passes 0x4f9c80 two dwords of its own frame ([E-0x34] x, [E-0x38] y, E = the
+ * return-address slot) that nothing in 0x4eafe4 initializes; 0x4f9c80 clamps them and spirals out from that point,
+ * then 0x521900 takes the dwords whole. The entry thunk records what the caller left there; the retail trampoline
+ * plants the same dwords under its own call, the port's seam starts from them (quirk #114). */
+uint32_t g_am_bx, g_am_by;
+int __attribute__((thiscall)) w_alderman_mission(void *sched);
+__asm__(".text\n.globl _w_alderman_mission_entry\n_w_alderman_mission_entry:\n"
+        "  movl -52(%esp), %eax\n  movl %eax, _g_am_bx\n  movl -56(%esp), %eax\n  movl %eax, _g_am_by\n"
+        "  jmp _w_alderman_mission\n"
+        ".globl _am_call_retail\n_am_call_retail:\n"
+        "  movl 4(%esp), %ecx\n  movl _g_am_bx, %eax\n  movl %eax, -56(%esp)\n  movl _g_am_by, %eax\n  movl %eax, -60(%esp)\n"
+        "  movl $0x4eafe4, %eax\n  call *%eax\n  ret\n");
+void w_alderman_mission_entry(void);
+int am_call_retail(void *sched);
+#define TC(ret, ...) ((ret (__attribute__((thiscall)) *)(__VA_ARGS__))
+static int am_offer_valid(void *c, uint16_t idx) { (void)c; return (uint8_t)TC(int, void *, int)(uintptr_t)0x532c50u)((void *)0x6de4a0u, idx) != 0; }
+static void am_accept_setup(void *c, uint16_t idx) { TC(void, void *, int)(uintptr_t)0x4ebf54u)(((am_ctx_t *)c)->sched, idx); }
+static uint8_t *am_sched_alloc(void *c, uint32_t due) { return TC(uint8_t *, void *, int)(uintptr_t)0x4d8cf0u)(((am_ctx_t *)c)->sched, (int)due); }
+static void am_chronicle(void *c, int32_t to, const uint8_t in[16])
+{
+    (void)c;
+    uint8_t rec[16];
+    TC(void, void *)(uintptr_t)0x51a850u)(rec);
+    rec[4] = in[4]; rec[5] = in[5];
+    memcpy(rec + 8, in + 8, 8);
+    TC(char, void *, int, void *)(uintptr_t)0x4d6530u)((void *)0x6dd730u, to, rec);
+    TC(void, void *)(uintptr_t)0x51a880u)(rec);
+}
+static void am_notice(void *c, uint8_t m, uint16_t town, uint16_t code)
+{ (void)c; TC(void, void *, int, int, int, int, int, int)(uintptr_t)0x548ca0u)((void *)0x6df2f0u, m, 0, 0, town, code, m); }
+static void am_letter(void *c, uint16_t code, uint16_t a, uint16_t b, int n)
+{ (void)c; rh_letter(code, a, b, 0x6dd77eu + 2u * (uint32_t)n, 0x6dd77fu + 2u * (uint32_t)n); }
+static void am_office_refresh(void *c) { (void)c; void *w = (void *)(uintptr_t)G32(0x6e558cu); if (w) TC(int, void *)(uintptr_t)0x5e94b0u)(w); }
+static void am_office_redraw(void *c)
+{
+    (void)c;
+    uint8_t **w = (uint8_t **)(uintptr_t)G32(0x6e558cu);
+    if (!w) return;
+    uint8_t *vt = *w;
+#define VT(off) (*(int (__attribute__((thiscall)) **)(void *))(vt + (off)))
+    if (!(uint8_t)VT(0xc8)(w)) return;
+    int32_t rect[4];
+    rect[1] = VT(0x6c)(w);
+    rect[0] = VT(0x70)(w);
+    rect[3] = rect[1] + VT(0x48)(w);
+    rect[2] = rect[0] + VT(0x44)(w);
+#undef VT
+    ((int (__attribute__((stdcall)) *)(int32_t *))(uintptr_t)0x4b9650u)(rect);
+}
+static void am_place_barn(void *c, uint8_t *town)
+{
+    am_ctx_t *t = c;
+    TC(char, void *, void *, void *, int, int, int)(uintptr_t)0x4f9c80u)(town + 0x7a4, &t->bx, &t->by, 0x27, 0, 1);
+    TC(int, void *, int, int, int, int, int)(uintptr_t)0x521900u)(town, 0xff, (int)t->bx, (int)t->by, 0x27, 0);
+}
+static void am_fleet_top_up(void *c, uint8_t *f, uint16_t site) { (void)c; TC(short, void *, int)(uintptr_t)0x5144a0u)(f, site); }
+static int am_convoy_ready(void *c, uint16_t cv) { (void)c; return (uint8_t)TC(char, void *, int)(uintptr_t)0x50a4e0u)((void *)0x6dd7a0u, cv) != 0; }
+static int am_ship_ready(void *c, uint16_t sh) { (void)c; return (uint8_t)TC(char, void *, int)(uintptr_t)0x505b60u)((void *)0x6dd7a0u, sh) != 0; }
+static void am_order_unlink(void *c, uint16_t sh) { (void)c; TC(int, void *, int)(uintptr_t)0x50d040u)((void *)0x6dd7a0u, sh); }
+static uint16_t am_convoy_wrap(void *c, uint16_t sh)
+{ (void)c; uint32_t cv = 0; TC(int, void *, void *, int)(uintptr_t)0x5062f0u)((void *)0x6dd7a0u, &cv, sh); return (uint16_t)cv; }
+static void am_convoy_target(void *c, uint16_t cv, uint8_t site) { (void)c; TC(short, void *, int, int)(uintptr_t)0x50e280u)((void *)0x6dd7a0u, cv, site); }
+static int am_fleet_ready(void *c, uint8_t *f) { (void)c; return (uint8_t)TC(int, void *)(uintptr_t)0x515d00u)(f) != 0; }
+static uint8_t am_battle_find(void *c, uint8_t side, uint8_t owner)
+{ (void)c; return (uint8_t)TC(char, void *, int, int)(uintptr_t)0x6130b0u)((void *)0x6e55d0u, side, owner); }
+static void am_battle_join(void *c, uint8_t b, uint16_t lead)
+{ (void)c; TC(int, void *, int)(uintptr_t)0x60234cu)((void *)(uintptr_t)G32(0x6e55d0u + 4u * b), lead); }
+static void am_fleet_deploy(void *c, uint8_t *f) { (void)c; TC(short, void *)(uintptr_t)0x514530u)(f); }
+static uint8_t am_battle_new(void *c) { (void)c; return (uint8_t)TC(char, void *)(uintptr_t)0x611d80u)((void *)0x6e55d0u); }
+static void am_battle_start(void *c, uint8_t b, uint16_t lead, uint8_t side)
+{ (void)c; TC(char, void *, int, int)(uintptr_t)0x5fbfe0u)((void *)(uintptr_t)G32(0x6e55d0u + 4u * b), lead, side); }
+#undef TC
+static int am_port_run(am_ctx_t *t)
+{
+    uint8_t *b = t->sched;
+    gameworld_t gw = gw_view();
+    gw.town_count = G32(0x6de4a0u + 0x10);
+    gw.clockword = G32(0x6de4a0u + 0x04);
+    sched_ref_t s = { (uint8_t *const *)b, (int32_t *)(b + 4), (const uint16_t *)(b + 8) };
+    ships_ref_t sh = { (uint8_t *const *)0x6dd7a0u, (uint8_t *const *)0x6dd7a4u, (uint8_t *const *)0x6dd7a8u,
+                       (uint8_t *const *)0x6dd7acu, (const uint16_t *)0x6dd892u, (const uint16_t *)0x6dd894u,
+                       (const uint16_t *)0x6dd896u, (const uint8_t *)0x6ddbb0u };
+    mission_env_t env = { t, am_offer_valid, am_accept_setup, am_sched_alloc, am_chronicle, am_notice, am_letter,
+                          am_office_refresh, am_office_redraw, am_place_barn, am_fleet_top_up, am_convoy_ready,
+                          am_ship_ready, am_order_unlink, am_convoy_wrap, am_convoy_target, am_fleet_ready,
+                          am_battle_find, am_battle_join, am_fleet_deploy, am_battle_new, am_battle_start };
+    return career_alderman_mission(&s, &gw, &sh, G8(0x6de52du), G8(0x6de52eu), G32(0x6dfc14u), &env);
+}
+static int g_am_port_ret;
+static void am_retail(void *c) { am_ctx_t *t = c; t->ret = (uint8_t)am_call_retail(t->sched); }
+static void am_port(void *c) { am_ctx_t *t = c; t->bx = g_am_bx; t->by = g_am_by; g_am_port_ret = am_port_run(c); }
+int __attribute__((thiscall)) w_alderman_mission(void *sched)
+{
+    hook_t *h = rh_hook_find("career_alderman_mission");
+    h->calls++;
+    am_ctx_t c = { sched, 0, g_am_bx, g_am_by };
+    if (h->mode == 2) return am_port_run(&c);
+    if (rh_in_shadow()) { am_retail(&c); return c.ret; }
+    const uint8_t *b = sched;
+    const uint8_t *r = (const uint8_t *)(uintptr_t)*(const uint32_t *)b + *(const uint16_t *)(b + 8) * SCHED_REC;
+    uint32_t kind = r[12], taker = r[13], st = r[18];
+    char why[512];
+    int d = rh_shadow_ex(h->name, am_retail, am_port, &c, why, sizeof why);
+    if (d > 0) rh_hook_diverged(h, "kind %u taker %u +18 %u — %s", kind, taker, st, why);
+    else if (d == 0 && c.ret != g_am_port_ret) rh_hook_diverged(h, "kind %u taker %u: returns retail %d port %d", kind, taker, c.ret, g_am_port_ret);
+    else if (d < 0) { h->skipped++; rh_log("%s skipped (f%u kind %u): %s\n", h->name, g_frame, kind, why); }
+    return c.ret;
+}
+
 static hook_t HOOKS[] = {
     { "econ_price_sell", 0x52e1d0u, (void *)w_econ_sell, (void *)w_econ_sell, 0, 0, 0, 0, "" },
     { "econ_price_buy",  0x52e430u, (void *)w_econ_buy,  (void *)w_econ_buy,  0, 0, 0, 0, "" },
@@ -1292,6 +1406,7 @@ static hook_t HOOKS[] = {
     { "career_town_placeholder_ranks", 0x529f20u, (void *)w_placeholder_ranks, (void *)w_placeholder_ranks, 0, 0, 0, 0, "" },
     { "career_hanse_day", 0x4dc1f0u, (void *)w_hanse_day, (void *)w_hanse_day, 0, 0, 0, 0, "" },
     { "career_diet", 0x4dbbd0u, (void *)w_diet, (void *)w_diet, 0, 0, 0, 0, "" },
+    { "career_alderman_mission", 0x4eafe4u, (void *)w_alderman_mission_entry, (void *)w_alderman_mission_entry, 0, 0, 0, 0, "" },
     /* the save writer (rh_wwcheck.c): shadow = compare-after thunk, replace = the port */
     { "ww_pat", 0x549cc0u, (void *)rh_ww_pat, (void *)rh_wwr_pat, 0, 0, 0, 0, "", 0 },
     { "ww_pat_size", 0x549c60u, (void *)rh_ww_pat_size, (void *)rh_wwr_patsz, 0, 0, 0, 0, "", 0 },

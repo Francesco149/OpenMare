@@ -7,6 +7,22 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-11-18 — the Alderman missions ported (0x4eafe4 + 0x4ec354); quirk #114
+
+- **Ported (`src/career.c`, tests/test_career.c 59 checks):** the Alderman-mission handler `0x4eafe4` (scheduler type
+  50: open offer aging + AI take, accept set-up, deadline / withdrawal, the per-kind rounds for found-town, overland
+  route, pirate hunt, hideout, prosperity) and the success `0x4ec354` (+0x37 counter, letters 31+kind, chronicle,
+  notice 0x1f). Seams = retail's own calls (validity `0x532c50`, accept `0x4ebf54`, scheduler alloc, chronicle,
+  notices, letters, office refresh/redraw, barn placement, fleet / convoy / battle calls). economy-records.md "The
+  Alderman-mission handler … ported".
+- **Quirk #114:** the overland route's barn search `0x4f9c80` starts from uninitialized stack dwords left by the
+  dispatcher's earlier callees. The rhost hook captures them on entry (`_w_alderman_mission_entry`) and plants them
+  back for the retail call (`_am_call_retail`), so shadow and replace see the same seed.
+- **Evidence:** rhost shadow career_alderman_mission 1,945 calls / 10 scenarios, 0 divergences (2 skipped: arena
+  commit changed during the call); replace: corpus --check --hybrid on Windows PASS 88/88.
+- **Next (FRONT ★):** the Accept `0x4ebf54`, the offer validity `0x532c50`, the Hanse Day follow-ups `0x4e09d4`, the
+  rank review `0x4f75f0`.
+
 ## 2026-11-18 — the Diet and the Hanse Day ported; the shadow rewinds host-side sequences
 
 - **Ported (`src/career.c`, tests/test_career.c 44 checks):** the Diet `0x4dbbd0` (scheduler type 32) and the Hanse Day
