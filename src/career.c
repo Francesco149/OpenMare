@@ -188,3 +188,214 @@ void career_town_placeholder_ranks(uint8_t *t, uint16_t merchant_count, uint8_t 
     uint32_t i = 3u - (mayor & 3u);
     t[TOWN_PLACEHOLDER_RANK + i] = (alderman_town == t[TOWN_INDEX] && alderman == i) ? 7 : 6;
 }
+
+/* FUN_004dc1f0 — asm 0x4dc1f0..0x4dc693. */
+int career_hanse_day(uint8_t *r, uint8_t *slot, const gameworld_t *gw, uint8_t alderman_town, const hanse_day_env_t *env)
+{
+    uint32_t due = (uint32_t)rd32(r), phase = due & 0xffu;
+    uint32_t ntowns = gw->town_count, nm = gw->merchant_count;
+    if (phase == 0) {
+        uint8_t off = r[9];
+        if (off < ntowns && (gw->towns[off * GAMEWORLD_TOWN_STRIDE + TOWN_FLAGS] & 0x40) == 0x40) return 0;
+        uint32_t votes = 0, n = 0;
+        r[22] = 0;
+        for (uint32_t mi = 0; mi < nm; mi++) {
+            const uint8_t *m = gw->merchants + mi * GAMEWORLD_MERCHANT_STRIDE;
+            uint16_t ai;
+            memcpy(&ai, m + MERCH_AI, 2);
+            if (ai) continue;
+            uint8_t rank = m[MERCH_HOME_RANK + m[MERCH_HOME]];
+            if (rank < 4) continue;
+            r[22] |= (uint8_t)(1u << (n & 31));   /* shl dl, cl: 0 from the 9th human on */
+            env->notice(env->ctx, (uint8_t)mi, alderman_town);
+            n++;
+            votes += rank < 6 ? 1 : rank == 6 ? 2 : 3;
+        }
+        if (n) env->letter(env->ctx, alderman_town);
+        r[15] = 0;
+        int32_t sum = 0;
+        for (uint32_t t = 0; t < ntowns; t++) {
+            const uint8_t *tw = gw->towns + t * GAMEWORLD_TOWN_STRIDE;
+            for (int k = 0; k < 4; k++)
+                if (tw[TOWN_SEATS + k] < nm) r[15]++;
+        }
+        for (uint32_t t = 0; t < ntowns; t++) sum += rd32(gw->towns + t * GAMEWORLD_TOWN_STRIDE + 4);
+        uint32_t h = votes + r[15];
+        int32_t v = h >= 28 ? 10 : 38 - (int32_t)h;
+        int32_t k = 2 * r[11] - 2 * r[14] + sum % 5 + 7;
+        if (k > 16) k = 16;
+        uint8_t no = (uint8_t)((uint32_t)(k * v) >> 4);
+        r[17] = no;
+        r[16] = (uint8_t)(v - no);
+        r[18] = r[19] = r[20] = r[21] = 0;
+        due += 10;
+    } else if (phase < 0xe8) {
+        uint32_t b = phase & 1;
+        int32_t thr = rd32(gw->towns + 4 + 4 * (phase & 15)) & (int32_t)(232 - phase);
+        if ((int32_t)r[16 + b] > thr) { r[18 + b]++; r[16 + b]--; }
+        if (r[21]) { r[20]++; r[21]--; }
+        due += 1;
+    } else if (phase == 0xe8) {
+        r[19] += r[17];
+        r[18] += r[16];
+        r[20] += r[21];
+        due += 1;
+    } else {
+        uint16_t w[4] = { r[9], (uint16_t)(r[10] + (r[14] << 8)), r[18], r[19] };
+        env->chronicle(env->ctx, 11, r[8], w);
+        if (r[18] <= r[19]) return 0;
+        uint8_t off = r[9];
+        uint32_t fine;
+        switch (r[14]) {
+        case 0: case 1: case 2: {
+            uint32_t d = (uint32_t)rd32(slot) + 0x100u;
+            memcpy(slot, &d, 4);
+            uint16_t type = r[14] == 0 ? 52 : r[14] == 1 ? 36 : 35;
+            uint8_t who = r[14] == 0 ? alderman_town : off;   /* r may be slot: read before the memset */
+            memcpy(slot + 6, &type, 2);
+            slot[20] = who;
+            memset(slot + 8, 0xff, 8);
+            memset(slot + 16, 0, 4);
+            slot[21] = 0;
+            slot[22] = slot[23] = 0xff;
+            return 1;
+        }
+        case 3: fine = 160000; break;
+        case 4: fine = 120000; break;
+        case 5: fine = 80000; break;
+        default: return 0;
+        }
+        uint8_t *ot = gw->towns + (uint32_t)off * GAMEWORLD_TOWN_STRIDE;
+        uint32_t coffers = (uint32_t)rd32(ot + TOWN_COFFERS);
+        if (fine > coffers) fine = coffers;
+        env->ledger(env->ctx, ot, fine, 10);
+        int32_t left = (int32_t)ntowns;
+        for (uint32_t t = 0; t < gw->town_count; t++) {
+            if (t == off) continue;
+            left--;
+            uint32_t q = (fine + (uint32_t)(left >> 1)) / (uint32_t)left;
+            env->ledger(env->ctx, gw->towns + t * GAMEWORLD_TOWN_STRIDE, q, 4);
+            fine -= q;
+        }
+        return 0;
+    }
+    memcpy(r, &due, 4);
+    return 1;
+}
+
+/* FUN_004dbbd0 — asm 0x4dbbd0..0x4dc1e6. */
+void career_diet(uint8_t *r, const gameworld_t *gw, uint8_t *alderman, uint8_t *alderman_town, uint32_t local_player,
+                 const diet_env_t *env)
+{
+    static const uint8_t k200 = 200;   /* byte_6737b9 */
+    uint32_t due = (uint32_t)rd32(r), phase = due & 0xffu;
+    uint32_t ntowns = gw->town_count, nm = gw->merchant_count;
+    if (phase == 0) {
+        r[23] = *alderman_town;
+        r[20] = 0;
+        uint8_t out[24];
+        career_diet_candidates(gw, *alderman, *alderman_town, out);
+        for (int k = 0; k < 4; k++) {
+            uint8_t m = out[20 + k];
+            r[8 + k] = m <= nm ? (uint8_t)(m | 0x80) : out[k];
+            r[12 + k] = 0;
+            r[16 + k] = 0;
+        }
+        r[22] = 0;
+        for (uint32_t t = 0; t < ntowns; t++)
+            for (int k = 0; k < 4; k++)
+                if (gw->towns[t * GAMEWORLD_TOWN_STRIDE + TOWN_SEATS + k] < nm) r[22]++;
+        int32_t h = r[22];
+        for (uint32_t mi = 0, n = 0; mi < nm; mi++) {
+            const uint8_t *m = gw->merchants + mi * GAMEWORLD_MERCHANT_STRIDE;
+            uint16_t ai;
+            memcpy(&ai, m + MERCH_AI, 2);
+            if (ai) continue;
+            int32_t rank = m[MERCH_HOME_RANK + m[MERCH_HOME]];
+            if (rank >= 4) {
+                r[20] |= (uint8_t)(1u << (n & 31));
+                h += rank < 6 ? 1 : rank == 6 ? 2 : 3;
+                env->notice(env->ctx, (uint8_t)mi, *alderman_town, 0x0d, *alderman_town);
+            }
+            n++;
+        }
+        int32_t ai_votes;
+        if (h < 38) { r[21] = r[22]; ai_votes = 38 - h; }
+        else { r[21] = (uint8_t)(r[22] - (uint8_t)h + 38); ai_votes = 0; }
+        int32_t mx = 0, mn = 0x0fffffff;
+        for (int k = 0; k < 4; k++) {
+            if (r[8 + k] & 0x80) continue;
+            const uint8_t *t = gw->towns + (uint32_t)r[8 + k] * GAMEWORLD_TOWN_STRIDE;
+            if (t[TOWN_MAYOR] < nm) continue;
+            int32_t pop = rd32(t + TOWN_POPULATION);
+            if (mx < pop) mx = pop;
+            if (mn > pop) mn = pop;
+        }
+        if (mx < 64) mx = 64;
+        int32_t base = mn + 1 >= mx ? (mx >> 1) - 1 : mn >= 32 ? mn >> 1 : 16;
+        int32_t w[4], sum = 0;
+        for (int k = 0; k < 4; k++) {
+            if (r[8 + k] & 0x80) {
+                w[k] = (int16_t)career_hanse_score(gw->merchants + (uint32_t)(r[8 + k] & 0x7f) * GAMEWORLD_MERCHANT_STRIDE, gw);
+            } else {
+                const uint8_t *t = gw->towns + (uint32_t)r[8 + k] * GAMEWORLD_TOWN_STRIDE;
+                if (t[TOWN_MAYOR] < nm) w[k] = k200 >> 2;
+                else w[k] = (rd32(t + TOWN_POPULATION) - base) * k200 / (mx - base);
+            }
+            sum += w[k];
+        }
+        for (int k = 0; k < 4; k++) r[16 + k] = (uint8_t)(w[k] * ai_votes / sum);
+        due += 10;
+        memcpy(r, &due, 4);
+        return;
+    }
+    if (phase < 0xfc) {
+        uint32_t i = phase & 3;
+        if (phase < 0xc0)
+            for (int j = 0; j < 4; j++)
+                if (r[16 + i] < r[16 + j]) { due += 1; memcpy(r, &due, 4); return; }
+        if (r[16 + i]) { r[12 + i]++; r[16 + i]--; }
+        due += 1;
+        memcpy(r, &due, 4);
+        return;
+    }
+    for (int k = 0; k < 4; k++) r[12 + k] += r[16 + k];
+    for (uint32_t t = 0; t < ntowns; t++) memset(gw->towns + t * GAMEWORLD_TOWN_STRIDE + TOWN_SEATS, 0xff, 4);
+    int win = 0;
+    for (int k = 0; k < 4; k++) if (r[12 + win] < r[12 + k]) win = k;
+    uint8_t slot = r[8 + win];
+    uint32_t who;
+    if (slot & 0x80) {
+        who = slot & 0x7f;
+        *alderman_town = gw->merchants[who * GAMEWORLD_MERCHANT_STRIDE + MERCH_HOME];
+    } else {
+        *alderman_town = slot;
+        uint8_t mayor = gw->towns[(uint32_t)slot * GAMEWORLD_TOWN_STRIDE + TOWN_MAYOR];
+        who = mayor < nm ? *alderman : mayor;
+    }
+    if (who < nm) {
+        uint16_t ai;
+        memcpy(&ai, gw->merchants + who * GAMEWORLD_MERCHANT_STRIDE + MERCH_AI, 2);
+        if (!ai) {
+            env->notice(env->ctx, (uint8_t)who, r[23], 0x11, (uint16_t)who);
+            if (who == local_player) {
+                env->letter(env->ctx, 37, (uint16_t)who, *alderman_town);
+                env->player_elected(env->ctx);
+            } else {
+                env->letter(env->ctx, 6, (uint16_t)who, *alderman_town);
+            }
+        }
+    }
+    uint8_t old = *alderman;
+    *alderman = (uint8_t)who;
+    if (old < nm)
+        for (uint32_t t = 0; t < ntowns; t++) env->rank_review(env->ctx, old, (uint8_t)t);
+    if ((uint8_t)who < nm) env->rank_review(env->ctx, (uint8_t)who, 0);
+    for (uint32_t t = 0; t < ntowns; t++)
+        career_town_placeholder_ranks(gw->towns + t * GAMEWORLD_TOWN_STRIDE, (uint16_t)nm, *alderman, *alderman_town);
+    env->result_text(env->ctx, r + 8, r + 12, r[23], *alderman_town);
+    due = (uint32_t)rd32(r) + 0x16d00u;
+    memcpy(r, &due, 4);
+    r[23] = *alderman_town;
+    r[0] = 0;
+}

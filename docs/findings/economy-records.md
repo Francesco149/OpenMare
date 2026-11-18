@@ -913,6 +913,28 @@ Accept → `save:4e0bfcd8d6e0`, 9 Mar 1347), rd-overland-fail (`save:c050290d1f0
   the town's mayor OR (an office there AND `0x6de52c+1` == you). So the Alderman only extends HAND weapons to towns with
   an office — the guide's "weapons in any town" is wrong for this build (Hamburg, no office: both greyed).
 
+## The Diet `0x4dbbd0` and the Hanse Day `0x4dc1f0` ported (2026-11-18, `src/career.c`)
+
+Both scheduler handlers keep their phase in the **low byte of the record's due tick** (+0): each call bumps the due tick
+(+10 after the set-up, +1 per casting step), so the phase walks 0 → 10 → … one tick at a time.
+- **The Diet (type 32)**, phase 0: the picker's four (a merchant slot = merchant | 0x80 when the merchant ≤ the count —
+  retail's `jbe`), +22 = merchant-held council seats, +20 the human mask (bit n = the n-th HUMAN, voter or not), the
+  AI votes 38 − (seats + rank votes), shared by weight: a merchant = (int16) score, a merchant-mayor town = 200 >> 2, a
+  citizen-mayor town = (pop − base)·200 / (max − base) (max ≥ 64; base from the citizen towns' min). Phases 1..0xbf:
+  slot `phase & 3` casts one vote only while no other slot has more pending; 0xc0..0xfb cast regardless. ≥ 0xfc:
+  every town's seats := 0xff ×4, the winner (first with the most), the notice 0x11 + letter 37 (the local player, then
+  `0x5499f0`) or 6, the rank reviews (`0x4f75f0`: the old Alderman per town, the new one for town 0), the placeholder
+  ranks, the text `0x5299f0`; re-armed +0x16d00 (a year) at phase 0.
+- **The Hanse Day (type 33)**, phase 0: a Hanse offender drops the record; the human mask counts only voters (rank ≥
+  4: the n-th voter). Phases 10..0xe7 alternate yes / no (`phase & 1`): a pending vote is cast when it exceeds town 0's
+  dword +4[phase & 15] masked by 232 − phase; the human votes (+21) one per tick. 0xe8 tallies the rest; ≥ 0xe9 the
+  chronicle (kind 11, to all) and the measure: a fine (to the offender's coffers, shared out cat 4 with rounding
+  (rest + left/2) / left), or the record rewritten in place as the follow-up (type 52 pirate fleet with the Alderman's
+  town / 36 / 35 with the offender, +0x100 ticks).
+- Evidence: shadow Diet 732 calls / 3 scenarios (rd-demotion, rd-overland-route, rd-alderman-elected), Hanse Day 1,350 /
+  3 (rd-alderman-powers, rd-overland-route, rd-alderman-elected), 0 divergences — after the shadow learned to rewind
+  the host-side handle / fiber sequences (in-process-retail-host.md §9). Hybrid PASS on the four.
+
 ## A pirate hideout attacked and lost (Alderman mission kind 3; probe wave 19, 2026-11-17: rd-pirate-hideout)
 
 `save:a6ddc058987c` (9 Oct 1347, `+0x37` = 2) → `save:dbc28cae2241` (`hideout`, 13 Nov 1347, failed; `+0x37` 2).

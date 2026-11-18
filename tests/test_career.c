@@ -13,6 +13,19 @@ static void w32(uint8_t *p, unsigned o, uint32_t v) { memcpy(p + o, &v, 4); }
 static void w16(uint8_t *p, unsigned o, uint16_t v) { memcpy(p + o, &v, 2); }
 static void rec(unsigned i, uint16_t next, uint16_t type, uint8_t taker) { w16(pool + i * SCHED_REC, 4, next); w16(pool + i * SCHED_REC, 6, type); pool[i * SCHED_REC + 13] = taker; }
 
+static int hd_notices, hd_letters, hd_chron; static uint16_t hd_w[4]; static uint32_t hd_amt[8]; static int hd_nl;
+static void hd_notice(void *c, uint8_t m, uint16_t t) { (void)c; (void)m; (void)t; hd_notices++; }
+static void hd_letter(void *c, uint16_t t) { (void)c; (void)t; hd_letters++; }
+static void hd_chronicle(void *c, uint8_t k, uint8_t t, const uint16_t w[4]) { (void)c; (void)k; (void)t; hd_chron++; memcpy(hd_w, w, 8); }
+static void hd_ledger(void *c, uint8_t *t, uint32_t a, uint32_t cat) { (void)c; (void)t; (void)cat; if (hd_nl < 8) hd_amt[hd_nl++] = a; }
+
+static int dt_letter_code, dt_reviews, dt_texts, dt_elected;
+static void dt_notice(void *c, uint8_t m, uint16_t t, uint16_t code, uint16_t a) { (void)c; (void)m; (void)t; (void)code; (void)a; }
+static void dt_letter(void *c, uint16_t code, uint16_t m, uint16_t t) { (void)c; (void)m; (void)t; dt_letter_code = code; }
+static void dt_elected_f(void *c) { (void)c; dt_elected++; }
+static void dt_review(void *c, uint8_t m, uint8_t t) { (void)c; (void)m; (void)t; dt_reviews++; }
+static void dt_text(void *c, uint8_t *s, uint8_t *k, uint8_t o, uint8_t t) { (void)c; (void)s; (void)k; (void)o; (void)t; dt_texts++; }
+
 int main(void)
 {
     printf("test_career: the Hanse score (FUN_004f73d0), the held mission (FUN_004ec694)\n");
@@ -120,6 +133,67 @@ int main(void)
     career_town_placeholder_ranks(tw, 2, 2, 3);
     EXPECT(tw[0x6e4] == 5 && tw[0x6e5] == 5 && tw[0x6e6] == 4 && tw[0x6e7] == 4, "a merchant mayor: 5 5 4 4");
 
+
+    /* the Hanse Day 0x4dc1f0: 4 towns, 2 merchants (0 human rank 7 at home, 1 AI) */
+    {
+        static uint8_t HT[4 * GAMEWORLD_TOWN_STRIDE], HM[2 * GAMEWORLD_MERCHANT_STRIDE], R[SCHED_REC];
+        gameworld_t hg = { 0 };
+        hg.towns = HT; hg.merchants = HM; hg.town_count = 4; hg.merchant_count = 2;
+        HM[MERCH_HOME] = 1; HM[MERCH_HOME_RANK + 1] = 7;
+        w16(HM + GAMEWORLD_MERCHANT_STRIDE, MERCH_AI, 1); HM[GAMEWORLD_MERCHANT_STRIDE + MERCH_HOME_RANK] = 7;
+        for (unsigned t = 0; t < 4; t++) memset(HT + t * GAMEWORLD_TOWN_STRIDE + TOWN_SEATS, 0xff, 4);
+        HT[TOWN_SEATS] = 1; HT[2 * GAMEWORLD_TOWN_STRIDE + TOWN_SEATS + 3] = 0;   /* two merchant-held seats */
+        w32(HT, 4, 3); w32(HT + GAMEWORLD_TOWN_STRIDE, 4, 1);                      /* Σ town+4 = 4 */
+        w32(R, 0, 0x1200); R[8] = 1; R[9] = 3; R[10] = 2; R[11] = 6; R[14] = 5;
+        hanse_day_env_t he = { 0, hd_notice, hd_letter, hd_chronicle, hd_ledger };
+        EXPECT(career_hanse_day(R, R, &hg, 1, &he) == 1, "phase 0 keeps the record");
+        /* h = 2 seats + 3 votes = 5 → v = 33; k = 12 − 10 + 4 + 7 = 13; no = 33·13 >> 4 = 26, yes = 7 */
+        EXPECT(R[15] == 2 && R[17] == 26 && R[16] == 7 && R[22] == 1, "+15 %u +16 %u +17 %u +22 %u", R[15], R[16], R[17], R[22]);
+        EXPECT(hd_notices == 1 && hd_letters == 1 && R[0] == 10, "notices %d letters %d phase %u", hd_notices, hd_letters, R[0]);
+        R[0] = 0xe8; R[21] = 3;
+        career_hanse_day(R, R, &hg, 1, &he);
+        EXPECT(R[18] == 7 && R[19] == 26 && R[20] == 3 && R[0] == 0xe9, "the tally %u %u %u", R[18], R[19], R[20]);
+        R[18] = 20; R[19] = 18;
+        w32(HT + 3 * GAMEWORLD_TOWN_STRIDE, TOWN_COFFERS, 50000);
+        EXPECT(career_hanse_day(R, R, &hg, 1, &he) == 0, "a fine frees the record");
+        /* small fine 80k capped at 50,000; shared over towns 0..2: (50000+1)/3 = 16667, (33333+1)/2 = 16667, 16666 */
+        EXPECT(hd_chron == 1 && hd_w[0] == 3 && hd_w[1] == 0x502 && hd_w[2] == 20 && hd_w[3] == 18, "chronicle %x %x", hd_w[1], hd_w[2]);
+        EXPECT(hd_nl == 4 && hd_amt[0] == 50000 && hd_amt[1] == 16667 && hd_amt[2] == 16667 && hd_amt[3] == 16666,
+               "ledger %u %u %u %u", hd_amt[0], hd_amt[1], hd_amt[2], hd_amt[3]);
+        R[14] = 1; w32(R, 0, 0x12e9);
+        EXPECT(career_hanse_day(R, R, &hg, 1, &he) == 1 && R[6] == 36 && R[20] == 3 && R[8] == 0xff && R[22] == 0xff
+               && (uint32_t)(R[0] | R[1] << 8) == 0x13e9, "a boycott → type 36, offender %u", R[20]);
+        HT[3 * GAMEWORLD_TOWN_STRIDE + TOWN_FLAGS] = 0x40; R[9] = 3; w32(R, 0, 0x1300);
+        EXPECT(career_hanse_day(R, R, &hg, 1, &he) == 0, "a Hanse offender → dropped at phase 0");
+    }
+
+    /* the Diet 0x4dbbd0: casting + the result (3 towns, merchant 0 human, local player) */
+    {
+        static uint8_t DT[3 * GAMEWORLD_TOWN_STRIDE], DM[2 * GAMEWORLD_MERCHANT_STRIDE], R[SCHED_REC];
+        gameworld_t dg = { 0 };
+        dg.towns = DT; dg.merchants = DM; dg.town_count = 3; dg.merchant_count = 2;
+        DM[MERCH_HOME] = 2; DT[TOWN_MAYOR] = 0xfe; DT[GAMEWORLD_TOWN_STRIDE + TOWN_MAYOR] = 0xfd;
+        uint8_t ald = 0xff, ald_town = 1;
+        diet_env_t de = { 0, dt_notice, dt_letter, dt_elected_f, dt_review, dt_text };
+        w32(R, 0, 0x2001); R[8] = 0x80; R[9] = 0; R[10] = 1; R[11] = 0xff;
+        R[16] = 3; R[17] = 5; R[18] = 1; R[19] = 0;
+        career_diet(R, &dg, &ald, &ald_town, 0, &de);      /* i = 1: the largest pending → casts */
+        EXPECT(R[13] == 1 && R[17] == 4 && R[0] == 2, "cast %u pending %u phase %u", R[13], R[17], R[0]);
+        career_diet(R, &dg, &ald, &ald_town, 0, &de);      /* i = 2: 1 < 4 pending elsewhere → waits */
+        EXPECT(R[14] == 0 && R[18] == 1 && R[0] == 3, "waits: cast %u pending %u", R[14], R[18]);
+        R[0] = 0xc2;
+        career_diet(R, &dg, &ald, &ald_town, 0, &de);      /* ≥ 0xc0: casts regardless */
+        EXPECT(R[14] == 1 && R[18] == 0, "late cast %u", R[14]);
+        R[0] = 0xfc; R[12] = 10; R[16] = 2; R[13] = 9; R[17] = 0; R[23] = 1;
+        career_diet(R, &dg, &ald, &ald_town, 0, &de);
+        EXPECT(ald == 0 && ald_town == 2 && dt_letter_code == 37 && dt_elected == 1 && dt_texts == 1 && dt_reviews == 1,
+               "merchant 0 elected: alderman %u town %u letter %d reviews %d", ald, ald_town, dt_letter_code, dt_reviews);
+        EXPECT(R[0] == 0 && R[23] == 2 && DT[TOWN_SEATS] == 0xff && R[12] == 12, "phase %u +23 %u", R[0], R[23]);
+        EXPECT(DT[2 * GAMEWORLD_TOWN_STRIDE + TOWN_PLACEHOLDER_RANK] == 5, "placeholder ranks rewritten");
+        R[0] = 0xfc; R[12] = 0; R[13] = 7; R[16] = R[17] = 0;
+        career_diet(R, &dg, &ald, &ald_town, 0, &de);      /* town 0 (citizen mayor 0xfe) wins */
+        EXPECT(ald == 0xfe && ald_town == 0 && dt_reviews == 1 + 3, "a citizen Alderman: %x town %u reviews %d", ald, ald_town, dt_reviews);
+    }
     printf("test_career: %d/%d checks passed\n", checks - fails, checks);
     return fails != 0;
 }

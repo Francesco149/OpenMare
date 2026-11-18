@@ -1163,6 +1163,108 @@ static void __attribute__((thiscall)) w_placeholder_ranks(void *town)
                          t[0x6f1], ald, ald_town, t[0x6e4], t[0x6e5], t[0x6e6], t[0x6e7], cp[0x6e4], cp[0x6e5], cp[0x6e6], cp[0x6e7]);
 }
 
+/* ---- FUN_004dc1f0 the Hanse Day (src/career.c) ----
+ * __thiscall on the scheduler 0x6dd73c, stack (idx), retn 4, returns eax 0 / 1; from the dispatcher 0x4d85c0 (case
+ * 0x21). Writes the record (and the slot at idx), the towns' ledgers; the notices, the letter and the chronicle are
+ * retail's own calls. Shadow: rh_shadow_ex (retail, then the port from the same state) + the return. */
+typedef int (__attribute__((thiscall)) *hday_fn_t)(void *, int);
+typedef struct { void *sched; int idx, ret; } hd_ctx_t;
+static void hd_notice(void *c, uint8_t m, uint16_t town)
+{ (void)c; ((void (__attribute__((thiscall)) *)(void *, int, int, int, int, int, int))(uintptr_t)0x548ca0u)((void *)0x6df2f0u, m, 0, 0, town, 0x0d, town); }
+/* a letter: 0x469380(letters, 0), then 0x469af0(letters, code, a, b, CString(sb), CString(sa)) — the by-value CStrings
+ * built here as retail builds them (sa first), destroyed by the callee */
+static void rh_letter(uint16_t code, uint16_t a, uint16_t b, uint32_t sa, uint32_t sb)
+{
+    ((int (__attribute__((thiscall)) *)(void *, int))(uintptr_t)0x469380u)((void *)(uintptr_t)G32(0x6cc7e8u), 0);
+    char *x, *y;
+    ((char **(__attribute__((thiscall)) *)(char **, const char *))(uintptr_t)0x64f2c1u)(&x, (const char *)(uintptr_t)sa);
+    ((char **(__attribute__((thiscall)) *)(char **, const char *))(uintptr_t)0x64f2c1u)(&y, (const char *)(uintptr_t)sb);
+    ((void (__attribute__((thiscall)) *)(void *, int, int, int, char *, char *))(uintptr_t)0x469af0u)((void *)(uintptr_t)G32(0x6cc7e8u),
+                                                                                                    code, a, b, y, x);
+}
+static void hd_letter(void *c, uint16_t town) { (void)c; rh_letter(0x1e, town, 0, 0x6dd754u, 0x6dd755u); }
+static void hd_chronicle(void *c, uint8_t kind, uint8_t town, const uint16_t w[4])
+{
+    (void)c;
+    uint8_t rec[16];
+    ((void (__attribute__((thiscall)) *)(void *))(uintptr_t)0x51a850u)(rec);
+    rec[4] = kind; rec[5] = town;
+    memcpy(rec + 8, w, 8);
+    ((char (__attribute__((thiscall)) *)(void *, int, void *))(uintptr_t)0x4d6530u)((void *)0x6dd730u, -1, rec);
+    ((void (__attribute__((thiscall)) *)(void *))(uintptr_t)0x51a880u)(rec);
+}
+static void hd_ledger(void *c, uint8_t *town, uint32_t amount, uint32_t cat)
+{ (void)c; econ_tick_town_stat(town, (int32_t)amount, cat, G32(0x6de4a0u + 0x14)); }
+static int hd_port_run(hd_ctx_t *t)
+{
+    const uint8_t *b = t->sched;
+    uint8_t *pool = (uint8_t *)(uintptr_t)*(const uint32_t *)b;
+    uint16_t head = *(const uint16_t *)(b + 8);
+    gameworld_t gw = gw_view();
+    gw.town_count = G32(0x6de4a0u + 0x10);
+    hanse_day_env_t env = { 0, hd_notice, hd_letter, hd_chronicle, hd_ledger };
+    return career_hanse_day(pool + head * SCHED_REC, pool + (uint32_t)t->idx * SCHED_REC, &gw, G8(0x6de52eu), &env);
+}
+static int g_hd_port_ret;
+static void hd_retail(void *c) { hd_ctx_t *t = c; t->ret = ((hday_fn_t)(uintptr_t)0x4dc1f0u)(t->sched, t->idx); }
+static void hd_port(void *c) { g_hd_port_ret = hd_port_run(c); }
+static int __attribute__((thiscall)) w_hanse_day(void *sched, int idx)
+{
+    hook_t *h = rh_hook_find("career_hanse_day");
+    h->calls++;
+    hd_ctx_t c = { sched, idx, 0 };
+    if (h->mode == 2) return hd_port_run(&c);
+    if (rh_in_shadow()) { hd_retail(&c); return c.ret; }
+    const uint8_t *b = sched;
+    const uint8_t *r = (const uint8_t *)(uintptr_t)*(const uint32_t *)b + *(const uint16_t *)(b + 8) * SCHED_REC;
+    uint32_t phase = r[0];
+    char why[512];
+    int d = rh_shadow_ex(h->name, hd_retail, hd_port, &c, why, sizeof why);
+    if (d > 0) rh_hook_diverged(h, "idx %d phase %u — %s", idx, phase, why);
+    else if (d == 0 && c.ret != g_hd_port_ret) rh_hook_diverged(h, "idx %d phase %u: returns retail %d port %d", idx, phase, c.ret, g_hd_port_ret);
+    else if (d < 0) { h->skipped++; rh_log("%s skipped (f%u phase %u): %s\n", h->name, g_frame, phase, why); }
+    return c.ret;
+}
+
+/* ---- FUN_004dbbd0 the Diet (src/career.c) ----
+ * __thiscall on the scheduler 0x6dd73c, no args, plain retn; eax a leftover (the dispatcher's case 0x20 ignores it and
+ * re-sorts). Writes the head record, the towns' seats + placeholder ranks, GAME_WORLD+0x8d / +0x8e; the notices,
+ * letters, rank reviews (0x4f75f0) and the result text (0x5299f0) are retail's own calls. Shadow: rh_shadow_ex. */
+typedef struct { void *sched; } dt_ctx_t;
+static void dt_notice(void *c, uint8_t m, uint16_t town, uint16_t code, uint16_t arg)
+{ (void)c; ((void (__attribute__((thiscall)) *)(void *, int, int, int, int, int, int))(uintptr_t)0x548ca0u)((void *)0x6df2f0u, m, 0, 0, town, code, arg); }
+static void dt_letter(void *c, uint16_t code, uint16_t m, uint16_t town)
+{ (void)c; if (code == 37) rh_letter(code, m, town, 0x6dd750u, 0x6dd751u); else rh_letter(code, m, town, 0x6dd752u, 0x6dd753u); }
+static void dt_player_elected(void *c) { (void)c; ((void (__attribute__((thiscall)) *)(void *))(uintptr_t)0x5499f0u)((void *)0x6df2f0u); }
+static void dt_rank_review(void *c, uint8_t m, uint8_t town)
+{ (void)c; ((void (__attribute__((thiscall)) *)(void *, int))(uintptr_t)0x4f75f0u)((void *)(uintptr_t)(G32(0x6de4a0u + 0x78) + m * 0x650u), town); }
+static void dt_result_text(void *c, uint8_t *slots, uint8_t *cast, uint8_t old_town, uint8_t town)
+{ (void)c; ((void (__attribute__((cdecl)) *)(void *, void *, int, int))(uintptr_t)0x5299f0u)(slots, cast, old_town, town); }
+static void dt_port(void *c)
+{
+    const uint8_t *b = ((dt_ctx_t *)c)->sched;
+    uint8_t *pool = (uint8_t *)(uintptr_t)*(const uint32_t *)b;
+    gameworld_t gw = gw_view();
+    gw.town_count = G32(0x6de4a0u + 0x10);
+    diet_env_t env = { 0, dt_notice, dt_letter, dt_player_elected, dt_rank_review, dt_result_text };
+    career_diet(pool + *(const uint16_t *)(b + 8) * SCHED_REC, &gw, (uint8_t *)0x6de52du, (uint8_t *)0x6de52eu, G32(0x6dfc14u), &env);
+}
+static void dt_retail(void *c) { ((void (__attribute__((thiscall)) *)(void *))(uintptr_t)0x4dbbd0u)(((dt_ctx_t *)c)->sched); }
+static void __attribute__((thiscall)) w_diet(void *sched)
+{
+    hook_t *h = rh_hook_find("career_diet");
+    h->calls++;
+    dt_ctx_t c = { sched };
+    if (h->mode == 2) { dt_port(&c); return; }
+    if (rh_in_shadow()) { dt_retail(&c); return; }
+    const uint8_t *b = sched;
+    uint32_t phase = ((const uint8_t *)(uintptr_t)*(const uint32_t *)b)[*(const uint16_t *)(b + 8) * SCHED_REC];
+    char why[512];
+    int d = rh_shadow_ex(h->name, dt_retail, dt_port, &c, why, sizeof why);
+    if (d > 0) rh_hook_diverged(h, "phase %u — %s", phase, why);
+    else if (d < 0) { h->skipped++; rh_log("%s skipped (f%u phase %u): %s\n", h->name, g_frame, phase, why); }
+}
+
 static hook_t HOOKS[] = {
     { "econ_price_sell", 0x52e1d0u, (void *)w_econ_sell, (void *)w_econ_sell, 0, 0, 0, 0, "" },
     { "econ_price_buy",  0x52e430u, (void *)w_econ_buy,  (void *)w_econ_buy,  0, 0, 0, 0, "" },
@@ -1188,6 +1290,8 @@ static hook_t HOOKS[] = {
     { "career_merchant_title", 0x4f9430u, (void *)w_title, (void *)w_title, 0, 0, 0, 0, "" },
     { "career_diet_candidates", 0x529700u, (void *)w_diet_candidates, (void *)w_diet_candidates, 0, 0, 0, 0, "" },
     { "career_town_placeholder_ranks", 0x529f20u, (void *)w_placeholder_ranks, (void *)w_placeholder_ranks, 0, 0, 0, 0, "" },
+    { "career_hanse_day", 0x4dc1f0u, (void *)w_hanse_day, (void *)w_hanse_day, 0, 0, 0, 0, "" },
+    { "career_diet", 0x4dbbd0u, (void *)w_diet, (void *)w_diet, 0, 0, 0, 0, "" },
     /* the save writer (rh_wwcheck.c): shadow = compare-after thunk, replace = the port */
     { "ww_pat", 0x549cc0u, (void *)rh_ww_pat, (void *)rh_wwr_pat, 0, 0, 0, 0, "", 0 },
     { "ww_pat_size", 0x549c60u, (void *)rh_ww_pat_size, (void *)rh_wwr_patsz, 0, 0, 0, 0, "", 0 },

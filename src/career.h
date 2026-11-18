@@ -90,4 +90,69 @@ uint8_t career_diet_candidates(const gameworld_t *gw, uint8_t alderman, uint8_t 
 #define TOWN_PLACEHOLDER_RANK 0x6e4u /* u8 [4] */
 void career_town_placeholder_ranks(uint8_t *town, uint16_t merchant_count, uint8_t alderman, uint8_t alderman_town);
 
+/* FUN_004dc1f0 (thiscall the scheduler, idx) — the Hanse Day (scheduler type 33), the dispatcher's case 0x21. The
+ * phase is the LOW BYTE of the record's due tick (+0): the call bumps the due tick and returns 1 (keep) or 0 (free).
+ *  phase 0: the offender (+9) is a Hanse town (< the town count, +0x2c8 & 0x40) → 0. Else every human merchant (+8 u16
+ *    == 0) of home rank ≥ 4 is noticed (0x548ca0(m, 0, 0, alderman_town, 0x0d, alderman_town)), sets bit n of +22 (n
+ *    = the n-th such merchant, an 8-bit shl) and holds 1 / 2 / 3 votes (rank 4–5 / 6 / ≥ 7); any → the letter (code
+ *    30, alderman_town). +15 := the towns' seats +0x6dc[0..3] held by merchants (< the merchant count); with h = +15
+ *    + the human votes, the AI votes v = h ≥ 28 ? 10 : 38 − h; the "no" share k = min(16, 2·+11 − 2·+14 + Σtown+4 %
+ *    5 + 7) (signed sum, signed remainder); +17 := (u32)(v·k) >> 4, +16 := v − +17, +18..+21 := 0; due += 10.
+ *  phase 1..0xe7: b = phase & 1; when +16[b] > (town 0's dword +4[phase & 15] & (232 − phase)): +18[b]++, +16[b]--;
+ *    when +21: +20++, +21--. due += 1.
+ *  phase 0xe8: +18 += +16, +19 += +17, +20 += +21; due += 1.
+ *  phase ≥ 0xe9: the chronicle (to all) kind 11: town +8, w8 = +9, w10 = +10 | +14 << 8, w12 = +18, w14 = +19. When
+ *    +18 > +19, by the measure +14: 0 / 1 / 2 → `slot` (the record at the idx argument) becomes type 52 / 36 / 35, due
+ *    += 0x100, +8..+15 := 0xff, +16 dword := 0, +20 := alderman_town (52) or the offender, +21 := 0, +22 u16 := 0xffff,
+ *    → 1. 3 / 4 / 5: a fine of 160k / 120k / 80k capped at the offender's +0x700, its ledger cat 10, then shared out
+ *    over the other towns, cat 4: each (rest + (left >> 1)) / left with left counting down. → 0.
+ * Seams: `notice` 0x548ca0, `letter` 0x469380 + 0x469af0, `chronicle` 0x51a850 + 0x4d6530(0x6dd730, -1, rec), `ledger`
+ * 0x529f90(town, amount, cat). */
+typedef struct {
+    void *ctx;
+    void (*notice)(void *ctx, uint8_t merchant, uint16_t town);
+    void (*letter)(void *ctx, uint16_t town);
+    void (*chronicle)(void *ctx, uint8_t kind, uint8_t town, const uint16_t w[4]);
+    void (*ledger)(void *ctx, uint8_t *town, uint32_t amount, uint32_t cat);
+} hanse_day_env_t;
+#define SCHED_TYPE_HANSE_DAY 33u
+#define TOWN_SEATS          0x6dcu  /* u8 [4]: the council seats' holders (< the merchant count = a merchant) */
+#define TOWN_COFFERS        0x700u  /* u32 */
+#define MERCH_AI            0x8u    /* u16: 0 = a human player */
+int career_hanse_day(uint8_t *rec, uint8_t *slot, const gameworld_t *gw, uint8_t alderman_town, const hanse_day_env_t *env);
+
+/* FUN_004dbbd0 (thiscall the scheduler) — the Diet (scheduler type 32), the record at the due-list head; the
+ * dispatcher's case 0x20 re-sorts it after (the return is a leftover). Phase = the due tick's low byte:
+ *  phase 0: +23 := the Alderman's town, +20 := 0; the candidates (0x529700): slot k (+8+k) = merchant | 0x80 when the
+ *    candidate merchant ≤ the merchant count (≤: retail's jbe), else the town; +12+k / +16+k := 0. +22 := the seats
+ *    held by merchants (all towns' +0x6dc[4]). Every human merchant takes bit n of +20 (n counts the humans) when home
+ *    rank ≥ 4, + 1 / 2 / 3 votes and a notice (0x548ca0 code 0x0d, the Alderman's town). h = +22 + votes: h < 38 →
+ *    +21 := +22, AI = 38 − h; else +21 := +22 − h + 38, AI = 0. Weights w[k]: a merchant slot = (int16) his score;
+ *    a town slot with a merchant mayor = 200 >> 2; a citizen-mayor town = (pop − base)·200 / (max − base) with max =
+ *    max(64, the citizen-mayor slots' max population), base = min + 1 ≥ max ? (max >> 1) − 1 : min ≥ 32 ? min >> 1
+ *    : 16. +16+k := w[k]·AI / Σw (signed). due += 10.
+ *  phase 1..0xbf: i = phase & 3; while some +16+j > +16+i, only due += 1. Else, and phase 0xc0..0xfb: +16+i > 0 →
+ *    +12+i++, +16+i--. due += 1.
+ *  phase ≥ 0xfc: +12+k += +16+k; every town's seats +0x6dc := 0xffffffff; the winner = the first slot with the most
+ *    +12. A merchant slot: the Alderman's town := his home, w := him. A town slot: the Alderman's town := it, w := its
+ *    mayor when a citizen, else the old Alderman byte. A human w (< the count, +8 == 0): notice 0x11 (old town +23, w)
+ *    and the letter 37 (w, town) + 0x5499f0 when w is the local player (0x6dfc14), else letter 6. Alderman byte := w;
+ *    the old Alderman (a merchant) gets the rank review 0x4f75f0 for every town, the new one (a merchant) for town 0;
+ *    each town's placeholder ranks (0x529f20); the result text 0x5299f0(+8, +12, +23, town). due += 0x16d00, +23 :=
+ *    the Alderman's town, phase := 0. */
+typedef struct {
+    void *ctx;
+    void (*notice)(void *ctx, uint8_t merchant, uint16_t town, uint16_t code, uint16_t arg);
+    void (*letter)(void *ctx, uint16_t code, uint16_t merchant, uint16_t town);   /* 0x469380 + 0x469af0 */
+    void (*player_elected)(void *ctx);                                           /* 0x5499f0(0x6df2f0) */
+    void (*rank_review)(void *ctx, uint8_t merchant, uint8_t town);              /* 0x4f75f0 */
+    void (*result_text)(void *ctx, uint8_t *slots, uint8_t *cast, uint8_t old_town, uint8_t town); /* 0x5299f0 */
+} diet_env_t;
+#define SCHED_TYPE_DIET 32u
+#define TOWN_SEATS_ALL  0x6dcu
+/* `alderman` / `alderman_town` point at GAME_WORLD+0x8d / +0x8e (written in place: the seams read them).
+ * `local_player` = 0x6dfc14. */
+void career_diet(uint8_t *rec, const gameworld_t *gw, uint8_t *alderman, uint8_t *alderman_town, uint32_t local_player,
+                 const diet_env_t *env);
+
 #endif

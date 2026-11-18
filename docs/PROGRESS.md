@@ -7,6 +7,20 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-11-18 — the Diet and the Hanse Day ported; the shadow rewinds host-side sequences
+
+- **Ported (`src/career.c`, tests/test_career.c 44 checks):** the Diet `0x4dbbd0` (scheduler type 32) and the Hanse Day
+  `0x4dc1f0` (type 33). Both keep their phase in the due tick's low byte; formulas in economy-records.md "The Diet …
+  and the Hanse Day … ported". Seams = retail's own calls: the notices `0x548ca0`, the letters `0x469380` + `0x469af0`
+  (by-value CStrings built in the wrapper), the chronicle `0x4d6530`, the rank review `0x4f75f0`, the text `0x5299f0`,
+  `0x5499f0`; the ledger is the port's `econ_tick_town_stat`, the picker / placeholder ranks / score the port's own.
+- **rhost shadow fix:** the Hanse Day's first verify crashed at f10195 — its phase-0 letter starts VTO.dll's event-video
+  thread, and `rh_shadow_ex` ran it twice (retail phase + port phase) because the fibers and the fake handle / HMMIO
+  sequences are host state outside the rollback. They now rewind with memory (`rh_thread_mark/rewind`,
+  `rh_handle_mark/rewind`). in-process-retail-host.md §9.
+- Evidence: rhost shadow career_diet 732 calls / 3 scenarios, career_hanse_day 1,350 / 3, 0 divergences (2 calls
+  skipped: "arena commit changed during call"); replace: corpus --check --hybrid on Windows PASS 88/88.
+
 ## 2026-11-17 (ships_tick fix) — a culled convoy member keeps its counter
 
 - rd-demotion's hybrid failure was a `ships_tick` port bug. At tick 125832448 the convoy wear culls ship 114 (convoy 4,
