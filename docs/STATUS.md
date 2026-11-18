@@ -8,15 +8,15 @@
 ## Port coverage (engine-proper functions of `Patrician3.exe`)
 
 ```
-█░░░░░░░░░░░░░░░░░░░  7.2% touched   (6.4% host-tested, 9.6% of code bytes)
+█░░░░░░░░░░░░░░░░░░░  7.3% touched   (6.5% host-tested, 9.7% of code bytes)
 ```
 
 | status      | count | what it means                                          |
 |-------------|------:|--------------------------------------------------------|
-| tested      |   372 | ported + module covered by the host unit suite       |
+| tested      |   375 | ported + module covered by the host unit suite       |
 | ported      |    45 | reimplemented in src/, no host test for that module  |
-| **touched** | **417** | tested + ported (FUN_ provenance ref in src/)    |
-| unported    |  6818 | exists in engine, never referenced from src/         |
+| **touched** | **420** | tested + ported (FUN_ provenance ref in src/)    |
+| unported    |  6815 | exists in engine, never referenced from src/         |
 
 **Denominator note (read this before judging the %):** the universe is the IDA 9.4 export of
 `Patrician3.exe` (`tools/ida/ida.py export p3`). The headline % is over **engine-proper**
@@ -27,7 +27,7 @@ the statically-linked CRT / STL / MFC42 code (FLIRT-flagged, or in the library t
 porting them (PLAN.md §2-3). Full table is **7235** non-thunk functions
 (of 7812 incl. thunks).
 
-Code-byte coverage (9.6% of engine-proper bytes) is the truer progress
+Code-byte coverage (9.7% of engine-proper bytes) is the truer progress
 signal: the engine has a long tail of tiny leaf helpers, so function count
 understates how much actual instruction volume is ported.
 
@@ -159,8 +159,8 @@ deterministic; port functions are verified against it on identical state.
   a site with towers), a blockade / boycott passed (needs ~16 bribed seats or an advice that matches: read the status
   bits 0x200 / 0x400 and the type-35 / 36 records), the 4 Sep 1349 Diet in Lübeck (re-election). Port: ✅ the Diet
   `0x4dbbd0` + the Hanse Day `0x4dc1f0`, ✅ the mission handler `0x4eafe4` + success `0x4ec354` (2026-11-18, quirk
-  #114); next the Accept set-up `0x4ebf54`, the offer validity `0x532c50`, the follow-ups of a passed Hanse Day (types
-  35 / 36 / 52: `0x4e09d4`), the rank review `0x4f75f0`. **Port work in a worktree while drivers run** (a rebuild of
+  #114), ✅ the Accept set-up `0x4ebf54` + the offer validity `0x532c50` (2026-11-18); next the follow-ups of a passed
+  Hanse Day (types 35 / 36 / 52: `0x4e09d4`, 4.5 KB), the rank review `0x4f75f0`. **Port work in a worktree while drivers run** (a rebuild of
   rhost.exe restarts their live sessions).
 - ☐ Wave 19 asks: a ship / fleet / convoy dump (pirates, battle convoys, fleet lists); a captain finder across towns
   (tavern lists `town+0x82e`); `hex()` in rd eval; why a building placement is refused; the in-game save names + dates of

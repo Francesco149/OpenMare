@@ -51,6 +51,8 @@ static uint8_t am_bfind(void *c, uint8_t s, uint8_t o) { (void)c; (void)s; (void
 static void am_bjoin(void *c, uint8_t b, uint16_t l) { (void)c; (void)b; (void)l; am_n[13]++; }
 static void am_deploy(void *c, uint8_t *f) { (void)c; (void)f; am_n[14]++; }
 static uint8_t am_bnew(void *c) { (void)c; am_n[15]++; return 0; }
+static uint8_t ac_arg[16];
+static void ac_found(void *c, uint8_t a[16]) { (void)c; memcpy(ac_arg, a, 16); }
 static void am_bstart(void *c, uint8_t b, uint16_t l, uint8_t s) { (void)c; (void)b; (void)l; (void)s; am_n[16]++; }
 
 int main(void)
@@ -289,6 +291,100 @@ int main(void)
         R[18] = 4;
         EXPECT(career_alderman_mission(&sr, &ag, &sh, 0xff, 1, 0, &ae) == 0 && M0[MERCH_SITE] == 0xff && am_lcode == 36 && am_lstr == 2
                && am_lb == 1, "hideout failed");
+    }
+    /* the Accept set-up 0x4ebf54 */
+    {
+        static uint8_t AT[3 * GAMEWORLD_TOWN_STRIDE], AM[2 * GAMEWORLD_MERCHANT_STRIDE], P[2 * SCHED_REC], SITES[52 * 4];
+        static uint8_t rows[3] = { 0, 9, 10 };
+        gameworld_t ag = { 0 };
+        uint8_t *tp = AT;
+        ag.towns = AT; ag.merchants = AM; ag.town_count = 3; ag.merchant_count = 2; ag.tick = 0x10000;
+        uint8_t *pp = P; uint16_t head = 0; int32_t lock = 1;
+        sched_ref_t sr = { &pp, &lock, &head };
+        accept_env_t env = { 0, ac_found, am_al, am_chron };
+        uint8_t *R = P, *M1 = AM + GAMEWORLD_MERCHANT_STRIDE;
+        /* set up once only */
+        R[12] = 2; R[15] = 1; w32(R, 8, 7);
+        career_accept_setup(&sr, 0, &ag, &tp, rows, SITES, 0xff, 1, &env);
+        EXPECT(rd32t(R + 8) == 7, "already set up: untouched");
+        R[15] = 0;
+        career_accept_setup(&sr, 0, &ag, &tp, rows, SITES, 0xff, 1, &env);
+        EXPECT(R[15] == 1 && rd32t(R + 8) == 0x11eff, "kind 2 deadline %x", rd32t(R + 8));
+        /* kind 1: rows 9 / 10 → 130 days: (65 + 130 + 20) << 8; the chronicle's month-year */
+        R[12] = 1; R[13] = 1; R[15] = 0; R[16] = 2; R[17] = 1;
+        career_accept_setup(&sr, 0, &ag, &tp, rows, SITES, 0xff, 1, &env);
+        EXPECT(rd32t(R + 8) == 0x10000 + (215u << 8) && (rd32t(AT + GAMEWORLD_TOWN_STRIDE + TOWN_BUILD_FLAGS) & 0x8000)
+               && am_chr[4] == 0x80 && am_chr[10] == 2 && am_chr[11] == 1 && am_chr[12] == 1 && am_chr_to == 1,
+               "kind 1: deadline %x", rd32t(R + 8));
+        {   /* day 256 + 215 = 471 → year 1, day-of-year 106 = 17 Apr → month 4 + 12 − 1 */
+            EXPECT(am_chr[13] == 17 && rd16t(am_chr + 14) == 15, "kind 1 date: day %u my %u", am_chr[13], rd16t(am_chr + 14));
+        }
+        R[16] = 0; R[15] = 0;
+        career_accept_setup(&sr, 0, &ag, &tp, rows, SITES, 0xff, 1, &env);
+        EXPECT(rd32t(R + 8) == 0x10000 + 0x26c00, "kind 1, no route: %x", rd32t(R + 8));
+        /* a citizen Alderman's name: slot 3 − (byte & 3) while the founder is no merchant, else slot 0 */
+        AT[GAMEWORLD_TOWN_STRIDE + 0x6d4 + 2] = 0x41; AT[GAMEWORLD_TOWN_STRIDE + 0x6d4] = 0x40;
+        AT[GAMEWORLD_TOWN_STRIDE + TOWN_FOUNDER] = 0xff; R[15] = 0;
+        career_accept_setup(&sr, 0, &ag, &tp, rows, SITES, 0xfd, 1, &env);
+        EXPECT(am_chr[8] == 0x41, "citizen Alderman name: %x", am_chr[8]);
+        AT[GAMEWORLD_TOWN_STRIDE + TOWN_FOUNDER] = 0; R[15] = 0;
+        career_accept_setup(&sr, 0, &ag, &tp, rows, SITES, 0xfd, 1, &env);
+        EXPECT(am_chr[8] == 0x40, "founded-town Alderman name: %x", am_chr[8]);
+        /* kind 3: two chronicles, the second with month − 1 */
+        R[12] = 3; R[15] = 0; R[17] = 1; w32(SITES, 52, 300); w32(SITES, 56, 400); M1[0x1c] = 7; M1[0x1d] = 8;
+        am_n[3] = 0;
+        career_accept_setup(&sr, 0, &ag, &tp, rows, SITES, 0xff, 1, &env);
+        EXPECT(am_n[3] == 2 && am_chr[4] == 0x84 && am_chr[10] == 8 && am_chr[11] == 7 && rd16t(R + 20) == 0xffff
+               && rd32t(R + 8) == 0x11eff, "kind 3: %d chronicles", am_n[3]);
+        /* kind 4: (1234 + 2000) / 100 · 100 */
+        R[12] = 4; R[15] = 0; R[18] = 2; w32(AT + 2 * GAMEWORLD_TOWN_STRIDE, TOWN_POPULATION, 1234);
+        career_accept_setup(&sr, 0, &ag, &tp, rows, SITES, 0xff, 1, &env);
+        EXPECT(rd16t(R + 16) == 3200 && rd32t(R + 8) == 0x26dff, "kind 4: %u", rd16t(R + 16));
+        /* kind 0: the town woken, its founder, the type-57 record */
+        R[12] = 0; R[15] = 0; R[13] = 1; R[20] = 5; R[21] = 6; w32(R, 16, 0x92); lock = 1;
+        career_accept_setup(&sr, 0, &ag, &tp, rows, SITES, 0xff, 1, &env);
+        EXPECT(R[22] == 3 && ac_arg[14] == 3 && ac_arg[12] == 5 && rd32t(ac_arg + 4) == 0x92 && lock == 1
+               && rd16t(am_alloc + 6) == SCHED_TYPE_TOWN_FOUNDED && am_alloc[8] == 3 && rd32t(am_alloc) == 0x10100,
+               "kind 0: town %u", R[22]);
+    }
+    /* the offer validity 0x532c50 */
+    {
+        static uint8_t AT[3 * GAMEWORLD_TOWN_STRIDE], P[2 * SCHED_REC], SHIPS[2 * SHIP_REC_SIZE], SIDE[32], FLEET[32];
+        static uint8_t rows[3] = { 4, 5, 6 };
+        gameworld_t ag = { 0 };
+        ag.towns = AT; ag.town_count = 3; ag.merchant_count = 2;
+        uint8_t *pp = P, *sp = SHIPS, *sd = SIDE, *fl[5] = { 0, FLEET, 0, 0, 0 };
+        uint16_t nside = 2, nships = 2, nconv = 0;
+        ships_ref_t sh = { &sd, &sp, 0, fl, &nside, &nships, &nconv, 0 };
+        uint8_t *R = P;
+        w16(R, 6, 50); R[13] = 0xff;
+        EXPECT(career_offer_valid(&pp, 2, 5, &ag, rows, &sh) == 1, "idx past the count");
+        R[13] = 2;
+        R[12] = 3; R[16] = 7;
+        EXPECT(career_offer_valid(&pp, 2, 0, &ag, rows, &sh) == 1, "taken (taker == count) → valid");
+        R[13] = 0xff;
+        EXPECT(career_offer_valid(&pp, 2, 0, &ag, rows, &sh) == 0, "kind 3: slot ≥ 5");
+        R[16] = 1; R[17] = 9; FLEET[0xe] = 9;
+        EXPECT(career_offer_valid(&pp, 2, 0, &ag, rows, &sh) == 1, "kind 3: fleet at the site");
+        R[12] = 0; R[20] = 5;
+        EXPECT(career_offer_valid(&pp, 2, 0, &ag, rows, &sh) == 0, "kind 0: a town on the row");
+        R[20] = 9;
+        EXPECT(career_offer_valid(&pp, 2, 0, &ag, rows, &sh) == 0, "kind 0: a fleet on the site");
+        R[20] = 10;
+        EXPECT(career_offer_valid(&pp, 2, 0, &ag, rows, &sh) == 1, "kind 0: free");
+        R[12] = 1; R[16] = 0; R[17] = 2; w32(AT + 2 * GAMEWORLD_TOWN_STRIDE, TOWN_BUILD_FLAGS, 0x8000);
+        EXPECT(career_offer_valid(&pp, 2, 0, &ag, rows, &sh) == 0, "kind 1: a town on a route");
+        R[16] = 3;
+        EXPECT(career_offer_valid(&pp, 2, 0, &ag, rows, &sh) == 0, "kind 1: town ≥ count");
+        R[12] = 2; w16(R, 16, 1); w16(SHIPS + SHIP_REC_SIZE, 0x134, 0x12); w16(SHIPS + SHIP_REC_SIZE, 0x42, 1);
+        SIDE[16 + 2] = 3; SIDE[16 + 3] = 4; w16(R, 18, 3); w16(R, 20, 4);
+        EXPECT(career_offer_valid(&pp, 2, 0, &ag, rows, &sh) == 1, "kind 2: the pirate still there");
+        w16(R, 20, 0x104);
+        EXPECT(career_offer_valid(&pp, 2, 0, &ag, rows, &sh) == 0, "kind 2: u16 compare");
+        R[12] = 4; R[18] = 1; w16(R, 16, 3000); w32(AT + GAMEWORLD_TOWN_STRIDE, TOWN_POPULATION, 1499);
+        EXPECT(career_offer_valid(&pp, 2, 0, &ag, rows, &sh) == 1, "kind 4: under half");
+        w32(AT + GAMEWORLD_TOWN_STRIDE, TOWN_POPULATION, 1500);
+        EXPECT(career_offer_valid(&pp, 2, 0, &ag, rows, &sh) == 0, "kind 4: half reached");
     }
     printf("test_career: %d/%d checks passed\n", checks - fails, checks);
     return fails != 0;

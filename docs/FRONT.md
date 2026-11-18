@@ -124,8 +124,8 @@ deterministic; port functions are verified against it on identical state.
   a site with towers), a blockade / boycott passed (needs ~16 bribed seats or an advice that matches: read the status
   bits 0x200 / 0x400 and the type-35 / 36 records), the 4 Sep 1349 Diet in Lübeck (re-election). Port: ✅ the Diet
   `0x4dbbd0` + the Hanse Day `0x4dc1f0`, ✅ the mission handler `0x4eafe4` + success `0x4ec354` (2026-11-18, quirk
-  #114); next the Accept set-up `0x4ebf54`, the offer validity `0x532c50`, the follow-ups of a passed Hanse Day (types
-  35 / 36 / 52: `0x4e09d4`), the rank review `0x4f75f0`. **Port work in a worktree while drivers run** (a rebuild of
+  #114), ✅ the Accept set-up `0x4ebf54` + the offer validity `0x532c50` (2026-11-18); next the follow-ups of a passed
+  Hanse Day (types 35 / 36 / 52: `0x4e09d4`, 4.5 KB), the rank review `0x4f75f0`. **Port work in a worktree while drivers run** (a rebuild of
   rhost.exe restarts their live sessions).
 - ☐ Wave 19 asks: a ship / fleet / convoy dump (pirates, battle convoys, fleet lists); a captain finder across towns
   (tavern lists `town+0x82e`); `hex()` in rd eval; why a building placement is refused; the in-game save names + dates of

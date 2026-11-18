@@ -734,3 +734,170 @@ int career_alderman_mission(const sched_ref_t *s, const gameworld_t *gw, const s
     mission_success(r, gw, alderman, alderman_town, local_player, env);
     return 0;
 }
+
+/* ---- FUN_004ebf54: the Accept set-up ---- */
+
+/* FUN_005311d0 (stdcall tick, &day, &month, &year): retail's calendar — the month 1-based, the day subtracting the LOW
+ * BYTE of the previous month's cumulative days (byte_672D76[2·m]: Oct–Dec days come out +256, truncated) */
+static void calendar(uint32_t tick, uint8_t *day, uint8_t *month, uint16_t *year)
+{
+    static const uint16_t cum[13] = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365 };
+    int32_t days = (int32_t)tick >> 8;
+    uint16_t y = (uint16_t)(days / 365);
+    int32_t v = days - 365 * (int32_t)y;
+    uint8_t m = 0;
+    *year = y;
+    if (v >= 0)
+        do m++; while (m < 13 && cum[m] <= v);
+    *month = m;
+    *day = (uint8_t)(v - (m ? (cum[m - 1] & 0xff) : 0) + 1);
+}
+
+/* FUN_005333c0 (thiscall GAME_WORLD): the Alderman's name bytes — a merchant's +0x1c / +0x1d; a citizen Alderman's
+ * from his town's placeholder slot (3 − (byte & 3)) only while the town's founder +0x6f1 is no merchant, else slot 0 */
+static void alderman_name(const gameworld_t *gw, uint8_t *const *towns, uint8_t alderman, uint8_t alderman_town,
+                          uint8_t *a, uint8_t *b)
+{
+    if (alderman < gw->merchant_count) {
+        const uint8_t *m = merch(gw, alderman);
+        *a = m[0x1c];
+        *b = m[0x1d];
+        return;
+    }
+    const uint8_t *t = *towns + (uint32_t)alderman_town * GAMEWORLD_TOWN_STRIDE;
+    uint32_t k = t[TOWN_FOUNDER] >= gw->merchant_count ? 3u - (alderman & 3u) : 0u;
+    *a = t[0x6d4 + k];
+    *b = t[0x6d8 + k];
+}
+
+void career_accept_setup(const sched_ref_t *s, uint16_t idx, const gameworld_t *gw, uint8_t *const *towns,
+                         const uint8_t *town_rows, const uint8_t *sites, uint8_t alderman, uint8_t alderman_town,
+                         const accept_env_t *env)
+{
+    uint8_t *r = *s->pool + (uint32_t)idx * SCHED_REC;
+    uint8_t rec[16];
+    if (r[15] != 0) return;
+    r[15] = 1;
+    memset(rec, 0, sizeof rec);
+    switch (r[12]) {
+    case 0: {                                   /* found a town: 0x531d50 wakes it, its founder := the taker */
+        uint8_t arg[16] = { 0 };
+        memcpy(arg + 4, r + 16, 4);
+        arg[12] = r[20];
+        arg[13] = r[21];
+        arg[14] = (uint8_t)gw->town_count;
+        r[22] = (uint8_t)gw->town_count;
+        env->found_town(env->ctx, arg);
+        (*towns + (uint32_t)arg[14] * GAMEWORLD_TOWN_STRIDE)[TOWN_FOUNDER] = (*s->pool + (uint32_t)idx * SCHED_REC)[13];
+        *s->lock = 0;
+        uint8_t *n = env->sched_alloc(env->ctx, gw->tick + 0x100);
+        *s->lock = 1;
+        wr16(n + 6, SCHED_TYPE_TOWN_FOUNDED);
+        n[8] = arg[14];
+        break;
+    }
+    case 1: {                                   /* overland route: both towns flagged, the deadline by the route table */
+        static const uint8_t routes[7][4] = {   /* 0x672bf8: town rows a, b, days */
+            { 3, 4, 80, 0x20 }, { 9, 10, 130, 0x34 }, { 11, 13, 30, 0x0c }, { 12, 14, 40, 0x10 },
+            { 28, 31, 120, 0x30 }, { 36, 37, 60, 0x18 }, { 38, 39, 90, 0x24 } };
+        uint8_t *ta = *towns + (uint32_t)r[16] * GAMEWORLD_TOWN_STRIDE, *tb = *towns + (uint32_t)r[17] * GAMEWORLD_TOWN_STRIDE;
+        wr32(ta + TOWN_BUILD_FLAGS, (uint32_t)rd32(ta + TOWN_BUILD_FLAGS) | 0x8000u);
+        wr32(tb + TOWN_BUILD_FLAGS, (uint32_t)rd32(tb + TOWN_BUILD_FLAGS) | 0x8000u);
+        uint8_t ra = town_rows[r[16]], rb = town_rows[r[17]];
+        int found = 0;
+        for (unsigned i = 0; i < 7 && !found; i++) {
+            if ((routes[i][0] == ra && routes[i][1] == rb) || (routes[i][0] == rb && routes[i][1] == ra)) {
+                uint32_t d = routes[i][2];
+                wr32(r + 8, gw->tick + (((d >> 1) + d + 20) << 8));
+                found = 1;
+            }
+        }
+        if (!found) wr32(r + 8, gw->tick + 0x26c00u);
+        rec[4] = 0x80;
+        rec[5] = alderman_town;
+        alderman_name(gw, towns, alderman, alderman_town, &rec[8], &rec[9]);
+        rec[10] = r[16];
+        rec[11] = r[17];
+        rec[12] = r[13];
+        uint8_t month; uint16_t year;
+        calendar((uint32_t)rd32(r + 8), &rec[13], &month, &year);
+        wr16(rec + 14, (uint16_t)(month + 12u * year - 1u));
+        env->chronicle(env->ctx, r[13], rec);
+        break;
+    }
+    case 2:                                     /* pirate hunt */
+        wr32(r + 8, (gw->tick + 0x1e00u) | 0xffu);
+        break;
+    case 3: {                                   /* pirate hideout: the site's position, then the taker + the deadline */
+        const uint8_t *m = merch(gw, r[13]);
+        wr32(r + 8, (gw->tick + 0x1e00u) | 0xffu);
+        wr16(r + 20, 0xffff);
+        rec[4] = 110;
+        rec[5] = alderman_town;
+        wr16(rec + 8, 0);
+        wr16(rec + 10, 0xffff);
+        wr16(rec + 12, (uint16_t)rd32(sites + 52u * r[17]));
+        wr16(rec + 14, (uint16_t)rd32(sites + 52u * r[17] + 4));
+        env->chronicle(env->ctx, r[13], rec);
+        rec[4] = 0x84;
+        rec[5] = alderman_town;
+        rec[8] = career_merchant_title(m);
+        rec[9] = m[MERCH_HOME_RANK + m[MERCH_HOME]];
+        rec[10] = m[0x1d];
+        rec[11] = m[0x1c];
+        uint16_t year;
+        calendar((uint32_t)rd32(r + 8), &rec[12], &rec[13], &year);
+        wr16(rec + 14, year);
+        rec[13]--;
+        env->chronicle(env->ctx, r[13], rec);
+        break;
+    }
+    case 4: {                                   /* prosperity: the target = the population + 2000, in hundreds */
+        wr32(r + 8, (gw->tick + 0x16d00u) | 0xffu);
+        uint16_t p = (uint16_t)(rd16(*towns + (uint32_t)r[18] * GAMEWORLD_TOWN_STRIDE + TOWN_POPULATION) + 2000u);
+        wr16(r + 16, (uint16_t)(p / 100u * 100u));
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+/* FUN_00532c50 — asm 0x532c50..0x532e14. */
+int career_offer_valid(uint8_t *const *pool, uint16_t sched_count, uint32_t idx, const gameworld_t *gw,
+                       const uint8_t *town_rows, const ships_ref_t *sh)
+{
+    if (idx >= sched_count) return 1;
+    const uint8_t *r = *pool + idx * SCHED_REC;
+    if (rd16(r + 6) != SCHED_TYPE_ALDERMAN_MISSION || r[13] <= gw->merchant_count) return 1;
+    switch (r[12]) {
+    case 0:                                     /* the site is free: no town on its row, no pirate fleet there */
+        for (uint32_t i = 0; i < gw->town_count; i++)
+            if (town_rows[i] == r[20]) return 0;
+        for (unsigned f = 0; f < 5; f++)
+            if (sh->fleets[f] && sh->fleets[f][0xe] == r[20]) return 0;
+        return 1;
+    case 1:                                     /* neither town already on a route */
+        if (r[16] >= gw->town_count) return 0;
+        if (rd32(gw->towns + (uint32_t)r[16] * GAMEWORLD_TOWN_STRIDE + TOWN_BUILD_FLAGS) & 0x8000) return 0;
+        return !(rd32(gw->towns + (uint32_t)r[17] * GAMEWORLD_TOWN_STRIDE + TOWN_BUILD_FLAGS) & 0x8000);
+    case 2: {                                   /* the pirate ship still a pirate (0x12) under the same captain bytes */
+        uint16_t s = rd16(r + 16);
+        if (s >= *sh->ship_count) return 0;
+        const uint8_t *ship = *sh->ships + (uint32_t)s * SHIP_REC_SIZE;
+        if (rd16(ship + 0x134) != 0x12) return 0;
+        uint16_t sd = rd16(ship + 0x42);
+        if (sd >= *sh->side_count) return 0;
+        const uint8_t *side = *sh->side + 16u * sd;
+        return side[2] == rd16(r + 18) && side[3] == rd16(r + 20);
+    }
+    case 3:                                     /* the fleet slot still holds a fleet at the site */
+        if (r[16] >= 5) return 0;
+        return sh->fleets[r[16]] && sh->fleets[r[16]][0xe] == r[17];
+    case 4:                                     /* the town still under half the target */
+        if (r[18] >= gw->town_count) return 0;
+        return rd32(gw->towns + (uint32_t)r[18] * GAMEWORLD_TOWN_STRIDE + TOWN_POPULATION) < (int32_t)(rd16(r + 16) >> 1);
+    default:
+        return 1;
+    }
+}

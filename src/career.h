@@ -233,4 +233,42 @@ typedef struct {
 int career_alderman_mission(const sched_ref_t *s, const gameworld_t *gw, const ships_ref_t *sh, uint8_t alderman,
                             uint8_t alderman_town, uint32_t local_player, const mission_env_t *env);
 
+/* FUN_004ebf54 (thiscall the scheduler, u16 idx; retn 4) — the Accept set-up of an Alderman mission. Callers: the
+ * mission handler 0x4eafe4 (an AI taker) and the Accept op 0x53b440 (a human; +13 := him first). Only when +15 == 0:
+ * +15 := 1, then by kind:
+ *  0 found a town: +22 := the town count; 0x531d50(GAME_WORLD, {0, +16 dword, 0, +20, +21, count, 0}) wakes the town;
+ *    the new town's founder +0x6f1 := the taker; the scheduler's +4 := 0, alloc(now + 0x100), +4 := 1, the new
+ *    record: type 57, +8 = the town.
+ *  1 overland route: both towns +0x76c |= 0x8000; deadline := now + ((d >> 1) + d + 20) << 8, d = the days of the
+ *    route between the two towns' rows (GAME_WORLD+0x18) in the table 0x672bf8 (either order; else now + 0x26c00);
+ *    the chronicle 0x80 to the taker: the Alderman's name (0x5333c0), the towns, the taker, the deadline's day and
+ *    month + 12·year − 1.
+ *  2 pirate hunt: deadline := (now + 0x1e00) | 0xff.
+ *  3 pirate hideout: the same deadline, +20 := 0xffff; the chronicle 110 (+12 / +14 = the site's x / y as u16) and
+ *    0x84 (title, home rank, name bytes swapped, the deadline's day, month − 1, year) to the taker.
+ *  4 prosperity: deadline := (now + 0x16d00) | 0xff; +16 := (u16)(population + 2000) / 100 · 100. */
+typedef struct {
+    void *ctx;
+    void (*found_town)(void *ctx, uint8_t arg[16]);                      /* 0x531d50(GAME_WORLD, arg); reads arg[14] after */
+    uint8_t *(*sched_alloc)(void *ctx, uint32_t due);                    /* 0x4d8cf0(0x6dd73c, due) */
+    void (*chronicle)(void *ctx, int32_t to, const uint8_t rec[16]);     /* as mission_env_t's */
+} accept_env_t;
+#define TOWN_FOUNDER            0x6f1u  /* u8: the founding merchant of a founded town */
+#define SCHED_TYPE_TOWN_FOUNDED 57u
+/* `towns` = &GAME_WORLD+0x68 (re-read: the founding reallocates it); `town_rows` = GAME_WORLD+0x18; `sites` = 0x6ddbb0;
+ * gw->town_count = the count before a founding. */
+void career_accept_setup(const sched_ref_t *s, uint16_t idx, const gameworld_t *gw, uint8_t *const *towns,
+                         const uint8_t *town_rows, const uint8_t *sites, uint8_t alderman, uint8_t alderman_town,
+                         const accept_env_t *env);
+
+/* FUN_00532c50 (thiscall GAME_WORLD, idx; retn 4; the caller tests al) — is an open Alderman offer still valid?
+ * Callers: the handler 0x4eafe4, the op dispatcher 0x535760. 1 when idx ≥ the scheduler count (+0xc), the record is
+ * not type 50, or it is taken (+13 ≤ the merchant count). Else by kind: 0 no town on the site's row (+20 vs
+ * GAME_WORLD+0x18[town]) and no pirate fleet there (fleet +0xe); 1 town +16 < the town count and neither town's
+ * +0x76c has 0x8000; 2 ship +16 exists, status 0x12, its side (+0x42) exists with bytes +2 / +3 == the u16s +18 / +20;
+ * 3 fleet slot +16 < 5 holds a fleet at site +17; 4 town +18 exists with population (i32) < (u16 +16) / 2 (signed);
+ * other kinds 1. */
+int career_offer_valid(uint8_t *const *pool, uint16_t sched_count, uint32_t idx, const gameworld_t *gw,
+                       const uint8_t *town_rows, const ships_ref_t *sh);
+
 #endif

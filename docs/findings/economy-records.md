@@ -957,6 +957,27 @@ Both scheduler handlers keep their phase in the **low byte of the record's due t
   rd-mission-lock 10, rd-missions-start-1 4, rd-overland-fail 283, rd-overland-route 291 incl. the barn round,
   rd-pirate-hideout 230, rd-pirate-hunt 80), 0 divergences, 2 skipped (arena commit moved mid-call).
 
+## The Accept set-up `0x4ebf54` and the offer validity `0x532c50` ported (2026-11-18, `src/career.c`)
+
+`career_accept_setup` / `career_offer_valid` (specs in career.h). Read from the code:
+- **Accept runs once** (+15 := 1), for an AI taker from `0x4eafe4` and for a human from the Accept op `0x53b440`.
+- **Deadlines:** kind 1 = now + ((d >> 1) + d + 20) days, d from the route table `0x672bf8` (seven pairs of static town
+  rows `GAME_WORLD+0x18[town]`: 3–4 80, 9–10 130, 11–13 30, 12–14 40, 28–31 120, 36–37 60, 38–39 90; any other pair 155
+  days); kinds 2 / 3 = the end of the day 30 days on ((now + 0x1e00) | 0xff); kind 4 = a year (| 0xff), the target
+  rewritten to (population + 2000) rounded down to hundreds (u16). Kind 0 has no new deadline: it wakes the town
+  (`0x531d50`), sets the town's founder `+0x6f1` := the taker and allocates a type-57 record (+8 = the town) a day on.
+- **Kind 1 flags both towns' `+0x76c` bit 0x8000** (the route); `0x532c50` refuses a route offer while either town has
+  it. The chronicle 0x80 carries the deadline as day + (month + 12·year − 1).
+- **The Alderman's name** (`0x5333c0`): a citizen Alderman's comes from the placeholder slot 3 − (byte & 3) only while
+  his town's founder byte is no merchant; a founded town's (founder = a merchant) uses slot 0. The mission handler's
+  own inline copy (`chron_head`) skips that check, as retail's does.
+- **Validity of an open offer:** kind 0 the site row is no town's and no pirate fleet sits on it; kind 2 the ship is
+  still status 0x12 with the same side bytes; kind 3 the fleet slot still holds a fleet at the site; kind 4 the town is
+  still under HALF the target (signed). Taken records and other types are always "valid".
+- Evidence: shadow career_accept_setup 9 calls / 5 scenarios (rd-alderman, -elected, rd-found-town, rd-pirate-hideout,
+  rd-pirate-hunt: kinds 0–3; kind 4 not reached by the corpus), career_offer_valid 1,127 calls / 10 scenarios, 0
+  divergences.
+
 ## A pirate hideout attacked and lost (Alderman mission kind 3; probe wave 19, 2026-11-17: rd-pirate-hideout)
 
 `save:a6ddc058987c` (9 Oct 1347, `+0x37` = 2) → `save:dbc28cae2241` (`hideout`, 13 Nov 1347, failed; `+0x37` 2).

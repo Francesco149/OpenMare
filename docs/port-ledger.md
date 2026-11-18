@@ -14,12 +14,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **5527** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 1708
 - non-thunk engine functions total: 7235 (of 7812 incl. thunks)
-- touched: **417** (7.2% of engine-proper) — tested 372, ported 45
-- code bytes touched: **9.6%** (208,408 / 2,165,454 B of engine-proper)
-- unported: **6818**
+- touched: **420** (7.3% of engine-proper) — tested 375, ported 45
+- code bytes touched: **9.7%** (210,049 / 2,165,454 B of engine-proper)
+- unported: **6815**
 - orphan refs in src/ not in this table: 38 (34 are SGL-DLL `0x05*`, 4 other)
 
-## tested (372) — ported + host unit suite
+## tested (375) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -78,6 +78,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4dbbd0 | sub_4DBBD0 | 1559 | career.c, career.h |
 | 0x4dc1f0 | sub_4DC1F0 | 1187 | career.c, career.h |
 | 0x4eafe4 | sub_4EAFE4 | 3904 | career.c, career.h |
+| 0x4ebf54 | sub_4EBF54 | 990 | career.c, career.h |
 | 0x4ec354 | sub_4EC354 | 651 | career.c, career.h |
 | 0x4ec694 | sub_4EC694 | 101 | career.c, career.h |
 | 0x4ec864 | sub_4EC864 | 199 | career.c, career.h |
@@ -255,9 +256,11 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x5308a0 | sub_5308A0 | 1168 | office.c, office.h, op_queue.c (+3) |
 | 0x530e80 | worldtick_advance_530E80 | 548 | mtrack.h, op_queue.h, worldtick.c (+1) |
 | 0x5310d0 | sub_5310D0 | 142 | econ_tick.c, econ_tick.h, mtrack.h (+3) |
-| 0x5311d0 | sub_5311D0 | 133 | worldsave.c, worldsave.h |
+| 0x5311d0 | sub_5311D0 | 133 | career.c, worldsave.c, worldsave.h |
 | 0x5315c0 | econ_tick_case0_5315C0 | 274 | econ_tick.c, econ_tick.h, main.c (+2) |
 | 0x531b70 | mtrack_dist_531B70 | 45 | mtrack.c, mtrack.h, ships.h |
+| 0x532c50 | sub_532C50 | 455 | career.c, career.h |
+| 0x5333c0 | sub_5333C0 | 196 | career.c |
 | 0x533cf0 | sub_533CF0 | 20 | worldwrite.c |
 | 0x533d10 | sub_533D10 | 138 | worldwrite.c, worldwrite.h |
 | 0x533da0 | enodes_read_533DA0 | 217 | worldsave.c, worldsave.h |

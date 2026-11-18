@@ -1285,8 +1285,20 @@ __asm__(".text\n.globl _w_alderman_mission_entry\n_w_alderman_mission_entry:\n"
 void w_alderman_mission_entry(void);
 int am_call_retail(void *sched);
 #define TC(ret, ...) ((ret (__attribute__((thiscall)) *)(__VA_ARGS__))
-static int am_offer_valid(void *c, uint16_t idx) { (void)c; return (uint8_t)TC(int, void *, int)(uintptr_t)0x532c50u)((void *)0x6de4a0u, idx) != 0; }
-static void am_accept_setup(void *c, uint16_t idx) { TC(void, void *, int)(uintptr_t)0x4ebf54u)(((am_ctx_t *)c)->sched, idx); }
+/* the two seams go through their own hooks (ported: the port's in replace, retail's under a shadow) */
+static uint32_t __attribute__((thiscall)) w_offer_valid(void *gwp, uint32_t idx);
+static void __attribute__((thiscall)) w_accept_setup(void *sched, int idx);
+static int am_offer_valid(void *c, uint16_t idx)
+{
+    (void)c;
+    if (rh_hook_find("career_offer_valid")->mode == 2) return (uint8_t)w_offer_valid((void *)0x6de4a0u, idx) != 0;
+    return (uint8_t)TC(int, void *, int)(uintptr_t)0x532c50u)((void *)0x6de4a0u, idx) != 0;
+}
+static void am_accept_setup(void *c, uint16_t idx)
+{
+    if (rh_hook_find("career_accept_setup")->mode == 2) { w_accept_setup(((am_ctx_t *)c)->sched, idx); return; }
+    TC(void, void *, int)(uintptr_t)0x4ebf54u)(((am_ctx_t *)c)->sched, idx);
+}
 static uint8_t *am_sched_alloc(void *c, uint32_t due) { return TC(uint8_t *, void *, int)(uintptr_t)0x4d8cf0u)(((am_ctx_t *)c)->sched, (int)due); }
 static void am_chronicle(void *c, int32_t to, const uint8_t in[16])
 {
@@ -1379,6 +1391,64 @@ int __attribute__((thiscall)) w_alderman_mission(void *sched)
     return c.ret;
 }
 
+/* ---- FUN_004ebf54 the Accept set-up (src/career.c) ----
+ * __thiscall on the scheduler 0x6dd73c, (u16 idx), retn 4. Callers: the mission handler 0x4eafe4 and the Accept op
+ * 0x53b440. Writes the record, the towns' +0x76c / +0x6f1 / founded town; the founding 0x531d50, the allocation and
+ * the chronicle are retail's own calls. */
+typedef struct { void *sched; uint32_t idx; } ac_ctx_t;
+#define TC(ret, ...) ((ret (__attribute__((thiscall)) *)(__VA_ARGS__))
+static void ac_found_town(void *c, uint8_t arg[16]) { (void)c; TC(int, void *, void *)(uintptr_t)0x531d50u)((void *)0x6de4a0u, arg); }
+static uint8_t *ac_sched_alloc(void *c, uint32_t due) { return TC(uint8_t *, void *, int)(uintptr_t)0x4d8cf0u)(((ac_ctx_t *)c)->sched, (int)due); }
+static void ac_retail(void *c) { ac_ctx_t *t = c; TC(void, void *, int)(uintptr_t)0x4ebf54u)(t->sched, (int)t->idx); }
+#undef TC
+static void ac_port(void *c)
+{
+    ac_ctx_t *t = c;
+    uint8_t *b = t->sched;
+    gameworld_t gw = gw_view();
+    gw.town_count = G32(0x6de4a0u + 0x10);
+    sched_ref_t s = { (uint8_t *const *)b, (int32_t *)(b + 4), (const uint16_t *)(b + 8) };
+    accept_env_t env = { t, ac_found_town, ac_sched_alloc, am_chronicle };
+    career_accept_setup(&s, (uint16_t)t->idx, &gw, (uint8_t *const *)(0x6de4a0u + 0x68), (const uint8_t *)(0x6de4a0u + 0x18),
+                        (const uint8_t *)0x6ddbb0u, G8(0x6de52du), G8(0x6de52eu), &env);
+}
+static void __attribute__((thiscall)) w_accept_setup(void *sched, int idx)
+{
+    hook_t *h = rh_hook_find("career_accept_setup");
+    h->calls++;
+    ac_ctx_t c = { sched, (uint16_t)idx };
+    if (h->mode == 2) { ac_port(&c); return; }
+    if (rh_in_shadow()) { ac_retail(&c); return; }
+    const uint8_t *r = (const uint8_t *)(uintptr_t)*(const uint32_t *)sched + c.idx * SCHED_REC;
+    uint32_t kind = r[12], taker = r[13], set = r[15];
+    char why[512];
+    int d = rh_shadow_ex(h->name, ac_retail, ac_port, &c, why, sizeof why);
+    if (d > 0) rh_hook_diverged(h, "kind %u taker %u set %u — %s", kind, taker, set, why);
+    else if (d < 0) { h->skipped++; rh_log("%s skipped (f%u kind %u): %s\n", h->name, g_frame, kind, why); }
+}
+
+/* ---- FUN_00532c50 the open offer's validity (src/career.c) ----
+ * __thiscall on GAME_WORLD, (idx), retn 4; callers test al. Pure read — a return-value shadow. */
+typedef uint32_t (__attribute__((thiscall)) *offer_fn_t)(void *, uint32_t);
+static uint32_t __attribute__((thiscall)) w_offer_valid(void *gwp, uint32_t idx)
+{
+    hook_t *h = rh_hook_find("career_offer_valid");
+    h->calls++;
+    gameworld_t gw = gw_view();
+    gw.town_count = G32(0x6de4a0u + 0x10);
+    ships_ref_t sh = { (uint8_t *const *)0x6dd7a0u, (uint8_t *const *)0x6dd7a4u, (uint8_t *const *)0x6dd7a8u,
+                       (uint8_t *const *)0x6dd7acu, (const uint16_t *)0x6dd892u, (const uint16_t *)0x6dd894u,
+                       (const uint16_t *)0x6dd896u, (const uint8_t *)0x6ddbb0u };
+    int p = career_offer_valid((uint8_t *const *)0x6dd73cu, G16(0x6dd748u), idx, &gw, (const uint8_t *)(0x6de4a0u + 0x18), &sh);
+    if (h->mode == 2) return (uint32_t)p;
+    uint32_t r = ((offer_fn_t)(uintptr_t)0x532c50u)(gwp, idx);
+    if ((uint8_t)r != (uint8_t)p) {
+        const uint8_t *rec = (const uint8_t *)(uintptr_t)G32(0x6dd73cu) + idx * SCHED_REC;
+        rh_hook_diverged(h, "idx %u kind %u: retail %u port %d", idx, idx < G16(0x6dd748u) ? rec[12] : 0xffu, (uint8_t)r, p);
+    }
+    return r;
+}
+
 static hook_t HOOKS[] = {
     { "econ_price_sell", 0x52e1d0u, (void *)w_econ_sell, (void *)w_econ_sell, 0, 0, 0, 0, "" },
     { "econ_price_buy",  0x52e430u, (void *)w_econ_buy,  (void *)w_econ_buy,  0, 0, 0, 0, "" },
@@ -1407,6 +1477,8 @@ static hook_t HOOKS[] = {
     { "career_hanse_day", 0x4dc1f0u, (void *)w_hanse_day, (void *)w_hanse_day, 0, 0, 0, 0, "" },
     { "career_diet", 0x4dbbd0u, (void *)w_diet, (void *)w_diet, 0, 0, 0, 0, "" },
     { "career_alderman_mission", 0x4eafe4u, (void *)w_alderman_mission_entry, (void *)w_alderman_mission_entry, 0, 0, 0, 0, "" },
+    { "career_offer_valid", 0x532c50u, (void *)w_offer_valid, (void *)w_offer_valid, 0, 0, 0, 0, "" },
+    { "career_accept_setup", 0x4ebf54u, (void *)w_accept_setup, (void *)w_accept_setup, 0, 0, 0, 0, "" },
     /* the save writer (rh_wwcheck.c): shadow = compare-after thunk, replace = the port */
     { "ww_pat", 0x549cc0u, (void *)rh_ww_pat, (void *)rh_wwr_pat, 0, 0, 0, 0, "", 0 },
     { "ww_pat_size", 0x549c60u, (void *)rh_ww_pat_size, (void *)rh_wwr_patsz, 0, 0, 0, 0, "", 0 },
