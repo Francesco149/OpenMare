@@ -999,6 +999,66 @@ code, adding to "The monthly rank review" above:
 - Evidence: rhost shadow 515,138 calls / 87 scenarios, 0 divergences (the new-game burst at frame 311 shadowed 64 per
   frame, the rest run as retail); hybrid PASS 88/88.
 
+## A boycott passed and run to its end (probe wave 20, 2026-11-19: rd-hanse-measure)
+
+`save:7fc0d774734d` (`alderman2`) → `save:7a8902d33741` (in-game save **`measure`**, 3 Jun 1349, ~275k gold).
+- **The event:** a type-48 record by 1 Apr 1349: offender Bergen (0x0b, not a Hanse town: +0x2c8 0x40 clear), kind 0
+  (export tax), advice 2 (boycott). The office: "On 30. Mar, Bergen revoked an export tax on iron goods." / "The
+  competent Lord Mayor Anton van Berge from Stockholm recommends a boycott of Bergen." (The Hanse Day letter later
+  says "import tax": the texts disagree.)
+- **The vote:** measure = advice → k = 7 (Σ mod 5 = 0): 20 pending yes / 15 no, our 3 rank votes → **carried 23–15**,
+  no bribe. The type-33 record was rewritten in place to **type 35** (16 Apr, +20 = Bergen, +22 0xffff).
+- **The record (`0x4e09d4`):** phase 0 + 1 in one stride (we were the only participant: slot +8 = 0x24; Bergen +0x2c8
+  |= 0x400; a convoy 29 built by `0x50ac40`, lead an AI ship in Bergen, status 9); phase 2 on 26 Apr (the slots
+  cleared: our ship had joined, so no penalty `0x4f8ca0`), 3 → 6 on 6 May (+16 := due + 0x1c00), 6 → 5 → freed 3 Jun
+  (the +16 window ran out; +0x304 went 17 → 33 → 28 → 18 → 8, never < −10): +0x2c8 &= ~0x600, +0x6f0 := 0xff, the
+  convoy's ships to the port list (our cog: status 0 in Bergen, +0x138 = 32).
+- **Letters:** "Boycott of Bergen … You have been chosen to guard the port of Bergen … Ensure your ship joins the
+  boycott convoy by 26. 4. 1349 at the latest." (joined in Bergen via Create convoy 1168,318 → "Join convoy …");
+  "Boycott ended … We return it herewith unscathed into your care."
+- **Breaking it on purpose:** our snaikka docking (status 3) in Bergen → phase 3's op **129 (0x81)** → `0x53fa80` → a
+  type-5 "smuggler caught" record (the indictment letter 1 May), the verdict 9 May: a **fine of 24,500** as a type-1
+  loan record (lender 0xff = the town, 20 days), unpaid → seized 29 May. The boycott's due jumped to the next day
+  boundary (the `| 0xff` + 1 of phase 3).
+
+## A blockade forced through and run to its end (probe wave 20, 2026-11-19: rd-hanse-blockade)
+
+`save:7a8902d33741` (`measure`) → `save:f94ff247334a` (in-game save **`measure2`**, 9 Sep 1349). **No longer
+Alderman** at the end: the 4 Sep 1349 Diet elected Sigmar Kinski of Cologne (13 / 8 / 5 / 4), `0x6de52c+1` = 0xfc.
+- **No event ever advises a pirate fleet (0), and a blockade (1) only after an extra tax ≥ 200,000** in a non-Hanse
+  town (`0x4eab94`) — a council vote that size cannot pass (the 10 % yes floor of `0x4e9a94` kind 0). The other
+  writers: `0x4dd530` advises 6 only, the event roll in `0x4e0334` (rand & 3) + 2. **So types 36 / 52 need bribes**
+  (and 52 also a non-town offender).
+- **The vote:** London "despatched pirates" (kind 2, advice 2 boycott); the measure blockade against it. The mod-5
+  term depends on the Hanse Day's date: called 27 / 28 / 29 Jun → k = 11 / 12 / 9; 29 Jun + 3 bribed seats (60,000
+  each; Lübeck 3, Cologne 0 / 3) → carried 20–18 on 13 Jul.
+- **The type-36 record:** no participant (no human with ≥ 5 ready ships); phase 1 (15 Jul): London +0x2c8 |= 0x400, a
+  convoy of two AI ships (status 9, +0x39 = London), notice "Ships of the Hanseatic League are blockading the harbour
+  of London.", letter "Blockade in London … no ship will be permitted to either leave or enter the port."; phase 2 →
+  4 (24 Jul): |= 0x200; phase 4 daily while +0x304 ≥ −20 (it fell ~1.3 / day: 31 → −21 by 8 Sep); 9 Sep → 5 → freed:
+  +0x2c8 &= ~0x600, the ships to port (status 0, +0x3c 0x60, +0x138 32), letter "Boycott ended" ("… the Blockade of
+  London has ended today, as the Town could see its dependancy on the Hanse.").
+- Bath-house bribes: the 7 % citizen roll is reused for 256 ticks after leaving; 30,000 refused, 60,000 taken.
+
+## The Hanse Day follow-ups `0x4e09d4` ported (2026-11-19, `src/career.c`)
+
+`career_hanse_followup` (types 35 boycott / 36 blockade / 52 pirate fleet; spec in career.h) + `0x4f8ca0` (the
+participant penalty: 3.0 off standing +0x120[town] in every Hanse town, +0x22 −= 60, +0x1e −−) and `0x4f92b0` (a
+merchant's ready ships / 5) inline. Read from the code:
+- **Participants (phase 0):** humans only; a merchant with > 1 ready-ship unit and fleet size +0x478 > 10 takes TWO
+  entries (n and +0x478 / 2). The bubble sort never moves entry 0 (its passes stop at the pair (i, i+1), i ≥ 1). A
+  boycott takes 2 slots and one per merchant, the others 8. Each gets chronicle 72; at phase 2 every slot still held
+  (a merchant who did not join) costs `0x4f8ca0` once per slot + chronicle 76.
+- **Blockade (36):** +0x2c8 |= 0x400 (phase 1) and 0x200 (phase 2), the notice 0x2a + letter 23; it holds while the
+  town's +0x304 ≥ −20 (daily), then +0x6f0 := 0xff and phase 5 ends it when the convoy is on the convoy list: the
+  chronicle 92 (+12 = town | 0x100 when blockaded, w14 = his ships in the convoy) and the ships go to port.
+- **Boycott (35):** +16 = now + 10 days, re-armed once + 28 days; ends early when +0x304 < −10.
+- **Pirate fleet (52):** the convoy goes status 11 (assembling, 64 steps), then 22 at the Alderman's town's site
+  (`0x6ddbb0`), chases the first pirate-fleet convoy lead (status 18) until +16 = due + 0x1f00 + 75·convoy, returns,
+  and within distance 10 reports to every human (`0x4f3af0`) and goes status 15.
+- Evidence: shadow 145 calls on rd-hanse-measure (35) + 42 on rd-hanse-blockade (36) + 146 on rd-mayor, 0 divergences; 52 is host-tested
+  only (no event advises it; it needs ~17 bribed seats against a non-town offender).
+
 ## A pirate hideout attacked and lost (Alderman mission kind 3; probe wave 19, 2026-11-17: rd-pirate-hideout)
 
 `save:a6ddc058987c` (9 Oct 1347, `+0x37` = 2) → `save:dbc28cae2241` (`hideout`, 13 Nov 1347, failed; `+0x37` 2).

@@ -7,6 +7,32 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-11-19 — wave 20: a boycott and a blockade passed; the Hanse Day follow-ups (0x4e09d4) ported
+
+- **Probe (driver on bunker, check PASS / verify MATCH, det PASS × 3 on Windows):** rd-hanse-measure from `alderman2`:
+  an export-tax event against Bergen with the advice "boycott" → the Hanse Day carried it 23–15 on our 3 votes alone
+  (a measure matching the advice passes; against "no action" it needs ~17 bribed seats). The type-35 record ran 0 → 1
+  → 2 → 3 → 6 → 5 → freed (16 Apr – 3 Jun 1349); we guarded Bergen with a cog in the boycott convoy; a snaikka sent in
+  on purpose was caught (op 0x81 → a type-5 trial → a 24,500 fine as a loan, seized). `save:7a8902d33741`.
+  economy-records.md "A boycott passed and run to its end". **rd-hanse-blockade** (from `measure`): no event ever
+  advises a blockade or pirate fleet in practice (the writers read), so a blockade of London was forced with 3 bribed
+  seats (20–18) and run 0 → 1 → 2 → 4 → 5 → freed (14 Jul – 9 Sep); the Diet of 4 Sep elected Kinski (we are no longer
+  Alderman). `save:f94ff247334a`, det PASS × 3 on bunker. economy-records.md "A blockade forced through".
+- **Ported (`src/career.c`, tests/test_career.c 112 checks):** `career_hanse_followup` = `0x4e09d4` (boycott 35,
+  blockade 36, pirate fleet 52; 11 phases) + `0x4f8ca0` (the participant penalty) and `0x4f92b0` (ready ships / 5)
+  inline. Seams are retail's own calls (chronicles, the notice / letter, the convoy build `0x50ac40`, the ship fit
+  `0x519c40`, the op `0x54aa70`, the sailing orders `0x5172a0`, the splice `0x50ce50`, the report object
+  `0x4f3980`/`0x4f3ad0`/`0x4f3af0`/`0x4f39a0`). Quirk-ish: the participant sort never moves entry 0.
+- **Evidence:** rhost shadow career_hanse_followup 145 calls on rd-hanse-measure (type 35, phases 0–6 incl. the op
+  path) + 42 on rd-hanse-blockade (type 36, phases 0–5), 0 divergences; the corpus-wide shadow on bunker also hit rd-mayor (146 calls, an AI-called measure), so 333 calls / 3 scenarios;
+  replace: pure == hybrid on bunker for all three (rng 6eb60c08 / 7ac1936c / 7d4597a0; fb f37b0c26 / 7400ed85 /
+  a1ff94c9). Type 52 is
+  host-tested only.
+- **Hosts:** the Windows box sat at 23 sshd sessions (busy siblings, none spinning, C: 387 GB free): the guard refused
+  the bless; bless rd-hanse-measure + rd-hanse-blockade there when it drops. `rhost.py`: a worktree now resolves a trace's `../_saves/…`
+  through the main checkout's `_saves` (and a rebuilt start save is used, not the missing path).
+- **Next (FRONT ★):** a pirate fleet (bribed) run out; the type-48 town-event writers; the smuggler trial (type 5).
+
 ## 2026-11-18 — the rank review (0x4f75f0) ported
 
 - **Ported (`src/career.c`, tests/test_career.c 95 checks):** `career_rank_review` + the rank letter `0x4f7510` + the

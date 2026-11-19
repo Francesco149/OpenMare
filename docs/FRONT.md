@@ -120,13 +120,21 @@ deterministic; port functions are verified against it on identical state.
   sea walk's lost-at-sea branch, where the port zeroed +0x138 and retail doesn't. Hybrid rd-demotion PASS on Windows.
   NB: on bunker, rd-demotion's pure retail ends at 91e2f401 vs the Windows bless f9fde13c (host inequality: compare
   hybrid against bunker's own pure run there, not expected.json).
-- ☐ **★ NEXT:** a pirate hideout WON (accept only with a strong captained convoy near the site; towers: types 48 / 49;
-  a site with towers), a blockade / boycott passed (needs ~16 bribed seats or an advice that matches: read the status
-  bits 0x200 / 0x400 and the type-35 / 36 records), the 4 Sep 1349 Diet in Lübeck (re-election). Port: ✅ the Diet
-  `0x4dbbd0` + the Hanse Day `0x4dc1f0`, ✅ the mission handler `0x4eafe4` + success `0x4ec354` (2026-11-18, quirk
-  #114), ✅ the Accept set-up `0x4ebf54` + the offer validity `0x532c50` (2026-11-18), ✅ the rank review `0x4f75f0`
-  (2026-11-18); next the follow-ups of a passed Hanse Day (types 35 / 36 / 52: `0x4e09d4`, 4.5 KB). **Port work in a worktree while drivers run** (a rebuild of
-  rhost.exe restarts their live sessions).
+- ✅ Twentieth wave (2026-11-19; driver on bunker, check PASS / verify MATCH, filed, det PASS × 3 on Windows): rd-hanse-measure
+  (a **boycott of Bergen passed** 23–15 on a matching advice, the type-35 record run to its end, a breach punished: op
+  0x81 → a type-5 record → a 24,500 fine as a loan, seized — `save:7a8902d33741`). Port: ✅ the Hanse Day follow-ups
+  `0x4e09d4` (types 35 / 36 / 52, 2026-11-19: shadow 333 calls / 3 scenarios, 0 divergences; 52 host-tested only). rd-hanse-blockade
+  (a **blockade of London** forced with 3 bribed seats 20–18 and run out; no event ever advises 0 / 1 — and the Diet
+  of 4 Sep 1349 elected Kinski: no longer Alderman — `save:f94ff247334a`, det × 3 on bunker).
+  **Bless pending:** rd-hanse-measure + rd-hanse-blockade expected.json (the Windows box sat at 19–23 sshd sessions).
+- ☐ **★ NEXT:** a pirate fleet (type 52: a non-town offender + ~17 bribed seats, from an Alderman save such as
+  `save:7a8902d33741`) → re-verify `career_hanse_followup` on it; a pirate
+  hideout WON (accept only with a strong captained convoy near the site; towers: types 48 / 49; a site with towers);
+  the 4 Sep 1349 Diet in Lübeck (re-election). Port: ✅ the Diet `0x4dbbd0` + the Hanse Day `0x4dc1f0`, ✅ the mission
+  handler `0x4eafe4` + success `0x4ec354`, ✅ the Accept set-up `0x4ebf54` + the offer validity `0x532c50`, ✅ the rank
+  review `0x4f75f0` (2026-11-18), ✅ `0x4e09d4` (2026-11-19); next the rest of the scheduler's career cases (the
+  dispatcher `0x4d85c0`'s table: the type-48 town events `0x4eab94` / `0x53fca0`, the smuggler trial type 5).
+  **Port work in a worktree while drivers run** (a rebuild of rhost.exe restarts their live sessions).
 - ☐ Wave 19 asks: a ship / fleet / convoy dump (pirates, battle convoys, fleet lists); a captain finder across towns
   (tavern lists `town+0x82e`); `hex()` in rd eval; why a building placement is refused; the in-game save names + dates of
   a start save without loading each; manual-battle visibility (positions, targets); `rd ram mark` surviving a session
