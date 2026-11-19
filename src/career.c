@@ -1001,3 +1001,481 @@ void career_rank_review(uint8_t *m, uint32_t town, const gameworld_t *gw, uint8_
     default: return;
     }
 }
+
+/* ---- FUN_004e09d4 the follow-ups of a passed Hanse Day (types 35 / 36 / 52) ---- */
+
+static void wf(uint8_t *p, float f) { memcpy(p, &f, 4); }
+static uint32_t rd32u(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return v; }
+static uint8_t *ship_p(const ships_ref_t *sh, uint32_t i) { return *sh->ships + i * SHIP_REC_SIZE; }
+static uint8_t *convoy_p(const ships_ref_t *sh, uint32_t i) { return *sh->convoys + i * 60u; }
+
+/* FUN_004f8ca0 (thiscall merchant, town) — asm 0x4f8ca0..0x4f8d17: fld m32, fsub m32 3.0, fstp m32. */
+static void merchant_penalty(uint8_t *m, uint32_t town, const gameworld_t *gw)
+{
+    static const float k3 = 3.0f;
+    if (town >= gw->town_count) {
+        for (uint32_t t = 0; t < gw->town_count; t++)
+            if (town_at(gw, t)[TOWN_FLAGS] & 0x40)
+                wf(m + MERCH_STANDING + 12u * t, spill32((long double)rf(m, MERCH_STANDING + 12u * t) - k3));
+    } else
+        wf(m + MERCH_STANDING + 12u * town, spill32((long double)rf(m, MERCH_STANDING + 12u * town) - k3));
+    wr16(m + 0x22, (uint16_t)(rd16(m + 0x22) - 60));
+    if (m[0x1e]) m[0x1e]--;
+}
+
+/* FUN_004f92b0 (thiscall merchant, town, fit) — asm 0x4f92b0..0x4f935f: his ships fit for a Hanse measure / 5. */
+static uint16_t merchant_ready_ships(const uint8_t *m, uint8_t town, int fit, const gameworld_t *gw,
+                                     const ships_ref_t *sh, const followup_env_t *env)
+{
+    uint16_t n = 0;
+    uint8_t bit = (uint8_t)((town_at(gw, town)[TOWN_FLAGS] & 1) << 1);
+    for (uint32_t s = rd16(m + MERCH_SHIP_HEAD); s < *sh->ship_count; s = rd16(ship_p(sh, s) + 4)) {
+        const uint8_t *p = ship_p(sh, s);
+        if (rd32(p + 0x18) <= 0) continue;
+        uint16_t st = rd16(p + 0x134);
+        if ((st < 4 || st == 15 || st == 16) && !(bit & p[0xe]) && (!fit || env->ship_fit(env->ctx, (uint16_t)s)))
+            n++;
+    }
+    return (uint16_t)(n / 5);
+}
+
+/* the side bytes +2 / +3 of the first pirate-fleet ship (fleets 0..4, ship list +4 from fleet +0xc) with a side
+ * record — asm 0x4e0bdb (phase 0) / 0x4e0f8f (phase 2) */
+static int fleet_side(const ships_ref_t *sh, uint8_t out[2])
+{
+    for (uint32_t f = 0; f < 5; f++) {
+        const uint8_t *fl = sh->fleets[f];
+        if (!fl) continue;
+        for (uint32_t s = rd16(fl + 0xc); s < *sh->ship_count;) {
+            const uint8_t *p = ship_p(sh, s);
+            uint16_t side = rd16(p + SHIP_CAPTAIN);
+            if (side < *sh->side_count) {
+                const uint8_t *sd = *sh->side + 16u * side;
+                out[0] = sd[2];
+                out[1] = sd[3];
+                return 1;
+            }
+            s = rd16(p + 4);
+        }
+    }
+    return 0;
+}
+
+/* is convoy `c` on the convoy list (SHIPS+0xec, +8 links)? — the walks at 0x4e123d / 0x4e16fc / 0x4e1930 */
+static int convoy_listed(const ships_ref_t *sh, const uint16_t *lists, uint16_t c)
+{
+    uint32_t i = lists[2];
+    if (i == c) return 1;
+    for (;;) {
+        if (i >= *sh->convoy_count) return 0;
+        i = rd16(convoy_p(sh, i) + 8);
+        if (i == c) return 1;
+    }
+}
+
+/* asm 0x4e1b18: free a report object left in +8 → 0 */
+static int followup_drop(uint8_t *r, const followup_env_t *env)
+{
+    uint32_t obj = rd32u(r + 8);
+    if (obj) {
+        env->report_free(env->ctx, obj);
+        wr32(r + 8, 0);
+    }
+    return 0;
+}
+
+/* phases 3 and 6 (the boycott's watch) — asm 0x4e10b6..0x4e11e7 */
+static int boycott_watch(uint8_t *r, uint8_t *t, const gameworld_t *gw, const ships_ref_t *sh, uint32_t ops_gate,
+                         const followup_env_t *env)
+{
+    int hit = 0;
+    wr32(t + TOWN_FLAGS, rd32u(t + TOWN_FLAGS) | 0x400);
+    for (uint32_t i = 0; i < gw->merchant_count; i++) {
+        if (!is_human(merch(gw, i))) continue;
+        for (uint32_t s = rd16(merch(gw, i) + MERCH_SHIP_HEAD); s < *sh->ship_count;) {
+            const uint8_t *p = ship_p(sh, s);
+            if (p[0x39] == r[20] && rd16(p + 0x134) == 3) {
+                if (ops_gate == 0) {
+                    uint32_t op[5] = { 0x81, i, 1, 0x100, r[20] };
+                    env->op_submit(env->ctx, op);
+                }
+                hit = 1;
+                break;
+            }
+            s = rd16(p + 4);
+        }
+    }
+    uint32_t due = rd32u(r) + 0x45;
+    if (hit) due = (due | 0xff) + 1;
+    wr32(r, due);
+    if (due > rd32u(r + 16) && r[21] != 6) {
+        r[21] = 6;
+        wr32(r + 16, due + 0x1c00);
+    }
+    return 1;
+}
+
+/* the pirate fleet's chase (phases 8 / 9) — asm 0x4e1683..0x4e18ea */
+static int fleet_chase(uint8_t *r, const gameworld_t *gw, const ships_ref_t *sh, const uint16_t *lists,
+                       const followup_env_t *env)
+{
+    uint32_t until = rd32u(r + 16);
+    if (until < gw->tick) goto done;
+    uint16_t ci = rd16(r + 22);
+    if (ci >= *sh->convoy_count) return followup_drop(r, env);
+    uint8_t *c = convoy_p(sh, ci);
+    uint8_t *lead = ship_p(sh, rd16(c + 0x10));
+    if (rd16(c + 0x12) == 20) { wr32(r, rd32u(r) + 0x40); return 1; }
+    if (!convoy_listed(sh, lists, ci)) goto done;
+    const uint8_t *tg = NULL;
+    uint16_t t = rd16(lead + 0x3a);
+    if (t < *sh->ship_count) {
+        tg = ship_p(sh, t);
+        if (rd16(tg + 0x134) != 0x12 || rd16(tg + 8) >= *sh->convoy_count) wr16(lead + 0x3a, 0xffff);
+    } else if (gw->tick < until) {
+        for (uint32_t f = 0; f < 5; f++) {
+            const uint8_t *fl = sh->fleets[f];
+            if (!fl) continue;
+            for (uint32_t s = rd16(fl + 0xc); s < *sh->ship_count;) {
+                const uint8_t *p = ship_p(sh, s);
+                uint16_t pc = rd16(p + 8);
+                if (pc < *sh->convoy_count && (rd16(p + 0xa) < *sh->ship_count || rd16(p + 0xc) < *sh->ship_count) &&
+                    rd16(convoy_p(sh, pc) + 0x10) == s) {
+                    wr16(lead + 0x3a, (uint16_t)s);
+                    tg = p;
+                    f = 5;
+                    break;
+                }
+                s = rd16(p + 4);
+            }
+        }
+    }
+    if (rd16(lead + 0x3a) >= *sh->ship_count) {
+        env->ship_sail(env->ctx, rd16(c + 0x10), r[20], 0, 0, rd16(c + 0x10));
+        wr32(r, rd32u(r) + 32);
+        return 1;
+    }
+    int16_t x = (int16_t)rd16(tg + 0x1e), y = (int16_t)rd16(tg + 0x22);
+    const uint8_t *path = (const uint8_t *)(uintptr_t)rd32u(tg + 0x24);
+    if (path) {
+        int32_t k = (int32_t)(gw->tick & 7);
+        if (k < rd32(path + 4)) {
+            const uint8_t *pt = (const uint8_t *)(uintptr_t)rd32u(path) + 4u * (uint32_t)k;
+            x = (int16_t)rd16(pt);
+            y = (int16_t)rd16(pt + 2);
+        }
+    }
+    env->ship_sail(env->ctx, rd16(c + 0x10), 0xff, x, y, rd16(c + 0x10));
+    int32_t dx = (int32_t)(int16_t)rd16(tg + 0x1e) - (int16_t)rd16(lead + 0x1e);
+    uint32_t due = rd32u(r);
+    if (dx > 0) due += dx > 107 ? 107u : (uint32_t)(dx + 1);
+    else due += dx < -70 ? 70u : (uint32_t)(1 - dx);
+    wr32(r, due);
+    return 1;
+done:
+    r[21] = 10;
+    wr32(r, rd32u(r) + 1);
+    return 1;
+}
+
+int career_hanse_followup(uint8_t *r, uint16_t idx, const gameworld_t *gw, const ships_ref_t *sh, uint16_t *lists,
+                          const uint8_t *town_rows, uint8_t alderman_town, uint32_t local_player, uint32_t multiplayer,
+                          uint32_t ops_gate, const followup_env_t *env)
+{
+    uint8_t town = r[20];
+    if (town >= gw->town_count) return 0;
+    uint8_t *t = town_at(gw, town);
+    uint16_t type = rd16(r + 6);
+    uint8_t rec[16];
+    switch (r[21]) {
+    case 0: {                                                    /* asm 0x4e0a3b */
+        r[21] = 1;
+        wr32(r, (rd32u(r) + 0x100) & ~0xffu);
+        uint32_t em[16], ev[16], n = 0;
+        for (uint32_t i = 0; i < gw->merchant_count; i++) {
+            const uint8_t *m = merch(gw, i);
+            if (!is_human(m)) continue;
+            em[n] = i & 0xff;
+            uint32_t v = merchant_ready_ships(m, town, type != SCHED_TYPE_BOYCOTT, gw, sh, env);
+            ev[n] = v;
+            if (v <= 1) n += v;
+            else if (rd16(m + MERCH_FLEET_SIZE) > 10) {
+                n++;
+                em[n] = i & 0xff;
+                ev[n] = (uint32_t)rd16(m + MERCH_FLEET_SIZE) >> 1;
+                n++;
+            }
+        }
+        for (uint32_t i = 1; i < n; i++) {               /* asm 0x4e0b19: pairs (k-1, k) for k = n-1 .. i+1 */
+            uint32_t sw = 0xffffff;
+            if (n - 1 > i) {
+                for (uint32_t k = n - 1; k > i; k--)
+                    if (ev[k - 1] < ev[k]) {
+                        uint32_t a = ev[k - 1], b = em[k - 1];
+                        ev[k - 1] = ev[k]; em[k - 1] = em[k];
+                        ev[k] = a; em[k] = b;
+                        sw = b;
+                    }
+                if (sw != 0xffffff) continue;
+            }
+            i = n;
+        }
+        uint32_t take = type != SCHED_TYPE_BOYCOTT ? 8 : 2;
+        if (take > n) take = n;
+        uint32_t j = 0;
+        for (; j < take; j++) r[8 + j] = (uint8_t)em[j];
+        for (; j < 8; j++) r[8 + j] = 0xff;
+        memset(rec, 0, 16);
+        rec[4] = 72;
+        rec[5] = alderman_town;
+        if (type == SCHED_TYPE_PIRATE_FLEET) {
+            rec[11] = 2;
+            fleet_side(sh, rec + 14);
+        } else
+            rec[11] = (uint8_t)(type - 35);
+        rec[12] = town;
+        for (uint32_t i = 0; i < gw->merchant_count; i++) {
+            const uint8_t *m = merch(gw, i);
+            if (!is_human(m)) continue;
+            rec[8] = m[MERCH_HOME_RANK + m[MERCH_HOME]];
+            rec[9] = m[0x1c];
+            rec[10] = m[0x1d];
+            uint8_t cnt = 0;
+            for (uint32_t k = 0; k < 8; k++)
+                if (r[8 + k] == i) {
+                    if (rec[11] || !cnt) cnt++;
+                    else r[8 + k] = 0xff;
+                }
+            rec[13] = cnt;
+            env->chronicle(env->ctx, (int32_t)i, rec);
+        }
+        return 1;
+    }
+    case 1:                                                      /* asm 0x4e0d23 */
+        if (type != SCHED_TYPE_PIRATE_FLEET) wr32(t + TOWN_FLAGS, rd32u(t + TOWN_FLAGS) | 0x400);
+        if (type == SCHED_TYPE_BLOCKADE) {
+            if (multiplayer) {
+                for (uint32_t i = 0; i < gw->merchant_count; i++)
+                    if (is_human(merch(gw, i))) env->notice(env->ctx, 0, -1, town);
+            } else
+                env->notice(env->ctx, (uint16_t)local_player, 1, town);
+            env->letter(env->ctx, town);
+        }
+        wr16(r + 22, env->convoy_build(env->ctx, town, idx, type != SCHED_TYPE_BOYCOTT, type == SCHED_TYPE_PIRATE_FLEET));
+        r[21] = 2;
+        wr32(r, rd32u(r) + 0x900);
+        return 1;
+    case 2: {                                                    /* asm 0x4e0e57 */
+        memset(rec, 0, 16);
+        rec[4] = 76;
+        rec[5] = alderman_town;
+        rec[11] = type == SCHED_TYPE_PIRATE_FLEET ? 2 : (uint8_t)(type - 35);
+        rec[12] = town;
+        for (uint32_t j = 0; j < 8; j++) {
+            uint8_t s = r[8 + j];
+            if (s < gw->merchant_count) {
+                uint8_t *m = merch(gw, s);
+                merchant_penalty(m, 0xff, gw);
+                rec[8] = m[MERCH_HOME_RANK + m[MERCH_HOME]];
+                rec[9] = m[0x1c];
+                rec[10] = m[0x1d];
+                rec[13] = 1;
+                for (uint32_t k = j + 1; k < 8; k++)
+                    if (r[8 + k] == s) {
+                        rec[13]++;
+                        r[8 + k] = 0xff;
+                        merchant_penalty(m, 0xff, gw);
+                    }
+                env->chronicle(env->ctx, s, rec);
+            }
+            r[8 + j] = 0xff;
+        }
+        if (type == SCHED_TYPE_PIRATE_FLEET) {
+            wr32(r, rd32u(r) + 1);
+            wr32(r + 8, 0);
+            r[14] = 0;                                           /* byte_672859 */
+            r[21] = 7;
+            fleet_side(sh, r + 12);
+        } else if (type == SCHED_TYPE_BLOCKADE) {
+            wr32(t + TOWN_FLAGS, rd32u(t + TOWN_FLAGS) | 0x200);
+            wr32(r, rd32u(r) + 0xa00);
+            r[21] = 4;
+        } else {
+            r[21] = 3;
+            wr32(r, rd32u(r) + 0x40);
+            wr32(r + 16, gw->tick + 0xa00);
+        }
+        return 1;
+    }
+    case 6:                                                      /* asm 0x4e1080 */
+        if (!(rd32u(r + 16) >= rd32u(r) && (int16_t)rd16(t + TOWN_MOOD) >= -10)) {
+            t[0x6f0] = 0xff;
+            wr32(r, rd32u(r) + 5);
+            r[21] = 5;
+            return 1;
+        }
+        /* fall through */
+    case 3:
+        return boycott_watch(r, t, gw, sh, ops_gate, env);
+    case 4:                                                      /* asm 0x4e11ec */
+        if ((int16_t)rd16(t + TOWN_MOOD) >= -20) { wr32(r, rd32u(r) + 0x100); return 1; }
+        t[0x6f0] = 0xff;
+        wr32(r, rd32u(r) + 1);
+        r[21] = 5;
+        return 1;
+    case 5: {                                                    /* asm 0x4e122b */
+        uint16_t ci = rd16(r + 22);
+        if (ci < *sh->convoy_count && lists[2] != ci) {
+            /* asm 0x4e124a: the first link is read from the head before any range check. DEVIATION: a head past
+             * the convoy count (an empty list) counts as "not listed" instead of reading past the pool. */
+            uint32_t i = lists[2];
+            if (i >= *sh->convoy_count) { wr32(r, rd32u(r) + 32); return 1; }
+            for (;;) {
+                i = rd16(convoy_p(sh, i) + 8);
+                if (i >= *sh->convoy_count) { wr32(r, rd32u(r) + 32); return 1; }
+                if (i == ci) break;
+            }
+        }
+        memset(rec, 0, 16);
+        rec[4] = 92;
+        rec[5] = alderman_town;
+        uint32_t fl = rd32u(t + TOWN_FLAGS);
+        wr16(rec + 12, (uint16_t)(town + ((fl & 0x200) ? 0x100 : 0)));
+        wr32(t + TOWN_FLAGS, fl & ~0x600u);
+        for (uint32_t i = 0; i < gw->merchant_count; i++) {
+            const uint8_t *m = merch(gw, i);
+            if (!is_human(m)) continue;
+            wr16(rec + 8, m[0x1c]);
+            wr16(rec + 10, m[0x1d]);
+            uint16_t k = 0;
+            if (ci < *sh->convoy_count)
+                for (uint32_t s = rd16(convoy_p(sh, ci) + 0xa); s < *sh->ship_count; s = rd16(ship_p(sh, s) + 6))
+                    if (ship_p(sh, s)[0] == i) k++;
+            wr16(rec + 14, k);
+            env->chronicle(env->ctx, (int32_t)i, rec);
+        }
+        if (ci >= *sh->convoy_count) return 0;
+        uint8_t *c = convoy_p(sh, ci);
+        for (uint16_t s = rd16(c + 0xa); s < *sh->ship_count; s = rd16(c + 0xa)) {
+            uint8_t *p = ship_p(sh, s);
+            wr16(c + 0xa, rd16(p + 6));
+            p[0x3c] |= 0x60;
+            wr16(p + 6, 0xffff);
+            wr16(p + 8, 0xffff);
+            wr16(p + 0x134, 3);
+            if (rd16(p + 6) == 0xffff) {
+                wr16(p + 0x134, 0);
+                wr16(p + 0x3c, rd16(p + 0x3c) | 0x20);
+                wr16(p + 6, lists[0]);
+                lists[0] = s;
+            }
+            wr16(p + 0x138, 0x20);
+        }
+        return 0;
+    }
+    case 7: {                                                    /* asm 0x4e1472 */
+        uint16_t ci = rd16(r + 22);
+        if (ci >= *sh->convoy_count) return followup_drop(r, env);
+        uint8_t *c = convoy_p(sh, ci);
+        uint32_t w = 1;
+        uint16_t s = rd16(c + 0xa);
+        if (rd16(c + 0x12) == 11) {
+            wr16(c + 0x16, (uint16_t)(rd16(c + 0x16) + 1));
+            if (rd16(c + 0x16) >= 0x40) r[21] = 8;
+        } else {
+            w = rd32u(c + 0xc) >> 1;
+            wr32(c + 0x18, rd32u(c + 0x18) | 0x20);
+            wr16(c + 0x12, 11);
+            wr16(c + 0x16, 0);
+        }
+        while (s < *sh->ship_count) {
+            uint8_t *p = ship_p(sh, s);
+            s = rd16(p + 6);
+            wr16(p + 0x138, rd16(c + 0x16));
+            uint16_t st = rd16(c + 0x12);
+            if (rd16(p + 0x134) != st) {
+                wr16(p + 0x3c, rd16(p + 0x3c) | 0xa0);
+                wr16(p + 0x134, st);
+                wr32(p + 0x30, w);
+            }
+        }
+        wr32(r, rd32u(r) + 1);
+        return 1;
+    }
+    case 8: {                                                    /* asm 0x4e153c */
+        uint16_t ci = rd16(r + 22);
+        if (ci >= *sh->convoy_count) return followup_drop(r, env);
+        uint8_t *c = convoy_p(sh, ci);
+        c[0x1e] = c[0x1c];
+        wr32(c + 0x18, rd32u(c + 0x18) | 0x20);
+        uint16_t li = rd16(c + 0x10);
+        wr16(c + 0x1c, 0xff);
+        wr16(c + 0x16, 0);
+        wr16(c + 0x12, 22);
+        uint8_t *lead = ship_p(sh, li);
+        uint16_t s = rd16(c + 0xa);
+        const uint8_t *site = sh->sites + 52u * town_rows[town];
+        wr16(lead + 0x1e, rd16(site));
+        wr16(lead + 0x1c, 0);
+        wr16(lead + 0x22, rd16(site + 4));
+        wr16(lead + 0x20, 0);
+        wr32(lead + 0x30, 0);
+        env->order_splice(env->ctx, rd16(c + 0x10), lists[1]);
+        while (s < *sh->ship_count) {
+            uint8_t *p = ship_p(sh, s);
+            wr16(p + 0x138, 0);
+            wr32(p + 0x1c, rd32u(lead + 0x1c));
+            s = rd16(p + 6);
+            wr32(p + 0x20, rd32u(lead + 0x20));
+            wr16(p + 0x3c, rd16(p + 0x3c) | 0x20a8);
+            wr16(p + 0x134, rd16(c + 0x12));
+            wr32(p + 0x30, rd32u(lead + 0x30));
+            p[0x39] = c[0x1c];
+        }
+        r[21] = 9;
+        wr16(lead + 0x3a, 0xffff);
+        wr32(r + 16, 75u * rd16(r + 22) + rd32u(r) + 0x1f00);
+        return fleet_chase(r, gw, sh, lists, env);
+    }
+    case 9:
+        return fleet_chase(r, gw, sh, lists, env);
+    case 10: {                                                   /* asm 0x4e18ef */
+        uint16_t ci = rd16(r + 22);
+        if (ci >= *sh->convoy_count) return followup_drop(r, env);
+        uint8_t *c = convoy_p(sh, ci);
+        uint8_t *lead = ship_p(sh, rd16(c + 0x10));
+        if (!convoy_listed(sh, lists, ci)) { wr32(r, rd32u(r) + 0x40); return 1; }
+        if (rd16(c + 0x12) != 22) return followup_drop(r, env);
+        wr16(lead + 0x3a, 0xffff);
+        env->ship_sail(env->ctx, rd16(c + 0x10), town, 0, 0, rd16(c + 0x10));
+        const uint8_t *site = sh->sites + 52u * town_rows[town];
+        int32_t d = rd32(site) - (int16_t)rd16(lead + 0x1e);
+        if (d < 0) d = -d;
+        int32_t ly = (int16_t)rd16(lead + 0x22), sy = rd32(site + 4);
+        d += sy > ly ? sy - ly : ly - sy;
+        d >>= 1;
+        if (d > 70) { wr32(r, rd32u(r) + 70); return 1; }
+        if (d > 10) { wr32(r, rd32u(r) + (uint32_t)(d - 7)); return 1; }
+        if (rd32u(r + 8) == 0) wr32(r + 8, env->report_new(env->ctx));
+        for (uint32_t i = 0; i < gw->merchant_count; i++)   /* retail's counter is a byte (bl) */
+            if (is_human(merch(gw, i)))
+                env->report_send(env->ctx, rd32u(r + 8), (uint8_t)i, r[12], r[13], r[14]);
+        uint32_t obj = rd32u(r + 8);
+        if (obj) env->report_free(env->ctx, obj);
+        wr32(r + 8, 0);
+        wr16(c + 0x12, 15);
+        wr32(c + 0x18, rd32u(c + 0x18) | 0x20);
+        for (uint16_t s = rd16(c + 0xa); s < *sh->ship_count;) {
+            uint8_t *p = ship_p(sh, s);
+            if (rd16(p + 0x134) == 22) {
+                wr16(p + 0x3c, rd16(p + 0x3c) | 0x20);
+                wr16(p + 0x134, 15);
+            }
+            s = rd16(p + 6);
+        }
+        return 0;
+    }
+    default:
+        return 0;
+    }
+}

@@ -55,6 +55,20 @@ static uint8_t ac_arg[16];
 static void ac_found(void *c, uint8_t a[16]) { (void)c; memcpy(ac_arg, a, 16); }
 static void am_bstart(void *c, uint8_t b, uint16_t l, uint8_t s) { (void)c; (void)b; (void)l; (void)s; am_n[16]++; }
 
+static int hf_n[12]; static uint32_t hf_op[5]; static uint8_t hf_chr[16]; static int32_t hf_chr_to; static int hf_fit = 1;
+static int16_t hf_sx, hf_sy; static uint32_t hf_sdest;
+static void hf_chron(void *c, int32_t to, const uint8_t r[16]) { (void)c; hf_n[0]++; hf_chr_to = to; memcpy(hf_chr, r, 16); }
+static void hf_note(void *c, uint16_t m, int32_t f, uint8_t t) { (void)c; (void)m; (void)f; (void)t; hf_n[1]++; }
+static void hf_let(void *c, uint8_t t) { (void)c; (void)t; hf_n[2]++; }
+static uint16_t hf_build(void *c, uint8_t t, uint16_t i, int nb, int pf) { (void)c; (void)t; (void)i; (void)nb; (void)pf; hf_n[3]++; return 1; }
+static int hf_fitf(void *c, uint16_t s) { (void)c; (void)s; return hf_fit; }
+static void hf_opf(void *c, const uint32_t op[5]) { (void)c; hf_n[4]++; memcpy(hf_op, op, sizeof hf_op); }
+static void hf_sail(void *c, uint16_t s, uint32_t d, int16_t x, int16_t y, uint16_t l) { (void)c; (void)s; (void)l; hf_n[5]++; hf_sdest = d; hf_sx = x; hf_sy = y; }
+static void hf_splice(void *c, uint16_t s, uint16_t a) { (void)c; (void)s; (void)a; hf_n[6]++; }
+static uint32_t hf_rnew(void *c) { (void)c; hf_n[7]++; return 0x1234; }
+static void hf_rsend(void *c, uint32_t o, uint8_t m, uint8_t a, uint8_t b, uint8_t d) { (void)c; (void)o; (void)m; (void)a; (void)b; (void)d; hf_n[8]++; }
+static void hf_rfree(void *c, uint32_t o) { (void)c; (void)o; hf_n[9]++; }
+
 int main(void)
 {
     printf("test_career: the Hanse score (FUN_004f73d0), the held mission (FUN_004ec694)\n");
@@ -444,6 +458,116 @@ int main(void)
         career_rank_review(m, 2, &rg, 0xfc, 2, LT, 4, 1, &env);
         EXPECT(m[MERCH_CANDIDATE] == 1 && am_n[3] == n0 + 1 && am_chr[4] == 109 && am_chr[5] == 2 && am_chr[8] == 4
                && am_chr[9] == 0x33 && am_chr[10] == 0x44 && am_chr[12] == 0x11, "mayor: the Hanse letter 109");
+    }
+
+    {   /* FUN_004e09d4 the Hanse Day follow-ups (types 35 / 36 / 52) */
+        static uint8_t FT[3 * GAMEWORLD_TOWN_STRIDE], FM[3 * GAMEWORLD_MERCHANT_STRIDE], FS[12 * SHIP_REC_SIZE], FC[3 * 60],
+            FSD[4 * 16], SITES[3 * 52], R[SCHED_REC], ROWS[3] = { 0, 1, 2 };
+        uint8_t *sd = FSD, *sp = FS, *cp = FC, *fl[5] = { 0 };
+        uint16_t nside = 4, nships = 12, nconv = 3, lists[3] = { 0xffff, 0xffff, 0xffff };
+        ships_ref_t sh = { &sd, &sp, &cp, fl, &nside, &nships, &nconv, SITES };
+        gameworld_t fg = { 0 };
+        fg.towns = FT; fg.merchants = FM; fg.town_count = 3; fg.merchant_count = 3; fg.tick = 0x10000;
+        followup_env_t env = { 0, hf_chron, hf_note, hf_let, hf_build, hf_fitf, hf_opf, hf_sail, hf_splice, hf_rnew, hf_rsend, hf_rfree };
+        uint8_t *M0 = FM, *M1 = FM + GAMEWORLD_MERCHANT_STRIDE, *M2 = FM + 2 * GAMEWORLD_MERCHANT_STRIDE;
+        w16(M2, MERCH_AI, 1);                                  /* merchant 2 is AI */
+        /* merchant 0: 10 fit ships (score 2), fleet size 30 → two entries (0, 2), (0, 15); merchant 1: 5 ships → (1, 1) */
+        for (unsigned i = 0; i < 12; i++) {
+            uint8_t *p = FS + i * SHIP_REC_SIZE;
+            w16(p, 4, (uint16_t)(i + 1 == 10 || i + 1 == 12 ? 0xffff : i + 1)); w32(p, 0x18, 100); w16(p, 0x134, 1);
+            w16(p, 6, 0xffff); w16(p, 8, 0xffff); w16(p, SHIP_CAPTAIN, 0xffff);
+        }
+        w16(M0, MERCH_SHIP_HEAD, 0); w16(M0, MERCH_FLEET_SIZE, 30);
+        w16(M1, MERCH_SHIP_HEAD, 10); w16(M1, MERCH_FLEET_SIZE, 0);
+        w16(FS + 10 * SHIP_REC_SIZE, 4, 11);                   /* merchant 1: ships 10, 11 — 2 ships: score 0 */
+        M0[MERCH_HOME] = 0; M0[MERCH_HOME_RANK] = 7; M0[0x1c] = 0xa1; M0[0x1d] = 0xa2;
+        memset(R, 0, sizeof R); w16(R, 6, SCHED_TYPE_PIRATE_FLEET); R[20] = 1; w16(R, 22, 0xffff); w32(R, 0, 0x5000);
+        memset(hf_n, 0, sizeof hf_n);
+        int rr = career_hanse_followup(R, 3, &fg, &sh, lists, ROWS, 9, 0, 0, 0, &env);
+        EXPECT(rr == 1 && R[21] == 1 && rd32t(R) == 0x5100 && R[8] == 0 && R[9] == 0 && R[10] == 0xff && hf_n[0] == 2 &&
+               hf_chr[4] == 72 && hf_chr[5] == 9 && hf_chr[11] == 2 && hf_chr[12] == 1 && hf_chr_to == 1 && hf_chr[13] == 0,
+               "phase 0 (52): slots %02x %02x %02x, chron %d", R[8], R[9], R[10], hf_n[0]);
+        /* entry 0 never moves in the sort: (0, 2) stays ahead of (0, 15) */
+        w16(R, 6, SCHED_TYPE_BOYCOTT); R[21] = 0;
+        career_hanse_followup(R, 3, &fg, &sh, lists, ROWS, 9, 0, 0, 0, &env);
+        EXPECT(R[8] == 0 && R[9] == 0xff && R[10] == 0xff, "phase 0 (35): two slots, the boycott keeps one per merchant");
+        /* phase 1: blockade → the town flag, notice + letter, the convoy */
+        w16(R, 6, SCHED_TYPE_BLOCKADE);
+        career_hanse_followup(R, 3, &fg, &sh, lists, ROWS, 9, 0, 0, 0, &env);
+        EXPECT(R[21] == 2 && rd16t(R + 22) == 1 && (rd32t(FT + GAMEWORLD_TOWN_STRIDE + TOWN_FLAGS) & 0x400) && hf_n[1] == 1 &&
+               hf_n[2] == 1 && hf_n[3] == 1, "phase 1 (36)");
+        /* phase 2: blockade — merchant 0 in two slots: the penalty twice, +13 = 2 */
+        R[8] = 0; R[9] = 0; R[10] = 2; R[11] = 0xff;
+        w32(FT + 2 * GAMEWORLD_TOWN_STRIDE, TOWN_FLAGS, 0x40); wf(M0, MERCH_STANDING + 24, 10.0f); w16(M0, 0x22, 200); M0[0x1e] = 1;
+        uint32_t due = rd32t(R); int c0 = hf_n[0];
+        career_hanse_followup(R, 3, &fg, &sh, lists, ROWS, 9, 0, 0, 0, &env);
+        float st; memcpy(&st, M0 + MERCH_STANDING + 24, 4);
+        EXPECT(R[21] == 4 && rd32t(R) == due + 0xa00 && st == 4.0f && rd16t(M0 + 0x22) == 80 && M0[0x1e] == 0 &&
+               hf_n[0] == c0 + 2 && R[8] == 0xff && R[9] == 0xff && (rd32t(FT + GAMEWORLD_TOWN_STRIDE + TOWN_FLAGS) & 0x200),
+               "phase 2 (36): standing %.1f, chron +%d", st, hf_n[0] - c0);
+        /* phase 4: mood ≥ −20 waits a day; below → +0x6f0 := 0xff, phase 5 */
+        due = rd32t(R); w16(FT + GAMEWORLD_TOWN_STRIDE, TOWN_MOOD, (uint16_t)-20);
+        career_hanse_followup(R, 3, &fg, &sh, lists, ROWS, 9, 0, 0, 0, &env);
+        EXPECT(R[21] == 4 && rd32t(R) == due + 0x100, "phase 4 waits");
+        w16(FT + GAMEWORLD_TOWN_STRIDE, TOWN_MOOD, (uint16_t)-21);
+        career_hanse_followup(R, 3, &fg, &sh, lists, ROWS, 9, 0, 0, 0, &env);
+        EXPECT(R[21] == 5 && FT[GAMEWORLD_TOWN_STRIDE + 0x6f0] == 0xff, "phase 4 → 5");
+        /* phase 5: convoy 1 not on the convoy list (0 → 2 → end) → wait 32; listed → disband into the port list */
+        lists[2] = 0; w16(FC, 8, 2); w16(FC + 120, 8, 0xffff);
+        due = rd32t(R);
+        EXPECT(career_hanse_followup(R, 3, &fg, &sh, lists, ROWS, 9, 0, 0, 0, &env) == 1 && rd32t(R) == due + 32, "phase 5 waits");
+        w16(FC + 120, 8, 1); w16(FC + 60, 0xa, 4); w16(FS + 4 * SHIP_REC_SIZE, 6, 5); w16(FS + 5 * SHIP_REC_SIZE, 6, 0xffff);
+        FS[4 * SHIP_REC_SIZE] = 0; FS[5 * SHIP_REC_SIZE] = 1;
+        c0 = hf_n[0];
+        rr = career_hanse_followup(R, 3, &fg, &sh, lists, ROWS, 9, 0, 0, 0, &env);
+        EXPECT(rr == 0 && lists[0] == 5 && rd16t(FS + 5 * SHIP_REC_SIZE + 6) == 4 && rd16t(FS + 4 * SHIP_REC_SIZE + 0x134) == 0 &&
+               rd16t(FS + 4 * SHIP_REC_SIZE + 0x138) == 0x20 && rd16t(FC + 60 + 0xa) == 0xffff && hf_n[0] == c0 + 2 &&
+               hf_chr[4] == 92 && rd16t(hf_chr + 12) == 0x101 && rd16t(hf_chr + 14) == 1 &&
+               !(rd32t(FT + GAMEWORLD_TOWN_STRIDE + TOWN_FLAGS) & 0x600), "phase 5: the convoy disbanded");
+        /* phase 3: a human ship docking (status 3) in the boycotted town → the op 0x81, due rounded to the day */
+        memset(R, 0, sizeof R); w16(R, 6, SCHED_TYPE_BOYCOTT); R[20] = 1; R[21] = 3; w32(R, 0, 0x6010); w32(R, 16, 0x6100);
+        FS[0x39] = 1; w16(FS, 0x134, 3);
+        career_hanse_followup(R, 3, &fg, &sh, lists, ROWS, 9, 0, 0, 0, &env);
+        EXPECT(hf_n[4] == 1 && hf_op[0] == 0x81 && hf_op[1] == 0 && hf_op[4] == 1 && rd32t(R) == 0x6100 && R[21] == 3, "phase 3: op 0x81");
+        career_hanse_followup(R, 3, &fg, &sh, lists, ROWS, 9, 0, 0, 1, &env);
+        EXPECT(hf_n[4] == 1 && rd32t(R) == 0x6200 && R[21] == 6 && rd32t(R + 16) == 0x6200 + 0x1c00, "phase 3 → 6, ops gated");
+        w16(FT + GAMEWORLD_TOWN_STRIDE, TOWN_MOOD, (uint16_t)-11);
+        career_hanse_followup(R, 3, &fg, &sh, lists, ROWS, 9, 0, 0, 1, &env);
+        EXPECT(R[21] == 5 && rd32t(R) == 0x6205, "phase 6 → 5 (mood)");
+        /* phase 7..10: the pirate fleet, convoy 1 (lead ship 6, members 6 → 7) */
+        memset(R, 0, sizeof R); w16(R, 6, SCHED_TYPE_PIRATE_FLEET); R[20] = 2; R[21] = 7; w16(R, 22, 1); w32(R, 0, 0x7000);
+        uint8_t *C1 = FC + 60;
+        w16(C1, 0xa, 6); w16(C1, 0x10, 6); w32(C1, 0xc, 9); w16(C1, 0x12, 1); C1[0x1c] = 5;
+        w16(FS + 6 * SHIP_REC_SIZE, 6, 7); w16(FS + 7 * SHIP_REC_SIZE, 6, 0xffff);
+        career_hanse_followup(R, 3, &fg, &sh, lists, ROWS, 9, 0, 0, 0, &env);
+        EXPECT(rd16t(C1 + 0x12) == 11 && rd16t(FS + 7 * SHIP_REC_SIZE + 0x134) == 11 && rd32t(FS + 7 * SHIP_REC_SIZE + 0x30) == 4 &&
+               rd32t(R) == 0x7001 && R[21] == 7, "phase 7: status 11");
+        w16(C1, 0x16, 0x3f);
+        career_hanse_followup(R, 3, &fg, &sh, lists, ROWS, 9, 0, 0, 0, &env);
+        EXPECT(R[21] == 8, "phase 7 → 8 at 64");
+        w32(SITES + 104, 0, 300); w32(SITES + 104, 4, 400); lists[1] = 3; fg.tick = 0x7000;
+        rr = career_hanse_followup(R, 3, &fg, &sh, lists, ROWS, 9, 0, 0, 0, &env);   /* → 9: no target → home, +32 */
+        EXPECT(rr == 1 && R[21] == 9 && rd16t(C1 + 0x12) == 22 && rd16t(FS + 6 * SHIP_REC_SIZE + 0x1e) == 300 &&
+               rd32t(FS + 7 * SHIP_REC_SIZE + 0x20) == (400u << 16) && FS[7 * SHIP_REC_SIZE + 0x39] == 0xff && hf_n[6] == 1 &&
+               rd32t(R + 16) == 0x7002 + 0x1f00 + 75 && hf_sdest == 2 && rd32t(R) == 0x7002 + 32, "phase 8 → 9");
+        /* phase 9: a pirate fleet lead (ship 8, convoy 2 led by it, a member 9) → chase */
+        static uint8_t FL[16]; fl[1] = FL; w16(FL, 0xc, 8); w16(FS + 8 * SHIP_REC_SIZE, 8, 2); w16(FS + 8 * SHIP_REC_SIZE, 0xa, 9);
+        w16(FC + 120, 0x10, 8); w16(FS + 8 * SHIP_REC_SIZE, 0x1e, 350); w16(FS + 8 * SHIP_REC_SIZE, 0x22, 380);
+        w16(FS + 8 * SHIP_REC_SIZE, 0x134, 0x12);
+        due = rd32t(R);
+        career_hanse_followup(R, 3, &fg, &sh, lists, ROWS, 9, 0, 0, 0, &env);
+        EXPECT(rd16t(FS + 6 * SHIP_REC_SIZE + 0x3a) == 8 && hf_sdest == 0xff && hf_sx == 350 && hf_sy == 380 && rd32t(R) == due + 51,
+               "phase 9: chase (due +%u)", rd32t(R) - due);
+        /* phase 10: arrived (|300-300|+|400-400| = 0) → the report to the 2 humans, the convoy status 15 → 0 */
+        R[21] = 10; w16(FS + 6 * SHIP_REC_SIZE, 0x1e, 300); w16(FS + 6 * SHIP_REC_SIZE, 0x22, 400);
+        memset(hf_n, 0, sizeof hf_n);
+        rr = career_hanse_followup(R, 3, &fg, &sh, lists, ROWS, 9, 0, 0, 0, &env);
+        EXPECT(rr == 0 && hf_n[7] == 1 && hf_n[8] == 2 && hf_n[9] == 1 && rd32t(R + 8) == 0 && rd16t(C1 + 0x12) == 15 &&
+               rd16t(FS + 7 * SHIP_REC_SIZE + 0x134) == 15 && rd16t(FS + 6 * SHIP_REC_SIZE + 0x3a) == 0xffff, "phase 10: report");
+        /* far away: due += 70 */
+        R[21] = 10; w16(C1, 0x12, 22); w16(FS + 6 * SHIP_REC_SIZE, 0x1e, 100); due = rd32t(R);
+        EXPECT(career_hanse_followup(R, 3, &fg, &sh, lists, ROWS, 9, 0, 0, 0, &env) == 1 && rd32t(R) == due + 70, "phase 10: far");
+        hf_fit = 1;
     }
     printf("test_career: %d/%d checks passed\n", checks - fails, checks);
     return fails != 0;

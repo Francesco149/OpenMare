@@ -101,7 +101,7 @@ SSH_NOISE = re.compile(r"post-quantum|pq\.html|may need to be upgraded|store now
 VERIFY_HOOKS = ["econ_price_sell", "econ_price_buy", "econ_favour_decay", "trade_op_sell", "trade_op_buy", "econ_solve_affordable",
                 "trade_op_office_sell", "trade_op_office_buy",
                 "ship_autotrade_step", "econ_tick_town_monthly", "trade_op_convoy",
-                "convoy_route_continue", "convoy_move_step", "ship_move_step", "ships_tick", "econ_tick_case0", "mtrack_daily", "stats_daily", "career_hanse_score", "career_held_mission", "career_pirate_defeated", "career_merchant_title", "career_diet_candidates", "career_town_placeholder_ranks", "career_hanse_day", "career_diet", "career_alderman_mission", "career_accept_setup", "career_offer_valid", "career_rank_review",
+                "convoy_route_continue", "convoy_move_step", "ship_move_step", "ships_tick", "econ_tick_case0", "mtrack_daily", "stats_daily", "career_hanse_score", "career_held_mission", "career_pirate_defeated", "career_merchant_title", "career_diet_candidates", "career_town_placeholder_ranks", "career_hanse_day", "career_diet", "career_alderman_mission", "career_accept_setup", "career_offer_valid", "career_rank_review", "career_hanse_followup",
                 "ww_pat", "ww_pat_size", "ww_gw", "ww_gw_size", "ww_ships", "ww_ships_size", "ww_pendops", "ww_pendops_size", "ww_ring", "ww_ring_size", "ww_sched", "ww_sched_size", "ww_aimgr", "ww_aimgr_size", "ww_names", "ww_names_size", "ww_pst", "ww_pst_size", "ww_town", "ww_townext", "ww_office", "ww_merchant", "ww_ship"]
 # shadow-only compare-after checks (no replace wrapper): verify runs them, --hybrid does not
 CHECK_HOOKS = ["ws_pat", "ws_gw", "ws_ships", "ws_pendops", "ws_blk4", "ws_timerops", "ws_aiplayers", "ws_names", "ws_pst"]
@@ -462,6 +462,8 @@ def scenario_inputs(name):
         if line.startswith("{") and '"savefile"' in line:
             ref = json.loads(line)
             save = None if ref["savefile"] == "@fresh" else os.path.normpath(os.path.join(d, ref["savefile"]))
+            if save and not os.path.exists(save) and os.path.exists(os.path.join(SAVES, os.path.basename(save))):
+                save = os.path.join(SAVES, os.path.basename(save))   # a worktree: the blobs live in the main checkout
             if save and not os.path.exists(save):
                 if not ref.get("from"):
                     ref["from"] = saves_index().get(os.path.basename(save))
@@ -473,6 +475,7 @@ def scenario_inputs(name):
                 if os.path.basename(got) != os.path.basename(save):
                     raise SystemExit(f"{name}: {ref['from']} now ends with {os.path.basename(got)}, not the recorded "
                                      f"{os.path.basename(save)} (its replay changed: rerecord, or restore the blob)")
+                save = got
     return tr, save
 
 

@@ -303,4 +303,76 @@ int career_has_rank_letter(const uint8_t *letters, uint16_t letters_size, uint32
 void career_rank_review(uint8_t *merchant, uint32_t town, const gameworld_t *gw, uint8_t alderman, uint8_t alderman_town,
                         const uint8_t *letters, uint16_t letters_size, uint32_t offers_gate, const rank_env_t *env);
 
+/* FUN_004e09d4 (thiscall the scheduler) — the follow-ups of a passed Hanse Day: scheduler types 35 (boycott), 36
+ * (blockade), 52 (the pirate fleet); the dispatcher's cases 0x23 / 0x24 / 0x34. The record is the due-list head; +20
+ * the town (the offender; for 52 the Alderman's town), +21 the phase, +22 a convoy. Returns 1 (keep, re-sorted) or 0
+ * (free). Every phase first: +20 ≥ the town count → 0.
+ *  0: phase 1, due := (due + 0x100) & ~0xff. Per human merchant m: n = his ready-ship score (FUN_004f92b0: his ships
+ *     with hull +0x18 > 0, status +0x134 < 4 / 15 / 16, no (town +0x2c8 & 1) << 1 bit in +0xe, and for 36 / 52 fit to
+ *     lead (0x519c40); count / 5); n ≤ 1 → n entries (m, n) (0 drops him), else when his +0x478 > 10 two entries (m, n)
+ *     and (m, +0x478 >> 1), else none. Entries 1.. are bubble-sorted by value descending (entry 0 never moves: the
+ *     passes stop at pair (i, i+1)); the first 2 (35) or 8 → +8.., the rest 0xff. The chronicle 72 (+5 the Alderman's
+ *     town, +11 = 2 for 52 else type − 35, +12 town; 52: +14 / +15 = the side bytes +2 / +3 of the first pirate-fleet
+ *     ship that has a side record) to every human, +8 his home rank, +9 / +10 his name bytes, +13 his slots; a
+ *     boycott keeps only his first slot (the others := 0xff).
+ *  1: not 52 → town +0x2c8 |= 0x400. 36 → the notice 0x2a (the local player, or every human in a multiplayer game
+ *     0x6dfc18) + the letter 23 (town). +22 := the convoy 0x50ac40(town, idx, type ≠ 35, type == 52); phase 2, due +=
+ *     0x900.
+ *  2: the chronicle 76 per slot +8+j (< the merchant count; his later duplicate slots := 0xff and +13 counts them):
+ *     each slot costs the merchant FUN_004f8ca0(0xff) (3.0 off +0x120[town] in every Hanse town, +0x22 −= 60, +0x1e
+ *     −− when set). Every slot := 0xff. 52: dword +8 := 0, +14 := 0, +12 / +13 = the fleet's side bytes (as phase
+ *     0), phase 7, due += 1. 36: town +0x2c8 |= 0x200, phase 4, due += 0xa00. 35: phase 3, due += 0x40, +16 := now +
+ *     0xa00.
+ *  3 (35): town +0x2c8 |= 0x400; every human's first ship (his list +0xe) in the town (+0x39) with status 3 → the op
+ *     {0x81, m, 1, 0x100, town} (0x54aa70, when 0x6df31c == 0). due += 0x45, rounded up to the next day when any.
+ *     due > +16 and phase ≠ 6 → phase 6, +16 := due + 0x1c00.
+ *  4 (36): town +0x304 (int16) ≥ −20 → due += 0x100. Else town +0x6f0 := 0xff, phase 5, due += 1.
+ *  5: the convoy +22 not in the convoy list (+0xec walk) → due += 32 (still at sea). Else the chronicle 92 to every
+ *     human (+12 u16 town | 0x100 when +0x2c8 & 0x200, w8 / w10 his name bytes, w14 his ships in the convoy); town
+ *     +0x2c8 &= ~0x600; each ship of the convoy (+0xa list) → the port list (+0xe8), status 0, +0x3c |= 0x60 | 0x20,
+ *     +0x138 := 0x20 → 0.
+ *  6 (35): +16 ≥ due and town +0x304 ≥ −10 → as 3. Else town +0x6f0 := 0xff, phase 5, due += 5.
+ *  7 (52): the convoy's +0x12 ≠ 11 → 11, +0x18 |= 0x20, +0x16 := 0, w = +0xc >> 1 (else +0x16++, ≥ 64 → phase 8, w
+ *     = 1); each member: +0x138 := +0x16, a new status → +0x3c |= 0xa0, +0x134 := it, +0x30 := w. due += 1.
+ *  8 (52): convoy +0x1e := +0x1c, +0x1c u16 := 0xff, +0x16 := 0, +0x12 := 22, +0x18 |= 0x20; the lead (+0x10) at the
+ *     town's site (0x6ddbb0[row]) x / y << 16, +0x30 := 0; the order splice (lead, +0xea); each member takes the
+ *     lead's +0x1c / +0x20 / +0x30, status 22, +0x39 := 0xff, +0x138 := 0, +0x3c |= 0x20a8; lead +0x3a := 0xffff;
+ *     phase 9, +16 := due + 0x1f00 + 75·+22, then as 9.
+ *  9 (52): +16 < now → phase 10, due += 1. The convoy status 20 → due += 64. Not in the convoy list → phase 10, due
+ *     += 1. The lead's target +0x3a: a ship ≠ status 18 or out of convoy → none; none and now < +16 → the first
+ *     pirate-fleet ship (fleets 0..4, list +4) that is its convoy's lead with company (+0xa / +0xc). A target: sail
+ *     the lead (0x5172a0, 0xff) at its position (+0x1e / +0x22, or its path point (now & 7) when +0x24's count is
+ *     above it); due += clamp(dx + 1, ≤ 107) when dx = target x − lead x > 0, else min(1 − dx, 70). None: sail
+ *     home (town) and due += 32.
+ * 10 (52): not in the convoy list → due += 64. Convoy status ≠ 22 → 0. The lead's target := none, sail home; d =
+ *     (|site x − lead x| + |site y − lead y|) >> 1: > 70 → due += 70; > 10 → due += d − 7. Else the report (8-byte
+ *     object, 0x4f3980 / 0x4f3ad0(0xff, 0xff, 0, 0)) to every human (0x4f3af0: +12 / +13 / +14), freed; the convoy
+ *     +0x12 := 15, +0x18 |= 0x20, members in status 22 → 15 (+0x3c |= 0x20) → 0.
+ * A convoy index ≥ the convoy count in 7..10 → 0 (freeing a report object left in +8). */
+typedef struct {
+    void *ctx;
+    void (*chronicle)(void *ctx, int32_t to, const uint8_t rec[16]);     /* as mission_env_t's */
+    void (*notice)(void *ctx, uint16_t merchant, int32_t flag, uint8_t town);   /* 0x548ca0(m, flag, 0, town, 0x2a, town) */
+    void (*letter)(void *ctx, uint8_t town);                             /* 0x469380 + 0x469af0(23, town, 0) */
+    uint16_t (*convoy_build)(void *ctx, uint8_t town, uint16_t idx, int not_boycott, int pirate); /* 0x50ac40 */
+    int (*ship_fit)(void *ctx, uint16_t ship);                           /* 0x519c40 */
+    void (*op_submit)(void *ctx, const uint32_t op[5]);                  /* 0x54aa70(0x6df2f0, op) */
+    void (*ship_sail)(void *ctx, uint16_t ship, uint32_t dest, int16_t x, int16_t y, uint16_t lead); /* 0x5172a0 */
+    void (*order_splice)(void *ctx, uint16_t ship, uint16_t after);      /* 0x50ce50 */
+    uint32_t (*report_new)(void *ctx);                                   /* new(8), 0x4f3980, 0x4f3ad0 */
+    void (*report_send)(void *ctx, uint32_t obj, uint8_t merchant, uint8_t a, uint8_t b, uint8_t c); /* 0x4f3af0 */
+    void (*report_free)(void *ctx, uint32_t obj);                        /* 0x4f39a0 + delete */
+} followup_env_t;
+#define SCHED_TYPE_BOYCOTT      35u
+#define SCHED_TYPE_BLOCKADE     36u
+#define SCHED_TYPE_PIRATE_FLEET 52u
+#define MERCH_STANDING          0x120u  /* f32 [town][3] */
+#define MERCH_FLEET_SIZE        0x478u  /* u16 */
+#define TOWN_MOOD               0x304u  /* i16 */
+/* `lists` = SHIPS+0xe8 (u16: the port list, the sea list (the splice anchor), the convoy list); `town_rows` =
+ * GAME_WORLD+0x18; gw->tick = now; `multiplayer` = 0x6dfc18; `ops_gate` = 0x6df31c; `local_player` = 0x6dfc14. */
+int career_hanse_followup(uint8_t *rec, uint16_t idx, const gameworld_t *gw, const ships_ref_t *sh, uint16_t *lists,
+                          const uint8_t *town_rows, uint8_t alderman_town, uint32_t local_player, uint32_t multiplayer,
+                          uint32_t ops_gate, const followup_env_t *env);
+
 #endif

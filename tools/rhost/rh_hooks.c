@@ -1493,6 +1493,80 @@ static void __attribute__((thiscall)) w_rank_review(void *m, int town)
     else if (d < 0) { h->skipped++; rh_log("%s skipped (f%u town %d): %s\n", h->name, g_frame, town, why); }
 }
 
+/* ---- FUN_004e09d4 the follow-ups of a passed Hanse Day: boycott / blockade / pirate fleet (src/career.c) ----
+ * __thiscall on the scheduler 0x6dd73c, no args, plain retn; eax 0 / 1 (the dispatcher 0x4d85c0, cases 0x23 / 0x24 /
+ * 0x34). Writes the head record, the town's +0x2c8 / +0x6f0, merchants' standing (0x4f8ca0, ported inline), the convoy
+ * and its ships, the port list SHIPS+0xe8; the chronicles, notice, letter, the convoy build 0x50ac40, the ops, the
+ * sailing orders 0x5172a0, the splice 0x50ce50 and the report object (0x4f3980 / 0x4f3ad0 / 0x4f3af0 / 0x4f39a0) are
+ * retail's own calls. Shadow: rh_shadow_ex + the return. */
+#define TC(ret, ...) ((ret (__attribute__((thiscall)) *)(__VA_ARGS__))
+typedef struct { void *sched; int ret; } hf_ctx_t;
+static void hf_notice(void *c, uint16_t m, int32_t flag, uint8_t town)
+{ (void)c; TC(void, void *, int, int, int, int, int, int)(uintptr_t)0x548ca0u)((void *)0x6df2f0u, m, flag, 0, town, 0x2a, town); }
+static void hf_letter(void *c, uint8_t town) { (void)c; rh_letter(0x17, town, 0, 0x6dd756u, 0x6dd757u); }
+static uint16_t hf_convoy_build(void *c, uint8_t town, uint16_t idx, int nb, int pf)
+{ (void)c; return (uint16_t)TC(int, void *, int, int, int, int)(uintptr_t)0x50ac40u)((void *)0x6dd7a0u, town, idx, nb != 0, pf != 0); }
+static int hf_ship_fit(void *c, uint16_t sh)
+{ (void)c; return (uint8_t)TC(int, void *)(uintptr_t)0x519c40u)((void *)(uintptr_t)(G32(0x6dd7a4u) + sh * 0x180u)) != 0; }
+static void hf_op_submit(void *c, const uint32_t op[5])
+{ (void)c; uint32_t r[5]; memcpy(r, op, sizeof r); TC(void *, void *, void *)(uintptr_t)0x54aa70u)((void *)0x6df2f0u, r); }
+static void hf_ship_sail(void *c, uint16_t sh, uint32_t dest, int16_t x, int16_t y, uint16_t lead)
+{ (void)c; TC(void, void *, int, int, int, int)(uintptr_t)0x5172a0u)((void *)(uintptr_t)(G32(0x6dd7a4u) + sh * 0x180u), (int)dest, x, y, lead); }
+static void hf_order_splice(void *c, uint16_t sh, uint16_t after)
+{ (void)c; TC(int, void *, int, int)(uintptr_t)0x50ce50u)((void *)0x6dd7a0u, sh, after); }
+static uint32_t hf_report_new(void *c)
+{
+    (void)c;
+    void *o = ((void *(__attribute__((cdecl)) *)(uint32_t))(uintptr_t)0x64f7b9u)(8);
+    if (o) o = TC(void *, void *)(uintptr_t)0x4f3980u)(o);
+    TC(char, void *, int, int, int, int)(uintptr_t)0x4f3ad0u)(o, 0xff, 0xff, 0, 0);   /* retail: even when new failed */
+    return (uint32_t)(uintptr_t)o;
+}
+static void hf_report_send(void *c, uint32_t o, uint8_t m, uint8_t a, uint8_t b, uint8_t d)
+{ (void)c; TC(void, void *, int, int, int, int)(uintptr_t)0x4f3af0u)((void *)(uintptr_t)o, m, a, b, d); }
+static void hf_report_free(void *c, uint32_t o)
+{
+    (void)c;
+    TC(void, void *)(uintptr_t)0x4f39a0u)((void *)(uintptr_t)o);
+    ((void (__attribute__((cdecl)) *)(void *))(uintptr_t)0x64f7e2u)((void *)(uintptr_t)o);
+}
+#undef TC
+static int hf_port_run(hf_ctx_t *t)
+{
+    const uint8_t *b = t->sched;
+    uint16_t head = *(const uint16_t *)(b + 8);
+    uint8_t *r = (uint8_t *)(uintptr_t)*(const uint32_t *)b + head * SCHED_REC;
+    gameworld_t gw = gw_view();
+    gw.town_count = G32(0x6de4a0u + 0x10);
+    ships_ref_t sh = { (uint8_t *const *)0x6dd7a0u, (uint8_t *const *)0x6dd7a4u, (uint8_t *const *)0x6dd7a8u,
+                       (uint8_t *const *)0x6dd7acu, (const uint16_t *)0x6dd892u, (const uint16_t *)0x6dd894u,
+                       (const uint16_t *)0x6dd896u, (const uint8_t *)0x6ddbb0u };
+    followup_env_t env = { t, am_chronicle, hf_notice, hf_letter, hf_convoy_build, hf_ship_fit, hf_op_submit,
+                           hf_ship_sail, hf_order_splice, hf_report_new, hf_report_send, hf_report_free };
+    return career_hanse_followup(r, head, &gw, &sh, (uint16_t *)0x6dd888u, (const uint8_t *)0x6de4b8u, G8(0x6de52eu),
+                                 G32(0x6dfc14u), G32(0x6dfc18u), G32(0x6df31cu), &env);
+}
+static int g_hf_port_ret;
+static void hf_retail(void *c) { hf_ctx_t *t = c; t->ret = ((int (__attribute__((thiscall)) *)(void *))(uintptr_t)0x4e09d4u)(t->sched); }
+static void hf_port(void *c) { g_hf_port_ret = hf_port_run(c); }
+static int __attribute__((thiscall)) w_hanse_followup(void *sched)
+{
+    hook_t *h = rh_hook_find("career_hanse_followup");
+    h->calls++;
+    hf_ctx_t c = { sched, 0 };
+    if (h->mode == 2) return hf_port_run(&c);
+    if (rh_in_shadow()) { hf_retail(&c); return c.ret; }
+    const uint8_t *b = sched;
+    const uint8_t *r = (const uint8_t *)(uintptr_t)*(const uint32_t *)b + *(const uint16_t *)(b + 8) * SCHED_REC;
+    uint32_t type = *(const uint16_t *)(r + 6), phase = r[21];
+    char why[512];
+    int d = rh_shadow_ex(h->name, hf_retail, hf_port, &c, why, sizeof why);
+    if (d > 0) rh_hook_diverged(h, "type %u phase %u — %s", type, phase, why);
+    else if (d == 0 && c.ret != g_hf_port_ret) rh_hook_diverged(h, "type %u phase %u: returns retail %d port %d", type, phase, c.ret, g_hf_port_ret);
+    else if (d < 0) { h->skipped++; rh_log("%s skipped (f%u type %u phase %u): %s\n", h->name, g_frame, type, phase, why); }
+    return c.ret;
+}
+
 static hook_t HOOKS[] = {
     { "econ_price_sell", 0x52e1d0u, (void *)w_econ_sell, (void *)w_econ_sell, 0, 0, 0, 0, "" },
     { "econ_price_buy",  0x52e430u, (void *)w_econ_buy,  (void *)w_econ_buy,  0, 0, 0, 0, "" },
@@ -1524,6 +1598,7 @@ static hook_t HOOKS[] = {
     { "career_offer_valid", 0x532c50u, (void *)w_offer_valid, (void *)w_offer_valid, 0, 0, 0, 0, "" },
     { "career_accept_setup", 0x4ebf54u, (void *)w_accept_setup, (void *)w_accept_setup, 0, 0, 0, 0, "" },
     { "career_rank_review", 0x4f75f0u, (void *)w_rank_review, (void *)w_rank_review, 0, 0, 0, 0, "" },
+    { "career_hanse_followup", 0x4e09d4u, (void *)w_hanse_followup, (void *)w_hanse_followup, 0, 0, 0, 0, "" },
     /* the save writer (rh_wwcheck.c): shadow = compare-after thunk, replace = the port */
     { "ww_pat", 0x549cc0u, (void *)rh_ww_pat, (void *)rh_wwr_pat, 0, 0, 0, 0, "", 0 },
     { "ww_pat_size", 0x549c60u, (void *)rh_ww_pat_size, (void *)rh_wwr_patsz, 0, 0, 0, 0, "", 0 },
