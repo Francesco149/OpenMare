@@ -126,7 +126,7 @@ deterministic; port functions are verified against it on identical state.
   `0x4e09d4` (types 35 / 36 / 52, 2026-11-19: shadow 333 calls / 3 scenarios, 0 divergences; 52 host-tested only). rd-hanse-blockade
   (a **blockade of London** forced with 3 bribed seats 20–18 and run out; no event ever advises 0 / 1 — and the Diet
   of 4 Sep 1349 elected Kinski: no longer Alderman — `save:f94ff247334a`, det × 3 on bunker).
-  **Bless pending:** rd-hanse-measure + rd-hanse-blockade expected.json (the Windows box sat at 19–23 sshd sessions).
+  Both blessed on Windows; corpus --check --hybrid on Windows PASS 90/90 (2026-11-19).
 - ☐ **★ NEXT:** a pirate fleet (type 52: a non-town offender + ~17 bribed seats, from an Alderman save such as
   `save:7a8902d33741`) → re-verify `career_hanse_followup` on it; a pirate
   hideout WON (accept only with a strong captained convoy near the site; towers: types 48 / 49; a site with towers);

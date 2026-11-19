@@ -29,7 +29,7 @@ candidate milestones are. Engine specifics belong in
   a1ff94c9). Type 52 is
   host-tested only.
 - **Hosts:** the Windows box sat at 23 sshd sessions (busy siblings, none spinning, C: 387 GB free): the guard refused
-  the bless; bless rd-hanse-measure + rd-hanse-blockade there when it drops. `rhost.py`: a worktree now resolves a trace's `../_saves/…`
+  the bless until it dropped; then both blessed there and **corpus --check --hybrid on Windows PASS 90/90**. `rhost.py`: a worktree now resolves a trace's `../_saves/…`
   through the main checkout's `_saves` (and a rebuilt start save is used, not the missing path).
 - **Next (FRONT ★):** a pirate fleet (bribed) run out; the type-48 town-event writers; the smuggler trial (type 5).
 
