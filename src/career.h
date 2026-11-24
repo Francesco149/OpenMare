@@ -570,4 +570,23 @@ typedef struct {
 #define SCHED_TYPE_REMINDER 20u
 int career_reminder(uint8_t *rec, const gameworld_t *gw, const reminder_env_t *env);
 
+/* FUN_004dda40 (thiscall the scheduler) — the 10-day world tick (scheduler type 3; the dispatcher adds 2560 ticks
+ * after and re-sorts). n = the merchant count (GAME_WORLD+0xa), today = the day of the year (GAME_WORLD+4, u16):
+ * n ≠ 0 → the chronicle trim 0x4d6780(today % n); the record's +8 counter := +1, wrapping 3 → 0; 0x504970(SHIPS);
+ * 0x4dcea0(sched). Unless ops_gate, and only while n > the town count: not the one-player flag (GAME_WORLD+0x8a ≠ 1)
+ * → 0x4dc800, 0x4dc6b0, 0x4dcd90 (sched) and 0x5316e0 (GAME_WORLD); counter 0 → 0x4dca90, 1 → 0x4dcbf0 (sched);
+ * today < 10 → 0x4dd400 (sched). A network game: the flag ≠ 0 → stop, else the op 184. Flag 0: 0x4dd530, 0x4dd790
+ * (sched), then the child lottery: m = rand() % n, tries k = rand() & 7 .. < 10, each 0x4f69b0(merchant m, m) — a
+ * child ends it — m := (m + 1) % n. */
+typedef struct {
+    void *ctx;
+    void (*call)(void *ctx, uint32_t va, uint32_t arg);     /* one of the step functions above, by VA (arg: 0x4d6780 only) */
+    int (*child)(void *ctx, uint8_t *merchant, uint8_t m);  /* 0x4f69b0 (thiscall merchant, m): al */
+    int32_t (*rand)(void *ctx);
+    void (*op_submit)(void *ctx, const uint32_t op[5]);
+} world10_env_t;
+#define SCHED_TYPE_WORLD10 3u
+void career_world_tick10(uint8_t *const *pool, uint16_t head, uint16_t day_of_year, uint8_t solo_flag, const gameworld_t *gw,
+                         uint32_t net, uint32_t ops_gate, const world10_env_t *env);
+
 #endif

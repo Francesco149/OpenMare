@@ -1120,6 +1120,11 @@ ticks on, to one of the 4 towns whose site lies nearest the map point (0, 1500) 
 - **Type 11** (`0x4e37f4`): an AI merchant with ≥ 33,000 tries `0x52a360` in the towns of a mask, from his home round;
   a success or the tries running out frees it. **Type 20** (`0x4e7bb4`): a reminder notice (code 2) to a human
   merchant every day (kept only in a network game). Both host-tested only (no corpus call).
+- **Type 3 = the 10-day world tick** (`0x4dda40`): the chronicle trim, the ships' 10-day pass `0x504970`, `0x4dcea0`,
+  and (while merchants outnumber towns, not in the one-player mode GAME_WORLD+0x8a == 1) the traveller / informer steps
+  `0x4dc800` / `0x4dc6b0` / `0x4dcd90` / `0x5316e0`, a 3-phase counter (+8: 0 → `0x4dca90`, 1 → `0x4dcbf0`),
+  `0x4dd400` in the first 10 days of a year, `0x4dd530` / `0x4dd790`, then the child lottery (3–10 merchants from a
+  random one, `0x4f69b0`). Shadow 111 calls / 7 scenarios, 0 divergences.
 
 ## A pirate hideout attacked and lost (Alderman mission kind 3; probe wave 19, 2026-11-17: rd-pirate-hideout)
 

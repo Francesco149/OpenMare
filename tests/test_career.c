@@ -105,6 +105,11 @@ static int32_t sm_think(void *c, uint8_t *m, uint16_t d, uint16_t i) { (void)c; 
 static int sm_try(void *c, uint8_t *t, uint8_t m, uint8_t a) { (void)c; (void)t; (void)m; (void)a; sm_n[3]++; return sm_try_ok; }
 static int32_t sm_rand(void *c) { (void)c; return 0x1235; }
 
+static uint32_t w10_calls[16]; static int w10_n, w10_child_ok, w10_children;
+static void w10_call(void *c, uint32_t va, uint32_t a) { (void)c; (void)a; if (w10_n < 16) w10_calls[w10_n++] = va; }
+static int w10_child(void *c, uint8_t *m, uint8_t i) { (void)c; (void)m; (void)i; w10_children++; return w10_child_ok; }
+static int32_t w10_rand(void *c) { (void)c; return 5; }
+
 int main(void)
 {
     printf("test_career: the Hanse score (FUN_004f73d0), the held mission (FUN_004ec694)\n");
@@ -835,6 +840,21 @@ int main(void)
         EXPECT(career_reminder(R, &g, &re) == 1 && db_n[1] == 1 && rd32t(R + 8) == 0x1200 && rd32t(R) == 0x1305, "reminder: sent");
         w32(R, 0, 0x1250);
         EXPECT(career_reminder(R, &g, &re) == 1 && rd32t(R) == 0x1200 + 0x100 + 5, "reminder: early");
+    }
+    {   /* FUN_004dda40 the 10-day world tick (type 3) */
+        static uint8_t WM[8 * GAMEWORLD_MERCHANT_STRIDE], P[SCHED_REC];
+        uint8_t *pp = P;
+        gameworld_t g = { 0 };
+        g.merchants = WM; g.merchant_count = 8; g.town_count = 3;
+        world10_env_t env = { 0, w10_call, w10_child, w10_rand, im_op };
+        w32(P, 8, 2); w10_n = 0; w10_children = 0; w10_child_ok = 0;
+        career_world_tick10(&pp, 0, 20, 0, &g, 0, 0, &env);
+        /* counter 2 → 3 → 0 (0x4dca90); no 0x4dd400 (day 20); the lottery: start 5 % 8, tries 5..9 = 5 children */
+        EXPECT(rd32t(P + 8) == 0 && w10_n == 10 && w10_calls[0] == 0x4d6780u && w10_calls[3] == 0x4dc800u && w10_calls[7] == 0x4dca90u &&
+               w10_calls[8] == 0x4dd530u && w10_children == 5, "world10: %d calls, %d children", w10_n, w10_children);
+        w10_n = 0;
+        career_world_tick10(&pp, 0, 5, 1, &g, 0, 0, &env);
+        EXPECT(w10_n == 5 && w10_calls[3] == 0x4dcbf0u && w10_calls[4] == 0x4dd400u, "world10: solo flag 1");
     }
     printf("test_career: %d/%d checks passed\n", checks - fails, checks);
     return fails != 0;

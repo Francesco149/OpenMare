@@ -14,12 +14,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **5527** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 1708
 - non-thunk engine functions total: 7235 (of 7812 incl. thunks)
-- touched: **439** (7.6% of engine-proper) — tested 394, ported 45
-- code bytes touched: **10.4%** (224,275 / 2,165,454 B of engine-proper)
-- unported: **6796**
+- touched: **440** (7.6% of engine-proper) — tested 395, ported 45
+- code bytes touched: **10.4%** (224,722 / 2,165,454 B of engine-proper)
+- unported: **6795**
 - orphan refs in src/ not in this table: 38 (34 are SGL-DLL `0x05*`, 4 other)
 
-## tested (394) — ported + host unit suite
+## tested (395) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -82,6 +82,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4dbb00 | sub_4DBB00 | 197 | career.c, career.h |
 | 0x4dbbd0 | sub_4DBBD0 | 1559 | career.c, career.h |
 | 0x4dc1f0 | sub_4DC1F0 | 1187 | career.c, career.h |
+| 0x4dda40 | sub_4DDA40 | 447 | career.c, career.h |
 | 0x4dfc94 | sub_4DFC94 | 166 | career.c, career.h |
 | 0x4e09d4 | sub_4E09D4 | 4477 | career.c, career.h |
 | 0x4e37f4 | sub_4E37F4 | 190 | career.c, career.h |

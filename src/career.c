@@ -2126,3 +2126,45 @@ int career_reminder(uint8_t *rec, const gameworld_t *gw, const reminder_env_t *e
     wr32(rec, ((uint32_t)env->rand(env->ctx) & 0xf) + rd32u(rec + 8) + 0x100u);
     return 1;
 }
+
+/* ---- FUN_004dda40 the 10-day world tick (type 3) ---- */
+
+void career_world_tick10(uint8_t *const *pool, uint16_t head, uint16_t day_of_year, uint8_t solo_flag, const gameworld_t *gw,
+                         uint32_t net, uint32_t ops_gate, const world10_env_t *env)
+{
+    uint32_t n = gw->merchant_count;
+    if (n) env->call(env->ctx, 0x4d6780u, (uint32_t)day_of_year % n);
+    uint8_t *r = *pool + head * SCHED_REC;
+    wr32(r + 8, rd32u(r + 8) + 1);
+    r = *pool + head * SCHED_REC;
+    if (rd32u(r + 8) > 2) wr32(r + 8, 0);
+    env->call(env->ctx, 0x504970u, 0);
+    env->call(env->ctx, 0x4dcea0u, 0);
+    if (ops_gate || n <= gw->town_count) return;
+    if (solo_flag != 1) {
+        env->call(env->ctx, 0x4dc800u, 0);
+        env->call(env->ctx, 0x4dc6b0u, 0);
+        env->call(env->ctx, 0x4dcd90u, 0);
+        env->call(env->ctx, 0x5316e0u, 0);
+    }
+    uint32_t k = rd32u(*pool + head * SCHED_REC + 8);
+    if (k == 0) env->call(env->ctx, 0x4dca90u, 0);
+    else if (k == 1) env->call(env->ctx, 0x4dcbf0u, 0);
+    if (day_of_year < 10) env->call(env->ctx, 0x4dd400u, 0);
+    if (net & 0xc) {
+        if (solo_flag != 0) return;
+        uint32_t op[5] = { 184, 0, 0, 0, 0 };
+        env->op_submit(env->ctx, op);
+    }
+    if (solo_flag != 0) return;
+    env->call(env->ctx, 0x4dd530u, 0);
+    env->call(env->ctx, 0x4dd790u, 0);
+    if (n == 0) return;
+    uint8_t m = (uint8_t)(env->rand(env->ctx) % (int32_t)n);
+    uint8_t tries = (uint8_t)(env->rand(env->ctx) & 7);
+    while (tries < 10) {
+        tries++;
+        if (env->child(env->ctx, merch(gw, m), m)) return;
+        m = (uint8_t)((m + 1u) % n);
+    }
+}
