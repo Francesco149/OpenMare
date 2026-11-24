@@ -8,7 +8,7 @@ own engine callees ported, so it can land today with zero new dependencies. Sort
 OpenMare's src/ is still a thin drop-in shell, so this set is small today and grows as ports land. For the *forward* port path (WinMain → title → menu → campaign) that isn't yet reachable from
 ported code, see `ROADMAP.md`.
 
-- frontier functions: **570**
+- frontier functions: **572**
 - of those, zero-dependency **leaves: 242** (recommended order below)
 
 ## Leaf shortlist — portable today (top 40 by ported-caller count)
@@ -285,7 +285,7 @@ ported code, see `ROADMAP.md`.
 | 0x4ddf40 | 1392 | 1 | 1 |  |
 | 0x4deba0 | 4340 | 1 | 6 |  |
 
-### contract bytecode VM + town economy + char mgmt + world tick + ships (67)
+### contract bytecode VM + town economy + char mgmt + world tick + ships (66)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -335,7 +335,6 @@ ported code, see `ROADMAP.md`.
 | 0x4f5d80 | 580 | 1 | 7 |  |
 | 0x509d10 | 612 | 1 | 3 |  |
 | 0x4e3f44 | 708 | 1 | 1 |  |
-| 0x4e1b84 | 715 | 1 | 3 |  |
 | 0x4ecb14 | 726 | 1 | 0 | ✓ |
 | 0x4e1e54 | 743 | 1 | 3 |  |
 | 0x4e6744 | 769 | 1 | 0 | ✓ |
@@ -357,7 +356,7 @@ ported code, see `ROADMAP.md`.
 | 0x4e6a54 | 4020 | 1 | 13 |  |
 | 0x4ecf64 | 24270 | 1 | 51 |  |
 
-### settlement data + caravan logistics + diplomacy + building + naval ops (235)
+### settlement data + caravan logistics + diplomacy + building + naval ops (237)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -479,6 +478,7 @@ ported code, see `ROADMAP.md`.
 | 0x51a750 | 187 | 1 | 1 |  |
 | 0x53a0b0 | 187 | 1 | 0 | ✓ |
 | 0x53b010 | 187 | 1 | 2 |  |
+| 0x521240 | 193 | 1 | 1 |  |
 | 0x539cf0 | 193 | 1 | 0 | ✓ |
 | 0x53e7c0 | 196 | 1 | 2 |  |
 | 0x538800 | 197 | 1 | 0 | ✓ |
@@ -494,6 +494,7 @@ ported code, see `ROADMAP.md`.
 | 0x512c50 | 237 | 1 | 0 | ✓ |
 | 0x52a9e0 | 239 | 1 | 0 | ✓ |
 | 0x53fd10 | 242 | 1 | 1 |  |
+| 0x515c00 | 247 | 1 | 1 |  |
 | 0x540f50 | 252 | 1 | 0 | ✓ |
 | 0x5414e0 | 252 | 1 | 0 | ✓ |
 | 0x5482d0 | 254 | 1 | 3 |  |
@@ -597,7 +598,7 @@ ported code, see `ROADMAP.md`.
 | 0x522c70 | 3004 | 1 | 12 |  |
 | 0x521900 | 3369 | 1 | 12 |  |
 
-### NPC AI + hex pathfinding + map tile render + melee (71)
+### NPC AI + hex pathfinding + map tile render + melee (72)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -670,6 +671,7 @@ ported code, see `ROADMAP.md`.
 | 0x598280 | 607 | 1 | 4 |  |
 | 0x58ad30 | 861 | 1 | 3 |  |
 | 0x589ed0 | 872 | 1 | 10 |  |
+| 0x599040 | 996 | 1 | 14 |  |
 | 0x58f4e0 | 2314 | 1 | 9 |  |
 | 0x595ca0 | 4594 | 1 | 10 |  |
 

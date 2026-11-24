@@ -2430,6 +2430,50 @@ static int __attribute__((thiscall)) w_plague(void *sched)
     return c.ret;
 }
 
+/* ---- FUN_004e1b84 a building being torn down (scheduler type 37, src/career.c) ----
+ * __thiscall on the scheduler → 0 / 1. The fleet test, the town view's calls and 0x521240 stay retail. The two
+ * by-register byte args of 0x590680 are passed zero-extended (retail leaves junk in their upper bytes). */
+typedef struct { void *sched; int ret; } dm_ctx_t;
+static int g_dm_port_ret;
+#define TCX(ret, ...) ((ret (__attribute__((thiscall)) *)(__VA_ARGS__))
+static int dm_fleet_tile(void *c, uint8_t *f, uint8_t t, uint16_t x, uint16_t y)
+{ (void)c; return (uint8_t)TCX(int, void *, int, int, int)(uintptr_t)0x515c00u)(f, t, x, y) != 0; }
+static int dm_view(void *c, uint32_t *town)
+{ (void)c; uint32_t v = G32(0x6e51acu); if (!v) return 0; *town = *(const uint32_t *)(uintptr_t)(v + 0xc324u); return 1; }
+static void dm_view_progress(void *c, uint16_t x, uint16_t y, int16_t v)
+{ (void)c; TCX(void, void *, int, int, int, int, int)(uintptr_t)0x5891c0u)((void *)(uintptr_t)G32(0x6e51acu), x, y, v, 50, 1); }
+static void dm_view_clear(void *c, uint16_t x, uint16_t y)
+{ (void)c; TCX(void, void *, int, int)(uintptr_t)0x599040u)((void *)(uintptr_t)G32(0x6e51acu), x, y); }
+static void dm_view_place(void *c, uint8_t x, uint8_t y, uint8_t b7, uint8_t b2)
+{ (void)c; TCX(void, void *, int, int, int, int, int)(uintptr_t)0x590680u)((void *)(uintptr_t)G32(0x6e51acu), x, y, 46, b7, b2); }
+static void dm_bld_free(void *c, uint8_t *town, int16_t i)
+{ (void)c; TCX(void, void *, int)(uintptr_t)0x521240u)(town, i); }
+#undef TCX
+static int dm_port_run(dm_ctx_t *t)
+{
+    const uint8_t *b = t->sched;
+    uint8_t *r = (uint8_t *)(uintptr_t)*(const uint32_t *)b + *(const uint16_t *)(b + 8) * SCHED_REC;
+    gameworld_t gw = gw_view(); gw.town_count = G32(0x6de4a0u + 0x10);
+    demolish_env_t env = { t, dm_fleet_tile, dm_view, dm_view_progress, dm_view_clear, dm_view_place, dm_bld_free };
+    return career_demolish(r, &gw, (uint8_t *const *)0x6dd7acu, (const uint8_t *)0x672bb4u, &env);
+}
+static void dm_retail(void *c) { dm_ctx_t *t = c; t->ret = ((int (__attribute__((thiscall)) *)(void *))(uintptr_t)0x4e1b84u)(t->sched); }
+static void dm_port(void *c) { g_dm_port_ret = dm_port_run(c); }
+static int __attribute__((thiscall)) w_demolish(void *sched)
+{
+    hook_t *h = rh_hook_find("career_demolish");
+    h->calls++;
+    dm_ctx_t c = { sched, 0 };
+    if (h->mode == 2) return dm_port_run(&c);
+    if (rh_in_shadow()) { dm_retail(&c); return c.ret; }
+    char why[512];
+    int d = rh_shadow_ex(h->name, dm_retail, dm_port, &c, why, sizeof why);
+    if (d > 0) rh_hook_diverged(h, "f%u — %s", g_frame, why);
+    else if (d == 0 && c.ret != g_dm_port_ret) rh_hook_diverged(h, "f%u: returns retail %d port %d", g_frame, c.ret, g_dm_port_ret);
+    else if (d < 0) { h->skipped++; rh_log("%s skipped (f%u): %s\n", h->name, g_frame, why); }
+    return c.ret;
+}
+
 static hook_t HOOKS[] = {
     { "econ_price_sell", 0x52e1d0u, (void *)w_econ_sell, (void *)w_econ_sell, 0, 0, 0, 0, "" },
     { "econ_price_buy",  0x52e430u, (void *)w_econ_buy,  (void *)w_econ_buy,  0, 0, 0, 0, "" },
@@ -2490,6 +2534,7 @@ static hook_t HOOKS[] = {
     { "career_council_vote", 0x4e9a94u, (void *)w_council_vote, (void *)w_council_vote, 0, 0, 0, 0, "" },
     { "career_office_raid", 0x4e5664u, (void *)w_office_raid, (void *)w_office_raid, 0, 0, 0, 0, "" },
     { "career_plague", 0x4e9094u, (void *)w_plague, (void *)w_plague, 0, 0, 0, 0, "" },
+    { "career_demolish", 0x4e1b84u, (void *)w_demolish, (void *)w_demolish, 0, 0, 0, 0, "" },
     /* the save writer (rh_wwcheck.c): shadow = compare-after thunk, replace = the port */
     { "ww_pat", 0x549cc0u, (void *)rh_ww_pat, (void *)rh_wwr_pat, 0, 0, 0, 0, "", 0 },
     { "ww_pat_size", 0x549c60u, (void *)rh_ww_pat_size, (void *)rh_wwr_patsz, 0, 0, 0, 0, "", 0 },

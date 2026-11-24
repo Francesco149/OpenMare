@@ -3247,3 +3247,78 @@ int career_plague(uint8_t *r, const gameworld_t *gw, const uint8_t *items, uint1
     }
     return 1;
 }
+
+/* ---- FUN_004e1b84 a building being torn down (type 37) ---- */
+
+static uint8_t *bld_at(const uint8_t *tp, uint32_t i)                          /* 0x51f1f0 */
+{
+    if (i >= rd16(tp + 0x776)) return 0;
+    return (uint8_t *)(uintptr_t)rd32u(tp + 0x75c) + 8u * i;
+}
+
+int career_demolish(uint8_t *r, const gameworld_t *gw, uint8_t *const *fleets, const uint8_t *type_hp,
+                    const demolish_env_t *env)
+{
+    uint32_t t = r[16];
+    if (t >= gw->town_count) {
+        if (254 - t < 5) {
+            uint8_t *f = fleets[254 - t];
+            if (f && env->fleet_tile(env->ctx, f, (uint8_t)t, rd16(r + 12), rd16(r + 14))) { wr32(r, rd32u(r) + 1); return 1; }
+        }
+        return 0;
+    }
+    uint8_t *tp = town_at(gw, t);
+    uint16_t cnt = rd16(tp + 0x776);
+    if (r[17]) {
+        r[17] = 0; wr16(r + 10, 100); wr16(r + 8, 0xffff);
+        uint8_t *link = tp + 0x768;
+        for (uint16_t i = rd16(link); i < cnt;) {
+            uint8_t *b = bld_at(tp, i);
+            if (b[0] == rd16(r + 12) && b[1] == rd16(r + 14)) {
+                wr16(r + 8, rd16(link));
+                wr16(link, rd16(b + 4));
+                wr16(b + 4, rd16(tp + 0x76a));
+                wr16(tp + 0x76a, rd16(r + 8));
+                if (b[6]) wr16(r + 10, (uint16_t)(rd16(r + 10) + -50 * b[6] / (int32_t)type_hp[b[3]]));
+                break;
+            }
+            link = b + 4;
+            i = rd16(b + 4);
+        }
+        if (rd16(r + 8) >= cnt) return 0;
+    }
+    uint32_t view;
+    if (env->view(env->ctx, &view) && (uint8_t)(view & 0x7f) == r[16])
+        env->view_progress(env->ctx, rd16(r + 12), rd16(r + 14), (int16_t)rd16(r + 10));
+    int16_t v = (int16_t)rd16(r + 10);
+    if (v > 0) {
+        v = v <= 50 ? (int16_t)(v - 1) : (int16_t)(v - 51);
+        wr16(r + 10, (uint16_t)v);
+        bld_at(tp, rd16(r + 8))[6] = (uint8_t)v;
+        wr32(r, rd32u(r) + 5);
+        return 1;
+    }
+    uint8_t *link = tp + 0x76a, *b = 0;
+    for (uint16_t i = rd16(link);;) {
+        if (i >= cnt) return 0;
+        b = bld_at(tp, i);
+        if (rd16(link) == rd16(r + 8)) break;
+        i = rd16(b + 4);
+        link = b + 4;
+    }
+    wr16(link, rd16(b + 4));
+    if (b[3] == 50 || b[3] == 51) {
+        b[3] = 54; b[6] = 0;
+        wr16(b + 4, rd16(tp + 0x768));
+        wr16(tp + 0x768, rd16(r + 8));
+        if (env->view(env->ctx, &view) && view == r[16]) {
+            env->view_clear(env->ctx, b[0], b[1]);
+            env->view_place(env->ctx, b[0], b[1], b[7], b[2]);
+        }
+        return 0;
+    }
+    if (env->view(env->ctx, &view) && view == r[16]) env->view_clear(env->ctx, rd16(r + 12), rd16(r + 14));
+    wr16(b + 4, 0xffff);
+    env->bld_free(env->ctx, tp, (int16_t)rd16(r + 8));
+    return 0;
+}

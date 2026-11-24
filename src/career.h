@@ -922,4 +922,27 @@ typedef struct {
 int career_plague(uint8_t *rec, const gameworld_t *gw, const uint8_t *items, uint16_t item_count, uint16_t side_count,
                   uint32_t local_player, const plague_env_t *env);
 
+/* FUN_004e1b84 (thiscall the scheduler) — a building being torn down (scheduler type 37; 0 = free, 1 = keep). Head
+ * record: +8 the building, +10 i16 the progress, +12 / +14 its tile x / y, +16 the town, +17 a first-call flag. A
+ * "town" ≥ the town count: 254 − t < 5 → the pirate fleet SHIPS+0xc[254 − t] and 0x515c00(fleet, t, x, y) ≠ 0 → due
+ * += 1, 1; else 0. First call (+17): +17 := 0, +10 := 100, +8 := 0xffff; the town's idle list (+0x768, 8-byte buildings
+ * at +0x75c, next +4, < u16 +0x776) — the one at (x, y) moves to the busy list (+0x76a), +8 := it, and a damaged one
+ * (+6 ≠ 0) starts at +10 += −50 · +6 / hp[+3] (byte table 0x672bb4); none → 0. The town view (0x6e51ac) on this town
+ * (+0xc324 & 0x7f) → 0x5891c0(view, x, y, +10, 50, 1). +10 > 0 → −1 (≤ 50) or −51, the building's +6 := it, due += 5,
+ * 1. Else unlink it from the busy list (absent → 0): type +3 50 / 51 → +3 := 54, +6 := 0, back to the idle list, and a
+ * view on the town (+0xc324 == town) → 0x599040(view, b0, b1), 0x590680(view, b0, b1, 46, b7, b2); other types → the
+ * view's 0x599040(x, y), +4 := 0xffff, 0x521240(town, building). 0. */
+typedef struct {
+    void *ctx;
+    int (*fleet_tile)(void *ctx, uint8_t *fleet, uint8_t t, uint16_t x, uint16_t y);   /* 0x515c00 */
+    int (*view)(void *ctx, uint32_t *town);                              /* 0x6e51ac ≠ 0 → its +0xc324 */
+    void (*view_progress)(void *ctx, uint16_t x, uint16_t y, int16_t v); /* 0x5891c0(view, x, y, v, 50, 1) */
+    void (*view_clear)(void *ctx, uint16_t x, uint16_t y);               /* 0x599040(view, x, y) */
+    void (*view_place)(void *ctx, uint8_t x, uint8_t y, uint8_t b7, uint8_t b2);   /* 0x590680(view, x, y, 46, b7, b2) */
+    void (*bld_free)(void *ctx, uint8_t *town, int16_t idx);             /* 0x521240(town, idx) */
+} demolish_env_t;
+#define SCHED_TYPE_DEMOLISH 37u
+int career_demolish(uint8_t *r, const gameworld_t *gw, uint8_t *const *fleets, const uint8_t *type_hp,
+                    const demolish_env_t *env);
+
 #endif
