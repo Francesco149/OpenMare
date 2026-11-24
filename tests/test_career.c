@@ -147,6 +147,9 @@ static void lo_submit(void *c, const uint32_t op[5]) { (void)c; if (lo_n < 8) me
 static int dv_n, dv_to; static uint8_t dv_rec[16];
 static void dv_chron(void *c, int32_t to, const uint8_t r[16]) { (void)c; dv_to = to; memcpy(dv_rec, r, 16); dv_n++; }
 
+static int sz_joins, sz_flag;
+static void sz_join(void *c, uint16_t ship, int flag) { (void)c; (void)ship; sz_joins++; sz_flag = flag; }
+
 int main(void)
 {
     printf("test_career: the Hanse score (FUN_004f73d0), the held mission (FUN_004ec694)\n");
@@ -1153,6 +1156,38 @@ int main(void)
         dv_n = 0; w32(R, 0, 0);
         career_marriage_broker(R, &g, LT, 2, 4, 6, 3, &env);
         EXPECT(dv_n == 0 && rd32t(R) == 0x6400, "broker: an offer pending, due + 0x6400");
+    }
+    {   /* FUN_004dfd44 a town's siege (type 30) */
+        static uint8_t TT[2 * GAMEWORLD_TOWN_STRIDE], TM[2 * GAMEWORLD_MERCHANT_STRIDE], TO[1 * GAMEWORLD_OFFICE_STRIDE],
+                       SHP[2 * 0x180], SITES[2 * 52], S2T[2] = { 1, 0 }, R[SCHED_REC];
+        static uint8_t *ships_p = SHP; static uint16_t nsh = 2;
+        gameworld_t g = { 0 };
+        g.towns = TT; g.merchants = TM; g.offices = TO; g.town_count = 2; g.merchant_count = 2; g.offices_count = 1; g.tick = 0x1000;
+        ships_ref_t sh = { 0 }; sh.ships = &ships_p; sh.ship_count = &nsh; sh.sites = SITES;
+        w32(SITES + 52, 0, 100); w32(SITES + 52, 4, 200);                   /* town 0 → site 1 at (100, 200) */
+        w16(TM, 8, 0); w16(TM, 0xe, 1); w16(TM + GAMEWORLD_MERCHANT_STRIDE, 8, 1);
+        uint8_t *s1 = SHP + 0x180; w16(s1, 0x134, 15); w16(s1, 0x1e, 103); w16(s1, 0x22, 204); w16(s1, 4, 0xffff); w16(s1, 0x15e, 77);
+        sz_joins = 0;
+        siege_env_t env = { 0, dv_chron, sz_join };
+        memset(R, 0, sizeof R); R[16] = 2; R[17] = 0; R[20] = 1; R[21] = 3; w32(R, 12, 0x2000);
+        int r = career_siege(R, &g, &sh, S2T, 1, &env);                      /* 9 + 16 = 25 < 64 */
+        EXPECT(r == 1 && R[16] == 3 && R[22] == 1 && rd16t(R + 18) == 77 && sz_joins == 1 && sz_flag == 1 && R[21] == 2 &&
+               rd32t(R) == 0x280, "siege: a ship joins, stage %u", R[16]);
+        /* stage 3: +22 = 1 read as merchant 1 (AI); +18 ≠ 0xffff → letter 65; +23 := m +0x1b; then +23 + 4 ≤ +0x1b? no */
+        uint8_t *m1 = TM + GAMEWORLD_MERCHANT_STRIDE; m1[0x1b] = 5; m1[0x19] = 1; w16(m1, 0xe, 0xffff);
+        dv_n = 0;
+        r = career_siege(R, &g, &sh, S2T, 1, &env);
+        EXPECT(r == 1 && dv_n == 1 && dv_to == 1 && dv_rec[4] == 65 && rd16t(dv_rec + 0xa) == 77 && R[23] == 5 && rd16t(R + 18) == 0xffff,
+               "siege: stage 3 letter 65");
+        m1[0x1b] = 9; dv_n = 0;
+        r = career_siege(R, &g, &sh, S2T, 1, &env);
+        EXPECT(r == 0 && dv_n == 1 && dv_rec[4] == 66 && rd32t(m1) == 4000 && rd32t(m1 + 0x4c8) == 4000, "siege: the 4000 reward");
+        /* stage 4: a human office holding ware 23 = 300 → into the town, letter 67, +21 1 → 0 → off */
+        w16(TT, 0x784, 0); w16(TO, 0x2ca, 0xffff); w16(TO, 0x2c4, 0); w32(TO, 4 + 4 * 23, 300); w32(TO, 4, 50);
+        memset(R, 0, sizeof R); R[16] = 4; R[21] = 1; R[20] = 1; w32(R, 12, 0x2000); w32(R, 8, 0x9000); dv_n = 0;
+        r = career_siege(R, &g, &sh, S2T, 1, &env);
+        EXPECT(r == 0 && rd32t(TT + 4 + 4 * 23) == 300 && rd32t(TT + 4) == 50 && rd32t(TO + 4 + 4 * 23) == 0 && dv_n == 1 &&
+               dv_rec[4] == 67 && rd32t(R + 8) == 0x1700 && rd32t(R + 12) == 0, "siege: stage 4 hands the office over");
     }
     printf("test_career: %d/%d checks passed\n", checks - fails, checks);
     return fails != 0;

@@ -2704,3 +2704,123 @@ void career_marriage_broker(uint8_t *rec, const gameworld_t *gw, const uint8_t *
     uint32_t y = 93440u * year;
     if (y > rd32u(rec)) wr32(rec, y); else wr32(rec, rd32u(rec) + 0x5a00u);
 }
+
+/* ---- FUN_004dfd44 a town's siege (type 30) ---- */
+
+static int siege_in_range(const uint8_t *ship, int32_t x, int32_t y, uint16_t range)
+{
+    int32_t dx = x - (int16_t)rd16(ship + 0x1e), dy = y - (int16_t)rd16(ship + 0x22);
+    return dy * dy + dx * dx < (int32_t)((uint32_t)range << 6);
+}
+
+int career_siege(uint8_t *rec, const gameworld_t *gw, const ships_ref_t *sh, const uint8_t *site_of_town,
+                 uint16_t range, const siege_env_t *env)
+{
+    uint32_t now = gw->tick;
+    uint8_t town = rec[17];
+    uint8_t *tp = town_at(gw, town);
+    int32_t mood = 0;
+    for (int i = 0; i < 3; i++) mood += (int16_t)rd16(tp + 0x300 + 2 * i);
+    if (rd32u(tp + 0x2c8) & 0x600) rec[20]--;
+    int on = rd32u(rec + 12) > now || (rd32u(rec + 8) > now && mood > -30 && (int8_t)rec[20] > 0);
+    uint8_t ch[16] = { 0 };
+    switch (rec[16]) {
+    case 0: case 1:
+        if (on) { wr32(rec, rd32u(rec) + 0x300); return 1; }
+        if (rec[16] == 0) tp[0x6f0] = 0xff;
+        else { wr16(tp + 0x2c6, rd16(rec + 18)); wr32(tp + 0x2c8, rd32u(tp + 0x2c8) & 0xfdffffffu); }
+        if ((rd32u(tp + 0x2c8) & 0x600) && (int16_t)rd16(tp + 0x308) > -10 && (int16_t)rd16(tp + 0x30a) > -10 &&
+            (int16_t)rd16(tp + 0x30c) > -10) {
+            rec[16] = 4;
+            wr32(rec, rd32u(rec) + 5);
+            return 1;
+        }
+        return 0;
+    case 2: {
+        if (!on) return 0;
+        const uint8_t *st = sh->sites + 52u * site_of_town[town];
+        int32_t x = (int32_t)rd32u(st), y = (int32_t)rd32u(st + 4);
+        wr32(rec, rd32u(rec) + 0x80);
+        for (int32_t m = gw->merchant_count; m > 0;) {
+            const uint8_t *mp = merch(gw, (uint32_t)--m);
+            if (rd16(mp + 8) != 0) continue;
+            for (uint32_t s = rd16(mp + 0xe); s < *sh->ship_count;) {
+                const uint8_t *sp = *sh->ships + s * SHIP_REC_SIZE;
+                if (rd16(sp + 0x134) == 15 && siege_in_range(sp, x, y, range)) {
+                    rec[16] = 3;
+                    rec[22] = (uint8_t)s;
+                    wr16(rec + 18, rd16(sp + 0x15e));
+                    env->ship_join(env->ctx, (uint16_t)s, 1);
+                    uint8_t c = rec[21];
+                    wr32(rec, rd32u(rec) + 0x200);
+                    rec[21] = (uint8_t)(c - 1);
+                    return c > 1;
+                }
+                s = rd16(sp + 4);
+            }
+        }
+        return 1;
+    }
+    case 3: {
+        wr32(rec, rd32u(rec) + 0x129);
+        uint8_t mi = rec[22];
+        if (mi >= gw->merchant_count) return 0;
+        uint8_t *mp = merch(gw, mi);
+        if (rd16(rec + 18) != 0xffff) {
+            ch[4] = 65; ch[5] = mp[0x19]; wr16(ch + 8, town); wr16(ch + 0xa, rd16(rec + 18));
+            wr16(ch + 0xc, mp[0x1c]); wr16(ch + 0xe, mp[0x1d]);
+            env->chronicle(env->ctx, mi, ch);
+            wr16(rec + 18, 0xffff);
+            rec[23] = mp[0x1b];
+        }
+        if ((uint32_t)rec[23] + 4 <= mp[0x1b]) {
+            ch[4] = 66; ch[5] = mp[0x19]; wr16(ch + 8, town); wr16(ch + 0xa, 4000);
+            wr16(ch + 0xc, mp[0x1c]); wr16(ch + 0xe, mp[0x1d]);
+            env->chronicle(env->ctx, mi, ch);
+            wr32(mp, rd32u(mp) + 4000);
+            wr32(mp + 0x4c8, rd32u(mp + 0x4c8) + 4000);
+            return 0;
+        }
+        const uint8_t *st = sh->sites + 52u * site_of_town[town];
+        int32_t x = (int32_t)rd32u(st), y = (int32_t)rd32u(st + 4);
+        for (uint32_t s = rd16(mp + 0xe); s < *sh->ship_count;) {
+            const uint8_t *sp = *sh->ships + s * SHIP_REC_SIZE;
+            if (rd16(sp + 0x134) == 15 && siege_in_range(sp, x, y, range)) { env->ship_join(env->ctx, (uint16_t)s, 0); break; }
+            s = rd16(sp + 4);
+        }
+        return on;
+    }
+    case 4:
+        wr32(rec + 12, 0);
+        for (uint32_t o = rd16(tp + 0x784); o < gw->offices_count;) {
+            uint8_t *op = office_p(gw, o);
+            uint16_t next = rd16(op + 0x2ca), owner = rd16(op + 0x2c4);
+            if (rd16(merch(gw, owner) + 8) == 0) {
+                int32_t last = 0;
+                for (int k = 0; k < 24; k++) {
+                    int32_t v = (int32_t)rd32u(op + 4 + 4 * k);
+                    wr32(tp + 4 + 4 * k, rd32u(tp + 4 + 4 * k) + (uint32_t)v);
+                    wr32(op + 4 + 4 * k, 0);
+                    last = v;
+                }
+                for (int k = 0; k < 6; k++) {
+                    wr32(tp + 0x124 + 4 * k, rd32u(tp + 0x124 + 4 * k) + rd32u(op + 0x124 + 4 * k));
+                    wr32(op + 0x124 + 4 * k, 0);
+                }
+                if (last >= 200) {                                               /* byte_672c14[23] = 1 → 200 */
+                    ch[4] = 67; ch[5] = merch(gw, owner)[0x19]; wr16(ch + 8, town);
+                    env->chronicle(env->ctx, owner, ch);
+                    uint8_t c = rec[21];
+                    rec[21] = (uint8_t)(c - 1);
+                    if (c < 2) on = 0;
+                    if (now + 0x700 < rd32u(rec + 8)) wr32(rec + 8, now + 0x700);
+                }
+            }
+            if (next >= gw->offices_count) break;
+            o = next;
+        }
+        return on;
+    default:
+        return 0;
+    }
+}

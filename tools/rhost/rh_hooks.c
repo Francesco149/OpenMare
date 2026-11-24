@@ -2235,6 +2235,39 @@ static uint32_t __attribute__((stdcall)) w_marriage_broker(uint8_t *rec)
     return 0;
 }
 
+/* ---- FUN_004dfd44 a town's siege (scheduler type 30, src/career.c) ----
+ * stdcall(rec), retn 4 → bool (al). The chronicle and 0x5063c0 stay retail. */
+typedef struct { uint8_t *rec; int ret; } sz_ctx_t;
+static int g_sz_port_ret;
+static void sz_join(void *c, uint16_t ship, int flag)
+{ (void)c; ((int (__attribute__((thiscall)) *)(void *, int, int))(uintptr_t)0x5063c0u)((void *)0x6dd7a0u, ship, flag); }
+static int sz_port_run(sz_ctx_t *t)
+{
+    gameworld_t gw = gw_view(); gw.town_count = G32(0x6de4a0u + 0x10);
+    ships_ref_t sh = { (uint8_t *const *)0x6dd7a0u, (uint8_t *const *)0x6dd7a4u, (uint8_t *const *)0x6dd7a8u,
+                       (uint8_t *const *)0x6dd7acu, (const uint16_t *)0x6dd892u, (const uint16_t *)0x6dd894u,
+                       (const uint16_t *)0x6dd896u, (const uint8_t *)0x6ddbb0u };
+    siege_env_t env = { t, am_chronicle, sz_join };
+    return career_siege(t->rec, &gw, &sh, (const uint8_t *)0x6de4b8u, G16(0x6dd89cu), &env);
+}
+static void sz_retail(void *c) { sz_ctx_t *t = c; t->ret = (uint8_t)((int (__attribute__((stdcall)) *)(void *))(uintptr_t)0x4dfd44u)(t->rec); }
+static void sz_port(void *c) { g_sz_port_ret = sz_port_run(c); }
+static uint32_t __attribute__((stdcall)) w_siege(uint8_t *rec)
+{
+    hook_t *h = rh_hook_find("career_siege");
+    h->calls++;
+    sz_ctx_t c = { rec, 0 };
+    if (h->mode == 2) return (uint32_t)sz_port_run(&c);
+    if (rh_in_shadow()) { sz_retail(&c); return (uint32_t)c.ret; }
+    uint32_t stage = rec[16];
+    char why[512];
+    int d = rh_shadow_ex(h->name, sz_retail, sz_port, &c, why, sizeof why);
+    if (d > 0) rh_hook_diverged(h, "f%u stage %u — %s", g_frame, stage, why);
+    else if (d == 0 && c.ret != g_sz_port_ret) rh_hook_diverged(h, "f%u stage %u: returns retail %d port %d", g_frame, stage, c.ret, g_sz_port_ret);
+    else if (d < 0) { h->skipped++; rh_log("%s skipped (f%u): %s\n", h->name, g_frame, why); }
+    return (uint32_t)c.ret;
+}
+
 static hook_t HOOKS[] = {
     { "econ_price_sell", 0x52e1d0u, (void *)w_econ_sell, (void *)w_econ_sell, 0, 0, 0, 0, "" },
     { "econ_price_buy",  0x52e430u, (void *)w_econ_buy,  (void *)w_econ_buy,  0, 0, 0, 0, "" },
@@ -2290,6 +2323,7 @@ static hook_t HOOKS[] = {
     { "career_delivery", 0x4e63e4u, (void *)w_delivery, (void *)w_delivery, 0, 0, 0, 0, "" },
     { "career_shortages", 0x4db7c0u, (void *)w_shortages, (void *)w_shortages, 0, 0, 0, 0, "" },
     { "career_marriage_broker", 0x4e8234u, (void *)w_marriage_broker, (void *)w_marriage_broker, 0, 0, 0, 0, "" },
+    { "career_siege", 0x4dfd44u, (void *)w_siege, (void *)w_siege, 0, 0, 0, 0, "" },
     /* the save writer (rh_wwcheck.c): shadow = compare-after thunk, replace = the port */
     { "ww_pat", 0x549cc0u, (void *)rh_ww_pat, (void *)rh_wwr_pat, 0, 0, 0, 0, "", 0 },
     { "ww_pat_size", 0x549c60u, (void *)rh_ww_pat_size, (void *)rh_wwr_patsz, 0, 0, 0, 0, "", 0 },

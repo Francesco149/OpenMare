@@ -237,7 +237,7 @@ ported code, see `ROADMAP.md`.
 | 0x4b5380 | 1042 | 1 | 4 |  |
 | 0x4be1e0 | 1184 | 1 | 5 |  |
 
-### window/input init + vec/matrix math + sim economy + mem/list utils (44)
+### window/input init + vec/matrix math + sim economy + mem/list utils (43)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -283,10 +283,9 @@ ported code, see `ROADMAP.md`.
 | 0x4dab00 | 1032 | 1 | 2 |  |
 | 0x4dcea0 | 1069 | 1 | 1 |  |
 | 0x4ddf40 | 1392 | 1 | 1 |  |
-| 0x4dfd44 | 1499 | 1 | 1 |  |
 | 0x4deba0 | 4340 | 1 | 6 |  |
 
-### contract bytecode VM + town economy + char mgmt + world tick + ships (68)
+### contract bytecode VM + town economy + char mgmt + world tick + ships (69)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -339,6 +338,7 @@ ported code, see `ROADMAP.md`.
 | 0x4e1e54 | 743 | 1 | 3 |  |
 | 0x4e6744 | 769 | 1 | 0 | ✓ |
 | 0x4fe557 | 789 | 1 | 1 |  |
+| 0x5063c0 | 801 | 1 | 8 |  |
 | 0x4e2824 | 892 | 1 | 0 | ✓ |
 | 0x4e45c4 | 954 | 1 | 3 |  |
 | 0x50ac40 | 997 | 1 | 6 |  |

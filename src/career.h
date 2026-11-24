@@ -789,4 +789,29 @@ typedef struct {
 void career_marriage_broker(uint8_t *rec, const gameworld_t *gw, const uint8_t *letters, uint16_t letter_count,
                             uint16_t names_a, uint16_t names_b, uint16_t year, const broker_env_t *env);
 
+/* FUN_004dfd44 (stdcall rec; retn 4) — a town's siege (scheduler type 30; returns 1 = keep, 0 = free). Record: +8 /
+ * +12 two deadlines, +16 the stage, +17 the town, +18 a u16, +20 an i8 counter, +21 a count, +22 a byte, +23 a level.
+ * First: town +0x2c8 & 0x600 → +20 −= 1; on = +12 > now or (+8 > now and Σ i16 town +0x300..+0x304 > −30 and +20 > 0).
+ * Stage 0 / 1: on → due += 0x300, 1. Else (0: town +0x6f0 := 0xff; 1: +0x2c8 &= ~0x2000000, +0x2c6 := +18), then
+ * +0x2c8 & 0x600 with i16 +0x308 / +0x30a / +0x30c all > −10 → stage 4, due += 5, 1; else 0.
+ * Stage 2: off → 0. due += 0x80; per merchant from the last down, a human's ships (+0xe list) with status 15 within
+ * dist² < (u16 0x6dd89c) << 6 of the town's site (signed): stage 3, +22 := the SHIP index (low byte), +18 := ship
+ * +0x15e, 0x5063c0(SHIPS, ship, 1), due += 0x200, +21 −= 1, return old +21 > 1. None → 1.
+ * Stage 3: due += 0x129; m = +22 (used as a MERCHANT index — a retail quirk); m ≥ the merchant count → 0. +18 ≠
+ * 0xffff → the chronicle 65 {m +0x19, +8 the town, +0xa +18, +0xc m +0x1c, +0xe m +0x1d} to m, +18 := 0xffff, +23 :=
+ * m +0x1b. +23 + 4 ≤ m +0x1b → the chronicle 66 {.., +0xa 4000, ..}, m money and +0x4c8 += 4000, 0. Else m's first
+ * ship in range with status 15 → 0x5063c0(SHIPS, ship, 0); return on.
+ * Stage 4: +12 := 0; per office in the town (+0x784 list, +0x2ca links, < the office count) of a human owner (+0x2c4):
+ * its 24 ware stocks (+4..) and 6 dwords (+0x124..) move into the town's; when ware 23 held ≥ 200 (retail tests the
+ * last ware only): the chronicle 67 {owner +0x19, +8 the town} to the owner, +21 −= 1 (old < 2 → on := 0), +8 :=
+ * min(+8, now + 0x700). Return on. Other stages → 0. */
+typedef struct {
+    void *ctx;
+    void (*chronicle)(void *ctx, int32_t to, const uint8_t rec[16]);     /* 0x51a850 + bytes 4, 5, 8..15; 0x4d6530 */
+    void (*ship_join)(void *ctx, uint16_t ship, int flag);                /* 0x5063c0(SHIPS, ship, flag) */
+} siege_env_t;
+#define SCHED_TYPE_SIEGE 30u
+int career_siege(uint8_t *rec, const gameworld_t *gw, const ships_ref_t *sh, const uint8_t *site_of_town,
+                 uint16_t range, const siege_env_t *env);
+
 #endif
