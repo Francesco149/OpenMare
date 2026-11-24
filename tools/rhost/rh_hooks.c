@@ -2153,6 +2153,38 @@ static uint32_t __attribute__((stdcall)) w_loan_offers(uint8_t *rec)
     return 0;
 }
 
+/* ---- FUN_004e63e4 a ship's delivery job (scheduler type 16, src/career.c) ----
+ * __thiscall(sched, rec) → 1 keep / 0 free. The chronicle stays retail (am_chronicle). */
+typedef struct { void *sched; uint8_t *rec; int ret; } dv_ctx_t;
+static int g_dv_port_ret;
+static int dv_port_run(dv_ctx_t *t)
+{
+    const uint8_t *b = t->sched;
+    gameworld_t gw = gw_view(); gw.town_count = G32(0x6de4a0u + 0x10);
+    ships_ref_t sh = { (uint8_t *const *)0x6dd7a0u, (uint8_t *const *)0x6dd7a4u, (uint8_t *const *)0x6dd7a8u,
+                       (uint8_t *const *)0x6dd7acu, (const uint16_t *)0x6dd892u, (const uint16_t *)0x6dd894u,
+                       (const uint16_t *)0x6dd896u, (const uint8_t *)0x6ddbb0u };
+    delivery_env_t env = { t, am_chronicle };
+    return career_delivery((const uint8_t *)(uintptr_t)*(const uint32_t *)b, *(const uint16_t *)(b + 8),
+                           *(const uint16_t *)(b + 0xc), t->rec, &gw, &sh, &env);
+}
+static void dv_retail(void *c) { dv_ctx_t *t = c; t->ret = ((int (__attribute__((thiscall)) *)(void *, void *))(uintptr_t)0x4e63e4u)(t->sched, t->rec); }
+static void dv_port(void *c) { g_dv_port_ret = dv_port_run(c); }
+static int __attribute__((thiscall)) w_delivery(void *sched, uint8_t *rec)
+{
+    hook_t *h = rh_hook_find("career_delivery");
+    h->calls++;
+    dv_ctx_t c = { sched, rec, 0 };
+    if (h->mode == 2) return dv_port_run(&c);
+    if (rh_in_shadow()) { dv_retail(&c); return c.ret; }
+    char why[512];
+    int d = rh_shadow_ex(h->name, dv_retail, dv_port, &c, why, sizeof why);
+    if (d > 0) rh_hook_diverged(h, "f%u — %s", g_frame, why);
+    else if (d == 0 && c.ret != g_dv_port_ret) rh_hook_diverged(h, "f%u: returns retail %d port %d", g_frame, c.ret, g_dv_port_ret);
+    else if (d < 0) { h->skipped++; rh_log("%s skipped (f%u): %s\n", h->name, g_frame, why); }
+    return c.ret;
+}
+
 static hook_t HOOKS[] = {
     { "econ_price_sell", 0x52e1d0u, (void *)w_econ_sell, (void *)w_econ_sell, 0, 0, 0, 0, "" },
     { "econ_price_buy",  0x52e430u, (void *)w_econ_buy,  (void *)w_econ_buy,  0, 0, 0, 0, "" },
@@ -2205,6 +2237,7 @@ static hook_t HOOKS[] = {
     { "career_ai_fleet", 0x4de790u, (void *)w_ai_fleet, (void *)w_ai_fleet, 0, 0, 0, 0, "" },
     { "career_ai_office", 0x4de4f0u, (void *)w_ai_office, (void *)w_ai_office, 0, 0, 0, 0, "" },
     { "career_loan_offers", 0x4e8e24u, (void *)w_loan_offers, (void *)w_loan_offers, 0, 0, 0, 0, "" },
+    { "career_delivery", 0x4e63e4u, (void *)w_delivery, (void *)w_delivery, 0, 0, 0, 0, "" },
     /* the save writer (rh_wwcheck.c): shadow = compare-after thunk, replace = the port */
     { "ww_pat", 0x549cc0u, (void *)rh_ww_pat, (void *)rh_wwr_pat, 0, 0, 0, 0, "", 0 },
     { "ww_pat_size", 0x549c60u, (void *)rh_ww_pat_size, (void *)rh_wwr_patsz, 0, 0, 0, 0, "", 0 },

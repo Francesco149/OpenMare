@@ -2552,3 +2552,62 @@ void career_loan_offers(uint8_t *rec, const gameworld_t *gw, uint16_t pending_op
         }
     }
 }
+
+/* ---- FUN_004e63e4 a ship's delivery job (type 16) ---- */
+
+static int delivery_finish(const uint8_t *pool, uint16_t head, uint16_t size, uint8_t *ship, const ships_ref_t *sh)
+{
+    const uint8_t *h = pool + head * SCHED_REC;
+    for (uint16_t i = rd16(h + 4); i < size;) {
+        const uint8_t *r = pool + i * SCHED_REC;
+        if (rd16(r + 6) == 16 && rd16(r + 8) == rd16(h + 8)) return 0;
+        i = rd16(r + 4);
+    }
+    ship[0x157] = ship[0x157] <= 1 ? 0 : (uint8_t)(ship[0x157] - 1);
+    wr16(ship + 0x3c, rd16(ship + 0x3c) | 4);                                   /* 0x517770(ship, 4) */
+    uint16_t cv = rd16(ship + 8);
+    if (cv < *sh->convoy_count) { uint8_t *c = *sh->convoys + cv * 60u + 24; wr32(c, rd32u(c) | 4); }
+    return 0;
+}
+
+int career_delivery(const uint8_t *pool, uint16_t head, uint16_t size, uint8_t *rec, const gameworld_t *gw,
+                    const ships_ref_t *sh, const delivery_env_t *env)
+{
+    uint16_t si = rd16(rec + 8);
+    if (si >= *sh->ship_count) return 0;
+    uint8_t *ship = *sh->ships + si * SHIP_REC_SIZE;
+    uint16_t st = rd16(ship + 0x134);
+    uint8_t ch[16] = { 0 };
+    if (ship[0x39] >= gw->town_count) {
+        if (st == 17 || st == 18 || st >= 23) return delivery_finish(pool, head, size, ship, sh);
+        wr32(rec, rd32u(rec) + 32);
+        return 1;
+    }
+    uint32_t now = gw->tick, dl = rd32u(rec + 16);
+    if (ship[0x39] == rec[11]) {
+        if (st == 3 || st == 2) {
+            int32_t d = 64 - (int32_t)rd16(ship + 0x138);
+            wr32(rec, rd32u(rec) + (d <= 0 ? 1u : (uint32_t)d));
+            return 1;
+        }
+        ch[4] = 24; ch[5] = ship[0x39]; wr16(ch + 0xc, rec[10]);
+        uint16_t pay = rd16(rec + 12);
+        if (dl < now) {
+            uint32_t k = ((now - dl) >> 8) + 1;
+            if (k <= 4) { wr16(ch + 8, 1); wr16(ch + 0xa, (uint16_t)((int32_t)((5 - k) * pay) / 5)); }
+            else { wr16(ch + 8, 2); wr16(ch + 0xa, 0); }
+        } else { wr16(ch + 8, 0); wr16(ch + 0xa, pay); }
+        if (ship[0] < gw->merchant_count) {
+            uint8_t *m = merch(gw, ship[0]);
+            uint32_t v = rd16(ch + 0xa);
+            wr32(m, rd32u(m) + v);
+            wr32(m + 0x4b8, rd32u(m + 0x4b8) + v);
+            env->chronicle(env->ctx, ship[0], ch);
+        }
+    } else {
+        if (dl >= now) { wr32(rec, rd32u(rec) + 256); return 1; }
+        ch[4] = 24; ch[5] = ship[0x39]; wr16(ch + 8, 2); wr16(ch + 0xa, 0); wr16(ch + 0xc, rec[10]);
+        env->chronicle(env->ctx, ship[0], ch);
+    }
+    return delivery_finish(pool, head, size, ship, sh);
+}

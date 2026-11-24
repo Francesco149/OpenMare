@@ -142,6 +142,9 @@ static int lo_n, lo_r; static uint32_t lo_ops[8][5];
 static int32_t lo_rand(void *c) { (void)c; return ++lo_r; }
 static void lo_submit(void *c, const uint32_t op[5]) { (void)c; if (lo_n < 8) memcpy(lo_ops[lo_n], op, 20); lo_n++; }
 
+static int dv_n, dv_to; static uint8_t dv_rec[16];
+static void dv_chron(void *c, int32_t to, const uint8_t r[16]) { (void)c; dv_to = to; memcpy(dv_rec, r, 16); dv_n++; }
+
 int main(void)
 {
     printf("test_career: the Hanse score (FUN_004f73d0), the held mission (FUN_004ec694)\n");
@@ -1069,6 +1072,34 @@ int main(void)
         g.merchant_count = 2; lo_n = 0; R[8] = 5;
         career_loan_offers(R, &g, 0, 0, 0, 7, 9, &env);
         EXPECT(lo_n == 0 && R[8] == 5, "loan offers: merchants ≤ towns → nothing");
+    }
+    {   /* FUN_004e63e4 a ship's delivery job (type 16) */
+        static uint8_t TM[2 * GAMEWORLD_MERCHANT_STRIDE], SHP[2 * 0x180], CV[60], POOL[4 * SCHED_REC];
+        static uint8_t *ships_p = SHP, *conv_p = CV; static uint16_t nsh = 2, ncv = 1;
+        gameworld_t g = { 0 };
+        g.merchants = TM; g.merchant_count = 2; g.town_count = 5; g.tick = 0x10000;
+        ships_ref_t sh = { 0 }; sh.ships = &ships_p; sh.convoys = &conv_p; sh.ship_count = &nsh; sh.convoy_count = &ncv;
+        uint8_t *rec = POOL;                                    /* head 0, next 0xffff */
+        w16(rec, 4, 0xffff); w16(rec, 6, 16); w16(rec, 8, 1); rec[10] = 7; rec[11] = 3; w16(rec, 12, 1000);
+        uint8_t *s1 = SHP + 0x180;
+        s1[0] = 1; s1[0x39] = 3; w16(s1, 0x134, 5); s1[0x157] = 2; w16(s1, 8, 0);
+        dv_n = 0;
+        delivery_env_t env = { 0, dv_chron };
+        w32(rec, 16, 0x10000 - 0x150);                                                  /* late: k = 2 → 3/5 */
+        int r = career_delivery(POOL, 0, 4, rec, &g, &sh, &env);
+        EXPECT(r == 0 && dv_n == 1 && dv_to == 1 && rd16t(dv_rec + 8) == 1 && rd16t(dv_rec + 0xa) == 600 && rd16t(dv_rec + 0xc) == 7 &&
+               rd32t(TM + GAMEWORLD_MERCHANT_STRIDE) == 600 && s1[0x157] == 1 && (rd16t(s1 + 0x3c) & 4) && (rd32t(CV + 24) & 4),
+               "delivery: late pay %u", rd16t(dv_rec + 0xa));
+        w16(s1, 0x134, 3); w16(s1, 0x138, 70); w32(rec, 0, 0);
+        r = career_delivery(POOL, 0, 4, rec, &g, &sh, &env);
+        EXPECT(r == 1 && rd32t(rec) == 1, "delivery: unloading, due + 1");
+        s1[0x39] = 2; w32(rec, 16, 0x10000); w32(rec, 0, 0);
+        r = career_delivery(POOL, 0, 4, rec, &g, &sh, &env);
+        EXPECT(r == 1 && rd32t(rec) == 256, "delivery: elsewhere, not due");
+        s1[0x39] = 9; w16(s1, 0x134, 17);                                               /* sunk at sea, a twin record → 0, no dec */
+        w16(rec, 4, 1); w16(POOL + SCHED_REC, 4, 0xffff); w16(POOL + SCHED_REC, 6, 16); w16(POOL + SCHED_REC, 8, 1);
+        r = career_delivery(POOL, 0, 4, rec, &g, &sh, &env);
+        EXPECT(r == 0 && s1[0x157] == 1, "delivery: twin record keeps the count");
     }
     printf("test_career: %d/%d checks passed\n", checks - fails, checks);
     return fails != 0;

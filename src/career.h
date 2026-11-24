@@ -740,4 +740,22 @@ typedef struct {
 void career_loan_offers(uint8_t *rec, const gameworld_t *gw, uint16_t pending_ops, uint32_t ops_gate, uint8_t gw_8a,
                         uint16_t names_a, uint16_t names_b, const loan_offers_env_t *env);
 
+/* FUN_004e63e4 (thiscall the scheduler, rec) — a ship's delivery job (scheduler type 16; returns 1 = keep / re-sort,
+ * 0 = free). Record: +8 the ship, +10 a code for the chronicle, +11 the destination town, +12 the pay (u16), +16 the
+ * deadline tick. Ship ≥ the ship count → 0. At sea (+0x39 ≥ the town count): status +0x134 17 / 18 / ≥ 23 → finish;
+ * else due += 32, 1. At the destination: status 2 / 3 → due += 64 − u16 +0x138 (when > 0, else 1), 1; else the
+ * chronicle 24 (+5 the town, +8 = 0 on time / 1 within 4 days late (k = ((now − deadline) >> 8) + 1: +0xa = (5 − k) ·
+ * pay / 5) / 2 later (+0xa = 0), +0xa the pay, +0xc = +10); an owner (+0) < the merchant count gets money +0 and +0x4b8
+ * += +0xa (u16) and the chronicle → finish. Elsewhere: not yet due (deadline ≥ now) → due += 256, 1; else the
+ * chronicle 24 {+5 the ship's town, +8 = 2, +0xa = 0} to the owner (unchecked) → finish. Finish: another type-16
+ * record with the same +8 after the head in the due list → 0; else ship +0x157 −= 1 (floor 0), 0x517770(ship, 4)
+ * (ship +0x3c |= 4; its convoy +8 < the convoy count → convoy +24 |= 4), 0. */
+typedef struct {
+    void *ctx;
+    void (*chronicle)(void *ctx, int32_t to, const uint8_t rec[16]);     /* 0x51a850 + bytes 4, 5, 8..15; 0x4d6530 */
+} delivery_env_t;
+#define SCHED_TYPE_DELIVERY 16u
+int career_delivery(const uint8_t *pool, uint16_t head, uint16_t size, uint8_t *rec, const gameworld_t *gw,
+                    const ships_ref_t *sh, const delivery_env_t *env);
+
 #endif
