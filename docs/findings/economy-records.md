@@ -1109,6 +1109,18 @@ One standing record brings people: on its due tick +12 people join town +16 (+0x
 ticks on, to one of the 4 towns whose site lies nearest the map point (0, 1500) (rand & 3). A network game sends op
 131 instead. Evidence: rhost shadow on bunker 68 calls / 5 scenarios, 0 divergences.
 
+## Four small scheduler cases ported (2026-11-24, `src/career.c`): types 2, 4, 11, 20
+
+- **Type 2 = a town's election date** (`0x4dbb00`): +8 the day of the year (re-derived from the due when ≥ 365, with
+  +15 / +16 day / month), +14 the town; on that day the election `0x528e60` runs, then the record re-arms for the same
+  day next year at tick 0xfa. Shadow 25 calls / 5 scenarios, 0 divergences.
+- **Type 4 = an AI merchant's turn** (`0x4dfc94`): the AI's think `0x4f4940` (after `0x4f42b0` when its flags have 8)
+  returns the delay to its next turn; a human's record just waits 31 days. Shadow 16,387 calls / 6 scenarios, 0
+  divergences (the hook now shadows 8 turns a frame: the think runs twice per shadow).
+- **Type 11** (`0x4e37f4`): an AI merchant with ≥ 33,000 tries `0x52a360` in the towns of a mask, from his home round;
+  a success or the tries running out frees it. **Type 20** (`0x4e7bb4`): a reminder notice (code 2) to a human
+  merchant every day (kept only in a network game). Both host-tested only (no corpus call).
+
 ## A pirate hideout attacked and lost (Alderman mission kind 3; probe wave 19, 2026-11-17: rd-pirate-hideout)
 
 `save:a6ddc058987c` (9 Oct 1347, `+0x37` = 2) → `save:dbc28cae2241` (`hideout`, 13 Nov 1347, failed; `+0x37` 2).

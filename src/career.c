@@ -2042,3 +2042,87 @@ int career_immigrants(uint8_t *rec, const gameworld_t *gw, const uint8_t *town_r
     wr32(rec, rd32u(rec + 8));
     return 1;
 }
+
+/* ---- small scheduler cases: FUN_004dbb00 (2), FUN_004dfc94 (4), FUN_004e37f4 (11), FUN_004e7bb4 (20) ---- */
+
+void career_election_sched(const sched_ref_t *s, uint16_t day_of_year, uint16_t year, const gameworld_t *gw,
+                           const election_env_t *env)
+{
+    uint8_t *r = *s->pool + *s->head * SCHED_REC;
+    if (rd16(r + 8) >= 365) {
+        uint16_t y;
+        wr16(r + 8, (uint16_t)((rd32u(r) >> 8) % 365u));
+        calendar(rd32u(r), &r[15], &r[16], &y);
+    }
+    uint32_t yr;
+    if (day_of_year < rd16(r + 8))
+        yr = year;
+    else {
+        if (day_of_year == rd16(r + 8)) {
+            *s->lock = 0;
+            env->election(env->ctx, town_at(gw, r[14]));
+            *s->lock = 1;
+            r = *s->pool + *s->head * SCHED_REC;
+        }
+        yr = (uint32_t)year + 1;
+    }
+    wr32(r, (((uint32_t)rd16(r + 8) + 365u * yr) << 8) | 0xfau);
+}
+
+int career_ai_turn(uint8_t *const *pool, uint16_t idx, uint16_t day_of_year, const gameworld_t *gw, const ai_turn_env_t *env)
+{
+    uint16_t mi = rd16(*pool + idx * SCHED_REC + 8);
+    if (mi >= gw->merchant_count) return 0;
+    uint8_t *m = merch(gw, mi);
+    uint16_t fl = rd16(m + MERCH_AI);
+    if (fl) {
+        if ((fl & 8) == 8) env->prepare(env->ctx, m);
+        int32_t add = env->think(env->ctx, m, day_of_year, idx);
+        uint8_t *r = *pool + idx * SCHED_REC;              /* re-read: the think may move the pool */
+        wr32(r, rd32u(r) + (uint32_t)add);
+    } else {
+        uint8_t *r = *pool + idx * SCHED_REC;
+        wr32(r, rd32u(r) + 0x1f00u);
+    }
+    uint8_t *r = *pool + idx * SCHED_REC;
+    if (rd32u(r) <= gw->tick) wr32(r, gw->tick + 1);
+    return 1;
+}
+
+int career_ai_offer(uint8_t *rec, const gameworld_t *gw, const ai_offer_env_t *env)
+{
+    if (rd16(rec + 8) >= gw->merchant_count) return 0;
+    const uint8_t *m = merch(gw, rd16(rec + 8));
+    if (rd32(m) < 33000) return 0;
+    wr32(rec, rd32u(rec) + rd16(rec + 18) + 1u);
+    uint32_t t = m[0x19];
+    if (t < gw->town_count) {
+        do {
+            if (rd32u(rec + 12) & (1u << t))
+                if (env->try_town(env->ctx, town_at(gw, t), rec[8], rec[10])) return 0;
+            if (++t >= gw->town_count) t = 0;
+        } while (t != m[0x19]);
+    }
+    int16_t left = (int16_t)rd16(rec + 16);
+    wr16(rec + 16, (uint16_t)(left - 1));
+    return left > 0;
+}
+
+int career_reminder(uint8_t *rec, const gameworld_t *gw, const reminder_env_t *env)
+{
+    uint16_t mi = rd16(rec + 12);
+    if (mi > gw->merchant_count) return 0;
+    const uint8_t *m = merch(gw, mi);
+    if (!is_human(m)) return 0;
+    if (rd32u(rec + 8) + 0x100u < rd32u(rec)) {
+        env->notice(env->ctx, (uint8_t)mi, -1, m[0x19], 2, 0);
+        uint32_t due = rd32u(rec);
+        wr32(rec + 8, due);
+        due += 0x100u;
+        wr32(rec, due);
+        if ((due & 0xff) < 0xf0) wr32(rec, due + ((uint32_t)env->rand(env->ctx) & 0xf));
+        return 1;
+    }
+    wr32(rec, ((uint32_t)env->rand(env->ctx) & 0xf) + rd32u(rec + 8) + 0x100u);
+    return 1;
+}

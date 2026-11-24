@@ -521,4 +521,53 @@ typedef struct {
 int career_immigrants(uint8_t *rec, const gameworld_t *gw, const uint8_t *town_rows, const uint8_t *sites, uint32_t net,
                       uint32_t ops_gate, const immigrants_env_t *env);
 
+/* FUN_004dbb00 (thiscall the scheduler) — a town's yearly mayor election (scheduler type 2, the dispatcher's case 2;
+ * the record is always re-sorted). Record: +8 u16 the election's day of the year, +14 the town, +15 / +16 the day /
+ * month. +8 ≥ 365 → +8 := (due >> 8) % 365 and +15 / +16 from the calendar (0x5311d0). Then by today's day of the year
+ * (GAME_WORLD+4, u16) vs +8: earlier → this year; equal → the election 0x528e60(town +14) runs (scheduler +4 := 0
+ * around it) and next year; later → next year. due := ((+8 + 365·year) << 8) | 0xfa, year = GAME_WORLD+2 (u16). */
+typedef struct {
+    void *ctx;
+    void (*election)(void *ctx, uint8_t *town);                          /* 0x528e60 (thiscall town) */
+} election_env_t;
+#define SCHED_TYPE_ELECTION 2u
+void career_election_sched(const sched_ref_t *s, uint16_t day_of_year, uint16_t year, const gameworld_t *gw,
+                           const election_env_t *env);
+
+/* FUN_004dfc94 (thiscall the scheduler, u16 idx) — an AI merchant's turn (scheduler type 4; the dispatcher holds
+ * scheduler +4 at 0 around it). Record +8 u16 the merchant: ≥ the count → 0. An AI merchant (+8 u16 ≠ 0): flag 8 →
+ * 0x4f42b0(m); due += 0x4f4940(m, day of the year, idx) (the AI's own think). A human: due += 0x1f00. due ≤ now →
+ * now + 1. → 1. */
+typedef struct {
+    void *ctx;
+    void (*prepare)(void *ctx, uint8_t *merchant);                       /* 0x4f42b0 (thiscall merchant) */
+    int32_t (*think)(void *ctx, uint8_t *merchant, uint16_t day, uint16_t idx); /* 0x4f4940 (thiscall merchant, day, idx) */
+} ai_turn_env_t;
+#define SCHED_TYPE_AI_TURN 4u
+int career_ai_turn(uint8_t *const *pool, uint16_t idx, uint16_t day_of_year, const gameworld_t *gw, const ai_turn_env_t *env);
+
+/* FUN_004e37f4 (stdcall rec) — an AI merchant's repeated offer in its towns (scheduler type 11). Record: +8 u16 the
+ * merchant, +10 a byte for the try, +12 dword a town mask, +16 i16 the tries left, +18 u16 the period. The merchant
+ * < the count with money ≥ 33,000: due += +18 + 1; from his home town round the towns once, each town in the mask
+ * gets 0x52a360(town, merchant, +10, 0) — a success → 0. None: +16 −= 1, → 1 while it was > 0, else 0. Poorer or
+ * no merchant → 0. */
+typedef struct {
+    void *ctx;
+    int (*try_town)(void *ctx, uint8_t *town, uint8_t merchant, uint8_t arg); /* 0x52a360 (thiscall town, m, arg, 0): al */
+} ai_offer_env_t;
+#define SCHED_TYPE_AI_OFFER 11u
+int career_ai_offer(uint8_t *rec, const gameworld_t *gw, const ai_offer_env_t *env);
+
+/* FUN_004e7bb4 (stdcall rec) — a reminder notice to a human merchant (scheduler type 20; the dispatcher keeps the
+ * record only in a network game). Record: +8 dword the last time, +12 u16 the merchant: > the count (sic: >) or an AI
+ * → 0. +8 + 0x100 < due: the notice 0x548ca0(m, −1, 0, home, 2, 0), +8 := due, due += 0x100 (+ rand & 0xf when its
+ * low byte < 0xf0); else due := +8 + 0x100 + (rand & 0xf). → 1. */
+typedef struct {
+    void *ctx;
+    void (*notice)(void *ctx, uint8_t merchant, int32_t flag, uint16_t town, uint16_t code, uint16_t arg); /* as trial_env_t's */
+    int32_t (*rand)(void *ctx);
+} reminder_env_t;
+#define SCHED_TYPE_REMINDER 20u
+int career_reminder(uint8_t *rec, const gameworld_t *gw, const reminder_env_t *env);
+
 #endif

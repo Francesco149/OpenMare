@@ -8,7 +8,7 @@ own engine callees ported, so it can land today with zero new dependencies. Sort
 OpenMare's src/ is still a thin drop-in shell, so this set is small today and grows as ports land. For the *forward* port path (WinMain → title → menu → campaign) that isn't yet reachable from
 ported code, see `ROADMAP.md`.
 
-- frontier functions: **559**
+- frontier functions: **558**
 - of those, zero-dependency **leaves: 231** (recommended order below)
 
 ## Leaf shortlist — portable today (top 40 by ported-caller count)
@@ -237,7 +237,7 @@ ported code, see `ROADMAP.md`.
 | 0x4b5380 | 1042 | 1 | 4 |  |
 | 0x4be1e0 | 1184 | 1 | 5 |  |
 
-### window/input init + vec/matrix math + sim economy + mem/list utils (42)
+### window/input init + vec/matrix math + sim economy + mem/list utils (40)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -260,10 +260,8 @@ ported code, see `ROADMAP.md`.
 | 0x4c6000 | 128 | 1 | 1 |  |
 | 0x4d6a50 | 147 | 1 | 0 | ✓ |
 | 0x4d8f00 | 165 | 1 | 1 |  |
-| 0x4dfc94 | 166 | 1 | 2 |  |
 | 0x4d2ed0 | 190 | 1 | 2 |  |
 | 0x4dde70 | 194 | 1 | 3 |  |
-| 0x4dbb00 | 197 | 1 | 1 |  |
 | 0x4d6680 | 224 | 1 | 3 |  |
 | 0x4c9790 | 238 | 1 | 3 |  |
 | 0x4d74c0 | 259 | 1 | 0 | ✓ |
@@ -309,12 +307,12 @@ ported code, see `ROADMAP.md`.
 | 0x50a4e0 | 151 | 1 | 1 |  |
 | 0x4e4984 | 181 | 1 | 6 |  |
 | 0x4e94a4 | 185 | 1 | 1 |  |
-| 0x4e7bb4 | 189 | 1 | 0 | ✓ |
-| 0x4e37f4 | 190 | 1 | 1 |  |
 | 0x50e280 | 191 | 1 | 0 | ✓ |
+| 0x4f4940 | 209 | 1 | 6 |  |
 | 0x4e2bc4 | 269 | 1 | 0 | ✓ |
 | 0x4f8560 | 295 | 1 | 1 |  |
 | 0x4fe420 | 311 | 1 | 1 |  |
+| 0x4f42b0 | 334 | 1 | 0 | ✓ |
 | 0x4ecdf4 | 363 | 1 | 1 |  |
 | 0x4e8684 | 371 | 1 | 0 | ✓ |
 | 0x4f99b0 | 389 | 1 | 0 | ✓ |
@@ -356,7 +354,7 @@ ported code, see `ROADMAP.md`.
 | 0x4e6a54 | 4020 | 1 | 13 |  |
 | 0x4ecf64 | 24270 | 1 | 51 |  |
 
-### settlement data + caravan logistics + diplomacy + building + naval ops (225)
+### settlement data + caravan logistics + diplomacy + building + naval ops (226)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -371,6 +369,7 @@ ported code, see `ROADMAP.md`.
 | 0x5196b0 | 610 | 2 | 0 | ✓ |
 | 0x5193f0 | 693 | 2 | 0 | ✓ |
 | 0x54b230 | 715 | 2 | 3 |  |
+| 0x52a360 | 1122 | 2 | 4 |  |
 | 0x531d50 | 1339 | 2 | 11 |  |
 | 0x54c400 | 7 | 1 | 0 | ✓ |
 | 0x54c3f0 | 9 | 1 | 0 | ✓ |
@@ -571,7 +570,6 @@ ported code, see `ROADMAP.md`.
 | 0x542a30 | 1031 | 1 | 8 |  |
 | 0x5483d0 | 1048 | 1 | 2 |  |
 | 0x538de0 | 1060 | 1 | 3 |  |
-| 0x52a360 | 1122 | 1 | 4 |  |
 | 0x541d70 | 1133 | 1 | 12 |  |
 | 0x53c2c0 | 1358 | 1 | 2 |  |
 | 0x5326e0 | 1369 | 1 | 3 |  |
@@ -580,6 +578,7 @@ ported code, see `ROADMAP.md`.
 | 0x537670 | 1447 | 1 | 1 |  |
 | 0x514d40 | 1454 | 1 | 6 |  |
 | 0x5492d0 | 1646 | 1 | 0 | ✓ |
+| 0x528e60 | 1935 | 1 | 6 |  |
 | 0x557d10 | 1953 | 1 | 36 |  |
 | 0x53eec0 | 2115 | 1 | 6 |  |
 | 0x540520 | 2596 | 1 | 10 |  |

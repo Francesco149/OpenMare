@@ -98,6 +98,13 @@ static int32_t im_r[2]; static int im_ri, im_ops;
 static int32_t im_rand(void *c) { (void)c; return im_r[im_ri++ & 1]; }
 static void im_op(void *c, const uint32_t op[5]) { (void)c; (void)op; im_ops++; }
 
+static int sm_n[4]; static int sm_try_ok;
+static void sm_elect(void *c, uint8_t *t) { (void)c; (void)t; sm_n[0]++; }
+static void sm_prep(void *c, uint8_t *m) { (void)c; (void)m; sm_n[1]++; }
+static int32_t sm_think(void *c, uint8_t *m, uint16_t d, uint16_t i) { (void)c; (void)m; (void)d; (void)i; sm_n[2]++; return 0x300; }
+static int sm_try(void *c, uint8_t *t, uint8_t m, uint8_t a) { (void)c; (void)t; (void)m; (void)a; sm_n[3]++; return sm_try_ok; }
+static int32_t sm_rand(void *c) { (void)c; return 0x1235; }
+
 int main(void)
 {
     printf("test_career: the Hanse score (FUN_004f73d0), the held mission (FUN_004ec694)\n");
@@ -790,6 +797,44 @@ int main(void)
                "immigrants: +12 %u, town %u", rd32t(R + 12), R[16]);
         im_ops = 0; im_ri = 0;
         EXPECT(career_immigrants(R, &g, ROWS, SITES, 4, 0, &env) == 0 && im_ops == 1, "immigrants: network op");
+    }
+    {   /* the small scheduler cases: 2, 4, 11, 20 */
+        static uint8_t ST[3 * GAMEWORLD_TOWN_STRIDE], SM[2 * GAMEWORLD_MERCHANT_STRIDE], P[2 * SCHED_REC];
+        uint8_t *pp = P; int32_t lock = 1; uint16_t hd = 1;
+        sched_ref_t s = { &pp, &lock, &hd };
+        gameworld_t g = { 0 };
+        g.towns = ST; g.merchants = SM; g.town_count = 3; g.merchant_count = 2; g.tick = 0x50000;
+        election_env_t ee = { 0, sm_elect };
+        uint8_t *R = P + SCHED_REC;
+        w16(R, 8, 100); R[14] = 1; memset(sm_n, 0, sizeof sm_n);
+        career_election_sched(&s, 99, 1349, &g, &ee);
+        EXPECT(sm_n[0] == 0 && rd32t(R) == (((100u + 365u * 1349) << 8) | 0xfa), "election: before the day");
+        career_election_sched(&s, 100, 1349, &g, &ee);
+        EXPECT(sm_n[0] == 1 && lock == 1 && rd32t(R) == (((100u + 365u * 1350) << 8) | 0xfa), "election: the day");
+        w16(R, 8, 400); w32(R, 0, (365u * 1349 + 40) << 8);
+        career_election_sched(&s, 10, 1349, &g, &ee);
+        EXPECT(rd16t(R + 8) == 40 && R[15] == 10 && R[16] == 2, "election: the day recomputed");
+        /* type 4 */
+        ai_turn_env_t ae = { 0, sm_prep, sm_think };
+        w16(R, 8, 1); w16(SM + GAMEWORLD_MERCHANT_STRIDE, MERCH_AI, 9); w32(R, 0, 0x4ff00);
+        EXPECT(career_ai_turn(&pp, 1, 5, &g, &ae) == 1 && sm_n[1] == 1 && sm_n[2] == 1 && rd32t(R) == 0x50200, "ai turn");
+        w16(SM + GAMEWORLD_MERCHANT_STRIDE, MERCH_AI, 0); w32(R, 0, 0x10000);
+        EXPECT(career_ai_turn(&pp, 1, 5, &g, &ae) == 1 && rd32t(R) == 0x50001, "ai turn: human, clamped to now + 1");
+        /* type 11 */
+        ai_offer_env_t oe = { 0, sm_try };
+        uint8_t *M1 = SM + GAMEWORLD_MERCHANT_STRIDE;
+        w32(M1, 0, 40000); M1[0x19] = 2; w32(R, 0, 0x1000); w16(R, 8, 1); w32(R, 12, 0x3); w16(R, 16, 1); w16(R, 18, 0xff);
+        sm_n[3] = 0; sm_try_ok = 0;
+        EXPECT(career_ai_offer(R, &g, &oe) == 1 && sm_n[3] == 2 && rd16t(R + 16) == 0 && rd32t(R) == 0x1100, "ai offer: none, left 1 → 0");
+        EXPECT(career_ai_offer(R, &g, &oe) == 0 && (int16_t)rd16t(R + 16) == -1, "ai offer: left 0 → free");
+        sm_try_ok = 1; w16(R, 16, 3);
+        EXPECT(career_ai_offer(R, &g, &oe) == 0, "ai offer: success → free");
+        /* type 20 */
+        reminder_env_t re = { 0, db_note, sm_rand };
+        w16(R, 12, 1); w32(R, 8, 0x1000); w32(R, 0, 0x1200); db_n[1] = 0;
+        EXPECT(career_reminder(R, &g, &re) == 1 && db_n[1] == 1 && rd32t(R + 8) == 0x1200 && rd32t(R) == 0x1305, "reminder: sent");
+        w32(R, 0, 0x1250);
+        EXPECT(career_reminder(R, &g, &re) == 1 && rd32t(R) == 0x1200 + 0x100 + 5, "reminder: early");
     }
     printf("test_career: %d/%d checks passed\n", checks - fails, checks);
     return fails != 0;

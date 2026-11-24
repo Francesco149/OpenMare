@@ -1751,6 +1751,93 @@ static int __attribute__((stdcall)) w_immigrants(uint8_t *rec)
     return c.ret;
 }
 
+/* ---- the small scheduler cases (src/career.c): FUN_004dbb00 (type 2, the election date), FUN_004dfc94 (4, an AI
+ * merchant's turn), FUN_004e37f4 (11, an AI offer), FUN_004e7bb4 (20, a reminder). Retail's own calls: the election
+ * 0x528e60, the AI's 0x4f42b0 / 0x4f4940, 0x52a360, the notice, rand. Shadow: rh_shadow_ex + the return. ---- */
+#define TC(ret, ...) ((ret (__attribute__((thiscall)) *)(__VA_ARGS__))
+typedef struct { void *sched; uint8_t *rec; uint32_t idx; int ret; } sq_ctx_t;
+static void sq_election(void *c, uint8_t *town) { (void)c; TC(void, void *)(uintptr_t)0x528e60u)(town); }
+static void sq_prepare(void *c, uint8_t *m) { (void)c; TC(void, void *)(uintptr_t)0x4f42b0u)(m); }
+static int32_t sq_think(void *c, uint8_t *m, uint16_t day, uint16_t idx) { (void)c; return TC(int, void *, int, int)(uintptr_t)0x4f4940u)(m, day, idx); }
+static int sq_try_town(void *c, uint8_t *t, uint8_t m, uint8_t arg) { (void)c; return (uint8_t)TC(int, void *, int, int, int)(uintptr_t)0x52a360u)(t, m, arg, 0) != 0; }
+#undef TC
+static int g_sq_port_ret;
+/* 2 */
+static void elect_port(void *c)
+{
+    sq_ctx_t *t = c; uint8_t *b = t->sched;
+    gameworld_t gw = gw_view(); gw.town_count = G32(0x6de4a0u + 0x10);
+    sched_ref_t s = { (uint8_t *const *)b, (int32_t *)(b + 4), (const uint16_t *)(b + 8) };
+    election_env_t env = { t, sq_election };
+    career_election_sched(&s, G16(0x6de4a4u), G16(0x6de4a2u), &gw, &env);
+    const uint8_t *r = (const uint8_t *)(uintptr_t)*(const uint32_t *)b + *(const uint16_t *)(b + 8) * SCHED_REC;
+    g_sq_port_ret = (int)*(const uint32_t *)r;
+}
+static void elect_retail(void *c) { sq_ctx_t *t = c; t->ret = ((int (__attribute__((thiscall)) *)(void *))(uintptr_t)0x4dbb00u)(t->sched); }
+/* 4 */
+static void aiturn_port(void *c)
+{
+    sq_ctx_t *t = c; uint8_t *b = t->sched;
+    gameworld_t gw = gw_view(); gw.town_count = G32(0x6de4a0u + 0x10);
+    ai_turn_env_t env = { t, sq_prepare, sq_think };
+    g_sq_port_ret = career_ai_turn((uint8_t *const *)b, (uint16_t)t->idx, G16(0x6de4a4u), &gw, &env);
+}
+static void aiturn_retail(void *c) { sq_ctx_t *t = c; t->ret = ((int (__attribute__((thiscall)) *)(void *, int))(uintptr_t)0x4dfc94u)(t->sched, (int)t->idx); }
+/* 11 */
+static void aioffer_port(void *c)
+{
+    sq_ctx_t *t = c;
+    gameworld_t gw = gw_view(); gw.town_count = G32(0x6de4a0u + 0x10);
+    ai_offer_env_t env = { t, sq_try_town };
+    g_sq_port_ret = career_ai_offer(t->rec, &gw, &env);
+}
+static void aioffer_retail(void *c) { sq_ctx_t *t = c; t->ret = ((int (__attribute__((stdcall)) *)(void *))(uintptr_t)0x4e37f4u)(t->rec); }
+/* 20 */
+static void remind_port(void *c)
+{
+    sq_ctx_t *t = c;
+    gameworld_t gw = gw_view(); gw.town_count = G32(0x6de4a0u + 0x10);
+    reminder_env_t env = { t, tr_notice, tr_rand };
+    g_sq_port_ret = career_reminder(t->rec, &gw, &env);
+}
+static void remind_retail(void *c) { sq_ctx_t *t = c; t->ret = ((int (__attribute__((stdcall)) *)(void *))(uintptr_t)0x4e7bb4u)(t->rec); }
+static int sq_run(const char *name, void (*retail)(void *), void (*port)(void *), sq_ctx_t *c, uint32_t key)
+{
+    hook_t *h = rh_hook_find(name);
+    h->calls++;
+    if (h->mode == 2) { port(c); return g_sq_port_ret; }
+    if (rh_in_shadow()) { retail(c); return c->ret; }
+    char why[512];
+    int d = rh_shadow_ex(h->name, retail, port, c, why, sizeof why);
+    if (d > 0) rh_hook_diverged(h, "key %u — %s", key, why);
+    else if (d == 0 && c->ret != g_sq_port_ret) rh_hook_diverged(h, "key %u: returns retail %d port %d", key, c->ret, g_sq_port_ret);
+    else if (d < 0) { h->skipped++; rh_log("%s skipped (f%u key %u): %s\n", h->name, g_frame, key, why); }
+    return c->ret;
+}
+static int __attribute__((thiscall)) w_election_sched(void *sched)
+{
+    const uint8_t *b = sched;
+    const uint8_t *r = (const uint8_t *)(uintptr_t)*(const uint32_t *)b + *(const uint16_t *)(b + 8) * SCHED_REC;
+    sq_ctx_t c = { sched, 0, 0, 0 };
+    return sq_run("career_election_sched", elect_retail, elect_port, &c, r[14]);
+}
+static int __attribute__((thiscall)) w_ai_turn(void *sched, int idx)
+{
+    sq_ctx_t c = { sched, 0, (uint16_t)idx, 0 };
+    const uint8_t *r = (const uint8_t *)(uintptr_t)*(const uint32_t *)sched + c.idx * SCHED_REC;
+    /* the AI's think runs twice per shadow (~5-15x slower runs): shadow the first 8 turns of a frame, the rest as
+     * retail (counted) */
+    static uint32_t at_frame = 0xffffffffu, at_n;
+    hook_t *h = rh_hook_find("career_ai_turn");
+    if (h->mode != 2 && !rh_in_shadow()) {
+        if (at_frame != g_frame) { at_frame = g_frame; at_n = 0; }
+        if (++at_n > 8) { h->calls++; aiturn_retail(&c); return c.ret; }
+    }
+    return sq_run("career_ai_turn", aiturn_retail, aiturn_port, &c, *(const uint16_t *)(r + 8));
+}
+static int __attribute__((stdcall)) w_ai_offer(uint8_t *rec) { sq_ctx_t c = { 0, rec, 0, 0 }; return sq_run("career_ai_offer", aioffer_retail, aioffer_port, &c, *(const uint16_t *)(rec + 8)); }
+static int __attribute__((stdcall)) w_reminder(uint8_t *rec) { sq_ctx_t c = { 0, rec, 0, 0 }; return sq_run("career_reminder", remind_retail, remind_port, &c, *(const uint16_t *)(rec + 12)); }
+
 static hook_t HOOKS[] = {
     { "econ_price_sell", 0x52e1d0u, (void *)w_econ_sell, (void *)w_econ_sell, 0, 0, 0, 0, "" },
     { "econ_price_buy",  0x52e430u, (void *)w_econ_buy,  (void *)w_econ_buy,  0, 0, 0, 0, "" },
@@ -1788,6 +1875,10 @@ static hook_t HOOKS[] = {
     { "career_trial", 0x4e5b84u, (void *)w_trial, (void *)w_trial, 0, 0, 0, 0, "" },
     { "career_debt", 0x4db4e0u, (void *)w_debt, (void *)w_debt, 0, 0, 0, 0, "" },
     { "career_immigrants", 0x4db330u, (void *)w_immigrants, (void *)w_immigrants, 0, 0, 0, 0, "" },
+    { "career_election_sched", 0x4dbb00u, (void *)w_election_sched, (void *)w_election_sched, 0, 0, 0, 0, "" },
+    { "career_ai_turn", 0x4dfc94u, (void *)w_ai_turn, (void *)w_ai_turn, 0, 0, 0, 0, "" },
+    { "career_ai_offer", 0x4e37f4u, (void *)w_ai_offer, (void *)w_ai_offer, 0, 0, 0, 0, "" },
+    { "career_reminder", 0x4e7bb4u, (void *)w_reminder, (void *)w_reminder, 0, 0, 0, 0, "" },
     /* the save writer (rh_wwcheck.c): shadow = compare-after thunk, replace = the port */
     { "ww_pat", 0x549cc0u, (void *)rh_ww_pat, (void *)rh_wwr_pat, 0, 0, 0, 0, "", 0 },
     { "ww_pat_size", 0x549c60u, (void *)rh_ww_pat_size, (void *)rh_wwr_patsz, 0, 0, 0, 0, "", 0 },
