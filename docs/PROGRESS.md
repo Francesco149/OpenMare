@@ -7,6 +7,27 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-11-24 — wave 21 (a hideout won, an extra tax, two trials) + ten scheduler cases ported
+
+- **Probes (4 drivers on bunker, all check PASS / verify MATCH, det PASS × 3 on bunker):** rd-hideout-won (a pirate
+  hideout destroyed on the third attack by attrition, +530,250, `+0x37` 4 → 5), rd-extra-tax (a 60,000 extra tax passed
+  13–9 in Lübeck, collected 10,000 even + 30,000 by office weight), rd-trial-acquit (smuggling, crime 8: Edinburgh no
+  seats → a 31,000 fine; Bremen with 2 bribed seats → acquitted; the court town of a smuggling catch = the destination;
+  the caught roll is tick-derived), rd-piracy-trial (the Pirate flag; sailing into Gdansk = a town attack, crime 13 → a
+  13,000 fine). Findings: economy-records.md, DRIVER.md facts.
+- **Read:** a pirate fleet (type 52) is unreachable in play: measure 0 needs an offender ≥ the town count or an
+  advice-0 event, and no type-48 writer produces either. Crime 15 (jail) = a successful town plunder (`0x5fe7e0`).
+- **Ported (`src/career.c`, tests 156 checks):** the town event `0x4ea594` (+ `0x4d9fc0`, `0x4f91c0`), the extra tax
+  `0x4eab94`, the trial `0x4e5b84` (+ `0x4f8f10`), loans / debts `0x4db4e0` (+ `0x4f6570`), immigrants `0x4db330`, the
+  election date `0x4dbb00`, the AI turn `0x4dfc94`, `0x4e37f4`, `0x4e7bb4`, the 10-day world tick `0x4dda40`.
+- **Evidence:** rhost shadow on Windows (92 scenarios) career_trial 260 calls / 42 scenarios, career_town_event 37 /
+  27, career_extra_tax 1 / 1; on bunker career_debt 47 / 5, career_immigrants 68 / 5, career_ai_turn 16,387 / 6,
+  career_election_sched 25 / 5, career_world_tick10 111 / 7 — 0 divergences everywhere; types 11 / 20 unreached.
+  Replace on bunker: pure == hybrid (rng + state_sem) on 12 scenarios with every VERIFY_HOOK replacing retail.
+- **Hosts:** my own `timeout 3000` cut the first Windows corpus verify at 50 min (nothing fetched: never wrap a corpus
+  run in a short timeout). Then the box sat at 25–31 sshd (busy siblings, none spinning, C: 390 GB free): the guard
+  held the bless / hybrid until it dropped to 9.
+
 ## 2026-11-19 — wave 20: a boycott and a blockade passed; the Hanse Day follow-ups (0x4e09d4) ported
 
 - **Probe (driver on bunker, check PASS / verify MATCH, det PASS × 3 on Windows):** rd-hanse-measure from `alderman2`:
