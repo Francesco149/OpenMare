@@ -1966,6 +1966,47 @@ static int __attribute__((thiscall)) w_ai_bid(void *sched)
     return c.ret;
 }
 
+/* ---- FUN_004e4984 the daily weather / season step (type 13) and FUN_004e2144 the yards' monthly experience (type 6),
+ * src/career.c. 13: __thiscall (sched, rec), retn 4, every step retail's own (thiscall the scheduler). 6: no args, plain
+ * retn, the chronicle retail's own. ---- */
+typedef struct { void *sched; uint8_t *rec; } d13_ctx_t;
+static void d13_call(void *c, uint32_t va) { ((int (__attribute__((thiscall)) *)(void *))(uintptr_t)va)(((d13_ctx_t *)c)->sched); }
+static void d13_port(void *c) { d13_ctx_t *t = c; daily13_env_t env = { t, d13_call }; career_daily13(t->rec, G16(0x6de4a4u), G32(0x6df31cu), &env); }
+static void d13_retail(void *c) { d13_ctx_t *t = c; ((int (__attribute__((thiscall)) *)(void *, void *))(uintptr_t)0x4e4984u)(t->sched, t->rec); }
+static void *__attribute__((thiscall)) w_daily13(void *sched, uint8_t *rec)
+{
+    hook_t *h = rh_hook_find("career_daily13");
+    h->calls++;
+    d13_ctx_t c = { sched, rec };
+    if (h->mode == 2) { d13_port(&c); return rec; }
+    if (rh_in_shadow()) { d13_retail(&c); return rec; }
+    char why[512];
+    int d = rh_shadow_ex(h->name, d13_retail, d13_port, &c, why, sizeof why);
+    if (d > 0) rh_hook_diverged(h, "day %u — %s", G16(0x6de4a4u), why);
+    else if (d < 0) { h->skipped++; rh_log("%s skipped (f%u): %s\n", h->name, g_frame, why); }
+    return rec;
+}
+static void yd_port(void *c)
+{
+    (void)c;
+    gameworld_t gw = gw_view(); gw.town_count = G32(0x6de4a0u + 0x10);
+    yards_env_t env = { 0, am_chronicle };
+    career_yards_monthly(&gw, (const uint8_t *)(uintptr_t)G32(0x6dd7a4u), G16(0x6dd894u), &env);
+}
+static void yd_retail(void *c) { (void)c; ((int (*)(void))(uintptr_t)0x4e2144u)(); }
+static int w_yards(void)
+{
+    hook_t *h = rh_hook_find("career_yards_monthly");
+    h->calls++;
+    if (h->mode == 2) { yd_port(0); return 0; }
+    if (rh_in_shadow()) { yd_retail(0); return 0; }
+    char why[512];
+    int d = rh_shadow_ex(h->name, yd_retail, yd_port, 0, why, sizeof why);
+    if (d > 0) rh_hook_diverged(h, "f%u — %s", g_frame, why);
+    else if (d < 0) { h->skipped++; rh_log("%s skipped (f%u): %s\n", h->name, g_frame, why); }
+    return 0;
+}
+
 static hook_t HOOKS[] = {
     { "econ_price_sell", 0x52e1d0u, (void *)w_econ_sell, (void *)w_econ_sell, 0, 0, 0, 0, "" },
     { "econ_price_buy",  0x52e430u, (void *)w_econ_buy,  (void *)w_econ_buy,  0, 0, 0, 0, "" },
@@ -2011,6 +2052,8 @@ static hook_t HOOKS[] = {
     { "career_feast", 0x4e23a4u, (void *)w_feast, (void *)w_feast, 0, 0, 0, 0, "" },
     { "career_agreement", 0x4e7a14u, (void *)w_agreement, (void *)w_agreement, 0, 0, 0, 0, "" },
     { "career_ai_bid", 0x4e2bc4u, (void *)w_ai_bid, (void *)w_ai_bid, 0, 0, 0, 0, "" },
+    { "career_daily13", 0x4e4984u, (void *)w_daily13, (void *)w_daily13, 0, 0, 0, 0, "" },
+    { "career_yards_monthly", 0x4e2144u, (void *)w_yards, (void *)w_yards, 0, 0, 0, 0, "" },
     /* the save writer (rh_wwcheck.c): shadow = compare-after thunk, replace = the port */
     { "ww_pat", 0x549cc0u, (void *)rh_ww_pat, (void *)rh_wwr_pat, 0, 0, 0, 0, "", 0 },
     { "ww_pat_size", 0x549c60u, (void *)rh_ww_pat_size, (void *)rh_wwr_patsz, 0, 0, 0, 0, "", 0 },

@@ -2262,3 +2262,55 @@ int career_ai_bid(uint8_t *pool, uint16_t head, uint16_t size, const gameworld_t
     wr32(r, rd32u(r) + 1);
     return 1;
 }
+
+/* ---- FUN_004e4984 the daily weather / season step (type 13), FUN_004e2144 the yards' monthly experience (type 6) ---- */
+
+void career_daily13(uint8_t *rec, uint16_t d, uint32_t ops_gate, const daily13_env_t *env)
+{
+    if (d > 0x3a && d < 0x14d) env->call(env->ctx, 0x4f34a4u);
+    else env->call(env->ctx, 0x4e45c4u);
+    if ((d & 3) == 0) env->call(env->ctx, 0x4f3354u);
+    if (!ops_gate) {
+        if (d >= 0x5a && d < 0x14e) { if (d % 3 == 0) env->call(env->ctx, 0x4e3f44u); }
+        else if ((d + 2) % 3 == 0) env->call(env->ctx, 0x4e43e4u);
+    }
+    env->call(env->ctx, 0x4f3264u);
+    wr32(rec, rd32u(rec) + 0x100u);
+    wr32(rec + 8, rd32u(rec + 8) + 1);
+}
+
+void career_yards_monthly(const gameworld_t *gw, const uint8_t *ships, uint16_t ship_count, const yards_env_t *env)
+{
+    static const uint16_t steps[16] = { 0, 100, 300, 1050, 0, 100, 600, 900, 0, 200, 400, 800, 300, 500, 600, 1200 }; /* word_673818 */
+    static const float k26 = 26.0f, kdecay = 0.96153843f;
+    for (uint32_t ti = 0; ti < gw->town_count; ti++) {
+        uint8_t *t = town_at(gw, ti);
+        int32_t w = 0;
+        for (uint16_t s = rd16(t + 0x81c); s < ship_count;) {
+            const uint8_t *sp = ships + (uint32_t)s * SHIP_REC_SIZE;
+            s = rd16(sp + 6);
+            w += rd32(sp + 0x10);
+        }
+        uint32_t a = rd32u(t + 0x814);
+        int32_t iv = w / 2000 + (int32_t)(a / 19600u);
+        wr32(t + 0x814, 0);
+        wr32(t + 0x810, rd32u(t + 0x810) + a);
+        long double x = (long double)spill32((long double)iv) / k26;
+        wf(t + 0x818, spill32(x + (long double)rf(t, 0x818) * kdecay));
+        for (uint32_t k = 0; k < 4; k++) {
+            int8_t lv = (int8_t)t[0x824 + k];
+            int32_t nx = lv + 1;
+            if (nx < 4 && rd32u(t + 0x810) > 2800u * steps[4 * k + (uint32_t)nx]) {
+                if (lv < 0 && k == 3) {
+                    if (rd32u(t + TOWN_FLAGS) == 0 && (rd32u(t + TOWN_BUILD_FLAGS) & 0x20000)) {
+                        uint8_t c[16];
+                        memset(c, 0, sizeof c);
+                        c[4] = 0x81; c[5] = (uint8_t)ti;
+                        env->chronicle(env->ctx, -1, c);
+                    }
+                }
+                t[0x824 + k] = (uint8_t)nx;
+            }
+        }
+    }
+}

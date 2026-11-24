@@ -122,6 +122,9 @@ static void ag_rm(void *c, uint32_t m, uint32_t e) { (void)c; (void)m; (void)e; 
 static int ag_find(void *c, uint32_t k, uint32_t a, uint32_t b) { (void)c; (void)k; (void)a; (void)b; return ag_found; }
 static void ag_drop(void *c, uint32_t k, uint32_t a, uint32_t b) { (void)c; (void)k; (void)a; (void)b; ag_n[2]++; }
 
+static uint32_t d13_calls[8]; static int d13_n;
+static void d13_call(void *c, uint32_t va) { (void)c; if (d13_n < 8) d13_calls[d13_n++] = va; }
+
 int main(void)
 {
     printf("test_career: the Hanse score (FUN_004f73d0), the held mission (FUN_004ec694)\n");
@@ -913,6 +916,27 @@ int main(void)
         EXPECT(career_ai_bid(P, 0, 3, &g) == 1 && rd16t(A + 14) == 4500 && rd32t(R) == 0x1002, "ai bid: 5000 ≤ the limit, we lead: due + 1");
         w32(R, 8, 4999);
         EXPECT(career_ai_bid(P, 0, 3, &g) == 0, "ai bid: over the limit → 0");
+    }
+    {   /* FUN_004e4984 (type 13), FUN_004e2144 (type 6) */
+        static uint8_t R[SCHED_REC], YT[GAMEWORLD_TOWN_STRIDE], YS[2 * SHIP_REC_SIZE];
+        daily13_env_t de = { 0, d13_call };
+        memset(R, 0, sizeof R); w32(R, 0, 0x100); d13_n = 0;
+        career_daily13(R, 120, 0, &de);   /* summer: 0x4f34a4, 120 % 4 == 0: 0x4f3354, 120 % 3 == 0: 0x4e3f44, 0x4f3264 */
+        EXPECT(d13_n == 4 && d13_calls[0] == 0x4f34a4u && d13_calls[2] == 0x4e3f44u && rd32t(R) == 0x200 && rd32t(R + 8) == 1, "daily13: summer");
+        d13_n = 0;
+        career_daily13(R, 1, 0, &de);     /* winter: 0x4e45c4, (1 + 2) % 3 == 0: 0x4e43e4, 0x4f3264 */
+        EXPECT(d13_n == 3 && d13_calls[0] == 0x4e45c4u && d13_calls[1] == 0x4e43e4u, "daily13: winter");
+        gameworld_t g = { 0 };
+        g.towns = YT; g.town_count = 1;
+        yards_env_t ye = { 0, db_chron };
+        w16(YT, 0x81c, 0); w16(YS, 6, 1); w32(YS, 0x10, 30000); w16(YS + SHIP_REC_SIZE, 6, 0xffff); w32(YS + SHIP_REC_SIZE, 0x10, 10000);
+        w32(YT, 0x814, 39200); w32(YT, 0x810, 300000); wf(YT, 0x818, 26.0f);
+        memset(YT + 0x824, 0xff, 4);
+        career_yards_monthly(&g, YS, 2, &ye);
+        float avg; memcpy(&avg, YT + 0x818, 4);
+        /* iv = 40000/2000 + 39200/19600 = 22; avg = 22/26 + 26·0.96153843 ≈ 25.846; +0x810 = 339200: levels −1 → 0 */
+        EXPECT(rd32t(YT + 0x810) == 339200 && rd32t(YT + 0x814) == 0 && avg > 25.84f && avg < 25.85f && YT[0x824] == 0 && YT[0x827] == 0xff,
+               "yards: avg %g", avg);
     }
     printf("test_career: %d/%d checks passed\n", checks - fails, checks);
     return fails != 0;

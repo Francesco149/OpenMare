@@ -636,4 +636,28 @@ int career_agreement(uint8_t *rec, const gameworld_t *gw, const uint8_t *chron, 
 #define SCHED_TYPE_AI_BID 45u
 int career_ai_bid(uint8_t *pool, uint16_t head, uint16_t size, const gameworld_t *gw);
 
+/* FUN_004e4984 (thiscall the scheduler, rec; retn 4) — the daily weather / season step (scheduler type 13; the dispatcher
+ * re-sorts it). d = the day of the year (GAME_WORLD+4, u16): 0x3b ≤ d < 0x14d → 0x4f34a4, else 0x4e45c4; d % 4 == 0 →
+ * 0x4f3354; unless ops_gate: 0x5a ≤ d < 0x14e → 0x4e3f44 on d % 3 == 0, else 0x4e43e4 on (d + 2) % 3 == 0; then
+ * 0x4f3264 (all thiscall the scheduler). due += 0x100, +8 += 1. */
+typedef struct {
+    void *ctx;
+    void (*call)(void *ctx, uint32_t va);                    /* a step, thiscall the scheduler */
+} daily13_env_t;
+#define SCHED_TYPE_DAILY13 13u
+void career_daily13(uint8_t *rec, uint16_t day_of_year, uint32_t ops_gate, const daily13_env_t *env);
+
+/* FUN_004e2144 (no args) — the shipyards' monthly experience (scheduler type 6; the dispatcher adds 0x700 after). Per
+ * town: w = Σ ship +0x10 over the yard's list (+0x81c, ship +6 links); a = +0x814 (then 0); +0x810 += a; the average
+ * +0x818 (f32) := f32(w / 2000 + a / 19,600) / 26 + +0x818 · 0.96153843 (fild, fstp m32, fdiv m32, fmul m32, fstp m32);
+ * each of the 4 levels +0x824[k] (i8) rises by one while +0x810 > 2,800 · word_673818[4k + level + 1] (unsigned, level
+ * + 1 < 4); the yard's first level-3 step from −1 (k == 3) posts the chronicle 0x81 (+5 the town) to all when the
+ * town's +0x2c8 == 0 and +0x76c & 0x20000. */
+typedef struct {
+    void *ctx;
+    void (*chronicle)(void *ctx, int32_t to, const uint8_t rec[16]);
+} yards_env_t;
+#define SCHED_TYPE_YARDS 6u
+void career_yards_monthly(const gameworld_t *gw, const uint8_t *ships, uint16_t ship_count, const yards_env_t *env);
+
 #endif

@@ -1135,6 +1135,13 @@ ticks on, to one of the 4 towns whose site lies nearest the map point (0, 1500) 
 - **Type 45 = an AI bidder at an auction** (`0x4e2bc4`; auctions are types 10 / 54): waits while the auction's phase ≤
   3, then raises by the auction's step (+16) while that stays within its limit (+8), taking the lead (+23, phase 4).
   No corpus call (rd-guild-auction / rd-business-auction / rd-guild-wait had no AI bidder); host-tested.
+- **Type 13 = the daily weather / season step** (`0x4e4984`): 0x4f34a4 (days 59..332) or 0x4e45c4 (winter), every 4th
+  day 0x4f3354, every 3rd day 0x4e3f44 (days 90..333) or 0x4e43e4 (otherwise), then 0x4f3264. Shadow 903 calls / 7
+  scenarios, 0 divergences.
+- **Type 6 = the shipyards' monthly experience** (`0x4e2144`): per town +0x810 += +0x814 (then 0), a running average
+  +0x818 = f32(Σ yard ships +0x10 / 2000 + +0x814 / 19,600) / 26 + old · 0.96153843 (x87 per the asm), the 4 skill
+  levels +0x824[k] stepping at 2,800 × word_673818[4k + level + 1]; the first level of k = 3 posts the chronicle 0x81
+  (non-Hanse, +0x76c & 0x20000). Shadow 128 calls / 7 scenarios, 0 divergences.
 
 ## A pirate hideout attacked and lost (Alderman mission kind 3; probe wave 19, 2026-11-17: rd-pirate-hideout)
 

@@ -8,8 +8,8 @@ own engine callees ported, so it can land today with zero new dependencies. Sort
 OpenMare's src/ is still a thin drop-in shell, so this set is small today and grows as ports land. For the *forward* port path (WinMain → title → menu → campaign) that isn't yet reachable from
 ported code, see `ROADMAP.md`.
 
-- frontier functions: **570**
-- of those, zero-dependency **leaves: 241** (recommended order below)
+- frontier functions: **574**
+- of those, zero-dependency **leaves: 242** (recommended order below)
 
 ## Leaf shortlist — portable today (top 40 by ported-caller count)
 
@@ -290,7 +290,7 @@ ported code, see `ROADMAP.md`.
 | 0x4dfd44 | 1499 | 1 | 1 |  |
 | 0x4deba0 | 4340 | 1 | 6 |  |
 
-### contract bytecode VM + town economy + char mgmt + world tick + ships (68)
+### contract bytecode VM + town economy + char mgmt + world tick + ships (72)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -314,13 +314,15 @@ ported code, see `ROADMAP.md`.
 | 0x4f6c10 | 136 | 1 | 0 | ✓ |
 | 0x4fe2d0 | 142 | 1 | 1 |  |
 | 0x50a4e0 | 151 | 1 | 1 |  |
-| 0x4e4984 | 181 | 1 | 6 |  |
 | 0x4e94a4 | 185 | 1 | 1 |  |
 | 0x50e280 | 191 | 1 | 0 | ✓ |
+| 0x4f34a4 | 192 | 1 | 0 | ✓ |
 | 0x4f4940 | 209 | 1 | 6 |  |
+| 0x4f3264 | 233 | 1 | 0 | ✓ |
 | 0x5004c0 | 290 | 1 | 0 | ✓ |
 | 0x4f8560 | 295 | 1 | 1 |  |
 | 0x4fe420 | 311 | 1 | 1 |  |
+| 0x4f3354 | 330 | 1 | 1 |  |
 | 0x4f42b0 | 334 | 1 | 0 | ✓ |
 | 0x504970 | 335 | 1 | 0 | ✓ |
 | 0x4ecdf4 | 363 | 1 | 1 |  |
@@ -328,7 +330,7 @@ ported code, see `ROADMAP.md`.
 | 0x4f99b0 | 389 | 1 | 0 | ✓ |
 | 0x50dc50 | 392 | 1 | 1 |  |
 | 0x50cc90 | 437 | 1 | 0 | ✓ |
-| 0x4e2144 | 451 | 1 | 0 | ✓ |
+| 0x4e43e4 | 476 | 1 | 1 |  |
 | 0x4ec934 | 480 | 1 | 0 | ✓ |
 | 0x4e2634 | 495 | 1 | 4 |  |
 | 0x4f3af0 | 495 | 1 | 3 |  |
@@ -337,6 +339,7 @@ ported code, see `ROADMAP.md`.
 | 0x4e8e24 | 550 | 1 | 1 |  |
 | 0x4f5d80 | 580 | 1 | 7 |  |
 | 0x509d10 | 612 | 1 | 3 |  |
+| 0x4e3f44 | 708 | 1 | 1 |  |
 | 0x4e1b84 | 715 | 1 | 3 |  |
 | 0x4ecb14 | 726 | 1 | 0 | ✓ |
 | 0x4e1e54 | 743 | 1 | 3 |  |
@@ -344,6 +347,7 @@ ported code, see `ROADMAP.md`.
 | 0x4fe557 | 789 | 1 | 1 |  |
 | 0x4e63e4 | 860 | 1 | 0 | ✓ |
 | 0x4e2824 | 892 | 1 | 0 | ✓ |
+| 0x4e45c4 | 954 | 1 | 3 |  |
 | 0x50ac40 | 997 | 1 | 6 |  |
 | 0x4e9094 | 1039 | 1 | 3 |  |
 | 0x508660 | 1074 | 1 | 3 |  |
