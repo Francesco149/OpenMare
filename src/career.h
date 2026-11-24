@@ -965,4 +965,42 @@ typedef struct {
 #define SCHED_TYPE_TEARDOWN 38u
 int career_teardown(uint8_t *r, const gameworld_t *gw, const uint8_t *type_hp, const teardown_env_t *env);
 
+/* FUN_004e2cd4 (thiscall the scheduler, rec; retn 4) — an auction (scheduler types 10 = a ship, 54 = a building; 0 =
+ * free, 1 = keep). Record: +8 / +10 / +12 three lots (ships, or buildings | 0x8000), +14 the price, +16 the step, +18 a
+ * round counter, +20 the phase, +21 the town, +22 the invited humans (one bit per human in order), +23 the leader.
+ * 0: a new ship lot (0x507d60(SHIPS, +8, town, 2); kind tick & 1 / & 3 by town +0x2c8 & 1 → 0x52a8d0; 0x5181d0,
+ * 0x5182b0; +0x3d |= 4, owner 0xff, +4 0xffff, +24 := +20 · (((tick + (tick >> 8)) & 0x7f) + 129) >> 8; 0x509a50),
+ * +14 := 0xe00, phase 1, due + 1. 1: due += +14, its low byte := 0, +14 := 0, phase 2. 2: no lot left (promoting +10 /
+ * +12) → 0; the town busy with another auction (town +0x9a2 < the scheduler size) → due + 0x100 (low byte 0); else
+ * town +0x9a2 := this record, the invitations (a notice in a network game, else "An auction begins in %s tomorrow."),
+ * phase 3, due + 0x100 (low byte 0), the auction window opened. 3: +18 := 0, due + 1, +23 := the town, phase 4, the
+ * start price (0x4da860 / 0x4daf10), step +16 = 100 · (p / 5000 + 1) grown ×2, ×2.5, ×2 … (the ×2.5 only after a ×2
+ * that stayed < 20,000) to ≥ p / 25. 4 (window refresh), 5, 6: the wanted bid w = +14 + +16; from merchant due % M
+ * (due += 1) over (+18 >> 1) + phase − 64 + 1 merchants: one other than the leader valuing the lot ≥ w (0x4f4400 /
+ * 0x4f4550) leads (+14 := w, +23, +18 := 0, phase 4); none → +18 += 1, > 16 → 0 and the next phase. 7: the sale
+ * (letters 46 / 44 / 45 / 93 for ships, 126 / 125 / 118 / 127 for buildings; 0x509250 / 0x5256f0 at 9/10 of the
+ * price), the window log 0x5c6740; the next lot → phase 3, due + 25; none → phase 8, due's low byte 0xff. 8: town
+ * +0x9a2 := 0xffff when it is this record, the window closed, 0. */
+typedef struct {
+    void *ctx;
+    uint8_t *(*ship_new)(void *ctx, uint8_t *slot, uint8_t town);               /* 0x507d60(SHIPS, slot, town, 2) */
+    void (*ship_setup)(void *ctx, uint8_t *town, uint8_t *ship, uint32_t kind);  /* 0x52a8d0 */
+    void (*ship_prepare)(void *ctx, uint8_t *ship);                             /* 0x5181d0, 0x5182b0 */
+    void (*ship_register)(void *ctx, uint8_t *ship);                            /* 0x509a50(SHIPS, ship) */
+    void (*invite)(void *ctx, uint8_t m, uint8_t town);
+    void (*window)(void *ctx, int what);                                        /* 0 open 0x5c6c80, 1 0x5c6ba0, 2 0x5c6bf0 */
+    void (*window_log)(void *ctx, uint8_t buyer, uint16_t lot, uint16_t price, uint8_t town, int kind);  /* 0x5c6740 */
+    uint16_t (*price_ship)(void *ctx, uint16_t ship);                           /* 0x4da860(sched, ship) */
+    uint16_t (*price_bld)(void *ctx, uint8_t town, uint16_t b, int high);       /* 0x4daf10(sched, town, b, high) */
+    int32_t (*bid_ship)(void *ctx, uint16_t m, uint16_t ship, uint8_t town);    /* 0x4f4400(merchant, ship, town) */
+    int32_t (*bid_bld)(void *ctx, uint16_t m, uint16_t b, uint8_t town);        /* 0x4f4550(merchant, b, town, m) */
+    void (*ship_sell)(void *ctx, uint16_t ship, uint8_t buyer, int32_t net, uint16_t price, uint8_t town);  /* 0x509250 */
+    void (*bld_sell)(void *ctx, uint8_t *town, uint16_t lot, uint32_t buyer, uint16_t price, int32_t net); /* 0x5256f0 */
+    void (*chronicle)(void *ctx, int32_t to, const uint8_t rec[16]);
+} auction_env_t;
+#define SCHED_TYPE_AUCTION_SHIP 10u
+#define SCHED_TYPE_AUCTION_BLD 54u
+int career_auction(uint16_t head, uint16_t sched_size, uint8_t *r, const gameworld_t *gw, const ships_ref_t *sh,
+                   const auction_env_t *env);
+
 #endif

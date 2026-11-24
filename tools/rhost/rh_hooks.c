@@ -2505,6 +2505,90 @@ static int __attribute__((thiscall)) w_teardown(void *sched)
     return c.ret;
 }
 
+/* ---- FUN_004e2cd4 an auction (scheduler types 10 / 54, src/career.c) ----
+ * __thiscall(sched, rec), retn 4 → 0 / 1. Every callee stays retail. The invite notice's 5th arg = the merchant
+ * pointer's high word | the town (retail's eax); the non-network invite formats "An auction begins in %s tomorrow."
+ * (0x64df80 with lParam 0x6dda00[town]), copies it (0x64efc8) by value into 0x42b4c0(0x6cbb40) and frees the source. */
+typedef struct { void *sched; uint8_t *rec; int ret; } au_ctx_t;
+static int g_au_port_ret;
+#define TCA(ret, ...) ((ret (__attribute__((thiscall)) *)(__VA_ARGS__))
+static uint8_t *au_ship_new(void *c, uint8_t *slot, uint8_t town)
+{ (void)c; return (uint8_t *)(uintptr_t)TCA(int, void *, void *, int, int)(uintptr_t)0x507d60u)((void *)0x6dd7a0u, slot, town, 2); }
+static void au_ship_setup(void *c, uint8_t *town, uint8_t *ship, uint32_t k)
+{ (void)c; TCA(void, void *, void *, int)(uintptr_t)0x52a8d0u)(town, ship, (int)k); }
+static void au_ship_prepare(void *c, uint8_t *ship)
+{ (void)c; TCA(void, void *)(uintptr_t)0x5181d0u)(ship); TCA(void, void *)(uintptr_t)0x5182b0u)(ship); }
+static void au_ship_register(void *c, uint8_t *ship)
+{ (void)c; TCA(void, void *, void *)(uintptr_t)0x509a50u)((void *)0x6dd7a0u, ship); }
+static void au_invite(void *c, uint8_t m, uint8_t town)
+{
+    (void)c;
+    if (G32(0x6dfc1cu) == 1) {
+        uint32_t mp = G32(0x6de4a0u + 0x78) + m * GAMEWORLD_MERCHANT_STRIDE;
+        int a = (int)((mp & 0xffff0000u) | town);
+        TCA(void, void *, int, int, int, int, int, int)(uintptr_t)0x548ca0u)((void *)0x6df2f0u, m, 0, 0, a, 1, a);
+        return;
+    }
+    void *src = (void *)(uintptr_t)G32(0x6c7cccu), *arg = 0;
+    ((void (__attribute__((cdecl)) *)(void *, const char *, ...))(uintptr_t)0x64df80u)(
+        &src, (const char *)(uintptr_t)G32(0x6c34ccu), (const char *)(uintptr_t)G32(0x6dda00u + 4u * town));
+    TCA(void *, void *, void *)(uintptr_t)0x64efc8u)(&arg, &src);
+    TCA(void, void *, void *)(uintptr_t)0x42b4c0u)((void *)(uintptr_t)G32(0x6cbb40u), arg);
+    TCA(void, void *)(uintptr_t)0x64f253u)(&src);
+}
+static void au_window(void *c, int what)
+{
+    (void)c;
+    void *w = (void *)(uintptr_t)G32(0x6e5558u);
+    if (what == 0) { if (G32(0x6e51acu) && w) TCA(void, void *)(uintptr_t)0x5c6c80u)(w); }
+    else if (what == 1) TCA(void, void *)(uintptr_t)0x5c6ba0u)(w);
+    else TCA(void, void *)(uintptr_t)0x5c6bf0u)(w);
+}
+static void au_window_log(void *c, uint8_t buyer, uint16_t lot, uint16_t price, uint8_t town, int kind)
+{ (void)c; TCA(void, void *, int, int, int, int, int)(uintptr_t)0x5c6740u)((void *)(uintptr_t)G32(0x6e5558u), buyer, lot, price, town, kind); }
+static uint16_t au_price_ship(void *c, uint16_t ship)
+{ return (uint16_t)TCA(int, void *, int)(uintptr_t)0x4da860u)(((au_ctx_t *)c)->sched, ship); }
+static uint16_t au_price_bld(void *c, uint8_t town, uint16_t b, int high)
+{ return (uint16_t)TCA(int, void *, int, int, int)(uintptr_t)0x4daf10u)(((au_ctx_t *)c)->sched, town, b, high); }
+static int32_t au_bid_ship(void *c, uint16_t m, uint16_t ship, uint8_t town)
+{ (void)c; return TCA(int, void *, int, int)(uintptr_t)0x4f4400u)((void *)(uintptr_t)(G32(0x6de4a0u + 0x78) + m * GAMEWORLD_MERCHANT_STRIDE), ship, town); }
+static int32_t au_bid_bld(void *c, uint16_t m, uint16_t b, uint8_t town)
+{ (void)c; return TCA(int, void *, int, int, int)(uintptr_t)0x4f4550u)((void *)(uintptr_t)(G32(0x6de4a0u + 0x78) + m * GAMEWORLD_MERCHANT_STRIDE), b, town, m); }
+static void au_ship_sell(void *c, uint16_t ship, uint8_t buyer, int32_t net, uint16_t price, uint8_t town)
+{ (void)c; TCA(void, void *, int, int, int, int, int)(uintptr_t)0x509250u)((void *)0x6dd7a0u, ship, buyer, net, price, town); }
+static void au_bld_sell(void *c, uint8_t *town, uint16_t lot, uint32_t buyer, uint16_t price, int32_t net)
+{ (void)c; TCA(void, void *, int, int, int, int)(uintptr_t)0x5256f0u)(town, lot, (int)buyer, price, net); }
+#undef TCA
+static int au_port_run(au_ctx_t *t)
+{
+    const uint8_t *b = t->sched;
+    gameworld_t gw = gw_view(); gw.town_count = G32(0x6de4a0u + 0x10);
+    ships_ref_t sh = { (uint8_t *const *)0x6dd7a0u, (uint8_t *const *)0x6dd7a4u, (uint8_t *const *)0x6dd7a8u,
+                       (uint8_t *const *)0x6dd7acu, (const uint16_t *)0x6dd892u, (const uint16_t *)0x6dd894u,
+                       (const uint16_t *)0x6dd896u, (const uint8_t *)0x6ddbb0u };
+    auction_env_t env = { t, au_ship_new, au_ship_setup, au_ship_prepare, au_ship_register, au_invite, au_window,
+                          au_window_log, au_price_ship, au_price_bld, au_bid_ship, au_bid_bld, au_ship_sell, au_bld_sell,
+                          am_chronicle };
+    return career_auction(*(const uint16_t *)(b + 8), *(const uint16_t *)(b + 0xc), t->rec, &gw, &sh, &env);
+}
+static void au_retail(void *c) { au_ctx_t *t = c; t->ret = ((int (__attribute__((thiscall)) *)(void *, void *))(uintptr_t)0x4e2cd4u)(t->sched, t->rec); }
+static void au_port(void *c) { g_au_port_ret = au_port_run(c); }
+static int __attribute__((thiscall)) w_auction(void *sched, uint8_t *rec)
+{
+    hook_t *h = rh_hook_find("career_auction");
+    h->calls++;
+    au_ctx_t c = { sched, rec, 0 };
+    if (h->mode == 2) return au_port_run(&c);
+    if (rh_in_shadow()) { au_retail(&c); return c.ret; }
+    uint32_t phase = rec[20];
+    char why[512];
+    int d = rh_shadow_ex(h->name, au_retail, au_port, &c, why, sizeof why);
+    if (d > 0) rh_hook_diverged(h, "f%u phase %u — %s", g_frame, phase, why);
+    else if (d == 0 && c.ret != g_au_port_ret) rh_hook_diverged(h, "f%u phase %u: returns retail %d port %d", g_frame, phase, c.ret, g_au_port_ret);
+    else if (d < 0) { h->skipped++; rh_log("%s skipped (f%u phase %u): %s\n", h->name, g_frame, phase, why); }
+    return c.ret;
+}
+
 static hook_t HOOKS[] = {
     { "econ_price_sell", 0x52e1d0u, (void *)w_econ_sell, (void *)w_econ_sell, 0, 0, 0, 0, "" },
     { "econ_price_buy",  0x52e430u, (void *)w_econ_buy,  (void *)w_econ_buy,  0, 0, 0, 0, "" },
@@ -2567,6 +2651,7 @@ static hook_t HOOKS[] = {
     { "career_plague", 0x4e9094u, (void *)w_plague, (void *)w_plague, 0, 0, 0, 0, "" },
     { "career_demolish", 0x4e1b84u, (void *)w_demolish, (void *)w_demolish, 0, 0, 0, 0, "" },
     { "career_teardown", 0x4e1e54u, (void *)w_teardown, (void *)w_teardown, 0, 0, 0, 0, "" },
+    { "career_auction", 0x4e2cd4u, (void *)w_auction, (void *)w_auction, 0, 0, 0, 0, "" },
     /* the save writer (rh_wwcheck.c): shadow = compare-after thunk, replace = the port */
     { "ww_pat", 0x549cc0u, (void *)rh_ww_pat, (void *)rh_wwr_pat, 0, 0, 0, 0, "", 0 },
     { "ww_pat_size", 0x549c60u, (void *)rh_ww_pat_size, (void *)rh_wwr_patsz, 0, 0, 0, 0, "", 0 },

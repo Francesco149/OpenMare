@@ -3396,3 +3396,219 @@ int career_teardown(uint8_t *r, const gameworld_t *gw, const uint8_t *type_hp, c
     wr32(r, rd32u(r) + 5);
     return 1;
 }
+
+/* ---- FUN_004e2cd4 an auction (types 10 / 54) ---- */
+
+/* the lot promotion: +8 spent → the first of +10 / +12 still valid takes its place (and is cleared) */
+static void auction_promote(uint8_t *r, uint16_t limit, uint16_t mask)
+{
+    if ((rd16(r + 8) & mask) < limit) return;
+    if ((rd16(r + 10) & mask) < limit) { wr16(r + 8, rd16(r + 10)); wr16(r + 10, 0xffff); }
+    else if ((rd16(r + 12) & mask) < limit) { wr16(r + 8, rd16(r + 12)); wr16(r + 12, 0xffff); }
+}
+
+int career_auction(uint16_t head, uint16_t sched_size, uint8_t *r, const gameworld_t *gw, const ships_ref_t *sh,
+                   const auction_env_t *env)
+{
+    uint8_t ch[16] = { 0 };
+    int ship_lot = rd16(r + 6) == 10;
+    switch (r[20]) {
+    case 0: {
+        wr16(r + 14, 0xe00);
+        r[20] = 1; r[22] = 0;
+        if (r[21] >= gw->town_count) r[21] = (uint8_t)(rd16(r) % gw->town_count);
+        uint8_t *ship = env->ship_new(env->ctx, r + 8, r[21]);
+        wr16(r + 10, 0xffff); wr16(r + 12, 0xffff);
+        uint8_t *tp = town_at(gw, r[21]);
+        env->ship_setup(env->ctx, tp, ship, (tp[0x2c8] & 1) ? gw->tick & 1 : gw->tick & 3);
+        env->ship_prepare(env->ctx, ship);
+        ship[0x3d] |= 4; ship[0] = 0xff; wr16(ship + 4, 0xffff);
+        wr32(ship + 24, (rd32u(ship + 20) * ((((uint32_t)gw->tick + ((int32_t)gw->tick >> 8)) & 0x7f) + 129)) >> 8);
+        env->ship_register(env->ctx, ship);
+        wr32(r, rd32u(r) + 1);
+        return 1;
+    }
+    case 1: {
+        uint16_t w = rd16(r + 14);
+        wr16(r + 14, 0); r[20] = 2;
+        wr32(r, rd32u(r) + w); r[0] = 0;
+        return 1;
+    }
+    case 2: {
+        if (ship_lot) {
+            uint16_t sc = *sh->ship_count;
+            if (rd16(r + 8) >= sc) { auction_promote(r, sc, 0xffff); if (rd16(r + 8) >= *sh->ship_count) return 0; }
+        } else {
+            uint16_t cnt = rd16(town_at(gw, r[21]) + 0x776);
+            auction_promote(r, cnt, 0x7fff);
+            if ((rd16(r + 8) & 0x7fffu) >= rd16(town_at(gw, r[21]) + 0x776)) return 0;
+        }
+        uint8_t *busy = town_at(gw, r[21]) + 0x9a2;
+        if (rd16(busy) < sched_size) { wr32(r, rd32u(r) + 0x100); r[0] = 0; return 1; }
+        wr16(busy, head);
+        uint32_t bit = 1;
+        for (uint16_t m = 0; m < gw->merchant_count; m++) {
+            if (rd16(merch(gw, m) + 8) != 0) continue;
+            if ((uint8_t)bit & r[22]) env->invite(env->ctx, (uint8_t)m, r[21]);
+            bit *= 2;
+        }
+        r[20] = 3;
+        wr32(r, rd32u(r) + 0x100); r[0] = 0;
+        env->window(env->ctx, 0);
+        return 1;
+    }
+    case 3: {
+        wr16(r + 18, 0);
+        wr32(r, rd32u(r) + 1);
+        r[23] = r[21];
+        r[20] = 4;
+        uint16_t p = ship_lot ? env->price_ship(env->ctx, rd16(r + 8))
+                              : env->price_bld(env->ctx, r[21], rd16(r + 8) & 0x7fff, (rd16(r + 8) & 0x8000) != 0);
+        wr16(r + 14, p);
+        int32_t step = 100 * (p / 5000 + 1), lim = p / 25, st = 0;
+        wr16(r + 16, (uint16_t)step);
+        if ((uint16_t)step < lim) {
+            do {
+                if (st == 0) { step *= 2; st = (uint16_t)step < 20000; }
+                else if (st == 1) { step = ((uint16_t)step >> 1) + 2 * step; st = 2; }
+                else { step *= 2; st = 0; }
+            } while ((uint16_t)step < lim);
+            wr16(r + 16, (uint16_t)step);
+        }
+        return 1;
+    }
+    case 4:
+        env->window(env->ctx, 1);
+        /* fall through */
+    case 5: case 6: {
+        int32_t want = rd16(r + 14) + rd16(r + 16);
+        uint16_t M = gw->merchant_count;
+        uint32_t d = rd32u(r);
+        wr32(r, d + 1);
+        uint32_t m = d % M;
+        int32_t n = (rd16(r + 18) >> 1) + r[20] - 64, k;
+        do {
+            if (r[23] != (uint16_t)m) {
+                int32_t v = ship_lot ? env->bid_ship(env->ctx, (uint16_t)m, rd16(r + 8), r[21])
+                                     : env->bid_bld(env->ctx, (uint16_t)m, rd16(r + 8) & 0x7fff, r[21]);
+                if (want <= v) {
+                    wr16(r + 14, (uint16_t)want);
+                    r[23] = (uint8_t)m;
+                    wr16(r + 18, 0);
+                    r[20] = 4;
+                    env->window(env->ctx, 1);
+                    return 1;
+                }
+            }
+            m = (m & 0xffff0000u) | (uint16_t)(m + 1);
+            if (M <= (uint16_t)m) m &= 0xffff0000u;
+            k = n--;
+        } while (k > 0);
+        wr16(r + 18, (uint16_t)(rd16(r + 18) + 1));
+        if (rd16(r + 18) > 0x10) { wr16(r + 18, 0); r[20]++; }
+        return 1;
+    }
+    case 7: {
+        uint16_t M = gw->merchant_count;
+        if (ship_lot) {
+            uint16_t lot = rd16(r + 8);
+            if (lot < *sh->ship_count) {
+                if (r[21] >= gw->town_count) r[21] = (uint8_t)(r[21] % gw->town_count);
+                wr16(r + 8, 0xffff);
+                uint8_t *ship = *sh->ships + lot * SHIP_REC_SIZE;
+                if (r[23] >= M) {
+                    const uint8_t *om = merch(gw, ship[0]);
+                    ch[4] = 46; ch[5] = r[21];
+                    wr16(ch + 8, om[0x1c]); wr16(ch + 0xa, om[0x1d]); wr16(ch + 0xc, rd16(ship + 0x15e));
+                    env->chronicle(env->ctx, ship[0], ch);
+                    ship[0x3c] |= 0x20;
+                    wr16(ship + 0x134, 0);
+                } else {
+                    uint16_t nm;
+                    if (ship[0] >= M) nm = (uint16_t)((gw->tick & 0x3f) + ((((uint16_t)gw->tick + lot) << 8) & 0x3f00));
+                    else {
+                        wr16(ch + 8, rd16(merch(gw, r[23]) + 0x1c));
+                        const uint8_t *om = merch(gw, ship[0]);
+                        ch[4] = (uint8_t)((ship[0] == r[23]) + 44);
+                        ch[5] = r[21];
+                        wr16(ch + 0xa, rd16(ship + 0x15e));
+                        uint16_t pr = rd16(r + 14);
+                        wr16(ch + 0xc, (uint16_t)(9 * pr / 10));
+                        wr16(ch + 0xe, (uint16_t)(pr / 10));
+                        if (rd16(om + 8) == 0) env->chronicle(env->ctx, ship[0], ch);
+                        nm = (uint16_t)(om[0x1d] + (om[0x1c] << 8));
+                    }
+                    if (ship[0] != r[23]) {
+                        ch[4] = 93; ch[5] = r[21];
+                        wr16(ch + 8, nm); wr16(ch + 0xa, rd16(ship + 0x15e));
+                        wr16(ch + 0xc, ship[14] & 3);
+                        wr16(ch + 0xe, (uint16_t)(rd16(r + 14) / 10));
+                        env->chronicle(env->ctx, r[23], ch);
+                    }
+                    uint16_t pr = rd16(r + 14);
+                    env->ship_sell(env->ctx, lot, r[23], 9 * pr / 10, pr, r[21]);
+                }
+                env->window_log(env->ctx, r[23], lot, rd16(r + 14), r[21], 0);
+                env->window(env->ctx, 1);
+            }
+            if (rd16(r + 8) >= *sh->ship_count) {
+                auction_promote(r, *sh->ship_count, 0xffff);
+                if (rd16(r + 8) >= *sh->ship_count) { r[20] = 8; wr32(r, rd32u(r) | 0xffu); return 1; }
+            }
+        } else {
+            if (r[21] >= gw->town_count) r[21] = (uint8_t)(r[21] % gw->town_count);
+            uint16_t lot = rd16(r + 8) & 0x7fff;
+            uint8_t *tp = town_at(gw, r[21]);
+            if (lot < rd16(tp + 0x776)) {
+                wr16(r + 8, 0xffff);
+                uint8_t *b = bld_at(tp, lot);
+                if (r[23] >= M) {
+                    if (b[2] < M) {
+                        ch[4] = 126; ch[5] = r[21];
+                        wr16(ch + 8, rd16(merch(gw, b[2]) + 0x1c));
+                        env->chronicle(env->ctx, b[2], ch);
+                    }
+                } else {
+                    if (b[2] < M) {
+                        const uint8_t *om = merch(gw, b[2]);
+                        ch[8] = om[0x1c]; ch[9] = om[0x1d];
+                        if (b[2] == r[23]) ch[4] = 125;
+                        else { ch[4] = 118; wr16(ch + 0xa, rd16(merch(gw, r[23]) + 0x1c)); }
+                        ch[5] = r[21];
+                        ch[0xd] = b[3];
+                        wr16(ch + 0xe, (uint16_t)(rd16(r + 14) / 100));
+                        env->chronicle(env->ctx, b[2], ch);
+                    }
+                    if (r[23] < M && b[2] != r[23]) {
+                        ch[4] = 127; ch[5] = r[21];
+                        ch[0xd] = b[3];
+                        wr16(ch + 0xe, (uint16_t)(rd16(r + 14) / 100));
+                        wr16(ch + 8, rd16(merch(gw, r[23]) + 0x1c));
+                        const uint8_t *om = merch(gw, b[2]);
+                        ch[0xa] = om[0x1c]; ch[0xb] = om[0x1d];
+                        env->chronicle(env->ctx, r[23], ch);
+                    }
+                    uint16_t pr = rd16(r + 14);
+                    env->bld_sell(env->ctx, tp, lot, (uint32_t)(pr & 0xff00u) | r[23], pr, 9 * pr / 10);
+                }
+                env->window_log(env->ctx, r[23], lot, rd16(r + 14), r[21], 1);
+                env->window(env->ctx, 1);
+            }
+            uint16_t cnt = rd16(tp + 0x776);
+            auction_promote(r, cnt, 0x7fff);
+            if ((rd16(r + 8) & 0x7fffu) >= rd16(tp + 0x776)) { r[20] = 8; wr32(r, rd32u(r) | 0xffu); return 1; }
+        }
+        r[20] = 3;
+        wr32(r, rd32u(r) + 25);
+        return 1;
+    }
+    case 8: {
+        uint8_t *busy = town_at(gw, r[21]) + 0x9a2;
+        if (rd16(busy) == head) wr16(busy, 0xffff);
+        env->window(env->ctx, 2);
+        return 0;
+    }
+    default:
+        return 0;
+    }
+}
