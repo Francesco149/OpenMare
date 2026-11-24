@@ -703,4 +703,20 @@ typedef struct {
 void career_ai_fleet(uint8_t *rec, const gameworld_t *gw, const uint8_t *ships, uint16_t ship_count, uint32_t ops_gate,
                      const ai_fleet_env_t *env);
 
+/* FUN_004de4f0 (thiscall the scheduler) — an AI merchant founds an office (scheduler type 42; the dispatcher re-sorts
+ * it). The founder: per merchant from the last down, money +0 ≥ v (u32; v starts at 40,000 and becomes the best
+ * ratio), AI (+8 ≠ 0, not & 4), fewer than 6 offices (+0xc list, office +0x2c8 links): r = money / offices (money when
+ * none); r > v → the founder, v := r. None → due += 0x1500. Else the town: per town with +0x76c & 0x100, over its
+ * offices (+0x784 list, office +0x2ca links; o = their count): for an AI owner (+0x2c4) Σ items (+0x2cc list, 20-byte
+ * GAME_WORLD+0x70 entries, next +8) +4 → a, +0xc → b; b == 0 or a / 7 ≥ b / 10 → w = 1000 · #{18 wares: u16 town
+ * +0x878 + 16k > 1000} (÷ o when o ≠ 0); the first strict maximum (from 0) wins. None → due += 0x2400; else
+ * 0x5308a0(GAME_WORLD, founder, town, 1) and due += 72 · (town + founder + 120). */
+typedef struct {
+    void *ctx;
+    void (*found)(void *ctx, uint16_t merchant, uint16_t town);   /* 0x5308a0(GAME_WORLD, merchant, town, 1) */
+} ai_office_env_t;
+#define SCHED_TYPE_AI_OFFICE 42u
+void career_ai_office(uint8_t *rec, const gameworld_t *gw, const uint8_t *items, uint16_t item_count,
+                      const ai_office_env_t *env);
+
 #endif

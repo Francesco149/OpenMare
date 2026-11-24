@@ -135,6 +135,9 @@ static int af_pick(void *c, uint8_t *town, uint8_t kind, uint32_t m)
 { (void)c; (void)town; (void)kind; (void)m; return ++af_calls == af_town; }
 static void af_submit(void *c, const uint32_t op[5]) { (void)c; memcpy(af_op, op, sizeof af_op); af_ops++; }
 
+static uint32_t ao_m, ao_t;
+static void ao_found(void *c, uint16_t m, uint16_t t) { (void)c; ao_m = m; ao_t = t; }
+
 int main(void)
 {
     printf("test_career: the Hanse score (FUN_004f73d0), the held mission (FUN_004ec694)\n");
@@ -1008,6 +1011,37 @@ int main(void)
         af_calls = 0;
         career_ai_fleet(R, &g, SH, 4, 0, &env);
         EXPECT(rd32t(R) == 0x5d00 && af_calls == 0, "ai fleet: enough ships, due + 0x1500");
+    }
+    {   /* FUN_004de4f0 an AI merchant founds an office (type 42) */
+        static uint8_t TT[2 * GAMEWORLD_TOWN_STRIDE], TM[3 * GAMEWORLD_MERCHANT_STRIDE], TO[3 * GAMEWORLD_OFFICE_STRIDE], IT[2 * 20], R[SCHED_REC];
+        gameworld_t g = { 0 };
+        g.towns = TT; g.merchants = TM; g.offices = TO; g.town_count = 2; g.merchant_count = 3; g.offices_count = 3;
+        uint8_t *m1 = TM + GAMEWORLD_MERCHANT_STRIDE, *m2 = TM + 2 * GAMEWORLD_MERCHANT_STRIDE;
+        w32(TM, 0, 900000); w16(TM, 8, 0); w16(TM, 0xc, 0xffff);                    /* human: never */
+        w32(m1, 0, 100000); w16(m1, 8, 1); w16(m1, 0xc, 0xffff);                    /* no office: r = 100,000 */
+        w32(m2, 0, 150000); w16(m2, 8, 1); w16(m2, 0xc, 1);                         /* 2 offices: r = 75,000 */
+        w16(TO + GAMEWORLD_OFFICE_STRIDE, 0x2c8, 2); w16(TO + 2 * GAMEWORLD_OFFICE_STRIDE, 0x2c8, 0xffff);
+        /* town 0: Hanse, one AI office (m2) with items a = 70, b = 100 → 10 ≥ 10 ok, 3 wares > 1000 → 3000 / 1 */
+        w32(TT, 0x76c, 0x100); w16(TT, 0x784, 1); w16(TO + GAMEWORLD_OFFICE_STRIDE, 0x2ca, 0xffff);
+        w16(TO + GAMEWORLD_OFFICE_STRIDE, 0x2c4, 2); w16(TO + GAMEWORLD_OFFICE_STRIDE, 0x2cc, 0);
+        w16(IT, 4, 70); w16(IT, 0xc, 100); w16(IT, 8, 0xffff);
+        for (int k = 0; k < 3; k++) w16(TT, 0x878 + 16 * k, 1001);
+        /* town 1: Hanse, no offices, 2 wares > 1000 → 2000 */
+        uint8_t *t1 = TT + GAMEWORLD_TOWN_STRIDE;
+        w32(t1, 0x76c, 0x100); w16(t1, 0x784, 0xffff); w16(t1, 0x878, 5000); w16(t1, 0x878 + 16, 5000);
+        ao_m = ao_t = 0xffff;
+        ai_office_env_t env = { 0, ao_found };
+        memset(R, 0, sizeof R);
+        career_ai_office(R, &g, IT, 1, &env);
+        EXPECT(ao_m == 1 && ao_t == 0 && rd32t(R) == 72u * 121u, "ai office: m %u town %u due %u", ao_m, ao_t, rd32t(R));
+        w16(IT, 4, 69);                                                             /* 9 < 10 → town 0 skipped */
+        memset(R, 0, sizeof R);
+        career_ai_office(R, &g, IT, 1, &env);
+        EXPECT(ao_m == 1 && ao_t == 1 && rd32t(R) == 72u * 122u, "ai office: town 1");
+        w32(m1, 0, 30000); w32(m2, 0, 70000);                                       /* 35,000 < 40,000 */
+        ao_m = 0xffff; memset(R, 0, sizeof R);
+        career_ai_office(R, &g, IT, 1, &env);
+        EXPECT(ao_m == 0xffff && rd32t(R) == 0x1500, "ai office: nobody rich enough");
     }
     printf("test_career: %d/%d checks passed\n", checks - fails, checks);
     return fails != 0;

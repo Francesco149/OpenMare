@@ -2433,3 +2433,49 @@ void career_ai_fleet(uint8_t *rec, const gameworld_t *gw, const uint8_t *ships, 
     uint32_t op[5] = { 44, kind, best, t, 1 };
     env->op_submit(env->ctx, op);
 }
+
+/* ---- FUN_004de4f0 an AI merchant founds an office (type 42) ---- */
+
+void career_ai_office(uint8_t *rec, const gameworld_t *gw, const uint8_t *items, uint16_t item_count,
+                      const ai_office_env_t *env)
+{
+    uint32_t v = 40000, founder = 0xffff;
+    for (uint32_t m = gw->merchant_count; m > 0;) {
+        const uint8_t *mp = merch(gw, --m);
+        uint32_t money = rd32u(mp);
+        uint16_t fl = rd16(mp + 8);
+        if (money < v || fl == 0 || (fl & 4)) continue;
+        uint32_t n = 0;
+        for (uint16_t o = rd16(mp + 0xc); o < gw->offices_count; o = rd16(office_p(gw, o) + 0x2c8)) n++;
+        if (n >= 6) continue;
+        uint32_t r = n ? money / n : money;
+        if (r > v) { v = r; founder = m; }
+    }
+    if (founder >= gw->merchant_count) { wr32(rec, rd32u(rec) + 0x1500u); return; }
+    uint32_t best = 0, town = 0xffff;
+    for (uint32_t t = 0; t < gw->town_count; t++) {
+        const uint8_t *tp = town_at(gw, t);
+        if (!(rd32u(tp + 0x76c) & 0x100)) continue;
+        uint32_t a = 0, b = 0, o = 0;
+        for (uint16_t f = rd16(tp + 0x784); f < gw->offices_count;) {
+            const uint8_t *fp = office_p(gw, f);
+            if (rd16(merch(gw, rd16(fp + 0x2c4)) + 8) != 0)
+                for (uint16_t i = rd16(fp + 0x2cc); i < item_count;) {
+                    const uint8_t *ip = items + i * 20u;
+                    i = rd16(ip + 8);
+                    a += rd16(ip + 4);
+                    b += rd16(ip + 0xc);
+                }
+            o++;
+            f = rd16(fp + 0x2ca);
+        }
+        if (b != 0 && a / 7 < b / 10) continue;
+        uint32_t w = 0;
+        for (int k = 0; k < 18; k++) if (rd16(tp + 0x878 + 16 * k) > 1000) w += 1000;
+        if (o) w /= o;
+        if (best < w) { best = w; town = t; }
+    }
+    if (town >= gw->town_count) { wr32(rec, rd32u(rec) + 0x2400u); return; }
+    env->found(env->ctx, (uint16_t)founder, (uint16_t)town);
+    wr32(rec, rd32u(rec) + 72u * (town + founder + 120u));
+}

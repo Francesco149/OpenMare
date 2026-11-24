@@ -2096,6 +2096,35 @@ static int __attribute__((thiscall)) w_ai_fleet(void *sched)
     return 0;
 }
 
+/* ---- FUN_004de4f0 an AI merchant founds an office (scheduler type 42, src/career.c) ----
+ * __thiscall on the scheduler. The office creation 0x5308a0(GAME_WORLD, m, town, 1) stays retail (IDA's edi arg is
+ * not read: the prologue overwrites it). */
+typedef struct { void *sched; } ao_ctx_t;
+static void ao_found(void *c, uint16_t m, uint16_t town)
+{ (void)c; ((int (__attribute__((thiscall)) *)(void *, int, int, int))(uintptr_t)0x5308a0u)((void *)0x6de4a0u, m, town, 1); }
+static void ao_port(void *c)
+{
+    const uint8_t *b = ((ao_ctx_t *)c)->sched;
+    uint8_t *r = (uint8_t *)(uintptr_t)*(const uint32_t *)b + *(const uint16_t *)(b + 8) * SCHED_REC;
+    gameworld_t gw = gw_view(); gw.town_count = G32(0x6de4a0u + 0x10);
+    ai_office_env_t env = { c, ao_found };
+    career_ai_office(r, &gw, (const uint8_t *)(uintptr_t)G32(0x6de4a0u + 0x70), G16(0x6de4a6u), &env);
+}
+static void ao_retail(void *c) { ((int (__attribute__((thiscall)) *)(void *))(uintptr_t)0x4de4f0u)(((ao_ctx_t *)c)->sched); }
+static int __attribute__((thiscall)) w_ai_office(void *sched)
+{
+    hook_t *h = rh_hook_find("career_ai_office");
+    h->calls++;
+    ao_ctx_t c = { sched };
+    if (h->mode == 2) { ao_port(&c); return 0; }
+    if (rh_in_shadow()) { ao_retail(&c); return 0; }
+    char why[512];
+    int d = rh_shadow_ex(h->name, ao_retail, ao_port, &c, why, sizeof why);
+    if (d > 0) rh_hook_diverged(h, "f%u — %s", g_frame, why);
+    else if (d < 0) { h->skipped++; rh_log("%s skipped (f%u): %s\n", h->name, g_frame, why); }
+    return 0;
+}
+
 static hook_t HOOKS[] = {
     { "econ_price_sell", 0x52e1d0u, (void *)w_econ_sell, (void *)w_econ_sell, 0, 0, 0, 0, "" },
     { "econ_price_buy",  0x52e430u, (void *)w_econ_buy,  (void *)w_econ_buy,  0, 0, 0, 0, "" },
@@ -2146,6 +2175,7 @@ static hook_t HOOKS[] = {
     { "career_pirate_spawn", 0x4e2634u, (void *)w_pirate_spawn, (void *)w_pirate_spawn, 0, 0, 0, 0, "" },
     { "career_time_scale", 0x4dea20u, (void *)w_time_scale, (void *)w_time_scale, 0, 0, 0, 0, "" },
     { "career_ai_fleet", 0x4de790u, (void *)w_ai_fleet, (void *)w_ai_fleet, 0, 0, 0, 0, "" },
+    { "career_ai_office", 0x4de4f0u, (void *)w_ai_office, (void *)w_ai_office, 0, 0, 0, 0, "" },
     /* the save writer (rh_wwcheck.c): shadow = compare-after thunk, replace = the port */
     { "ww_pat", 0x549cc0u, (void *)rh_ww_pat, (void *)rh_wwr_pat, 0, 0, 0, 0, "", 0 },
     { "ww_pat_size", 0x549c60u, (void *)rh_ww_pat_size, (void *)rh_wwr_patsz, 0, 0, 0, 0, "", 0 },
