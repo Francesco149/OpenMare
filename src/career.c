@@ -1999,3 +1999,46 @@ int career_debt(uint8_t *rec, uint16_t idx, const gameworld_t *gw, uint8_t *ship
     wr32(rec, rd32u(rec) + 0xa00u);
     return 1;
 }
+
+/* ---- FUN_004db330 immigrants (type 0) ---- */
+
+int career_immigrants(uint8_t *rec, const gameworld_t *gw, const uint8_t *town_rows, const uint8_t *sites, uint32_t net,
+                      uint32_t ops_gate, const immigrants_env_t *env)
+{
+    uint32_t n = gw->town_count;
+    if (rec[16] < n) {
+        uint8_t *t = town_at(gw, rec[16]);
+        wr16(t + 0x996, (uint16_t)(rd16(t + 0x996) + 1));
+        wr32(t + 0x1c, rd32u(t + 0x1c) + rd32u(rec + 12));
+    }
+    if (ops_gate) return 0;
+    uint32_t pop = 0, base = 0;
+    for (uint32_t i = n; (int32_t)i > 0; i--) {
+        pop += rd32u(town_at(gw, i - 1) + 0x1c);
+        base += rd32u(town_at(gw, i - 1) + 0x328);
+    }
+    int32_t want = (int32_t)(base * 40u);
+    wr32(rec + 12, want > (int32_t)pop ? (uint32_t)want - pop : 0);
+    wr32(rec + 8, rd32u(rec) + 0xa00u);
+    wr32(rec + 8, rd32u(rec + 8) + ((uint32_t)env->rand(env->ctx) & 0x3ff));
+    uint32_t dist[5] = { 0xffffffffu, 0xffffffffu, 0xffffffffu, 0xffffffffu, 0 }, idx[5] = { 0, 0, 0, 0, 0 };
+    for (int32_t i = (int32_t)n; i > 0;) {
+        i--;
+        const uint8_t *site = sites + 52u * town_rows[i];
+        uint32_t dy = 1500u - rd32u(site + 4), x = rd32u(site);
+        uint32_t d = x * x + dy * dy;
+        for (int k = 3; k >= 0; k--)
+            if (dist[k] > d) {
+                dist[k + 1] = dist[k]; idx[k + 1] = idx[k];
+                idx[k] = (uint32_t)i; dist[k] = d;
+            }
+    }
+    rec[16] = (uint8_t)idx[env->rand(env->ctx) & 3];
+    if (net & 0xc) {
+        uint32_t op[5] = { 131, rd32u(rec + 8), rd32u(rec + 12), rec[16], 0 };
+        env->op_submit(env->ctx, op);
+        return 0;
+    }
+    wr32(rec, rd32u(rec + 8));
+    return 1;
+}

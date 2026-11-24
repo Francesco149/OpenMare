@@ -94,6 +94,10 @@ static uint8_t *db_office(void *c, uint16_t m, uint16_t t) { (void)c; (void)m; (
 static int32_t db_price(void *c, uint32_t g, uint32_t t, int32_t a) { (void)c; (void)g; (void)t; return a * 10; }
 static void db_seized(void *c, uint8_t *s) { (void)c; (void)s; db_n[2]++; }
 
+static int32_t im_r[2]; static int im_ri, im_ops;
+static int32_t im_rand(void *c) { (void)c; return im_r[im_ri++ & 1]; }
+static void im_op(void *c, const uint32_t op[5]) { (void)c; (void)op; im_ops++; }
+
 int main(void)
 {
     printf("test_career: the Hanse score (FUN_004f73d0), the held mission (FUN_004ec694)\n");
@@ -767,6 +771,25 @@ int main(void)
         r = career_debt(R, 7, &g, DS, 2, &env);
         EXPECT(r == 1 && R[18] == 0 && db_chr[4] == 18 && rd16t(db_chr + 10) == 1349 && db_chr[12] == 2 && db_chr[14] == 10, "debt: reminder %u %u %u",
                rd16t(db_chr + 10), db_chr[12], db_chr[14]);
+    }
+    {   /* FUN_004db330 immigrants (type 0) */
+        static uint8_t IT[5 * GAMEWORLD_TOWN_STRIDE], SITES[5 * 52], R[SCHED_REC];
+        uint8_t ROWS[5] = { 0, 1, 2, 3, 4 };
+        gameworld_t g = { 0 };
+        g.towns = IT; g.town_count = 5;
+        /* site y: town 0 far, towns 1..4 at distance 0, 100², 10², 50² from (0, 1500) */
+        int32_t ys[5] = { 0, 1500, 1400, 1490, 1450 };
+        for (int i = 0; i < 5; i++) { w32(SITES + 52 * i, 4, (uint32_t)ys[i]); w32(IT + i * GAMEWORLD_TOWN_STRIDE, 0x1c, 1000); w32(IT + i * GAMEWORLD_TOWN_STRIDE, 0x328, 50); }
+        immigrants_env_t env = { 0, im_rand, im_op };
+        memset(R, 0, sizeof R); w32(R, 0, 0x10000); w32(R, 12, 30); R[16] = 2;
+        im_r[0] = 0x7ff; im_r[1] = 2; im_ri = 0;
+        int r = career_immigrants(R, &g, ROWS, SITES, 0, 0, &env);
+        /* the 4 nearest by distance: 1 (0), 3 (100), 4 (2500), 2 (10000) → slot 2 = town 4 */
+        EXPECT(r == 1 && rd32t(IT + 2 * GAMEWORLD_TOWN_STRIDE + 0x1c) == 1030 && rd16t(IT + 2 * GAMEWORLD_TOWN_STRIDE + 0x996) == 1 &&
+               rd32t(R + 12) == 40 * 250 - 5030 && rd32t(R + 8) == 0x10000 + 0xa00 + 0x3ff && R[16] == 4 && rd32t(R) == rd32t(R + 8),
+               "immigrants: +12 %u, town %u", rd32t(R + 12), R[16]);
+        im_ops = 0; im_ri = 0;
+        EXPECT(career_immigrants(R, &g, ROWS, SITES, 4, 0, &env) == 0 && im_ops == 1, "immigrants: network op");
     }
     printf("test_career: %d/%d checks passed\n", checks - fails, checks);
     return fails != 0;

@@ -1102,6 +1102,13 @@ days later (a human or a merchant lender) or dropped (an AI owing the town). Qui
 only the LOW WORD of the money in the chronicle 19. Evidence: rhost shadow on bunker 47 calls / 5 scenarios (rd-loan,
 rd-loan-default, rd-grant-loan, rd-hanse-measure, rd-trial-acquit), 0 divergences.
 
+## Immigrants: the type-0 handler `0x4db330` ported (2026-11-24, `src/career.c`)
+
+One standing record brings people: on its due tick +12 people join town +16 (+0x1c += +12, the arrivals counter
++0x996 += 1); the next wave is 40·Σ town+0x328 − Σ town+0x1c people (0 when not positive), due 10 days + rand & 0x3ff
+ticks on, to one of the 4 towns whose site lies nearest the map point (0, 1500) (rand & 3). A network game sends op
+131 instead. Evidence: rhost shadow on bunker 68 calls / 5 scenarios, 0 divergences.
+
 ## A pirate hideout attacked and lost (Alderman mission kind 3; probe wave 19, 2026-11-17: rd-pirate-hideout)
 
 `save:a6ddc058987c` (9 Oct 1347, `+0x37` = 2) → `save:dbc28cae2241` (`hideout`, 13 Nov 1347, failed; `+0x37` 2).

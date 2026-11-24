@@ -504,4 +504,21 @@ typedef struct {
 /* `ships` = SHIPS+4 (the 0x180-byte records), `ship_count` = SHIPS+0xf4; `idx` = the record's index. */
 int career_debt(uint8_t *rec, uint16_t idx, const gameworld_t *gw, uint8_t *ships, uint16_t ship_count, const debt_env_t *env);
 
+/* FUN_004db330 (stdcall rec; retn 4) — immigrants (scheduler type 0), the dispatcher's case 0. Returns 1 (keep) or 0
+ * (free). Record: +8 the next due, +12 the number of people, +16 the town. +16 < the town count: town +0x996 u16
+ * (arrivals) += 1, town +0x1c += +12. ops_gate → 0. Then +12 := 40·Σ town +0x328 − Σ town +0x1c (i32 sums; 0 when not
+ * positive), +8 := due + 0xa00 + (rand & 0x3ff), and +16 := one of the 4 towns whose site (0x6ddbb0[row]) is nearest
+ * the point (0, 1500) — d = x² + (1500 − y)² (u32), towns walked from the last, a strict-less insertion — picked by rand
+ * & 3 (4 slots start as town 0 at distance 0xffffffff). A network game (net & 0xc): the op 131 {+8, +12, +16} → 0;
+ * else due := +8 → 1. */
+typedef struct {
+    void *ctx;
+    int32_t (*rand)(void *ctx);                                          /* the CRT's _rand 0x639c03 */
+    void (*op_submit)(void *ctx, const uint32_t op[5]);                  /* 0x54aa70(0x6df2f0, op) */
+} immigrants_env_t;
+#define SCHED_TYPE_IMMIGRANTS 0u
+/* `town_rows` = GAME_WORLD+0x18 (the town → site row bytes), `sites` = 0x6ddbb0 (52-byte entries: i32 x +0, y +4). */
+int career_immigrants(uint8_t *rec, const gameworld_t *gw, const uint8_t *town_rows, const uint8_t *sites, uint32_t net,
+                      uint32_t ops_gate, const immigrants_env_t *env);
+
 #endif

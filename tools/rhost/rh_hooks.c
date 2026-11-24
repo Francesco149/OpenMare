@@ -1721,6 +1721,36 @@ static int __attribute__((thiscall)) w_debt(void *sched, uint8_t *rec)
     return c.ret;
 }
 
+/* ---- FUN_004db330 immigrants (scheduler type 0, src/career.c) ----
+ * __stdcall (rec = the head record), retn 4; eax 0 / 1 (the dispatcher's case 0). Writes the record and the town; rand
+ * and the op are retail's own calls. */
+typedef struct { uint8_t *rec; int ret; } im_ctx_t;
+static int im_port_run(im_ctx_t *t)
+{
+    gameworld_t gw = gw_view();
+    gw.town_count = G32(0x6de4a0u + 0x10);
+    immigrants_env_t env = { t, tr_rand, hf_op_submit };
+    return career_immigrants(t->rec, &gw, (const uint8_t *)0x6de4b8u, (const uint8_t *)0x6ddbb0u, G32(0x6df2f0u), G32(0x6df31cu), &env);
+}
+static int g_im_port_ret;
+static void im_retail(void *c) { im_ctx_t *t = c; t->ret = ((int (__attribute__((stdcall)) *)(void *))(uintptr_t)0x4db330u)(t->rec); }
+static void im_port(void *c) { g_im_port_ret = im_port_run(c); }
+static int __attribute__((stdcall)) w_immigrants(uint8_t *rec)
+{
+    hook_t *h = rh_hook_find("career_immigrants");
+    h->calls++;
+    im_ctx_t c = { rec, 0 };
+    if (h->mode == 2) return im_port_run(&c);
+    if (rh_in_shadow()) { im_retail(&c); return c.ret; }
+    uint32_t town = rec[16], n = *(const uint32_t *)(rec + 12);
+    char why[512];
+    int d = rh_shadow_ex(h->name, im_retail, im_port, &c, why, sizeof why);
+    if (d > 0) rh_hook_diverged(h, "town %u people %u — %s", town, n, why);
+    else if (d == 0 && c.ret != g_im_port_ret) rh_hook_diverged(h, "town %u: returns retail %d port %d", town, c.ret, g_im_port_ret);
+    else if (d < 0) { h->skipped++; rh_log("%s skipped (f%u town %u): %s\n", h->name, g_frame, town, why); }
+    return c.ret;
+}
+
 static hook_t HOOKS[] = {
     { "econ_price_sell", 0x52e1d0u, (void *)w_econ_sell, (void *)w_econ_sell, 0, 0, 0, 0, "" },
     { "econ_price_buy",  0x52e430u, (void *)w_econ_buy,  (void *)w_econ_buy,  0, 0, 0, 0, "" },
@@ -1757,6 +1787,7 @@ static hook_t HOOKS[] = {
     { "career_extra_tax", 0x4eab94u, (void *)w_extra_tax, (void *)w_extra_tax, 0, 0, 0, 0, "" },
     { "career_trial", 0x4e5b84u, (void *)w_trial, (void *)w_trial, 0, 0, 0, 0, "" },
     { "career_debt", 0x4db4e0u, (void *)w_debt, (void *)w_debt, 0, 0, 0, 0, "" },
+    { "career_immigrants", 0x4db330u, (void *)w_immigrants, (void *)w_immigrants, 0, 0, 0, 0, "" },
     /* the save writer (rh_wwcheck.c): shadow = compare-after thunk, replace = the port */
     { "ww_pat", 0x549cc0u, (void *)rh_ww_pat, (void *)rh_wwr_pat, 0, 0, 0, 0, "", 0 },
     { "ww_pat_size", 0x549c60u, (void *)rh_ww_pat_size, (void *)rh_wwr_patsz, 0, 0, 0, 0, "", 0 },
