@@ -149,8 +149,9 @@ deterministic; port functions are verified against it on identical state.
   `0x4de4f0`, 25 `0x4e8e24`, 16 `0x4e63e4`, 34 `0x4db7c0`, 22 `0x4e8234`, 30 `0x4dfd44`, 31 `0x4e0334`, 46 `0x4e9a94`, 15
   `0x4e5664`, 28 `0x4e9094` — shadow 0 divergences each; replace on bunker (pure == hybrid, 10 scenarios) through
   type 31; and pure == hybrid on 10 more (sieges, plague, auctions, votes) with every hook through the auction
-  replacing except career_plague (REPLACE_EXCLUDE: heap call-depth residue, in-process-retail-host.md). Quirks #115–#117. **Windows corpus --check --hybrid with them: pending** (the box sat at 13–25 sshd).
-- ☐ **★ NEXT:** the Windows hybrid (scratchpad hy2.sh waits for sshd ≤ 10). Port the rest of the dispatcher table hit by
+  replacing except career_plague (REPLACE_EXCLUDE: heap call-depth residue, in-process-retail-host.md). Quirks #115–#117. **Windows corpus --check --hybrid with them (all but career_plague, REPLACE_EXCLUDE): 94/94 PASS** (batch
+  20261124-133655-corpus).
+- ☐ **★ NEXT:** port the rest of the dispatcher table hit by
   the corpus: 0x12 `0x4e6a54` (4 KB) and 0xe `0x4e4a44` (3 KB: the game-goal / game-over checker — end popups and
   videos with register-junk args; seam them as whole retail sequences); the mission script `0x4ecf64` last. (Done
   since: 37 / 38 the building tear-downs, 10 / 54 the auctions — shadow 0 divergences.) Probes: a jail term (crime 15 = a

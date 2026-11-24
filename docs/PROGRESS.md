@@ -21,7 +21,8 @@ candidate milestones are. Engine specifics belong in
   pushes and the callee's `retn`), and `0x5308a0`'s `edi` input is spurious.
 - **Then:** 37 `0x4e1b84` / 38 `0x4e1e54` (building tear-downs) and 10 / 54 `0x4e2cd4` (auctions: 348 shadow calls / 5
   scenarios, 0 divergences; IDA's `0x5256f0` prototype had 5 args, the asm pushes 4).
-- **Windows:** the hybrid with these hooks waits on the sshd guard (13–25 sshd, siblings busy).
+- **Windows:** corpus --check --hybrid with every hook (career_plague excluded: REPLACE_EXCLUDE) — 94/94 PASS, batch
+  20261124-133655-corpus (after ~1.5 h waiting on the sshd guard at 13–25).
 
 ## 2026-11-24 (later) — eight more scheduler cases; the Windows bless + hybrid PASS
 
