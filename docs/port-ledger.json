@@ -6,17 +6,17 @@
   "non_thunk_functions": 7235,
   "engine_proper_functions": 5527,
   "library_tail_functions": 1708,
-  "tested": 412,
+  "tested": 413,
   "ported": 45,
-  "unported": 6778,
+  "unported": 6777,
   "orphan_refs_not_in_function_table": 38,
-  "touched": 457,
+  "touched": 458,
   "pct_touched": 7.9,
-  "pct_tested": 7.1,
-  "engine_proper_touched": 438,
+  "pct_tested": 7.2,
+  "engine_proper_touched": 439,
   "bytes_total": 2165454,
-  "bytes_touched": 235808,
-  "pct_bytes_touched": 10.9
+  "bytes_touched": 237364,
+  "pct_bytes_touched": 11.0
  },
  "orphan_refs": [
   "0x004027",
@@ -25724,8 +25724,11 @@
    "size": 1556,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/career.c",
+    "src/career.h"
+   ]
   },
   {
    "va": "0x4ea0d4",

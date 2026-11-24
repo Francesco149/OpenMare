@@ -155,6 +155,9 @@ static int32_t ss_rand(void *c) { (void)c; return ++ss_r; }
 static void ss_submit(void *c, const uint32_t op[5]) { (void)c; memcpy(ss_op, op, 20); ss_ops++; }
 static uint8_t *ss_alloc(void *c, uint32_t due) { (void)c; uint8_t *n = ss_pool + 24 * (1 + ss_allocs++); memset(n, 0, 24); memcpy(n, &due, 4); return n; }
 
+static int cv_notices;
+static void cv_notice(void *c, uint8_t m, uint8_t t) { (void)c; (void)m; (void)t; cv_notices++; }
+
 int main(void)
 {
     printf("test_career: the Hanse score (FUN_004f73d0), the held mission (FUN_004ec694)\n");
@@ -1225,6 +1228,28 @@ int main(void)
         g.clockword = 0x140; ss_ops = 0;
         r = career_siege_start(&sr, 0, &g, fl, 0, 0, 0, &env);
         EXPECT(r == 0 && ss_ops == 1 && ss_op[0] == 126, "siege start: too late → op 126, freed");
+    }
+    {   /* FUN_004e9a94 a town council's vote (type 46) */
+        static uint8_t TT[1 * GAMEWORLD_TOWN_STRIDE], TM[1 * GAMEWORLD_MERCHANT_STRIDE], POOL[3 * SCHED_REC];
+        static uint8_t *pool_p = POOL; static int32_t lock = 1; static uint16_t head = 0;
+        gameworld_t g = { 0 };
+        g.towns = TT; g.merchants = TM; g.town_count = 1; g.merchant_count = 1; g.tick = 0x5000;
+        sched_ref_t sr = { &pool_p, &lock, &head };
+        memset(POOL, 0, sizeof POOL);
+        uint8_t *r = POOL; w32(r, 0, 0x5000); r[12] = 0; r[13] = 2; r[22] = 0xff;
+        for (int i = 0; i < 4; i++) TT[0x6dc + i] = 0xff;
+        TT[0x6f1] = 0; TM[0x39c] = 5;                                   /* the mayor (merchant 0), rank 5 → −2 */
+        w32(TT, 0x2d4, 300); w16(TT, 0x9a0, 0);                         /* q = 812 → y = (812 · 20) >> 10 = 15 */
+        dv_n = 0; cv_notices = 0;
+        vote_env_t env = { 0, cv_notice, 0, 0, 0, dv_chron, ss_alloc };
+        int ret = career_council_vote(&sr, &g, &env);
+        EXPECT(ret == 1 && cv_notices == 1 && r[15] == 5 && r[14] == 15 && r[19] == 1 && rd32t(r) == 0x5004,
+               "vote: setup %d %d", (int8_t)r[14], (int8_t)r[15]);
+        int n = 0;
+        while (ret == 1 && n < 100) { g.tick = rd32t(r); ret = career_council_vote(&sr, &g, &env); n++; }
+        /* 20 votes: +16 15 yes / +17 5 no → passed: +0x9a0 += 10 */
+        EXPECT(ret == 0 && r[16] == 15 && r[17] == 5 && rd16t(TT + 0x9a0) == 10 && dv_n == 1 && dv_rec[4] == 107 &&
+               rd16t(dv_rec + 0xc) == (5 | 15 << 8), "vote: %u yes %u no after %d steps", r[16], r[17], n);
     }
     printf("test_career: %d/%d checks passed\n", checks - fails, checks);
     return fails != 0;

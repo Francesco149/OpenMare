@@ -2303,6 +2303,53 @@ static int __attribute__((thiscall)) w_siege_start(void *sched, uint32_t idx)
     return c.ret;
 }
 
+/* ---- FUN_004e9a94 a town council's vote (scheduler type 46, src/career.c) ----
+ * __thiscall on the scheduler → 0 / 1. The notice's 5th arg is retail's eax: the merchant pointer's high word with
+ * the town in the low word (`xor ax, ax; mov al, cl`), rebuilt here. */
+typedef struct { void *sched; int ret; } cv_ctx_t;
+static int g_cv_port_ret;
+static void cv_notice(void *c, uint8_t m, uint8_t town)
+{
+    (void)c;
+    uint32_t mp = G32(0x6de4a0u + 0x78) + m * GAMEWORLD_MERCHANT_STRIDE;
+    int a5 = (int)((mp & 0xffff0000u) | town);
+    ((void (__attribute__((thiscall)) *)(void *, int, int, int, int, int, int))(uintptr_t)0x548ca0u)((void *)0x6df2f0u, m, 0, 0, a5, 0x20, a5);
+}
+static uint32_t cv_wall_pct(void *c, uint8_t *town)
+{ (void)c; return ((uint32_t (__attribute__((thiscall)) *)(void *))(uintptr_t)0x4fac70u)(town + 0x7a4); }
+static void cv_wall_build(void *c, uint8_t *town, uint32_t k)
+{ (void)c; ((void (__attribute__((thiscall)) *)(void *, int))(uintptr_t)0x522b20u)(town, (int)k); }
+static void cv_measure3(void *c, uint8_t *town, uint8_t lv)
+{ (void)c; ((void (__attribute__((thiscall)) *)(void *, int))(uintptr_t)0x52a150u)(town, lv); }
+static uint8_t *cv_alloc(void *c, uint32_t due)
+{ (void)c; return ((uint8_t *(__attribute__((thiscall)) *)(void *, int))(uintptr_t)0x4d8cf0u)((void *)0x6dd73cu, (int)due); }
+static int cv_port_run(cv_ctx_t *t)
+{
+    uint8_t *b = t->sched;
+    sched_ref_t sr = { (uint8_t *const *)b, (int32_t *)(b + 4), (const uint16_t *)(b + 8) };
+    gameworld_t gw = gw_view(); gw.town_count = G32(0x6de4a0u + 0x10);
+    vote_env_t env = { t, cv_notice, cv_wall_pct, cv_wall_build, cv_measure3, am_chronicle, cv_alloc };
+    return career_council_vote(&sr, &gw, &env);
+}
+static void cv_retail(void *c) { cv_ctx_t *t = c; t->ret = ((int (__attribute__((thiscall)) *)(void *))(uintptr_t)0x4e9a94u)(t->sched); }
+static void cv_port(void *c) { g_cv_port_ret = cv_port_run(c); }
+static int __attribute__((thiscall)) w_council_vote(void *sched)
+{
+    hook_t *h = rh_hook_find("career_council_vote");
+    h->calls++;
+    cv_ctx_t c = { sched, 0 };
+    if (h->mode == 2) return cv_port_run(&c);
+    if (rh_in_shadow()) { cv_retail(&c); return c.ret; }
+    const uint8_t *r = (const uint8_t *)(uintptr_t)*(const uint32_t *)sched + *(const uint16_t *)((uint8_t *)sched + 8) * SCHED_REC;
+    uint32_t measure = r[13];
+    char why[512];
+    int d = rh_shadow_ex(h->name, cv_retail, cv_port, &c, why, sizeof why);
+    if (d > 0) rh_hook_diverged(h, "f%u measure %u — %s", g_frame, measure, why);
+    else if (d == 0 && c.ret != g_cv_port_ret) rh_hook_diverged(h, "f%u: returns retail %d port %d", g_frame, c.ret, g_cv_port_ret);
+    else if (d < 0) { h->skipped++; rh_log("%s skipped (f%u): %s\n", h->name, g_frame, why); }
+    return c.ret;
+}
+
 static hook_t HOOKS[] = {
     { "econ_price_sell", 0x52e1d0u, (void *)w_econ_sell, (void *)w_econ_sell, 0, 0, 0, 0, "" },
     { "econ_price_buy",  0x52e430u, (void *)w_econ_buy,  (void *)w_econ_buy,  0, 0, 0, 0, "" },
@@ -2360,6 +2407,7 @@ static hook_t HOOKS[] = {
     { "career_marriage_broker", 0x4e8234u, (void *)w_marriage_broker, (void *)w_marriage_broker, 0, 0, 0, 0, "" },
     { "career_siege", 0x4dfd44u, (void *)w_siege, (void *)w_siege, 0, 0, 0, 0, "" },
     { "career_siege_start", 0x4e0334u, (void *)w_siege_start, (void *)w_siege_start, 0, 0, 0, 0, "" },
+    { "career_council_vote", 0x4e9a94u, (void *)w_council_vote, (void *)w_council_vote, 0, 0, 0, 0, "" },
     /* the save writer (rh_wwcheck.c): shadow = compare-after thunk, replace = the port */
     { "ww_pat", 0x549cc0u, (void *)rh_ww_pat, (void *)rh_wwr_pat, 0, 0, 0, 0, "", 0 },
     { "ww_pat_size", 0x549c60u, (void *)rh_ww_pat_size, (void *)rh_wwr_patsz, 0, 0, 0, 0, "", 0 },

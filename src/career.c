@@ -1,6 +1,7 @@
 /* career — see career.h. */
 #include "career.h"
 #include <string.h>
+#include <math.h>
 #include "x87.h"
 #include "economy.h"   /* econ_base_price, econ_barrel_flag (the trial's goods fine) */
 
@@ -2954,4 +2955,124 @@ int career_siege_start(const sched_ref_t *s, uint16_t idx, const gameworld_t *gw
     wr32(rec, rd32u(rec) + x);
     if (k >= 0) rec[16 + c] = 0;
     return 1;
+}
+
+/* ---- FUN_004e9a94 a town council's vote on a measure (type 46) ---- */
+
+static int vote_wall_ok(const uint8_t *g, uint32_t k)                       /* 0x4fcfe0(town + 0x7a4, k) */
+{
+    if (k > 3) return 0;
+    return (int32_t)g[12 + 2 * k] < (int32_t)rd32u(g + 4) && (int32_t)g[13 + 2 * k] < (int32_t)rd32u(g + 8);
+}
+
+int career_council_vote(const sched_ref_t *s, const gameworld_t *gw, const vote_env_t *env)
+{
+    static const double k100 = 100.0;                                         /* dbl_66DE48 */
+    uint8_t *r = *s->pool + *s->head * SCHED_REC;
+    uint32_t h = (uint8_t)gw->tick;
+    uint8_t town = r[12];
+    if (town >= gw->town_count) return 0;
+    uint8_t *tp = town_at(gw, town);
+    uint32_t due;
+    if (h != 0) {
+        int8_t a = (int8_t)r[15], b = (int8_t)r[14];
+        if (a != 0) {
+            if (b != 0) {
+                if ((int32_t)r[16] + 3 * b <= (int32_t)r[17] + 3 * a) { r[15] = (uint8_t)(a - 1); r[17]++; }
+                else { r[14]--; r[16]++; }
+            } else { r[15] = (uint8_t)(a - 1); r[17]++; }
+        } else if (b > 0) { r[14] = (uint8_t)(b - 1); r[16]++; }
+        due = rd32u(r) + (h >= 220 ? 1 : 4);
+    } else {
+        r[16] = r[17] = r[18] = r[14] = 0; r[15] = 22; r[19] = 0;
+        for (int i = 0; i < 4; i++) if (tp[0x6dc + i] < gw->merchant_count) r[15]--;
+        uint8_t ord = 0;
+        for (uint32_t m = 0; m < gw->merchant_count; m++) {
+            const uint8_t *mp = merch(gw, m);
+            if (rd16(mp + 8) != 0) continue;
+            uint8_t rank = mp[0x39c + town];
+            if (rank >= 4) {
+                env->notice(env->ctx, (uint8_t)m, town);
+                r[15] = (uint8_t)(r[15] - (rank == 4 ? 1 : rank == 5 ? 2 : 3));
+                r[19] |= (uint8_t)(1u << ord);
+            }
+            ord++;
+        }
+        if ((int8_t)r[15] < 4) r[15] = 4;
+        int32_t v = (int8_t)r[15], y;
+        switch (r[13]) {
+        case 0: {
+            int32_t S = (int32_t)rd32u(r + 8);
+            if (gw->tick < (rd32u(tp + 0x6f8) & ~0xffu) + 0x5400) S += (int32_t)rd32u(tp + 0x6f4);
+            int32_t q = x87_ftol((long double)sqrt((double)(int32_t)rd32u(tp + 0x2d4)) * (long double)k100);
+            int32_t p = 90 - (S - q) / 1500;
+            if (p > 90) p = 90; else if (p < 10) p = 10;
+            y = p * v / 100;
+            break;
+        }
+        case 1:
+            if (r[21] != 0) y = 9 * v / 10;
+            else if (rd16(tp + 0x766) < rd16(tp + 0x776)) y = v >> 4;
+            else if (rd16(tp + 0x78c) < rd16(tp + 0x78e)) y = 4 * v / 5;
+            else y = (int32_t)((uint32_t)(v * (int32_t)(100 - env->wall_pct(env->ctx, tp))) / 100u);
+            break;
+        case 2: {
+            int32_t P = (int32_t)rd32u(tp + 0x2d4);
+            if ((tp[0x2c8] & 0x10) == 0x10) P *= 2;
+            int32_t q = 512 - 203 * (int32_t)rd16(tp + 0x9a0) + P;
+            if (q < 100) y = v / 10;
+            else if (q <= 920) y = (q * v) >> 10;
+            else y = 9 * v / 10;
+            break;
+        }
+        case 3:
+            if (r[20] >= tp[0x6f8]) y = 10 * (25 - (int32_t)r[20]) * ((int32_t)tp[0x6f8] - (int32_t)r[20] + 50) * v / 10000;
+            else y = 9 * v / 10;
+            break;
+        default:
+            return 0;
+        }
+        r[14] = (uint8_t)y;
+        r[15] = (uint8_t)(v - (int8_t)(uint8_t)y);
+        due = rd32u(r) + 4;
+    }
+    wr32(r, due);
+    if (h < (uint8_t)due) return 1;
+    if (tp[0x6f1] < gw->merchant_count || r[22] < gw->merchant_count) {
+        uint8_t ch[16] = { 0 };
+        ch[4] = 107; ch[5] = r[12];
+        if (r[13] == 3) wr16(ch + 8, (uint16_t)(r[20] + (tp[0x6f8] << 8)));
+        else wr32(ch + 8, rd32u(r + 8));
+        wr16(ch + 0xc, (uint16_t)(r[17] + (r[16] << 8)));
+        wr16(ch + 0xe, r[13]);
+        if (tp[0x6f1] < gw->merchant_count) env->chronicle(env->ctx, tp[0x6f1], ch);
+        if (r[22] < gw->merchant_count && r[22] != tp[0x6f1]) env->chronicle(env->ctx, r[22], ch);
+    }
+    if (r[16] > r[17]) {
+        switch (r[13]) {
+        case 0: {
+            *s->lock = 0;
+            uint8_t *nr = env->sched_alloc(env->ctx, rd32u(r) + 0x100);
+            *s->lock = 1;
+            r = *s->pool + *s->head * SCHED_REC;
+            wr16(nr + 6, 49);
+            wr32(nr + 8, rd32u(r + 8));
+            nr[12] = r[12];
+            break;
+        }
+        case 1:
+            if (vote_wall_ok(tp + 0x7a4, 1)) env->wall_build(env->ctx, tp, 1);
+            else if (vote_wall_ok(tp + 0x7a4, 2)) env->wall_build(env->ctx, tp, 2);
+            break;
+        case 2:
+            if (rd16(tp + 0x9a0) < 0x8000) wr16(tp + 0x9a0, (uint16_t)(rd16(tp + 0x9a0) + 10));
+            break;
+        case 3:
+            env->measure3(env->ctx, tp, r[20]);
+            break;
+        default:
+            return 0;
+        }
+    }
+    return 0;
 }

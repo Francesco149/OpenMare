@@ -844,4 +844,34 @@ typedef struct {
 int career_siege_start(const sched_ref_t *s, uint16_t idx, const gameworld_t *gw, uint8_t *const *fleets,
                        const uint8_t *items, uint16_t item_count, uint32_t ops_gate, const siege_start_env_t *env);
 
+/* FUN_004e9a94 (thiscall the scheduler) — a town council's vote on a measure (scheduler type 46; 0 = free, 1 = keep).
+ * Head record: +8 a u32 (the sum), +12 the town, +13 the measure, +14 / +15 i8 undecided pools, +16 / +17 the yes /
+ * no votes, +19 a voter mask, +20 a level, +21 a flag, +22 the proposer. Town ≥ the town count → 0. h = the tick's low
+ * byte. h ≠ 0 (a vote step): +15 ≠ 0 and +14 ≠ 0 → the side with the lower +16 + 3·+14 vs +17 + 3·+15 … (≤ → +15−1,
+ * +17+1, else +14−1, +16+1); +15 ≠ 0 alone → +15−1, +17+1; else +14 > 0 → +14−1, +16+1; due += 1 when h ≥ 220 else 4.
+ * h == 0 (the day's setup): +14 = +16 = +17 = +18 = +19 = 0, +15 = 22 − the seats taken (town +0x6dc..+0x6df < the
+ * merchant count); each human with rank m +0x39c + town ≥ 4: the notice 0x548ca0(m, 0, 0, town, 0x20, town), +15 −=
+ * 1 / 2 / 3 (rank 4 / 5 / more), +19 |= 1 << (his human ordinal); +15 < 4 → 4. Then by measure (v = +15, signed):
+ * 0: S = +8 (+ town +0x6f4 while now < (town +0x6f8 & ~0xff) + 0x5400); p = clamp(90 − (S − ftol(sqrt(f64 pop
+ * +0x2d4) · 100.0)) / 1500, 10, 90); y = p·v / 100.  1: +21 → y = 9v / 10; u16 +0x766 < +0x776 → y = v >> 4; u16
+ * +0x78c < +0x78e → y = 4v / 5; else y = (u32)(v · (100 − 0x4fac70(town +0x7a4))) / 100.  2: P = pop (·2 when
+ * +0x2c8 & 0x10); q = 512 − 203·u16 +0x9a0 + P: < 100 → y = v / 10, ≤ 920 → y = (q·v) >> 10, else 9v / 10.  3: +20 ≥
+ * u8 town +0x6f8 → y = 10·(25 − +20)·(+0x6f8 − +20 + 50)·v / 10000, else 9v / 10.  Other measures → 0. +14 := y, +15
+ * := v − y, due += 4. Then: (u8) due > h → 1. Else the result: town +0x6f1 or +22 < the merchant count → the
+ * chronicle 107 {+5 the town, +8 = +8 (measure 3: u16 +20 + (+0x6f8 << 8)), +0xc = +17 + (+16 << 8), +0xe = the
+ * measure} to +0x6f1 and to +22 (when different). +16 > +17 (passed): 0 → a type-49 record due + 0x100 (lock dropped)
+ * {+8 = +8, +12 = the town}; 1 → 0x522b20(town, 1) when 0x4fcfe0(+0x7a4, 1), else (.., 2) when (.., 2); 2 → u16 +0x9a0
+ * += 10 when < 0x8000; 3 → 0x52a150(town, +20); other → 0. Returns 0. */
+typedef struct {
+    void *ctx;
+    void (*notice)(void *ctx, uint8_t merchant, uint8_t town);           /* 0x548ca0(0x6df2f0, m, 0, 0, town*, 0x20, town) */
+    uint32_t (*wall_pct)(void *ctx, uint8_t *town);                      /* 0x4fac70(town + 0x7a4) */
+    void (*wall_build)(void *ctx, uint8_t *town, uint32_t kind);         /* 0x522b20(town, kind) */
+    void (*measure3)(void *ctx, uint8_t *town, uint8_t level);           /* 0x52a150(town, level) */
+    void (*chronicle)(void *ctx, int32_t to, const uint8_t rec[16]);
+    uint8_t *(*sched_alloc)(void *ctx, uint32_t due);                    /* 0x4d8cf0(sched, due) */
+} vote_env_t;
+#define SCHED_TYPE_VOTE 46u
+int career_council_vote(const sched_ref_t *s, const gameworld_t *gw, const vote_env_t *env);
+
 #endif
