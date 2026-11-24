@@ -2479,3 +2479,76 @@ void career_ai_office(uint8_t *rec, const gameworld_t *gw, const uint8_t *items,
     env->found(env->ctx, (uint16_t)founder, (uint16_t)town);
     wr32(rec, rd32u(rec) + 72u * (town + founder + 120u));
 }
+
+/* ---- FUN_004e8e24 the loan desks' offers (type 25) + the roll FUN_004e8ca4 ---- */
+
+static void loan_roll(uint8_t *op, const uint8_t *tp, uint16_t names_a, uint16_t names_b, const loan_offers_env_t *env)
+{
+    uint8_t *a = op + 4;
+    a[1] = (uint8_t)(env->rand(env->ctx) % (int32_t)names_a);
+    a[2] = (uint8_t)(env->rand(env->ctx) % (int32_t)names_b);
+    uint16_t w = (uint16_t)(rd16(tp + 0x2d8) + ((int32_t)rd32u(tp + 0x2dc) >> 1));
+    if (w > 2000) w = 2000;
+    switch (rd32u(op + 16) >> 8) {
+    case 0: w = (uint16_t)(w + (env->rand(env->ctx) & 0x3ff) + 2000); a[3] = (uint8_t)((env->rand(env->ctx) & 3) + 6); break;
+    case 1: w = (uint16_t)(w * 2); w = (uint16_t)(w + (env->rand(env->ctx) & 0x7ff) + 4000);
+            a[3] = (uint8_t)((env->rand(env->ctx) & 7) + 12); break;
+    case 2: w = (uint16_t)(w * 4); w = (uint16_t)(w + (env->rand(env->ctx) & 0xfff) + 8000);
+            a[3] = (uint8_t)((env->rand(env->ctx) & 0xf) + 24); break;
+    case 3: case 4: case 5:
+            w = (uint16_t)(w + (env->rand(env->ctx) & 0x1000)); w = (uint16_t)(w + (env->rand(env->ctx) & 0x3fff) + 2000);
+            a[3] = (uint8_t)((env->rand(env->ctx) & 0x1f) + 6); break;
+    default: w = 0; a[3] = 0; break;
+    }
+    wr16(a + 4, w);
+    int32_t r = w / 5000 + env->rand(env->ctx) % 5 - 2;
+    a[0] = r < 1 ? 0 : r < 8 ? (uint8_t)r : 7;
+}
+
+void career_loan_offers(uint8_t *rec, const gameworld_t *gw, uint16_t pending_ops, uint32_t ops_gate, uint8_t gw_8a,
+                        uint16_t names_a, uint16_t names_b, const loan_offers_env_t *env)
+{
+    int32_t q = 52 - (int32_t)pending_ops, n = 0;
+    uint32_t due = rd32u(rec) + 128;
+    for (uint32_t t = 0; t < gw->town_count; t++) {
+        const uint8_t *tp = town_at(gw, t);
+        for (int k = 0; k < 3; k++) { n += rd16(tp + 0x9ca + 6 * k) != 0; n += rd16(tp + 0x9dc + 6 * k) != 0; }
+    }
+    if (n > 90) { wr32(rec, due + n + 128); if (q > 12) q = 12; }
+    else if (n > 60) { wr32(rec, due + n + 64); if (q > 8) q = 8; }
+    else { wr32(rec, due + n + 16); if (q > 120 - n) q = 120 - n; }
+    if (!(gw->merchant_count > gw->town_count)) return;
+    if (ops_gate) { rec[8] = 0; return; }
+    if (gw_8a) return;
+    uint32_t op[5] = { 123, 0, 0, 0, 0 };
+    while (q > 0) {
+        uint8_t c = (uint8_t)(rec[8] + 1);
+        rec[8] = c;
+        if (c >= gw->town_count) rec[8] = 0;
+        uint32_t t = rec[8];
+        const uint8_t *tp = town_at(gw, t);
+        if (n > 60) {
+            q--;
+            op[4] = t + ((uint32_t)(env->rand(env->ctx) % 1536) & 0x700);
+            loan_roll((uint8_t *)op, tp, names_a, names_b, env);
+            env->op_submit(env->ctx, op);
+            continue;
+        }
+        int k = 0;
+        while (k < 3 && rd16(tp + 0x9ca + 6 * k) != 0) k++;
+        if (k < 3) {
+            op[4] = t + ((uint32_t)k << 8);
+            q--;
+            loan_roll((uint8_t *)op, tp, names_a, names_b, env);
+            env->op_submit(env->ctx, op);
+        }
+        k = 0;
+        while (k < 3 && rd16(tp + 0x9dc + 6 * k) != 0) k++;
+        if (k < 3) {
+            q--;
+            op[4] = t + ((uint32_t)(k + 3) << 8);
+            loan_roll((uint8_t *)op, tp, names_a, names_b, env);
+            env->op_submit(env->ctx, op);
+        }
+    }
+}

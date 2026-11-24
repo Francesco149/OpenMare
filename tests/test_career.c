@@ -138,6 +138,10 @@ static void af_submit(void *c, const uint32_t op[5]) { (void)c; memcpy(af_op, op
 static uint32_t ao_m, ao_t;
 static void ao_found(void *c, uint16_t m, uint16_t t) { (void)c; ao_m = m; ao_t = t; }
 
+static int lo_n, lo_r; static uint32_t lo_ops[8][5];
+static int32_t lo_rand(void *c) { (void)c; return ++lo_r; }
+static void lo_submit(void *c, const uint32_t op[5]) { (void)c; if (lo_n < 8) memcpy(lo_ops[lo_n], op, 20); lo_n++; }
+
 int main(void)
 {
     printf("test_career: the Hanse score (FUN_004f73d0), the held mission (FUN_004ec694)\n");
@@ -1042,6 +1046,29 @@ int main(void)
         ao_m = 0xffff; memset(R, 0, sizeof R);
         career_ai_office(R, &g, IT, 1, &env);
         EXPECT(ao_m == 0xffff && rd32t(R) == 0x1500, "ai office: nobody rich enough");
+    }
+    {   /* FUN_004e8e24 the loan desks' offers (type 25) */
+        static uint8_t TT[2 * GAMEWORLD_TOWN_STRIDE], R[SCHED_REC];
+        gameworld_t g = { 0 };
+        g.towns = TT; g.town_count = 2; g.merchant_count = 5;
+        w16(TT, 0x9ca, 1); w16(TT, 0x9dc, 1); w16(TT, 0x9dc + 6, 1);              /* town 0: offer 1, applicant 2 free */
+        w16(TT, 0x2d8, 1000); w32(TT, 0x2dc, 600);                                  /* w = 1300 */
+        lo_n = 0; lo_r = 0;
+        loan_offers_env_t env = { 0, lo_rand, lo_submit };
+        memset(R, 0, sizeof R); R[8] = 1;                                           /* the cursor steps 1 → 2 → wraps to 0 */
+        career_loan_offers(R, &g, 50, 0, 0, 7, 9, &env);                            /* q = 2, n = 3 */
+        EXPECT(rd32t(R) == 128 + 3 + 16 && lo_n == 2 && R[8] == 0, "loan offers: due %u, ops %d", rd32t(R), lo_n);
+        /* op 1 = town 0 offer slot 1: rand 1..7 → b1 = 1 % 7, b2 = 2 % 9, w = 1300 + (3 & 0x7ff) + 4000 = 5303 (·2 first:
+         * 2600 + 3 + 4000 = 6603), b3 = (4 & 7) + 12 = 16, b0 = 6603 / 5000 + 5 % 5 − 2 → clamp 0 */
+        EXPECT(lo_ops[0][0] == 123 && lo_ops[0][4] == 0x100 && lo_ops[0][1] == (16u << 24 | 2u << 16 | 1u << 8 | 0u) &&
+               (lo_ops[0][2] & 0xffff) == 6603, "loan offers: roll %08x %u", lo_ops[0][1], lo_ops[0][2] & 0xffff);
+        EXPECT(lo_ops[1][4] == 0x500, "loan offers: applicant slot 2 → sel %x", lo_ops[1][4]);
+        lo_n = 0; memset(R, 0, sizeof R);
+        career_loan_offers(R, &g, 50, 1, 0, 7, 9, &env);
+        EXPECT(lo_n == 0 && R[8] == 0, "loan offers: ops gate");
+        g.merchant_count = 2; lo_n = 0; R[8] = 5;
+        career_loan_offers(R, &g, 0, 0, 0, 7, 9, &env);
+        EXPECT(lo_n == 0 && R[8] == 5, "loan offers: merchants ≤ towns → nothing");
     }
     printf("test_career: %d/%d checks passed\n", checks - fails, checks);
     return fails != 0;

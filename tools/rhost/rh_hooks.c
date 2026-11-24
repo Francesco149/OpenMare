@@ -2125,6 +2125,34 @@ static int __attribute__((thiscall)) w_ai_office(void *sched)
     return 0;
 }
 
+/* ---- FUN_004e8e24 the loan desks' offers (scheduler type 25, src/career.c) ----
+ * stdcall(rec), retn 4. CRT rand and the op submit stay retail. */
+typedef struct { uint8_t *rec; } lo_ctx_t;
+static int32_t lo_rand(void *c) { (void)c; return ((int (__attribute__((cdecl)) *)(void))(uintptr_t)0x639c03u)(); }
+static void lo_submit(void *c, const uint32_t op[5])
+{ (void)c; uint32_t r[5]; memcpy(r, op, sizeof r); ((void (__attribute__((thiscall)) *)(void *, void *))(uintptr_t)0x54aa70u)((void *)0x6df2f0u, r); }
+static void lo_port(void *c)
+{
+    gameworld_t gw = gw_view(); gw.town_count = G32(0x6de4a0u + 0x10);
+    loan_offers_env_t env = { c, lo_rand, lo_submit };
+    career_loan_offers(((lo_ctx_t *)c)->rec, &gw, G16(0x6df346u), G32(0x6df31cu), G8(0x6de52au), G16(0x6ddb70u),
+                       G16(0x6ddb76u), &env);
+}
+static void lo_retail(void *c) { ((int (__attribute__((stdcall)) *)(void *))(uintptr_t)0x4e8e24u)(((lo_ctx_t *)c)->rec); }
+static uint32_t __attribute__((stdcall)) w_loan_offers(uint8_t *rec)
+{
+    hook_t *h = rh_hook_find("career_loan_offers");
+    h->calls++;
+    lo_ctx_t c = { rec };
+    if (h->mode == 2) { lo_port(&c); return 0; }
+    if (rh_in_shadow()) { lo_retail(&c); return 0; }
+    char why[512];
+    int d = rh_shadow_ex(h->name, lo_retail, lo_port, &c, why, sizeof why);
+    if (d > 0) rh_hook_diverged(h, "f%u — %s", g_frame, why);
+    else if (d < 0) { h->skipped++; rh_log("%s skipped (f%u): %s\n", h->name, g_frame, why); }
+    return 0;
+}
+
 static hook_t HOOKS[] = {
     { "econ_price_sell", 0x52e1d0u, (void *)w_econ_sell, (void *)w_econ_sell, 0, 0, 0, 0, "" },
     { "econ_price_buy",  0x52e430u, (void *)w_econ_buy,  (void *)w_econ_buy,  0, 0, 0, 0, "" },
@@ -2176,6 +2204,7 @@ static hook_t HOOKS[] = {
     { "career_time_scale", 0x4dea20u, (void *)w_time_scale, (void *)w_time_scale, 0, 0, 0, 0, "" },
     { "career_ai_fleet", 0x4de790u, (void *)w_ai_fleet, (void *)w_ai_fleet, 0, 0, 0, 0, "" },
     { "career_ai_office", 0x4de4f0u, (void *)w_ai_office, (void *)w_ai_office, 0, 0, 0, 0, "" },
+    { "career_loan_offers", 0x4e8e24u, (void *)w_loan_offers, (void *)w_loan_offers, 0, 0, 0, 0, "" },
     /* the save writer (rh_wwcheck.c): shadow = compare-after thunk, replace = the port */
     { "ww_pat", 0x549cc0u, (void *)rh_ww_pat, (void *)rh_wwr_pat, 0, 0, 0, 0, "", 0 },
     { "ww_pat_size", 0x549c60u, (void *)rh_ww_pat_size, (void *)rh_wwr_patsz, 0, 0, 0, 0, "", 0 },

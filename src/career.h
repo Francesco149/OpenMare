@@ -719,4 +719,25 @@ typedef struct {
 void career_ai_office(uint8_t *rec, const gameworld_t *gw, const uint8_t *items, uint16_t item_count,
                       const ai_office_env_t *env);
 
+/* FUN_004e8e24 (stdcall rec; retn 4) — the loan desks' offers (scheduler type 25; the dispatcher re-sorts it). q =
+ * 52 − the pending-op count (u16 0x6df346: the op-queue room). n = the non-zero u16 slots over every town's 3 offers
+ * (+0x9ca + 6k) and 3 applicants (+0x9dc + 6k). n > 90: due += n + 256, q ≤ 12; n > 60: due += n + 192, q ≤ 8; else
+ * due += n + 144, q ≤ 120 − n. Only when the merchant count > the town count: ops_gate → +8 := 0; else unless
+ * GAME_WORLD+0x8a: while q > 0, the cursor +8 (u8) steps (wraps at the town count) and that town gets op 123
+ * {123, roll(12 bytes), sel} (0x54aa70; q−1 each): n > 60 → sel = town + ((rand % 1536) & 0x700); else sel = town +
+ * (k << 8) for its first empty offer slot k, and then town + ((k + 3) << 8) for its first empty applicant slot.
+ * The roll (FUN_004e8ca4 inline, on town +0x2d8): b1 = rand % a, b2 = rand % b (a = u16 0x6ddb70, b = u16 0x6ddb76);
+ * w = min(u16(+0x2d8 + (i32 +0x2dc >> 1)), 2000); by sel >> 8: 0 → w += (rand & 0x3ff) + 2000, b3 = (rand & 3) + 6;
+ * 1 → 2w + (rand & 0x7ff) + 4000, (rand & 7) + 12; 2 → 4w + (rand & 0xfff) + 8000, (rand & 0xf) + 24; 3–5 → w +=
+ * rand & 0x1000, += (rand & 0x3fff) + 2000, (rand & 0x1f) + 6; else 0, 0 (u16 w at +4); b0 = clamp(w / 5000 + rand % 5
+ * − 2, 0, 7). */
+typedef struct {
+    void *ctx;
+    int32_t (*rand)(void *ctx);                                          /* CRT rand 0x639c03 */
+    void (*op_submit)(void *ctx, const uint32_t op[5]);                  /* 0x54aa70(0x6df2f0, op) */
+} loan_offers_env_t;
+#define SCHED_TYPE_LOAN_OFFERS 25u
+void career_loan_offers(uint8_t *rec, const gameworld_t *gw, uint16_t pending_ops, uint32_t ops_gate, uint8_t gw_8a,
+                        uint16_t names_a, uint16_t names_b, const loan_offers_env_t *env);
+
 #endif
