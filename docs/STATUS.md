@@ -180,13 +180,17 @@ deterministic; port functions are verified against it on identical state.
 - ☐ Open harness item: `career_pirate_spawn`'s SHADOW run of rd-fleet-build ends at sem d22ad4f0 while pure and the
   replace-only run end at b8b0c8b1 — the shadow rewind leaves residue outside its compared ranges on some spawn (the
   port itself is proven by replace). Find what the spawn touches outside the snapshot (a ship-name / AI pool?).
-- ☐ **★ NEXT:** port the rest of the dispatcher `0x4d85c0`'s table hit by the corpus: 0x2b `0x4de790`, 0x2a
-  `0x4de4f0`, 0x19 `0x4e8e24`, 0x10 `0x4e63e4`, 0x22 `0x4db7c0`, 0x25 `0x4e1b84`, 0x26 `0x4e1e54`, `0x4e2cd4`,
-  `0x4e6a54`, `0x4e4a44`, `0x4e5664`, `0x4e8234`, `0x4e9094`, `0x4dfd44`, `0x4e0334`, `0x4e9a94` (the mission script
-  `0x4ecf64` last). Probes: a jail term (crime 15 = a SUCCESSFUL town plunder: a fleet that beats the port towers, types
-  48 / 49 = 196k / 490k hp; Lübeck has one 48); a crime-14 trial (hit / board an AI merchant: the Pirate flag, Crew
-  panel); the extra tax's forced loans + type-48 raise (an outside payer short of money in a non-Hanse council town);
-  a trial in a 1-seat case (+18 decides).
+- ✅ Twelve more scheduler cases ported (2026-11-24 later, economy-records.md "Twelve more …"): 43 `0x4de790`, 42
+  `0x4de4f0`, 25 `0x4e8e24`, 16 `0x4e63e4`, 34 `0x4db7c0`, 22 `0x4e8234`, 30 `0x4dfd44`, 31 `0x4e0334`, 46 `0x4e9a94`, 15
+  `0x4e5664`, 28 `0x4e9094` — shadow 0 divergences each; replace on bunker (pure == hybrid, 10 scenarios) through
+  type 31. Quirks #115–#117. **Windows corpus --check --hybrid with them: pending** (the box sat at 13–25 sshd).
+- ☐ **★ NEXT:** the Windows hybrid (scratchpad hy2.sh waits for sshd ≤ 10). Port the rest of the dispatcher table hit by
+  the corpus: 0x25 `0x4e1b84` / 0x26 `0x4e1e54` (buildings; town-view UI calls), 0xa / 0x36 `0x4e2cd4` (auctions, 2.8 KB),
+  0x12 `0x4e6a54` (4 KB), 0xe `0x4e4a44` (3 KB); the mission script `0x4ecf64` last. Probes: a jail term (crime 15 = a
+  SUCCESSFUL town plunder: a fleet that beats the port towers, types 48 / 49 = 196k / 490k hp; Lübeck has one 48); a
+  crime-14 trial (hit / board an AI merchant: the Pirate flag, Crew panel); the extra tax's forced loans + type-48 raise
+  (an outside payer short of money in a non-Hanse council town); a trial in a 1-seat case (+18 decides); the AI's
+  type 11 / 19 / 20 / 45 (unreached).
   **Port work in a worktree while drivers run** (a rebuild of rhost.exe restarts their live sessions).
 - ☐ Wave 21 asks: `rd sched` decoding types 5 / 27 by name ("trial", not "smuggler caught"), a freed-record history
   (motion tallies vanish at day end); `rd wait` stopping on a battle / town attack + `--max-days`, and a wait that stops

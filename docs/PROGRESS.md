@@ -7,6 +7,20 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-11-24 (evening) — twelve more scheduler cases (AI growth, loans, sieges, plague, votes, raids)
+
+- **Ported (`src/career.c`, tests 204 checks):** 43 `0x4de790`, 42 `0x4de4f0`, 25 `0x4e8e24` (+ `0x4e8ca4`), 16
+  `0x4e63e4`, 34 `0x4db7c0` (x87), 22 `0x4e8234`, 30 `0x4dfd44`, 31 `0x4e0334`, 46 `0x4e9a94` (sqrt x87), 15
+  `0x4e5664` (+ the LCG `0x46c350`), 28 `0x4e9094`. Shadow on bunker, 0 divergences each (counts in economy-records.md).
+- **Replace on bunker:** pure == hybrid (rng + state_sem) on 10 scenarios with all hooks through type 31 replacing.
+- **Read:** quirk #115 the marriage broker's AI branch tests a function's address (dead); #116 a siege's stage 3 uses
+  the ship index as a merchant; #117 the siege's trade cause sums the slot-indexed town N times (and IDA hides the
+  cause-1 byte 25 in .rdata).
+- **Harness lessons:** IDA's prototypes lie twice here — `0x4e5664` takes no stack arg (a `ret 4` wrapper ran without
+  a crash but changed the run: rd-mayor reached it once instead of twice; check every wrapper against the call site's
+  pushes and the callee's `retn`), and `0x5308a0`'s `edi` input is spurious.
+- **Windows:** the hybrid with these hooks waits on the sshd guard (13–25 sshd, siblings busy).
+
 ## 2026-11-24 (later) — eight more scheduler cases; the Windows bless + hybrid PASS
 
 - **Ported (`src/career.c`, tests 171 checks):** the feast `0x4e23a4` (7), a pending agreement `0x4e7a14` (0x13), an AI

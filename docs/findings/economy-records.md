@@ -1155,6 +1155,38 @@ ticks on, to one of the 4 towns whose site lies nearest the map point (0, 1500) 
   102·level (w = the richest human's +0x474 + his offices' item counts) when v > 1024 (÷ v/1024, capped at ÷ 1.5).
   Shadow 12 calls / 4 scenarios, 0 divergences.
 
+## Twelve more scheduler cases ported (2026-11-24, `src/career.c`): the AI's growth, loans, sieges, plague, votes
+
+Specs in `src/career.h`; each shadowed on bunker with 0 divergences.
+- **Type 43** `0x4de790` (`career_ai_fleet`): when 400 × all ships < the Hanse population, the AI merchant with the
+  fewest ships orders one (op 44, kind 1 / 3 by money ≥ 40,000 and the home's yard) at the first yard from his home
+  that takes it (`0x52b2c0`). 24 calls / 6 scenarios.
+- **Type 42** `0x4de4f0` (`career_ai_office`): the AI merchant with the most money per office (≥ 40,000, < 6 offices)
+  founds one (`0x5308a0(.., 1)`) in the Hanse town with the most wares over 1000 per office, when the AI offices there
+  are not oversupplied. 20 / 7.
+- **Type 25** `0x4e8e24` (`career_loan_offers`): fills the loan desks' 3 offer + 3 applicant slots (town +0x9ca / +0x9dc)
+  with op 123 rolls (`0x4e8ca4`: name, amount by kind, weeks), paced by the op queue's room. 1189 / 8.
+- **Type 16** `0x4e63e4` (`career_delivery`): a ship's delivery job: paid on arrival (full / (5 − days late)/5 within 4
+  days / nothing), chronicle 24, the ship's +0x157 job count down. 17 / 1 (only rd-tavern-people reaches it).
+- **Type 34** `0x4db7c0` (`career_shortages`): refills the 7 shortage entries at GAME_WORLD+0x90 (town, ware, price,
+  amount, due) from towns out of a ware in {0, 3, 2, 11, 14, 1, 7, 8}; rebuilds every town's out-of-stock mask +0x2c4.
+  x87 per the asm. 125 / 6.
+- **Type 22** `0x4e8234` (`career_marriage_broker`): see "Marriage" (the AI branch is dead, quirk #115). 20 / 8.
+- **Type 30** `0x4dfd44` (`career_siege`) and **type 31** `0x4e0334` (`career_siege_start`): the siege starter picks a
+  candidate town and a cause (4 the mood, 2 a pirate fleet > 500, 1 the cloth trade, 0 a ware hoard — quirk #117) and
+  creates the type-30 siege; the siege runs stage 2 (a human ship near the town joins, `0x5063c0`), 3 (letters 65 / 66
+  and a 4,000 reward to the ship-indexed "merchant", quirk #116), 4 (the human offices' goods handed to the town,
+  letter 67). 279 / 5 and 11 / 6.
+- **Type 46** `0x4e9a94` (`career_council_vote`): a council's vote on a measure; the day's setup counts the 22 seats
+  minus the taken ones and the human councillors (notice 0x20), the measure sets the yes share (0: the extra tax by
+  sqrt(population), 1: the walls, 2: +0x9a0, 3: a level), then 1–4 ticks per vote; letter 107 with the result; a passed
+  0 → the type-49 extra tax, 1 → `0x522b20`, 2 → +0x9a0 += 10, 3 → `0x52a150`. 1729 / 7.
+- **Type 15** `0x4e5664` (`career_office_raid`): a hired raid on a rival's office (strength vs the office's guards
+  +0x2ec / +0x2c7): caught → a crime-3 trial (type 5) + letter 116; failed → letter 22; success → up to 8 % of the
+  target's money (≤ 50,000, half to the client) and goods (a tick-seeded LCG), letters 32 / 21. 3 / 2.
+- **Type 28** `0x4e9094` (`career_plague`): a plague's daily deaths (quota pop / 200, from office items, town wares and
+  +0x2e4), the population re-summed, chronicle 88 and the local player's popup on the first day; ends at +12. 1213 / 6.
+
 ## A pirate hideout attacked and lost (Alderman mission kind 3; probe wave 19, 2026-11-17: rd-pirate-hideout)
 
 `save:a6ddc058987c` (9 Oct 1347, `+0x37` = 2) → `save:dbc28cae2241` (`hideout`, 13 Nov 1347, failed; `+0x37` 2).
