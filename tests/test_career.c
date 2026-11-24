@@ -902,6 +902,18 @@ int main(void)
         ag_found = 1; CH[16 + 4] = 32; memset(ag_n, 0, sizeof ag_n);
         EXPECT(career_agreement(R, &g, CH, 4, 1, &env) == 0 && ag_n[0] == 1 && ag_n[2] == 1, "agreement: B's entry gone → A's + the deal removed");
     }
+    {   /* FUN_004e2bc4 an AI bidder (type 45) */
+        static uint8_t P[3 * SCHED_REC];
+        gameworld_t g = { 0 };
+        g.merchant_count = 4; g.tick = 0x1000;
+        uint8_t *R = P, *A = P + 2 * SCHED_REC;
+        w32(R, 0, 0x1000); w32(R, 8, 5000); w16(R, 12, 2); w16(R, 14, 9); R[16] = 3; R[17] = 0x55;
+        w32(A, 0, 0x2000); w16(A, 6, 54); A[21] = 0x55; A[20] = 5; w16(A, 8, 9); w16(A, 14, 4000); w16(A, 16, 500); A[23] = 1;
+        EXPECT(career_ai_bid(P, 0, 3, &g) == 1 && rd16t(A + 14) == 4500 && A[23] == 3 && A[20] == 4 && rd32t(R) == 0x1001, "ai bid: takes the bid");
+        EXPECT(career_ai_bid(P, 0, 3, &g) == 1 && rd16t(A + 14) == 4500 && rd32t(R) == 0x1002, "ai bid: 5000 ≤ the limit, we lead: due + 1");
+        w32(R, 8, 4999);
+        EXPECT(career_ai_bid(P, 0, 3, &g) == 0, "ai bid: over the limit → 0");
+    }
     printf("test_career: %d/%d checks passed\n", checks - fails, checks);
     return fails != 0;
 }

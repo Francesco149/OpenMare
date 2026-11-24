@@ -1132,6 +1132,9 @@ ticks on, to one of the 4 towns whose site lies nearest the map point (0, 1500) 
 - **Type 19 = a pending agreement between two merchants** (`0x4e7a14`): kept (+64 ticks) while A's chronicle entry 30,
   B's entry 31 and the deal in the list `[0x6de584]` all exist; else what is left of the three is removed. No corpus
   call (9 trade / contract scenarios): likely player-to-player (network) only; host-tested.
+- **Type 45 = an AI bidder at an auction** (`0x4e2bc4`; auctions are types 10 / 54): waits while the auction's phase ≤
+  3, then raises by the auction's step (+16) while that stays within its limit (+8), taking the lead (+23, phase 4).
+  No corpus call (rd-guild-auction / rd-business-auction / rd-guild-wait had no AI bidder); host-tested.
 
 ## A pirate hideout attacked and lost (Alderman mission kind 3; probe wave 19, 2026-11-17: rd-pirate-hideout)
 

@@ -2234,3 +2234,31 @@ int career_agreement(uint8_t *rec, const gameworld_t *gw, const uint8_t *chron, 
     if (deal) env->deal_remove(env->ctx, rd32u(rec + 8), a, b);
     return 0;
 }
+
+/* ---- FUN_004e2bc4 an AI bidder (type 45) ---- */
+
+int career_ai_bid(uint8_t *pool, uint16_t head, uint16_t size, const gameworld_t *gw)
+{
+    uint8_t *r = pool + head * SCHED_REC;
+    uint16_t ai = rd16(r + 12);
+    if (ai >= size) return 0;
+    uint8_t *a = pool + ai * SCHED_REC;
+    uint16_t type = rd16(a + 6);
+    if (type != 10 && type != 54) return 0;
+    if (a[21] != r[17]) return 0;
+    if (rd32u(a) < gw->tick) return 0;
+    uint8_t phase = a[20];
+    if (phase > 7 || r[16] >= gw->merchant_count) return 0;
+    if (phase <= 3) { wr32(r, rd32u(a) + 1); return 1; }
+    if (rd16(a + 8) != rd16(r + 14)) { wr32(r, rd32u(r) + 3); return 1; }
+    int32_t bid = (int32_t)rd16(a + 16) + (int32_t)rd16(a + 14);
+    if (bid > rd32(r + 8)) return 0;
+    if (a[23] != r[16] && phase != 7) {
+        wr16(a + 14, (uint16_t)bid);
+        a[23] = r[16];
+        a[20] = 4;
+        wr16(a + 18, 0);
+    }
+    wr32(r, rd32u(r) + 1);
+    return 1;
+}

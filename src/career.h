@@ -627,4 +627,13 @@ typedef struct {
 int career_agreement(uint8_t *rec, const gameworld_t *gw, const uint8_t *chron, uint16_t chron_count, uint32_t deal_list,
                      const agreement_env_t *env);
 
+/* FUN_004e2bc4 (thiscall the scheduler) — an AI bidder at an auction (scheduler type 45). Record: +8 dword the
+ * bidder's limit, +12 u16 the auction record (type 10 or 54), +14 u16 the item, +16 the bidder, +17 the auction's
+ * key. → 0 (free) unless the auction is that record (type 10 / 54, +21 == our +17, not yet due, its phase +20 ≤ 7)
+ * and the bidder < the merchant count. Phase ≤ 3: due := the auction's due + 1. Another item (+8 u16 ≠ ours): due +=
+ * 3. Else the next bid +14 + +16 (u16s) above the limit (signed) → 0; the auction's high bidder (+23) is someone else
+ * and the phase ≠ 7 → it takes the bid: +14 := the bid, +23 := us, phase 4, +18 := 0; due += 1 → 1. */
+#define SCHED_TYPE_AI_BID 45u
+int career_ai_bid(uint8_t *pool, uint16_t head, uint16_t size, const gameworld_t *gw);
+
 #endif
