@@ -265,6 +265,12 @@ the port references 191 (14.3% of the hit bytes); SGL 516 of 2,280 (22.4% of byt
   d22ad4f0 on bunker, while pure retail and the replace-only run both end at b8b0c8b1 (0 divergences in the compared
   ranges). So something the retail phase of a spawn writes lies outside the rolled-back ranges and survives the rewind
   (candidates: the ship-name pool, an AI / convoy list, a CRT heap block). Replace is unaffected.
+- Heap call-depth residue (2026-11-24, open): the semantic hash masks main-stack pointers (0x58000000..0x59000000) only in
+  MODULE data. `career_plague`'s first-day popup (`0x469af0`, called from the port's seam at a deeper stack) leaves
+  such a pointer in a HEAP word (rd-siege-live f6157, arena 0x2156b47c: retail 0x58fff670, port 0x58fff3bc), so the
+  hybrid's end sem differs though the game state is equal (`rhost.py diff`: 1 dword, ext-ptr(both)). The hook sits in
+  `REPLACE_EXCLUDE` (verify shadows it, `--hybrid` does not replace it). Fix: extend the mask to the arena (every
+  scenario's sem changes → a full re-bless; random data hits the 16 MB window ~1/256) or call the seam at retail's esp.
 - No port-side determinism yet (port↔retail by frame number, `portshots`).
 - No wine target, no D3D/SGL stream capture from rhost for the trace viewer.
 - MSVC6 CRT small-block-heap block reuse can carry stale bytes (OpenSummoners' site D); not seen

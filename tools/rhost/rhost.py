@@ -103,6 +103,11 @@ VERIFY_HOOKS = ["econ_price_sell", "econ_price_buy", "econ_favour_decay", "trade
                 "ship_autotrade_step", "econ_tick_town_monthly", "trade_op_convoy",
                 "convoy_route_continue", "convoy_move_step", "ship_move_step", "ships_tick", "econ_tick_case0", "mtrack_daily", "stats_daily", "career_hanse_score", "career_held_mission", "career_pirate_defeated", "career_merchant_title", "career_diet_candidates", "career_town_placeholder_ranks", "career_hanse_day", "career_diet", "career_alderman_mission", "career_accept_setup", "career_offer_valid", "career_rank_review", "career_hanse_followup", "career_town_event", "career_extra_tax", "career_trial", "career_debt", "career_immigrants", "career_election_sched", "career_ai_turn", "career_ai_offer", "career_reminder", "career_world_tick10", "career_feast", "career_agreement", "career_ai_bid", "career_daily13", "career_yards_monthly", "career_pirate_spawn", "career_time_scale", "career_ai_fleet", "career_ai_office", "career_loan_offers", "career_delivery", "career_shortages", "career_marriage_broker", "career_siege", "career_siege_start", "career_council_vote", "career_office_raid", "career_plague", "career_demolish", "career_teardown", "career_auction",
                 "ww_pat", "ww_pat_size", "ww_gw", "ww_gw_size", "ww_ships", "ww_ships_size", "ww_pendops", "ww_pendops_size", "ww_ring", "ww_ring_size", "ww_sched", "ww_sched_size", "ww_aimgr", "ww_aimgr_size", "ww_names", "ww_names_size", "ww_pst", "ww_pst_size", "ww_town", "ww_townext", "ww_office", "ww_merchant", "ww_ship"]
+# hooks verify shadows but --hybrid does NOT replace: their port leaves call-depth residue (a main-stack pointer) in a
+# HEAP word, which the semantic hash masks only in module data (rh_state.c). career_plague: the first-day popup
+# 0x469af0 keeps a stack address in the arena (rd-siege-live f6157: 0x2156b47c r58fff670 / p58fff3bc). Open: mask
+# main-stack values in the arena too (a corpus re-bless) or run the seam at retail's stack depth.
+REPLACE_EXCLUDE = ["career_plague"]
 # shadow-only compare-after checks (no replace wrapper): verify runs them, --hybrid does not
 CHECK_HOOKS = ["ws_pat", "ws_gw", "ws_ships", "ws_pendops", "ws_blk4", "ws_timerops", "ws_aiplayers", "ws_names", "ws_pst"]
 sys.path.insert(0, HERE)
@@ -1125,7 +1130,7 @@ def cmd_corpus(a):
     if not names:
         raise SystemExit("no scenarios (tests/scenarios/<name>/trace.jsonl)")
     if a.hybrid:
-        a.hook = ",".join(f"replace:{h}" for h in VERIFY_HOOKS)
+        a.hook = ",".join(f"replace:{h}" for h in VERIFY_HOOKS if h not in REPLACE_EXCLUDE)
     a.fb_hash = True
     runs = resolve_runs(names)
     batch, bdir, res, out = run_batch(a, runs, "corpus", fetch=FETCH + ("disk/",))
