@@ -9,7 +9,7 @@ OpenMare's src/ is still a thin drop-in shell, so this set is small today and gr
 ported code, see `ROADMAP.md`.
 
 - frontier functions: **572**
-- of those, zero-dependency **leaves: 242** (recommended order below)
+- of those, zero-dependency **leaves: 243** (recommended order below)
 
 ## Leaf shortlist — portable today (top 40 by ported-caller count)
 
@@ -237,7 +237,7 @@ ported code, see `ROADMAP.md`.
 | 0x4b5380 | 1042 | 1 | 4 |  |
 | 0x4be1e0 | 1184 | 1 | 5 |  |
 
-### window/input init + vec/matrix math + sim economy + mem/list utils (43)
+### window/input init + vec/matrix math + sim economy + mem/list utils (44)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -268,6 +268,7 @@ ported code, see `ROADMAP.md`.
 | 0x4d74c0 | 259 | 1 | 0 | ✓ |
 | 0x4d6b40 | 261 | 1 | 1 |  |
 | 0x4dcd90 | 269 | 1 | 0 | ✓ |
+| 0x4db100 | 280 | 1 | 0 | ✓ |
 | 0x4d60b0 | 281 | 1 | 0 | ✓ |
 | 0x4dc6b0 | 321 | 1 | 1 |  |
 | 0x4d7960 | 346 | 1 | 0 | ✓ |
@@ -285,7 +286,7 @@ ported code, see `ROADMAP.md`.
 | 0x4ddf40 | 1392 | 1 | 1 |  |
 | 0x4deba0 | 4340 | 1 | 6 |  |
 
-### contract bytecode VM + town economy + char mgmt + world tick + ships (66)
+### contract bytecode VM + town economy + char mgmt + world tick + ships (65)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -336,7 +337,6 @@ ported code, see `ROADMAP.md`.
 | 0x509d10 | 612 | 1 | 3 |  |
 | 0x4e3f44 | 708 | 1 | 1 |  |
 | 0x4ecb14 | 726 | 1 | 0 | ✓ |
-| 0x4e1e54 | 743 | 1 | 3 |  |
 | 0x4e6744 | 769 | 1 | 0 | ✓ |
 | 0x4fe557 | 789 | 1 | 1 |  |
 | 0x5063c0 | 801 | 1 | 8 |  |
@@ -365,6 +365,7 @@ ported code, see `ROADMAP.md`.
 | 0x533e80 | 31 | 2 | 0 | ✓ |
 | 0x515ae0 | 152 | 2 | 1 |  |
 | 0x547f10 | 180 | 2 | 2 |  |
+| 0x521240 | 193 | 2 | 1 |  |
 | 0x51a2c0 | 218 | 2 | 0 | ✓ |
 | 0x522b20 | 328 | 2 | 4 |  |
 | 0x5116f0 | 388 | 2 | 1 |  |
@@ -478,7 +479,6 @@ ported code, see `ROADMAP.md`.
 | 0x51a750 | 187 | 1 | 1 |  |
 | 0x53a0b0 | 187 | 1 | 0 | ✓ |
 | 0x53b010 | 187 | 1 | 2 |  |
-| 0x521240 | 193 | 1 | 1 |  |
 | 0x539cf0 | 193 | 1 | 0 | ✓ |
 | 0x53e7c0 | 196 | 1 | 2 |  |
 | 0x538800 | 197 | 1 | 0 | ✓ |
@@ -605,6 +605,7 @@ ported code, see `ROADMAP.md`.
 | 0x58dac0 | 126 | 3 | 0 | ✓ |
 | 0x590610 | 101 | 2 | 3 |  |
 | 0x586d90 | 161 | 2 | 0 | ✓ |
+| 0x599040 | 996 | 2 | 14 |  |
 | 0x5928a0 | 1223 | 2 | 3 |  |
 | 0x586e40 | 11 | 1 | 1 |  |
 | 0x5813f0 | 25 | 1 | 1 |  |
@@ -671,7 +672,6 @@ ported code, see `ROADMAP.md`.
 | 0x598280 | 607 | 1 | 4 |  |
 | 0x58ad30 | 861 | 1 | 3 |  |
 | 0x589ed0 | 872 | 1 | 10 |  |
-| 0x599040 | 996 | 1 | 14 |  |
 | 0x58f4e0 | 2314 | 1 | 9 |  |
 | 0x595ca0 | 4594 | 1 | 10 |  |
 

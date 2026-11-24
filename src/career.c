@@ -3322,3 +3322,77 @@ int career_demolish(uint8_t *r, const gameworld_t *gw, uint8_t *const *fleets, c
     env->bld_free(env->ctx, tp, (int16_t)rd16(r + 8));
     return 0;
 }
+
+/* ---- FUN_004e1e54 a building torn down by its owner (type 38) ---- */
+
+/* the do-while link search of 0x4e1e54: from list a's head, then once from list b's head; NULL = not found */
+static uint8_t *bld_find_link(const uint8_t *tp, uint8_t *a, uint8_t *b, uint16_t want)
+{
+    uint8_t *link = a;
+    int again = 1;
+    uint16_t i = rd16(link);
+    if (i == want) return link;
+    do {
+        if (i >= rd16(tp + 0x776)) { if (!again) return 0; link = b; again = 0; }
+        else link = bld_at(tp, i) + 4;
+        i = rd16(link);
+    } while (rd16(link) != want);
+    return link;
+}
+
+int career_teardown(uint8_t *r, const gameworld_t *gw, const uint8_t *type_hp, const teardown_env_t *env)
+{
+    uint8_t t = r[16];
+    if (t >= gw->town_count) return 0;
+    uint8_t *tp = town_at(gw, t);
+    if (r[17]) {
+        r[17] = 0;
+        wr16(r + 10, 100);
+        uint8_t *b = bld_at(tp, rd16(r + 8));
+        if (b[3] == 40 || b[3] == 50 || b[3] == 51) return 0;
+        uint16_t bi = rd16(r + 8);
+        wr16(r + 12, b[0]); wr16(r + 14, b[1]);
+        env->records_drop(env->ctx, r[16], bi);
+        uint8_t *link;
+        if (b[2] >= gw->merchant_count || b[3] == 41) link = bld_find_link(tp, tp + 0x764, tp + 0x764, rd16(r + 8));
+        else {
+            uint8_t *o = env->office(env->ctx, b[2], r[16]);
+            if (!o) return 0;
+            link = bld_find_link(tp, o + 0x2ce, o + 0x2d0, rd16(r + 8));
+        }
+        if (!link) return 0;
+        wr16(link, rd16(b + 4));
+        wr16(b + 4, rd16(tp + 0x76a));
+        wr16(tp + 0x76a, rd16(r + 8));
+        if (b[6]) wr16(r + 10, (uint16_t)(rd16(r + 10) + -50 * b[6] / (int32_t)type_hp[b[3]]));
+    }
+    if ((rd32u(tp + 0x2c8) & 0x8000) == 0x8000) return 0;
+    uint32_t view;
+    if (env->view(env->ctx, &view) && (uint8_t)(view & 0x7f) == r[16])
+        env->view_progress(env->ctx, rd16(r + 12), rd16(r + 14), (int16_t)rd16(r + 10));
+    int16_t v = (int16_t)rd16(r + 10);
+    if (v <= 0) {
+        if (env->view(env->ctx, &view) && (uint8_t)(view & 0x7f) == r[16]) env->view_clear(env->ctx, rd16(r + 12), rd16(r + 14));
+        uint8_t *link = tp + 0x76a;
+        uint16_t i = rd16(link), want = rd16(r + 8);
+        if (i != want) {
+            for (;;) {
+                if (i >= rd16(tp + 0x776)) return 0;
+                uint8_t *bb = bld_at(tp, i);
+                i = rd16(bb + 4);
+                link = bb + 4;
+                if (i == want) break;
+            }
+        }
+        uint8_t *b = bld_at(tp, want);
+        wr16(link, rd16(b + 4));
+        wr16(b + 4, 0xffff);
+        env->bld_free(env->ctx, tp, (int16_t)want);
+        return 0;
+    }
+    v = v <= 50 ? (int16_t)(v - 1) : (int16_t)(v - 51);
+    wr16(r + 10, (uint16_t)v);
+    bld_at(tp, rd16(r + 8))[6] = (uint8_t)v;
+    wr32(r, rd32u(r) + 5);
+    return 1;
+}

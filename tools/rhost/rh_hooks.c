@@ -2474,6 +2474,37 @@ static int __attribute__((thiscall)) w_demolish(void *sched)
     return c.ret;
 }
 
+/* ---- FUN_004e1e54 a building torn down by its owner (scheduler type 38, src/career.c) ----
+ * __thiscall on the scheduler → 0 / 1. 0x4db100, 0x5308a0, the town view's calls and 0x521240 stay retail. */
+typedef struct { void *sched; int ret; } td_ctx_t;
+static int g_td_port_ret;
+static void td_records_drop(void *c, uint8_t town, uint16_t b)
+{ ((void (__attribute__((thiscall)) *)(void *, int, int))(uintptr_t)0x4db100u)(((td_ctx_t *)c)->sched, town, b); }
+static int td_port_run(td_ctx_t *t)
+{
+    const uint8_t *b = t->sched;
+    uint8_t *r = (uint8_t *)(uintptr_t)*(const uint32_t *)b + *(const uint16_t *)(b + 8) * SCHED_REC;
+    gameworld_t gw = gw_view(); gw.town_count = G32(0x6de4a0u + 0x10);
+    teardown_env_t env = { t, td_records_drop, rd_office, dm_view, dm_view_progress, dm_view_clear, dm_bld_free };
+    return career_teardown(r, &gw, (const uint8_t *)0x672bb4u, &env);
+}
+static void td_retail(void *c) { td_ctx_t *t = c; t->ret = ((int (__attribute__((thiscall)) *)(void *))(uintptr_t)0x4e1e54u)(t->sched); }
+static void td_port(void *c) { g_td_port_ret = td_port_run(c); }
+static int __attribute__((thiscall)) w_teardown(void *sched)
+{
+    hook_t *h = rh_hook_find("career_teardown");
+    h->calls++;
+    td_ctx_t c = { sched, 0 };
+    if (h->mode == 2) return td_port_run(&c);
+    if (rh_in_shadow()) { td_retail(&c); return c.ret; }
+    char why[512];
+    int d = rh_shadow_ex(h->name, td_retail, td_port, &c, why, sizeof why);
+    if (d > 0) rh_hook_diverged(h, "f%u — %s", g_frame, why);
+    else if (d == 0 && c.ret != g_td_port_ret) rh_hook_diverged(h, "f%u: returns retail %d port %d", g_frame, c.ret, g_td_port_ret);
+    else if (d < 0) { h->skipped++; rh_log("%s skipped (f%u): %s\n", h->name, g_frame, why); }
+    return c.ret;
+}
+
 static hook_t HOOKS[] = {
     { "econ_price_sell", 0x52e1d0u, (void *)w_econ_sell, (void *)w_econ_sell, 0, 0, 0, 0, "" },
     { "econ_price_buy",  0x52e430u, (void *)w_econ_buy,  (void *)w_econ_buy,  0, 0, 0, 0, "" },
@@ -2535,6 +2566,7 @@ static hook_t HOOKS[] = {
     { "career_office_raid", 0x4e5664u, (void *)w_office_raid, (void *)w_office_raid, 0, 0, 0, 0, "" },
     { "career_plague", 0x4e9094u, (void *)w_plague, (void *)w_plague, 0, 0, 0, 0, "" },
     { "career_demolish", 0x4e1b84u, (void *)w_demolish, (void *)w_demolish, 0, 0, 0, 0, "" },
+    { "career_teardown", 0x4e1e54u, (void *)w_teardown, (void *)w_teardown, 0, 0, 0, 0, "" },
     /* the save writer (rh_wwcheck.c): shadow = compare-after thunk, replace = the port */
     { "ww_pat", 0x549cc0u, (void *)rh_ww_pat, (void *)rh_wwr_pat, 0, 0, 0, 0, "", 0 },
     { "ww_pat_size", 0x549c60u, (void *)rh_ww_pat_size, (void *)rh_wwr_patsz, 0, 0, 0, 0, "", 0 },

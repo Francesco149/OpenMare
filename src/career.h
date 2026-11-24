@@ -945,4 +945,24 @@ typedef struct {
 int career_demolish(uint8_t *r, const gameworld_t *gw, uint8_t *const *fleets, const uint8_t *type_hp,
                     const demolish_env_t *env);
 
+/* FUN_004e1e54 (thiscall the scheduler) — a building torn down by its owner (scheduler type 38; 0 = free, 1 = keep).
+ * Head record: +8 the building, +10 i16 the progress, +12 / +14 its tile, +16 the town, +17 a first-call flag. Town ≥
+ * the town count → 0. First call: +17 := 0, +10 := 100; building types 40 / 50 / 51 → 0; +12 / +14 := its x / y;
+ * 0x4db100(sched, town, building); its link is searched in the town's list +0x764 (owner +2 ≥ the merchant count or
+ * type 41) or in the owner's office there (0x5308a0(.., 0); none → 0) lists +0x2ce then +0x2d0 (not found → 0), then
+ * moved to the busy list +0x76a; a damaged one (+6) starts at +10 += −50 · +6 / hp[+3]. Town +0x2c8 & 0x8000 → 0. The
+ * town view on the town → 0x5891c0(x, y, +10, 50, 1). +10 ≤ 0 → the view's 0x599040(x, y); unlink it from the busy
+ * list, +4 := 0xffff, 0x521240(town, building); 0. Else −1 (≤ 50) or −51, +6 := it, due += 5, 1. */
+typedef struct {
+    void *ctx;
+    void (*records_drop)(void *ctx, uint8_t town, uint16_t building);    /* 0x4db100(sched, town, building) */
+    uint8_t *(*office)(void *ctx, uint16_t merchant, uint16_t town);     /* 0x5308a0(GAME_WORLD, m, town, 0) */
+    int (*view)(void *ctx, uint32_t *town);
+    void (*view_progress)(void *ctx, uint16_t x, uint16_t y, int16_t v);
+    void (*view_clear)(void *ctx, uint16_t x, uint16_t y);
+    void (*bld_free)(void *ctx, uint8_t *town, int16_t idx);
+} teardown_env_t;
+#define SCHED_TYPE_TEARDOWN 38u
+int career_teardown(uint8_t *r, const gameworld_t *gw, const uint8_t *type_hp, const teardown_env_t *env);
+
 #endif
