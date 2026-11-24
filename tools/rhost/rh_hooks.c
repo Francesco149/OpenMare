@@ -2066,6 +2066,36 @@ static int __attribute__((thiscall)) w_time_scale(void *sched)
     return 0;
 }
 
+/* ---- FUN_004de790 an AI merchant short of ships orders one (scheduler type 43, src/career.c) ----
+ * __thiscall on the scheduler. Writes the head record's due; the yard pick 0x52b2c0 and the op submit stay retail. */
+typedef struct { void *sched; } af_ctx_t;
+#define TC(ret, ...) ((ret (__attribute__((thiscall)) *)(__VA_ARGS__))
+static int af_pick(void *c, uint8_t *town, uint8_t kind, uint32_t m)
+{ (void)c; uint8_t buf[96]; return (uint8_t)TC(int, void *, void *, int, int)(uintptr_t)0x52b2c0u)(town, buf, kind, (int)m) != 0; }
+static void af_port(void *c)
+{
+    const uint8_t *b = ((af_ctx_t *)c)->sched;
+    uint8_t *r = (uint8_t *)(uintptr_t)*(const uint32_t *)b + *(const uint16_t *)(b + 8) * SCHED_REC;
+    gameworld_t gw = gw_view(); gw.town_count = G32(0x6de4a0u + 0x10);
+    ai_fleet_env_t env = { c, af_pick, hf_op_submit };
+    career_ai_fleet(r, &gw, (const uint8_t *)(uintptr_t)G32(0x6dd7a4u), G16(0x6dd894u), G32(0x6df31cu), &env);
+}
+#undef TC
+static void af_retail(void *c) { ((int (__attribute__((thiscall)) *)(void *))(uintptr_t)0x4de790u)(((af_ctx_t *)c)->sched); }
+static int __attribute__((thiscall)) w_ai_fleet(void *sched)
+{
+    hook_t *h = rh_hook_find("career_ai_fleet");
+    h->calls++;
+    af_ctx_t c = { sched };
+    if (h->mode == 2) { af_port(&c); return 0; }
+    if (rh_in_shadow()) { af_retail(&c); return 0; }
+    char why[512];
+    int d = rh_shadow_ex(h->name, af_retail, af_port, &c, why, sizeof why);
+    if (d > 0) rh_hook_diverged(h, "f%u — %s", g_frame, why);
+    else if (d < 0) { h->skipped++; rh_log("%s skipped (f%u): %s\n", h->name, g_frame, why); }
+    return 0;
+}
+
 static hook_t HOOKS[] = {
     { "econ_price_sell", 0x52e1d0u, (void *)w_econ_sell, (void *)w_econ_sell, 0, 0, 0, 0, "" },
     { "econ_price_buy",  0x52e430u, (void *)w_econ_buy,  (void *)w_econ_buy,  0, 0, 0, 0, "" },
@@ -2115,6 +2145,7 @@ static hook_t HOOKS[] = {
     { "career_yards_monthly", 0x4e2144u, (void *)w_yards, (void *)w_yards, 0, 0, 0, 0, "" },
     { "career_pirate_spawn", 0x4e2634u, (void *)w_pirate_spawn, (void *)w_pirate_spawn, 0, 0, 0, 0, "" },
     { "career_time_scale", 0x4dea20u, (void *)w_time_scale, (void *)w_time_scale, 0, 0, 0, 0, "" },
+    { "career_ai_fleet", 0x4de790u, (void *)w_ai_fleet, (void *)w_ai_fleet, 0, 0, 0, 0, "" },
     /* the save writer (rh_wwcheck.c): shadow = compare-after thunk, replace = the port */
     { "ww_pat", 0x549cc0u, (void *)rh_ww_pat, (void *)rh_wwr_pat, 0, 0, 0, 0, "", 0 },
     { "ww_pat_size", 0x549c60u, (void *)rh_ww_pat_size, (void *)rh_wwr_patsz, 0, 0, 0, 0, "", 0 },

@@ -130,6 +130,11 @@ static uint16_t ps_capa(void *c, uint8_t *t, int16_t n) { (void)c; (void)t; (voi
 static uint16_t ps_capb(void *c, uint8_t *t) { (void)c; (void)t; return ps_b; }
 static void ps_spawn(void *c, uint8_t *t, int k) { (void)c; (void)t; ps_spawn_kind = k; ps_spawns++; }
 
+static int af_town, af_calls, af_ops; static uint32_t af_op[5];
+static int af_pick(void *c, uint8_t *town, uint8_t kind, uint32_t m)
+{ (void)c; (void)town; (void)kind; (void)m; return ++af_calls == af_town; }
+static void af_submit(void *c, const uint32_t op[5]) { (void)c; memcpy(af_op, op, sizeof af_op); af_ops++; }
+
 int main(void)
 {
     printf("test_career: the Hanse score (FUN_004f73d0), the held mission (FUN_004ec694)\n");
@@ -977,6 +982,32 @@ int main(void)
         w32(R, 8, 0);
         career_time_scale(R, &g, IT, 2, 0);   /* v = 1124 << 10 > 0x600 → ·2/3 >> 10 */
         EXPECT(rd32t(R + 12) == (uint32_t)(((uint64_t)(11059u << 10) * 0xaaaaaaabu) >> 32) >> 10, "time scale: the 2/3 branch");
+    }
+    {   /* FUN_004de790 an AI merchant short of ships orders one (type 43) */
+        static uint8_t TT[3 * GAMEWORLD_TOWN_STRIDE], TM[3 * GAMEWORLD_MERCHANT_STRIDE], SH[4 * 0x180], R[SCHED_REC];
+        gameworld_t g = { 0 };
+        g.towns = TT; g.merchants = TM; g.town_count = 3; g.merchant_count = 3;
+        w32(TT, 0x2d4, 5000); w32(TT + GAMEWORLD_TOWN_STRIDE, 0x2d4, 5000); w32(TT + 2 * GAMEWORLD_TOWN_STRIDE, 0x2d4, 5000);
+        /* m0 human: +0x478 = 2; m1 AI with 2 ships; m2 AI with 1 ship (the candidate), home town 1, money 50,000 */
+        w16(TM, 8, 0); w16(TM, 0x478, 2);
+        uint8_t *m1 = TM + GAMEWORLD_MERCHANT_STRIDE, *m2 = TM + 2 * GAMEWORLD_MERCHANT_STRIDE;
+        w16(m1, 8, 1); w16(m1, 0xe, 0); w16(SH, 4, 1); w16(SH + 0x180, 4, 0xffff);
+        w16(m2, 8, 1); w16(m2, 0xe, 2); w16(SH + 2 * 0x180, 4, 0xffff); w32(m2, 0, 50000); m2[0x19] = 1;
+        TT[GAMEWORLD_TOWN_STRIDE + 0x824 + 3] = 0xff;   /* no level-3 yard at home → kind 2 */
+        af_town = 2; af_calls = 0; af_ops = 0;
+        ai_fleet_env_t env = { 0, af_pick, af_submit };
+        memset(R, 0, sizeof R);
+        career_ai_fleet(R, &g, SH, 4, 0, &env);   /* S = 5, 2000 < 15000 */
+        EXPECT(rd32t(R) == 0x2400 && af_ops == 1 && af_op[0] == 44 && af_op[1] == 2 && af_op[2] == 2 && af_op[3] == 2 &&
+               af_op[4] == 1 && af_calls == 2, "ai fleet: op %u %u %u %u, calls %d", af_op[0], af_op[1], af_op[2], af_op[3], af_calls);
+        af_town = 9; af_calls = 0; af_ops = 0;   /* no yard anywhere: 3 tries, no op */
+        career_ai_fleet(R, &g, SH, 4, 0, &env);
+        EXPECT(rd32t(R) == 0x4800 && af_ops == 0 && af_calls == 3, "ai fleet: none found");
+        w32(TT, 0x2d4, 0);                          /* 400·5 = 2000 ≥ 10000? no; drop more */
+        w32(TT + GAMEWORLD_TOWN_STRIDE, 0x2d4, 0); w32(TT + 2 * GAMEWORLD_TOWN_STRIDE, 0x2d4, 2000);
+        af_calls = 0;
+        career_ai_fleet(R, &g, SH, 4, 0, &env);
+        EXPECT(rd32t(R) == 0x5d00 && af_calls == 0, "ai fleet: enough ships, due + 0x1500");
     }
     printf("test_career: %d/%d checks passed\n", checks - fails, checks);
     return fails != 0;

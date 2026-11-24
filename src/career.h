@@ -686,4 +686,21 @@ void career_pirate_spawn(uint8_t *rec, const gameworld_t *gw, const ships_ref_t 
  * ((+12 << 10) · 0xaaaaaaab >> 32) >> 10 (u32 math throughout). */
 void career_time_scale(uint8_t *rec, const gameworld_t *gw, const uint8_t *items, uint16_t item_count, uint8_t level);
 
+/* FUN_004de790 (thiscall the scheduler) — an AI merchant short of ships orders one (scheduler type 43; the dispatcher
+ * re-sorts it). P = Σ town +0x2d4 (population, u32 wrap); per merchant (from the last down): flags +8 == 0 or & 4 →
+ * n = +0x478 (u16); else n = its ships (the +0xe list, ship +4 links) and the first strict minimum below 1000 is the
+ * candidate. S = Σ n. 400·S ≥ P (u32) or no candidate → due += 0x1500. Else due += 0x2400 and, unless ops_gate
+ * (0x6df31c): kind = 1 if money +0 < 40,000 (signed) or home (+0x19) town +0x2c8 & 1, else 3; kind −= 1 unless
+ * 0x52b0d0(home, kind) (kind ≤ 3, not (+0x2c8 & 1 and kind & 2), i8 town +0x824[kind] ≥ 0); from the home town
+ * cycling up (mod the town count) until back at home: 0x52b2c0(town, buf, kind, candidate) ≠ 0 → submit the op
+ * {44, kind, candidate, town, 1} (0x54aa70) and stop. */
+typedef struct {
+    void *ctx;
+    int (*yard_pick)(void *ctx, uint8_t *town, uint8_t kind, uint32_t merchant);   /* 0x52b2c0(town, buf, kind, m) */
+    void (*op_submit)(void *ctx, const uint32_t op[5]);                            /* 0x54aa70(0x6df2f0, op) */
+} ai_fleet_env_t;
+#define SCHED_TYPE_AI_FLEET 43u
+void career_ai_fleet(uint8_t *rec, const gameworld_t *gw, const uint8_t *ships, uint16_t ship_count, uint32_t ops_gate,
+                     const ai_fleet_env_t *env);
+
 #endif

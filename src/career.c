@@ -2396,3 +2396,40 @@ void career_time_scale(uint8_t *rec, const gameworld_t *gw, const uint8_t *items
         wr32(rec + 12, v <= 0x600 ? x / v : (uint32_t)(((uint64_t)x * 0xaaaaaaabu) >> 32) >> 10);
     }
 }
+
+/* ---- FUN_004de790 an AI merchant short of ships orders one (type 43) ---- */
+
+void career_ai_fleet(uint8_t *rec, const gameworld_t *gw, const uint8_t *ships, uint16_t ship_count, uint32_t ops_gate,
+                     const ai_fleet_env_t *env)
+{
+    uint32_t pop = 0, sum = 0, best = 0xffff, bestn = 1000;
+    for (uint32_t t = 0; t < gw->town_count; t++) pop += rd32u(town_at(gw, t) + 0x2d4);
+    for (uint32_t m = gw->merchant_count; m > 0;) {
+        const uint8_t *mp = merch(gw, --m);
+        uint16_t fl = rd16(mp + 8);
+        uint32_t n;
+        if (fl == 0 || (fl & 4)) n = rd16(mp + 0x478);
+        else {
+            n = 0;
+            for (uint32_t s = rd16(mp + 0xe); s < ship_count; s = rd16(ships + s * 0x180u + 4)) n++;
+            if (n < bestn) { best = m; bestn = n; }
+        }
+        sum += n;
+    }
+    if (400u * sum >= pop || best >= gw->merchant_count) { wr32(rec, rd32u(rec) + 0x1500u); return; }
+    wr32(rec, rd32u(rec) + 0x2400u);
+    if (ops_gate) return;
+    const uint8_t *mp = merch(gw, best);
+    uint8_t home = mp[0x19];
+    uint8_t *ht = town_at(gw, home);
+    uint32_t kind = ((int32_t)rd32u(mp) < 40000 || (ht[0x2c8] & 1)) ? 1u : 3u;
+    int ok = !((ht[0x2c8] & 1) && (kind & 2) == 2) && (int8_t)ht[0x824 + kind] >= 0;   /* 0x52b0d0 inline */
+    if (!ok) kind--;
+    uint32_t t = home;
+    while (!env->yard_pick(env->ctx, town_at(gw, t), (uint8_t)kind, best)) {
+        if (++t >= gw->town_count) t = 0;
+        if (t == home) return;
+    }
+    uint32_t op[5] = { 44, kind, best, t, 1 };
+    env->op_submit(env->ctx, op);
+}

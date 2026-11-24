@@ -8,8 +8,8 @@ own engine callees ported, so it can land today with zero new dependencies. Sort
 OpenMare's src/ is still a thin drop-in shell, so this set is small today and grows as ports land. For the *forward* port path (WinMain → title → menu → campaign) that isn't yet reachable from
 ported code, see `ROADMAP.md`.
 
-- frontier functions: **575**
-- of those, zero-dependency **leaves: 241** (recommended order below)
+- frontier functions: **576**
+- of those, zero-dependency **leaves: 243** (recommended order below)
 
 ## Leaf shortlist — portable today (top 40 by ported-caller count)
 
@@ -237,7 +237,7 @@ ported code, see `ROADMAP.md`.
 | 0x4b5380 | 1042 | 1 | 4 |  |
 | 0x4be1e0 | 1184 | 1 | 5 |  |
 
-### window/input init + vec/matrix math + sim economy + mem/list utils (47)
+### window/input init + vec/matrix math + sim economy + mem/list utils (46)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -275,7 +275,6 @@ ported code, see `ROADMAP.md`.
 | 0x4dcbf0 | 402 | 1 | 0 | ✓ |
 | 0x4c7a90 | 414 | 1 | 5 |  |
 | 0x4dd790 | 557 | 1 | 0 | ✓ |
-| 0x4de790 | 557 | 1 | 2 |  |
 | 0x4ddc00 | 565 | 1 | 1 |  |
 | 0x4dd530 | 606 | 1 | 0 | ✓ |
 | 0x4dc800 | 653 | 1 | 0 | ✓ |
@@ -365,7 +364,7 @@ ported code, see `ROADMAP.md`.
 | 0x4e6a54 | 4020 | 1 | 13 |  |
 | 0x4ecf64 | 24270 | 1 | 51 |  |
 
-### settlement data + caravan logistics + diplomacy + building + naval ops (232)
+### settlement data + caravan logistics + diplomacy + building + naval ops (234)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -421,6 +420,7 @@ ported code, see `ROADMAP.md`.
 | 0x517260 | 50 | 1 | 1 |  |
 | 0x5440a0 | 52 | 1 | 0 | ✓ |
 | 0x534090 | 61 | 1 | 0 | ✓ |
+| 0x52b0d0 | 63 | 1 | 0 | ✓ |
 | 0x51a470 | 71 | 1 | 0 | ✓ |
 | 0x526a50 | 73 | 1 | 1 |  |
 | 0x54bd80 | 76 | 1 | 0 | ✓ |
@@ -580,6 +580,7 @@ ported code, see `ROADMAP.md`.
 | 0x53d6d0 | 700 | 1 | 0 | ✓ |
 | 0x5316e0 | 741 | 1 | 2 |  |
 | 0x521580 | 892 | 1 | 2 |  |
+| 0x52b2c0 | 925 | 1 | 0 | ✓ |
 | 0x51ba10 | 927 | 1 | 22 |  |
 | 0x53bc90 | 954 | 1 | 1 |  |
 | 0x5299f0 | 970 | 1 | 2 |  |
