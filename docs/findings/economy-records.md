@@ -1187,6 +1187,18 @@ Specs in `src/career.h`; each shadowed on bunker with 0 divergences.
 - **Type 28** `0x4e9094` (`career_plague`): a plague's daily deaths (quota pop / 200, from office items, town wares and
   +0x2e4), the population re-summed, chronicle 88 and the local player's popup on the first day; ends at +12. 1213 / 6.
 
+- **Type 37** `0x4e1b84` (`career_demolish`) and **type 38** `0x4e1e54` (`career_teardown`): a building's tear-down
+  countdown (+10 from 100, −1 a step below 50 else −51, every 5 ticks; damage starts it lower by 50 · hp lost / the
+  type's hp `0x672bb4`); 37 also serves a pirate fleet's tile (`0x515c00`), 38 first unlinks the building from the
+  town's / owner's office lists (`0x4db100` drops the records that point at it). At 0 the building is freed
+  (`0x521240`) or, for types 50 / 51, turned into type 54 (a ruin). 408 / 3 and 306 / 2.
+- **Types 10 / 54** `0x4e2cd4` (`career_auction`): a ship (10) or building (54) auction — phase 0 makes a ship lot,
+  2 invites the humans of the +22 mask (a notice in a network game, else "An auction begins in %s tomorrow.") unless
+  the town (+0x9a2) is busy with another auction, 3 prices the lot (`0x4da860` / `0x4daf10`; the step grows ×2, ×2.5,
+  ×2 … to ≥ price / 25), 4–6 the AI bidding rounds (`0x4f4400` / `0x4f4550` valuations ≥ price + step take the lead),
+  7 the sale (letters 44 / 45 / 46 / 93, 118 / 125 / 126 / 127; `0x509250` / `0x5256f0` pay 9/10), then the next lot or
+  phase 8 (the town freed). 348 / 5.
+
 ## A pirate hideout attacked and lost (Alderman mission kind 3; probe wave 19, 2026-11-17: rd-pirate-hideout)
 
 `save:a6ddc058987c` (9 Oct 1347, `+0x37` = 2) → `save:dbc28cae2241` (`hideout`, 13 Nov 1347, failed; `+0x37` 2).

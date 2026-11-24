@@ -185,8 +185,9 @@ deterministic; port functions are verified against it on identical state.
   `0x4e5664`, 28 `0x4e9094` — shadow 0 divergences each; replace on bunker (pure == hybrid, 10 scenarios) through
   type 31. Quirks #115–#117. **Windows corpus --check --hybrid with them: pending** (the box sat at 13–25 sshd).
 - ☐ **★ NEXT:** the Windows hybrid (scratchpad hy2.sh waits for sshd ≤ 10). Port the rest of the dispatcher table hit by
-  the corpus: 0x25 `0x4e1b84` / 0x26 `0x4e1e54` (buildings; town-view UI calls), 0xa / 0x36 `0x4e2cd4` (auctions, 2.8 KB),
-  0x12 `0x4e6a54` (4 KB), 0xe `0x4e4a44` (3 KB); the mission script `0x4ecf64` last. Probes: a jail term (crime 15 = a
+  the corpus: 0x12 `0x4e6a54` (4 KB) and 0xe `0x4e4a44` (3 KB: the game-goal / game-over checker — end popups and
+  videos with register-junk args; seam them as whole retail sequences); the mission script `0x4ecf64` last. (Done
+  since: 37 / 38 the building tear-downs, 10 / 54 the auctions — shadow 0 divergences.) Probes: a jail term (crime 15 = a
   SUCCESSFUL town plunder: a fleet that beats the port towers, types 48 / 49 = 196k / 490k hp; Lübeck has one 48); a
   crime-14 trial (hit / board an AI merchant: the Pirate flag, Crew panel); the extra tax's forced loans + type-48 raise
   (an outside payer short of money in a non-Hanse council town); a trial in a 1-seat case (+18 decides); the AI's

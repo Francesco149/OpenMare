@@ -19,6 +19,8 @@ candidate milestones are. Engine specifics belong in
 - **Harness lessons:** IDA's prototypes lie twice here — `0x4e5664` takes no stack arg (a `ret 4` wrapper ran without
   a crash but changed the run: rd-mayor reached it once instead of twice; check every wrapper against the call site's
   pushes and the callee's `retn`), and `0x5308a0`'s `edi` input is spurious.
+- **Then:** 37 `0x4e1b84` / 38 `0x4e1e54` (building tear-downs) and 10 / 54 `0x4e2cd4` (auctions: 348 shadow calls / 5
+  scenarios, 0 divergences; IDA's `0x5256f0` prototype had 5 args, the asm pushes 4).
 - **Windows:** the hybrid with these hooks waits on the sshd guard (13–25 sshd, siblings busy).
 
 ## 2026-11-24 (later) — eight more scheduler cases; the Windows bless + hybrid PASS
