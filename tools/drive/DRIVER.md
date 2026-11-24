@@ -185,7 +185,8 @@ Nothing is kept unless `--apply` / `--apply-best`.
 - **Pirates** are owner 0xff + status 0x12 (0x15 = storms). They do not attack a low-rank player on their own (0x515360):
   attack them (park on the path, right-click the pirate; ~18 units starts the battle, convoy status 0x14). A hired pirate
   takes the ship (owner 0xff), pays booty by letter. The 0x6e55d0 battle object lives ~5 ticks only.
-- Letters: F7 → Personal (1092,317); the top-right banners do not open them.
+- Letters: F7 → Personal (1092,317), Official letters (1045,317: council, tax, Alderman); rows at y 398 + 16·k, x ≈ 1091;
+  the top-right banners do not open them. Saving: after the gear, wait ~60 ticks before Save game `cg:368,561`.
 
 - **Guild** (820,500, centre view; menu x 1150: Join 411, Auctions 433, Auction hall 455): the fee is ~21k for a small
   merchant (Join greyed below it). Membership `guild_member`; a registered ship is status 0xc until the auction day.
