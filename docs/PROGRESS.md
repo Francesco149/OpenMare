@@ -7,6 +7,19 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-11-24 (later) — eight more scheduler cases; the Windows bless + hybrid PASS
+
+- **Ported (`src/career.c`, tests 171 checks):** the feast `0x4e23a4` (7), a pending agreement `0x4e7a14` (0x13), an AI
+  bidder `0x4e2bc4` (0x2d), the daily weather / season step `0x4e4984` (13), the shipyards' monthly experience
+  `0x4e2144` (6; x87 per the asm), the pirate spawner `0x4e2634` (8; + the ship census `0x509930`), the pacing rescale
+  `0x4dea20` (0x2c). Shadow on bunker, 0 divergences: feast 4 / 3, daily13 903 / 7, yards 128 / 7, pirate_spawn
+  258 / 7, time_scale 12 / 4; agreement and the AI bidder never reached by the corpus (host-tested).
+- **Windows:** corpus --check --bless-missing 93/93 (rd-hideout-won, rd-extra-tax, rd-trial-acquit blessed);
+  **corpus --check --hybrid with all of VERIFY_HOOKS replacing retail (48 career hooks included): 93/93 PASS**.
+  rd-piracy-trial blessed in a follow-up run.
+- **Open:** pirate_spawn's shadow run of rd-fleet-build drifts (sem d22ad4f0 vs b8b0c8b1) while replace-only matches
+  pure — shadow residue outside the compared ranges (FRONT).
+
 ## 2026-11-24 — wave 21 (a hideout won, an extra tax, two trials) + ten scheduler cases ported
 
 - **Probes (4 drivers on bunker, all check PASS / verify MATCH, det PASS × 3 on bunker):** rd-hideout-won (a pirate

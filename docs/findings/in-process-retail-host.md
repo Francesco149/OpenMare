@@ -261,6 +261,10 @@ the port references 191 (14.3% of the hit bytes); SGL 516 of 2,280 (22.4% of byt
   call that sends a letter started VTO.dll's event-video thread twice on one object (the Hanse Day `0x4dc1f0`'s phase 0,
   rd-alderman-powers f9873: the survivor AV'd at f10195), and the port phase's HMMIO token was one higher (VTO's record
   +0x34: a 1-dword divergence). The log says `thread: shadow rewind drops N fiber(s)`.
+- Shadow residue (2026-11-24, open): with `career_pirate_spawn` (`0x4e2634`) SHADOWED, rd-fleet-build ends at sem
+  d22ad4f0 on bunker, while pure retail and the replace-only run both end at b8b0c8b1 (0 divergences in the compared
+  ranges). So something the retail phase of a spawn writes lies outside the rolled-back ranges and survives the rewind
+  (candidates: the ship-name pool, an AI / convoy list, a CRT heap block). Replace is unaffected.
 - No port-side determinism yet (port↔retail by frame number, `portshots`).
 - No wine target, no D3D/SGL stream capture from rhost for the trace viewer.
 - MSVC6 CRT small-block-heap block reuse can carry stale bytes (OpenSummoners' site D); not seen

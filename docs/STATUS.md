@@ -168,18 +168,25 @@ deterministic; port functions are verified against it on identical state.
   collected by `0x4eab94` — `save:4dd8081c7f78`), rd-trial-acquit (a smuggling trial convicted (31,000) and one
   **acquitted** on 2 bribed seats — `save:468ce304f709`), rd-piracy-trial (a pirate-flagged ship attacking a town:
   crime 13, a 13,000 fine — `save:d7b566fb298e`). Read: **type 52 (a pirate fleet) is unreachable in play** (no event
-  advises it). Bless on Windows pending (the box sat at 29 sshd, siblings busy, none spinning).
+  advises it). Blessed on Windows (corpus 93/93; rd-piracy-trial blessed separately).
 - ✅ Scheduler cases ported (2026-11-24, `src/career.c`): the town event `0x4ea594` (48), the extra tax `0x4eab94` (49),
   the trial `0x4e5b84` (5), loans / debts `0x4db4e0` (1, + the collection `0x4f6570`), immigrants `0x4db330` (0), the
   election date `0x4dbb00` (2), the AI turn `0x4dfc94` (4), `0x4e37f4` (11), `0x4e7bb4` (20), the 10-day world tick
-  `0x4dda40` (3) — rhost shadow 0 divergences each (economy-records.md); replace on bunker: pure == hybrid on 12
-  scenarios; corpus --check --hybrid on Windows pending.
-- ☐ **★ NEXT:** bless rd-hideout-won / rd-extra-tax / rd-trial-acquit / rd-piracy-trial on Windows + corpus --check
-  --hybrid there. Probes: a jail term (crime 15 = a SUCCESSFUL town plunder: a fleet that beats the port towers, types
+  `0x4dda40` (3), the feast `0x4e23a4` (7), `0x4e7a14` (0x13), an AI bidder `0x4e2bc4` (0x2d), the daily weather
+  `0x4e4984` (13), the yards' monthly experience `0x4e2144` (6), the pirate spawner `0x4e2634` (8), the pacing rescale
+  `0x4dea20` (0x2c) — rhost shadow 0 divergences each (economy-records.md; 11 / 0x13 / 0x14 / 0x2d unreached by the
+  corpus, host-tested). **corpus --check --hybrid on Windows with every VERIFY_HOOKS replace: 93/93 PASS**
+  (batch 20261124-095619-corpus).
+- ☐ Open harness item: `career_pirate_spawn`'s SHADOW run of rd-fleet-build ends at sem d22ad4f0 while pure and the
+  replace-only run end at b8b0c8b1 — the shadow rewind leaves residue outside its compared ranges on some spawn (the
+  port itself is proven by replace). Find what the spawn touches outside the snapshot (a ship-name / AI pool?).
+- ☐ **★ NEXT:** port the rest of the dispatcher `0x4d85c0`'s table hit by the corpus: 0x2b `0x4de790`, 0x2a
+  `0x4de4f0`, 0x19 `0x4e8e24`, 0x10 `0x4e63e4`, 0x22 `0x4db7c0`, 0x25 `0x4e1b84`, 0x26 `0x4e1e54`, `0x4e2cd4`,
+  `0x4e6a54`, `0x4e4a44`, `0x4e5664`, `0x4e8234`, `0x4e9094`, `0x4dfd44`, `0x4e0334`, `0x4e9a94` (the mission script
+  `0x4ecf64` last). Probes: a jail term (crime 15 = a SUCCESSFUL town plunder: a fleet that beats the port towers, types
   48 / 49 = 196k / 490k hp; Lübeck has one 48); a crime-14 trial (hit / board an AI merchant: the Pirate flag, Crew
   panel); the extra tax's forced loans + type-48 raise (an outside payer short of money in a non-Hanse council town);
-  a trial in a 1-seat case (+18 decides). Port: the rest of the dispatcher `0x4d85c0`'s table (7 `0x4e23a4`, 0x13
-  `0x4e7a14`, 0x19 `0x4e8e24`, 0x27 `0x4ddc00`, 0x2a–0x2c, 0x2d, 0x33 `0x4ec934` …; the mission script `0x4ecf64` last).
+  a trial in a 1-seat case (+18 decides).
   **Port work in a worktree while drivers run** (a rebuild of rhost.exe restarts their live sessions).
 - ☐ Wave 21 asks: `rd sched` decoding types 5 / 27 by name ("trial", not "smuggler caught"), a freed-record history
   (motion tallies vanish at day end); `rd wait` stopping on a battle / town attack + `--max-days`, and a wait that stops
