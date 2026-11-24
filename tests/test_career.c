@@ -161,6 +161,9 @@ static void cv_notice(void *c, uint8_t m, uint8_t t) { (void)c; (void)m; (void)t
 static uint8_t *rd_off;
 static uint8_t *rd_office(void *c, uint16_t m, uint16_t t) { (void)c; (void)m; (void)t; return rd_off; }
 
+static int pl_popups;
+static void pl_popup(void *c, uint8_t t) { (void)c; (void)t; pl_popups++; }
+
 int main(void)
 {
     printf("test_career: the Hanse score (FUN_004f73d0), the held mission (FUN_004ec694)\n");
@@ -1274,6 +1277,25 @@ int main(void)
         EXPECT(ss_allocs == 1 && rd16t(nr + 6) == 5 && nr[8] == 0 && nr[9] == 1 && nr[10] == 1 && nr[16] == 3 && rd32t(nr) == 0x8000 + 16 * 32 &&
                rd16t(nr + 18) == (uint16_t)((0x0164 << 8) + 0x01) && dv_n == 1 && dv_to == 1 && dv_rec[4] == 116 && (dv_rec[0xb] & 1),
                "raid: caught → trial (crime %u, due %x)", nr[16], rd32t(nr));
+    }
+    {   /* FUN_004e9094 a plague in a town (type 28) */
+        static uint8_t TT[1 * GAMEWORLD_TOWN_STRIDE], TM[1 * GAMEWORLD_MERCHANT_STRIDE], R[SCHED_REC];
+        gameworld_t g = { 0 };
+        g.towns = TT; g.merchants = TM; g.town_count = 1; g.merchant_count = 1; g.tick = 0x1fe;
+        memset(R, 0, sizeof R); w32(R, 0, 0x1fe); R[8 + 2] = 3; w32(R, 12, 0x5000); R[22] = 0;   /* step 3 crosses the day */
+        w32(TT, 0x2d4, 4000); w32(TT, 0x2d8, 1000); w32(TT, 0x2dc, 1000); w32(TT, 0x2e0, 1000); w32(TT, 0x2e4, 1000);
+        w16(TT, 0x784, 0xffff); TT[0x2c0] = 7; TM[0x19] = 0;
+        dv_n = 0; cv_notices = 0;
+        plague_env_t env = { 0, 0, dv_chron, cv_notice, pl_popup };
+        pl_popups = 0;
+        int ret = career_plague(R, &g, 0, 0, 0, 0, &env);
+        /* quota 4000 / 200 = 20; q = (5 + 4) & ~3 = 8 → +0x2e4 −= 8, +16 = 8; pop = 3992 */
+        EXPECT(ret == 1 && rd32t(R) == 0x202 && rd16t(R + 18) == 20 && rd16t(R + 16) == 8 && rd32t(TT + 0x2e4) == 992 &&
+               rd32t(TT + 0x2d4) == 3992 && dv_n == 1 && dv_to == -2 && dv_rec[4] == 88 && cv_notices == 1 && pl_popups == 1 &&
+               (TT[0x2c8] & 8), "plague: day one (dead %u, pop %u)", rd16t(R + 16), rd32t(TT + 0x2d4));
+        w32(R, 12, 0); dv_n = 0;
+        ret = career_plague(R, &g, 0, 0, 0, 0, &env);
+        EXPECT(ret == 0 && !(TT[0x2c8] & 8) && dv_n == 0, "plague: over");
     }
     printf("test_career: %d/%d checks passed\n", checks - fails, checks);
     return fails != 0;

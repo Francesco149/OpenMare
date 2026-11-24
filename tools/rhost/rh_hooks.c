@@ -2380,6 +2380,56 @@ static void __attribute__((thiscall)) w_office_raid(void *sched)
     else if (d < 0) { h->skipped++; rh_log("%s skipped (f%u): %s\n", h->name, g_frame, why); }
 }
 
+/* ---- FUN_004e9094 a plague in a town (scheduler type 28, src/career.c) ----
+ * __thiscall on the scheduler → 0 / 1. 0x5098b0, the chronicle, the notice (5th arg = the local player's merchant
+ * pointer high word | the town, as retail's eax) and the local player's popup (0x469380, two CStrings 0x64f2c1 passed
+ * by value to 0x469af0) stay retail. */
+typedef struct { void *sched; int ret; } pl_ctx_t;
+static int g_pl_port_ret;
+static void pl_fleet_free(void *c, uint8_t *slot)
+{ (void)c; ((void (__attribute__((thiscall)) *)(void *, void *))(uintptr_t)0x5098b0u)((void *)0x6dd7a0u, slot); }
+static void pl_notice(void *c, uint8_t m, uint8_t town)
+{
+    (void)c;
+    uint32_t lp = G32(0x6de4a0u + 0x78) + G32(0x6dfc14u) * GAMEWORLD_MERCHANT_STRIDE;
+    int a5 = (int)((lp & 0xffff0000u) | town);
+    ((void (__attribute__((thiscall)) *)(void *, int, int, int, int, int, int))(uintptr_t)0x548ca0u)((void *)0x6df2f0u, m, 1, 0, a5, 0x13, a5);
+}
+static void pl_popup(void *c, uint8_t town)
+{
+    (void)c;
+    ((void (__attribute__((thiscall)) *)(void *, int))(uintptr_t)0x469380u)((void *)(uintptr_t)G32(0x6cc7e8u), 0);
+    void *s6 = 0, *s5 = 0;
+    ((void *(__attribute__((thiscall)) *)(void *, const char *))(uintptr_t)0x64f2c1u)(&s6, (const char *)0x6dd77au);
+    ((void *(__attribute__((thiscall)) *)(void *, const char *))(uintptr_t)0x64f2c1u)(&s5, (const char *)0x6dd77bu);
+    ((void (__attribute__((thiscall)) *)(void *, int, int, int, void *, void *))(uintptr_t)0x469af0u)(
+        (void *)(uintptr_t)G32(0x6cc7e8u), 18, town, 0, s5, s6);
+}
+static int pl_port_run(pl_ctx_t *t)
+{
+    const uint8_t *b = t->sched;
+    uint8_t *r = (uint8_t *)(uintptr_t)*(const uint32_t *)b + *(const uint16_t *)(b + 8) * SCHED_REC;
+    gameworld_t gw = gw_view(); gw.town_count = G32(0x6de4a0u + 0x10);
+    plague_env_t env = { t, pl_fleet_free, am_chronicle, pl_notice, pl_popup };
+    return career_plague(r, &gw, (uint8_t *)(uintptr_t)G32(0x6de4a0u + 0x70), G16(0x6de4a6u), G16(0x6dd892u), G32(0x6dfc14u), &env);
+}
+static void pl_retail(void *c) { pl_ctx_t *t = c; t->ret = ((int (__attribute__((thiscall)) *)(void *))(uintptr_t)0x4e9094u)(t->sched); }
+static void pl_port(void *c) { g_pl_port_ret = pl_port_run(c); }
+static int __attribute__((thiscall)) w_plague(void *sched)
+{
+    hook_t *h = rh_hook_find("career_plague");
+    h->calls++;
+    pl_ctx_t c = { sched, 0 };
+    if (h->mode == 2) return pl_port_run(&c);
+    if (rh_in_shadow()) { pl_retail(&c); return c.ret; }
+    char why[512];
+    int d = rh_shadow_ex(h->name, pl_retail, pl_port, &c, why, sizeof why);
+    if (d > 0) rh_hook_diverged(h, "f%u — %s", g_frame, why);
+    else if (d == 0 && c.ret != g_pl_port_ret) rh_hook_diverged(h, "f%u: returns retail %d port %d", g_frame, c.ret, g_pl_port_ret);
+    else if (d < 0) { h->skipped++; rh_log("%s skipped (f%u): %s\n", h->name, g_frame, why); }
+    return c.ret;
+}
+
 static hook_t HOOKS[] = {
     { "econ_price_sell", 0x52e1d0u, (void *)w_econ_sell, (void *)w_econ_sell, 0, 0, 0, 0, "" },
     { "econ_price_buy",  0x52e430u, (void *)w_econ_buy,  (void *)w_econ_buy,  0, 0, 0, 0, "" },
@@ -2439,6 +2489,7 @@ static hook_t HOOKS[] = {
     { "career_siege_start", 0x4e0334u, (void *)w_siege_start, (void *)w_siege_start, 0, 0, 0, 0, "" },
     { "career_council_vote", 0x4e9a94u, (void *)w_council_vote, (void *)w_council_vote, 0, 0, 0, 0, "" },
     { "career_office_raid", 0x4e5664u, (void *)w_office_raid, (void *)w_office_raid, 0, 0, 0, 0, "" },
+    { "career_plague", 0x4e9094u, (void *)w_plague, (void *)w_plague, 0, 0, 0, 0, "" },
     /* the save writer (rh_wwcheck.c): shadow = compare-after thunk, replace = the port */
     { "ww_pat", 0x549cc0u, (void *)rh_ww_pat, (void *)rh_wwr_pat, 0, 0, 0, 0, "", 0 },
     { "ww_pat_size", 0x549c60u, (void *)rh_ww_pat_size, (void *)rh_wwr_patsz, 0, 0, 0, 0, "", 0 },

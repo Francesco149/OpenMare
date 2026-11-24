@@ -8,15 +8,15 @@
 ## Port coverage (engine-proper functions of `Patrician3.exe`)
 
 ```
-██░░░░░░░░░░░░░░░░░░  8.0% touched   (7.2% host-tested, 11.0% of code bytes)
+██░░░░░░░░░░░░░░░░░░  8.0% touched   (7.2% host-tested, 11.1% of code bytes)
 ```
 
 | status      | count | what it means                                          |
 |-------------|------:|--------------------------------------------------------|
-| tested      |   414 | ported + module covered by the host unit suite       |
+| tested      |   415 | ported + module covered by the host unit suite       |
 | ported      |    45 | reimplemented in src/, no host test for that module  |
-| **touched** | **459** | tested + ported (FUN_ provenance ref in src/)    |
-| unported    |  6776 | exists in engine, never referenced from src/         |
+| **touched** | **460** | tested + ported (FUN_ provenance ref in src/)    |
+| unported    |  6775 | exists in engine, never referenced from src/         |
 
 **Denominator note (read this before judging the %):** the universe is the IDA 9.4 export of
 `Patrician3.exe` (`tools/ida/ida.py export p3`). The headline % is over **engine-proper**
@@ -27,7 +27,7 @@ the statically-linked CRT / STL / MFC42 code (FLIRT-flagged, or in the library t
 porting them (PLAN.md §2-3). Full table is **7235** non-thunk functions
 (of 7812 incl. thunks).
 
-Code-byte coverage (11.0% of engine-proper bytes) is the truer progress
+Code-byte coverage (11.1% of engine-proper bytes) is the truer progress
 signal: the engine has a long tail of tiny leaf helpers, so function count
 understates how much actual instruction volume is ported.
 

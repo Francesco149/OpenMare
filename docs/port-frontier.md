@@ -9,7 +9,7 @@ OpenMare's src/ is still a thin drop-in shell, so this set is small today and gr
 ported code, see `ROADMAP.md`.
 
 - frontier functions: **570**
-- of those, zero-dependency **leaves: 241** (recommended order below)
+- of those, zero-dependency **leaves: 242** (recommended order below)
 
 ## Leaf shortlist — portable today (top 40 by ported-caller count)
 
@@ -143,8 +143,8 @@ ported code, see `ROADMAP.md`.
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
-| 0x469380 | 396 | 6 | 4 |  |
-| 0x469af0 | 4189 | 6 | 9 |  |
+| 0x469380 | 396 | 7 | 4 |  |
+| 0x469af0 | 4189 | 7 | 9 |  |
 | 0x46c350 | 36 | 4 | 0 | ✓ |
 | 0x460680 | 103 | 2 | 0 | ✓ |
 | 0x4643a0 | 32 | 1 | 0 | ✓ |
@@ -306,6 +306,7 @@ ported code, see `ROADMAP.md`.
 | 0x500ec0 | 78 | 1 | 0 | ✓ |
 | 0x4f8eb0 | 87 | 1 | 0 | ✓ |
 | 0x4fac70 | 93 | 1 | 0 | ✓ |
+| 0x5098b0 | 114 | 1 | 0 | ✓ |
 | 0x50cfb0 | 134 | 1 | 0 | ✓ |
 | 0x4f6c10 | 136 | 1 | 0 | ✓ |
 | 0x4fe2d0 | 142 | 1 | 1 |  |
@@ -343,7 +344,6 @@ ported code, see `ROADMAP.md`.
 | 0x4e2824 | 892 | 1 | 0 | ✓ |
 | 0x4e45c4 | 954 | 1 | 3 |  |
 | 0x50ac40 | 997 | 1 | 6 |  |
-| 0x4e9094 | 1039 | 1 | 3 |  |
 | 0x508660 | 1074 | 1 | 3 |  |
 | 0x4e8804 | 1173 | 1 | 1 |  |
 | 0x4f9c80 | 1201 | 1 | 0 | ✓ |

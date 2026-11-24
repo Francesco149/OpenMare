@@ -899,4 +899,27 @@ typedef struct {
 #define SCHED_TYPE_RAID 15u
 void career_office_raid(const sched_ref_t *s, const gameworld_t *gw, const raid_env_t *env);
 
+/* FUN_004e9094 (thiscall the scheduler) — a plague in a town (scheduler type 28; 0 = free, 1 = keep). Head record: +8..+11
+ * four step sizes, +12 the end tick, +16 / +18 u16 the deaths / the day's quota, +22 the town. ph = now & 3; s = +8 +
+ * (due & 3): due += s + 1; the low byte wrapping (a new day) → +16 := 0, +18 := pop +0x2d4 / 200. q = ((+18 >> 2) + 4) &
+ * 0x7ffc, capped at +18 − +16. Town +0x2e4 < 4 → q += 4, +0x2e4 += 4, and +16 −= 4 (when ≥ 4; else +18 += 4). While q >
+ * 3, per office of the town (+0x784 list, +0x2ca links): its items (+0x2cc list) whose NEXT index & 3 == ph, with u16
+ * +4 > 1 and i32 town +0x2e0 > 4: q −= 4, +4 −= 1, +16 += 4, +0x2e0 −= 4; and when ((u8)next office ^ (u8)now) & 0x7f == 0
+ * with u16 office +0x2f2 < u16 0x6dd892: 0x5098b0(SHIPS, office + 0x2f2), office +0x2d6 &= 0xfc. Then for i = ph + 1;
+ * i < 21; i += (+8+ph & 1) + 1, while q > 3: u16 town +0x844 + 16i > 1 → (+0x2e0 ≤ 4 stops) q −= 4, that −= 1, +16 += 4,
+ * +0x2e0 −= 4. q > 0: q ≥ +0x2e4 → +16 += +0x2e4 − 1, +0x2e4 := 1; else +0x2e4 −= q, +16 += q. pop +0x2d4 := Σ
+ * +0x2d8..+0x2e4. due > +12 → town +0x2c8 &= ~8 (low byte), 0. First day (+0x2c8 & 8 clear): the chronicle 88 {+5 = +8 =
+ * town +0x2c0} to all (−2); every human m, when the town == the LOCAL player's home (+0x19): the notice 0x548ca0(m, 1, 0,
+ * town*, 0x13, town), and for the local player the popup (0x469380 / 0x469af0 18); +0x2c8 |= 8. 1. */
+typedef struct {
+    void *ctx;
+    void (*fleet_free)(void *ctx, uint8_t *slot);                        /* 0x5098b0(SHIPS, office + 0x2f2) */
+    void (*chronicle)(void *ctx, int32_t to, const uint8_t rec[16]);
+    void (*notice)(void *ctx, uint8_t merchant, uint8_t town);           /* 0x548ca0(0x6df2f0, m, 1, 0, town*, 0x13, town) */
+    void (*popup)(void *ctx, uint8_t town);                              /* 0x469380 + 0x469af0(.., 18, town, 0, "", "") */
+} plague_env_t;
+#define SCHED_TYPE_PLAGUE 28u
+int career_plague(uint8_t *rec, const gameworld_t *gw, const uint8_t *items, uint16_t item_count, uint16_t side_count,
+                  uint32_t local_player, const plague_env_t *env);
+
 #endif

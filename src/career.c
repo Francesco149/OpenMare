@@ -3162,3 +3162,88 @@ void career_office_raid(const sched_ref_t *s, const gameworld_t *gw, const raid_
     ch[4] = 21;
     env->chronicle(env->ctx, r[10], ch);
 }
+
+/* ---- FUN_004e9094 a plague in a town (type 28) ---- */
+
+int career_plague(uint8_t *r, const gameworld_t *gw, const uint8_t *items, uint16_t item_count, uint16_t side_count,
+                  uint32_t local_player, const plague_env_t *env)
+{
+    uint32_t ph = gw->tick & 3;
+    uint8_t town = r[22];
+    if (town >= gw->town_count) return 0;
+    uint8_t *tp = town_at(gw, town);
+    uint8_t st = r[8 + (rd32u(r) & 3)];
+    uint8_t v5 = (uint8_t)(st + 1 + r[0]);
+    wr32(r, rd32u(r) + st + 1u);
+    if (v5 < st) { wr16(r + 16, 0); wr16(r + 18, (uint16_t)((int32_t)rd32u(tp + 0x2d4) / 200)); }
+    int32_t quota = rd16(r + 18), dead = rd16(r + 16);
+    int32_t q = ((quota >> 2) + 4) & 0x7ffc;
+    if (dead + q >= quota) q = quota - dead;
+    if ((int32_t)rd32u(tp + 0x2e4) < 4) {
+        q += 4;
+        wr32(tp + 0x2e4, rd32u(tp + 0x2e4) + 4);
+        if (rd16(r + 16) < 4) wr16(r + 18, (uint16_t)(rd16(r + 18) + 4));
+        else wr16(r + 16, (uint16_t)(rd16(r + 16) - 4));
+    }
+    uint32_t o = rd16(tp + 0x784);
+    if (o < gw->offices_count) {
+        while (q > 3) {
+            uint8_t *op = office_p(gw, o);
+            uint32_t it = rd16(op + 0x2cc);
+            uint16_t next = rd16(op + 0x2ca);
+            while (it < item_count) {
+                if (q <= 3) break;
+                uint8_t *ip = (uint8_t *)items + it * 20u;
+                it = rd16(ip + 8);
+                if ((it & 3) == ph) {
+                    uint16_t n = rd16(ip + 4);
+                    if (n > 1 && (int32_t)rd32u(tp + 0x2e0) > 4) {
+                        q -= 4;
+                        wr16(ip + 4, (uint16_t)(n - 1));
+                        wr16(r + 16, (uint16_t)(rd16(r + 16) + 4));
+                        wr32(tp + 0x2e0, rd32u(tp + 0x2e0) - 4);
+                    }
+                }
+            }
+            if ((((uint8_t)next ^ (uint8_t)gw->tick) & 0x7f) == 0 && rd16(op + 0x2f2) < side_count) {
+                env->fleet_free(env->ctx, op + 0x2f2);
+                op[0x2d6] &= 0xfc;
+            }
+            if (next >= gw->offices_count) break;
+            o = next;
+        }
+    }
+    for (uint32_t i = ph + 1; i < 21; i += (r[8 + ph] & 1u) + 1) {
+        if (q <= 3) break;
+        uint16_t n = rd16(tp + 0x844 + 16 * i);
+        if (n > 1) {
+            if ((int32_t)rd32u(tp + 0x2e0) <= 4) break;
+            q -= 4;
+            wr16(tp + 0x844 + 16 * i, (uint16_t)(n - 1));
+            wr16(r + 16, (uint16_t)(rd16(r + 16) + 4));
+            wr32(tp + 0x2e0, rd32u(tp + 0x2e0) - 4);
+        }
+    }
+    if (q > 0) {
+        int32_t x = (int32_t)rd32u(tp + 0x2e4);
+        if (q >= x) { wr16(r + 16, (uint16_t)(rd16(r + 16) + (uint16_t)x - 1)); wr32(tp + 0x2e4, 1); }
+        else { wr32(tp + 0x2e4, (uint32_t)(x - q)); wr16(r + 16, (uint16_t)(rd16(r + 16) + q)); }
+    }
+    uint32_t pop = 0;
+    for (int j = 0; j < 4; j++) pop += rd32u(tp + 0x2d8 + 4 * j);
+    wr32(tp + 0x2d4, pop);
+    if (rd32u(r) > rd32u(r + 12)) { tp[0x2c8] &= 0xf7; return 0; }
+    if (!(tp[0x2c8] & 8)) {
+        uint8_t ch[16] = { 0 };
+        ch[4] = 88; ch[5] = tp[0x2c0]; wr16(ch + 8, tp[0x2c0]);
+        env->chronicle(env->ctx, -2, ch);
+        for (uint32_t m = 0; m < gw->merchant_count; m++) {
+            if (rd16(merch(gw, m) + 8) != 0) continue;
+            if (r[22] != merch(gw, local_player)[0x19]) continue;
+            env->notice(env->ctx, (uint8_t)m, r[22]);
+            if (local_player == m) env->popup(env->ctx, r[22]);
+        }
+        tp[0x2c8] |= 8;
+    }
+    return 1;
+}
