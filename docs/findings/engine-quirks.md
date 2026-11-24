@@ -4013,3 +4013,14 @@ Otherwise some merchant gets the defender's letters and pay. Stage 4's hand-over
 moved (ware 23, ≥ 200), because the flag is set inside the loop and tested after it.
 
 > 📍 `src/career.c` career_siege.
+
+## 117. A siege's trade cause sums one fixed town, N times, instead of every town
+
+The siege starter `0x4e0334` (scheduler type 31) tests seven wares {1, 5, 7, 9, 12, 14, 18}. Each test compares the
+candidate town's stock (+0xc4) and production (+0x430) with a Hanse-wide total, and is meant to fire when the town
+holds more than 1/20 of it. The "total" loop runs once per town (`N` times), but its town pointer is built from the
+WARE SLOT index (0..6) and never advances. So A = N · (town[slot] +0xc4 + its offices') and B = N · (town[slot] +0x64 +
++0x310 + its offices' +0x64). A win sets +0x6f0 = the ware and cause 0. The decompile also hides the cloth-cause
+byte: on the items test (cause 1) +0x6f0 := 25, a constant read from `.rdata` 0x682c13. IDA prints it as 0.
+
+> 📍 `src/career.c` career_siege_start.

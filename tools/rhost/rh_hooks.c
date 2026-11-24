@@ -2268,6 +2268,41 @@ static uint32_t __attribute__((stdcall)) w_siege(uint8_t *rec)
     return (uint32_t)c.ret;
 }
 
+/* ---- FUN_004e0334 a siege's start (scheduler type 31, src/career.c) ----
+ * __thiscall(sched, idx), retn 4 → 0 / 1. CRT rand, the op submit, the scheduler alloc stay retail. */
+typedef struct { void *sched; uint32_t idx; int ret; } ss_ctx_t;
+static int g_ss_port_ret;
+static int32_t ss_rand(void *c) { (void)c; return ((int (__attribute__((cdecl)) *)(void))(uintptr_t)0x639c03u)(); }
+static void ss_submit(void *c, const uint32_t op[5])
+{ (void)c; uint32_t r[5]; memcpy(r, op, sizeof r); ((void (__attribute__((thiscall)) *)(void *, void *))(uintptr_t)0x54aa70u)((void *)0x6df2f0u, r); }
+static uint8_t *ss_alloc(void *c, uint32_t due)
+{ return ((uint8_t *(__attribute__((thiscall)) *)(void *, int))(uintptr_t)0x4d8cf0u)(((ss_ctx_t *)c)->sched, (int)due); }
+static int ss_port_run(ss_ctx_t *t)
+{
+    uint8_t *b = t->sched;
+    sched_ref_t sr = { (uint8_t *const *)b, (int32_t *)(b + 4), (const uint16_t *)(b + 8) };
+    gameworld_t gw = gw_view(); gw.town_count = G32(0x6de4a0u + 0x10); gw.clockword = G32(0x6de4a4u);
+    siege_start_env_t env = { t, ss_rand, ss_submit, ss_alloc };
+    return career_siege_start(&sr, (uint16_t)t->idx, &gw, (uint8_t *const *)0x6dd7acu,
+                              (const uint8_t *)(uintptr_t)G32(0x6de4a0u + 0x70), G16(0x6de4a6u), G32(0x6df31cu), &env);
+}
+static void ss_retail(void *c) { ss_ctx_t *t = c; t->ret = ((int (__attribute__((thiscall)) *)(void *, int))(uintptr_t)0x4e0334u)(t->sched, (int)t->idx); }
+static void ss_port(void *c) { g_ss_port_ret = ss_port_run(c); }
+static int __attribute__((thiscall)) w_siege_start(void *sched, uint32_t idx)
+{
+    hook_t *h = rh_hook_find("career_siege_start");
+    h->calls++;
+    ss_ctx_t c = { sched, idx, 0 };
+    if (h->mode == 2) return ss_port_run(&c);
+    if (rh_in_shadow()) { ss_retail(&c); return c.ret; }
+    char why[512];
+    int d = rh_shadow_ex(h->name, ss_retail, ss_port, &c, why, sizeof why);
+    if (d > 0) rh_hook_diverged(h, "f%u — %s", g_frame, why);
+    else if (d == 0 && c.ret != g_ss_port_ret) rh_hook_diverged(h, "f%u: returns retail %d port %d", g_frame, c.ret, g_ss_port_ret);
+    else if (d < 0) { h->skipped++; rh_log("%s skipped (f%u): %s\n", h->name, g_frame, why); }
+    return c.ret;
+}
+
 static hook_t HOOKS[] = {
     { "econ_price_sell", 0x52e1d0u, (void *)w_econ_sell, (void *)w_econ_sell, 0, 0, 0, 0, "" },
     { "econ_price_buy",  0x52e430u, (void *)w_econ_buy,  (void *)w_econ_buy,  0, 0, 0, 0, "" },
@@ -2324,6 +2359,7 @@ static hook_t HOOKS[] = {
     { "career_shortages", 0x4db7c0u, (void *)w_shortages, (void *)w_shortages, 0, 0, 0, 0, "" },
     { "career_marriage_broker", 0x4e8234u, (void *)w_marriage_broker, (void *)w_marriage_broker, 0, 0, 0, 0, "" },
     { "career_siege", 0x4dfd44u, (void *)w_siege, (void *)w_siege, 0, 0, 0, 0, "" },
+    { "career_siege_start", 0x4e0334u, (void *)w_siege_start, (void *)w_siege_start, 0, 0, 0, 0, "" },
     /* the save writer (rh_wwcheck.c): shadow = compare-after thunk, replace = the port */
     { "ww_pat", 0x549cc0u, (void *)rh_ww_pat, (void *)rh_wwr_pat, 0, 0, 0, 0, "", 0 },
     { "ww_pat_size", 0x549c60u, (void *)rh_ww_pat_size, (void *)rh_wwr_patsz, 0, 0, 0, 0, "", 0 },

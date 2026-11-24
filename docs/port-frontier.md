@@ -8,7 +8,7 @@ own engine callees ported, so it can land today with zero new dependencies. Sort
 OpenMare's src/ is still a thin drop-in shell, so this set is small today and grows as ports land. For the *forward* port path (WinMain → title → menu → campaign) that isn't yet reachable from
 ported code, see `ROADMAP.md`.
 
-- frontier functions: **571**
+- frontier functions: **570**
 - of those, zero-dependency **leaves: 239** (recommended order below)
 
 ## Leaf shortlist — portable today (top 40 by ported-caller count)
@@ -16,7 +16,7 @@ ported code, see `ROADMAP.md`.
 | VA | size | ported callers | band |
 |----|-----:|---------------:|------|
 | 0x44f940 | 55 | 9 | menu/UI framework + AIL audio + NPC sim + pathfinding |
-| 0x4d8cf0 | 182 | 8 | window/input init + vec/matrix math + sim economy + mem/list utils |
+| 0x4d8cf0 | 182 | 9 | window/input init + vec/matrix math + sim economy + mem/list utils |
 | 0x402750 | 7 | 5 | class ctors + arc CPR file-IO + adapter enum + screen renderers |
 | 0x4f9650 | 28 | 4 | contract bytecode VM + town economy + char mgmt + world tick + ships |
 | 0x4b9730 | 17 | 3 | main loop + frame limiter + SGL init + cfg (gl.cfg/P2.cfg) + arc loader |
@@ -241,7 +241,7 @@ ported code, see `ROADMAP.md`.
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
-| 0x4d8cf0 | 182 | 8 | 0 | ✓ |
+| 0x4d8cf0 | 182 | 9 | 0 | ✓ |
 | 0x4d6780 | 408 | 3 | 0 | ✓ |
 | 0x4c1b90 | 7 | 2 | 0 | ✓ |
 | 0x4d2ec0 | 9 | 2 | 0 | ✓ |
@@ -285,7 +285,7 @@ ported code, see `ROADMAP.md`.
 | 0x4ddf40 | 1392 | 1 | 1 |  |
 | 0x4deba0 | 4340 | 1 | 6 |  |
 
-### contract bytecode VM + town economy + char mgmt + world tick + ships (69)
+### contract bytecode VM + town economy + char mgmt + world tick + ships (68)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -352,7 +352,6 @@ ported code, see `ROADMAP.md`.
 | 0x4e7c74 | 1414 | 1 | 3 |  |
 | 0x4e9a94 | 1556 | 1 | 4 |  |
 | 0x4e38b4 | 1639 | 1 | 2 |  |
-| 0x4e0334 | 1684 | 1 | 1 |  |
 | 0x4f7bb0 | 2470 | 1 | 6 |  |
 | 0x4e2cd4 | 2807 | 1 | 13 |  |
 | 0x4e4a44 | 2997 | 1 | 3 |  |

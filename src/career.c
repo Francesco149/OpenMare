@@ -2824,3 +2824,134 @@ int career_siege(uint8_t *rec, const gameworld_t *gw, const ships_ref_t *sh, con
         return 0;
     }
 }
+
+/* ---- FUN_004e0334 a siege's start (type 31) ---- */
+
+int career_siege_start(const sched_ref_t *s, uint16_t idx, const gameworld_t *gw, uint8_t *const *fleets,
+                       const uint8_t *items, uint16_t item_count, uint32_t ops_gate, const siege_start_env_t *env)
+{
+    static const uint8_t wares[7] = { 1, 5, 7, 9, 12, 14, 18 };
+    uint8_t *rec = *s->pool + idx * SCHED_REC;
+    uint16_t day = (uint16_t)gw->clockword;
+    if (day < 0x3b) { wr32(rec, 148); return 1; }
+    uint32_t c = 0, empty = 0, N = gw->town_count;
+    for (; c < 8; c++) {
+        uint32_t t = rec[8 + c];
+        if (t >= N) { if (rec[16 + c] == 0) empty++; }
+        else { if ((town_at(gw, t)[0x2c8] & 0x40) != 0x40) break; rec[8 + c] = 0xff; }
+    }
+    if (day >= 0x130 || c >= 8 || empty > 1) {
+        if (!ops_gate) {
+            uint32_t op[5] = { 126, 0, 0, 0, 0 };
+            for (int i = 0; i < 4; i++) op[1 + i] = (uint32_t)env->rand(env->ctx);
+            env->op_submit(env->ctx, op);
+        }
+        return 0;
+    }
+    uint8_t town = rec[8 + c];
+    uint8_t *tp = town_at(gw, town);
+    int32_t k = -1;
+    uint8_t a = 0, b = 0;
+    int16_t m0 = (int16_t)rd16(tp + 0x300);
+    if (m0 >= -20 || (int16_t)rd16(tp + 0x302) >= -20 || (int16_t)rd16(tp + 0x304) >= -20 || (int16_t)rd16(tp + 0x308) >= -20 ||
+        (int16_t)rd16(tp + 0x30a) >= -22 || (int16_t)rd16(tp + 0x30c) >= -24) {
+        if (m0 > 10 && (int16_t)rd16(tp + 0x302) > 20 && (int16_t)rd16(tp + 0x304) > 20) {
+            uint8_t i = 0;
+            do {
+                const uint8_t *f = fleets[i];
+                if (f && rd16(f + 0x16) > 500) { a = i; i = 0xfe; k = 2; }
+                i++;
+            } while (i < 5);
+            b = i;
+        }
+    } else { k = 4; b = 0; a = 0; }
+    if (item_count) {
+        for (int32_t j = 4; j < 21; j++) {
+            if (rd16(tp + 0x848 + 16 * j) <= 0x3b6) continue;
+            int32_t sum = 0, own = 0;
+            for (uint32_t n = item_count; n > 0;) {
+                const uint8_t *it = items + 20u * --n;
+                if (it[6] != j) continue;
+                sum += rd16(it + 4);
+                if (it[7] == tp[0x2c0]) own += rd16(it + 4);
+            }
+            if (own > 150 && 20 * own > sum) { j = 0xffff; k = 1; tp[0x6f0] = 25; a = 25; b = 0; }
+        }
+    }
+    for (int i = 0; i < 7; i++) {
+        uint32_t w = wares[i];
+        if ((int32_t)rd32u(tp + 0x430 + 4 * w) <= 0) continue;
+        int32_t A = 0, B = 0;
+        const uint8_t *ti = town_at(gw, (uint32_t)i);                           /* the town whose index is the slot (quirk) */
+        for (uint32_t n = 0; n < N; n++) {
+            A += (int32_t)rd32u(ti + 0xc4 + 4 * w);
+            B += (int32_t)(rd32u(ti + 0x64 + 4 * w) + rd32u(ti + 0x310 + 4 * w));
+            for (uint32_t o = rd16(ti + 0x784); o < gw->offices_count;) {
+                const uint8_t *op = office_p(gw, o);
+                B += (int32_t)rd32u(op + 0x64 + 4 * w);
+                A += (int32_t)rd32u(op + 0xc4 + 4 * w);
+                o = rd16(op + 0x2ca);
+            }
+        }
+        if (20 * (int32_t)rd32u(tp + 0xc4 + 4 * w) > A && 20 * (int32_t)rd32u(tp + 0x430 + 4 * w) > B) {
+            tp[0x6f0] = (uint8_t)w; k = 0; a = (uint8_t)w; b = 0;
+            break;
+        }
+    }
+    if (k >= 0) {
+        *s->lock = 0;
+        uint8_t *nr = env->sched_alloc(env->ctx, rec[16 + c] + gw->tick + 0x100);
+        *s->lock = 1;
+        rec = *s->pool + idx * SCHED_REC;
+        wr16(nr + 6, SCHED_TYPE_SIEGE);
+        nr[16] = (uint8_t)k;
+        nr[17] = rec[8 + c];
+        wr32(nr + 12, rd32u(nr) + 0x1500);
+        wr32(nr + 8, rd32u(nr) + 0x4300);
+        wr16(nr + 18, k == 1 ? rd16(tp + 0x2c6) : 0xffff);
+        uint8_t x = rec[16 + c];
+        nr[20] = (uint8_t)((x & 7) + ((x >> 3) & 3) + 5);
+        nr[22] = 0xff; nr[23] = 0;
+        nr[21] = (uint8_t)((rec[23] & 7) + 2);
+        if (!ops_gate) {
+            uint8_t op[20] = { 0 };
+            wr32(op, 132);
+            uint32_t t = (uint32_t)env->rand(env->ctx) % N;
+            const uint8_t *mp = 0;
+            for (;;) {
+                const uint8_t *tk = town_at(gw, t);
+                if ((tk[0x2c8] & 0x40) == 0x40) {
+                    if (tk[0x6f1] >= gw->merchant_count) {
+                        uint32_t sl = (uint8_t)~tk[0x6f1] & 3u;
+                        op[0xf] = (uint8_t)t;
+                        op[0xd] = tk[0x6d4 + sl]; op[0xe] = tk[0x6d8 + sl]; op[0x10] = tk[0x6e0 + sl]; op[0x11] = tk[0x6e4 + sl];
+                        break;
+                    }
+                    mp = merch(gw, tk[0x6f1]);
+                    if (rd16(mp + 8) != 0) {
+                        op[0xf] = (uint8_t)t;
+                        op[0xd] = mp[0x1c]; op[0xe] = mp[0x1d];
+                        op[0x10] = career_merchant_title(mp);
+                        op[0x11] = mp[0x39c + mp[0x19]];
+                        break;
+                    }
+                }
+                if (++t >= N) t = 0;
+            }
+            op[0xc] = (uint8_t)((env->rand(env->ctx) & 3) + 2);
+            op[8] = rec[8 + c]; op[9] = (uint8_t)k; op[0xa] = a; op[0xb] = b;
+            wr32(op + 4, gw->tick + ((((uint32_t)env->rand(env->ctx) & 7) + 5) << 8));
+            uint32_t o5[5];
+            memcpy(o5, op, 20);
+            env->op_submit(env->ctx, o5);
+        }
+        if (c < 6) { rec[9 + c] = 0xff; wr32(rec, rd32u(rec) + 0x1e00); }
+        if (c < 5) { rec[10 + c] = 0xff; wr32(rec, rd32u(rec) + 0x1e00); }
+    }
+    uint8_t x = rec[16 + c];
+    rec[8 + c] = 0xff;
+    wr32(rec, rd32u(rec) + (((uint32_t)(x & 7) + 20) << 8));
+    wr32(rec, rd32u(rec) + x);
+    if (k >= 0) rec[16 + c] = 0;
+    return 1;
+}

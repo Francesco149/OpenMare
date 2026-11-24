@@ -150,6 +150,11 @@ static void dv_chron(void *c, int32_t to, const uint8_t r[16]) { (void)c; dv_to 
 static int sz_joins, sz_flag;
 static void sz_join(void *c, uint16_t ship, int flag) { (void)c; (void)ship; sz_joins++; sz_flag = flag; }
 
+static int ss_r, ss_ops, ss_allocs; static uint32_t ss_op[5]; static uint8_t *ss_pool;
+static int32_t ss_rand(void *c) { (void)c; return ++ss_r; }
+static void ss_submit(void *c, const uint32_t op[5]) { (void)c; memcpy(ss_op, op, 20); ss_ops++; }
+static uint8_t *ss_alloc(void *c, uint32_t due) { (void)c; uint8_t *n = ss_pool + 24 * (1 + ss_allocs++); memset(n, 0, 24); memcpy(n, &due, 4); return n; }
+
 int main(void)
 {
     printf("test_career: the Hanse score (FUN_004f73d0), the held mission (FUN_004ec694)\n");
@@ -1188,6 +1193,38 @@ int main(void)
         r = career_siege(R, &g, &sh, S2T, 1, &env);
         EXPECT(r == 0 && rd32t(TT + 4 + 4 * 23) == 300 && rd32t(TT + 4) == 50 && rd32t(TO + 4 + 4 * 23) == 0 && dv_n == 1 &&
                dv_rec[4] == 67 && rd32t(R + 8) == 0x1700 && rd32t(R + 12) == 0, "siege: stage 4 hands the office over");
+    }
+    {   /* FUN_004e0334 a siege's start (type 31) */
+        static uint8_t TT[3 * GAMEWORLD_TOWN_STRIDE], TM[1 * GAMEWORLD_MERCHANT_STRIDE], POOL[4 * SCHED_REC];
+        static uint8_t *pool_p = POOL; static int32_t lock = 1; static uint16_t head = 0;
+        static uint8_t *fl[5] = { 0 };
+        gameworld_t g = { 0 };
+        g.towns = TT; g.merchants = TM; g.town_count = 3; g.merchant_count = 1; g.tick = 0x10000; g.clockword = 0x40;
+        sched_ref_t sr = { &pool_p, &lock, &head };
+        ss_r = 0; ss_ops = 0; ss_allocs = 0; ss_pool = POOL;
+        siege_start_env_t env = { 0, ss_rand, ss_submit, ss_alloc };
+        uint8_t *rec = POOL;
+        memset(POOL, 0, sizeof POOL);
+        for (int i = 0; i < 8; i++) rec[8 + i] = 0xff;
+        rec[16] = 1; rec[17] = 1;                         /* no empties counted for c 0/1 */
+        rec[8] = 2; rec[16] = 9; rec[23] = 3;             /* candidate 0 = town 2 (not flagged) */
+        uint8_t *t2 = TT + 2 * GAMEWORLD_TOWN_STRIDE;
+        for (int i = 0; i < 3; i++) w16(t2, 0x300 + 2 * i, (uint16_t)-25);
+        w16(t2, 0x308, (uint16_t)-25); w16(t2, 0x30a, (uint16_t)-25); w16(t2, 0x30c, (uint16_t)-25);   /* k = 4 */
+        TT[0x2c8] = 0x40; TT[0x6f1] = 0xff; TT[0x6d4 + 0] = 11;                                          /* town 0 flagged, no merchant */
+        TT[GAMEWORLD_TOWN_STRIDE + 0x2c8] = 0x40; TT[GAMEWORLD_TOWN_STRIDE + 0x6f1] = 0xff;
+        int r = career_siege_start(&sr, 0, &g, fl, 0, 0, 0, &env);
+        uint8_t *nr = POOL + SCHED_REC;
+        EXPECT(r == 1 && ss_allocs == 1 && rd16t(nr + 6) == 30 && nr[16] == 4 && nr[17] == 2 && nr[20] == (9 & 7) + 1 + 5 && nr[21] == 5 &&
+               ss_ops == 1 && ss_op[0] == 132 && (ss_op[2] & 0xff) == 2 && ((ss_op[2] >> 8) & 0xff) == 4 && rec[8] == 0xff && rec[9] == 0xff &&
+               rec[10] == 0xff && rec[16] == 0 && rd32t(rec) == 0x1e00u * 2 + (((9u & 7) + 20) << 8) + 9,
+               "siege start: k %u, ops %d, due %u", nr[16], ss_ops, rd32t(rec));
+        g.clockword = 0x20; w32(rec, 0, 5);
+        r = career_siege_start(&sr, 0, &g, fl, 0, 0, 0, &env);
+        EXPECT(r == 1 && rd32t(rec) == 148, "siege start: too early in the year → due 148");
+        g.clockword = 0x140; ss_ops = 0;
+        r = career_siege_start(&sr, 0, &g, fl, 0, 0, 0, &env);
+        EXPECT(r == 0 && ss_ops == 1 && ss_op[0] == 126, "siege start: too late → op 126, freed");
     }
     printf("test_career: %d/%d checks passed\n", checks - fails, checks);
     return fails != 0;

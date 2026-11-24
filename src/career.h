@@ -814,4 +814,34 @@ typedef struct {
 int career_siege(uint8_t *rec, const gameworld_t *gw, const ships_ref_t *sh, const uint8_t *site_of_town,
                  uint16_t range, const siege_env_t *env);
 
+/* FUN_004e0334 (thiscall the scheduler, idx; retn 4) — a siege's start (scheduler type 31; returns 0 = free, 1 = keep).
+ * Record: +8..+15 eight candidate towns, +16..+23 a byte each. Day of year (u16 GAME_WORLD+4) < 0x3b → due := 148, 1.
+ * The candidates in order: ≥ the town count → counts as empty when its +16 byte is 0; a town flagged +0x2c8 & 0x40 →
+ * dropped (0xff); the first other town is the pick (slot c). Day ≥ 0x130, no pick or > 1 empty → unless ops_gate, op
+ * 126 {rand ×4}; 0. The cause k (−1 none), a, b: the town's i16 +0x300 / +0x302 / +0x304 / +0x308 all < −20, +0x30a
+ * < −22 and +0x30c < −24 → k = 4; else +0x300 > 10, +0x302 and +0x304 > 20 → the first pirate fleet (SHIPS+0xc, 5
+ * slots) with u16 +0x16 > 500: k = 2, a = its slot, b = 0xff. Then wares j = 4..20 with u16 +0x848 + 16j > 950: over
+ * every item (GAME_WORLD+0x70, last first) of ware +6 == j: s += +4, those of owner +7 == town +0x2c0: o += +4; o > 150
+ * and 20·o > s → k = 1, town +0x6f0 := a := 25 (the .rdata byte 0x682c13), b = 0; stop. Then the wares {1, 5, 7, 9,
+ * 12, 14, 18} (slot i) with i32 +0x430 + 4w > 0: A = N · (T(i) +0xc4 + 4w + its offices' +0xc4 + 4w), B = N · (T(i)
+ * +0x64 + 4w + +0x310 + 4w + its offices' +0x64 + 4w) — T(i) = the town whose INDEX is i and N = the town count (a retail
+ * quirk: the town loop never advances); 20 · +0xc4 + 4w > A and 20 · +0x430 + 4w > B (signed) → k = 0, +0x6f0 := a :=
+ * w, b = 0; stop. k ≥ 0: a new type-30 record (0x4d8cf0, lock dropped around it) due +16+c + now + 0x100: +16 k, +17
+ * the town, +12 / +8 = its due + 0x1500 / 0x4300, +18 = town +0x2c6 when k == 1 else 0xffff, +20 = (x & 7) + ((x >>
+ * 3) & 3) + 5 (x = +16+c), +21 = (+23 & 7) + 2, +22 0xff, +23 0; unless ops_gate, op 132 {due now + ((rand & 7) + 5)
+ * << 8; town, k, a, b, (rand & 3) + 2, then from town t = rand % N onward (wrapping, flag 0x40): its +0x6f1 ≥ the
+ * merchant count → {+0x6d4 / +0x6d8 + s, t, +0x6e0 / +0x6e4 + s} (s = ~+0x6f1 & 3), an AI merchant → {m +0x1c, +0x1d, t,
+ * 0x4f9430(m), m +0x39c + m +0x19}} (rand order: the town, the (rand & 3), the due); c < 6 → +9+c := 0xff, due +=
+ * 0x1e00; c < 5 → +10+c := 0xff, due += 0x1e00. Always: +8+c := 0xff, due += ((x & 7) + 20) << 8 + x; k ≥ 0 → +16+c
+ * := 0. 1. */
+typedef struct {
+    void *ctx;
+    int32_t (*rand)(void *ctx);                                          /* CRT rand 0x639c03 */
+    void (*op_submit)(void *ctx, const uint32_t op[5]);                  /* 0x54aa70(0x6df2f0, op) */
+    uint8_t *(*sched_alloc)(void *ctx, uint32_t due);                    /* 0x4d8cf0(sched, due) */
+} siege_start_env_t;
+#define SCHED_TYPE_SIEGE_START 31u
+int career_siege_start(const sched_ref_t *s, uint16_t idx, const gameworld_t *gw, uint8_t *const *fleets,
+                       const uint8_t *items, uint16_t item_count, uint32_t ops_gate, const siege_start_env_t *env);
+
 #endif
