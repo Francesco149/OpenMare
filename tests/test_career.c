@@ -158,6 +158,9 @@ static uint8_t *ss_alloc(void *c, uint32_t due) { (void)c; uint8_t *n = ss_pool 
 static int cv_notices;
 static void cv_notice(void *c, uint8_t m, uint8_t t) { (void)c; (void)m; (void)t; cv_notices++; }
 
+static uint8_t *rd_off;
+static uint8_t *rd_office(void *c, uint16_t m, uint16_t t) { (void)c; (void)m; (void)t; return rd_off; }
+
 int main(void)
 {
     printf("test_career: the Hanse score (FUN_004f73d0), the held mission (FUN_004ec694)\n");
@@ -1250,6 +1253,27 @@ int main(void)
         /* 20 votes: +16 15 yes / +17 5 no → passed: +0x9a0 += 10 */
         EXPECT(ret == 0 && r[16] == 15 && r[17] == 5 && rd16t(TT + 0x9a0) == 10 && dv_n == 1 && dv_rec[4] == 107 &&
                rd16t(dv_rec + 0xc) == (5 | 15 << 8), "vote: %u yes %u no after %d steps", r[16], r[17], n);
+    }
+    {   /* FUN_004e5664 a hired raid on a rival's office (type 15) */
+        static uint8_t TT[2 * GAMEWORLD_TOWN_STRIDE], TM[2 * GAMEWORLD_MERCHANT_STRIDE], OF[GAMEWORLD_OFFICE_STRIDE], POOL[3 * SCHED_REC];
+        static uint8_t *pool_p = POOL; static int32_t lock = 1; static uint16_t head = 0;
+        gameworld_t g = { 0 };
+        g.towns = TT; g.merchants = TM; g.town_count = 2; g.merchant_count = 2; g.tick = 0x8000;
+        sched_ref_t sr = { &pool_p, &lock, &head };
+        memset(POOL, 0, sizeof POOL);
+        uint8_t *r = POOL; w32(r, 0, 0x8000); w16(r, 8, 0x0164); r[10] = 0; r[11] = 1; r[12] = 1;   /* strength 0x164 */
+        w16(OF, 0x2ec, 650); OF[0x2c7] = 1;                                             /* g = 600 / 200 + 1 = 4 → p = 3·356 / 5 = 213 */
+        ss_allocs = 0; ss_pool = POOL; dv_n = 0; rd_off = OF;
+        raid_env_t env = { 0, rd_office, dv_chron, ss_alloc };
+        career_office_raid(&sr, &g, &env);
+        EXPECT(ss_allocs == 0 && dv_n == 1 && dv_to == 0 && dv_rec[4] == 22 && TT[GAMEWORLD_TOWN_STRIDE + 0x83c] == 0,
+               "raid: p 213 → the failure letter (%d letters, code %u)", dv_n, dv_rec[4]);
+        w16(OF, 0x2ec, 50); dv_n = 0;                                                   /* g = 1 → p = 0 → caught: a trial */
+        career_office_raid(&sr, &g, &env);
+        uint8_t *nr = POOL + SCHED_REC;
+        EXPECT(ss_allocs == 1 && rd16t(nr + 6) == 5 && nr[8] == 0 && nr[9] == 1 && nr[10] == 1 && nr[16] == 3 && rd32t(nr) == 0x8000 + 16 * 32 &&
+               rd16t(nr + 18) == (uint16_t)((0x0164 << 8) + 0x01) && dv_n == 1 && dv_to == 1 && dv_rec[4] == 116 && (dv_rec[0xb] & 1),
+               "raid: caught → trial (crime %u, due %x)", nr[16], rd32t(nr));
     }
     printf("test_career: %d/%d checks passed\n", checks - fails, checks);
     return fails != 0;

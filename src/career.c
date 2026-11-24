@@ -3076,3 +3076,89 @@ int career_council_vote(const sched_ref_t *s, const gameworld_t *gw, const vote_
     }
     return 0;
 }
+
+/* ---- FUN_004e5664 a hired raid on a rival's office (type 15) ---- */
+
+void career_office_raid(const sched_ref_t *s, const gameworld_t *gw, const raid_env_t *env)
+{
+    uint8_t *r = *s->pool + *s->head * SCHED_REC;
+    uint8_t ch[16] = { 0 };
+    uint8_t town = r[11], tgt = r[12];
+    if (town >= gw->town_count || tgt >= gw->merchant_count || tgt == r[10]) return;
+    town_at(gw, town)[0x83c] = 0;
+    uint8_t *o = env->office(env->ctx, tgt, town);
+    uint32_t p;
+    if (o) {
+        uint32_t g = (uint32_t)(int32_t)(int16_t)((int32_t)(rd16(o + 0x2ec) - 50) / 200 + 1);   /* bytes 0x6734e4 / e5 */
+        if (rd16(merch(gw, tgt) + 8) != 0 && g <= 1) g = 2;
+        p = (g - 1) * (rd16(r + 8) & 0x3ffu) / (g + o[0x2c7]);
+    } else p = 410;
+    int fail;
+    if (r[10] >= gw->merchant_count) { r[10] = 0; fail = p <= 0x66 || p <= 0x19a; }
+    else if (p <= 0x66) {
+        const uint8_t *tm = merch(gw, tgt), *cm = merch(gw, r[10]);
+        *s->lock = 0;
+        uint8_t *nr = env->sched_alloc(env->ctx, rd32u(r) + 16 * (p + 32));
+        *s->lock = 1;
+        r = *s->pool + *s->head * SCHED_REC;
+        wr16(nr + 6, 5);
+        nr[8] = r[10]; nr[9] = r[11]; nr[10] = r[12]; nr[11] = cm[0x19];
+        wr32(nr + 12, rd32u(r));
+        nr[16] = 3; nr[17] = 0;
+        wr16(nr + 18, (uint16_t)((uint16_t)(rd16(r + 8) << 8) + r[9]));
+        wr16(nr + 20, (uint16_t)(rd16(r + 8) * rd16(r)));
+        wr16(nr + 22, 0xffff);
+        ch[4] = 116; ch[5] = r[11];
+        wr16(ch + 8, (uint16_t)((tm[0x1c] << 8) + tm[0x1d]));
+        wr16(ch + 0xa, tm[0x39c + tm[0x19]]);
+        if (o[0x2c7]) ch[0xb] |= 1;
+        wr16(ch + 0xc, (uint16_t)((cm[0x1c] << 8) + cm[0x1d]));
+        uint8_t rk = cm[0x39c + cm[0x19]];
+        wr16(ch + 0xe, (uint16_t)((career_merchant_title(cm) << 8) + rk));
+        env->chronicle(env->ctx, r[12], ch);
+        return;
+    } else fail = p <= 0x19a;
+    if (fail) {
+        ch[4] = 22; ch[5] = r[11];
+        const uint8_t *tm = merch(gw, r[12]);
+        wr16(ch + 8, tm[0x1c]); wr16(ch + 0xa, tm[0x1d]);
+        env->chronicle(env->ctx, r[10], ch);
+        return;
+    }
+    uint8_t *tm = merch(gw, r[12]), *cm = merch(gw, r[10]);
+    ch[5] = r[11];
+    wr16(ch + 8, (uint16_t)((tm[0x1c] << 8) + tm[0x1d]));
+    wr16(ch + 0xa, 0); wr16(ch + 0xc, 0);
+    int32_t money = (int32_t)rd32u(tm);
+    if (money > 100) {
+        int32_t f = (int32_t)(p & 7) + 3;
+        if (f > 8) f = 8;
+        int32_t t = money * f / 100;
+        if (t > 50000) t = 50000;
+        wr32(tm, (uint32_t)(money - t));
+        wr32(tm + 0x4bc, rd32u(tm + 0x4bc) + (uint32_t)t);
+        wr16(ch + 0xe, (uint16_t)t);
+        wr32(cm, rd32u(cm) + (uint32_t)(t >> 1));
+        wr32(cm + 0x4b8, rd32u(cm + 0x4b8) + (uint32_t)(t >> 1));
+    } else wr16(ch + 0xe, 0);
+    uint32_t v1 = 1153374643u * gw->tick, st = 2718281827u - v1;                  /* 0x46c320 / 0x46c340 / 0x46c350 */
+    uint32_t x = ((99u - (uint8_t)v1) & 1) ? (st >> 1) | 0x80000000u : st >> 1;
+    for (int k = 0; k < 16; k++) {
+        int32_t v = (int32_t)rd32u(o + 4 + 4 * k);
+        if (v < 200) continue;
+        int32_t q = v / 100 * (int32_t)((x & 0x1f) + 15);
+        int32_t n = econ_barrel_flag[k] ? q / 200 : 10 * (q / 2000);
+        if (n > 1000) n = 1000;
+        if (n > 0) {
+            wr32(o + 4 + 4 * k, (uint32_t)(v - 200 * n));
+            wr16(ch + 0xa, (uint16_t)(rd16(ch + 0xa) | (1u << k)));
+            wr16(ch + 0xc, (uint16_t)(rd16(ch + 0xc) + n));
+        }
+        x >>= 2;
+    }
+    ch[4] = 32;
+    env->chronicle(env->ctx, r[12], ch);
+    wr16(ch + 0xe, (uint16_t)(rd16(ch + 0xe) >> 1));
+    ch[4] = 21;
+    env->chronicle(env->ctx, r[10], ch);
+}

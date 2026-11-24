@@ -874,4 +874,29 @@ typedef struct {
 #define SCHED_TYPE_VOTE 46u
 int career_council_vote(const sched_ref_t *s, const gameworld_t *gw, const vote_env_t *env);
 
+/* FUN_004e5664 (thiscall the scheduler) — a hired raid on a rival's office (scheduler type 15; the record is freed
+ * after). Head record: +8 u16 (& 0x3ff the strength; its high byte = +9), +10 the client, +11 the town, +12 the target.
+ * Only when town < the town count, target < the merchant count and target ≠ client: town +0x83c := 0; o = the target's
+ * office there (0x5308a0(.., 0)); p = o ? (u32)(g − 1) · (+8 & 0x3ff) / (g + o +0x2c7) with g = (i16)((u16 o +0x2ec −
+ * 50) / 200 + 1) (signed; an AI target with g ≤ 1 unsigned → 2) : 410. A client ≥ the merchant count → client := 0 and
+ * p ≤ 0x66 → the failure letter. A real client with p ≤ 0x66 → caught: a type-5 trial due + 16 · (p + 32) {+8 client,
+ * +9 town, +10 target, +11 the client's home, +12 the record's due, +16 crime 3, +17 0, +18 = (u16)(+8 << 8) + +9, +20 =
+ * (u16)(+8 · due), +22 0xffff} and the chronicle 116 to the target {+5 town, +8 = target +0x1c << 8 | +0x1d, +0xa =
+ * target rank in his home (| 0x100 when o +0x2c7), +0xc = client +0x1c << 8 | +0x1d, +0xe = 0x4f9430(client) << 8 |
+ * client rank}. p ≤ 0x19a → the chronicle 22 {+5 town, +8 / +0xa target +0x1c / +0x1d} to the client. Else success:
+ * target money > 100 → t = min(money · min((p & 7) + 3, 8) / 100, 50,000): target money −= t, +0x4bc += t; client
+ * money and +0x4b8 += t >> 1; then a tick-seeded LCG (0x46c320 / 0x46c340 / 0x46c350: s := 2718281827 − 1153374643 ·
+ * tick, x = s >> 1 | (~(u8)(1153374643·tick) & 1) << 31) — per ware k < 16 with office stock v ≥ 200: n = v / 100 ·
+ * ((x & 31) + 15) / 200 (barrel goods; else 10 · (… / 2000)), ≤ 1000; n > 0 → stock −= 200n, +0xa |= 1 << k, +0xc +=
+ * n; x >>= 2. Letters: 32 {+5 town, +8 target name, +0xa the ware mask, +0xc the units, +0xe t} to the target, then 21
+ * (+0xe = t >> 1) to the client. */
+typedef struct {
+    void *ctx;
+    uint8_t *(*office)(void *ctx, uint16_t merchant, uint16_t town);     /* 0x5308a0(GAME_WORLD, m, town, 0) */
+    void (*chronicle)(void *ctx, int32_t to, const uint8_t rec[16]);
+    uint8_t *(*sched_alloc)(void *ctx, uint32_t due);                    /* 0x4d8cf0(sched, due) */
+} raid_env_t;
+#define SCHED_TYPE_RAID 15u
+void career_office_raid(const sched_ref_t *s, const gameworld_t *gw, const raid_env_t *env);
+
 #endif

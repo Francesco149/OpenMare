@@ -2350,6 +2350,36 @@ static int __attribute__((thiscall)) w_council_vote(void *sched)
     return c.ret;
 }
 
+/* ---- FUN_004e5664 a hired raid on a rival's office (scheduler type 15, src/career.c) ----
+ * __thiscall on the scheduler, plain retn (IDA's second arg is spurious: the dispatcher pushes nothing). The office lookup, the chronicle and the alloc
+ * stay retail. */
+typedef struct { void *sched; } rd_ctx_t;
+static uint8_t *rd_office(void *c, uint16_t m, uint16_t town)
+{ (void)c; return (uint8_t *)(uintptr_t)((int (__attribute__((thiscall)) *)(void *, int, int, int))(uintptr_t)0x5308a0u)((void *)0x6de4a0u, m, town, 0); }
+static uint8_t *rd_alloc(void *c, uint32_t due)
+{ return ((uint8_t *(__attribute__((thiscall)) *)(void *, int))(uintptr_t)0x4d8cf0u)(((rd_ctx_t *)c)->sched, (int)due); }
+static void rd_port(void *c)
+{
+    uint8_t *b = ((rd_ctx_t *)c)->sched;
+    sched_ref_t sr = { (uint8_t *const *)b, (int32_t *)(b + 4), (const uint16_t *)(b + 8) };
+    gameworld_t gw = gw_view(); gw.town_count = G32(0x6de4a0u + 0x10);
+    raid_env_t env = { c, rd_office, am_chronicle, rd_alloc };
+    career_office_raid(&sr, &gw, &env);
+}
+static void rd_retail(void *c) { ((void (__attribute__((thiscall)) *)(void *))(uintptr_t)0x4e5664u)(((rd_ctx_t *)c)->sched); }
+static void __attribute__((thiscall)) w_office_raid(void *sched)
+{
+    hook_t *h = rh_hook_find("career_office_raid");
+    h->calls++;
+    rd_ctx_t c = { sched };
+    if (h->mode == 2) { rd_port(&c); return; }
+    if (rh_in_shadow()) { rd_retail(&c); return; }
+    char why[512];
+    int d = rh_shadow_ex(h->name, rd_retail, rd_port, &c, why, sizeof why);
+    if (d > 0) rh_hook_diverged(h, "f%u — %s", g_frame, why);
+    else if (d < 0) { h->skipped++; rh_log("%s skipped (f%u): %s\n", h->name, g_frame, why); }
+}
+
 static hook_t HOOKS[] = {
     { "econ_price_sell", 0x52e1d0u, (void *)w_econ_sell, (void *)w_econ_sell, 0, 0, 0, 0, "" },
     { "econ_price_buy",  0x52e430u, (void *)w_econ_buy,  (void *)w_econ_buy,  0, 0, 0, 0, "" },
@@ -2408,6 +2438,7 @@ static hook_t HOOKS[] = {
     { "career_siege", 0x4dfd44u, (void *)w_siege, (void *)w_siege, 0, 0, 0, 0, "" },
     { "career_siege_start", 0x4e0334u, (void *)w_siege_start, (void *)w_siege_start, 0, 0, 0, 0, "" },
     { "career_council_vote", 0x4e9a94u, (void *)w_council_vote, (void *)w_council_vote, 0, 0, 0, 0, "" },
+    { "career_office_raid", 0x4e5664u, (void *)w_office_raid, (void *)w_office_raid, 0, 0, 0, 0, "" },
     /* the save writer (rh_wwcheck.c): shadow = compare-after thunk, replace = the port */
     { "ww_pat", 0x549cc0u, (void *)rh_ww_pat, (void *)rh_wwr_pat, 0, 0, 0, 0, "", 0 },
     { "ww_pat_size", 0x549c60u, (void *)rh_ww_pat_size, (void *)rh_wwr_patsz, 0, 0, 0, 0, "", 0 },
