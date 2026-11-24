@@ -145,7 +145,7 @@ deterministic; port functions are verified against it on identical state.
 - ☐ Open harness item: `career_pirate_spawn`'s SHADOW run of rd-fleet-build ends at sem d22ad4f0 while pure and the
   replace-only run end at b8b0c8b1 — the shadow rewind leaves residue outside its compared ranges on some spawn (the
   port itself is proven by replace). Find what the spawn touches outside the snapshot (a ship-name / AI pool?).
-- ✅ Twelve more scheduler cases ported (2026-11-24 later, economy-records.md "Twelve more …"): 43 `0x4de790`, 42
+- ✅ Eleven more scheduler cases ported (2026-11-24 later, economy-records.md "Eleven more …"): 43 `0x4de790`, 42
   `0x4de4f0`, 25 `0x4e8e24`, 16 `0x4e63e4`, 34 `0x4db7c0`, 22 `0x4e8234`, 30 `0x4dfd44`, 31 `0x4e0334`, 46 `0x4e9a94`, 15
   `0x4e5664`, 28 `0x4e9094` — shadow 0 divergences each; replace on bunker (pure == hybrid, 10 scenarios) through
   type 31. Quirks #115–#117. **Windows corpus --check --hybrid with them: pending** (the box sat at 13–25 sshd).

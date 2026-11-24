@@ -1155,7 +1155,7 @@ ticks on, to one of the 4 towns whose site lies nearest the map point (0, 1500) 
   102·level (w = the richest human's +0x474 + his offices' item counts) when v > 1024 (÷ v/1024, capped at ÷ 1.5).
   Shadow 12 calls / 4 scenarios, 0 divergences.
 
-## Twelve more scheduler cases ported (2026-11-24, `src/career.c`): the AI's growth, loans, sieges, plague, votes
+## Eleven more scheduler cases ported (2026-11-24, `src/career.c`): the AI's growth, loans, sieges, plague, votes
 
 Specs in `src/career.h`; each shadowed on bunker with 0 divergences.
 - **Type 43** `0x4de790` (`career_ai_fleet`): when 400 × all ships < the Hanse population, the AI merchant with the

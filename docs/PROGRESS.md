@@ -7,7 +7,7 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
-## 2026-11-24 (evening) — twelve more scheduler cases (AI growth, loans, sieges, plague, votes, raids)
+## 2026-11-24 (evening) — eleven more scheduler cases (AI growth, loans, sieges, plague, votes, raids)
 
 - **Ported (`src/career.c`, tests 204 checks):** 43 `0x4de790`, 42 `0x4de4f0`, 25 `0x4e8e24` (+ `0x4e8ca4`), 16
   `0x4e63e4`, 34 `0x4db7c0` (x87), 22 `0x4e8234`, 30 `0x4dfd44`, 31 `0x4e0334`, 46 `0x4e9a94` (sqrt x87), 15
