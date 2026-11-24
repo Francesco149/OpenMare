@@ -2364,3 +2364,35 @@ void career_pirate_spawn(uint8_t *rec, const gameworld_t *gw, const ships_ref_t 
     env->spawn(env->ctx, town_at(gw, c), 0);
     wr32(rec, rd32u(rec) + 0x200u);
 }
+
+/* ---- FUN_004dea20 the pacing record's rescale (type 44) ---- */
+
+void career_time_scale(uint8_t *rec, const gameworld_t *gw, const uint8_t *items, uint16_t item_count, uint8_t level)
+{
+    uint32_t w = 0;
+    for (uint32_t i = 0; i < gw->merchant_count; i++) {
+        const uint8_t *m = merch(gw, i);
+        if (!is_human(m)) continue;
+        uint32_t v = rd32u(m + 0x474);
+        for (uint16_t o = rd16(m + 0xc); o < gw->offices_count;) {
+            const uint8_t *op = office_p(gw, o);
+            o = rd16(op + 0x2c8);
+            for (uint16_t j = rd16(op + 0x2cc); j < item_count;) {
+                const uint8_t *it = items + 20u * j;
+                j = rd16(it + 8);
+                v += rd16(it + 4);
+            }
+        }
+        if (v > w) w = v;
+    }
+    uint32_t pop = 1;
+    for (uint32_t t = 0; t < gw->town_count; t++) pop += rd32u(town_at(gw, t) + 0x2d4);
+    uint32_t per = 110592000u / pop;
+    wr32(rec + 12, per);
+    uint32_t v = (w << 10) / (rd32u(rec + 8) + 1) + 102u * level;
+    wr32(rec + 8, w);
+    if (v > 0x400) {
+        uint32_t x = per << 10;
+        wr32(rec + 12, v <= 0x600 ? x / v : (uint32_t)(((uint64_t)x * 0xaaaaaaabu) >> 32) >> 10);
+    }
+}

@@ -8,15 +8,15 @@
 ## Port coverage (engine-proper functions of `Patrician3.exe`)
 
 ```
-██░░░░░░░░░░░░░░░░░░  7.7% touched   (7.0% host-tested, 10.5% of code bytes)
+██░░░░░░░░░░░░░░░░░░  7.8% touched   (7.0% host-tested, 10.5% of code bytes)
 ```
 
 | status      | count | what it means                                          |
 |-------------|------:|--------------------------------------------------------|
-| tested      |   402 | ported + module covered by the host unit suite       |
+| tested      |   403 | ported + module covered by the host unit suite       |
 | ported      |    45 | reimplemented in src/, no host test for that module  |
-| **touched** | **447** | tested + ported (FUN_ provenance ref in src/)    |
-| unported    |  6788 | exists in engine, never referenced from src/         |
+| **touched** | **448** | tested + ported (FUN_ provenance ref in src/)    |
+| unported    |  6787 | exists in engine, never referenced from src/         |
 
 **Denominator note (read this before judging the %):** the universe is the IDA 9.4 export of
 `Patrician3.exe` (`tools/ida/ida.py export p3`). The headline % is over **engine-proper**

@@ -963,6 +963,21 @@ int main(void)
         career_pirate_spawn(R, &g, &sh, &env);
         EXPECT(ps_spawns == 0 && rd32t(R) == 0x1600, "pirates: enough, due + 0x400");
     }
+    {   /* FUN_004dea20 the pacing rescale (type 44) */
+        static uint8_t TT[2 * GAMEWORLD_TOWN_STRIDE], TM[1 * GAMEWORLD_MERCHANT_STRIDE], TO[1 * GAMEWORLD_OFFICE_STRIDE], IT[2 * 20], R[SCHED_REC];
+        gameworld_t g = { 0 };
+        g.towns = TT; g.merchants = TM; g.offices = TO; g.town_count = 2; g.merchant_count = 1; g.offices_count = 1;
+        w32(TT, 0x2d4, 4000); w32(TT + GAMEWORLD_TOWN_STRIDE, 0x2d4, 5999);       /* pop 1 + 9999 = 10000 → 11,059 */
+        w32(TM, 0x474, 1000); w16(TM, 0xc, 0); w16(TO, 0x2c8, 0xffff); w16(TO, 0x2cc, 0);
+        w16(IT, 4, 100); w16(IT, 8, 1); w16(IT + 20, 4, 24); w16(IT + 20, 8, 0xffff);
+        memset(R, 0, sizeof R); w32(R, 8, 999);
+        career_time_scale(R, &g, IT, 2, 0);
+        /* w = 1124; v = (1124 << 10) / 1000 = 1150 > 0x400 → +12 = (11059 << 10) / 1150 = 9847 */
+        EXPECT(rd32t(R + 8) == 1124 && rd32t(R + 12) == (11059u << 10) / 1150u, "time scale: %u", rd32t(R + 12));
+        w32(R, 8, 0);
+        career_time_scale(R, &g, IT, 2, 0);   /* v = 1124 << 10 > 0x600 → ·2/3 >> 10 */
+        EXPECT(rd32t(R + 12) == (uint32_t)(((uint64_t)(11059u << 10) * 0xaaaaaaabu) >> 32) >> 10, "time scale: the 2/3 branch");
+    }
     printf("test_career: %d/%d checks passed\n", checks - fails, checks);
     return fails != 0;
 }

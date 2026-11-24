@@ -678,4 +678,12 @@ typedef struct {
 #define SCHED_TYPE_PIRATES 8u
 void career_pirate_spawn(uint8_t *rec, const gameworld_t *gw, const ships_ref_t *sh, const pirates_env_t *env);
 
+/* FUN_004dea20 (thiscall the scheduler) — the pacing record's rescale (scheduler type 44; the dispatcher calls it
+ * every 0x5d00 ticks, then 0x4deba0, then due += +12). w = max over the human merchants of +0x474 + Σ the u16 +4 of
+ * the items (20-byte entries at GAME_WORLD+0x70, next +8, count GAME_WORLD+6) on each of his offices' lists (office
+ * +0x2cc head; offices linked by +0x2c8 from merchant +0xc). +12 := 110,592,000 / (1 + Σ town population +0x2d4); v =
+ * (w << 10) / (+8 + 1) + 102·(GAME_WORLD+0x8c); +8 := w; v > 0x400 → +12 := (+12 << 10) / v when v ≤ 0x600, else
+ * ((+12 << 10) · 0xaaaaaaab >> 32) >> 10 (u32 math throughout). */
+void career_time_scale(uint8_t *rec, const gameworld_t *gw, const uint8_t *items, uint16_t item_count, uint8_t level);
+
 #endif

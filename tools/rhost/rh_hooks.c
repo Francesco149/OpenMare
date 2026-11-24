@@ -2040,6 +2040,32 @@ static uint32_t __attribute__((stdcall)) w_pirate_spawn(uint8_t *rec)
     return *(uint32_t *)rec;
 }
 
+/* ---- FUN_004dea20 the pacing record's rescale (scheduler type 44, src/career.c) ----
+ * __thiscall on the scheduler, plain retn (eax junk). Pure: reads merchants / offices / items / towns, writes the head
+ * record's +8 / +12. */
+typedef struct { void *sched; } ts_ctx_t;
+static void ts_port(void *c)
+{
+    const uint8_t *b = ((ts_ctx_t *)c)->sched;
+    uint8_t *r = (uint8_t *)(uintptr_t)*(const uint32_t *)b + *(const uint16_t *)(b + 8) * SCHED_REC;
+    gameworld_t gw = gw_view(); gw.town_count = G32(0x6de4a0u + 0x10);
+    career_time_scale(r, &gw, (const uint8_t *)(uintptr_t)G32(0x6de4a0u + 0x70), G16(0x6de4a6u), G8(0x6de52cu));
+}
+static void ts_retail(void *c) { ((int (__attribute__((thiscall)) *)(void *))(uintptr_t)0x4dea20u)(((ts_ctx_t *)c)->sched); }
+static int __attribute__((thiscall)) w_time_scale(void *sched)
+{
+    hook_t *h = rh_hook_find("career_time_scale");
+    h->calls++;
+    ts_ctx_t c = { sched };
+    if (h->mode == 2) { ts_port(&c); return 0; }
+    if (rh_in_shadow()) { ts_retail(&c); return 0; }
+    char why[512];
+    int d = rh_shadow_ex(h->name, ts_retail, ts_port, &c, why, sizeof why);
+    if (d > 0) rh_hook_diverged(h, "f%u — %s", g_frame, why);
+    else if (d < 0) { h->skipped++; rh_log("%s skipped (f%u): %s\n", h->name, g_frame, why); }
+    return 0;
+}
+
 static hook_t HOOKS[] = {
     { "econ_price_sell", 0x52e1d0u, (void *)w_econ_sell, (void *)w_econ_sell, 0, 0, 0, 0, "" },
     { "econ_price_buy",  0x52e430u, (void *)w_econ_buy,  (void *)w_econ_buy,  0, 0, 0, 0, "" },
@@ -2088,6 +2114,7 @@ static hook_t HOOKS[] = {
     { "career_daily13", 0x4e4984u, (void *)w_daily13, (void *)w_daily13, 0, 0, 0, 0, "" },
     { "career_yards_monthly", 0x4e2144u, (void *)w_yards, (void *)w_yards, 0, 0, 0, 0, "" },
     { "career_pirate_spawn", 0x4e2634u, (void *)w_pirate_spawn, (void *)w_pirate_spawn, 0, 0, 0, 0, "" },
+    { "career_time_scale", 0x4dea20u, (void *)w_time_scale, (void *)w_time_scale, 0, 0, 0, 0, "" },
     /* the save writer (rh_wwcheck.c): shadow = compare-after thunk, replace = the port */
     { "ww_pat", 0x549cc0u, (void *)rh_ww_pat, (void *)rh_wwr_pat, 0, 0, 0, 0, "", 0 },
     { "ww_pat_size", 0x549c60u, (void *)rh_ww_pat_size, (void *)rh_wwr_patsz, 0, 0, 0, 0, "", 0 },

@@ -1149,6 +1149,10 @@ ticks on, to one of the 4 towns whose site lies nearest the map point (0, 1500) 
   Shadow 258 calls / 7 scenarios, 0 divergences; replace-only on rd-fleet-build = the pure end (sem b8b0c8b1). **But
   the shadow run of rd-fleet-build ended at sem d22ad4f0**: the shadow leaves residue outside its compared ranges on
   some spawn (open, in-process-retail-host.md); every other scenario's shadow end equals its pure end.
+- **Type 44 = the pacing record** (the dispatcher: every 0x5d00 ticks `0x4dea20`, then `0x4deba0`, then due += +12):
+  `0x4dea20` sets the period +12 = 110,592,000 / (1 + total population), shortened by v = (w << 10) / (old w + 1) +
+  102·level (w = the richest human's +0x474 + his offices' item counts) when v > 1024 (÷ v/1024, capped at ÷ 1.5).
+  Shadow 12 calls / 4 scenarios, 0 divergences.
 
 ## A pirate hideout attacked and lost (Alderman mission kind 3; probe wave 19, 2026-11-17: rd-pirate-hideout)
 
