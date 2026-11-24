@@ -770,4 +770,23 @@ int career_delivery(const uint8_t *pool, uint16_t head, uint16_t size, uint8_t *
 #define SCHED_TYPE_SHORTAGES 34u
 void career_shortages(uint8_t *rec, const gameworld_t *gw, uint32_t clockword, uint8_t needs[84]);
 
+/* FUN_004e8234 (stdcall rec; retn 4) — the marriage broker (scheduler type 22; the dispatcher re-sorts it). Per
+ * merchant m: skip unless +0x31 ≥ the town count (single), now < +0x2c and now < +0x28; v = min(+0x46c / 10,000
+ * (signed), 30) (< 1 → skip) + min(0x4f73d0 the Hanse score (i16), 30) — < 20 → skip; s = i8 +0x17: > 20 or == 20 →
+ * skip, 10..19 → v −= s, else v += 10. AI merchants: nothing (retail's society-news branch is dead: it tests the
+ * ADDRESS of 0x4f3690, never null). A human with v ≥ the four nibbles (towns +0x20c8, +0x48e4, u8 +0x5cbc, +0x14,
+ * each & 15): his letters (+0xa list, 16-byte letters, next +6, < the letter count) — a 33 (offer) with now ≤ (365 ·
+ * +2 + cum[+1 & 15] + +0 + 42) << 8 → due += 0x6400 and stop; a 34 (candidate) with now ≤ (+15 + 365 · +2 + cum[..] +
+ * +0 + 18) << 8 → due += 0x5000 and stop; else (none pending) the offer: k = +14 + 1 (> 8 → 1); the chronicle 33 to m
+ * {+5 = k · u16 +8 % the town count, +8 = k · +10 % a, +0xa = k · +12 % b, +0xc = 1000 · ((+8 · (now & 7)) % 6 + 3),
+ * +0xe = GAME_WORLD+4 + 14} (a, b = the LOW u16s of 0x6ddb70 / 0x6ddb74). After all: Y = 93,440 · u16 GAME_WORLD+2 (`year`);
+ * due := Y when Y > due, else due += 0x5a00. */
+typedef struct {
+    void *ctx;
+    void (*chronicle)(void *ctx, int32_t to, const uint8_t rec[16]);     /* 0x51a850 + bytes 4, 5, 8..15; 0x4d6530 */
+} broker_env_t;
+#define SCHED_TYPE_BROKER 22u
+void career_marriage_broker(uint8_t *rec, const gameworld_t *gw, const uint8_t *letters, uint16_t letter_count,
+                            uint16_t names_a, uint16_t names_b, uint16_t year, const broker_env_t *env);
+
 #endif

@@ -2659,3 +2659,48 @@ void career_shortages(uint8_t *rec, const gameworld_t *gw, uint32_t clockword, u
     }
     wr32(rec, rd32u(rec) + (((rd32u(town_at(gw, 0) + 0x2d4) & 3) + 7) << 8));
 }
+
+/* ---- FUN_004e8234 the marriage broker (type 22) ---- */
+
+void career_marriage_broker(uint8_t *rec, const gameworld_t *gw, const uint8_t *letters, uint16_t letter_count,
+                            uint16_t names_a, uint16_t names_b, uint16_t year, const broker_env_t *env)
+{
+    static const uint16_t cum[16] = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365, 0, 31, 28 };  /* 0x672d78 */
+    uint32_t now = gw->tick;
+    const uint8_t *tw = gw->towns;
+    for (uint32_t mi = 0; mi < gw->merchant_count; mi++) {
+        const uint8_t *m = merch(gw, mi);
+        if (gw->town_count > m[0x31] || now >= rd32u(m + 0x2c) || now >= rd32u(m + 0x28)) continue;
+        int32_t v = (int32_t)rd32u(m + 0x46c) / 10000;
+        if (v > 30) v = 30; else if (v < 1) continue;
+        int16_t hs = (int16_t)career_hanse_score(m, gw);
+        v += hs <= 30 ? hs : 30;
+        if (v < 20) continue;
+        int8_t sx = (int8_t)m[0x17];
+        if (sx > 20 || sx == 20) continue;
+        if (sx >= 10 && sx < 20) v -= sx; else v += 10;
+        if (rd16(m + 8) != 0) continue;                                          /* the dead AI branch */
+        int32_t need = (int32_t)((rd32u(tw + 0x20c8) & 15) + (rd32u(tw + 0x48e4) & 15) + (tw[0x5cbc] & 15) + (rd32u(tw + 0x14) & 15));
+        if (v < need) continue;
+        for (uint32_t li = rd16(m + 0xa); li < letter_count;) {
+            const uint8_t *l = letters + li * 16u;
+            uint32_t base = 365u * rd16(l + 2) + cum[l[1] & 15] + l[0];
+            if (l[4] == 33) { if (now <= (base + 42) << 8) { wr32(rec, rd32u(rec) + 0x6400u); return; } break; }
+            if (l[4] == 34) { if (now <= (l[15] + base + 18) << 8) { wr32(rec, rd32u(rec) + 0x5000u); return; } break; }
+            li = rd16(l + 6);
+        }
+        uint8_t k = (uint8_t)(rec[14] + 1);
+        rec[14] = k;
+        if (k > 8) rec[14] = k = 1;
+        uint8_t ch[16] = { 0 };
+        ch[4] = 33;
+        ch[5] = (uint8_t)((uint32_t)k * rd16(rec + 8) % gw->town_count);
+        wr16(ch + 8, (uint16_t)((uint32_t)k * rd16(rec + 10) % names_a));
+        wr16(ch + 0xa, (uint16_t)((uint32_t)k * rd16(rec + 12) % names_b));
+        wr16(ch + 0xc, (uint16_t)(1000u * ((rd16(rec + 8) * (now & 7u)) % 6u + 3u)));
+        wr16(ch + 0xe, (uint16_t)(gw->clockword + 14));
+        env->chronicle(env->ctx, (int32_t)mi, ch);
+    }
+    uint32_t y = 93440u * year;
+    if (y > rd32u(rec)) wr32(rec, y); else wr32(rec, rd32u(rec) + 0x5a00u);
+}

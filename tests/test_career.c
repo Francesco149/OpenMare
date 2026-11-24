@@ -1125,6 +1125,35 @@ int main(void)
         EXPECT(rd16t(t1 + 0x2c4) == 2 && rd16t(TT + 0x2c4) == 0 && rd32t(R) == ((6u & 3) + 7) << 8, "shortages: masks %x, due %u",
                rd16t(t1 + 0x2c4), rd32t(R));
     }
+    {   /* FUN_004e8234 the marriage broker (type 22) */
+        static uint8_t TT[10 * GAMEWORLD_TOWN_STRIDE], TM[2 * GAMEWORLD_MERCHANT_STRIDE], LT[2 * 16], R[SCHED_REC];
+        gameworld_t g = { 0 };
+        g.towns = TT; g.merchants = TM; g.town_count = 10; g.merchant_count = 2; g.tick = 1000u << 8; g.clockword = 0x10005;
+        for (int i = 0; i < 2; i++) {
+            uint8_t *mm = TM + i * GAMEWORLD_MERCHANT_STRIDE;
+            mm[0x31] = 0xff; w32(mm, 0x28, 0xffffffffu); w32(mm, 0x2c, 0xffffffffu); w32(mm, 0x46c, 400000); w16(mm, 0xa, 0xffff);
+        }
+        w16(TM + GAMEWORLD_MERCHANT_STRIDE, 8, 1);                      /* merchant 1 AI: nothing */
+        w32(TT, 0x14, 0x1f); w32(TT, 0x20c8, 7);                         /* need 15 + 7 = 22 ≤ 30 + 10 */
+        memset(R, 0, sizeof R); w16(R, 8, 7); w16(R, 10, 5); w16(R, 12, 9); R[14] = 8; w32(R, 0, 50);
+        dv_n = 0;
+        broker_env_t env = { 0, dv_chron };
+        career_marriage_broker(R, &g, LT, 2, 4, 6, 3, &env);
+        /* k = 9 → 1: +5 = 7 % 10, +8 = 5 % 4, +0xa = 9 % 6, +0xc = 1000 · ((7 · 0) % 6 + 3); Y = 280,320 > 50 */
+        EXPECT(dv_n == 1 && dv_to == 0 && R[14] == 1 && dv_rec[4] == 33 && dv_rec[5] == 7 && rd16t(dv_rec + 8) == 1 &&
+               rd16t(dv_rec + 0xa) == 3 && rd16t(dv_rec + 0xc) == 3000 && rd16t(dv_rec + 0xe) == 0x13 && rd32t(R) == 93440u * 3,
+               "broker: offer %u %u %u %u, due %u", dv_rec[5], rd16t(dv_rec + 8), rd16t(dv_rec + 0xa), rd16t(dv_rec + 0xc), rd32t(R));
+        /* an offer letter of day 990 pending (1000 ≤ 990 + 42) → due += 0x6400, no new offer */
+        w16(TM, 0xa, 1); LT[16] = 0; LT[17] = 0; w16(LT + 16, 2, 0); LT[16] = (uint8_t)200; LT[20] = 33; w16(LT + 16, 6, 0xffff);
+        w16(LT + 16, 2, 2);                                                 /* 365·2 + 0 + 200 = 930; +42 = 972 < 1000 → posts */
+        dv_n = 0; w32(R, 0, 0);
+        career_marriage_broker(R, &g, LT, 2, 4, 6, 3, &env);
+        EXPECT(dv_n == 1, "broker: an expired offer letter → a new offer");
+        w16(LT + 16, 2, 2); LT[16] = 240;                                   /* 970 + 42 = 1012 ≥ 1000 → pending */
+        dv_n = 0; w32(R, 0, 0);
+        career_marriage_broker(R, &g, LT, 2, 4, 6, 3, &env);
+        EXPECT(dv_n == 0 && rd32t(R) == 0x6400, "broker: an offer pending, due + 0x6400");
+    }
     printf("test_career: %d/%d checks passed\n", checks - fails, checks);
     return fails != 0;
 }

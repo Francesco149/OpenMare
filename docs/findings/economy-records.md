@@ -485,8 +485,9 @@ clock, not rand(); an offer stays 7 days in a tavern, then moves.
   Per merchant: skip the married (`merchant+0x31` < merchant count) and anyone with now ≥ `+0x28` / `+0x2c` (both
   0xffffffff while single); score = min(company value `+0x46c` / 10000, 30) + min(reputation `0x4f73d0`, 30) ≥ 20,
   adjusted by the s8 `+0x17` (0 here → +10); a human merchant needs score ≥ the sum of four town nibbles (17 here).
-  Not within 42 days of an earlier offer, not while a candidate is pending. Fee 1000 × (3..8). AI merchants get
-  society-wedding news instead. Offer letter type 33 (fee at +12 of the letter record), "Please let me know in the next
+  Not within 42 days of an earlier offer, not while a candidate is pending. Fee 1000 × (3..8). **AI merchants: nothing**
+  (2026-11-24, from the asm: the society-wedding branch tests the ADDRESS of `0x4f3690` — `mov edx, offset; test; jnz`
+  — so it never runs; the single test is +0x31 ≥ the TOWN count). Ported: `career_marriage_broker` (src/career.c). Offer letter type 33 (fee at +12 of the letter record), "Please let me know in the next
   14 days"; Accept 476,720.
 - **The candidate** `0x4e8684` (scheduler type 0x17): letter type 34, a name + home town + portrait, **14 days** to
   agree (the guide's 5 is wrong); Accept 476,768 → letter 51 "Congratulations! Your wedding … will take place on <date>",

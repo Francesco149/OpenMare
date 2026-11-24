@@ -2210,6 +2210,31 @@ static int __attribute__((thiscall)) w_shortages(void *sched)
     return 0;
 }
 
+/* ---- FUN_004e8234 the marriage broker (scheduler type 22, src/career.c) ----
+ * stdcall(rec), retn 4. The chronicle stays retail; the Hanse score is the port's (career_hanse_score, verified). */
+typedef struct { uint8_t *rec; } mb_ctx_t;
+static void mb_port(void *c)
+{
+    gameworld_t gw = gw_view(); gw.town_count = G32(0x6de4a0u + 0x10); gw.clockword = G32(0x6de4a4u);
+    broker_env_t env = { c, am_chronicle };
+    career_marriage_broker(((mb_ctx_t *)c)->rec, &gw, (const uint8_t *)(uintptr_t)G32(0x6dd730u), G16(0x6dd736u),
+                           G16(0x6ddb70u), G16(0x6ddb74u), G16(0x6de4a2u), &env);
+}
+static void mb_retail(void *c) { ((int (__attribute__((stdcall)) *)(void *))(uintptr_t)0x4e8234u)(((mb_ctx_t *)c)->rec); }
+static uint32_t __attribute__((stdcall)) w_marriage_broker(uint8_t *rec)
+{
+    hook_t *h = rh_hook_find("career_marriage_broker");
+    h->calls++;
+    mb_ctx_t c = { rec };
+    if (h->mode == 2) { mb_port(&c); return 0; }
+    if (rh_in_shadow()) { mb_retail(&c); return 0; }
+    char why[512];
+    int d = rh_shadow_ex(h->name, mb_retail, mb_port, &c, why, sizeof why);
+    if (d > 0) rh_hook_diverged(h, "f%u — %s", g_frame, why);
+    else if (d < 0) { h->skipped++; rh_log("%s skipped (f%u): %s\n", h->name, g_frame, why); }
+    return 0;
+}
+
 static hook_t HOOKS[] = {
     { "econ_price_sell", 0x52e1d0u, (void *)w_econ_sell, (void *)w_econ_sell, 0, 0, 0, 0, "" },
     { "econ_price_buy",  0x52e430u, (void *)w_econ_buy,  (void *)w_econ_buy,  0, 0, 0, 0, "" },
@@ -2264,6 +2289,7 @@ static hook_t HOOKS[] = {
     { "career_loan_offers", 0x4e8e24u, (void *)w_loan_offers, (void *)w_loan_offers, 0, 0, 0, 0, "" },
     { "career_delivery", 0x4e63e4u, (void *)w_delivery, (void *)w_delivery, 0, 0, 0, 0, "" },
     { "career_shortages", 0x4db7c0u, (void *)w_shortages, (void *)w_shortages, 0, 0, 0, 0, "" },
+    { "career_marriage_broker", 0x4e8234u, (void *)w_marriage_broker, (void *)w_marriage_broker, 0, 0, 0, 0, "" },
     /* the save writer (rh_wwcheck.c): shadow = compare-after thunk, replace = the port */
     { "ww_pat", 0x549cc0u, (void *)rh_ww_pat, (void *)rh_wwr_pat, 0, 0, 0, 0, "", 0 },
     { "ww_pat_size", 0x549c60u, (void *)rh_ww_pat_size, (void *)rh_wwr_patsz, 0, 0, 0, 0, "", 0 },
