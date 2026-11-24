@@ -180,7 +180,7 @@ OBJS_STATS := build/stats.o build/worldtick.o build/test_stats.o
 OUT_STATS  := build/run_stats
 
 # --- test: career (the Hanse score FUN_004f73d0, the held Alderman mission FUN_004ec694; synthetic world) ---
-OBJS_CAREER := build/career.o build/test_career.o
+OBJS_CAREER := build/career.o build/economy.o build/test_career.o
 OUT_CAREER  := build/run_career
 
 # --- test: worldwrite (the save writer FUN_00549cc0 / FUN_0054d870 over retail-layout memory; synthetic + a read ->

@@ -2,6 +2,7 @@
 #include "career.h"
 #include <string.h>
 #include "x87.h"
+#include "economy.h"   /* econ_base_price, econ_barrel_flag (the trial's goods fine) */
 
 static float rf(const uint8_t *p, uint32_t off) { float f; memcpy(&f, p + off, 4); return f; }
 
@@ -1478,4 +1479,378 @@ int career_hanse_followup(uint8_t *r, uint16_t idx, const gameworld_t *gw, const
     default:
         return 0;
     }
+}
+
+/* ---- FUN_004d9fc0 the free day for a Hanse Day / meeting; FUN_004ea594 the town event (type 48) ---- */
+
+uint32_t career_sched_slot(const uint8_t *pool, uint16_t head, uint16_t size, uint32_t due, uint32_t town)
+{
+    due &= ~0xffu;
+    uint32_t lo = due - 0x100u, hi = due + 0x100u;
+    for (uint32_t i = head; i < size; i = rd16(pool + i * SCHED_REC + 4)) {
+        const uint8_t *r = pool + i * SCHED_REC;
+        uint16_t type = rd16(r + 6);
+        uint32_t d = rd32u(r);
+        if (type == SCHED_TYPE_DIET || (type == SCHED_TYPE_HANSE_DAY && r[8] == town) || (type == 46 && r[12] == town)) {
+            if (lo <= d && hi >= d) due = (d & ~0xffu) + 0x200u;
+        } else if (type != SCHED_TYPE_HANSE_DAY && type != 46 && d > hi)
+            break;
+    }
+    return due;
+}
+
+/* FUN_004f91c0 (thiscall merchant) — asm 0x4f91ec..0x4f91f8: fld m32, fsub m32 1.5 (flt_672F28), fstp m32. */
+static void standing_drop(uint8_t *m, const gameworld_t *gw)
+{
+    static const float k15 = 1.5f;
+    for (uint32_t t = 0; t < gw->town_count; t++)
+        if (town_at(gw, t)[TOWN_FLAGS] & 0xc0)
+            wf(m + MERCH_STANDING + 12u * t, spill32((long double)rf(m, MERCH_STANDING + 12u * t) - k15));
+}
+
+int career_town_event(const sched_ref_t *s, uint16_t size, const gameworld_t *gw, uint8_t alderman,
+                      uint8_t alderman_town, uint8_t *const *fleets, const town_event_env_t *env)
+{
+    uint16_t head = *s->head;
+    uint8_t *r = *s->pool + head * SCHED_REC;
+    uint32_t t8 = rd32u(r + 8), due = rd32u(r);
+    uint8_t c[16];
+    if (t8 == 0) return 0;
+    if (alderman < gw->merchant_count && is_human(merch(gw, alderman))) {
+        uint8_t *m = merch(gw, alderman);
+        int quiet = r[12] == 6 || r[19] == 5 || r[19] == 6;
+        memset(c, 0, sizeof c);
+        c[4] = 119; c[5] = alderman_town;
+        if (due < t8 + 0xa00u) {
+            int32_t to = -1;
+            int notice = 1;
+            wr32(r, t8 + 0xa00u);
+            c[8] = r[18]; c[9] = r[19];
+            switch (r[19]) {
+            case 0: c[10] = r[20]; break;
+            case 2: {
+                r[20] = (uint8_t)(r[20] % 5);
+                if (!fleets[r[20]])
+                    for (uint8_t i = 0; i < 5; i++)
+                        if (fleets[i]) { r[20] = i; i = 5; }   /* retail: al := 5, then ++ ends the loop */
+                if (fleets[r[20]]) c[10] = 25;
+                else { uint8_t junk; env->fleet_where(env->ctx, NULL, &junk, &c[10]); }
+                break;
+            }
+            case 5: case 6:
+                to = alderman; notice = 0;
+                /* fall through */
+            case 7:
+                c[10] = r[20]; c[11] = r[21]; c[12] = m[0x1c]; c[13] = m[0x1d];
+                break;
+            default: break;
+            }
+            env->chronicle(env->ctx, to, c);
+            if (notice) env->notice(env->ctx, alderman, alderman_town, 0x21, r[18]);
+            return 1;
+        }
+        if (due < t8 + 0x1400u) {
+            if (!quiet) { c[14] = 1; env->chronicle(env->ctx, alderman, c); }
+            wr32(r, (t8 + 0x1500u) & ~0xffu);
+            return 1;
+        }
+        if (!quiet) {
+            c[14] = 2;
+            env->chronicle(env->ctx, alderman, c);
+            standing_drop(m, gw);
+        }
+        return 0;
+    }
+    if (r[19] >= 5) return 0;
+    if (due < t8 + 0x100u) {
+        memset(c, 0, sizeof c);
+        c[4] = 119; c[5] = alderman_town; c[8] = r[18]; c[9] = r[19];
+        if (r[19] == 0) c[10] = r[20];
+        else if (r[19] == 2) { uint8_t junk; env->fleet_where(env->ctx, fleets[r[20]], &junk, &c[10]); }
+        env->chronicle(env->ctx, -1, c);
+        wr32(r, t8 + 0x100u);
+        return 1;
+    }
+    uint32_t nd = career_sched_slot(*s->pool, head, size, gw->tick + 0xa00u, alderman_town);
+    *s->lock = 0;
+    uint8_t *n = env->sched_alloc(env->ctx, nd);
+    *s->lock = 1;
+    r = *s->pool + *s->head * SCHED_REC;
+    wr16(n + 6, SCHED_TYPE_HANSE_DAY);
+    n[8] = alderman_town;
+    n[9] = r[12] ? r[18] : 0xff;
+    n[10] = r[19]; n[11] = r[12]; n[12] = r[20]; n[13] = r[21]; n[14] = r[12];
+    memset(n + 15, 0, 8);
+    memset(c, 0, sizeof c);
+    c[4] = 120; c[5] = alderman_town;
+    if (alderman < gw->merchant_count) {
+        const uint8_t *m = merch(gw, alderman);
+        c[14] = m[0x1c]; c[15] = m[0x1d];
+        c[13] = career_merchant_title(m);
+    } else {
+        const uint8_t *t = town_at(gw, alderman_town);
+        uint8_t k = (uint8_t)(~t[TOWN_MAYOR] & 3);
+        c[14] = t[0x6d4 + k]; c[15] = t[0x6d8 + k]; c[13] = t[0x6e0 + k];
+    }
+    uint16_t year;
+    calendar(rd32u(n), &c[8], &c[9], &year);
+    c[10] = n[9];
+    c[11] = (uint8_t)((n[14] << 4) + n[10]);
+    if (n[10] == 0) c[12] = n[12];
+    env->chronicle(env->ctx, -1, c);
+    return 0;
+}
+
+/* ---- FUN_004eab94 the extra tax on rich merchants (type 49) ---- */
+
+static uint8_t *office_p(const gameworld_t *gw, uint32_t i) { return gw->offices + i * GAMEWORLD_OFFICE_STRIDE; }
+
+void career_extra_tax(const sched_ref_t *s, const gameworld_t *gw, const extra_tax_env_t *env)
+{
+    const uint8_t *r = *s->pool + *s->head * SCHED_REC;
+    uint32_t town = r[12];
+    if (town >= gw->town_count) return;
+    uint8_t *t = town_at(gw, town);
+    uint32_t n = 0, wsum = 0;
+    for (uint16_t o = rd16(t + 0x784); o < gw->offices_count;) {
+        const uint8_t *op = office_p(gw, o);
+        o = rd16(op + 0x2ca);
+        n++;
+        wsum += (uint32_t)rd16(op + 0x2d2) + rd16(op + 0x2d4) + 1;
+    }
+    if (n == 0) return;
+    uint32_t tax = rd32u(r + 8);
+    env->ledger(env->ctx, t, tax, 2);
+    uint8_t c[16];
+    memset(c, 0, sizeof c);
+    c[4] = 108; c[5] = (uint8_t)town;
+    wr32(c + 12, tax);
+    uint32_t half = tax >> 1, base = half / n;
+    int marked = 0;
+    for (uint16_t o = rd16(t + 0x784); o < gw->offices_count;) {
+        const uint8_t *op = office_p(gw, o);
+        uint16_t next = rd16(op + 0x2ca), owner = rd16(op + 0x2c4);
+        uint32_t x = base + half * ((uint32_t)rd16(op + 0x2d4) + rd16(op + 0x2d2) + 1) / wsum;
+        uint8_t *m = merch(gw, owner);
+        wr32(m + 0x4bc, rd32u(m + 0x4bc) + x);
+        uint32_t shown = x;
+        int32_t money = rd32(m);
+        if (money > 0) {
+            if ((uint32_t)money > x) { wr32(m, (uint32_t)money - x); x = 0; goto paid; }
+            x -= (uint32_t)money;
+            wr32(m, 0);
+        }
+        while (x) {
+            shown |= 0x80000000u;
+            *s->lock = 0;
+            uint8_t *l = env->sched_alloc(env->ctx, gw->tick + 0x700u);
+            *s->lock = 1;
+            wr16(l + 6, 1);
+            l[18] = 0; l[21] = 0; l[22] = 0; l[23] = 0;
+            if (x > 250000u) { wr32(l + 8, 250000u); x -= 250000u; }
+            else { wr32(l + 8, x); x = 0; }
+            l[19] = 0; l[16] = 0xff; l[17] = op[0x2c4];
+            wr32(l + 12, gw->tick); l[12] = 0;
+            l[20] = t[0x2c0];
+        }
+    paid:
+        wr32(c + 8, shown);
+        env->chronicle(env->ctx, owner, c);
+        if (m[0x19] != town && owner != t[TOWN_MAYOR] && (rd32u(t + TOWN_BUILD_FLAGS) & 0x100))
+            marked = 1;
+        o = next;
+    }
+    if (!marked || (t[TOWN_FLAGS] & 0x40)) return;
+    *s->lock = 0;
+    uint8_t *e = env->sched_alloc(env->ctx, gw->tick + 0x100u);
+    *s->lock = 1;
+    wr16(e + 6, SCHED_TYPE_TOWN_EVENT);
+    wr32(e + 8, gw->tick);
+    e[18] = t[0x2c0]; e[19] = 1; e[20] = 0xff; e[21] = 0;
+    uint32_t q = tax / 50000u;
+    e[12] = (uint8_t)(q < 5 ? 5 - q : 1);
+    for (uint32_t i = 0; i < gw->town_count; i++) {
+        const uint8_t *h = town_at(gw, i);
+        if (!(h[TOWN_FLAGS] & 0x40)) continue;
+        uint8_t may = h[TOWN_MAYOR];
+        if (may >= gw->merchant_count) {
+            uint8_t k = (uint8_t)(~may & 3);
+            e[13] = h[0x6d4 + k]; e[14] = h[0x6d8 + k]; e[15] = (uint8_t)i; e[16] = h[0x6e0 + k]; e[17] = h[0x6e4 + k];
+            return;
+        }
+        const uint8_t *am = merch(gw, may);
+        if (is_human(am)) continue;
+        e[13] = am[0x1c]; e[14] = am[0x1d]; e[15] = (uint8_t)i; e[16] = career_merchant_title(am); e[17] = am[0x39c + am[0x19]];
+        return;
+    }
+}
+
+/* ---- FUN_004e5b84 a trial (type 5) ---- */
+
+/* FUN_004f8f10 (thiscall merchant, town, crime) — asm 0x4f8f34..0x4f8fa4: fld m32, fsub m32 K, fstp m32. */
+static void crime_standing_hit(uint8_t *m, uint32_t town, uint32_t crime)
+{
+    static const float k1 = 1.0f, k2 = 2.0f, k4 = 4.0f, k6 = 6.0f, k8 = 8.0f;
+    const float *k;
+    switch (crime) {
+    case 0: case 9: case 10: case 13: k = &k2; break;
+    case 1: case 11: k = &k4; break;
+    case 2: k = &k1; break;
+    case 3: case 4: case 12: case 14: k = &k6; break;
+    case 15: k = &k8; break;
+    default: return;
+    }
+    wf(m + MERCH_STANDING + 12u * town, spill32((long double)rf(m, MERCH_STANDING + 12u * town) - *k));
+}
+
+static void put16(uint8_t *p, uint16_t v) { wr16(p, v); }
+
+int career_trial(uint8_t *rec, uint16_t idx, const gameworld_t *gw, uint32_t net, uint32_t ops_gate, const trial_env_t *env)
+{
+    uint8_t c[16];
+    memset(c, 0, sizeof c);
+    if (rec[11] >= gw->town_count || rec[9] >= gw->town_count || rec[8] >= gw->merchant_count) return 0;
+    uint8_t *m = merch(gw, rec[8]);
+    uint8_t crime = rec[16];
+    if (rec[17] == 0) {
+        rec[17] = 1;
+        c[5] = rec[11];
+        switch (crime) {
+        case 0: case 1: case 4:
+            c[4] = 25; c[8] = m[0x1c]; c[9] = m[0x1d]; c[10] = crime; c[11] = rec[9];
+            break;
+        case 2: case 9: case 10: case 11: case 12:
+            c[4] = 25; c[8] = m[0x1c]; c[9] = m[0x1d]; c[10] = crime; c[11] = rec[11]; memcpy(c + 12, rec + 22, 2);
+            break;
+        case 3: {
+            c[4] = 25; c[8] = m[0x1c]; c[9] = m[0x1d]; c[10] = crime; c[11] = rec[9];
+            const uint8_t *o = merch(gw, rec[10] < gw->merchant_count ? rec[10] : rec[9]);
+            c[12] = o[0x1c]; c[13] = o[0x1d];
+            break;
+        }
+        case 5: case 6: case 7: case 8:
+            c[4] = 10; put16(c + 8, m[0x1c]); put16(c + 10, m[0x1d]); put16(c + 12, crime);
+            break;
+        case 13: case 14: case 15:
+            c[4] = 25; c[8] = m[0x1c]; c[9] = m[0x1d]; memcpy(c + 12, rec + 22, 2); c[10] = crime; c[11] = rec[9];
+            break;
+        default:
+            return 0;
+        }
+        if (is_human(m)) {
+            env->chronicle(env->ctx, rec[8], c);
+            env->notice(env->ctx, rec[8], 1, rec[11], 0x1b, rec[11]);
+        }
+        if (net & 0xc) {
+            if (ops_gate == 0) {
+                uint32_t op[5] = { 128, idx, 0, 0, 0 };
+                op[2] = (uint32_t)env->rand(env->ctx);
+                op[3] = (uint32_t)env->rand(env->ctx);
+                env->op_submit(env->ctx, op);
+            }
+            wr16(rec + 18, 0xffff); wr16(rec + 20, 0xffff);
+        } else {
+            wr16(rec + 18, (uint16_t)env->rand(env->ctx));
+            wr16(rec + 20, (uint16_t)env->rand(env->ctx));
+        }
+        uint32_t due = rd32u(rec);
+        wr32(rec, (due + (((due & 7) + 8) << 8)) | 0x80u);
+        return 1;
+    }
+    /* the councillors' seats held by the accused */
+    int held = 0;
+    uint8_t *t = town_at(gw, rec[11]);
+    for (int i = 0; i < 8; i++) {
+        if (i == 4) {
+            t = town_at(gw, rec[9]);
+            if (held >= 2) break;
+        }
+        if (t[TOWN_SEATS + (i & 3)] == rec[8]) { t[TOWN_SEATS + (i & 3)] = 0xff; held++; }
+    }
+    if (held >= 2 || (held == 1 && rd16(rec + 18) <= 20000)) {
+        if (!is_human(m)) return 0;
+        c[4] = 74; c[5] = rec[11];
+        put16(c + 8, (uint16_t)((m[0x1c] << 8) + m[0x1d]));
+        if (crime == 3) {
+            const uint8_t *o = merch(gw, rec[10]);
+            put16(c + 10, (uint16_t)((o[0x1c] << 8) + o[0x1d]));
+        }
+        put16(c + 12, rec[9]);
+        put16(c + 14, crime < 9 ? crime : 2);
+        env->chronicle(env->ctx, rec[8], c);
+        return 0;
+    }
+    /* convicted */
+    uint32_t r20 = rd16(rec + 20), a = 0xff, b = 0xff;   /* a: first town (ebp), b: second (edi) */
+    int32_t term;
+    switch (crime) {
+    case 0: case 13: term = (int32_t)(r20 % 11) + 10; b = rec[9]; a = rec[11]; break;
+    case 1: case 11: term = (int32_t)(r20 % 21) + 30; a = rec[11]; break;
+    case 2: term = (int32_t)(r20 % 7) + 2; a = rec[11]; break;
+    case 3: case 14: term = (int32_t)(r20 % 21) + 60; b = rec[9]; a = rec[11]; break;
+    case 4: case 12: term = (int32_t)(r20 % 21) + 60; a = rec[11]; break;
+    case 5: case 6: case 7: term = (int32_t)(r20 % 7) + 2; break;
+    case 8: term = (int32_t)(r20 % 21) + 30; b = m[0x19]; a = rec[11]; break;
+    case 9: case 10: term = (int32_t)(r20 % 11) + 10; a = rec[11]; break;
+    case 15: rec[17] = 3; term = (rec[20] & 7) + 10; b = rec[9]; a = rec[11]; break;
+    default: return 0;
+    }
+    if (a < gw->town_count) crime_standing_hit(m, a, crime);
+    if (b < gw->town_count) crime_standing_hit(m, b, rec[16]);
+    int32_t value = rd32(m + MERCH_VALUE);
+    int64_t prod = value >= 5000 ? (int64_t)value * term : (int64_t)5000 * term;
+    int32_t fine = (int32_t)(((uint32_t)(int32_t)(prod / 500000) + 1u) * 500u);
+    if (fine > 32750000) fine = 32750000;
+    uint32_t good = 0;
+    if (rec[17] == 1) {
+        uint32_t fl = rd32u(town_at(gw, m[0x19]) + TOWN_FLAGS);
+        if (fl & 0x20000) {
+            good = ((int32_t)fl >> 18) & 0x1f;
+            uint8_t *o = env->office(env->ctx, rec[8], (uint16_t)a);
+            uint32_t unit = econ_barrel_flag[good] ? 200u : 2000u;
+            uint32_t x = (uint32_t)x87_ftol((long double)spill32((long double)fine) / econ_base_price[good]);
+            x -= x % unit;
+            if (o && rd32u(o + 4 + 4 * good) >= x) {
+                rec[17] = 2;
+                wr32(o + 4 + 4 * good, rd32u(o + 4 + 4 * good) - x);
+                fine = (int32_t)(x / unit);
+            }
+        }
+    }
+    if (is_human(m)) {
+        c[4] = 75; c[5] = rec[11]; c[8] = (uint8_t)(rec[17] - 1);
+        switch (rec[17]) {
+        case 1: put16(c + 10, (uint16_t)(fine / 500)); break;
+        case 2: c[10] = (uint8_t)good; c[11] = (uint8_t)fine; break;
+        case 3: c[10] = rec[9]; c[11] = (uint8_t)term; break;
+        default: break;
+        }
+        c[12] = rec[16]; c[13] = m[0x1c]; c[14] = m[0x1d];
+        if (rec[16] < 2) c[15] = rec[9];
+        else if (rec[16] == 3) {
+            const uint8_t *o = merch(gw, rec[10] < gw->merchant_count ? rec[10] : rec[9]);
+            c[9] = o[0x1c]; c[15] = o[0x1d];
+        }
+        env->chronicle(env->ctx, rec[8], c);
+        env->notice(env->ctx, rec[8], 1, rec[11], 0x1c, rec[11]);
+    }
+    if (rec[17] == 1) {
+        uint8_t acc = rec[8], court = rec[11];
+        wr32(rec, rd32u(rec) + 0x1400u);
+        wr16(rec + 6, 1);
+        wr32(rec + 8, (uint32_t)fine & 0x7fffffffu);
+        wr32(rec + 12, gw->tick); rec[12] = 0;
+        rec[16] = 0xff;
+        wr16(rec + 17, acc); rec[19] = 0;
+        wr16(rec + 20, court); rec[22] = 0; rec[23] = 0;
+        return 1;
+    }
+    if (rec[17] != 3) return 0;
+    uint8_t acc = rec[8], town = rec[9];
+    wr32(m + MERCH_JAILED, rd32u(m + MERCH_JAILED) | (1u << town));
+    wr16(rec + 6, SCHED_TYPE_JAIL);
+    wr32(rec + 8, town);
+    wr32(rec + 12, acc);
+    wr32(rec, rd32u(rec) + 0x700u * (uint32_t)term);
+    return 1;
 }

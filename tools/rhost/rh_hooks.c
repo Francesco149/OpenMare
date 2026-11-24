@@ -1567,6 +1567,122 @@ static int __attribute__((thiscall)) w_hanse_followup(void *sched)
     return c.ret;
 }
 
+/* ---- FUN_004ea594 the town event (scheduler type 48, src/career.c) ----
+ * __thiscall on the scheduler 0x6dd73c, no args, plain retn; eax 0 / 1 (the dispatcher 0x4d85c0 case 0x30). Writes the
+ * head record, a new type-33 record (an AI Alderman calling the Hanse Day) and the Alderman's standing (0x4f91c0,
+ * ported inline); the chronicles, the notice 0x548ca0, the fleet position 0x515ae0 and the allocation are retail's own
+ * calls. Shadow: rh_shadow_ex + the return. */
+#define TC(ret, ...) ((ret (__attribute__((thiscall)) *)(__VA_ARGS__))
+typedef struct { void *sched; int ret; } te_ctx_t;
+static void te_notice(void *c, uint8_t m, uint16_t town, uint16_t code, uint16_t arg)
+{ (void)c; TC(void, void *, int, int, int, int, int, int)(uintptr_t)0x548ca0u)((void *)0x6df2f0u, m, 0, 0, town, code, arg); }
+static void te_fleet_where(void *c, uint8_t *fleet, uint8_t *a, uint8_t *b)
+{ (void)c; TC(char, void *, void *, void *)(uintptr_t)0x515ae0u)(fleet, a, b); }
+static uint8_t *te_sched_alloc(void *c, uint32_t due) { return TC(uint8_t *, void *, int)(uintptr_t)0x4d8cf0u)(((te_ctx_t *)c)->sched, (int)due); }
+#undef TC
+static int te_port_run(te_ctx_t *t)
+{
+    uint8_t *b = t->sched;
+    gameworld_t gw = gw_view();
+    gw.town_count = G32(0x6de4a0u + 0x10);
+    sched_ref_t s = { (uint8_t *const *)b, (int32_t *)(b + 4), (const uint16_t *)(b + 8) };
+    town_event_env_t env = { t, am_chronicle, te_notice, te_fleet_where, te_sched_alloc };
+    return career_town_event(&s, *(const uint16_t *)(b + 0xc), &gw, G8(0x6de52du), G8(0x6de52eu), (uint8_t *const *)0x6dd7acu, &env);
+}
+static int g_te_port_ret;
+static void te_retail(void *c) { te_ctx_t *t = c; t->ret = ((int (__attribute__((thiscall)) *)(void *))(uintptr_t)0x4ea594u)(t->sched); }
+static void te_port(void *c) { g_te_port_ret = te_port_run(c); }
+static int __attribute__((thiscall)) w_town_event(void *sched)
+{
+    hook_t *h = rh_hook_find("career_town_event");
+    h->calls++;
+    te_ctx_t c = { sched, 0 };
+    if (h->mode == 2) return te_port_run(&c);
+    if (rh_in_shadow()) { te_retail(&c); return c.ret; }
+    const uint8_t *b = sched;
+    const uint8_t *r = (const uint8_t *)(uintptr_t)*(const uint32_t *)b + *(const uint16_t *)(b + 8) * SCHED_REC;
+    uint32_t kind = r[19], advice = r[12], alder = G8(0x6de52du);
+    char why[512];
+    int d = rh_shadow_ex(h->name, te_retail, te_port, &c, why, sizeof why);
+    if (d > 0) rh_hook_diverged(h, "kind %u advice %u alderman %u — %s", kind, advice, alder, why);
+    else if (d == 0 && c.ret != g_te_port_ret) rh_hook_diverged(h, "kind %u advice %u: returns retail %d port %d", kind, advice, c.ret, g_te_port_ret);
+    else if (d < 0) { h->skipped++; rh_log("%s skipped (f%u kind %u): %s\n", h->name, g_frame, kind, why); }
+    return c.ret;
+}
+
+/* ---- FUN_004eab94 the extra tax on rich merchants (scheduler type 49, src/career.c) ----
+ * __thiscall on the scheduler 0x6dd73c, no args, plain retn, no return value (the dispatcher's case 0x31 frees the
+ * record after). Writes merchants' money / +0x4bc, forced-loan records (type 1) and a type-48 town event; the ledger
+ * is the port's econ_tick_town_stat (as the Hanse Day's), the chronicle and the allocation retail's own calls. */
+typedef struct { void *sched; } xt_ctx_t;
+static uint8_t *xt_sched_alloc(void *c, uint32_t due)
+{ return ((uint8_t *(__attribute__((thiscall)) *)(void *, int))(uintptr_t)0x4d8cf0u)(((xt_ctx_t *)c)->sched, (int)due); }
+static void xt_port(void *c)
+{
+    xt_ctx_t *t = c;
+    uint8_t *b = t->sched;
+    gameworld_t gw = gw_view();
+    gw.town_count = G32(0x6de4a0u + 0x10);
+    sched_ref_t s = { (uint8_t *const *)b, (int32_t *)(b + 4), (const uint16_t *)(b + 8) };
+    extra_tax_env_t env = { t, am_chronicle, hd_ledger, xt_sched_alloc };
+    career_extra_tax(&s, &gw, &env);
+}
+static void xt_retail(void *c) { ((void (__attribute__((thiscall)) *)(void *))(uintptr_t)0x4eab94u)(((xt_ctx_t *)c)->sched); }
+static void __attribute__((thiscall)) w_extra_tax(void *sched)
+{
+    hook_t *h = rh_hook_find("career_extra_tax");
+    h->calls++;
+    xt_ctx_t c = { sched };
+    if (h->mode == 2) { xt_port(&c); return; }
+    if (rh_in_shadow()) { xt_retail(&c); return; }
+    const uint8_t *b = sched;
+    const uint8_t *r = (const uint8_t *)(uintptr_t)*(const uint32_t *)b + *(const uint16_t *)(b + 8) * SCHED_REC;
+    uint32_t town = r[12], tax = *(const uint32_t *)(r + 8);
+    char why[512];
+    int d = rh_shadow_ex(h->name, xt_retail, xt_port, &c, why, sizeof why);
+    if (d > 0) rh_hook_diverged(h, "town %u tax %u — %s", town, tax, why);
+    else if (d < 0) { h->skipped++; rh_log("%s skipped (f%u town %u): %s\n", h->name, g_frame, town, why); }
+}
+
+/* ---- FUN_004e5b84 a trial (scheduler type 5, src/career.c) ----
+ * __thiscall on the scheduler 0x6dd73c, (rec = the head record), retn 4; eax 0 / 1 (the dispatcher's case 5). Writes
+ * the record, the towns' seats, the accused's standing (0x4f8f10, ported inline), +0x608 and an office's stock; the
+ * chronicles, the notices, the op, rand and the office lookup 0x5308a0 are retail's own calls. */
+#define TC(ret, ...) ((ret (__attribute__((thiscall)) *)(__VA_ARGS__))
+typedef struct { void *sched; uint8_t *rec; int ret; } tr_ctx_t;
+static void tr_notice(void *c, uint8_t m, int32_t flag, uint16_t town, uint16_t code, uint16_t arg)
+{ (void)c; TC(void, void *, int, int, int, int, int, int)(uintptr_t)0x548ca0u)((void *)0x6df2f0u, m, flag, 0, town, code, arg); }
+static int32_t tr_rand(void *c) { (void)c; return ((int (__attribute__((cdecl)) *)(void))(uintptr_t)0x639c03u)(); }
+static uint8_t *tr_office(void *c, uint16_t m, uint16_t town)
+{ (void)c; return (uint8_t *)(uintptr_t)TC(int, void *, int, int, int)(uintptr_t)0x5308a0u)((void *)0x6de4a0u, m, town, 0); }
+#undef TC
+static int tr_port_run(tr_ctx_t *t)
+{
+    const uint8_t *b = t->sched;
+    gameworld_t gw = gw_view();
+    gw.town_count = G32(0x6de4a0u + 0x10);
+    trial_env_t env = { t, am_chronicle, tr_notice, hf_op_submit, tr_rand, tr_office };
+    return career_trial(t->rec, *(const uint16_t *)(b + 8), &gw, G32(0x6df2f0u), G32(0x6df31cu), &env);
+}
+static int g_tr_port_ret;
+static void tr_retail(void *c) { tr_ctx_t *t = c; t->ret = ((int (__attribute__((thiscall)) *)(void *, void *))(uintptr_t)0x4e5b84u)(t->sched, t->rec); }
+static void tr_port(void *c) { g_tr_port_ret = tr_port_run(c); }
+static int __attribute__((thiscall)) w_trial(void *sched, uint8_t *rec)
+{
+    hook_t *h = rh_hook_find("career_trial");
+    h->calls++;
+    tr_ctx_t c = { sched, rec, 0 };
+    if (h->mode == 2) return tr_port_run(&c);
+    if (rh_in_shadow()) { tr_retail(&c); return c.ret; }
+    uint32_t crime = rec[16], stage = rec[17];
+    char why[512];
+    int d = rh_shadow_ex(h->name, tr_retail, tr_port, &c, why, sizeof why);
+    if (d > 0) rh_hook_diverged(h, "crime %u stage %u — %s", crime, stage, why);
+    else if (d == 0 && c.ret != g_tr_port_ret) rh_hook_diverged(h, "crime %u stage %u: returns retail %d port %d", crime, stage, c.ret, g_tr_port_ret);
+    else if (d < 0) { h->skipped++; rh_log("%s skipped (f%u crime %u): %s\n", h->name, g_frame, crime, why); }
+    return c.ret;
+}
+
 static hook_t HOOKS[] = {
     { "econ_price_sell", 0x52e1d0u, (void *)w_econ_sell, (void *)w_econ_sell, 0, 0, 0, 0, "" },
     { "econ_price_buy",  0x52e430u, (void *)w_econ_buy,  (void *)w_econ_buy,  0, 0, 0, 0, "" },
@@ -1599,6 +1715,9 @@ static hook_t HOOKS[] = {
     { "career_accept_setup", 0x4ebf54u, (void *)w_accept_setup, (void *)w_accept_setup, 0, 0, 0, 0, "" },
     { "career_rank_review", 0x4f75f0u, (void *)w_rank_review, (void *)w_rank_review, 0, 0, 0, 0, "" },
     { "career_hanse_followup", 0x4e09d4u, (void *)w_hanse_followup, (void *)w_hanse_followup, 0, 0, 0, 0, "" },
+    { "career_town_event", 0x4ea594u, (void *)w_town_event, (void *)w_town_event, 0, 0, 0, 0, "" },
+    { "career_extra_tax", 0x4eab94u, (void *)w_extra_tax, (void *)w_extra_tax, 0, 0, 0, 0, "" },
+    { "career_trial", 0x4e5b84u, (void *)w_trial, (void *)w_trial, 0, 0, 0, 0, "" },
     /* the save writer (rh_wwcheck.c): shadow = compare-after thunk, replace = the port */
     { "ww_pat", 0x549cc0u, (void *)rh_ww_pat, (void *)rh_wwr_pat, 0, 0, 0, 0, "", 0 },
     { "ww_pat_size", 0x549c60u, (void *)rh_ww_pat_size, (void *)rh_wwr_patsz, 0, 0, 0, 0, "", 0 },

@@ -1057,7 +1057,38 @@ merchant's ready ships / 5) inline. Read from the code:
   (`0x6ddbb0`), chases the first pirate-fleet convoy lead (status 18) until +16 = due + 0x1f00 + 75·convoy, returns,
   and within distance 10 reports to every human (`0x4f3af0`) and goes status 15.
 - Evidence: shadow 145 calls on rd-hanse-measure (35) + 42 on rd-hanse-blockade (36) + 146 on rd-mayor, 0 divergences; 52 is host-tested
-  only (no event advises it; it needs ~17 bribed seats against a non-town offender).
+  only — **and unreachable in play in this build** (2026-11-24, read): a Hanse Day becomes type 52 only on measure 0.
+  The human's office sends measure 0 only from the boycott button when the event's offender (+18) ≥ the town count
+  (`0x5e87d0`: `+18 < count ? 2 : 0`), and an AI / citizen Alderman calls measure = the advice with offender := 0xff
+  when the advice is 0 (`0x4ea594`). But every type-48 writer names a real town and never advises 0: `0x4e0334` (a
+  non-Hanse town, advice (rand & 3) + 2), `0x4dd530` (a town, advice 6), `0x4eab94` (advice 1 on an extra tax ≥
+  200,000). So 52 stays host-tested (an oracle could still drive it).
+
+## The town event `0x4ea594`, the extra tax `0x4eab94` and the trial `0x4e5b84` ported (2026-11-24, `src/career.c`)
+
+Scheduler types 48 / 49 / 5 (the dispatcher `0x4d85c0` cases 0x30 / 0x31 / 5; specs in career.h). Read from the code:
+- **Town event (48)** with a **human Alderman**: day 0..10 after the event tick +8, the chronicle 119 (to all; kinds 5 /
+  6 only to him, no notice) + the notice 0x21; day 10..20 a reminder (+14 = 1); after day 20 the last one (+14 = 2) and
+  **his standing −1.5 in every town with +0x2c8 & 0xC0** (`0x4f91c0`) for an event left uncalled — unless the advice is
+  "no action" (6) or the kind is 5 / 6. An **AI / citizen Alderman** calls the Hanse Day himself one day after the
+  event: a type-33 record due on a free day (`0x4d9fc0`: ≥ 512 ticks from any Diet / Hanse Day / meeting of that town
+  within ±256), the measure = the advice, offender 0xff when the advice is 0; the chronicle 120 names him and the date.
+- **Extra tax (49):** the tax T goes to the town's ledger cat 2; each office owner pays (T/2)/n + (T/2)·w/W (w =
+  office +0x2d2 + +0x2d4 + 1), money first, the rest as **forced loans** (type-1 records of ≤ 250,000, due a week on);
+  the chronicle 108 to each. An outside payer (not the mayor, home elsewhere) in a town with +0x76c & 0x100 that is not
+  Hanse raises a type-48 event: kind 1, advice 5 − T/50,000 (≥ 200,000 → 1 blockade), the advisor = the first Hanse
+  town whose mayor is not human (+13..+17: name, town, title, rank).
+- **Trial (5):** stage 0 announces (chronicle 25 / 10, notice 0x1b), rolls +18 / +20 (rand; 0xffff + op 128 in a
+  network game), due += 8..15 days. Then the accused loses his council seats in the court town (and the crime's town
+  unless he held 2): **2 seats acquit, 1 seat acquits unless +18 > 20,000**, none convicts. Conviction: a term t by
+  crime (10–20, 30–50, 2–8, 60–80, 15: (+20 & 7) + 10 → jail), standing −1 / −2 / −4 / −6 / −8 in one or two towns, a
+  **fine 500·(max(value +0x46c, 5000)·t / 500,000 + 1)** (≤ 32.75M) as a type-1 debt (the 24,500 of rd-hanse-measure);
+  if his home town has +0x2c8 & 0x20000 the fine is taken in good (flags >> 18) & 31 from his court-town office instead
+  when its stock covers ftol(f32(F) / base price), rounded to whole units; crime 15 = jail: +0x608 bit town, a type-55
+  record for 7·t days.
+- Evidence: rhost shadow on Windows career_trial 260 calls / 42 scenarios, career_town_event 37 / 27, career_extra_tax 1 / 1
+  (rd-extra-tax), 0 divergences. Unexercised: forced loans and the type-48 raise of the extra tax; the goods fine; jail
+  (crime 15); the trial in a network game.
 
 ## A pirate hideout attacked and lost (Alderman mission kind 3; probe wave 19, 2026-11-17: rd-pirate-hideout)
 
@@ -1081,6 +1112,25 @@ merchant's ready ships / 5) inline. Read from the code:
   defenders (2 cogs at 132 → 176 after the refit, 4 crayers): firepower ~200 vs ~780, every ship of ours fled
   (auto-resolve; deterministic). Accept only once an armed, captained convoy is near the site: the 30 days start at
   Accept.
+
+## A pirate hideout destroyed (Alderman mission kind 3 won; probe wave 21, 2026-11-24: rd-hideout-won)
+
+`save:f94ff247334a` (`measure2`, 9 Sep 1349, no longer Alderman: Kinski of Cologne) → `save:91d506b30781` (`hideout2`,
+25 Oct 1349, success; `+0x37` 4 → 5, +530,250 gold).
+- **Prepared before Accept:** 3 crayers + a cog Improved to level 2 (Lübeck's yard repairs 3,100 hp/day, others
+  1,000), 4 bombards + 2 small ballistas per crayer, the cog 1 bombard + 7 large + 2 small ballistas: convoy firepower
+  778 (crew 157, 84 cutlasses), a captain from Stettin's tavern. Defenders (site 1 "Newcastle", level 2, **no towers**):
+  6 ships, the refit took the cogs to 144 / 180, the crayer 96 to 110; level-1 crayers stay at 40 (no heavy mounts).
+- **The record:** Accept (18 Oct) +8 = 17 Nov, +13 = us, +15 = 1, +20 = 0xffff; discovered 19 Oct (+18 = 1, `+0xe1` =
+  1); in each battle +20 = the attacking ship; after the win +18 = 2 and the fleet object's +21 (dying) = 1, reserve and
+  battle convoy 0xffff; the next handler run: `+0x37` 4 → 5, `+0xe1` = 0xff, the record freed. Letters "Contract
+  completed", "You have removed the pirate hideout in Newcastle …".
+- **Won by attrition, three attacks:** a manual battle (20 Oct; no letter after a steered battle), an auto-resolve lost
+  (22 Oct, "abject failure"), an auto-resolve won (25 Oct: "… reduced the hideaway … to wreck and ruin and have
+  liberated 530250"). **The reserve keeps its hp and crew between battles** (hull heals ~1,000/day, crew never), only
+  weapons are refit. **Fled pirates do not block the success** (they leave the fleet list).
+- Boarding strength per ship = crew + min(crew, cutlasses) (the battle code near all_ida.c:363868): pirates carry
+  cutlasses = crew, so boarding them before their crew is shot down fails.
 
 ## Founding a town: Windau (Alderman mission kind 0; probe wave 18, 2026-11-17: rd-found-town)
 

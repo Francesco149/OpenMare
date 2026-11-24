@@ -69,6 +69,24 @@ static uint32_t hf_rnew(void *c) { (void)c; hf_n[7]++; return 0x1234; }
 static void hf_rsend(void *c, uint32_t o, uint8_t m, uint8_t a, uint8_t b, uint8_t d) { (void)c; (void)o; (void)m; (void)a; (void)b; (void)d; hf_n[8]++; }
 static void hf_rfree(void *c, uint32_t o) { (void)c; (void)o; hf_n[9]++; }
 
+static int te_n[4]; static uint8_t te_chr[16]; static int32_t te_to; static uint16_t te_arg; static uint8_t te_alloc[SCHED_REC];
+static void te_chron(void *c, int32_t to, const uint8_t r[16]) { (void)c; te_n[0]++; te_to = to; memcpy(te_chr, r, 16); }
+static void te_note(void *c, uint8_t m, uint16_t t, uint16_t code, uint16_t a) { (void)c; (void)m; (void)t; (void)code; te_n[1]++; te_arg = a; }
+static void te_where(void *c, uint8_t *f, uint8_t *a, uint8_t *b) { (void)c; (void)f; te_n[2]++; *a = 1; *b = 0x77; }
+static uint8_t *te_al(void *c, uint32_t d) { (void)c; te_n[3]++; memset(te_alloc, 0, sizeof te_alloc); w32(te_alloc, 0, d); return te_alloc; }
+
+static int xt_n[3]; static uint32_t xt_led; static uint8_t xt_chr[16]; static int32_t xt_to; static uint8_t xt_al[4][SCHED_REC]; static int xt_nal;
+static void xt_chron(void *c, int32_t to, const uint8_t r[16]) { (void)c; xt_n[0]++; xt_to = to; memcpy(xt_chr, r, 16); }
+static void xt_ledger(void *c, uint8_t *t, uint32_t a, uint32_t cat) { (void)c; (void)t; xt_n[1]++; xt_led = a + cat; }
+static uint8_t *xt_alloc(void *c, uint32_t d) { (void)c; uint8_t *p = xt_al[xt_nal++ & 3]; memset(p, 0, SCHED_REC); w32(p, 0, d); return p; }
+
+static int tr_n[4]; static uint8_t tr_chr[16]; static int32_t tr_rv; static uint8_t *tr_off;
+static void tr_chron(void *c, int32_t to, const uint8_t r[16]) { (void)c; (void)to; tr_n[0]++; memcpy(tr_chr, r, 16); }
+static void tr_note(void *c, uint8_t m, int32_t f, uint16_t t, uint16_t code, uint16_t a) { (void)c; (void)m; (void)f; (void)t; (void)code; (void)a; tr_n[1]++; }
+static void tr_op(void *c, const uint32_t op[5]) { (void)c; (void)op; tr_n[2]++; }
+static int32_t tr_rand(void *c) { (void)c; return tr_rv; }
+static uint8_t *tr_office(void *c, uint16_t m, uint16_t t) { (void)c; (void)m; (void)t; tr_n[3]++; return tr_off; }
+
 int main(void)
 {
     printf("test_career: the Hanse score (FUN_004f73d0), the held mission (FUN_004ec694)\n");
@@ -568,6 +586,149 @@ int main(void)
         R[21] = 10; w16(C1, 0x12, 22); w16(FS + 6 * SHIP_REC_SIZE, 0x1e, 100); due = rd32t(R);
         EXPECT(career_hanse_followup(R, 3, &fg, &sh, lists, ROWS, 9, 0, 0, 0, &env) == 1 && rd32t(R) == due + 70, "phase 10: far");
         hf_fit = 1;
+    }
+    {   /* FUN_004d9fc0 the free day, FUN_004ea594 the town event (type 48) */
+        static uint8_t P[6 * SCHED_REC], ET[3 * GAMEWORLD_TOWN_STRIDE], EM[2 * GAMEWORLD_MERCHANT_STRIDE];
+        uint8_t *pp = P; int32_t lock = 1; uint16_t hd = 0;
+        /* the walk: 0 (type 48, due 0x10000) → 1 (Diet 0x10a40) → 2 (Hanse Day town 5, 0x10c00) → 3 (type 10, 0x20000) */
+        w32(P, 0, 0x10000); w16(P, 4, 1); w16(P, 6, 48);
+        w32(P + SCHED_REC, 0, 0x10a40); w16(P + SCHED_REC, 4, 2); w16(P + SCHED_REC, 6, 32);
+        w32(P + 2 * SCHED_REC, 0, 0x10c00); w16(P + 2 * SCHED_REC, 4, 3); w16(P + 2 * SCHED_REC, 6, 33); P[2 * SCHED_REC + 8] = 5;
+        w32(P + 3 * SCHED_REC, 0, 0x20000); w16(P + 3 * SCHED_REC, 4, 6); w16(P + 3 * SCHED_REC, 6, 10);
+        EXPECT(career_sched_slot(P, 0, 6, 0x10a10, 5) == 0x10c00, "slot: the Diet at 0x10a40 moves 0x10a00 → 0x10c00 (then the Hanse Day is outside the fixed window)");
+        EXPECT(career_sched_slot(P, 0, 6, 0x10b10, 5) == 0x10e00, "slot: Hanse Day of town 5 matched last");
+        EXPECT(career_sched_slot(P, 0, 6, 0x10b10, 4) == 0x10c00, "slot: another town's Hanse Day ignored");
+        EXPECT(career_sched_slot(P, 0, 6, 0x30000, 4) == 0x30000, "slot: none near");
+
+        gameworld_t eg = { 0 };
+        eg.towns = ET; eg.merchants = EM; eg.town_count = 3; eg.merchant_count = 2; eg.tick = 0x12345;
+        uint8_t *fl[5] = { 0, 0, (uint8_t *)ET, 0, 0 };
+        sched_ref_t s = { &pp, &lock, &hd };
+        town_event_env_t env = { 0, te_chron, te_note, te_where, te_al };
+        uint8_t *R = P, *M = EM + GAMEWORLD_MERCHANT_STRIDE;
+        M[0x1c] = 0x31; M[0x1d] = 0x32;
+        memset(R + 8, 0, 16); w32(R, 0, 0x10000); w32(R, 8, 0x10000); R[12] = 2; R[18] = 7; R[19] = 2; R[20] = 6;
+        /* human Alderman 1: stage 1, kind 2 → +20 = 6 % 5 = 1 (empty) → 2 (live) → +10 = 25 */
+        memset(te_n, 0, sizeof te_n);
+        int r = career_town_event(&s, 6, &eg, 1, 0, fl, &env);
+        EXPECT(r == 1 && rd32t(R) == 0x10a00 && R[20] == 2 && te_n[0] == 1 && te_to == -1 && te_chr[4] == 119 && te_chr[8] == 7 &&
+               te_chr[9] == 2 && te_chr[10] == 25 && te_n[1] == 1 && te_arg == 7 && te_n[2] == 0, "human stage 1 kind 2");
+        /* stage 1, kind 6: to the Alderman, no notice, name bytes */
+        w32(R, 0, 0x10000); R[19] = 6; R[21] = 9;
+        r = career_town_event(&s, 6, &eg, 1, 0, fl, &env);
+        EXPECT(r == 1 && te_to == 1 && te_n[1] == 1 && te_chr[10] == 2 && te_chr[11] == 9 && te_chr[12] == 0x31 && te_chr[13] == 0x32, "human stage 1 kind 6");
+        /* stage 2 (due 0x10a00): advice 2 kind 2 → chronicle +14 = 1 to him, due 0x11500 */
+        R[19] = 2; te_n[0] = 0;
+        r = career_town_event(&s, 6, &eg, 1, 0, fl, &env);
+        EXPECT(r == 1 && rd32t(R) == 0x11500 && te_n[0] == 1 && te_chr[14] == 1 && te_to == 1, "human stage 2");
+        /* stage 3: +14 = 2, standing −1.5 in towns with & 0xC0 (town 1 only) → 0 */
+        ET[GAMEWORLD_TOWN_STRIDE + TOWN_FLAGS] = 0x80;
+        wf(M, MERCH_STANDING, 4.0f); wf(M, MERCH_STANDING + 12, 4.0f);
+        r = career_town_event(&s, 6, &eg, 1, 0, fl, &env);
+        float f0, f1; memcpy(&f0, M + MERCH_STANDING, 4); memcpy(&f1, M + MERCH_STANDING + 12, 4);
+        EXPECT(r == 0 && te_chr[14] == 2 && f0 == 4.0f && f1 == 2.5f, "human stage 3: %g %g", f0, f1);
+        /* advice 6: stage 3 silent */
+        R[12] = 6; te_n[0] = 0;
+        EXPECT(career_town_event(&s, 6, &eg, 1, 0, fl, &env) == 0 && te_n[0] == 0, "advice 6 silent");
+        /* AI merchant 0 as Alderman: kind ≥ 5 → 0 */
+        w16(EM, MERCH_AI, 1); EM[0x1c] = 0x41; EM[0x1d] = 0x42;
+        R[19] = 5;
+        EXPECT(career_town_event(&s, 6, &eg, 0, 0, fl, &env) == 0, "AI kind 5 → 0");
+        /* AI, due < +8 + 0x100 → chronicle, due := +8 + 0x100 */
+        R[19] = 2; R[12] = 0; w32(R, 0, 0x10000);
+        memset(te_n, 0, sizeof te_n);
+        r = career_town_event(&s, 6, &eg, 0, 0, fl, &env);
+        EXPECT(r == 1 && rd32t(R) == 0x10100 && te_n[2] == 1 && te_chr[10] == 0x77, "AI early chronicle");
+        /* AI calls the Hanse Day: advice 0 → offender 0xff, measure 0 */
+        r = career_town_event(&s, 6, &eg, 0, 0, fl, &env);
+        EXPECT(r == 0 && te_n[3] == 1 && rd16t(te_alloc + 6) == 33 && te_alloc[8] == 0 && te_alloc[9] == 0xff && te_alloc[10] == 2 &&
+               te_alloc[11] == 0 && te_alloc[14] == 0 && lock == 1 && te_chr[4] == 120 && te_chr[14] == 0x41 && te_chr[15] == 0x42 &&
+               te_chr[10] == 0xff && te_chr[11] == 2, "AI Hanse Day (advice 0)");
+        /* the t8 == 0 record (a Hanse Day called on it) → 0 */
+        w32(R, 8, 0);
+        EXPECT(career_town_event(&s, 6, &eg, 1, 0, fl, &env) == 0, "+8 == 0 → 0");
+    }
+    {   /* FUN_004eab94 the extra tax (type 49) */
+        static uint8_t XT[2 * GAMEWORLD_TOWN_STRIDE], XM[3 * GAMEWORLD_MERCHANT_STRIDE], XO[3 * GAMEWORLD_OFFICE_STRIDE], R[SCHED_REC];
+        uint8_t *pp = R; int32_t lock = 1; uint16_t hd = 0;
+        sched_ref_t s = { &pp, &lock, &hd };
+        gameworld_t g = { 0 };
+        g.towns = XT; g.merchants = XM; g.offices = XO; g.town_count = 2; g.merchant_count = 3; g.offices_count = 3; g.tick = 0x45678;
+        extra_tax_env_t env = { 0, xt_chron, xt_ledger, xt_alloc };
+        uint8_t *T1 = XT + GAMEWORLD_TOWN_STRIDE, *T0 = XT;
+        /* town 1: offices 0 → 2 (owners 0 and 2, weights 1 and 3 → W = 4), office 1 unused */
+        w16(T1, 0x784, 0); T1[0x2c0] = 1; T1[TOWN_MAYOR] = 0xfe; w32(T1, TOWN_BUILD_FLAGS, 0x100);
+        w16(XO, 0x2ca, 2); w16(XO, 0x2c4, 0);
+        w16(XO + 2 * GAMEWORLD_OFFICE_STRIDE, 0x2ca, 0xffff); w16(XO + 2 * GAMEWORLD_OFFICE_STRIDE, 0x2c4, 2);
+        w16(XO + 2 * GAMEWORLD_OFFICE_STRIDE, 0x2d2, 1); w16(XO + 2 * GAMEWORLD_OFFICE_STRIDE, 0x2d4, 1);
+        uint8_t *A = XM, *C = XM + 2 * GAMEWORLD_MERCHANT_STRIDE;
+        A[0x19] = 1; w32(A, 0, 1000000);                       /* a local, rich */
+        C[0x19] = 0; w32(C, 0, 100000); w16(C, MERCH_AI, 1);  /* an outsider, short */
+        /* the advisor: town 0 is Hanse with an AI mayor (merchant 1) */
+        T0[TOWN_FLAGS] = 0x40; T0[TOWN_MAYOR] = 1; uint8_t *B = XM + GAMEWORLD_MERCHANT_STRIDE;
+        w16(B, MERCH_AI, 1); B[0x1c] = 0x51; B[0x1d] = 0x52; B[0x19] = 0; B[0x39c] = 4;
+        w32(R, 8, 800000); R[12] = 1;
+        memset(xt_n, 0, sizeof xt_n); xt_nal = 0;
+        career_extra_tax(&s, &g, &env);
+        /* half = 400000, base = 200000: A pays 200000 + 400000·1/4 = 300000; C 200000 + 400000·3/4 = 500000 */
+        EXPECT(xt_led == 800002 && rd32t(A) == 700000 && rd32t(A + 0x4bc) == 300000 && rd32t(C) == 0 && rd32t(C + 0x4bc) == 500000,
+               "extra tax: shares (A %u, C %u)", rd32t(A), rd32t(C));
+        /* C's rest 400000 → loans 250000 + 150000, then the type-48 event (advice: 800000 / 50000 = 16 ≥ 5 → 1) */
+        EXPECT(xt_nal == 3 && rd16t(xt_al[0] + 6) == 1 && rd32t(xt_al[0] + 8) == 250000 && rd32t(xt_al[1] + 8) == 150000 &&
+               xt_al[0][17] == 2 && xt_al[0][20] == 1 && rd32t(xt_al[0]) == 0x45678 + 0x700 && rd32t(xt_al[0] + 12) == 0x45600 &&
+               lock == 1, "extra tax: forced loans");
+        EXPECT(xt_n[0] == 2 && xt_to == 2 && rd32t(xt_chr + 8) == (500000u | 0x80000000u) && rd32t(xt_chr + 12) == 800000 &&
+               xt_chr[4] == 108 && xt_chr[5] == 1, "extra tax: the chronicle 108");
+        uint8_t *E = xt_al[2];
+        EXPECT(rd16t(E + 6) == 48 && E[12] == 1 && E[18] == 1 && E[19] == 1 && E[20] == 0xff && E[13] == 0x51 && E[14] == 0x52 &&
+               E[15] == 0 && E[17] == 4 && rd32t(E + 8) == 0x45678, "extra tax: the town event");
+        /* a Hanse town: no event; 120000 → advice 5 − 2 = 3 when not Hanse */
+        T1[TOWN_FLAGS] = 0x40; xt_nal = 0; w32(C, 0, 10000000);
+        career_extra_tax(&s, &g, &env);
+        EXPECT(xt_nal == 0, "extra tax: Hanse town, no loans, no event");
+        T1[TOWN_FLAGS] = 0; w32(R, 8, 120000); xt_nal = 0;
+        career_extra_tax(&s, &g, &env);
+        EXPECT(xt_nal == 1 && xt_al[0][12] == 3, "extra tax: advice 3");
+    }
+    {   /* FUN_004e5b84 a trial (type 5) */
+        static uint8_t TT[3 * GAMEWORLD_TOWN_STRIDE], TM[2 * GAMEWORLD_MERCHANT_STRIDE], R[SCHED_REC], OFF[0x100];
+        gameworld_t g = { 0 };
+        g.towns = TT; g.merchants = TM; g.town_count = 3; g.merchant_count = 2; g.tick = 0x22334;
+        trial_env_t env = { 0, tr_chron, tr_note, tr_op, tr_rand, tr_office };
+        uint8_t *M = TM + GAMEWORLD_MERCHANT_STRIDE;
+        M[0x1c] = 0x61; M[0x1d] = 0x62; M[0x19] = 0; w32(M, MERCH_VALUE, 2000000);
+        memset(R, 0, sizeof R); w32(R, 0, 0x30005); R[8] = 1; R[9] = 2; R[11] = 1; R[16] = 1;
+        tr_rv = 30001; memset(tr_n, 0, sizeof tr_n);
+        int r = career_trial(R, 4, &g, 0, 0, &env);
+        EXPECT(r == 1 && R[17] == 1 && rd16t(R + 18) == 30001 && rd16t(R + 20) == 30001 && rd32t(R) == ((0x30005 + (13 << 8)) | 0x80) &&
+               tr_n[0] == 1 && tr_n[1] == 1 && tr_chr[4] == 25 && tr_chr[8] == 0x61 && tr_chr[10] == 1 && tr_chr[11] == 2, "trial stage 0");
+        /* network game: rolls 0xffff + the op */
+        R[17] = 0; r = career_trial(R, 4, &g, 4, 0, &env);
+        EXPECT(r == 1 && rd16t(R + 18) == 0xffff && tr_n[2] == 1, "trial stage 0, network");
+        /* acquitted: two seats held (town 1 has two) */
+        TT[GAMEWORLD_TOWN_STRIDE + TOWN_SEATS] = 1; TT[GAMEWORLD_TOWN_STRIDE + TOWN_SEATS + 2] = 1; tr_n[0] = 0;
+        r = career_trial(R, 4, &g, 0, 0, &env);
+        EXPECT(r == 0 && TT[GAMEWORLD_TOWN_STRIDE + TOWN_SEATS] == 0xff && tr_n[0] == 1 && tr_chr[4] == 74 && rd16t(tr_chr + 8) == 0x6162 &&
+               rd16t(tr_chr + 14) == 1, "trial acquitted");
+        /* convicted (no seat): crime 1, +20 = 30001 → term 30001 % 21 + 30 = 30 + 13 = 43; standing −4 in town 1;
+         * fine = 500·(2,000,000·43 / 500,000 + 1) = 500·173 = 86,500 → a type-1 debt */
+        w16(R, 20, 30001); wf(M, MERCH_STANDING + 12, 10.0f);
+        r = career_trial(R, 4, &g, 0, 0, &env);
+        float st; memcpy(&st, M + MERCH_STANDING + 12, 4);
+        EXPECT(r == 1 && rd16t(R + 6) == 1 && rd32t(R + 8) == 86500 && R[17] == 1 && R[20] == 1 && R[16] == 0xff && st == 6.0f &&
+               tr_chr[4] == 75 && rd16t(tr_chr + 10) == 173, "trial convicted: fine %u, standing %g", rd32t(R + 8), st);
+        /* crime 15 → jail: term (+20 & 7) + 10 = (30001 & 7) + 10 = 11; +0x608 bit town 2; type 55 */
+        memset(R, 0, sizeof R); w32(R, 0, 0x40000); R[8] = 1; R[9] = 2; R[11] = 1; R[16] = 15; R[17] = 1; w16(R, 18, 0); w16(R, 20, 30001);
+        r = career_trial(R, 4, &g, 0, 0, &env);
+        EXPECT(r == 1 && rd16t(R + 6) == 55 && rd32t(R + 8) == 2 && rd32t(R + 12) == 1 && (rd32t(M + MERCH_JAILED) & 4) &&
+               rd32t(R) == 0x40000 + 0x700 * 11 && tr_chr[8] == 2 && tr_chr[10] == 2 && tr_chr[11] == 11, "trial jail");
+        /* goods fine: home town 0 flags 0x20000 | good 3 (barrel) << 18, the office pays */
+        memset(R, 0, sizeof R); w32(R, 0, 0x40000); R[8] = 1; R[9] = 2; R[11] = 1; R[16] = 2; R[17] = 1; w16(R, 20, 5);
+        w32(TT, TOWN_FLAGS, 0x20000 | (3u << 18)); tr_off = OFF; w32(OFF, 4 + 12, 10000000);
+        r = career_trial(R, 4, &g, 0, 0, &env);
+        /* term 5 % 7 + 2 = 7; fine 500·(2,000,000·7/500,000 + 1) = 14,500; x = ftol(14500 / 0.174) = 83333 → −133 → 83200; F = 416 */
+        EXPECT(r == 0 && R[17] == 2 && rd32t(OFF + 16) == 10000000 - 83200 && tr_chr[10] == 3 && tr_chr[11] == (uint8_t)416,
+               "trial goods fine: stock %u", rd32t(OFF + 16));
     }
     printf("test_career: %d/%d checks passed\n", checks - fails, checks);
     return fails != 0;

@@ -14,12 +14,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **5527** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 1708
 - non-thunk engine functions total: 7235 (of 7812 incl. thunks)
-- touched: **426** (7.4% of engine-proper) — tested 381, ported 45
-- code bytes touched: **10.0%** (216,483 / 2,165,454 B of engine-proper)
-- unported: **6809**
+- touched: **432** (7.5% of engine-proper) — tested 387, ported 45
+- code bytes touched: **10.2%** (221,517 / 2,165,454 B of engine-proper)
+- unported: **6803**
 - orphan refs in src/ not in this table: 38 (34 are SGL-DLL `0x05*`, 4 other)
 
-## tested (381) — ported + host unit suite
+## tested (387) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -76,9 +76,13 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4d85c0 | sub_4D85C0 | 1126 | worldsave.h |
 | 0x4d8db0 | sub_4D8DB0 | 30 | ships.h |
 | 0x4d8dd0 | sub_4D8DD0 | 158 | worldsave.c, worldsave.h |
+| 0x4d9fc0 | sub_4D9FC0 | 160 | career.c, career.h |
 | 0x4dbbd0 | sub_4DBBD0 | 1559 | career.c, career.h |
 | 0x4dc1f0 | sub_4DC1F0 | 1187 | career.c, career.h |
 | 0x4e09d4 | sub_4E09D4 | 4477 | career.c, career.h |
+| 0x4e5b84 | sub_4E5B84 | 2034 | career.c, career.h |
+| 0x4ea594 | sub_4EA594 | 1499 | career.c, career.h |
+| 0x4eab94 | sub_4EAB94 | 1101 | career.c, career.h |
 | 0x4eafe4 | sub_4EAFE4 | 3904 | career.c, career.h |
 | 0x4ebf54 | sub_4EBF54 | 990 | career.c, career.h |
 | 0x4ec354 | sub_4EC354 | 651 | career.c, career.h |
@@ -103,8 +107,10 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4f8690 | trade_book_sale_4F8690 | 423 | trade_book.c, trade_book.h, trade_op.h |
 | 0x4f8840 | trade_book_purchase_4F8840 | 413 | trade_book.c, trade_book.h, trade_op.h |
 | 0x4f8ca0 | sub_4F8CA0 | 120 | career.c, career.h |
+| 0x4f8f10 | sub_4F8F10 | 153 | career.c, career.h |
 | 0x4f9050 | sub_4F9050 | 193 | ships.h |
 | 0x4f9170 | sub_4F9170 | 71 | career.c |
+| 0x4f91c0 | sub_4F91C0 | 87 | career.c, career.h |
 | 0x4f9220 | econ_merchant_favour_decay_4F9220 | 82 | econ_tick.c, econ_tick.h |
 | 0x4f92b0 | sub_4F92B0 | 176 | career.c, career.h |
 | 0x4f9430 | sub_4F9430 | 286 | career.c, career.h |

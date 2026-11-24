@@ -6,17 +6,17 @@
   "non_thunk_functions": 7235,
   "engine_proper_functions": 5527,
   "library_tail_functions": 1708,
-  "tested": 381,
+  "tested": 387,
   "ported": 45,
-  "unported": 6809,
+  "unported": 6803,
   "orphan_refs_not_in_function_table": 38,
-  "touched": 426,
-  "pct_touched": 7.4,
-  "pct_tested": 6.6,
-  "engine_proper_touched": 407,
+  "touched": 432,
+  "pct_touched": 7.5,
+  "pct_tested": 6.7,
+  "engine_proper_touched": 413,
   "bytes_total": 2165454,
-  "bytes_touched": 216483,
-  "pct_bytes_touched": 10.0
+  "bytes_touched": 221517,
+  "pct_bytes_touched": 10.2
  },
  "orphan_refs": [
   "0x004027",
@@ -24956,8 +24956,11 @@
    "size": 160,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/career.c",
+    "src/career.h"
+   ]
   },
   {
    "va": "0x4da060",
@@ -25514,8 +25517,11 @@
    "size": 2034,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/career.c",
+    "src/career.h"
+   ]
   },
   {
    "va": "0x4e63e4",
@@ -25667,8 +25673,11 @@
    "size": 1499,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/career.c",
+    "src/career.h"
+   ]
   },
   {
    "va": "0x4eab94",
@@ -25676,8 +25685,11 @@
    "size": 1101,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/career.c",
+    "src/career.h"
+   ]
   },
   {
    "va": "0x4eafe4",
@@ -26809,8 +26821,11 @@
    "size": 153,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/career.c",
+    "src/career.h"
+   ]
   },
   {
    "va": "0x4f8fe0",
@@ -26858,8 +26873,11 @@
    "size": 87,
    "is_thunk": false,
    "lib": false,
-   "status": "unported",
-   "src": []
+   "status": "tested",
+   "src": [
+    "src/career.c",
+    "src/career.h"
+   ]
   },
   {
    "va": "0x4f9220",

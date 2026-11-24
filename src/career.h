@@ -375,4 +375,102 @@ int career_hanse_followup(uint8_t *rec, uint16_t idx, const gameworld_t *gw, con
                           const uint8_t *town_rows, uint8_t alderman_town, uint32_t local_player, uint32_t multiplayer,
                           uint32_t ops_gate, const followup_env_t *env);
 
+/* FUN_004d9fc0 (thiscall the scheduler, &due, town; retn 8) — a free day for a Hanse Day / council meeting: due's low
+ * byte := 0, lo / hi = due ∓ 0x100 (unsigned, fixed at entry); walking the due list from the head, a Diet (type 32),
+ * a Hanse Day (33) with +8 == town or a meeting (46) with +12 == town whose due d is in [lo, hi] (unsigned) sets due
+ * := (d & ~0xff) + 0x200; any other type with d > hi ends the walk (33 / 46 of another town never end it). Returns
+ * the new due (retail writes it through the pointer; eax is junk). */
+uint32_t career_sched_slot(const uint8_t *pool, uint16_t head, uint16_t size, uint32_t due, uint32_t town);
+
+/* FUN_004ea594 (thiscall the scheduler) — a town event (scheduler type 48), the dispatcher's case 0x30; the record is
+ * the due-list head. Returns 1 (keep, re-sorted) or 0 (free). Record: +8 the event tick (0 → 0: a Hanse Day was
+ * called on it), +12 the advice (0 pirate fleet .. 6 no action), +18 the offender, +19 the kind, +20 / +21 per kind.
+ * A human Alderman (< the merchant count, +8 u16 == 0):
+ *   due < +8 + 0xa00: due := +8 + 0xa00; the chronicle 119 (+5 = the Alderman's town, +8 = offender, +9 = kind, +14
+ *     = 0; by kind: 0 → +10 = +20; 2 → +20 %= 5, an empty pirate-fleet slot moves +20 to the first live one (0..4),
+ *     +10 = 25 when it is live, else +10 from 0x515ae0(NULL, ..) (retail calls it on a NULL fleet); 5 / 6 → +10 / +11
+ *     = +20 / +21, +12 / +13 = the Alderman's name bytes +0x1c / +0x1d, to the Alderman only and no notice; 7 → the
+ *     same bytes, to all) to all (−1) and the notice 0x548ca0(Alderman, 0, 0, town, 0x21, offender) → 1.
+ *   due < +8 + 0x1400: unless advice 6 or kind 5 / 6, the chronicle 119 (+14 = 1) to the Alderman; due := +8 +
+ *     0x1500, low byte 0 → 1.
+ *   else: unless advice 6 or kind 5 / 6, the chronicle 119 (+14 = 2) to the Alderman and his standing (+0x120 +
+ *     12·town, f32) −1.5 in every town with +0x2c8 & 0xC0 (FUN_004f91c0, inline) → 0.
+ * An AI or citizen Alderman: kind ≥ 5 → 0. due < +8 + 0x100: the chronicle 119 (+8 / +9 as above, +10 = +20 for kind
+ *   0, from 0x515ae0(fleet[+20], ..) for kind 2) to all, due := +8 + 0x100 → 1. Else the Alderman calls the Hanse
+ *   Day: a type-33 record (scheduler +4 := 0 around the allocation) due career_sched_slot(now + 0xa00, town): +8 the
+ *   Alderman's town, +9 = advice ? offender : 0xff, +10 kind, +11 advice, +12 / +13 = +20 / +21, +14 measure =
+ *   advice, +15..+22 := 0; the chronicle 120 to all (+13 title / +14 / +15 name bytes of the Alderman — a citizen's
+ *   from his town's placeholder slot (~town+0x6f1) & 3: +0x6e0 / +0x6d4 / +0x6d8 —, +8 / +9 the day / month of the
+ *   new due (0x5311d0), +10 = +9, +11 = (+14 << 4) + kind, +12 = +12 when kind 0) → 0. */
+typedef struct {
+    void *ctx;
+    void (*chronicle)(void *ctx, int32_t to, const uint8_t rec[16]);     /* as mission_env_t's */
+    void (*notice)(void *ctx, uint8_t merchant, uint16_t town, uint16_t code, uint16_t arg); /* 0x548ca0(m, 0, 0, town, code, arg) */
+    void (*fleet_where)(void *ctx, uint8_t *fleet, uint8_t *a, uint8_t *b);   /* 0x515ae0 (thiscall fleet, &a, &b) */
+    uint8_t *(*sched_alloc)(void *ctx, uint32_t due);                    /* 0x4d8cf0(sched, due) */
+} town_event_env_t;
+#define SCHED_TYPE_TOWN_EVENT 48u
+/* `fleets` = 0x6dd7ac (the five pirate-fleet objects); `size` = scheduler +0xc; gw->tick = now. */
+int career_town_event(const sched_ref_t *s, uint16_t size, const gameworld_t *gw, uint8_t alderman,
+                      uint8_t alderman_town, uint8_t *const *fleets, const town_event_env_t *env);
+
+/* FUN_004eab94 (thiscall the scheduler) — the extra tax on rich merchants (scheduler type 49, written by a passed
+ * council motion), the dispatcher's case 0x31 (the record is freed after). Record: +8 the tax T, +12 the town.
+ * Nothing when the town ≥ the town count or it has no office (town +0x784 → office +0x2ca list). Else the town's
+ * ledger cat 2 += T (0x529f90); W = Σ (office +0x2d2 + +0x2d4 + 1), n offices; each office's owner (+0x2c4) pays
+ * x = (T >> 1) / n + (T >> 1)·w / W (u32: the product truncates): merchant +0x4bc += x; money (+0, i32) > 0 pays up
+ * to x (money > x → money −= x; else x −= money, money := 0); a rest becomes forced loans: type-1 records due now +
+ * 0x700 (scheduler +4 := 0 around each allocation), +8 = min(rest, 250,000), +12 = now & ~0xff, +16 0xff, +17 owner,
+ * +20 = town +0x2c0, +18 / +19 / +21..+23 = 0 — the chronicle's +8 then carries x | 0x80000000. The chronicle 108
+ * (+5 town, +8 x, +12 T) to the owner. An owner from elsewhere (home +0x19 ≠ the town) who is not the town's mayor
+ * (+0x6f1) while the town has +0x76c & 0x100 marks the tax; marked and the town not Hanse (+0x2c8 & 0x40 clear) → a
+ * type-48 event due now + 0x100: +8 now, +18 = town +0x2c0, +19 kind 1, +20 0xff, +21 0, +12 the advice = T / 50,000
+ * < 5 ? 5 − that : 1; the advisor = the first Hanse town whose mayor is no human: +13 / +14 name bytes, +15 that town,
+ * +16 title, +17 rank (a citizen: the placeholder slot k = (~mayor) & 3: +0x6d4 / +0x6d8 / +0x6e0 / +0x6e4 [k]; an AI
+ * merchant: +0x1c / +0x1d, 0x4f9430, +0x39c[home]); none → those stay as allocated. */
+typedef struct {
+    void *ctx;
+    void (*chronicle)(void *ctx, int32_t to, const uint8_t rec[16]);     /* as mission_env_t's */
+    void (*ledger)(void *ctx, uint8_t *town, uint32_t amount, uint32_t cat);   /* 0x529f90 */
+    uint8_t *(*sched_alloc)(void *ctx, uint32_t due);                    /* 0x4d8cf0(sched, due) */
+} extra_tax_env_t;
+#define SCHED_TYPE_EXTRA_TAX 49u
+void career_extra_tax(const sched_ref_t *s, const gameworld_t *gw, const extra_tax_env_t *env);
+
+/* FUN_004e5b84 (thiscall the scheduler, rec) — a trial (scheduler type 5: a merchant caught at a crime), the
+ * dispatcher's case 5; rec = the due-list head. Returns 1 (keep, re-sorted) or 0 (free). Record: +8 the accused
+ * merchant, +9 the town of the crime, +10 a second merchant (crime 3), +11 the court town, +16 the crime (0..15),
+ * +17 the stage, +18 / +20 u16 two rolls, +22 u16 an amount. Nothing (→ 0) unless +11 and +9 < the town count and +8 <
+ * the merchant count.
+ *  +17 == 0: +17 := 1; the chronicle 25 (10 for crimes 5..8) by crime (name bytes +0x1c / +0x1d of the accused, the
+ *    crime, +9, +11, +22; crime 3 also the name of +10 — or of merchant +9 when +10 ≥ the count) to the accused when
+ *    human, + the notice 0x548ca0(m, 1, 0, +11, 0x1b, +11); +18 / +20 := rand(), rand() — in a network game
+ *    (0x6df2f0 & 0xc) both 0xffff and the op 128 {idx, rand, rand} unless ops_gate; due += ((due & 7) + 8) << 8,
+ *    low byte |= 0x80. Crimes > 15 → 0. → 1.
+ *  else: the seats of town +11 (+0x6dc[0..3]) held by the accused := 0xff, counting; unless that made 2, town +9's
+ *    too. Acquitted (count ≥ 2, or 1 with +18 ≤ 20,000): the chronicle 74 to a human accused → 0. Convicted: the
+ *    term t by crime (+20 % 11 + 10, % 21 + 30, % 7 + 2, % 21 + 60, (+20 & 7) + 10 for 15 which sets +17 := 3), the
+ *    standing hit (FUN_004f8f10 inline: −2 / −4 / −1 / −6 / −8 by crime at +0x120 + 12·town) in up to two towns;
+ *    fine F = 500·(max(value +0x46c, 5000)·t / 500,000 + 1) (i64 math), ≤ 32,750,000. +17 == 1 and the accused's
+ *    home has +0x2c8 & 0x20000: good k = (flags >> 18) & 31, his office in the court town (0x5308a0) pays x =
+ *    ftol(f32(F) / base_price[k]) rounded down to the unit (200 barrel / 2000) from its stock +4 + 4k when it can:
+ *    +17 := 2, F := x / unit. A human accused gets the chronicle 75 + the notice 0x1c. Then +17 == 1 → the record
+ *    becomes a type-1 debt (due += 0x1400, +8 F & 0x7fffffff, +12 now & ~0xff, +16 0xff, +17 accused, +20 court town,
+ *    the rest 0) → 1; +17 == 3 → jail: the accused +0x608 |= 1 << +9, type 55, +8 dword = +9, +12 dword = +8, due +=
+ *    0x700·t → 1; else → 0. */
+typedef struct {
+    void *ctx;
+    void (*chronicle)(void *ctx, int32_t to, const uint8_t rec[16]);     /* as mission_env_t's */
+    void (*notice)(void *ctx, uint8_t merchant, int32_t flag, uint16_t town, uint16_t code, uint16_t arg); /* 0x548ca0(m, flag, 0, town, code, arg) */
+    void (*op_submit)(void *ctx, const uint32_t op[5]);                  /* 0x54aa70(0x6df2f0, op) */
+    int32_t (*rand)(void *ctx);                                          /* the CRT's _rand 0x639c03 */
+    uint8_t *(*office)(void *ctx, uint16_t merchant, uint16_t town);     /* 0x5308a0(GAME_WORLD, merchant, town, 0) */
+} trial_env_t;
+#define SCHED_TYPE_TRIAL 5u
+#define SCHED_TYPE_JAIL  55u
+#define MERCH_VALUE      0x46cu  /* i32: the company value */
+#define MERCH_JAILED     0x608u  /* u32: bit n = jailed in town n */
+/* `net` = dword 0x6df2f0 (the network-game bits), `ops_gate` = 0x6df31c, `idx` = the record's index (scheduler +8). */
+int career_trial(uint8_t *rec, uint16_t idx, const gameworld_t *gw, uint32_t net, uint32_t ops_gate, const trial_env_t *env);
+
 #endif
