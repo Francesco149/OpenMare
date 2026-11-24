@@ -1,6 +1,8 @@
 /* test_career.c — the Hanse standing score (FUN_004f73d0) and the held Alderman mission (FUN_004ec694), src/career.c,
  * on a synthetic world. Retail parity is the rhost shadow's job; this pins the shape (terms, flags, the walk). */
 #include "career.h"
+#include "x87.h"
+#include "economy.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -1100,6 +1102,28 @@ int main(void)
         w16(rec, 4, 1); w16(POOL + SCHED_REC, 4, 0xffff); w16(POOL + SCHED_REC, 6, 16); w16(POOL + SCHED_REC, 8, 1);
         r = career_delivery(POOL, 0, 4, rec, &g, &sh, &env);
         EXPECT(r == 0 && s1[0x157] == 1, "delivery: twin record keeps the count");
+    }
+    {   /* FUN_004db7c0 the towns' shortages (type 34) */
+        static uint8_t TT[2 * GAMEWORLD_TOWN_STRIDE], R[SCHED_REC], NE[84];
+        gameworld_t g = { 0 };
+        g.towns = TT; g.town_count = 2; g.tick = 0x5000;
+        uint8_t *t1 = TT + GAMEWORLD_TOWN_STRIDE;
+        /* town 1 lacks ware 3 (list bit 1): stock 0, +0xc4 0, +0x4f0 + 12 = 30,000; town 0 has everything */
+        for (int w = 0; w < 20; w++) { w32(TT, 4 + 4 * w, 100); w32(t1, 4 + 4 * w, 100); }
+        w32(t1, 4 + 12, 0); w32(t1, 0x4f0 + 12, 30000); w32(t1, 0x4f0 + 48, 4000); t1[0x2c4] = 2;
+        w32(t1, 0x2d4, 5); w32(t1, 0x314, 2); w32(t1, 0x310, 1); w32(TT, 0x2d4, 6);
+        memset(R, 0, sizeof R); w32(R, 8, 0); w32(R, 12, 1);     /* cursor 0 → 1 → 2 (≥ 2: → 3 … wraps mod 53) */
+        memset(NE, 0, sizeof NE);
+        career_shortages(R, &g, 2, NE);
+        uint32_t u = econ_barrel_flag[3] ? 200u : 2000u;
+        int32_t iv = (int32_t)(u * (3 + 5 + 2 + 1 + 180));
+        int32_t p = x87_ftol((long double)spill32((long double)iv) * (long double)econ_base_price[3] * (long double)0.0099999998f);
+        int32_t sv = (4000 >> 1) + 4000;
+        EXPECT(NE[0] == 1 && NE[1] == 3 && NE[2] == ((1 & 3) < ((1 + 2) & 3)) && rd32t(NE + 8) == (uint32_t)(p < 1 ? 1 : p) &&
+               NE[3] == (uint8_t)(econ_barrel_flag[3] ? sv / 200 : sv / 2000) && NE[12] == 1 && NE[13] == 3 && NE[72] == 1 && rd32t(NE + 80) == (uint32_t)(170 * (p < 1 ? 1 : p)) / 220u,
+               "shortages: entry %u %u %u price %u", NE[0], NE[1], NE[3], rd32t(NE + 8));
+        EXPECT(rd16t(t1 + 0x2c4) == 2 && rd16t(TT + 0x2c4) == 0 && rd32t(R) == ((6u & 3) + 7) << 8, "shortages: masks %x, due %u",
+               rd16t(t1 + 0x2c4), rd32t(R));
     }
     printf("test_career: %d/%d checks passed\n", checks - fails, checks);
     return fails != 0;

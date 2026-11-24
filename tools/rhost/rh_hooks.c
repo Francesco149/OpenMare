@@ -2185,6 +2185,31 @@ static int __attribute__((thiscall)) w_delivery(void *sched, uint8_t *rec)
     return c.ret;
 }
 
+/* ---- FUN_004db7c0 the towns' shortages (scheduler type 34, src/career.c) ----
+ * __thiscall on the scheduler. Pure: writes GAME_WORLD+0x90..+0xe3, the towns' +0x2c4 and the head record. */
+typedef struct { void *sched; } sg_ctx_t;
+static void sg_port(void *c)
+{
+    const uint8_t *b = ((sg_ctx_t *)c)->sched;
+    uint8_t *r = (uint8_t *)(uintptr_t)*(const uint32_t *)b + *(const uint16_t *)(b + 8) * SCHED_REC;
+    gameworld_t gw = gw_view(); gw.town_count = G32(0x6de4a0u + 0x10);
+    career_shortages(r, &gw, G32(0x6de4a4u), (uint8_t *)0x6de530u);
+}
+static void sg_retail(void *c) { ((int (__attribute__((thiscall)) *)(void *))(uintptr_t)0x4db7c0u)(((sg_ctx_t *)c)->sched); }
+static int __attribute__((thiscall)) w_shortages(void *sched)
+{
+    hook_t *h = rh_hook_find("career_shortages");
+    h->calls++;
+    sg_ctx_t c = { sched };
+    if (h->mode == 2) { sg_port(&c); return 0; }
+    if (rh_in_shadow()) { sg_retail(&c); return 0; }
+    char why[512];
+    int d = rh_shadow_ex(h->name, sg_retail, sg_port, &c, why, sizeof why);
+    if (d > 0) rh_hook_diverged(h, "f%u — %s", g_frame, why);
+    else if (d < 0) { h->skipped++; rh_log("%s skipped (f%u): %s\n", h->name, g_frame, why); }
+    return 0;
+}
+
 static hook_t HOOKS[] = {
     { "econ_price_sell", 0x52e1d0u, (void *)w_econ_sell, (void *)w_econ_sell, 0, 0, 0, 0, "" },
     { "econ_price_buy",  0x52e430u, (void *)w_econ_buy,  (void *)w_econ_buy,  0, 0, 0, 0, "" },
@@ -2238,6 +2263,7 @@ static hook_t HOOKS[] = {
     { "career_ai_office", 0x4de4f0u, (void *)w_ai_office, (void *)w_ai_office, 0, 0, 0, 0, "" },
     { "career_loan_offers", 0x4e8e24u, (void *)w_loan_offers, (void *)w_loan_offers, 0, 0, 0, 0, "" },
     { "career_delivery", 0x4e63e4u, (void *)w_delivery, (void *)w_delivery, 0, 0, 0, 0, "" },
+    { "career_shortages", 0x4db7c0u, (void *)w_shortages, (void *)w_shortages, 0, 0, 0, 0, "" },
     /* the save writer (rh_wwcheck.c): shadow = compare-after thunk, replace = the port */
     { "ww_pat", 0x549cc0u, (void *)rh_ww_pat, (void *)rh_wwr_pat, 0, 0, 0, 0, "", 0 },
     { "ww_pat_size", 0x549c60u, (void *)rh_ww_pat_size, (void *)rh_wwr_patsz, 0, 0, 0, 0, "", 0 },

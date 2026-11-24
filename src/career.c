@@ -2611,3 +2611,51 @@ int career_delivery(const uint8_t *pool, uint16_t head, uint16_t size, uint8_t *
     }
     return delivery_finish(pool, head, size, ship, sh);
 }
+
+/* ---- FUN_004db7c0 the towns' shortages (type 34) ---- */
+
+void career_shortages(uint8_t *rec, const gameworld_t *gw, uint32_t clockword, uint8_t needs[84])
+{
+    static const uint8_t list[8] = { 0, 3, 2, 11, 14, 1, 7, 8 };
+    static const float k001 = 0.0099999998f;                                    /* flt_672838 */
+    for (int i = 0; i < 7; i++) needs[12 * i] = needs[12 * i + 1] = 0xff;
+    int32_t n = 0;
+    for (int32_t round = 0; round < 23; round++) {
+        uint32_t t;
+        do { t = (rd32u(rec + 8) + rd32u(rec + 12)) % 0x35u; wr32(rec + 8, t); } while (t >= gw->town_count);
+        uint8_t *tp = town_at(gw, t);
+        uint8_t mask = tp[0x2c4];
+        for (int k = 0; k < 8; k++) {
+            if (!((1 << k) & mask)) continue;
+            uint32_t w = list[k];
+            if (rd32u(tp + 4 + 4 * w) != 0 || rd32u(tp + 0xc4 + 4 * w) != 0) continue;
+            int barrel = econ_barrel_flag[w] != 0;
+            if ((int32_t)rd32u(tp + 0x4f0 + 4 * w) <= (barrel ? 10000 : 20000)) continue;
+            uint8_t *e = needs + 12 * n;
+            e[0] = (uint8_t)t; e[1] = (uint8_t)w;
+            e[2] = (uint8_t)(rd32u(tp + 0x310) & 3) < (uint8_t)((t + clockword) & 3);
+            int32_t sum = (int32_t)((w & 3) + (rd32u(tp + 0x2d4) & 15) + (rd32u(tp + 0x314) & 15) + (rd32u(tp + 0x310) & 7) + 180);
+            int32_t iv = (barrel ? 200 : 2000) * sum;
+            long double x = (long double)spill32((long double)iv) * (long double)econ_base_price[w] * (long double)k001;
+            int32_t p = x87_ftol(x);
+            if (p < 1) p = 1;
+            wr32(e + 8, (uint32_t)p);
+            int32_t s0 = (int32_t)rd32u(tp + 0x4f0 + 16 * w), s;
+            if (n <= 4) s = (s0 >> 1) + s0;
+            else { s = 4 * s0; wr32(e + 8, (uint32_t)(170 * p) / 0xdcu); }
+            int32_t v = barrel ? s / 200 : s / 2000;
+            e[3] = v > 250 ? 250 : (uint8_t)v;
+            wr32(e + 4, gw->tick + (((((uint8_t)t + w) & 3) + ((uint32_t)round & 3) + 9) << 8));
+            n++;
+            if (n >= 7) round = 100;
+            break;
+        }
+    }
+    for (uint32_t t = 0; t < gw->town_count; t++) {
+        uint8_t *tp = town_at(gw, t);
+        uint8_t m = 0;
+        for (int k = 0; k < 8; k++) if ((int32_t)rd32u(tp + 4 + 4 * list[k]) <= 0) m |= (uint8_t)(1 << k);
+        wr16(tp + 0x2c4, m);
+    }
+    wr32(rec, rd32u(rec) + (((rd32u(town_at(gw, 0) + 0x2d4) & 3) + 7) << 8));
+}

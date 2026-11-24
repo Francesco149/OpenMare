@@ -758,4 +758,16 @@ typedef struct {
 int career_delivery(const uint8_t *pool, uint16_t head, uint16_t size, uint8_t *rec, const gameworld_t *gw,
                     const ships_ref_t *sh, const delivery_env_t *env);
 
+/* FUN_004db7c0 (thiscall the scheduler) — the towns' shortages (scheduler type 34; the dispatcher re-sorts it). Fills
+ * the 7 twelve-byte entries at GAME_WORLD+0x90 (first cleared: +0 / +1 := 0xff): up to 23 rounds, each steps the
+ * record's town cursor +8 := (+8 + +12) % 53 until < the town count, then takes that town's first ware w of {0, 3, 2,
+ * 11, 14, 1, 7, 8} whose bit is set in u8 +0x2c4 with i32 +4 + 4w == 0, +0xc4 + 4w == 0 and +0x4f0 + 4w > 10,000
+ * (barrel goods; 20,000 loads). Entry i: +0 town, +1 w, +2 = (u8)(+0x310 & 3) < (u8)((town + GAME_WORLD+4) & 3),
+ * +8 = max(1, ftol(f32(u · (w & 3 + (+0x2d4 & 15) + (+0x314 & 15) + (+0x310 & 7) + 180)) · base[w] · 0.01f)) (u = 200
+ * barrels / 2000 loads), +3 = s / u (s = (i32 +0x4f0 + 16w >> 1) + itself; entries 5 / 6: s = 4 · it and +8 = 170 ·
+ * +8 / 220 unsigned), > 250 → 250; +4 = now + ((((town + w) & 3) + (round & 3) + 9) << 8). Then every town's +0x2c4
+ * (u16) := bit k set when i32 +4 + 4·list[k] ≤ 0. due += ((town 0 +0x2d4 & 3) + 7) << 8. */
+#define SCHED_TYPE_SHORTAGES 34u
+void career_shortages(uint8_t *rec, const gameworld_t *gw, uint32_t clockword, uint8_t needs[84]);
+
 #endif
