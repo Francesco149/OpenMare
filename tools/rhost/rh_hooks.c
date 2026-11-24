@@ -2007,6 +2007,39 @@ static int w_yards(void)
     return 0;
 }
 
+/* ---- FUN_004e2634 the pirate spawner (scheduler type 8, src/career.c; FUN_00509930 inline) ----
+ * __stdcall (rec), retn 4 (eax the due, ignored). Retail's own calls: 0x5269a0, 0x5261d0, 0x526a50 (thiscall town). */
+#define TC(ret, ...) ((ret (__attribute__((thiscall)) *)(__VA_ARGS__))
+typedef struct { uint8_t *rec; } ps_ctx_t;
+static uint16_t ps_capa(void *c, uint8_t *t, int16_t n) { (void)c; return (uint16_t)TC(int, void *, int)(uintptr_t)0x5269a0u)(t, n); }
+static uint16_t ps_capb(void *c, uint8_t *t) { (void)c; return (uint16_t)TC(int, void *)(uintptr_t)0x5261d0u)(t); }
+static void ps_spawn(void *c, uint8_t *t, int k) { (void)c; TC(int, void *, int)(uintptr_t)0x526a50u)(t, k); }
+#undef TC
+static void ps_port(void *c)
+{
+    ps_ctx_t *t = c;
+    gameworld_t gw = gw_view(); gw.town_count = G32(0x6de4a0u + 0x10);
+    ships_ref_t sh = { (uint8_t *const *)0x6dd7a0u, (uint8_t *const *)0x6dd7a4u, (uint8_t *const *)0x6dd7a8u,
+                       (uint8_t *const *)0x6dd7acu, (const uint16_t *)0x6dd892u, (const uint16_t *)0x6dd894u,
+                       (const uint16_t *)0x6dd896u, (const uint8_t *)0x6ddbb0u };
+    pirates_env_t env = { t, ps_capa, ps_capb, ps_spawn };
+    career_pirate_spawn(t->rec, &gw, &sh, &env);
+}
+static void ps_retail(void *c) { ((int (__attribute__((stdcall)) *)(void *))(uintptr_t)0x4e2634u)(((ps_ctx_t *)c)->rec); }
+static uint32_t __attribute__((stdcall)) w_pirate_spawn(uint8_t *rec)
+{
+    hook_t *h = rh_hook_find("career_pirate_spawn");
+    h->calls++;
+    ps_ctx_t c = { rec };
+    if (h->mode == 2) { ps_port(&c); return *(uint32_t *)rec; }
+    if (rh_in_shadow()) { ps_retail(&c); return *(uint32_t *)rec; }
+    char why[512];
+    int d = rh_shadow_ex(h->name, ps_retail, ps_port, &c, why, sizeof why);
+    if (d > 0) rh_hook_diverged(h, "f%u — %s", g_frame, why);
+    else if (d < 0) { h->skipped++; rh_log("%s skipped (f%u): %s\n", h->name, g_frame, why); }
+    return *(uint32_t *)rec;
+}
+
 static hook_t HOOKS[] = {
     { "econ_price_sell", 0x52e1d0u, (void *)w_econ_sell, (void *)w_econ_sell, 0, 0, 0, 0, "" },
     { "econ_price_buy",  0x52e430u, (void *)w_econ_buy,  (void *)w_econ_buy,  0, 0, 0, 0, "" },
@@ -2054,6 +2087,7 @@ static hook_t HOOKS[] = {
     { "career_ai_bid", 0x4e2bc4u, (void *)w_ai_bid, (void *)w_ai_bid, 0, 0, 0, 0, "" },
     { "career_daily13", 0x4e4984u, (void *)w_daily13, (void *)w_daily13, 0, 0, 0, 0, "" },
     { "career_yards_monthly", 0x4e2144u, (void *)w_yards, (void *)w_yards, 0, 0, 0, 0, "" },
+    { "career_pirate_spawn", 0x4e2634u, (void *)w_pirate_spawn, (void *)w_pirate_spawn, 0, 0, 0, 0, "" },
     /* the save writer (rh_wwcheck.c): shadow = compare-after thunk, replace = the port */
     { "ww_pat", 0x549cc0u, (void *)rh_ww_pat, (void *)rh_wwr_pat, 0, 0, 0, 0, "", 0 },
     { "ww_pat_size", 0x549c60u, (void *)rh_ww_pat_size, (void *)rh_wwr_patsz, 0, 0, 0, 0, "", 0 },

@@ -125,6 +125,11 @@ static void ag_drop(void *c, uint32_t k, uint32_t a, uint32_t b) { (void)c; (voi
 static uint32_t d13_calls[8]; static int d13_n;
 static void d13_call(void *c, uint32_t va) { (void)c; if (d13_n < 8) d13_calls[d13_n++] = va; }
 
+static int ps_spawn_kind = -1, ps_spawns; static uint16_t ps_a = 99, ps_b = 99;
+static uint16_t ps_capa(void *c, uint8_t *t, int16_t n) { (void)c; (void)t; (void)n; return ps_a; }
+static uint16_t ps_capb(void *c, uint8_t *t) { (void)c; (void)t; return ps_b; }
+static void ps_spawn(void *c, uint8_t *t, int k) { (void)c; (void)t; ps_spawn_kind = k; ps_spawns++; }
+
 int main(void)
 {
     printf("test_career: the Hanse score (FUN_004f73d0), the held mission (FUN_004ec694)\n");
@@ -937,6 +942,26 @@ int main(void)
         /* iv = 40000/2000 + 39200/19600 = 22; avg = 22/26 + 26·0.96153843 ≈ 25.846; +0x810 = 339200: levels −1 → 0 */
         EXPECT(rd32t(YT + 0x810) == 339200 && rd32t(YT + 0x814) == 0 && avg > 25.84f && avg < 25.85f && YT[0x824] == 0 && YT[0x827] == 0xff,
                "yards: avg %g", avg);
+    }
+    {   /* FUN_004e2634 the pirate spawner (type 8) */
+        static uint8_t PT[5 * GAMEWORLD_TOWN_STRIDE], PM[1 * GAMEWORLD_MERCHANT_STRIDE], PS[SHIP_REC_SIZE], R[SCHED_REC];
+        uint8_t *sd = 0, *sp = PS, *cp = 0, *fl[5] = { 0 };
+        uint16_t nside = 10, nships = 1, nconv = 0;
+        ships_ref_t sh = { &sd, &sp, &cp, fl, &nside, &nships, &nconv, 0 };
+        gameworld_t g = { 0 };
+        g.towns = PT; g.merchants = PM; g.town_count = 5; g.merchant_count = 1;
+        pirates_env_t env = { 0, ps_capa, ps_capb, ps_spawn };
+        w16(PM, MERCH_SHIP_HEAD, 0xffff);
+        memset(R, 0, sizeof R); w32(R, 0, 0x1000);
+        /* captain_a 99 ≥ 10 → bit 0 clear (i = 0); captain_b 99 > 10 → bit 1 clear (k = 0) → spawn kind 1; then i = 0 ≤ lim → kind 0 */
+        ps_spawns = 0;
+        career_pirate_spawn(R, &g, &sh, &env);
+        EXPECT(ps_spawns == 2 && ps_spawn_kind == 0 && rd32t(R + 20) == 4 && rd32t(R + 16) == 4 && rd32t(R + 12) == 3 && rd32t(R + 8) == 3 &&
+               rd32t(R) == 0x1200, "pirates: spawns %d, cursors %u %u", ps_spawns, rd32t(R + 16), rd32t(R + 8));
+        /* every town has a captain (bit 0) → i = 5, not < 8; lim = 0 → 5 > 0 and > 1 → due += 0x400 */
+        ps_a = 1; ps_b = 1; ps_spawns = 0;
+        career_pirate_spawn(R, &g, &sh, &env);
+        EXPECT(ps_spawns == 0 && rd32t(R) == 0x1600, "pirates: enough, due + 0x400");
     }
     printf("test_career: %d/%d checks passed\n", checks - fails, checks);
     return fails != 0;

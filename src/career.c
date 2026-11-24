@@ -2314,3 +2314,53 @@ void career_yards_monthly(const gameworld_t *gw, const uint8_t *ships, uint16_t 
         }
     }
 }
+
+/* ---- FUN_004e2634 the pirate spawner (type 8) ---- */
+
+void career_pirate_spawn(uint8_t *rec, const gameworld_t *gw, const ships_ref_t *sh, const pirates_env_t *env)
+{
+    uint8_t flags[40];
+    uint32_t n = gw->town_count;
+    int32_t i = 0, k = 0;
+    for (uint32_t t = 0; t < n; t++) {
+        uint8_t *tp = town_at(gw, t);
+        if (env->captain_a(env->ctx, tp, (int16_t)gw->merchant_count) >= *sh->side_count) flags[t] = 0;
+        else { flags[t] = 1; i++; }
+        if (*sh->side_count >= env->captain_b(env->ctx, tp)) { k++; flags[t] |= 2; }
+    }
+    if (n < 40) memset(flags + n, 0xff, 40 - n);
+    if (k < 3) {
+        uint32_t step = (rd32u(rec + 20) + 3) % 23u + 1, c = 0;
+        wr32(rec + 20, step);
+        for (uint32_t tries = 0; tries < 40; tries++) {
+            c = (step + rd32u(rec + 16)) % 37u;
+            wr32(rec + 16, c);
+            if (!(flags[c] & 2)) break;
+        }
+        env->spawn(env->ctx, town_at(gw, c), 1);
+    }
+    if (i >= 8) { wr32(rec, rd32u(rec) + 0x700u); return; }
+    int32_t nn[2] = { 0, 0 }, cc[2] = { 0, 0 };
+    for (uint32_t m = gw->merchant_count; m > 0;) {
+        const uint8_t *mp = merch(gw, --m);
+        int h = rd16(mp + MERCH_AI) != 0;
+        for (uint16_t s = rd16(mp + MERCH_SHIP_HEAD); s < *sh->ship_count;) {
+            const uint8_t *sp = ship_p(sh, s);
+            if (rd16(sp + 0x134) != 17) {
+                nn[h]++;
+                if (rd16(sp + SHIP_CAPTAIN) < *sh->side_count) cc[h]++;
+            }
+            s = rd16(sp + 4);
+        }
+    }
+    int32_t lim = nn[1] / 5 + ((nn[0] + 1) >> 1) - cc[1] - cc[0];
+    if (i > lim && i > 1) { wr32(rec, rd32u(rec) + 0x400u); return; }
+    uint32_t c = rd32u(rec + 8) % n;
+    uint32_t step = (rd32u(rec + 12) + 3) % 29u;
+    wr32(rec + 12, step);
+    if (step == 0) wr32(rec + 12, 3); else if (step == 20) wr32(rec + 12, 2);
+    do c = (rd32u(rec + 12) + c) % 37u; while (flags[c] & 1);
+    wr32(rec + 8, c);
+    env->spawn(env->ctx, town_at(gw, c), 0);
+    wr32(rec, rd32u(rec) + 0x200u);
+}

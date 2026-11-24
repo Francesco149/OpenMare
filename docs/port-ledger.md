@@ -14,12 +14,12 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 - engine-proper functions (below `0x630000`): **5527** — the real port universe
 - library tail (CRT/STL/MFC, linked not ported): 1708
 - non-thunk engine functions total: 7235 (of 7812 incl. thunks)
-- touched: **445** (7.7% of engine-proper) — tested 400, ported 45
-- code bytes touched: **10.5%** (226,683 / 2,165,454 B of engine-proper)
-- unported: **6790**
+- touched: **447** (7.7% of engine-proper) — tested 402, ported 45
+- code bytes touched: **10.5%** (227,345 / 2,165,454 B of engine-proper)
+- unported: **6788**
 - orphan refs in src/ not in this table: 38 (34 are SGL-DLL `0x05*`, 4 other)
 
-## tested (400) — ported + host unit suite
+## tested (402) — ported + host unit suite
 
 | VA | name | size | src |
 |----|------|-----:|-----|
@@ -87,6 +87,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x4e09d4 | sub_4E09D4 | 4477 | career.c, career.h |
 | 0x4e2144 | sub_4E2144 | 451 | career.c, career.h |
 | 0x4e23a4 | sub_4E23A4 | 652 | career.c, career.h |
+| 0x4e2634 | sub_4E2634 | 495 | career.c, career.h |
 | 0x4e2bc4 | sub_4E2BC4 | 269 | career.c, career.h |
 | 0x4e37f4 | sub_4E37F4 | 190 | career.c, career.h |
 | 0x4e4984 | sub_4E4984 | 181 | career.c, career.h |
@@ -174,6 +175,7 @@ has a matching `tests/test_<stem>.c`. This is the answer to
 | 0x509030 | sub_509030 | 65 | ships.c, ships.h |
 | 0x5090e0 | ship_launch_5090E0 | 360 | ships.c, ships.h |
 | 0x5097c0 | sub_5097C0 | 229 | ships.h |
+| 0x509930 | sub_509930 | 167 | career.h |
 | 0x509ae0 | sub_509AE0 | 162 | ships.c, ships.h |
 | 0x509b90 | convoy_form_509B90 | 381 | ships.c, ships.h |
 | 0x509f80 | convoy_release_member_509F80 | 630 | ships.c, ships.h |

@@ -8,7 +8,7 @@ own engine callees ported, so it can land today with zero new dependencies. Sort
 OpenMare's src/ is still a thin drop-in shell, so this set is small today and grows as ports land. For the *forward* port path (WinMain → title → menu → campaign) that isn't yet reachable from
 ported code, see `ROADMAP.md`.
 
-- frontier functions: **574**
+- frontier functions: **576**
 - of those, zero-dependency **leaves: 242** (recommended order below)
 
 ## Leaf shortlist — portable today (top 40 by ported-caller count)
@@ -290,7 +290,7 @@ ported code, see `ROADMAP.md`.
 | 0x4dfd44 | 1499 | 1 | 1 |  |
 | 0x4deba0 | 4340 | 1 | 6 |  |
 
-### contract bytecode VM + town economy + char mgmt + world tick + ships (72)
+### contract bytecode VM + town economy + char mgmt + world tick + ships (71)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -332,7 +332,6 @@ ported code, see `ROADMAP.md`.
 | 0x50cc90 | 437 | 1 | 0 | ✓ |
 | 0x4e43e4 | 476 | 1 | 1 |  |
 | 0x4ec934 | 480 | 1 | 0 | ✓ |
-| 0x4e2634 | 495 | 1 | 4 |  |
 | 0x4f3af0 | 495 | 1 | 3 |  |
 | 0x4fdf50 | 509 | 1 | 0 | ✓ |
 | 0x4f69b0 | 536 | 1 | 1 |  |
@@ -367,7 +366,7 @@ ported code, see `ROADMAP.md`.
 | 0x4e6a54 | 4020 | 1 | 13 |  |
 | 0x4ecf64 | 24270 | 1 | 51 |  |
 
-### settlement data + caravan logistics + diplomacy + building + naval ops (229)
+### settlement data + caravan logistics + diplomacy + building + naval ops (232)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -424,6 +423,7 @@ ported code, see `ROADMAP.md`.
 | 0x5440a0 | 52 | 1 | 0 | ✓ |
 | 0x534090 | 61 | 1 | 0 | ✓ |
 | 0x51a470 | 71 | 1 | 0 | ✓ |
+| 0x526a50 | 73 | 1 | 1 |  |
 | 0x54bd80 | 76 | 1 | 0 | ✓ |
 | 0x513760 | 77 | 1 | 2 |  |
 | 0x533840 | 77 | 1 | 0 | ✓ |
@@ -468,7 +468,9 @@ ported code, see `ROADMAP.md`.
 | 0x542380 | 159 | 1 | 0 | ✓ |
 | 0x541cc0 | 166 | 1 | 3 |  |
 | 0x516b10 | 168 | 1 | 0 | ✓ |
+| 0x5261d0 | 168 | 1 | 1 |  |
 | 0x512ba0 | 169 | 1 | 0 | ✓ |
+| 0x5269a0 | 170 | 1 | 1 |  |
 | 0x542420 | 170 | 1 | 3 |  |
 | 0x549940 | 170 | 1 | 2 |  |
 | 0x519fc0 | 171 | 1 | 1 |  |

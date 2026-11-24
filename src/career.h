@@ -660,4 +660,22 @@ typedef struct {
 #define SCHED_TYPE_YARDS 6u
 void career_yards_monthly(const gameworld_t *gw, const uint8_t *ships, uint16_t ship_count, const yards_env_t *env);
 
+/* FUN_004e2634 (stdcall rec; retn 4) — the pirate spawner (scheduler type 8; the dispatcher re-sorts it). Record:
+ * +8 / +12 a town cursor and its step, +16 / +20 another cursor and step. Per town (flags[40], 0xff past the count):
+ * bit 0 = 0x5269a0(town, (int16) merchant count) < the side count (SHIPS+0xf2) — counted as i; bit 1 = the side count
+ * ≥ 0x5261d0(town) — counted as k. k < 3: step +20 := (+20 + 3) % 23 + 1, the cursor +16 := (+16 + step) % 37 until a
+ * town without bit 1 (≤ 40 tries) → 0x526a50(town, 1). i < 8: the ships (FUN_00509930 inline: per owner class h = AI
+ * (merchant +8 ≠ 0), all ships with status +0x134 ≠ 17 → n[h], those with +0x42 < the side count → c[h]); i >
+ * n[1]/5 + ((n[0] + 1) >> 1) − c[1] − c[0] (signed) and i > 1 → due += 0x400; else the cursor +8 := +8 % the town
+ * count, its step +12 := (+12 + 3) % 29 (0 → 3, 20 → 2), +8 := (+8 + step) % 37 until a town without bit 0 (no bound,
+ * as retail) → 0x526a50(town, 0), due += 0x200. i ≥ 8: due += 0x700. */
+typedef struct {
+    void *ctx;
+    uint16_t (*captain_a)(void *ctx, uint8_t *town, int16_t count);      /* 0x5269a0 (thiscall town, count) */
+    uint16_t (*captain_b)(void *ctx, uint8_t *town);                     /* 0x5261d0 (thiscall town) */
+    void (*spawn)(void *ctx, uint8_t *town, int kind);                   /* 0x526a50 (thiscall town, kind) */
+} pirates_env_t;
+#define SCHED_TYPE_PIRATES 8u
+void career_pirate_spawn(uint8_t *rec, const gameworld_t *gw, const ships_ref_t *sh, const pirates_env_t *env);
+
 #endif

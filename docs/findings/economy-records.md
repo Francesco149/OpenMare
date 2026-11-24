@@ -1142,6 +1142,13 @@ ticks on, to one of the 4 towns whose site lies nearest the map point (0, 1500) 
   +0x818 = f32(Σ yard ships +0x10 / 2000 + +0x814 / 19,600) / 26 + old · 0.96153843 (x87 per the asm), the 4 skill
   levels +0x824[k] stepping at 2,800 × word_673818[4k + level + 1]; the first level of k = 3 posts the chronicle 0x81
   (non-Hanse, +0x76c & 0x20000). Shadow 128 calls / 7 scenarios, 0 divergences.
+- **Type 8 = the pirate spawner** (`0x4e2634`, + the ship census `0x509930` inline): per town two captain tests
+  (`0x5269a0` / `0x5261d0` vs the side count); fewer than 3 towns with the second → `0x526a50(town, 1)` at a cursor
+  stepping (step % 23 + 1) mod 37; fewer than 8 with the first and few enough sailing captains (n_AI/5 + (n_human+1)/2
+  − captained ships) → `0x526a50(town, 0)` at a cursor stepping mod 29 / 37, due + 0x200; else + 0x400 / + 0x700.
+  Shadow 258 calls / 7 scenarios, 0 divergences; replace-only on rd-fleet-build = the pure end (sem b8b0c8b1). **But
+  the shadow run of rd-fleet-build ended at sem d22ad4f0**: the shadow leaves residue outside its compared ranges on
+  some spawn (open, in-process-retail-host.md); every other scenario's shadow end equals its pure end.
 
 ## A pirate hideout attacked and lost (Alderman mission kind 3; probe wave 19, 2026-11-17: rd-pirate-hideout)
 
