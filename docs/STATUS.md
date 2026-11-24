@@ -162,14 +162,30 @@ deterministic; port functions are verified against it on identical state.
   (a **blockade of London** forced with 3 bribed seats 20–18 and run out; no event ever advises 0 / 1 — and the Diet
   of 4 Sep 1349 elected Kinski: no longer Alderman — `save:f94ff247334a`, det × 3 on bunker).
   Both blessed on Windows; corpus --check --hybrid on Windows PASS 90/90 (2026-11-19).
-- ☐ **★ NEXT:** a pirate fleet (type 52: a non-town offender + ~17 bribed seats, from an Alderman save such as
-  `save:7a8902d33741`) → re-verify `career_hanse_followup` on it; a pirate
-  hideout WON (accept only with a strong captained convoy near the site; towers: types 48 / 49; a site with towers);
-  the 4 Sep 1349 Diet in Lübeck (re-election). Port: ✅ the Diet `0x4dbbd0` + the Hanse Day `0x4dc1f0`, ✅ the mission
-  handler `0x4eafe4` + success `0x4ec354`, ✅ the Accept set-up `0x4ebf54` + the offer validity `0x532c50`, ✅ the rank
-  review `0x4f75f0` (2026-11-18), ✅ `0x4e09d4` (2026-11-19); next the rest of the scheduler's career cases (the
-  dispatcher `0x4d85c0`'s table: the type-48 town events `0x4eab94` / `0x53fca0`, the smuggler trial type 5).
+- ✅ Twenty-first wave (2026-11-24; 4 drivers on bunker, all check PASS / verify MATCH, filed, det PASS × 3 on bunker):
+  rd-hideout-won (**a pirate hideout destroyed** on the third attack: attrition — the reserve keeps hp / crew between
+  battles; +530,250 gold, `+0x37` 4 → 5 — `save:91d506b30781`), rd-extra-tax (a 60,000 extra tax passed 13–9 and
+  collected by `0x4eab94` — `save:4dd8081c7f78`), rd-trial-acquit (a smuggling trial convicted (31,000) and one
+  **acquitted** on 2 bribed seats — `save:468ce304f709`), rd-piracy-trial (a pirate-flagged ship attacking a town:
+  crime 13, a 13,000 fine — `save:d7b566fb298e`). Read: **type 52 (a pirate fleet) is unreachable in play** (no event
+  advises it). Bless on Windows pending (the box sat at 29 sshd, siblings busy, none spinning).
+- ✅ Scheduler cases ported (2026-11-24, `src/career.c`): the town event `0x4ea594` (48), the extra tax `0x4eab94` (49),
+  the trial `0x4e5b84` (5), loans / debts `0x4db4e0` (1, + the collection `0x4f6570`), immigrants `0x4db330` (0), the
+  election date `0x4dbb00` (2), the AI turn `0x4dfc94` (4), `0x4e37f4` (11), `0x4e7bb4` (20), the 10-day world tick
+  `0x4dda40` (3) — rhost shadow 0 divergences each (economy-records.md); replace on bunker: pure == hybrid on 12
+  scenarios; corpus --check --hybrid on Windows pending.
+- ☐ **★ NEXT:** bless rd-hideout-won / rd-extra-tax / rd-trial-acquit / rd-piracy-trial on Windows + corpus --check
+  --hybrid there. Probes: a jail term (crime 15 = a SUCCESSFUL town plunder: a fleet that beats the port towers, types
+  48 / 49 = 196k / 490k hp; Lübeck has one 48); a crime-14 trial (hit / board an AI merchant: the Pirate flag, Crew
+  panel); the extra tax's forced loans + type-48 raise (an outside payer short of money in a non-Hanse council town);
+  a trial in a 1-seat case (+18 decides). Port: the rest of the dispatcher `0x4d85c0`'s table (7 `0x4e23a4`, 0x13
+  `0x4e7a14`, 0x19 `0x4e8e24`, 0x27 `0x4ddc00`, 0x2a–0x2c, 0x2d, 0x33 `0x4ec934` …; the mission script `0x4ecf64` last).
   **Port work in a worktree while drivers run** (a rebuild of rhost.exe restarts their live sessions).
+- ☐ Wave 21 asks: `rd sched` decoding types 5 / 27 by name ("trial", not "smuggler caught"), a freed-record history
+  (motion tallies vanish at day end); `rd wait` stopping on a battle / town attack + `--max-days`, and a wait that stops
+  at a record's due tick; `rd ships R [--near X,Y]` + a sea-map world → screen click; `rd find R bath` (buildings by
+  parch_vt); `rd eval --values` + `hex()`; why a session ended (two silent deaths at a Side room click); `rd play ".N"
+  --until X` stopping on X; vars: battle_crime (u16 battle +0x1e94), ship_pirate_flag (+0x15c), town_seats, merch_jailed.
 - ☐ Wave 19 asks: a ship / fleet / convoy dump (pirates, battle convoys, fleet lists); a captain finder across towns
   (tavern lists `town+0x82e`); `hex()` in rd eval; why a building placement is refused; the in-game save names + dates of
   a start save without loading each; manual-battle visibility (positions, targets); `rd ram mark` surviving a session
