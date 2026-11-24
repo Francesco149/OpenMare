@@ -2204,3 +2204,33 @@ void career_feast(uint8_t *rec, const gameworld_t *gw, uint32_t local_player, ui
         if (mi == local_player || multiplayer) env->letter(env->ctx, (uint16_t)town, (uint16_t)mi);
     }
 }
+
+/* ---- FUN_004e7a14 a pending agreement (type 19) ---- */
+
+static uint32_t agreement_entry(const uint8_t *chron, uint16_t count, uint16_t head, uint8_t kind, const uint8_t *rec)
+{
+    for (uint16_t e = head; e < count;) {
+        const uint8_t *p = chron + 16u * e;
+        if (p[4] == kind && rd16(p + 12) == rd32u(rec + 16) && rd16(p + 14) == rd32u(rec + 20) && rd32u(p + 8) == rd32u(rec + 8))
+            return e;
+        e = rd16(p + 6);
+    }
+    return 0xffffffffu;
+}
+
+int career_agreement(uint8_t *rec, const gameworld_t *gw, const uint8_t *chron, uint16_t chron_count, uint32_t deal_list,
+                     const agreement_env_t *env)
+{
+    uint32_t a = rd32u(rec + 16), b = rd32u(rec + 20), ea = 0xffffffffu, eb = 0xffffffffu;
+    if (a < gw->merchant_count) ea = agreement_entry(chron, chron_count, rd16(merch(gw, a) + 10), 30, rec);
+    if (b < gw->merchant_count) eb = agreement_entry(chron, chron_count, rd16(merch(gw, b) + 10), 31, rec);
+    int deal = deal_list ? env->deal_find(env->ctx, rd32u(rec + 8), a, b) : 0;
+    if (ea < 0xffff && eb < 0xffff && deal) {
+        wr32(rec, rd32u(rec) + 64);
+        return 1;
+    }
+    if (ea != 0xffffffffu) env->entry_remove(env->ctx, a, ea);
+    if (eb != 0xffffffffu) env->entry_remove(env->ctx, b, eb);
+    if (deal) env->deal_remove(env->ctx, rd32u(rec + 8), a, b);
+    return 0;
+}

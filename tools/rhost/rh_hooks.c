@@ -1909,6 +1909,37 @@ static void __attribute__((stdcall)) w_feast(uint8_t *rec)
     else if (d < 0) { h->skipped++; rh_log("%s skipped (f%u): %s\n", h->name, g_frame, why); }
 }
 
+/* ---- FUN_004e7a14 a pending agreement (scheduler type 19, src/career.c) ----
+ * __stdcall (rec), retn 4; eax 0 / 1. Retail's own calls: the chronicle removal 0x4d6a50, the agreement list
+ * 0x534090 / 0x5340d0 (cdecl). */
+typedef struct { uint8_t *rec; int ret; } ag_ctx_t;
+static void ag_entry_remove(void *c, uint32_t m, uint32_t e) { (void)c; ((int (__attribute__((thiscall)) *)(void *, int, int))(uintptr_t)0x4d6a50u)((void *)0x6dd730u, (int)m, (int)e); }
+static int ag_deal_find(void *c, uint32_t k, uint32_t a, uint32_t b) { (void)c; return (uint8_t)((int (__attribute__((cdecl)) *)(uint32_t, uint32_t, uint32_t, uint32_t))(uintptr_t)0x534090u)(G32(0x6de584u), k, a, b) != 0; }
+static void ag_deal_remove(void *c, uint32_t k, uint32_t a, uint32_t b) { (void)c; ((int (__attribute__((cdecl)) *)(uint32_t, uint32_t, uint32_t, uint32_t))(uintptr_t)0x5340d0u)(0x6de584u, k, a, b); }
+static int g_ag_port_ret;
+static int ag_port_run(ag_ctx_t *t)
+{
+    gameworld_t gw = gw_view(); gw.town_count = G32(0x6de4a0u + 0x10);
+    agreement_env_t env = { t, ag_entry_remove, ag_deal_find, ag_deal_remove };
+    return career_agreement(t->rec, &gw, (const uint8_t *)(uintptr_t)G32(0x6dd730u), G16(0x6dd736u), G32(0x6de584u), &env);
+}
+static void ag_port(void *c) { g_ag_port_ret = ag_port_run(c); }
+static void ag_retail(void *c) { ag_ctx_t *t = c; t->ret = ((int (__attribute__((stdcall)) *)(void *))(uintptr_t)0x4e7a14u)(t->rec); }
+static int __attribute__((stdcall)) w_agreement(uint8_t *rec)
+{
+    hook_t *h = rh_hook_find("career_agreement");
+    h->calls++;
+    ag_ctx_t c = { rec, 0 };
+    if (h->mode == 2) return ag_port_run(&c);
+    if (rh_in_shadow()) { ag_retail(&c); return c.ret; }
+    char why[512];
+    int d = rh_shadow_ex(h->name, ag_retail, ag_port, &c, why, sizeof why);
+    if (d > 0) rh_hook_diverged(h, "a %u b %u — %s", *(const uint32_t *)(rec + 16), *(const uint32_t *)(rec + 20), why);
+    else if (d == 0 && c.ret != g_ag_port_ret) rh_hook_diverged(h, "returns retail %d port %d", c.ret, g_ag_port_ret);
+    else if (d < 0) { h->skipped++; rh_log("%s skipped (f%u): %s\n", h->name, g_frame, why); }
+    return c.ret;
+}
+
 static hook_t HOOKS[] = {
     { "econ_price_sell", 0x52e1d0u, (void *)w_econ_sell, (void *)w_econ_sell, 0, 0, 0, 0, "" },
     { "econ_price_buy",  0x52e430u, (void *)w_econ_buy,  (void *)w_econ_buy,  0, 0, 0, 0, "" },
@@ -1952,6 +1983,7 @@ static hook_t HOOKS[] = {
     { "career_reminder", 0x4e7bb4u, (void *)w_reminder, (void *)w_reminder, 0, 0, 0, 0, "" },
     { "career_world_tick10", 0x4dda40u, (void *)w_world10, (void *)w_world10, 0, 0, 0, 0, "" },
     { "career_feast", 0x4e23a4u, (void *)w_feast, (void *)w_feast, 0, 0, 0, 0, "" },
+    { "career_agreement", 0x4e7a14u, (void *)w_agreement, (void *)w_agreement, 0, 0, 0, 0, "" },
     /* the save writer (rh_wwcheck.c): shadow = compare-after thunk, replace = the port */
     { "ww_pat", 0x549cc0u, (void *)rh_ww_pat, (void *)rh_wwr_pat, 0, 0, 0, 0, "", 0 },
     { "ww_pat_size", 0x549c60u, (void *)rh_ww_pat_size, (void *)rh_wwr_patsz, 0, 0, 0, 0, "", 0 },

@@ -117,6 +117,11 @@ static void fe_eat(void *c, uint8_t *o, uint16_t a) { (void)c; (void)o; fe_eaten
 static void fe_gain_f(void *c, uint8_t *m, uint32_t t, uint32_t n) { (void)c; (void)m; (void)t; fe_gain = n; fe_n[1]++; }
 static void fe_letter(void *c, uint16_t t, uint16_t m) { (void)c; (void)t; (void)m; fe_n[2]++; }
 
+static int ag_n[3]; static int ag_found;
+static void ag_rm(void *c, uint32_t m, uint32_t e) { (void)c; (void)m; (void)e; ag_n[0]++; }
+static int ag_find(void *c, uint32_t k, uint32_t a, uint32_t b) { (void)c; (void)k; (void)a; (void)b; return ag_found; }
+static void ag_drop(void *c, uint32_t k, uint32_t a, uint32_t b) { (void)c; (void)k; (void)a; (void)b; ag_n[2]++; }
+
 int main(void)
 {
     printf("test_career: the Hanse score (FUN_004f73d0), the held mission (FUN_004ec694)\n");
@@ -880,6 +885,22 @@ int main(void)
         fe_off = 0; fe_n[0] = 0;
         career_feast(R, &g, 1, 0, &env);
         EXPECT(fe_n[0] == 0, "feast: no office, nothing");
+    }
+    {   /* FUN_004e7a14 a pending agreement (type 19) */
+        static uint8_t AM[2 * GAMEWORLD_MERCHANT_STRIDE], CH[4 * 16], R[SCHED_REC];
+        gameworld_t g = { 0 };
+        g.merchants = AM; g.merchant_count = 2;
+        agreement_env_t env = { 0, ag_rm, ag_find, ag_drop };
+        w16(AM, 10, 0); w16(AM + GAMEWORLD_MERCHANT_STRIDE, 10, 1);
+        CH[4] = 30; w16(CH, 6, 0xffff); w32(CH, 8, 77); w16(CH, 12, 0); w16(CH, 14, 1);
+        CH[16 + 4] = 31; w16(CH + 16, 6, 0xffff); w32(CH + 16, 8, 77); w16(CH + 16, 12, 0); w16(CH + 16, 14, 1);
+        memset(R, 0, sizeof R); w32(R, 8, 77); w32(R, 16, 0); w32(R, 20, 1); w32(R, 0, 0x100);
+        ag_found = 1; memset(ag_n, 0, sizeof ag_n);
+        EXPECT(career_agreement(R, &g, CH, 4, 1, &env) == 1 && rd32t(R) == 0x140, "agreement: all three → +64");
+        ag_found = 0;
+        EXPECT(career_agreement(R, &g, CH, 4, 1, &env) == 0 && ag_n[0] == 2 && ag_n[2] == 0, "agreement: no deal → entries removed");
+        ag_found = 1; CH[16 + 4] = 32; memset(ag_n, 0, sizeof ag_n);
+        EXPECT(career_agreement(R, &g, CH, 4, 1, &env) == 0 && ag_n[0] == 1 && ag_n[2] == 1, "agreement: B's entry gone → A's + the deal removed");
     }
     printf("test_career: %d/%d checks passed\n", checks - fails, checks);
     return fails != 0;

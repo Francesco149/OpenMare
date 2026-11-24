@@ -611,4 +611,20 @@ typedef struct {
 #define SCHED_TYPE_FEAST 7u
 void career_feast(uint8_t *rec, const gameworld_t *gw, uint32_t local_player, uint32_t multiplayer, const feast_env_t *env);
 
+/* FUN_004e7a14 (stdcall rec; retn 4) — a pending agreement between two merchants (scheduler type 19). Record: +8
+ * dword the key, +16 dword merchant A, +20 dword merchant B. Finds A's chronicle entry of kind 30 and B's of kind 31
+ * (each merchant's list from its +10 u16 through the 16-byte pool 0x6dd730 / count 0x6dd736: +4 kind, +6 next, +8 key,
+ * +12 A, +14 B) and the agreement in the list [0x6de584] (0x534090(list, key, A, B), al; none when the list is NULL).
+ * All three → due += 64 → 1. Else the entries found are removed (0x4d6a50(A, e30), (B, e31)), the agreement too
+ * (0x5340d0(&0x6de584, key, A, B)) → 0. */
+typedef struct {
+    void *ctx;
+    void (*entry_remove)(void *ctx, uint32_t merchant, uint32_t entry);          /* 0x4d6a50(0x6dd730, m, e) */
+    int (*deal_find)(void *ctx, uint32_t key, uint32_t a, uint32_t b);           /* 0x534090([0x6de584], ..): al */
+    void (*deal_remove)(void *ctx, uint32_t key, uint32_t a, uint32_t b);        /* 0x5340d0(&0x6de584, ..) */
+} agreement_env_t;
+#define SCHED_TYPE_AGREEMENT 19u
+int career_agreement(uint8_t *rec, const gameworld_t *gw, const uint8_t *chron, uint16_t chron_count, uint32_t deal_list,
+                     const agreement_env_t *env);
+
 #endif
