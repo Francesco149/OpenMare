@@ -187,6 +187,10 @@ Nothing is kept unless `--apply` / `--apply-best`.
   takes the ship (owner 0xff), pays booty by letter. The 0x6e55d0 battle object lives ~5 ticks only.
 - Letters: F7 → Personal (1092,317), Official letters (1045,317: council, tax, Alderman); rows at y 398 + 16·k, x ≈ 1091;
   the top-right banners do not open them. Saving: after the gear, wait ~60 ticks before Save game `cg:368,561`.
+- Smuggling: the caught roll is the TICK's (mission script op 36), not rand(): `rd undo` / idle retries repeat it —
+  change the arrival tick (a detour). A smuggling trial's court town is the DESTINATION (+9 = +11); bath houses (the
+  councillor bribes) exist only in towns with +0x2c8 & 0x40. `parch_vt` names a building: bath 0x678f98, tavern
+  0x679a78, arsenal 0x678e68.
 
 - **Guild** (820,500, centre view; menu x 1150: Join 411, Auctions 433, Auction hall 455): the fee is ~21k for a small
   merchant (Join greyed below it). Membership `guild_member`; a registered ship is status 0xc until the auction day.
