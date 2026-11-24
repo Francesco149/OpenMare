@@ -589,4 +589,26 @@ typedef struct {
 void career_world_tick10(uint8_t *const *pool, uint16_t head, uint16_t day_of_year, uint8_t solo_flag, const gameworld_t *gw,
                          uint32_t net, uint32_t ops_gate, const world10_env_t *env);
 
+/* FUN_004e23a4 (stdcall rec; retn 4) — a feast (scheduler type 7; the dispatcher frees the record after). Record: +8
+ * dword the host merchant, +12 dword the town, +16 dword the invitation flag (u16 into the chronicle). No office of the
+ * host in the town (0x5308a0) → nothing. An AI host: town +0x2d0 := now. A human: pct = clamp(rep + 39, 0, 99) (rep =
+ * (int16) 0x4f9580(m, town)), guests = pct·population (+0x2d4) / 100; served = the goods g 0..7 with a per-guest need
+ * byte_6734E8[g] = {3,2,2,2,0,1,0,2} ≠ 0 and need·guests ≤ the office stock +4 + 4g (signed); s = clamp(pct·served /
+ * 6, 2, 99), eaten = max(5, population·s / 100) → 0x5004c0(office, eaten); served > 1 → town +0x2d0 := now; the
+ * reputation 0x4f8eb0(m, town, served >> 1); the chronicle 36 (+5 town, +8 = +16, +10 eaten, +12 served >> 1) to the
+ * host; served ≥ 2 and +16 ≠ 0 → the notice 0x548ca0(m, 0, 0, town, 0x1a, 0) and, for the local player or in a
+ * network game, the letter 9 (town, m). */
+typedef struct {
+    void *ctx;
+    uint8_t *(*office)(void *ctx, uint16_t merchant, uint16_t town);     /* 0x5308a0 */
+    int16_t (*rep)(void *ctx, uint8_t *merchant, uint32_t town);         /* 0x4f9580 (thiscall merchant, town): ax */
+    void (*eat)(void *ctx, uint8_t *office, uint16_t amount);            /* 0x5004c0 (thiscall office, amount) */
+    void (*rep_gain)(void *ctx, uint8_t *merchant, uint32_t town, uint32_t n); /* 0x4f8eb0 (thiscall merchant, town, n) */
+    void (*chronicle)(void *ctx, int32_t to, const uint8_t rec[16]);
+    void (*notice)(void *ctx, uint8_t merchant, int32_t flag, uint16_t town, uint16_t code, uint16_t arg);
+    void (*letter)(void *ctx, uint16_t town, uint16_t merchant);         /* 0x469380 + 0x469af0(9, town, m) */
+} feast_env_t;
+#define SCHED_TYPE_FEAST 7u
+void career_feast(uint8_t *rec, const gameworld_t *gw, uint32_t local_player, uint32_t multiplayer, const feast_env_t *env);
+
 #endif

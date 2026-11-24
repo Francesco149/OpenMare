@@ -2168,3 +2168,39 @@ void career_world_tick10(uint8_t *const *pool, uint16_t head, uint16_t day_of_ye
         m = (uint8_t)((m + 1u) % n);
     }
 }
+
+/* ---- FUN_004e23a4 a feast (type 7) ---- */
+
+void career_feast(uint8_t *rec, const gameworld_t *gw, uint32_t local_player, uint32_t multiplayer, const feast_env_t *env)
+{
+    static const uint8_t need[8] = { 3, 2, 2, 2, 0, 1, 0, 2 };   /* byte_6734E8 */
+    uint32_t mi = rd32u(rec + 8), town = rd32u(rec + 12);
+    uint8_t *o = env->office(env->ctx, (uint16_t)mi, (uint16_t)town);
+    if (!o) return;
+    uint8_t *m = merch(gw, mi), *t = town_at(gw, town);
+    if (!is_human(m)) { wr32(t + 0x2d0, gw->tick); return; }
+    int32_t pct = (int32_t)env->rep(env->ctx, m, town) + 39;
+    if (pct < 0) pct = 0; else if (pct > 99) pct = 99;
+    int32_t pop = rd32(t + 0x2d4), guests = (int32_t)((uint32_t)pop * (uint32_t)pct) / 100;
+    uint32_t served = 0;
+    for (int g = 0; g < 8; g++)
+        if (need[g] && (int32_t)((uint32_t)need[g] * (uint32_t)guests) <= rd32(o + 4 + 4 * (uint32_t)g)) served++;
+    int32_t s = (int32_t)(served * (uint32_t)pct) / 6;
+    if (s > 99) s = 99; else if (s < 2) s = 2;
+    int32_t eaten = (int32_t)((uint32_t)pop * (uint32_t)s) / 100;
+    if (eaten < 5) eaten = 5;
+    env->eat(env->ctx, o, (uint16_t)eaten);
+    if (served > 1) wr32(t + 0x2d0, gw->tick);
+    env->rep_gain(env->ctx, m, town, served >> 1);
+    uint8_t c[16];
+    memset(c, 0, sizeof c);
+    c[4] = 36; c[5] = rec[12];
+    memcpy(c + 8, rec + 16, 2);
+    wr16(c + 10, (uint16_t)eaten);
+    wr16(c + 12, (uint16_t)(served >> 1));
+    env->chronicle(env->ctx, (int32_t)mi, c);
+    if (served >= 2 && rd32u(rec + 16) != 0) {
+        env->notice(env->ctx, (uint8_t)mi, 0, (uint16_t)town, 0x1a, 0);
+        if (mi == local_player || multiplayer) env->letter(env->ctx, (uint16_t)town, (uint16_t)mi);
+    }
+}

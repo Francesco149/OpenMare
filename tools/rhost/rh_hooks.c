@@ -1878,6 +1878,37 @@ static int __attribute__((thiscall)) w_world10(void *sched)
     return 0;
 }
 
+/* ---- FUN_004e23a4 a feast (scheduler type 7, src/career.c) ----
+ * __stdcall (rec), retn 4, no return value (the dispatcher frees the record). Retail's own calls: the office lookup,
+ * the reputation 0x4f9580 / 0x4f8eb0, the goods eaten 0x5004c0, the chronicle, the notice, the letter. */
+#define TC(ret, ...) ((ret (__attribute__((thiscall)) *)(__VA_ARGS__))
+typedef struct { uint8_t *rec; } fe_ctx_t;
+static int16_t fe_rep(void *c, uint8_t *m, uint32_t town) { (void)c; return (int16_t)TC(int, void *, int)(uintptr_t)0x4f9580u)(m, (int)town); }
+static void fe_eat(void *c, uint8_t *o, uint16_t a) { (void)c; TC(void, void *, int)(uintptr_t)0x5004c0u)(o, a); }
+static void fe_rep_gain(void *c, uint8_t *m, uint32_t town, uint32_t n) { (void)c; TC(void, void *, int, int)(uintptr_t)0x4f8eb0u)(m, (int)town, (int)n); }
+static void fe_letter(void *c, uint16_t town, uint16_t m) { (void)c; rh_letter(9, town, m, 0x6dd758u, 0x6dd759u); }
+#undef TC
+static void fe_port(void *c)
+{
+    fe_ctx_t *t = c;
+    gameworld_t gw = gw_view(); gw.town_count = G32(0x6de4a0u + 0x10);
+    feast_env_t env = { t, tr_office, fe_rep, fe_eat, fe_rep_gain, am_chronicle, tr_notice, fe_letter };
+    career_feast(t->rec, &gw, G32(0x6dfc14u), G32(0x6dfc18u), &env);
+}
+static void fe_retail(void *c) { ((void (__attribute__((stdcall)) *)(void *))(uintptr_t)0x4e23a4u)(((fe_ctx_t *)c)->rec); }
+static void __attribute__((stdcall)) w_feast(uint8_t *rec)
+{
+    hook_t *h = rh_hook_find("career_feast");
+    h->calls++;
+    fe_ctx_t c = { rec };
+    if (h->mode == 2) { fe_port(&c); return; }
+    if (rh_in_shadow()) { fe_retail(&c); return; }
+    char why[512];
+    int d = rh_shadow_ex(h->name, fe_retail, fe_port, &c, why, sizeof why);
+    if (d > 0) rh_hook_diverged(h, "merchant %u town %u — %s", *(const uint32_t *)(rec + 8), *(const uint32_t *)(rec + 12), why);
+    else if (d < 0) { h->skipped++; rh_log("%s skipped (f%u): %s\n", h->name, g_frame, why); }
+}
+
 static hook_t HOOKS[] = {
     { "econ_price_sell", 0x52e1d0u, (void *)w_econ_sell, (void *)w_econ_sell, 0, 0, 0, 0, "" },
     { "econ_price_buy",  0x52e430u, (void *)w_econ_buy,  (void *)w_econ_buy,  0, 0, 0, 0, "" },
@@ -1920,6 +1951,7 @@ static hook_t HOOKS[] = {
     { "career_ai_offer", 0x4e37f4u, (void *)w_ai_offer, (void *)w_ai_offer, 0, 0, 0, 0, "" },
     { "career_reminder", 0x4e7bb4u, (void *)w_reminder, (void *)w_reminder, 0, 0, 0, 0, "" },
     { "career_world_tick10", 0x4dda40u, (void *)w_world10, (void *)w_world10, 0, 0, 0, 0, "" },
+    { "career_feast", 0x4e23a4u, (void *)w_feast, (void *)w_feast, 0, 0, 0, 0, "" },
     /* the save writer (rh_wwcheck.c): shadow = compare-after thunk, replace = the port */
     { "ww_pat", 0x549cc0u, (void *)rh_ww_pat, (void *)rh_wwr_pat, 0, 0, 0, 0, "", 0 },
     { "ww_pat_size", 0x549c60u, (void *)rh_ww_pat_size, (void *)rh_wwr_patsz, 0, 0, 0, 0, "", 0 },

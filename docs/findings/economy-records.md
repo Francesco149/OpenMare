@@ -1125,6 +1125,10 @@ ticks on, to one of the 4 towns whose site lies nearest the map point (0, 1500) 
   `0x4dc800` / `0x4dc6b0` / `0x4dcd90` / `0x5316e0`, a 3-phase counter (+8: 0 → `0x4dca90`, 1 → `0x4dcbf0`),
   `0x4dd400` in the first 10 days of a year, `0x4dd530` / `0x4dd790`, then the child lottery (3–10 merchants from a
   random one, `0x4f69b0`). Shadow 111 calls / 7 scenarios, 0 divergences.
+- **Type 7 = a feast** (`0x4e23a4`; the guests / goods rule above): an AI host only stamps town +0x2d0; the eaten amount
+  is clamp(pct·served/6, 2, 99) % of the population (≥ 5), and the reputation gain `0x4f8eb0` gets served / 2. Shadow 4
+  calls / 3 scenarios (rd-social, rd-marriage, rd-patrician-free), 0 divergences, 1 not compared (the letter grew the
+  heap arena mid-call).
 
 ## A pirate hideout attacked and lost (Alderman mission kind 3; probe wave 19, 2026-11-17: rd-pirate-hideout)
 

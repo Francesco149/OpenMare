@@ -8,8 +8,8 @@ own engine callees ported, so it can land today with zero new dependencies. Sort
 OpenMare's src/ is still a thin drop-in shell, so this set is small today and grows as ports land. For the *forward* port path (WinMain → title → menu → campaign) that isn't yet reachable from
 ported code, see `ROADMAP.md`.
 
-- frontier functions: **569**
-- of those, zero-dependency **leaves: 239** (recommended order below)
+- frontier functions: **570**
+- of those, zero-dependency **leaves: 241** (recommended order below)
 
 ## Leaf shortlist — portable today (top 40 by ported-caller count)
 
@@ -143,8 +143,8 @@ ported code, see `ROADMAP.md`.
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
-| 0x469380 | 396 | 5 | 4 |  |
-| 0x469af0 | 4189 | 5 | 9 |  |
+| 0x469380 | 396 | 6 | 4 |  |
+| 0x469af0 | 4189 | 6 | 9 |  |
 | 0x46c350 | 36 | 3 | 0 | ✓ |
 | 0x460680 | 103 | 2 | 0 | ✓ |
 | 0x4643a0 | 32 | 1 | 0 | ✓ |
@@ -290,7 +290,7 @@ ported code, see `ROADMAP.md`.
 | 0x4dfd44 | 1499 | 1 | 1 |  |
 | 0x4deba0 | 4340 | 1 | 6 |  |
 
-### contract bytecode VM + town economy + char mgmt + world tick + ships (69)
+### contract bytecode VM + town economy + char mgmt + world tick + ships (70)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -309,6 +309,7 @@ ported code, see `ROADMAP.md`.
 | 0x50e340 | 58 | 1 | 0 | ✓ |
 | 0x4f9120 | 78 | 1 | 0 | ✓ |
 | 0x500ec0 | 78 | 1 | 0 | ✓ |
+| 0x4f8eb0 | 87 | 1 | 0 | ✓ |
 | 0x50cfb0 | 134 | 1 | 0 | ✓ |
 | 0x4f6c10 | 136 | 1 | 0 | ✓ |
 | 0x4fe2d0 | 142 | 1 | 1 |  |
@@ -318,6 +319,7 @@ ported code, see `ROADMAP.md`.
 | 0x50e280 | 191 | 1 | 0 | ✓ |
 | 0x4f4940 | 209 | 1 | 6 |  |
 | 0x4e2bc4 | 269 | 1 | 0 | ✓ |
+| 0x5004c0 | 290 | 1 | 0 | ✓ |
 | 0x4f8560 | 295 | 1 | 1 |  |
 | 0x4fe420 | 311 | 1 | 1 |  |
 | 0x4f42b0 | 334 | 1 | 0 | ✓ |
@@ -337,7 +339,6 @@ ported code, see `ROADMAP.md`.
 | 0x4e8e24 | 550 | 1 | 1 |  |
 | 0x4f5d80 | 580 | 1 | 7 |  |
 | 0x509d10 | 612 | 1 | 3 |  |
-| 0x4e23a4 | 652 | 1 | 4 |  |
 | 0x4e1b84 | 715 | 1 | 3 |  |
 | 0x4ecb14 | 726 | 1 | 0 | ✓ |
 | 0x4e1e54 | 743 | 1 | 3 |  |

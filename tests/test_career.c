@@ -110,6 +110,13 @@ static void w10_call(void *c, uint32_t va, uint32_t a) { (void)c; (void)a; if (w
 static int w10_child(void *c, uint8_t *m, uint8_t i) { (void)c; (void)m; (void)i; w10_children++; return w10_child_ok; }
 static int32_t w10_rand(void *c) { (void)c; return 5; }
 
+static int fe_n[4]; static uint16_t fe_eaten; static uint32_t fe_gain; static uint8_t *fe_off;
+static uint8_t *fe_office(void *c, uint16_t m, uint16_t t) { (void)c; (void)m; (void)t; return fe_off; }
+static int16_t fe_rep(void *c, uint8_t *m, uint32_t t) { (void)c; (void)m; (void)t; return 3; }
+static void fe_eat(void *c, uint8_t *o, uint16_t a) { (void)c; (void)o; fe_eaten = a; fe_n[0]++; }
+static void fe_gain_f(void *c, uint8_t *m, uint32_t t, uint32_t n) { (void)c; (void)m; (void)t; fe_gain = n; fe_n[1]++; }
+static void fe_letter(void *c, uint16_t t, uint16_t m) { (void)c; (void)t; (void)m; fe_n[2]++; }
+
 int main(void)
 {
     printf("test_career: the Hanse score (FUN_004f73d0), the held mission (FUN_004ec694)\n");
@@ -855,6 +862,24 @@ int main(void)
         w10_n = 0;
         career_world_tick10(&pp, 0, 5, 1, &g, 0, 0, &env);
         EXPECT(w10_n == 5 && w10_calls[3] == 0x4dcbf0u && w10_calls[4] == 0x4dd400u, "world10: solo flag 1");
+    }
+    {   /* FUN_004e23a4 a feast (type 7) */
+        static uint8_t FT[2 * GAMEWORLD_TOWN_STRIDE], FM[2 * GAMEWORLD_MERCHANT_STRIDE], FO[0x100], R[SCHED_REC];
+        gameworld_t g = { 0 };
+        g.towns = FT; g.merchants = FM; g.town_count = 2; g.merchant_count = 2; g.tick = 0x777;
+        feast_env_t env = { 0, fe_office, fe_rep, fe_eat, fe_gain_f, db_chron, db_note, fe_letter };
+        uint8_t *T1 = FT + GAMEWORLD_TOWN_STRIDE;
+        w32(T1, 0x2d4, 3500);          /* pct 42 → guests 1470 */
+        w32(FO, 4, 4410); w32(FO, 8, 2940); w32(FO, 12, 2939); w32(FO, 32, 2940);   /* goods 0, 1, (2 short), 7 */
+        memset(R, 0, sizeof R); w32(R, 8, 1); w32(R, 12, 1); w32(R, 16, 1);
+        fe_off = FO; memset(fe_n, 0, sizeof fe_n); db_n[1] = 0;
+        career_feast(R, &g, 1, 0, &env);
+        /* served 3 → s = 42·3/6 = 21 → eaten 3500·21/100 = 735; gain 1; town +0x2d0 = now; notice + letter */
+        EXPECT(fe_eaten == 735 && fe_gain == 1 && rd32t(T1 + 0x2d0) == 0x777 && db_chr[4] == 36 && rd16t(db_chr + 10) == 735 &&
+               db_n[1] == 1 && fe_n[2] == 1, "feast: eaten %u gain %u", fe_eaten, fe_gain);
+        fe_off = 0; fe_n[0] = 0;
+        career_feast(R, &g, 1, 0, &env);
+        EXPECT(fe_n[0] == 0, "feast: no office, nothing");
     }
     printf("test_career: %d/%d checks passed\n", checks - fails, checks);
     return fails != 0;
