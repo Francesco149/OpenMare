@@ -191,6 +191,10 @@ Nothing is kept unless `--apply` / `--apply-best`.
   change the arrival tick (a detour). A smuggling trial's court town is the DESTINATION (+9 = +11); bath houses (the
   councillor bribes) exist only in towns with +0x2c8 & 0x40. `parch_vt` names a building: bath 0x678f98, tavern
   0x679a78, arsenal 0x678e68.
+- Piracy: the Crew panel's Pirate button (1082,318 → 1150,580; at sea, captained, no ship in sight, not near a town)
+  raises ship +0x15c; only then can an AI merchant be attacked. Sailing into a town with the flag up attacks the
+  TOWN (crime 13). The battle's crime word = u16 battle +0x1e94 (crime << 10 | the per-mille trial chance), its roll
+  seeded from the tick: shift the attack by a tick to re-roll. Crime 15 (jail) needs a successful town plunder.
 
 - **Guild** (820,500, centre view; menu x 1150: Join 411, Auctions 433, Auction hall 455): the fee is ~21k for a small
   merchant (Join greyed below it). Membership `guild_member`; a registered ship is status 0xc until the auction day.
