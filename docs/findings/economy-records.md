@@ -1090,6 +1090,18 @@ Scheduler types 48 / 49 / 5 (the dispatcher `0x4d85c0` cases 0x30 / 0x31 / 5; sp
   (rd-extra-tax), 0 divergences. Unexercised: forced loans and the type-48 raise of the extra tax; the goods fine; jail
   (crime 15); the trial in a network game.
 
+## Loans and debts: the type-1 handler `0x4db4e0` + the collection `0x4f6570` ported (2026-11-24, `src/career.c`)
+
+Every loan, fine and forced loan is a type-1 record (spec in career.h): +8 amount, +16 lender (≥ the merchant count =
+the town), +17 borrower (≥ the count = a citizen borrowing from us), +18 a reminder flag, +20 the town. Due: the
+**collection** — money first; short of it, his office in the town is **emptied**: every good sold to the town at the
+current sell price (0x52e1d0), the stock moved into the town's, an overpayment refunded; no office → the cargo of his
+first ship docked there (only while the seized total stays < 65,000); then, if ≥ 90 % is still owed and the town is not
+his home, the same in his home town. A lender merchant gets the amount and returns the rest; the rest is re-armed 10
+days later (a human or a merchant lender) or dropped (an AI owing the town). Quirk: a partial money payment reports
+only the LOW WORD of the money in the chronicle 19. Evidence: rhost shadow on bunker 47 calls / 5 scenarios (rd-loan,
+rd-loan-default, rd-grant-loan, rd-hanse-measure, rd-trial-acquit), 0 divergences.
+
 ## A pirate hideout attacked and lost (Alderman mission kind 3; probe wave 19, 2026-11-17: rd-pirate-hideout)
 
 `save:a6ddc058987c` (9 Oct 1347, `+0x37` = 2) → `save:dbc28cae2241` (`hideout`, 13 Nov 1347, failed; `+0x37` 2).

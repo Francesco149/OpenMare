@@ -1854,3 +1854,148 @@ int career_trial(uint8_t *rec, uint16_t idx, const gameworld_t *gw, uint32_t net
     wr32(rec, rd32u(rec) + 0x700u * (uint32_t)term);
     return 1;
 }
+
+/* ---- FUN_004db4e0 a loan / debt (type 1) + FUN_004f6570 the collection ---- */
+
+static void debt_collect(uint8_t *m, int32_t *rest, uint8_t mi, uint8_t town, const gameworld_t *gw, uint8_t *ships,
+                         uint16_t ship_count, const debt_env_t *env)
+{
+    uint8_t *t = town_at(gw, town), c[16];
+    memset(c, 0, sizeof c);
+    if (*rest <= 0) return;
+    int32_t money = rd32(m);
+    uint32_t sum = 0;
+    c[4] = 19; c[5] = town;
+    if (money > 0) {
+        if (money >= *rest) {
+            c[10] = 0;
+            wr32(m, (uint32_t)(money - *rest));
+            sum = (uint32_t)*rest; *rest = 0;
+            c[11] = 1;
+            wr32(c + 12, sum);
+            env->chronicle(env->ctx, mi, c);
+            return;
+        }
+        *rest -= money;
+        sum = rd16(m);                    /* retail: the LOW WORD of the money paid */
+        wr32(m, 0);
+    }
+    uint8_t *o = env->office(env->ctx, mi, town);
+    if (o) {
+        for (int g = 23; g >= 0 && *rest > 0; g--) {
+            int32_t st = rd32(o + 4 + 4 * (uint32_t)g);
+            if (st > 0) {
+                int32_t p = env->price_sell(env->ctx, (uint32_t)g, town, st);
+                wr32(t + 4 + 4 * (uint32_t)g, (uint32_t)(rd32(t + 4 + 4 * (uint32_t)g) + st));
+                wr32(o + 4 + 4 * (uint32_t)g, 0);
+                *rest -= p; sum += (uint32_t)p; c[10] = 1;
+            }
+        }
+        if (c[10] == 1) {
+            if (*rest <= 0) {
+                wr32(m, (uint32_t)(rd32(m) - *rest));
+                c[11] = 1; sum += (uint32_t)*rest; *rest = 0;
+            }
+            wr32(c + 12, sum);
+            if (is_human(m)) {
+                env->chronicle(env->ctx, mi, c);
+                env->notice(env->ctx, mi, 0, town, 0x15, town);
+            }
+            return;
+        }
+    }
+    for (uint16_t s = rd16(m + MERCH_SHIP_HEAD); s < ship_count;) {
+        uint8_t *sp = ships + (uint32_t)s * SHIP_REC_SIZE;
+        if (sp[0x39] == town && rd16(sp + 0x134) < 12) {
+            for (int g = 23; g >= 0 && *rest > 0; g--) {
+                int32_t cg = rd32(sp + 0x54 + 4 * (uint32_t)g);
+                if (cg > 0) {
+                    int32_t p = env->price_sell(env->ctx, (uint32_t)g, town, cg);
+                    if (sum + (uint32_t)p < 65000u) {
+                        sum += (uint32_t)p; c[10] = 2; *rest -= p;
+                        wr32(t + 4 + 4 * (uint32_t)g, (uint32_t)(rd32(t + 4 + 4 * (uint32_t)g) + cg));
+                        wr32(sp + 0x54 + 4 * (uint32_t)g, 0);
+                    }
+                }
+            }
+            if (c[10] == 2) {
+                if (*rest <= 0) {
+                    c[11] = 1; sum += (uint32_t)*rest;
+                    wr32(m, (uint32_t)(rd32(m) - *rest)); *rest = 0;
+                }
+                memcpy(c + 8, sp + 0x15e, 2);
+                wr32(c + 12, sum);
+                env->chronicle(env->ctx, mi, c);
+                env->ship_seized(env->ctx, sp);
+                return;
+            }
+        }
+        s = rd16(sp + 4);
+    }
+    if (sum != 0 && is_human(m)) {
+        wr32(c + 12, sum);
+        env->chronicle(env->ctx, mi, c);
+        env->notice(env->ctx, mi, 1, town, 0x15, town);
+    }
+}
+
+static void debt_date(uint8_t c[16], uint32_t tick)
+{
+    uint16_t year;
+    calendar(tick, &c[14], &c[12], &year);
+    wr16(c + 10, year);
+}
+
+int career_debt(uint8_t *rec, uint16_t idx, const gameworld_t *gw, uint8_t *ships, uint16_t ship_count, const debt_env_t *env)
+{
+    uint8_t c[16];
+    memset(c, 0, sizeof c);
+    if (rd32u(rec + 8) == 0 || (rec[16] == 0xff && rec[17] == 0xff)) return 0;
+    if (rec[18] != 0) {
+        if (rec[17] < gw->merchant_count) {
+            if (is_human(merch(gw, rec[17]))) {
+                c[4] = 18; c[5] = rec[20]; memcpy(c + 8, rec + 8, 2);
+                debt_date(c, rd32u(rec + 12));
+                env->chronicle(env->ctx, rec[17], c);
+            }
+        } else {
+            uint8_t *l = merch(gw, rec[16]);
+            if (rec[12] == 0) {
+                c[4] = 38; c[5] = rec[20]; memcpy(c + 8, rec + 8, 2);
+                debt_date(c, rd32u(rec + 12));
+                if (is_human(l)) env->chronicle(env->ctx, rec[16], c);
+                wr32(l, rd32u(l) + rd32u(rec + 8));
+                return 0;
+            }
+            if (is_human(l)) {
+                c[4] = 121; c[5] = rec[20]; memcpy(c + 8, rec + 8, 2);
+                wr16(c + 10, idx);
+                c[12] = (uint8_t)(rec[21] | (((int32_t)rd32u(rec + 8) >> 10) & 0xc0));
+                c[13] = rec[23]; c[14] = l[0x1c]; c[15] = l[0x1d];
+                env->chronicle(env->ctx, rec[16], c);
+            }
+        }
+        rec[18] = 0;
+        wr32(rec, rd32u(rec) + 0xa00u);
+        return 1;
+    }
+    if (rec[17] >= gw->merchant_count) return 0;
+    uint8_t *b = merch(gw, rec[17]);
+    int32_t rest = rd32(rec + 8);
+    rec[19] = 0;
+    debt_collect(b, &rest, rec[17], rec[20], gw, ships, ship_count, env);
+    if (rec[20] != b[0x19] && (int32_t)((uint32_t)rest * 10u) > (int32_t)(rd32u(rec + 8) * 9u))   /* lea: wraps */
+        debt_collect(b, &rest, rec[17], b[0x19], gw, ships, ship_count, env);
+    if (rec[16] < gw->merchant_count) {
+        uint8_t *l = merch(gw, rec[16]);
+        int32_t lm = rd32(l) + rd32(rec + 8);
+        wr32(l, (uint32_t)lm);
+        if (rest <= 0) return 0;
+        wr32(l, (uint32_t)(lm - rest));
+    } else if (!is_human(b))
+        return 0;
+    if (rest <= 0) return 0;
+    wr32(rec + 8, (uint32_t)rest);
+    wr32(rec, rd32u(rec) + 0xa00u);
+    return 1;
+}

@@ -1683,6 +1683,44 @@ static int __attribute__((thiscall)) w_trial(void *sched, uint8_t *rec)
     return c.ret;
 }
 
+/* ---- FUN_004db4e0 a loan / debt (scheduler type 1, src/career.c; + FUN_004f6570 the collection, inline) ----
+ * __thiscall on the scheduler 0x6dd73c, (rec = the head record), retn 4; eax 0 / 1 (the dispatcher's case 1). Writes the
+ * record, merchants' money, office / town / ship stocks; the chronicles, the notice, the office lookup 0x5308a0, the sell
+ * price 0x52e1d0 and the ship's redraw (0x517770 + 0x5182b0) are retail's own calls. */
+#define TC(ret, ...) ((ret (__attribute__((thiscall)) *)(__VA_ARGS__))
+typedef struct { void *sched; uint8_t *rec; int ret; } db_ctx_t;
+static int32_t db_price_sell(void *c, uint32_t good, uint32_t town, int32_t amount)
+{ (void)c; return TC(int, void *, int, int, int)(uintptr_t)0x52e1d0u)((void *)0x6de3d8u, (int)good, (int)town, amount); }
+static void db_ship_seized(void *c, uint8_t *ship)
+{ (void)c; TC(void, void *, int)(uintptr_t)0x517770u)(ship, 4); TC(int, void *)(uintptr_t)0x5182b0u)(ship); }
+#undef TC
+static int db_port_run(db_ctx_t *t)
+{
+    const uint8_t *b = t->sched;
+    gameworld_t gw = gw_view();
+    gw.town_count = G32(0x6de4a0u + 0x10);
+    debt_env_t env = { t, am_chronicle, tr_notice, tr_office, db_price_sell, db_ship_seized };
+    return career_debt(t->rec, *(const uint16_t *)(b + 8), &gw, (uint8_t *)(uintptr_t)G32(0x6dd7a4u), G16(0x6dd894u), &env);
+}
+static int g_db_port_ret;
+static void db_retail(void *c) { db_ctx_t *t = c; t->ret = ((int (__attribute__((thiscall)) *)(void *, void *))(uintptr_t)0x4db4e0u)(t->sched, t->rec); }
+static void db_port(void *c) { g_db_port_ret = db_port_run(c); }
+static int __attribute__((thiscall)) w_debt(void *sched, uint8_t *rec)
+{
+    hook_t *h = rh_hook_find("career_debt");
+    h->calls++;
+    db_ctx_t c = { sched, rec, 0 };
+    if (h->mode == 2) return db_port_run(&c);
+    if (rh_in_shadow()) { db_retail(&c); return c.ret; }
+    uint32_t lender = rec[16], borrower = rec[17], remind = rec[18], amount = *(const uint32_t *)(rec + 8);
+    char why[512];
+    int d = rh_shadow_ex(h->name, db_retail, db_port, &c, why, sizeof why);
+    if (d > 0) rh_hook_diverged(h, "lender %u borrower %u +18 %u amount %u — %s", lender, borrower, remind, amount, why);
+    else if (d == 0 && c.ret != g_db_port_ret) rh_hook_diverged(h, "lender %u borrower %u: returns retail %d port %d", lender, borrower, c.ret, g_db_port_ret);
+    else if (d < 0) { h->skipped++; rh_log("%s skipped (f%u lender %u borrower %u): %s\n", h->name, g_frame, lender, borrower, why); }
+    return c.ret;
+}
+
 static hook_t HOOKS[] = {
     { "econ_price_sell", 0x52e1d0u, (void *)w_econ_sell, (void *)w_econ_sell, 0, 0, 0, 0, "" },
     { "econ_price_buy",  0x52e430u, (void *)w_econ_buy,  (void *)w_econ_buy,  0, 0, 0, 0, "" },
@@ -1718,6 +1756,7 @@ static hook_t HOOKS[] = {
     { "career_town_event", 0x4ea594u, (void *)w_town_event, (void *)w_town_event, 0, 0, 0, 0, "" },
     { "career_extra_tax", 0x4eab94u, (void *)w_extra_tax, (void *)w_extra_tax, 0, 0, 0, 0, "" },
     { "career_trial", 0x4e5b84u, (void *)w_trial, (void *)w_trial, 0, 0, 0, 0, "" },
+    { "career_debt", 0x4db4e0u, (void *)w_debt, (void *)w_debt, 0, 0, 0, 0, "" },
     /* the save writer (rh_wwcheck.c): shadow = compare-after thunk, replace = the port */
     { "ww_pat", 0x549cc0u, (void *)rh_ww_pat, (void *)rh_wwr_pat, 0, 0, 0, 0, "", 0 },
     { "ww_pat_size", 0x549c60u, (void *)rh_ww_pat_size, (void *)rh_wwr_patsz, 0, 0, 0, 0, "", 0 },

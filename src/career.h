@@ -473,4 +473,35 @@ typedef struct {
 /* `net` = dword 0x6df2f0 (the network-game bits), `ops_gate` = 0x6df31c, `idx` = the record's index (scheduler +8). */
 int career_trial(uint8_t *rec, uint16_t idx, const gameworld_t *gw, uint32_t net, uint32_t ops_gate, const trial_env_t *env);
 
+/* FUN_004db4e0 (thiscall the scheduler, rec) — a loan / debt (scheduler type 1), the dispatcher's case 1. Returns 1
+ * (keep: due += 0xa00, ten days) or 0 (free). Record: +8 the amount, +12 dword the date, +16 the lender (≥ the
+ * merchant count = the town / nobody), +17 the borrower (≥ the count = a citizen: our loan to him), +18 a reminder
+ * flag, +19, +20 the town, +21 / +23 the letter bytes. +8 == 0, or both +16 and +17 0xff → 0.
+ *  +18 ≠ 0: a merchant borrower — the chronicle 18 to him when human (+5 town, +8 u16 amount, +10 year / +12 month /
+ *    +14 day of +12 via 0x5311d0); +18 := 0 → 1. A citizen borrower, the lender L = +16: +12's byte 0 (repaid) → the
+ *    chronicle 38 (same layout) to L when human, L's money += +8 → 0; else an AI L → +18 := 0 → 1; a human L → the
+ *    chronicle 121 (+8 amount, +10 the record index, +12 = +21 | ((+8 >> 10) & 0xc0), +13 = +23, +14 / +15 L's name
+ *    bytes) → +18 := 0 → 1.
+ *  +18 == 0, a merchant borrower B (else → 0): +19 := 0; the collection (FUN_004f6570, inline) in town +20, then in his
+ *    home when that differs and 10·rest > 9·+8: money first (all of it when it covers the rest; a partial payment shows
+ *    only the money's LOW WORD in the chronicle), else his office in the town (0x5308a0) — every good 23..0 with stock
+ *    sold to the town (0x52e1d0 at the stock's size, the stock moved into the town's) while a rest remains; an
+ *    overpayment is refunded to his money; else the cargo of his first ship docked there (+0x39 == town, status
+ *    +0x134 < 12) whose seizure keeps the total < 65,000 (unsigned), the ship redrawn (0x517770 4, 0x5182b0). The
+ *    chronicle 19 (+5 town, +8 the ship's +0x15e, +10 the source 0 money / 1 office / 2 ship, +11 paid in full, +12
+ *    dword the sum) to B — the money and ship cases always, office / nothing-but-money only when B is human, with the
+ *    notice 0x15 (flag 0 office / 1 nothing seized). Then a lender merchant gets +8 and gives back the rest (rest ≤ 0
+ *    → 0); a town lender with an AI borrower → 0. A rest > 0 → +8 := rest → 1; else → 0. */
+typedef struct {
+    void *ctx;
+    void (*chronicle)(void *ctx, int32_t to, const uint8_t rec[16]);     /* as mission_env_t's */
+    void (*notice)(void *ctx, uint8_t merchant, int32_t flag, uint16_t town, uint16_t code, uint16_t arg); /* as trial_env_t's */
+    uint8_t *(*office)(void *ctx, uint16_t merchant, uint16_t town);     /* 0x5308a0(GAME_WORLD, merchant, town, 0) */
+    int32_t (*price_sell)(void *ctx, uint32_t good, uint32_t town, int32_t amount); /* 0x52e1d0([0x6de3d8], ..) */
+    void (*ship_seized)(void *ctx, uint8_t *ship);                       /* 0x517770(ship, 4) + 0x5182b0(ship) */
+} debt_env_t;
+#define SCHED_TYPE_DEBT 1u
+/* `ships` = SHIPS+4 (the 0x180-byte records), `ship_count` = SHIPS+0xf4; `idx` = the record's index. */
+int career_debt(uint8_t *rec, uint16_t idx, const gameworld_t *gw, uint8_t *ships, uint16_t ship_count, const debt_env_t *env);
+
 #endif

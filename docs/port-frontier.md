@@ -8,7 +8,7 @@ own engine callees ported, so it can land today with zero new dependencies. Sort
 OpenMare's src/ is still a thin drop-in shell, so this set is small today and grows as ports land. For the *forward* port path (WinMain → title → menu → campaign) that isn't yet reachable from
 ported code, see `ROADMAP.md`.
 
-- frontier functions: **561**
+- frontier functions: **560**
 - of those, zero-dependency **leaves: 232** (recommended order below)
 
 ## Leaf shortlist — portable today (top 40 by ported-caller count)
@@ -237,7 +237,7 @@ ported code, see `ROADMAP.md`.
 | 0x4b5380 | 1042 | 1 | 4 |  |
 | 0x4be1e0 | 1184 | 1 | 5 |  |
 
-### window/input init + vec/matrix math + sim economy + mem/list utils (44)
+### window/input init + vec/matrix math + sim economy + mem/list utils (43)
 
 | VA | size | ported callers | unported deps | leaf |
 |----|-----:|---------------:|--------------:|:----:|
@@ -277,7 +277,6 @@ ported code, see `ROADMAP.md`.
 | 0x4de790 | 557 | 1 | 2 |  |
 | 0x4ddc00 | 565 | 1 | 1 |  |
 | 0x4de4f0 | 667 | 1 | 0 | ✓ |
-| 0x4db4e0 | 735 | 1 | 1 |  |
 | 0x4db7c0 | 822 | 1 | 0 | ✓ |
 | 0x4da510 | 845 | 1 | 1 |  |
 | 0x4d98f0 | 889 | 1 | 1 |  |

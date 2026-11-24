@@ -87,6 +87,13 @@ static void tr_op(void *c, const uint32_t op[5]) { (void)c; (void)op; tr_n[2]++;
 static int32_t tr_rand(void *c) { (void)c; return tr_rv; }
 static uint8_t *tr_office(void *c, uint16_t m, uint16_t t) { (void)c; (void)m; (void)t; tr_n[3]++; return tr_off; }
 
+static int db_n[4]; static uint8_t db_chr[16]; static int32_t db_to; static uint8_t *db_off; static int32_t db_flag;
+static void db_chron(void *c, int32_t to, const uint8_t r[16]) { (void)c; db_n[0]++; db_to = to; memcpy(db_chr, r, 16); }
+static void db_note(void *c, uint8_t m, int32_t f, uint16_t t, uint16_t code, uint16_t a) { (void)c; (void)m; (void)t; (void)code; (void)a; db_n[1]++; db_flag = f; }
+static uint8_t *db_office(void *c, uint16_t m, uint16_t t) { (void)c; (void)m; (void)t; return db_off; }
+static int32_t db_price(void *c, uint32_t g, uint32_t t, int32_t a) { (void)c; (void)g; (void)t; return a * 10; }
+static void db_seized(void *c, uint8_t *s) { (void)c; (void)s; db_n[2]++; }
+
 int main(void)
 {
     printf("test_career: the Hanse score (FUN_004f73d0), the held mission (FUN_004ec694)\n");
@@ -729,6 +736,37 @@ int main(void)
         /* term 5 % 7 + 2 = 7; fine 500·(2,000,000·7/500,000 + 1) = 14,500; x = ftol(14500 / 0.174) = 83333 → −133 → 83200; F = 416 */
         EXPECT(r == 0 && R[17] == 2 && rd32t(OFF + 16) == 10000000 - 83200 && tr_chr[10] == 3 && tr_chr[11] == (uint8_t)416,
                "trial goods fine: stock %u", rd32t(OFF + 16));
+    }
+    {   /* FUN_004db4e0 a loan / debt (type 1) + FUN_004f6570 the collection */
+        static uint8_t DT[2 * GAMEWORLD_TOWN_STRIDE], DM[3 * GAMEWORLD_MERCHANT_STRIDE], DS[2 * SHIP_REC_SIZE], DO[0x100], R[SCHED_REC];
+        gameworld_t g = { 0 };
+        g.towns = DT; g.merchants = DM; g.town_count = 2; g.merchant_count = 3;
+        debt_env_t env = { 0, db_chron, db_note, db_office, db_price, db_seized };
+        uint8_t *B = DM + GAMEWORLD_MERCHANT_STRIDE, *L = DM + 2 * GAMEWORLD_MERCHANT_STRIDE;
+        /* the town as lender, B pays in full from money */
+        memset(R, 0, sizeof R); w32(R, 0, 0x1000); w32(R, 8, 30000); R[16] = 0xff; R[17] = 1; R[20] = 1; B[0x19] = 1;
+        w32(B, 0, 50000); w16(B, MERCH_SHIP_HEAD, 0xffff); memset(db_n, 0, sizeof db_n);
+        int r = career_debt(R, 7, &g, DS, 2, &env);
+        EXPECT(r == 0 && rd32t(B) == 20000 && db_n[0] == 1 && db_chr[4] == 19 && db_chr[11] == 1 && rd32t(db_chr + 12) == 30000, "debt: paid from money");
+        /* money 70000 (low word 4464), the rest from the office: good 23 stock 500 → 5000 → overpaid; then a lender merchant */
+        w32(R, 8, 72000); w32(B, 0, 70000); db_off = DO; w32(DO, 4 + 4 * 23, 500); w32(L, 0, 0); R[16] = 2;
+        r = career_debt(R, 7, &g, DS, 2, &env);
+        EXPECT(r == 0 && rd32t(DO + 4 + 92) == 0 && rd32t(DT + GAMEWORLD_TOWN_STRIDE + 4 + 92) == 500 && rd32t(B) == 3000 &&
+               db_chr[10] == 1 && db_chr[11] == 1 && rd32t(db_chr + 12) == (70000u & 0xffff) + 5000 - 3000 && db_n[1] == 1 && db_flag == 0 &&
+               rd32t(L) == 72000, "debt: office seized, overpay refunded (B %d, sum %u)", (int)rd32t(B), rd32t(db_chr + 12));
+        /* nothing to seize, a human borrower, the town lender: the rest stays, due + 10 days */
+        db_off = 0; w32(B, 0, 0); w32(R, 8, 1000); R[16] = 0xff; w32(R, 0, 0x1000); memset(db_n, 0, sizeof db_n);
+        r = career_debt(R, 7, &g, DS, 2, &env);
+        EXPECT(r == 1 && rd32t(R + 8) == 1000 && rd32t(R) == 0x1a00 && db_n[0] == 0, "debt: nothing, kept");
+        /* the ship: docked in town 1, status 0, 50 of good 2 → 500 */
+        w16(B, MERCH_SHIP_HEAD, 0); w16(DS, 4, 0xffff); DS[0x39] = 1; w32(DS, 0x54 + 8, 50); w16(DS, 0x15e, 0x4242);
+        r = career_debt(R, 7, &g, DS, 2, &env);
+        EXPECT(r == 1 && rd32t(R + 8) == 500 && db_n[2] == 1 && db_chr[10] == 2 && rd16t(db_chr + 8) == 0x4242 && rd32t(DS + 0x5c) == 0, "debt: ship cargo seized");
+        /* the reminder (+18): chronicle 18 to a human borrower, +18 := 0 */
+        R[18] = 1; w32(R, 12, (365u * 1349 + 40) << 8); memset(db_n, 0, sizeof db_n);
+        r = career_debt(R, 7, &g, DS, 2, &env);
+        EXPECT(r == 1 && R[18] == 0 && db_chr[4] == 18 && rd16t(db_chr + 10) == 1349 && db_chr[12] == 2 && db_chr[14] == 10, "debt: reminder %u %u %u",
+               rd16t(db_chr + 10), db_chr[12], db_chr[14]);
     }
     printf("test_career: %d/%d checks passed\n", checks - fails, checks);
     return fails != 0;
