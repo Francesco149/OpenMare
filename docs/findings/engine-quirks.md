@@ -3993,3 +3993,23 @@ native build starts from 0, 0.
 
 > 📍 `src/career.c` career_alderman_mission (place_barn seam); tools/rhost/rh_hooks.c (`w_alderman_mission_entry`,
 > `am_call_retail`).
+
+## 115. The marriage broker's AI branch never runs: it tests a function's address
+
+The broker `0x4e8234` (scheduler type 22) has a branch for AI merchants that posts society-wedding news (op 96, rand
+draws for a name / town / portrait). Its guard is `mov edx, offset sub_4F3690; test edx, edx; jnz skip`, an
+address that is never 0. So AI merchants never get that news, and the CRT `rand` stream is not drawn for them. (The
+2026-11-15 marriage finding read this branch as live.) Only humans are ever offered a match.
+
+> 📍 `src/career.c` career_marriage_broker; economy-records.md "Marriage".
+
+## 116. A siege's stage 3 reads the ship index from stage 2 as a merchant index
+
+The siege record `0x4dfd44` (scheduler type 30). Stage 2 finds a human's ship (status 15) near the besieged town,
+calls `0x5063c0(SHIPS, ship, 1)` and stores the SHIP index's low byte at record +0x16. Stage 3 reads +0x16 as a
+MERCHANT index: it is compared with the merchant count, and the letters 65 / 66 (+ the 4,000 reward to money +
+`+0x4c8`) go to `merchant_at(+0x16)`. When the ship index is ≥ the merchant count, stage 3 frees the record at once.
+Otherwise some merchant gets the defender's letters and pay. Stage 4's hand-over letter 67 is gated on the LAST ware
+moved (ware 23, ≥ 200), because the flag is set inside the loop and tested after it.
+
+> 📍 `src/career.c` career_siege.
