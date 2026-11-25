@@ -45,6 +45,12 @@ Runtime evidence (port function vs retail on identical state) comes from rhost
 DioramaEngine). Retail Patrician 3 runs inside `rhost.exe` on the Windows box, hidden,
 deterministic; port functions are verified against it on identical state.
 
+- ☐ **Windows box RAM unstable** (memslammer 2026-11-25: byte-wide error after 178 s; owner loosened settings, retest
+  running). Once a clean memslammer run is confirmed: (1) one full `corpus --check --hybrid` on Windows (every
+  expected.json blessed there 2026-11-13..24 has re-PASSed since — 90/90, 93/93, 94/94 — so low risk); (2) watch for
+  `SetDisplayMode failed`: 25 real-device runs died mid-batch 2026-11-18 and passed on a rerun (blamed on the desktop's
+  display going away; not proven). Bunker / wine results (most shadows, the plague / pirate_spawn residues) are unaffected.
+
 ### Agent-driven coverage (2026-11-13: `tools/drive/README.md`, card `tools/drive/DRIVER.md`)
 - ✅ headless retail (fake D3D9), wine + bunker + Windows hosts, savestates, live server, `rd`, API driver
   (opt-in `RD_API_OK=1`: the owner announces credits), game guide (`docs/reference/game-guide.md`). PROGRESS 2026-11-13.
