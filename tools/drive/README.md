@@ -84,7 +84,7 @@ forward that lives exactly as long as the process; bunker sessions through forwa
    sections / findings / IDA functions that describe the mechanic. If the state is not named yet, say which function
    writes it — finding and naming it is part of the task. Check the precondition first.
 3. **Hand each task to a driver** with `DRIVER.md` + the task file:
-   - **a subagent of the Claude Code session** (the default; it runs on the session's model): brief = "read
+   - **a subagent of the Claude Code session** (the default): brief = "read
      `tools/drive/DRIVER.md` and `tools/drive/tasks/NAME.md`; your run is NAME; report per the card";
    - **`RD_API_OK=1 tools/drive/agent.sh tasks/NAME.md --run NAME --budget N`** ONLY after the owner said in the current
      session that API credits are available: the credit is shared by several projects and has no balance query, so

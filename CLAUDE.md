@@ -17,14 +17,10 @@ redistribute game assets** (never commit game data, decompiled output or saves).
 **Hosts.**
 - **maximus** — this Arch box. Native `python3`/`gcc`/`i686-w64-mingw32-gcc`/`wine`;
   `nix develop --command …` = the pinned devshell (port build, tests, hooks, `frida`/`ghidra-*`).
-- **`ssh win`** — the Windows 11 desktop (OpenSSH on :2222, PowerShell). sshd runs in session 0
-  (no desktop ⇒ no D3D), so rhost jobs go through the queue runner (`tools/rhost/README.md`).
-  IDA Pro 9.4 lives here (`C:\om-ida\`). Our dirs/tasks are `C:\om-*` / `om-rhost-runner`;
-  **never touch the siblings' `C:\orc-*` (openrecet), `C:\oss-*` (OpenSummoners), `C:\ol2-*`
-  (OpenLords2), `C:\de-*` (DioramaEngine); never kill processes by name** (by PID + our exe path only).
-- **bunker** — temporary NixOS box, `root@10.0.10.58` (`RHOST_BUNKER`; access is lost on reboot): rhost headless
-  under wine in OUR pool only (`/var/lib/om-bunker/`, `om-bunker-pool.service`, 4 G / 6 CPUs; `tools/bunker/`).
-  Never touch the siblings' `/var/lib/orc-bunker` / `orc-bunker-*`. Teardown: `python3 tools/bunker/bunker.py teardown`.
+- **`ssh win`** — the Windows 11 desktop (OpenSSH on :2222, PowerShell). rhost jobs go through the queue runner (`tools/rhost/README.md`).
+  IDA Pro 9.4 lives here (`C:\om-ida\`). Our dirs/tasks are `C:\om-*` / `om-rhost-runner`.
+- **bunker** — rhost headless under wine while its ssh is open, only in our pool (`/var/lib/om-bunker/`,
+  `om-bunker-pool.service`; `tools/bunker/`).
 - **Disk space gates every run** (2026-11-17: a full C: wedged the Windows box — every sshd session born then spun a
   core): runs refuse to start when the Windows C: < 4 GB, maximus < 5 GB or bunker < 3 GB free, exit 75 `DISK LOW`.
   Drivers stop and report it; the orchestrator frees our space (`rhost.py prune --hours 0`, `offload park`) or asks the
@@ -69,7 +65,7 @@ desktop). The older `new-game`/`title` dirs are Frida-era `scenario.yaml` specs 
 **Visual checks.** Trace Studio **native** viewer (`tools/trace_studio_native/`,
 `docs/findings/native-trace-studio-capture.md`) for PORT captures (`port_capture.py`); a rhost
 SGL-stream capture for the retail side is a TODO. Retail shots: `rhost.py run SCEN --shot-at F`.
-Pixel crops → the **llm-feed** (never eog/feh), ≥3:1 NEAREST. Human eyes for visual equivalence,
+Pixel crops ≥3:1 NEAREST, read them yourself. Human eyes for visual equivalence,
 feel and audio only.
 
 **Agent-driven probing (2026-11-13 — `tools/drive/README.md`, card `tools/drive/DRIVER.md`).**
@@ -77,11 +73,9 @@ feel and audio only.
   click (`c:X,Y`, `cg:` game coords), read state by name (`tools/drive/vars.json`), screen text with positions,
   real frames for free (`rd look`), in-process savestates, exploration search. A run = its movie (a flat trace);
   `rd check TASK` / `rd verify` / `rd file R NAME` → a scenario nobody played.
-- Sessions: Windows box (WMI, session 0) → bunker (`tools/bunker`, own `om-bunker` pool) → wine here
-  (`RD_HOST=auto|win|bunker|wine`). `rhost.py --target wine|bunker` / `--headless` for batches.
-- Coverage campaigns: write `tools/drive/tasks/NAME.md`, hand DRIVER.md + the task to a subagent (on the
-  session's model). `tools/drive/agent.sh` (API-billed) only with `RD_API_OK=1`, after the owner says in the session
-  that credits are available (shared across projects, no balance query).
+- Sessions: Windows box (WMI, session 0) → bunker → wine here (`RD_HOST=auto|win|bunker|wine`).
+  `rhost.py --target wine|bunker` / `--headless` for batches.
+- Coverage campaigns: write `tools/drive/tasks/NAME.md`, hand DRIVER.md + the task to a subagent. `tools/drive/agent.sh` (API-billed) only with `RD_API_OK=1` (the owner says when).
   Game knowledge for drivers: `docs/reference/game-guide.md`.
 
 **Open Phase-0 items** (FRONT): grow the corpus (now by agents too); re-verify earlier "1:1" claims under rhost;
@@ -138,13 +132,10 @@ port-side determinism + portshots; host equality (wine / bunker hash like Window
   (the model name lives only there).
 - **Knowledge in `docs/`.** `FRONT.md` holds only open work; resolved arcs move to
   `PROGRESS.md` / findings in the same edit. Archive, don't delete prose (`docs/archive/`).
-- **If a tool can't show you something, improve the tool.**
 - **Human verification:** one-command setup + exactly what to look for.
 - More: `docs/AGENT-WORKFLOW.md`.
 
-## Storage on maximus (2026-11-06)
+## Storage on maximus
 
-- **On cold, not local:** `/mnt/ephemeral/openmare/rhost-runs/`. The rest of `/mnt/ephemeral/openmare/` and the
-  GOG install `/mnt/ephemeral/gog/` stay local.
-- **Park run output aggressively:** once a batch is no longer needed day to day (the work it was evidence for is committed), `offload park --fast <batch dirs>` — the copy in and out of cold is cheap (~100–250 MB/s), local disk is not.
-- Before recreating any of it (re-running a batch, re-extracting, re-exporting, re-downloading), check cold: the stub `OFFLOADED.md` at the old path, `offload where <path>`, `offload list`; `offload fetch <path>` brings back the whole thing or any sub-path (the cold copy stays, so re-parking is cheap). `/mnt/ephemeral` is now a symlink to `~/data` on maximus rootfs (the btrfs array is retired); cold mirrors it 1:1 at `cold:/gigavault/staging/maximus-ephemeral/<same path>`. Policy: maximus `/opt/src/maximus/AGENTS.md` "Disk space".
+On cold, not local: `/mnt/ephemeral/openmare/rhost-runs/`. The rest of `/mnt/ephemeral/openmare/` and the GOG install
+`/mnt/ephemeral/gog/` stay local.
