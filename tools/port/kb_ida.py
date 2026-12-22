@@ -47,10 +47,25 @@ def sgl_protos(names):
         if k < 0:
             break
         s = struct.unpack("<I", text[k + 2:k + 6])[0]
-        if s not in slot or (k & 15):
+        # some wrappers first copy each argument onto itself (`mov eax, [esp+4]; mov [esp+4], eax; jmp [slot]`)
+        a = k & ~15
+        copies = []
+        for a in range(k & ~15, max((k & ~15) - 48, -1), -16):
+            b, i, copies = text[a:k], 0, []
+            while re.match(rb"[\x8b\x89][\x44\x4c\x54]\x24.", b[i:i + 4], re.S):
+                copies.append(b[i + 3])
+                i += 4
+            if i == len(b) and (not a or text[a - 1] in (0x90, 0xcc, 0xc3, 0)):      # padding or a `jmp [..]` in front: its first byte
+                break
+        else:
             continue
-        va, n = 0x401000 + k, slot[s]
+        if s not in slot:
+            continue
+        va, n = 0x401000 + a, slot[s]
         m = re.match(r"^(.*?)\b(__cdecl|__stdcall)?\s*%s\((.*)\)$" % re.escape(n), proto.get(n, ""))
+        if copies and (not m or not m.group(3)):           # the DLL's export has no arguments either: as many as are copied
+            out["%x" % va] = "int __cdecl %s(%s);" % (names.get("%x" % va, n), ", ".join("int a%d" % (i + 1) for i in range(max(copies) // 4)))
+            continue
         if not m or (not m.group(3) and not m.group(2)):
             bad.append(n)
             continue

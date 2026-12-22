@@ -426,6 +426,7 @@ class Use:
     def known(self, f):
         """have we seen who calls it?  A tail jump through a slot is never logged at run time: its function's own use stands for it"""
         tail = [c[1] for c in self.more[f] if c[1] is not None and not c[2] and self.code.ins(c[0]).kind == "jmp"]
+        tail = [g for g in tail if not self.F[g]["lib"]]          # MFC's own windows have tables this long too
         return bool(self.calls[f] or tail) and not any(self.used[g] for g in tail)
 
     def ret(self, f):
