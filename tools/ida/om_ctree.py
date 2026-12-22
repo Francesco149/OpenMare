@@ -245,6 +245,47 @@ else:
     log("functions added", find_functions())
 
 
+def flags_first():
+    """`fcomp a; fld b; mov [c], eax; fnstsw ax` → `mov [c], eax; fcomp a; fnstsw ax; fld b`, in the database only: a load between the
+    compare and `fnstsw` leaves the flags alone, the decompiler takes them for lost (0x446f20, 0x52a9e0).  Only for loads and moves to a
+    place in the frame that the others do not name, in straight code."""
+    n, left = 0, []
+    for ea in list(idautils.Functions()):
+        L = list(idautils.FuncItems(ea))
+        for i, h in enumerate(L):
+            if idc.print_insn_mnem(h) != "fnstsw" or idc.print_operand(h, 0) != "ax":
+                continue
+            k = i - 1
+            while k > max(i - 6, 0) and idc.print_insn_mnem(L[k]) in ("fld", "fild", "mov"):
+                k -= 1
+            if k == i - 1:
+                continue
+            c = L[k]
+            if not idc.print_insn_mnem(c).startswith(("fcom", "fucom")):
+                left.append("%x" % h)
+                continue
+            mid = L[k + 1:i]
+            movs = [x for x in mid if idc.print_insn_mnem(x) == "mov"]
+            lds = [x for x in mid if x not in movs]
+            named = [idc.print_operand(x, 0) for x in [c] + lds]
+            ok = all(idc.get_operand_type(x, 0) in (idc.o_displ, idc.o_mem) and idc.get_operand_type(x, 1) == idc.o_reg and "[esp" in idc.print_operand(x, 0)
+                     and idc.print_operand(x, 0) not in named for x in movs)
+            ok = ok and all(a + ida_bytes.get_item_size(a) == b for a, b in zip([c] + mid, mid + [h])) and not any(list(idautils.CodeRefsTo(x, False)) for x in mid + [h])
+            if not ok:
+                left.append("%x" % h)
+                continue
+            new = b"".join(ida_bytes.get_bytes(x, ida_bytes.get_item_size(x)) for x in movs + [c, h] + lds)
+            start = c
+            ida_bytes.del_items(start, ida_bytes.DELIT_SIMPLE, len(new))
+            ida_bytes.patch_bytes(start, new)
+            x = start
+            while x < start + len(new):
+                x += max(idc.create_insn(x), 1)
+            n += 1
+    ida_auto.auto_wait()
+    log("compare flags read behind a load: reordered", n, "left", len(left), " ".join(left[:40]))
+
+
 def status_words():
     """`fnstsw ax; and eax, 4100h; jnz` → `fnstsw ax; test ah, 41h; jnz`, in the database only.  The decompiler knows the second form; of
     the first it keeps a test of a variable nobody set, and drops the compare.  Same flags; nobody reads what the `and` leaves in eax."""
@@ -273,6 +314,7 @@ def status_words():
     log("status words: rewritten", n, "left", len(left), " ".join(left[:40]))
 
 
+flags_first()
 status_words()
 
 
@@ -744,6 +786,37 @@ if O.get("keeps"):
             t2 = with_spoils(tif, KEEPS[ea])
             log("keeps %x %s" % (ea, t2 and ida_typeinf.apply_tinfo(ea, t2, ida_typeinf.TINFO_DEFINITE) and t2.dstr()))
 
+TAKES = {}
+if O.get("takes"):
+    for l in open(O["takes"]):
+        c = l.split("\t")
+        if c[0] != "va":
+            TAKES[int(c[0], 16)] = int(c[1])
+
+
+def with_ecx(tif, f):
+    """the machine code uses ecx as it was at the entry (retuse.py, takes.tsv: a tail jump into a method), the tree has no `this`"""
+    ftd = ida_typeinf.func_type_data_t()
+    if not tif.get_func_details(ftd) or any(a.argloc.is_reg1() and a.argloc.reg1() == R_CX for a in ftd) or not all(a.argloc.is_stkoff() for a in ftd):
+        return None
+    n = ida_typeinf.func_type_data_t()
+    n.rettype = ftd.rettype
+    b = ida_typeinf.funcarg_t()
+    b.type, b.name = ida_typeinf.tinfo_t(), "this"
+    b.type.create_ptr(ida_typeinf.tinfo_t(ida_typeinf.BT_VOID))
+    n.push_back(b)
+    for a in ftd:
+        b = ida_typeinf.funcarg_t()
+        b.type, b.name = a.type, a.name
+        n.push_back(b)
+    if hasattr(n, "set_cc"):
+        n.set_cc(ida_typeinf.CM_CC_THISCALL)
+    else:
+        n.cc = ida_typeinf.CM_CC_THISCALL
+    t2 = ida_typeinf.tinfo_t()
+    return t2 if t2.create_func(n) else None
+
+
 RESULT = {}
 if O.get("retuse"):
     for l in open(O["retuse"]):
@@ -785,6 +858,12 @@ def pin_pass(tag):
         had = ida_nalt.get_tinfo(old, ea)
         if ea in PINNED:
             continue
+        if ea in TAKES and not f.flags & LIB:
+            t3 = with_ecx(tif, f)
+            if t3 is not None:
+                if tag == "pin0":
+                    log("takes ecx %x %s" % (ea, t3.dstr()))
+                tif, why = t3, why or "ecx"
         if ea in THIS:
             t3 = with_this(tif, THIS[ea])
             if t3 is not None:

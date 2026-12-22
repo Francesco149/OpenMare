@@ -19,7 +19,8 @@ outuse.tsv: dll, export, bytes read of its result, known (0 = its address is als
 game's DLLs, through import slots and the engine's table of renderer functions.  A DLL's own run reads the files of the other modules.
 keeps.tsv: va, registers, call sites: functions that never touch ecx / edx and whose callers go on using what was in them (the compiler
 knew the callee).  The decompiler takes both for lost and shows a variable nobody set.
-  om_ctree.py   keeps → the function's list of spoiled registers; used, but void in the tree → gets a result before the prototypes are pinned
+takes.tsv: functions that use ecx as it was at their entry and are no thiscall in the tree.
+  om_ctree.py   takes → `void *this` in front; keeps → the function's list of spoiled registers; used, but void in the tree → gets a result before the prototypes are pinned
   emit.py       the row's result kind: nothing used by the callers seen (or by any) → PR_VOID; only al → PR_I8; only ax → PR_I16
 """
 import argparse, collections, json, os, re, struct, subprocess, sys
@@ -36,6 +37,7 @@ IDA = os.environ.get("OPENMARE_IDA_LOCAL", os.path.join(EPHE, "decompiled-ida"))
 MODS = ("p3", "sgl", "vto", "schnell", "aim", "archiver")      # who may import from whom: run them in this order
 MASK = {X.X86_REG_AL: 1, X.X86_REG_AH: 2, X.X86_REG_AX: 3, X.X86_REG_EAX: 7}
 FULL = 7
+LIB = 0x638a16       # from here on the static runtime and MFC (kb/modules.tsv): they come with their own prototypes
 BIG = 0x80           # only the window classes have vtables this long: an unseen `call [reg+80h..]` is one of theirs
 
 
@@ -99,7 +101,7 @@ class Code:
             r |= MASK.get(x, 0)
         cr = cw = 0                       # ecx = 1, edx = 2; cdw: overwritten as a whole = +4 / +8
         for x in rr:
-            cr |= CD.get(x, 0)
+            cr |= CD.get(x, 0) << (0 if x in (X.X86_REG_ECX, X.X86_REG_EDX) else 2)      # cl alone = 4, dl alone = 8
         for x in ww:
             w |= MASK.get(x, 0)
             cw |= CD.get(x, 0) | (4 if x == X.X86_REG_ECX else 8 if x == X.X86_REG_EDX else 0)
@@ -300,8 +302,8 @@ class Use:
         return self._e[f]
 
     # ---- registers a callee leaves alone.  MSVC knows the callees of the same source file: `this` stays in ecx across such a call
-    def live(self, f, va, reg, depth=0):
-        """is ecx (1) / edx (2) read from `va` on before it is written?"""
+    def live(self, f, va, reg, whole=False):
+        """is ecx (1) / edx (2) read from `va` on before it is written?  whole: all of it, not a byte of whatever was in it"""
         seen, todo = set(), [va]
         while todo:
             va = todo.pop()
@@ -311,12 +313,12 @@ class Use:
             q = self.code.ins(va)
             if q is None or q.kind == "ret":
                 continue
-            if q.cdr & reg:
+            if q.cdr & (reg if whole else reg | reg << 2):
                 return True
             if q.kind == "call" or q.kind == "jmp" and not self.succ(f, q):
                 if q.target not in self.F:
                     continue
-                if self.takes(q.target, reg):
+                if self.takes(q.target, reg, whole):
                     return True
                 if self.spoils[q.target] & reg:
                     continue
@@ -325,12 +327,13 @@ class Use:
             todo += self.succ(f, q)
         return False
 
-    def takes(self, f, reg):
+    def takes(self, f, reg, whole=False):
         """does the function read the register as it was at its entry (`this`)?"""
-        if (f, reg) not in self._t:
-            self._t[f, reg] = False
-            self._t[f, reg] = self.live(f, f, reg)
-        return self._t[f, reg]
+        k = f, reg, whole
+        if k not in self._t:
+            self._t[k] = False
+            self._t[k] = self.live(f, f, reg, whole)
+        return self._t[k]
 
     def preserve(self):
         """→ {function: registers out of ecx / edx it never touches, itself or below, that a caller counts on after the call}"""
@@ -528,6 +531,21 @@ def main():
         for f in sorted(keep):
             sites = sorted({v for r in (1, 2) for v in u.relies.get((f, r), [])})
             o.write("%x\t%s\t%s\n" % (f, ",".join(n for r, n in ((1, "ecx"), (2, "edx")) if keep[f] & r), ",".join("%x" % v for v in sites)))
+    # a thiscall / fastcall that the tree has as something else: `jmp method` with ecx passed on
+    with open(os.path.join(u.d, "takes.tsv"), "w") as o:
+        o.write("va\tpop\tcc in the tree\n")
+        n = 0
+        for f in sorted(u.F):
+            t = u.F[f]["type"]
+            t = u.T[t] if t is not None and t >= 0 else {}
+            if t.get("k") != "func" or t["cc"] & 0xf0 not in (0x30, 0x40, 0x20, 0x50) or u.F[f]["lib"] or f >= LIB:
+                continue
+            if t["cc"] & 0xf0 != 0x50 and t["args"]:      # the caller cleans up its arguments: no method
+                continue
+            if u.takes(f, 1, True):
+                o.write("%x\t0\t%x\n" % (f, t["cc"] & 0xf0))
+                n += 1
+    print("functions that read ecx at entry and are not thiscall in the tree: %d" % n)
     print("functions whose callers count on ecx / edx surviving the call: %d (%d sites)" % (len(keep), len({v for l in u.relies.values() for v in l})))
     n = collections.Counter()
     lost = []

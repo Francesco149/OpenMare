@@ -34,8 +34,8 @@ No passing `corpus --check --port replace:all` batch is on record yet.
 |---|---:|---:|
 | static MFC / STL / CRT tail of the exe (from 0x630000) | 1662 | 176,125 |
 | ddraw_Dll.dll (SGL renderer) | 2909 | 347,433 |
-| Archiver.dll | 895 | 79,608 |
-| AIM.dll | 466 | 89,102 |
+| Archiver.dll | 895 | 81,417 |
+| AIM.dll | 474 | 89,102 |
 | Vto.dll | 724 | 69,142 |
 
 ## By module (`kb/modules.tsv`)

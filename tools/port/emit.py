@@ -95,6 +95,26 @@ class DB:
                 u, m = int(r["used"]), int(r["maybe"])
                 self.ru[int(r["va"], 16)] = u if u or not m or r["known"] == "1" else None
 
+    EXE = {"p3": "Patrician3.exe"}
+
+    def code(self, va, n):
+        """bytes of the user's own binary: the width of an instruction where the tree does not say it"""
+        if not hasattr(self, "_img"):
+            self._img = []
+            p = os.path.join(os.environ.get("OPENMARE_GAME", "/mnt/ephemeral/gog/Patrician 3"), self.EXE.get(self.target, "-"))
+            if os.path.exists(p):
+                import struct
+                b = open(p, "rb").read()
+                pe = struct.unpack_from("<I", b, 0x3c)[0]
+                base, o = struct.unpack_from("<I", b, pe + 52)[0], pe + 24 + struct.unpack_from("<H", b, pe + 20)[0]
+                for i in range(struct.unpack_from("<H", b, pe + 6)[0]):
+                    vs, va_, rs, ro = struct.unpack_from("<IIII", b, o + 40 * i + 8)
+                    self._img.append((base + va_, b[ro:ro + rs]))
+        for a, d in self._img:
+            if a <= va < a + len(d):
+                return d[va - a:va - a + n]
+        return b""
+
     def relied(self):
         """call sites after which retail goes on using ecx / edx (tools/port/retuse.py, keeps.tsv).  An export that knew it shows that; an
         older one shows a variable nobody set"""
@@ -125,26 +145,6 @@ class DB:
             self.T.append(n)
             r["type"], self.keep[va] = len(self.T) - 1, keep
             r["st0"] = [r["argidx"][i] for i, l in enumerate(loc) if i < len(r.get("argidx", [])) and self.T[f["args"][i]["t"]]["k"] == "flt" and l[0] == "r"]
-
-    EXE = {"p3": "Patrician3.exe"}
-
-    def code(self, va, n):
-        """bytes of the user's own binary: the width of an instruction where the tree does not say it"""
-        if not hasattr(self, "_img"):
-            self._img = []
-            p = os.path.join(os.environ.get("OPENMARE_GAME", "/mnt/ephemeral/gog/Patrician 3"), self.EXE.get(self.target, "-"))
-            if os.path.exists(p):
-                import struct
-                b = open(p, "rb").read()
-                pe = struct.unpack_from("<I", b, 0x3c)[0]
-                base, o = struct.unpack_from("<I", b, pe + 52)[0], pe + 24 + struct.unpack_from("<H", b, pe + 20)[0]
-                for i in range(struct.unpack_from("<H", b, pe + 6)[0]):
-                    vs, va_, rs, ro = struct.unpack_from("<IIII", b, o + 40 * i + 8)
-                    self._img.append((base + va_, b[ro:ro + rs]))
-        for a, d in self._img:
-            if a <= va < a + len(d):
-                return d[va - a:va - a + n]
-        return b""
 
     def rec(self, va):
         with open(os.path.join(self.dir, "ctree.jsonl"), "rb") as f:
