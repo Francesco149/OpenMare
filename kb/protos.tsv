@@ -1,0 +1,7 @@
+va	place	type	evidence
+412aa0	1	int	the CDC of debug_wnd_paint, called through its vtable (+5Ch); the export has an office_t * (the slot is reused for one)
+497ee0	2	int	the difficulty: callers push 2, 3 or a number; the export has a text
+530470	ret	unsigned __int16	the index of the new record: `mov ax, bp` at 0x53068e, every caller cuts to 16 bits
+560750	2	int	its address goes to town_view_cell_to_world, which reads a dword (0x560757)
+560750	3	int	as argument 2: the dword behind it
+619560	2	unsigned __int16	`and edx, 0FFFFh` before every use; callers leave the upper half as it was

@@ -3,3 +3,9 @@ sgl	5019970	*	sgl_DrawScene returns at once while there is no world (0x506e928):
 sgl	5063e60-5063ea4	*	table of the inner loops of the 3D scene (0x5028f80 .. 0x502dc00), read by them only: they need a world, see 5019970
 sgl	5064240	*	as above: read by 0x502de60 only
 sgl	5028ca8	*	puts the SSE loops into that table
+sgl	506339c-50633c0	*	tables of its triangle loops: read by 0x502d6f0 .. 0x502e390 only
+archiver	100033a0	10001840	an entry of type 2 (packed) in a "V0.9" archive: all 6,486 files of the two archives of the game are of type 1, stored; and nothing writes one
+archiver	10003a20	10001c30	an entry of type 4 (packed, the other codec) in a later kind of archive: the game has none
+archiver	100163c8-100163dc	*	the virtual tables of the two codecs: see 100033a0 and 10003a20
+sgl	5050de0-5050e1c	*	slots +70h .. +ACh of the renderers' table: the polygons. sgl_2dPoly* / sgl_3dPoly* (no caller) are their only users; the live calls at +70h and +80h are DirectDraw's
+sgl	50511f8-5051234	*	the same slots of the second renderer
