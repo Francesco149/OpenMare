@@ -2,7 +2,7 @@
 
 > **DERIVED FILE** — `python3 tools/gen_port_ledger.py` (the pre-commit hook runs it). Do not edit.
 
-**Emitted: 7108 of 7112 engine functions. Clean in shadow: 1292 (7.8 % of the code bytes), diverged: 13. Clean under replace: 2772. Passing in the emulator: 3489 (9.3 %).**
+**Emitted: 7108 of 7112 engine functions. Clean in shadow: 1281 (7.4 % of the code bytes), diverged: 13. Clean under replace: 2860. Passing in the emulator: 3489 (9.3 %).**
 
 ## The generated port (`Patrician3.exe`, engine = below 0x630000)
 
@@ -16,11 +16,11 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 | held back: retail's code runs | 4 | 116 | 0.0 % |
 | no syntax tree from the decompiler | 0 | 0 | 0.0 % |
 | reached by the corpus (retail coverage) | 4428 | 1,840,896 | 83.0 % |
-| compared with retail in shadow | 1305 | 185,088 | 8.3 % |
-| … clean | 1292 | 172,133 | 7.8 % |
+| compared with retail in shadow | 1294 | 177,823 | 8.0 % |
+| … clean | 1281 | 164,868 | 7.4 % |
 | … diverged | 13 | 12,955 | 0.6 % |
 | reached in shadow, never compared | 162 | 23,519 | 1.1 % |
-| clean under replace | 2772 | 815,373 | 36.8 % |
+| clean under replace | 2860 | 842,739 | 38.0 % |
 | passes in the emulator (lockstep) | 3489 | 206,314 | 9.3 % |
 | mismatches in the emulator | 15 | 3,660 | 0.2 % |
 | unsupported by the emulator | 28 | 3,801 | 0.2 % |
@@ -30,14 +30,14 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 
 Coverage did not trap 833 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 1604, replace 0, emulator 3539.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 1615, replace 35, emulator 3539.
 
 | other code (not in the numbers above) | functions | code bytes | emitted | compared in shadow | … clean | clean under replace |
 |---|---:|---:|---:|---:|---:|---:|
 | static MFC / STL / CRT tail of the exe (from 0x630000) | 1620 | 172,093 | | | | |
-| ddraw_Dll.dll (SGL renderer) | 2912 | 344,952 | 1275 | 248 | 247 | 385 |
+| ddraw_Dll.dll (SGL renderer) | 2912 | 344,952 | 1275 | 245 | 244 | 382 |
 | Archiver.dll | 895 | 79,608 | 228 | 104 | 104 | 125 |
-| AIM.dll | 466 | 89,190 | 247 | 60 | 60 | 60 |
+| AIM.dll | 466 | 89,190 | 247 | 55 | 55 | 55 |
 | Vto.dll | 723 | 68,072 | 14 | 2 | 2 | 3 |
 
 Hand-written modules in `src/`: 456 engine functions referenced (406 in a module with a host test):
@@ -54,8 +54,9 @@ deterministic; port functions are verified against it on identical state.
 decompiler's syntax tree (`tools/port/emit.py`) with names, types and comments from `kb/`, verified in rhost and in an emulator, then a standalone.
 7,108 functions of the exe (0x401000..0x630000) and 1,764 of its renderer, archiver, aim and vto DLLs compile and link into rhost; 3 of the exe are held back.
 **All of them at once in place of retail (`replace:all`) play rh-boot, rh-newgame, rd-loan and rd-save-load like retail** (status, frame, rng, pixels) with equal end states (but for bytes
-retail never sets). First whole corpus with `replace:all`
-(build of 14:42): 52 of 104 scenarios play like retail; the other 52 are repeated on the current build. Standalone (all code of exe and DLLs INT3 but 40 ranges): 9 of 16. Emulator (trees of 13:35, new flags): 63
+retail never sets). First whole corpus with `replace:all` (build of
+14:42): 52 of 104 scenarios play like retail. Since then one cause of 17 hangs fixed (a record split into locals, 0x522c70) and new trees (16:12: 43 calls that lost their last arguments): of the
+14 scenarios of the merge gate (`tools/port/gate14.sh`, ten of them failures before) 11 play like retail; the rest of the corpus is being repeated. Standalone (all code of exe and DLLs INT3 but 40 ranges): 9 of 16. Emulator (trees of 13:35, new flags): 63
 mismatches, 44 unsupported, 25 undefined-data. The corpus reaches functions holding 82.7 % of the engine's code bytes (counted at 94 scenarios); ~120 KB of the rest looks dead (`docs/game/coverage-matrix.md`).
 
 ## ★ NEXT
@@ -64,7 +65,7 @@ mismatches, 44 unsupported, 25 undefined-data. The corpus reaches functions hold
 
 ## Open, ranked
 1. **The scenarios that differ under `replace:all`** (branch `engine`), grouped by where they leave retail; then `shadow:all` again.
-2. **Held back** (branch `ctree`): assembler and C / C++ run-time code, listed with register interface and how to port it in `tools/port/asm_list.tsv`: to be written by hand.
+2. **By hand** (branch `rhost-port`): what no tree gives, listed in `tools/port/asm_list.tsv` (183 rows). Done: the save packer, the CRT's x87 and `cpuid` parts. Next: the renderer's MMX blitters (`ASSEG`).
 3. **Locals nobody sets:** functions that read a value the tree lost (~28 of the emulator's mismatches).
 4. **DLLs** (branch `rhost-port`): they play like retail; next `--standalone-all`. SchnellTransfer emits and compiles, no scenario reaches it (multiplayer over a network).
 5. **Emulator check** (`tools/port/lockstep.py`): 63 mismatches, 44 unsupported, 25 undefined-data (trees of 13:35): repeat on the current trees, then by cause.

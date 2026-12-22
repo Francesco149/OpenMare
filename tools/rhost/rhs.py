@@ -72,9 +72,10 @@ class Dump:
 RESIDUE = ("volatile-addr", "handle", "stack-ptr", "string-byte", "view-z", "code")     # says nothing about what the code did
 
 
-# code in the SGL's writable section ASSEG: the entries of the ported blitters hold rhost's jumps, and the jump operands that retail's patcher
-# rewrites for the processor stay as they are in the file (docs/findings/sgl-asseg.md)
-PATCHED_CODE = ((0x0508D1E0, 0x0508D58C),)
+# the writable sections ASSEG of the SGL and of AIM: code there holds rhost's jumps, the operands that retail patches stay as they are in the file, and the
+# loop counters and prepared colours between the code (and at 0x5063df0) are retail's alone (docs/findings/sgl-asseg.md).  The arguments are compared.
+PATCHED_CODE = ((0x0508D1E0, 0x0508D58C), (0x050910D8, 0x050910E8), (0x05091114, 0x05099104), (0x05063DF0, 0x05063E20),
+                (0x0515D01C, 0x0515D5A0), (0x0515D5D8, 0x0515DEC6))
 
 
 def classify(da, db, va, a, b):

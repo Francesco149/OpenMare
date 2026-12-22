@@ -1,4 +1,4 @@
-# ASSEG: the blitters of the SGL (0x508d000..0x509a2ba)
+# ASSEG: the drawing code of the SGL (0x508d000..0x509a2ba) and of AIM (0x515d000..0x515dec6)
 
 Hand-written assembler, writable and self-modifying. Every entry is `pushad; call clip; jmp body`; the operand of the `jmp` is rewritten once, at the start, by a
 patcher per family (0x508d1e1, 0x5092fdf, 0x5097bd6, 0x5092dd0, 0x5092174; caller 0x5028bb0) after a look at the CPU flags in 0x506850c (bit 0x800000 MMX, 0x2000000 SSE).
@@ -8,7 +8,8 @@ patcher per family (0x508d1e1, 0x5092fdf, 0x5097bd6, 0x5092dd0, 0x5092174; calle
 What the MMX code does to a channel: products are cut, never rounded (`s c >> 8`), alpha takes the same formula as the colours (the plain code writes 255 there),
 and a blend is `d + ((s - d) a >> 8)`, rounded down.
 
-Checked by `native.py sgl_blit`: random surfaces, odd widths, strides and starts, clipping on and off, the whole target surface and the argument block compared.
+Checked by `native.py sgl_blit | sgl_stretch | sgl_fill | aim_pixels`: random surfaces, odd widths, strides and starts, clipping on and off, the whole target
+surface and the argument block compared; 0 differences. The section's own scratch (loop counters, prepared colours) is not reproduced; `rhs.py` PATCHED_CODE names it.
 
 ## Entries
 
@@ -35,37 +36,54 @@ Checked by `native.py sgl_blit`: random surfaces, odd widths, strides and starts
 | 508d554 | multiply | 8 + palette | 5090566 | 509069e | 50907b0 | no | `sgl_blit.c` |
 | 508d566 | blend by a separate 8-bit alpha plane, times colour | 8 + palette + mask | 50908cc | 5090f45 | - | no | `sgl_blit.c` |
 | 508d578 | as 566 | 8 + palette + mask | 5090afc | 5090f45 | - | yes | `sgl_blit.c` |
-| 50931ff | to read |  | 509352d | 5093629 | - | no | open |
-| 5093211 | to read |  | 5093752 | 5093de5 | 5093f36 | no | open |
-| 5093223 | to read |  | 5093984 | 5093de5 | 5093f36 | no | open |
-| 5093235 | to read |  | 5093b2c | 5093de5 | 5093f36 | no | open |
-| 5093247 | to read |  | 50942e2 | 509440c | - | no | open |
-| 5093259 | to read |  | 5094567 | 509488c | 50949f3 | yes | open |
-| 509326b | to read |  | 5094ba9 | 509488c | 50949f3 | yes | open |
-| 509327d | to read |  | 5094db5 | 509488c | 50949f3 | yes | open |
-| 509328f | to read |  | 509504b | 509522f | 509536f | no | open |
-| 50932a1 | to read |  | 50954b8 | 509565e | 5095768 | no | open |
-| 50932b3 | to read |  | 509587b | 5095aae | 5095c39 | no | open |
-| 50932c5 | to read |  | 5095dcd | 5095f91 | 50960cc | no | open |
-| 50932d7 | to read |  | 5093355 | 5093432 | - | yes | open |
-| 50932e9 | to read |  | 50940d1 | 50941b6 | - | no | open |
-| 50932fb | to read |  | 5096218 | 50963de | 5096563 | no | open |
-| 509330d | to read |  | 50966f1 | 5096830 | 5096980 | no | open |
-| 509331f | to read |  | 5096ad9 | 5096c72 | 5096dc2 | no | open |
-| 5093331 | to read |  | 5096f1b | 509712a | 50972f2 | no | open |
-| 5093343 | to read |  | 50974c3 | 509764b | 50977de | no | open |
-| 5097c4a | to read |  | 5098a5c | 5098d9e | 5098f48 | no | open |
-| 5097c5c | to read |  | 5097c80 | 5097fe9 | 50981a0 | no | open |
-| 5097c6e | to read |  | 5098365 | 50986e0 | 5098897 | yes | open |
+| 50931ff | copy but for the key | 32 | 509352d | - | 5093629 | no | `sgl_stretch.c` |
+| 5093211 | blend by the source alpha, times colour | 32 | 5093752 | 5093de5 | 5093f36 | no | `sgl_stretch.c` |
+| 5093223 | as 211 | 32 | 5093984 | 5093de5 | 5093f36 | no | `sgl_stretch.c` |
+| 5093235 | as 211 | 32 | 5093b2c | 5093de5 | 5093f36 | no | `sgl_stretch.c` |
+| 5093247 | copy but for the key | 8 + palette | 50942e2 | - | 509440c | no | `sgl_stretch.c` |
+| 5093259 | blend, times colour | 8 + palette | 5094567 | 509488c | 50949f3 | yes | `sgl_stretch.c` |
+| 509326b | as 259 | 8 + palette | 5094ba9 | 509488c | 50949f3 | yes | `sgl_stretch.c` |
+| 509327d | as 259 | 8 + palette | 5094db5 | 509488c | 50949f3 | yes | `sgl_stretch.c` |
+| 509328f | add colour x source | 32 | 509504b | 509522f | 509536f | no | `sgl_stretch.c` |
+| 50932a1 | add | 32 | 50954b8 | 509565e | 5095768 | no | `sgl_stretch.c` |
+| 50932b3 | add colour x source | 8 + palette | 509587b | 5095aae | 5095c39 | no | `sgl_stretch.c` |
+| 50932c5 | add | 8 + palette | 5095dcd | 5095f91 | 50960cc | no | `sgl_stretch.c` |
+| 50932d7 | copy | 32 | 5093355 | - | 5093432 | yes | `sgl_stretch.c` |
+| 50932e9 | copy | 8 + palette | 50940d1 | - | 50941b6 | no | `sgl_stretch.c` |
+| 50932fb | multiply by colour x source | 32 | 5096218 | 50963de | 5096563 | no | `sgl_stretch.c` |
+| 509330d | multiply | 32 | 50966f1 | 5096830 | 5096980 | no | `sgl_stretch.c` |
+| 509331f | multiply x 2, saturated | 32 | 5096ad9 | 5096c72 | 5096dc2 | no | `sgl_stretch.c` |
+| 5093331 | multiply by colour x source | 8 + palette | 5096f1b | 509712a | 50972f2 | no | `sgl_stretch.c` |
+| 5093343 | multiply | 8 + palette | 50974c3 | 509764b | 50977de | no | `sgl_stretch.c` |
+| 5097c4a | smooth copy | 32 | 5098a5c | 5098d9e | 5098f48 | no | `sgl_stretch.c` |
+| 5097c5c | smooth multiply | 32 | 5097c80 | 5097fe9 | 50981a0 | no | `sgl_stretch.c` |
+| 5097c6e | smooth multiply x 2 | 32 | 5098365 | 50986e0 | 5098897 | yes | `sgl_stretch.c` |
+
+The entries from 50931ff on stretch: they also take the size in the source (0x508d060) and walk it in 16.16 steps, cut, from half a step in. The last three
+interpolate between four pixels (17.15). Their quirk: the four corners are fetched again only when the fraction did not grow, so a picture that is made smaller
+is drawn here and there from the column before.
 
 ## The rest of the section
 
-| VA | what | state |
+| VA | what | C |
 |---|---|---|
-| 5091154, 5091490, 50920c0 | filled triangle: 5091490 clips and sets up a line of the edge walk; fill mode at 0x508d085 (2, 3, else) and alpha at 0x508d083 choose the loop (opaque, blend, add, ..) | open, reached |
-| 5092174, 5092238, 5092679..5092a71 | a family with its own patcher (four `jmp`s inside one function, by the byte at 0x508d085 and the alpha) | open, reached |
-| 5092dd0, 5092e18 | a patcher (or stub) and a set-up / clip function | open, reached |
-| 5092e18 .. 50977de | second family of rectangles, entries 50931ff..5093343, patcher 5092fdf, clip 5092e18 | open, reached: 5093355, 509488c, 5097a1c |
-| 5097bd6 .. 5099049 | third family, entries 5097c4a, 5097c5c, 5097c6e | open, reached: 50986e0 |
-| 5099994 .. 509a2ba | not read yet | open |
-| AIM 515d000..515dec6 | 8 functions of the image library | open, 1 reached |
+| 5091154, 5091490 | a **line** (IDA's notes call it a triangle): clips, sets up a 32-bit fraction walk; mode at 0x508d085 (2 multiply, 3 add, else blend by the alpha of the colour, 255 = opaque) | `sgl_fill.c`, reached |
+| 5092174, 50921fb, 50920c0 | a filled rectangle, same modes; arguments y, x, h, w at 0x5063de0 | `sgl_fill.c`, reached |
+| 5092fdf, 5097bd6, 5092dd0 | patchers for the processor; 5092dd0 is empty | `sgl_stretch.c` |
+| 5091c65..50920b3 | a second line clipper | not needed: no caller, no pointer, no export |
+| 5092b80..5092dc0 | halving a picture for mipmaps (AIM has its own copy) | not needed: no caller |
+| 5099774..509a2ba | a text drawer for bitmap fonts of 16-bit pixels | not needed: no caller; only its alignment variable 0x5099534 is used by the emitted code |
+
+Quirks: a multiplied rectangle has the two middle pixels of every four changed places (engine-quirks 119); clipped lines begin with half a step in the fraction,
+unclipped ones with none, so the two differ by a pixel here and there.
+
+## AIM (`aim_pixels.c`)
+
+| entry | what | reached |
+|---|---|---|
+| 515d024, 515d04a, 515d04f | halves a picture (colours weighted by alpha), one row, one column | - |
+| 515d630 | patcher | yes |
+| 515d667, 515dde0 | 32 and 24 bits to 16 without alpha; 5-6-5 and 5-5-5 have a loop of their own | - |
+| 515dad7, 515dbe3 | 32 and 24 bits to 16 with alpha | - |
+
+Not needed, no caller: 515d029 (MMX halving), 515d418 (doubling), 515dcc8 (between two 16-bit formats).
