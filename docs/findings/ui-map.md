@@ -468,6 +468,8 @@ A resolution change (800x600, 1024x768, 1280x1024) works headless; the screen is
 | Route panel | stop button x 1238 cycles X (dock) → R (repair only) → - (skip); a click on the TOWN opens the town list ("none" removes the stop). Scroll 1262,482 / 1262,563. More than 10 stops are accepted (11 entered). Goods editor < 328,771 · > 371,771 · set-all 426 · Max 488 · 0 531 · Undo 613 · X 664 |
 | Route File | name list y 528, Load 872,575 · Save 921,575 · Delete 972,575 → Yes 435,560 |
 | Ship pages | Goods 1042 · Crew 1080 · Deck 1127 (y 318). Crew: − 1047 / + 1127 (y 449) then dismiss sailors 1193,449; dismiss captain 1150,557 |
+| Church → Feeding the poor | window vtable 0x679a48; `>` x 553 rows y 593 grain, 613 meat, 633 fish, 653 beer; Deliver 497,736 |
+| City buildings (road, well, …) | pick the row (1150, 415 road · 437 well · 459 mint · 481 school · 503 hospital · 525 chapel), then **build …** 1150,550; houses are placed on the map without that button |
 | Convoy | Create convoy 1168,318 → rows 380,536 (private) / 390,544 (public) → OK 498,579 → town list. With a convoy ship selected: Convoy view 1168, Disband 1210 (on a member: "leave the convoy?" Yes 425,576) |
 | Sailing while repairing | right-click a town → "Repairs will be discontinued": Sail 425,576 / Repair 527,576 |
 | Select a second ship in port | left-click the hull; right-click ANOTHER own ship's hull = Move sailors. Space works ~2 s after a selection; pressed too early it opens the Town ↔ Office window and DESELECTS |

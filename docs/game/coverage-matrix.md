@@ -73,7 +73,7 @@ dispatchers and key handler. Update a row when a scenario is filed.
 | Poor Harvest: start | row 5 | C | rd-missions-start-* |
 | Poor Harvest: played to the end of March | play it | N |  |
 | The Fire: fire and rebuilding | row 6 | P | rd-fire: two houses rebuilt |
-| The Fire: won | rebuild population in 6 months | P | only the loss + continue playing seen (child / rank runs) |
+| The Fire: won | rebuild population in 6 months | C | rd-fire-win (16 Oct 1358, "Mission won") |
 | Black Death: plague weeks | row 7 | P | rd-plague, rd-siege-live: watched, never supplied or healed |
 | Black Death: won / lost | play 4 months | N |  |
 
@@ -97,8 +97,8 @@ dispatchers and key handler. Update a row when a scenario is filed.
 | Click each action building (Lübeck) | town view | C | rd-buildings-tour |
 | Open buildings in every other town type (Kontor town, trading station, river town) | enter from sea map | P | Torun, Cologne, Aalborg, Rostock, Edinburgh partly |
 | Town information (statue) / goods of a foreign town from the sea map | statue / left-click town | P | Lübeck only |
-| House info, rent levels per class | click own house | P | rent never changed |
-| Citizens: click for opinion; travellers on roads | click a person | N |  |
+| House info, rent levels per class | click own house | P | rd-fire-win: half-timbered set to low rent; other classes never |
+| Citizens: click for opinion; travellers on roads | click a person | P | rd-fire-win: a citizen's opinion; travellers never |
 | Own-buildings filter | top bar 960,12 | C | rd-views-survey |
 | Inhabitants panel | top bar 55,14 | C | rd-views-survey |
 | Minimap: move view; toggle town / sea (F5) | minimap | C | rd-views-survey |
@@ -117,7 +117,7 @@ dispatchers and key handler. Update a row when a scenario is filed.
 | Hire / dismiss manager | Total | C | rd-manager |
 | Stock of goods tab | 433 | C | rd-buildings-tour |
 | Stock of weapons tab | 455 | P | rd-weapons-trader |
-| Warehouse tab: required / actual space, hire guards | 477 | N | ui_office 5db010/5dca70 |
+| Warehouse tab: required / actual space, hire guards | 477 | C | rd-fire-win (guards lowered and raised) |
 | Trading Office tab: manager buy / sell / store orders | 499 | C | rd-manager, rd-production-chain |
 | Personal tab: reputation, children | 521 | P | rd-child |
 | Move home town | 543 | N | op 0x3e 53a810 |
@@ -193,7 +193,7 @@ dispatchers and key handler. Update a row when a scenario is filed.
 | Side room: patrol a route (known crash) | Side room | N | save first |
 | Storage rental / goods buyer / donation requests | letters, side room | N |  |
 | Taxi of 3+ towns in order | side room | N |  |
-| Town hall cellar (flavour) | town hall | N |  |
+| Town hall cellar (flavour) | town hall | C | rd-fire-win |
 
 ## Shipyard (2 / 4 / 3)
 
@@ -269,8 +269,8 @@ dispatchers and key handler. Update a row when a scenario is filed.
 
 | feature | how to reach | state | scenario / missing |
 |---|---|---|---|
-| Pray | church 411 | N |  |
-| Feed the poor | 438 | N | ui_church 5c83c0 |
+| Pray | church 411 | C | rd-fire-win |
+| Feed the poor | 438 | C | rd-fire-win (fish, grain, meat, beer; too small a gift) |
 | Donation | 465 | C | rd-social |
 | Extension levels 1-3 | 492 | P | level 1 (rd-patrician-free) |
 | Feast | market square | C | rd-social, rd-marriage |
@@ -287,8 +287,8 @@ dispatchers and key handler. Update a row when a scenario is filed.
 | Half-timbered house | hammer 1165,285 | C | rd-fire |
 | Gabled house | hammer 1165,285 | N |  |
 | Merchant's house | hammer 1165,285 | N |  |
-| Road (drag / single) | hammer 1165,285 | N | op 0x25 5244f0, 5226c0/5241e0 |
-| Well | hammer 1165,285 | N |  |
+| Road (drag / single) | hammer 1165,285 | P | rd-fire-win: "build street" ordered; a dragged stretch not asserted |
+| Well | hammer 1165,285 | C | rd-fire-win |
 | Mint | hammer 1165,285 | N |  |
 | School | hammer 1165,285 | N |  |
 | Hospital (after first wall extension) | hammer 1165,285 | N |  |
