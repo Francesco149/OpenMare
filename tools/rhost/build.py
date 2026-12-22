@@ -51,7 +51,7 @@ P3_FLAGS = ("-std=gnu11 -O2 -fwrapv -fno-strict-aliasing -fno-delete-null-pointe
             "-mincoming-stack-boundary=2 -ffunction-sections -fno-asynchronous-unwind-tables -fno-common -fno-builtin "
             "-fno-inline-functions -fno-inline-small-functions -fno-inline-functions-called-once -fno-partial-inlining "
             "-fno-ipa-ra -fno-ipa-cp -fno-ipa-sra -fno-ipa-icf -fno-ipa-pure-const -fno-ipa-modref -fno-ipa-reference "
-            "-fno-ipa-bit-cp -fno-ipa-vrp -fno-ipa-stack-alignment "
+            "-fno-ipa-bit-cp -fno-ipa-vrp -fno-ipa-stack-alignment -fno-reorder-blocks-and-partition "
             "-Wno-int-conversion -Wno-incompatible-pointer-types").split()
 LDF = ["-Wl,--image-base,0x200000", "-Wl,--large-address-aware", "-Wl,--disable-dynamicbase", f"-Wl,-T,{H}/rhost.x", "-static-libgcc"]
 LIBS = "-luser32 -lgdi32 -lwinmm -ladvapi32 -lws2_32".split()

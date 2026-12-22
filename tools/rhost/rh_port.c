@@ -183,7 +183,7 @@ static long select_rows(const char *sel, int mode, int depth)
         if (mode == PM_OFF) return 0;                       /* an exclusion of something not ported yet */
         rh_fatal("--port: no row named %s (%d rows)", sel, g_nprow);
     }
-    for (int i = 0; i < g_nprow; i++) if (!g_prow[i].is_test && g_prow[i].va >= a && g_prow[i].va <= b) { set_mode(&g_prow[i], mode); n++; }
+    for (int i = 0; i < g_nprow; i++) if ((!g_prow[i].is_test || (g_prow[i].is_test == 2 && mode == PM_OFF)) && g_prow[i].va >= a && g_prow[i].va <= b) { set_mode(&g_prow[i], mode); n++; }
     return n;
 }
 
@@ -267,7 +267,7 @@ static int imm_opcode(const uint8_t *p, const uint8_t *lo)     /* p = an imm32: 
     if (AT(4) && p[-4] == 0xC7 && p[-3] == 0x44) return 1;                                      /* [sib+d8] */
     if (AT(6) && p[-6] == 0xC7 && (p[-5] == 0x05 || (p[-5] >= 0x80 && p[-5] < 0x88 && p[-5] != 0x84))) return 1;    /* [d32]; [r+d32] */
     if (AT(7) && p[-7] == 0xC7 && p[-6] == 0x84) return 1;                                      /* [sib+d32] */
-    /* cmp x,imm32: a stored pointer (redirected) is compared with it (0x48850b, 0x494de4: another frame hash without) */
+    /* cmp x,imm32: a stored pointer (redirected) is compared with it (0x48850b, 0x494de4) */
     if (AT(1) && p[-1] == 0x3D) return 1;                                                             /* eax */
     if (AT(2) && p[-2] == 0x81 && (p[-1] >= 0xF8 || (p[-1] >= 0x38 && p[-1] < 0x40 && p[-1] != 0x3C && p[-1] != 0x3D))) return 1;   /* r; [r] */
     if (AT(3) && p[-3] == 0x81 && p[-2] >= 0x78 && p[-2] < 0x80 && p[-2] != 0x7C) return 1;           /* [r+d8] */
@@ -302,7 +302,7 @@ static void redirect_refs(void)
             if (r < 0) continue;
             /* a number can spell a VA. Three printable characters + NUL (a string's tail): a neighbour must be a code
              * pointer (a table). A lone dword: only for a 16-aligned entry (0x672d7c, a table of 16-bit numbers 003b 005a,
-             * read as the listing's bogus function 0x5a003b: other pixels, another rng) */
+             * read as the listing's bogus function 0x5a003b: another rng) */
             const uint8_t *c = (const uint8_t *)p;
             if (g_prow[r].va & 15) {
                 int code = 0;

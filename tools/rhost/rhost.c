@@ -993,8 +993,13 @@ static void parse(int argc, char **argv)
     O.tail = 150; O.log_every = 500; O.quiet = 1; O.creep_after = 5000; O.stall_wall_ms = 60000; O.trap_max = 50;
     O.screen_w = 1280; O.screen_h = 1024;
     for (int i = 1; i < argc; i++) {
-        const char *a = argv[i];
-        #define ARG() (i + 1 < argc ? argv[++i] : (usage(), (char *)0))
+        const char *a = argv[i], *val = NULL;
+        char opt[64];
+        if (!strncmp(a, "--", 2) && strchr(a, '=') && strchr(a, '=') - a < (long)sizeof opt) {    /* --opt=value */
+            val = strchr(a, '=') + 1;
+            snprintf(opt, sizeof opt, "%.*s", (int)(val - 1 - a), a); a = opt;
+        }
+        #define ARG() (val ? (char *)val : i + 1 < argc ? argv[++i] : (usage(), (char *)0))
         if (!strcmp(a, "--exe")) O.exe = ARG();
         else if (!strcmp(a, "--game")) O.gamedir = ARG();
         else if (!strcmp(a, "--run")) O.rundir = ARG();
