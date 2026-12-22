@@ -39,7 +39,7 @@ def simd():
     """the helpers src/p3/p3simd.h defines"""
     global _SIMD
     if _SIMD is None:
-        _SIMD = set(re.findall(r"^#define (_m\w+|_Inter\w+|_bit\w+|__debugbreak)\(", open(os.path.join(ROOT, "src", "p3", "p3simd.h")).read(), re.M))
+        _SIMD = set(re.findall(r"^#define (_m\w+|_Inter\w+|_bit\w+|__debugbreak|__rdtsc)\(", open(os.path.join(ROOT, "src", "p3", "p3simd.h")).read(), re.M))
     return _SIMD
 
 
@@ -149,10 +149,15 @@ class DB:
         p = os.path.join(self.dir, "keeps.tsv")
         return {self.at(x) for l in list(open(p))[1:] for x in l.split("\t")[2].split(",")} if os.path.exists(p) else set()
 
+    def exceptions(self):
+        """handler, catch, unwind (tools/port/spsolve.py, eh.tsv)"""
+        p = os.path.join(self.dir, "eh.tsv")
+        return {self.at(l.split("\t")[0]): l.split("\t")[1].strip() for l in list(open(p))[1:]} if os.path.exists(p) else {}
+
     def conventions(self):
         """`__usercall`: arguments the decompiler saw in al, bl, st0, the carry flag ..  Compiled code only takes ecx, edx and the stack: the
         others are reads of registers nobody set, and leave the prototype (keep = the argument positions that stay).  Hand-written assembler
-        and the CRT's helpers (REGCALL, library functions) do take them: C cannot, `regcall` holds them and their callers back."""
+        and the CRT's helpers (library functions) do take them: C cannot, `regcall` holds them and their callers back."""
         self.keep, self.regcall, self.thunkthis = {}, set(), {}
         hi = self.lib()
         for va, r in self.F.items():         # `jmp method`: ecx goes through, the decompiler shows a __stdcall and a `this` nobody set
@@ -167,12 +172,15 @@ class DB:
             f = self.T[t] if t is not None and t >= 0 else {}
             if f.get("k") != "func" or (f["cc"] & 0xf0) not in (0xd0, 0xe0, 0xf0):
                 continue
-            if va >= hi or r["lib"] or va in REGCALL.get(self.target, ()):
+            hand = va in BYHAND.get(self.target, ())
+            if (va >= hi or r["lib"]) and not hand:
                 self.regcall.add(va)
                 continue
             loc = [a["loc"] for a in f["args"]]
             reg = {l[1]: i for i, l in enumerate(loc) if l[0] == "r" and l[1] in (1, 2) and max(self.T[f["args"][i]["t"]]["sz"], 1) <= 4}
             ecx, edx = reg.get(1), reg.get(2) if 1 in reg else None
+            if hand:
+                ecx = edx = None
             keep = [i for i in (ecx, edx) if i is not None] + [i for i, l in enumerate(loc) if l[0] == "s"]
             n = dict(f, args=[f["args"][i] for i in keep])
             n["cc"] = 0x70 if edx is not None else 0x80 if ecx is not None else 0x50 if r["argsize"] else 0x30
@@ -522,6 +530,7 @@ class Fn:
         self.used = collections.Counter()
         self.tmp = 0
         self.names()
+        self.rooms_only()
         self.escape()
 
     def issue(self, kind, what=""):
@@ -538,9 +547,51 @@ class Fn:
             used.add(n)
             self.vn.append(n)
 
+    def rooms_only(self):
+        """`push ecx; mov ecx, esp; push text; call CString::CString`: the push only makes room for an object passed by value, the
+        constructor fills it.  The tree stores a register nobody set there: nothing is lost.  → self.room, the variables only read so"""
+        def bare(a):
+            while a[0] == "cast":
+                a = a[3]
+            return a
+        reads, rooms = collections.Counter(), collections.Counter()
+
+        def walk(n):
+            if not isinstance(n, list):
+                return
+            if n and isinstance(n[0], str) and len(n) >= 4:
+                if n[0] == "expr" and isinstance(n[3], list) and n[3][0] == "asg" and bare(n[3][4])[0] == "var":
+                    i, x = bare(n[3][4])[3], n[3][3]
+                    while x[0] in ("idx", "memref"):
+                        x = x[3]
+                    if self.lv[i].get("reg") in (8, 12, 16) and x[0] == "var" and "stk" in self.lv[x[3]] and self.makes_room(n[3][1]):
+                        rooms[i] += 1
+                if n[0] == "var":
+                    reads[n[3]] += 1
+            for c in n:
+                walk(c)
+        walk(self.r["body"])
+        self.room = {i for i, n in rooms.items() if n == reads[i]}
+
+    def makes_room(self, ea):
+        """is the instruction at ea a `push` of a register whose place the next instructions take the address of?"""
+        b = self.db.code(ea, 28)
+        if not b or b[0] not in (0x50, 0x51, 0x52):
+            return False
+        import capstone
+        if not hasattr(DB, "md"):
+            DB.md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_32)
+        for k, i in enumerate(DB.md.disasm(b[1:], ea + 1)):
+            if i.mnemonic == "mov" and i.op_str.endswith(", esp"):
+                return True
+            if k > 6 or i.mnemonic in ("push", "pop", "call") or i.mnemonic[0] == "j":
+                return False
+        return False
+
     def escape(self):
         """which locals have their address taken; which must share one frame struct (see the module docstring)"""
         esc = set()
+        self.refs = collections.Counter()
         T = self.ty
 
         def base(e):
@@ -560,6 +611,8 @@ class Fn:
                         esc.add(n[3])
                     return
                 if n[0] == "ref":
+                    if n[3][0] == "var":
+                        self.refs[n[3][3]] += 1
                     b = base(n[3])
                     if b is not None:
                         esc.add(b)
@@ -714,7 +767,9 @@ class Fn:
         orphan = {i for i, v in enumerate(self.lv) if "stk" in v and not v.get("arg") and self.used[i] and i not in first and i not in esc}
         self.frame = {}          # var index -> "fr.name"
         self.clusters = []
-        stk = sorted((v["stk"], i) for i, v in enumerate(self.lv) if "stk" in v and not v.get("arg") and v["n"] != "retaddr")
+        # `p >= &retaddr`: the end of the array in front of it
+        self.ends = {i for i, v in enumerate(self.lv) if v["n"] == "retaddr" and i in esc and self.used[i] == self.refs[i]}
+        stk = sorted((v["stk"], i) for i, v in enumerate(self.lv) if "stk" in v and not v.get("arg") and (v["n"] != "retaddr" or i in self.ends))
         # after a real alloca (its size is no constant) the array at the bottom of the frame is what esp points at: the new block
         self.sp = next((i for o, i in stk if self.vn[i] and T.k(self.lv[i]["t"]) == "arr"), None) if self.allocas(self.r["body"]) else None
         if self.sp is not None:
@@ -727,7 +782,7 @@ class Fn:
             while k < len(group):
                 o, i = group[k]
                 big = T.k(self.lv[i]["t"]) in ("struct", "union") or (T.k(self.lv[i]["t"]) == "arr" and T.sz(self.lv[i]["t"]) >= 64)
-                if i not in esc or big and room[i] <= self.size(i):
+                if i not in esc or big and room[i] <= self.size(i) and not (k + 1 < len(group) and group[k + 1][1] in self.ends):
                     k += 1
                     continue
                 run, end = [(o, i)], o + max(self.size(i), 1, room[i])
@@ -1653,7 +1708,8 @@ class Fn:
                     return "*(%s)&%s" % (self.pt(pt), self.p(t, 14))
                 self.issue("struct argument")
             return self.p(t, 2)
-        if (ps[0] == "p") != (h[0] in ("p", "a", "fn")) and t[0] != "0" or ps[0] == "p" and (not ty.same(pt, a[2]) or h[0] == "fn"):
+        if (ps[0] == "p") != (h[0] in ("p", "a", "fn")) and t[0] != "0" or ps[0] == "p" and (not ty.same(pt, a[2]) or h[0] == "fn"
+                or a[0] == "ref" and a[3][0] in ("memptr", "memref") and "char" in ty.T[pt]["s"]):      # (kb/types.h says char where the rest says int8_t)
             return self.cast(pt, t)
         return self.p(t, 2)
 
@@ -1856,6 +1912,8 @@ class Fn:
         for i in range(len(r["argidx"]), len(f["args"])):
             args.append(ty.param(f["args"][i]["t"], 0, "unused%d" % i))
         cc = f["cc"] & 0xf0
+        if self.va in BYHAND.get(self.db.target, ()):
+            self.issue("asm", "whole registers saved around code with its arguments in globals")
         if self.va in self.db.regcall:
             self.issue("register arguments")
         nreg = {0x80: 1, 0x70: 2}.get(cc, 0)
@@ -1865,8 +1923,13 @@ class Fn:
             stackbytes += (max(ty.sz(a["t"]), 1) + 3) & ~3 if ty.k(a["t"]) != "arr" else 4
         if any(a <= x < b for x in self.db.sites for a, b in r["chunks"]):
             for i, v in enumerate(self.lv):
-                if v.get("reg") in (12, 16) and self.used[i] and i not in self.written and i not in self.esc and i not in seen:
+                if v.get("reg") in (12, 16) and self.used[i] and i not in self.written and i not in self.esc and i not in seen and i not in self.room \
+                        and re.search(r"\b%s\b" % self.vn[i], "\n".join(body)):       # (it may have been an argument that went)
                     self.issue("ecx / edx of a call lost", self.vn[i])
+        for i, v in enumerate(self.lv):
+            if self.used[i] and i not in self.written and i not in self.esc and i not in seen and i not in self.room and i not in self.frame and v["n"] != "retaddr" \
+                    and ("ecx / edx of a call lost", self.vn[i]) not in self.issues and re.search(r"\b%s\b" % self.vn[i], "\n".join(body)):
+                self.issue("local nobody sets", "%s in %s" % (self.vn[i], "reg %s" % v["reg"] if "reg" in v else "stk %s" % v.get("stk")))
         for i in r.get("st0", []):         # st0 "at the entry" is the result of a call in here whose prototype says void
             if re.search(r"\b%s\b" % self.vn[i], "\n".join(body)):
                 self.issue("float result lost", self.vn[i])
@@ -1877,7 +1940,7 @@ class Fn:
         for i, v in enumerate(self.lv):
             if i in seen or i in self.frame or not self.used[i]:
                 continue
-            if v["n"] == "retaddr":
+            if v["n"] == "retaddr" and i not in self.ends:
                 self.issue("retaddr")
             q = " = {0}" if False else ""
             dec.append("    %s%s;" % (ty.decl(v["t"], self.vn[i]), q))
@@ -2058,7 +2121,8 @@ LIB = {"p3": 0x630000, "sgl": 0x502fc81, "archiver": 0x10005f30, "aim": 0x100111
 
 
 # hand-written assembler below LIB: takes arguments in registers
-REGCALL = {"sgl": {0x5091154, 0x502c3c8}}
+# assembler between pushal and popal that reads no register at its entry (arguments in globals): its callers are plain C, the body is not
+BYHAND = {"sgl": {0x5091154, 0x502c3c8}}
 
 
 def main():
@@ -2082,7 +2146,12 @@ def main():
             if fn.endswith(".c"):
                 manual |= {int(x, 16) for x in re.findall(r"^PORT_MANUAL\(0x([0-9a-fA-F]+)\)", open(os.path.join(md, fn)).read(), re.M)}
     hi = int(a.hi, 16) if a.hi else db.lib()
-    vas = [va for va, r in db.F.items() if r["has"] and va < hi and va not in manual]
+    # what only the exception machinery enters works in another function's frame: no function C could express, and nothing calls it
+    eh = db.exceptions()
+    vas = [va for va, r in db.F.items() if r["has"] and va < hi and va not in manual and va not in eh]
+    out_eh = sorted(va for va in eh if va < hi and va in db.F)
+    if out_eh and not a.stdout:
+        print("exception glue, not emitted: %d %s" % (len(out_eh), " ".join("%x" % v for v in out_eh)))
     if a.only:
         sel = set()
         for q in a.only.split(","):
