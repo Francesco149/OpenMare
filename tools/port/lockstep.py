@@ -347,6 +347,9 @@ def make_meta(src, key, out):
     for k, v in sorted(g["imports"].items()):
         p = tk.proto(v["t"]) or (0, 0, "i4", [])
         L.append("I %s %s %s" % (k, pstr(p), v["n"]))
+    # text in .data, which the tree may have put into the C as a constant: it is what it is
+    for m in re.finditer(rb"(?<=\0)[\t\n\r\x20-\x7e]{4,}\0", bytes(img[da[1] - BASE:da[1] - BASE + len(da[3])])):
+        L.append("Z %x %x" % (da[1] + m.start(), len(m.group(0))))
     for k, v in sorted(g["globals"].items()):
         t = tk.one(v["t"])
         if t[0] in "pf" and not v["code"] and v["t"] >= 0 and T[v["t"]]["k"] != "arr":
