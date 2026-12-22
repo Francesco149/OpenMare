@@ -35,9 +35,9 @@ CFLAGS = ("-std=gnu11 -O2 -fwrapv -fno-strict-aliasing -fno-delete-null-pointer-
           "-frounding-math -fno-omit-frame-pointer -Wno-int-conversion").split()
 # what makes interception reliable: a section per function, no call turned into a loop, no knowledge about a callee's body (noipa, below)
 XFLAGS = "-w -ffunction-sections -fdata-sections -fno-optimize-sibling-calls -fno-asynchronous-unwind-tables -fmax-errors=0".split()
-PORT_BASE = 0x60000000
-NATIVE = re.compile(r"^_*(ftol|allmul|alldiv|aulldiv|allrem|aullrem|allshl|allshr|aullshr|alloca_probe|chkstk|EH_prolog)$")
-STRFN = re.compile(r"^_*(memcpy|memmove|memset|memcmp|strlen|strcpy|strcat|strcmp|strncpy|strncmp|strncat|strchr|strrchr|strstr)$")
+PORT_BASE = 0x6b3d0000
+NATIVE = re.compile(r"^_*(ftol|allmul|alldiv|aulldiv|allrem|aullrem|allshl|allshr|aullshr|alloca_probe|chkstk|EH_prolog|LeadUp\d|LeadDown\d|CopyUp\d?|CopyDown\d?|UnwindUp\d|UnwindDown\d|CopyUnwind\w+|TrailUp\d|TrailDown\d)(_\d+)?$")
+STRFN = re.compile(r"^_*(memcpy|memmove|memset|memcmp|strlen|strcpy|strcat|strcmp|strncpy|strncmp|strncat|strchr|strrchr|strstr)(_\d+)?$")
 
 
 def sh(*a, **k):
@@ -227,7 +227,7 @@ def meta():
         if img[o:o + 2] == b"\xff\x25":
             t = struct.unpack_from("<I", img, o + 2)[0]
             if t in slots:
-                L.append("T %x %x" % (va, 0x70000000 + 16 * slots[t]))
+                L.append("T %x %x" % (va, 0x73c50000 + 16 * slots[t]))
     open(os.path.join(W, "meta.txt"), "w").write("\n".join(L) + "\n")
     rb = {va: hashlib.sha1(b"".join(bytes(img[a - 0x400000:b - 0x400000]) for a, b in f["chunks"])).hexdigest()[:16] for va, f in funcs.items()}
     i = {"key": key, "funcs": funcs, "bytes": rb, "sites": sites}

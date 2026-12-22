@@ -25,9 +25,9 @@ typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32; typedef uint64_t
 /* ---------------------------------------------------------------- address space */
 #define IMG_LO  0x400000u
 static u32 TEXT_LO, TEXT_HI, DATA_LO, DATA_HI, IMG_HI;
-#define STUB    0x6f000000u          /* exec: `fld tbyte [STUB+0x40]`; RET is where the function under test returns to */
+#define STUB    0x6f7b1000u          /* exec: `fld tbyte [STUB+0x40]`; RET is where the function under test returns to */
 #define RET     (STUB + 0x100)
-#define IMPBASE 0x70000000u          /* fake addresses of the imports */
+#define IMPBASE 0x73c50000u          /* fake addresses of the imports */
 #define STK_LO  0x7a000000u
 #define STK_SZ  0x00100000u
 #define ESP0    0x7a0f0000u
@@ -35,7 +35,7 @@ static u32 TEXT_LO, TEXT_HI, DATA_LO, DATA_HI, IMG_HI;
 #define GDT     (TEB + 0x800)
 #define ARENA   0x10000000u          /* objects: 4096 pages; an object starts at a page */
 #define APAGES  4096u
-static u32 PORT_LO = 0x60000000u, PORT_HI;
+static u32 PORT_LO = 0x6b3d0000u, PORT_HI;
 
 static u8 *M;                        /* the 4 GB */
 static u32 *ltag;                    /* per 64-byte line: the epoch it was filled in */
@@ -257,7 +257,7 @@ static inline void touchn(u32 a, int n) { touch(a); if (((a + n - 1) ^ a) >> 6) 
 
 /* ---------------------------------------------------------------- the event log of the reference run */
 typedef struct { u32 addr, val, pc; u8 undef; } D;
-typedef struct { u8 frame, arg, sz, soft; u32 off, val; u32 key; } Fx;       /* a callee's write: through argument `arg`, or at `off` */
+typedef struct { u8 frame, arg, sz, soft, had; u32 off, val; u32 key; } Fx;       /* a callee's write: through argument `arg`, or at `off` */
 typedef struct {
     u32 target, site, sp; const Proto *pr; u8 nd, isret, fret;
     u32 d[40]; u32 m[40]; Par *t[40];  /* argument dwords, defined bits, type */
@@ -277,19 +277,19 @@ typedef struct { int ev, arg, at, n; } Snap;
 static Snap snap[8000]; static int nsnap;
 
 typedef struct { int kind; int ev; u32 addr, r, p, rpc, ppc; char txt[200]; } MM;
-enum { MM_NONE, MM_TARGET, MM_ARG, MM_MEM, MM_EXTRA, MM_MISSING, MM_RET, MM_ESP, MM_SAVED, MM_X87, MM_FAULT, MM_HANG, MM_POINTEE, MM_UNINIT, MM_RETMEM };
+enum { MM_NONE, MM_TARGET, MM_ARG, MM_MEM, MM_EXTRA, MM_MISSING, MM_RET, MM_ESP, MM_SAVED, MM_X87, MM_FAULT, MM_HANG, MM_POINTEE, MM_UNINIT, MM_RETMEM, MM_PROTO };
 static const char *MMN[] = {"none", "call-target", "call-arg", "memory", "extra-call", "missing-call", "return-value", "stack-pop", "saved-register", "x87-state", "fault", "hang", "frame-object",
-                            "frame-uninit", "memory-at-return"};
+                            "frame-uninit", "memory-at-return", "prototype"};
 static MM mm;
 
 /* ---------------------------------------------------------------- run state */
-enum { ST_NONE, ST_CALL, ST_BUDGET, ST_WILD, ST_LOG, ST_SMASH, ST_MM, ST_FAULT, ST_UNSUP, ST_OK };
+enum { ST_NONE, ST_CALL, ST_BUDGET, ST_WILD, ST_LOG, ST_SMASH, ST_MM, ST_FAULT, ST_UNSUP, ST_OK, ST_PROTO };
 static Func *fn; static u32 entry;
 static int marked;                   /* values retail itself does not define */
 static int side, cmpmode /* 1 compare; 2 retail again with other garbage: mark what changes as undefined */, stopr, tracing, verbose; static u32 stoppc; static u64 nblk, budget; static u32 nmem; static u32 curpc, lastown;
 static u32 wl[ND], wlpc[ND]; static int nwl;           /* dword addresses written since the last event */
-static char unsup[200];
-static u32 argtop;
+static char unsup[200]; static int chkoob;
+static u32 argtop, protoat;
 typedef struct { u32 k, gen, v, pc; u8 undef; } Sh;
 #define SHN (1 << 18)
 static Sh *sh; static u32 shgen;     /* the reference's memory, on top of the initial contents */
@@ -348,6 +348,7 @@ static void h_mem(uc_engine *u, uc_mem_type t, u64 a64, int n, int64_t val, void
         if (isframe(a)) {
             if (verbose > 1) vsay("%08x    local%d [%+d] = %llx", curpc, n * 8, (int)(a - ESP0), (unsigned long long)(n < 8 ? val & ((1ull << (8 * n)) - 1) : (u64)val));
             for (int i = 0; i < n; i++) sinit[a - STK_LO + i] = epoch;
+            if (side == 0 && a >= argtop && a < ESP0 + 128 && nblk) { protoat = a - ESP0; stopr = ST_PROTO; uc_emu_stop(u); return; }
             if (a + n > ESP0 && nblk) { if (a < ESP0 + 4 || a + n > argtop) { stopr = ST_SMASH; uc_emu_stop(u); } }
             return;
         }
@@ -357,6 +358,7 @@ static void h_mem(uc_engine *u, uc_mem_type t, u64 a64, int n, int64_t val, void
         u32 w = a & ~3u, e = (a + n - 1) & ~3u;
         for (;; w += 4) { if (!nwl || wl[nwl - 1] != w) { wlpc[nwl] = curpc; wl[nwl++] = w; } else wlpc[nwl - 1] = curpc; if (w == e) break; }
         if (verbose) vsay("%08x  write%d [%08x] = %llx", curpc, n * 8, a, (unsigned long long)(n < 8 ? val & ((1ull << (8 * n)) - 1) : (u64)val));
+    } else if (side == 0 && a >= argtop && a < ESP0 + 128) { if (!tracing && !chkoob) { protoat = a - ESP0; stopr = ST_PROTO; uc_emu_stop(u); }
     } else if (side == 0 && isframe(a) && a < ESP0) {
         int un = 0;
         for (int i = 0; i < n; i++) un |= sinit[a - STK_LO + i] != epoch;
@@ -469,7 +471,7 @@ static void effects(Ev *e)           /* invent what the callee does to memory */
     u32 h = mix(seed ^ 0xfeed, e->siteidx * 64 + occ[e->siteidx & 4095]);
     int on = mix(seed, 0xeff) % 10 < 6, w = 0;
     u32 kb = (e->siteidx & 0x3ffff) << 12;
-#define PUT(fr, ar, of, va_, n) do { if (nfx_ < NFX) fx[nfx_++] = (Fx){fr, ar, n, 0, of, va_, kb | (w << 4 & 0xff00) | MIN(occ[e->siteidx & 4095], 15u) << 4 | (w & 15)}; w++; } while (0)
+#define PUT(fr, ar, of, va_, n) do { if (nfx_ < NFX) fx[nfx_++] = (Fx){fr, ar, n, 0, 0, of, va_, kb | (w << 4 & 0xff00) | MIN(occ[e->siteidx & 4095], 15u) << 4 | (w & 15)}; w++; } while (0)
 #define EKEY() (K_EFF | kb | MIN(occ[e->siteidx & 4095], 15u) << 4 | (w & 15) | (w >> 4 & 15) << 8)
     for (int k = 0; k < e->nd; k++) {
         u32 p = e->d[k]; const Par *t = e->t[k];
@@ -494,11 +496,14 @@ static void effects(Ev *e)           /* invent what the callee does to memory */
     if (on && !fn->pr.special && fn->pr.cc == 0x80 && mix(h, 6) % 3 == 0) { u32 a = ev[0].ecx; (void)a; }
     e->f1 = nfx_;
 }
+static int nosoft, usedsoft;
 static void apply_fx(const Ev *e, const Ev *here)
 {
+    if (!cmpmode) for (int i = e->f0; i < e->f1; i++) if (fx[i].frame && fx[i].soft && isframe(here->d[fx[i].arg])) { fx[i].had = 0; for (int j = 0; j < fx[i].sz; j++) fx[i].had |= (sinit[here->d[fx[i].arg] + fx[i].off + j - STK_LO] == epoch) << j; usedsoft |= fx[i].had != (1 << fx[i].sz) - 1; }
     for (int i = e->f0; i < e->f1; i++) {
         Fx *x = &fx[i];
-        if (x->frame) { u32 b = here->d[x->arg]; if (isframe(b)) for (int j = 0; j < x->sz; j++) if (!x->soft || sinit[b + x->off + j - STK_LO] != epoch) poke(b + x->off + j, x->val >> 8 * j, 1); }
+        if (x->soft && nosoft) continue;
+        if (x->frame) { u32 b = here->d[x->arg]; if (isframe(b)) for (int j = 0; j < x->sz; j++) if (cmpmode == 1 && side == 1 ? !x->soft || !(x->had >> j & 1) : !x->soft || sinit[b + x->off + j - STK_LO] != epoch) poke(b + x->off + j, x->val >> 8 * j, 1); }
         else { poke(x->off, x->val, x->sz); if (cmpmode) for (u32 w = x->off & ~3u; w < x->off + x->sz; w += 4) { Sh *s = shget(w, 1); s->v = rd32(w); s->pc = 0; s->undef = 0; } }
     }
 }
@@ -545,7 +550,8 @@ static const Proto *proto_of(u32 target, u32 retaddr, u32 *siteea, int *pop, int
     u32 ea = 0;
     if (retaddr == RET) {            /* a tail jump */
         int i = lastown ? inidx[lastown - TEXT_LO] - 1 : -1;
-        if (i >= 0) { while (i + 1 < nin && !in[i].isjmp && in[i + 1].a == in[i].a + in[i].len) i++; ea = in[i].a; }
+        while (i >= 0 && !in[i].isjmp) i = inidx[in[i].a + in[i].len - TEXT_LO] - 1;
+        if (i >= 0) ea = in[i].a;
     } else for (int l = 2; l < 8; l++) { u32 q = retaddr - l; if (q - TEXT_LO < TEXT_HI - TEXT_LO && inidx[q - TEXT_LO] && in[inidx[q - TEXT_LO] - 1].iscall && in[inidx[q - TEXT_LO] - 1].len == l) { ea = q; break; } }
     *siteea = ea;
     Site *s = bfind(S, nS, sizeof *S, ea);
@@ -701,6 +707,7 @@ static int run(uc_engine *u, uc_context *c, int sd, int cmp, const Input *in_, u
     if (!cmp) {
         Ev *e = &ev[nev]; memset(e, 0, sizeof *e); e->isret = 1; sync_ref(e); e->f0 = e->f1 = nfx_; nev++;
         reax = r[0]; redx = r[2]; memcpy(rst, out.st0, 10); rcw = out.cw; rtop = top; rmask = dmask = ~0u; rfund = 0;
+        if (r[4] != ESP0 + 4 + MAX(pr->pop, 0) && r[4] >= ESP0 + 4 && r[4] <= ESP0 + 68 && !(r[4] & 3) && r[3] == save0[0] && r[5] == save0[1] && r[6] == save0[2] && r[7] == save0[3]) { protoat = r[4]; return stopr = ST_PROTO; }
         if (r[4] != ESP0 + 4 + MAX(pr->pop, 0) || r[3] != save0[0] || r[5] != save0[1] || r[6] != save0[2] || r[7] != save0[3]) { snprintf(unsup, sizeof unsup, "retail returns with esp %+d (expected %d) / changed saved registers", (int)(r[4] - ESP0 - 4), pr->pop); return stopr = ST_UNSUP; }
         return ST_OK;
     }
@@ -907,7 +914,7 @@ static long double fpval(const cs_x86_op *o, const u32 *r, int isint)
 #define FT(i) ft[(ftop - 1 - (i)) & 15]
 static void fpush(Tn t) { ftop++; FT(0) = t; }
 /* an index that leaves its array in the frame reads what the compiler happened to put there: not a state to compare */
-static int chkoob, oob; static Var *fnv;
+static int oob; static Var *fnv;
 static int varat(int o) { for (int i = 0; fnv && i < fnv->n; i++) if (o >= fnv->o[i] && o < fnv->o[i] + fnv->z[i]) return i; return -1; }
 static void checkoob(const In *n, const u32 *r)
 {
@@ -1034,6 +1041,7 @@ static int trace(const Input *i)
 /* ---------------------------------------------------------------- one function: the campaign */
 static int noob, nundefp, nruns, nseeds, npass, nundef, nbud, nsmash, nfault, nmm, nportundef;
 static int MAXRUN = 3000, MAXTR = 60;
+static Learn flearn[LN]; static OutSz fosz[256]; static int fnosz;       /* what was known when it happened: part of the state */
 static MM first; static Input firstin; static int fdiag;
 typedef struct { Input i; int traced; } Q; static Q *q; static int nq;
 static u32 pcs[2][20];
@@ -1045,6 +1053,32 @@ static int covmerge(int commit)      /* blocks this run reached; commit: into th
     return n;
 }
 static void covclear(void) { for (int i = 0; i < nblkS; i++) if (covrun[blk[i] - TEXT_LO] == 2) covrun[blk[i] - TEXT_LO] = 1; }
+static int judge(const Input *i, int r, int *newcov)
+{
+    MM keep = mm;
+    /* does retail itself depend on what nobody defined?  run it again with other garbage and leave out what changes */
+    run(UF, CF, 0, 0, i, 0, 4000); covclear(); marked = 0;
+    int d = run(UF, CF, 0, 2, i, 0x51a7, 8000);
+    if (d == ST_MM || d == ST_SMASH || (r == ST_OK) != (d == ST_OK)) { nundef++; return 0; }
+    if (marked) {
+        run(UF, CF, 0, 2, i, 0x9c3b, 8000);       /* a byte may agree by chance */
+        int c = run(UF, CF, 1, 1, i, 0, 100000);
+        if (c == ST_OK) { npass++; nundefp++; covclear(); run(UF, CF, 0, 0, i, 0, 4000); *newcov = covmerge(1); return 1; }
+        if (mm.kind) keep = mm; else { nundef++; return 0; }
+    }
+    chkoob = 1; oob = 0; run(UT, CT, 0, 0, i, 0, 6000); chkoob = 0;
+    if (oob) { nundef++; noob++; return 0; }
+    if (!nosoft) {                   /* does it need the bytes a callee was only guessed to write? */
+        usedsoft = 0; run(UF, CF, 0, 0, i, 0, 4000);
+        if (usedsoft) { nosoft = 1; int v = judge(i, r, newcov); nosoft = 0; return v; }
+    }
+    int pu;
+    { Input t = *i; run(UF, CF, 1, 1, &t, 0x51a7, 100000); pu = mm.kind != keep.kind || mm.ev != keep.ev || mm.p != keep.p; }
+    if (pu) nportundef++;
+    nmm++;
+    if (!first.kind || (first.kind == MM_UNINIT && keep.kind != MM_UNINIT)) { first = keep; firstin = *i; fdiag = pu; memcpy(flearn, learn[0], sizeof flearn); memcpy(fosz, osz[0], sizeof fosz); fnosz = nosz[0]; }
+    return -1;
+}
 /* 1 = pass, 0 = nothing learnt, -1 = mismatch */
 static int one(const Input *i, int *newcov)
 {
@@ -1052,6 +1086,13 @@ static int one(const Input *i, int *newcov)
     covclear();
     int r = run(UF, CF, 0, 0, i, 0, 4000);
     if (r == ST_UNSUP) return -2;
+    if (r == ST_PROTO) {
+        mm.kind = 0;
+        if (protoat > 0x10000) setmm(MM_PROTO, 0, 0, protoat - ESP0 - 4, fn->pr.pop, "retail pops %d bytes, its prototype %d", protoat - ESP0 - 4, fn->pr.pop);
+        else setmm(MM_PROTO, 0, protoat, 0, 0, "retail uses argument bytes at +%d, its prototype ends at +%d", protoat - 4, argtop - ESP0 - 4);
+        if (!first.kind) { first = mm; firstin = *i; memcpy(flearn, learn[0], sizeof flearn); fnosz = 0; }
+        nmm++; return -1;
+    }
     if (r == ST_SMASH || r == ST_LOG) { nsmash++; return 0; }
     if (r == ST_BUDGET) {            /* both must be busy: compare what came before */
         nbud++;
@@ -1073,26 +1114,8 @@ static int one(const Input *i, int *newcov)
         else if (c == ST_SMASH) { mm.kind = 0; setmm(MM_FAULT, cmpk, 0, 0, 0, "the port overwrites its caller's frame"); }
         else if (!mm.kind) setmm(MM_FAULT, cmpk, 0, 0, 0, "the port stops (%d)", c);
     }
-bad:;
-    MM keep = mm;
-    /* does retail itself depend on what nobody defined?  run it again with other garbage and leave out what changes */
-    run(UF, CF, 0, 0, i, 0, 4000); covclear(); marked = 0;
-    int d = run(UF, CF, 0, 2, i, 0x51a7, 8000);
-    if (d == ST_MM || d == ST_SMASH || (r == ST_OK) != (d == ST_OK)) { nundef++; return 0; }
-    if (marked) {
-        run(UF, CF, 0, 2, i, 0x9c3b, 8000);       /* a byte may agree by chance */
-        int c = run(UF, CF, 1, 1, i, 0, 100000);
-        if (c == ST_OK) { npass++; nundefp++; covclear(); run(UF, CF, 0, 0, i, 0, 4000); *newcov = covmerge(1); return 1; }
-        if (mm.kind) keep = mm; else { nundef++; return 0; }
-    }
-    chkoob = 1; oob = 0; run(UT, CT, 0, 0, i, 0, 6000); chkoob = 0;
-    if (oob) { nundef++; noob++; return 0; }
-    int pu;
-    { Input t = *i; run(UF, CF, 1, 1, &t, 0x51a7, 100000); pu = mm.kind != keep.kind || mm.ev != keep.ev || mm.p != keep.p; }
-    if (pu) nportundef++;
-    nmm++;
-    if (!first.kind || (first.kind == MM_UNINIT && keep.kind != MM_UNINIT)) { first = keep; firstin = *i; fdiag = pu; }
-    return -1;
+bad:
+    return judge(i, r, newcov);
 }
 static void jstr(const char *s) { putchar('"'); for (; *s; s++) if (*s == '"' || *s == '\\') printf("\\%c", *s); else if (*s >= 32) putchar(*s); putchar('"'); }
 
@@ -1136,6 +1159,7 @@ static void campaign(u32 va, int show)
     }
     if (!verdict) verdict = first.kind ? "mismatch" : npass == 0 ? (nundef ? "undefined-data" : "unsupported") : nundef > npass ? "undefined-data" : "pass";
     if (!unsup[0] && !strcmp(verdict, "unsupported")) snprintf(unsup, sizeof unsup, "no state returned within the budget (budget %d, frame overflow %d)", nbud, nsmash);
+    if (first.kind) { memcpy(learn[0], flearn, sizeof flearn); memcpy(osz[0], fosz, sizeof fosz); nosz[0] = fnosz; }
     if (show && first.kind) {
         verbose = show; run(UT, CT, 0, 0, &firstin, 0, 60000); verbose = 0; run(UT, CT, 0, 2, &firstin, 0x51a7, 60000); run(UT, CT, 0, 2, &firstin, 0x9c3b, 60000); verbose = show; run(UT, CT, 1, 1, &firstin, 0, 60000); verbose = 0;
         printf("== %s: %s\n", MMN[first.kind], first.txt);
@@ -1194,7 +1218,7 @@ int main(int argc, char **argv)
     sinit = calloc(STK_SZ, 4); sh = calloc(SHN, sizeof *sh); hs = calloc(SHN, sizeof *hs); mt = calloc(SHN, sizeof *mt);
     inidx = calloc(TEXT_HI - TEXT_LO + 32, sizeof *inidx); cov = calloc(1, TEXT_HI - TEXT_LO + 32); covrun = calloc(1, TEXT_HI - TEXT_LO + 32);
     kids = malloc(NKIDS * sizeof *kids); q = malloc(400 * sizeof *q);
-    memcpy(M + STUB, "\xdb\x2d\x40\x00\x00\x6f\xf4", 7); M[RET] = 0xf4;
+    memcpy(M + STUB, "\xdb\x2d\x40\x10\x7b\x6f\xf4", 7); M[RET] = 0xf4;
     if (cs_open(CS_ARCH_X86, CS_MODE_32, &CS)) DIE("capstone"); cs_option(CS, CS_OPT_DETAIL, CS_OPT_ON);
     mkengine(&UF, &CF, 0); mkengine(&UT, &CT, 1);
     char l[64];
