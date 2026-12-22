@@ -537,6 +537,7 @@ static void frame_objects(Ev *e, int k, int cmp)       /* what pointer arguments
             touch(p + i);
             if (!sni[at]) { if (str) break; continue; }
             if (sni[at] == 2 && str) break;
+            if (sni[at] == 2) continue;
             int pi = sinit[p - STK_LO + i] == epoch;
             if (!pi) { setmm(MM_UNINIT, k, i, snb[at], M[p + i], "argument %d points at a local whose byte +%d retail has set (%02x) and the port has not", snap[s].arg, i, snb[at]); break; }
             if (sni[at] == 2) continue;

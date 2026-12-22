@@ -283,9 +283,10 @@ class Src:
                 self.syms[p[0]] = int(p[1], 16)
         H = {}
         h = hashlib.sha1(" ".join(CFLAGS + XFLAGS).encode())
-        for f in sorted(os.listdir(d)):
+        own = os.path.join(ROOT, "src", "p3")                      # hand-written headers live there, wherever the generated sources are
+        for f in sorted({x for q in (d, own) for x in os.listdir(q)}):
             if f.endswith(".h"):
-                s = open(os.path.join(d, f), encoding="utf-8").read()
+                s = open(os.path.join(own if os.path.exists(os.path.join(own, f)) and f not in ("types.gen.h", "globals.h", "funcs.h") else d, f), encoding="utf-8").read()
                 if f == "funcs.h":       # a call may do anything to memory and registers, whatever gcc sees of the callee's body
                     s = re.sub(r"^(?=[A-Za-z].*\).*;)", "__attribute__((noipa)) ", s, flags=re.M)
                 for q in re.findall(r'^#include "(\.\./[^"]+)"', s, re.M):      # kb/types.h, from wherever the sources are
