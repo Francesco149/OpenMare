@@ -176,7 +176,7 @@ explicit `--hook` wins over the row (the log says which). Grammar and mechanics:
   (OWNED in `rh_port.c`) take no row. `--standalone` seals the exe only; the game DLLs' code still runs.
 - **Lanes.** `state_sem` is blessed in the Windows box's interactive session; session 0 (`--headless` on Windows: starts at once,
   beside the FIFO queue; `RHOST_QUEUE=1` = the queue), wine and bunker differ in a dozen handle words. `corpus --check` there
-  compares with pure retail of the same lane, run once per trace (`lane-refs.json`); frame / rng / fb stay the blessed ones.
+  compares with pure retail of the same lane, run once per trace (`lane-refs.json`), which itself must give the blessed frame / rng (and fb in session 0; wine draws text its own way).
 
 ## Windows plumbing (separate from the siblings — all can run at once)
 

@@ -481,7 +481,7 @@ static void after_port(ctx_t *c)
             note(" st0 r%.17g/p%.17g", (double)a, (double)b);
         }
         if (g_ret.esp != p.esp) note(" pops r%d/p%d", (int)(g_ret.esp - c->esp - 4), (int)(p.esp - c->esp - 4));
-        #define KEEP(x) if (g_ret.x != p.x && !(in_stk(g_ret.x) && in_stk(p.x))) note(" " #x " r%08x/p%08x (callee-saved)", g_ret.x, p.x)
+        #define KEEP(x) if (g_ret.x != p.x && !(in_stk(g_ret.x) && in_stk(p.x))) note(" " #x " r%08x/p%08x (callee-saved, was %08x)", g_ret.x, p.x, g_in.x)
         KEEP(ebx); KEEP(esi); KEEP(edi); KEEP(ebp);
         if (fdepth(g_fret) != fdepth(g_shx_fs)) note(" x87 depth r%d/p%d", fdepth(g_fret), fdepth(g_shx_fs));
         if (*(uint16_t *)g_fret != *(uint16_t *)g_shx_fs) note(" x87 cw r%04x/p%04x", *(uint16_t *)g_fret, *(uint16_t *)g_shx_fs);
