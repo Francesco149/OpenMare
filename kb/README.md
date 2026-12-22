@@ -52,9 +52,17 @@ linked in alphabetical order of their (German) class names inside each project d
 - The town's tile pointer (+0x80c) is the last member of the town map (+0x7a4, 0x6c bytes).
 - `merchant +8` is a u16 of AI flags, `+0x14` a u16 whose high byte is the "title" byte +0x15, `+0x16` an i16 whose high byte is +0x17.
 - The price object 0x6de3d8 is 0xc8 bytes: two tables of inverse prices (+0, +0x68), a constant (+0x60), the scarcity factor (+0x64).
-- The convoy's +2 is a scheduler index (0x4d8db0 = `sched_get`), not a side pool; ship +0x158 = pirate fleet.
+- The convoy's +2 is a scheduler index (0x4d8db0 = `sched_at`), not a side pool; ship +0x158 = pirate fleet.
 - `0x4be060` (`worldload_navmap` in the port) is the general ini string reader. 0x6dccf0 is the frame's absolute time, 0x6dccf4 its duration.
 - vars.json `click_x` / `click_y` = the position of the last drawn cursor.
 - `ingame-sim-objects.md`: creature types 0..4 are citizens, 15 birds, 13 ships, 30 flags; `water-desaturation.md`: 0x59d940..0x59fc40 is a
   water ripple field, not relief shading.
 - Retail quirk: op 0x80 looks up scheduler record 0x80, its own code, instead of the one in its payload (`push 0x80` at 0x536765).
+
+## Open
+- 784 engine functions (8 % of the code) have no name: ship menu pages (0x48cf50..0x494f90), statistics charts (0x49fd70..0x4a3fa0), debug
+  window pages (0x4127f0..0x41be70), the trade route window (0x404b50..0x407ca0), town map geometry (0x4fa1d0..0x4fdce0).
+- Letter codes whose enum name ends in a letter or a number: sender known, text not matched. Payloads of letters are a plain union.
+- Payload fields `argN` of operations: read by the handler, meaning open. Scheduler payloads: types and offsets compared with the
+  pseudocode of the handlers by script, not with every creator.
+- `types.h` compiles with gcc; IDA's parser has not seen it yet.

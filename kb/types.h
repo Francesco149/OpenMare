@@ -920,8 +920,8 @@ typedef struct sched_blockade_t {
 typedef struct sched_demolish_at_t {
     uint16_t building;                      /* +0x0 */
     int16_t progress;                       /* +0x2 */
-    uint16_t x;                             /* +0x4 */
-    uint16_t y;                             /* +0x6 */
+    uint16_t row;                           /* +0x4 */
+    uint16_t column;                        /* +0x6 */
     uint8_t town;                           /* +0x8 254 - n = hideout n */
     uint8_t first_call;                     /* +0x9 */
     uint8_t gap_a[6];
@@ -931,8 +931,8 @@ typedef struct sched_demolish_at_t {
 typedef struct sched_demolish_own_t {
     uint16_t building;                      /* +0x0 */
     int16_t progress;                       /* +0x2 */
-    uint16_t x;                             /* +0x4 */
-    uint16_t y;                             /* +0x6 */
+    uint16_t row;                           /* +0x4 */
+    uint16_t column;                        /* +0x6 */
     uint8_t town;                           /* +0x8 */
     uint8_t first_call;                     /* +0x9 */
     uint8_t gap_a[6];
@@ -1427,8 +1427,8 @@ typedef struct op_convoy_depart_t {
 typedef struct op_town_build_t {
     uint8_t merchant;                       /* +0x0 */
     uint8_t town;                           /* +0x1 */
-    uint8_t x;                              /* +0x2 */
-    uint8_t y;                              /* +0x3 */
+    uint8_t row;                            /* +0x2 */
+    uint8_t column;                         /* +0x3 */
     uint8_t building;                       /* +0x4 */
     uint8_t variant;                        /* +0x5 */
     uint8_t gap_6[10];
@@ -1438,8 +1438,8 @@ typedef struct op_town_build_t {
 typedef struct op_town_build_raw_t {
     uint8_t merchant;                       /* +0x0 */
     uint8_t town;                           /* +0x1 */
-    uint8_t x;                              /* +0x2 */
-    uint8_t y;                              /* +0x3 */
+    uint8_t row;                            /* +0x2 */
+    uint8_t column;                         /* +0x3 */
     uint8_t building;                       /* +0x4 */
     uint8_t variant;                        /* +0x5 */
     uint8_t gap_6[10];
@@ -1471,8 +1471,8 @@ typedef struct op_town_build_facility_t {
 typedef struct op_building_demolish_t {
     uint32_t town;                          /* +0x0 */
     uint32_t merchant;                      /* +0x4 */
-    uint32_t x;                             /* +0x8 */
-    uint32_t y;                             /* +0xc */
+    uint32_t row;                           /* +0x8 */
+    uint32_t column;                        /* +0xc */
 } op_building_demolish_t;
 
 /* OP_TOWN_ADD_BUILDING_GOODS (0x27) */
@@ -1487,8 +1487,8 @@ typedef struct op_town_add_building_goods_t {
 typedef struct op_building_auction_at_t {
     uint32_t town;                          /* +0x0 */
     uint32_t merchant;                      /* +0x4 */
-    uint32_t x;                             /* +0x8 */
-    uint32_t y;                             /* +0xc */
+    uint32_t row;                           /* +0x8 */
+    uint32_t column;                        /* +0xc */
 } op_building_auction_at_t;
 
 /* OP_LOAN_TAKE (0x29) */

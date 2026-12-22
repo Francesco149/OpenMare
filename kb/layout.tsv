@@ -208,15 +208,15 @@ sched_blockade_t	convoy	e	2	4e09d4
 sched_blockade_t	*	0	10	
 sched_demolish_at_t	building	0	2	4e1b84
 sched_demolish_at_t	progress	2	2	4e1b84
-sched_demolish_at_t	x	4	2	4e1b84
-sched_demolish_at_t	y	6	2	4e1b84
+sched_demolish_at_t	row	4	2	4e1b84
+sched_demolish_at_t	column	6	2	4e1b84
 sched_demolish_at_t	town	8	1	4e1b84
 sched_demolish_at_t	first_call	9	1	4e1b84
 sched_demolish_at_t	*	0	10	
 sched_demolish_own_t	building	0	2	4e1e54
 sched_demolish_own_t	progress	2	2	4e1e54
-sched_demolish_own_t	x	4	2	4e1e54
-sched_demolish_own_t	y	6	2	4e1e54
+sched_demolish_own_t	row	4	2	4e1e54
+sched_demolish_own_t	column	6	2	4e1e54
 sched_demolish_own_t	town	8	1	4e1e54
 sched_demolish_own_t	first_call	9	1	4e1e54
 sched_demolish_own_t	*	0	10	
@@ -450,15 +450,15 @@ op_convoy_depart_t	delay_days	8	2	539cf0
 op_convoy_depart_t	*	0	10	
 op_town_build_t	merchant	0	1	53ce30
 op_town_build_t	town	1	1	53ce30
-op_town_build_t	x	2	1	53ce30
-op_town_build_t	y	3	1	53ce30
+op_town_build_t	row	2	1	53ce30
+op_town_build_t	column	3	1	53ce30
 op_town_build_t	building	4	1	53ce30
 op_town_build_t	variant	5	1	53ce30
 op_town_build_t	*	0	10	
 op_town_build_raw_t	merchant	0	1	53ce30
 op_town_build_raw_t	town	1	1	53ce30
-op_town_build_raw_t	x	2	1	53ce30
-op_town_build_raw_t	y	3	1	53ce30
+op_town_build_raw_t	row	2	1	53ce30
+op_town_build_raw_t	column	3	1	53ce30
 op_town_build_raw_t	building	4	1	53ce30
 op_town_build_raw_t	variant	5	1	53ce30
 op_town_build_raw_t	*	0	10	
@@ -474,8 +474,8 @@ op_town_build_facility_t	merchant	4	4	535760
 op_town_build_facility_t	*	0	10	
 op_building_demolish_t	town	0	4	53cf50
 op_building_demolish_t	merchant	4	4	53cf50
-op_building_demolish_t	x	8	4	53cf50
-op_building_demolish_t	y	c	4	53cf50
+op_building_demolish_t	row	8	4	53cf50
+op_building_demolish_t	column	c	4	53cf50
 op_building_demolish_t	*	0	10	
 op_town_add_building_goods_t	town_and_flag	0	4	535760
 op_town_add_building_goods_t	good19	4	4	535760
@@ -484,8 +484,8 @@ op_town_add_building_goods_t	good12	c	4	535760
 op_town_add_building_goods_t	*	0	10	
 op_building_auction_at_t	town	0	4	53d190
 op_building_auction_at_t	merchant	4	4	53d190
-op_building_auction_at_t	x	8	4	53d190
-op_building_auction_at_t	y	c	4	53d190
+op_building_auction_at_t	row	8	4	53d190
+op_building_auction_at_t	column	c	4	53d190
 op_building_auction_at_t	*	0	10	
 op_loan_take_t	repayment	0	4	539dc0
 op_loan_take_t	interest	4	1	539dc0
