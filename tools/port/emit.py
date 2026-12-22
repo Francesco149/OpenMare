@@ -471,6 +471,7 @@ class Fn:
         self.used = collections.Counter()
         self.tmp = 0
         self.names()
+        self.rooms_only()
         self.escape()
 
     def issue(self, kind, what=""):
@@ -487,9 +488,51 @@ class Fn:
             used.add(n)
             self.vn.append(n)
 
+    def rooms_only(self):
+        """`push ecx; mov ecx, esp; push text; call CString::CString`: the push only makes room for an object passed by value, the
+        constructor fills it.  The tree stores a register nobody set there: nothing is lost.  → self.room, the variables only read so"""
+        def bare(a):
+            while a[0] == "cast":
+                a = a[3]
+            return a
+        reads, rooms = collections.Counter(), collections.Counter()
+
+        def walk(n):
+            if not isinstance(n, list):
+                return
+            if n and isinstance(n[0], str) and len(n) >= 4:
+                if n[0] == "expr" and isinstance(n[3], list) and n[3][0] == "asg" and bare(n[3][4])[0] == "var":
+                    i, x = bare(n[3][4])[3], n[3][3]
+                    while x[0] in ("idx", "memref"):
+                        x = x[3]
+                    if self.lv[i].get("reg") in (8, 12, 16) and x[0] == "var" and "stk" in self.lv[x[3]] and self.makes_room(n[3][1]):
+                        rooms[i] += 1
+                if n[0] == "var":
+                    reads[n[3]] += 1
+            for c in n:
+                walk(c)
+        walk(self.r["body"])
+        self.room = {i for i, n in rooms.items() if n == reads[i]}
+
+    def makes_room(self, ea):
+        """is the instruction at ea a `push` of a register whose place the next instructions take the address of?"""
+        b = self.db.code(ea, 28)
+        if not b or b[0] not in (0x50, 0x51, 0x52):
+            return False
+        import capstone
+        if not hasattr(DB, "md"):
+            DB.md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_32)
+        for k, i in enumerate(DB.md.disasm(b[1:], ea + 1)):
+            if i.mnemonic == "mov" and i.op_str.endswith(", esp"):
+                return True
+            if k > 6 or i.mnemonic in ("push", "pop", "call") or i.mnemonic[0] == "j":
+                return False
+        return False
+
     def escape(self):
         """which locals have their address taken; which must share one frame struct (see the module docstring)"""
         esc = set()
+        self.refs = collections.Counter()
         T = self.ty
 
         def base(e):
@@ -509,6 +552,8 @@ class Fn:
                         esc.add(n[3])
                     return
                 if n[0] == "ref":
+                    if n[3][0] == "var":
+                        self.refs[n[3][3]] += 1
                     b = base(n[3])
                     if b is not None:
                         esc.add(b)
@@ -654,7 +699,9 @@ class Fn:
         orphan = {i for i, v in enumerate(self.lv) if "stk" in v and not v.get("arg") and self.used[i] and i not in first and i not in esc}
         self.frame = {}          # var index -> "fr.name"
         self.clusters = []
-        stk = sorted((v["stk"], i) for i, v in enumerate(self.lv) if "stk" in v and not v.get("arg") and v["n"] != "retaddr")
+        # `p >= &retaddr`: the end of the array in front of it
+        self.ends = {i for i, v in enumerate(self.lv) if v["n"] == "retaddr" and i in esc and self.used[i] == self.refs[i]}
+        stk = sorted((v["stk"], i) for i, v in enumerate(self.lv) if "stk" in v and not v.get("arg") and (v["n"] != "retaddr" or i in self.ends))
         args = sorted((v["stk"], i) for i, v in enumerate(self.lv) if "stk" in v and v.get("arg"))
         homes = args[0][0] if args else 1 << 30      # from here on: the arguments' own places, reused for locals
         for group, isarg in ((stk, 0), (args, 1)):
@@ -662,7 +709,7 @@ class Fn:
             while k < len(group):
                 o, i = group[k]
                 big = T.k(self.lv[i]["t"]) in ("struct", "union") or (T.k(self.lv[i]["t"]) == "arr" and T.sz(self.lv[i]["t"]) >= 64)
-                if i not in esc or big and room[i] <= self.size(i):
+                if i not in esc or big and room[i] <= self.size(i) and not (k + 1 < len(group) and group[k + 1][1] in self.ends):
                     k += 1
                     continue
                 run, end = [(o, i)], o + max(self.size(i), 1, room[i])
@@ -1738,7 +1785,7 @@ class Fn:
             stackbytes += (max(ty.sz(a["t"]), 1) + 3) & ~3 if ty.k(a["t"]) != "arr" else 4
         if any(a <= x < b for x in self.db.sites for a, b in r["chunks"]):
             for i, v in enumerate(self.lv):
-                if v.get("reg") in (12, 16) and self.used[i] and i not in self.written and i not in self.esc and i not in seen:
+                if v.get("reg") in (12, 16) and self.used[i] and i not in self.written and i not in self.esc and i not in seen and i not in self.room:
                     self.issue("ecx / edx of a call lost", self.vn[i])
         for i in r.get("st0", []):         # st0 "at the entry" is the result of a call in here whose prototype says void
             if re.search(r"\b%s\b" % self.vn[i], "\n".join(body)):
@@ -1750,7 +1797,7 @@ class Fn:
         for i, v in enumerate(self.lv):
             if i in seen or i in self.frame or not self.used[i]:
                 continue
-            if v["n"] == "retaddr":
+            if v["n"] == "retaddr" and i not in self.ends:
                 self.issue("retaddr")
             q = " = {0}" if False else ""
             dec.append("    %s%s;" % (ty.decl(v["t"], self.vn[i]), q))
