@@ -2,7 +2,7 @@
 
 > **DERIVED FILE** — `python3 tools/gen_port_ledger.py` (the pre-commit hook runs it). Do not edit.
 
-**Emitted: 7224 of 7232 engine functions. Clean in shadow: 1981 (17.9 % of the code bytes), diverged: 8. Clean under replace: 3763. Passing in the emulator: 5729 (41.1 %).**
+**Emitted: 7224 of 7232 engine functions. Clean in shadow: 1978 (17.8 % of the code bytes), diverged: 8. Clean under replace: 3759. Passing in the emulator: 5725 (40.9 %).**
 
 ## The generated port (`Patrician3.exe`, engine = below 0x638a16)
 
@@ -16,12 +16,12 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 | held back: retail's code runs | 8 | 1,448 | 0.1 % |
 | no syntax tree from the decompiler | 0 | 0 | 0.0 % |
 | reached by the corpus (retail coverage) | 4515 | 1,870,305 | 83.1 % |
-| compared with retail in shadow | 1989 | 407,782 | 18.1 % |
-| … clean | 1981 | 403,215 | 17.9 % |
+| compared with retail in shadow | 1986 | 405,165 | 18.0 % |
+| … clean | 1978 | 400,598 | 17.8 % |
 | … diverged | 8 | 4,567 | 0.2 % |
 | reached in shadow, never compared | 440 | 99,534 | 4.4 % |
-| clean under replace | 3763 | 862,632 | 38.3 % |
-| passes in the emulator (lockstep) | 5729 | 925,418 | 41.1 % |
+| clean under replace | 3759 | 857,492 | 38.1 % |
+| passes in the emulator (lockstep) | 5725 | 920,278 | 40.9 % |
 | mismatches in the emulator | 42 | 28,365 | 1.3 % |
 | unsupported by the emulator | 40 | 35,044 | 1.6 % |
 | named in kb/ | 5861 | 2,032,101 | 90.3 % |
@@ -30,7 +30,7 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 
 Coverage did not trap 849 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 822, replace 1013, emulator 1400.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 825, replace 1017, emulator 1404.
 
 | other code (not in the numbers above) | functions | code bytes | emitted | compared in shadow | … clean | clean under replace |
 |---|---:|---:|---:|---:|---:|---:|

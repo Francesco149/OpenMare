@@ -10,12 +10,12 @@
 | held back: retail's code runs | 8 | 1,448 | 0.1 % |
 | no syntax tree from the decompiler | 0 | 0 | 0.0 % |
 | reached by the corpus (retail coverage) | 4515 | 1,870,305 | 83.1 % |
-| compared with retail in shadow | 1989 | 407,782 | 18.1 % |
-| … clean | 1981 | 403,215 | 17.9 % |
+| compared with retail in shadow | 1986 | 405,165 | 18.0 % |
+| … clean | 1978 | 400,598 | 17.8 % |
 | … diverged | 8 | 4,567 | 0.2 % |
 | reached in shadow, never compared | 440 | 99,534 | 4.4 % |
-| clean under replace | 3763 | 862,632 | 38.3 % |
-| passes in the emulator (lockstep) | 5729 | 925,418 | 41.1 % |
+| clean under replace | 3759 | 857,492 | 38.1 % |
+| passes in the emulator (lockstep) | 5725 | 920,278 | 40.9 % |
 | mismatches in the emulator | 42 | 28,365 | 1.3 % |
 | unsupported by the emulator | 40 | 35,044 | 1.6 % |
 | named in kb/ | 5861 | 2,032,101 | 90.3 % |
@@ -24,7 +24,7 @@
 
 Coverage did not trap 849 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 822, replace 1013, emulator 1400.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 825, replace 1017, emulator 1404.
 
 | other code (not in the numbers above) | functions | code bytes | emitted | compared in shadow | … clean | clean under replace |
 |---|---:|---:|---:|---:|---:|---:|
@@ -165,12 +165,12 @@ Counts of functions; KB = code bytes / 1000.
 | ui_weapon_smith | 13 | 47 | 47 | 0 | 24 | 8 | 8 | 0 | 16 | 32 | 46 | 46 | 23 |
 | ui_town_gate | 19 | 33 | 33 | 0 | 22 | 0 | 0 | 0 | 15 | 6 | 32 | 32 | 11 |
 | ui_shipyard | 33 | 37 | 37 | 0 | 31 | 6 | 6 | 0 | 17 | 20 | 36 | 36 | 11 |
-| battle | 29 | 27 | 27 | 0 | 20 | 2 | 2 | 0 | 15 | 20 | 27 | 27 | 4 |
+| battle | 29 | 27 | 27 | 0 | 20 | 2 | 2 | 0 | 14 | 19 | 27 | 27 | 4 |
 | battle_sea | 22 | 17 | 17 | 0 | 14 | 3 | 3 | 0 | 7 | 10 | 17 | 17 | 3 |
-| battle_rules | 27 | 18 | 18 | 0 | 16 | 7 | 7 | 0 | 8 | 9 | 18 | 18 | 5 |
+| battle_rules | 27 | 18 | 18 | 0 | 16 | 6 | 6 | 0 | 7 | 8 | 18 | 18 | 5 |
 | battle_orders | 17 | 47 | 47 | 0 | 34 | 19 | 19 | 0 | 25 | 35 | 45 | 45 | 26 |
 | ship_view | 24 | 29 | 29 | 0 | 22 | 14 | 13 | 1 | 18 | 24 | 27 | 27 | 7 |
-| battle_unit | 34 | 37 | 37 | 0 | 29 | 16 | 16 | 0 | 23 | 29 | 35 | 35 | 21 |
+| battle_unit | 34 | 37 | 37 | 0 | 29 | 14 | 14 | 0 | 21 | 27 | 35 | 35 | 21 |
 | battle_unit_move | 25 | 18 | 18 | 0 | 16 | 5 | 5 | 0 | 11 | 12 | 16 | 16 | 4 |
 | siege | 31 | 28 | 28 | 0 | 25 | 2 | 2 | 0 | 22 | 24 | 26 | 26 | 14 |
 | siege_paths | 17 | 26 | 26 | 0 | 24 | 0 | 0 | 0 | 21 | 23 | 24 | 24 | 11 |

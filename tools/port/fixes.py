@@ -71,8 +71,23 @@ FIXES = {
     0x609ba0: ("its call of battle_collide_ships stands 32 bytes deeper; the return address (609bbb) covers the radius' slot, then the pushes and return addresses "
                "of the two boarding tests cover both, and what the second test pushes the two of a deeper collision", [
         (r"if \(\(uint8_t\)battle_collide_ships\(this, a2, a3\) != 0", "if ((uint8_t)({ p3_battle_stale[1] = 0xbb; p3_battle_deep = 2; int8_t hit = battle_collide_ships(this, a2, a3); p3_battle_deep = 0; hit; }) != 0"),
-        (r"( +)(v6 = 4 \* a3;)\n", r"\1\2\n\1p3_battle_stale[0] = this;\n\1p3_battle_stale[1] = 0x81;\n"),
+        (r"( +)(v6 = 4 \* a3;)\n", r"\1\2\n\1p3_battle_stale[0] = this;\n\1p3_battle_stale[1] = 0x81;\n\1p3_battle_board = 2;\n"),
         (r"if \(\((\(uint8_t\)battle_unit_wants_boarding\([^;{]*?, 0\) != 0) && \(", r"if ((\1 && (p3_battle_stale[1] = 0x96, 1) && (")]),
+    0x608850: ("what it calls itself: a boarding test at the height of the slots; a shot's hit ends with the shot's `delete`, which leaves -1 and a return "
+               "address (64f7eb) there; damage by a rock its `this`", [
+        (r"\(uint8_t\)battle_unit_wants_boarding\(v7, v45, 0\)", "({ p3_battle_board = 0; (uint8_t)battle_unit_wants_boarding(v7, v45, 0); })"),
+        (r"( +)(battle_shot_hit_unit\([^;]*;)\n", r"\1\2\n\1p3_battle_stale[0] = 0xff;\n\1p3_battle_stale[1] = 0xeb;\n"),
+        (r"( +)(battle_unit_damage\(v11, [^;]*;)\n", r"\1\2\n\1p3_battle_stale[3] = v11;\n")]),
+    0x61f02f: ("its call of battle_unit_will_capture, which pushes esi (`this`) and ebx (bl = 20h) into two of the slots: [esp-18h], [esp-20h] here", [
+        (r"\(uint8_t\)battle_unit_will_capture\(this, enemy, 0\)", "({ p3_battle_stale[p3_battle_board + 1] = this; p3_battle_stale[p3_battle_board] = 0x20; "
+         "p3_battle_capture = p3_battle_board; uint8_t yes = battle_unit_will_capture(this, enemy, 0); p3_battle_capture = -1; yes; })")]),
+    0x6212fb: ("the return address (6213d4) of its virtual call takes the place of the ebx it pushed before", [
+        (r"\(\*\(\(uint8_t \(THISCALL \*\*\)\(battle_t \*\)\)v6->base\.vtable \+ 10\)\)\(v6\)", r"({ if (p3_battle_capture >= 0) p3_battle_stale[p3_battle_capture] = 0xd4; \g<0>; })")]),
+    0x600770: ("the push off the shore: [ebp-40h], [ebp-48h] (only for headings below 80h), in a battle that is watched [ebp-60h] or [ebp-68h] of its frame", [
+        (r"( +)(\*\(int32_t \*\)&this->base\.base\.units\[a2\]->mover\.x_frac -= v16 )", r"\1p3_battle_stale[1] = v16;\n\1\2"),
+        (r"( +)(v13 = v14;)\n", r"\1\2\n\1p3_battle_stale[0] = v14;\n"),
+        (r"( +)(v7 = v8;)\n", r"\1\2\n\1p3_battle_stale[3] = v8;\n"),
+        (r"( +)(v7 = -v6;)\n", r"\1\2\n\1p3_battle_stale[2] = v6;\n")]),
     0x60a73c: ("its frame, called from the height of battle_unit_avoid_box: [ebp-24h], [ebp-1Ch], [ebp-44h], [ebp-3Ch]", [
         (r"( +)(v26 = 0;)\n", r"\1\2\n\1p3_battle_stale[3] = this;\n"),
         (r"( +)(v21 = \*\(int16_t \*\))", r"\1p3_battle_stale[2] = v8;\n\1\2"),
