@@ -70,6 +70,11 @@ class DB:
         nc = os.path.join(ROOT, "kb", "notcode.tsv")
         skip = {int(l.split("\t")[0], 16) for l in open(nc) if l[0] in "0123456789"} if target == "p3" and os.path.exists(nc) else set()
         self.F = {}          # va -> record without the tree
+        f = os.path.join(d, "functions_ida.tsv")
+        self.blockfn = {int(l.split("\t")[0], 16) for l in list(open(f, encoding="utf-8", errors="replace"))[1:] if re.match(r"_mem(cpy|move|set)(_\d+)?$", l.split("\t")[2])} if os.path.exists(f) else set()
+        self.touch, self.hand_on = collections.defaultdict(int), collections.defaultdict(set)      # what a function does with the object behind an argument
+        ic = os.path.join(d, "icalls.tsv")
+        self.icalls = {int(l.split("\t")[0], 16): [int(x, 16) for x in l.split("\t")[2].split(",") if x.strip()] for l in list(open(ic))[1:]} if os.path.exists(ic) else {}
         self.off = {}
         with open(os.path.join(d, "ctree.jsonl"), "rb") as f:
             while True:
@@ -84,6 +89,8 @@ class DB:
                 r["chunks"] = [[x + self.delta, y + self.delta] for x, y in r["chunks"]]
                 self.off[r["va"]] = o
                 b = r.pop("body", None)
+                if b is not None:
+                    self.touches(r, b)
                 r["has"] = b is not None
                 r["jumpout"] = b'"JUMPOUT"' in l
                 self.F[r["va"]] = r
@@ -175,6 +182,106 @@ class DB:
             if not cell or m.startswith(("j", "ret")) or a != load and cell in o.split(",")[0]:
                 return False
         return cell is not None
+
+    def touches(self, r, body):
+        """how far behind each pointer argument the function reads or writes: by itself (self.touch) and through the functions it hands the pointer to
+        (self.hand_on).  Addresses as linked"""
+        T, lv = self.T, r["lvars"]
+        va = r["va"] - self.delta
+        size = lambda t: max(T[t]["sz"], 0) if t >= 0 else 0
+        root, sets = {i: (k, 0) for k, i in enumerate(r["argidx"])}, collections.defaultdict(list)
+
+        def writes(n):
+            if len(n) >= 4 and isinstance(n[0], str) and (n[0].startswith("asg") or n[0] in ("preinc", "postinc", "predec", "postdec")) and n[3][0] == "var":
+                sets[n[3][3]].append(n[4] if n[0] == "asg" else None)
+            for c in n:
+                if isinstance(c, list):
+                    writes(c)
+        writes(body)
+        for i in sets:
+            root.pop(i, None)
+        if not root:
+            return
+
+        def address(e):
+            """(argument, offset) an expression points at"""
+            if e[0] == "cast":
+                return address(e[3])
+            if e[0] == "var":
+                return root.get(e[3])
+            if e[0] == "ref":
+                return place(e[3])
+            if e[0] in ("add", "sub") and e[4][0] == "num":
+                a, t = address(e[3]), T[e[3][2]] if e[3][2] >= 0 else {}
+                k = max(size(t.get("to", -1)), 1) if t.get("k") == "ptr" else 1
+                n = e[4][3] & 0xffffffff
+                n -= (n >> 31) << 32
+                return a and (a[0], a[1] + (k * n if e[0] == "add" else -k * n))
+            if e[2] >= 0 and T[e[2]]["k"] == "arr" and e[0] in ("memref", "memptr", "idx", "ptr"):
+                return place(e)
+
+        def place(e):
+            if e[0] == "cast":
+                return place(e[3])
+            if e[0] == "memref":                 # (of a union the tree gives the member's number, not an offset)
+                a, t = place(e[3]), T[e[3][2]] if e[3][2] >= 0 else {}
+                return a and (a[0], a[1] + (e[4] if t.get("k") == "struct" else 0))
+            if e[0] == "memptr":
+                a, t = address(e[3]), T[e[3][2]] if e[3][2] >= 0 else {}
+                return a and (a[0], a[1] + (e[4] if t.get("k") == "ptr" and T[t["to"]]["k"] == "struct" else 0))
+            if e[0] == "ptr":
+                return address(e[3])
+            if e[0] == "idx" and e[4][0] == "num":
+                a = address(e[3])
+                return a and (a[0], a[1] + e[4][3] * size(e[2]))
+
+        for i, w in list(sets.items()):          # `v = a1 + 4`, once and for all
+            a = address(w[0]) if len(w) == 1 and w[0] is not None and i not in r["argidx"] else None
+            if a:
+                root[i] = a
+
+        def walk(n, whole):
+            if n and isinstance(n[0], str) and len(n) >= 4:
+                if n[0] in ("ptr", "memptr", "memref", "idx") and whole and n[2] >= 0:
+                    a = place(n)
+                    if a and 0 <= a[1] and a[1] + size(n[2]) <= 4096:
+                        self.touch[va, a[0]] = max(self.touch[va, a[0]], a[1] + size(n[2]))
+                if n[0] == "call" and len(n) > 4:
+                    to = [n[3][3]] if n[3][0] == "obj" else self.icalls.get(n[1], []) if n[3][0] != "helper" else []
+                    for k, x in enumerate(n[4]):
+                        a = address(x)
+                        if a and 0 <= a[1] < 4096:
+                            self.hand_on[va, a[0]] |= {(t, k, a[1]) for t in to}
+                    name = n[3][3] if n[3][0] == "helper" else ""
+                    if (name in ("qmemcpy", "memcpy", "memset") or n[3][0] == "obj" and n[3][3] in self.blockfn) and len(n[4]) == 3 and n[4][2][0] == "num":
+                        for x in n[4][:2]:
+                            a = address(x)
+                            if a and 0 <= a[1] and a[1] + n[4][2][3] <= 4096:
+                                self.touch[va, a[0]] = max(self.touch[va, a[0]], a[1] + n[4][2][3])
+                if n[0] == "ref":                # its address only
+                    walk(n[3], False)
+                    return
+                if n[0] == "memref":             # the member, not the whole structure
+                    walk(n[3], False)
+                    return
+            for c in n:
+                if isinstance(c, list):
+                    walk(c, True)
+        walk(body, True)
+
+    @functools.cached_property
+    def reach(self):
+        """(function, argument) → bytes of the object behind it that the function and those it hands it to read or write"""
+        R = dict(self.touch)
+        for _ in range(4):
+            more = False
+            for k, to in self.hand_on.items():
+                n = max((o + R[t, j] for t, j, o in to if (t, j) in R), default=0)
+                if R.get(k, 0) < n <= 4096:
+                    R[k], more = n, True
+            if not more:
+                break
+        return {(va + self.delta, k): n for (va, k), n in R.items()}
 
     def exceptions(self):
         """handler, catch, unwind (tools/port/spsolve.py, eh.tsv)"""
@@ -808,6 +915,21 @@ class Fn:
                 if len(n) >= 7 and n[0] == "call" and n[3][0] != "helper":
                     ft = self.db.F[n[3][3]].get("type", -1) if n[3][0] == "obj" and n[3][3] in self.db.F else n[6]
                     ps = T.T[ft].get("args", []) if T.k(ft) == "func" else []
+                    to = [n[3][3]] if n[3][0] == "obj" else [x + self.db.delta for x in self.db.icalls.get(n[1] - self.db.delta, [])]
+                    for k, a in enumerate(n[4]):             # and what it, or a function behind it, really touches there (a record whose owner the tree keeps apart, 0x5244f0)
+                        a, at = bare(a), 0
+                        if a[0] == "add" and bare(a[4])[0] == "num" and bare(a[3])[0] in ("ref", "var"):
+                            t = T.T[a[3][2]] if a[3][2] >= 0 else {}
+                            at, a = bare(a[4])[3] * (max(T.sz(t.get("to", t.get("of", -1))), 1) if t.get("k") in ("ptr", "arr") else 1), bare(a[3])
+                        a = a[3] if a[0] == "ref" else a if a[0] == "var" and T.k(self.lv[a[3]]["t"]) == "arr" else None
+                        while a and a[0] in ("memref", "idx"):
+                            if a[0] == "idx" and a[4][0] != "num":
+                                break
+                            at += (a[4] if T.k(a[3][2]) == "struct" else 0) if a[0] == "memref" else a[4][3] * T.sz(a[2])
+                            a = a[3]
+                        far = max((self.db.reach.get((x, k), 0) for x in to), default=0)
+                        if a and a[0] == "var" and far and 0 <= at < 4096:
+                            room[a[3]] = max(room[a[3]], at + far)
                     for a, p in zip(n[4], ps):
                         while a[0] == "cast":
                             a = a[3]

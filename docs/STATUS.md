@@ -2,7 +2,7 @@
 
 > **DERIVED FILE** — `python3 tools/gen_port_ledger.py` (the pre-commit hook runs it). Do not edit.
 
-**Emitted: 7224 of 7232 engine functions. Clean in shadow: 1981 (17.9 % of the code bytes), diverged: 8. Clean under replace: 3763. Passing in the emulator: 5729 (41.1 %).**
+**Emitted: 7224 of 7232 engine functions. Clean in shadow: 1976 (17.9 % of the code bytes), diverged: 7. Clean under replace: 3745. Passing in the emulator: 5711 (40.6 %).**
 
 ## The generated port (`Patrician3.exe`, engine = below 0x638a16)
 
@@ -16,13 +16,13 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 | held back: retail's code runs | 8 | 1,448 | 0.1 % |
 | no syntax tree from the decompiler | 0 | 0 | 0.0 % |
 | reached by the corpus (retail coverage) | 4515 | 1,870,305 | 83.1 % |
-| compared with retail in shadow | 1989 | 407,782 | 18.1 % |
-| … clean | 1981 | 403,215 | 17.9 % |
-| … diverged | 8 | 4,567 | 0.2 % |
-| reached in shadow, never compared | 440 | 99,534 | 4.4 % |
-| clean under replace | 3763 | 862,632 | 38.3 % |
-| passes in the emulator (lockstep) | 5729 | 925,418 | 41.1 % |
-| mismatches in the emulator | 43 | 29,015 | 1.3 % |
+| compared with retail in shadow | 1983 | 405,607 | 18.0 % |
+| … clean | 1976 | 401,838 | 17.9 % |
+| … diverged | 7 | 3,769 | 0.2 % |
+| reached in shadow, never compared | 436 | 97,595 | 4.3 % |
+| clean under replace | 3745 | 850,912 | 37.8 % |
+| passes in the emulator (lockstep) | 5711 | 913,353 | 40.6 % |
+| mismatches in the emulator | 41 | 27,988 | 1.2 % |
 | unsupported by the emulator | 40 | 35,044 | 1.6 % |
 | named in kb/ | 5861 | 2,032,101 | 90.3 % |
 | with a doc line | 5861 | 2,032,101 | 90.3 % |
@@ -30,12 +30,12 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 
 Coverage did not trap 849 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 822, replace 1013, emulator 1399.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 832, replace 1031, emulator 1419.
 
 | other code (not in the numbers above) | functions | code bytes | emitted | compared in shadow | … clean | clean under replace |
 |---|---:|---:|---:|---:|---:|---:|
 | static MFC / STL / CRT tail of the exe (from 0x638a16) | 1500 | 139,277 | | | | |
-| ddraw_Dll.dll (SGL renderer) | 2912 | 344,952 | 1275 | 241 | 240 | 373 |
+| ddraw_Dll.dll (SGL renderer) | 2912 | 344,952 | 1275 | 240 | 239 | 372 |
 | Archiver.dll | 895 | 79,608 | 228 | 88 | 88 | 102 |
 | AIM.dll | 466 | 89,190 | 247 | 58 | 58 | 60 |
 | Vto.dll | 723 | 68,072 | 14 | 3 | 3 | 11 |
