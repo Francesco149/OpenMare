@@ -2,7 +2,7 @@
 
 > **DERIVED FILE** — `python3 tools/gen_port_ledger.py` (the pre-commit hook runs it). Do not edit.
 
-**Emitted: 7101 of 7131 engine functions. Clean in shadow: 2416 (31.5 % of the code bytes), diverged: 122. Clean under replace: 0. Passing in the emulator: 6560 (72.4 %).**
+**Emitted: 7102 of 7131 engine functions. Clean in shadow: 1882 (13.0 % of the code bytes), diverged: 23. Clean under replace: 0. Passing in the emulator: 5300 (31.5 %).**
 
 ## The generated port (`Patrician3.exe`, engine = below 0x630000)
 
@@ -12,18 +12,18 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 | | functions | code bytes | of the bytes |
 |---|---:|---:|---:|
 | engine functions | 7131 | 2,267,746 | 100.0 % |
-| emitted as C | 7101 | 2,238,609 | 98.7 % |
-| held back: retail's code runs | 26 | 28,543 | 1.3 % |
+| emitted as C | 7102 | 2,239,313 | 98.7 % |
+| held back: retail's code runs | 25 | 27,839 | 1.2 % |
 | no syntax tree from the decompiler | 4 | 594 | 0.0 % |
 | reached by the corpus (retail coverage) | 4428 | 1,875,926 | 82.7 % |
-| compared with retail in shadow | 2538 | 863,175 | 38.1 % |
-| … clean | 2416 | 714,855 | 31.5 % |
-| … diverged | 122 | 148,320 | 6.5 % |
-| reached in shadow, never compared | 456 | 182,411 | 8.0 % |
+| compared with retail in shadow | 1905 | 308,794 | 13.6 % |
+| … clean | 1882 | 295,187 | 13.0 % |
+| … diverged | 23 | 13,607 | 0.6 % |
+| reached in shadow, never compared | 323 | 67,293 | 3.0 % |
 | clean under replace | 0 | 0 | 0.0 % |
-| passes in the emulator (lockstep) | 6560 | 1,641,938 | 72.4 % |
-| mismatches in the emulator | 286 | 374,326 | 16.5 % |
-| unsupported by the emulator | 255 | 222,345 | 9.8 % |
+| passes in the emulator (lockstep) | 5300 | 714,571 | 31.5 % |
+| mismatches in the emulator | 99 | 43,831 | 1.9 % |
+| unsupported by the emulator | 140 | 39,248 | 1.7 % |
 | named in kb/ | 5759 | 2,048,312 | 90.3 % |
 | with a doc line | 5759 | 2,048,312 | 90.3 % |
 | `this` typed | 1905 | 782,350 | 34.5 % |
@@ -32,14 +32,14 @@ Not available in this checkout, carried over from the last ledger: emitted / hel
 
 Coverage did not trap 848 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 67, replace 0, emulator 0.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 833, replace 0, emulator 1562.
 
 No passing `corpus --check --port replace:all` batch is on record yet.
 
 | other code (not in the numbers above) | functions | code bytes |
 |---|---:|---:|
 | static MFC / STL / CRT tail of the exe (from 0x630000) | 1605 | 175,189 |
-| ddraw_Dll.dll (SGL renderer) | 2923 | 353,023 |
+| ddraw_Dll.dll (SGL renderer) | 2923 | 353,086 |
 | Archiver.dll | 908 | 81,250 |
 | AIM.dll | 474 | 89,102 |
 | Vto.dll | 725 | 69,152 |

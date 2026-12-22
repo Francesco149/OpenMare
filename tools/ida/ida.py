@@ -184,10 +184,11 @@ def main():
             for o, f in (("funcs", "funcs.tsv"), ("icalls", "pops.tsv")):
                 scp_to(os.path.join(LOCAL, t, f), "%s\\%s.%s" % (IN, t, f))
                 opts.append("%s=%s\\%s.%s" % (o, IN, t, f))
-            ru = os.path.join(LOCAL, t, "retuse.tsv")       # tools/port/retuse.py: whose result is read
-            if os.path.exists(ru):
-                scp_to(ru, IN + "\\retuse.%s.tsv" % t)
-                opts.append("retuse=%s\\retuse.%s.tsv" % (IN, t))
+            for k in ("retuse", "keeps"):                   # tools/port/retuse.py: whose result is read, who leaves ecx / edx alone
+                ru = os.path.join(LOCAL, t, k + ".tsv")
+                if os.path.exists(ru):
+                    scp_to(ru, IN + "\\%s.%s.tsv" % (k, t))
+                    opts.append("%s=%s\\%s.%s.tsv" % (k, IN, k, t))
             if a.fresh:
                 opts.append("fresh=1")
             opts += a.opt or []
