@@ -63,30 +63,25 @@ va	evidence
 4b3900	vtable 670b28 +0
 4b47d0	vtable 670b30 +0
 4b8640	vtable 670b38 +0
-4b9460	named by reading
+4b9460	code between two functions of the export
 4b97c0	vtable 670ca4 +0
 4babc0	vtable 670cb0 +0
-4bb0c8	named by reading
-4bb0e8	named by reading
-4bb120	named by reading
-4bb170	named by reading
-4bb1a0	named by reading
-4bb1d8	named by reading
-4bb268	named by reading
-4bb380	named by reading
-4bb3b0	named by reading
-4bb7a8	named by reading
-4bb898	named by reading
-4bb8b8	named by reading
-4bb8c8	named by reading
-4bb8e0	named by reading
-4bb930	named by reading
-4bb978	named by reading
-4bb998	named by reading
-4bb9e0	named by reading
-4bba08	named by reading
-4bba38	named by reading
-4bba68	named by reading
+4bb0c8	code between two functions of the export
+4bb0e8	code between two functions of the export
+4bb120	code between two functions of the export
+4bb170	code between two functions of the export
+4bb1a0	code between two functions of the export
+4bb1d8	code between two functions of the export
+4bb380	code between two functions of the export
+4bb898	code between two functions of the export
+4bb8b8	code between two functions of the export
+4bb8c8	code between two functions of the export
+4bb8e0	code between two functions of the export
+4bb930	code between two functions of the export
+4bb978	code between two functions of the export
+4bb998	code between two functions of the export
+4bba08	code between two functions of the export
+4bba38	code between two functions of the export
 4bdb30	vtable 670de8 +0
 4bf210	vtable 670f8c +0
 4c1bf0	vtable 671220 +0
@@ -253,7 +248,7 @@ va	evidence
 56e3f0	vtable 6758f8 +0
 56e420	vtable 6758f4 +0
 56e430	vtable 6758e8 +0
-56e8c0	named by reading
+56e8c0	code between two functions of the export
 56e960	vtable 675978 +0
 56e980	vtable 675974 +0
 56e990	vtable 675968 +0
@@ -287,7 +282,7 @@ va	evidence
 573140	vtable 675df4 +0
 573150	vtable 675df0 +0
 573160	vtable 675de4 +0
-573260	named by reading
+573260	code between two functions of the export
 5734c0	vtable 675e88 +0
 5734e0	vtable 675e84 +0
 5734f0	vtable 675e78 +0

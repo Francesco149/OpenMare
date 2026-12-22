@@ -1,0 +1,1953 @@
+va	struct	source
+401060	ui_player_list_t	writes the vtable
+4010e0	ui_player_list_t	writes the vtable
+4011f0	ui_player_list_t	vtable slot
+401350	ui_player_list_t	vtable slot
+401a90	ui_player_list_t	vtable slot
+402310	ui_player_list_t	vtable slot
+402390	ui_player_list_t	vtable slot
+4023d0	view_t	vtable slot
+4023e0	view_t	vtable slot
+402450	view_t	vtable slot
+402460	view_t	vtable slot
+402470	view_t	vtable slot
+402490	view_t	vtable slot
+4024b0	view_t	vtable slot
+4024d0	view_t	vtable slot
+402500	view_t	vtable slot
+402530	view_t	vtable slot
+402550	view_t	vtable slot
+402570	view_t	vtable slot
+402590	view_t	vtable slot
+4025b0	view_t	vtable slot
+4025d0	view_t	vtable slot
+4025f0	view_t	vtable slot
+402620	view_t	vtable slot
+402640	view_t	vtable slot
+402650	view_t	vtable slot
+402660	view_t	vtable slot
+402680	view_t	vtable slot
+402690	view_t	vtable slot
+4026a0	view_t	vtable slot
+4026b0	view_t	vtable slot
+4026c0	view_t	vtable slot
+4026d0	view_t	vtable slot
+4026e0	view_t	vtable slot
+402720	ui_player_list_t	vtable slot
+403020	ui_autotrade_t	writes the vtable
+4031b0	ui_autotrade_t	writes the vtable
+403340	ui_autotrade_t	writes the vtable
+403720	ui_autotrade_t	vtable slot
+404530	ui_autotrade_t	vtable slot
+4066f0	ui_autotrade_t	vtable slot
+407c30	ui_autotrade_t	vtable slot
+408af0	ui_autotrade_t	vtable slot
+408bd0	ui_autotrade_t	vtable slot
+40ae40	ui_parchment_t	vtable slot
+40af80	ui_parchment_t	vtable slot
+40afd0	ui_parchment_t	vtable slot
+40aff0	ui_parchment_t	vtable slot
+40b080	ui_parchment_t	vtable slot
+40b190	ui_parchment_t	vtable slot
+40b210	ui_citizen_stats_t	writes the vtable
+40b2b0	ui_citizen_stats_t	writes the vtable
+40b360	ui_citizen_stats_t	vtable slot
+40b400	ui_citizen_stats_t	vtable slot
+40b570	ui_citizen_stats_t	vtable slot
+40b790	ui_citizen_stats_t	vtable slot
+40b860	ui_citizen_stats_t	vtable slot
+40bc30	ui_citizen_stats_t	vtable slot
+40bca0	ui_citizen_stats_t	vtable slot
+40bd20	ui_convoy_create_t	writes the vtable
+40be60	ui_convoy_create_t	writes the vtable
+40bfb0	ui_convoy_create_t	vtable slot
+40c470	ui_convoy_create_t	vtable slot
+40c8f0	ui_convoy_create_t	vtable slot
+40cb90	ui_convoy_create_t	vtable slot
+40cda0	ui_convoy_create_t	vtable slot
+40d330	ui_convoy_create_t	vtable slot
+40d730	ui_convoy_create_t	vtable slot
+40d7b0	ui_credits_t	writes the vtable
+40d850	ui_credits_t	writes the vtable
+40d8e0	ui_credits_t	vtable slot
+40e020	ui_credits_t	vtable slot
+40e170	ui_credits_t	vtable slot
+40e2d0	ui_credits_t	vtable slot
+40ebb0	ui_credits_t	vtable slot
+40ec50	ui_crew_transfer_t	writes the vtable
+40ed10	ui_crew_transfer_t	writes the vtable
+40ee00	ui_crew_transfer_t	vtable slot
+40f210	ui_crew_transfer_t	vtable slot
+40f740	ui_crew_transfer_t	vtable slot
+40f8d0	ui_crew_transfer_t	vtable slot
+410310	ui_crew_transfer_t	vtable slot
+410340	view_t	vtable slot
+4103a0	ui_crew_transfer_t	vtable slot
+41c320	ui_dialog_bg_t	writes the vtable
+41c360	ui_dialog_bg_t	writes the vtable
+41c3a0	ui_dialog_bg_t	writes the vtable
+41ccf0	ui_dialog_bg_t	vtable slot
+41cd40	ui_dialog_bg_t	vtable slot
+41cdc0	ui_dialog_parchment_t	writes the vtable
+41ce70	ui_dialog_parchment_t	writes the vtable
+41cf20	ui_dialog_parchment_t	writes the vtable
+41d0a0	ui_dialog_parchment_t	vtable slot
+41d3b0	ui_dialog_parchment_t	vtable slot
+41e5d0	ui_dialog_parchment_t	vtable slot
+41e7c0	ui_dialog_parchment_t	vtable slot
+41e8c0	ui_dialog_parchment_t	vtable slot
+41e900	ui_dialog_parchment_t	vtable slot
+420f10	view_t	vtable slot
+420fd0	view_t	vtable slot
+4214a0	view_t	vtable slot
+421540	view_t	vtable slot
+421550	view_t	vtable slot
+4215d0	ui_game_over_t	writes the vtable
+421660	ui_game_over_t	writes the vtable
+421770	ui_game_over_t	vtable slot
+4218f0	ui_game_over_t	vtable slot
+421fb0	ui_game_over_t	vtable slot
+422090	ui_game_over_t	vtable slot
+422590	ui_game_over_t	vtable slot
+422900	ui_screen_t	vtable slot
+422be0	ui_screen_t	vtable slot
+422d70	ui_screen_t	vtable slot
+422f40	ui_screen_t	vtable slot
+422fc0	ui_game_screen_t	writes the vtable
+4233b0	ui_game_screen_t	writes the vtable
+423840	ui_game_screen_t	vtable slot
+4247a0	ui_game_screen_t	vtable slot
+428590	ui_game_screen_t	vtable slot
+4285c0	ui_game_screen_t	vtable slot
+4298f0	ui_game_screen_t	vtable slot
+429950	ui_game_screen_t	vtable slot
+42d310	ui_game_screen_t	vtable slot
+42db50	ui_game_screen_t	vtable slot
+42dec0	ui_screen_t	vtable slot
+42e1d0	ui_screen_t	vtable slot
+42e590	ui_screen_t	vtable slot
+42e660	ui_screen_t	vtable slot
+42e980	ui_screen_t	vtable slot
+42ea30	ui_screen_t	vtable slot
+42ecc0	ui_screen_t	vtable slot
+42f280	ui_screen_t	vtable slot
+42f4f0	ui_screen_t	vtable slot
+42f980	ui_screen_t	vtable slot
+42f9b0	ui_screen_t	vtable slot
+42fb70	ui_screen_t	vtable slot
+42fbf0	ui_campaign_t	writes the vtable
+42fcd0	ui_campaign_t	writes the vtable
+430020	ui_campaign_t	vtable slot
+430570	ui_campaign_t	vtable slot
+430a00	ui_campaign_t	vtable slot
+430a80	ui_campaign_t	vtable slot
+430ef0	ui_campaign_t	vtable slot
+4313b0	ui_load_t	writes the vtable
+431520	ui_load_t	writes the vtable
+431790	ui_load_t	vtable slot
+432100	ui_load_t	vtable slot
+4324a0	ui_load_t	vtable slot
+432f50	ui_load_t	vtable slot
+433030	ui_load_t	vtable slot
+434a80	ui_load_t	vtable slot
+434d30	ui_screen_t	vtable slot
+435220	ui_screen_t	vtable slot
+435510	ui_screen_t	vtable slot
+435940	ui_screen_t	vtable slot
+435950	ui_screen_t	vtable slot
+436a50	ui_screen_t	vtable slot
+436ad0	ui_menu_t	writes the vtable
+436ed0	ui_menu_t	writes the vtable
+437290	ui_menu_t	vtable slot
+438360	ui_menu_t	vtable slot
+438680	ui_menu_t	vtable slot
+438b40	ui_menu_t	vtable slot
+439ef0	ui_menu_t	vtable slot
+43fa80	ui_menu_t	vtable slot
+440730	ui_menu_t	vtable slot
+440900	ui_menu_base_t	writes the vtable
+440990	ui_menu_base_t	writes the vtable
+440a20	ui_menu_base_t	writes the vtable
+440b20	ui_menu_base_t	vtable slot
+440d90	ui_menu_base_t	vtable slot
+440e50	ui_menu_base_t	vtable slot
+440ed0	ui_menu_base_t	vtable slot
+4411a0	ui_menu_base_t	vtable slot
+4415d0	ui_menu_base_t	vtable slot
+441920	ui_menu_base_t	vtable slot
+448fb0	ui_nav_map_t	writes the vtable
+4491d0	ui_nav_map_t	writes the vtable
+4493f0	ui_nav_map_t	writes the vtable
+4499d0	ui_nav_map_t	vtable slot
+44a2e0	ui_nav_map_t	vtable slot
+44ab70	ui_nav_map_t	vtable slot
+44dce0	ui_nav_map_t	vtable slot
+44f680	ui_nav_map_t	vtable slot
+452890	ui_nav_map_t	vtable slot
+4528a0	ui_nav_map_t	vtable slot
+4538c0	ui_nav_map_t	vtable slot
+45c060	ui_nav_map_t	vtable slot
+45c0d0	view_t	vtable slot
+45c220	view_t	vtable slot
+45c230	view_t	vtable slot
+45c300	view_t	vtable slot
+45c9d0	view_t	vtable slot
+45c9f0	view_t	vtable slot
+45ca40	view_t	vtable slot
+45cac0	ui_options_t	writes the vtable
+45cc40	ui_options_t	writes the vtable
+45ce70	ui_options_t	vtable slot
+45e920	ui_options_t	vtable slot
+45f1d0	ui_options_t	vtable slot
+460710	ui_options_t	vtable slot
+460b70	view_t	vtable slot
+460da0	view_t	vtable slot
+461590	view_t	vtable slot
+461990	view_t	vtable slot
+461ef0	view_t	vtable slot
+4620e0	view_t	vtable slot
+462140	ui_parchment_t	writes the vtable
+462160	ui_parchment_t	writes the vtable
+462180	ui_parchment_t	writes the vtable
+462320	ui_parchment_t	vtable slot
+462390	ui_parchment_t	vtable slot
+462440	ui_parchment_t	vtable slot
+465010	ui_picture_t	writes the vtable
+465080	ui_picture_t	writes the vtable
+4653a0	ui_picture_t	vtable slot
+465ba0	ui_picture_t	vtable slot
+466800	ui_picture_t	vtable slot
+466c20	ui_picture_t	vtable slot
+466cf0	ui_picture_t	vtable slot
+46cc00	ships_t	callers pass it
+46ce70	ui_sea_map_t	writes the vtable
+46cf10	ui_sea_map_t	writes the vtable
+46cfa0	ui_sea_map_t	writes the vtable
+46d2f0	ui_sea_map_t	vtable slot
+46d940	ui_sea_map_t	vtable slot
+46da60	ui_sea_map_t	vtable slot
+46e3d0	ui_sea_map_t	vtable slot
+46f1b0	ui_sea_map_t	vtable slot
+46f6a0	ui_sea_map_t	vtable slot
+46f6e0	ui_sea_map_t	vtable slot
+46f9b0	ui_parchment_t	vtable slot
+470470	ui_parchment_t	vtable slot
+4706a0	ui_parchment_t	vtable slot
+470700	ui_parchment_t	vtable slot
+470a00	ui_parchment_t	vtable slot
+471060	ui_parchment_t	vtable slot
+471420	ui_parchment_t	vtable slot
+472630	ui_parchment_t	vtable slot
+4726b0	ui_ship_list_t	writes the vtable
+4727e0	ui_ship_list_t	writes the vtable
+472910	ui_ship_list_t	writes the vtable
+472c60	ui_ship_list_t	vtable slot
+473220	ui_ship_list_t	vtable slot
+4749c0	ui_ship_list_t	vtable slot
+474a20	ui_ship_list_t	vtable slot
+476050	ui_ship_list_t	vtable slot
+477150	ui_ship_list_t	vtable slot
+478570	ui_ship_list_t	vtable slot
+4786f0	ui_menu_build_t	writes the vtable
+4787d0	ui_menu_build_t	writes the vtable
+478920	ui_menu_build_t	vtable slot
+478c90	ui_menu_build_t	vtable slot
+478e10	ui_menu_build_t	vtable slot
+479150	ui_menu_build_t	vtable slot
+4791f0	ui_menu_build_t	vtable slot
+4792e0	ui_menu_build_t	vtable slot
+479390	ui_menu_build_t	vtable slot
+479550	ui_menu_build_t	vtable slot
+479f50	ui_menu_build_t	vtable slot
+47c070	ui_menu_build_t	vtable slot
+47c9b0	ui_menu_base_t	vtable slot
+47ccc0	ui_menu_base_t	vtable slot
+47d1f0	ui_menu_base_t	vtable slot
+47d260	ui_menu_base_t	vtable slot
+47d2f0	ui_menu_base_t	vtable slot
+47d4d0	ui_menu_base_t	vtable slot
+47d520	ui_menu_base_t	vtable slot
+47d570	ui_menu_base_t	vtable slot
+47d630	ui_menu_base_t	vtable slot
+47daa0	ui_menu_base_t	vtable slot
+47db50	ui_menu_base_t	vtable slot
+486b60	ui_menu_base_t	vtable slot
+486d20	ui_menu_ship_t	writes the vtable
+4870e0	ui_menu_ship_t	writes the vtable
+4874a0	ui_menu_ship_t	writes the vtable
+487c30	ui_menu_ship_t	vtable slot
+488080	ui_menu_ship_t	vtable slot
+488440	ui_menu_ship_t	vtable slot
+488460	ui_menu_ship_t	vtable slot
+488540	ui_menu_ship_t	vtable slot
+488600	ui_menu_ship_t	vtable slot
+48ada0	ui_menu_ship_t	vtable slot
+48b060	ui_menu_ship_t	vtable slot
+48b3e0	ui_menu_ship_t	vtable slot
+48d230	ui_menu_ship_t	vtable slot
+493320	ui_menu_ship_t	vtable slot
+495840	ui_menu_ship_t	vtable slot
+495bb0	ui_menu_base_t	vtable slot
+495c10	ui_menu_base_t	vtable slot
+495e90	ui_menu_base_t	vtable slot
+495ff0	ui_menu_base_t	vtable slot
+4961c0	ui_menu_base_t	vtable slot
+496290	ui_menu_base_t	vtable slot
+496340	ui_menu_base_t	vtable slot
+4963d0	ui_menu_base_t	vtable slot
+496560	ui_menu_base_t	vtable slot
+496880	ui_menu_base_t	vtable slot
+496ab0	ui_menu_base_t	vtable slot
+496c90	ui_new_game_t	writes the vtable
+496e80	ui_new_game_t	writes the vtable
+497130	ui_new_game_t	vtable slot
+498060	ui_new_game_t	vtable slot
+498760	ui_new_game_t	vtable slot
+499a40	ui_new_game_t	vtable slot
+49a7a0	ui_new_game_t	vtable slot
+49a9a0	ui_new_game_t	vtable slot
+49ac90	ui_screen_t	vtable slot
+49b290	ui_screen_t	vtable slot
+49b5c0	ui_screen_t	vtable slot
+49b8d0	ui_screen_t	vtable slot
+49bc00	ui_screen_t	vtable slot
+49bfe0	ui_screen_t	vtable slot
+49cf30	ui_screen_t	vtable slot
+49d380	ui_parchment_t	vtable slot
+49e100	ui_parchment_t	vtable slot
+49e2a0	ui_parchment_t	vtable slot
+49e380	ui_parchment_t	vtable slot
+49f350	ui_parchment_t	vtable slot
+4a14d0	ui_parchment_t	vtable slot
+4a6190	ui_parchment_t	vtable slot
+4a61b0	ui_chart_view_t	writes the vtable
+4a6210	ui_chart_view_t	writes the vtable
+4a6290	ui_chart_view_t	vtable slot
+4a66a0	ui_chart_view_t	vtable slot
+4a6710	ui_chart_view_t	vtable slot
+4a6790	ui_trade_window_t	writes the vtable
+4a6890	ui_trade_window_t	writes the vtable
+4a6990	ui_trade_window_t	writes the vtable
+4a6ce0	ui_trade_window_t	vtable slot
+4a7390	ui_trade_window_t	vtable slot
+4a81b0	ui_trade_window_t	vtable slot
+4a8bd0	ui_trade_window_t	vtable slot
+4a8cb0	ui_trade_window_t	vtable slot
+4a9ed0	ui_trade_window_t	vtable slot
+4ab120	ui_trade_window_t	vtable slot
+4ab1a0	ui_tutorial_screen_a_t	writes the vtable
+4ab270	ui_tutorial_screen_a_t	writes the vtable
+4ab8a0	ui_tutorial_screen_a_t	vtable slot
+4abb80	ui_tutorial_screen_a_t	vtable slot
+4abfd0	ui_tutorial_screen_a_t	vtable slot
+4ac050	ui_tutorial_screen_a_t	vtable slot
+4ac500	ui_tutorial_screen_a_t	vtable slot
+4ac5d0	ui_tutorial_screen_b_t	writes the vtable
+4ac670	ui_tutorial_screen_b_t	writes the vtable
+4ac950	ui_tutorial_screen_b_t	vtable slot
+4acb80	ui_tutorial_screen_b_t	vtable slot
+4acbe0	ui_tutorial_screen_b_t	vtable slot
+4acd50	ui_tutorial_screen_b_t	vtable slot
+4acdd0	anim2d_t	writes the vtable
+4ace40	anim2d_t	writes the vtable
+4acf90	anim2d_t	vtable slot
+4ad530	anim2d_t	vtable slot
+4ad540	anim2d_t	vtable slot
+4ad8b0	anim2d_t	vtable slot
+4adc50	anim2d_t	vtable slot
+4adc70	anim2d_t	vtable slot
+4add50	anim2d_t	vtable slot
+4af090	ui_anim_button_t	writes the vtable
+4af170	ui_anim_button_t	writes the vtable
+4af260	ui_anim_button_t	vtable slot
+4af4f0	ui_anim_button_t	vtable slot
+4af600	ui_anim_button_t	vtable slot
+4af860	ui_anim_button_t	vtable slot
+4af920	ui_anim_button_t	vtable slot
+4afbb0	ui_anim_button_t	vtable slot
+4afe90	view_t	vtable slot
+4afea0	view_t	vtable slot
+4afeb0	view_t	vtable slot
+4aff30	view_t	vtable slot
+4afff0	view_t	vtable slot
+4b0010	view_t	vtable slot
+4b0040	view_t	vtable slot
+4b02c0	view_t	vtable slot
+4b02e0	view_t	vtable slot
+4b0300	view_t	vtable slot
+4b15a0	view_t	writes the vtable
+4b15f0	view_t	writes the vtable
+4b1640	view_t	writes the vtable
+4b1720	view_t	vtable slot
+4b17f0	view_t	vtable slot
+4b1860	view_t	vtable slot
+4b1870	view_t	vtable slot
+4b18b0	view_t	vtable slot
+4b18c0	view_t	vtable slot
+4b18f0	view_t	vtable slot
+4b1980	view_t	vtable slot
+4b1a80	view_t	vtable slot
+4b1ac0	view_t	vtable slot
+4b1ad0	view_t	vtable slot
+4b1b10	view_t	vtable slot
+4b1b50	view_t	vtable slot
+4b1ba0	view_t	vtable slot
+4b1bb0	view_t	vtable slot
+4b1bd0	view_t	vtable slot
+4b1f50	view_t	vtable slot
+4b1f80	view_t	vtable slot
+4b2010	view_t	vtable slot
+4b2050	view_t	vtable slot
+4b2060	view_t	vtable slot
+4b21a0	view_t	vtable slot
+4b2200	view_t	vtable slot
+4b2260	view_t	vtable slot
+4b2280	view_t	vtable slot
+4b22b0	view_t	vtable slot
+4b2320	view_t	vtable slot
+4b2360	view_t	vtable slot
+4b23a0	view_t	vtable slot
+4b23b0	view_t	vtable slot
+4b2410	view_t	vtable slot
+4b4920	ui_screen_t	writes the vtable
+4b49c0	ui_screen_t	writes the vtable
+4b4a60	ui_screen_t	writes the vtable
+4b5380	ui_screen_t	vtable slot
+4b57b0	ui_screen_t	vtable slot
+4b58c0	ui_screen_t	vtable slot
+4b5a60	ui_screen_t	vtable slot
+4b5a90	ui_screen_t	vtable slot
+4b5d60	ui_screen_t	vtable slot
+4b5fa0	ui_screen_t	vtable slot
+4b61e0	ui_screen_t	vtable slot
+4b6400	ui_screen_t	vtable slot
+4b6650	ui_screen_t	vtable slot
+4b6a90	ui_screen_t	vtable slot
+4b6b80	ui_screen_t	vtable slot
+4b6ce0	ui_screen_t	vtable slot
+4b6df0	ui_screen_t	vtable slot
+4b6e80	ui_screen_t	vtable slot
+4b7020	ui_screen_t	vtable slot
+4b7090	ui_screen_t	vtable slot
+4b7860	ui_screen_t	vtable slot
+4b78c0	ui_screen_t	vtable slot
+4b7bf0	ui_screen_t	vtable slot
+4b7c80	ui_screen_t	vtable slot
+4b8640	ui_screen_t	vtable slot
+4b8660	ui_screen_t	vtable slot
+4b9a90	view_t	vtable slot
+4b9d30	view_t	vtable slot
+4b9dd0	view_t	vtable slot
+4ba050	view_t	vtable slot
+4babc0	view_t	vtable slot
+4bd9c0	view_t	vtable slot
+4bda00	view_t	vtable slot
+4bda20	view_t	vtable slot
+4bda40	view_t	vtable slot
+4bdac0	view_t	vtable slot
+4bdae0	view_t	vtable slot
+4bdb30	view_t	vtable slot
+4bdb50	view_t	vtable slot
+4c1230	view_t	vtable slot
+4c1580	view_t	vtable slot
+4c1bf0	view_t	vtable slot
+4c49e0	view_t	vtable slot
+4c4a50	view_t	vtable slot
+4c4eb0	view_t	vtable slot
+4c4ec0	view_t	vtable slot
+4c56b0	view_t	vtable slot
+4c56d0	view_t	vtable slot
+4c8000	view_t	vtable slot
+4c8190	view_t	vtable slot
+4c88d0	view_t	vtable slot
+4c88e0	view_t	vtable slot
+4c8b70	view_t	vtable slot
+4c90b0	view_t	vtable slot
+4c90d0	view_t	vtable slot
+4c9120	view_t	vtable slot
+4c9160	view_t	vtable slot
+4c9240	view_t	vtable slot
+4c9270	view_t	vtable slot
+4c94f0	ui_screen_t	vtable slot
+4c9500	ui_screen_t	vtable slot
+4c9710	ui_screen_t	vtable slot
+4c9a70	view_t	vtable slot
+4c9dc0	view_t	vtable slot
+4c9dd0	view_t	vtable slot
+4c9f80	view_t	vtable slot
+4ca110	view_t	vtable slot
+4ca640	view_t	vtable slot
+4ca6f0	view_t	vtable slot
+4cadc0	view_t	vtable slot
+4cade0	view_t	vtable slot
+4cae00	view_t	vtable slot
+4cb2a0	view_t	vtable slot
+4cb6c0	view_t	vtable slot
+4cb750	view_t	vtable slot
+4cb770	view_t	vtable slot
+4cbcf0	view_t	vtable slot
+4cbd00	view_t	vtable slot
+4cc040	view_t	vtable slot
+4ce6b0	view_t	vtable slot
+4ce6d0	view_t	vtable slot
+4ce820	view_t	vtable slot
+4cf3c0	ui_screen_t	vtable slot
+4cf3d0	ui_screen_t	vtable slot
+4cf480	ui_screen_t	vtable slot
+4cf510	ui_screen_t	vtable slot
+4cf890	view_t	vtable slot
+4cfb30	view_t	vtable slot
+4cfc50	view_t	vtable slot
+4d0290	view_t	vtable slot
+4d02a0	view_t	vtable slot
+4d0b10	view_t	vtable slot
+4d0b20	view_t	vtable slot
+4d0fa0	view_t	vtable slot
+4d1300	view_t	vtable slot
+4d1610	view_t	vtable slot
+4d16a0	view_t	vtable slot
+4d1700	view_t	vtable slot
+4d1710	view_t	vtable slot
+4d1f00	view_t	vtable slot
+4d1fe0	ui_viper_text_t	writes the vtable
+4d2040	ui_viper_text_t	writes the vtable
+4d20a0	ui_viper_text_t	writes the vtable
+4d21f0	ui_viper_text_t	vtable slot
+4d27b0	ui_viper_text_t	vtable slot
+4d27c0	ui_viper_text_t	vtable slot
+4d2fb0	view_t	vtable slot
+4d31a0	view_t	vtable slot
+4d3220	ui_viper_text_t	vtable slot
+4d3250	business_t	callers pass it
+4d32f0	business_t	callers pass it
+4d3490	merchant_t	callers pass it
+4d3560	merchant_t	callers pass it
+4d3670	merchant_t	callers pass it
+4d36e0	merchant_t	callers pass it
+4d3780	merchant_t	callers pass it
+4d3b40	merchant_t	callers pass it
+4d4400	merchant_t	callers pass it
+4d49d0	merchant_t	callers pass it
+4d4a20	merchant_t	callers pass it
+4d4b40	routes_t	callers pass it
+4d4b60	routes_t	callers pass it
+4d4bc0	routes_t	callers pass it
+4d4c60	routes_t	callers pass it
+4d4c90	routes_t	callers pass it
+4d4dd0	routes_t	callers pass it
+4d4e80	routes_t	callers pass it
+4d4f60	routes_t	callers pass it
+4d5200	routes_t	callers pass it
+4d5900	routes_t	callers pass it
+4d5ab0	routes_t	callers pass it
+4d5c50	routes_t	callers pass it
+4d60b0	routes_t	callers pass it
+4d6270	chronicle_t	callers pass it
+4d62b0	chronicle_t	callers pass it
+4d6350	chronicle_t	callers pass it
+4d64b0	chronicle_t	callers pass it
+4d6530	chronicle_t	callers pass it
+4d6780	chronicle_t	callers pass it
+4d69d0	chronicle_t	callers pass it
+4d6a50	chronicle_t	callers pass it
+4d6b40	chronicle_t	callers pass it
+4d6c90	chronicle_t	callers pass it
+4d6fd0	chronicle_t	callers pass it
+4d7030	chronicle_t	callers pass it
+4d7340	chronicle_t	callers pass it
+4d74c0	chronicle_t	callers pass it
+4d75d0	chronicle_t	callers pass it
+4d7720	chronicle_t	callers pass it
+4d7770	chronicle_t	callers pass it
+4d7870	chronicle_t	callers pass it
+4d7900	chronicle_t	callers pass it
+4d7960	chronicle_t	callers pass it
+4d7ac0	chronicle_t	callers pass it
+4d8080	sched_t	callers pass it
+4d80f0	sched_t	callers pass it
+4d81e0	sched_t	callers pass it
+4d8520	sched_t	callers pass it
+4d85c0	sched_t	callers pass it
+4d8b10	sched_t	callers pass it
+4d8cf0	sched_t	callers pass it
+4d8db0	sched_t	callers pass it
+4d8dd0	sched_t	callers pass it
+4d8e70	sched_t	callers pass it
+4d8f00	sched_t	callers pass it
+4d8fb0	sched_t	callers pass it
+4d9000	sched_t	callers pass it
+4d9080	sched_t	callers pass it
+4d9100	sched_t	callers pass it
+4d9210	sched_t	callers pass it
+4d9320	sched_t	callers pass it
+4d9620	sched_t	callers pass it
+4d98f0	sched_t	callers pass it
+4d9c70	sched_t	callers pass it
+4d9cd0	sched_t	callers pass it
+4d9d10	sched_t	callers pass it
+4d9d40	sched_t	callers pass it
+4d9f10	sched_t	callers pass it
+4d9f60	sched_t	callers pass it
+4d9fc0	sched_t	callers pass it
+4da060	sched_t	callers pass it
+4da140	sched_t	callers pass it
+4da1a0	sched_t	callers pass it
+4da480	sched_t	callers pass it
+4da510	sched_t	callers pass it
+4daa50	sched_t	callers pass it
+4dab00	sched_t	callers pass it
+4dafe0	sched_t	callers pass it
+4db220	sched_t	callers pass it
+4db4e0	sched_t	callers pass it
+4dbb00	sched_t	callers pass it
+4dcd90	sched_t	callers pass it
+4dcea0	sched_t	callers pass it
+4dd400	sched_t	callers pass it
+4dda40	sched_t	callers pass it
+4dfc94	sched_t	callers pass it
+4e2314	sched_t	callers pass it
+4e5b84	sched_t	callers pass it
+4ebf54	sched_t	callers pass it
+4ec5f4	sched_t	callers pass it
+4ec694	sched_t	callers pass it
+4ec704	sched_t	callers pass it
+4ec864	sched_t	callers pass it
+4f3564	sched_t	callers pass it
+4f3640	merchant_t	callers pass it
+4f3660	game_world_t	callers pass it
+4f3680	game_world_t	callers pass it
+4f3690	session_t	callers pass it
+4f36a0	town_t	callers pass it
+4f36b0	town_t	callers pass it
+4f36c0	merchant_t	callers pass it
+4f36e0	merchant_t	callers pass it
+4f3740	merchant_t	callers pass it
+4f3760	merchant_t	callers pass it
+4f3770	merchant_t	callers pass it
+4f3850	game_world_t	callers pass it
+4f3860	game_world_t	callers pass it
+4f3870	ships_t	callers pass it
+4f3890	ships_t	callers pass it
+4f38a0	ships_t	callers pass it
+4f38b0	chronicle_t	callers pass it
+4f38d0	names_t	callers pass it
+4f38e0	names_t	callers pass it
+4f38f0	names_t	callers pass it
+4f3940	battle_mgr_t	callers pass it
+4f3fe0	merchant_t	callers pass it
+4f4010	merchant_t	callers pass it
+4f4100	merchant_t	callers pass it
+4f42b0	merchant_t	callers pass it
+4f4400	merchant_t	callers pass it
+4f4550	merchant_t	callers pass it
+4f4940	merchant_t	callers pass it
+4f4a20	merchant_t	callers pass it
+4f4b40	merchant_t	callers pass it
+4f4e50	merchant_t	callers pass it
+4f4f80	merchant_t	callers pass it
+4f5080	merchant_t	callers pass it
+4f5450	merchant_t	callers pass it
+4f5500	merchant_t	callers pass it
+4f5840	merchant_t	callers pass it
+4f5900	merchant_t	callers pass it
+4f5d80	merchant_t	callers pass it
+4f6090	merchant_t	callers pass it
+4f6240	merchant_t	callers pass it
+4f6420	merchant_t	callers pass it
+4f6450	merchant_t	callers pass it
+4f6470	merchant_t	callers pass it
+4f64b0	merchant_t	callers pass it
+4f6570	merchant_t	callers pass it
+4f68d0	merchant_t	callers pass it
+4f69b0	merchant_t	callers pass it
+4f6bd0	merchant_t	callers pass it
+4f6c10	merchant_t	callers pass it
+4f6cf0	merchant_t	callers pass it
+4f6fa0	merchant_t	callers pass it
+4f72c0	merchant_t	callers pass it
+4f73d0	merchant_t	callers pass it
+4f7490	merchant_t	callers pass it
+4f74f0	merchant_t	callers pass it
+4f75f0	merchant_t	callers pass it
+4f7bb0	merchant_t	callers pass it
+4f8560	merchant_t	callers pass it
+4f8690	merchant_t	callers pass it
+4f8840	merchant_t	callers pass it
+4f89e0	merchant_t	callers pass it
+4f8a50	merchant_t	callers pass it
+4f8af0	merchant_t	callers pass it
+4f8b50	merchant_t	callers pass it
+4f8bd0	merchant_t	callers pass it
+4f8c70	merchant_t	callers pass it
+4f8ca0	merchant_t	callers pass it
+4f8d20	merchant_t	callers pass it
+4f8d70	merchant_t	callers pass it
+4f8d90	merchant_t	callers pass it
+4f8e30	merchant_t	callers pass it
+4f8e90	merchant_t	callers pass it
+4f8fe0	merchant_t	callers pass it
+4f9050	merchant_t	callers pass it
+4f9120	merchant_t	callers pass it
+4f9170	merchant_t	callers pass it
+4f91c0	merchant_t	callers pass it
+4f9220	merchant_t	callers pass it
+4f9280	merchant_t	callers pass it
+4f92b0	merchant_t	callers pass it
+4f9360	merchant_t	callers pass it
+4f9390	merchant_t	callers pass it
+4f9430	merchant_t	callers pass it
+4f9550	merchant_t	callers pass it
+4f9580	merchant_t	callers pass it
+4fde30	captain_t	callers pass it
+4fdeb0	captain_t	callers pass it
+4fdf50	captain_t	callers pass it
+4fe150	captain_t	callers pass it
+4fe160	captain_t	callers pass it
+4fe190	captain_t	callers pass it
+4febd0	office_t	callers pass it
+4fed30	office_t	callers pass it
+4fed50	office_t	callers pass it
+4feff0	office_t	callers pass it
+4ff2d0	office_t	callers pass it
+4ff6f0	office_t	callers pass it
+4ff780	office_t	callers pass it
+4ffa30	office_t	callers pass it
+4ffc20	office_t	callers pass it
+4ffd40	office_t	callers pass it
+4fff20	office_t	callers pass it
+500330	office_t	callers pass it
+5004c0	office_t	callers pass it
+500690	office_t	callers pass it
+5006f0	office_t	callers pass it
+5007a0	office_t	callers pass it
+500820	office_t	callers pass it
+5008c0	office_t	callers pass it
+500a70	office_t	callers pass it
+500bb0	office_t	callers pass it
+500c30	office_t	callers pass it
+500f10	office_t	callers pass it
+500f50	office_t	callers pass it
+5013d0	convoy_t	callers pass it
+5014e0	convoy_t	callers pass it
+501680	convoy_t	callers pass it
+5017f0	convoy_t	callers pass it
+501be0	convoy_t	callers pass it
+501eb0	convoy_t	callers pass it
+502110	convoy_t	callers pass it
+503230	convoy_t	callers pass it
+5038f0	convoy_t	callers pass it
+503930	convoy_t	callers pass it
+5039f0	convoy_t	callers pass it
+503ac0	convoy_t	callers pass it
+503b00	convoy_t	callers pass it
+503b50	convoy_t	callers pass it
+503cf0	convoy_t	callers pass it
+503e30	ships_t	callers pass it
+503f70	ships_t	callers pass it
+504010	ships_t	callers pass it
+504230	ships_t	callers pass it
+504750	ships_t	callers pass it
+5048c0	ships_t	callers pass it
+504900	ships_t	callers pass it
+504970	ships_t	callers pass it
+504ac0	ships_t	callers pass it
+5051e0	ships_t	callers pass it
+5053c0	ships_t	callers pass it
+505a10	ships_t	callers pass it
+505b60	ships_t	callers pass it
+505c30	ships_t	callers pass it
+506290	ships_t	callers pass it
+5062f0	ships_t	callers pass it
+5063c0	ships_t	callers pass it
+5066f0	ships_t	callers pass it
+506720	ships_t	callers pass it
+507d60	ships_t	callers pass it
+507fb0	ships_t	callers pass it
+5083b0	ships_t	callers pass it
+508660	ships_t	callers pass it
+508aa0	ships_t	callers pass it
+508fc0	ships_t	callers pass it
+509030	ships_t	callers pass it
+5090e0	ships_t	callers pass it
+509250	ships_t	callers pass it
+5097c0	ships_t	callers pass it
+5098b0	ships_t	callers pass it
+509930	ships_t	callers pass it
+509a50	ships_t	callers pass it
+509ae0	ships_t	callers pass it
+509b90	ships_t	callers pass it
+509d10	ships_t	callers pass it
+509f80	ships_t	callers pass it
+50a240	ships_t	callers pass it
+50a2b0	ships_t	callers pass it
+50a340	ships_t	callers pass it
+50a3d0	ships_t	callers pass it
+50a4e0	ships_t	callers pass it
+50a580	ships_t	callers pass it
+50aae0	ships_t	callers pass it
+50ab50	ships_t	callers pass it
+50ac40	ships_t	callers pass it
+50b030	ships_t	callers pass it
+50b250	ships_t	callers pass it
+50ba80	ships_t	callers pass it
+50bfd0	ships_t	callers pass it
+50c9e0	ships_t	callers pass it
+50cb80	ships_t	callers pass it
+50cc90	ships_t	callers pass it
+50ce50	ships_t	callers pass it
+50d040	ships_t	callers pass it
+50d0c0	ships_t	callers pass it
+50d2b0	ships_t	callers pass it
+50dc50	ships_t	callers pass it
+50dde0	ships_t	callers pass it
+50df00	ships_t	callers pass it
+50df40	ships_t	callers pass it
+50e000	ships_t	callers pass it
+50e280	ships_t	callers pass it
+50e380	merchant_t	callers pass it
+50e500	merchant_t	callers pass it
+50e570	merchant_t	callers pass it
+50e610	merchant_t	callers pass it
+50e690	merchant_t	callers pass it
+50e8b0	merchant_t	callers pass it
+50ea00	merchant_t	callers pass it
+50ead0	merchant_t	callers pass it
+50ebf0	merchant_t	callers pass it
+50ecd0	merchant_t	callers pass it
+50ed70	merchant_t	callers pass it
+50eeb0	merchant_t	callers pass it
+50ef50	merchant_t	callers pass it
+50f060	merchant_t	callers pass it
+50f100	merchant_t	callers pass it
+50f220	merchant_t	callers pass it
+50f2e0	merchant_t	callers pass it
+50f390	merchant_t	callers pass it
+50f460	merchant_t	callers pass it
+50f650	merchant_t	callers pass it
+50f6e0	merchant_t	callers pass it
+50fbc0	merchant_t	callers pass it
+50fff0	town_t	callers pass it
+510070	town_t	callers pass it
+5119b0	names_t	callers pass it
+511b90	names_t	callers pass it
+511c60	names_t	callers pass it
+511e30	names_t	callers pass it
+5121c0	names_t	callers pass it
+5125e0	names_t	callers pass it
+512730	names_t	callers pass it
+5127e0	names_t	callers pass it
+512830	names_t	callers pass it
+512a60	names_t	callers pass it
+512ae0	names_t	callers pass it
+512b20	names_t	callers pass it
+512ba0	names_t	callers pass it
+512c50	names_t	callers pass it
+512d40	names_t	callers pass it
+512fc0	names_t	callers pass it
+5131b0	names_t	callers pass it
+5136a0	names_t	callers pass it
+516280	ship_t	callers pass it
+516840	ship_t	callers pass it
+516ab0	ship_t	callers pass it
+516b10	ship_t	callers pass it
+516cc0	ship_t	callers pass it
+5170f0	ship_t	callers pass it
+517170	ship_t	callers pass it
+5171e0	ship_t	callers pass it
+5172a0	ship_t	callers pass it
+5176c0	ship_t	callers pass it
+517770	ship_t	callers pass it
+5177b0	ship_t	callers pass it
+5177d0	ship_t	callers pass it
+517990	ship_t	callers pass it
+517c10	ship_t	callers pass it
+517e00	ship_t	callers pass it
+517f70	ship_t	callers pass it
+517fe0	ship_t	callers pass it
+5180c0	ship_t	callers pass it
+5182b0	ship_t	callers pass it
+5184f0	ship_t	callers pass it
+5185c0	ship_t	callers pass it
+518750	ship_t	callers pass it
+5187f0	ship_t	callers pass it
+518860	ship_t	callers pass it
+518b80	ship_t	callers pass it
+5193f0	ship_t	callers pass it
+519920	ship_t	callers pass it
+519b50	ship_t	callers pass it
+519ba0	ship_t	callers pass it
+519c40	ship_t	callers pass it
+519c90	ship_t	callers pass it
+519d90	ship_t	callers pass it
+519eb0	ship_t	callers pass it
+51a2c0	ship_t	callers pass it
+51a3a0	ship_t	callers pass it
+51a3c0	ship_t	callers pass it
+51a450	ship_t	callers pass it
+51a470	ship_t	callers pass it
+51a4c0	ship_t	callers pass it
+51a4e0	ship_t	callers pass it
+51a820	ship_t	callers pass it
+51a890	chronicle_rec_t	callers pass it
+51a8d0	chronicle_rec_t	callers pass it
+51a9b0	chronicle_rec_t	callers pass it
+51aab0	chronicle_rec_t	callers pass it
+51ab20	chronicle_rec_t	callers pass it
+51b2d0	town_t	callers pass it
+51b330	town_t	callers pass it
+51b520	town_t	callers pass it
+51b7e0	town_t	callers pass it
+51b890	town_t	callers pass it
+51ba10	town_t	callers pass it
+51bdb0	town_t	callers pass it
+51beb0	town_t	callers pass it
+51c0e0	town_t	callers pass it
+51c360	town_t	callers pass it
+51c650	town_t	callers pass it
+51c830	town_t	callers pass it
+51cbe0	town_t	callers pass it
+51cd80	town_t	callers pass it
+51ce80	town_t	callers pass it
+51d160	town_t	callers pass it
+51d410	town_t	callers pass it
+51d4c0	town_t	callers pass it
+51d5f0	town_t	callers pass it
+51d680	town_t	callers pass it
+51d6f0	town_t	callers pass it
+51d870	town_t	callers pass it
+51e070	town_t	callers pass it
+51e9f0	town_t	callers pass it
+51ea30	town_t	callers pass it
+51ec10	town_t	callers pass it
+51f100	town_t	callers pass it
+51f1f0	town_t	callers pass it
+51f220	town_t	callers pass it
+51f3a0	town_t	callers pass it
+51fab0	town_t	callers pass it
+51ff30	town_t	callers pass it
+520bd0	town_t	callers pass it
+521240	town_t	callers pass it
+521310	town_t	callers pass it
+521580	town_t	callers pass it
+521900	town_t	callers pass it
+522b20	town_t	callers pass it
+522c70	town_t	callers pass it
+523830	town_t	callers pass it
+523d70	town_t	callers pass it
+5244f0	town_t	callers pass it
+524780	town_t	callers pass it
+524920	town_t	callers pass it
+524b70	town_t	callers pass it
+525220	town_t	callers pass it
+5252f0	town_t	callers pass it
+525390	town_t	callers pass it
+5254c0	town_t	callers pass it
+525630	town_t	callers pass it
+5256f0	town_t	callers pass it
+525b90	town_t	callers pass it
+525ca0	town_t	callers pass it
+525d10	town_t	callers pass it
+525d80	town_t	callers pass it
+525e30	town_t	callers pass it
+525f30	town_t	callers pass it
+526120	town_t	callers pass it
+5261a0	town_t	callers pass it
+5261d0	town_t	callers pass it
+526280	town_t	callers pass it
+5263d0	town_t	callers pass it
+526470	town_t	callers pass it
+5265e0	town_t	callers pass it
+526650	town_t	callers pass it
+526880	town_t	callers pass it
+5268d0	town_t	callers pass it
+5269a0	town_t	callers pass it
+526a50	town_t	callers pass it
+526aa0	town_t	callers pass it
+526b00	town_t	callers pass it
+526b40	town_t	callers pass it
+527910	town_t	callers pass it
+527ac0	town_t	callers pass it
+527cd0	town_t	callers pass it
+527d20	town_t	callers pass it
+527d40	town_t	callers pass it
+528070	town_t	callers pass it
+5285b0	town_t	callers pass it
+528630	town_t	callers pass it
+5287a0	town_t	callers pass it
+528870	town_t	callers pass it
+528cf0	town_t	callers pass it
+528e60	town_t	callers pass it
+5295f0	town_t	callers pass it
+5296b0	town_t	callers pass it
+529e20	town_t	callers pass it
+529f20	town_t	callers pass it
+529f90	town_t	callers pass it
+52a020	town_t	callers pass it
+52a150	town_t	callers pass it
+52a170	town_t	callers pass it
+52a200	town_t	callers pass it
+52a2b0	town_t	callers pass it
+52a360	town_t	callers pass it
+52a7d0	town_t	callers pass it
+52a8d0	town_t	callers pass it
+52a950	town_t	callers pass it
+52a9e0	town_t	callers pass it
+52aad0	town_t	callers pass it
+52ac80	town_t	callers pass it
+52acd0	town_t	callers pass it
+52afc0	town_t	callers pass it
+52b110	town_t	callers pass it
+52b2c0	town_t	callers pass it
+52b670	town_t	callers pass it
+52bb00	town_t	callers pass it
+52de90	storage_t	callers pass towns and offices
+52df20	storage_t	callers pass towns and offices
+52e030	storage_t	callers pass towns and offices
+52e1a0	price_model_t	callers pass it
+52e1d0	price_model_t	callers pass it
+52f030	price_model_t	callers pass it
+52f550	game_world_t	callers pass it
+52f760	game_world_t	callers pass it
+52f870	game_world_t	callers pass it
+52fb60	game_world_t	callers pass it
+530230	game_world_t	callers pass it
+5303b0	game_world_t	callers pass it
+5303c0	game_world_t	callers pass it
+5303e0	game_world_t	callers pass it
+530400	game_world_t	callers pass it
+530430	game_world_t	callers pass it
+530470	game_world_t	callers pass it
+5306b0	game_world_t	callers pass it
+530780	game_world_t	callers pass it
+5308a0	game_world_t	callers pass it
+530e80	game_world_t	callers pass it
+5310d0	game_world_t	callers pass it
+5312e0	game_world_t	callers pass it
+531470	game_world_t	callers pass it
+5315c0	game_world_t	callers pass it
+5316e0	game_world_t	callers pass it
+5319d0	game_world_t	callers pass it
+531b70	game_world_t	callers pass it
+531ba0	game_world_t	callers pass it
+531d50	game_world_t	callers pass it
+532290	game_world_t	callers pass it
+532420	game_world_t	callers pass it
+5326e0	game_world_t	callers pass it
+532c50	game_world_t	callers pass it
+532e30	game_world_t	callers pass it
+533210	game_world_t	callers pass it
+5333c0	game_world_t	callers pass it
+533490	game_world_t	callers pass it
+533510	game_world_t	callers pass it
+5336b0	game_world_t	callers pass it
+535740	op_t	prototype
+545cb0	town_t	callers pass it
+546450	session_t	callers pass it
+5465b0	session_t	callers pass it
+546620	session_t	callers pass it
+546870	session_t	callers pass it
+5472f0	session_t	callers pass it
+5476e0	session_t	callers pass it
+547f10	session_t	callers pass it
+547fd0	session_t	callers pass it
+548160	session_t	callers pass it
+5482d0	session_t	callers pass it
+548ca0	session_t	callers pass it
+549040	session_t	callers pass it
+549130	session_t	callers pass it
+5492d0	session_t	callers pass it
+549940	session_t	callers pass it
+5499f0	session_t	callers pass it
+549ba0	session_t	callers pass it
+549cc0	session_t	callers pass it
+549f40	session_t	callers pass it
+54a310	session_t	callers pass it
+54a480	session_t	callers pass it
+54a600	session_t	callers pass it
+54aa70	session_t	callers pass it
+54aae0	session_t	callers pass it
+54ac80	session_t	callers pass it
+54b230	session_t	callers pass it
+54bd60	session_t	callers pass it
+54bd80	session_t	callers pass it
+54bdd0	session_t	callers pass it
+54beb0	session_t	callers pass it
+54c390	session_t	callers pass it
+54c3b0	session_t	callers pass it
+54d7f0	stats_t	callers pass it
+54d870	stats_t	callers pass it
+54ddf0	stats_t	callers pass it
+54de90	stats_t	callers pass it
+54e170	stats_t	callers pass it
+54e1f0	stats_t	callers pass it
+54e250	stats_t	callers pass it
+54e850	sprite_t	vtable slot
+54e860	sprite_t	vtable slot
+54e880	sprite_t	vtable slot
+54e8a0	sprite_t	vtable slot
+54e8c0	sprite_t	vtable slot
+54e8e0	sprite_t	vtable slot
+54e8f0	sprite_t	vtable slot
+54e900	sprite_t	vtable slot
+54e910	sprite_t	vtable slot
+54e920	sprite_t	vtable slot
+54e930	sprite_t	vtable slot
+54e940	sprite_t	vtable slot
+54e950	sprite_t	vtable slot
+54e960	sprite_t	vtable slot
+54e970	sprite_t	vtable slot
+54e980	sprite_t	vtable slot
+54e9a0	sprite_t	vtable slot
+54e9c0	sprite_t	vtable slot
+54e9e0	sprite_t	vtable slot
+54ea00	sprite_t	vtable slot
+54ea80	sprite_t	vtable slot
+54eaa0	sprite_t	vtable slot
+5502f0	sprite_t	vtable slot
+5503a0	sprite_t	vtable slot
+552900	sprite_t	vtable slot
+552970	sprite_t	vtable slot
+552980	sprite_t	vtable slot
+5529a0	sprite_t	vtable slot
+5529c0	sprite_t	vtable slot
+5529e0	sprite_t	vtable slot
+552a00	sprite_t	vtable slot
+552a10	sprite_t	vtable slot
+552a30	sprite_t	vtable slot
+552a50	sprite_t	vtable slot
+552a70	sprite_t	vtable slot
+552a90	sprite_t	vtable slot
+552aa0	sprite_t	vtable slot
+552ab0	sprite_t	vtable slot
+552ac0	sprite_t	vtable slot
+552ad0	sprite_t	vtable slot
+552ae0	sprite_t	vtable slot
+552af0	sprite_t	vtable slot
+552b00	sprite_t	vtable slot
+552b10	sprite_t	vtable slot
+552c10	sprite_t	vtable slot
+552c90	sprite_t	vtable slot
+552d90	sprite_t	vtable slot
+5530b0	sprite_t	vtable slot
+5530e0	sprite_t	vtable slot
+553150	sprite_t	vtable slot
+5531b0	sprite_t	vtable slot
+5533b0	sprite_t	vtable slot
+553440	sprite_t	vtable slot
+553470	sprite_t	vtable slot
+5538d0	sprite_t	vtable slot
+553ab0	sprite_t	vtable slot
+553df0	sprite_t	vtable slot
+553ef0	sprite_t	vtable slot
+5543a0	sprite_t	vtable slot
+554560	sprite_t	vtable slot
+554700	sprite_t	vtable slot
+5547e0	sprite_t	vtable slot
+554920	sprite_t	vtable slot
+554a60	sprite_t	vtable slot
+554b70	sprite_t	vtable slot
+554cb0	sprite_t	vtable slot
+554cd0	sprite_t	vtable slot
+554db0	sprite_t	vtable slot
+555010	sprite_t	vtable slot
+555190	sprite_t	vtable slot
+555690	sprite_t	vtable slot
+5556f0	sprite_t	vtable slot
+5559a0	sprite_t	vtable slot
+555b00	sprite_t	vtable slot
+555f40	sprite_t	vtable slot
+555fb0	sprite_t	vtable slot
+5560f0	sprite_t	vtable slot
+5561d0	sprite_t	vtable slot
+5562b0	sprite_t	vtable slot
+5564f0	sprite_t	vtable slot
+556680	sprite_t	vtable slot
+556860	sprite_t	vtable slot
+556d70	sprite_t	vtable slot
+556e50	sprite_t	vtable slot
+556f30	sprite_t	vtable slot
+557010	sprite_t	vtable slot
+557150	sprite_t	vtable slot
+557230	sprite_t	vtable slot
+557310	sprite_t	vtable slot
+558550	creature_t	vtable slot
+558560	creature_t	vtable slot
+558590	creature_t	vtable slot
+5585c0	creature_t	vtable slot
+5585e0	creature_t	vtable slot
+558610	creature_t	vtable slot
+558640	creature_t	vtable slot
+558650	creature_t	vtable slot
+558660	creature_t	vtable slot
+5586b0	creature_t	vtable slot
+5586d0	creature_t	vtable slot
+558700	creature_t	vtable slot
+558710	creature_t	vtable slot
+55c5d0	creature_t	vtable slot
+55df60	creature_t	vtable slot
+55e070	creature_t	vtable slot
+55e0e0	creature_t	vtable slot
+560850	creature_t	vtable slot
+561140	creature_t	vtable slot
+561520	creature_t	vtable slot
+562350	creature_t	vtable slot
+5623b0	creature_t	vtable slot
+562490	creature_t	vtable slot
+5624c0	creature_t	vtable slot
+5626e0	creature_t	vtable slot
+562900	creature_t	vtable slot
+562940	creature_t	vtable slot
+562990	creature_t	vtable slot
+5629b0	creature_t	vtable slot
+562c10	creature_t	vtable slot
+562d20	creature_t	vtable slot
+562d60	creature_t	vtable slot
+562fb0	creature_t	vtable slot
+563270	creature_t	vtable slot
+563290	creature_t	vtable slot
+5634a0	creature_t	vtable slot
+563500	creature_t	vtable slot
+563560	creature_t	vtable slot
+563590	creature_t	vtable slot
+563810	creature_t	vtable slot
+563890	creature_t	vtable slot
+5638b0	creature_t	vtable slot
+563b00	creature_t	vtable slot
+563be0	creature_t	vtable slot
+563d50	creature_t	vtable slot
+563ef0	creature_t	vtable slot
+564390	creature_t	vtable slot
+564430	creature_t	vtable slot
+564450	creature_t	vtable slot
+5646d0	creature_t	vtable slot
+5647c0	creature_t	vtable slot
+564810	creature_t	vtable slot
+564a80	creature_t	vtable slot
+564ac0	creature_t	vtable slot
+565d10	creature_t	vtable slot
+566e30	creature_t	vtable slot
+566fe0	creature_t	vtable slot
+567000	creature_t	vtable slot
+567c20	creature_t	vtable slot
+567c80	creature_t	vtable slot
+567d00	creature_t	vtable slot
+567d30	creature_t	vtable slot
+567dc0	creature_t	vtable slot
+567de0	creature_t	vtable slot
+568000	creature_t	vtable slot
+568060	creature_t	vtable slot
+5680e0	creature_t	vtable slot
+568110	creature_t	vtable slot
+5681a0	creature_t	vtable slot
+5681c0	creature_t	vtable slot
+5683e0	creature_t	vtable slot
+568440	creature_t	vtable slot
+5684c0	creature_t	vtable slot
+5684f0	creature_t	vtable slot
+568580	creature_t	vtable slot
+5685a0	creature_t	vtable slot
+568dd0	creature_t	vtable slot
+568e40	creature_t	vtable slot
+568ea0	creature_t	vtable slot
+568f60	creature_t	vtable slot
+568fc0	creature_t	vtable slot
+568fe0	creature_t	vtable slot
+569250	creature_t	vtable slot
+569350	creature_t	vtable slot
+569430	creature_t	vtable slot
+569500	creature_t	vtable slot
+569560	creature_t	vtable slot
+5699f0	creature_t	vtable slot
+569a90	creature_t	vtable slot
+569ab0	creature_t	vtable slot
+569c20	creature_t	vtable slot
+569dd0	creature_t	vtable slot
+569e10	creature_t	vtable slot
+56a060	creature_t	vtable slot
+56a430	creature_t	vtable slot
+56a450	creature_t	vtable slot
+56a6a0	creature_t	vtable slot
+56a700	creature_t	vtable slot
+56a7c0	creature_t	vtable slot
+56a7f0	creature_t	vtable slot
+56aa30	creature_t	vtable slot
+56aa70	creature_t	vtable slot
+56aab0	creature_t	vtable slot
+56aad0	creature_t	vtable slot
+56ae90	creature_t	vtable slot
+56af10	creature_t	vtable slot
+56b980	creature_t	vtable slot
+56c7b0	creature_t	vtable slot
+56cd50	creature_t	vtable slot
+56d060	creature_t	vtable slot
+56ddb0	creature_t	vtable slot
+56e3e0	creature_t	vtable slot
+56e3f0	creature_t	vtable slot
+56eb70	creature_t	vtable slot
+56ebd0	creature_t	vtable slot
+56ec40	creature_t	vtable slot
+56ec70	creature_t	vtable slot
+56edb0	creature_t	vtable slot
+56edd0	creature_t	vtable slot
+56edf0	creature_t	vtable slot
+56f050	creature_t	vtable slot
+56f0b0	creature_t	vtable slot
+56f170	creature_t	vtable slot
+56f1a0	creature_t	vtable slot
+56f410	creature_t	vtable slot
+56f7c0	creature_t	vtable slot
+56f800	creature_t	vtable slot
+56f850	creature_t	vtable slot
+56f870	creature_t	vtable slot
+56fac0	creature_t	vtable slot
+56fb20	creature_t	vtable slot
+570060	creature_t	vtable slot
+570120	creature_t	vtable slot
+570ca0	creature_t	vtable slot
+570cc0	creature_t	vtable slot
+570f10	creature_t	vtable slot
+570f70	creature_t	vtable slot
+571070	creature_t	vtable slot
+5710a0	creature_t	vtable slot
+5719a0	creature_t	vtable slot
+571f30	creature_t	vtable slot
+571f70	creature_t	vtable slot
+571fc0	creature_t	vtable slot
+571fe0	creature_t	vtable slot
+5721d0	creature_t	vtable slot
+5722a0	creature_t	vtable slot
+572330	creature_t	vtable slot
+572370	creature_t	vtable slot
+572430	creature_t	vtable slot
+572690	creature_t	vtable slot
+5726b0	creature_t	vtable slot
+572a30	creature_t	vtable slot
+572a90	creature_t	vtable slot
+572b70	creature_t	vtable slot
+572ba0	creature_t	vtable slot
+572dc0	creature_t	vtable slot
+573030	creature_t	vtable slot
+573070	creature_t	vtable slot
+5730b0	creature_t	vtable slot
+5730f0	creature_t	vtable slot
+573110	creature_t	vtable slot
+573470	creature_t	vtable slot
+573730	creature_t	vtable slot
+573830	creature_t	vtable slot
+5738c0	creature_t	vtable slot
+573900	creature_t	vtable slot
+573d90	creature_t	vtable slot
+573e10	creature_t	vtable slot
+573e30	creature_t	vtable slot
+573fb0	creature_t	vtable slot
+5740a0	creature_t	vtable slot
+5740f0	creature_t	vtable slot
+574360	creature_t	vtable slot
+5743a0	creature_t	vtable slot
+575500	creature_t	vtable slot
+5758e0	creature_t	vtable slot
+575900	creature_t	vtable slot
+576110	creature_t	vtable slot
+576170	creature_t	vtable slot
+576250	creature_t	vtable slot
+5762d0	creature_t	vtable slot
+5762f0	creature_t	vtable slot
+576300	creature_t	vtable slot
+576590	creature_t	vtable slot
+5765b0	creature_t	vtable slot
+5767b0	creature_t	vtable slot
+576860	creature_t	vtable slot
+576990	creature_t	vtable slot
+576d20	creature_t	vtable slot
+576e80	creature_t	vtable slot
+577400	creature_t	vtable slot
+577490	creature_t	vtable slot
+5774b0	creature_t	vtable slot
+577750	creature_t	vtable slot
+5777b0	creature_t	vtable slot
+577920	creature_t	vtable slot
+577950	creature_t	vtable slot
+577fb0	creature_t	vtable slot
+579350	creature_t	vtable slot
+579830	creature_t	vtable slot
+579870	creature_t	vtable slot
+5798b0	creature_t	vtable slot
+5798e0	creature_t	vtable slot
+579900	creature_t	vtable slot
+579b80	creature_t	vtable slot
+579ec0	creature_t	vtable slot
+57a150	creature_t	vtable slot
+57a4a0	creature_t	vtable slot
+57a650	creature_t	vtable slot
+57a8c0	creature_t	vtable slot
+57ad70	creature_t	vtable slot
+57b250	creature_t	vtable slot
+57b270	creature_t	vtable slot
+57b470	creature_t	vtable slot
+57b510	creature_t	vtable slot
+57b640	creature_t	vtable slot
+57b7e0	creature_t	vtable slot
+57b8a0	creature_t	vtable slot
+57bd70	creature_t	vtable slot
+57bdf0	creature_t	vtable slot
+57be10	creature_t	vtable slot
+57d380	creature_t	vtable slot
+57d880	creature_t	vtable slot
+57da90	creature_t	vtable slot
+57dc40	creature_t	vtable slot
+57e2b0	creature_t	vtable slot
+57e3f0	creature_t	vtable slot
+57e410	creature_t	vtable slot
+57e690	creature_t	vtable slot
+57e770	creature_t	vtable slot
+57e800	creature_t	vtable slot
+57e840	creature_t	vtable slot
+57f4a0	creature_t	vtable slot
+57fa70	creature_t	vtable slot
+57fa90	creature_t	vtable slot
+57fc60	creature_t	vtable slot
+57feb0	creature_t	vtable slot
+57fff0	creature_t	vtable slot
+580030	creature_t	vtable slot
+580080	creature_t	vtable slot
+580290	creature_t	vtable slot
+5802f0	creature_t	vtable slot
+5803b0	creature_t	vtable slot
+580520	creature_t	vtable slot
+5808d0	creature_t	vtable slot
+5808f0	creature_t	vtable slot
+580ad0	sprite_t	vtable slot
+580e80	sprite_t	vtable slot
+580fb0	sprite_t	vtable slot
+581090	sprite_t	vtable slot
+5812a0	sprite_t	vtable slot
+5812c0	sprite_t	vtable slot
+581340	sprite_t	vtable slot
+5813a0	sprite_t	vtable slot
+581440	sprite_t	vtable slot
+581510	sprite_t	vtable slot
+581600	sprite_t	vtable slot
+581620	sprite_t	vtable slot
+581710	sprite_t	vtable slot
+581bc0	sprite_t	vtable slot
+581c90	sprite_t	vtable slot
+581ce0	sprite_t	vtable slot
+581d90	sprite_t	vtable slot
+581e90	sprite_t	vtable slot
+581eb0	sprite_t	vtable slot
+581ff0	sprite_t	vtable slot
+582190	sprite_t	vtable slot
+5821b0	sprite_t	vtable slot
+582270	sprite_t	vtable slot
+5822e0	sprite_t	vtable slot
+582340	sprite_t	vtable slot
+5823e0	sprite_t	vtable slot
+5824c0	sprite_t	vtable slot
+582820	sprite_t	vtable slot
+582a00	sprite_t	vtable slot
+582b80	sprite_t	vtable slot
+582bc0	sprite_t	vtable slot
+582ce0	sprite_t	vtable slot
+582e00	sprite_t	vtable slot
+582e20	sprite_t	vtable slot
+582ff0	sprite_t	vtable slot
+5830d0	sprite_t	vtable slot
+583130	sprite_t	vtable slot
+583220	sprite_t	vtable slot
+583330	sprite_t	vtable slot
+583530	sprite_t	vtable slot
+583610	sprite_t	vtable slot
+5836b0	sprite_t	vtable slot
+583770	sprite_t	vtable slot
+583830	sprite_t	vtable slot
+5838f0	sprite_t	vtable slot
+5839b0	sprite_t	vtable slot
+583a60	sprite_t	vtable slot
+583b60	sprite_t	vtable slot
+583cb0	sprite_t	vtable slot
+583d60	sprite_t	vtable slot
+583e60	sprite_t	vtable slot
+583fb0	sprite_t	vtable slot
+584080	sprite_t	vtable slot
+584180	sprite_t	vtable slot
+5841a0	sprite_t	vtable slot
+584260	sprite_t	vtable slot
+5844e0	sprite_t	vtable slot
+5846c0	sprite_t	vtable slot
+5847d0	sprite_t	vtable slot
+584890	sprite_t	vtable slot
+584960	sprite_t	vtable slot
+584a60	sprite_t	vtable slot
+584a80	sprite_t	vtable slot
+584b50	sprite_t	vtable slot
+584c50	sprite_t	vtable slot
+584c70	sprite_t	vtable slot
+584d20	sprite_t	vtable slot
+584d90	sprite_t	vtable slot
+584e50	sprite_t	vtable slot
+584f00	sprite_t	vtable slot
+5850e0	sprite_t	vtable slot
+5851f0	sprite_t	vtable slot
+586ff0	town_view_t	writes the vtable
+587200	town_view_t	writes the vtable
+587400	town_view_t	writes the vtable
+587aa0	town_view_t	vtable slot
+587ed0	town_view_t	vtable slot
+588850	town_view_t	vtable slot
+588880	town_view_t	vtable slot
+588ff0	town_view_t	vtable slot
+589010	town_view_t	vtable slot
+58b7f0	town_view_t	vtable slot
+593c50	town_view_t	vtable slot
+593cd0	town_view_t	vtable slot
+598700	town_view_t	vtable slot
+59bc90	office_t	callers pass it
+59c0e0	town_view_t	vtable slot
+59c4a0	view_t	vtable slot
+59c590	view_t	vtable slot
+59d180	view_t	vtable slot
+59d2f0	view_t	vtable slot
+59d350	view_t	vtable slot
+59d380	view_t	vtable slot
+59d720	view_t	vtable slot
+59d760	view_t	vtable slot
+59fc40	ui_menu_bath_t	writes the vtable
+59fcf0	ui_menu_bath_t	writes the vtable
+59fdc0	ui_menu_bath_t	vtable slot
+59ff30	ui_menu_bath_t	vtable slot
+5a05c0	ui_menu_bath_t	vtable slot
+5a0a90	ui_menu_bath_t	vtable slot
+5a0ab0	ui_menu_business_t	writes the vtable
+5a0b70	ui_menu_business_t	writes the vtable
+5a0cb0	ui_menu_business_t	vtable slot
+5a1790	ui_menu_business_t	vtable slot
+5a1f80	ui_menu_business_t	vtable slot
+5a2580	ui_menu_business_t	vtable slot
+5a2600	ui_menu_bank_t	writes the vtable
+5a2680	ui_menu_bank_t	writes the vtable
+5a2750	ui_menu_bank_t	vtable slot
+5a28c0	ui_menu_bank_t	vtable slot
+5a2a00	ui_menu_bank_t	vtable slot
+5a2b20	ui_menu_bank_t	vtable slot
+5a2bf0	ui_menu_bank_t	vtable slot
+5a2d60	ui_menu_bank_t	vtable slot
+5a2da0	ui_menu_bank_t	vtable slot
+5a2e20	ui_menu_bank_t	vtable slot
+5a2e80	ui_menu_bank_t	vtable slot
+5a3170	ui_menu_bank_t	vtable slot
+5a31f0	ui_menu_guild_t	writes the vtable
+5a3270	ui_menu_guild_t	writes the vtable
+5a3340	ui_menu_guild_t	vtable slot
+5a34c0	ui_menu_guild_t	vtable slot
+5a3c00	ui_menu_guild_t	vtable slot
+5a4090	ui_menu_guild_t	vtable slot
+5a4110	ui_menu_office_t	writes the vtable
+5a41a0	ui_menu_office_t	writes the vtable
+5a4280	ui_menu_office_t	vtable slot
+5a4510	ui_menu_office_t	vtable slot
+5a4ad0	ui_menu_office_t	vtable slot
+5a4ed0	ui_menu_office_t	vtable slot
+5a4f50	ui_menu_church_t	writes the vtable
+5a4fd0	ui_menu_church_t	writes the vtable
+5a50b0	ui_menu_church_t	vtable slot
+5a5220	ui_menu_church_t	vtable slot
+5a5360	ui_menu_church_t	vtable slot
+5a54c0	ui_menu_church_t	vtable slot
+5a5550	ui_menu_church_t	vtable slot
+5a57f0	ui_menu_church_t	vtable slot
+5a5870	ui_menu_church_t	vtable slot
+5a58f0	ui_menu_church_t	vtable slot
+5a59a0	ui_menu_church_t	vtable slot
+5a5ce0	ui_menu_church_t	vtable slot
+5a5d60	ui_menu_tavern_t	writes the vtable
+5a5de0	ui_menu_tavern_t	writes the vtable
+5a5eb0	ui_menu_tavern_t	vtable slot
+5a6030	ui_menu_tavern_t	vtable slot
+5a66c0	ui_menu_tavern_t	vtable slot
+5a7d20	ui_menu_tavern_t	vtable slot
+5a7d40	ui_menu_warehouse_t	writes the vtable
+5a7db0	ui_menu_warehouse_t	writes the vtable
+5a7e60	ui_menu_warehouse_t	vtable slot
+5a8450	ui_menu_warehouse_t	vtable slot
+5a86a0	ui_menu_warehouse_t	vtable slot
+5a8ad0	ui_menu_warehouse_t	vtable slot
+5a8af0	ui_menu_town_hall_t	writes the vtable
+5a8b70	ui_menu_town_hall_t	writes the vtable
+5a8c40	ui_menu_town_hall_t	vtable slot
+5a8db0	ui_menu_town_hall_t	vtable slot
+5a9340	ui_menu_town_hall_t	vtable slot
+5a9a00	ui_menu_town_hall_t	vtable slot
+5a9a80	ui_menu_loading_shed_t	writes the vtable
+5a9b20	ui_menu_loading_shed_t	writes the vtable
+5a9bf0	ui_menu_loading_shed_t	vtable slot
+5a9e80	ui_menu_loading_shed_t	vtable slot
+5aa2e0	ui_menu_loading_shed_t	vtable slot
+5aa680	ui_menu_loading_shed_t	vtable slot
+5aa6b0	ui_menu_weapon_smith_t	writes the vtable
+5aa730	ui_menu_weapon_smith_t	writes the vtable
+5aa800	ui_menu_weapon_smith_t	vtable slot
+5aa970	ui_menu_weapon_smith_t	vtable slot
+5aaf70	ui_menu_weapon_smith_t	vtable slot
+5ab160	ui_menu_weapon_smith_t	vtable slot
+5ab1e0	ui_menu_town_gate_t	writes the vtable
+5ab270	ui_menu_town_gate_t	writes the vtable
+5ab360	ui_menu_town_gate_t	vtable slot
+5ab6e0	ui_menu_town_gate_t	vtable slot
+5abc90	ui_menu_town_gate_t	vtable slot
+5ac390	ui_menu_town_gate_t	vtable slot
+5ac410	ui_menu_market_hall_t	writes the vtable
+5ac490	ui_menu_market_hall_t	writes the vtable
+5ac570	ui_menu_market_hall_t	vtable slot
+5ac6e0	ui_menu_market_hall_t	vtable slot
+5ac810	ui_menu_market_hall_t	vtable slot
+5ac930	ui_menu_market_hall_t	vtable slot
+5ac9c0	ui_menu_market_hall_t	vtable slot
+5acb10	ui_menu_market_hall_t	vtable slot
+5acb50	ui_menu_market_hall_t	vtable slot
+5acbd0	ui_menu_market_hall_t	vtable slot
+5acc30	ui_menu_market_hall_t	vtable slot
+5acf20	ui_menu_market_hall_t	vtable slot
+5acfa0	ui_menu_shipyard_t	writes the vtable
+5ad040	ui_menu_shipyard_t	writes the vtable
+5ad140	ui_menu_shipyard_t	vtable slot
+5ad590	ui_menu_shipyard_t	vtable slot
+5adc00	ui_menu_shipyard_t	vtable slot
+5ae370	ui_menu_shipyard_t	vtable slot
+5ae390	ui_menu_dwelling_t	writes the vtable
+5ae430	ui_menu_dwelling_t	writes the vtable
+5ae540	ui_menu_dwelling_t	vtable slot
+5af090	ui_menu_dwelling_t	vtable slot
+5af5c0	ui_menu_dwelling_t	vtable slot
+5b03b0	ui_menu_dwelling_t	vtable slot
+5b03d0	ui_arsenal_t	writes the vtable
+5b0480	ui_arsenal_t	writes the vtable
+5b0530	ui_arsenal_t	vtable slot
+5b0590	ui_arsenal_t	vtable slot
+5b08b0	ui_arsenal_t	vtable slot
+5b0930	ui_arsenal_t	vtable slot
+5b0cc0	ui_arsenal_t	vtable slot
+5b1160	ui_arsenal_t	vtable slot
+5b1230	ui_arsenal_t	vtable slot
+5b13f0	ui_arsenal_t	vtable slot
+5b1410	ui_bath_t	writes the vtable
+5b1530	ui_bath_t	writes the vtable
+5b1660	ui_bath_t	vtable slot
+5b1680	ui_bath_t	vtable slot
+5b1930	ui_bath_t	vtable slot
+5b1a50	ui_bath_t	vtable slot
+5b1af0	ui_bath_t	vtable slot
+5b1bb0	ui_bath_t	vtable slot
+5b27e0	ui_bath_t	vtable slot
+5b2800	ui_bank_t	writes the vtable
+5b28e0	ui_bank_t	writes the vtable
+5b2a00	ui_bank_t	vtable slot
+5b2a20	ui_bank_t	vtable slot
+5b2e20	ui_bank_t	vtable slot
+5b2f60	ui_bank_t	vtable slot
+5b3020	ui_bank_t	vtable slot
+5b3160	ui_bank_t	vtable slot
+5b6860	ui_bank_t	vtable slot
+5b6aa0	ui_bank_t	vtable slot
+5b6ac0	ui_well_t	writes the vtable
+5b6b40	ui_well_t	writes the vtable
+5b6be0	ui_well_t	vtable slot
+5b6de0	ui_well_t	vtable slot
+5b6e30	ui_well_t	vtable slot
+5b6ef0	ui_well_t	vtable slot
+5b7220	ui_well_t	vtable slot
+5b7240	ui_town_info_t	writes the vtable
+5b72a0	ui_town_info_t	writes the vtable
+5b7330	ui_town_info_t	vtable slot
+5b7570	ui_town_info_t	vtable slot
+5b75c0	ui_town_info_t	vtable slot
+5b77f0	ui_town_info_t	vtable slot
+5b8080	ui_town_info_t	vtable slot
+5b8100	ui_town_info_t	vtable slot
+5b8180	ui_expedition_t	writes the vtable
+5b82c0	ui_expedition_t	writes the vtable
+5b8410	ui_expedition_t	vtable slot
+5b8850	ui_expedition_t	vtable slot
+5b8870	ui_expedition_t	vtable slot
+5b9110	ui_expedition_t	vtable slot
+5b92d0	ui_expedition_t	vtable slot
+5b94f0	ui_expedition_t	vtable slot
+5ba900	ui_expedition_t	vtable slot
+5bac00	ui_expedition_t	vtable slot
+5bac20	ui_market_square_t	writes the vtable
+5bad10	ui_market_square_t	writes the vtable
+5bade0	ui_market_square_t	vtable slot
+5bb090	ui_market_square_t	vtable slot
+5bb110	ui_market_square_t	vtable slot
+5bb300	ui_market_square_t	vtable slot
+5bb6d0	ui_market_square_t	vtable slot
+5bb750	ui_rival_office_t	writes the vtable
+5bb880	ui_rival_office_t	writes the vtable
+5bba40	ui_rival_office_t	vtable slot
+5bbaa0	ui_rival_office_t	vtable slot
+5bc82e	ui_rival_office_t	vtable slot
+5bc93e	ui_rival_office_t	vtable slot
+5bc99e	ui_rival_office_t	vtable slot
+5bd1ce	ui_rival_office_t	vtable slot
+5bd4ee	ui_rival_office_t	vtable slot
+5be6e0	ui_rival_office_t	vtable slot
+5be7b0	ui_guild_t	writes the vtable
+5be9c0	ui_guild_t	writes the vtable
+5beba0	ui_guild_t	vtable slot
+5beee0	ui_guild_t	vtable slot
+5bef00	ui_guild_t	vtable slot
+5bf760	ui_guild_t	vtable slot
+5bfc40	ui_guild_t	vtable slot
+5bfd60	ui_guild_t	vtable slot
+5c1780	ui_guild_t	vtable slot
+5c7870	ui_guild_t	vtable slot
+5c78d0	ui_guild_t	vtable slot
+5c7c50	ui_chapel_t	writes the vtable
+5c7cd0	ui_chapel_t	writes the vtable
+5c7d70	ui_chapel_t	vtable slot
+5c8130	ui_chapel_t	vtable slot
+5c81a0	ui_chapel_t	vtable slot
+5c83c0	ui_chapel_t	vtable slot
+5c8860	ui_chapel_t	vtable slot
+5c88e0	ui_church_t	writes the vtable
+5c8a60	ui_church_t	writes the vtable
+5c8cc0	ui_church_t	vtable slot
+5c8ce0	ui_church_t	vtable slot
+5c93a0	ui_church_t	vtable slot
+5c94f0	ui_church_t	vtable slot
+5c9830	ui_church_t	vtable slot
+5c9a60	ui_church_t	vtable slot
+5cb900	ui_church_t	vtable slot
+5cb930	ui_church_t	vtable slot
+5cb9b0	ui_tavern_t	writes the vtable
+5cbc80	ui_tavern_t	writes the vtable
+5cc100	ui_tavern_t	vtable slot
+5cc120	ui_tavern_t	vtable slot
+5cd2a0	ui_tavern_t	vtable slot
+5cd540	ui_tavern_t	vtable slot
+5cdc20	ui_tavern_t	vtable slot
+5cdc60	ui_tavern_t	vtable slot
+5ce550	ui_tavern_t	vtable slot
+5d7bb0	ui_tavern_t	vtable slot
+5d8270	ui_tavern_t	vtable slot
+5d8300	ui_office_t	writes the vtable
+5d8590	ui_office_t	writes the vtable
+5d8930	ui_office_t	vtable slot
+5d8950	ui_office_t	vtable slot
+5d92c0	ui_office_t	vtable slot
+5d9500	ui_office_t	vtable slot
+5d95a0	ui_office_t	vtable slot
+5d9710	ui_office_t	vtable slot
+5dd8d0	ui_office_t	vtable slot
+5dd9c0	ui_office_t	vtable slot
+5dd9e0	ui_market_hall_t	writes the vtable
+5dda70	ui_market_hall_t	writes the vtable
+5ddb00	ui_market_hall_t	vtable slot
+5ddb20	ui_market_hall_t	vtable slot
+5ddc40	ui_market_hall_t	vtable slot
+5ddd20	ui_market_hall_t	vtable slot
+5ddd80	ui_market_hall_t	vtable slot
+5ded70	ui_market_hall_t	vtable slot
+5ded90	ui_mint_t	writes the vtable
+5dee10	ui_mint_t	writes the vtable
+5deeb0	ui_mint_t	vtable slot
+5df0b0	ui_mint_t	vtable slot
+5df100	ui_mint_t	vtable slot
+5df140	ui_mint_t	vtable slot
+5df510	ui_mint_t	vtable slot
+5df530	ui_town_hall_t	writes the vtable
+5df750	ui_town_hall_t	writes the vtable
+5dfa40	ui_town_hall_t	vtable slot
+5dfa60	ui_town_hall_t	vtable slot
+5e0620	ui_town_hall_t	vtable slot
+5e0850	ui_town_hall_t	vtable slot
+5e0940	ui_town_hall_t	vtable slot
+5e0a50	ui_town_hall_t	vtable slot
+5e9270	ui_town_hall_t	vtable slot
+5e9500	ui_town_hall_t	vtable slot
+5e9520	ui_loading_shed_t	writes the vtable
+5e9650	ui_loading_shed_t	writes the vtable
+5e9810	ui_loading_shed_t	vtable slot
+5e9830	ui_loading_shed_t	vtable slot
+5e9d30	ui_loading_shed_t	vtable slot
+5e9e30	ui_loading_shed_t	vtable slot
+5e9f30	ui_loading_shed_t	vtable slot
+5e9ff0	ui_loading_shed_t	vtable slot
+5eb3b0	ui_loading_shed_t	vtable slot
+5eb6b0	ui_loading_shed_t	vtable slot
+5eb730	ui_weapon_smith_t	writes the vtable
+5eb830	ui_weapon_smith_t	writes the vtable
+5eb9a0	ui_weapon_smith_t	vtable slot
+5eb9c0	ui_weapon_smith_t	vtable slot
+5ebae0	ui_weapon_smith_t	vtable slot
+5ebbb0	ui_weapon_smith_t	vtable slot
+5ec4b0	ui_weapon_smith_t	vtable slot
+5ecfa0	ui_weapon_smith_t	vtable slot
+5ed810	ui_weapon_smith_t	vtable slot
+5ed830	ui_school_t	writes the vtable
+5ed8b0	ui_school_t	writes the vtable
+5ed950	ui_school_t	vtable slot
+5edb50	ui_school_t	vtable slot
+5edba0	ui_school_t	vtable slot
+5edbe0	ui_school_t	vtable slot
+5edfe0	ui_school_t	vtable slot
+5ee000	ui_hospital_t	writes the vtable
+5ee080	ui_hospital_t	writes the vtable
+5ee120	ui_hospital_t	vtable slot
+5ee4b0	ui_hospital_t	vtable slot
+5ee520	ui_hospital_t	vtable slot
+5ee740	ui_hospital_t	vtable slot
+5eebe0	ui_hospital_t	vtable slot
+5eec00	ui_town_gate_t	writes the vtable
+5eedb0	ui_town_gate_t	writes the vtable
+5ef000	ui_town_gate_t	vtable slot
+5ef020	ui_town_gate_t	vtable slot
+5ef520	ui_town_gate_t	vtable slot
+5ef660	ui_town_gate_t	vtable slot
+5ef8f0	ui_town_gate_t	vtable slot
+5efa00	ui_town_gate_t	vtable slot
+5f3500	ui_town_gate_t	vtable slot
+5f3730	ui_town_gate_t	vtable slot
+5f3750	town_side_t	callers pass it
+5f37d0	ui_shipyard_t	writes the vtable
+5f38e0	ui_shipyard_t	writes the vtable
+5f3ab0	ui_shipyard_t	vtable slot
+5f3ad0	ui_shipyard_t	vtable slot
+5f40b0	ui_shipyard_t	vtable slot
+5f4220	ui_shipyard_t	vtable slot
+5f42b0	ui_shipyard_t	vtable slot
+5f43d0	ui_shipyard_t	vtable slot
+5fb150	ui_shipyard_t	vtable slot
+5fb680	ui_shipyard_t	vtable slot
+5fb9d0	ui_shipyard_t	vtable slot
+5fb9f0	battle_town_t	prototype
+5fe080	battle_town_t	prototype
+60114b	battle_town_t	prototype
+602980	battle_town_t	prototype
+603130	battle_shot_t	prototype
+603a70	battle_t	prototype
+607990	battle_t	prototype
+608340	battle_t	prototype
+608780	battle_t	prototype
+6087f0	battle_t	prototype
+60bc5a	battle_t	prototype
+60d259	battle_t	prototype
+60fec9	battle_t	prototype
+610d69	battle_t	prototype
+611149	battle_t	prototype
+6111b9	battle_t	prototype
+611299	battle_t	prototype
+611649	battle_t	prototype
+6116a9	battle_t	prototype
+611730	battle_t	prototype
+611840	battle_mgr_t	prototype
+6118f0	battle_mgr_t	prototype
+611950	battle_mgr_t	prototype
+611ae0	battle_mgr_t	prototype
+611cd0	battle_mgr_t	prototype
+611d80	battle_mgr_t	prototype
+611e50	battle_mgr_t	prototype
+611fa0	battle_mgr_t	prototype
+611fc0	battle_mgr_t	prototype
+6127c0	battle_mgr_t	prototype
+612a20	battle_mgr_t	callers pass it
+612bd0	battle_mgr_t	callers pass it
+612c90	battle_mgr_t	prototype
+612d20	battle_mgr_t	callers pass it
+612db0	battle_mgr_t	prototype
+612ee0	battle_mgr_t	callers pass it
+613070	battle_mgr_t	prototype
+6130b0	battle_mgr_t	prototype
+613190	ship_view_t	prototype
+613210	ship_view_t	prototype
+613290	ship_view_t	prototype
+613da0	ship_view_t	prototype
+614080	ship_view_t	prototype
+6141d0	ship_view_t	prototype
+618d10	ship_view_t	prototype
+618f10	unit_set_t	prototype
+618f80	unit_set_t	prototype
+618f90	unit_set_t	prototype
+619120	unit_set_t	prototype
+619160	unit_set_t	prototype
+6191b0	unit_set_t	prototype
+619330	unit_set_t	prototype
+619450	unit_set_t	prototype
+6197a0	unit_set_t	prototype
+61a4e0	battle_unit_t	prototype
+61a6d0	battle_unit_t	prototype
+61a750	battle_unit_t	prototype
+61a790	battle_unit_t	prototype
+61dbbf	battle_unit_t	prototype
+61e8ef	battle_unit_t	prototype
+61efdf	battle_unit_t	prototype
+61f02f	battle_unit_t	prototype
+61f96f	battle_unit_t	prototype
+620f0b	battle_unit_t	prototype
+62125b	battle_unit_t	prototype
+6212fb	battle_unit_t	prototype
+621760	ships_t	callers pass it
+6247b0	battle_town_unit_t	prototype
+626490	battle_mover_t	prototype
+6270c7	battle_mover_t	prototype
+627880	siege_t	prototype
+6278e0	siege_t	callers pass it
+6278f0	siege_t	prototype
+627920	siege_t	callers pass it
+627ad0	siege_t	callers pass it
+627f70	siege_t	prototype
+6281f0	siege_t	prototype
+629c30	siege_t	prototype
+629c60	siege_t	callers pass it
+62b2b0	siege_t	prototype
+62b960	siege_t	callers pass it
+62b9c0	siege_t	prototype
+62c730	siege_t	callers pass it
+62e810	siege_t	prototype
+62f5a0	siege_t	prototype
+62fb90	siege_t	callers pass it
+630760	siege_t	callers pass it
+630a30	siege_t	prototype
+630c40	siege_t	prototype
+630cc0	siege_t	callers pass it
+6319d0	siege_t	prototype
+631a50	siege_t	prototype
+632690	siege_t	prototype
+6326e0	siege_t	prototype
+632780	siege_t	callers pass it
+6334b0	town_side_t	prototype
+633530	town_side_t	callers pass it
+6335a0	town_side_t	callers pass it
+633730	town_side_t	callers pass it
+6339c0	town_side_t	prototype
+633a90	town_side_t	prototype
+633af0	town_side_t	callers pass it
+633db0	town_side_t	callers pass it
+634660	town_side_t	prototype
+6348e0	town_side_t	prototype
+6349f0	town_side_t	prototype
+634c50	town_side_t	prototype
+634d80	town_side_t	callers pass it
+635040	town_side_t	prototype
+635170	town_side_t	prototype
+635220	town_side_t	prototype
+635440	town_side_t	prototype
+635660	town_side_t	prototype
+6356d0	town_side_t	callers pass it
+635740	town_side_t	prototype
+6358a0	town_side_t	prototype
+635990	town_side_t	callers pass it
+635b80	town_side_t	callers pass it
+635cd0	town_side_t	callers pass it
+635de0	town_side_t	callers pass it
+636230	town_side_t	prototype
+636590	town_side_t	prototype
+6365b0	town_side_t	prototype
+6365e0	town_side_t	prototype
+636920	town_side_t	prototype
+6369b0	ui_tutorial_t	writes the vtable
+636aa0	ui_tutorial_t	writes the vtable
+636ba0	ui_tutorial_t	writes the vtable
+636e90	ui_tutorial_t	vtable slot
+637490	ui_tutorial_t	vtable slot
+6374c0	ui_tutorial_t	vtable slot
+637a70	ui_tutorial_t	vtable slot

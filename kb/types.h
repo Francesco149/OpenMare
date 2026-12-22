@@ -56,7 +56,6 @@ typedef enum rank_t {
     RANK_COUNCILLOR                   = 4,
     RANK_PATRICIAN                    = 5,
     RANK_LORD_MAYOR                   = 6,
-    RANK_ALDERMAN                     = 7,
 } rank_t;
 
 /* Ship types */
@@ -109,7 +108,7 @@ typedef enum ship_dirty_t {
     SHIP_DIRTY_STATUS                 = 0x0020,
     SHIP_DIRTY_SPEED                  = 0x0080,
     SHIP_DIRTY_DAMAGE                 = 0x0100,
-    SHIP_DIRTY_MORALE                 = 0x0200,
+    SHIP_DIRTY_AGED                   = 0x0200,
     SHIP_DIRTY_STORM_OVER             = 0x0800,
     SHIP_DIRTY_DOCKING                = 0x1000,
     SHIP_DIRTY_MOVED                  = 0x2000,
@@ -553,6 +552,9 @@ struct siege_tower_t;
 struct sprite_def_t;
 struct sprite_site_t;
 struct sprite_t;
+struct stat_entry_t;
+struct stat_merchant_t;
+struct stats_t;
 struct storage_t;
 struct storm_t;
 struct texture_cache_t;
@@ -607,6 +609,12 @@ typedef struct sched_election_t {
     uint8_t gap_9[7];
 } sched_election_t;
 
+/* SCHED_WORLD10 (3) */
+typedef struct sched_world10_t {
+    uint32_t counter;                       /* +0x0 0..2 */
+    uint8_t gap_4[12];
+} sched_world10_t;
+
 /* SCHED_MERCHANT_TURN (4) */
 typedef struct sched_merchant_turn_t {
     uint16_t merchant;                      /* +0x0 */
@@ -660,7 +668,7 @@ typedef struct sched_ship_auction_t {
     uint16_t lot2;                          /* +0x4 */
     uint16_t price;                         /* +0x6 */
     uint16_t step;                          /* +0x8 */
-    uint8_t gap_a[2];
+    uint16_t rounds;                        /* +0xa */
     uint8_t phase;                          /* +0xc */
     uint8_t town;                           /* +0xd */
     uint8_t invited;                        /* +0xe */
@@ -792,12 +800,13 @@ typedef struct sched_bride_letter_t {
 
 /* SCHED_WEALTH_TAX (24) */
 typedef struct sched_wealth_tax_t {
-    uint8_t gap_0[4];
+    uint32_t f_0;                           /* +0x0 */
     int32_t last_company_value;             /* +0x4 */
     uint8_t merchant;                       /* +0x8 */
-    uint8_t gap_9[1];
+    uint8_t f_9;                            /* +0x9 */
     uint8_t rate;                           /* +0xa */
-    uint8_t gap_b[5];
+    uint8_t f_b;                            /* +0xb */
+    uint8_t gap_c[4];
 } sched_wealth_tax_t;
 
 /* SCHED_LOAN_OFFERS (25) */
@@ -810,8 +819,10 @@ typedef struct sched_loan_offers_t {
 typedef struct sched_mission_script_t {
     void *script;                           /* +0x0 */
     void *variables;                        /* +0x4 i32 array */
-    uint32_t script_id;                     /* +0x8 */
-    uint8_t gap_c[4];
+    uint16_t script_id;                     /* +0x8 */
+    uint16_t variable_count;                /* +0xa */
+    uint16_t pc;                            /* +0xc */
+    uint8_t gap_e[2];
 } sched_mission_script_t;
 
 /* SCHED_PLAGUE (28) */
@@ -841,7 +852,7 @@ typedef struct sched_fire_t {
 typedef struct sched_siege_t {
     uint32_t deadline_a;                    /* +0x0 */
     uint32_t deadline_b;                    /* +0x4 */
-    uint8_t gap_8[1];
+    uint8_t stage;                          /* +0x8 */
     uint8_t town;                           /* +0x9 */
     uint16_t ship_token;                    /* +0xa */
     int8_t countdown;                       /* +0xc */
@@ -871,33 +882,37 @@ typedef struct sched_diet_t {
 typedef struct sched_hanse_day_t {
     uint8_t kind;                           /* +0x0 */
     uint8_t offender;                       /* +0x1 */
-    uint8_t gap_2[5];
+    uint8_t f_2;                            /* +0x2 */
+    uint8_t f_3;                            /* +0x3 */
+    uint8_t gap_4[2];
+    uint8_t f_6;                            /* +0x6 */
     uint8_t seats;                          /* +0x7 */
-    uint8_t gap_8[2];
+    uint8_t f_8;                            /* +0x8 */
+    uint8_t f_9;                            /* +0x9 */
     uint8_t yes;                            /* +0xa */
     uint8_t no;                             /* +0xb */
-    uint8_t gap_c[2];
+    uint8_t f_c;                            /* +0xc */
+    uint8_t f_d;                            /* +0xd */
     uint8_t voters;                         /* +0xe */
     uint8_t gap_f[1];
 } sched_hanse_day_t;
 
 /* SCHED_BOYCOTT (35) */
 typedef struct sched_boycott_t {
-    uint8_t slots;                          /* +0x0 from +8+j */
-    uint8_t gap_1[3];
+    uint8_t slots[4];                       /* +0x0 */
     uint8_t f_4;                            /* +0x4 */
     uint8_t gap_5[7];
     uint8_t town;                           /* +0xc */
-    uint8_t gap_d[1];
+    uint8_t phase;                          /* +0xd */
     uint16_t convoy;                        /* +0xe */
 } sched_boycott_t;
 
 /* SCHED_BLOCKADE (36) */
 typedef struct sched_blockade_t {
-    uint8_t slots;                          /* +0x0 from +8+j */
-    uint8_t gap_1[11];
+    uint8_t slots[4];                       /* +0x0 */
+    uint8_t gap_4[8];
     uint8_t town;                           /* +0xc */
-    uint8_t gap_d[1];
+    uint8_t phase;                          /* +0xd */
     uint16_t convoy;                        /* +0xe */
 } sched_blockade_t;
 
@@ -973,7 +988,7 @@ typedef struct sched_council_vote_t {
     int8_t pool_b;                          /* +0x7 */
     uint8_t yes;                            /* +0x8 */
     uint8_t no;                             /* +0x9 */
-    uint8_t gap_a[1];
+    uint8_t f_a;                            /* +0xa */
     uint8_t voters;                         /* +0xb */
     uint8_t level;                          /* +0xc */
     uint8_t flag;                           /* +0xd */
@@ -983,7 +998,8 @@ typedef struct sched_council_vote_t {
 
 /* SCHED_TOWN_GROWTH (47) */
 typedef struct sched_town_growth_t {
-    uint8_t gap_0[8];
+    uint32_t f_0;                           /* +0x0 */
+    uint32_t town;                          /* +0x4 */
     uint32_t flags;                         /* +0x8 1, 0x80, 0x100 */
     uint8_t gap_c[4];
 } sched_town_growth_t;
@@ -991,7 +1007,8 @@ typedef struct sched_town_growth_t {
 /* SCHED_TOWN_EVENT (48) */
 typedef struct sched_town_event_t {
     uint32_t event_tick;                    /* +0x0 */
-    uint8_t gap_4[6];
+    uint8_t advice;                         /* +0x4 */
+    uint8_t gap_5[5];
     uint8_t offender;                       /* +0xa */
     uint8_t kind;                           /* +0xb */
     uint8_t arg_a;                          /* +0xc */
@@ -1016,7 +1033,10 @@ typedef struct sched_alderman_mission_t {
     uint8_t arg_a;                          /* +0x8 u16 ship for kind 2 */
     uint8_t arg_b;                          /* +0x9 */
     uint8_t arg_c;                          /* +0xa */
-    uint8_t gap_b[5];
+    uint8_t f_b;                            /* +0xb */
+    uint16_t f_c;                           /* +0xc */
+    uint8_t f_e;                            /* +0xe */
+    uint8_t gap_f[1];
 } sched_alderman_mission_t;
 
 /* SCHED_GOODS_GIFT (51) */
@@ -1037,7 +1057,7 @@ typedef struct sched_pirate_fleet_t {
     uint8_t captain_b;                      /* +0x7 */
     uint8_t gap_8[4];
     uint8_t f_c;                            /* +0xc */
-    uint8_t gap_d[1];
+    uint8_t phase;                          /* +0xd */
     uint16_t convoy;                        /* +0xe */
 } sched_pirate_fleet_t;
 
@@ -1046,6 +1066,20 @@ typedef struct sched_port_reopen_t {
     uint32_t town;                          /* +0x0 */
     uint8_t gap_4[12];
 } sched_port_reopen_t;
+
+/* SCHED_BUILDING_AUCTION (54) */
+typedef struct sched_building_auction_t {
+    uint16_t lot0;                          /* +0x0 */
+    uint16_t lot1;                          /* +0x2 */
+    uint16_t lot2;                          /* +0x4 */
+    uint16_t price;                         /* +0x6 */
+    uint16_t step;                          /* +0x8 */
+    uint16_t rounds;                        /* +0xa */
+    uint8_t phase;                          /* +0xc */
+    uint8_t town;                           /* +0xd */
+    uint8_t invited;                        /* +0xe */
+    uint8_t leader;                         /* +0xf */
+} sched_building_auction_t;
 
 /* SCHED_JAIL_END (55) */
 typedef struct sched_jail_end_t {
@@ -1073,6 +1107,7 @@ typedef union sched_data_t {
     sched_immigrants_t immigrants;
     sched_debt_t debt;
     sched_election_t election;
+    sched_world10_t world10;
     sched_merchant_turn_t merchant_turn;
     sched_trial_t trial;
     sched_feast_t feast;
@@ -1117,6 +1152,7 @@ typedef union sched_data_t {
     sched_goods_gift_t goods_gift;
     sched_pirate_fleet_t pirate_fleet;
     sched_port_reopen_t port_reopen;
+    sched_building_auction_t building_auction;
     sched_jail_end_t jail_end;
     sched_mayor_building_t mayor_building;
     sched_founded_town_t founded_town;
@@ -3492,11 +3528,12 @@ typedef struct storage_t {
 
 /* One of the 21 entries at town +0x840, one per kind of business (writer 0x50fff0) */
 typedef struct facility_t {
-    uint8_t gap_0[4];
+    uint32_t f_0;                           /* +0x0 */
     uint16_t workers;                       /* +0x4 Workers per business of this kind ? */
-    uint8_t gap_6[2];
+    uint16_t f_6;                           /* +0x6 */
     uint16_t productivity;                  /* +0x8 Productivity factor, 1024 = normal */
-    uint8_t gap_a[6];
+    uint16_t f_a;                           /* +0xa */
+    uint32_t f_c;                           /* +0xc */
 } facility_t;
 
 /* A building or wall piece of a town (array town +0x75c) */
@@ -3516,17 +3553,19 @@ typedef struct town_node_t {
     uint32_t f_4;                           /* +0x4 */
     uint32_t f_8;                           /* +0x8 */
     uint16_t f_c;                           /* +0xc */
-    uint16_t f_e;                           /* +0xe */
-    uint8_t f_10;                           /* +0x10 */
-    uint8_t f_11;                           /* +0x11 */
+    uint16_t f_e;                           /* +0xe Compared with the shortage of the good, 0..1024 */
+    uint8_t type;                           /* +0x10 Kind of business */
+    uint8_t town;                           /* +0x11 */
     int16_t f_12;                           /* +0x12 */
 } town_node_t;
 
 /* Church of a town, town +0x794 (writer 0x4fe1e0) */
 typedef struct church_t {
     int32_t donations;                      /* +0x0 Donation pool in gold */
-    int32_t extension;                      /* +0x4 Gold given for the extension ? */
-    uint8_t gap_8[8];
+    int32_t extension;                      /* +0x4 Gold given for the next extension */
+    uint32_t f_8;                           /* +0x8 Gifts for the extension are taken only above 100 */
+    uint8_t gap_c[3];
+    uint8_t level;                          /* +0xf Extensions built, 0..3 */
 } church_t;
 
 /* Site map of a town or pirate nest (town +0x7a4; writer 0x4f9680) */
@@ -3743,7 +3782,7 @@ typedef struct merchant_t {
     uint16_t f_4;                           /* +0x4 */
     uint8_t f_6;                            /* +0x6 */
     uint8_t f_7;                            /* +0x7 */
-    uint16_t is_ai;                         /* +0x8 0 for a human player */
+    uint16_t ai_flags;                      /* +0x8 0 for a human player; bit 4: never stands as mayor */
     uint16_t letter_head;                   /* +0xa First letter, an index into the chronicle pool */
     uint16_t office_head;                   /* +0xc First office, linked by office.next */
     uint16_t ship_head;                     /* +0xe First ship, linked by ship.next_of_merchant */
@@ -3824,8 +3863,8 @@ typedef struct merchant_t {
     uint16_t voyages;                       /* +0x544 Number of departures */
     uint8_t f_546;                          /* +0x546 */
     uint8_t f_547;                          /* +0x547 */
-    int32_t f_548[24];                      /* +0x548 */
-    int32_t f_5a8[24];                      /* +0x5a8 */
+    uint16_t f_548[24][2];                  /* +0x548 Two values per good, start from the base price ? */
+    uint16_t f_5a8[24][2];                  /* +0x5a8 Two values per good ? */
     uint32_t jailed_mask;                   /* +0x608 Towns where he may not trade, bit per town */
     uint16_t ship_group_len[10];            /* +0x60c Ships in each group (low 15 bits); bit 15 is a flag */
     uint8_t gap_620[4];
@@ -3893,7 +3932,7 @@ typedef struct ship_t {
     uint8_t town;                           /* +0x39 Current town, 0xff at sea */
     uint16_t chase_target;                  /* +0x3a Ship that this one follows, 0xffff none */
     uint16_t dirty;                         /* +0x3c Changes for the view (SHIP_DIRTY_*) */
-    int16_t morale;                         /* +0x3e Rises by 256 per idle day in port up to 0x700, falls at sea ? */
+    int16_t idle_age;                       /* +0x3e Grows by 256 per day in port up to 0x700, falls slowly at sea; also scales how many sailors leave ? */
     uint16_t crew;                          /* +0x40 Sailors on board */
     uint16_t captain;                       /* +0x42 Captain, an index into ships.captains; 0xffff none */
     uint32_t depart_tick;                   /* +0x44 Tick of the last departure */
@@ -3922,7 +3961,7 @@ typedef struct ship_t {
     uint16_t cutlasses;                     /* +0x154 */
     uint8_t packages;                       /* +0x156 Packages of a delivery job, in loads */
     uint8_t passengers;                     /* +0x157 Travellers aboard */
-    uint8_t f_158;                          /* +0x158 */
+    uint8_t pirate_fleet;                   /* +0x158 Index into ships.fleets for ships of a pirate fleet */
     uint8_t f_159;                          /* +0x159 */
     uint16_t f_15a;                         /* +0x15a */
     uint8_t attack_mode;                    /* +0x15c ? */
@@ -3970,7 +4009,15 @@ typedef struct fleet_t {
     void *map;                              /* +0x0 Site map of the hideout, null for none ? */
     struct building_t *entries;             /* +0x4 Buildings of the hideout ? */
     uint16_t entry_count;                   /* +0x8 */
-    uint8_t f_a[14];                        /* +0xa */
+    uint16_t f_a;                           /* +0xa */
+    uint16_t f_c;                           /* +0xc */
+    uint8_t f_e;                            /* +0xe */
+    uint8_t f_f;                            /* +0xf */
+    uint16_t f_10;                          /* +0x10 */
+    uint16_t f_12;                          /* +0x12 */
+    uint8_t f_14;                           /* +0x14 */
+    uint8_t f_15;                           /* +0x15 */
+    uint16_t f_16;                          /* +0x16 */
 } fleet_t;
 
 /* The container of all ships (0x6dd7a0) */
@@ -4054,10 +4101,10 @@ typedef struct notice_t {
     uint8_t town;                           /* +0x0 Town that offers, past the towns = empty */
     uint8_t good;                           /* +0x1 */
     uint8_t kind;                           /* +0x2 0 price guarantee, 1 bonus */
-    uint8_t gap_3[1];
-    uint16_t price;                         /* +0x4 Gold per load */
-    uint16_t amount;                        /* +0x6 Loads */
-    uint32_t due_tick;                      /* +0x8 */
+    uint8_t amount;                         /* +0x3 Loads */
+    uint32_t deadline;                      /* +0x4 Tick by which the goods must arrive */
+    uint16_t price;                         /* +0x8 Gold per load */
+    uint8_t gap_a[2];
 } notice_t;
 
 /* Which merchants have an office where, and the state of the towns in the last 16 days (0x6de588) */
@@ -4244,6 +4291,39 @@ typedef struct map_site_t {
     int32_t region;                         /* +0x10 */
     uint8_t gap_14[32];
 } map_site_t;
+
+/* One sample of a merchant's statistics */
+typedef struct stat_entry_t {
+    float f_0[27];                          /* +0x0 Values, the first dword the tick ? */
+    struct stat_entry_t *prev;              /* +0x6c Neighbour in the ring of samples */
+} stat_entry_t;
+
+/* The statistics of a merchant (chain stats.merchants; saved by 0x54cbd0) */
+typedef struct stat_merchant_t {
+    uint16_t merchant;                      /* +0x0 */
+    uint16_t f_2;                           /* +0x2 */
+    uint8_t f_4;                            /* +0x4 */
+    uint8_t f_5;                            /* +0x5 */
+    uint16_t extra_count;                   /* +0x6 Samples in the extra chain */
+    stat_entry_t recent[32];                /* +0x8 */
+    stat_entry_t medium[24];                /* +0xe08 */
+    stat_entry_t old[24];                   /* +0x1888 */
+    struct stat_entry_t *extra;             /* +0x2308 */
+    struct stat_merchant_t *next;           /* +0x230c */
+} stat_merchant_t;
+
+/* The statistics of the merchants and towns (0x6dfc90) */
+typedef struct stats_t {
+    uint16_t f_0;                           /* +0x0 */
+    uint16_t f_2;                           /* +0x2 */
+    uint16_t f_4;                           /* +0x4 */
+    uint16_t f_6;                           /* +0x6 */
+    uint16_t f_8;                           /* +0x8 */
+    uint16_t merchant_count;                /* +0xa Records in the merchant chain */
+    void *lists[4];                         /* +0xc Chains of 516-byte town samples */
+    struct stat_merchant_t *merchants;      /* +0x1c */
+    uint8_t f_20[4];                        /* +0x20 */
+} stats_t;
 
 /* ---- battles, sieges, the town view and the user interface ---- */
 /* Units and their collision boxes, base of battles and of the harbour view (ctor 0x618f10) */
