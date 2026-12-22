@@ -331,14 +331,46 @@ static LONG WINAPI my_RegQueryValueA(HKEY h, LPCSTR sub, LPSTR d, PLONG n)
 static uint32_t *g_cov_va; static uint8_t *g_cov_orig; static uint32_t *g_cov_hit; static int g_cov_n;
 static int cov_find(uint32_t va)
 { int lo = 0, hi = g_cov_n - 1; while (lo <= hi) { int m = (lo + hi) / 2; if (g_cov_va[m] == va) return m; if (g_cov_va[m] < va) lo = m + 1; else hi = m - 1; } return -1; }
+/* a listed `call r/m32` (FF /2) also records where it goes: up to 6 targets over its first 200 hits, the call itself emulated so
+ * the INT3 can stay → coverage.txt "site frame > target target ..".  The truth about pointer calls (tools/port/icalls.py). */
+#define ICT 6
+static uint32_t (*g_ict)[ICT + 1];
+static int icall_hit(int i, uint32_t a, CONTEXT *c)
+{
+    const uint8_t *p = (const uint8_t *)(uintptr_t)a + 1;
+    uint32_t r[8] = { c->Eax, c->Ecx, c->Edx, c->Ebx, c->Esp, c->Ebp, c->Esi, c->Edi };
+    int mod = *p >> 6, rm = *p & 7; p++;
+    uint32_t t;
+    if (mod == 3) t = r[rm];
+    else {
+        uint32_t ea = 0;
+        if (rm == 4) {
+            int sc = *p >> 6, ix = (*p >> 3) & 7, b = *p & 7; p++;
+            if (b == 5 && mod == 0) { memcpy(&ea, p, 4); p += 4; } else ea = r[b];
+            if (ix != 4) ea += r[ix] << sc;
+        } else if (rm == 5 && mod == 0) { memcpy(&ea, p, 4); p += 4; }
+        else ea = r[rm];
+        if (mod == 1) ea += (int8_t)*p++;
+        else if (mod == 2) { uint32_t d; memcpy(&d, p, 4); ea += d; p += 4; }
+        t = G32(ea);
+    }
+    if (!g_ict) return 0;
+    uint32_t *q = g_ict[i];
+    int k = 1; while (k <= ICT && q[k] && q[k] != t) k++;
+    if (k <= ICT) q[k] = t;
+    if (++q[0] >= 200) return 0;   /* enough: restore the byte, run it natively from here on */
+    c->Esp -= 4; G32(c->Esp) = (uint32_t)(uintptr_t)p; c->Eip = t;
+    return 1;
+}
 static LONG CALLBACK cov_veh(EXCEPTION_POINTERS *e)
 {
     if (e->ExceptionRecord->ExceptionCode != EXCEPTION_BREAKPOINT) return EXCEPTION_CONTINUE_SEARCH;
     uint32_t a = (uint32_t)(uintptr_t)e->ExceptionRecord->ExceptionAddress;
     int i = cov_find(a);
     if (i < 0) return EXCEPTION_CONTINUE_SEARCH;
-    *(volatile uint8_t *)(uintptr_t)a = g_cov_orig[i];
     if (!g_cov_hit[i]) g_cov_hit[i] = g_frame + 1;
+    if (g_cov_orig[i] == 0xFF && ((G8(a + 1) >> 3) & 7) == 2 && icall_hit(i, a, e->ContextRecord)) return EXCEPTION_CONTINUE_EXECUTION;
+    *(volatile uint8_t *)(uintptr_t)a = g_cov_orig[i];
     e->ContextRecord->Eip = a;
     return EXCEPTION_CONTINUE_EXECUTION;
 }
@@ -356,7 +388,7 @@ static void cov_install(void)
     }
     fclose(f);
     qsort(g_cov_va, g_cov_n, 4, cmpu);
-    g_cov_orig = malloc(g_cov_n); g_cov_hit = calloc(g_cov_n, 4);
+    g_cov_orig = malloc(g_cov_n); g_cov_hit = calloc(g_cov_n, 4); g_ict = calloc(g_cov_n, sizeof *g_ict);
     AddVectoredExceptionHandler(1, cov_veh);
     int armed = 0;
     for (int i = 0; i < g_cov_n; i++) {
@@ -380,7 +412,11 @@ static void cov_dump(void)
     char p[MAX_PATH]; snprintf(p, sizeof p, "%s\\coverage.txt", O.rundir);
     FILE *f = fopen(p, "w"); if (!f) return;
     int hits = 0;
-    for (int i = 0; i < g_cov_n; i++) if (g_cov_hit[i]) { fprintf(f, "%08x %u\n", g_cov_va[i], g_cov_hit[i] - 1); hits++; }
+    for (int i = 0; i < g_cov_n; i++) if (g_cov_hit[i]) {
+        fprintf(f, "%08x %u", g_cov_va[i], g_cov_hit[i] - 1); hits++;
+        if (g_ict[i][0]) { fprintf(f, " >"); for (int k = 1; k <= ICT && g_ict[i][k]; k++) fprintf(f, " %08x", g_ict[i][k]); }
+        fputc('\n', f);
+    }
     fclose(f);
     rh_log("coverage: %d/%d hit\n", hits, g_cov_n);
 }

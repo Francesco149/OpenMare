@@ -1,0 +1,536 @@
+# om_ctree.py — IDA 9.x headless: export the Hex-Rays SYNTAX TREE of every function (not its text) for tools/port/emit.py.
+#
+# Run through `python3 tools/ida/ida.py ctree [TARGET]` (idat -A -S<this> -Oom:<out>[;kb=<knowledge.json>][;types=<types.h>]).
+# Outputs (<out>, derived from the user's binary, never committed):
+#   ctree.jsonl     one object per function: va, name, proto, locals (type, register / stack offset), tree, warnings
+#   ctypes.json     the type table the trees refer to by index (every struct with its members)
+#   cglobals.json   named / typed data the trees refer to, import slots, strings' addresses
+#   ctree_log.txt   counts, failures
+# Two passes: the first decompiles everything and pins each function's OWN prototype (so callers decompiled in the second
+# pass pass exactly what the callee takes: the text export guessed, and lost `this` pointers); the second exports.
+import json, os, time, traceback
+import idaapi, ida_auto, ida_bytes, ida_funcs, ida_hexrays as hr, ida_nalt, ida_name, ida_pro, ida_segment, ida_typeinf, idautils, idc
+import ida_frame, ida_ida
+
+t0 = time.time()
+
+
+def _opts():
+    parts = (idaapi.get_plugin_options("om") or r"C:\om-ida\out").split(";")
+    o = {"out": parts[0]}
+    for p in parts[1:]:
+        k, _, v = p.partition("=")
+        o[k] = v or True
+    return o
+
+
+O = _opts()
+OUT = O["out"]
+os.makedirs(OUT, exist_ok=True)
+LOG = open(os.path.join(OUT, "ctree_log.txt"), "w", encoding="utf-8", newline="\n")
+
+
+def log(*a):
+    LOG.write("%7.1f " % (time.time() - t0) + " ".join(str(x) for x in a) + "\n")
+    LOG.flush()
+
+
+ida_auto.auto_wait()
+if not hr.init_hexrays_plugin():
+    log("no hexrays")
+    ida_pro.qexit(3)
+
+IMG_LO, IMG_HI = ida_ida.inf_get_min_ea(), ida_ida.inf_get_max_ea()
+SN = ida_name.SN_NOWARN | ida_name.SN_NOCHECK | ida_name.SN_FORCE
+
+# ---------------------------------------------------------------- knowledge (names, prototypes, types)
+if O.get("types"):
+    txt = open(O["types"], encoding="utf-8").read()
+    n = ida_typeinf.parse_decls(None, txt, None, ida_typeinf.HTI_DCL | ida_typeinf.HTI_PAK1)
+    log("types: parse errors", n)
+if O.get("kb"):
+    kb = json.load(open(O["kb"], encoding="utf-8"))
+    nn = np = nf = 0
+    for va, nm in kb.get("names", {}).items():
+        nn += bool(ida_name.set_name(int(va, 16), nm, SN))
+    for k in ("gtypes", "protos"):
+        for va, ty in kb.get(k, {}).items():
+            if idc.SetType(int(va, 16), ty):
+                np += 1
+            else:
+                nf += 1
+                log("kb type fail", va, ty)
+    log("kb names", nn, "types", np, "failed", nf)
+    ida_auto.auto_wait()
+
+# ---------------------------------------------------------------- code IDA made no function of
+def text_seg():
+    x = ida_segment.get_segm_by_name(".text")
+    return x.start_ea, x.end_ea
+
+
+def find_functions():
+    """virtual methods and callbacks reached only through a pointer in data, then aligned code after a function's end: IDA leaves
+    both as loose instructions (Patrician3.exe: ~600 methods).  Returns how many functions were added."""
+    lo, hi = text_seg()
+    n0 = ida_funcs.get_func_qty()
+    for rnd in range(4):
+        cand = set()
+        for i in range(ida_segment.get_segm_qty()):
+            s = ida_segment.getnseg(i)
+            if s.start_ea == lo or ida_segment.get_segm_name(s) not in (".rdata", ".data"):
+                continue
+            ea = (s.start_ea + 3) & ~3
+            while ea + 4 <= s.end_ea:
+                v = ida_bytes.get_dword(ea) if ida_bytes.is_loaded(ea) else 0
+                if lo <= v < hi and ida_funcs.get_func(v) is None and (v & 15 == 0 or ida_bytes.is_code(ida_bytes.get_flags(v))):
+                    cand.add(v)
+                ea += 4
+        # code operands: push offset f / mov [x], offset f
+        for f in range(ida_funcs.get_func_qty()):
+            fn = ida_funcs.getn_func(f)
+            for h in idautils.FuncItems(fn.start_ea):
+                for x in idautils.DataRefsFrom(h):
+                    if lo <= x < hi and x & 15 == 0 and ida_funcs.get_func(x) is None and ida_bytes.get_byte(x) not in (0x90, 0xcc):
+                        cand.add(x)
+        # gaps after a function: aligned, not padding, not a jump table (its dwords point into .text)
+        prev = lo
+        for f in range(ida_funcs.get_func_qty()):
+            fn = ida_funcs.getn_func(f)
+            ea = (prev + 15) & ~15
+            while ea < fn.start_ea:
+                if ida_funcs.get_func(ea) is None and ida_bytes.get_byte(ea) not in (0x90, 0xcc) and not lo <= ida_bytes.get_dword(ea) < hi \
+                        and ida_bytes.get_byte(ea - 1) in (0x90, 0xcc, 0xc3, 0x00) and not ida_bytes.is_data(ida_bytes.get_flags(ea)):
+                    cand.add(ea)
+                ea += 16
+            prev = max(prev, fn.end_ea)
+        k = 0
+        for v in sorted(cand):
+            if ida_funcs.get_func(v) is None:
+                if not ida_bytes.is_code(ida_bytes.get_flags(v)):
+                    ida_bytes.del_items(v, ida_bytes.DELIT_SIMPLE, 1)
+                    idc.create_insn(v)
+                k += bool(ida_funcs.add_func(v))
+        ida_auto.auto_wait()
+        log("find_functions round", rnd, "candidates", len(cand), "added", k)
+        if not k:
+            break
+    return ida_funcs.get_func_qty() - n0
+
+
+log("functions added", find_functions())
+
+
+def apply_icalls(path):
+    """tools/port/icalls.py merge: call site → bytes the real callee pops (seen at run time).  IDA only guesses it."""
+    n = fixed = 0
+    touched = set()
+    for l in open(path):
+        p = l.split("\t")
+        if len(p) < 2 or not p[1].isdigit():
+            continue
+        site, pop = int(p[0], 16), int(p[1])
+        f = ida_funcs.get_func(site)
+        if f is None:
+            continue
+        n += 1
+        nxt = ida_bytes.get_item_end(site)
+        if ida_frame.get_sp_delta(f, nxt) != pop:
+            fixed += bool(ida_frame.add_user_stkpnt(nxt, pop))
+            touched.add(f.start_ea)
+            log("icall %x pops %d (IDA had %d) in %x" % (site, pop, ida_frame.get_sp_delta(f, nxt), f.start_ea))
+    ida_auto.auto_wait()
+    log("icalls: sites", n, "corrected", fixed, "in functions", len(touched))
+
+
+if O.get("icalls"):
+    apply_icalls(O["icalls"])
+
+# ---------------------------------------------------------------- the type table
+TYPES, TKEY = [], {}
+
+
+def tkey(t):
+    s = t.dstr()
+    return (s, t.get_size(), t.get_realtype())
+
+
+def ty(t, depth=0):
+    """a tinfo_t → its index in TYPES"""
+    if t is None or t.empty():
+        return -1
+    k = tkey(t)
+    if k in TKEY:
+        return TKEY[k]
+    i = len(TYPES)
+    TKEY[k] = i
+    d = {"s": k[0]}
+    TYPES.append(d)
+    sz = t.get_size()
+    d["sz"] = sz if sz != ida_typeinf.BADSIZE else -1
+    if t.is_ptr():
+        d["k"] = "ptr"
+        d["to"] = ty(t.get_pointed_object(), depth + 1)
+    elif t.is_array():
+        d["k"] = "arr"
+        d["n"] = t.get_array_nelems()
+        d["of"] = ty(t.get_array_element(), depth + 1)
+    elif t.is_func():
+        d["k"] = "func"
+        ftd = ida_typeinf.func_type_data_t()
+        if t.get_func_details(ftd):
+            d["cc"] = ftd.get_cc() & 0xff if hasattr(ftd, "get_cc") else ftd.cc & 0xff
+            d["ret"] = ty(ftd.rettype, depth + 1)
+            d["args"] = [{"t": ty(a.type, depth + 1), "n": a.name, "loc": argloc(a.argloc)} for a in ftd]
+            d["retloc"] = argloc(ftd.retloc)
+    elif t.is_struct() or t.is_union():
+        d["k"] = "union" if t.is_union() else "struct"
+        d["name"] = t.get_type_name() or ""
+        udt = ida_typeinf.udt_type_data_t()
+        d["m"] = []
+        if t.get_udt_details(udt):
+            for m in udt:
+                d["m"].append({"n": m.name, "o": m.offset // 8, "sz": m.size // 8, "t": ty(m.type, depth + 1),
+                               "bo": m.offset % 8, "bs": m.size if m.is_bitfield() else 0, "vft": int(m.is_vftable())})
+    elif t.is_enum():
+        d["k"] = "enum"
+        d["name"] = t.get_type_name() or ""
+    elif t.is_void():
+        d["k"] = "void"
+    elif t.is_floating():
+        d["k"] = "flt"
+    elif t.is_bool():
+        d["k"] = "bool"
+    elif t.is_unknown():
+        d["k"] = "unk"
+    else:
+        d["k"] = "int"
+        d["u"] = int(t.is_unsigned())
+        d["ch"] = int(t.is_char())
+    return i
+
+
+def argloc(l):
+    if l.is_reg1():
+        return ["r", l.reg1(), l.regoff()]
+    if l.is_reg2():
+        return ["r2", l.reg1(), l.reg2()]
+    if l.is_stkoff():
+        return ["s", l.stkoff()]
+    if l.is_scattered():
+        return ["x"] + [[argloc(p), p.off, p.size] for p in l.scattered()]
+    return ["?", l.atype()]
+
+
+# ---------------------------------------------------------------- the trees
+OPN = {getattr(hr, k): k[4:] for k in dir(hr) if k.startswith(("cot_", "cit_")) and k not in ("cot_last", "cit_end")}
+GLOBALS = {}
+
+
+def note_global(ea):
+    if ea in GLOBALS or ida_funcs.get_func(ea) and ida_funcs.get_func(ea).start_ea == ea:
+        return
+    s = ida_segment.getseg(ea)
+    tif = ida_typeinf.tinfo_t()
+    has = ida_nalt.get_tinfo(tif, ea) or ida_typeinf.guess_tinfo(tif, ea) > 0
+    st = ida_nalt.get_str_type(ea) if ida_bytes.is_strlit(ida_bytes.get_flags(ea)) else None
+    GLOBALS[ea] = {"n": ida_name.get_name(ea) or "", "t": ty(tif) if has else -1, "seg": ida_segment.get_segm_name(s) if s else "",
+                   "x": int(bool(s) and s.type == ida_segment.SEG_XTRN), "str": st, "head": ida_bytes.get_item_head(ea),
+                   "code": int(bool(ida_bytes.is_code(ida_bytes.get_flags(ea))))}
+
+
+def fexact(v):
+    try:
+        return float(v.float if hasattr(v, "float") else v._get_float()).hex()
+    except Exception:
+        return None
+
+
+def ex(e):
+    op = e.op
+    n = OPN.get(op, "op%d" % op)
+    r = [n, e.ea if e.ea != idaapi.BADADDR else 0, ty(e.type)]
+    if op == hr.cot_num:
+        r.append(e.n._value)
+    elif op == hr.cot_fnum:
+        r += [e.fpc.nbytes, "%s" % e.fpc._print(), fexact(e.fpc.fnum)]
+    elif op == hr.cot_str:
+        r.append(e.string)
+    elif op == hr.cot_obj:
+        r.append(e.obj_ea)
+        note_global(e.obj_ea)
+    elif op == hr.cot_var:
+        r.append(e.v.idx)
+    elif op == hr.cot_helper:
+        r.append(e.helper)
+    elif op == hr.cot_call:
+        r += [ex(e.x), [ex(a) for a in e.a], [int(a.is_vararg) for a in e.a], ty(e.a.functype), e.a.flags]
+    elif op == hr.cot_memref:
+        r += [ex(e.x), e.m]
+    elif op == hr.cot_memptr:
+        r += [ex(e.x), e.m, e.ptrsize]
+    elif op == hr.cot_ptr:
+        r += [ex(e.x), e.ptrsize]
+    elif op == hr.cot_insn:
+        r.append(st(e.insn))
+    elif op == hr.cot_type:
+        pass
+    elif op == hr.cot_empty:
+        pass
+    elif op == hr.cot_tern:
+        r += [ex(e.x), ex(e.y), ex(e.z)]
+    elif hr.is_binary(op):
+        r += [ex(e.x), ex(e.y)]
+    elif hr.is_unary(op) or op in (hr.cot_cast, hr.cot_ref, hr.cot_sizeof):
+        r.append(ex(e.x))
+    else:
+        r.append("?")
+    return r
+
+
+def st(s):
+    op = s.op
+    n = OPN.get(op, "op%d" % op)
+    r = [n, s.ea if s.ea != idaapi.BADADDR else 0, s.label_num]
+    if op == hr.cit_block:
+        r.append([st(x) for x in s.cblock])
+    elif op == hr.cit_expr:
+        r.append(ex(s.cexpr))
+    elif op == hr.cit_if:
+        r += [ex(s.cif.expr), st(s.cif.ithen), st(s.cif.ielse) if s.cif.ielse else None]
+    elif op == hr.cit_for:
+        r += [ex(s.cfor.init), ex(s.cfor.expr), ex(s.cfor.step), st(s.cfor.body)]
+    elif op == hr.cit_while:
+        r += [ex(s.cwhile.expr), st(s.cwhile.body)]
+    elif op == hr.cit_do:
+        r += [st(s.cdo.body), ex(s.cdo.expr)]
+    elif op == hr.cit_switch:
+        r += [ex(s.cswitch.expr), [[[int(v) for v in c.values], st(c)] for c in s.cswitch.cases]]
+    elif op == hr.cit_return:
+        r.append(ex(s.creturn.expr))
+    elif op == hr.cit_goto:
+        r.append(s.cgoto.label_num)
+    elif op == hr.cit_asm:
+        r.append([[ea, idc.generate_disasm_line(ea, 0)] for ea in s.casm])
+    elif n in ("try", "throw"):
+        r.append("eh")
+    return r
+
+
+def lvar(v, i):
+    d = {"n": v.name, "t": ty(v.type()), "w": v.width}
+    if v.is_arg_var:
+        d["arg"] = 1
+    if v.is_stk_var():
+        d["stk"] = v.get_stkoff()
+    elif v.is_reg_var():
+        d["reg"] = v.get_reg1()
+        if v.is_reg2():
+            d["reg2"] = v.get_reg2()
+    else:
+        d["loc"] = argloc(v.location)
+    if v.is_result_var:
+        d["ret"] = 1
+    if v.is_byref_var() if callable(getattr(v, "is_byref_var", None)) else getattr(v, "is_byref_var", False):
+        d["byref"] = 1
+    if getattr(v, "is_floating_var", False) and v.is_floating_var:
+        d["f"] = 1
+    if v.cmt:
+        d["c"] = v.cmt
+    return d
+
+
+def one(ea):
+    hf = hr.hexrays_failure_t()
+    try:
+        cf = hr.decompile(ea, hf, hr.DECOMP_NO_WAIT)
+    except hr.DecompilationFailure as e:
+        return None, str(e)
+    if not cf:
+        return None, "%s @%x" % (hf.desc(), hf.errea)
+    return cf, None
+
+
+FUNCS = [ea for ea in idautils.Functions()]
+THUNK = ida_funcs.FUNC_THUNK
+LIB = ida_funcs.FUNC_LIB
+
+
+def order():
+    """callees first (iterative depth-first postorder over call references)"""
+    seen, out = set(), []
+    for root in FUNCS:
+        if root in seen:
+            continue
+        stack = [(root, None)]
+        seen.add(root)
+        while stack:
+            f, it = stack.pop()
+            if it is None:
+                it = iter({ida_funcs.get_func(x).start_ea for i in idautils.FuncItems(f) for x in idautils.CodeRefsFrom(i, 0)
+                           if ida_funcs.get_func(x)})
+            for c in it:
+                if c not in seen:
+                    seen.add(c)
+                    stack.append((f, it))
+                    stack.append((c, None))
+                    break
+            else:
+                out.append(f)
+    return out
+
+
+R_CX, R_DX = 1, 2
+
+
+def clean_proto(ea, f, tif):
+    """retail is plain MSVC6: arguments live on the stack, in ecx (this) or ecx + edx (fastcall).  A Hex-Rays "register argument"
+    in ebx / esi / edi / ebp is the read of a register nobody passed: dropped here (the tree then has an undefined local).
+    Callee-popped bytes the arguments do not cover become dummy arguments, so the C function pops what `retn N` pops."""
+    ftd = ida_typeinf.func_type_data_t()
+    if not tif.get_func_details(ftd):
+        return tif, None
+    keep, drop, ecx, edx, stk = [], [], False, False, 0
+    for a in ftd:
+        l = a.argloc
+        if l.is_stkoff():
+            keep.append(a)
+            stk = max(stk, l.stkoff() + ((a.type.get_size() + 3) & ~3))
+        elif l.is_reg1() and l.reg1() == R_CX:
+            ecx = True
+            keep.insert(0, a)
+        elif l.is_reg1() and l.reg1() == R_DX:
+            edx = True
+            keep.insert(1 if ecx else 0, a)
+        elif l.is_reg1() or l.is_reg2() or l.is_scattered():
+            drop.append("%s@%d" % (a.name, l.reg1() if l.is_reg1() else -1))
+        else:
+            keep.append(a)
+    cc = ftd.get_cc() & 0xf0
+    pop = f.argsize
+    special = cc in (0xd0, 0xe0, 0xf0)
+    if edx and not ecx:
+        keep = [a for a in keep if not (a.argloc.is_reg1() and a.argloc.reg1() == R_DX)]
+        drop.append("edx")
+        edx = False
+    missing = pop - stk if pop > stk and cc != ida_typeinf.CM_CC_CDECL else 0
+    if not special and not drop and not missing:
+        return tif, None
+    if f.flags & LIB or any(a.argloc.is_reg1() and a.argloc.reg1() > 7 or a.argloc.is_reg2() or a.argloc.is_scattered() for a in ftd):
+        return tif, None     # the CRT's assembly helpers do take registers (__ftol: st0)
+    n = ida_typeinf.func_type_data_t()
+    n.rettype = ftd.rettype
+    for a in keep:
+        b = ida_typeinf.funcarg_t()
+        b.type, b.name = a.type, a.name
+        n.push_back(b)
+    for i in range(missing // 4):
+        b = ida_typeinf.funcarg_t()
+        b.type, b.name = ida_typeinf.tinfo_t(ida_typeinf.BT_INT), "unused%d" % i
+        n.push_back(b)
+    if ecx and edx:
+        ncc = ida_typeinf.CM_CC_FASTCALL
+    elif ecx:
+        ncc = ida_typeinf.CM_CC_THISCALL
+    else:
+        ncc = ida_typeinf.CM_CC_STDCALL if pop else ida_typeinf.CM_CC_CDECL
+    if hasattr(n, "set_cc"):
+        n.set_cc(ncc)
+    else:
+        n.cc = ncc
+    t2 = ida_typeinf.tinfo_t()
+    if not t2.create_func(n):
+        return tif, "create_func failed"
+    return t2, "dropped %s missing %d cc %x -> %x: %s" % (drop, missing, cc, ncc, t2.dstr())
+
+
+def pin_pass(tag):
+    n = changed = failed = 0
+    for ea in order():
+        f = ida_funcs.get_func(ea)
+        if f is None or f.flags & THUNK:
+            continue
+        cf, err = one(ea)
+        if cf is None:
+            failed += 1
+            continue
+        tif = ida_typeinf.tinfo_t()
+        cf.get_func_type(tif)
+        tif, why = clean_proto(ea, f, tif)
+        if why:
+            log("proto %x %s" % (ea, why))
+        old = ida_typeinf.tinfo_t()
+        had = ida_nalt.get_tinfo(old, ea)
+        user = had and ida_nalt.is_userti(ea) if hasattr(ida_nalt, "is_userti") else False
+        if user:
+            continue
+        if not had or old.dstr() != tif.dstr():
+            if ida_typeinf.apply_tinfo(ea, tif, ida_typeinf.TINFO_DEFINITE if why else ida_typeinf.TINFO_GUESSED):
+                changed += 1
+        n += 1
+        if n % 1000 == 0:
+            log(tag, n)
+    hr.clear_cached_cfuncs()
+    log(tag, "done: functions", n, "changed", changed, "failed", failed)
+    return changed
+
+
+if not O.get("nopin"):
+    for p in range(int(O.get("pins", 3))):
+        if pin_pass("pin%d" % p) < 20:
+            break
+
+nok = 0
+FAIL = []
+with open(os.path.join(OUT, "ctree.jsonl"), "w", encoding="utf-8", newline="\n") as fo:
+    for ea in FUNCS:
+        f = ida_funcs.get_func(ea)
+        rec = {"va": ea, "name": ida_name.get_name(ea), "size": sum(b - a for a, b in idautils.Chunks(ea)), "lib": int(bool(f.flags & LIB)),
+               "thunk": int(bool(f.flags & THUNK)), "argsize": f.argsize, "frsize": f.frsize, "frregs": f.frregs,
+               "chunks": [[a, b] for a, b in idautils.Chunks(ea)]}
+        cf, err = one(ea)
+        if cf is None:
+            rec["err"] = err
+            tif = ida_typeinf.tinfo_t()
+            if ida_nalt.get_tinfo(tif, ea) or ida_typeinf.guess_tinfo(tif, ea) > 0:
+                rec["type"] = ty(tif)
+            FAIL.append((ea, err))
+        else:
+            try:
+                tif = ida_typeinf.tinfo_t()
+                cf.get_func_type(tif)
+                rec["type"] = ty(tif)
+                lv = cf.get_lvars()
+                rec["lvars"] = [lvar(v, i) for i, v in enumerate(lv)]
+                rec["argidx"] = list(cf.argidx)
+                rec["warn"] = [[w.id, w.ea, w.text] for w in cf.get_warnings()]
+                rec["body"] = st(cf.body)
+                nok += 1
+            except Exception:
+                rec["err"] = "export: " + traceback.format_exc()[-600:]
+                FAIL.append((ea, rec["err"]))
+        fo.write(json.dumps(rec, separators=(",", ":")) + "\n")
+        if nok % 500 == 0:
+            hr.clear_cached_cfuncs()
+json.dump(TYPES, open(os.path.join(OUT, "ctypes.json"), "w", encoding="utf-8", newline="\n"), separators=(",", ":"))
+
+imps = {}
+for i in range(ida_nalt.get_import_module_qty()):
+    dll = ida_nalt.get_import_module_name(i) or ""
+
+    def cb(ea, name, ordn, dll=dll):
+        tif = ida_typeinf.tinfo_t()
+        has = ida_nalt.get_tinfo(tif, ea) or ida_typeinf.guess_tinfo(tif, ea) > 0
+        imps[ea] = {"dll": dll, "n": name or "ord%d" % ordn, "ord": ordn, "t": ty(tif) if has else -1}
+        return True
+    ida_nalt.enum_import_names(i, cb)
+json.dump({"globals": {"%x" % k: v for k, v in GLOBALS.items()}, "imports": {"%x" % k: v for k, v in imps.items()},
+           "img": [IMG_LO, IMG_HI],
+           "segs": [[s.start_ea, s.end_ea, ida_segment.get_segm_name(s), s.perm] for s in (ida_segment.getnseg(i) for i in range(ida_segment.get_segm_qty()))]},
+          open(os.path.join(OUT, "cglobals.json"), "w", encoding="utf-8", newline="\n"), separators=(",", ":"))
+json.dump(TYPES, open(os.path.join(OUT, "ctypes.json"), "w", encoding="utf-8", newline="\n"), separators=(",", ":"))
+log("functions", len(FUNCS), "ok", nok, "failed", len(FAIL), "types", len(TYPES), "globals", len(GLOBALS))
+for ea, e in FAIL:
+    log("fail %x %s" % (ea, e.replace("\n", " | ")))
+LOG.close()
+ida_pro.qexit(0)
