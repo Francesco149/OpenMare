@@ -7,6 +7,18 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-12-22 (midday) — two crashes explained, 6,668 generated functions play like retail
+
+- **The machine ran out of memory at 08:51 and 11:03.** Not ours: the kernel's process tables show the same command both times, a probe of another project (chantelise-foss `pb probe`, 17.9 and
+  25.8 GB; that project has fixed it). It still took all sessions down, so: every tool here runs in one slice (`openmare.slice`, 10 GB, `tools/memcap.py`), `rd` included, nothing starts while the machine
+  has less than 4 GB left (exit 75 `LOW MEMORY`), and wine batches go to bunker (pool 6 GB).
+- **Recovered:** the `triage` merge (a compare of unknown width became `int0_t`: fixed; 0 worse, 10 better, 23 new) and the export of 11:02, finished on the Windows box minutes before the crash and never looked at:
+  held back 114 → 49, emulator 80 mismatch → pass, 62 new pass, 4 worse. sgl 40 → 16, aim 30 → 22 published too; SchnellTransfer's new trees are worse and stay out.
+- **Pixels equal:** with the renderer wrappers' arguments back (`set_display_mode` 0x4bccc0), 6,668 functions in `replace` end rh-boot, rh-newgame, rd-loan, rd-save-load like retail, pixels included.
+- lockstep: an engine that had just exited was asked once more only, which called good functions unsupported at random; now up to 5 times.
+
+---
+
 ## 2026-12-22 — moved from FRONT.md (verbatim): finished stories + the long form of condensed items
 
 Text as it stood in FRONT.md; not current status. Open work: `FRONT.md`.

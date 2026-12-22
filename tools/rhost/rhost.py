@@ -867,7 +867,7 @@ def make_batch(a, runs, tag):
              "function Check-Lease { if ((Test-Path $alive) -and ((Get-Date) - (Get-Item $alive).LastWriteTime).TotalSeconds "
              f"-gt {LEASE_S}) {{ $procs | Where-Object {{ !$_.HasExited }} | ForEach-Object {{ Stop-Process -Id $_.Id -Force }}; "
              "Write-Output 'LEASE EXPIRED: the client is gone, batch stopped'; exit 4 } }"]
-    names, port_used = [], bool(getattr(a, "need_funcs", False))
+    names, port_used = [], bool(getattr(a, "need_funcs", False) or "--alloc-log" in (getattr(a, "extra", "") or ""))
     for name, trace, save, *over in runs:      # over: [hook spec[, port spec]] — a per-run --hook / --port
         rdir = os.path.join(bdir, name)
         os.makedirs(rdir)

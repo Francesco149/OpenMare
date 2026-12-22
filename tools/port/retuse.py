@@ -17,6 +17,7 @@ retuse.tsv: va, used (bytes read by a known call site), maybe (the same with the
 that reads it.
 outuse.tsv: dll, export, bytes read of its result, known (0 = its address is also loaded into a register), a site: this module's calls into the
 game's DLLs, through import slots and the engine's table of renderer functions.  A DLL's own run reads the files of the other modules.
+noedx.tsv: functions that read nothing of edx before they write to it: no __fastcall, whatever the decompiler thinks.
 keeps.tsv: va, registers, call sites: functions that never touch ecx / edx and whose callers go on using what was in them (the compiler
 knew the callee).  The decompiler takes both for lost and shows a variable nobody set.
 takes.tsv: functions that use ecx as it was at their entry and are no thiscall in the tree.
@@ -335,9 +336,36 @@ class Use:
             self._t[k] = self.live(f, f, reg, whole)
         return self._t[k]
 
+    def given_edx(self, f):
+        """does the function read any of edx before it writes any of it?  `mov dx, w; push edx` does not: what lies above dx is garbage"""
+        if f not in self._g:
+            self._g[f] = False
+            seen, todo = set(), [f]
+            while todo:
+                va = todo.pop()
+                q = self.code.ins(va) if va not in seen else None
+                seen.add(va)
+                if q is None or q.kind == "ret":
+                    continue
+                if q.cdr & 10:
+                    self._g[f] = True
+                    break
+                if q.kind == "call" or q.kind == "jmp" and not self.succ(f, q):
+                    if q.target not in self.F:
+                        continue
+                    if self.given_edx(q.target):
+                        self._g[f] = True
+                        break
+                    if self.spoils[q.target] & 2:
+                        continue
+                elif q.cdw & 10:
+                    continue
+                todo += self.succ(f, q)
+        return self._g[f]
+
     def preserve(self):
         """→ {function: registers out of ecx / edx it never touches, itself or below, that a caller counts on after the call}"""
-        self._t = {}
+        self._t, self._g = {}, {}
         own, callees = {}, {}
         for f in self.F:
             w, cs = 0, set()
@@ -545,6 +573,8 @@ def main():
             if u.takes(f, 1, True):
                 o.write("%x\t0\t%x\n" % (f, t["cc"] & 0xf0))
                 n += 1
+    with open(os.path.join(u.d, "noedx.tsv"), "w") as o:
+        o.write("va\n" + "".join("%x\n" % f for f in sorted(u.F) if f < LIB and not u.F[f]["lib"] and not u.given_edx(f)))
     print("functions that read ecx at entry and are not thiscall in the tree: %d" % n)
     print("functions whose callers count on ecx / edx surviving the call: %d (%d sites)" % (len(keep), len({v for l in u.relies.values() for v in l})))
     n = collections.Counter()

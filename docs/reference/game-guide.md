@@ -97,6 +97,12 @@ The manual says "seven scenarios" and that difficulty is chosen under **Details*
   (kobold, ghost ship) run ten times as often in the first chapters [DATA].
 - **Rise of the Hanseatic League:** script parts for Rostock / Stettin / Stockholm population, Hanse growth, rebuilding
   London, businesses, sabotage in Rostock, a kidnapping, a pirate at Stettin [DATA `missions_eng.ini` 300-309].
+- **The Fire** [RE `Szenario_Feuer.p2m`, measured rd-fire-win]: Lübeck's population (beggars included) back to the
+  5,878 of the start, checked daily, 183 days. Feeding the poor wins it: one gift a day brings ~60-70 beggars if its
+  sell value is at least 50 × (√(population × poor mood / 18) + 8) gold (400 when the poor are unhappy); a smaller one
+  is taken for nothing. Beggars above ~140 drift away (~9 a day).
+- **Poor Harvest** [RE `Szenario_Missernte.p2m`]: the sum of all town populations, checked once at tick 126914560
+  (about 31 March 1358), may be at most 4,000 below the sum at the start (62,813). Every town starts at mood -10.
 - **Reorganisation:** the goal is **company value** 3 million, not cash (the start is about 2 million) [F-GOG]. Players
   report it as apparently unwinnable even with the value reached (1 thread). Company value counts goods at base price
   and a granted loan at its repayment sum; a taken loan subtracts it at once [F-GOG; RE economy-records.md].

@@ -168,3 +168,14 @@ reputation 20 / 40 / 60, not value.
 - Repairs, crew, buying ships, loans, the guild: yours to do (ui-map.md has every panel).
 - One cost basis per ship and good (pilot.json in the run dir); goods aboard before the pilot started have basis 0 (sold
   at the first town that the plan prefers).
+
+## Piracy (pirate-line, 2026-12-22)
+
+- Town raids are not free even with no towers and no outriggers (u8 town +0x788 = 0, +0x994 = 0xffff): the watch (u8
+  town +0x998) defends. Malmö beat one repaired-to-40 % cog (5 watch) and a cog + 2 crayers, 99 crew, weapon strength 398
+  (9 watch), and the town had raised its watch after the first attack. Bring much more than that.
+- A damaged convoy is slower than the AI merchants: a chase never ends. Take ships that come head-on
+  (`near` / predicted routes from RAM) and right-click the sprite at under ~40 units; battle starts at ~20.
+- Raising the flag needs an empty horizon: `rd play R ".600" --until "u16(B+0x50)==65535 and u16(B+0x52)==65535"`
+  (B = the lead's record), then click Pirate at once.
+

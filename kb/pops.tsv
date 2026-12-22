@@ -1,0 +1,3 @@
+target	site	pop	why
+aim	1000a0dd	4	Release of a DirectDraw object behind `push edi`; the epilogue reads the saved registers from [esp]
+aim	1000a0ec	4	Release, as 0x1000a0dd

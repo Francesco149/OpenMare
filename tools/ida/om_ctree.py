@@ -188,8 +188,14 @@ def apply_funcs(path):
             for a, b in ext:                      # code IDA left as data
                 ea = a
                 while ea < b:
-                    if not ida_bytes.is_code(ida_bytes.get_flags(ea)) or ida_bytes.get_item_head(ea) != ea:
-                        ida_bytes.del_items(ea, ida_bytes.DELIT_SIMPLE, 1)
+                    k = ida_ua.decode_insn(ida_ua.insn_t(), ea)      # (an item that starts inside this instruction hides it: a number in data read as an address)
+                    if not ida_bytes.is_code(ida_bytes.get_flags(ea)) or ida_bytes.get_item_head(ea) != ea or k > 0 and ida_bytes.get_item_size(ea) != k:
+                        for x in range(ea + 1, ea + max(k, 1)):       # a name inside an instruction (a library signature that fits by chance) keeps it from being made
+                            if ida_name.get_name(x):
+                                ida_name.set_name(x, "", SN)
+                        for x in range(ea, ea + max(k, 1)):       # (one by one: a range that starts at an unexplored byte is left as it is)
+                            if not ida_bytes.is_unknown(ida_bytes.get_flags(x)):
+                                ida_bytes.del_items(ida_bytes.get_item_head(x), ida_bytes.DELIT_SIMPLE, 1)
                         k = idc.create_insn(ea)
                         n["instructions"] += k > 0
                         ea += max(k, 1)
@@ -238,11 +244,130 @@ def apply_funcs(path):
     return dict(n)
 
 
+def dump(tag):
+    """--opt look=VA-VA: the database's items there"""
+    a, b = (int(x, 16) for x in O["look"].split("-"))
+    while a < b:
+        fl, n, f = ida_bytes.get_flags(a), ida_bytes.get_item_size(a), ida_funcs.get_func(a)
+        log("look", tag, "%x+%d %s %s in %s" % (a, n, "code" if ida_bytes.is_code(fl) else "data" if ida_bytes.is_data(fl) else "tail" if ida_bytes.is_tail(fl) else "?", idc.generate_disasm_line(a, 0), f and "%x" % f.start_ea))
+        a += max(n, 1)
+
+
+if O.get("look"):
+    dump("before")
 if O.get("funcs"):
     log("idioms patched:", patch_idioms())
     log("functions:", apply_funcs(O["funcs"]))
 else:
     log("functions added", find_functions())
+
+
+if O.get("look"):
+    dump("after")
+
+
+def float_formats():
+    """the CRT's table of float formatters (__cfltcvt_init fills it): untyped, printf calls them without their arguments"""
+    T = ["void (__cdecl *)(double *, char *, int, int, int)", "void (__cdecl *)(char *)", "void (__cdecl *)(int, char *, char *)", "void (__cdecl *)(char *)",
+         "int (__cdecl *)(double *)", "void (__cdecl *)(double *, char *, int, int, int)"]
+    done = []
+    for ea in idautils.Functions():
+        if "cfltcvt_init" not in ida_name.get_name(ea):
+            continue
+        slots = {idc.get_operand_value(h, 0) for h in idautils.FuncItems(ea)
+                 if idc.print_insn_mnem(h) == "mov" and idc.get_operand_type(h, 0) == idc.o_mem}
+        if slots and len(slots) >= 5 and max(slots) - min(slots) == 20:
+            for i, t in enumerate(T):
+                done.append("%x:%s" % (min(slots) + 4 * i, bool(idc.SetType(min(slots) + 4 * i, t.replace("*)(", "*f)(", 1) + ";"))))
+    log("float formatters:", " ".join(done) or "no table")
+
+
+def lost_switches():
+    """`jmp [reg*4+T]` IDA made no switch of (the index comes out of a byte table in writable data, 0x4d685e): the cases are the entries of T
+    that lead into the function"""
+    n, regs = [], {"eax": 0, "ecx": 1, "edx": 2, "ebx": 3, "ebp": 5, "esi": 6, "edi": 7}
+    for ea in list(idautils.Functions(*text_seg())):
+        f = ida_funcs.get_func(ea)
+        for h in list(idautils.FuncItems(ea)):
+            if ida_bytes.get_word(h) != 0x24ff or idc.print_insn_mnem(h) != "jmp":
+                continue
+            old = ida_nalt.get_switch_info(h)
+            if old is not None:
+                # a byte table in data maps the value to a case: IDA takes it for the switch's own and the cases come out wrong (0x4d685e)
+                vt = getattr(old, "values", idaapi.BADADDR) if old.is_indirect() else idaapi.BADADDR
+                g = ida_segment.getseg(vt) if vt != idaapi.BADADDR else None
+                if g is None or not g.perm & ida_segment.SEGPERM_WRITE:
+                    continue
+                ida_nalt.del_switch_info(h)
+            sib = ida_bytes.get_byte(h + 2)
+            r = next((k for k, v in regs.items() if v == (sib >> 3 & 7)), None)
+            if sib & 0xc7 != 0x85 or r is None:
+                continue
+            T, k = ida_bytes.get_dword(h + 3), 0
+            low = 0 if ida_funcs.func_contains(f, ida_bytes.get_dword(T)) else 1        # the index starts at 1: the first entry is another object's
+            T += 4 * low
+            while k < 256 and ida_bytes.is_loaded(T + 4 * k):
+                v = ida_bytes.get_dword(T + 4 * k)
+                if not ida_funcs.func_contains(f, v) or T <= v < T + 4 * k + 4 or k and list(idautils.DataRefsTo(T + 4 * k)):
+                    break
+                k += 1
+            if k < 2:
+                n.append("%x:none" % h)
+                continue
+            for x in range(k):
+                ida_bytes.del_items(T + 4 * x, ida_bytes.DELIT_SIMPLE, 4)
+                ida_bytes.create_dword(T + 4 * x, 4)
+            si = ida_nalt.switch_info_t()
+            si.flags |= ida_nalt.SWI_JMP32 if hasattr(ida_nalt, "SWI_JMP32") else 0
+            si.set_jtable_element_size(4)
+            si.jumps, si.ncases, si.lowcase, si.startea = T, k, low, h
+            si.set_expr(regs[r], ida_ua.dt_dword)
+            ida_nalt.set_switch_info(h, si)
+            idaapi.create_switch_table(h, si)
+            n.append("%x:%d" % (h, k))
+    ida_auto.auto_wait()
+    log("switches IDA missed:", len(n), " ".join(n[:60]))
+
+
+MOVED = {}      # instruction boundaries flags_first shifted: old address → new (apply_spd)
+PLAIN = ("mov", "movsx", "movzx", "lea", "add", "sub", "xor", "and", "or", "inc", "dec", "cmp", "test", "shl", "shr", "sar", "neg", "push", "pop")
+
+
+def compare_last(L, i):
+    """`fcomp a; mov ..; sub ..; fnstsw ax` → `mov ..; sub ..; fcomp a; fnstsw ax`: whole-number instructions leave the FPU's flags alone.
+    Only where none of them changes a register or the place the compare names."""
+    k = i - 1
+    while k > max(i - 14, 0) and idc.print_insn_mnem(L[k]) in PLAIN:
+        k -= 1
+    c, mid, h = L[k], L[k + 1:i], L[i]
+    if not mid or not idc.print_insn_mnem(c).startswith(("fcom", "fucom")):
+        return False
+    at = next((n for n in (0, 1) if idc.get_operand_type(c, n) in (idc.o_mem, idc.o_displ, idc.o_phrase)), None)      # (operand 0 may be the hidden st)
+    arg = idc.print_operand(c, at) if at is not None else "-"
+    regs = set()
+    for x in mid:
+        m, o = idc.print_insn_mnem(x), idc.print_operand(x, 0)
+        if m in ("push", "pop"):
+            regs.add("sp")
+        if m not in ("push", "cmp", "test"):
+            if idc.get_operand_type(x, 0) == idc.o_reg:
+                regs.add(o[-2:] if o[-1] not in "lh" else o[0] + "x")
+            elif o.split("[")[-1] == arg.split("[")[-1]:
+                return False
+    if at is not None and idc.get_operand_type(c, at) != idc.o_mem and any(r in arg for r in regs):
+        return False
+    if any(a + ida_bytes.get_item_size(a) != b for a, b in zip([c] + mid, mid + [h])) or any(list(idautils.CodeRefsTo(x, False)) for x in mid + [h]):
+        return False
+    n = ida_bytes.get_item_size(c)
+    new = b"".join(ida_bytes.get_bytes(x, ida_bytes.get_item_size(x)) for x in mid + [c])
+    for x in mid + [h]:
+        MOVED[x] = x - n
+    ida_bytes.del_items(c, ida_bytes.DELIT_SIMPLE, len(new))
+    ida_bytes.patch_bytes(c, new)
+    x = c
+    while x < c + len(new):
+        x += max(idc.create_insn(x), 1)
+    return True
 
 
 def flags_first():
@@ -258,7 +383,10 @@ def flags_first():
             k = i - 1
             while k > max(i - 6, 0) and idc.print_insn_mnem(L[k]) in ("fld", "fild", "mov"):
                 k -= 1
-            if k == i - 1:
+            if k == i - 1 and idc.print_insn_mnem(L[k]) not in PLAIN:
+                continue
+            if compare_last(L, i):
+                n += 1
                 continue
             c = L[k]
             if not idc.print_insn_mnem(c).startswith(("fcom", "fucom")):
@@ -301,7 +429,10 @@ def status_words():
                     break
                 if m == "and" and idc.print_operand(a, 0) == "eax":
                     v = idc.get_operand_value(a, 1) & 0xffffffff
-                    if ida_bytes.get_byte(a) == 0x25 and not v & ~0x4500 and v and idc.print_insn_mnem(L[k + 1]) in ("jz", "jnz"):
+                    j = k + 1                    # moves in front of the jump leave the CPU's flags alone
+                    while j < len(L) - 1 and idc.print_insn_mnem(L[j]) in ("mov", "lea"):
+                        j += 1
+                    if ida_bytes.get_byte(a) == 0x25 and not v & ~0x4500 and v and idc.print_insn_mnem(L[j]) in ("jz", "jnz"):
                         ida_bytes.del_items(a, ida_bytes.DELIT_SIMPLE, 5)
                         ida_bytes.patch_bytes(a, bytes((0xf6, 0xc4, v >> 8, 0x66, 0x90)))      # test ah, v >> 8; a two-byte nop
                         idc.create_insn(a)
@@ -314,6 +445,8 @@ def status_words():
     log("status words: rewritten", n, "left", len(left), " ".join(left[:40]))
 
 
+float_formats()
+lost_switches()
 flags_first()
 status_words()
 
@@ -371,7 +504,7 @@ def apply_spd(path):
         f = ida_funcs.get_func(int(p[0], 16))
         if f is None or f.start_ea != int(p[0], 16):
             continue
-        want = [(int(x.split(":")[0], 16), int(x.split(":")[1])) for x in p[1].split(" ")]
+        want = sorted((MOVED.get(int(x.split(":")[0], 16), int(x.split(":")[0], 16)), int(x.split(":")[1])) for x in p[1].split(" "))
         heads = sorted(idautils.FuncItems(f.start_ea))
         W, k, cur = {}, 0, 0
         for h in heads:
@@ -388,6 +521,9 @@ def apply_spd(path):
             for e in (h, ida_bytes.get_item_end(h)):
                 if ida_frame.get_sp_delta(f, e):
                     ida_frame.del_stkpnt(f, e)
+        for e in MOVED:
+            if ida_funcs.func_contains(f, e) and ida_frame.get_sp_delta(f, e):
+                ida_frame.del_stkpnt(f, e)
         last = 0
         for h in heads:
             if W[h] != last:
@@ -794,6 +930,26 @@ if O.get("takes"):
             TAKES[int(c[0], 16)] = int(c[1])
 
 
+def without_edx(tif):
+    """__fastcall for a function that gets nothing in edx: a caller that keeps something there made the decompiler think so"""
+    ftd = ida_typeinf.func_type_data_t()
+    if not tif.get_func_details(ftd) or ftd.get_cc() & 0xf0 != ida_typeinf.CM_CC_FASTCALL or len(ftd) < 2 or ftd[1].argloc.is_stkoff():
+        return None
+    n = ida_typeinf.func_type_data_t()
+    n.rettype = ftd.rettype
+    for i, a in enumerate(ftd):
+        if i != 1:
+            b = ida_typeinf.funcarg_t()
+            b.type, b.name = a.type, a.name
+            n.push_back(b)
+    n.set_cc(ida_typeinf.CM_CC_THISCALL)
+    t2 = ida_typeinf.tinfo_t()
+    return t2 if t2.create_func(n) else None
+
+
+NOEDX = {int(l, 16) for l in list(open(O["noedx"]))[1:]} if O.get("noedx") else set()      # retuse.py: reads nothing of edx before it writes to it
+
+
 def with_ecx(tif, f):
     """the machine code uses ecx as it was at the entry (retuse.py, takes.tsv: a tail jump into a method), the tree has no `this`"""
     ftd = ida_typeinf.func_type_data_t()
@@ -873,6 +1029,11 @@ def pin_pass(tag):
             if t3 is not None:
                 log("result %x %s" % (ea, t3.dstr()))
                 tif, why = t3, why or "result"
+        if ea in NOEDX:                  # `mov dx, ..` keeps the upper half: the decompiler takes that for an argument (0x550550)
+            t3 = without_edx(tif)
+            if t3 is not None:
+                log("no edx %x %s" % (ea, t3.dstr()))
+                tif, why = t3, why or "no edx"
         if ea in KEEPS:
             t3 = with_spoils(tif, KEEPS[ea])
             if t3 is not None:
@@ -897,77 +1058,86 @@ if not O.get("nopin"):
         if pin_pass("pin%d" % p) < 20:
             break
 
-def force_calls(path):
-    """a call through a pointer that the decompiler still reads otherwise than spsolve.py's table (popped bytes, `this` in ecx) gets its type
-    by force: the arguments it has when they fill what the callee pops, dwords otherwise"""
-    S = {}
-    for l in open(path):
+FORCE = {}
+if O.get("icalls"):
+    for l in open(O["icalls"]):
         p = l.rstrip("\n").split("\t")
         if len(p) > 3 and p[1].isdigit() and p[3] and p[2] != "direct":
-            S[int(p[0], 16)] = (int(p[1]), p[3].split(" ")[0])
-    fs = sorted({ida_funcs.get_func(s).start_ea for s in S if ida_funcs.get_func(s)})
-    n = 0
+            FORCE[int(p[0], 16)] = (int(p[1]), p[3].split(" ")[0], p[1] == "0" and p[3].endswith(" n0 out0"))
 
-    class V(hr.ctree_visitor_t):
-        def __init__(self):
-            hr.ctree_visitor_t.__init__(self, hr.CV_FAST)
-            self.found = []
 
-        def visit_expr(self, e):
-            if e.op == hr.cot_call and e.x.op != hr.cot_helper and not (e.x.op == hr.cot_obj and ida_funcs.get_func(e.x.obj_ea)) and e.ea in S:
-                pop, conv = S[e.ea]
-                ftd = ida_typeinf.func_type_data_t()
-                t = e.a.functype
-                if not t.get_func_details(ftd):
-                    return 0
-                cc = ftd.get_cc() & 0xf0
-                nreg = {ida_typeinf.CM_CC_THISCALL: 1, ida_typeinf.CM_CC_FASTCALL: 2}.get(cc, 0)
-                stk = [a.type for a in list(e.a)[nreg:]]
-                size = sum((max(q.get_size(), 1) + 3) & ~3 for q in stk)
-                has = 0 if cc in (ida_typeinf.CM_CC_CDECL, ida_typeinf.CM_CC_ELLIPSIS) else size
-                if has == pop and (conv != "this" or nreg):
-                    return 0
-                m = ida_typeinf.func_type_data_t()
-                m.rettype = ftd.rettype
+class Wrong(hr.ctree_visitor_t):
+    """the calls through a pointer that the decompiler reads otherwise than spsolve.py's table (popped bytes, `this` in ecx)"""
+    def __init__(self):
+        hr.ctree_visitor_t.__init__(self, hr.CV_FAST)
+        self.found = []
 
-                def add(ty_):
-                    b = ida_typeinf.funcarg_t()
-                    b.type = ty_
-                    m.push_back(b)
-                this = conv == "this" or nreg
-                if this:
-                    v = ida_typeinf.tinfo_t()
-                    v.create_ptr(ida_typeinf.tinfo_t(ida_typeinf.BT_VOID))
-                    add(e.a[0].type if nreg else v)
-                if size == pop or not pop and not this:
-                    for q in stk:
-                        add(q)
-                else:
-                    for _ in range(pop // 4):
-                        add(ida_typeinf.tinfo_t(ida_typeinf.BT_INT))
-                m.set_cc(ida_typeinf.CM_CC_THISCALL if this else ida_typeinf.CM_CC_STDCALL if pop else ida_typeinf.CM_CC_CDECL)
-                t2 = ida_typeinf.tinfo_t()
-                if t2.create_func(m):
-                    self.found.append((e.ea, t.dstr(), t2))
-            return 0
-    for rnd in range(2):
-        left = []
+    def visit_expr(self, e):
+        if e.op == hr.cot_call and e.x.op != hr.cot_helper and not (e.x.op == hr.cot_obj and ida_funcs.get_func(e.x.obj_ea)) and e.ea in FORCE:
+            pop, conv, none = FORCE[e.ea]         # none: nothing lies on the stack that could be an argument
+            ftd = ida_typeinf.func_type_data_t()
+            t = e.a.functype
+            if not t.get_func_details(ftd):
+                return 0
+            cc = ftd.get_cc() & 0xf0
+            nreg = {ida_typeinf.CM_CC_THISCALL: 1, ida_typeinf.CM_CC_FASTCALL: 2}.get(cc, 0)
+            stk = [a.type for a in list(e.a)[nreg:]]
+            size = sum((max(q.get_size(), 1) + 3) & ~3 for q in stk)
+            has = 0 if cc in (ida_typeinf.CM_CC_CDECL, ida_typeinf.CM_CC_ELLIPSIS) else size
+            if has == pop and (conv != "this" or nreg) and not (none and stk):
+                return 0
+            if none:
+                stk, size = [], 0
+            m = ida_typeinf.func_type_data_t()
+            m.rettype = ftd.rettype
+
+            def add(ty_):
+                b = ida_typeinf.funcarg_t()
+                b.type = ty_
+                m.push_back(b)
+            this = conv == "this" or nreg
+            if this:
+                v = ida_typeinf.tinfo_t()
+                v.create_ptr(ida_typeinf.tinfo_t(ida_typeinf.BT_VOID))
+                add(e.a[0].type if nreg else v)
+            if size == pop or not pop and not this:
+                for q in stk:
+                    add(q)
+            else:
+                for _ in range(pop // 4):
+                    add(ida_typeinf.tinfo_t(ida_typeinf.BT_INT))
+            m.set_cc(ida_typeinf.CM_CC_THISCALL if this else ida_typeinf.CM_CC_STDCALL if pop else ida_typeinf.CM_CC_CDECL)
+            t2 = ida_typeinf.tinfo_t()
+            if t2.create_func(m):
+                self.found.append((e.ea, t.dstr(), t2))
+        return 0
+
+
+def force_in(ea, cf):
+    """such calls of one function get their type by force: the arguments they have when they fill what the callee pops, dwords otherwise"""
+    v = Wrong()
+    v.apply_to(cf.body, None)
+    for site, old, t2 in v.found:
+        pt = ida_typeinf.tinfo_t()
+        pt.create_ptr(t2)
+        ok = ida_nalt.set_op_tinfo(site, 0, pt)
+        ida_typeinf.apply_callee_tinfo(site, t2)
+        log("call %x: %s -> %s%s" % (site, old, t2.dstr(), "" if ok else " (refused)"))
+    if v.found:
+        hr.mark_cfunc_dirty(ea)
+    return len(v.found)
+
+
+def force_calls():
+    fs = sorted({ida_funcs.get_func(s).start_ea for s in FORCE if ida_funcs.get_func(s)})
+    for rnd in range(8):                    # an argument taken from one call lands at the next
+        left, n = [], 0
         for ea in fs:
             cf, err = one(ea)
-            if cf is None:
-                continue
-            v = V()
-            v.apply_to(cf.body, None)
-            for site, old, t2 in v.found:
-                pt = ida_typeinf.tinfo_t()
-                pt.create_ptr(t2)
-                ok = ida_nalt.set_op_tinfo(site, 0, pt)
-                ida_typeinf.apply_callee_tinfo(site, t2)
-                n += 1
-                log("call %x: %s -> %s%s" % (site, old, t2.dstr(), "" if ok else " (refused)"))
-            if v.found:
+            k = force_in(ea, cf) if cf is not None else 0
+            if k:
+                n += k
                 left.append(ea)
-                hr.mark_cfunc_dirty(ea)
         fs = left
         hr.clear_cached_cfuncs()
         log("calls forced, round", rnd, ":", n, "in functions", len(left))
@@ -976,7 +1146,7 @@ def force_calls(path):
 
 
 if O.get("icalls") and not O.get("only"):
-    force_calls(O["icalls"])
+    force_calls()
 
 nok = 0
 FAIL = []
@@ -995,6 +1165,10 @@ with open(os.path.join(OUT, "ctree.jsonl"), "w", encoding="utf-8", newline="\n")
                "thunk": int(bool(f.flags & THUNK)), "argsize": f.argsize, "frsize": f.frsize, "frregs": f.frregs,
                "chunks": [[a, b] for a, b in idautils.Chunks(ea)]}
         cf, err = one(ea)
+        for _ in range(8):                  # a prototype that changed since brings some back
+            if cf is None or not force_in(ea, cf):
+                break
+            cf, err = one(ea)
         if cf is None:
             rec["err"] = err
             tif = ida_typeinf.tinfo_t()

@@ -1,0 +1,2 @@
+va	why
+5002e38	two instructions of 0x5002df0 (`mov eax, 4; ret`) that a library signature fits; only a jump of that function leads here

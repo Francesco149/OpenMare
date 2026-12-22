@@ -5,7 +5,7 @@ set -u
 D=${1:?usage: ccheck.sh DIR}
 HERE=$(cd "$(dirname "$0")" && pwd)
 ulimit -v 3000000
-FL="-std=gnu11 -O2 -fwrapv -fwrapv-pointer -fno-strict-aliasing -fno-delete-null-pointer-checks -mno-sse -mfpmath=387 -fexcess-precision=standard -frounding-math -fno-omit-frame-pointer -w -fmax-errors=0"
+FL="-std=gnu11 -O2 -fwrapv -fwrapv-pointer -fno-strict-aliasing -fno-aggressive-loop-optimizations -fno-tree-pta -fno-delete-null-pointer-checks -mno-sse -mfpmath=387 -fexcess-precision=standard -frounding-math -fno-omit-frame-pointer -w -fmax-errors=0"
 ls "$D"/*.c | xargs -P "${JOBS:-5}" -I{} sh -c "i686-w64-mingw32-gcc $FL -I$D -I$HERE/../../src/p3 -fsyntax-only {} 2>&1 | grep -a 'error:'" > "$D/err.txt"
 n=$(wc -l < "$D/err.txt")
 echo "$D: $(ls "$D"/*.c | wc -l) files, $n errors"
