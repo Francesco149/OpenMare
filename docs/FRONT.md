@@ -16,7 +16,7 @@ decompiler's syntax tree (`tools/port/emit.py`) with names, types and comments f
 **All of them at once in place of retail (`replace:all`) play rh-boot, rh-newgame, rd-loan and rd-save-load like retail** (status, frame, rng, pixels) with equal end states (but for bytes
 retail never sets). First whole corpus with `replace:all` (build of
 14:42): 52 of 104 scenarios play like retail. Since then one cause of 17 hangs fixed (a record split into locals, 0x522c70) and new trees (16:12: 43 calls that lost their last arguments): of the
-14 scenarios of the merge gate (`/mnt/ephemeral/openmare/gate14.sh`, ten of them failures before) 11 play like retail; the rest of the corpus is being repeated. Standalone (all code of exe and DLLs INT3 but 40 ranges): 9 of 16. Emulator (trees of 13:35, new flags): 63
+14 scenarios of the merge gate (`tools/port/gate14.sh`, ten of them failures before) 11 play like retail; the rest of the corpus is being repeated. Standalone (all code of exe and DLLs INT3 but 40 ranges): 9 of 16. Emulator (trees of 13:35, new flags): 63
 mismatches, 44 unsupported, 25 undefined-data. The corpus reaches functions holding 82.7 % of the engine's code bytes (counted at 94 scenarios); ~120 KB of the rest looks dead (`docs/game/coverage-matrix.md`).
 
 ## ★ NEXT
