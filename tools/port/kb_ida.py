@@ -83,6 +83,8 @@ def sgl_protos(names):
                 r, args, cc = ct[n]
             elif np is not None:                     # its callers say how many
                 r, args, cc = "int", ["int"] * np, 0x30
+            elif uses.get(va):                       # the wrapper itself copies so many
+                r, args, cc = "int", ["int"] * uses[va], 0x30
             else:
                 bad.append(n)
                 continue

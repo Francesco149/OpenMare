@@ -478,6 +478,7 @@ class Use:
         if any(not k for m, s, u, k in self.out.get(f, ())):
             return False
         tail = [c[1] for c in self.more[f] if c[1] is not None and not c[2] and self.code.ins(c[0]).kind == "jmp"]
+        tail = [g for g in tail if not self.F[g]["lib"]]          # MFC's own windows have tables this long too
         return bool(self.calls[f] or tail) and not any(self.used[g] for g in tail)
 
     def ret(self, f):
