@@ -160,6 +160,20 @@ class DB:
             self._va = {self.at(l.split("\t")[0]): int(l.split("\t")[1]) for l in list(open(p))[1:]} if os.path.exists(p) else {}
         return self._va
 
+    def counts_late(self, load, store):
+        """a counter read at `load`, an element stored at `store`: is the counter still the old one in memory then?"""
+        if not load or not 0 < store - load < 200:
+            return False
+        import capstone
+        md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_32)
+        cell = None
+        for a, _n, m, o in md.disasm_lite(self.code(load, store - load), load):
+            if a == load:
+                cell = o[o.find("["):o.find("]") + 1] if "[" in o and not o.startswith(("byte ptr [", "word ptr [", "dword ptr [")) else None
+            if not cell or m.startswith(("j", "ret")) or a != load and cell in o.split(",")[0]:
+                return False
+        return cell is not None
+
     def exceptions(self):
         """handler, catch, unwind (tools/port/spsolve.py, eh.tsv)"""
         p = os.path.join(self.dir, "eh.tsv")
@@ -1296,10 +1310,34 @@ class Fn:
             return ("ob%d = (void *)%s, %s" % (e[3][3], self.p(self.e(self.object_of(e[4])), 14), self.p(r, 1)), 1, r[2])
         return self.assign_(e)
 
+    def counted(self, e):
+        """x++ and x-- of a cell in memory inside an expression"""
+        if not isinstance(e, list):
+            return []
+        if len(e) > 3 and e[0] in ("postinc", "postdec") and e[3][0] in ("ptr", "idx", "memptr", "memref", "obj"):
+            return [e]
+        return [q for c in e for q in self.counted(c)]
+
+    def without(self, e, q):
+        return q[3] if e is q else [self.without(c, q) for c in e] if isinstance(e, list) else e
+
     def assign_(self, e):
         op, x, y = e[0], e[3], e[4]
         ty = self.ty
         c = ASG[op]
+        # `a[this->n++] = v`: C leaves open when it counts, and a[] may reach n: after the store where retail's code does (0x5c6740)
+        if op == "asg" and x[0] in ("ptr", "idx", "memptr") and ty.scalar(x[2])[0] in "ipf" and not self.has(x, ("call",)) and not self.has(y, ("call",)):
+            late = self.counted(x)
+            if len(late) == 1 and self.db.counts_late(late[0][1], e[1]):
+                q = late[0]
+                self.tmp += 1
+                n = "t%d" % self.tmp
+                x2 = self.without(x, q)
+                self.place = True
+                l = self.e(x2)
+                star = self.assign_(["asg", e[1], e[2], x2, y])
+                if star[0].startswith(l[0] + " = "):
+                    return ("({ %s = &%s; *%s = %s; %s; *%s; })" % (ty.decl(x[2], "*" + n), self.p(l, 14), n, star[0][len(l[0]) + 3:], self.e(["preinc" if q[0] == "postinc" else "predec"] + q[1:])[0], n), 16, l[2])
         # a helper on the left: LOBYTE(v) = ..
         if x[0] == "call":
             l = (self.helper(x, lhs=True), 15, ty.scalar(x[2]))
