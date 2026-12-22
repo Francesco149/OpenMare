@@ -8,6 +8,10 @@
 The decompiler GUESSES how many bytes an indirect callee pops; saved registers pushed just before such a call then look like
 arguments and every later stack offset shifts.  om_ctree.py applies this table (`icalls=`) before decompiling."""
 import collections, glob, json, os, re, struct, sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import memcap
+if __name__ == "__main__":
+    memcap.hard(3000)
 
 EPHE = os.environ.get("OPENMARE_EPHE", "/mnt/ephemeral/openmare")
 D = os.path.join(EPHE, "decompiled-ida")
@@ -68,6 +72,11 @@ def merge(argv):
     R = {}
     for t, fn in (("p3", "Patrician3.exe"), ("sgl", "ddraw_Dll.dll")):
         rets, _ = purge_map(t, fn)
+        argsize = {}
+        if os.path.exists(os.path.join(D, t, "ctree.jsonl")):
+            for l in open(os.path.join(D, t, "ctree.jsonl")):
+                m = re.match(r'\{"va":(\d+),.*?"argsize":(\d+)', l)
+                argsize[int(m.group(1))] = int(m.group(2))
         fs = funcs(t) if os.path.exists(os.path.join(D, t, "ctree.jsonl")) else {}
         keys = [r[0] for r in rets]
         for va, ch in fs.items():
@@ -79,6 +88,8 @@ def merge(argv):
                     i += 1
             if len(s) == 1:
                 R[va] = s.pop()
+            elif va in argsize:      # ends in a tail jump: what IDA found its target pops
+                R[va] = argsize[va]
         if not fs:                      # no function list: the first ret after the entry
             R[t] = (keys, rets)
     n = c = 0

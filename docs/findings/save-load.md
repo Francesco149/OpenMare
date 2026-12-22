@@ -2,7 +2,7 @@
 
 Covers `Patrician3.exe` (ImageBase `0x00400000`). Resolves the long-open M2
 question — *"the binary save deserializer is NOT in the decompiled INI loaders;
-locate the town/ship/world binary reader"* (ROADMAP M2, PROGRESS 2026-05-26).
+locate the town/ship/world binary reader"* (archive/ROADMAP.md M2, PROGRESS 2026-05-26).
 
 The deserializer was located by **live `arc_*` file-trace** (`frida_capture.py
 --arc-file-trace`, added this session) replaying `traces/new_game.jsonl`
@@ -837,7 +837,7 @@ because their custom blits are closer to the bottom-anchored terrain path.
 ```
 new game:   FUN_00498760  ──calls──>  FUN_00444d30 (navmap)        [static ✓]
 load save:  FUN_004335b0  ──calls──>  FUN_00444d30 (navmap)        [static ✓]
-                 │                       (ROADMAP listed 0x4335b0/0x436ad0 = "save/load")
+                 │                       (archive/ROADMAP.md listed 0x4335b0/0x436ad0 = "save/load")
 town build: FUN_0058a4f0 / FUN_0058a310 ──> FUN_0058eb30 ──> FUN_0058e8c0 (.town) [static ✓]
 squares:    FUN_0051e8d0 ──> FUN_004f9b40 (.tow)                   [static ✓]
 missions:   FUN_00511270 ──> FUN_005116f0 (.p2m)                   [static ✓]

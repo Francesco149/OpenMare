@@ -1,268 +1,268 @@
 #!/usr/bin/env python3
-"""Generate a derived port ledger for OpenMare.
+"""gen_port_ledger.py — the derived status pages: how far the generated port is, and how much of it is checked.
 
-The ledger maps every engine function (from the IDA 9.4 export
-``$OPENMARE_EPHE/decompiled-ida/p3/functions_ida.tsv`` — ``tools/ida/ida.py export p3``) to its
-port status, derived purely from artifacts already in the tree, so it is
-regenerated, never hand-maintained, and cannot drift:
+  python3 tools/gen_port_ledger.py [--check]     (--check: exit 3 if the pages on disk differ)
 
-  status     source of truth
-  ------     ---------------
-  tested     the VA appears as FUN_<va> in a src/ file whose module has a
-             matching tests/test_<stem>.c  (port + host-suite coverage)
-  ported     the VA appears as FUN_<va> in a src/ comment/provenance header
-             but the module has no host test yet
-  unported   present in the engine but never referenced from src/
+Writes docs/STATUS.md (headline + the front of docs/FRONT.md), docs/port-ledger.md (by module) and docs/port-ledger.json
+(per function). Never edit them by hand; the pre-commit hook regenerates and stages them.
 
-OpenMare ports (and the analysis headers in src/) carry the
-``FUN_<va>`` token in a provenance comment (e.g. ``glcfg.c — port of retail's
-FUN_004bc010``).  That token is the single machine-readable signal this
-generator keys on (mirrors the openrecet / OpenLords2 sibling ledgers).
-
---- Two things that make OpenMare's denominator different from OpenLords2's ---
-
-1. **Drop-in, not full reimpl.**  OpenMare links the host's CRT / MSVCP60 /
-   MFC42 the same way retail does (see PLAN.md §2-3), so the long boilerplate
-   tail of the function table (everything at/above ``ENGINE_PROPER_HI``, the
-   CRT+STL+MFC region) is *never going to be ported* — it is linked.  We report
-   both the full count and an "engine-proper" subset count (functions below
-   that line) so ``% touched`` is not crushed by ~5k library functions we will
-   never translate.
-
-2. **Two binaries.**  The renderer lives in a separate DLL (``ddraw_Dll.dll``,
-   the SGL engine — IDA target ``sgl``).  Its functions are at
-   ``0x05xxxxxx`` and are NOT in this table (which is ``Patrician3.exe`` only,
-   ImageBase 0x00400000).  src/ references to ``FUN_05xxxxxx`` therefore land in
-   the ledger's ``orphan_refs`` bucket, split out as ``sgl_dll`` so they read as
-   "RE'd in the other binary", not noise.
-
-Outputs (all under docs/, all git-tracked — they contain no vendor bytes):
-  docs/port-ledger.json   full per-VA map (machine-readable)
-  docs/port-ledger.md     human-readable summary table + per-status VA lists
-  docs/STATUS.md          60-second headline: counts, %, current phase, blocker
-
-Run from the repo root:  python3 tools/gen_port_ledger.py
-Add --check to fail (exit 3) if the on-disk ledger is stale (for the pre-commit
-hook): it regenerates into memory and diffs against what's committed.
-"""
-
+Inputs
+  the universe     $OPENMARE_IDA_LOCAL/<target>/ctree.jsonl, the IDA export of the syntax trees (never committed);
+                   the engine = Patrician3.exe below 0x630000 without kb/notcode.tsv
+  emitted, keys    src/p3/ (tools/port/emit.py, gitignored): run emit.py first, or the numbers are those of the old C
+  evidence         docs/port-evidence.tsv (tools/port/evidence.py), counted only while the function's key is unchanged
+  documentation    kb/names.tsv, kb/this.tsv, kb/modules.tsv
+  hand-written     FUN_<va> provenance comments in src/ (without src/p3)
+A clone without the export or without src/p3 carries the universe, the emitted state and the keys over from the committed
+port-ledger.json and says so."""
 from __future__ import annotations
 
 import argparse
+import collections
 import csv
+import glob
 import json
-import re
 import os
+import re
 import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-SRC = REPO / "src"
-TESTS = REPO / "tests"
-# The universe: the headless IDA 9.4 export of Patrician3.exe (tools/ida/ida.py export p3). Derived from
-# the user's binary, never committed: lives on the ephemeral disk.
-IDA_DIR = Path(os.environ.get("OPENMARE_IDA_LOCAL", "/mnt/ephemeral/openmare/decompiled-ida"))
-FUNCTIONS_TSV = IDA_DIR / "p3" / "functions_ida.tsv"
-SGL_FUNCTIONS_TSV = IDA_DIR / "sgl" / "functions_ida.tsv"
-FRONT_MD = REPO / "docs" / "FRONT.md"
+sys.path.insert(0, str(REPO / "tools" / "port"))
+import evidence  # noqa: E402
+import keys  # noqa: E402
 
-LEDGER_JSON = REPO / "docs" / "port-ledger.json"
-LEDGER_MD = REPO / "docs" / "port-ledger.md"
-STATUS_MD = REPO / "docs" / "STATUS.md"
-
-# Functions at/above this VA are the statically-linked CRT + MSVCP60 STL + MFC
-# template/boilerplate tail (~5k functions).  The drop-in links these like
-# retail rather than porting them, so they inflate the denominator without
-# being real port targets.  The histogram (tools/gen_port_ledger.py was seeded
-# from the Ghidra-era `functions.csv`) shows the band 0x630000+ jumps to 347/516/1919/2261
-# functions per 0x10000 — that step is the library wall.  Keep this honest: it
-# is a heuristic boundary, documented in STATUS, not ground truth.
-ENGINE_PROPER_HI = 0x630000
-
-FUN_RE = re.compile(r"FUN_([0-9a-fA-F]{6,8})")
+SRC, P3 = REPO / "src", REPO / "src" / "p3"
+IDA = Path(os.environ.get("OPENMARE_IDA_LOCAL", "/mnt/ephemeral/openmare/decompiled-ida"))
+DOCS = REPO / "docs"
+LEDGER_JSON, LEDGER_MD, STATUS_MD = DOCS / "port-ledger.json", DOCS / "port-ledger.md", DOCS / "STATUS.md"
+ENGINE_HI = 0x630000          # from here on: the statically linked MSVC6 CRT / STL / MFC42
+DLLS = [("sgl", "ddraw_Dll.dll (SGL renderer)"), ("archiver", "Archiver.dll"), ("aim", "AIM.dll"), ("vto", "Vto.dll")]
+COLS = ["va", "name", "size", "state", "key", "reached", "shadow", "class", "replace", "emu", "hand", "doc"]
 
 
-def load_engine_functions(path: Path = None) -> dict[int, dict]:
-    """All functions of the IDA export, keyed by entry VA. FLIRT-recognized library code (the
-    statically linked MSVC6 CRT / MFC42 / STL) is flagged `lib`; a 6-byte body or IDA's j_ prefix
-    is a thunk (the SGL import jumps)."""
-    funcs: dict[int, dict] = {}
-    with (path or FUNCTIONS_TSV).open() as fh:
-        next(fh)
-        for line in fh:
-            c = line.rstrip("\n").split("\t")
-            try:
-                va = int(c[0], 16)
-            except (IndexError, ValueError):
-                continue
-            size = int(c[1] or 0)
-            funcs[va] = {
-                "name": c[2],
-                "size": size,
-                "is_thunk": size <= 6 or c[2].startswith("j_"),
-                "lib": c[3] == "1",
-            }
-    return funcs
+def tsv(path):
+    if not path.exists():
+        return []
+    with path.open(encoding="utf-8") as f:
+        return list(csv.DictReader(f, delimiter="\t", quoting=csv.QUOTE_NONE))
+
+
+def export(target):
+    """{va: (size, name, has a tree)} of a target's export, cached in build/; None without one"""
+    p = IDA / target / "ctree.jsonl"
+    if not p.exists():
+        return None
+    st = p.stat()
+    stamp = "%d.%d" % (st.st_mtime_ns, st.st_size)
+    cache = REPO / "build" / ("port-universe-%s.json" % target)
+    if cache.exists():
+        c = json.loads(cache.read_text())
+        if c["stamp"] == stamp:
+            return {int(k): v for k, v in c["f"].items()}
+    out = {}
+    head = re.compile(rb'\{"va":(\d+),"name":"((?:\\.|[^"\\])*)","size":(\d+),')
+    with p.open("rb") as f:           # one record per line, hundreds of KB each: only its head is parsed
+        for line in f:
+            m = head.match(line)
+            if m:
+                out[int(m[1])] = [int(m[3]), json.loads(b'"%s"' % m[2]), b'"body":[' in line]
+            else:
+                r = json.loads(line)
+                out[r["va"]] = [r["size"], r["name"], r.get("body") is not None]
+    cache.parent.mkdir(exist_ok=True)
+    cache.write_text(json.dumps({"stamp": stamp, "f": out}))
+    return out
+
+
+def rows_of(path):
+    return {int(v, 16) for v in re.findall(r"^PORT_ROW(?:_C)?\((0x[0-9a-f]+),", path.read_text(), re.M)}
+
+
+def generated():
+    """(state per VA of src/p3, {va: key}) or None"""
+    if not (P3 / "port_rows.inc").exists():
+        return None
+    state = {va: "emitted" for va in rows_of(P3 / "port_rows.inc")}
+    for p in glob.glob(str(P3 / "manual" / "*rows.inc")):
+        state.update({va: "manual" for va in rows_of(Path(p))})
+    try:
+        k = keys.keys(str(P3))
+    except (OSError, RuntimeError) as e:
+        print("gen_port_ledger: no keys (%s); keys carried over" % str(e).split("\n")[0], file=sys.stderr)
+        return None
+    return state, k
+
+
+def hand_refs():
+    """{va: 'tested' | 'ported'} from the provenance comments of the hand-written modules"""
+    tested = {t.stem[len("test_"):] for t in (REPO / "tests").glob("test_*.c")}
+    out = {}
+    for p in sorted(SRC.rglob("*.[ch]")):
+        if P3 in p.parents:
+            continue
+        for m in re.finditer(r"FUN_([0-9a-fA-F]{6,8})", p.read_text(errors="replace")):
+            va = int(m.group(1), 16)
+            out[va] = "tested" if p.stem in tested else out.get(va, "ported")
+    return out
+
+
+def gather():
+    """→ (functions {va: row}, other binaries {label: [n, bytes]}, what is carried over, counts of voided verdicts)"""
+    old = json.loads(LEDGER_JSON.read_text()) if LEDGER_JSON.exists() else {}
+    before = {int(f[0], 16): dict(zip(old.get("columns", []), f)) for f in old.get("functions", []) if isinstance(f, list)}
+    ex, gen = export("p3"), generated()
+    carried = []
+    if ex is None:
+        if not before:
+            return None
+        ex = {va: (r["size"], r["name"], r["state"] != "no tree") for va, r in before.items()}
+        other = old["other"]
+        carried.append("the universe (no IDA export here)")
+    else:
+        other = {"tail": [0, 0]}
+        for va, (size, _, _) in ex.items():
+            if va >= ENGINE_HI:
+                other["tail"][0] += 1
+                other["tail"][1] += size
+        for t, _ in DLLS:
+            d = export(t)
+            if d is not None:
+                other[t] = [len(d), sum(v[0] for v in d.values())]
+            elif t in old.get("other", {}):
+                other[t] = old["other"][t]
+    if gen is None:
+        carried.append("emitted / held back and the keys (no src/p3 here)")
+    notcode = {int(l.split("\t")[0], 16) for l in (REPO / "kb" / "notcode.tsv").read_text().splitlines() if l[:1] in "0123456789"}
+    names = {int(r["va"], 16): r for r in tsv(REPO / "kb" / "names.tsv")}
+    this = {int(r["va"], 16) for r in tsv(REPO / "kb" / "this.tsv")}
+    ev, hand = evidence.load(), hand_refs()
+    voided = collections.Counter()
+    funcs = {}
+    for va, (size, idaname, tree) in ex.items():
+        if va >= ENGINE_HI or va in notcode:
+            continue
+        if gen:
+            state = gen[0].get(va) or ("held back" if tree else "no tree")
+            key = gen[1].get(va, "")
+        else:
+            state = before.get(va, {}).get("state", "unknown")
+            key = before.get(va, {}).get("key", "")
+        n, e = names.get(va), ev.get(va, {})
+        r = {"va": va, "name": (n or {}).get("name") or idaname, "size": size, "state": state, "key": key,
+             "reached": e.get("reached", ""), "hand": hand.get(va, ""), "class": "",
+             "doc": "".join(c for c, on in (("n", n), ("d", n and n.get("doc")), ("t", va in this)) if on)}
+        for col, kc in (("shadow", "shadow_key"), ("replace", "replace_key"), ("emu", "emu_key")):
+            good = bool(e.get(col)) and bool(key) and e.get(kc) == key
+            r[col] = e[col] if good else ""
+            if e.get(col) and not good:
+                voided[col] += 1
+        if r["shadow"] == "diverged":
+            r["class"] = e.get("class", "")
+        funcs[va] = r
+    return funcs, other, carried, voided
 
 
 def front_block() -> str:
     """docs/FRONT.md between its FRONT:BEGIN / FRONT:END markers — the one hand-edited status block."""
-    if not FRONT_MD.exists():
+    p = DOCS / "FRONT.md"
+    if not p.exists():
         return "_(docs/FRONT.md missing)_"
-    t = FRONT_MD.read_text()
+    t = p.read_text()
     m = re.search(r"<!-- FRONT:BEGIN -->\n(.*?)<!-- FRONT:END -->", t, re.S)
     return (m.group(1) if m else t).strip()
 
 
-def tested_modules() -> set[str]:
-    """src module stems that have a matching tests/test_<stem>.c."""
-    stems = set()
-    for t in TESTS.glob("test_*.c"):
-        stems.add(t.stem[len("test_"):])
-    return stems
+def emitted(r):
+    return r["state"] in ("emitted", "manual")
 
 
-def scan_src(tested: set[str]) -> dict[int, dict]:
-    """Map each FUN_<va> referenced in src/ to the files that reference it and
-    whether any of those files is a test-covered module."""
-    refs: dict[int, set[str]] = {}
-    for path in sorted(SRC.rglob("*.c")) + sorted(SRC.rglob("*.h")):
-        rel = str(path.relative_to(REPO))
-        text = path.read_text(errors="replace")
-        for m in FUN_RE.finditer(text):
-            refs.setdefault(int(m.group(1), 16), set()).add(rel)
-    out: dict[int, dict] = {}
-    for va, files in refs.items():
-        is_tested = any(Path(f).stem in tested for f in files)
-        out[va] = {"src": sorted(files), "tested": is_tested}
-    return out
+MEASURES = [                  # label, predicate
+    ("engine functions", lambda r: True),
+    ("emitted as C", emitted),
+    ("held back: retail's code runs", lambda r: r["state"] == "held back"),
+    ("no syntax tree from the decompiler", lambda r: r["state"] == "no tree"),
+    ("reached by the corpus (retail coverage)", lambda r: str(r["reached"]) not in ("", "0")),
+    ("compared with retail in shadow", lambda r: r["shadow"] in ("clean", "diverged")),
+    ("… clean", lambda r: r["shadow"] == "clean"),
+    ("… diverged", lambda r: r["shadow"] == "diverged"),
+    ("reached in shadow, never compared", lambda r: r["shadow"] == "never"),
+    ("clean under replace", lambda r: r["replace"] == "clean"),
+    ("passes in the emulator (lockstep)", lambda r: r["emu"] == "pass"),
+    ("mismatches in the emulator", lambda r: r["emu"] == "mismatch"),
+    ("unsupported by the emulator", lambda r: r["emu"] == "unsupported"),
+    ("named in kb/", lambda r: "n" in r["doc"]),
+    ("with a doc line", lambda r: "d" in r["doc"]),
+    ("`this` typed", lambda r: "t" in r["doc"]),
+]
 
 
-def classify(funcs, refs):
-    """Assign one status per engine VA, plus collect 'ported but not an engine
-    function' VAs (SGL-DLL targets at 0x05xxxxxx or sub-helper labels)."""
-    entries: dict[int, dict] = {}
-    known = set(funcs)
-    for va, info in funcs.items():
-        ref = refs.get(va)
-        if ref is None:
-            status, files = "unported", []
-        elif ref["tested"]:
-            status, files = "tested", ref["src"]
-        else:
-            status, files = "ported", ref["src"]
-        entries[va] = {
-            "va": f"0x{va:06x}",
-            "name": info["name"],
-            "size": info["size"],
-            "is_thunk": info["is_thunk"],
-            "lib": info["lib"],
-            "status": status,
-            "src": files,
-        }
-    orphans = sorted(set(refs) - known)
-    # Split orphans: 0x05xxxxxx are the SGL DLL (ddraw_Dll.dll), a separate
-    # IDA target (`sgl`) — RE'd, just not in *this* function table.
-    orphan_split = {
-        "sgl_dll": [f"0x{va:06x}" for va in orphans if 0x05000000 <= va < 0x06000000],
-        "other": [f"0x{va:06x}" for va in orphans
-                  if not (0x05000000 <= va < 0x06000000)],
-    }
-    return entries, orphans, orphan_split
+def measure(rows, pred):
+    s = [r for r in rows if pred(r)]
+    return len(s), sum(r["size"] for r in s)
 
 
-def summarize(entries, funcs, orphans):
-    real = {va: e for va, e in entries.items() if not e["is_thunk"]}
-    proper = {va: e for va, e in real.items() if va < ENGINE_PROPER_HI and not e["lib"]}
-    by = lambda s: sum(1 for e in real.values() if e["status"] == s)
-    by_proper = lambda s: sum(1 for e in proper.values() if e["status"] == s)
-    counts = {
-        "engine_functions_total": len(funcs),
-        "non_thunk_functions": len(real),
-        "engine_proper_functions": len(proper),
-        "library_tail_functions": len(real) - len(proper),
-        "tested": by("tested"),
-        "ported": by("ported"),
-        "unported": by("unported"),
-        "orphan_refs_not_in_function_table": len(orphans),
-    }
-    touched = counts["tested"] + counts["ported"]
-    counts["touched"] = touched
-    # Headline % is against engine-proper (below the CRT/MFC wall): the drop-in
-    # links the library tail, so it isn't a port target.
-    proper_touched = by_proper("tested") + by_proper("ported")
-    counts["pct_touched"] = round(100.0 * proper_touched / max(1, len(proper)), 1)
-    counts["pct_tested"] = round(100.0 * by_proper("tested") / max(1, len(proper)), 1)
-    counts["engine_proper_touched"] = proper_touched
-    # Bytes-covered: a better progress signal than function count, since the
-    # engine has a long tail of tiny leaves and a few huge drivers.  Bytes are
-    # also measured over engine-proper.
-    tot_bytes = sum(e["size"] for e in proper.values())
-    touched_bytes = sum(e["size"] for e in proper.values() if e["status"] != "unported")
-    counts["bytes_total"] = tot_bytes
-    counts["bytes_touched"] = touched_bytes
-    counts["pct_bytes_touched"] = round(100.0 * touched_bytes / max(1, tot_bytes), 1)
-    return counts
+def table(funcs):
+    rows = list(funcs.values())
+    total = sum(r["size"] for r in rows) or 1
+    out = ["| | functions | code bytes | of the bytes |", "|---|---:|---:|---:|"]
+    for label, pred in MEASURES:
+        n, b = measure(rows, pred)
+        out.append("| %s | %d | %s | %.1f %% |" % (label, n, f"{b:,}", 100.0 * b / total))
+    return "\n".join(out)
 
 
-def render_json(entries, orphans, orphan_split, counts) -> str:
-    payload = {
-        "_generated_by": "tools/gen_port_ledger.py",
-        "_note": "DERIVED FILE — do not edit by hand; run the generator. "
-                 "Output is a pure function of src/ + tests/ + the IDA export (functions_ida.tsv), "
-                 "so it is idempotent (safe for a pre-commit --check).",
-        "counts": counts,
-        "orphan_refs": [f"0x{va:06x}" for va in orphans],
-        "orphan_refs_by_kind": orphan_split,
-        "functions": [entries[va] for va in sorted(entries)],
-    }
-    return json.dumps(payload, indent=1) + "\n"
+def notes(funcs, carried, voided):
+    out = []
+    if carried:
+        out.append("Not available in this checkout, carried over from the last ledger: %s." % "; ".join(carried))
+    untrapped = sum(str(r["reached"]) == "" for r in funcs.values())
+    out.append("Coverage did not trap %d of these functions (they are newer than its list): they count as not reached." % untrapped)
+    out.append("A verdict counts only for the C that exists now. Left out because the C changed since: shadow %d, replace %d, emulator %d."
+               % (voided["shadow"], voided["replace"], voided["emu"]))
+    if not any(r["replace"] for r in funcs.values()):
+        out.append("No passing `corpus --check --port replace:all` batch is on record yet.")
+    return "\n\n".join(out)
 
 
-def render_status(counts, orphan_split) -> str:
-    c = counts
-    bar_n = round(c["pct_touched"] / 5)  # 20-cell bar
-    bar = "█" * bar_n + "░" * (20 - bar_n)
-    n_sgl = len(orphan_split["sgl_dll"])
+def others(other):
+    out = ["| other code (not in the numbers above) | functions | code bytes |", "|---|---:|---:|",
+           "| static MFC / STL / CRT tail of the exe (from 0x%x) | %d | %s |" % (ENGINE_HI, other["tail"][0], f"{other['tail'][1]:,}")]
+    for t, label in DLLS:
+        if t in other:
+            out.append("| %s | %d | %s |" % (label, other[t][0], f"{other[t][1]:,}"))
+    return "\n".join(out)
+
+
+def render_status(funcs, other, carried, voided):
+    rows = list(funcs.values())
+    total = sum(r["size"] for r in rows) or 1
+    pick = dict(MEASURES)
+    em, cl, dv, rp, lk = (measure(rows, pick[k]) for k in
+                          ("emitted as C", "… clean", "… diverged", "clean under replace", "passes in the emulator (lockstep)"))
+    head = ("**Emitted: %d of %d engine functions. Clean in shadow: %d (%.1f %% of the code bytes), diverged: %d. "
+            "Clean under replace: %d. Passing in the emulator: %d (%.1f %%).**"
+            % (em[0], len(rows), cl[0], 100.0 * cl[1] / total, dv[0], rp[0], lk[0], 100.0 * lk[1] / total))
+    hand = collections.Counter(r["hand"] for r in rows if r["hand"])
     return f"""# OpenMare — status at a glance
 
-> **DERIVED FILE** — regenerate with `python3 tools/gen_port_ledger.py`
-> (also auto-regenerated by the pre-commit hook). Headline numbers only;
-> narrative lives in `PROGRESS.md`, durable RE in `findings/`, full map in
-> `port-ledger.md`.
+> **DERIVED FILE** — `python3 tools/gen_port_ledger.py` (the pre-commit hook runs it). Do not edit.
 
-## Port coverage (engine-proper functions of `Patrician3.exe`)
+{head}
 
-```
-{bar}  {c['pct_touched']}% touched   ({c['pct_tested']}% host-tested, {c['pct_bytes_touched']}% of code bytes)
-```
+## The generated port (`Patrician3.exe`, engine = below 0x{ENGINE_HI:x})
 
-| status      | count | what it means                                          |
-|-------------|------:|--------------------------------------------------------|
-| tested      | {c['tested']:>5} | ported + module covered by the host unit suite       |
-| ported      | {c['ported']:>5} | reimplemented in src/, no host test for that module  |
-| **touched** | **{c['touched']:>3}** | tested + ported (FUN_ provenance ref in src/)    |
-| unported    | {c['unported']:>5} | exists in engine, never referenced from src/         |
+Emitted and checked are different numbers. Shadow: the port is compared with retail call by call. Replace: it runs instead
+of retail and the scenario ends like retail. Emulator: it matches retail's machine code on made-up states.
 
-**Denominator note (read this before judging the %):** the universe is the IDA 9.4 export of
-`Patrician3.exe` (`tools/ida/ida.py export p3`). The headline % is over **engine-proper**
-functions — the **{c['engine_proper_functions']}** below `0x{ENGINE_PROPER_HI:06x}` that FLIRT does
-not recognize as library code. The other **{c['library_tail_functions']}** non-thunk functions are
-the statically-linked CRT / STL / MFC42 code (FLIRT-flagged, or in the library tail at/above
-`0x{ENGINE_PROPER_HI:06x}`); OpenMare is a **drop-in** that *links* those like retail rather than
-porting them (PLAN.md §2-3). Full table is **{c['non_thunk_functions']}** non-thunk functions
-(of {c['engine_functions_total']} incl. thunks).
+{table(funcs)}
 
-Code-byte coverage ({c['pct_bytes_touched']}% of engine-proper bytes) is the truer progress
-signal: the engine has a long tail of tiny leaf helpers, so function count
-understates how much actual instruction volume is ported.
+{notes(funcs, carried, voided)}
 
-The renderer lives in a **separate binary** — `ddraw_Dll.dll` (the SGL engine, IDA target `sgl`,
-ImageBase 0x05000000). Its functions are not in this table; src/ references to them ({n_sgl} VAs)
-show under `orphan_refs_by_kind.sgl_dll` in `port-ledger.json`.
+{others(other)}
 
-Runtime evidence (port function vs retail on identical state) comes from rhost
-(`tools/rhost/`, `rhost.py verify`): see `docs/FRONT.md` and the commit evidence lines.
+Hand-written modules in `src/`: {sum(hand.values())} engine functions referenced ({hand["tested"]} in a module with a host test):
+hand-written, verified where `rhost.py` has a hook, superseded function by function.
 
 ## Current front
 
@@ -270,121 +270,82 @@ Runtime evidence (port function vs retail on identical state) comes from rhost
 
 ## Where to read next
 
-- `STATUS.md` (this file) — 60-second orientation.
-- `port-ledger.md` / `.json` — per-function port status (derived).
-- `port-frontier.md` — what to port next: unported fns reachable from ported
-  code, zero-dep leaves ranked (derived; `tools/gen_frontier.py`).
-- `ROADMAP.md` — next milestones + subsystem map with difficulty / target module.
-- `PROGRESS.md` — dated narrative changelog.
-- `findings/INDEX.md` — map of subsystem RE writeups.
-- `findings/engine-quirks.md` — the running quirk log (cite in commits).
-- `harness-roadmap.md` — verification/tooling phases.
-- `AGENT-WORKFLOW.md` — how to work on this repo (read at session start).
-- `PLAN.md` — goal, constraints, phased roadmap.
+- [`plans/mass-port.md`](plans/mass-port.md) — the plan of record.
+- [`AGENT-WORKFLOW.md`](AGENT-WORKFLOW.md) — the porting loop.
+- [`port-ledger.md`](port-ledger.md) — these numbers by module, the diverging and held-back functions.
+- [`PROGRESS.md`](PROGRESS.md) — dated narrative, newest at the top.
+- [`findings/INDEX.md`](findings/INDEX.md) — subsystem writeups; [`game/README.md`](game/README.md) — the game itself.
 """
 
 
-def render_md(entries, orphans, orphan_split, counts) -> str:
-    c = counts
-    lines = [
-        "# OpenMare — port ledger",
-        "",
-        "> **DERIVED FILE** — regenerate with `python3 tools/gen_port_ledger.py`.",
-        "> See `STATUS.md` for the headline.",
-        "",
-        "Per-engine-function port status, derived from the IDA export `functions_ida.tsv` (universe)",
-        "and `FUN_<va>` provenance references in `src/` (each port carries a",
-        "`FUN_<va>` comment). A function is **tested** when its src module",
-        "has a matching `tests/test_<stem>.c`. This is the answer to",
-        "*\"is FUN_x done?\"* at a glance.",
-        "",
-        "## Summary",
-        "",
-        f"- engine-proper functions (below `0x{ENGINE_PROPER_HI:06x}`): "
-        f"**{c['engine_proper_functions']}** — the real port universe",
-        f"- library tail (CRT/STL/MFC, linked not ported): "
-        f"{c['library_tail_functions']}",
-        f"- non-thunk engine functions total: {c['non_thunk_functions']} "
-        f"(of {c['engine_functions_total']} incl. thunks)",
-        f"- touched: **{c['touched']}** "
-        f"({c['pct_touched']}% of engine-proper) — "
-        f"tested {c['tested']}, ported {c['ported']}",
-        f"- code bytes touched: **{c['pct_bytes_touched']}%** "
-        f"({c['bytes_touched']:,} / {c['bytes_total']:,} B of engine-proper)",
-        f"- unported: **{c['unported']}**",
-        f"- orphan refs in src/ not in this table: "
-        f"{c['orphan_refs_not_in_function_table']} "
-        f"({len(orphan_split['sgl_dll'])} are SGL-DLL `0x05*`, "
-        f"{len(orphan_split['other'])} other)",
-        "",
-    ]
-    real = [entries[va] for va in sorted(entries) if not entries[va]["is_thunk"]]
-    for status, blurb in (
-        ("tested", "ported + host unit suite"),
-        ("ported", "reimplemented, no host test yet"),
-    ):
-        rows = [e for e in real if e["status"] == status]
-        lines.append(f"## {status} ({len(rows)}) — {blurb}")
-        lines.append("")
-        lines.append("| VA | name | size | src |")
-        lines.append("|----|------|-----:|-----|")
-        for e in rows:
-            src = ", ".join(Path(s).name for s in e["src"][:3])
-            if len(e["src"]) > 3:
-                src += f" (+{len(e['src']) - 3})"
-            lines.append(f"| {e['va']} | {e['name']} | {e['size']} | {src} |")
-        lines.append("")
-    if orphan_split["sgl_dll"]:
-        lines.append(f"## SGL-DLL refs ({len(orphan_split['sgl_dll'])}) — "
-                     "RE'd in `ddraw_Dll.dll`, not in this table")
-        lines.append("")
-        lines.append("These `0x05xxxxxx` VAs are referenced from src/ but belong to the")
-        lines.append("separate SGL renderer DLL (IDA target `sgl`). Listed")
-        lines.append("here so they read as progress, not as dangling references.")
-        lines.append("")
-        lines.append("`" + " ".join(orphan_split["sgl_dll"]) + "`")
-        lines.append("")
-    return "\n".join(lines) + "\n"
+def render_md(funcs, other, carried, voided):
+    mods = [(int(r["va_start"], 16), int(r["va_end"], 16), r["module"]) for r in tsv(REPO / "kb" / "modules.tsv")]
+    by = collections.OrderedDict()
+    for lo, hi, m in mods:
+        rows = [r for va, r in funcs.items() if lo <= va < hi]
+        if rows:
+            by[m] = rows
+    pick = dict(MEASURES)
+    cols = [("fns", "engine functions"), ("emitted", "emitted as C"), ("held", "held back: retail's code runs"),
+            ("reached", "reached by the corpus (retail coverage)"), ("compared", "compared with retail in shadow"),
+            ("clean", "… clean"), ("diverged", "… diverged"), ("replace", "clean under replace"),
+            ("emu", "passes in the emulator (lockstep)"), ("named", "named in kb/"), ("doc", "with a doc line"), ("this", "`this` typed")]
+    out = ["# OpenMare — port ledger", "",
+           "> **DERIVED FILE** — `python3 tools/gen_port_ledger.py`. Headline: [`STATUS.md`](STATUS.md). Per function:",
+           "> `port-ledger.json`; the recorded verdicts and their keys: `port-evidence.tsv`.", "",
+           table(funcs), "", notes(funcs, carried, voided), "", others(other), "",
+           "## By module (`kb/modules.tsv`)", "",
+           "Counts of functions; KB = code bytes / 1000.", "",
+           "| module | KB | " + " | ".join(c for c, _ in cols) + " |",
+           "|---|---:|" + "---:|" * len(cols)]
+    for m, rows in by.items():
+        out.append("| %s | %.0f | %s |" % (m, sum(r["size"] for r in rows) / 1000,
+                                           " | ".join(str(measure(rows, pick[k])[0]) for _, k in cols)))
+    mod_of = {r["va"]: m for m, rows in by.items() for r in rows}
+    div = [r for va, r in sorted(funcs.items()) if r["shadow"] == "diverged"]
+    out += ["", "## Diverged in shadow (%d)" % len(div), "", "| va | function | module | class |", "|---|---|---|---|"]
+    out += ["| %x | %s | %s | %s |" % (r["va"], r["name"], mod_of.get(r["va"], ""), r["class"]) for r in div]
+    held = [r for va, r in sorted(funcs.items()) if r["state"] in ("held back", "no tree")]
+    out += ["", "## Not emitted (%d)" % len(held), "", "| va | function | module | why |", "|---|---|---|---|"]
+    out += ["| %x | %s | %s | %s |" % (r["va"], r["name"], mod_of.get(r["va"], ""), r["state"]) for r in held]
+    return "\n".join(out) + "\n"
+
+
+def render_json(funcs, other):
+    head = {"_generated_by": "tools/gen_port_ledger.py", "_note": "DERIVED FILE, do not edit",
+            "other": other, "columns": COLS}
+    lines = []
+    for va in sorted(funcs):
+        r = dict(funcs[va], va="%x" % va)
+        lines.append(json.dumps([r[c] for c in COLS]))
+    return json.dumps(head)[:-1] + ', "functions": [\n' + ",\n".join(lines) + "\n]}\n"
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--check", action="store_true",
-                    help="exit 3 if on-disk ledger differs from a fresh gen")
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--check", action="store_true", help="exit 3 if the pages on disk differ from a fresh generation")
     args = ap.parse_args()
-
-    if not FUNCTIONS_TSV.exists():
-        print(f"gen_port_ledger: {FUNCTIONS_TSV} missing — run `python3 tools/ida/ida.py export p3`; "
-              f"derived docs NOT regenerated", file=sys.stderr)
+    got = gather()
+    if got is None:
+        print("gen_port_ledger: no IDA export and no committed ledger — derived docs NOT regenerated", file=sys.stderr)
         return 0
-    funcs = load_engine_functions()
-    refs = scan_src(tested_modules())
-    entries, orphans, orphan_split = classify(funcs, refs)
-    counts = summarize(entries, funcs, orphans)
-
-    out = {
-        LEDGER_JSON: render_json(entries, orphans, orphan_split, counts),
-        LEDGER_MD: render_md(entries, orphans, orphan_split, counts),
-        STATUS_MD: render_status(counts, orphan_split),
-    }
-
+    funcs, other, carried, voided = got
+    if carried:
+        print("gen_port_ledger: carried over from the committed ledger: " + "; ".join(carried), file=sys.stderr)
+    out = {LEDGER_JSON: render_json(funcs, other), LEDGER_MD: render_md(funcs, other, carried, voided),
+           STATUS_MD: render_status(funcs, other, carried, voided)}
     if args.check:
-        stale = [p.name for p, txt in out.items()
-                 if not p.exists() or p.read_text() != txt]
+        stale = [p.name for p, txt in out.items() if not p.exists() or p.read_text() != txt]
         if stale:
-            print(f"port ledger stale: {', '.join(stale)} "
-                  f"(run: python3 tools/gen_port_ledger.py)", file=sys.stderr)
+            print(f"port ledger stale: {', '.join(stale)} (run: python3 tools/gen_port_ledger.py)", file=sys.stderr)
             return 3
         print("port ledger up to date")
         return 0
-
     for path, txt in out.items():
         path.write_text(txt)
-    print(f"wrote {LEDGER_JSON.name}, {LEDGER_MD.name}, {STATUS_MD.name}")
-    print(f"  {counts['touched']}/{counts['engine_proper_functions']} engine-proper "
-          f"touched ({counts['pct_touched']}%), {counts['tested']} tested, "
-          f"{counts['unported']} unported, "
-          f"{counts['pct_bytes_touched']}% of code bytes")
+    n = collections.Counter(r["state"] for r in funcs.values())
+    print(f"wrote {', '.join(p.name for p in out)}: {len(funcs)} engine functions, {dict(n)}, "
+          f"shadow {dict(collections.Counter(r['shadow'] for r in funcs.values() if r['shadow']))}")
     return 0
 
 

@@ -307,7 +307,7 @@ The class was RE'd while chasing the lip:
   per *call*, read every other frame — `vclock 2856 / frame 337` at entry;
   hourglass intervals 3740 ms / 441 frames agree), so a 50 ms period =
   a step every **6 engine frames**; and dense anchor windows sample engine
-  stride 2 (each grab stalls a frame — see AGENT-WORKFLOW §capture-at-
+  stride 2 (each grab stalls a frame — see archive/AGENT-WORKFLOW-frida-ghidra-2026-10-23.md §capture-at-
   anchor), so the session shows a step every **3 labels**. pm45's "every 3
   engine frames at the 17 ms tick" conflated labels with engine frames —
   the port's per-rendered-frame 17 ms tick is nonetheless the correct

@@ -30,7 +30,7 @@ Our drop-in already renders (1)+(2) (see `winmain-and-bootstrap.md` +
 | `CMainFrame.scene[1]` | `0x6da6e8` | (15001,0) | 0,0,18,12 | **text cursor** |
 | external | `0x6cc5d0` | (6,0) | 0,0,800,600 | **BG = Hauptmenu.jpg** |
 
-### Correction to prior findings / ROADMAP
+### Correction to prior findings / archive/ROADMAP.md
 
 - **`scene[0]`/`scene[1]` are the CURSOR layers, not "title"/"menu"
   scenes.** `winmain-and-bootstrap.md` §"scene-graph" called scene[0] the
@@ -38,7 +38,7 @@ Our drop-in already renders (1)+(2) (see `winmain-and-bootstrap.md` +
   feather cursor. The actual menu pixels are the **external** instance
   `0x6cc5d0` (the BG). Treat the old "scene[0] = title content" reading as
   superseded.
-- **`FUN_0043d030` is NOT the title/main-menu event dispatcher** (ROADMAP
+- **`FUN_0043d030` is NOT the title/main-menu event dispatcher** (archive/ROADMAP.md
   M1 card was wrong). Its `in_ECX` is a CMainFrame *in gameplay*: 8
   convoy/screen-tab slots each carrying a town index (`+0x1c4`, masked to
   town count `DAT_006de4b0`), a modal dialog at `+0x4cd4` (`vtable[0x11c]`),

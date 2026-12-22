@@ -1,5 +1,5 @@
 /* rhost.x — ld's default i386pe script with .bss FIRST: retail's image hole (RETAIL_HOLE_DEFINE, a .bss array)
- * then starts right after the headers and covers 0x400000..0x05a00000 whatever the code size; .text and the rest
+ * then starts right after the headers and covers 0x400000..0x05400000 whatever the code size; .text and the rest
  * follow it, so port code linked into rhost.exe can grow without moving the hole. (From OpenSummoners tools/rhost.) */
 /* Default linker script, for normal executables */
 /* Copyright (C) 2014-2026 Free Software Foundation, Inc.

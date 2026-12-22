@@ -76,3 +76,14 @@ runs/
 # ─── Saves / disk-state blobs: user data (rhost.py endsave / record --from) ──
 _saves
 tests/scenarios/_saves
+
+# ─── The generated port (tools/port/emit.py: retail's syntax tree + kb/ → C) ─
+# Regenerated in seconds; whether it may be committed is the owner's decision (docs/FRONT.md "Human queue").
+src/p3/*
+!src/p3/p3rt.h
+!src/p3/p3simd.h
+!src/p3/manual/
+src/sgl/
+src/archiver/
+src/aim/
+src/vto/

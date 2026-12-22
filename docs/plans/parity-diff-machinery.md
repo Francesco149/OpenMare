@@ -5,7 +5,7 @@
 > drive scenarios that trigger specific rendering paths — the same way
 > `../openrecet` does. openrecet credits this machinery with accelerating
 > convergence to correct rendering-path ports; OpenMare currently has only
-> the input-trace replay + frame capture (see `harness-roadmap.md`,
+> the input-trace replay + frame capture (see `archive/harness-roadmap.md`,
 > `project_windowed_input_harness`). This plan brings the rest.
 >
 > Status 2026-05-29: **Phase 1 DONE + validated end-to-end** (chips 1–6).

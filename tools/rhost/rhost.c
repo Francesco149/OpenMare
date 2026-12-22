@@ -30,6 +30,10 @@
  *   --shot-at F[,F]   back-buffer PNG(s) <rundir>\shot_fNNNNNN.png; --shot-every N
  *   --hash-every N    log the state hash every N frames;  --fb-hash  chain a back-buffer hash per present
  *   --hook SPEC       shadow:/replace: + name, comma-separated, or @file (rh_hooks.c)
+ *   --port SPEC       src/p3's port functions: replace:all, shadow:all, names, VAs, ranges, @file, !exclusions (rh_port.c);
+ *                     default: <rundir>\port.txt when it exists
+ *   --standalone      the exe's code is INT3 but for the replaced rows; reaching retail code is reported and ends the run (rh_sa.c)
+ *   --standalone-survey [--survey-cap N]   every unported function reached, with its callers → survey.txt
  *   --coverage F      first-hit coverage over the hex VAs in F → <rundir>\coverage.txt
  *   --watch VA[,VA]   dwords appended to each status line
  *   --watch-write VA[@F][,..]   hardware write watchpoints (≤4), armed at frame F
@@ -89,14 +93,31 @@ static uint8_t *stub_page(void)
     }
     return g_stub_top;
 }
-/* [pushad; pushfd; call pre; popfd; popad] jmp orig — at a fixed VA (retail .text holds rel32s to it) */
-static void *make_stub(void (*pre)(void), uint32_t orig)
+/* a 5-byte jmp over a retail function's entry: every caller lands in `to` — retail call sites, port code (its absolute
+ * symbols are retail's VAs), pointers, tables. NOPs up to `len` (whole instructions). */
+void rh_entry_jmp(uint32_t va, const void *to, int len)
+{
+    uint8_t *p = (uint8_t *)(uintptr_t)va;
+    *p = 0xE9; *(int32_t *)(p + 1) = (int32_t)((uint32_t)(uintptr_t)to - (va + 5));
+    for (int i = 5; i < len; i++) p[i] = 0x90;
+}
+/* retail's body behind an entry jmp: its first `len` bytes (whole instructions, position-independent) + jmp back */
+static void *make_trampoline(uint32_t va, int len)
+{
+    uint8_t *s = stub_page(), *p = s;
+    memcpy(p, (void *)(uintptr_t)va, (size_t)len); p += len;
+    *p++ = 0xE9; *(int32_t *)p = (int32_t)(va + (uint32_t)len - ((uint32_t)(uintptr_t)p + 4)); p += 4;
+    g_stub_top = (uint8_t *)(((uintptr_t)p + 15) & ~(uintptr_t)15);
+    return s;
+}
+/* [pushad; pushfd; call pre; popfd; popad] jmp [slot] — at a fixed VA (retail .text holds rel32s to it) */
+static void *make_stub(void (*pre)(void), uint32_t slot)
 {
     uint8_t *s = stub_page(), *p = s;
     *p++ = 0x60; *p++ = 0x9C; *p++ = 0xE8;
     *(int32_t *)p = (int32_t)((uint32_t)(uintptr_t)pre - ((uint32_t)(uintptr_t)p + 4)); p += 4;
     *p++ = 0x9D; *p++ = 0x61;
-    *p++ = 0xE9; *(int32_t *)p = (int32_t)(orig - ((uint32_t)(uintptr_t)p + 4)); p += 4;
+    *p++ = 0xFF; *p++ = 0x25; *(uint32_t *)p = slot; p += 4;
     g_stub_top = (uint8_t *)(((uintptr_t)p + 15) & ~(uintptr_t)15);
     return s;
 }
@@ -123,7 +144,7 @@ int rh_fixed_ranges(uint32_t (*out)[2], int max)
     return 1;
 }
 int rh_fixed_in(uint32_t v) { return (v >= FIXED_LO && v < FIXED_LO + FIXED_SZ) || (v >= STUB_LO && v < STUB_LO + 0x10000u) ||
-                                       (v >= 0x5e000000u && v < 0x5e400000u); /* rh_scrub thunks */ }
+                                       (v >= 0x5e000000u && v < 0x5e400000u) /* rh_scrub thunks */ || rh_port_stub_in(v); }
 
 /* ---- fixed-address main stack (retail stores stack addresses in globals: CRT) ---- */
 #define MAIN_STACK_LO RH_MAIN_STACK_LO
@@ -572,7 +593,7 @@ static LONG CALLBACK crash_veh(EXCEPTION_POINTERS *e)
     for (int i = 0; i < 32 && !IsBadReadPtr((void *)(uintptr_t)(c->Esp + 4 * i), 4); i++) {
         uint32_t v = *(uint32_t *)(uintptr_t)(c->Esp + 4 * i);
         rh_mod_t *m = rh_mod_by_addr(v);
-        int code = (m && v >= m->text_lo && v < m->text_hi) || (v >= 0x05400000u && v < 0x05a00000u);
+        int code = (m && v >= m->text_lo && v < m->text_hi) || (v >= 0x05400000u && v < 0x07200000u);
         so += snprintf(sb + so, sizeof sb - so, " %08x%s", v, code ? "*" : "");
     }
     rh_log("  stack:%s\n", sb);
@@ -615,6 +636,12 @@ static const struct { const char *mod; uint32_t ida_base, va; } SBH_ALLOC[] = { 
     { "Archiver.dll", 0x10000000u, 0x1000a406u }, { "AIM.dll", 0x10000000u, 0x10014991u }, { "VTO.dll", 0x10000000u, 0x10007bdbu },
 };
 static int g_uninit_on;
+static void __cdecl sbh_note(uint32_t size, uint32_t ptr)
+{
+    const uint32_t *sp = &size;
+    __asm__("" : "+r"(sp));
+    rh_alloc_note('s', size, ptr, sp + 10);          /* past size, ptr and the pushad: the stub's return address */
+}
 void rh_uninit_on_map(const rh_mod_t *m)
 {
     if (!g_uninit_on || m->wrapper) return;
@@ -626,13 +653,19 @@ void rh_uninit_on_map(const rh_mod_t *m)
             rh_log("uninit-fix: %s ___sbh_alloc_block %08x: not the expected prologue, not hooked\n", m->name, va);
             return;
         }
-        /* stub: push [esp+4]; call sbh; add esp,4; test eax,eax; jz done; push edi; push ecx; mov edi,eax;
+        void *body = make_trampoline(va, sizeof pro);
+        /* stub: push [esp+4]; call sbh (its body); add esp,4; test eax,eax; jz done; push edi; push ecx; mov edi,eax;
          *       mov ecx,[esp+12]; push eax; xor eax,eax; test ecx,ecx; jle skip; rep stosb; skip: pop eax;
          *       pop ecx; pop edi; done: ret */
-        uint8_t *s = stub_page(), *p = s;
+        uint8_t *s = g_stub_top, *p = s;
         *p++ = 0xFF; *p++ = 0x74; *p++ = 0x24; *p++ = 0x04;
-        *p++ = 0xE8; *(int32_t *)p = (int32_t)(va - ((uint32_t)(uintptr_t)p + 4)); p += 4;
+        *p++ = 0xE8; *(int32_t *)p = (int32_t)((uint32_t)(uintptr_t)body - ((uint32_t)(uintptr_t)p + 4)); p += 4;
         *p++ = 0x83; *p++ = 0xC4; *p++ = 0x04;
+        if (O.alloc_log) {                          /* pushad; push eax; push [esp+40]; call sbh_note; add esp,8; popad */
+            *p++ = 0x60; *p++ = 0x50; *p++ = 0xFF; *p++ = 0x74; *p++ = 0x24; *p++ = 0x28;
+            *p++ = 0xE8; *(int32_t *)p = (int32_t)((uint32_t)(uintptr_t)sbh_note - ((uint32_t)(uintptr_t)p + 4)); p += 4;
+            *p++ = 0x83; *p++ = 0xC4; *p++ = 0x08; *p++ = 0x61;
+        }
         *p++ = 0x85; *p++ = 0xC0;
         *p++ = 0x74; *p++ = 20;
         *p++ = 0x57; *p++ = 0x51; *p++ = 0x89; *p++ = 0xC7;
@@ -643,9 +676,8 @@ void rh_uninit_on_map(const rh_mod_t *m)
         *p++ = 0x58; *p++ = 0x59; *p++ = 0x5F;
         *p++ = 0xC3;
         g_stub_top = (uint8_t *)(((uintptr_t)p + 15) & ~(uintptr_t)15);
-        int n = redirect_calls_in(m->text_lo, m->text_hi, va, s);
-        rh_log("uninit-fix: %s ___sbh_alloc_block %08x: %d call sites zero their blocks (stub %08x)\n", m->name, va, n,
-               (uint32_t)(uintptr_t)s);
+        rh_entry_jmp(va, s, sizeof pro);
+        rh_log("uninit-fix: %s ___sbh_alloc_block %08x zeroes its blocks (entry patch, stub %08x)\n", m->name, va, (uint32_t)(uintptr_t)s);
         return;
     }
 }
@@ -681,11 +713,28 @@ static int mfc_hash_fix_install(void)
 }
 
 /* ---- engine hooks ---- */
-typedef void (__cdecl *srand_t)(unsigned);
+static void __cdecl pre_present(void);
+static uint32_t g_getptd;            /* the CRT's _getptd (srand's first instruction calls it) */
 static void __cdecl my_srand(unsigned s)
 {
     rh_log("srand(%08x)%s (frame %u)\n", s, O.has_seed ? " -> pinned" : "", g_frame);
-    ((srand_t)(uintptr_t)VA_SRAND)(O.has_seed ? O.seed : s);
+    ((uint32_t *(__cdecl *)(void))(uintptr_t)g_getptd)()[5] = O.has_seed ? O.seed : s;      /* _holdrand = ptd+0x14 */
+}
+/* rhost's takeovers of engine functions: entry patches, so port code gets them too. The expected bytes are checked. */
+static void engine_entry(uint32_t va, const uint8_t *want, int len, const char *what)
+{
+    if (memcmp((void *)(uintptr_t)va, want, (size_t)len)) rh_fatal("%s: %08x does not start as expected", what, va);
+}
+static void engine_hooks_install(void)
+{
+    static const uint8_t present[6] = { 0xFF, 0x25, 0xE8, 0xA9, 0x6D, 0x00 };   /* jmp [0x6da9e8] */
+    engine_entry(VA_SWAP_THUNK, present, 6, "present");
+    rh_entry_jmp(VA_SWAP_THUNK, make_stub(pre_present, 0x6da9e8u), 6);
+    static const uint8_t srnd[1] = { 0xE8 };                                    /* call _getptd */
+    engine_entry(VA_SRAND, srnd, 1, "srand");
+    g_getptd = VA_SRAND + 5 + G32(VA_SRAND + 1);
+    rh_entry_jmp(VA_SRAND, (void *)my_srand, 5);
+    rh_log("hooks: present, srand at their entries\n");
 }
 uint32_t rh_retail_rng(void)
 {
@@ -711,6 +760,7 @@ static void watch_str(char *wb, size_t n)
 static void __cdecl pre_present(void)
 {
     if (g_finished) return;
+    if (g_shx_phase) rh_shx_effect("the present");
     if (g_nw) watch_arm_due();
     char t[32]; snprintf(t, sizeof t, "f%06u", g_frame);
     if (is_dump_frame(g_frame)) dump_now(t);
@@ -728,8 +778,8 @@ static void __cdecl pre_present(void)
         rh_hash_t h; rh_state_hash(&h);
         char fb[48] = "";
         if (O.fb_hash) snprintf(fb, sizeof fb, " fb=%016llx", (unsigned long long)g_fb_chain);
-        rh_log("hash f%u full=%016llx sem=%016llx masked=%u%s\n", g_frame, (unsigned long long)h.full,
-               (unsigned long long)h.semantic, h.masked, fb);
+        rh_log("hash f%u full=%016llx sem=%016llx cmp=%016llx masked=%u%s\n", g_frame, (unsigned long long)h.full,
+               (unsigned long long)h.semantic, (unsigned long long)h.cmp, h.masked, fb);
     }
     if (O.oracle && g_frame == 2) { rh_oracle_run(O.oracle); finish("oracle"); return; }
     if (g_frame >= O.frames) finish("frames");
@@ -761,8 +811,9 @@ static void __cdecl pre_present(void)
  * Between two body calls of level d nothing of retail's is live but the frames of the level-d driver and above: a
  * savestate (rh_snap.c) saves [gesp, top) + the context stack, and restores only at the same level / stack. The
  * per-frame work stays in the present hook (pre_present). (openrecet's tick coroutine, made re-entrant for P3.) */
-#define VA_LOOP_SITE 0x004b70c5u   /* call main_loop_body inside main_loop_driver */
-#define VA_LOOP_BODY 0x004b8a40u
+#define VA_LOOP_BODY 0x004b8a40u    /* its entry carries the jmp to hook_loop_entry: retail's driver and a ported one alike */
+uint32_t g_loop_body;                /* what enter_body calls: retail's body behind its entry patch, or the port's (rh_port.c) */
+void rh_loop_set_body(const void *fn) { g_loop_body = (uint32_t)(uintptr_t)fn; }
 #define HOST_STACK_SZ 0x200000u
 #define MAX_LEVELS 16
 typedef struct { uint32_t gesp, gret, gregs[4], gseh; } gctx_t;
@@ -781,9 +832,12 @@ static void tib_set(uint32_t lo, uint32_t hi, uint32_t seh)
     NT_TIB *tib = (NT_TIB *)NtCurrentTeb();
     tib->StackBase = (void *)(uintptr_t)hi; tib->StackLimit = (void *)(uintptr_t)lo; tib->ExceptionList = (void *)(uintptr_t)seh;
 }
+void __cdecl loop_entry_effect(void) { rh_shx_effect("a nested main loop"); }
 __attribute__((naked)) static void hook_loop_entry(void)
 {
-    __asm__("popl _g_new_gret\n\t"
+    __asm__("cmpl $0, _g_shx_phase\n\t je 1f\n\t"           /* inside a shadowed call (rh_shx.c): a nested main loop ends its compare */
+            "pushal\n\t call _loop_entry_effect\n\t popal\n\t"
+            "1: popl _g_new_gret\n\t"
             "movl %ebx, _g_new_gregs\n\t movl %esi, _g_new_gregs+4\n\t movl %edi, _g_new_gregs+8\n\t movl %ebp, _g_new_gregs+12\n\t"
             "movl %esp, _g_new_gesp\n\t"
             "movl $1, _g_how\n\t"
@@ -798,7 +852,7 @@ __attribute__((naked)) static void enter_body(void)    /* host → main_loop_bod
             "movl _g_cur_gesp, %esp\n\t"
             "movl _g_cur_gregs, %ebx\n\t movl _g_cur_gregs+4, %esi\n\t movl _g_cur_gregs+8, %edi\n\t movl _g_cur_gregs+12, %ebp\n\t"
             "movl $0x6da5f0, %ecx\n\t"
-            "movl $0x4b8a40, %eax\n\t"
+            "movl _g_loop_body, %eax\n\t"
             "call *%eax\n\t"
             "movl %eax, _g_loop_ret\n\t"                /* a body returned: whichever host switch is pending gets it */
             "movl $2, _g_how\n\t"
@@ -882,8 +936,9 @@ static void host_stack_init(void)
     rh_snap_register("reg", g_reg, sizeof g_reg); rh_snap_register("reg.n", &g_nreg, sizeof g_nreg);
     rh_snap_register("reg.keys", g_rkeys, sizeof g_rkeys); rh_snap_register("reg.nkeys", &g_nrkeys, sizeof g_nrkeys);
     rh_snap_register("regmsg", g_regmsg, sizeof g_regmsg); rh_snap_register("regmsg.n", &g_nregmsg, sizeof g_nregmsg);
-    int n = redirect_calls_in(VA_LOOP_SITE, VA_LOOP_SITE + 6, VA_LOOP_BODY, (void *)hook_loop_entry);
-    if (n != 1) rh_fatal("main-loop call site %08x: %d redirects (want 1)", VA_LOOP_SITE, n);
+    static const uint8_t body[5] = { 0xA0, 0x46, 0xA8, 0x6D, 0x00 };                    /* mov al,[0x6da846] */
+    if (!g_loop_body) { engine_entry(VA_LOOP_BODY, body, 5, "main_loop_body"); g_loop_body = (uint32_t)(uintptr_t)make_trampoline(VA_LOOP_BODY, 5); }
+    rh_entry_jmp(VA_LOOP_BODY, (void *)hook_loop_entry, 5);
 }
 
 static void finish(const char *why)
@@ -893,6 +948,9 @@ static void finish(const char *why)
     rh_input_finish();
     cov_dump();
     rh_hooks_report();
+    { void rh_shadow_ex_report(void); rh_shadow_ex_report(); }
+    rh_port_report();
+    rh_sa_report();
     for (int i = 0; i < g_ntrap; i++) rh_log("trap-count %08x hits=%ld\n", g_tva[i], g_thits[i]);
     rh_thread_report();
     rh_miles_report();
@@ -911,9 +969,9 @@ static void finish(const char *why)
     char fb[64] = "";
     if (O.fb_hash) snprintf(fb, sizeof fb, " fb=%016llx fb_frames=%u", (unsigned long long)g_fb_chain, g_fb_n);
     if (rh_snap_anchored()) { char ss[320]; rh_snap_stats(ss, sizeof ss); rh_log("%s\n", ss); }
-    rh_log("RESULT status=%s reason=%s frame=%u vclock=%u rng=%08x state_full=%016llx state_sem=%016llx masked=%u state_bytes=%u wall_ms=%.0f fps=%.0f creep=%u %s%s%s iter=%u\n",
+    rh_log("RESULT status=%s reason=%s frame=%u vclock=%u rng=%08x state_full=%016llx state_sem=%016llx state_cmp=%016llx masked=%u state_bytes=%u wall_ms=%.0f fps=%.0f creep=%u %s%s%s iter=%u\n",
            !strcmp(why, "fatal") ? "fatal" : !strcmp(why, "game-exit") ? "exit" : "ok", why, g_frame, g_vclock, rh_retail_rng(),
-           (unsigned long long)h.full, (unsigned long long)h.semantic, h.masked, h.bytes, ms, ms > 0 ? g_frame * 1000.0 / ms : 0.0,
+           (unsigned long long)h.full, (unsigned long long)h.semantic, (unsigned long long)h.cmp, h.masked, h.bytes, ms, ms > 0 ? g_frame * 1000.0 / ms : 0.0,
            g_creep_total, rh_input_status(), fb, rh_snap_test_status(), g_iter);
     if (g_logf) fclose(g_logf);
     ExitProcess(0);
@@ -946,8 +1004,13 @@ static void parse(int argc, char **argv)
     O.tail = 150; O.log_every = 500; O.quiet = 1; O.creep_after = 5000; O.stall_wall_ms = 60000; O.trap_max = 50;
     O.screen_w = 1280; O.screen_h = 1024;
     for (int i = 1; i < argc; i++) {
-        const char *a = argv[i];
-        #define ARG() (i + 1 < argc ? argv[++i] : (usage(), (char *)0))
+        const char *a = argv[i], *val = NULL;
+        char opt[64];
+        if (!strncmp(a, "--", 2) && strchr(a, '=') && strchr(a, '=') - a < (long)sizeof opt) {    /* --opt=value */
+            val = strchr(a, '=') + 1;
+            snprintf(opt, sizeof opt, "%.*s", (int)(val - 1 - a), a); a = opt;
+        }
+        #define ARG() (val ? (char *)val : i + 1 < argc ? argv[++i] : (usage(), (char *)0))
         if (!strcmp(a, "--exe")) O.exe = ARG();
         else if (!strcmp(a, "--game")) O.gamedir = ARG();
         else if (!strcmp(a, "--run")) O.rundir = ARG();
@@ -964,6 +1027,11 @@ static void parse(int argc, char **argv)
         else if (!strcmp(a, "--log-every")) O.log_every = strtoul(ARG(), 0, 0);
         else if (!strcmp(a, "--tail")) O.tail = strtoul(ARG(), 0, 0);
         else if (!strcmp(a, "--hook")) O.hooks = ARG();
+        else if (!strcmp(a, "--port")) O.port = ARG();
+        else if (!strcmp(a, "--standalone")) O.standalone = 1;
+        else if (!strcmp(a, "--standalone-all")) O.standalone = 2;
+        else if (!strcmp(a, "--standalone-survey")) O.survey = 1;
+        else if (!strcmp(a, "--survey-cap")) O.survey_cap = strtoul(ARG(), 0, 0);
         else if (!strcmp(a, "--oracle")) O.oracle = ARG();
         else if (!strcmp(a, "--coverage")) O.coverage = ARG();
         else if (!strcmp(a, "--creep-after")) O.creep_after = strtoul(ARG(), 0, 0);
@@ -980,6 +1048,7 @@ static void parse(int argc, char **argv)
         else if (!strcmp(a, "--no-uninit-fix")) O.no_uninit_fix = 1;
         else if (!strcmp(a, "--log-files")) O.log_files = 1;
         else if (!strcmp(a, "--log-heap")) O.log_heap = 1;
+        else if (!strcmp(a, "--alloc-log")) O.alloc_log = 1;
         else if (!strcmp(a, "--log-ext")) O.log_ext = 1;
         else if (!strcmp(a, "--log-load")) O.log_load = 1;
         else if (!strcmp(a, "--log-input")) O.log_input = 1;
@@ -1057,8 +1126,10 @@ static DWORD WINAPI watchdog(LPVOID p)
     for (;;) {
         Sleep(500);
         if (g_finished) return 0;
-        if (g_frame != last) { last = g_frame; since = GetTickCount(); continue; }
+        rh_shx_watch();
+        if (g_frame + rh_shx_progress() != last) { last = g_frame + rh_shx_progress(); since = GetTickCount(); continue; }
         if (GetTickCount() - since > O.stall_wall_ms) {
+            rh_shx_stalled();
             rh_log("STALL: no present for %u ms wall at frame %u (vclock %u)\nRESULT status=stalled reason=wall frame=%u vclock=%u\n",
                    O.stall_wall_ms, g_frame, g_vclock, g_frame, g_vclock);
             if (g_logf) fflush(g_logf);
@@ -1162,15 +1233,13 @@ int main(int argc, char **argv)
     rh_load_rebind_wrapper();
     rh_snap_wrap_wrapper();                          /* ... and the wrapper's own imports that write its (tracked) memory */
     rh_thread_snap_register();
-    void *present = make_stub(pre_present, VA_SWAP_THUNK);
-    int np = redirect_calls(VA_SWAP_THUNK, present);
-    int ns = redirect_calls(VA_SRAND, my_srand);
-    if (np != 3 || ns != 2) rh_fatal("engine call sites: present %d (want 3), srand %d (want 2)", np, ns);
-    rh_log("hooks: present %d sites, srand %d\n", np, ns);
+    engine_hooks_install();
     if (!O.no_mfc_hash_fix) rh_log("mfc-hash-fix: %d/3 CMapPtrToPtr hash sites hash a first-seen sequence number\n", mfc_hash_fix_install());
     if (!O.no_uninit_fix) uninit_fix_install();
     load_volatile();
     rh_hooks_install();
+    rh_port_install();
+    rh_hooks_install_defaults();
     host_stack_init();                               /* the main-loop coroutine (always: one code path for every run) */
     if (O.live) rh_live_install();
     if (O.coverage) cov_install();
@@ -1184,6 +1253,7 @@ int main(int argc, char **argv)
     rh_ddraw_census_wrap();                          /* --ddraw-census: counting stubs first, the scrub thunks wrap them */
     rh_scrub_wrapper_vtables();
     rh_scrub_iat();                                  /* last: wraps every IAT slot incl. our overrides */
+    rh_sa_install();                                 /* after everything that reads or patches retail's code */
     if (O.trace && !O.frames) O.frames = rh_input_last_frame() + O.tail;
     if (O.live) { O.frames = 0xffffffffu; O.stall_wall_ms = 0; }   /* a session runs until told (or idle); its waits are not stalls */
     rh_log("rhost: seed=%s%08x frames<=%u screen=%ux%u creep_after=%u realtime=%d quiet=%d arena=%d overlay=%d fiber=%d\n",

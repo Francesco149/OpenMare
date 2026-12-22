@@ -11,6 +11,7 @@
 #define FASTCALL __attribute__((fastcall))
 #define CDECL    __attribute__((cdecl))
 #define PACKED   __attribute__((packed))
+#define FNPTR(name, va)   ((__typeof__(&name))(va))   /* a function's address stored or compared: always its retail address */
 #define PORT_MANUAL(va)   /* a hand-written function: emit.py skips this address */
 
 /* float → integer as MSVC6's __ftol does it: truncate to 64 bits, keep the low part */
@@ -28,6 +29,7 @@ static inline int64_t F2I(long double x)
 static inline float    COERCE_FLOAT(uint32_t v)           { float f; __builtin_memcpy(&f, &v, 4); return f; }
 static inline double   COERCE_DOUBLE(uint64_t v)          { double f; __builtin_memcpy(&f, &v, 8); return f; }
 static inline uint32_t COERCE_UNSIGNED_INT(float v)       { uint32_t r; __builtin_memcpy(&r, &v, 4); return r; }
+static inline int32_t  COERCE_INT(float v)                { int32_t r; __builtin_memcpy(&r, &v, 4); return r; }
 static inline uint64_t COERCE_UNSIGNED_INT64(double v)    { uint64_t r; __builtin_memcpy(&r, &v, 8); return r; }
 #define F2BITS(x) COERCE_UNSIGNED_INT((float)(x))         /* a float pushed where the callee's prototype says integer */
 #define I2BITS(x) COERCE_FLOAT((uint32_t)(x))
@@ -43,21 +45,37 @@ static inline void *NtCurrentTeb(void) { void *p; __asm__("movl %%fs:0x18, %0" :
 #define __OFADD__(a, b)   ({ __typeof__((a)) r_; __builtin_add_overflow((a), (__typeof__(a))(b), &r_); })
 #define __CFADD__(a, b)   ({ uint32_t r_; __builtin_add_overflow((uint32_t)(a), (uint32_t)(b), &r_); })
 #define __SETP__(a, b)    (!(__builtin_popcount((uint8_t)((a) - (b))) & 1))   /* the parity flag of a compare (fnstsw; test ah) */
+#define X87_SW(c0, c2, c3) ((uint16_t)((c0) << 8 | (c2) << 10 | (c3) << 14))   /* the condition flags where `fnstsw` puts them */
 #define VA_START(v, last) __builtin_va_start(*(__builtin_va_list *)&(v), last)
 #define VA_ARG(v, T)      __builtin_va_arg(*(__builtin_va_list *)&(v), T)
-#define VA_COPY(d, s)     __builtin_va_copy(*(__builtin_va_list *)&(d), *(__builtin_va_list *)&(s))
+#define VA_COPY(d, s)     ({ __typeof__(s) s_ = (s); __builtin_va_copy(*(__builtin_va_list *)&(d), *(__builtin_va_list *)&s_); })
+#define __ROL4__(v, n)    ({ uint32_t v_ = (v), n_ = (n) & 31; v_ << n_ | v_ >> (-n_ & 31); })
+#define __ROR4__(v, n)    ({ uint32_t v_ = (v), n_ = (n) & 31; v_ >> n_ | v_ << (-n_ & 31); })
+#define __ROL2__(v, n)    ({ uint16_t v_ = (v); uint32_t n_ = (n) & 15; (uint16_t)(v_ << n_ | v_ >> (-n_ & 15)); })
+#define __ROR2__(v, n)    ({ uint16_t v_ = (v); uint32_t n_ = (n) & 15; (uint16_t)(v_ >> n_ | v_ << (-n_ & 15)); })
+#define __ROL1__(v, n)    ({ uint8_t v_ = (v); uint32_t n_ = (n) & 7; (uint8_t)(v_ << n_ | v_ >> (-n_ & 7)); })
+#define __ROR1__(v, n)    ({ uint8_t v_ = (v); uint32_t n_ = (n) & 7; (uint8_t)(v_ >> n_ | v_ << (-n_ & 7)); })
+#define _byteswap_ulong(v) __builtin_bswap32(v)
+#define bswap32(v)        __builtin_bswap32(v)
+#define abs64(v)          __builtin_llabs(v)
 #define __CFSUB__(a, b)   ((uint32_t)(a) < (uint32_t)(b))
 
 /* inline string / block instructions (rep movs, rep stos, repne scas) */
 #define P3_memset(d, v, n)   __builtin_memset((void *)(d), (int)(v), (n))
 #define P3_qmemcpy(d, s, n)  p3_movs((void *)(d), (const void *)(s), (n))
 #define P3_memcpy(d, s, n)   p3_movs((void *)(d), (const void *)(s), (n))
-#define P3_strlen(s)         ((uint32_t)__builtin_strlen((const char *)(s)))
+#define P3_strlen(s)         p3_strlen((const char *)(s))
 #define P3_strcpy(d, s)      __builtin_strcpy((char *)(d), (const char *)(s))
 #define P3_strcat(d, s)      __builtin_strcat((char *)(d), (const char *)(s))
 #define P3_strcmp(a, b)      __builtin_strcmp((const char *)(a), (const char *)(b))
 #define P3_memcmp(a, b, n)   __builtin_memcmp((const void *)(a), (const void *)(b), (n))
 #define P3_memset32(d, v, n) p3_stosd((uint32_t *)(d), (uint32_t)(v), (n))
+static inline uint32_t p3_strlen(const char *s)
+{
+    const char *p = s;
+    while (*p) { p++; __asm__ volatile("" ::: "memory"); }      /* (kept a loop: no C library under the port) */
+    return (uint32_t)(p - s);
+}
 static inline void *p3_movs(void *d, const void *s, uint32_t n)      /* forward copy: overlapping runs replicate as `rep movs` does */
 {
     uint32_t *a = (uint32_t *)d; const uint32_t *b = (const uint32_t *)s;
@@ -67,3 +85,5 @@ static inline void *p3_movs(void *d, const void *s, uint32_t n)      /* forward 
     return d;
 }
 static inline void p3_stosd(uint32_t *d, uint32_t v, uint32_t n) { while (n--) *d++ = v; }
+
+#include "p3simd.h"

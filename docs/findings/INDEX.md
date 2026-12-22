@@ -7,9 +7,9 @@ the obvious port would miss. Findings are the *durable* output of a
 session — they outlive the conversation context.
 
 > New to the repo? Start at [`../STATUS.md`](../STATUS.md) for a
-> 60-second orientation, then [`../PLAN.md`](../PLAN.md) for goal +
-> phased roadmap, and [`../ROADMAP.md`](../ROADMAP.md) for the next
-> milestones. This index is the map of the deep dives.
+> 60-second orientation, then [`../plans/mass-port.md`](../plans/mass-port.md) for goal +
+> method. This index is the map of the deep dives; where a function lives by address is
+> [`../../kb/modules.tsv`](../../kb/modules.tsv).
 
 OpenMare reverse-engineers **two binaries**: `Patrician3.exe` (the game,
 ImageBase 0x00400000) and `ddraw_Dll.dll` (the Ascaron *SGL* renderer DLL,
@@ -77,6 +77,13 @@ loaded at 0x05000000). Docs note which binary they cover.
 | [live-probe-harness.md](live-probe-harness.md) | **RETIRED 2026-10-23** (Frida/live-probe; superseded by rhost) — **The live-probe MCP harness** (pm113) — persistent frida session drives & probes live retail: agent `probe_mode` op queue (mouse/keyboard via the proven replay path, read/poke/read_chain, engine-thread calls, screenshots, `set_gold`/`set_ms_per_tick` cheats) → `probe_daemon.py` → `openmare_mcp.py` (+ sibling `ghidra` MCP). Curated-state VAs, the `/nointro` requirement. **pm114 corrections**: coordinate space is 1280×1024 1:1 (not 800×600); in-game CLICKS don't actuate (globals-pin drives hover only — recipe blocker); event popups pause the sim + eat probe input; player = `DAT_006dfc14` (not merchant 0) so curated `gold`/`set_gold` were fixed |
 | [engine-actions.md](engine-actions.md) | **RETIRED 2026-10-23** (Frida/live-probe; superseded by rhost) — **Engine action API — drive P3 by calling/poking, not clicking** (pm115, the strategy shift). Layer 1 = direct `call_function` on RE'd engine logic (proven live: the town price oracle `0x52e430`/`0x52e1d0` `__thiscall` on `0x6de3d8`(good,town,amount)). Layer 2 = the synced-Operation queue: every gameplay mutation is a 0x14-byte opcode record submitted via `FUN_0054aa70`(`0x6df2f0`) and dispatched by **`FUN_00535760`** (the full 0x0..0xc0 action catalog — trade/ship-convoy/office/town/news/player groups, ported opcodes marked). The roadmap for `submit_op`/`dismiss_dialog`/`open_screen`/`price` MCP tools |
 
+## Community references
+
+- [P3Modding wiki](https://github.com/P3Modding/p3modding.github.io): file formats (CPR, `.rou`, navigation matrices,
+  fixed paths), scheduled-task bytecode, town and sea-battle math, known bugs and patches.
+- [P3Modding/p3-lib](https://github.com/P3Modding/p3-lib): Rust modloader, `cprcli`, `p3-api` with engine VAs and struct
+  offsets (starting points, verify before use).
+
 ## Engine quirks
 
 | doc | covers |
@@ -87,5 +94,5 @@ loaded at 0x05000000). Docs note which binary they cover.
 
 *This index is hand-maintained. When you add a `findings/<subsystem>.md`,
 add a row here (and a `PROGRESS.md` dispatch entry). When you find a quirk,
-append it to `engine-quirks.md` — see `AGENT-WORKFLOW.md` §"Note engine
-quirks as you find them".*
+append it to `engine-quirks.md` — see `AGENT-WORKFLOW.md` §"Findings and
+quirks".*

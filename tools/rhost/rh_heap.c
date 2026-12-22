@@ -49,6 +49,7 @@ typedef struct {
 static CRITICAL_SECTION g_lk;
 static region_t R_SMALL = { SMALL_LO, SMALL_LO + SMALL_SZ, SMALL_LO, SMALL_LO, 0, 0, 0, 1 };
 static region_t R_LARGE = { LARGE_LO, LARGE_LO + LARGE_SZ, LARGE_LO, LARGE_LO, 0, 0, 0, 1 };
+static uint32_t g_vtop_max;        /* VREG's highest top so far (a rolled-back bump leaves written pages above the top) */
 static region_t R_VREG  = { VREG_LO,  VREG_LO + VREG_SZ,   VREG_LO,  VREG_LO,  0, 0, 0, 0 };
 static uint32_t g_freelist[N_CLS];
 static span_t *g_vlive; static int g_nvlive, g_capvlive;
@@ -132,7 +133,40 @@ static void span_free(region_t *r, uint32_t lo, uint32_t sz)
     }
 }
 
+/* --alloc-log: "kind size pointer frame < who < who < who" per line.  a / f = the arena, s = a small block of a module's CRT heap
+ * (rhost.c's stub around ___sbh_alloc_block).  Two runs' files: the first line whose size differs is another allocation, one where
+ * only the pointer does follows another free (rhost.py corpus --port says which) */
+static FILE *g_al; static long g_aln;
+void rh_alloc_note(char kind, uint32_t size, uint32_t ptr, const uint32_t *esp)
+{
+    static struct { uint32_t eip; char *name; } memo[4096];
+    static int busy;
+    if (busy || g_aln > 3000000) return;
+    busy = 1;
+    if (!g_al) { char p[MAX_PATH]; snprintf(p, sizeof p, "%s\\allocs.txt", O.rundir); g_al = fopen(p, "w"); setvbuf(g_al, NULL, _IOFBF, 1 << 16); }
+    if (!esp) esp = (const uint32_t *)(uintptr_t)rh_scrub_retail_esp();
+    char b[600]; int o = snprintf(b, sizeof b, "%c %u %08x f%u", kind, size, ptr, g_frame), k = 0;
+    if ((uint32_t)(uintptr_t)esp >= RH_MAIN_STACK_LO && (uint32_t)(uintptr_t)esp < RH_MAIN_STACK_HI)
+        for (int i = 0; i < 400 && k < 3 && (uint32_t)(uintptr_t)(esp + i) < RH_MAIN_STACK_HI; i++) {
+            uint32_t v = esp[i];
+            if (!rh_port_engine_code(v) || !rh_port_engine_code(v - 7)) continue;
+            const uint8_t *c = (const uint8_t *)(uintptr_t)v;
+            if (c[-5] != 0xE8 && !(c[-2] == 0xFF && (c[-1] & 0x38) == 0x10) && !(c[-3] == 0xFF && (c[-2] & 0xF8) == 0x50) && !(c[-6] == 0xFF && (c[-5] & 0x38) == 0x10)) continue;
+            uint32_t h = (v >> 1) & 4095;
+            if (memo[h].eip != v) { free(memo[h].name); memo[h].eip = v; memo[h].name = strdup(rh_port_near(v)); }
+            o += snprintf(b + o, sizeof b - (size_t)o, " < %s", memo[h].name); k++;
+        }
+    fprintf(g_al, "%s\n", b); g_aln++;
+    busy = 0;
+}
+static void *arena_alloc1(uint32_t n, int zero);
 static void *arena_alloc(uint32_t n, int zero)
+{
+    void *p = arena_alloc1(n, zero);
+    if (O.alloc_log) rh_alloc_note('a', n, (uint32_t)(uintptr_t)p, NULL);
+    return p;
+}
+static void *arena_alloc1(uint32_t n, int zero)
 {
     hdr_t *h;
     if (n <= 0x10000u) {
@@ -170,6 +204,7 @@ static hdr_t *hdr_of(const void *p)
 
 static void arena_free(hdr_t *h)
 {
+    if (O.alloc_log) rh_alloc_note('f', h->req, (uint32_t)(uintptr_t)(h + 1), NULL);
     h->magic = MAGIC_FREE;
     g_nfree++; g_inuse -= h->cap;
     if (h->cls == CLS_LARGE) span_free(&R_LARGE, (uint32_t)(uintptr_t)h, h->cap + sizeof(hdr_t));
@@ -268,6 +303,7 @@ static LPVOID WINAPI my_VirtualAlloc(LPVOID a, SIZE_T n, DWORD type, DWORD prot)
         uint32_t sz = ((uint32_t)n + 0xffffu) & ~0xffffu;
         lock();
         uint32_t p = span_alloc(&R_VREG, sz);
+        if (R_VREG.top > g_vtop_max) g_vtop_max = R_VREG.top;
         if (p) {
             if (g_nvlive == g_capvlive) { g_capvlive = g_capvlive ? g_capvlive * 2 : 64; g_vlive = realloc(g_vlive, g_capvlive * sizeof(span_t)); }
             g_vlive[g_nvlive].lo = p; g_vlive[g_nvlive].sz = sz; g_nvlive++;
@@ -301,8 +337,10 @@ static BOOL WINAPI my_VirtualFree(LPVOID a, SIZE_T n, DWORD type)
         span_t *s = vlive_find(addr);
         BOOL ok = FALSE;
         if (s) {
-            VirtualFree(a, s->sz, MEM_DECOMMIT);
-            rh_snap_decommitted(addr, addr + s->sz);
+            if (!rh_shx_defer_decommit(addr, addr + s->sz)) {
+                VirtualFree(a, s->sz, MEM_DECOMMIT);
+                rh_snap_decommitted(addr, addr + s->sz);
+            }
             span_free(&R_VREG, s->lo, s->sz);
             *s = g_vlive[--g_nvlive];
             ok = TRUE;
@@ -310,6 +348,7 @@ static BOOL WINAPI my_VirtualFree(LPVOID a, SIZE_T n, DWORD type)
         unlock();
         return ok;
     }
+    if (rh_shx_defer_decommit(addr, n ? addr + (uint32_t)n : R_VREG.top)) return TRUE;
     BOOL ok = VirtualFree(a, n, MEM_DECOMMIT);
     if (ok) rh_snap_decommitted(addr, n ? addr + (uint32_t)n : R_VREG.hi);
     return ok;
@@ -317,7 +356,7 @@ static BOOL WINAPI my_VirtualFree(LPVOID a, SIZE_T n, DWORD type)
 
 static int reserve(region_t *r)
 {
-    void *p = VirtualAlloc((void *)(uintptr_t)r->lo, r->hi - r->lo, MEM_RESERVE, PAGE_READWRITE);
+    void *p = VirtualAlloc((void *)(uintptr_t)r->lo, r->hi - r->lo, MEM_RESERVE | (rh_port_wants_shadow() ? MEM_WRITE_WATCH : 0), PAGE_READWRITE);
     if (p != (void *)(uintptr_t)r->lo) {
         MEMORY_BASIC_INFORMATION mi; VirtualQuery((void *)(uintptr_t)r->lo, &mi, sizeof mi);
         fprintf(stderr, "rh_heap: cannot reserve %08x..%08x (err %lu; state %lx base %p)\n",
@@ -385,6 +424,30 @@ void rh_heap_install(void)
     iat_override("GlobalSize", my_GlobalSize);
 }
 
+/* rh_shx.c: what the port's run alone committed (a wild size: +240 MB once) goes back, or every later compare scans it and the
+ * state's ranges are no longer retail's */
+void rh_heap_commit_mark(uint32_t m[2]) { m[0] = R_SMALL.committed; m[1] = R_LARGE.committed; }
+void rh_heap_commit_back(const uint32_t m[2])
+{
+    region_t *R[] = { &R_SMALL, &R_LARGE };
+    for (int i = 0; i < 2; i++)
+        if (R[i]->committed > m[i]) {
+            VirtualFree((void *)(uintptr_t)m[i], R[i]->committed - m[i], MEM_DECOMMIT);
+            uint32_t hi = R[i]->committed; R[i]->committed = m[i];
+            rh_snap_decommitted(m[i], hi);
+        }
+}
+int rh_heap_watch_ranges(uint32_t (*out)[2], int max)
+{
+    const region_t *R[] = { &R_SMALL, &R_LARGE, &R_VREG };
+    int n = 0;
+    for (int i = 0; i < 3 && n < max; i++) {
+        uint32_t hi = i < 2 ? R[i]->committed : g_vtop_max > R[i]->top ? g_vtop_max : R[i]->top;
+        if (hi > R[i]->lo) { out[n][0] = R[i]->lo; out[n][1] = hi; n++; }
+    }
+    return n;
+}
+
 /* committed sub-ranges of the arena (deterministic: commit pattern follows the
  * allocation sequence) — for hashing / dumps / shadow snapshots */
 int rh_heap_ranges(uint32_t (*out)[2], int max)
@@ -450,6 +513,7 @@ void rh_heap_meta_free(void *p)
 
 void rh_heap_stats(char *buf, size_t n)
 {
+    if (g_al) fflush(g_al);
     snprintf(buf, n, "heap: allocs=%llu frees=%llu inuse=%lluK max=%lluK small_top=+%uK large_top=+%uK vreg_top=+%uK heaps=%u",
              (unsigned long long)g_nalloc, (unsigned long long)g_nfree, (unsigned long long)(g_inuse >> 10),
              (unsigned long long)(g_inuse_max >> 10), (R_SMALL.top - R_SMALL.lo) >> 10,

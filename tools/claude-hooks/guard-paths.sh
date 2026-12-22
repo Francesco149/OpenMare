@@ -2,7 +2,7 @@
 # Claude Code PreToolUse hook — hard guard around the project's single
 # unbreakable constraint: never mutate vendor game assets or the Ghidra
 # project DB.  The "never touch vendor/" rule lived only as prose in
-# PLAN.md / AGENT-WORKFLOW.md; a cold-start agent (or a wandering Edit)
+# docs/archive/PLAN.md / AGENT-WORKFLOW.md; a cold-start agent (or a wandering Edit)
 # could ignore it.  This makes it an enforced invariant.
 #
 # Reads the PreToolUse JSON event on stdin, extracts the target path from the
@@ -23,7 +23,7 @@ path="$(printf '%s' "$event" | jq -r '.tool_input.file_path // .tool_input.noteb
 case "$path" in
     */vendor/*|vendor/*|*/ghidra/projects/*|ghidra/projects/*)
         echo "BLOCKED: '$path' is under a protected path (vendor/ game assets or" \
-             "ghidra/projects/ DB). These must never be mutated — see PLAN.md §2" \
+             "ghidra/projects/ DB). These must never be mutated — see docs/archive/PLAN.md §2" \
              "and the never-redistribute-assets constraint." >&2
         exit 2
         ;;

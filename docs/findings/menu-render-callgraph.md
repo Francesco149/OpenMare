@@ -245,7 +245,7 @@ engine-quirk #27.
   `0x006cc434` whose Render slot is a no-op (`winmain-and-bootstrap.md`). The
   interactive menu nodes (the 8 items + their selected-index/hit-test) are
   stood up by the **title→menu scene state `FUN_0043d030`** (4029 B; the
-  ROADMAP "title event loop"; manipulates `+0x214` and the `+0x8` list; 7
+  archive/ROADMAP.md "title event loop"; manipulates `+0x214` and the `+0x8` list; 7
   `PATRIZ` strings). Tiny scene-transition helpers: `FUN_0043ed40` (99 B, sets
   `+0x214` then enters `FUN_004b70c0`). **`FUN_0043d030` is the Inc-3 RE
   target** — it owns the menu node class, its child array, and the

@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
-# pre-commit hook — keeps the derived port ledger + frontier current and runs
-# the host regression suite BEFORE a commit lands, converting the project's
-# "agent remembers to regen + run make" convention into an enforced gate.
+# pre-commit hook — keeps the derived status pages current and runs the host
+# regression suite BEFORE a commit lands, converting the project's "agent
+# remembers to regen + run make" convention into an enforced gate.
 #
-#   1. Regenerate the derived port ledger (STATUS.md, port-ledger.{json,md})
-#      and the frontier (port-frontier.md), and stage them so they always
-#      track HEAD with zero manual steps.
+#   1. Regenerate the derived status pages (STATUS.md, port-ledger.{json,md})
+#      and stage them so they always track HEAD with zero manual steps.
 #   2. If any C source/header or test changed, build + run the host
 #      ASan/UBSan unit suite and abort the commit on failure.
 #
@@ -30,13 +29,14 @@ if [ -n "$bad" ]; then
     exit 1
 fi
 
-# --- 1. Regenerate + stage the derived ledger + frontier -----------------
-if run python3 tools/gen_port_ledger.py >/tmp/om_ledger.log 2>&1 \
-   && run python3 tools/gen_frontier.py >>/tmp/om_ledger.log 2>&1; then
-    git add docs/STATUS.md docs/port-ledger.json docs/port-ledger.md \
-            docs/port-frontier.md 2>/dev/null || true
+# --- 1. Regenerate + stage the derived status pages ----------------------
+# (the host's python3 and mingw gcc when there are both: entering the dev shell costs seconds)
+gen=(run python3)
+if command -v python3 >/dev/null && command -v i686-w64-mingw32-gcc >/dev/null; then gen=(python3); fi
+if "${gen[@]}" tools/gen_port_ledger.py >/tmp/om_ledger.log 2>&1; then
+    git add docs/STATUS.md docs/port-ledger.json docs/port-ledger.md 2>/dev/null || true
 else
-    echo "pre-commit: port-ledger/frontier generation failed:" >&2
+    echo "pre-commit: status page generation failed:" >&2
     tail -20 /tmp/om_ledger.log >&2
     exit 1
 fi

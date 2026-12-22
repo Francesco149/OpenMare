@@ -1,18 +1,31 @@
 # OpenMare — agent entry point
 
-From-scratch, RE-driven preservation port of **Patrician 3** (`Patrician3.exe` engine +
-`ddraw_Dll.dll` SGL renderer). A **drop-in**: `src/` reimplements engine-proper functions and
-*links* the original CRT/MFC/STL tail rather than porting it. Goal: structural parity with the
-retail engine, proven behaviorally against the user's own GOG install. Legal line: **never
-redistribute game assets** (never commit game data, decompiled output or saves).
+From-scratch, RE-driven preservation port of **Patrician 3** (`Patrician3.exe` engine + its game DLLs). Goal
+(`docs/plans/mass-port.md`, the plan of record since 2026-12-22): `openmare-standalone.exe`, the game played with no
+retail code; the user's own exe and DLLs supply data only. The whole engine is **generated as C** from the decompiler's
+syntax trees (`tools/port/emit.py` + `kb/` → `src/p3/`), checked against retail on the user's own GOG install. The older
+hand-written modules of `src/` are superseded function by function. Legal line: **never redistribute game assets**
+(never commit game data, decompiled output or saves; `src/p3/` stays gitignored until the owner decides).
 
 ## Session start
 1. `git log -n 5 --oneline`
-2. `docs/FRONT.md` — the active front, ★ next micro-task, human queue. (`docs/STATUS.md` =
-   derived headline + the same front.)
-3. Top entry of `docs/PROGRESS.md` (**newest at the TOP**) + `docs/findings/<subsystem>.md`
-   for whatever you touch (`findings/INDEX.md` maps).
+2. `docs/FRONT.md` — the active front, ★ next micro-task, human queue. `docs/STATUS.md` = derived numbers (emitted,
+   reached, clean, diverged, documented) + the same front.
+3. Top entry of `docs/PROGRESS.md` (**newest at the TOP**) + `docs/findings/<subsystem>.md` for whatever you touch.
 4. At session end: report pending human items (FRONT §Human queue), ranked by what they unblock.
+
+| about to touch | read |
+|---|---|
+| the porting loop, evidence, who owns which file | `docs/AGENT-WORKFLOW.md` |
+| what comes next and why | `docs/plans/mass-port.md`, `docs/FRONT.md` |
+| names, types, comments (`kb/`) | `kb/README.md` |
+| rhost, hand hooks, `--port` specs, scenarios, saves | `tools/rhost/README.md`; internals `docs/findings/in-process-retail-host.md` |
+| driving retail, play campaigns | `tools/drive/README.md`, `tools/drive/DRIVER.md`, `docs/plans/campaigns.md` |
+| the game itself: features, rules, screens, coverage | `docs/game/README.md` |
+| a subsystem, an address, an exe / DLL fact | `docs/findings/INDEX.md`, `kb/modules.tsv` |
+| float code | `docs/findings/x87-float-semantics.md` |
+| something that looks like a retail bug | `docs/findings/engine-quirks.md` |
+| an old approach | `docs/archive/` |
 
 **Hosts.**
 - **maximus** — this Arch box. Native `python3`/`gcc`/`i686-w64-mingw32-gcc`/`wine`;
@@ -37,21 +50,26 @@ calibrated slots in `volatile.txt`. ~430 fps to the menu, ~150–200 in game. Mi
 reset. **Never let a run take over the desktop**: autonomous runs are hidden; only `record` and
 `--show` open a visible window, and those are for the human.
 
-**Porting loop (per function):**
-1. **Read:** `python3 tools/ida/show.py VA [--asm|--xrefs]` (IDA 9.4 export in
-   `/mnt/ephemeral/openmare/decompiled-ida/<p3|sgl|…>/`: `all_ida.c`, `functions_ida.tsv` with
-   callers/callees + FLIRT lib flag); `tools/ida/peek.py` for bytes/tables. Re-export:
-   `python3 tools/ida/ida.py export [TARGET..] [--kb]`. The Ghidra tree (`docs/decompiled/`) is
-   legacy.
-2. **Write** the C port with retail semantics; cite the VA.
-3. **Verify vs retail on identical state:** wrapper + row in `tools/rhost/rh_hooks.c`, name in
-   `VERIFY_HOOKS` (`rhost.py`); `rhost.py verify` (shadow: port runs beside retail, divergences
-   reported) then `rhost.py corpus --check --hybrid` (replace: port runs INSTEAD of retail; end
-   state + frame hashes must match). A port fn never calls its own retail VA. For a function the
-   corpus rarely reaches that only touches the record it is handed: an oracle in
-   `rh_hooks.c` ORACLES, `rhost.py oracle NAME|all` (retail called directly on 1M inputs).
-4. **Commit with the evidence line:** `rhost shadow: N calls / K scenarios, 0 divergences;
-   replace: corpus --check --hybrid PASS` (or the divergence + why).
+**Porting loop** (detail: `docs/AGENT-WORKFLOW.md`):
+1. **Emit and build:** `python3 tools/port/emit.py` (tree + `kb/` → `src/p3/`), `rhost.py build`. Never edit a generated
+   file: fix `emit.py` or `kb/`; what neither can express goes to `src/p3/manual/*.c`.
+2. **Check:** `tools/port/lockstep.py` (retail's machine code in an emulator); `rhost.py verify --port shadow:all` (the
+   port runs beside retail, divergences → `ports.tsv`, `tools/port/ports_report.py`); `rhost.py corpus --check --port
+   replace:all` (the ports run INSTEAD of retail; end state + frame hashes must match; `hookbisect` names the breaker).
+3. **Record:** `tools/port/evidence.py add|add-replace|add-emu|add-coverage`, right after the run. A verdict counts only
+   while the function's generated C is unchanged. "Ported" (emitted) and "verified" are never one number.
+4. **Commit with the evidence line:** `rhost shadow: N calls / K scenarios, 0 divergences; replace: corpus --check
+   --hybrid PASS` (or `--port replace:all`, or the divergence + why).
+
+**Reading retail:** `python3 tools/ida/show.py VA [--asm|--xrefs]` (IDA 9.4 export in
+`/mnt/ephemeral/openmare/decompiled-ida/<p3|sgl|…>/`: `all_ida.c`, `functions_ida.tsv` with callers/callees + FLIRT lib
+flag); `tools/ida/peek.py` for bytes/tables. Re-export: `python3 tools/ida/ida.py export [TARGET..] [--kb]`, syntax
+trees `ida.py ctree`. The Ghidra tree (`docs/decompiled/`) is legacy.
+
+**Hand-written `src/` modules** are checked per function: wrapper + row in `tools/rhost/rh_hooks.c`, name in
+`VERIFY_HOOKS` (`rhost.py`); `rhost.py verify` (shadow) then `rhost.py corpus --check --hybrid` (replace). A port fn
+never calls its own retail VA. For a function the corpus rarely reaches that only touches the record it is handed: an
+oracle in `rh_hooks.c` ORACLES, `rhost.py oracle NAME|all` (retail called directly on 1M inputs).
 
 **Scenarios.** `tests/scenarios/rh-*/trace.jsonl` (+ `expected.json`); window-client coords of
 the 1280x1024 fake desktop. New ones: `rhost.py record NAME` (the human plays on the Windows
@@ -78,9 +96,6 @@ feel and audio only.
 - Coverage campaigns: write `tools/drive/tasks/NAME.md`, hand DRIVER.md + the task to a subagent. `tools/drive/agent.sh` (API-billed) only with `RD_API_OK=1` (the owner says when).
   Game knowledge for drivers: `docs/reference/game-guide.md`.
 
-**Open Phase-0 items** (FRONT): grow the corpus (now by agents too); re-verify earlier "1:1" claims under rhost;
-port-side determinism + portshots; host equality (wine / bunker hash like Windows).
-
 **Retired (owner decision 2026-10-23) — kept for reference, never run or extend:**
 - the Frida retail drive (`tools/frida_capture.py`, `tools/frida/`, remote frida-server,
   anchor traces in `traces/`, `scenario-test.py --target retail`, `retail_capture.py`);
@@ -91,6 +106,7 @@ port-side determinism + portshots; host equality (wine / bunker hash like Window
 - the Ghidra exports (`tools/ghidra-*`, `docs/decompiled*/`);
 - the browser Trace Studio SPA (`tools/trace_studio.py`, `docs/plans/trace-studio.md`) — archived
   earlier; never start or link it.
+- the from-scratch front end `openmare.exe` (`sgl.c`, `menu.c`, `view.c` …): the product is the standalone.
 
 ## Parity rules
 - **Attribute a divergence before suspecting logic:** inputs → RNG → timeline → logic. rhost
@@ -105,9 +121,14 @@ port-side determinism + portshots; host equality (wine / bunker hash like Window
   **unverified** until a rhost hook checks them.
 - Engine quirks (retail ground truth only) → `docs/findings/engine-quirks.md`; cite them in
   commit messages.
+- Saves stay compatible with retail; quirks are reproduced, not fixed.
 
 ## Build / run / test
-- **Port:** `nix develop --command make -C src` → `build/openmare.exe` (+ `openmare-debug.exe`).
+- **Generated port:** `python3 tools/port/emit.py` → `src/p3/` (run it in every fresh checkout / worktree);
+  `rhost.py build` compiles it into rhost. Heavy tools cap their own memory (`tools/memcap.py`), all of them together in
+  `openmare.slice` (10 GB); a script of your own that loads trees or compiles: `python3 tools/memcap.py -m MIB -- CMD`. Exit 75 `LOW MEMORY` = report it.
+- **Status pages:** `python3 tools/gen_port_ledger.py` (the hook runs it).
+- **Hand-written front end:** `nix develop --command make -C src` → `build/openmare.exe` (+ `openmare-debug.exe`).
 - **Host tests:** `nix develop --command make -C tests run` (C, ASan/UBSan).
 - **rhost:** `python3 tools/rhost/rhost.py setup|boot|run|det|corpus|verify|coverage|record|diff|prune`
   (auto build + stage; `--target win|wine|bunker`, `--headless`). Results → `/mnt/ephemeral/openmare/rhost-runs/`
@@ -124,16 +145,15 @@ port-side determinism + portshots; host equality (wine / bunker hash like Window
 
 ## Conventions
 - **Delegate** mechanical batch work, searches, read-only surveys and `rd` drivers; keep RE interpretation and parity
-  adjudication (the main session synthesizes; `docs/PLAN.md` §7).
+  adjudication (the main session synthesizes).
 - **Commits:** logical units, without being asked; master only; push only when asked. Hooks
   (`core.hooksPath=tools/git-hooks`, set by `tools/setup.sh`): `pre-commit` regenerates the
-  derived `STATUS.md` / `port-ledger.*` / `port-frontier.md` (**never hand-edit**; universe = the
-  IDA export) and runs the host suite on C changes; `commit-msg` adds the co-author trailer from
+  derived `STATUS.md` / `port-ledger.*` (**never hand-edit**; universe = the IDA export; `port-evidence.tsv` is
+  `evidence.py`'s) and runs the host suite on C changes; `commit-msg` adds the co-author trailer from
   `OPENMARE_AI_COAUTHOR='<your exact model name> <noreply@anthropic.com>'` (unset: untouched).
 - **Knowledge in `docs/`.** `FRONT.md` holds only open work; resolved arcs move to
   `PROGRESS.md` / findings in the same edit. Archive, don't delete prose (`docs/archive/`).
 - **Human verification:** one-command setup + exactly what to look for.
-- More: `docs/AGENT-WORKFLOW.md`.
 
 ## Storage on maximus
 

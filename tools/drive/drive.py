@@ -47,6 +47,10 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
+if __name__ == "__main__":
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import memcap
+    memcap.hard(5000, admit=False)      # a build it needs and a wine session it starts included
 sys.path.insert(0, os.path.join(ROOT, "tools", "rhost"))
 import rhost as RH  # noqa: E402
 

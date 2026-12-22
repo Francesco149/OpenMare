@@ -1,4 +1,5 @@
 va	why
+474a00	a game date used as an immediate reads like this address; middle of an instruction of 0x4749c0
 4de4b0	jump table bytes, not a function
 4e2ba0	jump table bytes, not a function
 507cf0	jump table bytes, not a function
@@ -9,9 +10,12 @@ va	why
 550250	jump table bytes, not a function
 553050	jump table bytes, not a function
 55d600	jump table bytes, not a function
+585858	the text XXX in data reads like this address; middle of 0x585800
 590058	jump table bytes, not a function
 5943f0	jump table bytes, not a function
 59cd70	jump table bytes, not a function
+5a003b	a number in data reads like this address; middle of 0x59fff0
 5af400	jump table bytes, not a function
 5b6a80	jump table bytes, not a function
 5ca980	jump table bytes, not a function
+66666f	the text off in data reads like this address; middle of an exception handler
