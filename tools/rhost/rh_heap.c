@@ -133,7 +133,40 @@ static void span_free(region_t *r, uint32_t lo, uint32_t sz)
     }
 }
 
+/* --alloc-log: "kind size pointer frame < who < who < who" per line.  a / f = the arena, s = a small block of a module's CRT heap
+ * (rhost.c's stub around ___sbh_alloc_block).  Two runs' files: the first line whose size differs is another allocation, one where
+ * only the pointer does follows another free (rhost.py corpus --port says which) */
+static FILE *g_al; static long g_aln;
+void rh_alloc_note(char kind, uint32_t size, uint32_t ptr, const uint32_t *esp)
+{
+    static struct { uint32_t eip; char *name; } memo[4096];
+    static int busy;
+    if (busy || g_aln > 3000000) return;
+    busy = 1;
+    if (!g_al) { char p[MAX_PATH]; snprintf(p, sizeof p, "%s\\allocs.txt", O.rundir); g_al = fopen(p, "w"); setvbuf(g_al, NULL, _IOFBF, 1 << 16); }
+    if (!esp) esp = (const uint32_t *)(uintptr_t)rh_scrub_retail_esp();
+    char b[600]; int o = snprintf(b, sizeof b, "%c %u %08x f%u", kind, size, ptr, g_frame), k = 0;
+    if ((uint32_t)(uintptr_t)esp >= RH_MAIN_STACK_LO && (uint32_t)(uintptr_t)esp < RH_MAIN_STACK_HI)
+        for (int i = 0; i < 400 && k < 3 && (uint32_t)(uintptr_t)(esp + i) < RH_MAIN_STACK_HI; i++) {
+            uint32_t v = esp[i];
+            if (!rh_port_engine_code(v) || !rh_port_engine_code(v - 7)) continue;
+            const uint8_t *c = (const uint8_t *)(uintptr_t)v;
+            if (c[-5] != 0xE8 && !(c[-2] == 0xFF && (c[-1] & 0x38) == 0x10) && !(c[-3] == 0xFF && (c[-2] & 0xF8) == 0x50) && !(c[-6] == 0xFF && (c[-5] & 0x38) == 0x10)) continue;
+            uint32_t h = (v >> 1) & 4095;
+            if (memo[h].eip != v) { free(memo[h].name); memo[h].eip = v; memo[h].name = strdup(rh_port_near(v)); }
+            o += snprintf(b + o, sizeof b - (size_t)o, " < %s", memo[h].name); k++;
+        }
+    fprintf(g_al, "%s\n", b); g_aln++;
+    busy = 0;
+}
+static void *arena_alloc1(uint32_t n, int zero);
 static void *arena_alloc(uint32_t n, int zero)
+{
+    void *p = arena_alloc1(n, zero);
+    if (O.alloc_log) rh_alloc_note('a', n, (uint32_t)(uintptr_t)p, NULL);
+    return p;
+}
+static void *arena_alloc1(uint32_t n, int zero)
 {
     hdr_t *h;
     if (n <= 0x10000u) {
@@ -171,6 +204,7 @@ static hdr_t *hdr_of(const void *p)
 
 static void arena_free(hdr_t *h)
 {
+    if (O.alloc_log) rh_alloc_note('f', h->req, (uint32_t)(uintptr_t)(h + 1), NULL);
     h->magic = MAGIC_FREE;
     g_nfree++; g_inuse -= h->cap;
     if (h->cls == CLS_LARGE) span_free(&R_LARGE, (uint32_t)(uintptr_t)h, h->cap + sizeof(hdr_t));
@@ -479,6 +513,7 @@ void rh_heap_meta_free(void *p)
 
 void rh_heap_stats(char *buf, size_t n)
 {
+    if (g_al) fflush(g_al);
     snprintf(buf, n, "heap: allocs=%llu frees=%llu inuse=%lluK max=%lluK small_top=+%uK large_top=+%uK vreg_top=+%uK heaps=%u",
              (unsigned long long)g_nalloc, (unsigned long long)g_nfree, (unsigned long long)(g_inuse >> 10),
              (unsigned long long)(g_inuse_max >> 10), (R_SMALL.top - R_SMALL.lo) >> 10,

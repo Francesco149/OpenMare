@@ -32,6 +32,7 @@ batches at the same time. The game window never appears on the desktop (rh_displ
 `record` / `--show`. Results: /mnt/ephemeral/openmare/rhost-runs/<batch>/<run>/.
 """
 import argparse
+import collections
 import datetime
 import glob
 import gzip
@@ -791,7 +792,9 @@ def port_spec(spec):
 
 
 # IDA target → (its .text there, bytes, how far rhost's fixed slot (rh_load.c) is from the listing's base)
-MODULES = {"p3": (0x401000, 0x2682C5, 0), "sgl": (0x05001000, 0x4E2F2, 0)}
+# name: .text, its size, what to add to the IDA export's addresses (rh_port.c MT; tools/port/emit.py REBASE)
+MODULES = {"p3": (0x401000, 0x2682C5, 0), "sgl": (0x05001000, 0x4E2F2, 0), "archiver": (0x05101000, 0x15000, 0x05100000 - 0x10000000),
+           "aim": (0x05142000, 0x16000, 0x05140000 - 0x10000000), "vto": (0x05181000, 0x11000, 0x05180000 - 0x10000000)}
 
 
 def ida_funcs(targets=("p3",)):
@@ -827,7 +830,8 @@ def insn_bin(t="p3"):
     asm, out = os.path.join(IDA_DIR, t, "all_ida.asm"), os.path.join(LOCAL_RUNS, f"insn-{t}.bin")
     if os.path.exists(out) and os.path.getmtime(out) >= os.path.getmtime(asm):
         return out
-    lo, n = MODULES[t][:2]
+    lo, n, delta = MODULES[t]
+    lo -= delta
     bits = bytearray(n // 8 + 1)
     with open(asm, errors="replace") as f:
         for m in re.finditer(r"^([0-9a-f]{8})  (\w+)", f.read(), re.M):
@@ -1286,12 +1290,12 @@ def lane(a):
 
 def lane_key(run):
     """the trace (it names its save by content) + what is masked"""
-    return sha256_file(run[1])[:16] + sha256_file(VOLATILE)[:8]
+    return sha256_file(run[1])[:16] + sha256_file(VOLATILE)[:8] + "-cmp"      # (-cmp: the reference has state_cmp)
 
 
 def lane_refs(a, runs, fresh=False):
     """→ {scenario: pure retail's {status, frame, rng, state_sem, fb}} in this lane, the missing ones replayed now"""
-    ln = lane(a)
+    ln = lane(a) or "win"
     db = json.load(open(LANE_REFS)) if os.path.exists(LANE_REFS) else {}
     have = db.setdefault(ln, {})
     todo = [r for r in runs if fresh or lane_key(r) not in have]
@@ -1309,7 +1313,7 @@ def lane_refs(a, runs, fresh=False):
                 exp_p = os.path.join(SCEN, r[0], "expected.json")
                 exp = json.load(open(exp_p)) if os.path.exists(exp_p) else {}
                 # (wine draws GDI text its own way: fb is Windows' only)
-                bad = [k for k in ("frame", "rng") + (("fb",) if ln == "win-s0" else ()) if exp.get(k) and exp[k] != got[k]]
+                bad = [k for k in ("frame", "rng") + (("fb",) if ln in ("win", "win-s0") else ()) if exp.get(k) and exp[k] != got[k]]
                 if bad:
                     print(f"  {r[0]}: PURE retail differs from expected.json in {', '.join(bad)} — not a reference")
                     continue
@@ -1319,7 +1323,53 @@ def lane_refs(a, runs, fresh=False):
     return {r[0]: have.get(lane_key(r)) for r in runs}
 
 
-GATE = ("status", "frame", "rng", "state_sem", "fb")
+GATE = ("status", "frame", "rng", "state_sem", "fb", "state_cmp")
+PLAYS = ("status", "frame", "rng", "fb")
+
+
+def alloc_diff(pa, pb):
+    """the first allocation of two runs (--alloc-log) that is not the same → one line"""
+    def rec(l):
+        c = l.rstrip("\n").split(" ", 4)
+        return c[:3], " ".join(c[3:])
+    moved, i = None, 0
+    with open(pa, errors="replace") as A, open(pb, errors="replace") as B:
+        for i, (x, y) in enumerate(zip(A, B)):
+            (kx, wx), (ky, wy) = rec(x), rec(y)
+            if kx[:2] != ky[:2]:
+                kind = {"a": "alloc", "f": "free", "s": "small alloc"}
+                return (f"first other allocation, #{i}: retail {kind[kx[0]]} {kx[1]} bytes {wx}\n        port   {kind[ky[0]]} {ky[1]} bytes {wy}"
+                        + (f"\n        (addresses already differ from #{moved[0]}: {moved[1]})" if moved else ""))
+            if kx[2] != ky[2] and moved is None:
+                moved = (i, f"{kx[1]} bytes at {kx[2]} / {ky[2]} {wx}")
+    if moved:
+        return f"the same allocations at other addresses from #{moved[0]} on, so an earlier small free differs: {moved[1]}"
+    return f"the same {i + 1} allocations at the same addresses: only contents differ"
+
+
+def why_state(a, runs, spec):
+    """replays scenarios whose state is not retail's, pure and with the ports, with the allocation log → {scenario: (is all of it residue: stack
+    addresses, the never-set byte of strings .., line)}"""
+    ap = argparse.Namespace(**vars(a))
+    ap.extra = ((a.extra or "") + " --alloc-log").strip()
+    ap.dump_at = "end"
+    ap.need_funcs, ap.jobs = True, min(a.jobs, 2)
+    both = [(r[0] + s, r[1], r[2], a.hook if s else "", spec if s else "") for r in runs for s in ("", "~port")]
+    _, bdir, _, _ = run_batch(ap, both, "allocs", fetch=("rhost.log", "allocs.txt", "state_end.rhs"))
+    import rhs
+    out = {}
+    for r in runs:
+        p = [os.path.join(bdir, r[0] + s, "allocs.txt") for s in ("", "~port")]
+        d = [os.path.join(bdir, r[0] + s, "state_end.rhs") for s in ("", "~port")]
+        if not all(map(os.path.exists, p + d)):
+            out[r[0]] = (False, "no allocation log or dump")
+            continue
+        c = collections.Counter(k for _, _, _, k in rhs.diff(*d, out=io.StringIO()))
+        real = sum(v for k, v in c.items() if k not in rhs.RESIDUE)
+        al = alloc_diff(*p)
+        same = not real and al.startswith("the same") and "other addresses" not in al and rhs.Dump(d[0]).ranges == rhs.Dump(d[1]).ranges
+        out[r[0]] = (same, f"{al}; dwords that differ: " + (", ".join(f"{k} {v}" for k, v in c.most_common()) or "none"))
+    return out
 
 
 def cmd_corpus(a):
@@ -1334,11 +1384,12 @@ def cmd_corpus(a):
     a.fb_hash = True
     runs = resolve_runs(names)
     # (a pure run in another lane is compared with expected.json but for state_sem)
-    refs = lane_refs(a, runs) if a.check and lane(a) else {}
+    ports = bool(a.port or a.hybrid)
+    refs = lane_refs(a, runs) if a.check and (lane(a) or ports) else {}
     batch, bdir, res, out = run_batch(a, runs, "corpus", fetch=FETCH + ("disk/",))
     print_results(res, names)
     capture_end_saves(a, runs, bdir, res)
-    rows, bad = [], 0
+    rows, bad, moved, odd = [], 0, 0, []
     for n in names:
         r = res.get(n, {})
         exp_p = os.path.join(SCEN, n, "expected.json")
@@ -1361,15 +1412,41 @@ def cmd_corpus(a):
                 bad += 1
                 continue
             exp = refs.get(n) or json.load(open(exp_p))
+            if ports and not refs.get(n):
+                rows.append(f"{n}\tno pure run of this lane to compare with (see above)")
+                bad, moved = bad + 1, moved + 1
+                continue
+            if ports:              # two verdicts: does it play like retail, is the state the same
+                got["state_cmp"] = r.get("state_cmp")
+                diff = {k: (exp.get(k), got.get(k)) for k in PLAYS if exp.get(k) != got.get(k)}
+                same = exp["state_cmp"] == got["state_cmp"]
+                rows.append(f"{n}\t{'plays like retail' if not diff else 'PLAYS DIFFERENTLY ' + json.dumps(diff)}\t{'state equal' if same else 'STATE DIFFERS'}")
+                bad += bool(diff)
+                moved += not same
+                if not same and not diff:
+                    odd.append(n)
+                continue
             diff = {k: (exp.get(k), got.get(k)) for k in exp if exp.get(k) != got.get(k)}
             rows.append(f"{n}\t{'PASS' if not diff else 'FAIL ' + json.dumps(diff)}")
             bad += bool(diff)
+    if odd:                  # (one that plays differently allocates differently for that reason)
+        why = why_state(a, [r for r in runs if r[0] in odd[:4]], a.port)
+        for i, r in enumerate(rows):
+            same, line = why.get(r.split("\t")[0], (False, None))
+            if line:
+                rows[i] = (r.replace("STATE DIFFERS", "state equal but for residue") if same else r) + "\n      " + line
+            moved -= same
+        left = [n for n in odd if not why.get(n, (False,))[0]]
+        if left:
+            rows.append(f"  who: rhost.py hookbisect {left[0]} --on state_cmp" + (f" --port '{a.port}'" if a.port and len(a.port) < 200 else ""))
     open(os.path.join(bdir, "summary.tsv"), "w").write("\n".join(rows) + "\n")
     for r in rows:
         print(r)
-    if a.check:
+    if a.check and ports:
+        print(f"CORPUS {'PASS' if not bad and not moved else 'FAIL'}: plays like retail {len(names) - bad}/{len(names)}, state equal {len(names) - moved}/{len(names)}")
+    elif a.check:
         print(f"CORPUS {'PASS' if not bad else 'FAIL'}: {len(names) - bad}/{len(names)}")
-    return 1 if bad else 0
+    return 1 if bad or moved else 0
 
 
 def modules_tsv():
@@ -1521,12 +1598,13 @@ def cmd_hookbisect(a):
     print(f"{a.scenario}: pure {pure}\n  {spec}: {full}")
 
     def series(d):
-        return {int(m.group(1)): m.group(2) for m in re.finditer(r"^hash f(\d+) full=\w+ (sem=\w+.*)$", open(os.path.join(bdir, d, "rhost.log"), errors="replace").read(), re.M)}
+        keep = [k for k, on in (("sem", "state_sem"), ("cmp", "state_cmp"), ("fb", "fb")) if on in keys]
+        return {int(m.group(1)): re.findall(r"\b(?:%s)=\w+" % "|".join(keep), m.group(2)) if keep else m.group(2) for m in re.finditer(r"^hash f(\d+) full=\w+ (sem=\w+.*)$", open(os.path.join(bdir, d, "rhost.log"), errors="replace").read(), re.M)}
     sp, sf = series("g0"), series("g1")
     first = next((f for f in sorted(sp) if f in sf and sp[f] != sf[f]), None)
     if first is None:
         first = min((f for f in sp if f not in sf), default=None)
-    if first and first + 1 < int(pure.get("frame") or 1 << 30) and not a.frames and "state_sem" in keys:
+    if first and first + 1 < int(pure.get("frame") or 1 << 30) and not a.frames and ("state_sem" in keys or "state_cmp" in keys):
         a.frames, a.hash_every = first + 1, None        # the shortest run that shows it
         print(f"  first difference at a hashed frame: f{first} → bisecting with --frames {a.frames}")
         bdir, (pure, full) = batch(["", spec], "bisect0b-" + a.scenario)
@@ -1759,7 +1837,7 @@ def main():
     p.add_argument("--passes", type=int, default=2, help="--port: shadow again, alone, what was called only inside other compares")
     common(p); p.set_defaults(fn=cmd_verify)
     p = sub.add_parser("hookbisect", help=cmd_hookbisect.__doc__); p.add_argument("scenario")
-    p.add_argument("--on", help="what counts as different: a comma list of status, frame, rng, fb, state_sem (default: all but state_sem, which stack leftovers change)")
+    p.add_argument("--on", help="what counts as different: a comma list of status, frame, rng, fb, state_sem, state_cmp = state_sem without stack addresses in the heap (default: all but state_sem, which stack leftovers change)")
     common(p); p.set_defaults(fn=cmd_hookbisect)
     p = sub.add_parser("standalone-survey", help=cmd_survey.__doc__); p.add_argument("scenarios", nargs="*"); p.add_argument("--only")
     p.add_argument("--cap", type=int, default=200); common(p); p.set_defaults(fn=cmd_survey)
