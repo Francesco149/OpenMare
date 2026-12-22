@@ -22,8 +22,6 @@
 | with a doc line | 5759 | 2,048,312 | 90.3 % |
 | `this` typed | 1905 | 782,350 | 34.5 % |
 
-Not available in this checkout, carried over from the last ledger: emitted / held back and the keys (no src/p3 here).
-
 Coverage did not trap 848 of these functions (they are newer than its list): they count as not reached.
 
 A verdict counts only for the C that exists now. Left out because the C changed since: shadow 694, replace 0, emulator 1385.
@@ -33,10 +31,10 @@ No passing `corpus --check --port replace:all` batch is on record yet.
 | other code (not in the numbers above) | functions | code bytes |
 |---|---:|---:|
 | static MFC / STL / CRT tail of the exe (from 0x630000) | 1605 | 175,189 |
-| ddraw_Dll.dll (SGL renderer) | 2923 | 353,086 |
-| Archiver.dll | 908 | 81,250 |
-| AIM.dll | 474 | 89,102 |
-| Vto.dll | 725 | 69,152 |
+| ddraw_Dll.dll (SGL renderer) | 2901 | 343,178 |
+| Archiver.dll | 904 | 80,926 |
+| AIM.dll | 455 | 87,385 |
+| Vto.dll | 729 | 68,727 |
 
 ## By module (`kb/modules.tsv`)
 
