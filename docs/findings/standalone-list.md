@@ -49,6 +49,10 @@ rounded to a double, under 0x27f it is not; and `_CIsqrt` .. have no caller in t
   0x4e45c4, 0x4e94a4, 0x4e2cd4 (`tools/port/fixes.py`). A scan of every format literal of the exe against the arguments passed found these three. They were why
   rd-tavern-people drew other frames (the message line at 13717).
 
+- **The same for code behind an indirect call**: in all five runtimes the trees end `printf`'s float cases at the call of `_cfltcvt`; the sign, `%g`'s zeros and the
+  length were missing (`fixes.py` float_text). No end state showed it, the shadow of `__woutput` did. `native.py printf` compares the emitted engines with retail's.
+
 ## Open
 
-BATTLE
+rd-battle-won plays to its end with another rng than retail, under `corpus --port replace:p3` too: a generated function of the exe, not the libraries.
+Scenarios beyond these 23 may still reach something that is not emitted: `standalone-survey` lists it.
