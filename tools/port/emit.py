@@ -1960,7 +1960,7 @@ def work(vas):
             o = Fn(_DB, ty, r).emit()
             for pat, rep, *want in FIXES[va][1] if _DB.target == "p3" and va in FIXES and "text" in o else ():
                 o["text"], n = re.subn(pat, rep, o["text"])
-                if n != (want or [1])[0]:
+                if n != (want or [1])[0] and not (want == [None] and n < 2):
                     raise ValueError("tools/port/fixes.py: %d matches of %s" % (n, pat))
             out.append(o)
         except Exception as x:

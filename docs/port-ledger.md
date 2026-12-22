@@ -10,12 +10,12 @@
 | held back: retail's code runs | 49 | 126,218 | 5.7 % |
 | no syntax tree from the decompiler | 0 | 0 | 0.0 % |
 | reached by the corpus (retail coverage) | 4428 | 1,840,839 | 83.0 % |
-| compared with retail in shadow | 1166 | 72,197 | 3.3 % |
+| compared with retail in shadow | 1165 | 72,192 | 3.3 % |
 | … clean | 1163 | 71,951 | 3.2 % |
-| … diverged | 3 | 246 | 0.0 % |
+| … diverged | 2 | 241 | 0.0 % |
 | reached in shadow, never compared | 160 | 18,442 | 0.8 % |
 | clean under replace | 0 | 0 | 0.0 % |
-| passes in the emulator (lockstep) | 3507 | 207,830 | 9.4 % |
+| passes in the emulator (lockstep) | 3501 | 207,800 | 9.4 % |
 | mismatches in the emulator | 15 | 3,660 | 0.2 % |
 | unsupported by the emulator | 30 | 3,993 | 0.2 % |
 | named in kb/ | 5761 | 2,000,130 | 90.2 % |
@@ -24,7 +24,7 @@
 
 Coverage did not trap 833 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 1735, replace 0, emulator 3519.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 1736, replace 0, emulator 3525.
 
 No passing `corpus --check --port replace:all` batch is on record yet.
 
@@ -47,10 +47,10 @@ Counts of functions; KB = code bytes / 1000.
 | ui_autotrade_window | 24 | 42 | 41 | 1 | 20 | 7 | 7 | 0 | 0 | 27 | 22 | 22 | 9 |
 | ui_letter_settings | 5 | 16 | 15 | 1 | 13 | 3 | 3 | 0 | 0 | 9 | 14 | 14 | 0 |
 | ui_goods_chart | 3 | 40 | 40 | 0 | 26 | 20 | 20 | 0 | 0 | 35 | 38 | 38 | 6 |
-| ui_citizen_stats | 3 | 19 | 19 | 0 | 12 | 3 | 3 | 0 | 0 | 13 | 18 | 18 | 9 |
+| ui_citizen_stats | 3 | 19 | 19 | 0 | 12 | 3 | 3 | 0 | 0 | 12 | 18 | 18 | 9 |
 | ui_convoy_create | 7 | 23 | 23 | 0 | 16 | 3 | 3 | 0 | 0 | 10 | 16 | 16 | 9 |
 | ui_credits | 5 | 31 | 31 | 0 | 12 | 4 | 4 | 0 | 0 | 21 | 13 | 13 | 7 |
-| ui_crew_transfer | 6 | 16 | 16 | 0 | 12 | 2 | 2 | 0 | 0 | 7 | 13 | 13 | 7 |
+| ui_crew_transfer | 6 | 16 | 16 | 0 | 12 | 2 | 2 | 0 | 0 | 6 | 13 | 13 | 7 |
 | debug_window | 48 | 129 | 129 | 0 | 3 | 2 | 2 | 0 | 0 | 33 | 34 | 34 | 2 |
 | ui_dialog_parchment | 9 | 35 | 35 | 0 | 26 | 11 | 11 | 0 | 0 | 24 | 34 | 34 | 12 |
 | debug_dialogs | 9 | 59 | 59 | 0 | 6 | 4 | 4 | 0 | 0 | 46 | 18 | 18 | 2 |
@@ -58,9 +58,9 @@ Counts of functions; KB = code bytes / 1000.
 | ui_game_over | 6 | 30 | 30 | 0 | 15 | 6 | 6 | 0 | 0 | 18 | 25 | 25 | 11 |
 | ui_game_screen | 45 | 64 | 60 | 4 | 45 | 6 | 6 | 0 | 0 | 14 | 51 | 51 | 10 |
 | ui_multiplayer_lobby | 3 | 15 | 14 | 1 | 5 | 3 | 3 | 0 | 0 | 9 | 14 | 14 | 6 |
-| ui_title_screen | 4 | 16 | 16 | 0 | 10 | 4 | 4 | 0 | 0 | 10 | 16 | 16 | 6 |
+| ui_title_screen | 4 | 16 | 16 | 0 | 10 | 4 | 4 | 0 | 0 | 9 | 16 | 16 | 6 |
 | ui_campaign_screen | 6 | 26 | 26 | 0 | 17 | 5 | 5 | 0 | 0 | 14 | 20 | 20 | 7 |
-| ui_load_screen | 22 | 51 | 48 | 3 | 25 | 7 | 7 | 0 | 0 | 24 | 41 | 41 | 14 |
+| ui_load_screen | 22 | 51 | 48 | 3 | 25 | 7 | 7 | 0 | 0 | 23 | 41 | 41 | 14 |
 | ui_menu_screens | 40 | 79 | 76 | 3 | 11 | 3 | 3 | 0 | 0 | 17 | 33 | 33 | 9 |
 | ui_menu_base | 4 | 41 | 41 | 0 | 29 | 17 | 17 | 0 | 0 | 32 | 41 | 41 | 10 |
 | sound_manager | 11 | 44 | 44 | 0 | 34 | 10 | 10 | 0 | 0 | 20 | 38 | 38 | 0 |
@@ -84,8 +84,8 @@ Counts of functions; KB = code bytes / 1000.
 | ui_statistics_chart | 37 | 44 | 44 | 0 | 32 | 5 | 5 | 0 | 0 | 17 | 27 | 27 | 12 |
 | ui_trade_window | 19 | 42 | 41 | 1 | 29 | 9 | 9 | 0 | 0 | 22 | 23 | 23 | 10 |
 | ui_tutorial_screen | 7 | 29 | 29 | 0 | 18 | 6 | 6 | 0 | 0 | 16 | 26 | 26 | 13 |
-| gfx_animation | 8 | 61 | 61 | 0 | 33 | 14 | 13 | 1 | 0 | 42 | 35 | 35 | 9 |
-| ui_buttons_basic | 6 | 74 | 74 | 0 | 27 | 13 | 13 | 0 | 0 | 47 | 54 | 54 | 18 |
+| gfx_animation | 8 | 61 | 61 | 0 | 33 | 13 | 13 | 0 | 0 | 41 | 35 | 35 | 9 |
+| ui_buttons_basic | 6 | 74 | 74 | 0 | 27 | 13 | 13 | 0 | 0 | 46 | 54 | 54 | 18 |
 | ui_texture_button | 3 | 29 | 29 | 0 | 3 | 3 | 3 | 0 | 0 | 17 | 15 | 15 | 0 |
 | ui_view | 5 | 89 | 89 | 0 | 51 | 31 | 31 | 0 | 0 | 62 | 76 | 76 | 34 |
 | gfx_texture_cache | 7 | 53 | 53 | 0 | 22 | 13 | 13 | 0 | 0 | 37 | 31 | 31 | 0 |
@@ -177,11 +177,10 @@ Counts of functions; KB = code bytes / 1000.
 | siege | 31 | 28 | 27 | 1 | 25 | 0 | 0 | 0 | 0 | 6 | 26 | 26 | 14 |
 | siege_paths | 5 | 3 | 3 | 0 | 3 | 0 | 0 | 0 | 0 | 0 | 3 | 3 | 2 |
 
-## Diverged in shadow (3)
+## Diverged in shadow (2)
 
 | va | function | module | class |
 |---|---|---|---|
-| 4ad530 | anim2d_draw_at_origin | gfx_animation | crash |
 | 4b6b80 | ui_screen_on_key_down | ui_screen | ret |
 | 585900 | sprite_overlays_step | gfx_frame_sets | ret |
 

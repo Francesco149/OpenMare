@@ -1,11 +1,21 @@
 """fixes.py — what the decompiler's tree says wrongly about single functions, corrected in the emitted text (emit.py applies it).
 
-{va: (evidence, [(regular expression, replacement[, matches: 1]), ..])}.  Every expression must match that often or the emitter stops: a new export that
+{va: (evidence, [(regular expression, replacement[, matches: 1; None: one or none]), ..])}.  Every expression must match that often or the emitter stops: a new export that
 says it right, or differently, does not pass unnoticed.  Only for what no rule can find; a cause that several functions share belongs into emit.py."""
 
 NAN = r'__builtin_nanf\(""\)'
 
+FLAGS = "`fcomp; fld; fnstsw`: the tree reads status flags nobody set. An export with flags_first() (om_ctree.py) says it itself: then these match nothing"
+
 FIXES = {
+    0x446f20: (FLAGS, [
+        (r"\(v14 \| v15\) != 0", "v78 < v79", None),
+        (r"\(v20 \| v21\) != 0", "!(v66 > v47)", None),
+        (r"\(v26 \| v27\) != 0", "!(v68 > v48)", None),
+        (r"\(v31 \| v32\) != 0", "!(v70 > v47)", None),
+        (r"\(v37 \| v38\) != 0", "!(lpMemb > v48)", None)]),
+    0x52a9e0: (FLAGS, [(r"\(v7 \| v8\) != 0", "yard_quality < 8.0f", None)]),
+    0x52b670: (FLAGS, [(r"\(v33 \| v34\) != 0", "yard_quality < 8.0f", None)]),
     0x4d6780: ("the switch at 0x4d685e (byte table 0x6c0198, five targets) is missing in the tree: how long a letter is kept, by its code", [
         (r"(\w+)->code == 70 \? -1 : (\w+)\[\*\(uint8_t \*\)\((\w+) \+ 57\)\]",
          r"""({
