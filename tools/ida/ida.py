@@ -3,6 +3,7 @@
 
   python3 tools/ida/ida.py export [TARGET ...] [--kb] [--noasm] [--fresh]   # analyse/re-export, fetch
   python3 tools/ida/ida.py fetch  [TARGET ...]                              # re-fetch outputs only
+  python3 tools/ida/ida.py ctree  [TARGET ...] [--kb] [--fresh]             # the syntax trees for tools/port/emit.py (om_ctree.py)
   python3 tools/ida/ida.py status
 
 TARGETs (default: p3 sgl): p3 = Patrician3.exe (the engine, MSVC6 + static MFC/CRT, ImageBase
@@ -32,6 +33,7 @@ TARGETS = {
     "vto": ("Vto.dll", None),
     "gogddraw": ("ddraw.dll", "0d96ff5701edcd98d5dd90988cb545c0649fe64b25fe008ab119a651510f1a0f"),
 }
+CT_FILES = ["ctree.jsonl", "ctypes.json", "cglobals.json", "ctree_log.txt", "ida.log"]
 FILES = ["all_ida.c", "all_ida.asm", "functions_ida.tsv", "data_xrefs.tsv", "strings_ida.tsv",
          "vtables_ida.tsv", "rtti_ida.tsv", "imports_ida.tsv", "fingerprints.jsonl",
          "export_summary.txt", "export_log.txt", "ida.log"]
@@ -52,7 +54,7 @@ def scp_to(local, remote):
 
 def stage(tgts):
     ssh(r"New-Item -ItemType Directory -Force C:\om-ida\out | Out-Null")
-    for f in ("om_ida_export.py", "run_ida.ps1"):
+    for f in ("om_ida_export.py", "om_ctree.py", "run_ida.ps1"):
         scp_to(os.path.join(ROOT, "tools/ida", f), WIN + "\\" + f)
     for t in tgts:
         fn, sha = TARGETS[t]
@@ -80,6 +82,31 @@ def export_one(t, kb_win, noasm):
     return t, ssh(cmd).strip()
 
 
+def ctree_one(t, opts, fresh):
+    """om_ctree.py on its own copy of the database (C:\\om-ida\\ct\\<t>): it pins prototypes, which the text export must not see"""
+    fn = TARGETS[t][0]
+    src, d = "%s\\%s\\%s.i64" % (WIN, t, fn), "%s\\ct\\%s" % (WIN, t)
+    ps = ("New-Item -ItemType Directory -Force '%s' | Out-Null; " % d +
+          ("Remove-Item -ErrorAction SilentlyContinue '%s\\%s.i64'; " % (d, fn) if fresh else "") +
+          "if (-not (Test-Path '%s\\%s.i64')) { Copy-Item '%s' '%s\\%s.i64' }" % (d, fn, src, d, fn))
+    ssh(ps)
+    cmd = ("powershell -NoProfile -ExecutionPolicy Bypass -File %s\\run_ida.ps1 -Exe '%s\\%s.i64' -Out '%s\\out' -Script 'C:\\om-ida\\om_ctree.py'"
+           % (WIN, d, fn, d))
+    if opts:
+        cmd += " -Opts '%s'" % ";".join(opts)
+    out = ssh(cmd).strip()
+    dst = os.path.join(LOCAL, t)
+    os.makedirs(dst, exist_ok=True)
+    for f in CT_FILES:
+        ssh("tar -C '%s\\out' -czf '%s\\out\\%s.tgz' '%s'" % (d, d, f, f), check=False)
+        subprocess.run(["scp", "-q", "-o", "BatchMode=yes", "-o", "LogLevel=ERROR", "win:%s/out/%s.tgz" % (d.replace("\\", "/"), f), dst + "/"], check=False)
+        if os.path.exists(dst + "/" + f + ".tgz"):
+            subprocess.run(["tar", "-C", dst, "-xzf", dst + "/" + f + ".tgz"], check=False)
+            os.remove(dst + "/" + f + ".tgz")
+            os.path.exists(dst + "/" + f) and os.chmod(dst + "/" + f, 0o644)
+    return t, out
+
+
 def fetch(t):
     dst = os.path.join(LOCAL, t)
     os.makedirs(dst, exist_ok=True)
@@ -98,11 +125,12 @@ def fetch(t):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["export", "fetch", "status"])
+    ap.add_argument("cmd", choices=["export", "fetch", "ctree", "status"])
     ap.add_argument("targets", nargs="*")
     ap.add_argument("--kb", action="store_true", help="apply tools/ida/gen_knowledge.py's pack first")
     ap.add_argument("--noasm", action="store_true")
     ap.add_argument("--fresh", action="store_true", help="re-analyse from the binary (drop the cached .i64)")
+    ap.add_argument("--opt", action="append", help="ctree: a raw om_ctree.py option (pins=N, nopin)")
     a = ap.parse_args()
     tgts = a.targets or ["p3", "sgl"]
     for t in tgts:
@@ -111,6 +139,20 @@ def main():
     if a.cmd == "status":
         print(ssh(r"Get-ChildItem C:\om-ida -Recurse -Include *.i64,export_summary.txt | "
                   r"Select FullName,Length,LastWriteTime | ft -AutoSize | Out-String -Width 200"))
+        return
+    if a.cmd == "ctree":
+        stage(tgts)
+        for t in tgts:
+            opts = []
+            if a.kb and t == "p3":
+                kbl = os.path.join(LOCAL, "ctree_kb.%s.json" % t)
+                subprocess.run([sys.executable, os.path.join(ROOT, "tools/port/kb_ida.py"), "-o", kbl], check=True)
+                scp_to(kbl, WIN + "\\ctree_kb.%s.json" % t)
+                scp_to(os.path.join(ROOT, "kb/types.h"), WIN + "\\types.%s.h" % t)
+                opts += ["kb=%s\\ctree_kb.%s.json" % (WIN, t), "types=%s\\types.%s.h" % (WIN, t)]
+            opts += a.opt or []
+            print("[%s] %s" % ctree_one(t, opts, a.fresh))
+            print(open(os.path.join(LOCAL, t, "ctree_log.txt")).read()[-1500:])
         return
     if a.cmd == "export":
         stage(tgts)

@@ -1,0 +1,1379 @@
+#!/usr/bin/env python3
+"""emit.py — Hex-Rays syntax trees (tools/ida/om_ctree.py) + the knowledge base (kb/) → the port's C (src/p3/).
+
+  python3 tools/port/emit.py [--target p3] [--only VA,VA..|A-B] [--out DIR] [--stdout]
+
+Why from the tree: every node carries its operator (signed or unsigned compare / shift / divide), its type and its address, so
+widths, signedness and evaluation order are read, not guessed.  What it guarantees or reports (`emit_report.tsv`):
+  * retail's calling convention and argument bytes on every function (a port function is a drop-in for its address);
+  * data is read in place: every global is `(*(T *)0xVA)` (src/p3/globals.h), so no compiler assumption about object bounds;
+  * a function not ported is an extern that the linker puts at retail's address (tools/port/link_syms.py);
+  * stack variables an escaping address can reach are kept in one struct at retail's offsets;
+  * sibling calls / loads in one expression are evaluated in retail's order (by address), where C leaves it open.
+A function defined in src/p3/manual/*.c (a line `PORT_MANUAL(0xVA)`) is not emitted.
+"""
+import argparse, collections, csv, json, multiprocessing, os, re, sys
+from concurrent.futures import ProcessPoolExecutor
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+EPHE = os.environ.get("OPENMARE_EPHE", "/mnt/ephemeral/openmare")
+IDA = os.environ.get("OPENMARE_IDA_LOCAL", os.path.join(EPHE, "decompiled-ida"))
+CC = {0x80: "THISCALL", 0x50: "STDCALL", 0x70: "FASTCALL", 0x30: "CDECL", 0x40: "CDECL", 0x20: "CDECL", 0x60: "STDCALL"}
+KEYWORDS = set("""auto break case char const continue default do double else enum extern float for goto if inline int long register restrict return short
+signed sizeof static struct switch typedef union unsigned void volatile while asm typeof bool true false near far main errno signal rand srand abs labs
+memcpy memset memcmp memmove strcpy strlen strcat strcmp strncpy strchr strrchr strstr sprintf printf sin cos tan atan atan2 sqrt fabs floor ceil exp log pow
+malloc free calloc realloc exit abort atexit atoi atol time clock tolower toupper isdigit isalpha isspace fopen fclose fread fwrite fseek ftell remove rename
+index y0 y1 yn j0 j1 jn gamma round trunc div ldiv environ stdin stdout stderr unix linux i386""".split())
+
+
+def cid(s):
+    s = re.sub(r"[^A-Za-z0-9_]", "_", s)
+    if not s or s[0].isdigit():
+        s = "_" + s
+    return s
+
+
+# ---------------------------------------------------------------------------------------------------------------- the database
+class DB:
+    def __init__(self, target):
+        d = os.path.join(IDA, target)
+        self.dir, self.target = d, target
+        self.T = json.load(open(os.path.join(d, "ctypes.json")))
+        g = json.load(open(os.path.join(d, "cglobals.json")))
+        self.G = {int(k, 16): v for k, v in g["globals"].items()}
+        self.IMP = {int(k, 16): v for k, v in g["imports"].items()}
+        self.F = {}          # va -> record without the tree
+        self.off = {}
+        with open(os.path.join(d, "ctree.jsonl"), "rb") as f:
+            while True:
+                o = f.tell()
+                l = f.readline()
+                if not l:
+                    break
+                r = json.loads(l)
+                self.off[r["va"]] = o
+                b = r.pop("body", None)
+                r["has"] = b is not None
+                self.F[r["va"]] = r
+        self.kb()
+
+    def rec(self, va):
+        with open(os.path.join(self.dir, "ctree.jsonl"), "rb") as f:
+            f.seek(self.off[va])
+            return json.loads(f.readline())
+
+    def kb(self):
+        self.name, self.doc, self.gtype = {}, {}, {}
+        local = {v["n"] for r in self.F.values() for v in r.get("lvars", [])} | {m["n"] for t in self.T for m in t.get("m", [])}
+        p = os.path.join(ROOT, "kb", "names.tsv" if self.target == "p3" else "names.%s.tsv" % self.target)
+        used = set(KEYWORDS)
+        if os.path.exists(p):
+            for r in csv.DictReader(open(p, encoding="utf-8"), delimiter="\t", quoting=csv.QUOTE_NONE):
+                va, n = int(r["va"], 16), cid(r["name"])
+                if n in used or n in local:
+                    n = "%s_%x" % (n, va)
+                used.add(n)
+                self.name[va] = n
+                self.doc[va] = r.get("doc") or ""
+        for va, r in self.F.items():
+            if va not in self.name:
+                n = r["name"]
+                n = cid(n) if not n.startswith("?") else "lib_%x" % va
+                n = re.sub(r"^sub_[0-9A-F]+$", "f_%x" % va, n)
+                if n in used or n in KEYWORDS:
+                    n = "%s_%x" % (n, va)
+                used.add(n)
+                self.name[va] = n
+        for va, r in self.G.items():
+            if va in self.name:
+                continue
+            n = cid(r["n"]) if r["n"] else ""
+            m = re.match(r"^(dword|word|byte|flt|dbl|qword|unk|off|stru|asc|tbyte|xmmword)_[0-9A-F]+$", n)
+            n = "g_%x" % va if m or not n else "%s_%x" % (n, va)
+            used.add(n)
+            self.name[va] = n
+        for va, r in self.IMP.items():
+            n = "imp_" + cid(r["n"])
+            if n in used or n in local:
+                n = "%s_%x" % (n, va)
+            used.add(n)
+            self.name[va] = n
+
+    def modules(self):
+        """[(lo, hi, name, title, doc)]"""
+        p = os.path.join(ROOT, "kb", "modules.tsv" if self.target == "p3" else "modules.%s.tsv" % self.target)
+        out = []
+        if os.path.exists(p):
+            for r in csv.DictReader(open(p, encoding="utf-8"), delimiter="\t", quoting=csv.QUOTE_NONE):
+                out.append((int(r["va_start"], 16), int(r["va_end"], 16), cid(r["module"]), r.get("title") or "", r.get("doc") or ""))
+        out.sort()
+        return out
+
+
+# ---------------------------------------------------------------------------------------------------------------- C types
+class Types:
+    def __init__(self, T):
+        self.T = T
+        self.need = {}       # struct name -> type index, in first-use order
+        self.blobs = set()
+
+    def k(self, i):
+        return self.T[i]["k"] if i is not None and i >= 0 else "unk"
+
+    def sz(self, i):
+        return self.T[i]["sz"] if i is not None and i >= 0 else 4
+
+    def scalar(self, i):
+        """(kind, size, unsigned) — kind i(nt) f(loat) p(ointer) v(oid) s(truct) a(rray) fn"""
+        if i is None or i < 0:
+            return ("i", 4, 0)
+        t = self.T[i]
+        k = t["k"]
+        if k == "int":
+            return ("i", t["sz"], t["u"]) if t["sz"] in (1, 2, 4, 8) else ("s", t["sz"], 0)
+        if k == "bool":
+            return ("i", t["sz"] if t["sz"] > 0 else 1, 1)
+        if k == "enum":
+            return ("i", t["sz"] if t["sz"] > 0 else 4, 1)
+        if k == "unk":
+            return ("i", t["sz"], 1) if t["sz"] in (1, 2, 4, 8) else ("s", t["sz"], 0)
+        if k == "flt":
+            return ("f", t["sz"], 0)
+        return ({"ptr": "p", "void": "v", "struct": "s", "union": "s", "arr": "a", "func": "fn"}[k], t["sz"], 1)
+
+    def sname(self, i):
+        t = self.T[i]
+        n = cid(t["name"]) if t["name"] else "anon_%d" % i
+        n = re.sub(r"_{2,}", "_", n.replace("$", "")).strip("_") if "$" in t["name"] else n
+        self.need.setdefault(n, i)
+        return n
+
+    def base(self, i):
+        kind, sz, u = self.scalar(i)
+        if kind == "i":
+            return ("u" if u else "") + "int%d_t" % (sz * 8)
+        if kind == "f":
+            return {4: "float", 8: "double"}.get(sz, "long double")
+        if kind == "v":
+            return "void"
+        if i >= 0 and self.T[i]["k"] in ("struct", "union"):
+            return self.T[i]["k"] + " " + self.sname(i)
+        if sz <= 0:
+            return "uint8_t"
+        self.blobs.add(sz)
+        return "blob%d_t" % sz
+
+    def decl(self, i, name="", depth=0):
+        """a C declaration of `name` with type i (name "" = the abstract type)"""
+        if i is None or i < 0:
+            return ("int32_t " + name).rstrip()
+        t = self.T[i]
+        k = t["k"]
+        if k == "ptr":
+            to = t["to"]
+            tk = self.k(to)
+            if tk == "func":
+                return self.fdecl(to, "*" + name, paren=True, depth=depth)
+            if tk == "arr":
+                return self.decl(to, "(*%s)" % name, depth)
+            if tk in ("unk", "int") and self.T[to]["sz"] <= 0:
+                return "void *" + name
+            return self.decl(to, "*" + name, depth)
+        if k == "arr":
+            n = t["n"]
+            return self.decl(t["of"], "%s[%s]" % (name, n if n else ""), depth)
+        if k == "func":
+            return self.fdecl(i, name, depth=depth)
+        b = self.base(i)
+        return (b + " " + name).rstrip()
+
+    def fdecl(self, i, name, paren=False, args=None, depth=0):
+        t = self.T[i]
+        cc = CC.get(t.get("cc", 0x30) & 0xf0, "CDECL")
+        if args is None:
+            a = [self.param(x["t"], depth) for x in t.get("args", [])]
+        else:
+            a = args
+        if (t.get("cc", 0) & 0xf0) == 0x40:
+            a = a + ["..."] if a else ["..."]
+        elif not a:
+            a = ["void"]
+        ccs = "" if cc == "CDECL" else cc + " "
+        nm = ("(%s%s)" % (ccs, name)) if paren else ccs + name
+        r = t.get("ret", -1)
+        return self.decl(r, "%s(%s)" % (nm, ", ".join(a)), depth + 1)
+
+    def param(self, ti, depth=0, name=""):
+        if ti >= 0 and self.T[ti]["k"] == "arr":
+            return self.decl(self.T[ti]["of"], "*" + name, depth)
+        return self.decl(ti, name, depth)
+
+    def same(self, a, b):
+        if a == b:
+            return True
+        if a is None or b is None or a < 0 or b < 0:
+            return False
+        return self.decl(a) == self.decl(b)
+
+
+# ---------------------------------------------------------------------------------------------------------------- one function
+ASG = {"asg": "=", "asgadd": "+=", "asgsub": "-=", "asgmul": "*=", "asgbor": "|=", "asgband": "&=", "asgxor": "^=", "asgshl": "<<=",
+       "asgsshr": ">>=", "asgushr": ">>=", "asgsdiv": "/=", "asgudiv": "/=", "asgsmod": "%=", "asgumod": "%="}
+# op -> (C operator, precedence, required signedness of the operands: None any, 0 signed, 1 unsigned)
+BIN = {"mul": ("*", 13, None), "fmul": ("*", 13, None), "sdiv": ("/", 13, 0), "udiv": ("/", 13, 1), "fdiv": ("/", 13, None), "smod": ("%", 13, 0),
+       "umod": ("%", 13, 1), "add": ("+", 12, None), "sub": ("-", 12, None), "fadd": ("+", 12, None), "fsub": ("-", 12, None), "shl": ("<<", 11, None),
+       "sshr": (">>", 11, 0), "ushr": (">>", 11, 1), "slt": ("<", 10, 0), "ult": ("<", 10, 1), "sle": ("<=", 10, 0), "ule": ("<=", 10, 1),
+       "sgt": (">", 10, 0), "ugt": (">", 10, 1), "sge": (">=", 10, 0), "uge": (">=", 10, 1), "eq": ("==", 9, None), "ne": ("!=", 9, None),
+       "band": ("&", 8, None), "xor": ("^", 7, None), "bor": ("|", 6, None), "land": ("&&", 5, None), "lor": ("||", 4, None)}
+LV = ("var", "obj", "ptr", "idx", "memref", "memptr")
+INT, UINT = ("i", 4, 0), ("i", 4, 1)
+
+
+class Fn:
+    def __init__(self, db, ty, r):
+        self.db, self.ty, self.r = db, ty, r
+        self.va = r["va"]
+        self.lv = r["lvars"]
+        self.issues = []
+        self.callees, self.globals = set(), {}
+        self.used = collections.Counter()
+        self.tmp = 0
+        self.names()
+        self.escape()
+
+    def issue(self, kind, what=""):
+        self.issues.append((kind, what))
+
+    # ---- locals
+    def names(self):
+        used = set(KEYWORDS)
+        self.vn = []
+        for i, v in enumerate(self.lv):
+            n = cid(v["n"]) if v["n"] else "u%d" % i
+            if n in KEYWORDS and n != "this" or n in used or n in ("db",):
+                n = "%s_%d" % (n, i)
+            used.add(n)
+            self.vn.append(n)
+
+    def escape(self):
+        """which locals have their address taken; which must share one frame struct (see the module docstring)"""
+        esc = set()
+        T = self.ty
+
+        def base(e):
+            while e[0] in ("memref", "idx"):
+                if e[0] == "idx" and T.k(e[3][2]) != "arr":
+                    return None
+                e = e[3]
+            return e[3] if e[0] == "var" else None
+
+        def walk(n, ctx):
+            if not isinstance(n, list):
+                return
+            if n and isinstance(n[0], str) and len(n) >= 3:
+                if n[0] == "var":
+                    self.used[n[3]] += 1
+                    if T.k(n[2]) == "arr" and ctx != "idx0":
+                        esc.add(n[3])
+                    return
+                if n[0] == "ref":
+                    b = base(n[3])
+                    if b is not None:
+                        esc.add(b)
+                if n[0] == "idx" and n[3][0] == "var" and T.k(n[3][2]) == "arr":
+                    walk(n[3], "idx0" if n[4][0] == "num" and n[4][3] < max(1, T.T[n[3][2]].get("n", 0)) else "idx")
+                    walk(n[4], None)
+                    return
+                if n[0] == "call" and n[3][0] == "helper" and n[3][3] in ("va_start", "va_arg", "va_copy"):
+                    self.issue("vararg")
+                for c in n[3:]:
+                    walk(c, n[0])
+            else:
+                for c in n:
+                    walk(c, ctx)
+        walk(self.r["body"], None)
+        self.esc = esc
+        self.frame = {}          # var index -> "fr.name"
+        self.clusters = []
+        stk = sorted((v["stk"], i) for i, v in enumerate(self.lv) if "stk" in v and not v.get("arg") and v["n"] != "retaddr")
+        args = sorted((v["stk"], i) for i, v in enumerate(self.lv) if "stk" in v and v.get("arg"))
+        for group, isarg in ((stk, 0), (args, 1)):
+            k, taken = 0, set()
+            while k < len(group):
+                o, i = group[k]
+                big = T.k(self.lv[i]["t"]) in ("struct", "union") or (T.k(self.lv[i]["t"]) == "arr" and T.sz(self.lv[i]["t"]) >= 64)
+                if i not in esc or big:
+                    k += 1
+                    continue
+                run, end = [(o, i)], o + max(self.size(i), 1)
+                j = k + 1
+                while j < len(group) and group[j][0] <= end + 3:
+                    run.append(group[j])
+                    end = max(end, group[j][0] + max(self.size(group[j][1]), 1))
+                    j += 1
+                # variables below the escaping one that overlap it
+                b = k - 1
+                while b >= 0 and group[b][0] + self.size(group[b][1]) > o and group[b][1] not in taken:
+                    run.insert(0, group[b])
+                    b -= 1
+                if len(run) > 1:
+                    taken |= {x[1] for x in run}
+                    self.clusters.append((run, end, isarg))
+                k = j
+        for c, (run, end, isarg) in enumerate(self.clusters):
+            fr = ("args%d" if isarg else "fr%d") % c
+            for o, i in run:
+                self.frame[i] = "%s.%s" % (fr, self.vn[i])
+
+    def size(self, i):
+        s = self.ty.sz(self.lv[i]["t"])
+        return s if s > 0 else self.lv[i]["w"]
+
+    def var(self, i):
+        return self.frame.get(i, self.vn[i])
+
+    # ---- expressions: return (text, precedence, C type tuple as `scalar`)
+    def p(self, t, prec):
+        return t[0] if t[1] >= prec else "(" + t[0] + ")"
+
+    def cast(self, ti, e, text=None):
+        return "(%s)%s" % (self.ty.decl(ti), text or self.p(e, 14))
+
+    def coerce(self, e, want, t):
+        """text of e such that its C type has the size and signedness `want` = (kind, size, unsigned)"""
+        have = t[2]
+        if have[0] == "p" and want[0] == "i":
+            return ("(%sint32_t)%s" % ("u" if want[2] else "", self.p(t, 14)), 14, want)
+        if have[0] == "i" and want[0] == "i" and (have[1], have[2]) != (want[1], want[2]):
+            return ("(%sint%d_t)%s" % ("u" if want[2] else "", want[1] * 8, self.p(t, 14)), 14, want)
+        return t
+
+    def val(self, e):
+        """the expression with the integer type its node says (what a widening, a compare or a division looks at)"""
+        t = self.e(e)
+        n = self.ty.scalar(e[2])
+        if n[0] == "i" and t[2][0] == "i" and n[1] >= 4 and (t[2][1], t[2][2]) != (n[1], n[2]):
+            if t[2][1] < 4 and n[1] == 4:      # promoted by C as retail extended it
+                return t
+            return self.coerce(e, n, t)
+        return t
+
+    @staticmethod
+    def promote(s):
+        return INT if s[0] == "i" and s[1] < 4 else s
+
+    def usual(self, a, b):
+        if a[0] == "f" or b[0] == "f":
+            return max((x for x in (a, b) if x[0] == "f"), key=lambda x: x[1])
+        if a[0] == "p":
+            return a
+        if b[0] == "p":
+            return b
+        a, b = self.promote(a), self.promote(b)
+        if a[1] == b[1]:
+            return ("i", a[1], a[2] | b[2])
+        return a if a[1] > b[1] else b
+
+    def has(self, e, kinds):
+        if not isinstance(e, list):
+            return False
+        if e and isinstance(e[0], str) and len(e) >= 3:
+            if e[0] == "call" and "call" in kinds and e[3][0] != "helper":
+                return True
+            if e[0] in kinds and e[0] != "call":
+                return True
+            if e[0] in ("ref",):
+                b = e[3]
+                return self.has(b[3], kinds) if b[0] in ("ptr", "memptr") else any(self.has(c, kinds) for c in b[3:])
+            return any(self.has(c, kinds) for c in e[3:])
+        return any(self.has(c, kinds) for c in e)
+
+    WRITES = ("call", "preinc", "predec", "postinc", "postdec") + tuple(ASG)
+    READS = ("ptr", "idx", "obj", "memptr")
+
+    def lastea(self, e):
+        m = 0
+        if isinstance(e, list):
+            if e and isinstance(e[0], str) and len(e) >= 3:
+                m = e[1] if isinstance(e[1], int) and self.va <= e[1] else 0
+                if e[0] == "call":
+                    return m
+            for c in e:
+                if isinstance(c, list):
+                    m = max(m, self.lastea(c))
+        return m
+
+    def sequence(self, items, rtl):
+        """items = sibling operands.  When one has side effects and another reads or writes memory, their order matters and C leaves
+        it open: return {index: temp name} + the statements that evaluate them in retail's order"""
+        eff = [self.has(x, self.WRITES) for x in items]
+        if not any(eff):
+            return {}, []
+        rd = [f or self.has(x, self.READS) or (x[0] == "var" and any(self.writes_var(y, x[3]) for y in items if y is not x)) for x, f in zip(items, eff)]
+        if sum(rd) < 2:
+            return {}, []
+        idx = [i for i in range(len(items)) if rd[i]]
+        order = list(reversed(idx)) if rtl else idx
+        ea = {i: self.lastea(items[i]) for i in idx}
+        if all(ea.values()) and len(set(ea.values())) == len(ea):
+            order = sorted(idx, key=lambda i: ea[i])
+        names, out = {}, []
+        for i in order:
+            t = self.e(items[i])
+            self.tmp += 1
+            n = "t%d" % self.tmp
+            names[i] = n
+            out.append("%s = %s;" % (self.tdecl(items[i], t, n), t[0]))
+        return names, out
+
+    def writes_var(self, e, v):
+        if not isinstance(e, list):
+            return False
+        if e and isinstance(e[0], str) and len(e) >= 4 and (e[0] in ASG or e[0] in ("preinc", "predec", "postinc", "postdec")) and \
+                e[3][0] == "var" and e[3][3] == v:
+            return True
+        return any(self.writes_var(c, v) for c in e if isinstance(c, list))
+
+    def tdecl(self, e, t, n):
+        k = t[2]
+        if k[0] == "i":
+            return "%sint%d_t %s" % ("u" if k[2] else "", k[1] * 8, n)
+        if k[0] == "f":
+            return "long double " + n
+        if self.ty.k(e[2]) == "arr":
+            return self.ty.decl(self.ty.T[e[2]]["of"], "*" + n)
+        if self.ty.k(e[2]) == "func":
+            return "void *" + n
+        return self.ty.decl(e[2], n)
+
+    def num(self, v, ti):
+        k, sz, u = self.ty.scalar(ti)
+        if k == "p":
+            if v in self.db.F and v in self.db.name:
+                self.callees.add(v)
+                return ("(%s)%s" % (self.ty.decl(ti), self.db.name[v]), 14, (k, 4, 1))
+            return ("(%s)%s" % (self.ty.decl(ti), hex(v & 0xffffffff) if v > 9 else v), 14, (k, 4, 1)) if v else ("0", 16, INT)
+        sz = max(sz, 1)
+        v &= (1 << (8 * sz)) - 1
+        if not u and v >> (8 * sz - 1):
+            v -= 1 << (8 * sz)
+        if sz == 8:
+            return ("%s%s" % (hex(v) if abs(v) > 0xffff else v, "ull" if u else "ll"), 16 if v >= 0 else 14, ("i", 8, u))
+        if v == -0x80000000:
+            return ("(int32_t)0x80000000", 14, INT)
+        s = hex(v) if abs(v) > 0xffff and not self.round10(v) else str(v)
+        if u and sz == 4:
+            return (s + "u", 16, UINT)
+        return (s, 16 if v >= 0 else 14, INT)
+
+    @staticmethod
+    def round10(v):
+        return v % 1000 == 0
+
+    def glob(self, ea, ti):
+        db = self.db
+        if ea in db.F:
+            self.callees.add(ea)
+            return (db.name[ea], 16, ("fn", 4, 1))
+        self.globals[ea] = None
+        g = db.G.get(ea)
+        if g is None or g["code"] and ea not in db.IMP:
+            self.issue("code address", hex(ea))
+            return ("((void *)%#x)" % ea, 16, ("p", 4, 1))
+        gt = db.gt(ea) if hasattr(db, "gt") else g["t"]
+        n = db.name[ea]
+        if ea in db.IMP:
+            return (n, 16, ("p", 4, 1))
+        if ti >= 0 and self.ty.same(ti, gt):
+            return (n, 16, self.ty.scalar(ti))
+        if self.ty.k(ti) == "arr":
+            return ("(*(%s)&%s)" % (self.ty.decl(ti, "(*)") if 0 else self.arrptr(ti), n), 16, self.ty.scalar(ti))
+        return ("*(%s *)&%s" % (self.ty.decl(ti), n) if self.ty.k(ti) not in ("func",) else n, 14, self.ty.scalar(ti))
+
+    def arrptr(self, ti):
+        return self.ty.decl(ti, "(*)")
+
+    def lvalue(self, e):
+        return e[0] in LV or (e[0] == "cast" and False)
+
+    def e(self, e):
+        op, ea, ti = e[0], e[1], e[2]
+        ty = self.ty
+        nt = ty.scalar(ti)
+        if op == "var":
+            i = e[3]
+            t = ty.scalar(self.lv[i]["t"])
+            if not ty.same(ti, self.lv[i]["t"]) and ti >= 0 and ty.k(ti) != "arr" and ty.sz(ti) != ty.sz(self.lv[i]["t"]):
+                return ("*(%s *)&%s" % (ty.decl(ti), self.var(i)), 14, nt)
+            return (self.var(i), 16, t)
+        if op == "num":
+            return self.num(e[3], ti)
+        if op == "fnum":
+            return self.fnum(e)
+        if op == "str":
+            self.issue("inline string")
+            return (json.dumps(e[3]), 16, ("p", 4, 1))
+        if op == "obj":
+            return self.glob(e[3], ti)
+        if op == "cast":
+            return self.ecast(e)
+        if op == "ref":
+            x = e[3]
+            if x[0] == "obj" and (x[3] in self.db.F or x[3] in self.db.IMP):
+                return self.glob(x[3], x[2])
+            t = self.e(x)
+            s = "&" + self.p(t, 14)
+            if s.startswith("&*(") and s.endswith(")") is False:
+                pass
+            return (s, 14, ("p", 4, 1))
+        if op == "ptr":
+            t = self.e(e[3])
+            xt = e[3][2]
+            if t[2][0] != "p" and t[2][0] != "a" or ty.k(xt) == "ptr" and (ty.k(ty.T[xt]["to"]) == "void" or ty.scalar(ty.T[xt]["to"])[0] == "s" and nt[0] != "s"):
+                return ("*(%s)%s" % (self.pt(ti), self.p(t, 14)), 14, nt)
+            return ("*" + self.p(t, 14), 14, nt)
+        if op == "idx":
+            a = self.p(self.e(e[3]), 15)
+            if ty.scalar(e[3][2])[0] not in ("p", "a"):
+                a = "((%s)%s)" % (self.pt(ti), self.p(self.e(e[3]), 14))
+            return ("%s[%s]" % (a, self.e(e[4])[0]), 15, nt)
+        if op in ("memref", "memptr"):
+            return self.member(e, nt)
+        if op == "call":
+            return self.call(e)
+        if op in ASG:
+            return self.assign(e)
+        if op in BIN:
+            return self.binary(e)
+        if op in ("preinc", "predec", "postinc", "postdec"):
+            x = e[3]
+            t = (self.helper(x, lhs=True), 15, ty.scalar(x[2])) if x[0] == "call" and x[3][0] == "helper" else self.e(x)
+            c = "++" if op.endswith("inc") else "--"
+            return (c + self.p(t, 14), 14, t[2]) if op.startswith("pre") else (self.p(t, 15) + c, 15, t[2])
+        if op in ("neg", "fneg", "bnot"):
+            t = self.e(e[3])
+            return (("~" if op == "bnot" else "-") + (self.p(t, 15) if not t[0].startswith("-") else "(" + t[0] + ")"), 14, self.promote(t[2]))
+        if op == "lnot":
+            return ("!" + self.p(self.e(e[3]), 14), 14, INT)
+        if op == "tern":
+            a, b, c = self.e(e[3]), self.val(e[4]), self.val(e[5])
+            r = self.usual(b[2], c[2]) if b[2][0] in "ifp" and c[2][0] in "ifp" else nt
+            bs, cs = b[0], self.p(c, 3)
+            if (b[2][0] == "p") != (c[2][0] == "p"):
+                bs, cs = self.cast(ti, b), self.cast(ti, c)
+                r = nt
+            return ("%s ? %s : %s" % (self.p(a, 4), bs, cs), 3, r)
+        if op == "comma":
+            b = self.e(e[4])
+            return ("%s, %s" % (self.p(self.e(e[3]), 1), self.p(b, 1)), 1, b[2])
+        if op == "sizeof":
+            return ("%d" % ty.sz(e[3][2]), 16, UINT)
+        if op == "empty":
+            return ("", 16, INT)
+        if op == "type":
+            return (ty.decl(ti), 16, INT)
+        if op == "helper":
+            self.issue("helper value", e[3])
+            return (cid(e[3]), 16, INT)
+        self.issue("op", op)
+        return ("/* ? %s */ 0" % op, 16, INT)
+
+    def pt(self, ti):
+        """the type `pointer to ti`"""
+        k = self.ty.k(ti)
+        if k == "func":
+            return self.ty.fdecl(ti, "*", paren=True)
+        if k == "arr":
+            return self.ty.decl(ti, "(*)")
+        return self.ty.decl(ti, "*")
+
+    def fnum(self, e):
+        s = re.sub(r"[\x01\x02].", "", e[4]) if isinstance(e[4], str) else repr(e[4])
+        k = ("f", e[3], 0)
+        if len(e) > 5 and e[5] is not None:       # the exact value
+            v = float.fromhex(e[5])
+            s = repr(v)
+            if e[3] == 4:
+                import struct
+                for d in range(6, 10):
+                    c = "%.*g" % (d, v)
+                    if struct.unpack("f", struct.pack("f", float(c)))[0] == v:
+                        s = c
+                        break
+                else:
+                    self.issue("float constant", e[5])
+        if not re.search(r"[.eEnx]", s):
+            s += ".0"
+        return (s + ("f" if e[3] == 4 else ""), 16 if not s.startswith("-") else 14, k)
+
+    def ecast(self, e):
+        ti, x = e[2], e[3]
+        ty = self.ty
+        nt, xt = ty.scalar(ti), ty.scalar(x[2])
+        if nt[0] == "i" and xt[0] == "f":
+            t = self.e(x)
+            return ("(%s)F2I(%s)" % (ty.decl(ti), t[0]), 14, nt)
+        if nt[0] in ("s", "a"):
+            t = self.e(x)
+            if self.lvalue(x):
+                return ("*(%s)&%s" % (self.pt(ti), self.p(t, 14)), 14, nt)
+            return ("BITCAST(%s, %s)" % (ty.decl(ti), t[0]), 15, nt)
+        if xt[0] == "s" and x[0] != "call":
+            t = self.e(x)
+            return ("*(%s)&%s" % (self.pt(ti), self.p(t, 14)), 14, nt)
+        t = self.val(x)
+        if nt[0] == "f" and t[2][0] == "p":
+            self.issue("pointer to float")
+        if nt == t[2] and nt[0] == "i":
+            return t
+        if nt[0] == "v":
+            return ("(void)" + self.p(t, 14), 14, nt)
+        return ("(%s)%s" % (ty.decl(ti), self.p(t, 14)), 14, nt)
+
+    def member(self, e, nt):
+        x, m = e[3], e[4]
+        ty = self.ty
+        st = x[2]
+        if e[0] == "memptr":
+            st = ty.T[st]["to"] if ty.k(st) == "ptr" else -1
+        t = self.e(x)
+        if ty.k(st) not in ("struct", "union"):
+            self.issue("member of non-struct")
+            return ("0", 16, INT)
+        s = ty.T[st]
+        if s["k"] == "union":
+            mm = s["m"][m] if m < len(s["m"]) else None
+        else:
+            mm = next((q for q in s["m"] if q["o"] == m and ty.same(q["t"], e[2])), None) or next((q for q in s["m"] if q["o"] == m), None)
+        if mm is None:
+            self.issue("no member", "%s+%#x" % (s["name"], m))
+            return ("*(%s)((uint8_t *)%s%s + %d)" % (self.pt(e[2]), "" if e[0] == "memptr" else "&", self.p(t, 14), m), 14, nt)
+        n = member_name(s, mm)
+        if t[1] < 15 or (e[0] == "memptr" and t[2][0] != "p"):
+            t = ("(%s)" % t[0], 16, t[2])
+        return ("%s%s%s" % (t[0], "->" if e[0] == "memptr" else ".", n), 15, nt)
+
+    def assign(self, e):
+        op, x, y = e[0], e[3], e[4]
+        ty = self.ty
+        c = ASG[op]
+        # a helper on the left: LOBYTE(v) = ..
+        if x[0] == "call":
+            l = (self.helper(x, lhs=True), 15, ty.scalar(x[2]))
+        else:
+            l = self.e(x)
+        lt = l[2]
+        if op in ("asgsshr", "asgushr", "asgsdiv", "asgudiv", "asgsmod", "asgumod"):
+            want = 1 if op in ("asgushr", "asgudiv", "asgumod") else 0
+            b = {"asgsshr": "sshr", "asgushr": "ushr", "asgsdiv": "sdiv", "asgudiv": "udiv", "asgsmod": "smod", "asgumod": "umod"}[op]
+            if lt[0] != "i" or lt[2] != want or (op not in ("asgsshr", "asgushr") and self.promote(self.val(y)[2])[2] != want) or lt[1] < 4:
+                r = self.binary([b, e[1], x[2], x, y])
+                return ("%s = %s" % (l[0], r[0]), 2, lt)
+        r = self.val(y) if (ty.sz(y[2]) or 4) < (lt[1] or 4) or lt[0] == "f" else self.e(y)
+        if op == "asg":
+            if lt[0] == "s":
+                if ty.same(x[2], y[2]):
+                    return ("%s = %s" % (l[0], self.p(r, 2)), 2, lt)
+                if self.lvalue(y):
+                    return ("%s = *(%s)&%s" % (l[0], self.pt(x[2]), self.p(r, 14)), 2, lt)
+                self.issue("struct assign")
+            if lt[0] == "i" and r[2][0] == "f":
+                r = ("(%s)F2I(%s)" % (ty.decl(x[2]), r[0]), 14, lt)
+                self.issue("implicit float to int")
+            elif lt[0] == "f" and r[2][0] == "p":
+                self.issue("pointer to float")
+            elif (lt[0] == "p") != (r[2][0] in ("p", "a", "fn")) and r[0] != "0" or lt[0] == "p" and not ty.same(x[2], y[2]):
+                r = (self.cast(x[2], r), 14, lt)
+        if self.has(x, ("call",)) and self.has(y, ("call", "obj", "ptr")) or (self.has(y, ("call",)) and x[0] in ("ptr", "idx", "memptr") and self.has(x[3:], ("ptr", "obj", "memptr", "idx"))):
+            # `*p = f()`: is p read before or after the call?  by address
+            pe, ce = self.lastea(x[3:]), self.callea(y)
+            if pe and ce and pe < ce and op == "asg" and lt[0] in "ipf":
+                self.tmp += 1
+                n = "t%d" % self.tmp
+                return ("({ %s = &%s; *%s = %s; })" % (ty.decl(x[2], "*" + n), self.p(l, 14), n, self.p(r, 2)), 16, lt)
+            if pe and ce and pe > ce and op == "asg" and lt[0] in "ipf":
+                self.tmp += 1
+                n = "t%d" % self.tmp
+                return ("({ %s = %s; %s = %s; })" % (self.tdecl(y, r, n), r[0], l[0], n), 16, lt)
+        return ("%s %s %s" % (l[0], c, self.p(r, 2)), 2, lt)
+
+    def callea(self, e):
+        m = 0
+        if isinstance(e, list):
+            if e and isinstance(e[0], str) and len(e) >= 3 and e[0] == "call" and e[3][0] != "helper":
+                m = e[1]
+            for c in e:
+                if isinstance(c, list):
+                    m = max(m, self.callea(c))
+        return m
+
+    def binary(self, e):
+        op, x, y = e[0], e[3], e[4]
+        c, prec, sign = BIN[op]
+        ty = self.ty
+        nt = ty.scalar(e[2])
+        if op in ("land", "lor"):
+            a, b = self.e(x), self.e(y)
+            sa = "(%s)" % a[0] if a[1] < prec or (op == "lor" and a[1] == 5) else a[0]
+            sb = "(%s)" % b[0] if b[1] < prec + 1 or (op == "lor" and b[1] == 5) else b[0]
+            return ("%s %s %s" % (sa, c, sb), prec, INT)
+        pre = []
+        nm, pre = self.sequence([x, y], rtl=False)
+
+        def operand(i, q):
+            if i in nm:
+                t = self.e(q)
+                return (nm[i], 16, t[2] if t[2][0] != "f" else ("f", 12, 0))
+            return self.val(q)
+        a, b = operand(0, x), operand(1, y)
+        pa, pb = a[2][0] in ("p", "a", "fn"), b[2][0] in ("p", "a", "fn")
+        cmp = op in ("eq", "ne") or prec == 10
+        res = None
+        if cmp:
+            if pa != pb and (a[0] != "0" and b[0] != "0" or prec == 10):
+                if pa:
+                    a = ("(uint32_t)" + self.p(a, 14), 14, UINT)
+                else:
+                    b = ("(uint32_t)" + self.p(b, 14), 14, UINT)
+            elif pa and pb and not ty.same(x[2], y[2]):
+                a = ("(uint32_t)" + self.p(a, 14), 14, UINT)
+                b = ("(uint32_t)" + self.p(b, 14), 14, UINT)
+            res = INT
+        elif op in ("add", "sub"):
+            if pa and pb:
+                res = INT
+                if not ty.same(x[2], y[2]):
+                    self.issue("pointer difference of different types")
+            elif pa or pb:
+                res = ("p", 4, 1)
+                q = x[2] if pa else y[2]
+                if ty.k(q) == "arr":
+                    pass
+            if nt[0] == "i" and (pa or pb) and not (pa and pb):
+                self.issue("int result of pointer arithmetic")
+        elif pa or pb:
+            if pa:
+                a = ("(uint32_t)" + self.p(a, 14), 14, UINT)
+            if pb:
+                b = ("(uint32_t)" + self.p(b, 14), 14, UINT)
+        if op in ("shl", "sshr", "ushr"):
+            lt = self.promote(a[2])
+            if sign is not None and (lt[2] != sign or a[2][1] < 4 and a[2][2] == 0 and sign == 1):
+                sz = max(4, a[2][1])
+                a = ("(%sint%d_t)%s" % ("u" if sign else "", sz * 8, self.p(a, 14)), 14, ("i", sz, sign))
+                lt = a[2]
+            if nt[0] == "i" and nt[1] == 8 and lt[1] == 4:
+                a = ("(%sint64_t)%s" % ("u" if nt[2] else "", self.p(a, 14)), 14, nt)
+                lt = nt
+            res = lt
+        elif sign is not None and a[2][0] == "i" and b[2][0] == "i":
+            u = self.usual(a[2], b[2])
+            if u[2] != sign:
+                w = ("i", u[1], sign)
+                num = lambda t: re.match(r"^\d+u?$", t[0]) or re.match(r"^0x[0-9a-f]+u?$", t[0])
+                if not (num(a)):
+                    a = ("(%sint%d_t)%s" % ("u" if sign else "", u[1] * 8, self.p(a, 14)), 14, w)
+                elif sign == 0:
+                    a = (a[0].rstrip("u"), a[1], INT)
+                if not (num(b)):
+                    b = ("(%sint%d_t)%s" % ("u" if sign else "", u[1] * 8, self.p(b, 14)), 14, w)
+                elif sign == 0:
+                    b = (b[0].rstrip("u"), b[1], INT)
+                if self.usual(a[2], b[2])[2] != sign:
+                    a = ("(%sint%d_t)%s" % ("u" if sign else "", u[1] * 8, self.p(a, 14)), 14, w)
+        if res is None:
+            res = self.usual(a[2], b[2]) if a[2][0] in "ifp" and b[2][0] in "ifp" else nt
+        if nt[0] == "i" and nt[1] == 8 and res[0] == "i" and res[1] == 4 and op in ("mul", "add", "sub"):
+            a = ("(%sint64_t)%s" % ("u" if a[2][2] else "", self.p(a, 14)), 14, ("i", 8, a[2][2]))
+            res = ("i", 8, nt[2])
+        noassoc = op not in ("add", "mul", "band", "bor", "xor")
+        s = "%s %s %s" % (self.p(a, prec if prec not in (6, 7, 8, 9, 10, 11) or a[1] == prec and prec in (6, 7, 8) else prec + 1),
+                          c, self.p(b, prec + 1 if noassoc or b[1] != prec else prec))
+        if prec in (6, 7, 8):     # & ^ | : parenthesise anything but themselves and unary / postfix
+            s = "%s %s %s" % (a[0] if a[1] >= 14 or a[1] == prec else "(%s)" % a[0], c, b[0] if b[1] >= 14 else "(%s)" % b[0])
+        if pre:
+            return ("({ %s %s; })" % (" ".join(pre), s), 16, res)
+        return (s, prec, res)
+
+    # ---- calls
+    def call(self, e):
+        x, args = e[3], e[4]
+        ty = self.ty
+        if x[0] == "helper":
+            h = self.helper(e)
+            if ty.scalar(e[2])[0] == "p" and x[3] in ("NtCurrentTeb", "alloca"):
+                h = "((%s)%s)" % (ty.decl(e[2]), h)
+            return (h, 15 if not h.startswith("(") or h.startswith("((") else 14, self.hres(e))
+        nt = ty.scalar(e[2])
+        ft, direct = None, None
+        if x[0] == "obj" and x[3] in self.db.F:
+            direct = x[3]
+            ft = self.db.F[direct].get("type")
+            fn = self.db.name[direct]
+            self.callees.add(direct)
+        elif x[0] == "obj" and x[3] in self.db.IMP:
+            fn = self.db.name[x[3]]
+            self.globals[x[3]] = None
+            ft = self.db.IMP[x[3]]["t"]
+            if ty.k(ft) == "ptr":
+                ft = ty.T[ft]["to"]
+        else:
+            ft = x[2]
+            if ty.k(ft) == "ptr":
+                ft = ty.T[ft]["to"]
+            t = self.e(x)
+            if x[0] == "ptr" and ty.k(x[2]) == "ptr":
+                fn = "(%s)" % t[0]
+            else:
+                fn = "(%s)" % t[0]
+        f = ty.T[ft] if ft is not None and ty.k(ft) == "func" else None
+        if f is None and e[6] >= 0 and ty.k(e[6]) == "func":
+            f = ty.T[e[6]]
+        params = [p["t"] for p in f["args"]] if f else None
+        va = bool(f) and (f["cc"] & 0xf0) == 0x40
+        if params is None:
+            self.issue("untyped call", hex(e[1]))
+        elif len(args) != len(params) and not (va and len(args) >= len(params)):
+            self.issue("argument count", "%s: %d given, %d taken @%x" % (fn[:40], len(args), len(params), e[1]))
+            if len(args) > len(params):
+                args = args[:len(params)]
+        nm, pre = self.sequence(args, rtl=True) if len(args) > 1 else ({}, [])
+        out = []
+        for i, a in enumerate(args):
+            if i in nm:
+                t = self.e(a)
+                t = (nm[i], 16, t[2])
+            else:
+                t = None
+            if params is not None and i < len(params):
+                out.append(self.arg(a, t, params[i]))
+            else:
+                t = t or self.val(a)
+                out.append(self.p(t, 2))
+        if params is not None:
+            for i in range(len(args), len(params)):
+                out.append("0 /* not passed */")
+        s = "%s(%s)" % (fn, ", ".join(out))
+        rt = ty.scalar(f["ret"]) if f and f.get("ret", -1) >= 0 else nt
+        if rt[0] == "v" and nt[0] not in ("v",):
+            self.issue("result of a void function", hex(e[1]))
+            if direct is None:
+                rt = nt
+            else:
+                s = "((%s)%s)(%s)" % (self.callty(e, direct), fn, ", ".join(out))
+                rt = nt
+        if rt[0] == "p" and f and not ty.same(f["ret"], e[2]) and ty.scalar(e[2])[0] == "p":
+            s = "(%s)%s" % (ty.decl(e[2]), s)
+            if not pre:
+                return (s, 14, rt)
+        if pre:
+            return ("({ %s %s; })" % (" ".join(pre), s), 16, rt)
+        return (s, 15, rt)
+
+    def callty(self, e, direct):
+        f = dict(self.ty.T[self.db.F[direct]["type"]])
+        f["ret"] = e[2]
+        self.ty.T.append(f)
+        r = self.ty.fdecl(len(self.ty.T) - 1, "*", paren=True)
+        self.ty.T.pop()
+        return r
+
+    def arg(self, a, t, pt):
+        ty = self.ty
+        ps = ty.scalar(pt)
+        t = t or (self.val(a) if ps[0] in "if" else self.e(a))
+        h = t[2]
+        if ps[0] == "i" and h[0] == "f":
+            self.issue("float argument as int")
+            return "F2BITS(%s)" % t[0]
+        if ps[0] == "f" and h[0] in "ip":
+            self.issue("int argument as float")
+            return "I2BITS(%s)" % t[0]
+        if ps[0] in ("s", "a") or h[0] == "s":
+            if ps[0] != h[0]:
+                if self.lvalue(a):
+                    return "*(%s)&%s" % (self.pt(pt), self.p(t, 14))
+                self.issue("struct argument")
+            return self.p(t, 2)
+        if (ps[0] == "p") != (h[0] in ("p", "a", "fn")) and t[0] != "0" or ps[0] == "p" and not ty.same(pt, a[2]):
+            return self.cast(pt, t)
+        return self.p(t, 2)
+
+    def hres(self, e):
+        n = e[3][3]
+        r = {"LOBYTE": ("i", 1, 1), "HIBYTE": ("i", 1, 1), "LOWORD": ("i", 2, 1), "HIWORD": ("i", 2, 1), "LODWORD": UINT, "HIDWORD": UINT, "SLOBYTE": ("i", 1, 0),
+             "SHIBYTE": ("i", 1, 0), "SLOWORD": ("i", 2, 0), "SHIWORD": ("i", 2, 0), "SLODWORD": INT, "SHIDWORD": INT, "COERCE_FLOAT": ("f", 4, 0),
+             "COERCE_DOUBLE": ("f", 8, 0), "COERCE_UNSIGNED_INT": UINT, "COERCE_UNSIGNED_INT64": ("i", 8, 1), "strlen": UINT, "__PAIR64__": ("i", 8, 1),
+             "__SPAIR64__": ("i", 8, 0), "__PAIR32__": UINT, "abs32": INT, "__OFSUB__": INT, "__OFADD__": INT, "__CFADD__": INT, "__CFSUB__": INT}
+        if n in r:
+            return r[n]
+        m = re.match(r"^(S?)(BYTE|WORD)(\d)$", n)
+        if m:
+            return ("i", 1 if m.group(2) == "BYTE" else 2, 0 if m.group(1) else 1)
+        return self.ty.scalar(e[2])
+
+    def helper(self, e, lhs=False):
+        n, args = e[3][3], e[4]
+        ty = self.ty
+        a0 = args[0] if args else None
+        m = re.match(r"^(S?)(LO|HI)(BYTE|WORD|DWORD)$", n) or re.match(r"^(S?)(BYTE|WORD)(\d)$", n)
+        if m:
+            g = m.groups()
+            s, unit, idx = (g[0], g[2], g[1]) if g[1] in ("LO", "HI") else (g[0], g[1], int(g[2]))
+            b = {"BYTE": 1, "WORD": 2, "DWORD": 4}[unit]
+            ct = "%sint%d_t" % ("" if s else "u", b * 8)
+            xt = ty.scalar(a0[2])
+            sz = xt[1] if xt[1] > 0 else 4
+            k = 0 if idx == "LO" else sz // b - 1 if idx == "HI" else idx
+            inner = a0
+            while inner[0] == "cast" and ty.sz(inner[2]) == ty.sz(inner[3][2]) and not lhs:
+                break
+            t = self.e(a0)
+            if lhs:
+                if not self.lvalue(a0):
+                    self.issue("helper lvalue", n)
+                return "((%s *)&%s)[%d]" % (ct, self.p(t, 14), k)
+            if xt[0] in ("f", "s", "a"):
+                if self.lvalue(a0):
+                    return "((%s *)&%s)[%d]" % (ct, self.p(t, 14), k)
+                self.tmp += 1
+                tn = "t%d" % self.tmp
+                return "({ %s = %s; ((%s *)&%s)[%d]; })" % (ty.decl(a0[2], tn), t[0], ct, tn, k)
+            if k == 0:
+                return "(%s)%s" % (ct, self.p(t, 14))
+            return "(%s)((uint%d_t)%s >> %d)" % (ct, max(sz, 4) * 8, self.p(t, 14), 8 * b * k)
+        if n in ("COERCE_FLOAT", "COERCE_DOUBLE", "COERCE_UNSIGNED_INT", "COERCE_UNSIGNED_INT64", "COERCE_INT"):
+            return "%s(%s)" % (n, self.e(a0)[0])
+        if n in ("memset", "qmemcpy", "memcpy", "strcpy", "strlen", "memset32", "strcat", "memcmp", "strcmp", "memset16"):
+            out = []
+            for i, a in enumerate(args):
+                t = self.val(a)
+                out.append(self.p(t, 2))
+            return "P3_%s(%s)" % (n, ", ".join(out))
+        if n in ("__PAIR64__", "__SPAIR64__", "__PAIR32__", "__OFSUB__", "__OFADD__", "__CFADD__", "__CFSUB__", "abs32", "__ROL4__", "__ROR4__", "__ROR2__", "__ROL2__", "__ROL1__",
+                 "__ROR1__", "NtCurrentTeb", "alloca", "abs64", "bswap32", "_byteswap_ulong"):
+            out = []
+            for a in args:
+                t = self.val(a)
+                if ty.scalar(a[2])[1] < 4 and n.startswith(("__OF", "__CF", "__RO")):
+                    t = ("(%s)%s" % (ty.decl(a[2]), self.p(t, 14)), 14, t[2])
+                out.append(t[0])
+            return "%s(%s)" % (n, ", ".join(out))
+        if n in ("va_start", "va_copy"):
+            return "%s(%s)" % (n, ", ".join(self.e(a)[0] for a in args))
+        if n == "va_arg":
+            return "va_arg(%s, %s)" % (self.e(args[0])[0], ty.decl(e[2]))
+        self.issue("helper", n)
+        return "%s(%s)" % (cid(n), ", ".join(self.val(a)[0] for a in args))
+
+    # ---- statements
+    def block(self, s, ind):
+        """the statement as the body of a control statement: list of lines, braces included when needed"""
+        if s is None:
+            return [ind + "    ;"]
+        if s[0] == "block":
+            body = []
+            for c in s[3]:
+                body += self.s(c, ind + "    ")
+            return body or [ind + "    ;"]
+        return self.s(s, ind + "    ")
+
+    def s(self, s, ind):
+        op, ea, lab = s[0], s[1], s[2]
+        out = []
+        if lab >= 0:
+            out.append("%sLABEL_%d:" % (ind[:-2] if len(ind) >= 2 else "", lab))
+        if op == "block":
+            b = []
+            for c in s[3]:
+                b += self.s(c, ind)
+            if lab >= 0 and not b:
+                b = [ind + ";"]
+            return out + b
+        if op == "expr":
+            t = self.e(s[3])[0]
+            m = re.match(r"^\(\{ (.*); \}\)$", t)
+            if m and "({" not in m.group(1):
+                return out + [ind + "{ " + m.group(1) + "; }"]
+            return out + [ind + t + ";"]
+        if op == "if":
+            return out + self.ifs(s, ind)
+        if op == "for":
+            h = "for (%s; %s; %s) {" % (self.e(s[3])[0], self.e(s[4])[0], self.e(s[5])[0])
+            return out + [ind + h] + self.block(s[6], ind) + [ind + "}"]
+        if op == "while":
+            return out + [ind + "while (%s) {" % self.e(s[3])[0]] + self.block(s[4], ind) + [ind + "}"]
+        if op == "do":
+            return out + [ind + "do {"] + self.block(s[3], ind) + [ind + "} while (%s);" % self.e(s[4])[0]]
+        if op == "switch":
+            out.append(ind + "switch (%s) {" % self.val(s[3])[0])
+            k, sz, u = self.ty.scalar(s[3][2])
+            for vals, c in s[4]:
+                if not vals:
+                    out.append(ind + "default:")
+                for v in vals:
+                    v &= 0xffffffff
+                    if not u and v >> 31:
+                        v -= 1 << 32
+                    if sz < 4:
+                        v &= (1 << (8 * sz)) - 1
+                        if not u and v >> (8 * sz - 1):
+                            v -= 1 << (8 * sz)
+                    out.append(ind + "case %s:" % (v if abs(v) < 0x10000 else hex(v)))
+                b = self.s(c, ind + "    ")
+                out += b if b else [ind + "    ;"]
+            return out + [ind + "}"]
+        if op == "return":
+            x = s[3]
+            rt = self.rett
+            if x[0] == "empty":
+                return out + [ind + "return;" if self.ty.scalar(rt)[0] == "v" else ind + "return 0;"]
+            t = self.val(x)
+            r = self.ty.scalar(rt)
+            if r[0] == "v":
+                return out + [ind + "%s;" % t[0], ind + "return;"]
+            if r[0] == "i" and t[2][0] == "f":
+                return out + [ind + "return F2I(%s);" % t[0]]
+            if (r[0] == "p") != (t[2][0] in ("p", "a", "fn")) and t[0] != "0" or r[0] == "p" and not self.ty.same(rt, x[2]):
+                return out + [ind + "return %s;" % self.cast(rt, t)]
+            return out + [ind + "return %s;" % t[0]]
+        if op == "goto":
+            return out + [ind + "goto LABEL_%d;" % s[3]]
+        if op == "break":
+            return out + [ind + "break;"]
+        if op == "continue":
+            return out + [ind + "continue;"]
+        if op == "empty":
+            return out + [ind + ";"]
+        if op == "asm":
+            self.issue("asm", "; ".join(a[1] for a in s[3])[:120])
+            return out + [ind + "/* asm: %s */;" % "; ".join(a[1] for a in s[3])]
+        self.issue("statement", op)
+        return out + [ind + "/* ? %s */;" % op]
+
+    def ifs(self, s, ind):
+        out = [ind + "if (%s) {" % self.e(s[3])[0]] + self.block(s[4], ind)
+        el = s[5]
+        while el is not None:
+            i = el
+            if i[0] == "block" and len(i[3]) == 1 and i[2] < 0:
+                i = i[3][0]
+            if i[0] == "if" and i[2] < 0:
+                out.append(ind + "} else if (%s) {" % self.e(i[3])[0])
+                out += self.block(i[4], ind)
+                el = i[5]
+            else:
+                out.append(ind + "} else {")
+                out += self.block(el, ind)
+                el = None
+        return out + [ind + "}"]
+
+    # ---- the whole function
+    def emit(self):
+        ty, r = self.ty, self.r
+        ft = r["type"]
+        f = ty.T[ft]
+        self.rett = f.get("ret", -1)
+        body = self.s(r["body"], "    ")
+        args, seen = [], set()
+        stackbytes = 0
+        for i, li in enumerate(r["argidx"]):
+            at = f["args"][i]["t"] if i < len(f["args"]) else self.lv[li]["t"]
+            n = self.vn[li]
+            seen.add(li)
+            pt = self.lv[li]["t"]
+            args.append(ty.param(pt, 0, n + "_" if li in self.frame else n))
+        for i in range(len(r["argidx"]), len(f["args"])):
+            args.append(ty.param(f["args"][i]["t"], 0, "unused%d" % i))
+        cc = f["cc"] & 0xf0
+        nreg = {0x80: 1, 0x70: 2}.get(cc, 0)
+        for i, a in enumerate(f["args"]):
+            if i < nreg:
+                continue
+            stackbytes += (max(ty.sz(a["t"]), 1) + 3) & ~3 if ty.k(a["t"]) != "arr" else 4
+        head = ty.fdecl(ft, self.db.name[self.va], args=args)
+        dec = []
+        for c, (run, end, isarg) in enumerate(self.clusters):
+            dec += self.cluster(c, run, end, isarg)
+        for i, v in enumerate(self.lv):
+            if i in seen or i in self.frame or not self.used[i]:
+                continue
+            if v["n"] == "retaddr":
+                self.issue("retaddr")
+            q = " = {0}" if False else ""
+            dec.append("    %s%s;" % (ty.decl(v["t"], self.vn[i]), q))
+        doc = self.db.doc.get(self.va, "")
+        c = "/* %#x%s */" % (self.va, " — " + doc if doc else "")
+        pop = stackbytes if cc in (0x80, 0x50, 0x70, 0x60) else -1
+        if pop >= 0 and pop != r["argsize"]:
+            self.issue("popped bytes", "C %d, retail %d" % (pop, r["argsize"]))
+        rk = ty.scalar(self.rett)
+        rk = {"v": "PR_VOID", "f": "PR_F", "p": "PR_I32", "s": "PR_VOID", "a": "PR_I32", "fn": "PR_I32"}.get(rk[0]) or \
+            {1: "PR_I8", 2: "PR_I16", 4: "PR_I32", 8: "PR_I64"}.get(rk[1], "PR_I32")
+        return {"va": self.va, "name": self.db.name[self.va], "text": "\n".join([c, head, "{"] + merge_decls(dec) + body + ["}"]) + "\n",
+                "issues": self.issues, "callees": sorted(self.callees), "globals": sorted(self.globals), "pop": pop, "nstack": stackbytes, "ret": rk,
+                "need": dict(ty.need), "blobs": sorted(ty.blobs)}
+
+    def cluster(self, c, run, end, isarg):
+        ty = self.ty
+        fr = ("args%d" if isarg else "fr%d") % c
+        base = run[0][0]
+        overlap = any(a[0] + max(self.size(a[1]), 1) > b[0] for a, b in zip(run, run[1:]))
+        L = ["    %s PACKED {" % ("union" if overlap else "struct")]
+        at, k = base, 0
+        for o, i in run:
+            d = ty.decl(self.lv[i]["t"], self.vn[i])
+            if overlap:
+                L.append("        struct PACKED { %s%s; };" % ("uint8_t pad%d[%d]; " % (i, o - base) if o > base else "", d))
+            else:
+                if o > at:
+                    L.append("        uint8_t pad%d[%d];" % (i, o - at))
+                L.append("        %s;" % d)
+                at = o + max(self.size(i), 1)
+        init = ""
+        if isarg:
+            init = " = { %s }" % ", ".join((("{ .%s = " if overlap else ".%s = ") % self.vn[i]) + self.vn[i] + "_" + (" }" if overlap else "") for o, i in run)
+            if overlap:
+                self.issue("overlapping arguments")
+        L.append("    } %s%s;" % (fr, init))
+        return L
+
+
+def merge_decls(dec):
+    """`int32_t a; int32_t b;` → `int32_t a, b;` for the plain scalar types"""
+    out, g = [], collections.OrderedDict()
+    infr = False
+    for d in dec:
+        if d.endswith("{"):
+            infr = True
+        if infr:
+            out.append(d)
+            if d.startswith("    }"):
+                infr = False
+            continue
+        m = re.match(r"^    ((?:u?int\d+_t|float|double)) (\w+);$", d)
+        if m:
+            g.setdefault(m.group(1), []).append(m.group(2))
+        else:
+            out.append(d)
+    for t, ns in g.items():
+        line = "    %s " % t
+        first = True
+        for n in ns:
+            if len(line) + len(n) > 140:
+                out.append(line + ";")
+                line, first = "    %s " % t, True
+            line += ("" if first else ", ") + n
+            first = False
+        out.append(line + ";")
+    return out + ([""] if out else [])
+
+
+def member_name(s, m):
+    n = cid(m["n"]) if m["n"] else "f_%x" % m["o"]
+    return n + "_" if n in KEYWORDS else n
+
+
+# ---------------------------------------------------------------------------------------------------------------- driver
+_DB = None
+
+
+def work(vas):
+    out = []
+    for va in vas:
+        r = _DB.rec(va)
+        ty = Types(_DB.T)
+        try:
+            out.append(Fn(_DB, ty, r).emit())
+        except Exception as x:
+            import traceback
+            out.append({"va": va, "name": _DB.name[va], "error": traceback.format_exc()[-900:]})
+    return out
+
+
+def struct_defs(db, need):
+    """definitions of every struct reached from `need`, dependencies first"""
+    ty = Types(db.T)
+    done, out, fwd, busy = set(), [], [], set()
+
+    def emit(n, i):
+        if n in done or n in busy:
+            return
+        busy.add(n)
+        t = db.T[i]
+        body, at, k = [], 0, 0
+        ms = t.get("m", [])
+        bits = None
+        for m in ms:
+            if m["bs"]:
+                if bits is None or m["o"] * 8 + m["bo"] >= bits[1]:
+                    unit = max(db.T[m["t"]]["sz"], 1)
+                    bits = (m["o"], m["o"] * 8 + unit * 8)
+                    if t["k"] == "struct" and m["o"] > at:
+                        body.append("    uint8_t gap_%x[%d];" % (at, m["o"] - at))
+                    body.append("    uint%d_t bits_%x;" % (unit * 8, m["o"]))
+                    at = m["o"] + unit
+                continue
+            bits = None
+            dep(m["t"])
+            sz = db.T[m["t"]]["sz"] if m["t"] >= 0 else m["sz"]
+            if t["k"] == "struct" and m["o"] > at:
+                body.append("    uint8_t gap_%x[%d];" % (at, m["o"] - at))
+            body.append("    %s;" % ty.decl(m["t"], member_name(t, m)))
+            at = m["o"] + max(sz, 0) if t["k"] == "struct" else 0
+        if t["k"] == "struct" and t["sz"] > at:
+            body.append("    uint8_t gap_%x[%d];" % (at, t["sz"] - at))
+        busy.discard(n)
+        done.add(n)
+        fwd.append("%s %s;" % (t["k"], n))
+        if t["sz"] > 0:
+            out.append("%s PACKED %s {\n%s\n};\n_Static_assert(sizeof(%s %s) == %d, \"%s\");\n" % (t["k"], n, "\n".join(body), t["k"], n, t["sz"], n))
+
+    def dep(i):
+        """a member / element held by value needs its definition first; a pointer only the forward declaration"""
+        if i < 0:
+            return
+        t = db.T[i]
+        if t["k"] in ("struct", "union"):
+            emit(ty.sname(i), i)
+        elif t["k"] == "arr":
+            dep(t["of"])
+        else:
+            ty.decl(i)
+
+    pend = dict(need)
+    while pend:
+        n, i = pend.popitem()
+        emit(n, i)
+        for a, b in ty.need.items():
+            if a not in done:
+                pend[a] = b
+    return fwd, out, ty.blobs
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--target", default="p3")
+    ap.add_argument("--only")
+    ap.add_argument("--out")
+    ap.add_argument("--stdout", action="store_true")
+    ap.add_argument("--hi", default="630000", help="emit functions below this address")
+    ap.add_argument("-j", type=int, default=6)
+    a = ap.parse_args()
+    global _DB
+    db = _DB = DB(a.target)
+    outdir = a.out or os.path.join(ROOT, "src", a.target)
+    manual = set()
+    md = os.path.join(outdir, "manual")
+    if os.path.isdir(md):
+        for fn in os.listdir(md):
+            if fn.endswith(".c"):
+                manual |= {int(x, 16) for x in re.findall(r"^PORT_MANUAL\(0x([0-9a-fA-F]+)\)", open(os.path.join(md, fn)).read(), re.M)}
+    hi = int(a.hi, 16)
+    vas = [va for va, r in db.F.items() if r["has"] and va < hi and va not in manual]
+    if a.only:
+        sel = set()
+        for q in a.only.split(","):
+            if "-" in q:
+                lo, h = (int(x, 16) for x in q.split("-"))
+                sel |= {v for v in db.F if lo <= v < h}
+            else:
+                sel.add(int(q, 16))
+        vas = [v for v in vas if v in sel]
+    vas.sort()
+    if a.stdout:
+        for r in work(vas):
+            print(r.get("text") or r["error"])
+            for i in r.get("issues", []):
+                print("// issue:", *i)
+        return
+    chunks = [vas[i:i + 60] for i in range(0, len(vas), 60)]
+    res = []
+    with ProcessPoolExecutor(a.j, mp_context=multiprocessing.get_context("fork")) as ex:
+        for o in ex.map(work, chunks):
+            res += o
+    write(db, outdir, res)
+
+
+def write(db, outdir, res):
+    os.makedirs(outdir, exist_ok=True)
+    mods = db.modules()
+    by = collections.OrderedDict()
+    need, gl, blobs = {}, set(), set()
+    errs = [r for r in res if "error" in r]
+    res = sorted((r for r in res if "error" not in r), key=lambda r: r["va"])
+    ported = {r["va"] for r in res}
+    for r in res:
+        m = next((m for m in mods if m[0] <= r["va"] < m[1]), None)
+        k = m[2] if m else "p%02x" % (r["va"] >> 16)
+        by.setdefault(k, (m, []))[1].append(r)
+        need.update(r["need"])
+        blobs |= set(r["blobs"])
+        gl |= set(r["globals"])
+    ty = Types(db.T)
+    gdef, fdef = [], []
+    for ea in sorted(gl):
+        n = db.name.get(ea)
+        if ea in db.IMP:
+            t = db.IMP[ea]["t"]
+            if ty.k(t) == "ptr":
+                t = ty.T[t]["to"]
+            d = ty.fdecl(t, "**", paren=True) if ty.k(t) == "func" else "int32_t (STDCALL **)()"
+            gdef.append("#define %s (*(%s)%#x)" % (n, d, ea))
+            continue
+        g = db.G.get(ea)
+        if g is None or g["code"]:
+            continue
+        doc = db.doc.get(ea)
+        gdef.append("#define %s (*(%s)%#x)%s" % (n, Fn.pt(type("X", (), {"ty": ty})(), g["t"]) if g["t"] >= 0 else "int32_t *", ea, "   /* %s */" % doc if doc else ""))
+    calls = set(ported)
+    for r in res:
+        calls |= set(r["callees"])
+    for va in sorted(calls):
+        t = db.F[va].get("type", -1)
+        d = ty.fdecl(t, db.name[va]) if ty.k(t) == "func" else "int32_t %s()" % db.name[va]
+        fdef.append("%s;%s" % (d, "" if va in ported else "   /* retail %#x */" % va))
+    need.update(ty.need)
+    fwd, defs, b2 = struct_defs(db, need)
+    bl = ["typedef struct { uint8_t b[%d]; } blob%d_t;" % (n, n) for n in sorted(blobs | b2 | ty.blobs)]
+
+    def put(fn, s):
+        p = os.path.join(outdir, fn)
+        if not os.path.exists(p) or open(p, encoding="utf-8").read() != s:
+            open(p, "w", encoding="utf-8").write(s)
+    G = "/* generated by tools/port/emit.py from the retail syntax tree and kb/ — edit kb/, not this file */\n"
+    put("types.gen.h", G + "#pragma once\n#include \"p3rt.h\"\n\n" + "\n".join(bl + sorted(set(fwd))) + "\n\n" + "\n".join(defs))
+    put("globals.h", G + "#pragma once\n#include \"types.gen.h\"\n\n" + "\n".join(gdef) + "\n")
+    put("funcs.h", G + "#pragma once\n#include \"types.gen.h\"\n\n" + "\n".join(fdef) + "\n")
+    files = set()
+    for k, (m, rs) in by.items():
+        t = "/* %s%s\n * %s */\n" % (k, " — " + m[3] if m and m[3] else "", (m[4] if m and m[4] else "").strip()) if m else "/* %s */\n" % k
+        put(k + ".c", G + t + "#include \"globals.h\"\n#include \"funcs.h\"\n\n" + "\n".join(r["text"] for r in rs))
+        files.add(k + ".c")
+    for fn in os.listdir(outdir):
+        if fn.endswith(".c") and fn not in files:
+            os.remove(os.path.join(outdir, fn))
+    rows = []
+    for r in res:
+        rows.append("PORT_ROW(%#x, %s, %d, %s)" % (r["va"], r["name"], r["pop"], r["ret"]) if r["pop"] >= 0 else
+                    "PORT_ROW_C(%#x, %s, %d, %s)" % (r["va"], r["name"], r["nstack"], r["ret"]))
+    put("port_rows.inc", G + "\n".join(rows) + "\n")
+    put("syms.tsv", "symbol\tva\tkind\n" + "".join("%s\t%x\tfunc\n" % (db.name[v], v) for v in sorted(db.F)))
+    rp = os.path.join(db.dir, "emit_report.tsv")
+    with open(rp, "w") as f:
+        f.write("va\tname\tissue\tdetail\n")
+        for r in res:
+            for i in r["issues"]:
+                f.write("%x\t%s\t%s\t%s\n" % (r["va"], r["name"], i[0], i[1]))
+        for r in errs:
+            f.write("%x\t%s\tERROR\t%s\n" % (r["va"], r["name"], r["error"].replace("\n", " | ")))
+    c = collections.Counter(i[0] for r in res for i in r["issues"])
+    print("emitted %d functions in %d files, %d errors → %s" % (len(res), len(files), len(errs), outdir))
+    print("issues:", dict(c.most_common()), "→", rp)
+    if errs:
+        ec = collections.Counter(r["error"].strip().split("\n")[-1] for r in errs)
+        print("errors:", ec.most_common(12))
+
+
+if __name__ == "__main__":
+    main()
