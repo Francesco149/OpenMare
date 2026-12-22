@@ -35,7 +35,7 @@ A verdict counts only for the C that exists now. Left out because the C changed 
 | other code (not in the numbers above) | functions | code bytes | emitted | compared in shadow | … clean | clean under replace |
 |---|---:|---:|---:|---:|---:|---:|
 | static MFC / STL / CRT tail of the exe (from 0x638a16) | 1500 | 139,277 | | | | |
-| ddraw_Dll.dll (SGL renderer) | 2912 | 344,952 | 1275 | 252 | 251 | 393 |
+| ddraw_Dll.dll (SGL renderer) | 2912 | 344,952 | 1275 | 251 | 250 | 392 |
 | Archiver.dll | 895 | 79,608 | 228 | 104 | 104 | 125 |
 | AIM.dll | 466 | 89,190 | 247 | 65 | 65 | 67 |
 | Vto.dll | 723 | 68,072 | 14 | 4 | 4 | 12 |

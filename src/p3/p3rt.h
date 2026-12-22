@@ -18,6 +18,13 @@
 __attribute__((selectany)) uint8_t p3_battle_stale[4] = { 0 };
 __attribute__((selectany)) int32_t p3_battle_deep = 0;
 
+/* float → integer as a bare `fistp m32` does it (inline assembly of the SGL): to the nearest, ties to even */
+static inline int32_t F2IR(long double x)
+{
+    int32_t r;
+    __asm__ volatile("fistpl %0" : "=m"(r) : "t"(x) : "st");
+    return r;
+}
 /* float → integer as MSVC6's __ftol does it: truncate to 64 bits, keep the low part */
 static inline int64_t F2I(long double x)
 {

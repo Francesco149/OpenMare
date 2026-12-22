@@ -313,6 +313,22 @@ class DB:
         b = self.code(ea, 5) if ea else b""
         return len(b) == 5 and b[0] == 0xe8 and "memcpy" in self.F.get(ea + 5 + struct.unpack("<i", b[1:])[0] & 0xffffffff, {}).get("name", "")
 
+    def f2i(self, r):
+        """the conversion of a function's (int) casts: truncating through __ftol, or rounding where it has a bare `fistp` instead (7 functions of the SGL)"""
+        import capstone
+        import spsolve
+        if not hasattr(self, "f2i_code"):
+            self.f2i_code = (spsolve.PE(os.path.join(spsolve.GAME, spsolve.FILE[self.target])), {va for va, n in self.name.items() if "ftol" in n})
+        (pe, ftols), md = self.f2i_code, capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_32)
+        bare = calls = False
+        for a, b in r.get("chunks", []):
+            for _i, _n, m, o in md.disasm_lite(pe.rd(a - self.delta, b - a), a):
+                bare |= m in ("fistp", "fist")
+                calls |= m == "call" and o.startswith("0x") and int(o, 16) in ftols
+        if bare and calls:
+            raise ValueError("fistp beside __ftol in %x: which cast is which?" % r["va"])
+        return "F2IR" if bare else "F2I"
+
     def cmpwidth(self, ea):
         """operand size of the compare instruction whose result the tree node at ea is"""
         if not hasattr(self, "cw"):
@@ -548,6 +564,11 @@ class Fn:
 
     def issue(self, kind, what=""):
         self.issues.append((kind, what))
+
+    def f2i(self):
+        if not hasattr(self, "f2i_"):
+            self.f2i_ = self.db.f2i(self.r)
+        return self.f2i_
 
     # ---- locals
     def names(self):
@@ -1234,7 +1255,7 @@ class Fn:
         nt, xt = ty.scalar(ti), ty.scalar(x[2])
         if nt[0] == "i" and xt[0] == "f":
             t = self.e(x)
-            return ("(%s)F2I(%s)" % (ty.decl(ti), t[0]), 14, nt)
+            return ("(%s)%s(%s)" % (ty.decl(ti), self.f2i(), t[0]), 14, nt)
         if nt[0] in ("s", "a"):
             t = self.e(x)
             if x[0] == "var" and (ty.sz(x[2]) or 99) < (ty.sz(ti) or 0):
@@ -1324,7 +1345,7 @@ class Fn:
                     return ("*(%s)&%s = %s" % (self.pt(y[2]), self.p(l, 14), r[0]), 2, lt)
                 self.issue("struct assign")
             if lt[0] == "i" and r[2][0] == "f":
-                r = ("(%s)F2I(%s)" % (ty.decl(x[2]), r[0]), 14, lt)
+                r = ("(%s)%s(%s)" % (ty.decl(x[2]), self.f2i(), r[0]), 14, lt)
                 self.issue("implicit float to int")
             elif lt[0] == "f" and r[2][0] == "p":
                 self.issue("pointer to float")
@@ -1932,7 +1953,7 @@ class Fn:
             if r[0] == "v":
                 return out + [ind + "%s;" % t[0], ind + "return;"]
             if r[0] == "i" and t[2][0] == "f":
-                return out + [ind + "return F2I(%s);" % t[0]]
+                return out + [ind + "return %s(%s);" % (self.f2i(), t[0])]
             if (r[0] == "p") != (t[2][0] in ("p", "a", "fn")) and t[0] != "0" or r[0] == "p" and not self.ty.same(rt, x[2]):
                 return out + [ind + "return %s;" % self.cast(rt, t)]
             return out + [ind + "return %s;" % t[0]]
