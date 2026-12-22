@@ -126,7 +126,7 @@ Fields (defaults captured from retail in brackets):
 - Buttons: Back, Start.
 
 ### Multiplayer [M p.56–59]
-Up to 8 players: hot seat (turn-based, "End Turn" replaces fast forward), LAN (TCP/IP), Internet (direct IP or the Ascman lobby tool, now defunct). Fast forward is disabled in multiplayer. Player-to-player offers and buying shares in other human players' companies only exist here.
+Up to 8 players: hot seat (turn-based, "End Turn" replaces fast forward), LAN (TCP/IP), Internet (direct IP or the Ascman lobby tool, now defunct). Fast forward is disabled in multiplayer. Player-to-player offers and buying shares in other human players' companies only exist here. *(Measured, rd-sweep-multiplayer(-shares): all players' turns of a round are one day; offers need the other human to have an office in the town; a company sells at most 5-25 % at a time, and the shares reach "Buy shares" about five weeks later: `findings/multiplayer.md`.)*
 
 ### Victory, end and time limits
 - Free game with objective "None": open-ended; the natural career end is being elected **Alderman**, after which there are Alderman-only actions (§2). There is no forced end date in that mode (no source mentions one).
