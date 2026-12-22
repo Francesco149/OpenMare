@@ -4,81 +4,84 @@ An open-source reimplementation of **Patrician III: Rise of the Hanse**
 (Ascaron, 2003).
 
 This is an **educational reverse-engineering and game-preservation project**.
-The goal is a drop-in replacement for `Patrician3.exe` that behaves
-indistinguishably from the original for a user who owns a legitimate copy of
-the game.
+The goal is a standalone program that plays the game exactly like the original,
+for anyone who owns a copy, with none of the original's code running.
 
-**Not distributed:** no game assets, no decompiled binary code, no copyrighted
-content of any kind. You supply your own copy of the game (GOG, retail CD, …).
+**Not distributed:** no game assets, no decompiled code, no copyrighted content
+of any kind. You supply your own copy of the game (the GOG release is the
+reference).
 
-> *Mare* — Latin for "sea". Fitting for a Hanseatic trading sim.
+> *Mare* is Latin for "sea". Fitting for a Hanseatic trading sim.
 
-## Status
+## Status (December 2026)
 
-The title screen renders from real assets; surface mapping of the boot/title
-path is largely done. See:
+**There is nothing to play yet.** The engine exists as C and is being checked,
+function by function, against the original. The standalone program comes after
+that.
 
-- [`docs/STATUS.md`](docs/STATUS.md) — 60-second derived headline (% ported,
-  current phase + blocker).
-- [`docs/ROADMAP.md`](docs/ROADMAP.md) — next milestones + subsystem map.
-- [`docs/port-frontier.md`](docs/port-frontier.md) — mechanically-derived next
-  port chips.
-- [`docs/PLAN.md`](docs/PLAN.md) — goal, constraints, phased roadmap.
-- [`docs/PROGRESS.md`](docs/PROGRESS.md) — dated changelog.
-- [`docs/findings/INDEX.md`](docs/findings/INDEX.md) — map of subsystem RE
-  write-ups (and [`engine-quirks.md`](docs/findings/engine-quirks.md), the
-  faithful-reproduce quirk log).
+- **Translated:** 7,101 functions of the game's engine compile as C and link.
+  26 more are held back because the decompiler misread them.
+- **Checked so far:** in 12 recorded games, 2,595 of these functions were run
+  side by side with the original on identical state, 137,306 times in all.
+  2,453 matched every time; 142 differed at least once and are being fixed.
+- **Not checked yet:** everything those recordings don't reach, and the whole
+  engine running on its own instead of beside the original.
+- **Also translated, not run yet:** the renderer, archive, image and video DLLs,
+  and the C runtime inside the exe.
 
-## Getting started (NixOS / WSL2)
+[`docs/STATUS.md`](docs/STATUS.md) has the current numbers,
+[`docs/plans/mass-port.md`](docs/plans/mass-port.md) the plan.
 
-```fish
-nix develop
-./tools/setup.sh        # symlinks game into vendor/, prepares analysis dirs
-```
+## How it works
 
-This enters a dev shell with the full RE toolchain (Ghidra, radare2, mingw-w64
-32-bit cross-compiler, Frida, Pillow/numpy/scikit-image, …) and prepares the
-game files for analysis.
+1. **From binary to C.** IDA's decompiler gives a syntax tree for every function
+   of *your* `Patrician3.exe`. [`tools/port/emit.py`](tools/port/emit.py) turns
+   the trees into C that keeps the original's types, calling conventions and
+   floating-point rounding.
+2. **From C to readable C.** [`kb/`](kb/README.md) is the project's knowledge
+   base: names, structures, comments and module boundaries, all written for this
+   project. The generator applies them, so documenting the engine means editing
+   `kb/` and regenerating.
+3. **Proof against the original.** [`tools/rhost`](tools/rhost/README.md) runs
+   the original game inside a test program, hidden and fully repeatable. Each C
+   function can run beside the original (the memory and results of both are compared) or
+   instead of it (the whole game must end in the same state).
+4. **Playing for coverage.** 94 recorded games reach functions that hold about
+   85% of the engine's code. AI agents play the game through a small command-line
+   driver ([`tools/drive`](tools/drive/README.md)) to reach the rest; the
+   [coverage matrix](docs/game/coverage-matrix.md) lists what has never been
+   tried.
 
-The game's `Patrician3.exe` (GOG release, sha256 checked at setup time) is a
-**clean 32-bit MSVC 6 PE** — no DRM wrapper, no Steamless/UPX/etc. — so the
-decompile pipeline can run against the original bytes directly. Imports
-include `ddraw.dll` (DirectDraw rendering), `mss32.dll` (Miles Sound),
-`mfc42.dll` / `MSVCP60.dll` (MSVC 6 + MFC42 UI shell), and `binkplay.exe`
-(intro videos).
+The generated C is not in this repository; the tools produce it from your own
+copy of the game.
+
+## Building
+
+You need the GOG release of the game, IDA Pro with the x86 decompiler for the
+export step, and [Nix](https://nixos.org) or your own `python3` and
+`i686-w64-mingw32-gcc`. The commands are in
+[`docs/plans/mass-port.md`](docs/plans/mass-port.md#commands).
+
+`src/` also holds an earlier, hand-written port of parts of the game (title
+screen, menus, economy). It still builds with
+`nix develop --command make -C src`, and is being replaced by the generated
+engine.
 
 ## Layout
 
 ```
-docs/         design notes, file-format specs, progress log, engine quirks
-src/          our C reimplementation (cross-compiled with mingw32)
-tests/        unit suite + scenario harness (golden BMP + audio/input traces)
-tools/        setup, build, extract, capture, contact-sheet, ghidra-headless,
-              Frida agent + driver
-vendor/       game files (gitignored) — symlink into the user's GOG install
-ghidra/       Ghidra projects (gitignored — derived from the original binary)
-runs/         test artifacts (gitignored)
+kb/           knowledge base: names, types, modules, comments
+src/p3/       the generated engine (not in git) and its small runtime header
+src/          the earlier hand-written port
+tools/ida/    export from IDA          tools/port/   trees to C, checks
+tools/rhost/  the original in a test   tools/drive/  playing the game by command
+tests/        recorded games and unit tests
+docs/         findings about the engine, file formats, game guide, plans
 ```
 
-## Workflow
-
-Heavy use of a Frida-based harness against the retail exe for ground-truth
-probing:
-
-- **Hidden window + turbo** from day 1 — the agent rewrites `ShowWindow` →
-  `SW_HIDE`, forces the engine's pause flag, and virtualises the wall-clock
-  reader so the engine ticks as fast as the host can churn through it.
-- **Bit-exact frame diffs** between retail and our re-impl via DirectDraw
-  surface lock hooks, with red-tint overlay on mismatch.
-- **Input trace** sparse JSONL format the harness replays into both targets
-  for deterministic side-by-side runs.
-- **Pure-fn differential testing** — anything ported gets cross-checked
-  against retail via Frida `NativeFunction` invocation (we keep retail
-  suspended; just the Frida thread evaluates).
-
-The harness grows into a **TAS bot** that can drive a whole game session at
-inhuman speed, exercising different subsystems against retail and our
-re-impl in lock-step. See [`docs/harness-roadmap.md`](docs/harness-roadmap.md).
+Good places to start reading: [the findings index](docs/findings/INDEX.md), the
+[engine quirks](docs/findings/engine-quirks.md) and the
+[game guide](docs/reference/game-guide.md).
 
 ## Acknowledgments
 
@@ -97,9 +100,7 @@ This project leans heavily on prior community work:
   and struct field offsets (e.g. `GAME_WORLD_ADDRESS = 0x006DE4A0`,
   `TICKS_PER_DAY = 256`) we use as a starting point for analysis.
 
-The reference repos are cloned into `/opt/src/ref/` by the bootstrap
-script and are read-only — we cite findings and cross-validate against
-them, but never copy code.
+We cite and cross-check their findings, and never copy code.
 
 ## License
 

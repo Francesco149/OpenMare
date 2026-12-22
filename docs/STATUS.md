@@ -47,11 +47,11 @@ deterministic; port functions are verified against it on identical state.
 
 **State** (2026-12-22; narrative: `PROGRESS.md`): the plan of record is **`docs/plans/mass-port.md`**: the whole engine as C, emitted from the
 decompiler's syntax tree (`tools/port/emit.py`) with names, types and comments from `kb/`, verified in rhost and in an emulator, then a standalone.
-7,101 functions compile and link into rhost (0x401000..0x630000), typed. Shadow over 12 scenarios: 2,174 functions compared with retail 125,027 times, 2,021 clean, 153 diverged. The MFC / CRT tail and the game DLLs also emit and compile (not run yet). The corpus
+7,101 functions compile and link into rhost (0x401000..0x630000), typed. Shadow over 12 scenarios: 2,595 functions compared with retail 137,306 times, 2,453 clean, 142 diverged. The MFC / CRT tail and the game DLLs also emit and compile (not run yet). The corpus
 (94 scenarios, `corpus --check --hybrid` 94/94 on Windows 2026-12-22) reaches functions holding 84.7 % of the engine's code bytes; ~120 KB of the rest looks dead (`docs/game/coverage-matrix.md`).
 
 ## ★ NEXT
-`docs/plans/mass-port.md` "Order", step 3: the 153 diverging functions to 0 (`tools/port/ports_report.py`), the shadow over all 94 scenarios, then
+`docs/plans/mass-port.md` "Order", step 3: the 142 diverging functions to 0 (`tools/port/ports_report.py`), the shadow over all 94 scenarios, then
 `corpus --check --port replace:all`; fix causes in the emitter or `kb/`, not in the generated files.
 
 ## Open, ranked
