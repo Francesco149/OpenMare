@@ -8,7 +8,7 @@ Writes docs/STATUS.md (headline + the front of docs/FRONT.md), docs/port-ledger.
 
 Inputs
   the universe     $OPENMARE_IDA_LOCAL/<target>/ctree.jsonl, the IDA export of the syntax trees (never committed);
-                   the engine = Patrician3.exe below 0x630000 without kb/notcode.tsv
+                   the engine = Patrician3.exe below 0x638a16 without kb/notcode.tsv
   emitted, keys    src/p3/ (tools/port/emit.py, gitignored): run emit.py first, or the numbers are those of the old C
   evidence         docs/port-evidence.tsv (tools/port/evidence.py), counted only while the function's key is unchanged
   documentation    kb/names.tsv, kb/this.tsv, kb/modules.tsv
@@ -36,7 +36,7 @@ SRC, P3 = REPO / "src", REPO / "src" / "p3"
 IDA = Path(os.environ.get("OPENMARE_IDA_LOCAL", "/mnt/ephemeral/openmare/decompiled-ida"))
 DOCS = REPO / "docs"
 LEDGER_JSON, LEDGER_MD, STATUS_MD = DOCS / "port-ledger.json", DOCS / "port-ledger.md", DOCS / "STATUS.md"
-ENGINE_HI = 0x630000          # from here on: the statically linked MSVC6 CRT / STL / MFC42
+ENGINE_HI = 0x638A16          # from here on: the statically linked MSVC6 CRT / STL / MFC42
 DLLS = [("sgl", "ddraw_Dll.dll (SGL renderer)"), ("archiver", "Archiver.dll"), ("aim", "AIM.dll"), ("vto", "Vto.dll")]
 COLS = ["va", "name", "size", "state", "key", "reached", "shadow", "class", "replace", "emu", "hand", "doc"]
 

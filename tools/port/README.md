@@ -10,6 +10,8 @@ reaches nearly all blocks of every function, but knows nothing about what values
     python3 tools/port/lockstep.py show 52e1d0 [-l] [-c] [-n 40]   # first divergence side by side; -l local writes too, -c the C
     python3 tools/port/lockstep.py causes                 # results.tsv grouped by kind
     python3 tools/port/lockstep.py plant                  # small bugs planted in functions that pass: are they caught?
+    python3 tools/port/lockstep.py run --target sgl --all # a DLL (sgl archiver aim vto schnell): its own work directory `<checkout>-<hash>-<target>`
+    python3 tools/port/lockstep.py blocks [--corpus DIR]  # code no proof has run, by function; writes blocks.txt for `rhost.py coverage --list`
 
 Setup, once: `uv venv $OPENMARE_EPHE/lockstep/venv && VIRTUAL_ENV=$OPENMARE_EPHE/lockstep/venv uv pip install unicorn`; system `capstone`,
 `i686-w64-mingw32-gcc`. The C part (`lockstep/engine.c`) is built when it changed.
@@ -22,6 +24,10 @@ Setup, once: `uv venv $OPENMARE_EPHE/lockstep/venv && VIRTUAL_ENV=$OPENMARE_EPHE
   functions and compiler helpers (`__ftol`, `__allmul`, `__EH_prolog`) run for real and are not logged.
 - **At the return**: memory, result by its type, popped bytes, saved registers, x87 depth and control word. Frame addresses compare as "a frame address".
 - **More blocks**: a traced run knows which cell, argument or call result fed each compare; those are set to the value, the value ± 1 and the sign edges.
+  A pointer or index that would fault is replaced first (`mend`), so that a state goes on where it would have ended; two such changes are tried together
+  (`both`: `a < n && b >= n`); the state that reached new code last is taken up first.
+- **Before a mismatch counts**, retail runs eleven times more with other garbage in everything nobody set: what changes is masked, and a state in which
+  retail's own path depends on it is dropped. So is one whose index leaves its array (in the frame or among the globals).
 - Everything is deterministic: the same sources give the same verdict and `show` replays it.
 
 | verdict | meaning |
@@ -29,7 +35,7 @@ Setup, once: `uv venv $OPENMARE_EPHE/lockstep/venv && VIRTUAL_ENV=$OPENMARE_EPHE
 | `pass` | no divergence in any state; `blocks_hit / blocks` says how much of retail's code that covers |
 | `mismatch` | the first divergence is in the row (kind, both program counters, the retail instruction); `show` explains it |
 | `undefined-data` | most states make retail itself read what nobody set |
-| `unsupported` | registers as arguments, no prototype for a pointer call, no state that returns, does not compile |
+| `unsupported` | registers as arguments, no state that returns within the budget, does not compile |
 
 Not a divergence, on purpose: bytes that change when retail runs again with other garbage in its undefined stack and registers; an index that leaves
 its array in the frame; anything after an access below 0x10000 or above 0x7fffffff; a division fault in retail (its state is impossible);
@@ -55,6 +61,12 @@ time holds its lock; a second one refuses and names the holder. `show` may be us
 engine) are named after what they were made from and never rewritten. A run adds its rows to `results.tsv` / `evidence.json` and replaces no others; the
 column `engine` tells rows of an older engine. `lockstep.py publish` (or `run --publish`) copies this checkout's rows to `$OPENMARE_EPHE/lockstep/results.tsv`,
 which nothing else writes. Never committed.
+
+## `fistp_check.py`: does each float → integer store round like retail's?
+
+`python3 tools/port/fistp_check.py [-v]` reads the machine code of all six modules (library code and the gaps between functions too) and compares every `fist` / `fistp` /
+`frndint` / `cvt..2si` with the emitted C: truncating (`__ftol`, or behind a `fldcw`) or to the nearest (`F2IR`). Exit 1 names the open places. After every new export and
+every change of the casts in `emit.py`.
 
 ## `native.py`: hand-written ports against retail's machine code, without the game
 

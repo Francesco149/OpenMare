@@ -157,6 +157,7 @@ python3 tools/rhost/rhost.py corpus --check --port replace:all [--hybrid]   # th
 python3 tools/rhost/rhost.py verify --port shadow:all [SCEN ..]             # each port compared with retail → ports.tsv, diverged first
 python3 tools/rhost/rhost.py verify --port shadow:self@4/12 rh-newgame      # retail against itself: tests the shadow, not a port
 python3 tools/rhost/rhost.py hookbisect SCEN [--port SPEC]                  # the minimal set of replaced rows that breaks SCEN
+python3 tools/rhost/rhost.py rngdiff SCEN.. [--port SPEC]                   # the first random number drawn differently, and by whom: before any hookbisect
 python3 tools/rhost/rhost.py standalone-survey [SCEN ..]                    # unported functions reached, with callers → worklist.tsv
 python3 tools/rhost/rhost.py standalone [SCEN ..]                           # the exe's code is INT3 but for the ports: the first hit
 ```
@@ -177,14 +178,22 @@ explicit `--hook` wins over the row (the log says which). Grammar and mechanics:
   twice (present, message pump, thread, file write, window call).
 - **Limits.** A shadow samples (8 calls, then doubling gaps, 40 in all): rare paths are left to `replace`. VAs rhost took over
   (OWNED in `rh_port.c`) take no row. `--standalone` alone seals the exe only.
+- **A run that splits at frame F** (`rngdiff` says where): state dumps of both sides just before (`--dump-at`, `rhs.py`) give the first wrong dword;
+  `verify --port 'shadow@100000/100000:A-B' --passes 6 SCEN --frames F+3 --extra "--shadow-from F-1"` compares every call of a range there. A function that
+  reads like retail and still differs reads something nobody set: `--trap VA --trap-mem ADDR` shows a stack slot above
+  esp in retail (the exception frame overwrites what lies below: `--probe VA/LEN:OFF,..` reads that), and takes a port function's address in rhost.exe too.
 - **Reading `ports.tsv`:** `class` = crash, hang, effect, state, stack, regs, x87, or ret (ONLY the return register differs: mostly
   a void function listed with a return kind). Functions called only inside other compares get a pass of their own (`--passes`, 2).
   A padding byte copied from uninitialized stack (quirk #98) can differ too. Callbacks from system code are never compared.
 - **Two verdicts** (`corpus --check --port ..`): *plays like retail* (status, frame, rng, fb) and *state equal*, both against pure retail of the
-  same lane. `state_cmp` = `state_sem` without main-stack addresses in the heap. Where it differs, both runs are replayed with `--alloc-log`
-  (`allocs.txt`: every allocation, small CRT blocks included, and who asked) and an end dump: the first other allocation is named, or every
-  differing dword is shown to be residue (`rhs.py` RESIDUE: stack addresses, the byte of a `std::string` that retail never sets).
-  Small frees are not logged ("other addresses" = one of them differs). Contents that differ: `hookbisect SCEN --on state_cmp`.
+  same lane. `state_cmp` = `state_sem` without main-stack addresses in the heap. Where it differs, the two end dumps are compared (pure retail's is kept
+  in `lane-dumps/`): every differing dword is shown to be residue (`rhs.py` RESIDUE), or the first few are printed. Only games whose blocks of memory
+  differ are replayed with `--alloc-log` (`allocs.txt`: every allocation, small CRT blocks included, and who asked): the first other allocation is named.
+  Small frees are not logged ("other addresses" = one of them differs). Who wrote a dword: `run SCEN --extra="--watch-write VA@0"`, `hookbisect SCEN --on state_cmp`.
+- **Unset locals.** Retail copies fields it never set (a view's z, padding of a record) from its stack into the game's objects. That gate therefore runs a second
+  build, `build/rhost-unset` (`-ftrivial-auto-var-init=pattern`: every local the C never sets holds fe fe fe fe; `--as-built` = the usual build). A
+  difference is class `unset` only if the port's bytes are fe AND `rhs.py` `unset_bytes` names the field with the retail instruction that copies the unset
+  bytes; fe anywhere else is `unset-by-port`, an error of the port until retail's code shows the same; a value the code computed is never fe and stays a difference.
 - **Game DLLs:** `src/sgl/`, `src/archiver/`, `src/aim/`, `src/vto/` (`emit.py --target T`), rows named `T__SYM`, selectors `p3` and the four; `all` =
   every module. Addresses are rhost's places (`REBASE` in `emit.py`, `MT` in `rh_port.c`, `MODULES` in `rhost.py`; `TARGETS` in `link_syms.py`); kb/ and
   the IDA export keep the DLL's own. Patched at every map. `standalone --all` seals the DLLs too, but for `tools/port/sa_keep.tsv`

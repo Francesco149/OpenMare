@@ -11,7 +11,7 @@ for l in open('/mnt/ephemeral/openmare/decompiled-ida/p3/functions_ida.tsv'):
     c=l.split('\t')
     if c[0]=='va': continue
     F[int(c[0],16)]=(int(c[1]),c[3]=='1')
-eng={v:s for v,(s,lib) in F.items() if v<0x630000 and not lib}
+eng={v:s for v,(s,lib) in F.items() if v<0x638a16 and not lib}
 r={v for v in eng if v in hit}
 print('scenarios',len(glob.glob(b+'/*/coverage.txt')),'engine fns',len(eng),'reached',len(r),'bytes %.1f%%'%(100*sum(eng[v] for v in r)/sum(eng.values())))
 mods=[l.rstrip('\n').split('\t') for l in open('/opt/src/OpenMare/kb/modules.tsv')][1:]

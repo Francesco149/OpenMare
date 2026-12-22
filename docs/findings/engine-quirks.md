@@ -4040,3 +4040,22 @@ The SGL's filled rectangle in the mode "multiply" (`0x50921fb`, mode byte `0x508
 them and packs them in the order 0 2 1 3. The groups begin at the first address divisible by 8; four or fewer pixels at the end of a row go one by one and are
 right. Darkened areas therefore show a fine horizontal jitter of what lies below. Reproduced in `src/p3/manual/sgl_fill.c` (`swap_middles`), checked by
 `native.py sgl_fill`.
+
+## 120. The state of a wish the Prince does not have is a byte of the stack, and it is saved
+
+`0x635220` chooses up to four goods each month (town side record +0x1010, 0xff = none) and a state for each (+0x1014). It works on a local array of
+four bytes, sets an entry only for a good that is there (`0x6353c2` skips 0xff), and stores all four (`0x635409`). The state beside a 0xff is therefore
+whatever the stack held, and it goes into the save game with the record. It is compared only for goods that are there (`0x6353d7`). Two correct runs may
+differ in it: `rhs.py` `unset_bytes`.
+
+## 121. A battle collision takes the edge it hit from another function's stack frame
+
+`battle_collide_ships` (`0x608f70`) asks `0x60adbf` twice which edge of a hull was hit. That function stores the edge (`*a9`) only when the line from the other
+ship to the point of contact crosses an edge; otherwise the byte (`[esp+2Ch]`, `[esp+34h]`) keeps what stood there, and the collision uses it as an index: the
+push and the turn of the ships depend on it. What stands there was written by whoever last used
+that depth of the stack below `battle_collide` (`0x608850`): mostly the last `battle_unit_avoid_box` (`0x60bcda`; the low byte of its last pointer into the ship's table of
+directions, which depends on where the ship was allocated, and of its radius: rd-sink-ship f12165, 0x6a), else `0x60a73c`, `0x60b357`, or `0x609ba0`, which calls the
+collision 32 bytes deeper (two more slots) and then tests for boarding: pushes and return addresses. An `avoid_box` that leaves early writes only the radius (rd-battle-won f7750).
+All writers, found by walking the machine code with `esp` followed: also shot hits (`0x603470`), damage (`0x61f96f`), `rand` and the sounds, and `0x61f02f` called directly.
+Reproduced: `p3_battle_stale` in `src/p3/p3rt.h`, kept by the ship-to-ship functions through `tools/port/fixes.py` and zero at the start of each sweep (`0x6197f0`), as in
+rhost. **Not modelled:** the writers after "also", and the sweeps run from a deeper caller, which find varying leftovers (33 of 4467 on the usual path differ too).

@@ -38,6 +38,7 @@ import glob
 import gzip
 import hashlib
 import io
+import itertools
 import json
 import os
 import re
@@ -51,7 +52,7 @@ import time
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 HERE = os.path.join(ROOT, "tools", "rhost")
 SCEN = os.path.join(ROOT, "tests", "scenarios")
-BUILD = os.path.join(ROOT, "build", "rhost")
+BUILD = os.environ.get("RHOST_BUILD_DIR") or os.path.join(ROOT, "build", "rhost")     # (its flags go with it: unset_build)
 EPHE = os.environ.get("OPENMARE_EPHE", "/mnt/ephemeral/openmare")
 LOCAL_RUNS = os.environ.get("RHOST_RUNS", os.path.join(EPHE, "rhost-runs"))
 IDA_DIR = os.environ.get("OPENMARE_IDA_LOCAL", os.path.join(EPHE, "decompiled-ida"))
@@ -461,6 +462,18 @@ def cmd_setup(a):
     print(ssh_win(f"powershell -NoProfile -ExecutionPolicy Bypass -File {WROOT}\\install-runner.ps1"))
     print(ssh_win(f"powershell -NoProfile -ExecutionPolicy Bypass -File {WROOT}\\stage-game.ps1"))
     open(os.path.join(BUILD, ".staged"), "w").close()
+
+
+def unset_build():
+    """from here on this process runs a second build, beside the usual one: every local that the port's C never sets holds fe fe fe fe, so what an
+    unset local leaves in the game's state can be told from what the code computed (rhs.py "unset")"""
+    global BUILD
+    BUILD = os.path.join(ROOT, "build", "rhost-unset")
+    os.makedirs(BUILD, exist_ok=True)
+    os.environ["RHOST_BUILD_DIR"], os.environ["RHOST_P3_CFLAGS"] = BUILD, "-ftrivial-auto-var-init=pattern"
+    for m in ("rhost", "__main__"):             # (bunker.py imports this file under its own name)
+        if hasattr(sys.modules.get(m), "rhost_stale"):
+            sys.modules[m].BUILD = BUILD
 
 
 def rhost_stale():
@@ -1305,18 +1318,24 @@ def lane_key(run):
     return sha256_file(run[1])[:16] + sha256_file(VOLATILE)[:8] + "-cmp"      # (-cmp: the reference has state_cmp)
 
 
-def lane_refs(a, runs, fresh=False):
-    """→ {scenario: pure retail's {status, frame, rng, state_sem, fb}} in this lane, the missing ones replayed now"""
+def lane_dump(a, run):
+    """where pure retail's end state of this trace in this lane is kept"""
+    return os.path.join(LOCAL_RUNS, "lane-dumps", lane(a) or "win", lane_key(run) + ".rhs.gz")
+
+
+def lane_refs(a, runs, fresh=False, dumps=False):
+    """→ {scenario: pure retail's {status, frame, rng, state_sem, fb}} in this lane, the missing ones replayed now (dumps: those without an end dump too)"""
     ln = lane(a) or "win"
     db = json.load(open(LANE_REFS)) if os.path.exists(LANE_REFS) else {}
     have = db.setdefault(ln, {})
-    todo = [r for r in runs if fresh or lane_key(r) not in have]
+    todo = [r for r in runs if fresh or lane_key(r) not in have or dumps and not os.path.exists(lane_dump(a, r))]
     if todo:
         print(f"[pure retail in lane {ln}: {len(todo)} reference run(s)]", flush=True)
         ap = argparse.Namespace(**vars(a))
         ap.port = ap.hook = ap.frames = ap.extra = None
         ap.fb_hash = True
-        _, _, res, _ = run_batch(ap, todo, "ref")
+        ap.dump_at = "end" if dumps else None
+        _, bdir, res, _ = run_batch(ap, todo, "ref", fetch=("rhost.log",) + (("state_end.rhs",) if dumps else ()))
         db = json.load(open(LANE_REFS)) if os.path.exists(LANE_REFS) else {}      # (another process may have added some)
         have = db.setdefault(ln, {})
         for r in todo:
@@ -1330,6 +1349,14 @@ def lane_refs(a, runs, fresh=False):
                     print(f"  {r[0]}: PURE retail differs from expected.json in {', '.join(bad)} — not a reference")
                     continue
                 have[lane_key(r)] = got
+                d = os.path.join(bdir, r[0], "state_end.rhs")
+                if dumps and os.path.exists(d):
+                    p = lane_dump(a, r)
+                    os.makedirs(os.path.dirname(p), exist_ok=True)
+                    with open(d, "rb") as f, gzip.open(p + ".tmp", "wb", 3) as g:
+                        shutil.copyfileobj(f, g, 1 << 20)
+                    os.replace(p + ".tmp", p)
+                    os.remove(d)
         json.dump(db, open(LANE_REFS + ".tmp", "w"), indent=1, sort_keys=True)
         os.replace(LANE_REFS + ".tmp", LANE_REFS)
     return {r[0]: have.get(lane_key(r)) for r in runs}
@@ -1362,28 +1389,41 @@ def alloc_diff(pa, pb):
     return f"the same {i + 1} {'large ' if big else ''}allocations at the same addresses: only contents differ"
 
 
-def why_state(a, runs, spec):
-    """replays scenarios whose state is not retail's, pure and with the ports, with the allocation log → {scenario: (is all of it residue: stack
-    addresses, the never-set byte of strings .., line)}"""
-    ap = argparse.Namespace(**vars(a))
-    ap.extra = ((a.extra or "") + " --alloc-log").strip()
-    ap.dump_at = "end"
-    ap.need_funcs, ap.jobs = True, min(a.jobs, 2)
-    both = [(r[0] + s, r[1], r[2], a.hook if s else "", spec if s else "") for r in runs for s in ("", "~port")]
-    _, bdir, _, _ = run_batch(ap, both, "allocs", fetch=("rhost.log", "allocs.txt", "state_end.rhs"))
+def end_diff(pure, port, unset):
+    """two end dumps → (the same blocks of memory?, is all that differs residue?, line)"""
     import rhs
-    out = {}
+    buf = io.StringIO()
+    c = collections.Counter(k for _, _, _, k in rhs.diff(pure, port, 6, out=buf, unset=unset))
+    layout = "range layout differs" not in buf.getvalue()
+    real = sum(v for k, v in c.items() if k not in rhs.RESIDUE)
+    return layout, layout and not real, "dwords that differ: " + (", ".join(f"{k} {v}" for k, v in c.most_common()) or "none") + \
+        ("" if not real else "\n" + "\n".join("      " + l for l in buf.getvalue().splitlines() if l.startswith("  ")))
+
+
+def why_state(a, runs, dumps, spec, unset):
+    """scenarios whose state is not retail's → {scenario: (is all of it residue (rhs.py RESIDUE), line)}.  The end dumps say it where both runs hold the
+    same blocks of memory; the others are replayed, pure and with the ports, with the allocation log: where do they part?"""
+    out, apart = {}, []
     for r in runs:
-        p = [os.path.join(bdir, r[0] + s, "allocs.txt") for s in ("", "~port")]
-        d = [os.path.join(bdir, r[0] + s, "state_end.rhs") for s in ("", "~port")]
-        if not all(map(os.path.exists, p + d)):
-            out[r[0]] = (False, "no allocation log or dump")
+        d = dumps(r)
+        if not all(map(os.path.exists, d)):
+            out[r[0]] = (False, "no end dump")
             continue
-        c = collections.Counter(k for _, _, _, k in rhs.diff(*d, out=io.StringIO()))
-        real = sum(v for k, v in c.items() if k not in rhs.RESIDUE)
-        al = alloc_diff(*p)
-        same = not real and al.startswith("the same") and "other addresses" not in al and rhs.Dump(d[0]).ranges == rhs.Dump(d[1]).ranges
-        out[r[0]] = (same, f"{al}; dwords that differ: " + (", ".join(f"{k} {v}" for k, v in c.most_common()) or "none"))
+        layout, same, line = end_diff(*d, unset)
+        out[r[0]] = (same, line)
+        if not layout:
+            apart.append(r)
+        elif same:
+            os.remove(d[1])                 # 60 MB each; one that says something stays
+    if apart:
+        ap = argparse.Namespace(**vars(a))
+        ap.extra = ((a.extra or "") + " --alloc-log").strip()
+        ap.need_funcs, ap.jobs, ap.dump_at = True, min(a.jobs, 2), None
+        both = [(r[0] + s, r[1], r[2], a.hook if s else "", spec if s else "") for r in apart for s in ("", "~port")]
+        _, bdir, _, _ = run_batch(ap, both, "allocs", fetch=("rhost.log", "allocs.txt"))
+        for r in apart:
+            p = [os.path.join(bdir, r[0] + s, "allocs.txt") for s in ("", "~port")]
+            out[r[0]] = (False, (alloc_diff(*p) if all(map(os.path.exists, p)) else "no allocation log") + "; " + out[r[0]][1])
     return out
 
 
@@ -1400,8 +1440,14 @@ def cmd_corpus(a):
     runs = resolve_runs(names)
     # (a pure run in another lane is compared with expected.json but for state_sem)
     ports = bool(a.port or a.hybrid)
-    refs = lane_refs(a, runs) if a.check and (lane(a) or ports) else {}
-    batch, bdir, res, out = run_batch(a, runs, "corpus", fetch=FETCH + ("disk/",))
+    dumps = bool(a.check and ports)
+    unset = dumps and bool(a.port) and not a.as_built
+    if unset:
+        unset_build()
+    refs = lane_refs(a, runs, dumps=dumps) if a.check and (lane(a) or ports) else {}
+    if dumps:
+        a.dump_at = "end"
+    batch, bdir, res, out = run_batch(a, runs, "corpus", fetch=FETCH + ("disk/",) + (("state_end.rhs",) if dumps else ()))
     print_results(res, names)
     capture_end_saves(a, runs, bdir, res)
     rows, bad, moved, odd = [], 0, 0, []
@@ -1440,12 +1486,15 @@ def cmd_corpus(a):
                 moved += not same
                 if not same and not diff:
                     odd.append(n)
+                d = os.path.join(bdir, n, "state_end.rhs")
+                if same and os.path.exists(d):
+                    os.remove(d)
                 continue
             diff = {k: (exp.get(k), got.get(k)) for k in exp if exp.get(k) != got.get(k)}
             rows.append(f"{n}\t{'PASS' if not diff else 'FAIL ' + json.dumps(diff)}")
             bad += bool(diff)
     if odd:                  # (one that plays differently allocates differently for that reason)
-        why = why_state(a, [r for r in runs if r[0] in odd[:4]], a.port)
+        why = why_state(a, [r for r in runs if r[0] in odd], lambda r: (lane_dump(a, r), os.path.join(bdir, r[0], "state_end.rhs")), a.port, unset)
         for i, r in enumerate(rows):
             same, line = why.get(r.split("\t")[0], (False, None))
             if line:
@@ -1585,6 +1634,75 @@ def verify_ports(a):
 
 def results_notes(res, n):
     return res.get(n + "#notes", [])
+
+
+def cmd_rngdiff(a):
+    """the first random number that SCEN draws differently with the ports (--port, default replace:all) than in pure retail, and who drew
+    it: one pair of runs per scenario instead of a hookbisect. A draw = the CRT's rand (c), rng_next (g), battle_rand (b)"""
+    a.extra, a.need_funcs, a.fb_hash = ((a.extra or "") + " --rng-log").strip(), True, False
+    spec, runs = a.port or "replace:all", resolve_runs(a.scenarios)
+    _, bdir, res, _ = run_batch(a, [(r[0] + x, r[1], r[2], a.hook or "", spec if x else "") for r in runs for x in ("", "~port")],
+                              "rngdiff", fetch=("rhost.log", "rng.txt", "ports.txt"))
+    va = {}
+    for f in glob.glob(os.path.join(ROOT, "src", "p3", "**", "*rows.inc"), recursive=True):
+        va.update((n, int(v, 16)) for v, n in re.findall(r"^PORT_ROW\w*\((0x\w+), *(\w+)", open(f).read(), re.M))
+    names = {v: n for n, v in va.items()}
+    for l in open(os.path.join(bdir, "funcs.txt")):
+        c = l.split()
+        if len(c) > 2:
+            va[c[2]] = int(c[0], 16)
+
+    def rec(l):
+        """-> (kind, frame, state), [(is port, va or name, offset) ..]"""
+        head, *who = l.rstrip("\n").split(" < ")
+        w = [re.fullmatch(r"(port|retail|no function|rhost code) ?(\S*?)(?:\+(\w+))?", x) for x in who]
+        return tuple(head.split()), [(m[1] == "port", va.get(m[2], m[2]), m[3]) for m in w if m]
+
+    def text(l):
+        k, w = rec(l)
+        return " ".join(k) + "".join(" < %s%s+%s" % ("" if p else "R:", "%x %s" % (v, names.get(v, "")) if isinstance(v, int) else v, o) for p, v, o in w)
+    bad = 0
+    for r in runs:
+        P = [os.path.join(bdir, r[0] + x, "rng.txt") for x in ("", "~port")]
+        if not all(map(os.path.exists, P)):
+            print(f"{r[0]}: no rng.txt")
+            bad += 1
+            continue
+        memo = {}
+
+        def key(l):                      # millions of lines, a few hundred callers
+            h, _, w = l.partition(" < ")
+            w = w.split(" < ", 1)[0]
+            if w not in memo:
+                memo[w] = [x[1] for x in rec("h < " + w)[1]]
+            return h.rstrip(), memo[w]
+        n, h, last = 0, 0, [collections.deque(maxlen=a.context), collections.deque(maxlen=a.context)]
+        with open(P[0], errors="replace") as A, open(P[1], errors="replace") as B:      # up to 1 GB each: never whole in memory
+            for x, y in itertools.zip_longest(A, B):
+                if x is None or y is None or key(x) != key(y):
+                    break
+                last[0].append(x), last[1].append(y)
+                n, h = n + (x[0] != "h"), h + (x[0] == "h")
+            else:
+                x = y = None
+            after = [[l for l in (v, *itertools.islice(f, a.context - 1)) if l] for v, f in ((x, A), (y, B))]
+        if not after[0] and not after[1]:
+            end = [(res.get(r[0] + x, {}).get("frame"), res.get(r[0] + x, {}).get("rng")) for x in ("", "~port")]
+            print(f"{r[0]}: the same {n} draws" + (f" and {h} hashes of 100,000 more each" if h else "") + (", the same end" if end[0] == end[1] else f", ANOTHER END: {end}"))
+            bad += end[0] != end[1]
+            continue
+        bad += 1
+        print(f"{r[0]}: draw #{n + h * 100000} is the first that differs" + (" (or one of the 100,000 before it)" if h else ""))
+        for tag, L, M in (("retail", last[0], after[0]), ("port", last[1], after[1])):
+            for l in L:
+                print(f"  {tag:6}   {text(l)[:330]}")
+            for k, l in enumerate(M or ["(no more)"]):
+                print(f"  {tag:6} {' ' if k else '>'} {text(l)[:330]}")
+    if not a.keep:                       # up to 1 GB per run
+        for p in glob.glob(os.path.join(bdir, "*", "rng.txt")):
+            os.remove(p)
+    print(bdir + ("" if a.keep else " (the draws are deleted; --keep leaves them)"))
+    return 1 if bad else 0
 
 
 def cmd_hookbisect(a):
@@ -1858,6 +1976,7 @@ def main():
     common(p); p.set_defaults(fn=cmd_det)
     p = sub.add_parser("corpus"); p.add_argument("--only"); p.add_argument("--bless", action="store_true")
     p.add_argument("--check", action="store_true"); p.add_argument("--hybrid", action="store_true")
+    p.add_argument("--as-built", action="store_true", help="--check --port: the usual build, not the one whose unset locals hold fe fe fe fe")
     p.add_argument("--bless-missing", action="store_true", help="--check: bless scenarios that have no expected.json yet")
     common(p); p.set_defaults(fn=cmd_corpus)
     p = sub.add_parser("verify"); p.add_argument("--only"); p.add_argument("--hooks"); p.add_argument("scenarios", nargs="*")
@@ -1866,6 +1985,8 @@ def main():
     p = sub.add_parser("hookbisect", help=cmd_hookbisect.__doc__); p.add_argument("scenario")
     p.add_argument("--on", help="what counts as different: a comma list of status, frame, rng, fb, state_sem, state_cmp = state_sem without stack addresses in the heap (default: all but state_sem, which stack leftovers change)")
     common(p); p.set_defaults(fn=cmd_hookbisect)
+    p = sub.add_parser("rngdiff", help=cmd_rngdiff.__doc__); p.add_argument("scenarios", nargs="+")
+    p.add_argument("--context", type=int, default=5); p.add_argument("--keep", action="store_true", help="leave the lists of draws (rng.txt)"); common(p); p.set_defaults(fn=cmd_rngdiff)
     p = sub.add_parser("standalone-survey", help=cmd_survey.__doc__); p.add_argument("scenarios", nargs="*"); p.add_argument("--only")
     p.add_argument("--cap", type=int, default=200); common(p); p.set_defaults(fn=cmd_survey)
     p = sub.add_parser("standalone", help=cmd_standalone.__doc__); p.add_argument("scenarios", nargs="*"); p.add_argument("--all", action="store_true", help="the game DLLs' code too; what tools/port/sa_keep.tsv names stays retail's"); common(p); p.set_defaults(fn=cmd_standalone)

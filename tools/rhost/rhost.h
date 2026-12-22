@@ -68,12 +68,15 @@ typedef struct {
     uint32_t dump_at[128]; int n_dump;
     uint32_t shot_at[64]; int n_shot; uint32_t shot_every;
     uint32_t hash_every;        /* log state hash every N frames (0 = only at end) */
+    uint32_t shadow_from;       /* --shadow-from F: --port shadow compares nothing before frame F */
     uint32_t log_every;         /* status line every N frames */
     uint32_t tail;              /* frames after the last trace entry */
     int realtime;               /* pace presents at 50 Hz wall clock (human play) */
     int quiet;                  /* window off-screen, never activated, no taskbar button (default) */
     int show_at, show_x, show_y; /* --show-at X,Y: the --show window's position (default: top centre of the real screen) */
     int no_arena, no_overlay, no_fiber, no_scrub, no_mfc_hash_fix, no_uninit_fix, fb_hash;
+    int rng_log;                     /* --rng-log: every draw of a random number and who drew it → <rundir>\rng.txt */
+    uint32_t probe_va, probe_n; int32_t probe_off[8];   /* --probe VA/LEN:OFF[,OFF..]: dwords at esp+OFF at a function's entry, with nothing written to the stack */
     int alloc_log;                   /* --alloc-log: every allocation and who asked for it → <rundir>\allocs.txt */
     int log_files, log_heap, log_ext, log_load, log_input, log_miles, log_thread, log_win;
     const char *coverage;
@@ -140,6 +143,8 @@ void rh_heap_install(void);
 extern int rh_heap_zero_alloc;
 int  rh_heap_ranges(uint32_t (*out)[2], int max);
 void rh_heap_stats(char *buf, size_t n);
+void rh_port_frame(uint32_t f);
+int rh_who(char *b, size_t n, const uint32_t *esp, int depth);     /* " < caller" for the innermost return addresses above esp */
 void rh_alloc_note(char kind, uint32_t size, uint32_t ptr, const uint32_t *esp);   /* --alloc-log; esp = NULL: the external call going on */
 int  rh_is_det_addr(uint32_t v);   /* image / host / arena: deterministic address space */
 void *rh_heap_meta_save(void);

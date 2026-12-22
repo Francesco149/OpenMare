@@ -162,6 +162,20 @@ class DB:
             self._va = {self.at(l.split("\t")[0]): int(l.split("\t")[1]) for l in list(open(p))[1:]} if os.path.exists(p) else {}
         return self._va
 
+    def counts_late(self, load, store):
+        """a counter read at `load`, an element stored at `store`: is the counter still the old one in memory then?"""
+        if not load or not 0 < store - load < 200:
+            return False
+        import capstone
+        md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_32)
+        cell = None
+        for a, _n, m, o in md.disasm_lite(self.code(load, store - load), load):
+            if a == load:
+                cell = o[o.find("["):o.find("]") + 1] if "[" in o and not o.startswith(("byte ptr [", "word ptr [", "dword ptr [")) else None
+            if not cell or m.startswith(("j", "ret")) or a != load and cell in o.split(",")[0]:
+                return False
+        return cell is not None
+
     def exceptions(self):
         """handler, catch, unwind (tools/port/spsolve.py, eh.tsv)"""
         p = os.path.join(self.dir, "eh.tsv")
@@ -252,6 +266,13 @@ class DB:
                         break
                     elif m.startswith(("j", "call", "ret")):
                         break
+        # `lea / shl; mov eax, MAGIC; imul`: the tree folds the small factor into the constant (`0x155555558 * x`), and the 32 bits of `8 * x` are lost (0x49c171)
+        if len(n) >= 5 and n[0] == "mul" and n[3][0] == "num" and n[3][1] and n[3][3] > 0x7fffffff and self.T[n[2]]["sz"] == 8 and self.T[n[4][2]]["k"] == "int" and self.T[n[4][2]]["sz"] == 4:
+            b = self.code(n[3][1], 5)
+            k = int.from_bytes(b[1:], "little") if len(b) == 5 and 0xb8 <= b[0] <= 0xbf else 0
+            if k and k != n[3][3] and n[3][3] % k == 0 and n[3][3] // k <= 4096:
+                n[4] = ["mul", n[1], n[4][2], ["num", n[3][1], n[4][2], n[3][3] // k], n[4]]
+                n[3] = n[3][:3] + [k]
         if len(n) >= 5 and n[0] == "udiv" and n[4][0] == "num" and n[4][3] & 0xffffffff >= 0xffffff00:
             n[4][2] = next(i for i, t in enumerate(self.T) if t["s"] == "int")
             n[0] = "sdiv"        # `table[4 * i / -4]`: retail subtracts 4 * i from the address (0x45f05d); no compiler divides by 0xfffffffc
@@ -318,6 +339,22 @@ class DB:
         import struct
         b = self.code(ea, 5) if ea else b""
         return len(b) == 5 and b[0] == 0xe8 and "memcpy" in self.F.get(ea + 5 + struct.unpack("<i", b[1:])[0] & 0xffffffff, {}).get("name", "")
+
+    def f2i(self, r):
+        """the conversion of a function's (int) casts: truncating through __ftol, or rounding where it has a bare `fistp` instead (7 functions of the SGL)"""
+        import capstone
+        import spsolve
+        if not hasattr(self, "f2i_code"):
+            self.f2i_code = (spsolve.PE(os.path.join(spsolve.GAME, spsolve.FILE[self.target])), {va for va, n in self.name.items() if "ftol" in n})
+        (pe, ftols), md = self.f2i_code, capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_32)
+        bare = calls = False
+        for a, b in r.get("chunks", []):
+            for _i, _n, m, o in md.disasm_lite(pe.rd(a - self.delta, b - a), a):
+                bare |= m in ("fistp", "fist")
+                calls |= m == "call" and o.startswith("0x") and int(o, 16) in ftols
+        if bare and calls:
+            raise ValueError("fistp beside __ftol in %x: which cast is which?" % r["va"])
+        return "F2IR" if bare else "F2I"
 
     def cmpwidth(self, ea):
         """operand size of the compare instruction whose result the tree node at ea is"""
@@ -556,6 +593,11 @@ class Fn:
 
     def issue(self, kind, what=""):
         self.issues.append((kind, what))
+
+    def f2i(self):
+        if not hasattr(self, "f2i_"):
+            self.f2i_ = self.db.f2i(self.r)
+        return self.f2i_
 
     # ---- locals
     def names(self):
@@ -851,10 +893,10 @@ class Fn:
                 while b >= 0 and group[b][0] + self.size(group[b][1]) > min(o, least) and group[b][1] not in taken:
                     run.insert(0, group[b])
                     b -= 1
-                # it reaches into the block before: the two are one (three arrays of four words filled by one callee, 0x5f2a20: `p - 8` from
-                # the third read beside the first)
-                if b >= 0 and self.clusters and self.clusters[-1][2] == isarg and group[b][1] in taken and group[b][0] + self.size(group[b][1]) > least \
-                        and least < min(x[0] for x in run) and not {x[1] for x in self.clusters[-1][0]} & {x[1] for x in run}:
+                # it touches the block before: the two are one, as in retail's frame.  What a callee writes or an index reaches beyond its variable lands
+                # on the same neighbour (three arrays of four words filled by one callee, 0x5f2a20: `p - 8` from the third read beside the first)
+                if b >= 0 and self.clusters and self.clusters[-1][2] == isarg and group[b][1] in taken and self.clusters[-1][1] >= min(x[0] for x in run) \
+                        and not {x[1] for x in self.clusters[-1][0]} & {x[1] for x in run}:
                     prev = self.clusters.pop()
                     run, end = prev[0] + run, max(end, prev[1])
                 # the frame goes on behind it with nothing the tree names: what a callee fills through this address (a third coordinate
@@ -1254,7 +1296,7 @@ class Fn:
         nt, xt = ty.scalar(ti), ty.scalar(x[2])
         if nt[0] == "i" and xt[0] == "f":
             t = self.e(x)
-            return ("(%s)F2I(%s)" % (ty.decl(ti), t[0]), 14, nt)
+            return ("(%s)%s(%s)" % (ty.decl(ti), self.f2i(), t[0]), 14, nt)
         if nt[0] in ("s", "a"):
             t = self.e(x)
             if x[0] == "var" and (ty.sz(x[2]) or 99) < (ty.sz(ti) or 0):
@@ -1309,10 +1351,34 @@ class Fn:
             return ("ob%d = (void *)%s, %s" % (e[3][3], self.p(self.e(self.object_of(e[4])), 14), self.p(r, 1)), 1, r[2])
         return self.assign_(e)
 
+    def counted(self, e):
+        """x++ and x-- of a cell in memory inside an expression"""
+        if not isinstance(e, list):
+            return []
+        if len(e) > 3 and e[0] in ("postinc", "postdec") and e[3][0] in ("ptr", "idx", "memptr", "memref", "obj"):
+            return [e]
+        return [q for c in e for q in self.counted(c)]
+
+    def without(self, e, q):
+        return q[3] if e is q else [self.without(c, q) for c in e] if isinstance(e, list) else e
+
     def assign_(self, e):
         op, x, y = e[0], e[3], e[4]
         ty = self.ty
         c = ASG[op]
+        # `a[this->n++] = v`: C leaves open when it counts, and a[] may reach n: after the store where retail's code does (0x5c6740)
+        if op == "asg" and x[0] in ("ptr", "idx", "memptr") and ty.scalar(x[2])[0] in "ipf" and not self.has(x, ("call",)) and not self.has(y, ("call",)):
+            late = self.counted(x)
+            if len(late) == 1 and self.db.counts_late(late[0][1], e[1]):
+                q = late[0]
+                self.tmp += 1
+                n = "t%d" % self.tmp
+                x2 = self.without(x, q)
+                self.place = True
+                l = self.e(x2)
+                star = self.assign_(["asg", e[1], e[2], x2, y])
+                if star[0].startswith(l[0] + " = "):
+                    return ("({ %s = &%s; *%s = %s; %s; *%s; })" % (ty.decl(x[2], "*" + n), self.p(l, 14), n, star[0][len(l[0]) + 3:], self.e(["preinc" if q[0] == "postinc" else "predec"] + q[1:])[0], n), 16, l[2])
         # a helper on the left: LOBYTE(v) = ..
         if x[0] == "call":
             l = (self.helper(x, lhs=True), 15, ty.scalar(x[2]))
@@ -1333,6 +1399,14 @@ class Fn:
                 return ("%s = *(%s)&%s" % (l[0], self.pt(x[2]), self.p(self.e(y[3]), 14)), 2, lt)
             r = self.tobool(x[2], y, r)
             if lt[0] == "s":
+                # a union of two dwords given one value: the tree has joined retail's two stores, the second is 0 (the length of a letter's text: 0x53efc0 and
+                # 0x53efd0; 0x5ff568 and 0x5ff56c)
+                src = y
+                while src[0] == "cast":
+                    src = src[3]
+                if ty.sz(x[2]) == 8 and "__m" not in ty.decl(x[2]) and ty.scalar(src[2])[0] in "ip" and ty.sz(src[2]) == 4:
+                    v = self.val(src)
+                    return ("*(uint64_t *)&%s = %s" % (self.p(l, 14), v[0] if src[0] == "num" and src[3] == 0 else "(uint32_t)" + self.p(v, 14)), 2, lt)
                 if y[0] == "cast" and "__m" not in ty.decl(x[2]) and ty.scalar(y[3][2])[0] in "ipf" and (ty.sz(y[3][2]) or 99) < (ty.sz(x[2]) or 0):
                     self.issue("part of a struct stored")      # `u = (union)v`, v narrower: retail writes v's bytes, the rest stays
                     return ("*(%s)&%s = %s" % (self.pt(y[3][2]), self.p(l, 14), self.p(self.val(y[3]), 2)), 2, lt)
@@ -1344,7 +1418,7 @@ class Fn:
                     return ("*(%s)&%s = %s" % (self.pt(y[2]), self.p(l, 14), r[0]), 2, lt)
                 self.issue("struct assign")
             if lt[0] == "i" and r[2][0] == "f":
-                r = ("(%s)F2I(%s)" % (ty.decl(x[2]), r[0]), 14, lt)
+                r = ("(%s)%s(%s)" % (ty.decl(x[2]), self.f2i(), r[0]), 14, lt)
                 self.issue("implicit float to int")
             elif lt[0] == "f" and r[2][0] == "p":
                 self.issue("pointer to float")
@@ -1402,6 +1476,8 @@ class Fn:
             w = 4                    # `test ah, 1` compares 8 bits too, but not the low ones: (flags & 0x100) != 0
         if w and w < 4 and w != (max(sx[1], sy[1]) if max(sx[1], sy[1]) < 4 else min(sx[1], sy[1])):
             w = 0                    # some other compare nearby
+        if w >= 4 and op in ("eq", "ne") and sx[1] == sy[1] == 1 and sx[2] != sy[2] and "num" not in (x[0], y[0]):
+            w = sx[1]                # both extended alike (`and edx, 0FFh` / `mov cl`), the tree calls one of them signed: the bits decide (0x61c81a)
         if w and w < 4:              # retail compares 8 / 16 bits: both sides at that width, with the operator's signedness
             sg = sign if sign is not None else 1
             a, b = self.narrow(x, a, sg, w), self.narrow(y, b, sg, w)
@@ -1475,6 +1551,8 @@ class Fn:
                 a = ("(%sint64_t)%s" % ("u" if nt[2] else "", self.p(a, 14)), 14, nt)
                 lt = nt
             res = lt
+            if y[0] != "num" and lt[0] == "i" and lt[1] == 4 and b[2][0] == "i" and not (y[0] == "band" and y[4][0] == "num" and 0 <= y[4][3] < 32):     # `shl eax, cl` shifts by the low five bits; in C 32 and more is undefined, and gcc makes `1 << n != 1` an `n != 0`
+                b = ("%s & 31" % (b[0] if b[1] >= 14 else "(%s)" % b[0]), 8, INT)
         elif sign is not None and a[2][0] == "i" and b[2][0] == "i":
             u = self.usual(a[2], b[2])
             if u[2] != sign:
@@ -1714,6 +1792,11 @@ class Fn:
             size = sum(8 if ty.scalar(a[2])[0] == "f" else (max(ty.sz(a[2]), 1) + 3) & ~3 if ty.k(a[2]) != "arr" else 4 for a in args)
             if size < self.db.varargs.get(e[1], 0):
                 self.issue("arguments of `...` lost", "%x: %d bytes in the tree, retail %d" % (e[1], size, self.db.varargs[e[1]]))
+            # C passes no float behind `...`: where retail pushes 4 bytes for each of them, a field the tree calls float is a plain dword (`push [ecx+14h]` for %i)
+            singles = [a for a in args[len(params):] if ty.scalar(a[2])[0] == "f" and ty.sz(a[2]) == 4]
+            raw = bool(singles) and size - self.db.varargs.get(e[1], 0) == 4 * len(singles)
+            if raw:
+                self.issue("float field as a dword behind `...`", hex(e[1]))
         nm, pre = self.sequence(args, rtl=True) if len(args) > 1 else ({}, [])
         out = []
         for i, a in enumerate(args):
@@ -1726,7 +1809,7 @@ class Fn:
                 out.append(self.arg(a, t, params[i]))
             else:
                 t = t or self.val(a)
-                out.append(self.p(t, 2))
+                out.append("F2BITS(%s)" % t[0] if raw and ty.scalar(a[2])[0] == "f" and ty.sz(a[2]) == 4 else self.p(t, 2))
         if params is not None:
             for i in range(len(args), len(params)):
                 out.append("0 /* not passed */")
@@ -1953,7 +2036,7 @@ class Fn:
             if r[0] == "v":
                 return out + [ind + "%s;" % t[0], ind + "return;"]
             if r[0] == "i" and t[2][0] == "f":
-                return out + [ind + "return F2I(%s);" % t[0]]
+                return out + [ind + "return %s(%s);" % (self.f2i(), t[0])]
             if (r[0] == "p") != (t[2][0] in ("p", "a", "fn")) and t[0] != "0" or r[0] == "p" and not self.ty.same(rt, x[2]):
                 return out + [ind + "return %s;" % self.cast(rt, t)]
             return out + [ind + "return %s;" % t[0]]
@@ -2284,7 +2367,7 @@ def struct_defs(db, need):
 
 # where the static MFC / CRT begins; where rhost and the standalone map what was not linked for its place (rh_load.c SLOTS)
 REBASE = {"archiver": (0x10000000, 0x05100000), "aim": (0x10000000, 0x05140000), "vto": (0x10000000, 0x05180000), "schnell": (0x10000000, 0x05200000)}
-LIB = {"p3": 0x630000, "sgl": 0x502fc81, "archiver": 0x10005f30, "aim": 0x100111fc, "vto": 0x10001979, "schnell": 0x10003d40}       # (sgl: then its CRT / MFC, and ASSEG 0x508d000, hand-written assembler)
+LIB = {"p3": 0x638a16, "sgl": 0x502fc81, "archiver": 0x10005f30, "aim": 0x100111fc, "vto": 0x10001979, "schnell": 0x10003d40}       # (sgl: then its CRT / MFC, and ASSEG 0x508d000, hand-written assembler)
 
 
 # hand-written assembler below LIB: takes arguments in registers

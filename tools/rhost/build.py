@@ -28,7 +28,7 @@ if __name__ == "__main__":
     memcap.hard(5000)
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-S, H, B = os.path.join(ROOT, "src"), os.path.join(ROOT, "tools", "rhost"), os.path.join(ROOT, "build", "rhost")
+S, H, B = os.path.join(ROOT, "src"), os.path.join(ROOT, "tools", "rhost"), os.environ.get("RHOST_BUILD_DIR") or os.path.join(ROOT, "build", "rhost")
 sys.path.insert(0, os.path.join(ROOT, "tools", "port"))
 import link_syms  # noqa: E402
 
@@ -53,7 +53,8 @@ P3_FLAGS = ("-std=gnu11 -O2 -fwrapv -fwrapv-pointer -fno-strict-aliasing -fno-ag
             "-fno-inline-functions -fno-inline-small-functions -fno-inline-functions-called-once -fno-partial-inlining "
             "-fno-ipa-ra -fno-ipa-cp -fno-ipa-sra -fno-ipa-icf -fno-ipa-pure-const -fno-ipa-modref -fno-ipa-reference "
             "-fno-ipa-bit-cp -fno-ipa-vrp -fno-ipa-stack-alignment -fno-reorder-blocks-and-partition "
-            "-Wno-int-conversion -Wno-incompatible-pointer-types").split()
+            "-Wno-int-conversion -Wno-incompatible-pointer-types").split() + os.environ.get("RHOST_P3_CFLAGS", "").split()
+# (RHOST_P3_CFLAGS=-ftrivial-auto-var-init=pattern: every local the C never sets holds fe fe fe fe: whose leftover is a dword of an end state?)
 LDF = ["-Wl,--image-base,0x200000", "-Wl,--large-address-aware", "-Wl,--disable-dynamicbase", f"-Wl,-T,{H}/rhost.x", "-static-libgcc"]
 P = os.path.join(ROOT, "tools", "product")
 PRODUCT = "product map audit".split()
