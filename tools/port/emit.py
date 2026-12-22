@@ -711,6 +711,12 @@ class Fn:
             return "0"
         return "X87_SW(%s, %s, %s)" % (f.get(181, "0"), f.get(182, "0"), f.get(183, "0"))
 
+    def tobool(self, ti, y, t):
+        """a BOOL stored in or returned as a bool: retail makes it 0 or 1 (`setnz`), a C cast to 8 bits would keep the low byte"""
+        if self.ty.k(ti) == "bool" and y[2] >= 0 and self.ty.T[y[2]]["s"] == "BOOL" and y[0] != "num":
+            return ("%s != 0" % self.p(t, 10), 9, INT)
+        return t
+
     def pt(self, ti):
         """the type `pointer to ti`"""
         k = self.ty.k(ti)
@@ -815,6 +821,7 @@ class Fn:
                 return ("%s = %s" % (l[0], r[0]), 2, lt)
         r = self.val(y) if (ty.sz(y[2]) or 4) < (lt[1] or 4) or lt[0] == "f" else self.e(y)
         if op == "asg":
+            r = self.tobool(x[2], y, r)
             if lt[0] == "s":
                 if ty.same(x[2], y[2]):
                     return ("%s = %s" % (l[0], self.p(r, 2)), 2, lt)
@@ -879,6 +886,8 @@ class Fn:
             sg = sign if sign is not None else ty.scalar((y if x[0] == "num" else x)[2])[2]
             a = self.narrow(x, a, sg)
             b = b if op in ("sshr", "ushr") else self.narrow(y, b, sg)
+        elif op in ("eq", "ne") and y[0] == "num" and ty.scalar(y[2])[0] == "i" and ty.scalar(y[2])[1] < 4 <= a[2][1] and a[2][0] == "i":
+            b = (str(y[3] & ((1 << 8 * ty.scalar(y[2])[1]) - 1)), 16, INT)      # (x & 0x80) == 0x80 with the constant typed char: not -128
         pa, pb = a[2][0] in ("p", "a", "fn"), b[2][0] in ("p", "a", "fn")
         cmp = op in ("eq", "ne") or prec == 10
         res = None
@@ -900,6 +909,9 @@ class Fn:
                 a, b, res = ("(int32_t)(%s)" % a[0], 14, INT), ("(int32_t)" + self.p(b, 14), 14, INT), INT
             elif pa and pb:
                 res = INT
+                el = ty.T[x[2]]["to"] if ty.k(x[2]) == "ptr" else ty.T[x[2]]["of"] if ty.k(x[2]) == "arr" else -1
+                if ty.sz(el) & (ty.sz(el) - 1) and not pre:      # C takes the distance as a multiple of the size; retail divides, and truncates
+                    return ("((int32_t)%s - (int32_t)%s) / %d" % (self.p(a, 14), self.p(b, 14), ty.sz(el)), 13, INT)
                 if not ty.same(x[2], y[2]):
                     ex, ey = (ty.T[q]["to"] if ty.k(q) == "ptr" else ty.T[q]["of"] if ty.k(q) == "arr" else -1 for q in (x[2], y[2]))
                     if max(ty.sz(ex), 1) == max(ty.sz(ey), 1):
@@ -1213,6 +1225,7 @@ class Fn:
             if x[0] == "empty":
                 return out + [ind + "return;" if self.ty.scalar(rt)[0] == "v" else ind + "return 0;"]
             t = self.val(x)
+            t = self.tobool(rt, x, t)
             r = self.ty.scalar(rt)
             if r[0] == "v":
                 return out + [ind + "%s;" % t[0], ind + "return;"]
