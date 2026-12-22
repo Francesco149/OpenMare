@@ -35,6 +35,8 @@ static u32 TEXT_LO, TEXT_HI, DATA_LO, DATA_HI, IMG_HI;
 #define GDT     (TEB + 0x800)
 #define ARENA   0x10000000u          /* objects: 4096 pages; an object starts at a page */
 #define APAGES  4096u
+#define PARENA  0x18000000u          /* arrays of pointers to objects: 256 of 64 K entries */
+#define PSIZE   (256u << 18)
 static u32 PORT_LO = 0x6b3d0000u, PORT_HI;
 
 static u8 *M;                        /* the 4 GB */
@@ -165,19 +167,22 @@ static inline u32 mix(u32 a, u32 b)
 #define K_EFF 0x200000000ull
 #define K_REG 0x300000000ull
 #define K_FLD 0x800000000ull
-enum { GEN, PTR, F4, F8L, F8H, IDX, B1 };
+#define K_POKE 0x400000000ull       /* a cell the function wrote itself: every call from then on puts this value there (another thread, a callback) */
+enum { GEN, PTR, F4, F8L, F8H, IDX, B1, PARR };
 typedef struct { u64 key; u32 val, mask; } Ov;
 #define NOV 60
-typedef struct { u32 seed; u8 n; u32 prio, noise; Ov ov[NOV]; } Input;
-typedef struct { u64 key; u8 kind, nk; u32 k[6]; } Learn;
+typedef struct { u32 seed; u8 n, lng; u32 prio, noise; Ov ov[NOV]; } Input;
+typedef struct { u64 key; u8 kind, nk, obj; u32 k[6]; } Learn;       /* obj: used as a pointer to a record */
 #define LN 4096
 static Learn learn[2][LN];           /* [0] frozen, used by gen(); [1] growing */
 /* noise: a state again with other contents in every byte that steered no branch and no address in the traced run.  What did is pinned */
 #define PINS 2048
 typedef struct { u64 key; u32 mask; } Pin;
 static Pin pins[PINS], fpins[PINS];
+static Pin *held;                    /* a state with noise: its pins stay as they were */
 static void pin(u64 key, u32 mask)
 {
+    if (held) return;
     u32 h = (u32)(key * 0x9e3779b97f4a7c15ull >> 40) & (PINS - 1);
     for (int i = 0; i < 64; i++, h = (h + 1) & (PINS - 1)) { if (!pins[h].key) pins[h].key = key + 1; if (pins[h].key == key + 1) { pins[h].mask |= mask; return; } }
 }
@@ -191,7 +196,7 @@ typedef struct { u64 key; u32 sz; } OutSz;
 static OutSz osz[2][256]; static int nosz[2];
 static u32 fk[256]; static int nfk;  /* constants the function compares with */
 static u32 fg[256]; static int nfg;  /* globals it reads */
-#define BUD(i) ((i)->seed % 8 == 5 ? 30000 : 4000)        /* blocks */
+#define BUD(i) ((i)->lng || (i)->seed % 8 == 5 ? 30000 : 4000)        /* blocks */
 static const Input *cur;
 static Ov ovh[256]; static u32 seed; static int nov;
 
@@ -206,6 +211,7 @@ static Learn *lfind(int g, u64 key, int add)
 }
 static u64 lkey(u64 k)               /* what is learnt about a cell holds for that field of every object */
 {
+    if (k < 0x100000000ull && (u32)k - PARENA < PSIZE) return K_FLD | 0x2000;
     if (k < 0x100000000ull) return (u32)k - ARENA < APAGES * 4096 ? K_FLD | (k & 0xffc) : k;
     if ((k & 0xf00000000ull) == K_RET || (k & 0xf00000000ull) == K_EFF) return k & ~0xf0ull;      /* any occurrence */
     return k;
@@ -242,18 +248,21 @@ static int infn(u32 a);
 static u32 gen(u64 key, u64 lk, int hint)
 {
     u32 h = mix(seed ^ (u32)(key >> 32) * 0x1234567u, (u32)key), h2 = mix(h, 0x7777), v;
-    const Learn *L = lfind(0, lk, 0);
+    const Learn *L = key < 0x100000000ull && (u32)key - PARENA < PSIZE ? NULL : lfind(0, lk, 0);
     int kind = L && L->kind ? L->kind : hint;
-    if (L && L->nk && h % 100 < (kind == PTR ? 6 : 45)) { v = L->k[h2 % L->nk]; if (kind != F4 && kind != F8H) v += ((h2 >> 8) % 4 == 0) - ((h2 >> 10) % 4 == 0); }
+    if (key < 0x100000000ull && (u32)key - ARENA < APAGES * 4096 && (key & 0xfff) == 0xff8 && (h % 100 < 85 || seed % 4 != 3)) v = h2 % 12;       /* in front of an object: the length of a CString */
+    else if (L && L->nk && h % 100 < (kind == PTR ? 6 : 45)) { v = L->k[h2 % L->nk]; if (kind != F4 && kind != F8H) v += ((h2 >> 8) % 4 == 0) - ((h2 >> 10) % 4 == 0); }
     else switch (kind) {
-    case PTR: v = h % 100 < 93 || seed % 4 == 3 ? aptr(h2) : 0; break;
+    case PARR: v = PARENA + ((h2 % 256) << 18); break;
+    case PTR: if ((u32)key - PARENA < PSIZE && key < 0x100000000ull) { v = mix(seed ^ 0x70, (u32)key >> 18) & 3 || h % 8 ? aptr(h2) : 0; break; }
+              v = h % 100 < 93 || seed % 4 == 3 ? aptr(h2) : 0; break;
     case F4: v = f2b(pickf(h, h2)); break;
     case F8L: v = (u32)d2b(pickf(h, h2) * ((h >> 8) & 1 ? 1.0 : 1.1)); break;
     case F8H: { u32 g = mix(seed ^ (u32)((key - 4) >> 32) * 0x1234567u, (u32)(key - 4)); v = d2b(pickf(g, mix(g, 0x7777)) * ((g >> 8) & 1 ? 1.0 : 1.1)) >> 32; break; }
     case IDX: v = h % 100 < 90 ? h2 % 6 : generic(h2, h); break;
     default: v = generic(h, h2);
     }
-    if (cur && cur->noise && !(L && (L->kind == PTR || L->kind == IDX)) && hint != PTR) {
+    if (cur && cur->noise && !(L && (L->kind == PTR || L->kind == IDX || L->kind == PARR)) && hint != PTR) {
         u32 pm = pinned(key), n = mix(h2 ^ cur->noise * 0x3779, (u32)key), w = kind == F4 ? f2b(pickf(n, mix(n, 1))) : kind == F8L || kind == F8H ? v : n & 1 ? n >> 3 : generic(n, mix(n, 2));
         v = (v & pm) | (w & ~pm);
     }
@@ -274,10 +283,11 @@ static u32 init_dword(u32 a)         /* the initial contents of an aligned dword
         u32 h = mix(seed ^ 0x99, a) % 100;
         int real = mix(seed, 0x33) % 5 == 0 || h < (r ? 60u : 15u); const Learn *L = lfind(0, a, 0);
         if (!r && L && L->kind == PTR) real = 0;
+        if (text_ && r - DATA_LO < DATA_HI - DATA_LO && text_[(r - DATA_LO) / 4] && seed % 16 != 7) real = 1;        /* a table of texts stays one */
         if (real) { u32 v = r; if (nov) { u32 g = gen(a, a, GEN); for (int i = 0; i < cur->n; i++) if (cur->ov[i].key == a) v = (v & ~cur->ov[i].mask) | (g & cur->ov[i].mask); } return v; }
         return gen(a, a, ghint(a));
     }
-    return gen(a, lkey(a), GEN);
+    return gen(a, lkey(a), a - PARENA < PSIZE ? PTR : GEN);
 }
 static inline int isconst(u32 a) { return a - IMG_LO < IMG_HI - IMG_LO && a - DATA_LO >= DATA_HI - DATA_LO || a - PORT_LO < p2n || a - STUB < 0x1000 || a - TEB < 0x1000; }
 static void fill(u32 a)
@@ -309,7 +319,7 @@ static D dl[ND]; static int nd_;
 static Fx fx[NFX]; static int nfx_;
 #define NSN 400000
 static u8 snb[NSN], sni[NSN]; static int nsn;
-typedef struct { int ev, arg, at, n; } Snap;
+typedef struct { int ev, arg, at, n, room; } Snap;
 static Snap snap[8000]; static int nsnap;
 
 typedef struct { int kind; int ev; u32 addr, r, p, rpc, ppc; char txt[200]; } MM;
@@ -334,10 +344,11 @@ static Hs *hs; static u32 hsgen;
 static u32 occ[4096];
 
 /* static view of the retail function */
-typedef struct { u32 a; u8 len; u16 id; u8 nop, leader, isjcc, isjmp, iscall, seen, bt, fpop; u32 tgt; cs_x86_op op[3]; char *txt; } In;
+typedef struct { u32 a; u8 len; u16 id; u8 nop, leader, isjcc, isjmp, iscall, seen, bt, bw, fpop; u32 tgt; cs_x86_op op[3]; char *txt; } In;
 static In in[40000]; static int nin; static int *inidx;        /* per .text byte: instruction + 1 */
 static u32 blk[20000]; static int nblkS; static u8 *cov, *covrun;            /* per .text byte: block leader reached (campaign, this run) */
 static int ncov;
+static u8 *covx;                     /* 1 explored in this round, 2 ever */
 static u32 jt[256], jtn[256]; static int njt;
 
 static Sh *shget(u32 a, int add)
@@ -374,6 +385,9 @@ static void setmm(int kind, int e, u32 addr, u32 r, u32 p, const char *f, ...)
 
 /* ---------------------------------------------------------------- hooks */
 static struct { u32 eax, edx, esp, ebx, ebp, esi, edi; u8 st0[10]; u16 sw, cw, tag; u32 fk; } out;
+/* the store that is refused still happens (the emulator stops behind it): taken back, or it would stay in the port's code and in the constants for every function to come */
+static struct { u32 a, n; u8 b[16]; } undo[4096]; static int nundo;
+static void takeback(void) { while (nundo) { nundo--; memcpy(M + undo[nundo].a, undo[nundo].b, undo[nundo].n); } }
 static void h_mem(uc_engine *u, uc_mem_type t, u64 a64, int n, int64_t val, void *d)
 {
     u32 a = (u32)a64;
@@ -390,7 +404,7 @@ static void h_mem(uc_engine *u, uc_mem_type t, u64 a64, int n, int64_t val, void
         }
         if (a - TEB < 0x1000) return;
         if (side && a - PORT_LO < p2n) for (int i = 0; i < npriv; i++) if (a - priv[i].a < priv[i].n) return;
-        if (isconst(a)) { stopr = ST_WILD; stoppc = a; uc_emu_stop(u); return; }
+        if (isconst(a)) { stopr = ST_WILD; stoppc = a; if (nundo < 4096) { undo[nundo].a = a; undo[nundo].n = MIN(n, 16); memcpy(undo[nundo++].b, M + a, MIN(n, 16)); } uc_emu_stop(u); return; }
         if (nwl > ND - 4) { stopr = ST_LOG; uc_emu_stop(u); return; }
         u32 w = a & ~3u, e = (a + n - 1) & ~3u;
         for (;; w += 4) { if (!nwl || wl[nwl - 1] != w) { wlpc[nwl] = curpc; wl[nwl++] = w; } else wlpc[nwl - 1] = curpc; if (w == e) break; }
@@ -449,6 +463,7 @@ static void sync_ref(Ev *e)
     e->d1 = nd_; nwl = 0;
     if (nd_ >= ND) stopr = ST_LOG;
 }
+static int stray;                    /* retail writes to another place when the garbage is another: the state says nothing */
 static void sync_cmp(Ev *e, int k)
 {
     int kind = e->isret ? MM_RETMEM : MM_MEM;
@@ -467,7 +482,8 @@ static void sync_cmp(Ev *e, int k)
     hsgen++;
     for (int i = 0; i < nwl && !mm.kind; i++) if (hsadd(wl[i])) {
         Sh *s = shget(wl[i], 0); u32 r = s ? s->v : init_dword(wl[i]), p = rd32(wl[i]);
-        if (s && s->undef || cmpmode == 2) continue;
+        if (s && s->undef) continue;
+        if (cmpmode == 2) { if (!eqv(r, p)) stray = 1; continue; }
         if (!eqv(r, p)) { setmm(kind, k, wl[i], r, p, "[%08x] retail %08x port %08x (written by the port only)", wl[i], r, p); mm.ppc = wlpc[i]; if (s) mm.rpc = s->pc; }
     }
     nwl = 0;
@@ -493,7 +509,13 @@ static void collect(Ev *e, const Proto *pr, u32 sp, u32 ecx, u32 edx, int specia
 }
 static u32 outsize(u32 siteidx, int arg) { u64 key = (u64)siteidx << 8 | arg; for (int i = 0; i < nosz[0]; i++) if (osz[0][i].key == key) return osz[0][i].sz; return 0; }
 static int lastvar;                  /* where the function's last local ends, from the return address */
-static u32 framend(u32 p) { return p < ESP0 ? (p - ESP0 < (u32)lastvar ? ESP0 + lastvar : ESP0) : argtop; }        /* where the locals end, or the arguments: a function uses its own arguments as locals */
+static u32 save0[4];
+static u32 savedat(u32 p)            /* the first saved register at or behind p: nobody's object goes over it (a pushed argument lies in front of them) */
+{
+    for (u32 a = (p + 3) & ~3u; a < ESP0; a += 4) { u32 v = rd32(a); if (sinit[a - STK_LO] == epoch && (v == save0[0] || v == save0[1] || v == save0[2] || v == save0[3])) return a; }
+    return ESP0;
+}
+static u32 framend(u32 p) { return p < ESP0 ? MIN(savedat(p), (p - ESP0 < (u32)lastvar ? ESP0 + lastvar : ESP0)) : argtop; }        /* where the locals end, or the arguments: a function uses its own arguments as locals */
 static u32 objsize(const Ev *e, int k)       /* how much of the frame object behind pointer argument k is the callee's business */
 {
     const Par *p = e->t[k];
@@ -518,7 +540,7 @@ static void effects(Ev *e)           /* invent what the callee does to memory */
         u32 p = e->d[k]; const Par *t = e->t[k];
         if (e->m[k] != ~0u) continue;
         if (isframe(p) && (p < ESP0 || p >= ESP0 + 4 && p < argtop)) {
-            u32 n = objsize(e, k), n0 = n, x = MIN(outsize(e->siteidx, k), framend(p) - p); int keep = n && allinit(p, n) && (mix(h, k) & 1) && !frameptr(p, n0);        /* a slot used before for a pointer: a byte of an address of the frame would leak */
+            u32 n = objsize(e, k), n0 = n, x = MIN(outsize(e->siteidx, k), framend(p) - p); int keep = n && allinit(p, n) && (mix(h, k) & 1) && !frameptr(p, n0) && !(k == 0 && n <= 4 && savedat(p) < ESP0);        /* a slot used before for a pointer: a byte of an address of the frame would leak */
             n = MAX(n, x); if (!n) continue;
             if (t->pk == 'c' && n0 >= 8 && !x) {
                 if (keep) continue;
@@ -550,6 +572,13 @@ static void apply_fx(const Ev *e, const Ev *here)
     }
 }
 
+static void pokes(void)
+{
+    for (int i = 0; i < cur->n; i++) if ((cur->ov[i].key & 0xf00000000ull) == K_POKE) {
+        u32 a = (u32)cur->ov[i].key, v; touch(a); v = (rd32(a) & ~cur->ov[i].mask) | (cur->ov[i].val & cur->ov[i].mask);
+        poke(a, v, 4); if (cmpmode) { Sh *s = shget(a, 1); s->v = v; s->pc = 0; s->undef = 0; }
+    }
+}
 static int regs[] = {UC_X86_REG_EAX, UC_X86_REG_ECX, UC_X86_REG_EDX, UC_X86_REG_EBX, UC_X86_REG_ESP, UC_X86_REG_EBP, UC_X86_REG_ESI, UC_X86_REG_EDI, UC_X86_REG_EIP};
 static void getregs(uc_engine *u, u32 *r) { void *p[9]; for (int i = 0; i < 9; i++) p[i] = &r[i]; uc_reg_read_batch(u, regs, p, 9); }
 
@@ -563,7 +592,7 @@ static void frame_objects(Ev *e, int k, int cmp)       /* what pointer arguments
             touchn(e->d[a], 1);
             for (u32 i = 0; i < n; i++) { touch(e->d[a] + i); snb[nsn + i] = M[e->d[a] + i]; sni[nsn + i] = sinit[e->d[a] - STK_LO + i] == epoch; }
             for (u32 i = 0; i + 4 <= n; i += 4) if (hole(e->d[a] + i)) memset(sni + nsn + i, 0, 4);
-            snap[nsnap++] = (Snap){k, a, nsn, n}; nsn += n;
+            snap[nsnap++] = (Snap){k, a, nsn, n, a == 0 && n <= 4 && savedat(e->d[a]) < ESP0}; nsn += n;        /* room: an object made in the place of a pushed argument; what an earlier call left there is no value */
         }
     }
     if (cmp) for (int s = 0; s < nsnap; s++) if (snap[s].ev == k) {
@@ -576,6 +605,7 @@ static void frame_objects(Ev *e, int k, int cmp)       /* what pointer arguments
             if (sni[at] == 2 && str) break;
             if (sni[at] == 2) continue;
             int pi = sinit[p - STK_LO + i] == epoch;
+            if (snap[s].room && (!pi || snb[at] != M[p + i])) break;
             if (!pi) { setmm(MM_UNINIT, k, i, snb[at], M[p + i], "argument %d points at a local whose byte +%d retail has set (%02x) and the port has not", snap[s].arg, i, snb[at]); break; }
             if (sni[at] == 2) continue;
             if (snb[at] != M[p + i]) {
@@ -668,10 +698,10 @@ static u32 do_call(uc_engine *u, u32 *r)
         if (e->fret) { u64 b = (u64)gen(key | 3, lkey(key | 2), F8H) << 32 | gen(key | 2, lkey(key | 2), F8L); memcpy(&e->st0, &b, 8); if (t->sz == 4) e->st0 = (float)e->st0; }
         e->ecx = garb(seed ^ (e->siteidx + k) * 77);
         effects(e);
-        apply_fx(e, e);
+        apply_fx(e, e); pokes();
         if (tracing) trace_call(e);
         occ[e->siteidx & 4095]++; nev++;
-    } else { apply_fx(ref, e); cmpk++; }
+    } else { apply_fx(ref, e); pokes(); cmpk++; }
     u32 ax = e->eax; { const Par *t = &e->pr->ret; Func *cf = func(tgt); if (cf) t = &cf->pr.ret; u32 g = garb(seed ^ (e->siteidx * 3 + 7 + k) * 131); if (t->k == 'v' || t->k == 'f') ax = g; else if (t->k == 'i' && t->sz < 4) ax = (ax & ((1u << 8 * t->sz) - 1)) | g << 8 * t->sz; }
     /* the argument area is dead now */
     u32 nsp = sp + 4 + pop;
@@ -685,7 +715,7 @@ static u32 do_call(uc_engine *u, u32 *r)
 }
 int cmpk;
 
-static u32 save0[4]; static int dirty;       /* 1: returned with a saved register changed; 2: hand-written code that never keeps them: not compared */
+static int dirty;       /* 1: returned with a saved register changed; 2: hand-written code that never keeps them: not compared */
 
 static int run(uc_engine *u, uc_context *c, int sd, int cmp, const Input *in_, u32 slt, u64 bud)
 {
@@ -727,6 +757,7 @@ static int run(uc_engine *u, uc_context *c, int sd, int cmp, const Input *in_, u
     for (;;) {
         stopr = ST_NONE;
         uc_err e = uc_emu_start(u, pc, RET, 0, 0);
+        takeback();
         getregs(u, r);
         if (getenv("LS_DBG")) fprintf(stderr, "side %d start %x: err %d stop %d eip %x esp %x nblk %d stoppc %x\n", sd, pc, e, stopr, r[8], r[4], (int)nblk, stoppc);
         if (stopr == ST_NONE && e == UC_ERR_OK && r[8] == RET) break;
@@ -760,7 +791,7 @@ static int run(uc_engine *u, uc_context *c, int sd, int cmp, const Input *in_, u
         Ev *e = &ev[nev]; memset(e, 0, sizeof *e); e->isret = 1; sync_ref(e); e->f0 = e->f1 = nfx_; nev++;
         reax = r[0]; redx = r[2]; memcpy(rst, out.st0, 10); rcw = out.cw; rtop = top; rmask = dmask = ~0u; rfund = 0;
         if (r[4] != ESP0 + 4 + MAX(pr->pop, 0) && r[4] >= ESP0 + 4 && r[4] <= ESP0 + 68 && !(r[4] & 3) && r[3] == save0[0] && r[5] == save0[1] && r[6] == save0[2] && r[7] == save0[3]) { protoat = r[4]; return stopr = ST_PROTO; }
-        if (r[4] != ESP0 + 4 + MAX(pr->pop, 0) || r[3] != save0[0] || r[5] != save0[1] || r[6] != save0[2] || r[7] != save0[3]) { snprintf(unsup, sizeof unsup, "retail returns with esp %+d (expected %d) / changed saved registers", (int)(r[4] - ESP0 - 4), pr->pop); return stopr = ST_UNSUP; }
+        if (r[4] != ESP0 + 4 + MAX(pr->pop, 0) || r[3] != save0[0] || r[5] != save0[1] || r[6] != save0[2] || r[7] != save0[3]) { snprintf(unsup, sizeof unsup, "retail returns with esp %+d (expected %d) / changed saved registers%s%s%s%s", (int)(r[4] - ESP0 - 4), pr->pop, r[3] != save0[0] ? " ebx" : "", r[5] != save0[1] ? " ebp" : "", r[6] != save0[2] ? " esi" : "", r[7] != save0[3] ? " edi" : ""); return stopr = ST_UNSUP; }
         return ST_OK;
     }
     Ev *e = &ev[cmpk];
@@ -799,7 +830,7 @@ static void analyse(void)
 {
     static u32 work[40000]; int nw = 0; cs_insn *ci = cs_malloc(CS);
     for (int i = 0; i < nin; i++) { inidx[in[i].a - TEXT_LO] = 0; free(in[i].txt); in[i].txt = NULL; }
-    for (int i = 0; i < nblkS; i++) cov[blk[i] - TEXT_LO] = covrun[blk[i] - TEXT_LO] = 0;
+    for (int i = 0; i < nblkS; i++) cov[blk[i] - TEXT_LO] = covx[blk[i] - TEXT_LO] = covrun[blk[i] - TEXT_LO] = 0;
     nin = nblkS = njt = nfk = nfg = ncov = 0;
 #define LEAD(x) do { u32 q_ = (x); if (infn(q_) && !covrun[q_ - TEXT_LO] && nblkS < 20000) { covrun[q_ - TEXT_LO] = 1; blk[nblkS++] = q_; work[nw++] = q_; } } while (0)
     LEAD(fn->va);
@@ -839,13 +870,22 @@ static void analyse(void)
 
 /* ---------------------------------------------------------------- tracing: where do the operands of a compare come from */
 typedef struct { u8 n; u16 s[5]; } Tn;
-typedef struct { u64 key; u32 v; u8 sz, off, flt; } Src;
+typedef struct { u64 key; u32 v; u8 sz, off, flt; u16 via; } Src;       /* via: where the array came from it was read out of (+ 1) */
 static Src src[4096]; static int nsrc;
 static Tn rt[8], ft[24], z0; static int ftop;
-typedef struct { u32 k, gen; Tn t; } Mt;
+typedef struct { u32 k, gen; int seq; Tn t; } Mt;
 static Mt *mt; static u32 mtgen;
 static struct { Tn a, b; u32 va, vb; long double fa, fb; u8 sz, op, fp; } fl, fpc;     /* op: 0 cmp, 1 test */
 static int axfp;
+/* loops: for every conditional jump of a traced run, since when it goes one way, and what it compared then */
+static struct { u32 len, at; int dir; Tn a, b, fa, fb; u32 va, vb; long double xa, xb; u8 sz, op, fp; } *streak, pend; static int pendi;
+static void branched(u32 next)
+{
+    if (!pendi) return;
+    int i = pendi - 1; pendi = 0; int d = next == in[i].tgt;
+    if (streak[i].len && streak[i].dir == d) { streak[i].len++; return; }
+    streak[i] = pend; streak[i].dir = d; streak[i].len = 1; streak[i].at = nblk;
+}
 static Input *kids; static int nkids; static Input base;
 #define NKIDS 6000
 static u32 *kidh; static u32 kidgen; static int mending;
@@ -855,13 +895,13 @@ static void tu(Tn *d, const Tn *s) { for (int i = 0; i < s->n; i++) { int j; for
 static Mt *mtget(u32 a, int add)
 {
     a &= ~3u;
-    for (u32 h = mix(3, a) & (SHN - 1);; h = (h + 1) & (SHN - 1)) { if (mt[h].gen != mtgen) { if (!add) return NULL; mt[h].gen = mtgen; mt[h].k = a; return &mt[h]; } if (mt[h].k == a) return &mt[h]; }
+    for (u32 h = mix(3, a) & (SHN - 1);; h = (h + 1) & (SHN - 1)) { if (mt[h].gen != mtgen) { if (!add) return NULL; mt[h].gen = mtgen; mt[h].k = a; mt[h].seq = nev; return &mt[h]; } if (mt[h].k == a) { if (add) mt[h].seq = nev; return &mt[h]; } }
 }
 static Tn mksrc(u64 key, u32 v, int sz, int off, int flt)
 {
     Tn t = {0};
     for (int i = MAX(0, nsrc - 200); i < nsrc; i++) if (src[i].key == key && src[i].off == off && src[i].sz == sz && src[i].flt == flt) { t.n = 1; t.s[0] = i; return t; }
-    if (nsrc < 4096) { src[nsrc] = (Src){key, v, sz, off, flt}; t.n = 1; t.s[0] = nsrc++; }
+    if (nsrc < 4096) { src[nsrc] = (Src){key, v, sz, off, flt, 0}; t.n = 1; t.s[0] = nsrc++; }
     return t;
 }
 static int regno(int r, int *off, int *sz)
@@ -875,9 +915,25 @@ static int regno(int r, int *off, int *sz)
     }
     *sz = 4; return -1;
 }
-static void learnk(u64 key, int kind) { if ((key & 0xf00000000ull) == K_REG) return; Learn *l = lfind(1, lkey(key), 1); if (l && !l->kind) l->kind = kind; }
+static void learnk(u64 key, int kind) { if ((key & 0xf00000000ull) == K_REG || key >= 0xc00000000ull) return; Learn *l = lfind(1, lkey(key), 1); if (l && !l->kind) l->kind = kind; }
+static void learnarr(const Src *q)   /* what came out of an array is a pointer */
+{
+    if (!q->via || (src[q->via - 1].key & 0xf00000000ull) == K_REG) return;
+    Learn *l = lfind(1, lkey(src[q->via - 1].key), 1); if (l && !l->obj && (!l->kind || l->kind == PTR || l->kind == GEN)) l->kind = PARR;
+}
+static void learnobj(u64 key) { if ((key & 0xf00000000ull) == K_REG || key >= 0xc00000000ull) return; Learn *l = lfind(1, lkey(key), 1); if (l) { l->obj = 1; if (l->kind == PARR) l->kind = PTR; } }
 static void learnc(u64 key, u32 v) { if (key == K_REG && fn->pr.cc == 0x80) return; Learn *l = lfind(1, lkey(key), 1); if (!l) return; for (int i = 0; i < l->nk; i++) if (l->k[i] == v) return; if (l->nk < 6) l->k[l->nk++] = v; }
-static void pint(const Tn *t) { for (int i = 0; i < t->n; i++) { const Src *q = &src[t->s[i]]; pin(q->key, q->sz >= 4 ? ~0u : ((1u << 8 * q->sz) - 1) << 8 * q->off); if (q->flt == 2) pin(q->key + 4, ~0u); } }
+/* `setl al; and ecx, eax; .. test ecx, edx`: a condition kept in a register is a source of its own (flt = 3), so that all of them can be made true at once */
+static struct { Tn a, b; u32 va, vb; u8 sz, test; u16 id; } conds[512]; static int nconds;
+static int holds(int k)
+{
+    int n = conds[k].sz >= 4 || !conds[k].sz ? 0 : 32 - 8 * conds[k].sz; u32 a = conds[k].va << n, b = conds[k].vb << n; if (conds[k].test) a &= b, b = 0;
+    switch (conds[k].id) {
+    case X86_INS_SETE: return a == b; case X86_INS_SETNE: return a != b; case X86_INS_SETL: return (i32)a < (i32)b; case X86_INS_SETLE: return (i32)a <= (i32)b; case X86_INS_SETG: return (i32)a > (i32)b;
+    case X86_INS_SETGE: return (i32)a >= (i32)b; case X86_INS_SETB: return a < b; case X86_INS_SETBE: return a <= b; case X86_INS_SETA: return a > b; case X86_INS_SETAE: return a >= b; case X86_INS_SETS: return (i32)(a - b) < 0; case X86_INS_SETNS: return (i32)(a - b) >= 0;
+    } return 1;
+}
+static void pint(const Tn *t) { for (int i = 0; i < t->n; i++) { const Src *q = &src[t->s[i]]; if (q->flt == 3) { Tn c[2] = {conds[q->v].a, conds[q->v].b}; for (int w = 0; w < 2; w++) for (int k = 0; k < c[w].n; k++) if (src[c[w].s[k]].flt != 3) pin(src[c[w].s[k]].key, ~0u); continue; } pin(q->key, q->sz >= 4 ? ~0u : ((1u << 8 * q->sz) - 1) << 8 * q->off); if (q->flt == 2) pin(q->key + 4, ~0u); } }
 static u32 effaddr(const cs_x86_op *o, const u32 *r)
 {
     int f, s; u32 a = (u32)o->mem.disp;
@@ -889,7 +945,8 @@ static u32 effaddr(const cs_x86_op *o, const u32 *r)
 static Tn rdmem(u32 a, int sz, int flt)
 {
     touchn(a, sz);
-    if (isframe(a) || mtget(a, 0)) { Mt *m = mtget(a, 0); if (m) return m->t; if (a < ESP0 || a >= argtop) return z0; }
+    if (isframe(a) || mtget(a, 0)) { Mt *m = mtget(a, 0); if (m && !isframe(a) && !isconst(a) && !m->t.n && m->seq < nev && flt == 0) return mksrc(K_POKE | (a & ~3u), rd32(a & ~3u), MIN(sz, 4), a & 3, 0);
+        if (m) return m->t; if (a < ESP0 || a >= argtop) return z0; }
     if (isconst(a)) return z0;
     if (flt == 1) { learnk(a & ~3u, F4); return mksrc(a & ~3u, rd32(a & ~3u), 4, a & 3, 1); }
     if (flt == 2) { learnk(a, F8L); learnk(a + 4, F8H); return mksrc(a, rd32(a), 8, 0, 2); }
@@ -902,6 +959,10 @@ static Tn optaint(const cs_x86_op *o, const u32 *r, u32 *v, int flt)
     if (o->type == X86_OP_REG) { int n = regno(o->reg, &f, &s); if (n < 0) { if (v) *v = 0; return z0; } if (v) *v = r[n] >> (8 * f); return rt[n]; }
     u32 a = effaddr(o, r); Tn t = rdmem(a, o->size, flt);
     if (v) *v = rd32(a);
+    if (t.n == 1 && o->size == 4 && !o->mem.disp && o->mem.base && !src[t.s[0]].via) {
+        int b = regno(o->mem.base, &f, &s), x = o->mem.index ? regno(o->mem.index, &f, &s) : -1;
+        if (b >= 0 && b != 4 && rt[b].n == 1 && (x >= 0 ? o->mem.scale == 4 : r[b] != src[rt[b].s[0]].v && r[b] - src[rt[b].s[0]].v < 0x40000 && !((r[b] - src[rt[b].s[0]].v) & 3)) && rt[b].s[0] != t.s[0]) src[t.s[0]].via = rt[b].s[0] + 1;
+    }
     if (isconst(a)) { int b; if (o->mem.base && (b = regno(o->mem.base, &f, &s)) >= 0) tu(&t, &rt[b]); if (o->mem.index && (b = regno(o->mem.index, &f, &s)) >= 0) tu(&t, &rt[b]); }
     return t;
 }
@@ -938,18 +999,28 @@ static void kidi(const Src *s, u32 nv, int prio)          /* give the source the
     u32 m = s->sz >= 4 ? ~0u : ((1u << 8 * s->sz) - 1) << 8 * s->off;
     addkid(s->key, nv << 8 * (s->sz >= 4 ? 0 : s->off), m, 0, 0, prio);
 }
+static void alltrue(void);
 static u32 srcv(const Src *s) { return s->sz >= 4 ? s->v : (s->v >> 8 * s->off) & ((1u << 8 * s->sz) - 1); }
+static u32 wantk[8]; static int nwant;       /* what a counter is compared with where nobody has been: loops are made to run that long */
 static void solve(In *n, int uncovered)
 {
     if (mending) return;
+    if (uncovered && !fl.fp && n->bt < 24) alltrue();
+    if (uncovered && !fl.fp && !fl.op && !fl.a.n && !fl.b.n && fl.vb > 1 && fl.vb < 5000 && nwant < 8) { int k = 0; while (k < nwant && wantk[k] != fl.vb) k++; if (k == nwant) wantk[nwant++] = fl.vb; }
+    if (nwant && !fl.fp && !fl.op && n->tgt <= n->a && n->bw < 12) {
+        n->bw++;
+        for (int w = 0; w < 2; w++) { Tn *t = w ? &fl.b : &fl.a; for (int i = 0; i < t->n && i < 2; i++) { Src *s = &src[t->s[i]]; if (s->flt || srcv(s) > 0x100000) continue; for (int k = 0; k < nwant; k++) kidi(s, wantk[k] + 1, 2), kidi(s, wantk[k] * 2 + 3, 2); } }
+    }
     if (fl.fp) pint(&fpc.a), pint(&fpc.b); else pint(&fl.a), pint(&fl.b);
+    static u32 dj; static int djs; if (!djs) djs = 1, dj = getenv("LS_JCC") ? strtoul(getenv("LS_JCC"), 0, 16) : 0;        /* debugging: what a jump compares and where it comes from */
+    if (dj == n->a) { fprintf(stderr, "%x bt %d unc %d op %d sz %d a %x (", n->a, n->bt, uncovered, fl.op, fl.sz, fl.va); for (int i = 0; i < fl.a.n; i++) fprintf(stderr, " %llx:%d+%d=%x", (unsigned long long)src[fl.a.s[i]].key, src[fl.a.s[i]].sz, src[fl.a.s[i]].off, src[fl.a.s[i]].v); fprintf(stderr, ") b %x (", fl.vb); for (int i = 0; i < fl.b.n; i++) fprintf(stderr, " %llx:%d+%d=%x", (unsigned long long)src[fl.b.s[i]].key, src[fl.b.s[i]].sz, src[fl.b.s[i]].off, src[fl.b.s[i]].v); fprintf(stderr, ") overrides %d\n", base.n); }
     int first = n->bt < 5; if (!first && !uncovered) return;      /* the edges of a compare in a few contexts: in one alone another condition may hide them */
     if (n->bt < 200) n->bt++;
     if (n->bt > 24) return;
     int pr = uncovered ? 3 : 1;
     if (fl.fp) {
         for (int w = 0; w < 2; w++) { Tn *t = w ? &fpc.b : &fpc.a; long double x = w ? fpc.fb : fpc.fa, y = w ? fpc.fa : fpc.fb;
-            for (int i = 0; i < t->n && i < 3; i++) { Src *s = &src[t->s[i]]; long double cv = 0; if (s->flt == 1) { float q; memcpy(&q, &s->v, 4); cv = q; } else if (!s->flt) cv = (i32)srcv(s); else cv = x;
+            for (int i = 0; i < t->n && i < 3; i++) { Src *s = &src[t->s[i]]; if (s->flt == 3) continue; long double cv = 0; if (s->flt == 1) { float q; memcpy(&q, &s->v, 4); cv = q; } else if (!s->flt) cv = (i32)srcv(s); else cv = x;
                 kidf(s, y); kidf(s, y + 1); kidf(s, y - 1); kidf(s, cv + y - x); kidf(s, cv + y - x + 1); kidf(s, cv + y - x - 1); if (x != 0) kidf(s, cv * y / x); if (uncovered) kidf(s, 0), kidf(s, 1e9), kidf(s, -1e9); } }
         return;
     }
@@ -957,14 +1028,39 @@ static void solve(In *n, int uncovered)
     for (int w = 0; w < 2; w++) { Tn *t = w ? &fl.b : &fl.a; u32 x = w ? b : a, y = w ? a : b;
         for (int i = 0; i < t->n && i < 4; i++) {
             Src *s = &src[t->s[i]]; u32 v = srcv(s);
+            if (s->flt == 3) continue;
             if (s->flt) { kidf(s, 0); kidf(s, 1); kidf(s, -1); continue; }
             if (fl.op == 1) { kidi(s, v | y, pr); kidi(s, v & ~y, pr); kidi(s, v ^ y, pr); kidi(s, 0, pr); kidi(s, ~0u, pr); for (u32 bit = 1, c = 0; bit && c < 4; bit <<= 1) if (y & bit) kidi(s, v ^ bit, pr), c++; continue; }
-            u32 d = y - x;
+            u32 d = y - x, step = x - 0x100000 < 0x7ff00000u && y - 0x100000 < 0x7ff00000u && !((x | y) & 3) ? 4 : 1;        /* two pointers: the next element, not a crooked address */
             if (t->n == 1) learnc(s->key, s->sz >= 4 ? v + d : (s->v & ~(((1u << 8 * s->sz) - 1) << 8 * s->off)) | ((v + d) & ((1u << 8 * s->sz) - 1)) << 8 * s->off);
-            kidi(s, v + d, pr); kidi(s, v + d + 1, pr); kidi(s, v + d - 1, pr);
+            kidi(s, v + d, pr); kidi(s, v + d + step, pr); kidi(s, v + d - step, pr);
             kidi(s, fl.sz == 1 ? 0x80 : fl.sz == 2 ? 0x8000 : 0x80000000, 1); kidi(s, ~0u, 1);
             if (uncovered) { kidi(s, y, pr); kidi(s, 0, pr); if (d) { kidi(s, v + (i32)d / 4, 2); kidi(s, v + (i32)d / 2, 2); if ((i32)d > 0) kidi(s, v + d / 8 + 1, 2); kidi(s, v - d, 2); } kidi(s, 1, 2); }
         } }
+}
+static void alltrue(void)            /* the conditions behind this jump, all of them, by a value of one side or the other each */
+{
+    int c[10], n = 0;
+    for (int w = 0; w < 2; w++) { Tn *t = w ? &fl.b : &fl.a; for (int i = 0; i < t->n; i++) if (src[t->s[i]].flt == 3) c[n++] = src[t->s[i]].v; }
+    if (!n || mending) return;
+    for (u32 z = 0; z < 24; z++) {
+        Input keep = base; int done = 1, set = 0;
+        for (int i = 0; i < n; i++) {
+            int k = c[i]; if (z < 16 ? holds(k) : holds(k) ^ (z - 16 == i)) continue;
+            u32 h = mix(z * 64 + i, base.seed), m = conds[k].sz >= 4 || !conds[k].sz ? ~0u : (1u << 8 * conds[k].sz) - 1, va = conds[k].va & m, vb = conds[k].vb & m; int w = h & 1; Tn *t = w ? &conds[k].b : &conds[k].a; if (!t->n) t = (w ^= 1) ? &conds[k].b : &conds[k].a;
+            if (!t->n) { done = 0; break; }
+            const Src *s = &src[t->s[(h >> 1) % t->n]]; if (s->flt) { done = 0; break; }
+            int id = conds[k].id, less = id == X86_INS_SETL || id == X86_INS_SETB || id == X86_INS_SETS, more = id == X86_INS_SETG || id == X86_INS_SETA || id == X86_INS_SETNE; if (z >= 16 && holds(k)) less = id == X86_INS_SETGE || id == X86_INS_SETAE || id == X86_INS_SETNS, more = !less;
+            i32 far = (h >> 8 & 3) == 0 ? 1 + (h >> 12 & 63) : 1, off = less ? -far : more ? far : 0; u32 nv = w ? srcv(s) + (va - off - vb) : srcv(s) + (vb + off - va);
+            if (conds[k].test) nv = w ? srcv(s) : id == X86_INS_SETE ? srcv(s) & ~vb : srcv(s) | (vb & -vb);
+            u32 sm = s->sz >= 4 ? ~0u : ((1u << 8 * s->sz) - 1) << 8 * s->off, v = nv << 8 * (s->sz >= 4 ? 0 : s->off); int q;
+            for (q = 0; q < base.n; q++) if (base.ov[q].key == s->key) break;
+            if (q == base.n) { if (base.n >= NOV - 1) { done = 0; break; } base.ov[base.n++] = (Ov){s->key, 0, 0}; }
+            base.ov[q].val = (base.ov[q].val & ~sm) | (v & sm); base.ov[q].mask |= sm; set++;
+        }
+        if (done && set && nkids < NKIDS) { kids[nkids] = base; kids[nkids++].prio = 3; }
+        base = keep;
+    }
 }
 static int uncov(u32 a) { return a - TEXT_LO < TEXT_HI - TEXT_LO && covrun[a - TEXT_LO] && !cov[a - TEXT_LO]; }
 static long double fpval(const cs_x86_op *o, const u32 *r, int isint)
@@ -1019,7 +1115,7 @@ static void badaccess(const cs_x86_op *o, const u32 *r)
     const Src *best = NULL; int ptr = 0, havep = 0;
     for (int w = 0; w < 2; w++) { int g = w ? x : b; if (g < 0) continue; if (r[g] - 0x10000 < 0x7fff0000u && r[g] > 0x100000) havep = 1; }
     if ((u32)o->mem.disp - IMG_LO < IMG_HI - IMG_LO) havep = 1;
-    for (int w = 0; w < 2 && !best; w++) {
+    for (int w = 0; w < 2; w++) {
         int g = w ? x : b; if (g < 0 || !rt[g].n) continue;
         if (r[g] - 0x100000 < 0x7ff00000u && !(rt[g].n > 1)) continue;             /* this one is fine */
         for (int k = 0; k < rt[g].n; k++) { const Src *q = &src[rt[g].s[k]]; if (q->flt) continue;
@@ -1037,6 +1133,7 @@ static void h_code(uc_engine *u, u64 a64, u32 size, void *d)
     if (chkoob && !side && a - TEXT_LO < TEXT_HI - TEXT_LO && inidx[a - TEXT_LO]) { u32 r[9]; getregs(u, r); checkoob(&in[inidx[a - TEXT_LO] - 1], r); return; }
     if (!tracing || side || a - TEXT_LO >= TEXT_HI - TEXT_LO || !inidx[a - TEXT_LO]) return;
     In *n = &in[inidx[a - TEXT_LO] - 1]; if (n->a != a) return;
+    branched(a);
     u32 r[9]; getregs(u, r);
     cs_x86_op *o = n->op; Tn t, q; u32 v0 = 0, v1 = 0; int f, s;
     /* memory operands: what a pointer or an index is made of */
@@ -1045,6 +1142,7 @@ static void h_code(uc_engine *u, u64 a64, u32 size, void *d)
         badaccess(&o[i], r);
         int glob = (u32)o[i].mem.disp - IMG_LO < IMG_HI - IMG_LO;
         if (b >= 0) pint(&rt[b]); if (x >= 0) pint(&rt[x]);
+        if (b >= 0 && b != 4 && rt[b].n == 1 && x < 0) { if (r[b] > 0x10000) learnarr(&src[rt[b].s[0]]); if (o[i].mem.disp >= 8 && !glob && r[b] == src[rt[b].s[0]].v && !src[rt[b].s[0]].via) learnobj(src[rt[b].s[0]].key); }
         if (b >= 0 && b != 4 && rt[b].n == 1) learnk(src[rt[b].s[0]].key, glob || (x >= 0 && r[b] < 0x10000 && r[x] > 0x10000) ? IDX : PTR);
         if (x >= 0 && rt[x].n == 1) learnk(src[rt[x].s[0]].key, o[i].mem.scale == 1 && !glob && r[x] > 0x10000 ? PTR : IDX);
         if (x >= 0 && rt[x].n == 2 && glob) for (int k = 0; k < 2; k++) learnk(src[rt[x].s[k]].key, IDX);
@@ -1111,13 +1209,14 @@ static void h_code(uc_engine *u, u64 a64, u32 size, void *d)
     case X86_INS_FNSTSW: axfp = 1; rt[0] = z0; return;
     case X86_INS_SAHF: fl.fp = 1; break;
     default:
-        if (n->isjcc) { solve(n, uncov(n->tgt) || uncov(a + n->len)); return; }
+        if (n->isjcc) { pendi = n - in + 1; pend.a = fl.a; pend.b = fl.b; pend.va = fl.va; pend.vb = fl.vb; pend.sz = fl.sz; pend.op = fl.op; pend.fp = fl.fp; pend.fa = fpc.a; pend.fb = fpc.b; pend.xa = fpc.fa; pend.xb = fpc.fb;
+            solve(n, uncov(n->tgt) || uncov(a + n->len)); return; }
         if (n->isjmp && n->tgt && n->op[0].type == X86_OP_MEM) {
             int x = regno(o[0].mem.index, &f, &s), T = n->tgt - 1;
             if (x >= 0 && rt[x].n && !n->seen && !mending) { n->seen = 1; for (u32 c = 0; c < jtn[T] && c < 256; c++) if (uncov(rd32(jt[T] + 4 * c))) kidi(&src[rt[x].s[0]], srcv(&src[rt[x].s[0]]) + c - r[x], 3); }
             return;
         }
-        if (n->id >= X86_INS_SETAE && n->id <= X86_INS_SETS) { solve(n, 0); t = fl.fp ? fpc.a : fl.a; if (o[0].type == X86_OP_REG) { int k = regno(o[0].reg, &f, &s); if (k >= 0) rt[k] = t; } }
+        if (n->id >= X86_INS_SETAE && n->id <= X86_INS_SETS) { solve(n, 0); t = fl.fp ? fpc.a : fl.a; if (!fl.fp && nconds < 512) { conds[nconds].a = fl.a; conds[nconds].b = fl.b; conds[nconds].va = fl.va; conds[nconds].vb = fl.vb; conds[nconds].sz = fl.sz; conds[nconds].test = fl.op == 1; conds[nconds].id = n->id; t = mksrc(0xc00000000ull | nconds, nconds, 4, 0, 3); nconds++; } if (o[0].type == X86_OP_REG) { int k = regno(o[0].reg, &f, &s); if (k >= 0) rt[k] = t; } }
     }
     if (n->id != X86_INS_FNSTSW && n->nop && o[0].type == X86_OP_REG && regno(o[0].reg, &f, &s) == 0 && n->id != X86_INS_TEST && n->id != X86_INS_CMP) axfp = 0;
 }
@@ -1131,9 +1230,9 @@ static void trace_call(Ev *e)
 }
 static int trace(const Input *i)
 {
-    base = *i; nsrc = 0; mtgen++; ftop = 8; axfp = 0; memset(&fl, 0, sizeof fl); memset(&fpc, 0, sizeof fpc); for (int k = 0; k < 8; k++) rt[k] = z0; memset(ft, 0, sizeof ft);
-    memset(pins, 0, sizeof pins);
-    bad.on = 0;
+    base = *i; nsrc = nconds = 0; mtgen++; ftop = 8; axfp = 0; memset(&fl, 0, sizeof fl); memset(&fpc, 0, sizeof fpc); for (int k = 0; k < 8; k++) rt[k] = z0; memset(ft, 0, sizeof ft);
+    if (!held) memset(pins, 0, sizeof pins);
+    bad.on = 0; pendi = 0; for (int k = 0; k < nin; k++) streak[k].len = 0;
     tracing = 1; const Proto *pr = &fn->pr;
     for (int k = 0; k < 2; k++) if (pr->cc == 0x80 && !k || pr->cc == 0x70) { cur = i; seed = i->seed; rt[1 + k] = mksrc(K_REG | k, 0, 4, 0, 0); src[rt[1 + k].s[0]].v = 0x100; }
     int r = run(UT, CT, 0, 0, i, 0, BUD(i));
@@ -1143,7 +1242,7 @@ static int trace(const Input *i)
 
 /* ---------------------------------------------------------------- one function: the campaign */
 static int noob, nundefp, nruns, nseeds, npass, nundef, nbud, nsmash, nfault, nmm, nportundef;
-static int MAXRUN = 6000, MAXTR = 60, PAIRS = 24; static u64 MAXWORK = 100000000;     /* blocks + memory accesses of one campaign: ends by work, not time, so it repeats exactly */
+static int MAXRUN = 40000, MAXTR = 800, PAIRS = 24; static u64 MAXWORK = 800000000;     /* blocks + memory accesses of one campaign: ends by work, not time, so it repeats exactly */
 static Learn flearn[LN]; static OutSz fosz[256]; static int fnosz;       /* what was known when it happened: part of the state */
 static MM first; static Input firstin; static int fdiag;
 static void covclear(void);
@@ -1161,6 +1260,48 @@ static int mend(Input *i)
     }
     return n;
 }
+/* a state that runs until its budget is gone: the jumps that go one way to the very end, the most frequent first, are turned where that began, one
+   loop after the other (a list of garbage has no end of its own) */
+static int nunl;
+static int turned(Input *i, const Src *s, u32 nv)
+{
+    u32 m = s->sz >= 4 ? ~0u : ((1u << 8 * s->sz) - 1) << 8 * s->off, v = nv << 8 * (s->sz >= 4 ? 0 : s->off); int k;
+    for (k = 0; k < i->n; k++) if (i->ov[k].key == s->key) break;
+    if (k == i->n) { if (i->n >= NOV - 4) return 0; i->ov[i->n++] = (Ov){s->key, 0, 0}; } else if ((i->ov[k].mask & m) == m && (i->ov[k].val & m) == (v & m)) return 0;
+    i->ov[k].val = (i->ov[k].val & ~m) | (v & m); i->ov[k].mask |= m; return 1;
+}
+static int unloop(Input *i)
+{
+    int steps = 0, r;
+    mending = 1; r = trace(i); covclear();
+    for (; r == ST_BUDGET && steps < 40 && nunl < 4000; steps++) {
+        struct { int k; u32 at, len; Tn a, b; u32 va, vb; u8 sz, op; Src src[10]; } c[8]; int nc = 0;
+        for (int k = 0; k < nin; k++) if (streak[k].len > 7 && !streak[k].fp && streak[k].a.n + streak[k].b.n) {
+            int p = nc < 8 ? nc++ : 7; if (p == 7 && nc == 8 && c[7].len >= streak[k].len && c[7].len) continue;
+            while (p > 0 && c[p - 1].len < streak[k].len) { if (p < 8) c[p] = c[p - 1]; p--; }
+            c[p].k = k; c[p].at = streak[k].at; c[p].len = streak[k].len; c[p].a = streak[k].a; c[p].b = streak[k].b; c[p].va = streak[k].va; c[p].vb = streak[k].vb; c[p].sz = streak[k].sz; c[p].op = streak[k].op;
+            for (int z = 0; z < c[p].a.n; z++) c[p].src[z] = src[c[p].a.s[z]]; for (int z = 0; z < c[p].b.n; z++) c[p].src[5 + z] = src[c[p].b.s[z]];
+        }
+        if (getenv("LS_UNLOOP")) { fprintf(stderr, "unloop %d:", steps); for (int x = 0; x < nc; x++) fprintf(stderr, " %x x%u from %u (%x, %x)", in[c[x].k].a, c[x].len, c[x].at, c[x].va, c[x].vb); fprintf(stderr, "\n"); }        /* debugging */
+        int moved = 0;
+        for (int x = 0; x < nc && !moved; x++) {
+            u32 m = c[x].sz >= 4 || !c[x].sz ? ~0u : (1u << 8 * c[x].sz) - 1, a = c[x].va & m, b = c[x].vb & m;
+            for (int w = 0; w < 2 && !moved; w++) for (int z = 0; z < (w ? c[x].b.n : c[x].a.n) && z < 3 && !moved; z++) {
+                const Src *s = &c[x].src[5 * w + z]; if (s->flt) continue;
+                u32 v = srcv(s), y = w ? a : b, d = y - (w ? b : a), step = a - 0x100000 < 0x7ff00000u && b - 0x100000 < 0x7ff00000u && !((a | b) & 3) ? 4 : 1, nv[4] = {v + d, v + d + step, v + d - step, 0};
+                if (c[x].op == 1) nv[0] = v & ~y, nv[1] = v | y, nv[2] = v ^ y;
+                for (int q = 0; q < 4 && !moved && nunl < 4000; q++) {
+                    Input t = *i; if (!turned(&t, s, nv[q])) continue;
+                    nunl++; r = trace(&t); covclear();
+                    if (r != ST_BUDGET || streak[c[x].k].len && streak[c[x].k].at > c[x].at) *i = t, moved = 1;
+                }
+            }
+        }
+        if (!moved) break;
+    }
+    mending = 0;
+    return steps && r != ST_BUDGET;
+}
 /* what kid b changed in the state both come from, on top of kid a: two conditions that hold only together (a < n && b >= n) */
 static void both(Input *a, const Input *b, const Input *from)
 {
@@ -1172,7 +1313,8 @@ static void both(Input *a, const Input *b, const Input *from)
         a->ov[k].val = (a->ov[k].val & ~m) | (b->ov[i].val & m); a->ov[k].mask |= m;
     }
 }
-typedef struct { Input i; int traced; } Q; static Q *q; static int nq;
+typedef struct { Input i; int traced, endless; Pin *pins; } Q; static Q *q; static int nq;
+static Pin *keepp[400]; static int nkeep;
 static u32 pcs[2][20];
 
 static int covmerge(int commit)      /* blocks this run reached; commit: into the campaign's */
@@ -1182,18 +1324,32 @@ static int covmerge(int commit)      /* blocks this run reached; commit: into th
     return n;
 }
 static void covclear(void) { for (int i = 0; i < nblkS; i++) if (covrun[blk[i] - TEXT_LO] == 2) covrun[blk[i] - TEXT_LO] = 1; }
+static int bend[20000]; static u8 nfront[20000];        /* per block: the conditional jump at its end + 1; how many states were taken up for it in this round */
+#define NFRONT 6
+static int fresh, endless;           /* blocks any state came to, proven or not: one that ends in a fault, in an endless loop or in garbage may stand in front of new code all the same */
+static void explored(void)
+{
+    fresh = 0;
+    for (int i = 0; i < nblkS; i++) {
+        u32 o = blk[i] - TEXT_LO; if (covrun[o] != 2) continue;
+        if (!(covx[o] & 1)) covx[o] |= 3, fresh = 1;
+        if (bend[i] && nfront[i] < NFRONT) { In *n = &in[bend[i] - 1]; if (!((cov[n->tgt - TEXT_LO] || !infn(n->tgt)) && cov[n->a + n->len - TEXT_LO])) nfront[i]++, fresh = 1; }        /* a jump one side of which nobody has seen: a few states that come here, not the first alone */
+    }
+}
+static int saywhy;                   /* debugging (LS_AT): why a state that comes there is not judged */
 static int judge(const Input *i, int r, int *newcov)
 {
     MM keep = mm; int retonly = mm.kind == MM_RET;       /* everything else agrees: may the result carry what lay above a narrow argument? */
     /* does retail itself depend on what nobody defined?  run it again with other garbage and leave out what changes */
-    run(UF, CF, 0, 0, i, 0, BUD(i)); covclear(); marked = 0; argsalt = retonly;
+    run(UF, CF, 0, 0, i, 0, BUD(i)); covclear(); marked = stray = 0; argsalt = retonly;
     int d = run(UF, CF, 0, 2, i, 0x51a7, 2 * BUD(i)); argsalt = 0;
-    if (d == ST_MM || d == ST_SMASH || r == ST_OK && d != ST_OK) { nundef++; return 0; }
+    if (d == ST_MM || d == ST_SMASH || r == ST_OK && d != ST_OK) { if (saywhy) fprintf(stderr, "undefined: port: %s; retail with other garbage: %s\n", keep.txt, mm.kind ? mm.txt : "ends otherwise"); nundef++; return 0; }
     /* a byte may agree by chance, and a branch may go the same way by chance */
     static const u32 salts[] = {0x9c3b, 0x2d17, 0x7e55, 0x4a01, 0x1b6f, 0x63c9, 0x3f92, 0x5503, 0xa1c8, 0xe07d};
     argsalt = retonly;
     for (int k = 0; k < 10; k++) { d = run(UF, CF, 0, 2, i, salts[k], 2 * BUD(i)); if (d == ST_MM || d == ST_SMASH || r == ST_OK && d != ST_OK) { argsalt = 0; nundef++; return 0; } }
     argsalt = 0;
+    if (stray) { nundef++; return 0; }
     if (marked) {
         int c = run(UF, CF, 1, 1, i, 0, 100000);
         if (c == ST_OK) { npass++; nundefp++; covclear(); run(UF, CF, 0, 0, i, 0, BUD(i)); *newcov = covmerge(1); return 1; }
@@ -1230,6 +1386,11 @@ static int one(const Input *i, int *newcov)
     *newcov = 0; nruns++;
     covclear();
     int r = run(UF, CF, 0, 0, i, 0, BUD(i));
+    explored(); endless = r == ST_BUDGET;
+    static u32 at; static int asked; if (!asked) asked = 1, at = getenv("LS_AT") ? strtoul(getenv("LS_AT"), 0, 16) : 0;      /* debugging: how do the states end that come to this block? */
+    saywhy = at && covrun[at - TEXT_LO] == 2;
+    if (saywhy) fprintf(stderr, "%x: %s %s at %x after %d events, %d overrides\n", at, r == ST_UNSUP ? unsup : "", r == ST_OK ? "returns" : r == ST_FAULT ? "fault" : r == ST_WILD ? "wild write" : r == ST_BUDGET ? "endless" : r == ST_SMASH ? "frame smashed" : r == ST_LOG ? "log full" : r == ST_UNSUP ? "registers" : "prototype", r == ST_FAULT || r == ST_WILD ? out.eax : 0, nev, i->n);
+    if (at && covrun[at - TEXT_LO] == 2 && r != ST_OK && getenv("LS_AT_LOG")) { verbose = 2; run(UT, CT, 0, 0, i, 0, BUD(i)); fflush(stdout); exit(0); }
     if (r == ST_UNSUP) {
         if (nev && ev[nev - 1].isret) { nsmash++; return 0; }        /* an index gone too far, or an invented write, has hit the saved registers.  (No state without it: unsupported, and says so) */
         return -2;
@@ -1267,14 +1428,35 @@ bad:
     if (relearn()) { nruns--; return one(i, newcov); }        /* retail read what a callee should have filled: now it does */
     return judge(i, r, newcov);
 }
+/* a state that came to something new and was cut off gets the long budget: texts are put together byte by byte */
+static int once(Input *i, int *newcov)
+{
+    int r = one(i, newcov);
+    if (r != 0 || !endless || !fresh || i->lng || i->seed % 8 == 5) return r;
+    i->lng = 1; r = one(i, newcov);
+    if (endless) i->lng = 0;
+    fresh = 1; return r;
+}
 static void jstr(const char *s) { putchar('"'); for (; *s; s++) if (*s == '"' || *s == '\\') printf("\\%c", *s); else if (*s >= 32) putchar(*s); putchar('"'); }
 
+static void ends(void)
+{
+    for (int i = 0; i < nblkS; i++) {
+        bend[i] = 0; nfront[i] = 0;
+        for (int k = inidx[blk[i] - TEXT_LO] - 1; k >= 0;) {
+            u32 e = in[k].a + in[k].len;
+            if (in[k].isjcc) { bend[i] = k + 1; break; }
+            if (in[k].isjmp || in[k].id == X86_INS_RET || !infn(e) || covrun[e - TEXT_LO]) break;
+            k = inidx[e - TEXT_LO] - 1;
+        }
+    }
+}
 static void campaign(u32 va, int show)
 {
     fn = func(va);
-    noob = nundefp = nruns = nseeds = npass = nundef = nbud = nsmash = nfault = nmm = nportundef = 0; first.kind = 0; unsup[0] = 0; kidgen++; nq = 0; work_ = 0;
+    noob = nundefp = nruns = nseeds = npass = nundef = nbud = nsmash = nfault = nmm = nportundef = 0; first.kind = 0; unsup[0] = 0; nunl = nwant = 0; kidgen++; nq = 0; work_ = 0;
     if (!fn) { printf("{\"va\":%u,\"verdict\":\"unsupported\",\"why\":\"not in the database\"}\n", va); fflush(stdout); return; }
-    analyse(); fnv = bfind(V, nV, sizeof *V, va);
+    analyse(); ends(); fnv = bfind(V, nV, sizeof *V, va);
     lastvar = 0; if (fnv && fnv->n < 64) { int m = -0x7fffffff; for (int i = 0; i < fnv->n; i++) if (fnv->o[i] < 0 && fnv->o[i] + fnv->z[i] <= 0) m = MAX(m, fnv->o[i] + fnv->z[i]); if (m > -0x7fffffff) lastvar = m; }
     if (!memcmp(M + va, "\x6a\xff\x68", 3) || !memcmp(M + va, "\x64\xa1\0\0\0\0\x6a\xff\x68", 9)) lastvar = MIN(lastvar, -12);        /* the exception record: state, handler, chain */
     memset(learn, 0, sizeof learn); nosz[0] = nosz[1] = 0;
@@ -1282,47 +1464,51 @@ static void campaign(u32 va, int show)
 again:
     if (!fn->port) { verdict = "unsupported"; snprintf(unsup, sizeof unsup, "no port code"); }
     else if (fn->pr.special) { verdict = "unsupported"; snprintf(unsup, sizeof unsup, "register calling convention"); }
-    int ntr = 0;
-    for (int g = 0; g < 4 && !verdict && nruns < MAXRUN && work_ < MAXWORK; g++) {
+    int ntr = 0, idle = 0;
+    for (int g = 0; g < 8 && !verdict && nruns < MAXRUN && work_ < MAXWORK; g++) {
         /* learn from a few states, then freeze what is known about fields while a campaign runs */
         for (int s = 0; s < 6; s++) { Input i = {.seed = g * 1000 + 500 + s}; trace(&i); covclear(); ntr++; }
         for (int s = 0; s < nq && s < 10; s++) { trace(&q[s].i); covclear(); }
         memcpy(learn[0], learn[1], sizeof learn[0]); memcpy(osz[0], osz[1], sizeof osz[0]); nosz[0] = nosz[1];
-        nq = 0; nkids = 0; int stale = 0, nc, before = ncov, base0 = nruns, lim = g == 3 ? MAXRUN : nruns + (MAXRUN - nruns) / 2;
-        for (int i = 0; i < nin; i++) in[i].seen = in[i].bt = 0;
+        for (int i = 0; i < nblkS; i++) covx[blk[i] - TEXT_LO] = covx[blk[i] - TEXT_LO] & 2 | cov[blk[i] - TEXT_LO], nfront[i] = 0;
+        held = 0; while (nkeep) free(keepp[--nkeep]);
+        nq = 0; nkids = 0; int stale = 0, nc, before = ncov, base0 = nruns, lim = g == 7 ? MAXRUN : nruns + (MAXRUN - nruns) / 2;
+        for (int i = 0; i < nin; i++) in[i].seen = in[i].bt = in[i].bw = 0;
         kidgen++;
         int minr = ncov == nblkS ? 60 : 200;
         for (int s = 0; nruns < lim && work_ < MAXWORK && nmm < 4; s++) {
             Input i = {.seed = g << 20 | s}; nseeds++;
-            int r = one(&i, &nc);
+            int r = once(&i, &nc);
             if (r == -2) { verdict = "unsupported"; break; }
             stale = nc ? 0 : stale + 1;
-            if ((nc || s < 4) && nq < 400) q[nq++] = (Q){i, 0};
+            if ((nc || fresh || s < 4) && nq < 400) q[nq++] = (Q){i, 0, endless, 0};
             /* trace what reached something new, run what the trace proposes */
             for (int turn = 0; ntr < MAXTR * (g + 1) && nruns < lim && work_ < MAXWORK && nmm < 4; turn++) {
                 int k = -1;          /* the newest first: it stands where new code begins; now and then the oldest */
                 if (turn % 4 == 3) { for (int z = 0; z < nq; z++) if (!q[z].traced) { k = z; break; } } else for (int z = nq - 1; z >= 0; z--) if (!q[z].traced) { k = z; break; }
                 if (k < 0) break;
-                q[k].traced = 1; ntr++; nkids = 0;
-                if (mend(&q[k].i)) { r = one(&q[k].i, &nc); if (nc) stale = 0; }
+                q[k].traced = 1; ntr++; nkids = 0; held = q[k].pins; if (held) memcpy(pins, held, sizeof pins);
+                if (q[k].endless && unloop(&q[k].i)) { r = once(&q[k].i, &nc); if (nc) stale = 0; }
+                if (mend(&q[k].i)) { r = once(&q[k].i, &nc); if (nc) stale = 0; }
                 nkids = 0; trace(&q[k].i); covclear();
                 int kn = nkids; if (kn > 1200) kn = 1200;
-                for (u32 z = 1; z <= 10 && nruns < lim && work_ < MAXWORK && nmm < 4; z++) { Input c = q[k].i; c.noise = z; r = one(&c, &nc); if (r == -2) { verdict = "unsupported"; break; } if (nc) { stale = 0; if (nq < 400) c.noise = 0, (void)c; } }
+                Pin *mine = 0; for (u32 z = 1; z <= 10 && !q[k].pins && nkeep < 400 && nruns < lim && work_ < MAXWORK && nmm < 4; z++) { Input c = q[k].i; c.noise = z; r = once(&c, &nc); if (r == -2) { verdict = "unsupported"; break; } if (nc) stale = 0; if ((nc || fresh) && nq < 400) { if (!mine) mine = malloc(sizeof pins), memcpy(mine, pins, sizeof pins), keepp[nkeep++] = mine; q[nq++] = (Q){c, 0, endless, mine}; } }
                 int open = 0; for (int z = 0; z < kn; z++) open += kids[z].prio == 3;       /* some branch of this state leads to new code */
-                for (int w = 0; w < 2; w++) for (int z = 0; z < kn && nruns < lim && work_ < MAXWORK && nmm < 4; z++) { if ((kids[z].prio >= 2) == w) continue; Input c = kids[z]; r = one(&c, &nc); if (r == -2) { verdict = "unsupported"; break; } if (nc) { stale = 0; if (nq < 400) q[nq++] = (Q){c, 0}; } }
+                for (int w = 0; w < 2; w++) for (int z = 0; z < kn && nruns < lim && work_ < MAXWORK && nmm < 4; z++) { if ((kids[z].prio >= 2) == w) continue; Input c = kids[z]; r = once(&c, &nc); if (r == -2) { verdict = "unsupported"; break; } if (nc) stale = 0; if ((nc || fresh) && nq < 400) q[nq++] = (Q){c, 0, endless, q[k].pins}; }
                 for (int z = 0; z < PAIRS && open && kn > 1 && ncov < nblkS && !verdict && nruns < lim && work_ < MAXWORK && nmm < 4; z++) {
                     u32 h = mix(q[k].i.seed ^ z * 0x9e3779b9u, nruns); Input c = kids[h % kn], b0 = q[k].i;
                     for (int w = 0; w < 1 + (int)(h >> 28 & 1) + (int)(h >> 30 & 1); w++) both(&c, &kids[mix(h, w) % kn], &b0);
-                    r = one(&c, &nc); if (nc) { stale = 0; if (nq < 400) q[nq++] = (Q){c, 0}; }
+                    r = once(&c, &nc); if (nc) stale = 0; if ((nc || fresh) && nq < 400) q[nq++] = (Q){c, 0, endless, q[k].pins};
                 }
             }
             if (verdict || s + 1 >= minr && (stale > 80 || ncov == nblkS && nkids == 0 || ncov == nblkS && s > 40)) break;
         }
-        if (nmm >= 4 || ncov == nblkS && g >= 1 || g >= 2 && ncov == before) break;
+        idle = ncov == before ? idle + 1 : 0;
+        if (nmm >= 4 || ncov == nblkS && g >= 1 || g >= 2 && idle >= 2) break;
         (void)base0;
     }
     if (!verdict && !first.kind && !npass && dirty == 1) { dirty = 2; noob = nundefp = nruns = nseeds = nundef = nbud = nsmash = nfault = 0; work_ = 0; kidgen++; nq = 0; goto again; }
-    if (!verdict) verdict = first.kind ? "mismatch" : npass == 0 ? (nundef ? "undefined-data" : "unsupported") : nundef > npass ? "undefined-data" : "pass";
+    if (!verdict) verdict = first.kind ? "mismatch" : npass == 0 ? (nundef ? "undefined-data" : "unsupported") : nundef > npass && npass < 40 ? "undefined-data" : "pass";
     if (!unsup[0] && !strcmp(verdict, "unsupported")) snprintf(unsup, sizeof unsup, "no state returned within the budget (budget %d, frame overflow %d)", nbud, nsmash);
     if (first.kind) { memcpy(pins, fpins, sizeof pins); memcpy(learn[0], flearn, sizeof flearn); memcpy(osz[0], fosz, sizeof fosz); nosz[0] = fnosz; }
     if (show && first.kind) {
@@ -1339,6 +1525,7 @@ again:
         printf(",\"kind\":\"%s\",\"seed\":%u,\"event\":%d,\"portundef\":%d,\"rpc\":%u,\"ppc\":%u,\"text\":", MMN[first.kind], firstin.seed, first.ev, fdiag, first.rpc, first.ppc); jstr(first.txt);
         int i = first.rpc - TEXT_LO < TEXT_HI - TEXT_LO ? inidx[first.rpc - TEXT_LO] - 1 : -1; if (i >= 0) { printf(",\"insn\":"); jstr(in[i].txt); }
     }
+    printf(",\"seen\":["); for (int i = 0, c = 0; i < nblkS; i++) if (covx[blk[i] - TEXT_LO] & 2 && !cov[blk[i] - TEXT_LO]) printf("%s%u", c++ ? "," : "", blk[i]); printf("]");       /* a state came here, but none that proves it */
     printf(",\"miss\":["); int c = 0; u32 all = 0;               /* blocks never reached, or without a pass all of them: address, bytes */
     for (int i = 0; i < nblkS; i++) {
         u32 a = blk[i], e = a;
@@ -1389,7 +1576,8 @@ int main(int argc, char **argv)
     for (int i = 0; i < nI; i++) wr32(I[i].slot, IMPBASE + 16 * i);
     load_port(argv[2]);
     sinit = calloc(STK_SZ, 4); sh = calloc(SHN, sizeof *sh); hs = calloc(SHN, sizeof *hs); mt = calloc(SHN, sizeof *mt);
-    inidx = calloc(TEXT_HI - TEXT_LO + 32, sizeof *inidx); cov = calloc(1, TEXT_HI - TEXT_LO + 32); covrun = calloc(1, TEXT_HI - TEXT_LO + 32);
+    inidx = calloc(TEXT_HI - TEXT_LO + 32, sizeof *inidx); cov = calloc(1, TEXT_HI - TEXT_LO + 32); covrun = calloc(1, TEXT_HI - TEXT_LO + 32); covx = calloc(1, TEXT_HI - TEXT_LO + 32);
+    streak = calloc(40000, sizeof *streak);
     kids = malloc(NKIDS * sizeof *kids); q = malloc(400 * sizeof *q);
     memcpy(M + STUB, "\xdb\x2d\x40\x10\x7b\x6f\xf4", 7); M[RET] = 0xf4;
     if (cs_open(CS_ARCH_X86, CS_MODE_32, &CS)) DIE("capstone"); cs_option(CS, CS_OPT_DETAIL, CS_OPT_ON);

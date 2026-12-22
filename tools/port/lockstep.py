@@ -181,11 +181,102 @@ def relocate(d, img):
 def meta():
     """the directory with meta.txt, retail.img, info.pkl, made from the syntax trees and the exe, named after what it was made from"""
     src = [os.path.join(IDA, f) for f in ("ctree.jsonl", "ctypes.json", "cglobals.json")] + [EXE] + [f for f in (os.path.join(IDA, "pops.tsv"), os.path.join(IDA, "varargs.tsv"), os.path.join(IDA, "keeps.tsv"), os.path.join(IDA, "icalls.tsv"), os.path.join(IDA, "retuse.tsv")) if os.path.exists(f)]
-    key = hashlib.sha1((repr([(f, os.path.getmtime(f), os.path.getsize(f)) for f in src]) + open(os.path.abspath(__file__)).read()).encode()).hexdigest()[:12]
+    key = hashlib.sha1((repr([(f, os.path.getmtime(f), os.path.getsize(f)) for f in src]) + open(os.path.abspath(__file__)).read() + open(os.path.join(ROOT, "kb", "protos.tsv")).read()).encode()).hexdigest()[:12]
     d = put_dir(os.path.join(W, "meta-" + key), lambda t: make_meta(src, key, t))
     i = pickle.load(open(os.path.join(d, "info.pkl"), "rb"))
     i["dir"] = d
     return i
+
+
+def read_bytes(F, trees, T, tk):
+    """how many low bytes of each `int` argument a function reads: {va: [bytes per argument]}, over its locals and the functions it hands them on to.  A caller may
+    leave the rest as it was: neither side is to be judged by it"""
+    use, edges = collections.defaultdict(int), collections.defaultdict(set)
+    pos = {va: {li: i for i, li in enumerate(r.get("argidx", []))} for va, r in F.items()}
+    pars = {}
+    for va, r in F.items():
+        p = tk.proto(r.get("type", -1))
+        pars[va] = p[3] if p else None
+
+    def width(t):
+        return T[t]["sz"] if t is not None and t >= 0 and T[t]["k"] in ("int", "enum", "unk", "bool") and T[t]["sz"] in (1, 2, 4) else 4
+
+    def walk(n, va, w):                        # w: the bytes of this value that count, or ("v", ..) / ("a", ..): as many as there
+        if not isinstance(n, list) or not n:
+            return
+        if not isinstance(n[0], str):
+            for c in n:
+                walk(c, va, 4)
+            return
+        op = n[0]
+
+        def cut(k):
+            return min(w, k) if isinstance(w, int) else (w if k >= 4 else k)      # (a name behind a cut: the cut alone is on the safe side)
+        if op == "var":
+            if isinstance(w, int):
+                use["v", va, n[3]] = max(use["v", va, n[3]], w)
+            else:
+                edges[w].add(("v", va, n[3]))
+        elif op == "cast":
+            a = n[3]
+            k = width(n[2]) if T[n[2]]["k"] in ("int", "enum", "unk") else 4
+            inner = width(a[2]) if len(a) > 2 and isinstance(a[2], int) else 4
+            walk(a, va, cut(k) if inner >= k else 4)
+        elif op in ("add", "sub", "mul", "bor", "xor", "band", "neg", "bnot") and T[n[2]]["k"] in ("int", "enum", "unk"):
+            for i, c in enumerate(n[3:]):
+                o = n[4 - i] if op == "band" and len(n) > 4 else None
+                m = o[3] if o and o[0] == "num" else None
+                walk(c, va, cut(1) if m is not None and 0 <= m < 256 else cut(2) if m is not None and 0 <= m < 65536 else w)
+        elif op == "asg":
+            l = n[3]
+            if l[0] == "var" and T[l[2]]["k"] in ("int", "enum", "unk") and width(l[2]) == 4:
+                walk(n[4], va, ("v", va, l[3]))
+                if isinstance(w, int):
+                    use["v", va, l[3]] = max(use["v", va, l[3]], w if w != 9 else 0)
+                else:
+                    edges[w].add(("v", va, l[3]))
+            else:
+                walk(n[4], va, width(l[2]) if T[l[2]]["k"] in ("int", "enum", "unk") else 4)
+                if l[0] == "call" and l[3][0] == "helper" and l[3][3] in ("LOWORD", "LOBYTE", "BYTE1", "HIWORD", "HIBYTE") and l[4][0][0] == "var":
+                    pass                       # (a part of it is written, none read)
+                elif l[0] != "var":
+                    walk(l, va, 4)
+        elif op == "call" and n[3][0] == "helper" and n[3][3] in ("LOWORD", "LOBYTE", "BYTE1"):
+            walk(n[4][0], va, 1 if n[3][3] == "LOBYTE" else 2)
+        elif op == "call":
+            walk(n[3], va, 4)
+            t = n[3][3] if n[3][0] == "obj" and n[3][3] in F else None
+            ps = pars.get(t)
+            for i, a in enumerate(n[4]):
+                li = F[t]["argidx"][i] if ps and i < len(ps) and i < len(F[t].get("argidx", [])) and F[t].get("argidx") and t in has else None
+                if li is None:
+                    walk(a, va, 4)
+                elif ps[i] in ("i1", "i2"):
+                    walk(a, va, int(ps[i][1]))
+                else:
+                    walk(a, va, ("v", t, li) if ps[i] == "i4" else 4)
+        elif op == "expr":                     # a statement: nobody takes its value
+            walk(n[-1], va, 9) if isinstance(n[-1], list) and n[-1] and n[-1][0] == "asg" else [walk(c, va, 4) for c in n[1:]]
+        else:
+            for c in n[1:]:
+                if isinstance(c, list):
+                    walk(c, va, 4)
+    has = {r["va"] for _b, _lv, r in trees}
+    for b, _lv, r in trees:
+        walk(b, r["va"], 4)
+    # a name's count flows to what is assigned to it or passed as it
+    todo = [k for k, v in use.items() if v]
+    while todo:
+        k = todo.pop()
+        for x in edges.get(k, ()):
+            if use[x] < use[k]:
+                use[x] = use[k]
+                todo.append(x)
+    out = {}
+    for _b, _lv, r in trees:
+        va = r["va"]
+        out[va] = [min(4, use["v", va, li]) for li in r.get("argidx", [])]
+    return out
 
 
 def make_meta(src, key, out):
@@ -248,7 +339,7 @@ def make_meta(src, key, out):
             p = tk.proto(ft) or tk.proto(n[6])
             if p:
                 cc, pop, ret, ps = p
-                ps = list(ps)
+                ps = list(narrowed(x[3], ps) if direct else ps)
                 va = [i for i, v in enumerate(n[5]) if v]
                 if cc == 0x40:
                     for a in args[len(ps):]:
@@ -279,10 +370,15 @@ def make_meta(src, key, out):
                 db.shift(b)
         F[r["va"]] = r
         if b is not None:
-            trees.append((b, r["lvars"]))
+            trees.append((b, r["lvars"], r))
     db.F = F
     db.conventions()                           # register arguments the decompiler imagined: out here as in the C
-    for b, lv in trees:
+    reads = read_bytes(F, trees, T, tk)
+
+    def narrowed(va, ps):
+        q = reads.get(va) if va not in db.retyped else None
+        return [("i%d" % (1 if q[i] < 2 else 2)) if p == "i4" and 0 < q[i] <= 2 else p for i, p in enumerate(ps)] if q is not None and len(q) == len(ps) else ps
+    for b, lv, _r in trees:
         walk(b, lv)
     # what no call site reads is a leftover in eax, not a result (tools/port/retuse.py; emit.py goes by the same table)
     unread = {at(r["va"]) for f in src if f.endswith("retuse.tsv") for r in csv.DictReader(open(f), delimiter="\t") if r["known"] == "1" and r["used"] == r["maybe"] == "0"}
@@ -292,6 +388,7 @@ def make_meta(src, key, out):
         ch.sort(key=lambda c: c[0] != va)
         if va in unread and p[2][0] in "ibp":
             p = (p[0], p[1], "v0", p[3])
+        p = (p[0], p[1], p[2], narrowed(va, p[3]))
         funcs[va] = {"name": r["name"], "chunks": ch, "proto": p}
         L.append("F %x %d %s %s %s" % (va, len(ch), " ".join("%x %x" % tuple(c) for c in ch), pstr(p), r["name"].replace(" ", "_")))
         lv = r.get("lvars", [])
@@ -620,7 +717,7 @@ def _engine():
 
 
 # ---------------------------------------------------------------------------------------------------------------- running
-def drive(info, image, vas, j, runs=None, progress=True, timeout=240, save=None):
+def drive(info, image, vas, j, runs=None, progress=True, timeout=900, save=None):
     """j engines, each fed one address at a time; an engine that dies or hangs is replaced and its function marked"""
     b, _ = engine()
     q, res, lock, t0, again = collections.deque(vas), {}, threading.Lock(), time.time(), {}
@@ -693,13 +790,13 @@ def merge(res, info, src, ek, d=None):
         os.replace(t, os.path.join(d, fn))
 
     def table(f):
-        f.write("va\tname\tmodule\tverdict\truns\tblocks_hit\tblocks\tkind\tretail_pc\tport_pc\tfirst_mismatch\tinsn\tengine\tmasked\n")
+        f.write("va\tname\tmodule\tverdict\truns\tblocks_hit\tblocks\tkind\tretail_pc\tport_pc\tfirst_mismatch\tinsn\tengine\tmasked\tundef\n")
         for k in sorted(ev, key=lambda x: int(x, 16)):
             r, va = ev[k], int(k, 16)
             if va not in src.where:          # held back or gone from the sources since: says nothing about them
                 continue
             f.write("\t".join(str(x) for x in (k, info["funcs"].get(va, {}).get("name", "?"), mm.get(va, "?"), r["verdict"], r.get("runs", 0), r.get("hit", 0), r.get("total", 0), r.get("kind", ""),
-                    "%x" % r.get("rpc", 0), "%x" % r.get("ppc", 0), r.get("text") or r.get("why", ""), r.get("insn", ""), r["engine"], "%d/%d" % (r.get("undefp", 0), r.get("pass", 0)))) + "\n")
+                    "%x" % r.get("rpc", 0), "%x" % r.get("ppc", 0), r.get("text") or r.get("why", ""), r.get("insn", ""), r["engine"], "%d/%d" % (r.get("undefp", 0), r.get("pass", 0)), r.get("undef", 0))) + "\n")
     write("evidence.json", lambda f: json.dump(ev, f))
     write("results.tsv", table)
     return ev
@@ -956,17 +1053,21 @@ def cmd_blocks(a):
                 seen |= {int(l.split()[0], 16) for l in open(os.path.join(root, "coverage.txt")) if l.strip()}
     import dead
     mm, rows, traps, total, gone, unreachable = modmap(src), [], set(), 0, dead.dead(TARGET), 0
+    ranges = dead.dead_code(TARGET)
     for va in sorted(src.where):
         r = ev.get("%x" % va)
         total += r["bytes"] if r and "bytes" in r else size(va)
         bl = list(zip(r["miss"][::2], r["miss"][1::2])) if r and "bytes" in r else [(va, size(va))]
         traps |= {x for x, _n in bl}
         left = [(x, n) for x, n in bl if x not in seen]
+        never = [(x, n) for x, n in left if any(lo <= x < hi for lo, hi in ranges)]
+        unreachable += sum(n for _x, n in never)
+        left = [x for x in left if x not in never]
         if va in gone:
             unreachable += sum(n for _x, n in left)
             left = []
         rows.append((sum(n for _x, n in left), sum(n for _x, n in bl), va, r["verdict"] if r else "not run", left))
-    print("%d functions nothing can reach (dead.py), with %d of the bytes nobody ran; not counted below as unproven" % (sum(va in gone for va in src.where), unreachable))
+    print("%d functions nothing can reach (dead.py); with the dead code inside others %d of the bytes nobody ran; not counted below as unproven" % (sum(va in gone for va in src.where), unreachable))
     print("%d bytes in blocks; not proven by the emulator %d (%.1f %%), nor run by the recorded games %d (%.1f %%)" % (
         total, sum(x[1] for x in rows), 100.0 * sum(x[1] for x in rows) / total, sum(x[0] for x in rows), 100.0 * sum(x[0] for x in rows) / total))
     p = os.path.join(W, "blocks.txt")              # rhost.py coverage --list
@@ -1089,7 +1190,7 @@ def main():
         p.add_argument("--target", default="p3", choices=("p3", "sgl", "archiver", "aim", "vto", "schnell"))
         p.add_argument("--work", help="work directory (default: $LOCKSTEP_WORK, else one of this checkout's own under $OPENMARE_EPHE/lockstep-work)")
         p.add_argument("-j", type=int, default=4)
-        p.add_argument("--runs", type=int, help="states per function (default 6000)")
+        p.add_argument("--runs", type=int, help="states per function (default 40000)")
         if n == "run":
             g = p.add_mutually_exclusive_group(required=True)
             g.add_argument("--va")

@@ -1,4 +1,4 @@
-# references that never lead anywhere, by hand: module<TAB>from (function, word of data, or LO-HI: words)<TAB>to (* = all it refers to)<TAB>why (addresses as linked)
+# references that never lead anywhere, by hand: module<TAB>from (function, word of data, or LO-HI: words)<TAB>to (* = all it refers to; - = the code LO-HI itself, HI behind it)<TAB>why (addresses as linked)
 sgl	5019970	*	sgl_DrawScene returns at once while there is no world (0x506e928): sgl_CreateWorld and sgl_SetActiveWorld have no caller, 0x5010440 only puts back what 0x500fe20 saved
 sgl	5063e60-5063ea4	*	table of the inner loops of the 3D scene (0x5028f80 .. 0x502dc00), read by them only: they need a world, see 5019970
 sgl	5064240	*	as above: read by 0x502de60 only
@@ -9,3 +9,4 @@ archiver	10003a20	10001c30	an entry of type 4 (packed, the other codec) in a lat
 archiver	100163c8-100163dc	*	the virtual tables of the two codecs: see 100033a0 and 10003a20
 sgl	5050de0-5050e1c	*	slots +70h .. +ACh of the renderers' table: the polygons. sgl_2dPoly* / sgl_3dPoly* (no caller) are their only users; the live calls at +70h and +80h are DirectDraw's
 sgl	50511f8-5051234	*	the same slots of the second renderer
+p3	4595ae-459747	-	`xor esi, esi; mov si, [..]; test esi, 4000000h` (0x45959e): bit 26 of a 16-bit value. Three animations per town of the sea map that never play; the decompiler leaves them out too
