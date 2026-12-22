@@ -1,6 +1,6 @@
 """fixes.py — what the decompiler's tree says wrongly about single functions, corrected in the emitted text (emit.py applies it).
 
-{va: (evidence, [(regular expression, replacement), ..])}.  Every expression must match exactly once or the emitter stops: a new export that
+{va: (evidence, [(regular expression, replacement[, matches: 1]), ..])}.  Every expression must match that often or the emitter stops: a new export that
 says it right, or differently, does not pass unnoticed.  Only for what no rule can find; a cause that several functions share belongs into emit.py."""
 
 NAN = r'__builtin_nanf\(""\)'
@@ -35,6 +35,9 @@ FIXES = {
         (r"\bv4 = " + NAN, r"((int32_t *)&v4)[0] = 0x7fffffff"),
         (r"\bv28 = " + NAN, r"((int32_t *)&v28)[0] = 0x7fffffff"),
         (r"\bv4 == " + NAN, r"((int32_t *)&v4)[0] == 0x7fffffff")]),
+    0x595ca0: ("`lea edi, [esp+eax+5Ch]; push ebx; lea ebp, [esp+eax+5Ch]`: x and y of a cell, four bytes apart; the tree has y twice", [
+        (r"(\(int32_t \*\)this, \(int32_t \*\)\(\(int8_t \*\)&fr0\.v140\[)4(\] \+ v121\))", r"\g<1>3\2", 2),
+        (r"(4 \* \(\*\(int32_t \*\)\(\(int8_t \*\)&fr0\.v140\[)4(\] \+ v121\) \+ \*)", r"\g<1>3\2", 2)]),
     0x5da020: ("`mov [esp+20h], 0FF960000h`: a colour, for the tree a float", [
         (r"\*\(float \*\)&fr0\.v17 = " + NAN, r"fr0.v17 = 0xff960000")]),
 }

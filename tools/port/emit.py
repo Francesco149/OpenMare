@@ -154,8 +154,15 @@ class DB:
         """`__usercall`: arguments the decompiler saw in al, bl, st0, the carry flag ..  Compiled code only takes ecx, edx and the stack: the
         others are reads of registers nobody set, and leave the prototype (keep = the argument positions that stay).  Hand-written assembler
         and the CRT's helpers (REGCALL, library functions) do take them: C cannot, `regcall` holds them and their callers back."""
-        self.keep, self.regcall = {}, set()
+        self.keep, self.regcall, self.thunkthis = {}, set(), {}
         hi = self.lib()
+        for va, r in self.F.items():         # `jmp method`: ecx goes through, the decompiler shows a __stdcall and a `this` nobody set
+            f = self.T[r["type"]] if r.get("type", -1) >= 0 else {}
+            i = next((i for i, v in enumerate(r.get("lvars", [])) if v["n"] == "this" and v.get("reg") == 16 and not v.get("arg")), None)
+            if i is not None and f.get("k") == "func" and f["cc"] & 0xf0 == 0x50 and r["size"] == 5 and self.code(va, 1) == b"\xe9":
+                n = dict(f, cc=0x80, args=[{"t": r["lvars"][i]["t"], "n": "this", "loc": ["r", 1, 0]}] + f["args"], s="%s /* with this */" % f["s"])
+                self.T.append(n)
+                r["type"], self.thunkthis[va] = len(self.T) - 1, i
         for va, r in self.F.items():
             t = r.get("type", -1)
             f = self.T[t] if t is not None and t >= 0 else {}
@@ -186,6 +193,10 @@ class DB:
                 self.shift(r["body"])
         if r.get("body"):
             self.divisors(r["body"])
+        if va in self.thunkthis:
+            i = self.thunkthis[va]
+            r["type"], r["argidx"] = self.F[va]["type"], [i] + r["argidx"]
+            r["lvars"][i]["arg"] = 1
         if va in self.keep:
             r["type"], r["st0"] = self.F[va]["type"], self.F[va]["st0"]
             r["argidx"] = [r["argidx"][i] for i in self.keep[va]]
@@ -1947,9 +1958,9 @@ def work(vas):
         ty = Types(_DB.T)
         try:
             o = Fn(_DB, ty, r).emit()
-            for pat, rep in FIXES[va][1] if _DB.target == "p3" and va in FIXES and "text" in o else ():
+            for pat, rep, *want in FIXES[va][1] if _DB.target == "p3" and va in FIXES and "text" in o else ():
                 o["text"], n = re.subn(pat, rep, o["text"])
-                if n != 1:
+                if n != (want or [1])[0]:
                     raise ValueError("tools/port/fixes.py: %d matches of %s" % (n, pat))
             out.append(o)
         except Exception as x:
