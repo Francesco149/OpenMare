@@ -80,16 +80,26 @@ class DB:
         self.text = (min(self.F), max(r["va"] + r["size"] for r in self.F.values()))
         self.conventions()
         self.kb()
+        self.ecx = set()     # call sites that pass the object in ecx whose vtable they call through
         self.pops = {}       # call site -> bytes the callee pops (tools/port/spsolve.py), for calls that name no function of ours
         p = os.path.join(d, "pops.tsv")
         if os.path.exists(p):
-            self.pops = {int(c[0], 16): int(c[1]) for c in (l.split("\t") for l in open(p)) if len(c) > 2 and c[1].isdigit() and c[2] != "guess"}
+            R = [l.split("\t") for l in open(p)]
+            self.pops = {int(c[0], 16): int(c[1]) for c in R if len(c) > 2 and c[1].isdigit() and c[2] != "guess"}
+            self.ecx = {int(c[0], 16) for c in R if len(c) > 3 and c[3].startswith("this ")}
+        self.sites = self.relied()
         self.ru = {}         # va -> bytes of eax its callers read (tools/port/retuse.py); None: nobody knows
         p = os.path.join(d, "retuse.tsv")
         if os.path.exists(p):
             for r in csv.DictReader(open(p), delimiter="\t"):
                 u, m = int(r["used"]), int(r["maybe"])
                 self.ru[int(r["va"], 16)] = u if u or not m or r["known"] == "1" else None
+
+    def relied(self):
+        """call sites after which retail goes on using ecx / edx (tools/port/retuse.py, keeps.tsv).  An export that knew it shows that; an
+        older one shows a variable nobody set"""
+        p = os.path.join(self.dir, "keeps.tsv")
+        return {int(x, 16) for l in list(open(p))[1:] for x in l.split("\t")[2].split(",")} if os.path.exists(p) else set()
 
     def conventions(self):
         """`__usercall`: arguments the decompiler saw in al, bl, st0, the carry flag ..  Compiled code only takes ecx, edx and the stack: the
@@ -1118,6 +1128,8 @@ class Fn:
             b = 0 if CC.get(cc, "CDECL") == "CDECL" else sum((max(ty.sz(t), 1) + 3) & ~3 for t in params[{0x80: 1, 0x70: 2}.get(cc, 0):])
             if b != self.db.pops[e[1]]:
                 self.issue("popped bytes of a call", "%x: %d in the tree, retail %d" % (e[1], b, self.db.pops[e[1]]))
+            elif e[1] in self.db.ecx and cc not in (0x80, 0x70):
+                self.issue("this of a call lost", hex(e[1]))
         nm, pre = self.sequence(args, rtl=True) if len(args) > 1 else ({}, [])
         out = []
         for i, a in enumerate(args):
@@ -1382,6 +1394,10 @@ class Fn:
             if i < nreg:
                 continue
             stackbytes += (max(ty.sz(a["t"]), 1) + 3) & ~3 if ty.k(a["t"]) != "arr" else 4
+        if any(a <= x < b for x in self.db.sites for a, b in r["chunks"]):
+            for i, v in enumerate(self.lv):
+                if v.get("reg") in (12, 16) and self.used[i] and i not in self.written and i not in self.esc and i not in seen:
+                    self.issue("ecx / edx of a call lost", self.vn[i])
         for i in r.get("st0", []):         # st0 "at the entry" is the result of a call in here whose prototype says void
             if re.search(r"\b%s\b" % self.vn[i], "\n".join(body)):
                 self.issue("float result lost", self.vn[i])
@@ -1612,7 +1628,7 @@ def main():
 
 
 # the tree is wrong for these (a misjudged stack, code IDA cannot follow): the function stays retail's until its cause is fixed
-BROKEN = {"popped bytes", "popped bytes of a call", "retaddr", "asm", "helper", "helper value", "op", "statement", "untyped call", "helper lvalue", "register arguments", "float result lost"}
+BROKEN = {"popped bytes", "popped bytes of a call", "retaddr", "asm", "helper", "helper value", "op", "statement", "untyped call", "helper lvalue", "register arguments", "float result lost", "this of a call lost", "ecx / edx of a call lost"}
 
 
 def write(db, outdir, res):

@@ -2,7 +2,7 @@
 
 > **DERIVED FILE** — `python3 tools/gen_port_ledger.py` (the pre-commit hook runs it). Do not edit.
 
-**Emitted: 7100 of 7131 engine functions. Clean in shadow: 1349 (5.0 % of the code bytes), diverged: 11. Clean under replace: 0. Passing in the emulator: 3874 (13.5 %).**
+**Emitted: 7056 of 7131 engine functions. Clean in shadow: 1349 (5.0 % of the code bytes), diverged: 11. Clean under replace: 0. Passing in the emulator: 3874 (13.5 %).**
 
 ## The generated port (`Patrician3.exe`, engine = below 0x630000)
 
@@ -12,8 +12,8 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 | | functions | code bytes | of the bytes |
 |---|---:|---:|---:|
 | engine functions | 7131 | 2,267,746 | 100.0 % |
-| emitted as C | 7100 | 2,239,254 | 98.7 % |
-| held back: retail's code runs | 27 | 27,898 | 1.2 % |
+| emitted as C | 7056 | 2,105,024 | 92.8 % |
+| held back: retail's code runs | 71 | 162,128 | 7.1 % |
 | no syntax tree from the decompiler | 4 | 594 | 0.0 % |
 | reached by the corpus (retail coverage) | 4428 | 1,875,926 | 82.7 % |
 | compared with retail in shadow | 1360 | 115,958 | 5.1 % |
