@@ -41,7 +41,7 @@ rounded to a double, under 0x27f it is not; and `_CIsqrt` .. have no caller in t
   bytes at that address. `op_world_reset`, `op_diet_schedule`, `new_game_submit_ops` were wrong by it.
 - **After `alloca` the array at the bottom of the frame is the new block**: `emit.py` keeps it in `sp_`.
 - **`text_format` (0x64d410)**: the decompiler drops the steps of the argument pointer in a variadic function; by hand (`manual/text_format.c`, 493 compares, 0 divergences). Its twin 0x64d910 takes a pointer and is right.
-- **Residue** that two correct runs may differ in: the third word of a view's position (+0x1c, scroll buttons also +0xf4) when the caller sets x and y only; the allocator byte of a `std::string`.
+- **Residue** that two correct runs may differ in: the allocator byte of a `std::string`, and the fields that retail copies from locals it never set (`rhs.py` `unset_bytes` lists each with its instruction: z of a view's position and size, padding of dialog options and containers, quirk #120).
 
 ## Open
 

@@ -63,9 +63,9 @@ class Dump:
         """→ the bytes (a mask, bit 0 = the lowest) of this dword that retail itself copies from a local it never set.  One object and field each, with
         the instruction that reads or stores the unset bytes.  Add a field only with that instruction: what the port alone leaves unset is an error"""
         view = lambda at: 0x66c000 <= self.word(at) < 0x6b0000                  # (a vtable)
-        if view(va - 0x1c) or self.word(va - 0xf4) == 0x66e950:                 # a view's position z: callers move triples and set x, y (0x461d8f -> 0x4c9284);
+        if view(va - 0x1c) or self.word(va - 0xf4) == 0x66e950:                 # a view's position z: 0x409050 sets x and y of a triple and hands it over (0x4091a9 -> 0x4c9284);
             return 15                                                           # a scroll button's copy of it (0x46cd80)
-        if view(va - 0x34):                                                     # a view's size z (0x4091b5 -> 0x45c9d7 -> 0x4024bf)
+        if view(va - 0x34):                                                     # a view's size z, the same way (0x4091b5 -> 0x45c9d7 -> 0x4024bf)
             return 15
         if self.word(va - 0x5bc) == 0x66bdd0 or self.word(va - 0x5cc) == 0x66bdd0:
             return 2                                                            # a dialog's copy of its options (0x41da05): bytes +4 and +0x14 stand before a word
