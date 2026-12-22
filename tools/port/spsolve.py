@@ -542,7 +542,7 @@ class Func:
                     frm = at
 
     heads = frozenset()
-    frame0 = None
+    frame0 = framed = None
 
     def operand(self, o, regs, sp, at):
         if o[0] == "r":
@@ -585,7 +585,7 @@ class Func:
             sp = sp.add(-4)
             stk = dict(stk)
             stk[sp] = v
-            if "#L" in regs and not (v[0] == "init" and (v[1] in SAVED or v[1] == "ecx" and at < self.va + 6)):
+            if "#L" in regs and not (v[0] == "init" and (v[1] in SAVED or v[1] == "ecx" and (at < self.va + 6 or at == self.framed))):
                 regs["#L"] = ("L", regs["#L"][1] | {sp})
             if v[0] == "init" and v[1] in SAVED and ops[0][0] == "r":
                 self.saved[v[1]].add(sp)
@@ -703,7 +703,9 @@ class Func:
                 regs[full] = ("?", at)
             return sp, regs, stk, [nx]
         if mn == "mov" and ops[0][0] == "m" and ops[0][5] and ops[1][0] == "r" and ops[1][1] == "esp":      # mov fs:[0], esp: what lies there is the frame's
-            self.frame0 = sp
+            self.frame0, self.framed = sp, nx
+            if "#L" in regs:
+                regs["#L"] = ("L", frozenset())         # the frame's own, no arguments
             return sp, regs, stk, [nx]
         if mn == "mov" and ops[0][0] == "m":
             a = self.operand(ops[0], regs, sp, at)
