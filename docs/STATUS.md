@@ -2,7 +2,7 @@
 
 > **DERIVED FILE** — `python3 tools/gen_port_ledger.py` (the pre-commit hook runs it). Do not edit.
 
-**Emitted: 7110 of 7232 engine functions. Clean in shadow: 2354 (34.8 % of the code bytes), diverged: 15. Clean under replace: 4329. Passing in the emulator: 6787 (81.0 %).**
+**Emitted: 7224 of 7232 engine functions. Clean in shadow: 2346 (33.2 % of the code bytes), diverged: 15. Clean under replace: 4400. Passing in the emulator: 6892 (80.8 %).**
 
 ## The generated port (`Patrician3.exe`, engine = below 0x638a16)
 
@@ -12,16 +12,16 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 | | functions | code bytes | of the bytes |
 |---|---:|---:|---:|
 | engine functions | 7232 | 2,250,461 | 100.0 % |
-| emitted as C | 7110 | 2,217,723 | 98.5 % |
-| held back: retail's code runs | 122 | 32,738 | 1.5 % |
+| emitted as C | 7224 | 2,249,013 | 99.9 % |
+| held back: retail's code runs | 8 | 1,448 | 0.1 % |
 | no syntax tree from the decompiler | 0 | 0 | 0.0 % |
 | reached by the corpus (retail coverage) | 4515 | 1,870,305 | 83.1 % |
-| compared with retail in shadow | 2369 | 798,283 | 35.5 % |
-| … clean | 2354 | 783,288 | 34.8 % |
+| compared with retail in shadow | 2361 | 762,519 | 33.9 % |
+| … clean | 2346 | 747,524 | 33.2 % |
 | … diverged | 15 | 14,995 | 0.7 % |
 | reached in shadow, never compared | 608 | 247,836 | 11.0 % |
-| clean under replace | 4329 | 1,671,121 | 74.3 % |
-| passes in the emulator (lockstep) | 6787 | 1,823,300 | 81.0 % |
+| clean under replace | 4400 | 1,661,161 | 73.8 % |
+| passes in the emulator (lockstep) | 6892 | 1,817,817 | 80.8 % |
 | mismatches in the emulator | 83 | 134,837 | 6.0 % |
 | unsupported by the emulator | 74 | 117,103 | 5.2 % |
 | named in kb/ | 5861 | 2,032,101 | 90.3 % |
@@ -30,7 +30,7 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 
 Coverage did not trap 849 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 274, replace 88, emulator 267.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 282, replace 17, emulator 162.
 
 | other code (not in the numbers above) | functions | code bytes | emitted | compared in shadow | … clean | clean under replace |
 |---|---:|---:|---:|---:|---:|---:|

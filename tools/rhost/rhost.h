@@ -76,6 +76,7 @@ typedef struct {
     int show_at, show_x, show_y; /* --show-at X,Y: the --show window's position (default: top centre of the real screen) */
     int no_arena, no_overlay, no_fiber, no_scrub, no_mfc_hash_fix, no_uninit_fix, fb_hash;
     int rng_log;                     /* --rng-log: every draw of a random number and who drew it → <rundir>\rng.txt */
+    uint32_t probe_va, probe_n; int32_t probe_off[8];   /* --probe VA/LEN:OFF[,OFF..]: dwords at esp+OFF at a function's entry, with nothing written to the stack */
     int alloc_log;                   /* --alloc-log: every allocation and who asked for it → <rundir>\allocs.txt */
     int log_files, log_heap, log_ext, log_load, log_input, log_miles, log_thread, log_win;
     const char *coverage;

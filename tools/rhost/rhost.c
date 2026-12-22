@@ -40,6 +40,8 @@
  *   --watch-write VA[@F][,..]   hardware write watchpoints (≤4), armed at frame F
  *   --watch-ext                 with --watch-write: only writes made outside the retail modules (a busy stack slot)
  *   --trap-mem ADDR             with --trap: 16 dwords at ADDR (hex) per hit
+ *   --probe VA/LEN:OFF[,OFF]    per call of VA: the dwords at esp+OFF (decimal, may be negative), read from a stack of its own: a --trap overwrites what
+ *                     lies below esp. LEN = bytes of whole instructions at VA (>= 5, no relative ones); lines "probe" in probe.txt
  *   --trap VA[,VA]    log registers at an instruction (INT3; --trap-max N, --trap-frames A-B)
  *   --screen WxH      the desktop retail sees (default 1280x1024)
  *   --oracle NAME[:N] at frame 2 (retail booted, its CW set) call retail's function directly on N crafted
@@ -737,16 +739,24 @@ static void engine_hooks_install(void)
     rh_entry_jmp(VA_SRAND, (void *)my_srand, 5);
     rh_log("hooks: present, srand at their entries\n");
 }
+static int g_probe_len = 5;
 /* --rng-log: "kind frame state-before < who < who .." per draw, in order.  c = the CRT's rand, g = rng_next (a generator object),
  * b = battle_rand.  Goes in front of whatever stands at the entry (retail's code or the jmp to a port), so both runs log alike;
  * rhost.py rngdiff reads two of them */
 static void __cdecl rng_note(int kind, uint32_t ecx, const uint32_t *esp)
 {
     static FILE *f; static long n; static int busy;
-    if (busy || rh_in_fiber() || n > 6000000 || (uint32_t)(uintptr_t)esp < RH_MAIN_STACK_LO || (uint32_t)(uintptr_t)esp >= RH_MAIN_STACK_HI) return;
+    if (busy || rh_in_fiber() || (uint32_t)(uintptr_t)esp < RH_MAIN_STACK_LO || (uint32_t)(uintptr_t)esp >= RH_MAIN_STACK_HI) return;
     busy = 1;
     if (!f) { char p[MAX_PATH]; snprintf(p, sizeof p, "%s\\rng.txt", O.rundir); f = fopen(p, "w"); setvbuf(f, NULL, _IOFBF, 1 << 16); }
     uint32_t s = kind == 'c' ? rh_retail_rng() : kind == 'g' ? G32(ecx) : G32(ecx + 0xadc);
+    if (n >= 6000000) {                                 /* a GB of text: from here on one hash per 100,000 draws */
+        static uint32_t h = 2166136261u;
+        h = (h ^ (uint32_t)kind) * 16777619u; h = (h ^ g_frame) * 16777619u; h = (h ^ s) * 16777619u;
+        if (++n % 100000 == 0) fprintf(f, "h f%u %08x\n", g_frame, h);
+        busy = 0;
+        return;
+    }
     char b[1100];
     rh_who(b, sizeof b, esp, 5);
     fprintf(f, "%c f%u %08x%s\n", kind, g_frame, s, b); n++;
@@ -776,6 +786,31 @@ static void rng_log_install(void)
         rh_entry_jmp(R[i].va, s, 5);
     }
     rh_log("rng-log: rand, rng_next, battle_rand\n");
+}
+static uint32_t g_probe_esp;
+static uint8_t g_probe_stk[65536] __attribute__((aligned(16)));
+static void __cdecl probe_note(void)
+{
+    static FILE *f;
+    if (!f) { char p[MAX_PATH]; snprintf(p, sizeof p, "%s\\probe.txt", O.rundir); f = fopen(p, "w"); }
+    fprintf(f, "probe f%u esp=%08x", g_frame, g_probe_esp);
+    for (uint32_t i = 0; i < O.probe_n; i++) fprintf(f, " %08x", G32(g_probe_esp + (uint32_t)O.probe_off[i]));
+    fputc('\n', f);
+}
+static void probe_install(uint32_t va, int len)
+{
+    uint8_t *q = (uint8_t *)(uintptr_t)va;
+    uint32_t to = q[0] == 0xE9 ? va + 5 + G32(va + 1) : (uint32_t)(uintptr_t)make_trampoline(va, len);
+    uint8_t *s = stub_page(), *p = s;
+    *p++ = 0x89; *p++ = 0x25; *(uint32_t *)p = (uint32_t)(uintptr_t)&g_probe_esp; p += 4;                    /* mov [g_probe_esp], esp */
+    *p++ = 0xBC; *(uint32_t *)p = (uint32_t)(uintptr_t)(g_probe_stk + sizeof g_probe_stk - 64); p += 4;      /* mov esp, our stack */
+    *p++ = 0x9C; *p++ = 0x60;
+    *p++ = 0xE8; *(int32_t *)p = (int32_t)((uint32_t)(uintptr_t)probe_note - ((uint32_t)(uintptr_t)p + 4)); p += 4;
+    *p++ = 0x61; *p++ = 0x9D;
+    *p++ = 0x8B; *p++ = 0x25; *(uint32_t *)p = (uint32_t)(uintptr_t)&g_probe_esp; p += 4;
+    *p++ = 0xE9; *(int32_t *)p = (int32_t)(to - ((uint32_t)(uintptr_t)p + 4)); p += 4;
+    g_stub_top = (uint8_t *)(((uintptr_t)p + 15) & ~(uintptr_t)15);
+    rh_entry_jmp(va, s, len);
 }
 uint32_t rh_retail_rng(void)
 {
@@ -1093,6 +1128,11 @@ static void parse(int argc, char **argv)
         else if (!strcmp(a, "--log-heap")) O.log_heap = 1;
         else if (!strcmp(a, "--alloc-log")) O.alloc_log = 1;
         else if (!strcmp(a, "--rng-log")) O.rng_log = 1;
+        else if (!strcmp(a, "--probe")) {
+            char *t = (char *)ARG(); O.probe_va = strtoul(t, &t, 16);
+            if (*t == '/') g_probe_len = strtol(t + 1, &t, 10);
+            while (*t && O.probe_n < 8) O.probe_off[O.probe_n++] = strtol(t + 1, &t, 10);
+        }
         else if (!strcmp(a, "--log-ext")) O.log_ext = 1;
         else if (!strcmp(a, "--log-load")) O.log_load = 1;
         else if (!strcmp(a, "--log-input")) O.log_input = 1;
@@ -1303,6 +1343,7 @@ int main(int argc, char **argv)
     rh_hooks_install();
     rh_port_install();
     if (O.rng_log) rng_log_install();
+    if (O.probe_va) probe_install(O.probe_va, g_probe_len);
     rh_hooks_install_defaults();
     host_stack_init();                               /* the main-loop coroutine (always: one code path for every run) */
     if (O.live) rh_live_install();
@@ -1312,7 +1353,10 @@ int main(int argc, char **argv)
     if (g_nw) AddVectoredExceptionHandler(1, watch_veh);
     if (g_ntrap) {
         AddVectoredExceptionHandler(1, trap_veh);
-        for (int i = 0; i < g_ntrap; i++) { g_torig[i] = G8(g_tva[i]); G8(g_tva[i]) = 0xCC; }
+        for (int i = 0; i < g_ntrap; i++) {
+            DWORD old; VirtualProtect((void *)(uintptr_t)g_tva[i], 1, PAGE_EXECUTE_READWRITE, &old);        /* a port function: rhost's own .text */
+            g_torig[i] = G8(g_tva[i]); G8(g_tva[i]) = 0xCC;
+        }
     }
     rh_ddraw_census_wrap();                          /* --ddraw-census: counting stubs first, the scrub thunks wrap them */
     rh_scrub_wrapper_vtables();

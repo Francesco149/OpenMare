@@ -38,6 +38,7 @@ import glob
 import gzip
 import hashlib
 import io
+import itertools
 import json
 import os
 import re
@@ -1640,7 +1641,7 @@ def cmd_rngdiff(a):
     it: one pair of runs per scenario instead of a hookbisect. A draw = the CRT's rand (c), rng_next (g), battle_rand (b)"""
     a.extra, a.need_funcs, a.fb_hash = ((a.extra or "") + " --rng-log").strip(), True, False
     spec, runs = a.port or "replace:all", resolve_runs(a.scenarios)
-    _, bdir, _, _ = run_batch(a, [(r[0] + x, r[1], r[2], a.hook or "", spec if x else "") for r in runs for x in ("", "~port")],
+    _, bdir, res, _ = run_batch(a, [(r[0] + x, r[1], r[2], a.hook or "", spec if x else "") for r in runs for x in ("", "~port")],
                               "rngdiff", fetch=("rhost.log", "rng.txt", "ports.txt"))
     va = {}
     for f in glob.glob(os.path.join(ROOT, "src", "p3", "**", "*rows.inc"), recursive=True):
@@ -1667,7 +1668,6 @@ def cmd_rngdiff(a):
             print(f"{r[0]}: no rng.txt")
             bad += 1
             continue
-        A, B = (open(p, errors="replace").readlines() for p in P)
         memo = {}
 
         def key(l):                      # millions of lines, a few hundred callers
@@ -1676,17 +1676,32 @@ def cmd_rngdiff(a):
             if w not in memo:
                 memo[w] = [x[1] for x in rec("h < " + w)[1]]
             return h.rstrip(), memo[w]
-        i = next((i for i, (x, y) in enumerate(zip(A, B)) if key(x) != key(y)), None)
-        if i is None and len(A) == len(B):
-            print(f"{r[0]}: the same {len(A)} draws")
+        n, h, last = 0, 0, [collections.deque(maxlen=a.context), collections.deque(maxlen=a.context)]
+        with open(P[0], errors="replace") as A, open(P[1], errors="replace") as B:      # up to 1 GB each: never whole in memory
+            for x, y in itertools.zip_longest(A, B):
+                if x is None or y is None or key(x) != key(y):
+                    break
+                last[0].append(x), last[1].append(y)
+                n, h = n + (x[0] != "h"), h + (x[0] == "h")
+            else:
+                x = y = None
+            after = [[l for l in (v, *itertools.islice(f, a.context - 1)) if l] for v, f in ((x, A), (y, B))]
+        if not after[0] and not after[1]:
+            end = [(res.get(r[0] + x, {}).get("frame"), res.get(r[0] + x, {}).get("rng")) for x in ("", "~port")]
+            print(f"{r[0]}: the same {n} draws" + (f" and {h} hashes of 100,000 more each" if h else "") + (", the same end" if end[0] == end[1] else f", ANOTHER END: {end}"))
+            bad += end[0] != end[1]
             continue
         bad += 1
-        i = min(len(A), len(B)) if i is None else i
-        print(f"{r[0]}: draw #{i} of {len(A)} / {len(B)} is the first that differs")
-        for tag, L in (("retail", A), ("port", B)):
-            for j in range(max(0, i - a.context), min(len(L), i + a.context)):
-                print(f"  {tag:6} {'>' if j == i else ' '} {text(L[j])[:330]}")
-    print(bdir)
+        print(f"{r[0]}: draw #{n + h * 100000} is the first that differs" + (" (or one of the 100,000 before it)" if h else ""))
+        for tag, L, M in (("retail", last[0], after[0]), ("port", last[1], after[1])):
+            for l in L:
+                print(f"  {tag:6}   {text(l)[:330]}")
+            for k, l in enumerate(M or ["(no more)"]):
+                print(f"  {tag:6} {' ' if k else '>'} {text(l)[:330]}")
+    if not a.keep:                       # up to 1 GB per run
+        for p in glob.glob(os.path.join(bdir, "*", "rng.txt")):
+            os.remove(p)
+    print(bdir + ("" if a.keep else " (the draws are deleted; --keep leaves them)"))
     return 1 if bad else 0
 
 
@@ -1971,7 +1986,7 @@ def main():
     p.add_argument("--on", help="what counts as different: a comma list of status, frame, rng, fb, state_sem, state_cmp = state_sem without stack addresses in the heap (default: all but state_sem, which stack leftovers change)")
     common(p); p.set_defaults(fn=cmd_hookbisect)
     p = sub.add_parser("rngdiff", help=cmd_rngdiff.__doc__); p.add_argument("scenarios", nargs="+")
-    p.add_argument("--context", type=int, default=5); common(p); p.set_defaults(fn=cmd_rngdiff)
+    p.add_argument("--context", type=int, default=5); p.add_argument("--keep", action="store_true", help="leave the lists of draws (rng.txt)"); common(p); p.set_defaults(fn=cmd_rngdiff)
     p = sub.add_parser("standalone-survey", help=cmd_survey.__doc__); p.add_argument("scenarios", nargs="*"); p.add_argument("--only")
     p.add_argument("--cap", type=int, default=200); common(p); p.set_defaults(fn=cmd_survey)
     p = sub.add_parser("standalone", help=cmd_standalone.__doc__); p.add_argument("scenarios", nargs="*"); p.add_argument("--all", action="store_true", help="the game DLLs' code too; what tools/port/sa_keep.tsv names stays retail's"); common(p); p.set_defaults(fn=cmd_standalone)
