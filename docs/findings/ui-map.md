@@ -476,3 +476,16 @@ Keys (town view): Tab / Shift+Tab / CapsLock+Tab cycle own ships in the town; `k
 deselects, with nothing selected opens Options; F1–F4 nothing, F5 minimap town/sea, F6 ship overview, F7 news, F8 sea
 map, F9–F11 nothing seen; Enter opens a chat line (the text is echoed top left, no command answered to `players`);
 1–4 in the trade window = quantity 1 / 5 / 50 / Max; Del on an open letter left it in place.
+
+## Piracy and battle controls (pirate-line, 2026-12-22)
+
+- **Pirate / Civil** button (ship → crew icon 1080,318 → 1150,579): acts only while the ship sees NO other ship
+  (ship +0x50 and +0x52 both 0xffff); the button does not look greyed otherwise. Convoy at sea: select its sprite, click
+  the lead's row (1050,494), then the crew icon. A fast-forward (F12) closes the panel. The flag attacks the next town sailed
+  into ("Attack on town": Steer manually 476,592 / X 624,592 = auto-resolve); lower it before going home.
+- **Battle top row** (y 285): Select all 1042, Capture 1085 (Ins), Plunder 1127 (Del), Flee 1165 (Home; a red dot while
+  on), White flag / Quit 1210, Options 1245. Quit needs a hover first and often two clicks
+  (`m:1150,285 .10 cg:1210,285 .200`, then `cg:1210,285 .150`). Fleeing alone does not end the battle: Quit does.
+- **Manual town attack:** harbour view; the ships start far out to sea (find them on the minimap, scroll, right-click
+  water by a pier); the town's watch shoots once close. Auto-resolve answers with a "Naval battle" personal letter.
+
