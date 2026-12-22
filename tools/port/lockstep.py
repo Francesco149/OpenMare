@@ -678,23 +678,26 @@ def cmd_run(a):
     summary([ev["%x" % v] for v in vas])
 
 
-def judge(info, src, vas, j, runs=None):
-    """verdicts of these functions as src has them; nothing is recorded"""
-    tag = "judge%d_%s" % (os.getpid(), src.hk[:6])
-    units = [("%s_%d" % (tag, i), [(v, src.text(v)) for v in vas[i:i + 60]]) for i in range(0, len(vas), 60)]
-    image = os.path.join(W, tag + ".img")
-    try:
+class Build:
+    """these functions as src has them, compiled and linked aside; nothing is recorded"""
+    def __init__(self, src, vas, j):
+        self.tag = "judge%d_%s" % (os.getpid(), hashlib.sha1((src.d + src.hk).encode()).hexdigest()[:6])
+        units = [("%s_%d" % (self.tag, i), [(v, src.text(v)) for v in vas[i:i + 60]]) for i in range(0, len(vas), 60)]
+        self.image = os.path.join(W, self.tag + ".img")
         with ThreadPoolExecutor(j) as ex:
             objs = list(ex.map(lambda u: compile_unit(src, u[0], u[1]), units))
-        bad = {k: v for _, b in objs for k, v in b.items()}
-        link(src, [helpers()] + [o for o, _ in objs if os.path.exists(o)], image)
-        res = drive(info, image, [v for v in vas if v not in bad], j, runs, progress=False)
-        res.update({v: {"va": v, "verdict": "unsupported", "why": "does not compile: " + e} for v, e in bad.items()})
+        self.bad = {k: v for _, b in objs for k, v in b.items()}
+        self.code = {v: x[2] for v, x in link(src, [helpers()] + [o for o, _ in objs if os.path.exists(o)], self.image).items()}
+
+    def run(self, info, vas, j, runs):
+        res = drive(info, self.image, [v for v in vas if v not in self.bad], j, runs, progress=False)
+        res.update({v: {"va": v, "verdict": "unsupported", "why": "does not compile: " + self.bad[v]} for v in vas if v in self.bad})
         return res
-    finally:
+
+    def close(self):
         for f in os.listdir(os.path.join(W, "obj")):
-            f.startswith(tag) and os.remove(os.path.join(W, "obj", f))
-        for f in (image, image + ".map"):
+            f.startswith(self.tag) and os.remove(os.path.join(W, "obj", f))
+        for f in (self.image, self.image + ".map"):
             os.path.exists(f) and os.remove(f)
 
 
@@ -712,7 +715,14 @@ def cmd_changed(a):
     print("%d functions with another text, %d new, %d gone" % (len(vas), len(more), len(gone)))
     if not vas and not more:
         return
-    A, B = judge(info, old, vas, a.j, a.runs) if vas else {}, judge(info, new, vas + more, a.j, a.runs)
+    bo, bn = Build(old, vas, a.j), Build(new, vas + more, a.j)
+    try:
+        vas = [v for v in vas if bo.code.get(v) != bn.code.get(v) or v in bo.bad or v in bn.bad]
+        print("%d of them compile to other code: run" % len(vas), flush=True)
+        A, B = bo.run(info, vas, a.j, a.runs), bn.run(info, vas + more, a.j, a.runs)
+    finally:
+        bo.close()
+        bn.close()
     rank = {"pass": 0, "undefined-data": 1, "unsupported": 2, "mismatch": 3}
     tab, worse = collections.Counter(), []
     for v in vas + more:

@@ -98,15 +98,17 @@ class DB:
             import capstone
             import spsolve
             exe = os.path.join(spsolve.GAME, spsolve.FILE[self.target])
-            fn = os.path.join(self.dir, "cmpwidth.pkl")
+            fn = os.path.join(self.dir, "cmpwidth2.pkl")
             key = (os.path.getmtime(exe), os.path.getmtime(os.path.join(self.dir, "ctree.jsonl")))
             c = pickle.load(open(fn, "rb")) if os.path.exists(fn) else (None, None)
             if c[0] != key:
                 pe, md, w = spsolve.PE(exe), capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_32), {}
                 for r in self.F.values():
                     for a, b in r.get("chunks", []):
+                        was = ""
                         for i, _n, m, o in md.disasm_lite(pe.rd(a, b - a), a):
-                            if m in ("cmp", "test"):
+                            was, prev = m, was
+                            if m == "cmp" or m == "test" and not prev.startswith("set"):      # `cmp; setl al; test al, al`: the first one counts
                                 w[i] = 1 if re.search(r"byte ptr|\b[abcd][lh]\b", o) else 2 if re.search(r"(?<!d)word ptr|(?<!e)\b[abcd]x\b|(?<!e)\b(si|di|bp)\b", o) else 4
                 c = (key, w)
                 pickle.dump(c, open(fn + ".%d" % os.getpid(), "wb"))
@@ -114,7 +116,7 @@ class DB:
             self.cw, self.cwk = c[1], sorted(c[1])
         import bisect
         i = bisect.bisect_right(self.cwk, ea) - 1
-        return self.cw[self.cwk[i]] if i >= 0 and ea - self.cwk[i] <= 12 else 4
+        return self.cw[self.cwk[i]] if i >= 0 and ea - self.cwk[i] <= 12 else 0      # 0: unknown
 
     def kb(self):
         self.name, self.doc, self.gtype = {}, {}, {}
@@ -546,6 +548,8 @@ class Fn:
         ea = {i: self.lastea(items[i]) for i in idx}
         if all(ea.values()) and len(set(ea.values())) == len(ea):
             order = sorted(idx, key=lambda i: ea[i])
+        elif not rtl:                # no address: what has effects comes first (a value read before a call would have to survive it)
+            order = sorted(idx, key=lambda i: not eff[i])
         names, out = {}, []
         for i in order:
             t = self.e(items[i])
@@ -619,6 +623,8 @@ class Fn:
             return (n, 16, ("p", 4, 1))
         if ti >= 0 and self.ty.same(ti, gt):
             return (n, 16, self.ty.scalar(ti))
+        if not place and self.ty.k(ti) == self.ty.k(gt) == "ptr" and self.ty.k(self.ty.T[ti]["to"]) == "ptr" and self.ty.k(self.ty.T[gt]["to"]) == "func":
+            return ("(%s)&%s" % (self.ty.decl(ti), n), 14, ("p", 4, 1))      # a vtable that IDA typed as its first entry
         if self.ty.k(ti) == "ptr" and not place and self.decays(ti, gt):
             return (n, 16, ("a", 4, 1))
         if self.ty.k(ti) == "ptr" and not place and (self.ty.k(gt) == "arr" or g.get("str") is not None and self.ty.k(gt) != "ptr"):
@@ -921,14 +927,17 @@ class Fn:
         a, b = operand(0, x), operand(1, y)
         sx, sy = ty.scalar(x[2]), ty.scalar(y[2])
         shift = op in ("sshr", "ushr")
-        if op in ("eq", "ne") and "num" not in (x[0], y[0]) and sx[0] == sy[0] == "i" and sx[2] != sy[2] and min(sx[1], sy[1]) < 4:
-            # one side extends with zeros, the other with the sign: did retail extend at all?  The width of its compare tells
-            w = self.db.cmpwidth(e[1])
-            if w < 4:
-                a, b = (("(uint%d_t)%s" % (8 * w, self.p(t, 14)), 14, ("i", w, 1)) for t in (a, b))
+        iscmp = op in ("eq", "ne") or BIN[op][1] == 10
+        w = self.db.cmpwidth(e[1]) if iscmp and sx[0] == sy[0] == "i" and min(sx[1], sy[1]) < 4 and a[2][0] == b[2][0] == "i" else 0
+        if w and w < 4 and w != (max(sx[1], sy[1]) if max(sx[1], sy[1]) < 4 else min(sx[1], sy[1])):
+            w = 0                    # some other compare nearby
+        if w and w < 4:              # retail compares 8 / 16 bits: both sides at that width, with the operator's signedness
+            sg = sign if sign is not None else 1
+            a, b = self.narrow(x, a, sg, w), self.narrow(y, b, sg, w)
+        elif w:                      # it compares 32 bits of what was extended before: C's promotion, each side by its own type
+            a, b = ((str((q[3] + (1 << 31) & 0xffffffff) - (1 << 31)), 16 if q[3] >> 31 & 1 == 0 else 14, INT) if q[0] == "num" else t for q, t in ((x, a), (y, b)))
         elif (op in ("eq", "ne") or sign == 1 or shift) and max(ty.scalar(q[2])[1] for q in ((e, e) if shift else (x, y))) < 4:
-            # an 8 / 16 bit operation: C would promote both sides first, each by its own type.  (A signed one is a 32-bit compare of what was
-            # extended before: there C's promotion is what the tree means)
+            # an 8 / 16 bit operation: C would promote both sides first, each by its own type
             sg = sign if sign is not None else ty.scalar((y if x[0] == "num" else x)[2])[2]
             a = self.narrow(x, a, sg)
             b = b if op in ("sshr", "ushr") else self.narrow(y, b, sg)
@@ -1017,11 +1026,12 @@ class Fn:
             return ("({ %s %s; })" % (" ".join(pre), s), 16, res)
         return (s, prec, res)
 
-    def narrow(self, q, t, sign):
+    def narrow(self, q, t, sign, w=0):
         """operand t of tree node q, whose type is narrower than an int, as a value of that width and the operator's signedness"""
         k = self.ty.scalar(q[2])
-        if k[0] != "i" or k[1] >= 4 or t[2][0] != "i":
+        if k[0] != "i" or k[1] >= 4 and not w or t[2][0] != "i":
             return t
+        k = ("i", w or k[1], k[2])
         if q[0] == "num":
             v = q[3] & ((1 << 8 * k[1]) - 1)
             v -= (1 << 8 * k[1]) if not sign and v >> (8 * k[1] - 1) else 0
