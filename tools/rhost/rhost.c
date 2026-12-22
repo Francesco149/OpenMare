@@ -1158,6 +1158,24 @@ static uint32_t __cdecl retail_main(void *arg)
 
 RETAIL_HOLE_DEFINE
 
+/* --headless under wine: the game window is message-only (rh_display.c), and wine lets it exist without a display driver only
+ * if this thread knows the desktop's message parent. In a fresh wineserver explorer.exe makes the desktop window first and
+ * that parent a moment later; a thread that asks in between caches "no parent" for good, its message-only window becomes an
+ * ordinary one and CreateWindowEx returns NULL with error 0 (retail: "Error setting up the main window", ExitProcess(0) at
+ * frame 0; 1 start in 100, more on a loaded host). So: make such a window before retail runs; on a failure SetThreadDesktop
+ * drops the cached handles, and ask again. */
+static void wine_desktop_wait(void)
+{
+    if (!GetProcAddress(GetModuleHandleA("ntdll.dll"), "wine_get_version")) return;
+    for (int n = 0; ; n++) {
+        HWND h = CreateWindowExA(0, "STATIC", "", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, NULL, NULL);
+        if (h) { DestroyWindow(h); if (n) rh_log("wine: the desktop had no message parent yet: %d retries\n", n); return; }
+        if (n == 1000) rh_fatal("wine: no message-only window after %d tries (err %lu)", n, GetLastError());
+        SetThreadDesktop(GetThreadDesktop(GetCurrentThreadId()));
+        Sleep(10);
+    }
+}
+
 int main(int argc, char **argv)
 {
     parse(argc, argv);
@@ -1167,6 +1185,7 @@ int main(int argc, char **argv)
     char lp[MAX_PATH]; snprintf(lp, sizeof lp, "%s\\rhost.log", O.rundir);
     g_logf = fopen(lp, "w");
     g_log = stdout;
+    if (O.headless) wine_desktop_wait();
     if (!O.no_arena && rh_heap_init()) rh_fatal("heap arena reservation failed");
     if (rh_views_reserve()) rh_fatal("cannot reserve the file-view window");
     stacks_init();

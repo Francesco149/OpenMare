@@ -71,7 +71,7 @@ dispatchers and key handler. Update a row when a scenario is filed.
 | Reorganisation: start | row 4 | C | rd-missions-start-* |
 | Reorganisation: played / won / lost | play it | P | used as a battle sandbox (rd-battle-won, rd-public-convoy); the goal never judged |
 | Poor Harvest: start | row 5 | C | rd-missions-start-* |
-| Poor Harvest: played to the end of March | play it | N |  |
+| Poor Harvest: played to the end of March | play it | C | rd-poor-harvest |
 | The Fire: fire and rebuilding | row 6 | P | rd-fire: two houses rebuilt |
 | The Fire: won | rebuild population in 6 months | C | rd-fire-win (16 Oct 1358, "Mission won") |
 | Black Death: plague weeks | row 7 | P | rd-plague, rd-siege-live: watched, never supplied or healed |
@@ -422,12 +422,12 @@ dispatchers and key handler. Update a row when a scenario is filed.
 | Pirate hunt of a notorious pirate | informer / sea map | C | rd-pirate-hunt |
 | Raise the Jolly Roger | crew panel | C | rd-piracy-trial |
 | Attack an AI merchant as pirate (plunder / capture) | flag up | P | rd-pirate-line: attacked, they fled; no loot, no capture |
-| Attack a town from the sea (towers, outriggers) | flag up, sail in | P | rd-piracy-trial, rd-war-outlaws (Riga, auto: failed): crime 13; no win |
-| Town plundered → jail (crime 15) | beat the towers | N |  |
+| Attack a town from the sea (towers, outriggers) | flag up, sail in | P | rd-piracy-trial, rd-war-outlaws (Riga, auto: failed): crime 13; won in rd-pirate-line-2 (auto) |
+| Town plundered → jail (crime 15) | beat the towers | C | rd-pirate-line-2 (Groningen, 475k; 16-week port ban, expired) |
 | Break a blockade with a pirate fleet | attack guard ships | N |  |
 | Pirate hideout: lost / won | Alderman mission | C | rd-pirate-hideout, rd-hideout-won |
 | Trial: convicted / acquitted | crime | C | rd-hanse-measure, rd-trial-acquit |
-| Trial: other crimes (piracy, raid, violence), jail term, captain jailed | crimes | P | crimes 8, 13 (rd-war-outlaws: town attack on Riga, verdict grave piracy, fine 30,500); no jail term |
+| Trial: other crimes (piracy, raid, violence), jail term, captain jailed | crimes | P | crimes 8, 13 (rd-war-outlaws: town attack on Riga, verdict grave piracy, fine 30,500); crime 15 jail term: rd-pirate-line-2 |
 
 ## Town attacks and events (5 / 2 / 10)
 

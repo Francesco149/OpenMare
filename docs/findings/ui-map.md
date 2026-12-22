@@ -502,3 +502,14 @@ map, F9–F11 nothing seen; Enter opens a chat line (the text is echoed top left
   (strength 104). Buy at the smith (to the office), load in the trade window's Weapons mode.
 - Gate → Loan 1150,530 (after the Prince's loan letter, F7 official); "Good delivered" 497,736 once all goods are in the
   office. Burglar: tavern entry, click the rival's name 497,602, "Distribute order" 497,732.
+
+## Town raid, sentence, hired pirate (rd-pirate-line-2, 2026-12-22)
+- Town battle (manual): the tower is a town building on its tile; select all, right-click it = attack (op 147). Water
+  right-click steers on, it does not stop at the point. Auto-resolve: popup X (626,592).
+- Crime 15: official letters "Indictment" (+5 days), "Verdict" (+8..15 days): no entry into the port for t weeks; the
+  trade window there opens with every Buy / Sell greyed until the type-55 record expires.
+- Hired pirate (tavern -> Pirate 1150,510): needs a docked ship that is NOT in a convoy, no captain; `<` `>` pick the
+  ship, "all the Hanse" 390,737 / "before <town>" 602,737. Booty letters: Personal letters "Captured".
+- Ship weapons transfer: trade window Weapons mode (1150,530), `>` ship -> office x 532, `<` x 476, rows y 440 (cutlass)
+  + 20 per weapon; Max 554,771. A new ship asks for its name (Name 498,583).
+

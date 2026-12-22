@@ -7,6 +7,16 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-12-22 (afternoon) — every generated function in place of retail; the first standalone runs
+
+- `replace:all` (7,108 functions of the exe, 1,764 of the DLLs, the static MFC / CRT): four scenarios with equal end states; first whole corpus 52 of 104 (build of 14:42). Held back in the exe: 114 this
+  morning, 3 now. Causes that mattered: lost `this` of virtual calls and jump thunks, constants folded into code addresses, a structure's room inside a local, `alloca`, a variadic formatter.
+- `standalone --all`: exe and DLL code is INT3 but for 40 listed ranges; 9 of 16 scenarios end like retail (`docs/findings/standalone-list.md`).
+- Play: The Fire won (feeding the poor does it), a town raid won and its trial (crime 15 = 16 weeks without trade in that town, no jail), the Prince's loan, a burglary, the raid rule read from the code
+  (only harbour towers and outriggers defend). Filed: rd-fire-win, rd-pirate-line, rd-pirate-line-2, rd-war-outlaws, rd-sweep-town-windows, rd-sweep-ships-map, rd-builder-tycoon-3.
+
+---
+
 ## 2026-12-22 (midday) — two crashes explained, 6,668 generated functions play like retail
 
 - **The machine ran out of memory at 08:51 and 11:03.** Not ours: the kernel's process tables show the same command both times, a probe of another project (chantelise-foss `pb probe`, 17.9 and
