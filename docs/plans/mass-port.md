@@ -44,10 +44,11 @@ until the generated function at the same VA passes the same scenarios; then they
 3. ◐ shadow:all → causes fixed in the emitter / `kb/`; then hybrid = pure in frames, rng, pixels and saves, scenario by scenario
    (`state_sem` cannot be equal: uninitialized stack bytes copied to the heap; `hookbisect --on status|frame|rng|fb` names the breaker). 2026-12-22, 12 scenarios, 137,306 compares: 3,061 functions
    reached, 2,595 compared, **2,453 clean, 142 diverged** (branch `triage`: constructors decompiled as void, variadic calls short of arguments), 466 reached but not compared.
-   First hybrid, 2026-12-22 (wine): rh-boot with 742 of the clean functions instead of retail's ends with the same frame, rng and pixels; rh-newgame (1,842) quits at frame 390.
+   First hybrid, 2026-12-22 (wine): rh-boot with 742 of the clean functions instead of retail's ends with the same frame, rng and pixels; rh-newgame plays its
+   2,000 frames with 1,846, rng and pixels differ (`hookbisect` running: 0x55e8c0 is the first cause).
 4. ◐ `tools/port/lockstep.py` (branch `lockstep`): every function against retail's code in an emulator, no game state needed.
-5. ◐ The same pipeline for `ddraw_Dll.dll` (SGL: 2,650 functions emitted, 90 held back), Archiver (878 / 24), AIM (438 / 17), Vto (703 / 26): exported, emitted, compile but for
-   3 missing helpers; not linked or run anywhere yet. SchnellTransfer: not exported yet. Third-party DLLs (Miles `mss32`, Intel
+5. ◐ The same pipeline for `ddraw_Dll.dll` (SGL: 2,650 functions emitted, 90 held back), Archiver (878 / 24), AIM (438 / 17), Vto (703 / 26): exported, emitted, compile.
+   SGL in rhost: `replace:sgl` ends rh-boot and rh-newgame like retail (frame, rng, pixels). The other three: not run yet. SchnellTransfer: a target of `ida.py` now. Third-party DLLs (Miles `mss32`, Intel
    JPEG `ijl11`, Bink) load as the game loads them.
 6. ☐ `--standalone`, the proof (`prove_no_retail_code.py`), the product exe on real DirectDraw.
 7. ◐ `STATUS.md` / ledger are counted from `docs/port-evidence.tsv` (`tools/port/evidence.py add BATCHDIR` after every batch; a changed function loses its evidence).
