@@ -1577,6 +1577,8 @@ def cmd_coverage(a):
         p = os.path.join(IDA_DIR, t, "functions_ida.tsv")
         if os.path.exists(p):
             vas += [l.split("\t")[0] for l in open(p).read().splitlines()[1:]]
+    if a.list:                                    # any addresses: basic blocks, `call r/m32` sites (their targets are logged)
+        vas = [l.split()[0] for l in open(a.list) if l.strip()]
     cf = os.path.join(LOCAL_RUNS, "coverage_in.txt")
     os.makedirs(LOCAL_RUNS, exist_ok=True)
     open(cf, "w").write("\n".join(vas) + "\n")
@@ -1694,7 +1696,9 @@ def main():
     p = sub.add_parser("standalone-survey", help=cmd_survey.__doc__); p.add_argument("scenarios", nargs="*"); p.add_argument("--only")
     p.add_argument("--cap", type=int, default=200); common(p); p.set_defaults(fn=cmd_survey)
     p = sub.add_parser("standalone", help=cmd_standalone.__doc__); p.add_argument("scenarios", nargs="*"); common(p); p.set_defaults(fn=cmd_standalone)
-    p = sub.add_parser("coverage"); p.add_argument("--only"); p.add_argument("scenarios", nargs="*"); common(p); p.set_defaults(fn=cmd_coverage)
+    p = sub.add_parser("coverage"); p.add_argument("--only"); p.add_argument("scenarios", nargs="*")
+    p.add_argument("--list", help="coverage over these addresses instead of the function entries (tools/port/icalls.py, blocks)")
+    common(p); p.set_defaults(fn=cmd_coverage)
     p = sub.add_parser("diff"); p.add_argument("a"); p.add_argument("b"); p.add_argument("--show", type=int, default=40); p.set_defaults(fn=cmd_diff)
     p = sub.add_parser("endsave"); p.add_argument("scenario"); p.add_argument("--refresh", action="store_true"); p.set_defaults(fn=cmd_endsave)
     p = sub.add_parser("record"); p.add_argument("name"); p.add_argument("--save"); p.add_argument("--from", dest="from_")
@@ -1709,4 +1713,7 @@ def main():
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import memcap
+    memcap.hard(4000)      # its wine runs included
     main()

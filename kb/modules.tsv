@@ -1,0 +1,143 @@
+va_start	va_end	module	title	doc
+401000	4028a0	ui_player_list	Player list screen and engine glue	Screen class (vtable 0x66a658, window 0x6cba64), the inline methods of the view base class and the Archiver file wrapper that the linker put behind it. Start exact (static initialiser pair of the source file).
+4028a0	402fc0	engine_options	Display and hardware options	Resolution registry values, colour depth and the hardware settings of the start menu; boundary inferred.
+402fc0	408ff0	ui_autotrade_window	CAutoTradeParchment	The automatic trade route window (class name in the binary). Start exact (static initialiser pair of the source file).
+408ff0	40a3e0	ui_letter_settings	Letter / message settings dialog	Options for which letters are shown (P2.CFG OPTIONEN/BRIEFEINST) and an MFC debug dialog. Start exact (static initialiser pair of the source file).
+40a3e0	40b1b0	ui_goods_chart	Table widget of the goods windows	Chart%u: columns, rows and heads shared by the trade windows; also a small parchment class. Start exact (static initialiser pair of the source file).
+40b1b0	40bcc0	ui_citizen_stats	CitizenStats window	Window 0x6cba90. Start exact (static initialiser pair of the source file).
+40bcc0	40d750	ui_convoy_create	CreateKonvoi window	Convoy creation and save-name list window 0x6cba98. Start exact (static initialiser pair of the source file).
+40d750	40ebf0	ui_credits	Credits screen	Credits screen (credits_eng.ini). Start exact (static initialiser pair of the source file).
+40ebf0	410320	ui_crew_transfer	CrewTrans window	Crew and weapon transfer window 0x6cbaac. Start exact (static initialiser pair of the source file).
+410320	41c2c0	debug_window	CDebugWnd	MFC debug frame of the developers (Patrizier 2 Debug Window). Start exact (static initialiser of its global object).
+41c2c0	41e8a0	ui_dialog_parchment	CDialogBG and CDialogParchment	Dialog background and the text dialog / letter window 0x6cbb10. Start exact (static initialiser pair of the source file).
+41e8a0	420e00	debug_dialogs	MFC debug dialogs	Several CDialog classes used by the debug menu. Start exact (static initialiser of its global object).
+420e00	421570	ui_text_box	DynGfxTextBox	Growing text box widget. Start exact (static initialiser pair of the source file).
+421570	422f60	ui_game_over	End-of-game screen and a small screen widget	Closing title with its music (vtable 0x66c580); a 64-slot view class behind it (0x4225b0), purpose open. Start exact (static initialiser pair of the source file).
+422f60	42dc80	ui_game_screen	CGameScreen	The in-game screen: key handling, window factory 0x424d50, HUD. Start exact (static initialiser pair of the source file).
+42dc80	42ea50	ui_multiplayer_lobby	Multiplayer lobby screen	mplayer.ini screen. Start exact (static initialiser pair of the source file).
+42ea50	42fb90	ui_title_screen	Title / main menu screen	Main menu screen object. Start exact (static initialiser pair of the source file).
+42fb90	431350	ui_campaign_screen	Campaign choice	Campaign list screen (missions_eng.ini). Start exact (static initialiser pair of the source file).
+431350	436a70	ui_load_screen	Load game and free map screens	Lists save files and *.gmf maps and starts them. Start exact (static initialiser pair of the source file).
+436a70	440760	ui_menu_screens	Main menu sub-screens	Screen class of the main menu: settings, network, item hover state. Start exact (static initialiser pair of the source file).
+440760	441940	ui_menu_base	CMenuBase	Base class of the side menus, with sliding buttons. Start exact (static initialiser pair of the source file).
+441940	444480	sound_manager	Music and building sounds	Device setup, music lists, volume in buildings (object 0x6cbdb8). Start exact (static initialiser pair of the source file).
+444480	448c70	nav	Navigation matrix	Sea navigation: matrix, vectors, points, position to town (object 0x6cbdc8). Start exact (static initialiser pair of the source file).
+448c70	452600	ui_nav_map	CNavMap	The sea map window: ships, routes, storms, towns. Start exact (static initialiser pair of the source file).
+452600	45ca60	ui_nav_map_info	CNavMap, second part: tooltips and ships	Town and ship tooltips, picking and commands of the sea map; from 0x45c110 an edit box class next to it. Start is an arbitrary cut to keep the size down.
+45ca60	460810	ui_options_screen	Options screen	Resolution, colours, details, music volume. Start exact (static initialiser pair of the source file).
+460810	4630f0	ui_scrollbar_parchment	CP2Scrollbar and CParchmentBase	Scroll bar and the base class of all parchment windows. Start exact (static initialiser pair of the source file).
+4630f0	464fb0	app_main	Application, command line, main frame	CWinApp subclass, command line switches, intro player, CMainFrame. Start exact (static initialiser pair of the source file).
+464fb0	46af50	ui_event_window	Event picture and video windows	Animated building interior (0x6cc7e0) and the event video parchment (0x6cc7e8). Start exact (static initialiser pair of the source file).
+46af50	46c3c0	building_animation	Interior animation lists and static tables	animation.ini reader, static ini tables, the ror-1 random generator 0x46c320. Start exact (static initialiser pair of the source file).
+46c3c0	46f700	ui_sea_map	CScrollButton and CSeaMap	Scroll button of the side menus and the small sea map (window 0x6cc940). Start exact (static initialiser pair of the source file).
+46f700	472650	ui_autoroute_file	Trade route save / load window	Lists save/AutoRoute files. Start exact (static initialiser pair of the source file).
+472650	478690	ui_ship_list	CShipList	Ship / convoy list window 0x6cc950. Start exact (static initialiser pair of the source file).
+478690	47c090	ui_side_menu_build	Side menu: build	SIDEMENU_BUILD (window 0x6cc95c). Start exact (static initialiser pair of the source file).
+47c090	486cc0	ui_side_menu_info	Side menu: information	SIDEMENU_INFOS (static object 0x6cc960). Start exact (static initialiser pair of the source file).
+486cc0	495860	ui_side_menu_ship	CSideMenu_Ship	Ship side menu 0x6ce6d0. Start exact (static initialiser pair of the source file).
+495860	496c30	ui_side_menu_statistics	Side menu: statistics	SIDEMENU_STATISTIK (static object 0x6ce6d8). Start exact (static initialiser pair of the source file).
+496c30	49a9c0	ui_new_game_screen	New game settings screen	Game settings dialog and new-game start (0x498760). Start exact (static initialiser pair of the source file).
+49a9c0	49d180	ui_start_town_screen	Start town and standard game choice	Screens between the menu and a new game: standard game and start town on the map. Start exact (static initialiser pair of the source file).
+49d180	4a6730	ui_statistics_chart	Statistics windows	Charts, tables and dated ranges on parchment, and their child view class. Start exact (static initialiser pair of the source file).
+4a6730	4ab140	ui_trade_window	CTradeParchment	The trade window 0x6d9584. Start exact (static initialiser pair of the source file).
+4ab140	4acd70	ui_tutorial_screen	Tutorial and mission text screens	missions / tutorial screens. Start exact (static initialiser pair of the source file).
+4acd70	4af030	gfx_animation	C2DAnimation and C2DMotion	Sprite animation of the scene graph and motion paths. Start exact (static initialiser pair of the source file).
+4af030	4b0830	ui_buttons_basic	CAnimButton, CComboListBox, C3DCursor	Three small widget classes of the view library. Start exact (static initialiser pair of the source file).
+4b0830	4b1540	ui_texture_button	CDirectTextureBtn	Button with one texture per state. Start exact (static initialiser pair of the source file).
+4b1540	4b2c50	ui_view	CDrawable, CFilledRect, CNamedObject	The base view class with 70 virtual methods and small helpers. Start exact (static initialiser pair of the source file).
+4b2c50	4b4800	gfx_texture_cache	Texture cache	Named texture list and its loader (objects 0x6da820). Start exact (static initialiser pair of the source file).
+4b4800	4b8670	ui_screen	CScreen	A view with children: focus, mouse, keys, tooltips. Start exact (static initialiser pair of the source file).
+4b8670	4b97e0	ui_screen_list	CScreenList and the frame loop	Active screen, main loop body 0x4b8a40, screenshots. Start exact (static initialiser pair of the source file).
+4b97e0	4bbb60	sgl_import	Scroll bar and SGL import thunks	CSGL2DScrollbar and the 180 lazily bound ddraw_Dll.dll entry points. Start exact (static initialiser pair of the source file).
+4bbb60	4bdd90	engine_boot	Hardware boot, frame limiter, 3D object view	Mode setup, error text, ini line reader, frame timer, CSGL2D_3DObject. Start exact (static initialiser pair of the source file).
+4bdd90	4c0ff0	app_window	Ini files and main window	Ini reader functions, window creation, message map of the main window, keyboard state. Start exact (static initialiser pair of the source file).
+4c0ff0	4c40d0	gfx_font	CSGLFont	Fonts, text measuring and drawing with colour codes. Start exact (static initialiser pair of the source file).
+4c40d0	4c47a0	sound_effects	CSoundEffectList	Sound effect list (object 0x6dccdc). Start exact (static initialiser pair of the source file).
+4c47a0	4c6890	ui_status_bar	CSGL2DStatusBar, texture file loader	Status bar widget, small objects, texture creation from image files. Start exact (static initialiser pair of the source file).
+4c6890	4c7dc0	ui_viper_button	CViperButton	Push button with states, text and key. Start exact (static initialiser pair of the source file).
+4c7dc0	4cae20	ui_viper_edit	CViperComboBox, CViperDialog, CViperEditBox	Combo box, dialog screen and edit box of the Viper widget library. Start exact (static initialiser pair of the source file).
+4cae20	4cf530	ui_viper_list	CViperListBox and CViperMessageBox	List box and message box. Start exact (static initialiser pair of the source file).
+4cf530	4d1f20	ui_viper_slider	CViperSlider and CViperStateSwitch	Slider and state switch. Start exact (static initialiser pair of the source file).
+4d1f20	4d3250	ui_viper_text	CViperTextBox	Text box. Start exact (static initialiser pair of the source file).
+4d3250	4d4ab0	econ_businesses	Businesses of a merchant in a town	Records at game world +0x70: workers, buildings, output per day; boundary inferred from the first user of the records.
+4d4ab0	4d61d0	trade_route	Trade route stops	Pool 0x6dd728 of 220-byte stops: allocation, execution, files. Start exact (static initialiser of its global object).
+4d61d0	4d8010	chronicle	Letters and chronicle	Pool 0x6dd730 of 16-byte records. Start exact (static initialiser of its global object).
+4d8010	4db330	sched	Scheduler	Pool 0x6dd73c of 24-byte records: insert, run, queries used by windows. Start exact (static initialiser of its global object).
+4db330	4dfc94	sched_events_town	Scheduler: world events	Immigrants, shortages, diet, ten-day world tick, AI offices and fleets. Start inferred from the first constructor or first user of its data.
+4dfc94	4e4a44	sched_events_siege	Scheduler: sieges, weather, auctions	Siege start and end, feast, pirates, auctions, storms, ice. Start inferred from the first constructor or first user of its data.
+4e4a44	4ecf64	sched_events_merchant	Scheduler: merchant events	Raids, deliveries, landlords, marriage, loans, plague, votes, Alderman missions. Start inferred from the first constructor or first user of its data.
+4ecf64	4f3264	mission_script	Mission script interpreter	One 24 KB function: the handler of scheduler type 27, a byte code interpreter for the scripts of the missions. Start inferred from the first constructor or the first user of its data.
+4f3264	4f3fe0	sched_chain	Helpers of the scheduler handlers	Harbour ice steps, small operations called by the mission interpreter, report chains of long records. Start inferred from the first constructor or the first user of its data.
+4f3fe0	4f9670	merchant	Merchant records	Save, AI thinking, company value, ranks, reputation. Start inferred from the first constructor or first user of its data.
+4f9670	4fde30	town_map	Town site map	Building sites, streets, walls and wells of a town (town +0x7a4). Start inferred from the first constructor or first user of its data.
+4fde30	4febb0	captain	Captains and arsenal records	16-byte captain records and loans of the money lender; boundary inferred.
+4febb0	5013d0	office	Offices	Trading office: stock, administrator, production, value. Start inferred from the first constructor or first user of its data.
+5013d0	503e00	convoy	Convoys	Convoy state machine and formation. Start inferred from the first constructor or first user of its data.
+503e00	50e380	ships	Ship container	The object 0x6dd7a0: storms, allocation, per-tick step, piracy, order list. Start exact (static initialiser of its global object).
+50e380	510fa0	town_production	Production of the businesses	One function per product: input, output, workers. Start inferred from the first constructor or first user of its data.
+510fa0	511920	mission_file	Mission groups	missions_eng.ini / .p2m loader. Start exact (static initialiser pair of the source file).
+511920	513720	names	Name pools	First names, surnames, ship and town names. Start exact (static initialiser pair of the source file).
+513720	516280	pirate_nest	Fleets of the pirates and escorts	Fleet controllers; name from the data, boundary inferred.
+516280	518b80	ship	Ship records	Ship core: movement, cargo, weapons, readiness. Start inferred from the first constructor or first user of its data.
+518b80	51a850	ship_ai	AI ship control	Choice of the next town and cargo of AI ships. Start inferred from the first constructor or first user of its data.
+51a850	51ac60	letter_rec	Letter records	Reset, save and load of the 16-byte letter records. Start inferred from the first constructor or the first user of its data.
+51ac60	51ec10	town	Town records	Town: citizens, daily step, needs, prices. Start inferred from the first constructor or first user of its data.
+51ec10	525ee0	town_buildings	Town buildings	Building records, construction, wear, demolition. Start inferred from the first constructor or first user of its data.
+525ee0	52a0a0	town_tavern	People in the town	Tavern visitors, council, diet candidates, guild. Start inferred from the first constructor or first user of its data.
+52a0a0	52bb30	town_shipyard	Shipyard of a town	Repair, new ships, experience of the yard. Start inferred from the first constructor or first user of its data.
+52bb30	52de70	expedition	Mediterranean towns	Expedition town records, trade and discovery. Start inferred from the first constructor or first user of its data.
+52de70	52f520	econ_price	Stock, prices and turnover	Storage record of towns and offices, the price formula (object 0x6de3d8). Start inferred from the first constructor or the first user of its data.
+52f520	534640	game_world	Game world	Container 0x6de4a0: save, accessors, clock, calendar, Hanse events. Start exact (static initialiser of its global object).
+534640	5356e0	merchant_known_towns	Known towns, presence marks	Expedition maps of a merchant and the office presence tracker. Start exact (static initialiser pair of the source file).
+5356e0	5440e0	op_handlers	Operations	Dispatcher 0x535760 and one handler per operation. Start exact (static initialiser pair of the source file).
+5440e0	549c20	net_queue	Operation queue and session	Submit and drain buffers, network session messages, saved games directory. Start exact (static initialiser pair of the source file).
+549c20	54c3d0	save_game	Save game files	Writer and loader of .pat / .pst. Start exact (static initialiser of its global object).
+54c3d0	54e270	archive_file	Compressed save stream and statistics	Read / write streams over the codec, records of the statistics 0x6dfc90. Start exact (static initialiser of its global object).
+54e270	5516c0	sprite_base	Tile sprites: factory and base classes	Factory 0x54f7e0 by .let type, overlay animations, class definitions. Start exact (static initialiser of its global object).
+5516c0	557a00	sprite_buildings_a	Building sprites A	Farms and workshops, one small class each, and their base classes. Start inferred from the first constructor or the first user of its data.
+557a00	55b160	creature_base	Creatures: factory and base class	Factory 0x557d10 by .lcr type, templates, footprints. Start inferred from the first constructor or the first user of its data.
+55b160	562020	creature_walker	Walkers and fighters	Base classes of citizens and soldiers: paths, targets, fights. Start inferred from the first constructor or the first user of its data.
+562020	56e440	creatures_a	Creatures: crossbowman to iso ship	CArmbrustschuetze .. CIsoShip, in alphabetical order of the class names. Start inferred from the first constructor or the first user of its data.
+56e440	575f90	creatures_j	Creatures: juggler to rain	CJongleur .. CRammbock and the rain, in alphabetical order of the class names. Start inferred from the first constructor or the first user of its data.
+575f90	580930	creatures_s	Creatures: snow flake to cloud	Snow flake, projectile, swordsman, effect, splinter, animals, town gate, warning sign, cloud. Start inferred from the first constructor or the first user of its data.
+580930	585220	sprite_buildings_b	Building sprites B	Towers, monument, hospital .. shipyard, one small class each. Start exact (static initialiser of its global object).
+585220	586f90	gfx_frame_sets	Frame sets, scroll buffer, tile table	Frame sets, aiming figure, scroll buffer of the town view, tile table. Start inferred from the first constructor or the first user of its data.
+586f90	591440	ui_town_view	CLightningView	The town / harbour / sea battle view 0x6e51ac: files, scrolling, picking, drawing. Start exact (static initialiser pair of the source file).
+591440	59c120	ui_town_view_draw	CLightningView, second part	Object pass, commands, ships in the view; split of one source file at a function start. Start is an arbitrary cut to keep the size down.
+59c120	59d940	ui_town_map	CTownMap	The minimap window 0x6e51c0 and its tile colours. Start exact (static initialiser pair of the source file).
+59d940	59fc40	water_ripple	Water ripples	The ripple field drawn over the water (vtable 0x677be4). Start inferred from the class constructor.
+59fc40	5a5d00	ui_menus_a	Side menus of the buildings A	Bath house, business, bank, guild, office and church menus in the right panel. Start inferred from the class constructor.
+5a5d00	5ab180	ui_menus_b	Side menus of the buildings B	Tavern, warehouse, town hall, loading shed and weapon smith menus. Start exact (static initialiser pair of the source file).
+5ab180	5b03d0	ui_menus_c	Side menus of the buildings C	Town gate, market hall, shipyard and dwelling menus. Start exact (static initialiser pair of the source file).
+5b03d0	5b2800	ui_arsenal	Arsenal and bath house	Arsenalparchment 0x6e552c, Badparchment 0x6e5530. Start inferred from the first constructor or first user of its data.
+5b2800	5b6ac0	ui_bank	Money lender	Bankparchment 0x6e5534. Start inferred from the first constructor or first user of its data.
+5b6ac0	5b8120	ui_town_info	Well and town info windows	The well window 0x6e5538 and the town info window 0x6e553c. Start inferred from the first constructor or the first user of its data.
+5b8120	5bb6f0	ui_expedition	Expedition and celebration windows	The "start expedition" window 0x6e5544 and the "announce celebration" window 0x6e5548 of the market square. Start exact (static initialiser pair of the source file).
+5bb6f0	5be750	ui_rival_office	Office of another merchant	GegnerKontorparchment 0x6e5550. Start exact (static initialiser pair of the source file).
+5be750	5c7c50	ui_guild	Guild hall	Gildeparchment 0x6e5558. Start exact (static initialiser pair of the source file).
+5c7c50	5cb950	ui_church	Chapel and church	Small chapel window 0x6e5564, Kircheparchment 0x6e556c. Start inferred from the first constructor or the first user of its data.
+5cb950	5d82a0	ui_tavern	Tavern	Kneipeparchment 0x6e5574. Start exact (static initialiser pair of the source file).
+5d82a0	5dd9e0	ui_office	Trading office	Kontorparchment 0x6e557c. Start exact (static initialiser pair of the source file).
+5dd9e0	5df530	ui_market_hall	Market hall and mint	Markthalleparchment 0x6e5584, mint window 0x6e5588. Start inferred from the first constructor or the first user of its data.
+5df530	5e9520	ui_town_hall	Town hall	Rathausparchment 0x6e558c. Start inferred from the first constructor or first user of its data.
+5e9520	5eb6d0	ui_loading_shed	Loading shed	Scheuneparchment 0x6e55a0. Start inferred from the first constructor or first user of its data.
+5eb6d0	5eec00	ui_weapon_smith	Weapon smith, school, hospital	Schmiedparchment 0x6e55a8, school 0x6e55b0, hospital 0x6e55b4. Start exact (static initialiser pair of the source file).
+5eec00	5f3770	ui_town_gate	Town gate	Stadttorparchment 0x6e55b8. Start inferred from the first constructor or first user of its data.
+5f3770	5fb9f0	ui_shipyard	Shipyard	Werftparchment 0x6e55c0. Start exact (static initialiser pair of the source file).
+5fb9f0	602a90	battle	Battle: creation, input, tick	Base of both battle classes and the battle at a town or pirate nest (vtable 0x67aaa0). Start inferred from the first constructor or the first user of its data.
+602a90	608230	battle_sea	Battle at sea, shots	Shot records and the sea battle class (vtable 0x67ad44, 0x1e98 bytes): create, save, load, tick. Start inferred from the first constructor or the first user of its data.
+608230	60ed39	battle_rules	Battle: collisions, boarding, finish	Post-load step, unit orders, ship and shot collisions, boarding, end of a battle. Start inferred from the first constructor or the first user of its data.
+60ed39	613130	battle_orders	Battle: orders, end, manager	View tick, orders of the player, end of a battle, and the manager 0x6e55d0 from 0x611740. Start inferred from the first constructor or the first user of its data.
+613130	618ec0	ship_view	Ships in the harbour view	Object 0x6e6220: paths of the ships between the sea and the quays. Start exact (static initialiser pair of the source file).
+618ec0	6214cb	battle_unit	Units and their collision boxes	unit_set (base class with sorted boxes, 0x618f10) and battle_unit from 0x61a4e0; also used by the harbour view. Start exact (static initialiser pair of the source file).
+6214cb	627880	battle_unit_move	Battle units: guns, town battle units, movers	Broadsides, the unit class of the battle at a town (path finding, automatic fire), movers from 0x626300. Start inferred from the first constructor or the first user of its data.
+627880	62f290	siege	Sieges by land	siege_t (0x650 bytes, second town record +8): attackers, wall towers, gate, distance field. Start inferred from the first constructor or the first user of its data.
+62f290	6334b0	siege_paths	Sieges, second part	Guard figures on the walls, placement and walking. Start inferred from the first constructor or the first user of its data.
+6334b0	636950	town_side	Second town record	Save of the 4132-byte records, the Prince (mood, wishes, deliveries) and overland deliveries. Start inferred from the first constructor or the first user of its data.
+636950	6381e0	ui_tutorial	Tutorial window	GameTutorialBase. Start exact (static initialiser pair of the source file).
+6381e0	6389a0	archive_codec	LZSS codec	Bit stream compressor, hand-written assembler. Start inferred from the first constructor or first user of its data.
+6389a0	638a16	library_glue	Import thunks and small helpers	Archiver.dll and system thunks. Start inferred from the first constructor or first user of its data.
+638a16	6496f7	lib_crt	MSVC 6 C runtime	Static C runtime (LIBCMT), named by IDA signatures. Boundary: first / last library function.
+6496f7	64be28	lib_stl	MSVC 6 C++ library	Static C++ library (LIBCPMT): iostreams, locale, string. Boundary: first / last library function.
+64be28	65ae00	lib_mfc	MFC 4.2	Static MFC, with a few runtime pieces between its objects. Boundary: first / last library function.
+65ae00	66a000	eh_funclets	Exception unwind funclets	Unwind handlers of the C++ exception tables (.text$x); reached only through the tables, not functions of their own. Boundary: first / last library function.

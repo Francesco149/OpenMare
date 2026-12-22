@@ -45,20 +45,17 @@ Runtime evidence (port function vs retail on identical state) comes from rhost
 DioramaEngine). Retail Patrician 3 runs inside `rhost.exe` on the Windows box, hidden,
 deterministic; port functions are verified against it on identical state.
 
-**State** (narrative: `PROGRESS.md`): agent-driven play (`rd`) finished twenty-one probe waves, a career to Alderman
-included. Most of the scheduler's cases are ported (`src/career.c`); Windows `corpus --check --hybrid` 94/94 PASS
-(2026-11-24, all hooks but `career_plague`, REPLACE_EXCLUDE).
+**State** (2026-12-22; narrative: `PROGRESS.md`): the plan of record is **`docs/plans/mass-port.md`**: the whole engine as C, emitted from the
+decompiler's syntax tree (`tools/port/emit.py`) with names, types and comments from `kb/`, verified in rhost and in an emulator, then a standalone.
+7,101 functions compile and link into rhost (0x401000..0x630000), typed; the first shadow of a boot: 547 of 552 compared functions clean. The corpus
+(94 scenarios, `corpus --check --hybrid` 94/94 on Windows 2026-12-22) reaches functions holding 84.7 % of the engine's code bytes; ~120 KB of the rest looks dead (`docs/game/coverage-matrix.md`).
 
 ## ★ NEXT
-Port the rest of the dispatcher table hit by the corpus: 0x12 `0x4e6a54` (4 KB) and 0xe `0x4e4a44` (3 KB: the game-goal /
-game-over checker — end popups and videos with register-junk args; seam them as whole retail sequences); the mission
-script `0x4ecf64` last. **Port work in a worktree while drivers run** (a rebuild of rhost.exe restarts their live
-sessions).
+`docs/plans/mass-port.md` "Order", steps 1–3: link `src/p3` into rhost, `verify --port shadow:all`, `corpus --check --port replace:all`; fix causes in the
+emitter or `kb/`, not in the generated files.
 
 ## Open, ranked
-1. **Windows gates after the RAM fault** (memslammer 2026-11-25; DioramaEngine `PROGRESS.md` 2026-11-30 records the box
-   clean, 0 errors): (1) one full `corpus --check --hybrid` on Windows; (2) watch for `SetDisplayMode failed`: 25
-   real-device runs died mid-batch 2026-11-18 and passed on a rerun (cause not proven).
+1. **Play** (`docs/plans/campaigns.md`): long chained games and sweeps by agents, so that the corpus reaches the code.
 2. **Residues:** `career_pirate_spawn`'s SHADOW run of rd-fleet-build ends at sem d22ad4f0 while pure and replace-only
    end at b8b0c8b1; `career_plague`'s heap call-depth residue (both: `docs/findings/in-process-retail-host.md` §9).
 3. **Probes:** a jail term (crime 15 = a SUCCESSFUL town plunder: a fleet that beats the port towers, types 48 / 49 =
@@ -93,6 +90,9 @@ sessions).
   (defaulting = re-bless every expected.json's state_sem).
 
 ### Human queue
+0. **Decide: may the generated C (`src/p3/*.c`, 11 MB, made by `emit.py` from the decompiler's tree + `kb/`) be committed?** "Never commit decompiled output"
+   is this repo's legal line; OpenSummoners commits its converted code. Until you say so it is gitignored and regenerated locally.
+   Also yours: `RHOST_SSHD_MAX` (12) refuses at five parallel ssh sessions although none is orphaned; 20 would let more agents play at once.
 1. The next chained play: `python3 tools/rhost/rhost.py record rh-route-1 --from rh-voyage-1` (the window
    opens top-centre as before; your Kam saves + options are on its disk). Any of, most valuable first:
    give a ship an automatic trade route and let it run a leg; move goods ship ↔ Kontor; trade with a

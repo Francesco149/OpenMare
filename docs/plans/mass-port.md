@@ -36,12 +36,27 @@ career, econ_tick, trade_op … are hand-written with seams and verified. They s
 until the generated function at the same VA passes the same scenarios; then they retire to `docs/archive/`-style history. The from-scratch front end
 (`openmare.exe`: sgl.c, menu.c, view.c …) is legacy: the product is the standalone.
 
-## Order
-1. ☐ Export + emitter: every engine function compiles.
-2. ☐ rhost: port table, replace by entry patch, shadow:all, hookbisect, dirty-page snapshots.
-3. ☐ hybrid = pure over the corpus, module by module.
-4. ☐ The static MFC / CRT tail (0x630000+), the SGL DLL (`ddraw_Dll.dll`), Archiver / AIM / Vto / SchnellTransfer through the same pipeline. Third-party DLLs
-   (Miles `mss32`, Intel JPEG `ijl11`, Bink) load as the game loads them.
-5. ☐ `--standalone`, the proof (`prove_no_retail_code.py`), the product exe on real DirectDraw.
-6. ☐ Documentation passes per subsystem through `kb/`, format specs in `docs/formats/`.
-Beside all of it: agents play (`docs/plans/campaigns.md`), so that the corpus reaches the code.
+## Order (2026-12-22)
+1. ☑ Export + emitter: 7,101 engine functions compile and link, typed from `kb/` (26 stay retail: a misjudged stack; `emit.py` lists them).
+   With `--hi 670000` the static MFC / CRT tail comes along (8,638 functions; ~50 assembly helpers will be `src/p3/manual/`).
+2. ◐ rhost (branch `rhost-port`): port table, replace by entry patch, `verify --port shadow:all`. First boot: 552 functions compared, 547 clean.
+   Open: hookbisect, `corpus --port`, ports.tsv, faster shadow, standalone skeleton.
+3. ☐ shadow:all over the corpus → causes fixed in the emitter / `kb/`; then hybrid = pure, scenario by scenario.
+4. ◐ `tools/port/lockstep.py` (branch `lockstep`): every function against retail's code in an emulator, no game state needed.
+5. ☐ The same pipeline for `ddraw_Dll.dll` (SGL; `ida.py ctree sgl` not run yet), Archiver, AIM, Vto, SchnellTransfer. Third-party DLLs (Miles `mss32`, Intel
+   JPEG `ijl11`, Bink) load as the game loads them.
+6. ☐ `--standalone`, the proof (`prove_no_retail_code.py`), the product exe on real DirectDraw.
+7. ☐ Documentation passes per subsystem through `kb/`, format specs in `docs/formats/`; `STATUS.md` / ledger counted from `port_rows.inc` + shadow evidence.
+
+## Commands
+```sh
+python3 tools/ida/ida.py ctree p3 --fresh --db ct --kb     # after a change of kb/types.h, prototypes, this.tsv (~18 min on the Windows box); --fetch-only: files of a finished run
+python3 tools/port/icalls.py sites|merge                    # real targets of pointer calls (coverage --list), applied by the export
+python3 tools/port/emit.py                                  # trees + kb/ → src/p3 (10 s; gitignored); report: $EPHE/decompiled-ida/p3/emit_report.tsv
+python3 tools/rhost/rhost.py build                          # 30 s
+python3 tools/rhost/rhost.py verify --port shadow:all --only '^rh-boot$' --headless -j 5
+python3 tools/port/ports_report.py BATCHDIR                 # what ran, what is clean, what diverged and how
+python3 tools/port/coverage_report.py                       # engine bytes the corpus reaches, per module
+```
+Memory: heavy tools cap themselves (`tools/memcap.py`; one uncapped python took the whole machine down on 2026-12-22). Windows box: at most 12 sshd
+processes (the listener + 2 per live session): two players + one batch + one IDA run fit.
