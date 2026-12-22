@@ -8,7 +8,8 @@ The host links at 0x200000 without ASLR, with rhost.x putting .bss FIRST: its RE
   mods     the hand-written port modules of src/ that rh_hooks.c wraps (RHOST_PORT_MODS), with the port's own -std
   p3       src/p3/**/*.c: port functions in retail's calling convention (P3_FLAGS), then bound to retail's addresses
            (tools/port/link_syms.py); their row table is rh_port.c's
-Environment: RHOST_CC, PORT_STD, RHOST_PORT_MODS, RHOST_BUILD_J (default 8), RHOST_NO_P3=1 (leave src/p3 out)."""
+Environment: RHOST_CC, PORT_STD, RHOST_PORT_MODS, RHOST_BUILD_J (default 8), RHOST_NO_P3=1 (leave src/p3 out),
+OPENMARE_P3=DIR (another tree instead of src/p3: tests/rhost-samples tests the machinery)."""
 import concurrent.futures
 import glob
 import hashlib
@@ -133,7 +134,7 @@ def main():
     for gen, c, out in (("gen_dev9.py", "rh_dev9.c", "rh_dev9_gen.h"), ("gen_ddraw.py", "rh_ddraw.c", "rh_ddraw_gen.h")):
         write(os.path.join(B, out), subprocess.run([sys.executable, os.path.join(H, gen), os.path.join(H, c)],
                                                    capture_output=True, text=True, check=True).stdout)
-    p3 = [] if os.environ.get("RHOST_NO_P3") else sorted(glob.glob(os.path.join(S, "p3", "**", "*.c"), recursive=True))
+    p3 = [] if os.environ.get("RHOST_NO_P3") else sorted(glob.glob(os.path.join(link_syms.P3, "**", "*.c"), recursive=True))
     rows_inc = os.path.join(B, "port_rows_all.inc")
     if p3:
         link_syms.write_rows(rows_inc)
@@ -145,7 +146,7 @@ def main():
     lk = link_syms.key() if p3 else ""
     p3o = []
     for f in p3:
-        o = os.path.join(B, "p3", os.path.relpath(f, os.path.join(S, "p3"))[:-2] + ".o")
+        o = os.path.join(B, "p3", os.path.relpath(f, link_syms.P3)[:-2] + ".o")
         p3o.append(o)
         jobs.append((f, o, P3_FLAGS + [f"-I{S}/p3", f"-I{S}"], True, lk))
     objs = [j[1] for j in jobs if not j[3]]                  # link order: rhost.o first (its hole heads .bss)

@@ -1713,4 +1713,7 @@ def main():
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import memcap
+    memcap.hard(4000)      # its wine runs included
     main()
