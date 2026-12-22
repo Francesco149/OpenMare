@@ -92,6 +92,7 @@ done
 bold "[4/4] Wiring git hooks (core.hooksPath → tools/git-hooks)"
 
 git -C "$ROOT" config core.hooksPath tools/git-hooks
+git -C "$ROOT" config merge.derived.driver true   # .gitattributes: derived pages keep ours in a merge, the hook rewrites them
 green "  ✓ commit-msg:  enforces the Claude co-author trailer at the current model"
 green "  ✓ pre-commit:  regens the status pages, runs the host suite on C changes"
 

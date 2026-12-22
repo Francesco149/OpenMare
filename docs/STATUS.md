@@ -2,7 +2,7 @@
 
 > **DERIVED FILE** — `python3 tools/gen_port_ledger.py` (the pre-commit hook runs it). Do not edit.
 
-**Emitted: 7102 of 7131 engine functions. Clean in shadow: 1876 (13.0 % of the code bytes), diverged: 20. Clean under replace: 0. Passing in the emulator: 5282 (31.3 %).**
+**Emitted: 6998 of 7115 engine functions. Clean in shadow: 1238 (4.1 % of the code bytes), diverged: 6. Clean under replace: 0. Passing in the emulator: 3689 (11.6 %).**
 
 ## The generated port (`Patrician3.exe`, engine = below 0x630000)
 
@@ -11,36 +11,36 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 
 | | functions | code bytes | of the bytes |
 |---|---:|---:|---:|
-| engine functions | 7131 | 2,267,746 | 100.0 % |
-| emitted as C | 7102 | 2,239,313 | 98.7 % |
-| held back: retail's code runs | 25 | 27,839 | 1.2 % |
-| no syntax tree from the decompiler | 4 | 594 | 0.0 % |
-| reached by the corpus (retail coverage) | 4428 | 1,875,926 | 82.7 % |
-| compared with retail in shadow | 1896 | 305,532 | 13.5 % |
-| … clean | 1876 | 294,145 | 13.0 % |
-| … diverged | 20 | 11,387 | 0.5 % |
-| reached in shadow, never compared | 322 | 67,248 | 3.0 % |
+| engine functions | 7115 | 2,266,412 | 100.0 % |
+| emitted as C | 6998 | 2,018,490 | 89.1 % |
+| held back: retail's code runs | 114 | 247,348 | 10.9 % |
+| no syntax tree from the decompiler | 3 | 574 | 0.0 % |
+| reached by the corpus (retail coverage) | 4428 | 1,867,453 | 82.4 % |
+| compared with retail in shadow | 1244 | 94,292 | 4.2 % |
+| … clean | 1238 | 93,690 | 4.1 % |
+| … diverged | 6 | 602 | 0.0 % |
+| reached in shadow, never compared | 180 | 22,456 | 1.0 % |
 | clean under replace | 0 | 0 | 0.0 % |
-| passes in the emulator (lockstep) | 5282 | 708,715 | 31.3 % |
-| mismatches in the emulator | 99 | 43,831 | 1.9 % |
-| unsupported by the emulator | 140 | 39,248 | 1.7 % |
-| named in kb/ | 5759 | 2,048,312 | 90.3 % |
-| with a doc line | 5759 | 2,048,312 | 90.3 % |
-| `this` typed | 1905 | 782,350 | 34.5 % |
+| passes in the emulator (lockstep) | 3689 | 261,986 | 11.6 % |
+| mismatches in the emulator | 35 | 6,431 | 0.3 % |
+| unsupported by the emulator | 53 | 4,793 | 0.2 % |
+| named in kb/ | 5759 | 2,036,729 | 89.9 % |
+| with a doc line | 5759 | 2,036,729 | 89.9 % |
+| `this` typed | 1905 | 781,809 | 34.5 % |
 
-Coverage did not trap 848 of these functions (they are newer than its list): they count as not reached.
+Coverage did not trap 834 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 843, replace 0, emulator 1580.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 1637, replace 0, emulator 3296.
 
 No passing `corpus --check --port replace:all` batch is on record yet.
 
 | other code (not in the numbers above) | functions | code bytes |
 |---|---:|---:|
-| static MFC / STL / CRT tail of the exe (from 0x630000) | 1605 | 175,189 |
-| ddraw_Dll.dll (SGL renderer) | 2901 | 343,178 |
-| Archiver.dll | 904 | 80,926 |
-| AIM.dll | 455 | 87,385 |
-| Vto.dll | 729 | 68,727 |
+| static MFC / STL / CRT tail of the exe (from 0x630000) | 1662 | 176,125 |
+| ddraw_Dll.dll (SGL renderer) | 2909 | 347,433 |
+| Archiver.dll | 895 | 81,417 |
+| AIM.dll | 474 | 89,102 |
+| Vto.dll | 724 | 69,142 |
 
 Hand-written modules in `src/`: 456 engine functions referenced (406 in a module with a host test):
 hand-written, verified where `rhost.py` has a hook, superseded function by function.
@@ -66,8 +66,8 @@ decompiler's syntax tree (`tools/port/emit.py`) with names, types and comments f
 2. **Held back** (branch `ctree`): 26 engine functions with a misjudged stack, pops of ~4,000 pointer calls nobody has seen, code IDA has no function for;
    `asm_list.tsv` = what has to be written by hand (CRT helpers, MMX blitters).
 3. **Hybrid:** `hookbisect` until `replace:all` ends like retail (frame, rng, pixels, saves) in all 94 scenarios.
-4. **DLLs:** the SGL's rows run in rhost (236 compared, 220 clean; `replace:sgl` does not boot); archiver, aim, vto need `emit.py --rebase`; SchnellTransfer
-   has no export.
+4. **DLLs:** `replace:sgl` (all 1,249 emitted rows; 32 held back and ASSEG stay retail) ends rh-boot and rh-newgame like retail in frame, rng and pixels (wine, 2026-12-22;
+   shadow: 243 compared, 243 clean, 113 reached but not compared). Next: archiver, aim, vto (`emit.py --rebase`), then SchnellTransfer.
 5. **Emulator check** (branch `lockstep`): 251 mismatches, 244 unsupported.
 6. **Play** (`docs/plans/campaigns.md`): long chained games and sweeps by agents, so that the corpus reaches the code. Probes nobody has reached: a jail term
    (crime 15 = a successful town plunder), a crime-14 trial (boarding an AI merchant), the extra tax's forced loans, a trial in a 1-seat case, the AI's

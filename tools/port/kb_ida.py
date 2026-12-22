@@ -22,7 +22,9 @@ def sgl_protos(names):
     import struct
     d = os.path.join(os.environ.get("OPENMARE_IDA_LOCAL", os.path.join(os.environ.get("OPENMARE_EPHE", "/mnt/ephemeral/openmare"), "decompiled-ida")))
     base = "/mnt/ephemeral/openmare/decompiled-ida"
-    d = d if os.path.exists(os.path.join(d, "sgl", "functions_ida.tsv")) else base
+
+    def at(*q):                      # the scratch export's file, else the shared one
+        return next((x for x in (os.path.join(d, *q), os.path.join(base, *q)) if os.path.exists(x)), "")
     exe = open("/mnt/ephemeral/gog/Patrician 3/Patrician3.exe", "rb").read()
     secs = [(0x401000, 2527232, 4096), (0x66a000, 163840, 2531328), (0x692000, 237568, 2695168)]
 
@@ -36,44 +38,64 @@ def sgl_protos(names):
         e = rd(0x6bbc28 + 68 * i, 68)
         slot[struct.unpack("<I", e[:4])[0]] = e[4:].split(b"\0")[0].decode("latin1")
     proto = {}
-    for l in open(os.path.join(d, "sgl", "functions_ida.tsv")):
+    for l in open(at("sgl", "functions_ida.tsv")):
         c = l.rstrip("\n").split("\t")
         proto[c[2]] = c[-1]
+    # what the tree export found: better than the text export's list where that has no arguments
+    ct = {}
+    p = at("sgl", "ctree.jsonl")
+    if p:
+        T = json.load(open(os.path.join(os.path.dirname(p), "ctypes.json")))
+        for l in open(p):
+            m = re.match(r'\{"va":\d+,"name":"(sgl_\w+)"', l)
+            if m:
+                ty = json.loads(l).get("type", -1)
+                if ty >= 0 and T[ty]["k"] == "func" and T[ty].get("args"):
+                    word = lambda i: "void *" if T[i]["k"] == "ptr" else {4: "float", 8: "double"}.get(T[i]["sz"], "int") if T[i]["k"] == "flt" else "int" if T[i]["sz"] <= 4 else "__int64"
+                    r = T[T[ty]["ret"]]["k"] if T[ty]["ret"] >= 0 else "int"
+                    ct[m.group(1)] = ({"void": "void", "ptr": "void *", "flt": "double"}.get(r, "int"), [word(x["t"]) for x in T[ty]["args"]], T[ty]["cc"] & 0xf0)
+    pushes, more, uses = {}, [], {}
+    p = at("p3", "thunkargs.tsv")
+    for l in open(p) if p else ():
+        c = l.split("\t")
+        if c[1].isdigit():
+            pushes[int(c[0], 16)] = int(c[1])
+        if c[0] != "va":
+            uses[int(c[0], 16)] = int(c[5])
+            more.append((int(c[0], 16), int(c[4], 16)))       # a wrapper that rearranges its arguments in place, then jumps
     out, bad = {}, []
     text = exe[4096:4096 + 2527232]
-    k = -1
+    k, jumps = -1, dict(more)
     while True:
         k = text.find(b"\xff\x25", k + 1)
         if k < 0:
             break
-        s = struct.unpack("<I", text[k + 2:k + 6])[0]
-        # some wrappers first copy each argument onto itself (`mov eax, [esp+4]; mov [esp+4], eax; jmp [slot]`)
-        a = k & ~15
-        copies = []
-        for a in range(k & ~15, max((k & ~15) - 48, -1), -16):
-            b, i, copies = text[a:k], 0, []
-            while re.match(rb"[\x8b\x89][\x44\x4c\x54]\x24.", b[i:i + 4], re.S):
-                copies.append(b[i + 3])
-                i += 4
-            if i == len(b) and (not a or text[a - 1] in (0x90, 0xcc, 0xc3, 0)):      # padding or a `jmp [..]` in front: its first byte
-                break
-        else:
-            continue
+        if not k & 15:
+            jumps[0x401000 + k] = struct.unpack("<I", text[k + 2:k + 6])[0]
+    for va, s in sorted(jumps.items()):
         if s not in slot:
             continue
-        va, n = 0x401000 + a, slot[s]
+        n = slot[s]
         m = re.match(r"^(.*?)\b(__cdecl|__stdcall)?\s*%s\((.*)\)$" % re.escape(n), proto.get(n, ""))
-        if copies and (not m or not m.group(3)):           # the DLL's export has no arguments either: as many as are copied
-            out["%x" % va] = "int __cdecl %s(%s);" % (names.get("%x" % va, n), ", ".join("int a%d" % (i + 1) for i in range(max(copies) // 4)))
-            continue
         if not m or (not m.group(3) and not m.group(2)):
-            bad.append(n)
+            np = pushes.get(va)
+            if n in ct and (np is None or np >= len(ct[n][1])):
+                r, args, cc = ct[n]
+            elif np is not None:                     # its callers say how many
+                r, args, cc = "int", ["int"] * np, 0x30
+            else:
+                bad.append(n)
+                continue
+            args = args + ["int"] * (uses.get(va, 0) - len(args))        # it moves more arguments than the DLL's tree names
+            out["%x" % va] = "%s %s %s(%s);" % (r, "__stdcall" if cc == 0x50 else "__cdecl", names.get("%x" % va, n), ", ".join("%s a%d" % (t, i + 1) for i, t in enumerate(args)) or "void")
             continue
         args = []
         for a in ([] if m.group(3) in ("", "void") else m.group(3).split(",")):
             a = a.strip()
             args.append("void *" if "*" in a or re.match(r"^(LP|P[A-Z]|H[A-Z])", a) else "..." if a == "..." else "float" if re.match(r"float\b", a) else
                         "double" if re.match(r"double\b", a) else re.match(r"^((?:(?:const|unsigned|signed|struct|enum)\s+)*\w+)", a).group(1))
+        if "..." not in args:
+            args += ["int"] * (uses.get(va, 0) - len(args))
         r = m.group(1).strip()
         r = "void *" if "*" in r else r or "int"
         out["%x" % va] = "%s %s %s(%s);" % (r, m.group(2) or "__cdecl", names.get("%x" % va, n), ", ".join("%s a%d" % (t, i + 1) if t != "..." else t for i, t in enumerate(args)) or "void")
