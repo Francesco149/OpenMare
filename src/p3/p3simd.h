@@ -117,6 +117,9 @@ static inline void p3_maskmovq(uint64_t v, uint64_t m, uint8_t *p)
 #define _mm_cvtsi64_si32(m)   ((int32_t)P3_U64(m))
 #define _mm_stream_pi(p, m)   ((void)(*(uint64_t *)(p) = P3_U64(m)))
 #define _mm_prefetch(p, h)    ((void)(p))
+#ifndef __rdtsc
+#define __rdtsc()             __builtin_ia32_rdtsc()
+#endif
 #define __debugbreak()        __asm__ volatile("int3")
 #define _mm_sfence()          ((void)0)
 #define _m_empty()            ((void)0)

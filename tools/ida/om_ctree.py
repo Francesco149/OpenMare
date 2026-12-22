@@ -190,6 +190,9 @@ def apply_funcs(path):
                 while ea < b:
                     k = ida_ua.decode_insn(ida_ua.insn_t(), ea)      # (an item that starts inside this instruction hides it: a number in data read as an address)
                     if not ida_bytes.is_code(ida_bytes.get_flags(ea)) or ida_bytes.get_item_head(ea) != ea or k > 0 and ida_bytes.get_item_size(ea) != k:
+                        for x in range(ea + 1, ea + max(k, 1)):       # a name inside an instruction (a library signature that fits by chance) keeps it from being made
+                            if ida_name.get_name(x):
+                                ida_name.set_name(x, "", SN)
                         for x in range(ea, ea + max(k, 1)):       # (one by one: a range that starts at an unexplored byte is left as it is)
                             if not ida_bytes.is_unknown(ida_bytes.get_flags(x)):
                                 ida_bytes.del_items(ida_bytes.get_item_head(x), ida_bytes.DELIT_SIMPLE, 1)
@@ -261,6 +264,22 @@ else:
 
 if O.get("look"):
     dump("after")
+
+
+def float_formats():
+    """the CRT's table of float formatters (__cfltcvt_init fills it): untyped, printf calls them without their arguments"""
+    T = ["void (__cdecl *)(double *, char *, int, int, int)", "void (__cdecl *)(char *)", "void (__cdecl *)(int, char *, char *)", "void (__cdecl *)(char *)",
+         "int (__cdecl *)(double *)", "void (__cdecl *)(double *, char *, int, int, int)"]
+    done = []
+    for ea in idautils.Functions():
+        if "cfltcvt_init" not in ida_name.get_name(ea):
+            continue
+        slots = {idc.get_operand_value(h, 0) for h in idautils.FuncItems(ea)
+                 if idc.print_insn_mnem(h) == "mov" and idc.get_operand_type(h, 0) == idc.o_mem}
+        if slots and len(slots) >= 5 and max(slots) - min(slots) == 20:
+            for i, t in enumerate(T):
+                done.append("%x:%s" % (min(slots) + 4 * i, bool(idc.SetType(min(slots) + 4 * i, t.replace("*)(", "*f)(", 1) + ";"))))
+    log("float formatters:", " ".join(done) or "no table")
 
 
 def lost_switches():
@@ -424,6 +443,7 @@ def status_words():
     log("status words: rewritten", n, "left", len(left), " ".join(left[:40]))
 
 
+float_formats()
 lost_switches()
 flags_first()
 status_words()

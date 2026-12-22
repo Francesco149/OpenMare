@@ -37,7 +37,7 @@ def simd():
     """the helpers src/p3/p3simd.h defines"""
     global _SIMD
     if _SIMD is None:
-        _SIMD = set(re.findall(r"^#define (_m\w+|_Inter\w+|_bit\w+|__debugbreak)\(", open(os.path.join(ROOT, "src", "p3", "p3simd.h")).read(), re.M))
+        _SIMD = set(re.findall(r"^#define (_m\w+|_Inter\w+|_bit\w+|__debugbreak|__rdtsc)\(", open(os.path.join(ROOT, "src", "p3", "p3simd.h")).read(), re.M))
     return _SIMD
 
 
