@@ -233,6 +233,10 @@ def apply_funcs(path):
             for a, b in ext:
                 if a <= va < b:
                     if f.end_ea < b:
+                        for c, d in list(idautils.Chunks(va)):      # its own later part, held as a piece of its own (0x654d8d)
+                            if c != va and f.end_ea <= c < b:
+                                ida_funcs.remove_func_tail(ida_funcs.get_func(va), c)
+                        f = ida_funcs.get_func(va)
                         nx = ida_funcs.get_next_func(va)
                         n["extended"] += bool(ida_funcs.set_func_end(va, min(b, nx.start_ea) if nx else b))
                 elif not any(c <= a < d for c, d in idautils.Chunks(va)):
@@ -1070,6 +1074,33 @@ if O.get("icalls"):
             FORCE[int(p[0], 16)] = (int(p[1]), p[3].split(" ")[0], p[1] == "0" and p[3].endswith(" n0 out0"))
 
 
+VARARGS = {}         # spsolve.py: call of a function with `...` → bytes the caller passes
+if O.get("varargs"):
+    for l in list(open(O["varargs"]))[1:]:
+        VARARGS[int(l.split("\t")[0], 16)] = tuple(int(x) for x in l.split("\t")[1:3])
+
+
+def more_args(e):
+    """a call whose format string the decompiler cannot see (it comes out of a table): it guesses where the arguments end, often too early
+    (0x5e3b1b).  → the call's own prototype with all of them, or None"""
+    n, off = VARARGS.get(e.ea, (0, 0))
+    if not n or e.x.op != hr.cot_obj:
+        return None
+    ftd = ida_typeinf.func_type_data_t()
+    size = [8 if a.type.is_floating() else (max(a.type.get_size(), 1) + 3) & ~3 for a in e.a]      # (a float goes as a double)
+    if sum(size) >= n or sum(size) == off or n > 80 or not e.a.functype.get_func_details(ftd):
+        return None
+    m = ida_typeinf.func_type_data_t()
+    m.rettype = ftd.rettype
+    for t in [ida_typeinf.tinfo_t(ida_typeinf.BTF_DOUBLE) if a.type.is_floating() else a.type for a in e.a] + [ida_typeinf.tinfo_t(ida_typeinf.BT_INT)] * ((n - sum(size)) // 4):
+        b = ida_typeinf.funcarg_t()
+        b.type = t
+        m.push_back(b)
+    m.set_cc(ida_typeinf.CM_CC_CDECL)
+    t2 = ida_typeinf.tinfo_t()
+    return t2 if t2.create_func(m) else None
+
+
 class Wrong(hr.ctree_visitor_t):
     """the calls through a pointer that the decompiler reads otherwise than spsolve.py's table (popped bytes, `this` in ecx)"""
     def __init__(self):
@@ -1077,6 +1108,11 @@ class Wrong(hr.ctree_visitor_t):
         self.found = []
 
     def visit_expr(self, e):
+        if e.op == hr.cot_call and e.ea in VARARGS:
+            t2 = more_args(e)
+            if t2 is not None:
+                self.found.append((e.ea, "%d arguments" % len(e.a), t2))
+            return 0
         if e.op == hr.cot_call and e.x.op != hr.cot_helper and not (e.x.op == hr.cot_obj and ida_funcs.get_func(e.x.obj_ea)) and e.ea in FORCE:
             pop, conv, none = FORCE[e.ea]         # none: nothing lies on the stack that could be an argument
             ftd = ida_typeinf.func_type_data_t()
@@ -1133,7 +1169,7 @@ def force_in(ea, cf):
 
 
 def force_calls():
-    fs = sorted({ida_funcs.get_func(s).start_ea for s in FORCE if ida_funcs.get_func(s)})
+    fs = sorted({ida_funcs.get_func(s).start_ea for s in list(FORCE) + list(VARARGS) if ida_funcs.get_func(s)})
     for rnd in range(8):                    # an argument taken from one call lands at the next
         left, n = [], 0
         for ea in fs:

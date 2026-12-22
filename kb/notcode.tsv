@@ -18,4 +18,5 @@ va	why
 5af400	jump table bytes, not a function
 5b6a80	jump table bytes, not a function
 5ca980	jump table bytes, not a function
+646c25	middle of `call [66A14Ch]` in 0x646bdb: a number in data reads like this address
 66666f	the text off in data reads like this address; middle of an exception handler
