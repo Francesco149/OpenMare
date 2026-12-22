@@ -45,6 +45,7 @@ static inline void *NtCurrentTeb(void) { void *p; __asm__("movl %%fs:0x18, %0" :
 #define __OFADD__(a, b)   ({ __typeof__((a)) r_; __builtin_add_overflow((a), (__typeof__(a))(b), &r_); })
 #define __CFADD__(a, b)   ({ uint32_t r_; __builtin_add_overflow((uint32_t)(a), (uint32_t)(b), &r_); })
 #define __SETP__(a, b)    (!(__builtin_popcount((uint8_t)((a) - (b))) & 1))   /* the parity flag of a compare (fnstsw; test ah) */
+#define FPSW(c0, c2, c3)  ((c0) << 8 | (c2) << 10 | (c3) << 14)   /* the x87 status word's condition bits after a compare */
 #define VA_START(v, last) __builtin_va_start(*(__builtin_va_list *)&(v), last)
 #define VA_ARG(v, T)      __builtin_va_arg(*(__builtin_va_list *)&(v), T)
 #define VA_COPY(d, s)     __builtin_va_copy(*(__builtin_va_list *)&(d), *(__builtin_va_list *)&(s))

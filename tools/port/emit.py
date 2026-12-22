@@ -280,6 +280,7 @@ class Fn:
         self.tmp = 0
         self.names()
         self.escape()
+        self.status_word()
 
     def issue(self, kind, what=""):
         self.issues.append((kind, what))
@@ -347,6 +348,7 @@ class Fn:
                 for c in n:
                     writes(c)
         writes(self.r["body"])
+        self.written = written
         orphan = {i for i, v in enumerate(self.lv) if "stk" in v and not v.get("arg") and self.used[i] and i not in written and i not in esc}
         self.frame = {}          # var index -> "fr.name"
         self.clusters = []
@@ -378,14 +380,57 @@ class Fn:
                 while b >= 0 and group[b][0] + self.size(group[b][1]) > o and group[b][1] not in taken:
                     run.insert(0, group[b])
                     b -= 1
-                if len(run) > 1:
+                # the frame goes on behind it, with nothing the tree names: what a callee fills through this address (a third coordinate
+                # nobody reads) lands there in retail, and in the port's other variables unless the hole is kept
+                hole = 0
+                if not isarg:
+                    hole = (group[j][0] if j < len(group) else max(self.r.get("frsize", 0), end + 16)) - end
+                if len(run) > 1 or hole > 0:
                     taken |= {x[1] for x in run}
-                    self.clusters.append((run, end, isarg))
+                    self.clusters.append((run, end, isarg, max(hole, 0)))
                 k = j
-        for c, (run, end, isarg) in enumerate(self.clusters):
+        for c, (run, end, isarg, hole) in enumerate(self.clusters):
             fr = ("args%d" if isarg else "fr%d") % c
             for o, i in run:
                 self.frame[i] = "%s.%s" % (fr, self.vn[i])
+
+    def status_word(self):
+        """`fcomp; fnstsw ax; and eax, 4100h` (the form with `test ah, 41h` the decompiler knows): the tree has the three condition bits
+        in three variables, `c0 = a < b; c2 = 0; c3 = a == b`, and then tests a variable nobody set.  → FPSW(c0, c2, c3) & 4100h"""
+        T, cur, seq = self.ty, None, []
+
+        def undef(x):
+            while x[0] == "cast":
+                x = x[3]
+            return x[0] == "var" and x[3] not in self.written and x[3] not in self.esc and not self.lv[x[3]].get("arg")
+
+        def walk(n):
+            nonlocal cur, seq
+            if not isinstance(n, list):
+                return
+            if not (n and isinstance(n[0], str) and len(n) >= 3):
+                for c in n:
+                    walk(c)
+                return
+            if n[0] == "asg" and n[3][0] == "var":
+                x = n[4]
+                while x[0] == "cast":
+                    x = x[3]
+                k = "lt" if x[0] in ("slt", "ult", "sgt", "ugt") and T.k(x[3][2]) == "flt" else "eq" if x[0] == "eq" and T.k(x[3][2]) == "flt" else "0" if x[0] == "num" and not x[3] else ""
+                walk(n[4])
+                seq = (seq + [(k, n[3])])[-3:]
+                if {q[0] for q in seq} == {"lt", "0", "eq"}:
+                    cur = [dict(seq)[z] for z in ("lt", "0", "eq")]
+                return
+            if n[0] == "band" and n[4][0] == "num" and not n[4][3] & ~0x4500 and undef(n[3]):
+                if cur:
+                    n[3] = ["fpsw", 0, n[3][2], cur]
+                else:
+                    self.issue("status word of an unknown compare")
+                return
+            for c in n[3:]:
+                walk(c)
+        walk(self.r["body"])
 
     def size(self, i):
         s = self.ty.sz(self.lv[i]["t"])
@@ -651,6 +696,8 @@ class Fn:
             return ("%s, %s" % (self.p(self.e(e[3]), 1), self.p(b, 1)), 1, b[2])
         if op == "sizeof":
             return ("%d" % ty.sz(e[3][2]), 16, UINT)
+        if op == "fpsw":
+            return ("FPSW(%s)" % ", ".join(self.e(x)[0] for x in e[3]), 16, INT)
         if op == "empty":
             return ("", 16, INT)
         if op == "type":
@@ -1221,8 +1268,8 @@ class Fn:
             stackbytes += (max(ty.sz(a["t"]), 1) + 3) & ~3 if ty.k(a["t"]) != "arr" else 4
         head = ty.fdecl(ft, self.db.name[self.va], args=args)
         dec = []
-        for c, (run, end, isarg) in enumerate(self.clusters):
-            dec += self.cluster(c, run, end, isarg)
+        for c, (run, end, isarg, hole) in enumerate(self.clusters):
+            dec += self.cluster(c, run, end, isarg, hole)
         for i, v in enumerate(self.lv):
             if i in seen or i in self.frame or not self.used[i]:
                 continue
@@ -1246,7 +1293,7 @@ class Fn:
                 "issues": self.issues, "callees": sorted(self.callees), "globals": sorted(self.globals), "pop": pop, "nstack": stackbytes, "ret": rk,
                 "need": dict(ty.need), "blobs": sorted(ty.blobs)}
 
-    def cluster(self, c, run, end, isarg):
+    def cluster(self, c, run, end, isarg, hole=0):
         ty = self.ty
         fr = ("args%d" if isarg else "fr%d") % c
         base = run[0][0]
@@ -1262,6 +1309,8 @@ class Fn:
                     L.append("        uint8_t pad%d[%d];" % (i, o - at))
                 L.append("        %s;" % d)
                 at = o + max(self.size(i), 1)
+        if hole:
+            L.append("        uint8_t %s[%d];" % ("hole", end - base + hole if overlap else hole))
         init = ""
         if isarg:
             init = " = { %s }" % ", ".join((("{ .%s = " if overlap else ".%s = ") % self.vn[i]) + self.vn[i] + "_" + (" }" if overlap else "") for o, i in run)
