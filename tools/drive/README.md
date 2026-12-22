@@ -43,7 +43,7 @@ memory in rhost's fixed regions. Why it is right:
 | `../rhost/rh_dev9.c` | `--headless`: the fake D3D9 + the wrapper's memory in the DEV region |
 | `../rhost/rh_snap.c` | savestates: anchor (base copy + write tracking), take / restore, diff; overlay disk, handles, threads, input |
 | `../rhost/rh_live.c` | `--live`: the command server, programs (postfix), movie, screen text, shot, `explore` |
-| `../bunker/` | the third host (temporary NixOS box): `om-bunker-pool.service`, 6 G / 6 CPUs |
+| `../bunker/` | the third host (temporary NixOS box): `om-bunker-pool.service`, 6 G / 8 CPUs |
 
 State on disk: `/mnt/ephemeral/openmare/drive/runs/<run>/` — `movie.jsonl` (a flat rhost trace: the run),
 `meta.json` (start, checkpoints, undo), `vars.json` (the run's own names), `session.json` (the live process: a cache —

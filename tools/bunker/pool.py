@@ -2,7 +2,7 @@
 """Runs ON bunker as root (gcroots python): the one bounded pool every bunker process lives in (tools/bunker/README.md).
 
 The pool = the transient unit `om-bunker-pool.service` (`sleep infinity` holding a cgroup: MemoryMax=6G
-MemorySwapMax=0 CPUQuota=600% AllowedCPUs=0-3,6-9). Batches and live rd sessions JOIN it (the launcher writes its
+MemorySwapMax=0 CPUQuota=800% AllowedCPUs=0-3,6-9). Batches and live rd sessions JOIN it (the launcher writes its
 pid to the pool's cgroup.procs before it execs bwrap), so the bound holds over ALL bunker processes together.
 Each container is its own bwrap (user / pid / mount namespaces, network shared) over a copy-on-write view of the
 wine prefix (`--overlay-src prefix-headless --tmp-overlay /prefix`): one wineserver per container, the prefix never
@@ -13,7 +13,7 @@ written by two at once.
     pool.py spawn NAME --wait S --max N --floor-mb M  # stdin = tar of the session dir → C:\\om-rhost\\runs\\drive\\NAME;
                                                       #   admitted, started detached → "LIVE <pid> <port>" | NOADMIT .. | NOSTART ..
     pool.py alive PID NAME | kill PID NAME | stat | free
-Env: OM_MEM (6G) OM_CPUS (0-3,6-9) OM_QUOTA (600%) OM_WINE (gcroots link name) OM_HOST_FLOOR_MB (1024).
+Env: OM_MEM (6G) OM_CPUS (0-3,6-9) OM_QUOTA (800%) OM_WINE (gcroots link name) OM_HOST_FLOOR_MB (1024).
 """
 import fcntl
 import json
@@ -46,7 +46,7 @@ def ensure():
         subprocess.run(["systemctl", "reset-failed", f"{UNIT}.service"], stderr=subprocess.DEVNULL)
         subprocess.run(["systemd-run", "--quiet", "--collect", f"--unit={UNIT}",
                         "-p", f"MemoryMax={os.environ.get('OM_MEM', '6G')}", "-p", "MemorySwapMax=0",
-                        "-p", f"CPUQuota={os.environ.get('OM_QUOTA', '600%')}", "-p", f"AllowedCPUs={os.environ.get('OM_CPUS', '0-3,6-9')}",
+                        "-p", f"CPUQuota={os.environ.get('OM_QUOTA', '800%')}", "-p", f"AllowedCPUs={os.environ.get('OM_CPUS', '0-3,6-9')}",
                         "sleep", "infinity"], check=True)
         for _ in range(50):
             if cg_ready():
