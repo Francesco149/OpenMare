@@ -9,6 +9,7 @@ widths, signedness and evaluation order are read, not guessed.  What it guarante
   * data is read in place: every global is `(*(T *)0xVA)` (src/p3/globals.h), so no compiler assumption about object bounds;
   * a function not ported is an extern that the linker puts at retail's address (tools/port/link_syms.py);
   * stack variables an escaping address can reach are kept in one struct at retail's offsets;
+  * single trees the decompiler got wrong are corrected by tools/port/fixes.py;
   * sibling calls / loads in one expression are evaluated in retail's order (by address), where C leaves it open.
 A function defined in src/p3/manual/*.c (a line `PORT_MANUAL(0xVA)`) is not emitted.
 """
@@ -16,6 +17,7 @@ import argparse, collections, csv, fractions, json, multiprocessing, os, re, sys
 from concurrent.futures import ProcessPoolExecutor
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import memcap
+from fixes import FIXES
 if __name__ == "__main__":
     memcap.hard(4000)
 
@@ -182,10 +184,40 @@ class DB:
             r["chunks"] = [[x + self.delta, y + self.delta] for x, y in r["chunks"]]
             if r.get("body"):
                 self.shift(r["body"])
+        if r.get("body"):
+            self.divisors(r["body"])
         if va in self.keep:
             r["type"], r["st0"] = self.F[va]["type"], self.F[va]["st0"]
             r["argidx"] = [r["argidx"][i] for i in self.keep[va]]
         return r
+
+    def divisors(self, n):
+        """`x / 2000 + y` compiled as a multiplication, with the sum in the middle of it: the decompiler makes `x / 2 + y` of it (0x4da860, 0x4d3b40).
+        The divisor carries the address of `mov eax, MAGIC`: the constant and the shift behind it say what it is"""
+        if len(n) >= 5 and n[0] in ("sdiv", "udiv", "smod", "umod") and n[4][0] == "num" and n[4][1] and n[4][3] > 1:
+            b = self.code(n[4][1], 5)
+            magic = int.from_bytes(b[1:], "little") if len(b) == 5 and 0xb8 <= b[0] <= 0xbf else 0
+            q = magic * n[4][3] / 2.0 ** 32
+            if magic >> 25 and not any(abs(q / 2.0 ** k - 1) < 1e-5 for k in range(-6, 17)):
+                import capstone
+                md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_32)
+                mul = False
+                for _a, _n, m, o in md.disasm_lite(self.code(n[4][1], 60), 0):
+                    if m in ("mul", "imul") and "," not in o:
+                        if mul:
+                            break
+                        mul = True
+                    elif mul and m in ("sar", "shr") and re.match(r"edx, (?!0x1f)", o):
+                        d = 2.0 ** (32 + int(o[5:], 0)) / magic
+                        if abs(d - round(d)) < 1e-5 * d:
+                            self.fixed = getattr(self, "fixed", []) + [(n[4][1], n[4][3], round(d))]
+                            n[4][3] = round(d)
+                        break
+                    elif m.startswith(("j", "call", "ret")):
+                        break
+        for c in n:
+            if isinstance(c, list):
+                self.divisors(c)
 
     def code(self, va, n):
         import spsolve
@@ -1861,7 +1893,12 @@ def work(vas):
         r = _DB.rec(va)
         ty = Types(_DB.T)
         try:
-            out.append(Fn(_DB, ty, r).emit())
+            o = Fn(_DB, ty, r).emit()
+            for pat, rep in FIXES[va][1] if _DB.target == "p3" and va in FIXES and "text" in o else ():
+                o["text"], n = re.subn(pat, rep, o["text"])
+                if n != 1:
+                    raise ValueError("tools/port/fixes.py: %d matches of %s" % (n, pat))
+            out.append(o)
         except Exception as x:
             import traceback
             out.append({"va": va, "name": _DB.name[va], "error": traceback.format_exc()[-900:]})
