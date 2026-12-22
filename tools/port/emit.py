@@ -12,7 +12,7 @@ widths, signedness and evaluation order are read, not guessed.  What it guarante
   * sibling calls / loads in one expression are evaluated in retail's order (by address), where C leaves it open.
 A function defined in src/p3/manual/*.c (a line `PORT_MANUAL(0xVA)`) is not emitted.
 """
-import argparse, collections, csv, json, multiprocessing, os, re, sys
+import argparse, collections, csv, fractions, json, multiprocessing, os, re, sys
 from concurrent.futures import ProcessPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -631,6 +631,11 @@ class Fn:
                         break
                 else:
                     self.issue("float constant", e[5])
+            # C may keep a constant wider than its type (with -fexcess-precision=standard gcc does: 1.4f is the long double 1.4):
+            # a value the decimal does not hit exactly is written as its bits
+            if fractions.Fraction(s) != fractions.Fraction(v):
+                h = re.sub(r"\.?0*p", "p", v.hex())
+                return ("%s%s /* %s */" % (h, "f" if e[3] == 4 else "", s), 16 if v >= 0 else 14, k)
         if not re.search(r"[.eEnx]", s):
             s += ".0"
         return (s + ("f" if e[3] == 4 else ""), 16 if not s.startswith("-") else 14, k)

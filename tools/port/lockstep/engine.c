@@ -336,6 +336,7 @@ static void h_mem(uc_engine *u, uc_mem_type t, u64 a64, int n, int64_t val, void
     touchn(a, n);
     if (t == UC_MEM_WRITE) {
         if (isframe(a)) {
+            if (verbose > 1) vsay("%08x    local%d [%+d] = %llx", curpc, n * 8, (int)(a - ESP0), (unsigned long long)(n < 8 ? val & ((1ull << (8 * n)) - 1) : (u64)val));
             for (int i = 0; i < n; i++) sinit[a - STK_LO + i] = epoch;
             if (a + n > ESP0 && nblk) { if (a < ESP0 + 4 || a + n > argtop) { stopr = ST_SMASH; uc_emu_stop(u); } }
             return;
@@ -1105,7 +1106,7 @@ static void campaign(u32 va, int show)
     if (!verdict) verdict = first.kind ? "mismatch" : npass == 0 ? (nundef ? "undefined-data" : "unsupported") : nundef * 10 > npass ? "undefined-data" : "pass";
     if (!unsup[0] && !strcmp(verdict, "unsupported")) snprintf(unsup, sizeof unsup, "no state returned within the budget (budget %d, frame overflow %d)", nbud, nsmash);
     if (show && first.kind) {
-        verbose = 1; run(UT, CT, 0, 0, &firstin, 0, 60000); verbose = 0; run(UT, CT, 0, 2, &firstin, 0x51a7, 60000); run(UT, CT, 0, 2, &firstin, 0x9c3b, 60000); verbose = 1; run(UT, CT, 1, 1, &firstin, 0, 60000); verbose = 0;
+        verbose = show; run(UT, CT, 0, 0, &firstin, 0, 60000); verbose = 0; run(UT, CT, 0, 2, &firstin, 0x51a7, 60000); run(UT, CT, 0, 2, &firstin, 0x9c3b, 60000); verbose = show; run(UT, CT, 1, 1, &firstin, 0, 60000); verbose = 0;
         printf("== %s: %s\n", MMN[first.kind], first.txt);
     }
     if (first.kind) {                /* once more with the program counter of every write */
@@ -1147,7 +1148,7 @@ int main(int argc, char **argv)
 {
     /* engine DATADIR PORTIMAGE [show] */
     if (argc < 3) DIE("engine DATADIR PORTIMAGE [show]");
-    int show = argc > 3 && !strcmp(argv[3], "show");
+    int show = argc > 3 ? atoi(argv[3]) : 0;
     if (getenv("LS_RUNS")) MAXRUN = atoi(getenv("LS_RUNS"));
     M = mmap(0, 1ull << 32, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
     ltag = mmap(0, (1ull << 26) * 4, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);

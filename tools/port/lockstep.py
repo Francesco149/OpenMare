@@ -594,7 +594,7 @@ def cmd_show(a):
         image = os.path.join(W, "port%d.img" % os.getpid())
         L = link(src, [helpers(), o], image)
         env = dict(os.environ, **({"LS_RUNS": str(a.runs)} if a.runs else {}))
-        r = subprocess.run([engine()[0], W, image, "show"], input="%x\n" % va, capture_output=True, text=True, env=env)
+        r = subprocess.run([engine()[0], W, image, "2" if a.l else "1"], input="%x\n" % va, capture_output=True, text=True, env=env)
         out = r.stdout.strip().split("\n")
         res = json.loads(out[-1]) if out[-1:] and out[-1].startswith("{") else {}
         R, P = [l[2:] for l in out if l.startswith("R ")], [l[2:] for l in out if l.startswith("P ")]
@@ -790,6 +790,7 @@ def main():
             p.add_argument("what", metavar="VA")
             p.add_argument("-n", type=int, default=20, help="events before the divergence")
             p.add_argument("-c", action="store_true", help="print the C as well")
+            p.add_argument("-l", action="store_true", help="writes to locals too")
         elif n == "causes":
             p.add_argument("-n", type=int, default=40)
         else:
