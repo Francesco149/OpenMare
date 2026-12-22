@@ -39,10 +39,10 @@ No passing `corpus --check --port replace:all` batch is on record yet.
 | other code (not in the numbers above) | functions | code bytes |
 |---|---:|---:|
 | static MFC / STL / CRT tail of the exe (from 0x630000) | 1605 | 175,189 |
-| ddraw_Dll.dll (SGL renderer) | 2901 | 343,178 |
-| Archiver.dll | 904 | 80,926 |
-| AIM.dll | 455 | 87,385 |
-| Vto.dll | 729 | 68,727 |
+| ddraw_Dll.dll (SGL renderer) | 2923 | 353,086 |
+| Archiver.dll | 908 | 81,250 |
+| AIM.dll | 474 | 89,102 |
+| Vto.dll | 725 | 69,152 |
 
 Hand-written modules in `src/`: 456 engine functions referenced (406 in a module with a host test):
 hand-written, verified where `rhost.py` has a hook, superseded function by function.

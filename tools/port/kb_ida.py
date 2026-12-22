@@ -39,20 +39,51 @@ def sgl_protos(names):
     for l in open(os.path.join(d, "sgl", "functions_ida.tsv")):
         c = l.rstrip("\n").split("\t")
         proto[c[2]] = c[-1]
+    # what the tree export found: better than the text export's list where that has no arguments
+    ct = {}
+    p = os.path.join(d, "sgl", "ctree.jsonl")
+    if os.path.exists(p):
+        T = json.load(open(os.path.join(d, "sgl", "ctypes.json")))
+        for l in open(p):
+            m = re.match(r'\{"va":\d+,"name":"(sgl_\w+)"', l)
+            if m:
+                ty = json.loads(l).get("type", -1)
+                if ty >= 0 and T[ty]["k"] == "func" and T[ty].get("args"):
+                    word = lambda i: "void *" if T[i]["k"] == "ptr" else {4: "float", 8: "double"}.get(T[i]["sz"], "int") if T[i]["k"] == "flt" else "int" if T[i]["sz"] <= 4 else "__int64"
+                    r = T[T[ty]["ret"]]["k"] if T[ty]["ret"] >= 0 else "int"
+                    ct[m.group(1)] = ({"void": "void", "ptr": "void *", "flt": "double"}.get(r, "int"), [word(x["t"]) for x in T[ty]["args"]], T[ty]["cc"] & 0xf0)
+    pushes, more = {}, []
+    p = os.path.join(d, "p3", "thunkargs.tsv")
+    for l in open(p) if os.path.exists(p) else ():
+        c = l.split("\t")
+        if c[1].isdigit():
+            pushes[int(c[0], 16)] = int(c[1])
+        if c[0] != "va":
+            more.append((int(c[0], 16), int(c[4], 16)))       # a wrapper that rearranges its arguments in place, then jumps
     out, bad = {}, []
     text = exe[4096:4096 + 2527232]
-    k = -1
+    k, jumps = -1, dict(more)
     while True:
         k = text.find(b"\xff\x25", k + 1)
         if k < 0:
             break
-        s = struct.unpack("<I", text[k + 2:k + 6])[0]
-        if s not in slot or (k & 15):
+        if not k & 15:
+            jumps[0x401000 + k] = struct.unpack("<I", text[k + 2:k + 6])[0]
+    for va, s in sorted(jumps.items()):
+        if s not in slot:
             continue
-        va, n = 0x401000 + k, slot[s]
+        n = slot[s]
         m = re.match(r"^(.*?)\b(__cdecl|__stdcall)?\s*%s\((.*)\)$" % re.escape(n), proto.get(n, ""))
         if not m or (not m.group(3) and not m.group(2)):
-            bad.append(n)
+            np = pushes.get(va)
+            if n in ct and (np is None or np >= len(ct[n][1])):
+                r, args, cc = ct[n]
+            elif np is not None:                     # its callers say how many
+                r, args, cc = "int", ["int"] * np, 0x30
+            else:
+                bad.append(n)
+                continue
+            out["%x" % va] = "%s %s %s(%s);" % (r, "__stdcall" if cc == 0x50 else "__cdecl", names.get("%x" % va, n), ", ".join("%s a%d" % (t, i + 1) for i, t in enumerate(args)) or "void")
             continue
         args = []
         for a in ([] if m.group(3) in ("", "void") else m.group(3).split(",")):

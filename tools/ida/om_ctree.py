@@ -120,6 +120,37 @@ def find_functions():
     return ida_funcs.get_func_qty() - n0
 
 
+def patch_idioms():
+    """two instruction pairs IDA cannot follow.  Hand-written x87 code drops a register with `ffree st` (+ `fincstp`), which the decompiler leaves as assembly.  `fstp st` does
+    the same to every value: patched in this copy of the database"""
+    n = 0
+    lo, hi = text_seg()
+    ea = lo
+    while ea < hi:
+        if ida_bytes.is_code(ida_bytes.get_flags(ea)) and ida_bytes.get_word(ea) == 0x048b and ida_bytes.get_word(ea + 7) == 0xe0ff and ida_bytes.get_byte(ea + 2) == 0x85:
+            # mov eax, [eax*4+T] / jmp eax (Intel's compiler): written as `jmp [eax*4+T]` IDA sees the switch
+            t = ida_bytes.get_bytes(ea + 3, 4)
+            ida_bytes.patch_bytes(ea, b"\xff\x24\x85" + t + b"\x66\x90")
+            ida_bytes.del_items(ea, ida_bytes.DELIT_SIMPLE, 9)
+            idc.create_insn(ea)
+            n += 1
+            ea += 9
+        elif ida_bytes.is_code(ida_bytes.get_flags(ea)) and ida_bytes.get_word(ea) == 0xc0dd:
+            two = ida_bytes.get_word(ea + 2) == 0xf7d9
+            ida_bytes.patch_bytes(ea, b"\xdd\xd8\x66\x90" if two else b"\xdd\xd8")
+            ida_bytes.del_items(ea, ida_bytes.DELIT_SIMPLE, 4 if two else 2)
+            idc.create_insn(ea)
+            if two:
+                idc.create_insn(ea + 2)
+            n += 1
+            ea += 2
+        else:
+            ea = ida_bytes.next_head(ea, hi)
+            if ea == idaapi.BADADDR:
+                break
+    return n
+
+
 def apply_funcs(path):
     """tools/port/spsolve.py: the entries that really are functions, the bytes they pop and the code they reach.  IDA's list becomes this one"""
     L = {}
@@ -183,6 +214,7 @@ def apply_funcs(path):
 
 
 if O.get("funcs"):
+    log("idioms patched:", patch_idioms())
     log("functions:", apply_funcs(O["funcs"]))
 else:
     log("functions added", find_functions())
@@ -646,6 +678,20 @@ if O.get("retuse"):
             RESULT.add(int(c[0], 16))
 
 
+def forget_guesses():
+    """prototypes an earlier export guessed and saved with the database (a caller of 5020ba0 made it variadic, and then no caller could be
+    decompiled): only the library's, the knowledge base's and what a mangled name says stay"""
+    n = 0
+    for ea in idautils.Functions():
+        f = ida_funcs.get_func(ea)
+        t = ida_typeinf.tinfo_t()
+        if ea in PINNED or f.flags & LIB or not ida_name.get_name(ea).startswith(("sub_", "unknown")) or not ida_nalt.get_tinfo(t, ea):
+            continue
+        ida_nalt.del_tinfo(ea)
+        n += 1
+    return n
+
+
 def pin_pass(tag):
     n = changed = failed = 0
     for ea in order():
@@ -691,6 +737,8 @@ def pin_pass(tag):
     return changed
 
 
+if not O.get("nopin") and O.get("fresh"):
+    log("guessed prototypes dropped:", forget_guesses())
 if not O.get("nopin"):
     for p in range(int(O.get("pins", 3))):
         if pin_pass("pin%d" % p) < 20:
