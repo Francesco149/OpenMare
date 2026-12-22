@@ -169,6 +169,11 @@ class DB:
             self._va = {self.at(l.split("\t")[0]): int(l.split("\t")[1]) for l in list(open(p))[1:]} if os.path.exists(p) else {}
         return self._va
 
+    def signed_jump(self, ea):
+        """does the branch go by a signed integer compare?  After fnstsw or sahf it is a parity, zero or carry jump"""
+        b = self.code(ea, 2) if ea else b""
+        return len(b) == 2 and (0x7c <= b[0] <= 0x7f or b[0] == 0x0f and 0x8c <= b[1] <= 0x8f)
+
     def counts_late(self, load, store):
         """a counter read at `load`, an element stored at `store`: is the counter still the old one in memory then?"""
         if not load or not 0 < store - load < 200:
@@ -1581,6 +1586,9 @@ class Fn:
             sa = "(%s)" % a[0] if a[1] < prec or (op == "lor" and a[1] == 5) else a[0]
             sb = "(%s)" % b[0] if b[1] < prec + 1 or (op == "lor" and b[1] == 5) else b[0]
             return ("%s %s %s" % (sa, c, sb), prec, INT)
+        if c in ("<", ">", "<=", ">=") and ty.scalar(x[2])[0] == ty.scalar(y[2])[0] == "f" and self.db.signed_jump(e[1]):
+            # `cmp [f], 0; jl`: the renderer compares floats as integers, and -0.0 is below 0 then (0x5005beb)
+            return ("(int32_t)F2BITS(%s) %s (int32_t)F2BITS(%s)" % (self.val(x)[0], c, self.val(y)[0]), prec, INT)
         pre = []
         nm, pre = self.sequence([x, y], rtl=False)
 
