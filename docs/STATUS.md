@@ -2,7 +2,7 @@
 
 > **DERIVED FILE** — `python3 tools/gen_port_ledger.py` (the pre-commit hook runs it). Do not edit.
 
-**Emitted: 7063 of 7112 engine functions. Clean in shadow: 1163 (3.2 % of the code bytes), diverged: 3. Clean under replace: 0. Passing in the emulator: 3508 (9.4 %).**
+**Emitted: 7063 of 7112 engine functions. Clean in shadow: 1163 (3.2 % of the code bytes), diverged: 3. Clean under replace: 2570. Passing in the emulator: 3508 (9.4 %).**
 
 ## The generated port (`Patrician3.exe`, engine = below 0x630000)
 
@@ -20,7 +20,7 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 | … clean | 1163 | 71,951 | 3.2 % |
 | … diverged | 3 | 246 | 0.0 % |
 | reached in shadow, never compared | 160 | 18,442 | 0.8 % |
-| clean under replace | 0 | 0 | 0.0 % |
+| clean under replace | 2570 | 577,119 | 26.0 % |
 | passes in the emulator (lockstep) | 3508 | 207,928 | 9.4 % |
 | mismatches in the emulator | 16 | 4,150 | 0.2 % |
 | unsupported by the emulator | 30 | 3,993 | 0.2 % |
@@ -32,12 +32,10 @@ Coverage did not trap 833 of these functions (they are newer than its list): the
 
 A verdict counts only for the C that exists now. Left out because the C changed since: shadow 1735, replace 0, emulator 3517.
 
-No passing `corpus --check --port replace:all` batch is on record yet.
-
 | other code (not in the numbers above) | functions | code bytes | emitted | compared in shadow | … clean | clean under replace |
 |---|---:|---:|---:|---:|---:|---:|
 | static MFC / STL / CRT tail of the exe (from 0x630000) | 1621 | 172,088 | | | | |
-| ddraw_Dll.dll (SGL renderer) | 2911 | 344,295 | 1270 | 252 | 251 | 387 |
+| ddraw_Dll.dll (SGL renderer) | 2911 | 344,295 | 1270 | 252 | 251 | 388 |
 | Archiver.dll | 895 | 81,417 | 228 | 104 | 104 | 125 |
 | AIM.dll | 466 | 89,102 | 235 | 63 | 63 | 63 |
 | Vto.dll | 724 | 69,142 | 14 | 2 | 2 | 3 |
