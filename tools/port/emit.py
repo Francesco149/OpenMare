@@ -63,6 +63,7 @@ class DB:
                 b = r.pop("body", None)
                 r["has"] = b is not None
                 self.F[r["va"]] = r
+        self.text = (min(self.F), max(r["va"] + r["size"] for r in self.F.values()))
         self.kb()
 
     def rec(self, va):
@@ -923,11 +924,12 @@ class Fn:
             ft = x[2]
             if ty.k(ft) == "ptr":
                 ft = ty.T[ft]["to"]
-            t = self.e(x)
-            if x[0] == "ptr" and ty.k(x[2]) == "ptr":
-                fn = "(%s)" % t[0]
+            o = x[3] if x[0] == "cast" else x
+            if o[0] == "obj" and self.db.text[0] <= o[3] < self.db.text[1] and o[3] not in self.db.F and ty.k(x[2]) == "ptr":
+                self.issue("call of code IDA has no function for", hex(o[3]))      # the export's find_functions missed it
+                fn = "((%s)0x%x)" % (ty.decl(x[2]), o[3])
             else:
-                fn = "(%s)" % t[0]
+                fn = "(%s)" % self.e(x)[0]
         f = ty.T[ft] if ft is not None and ty.k(ft) == "func" else None
         if f is None and e[6] >= 0 and ty.k(e[6]) == "func":
             f = ty.T[e[6]]
