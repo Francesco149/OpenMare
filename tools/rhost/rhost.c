@@ -32,6 +32,8 @@
  *   --hook SPEC       shadow:/replace: + name, comma-separated, or @file (rh_hooks.c)
  *   --port SPEC       src/p3's port functions: replace:all, shadow:all, names, VAs, ranges, @file, !exclusions (rh_port.c);
  *                     default: <rundir>\port.txt when it exists
+ *   --standalone      the exe's code is INT3 but for the replaced rows; reaching retail code is reported and ends the run (rh_sa.c)
+ *   --standalone-survey [--survey-cap N]   every unported function reached, with its callers → survey.txt
  *   --coverage F      first-hit coverage over the hex VAs in F → <rundir>\coverage.txt
  *   --watch VA[,VA]   dwords appended to each status line
  *   --watch-write VA[@F][,..]   hardware write watchpoints (≤4), armed at frame F
@@ -901,6 +903,7 @@ static void finish(const char *why)
     rh_hooks_report();
     { void rh_shadow_ex_report(void); rh_shadow_ex_report(); }
     rh_port_report();
+    rh_sa_report();
     for (int i = 0; i < g_ntrap; i++) rh_log("trap-count %08x hits=%ld\n", g_tva[i], g_thits[i]);
     rh_thread_report();
     rh_miles_report();
@@ -973,6 +976,9 @@ static void parse(int argc, char **argv)
         else if (!strcmp(a, "--tail")) O.tail = strtoul(ARG(), 0, 0);
         else if (!strcmp(a, "--hook")) O.hooks = ARG();
         else if (!strcmp(a, "--port")) O.port = ARG();
+        else if (!strcmp(a, "--standalone")) O.standalone = 1;
+        else if (!strcmp(a, "--standalone-survey")) O.survey = 1;
+        else if (!strcmp(a, "--survey-cap")) O.survey_cap = strtoul(ARG(), 0, 0);
         else if (!strcmp(a, "--oracle")) O.oracle = ARG();
         else if (!strcmp(a, "--coverage")) O.coverage = ARG();
         else if (!strcmp(a, "--creep-after")) O.creep_after = strtoul(ARG(), 0, 0);
@@ -1067,8 +1073,9 @@ static DWORD WINAPI watchdog(LPVOID p)
         Sleep(500);
         if (g_finished) return 0;
         rh_shx_watch();
-        if (g_frame != last) { last = g_frame; since = GetTickCount(); continue; }
+        if (g_frame + rh_shx_progress() != last) { last = g_frame + rh_shx_progress(); since = GetTickCount(); continue; }
         if (GetTickCount() - since > O.stall_wall_ms) {
+            rh_shx_stalled();
             rh_log("STALL: no present for %u ms wall at frame %u (vclock %u)\nRESULT status=stalled reason=wall frame=%u vclock=%u\n",
                    O.stall_wall_ms, g_frame, g_vclock, g_frame, g_vclock);
             if (g_logf) fflush(g_logf);
@@ -1192,6 +1199,7 @@ int main(int argc, char **argv)
     rh_ddraw_census_wrap();                          /* --ddraw-census: counting stubs first, the scrub thunks wrap them */
     rh_scrub_wrapper_vtables();
     rh_scrub_iat();                                  /* last: wraps every IAT slot incl. our overrides */
+    rh_sa_install();                                 /* after everything that reads or patches retail's code */
     if (O.trace && !O.frames) O.frames = rh_input_last_frame() + O.tail;
     if (O.live) { O.frames = 0xffffffffu; O.stall_wall_ms = 0; }   /* a session runs until told (or idle); its waits are not stalls */
     rh_log("rhost: seed=%s%08x frames<=%u screen=%ux%u creep_after=%u realtime=%d quiet=%d arena=%d overlay=%d fiber=%d\n",

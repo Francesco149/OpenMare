@@ -145,6 +145,39 @@ under retail's CW. Results are compared bit-exactly with the port's, and the run
 `oracle-result NAME n= mismatches=`. Port modules linked in: `build.sh` `PORT_MODS` (economy econ_tick
 worldtick ships warehouse trade_op trade_book worldsave), compiled with the port's own `-std` (gnu11).
 
+## Port functions by the thousand (`--port SPEC`, 2026-12-22)
+
+`src/p3/**/*.c` is compiled in retail's own calling convention, so a function needs a row and no wrapper:
+`PORT_ROW(va, symbol, argbytes, PR_x)` (callee pops), `PORT_ROW_C` (cdecl), `PORT_ROW_TEST` (self-test: only by name), in
+`src/p3/port_rows.inc` or `src/p3/manual/*rows.inc`. PR_VOID / I8 (al) / I16 / I32 / I64 / F (st0).
+
+```sh
+python3 tools/rhost/rhost.py corpus --check --port replace:all [--hybrid]   # the ports INSTEAD of retail; must end like pure retail
+python3 tools/rhost/rhost.py verify --port shadow:all [SCEN ..]             # each port compared with retail → ports.tsv, diverged first
+python3 tools/rhost/rhost.py verify --port shadow:self@4/12 rh-newgame      # retail against itself: tests the shadow, not a port
+python3 tools/rhost/rhost.py hookbisect SCEN [--port SPEC]                  # the minimal set of replaced rows that breaks SCEN
+python3 tools/rhost/rhost.py standalone-survey [SCEN ..]                    # unported functions reached, with callers → worklist.tsv
+python3 tools/rhost/rhost.py standalone [SCEN ..]                           # the exe's code is INT3 but for the ports: the first hit
+```
+SPEC: `replace:` / `shadow:` / `shadow@FIRST/CAP:` + `all`, names, VAs, ranges `A-B`, `@FILE`, `!exclusions`. `all` and ranges
+leave out `tools/port/exclude.tsv` (va, mode, reason). With `--hybrid` a row wins over a default hand hook at its VA; an
+explicit `--hook` wins over the row (the log says which). Grammar and mechanics: the head of `rh_port.c`.
+
+- **Binding** (`tools/port/link_syms.py`, by `build.py`): every reference from port code to an engine symbol (`src/p3/syms.tsv`,
+  `manual/*syms.tsv`) becomes retail's VA, ported callees included; the definition is renamed `rhp_SYM`. So an excluded row
+  is retail for every caller, a shadow names the wrong function and not its callers, and a stored `&fn` is retail's value.
+- **Replace** = a jmp at retail's entry. **Shadow** = the references move to a thunk: calls, jumps, push / mov / cmp immediates at
+  instruction starts (`insn.bin`, from the IDA listing), pointers in .rdata / .data. Code the listing does not define keeps
+  calling retail.
+- **What a shadow compares, rolls back, gives up on:** the head of `rh_shx.c`. A crash, hang (5 s) or throw in the port is a
+  divergence and the run goes on with retail's result. "Not compared: WHAT" = retail reached an effect that must not happen
+  twice (present, message pump, thread, file write, window call).
+- **Limits.** A shadow samples (8 calls, then doubling gaps, 40 in all): rare paths are left to `replace`. VAs rhost took over
+  (OWNED in `rh_port.c`) take no row. `--standalone` seals the exe only; the game DLLs' code still runs.
+- **Lanes.** `state_sem` is blessed in the Windows box's interactive session; session 0 (`--headless` on Windows: starts at once,
+  beside the FIFO queue; `RHOST_QUEUE=1` = the queue), wine and bunker differ in a dozen handle words. `corpus --check` there
+  compares with pure retail of the same lane, run once per trace (`lane-refs.json`); frame / rng / fb stay the blessed ones.
+
 ## Windows plumbing (separate from the siblings — all can run at once)
 
 - `ssh win` = Windows OpenSSH (PowerShell). sshd runs in session 0 (no desktop ⇒ no D3D9 device),
