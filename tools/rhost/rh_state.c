@@ -13,6 +13,9 @@
  *                 ranges DLLs occupy in THAT run (masked 580k dwords, differently
  *                 per run). The per-page value map is still written into dumps so
  *                 the offline differ can classify a diff as "external pointer".
+ * cmp hash      : the semantic one with main-stack addresses masked in the heap as well (the JPEG decoder keeps pointers into its
+ *                 caller's frame in its work buffer): for a run with port functions against pure retail. By fixed range, so
+ *                 alike in every run; random data loses 1 dword in 512. state_sem stays what the corpus was blessed with.
  * Dump (.rhs)   : "RHS2" frame x87cw nranges {lo,hi}* bytes* extpage-bitmap(128K)
  *                 nvol vol* — read by tools/rhost/rhost.py diff. */
 #include "rhost.h"
@@ -138,7 +141,7 @@ void rh_state_hash(rh_hash_t *h)
     static uint32_t r[MAXR][2];
     int n = state_ranges(r);
     build_ext_map();
-    uint64_t f = 1469598103934665603ull, s = f;
+    uint64_t f = 1469598103934665603ull, s = f, c = f;      /* c: s with main-stack addresses masked in the heap too */
     uint32_t masked = 0, bytes = 0;
     for (int i = 0; i < n; i++) {
         for (const uint32_t *p = (const uint32_t *)(uintptr_t)r[i][0]; p < (const uint32_t *)(uintptr_t)r[i][1]; p++) {
@@ -152,10 +155,12 @@ void rh_state_hash(rh_hash_t *h)
              * same way (rh_shadow_ex IN_STK). */
             else if (i < g_nmodr && v >= RH_MAIN_STACK_LO && v < RH_MAIN_STACK_HI) { v = 0x9e3779b9u; masked++; }
             s ^= v; s *= 1099511628211ull;
+            if (v >= RH_MAIN_STACK_LO && v < RH_MAIN_STACK_HI) v = 0x9e3779b9u;
+            c ^= v; c *= 1099511628211ull;
         }
         bytes += r[i][1] - r[i][0];
     }
-    h->full = f; h->semantic = s; h->masked = masked; h->ranges = (uint32_t)n; h->bytes = bytes;
+    h->full = f; h->semantic = s; h->cmp = c; h->masked = masked; h->ranges = (uint32_t)n; h->bytes = bytes;
 }
 
 int rh_state_dump(const char *path)
@@ -169,7 +174,15 @@ int rh_state_dump(const char *path)
     uint32_t hdr[4] = { 0x32534852u /* "RHS2" */, g_frame, cw, (uint32_t)n };
     fwrite(hdr, 4, 4, f);
     fwrite(r, 8, n, f);
-    for (int i = 0; i < n; i++) fwrite((void *)(uintptr_t)r[i][0], 1, r[i][1] - r[i][0], f);
+    for (int i = 0; i < n; i++)
+        for (uint32_t a = r[i][0]; a < r[i][1]; ) {
+            static uint32_t b[16384];
+            uint32_t l = r[i][1] - a < sizeof b ? r[i][1] - a : sizeof b;
+            memcpy(b, (void *)(uintptr_t)a, l);
+            for (uint32_t k = 0; k < l / 4; k++) if (b[k] - 0x5b6d0000u < 0x100000u) b[k] = rh_port_unthunk(b[k]);   /* as the hash sees it */
+            fwrite(b, 1, l, f);
+            a += l;
+        }
     fwrite(g_ext, 1, sizeof g_ext, f);
     uint32_t nv = (uint32_t)g_nvol; fwrite(&nv, 4, 1, f); fwrite(g_vol, 4, g_nvol, f);
     const uint32_t *hs; uint32_t nh = (uint32_t)rh_handles_noted(&hs);   /* trailer: USER/GDI handle values (rhs.py) */

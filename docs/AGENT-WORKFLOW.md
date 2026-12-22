@@ -12,7 +12,7 @@ gitignored, so a fresh checkout or worktree has none and an old one has old C.
 ## The loop
 
 1. **Emit:** `python3 tools/port/emit.py`. It prints what it keeps retail (broken tree); the reasons are in
-   `$OPENMARE_EPHE/decompiled-ida/p3/emit_report.tsv`. A change of `kb/types.h`, prototypes or `kb/this.tsv` needs new
+   `src/p3/emit_report.tsv`. A change of `kb/types.h`, prototypes or `kb/this.tsv` needs new
    trees first (`ida.py ctree`, mass-port.md "Commands"). Names and comments do not.
 2. **Build:** `python3 tools/rhost/rhost.py build`.
 3. **Emulator, no game state:** `python3 tools/port/lockstep.py run --va VA[,VA..]` (or `--module`, `--all`), then
