@@ -2,6 +2,7 @@
 """retuse.py — is a function's result read by anybody, and how much of it?  From the machine code of every call site.
 
   python3 tools/port/retuse.py [--target p3]     → $EPHE/decompiled-ida/<t>/retuse.tsv; prints what the export types wrongly
+  python3 tools/port/retuse.py --target all      the exe, then the DLLs (their exports' results are read by the modules analysed before them)
   python3 tools/port/retuse.py --why VA          the call sites of one function and what each does with the result
 
 The decompiler looks only at the callee: a constructor that ends in `mov eax, esi` becomes void and its callers lose the result; a
@@ -14,22 +15,25 @@ call through a low slot (`--why VA` cannot show those either); the report counts
 
 retuse.tsv: va, used (bytes read by a known call site), maybe (the same with the unknown ones), known (1 = its callers were seen), a site
 that reads it.
+outuse.tsv: dll, export, bytes read of its result, known (0 = its address is also loaded into a register), a site: this module's calls into the
+game's DLLs, through import slots and the engine's table of renderer functions.  A DLL's own run reads the files of the other modules.
 keeps.tsv: va, registers, call sites: functions that never touch ecx / edx and whose callers go on using what was in them (the compiler
 knew the callee).  The decompiler takes both for lost and shows a variable nobody set.
   om_ctree.py   keeps → the function's list of spoiled registers; used, but void in the tree → gets a result before the prototypes are pinned
   emit.py       the row's result kind: nothing used by the callers seen (or by any) → PR_VOID; only al → PR_I8; only ax → PR_I16
 """
-import argparse, collections, json, os, re, struct, sys
+import argparse, collections, json, os, re, struct, subprocess, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import memcap
 if __name__ == "__main__":
     memcap.hard(3000)
 import capstone
+import spsolve
 from capstone import x86_const as X
 
 EPHE = os.environ.get("OPENMARE_EPHE", "/mnt/ephemeral/openmare")
 IDA = os.environ.get("OPENMARE_IDA_LOCAL", os.path.join(EPHE, "decompiled-ida"))
-EXE = {"p3": os.environ.get("OPENMARE_P3_EXE", "/mnt/ephemeral/gog/Patrician 3/Patrician3.exe")}
+MODS = ("p3", "sgl", "vto", "schnell", "aim", "archiver")      # who may import from whom: run them in this order
 MASK = {X.X86_REG_AL: 1, X.X86_REG_AH: 2, X.X86_REG_AX: 3, X.X86_REG_EAX: 7}
 FULL = 7
 BIG = 0x80           # only the window classes have vtables this long: an unseen `call [reg+80h..]` is one of theirs
@@ -124,7 +128,9 @@ class Code:
 class Use:
     def __init__(self, target="p3"):
         self.t, self.d = target, os.path.join(IDA, target)
-        self.img = Image(EXE[target])
+        path = os.path.join(spsolve.GAME, spsolve.FILE[target])
+        self.img, self.pe = Image(path), spsolve.PE(path)
+        self.outer()
         self.code = Code(self.img)
         self.F, self.ch = {}, {}
         for l in open(os.path.join(self.d, "ctree.jsonl")):
@@ -144,6 +150,45 @@ class Use:
         self.scan()
         self.tables()
         self.solve()
+
+    def outer(self):
+        """what the other modules do with this one's exports: {va: [(module, site, bytes, known)]}"""
+        self.exp = {v: n for n, v in self.pe.exports().items()} if self.t != "p3" else {}
+        self.out = collections.defaultdict(list)
+        me = spsolve.FILE[self.t].lower()
+        by = {n: v for v, n in self.exp.items()}
+        for m in MODS:
+            p = os.path.join(IDA, m, "outuse.tsv")
+            if self.exp and m != self.t and os.path.exists(p):
+                for l in list(open(p))[1:]:
+                    dll, n, used, known, site = l.rstrip("\n").split("\t")
+                    if dll == me and n in by:
+                        self.out[by[n]].append((m, int(site, 16), int(used), known == "1"))
+
+    def slots(self):
+        """address of an import slot (or of a variable the engine keeps a renderer function in) → (dll, export)"""
+        game = {f.lower() for f in spsolve.FILE.values()}
+        out = {a: (d.lower(), n) for a, (d, n) in self.pe.imports.items() if d.lower() in game}
+        if self.t == "p3":
+            for i in range(180):
+                out[self.pe.dw(0x6bbc28 + 68 * i)] = (spsolve.FILE["sgl"].lower(), self.pe.cstr(0x6bbc28 + 68 * i + 4))
+        return out
+
+    def outuse(self):
+        slots, got = self.slots(), {}
+        for f in self.F:
+            for q, body in self.sites[f]:
+                if q.target is None and q.slot and not q.slot[0] and not q.slot[1] and q.slot[2] in slots:
+                    u, _, ret = self.after(f, q.va + q.size) if q.kind == "call" else (0, None, FULL)
+                    r = got.setdefault(slots[q.slot[2]], [0, 1, q.va])
+                    if (u | ret & self.used[f]) & ~r[0]:
+                        r[0], r[2] = r[0] | u | ret & self.used[f], q.va
+        for q in self.code.c.values():
+            if q and q.kind not in ("call", "jmp") and "[" in q.text and not q.text.split(",")[0].endswith("]"):
+                for a in q.imms:
+                    if a in slots:
+                        got.setdefault(slots[a], [0, 0, q.va])[1] = 0
+        return got
 
     def inside(self, f, va):
         return any(a <= va < b for a, b in self.ch[f])
@@ -391,6 +436,11 @@ class Use:
             if self.slotof.get(f) or f in seen:
                 continue
             self.more[f] = [(0, None, FULL, None, 0)]
+        for f in self.exp:                               # the other modules' calls; one nobody imports may be anybody's
+            if f in self.F:
+                self.calls[f] += [(s, None, u, None, 0) for m, s, u, k in self.out[f]]
+                if not self.out[f] or not all(k for m, s, u, k in self.out[f]):
+                    self.more[f] = self.more[f] + [(0, None, FULL, None, 0)]
         self.used, self.maybe = self.fix(False), self.fix(True)
 
     def fix(self, unknown):
@@ -425,6 +475,8 @@ class Use:
 
     def known(self, f):
         """have we seen who calls it?  A tail jump through a slot is never logged at run time: its function's own use stands for it"""
+        if any(not k for m, s, u, k in self.out.get(f, ())):
+            return False
         tail = [c[1] for c in self.more[f] if c[1] is not None and not c[2] and self.code.ins(c[0]).kind == "jmp"]
         return bool(self.calls[f] or tail) and not any(self.used[g] for g in tail)
 
@@ -441,6 +493,12 @@ def main():
     ap.add_argument("--target", default="p3")
     ap.add_argument("--why")
     a = ap.parse_args()
+    if a.target == "all":
+        for t in MODS:
+            if os.path.exists(os.path.join(IDA, t, "ctree.jsonl")):
+                print("== " + t, flush=True)
+                subprocess.run([sys.executable, os.path.abspath(__file__), "--target", t], check=True)
+        return
     u = Use(a.target)
     if a.why:
         for v in a.why.split(","):
@@ -459,6 +517,10 @@ def main():
             s = next(("%x" % c[0] for c in u.calls[f] if c[2]), "") or next(("%x" % c[0] for c in u.calls[f] if c[4] and u.used[c[1]]), "")
             o.write("%x\t%d\t%d\t%d\t%s\n" % (f, u.used[f], u.maybe[f], u.known(f), s))
     print("calls through pointers never seen: %d, of them through a low slot or a register: %d" % u.unseen)
+    with open(os.path.join(u.d, "outuse.tsv"), "w") as o:
+        o.write("dll\texport\tused\tknown\tsite\n")
+        for (dll, n), (b, k, site) in sorted(u.outuse().items()):
+            o.write("%s\t%s\t%d\t%d\t%x\n" % (dll, n, b, k, site))
     keep = u.preserve()
     with open(os.path.join(u.d, "keeps.tsv"), "w") as o:
         o.write("va\tkeeps\tsites\n")
