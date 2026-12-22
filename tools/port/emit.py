@@ -314,7 +314,7 @@ class Fn:
 
         def writes(n):
             if isinstance(n, list):
-                if len(n) >= 4 and (n[0] in ASG or n[0] in ("preinc", "predec", "postinc", "postdec")):
+                if len(n) >= 4 and isinstance(n[0], str) and (n[0] in ASG or n[0] in ("preinc", "predec", "postinc", "postdec")):
                     x = n[3]
                     while isinstance(x, list) and x and x[0] in ("memref", "idx", "cast", "call"):
                         x = (x[4] or [None])[0] if x[0] == "call" else x[3]
