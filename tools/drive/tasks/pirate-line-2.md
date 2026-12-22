@@ -1,6 +1,6 @@
 # pirate-line-2 — long game P, leg 2: hired pirates, burglaries, the underworld, a raid that wins
 
-start: save:f946bea22246
+start: save:efb796d383a6
 
 The end disk of rd-pirate-line: home Lübeck, 17 Jan 1350, ~819k. In-game save **`pirate1`** (DRIVER.md "Loading a
 save"). Convoy `cog` (cog 55 % hp with captain + crayer Victoria) lies at sea south-east of Visby with the **pirate flag
