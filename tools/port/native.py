@@ -5,7 +5,7 @@
   python3 tools/port/native.py --list
 
 NAME.c names its needs in comment lines: `// images: p3 sgl` (retail modules, mapped where rhost maps them) and `// ports: lzss.c` (files of
-src/p3/manual/, compiled with the flags of the rhost build).  Exit code 0 = no difference.  The images are made from the user's own install into
+src/p3/manual/, compiled with the flags of the rhost build; `../lib_crt.c` = an emitted file: what else it calls stays unresolved, 0).  Exit code 0 = no difference.  The images are made from the user's own install into
 build/native/ (gitignored)."""
 import glob
 import importlib.util
@@ -21,6 +21,8 @@ OUT = os.path.join(ROOT, "build", "native")
 GAME = os.environ.get("OPENMARE_GAME", "/mnt/ephemeral/gog/Patrician 3")
 IMAGES = {"p3": ("Patrician3.exe", 0x400000), "sgl": ("ddraw_Dll.dll", 0x5000000), "archiver": ("Archiver.dll", 0x5100000),
           "aim": ("AIM.dll", 0x5140000), "vto": ("VTO.dll", 0x5180000)}
+
+EMITTED = ["-D__%s=__attribute__((%s))" % (c, c) for c in ("thiscall", "stdcall", "fastcall", "cdecl")]        # MSVC's words, which mingw knows
 
 
 def image(name):
@@ -79,12 +81,13 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     objs, common = [], ["gcc", "-m32", "-fno-pic", "-fno-pie", "-fno-stack-protector", "-ffreestanding", "-w"]
     for p in need.get("ports", []):
-        o = os.path.join(OUT, p + ".o")
-        subprocess.run(common + flags() + ["-c", "-o", o, os.path.join(ROOT, "src", "p3", "manual", p)], check=True)
+        o = os.path.join(OUT, os.path.basename(p) + ".o")
+        subprocess.run(common + flags() + (EMITTED if p.startswith("../") else []) + ["-c", "-o", o, os.path.join(ROOT, "src", "p3", "manual", p)], check=True)
         objs.append(o)
     exe = os.path.join(OUT, name)
     subprocess.run(common + ["-std=gnu11", "-O2", "-mno-sse", "-nostdlib", "-static", "-no-pie", "-Wl,--build-id=none", "-Wl,-z,noexecstack",
-                             "-I" + os.path.join(HERE, "native"), "-o", exe, src] + objs, check=True)
+                             *(["-Wl,--unresolved-symbols=ignore-all"] if any(p.startswith("../") for p in need.get("ports", [])) else []),
+                             "-I" + os.path.join(HERE, "native"), "-o", exe, src] + objs + ["-lgcc"], check=True)
     r = subprocess.run([exe] + [image(i) for i in need.get("images", [])] + rest)
     if r.returncode < 0:
         print("native: %s died with signal %d" % (name, -r.returncode))

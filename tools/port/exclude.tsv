@@ -5,11 +5,3 @@ va	mode	reason
 644046	both	CRT math (_isintTOSret): operands and results in x87 registers, by hand
 644047	both	CRT math (notanint): operands and results in x87 registers, by hand
 64404e	both	CRT math (evenint): operands and results in x87 registers, by hand
-63f485	both	p3 __input: the calls through __cfltcvt_tab lost their arguments (the table needs a type)
-642234	both	p3 __output: the calls through __cfltcvt_tab lost their arguments (the table needs a type)
-642cb1	both	p3 __woutput: the calls through __cfltcvt_tab lost their arguments (the table needs a type)
-503429a	both	sgl __output: the calls through __cfltcvt_tab lost their arguments (the table needs a type)
-5034ff3	both	sgl __input: the calls through __cfltcvt_tab lost their arguments (the table needs a type)
-510c42f	both	archiver __output: the calls through __cfltcvt_tab lost their arguments (the table needs a type)
-5186ddf	both	vto __output: the calls through __cfltcvt_tab lost their arguments (the table needs a type)
-654153	both	_AfxThreadEntry: the thread function is called without its argument (trees of 2026-12-22 15:09; export-asks)
