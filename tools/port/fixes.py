@@ -7,6 +7,8 @@ NAN = r'__builtin_nanf\(""\)'
 
 FLAGS = "`fcomp; fld; fnstsw`: the tree reads status flags nobody set. An export with flags_first() (om_ctree.py) says it itself: then these match nothing"
 
+SLOT = "the town's name is pushed for `%s` and the slot becomes the string of the next call: the tree has the store, not the argument"
+
 FIXES = {
     0x446f20: (FLAGS, [
         (r"\(v14 \| v15\) != 0", "v78 < v79", None),
@@ -43,4 +45,7 @@ FIXES = {
         (r"(4 \* \(\*\(int32_t \*\)\(\(int8_t \*\)&fr0\.v140\[)4(\] \+ v121\) \+ \*)", r"\g<1>3\2", 2)]),
     0x5da020: ("`mov [esp+20h], 0FF960000h`: a colour, for the tree a float", [
         (r"\*\(float \*\)&fr0\.v17 = " + NAN, r"fr0.v17 = 0xff960000")]),
+    0x4e94a4: (SLOT, [(r"(cstring_format\(fr0\.str, g_6b05bc)\)", r"\1, fr0.v2)")]),
+    0x4e45c4: (SLOT, [(r"(cstring_format\(&fr0\.str, g_6b05b8)\)", r"\1, fr0.v23[0])")]),
+    0x4e2cd4: (SLOT, [(r"(cstring_format\(&str, g_6c34cc)\)", r"\1, fr0.v86[0])")]),
 }

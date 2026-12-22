@@ -1,5 +1,5 @@
 # retail code that still runs, or is read, when everything else of the exe, the SGL, Archiver, AIM and VTO is INT3 (rhost.py standalone --all; docs/findings/standalone-list.md)
-# complete on 2026-12-22 for rh-boot, rh-newgame, rh-voyage-1, rd-loan, rd-save-load, rd-sea-battle, rd-shipyard, rd-sweep-menus, rd-tavern-people. Delete a line when its function runs as a port.
+# complete on 2026-12-22 for the 23 scenarios named there. Delete a line when its function runs as a port.
 range	module	name	kind	proposal
 4bb460	p3	sgl_swap_buffer	rhost	generated already: rhost replaces it itself (frame boundary, pinned seed, hash of addresses)
 51fa78-51fab0	p3	-	data	no code: the index table of a two-level switch, read by generated C; the product maps .text as data without the right to execute
