@@ -57,7 +57,7 @@ typedef struct { const char *file, *target; uint32_t lo, sz, lib; uint8_t *ins; 
 /* replace_only: the ASSEG section, hand-written blitters behind .text.  What refers to them lies in another section, which a shadow does not redirect;
  * tools/port/native.py compares them. */
 static mt_t MT[] = {
-    { "Patrician3.exe", "p3", 0x00401000u, 0x2682C5u, 0x00630000u },
+    { "Patrician3.exe", "p3", 0x00401000u, 0x2682C5u, 0x00638a16u },
     { "ddraw_Dll.dll", "sgl", 0x05001000u, 0x4E2F2u, 0x0502fc81u },
     { "Archiver.dll", "archiver", 0x05101000u, 0x15000u, 0x05105f30u },
     { "AIM.dll", "aim", 0x05142000u, 0x16000u, 0x051511fcu },

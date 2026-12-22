@@ -10,7 +10,6 @@
 PORT_MANUAL(0x63aae4)   /* crt_sqrt */
 PORT_MANUAL(0x63aad0)   /* crt_CIsqrt */
 PORT_MANUAL(0x63aaed)   /* the body of sqrt, shared by the two entries; likewise below */
-PORT_MANUAL(0x63aac5)   /* bytes in front of _CIsqrt: a call to _amsg_exit, never reached */
 PORT_MANUAL(0x63b2c4)   /* crt_acos */
 PORT_MANUAL(0x63b2b0)   /* crt_CIacos */
 PORT_MANUAL(0x63b2cd)

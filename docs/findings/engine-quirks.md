@@ -4052,7 +4052,10 @@ differ in it: `rhs.py` `unset_bytes`.
 
 `battle_collide_ships` (`0x608f70`) asks `0x60adbf` twice which edge of a hull was hit. That function stores the edge (`*a9`) only when the line from the other
 ship to the point of contact crosses an edge; otherwise the byte (`[esp+2Ch]`, `[esp+34h]`) keeps what stood there, and the collision uses it as an index: the
-push and the turn of the ships depend on it. What stands there is the frame of the last `battle_unit_avoid_box` (`0x60bcda`), which `battle_collide`
-(`0x608850`) calls from the same height: the low byte of its last pointer into the ship's table of directions, and of its radius (rd-sink-ship f12165: 0x6a). Called
-through `0x609ba0`, 32 bytes deeper, the slots fall on other variables and on a return address. The pointer's byte depends on where the ship was allocated.
-Reproduced: `p3_battle_stale` in `src/p3/p3rt.h`, kept by the three functions through `tools/port/fixes.py`.
+push and the turn of the ships depend on it. What stands there was written by whoever last used
+that depth of the stack below `battle_collide` (`0x608850`): mostly the last `battle_unit_avoid_box` (`0x60bcda`; the low byte of its last pointer into the ship's table of
+directions, which depends on where the ship was allocated, and of its radius: rd-sink-ship f12165, 0x6a), else `0x60a73c`, `0x60b357`, or `0x609ba0`, which calls the
+collision 32 bytes deeper (two more slots) and then tests for boarding: pushes and return addresses. An `avoid_box` that leaves early writes only the radius (rd-battle-won f7750).
+All writers, found by walking the machine code with `esp` followed: also shot hits (`0x603470`), damage (`0x61f96f`), `rand` and the sounds, and `0x61f02f` called directly.
+Reproduced: `p3_battle_stale` in `src/p3/p3rt.h`, kept by the ship-to-ship functions through `tools/port/fixes.py` and zero at the start of each sweep (`0x6197f0`), as in
+rhost. **Not modelled:** the writers after "also", and the sweeps run from a deeper caller, which find varying leftovers (33 of 4467 on the usual path differ too).

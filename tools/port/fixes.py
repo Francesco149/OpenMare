@@ -65,11 +65,28 @@ FIXES = {
         (r"( +)(v17 = a4 \+ [^;]*;)\n", r"\1\2\n\1p3_battle_stale[1] = v17;\n"),
         (r"( +)(v9 = 256 - v10;)\n", r"\1\2\n\1p3_battle_stale[2] = v10;\n\1p3_battle_stale[3] = v16 - v17 * v17;\n"),
         (r"( +)(if \(\*\(uint8_t \*\)\(\(uint8_t\)\(v20 - i\) \+ v22\) < )", r"\1p3_battle_stale[0] = (uint8_t)(v20 - i) + v22;\n\1\2")]),
-    0x609ba0: ("its call of battle_collide_ships stands 32 bytes deeper; the return address (609bbb) covers the slot of the radius", [
-        (r"if \(\(uint8_t\)battle_collide_ships\(this, a2, a3\) != 0", "if ((uint8_t)({ p3_battle_stale[1] = 0xbb; p3_battle_deep = 2; int8_t hit = battle_collide_ships(this, a2, a3); p3_battle_deep = 0; hit; }) != 0")]),
+    0x6197f0: ("what the four slots hold when a sweep begins: zeros in rhost, which clears the stack under system calls (4434 of 4467 ticks of rd-battle-won; "
+               "the ticks run from a deeper caller find other leftovers there)", [
+        (r"\A((?:.*\n)*?)\n( +)(?=\S)", r"\1\n\2__builtin_memset(p3_battle_stale, 0, 4);\n\2")]),
+    0x609ba0: ("its call of battle_collide_ships stands 32 bytes deeper; the return address (609bbb) covers the radius' slot, then the pushes and return addresses "
+               "of the two boarding tests cover both, and what the second test pushes the two of a deeper collision", [
+        (r"if \(\(uint8_t\)battle_collide_ships\(this, a2, a3\) != 0", "if ((uint8_t)({ p3_battle_stale[1] = 0xbb; p3_battle_deep = 2; int8_t hit = battle_collide_ships(this, a2, a3); p3_battle_deep = 0; hit; }) != 0"),
+        (r"( +)(v6 = 4 \* a3;)\n", r"\1\2\n\1p3_battle_stale[0] = this;\n\1p3_battle_stale[1] = 0x81;\n"),
+        (r"if \(\((\(uint8_t\)battle_unit_wants_boarding\([^;{]*?, 0\) != 0) && \(", r"if ((\1 && (p3_battle_stale[1] = 0x96, 1) && (")]),
+    0x60a73c: ("its frame, called from the height of battle_unit_avoid_box: [ebp-24h], [ebp-1Ch], [ebp-44h], [ebp-3Ch]", [
+        (r"( +)(v26 = 0;)\n", r"\1\2\n\1p3_battle_stale[3] = this;\n"),
+        (r"( +)(v21 = \*\(int16_t \*\))", r"\1p3_battle_stale[2] = v8;\n\1\2"),
+        (r"( +)(v15 = v14;)\n", r"\1\2\n\1p3_battle_stale[0] = v15;\n"),
+        (r"( +)(if \(v24 <= v19 && v24 >= 0\))", r"\1p3_battle_stale[1] = v19;\n\1\2"),
+        (r"( +)(if \(v25 <= v20 && v25 >= 0\))", r"\1p3_battle_stale[1] = v20;\n\1\2")]),
+    0x60b357: ("its frame, likewise: [ebp-38h]", [
+        (r"( +)(v37 = v12 \* )", r"\1p3_battle_stale[3] = v21;\n\1\2")]),
     0x608f70: ("[esp+2Ch] and [esp+34h], the edges hit, are not set before battle_hull_nearest_edge, which may leave them alone; a direct call's ebx and "
-               "4 * a3 cover the two slots of a deeper one", [
-        (r"( +)(v111 = 4 \* a3;)\n", r"\1\2\n\1if (p3_battle_deep == 0) {\n\1    p3_battle_stale[2] = a3;\n\1    p3_battle_stale[3] = v111;\n\1}\n"),
+               "4 * a3 cover the two slots of a deeper one, a deeper call's X the first slot of a direct one", [
+        (r"( +)(if \(\(uint32_t\)a2 >= \(uint32_t\)a3\) \{)\n", r"\1if (p3_battle_deep == 0) {\n\1    p3_battle_stale[2] = a3;\n\1}\n\1\2\n"),
+        (r"( +)(v111 = 4 \* a3;)\n", r"\1\2\n\1if (p3_battle_deep == 0) {\n\1    p3_battle_stale[3] = v111;\n\1}\n"),
+        (r"( +)(fr0\.X = \(double\)a2a;)\n", r"\1\2\n\1if (p3_battle_deep != 0) {\n\1    p3_battle_stale[0] = 0;\n\1}\n"),
+        (r"( +)(\(\(uint8_t \*\)&fr0\.X\)\[0\] = g_ships[^;]*;)\n", r"\1\2\n\1if (p3_battle_deep != 0) {\n\1    p3_battle_stale[0] = ((uint8_t *)&fr0.X)[0];\n\1}\n"),
         (r"( +)(battle_hull_nearest_edge\(\(int32_t \*\)this, a2, [^;]*;)\n", r"\1((uint8_t *)&fr0.v119)[0] = p3_battle_stale[p3_battle_deep];\n\1\2\n\1p3_battle_stale[p3_battle_deep] = fr0.v119;\n"),
         (r"( +)(battle_hull_nearest_edge\(\(int32_t \*\)this, v3, [^;]*;)\n", r"\1((uint8_t *)&fr0.v121)[0] = p3_battle_stale[p3_battle_deep + 1];\n\1\2\n\1p3_battle_stale[p3_battle_deep + 1] = fr0.v121;\n")]),
     0x53d6d0: ("`mov edx, [edx+ebp*4+124h]`: the town's stock is indexed with the weapon; the tree has the weight, which takes the same register one line on", [

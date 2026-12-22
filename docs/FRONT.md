@@ -10,15 +10,16 @@
 DioramaEngine). Retail Patrician 3 runs inside `rhost.exe` on the Windows box, hidden,
 deterministic; port functions are verified against it on identical state.
 
-**State** (2026-12-22 18:50; narrative: `PROGRESS.md`): the plan of record is **`docs/plans/mass-port.md`**: the whole engine as C, emitted from the decompiler's syntax tree (`tools/port/emit.py`) with names,
+**State** (2026-12-22 20:25; narrative: `PROGRESS.md`): the plan of record is **`docs/plans/mass-port.md`**: the whole engine as C, emitted from the decompiler's syntax tree (`tools/port/emit.py`) with names,
 types and comments from `kb/`, verified in rhost and in an emulator, then a standalone. **Both exist now:**
-- **Every function in place of retail's (`replace:all`): 98 of 112 scenarios play like retail** (frame, rng, pixels; build of 17:24), no crash, no hang; 48 of 48 tried end with an equal state but for bytes retail never sets. The
-  build since then adds 114 functions of the exe (0x630000..0x638a16: sieges, the Prince) that had run as retail's.
+- **Every function in place of retail's (`replace:all`): 100 of 112 scenarios play like retail** (frame, rng, pixels; build of 18:52, all 7,222 emitted functions), 99 of them with an equal end state but for bytes retail
+  never sets; no crash, no hang.
 - **`openmare-standalone.exe`** (`docs/standalone.md`): the port on the live system, retail's files give data only; the proof passes. Played under wine (new game, trade, voyage, save, load, network lobby); on Windows 11 its
   check passes, nobody has played it there yet. Under rhost (`standalone --all`) 22 of 23 scenarios end like retail.
 
 ## ★ NEXT
-1. The 14 scenarios that differ (branch `engine`): 6 with fights leave retail's rng (one cause found: 0x608f70 reads a stale stack byte), 8 differ in pixels only.
+1. The 12 scenarios that differ (branch `engine`): battle-won, hideout-won, fire-win in rng, the rest in pixels. Causes found since: 0x608f70 reads stale stack bytes (quirk #121), the SGL's bare `fistp` rounds.
+   One plays like retail but ends with another state: rd-pirate-hunt.
 2. The whole corpus once more on the merged build, `replace:all` and `standalone --all`; evidence.
 
 ## Open, ranked

@@ -41,7 +41,7 @@ that cannot execute, and wiped.
 
 **Static** (`prove_no_retail_code.py`, 10 checks, 11 with an audit): no function of the listing lies in a copied section; our exe shares no run of 128 bytes with the original's code and no whole function
 (longest 110; rows of `mov [address], constant` up to 563, which have only one encoding) and no 40 bytes with its data; every code address the C names is a port's entry or of a known,
-listed kind; pointers in the data that lead to no port are counted (3).
+listed kind; values in the data that look like a function without a port are counted (1: two day numbers of a calendar).
 
 ## SchnellTransfer.dll (multiplayer)
 The exe imports it, so it is mapped and its start-up code runs in every game; a stub was no choice. It is the sixth module: 3,733 functions emitted (it is a debug build with its own MFC and runtime), 8 by hand. It is

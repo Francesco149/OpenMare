@@ -124,6 +124,8 @@ def classify(da, db, va, a, b, unset=False):
         if all(b >> 8 * i & 0xff == 0xfe for i in differ):
             mask = da.unset_bytes(va) & db.unset_bytes(va)
             return "unset" if all(mask >> i & 1 for i in differ) else "unset-by-port"
+    elif va == 0x6DD528 and (a ^ b) < 0x10000:
+        return "string-byte"    # the same in the ini cache's std::map (comparer and allocator, two bytes 0x4bde30 copies from a local nobody sets)
     elif (is_det(a) or is_det(b)) and da.is_view_z(va) and db.is_view_z(va):      # an address is no depth
         return "view-z"
     if a in da.handles and b in db.handles:

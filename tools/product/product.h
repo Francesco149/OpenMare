@@ -39,6 +39,7 @@ int in_code(uint32_t va);                               /* inside a code section
 /* audit.c */
 void audit_module(const mod_t *m);                      /* appends to standalone_audit.txt; ends the run when a check fails */
 void audit_process(const char *when);
+void audit_dep(int faults);                             /* data pages: did executing one fault? */
 
 /* product.c */
 extern uint32_t g_text_lo, g_text_hi;                   /* this program's own code */

@@ -109,9 +109,54 @@ static LONG CALLBACK first_chance(EXCEPTION_POINTERS *e)
 static LONG WINAPI last_chance(EXCEPTION_POINTERS *e)
 {
     char b[400];
+    uint32_t at = (uint32_t)(uintptr_t)e->ExceptionRecord->ExceptionAddress, hi = (uint32_t)(uintptr_t)((NT_TIB *)NtCurrentTeb())->StackBase, bp = e->ContextRecord->Ebp;
+    int load = 0;
     say("CRASH:\n"); say_state(e);
-    stop("The game stopped with an error (%08lx) in\n\n%s\n\nDetails are in the file openmare.log in\n%s", e->ExceptionRecord->ExceptionCode,
-         place((uint32_t)(uintptr_t)e->ExceptionRecord->ExceptionAddress, b, sizeof b), g_logdir);
+    for (int i = 0; i < 64 && bp > e->ContextRecord->Esp - 64 && bp + 8 <= hi && !(bp & 3); i++) {
+        const uint32_t *f = (const uint32_t *)(uintptr_t)bp;
+        place(f[1], b, sizeof b);
+        if (!strncmp(b, "port of ", 8)) {
+            uint32_t va = strtoul(b + 8, NULL, 16);
+            if (at < g_text_lo || at >= g_text_hi) at = f[1];           /* in a library: the game's function that called it */
+            load |= va == 0x5476e0 || va == 0x547be0;                   /* reads a save game, its header */
+        }
+        if (f[0] <= bp) break;
+        bp = f[0];
+    }
+    stop("The game stopped with an error (%08lx) in\n\n%s\n\n%sDetails are in the file openmare.log in\n%s", e->ExceptionRecord->ExceptionCode, place(at, b, sizeof b),
+         load ? "It was reading a saved game: that file is probably damaged. (The original game stops there, too.)\n\n" : "", g_logdir);
+}
+
+/* ---- is data really not executable? ---- */
+static volatile LONG g_nx;
+static LONG CALLBACK nx_probe(EXCEPTION_POINTERS *e)
+{
+    if (e->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION || e->ContextRecord->Eip != (DWORD)g_nx) return EXCEPTION_CONTINUE_SEARCH;
+    e->ContextRecord->Eip = *(DWORD *)(uintptr_t)e->ContextRecord->Esp;       /* back to the caller, as `ret` would */
+    e->ContextRecord->Esp += 4;
+    e->ContextRecord->Eax = 1;
+    return EXCEPTION_CONTINUE_EXECUTION;
+}
+static void dep_state(BOOL set, DWORD err)
+{
+    DWORD flags = 0; BOOL perm = 0, asked = 0;
+    BOOL (WINAPI *get)(HANDLE, DWORD *, BOOL *) = (void *)GetProcAddress(GetModuleHandleA("kernel32.dll"), "GetProcessDEPPolicy");
+    if (get) asked = get(GetCurrentProcess(), &flags, &perm);
+    uint8_t *p = VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    int faults = -1;
+    if (p) {                                            /* `xor eax, eax; ret` of our own in a data page */
+        p[0] = 0x31; p[1] = 0xc0; p[2] = 0xc3;
+        g_nx = (LONG)(uintptr_t)p;
+        void *h = AddVectoredExceptionHandler(1, nx_probe);
+        faults = ((int (*)(void))(uintptr_t)p)();
+        RemoveVectoredExceptionHandler(h);
+        VirtualFree(p, 0, MEM_RELEASE);
+    }
+    say("DEP: SetProcessDEPPolicy %s", set ? "accepted" : "refused");
+    if (!set) say(" (error %lu; Windows refuses when the exe's own mark has already made it permanent)", err);
+    if (asked) say("; policy %s%s", flags & 1 ? "on" : "off", perm ? ", permanent" : "");
+    say("; code in a data page %s\n", faults == 1 ? "faults: data cannot be executed" : faults == 0 ? "RUNS: data can be executed on this system" : "was not tried");
+    audit_dep(faults == 1);
 }
 
 /* ---- start ---- */
@@ -157,6 +202,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--system-ddraw")) g_system_ddraw = 1;
         else if (!strcmp(argv[i], "--no-box")) g_quiet = 1;
         else if (!strcmp(argv[i], "--check")) check = 1;
+        else if (!strcmp(argv[i], "--tight")) for (uint32_t a = 0x10000000u; a < 0x7ff00000u; a += 0x10000000u) VirtualAlloc((void *)(uintptr_t)a, 0x10000, MEM_RESERVE, PAGE_NOACCESS);     /* tests: no room for a big block */
         else { strncat(rest, " ", sizeof rest - strlen(rest) - 1); strncat(rest, argv[i], sizeof rest - strlen(rest) - 1); }
     }
     own_text();
@@ -167,12 +213,12 @@ int main(int argc, char **argv)
     OSVERSIONINFOA v = { sizeof v }; GetVersionExA(&v);
     say("openmare-standalone, %d port functions; Windows %lu.%lu.%lu; game: %s\n", g_nrows, v.dwMajorVersion, v.dwMinorVersion, v.dwBuildNumber, g_game);
     BOOL (WINAPI *dep)(DWORD) = (void *)GetProcAddress(GetModuleHandleA("kernel32.dll"), "SetProcessDEPPolicy");
-    BOOL dep_ok = dep && dep(1);
+    BOOL dep_ok = dep && dep(1); DWORD dep_err = dep_ok ? 0 : GetLastError();
     AddVectoredExceptionHandler(1, first_chance);
     SetUnhandledExceptionFilter(last_chance);
     map_check_files();
     map_all();                                          /* audits each module when it is in place */
-    say("DEP switched on: %d\n", dep_ok);
+    dep_state(dep_ok, dep_err);
     audit_process("before the start");
     if (check) {
         char b[MAX_PATH + 200];

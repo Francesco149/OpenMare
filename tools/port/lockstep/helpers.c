@@ -12,3 +12,8 @@ int strcmp(const char *a, const char *b) { while (*a && *a == *b) a++, b++; retu
 extern long long __divdi3(long long, long long), __moddi3(long long, long long); extern unsigned long long __udivdi3(unsigned long long, unsigned long long), __umoddi3(unsigned long long, unsigned long long);
 void *lockstep_keep[] = {__divdi3, __moddi3, __udivdi3, __umoddi3};
 __asm__(".globl ___chkstk_ms\n___chkstk_ms:\n ret\n.globl ___chkstk\n___chkstk:\n.globl __alloca\n__alloca:\n popl %ecx\n subl %eax,%esp\n pushl %ecx\n ret\n");
+
+/* tools/port/rt/eh.c: entered by Windows and by `throw;` only, which no run here does */
+int eh_frame(void *rec, void *node, unsigned info, void *block, int top) { return 1; }
+void eh_again(int top) { __builtin_trap(); }
+void eh_lost(void) { __builtin_trap(); }
