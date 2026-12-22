@@ -102,7 +102,13 @@ The manual says "seven scenarios" and that difficulty is chosen under **Details*
   sell value is at least 50 × (√(population × poor mood / 18) + 8) gold (400 when the poor are unhappy); a smaller one
   is taken for nothing. Beggars above ~140 drift away (~9 a day).
 - **Poor Harvest** [RE `Szenario_Missernte.p2m`]: the sum of all town populations, checked once at tick 126914560
-  (about 31 March 1358), may be at most 4,000 below the sum at the start (62,813). Every town starts at mood -10.
+  (1 April 1358), may be at most 4,000 below the sum at the start (62,813). Every town starts at mood -10. Won in
+  rd-poor-harvest with 59,355; idle from December the Hanse ends near 56,100.
+- **Town moods and the poor** [RE `0x51c650`, `0x51c830`, measured rd-poor-harvest]: each class mood moves daily
+  towards twice (difficulty base + amenities + the goods' weighted stock), up by 2, down by 1. A good counts from
+  -weight (stock 0) to +weight (twice the town's first price threshold). Poor weights: grain 8; fish, beer, timber 6;
+  meat, salt, whale oil, leather, wool, pottery 4. While the poor mood is below 0, about 1 % of the poor leave a day.
+- A lender's loan that is not repaid within 10 days of its date is taken from the goods in the office of that town.
 - **Reorganisation:** the goal is **company value** 3 million, not cash (the start is about 2 million) [F-GOG]. Players
   report it as apparently unwinnable even with the value reached (1 thread). Company value counts goods at base price
   and a granted loan at its repayment sum; a taken loan subtracts it at once [F-GOG; RE economy-records.md].

@@ -183,3 +183,13 @@ reputation 20 / 40 / 60, not value.
 - Raising the flag needs an empty horizon: `rd play R ".600" --until "u16(B+0x50)==65535 and u16(B+0x52)==65535"`
   (B = the lead's record), then click Pirate at once.
 
+## Feeding many towns (rd-poor-harvest, 1357-58)
+
+- Read every town's mood and stock before choosing a voyage: poor mood `s16(town+0x304)`, half its target
+  `s16(town+0x30c)`, stock `town+4+4G`, first price threshold `town+0x4f0+16G`, daily demand `town+0x314+4G`. A town
+  needs help when the target is below 0; fill each good up to twice the threshold.
+- A small queue per ship (go, load from the office, sell up to the need) driven from Python through `pilot.Pilot`
+  (`open_trade`, `click_orders`, `send`) runs six ships for months in a few calls; about 2,500 frames a game week.
+- Deliver early and in full: waiting until a town turns hungry loses more than it saves (the ships are days away).
+- Before believing a plan, try it: checkpoint, `rd wait` to the deadline, read the result, load the checkpoint.
+
