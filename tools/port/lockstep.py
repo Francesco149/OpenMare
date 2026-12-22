@@ -32,7 +32,7 @@ HERE = os.path.join(ROOT, "tools", "port", "lockstep")
 UC = os.path.join(W, "venv", "lib")
 CC = "i686-w64-mingw32-gcc"
 CFLAGS = ("-std=gnu11 -O2 -fwrapv -fno-strict-aliasing -fno-delete-null-pointer-checks -mno-sse -mfpmath=387 -fexcess-precision=standard "
-          "-frounding-math -fno-omit-frame-pointer -Wno-int-conversion").split()
+          "-frounding-math -fno-omit-frame-pointer -Wno-int-conversion -fwrapv-pointer").split()
 # what makes interception reliable: a section per function, no call turned into a loop, no knowledge about a callee's body (noipa, below)
 XFLAGS = "-w -ffunction-sections -fdata-sections -fno-optimize-sibling-calls -fno-asynchronous-unwind-tables -fmax-errors=0".split()
 PORT_BASE = 0x6b3d0000
@@ -55,10 +55,12 @@ class Tok:
             return "i4"
         t = self.T[i]
         k, sz = t["k"], t["sz"]
+        if t["s"] == "BOOL":
+            return "b4"
         if k in ("int", "enum", "unk"):
             return "i%d" % sz if sz in (1, 2, 4, 8) else ("s%d" % sz if sz > 0 else "v0")
         if k == "bool":
-            return "i%d" % (sz if sz > 0 else 1)
+            return "b%d" % (sz if sz > 0 else 1)
         if k == "flt":
             return "f%d" % sz
         if k in ("void", "func"):
@@ -207,6 +209,9 @@ def meta():
             if img[q + n] != 0x51:
                 break
             L.append("P %x" % (0x400000 + q + n))
+        for a, b in ch:
+            for m in re.finditer(rb"\x51(?:\x8d[\x44\x4c\x54\x5c\x6c\x74\x7c]\x24.)?\x8b\xcc", bytes(img[a - 0x400000:b - 0x400000]), re.S):
+                L.append("H %x" % (a + m.start()))                 # room for an object passed by value
         if img[o] == 0xe9:
             t = va + 5 + struct.unpack_from("<i", img, o + 1)[0]
             if t in F and r["size"] <= 8:

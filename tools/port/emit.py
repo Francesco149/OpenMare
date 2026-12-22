@@ -896,6 +896,9 @@ class Fn:
                 a, b, res = ("(int32_t)(%s)" % a[0], 14, INT), ("(int32_t)" + self.p(b, 14), 14, INT), INT
             elif pa and pb:
                 res = INT
+                el = ty.T[x[2]]["to"] if ty.k(x[2]) == "ptr" else ty.T[x[2]]["of"] if ty.k(x[2]) == "arr" else -1
+                if ty.sz(el) & (ty.sz(el) - 1) and not pre:      # C takes the distance as a multiple of the size; retail divides, and truncates
+                    return ("((int32_t)%s - (int32_t)%s) / %d" % (self.p(a, 14), self.p(b, 14), ty.sz(el)), 13, INT)
                 if not ty.same(x[2], y[2]):
                     ex, ey = (ty.T[q]["to"] if ty.k(q) == "ptr" else ty.T[q]["of"] if ty.k(q) == "arr" else -1 for q in (x[2], y[2]))
                     if max(ty.sz(ex), 1) == max(ty.sz(ey), 1):
