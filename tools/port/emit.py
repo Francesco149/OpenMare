@@ -707,6 +707,8 @@ class Fn:
                 self.issue("pointer to float")
             elif (lt[0] == "p") != (r[2][0] in ("p", "a", "fn")) and r[0] != "0" or lt[0] == "p" and not ty.same(x[2], y[2]):
                 r = (self.cast(x[2], r), 14, lt)
+        elif lt[0] == "i" and r[2][0] in ("p", "a", "fn"):
+            r = ("(uint32_t)" + self.p(r, 14), 14, UINT)
         if self.has(x, ("call",)) and self.has(y, ("call", "obj", "ptr")) or (self.has(y, ("call",)) and x[0] in ("ptr", "idx", "memptr") and self.has(x[3:], ("ptr", "obj", "memptr", "idx"))):
             # `*p = f()`: is p read before or after the call?  by address
             pe, ce = self.lastea(x[3:]), self.callea(y)
@@ -763,7 +765,10 @@ class Fn:
                 b = ("(uint32_t)" + self.p(b, 14), 14, UINT)
             res = INT
         elif op in ("add", "sub"):
-            if pa and pb:
+            if pa and pb and op == "add":
+                b = ("(int32_t)" + self.p(b, 14), 14, INT)
+                res = ("p", 4, 1)
+            elif pa and pb:
                 res = INT
                 if not ty.same(x[2], y[2]):
                     self.issue("pointer difference of different types")
@@ -1319,13 +1324,20 @@ def main():
     write(db, outdir, res)
 
 
+# the tree is wrong for these (a misjudged stack, code IDA cannot follow): the function stays retail's until its cause is fixed
+BROKEN = {"popped bytes", "retaddr", "asm", "helper", "helper value", "op", "statement", "untyped call", "helper lvalue"}
+
+
 def write(db, outdir, res):
     os.makedirs(outdir, exist_ok=True)
+    kept = [r for r in res if any(i[0] in BROKEN for i in r.get("issues", []))]
+    print("kept retail (broken tree): %d %s" % (len(kept), " ".join("%x" % r["va"] for r in kept)))
     mods = db.modules()
     by = collections.OrderedDict()
     need, gl, blobs = {}, set(), set()
     errs = [r for r in res if "error" in r]
-    res = sorted((r for r in res if "error" not in r), key=lambda r: r["va"])
+    allres = res
+    res = sorted((r for r in res if "error" not in r and r not in kept), key=lambda r: r["va"])
     ported = {r["va"] for r in res}
     for r in res:
         m = next((m for m in mods if m[0] <= r["va"] < m[1]), None)
@@ -1386,8 +1398,8 @@ def write(db, outdir, res):
     rp = os.path.join(db.dir, "emit_report.tsv")
     with open(rp, "w") as f:
         f.write("va\tname\tissue\tdetail\n")
-        for r in res:
-            for i in r["issues"]:
+        for r in allres:
+            for i in r.get("issues", []):
                 f.write("%x\t%s\t%s\t%s\n" % (r["va"], r["name"], i[0], i[1]))
         for r in errs:
             f.write("%x\t%s\tERROR\t%s\n" % (r["va"], r["name"], r["error"].replace("\n", " | ")))
