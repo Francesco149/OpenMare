@@ -10,11 +10,11 @@
 | held back: retail's code runs | 4 | 116 | 0.0 % |
 | no syntax tree from the decompiler | 0 | 0 | 0.0 % |
 | reached by the corpus (retail coverage) | 4428 | 1,840,896 | 83.0 % |
-| compared with retail in shadow | 1305 | 185,088 | 8.3 % |
-| … clean | 1292 | 172,133 | 7.8 % |
+| compared with retail in shadow | 1295 | 178,916 | 8.1 % |
+| … clean | 1282 | 165,961 | 7.5 % |
 | … diverged | 13 | 12,955 | 0.6 % |
 | reached in shadow, never compared | 162 | 23,519 | 1.1 % |
-| clean under replace | 2893 | 893,717 | 40.3 % |
+| clean under replace | 2863 | 853,451 | 38.5 % |
 | passes in the emulator (lockstep) | 3489 | 206,314 | 9.3 % |
 | mismatches in the emulator | 15 | 3,660 | 0.2 % |
 | unsupported by the emulator | 28 | 3,801 | 0.2 % |
@@ -24,14 +24,14 @@
 
 Coverage did not trap 833 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 1604, replace 2, emulator 3539.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 1614, replace 32, emulator 3539.
 
 | other code (not in the numbers above) | functions | code bytes | emitted | compared in shadow | … clean | clean under replace |
 |---|---:|---:|---:|---:|---:|---:|
 | static MFC / STL / CRT tail of the exe (from 0x630000) | 1621 | 172,088 | | | | |
-| ddraw_Dll.dll (SGL renderer) | 2912 | 344,952 | 1275 | 248 | 247 | 385 |
+| ddraw_Dll.dll (SGL renderer) | 2912 | 344,952 | 1275 | 245 | 244 | 382 |
 | Archiver.dll | 895 | 79,608 | 228 | 104 | 104 | 125 |
-| AIM.dll | 466 | 89,190 | 247 | 60 | 60 | 60 |
+| AIM.dll | 466 | 89,190 | 247 | 55 | 55 | 55 |
 | Vto.dll | 723 | 68,072 | 14 | 2 | 2 | 3 |
 
 ## By module (`kb/modules.tsv`)
@@ -40,7 +40,7 @@ Counts of functions; KB = code bytes / 1000.
 
 | module | KB | fns | emitted | held | reached | compared | clean | diverged | replace | emu | named | doc | this |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| ui_player_list | 6 | 54 | 54 | 0 | 45 | 32 | 32 | 0 | 43 | 41 | 51 | 51 | 35 |
+| ui_player_list | 6 | 54 | 54 | 0 | 45 | 32 | 32 | 0 | 42 | 41 | 51 | 51 | 35 |
 | engine_options | 2 | 17 | 17 | 0 | 9 | 0 | 0 | 0 | 9 | 15 | 12 | 12 | 0 |
 | ui_autotrade_window | 24 | 42 | 42 | 0 | 20 | 7 | 7 | 0 | 7 | 27 | 22 | 22 | 9 |
 | ui_letter_settings | 5 | 16 | 16 | 0 | 13 | 4 | 3 | 1 | 4 | 9 | 14 | 14 | 0 |
@@ -53,10 +53,10 @@ Counts of functions; KB = code bytes / 1000.
 | ui_dialog_parchment | 9 | 35 | 35 | 0 | 26 | 12 | 12 | 0 | 16 | 24 | 34 | 34 | 12 |
 | debug_dialogs | 9 | 59 | 59 | 0 | 6 | 4 | 4 | 0 | 4 | 46 | 18 | 18 | 2 |
 | ui_text_box | 2 | 16 | 16 | 0 | 9 | 7 | 7 | 0 | 9 | 13 | 13 | 13 | 5 |
-| ui_game_over | 6 | 30 | 30 | 0 | 15 | 6 | 6 | 0 | 10 | 18 | 25 | 25 | 11 |
-| ui_game_screen | 45 | 64 | 63 | 1 | 45 | 10 | 10 | 0 | 33 | 14 | 51 | 51 | 10 |
-| ui_multiplayer_lobby | 3 | 15 | 15 | 0 | 5 | 3 | 3 | 0 | 5 | 9 | 14 | 14 | 6 |
-| ui_title_screen | 4 | 16 | 16 | 0 | 10 | 5 | 5 | 0 | 10 | 9 | 16 | 16 | 6 |
+| ui_game_over | 6 | 30 | 30 | 0 | 15 | 6 | 6 | 0 | 9 | 18 | 25 | 25 | 11 |
+| ui_game_screen | 45 | 64 | 63 | 1 | 45 | 10 | 10 | 0 | 32 | 14 | 51 | 51 | 10 |
+| ui_multiplayer_lobby | 3 | 15 | 15 | 0 | 5 | 3 | 3 | 0 | 4 | 9 | 14 | 14 | 6 |
+| ui_title_screen | 4 | 16 | 16 | 0 | 10 | 4 | 4 | 0 | 8 | 9 | 16 | 16 | 6 |
 | ui_campaign_screen | 6 | 26 | 26 | 0 | 17 | 5 | 5 | 0 | 16 | 14 | 20 | 20 | 7 |
 | ui_load_screen | 22 | 51 | 51 | 0 | 25 | 8 | 8 | 0 | 25 | 23 | 41 | 41 | 14 |
 | ui_menu_screens | 40 | 79 | 78 | 1 | 11 | 3 | 3 | 0 | 9 | 17 | 33 | 33 | 9 |
@@ -70,7 +70,7 @@ Counts of functions; KB = code bytes / 1000.
 | app_main | 8 | 38 | 38 | 0 | 21 | 6 | 6 | 0 | 21 | 22 | 29 | 29 | 0 |
 | ui_event_window | 24 | 44 | 44 | 0 | 32 | 11 | 10 | 1 | 21 | 19 | 37 | 37 | 7 |
 | building_animation | 5 | 27 | 27 | 0 | 24 | 15 | 15 | 0 | 17 | 18 | 24 | 24 | 0 |
-| ui_sea_map | 13 | 53 | 53 | 0 | 40 | 15 | 15 | 0 | 23 | 25 | 46 | 46 | 11 |
+| ui_sea_map | 13 | 53 | 53 | 0 | 40 | 15 | 15 | 0 | 22 | 25 | 46 | 46 | 11 |
 | ui_autoroute_file | 12 | 27 | 27 | 0 | 16 | 5 | 5 | 0 | 5 | 10 | 20 | 20 | 8 |
 | ui_ship_list | 24 | 56 | 56 | 0 | 33 | 4 | 4 | 0 | 8 | 20 | 40 | 40 | 10 |
 | ui_side_menu_build | 14 | 25 | 25 | 0 | 21 | 6 | 6 | 0 | 7 | 13 | 24 | 24 | 12 |
@@ -78,17 +78,17 @@ Counts of functions; KB = code bytes / 1000.
 | ui_side_menu_ship | 59 | 95 | 95 | 0 | 71 | 13 | 13 | 0 | 17 | 16 | 43 | 43 | 15 |
 | ui_side_menu_statistics | 5 | 23 | 23 | 0 | 17 | 6 | 6 | 0 | 8 | 15 | 22 | 22 | 11 |
 | ui_new_game_screen | 15 | 24 | 24 | 0 | 13 | 4 | 4 | 0 | 12 | 13 | 19 | 19 | 8 |
-| ui_start_town_screen | 10 | 38 | 38 | 0 | 12 | 7 | 7 | 0 | 13 | 20 | 28 | 28 | 7 |
+| ui_start_town_screen | 10 | 38 | 38 | 0 | 12 | 7 | 7 | 0 | 12 | 20 | 28 | 28 | 7 |
 | ui_statistics_chart | 37 | 44 | 44 | 0 | 32 | 5 | 5 | 0 | 9 | 17 | 27 | 27 | 12 |
 | ui_trade_window | 19 | 42 | 42 | 0 | 29 | 12 | 12 | 0 | 24 | 22 | 23 | 23 | 10 |
-| ui_tutorial_screen | 7 | 29 | 29 | 0 | 18 | 7 | 7 | 0 | 10 | 16 | 26 | 26 | 13 |
+| ui_tutorial_screen | 7 | 29 | 29 | 0 | 18 | 7 | 7 | 0 | 9 | 16 | 26 | 26 | 13 |
 | gfx_animation | 8 | 61 | 61 | 0 | 33 | 12 | 12 | 0 | 32 | 40 | 35 | 35 | 9 |
 | ui_buttons_basic | 6 | 74 | 74 | 0 | 27 | 13 | 13 | 0 | 23 | 46 | 54 | 54 | 18 |
 | ui_texture_button | 3 | 29 | 29 | 0 | 3 | 3 | 3 | 0 | 3 | 17 | 15 | 15 | 0 |
 | ui_view | 5 | 89 | 89 | 0 | 51 | 33 | 33 | 0 | 50 | 62 | 76 | 76 | 34 |
 | gfx_texture_cache | 7 | 53 | 53 | 0 | 22 | 13 | 13 | 0 | 19 | 37 | 31 | 31 | 0 |
-| ui_screen | 15 | 101 | 101 | 0 | 53 | 19 | 18 | 1 | 44 | 65 | 80 | 80 | 26 |
-| ui_screen_list | 4 | 49 | 49 | 0 | 28 | 13 | 13 | 0 | 27 | 33 | 37 | 37 | 0 |
+| ui_screen | 15 | 101 | 101 | 0 | 53 | 19 | 18 | 1 | 43 | 65 | 80 | 80 | 26 |
+| ui_screen_list | 4 | 49 | 49 | 0 | 28 | 13 | 13 | 0 | 26 | 33 | 37 | 37 | 0 |
 | sgl_import | 7 | 228 | 228 | 0 | 65 | 54 | 54 | 0 | 60 | 181 | 195 | 195 | 5 |
 | engine_boot | 8 | 93 | 91 | 2 | 42 | 30 | 30 | 0 | 42 | 67 | 75 | 75 | 8 |
 | app_window | 12 | 81 | 81 | 0 | 35 | 11 | 9 | 2 | 42 | 47 | 53 | 53 | 0 |
@@ -98,7 +98,7 @@ Counts of functions; KB = code bytes / 1000.
 | ui_viper_button | 5 | 31 | 31 | 0 | 24 | 13 | 13 | 0 | 22 | 17 | 29 | 29 | 0 |
 | ui_viper_edit | 12 | 96 | 96 | 0 | 31 | 16 | 16 | 0 | 30 | 68 | 61 | 61 | 24 |
 | ui_viper_list | 17 | 95 | 95 | 0 | 10 | 8 | 8 | 0 | 10 | 54 | 46 | 46 | 14 |
-| ui_viper_slider | 10 | 64 | 64 | 0 | 22 | 13 | 13 | 0 | 20 | 44 | 44 | 44 | 14 |
+| ui_viper_slider | 10 | 64 | 64 | 0 | 22 | 12 | 12 | 0 | 19 | 44 | 44 | 44 | 14 |
 | ui_viper_text | 5 | 44 | 44 | 0 | 27 | 20 | 20 | 0 | 26 | 33 | 30 | 30 | 9 |
 | econ_businesses | 6 | 15 | 15 | 0 | 12 | 6 | 6 | 0 | 10 | 7 | 9 | 9 | 11 |
 | trade_route | 6 | 18 | 18 | 0 | 12 | 2 | 2 | 0 | 6 | 5 | 14 | 14 | 13 |
@@ -107,7 +107,7 @@ Counts of functions; KB = code bytes / 1000.
 | sched_events_town | 18 | 27 | 27 | 0 | 20 | 2 | 2 | 0 | 10 | 4 | 24 | 24 | 6 |
 | sched_events_siege | 20 | 20 | 20 | 0 | 15 | 0 | 0 | 0 | 7 | 0 | 18 | 18 | 2 |
 | sched_events_merchant | 33 | 32 | 32 | 0 | 29 | 0 | 0 | 0 | 4 | 0 | 31 | 31 | 6 |
-| mission_script | 24 | 1 | 1 | 0 | 1 | 0 | 0 | 0 | 1 | 0 | 1 | 1 | 0 |
+| mission_script | 24 | 1 | 1 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 1 | 1 | 0 |
 | sched_chain | 3 | 44 | 44 | 0 | 28 | 9 | 9 | 0 | 16 | 27 | 15 | 15 | 22 |
 | merchant | 21 | 82 | 82 | 0 | 71 | 9 | 9 | 0 | 39 | 32 | 73 | 73 | 64 |
 | town_map | 18 | 41 | 41 | 0 | 36 | 3 | 3 | 0 | 27 | 3 | 9 | 9 | 0 |
@@ -131,14 +131,14 @@ Counts of functions; KB = code bytes / 1000.
 | game_world | 20 | 57 | 57 | 0 | 35 | 5 | 5 | 0 | 25 | 18 | 55 | 55 | 34 |
 | merchant_known_towns | 4 | 30 | 30 | 0 | 24 | 4 | 4 | 0 | 18 | 16 | 28 | 28 | 0 |
 | op_handlers | 58 | 185 | 185 | 0 | 92 | 4 | 4 | 0 | 31 | 37 | 132 | 132 | 1 |
-| net_queue | 23 | 55 | 55 | 0 | 35 | 9 | 9 | 0 | 29 | 21 | 52 | 52 | 18 |
+| net_queue | 23 | 55 | 55 | 0 | 35 | 9 | 9 | 0 | 28 | 21 | 52 | 52 | 18 |
 | save_game | 10 | 36 | 36 | 0 | 14 | 6 | 6 | 0 | 14 | 15 | 30 | 30 | 15 |
 | archive_file | 8 | 43 | 43 | 0 | 34 | 14 | 14 | 0 | 34 | 24 | 36 | 36 | 7 |
 | sprite_base | 12 | 97 | 97 | 0 | 75 | 36 | 36 | 0 | 63 | 63 | 81 | 81 | 24 |
 | sprite_buildings_a | 23 | 268 | 268 | 0 | 178 | 66 | 66 | 0 | 139 | 172 | 228 | 228 | 65 |
 | creature_base | 13 | 78 | 78 | 0 | 59 | 26 | 26 | 0 | 55 | 44 | 60 | 60 | 13 |
 | creature_walker | 26 | 59 | 59 | 0 | 40 | 8 | 8 | 0 | 33 | 21 | 49 | 49 | 7 |
-| creatures_a | 47 | 328 | 328 | 0 | 208 | 61 | 61 | 0 | 164 | 198 | 305 | 305 | 93 |
+| creatures_a | 47 | 328 | 328 | 0 | 208 | 61 | 61 | 0 | 163 | 198 | 305 | 305 | 93 |
 | creatures_j | 29 | 213 | 213 | 0 | 114 | 26 | 26 | 0 | 74 | 126 | 194 | 194 | 64 |
 | creatures_s | 38 | 197 | 197 | 0 | 126 | 33 | 33 | 0 | 76 | 110 | 184 | 184 | 69 |
 | sprite_buildings_b | 17 | 241 | 241 | 0 | 156 | 46 | 46 | 0 | 157 | 157 | 212 | 212 | 72 |
@@ -147,12 +147,12 @@ Counts of functions; KB = code bytes / 1000.
 | ui_town_view_draw | 43 | 90 | 90 | 0 | 68 | 19 | 18 | 1 | 52 | 15 | 81 | 81 | 5 |
 | ui_town_map | 5 | 36 | 36 | 0 | 26 | 13 | 13 | 0 | 23 | 20 | 35 | 35 | 8 |
 | water_ripple | 9 | 26 | 26 | 0 | 11 | 4 | 4 | 0 | 10 | 8 | 18 | 18 | 0 |
-| ui_menus_a | 24 | 115 | 115 | 0 | 98 | 24 | 23 | 1 | 39 | 49 | 115 | 115 | 48 |
-| ui_menus_b | 21 | 100 | 100 | 0 | 83 | 13 | 13 | 0 | 21 | 36 | 98 | 98 | 30 |
-| ui_menus_c | 20 | 80 | 80 | 0 | 70 | 16 | 16 | 0 | 21 | 33 | 80 | 80 | 30 |
+| ui_menus_a | 24 | 115 | 115 | 0 | 98 | 20 | 19 | 1 | 33 | 49 | 115 | 115 | 48 |
+| ui_menus_b | 21 | 100 | 100 | 0 | 83 | 12 | 12 | 0 | 17 | 36 | 98 | 98 | 30 |
+| ui_menus_c | 20 | 80 | 80 | 0 | 70 | 13 | 13 | 0 | 17 | 33 | 80 | 80 | 30 |
 | ui_arsenal | 9 | 31 | 31 | 0 | 26 | 2 | 2 | 0 | 5 | 16 | 30 | 30 | 19 |
 | ui_bank | 17 | 33 | 33 | 0 | 27 | 7 | 6 | 1 | 16 | 8 | 33 | 33 | 10 |
-| ui_town_info | 6 | 24 | 24 | 0 | 19 | 4 | 4 | 0 | 5 | 17 | 24 | 24 | 15 |
+| ui_town_info | 6 | 24 | 24 | 0 | 19 | 4 | 4 | 0 | 4 | 17 | 24 | 24 | 15 |
 | ui_expedition | 14 | 36 | 36 | 0 | 28 | 6 | 6 | 0 | 8 | 22 | 36 | 36 | 17 |
 | ui_rival_office | 12 | 23 | 23 | 0 | 18 | 4 | 4 | 0 | 6 | 15 | 23 | 23 | 10 |
 | ui_guild | 38 | 49 | 49 | 0 | 28 | 3 | 3 | 0 | 6 | 16 | 47 | 47 | 11 |

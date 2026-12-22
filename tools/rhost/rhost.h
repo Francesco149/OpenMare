@@ -344,7 +344,7 @@ void rh_shx_committed(uint32_t lo, uint32_t hi);
 void rh_shx_decommitted(uint32_t lo, uint32_t hi);
 void rh_shx_watch(void);
 uint32_t rh_shx_progress(void);
-void rh_shx_stalled(void);
+void rh_shx_main_thread(void); void rh_shx_stalled(void);
 int  rh_port_engine_code(uint32_t v);     /* in a module's own code (not its static MFC / CRT) or in a port function */
 int  rh_port_in_code(uint32_t eip);
 const char *rh_port_near(uint32_t eip);
