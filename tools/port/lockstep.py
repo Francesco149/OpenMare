@@ -533,7 +533,7 @@ def _engine():
 def drive(info, image, vas, j, runs=None, progress=True, timeout=60, save=None):
     """j engines, each fed one address at a time; an engine that dies or hangs is replaced and its function marked"""
     b, _ = engine()
-    q, res, lock, t0, again = collections.deque(vas), {}, threading.Lock(), time.time(), set()
+    q, res, lock, t0, again = collections.deque(vas), {}, threading.Lock(), time.time(), {}
     env = dict(os.environ, **({"LS_RUNS": str(runs)} if runs else {}))
 
     def worker():
@@ -556,8 +556,8 @@ def drive(info, image, vas, j, runs=None, progress=True, timeout=60, save=None):
             except OSError:
                 l = ""
             tm.cancel()
-            if not l and p.wait() == 0 and va not in again:      # it had just left
-                again.add(va)
+            if not l and p.wait() == 0 and again.get(va, 0) < 5:      # it had just left
+                again[va] = again.get(va, 0) + 1
                 with lock:
                     q.append(va)
                 p = None
