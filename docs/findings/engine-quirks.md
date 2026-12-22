@@ -4041,7 +4041,14 @@ them and packs them in the order 0 2 1 3. The groups begin at the first address 
 right. Darkened areas therefore show a fine horizontal jitter of what lies below. Reproduced in `src/p3/manual/sgl_fill.c` (`swap_middles`), checked by
 `native.py sgl_fill`.
 
-## 120. A battle collision takes the edge it hit from another function's stack frame
+## 120. The state of a wish the Prince does not have is a byte of the stack, and it is saved
+
+`0x635220` chooses up to four goods each month (town side record +0x1010, 0xff = none) and a state for each (+0x1014). It works on a local array of
+four bytes, sets an entry only for a good that is there (`0x6353c2` skips 0xff), and stores all four (`0x635409`). The state beside a 0xff is therefore
+whatever the stack held, and it goes into the save game with the record. It is compared only for goods that are there (`0x6353d7`). Two correct runs may
+differ in it: `rhs.py` `unset_bytes`.
+
+## 121. A battle collision takes the edge it hit from another function's stack frame
 
 `battle_collide_ships` (`0x608f70`) asks `0x60adbf` twice which edge of a hull was hit. That function stores the edge (`*a9`) only when the line from the other
 ship to the point of contact crosses an edge; otherwise the byte (`[esp+2Ch]`, `[esp+34h]`) keeps what stood there, and the collision uses it as an index: the

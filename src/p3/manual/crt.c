@@ -13,15 +13,19 @@ PORT_MANUAL(0x51552c0)   /* crt_memcpy */
 PORT_MANUAL(0x5155690)   /* crt_memcpy */
 PORT_MANUAL(0x5182e20)   /* crt_memcpy */
 PORT_MANUAL(0x51832a0)   /* crt_memcpy */
+PORT_MANUAL(0x5204b10)   /* crt_memcpy */
+PORT_MANUAL(0x520c050)   /* crt_memcpy */
 PORT_MANUAL(0x63add0)   /* crt_strcpy */
 PORT_MANUAL(0x5038ad0)   /* crt_strcpy */
 PORT_MANUAL(0x510d480)   /* crt_strcpy */
 PORT_MANUAL(0x5155a90)   /* crt_strcpy */
 PORT_MANUAL(0x5188ee0)   /* crt_strcpy */
+PORT_MANUAL(0x520f870)   /* crt_strcpy */
 PORT_MANUAL(0x63ad50)   /* crt_strstr */
 PORT_MANUAL(0x503c1b0)   /* crt_strstr */
 PORT_MANUAL(0x510c1f0)   /* crt_strstr */
 PORT_MANUAL(0x5186ba0)   /* crt_strstr */
+PORT_MANUAL(0x5217ac0)   /* crt_strstr */
 PORT_MANUAL(0x639e9c)   /* crt_vector_ctor */
 PORT_MANUAL(0x5031805)   /* crt_vector_ctor */
 PORT_MANUAL(0x639da8)   /* crt_vector_dtor */
@@ -119,15 +123,19 @@ COPY(crt_memcpy, 51552c0)
 COPY(crt_memcpy, 5155690)
 COPY(crt_memcpy, 5182e20)
 COPY(crt_memcpy, 51832a0)
+COPY(crt_memcpy, 5204b10)
+COPY(crt_memcpy, 520c050)
 COPY(crt_strcpy, 63add0)
 COPY(crt_strcpy, 5038ad0)
 COPY(crt_strcpy, 510d480)
 COPY(crt_strcpy, 5155a90)
 COPY(crt_strcpy, 5188ee0)
+COPY(crt_strcpy, 520f870)
 COPY(crt_strstr, 63ad50)
 COPY(crt_strstr, 503c1b0)
 COPY(crt_strstr, 510c1f0)
 COPY(crt_strstr, 5186ba0)
+COPY(crt_strstr, 5217ac0)
 COPY_CTOR(639e9c)
 COPY_CTOR(5031805)
 COPY_DTOR(639da8)

@@ -31,7 +31,7 @@ import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 P3 = os.environ.get("OPENMARE_P3", os.path.join(ROOT, "src", "p3"))
-TARGETS = {"p3": P3, **{t: os.path.join(ROOT, "src", t) for t in ("sgl", "archiver", "aim", "vto")}}
+TARGETS = {"p3": P3, **{t: os.path.join(ROOT, "src", t) for t in ("sgl", "archiver", "aim", "vto", "schnell")}}
 if os.environ.get("OPENMARE_P3"):               # a test tree stands alone
     TARGETS = {"p3": P3}
 

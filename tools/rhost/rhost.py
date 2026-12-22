@@ -51,7 +51,7 @@ import time
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 HERE = os.path.join(ROOT, "tools", "rhost")
 SCEN = os.path.join(ROOT, "tests", "scenarios")
-BUILD = os.path.join(ROOT, "build", "rhost")
+BUILD = os.environ.get("RHOST_BUILD_DIR") or os.path.join(ROOT, "build", "rhost")     # (its flags go with it: unset_build)
 EPHE = os.environ.get("OPENMARE_EPHE", "/mnt/ephemeral/openmare")
 LOCAL_RUNS = os.environ.get("RHOST_RUNS", os.path.join(EPHE, "rhost-runs"))
 IDA_DIR = os.environ.get("OPENMARE_IDA_LOCAL", os.path.join(EPHE, "decompiled-ida"))
@@ -411,7 +411,7 @@ def stop_batch(batch):
 
 # ---------------------------------------------------------------- build/stage
 def cmd_build(a=None):
-    sh(["bash", os.path.join(HERE, "build.sh")])
+    sh(["bash", os.path.join(HERE, "build.sh")] + (["--product"] if a and a.product else []))
 
 
 def cmd_stage(a=None):
@@ -463,6 +463,18 @@ def cmd_setup(a):
     open(os.path.join(BUILD, ".staged"), "w").close()
 
 
+def unset_build():
+    """from here on this process runs a second build, beside the usual one: every local that the port's C never sets holds fe fe fe fe, so what an
+    unset local leaves in the game's state can be told from what the code computed (rhs.py "unset")"""
+    global BUILD
+    BUILD = os.path.join(ROOT, "build", "rhost-unset")
+    os.makedirs(BUILD, exist_ok=True)
+    os.environ["RHOST_BUILD_DIR"], os.environ["RHOST_P3_CFLAGS"] = BUILD, "-ftrivial-auto-var-init=pattern"
+    for m in ("rhost", "__main__"):             # (bunker.py imports this file under its own name)
+        if hasattr(sys.modules.get(m), "rhost_stale"):
+            sys.modules[m].BUILD = BUILD
+
+
 def rhost_stale():
     exe = os.path.join(BUILD, "rhost.exe")
     if not os.path.exists(exe):
@@ -470,7 +482,7 @@ def rhost_stale():
     t = os.path.getmtime(exe)
     return any(os.path.getmtime(os.path.join(HERE, f)) > t for f in os.listdir(HERE) if f.endswith((".c", ".h", ".sh", ".x")) or f == "build.py") or \
         any(os.path.getmtime(f) > t for f in glob.glob(os.path.join(ROOT, "src", "*.[ch]")) +
-            [f for t in ("p3", "sgl", "archiver", "aim", "vto") for f in glob.glob(os.path.join(ROOT, "src", t, "**", "*.*"), recursive=True)] + [os.path.join(ROOT, "tools", "port", "link_syms.py")])
+            [f for t in ("p3", "sgl", "archiver", "aim", "vto", "schnell") for f in glob.glob(os.path.join(ROOT, "src", t, "**", "*.*"), recursive=True)] + [os.path.join(ROOT, "tools", "port", "link_syms.py")])
 
 
 def ensure_staged():
@@ -794,7 +806,8 @@ def port_spec(spec):
 # IDA target → (its .text there, bytes, how far rhost's fixed slot (rh_load.c) is from the listing's base)
 # name: .text, its size, what to add to the IDA export's addresses (rh_port.c MT; tools/port/emit.py REBASE)
 MODULES = {"p3": (0x401000, 0x2682C5, 0), "sgl": (0x05001000, 0x4E2F2, 0), "archiver": (0x05101000, 0x15000, 0x05100000 - 0x10000000),
-           "aim": (0x05142000, 0x16000, 0x05140000 - 0x10000000), "vto": (0x05181000, 0x11000, 0x05180000 - 0x10000000)}
+           "aim": (0x05142000, 0x16000, 0x05140000 - 0x10000000), "vto": (0x05181000, 0x11000, 0x05180000 - 0x10000000),
+           "schnell": (0x05201000, 0x114EE0, 0x05200000 - 0x10000000)}
 
 
 def lib_starts():
@@ -805,7 +818,7 @@ def lib_starts():
 
 def module_of(va):
     """the module a function lies in, whatever the section (the SGL's hand-written one lies behind its data)"""
-    return "p3" if va < 0x1000000 else next((t for t, (lo, n, _) in MODULES.items() if t != "p3" and lo & ~0xffff <= va < (lo & ~0xffff) + (0xb0000 if t == "sgl" else 0x40000)), "?")
+    return "p3" if va < 0x1000000 else next((t for t, (lo, n, _) in MODULES.items() if t != "p3" and lo & ~0xffff <= va < (lo & ~0xffff) + {"sgl": 0xb0000, "schnell": 0x150000}.get(t, 0x40000)), "?")
 
 
 def ida_funcs(targets=("p3",)):
@@ -1304,18 +1317,24 @@ def lane_key(run):
     return sha256_file(run[1])[:16] + sha256_file(VOLATILE)[:8] + "-cmp"      # (-cmp: the reference has state_cmp)
 
 
-def lane_refs(a, runs, fresh=False):
-    """→ {scenario: pure retail's {status, frame, rng, state_sem, fb}} in this lane, the missing ones replayed now"""
+def lane_dump(a, run):
+    """where pure retail's end state of this trace in this lane is kept"""
+    return os.path.join(LOCAL_RUNS, "lane-dumps", lane(a) or "win", lane_key(run) + ".rhs.gz")
+
+
+def lane_refs(a, runs, fresh=False, dumps=False):
+    """→ {scenario: pure retail's {status, frame, rng, state_sem, fb}} in this lane, the missing ones replayed now (dumps: those without an end dump too)"""
     ln = lane(a) or "win"
     db = json.load(open(LANE_REFS)) if os.path.exists(LANE_REFS) else {}
     have = db.setdefault(ln, {})
-    todo = [r for r in runs if fresh or lane_key(r) not in have]
+    todo = [r for r in runs if fresh or lane_key(r) not in have or dumps and not os.path.exists(lane_dump(a, r))]
     if todo:
         print(f"[pure retail in lane {ln}: {len(todo)} reference run(s)]", flush=True)
         ap = argparse.Namespace(**vars(a))
         ap.port = ap.hook = ap.frames = ap.extra = None
         ap.fb_hash = True
-        _, _, res, _ = run_batch(ap, todo, "ref")
+        ap.dump_at = "end" if dumps else None
+        _, bdir, res, _ = run_batch(ap, todo, "ref", fetch=("rhost.log",) + (("state_end.rhs",) if dumps else ()))
         db = json.load(open(LANE_REFS)) if os.path.exists(LANE_REFS) else {}      # (another process may have added some)
         have = db.setdefault(ln, {})
         for r in todo:
@@ -1329,6 +1348,14 @@ def lane_refs(a, runs, fresh=False):
                     print(f"  {r[0]}: PURE retail differs from expected.json in {', '.join(bad)} — not a reference")
                     continue
                 have[lane_key(r)] = got
+                d = os.path.join(bdir, r[0], "state_end.rhs")
+                if dumps and os.path.exists(d):
+                    p = lane_dump(a, r)
+                    os.makedirs(os.path.dirname(p), exist_ok=True)
+                    with open(d, "rb") as f, gzip.open(p + ".tmp", "wb", 3) as g:
+                        shutil.copyfileobj(f, g, 1 << 20)
+                    os.replace(p + ".tmp", p)
+                    os.remove(d)
         json.dump(db, open(LANE_REFS + ".tmp", "w"), indent=1, sort_keys=True)
         os.replace(LANE_REFS + ".tmp", LANE_REFS)
     return {r[0]: have.get(lane_key(r)) for r in runs}
@@ -1361,28 +1388,41 @@ def alloc_diff(pa, pb):
     return f"the same {i + 1} {'large ' if big else ''}allocations at the same addresses: only contents differ"
 
 
-def why_state(a, runs, spec):
-    """replays scenarios whose state is not retail's, pure and with the ports, with the allocation log → {scenario: (is all of it residue: stack
-    addresses, the never-set byte of strings .., line)}"""
-    ap = argparse.Namespace(**vars(a))
-    ap.extra = ((a.extra or "") + " --alloc-log").strip()
-    ap.dump_at = "end"
-    ap.need_funcs, ap.jobs = True, min(a.jobs, 2)
-    both = [(r[0] + s, r[1], r[2], a.hook if s else "", spec if s else "") for r in runs for s in ("", "~port")]
-    _, bdir, _, _ = run_batch(ap, both, "allocs", fetch=("rhost.log", "allocs.txt", "state_end.rhs"))
+def end_diff(pure, port, unset):
+    """two end dumps → (the same blocks of memory?, is all that differs residue?, line)"""
     import rhs
-    out = {}
+    buf = io.StringIO()
+    c = collections.Counter(k for _, _, _, k in rhs.diff(pure, port, 6, out=buf, unset=unset))
+    layout = "range layout differs" not in buf.getvalue()
+    real = sum(v for k, v in c.items() if k not in rhs.RESIDUE)
+    return layout, layout and not real, "dwords that differ: " + (", ".join(f"{k} {v}" for k, v in c.most_common()) or "none") + \
+        ("" if not real else "\n" + "\n".join("      " + l for l in buf.getvalue().splitlines() if l.startswith("  ")))
+
+
+def why_state(a, runs, dumps, spec, unset):
+    """scenarios whose state is not retail's → {scenario: (is all of it residue (rhs.py RESIDUE), line)}.  The end dumps say it where both runs hold the
+    same blocks of memory; the others are replayed, pure and with the ports, with the allocation log: where do they part?"""
+    out, apart = {}, []
     for r in runs:
-        p = [os.path.join(bdir, r[0] + s, "allocs.txt") for s in ("", "~port")]
-        d = [os.path.join(bdir, r[0] + s, "state_end.rhs") for s in ("", "~port")]
-        if not all(map(os.path.exists, p + d)):
-            out[r[0]] = (False, "no allocation log or dump")
+        d = dumps(r)
+        if not all(map(os.path.exists, d)):
+            out[r[0]] = (False, "no end dump")
             continue
-        c = collections.Counter(k for _, _, _, k in rhs.diff(*d, out=io.StringIO()))
-        real = sum(v for k, v in c.items() if k not in rhs.RESIDUE)
-        al = alloc_diff(*p)
-        same = not real and al.startswith("the same") and "other addresses" not in al and rhs.Dump(d[0]).ranges == rhs.Dump(d[1]).ranges
-        out[r[0]] = (same, f"{al}; dwords that differ: " + (", ".join(f"{k} {v}" for k, v in c.most_common()) or "none"))
+        layout, same, line = end_diff(*d, unset)
+        out[r[0]] = (same, line)
+        if not layout:
+            apart.append(r)
+        elif same:
+            os.remove(d[1])                 # 60 MB each; one that says something stays
+    if apart:
+        ap = argparse.Namespace(**vars(a))
+        ap.extra = ((a.extra or "") + " --alloc-log").strip()
+        ap.need_funcs, ap.jobs, ap.dump_at = True, min(a.jobs, 2), None
+        both = [(r[0] + s, r[1], r[2], a.hook if s else "", spec if s else "") for r in apart for s in ("", "~port")]
+        _, bdir, _, _ = run_batch(ap, both, "allocs", fetch=("rhost.log", "allocs.txt"))
+        for r in apart:
+            p = [os.path.join(bdir, r[0] + s, "allocs.txt") for s in ("", "~port")]
+            out[r[0]] = (False, (alloc_diff(*p) if all(map(os.path.exists, p)) else "no allocation log") + "; " + out[r[0]][1])
     return out
 
 
@@ -1399,8 +1439,14 @@ def cmd_corpus(a):
     runs = resolve_runs(names)
     # (a pure run in another lane is compared with expected.json but for state_sem)
     ports = bool(a.port or a.hybrid)
-    refs = lane_refs(a, runs) if a.check and (lane(a) or ports) else {}
-    batch, bdir, res, out = run_batch(a, runs, "corpus", fetch=FETCH + ("disk/",))
+    dumps = bool(a.check and ports)
+    unset = dumps and bool(a.port) and not a.as_built
+    if unset:
+        unset_build()
+    refs = lane_refs(a, runs, dumps=dumps) if a.check and (lane(a) or ports) else {}
+    if dumps:
+        a.dump_at = "end"
+    batch, bdir, res, out = run_batch(a, runs, "corpus", fetch=FETCH + ("disk/",) + (("state_end.rhs",) if dumps else ()))
     print_results(res, names)
     capture_end_saves(a, runs, bdir, res)
     rows, bad, moved, odd = [], 0, 0, []
@@ -1439,12 +1485,15 @@ def cmd_corpus(a):
                 moved += not same
                 if not same and not diff:
                     odd.append(n)
+                d = os.path.join(bdir, n, "state_end.rhs")
+                if same and os.path.exists(d):
+                    os.remove(d)
                 continue
             diff = {k: (exp.get(k), got.get(k)) for k in exp if exp.get(k) != got.get(k)}
             rows.append(f"{n}\t{'PASS' if not diff else 'FAIL ' + json.dumps(diff)}")
             bad += bool(diff)
     if odd:                  # (one that plays differently allocates differently for that reason)
-        why = why_state(a, [r for r in runs if r[0] in odd[:4]], a.port)
+        why = why_state(a, [r for r in runs if r[0] in odd], lambda r: (lane_dump(a, r), os.path.join(bdir, r[0], "state_end.rhs")), a.port, unset)
         for i, r in enumerate(rows):
             same, line = why.get(r.split("\t")[0], (False, None))
             if line:
@@ -1900,7 +1949,7 @@ def main():
                        help="win: the Windows box (default); wine: headless under wine on this host; bunker: headless on bunker")
         p.add_argument("--headless", action="store_true", help="retail on rhost's fake D3D9 (rh_dev9.c); always on for wine / bunker")
         p.add_argument("--wine-timeout", type=int, default=14400, help="seconds per wine run")
-    sub.add_parser("build").set_defaults(fn=cmd_build)
+    p = sub.add_parser("build"); p.add_argument("--product", action="store_true", help="openmare-standalone.exe (docs/standalone.md) instead of rhost.exe"); p.set_defaults(fn=cmd_build)
     sub.add_parser("stage").set_defaults(fn=cmd_stage)
     sub.add_parser("setup").set_defaults(fn=cmd_setup)
     p = sub.add_parser("boot"); common(p); p.set_defaults(fn=cmd_boot)
@@ -1912,6 +1961,7 @@ def main():
     common(p); p.set_defaults(fn=cmd_det)
     p = sub.add_parser("corpus"); p.add_argument("--only"); p.add_argument("--bless", action="store_true")
     p.add_argument("--check", action="store_true"); p.add_argument("--hybrid", action="store_true")
+    p.add_argument("--as-built", action="store_true", help="--check --port: the usual build, not the one whose unset locals hold fe fe fe fe")
     p.add_argument("--bless-missing", action="store_true", help="--check: bless scenarios that have no expected.json yet")
     common(p); p.set_defaults(fn=cmd_corpus)
     p = sub.add_parser("verify"); p.add_argument("--only"); p.add_argument("--hooks"); p.add_argument("scenarios", nargs="*")

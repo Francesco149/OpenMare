@@ -69,6 +69,10 @@ PORT_MANUAL(0x5189152)   /* crt_abstract_cw */
 PORT_MANUAL(0x51891e4)   /* crt_hw_cw */
 PORT_MANUAL(0x5189866)   /* crt_dtold */
 PORT_MANUAL(0x518980a)   /* crt_fltout2 */
+PORT_MANUAL(0x5218a60)   /* crt_control87 */
+PORT_MANUAL(0x5218ab0)   /* crt_controlfp */
+PORT_MANUAL(0x5218b30)   /* crt_abstract_cw */
+PORT_MANUAL(0x5218cb0)   /* crt_hw_cw */
 PORT_MANUAL(0x503a237)   /* crt_statusfp */
 PORT_MANUAL(0x503a24a)   /* crt_clearfp */
 PORT_MANUAL(0x641f47)   /* __startOneArgErrorHandling: math_fail() */
@@ -528,6 +532,8 @@ MODULE(503a25e, 503a293, 503a2d4, 503a366, 503aacd, 503aa71, 503e428, 5038ad0)
 MODULE(510dcc5, 510dcfa, 510dd10, 510dda2, 510e424, 510e3c8, 510f007, 510d480)
 MODULE(5156078, 51560ad, 51560c3, 5156155, 515684c, 51567f0, 51574d4, 5155a90)
 MODULE(5189107, 518913c, 5189152, 51891e4, 5189866, 518980a, 518aac6, 5188ee0)
+/* SchnellTransfer (a debug runtime): only what touches the control word; the rest has good trees */
+COPY(crt_control87, 5218a60) COPY(crt_controlfp, 5218ab0) COPY(crt_abstract_cw, 5218b30) COPY(crt_hw_cw, 5218cb0)
 
 /* the SGL alone: the status word in _control87's bits (its __abstract_sw needs no hand) */
 #define abstract_sw ((uint32_t (*)(uint32_t))0x503a3ef)
