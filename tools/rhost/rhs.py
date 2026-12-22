@@ -73,13 +73,21 @@ class Dump:
             return 3
         if 0x6defb0 <= va < 0x6defb0 + 16 * 0x2c and (va - 0x6defb0) % 0x2c == 0x20:       # expedition towns: the allocator of a std::list (0x533811)
             return 1
-        if self.word(va - 0x15bc) == 0x6797e8:                                  # the guild window: the allocator of a std::vector (0x5be90b)
+        guild = va - 0x15bc                                                     # the guild window, alive or freed (rh_heap.c's header: the size, the mark):
+        if self.word(guild) == 0x6797e8 or self.word(guild - 16) == 0x15d0 and self.word(guild - 8) == 0xf4eef4ee and self.word(va - 0xec) == 0x670b08:
+                                                                                # the allocator of a std::vector (0x5be90b)
             return 1
         side = va - self.word(0x6df270)                                         # the Prince's wishes, state of the i-th good: set only if there is one
         if 0 <= side < 24 * 0x1024 and side % 0x1024 == 0x1014:                 # (0x6353c7), stored in any case (0x635409)
             goods = self.word(va - 4)
             return sum(1 << i for i in range(4) if goods >> 8 * i & 0xff == 0xff)
         return 0
+
+    def is_thread_wnd(self, va):
+        """the object in an entry {next, HWND, CWnd *} of MFC's handle map.  AfxBeginThread's entry (0x654153) attaches a CWnd that is one of its locals
+        to the main window (0x6541cd, stored at 0x6505f9): an address in that thread's own stack, which moves with the frames below it"""
+        nxt = self.word(va - 8)
+        return self.word(va - 4) in self.handles and (not nxt or 0x20000000 <= nxt < 0x58000000) and self.is_ext(self.word(va))
 
     @staticmethod
     def region(va):
@@ -120,6 +128,8 @@ def classify(da, db, va, a, b, unset=False):
         return "view-z"
     if a in da.handles and b in db.handles:
         return "handle"         # session-numbered HWND / HMENU / HDC / GDI object: masked by address
+    if (a ^ b) < 0x10000 and da.is_thread_wnd(va) and db.is_thread_wnd(va):
+        return "stack-ptr"
     ea, eb = da.is_ext(a), db.is_ext(b)
     if ea and eb:
         return "ext-ptr(both)"
