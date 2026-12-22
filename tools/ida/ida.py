@@ -54,7 +54,7 @@ def scp_to(local, remote):
 
 def stage(tgts):
     ssh(r"New-Item -ItemType Directory -Force C:\om-ida\out | Out-Null")
-    for f in ("om_ida_export.py", "om_ctree.py", "run_ida.ps1"):
+    for f in ("om_ida_export.py", "run_ida.ps1"):       # om_ctree.py: per database copy, see main
         scp_to(os.path.join(ROOT, "tools/ida", f), WIN + "\\" + f)
     for t in tgts:
         fn, sha = TARGETS[t]
@@ -103,8 +103,8 @@ def ctree_one(t, opts, fresh, ct="ct"):
           ("Remove-Item -ErrorAction SilentlyContinue '%s\\%s.i64'; " % (d, fn) if fresh else "") +
           "if (-not (Test-Path '%s\\%s.i64')) { Copy-Item '%s' '%s\\%s.i64' }" % (d, fn, src, d, fn))
     ssh(ps)
-    cmd = ("powershell -NoProfile -ExecutionPolicy Bypass -File %s\\run_ida.ps1 -Exe '%s\\%s.i64' -Out '%s\\out' -Script 'C:\\om-ida\\om_ctree.py'"
-           % (WIN, d, fn, d))
+    cmd = ("powershell -NoProfile -ExecutionPolicy Bypass -File %s\\run_ida.ps1 -Exe '%s\\%s.i64' -Out '%s\\out' -Script '%s\\%s\\in\\om_ctree.py'"
+           % (WIN, d, fn, d, WIN, ct))
     if opts:
         cmd += " -Opts '%s'" % ";".join(opts)
     out = ssh(cmd).strip()
@@ -154,22 +154,29 @@ def main():
         return
     if a.cmd == "ctree":
         stage(tgts)
+        IN = "%s\\%s\\in" % (WIN, a.db)       # the inputs of this database copy: two exports with different --db do not share a file
+        ssh("New-Item -ItemType Directory -Force '%s' | Out-Null" % IN)
+        scp_to(os.path.join(ROOT, "tools/ida/om_ctree.py"), IN + "\\om_ctree.py")
         for t in tgts:
             opts = []
             if a.kb and t == "p3":
                 kbl = os.path.join(LOCAL, "ctree_kb.%s.json" % t)
                 subprocess.run([sys.executable, os.path.join(ROOT, "tools/port/kb_ida.py"), "-o", kbl], check=True)
-                scp_to(kbl, WIN + "\\ctree_kb.%s.json" % t)
-                scp_to(os.path.join(ROOT, "kb/types.h"), WIN + "\\types.%s.h" % t)
-                opts += ["kb=%s\\ctree_kb.%s.json" % (WIN, t), "types=%s\\types.%s.h" % (WIN, t)]
+                scp_to(kbl, IN + "\\ctree_kb.%s.json" % t)
+                scp_to(os.path.join(ROOT, "kb/types.h"), IN + "\\types.%s.h" % t)
+                opts += ["kb=%s\\ctree_kb.%s.json" % (IN, t), "types=%s\\types.%s.h" % (IN, t)]
             ic = os.path.join(LOCAL, t, "icalls.tsv")
             if os.path.exists(ic):
-                scp_to(ic, WIN + "\\icalls.%s.tsv" % t)
-                opts.append("icalls=%s\\icalls.%s.tsv" % (WIN, t))
+                scp_to(ic, IN + "\\icalls.%s.tsv" % t)
+                opts.append("icalls=%s\\icalls.%s.tsv" % (IN, t))
             nc = os.path.join(ROOT, "kb", "notcode.tsv")
             if t == "p3" and os.path.exists(nc):
-                scp_to(nc, WIN + "\\notcode.tsv")
-                opts.append("notcode=%s\\notcode.tsv" % WIN)
+                scp_to(nc, IN + "\\notcode.tsv")
+                opts.append("notcode=%s\\notcode.tsv" % IN)
+            ru = os.path.join(LOCAL, t, "retuse.tsv")       # tools/port/retuse.py: whose result is read
+            if os.path.exists(ru):
+                scp_to(ru, IN + "\\retuse.%s.tsv" % t)
+                opts.append("retuse=%s\\retuse.%s.tsv" % (IN, t))
             opts += a.opt or []
             print("[%s] %s" % ctree_one(t, opts, a.fresh, a.db))
             print(open(os.path.join(LOCAL, t, "ctree_log.txt")).read()[-1500:])

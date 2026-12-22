@@ -486,6 +486,26 @@ def with_this(tif, sname):
     return t2 if t2.create_func(ftd) else None
 
 
+def with_result(tif):
+    """a void function whose callers read eax (tools/port/retuse.py): a constructor that returns `this`, a result passed through"""
+    ftd = ida_typeinf.func_type_data_t()
+    if not tif.get_func_details(ftd) or not ftd.rettype.is_void():
+        return None
+    ftd.rettype = ida_typeinf.tinfo_t(ida_typeinf.BT_INT)
+    ftd.retloc = ida_typeinf.argloc_t()
+    ftd.retloc.set_reg1(0)
+    t2 = ida_typeinf.tinfo_t()
+    return t2 if t2.create_func(ftd) else None
+
+
+RESULT = set()
+if O.get("retuse"):
+    for l in open(O["retuse"]):
+        c = l.split("\t")
+        if c[0] != "va" and int(c[1]):
+            RESULT.add(int(c[0], 16))
+
+
 def pin_pass(tag):
     n = changed = failed = 0
     for ea in order():
@@ -509,6 +529,11 @@ def pin_pass(tag):
             t3 = with_this(tif, THIS[ea])
             if t3 is not None:
                 tif, why = t3, why or "this"
+        if ea in RESULT and not f.flags & LIB:
+            t3 = with_result(tif)
+            if t3 is not None:
+                log("result %x %s" % (ea, t3.dstr()))
+                tif, why = t3, why or "result"
         if not had or old.dstr() != tif.dstr():
             if ida_typeinf.apply_tinfo(ea, tif, ida_typeinf.TINFO_DEFINITE if why else ida_typeinf.TINFO_GUESSED):
                 changed += 1
