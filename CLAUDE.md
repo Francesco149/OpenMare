@@ -123,13 +123,13 @@ port-side determinism + portshots; host equality (wine / bunker hash like Window
 - **Port exe on Windows:** `tools/run-openmare.sh`.
 
 ## Conventions
-- **Subagents forbidden for RE *work*** (`docs/PLAN.md` §7). Carve-outs: pure mechanical batch +
-  read-only survey/audit fan-outs (the orchestrator synthesizes).
+- **Delegate** mechanical batch work, searches, read-only surveys and `rd` drivers; keep RE interpretation and parity
+  adjudication (the main session synthesizes; `docs/PLAN.md` §7).
 - **Commits:** logical units, without being asked; master only; push only when asked. Hooks
   (`core.hooksPath=tools/git-hooks`, set by `tools/setup.sh`): `pre-commit` regenerates the
   derived `STATUS.md` / `port-ledger.*` / `port-frontier.md` (**never hand-edit**; universe = the
-  IDA export) and runs the host suite on C changes; `commit-msg` stamps the co-author trailer
-  (the model name lives only there).
+  IDA export) and runs the host suite on C changes; `commit-msg` adds the co-author trailer from
+  `OPENMARE_AI_COAUTHOR='<your exact model name> <noreply@anthropic.com>'` (unset: untouched).
 - **Knowledge in `docs/`.** `FRONT.md` holds only open work; resolved arcs move to
   `PROGRESS.md` / findings in the same edit. Archive, don't delete prose (`docs/archive/`).
 - **Human verification:** one-command setup + exactly what to look for.

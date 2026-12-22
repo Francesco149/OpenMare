@@ -303,28 +303,12 @@ asset bytes, golden BMPs) is regenerable from the user's local GOG install
 via a single script. Nothing in the repo depends on a derived file living
 on disk.
 
-## 7. Subagents are forbidden by default
+## 7. Delegation
 
-Unlike openrecet, OpenMare does NOT delegate to Sonnet subagents for RE
-work. **Reasoning:** in practice, even seemingly mechanical RE tasks
-(translate function X to C, write extractor Y) routinely turn into
-multi-subsystem rabbit holes — wrong calling convention, an undocumented
-sibling function the original calls, a load-bearing field offset that
-disagrees with community docs. A subagent given a tight brief produces a
-plausible-looking artefact that the orchestrator then has to fully
-re-verify, and the verification is most of the work.
-
-Exceptions — okay to delegate:
-
-- **Pure mechanical batch work** that has no judgment surface: rename N
-  identifiers across a tree, regenerate a static lookup table from a
-  spec, run a script and report.
-- **Independent broad-search reads** where context bloat is the only
-  reason not to do it inline (e.g. "grep `Direct3D` in all of
-  `docs/decompiled/`, return a list").
-
-If the task involves *understanding* anything about the engine, the
-orchestrator does it.
+Delegate pure mechanical batch work (rename N identifiers, regenerate a lookup table, run a script and report), broad
+read-only searches / surveys and `rd` drivers. Anything that means *understanding* the engine stays in the main session:
+a worker with a tight brief produces a plausible-looking artefact (wrong calling convention, a missed sibling function,
+a wrong field offset) that then has to be fully re-verified, and the verification is most of the work.
 
 ## 8. Risk register
 

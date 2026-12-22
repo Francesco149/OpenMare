@@ -13,14 +13,9 @@ Read at the start of every new session.
   identical state: shadow (`rhost.py verify`) and replace (`rhost.py corpus
   --check --hybrid`). Retail runs on the Windows box, **hidden**: never let an
   autonomous run take over the owner's desktop.
-- **Subagents are forbidden by default for RE *work*** (see `docs/PLAN.md` §7).
-  Inline work, even if it's long. Carve-outs: (1) pure mechanical batch
-  tasks with no judgment surface (rename N symbols, regenerate a table);
-  (2) **read-only survey/audit workflows** over a wide surface — fan out
-  Explore agents to *gather* (band maps, milestone scouts, broad greps),
-  then **the orchestrator synthesizes** the findings personally. The agents
-  read and report; they never write code or commit understanding. See
-  §"Wide audits — use a survey workflow".
+- **Delegation** (`docs/PLAN.md` §7): mechanical batch work, broad searches, **read-only survey/audit fan-outs** and
+  `rd` drivers go to subagents; RE interpretation, parity adjudication and the synthesis that gets committed stay in
+  the main session. See §"Wide audits — use a survey workflow".
 - **Port build, tests and hooks run inside `nix develop`.** maximus also has
   native `python3` / `i686-w64-mingw32-gcc` / `wine`, which the rhost and IDA
   drivers (`tools/rhost/rhost.py`, `tools/ida/ida.py`) use directly; `frida`
@@ -42,63 +37,11 @@ Then work. The derived docs (`STATUS.md`, `port-ledger.*`, `port-frontier.md`)
 regenerate from `tools/gen_port_ledger.py` + `tools/gen_frontier.py` and are
 auto-staged by the pre-commit hook — never hand-edit them.
 
-## Stop-and-report points
+## Project gates
 
-The orchestrator should pause when:
-
-- A planning decision is needed (license, scope, format choice).
-- A risky action is about to happen (git commit, force-push, anything
-  destructive to `vendor/`).
-- A subsystem milestone is complete and the next milestone is a fresh
-  scope worth talking about.
-- The harness asks for visual confirmation (a side-by-side image is
-  generated; relay the path to the user).
-
-These are *natural* stop points — the user doesn't have to interrupt;
-the orchestrator pauses on its own and reports.
-
-### Suggest `/clear` at natural milestones
-
-The PROGRESS log + findings docs are the durable memory of this project;
-the conversation context is a working set that gets *bloated* by every
-file read of large decompiler dumps (the IDA export's `all_ida.c` alone is 12 MB).
-**At every natural stop-and-report point, suggest the user run `/clear`**
-if the just-finished milestone was a clean unit and the next milestone
-is a fresh scope.
-
-**Before suggesting `/clear`, update the plan for the next session** — add
-(or refresh) the "Next session — likely picks" list in the latest
-`PROGRESS.md` entry, and update `ROADMAP.md` if a milestone's status moved.
-The next session boots cold from exactly those two places plus `STATUS.md`,
-so the `/clear` is only safe once they point at the next move. *This is a
-standing instruction: every session ends by updating the plan, then
-suggesting a `/clear`.*
-
-The right phrasing is short:
-
-> Good stop point — this milestone is committed and documented in
-> PROGRESS.md / `docs/findings/<file>.md`, and the next picks are written
-> down. Consider `/clear` before starting the next subsystem so the context
-> doesn't carry the decompiler reads we just did.
-
-Why this works for OpenMare specifically:
-
-- Every session's findings land in `docs/findings/*.md` and a dated
-  PROGRESS entry, so the *next* session can pick up from cold by
-  reading the latest PROGRESS entries and the relevant findings doc.
-- Decompiler reads dominate context (one function dump is 5–50 KB, one
-  cross-reference grep can pull in 100s of KB). Without `/clear`
-  between subsystems, a 5-hour session can balloon to 200+ K tokens
-  of low-value scrollback.
-- The `ScheduleWakeup` / `/loop` machinery never carries context
-  across sessions anyway, so there's no harm in clearing.
-
-Skip the `/clear` suggestion when:
-
-- The current task is mid-flight (a hook is half-implemented, a test
-  is failing, a finding is partial).
-- The next planned step depends specifically on a fact just learned
-  this session that hasn't yet been committed to a doc.
+- Ask first: force-push, anything destructive to `vendor/`, a license / scope / format decision.
+- Visual confirmation: generate the side-by-side image and give the user its path.
+- End of session: the next picks go into the latest `PROGRESS.md` entry; update `ROADMAP.md` if a milestone moved.
 
 ## Commits
 
@@ -112,18 +55,11 @@ Conventions:
 
 - Use the user's global git identity (`headpats`). Never
   `git config --local user.email` something else.
-- **Every commit Claude makes must include a co-author trailer**:
-
-      Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-
-  Use a HEREDOC to pass the message so the trailer lands on its own line.
-  This is now **enforced** by the `commit-msg` git hook
-  (`tools/git-hooks/commit-msg`, wired via `core.hooksPath` in
-  `tools/setup.sh`): it appends the trailer if missing and rewrites any
-  stale `Claude Opus …` line to the current model. The model version lives in
-  exactly one place — that hook. The `pre-commit` hook also regenerates the
-  derived port ledger + frontier and runs the host test suite on C changes;
-  don't `--no-verify` past a red suite without saying why.
+- **Co-author trailer = the session's own exact model name**: export
+  `OPENMARE_AI_COAUTHOR='<Model Name> <noreply@anthropic.com>'` and the `commit-msg` hook
+  (`tools/git-hooks/commit-msg`, wired via `core.hooksPath` in `tools/setup.sh`) adds it; unset, the message is left
+  as written. Never write a model name you are not. The `pre-commit` hook also regenerates the derived port ledger +
+  frontier and runs the host test suite on C changes; don't `--no-verify` past a red suite without saying why.
 - Commit only what was asked. Never `git add -A` and sweep in stray files
   (we do this every session; stay disciplined).
 - Never `git push` unless the user explicitly asks.
@@ -146,8 +82,7 @@ each owning a coherent slice (an address band, a forward-path milestone, one
 search angle), each returning a *structured card* (use a schema). Then **you,
 the orchestrator, synthesize** the cards into the durable doc
 (`ROADMAP.md`, a findings doc, the frontier band table). The agents gather;
-the understanding-that-gets-committed is yours. This is the sanctioned
-exception to the no-subagents rule (see `PLAN.md` §7 and the TL;DR).
+the understanding-that-gets-committed is yours (`PLAN.md` §7).
 
 `tools/gen_port_ledger.py` derives `STATUS.md` + `port-ledger.*` from
 `functions.csv` + `FUN_` refs in `src/`; `tools/gen_frontier.py` derives
@@ -166,8 +101,8 @@ written down *once* where the next session finds it, never re-derived:
 - A function you confirmed is a no-op / thunk / dead path → say so in the
   finding so nobody ports it twice.
 
-The test: *"if I `/clear` now, will the next session have to re-read the same
-Ghidra functions to recover this?"* If yes, it isn't written down yet.
+The test: *"if this session ended now, would the next one have to re-read the same
+functions to recover this?"* If yes, it isn't written down yet.
 
 ## Note engine quirks as you find them
 
