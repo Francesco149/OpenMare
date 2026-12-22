@@ -4047,3 +4047,12 @@ right. Darkened areas therefore show a fine horizontal jitter of what lies below
 four bytes, sets an entry only for a good that is there (`0x6353c2` skips 0xff), and stores all four (`0x635409`). The state beside a 0xff is therefore
 whatever the stack held, and it goes into the save game with the record. It is compared only for goods that are there (`0x6353d7`). Two correct runs may
 differ in it: `rhs.py` `unset_bytes`.
+
+## 121. A battle collision takes the edge it hit from another function's stack frame
+
+`battle_collide_ships` (`0x608f70`) asks `0x60adbf` twice which edge of a hull was hit. That function stores the edge (`*a9`) only when the line from the other
+ship to the point of contact crosses an edge; otherwise the byte (`[esp+2Ch]`, `[esp+34h]`) keeps what stood there, and the collision uses it as an index: the
+push and the turn of the ships depend on it. What stands there is the frame of the last `battle_unit_avoid_box` (`0x60bcda`), which `battle_collide`
+(`0x608850`) calls from the same height: the low byte of its last pointer into the ship's table of directions, and of its radius (rd-sink-ship f12165: 0x6a). Called
+through `0x609ba0`, 32 bytes deeper, the slots fall on other variables and on a return address. The pointer's byte depends on where the ship was allocated.
+Reproduced: `p3_battle_stale` in `src/p3/p3rt.h`, kept by the three functions through `tools/port/fixes.py`.

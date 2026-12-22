@@ -137,26 +137,34 @@ static void span_free(region_t *r, uint32_t lo, uint32_t sz)
  * (rhost.c's stub around ___sbh_alloc_block).  Two runs' files: the first line whose size differs is another allocation, one where
  * only the pointer does follows another free (rhost.py corpus --port says which) */
 static FILE *g_al; static long g_aln;
-void rh_alloc_note(char kind, uint32_t size, uint32_t ptr, const uint32_t *esp)
+/* appends " < who" for the `depth` innermost return addresses at or above esp on the main stack (scanned: a stale one can be among them) */
+int rh_who(char *b, size_t n, const uint32_t *esp, int depth)
 {
     static struct { uint32_t eip; char *name; } memo[4096];
+    int o = 0, k = 0;
+    b[0] = 0;
+    if ((uint32_t)(uintptr_t)esp < RH_MAIN_STACK_LO || (uint32_t)(uintptr_t)esp >= RH_MAIN_STACK_HI) return 0;
+    for (int i = 0; i < 400 && k < depth && o < (int)n - 170 && (uint32_t)(uintptr_t)(esp + i) < RH_MAIN_STACK_HI; i++) {
+        uint32_t v = esp[i];
+        if (!rh_port_engine_code(v) || !rh_port_engine_code(v - 7)) continue;
+        const uint8_t *c = (const uint8_t *)(uintptr_t)v;
+        if (c[-5] != 0xE8 && !(c[-2] == 0xFF && (c[-1] & 0x38) == 0x10) && !(c[-3] == 0xFF && (c[-2] & 0xF8) == 0x50) && !(c[-6] == 0xFF && (c[-5] & 0x38) == 0x10)) continue;
+        uint32_t h = (v >> 1) & 4095;
+        if (memo[h].eip != v) { free(memo[h].name); memo[h].eip = v; memo[h].name = strdup(rh_port_near(v)); }
+        o += snprintf(b + o, n - (size_t)o, " < %s", memo[h].name); k++;
+    }
+    return o;
+}
+void rh_alloc_note(char kind, uint32_t size, uint32_t ptr, const uint32_t *esp)
+{
     static int busy;
     if (busy || g_aln > 3000000) return;
     busy = 1;
     if (!g_al) { char p[MAX_PATH]; snprintf(p, sizeof p, "%s\\allocs.txt", O.rundir); g_al = fopen(p, "w"); setvbuf(g_al, NULL, _IOFBF, 1 << 16); }
     if (!esp) esp = (const uint32_t *)(uintptr_t)rh_scrub_retail_esp();
-    char b[600]; int o = snprintf(b, sizeof b, "%c %u %08x f%u", kind, size, ptr, g_frame), k = 0;
-    if ((uint32_t)(uintptr_t)esp >= RH_MAIN_STACK_LO && (uint32_t)(uintptr_t)esp < RH_MAIN_STACK_HI)
-        for (int i = 0; i < 400 && k < 3 && (uint32_t)(uintptr_t)(esp + i) < RH_MAIN_STACK_HI; i++) {
-            uint32_t v = esp[i];
-            if (!rh_port_engine_code(v) || !rh_port_engine_code(v - 7)) continue;
-            const uint8_t *c = (const uint8_t *)(uintptr_t)v;
-            if (c[-5] != 0xE8 && !(c[-2] == 0xFF && (c[-1] & 0x38) == 0x10) && !(c[-3] == 0xFF && (c[-2] & 0xF8) == 0x50) && !(c[-6] == 0xFF && (c[-5] & 0x38) == 0x10)) continue;
-            uint32_t h = (v >> 1) & 4095;
-            if (memo[h].eip != v) { free(memo[h].name); memo[h].eip = v; memo[h].name = strdup(rh_port_near(v)); }
-            o += snprintf(b + o, sizeof b - (size_t)o, " < %s", memo[h].name); k++;
-        }
-    fprintf(g_al, "%s\n", b); g_aln++;
+    char b[700];
+    rh_who(b, sizeof b, esp, 3);
+    fprintf(g_al, "%c %u %08x f%u%s\n", kind, size, ptr, g_frame, b); g_aln++;
     busy = 0;
 }
 static void *arena_alloc1(uint32_t n, int zero);

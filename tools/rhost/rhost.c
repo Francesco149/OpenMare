@@ -737,6 +737,46 @@ static void engine_hooks_install(void)
     rh_entry_jmp(VA_SRAND, (void *)my_srand, 5);
     rh_log("hooks: present, srand at their entries\n");
 }
+/* --rng-log: "kind frame state-before < who < who .." per draw, in order.  c = the CRT's rand, g = rng_next (a generator object),
+ * b = battle_rand.  Goes in front of whatever stands at the entry (retail's code or the jmp to a port), so both runs log alike;
+ * rhost.py rngdiff reads two of them */
+static void __cdecl rng_note(int kind, uint32_t ecx, const uint32_t *esp)
+{
+    static FILE *f; static long n; static int busy;
+    if (busy || rh_in_fiber() || n > 6000000 || (uint32_t)(uintptr_t)esp < RH_MAIN_STACK_LO || (uint32_t)(uintptr_t)esp >= RH_MAIN_STACK_HI) return;
+    busy = 1;
+    if (!f) { char p[MAX_PATH]; snprintf(p, sizeof p, "%s\\rng.txt", O.rundir); f = fopen(p, "w"); setvbuf(f, NULL, _IOFBF, 1 << 16); }
+    uint32_t s = kind == 'c' ? rh_retail_rng() : kind == 'g' ? G32(ecx) : G32(ecx + 0xadc);
+    char b[1100];
+    rh_who(b, sizeof b, esp, 5);
+    fprintf(f, "%c f%u %08x%s\n", kind, g_frame, s, b); n++;
+    busy = 0;
+}
+static void rng_log_install(void)
+{
+    static const struct { uint32_t va; int len; char kind; uint8_t want; } R[] = {
+        { 0x639c03u, 5, 'c', 0xE8 }, { 0x46c350u, 7, 'g', 0x8B }, { 0x60d259u, 6, 'b', 0x8B } };
+    for (size_t i = 0; i < sizeof R / sizeof *R; i++) {
+        uint8_t *q = (uint8_t *)(uintptr_t)R[i].va;
+        uint32_t next = R[i].va + 5 + G32(R[i].va + 1);                     /* of an E8 / E9 */
+        if (q[0] != 0xE9 && q[0] != R[i].want) rh_fatal("rng-log: %08x does not start as expected", R[i].va);
+        uint8_t *body = q[0] == 0x8B ? make_trampoline(R[i].va, R[i].len) : NULL, *s = stub_page(), *p = s;
+        /* pushfd; pushad; lea eax,[esp+36]; push eax; push ecx; push kind; call rng_note; add esp,12; popad; popfd */
+        *p++ = 0x9C; *p++ = 0x60; *p++ = 0x8D; *p++ = 0x44; *p++ = 0x24; *p++ = 0x24; *p++ = 0x50; *p++ = 0x51;
+        *p++ = 0x6A; *p++ = (uint8_t)R[i].kind;
+        *p++ = 0xE8; *(int32_t *)p = (int32_t)((uint32_t)(uintptr_t)rng_note - ((uint32_t)(uintptr_t)p + 4)); p += 4;
+        *p++ = 0x83; *p++ = 0xC4; *p++ = 0x0C; *p++ = 0x61; *p++ = 0x9D;
+        uint32_t to = q[0] == 0xE9 ? next : (uint32_t)(uintptr_t)body;
+        if (q[0] == 0xE8) {                                                 /* rand: call _getptd, then its second instruction */
+            *p++ = 0xE8; *(int32_t *)p = (int32_t)(next - ((uint32_t)(uintptr_t)p + 4)); p += 4;
+            to = R[i].va + 5;
+        }
+        *p++ = 0xE9; *(int32_t *)p = (int32_t)(to - ((uint32_t)(uintptr_t)p + 4)); p += 4;
+        g_stub_top = (uint8_t *)(((uintptr_t)p + 15) & ~(uintptr_t)15);
+        rh_entry_jmp(R[i].va, s, 5);
+    }
+    rh_log("rng-log: rand, rng_next, battle_rand\n");
+}
 uint32_t rh_retail_rng(void)
 {
     uint32_t idx = G32(VA_TLSINDEX);
@@ -784,7 +824,7 @@ static void __cdecl pre_present(void)
     }
     if (O.oracle && g_frame == 2) { rh_oracle_run(O.oracle); finish("oracle"); return; }
     if (g_frame >= O.frames) finish("frames");
-    g_frame++;
+    g_frame++; rh_port_frame(g_frame);
     rh_thread_frame();
     rh_input_frame(g_frame);
     if (O.realtime) {
@@ -1025,6 +1065,7 @@ static void parse(int argc, char **argv)
         else if (!strcmp(a, "--shot-every")) O.shot_every = strtoul(ARG(), 0, 0);
         else if (!strcmp(a, "--fb-hash")) O.fb_hash = 1;
         else if (!strcmp(a, "--hash-every")) O.hash_every = strtoul(ARG(), 0, 0);
+        else if (!strcmp(a, "--shadow-from")) O.shadow_from = strtoul(ARG(), 0, 0);
         else if (!strcmp(a, "--log-every")) O.log_every = strtoul(ARG(), 0, 0);
         else if (!strcmp(a, "--tail")) O.tail = strtoul(ARG(), 0, 0);
         else if (!strcmp(a, "--hook")) O.hooks = ARG();
@@ -1051,6 +1092,7 @@ static void parse(int argc, char **argv)
         else if (!strcmp(a, "--log-files")) O.log_files = 1;
         else if (!strcmp(a, "--log-heap")) O.log_heap = 1;
         else if (!strcmp(a, "--alloc-log")) O.alloc_log = 1;
+        else if (!strcmp(a, "--rng-log")) O.rng_log = 1;
         else if (!strcmp(a, "--log-ext")) O.log_ext = 1;
         else if (!strcmp(a, "--log-load")) O.log_load = 1;
         else if (!strcmp(a, "--log-input")) O.log_input = 1;
@@ -1260,6 +1302,7 @@ int main(int argc, char **argv)
     load_volatile();
     rh_hooks_install();
     rh_port_install();
+    if (O.rng_log) rng_log_install();
     rh_hooks_install_defaults();
     host_stack_init();                               /* the main-loop coroutine (always: one code path for every run) */
     if (O.live) rh_live_install();
