@@ -4056,6 +4056,14 @@ push and the turn of the ships depend on it. What stands there was written by wh
 that depth of the stack below `battle_collide` (`0x608850`): mostly the last `battle_unit_avoid_box` (`0x60bcda`; the low byte of its last pointer into the ship's table of
 directions, which depends on where the ship was allocated, and of its radius: rd-sink-ship f12165, 0x6a), else `0x60a73c`, `0x60b357`, or `0x609ba0`, which calls the
 collision 32 bytes deeper (two more slots) and then tests for boarding: pushes and return addresses. An `avoid_box` that leaves early writes only the radius (rd-battle-won f7750).
-All writers, found by walking the machine code with `esp` followed: also shot hits (`0x603470`), damage (`0x61f96f`), `rand` and the sounds, and `0x61f02f` called directly.
+All writers, found by walking the machine code with `esp` followed (`battle_collide` and, 28 bytes deeper, `0x5ff8e0`, its caller in a battle at a town):
+- the boarding test `0x61f02f`, called directly by `battle_collide` for two enemies: `0x6212fb` below it pushes the unit's address and bl = 0x20, and the return address
+  0x6213d4 of its virtual call. No `avoid_box` follows when the ship wants to board, so the next collision reads these (rd-hideout-won f50299, 0x20 / 0xc0);
+- the push off the shore `0x600770` (towns): sines of its heading, in slots that depend on the heading and on whether the battle is watched;
+- a shot that hits (`0x603470`) ends with the shot's `delete`: -1 and the return address 0x64f7eb; a rock's damage (`0x61f96f`): its `this`;
+- only in a battle on screen or once a tower is hit: sounds (`0x595b00`), `rand`, smoke and splinters (`0x590610`), `0x60130b` with the events it runs (`0x4d85c0`).
+
 Reproduced: `p3_battle_stale` in `src/p3/p3rt.h`, kept by the ship-to-ship functions through `tools/port/fixes.py` and zero at the start of each sweep (`0x6197f0`), as in
-rhost. **Not modelled:** the writers after "also", and the sweeps run from a deeper caller, which find varying leftovers (33 of 4467 on the usual path differ too).
+rhost when a frame runs one tick. Measured at every collision, retail's bytes beside the port's (`--probe 608f70/8:..`, `--trap`): equal in 25,729 of 25,875 (rd-hideout-won) and
+14,540 of 15,030 (rd-battle-won). **Not modelled:** the last group of writers, and what a sweep finds when it does not start with zeros: several ticks in one frame (the first
+frame of a battle runs up to 105) leave each other their stack. It matters only when the hull test then crosses no edge; no scenario splits on it.

@@ -81,7 +81,23 @@ class Dump:
         if 0 <= side < 24 * 0x1024 and side % 0x1024 == 0x1014:                 # (0x6353c7), stored in any case (0x635409)
             goods = self.word(va - 4)
             return sum(1 << i for i in range(4) if goods >> 8 * i & 0xff == 0xff)
-        return 0
+        return sum(1 << i for i in range(4) if self.saved_wish(va + i))
+
+    def byte(self, va):
+        return self.word(va & ~3) >> 8 * (va & 3) & 0xff
+
+    def saved_wish(self, va):
+        """the same state in a town side's record of a save (0x6335a0: tick, town, mood, two bytes, four pairs {good, state}, ..): in the buffer
+        0x5472f0 writes, or what is left of it.  A record = the towns of its neighbours fit, every good is one, every wish has a state"""
+        if self.byte(va - 1) != 0xff:
+            return False
+        for k in range(4):
+            rec = va - 10 - 2 * k
+            town, pairs = self.byte(rec + 4), [(self.byte(rec + 9 + 2 * i), self.byte(rec + 10 + 2 * i)) for i in range(4)]
+            if town < 40 and all(g == 0xff or g < 24 and s <= 3 for g, s in pairs) and (
+                    self.byte(rec + 20 + 4) == town + 1 or town and self.byte(rec - 20 + 4) == town - 1):
+                return True
+        return False
 
     def is_thread_wnd(self, va):
         """the object in an entry {next, HWND, CWnd *} of MFC's handle map.  AfxBeginThread's entry (0x654153) attaches a CWnd that is one of its locals

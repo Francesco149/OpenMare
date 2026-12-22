@@ -11,7 +11,8 @@
  * What is compared: every dword of the retail modules' .data and of the heap arena (headless: also the DEV region, i.e. the
  * fake device's surfaces), the caller's stack above the arguments up to the stack's top, the return value by its kind, the
  * bytes popped, ebx / esi / edi / ebp (ecx / edx where callers count on them), x87 depth and control word, the virtual clock, the regions the CRT gives back.
- * Equal by rule: two values that both point into the stack (call-depth residue), a thunk and its function's VA, volatile.txt.
+ * Equal by rule: two values that both point into the stack (call-depth residue), a thunk and its function's VA, volatile.txt, and
+ * the bytes that retail itself copies from a local it never set (unset_bytes: field by field, as in rhs.py).
  * Rolled back but not compared: allocator tables, the Miles pool, handle numbers, open files' positions, rhost's host
  * tables and the wrapper's own .data, the dead stack below ESP (retail's is put back: its later uninitialized reads).
  *
@@ -380,7 +381,7 @@ void __cdecl shx_enter(void)
     resume(&g_in, r->va, g_fin);
 }
 
-static uint32_t g_ndiff, g_nresid; static char g_why[600]; static int g_wlen;
+static uint32_t g_ndiff, g_nresid, g_nunset; static char g_why[600]; static int g_wlen;
 static void note(const char *fmt, ...)
 {
     g_ndiff++;
@@ -388,13 +389,65 @@ static void note(const char *fmt, ...)
     va_list ap; va_start(ap, fmt); g_wlen += vsnprintf(g_why + g_wlen, sizeof g_why - (size_t)g_wlen, fmt, ap); va_end(ap);
 }
 static int in_stk(uint32_t v) { return v >= RH_MAIN_STACK_LO && v < RH_MAIN_STACK_HI; }
+/* the bytes of this dword (a mask) that retail stores without having set them: rhs.py's Dump.unset_bytes, is_string and is_view_z, which name the
+ * instructions; a rule belongs into both.  Neighbours are read from retail's copy of the block compared, else from memory */
+static uint32_t g_ub_va, g_ub_len; static const uint8_t *g_ub;
+static uint32_t ub_word(uint32_t a)
+{
+    if (a - g_ub_va < g_ub_len) return *(const uint32_t *)(g_ub + (a - g_ub_va));
+    MEMORY_BASIC_INFORMATION mi;
+    if (a & 3 || !VirtualQuery((void *)(uintptr_t)a, &mi, sizeof mi) || mi.State != MEM_COMMIT || mi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) return 0;
+    return *(const volatile uint32_t *)(uintptr_t)a;
+}
+static uint32_t ub_byte(uint32_t a) { return ub_word(a & ~3u) >> 8 * (a & 3) & 0xffu; }
+static int ub_view(uint32_t a) { uint32_t v = ub_word(a); return v >= 0x66c000u && v < 0x6b0000u; }          /* a view's vtable */
+static int ub_string(uint32_t a)     /* MSVC6's std::string {allocator (1 byte, never set), pointer, length, capacity} */
+{
+    uint32_t p = ub_word(a + 4), n = ub_word(a + 8), cap = ub_word(a + 12);
+    if (!p && !n && !cap) { uint32_t before = ub_word(a - 4); return before == 0x1f || before == 0x3f; }
+    return p >= 0x20000000u && p < 0x58000000u && n <= cap && cap < 0x1000000u && !ub_byte(p + n);
+}
+static int ub_wish(uint32_t a)       /* a town side's record in a save buffer (0x6335a0): the state of a wish the Prince does not have, quirk #120 */
+{
+    if (ub_byte(a - 1) != 0xff) return 0;
+    for (uint32_t k = 0; k < 4; k++) {
+        uint32_t rec = a - 10 - 2 * k, town = ub_byte(rec + 4), ok = town < 40;
+        for (uint32_t i = 0; i < 4 && ok; i++) { uint32_t g = ub_byte(rec + 9 + 2 * i), s = ub_byte(rec + 10 + 2 * i); ok = g == 0xff || (g < 24 && s <= 3); }
+        if (ok && (ub_byte(rec + 24) == town + 1 || (town && ub_byte(rec - 16) == town - 1))) return 1;
+    }
+    return 0;
+}
+static uint32_t unset_bytes(uint32_t a)
+{
+    if (ub_view(a - 0x1c) || ub_word(a - 0xf4) == 0x66e950u || ub_view(a - 0x34)) return 15;                  /* z of a view's position / size */
+    if (ub_word(a - 0x5bc) == 0x66bdd0u || ub_word(a - 0x5cc) == 0x66bdd0u) return 2;                         /* a dialog's options */
+    if (a == 0x6dd528u) return 3;                                                                             /* the ini cache's std::map */
+    if (a >= 0x6defb0u && a < 0x6defb0u + 16 * 0x2c && (a - 0x6defb0u) % 0x2c == 0x20) return 1;              /* expedition towns: a std::list */
+    if (ub_word(a - 0x15bc) == 0x6797e8u) return 1;                                                           /* the guild window: a std::vector */
+    uint32_t side = a - ub_word(0x6df270u), m = 0;
+    if (side < 24 * 0x1024u && side % 0x1024u == 0x1014) {                                                    /* the state of a wish without a good */
+        for (int i = 0; i < 4; i++) if (ub_byte(a - 4 + (uint32_t)i) == 0xff) m |= 1u << i;
+        return m;
+    }
+    if (ub_string(a)) return 1;
+    for (uint32_t i = 0; i < 4; i++) if (ub_wish(a + i)) m |= 1u << i;
+    return m;
+}
+static int unset_only(uint32_t a, uint32_t retail, uint32_t port)
+{
+    uint32_t m = unset_bytes(a), d = retail ^ port;
+    for (int i = 0; i < 4; i++) if (d >> 8 * i & 0xff && !(m >> i & 1)) return 0;
+    return 1;
+}
 static void cmp_block(uint32_t va, const uint8_t *retail, const uint8_t *port, uint32_t len)
 {
     if (!memcmp(retail, port, len)) return;
     const uint32_t *a = (const uint32_t *)retail, *b = (const uint32_t *)port;
+    g_ub_va = va; g_ub = retail; g_ub_len = len & ~3u;
     for (uint32_t k = 0; k < len / 4; k++) {
         if (a[k] == b[k]) continue;
         if ((in_stk(a[k]) && in_stk(b[k])) || rh_port_unthunk(a[k]) == rh_port_unthunk(b[k]) || rh_state_is_volatile(va + 4 * k)) { g_nresid++; continue; }
+        if (!in_stk(va) && unset_only(va + 4 * k, a[k], b[k])) { g_nresid++; g_nunset++; continue; }
         note(" %08x r%08x/p%08x", va + 4 * k, a[k], b[k]);
     }
 }
