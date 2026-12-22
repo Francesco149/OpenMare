@@ -362,6 +362,96 @@ class Fn:
                 for c in n:
                     writes(c)
         writes(self.r["body"])
+        self.written = written
+        # an assignment that also reads (`v31 += v31 / 5`) does not make a local's first value
+        first = set()
+
+        def firsts(n):
+            if isinstance(n, list):
+                if len(n) >= 4 and n[0] == "asg":
+                    x = n[3]
+                    while isinstance(x, list) and x and x[0] in ("memref", "idx", "cast", "call"):
+                        x = (x[4] or [None])[0] if x[0] == "call" else x[3]
+                    if isinstance(x, list) and x and x[0] == "var" and not (n[3][0] == "var" and reads(n[4], x[3])):
+                        first.add(x[3])
+                for c in n:
+                    firsts(c)
+
+        def reads(n, i):
+            return isinstance(n, list) and (len(n) == 4 and n[0] == "var" and n[3] == i or any(reads(c, i) for c in n))
+        firsts(self.r["body"])
+        # the address of a scalar that is indexed or walked: an array the decompiler saw only the first elements of.  It may reach every
+        # local behind it
+        walked = set()
+
+        def walks(n):
+            if not isinstance(n, list):
+                return
+            if len(n) >= 5 and n[0] in ("add", "sub", "idx", "asg", "asgadd"):
+                for a, b in ((n[3], n[4]), (n[4], n[3])):
+                    while a[0] == "cast":
+                        a = a[3]
+                    if a[0] != "ref" or n[0] != "asg" and b[0] == "num" or n[0] == "asg" and (a is n[3] or b[0] != "var" or b[3] not in stepped):
+                        continue
+                    q = a[3]
+                    if q[0] == "var" and T.k(self.lv[q[3]]["t"]) not in ("struct", "union", "arr"):
+                        walked.add(q[3])
+            for c in n:
+                walks(c)
+        stepped = set()
+
+        def steps(n):
+            if isinstance(n, list):
+                if len(n) >= 4 and n[0] in ("preinc", "postinc", "asgadd", "predec", "postdec", "asgsub") and n[3][0] == "var":
+                    stepped.add(n[3][3])
+                for c in n:
+                    steps(c)
+        steps(self.r["body"])
+        walks(self.r["body"])
+        # and below it: `v28[2 * i - 1]`, `*(p - 9)` with p = &v29 read the locals in front of the one that is named
+        low, starts = collections.Counter(), collections.defaultdict(set)
+
+        def bare(a):
+            while a[0] == "cast":
+                a = a[3]
+            return a
+
+        def below(n):
+            """the constant an index takes off"""
+            n = bare(n)
+            if n[0] == "num":
+                v = n[3] & 0xffffffff
+                return (1 << 32) - v if v >> 31 else 0
+            if n[0] == "sub" and bare(n[4])[0] == "num":
+                return bare(n[4])[3]
+            if n[0] == "add" and bare(n[4])[0] == "num":
+                return below(n[4])
+            return 0
+
+        def origins(n):
+            if isinstance(n, list):
+                if len(n) >= 5 and n[0] == "asg" and n[3][0] == "var":
+                    a = bare(n[4])
+                    a = a[3] if a[0] == "ref" else a
+                    if a[0] == "var" and (a is not bare(n[4]) or T.k(self.lv[a[3]]["t"]) == "arr"):
+                        starts[n[3][3]].add(a[3])
+                for c in n:
+                    origins(c)
+
+        def lows(n):
+            if isinstance(n, list):
+                if len(n) >= 5 and n[0] in ("idx", "sub"):
+                    a = bare(n[3])
+                    k = below(n[4]) if n[0] == "idx" else bare(n[4])[3] if bare(n[4])[0] == "num" else 0
+                    if a[0] == "var" and 0 < k < 4096:
+                        t = T.T[n[3][2]] if n[3][2] >= 0 else {}
+                        k *= max(T.sz(t.get("to", t.get("of", -1))), 1) if t.get("k") in ("ptr", "arr") else 1
+                        for i in ([a[3]] if T.k(self.lv[a[3]]["t"]) == "arr" else starts[a[3]]):
+                            low[i] = max(low[i], k)
+                for c in n:
+                    lows(c)
+        origins(self.r["body"])
+        lows(self.r["body"])
         # a callee takes a bigger structure than the local declared at that place: what lies behind the local belongs to it
         room = collections.Counter()
 
@@ -380,11 +470,12 @@ class Fn:
                 for c in n:
                     rooms(c)
         rooms(self.r["body"])
-        orphan = {i for i, v in enumerate(self.lv) if "stk" in v and not v.get("arg") and self.used[i] and i not in written and i not in esc}
+        orphan = {i for i, v in enumerate(self.lv) if "stk" in v and not v.get("arg") and self.used[i] and i not in first and i not in esc}
         self.frame = {}          # var index -> "fr.name"
         self.clusters = []
         stk = sorted((v["stk"], i) for i, v in enumerate(self.lv) if "stk" in v and not v.get("arg") and v["n"] != "retaddr")
         args = sorted((v["stk"], i) for i, v in enumerate(self.lv) if "stk" in v and v.get("arg"))
+        homes = args[0][0] if args else 1 << 30      # from here on: the arguments' own places, reused for locals
         for group, isarg in ((stk, 0), (args, 1)):
             k, taken = 0, set()
             while k < len(group):
@@ -395,7 +486,7 @@ class Fn:
                     continue
                 run, end = [(o, i)], o + max(self.size(i), 1, room[i])
                 j = k + 1
-                while j < len(group) and group[j][0] <= end + 3:
+                while j < len(group) and (group[j][0] <= end + 3 or not isarg and group[j][0] < homes and any(x[1] in walked for x in run)):
                     run.append(group[j])
                     end = max(end, group[j][0] + max(self.size(group[j][1]), 1, room[group[j][1]]))
                     j += 1
@@ -406,15 +497,17 @@ class Fn:
                         end = max([end] + [x[0] + max(self.size(x[1]), 1) for x in group[j:m + 1]])
                         j = m + 1
                     m += 1
-                # variables below the escaping one that overlap it
+                # variables below the escaping one that overlap it, or that a negative index reaches
                 b = k - 1
-                while b >= 0 and group[b][0] + self.size(group[b][1]) > o and group[b][1] not in taken:
+                least = min(x - low[y] for x, y in run)
+                while b >= 0 and group[b][0] + self.size(group[b][1]) > min(o, least) and group[b][1] not in taken:
                     run.insert(0, group[b])
                     b -= 1
                 # the frame goes on behind it with nothing the tree names: what a callee fills through this address (a third coordinate
                 # nobody reads) lands there in retail, and in the port's other variables unless the room up to the next local is kept
                 if not isarg:
-                    end = max(end, group[j][0] if j < len(group) else max(self.r.get("frsize", 0), end + 16))
+                    # (without arguments the return address is not known: frsize leaves out the saved registers and pushed arguments)
+                    end = max(end, group[j][0] if j < len(group) and group[j][0] < homes else max(homes if args else self.r.get("frsize", 0) + 64, end + 16))
                 if len(run) > 1 or end > o + max(self.size(i), 1):
                     taken |= {x[1] for x in run}
                     self.clusters.append((run, end, isarg))
@@ -812,6 +905,12 @@ class Fn:
         return ("%s%s%s" % (t[0], "->" if e[0] == "memptr" else ".", n), 15, nt)
 
     def assign(self, e):
+        if e[0] == "asg" and e[3][0] == "var" and self.objvar.get(e[3][3]):
+            r = self.assign_(e)
+            return ("ob%d = (void *)%s, %s" % (e[3][3], self.p(self.e(self.object_of(e[4])), 14), self.p(r, 1)), 1, r[2])
+        return self.assign_(e)
+
+    def assign_(self, e):
         op, x, y = e[0], e[3], e[4]
         ty = self.ty
         c = ASG[op]
@@ -993,9 +1092,96 @@ class Fn:
         return ("(%sint%d_t)%s" % ("u" if sign else "", 8 * k[1], self.p(t, 14)), 14, ("i", k[1], sign))
 
     # ---- calls
+    @staticmethod
+    def nocast(q):
+        while q[0] == "cast":
+            q = q[3]
+        return q
+
+    def table_of(self, x):
+        """the vtable of a virtual call's callee: `*(T + 70h)` → T"""
+        x = self.nocast(x)
+        if x[0] == "memref":                                         # T[1].member
+            while x[0] in ("memref", "idx"):
+                x = self.nocast(x[3])
+            return x if x[0] == "var" else None
+        if x[0] not in ("ptr", "memptr"):
+            return None
+        y = self.nocast(x[3])
+        if x[0] == "ptr" and y[0] in ("add", "idx") and self.nocast(y[4])[0] == "num":
+            y = self.nocast(y[3])
+        return y
+
+    def object_of(self, y):
+        """whose vtable is it?  `*X` → X, the expression whose value is in ecx; None = cannot tell"""
+        y = self.nocast(y)
+        if y[0] == "ptr" or y[0] == "memptr" and y[4] == 0:
+            return y[3]
+        if y[0] == "idx" and self.nocast(y[4])[0] == "num" and self.nocast(y[4])[3] == 0 and self.ty.k(y[3][2]) == "ptr":
+            return y[3]
+        if y[0] in ("memref", "obj", "memptr", "idx"):               # the table's address stored in a named place: the object starts there
+            return ["ref", y[1], -1, y]
+        return None
+
+    def lost(self, e):
+        """is this a call through a pointer without its `this` (no argument at all, or a register variable nobody set)?"""
+        x, args = self.nocast(e[3]), e[4]
+        if x[0] in ("helper", "obj") or len(args) > 1:
+            return False
+        if args:
+            a = self.nocast(args[0])
+            return a[0] == "var" and a[3] not in self.written and a[3] not in self.esc and a[3] not in self.r["argidx"] and "reg" in self.lv[a[3]]
+        return True
+
+    def lost_objects(self):
+        """vtables such a call has in a variable: the object is noted where the variable is set (`v = *X`)"""
+        self.objvar = {}
+        want = set()
+
+        def walk(n, f):
+            if isinstance(n, list):
+                f(n)
+                for c in n:
+                    walk(c, f)
+
+        def calls(n):
+            if len(n) >= 7 and n[0] == "call" and self.lost(n):
+                y = self.table_of(n[3])
+                if y and y[0] == "var" and self.ty.k(self.lv[y[3]]["t"]) not in ("struct", "union", "arr"):
+                    want.add(y[3])
+
+        def sets(n):
+            if len(n) >= 5 and n[0] == "asg" and n[3][0] == "var" and n[3][3] in want:
+                o = self.object_of(n[4])
+                ok = o is not None and not self.has(o, self.WRITES)
+                self.objvar[n[3][3]] = self.objvar.get(n[3][3], True) and ok
+        walk(self.r["body"], calls)
+        if want:
+            walk(self.r["body"], sets)
+
+    def lost_this(self, e):
+        """a call through a vtable whose `this` the decompiler dropped, or took for a variable nobody set"""
+        if not self.lost(e):
+            return None
+        x, ty = e[3], self.ty
+        y = self.table_of(x)
+        if y is not None and y[0] == "var" and self.objvar.get(y[3]):
+            t = ("ob%d" % y[3], 16, ("p", 4, 1))
+        else:
+            o = self.object_of(y) if y is not None and y[0] != "var" else None
+            if o is None or self.has(o, self.WRITES):
+                self.issue("virtual call without an object", hex(e[1]))
+                return None
+            t = self.e(o)
+        r = ty.decl(e[2], "(THISCALL *)(void *)") if ty.k(e[2]) != "ptr" or ty.k(ty.T[e[2]]["to"]) != "func" else "void *(THISCALL *)(void *)"
+        return ("((%s)%s)((void *)%s)" % (r, self.p(self.e(x), 14), self.p(t, 14)), 15, ty.scalar(e[2]))
+
     def call(self, e):
         x, args = e[3], e[4]
         ty = self.ty
+        v = self.lost_this(e)
+        if v:
+            return v
         if x[0] == "helper":
             h = self.helper(e)
             if ty.scalar(e[2])[0] == "p" and x[3] in ("NtCurrentTeb", "alloca"):
@@ -1280,6 +1466,7 @@ class Fn:
         ft = r["type"]
         f = ty.T[ft]
         self.rett = f.get("ret", -1)
+        self.lost_objects()
         body = self.s(r["body"], "    ")
         args, seen = [], set()
         stackbytes = 0
@@ -1308,6 +1495,7 @@ class Fn:
                 self.issue("retaddr")
             q = " = {0}" if False else ""
             dec.append("    %s%s;" % (ty.decl(v["t"], self.vn[i]), q))
+        dec += ["    void *ob%d;      /* the object of the vtable %s */" % (i, self.vn[i]) for i, ok in sorted(self.objvar.items()) if ok]
         doc = self.db.doc.get(self.va, "")
         c = "/* %#x%s */" % (self.va, " — " + doc if doc else "")
         pop = stackbytes if cc in (0x80, 0x50, 0x70, 0x60) else -1

@@ -10,12 +10,12 @@
 | held back: retail's code runs | 25 | 27,839 | 1.2 % |
 | no syntax tree from the decompiler | 4 | 594 | 0.0 % |
 | reached by the corpus (retail coverage) | 4428 | 1,875,926 | 82.7 % |
-| compared with retail in shadow | 1905 | 308,794 | 13.6 % |
-| … clean | 1882 | 295,187 | 13.0 % |
-| … diverged | 23 | 13,607 | 0.6 % |
-| reached in shadow, never compared | 323 | 67,293 | 3.0 % |
+| compared with retail in shadow | 1896 | 305,532 | 13.5 % |
+| … clean | 1876 | 294,145 | 13.0 % |
+| … diverged | 20 | 11,387 | 0.5 % |
+| reached in shadow, never compared | 322 | 67,248 | 3.0 % |
 | clean under replace | 0 | 0 | 0.0 % |
-| passes in the emulator (lockstep) | 5300 | 714,571 | 31.5 % |
+| passes in the emulator (lockstep) | 5282 | 708,715 | 31.3 % |
 | mismatches in the emulator | 99 | 43,831 | 1.9 % |
 | unsupported by the emulator | 140 | 39,248 | 1.7 % |
 | named in kb/ | 5759 | 2,048,312 | 90.3 % |
@@ -24,7 +24,7 @@
 
 Coverage did not trap 848 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 833, replace 0, emulator 1562.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 843, replace 0, emulator 1580.
 
 No passing `corpus --check --port replace:all` batch is on record yet.
 
@@ -77,7 +77,7 @@ Counts of functions; KB = code bytes / 1000.
 | ui_ship_list | 25 | 56 | 56 | 0 | 33 | 6 | 6 | 0 | 0 | 32 | 39 | 39 | 9 |
 | ui_side_menu_build | 15 | 25 | 25 | 0 | 21 | 4 | 4 | 0 | 0 | 15 | 24 | 24 | 12 |
 | ui_side_menu_info | 44 | 28 | 28 | 0 | 21 | 9 | 8 | 1 | 0 | 19 | 26 | 26 | 12 |
-| ui_side_menu_ship | 62 | 95 | 92 | 2 | 71 | 16 | 15 | 1 | 0 | 41 | 43 | 43 | 15 |
+| ui_side_menu_ship | 62 | 95 | 92 | 2 | 71 | 15 | 15 | 0 | 0 | 40 | 43 | 43 | 15 |
 | ui_side_menu_statistics | 6 | 23 | 23 | 0 | 17 | 4 | 4 | 0 | 0 | 17 | 22 | 22 | 11 |
 | ui_new_game_screen | 16 | 24 | 24 | 0 | 13 | 4 | 4 | 0 | 0 | 14 | 19 | 19 | 8 |
 | ui_start_town_screen | 11 | 37 | 36 | 1 | 12 | 8 | 8 | 0 | 0 | 28 | 28 | 28 | 7 |
@@ -87,7 +87,7 @@ Counts of functions; KB = code bytes / 1000.
 | gfx_animation | 9 | 61 | 61 | 0 | 33 | 17 | 16 | 1 | 0 | 48 | 35 | 35 | 9 |
 | ui_buttons_basic | 6 | 74 | 74 | 0 | 27 | 18 | 18 | 0 | 0 | 66 | 54 | 54 | 18 |
 | ui_texture_button | 3 | 29 | 29 | 0 | 3 | 3 | 3 | 0 | 0 | 24 | 15 | 15 | 0 |
-| ui_view | 5 | 89 | 89 | 0 | 51 | 41 | 41 | 0 | 0 | 77 | 76 | 76 | 34 |
+| ui_view | 5 | 89 | 89 | 0 | 51 | 40 | 40 | 0 | 0 | 76 | 76 | 76 | 34 |
 | gfx_texture_cache | 7 | 53 | 53 | 0 | 22 | 14 | 14 | 0 | 0 | 45 | 31 | 31 | 0 |
 | ui_screen | 16 | 101 | 101 | 0 | 53 | 27 | 25 | 2 | 0 | 77 | 80 | 80 | 26 |
 | ui_screen_list | 4 | 49 | 49 | 0 | 28 | 14 | 14 | 0 | 0 | 42 | 37 | 37 | 0 |
@@ -101,7 +101,7 @@ Counts of functions; KB = code bytes / 1000.
 | ui_viper_edit | 12 | 96 | 96 | 0 | 31 | 20 | 20 | 0 | 0 | 78 | 61 | 61 | 24 |
 | ui_viper_list | 18 | 95 | 95 | 0 | 10 | 8 | 8 | 0 | 0 | 74 | 46 | 46 | 14 |
 | ui_viper_slider | 11 | 64 | 63 | 1 | 22 | 11 | 11 | 0 | 0 | 53 | 44 | 44 | 14 |
-| ui_viper_text | 5 | 44 | 44 | 0 | 27 | 20 | 20 | 0 | 0 | 39 | 30 | 30 | 9 |
+| ui_viper_text | 5 | 44 | 44 | 0 | 27 | 17 | 17 | 0 | 0 | 35 | 30 | 30 | 9 |
 | econ_businesses | 6 | 15 | 15 | 0 | 12 | 9 | 9 | 0 | 0 | 14 | 9 | 9 | 11 |
 | trade_route | 6 | 18 | 18 | 0 | 12 | 7 | 7 | 0 | 0 | 15 | 14 | 14 | 13 |
 | chronicle | 7 | 36 | 36 | 0 | 22 | 9 | 9 | 0 | 0 | 28 | 19 | 19 | 21 |
@@ -136,13 +136,13 @@ Counts of functions; KB = code bytes / 1000.
 | net_queue | 23 | 56 | 56 | 0 | 35 | 13 | 13 | 0 | 0 | 34 | 52 | 52 | 18 |
 | save_game | 10 | 36 | 36 | 0 | 14 | 10 | 10 | 0 | 0 | 26 | 30 | 30 | 15 |
 | archive_file | 8 | 43 | 43 | 0 | 34 | 31 | 31 | 0 | 0 | 43 | 36 | 36 | 7 |
-| sprite_base | 13 | 97 | 96 | 1 | 75 | 50 | 50 | 0 | 0 | 85 | 81 | 81 | 24 |
-| sprite_buildings_a | 24 | 267 | 265 | 0 | 178 | 92 | 92 | 0 | 0 | 223 | 228 | 228 | 65 |
-| creature_base | 14 | 78 | 78 | 0 | 59 | 44 | 44 | 0 | 0 | 70 | 60 | 60 | 13 |
+| sprite_base | 13 | 97 | 96 | 1 | 75 | 49 | 49 | 0 | 0 | 84 | 81 | 81 | 24 |
+| sprite_buildings_a | 24 | 267 | 265 | 0 | 178 | 92 | 92 | 0 | 0 | 222 | 228 | 228 | 65 |
+| creature_base | 14 | 78 | 78 | 0 | 59 | 43 | 43 | 0 | 0 | 67 | 60 | 60 | 13 |
 | creature_walker | 26 | 59 | 59 | 0 | 40 | 22 | 21 | 1 | 0 | 43 | 49 | 49 | 7 |
-| creatures_a | 47 | 328 | 328 | 0 | 208 | 111 | 108 | 3 | 0 | 292 | 305 | 305 | 93 |
-| creatures_j | 29 | 215 | 215 | 0 | 114 | 53 | 52 | 1 | 0 | 202 | 194 | 194 | 64 |
-| creatures_s | 39 | 201 | 201 | 0 | 126 | 58 | 56 | 2 | 0 | 176 | 184 | 184 | 69 |
+| creatures_a | 47 | 328 | 328 | 0 | 208 | 110 | 108 | 2 | 0 | 291 | 305 | 305 | 93 |
+| creatures_j | 29 | 215 | 215 | 0 | 114 | 53 | 52 | 1 | 0 | 201 | 194 | 194 | 64 |
+| creatures_s | 39 | 201 | 201 | 0 | 126 | 57 | 56 | 1 | 0 | 171 | 184 | 184 | 69 |
 | sprite_buildings_b | 17 | 241 | 240 | 1 | 156 | 76 | 76 | 0 | 0 | 194 | 212 | 212 | 72 |
 | gfx_frame_sets | 7 | 64 | 64 | 0 | 46 | 31 | 30 | 1 | 0 | 55 | 47 | 47 | 0 |
 | ui_town_view | 42 | 78 | 76 | 2 | 60 | 20 | 20 | 0 | 0 | 35 | 74 | 74 | 10 |
@@ -177,13 +177,12 @@ Counts of functions; KB = code bytes / 1000.
 | siege | 31 | 28 | 28 | 0 | 25 | 0 | 0 | 0 | 0 | 16 | 26 | 26 | 14 |
 | siege_paths | 5 | 3 | 3 | 0 | 3 | 0 | 0 | 0 | 0 | 2 | 3 | 3 | 2 |
 
-## Diverged in shadow (23)
+## Diverged in shadow (20)
 
 | va | function | module | class |
 |---|---|---|---|
 | 42bb20 | ui_game_screen_add_letter_notice | ui_game_screen | state |
 | 47d2f0 | ui_menu_info_roll_open | ui_side_menu_info | state |
-| 4877d0 | ui_menu_ship_reset | ui_side_menu_ship | crash |
 | 4aafa0 | sub_4AAFA0 | ui_trade_window | ret |
 | 4ad530 | anim2d_draw_at_origin | gfx_animation | crash |
 | 4b5c20 | ui_screen_set_hover_child | ui_screen | ret |
@@ -193,10 +192,8 @@ Counts of functions; KB = code bytes / 1000.
 | 55ffc0 | creature_soldier_on_sequence_end | creature_walker | ret |
 | 564410 | creature_bird_on_sequence_end | creatures_a | ret |
 | 56ae30 | creature_ship_reset | creatures_a | ret |
-| 56b980 | creature_ship_draw | creatures_a | crash |
 | 5759b0 | creature_rain_draw | creatures_j | state |
 | 577cb0 | creature_swordsman_on_sequence_end | creatures_s | ret |
-| 579b80 | creature_effect_draw | creatures_s | crash |
 | 585900 | sprite_overlays_step | gfx_frame_sets | ret |
 | 591c50 | town_view_draw_shadows | ui_town_view_draw | state |
 | 5a2da0 | ui_menu_bank_close | ui_menus_a | ret |

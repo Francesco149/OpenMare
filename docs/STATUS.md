@@ -2,7 +2,7 @@
 
 > **DERIVED FILE** — `python3 tools/gen_port_ledger.py` (the pre-commit hook runs it). Do not edit.
 
-**Emitted: 7102 of 7131 engine functions. Clean in shadow: 1882 (13.0 % of the code bytes), diverged: 23. Clean under replace: 0. Passing in the emulator: 5300 (31.5 %).**
+**Emitted: 7102 of 7131 engine functions. Clean in shadow: 1876 (13.0 % of the code bytes), diverged: 20. Clean under replace: 0. Passing in the emulator: 5282 (31.3 %).**
 
 ## The generated port (`Patrician3.exe`, engine = below 0x630000)
 
@@ -16,12 +16,12 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 | held back: retail's code runs | 25 | 27,839 | 1.2 % |
 | no syntax tree from the decompiler | 4 | 594 | 0.0 % |
 | reached by the corpus (retail coverage) | 4428 | 1,875,926 | 82.7 % |
-| compared with retail in shadow | 1905 | 308,794 | 13.6 % |
-| … clean | 1882 | 295,187 | 13.0 % |
-| … diverged | 23 | 13,607 | 0.6 % |
-| reached in shadow, never compared | 323 | 67,293 | 3.0 % |
+| compared with retail in shadow | 1896 | 305,532 | 13.5 % |
+| … clean | 1876 | 294,145 | 13.0 % |
+| … diverged | 20 | 11,387 | 0.5 % |
+| reached in shadow, never compared | 322 | 67,248 | 3.0 % |
 | clean under replace | 0 | 0 | 0.0 % |
-| passes in the emulator (lockstep) | 5300 | 714,571 | 31.5 % |
+| passes in the emulator (lockstep) | 5282 | 708,715 | 31.3 % |
 | mismatches in the emulator | 99 | 43,831 | 1.9 % |
 | unsupported by the emulator | 140 | 39,248 | 1.7 % |
 | named in kb/ | 5759 | 2,048,312 | 90.3 % |
@@ -30,7 +30,7 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 
 Coverage did not trap 848 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 833, replace 0, emulator 1562.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 843, replace 0, emulator 1580.
 
 No passing `corpus --check --port replace:all` batch is on record yet.
 
