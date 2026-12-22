@@ -224,7 +224,7 @@ def make_meta(src, key, out):
         if b is not None:
             trees.append((b, r["lvars"]))
     import emit
-    db = argparse.Namespace(F=F, T=T, target="p3")          # register arguments the decompiler imagined: out here as in the C
+    db = argparse.Namespace(F=F, T=T, target="p3", lib=lambda: emit.LIB["p3"])          # register arguments the decompiler imagined: out here as in the C
     emit.DB.conventions(db)
     for b, lv in trees:
         walk(b, lv)

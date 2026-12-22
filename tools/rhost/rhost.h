@@ -74,6 +74,7 @@ typedef struct {
     int quiet;                  /* window off-screen, never activated, no taskbar button (default) */
     int show_at, show_x, show_y; /* --show-at X,Y: the --show window's position (default: top centre of the real screen) */
     int no_arena, no_overlay, no_fiber, no_scrub, no_mfc_hash_fix, no_uninit_fix, fb_hash;
+    int alloc_log;                   /* --alloc-log: every allocation and who asked for it → <rundir>\allocs.txt */
     int log_files, log_heap, log_ext, log_load, log_input, log_miles, log_thread, log_win;
     const char *coverage;
     const char *hooks;          /* hook spec, see rh_hooks.c */
@@ -139,6 +140,7 @@ void rh_heap_install(void);
 extern int rh_heap_zero_alloc;
 int  rh_heap_ranges(uint32_t (*out)[2], int max);
 void rh_heap_stats(char *buf, size_t n);
+void rh_alloc_note(char kind, uint32_t size, uint32_t ptr, const uint32_t *esp);   /* --alloc-log; esp = NULL: the external call going on */
 int  rh_is_det_addr(uint32_t v);   /* image / host / arena: deterministic address space */
 void *rh_heap_meta_save(void);
 void rh_heap_meta_restore(void *m);
@@ -286,7 +288,7 @@ void rh_input_finish(void);
 const char *rh_input_status(void);
 
 /* rh_state.c */
-typedef struct { uint64_t full, semantic; uint32_t masked, ranges, bytes; } rh_hash_t;
+typedef struct { uint64_t full, semantic, cmp; uint32_t masked, ranges, bytes; } rh_hash_t;
 void rh_state_hash(rh_hash_t *h);
 int  rh_state_dump(const char *path);
 void rh_state_volatile_add(uint32_t va);
@@ -306,6 +308,7 @@ void *rh_scrub_forward(void *fn);        /* an external function retail-stack co
 void rh_scrub_state_save(uint32_t s[3]);
 void rh_scrub_state_restore(const uint32_t s[3]);
 int rh_scrub_describe(char *b, int n);    /* --trap: the scrub frames (forward ret addresses, reverse entries) */
+uint32_t rh_scrub_retail_esp(void);      /* retail's esp in the innermost external call, 0 = none */
 void rh_scrub_here(void);                /* zero the dead retail stack below the caller */
 extern volatile uint32_t *const rh_scrub_systop_p;   /* the system stack's live top (switch below it) */
 long rh_scrub_thunks(void);
@@ -342,6 +345,7 @@ void rh_shx_decommitted(uint32_t lo, uint32_t hi);
 void rh_shx_watch(void);
 uint32_t rh_shx_progress(void);
 void rh_shx_stalled(void);
+int  rh_port_engine_code(uint32_t v);     /* in a module's own code (not its static MFC / CRT) or in a port function */
 int  rh_port_in_code(uint32_t eip);
 const char *rh_port_near(uint32_t eip);
 void rh_shx_effect(const char *what);    /* an effect that must not happen twice: ends the compare (does not return in the port's run) */

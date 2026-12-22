@@ -636,6 +636,12 @@ static const struct { const char *mod; uint32_t ida_base, va; } SBH_ALLOC[] = { 
     { "Archiver.dll", 0x10000000u, 0x1000a406u }, { "AIM.dll", 0x10000000u, 0x10014991u }, { "VTO.dll", 0x10000000u, 0x10007bdbu },
 };
 static int g_uninit_on;
+static void __cdecl sbh_note(uint32_t size, uint32_t ptr)
+{
+    const uint32_t *sp = &size;
+    __asm__("" : "+r"(sp));
+    rh_alloc_note('s', size, ptr, sp + 10);          /* past size, ptr and the pushad: the stub's return address */
+}
 void rh_uninit_on_map(const rh_mod_t *m)
 {
     if (!g_uninit_on || m->wrapper) return;
@@ -655,6 +661,11 @@ void rh_uninit_on_map(const rh_mod_t *m)
         *p++ = 0xFF; *p++ = 0x74; *p++ = 0x24; *p++ = 0x04;
         *p++ = 0xE8; *(int32_t *)p = (int32_t)((uint32_t)(uintptr_t)body - ((uint32_t)(uintptr_t)p + 4)); p += 4;
         *p++ = 0x83; *p++ = 0xC4; *p++ = 0x04;
+        if (O.alloc_log) {                          /* pushad; push eax; push [esp+40]; call sbh_note; add esp,8; popad */
+            *p++ = 0x60; *p++ = 0x50; *p++ = 0xFF; *p++ = 0x74; *p++ = 0x24; *p++ = 0x28;
+            *p++ = 0xE8; *(int32_t *)p = (int32_t)((uint32_t)(uintptr_t)sbh_note - ((uint32_t)(uintptr_t)p + 4)); p += 4;
+            *p++ = 0x83; *p++ = 0xC4; *p++ = 0x08; *p++ = 0x61;
+        }
         *p++ = 0x85; *p++ = 0xC0;
         *p++ = 0x74; *p++ = 20;
         *p++ = 0x57; *p++ = 0x51; *p++ = 0x89; *p++ = 0xC7;
@@ -767,8 +778,8 @@ static void __cdecl pre_present(void)
         rh_hash_t h; rh_state_hash(&h);
         char fb[48] = "";
         if (O.fb_hash) snprintf(fb, sizeof fb, " fb=%016llx", (unsigned long long)g_fb_chain);
-        rh_log("hash f%u full=%016llx sem=%016llx masked=%u%s\n", g_frame, (unsigned long long)h.full,
-               (unsigned long long)h.semantic, h.masked, fb);
+        rh_log("hash f%u full=%016llx sem=%016llx cmp=%016llx masked=%u%s\n", g_frame, (unsigned long long)h.full,
+               (unsigned long long)h.semantic, (unsigned long long)h.cmp, h.masked, fb);
     }
     if (O.oracle && g_frame == 2) { rh_oracle_run(O.oracle); finish("oracle"); return; }
     if (g_frame >= O.frames) finish("frames");
@@ -958,9 +969,9 @@ static void finish(const char *why)
     char fb[64] = "";
     if (O.fb_hash) snprintf(fb, sizeof fb, " fb=%016llx fb_frames=%u", (unsigned long long)g_fb_chain, g_fb_n);
     if (rh_snap_anchored()) { char ss[320]; rh_snap_stats(ss, sizeof ss); rh_log("%s\n", ss); }
-    rh_log("RESULT status=%s reason=%s frame=%u vclock=%u rng=%08x state_full=%016llx state_sem=%016llx masked=%u state_bytes=%u wall_ms=%.0f fps=%.0f creep=%u %s%s%s iter=%u\n",
+    rh_log("RESULT status=%s reason=%s frame=%u vclock=%u rng=%08x state_full=%016llx state_sem=%016llx state_cmp=%016llx masked=%u state_bytes=%u wall_ms=%.0f fps=%.0f creep=%u %s%s%s iter=%u\n",
            !strcmp(why, "fatal") ? "fatal" : !strcmp(why, "game-exit") ? "exit" : "ok", why, g_frame, g_vclock, rh_retail_rng(),
-           (unsigned long long)h.full, (unsigned long long)h.semantic, h.masked, h.bytes, ms, ms > 0 ? g_frame * 1000.0 / ms : 0.0,
+           (unsigned long long)h.full, (unsigned long long)h.semantic, (unsigned long long)h.cmp, h.masked, h.bytes, ms, ms > 0 ? g_frame * 1000.0 / ms : 0.0,
            g_creep_total, rh_input_status(), fb, rh_snap_test_status(), g_iter);
     if (g_logf) fclose(g_logf);
     ExitProcess(0);
@@ -1037,6 +1048,7 @@ static void parse(int argc, char **argv)
         else if (!strcmp(a, "--no-uninit-fix")) O.no_uninit_fix = 1;
         else if (!strcmp(a, "--log-files")) O.log_files = 1;
         else if (!strcmp(a, "--log-heap")) O.log_heap = 1;
+        else if (!strcmp(a, "--alloc-log")) O.alloc_log = 1;
         else if (!strcmp(a, "--log-ext")) O.log_ext = 1;
         else if (!strcmp(a, "--log-load")) O.log_load = 1;
         else if (!strcmp(a, "--log-input")) O.log_input = 1;

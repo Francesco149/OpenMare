@@ -50,16 +50,19 @@ def cid(s):
 
 # ---------------------------------------------------------------------------------------------------------------- the database
 class DB:
-    def __init__(self, target):
+    def __init__(self, target, rebase=None):
         d = os.path.join(IDA, target)
         self.dir, self.target = d, target
+        self.base, to = rebase or REBASE.get(target, (0, 0))
+        self.delta = to - self.base          # every address below is where the module runs; the export's and kb/'s are where it was linked
+        self.relocated()
         self.T = json.load(open(os.path.join(d, "ctypes.json")))
         for t in self.T:             # IDA's "a byte / a word, nothing known" counts as not unsigned; the decompiler widens them with zeros (its defs.h: uint8, uint16)
             if t["s"] in ("_BYTE", "_WORD"):
                 t["u"] = 1
         g = json.load(open(os.path.join(d, "cglobals.json")))
-        self.G = {int(k, 16): v for k, v in g["globals"].items()}
-        self.IMP = {int(k, 16): v for k, v in g["imports"].items()}
+        self.G = {self.at(k): v for k, v in g["globals"].items()}
+        self.IMP = {self.at(k): v for k, v in g["imports"].items()}
         nc = os.path.join(ROOT, "kb", "notcode.tsv")
         skip = {int(l.split("\t")[0], 16) for l in open(nc) if l[0] in "0123456789"} if target == "p3" and os.path.exists(nc) else set()
         self.F = {}          # va -> record without the tree
@@ -73,9 +76,12 @@ class DB:
                 r = json.loads(l)
                 if r["va"] in skip:
                     continue
+                r["va"] += self.delta
+                r["chunks"] = [[x + self.delta, y + self.delta] for x, y in r["chunks"]]
                 self.off[r["va"]] = o
                 b = r.pop("body", None)
                 r["has"] = b is not None
+                r["jumpout"] = b'"JUMPOUT"' in l
                 self.F[r["va"]] = r
         self.text = (min(self.F), max(r["va"] + r["size"] for r in self.F.values()))
         self.conventions()
@@ -85,28 +91,69 @@ class DB:
         p = os.path.join(d, "pops.tsv")
         if os.path.exists(p):
             R = [l.split("\t") for l in open(p)]
-            self.pops = {int(c[0], 16): int(c[1]) for c in R if len(c) > 2 and c[1].isdigit() and c[2] != "guess"}
-            self.ecx = {int(c[0], 16) for c in R if len(c) > 3 and c[3].startswith("this ")}
+            self.pops = {self.at(c[0]): int(c[1]) for c in R[1:] if len(c) > 2 and c[1].isdigit() and c[2] != "guess"}
+            self.ecx = {self.at(c[0]) for c in R[1:] if len(c) > 3 and c[3].startswith("this ")}
         self.sites = self.relied()
         self.ru = {}         # va -> bytes of eax its callers read (tools/port/retuse.py); None: nobody knows
         p = os.path.join(d, "retuse.tsv")
         if os.path.exists(p):
             for r in csv.DictReader(open(p), delimiter="\t"):
                 u, m = int(r["used"]), int(r["maybe"])
-                self.ru[int(r["va"], 16)] = u if u or not m or r["known"] == "1" else None
+                self.ru[self.at(r["va"])] = u if u or not m or r["known"] == "1" else None
+
+    def at(self, x):
+        return int(x, 16) + self.delta
+
+    def lib(self):
+        return LIB[self.target] + self.delta if self.target in LIB else 1 << 32
+
+    def relocated(self):
+        """a module that does not run where it was linked: the values its relocation table corrects are addresses, whatever type the tree gives them"""
+        self.reloc = set()
+        if not self.delta:
+            return
+        import struct
+        import spsolve
+        pe = spsolve.PE(os.path.join(spsolve.GAME, spsolve.FILE[self.target]))
+        at, n = pe.dirs[5]
+        at += pe.base
+        end = at + n
+        while at < end:
+            page, size = struct.unpack("<II", pe.rd(at, 8))
+            if not size:
+                break
+            for x in struct.unpack("<%dH" % ((size - 8) // 2), pe.rd(at + 8, size - 8)):
+                if x >> 12 == 3:
+                    self.reloc.add(pe.dw(pe.base + page + (x & 0xfff)))
+            at += size
+
+    def shift(self, n):
+        """a tree node and what is below it, at the address the module runs at"""
+        if n and isinstance(n[0], str) and len(n) >= 3:
+            if isinstance(n[1], int) and n[1]:
+                n[1] += self.delta
+            if n[0] == "obj":
+                n[3] += self.delta
+            elif n[0] == "num" and n[3] & 0xffffffff in self.reloc:
+                n[3] = (n[3] & 0xffffffff) + self.delta
+            elif n[0] == "asm":
+                return
+        for c in n:
+            if isinstance(c, list):
+                self.shift(c)
 
     def relied(self):
         """call sites after which retail goes on using ecx / edx (tools/port/retuse.py, keeps.tsv).  An export that knew it shows that; an
         older one shows a variable nobody set"""
         p = os.path.join(self.dir, "keeps.tsv")
-        return {int(x, 16) for l in list(open(p))[1:] for x in l.split("\t")[2].split(",")} if os.path.exists(p) else set()
+        return {self.at(x) for l in list(open(p))[1:] for x in l.split("\t")[2].split(",")} if os.path.exists(p) else set()
 
     def conventions(self):
         """`__usercall`: arguments the decompiler saw in al, bl, st0, the carry flag ..  Compiled code only takes ecx, edx and the stack: the
         others are reads of registers nobody set, and leave the prototype (keep = the argument positions that stay).  Hand-written assembler
         and the CRT's helpers (REGCALL, library functions) do take them: C cannot, `regcall` holds them and their callers back."""
         self.keep, self.regcall = {}, set()
-        hi = LIB.get(self.target, 1 << 32)
+        hi = self.lib()
         for va, r in self.F.items():
             t = r.get("type", -1)
             f = self.T[t] if t is not None and t >= 0 else {}
@@ -130,10 +177,63 @@ class DB:
         with open(os.path.join(self.dir, "ctree.jsonl"), "rb") as f:
             f.seek(self.off[va])
             r = json.loads(f.readline())
+        if self.delta:
+            r["va"] += self.delta
+            r["chunks"] = [[x + self.delta, y + self.delta] for x, y in r["chunks"]]
+            if r.get("body"):
+                self.shift(r["body"])
         if va in self.keep:
             r["type"], r["st0"] = self.F[va]["type"], self.F[va]["st0"]
             r["argidx"] = [r["argidx"][i] for i in self.keep[va]]
         return r
+
+    def code(self, va, n):
+        import spsolve
+        if not hasattr(self, "pe"):
+            self.pe = spsolve.PE(os.path.join(spsolve.GAME, spsolve.FILE[self.target]))
+        return self.pe.rd(va - self.delta, n)
+
+    def reads_args(self, va):
+        """stack argument bytes the function's first straight run of code reads: for one without a usable tree, whose prototype is a guess"""
+        import capstone
+        md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_32)
+        sp = most = 0
+        for _a, _n, m, o in md.disasm_lite(self.code(va, 96), va):
+            for q in re.finditer(r"(\w+) ptr \[esp(?: \+ (\w+))?\]", o):
+                k = int(q.group(2) or "0", 0) - sp
+                if k >= 4:
+                    most = max(most, (k - 4 + 4) & ~3)
+            if m == "push":
+                sp += 4
+            elif m == "pop":
+                sp -= 4
+            elif m in ("sub", "add") and re.match(r"esp, (\w+)$", o) and o[5].isdigit():
+                sp += int(o[5:], 0) * (1 if m == "sub" else -1)
+            elif m.startswith(("j", "ret", "call", "leave")) or re.match(r"esp\b", o) and m not in ("test", "cmp"):
+                break
+        return most
+
+    def guessed(self, va):
+        """is the prototype of a function without a usable tree short of arguments?"""
+        if not hasattr(self, "_g"):
+            self._g = {}
+        if va not in self._g:
+            r = self.F[va]
+            bad = not r["has"] or r["jumpout"]
+            f = self.T[r["type"]] if r.get("type", -1) >= 0 else {}
+            n = sum((max(self.T[a["t"]]["sz"], 1) + 3) & ~3 for a in f.get("args", []) if a["loc"][0] == "s") if f.get("k") == "func" else 0
+            self._g[va] = bad and self.reads_args(va) > n
+        return self._g[va]
+
+    def switch(self, ea, chunks):
+        """does the table of pointers at ea lead into the function itself?  A `switch` the decompiler took for a call"""
+        import struct
+        for k in range(4):
+            b = self.code(ea + 4 * k, 4)
+            v = struct.unpack("<I", b)[0] + self.delta if len(b) == 4 else 0
+            if any(x < v < y for x, y in chunks):
+                return True
+        return False
 
     def cmpwidth(self, ea):
         """operand size of the compare instruction whose result the tree node at ea is"""
@@ -148,7 +248,7 @@ class DB:
             if c[0] != key:
                 pe, md, w = spsolve.PE(exe), capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_32), {}
                 for r in self.F.values():
-                    for a, b in r.get("chunks", []):
+                    for a, b in ((x - self.delta, y - self.delta) for x, y in r.get("chunks", [])):
                         for i, _n, m, o in md.disasm_lite(pe.rd(a, b - a), a):
                             if m in ("cmp", "test"):
                                 w[i] = 1 if re.search(r"byte ptr|\b[abcd][lh]\b", o) else 2 if re.search(r"(?<!d)word ptr|(?<!e)\b[abcd]x\b|(?<!e)\b(si|di|bp)\b", o) else 4
@@ -157,6 +257,7 @@ class DB:
                 os.replace(fn + ".%d" % os.getpid(), fn)
             self.cw, self.cwk = c[1], sorted(c[1])
         import bisect
+        ea -= self.delta
         i = bisect.bisect_right(self.cwk, ea) - 1
         return self.cw[self.cwk[i]] if i >= 0 and ea - self.cwk[i] <= 12 else 4
 
@@ -167,7 +268,7 @@ class DB:
         used = set(KEYWORDS)
         if os.path.exists(p):
             for r in csv.DictReader(open(p, encoding="utf-8"), delimiter="\t", quoting=csv.QUOTE_NONE):
-                va, n = int(r["va"], 16), cid(r["name"])
+                va, n = self.at(r["va"]), cid(r["name"])
                 if n in used or n in local:
                     n = "%s_%x" % (n, va)
                 used.add(n)
@@ -203,7 +304,7 @@ class DB:
         out = []
         if os.path.exists(p):
             for r in csv.DictReader(open(p, encoding="utf-8"), delimiter="\t", quoting=csv.QUOTE_NONE):
-                out.append((int(r["va_start"], 16), int(r["va_end"], 16), cid(r["module"]), r.get("title") or "", r.get("doc") or ""))
+                out.append((self.at(r["va_start"]), self.at(r["va_end"]), cid(r["module"]), r.get("title") or "", r.get("doc") or ""))
         out.sort()
         return out
 
@@ -1090,6 +1191,8 @@ class Fn:
             ft = self.db.F[direct].get("type")
             fn = self.db.name[direct]
             self.callees.add(direct)
+            if self.db.guessed(direct):
+                self.issue("arguments of a callee unknown", "%x" % direct)
             if direct in self.db.regcall:
                 self.issue("register arguments", "calls %x" % direct)
             if direct in self.db.keep:
@@ -1105,6 +1208,8 @@ class Fn:
             if ty.k(ft) == "ptr":
                 ft = ty.T[ft]["to"]
             o = x[3] if x[0] == "cast" else x
+            if o[0] == "idx" and o[3][0] == "obj" and self.db.switch(o[3][3], self.r["chunks"]):
+                self.issue("switch taken for a call", hex(e[1]))
             if o[0] == "obj" and self.db.text[0] <= o[3] < self.db.text[1] and o[3] not in self.db.F and ty.k(x[2]) == "ptr":
                 self.issue("call of code IDA has no function for", hex(o[3]))      # the export's find_functions missed it
                 fn = "((%s)0x%x)" % (ty.decl(x[2]), o[3])
@@ -1575,7 +1680,9 @@ def struct_defs(db, need):
     return fwd, out, ty.blobs
 
 
-LIB = {"p3": 0x630000, "sgl": 0x502fc81}       # (sgl: then its CRT / MFC, and ASSEG 0x508d000, hand-written assembler)
+# where the static MFC / CRT begins; where rhost and the standalone map what was not linked for its place (rh_load.c SLOTS)
+REBASE = {"archiver": (0x10000000, 0x05100000), "aim": (0x10000000, 0x05140000), "vto": (0x10000000, 0x05180000)}
+LIB = {"p3": 0x630000, "sgl": 0x502fc81, "archiver": 0x10005f30, "aim": 0x100111fc, "vto": 0x10001979}       # (sgl: then its CRT / MFC, and ASSEG 0x508d000, hand-written assembler)
 
 
 # hand-written assembler below LIB: takes arguments in registers
@@ -1588,11 +1695,12 @@ def main():
     ap.add_argument("--only")
     ap.add_argument("--out")
     ap.add_argument("--stdout", action="store_true")
+    ap.add_argument("--rebase", metavar="FROM:TO", help="addresses of a module that runs elsewhere than it was linked for (default: REBASE)")
     ap.add_argument("--hi", help="emit functions below this address (default: where the target's static MFC / CRT begins)")
     ap.add_argument("-j", type=int, default=6)
     a = ap.parse_args()
     global _DB
-    db = _DB = DB(a.target)
+    db = _DB = DB(a.target, tuple(int(x, 16) for x in a.rebase.split(":")) if a.rebase else None)
     db.trial = bool(a.out)           # a run into another directory leaves the shared report alone
     outdir = a.out or os.path.join(ROOT, "src", a.target)
     manual = set()
@@ -1601,7 +1709,7 @@ def main():
         for fn in os.listdir(md):
             if fn.endswith(".c"):
                 manual |= {int(x, 16) for x in re.findall(r"^PORT_MANUAL\(0x([0-9a-fA-F]+)\)", open(os.path.join(md, fn)).read(), re.M)}
-    hi = int(a.hi, 16) if a.hi else LIB.get(a.target, 1 << 32)
+    hi = int(a.hi, 16) if a.hi else db.lib()
     vas = [va for va, r in db.F.items() if r["has"] and va < hi and va not in manual]
     if a.only:
         sel = set()
@@ -1628,7 +1736,8 @@ def main():
 
 
 # the tree is wrong for these (a misjudged stack, code IDA cannot follow): the function stays retail's until its cause is fixed
-BROKEN = {"popped bytes", "popped bytes of a call", "retaddr", "asm", "helper", "helper value", "op", "statement", "untyped call", "helper lvalue", "register arguments", "float result lost", "this of a call lost", "ecx / edx of a call lost"}
+BROKEN = {"popped bytes", "popped bytes of a call", "retaddr", "asm", "helper", "helper value", "op", "statement", "untyped call", "helper lvalue", "register arguments", "float result lost", "this of a call lost", "ecx / edx of a call lost",
+          "arguments of a callee unknown", "switch taken for a call"}
 
 
 def write(db, outdir, res):

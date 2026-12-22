@@ -179,9 +179,14 @@ explicit `--hook` wins over the row (the log says which). Grammar and mechanics:
 - **Reading `ports.tsv`:** `class` = crash, hang, effect, state, stack, regs, x87, or ret (ONLY the return register differs: mostly
   a void function listed with a return kind). Functions called only inside other compares get a pass of their own (`--passes`, 2).
   A padding byte copied from uninitialized stack (quirk #98) can differ too. Callbacks from system code are never compared.
-- **Game DLLs:** `src/sgl/` (`emit.py --target sgl`), rows named `sgl__SYM`, selectors `p3` / `sgl`; `all` = every module. Patched at
-  every map. `standalone --extra=--standalone-all` seals the DLLs too. Next: archiver / aim / vto (rebased: `MT` in `rh_port.c`,
-  `MODULES` in `rhost.py`, `TARGETS` in `link_syms.py`, `LIB` in `emit.py`).
+- **Two verdicts** (`corpus --check --port ..`): *plays like retail* (status, frame, rng, fb) and *state equal*, both against pure retail of the
+  same lane. `state_cmp` = `state_sem` without main-stack addresses in the heap. Where it differs, both runs are replayed with `--alloc-log`
+  (`allocs.txt`: every allocation, small CRT blocks included, and who asked) and an end dump: the first other allocation is named, or every
+  differing dword is shown to be residue (`rhs.py` RESIDUE: stack addresses, the byte of a `std::string` that retail never sets).
+  Small frees are not logged ("other addresses" = one of them differs). Contents that differ: `hookbisect SCEN --on state_cmp`.
+- **Game DLLs:** `src/sgl/`, `src/archiver/`, `src/aim/`, `src/vto/` (`emit.py --target T`), rows named `T__SYM`, selectors `p3` and the four; `all` =
+  every module. Addresses are rhost's places (`REBASE` in `emit.py`, `MT` in `rh_port.c`, `MODULES` in `rhost.py`; `TARGETS` in `link_syms.py`); kb/ and
+  the IDA export keep the DLL's own. Patched at every map. `standalone --extra=--standalone-all` seals the DLLs too.
 - **Test of the machinery:** `shadow:self`, and `OPENMARE_P3=$PWD/tests/rhost-samples` (hand-written rows, some wrong on purpose).
 - **Lanes.** `state_sem` is blessed in the Windows box's interactive session; session 0 (`--headless` on Windows: starts at once,
   beside the FIFO queue; `RHOST_QUEUE=1` = the queue), wine and bunker differ in a dozen handle words. `corpus --check` there

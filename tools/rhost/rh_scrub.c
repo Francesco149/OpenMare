@@ -63,6 +63,8 @@ volatile uint32_t *const rh_scrub_systop_p = &g_systop;   /* for host code that 
 static volatile uint32_t g_rdepth, g_rret[64], g_rsp[64], g_rcall[64], g_rsys[64], g_rtmp, g_rbase;
 static uint8_t *g_rpost;
 
+uint32_t rh_scrub_retail_esp(void) { return g_depth ? g_resp[g_depth - 1] : 0; }
+
 /* post: the external callee returned onto the system stack → back to retail with its pops applied */
 static void build_post(void)
 {

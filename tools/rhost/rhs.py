@@ -4,6 +4,7 @@ Layout (little-endian): "RHS2" frame x87cw nranges, nranges×(lo,hi), the bytes 
 each range in order, a 128 KB bitmap (1 bit per 4 KB page: value points into a
 non-deterministic committed mapping at dump time), nvol, nvol×volatile address.
 """
+import bisect
 import struct
 import sys
 from array import array
@@ -39,6 +40,17 @@ class Dump:
     def is_ext(self, v):
         return v >= 0x10000 and (self.ext[v >> 15] >> ((v >> 12) & 7)) & 1
 
+    def word(self, va):
+        if not hasattr(self, "los"):
+            self.los = sorted(self.ranges)
+        i = bisect.bisect_right(self.los, (va, 1 << 32)) - 1
+        return self.words[self.los[i][0]][(va - self.los[i][0]) >> 2] if i >= 0 and va < self.los[i][1] else 0
+
+    def is_string(self, va):
+        """does a std::string with a buffer start here?  (Its characters are followed by a 0; an empty one could be anything)"""
+        p, n, cap = (self.word(va + 4 * k) for k in (1, 2, 3))
+        return 0x20000000 <= p < 0x58000000 and n <= cap < 0x1000000 and not self.word((p + n) & ~3) >> 8 * ((p + n) & 3) & 0xff
+
     @staticmethod
     def region(va):
         if 0x400000 <= va < 0x6f9000:
@@ -50,9 +62,16 @@ class Dump:
         return "arena"
 
 
+RESIDUE = ("volatile-addr", "handle", "stack-ptr", "string-byte")     # says nothing about what the code did
+
+
 def classify(da, db, va, a, b):
     if va in da.vol:
         return "volatile-addr"
+    if 0x58800000 <= a < 0x59000000 and 0x58800000 <= b < 0x59000000:
+        return "stack-ptr"      # an address in retail's main stack: moves with the size of the frames below it
+    if (a ^ b) < 0x100 and a < 0x50000000 and da.is_string(va) and db.is_string(va):
+        return "string-byte"    # MSVC6's std::string {allocator (1 byte, never set), pointer, length, capacity}: a stack leftover
     if a in da.handles and b in db.handles:
         return "handle"         # session-numbered HWND / HMENU / HDC / GDI object: masked by address
     ea, eb = da.is_ext(a), db.is_ext(b)
