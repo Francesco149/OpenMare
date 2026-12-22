@@ -10,11 +10,11 @@
 | held back: retail's code runs | 4 | 116 | 0.0 % |
 | no syntax tree from the decompiler | 0 | 0 | 0.0 % |
 | reached by the corpus (retail coverage) | 4428 | 1,840,896 | 83.0 % |
-| compared with retail in shadow | 2373 | 815,851 | 36.8 % |
-| … clean | 2358 | 800,856 | 36.1 % |
+| compared with retail in shadow | 2368 | 798,136 | 36.0 % |
+| … clean | 2353 | 783,141 | 35.3 % |
 | … diverged | 15 | 14,995 | 0.7 % |
 | reached in shadow, never compared | 608 | 247,836 | 11.2 % |
-| clean under replace | 2860 | 842,739 | 38.0 % |
+| clean under replace | 2856 | 825,185 | 37.2 % |
 | passes in the emulator (lockstep) | 3489 | 206,314 | 9.3 % |
 | mismatches in the emulator | 15 | 3,660 | 0.2 % |
 | unsupported by the emulator | 28 | 3,801 | 0.2 % |
@@ -24,7 +24,7 @@
 
 Coverage did not trap 833 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 269, replace 35, emulator 3539.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 274, replace 39, emulator 3539.
 
 | other code (not in the numbers above) | functions | code bytes | emitted | compared in shadow | … clean | clean under replace |
 |---|---:|---:|---:|---:|---:|---:|
@@ -72,7 +72,7 @@ Counts of functions; KB = code bytes / 1000.
 | building_animation | 5 | 27 | 27 | 0 | 24 | 22 | 22 | 0 | 17 | 18 | 24 | 24 | 0 |
 | ui_sea_map | 13 | 53 | 53 | 0 | 40 | 24 | 24 | 0 | 22 | 25 | 46 | 46 | 11 |
 | ui_autoroute_file | 12 | 27 | 27 | 0 | 16 | 5 | 5 | 0 | 5 | 10 | 20 | 20 | 8 |
-| ui_ship_list | 24 | 56 | 56 | 0 | 33 | 14 | 14 | 0 | 8 | 20 | 40 | 40 | 10 |
+| ui_ship_list | 24 | 56 | 56 | 0 | 33 | 13 | 13 | 0 | 8 | 20 | 40 | 40 | 10 |
 | ui_side_menu_build | 14 | 25 | 25 | 0 | 21 | 6 | 6 | 0 | 7 | 13 | 24 | 24 | 12 |
 | ui_side_menu_info | 43 | 30 | 30 | 0 | 21 | 6 | 5 | 1 | 8 | 7 | 26 | 26 | 12 |
 | ui_side_menu_ship | 59 | 95 | 95 | 0 | 71 | 50 | 50 | 0 | 17 | 16 | 43 | 43 | 15 |
@@ -167,10 +167,10 @@ Counts of functions; KB = code bytes / 1000.
 | ui_shipyard | 33 | 37 | 37 | 0 | 31 | 8 | 8 | 0 | 6 | 13 | 36 | 36 | 11 |
 | battle | 29 | 27 | 27 | 0 | 20 | 2 | 2 | 0 | 2 | 5 | 27 | 27 | 4 |
 | battle_sea | 22 | 17 | 17 | 0 | 14 | 5 | 5 | 0 | 5 | 3 | 17 | 17 | 3 |
-| battle_rules | 27 | 18 | 18 | 0 | 16 | 14 | 14 | 0 | 9 | 2 | 18 | 18 | 5 |
+| battle_rules | 27 | 18 | 18 | 0 | 16 | 11 | 11 | 0 | 6 | 2 | 18 | 18 | 5 |
 | battle_orders | 17 | 47 | 47 | 0 | 34 | 21 | 21 | 0 | 15 | 12 | 45 | 45 | 26 |
 | ship_view | 24 | 29 | 29 | 0 | 22 | 17 | 16 | 1 | 20 | 6 | 27 | 27 | 7 |
-| battle_unit | 34 | 37 | 37 | 0 | 29 | 21 | 21 | 0 | 22 | 13 | 35 | 35 | 21 |
+| battle_unit | 34 | 37 | 37 | 0 | 29 | 20 | 20 | 0 | 21 | 13 | 35 | 35 | 21 |
 | battle_unit_move | 25 | 18 | 18 | 0 | 16 | 7 | 7 | 0 | 8 | 5 | 16 | 16 | 4 |
 | siege | 31 | 28 | 28 | 0 | 25 | 4 | 4 | 0 | 10 | 6 | 26 | 26 | 14 |
 | siege_paths | 5 | 3 | 3 | 0 | 3 | 0 | 0 | 0 | 1 | 0 | 3 | 3 | 2 |

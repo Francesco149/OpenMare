@@ -1586,6 +1586,61 @@ def results_notes(res, n):
     return res.get(n + "#notes", [])
 
 
+def cmd_rngdiff(a):
+    """the first random number that SCEN draws differently with the ports (--port, default replace:all) than in pure retail, and who drew
+    it: one pair of runs per scenario instead of a hookbisect. A draw = the CRT's rand (c), rng_next (g), battle_rand (b)"""
+    a.extra, a.need_funcs, a.fb_hash = ((a.extra or "") + " --rng-log").strip(), True, False
+    spec, runs = a.port or "replace:all", resolve_runs(a.scenarios)
+    _, bdir, _, _ = run_batch(a, [(r[0] + x, r[1], r[2], a.hook or "", spec if x else "") for r in runs for x in ("", "~port")],
+                              "rngdiff", fetch=("rhost.log", "rng.txt", "ports.txt"))
+    va = {}
+    for f in glob.glob(os.path.join(ROOT, "src", "p3", "**", "*rows.inc"), recursive=True):
+        va.update((n, int(v, 16)) for v, n in re.findall(r"^PORT_ROW\w*\((0x\w+), *(\w+)", open(f).read(), re.M))
+    names = {v: n for n, v in va.items()}
+    for l in open(os.path.join(bdir, "funcs.txt")):
+        c = l.split()
+        if len(c) > 2:
+            va[c[2]] = int(c[0], 16)
+
+    def rec(l):
+        """-> (kind, frame, state), [(is port, va or name, offset) ..]"""
+        head, *who = l.rstrip("\n").split(" < ")
+        w = [re.fullmatch(r"(port|retail|no function|rhost code) ?(\S*?)(?:\+(\w+))?", x) for x in who]
+        return tuple(head.split()), [(m[1] == "port", va.get(m[2], m[2]), m[3]) for m in w if m]
+
+    def text(l):
+        k, w = rec(l)
+        return " ".join(k) + "".join(" < %s%s+%s" % ("" if p else "R:", "%x %s" % (v, names.get(v, "")) if isinstance(v, int) else v, o) for p, v, o in w)
+    bad = 0
+    for r in runs:
+        P = [os.path.join(bdir, r[0] + x, "rng.txt") for x in ("", "~port")]
+        if not all(map(os.path.exists, P)):
+            print(f"{r[0]}: no rng.txt")
+            bad += 1
+            continue
+        A, B = (open(p, errors="replace").readlines() for p in P)
+        memo = {}
+
+        def key(l):                      # millions of lines, a few hundred callers
+            h, _, w = l.partition(" < ")
+            w = w.split(" < ", 1)[0]
+            if w not in memo:
+                memo[w] = [x[1] for x in rec("h < " + w)[1]]
+            return h.rstrip(), memo[w]
+        i = next((i for i, (x, y) in enumerate(zip(A, B)) if key(x) != key(y)), None)
+        if i is None and len(A) == len(B):
+            print(f"{r[0]}: the same {len(A)} draws")
+            continue
+        bad += 1
+        i = min(len(A), len(B)) if i is None else i
+        print(f"{r[0]}: draw #{i} of {len(A)} / {len(B)} is the first that differs")
+        for tag, L in (("retail", A), ("port", B)):
+            for j in range(max(0, i - a.context), min(len(L), i + a.context)):
+                print(f"  {tag:6} {'>' if j == i else ' '} {text(L[j])[:330]}")
+    print(bdir)
+    return 1 if bad else 0
+
+
 def cmd_hookbisect(a):
     """which replaced rows make SCEN end differently from pure retail? The rows the run reaches are the candidates; ddmin over
     them: each round runs groups of them (alone, then everything but the group) in parallel, until no smaller set diverges.
@@ -1865,6 +1920,8 @@ def main():
     p = sub.add_parser("hookbisect", help=cmd_hookbisect.__doc__); p.add_argument("scenario")
     p.add_argument("--on", help="what counts as different: a comma list of status, frame, rng, fb, state_sem, state_cmp = state_sem without stack addresses in the heap (default: all but state_sem, which stack leftovers change)")
     common(p); p.set_defaults(fn=cmd_hookbisect)
+    p = sub.add_parser("rngdiff", help=cmd_rngdiff.__doc__); p.add_argument("scenarios", nargs="+")
+    p.add_argument("--context", type=int, default=5); common(p); p.set_defaults(fn=cmd_rngdiff)
     p = sub.add_parser("standalone-survey", help=cmd_survey.__doc__); p.add_argument("scenarios", nargs="*"); p.add_argument("--only")
     p.add_argument("--cap", type=int, default=200); common(p); p.set_defaults(fn=cmd_survey)
     p = sub.add_parser("standalone", help=cmd_standalone.__doc__); p.add_argument("scenarios", nargs="*"); p.add_argument("--all", action="store_true", help="the game DLLs' code too; what tools/port/sa_keep.tsv names stays retail's"); common(p); p.set_defaults(fn=cmd_standalone)
