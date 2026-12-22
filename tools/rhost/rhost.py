@@ -1678,6 +1678,8 @@ def cmd_rngdiff(a):
             return h.rstrip(), memo[w]
         n, h, last = 0, 0, [collections.deque(maxlen=a.context), collections.deque(maxlen=a.context)]
         with open(P[0], errors="replace") as A, open(P[1], errors="replace") as B:      # up to 1 GB each: never whole in memory
+            if a.no_gen:                 # rng_next objects made for one picture: a redraw more or less is no other game
+                A, B = ((l for l in f if l[0] != "g") for f in (A, B))
             for x, y in itertools.zip_longest(A, B):
                 if x is None or y is None or key(x) != key(y):
                     break
@@ -1721,10 +1723,13 @@ def cmd_hookbisect(a):
     def batch(specs, tag):
         runs = [(f"g{i}", run[1], run[2], hook, sp) for i, sp in enumerate(specs)]
         _, bdir, res, _ = run_batch(a, runs, tag, fetch=("rhost.log", "ports.txt"))
+        ends.append([res.get(f"g{i}", {}).get("status") for i in range(len(specs))])
         return bdir, [{k: res.get(f"g{i}", {}).get(k) for k in keys} for i in range(len(specs))]
+    ends = []
     bdir, (pure, full) = batch(["", spec], "bisect0-" + a.scenario)
     if pure.get("status", "ok") != "ok":
         raise SystemExit(f"pure retail did not finish: {pure}")
+    lives = ends[-1][1] == "ok"
     if pure == full:
         print(f"{a.scenario}: {spec} ends like pure retail in {', '.join(keys)}: nothing to bisect")
         return 0
@@ -1756,8 +1761,10 @@ def cmd_hookbisect(a):
         nonlocal rnd
         rnd += 1
         _, got = batch(["replace:" + " ".join(x) if x else "" for x in sets], f"bisect{rnd}-" + a.scenario)
-        out = [g != pure for g in got]
-        print(f"  round {rnd}: {len(cand)} candidates; " + ", ".join(f"{len(x)}{'!' if d else ''}" for x, d in zip(sets, out)), flush=True)
+        # a part of the rows can kill a run that all of them survive (retail and port halves of one mechanism): that is not the difference looked for
+        dead = [lives and e != "ok" for e in ends[-1]]
+        out = [g != pure and not d for g, d in zip(got, dead)]
+        print(f"  round {rnd}: {len(cand)} candidates; " + ", ".join(f"{len(x)}{'!' if d else ' (died: not counted)' if k else ''}" for x, d, k in zip(sets, out, dead)), flush=True)
         return out
     if not div([cand])[0]:
         print("  the reached rows alone do not reproduce it (a row reached only later?): taking all of the spec's rows")
@@ -1986,7 +1993,7 @@ def main():
     p.add_argument("--on", help="what counts as different: a comma list of status, frame, rng, fb, state_sem, state_cmp = state_sem without stack addresses in the heap (default: all but state_sem, which stack leftovers change)")
     common(p); p.set_defaults(fn=cmd_hookbisect)
     p = sub.add_parser("rngdiff", help=cmd_rngdiff.__doc__); p.add_argument("scenarios", nargs="+")
-    p.add_argument("--context", type=int, default=5); p.add_argument("--keep", action="store_true", help="leave the lists of draws (rng.txt)"); common(p); p.set_defaults(fn=cmd_rngdiff)
+    p.add_argument("--context", type=int, default=5); p.add_argument("--no-gen", action="store_true", help="leave out rng_next (g): only the CRT's rand and battle_rand"); p.add_argument("--keep", action="store_true", help="leave the lists of draws (rng.txt)"); common(p); p.set_defaults(fn=cmd_rngdiff)
     p = sub.add_parser("standalone-survey", help=cmd_survey.__doc__); p.add_argument("scenarios", nargs="*"); p.add_argument("--only")
     p.add_argument("--cap", type=int, default=200); common(p); p.set_defaults(fn=cmd_survey)
     p = sub.add_parser("standalone", help=cmd_standalone.__doc__); p.add_argument("scenarios", nargs="*"); p.add_argument("--all", action="store_true", help="the game DLLs' code too; what tools/port/sa_keep.tsv names stays retail's"); common(p); p.set_defaults(fn=cmd_standalone)

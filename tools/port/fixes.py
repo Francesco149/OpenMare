@@ -89,6 +89,13 @@ FIXES = {
         (r"( +)(\(\(uint8_t \*\)&fr0\.X\)\[0\] = g_ships[^;]*;)\n", r"\1\2\n\1if (p3_battle_deep != 0) {\n\1    p3_battle_stale[0] = ((uint8_t *)&fr0.X)[0];\n\1}\n"),
         (r"( +)(battle_hull_nearest_edge\(\(int32_t \*\)this, a2, [^;]*;)\n", r"\1((uint8_t *)&fr0.v119)[0] = p3_battle_stale[p3_battle_deep];\n\1\2\n\1p3_battle_stale[p3_battle_deep] = fr0.v119;\n"),
         (r"( +)(battle_hull_nearest_edge\(\(int32_t \*\)this, v3, [^;]*;)\n", r"\1((uint8_t *)&fr0.v121)[0] = p3_battle_stale[p3_battle_deep + 1];\n\1\2\n\1p3_battle_stale[p3_battle_deep + 1] = fr0.v121;\n")]),
+    0x5244f0: ("the record for town_build_check_cost is 68 bytes at [esp+20h]; its owner (+3Eh, `mov word ptr [esp+68h+var_6], ax`) is a local of its own in the tree, "
+               "outside the block: the callee read garbage and no road was built (rd-builder-tycoon f40473)", [
+        (r"( +)int16_t v28;\n( +)\} fr0;", r"\1int16_t v28;\n\1uint16_t owner;\n\1uint8_t pad_end[4];\n\2} fr0;"),
+        (r"\(\(uint16_t \*\)&v29\)\[0\]", "fr0.owner", 2),
+        (r", v29;", ";"),
+        (r"\(uint16_t\)v29", "fr0.owner"),
+        (r"\bv29\b", "fr0.owner")]),
     0x53d6d0: ("`mov edx, [edx+ebp*4+124h]`: the town's stock is indexed with the weapon; the tree has the weight, which takes the same register one line on", [
         (r"(v13 = v6->storage\.ship_weapons)\[v12\]", r"\1[v11]")]),
     0x58f360: ("`lea ebp, [esp+1Ch]; sub ebp, ecx`: the third argument's bytes are counted from the second argument, the tree lost the subtraction", [
