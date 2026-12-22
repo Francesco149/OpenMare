@@ -9,30 +9,20 @@ range	module	name	kind	proposal
 62b810-62b860	p3	-	data	no code: the index table of a two-level switch, read by generated C; the product maps .text as data without the right to execute
 639bf6	p3	_srand	rhost	generated already: rhost replaces it itself (frame boundary, pinned seed, hash of addresses)
 639c28	p3	__ftol	machine	not needed: only retail machine code calls it; goes with the last function of this list
-63aae4	p3	_sqrt	hand	by hand, x87 inline: operands in st0 / registers
-63b1f5	p3	_fabs	hand	by hand, x87 inline: operands in st0 / registers
-63b2c4	p3	_acos	hand	by hand, x87 inline: operands in st0 / registers
 63ca98	p3	__EH_prolog	machine	not needed: only retail machine code calls it; goes with 0x654153
 63f485	p3	__input	export	generated once __cfltcvt_tab has a type (export-asks)
-641ce3	p3	__ctrlfp	hand	by hand, x87 inline: operands in st0 / registers
-641fd5	p3	__fload_withFB	hand	by hand, x87 inline: operands in st0 / registers
-64203b-0064211c	p3	trig / checkTOS helpers	hand	by hand, x87 inline: operands in st0 / registers
 642234	p3	__output	export	generated once __cfltcvt_tab has a type (export-asks)
 642cb1	p3	__woutput	export	generated once __cfltcvt_tab has a type (export-asks)
-6459b0	p3	__fltout2	hand	by hand, x87 inline: operands in st0 / registers
-645a0c	p3	___dtold	hand	by hand, x87 inline: operands in st0 / registers
 64ee5f	p3	f_64ee5f	rhost	generated already: rhost replaces it itself (frame boundary, pinned seed, hash of addresses)
 64ee91	p3	f_64ee91	rhost	generated already: rhost replaces it itself (frame boundary, pinned seed, hash of addresses)
 64eec4	p3	f_64eec4	rhost	generated already: rhost replaces it itself (frame boundary, pinned seed, hash of addresses)
 64ef14	p3	f_64ef14	rhost	generated already: rhost replaces it itself (frame boundary, pinned seed, hash of addresses)
 654153	p3	_AfxThreadEntry	export	generated: the trees of 2026-12-22 15:09 lost the argument of the thread function (export-asks)
-502ee40	sgl	sub_502EE40	hand	by hand: cpuid; a constant answer (no SIMD paths) may do
 503429a	sgl	__output	export	generated once __cfltcvt_tab has a type (export-asks)
 508d000-509b000	sgl	-	hand	by hand: ASSEG, the SGL blitters and CPU detection (MMX / 3DNow / self-modifying); 86 functions (28 KB), 24 reached
 51433d0	aim	sub_100033D0	export	generated once its call types are right (held back: register arguments / popped bytes / jump table)
 5143970	aim	sub_10003970	export	generated once its call types are right (held back: register arguments / popped bytes / jump table)
 514d660	aim	sub_1000D660	export	generated once its call types are right (held back: register arguments / popped bytes / jump table)
 514d860	aim	sub_1000D860	export	generated once its call types are right (held back: register arguments / popped bytes / jump table)
-51508c0	aim	sub_100108C0	hand	by hand: cpuid; a constant answer (no SIMD paths) may do
 5151d50	aim	__alloca_probe	machine	not needed: only retail machine code calls it; goes with the last function of this list
 515d000-515e000	aim	-	hand	by hand: ASSEG, 8 functions of the image library, 1 reached

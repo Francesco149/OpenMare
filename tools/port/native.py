@@ -20,7 +20,7 @@ ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 OUT = os.path.join(ROOT, "build", "native")
 GAME = os.environ.get("OPENMARE_GAME", "/mnt/ephemeral/gog/Patrician 3")
 IMAGES = {"p3": ("Patrician3.exe", 0x400000), "sgl": ("ddraw_Dll.dll", 0x5000000), "archiver": ("Archiver.dll", 0x5100000),
-          "aim": ("AIM.dll", 0x5141000), "vto": ("VTO.dll", 0x5180000)}
+          "aim": ("AIM.dll", 0x5140000), "vto": ("VTO.dll", 0x5180000)}
 
 
 def image(name):
