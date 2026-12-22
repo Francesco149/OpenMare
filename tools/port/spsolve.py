@@ -132,8 +132,8 @@ def import_pop(dll, name):
         return 0
     if dll.lower() in ("ws2_32.dll", "wsock32.dll") and name.startswith("ord"):
         return WINSOCK.get(int(name[3:]))
-    if dll.lower() == "comctl32.dll" and name in ("ord13", "ord14", "ord15"):       # LBItemFromPt, DrawInsert, MakeDragList
-        return {"ord13": 16, "ord14": 12, "ord15": 4}[name]
+    if dll.lower() == "comctl32.dll" and name in ("ord13", "ord14", "ord15"):       # MakeDragList, LBItemFromPt, DrawInsert
+        return {"ord13": 4, "ord14": 16, "ord15": 12}[name]
     return gamedll(dll).get(name)
 
 
@@ -390,7 +390,7 @@ class Func:
         self.visited = {}
         self.uninit = set()
         self.imms = set()
-        self.slot = []
+        self.slot, self.jmps = [], []
         self.pushed = {}        # call site → (direct target, pushes since the call before it)
         self.run()
 
@@ -547,6 +547,8 @@ class Func:
                     self.eq.append((sp, "jmp out %x" % at))
                     self.tails.append((at, t[1]))
                     return None
+                if abs(t[1] - nx) > 16:
+                    self.jmps.append((t[1], sp))
                 return sp, regs, stk, [t[1]]
             if ops[0][0] == "m" and ops[0][2] and ops[0][3] == 4:
                 ts = w.jtable(ops[0][4], self.va)
@@ -990,6 +992,23 @@ class Solve:
                 self.R[va] = Func(w, va)
                 self.new[va] = "called"
 
+        # `jmp X` with nothing on the stack, from several functions: X is a function they end in, not a piece of each
+        J = collections.defaultdict(list)
+        for va, f in self.R.items():
+            for x, sp in f.jmps:
+                J[x].append((va, sp))
+        J = {x: q for x, q in J.items() if len({va for va, _ in q}) > 1 and all(not sp.u and sp.c == 0 for _, sp in q)}
+        tails = {}
+        for x in J:
+            f = Func(w, x)
+            if not f.uninit & set(SAVED) and not f.notes and (f.rets or f.tails) and not any(not l.u and l.c for l, q in equations(w, f)):
+                tails[x] = f
+        w.F |= set(tails)
+        for x in tails:
+            self.new[x] = "shared end"
+            self.R[x] = Func(w, x)
+        for va in {va for x in tails for va, _ in J[x]}:
+            self.R[va] = Func(w, va)
         self.purges()
 
     def extents(self, f):
