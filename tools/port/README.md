@@ -55,3 +55,9 @@ time holds its lock; a second one refuses and names the holder. `show` may be us
 engine) are named after what they were made from and never rewritten. A run adds its rows to `results.tsv` / `evidence.json` and replaces no others; the
 column `engine` tells rows of an older engine. `lockstep.py publish` (or `run --publish`) copies this checkout's rows to `$OPENMARE_EPHE/lockstep/results.tsv`,
 which nothing else writes. Never committed.
+
+## `native.py`: hand-written ports against retail's machine code, without the game
+
+`python3 tools/port/native.py NAME [ROUNDS] [SEED] [ARG..]` builds `native/NAME.c` as a 32-bit Linux program without a C library, maps retail's images at rhost's
+addresses (`build/native/*.img`, from the user's install), links the files of `src/p3/manual/` it names, and runs both bodies on the same bytes. For leaf code only (no
+imports). `native/nrt.h` holds the loader, the random numbers and the output. Exit code 0 = no difference.

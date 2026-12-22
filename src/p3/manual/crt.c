@@ -29,6 +29,8 @@ PORT_MANUAL(0x5031887)   /* crt_vector_dtor */
 PORT_MANUAL(0x515120d)   /* crt_vector_dtor */
 PORT_MANUAL(0x63e410)   /* crt_msize_p3 */
 PORT_MANUAL(0x50314bc)   /* crt_msize_sgl */
+PORT_MANUAL(0x510866c)   /* crt_msize_archiver */
+PORT_MANUAL(0x5183d6c)   /* crt_msize_vto */
 PORT_MANUAL(0x63e093)   /* crt_threadstartex */
 
 /* memcpy and memmove are one routine in this runtime: overlapping blocks are copied as if through a buffer */
@@ -91,6 +93,8 @@ typedef void lock_t(int32_t);
     }
 MSIZE(p3,  0x6f1a84, 0x641427, 0x641488, 0x640232, 0x640f8d, 0x6f1a80, 0x66a228)
 MSIZE(sgl, 0x508adc4, 0x5035e85, 0x5035ee6, 0x50372a1, 0x503841e, 0x508adc0, 0x5050200)
+MSIZE(archiver, 0x51225ac, 0x510b313, 0x510b374, 0x510a0b2, 0x510ae0d, 0x51225a8, 0x51160a0)
+MSIZE(vto, 0x519f02c, 0x5186796, 0x51867f7, 0x5187887, 0x51885e2, 0x519f028, 0x51920b0)
 
 /* the start of every thread _beginthreadex makes */
 void STDCALL crt_threadstartex(uint32_t *ptd)
