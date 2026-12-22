@@ -35,9 +35,9 @@ A verdict counts only for the C that exists now. Left out because the C changed 
 | other code (not in the numbers above) | functions | code bytes | emitted | compared in shadow | … clean | clean under replace |
 |---|---:|---:|---:|---:|---:|---:|
 | static MFC / STL / CRT tail of the exe (from 0x630000) | 1620 | 172,093 | | | | |
-| ddraw_Dll.dll (SGL renderer) | 2912 | 344,952 | 1275 | 248 | 247 | 385 |
+| ddraw_Dll.dll (SGL renderer) | 2912 | 344,952 | 1275 | 245 | 244 | 382 |
 | Archiver.dll | 895 | 79,608 | 228 | 104 | 104 | 125 |
-| AIM.dll | 466 | 89,190 | 247 | 60 | 60 | 60 |
+| AIM.dll | 466 | 89,190 | 247 | 55 | 55 | 55 |
 | Vto.dll | 723 | 68,072 | 14 | 2 | 2 | 3 |
 
 Hand-written modules in `src/`: 456 engine functions referenced (406 in a module with a host test):
@@ -55,7 +55,8 @@ decompiler's syntax tree (`tools/port/emit.py`) with names, types and comments f
 7,108 functions of the exe (0x401000..0x630000) and 1,764 of its renderer, archiver, aim and vto DLLs compile and link into rhost; 3 of the exe are held back.
 **All of them at once in place of retail (`replace:all`) play rh-boot, rh-newgame, rd-loan and rd-save-load like retail** (status, frame, rng, pixels) with equal end states (but for bytes
 retail never sets). First whole corpus with `replace:all`
-(build of 14:42): 52 of 104 scenarios play like retail; the other 52 are repeated on the current build. Standalone (all code of exe and DLLs INT3 but 40 ranges): 9 of 16. Emulator (trees of 13:35, new flags): 63
+(build of 14:42): 52 of 104 scenarios play like retail; **the current build is worse** (of those 52 only 2, 17 hang, 23 end early): something
+merged since then broke longer games; 211 functions are suspects, being bisected. New trees are gated with 14 scenarios from now on, not 4. Standalone (all code of exe and DLLs INT3 but 40 ranges): 9 of 16. Emulator (trees of 13:35, new flags): 63
 mismatches, 44 unsupported, 25 undefined-data. The corpus reaches functions holding 82.7 % of the engine's code bytes (counted at 94 scenarios); ~120 KB of the rest looks dead (`docs/game/coverage-matrix.md`).
 
 ## ★ NEXT
