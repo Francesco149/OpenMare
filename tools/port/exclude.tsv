@@ -1,0 +1,2 @@
+# rows --port leaves out when it selects wholesale (all / a range): va<TAB>mode (replace | shadow | both)<TAB>reason
+va	mode	reason

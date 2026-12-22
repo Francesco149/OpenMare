@@ -71,7 +71,7 @@ def is_det(v):
     # host image (incl. retail's modules inside its hole), heap arena + fixed stack, call stubs + fixed host
     # objects, the file-view window (rh_handles.c), the host heap (rh_hostalloc.c) — addresses that are a pure
     # function of the run
-    return (0x200000 <= v < 0x5a00000) or (0x20000000 <= v < 0x59000000) or \
+    return (0x200000 <= v < 0x7200000) or (0x20000000 <= v < 0x59000000) or \
         (0x5e000000 <= v < 0x5e400000) or (0x5f000000 <= v < 0x5f0a0000) or (0x80000000 <= v < 0xe8000000)
 
 

@@ -16,6 +16,7 @@
  * Dump (.rhs)   : "RHS2" frame x87cw nranges {lo,hi}* bytes* extpage-bitmap(128K)
  *                 nvol vol* — read by tools/rhost/rhost.py diff. */
 #include "rhost.h"
+#include "rh_port.h"
 
 #define MAXR 4096
 #define MAXVOL 65536
@@ -38,6 +39,8 @@ static int is_vol(uint32_t a)
     while (lo <= hi) { int m = (lo + hi) / 2; if (g_vol[m] == a) return 1; if (g_vol[m] < a) lo = m + 1; else hi = m - 1; }
     return 0;
 }
+
+int rh_state_is_volatile(uint32_t va) { return g_nvol && is_vol(va); }
 
 static void build_ext_map(void)
 {
@@ -140,6 +143,7 @@ void rh_state_hash(rh_hash_t *h)
     for (int i = 0; i < n; i++) {
         for (const uint32_t *p = (const uint32_t *)(uintptr_t)r[i][0]; p < (const uint32_t *)(uintptr_t)r[i][1]; p++) {
             uint32_t v = *p;
+            if (v - 0x5b6d0000u < 0x100000u) v = rh_port_unthunk(v);   /* a shadowed function's thunk in a table: its VA */
             f ^= v; f *= 1099511628211ull;
             if (g_nvol && is_vol((uint32_t)(uintptr_t)p)) { v = 0x9e3779b9u; masked++; }
             /* a retail GLOBAL pointing into the fixed main stack is call-depth residue (0x6d8ce0[]: the pointers the
@@ -236,7 +240,8 @@ static uint8_t g_shx_dead[SHX_DEAD];
  * retail phase) must pass straight through — a nested full-state shadow would overwrite the
  * outer one's static snapshot buffers */
 static int g_shadow_depth;
-int rh_in_shadow(void) { return g_shadow_depth != 0; }
+static double g_ex_ms; static uint32_t g_ex_n;
+int rh_in_shadow(void) { return g_shadow_depth != 0 || g_shx_phase != 0; }
 static int g_port_phase;
 static const char *g_abort_what;
 int rh_shadow_port_phase(void) { return g_port_phase; }
@@ -252,6 +257,7 @@ int rh_shadow_ex(const char *name, void (*retail)(void *), void (*port)(void *),
     #define COPY_IN(buf)  { size_t o = 0; for (int i = 0; i < n; i++) { size_t l = r[i][1] - r[i][0]; memcpy((void *)(uintptr_t)r[i][0], (buf) + o, l); o += l; } }
     uint16_t cw; __asm__ volatile("fnstcw %0" : "=m"(cw));
     uint32_t clk0[3], clk1[3]; rh_clock_save(clk0);
+    LARGE_INTEGER q0, q1, qf; QueryPerformanceCounter(&q0);
     void *meta = rh_heap_meta_save();
     static uint8_t *ms_pre, *ms_ret;   /* the fake Miles pool (host memory, outside the state ranges): a sound retail
                                         * starts must not be "still playing" for the port phase */
@@ -333,7 +339,10 @@ int rh_shadow_ex(const char *name, void (*retail)(void *), void (*port)(void *),
     rh_clock_restore(clk1);
     __asm__ volatile("fldcw %0" : : "m"(cw));
     rh_heap_meta_free(meta); rh_heap_meta_free(meta_ret);
+    QueryPerformanceCounter(&q1); QueryPerformanceFrequency(&qf);
+    g_ex_ms += (double)(q1.QuadPart - q0.QuadPart) * 1000.0 / (double)qf.QuadPart; g_ex_n++;
     return diff ? 1 : 0;
     #undef COPY_OUT
     #undef COPY_IN
 }
+void rh_shadow_ex_report(void) { if (g_ex_n) rh_log("shadow (hand wrappers, whole copies): %u compares, %.3f ms each\n", g_ex_n, g_ex_ms / g_ex_n); }

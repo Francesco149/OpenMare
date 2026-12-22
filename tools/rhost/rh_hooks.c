@@ -2709,14 +2709,39 @@ void rh_hooks_install(void)
         char *c = strchr(t, ':');
         if (!c) rh_fatal("--hook %s: want shadow:NAME or replace:NAME", t);
         *c = 0;
+        int dflt = c > t && c[-1] == '?';          /* "replace?:NAME": rhost.py's default list — a --port row at the VA wins */
+        if (dflt) c[-1] = 0;
         hook_t *h = rh_hook_find(c + 1);
         if (!h) rh_fatal("--hook: unknown hook %s", c + 1);
         h->mode = !strcmp(t, "shadow") ? 1 : !strcmp(t, "replace") ? 2 : 0;
         void *w = h->mode == 1 ? h->shadow : h->mode == 2 ? h->replace : NULL;
         if (!w) rh_fatal("--hook %s:%s: no such wrapper", t, h->name);
+        h->dflt = dflt;
+        if (dflt && rh_port_active()) continue;    /* installed below, once --port has had its pick */
         int n = redirect_calls(h->va, w);
         rh_log("hook %s:%s at %08x (%d call sites)\n", t, h->name, h->va, n);
     }
+}
+
+/* --port asks for a VA a --hook row claims too: the hook keeps it when it was named explicitly */
+const char *rh_hook_claims(uint32_t va, const char *mode)
+{
+    for (hook_t *h = HOOKS; h->name; h++)
+        if (h->va == va && h->mode) {
+            if (!h->dflt) return "an explicit --hook row has it";
+            rh_log("port: %s:%08x wins over the default hook %s\n", mode, va, h->name);
+            h->mode = 0;
+        }
+    return NULL;
+}
+/* after rh_port_install: the default hooks --port left alone */
+void rh_hooks_install_defaults(void)
+{
+    if (!rh_port_active()) return;
+    for (hook_t *h = HOOKS; h->name; h++)
+        if (h->mode && h->dflt)
+            rh_log("hook %s:%s at %08x (%d call sites)\n", h->mode == 1 ? "shadow" : "replace", h->name, h->va,
+                   redirect_calls(h->va, h->mode == 1 ? h->shadow : h->replace));
 }
 
 void rh_hooks_report(void)

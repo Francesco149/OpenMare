@@ -1,0 +1,17 @@
+symbol	va	kind
+g_smp_origin_x	0x6cbbb0	data
+g_smp_origin_y	0x6cbbb4	data
+g_smp_off_x	0x6cbbb8	data
+g_smp_w	0x6cbbbc	data
+g_smp_h	0x6cbbc0	data
+g_smp_off_y	0x6cbbc4	data
+g_smp_towns	0x6de508	data
+g_smp_day_max	0x6dd892	data
+g_smp_no_dirty	0x6dcb94	data
+g_smp_nlayers	0x670f6c	data
+g_smp_layer	0x6dcd04	data
+g_smp_layers	0x6dcd20	data
+smp_sgl_set_mode	0x4bb870	func
+smp_sgl_rect	0x4bb3e0	func
+smp_view_select	0x4bb780	func
+smp_view_dirty	0x4bb140	func
