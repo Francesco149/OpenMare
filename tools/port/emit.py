@@ -1358,6 +1358,14 @@ class Fn:
                 return ("%s = *(%s)&%s" % (l[0], self.pt(x[2]), self.p(self.e(y[3]), 14)), 2, lt)
             r = self.tobool(x[2], y, r)
             if lt[0] == "s":
+                # a union of two dwords given one value: the tree has joined retail's two stores, the second is 0 (the length of a letter's text: 0x53efc0 and
+                # 0x53efd0; 0x5ff568 and 0x5ff56c)
+                src = y
+                while src[0] == "cast":
+                    src = src[3]
+                if ty.sz(x[2]) == 8 and "__m" not in ty.decl(x[2]) and ty.scalar(src[2])[0] in "ip" and ty.sz(src[2]) == 4:
+                    v = self.val(src)
+                    return ("*(uint64_t *)&%s = %s" % (self.p(l, 14), v[0] if src[0] == "num" and src[3] == 0 else "(uint32_t)" + self.p(v, 14)), 2, lt)
                 if y[0] == "cast" and "__m" not in ty.decl(x[2]) and ty.scalar(y[3][2])[0] in "ipf" and (ty.sz(y[3][2]) or 99) < (ty.sz(x[2]) or 0):
                     self.issue("part of a struct stored")      # `u = (union)v`, v narrower: retail writes v's bytes, the rest stays
                     return ("*(%s)&%s = %s" % (self.pt(y[3][2]), self.p(l, 14), self.p(self.val(y[3]), 2)), 2, lt)

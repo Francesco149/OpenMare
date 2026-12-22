@@ -14,9 +14,9 @@
 | … clean | 2238 | 607,143 | 27.0 % |
 | … diverged | 11 | 8,698 | 0.4 % |
 | reached in shadow, never compared | 576 | 193,018 | 8.6 % |
-| clean under replace | 4130 | 1,261,660 | 56.1 % |
-| passes in the emulator (lockstep) | 6566 | 1,484,152 | 65.9 % |
-| mismatches in the emulator | 62 | 60,881 | 2.7 % |
+| clean under replace | 4129 | 1,257,349 | 55.9 % |
+| passes in the emulator (lockstep) | 6565 | 1,482,037 | 65.9 % |
+| mismatches in the emulator | 61 | 56,570 | 2.5 % |
 | unsupported by the emulator | 57 | 63,432 | 2.8 % |
 | named in kb/ | 5861 | 2,032,101 | 90.3 % |
 | with a doc line | 5861 | 2,032,101 | 90.3 % |
@@ -24,7 +24,7 @@
 
 Coverage did not trap 849 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 426, replace 287, emulator 526.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 426, replace 288, emulator 528.
 
 | other code (not in the numbers above) | functions | code bytes | emitted | compared in shadow | … clean | clean under replace |
 |---|---:|---:|---:|---:|---:|---:|
@@ -130,7 +130,7 @@ Counts of functions; KB = code bytes / 1000.
 | econ_price | 6 | 18 | 18 | 0 | 14 | 6 | 6 | 0 | 14 | 18 | 15 | 15 | 6 |
 | game_world | 20 | 57 | 57 | 0 | 35 | 12 | 12 | 0 | 33 | 54 | 55 | 55 | 34 |
 | merchant_known_towns | 4 | 30 | 30 | 0 | 24 | 10 | 10 | 0 | 22 | 28 | 28 | 28 | 0 |
-| op_handlers | 58 | 185 | 185 | 0 | 92 | 22 | 22 | 0 | 65 | 173 | 132 | 132 | 1 |
+| op_handlers | 58 | 185 | 185 | 0 | 92 | 22 | 22 | 0 | 65 | 172 | 132 | 132 | 1 |
 | net_queue | 23 | 55 | 55 | 0 | 35 | 12 | 12 | 0 | 31 | 46 | 52 | 52 | 18 |
 | save_game | 10 | 36 | 36 | 0 | 14 | 9 | 9 | 0 | 16 | 35 | 30 | 30 | 15 |
 | archive_file | 8 | 43 | 43 | 0 | 34 | 22 | 22 | 0 | 34 | 43 | 36 | 36 | 7 |
@@ -165,7 +165,7 @@ Counts of functions; KB = code bytes / 1000.
 | ui_weapon_smith | 13 | 47 | 47 | 0 | 24 | 13 | 13 | 0 | 25 | 44 | 46 | 46 | 23 |
 | ui_town_gate | 19 | 33 | 33 | 0 | 22 | 2 | 2 | 0 | 14 | 7 | 32 | 32 | 11 |
 | ui_shipyard | 33 | 37 | 37 | 0 | 31 | 7 | 7 | 0 | 23 | 28 | 36 | 36 | 11 |
-| battle | 29 | 27 | 27 | 0 | 20 | 2 | 2 | 0 | 15 | 25 | 27 | 27 | 4 |
+| battle | 29 | 27 | 27 | 0 | 20 | 2 | 2 | 0 | 14 | 25 | 27 | 27 | 4 |
 | battle_sea | 22 | 17 | 17 | 0 | 14 | 4 | 4 | 0 | 12 | 14 | 17 | 17 | 3 |
 | battle_rules | 27 | 18 | 18 | 0 | 16 | 9 | 9 | 0 | 9 | 11 | 18 | 18 | 5 |
 | battle_orders | 17 | 47 | 47 | 0 | 34 | 20 | 20 | 0 | 27 | 42 | 45 | 45 | 26 |

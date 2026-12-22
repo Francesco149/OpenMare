@@ -2,7 +2,7 @@
 
 > **DERIVED FILE** — `python3 tools/gen_port_ledger.py` (the pre-commit hook runs it). Do not edit.
 
-**Emitted: 7224 of 7232 engine functions. Clean in shadow: 2238 (27.0 % of the code bytes), diverged: 11. Clean under replace: 4130. Passing in the emulator: 6566 (65.9 %).**
+**Emitted: 7224 of 7232 engine functions. Clean in shadow: 2238 (27.0 % of the code bytes), diverged: 11. Clean under replace: 4129. Passing in the emulator: 6565 (65.9 %).**
 
 ## The generated port (`Patrician3.exe`, engine = below 0x638a16)
 
@@ -20,9 +20,9 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 | … clean | 2238 | 607,143 | 27.0 % |
 | … diverged | 11 | 8,698 | 0.4 % |
 | reached in shadow, never compared | 576 | 193,018 | 8.6 % |
-| clean under replace | 4130 | 1,261,660 | 56.1 % |
-| passes in the emulator (lockstep) | 6566 | 1,484,152 | 65.9 % |
-| mismatches in the emulator | 62 | 60,881 | 2.7 % |
+| clean under replace | 4129 | 1,257,349 | 55.9 % |
+| passes in the emulator (lockstep) | 6565 | 1,482,037 | 65.9 % |
+| mismatches in the emulator | 61 | 56,570 | 2.5 % |
 | unsupported by the emulator | 57 | 63,432 | 2.8 % |
 | named in kb/ | 5861 | 2,032,101 | 90.3 % |
 | with a doc line | 5861 | 2,032,101 | 90.3 % |
@@ -30,7 +30,7 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 
 Coverage did not trap 849 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 426, replace 287, emulator 526.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 426, replace 288, emulator 528.
 
 | other code (not in the numbers above) | functions | code bytes | emitted | compared in shadow | … clean | clean under replace |
 |---|---:|---:|---:|---:|---:|---:|
