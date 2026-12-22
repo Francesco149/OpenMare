@@ -5,6 +5,19 @@
 > - Ghidra full decompile dump: `docs/decompiled/` (gitignored).
 > - Agent address table: `tools/frida/openmare-agent.js` → `ADDR`.
 
+## The binaries (checked against the PE header, 2026-12-22)
+
+- `Patrician3.exe` (GOG): 2,961,408 bytes, i386, Windows GUI, ImageBase `0x00400000`, SizeOfImage `0x002F9000`, entry
+  RVA `0x23C947`, linked 2003-09-02 (timestamp `0x3F544D3C`), sections `.text .rdata .data .rsrc`, Rich header present
+  (MSVC 6), no DRM or packer.
+- MFC42 and the C / C++ runtimes are linked statically (the code from `0x630000` on). Imported DLLs: SHLWAPI,
+  SchnellTransfer, mss32 (Miles), VTO, Archiver, KERNEL32, USER32, GDI32, comdlg32, WINSPOOL, ADVAPI32, SHELL32, COMCTL32,
+  WINMM. The renderer `ddraw_Dll.dll` is loaded at run time (below, `FUN_004bad00`); it draws through `ddraw.dll`, which
+  in the GOG install is a wrapper ([`gog-ddraw-wrapper.md`](gog-ddraw-wrapper.md)).
+- Third-party DLLs beside the game's: `mss32.dll`, `ijl11.dll` (Intel JPEG); intros are Bink (`*.bik`, `binkplay.exe`).
+- Game data at the top of the install: `p2arch0_eng.cpr`, `p2arch1_eng.cpr` (the archives; "p2" = the engine of
+  Patrician II), `strings.dat`, `sound.cp0`, `Musik/`, `Videos/`, `Maps/`, `save/`, `P2.cfg`, `gl.cfg`.
+
 ## Entry chain (CRT → MFC → game)
 
 | step | VA            | role                                                             |

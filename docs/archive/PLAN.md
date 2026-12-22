@@ -1,3 +1,5 @@
+> **Archived 2026-12-22** (May 2026 approach: Frida, WSL, function by function). The plan is `../plans/mass-port.md`; binary facts are in `../findings/winmain-and-bootstrap.md`.
+
 # OpenMare — Project Plan
 
 > Living document. Update as decisions change. Linked from `PROGRESS.md`.

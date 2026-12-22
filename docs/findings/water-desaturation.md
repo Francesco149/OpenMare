@@ -386,7 +386,7 @@ iterations to get a clean signal:
    model is incomplete**: the per-tile terrain composite recurs well past
    the initial bake (seen through frame 395, likely tied to the replay's
    camera/scroll input continuing to re-trigger it) — worth knowing for the
-   eventual "replicate retail's bake in the port" port work (ROADMAP.md M2),
+   eventual "replicate retail's bake in the port" port work (archive/ROADMAP.md M2),
    but it's still the SAME already-exonerated mechanism repeating, not new
    information for the tint search.
 3. **Excluding `ret=0x586693` specifically** (repeated calls into an
@@ -497,7 +497,7 @@ already-fully-exonerated case-12 path) all fire immediately *after* the
 happen until **frame 338**, one frame later. A clear can't retroactively tint
 blits that already happened, so **the frame-337 water blits almost certainly
 target something other than this slot** (probably the recurring live
-composite ROADMAP.md M2 already notes continues past town-load, not this
+composite archive/ROADMAP.md M2 already notes continues past town-load, not this
 one-off offscreen) — the 516×558 clears and the water blits are most likely
 coincidental neighbors in a single busy loading frame, not causally linked.
 Didn't extend the capture again to *prove* this (would need a `dest`/active-
@@ -508,7 +508,7 @@ next concrete add.
 
 **Net effect on the search.** One genuinely new fact (the slot reuse) is now
 on the record — useful context for the eventual "replicate the bake in the
-port" work regardless of the tint's cause (ROADMAP.md M2 already noted the
+port" work regardless of the tint's cause (archive/ROADMAP.md M2 already noted the
 bake recurs past town-load; this adds "and its target buffer is a reused
 generic offscreen slot, not dedicated terrain storage"). One more concrete
 hypothesis (stale per-surface palette pointer) is cleanly ruled out, the same

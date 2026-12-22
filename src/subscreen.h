@@ -11,7 +11,7 @@
  *
  * Why explicit-draw, not a controller port: retail's Single-Game controller
  * (FUN_00496c90, vtable 0x66f6c8) is a large MFC object graph — the linked
- * tail (PLAN §3), not something we reconstruct.  As with the in-game chrome
+ * tail (docs/archive/PLAN.md §3), not something we reconstruct.  As with the in-game chrome
  * (worldrender.c draw_chrome), we render the screen's VISIBLE payload
  * directly.  The first ported piece is the full-screen backdrop
  * images/Background/spieleinstellungen.jpg (the dark wood-panel scene; one of

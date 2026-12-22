@@ -50,7 +50,7 @@ export function CheatSheet() {
           (findings/ingame-ui-frame.md §565).</li>
         <li><b>Animation</b> — retail animates (water, flags, sprites); the port's
           INGAME is a static render, so animated regions pulse in the diff.</li>
-        <li><b>Unported widgets</b> — see the ROADMAP M2 widget list before
+        <li><b>Unported widgets</b> — see the docs/archive/ROADMAP.md M2 widget list before
           flagging a missing panel element.</li>
         <li>Check <code>findings/verified-parity.md</code> before flagging an
           element that's already human-confirmed 1:1.</li>

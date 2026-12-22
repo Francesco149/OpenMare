@@ -55,7 +55,7 @@ Usage:
 
 Exit code: 0 on all-pass (or --bless / --gallery), 1 on any capture mismatch.
 
-Pixel diff (within the retail target) is **bit-exact**, per the harness-roadmap
+Pixel diff (within the retail target) is **bit-exact**, per docs/archive/harness-roadmap.md
 Phase A decision: same target, same trace, pinned clock → identical bytes. A
 mismatched capture additionally emits a red-tinted overlay PNG so the
 regression is one Read away. Cross-target (port↔retail) parity is NOT bit-exact

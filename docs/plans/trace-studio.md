@@ -208,7 +208,7 @@ migrates into trace ops and `forced_state` dies.
 - Load-seam suppression (D1) and local-disk staging (D2): pointless until the
   port has loads; retail runs are short (≤ ~1500 turbo frames). Revisit when a
   session's wall-clock exceeds ~60 s.
-- No SSIM, no approximate gates (harness-roadmap anti-goals hold).
+- No SSIM, no approximate gates (archive/harness-roadmap.md anti-goals hold).
 - No Wine.
 
 ## Layout

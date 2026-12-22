@@ -63,7 +63,7 @@
             # firewall blocks 127.0.0.1 loopback to the host; same setup
             # openrecet uses). We do NOT bundle wine: Patrician3.exe
             # runs via WSLInterop on the actual Windows host, which gives
-            # us real ddraw + mss32 + bink with zero setup. See docs/PLAN.md.
+            # us real ddraw + mss32 + bink with zero setup. See docs/archive/PLAN.md.
             frida-tools
 
             # ── build toolchain (32-bit Win32 target) ─────────────────

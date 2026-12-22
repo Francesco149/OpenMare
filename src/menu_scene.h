@@ -29,7 +29,7 @@
  * the SGL atlas blit drops in at the frame-loop wiring step (Phase B), the
  * same split view.c uses for its raster sink.
  *
- * Behavioral, not byte-identical (PLAN §3): named per-item fields with the
+ * Behavioral, not byte-identical (docs/archive/PLAN.md §3): named per-item fields with the
  * retail byte-offset noted in a comment, not a layout-exact struct.
  */
 #ifndef OPENMARE_MENU_SCENE_H
