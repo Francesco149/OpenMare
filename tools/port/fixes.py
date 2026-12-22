@@ -7,7 +7,6 @@ NAN = r'__builtin_nanf\(""\)'
 
 FLAGS = "`fcomp; fld; fnstsw`: the tree reads status flags nobody set. An export with flags_first() (om_ctree.py) says it itself: then these match nothing"
 
-SLOT = "the town's name is pushed for `%s` and the slot becomes the string of the next call: the tree has the store, not the argument"
 
 
 
@@ -49,6 +48,9 @@ FIXES = {
                     f_514b5f0(a1);
                 }
                 return 1;""")]),
+    0x45a6b0: ("`mov eax, [esp+1Ch]; and eax, 0FFFFh` (45ae62, 45ae93): the order gets the ship's 16 bits; the tree lost the cut, and the variable's "
+               "upper half is that of a pointer", [
+        (r"= fr0\.v53 \| 0xffffffff00000000ull", "= (uint16_t)fr0.v53 | 0xffffffff00000000ull", 2)]),
     0x53d6d0: ("`mov edx, [edx+ebp*4+124h]`: the town's stock is indexed with the weapon; the tree has the weight, which takes the same register one line on", [
         (r"(v13 = v6->storage\.ship_weapons)\[v12\]", r"\1[v11]")]),
     0x58f360: ("`lea ebp, [esp+1Ch]; sub ebp, ecx`: the third argument's bytes are counted from the second argument, the tree lost the subtraction", [
@@ -62,9 +64,6 @@ FIXES = {
         (r"(4 \* \(\*\(int32_t \*\)\(\(int8_t \*\)&fr0\.v140\[)4(\] \+ v121\) \+ \*)", r"\g<1>3\2", 2)]),
     0x5da020: ("`mov [esp+20h], 0FF960000h`: a colour, for the tree a float", [
         (r"\*\(float \*\)&fr0\.v17 = " + NAN, r"fr0.v17 = 0xff960000")]),
-    0x4e94a4: (SLOT, [(r"(cstring_format\(fr0\.str, g_6b05bc)\)", r"\1, fr0.v2)")]),
-    0x4e45c4: (SLOT, [(r"(cstring_format\(&fr0\.str, g_6b05b8)\)", r"\1, fr0.v23[0])")]),
-    0x4e2cd4: (SLOT, [(r"(cstring_format\(&str, g_6c34cc)\)", r"\1, fr0.v86[0])")]),
     0x642cb1: float_text("g_6c8748", "g_6c874c", "g_6c8754", "(int8_t *)DstCh", "v5", "fr0.v50", "fr0.v53", lambda t: ("fr0.v51", t), "fr0.j"),
     0x642234: narrow("g_6c8748", "g_6c874c", "g_6c8754", "Str"),
     0x503429a: narrow("g_50650d8", "g_50650dc", "g_50650e4", "MbCh"),

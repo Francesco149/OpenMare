@@ -149,6 +149,14 @@ class DB:
         p = os.path.join(self.dir, "keeps.tsv")
         return {self.at(x) for l in list(open(p))[1:] for x in l.split("\t")[2].split(",")} if os.path.exists(p) else set()
 
+    @property
+    def varargs(self):
+        """call of a function with `...` → bytes retail pushes for it (tools/port/spsolve.py, varargs.tsv)"""
+        if not hasattr(self, "_va"):
+            p = os.path.join(self.dir, "varargs.tsv")
+            self._va = {self.at(l.split("\t")[0]): int(l.split("\t")[1]) for l in list(open(p))[1:]} if os.path.exists(p) else {}
+        return self._va
+
     def exceptions(self):
         """handler, catch, unwind (tools/port/spsolve.py, eh.tsv)"""
         p = os.path.join(self.dir, "eh.tsv")
@@ -823,6 +831,12 @@ class Fn:
                 while b >= 0 and group[b][0] + self.size(group[b][1]) > min(o, least) and group[b][1] not in taken:
                     run.insert(0, group[b])
                     b -= 1
+                # it reaches into the block before: the two are one (three arrays of four words filled by one callee, 0x5f2a20: `p - 8` from
+                # the third read beside the first)
+                if b >= 0 and self.clusters and self.clusters[-1][2] == isarg and group[b][1] in taken and group[b][0] + self.size(group[b][1]) > least \
+                        and least < min(x[0] for x in run) and not {x[1] for x in self.clusters[-1][0]} & {x[1] for x in run}:
+                    prev = self.clusters.pop()
+                    run, end = prev[0] + run, max(end, prev[1])
                 # the frame goes on behind it with nothing the tree names: what a callee fills through this address (a third coordinate
                 # nobody reads) lands there in retail, and in the port's other variables unless the room up to the next local is kept
                 if not isarg:
@@ -1670,6 +1684,11 @@ class Fn:
                 self.issue("popped bytes of a call", "%x: %d in the tree, retail %d" % (e[1], b, self.db.pops[e[1]]))
             elif e[1] in self.db.ecx and cc not in (0x80, 0x70):
                 self.issue("this of a call lost", hex(e[1]))
+        if va:
+            args = self.halves(args, len(params))
+            size = sum(8 if ty.scalar(a[2])[0] == "f" else (max(ty.sz(a[2]), 1) + 3) & ~3 if ty.k(a[2]) != "arr" else 4 for a in args)
+            if size < self.db.varargs.get(e[1], 0):
+                self.issue("arguments of `...` lost", "%x: %d bytes in the tree, retail %d" % (e[1], size, self.db.varargs[e[1]]))
         nm, pre = self.sequence(args, rtl=True) if len(args) > 1 else ({}, [])
         out = []
         for i, a in enumerate(args):
@@ -1718,6 +1737,28 @@ class Fn:
         r = self.ty.fdecl(len(self.ty.T) - 1, "*", paren=True)
         self.ty.T.pop()
         return r
+
+    def halves(self, args, fixed):
+        """`push edx; push eax` of one 64-bit value behind the fixed arguments: the tree has the value, whole, and once more its upper half
+        (0x416b8c).  C passes both dwords with the value: the half goes"""
+        def same(a, b):
+            while a[0] == "cast":
+                a = a[3]
+            while b[0] == "cast":
+                b = b[3]
+            if a[0] in ("var", "obj", "num"):
+                return a[0] == b[0] and a[3] == b[3]
+            return a[0] == b[0] and len(a) == len(b) and all(same(x, y) if isinstance(x, list) and x and isinstance(x[0], str) and isinstance(y, list) and y else x == y
+                                                              for x, y in zip(a[3:], b[3:]))
+        out = []
+        for i, a in enumerate(args):
+            h = a
+            while h[0] == "cast":
+                h = h[3]
+            if i > fixed and h[0] in ("ushr", "sshr") and h[4][0] == "num" and h[4][3] == 32 and self.ty.scalar(args[i - 1][2])[:2] == ("i", 8) and same(h[3], args[i - 1]):
+                continue
+            out.append(a)
+        return out
 
     def arg(self, a, t, pt):
         ty = self.ty
@@ -2208,7 +2249,7 @@ def main():
 
 
 # the tree is wrong for these (a misjudged stack, code IDA cannot follow): the function stays retail's until its cause is fixed
-BROKEN = {"popped bytes", "popped bytes of a call", "retaddr", "asm", "helper", "helper value", "op", "statement", "untyped call", "helper lvalue", "register arguments", "float result lost", "this of a call lost", "ecx / edx of a call lost",
+BROKEN = {"arguments of `...` lost", "popped bytes", "popped bytes of a call", "retaddr", "asm", "helper", "helper value", "op", "statement", "untyped call", "helper lvalue", "register arguments", "float result lost", "this of a call lost", "ecx / edx of a call lost",
           "arguments of a callee unknown", "switch taken for a call"}
 
 
