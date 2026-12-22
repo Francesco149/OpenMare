@@ -51,6 +51,10 @@ class Dump:
         p, n, cap = (self.word(va + 4 * k) for k in (1, 2, 3))
         return 0x20000000 <= p < 0x58000000 and n <= cap < 0x1000000 and not self.word((p + n) & ~3) >> 8 * ((p + n) & 3) & 0xff
 
+    def beside_string(self, va, v):
+        """an empty std::string without a buffer, next to one with a buffer: both were built by the same copy, with the same leftover"""
+        return not any(self.word(va + 4 * k) for k in (1, 2, 3)) and any(self.word(q) == v and self.is_string(q) for q in (va - 16, va + 16))
+
     @staticmethod
     def region(va):
         if 0x400000 <= va < 0x6f9000:
@@ -72,6 +76,8 @@ def classify(da, db, va, a, b):
         return "stack-ptr"      # an address in retail's main stack: moves with the size of the frames below it
     if (a ^ b) < 0x100 and a < 0x50000000 and da.is_string(va) and db.is_string(va):
         return "string-byte"    # MSVC6's std::string {allocator (1 byte, never set), pointer, length, capacity}: a stack leftover
+    if (a ^ b) < 0x100 and da.beside_string(va, a) and db.beside_string(va, b):
+        return "string-byte"    # the same in an empty string without a buffer
     if a in da.handles and b in db.handles:
         return "handle"         # session-numbered HWND / HMENU / HDC / GDI object: masked by address
     ea, eb = da.is_ext(a), db.is_ext(b)
