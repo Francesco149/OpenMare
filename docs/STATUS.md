@@ -2,7 +2,7 @@
 
 > **DERIVED FILE** — `python3 tools/gen_port_ledger.py` (the pre-commit hook runs it). Do not edit.
 
-**Emitted: 7100 of 7131 engine functions. Clean in shadow: 1987 (14.5 % of the code bytes), diverged: 30. Clean under replace: 0. Passing in the emulator: 5450 (34.0 %).**
+**Emitted: 7100 of 7131 engine functions. Clean in shadow: 1349 (5.0 % of the code bytes), diverged: 11. Clean under replace: 0. Passing in the emulator: 3874 (13.5 %).**
 
 ## The generated port (`Patrician3.exe`, engine = below 0x630000)
 
@@ -16,21 +16,21 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 | held back: retail's code runs | 27 | 27,898 | 1.2 % |
 | no syntax tree from the decompiler | 4 | 594 | 0.0 % |
 | reached by the corpus (retail coverage) | 4428 | 1,875,926 | 82.7 % |
-| compared with retail in shadow | 2017 | 345,133 | 15.2 % |
-| … clean | 1987 | 328,591 | 14.5 % |
-| … diverged | 30 | 16,542 | 0.7 % |
-| reached in shadow, never compared | 349 | 78,688 | 3.5 % |
+| compared with retail in shadow | 1360 | 115,958 | 5.1 % |
+| … clean | 1349 | 113,893 | 5.0 % |
+| … diverged | 11 | 2,065 | 0.1 % |
+| reached in shadow, never compared | 205 | 32,778 | 1.4 % |
 | clean under replace | 0 | 0 | 0.0 % |
-| passes in the emulator (lockstep) | 5450 | 771,238 | 34.0 % |
-| mismatches in the emulator | 96 | 46,082 | 2.0 % |
-| unsupported by the emulator | 122 | 37,333 | 1.6 % |
+| passes in the emulator (lockstep) | 3874 | 306,912 | 13.5 % |
+| mismatches in the emulator | 44 | 9,209 | 0.4 % |
+| unsupported by the emulator | 63 | 5,156 | 0.2 % |
 | named in kb/ | 5759 | 2,048,312 | 90.3 % |
 | with a doc line | 5759 | 2,048,312 | 90.3 % |
 | `this` typed | 1905 | 782,350 | 34.5 % |
 
 Coverage did not trap 848 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 695, replace 0, emulator 1433.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 1496, replace 0, emulator 3120.
 
 No passing `corpus --check --port replace:all` batch is on record yet.
 
