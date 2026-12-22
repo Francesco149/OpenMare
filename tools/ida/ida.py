@@ -155,6 +155,10 @@ def main():
             if os.path.exists(ic):
                 scp_to(ic, WIN + "\\icalls.%s.tsv" % t)
                 opts.append("icalls=%s\\icalls.%s.tsv" % (WIN, t))
+            nc = os.path.join(ROOT, "kb", "notcode.tsv")
+            if t == "p3" and os.path.exists(nc):
+                scp_to(nc, WIN + "\\notcode.tsv")
+                opts.append("notcode=%s\\notcode.tsv" % WIN)
             opts += a.opt or []
             print("[%s] %s" % ctree_one(t, opts, a.fresh, a.db))
             print(open(os.path.join(LOCAL, t, "ctree_log.txt")).read()[-1500:])

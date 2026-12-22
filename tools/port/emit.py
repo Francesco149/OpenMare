@@ -42,6 +42,8 @@ class DB:
         g = json.load(open(os.path.join(d, "cglobals.json")))
         self.G = {int(k, 16): v for k, v in g["globals"].items()}
         self.IMP = {int(k, 16): v for k, v in g["imports"].items()}
+        nc = os.path.join(ROOT, "kb", "notcode.tsv")
+        skip = {int(l.split("\t")[0], 16) for l in open(nc) if l[0] in "0123456789"} if target == "p3" and os.path.exists(nc) else set()
         self.F = {}          # va -> record without the tree
         self.off = {}
         with open(os.path.join(d, "ctree.jsonl"), "rb") as f:
@@ -51,6 +53,8 @@ class DB:
                 if not l:
                     break
                 r = json.loads(l)
+                if r["va"] in skip:
+                    continue
                 self.off[r["va"]] = o
                 b = r.pop("body", None)
                 r["has"] = b is not None

@@ -69,13 +69,16 @@ def text_seg():
     return x.start_ea, x.end_ea
 
 
+NOTCODE = {int(l.split("\t")[0], 16) for l in open(O["notcode"]) if l[0] in "0123456789"} if O.get("notcode") else set()
+
+
 def find_functions():
     """virtual methods and callbacks reached only through a pointer in data, then aligned code after a function's end: IDA leaves
     both as loose instructions (Patrician3.exe: ~600 methods).  Returns how many functions were added."""
     lo, hi = text_seg()
     n0 = ida_funcs.get_func_qty()
     for rnd in range(4):
-        cand = set()
+        cand, inner = set(), set()
         for i in range(ida_segment.get_segm_qty()):
             s = ida_segment.getnseg(i)
             if s.start_ea == lo or ida_segment.get_segm_name(s) not in (".rdata", ".data"):
@@ -91,6 +94,8 @@ def find_functions():
             fn = ida_funcs.getn_func(f)
             for h in idautils.FuncItems(fn.start_ea):
                 for x in idautils.DataRefsFrom(h):
+                    if lo <= x < hi and x & 15 == 0 and ida_funcs.get_func(x) is not None and ida_funcs.get_func(x).start_ea != x:
+                        inner.add(x)
                     if lo <= x < hi and x & 15 == 0 and ida_funcs.get_func(x) is None and ida_bytes.get_byte(x) not in (0x90, 0xcc):
                         cand.add(x)
         # gaps after a function: aligned, not padding, not a jump table (its dwords point into .text)
@@ -104,6 +109,15 @@ def find_functions():
                     cand.add(ea)
                 ea += 16
             prev = max(prev, fn.end_ea)
+        # a pointed-to entry IDA swallowed into the function before it (nothing falls into it)
+        for v in sorted(inner):
+            g = ida_funcs.get_func(v)
+            if g and g.start_ea < v and v & 15 == 0:
+                pv = idc.prev_head(v)
+                if idc.print_insn_mnem(pv) in ("retn", "ret", "jmp", "nop", "int", "align") or not ida_bytes.is_code(ida_bytes.get_flags(pv)):
+                    if ida_funcs.set_func_end(g.start_ea, v):
+                        cand.add(v)
+        cand -= NOTCODE
         k = 0
         for v in sorted(cand):
             if ida_funcs.get_func(v) is None:
