@@ -30,3 +30,4 @@ va	mode	reason
 6384d4	both	lzss_next_token: hand-written assembler, arguments in registers (LZSS packer, by hand as one unit)
 638728	both	lzss_write_bits: hand-written assembler, arguments in registers (LZSS packer, by hand as one unit)
 6381e0	both	lzss_compress: calls the assembler of the LZSS packer with register arguments
+654153	both	_AfxThreadEntry: the thread function is called without its argument (trees of 2026-12-22 15:09; export-asks)
