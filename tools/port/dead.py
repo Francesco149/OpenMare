@@ -6,7 +6,7 @@
   python3 tools/port/dead.py --check FILE..        addresses that ran (coverage.txt, ports.tsv); exit 1 if one of them lies in a "dead" function
 
 Reached: the entry points, and whatever a reached function refers to: a relative call or jump to its first byte (the export gives a tail that two functions share to both), or the address of a function anywhere in its bytes (in the DLLs:
-where the relocations say an address is). A word of data that holds an address counts as a reference by everybody, unless it lies in a virtual table or in
+where the relocations say an address is). A word of data that holds an address counts as a reference by everybody, unless it lies in a constant table (.rdata: virtual tables) or in
 the tables of the exception handling: those count when something reached refers to them. A DLL's function is an entry when something reached reads its import
 slot (the exe and the video player find the renderer by name: a table of slot and name in .data). References are never dropped on a guess, so "dead" is safe and "reached" is not a proof.
 What no table can know (a pointer nobody ever sets) is in dead.tsv, by hand, each with its reason."""
@@ -135,6 +135,26 @@ class Mod:
             w = self.u32(a)
             if a not in inside and w >= self.base and self.is_code(w) and self.node(w) is not None:
                 self.free.append((a, self.node(w)))
+        # a table in .rdata is constant: nobody calls through it who does not hold its address (or one shortly before it: an index that starts at 1)
+        ro = [(s, s + n) for x, s, n, _f in self.secs if x == ".rdata"]
+        runs, rest = [], []
+        for a, k in sorted(self.free):
+            if not any(s <= a < z for s, z in ro):
+                rest.append((a, k))
+            elif runs and a - runs[-1][-1][0] <= 64:          # (a message map has other words between its handlers)
+                runs[-1].append((a, k))
+            else:
+                runs.append([(a, k)])
+        vals = sorted({self.u32(a) for a in words})
+        self.runs = []
+        for r in runs:
+            lo, hi = r[0][0] - 64, r[-1][0] + 4
+            i = bisect.bisect_left(vals, lo)
+            if i < len(vals) and vals[i] < hi:
+                rest += r
+            else:
+                self.runs.append((lo, hi, [k for _a, k in r]))
+        self.free = rest
 
     def refs(self, va):
         """addresses the bytes of a node hold or jump to"""
@@ -213,6 +233,11 @@ def analyse():
             for x in m.gated[m.gk[i]]:
                 if m.is_code(x) and m.node(x) is not None:
                     add((n, m.node(x)), (n, "t", m.gk[i]))
+        for lo, hi, ks in m.runs:
+            if lo <= a < hi and (n, "t", lo) not in why:
+                why[n, "t", lo] = w
+                for x in ks:
+                    add((n, x), (n, "t", lo))
     for n, m in M.items():
         m.gk = sorted(m.gated)
     for n, m in M.items():

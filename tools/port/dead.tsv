@@ -3,3 +3,4 @@ sgl	5019970	*	sgl_DrawScene returns at once while there is no world (0x506e928):
 sgl	5063e60-5063ea4	*	table of the inner loops of the 3D scene (0x5028f80 .. 0x502dc00), read by them only: they need a world, see 5019970
 sgl	5064240	*	as above: read by 0x502de60 only
 sgl	5028ca8	*	puts the SSE loops into that table
+sgl	506339c-50633c0	*	tables of its triangle loops: read by 0x502d6f0 .. 0x502e390 only
