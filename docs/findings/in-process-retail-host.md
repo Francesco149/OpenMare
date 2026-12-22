@@ -275,3 +275,55 @@ the port references 191 (14.3% of the hit bytes); SGL 516 of 2,280 (22.4% of byt
 - No wine target, no D3D/SGL stream capture from rhost for the trace viewer.
 - MSVC6 CRT small-block-heap block reuse can carry stale bytes (OpenSummoners' site D); not seen
   here yet — `rhost.py det` would list it.
+
+## 10. Open `rd` asks (from the drivers; ✅ = done)
+
+- ☐ Wave 21 asks: `rd sched` decoding types 5 / 27 by name ("trial", not "smuggler caught"), a freed-record history
+  (motion tallies vanish at day end); `rd wait` stopping on a battle / town attack + `--max-days`, and a wait that stops
+  at a record's due tick; `rd ships R [--near X,Y]` + a sea-map world → screen click; `rd find R bath` (buildings by
+  parch_vt); `rd eval --values` + `hex()`; why a session ended (two silent deaths at a Side room click); `rd play ".N"
+  --until X` stopping on X; vars: battle_crime (u16 battle +0x1e94), ship_pirate_flag (+0x15c), town_seats, merch_jailed.
+- ☐ Wave 19 asks: a ship / fleet / convoy dump (pirates, battle convoys, fleet lists); a captain finder across towns
+  (tavern lists `town+0x82e`); `hex()` in rd eval; why a building placement is refused; the in-game save names + dates of
+  a start save without loading each; manual-battle visibility (positions, targets); `rd ram mark` surviving a session
+  restart.
+- ☐ Wave 18 asks (most-asked first): ✅ **`rd sched R [--type N]`** (2026-11-17: the due list with type names + days);
+  `rd send R SHIP TOWN` + select / attack ship N on the sea map by id (world → screen; a missed right-click sends the
+  selected ship to open sea); a favour-pump command (target + tick budget); `rd endsave` on a stopped run re-replays the
+  whole movie (read the disk from the last state, or document endsave-before-stop); `rd verify` waiting on the run's
+  own live session's pool slot; `rd check` silent while queued; letters (F7) verbatim in `rd wait`'s log; town-gate
+  helpers; vars `cand_ctr` (merchant +0x37), `alderman` / `alderman_town`, the held mission (type 50, taker == me).
+- ☐ Wave 17 asks: ✅ bunker `pool.py` crashing on a missing cgroup `memory.max` (`ensure` waits for the memory files,
+  `pool_free` re-ensures + retries, else "no room"); ✅ `rd check` queues for a slot like verify; ✅ `rd pilot
+  --until-date` day-exact; ✅ `--ship 120 113`; ✅ `rd type` '-' (OEM key-downs; '.' is refused by the game's name
+  field itself) — all 2026-11-16. Open: pilot skipping crewless ships; `--no-home`; a write-watch `rd ram R watch VA`; `rd hits R VA`;
+  `rd trade` saying when no click landed; `rd trade tooffice/toship`; convoy / expedition commands; an undo for a whole
+  pilot run; a multi-town buy planner for big contracts.
+- ☐ Wave 15 asks: ✅ `rd wait R --date D.M.YYYY | --until EXPR` (F12 re-armed, popups logged with dates + closed;
+  2026-11-16); `rd send R SHIP TOWN|X,Y` + a sea-map world ↔
+  screen helper; `any()` / loops in expressions (16 storm slots × ships blow the 598-token limit); the pilot: mutinies /
+  shore leave, a selected AI convoy blocking Space, `--ship` taking several ids; `rd type` dropping '-'; a convoy dump /
+  a future-peek (checkpoint, F12 N days collecting events, return); `hex()`; tooltips for buildings in `rd text`.
+- ☐ rd pilot / navigation asks (rd-fleet-build): `rd goto R TOWN` (town view / sea map reliably: ~30 % of the driver's
+  calls), `rd send R SHIP TOWN`, `rd wait R --ship ID --docked T` (closing popups), `rd trade R tooffice GOOD:N`, `rd crew
+  R SHIP N` (tavern hire; the pilot idles a 0-crew ship), `rd yard R plan TYPE` (missing materials + where to buy), a
+  per-ship `--avoid`, sailor reputation / wages in `rd market me`, re-sending a ship left at sea with no destination.
+- ☐ rd: a strided `any` / `count` in expressions (an open loan, the ship list; list / generator expressions, `hex()`),
+  state at a past frame in `rd eval`, `rd text` showing cached dialog text stale, `rd text` on the sea map swamped by off-screen town labels (an
+  on-screen filter), a "panel settled" signal (the shipyard panel animates ~30 ticks), `--until` + F12 overshooting, a
+  cross-run `rd ram diff`, `--from RUN@F` not inheriting the
+  parent's names, `t:` dropping capitals; `--until` already true stops mid-click (finish the token); `rd endsave` should
+  warn when the disk is unchanged; verify should report its slot wait apart from the replay; a "selected ship" name.
+  Wave 7 asks: `rd play --hit VA` (count a function's executions: evidence that a probe reached it), `rd ram diff
+  --small` / a diff over a known pool (the scheduler 0x6dd73c, the chronicle 0x6dd730), `rd ram read {EXPR}`, the
+  retail death reason (rhost.log) in rd's SessionEnded, tooltips / names for the battle view.
+  Wave 13 asks: `rd check` / `verify` should queue for a slot like verify does (not "not admitted"), `--watch` > ~32
+  expressions fails without saying why, a town-index → name lookup, the F7 letter list in `rd text`, a dialog-text
+  predicate (a bath citizen present), F12 + `--until` leaving speed_mode inverted after a popup.
+  Wave 14 asks: a scheduler finder in expressions (`sched_find(type, off, val)`: predicates pinned to a fixed slot
+  today), `rd find "Trading office"` (the player's buildings + screen positions from the records), telling event popups
+  apart (Mission lost shares parch_vt 0x66e7f0 with news), the first F12 after a `ck load` / undo being eaten, `(…)x100`
+  → "bad ops" (x25 works), `rd new --from save:` loading the save itself, `--watch --every` printing only the header
+  under F12, a manager's standing orders, a finance readout (the weekly accumulators), `str()` / town names.
+  Wave 8 asks: `count` / `any` over a record array (the 598-token limit: the scheduler, 37 merchants, 24 towns),
+  `town_name(T)`, a scheduler / task-pool dump, a sea-map screen ↔ world transform, a per-popup text log.
