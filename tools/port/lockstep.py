@@ -143,7 +143,7 @@ def pe_sections():
 
 def meta():
     """the directory with meta.txt, retail.img, info.pkl, made from the syntax trees and the exe, named after what it was made from"""
-    src = [os.path.join(IDA, f) for f in ("ctree.jsonl", "ctypes.json", "cglobals.json")] + [EXE]
+    src = [os.path.join(IDA, f) for f in ("ctree.jsonl", "ctypes.json", "cglobals.json")] + [EXE] + [f for f in (os.path.join(IDA, "pops.tsv"),) if os.path.exists(f)]
     key = hashlib.sha1((repr([(f, os.path.getmtime(f), os.path.getsize(f)) for f in src]) + open(os.path.abspath(__file__)).read()).encode()).hexdigest()[:12]
     d = put_dir(os.path.join(W, "meta-" + key), lambda t: make_meta(src, key, t))
     i = pickle.load(open(os.path.join(d, "info.pkl"), "rb"))
@@ -256,7 +256,15 @@ def make_meta(src, key, out):
             t = va + 5 + struct.unpack_from("<i", img, o + 1)[0]
             if t in F and r["size"] <= 8:
                 L.append("T %x %x" % (va, t))
+    # what a call really pops, solved from the machine code (spsolve.py): retail's stack must not drift because a pointer's type is wrong.
+    # The port pops by the type; where the two differ, that shows
+    pops = {}
+    for f in src[4:]:
+        for r in csv.DictReader(open(f), delimiter="\t"):
+            if r["how"] != "guess" and r["pop"].lstrip("-").isdigit():
+                pops[int(r["site"], 16)] = int(r["pop"])
     for ea, p in sorted(sites.items()):
+        p = (p[0], pops.get(ea, p[1]), p[2], p[3])
         L.append("S %x %s" % (ea, pstr(p)))
     for k, v in sorted(g["imports"].items()):
         p = tk.proto(v["t"]) or (0, 0, "i4", [])
@@ -497,7 +505,15 @@ def link(src, objs, out):
     return res
 
 
+BUILD = threading.Lock()
+
+
 def engine():
+    with BUILD:                      # threads of one process would write the same file aside
+        return _engine()
+
+
+def _engine():
     c = os.path.join(HERE, "engine.c")
     h = hashlib.sha1(open(c, "rb").read()).hexdigest()[:12]
     b = os.path.join(W, "engine-" + h)
@@ -855,7 +871,7 @@ def mutants(text):
     sub("cast signedness", r"\(uint(8|16)_t\)", r"(int\1_t)")
     sub("cast dropped", r"= \(u?int(?:8|16)_t\)(?=[\w(])", "= ")
     sub("offset", r"\+ (\d+)\)(?=;| [=)])", lambda_plus)
-    sub("index", r"\[(\d+)\]", lambda_idx)
+    sub("index", r"(?<=[\w)])(?<!pad_end)\[(\d+)\](?!;)", lambda_idx)          # not in a declaration
     sub("deref width", r"\*\(uint16_t \*\)", "*(uint8_t *)")
     sub("deref sign", r"\*\(uint16_t \*\)", "*(int16_t *)")
     sub("args swapped", r"(\w+)\((\w+), (\w+)\);", r"\1(\3, \2);")

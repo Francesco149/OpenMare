@@ -157,10 +157,25 @@ static inline u32 mix(u32 a, u32 b)
 #define K_FLD 0x800000000ull
 enum { GEN, PTR, F4, F8L, F8H, IDX, B1 };
 typedef struct { u64 key; u32 val, mask; } Ov;
-typedef struct { u32 seed; u8 n; u32 prio; Ov ov[28]; } Input;
+typedef struct { u32 seed; u8 n; u32 prio, noise; Ov ov[28]; } Input;
 typedef struct { u64 key; u8 kind, nk; u32 k[6]; } Learn;
 #define LN 4096
 static Learn learn[2][LN];           /* [0] frozen, used by gen(); [1] growing */
+/* noise: a state again with other contents in every byte that steered no branch and no address in the traced run.  What did is pinned */
+#define PINS 2048
+typedef struct { u64 key; u32 mask; } Pin;
+static Pin pins[PINS], fpins[PINS];
+static void pin(u64 key, u32 mask)
+{
+    u32 h = (u32)(key * 0x9e3779b97f4a7c15ull >> 40) & (PINS - 1);
+    for (int i = 0; i < 64; i++, h = (h + 1) & (PINS - 1)) { if (!pins[h].key) pins[h].key = key + 1; if (pins[h].key == key + 1) { pins[h].mask |= mask; return; } }
+}
+static u32 pinned(u64 key)
+{
+    u32 h = (u32)(key * 0x9e3779b97f4a7c15ull >> 40) & (PINS - 1);
+    for (int i = 0; i < 64 && pins[h].key; i++, h = (h + 1) & (PINS - 1)) if (pins[h].key == key + 1) return pins[h].mask;
+    return 0;
+}
 typedef struct { u64 key; u32 sz; } OutSz;
 static OutSz osz[2][256]; static int nosz[2];
 static u32 fk[256]; static int nfk;  /* constants the function compares with */
@@ -225,6 +240,10 @@ static u32 gen(u64 key, u64 lk, int hint)
     case F8H: { u32 g = mix(seed ^ (u32)((key - 4) >> 32) * 0x1234567u, (u32)(key - 4)); v = d2b(pickf(g, mix(g, 0x7777)) * ((g >> 8) & 1 ? 1.0 : 1.1)) >> 32; break; }
     case IDX: v = h % 100 < 90 ? h2 % 6 : generic(h2, h); break;
     default: v = generic(h, h2);
+    }
+    if (cur && cur->noise && !(L && (L->kind == PTR || L->kind == IDX)) && hint != PTR) {
+        u32 pm = pinned(key), n = mix(h2 ^ cur->noise * 0x3779, (u32)key), w = kind == F4 ? f2b(pickf(n, mix(n, 1))) : kind == F8L || kind == F8H ? v : n & 1 ? n >> 3 : generic(n, mix(n, 2));
+        v = (v & pm) | (w & ~pm);
     }
     if (nov) for (u32 q = mix((u32)key, key >> 32) & 127; ovh[q].key; q = (q + 1) & 127) if (ovh[q].key == key + 1) { v = (v & ~ovh[q].mask) | (ovh[q].val & ovh[q].mask); break; }
     if (v - PORT_LO < 0x20000000u && kind != F4 && kind != F8L && kind != F8H) v ^= 0x40000000;       /* never the harness's own addresses: port code, stack, imports */
@@ -834,6 +853,7 @@ static int regno(int r, int *off, int *sz)
 }
 static void learnk(u64 key, int kind) { if ((key & 0xf00000000ull) == K_REG) return; Learn *l = lfind(1, lkey(key), 1); if (l && !l->kind) l->kind = kind; }
 static void learnc(u64 key, u32 v) { if (key == K_REG && fn->pr.cc == 0x80) return; Learn *l = lfind(1, lkey(key), 1); if (!l) return; for (int i = 0; i < l->nk; i++) if (l->k[i] == v) return; if (l->nk < 6) l->k[l->nk++] = v; }
+static void pint(const Tn *t) { for (int i = 0; i < t->n; i++) { const Src *q = &src[t->s[i]]; pin(q->key, q->sz >= 4 ? ~0u : ((1u << 8 * q->sz) - 1) << 8 * q->off); if (q->flt == 2) pin(q->key + 4, ~0u); } }
 static u32 effaddr(const cs_x86_op *o, const u32 *r)
 {
     int f, s; u32 a = (u32)o->mem.disp;
@@ -897,7 +917,8 @@ static void kidi(const Src *s, u32 nv, int prio)          /* give the source the
 static u32 srcv(const Src *s) { return s->sz >= 4 ? s->v : (s->v >> 8 * s->off) & ((1u << 8 * s->sz) - 1); }
 static void solve(In *n, int uncovered)
 {
-    int first = !n->bt; if (!first && !uncovered) return;
+    if (fl.fp) pint(&fpc.a), pint(&fpc.b); else pint(&fl.a), pint(&fl.b);
+    int first = n->bt < 5; if (!first && !uncovered) return;      /* the edges of a compare in a few contexts: in one alone another condition may hide them */
     if (n->bt < 200) n->bt++;
     if (n->bt > 24) return;
     int pr = uncovered ? 3 : 1;
@@ -967,6 +988,7 @@ static void h_code(uc_engine *u, u64 a64, u32 size, void *d)
     for (int i = 0; i < n->nop; i++) if (o[i].type == X86_OP_MEM && n->id != X86_INS_LEA) {
         int b = o[i].mem.base ? regno(o[i].mem.base, &f, &s) : -1, x = o[i].mem.index ? regno(o[i].mem.index, &f, &s) : -1;
         int glob = (u32)o[i].mem.disp - IMG_LO < IMG_HI - IMG_LO;
+        if (b >= 0) pint(&rt[b]); if (x >= 0) pint(&rt[x]);
         if (b >= 0 && b != 4 && rt[b].n == 1) learnk(src[rt[b].s[0]].key, glob || (x >= 0 && r[b] < 0x10000 && r[x] > 0x10000) ? IDX : PTR);
         if (x >= 0 && rt[x].n == 1) learnk(src[rt[x].s[0]].key, o[i].mem.scale == 1 && !glob && r[x] > 0x10000 ? PTR : IDX);
         if (x >= 0 && rt[x].n == 2 && glob) for (int k = 0; k < 2; k++) learnk(src[rt[x].s[k]].key, IDX);
@@ -1054,6 +1076,7 @@ static void trace_call(Ev *e)
 static int trace(const Input *i)
 {
     base = *i; nsrc = 0; mtgen++; ftop = 8; axfp = 0; memset(&fl, 0, sizeof fl); memset(&fpc, 0, sizeof fpc); for (int k = 0; k < 8; k++) rt[k] = z0; memset(ft, 0, sizeof ft);
+    memset(pins, 0, sizeof pins);
     tracing = 1; const Proto *pr = &fn->pr;
     for (int k = 0; k < 2; k++) if (pr->cc == 0x80 && !k || pr->cc == 0x70) { cur = i; seed = i->seed; rt[1 + k] = mksrc(K_REG | k, 0, 4, 0, 0); src[rt[1 + k].s[0]].v = 0x100; }
     int r = run(UT, CT, 0, 0, i, 0, BUD(i));
@@ -1100,7 +1123,7 @@ static int judge(const Input *i, int r, int *newcov)
     { Input t = *i; run(UF, CF, 1, 1, &t, 0x51a7, 100000); pu = mm.kind != keep.kind || mm.ev != keep.ev || mm.p != keep.p; }
     if (pu) nportundef++;
     nmm++;
-    if (!first.kind || (first.kind == MM_UNINIT && keep.kind != MM_UNINIT)) { first = keep; firstin = *i; fdiag = pu; memcpy(flearn, learn[0], sizeof flearn); memcpy(fosz, osz[0], sizeof fosz); fnosz = nosz[0]; }
+    if (!first.kind || (first.kind == MM_UNINIT && keep.kind != MM_UNINIT)) { first = keep; firstin = *i; fdiag = pu; memcpy(flearn, learn[0], sizeof flearn); memcpy(fosz, osz[0], sizeof fosz); fnosz = nosz[0]; memcpy(fpins, pins, sizeof pins); }
     return -1;
 }
 /* 1 = pass, 0 = nothing learnt, -1 = mismatch */
@@ -1175,6 +1198,7 @@ static void campaign(u32 va, int show)
                 q[k].traced = 1; ntr++; int k0 = nkids = 0; (void)k0;
                 trace(&q[k].i); covclear();
                 int kn = nkids; if (kn > 1200) kn = 1200;
+                for (u32 z = 1; z <= 10 && nruns < lim && work_ < MAXWORK && nmm < 4; z++) { Input c = q[k].i; c.noise = z; r = one(&c, &nc); if (r == -2) { verdict = "unsupported"; break; } if (nc) { stale = 0; if (nq < 400) c.noise = 0, (void)c; } }
                 for (int z = 0; z < kn && nruns < lim && work_ < MAXWORK && nmm < 4; z++) { Input c = kids[z]; r = one(&c, &nc); if (r == -2) { verdict = "unsupported"; break; } if (nc) { stale = 0; if (nq < 400) q[nq++] = (Q){c, 0}; } }
             }
             if (verdict || s + 1 >= minr && (stale > 80 || ncov == nblkS && nkids == 0 || ncov == nblkS && s > 40)) break;
@@ -1184,7 +1208,7 @@ static void campaign(u32 va, int show)
     }
     if (!verdict) verdict = first.kind ? "mismatch" : npass == 0 ? (nundef ? "undefined-data" : "unsupported") : nundef > npass ? "undefined-data" : "pass";
     if (!unsup[0] && !strcmp(verdict, "unsupported")) snprintf(unsup, sizeof unsup, "no state returned within the budget (budget %d, frame overflow %d)", nbud, nsmash);
-    if (first.kind) { memcpy(learn[0], flearn, sizeof flearn); memcpy(osz[0], fosz, sizeof fosz); nosz[0] = fnosz; }
+    if (first.kind) { memcpy(pins, fpins, sizeof pins); memcpy(learn[0], flearn, sizeof flearn); memcpy(osz[0], fosz, sizeof fosz); nosz[0] = fnosz; }
     if (show && first.kind) {
         verbose = show; run(UT, CT, 0, 0, &firstin, 0, 15 * BUD(&firstin)); verbose = 0; run(UT, CT, 0, 2, &firstin, 0x51a7, 15 * BUD(&firstin)); run(UT, CT, 0, 2, &firstin, 0x9c3b, 15 * BUD(&firstin)); verbose = show; run(UT, CT, 1, 1, &firstin, 0, 15 * BUD(&firstin)); verbose = 0;
         printf("== %s: %s\n", MMN[first.kind], first.txt);
