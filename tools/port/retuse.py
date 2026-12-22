@@ -14,7 +14,9 @@ call through a low slot (`--why VA` cannot show those either); the report counts
 
 retuse.tsv: va, used (bytes read by a known call site), maybe (the same with the unknown ones), known (1 = its callers were seen), a site
 that reads it.
-  om_ctree.py   used, but void in the tree → gets a result before the prototypes are pinned
+keeps.tsv: va, registers, call sites: functions that never touch ecx / edx and whose callers go on using what was in them (the compiler
+knew the callee).  The decompiler takes both for lost and shows a variable nobody set.
+  om_ctree.py   keeps → the function's list of spoiled registers; used, but void in the tree → gets a result before the prototypes are pinned
   emit.py       the row's result kind: nothing used by the callers seen (or by any) → PR_VOID; only al → PR_I8; only ax → PR_I16
 """
 import argparse, collections, json, os, re, struct, sys
@@ -56,7 +58,8 @@ class Image:
         return struct.unpack("<I", d)[0] if len(d) == 4 else None
 
 
-Ins = collections.namedtuple("Ins", "va size kind target reads writes slot imms text")
+Ins = collections.namedtuple("Ins", "va size kind target reads writes slot imms text cdr cdw")
+CD = {X.X86_REG_ECX: 1, X.X86_REG_CX: 1, X.X86_REG_CL: 1, X.X86_REG_CH: 1, X.X86_REG_EDX: 2, X.X86_REG_DX: 2, X.X86_REG_DL: 2, X.X86_REG_DH: 2}
 
 
 class Code:
@@ -90,8 +93,16 @@ class Code:
         r = w = 0
         for x in rr:
             r |= MASK.get(x, 0)
+        cr = cw = 0                       # ecx = 1, edx = 2; cdw: overwritten as a whole = +4 / +8
+        for x in rr:
+            cr |= CD.get(x, 0)
         for x in ww:
             w |= MASK.get(x, 0)
+            cw |= CD.get(x, 0) | (4 if x == X.X86_REG_ECX else 8 if x == X.X86_REG_EDX else 0)
+        if m in ("xor", "sub") and len(ops) == 2 and ops[0].type == ops[1].type == X.X86_OP_REG and ops[0].reg == ops[1].reg:
+            cr = 0
+        if m == "push" and ops[0].type == X.X86_OP_REG and CD.get(ops[0].reg):
+            cr = 0                        # `push ecx` makes room on the stack as often as it passes ecx
         if len(ops) == 2 and ops[0].type == X.X86_OP_REG and ops[0].reg in MASK:
             k = MASK[ops[0].reg]
             o = ops[1]
@@ -107,7 +118,7 @@ class Code:
                         dead |= bit                 # and eax, 0FFh reads al only; or eax, -1 reads nothing
                 r &= ~dead
         imms = [o.imm & 0xffffffff for o in ops if o.type == X.X86_OP_IMM] + [o.mem.disp & 0xffffffff for o in ops if o.type == X.X86_OP_MEM]
-        return Ins(q.address, q.size, kind, target, r, w, slot, imms, m + " " + q.op_str)
+        return Ins(q.address, q.size, kind, target, r, w, slot, imms, m + " " + q.op_str, cr, cw)
 
 
 class Use:
@@ -243,6 +254,83 @@ class Use:
             self._e[f] = self.after(f, f)[0]
         return self._e[f]
 
+    # ---- registers a callee leaves alone.  MSVC knows the callees of the same source file: `this` stays in ecx across such a call
+    def live(self, f, va, reg, depth=0):
+        """is ecx (1) / edx (2) read from `va` on before it is written?"""
+        seen, todo = set(), [va]
+        while todo:
+            va = todo.pop()
+            if va in seen:
+                continue
+            seen.add(va)
+            q = self.code.ins(va)
+            if q is None or q.kind == "ret":
+                continue
+            if q.cdr & reg:
+                return True
+            if q.kind == "call" or q.kind == "jmp" and not self.succ(f, q):
+                if q.target not in self.F:
+                    continue
+                if self.takes(q.target, reg):
+                    return True
+                if self.spoils[q.target] & reg:
+                    continue
+            elif q.cdw & reg << 2:
+                continue
+            todo += self.succ(f, q)
+        return False
+
+    def takes(self, f, reg):
+        """does the function read the register as it was at its entry (`this`)?"""
+        if (f, reg) not in self._t:
+            self._t[f, reg] = False
+            self._t[f, reg] = self.live(f, f, reg)
+        return self._t[f, reg]
+
+    def preserve(self):
+        """→ {function: registers out of ecx / edx it never touches, itself or below, that a caller counts on after the call}"""
+        self._t = {}
+        own, callees = {}, {}
+        for f in self.F:
+            w, cs = 0, set()
+            seen, todo = set(), [f]
+            while todo:
+                va = todo.pop()
+                if va in seen:
+                    continue
+                seen.add(va)
+                q = self.code.ins(va)
+                if q is None:
+                    w = 3
+                    continue
+                w |= q.cdw & 3
+                if q.kind == "call" or q.kind == "jmp" and not self.succ(f, q):
+                    if q.target in self.F:
+                        cs.add(q.target)
+                    else:
+                        w = 3
+                todo += self.succ(f, q)
+            own[f], callees[f] = w, cs
+        ch = True
+        while ch:
+            ch = False
+            for f in self.F:
+                w = own[f]
+                for c in callees[f]:
+                    w |= own[c]
+                if w != own[f]:
+                    own[f], ch = w, True
+        self.spoils = own
+        out, self.relies = collections.defaultdict(int), {}
+        for f in self.F:
+            for q, body in self.sites[f]:
+                if body and q.kind == "call" and q.target in self.F:
+                    for reg in (1, 2):
+                        if not own[q.target] & reg and self.live(f, q.va + q.size, reg):
+                            out[q.target] |= reg
+                            self.relies.setdefault((q.target, reg), []).append(q.va)
+        return out
+
     def solve(self):
         self.calls = collections.defaultdict(list)       # callee → [(site, caller, read, reader, arrives at the return, seen)]
         blind = collections.defaultdict(list)            # slot offset → the same for sites with no observed target
@@ -371,6 +459,13 @@ def main():
             s = next(("%x" % c[0] for c in u.calls[f] if c[2]), "") or next(("%x" % c[0] for c in u.calls[f] if c[4] and u.used[c[1]]), "")
             o.write("%x\t%d\t%d\t%d\t%s\n" % (f, u.used[f], u.maybe[f], u.known(f), s))
     print("calls through pointers never seen: %d, of them through a low slot or a register: %d" % u.unseen)
+    keep = u.preserve()
+    with open(os.path.join(u.d, "keeps.tsv"), "w") as o:
+        o.write("va\tkeeps\tsites\n")
+        for f in sorted(keep):
+            sites = sorted({v for r in (1, 2) for v in u.relies.get((f, r), [])})
+            o.write("%x\t%s\t%s\n" % (f, ",".join(n for r, n in ((1, "ecx"), (2, "edx")) if keep[f] & r), ",".join("%x" % v for v in sites)))
+    print("functions whose callers count on ecx / edx surviving the call: %d (%d sites)" % (len(keep), len({v for l in u.relies.values() for v in l})))
     n = collections.Counter()
     lost = []
     for f in u.F:

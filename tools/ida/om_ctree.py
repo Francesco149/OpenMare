@@ -10,7 +10,7 @@
 # pass pass exactly what the callee takes: the text export guessed, and lost `this` pointers); the second exports.
 import json, os, time, traceback
 import idaapi, ida_auto, ida_bytes, ida_funcs, ida_hexrays as hr, ida_nalt, ida_name, ida_pro, ida_segment, ida_typeinf, idautils, idc
-import ida_frame, ida_ida
+import ida_frame, ida_ida, ida_idp
 
 t0 = time.time()
 
@@ -498,6 +498,34 @@ def with_result(tif):
     return t2 if t2.create_func(ftd) else None
 
 
+def with_spoils(tif, keep):
+    """ecx / edx survive this function and its callers count on it (retuse.py, keeps.tsv): say so in its prototype"""
+    ftd = ida_typeinf.func_type_data_t()
+    if not tif.get_func_details(ftd):
+        return None
+    ftd.spoiled.clear()
+    for i, n in enumerate(("eax", "ecx", "edx")):
+        if n not in keep:
+            r = ida_idp.reg_info_t()
+            r.reg, r.size = i, 4
+            ftd.spoiled.push_back(r)
+    ftd.flags |= ida_typeinf.FTI_SPOILED
+    t2 = ida_typeinf.tinfo_t()
+    return t2 if t2.create_func(ftd) else None
+
+
+KEEPS = {}
+if O.get("keeps"):
+    for l in open(O["keeps"]):
+        c = l.split("\t")
+        if c[0] != "va":
+            KEEPS[int(c[0], 16)] = set(c[1].split(","))
+    for ea in KEEPS:                    # the ones with a prototype of their own; the others get it with theirs, in pin_pass
+        tif = ida_typeinf.tinfo_t()
+        if ea in PINNED and ida_nalt.get_tinfo(tif, ea):
+            t2 = with_spoils(tif, KEEPS[ea])
+            log("keeps %x %s" % (ea, t2 and ida_typeinf.apply_tinfo(ea, t2, ida_typeinf.TINFO_DEFINITE) and t2.dstr()))
+
 RESULT = set()
 if O.get("retuse"):
     for l in open(O["retuse"]):
@@ -534,6 +562,12 @@ def pin_pass(tag):
             if t3 is not None:
                 log("result %x %s" % (ea, t3.dstr()))
                 tif, why = t3, why or "result"
+        if ea in KEEPS:
+            t3 = with_spoils(tif, KEEPS[ea])
+            if t3 is not None:
+                if tag == "pin0":
+                    log("keeps %x %s" % (ea, t3.dstr()))
+                tif, why = t3, why or "keeps"
         if not had or old.dstr() != tif.dstr():
             if ida_typeinf.apply_tinfo(ea, tif, ida_typeinf.TINFO_DEFINITE if why else ida_typeinf.TINFO_GUESSED):
                 changed += 1
@@ -552,6 +586,14 @@ if not O.get("nopin"):
 
 nok = 0
 FAIL = []
+if O.get("only"):        # a probe on a database that an earlier run has pinned (ida.py ctree --opt nopin --opt only=VA,VA)
+    FUNCS = [int(x, 16) for x in O["only"].split(",")]
+    KEEP_NOW = [ea for ea in KEEPS if ea not in PINNED]
+    for ea in KEEP_NOW:
+        tif = ida_typeinf.tinfo_t()
+        if ida_nalt.get_tinfo(tif, ea):
+            t2 = with_spoils(tif, KEEPS[ea])
+            t2 and ida_typeinf.apply_tinfo(ea, t2, ida_typeinf.TINFO_DEFINITE)
 with open(os.path.join(OUT, "ctree.jsonl"), "w", encoding="utf-8", newline="\n") as fo:
     for ea in FUNCS:
         f = ida_funcs.get_func(ea)
