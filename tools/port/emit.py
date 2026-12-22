@@ -172,7 +172,7 @@ class DB:
             f = self.T[t] if t is not None and t >= 0 else {}
             if f.get("k") != "func" or (f["cc"] & 0xf0) not in (0xd0, 0xe0, 0xf0):
                 continue
-            hand = va in BYHAND.get(self.target, ())
+            hand = va in BYHAND.get(self.target, ()) or self.target == "sgl" and self.code(va, 1) == b"\x60"       # (pushal comes first in every blitter)
             if (va >= hi or r["lib"]) and not hand:
                 self.regcall.add(va)
                 continue
