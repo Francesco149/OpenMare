@@ -402,3 +402,20 @@ After `rd pilot` the view is often another town: F8 → minimap 1124,208 (Lübec
   site (open-sea clicks land a few units off). Tab cannot select a convoy: click the lead's sprite; with a member
   selected a right-click asks "Should the ship X leave the convoy?". Battle popup → Steer manually 477,593, Select all
   1042,285, Ins = capture.
+
+## Multiplayer screens (rd sweep-multiplayer, 2026-12-22; 800x600 menus, `cg:`)
+
+| screen | controls |
+|---|---|
+| main menu → Multiplayer | 295,323 |
+| Multiplayer mode | connection: Hotseat 198,446 · Network 198,488 · Internet 198,530; Create 575,135 · Join 575,185 · Load 575,235 (greyed until a connection is picked; Join not for hot seat); Back 572,561 |
+| Game settings (create) | names 625,126 / 625,152; World map 625,233 (list: Standard Map, **Standard24**; row 450,147+20k, Load 670,543); Home town 625,263 (map, left-click a town); Details 625,405; OK 688,561 |
+| Lobby | slot markers 381,113+28k (hot seat: selects the slot to edit; net host: open / not available); First name 215,406; Name 214,433 (click, `k:end (k:back .2)x14`; `t:` loses capitals: `kd:shift k:x ku:shift`); gender arrows 130 / 250,474; Home town 190,511; Use 190,561; Delete 575,388 (Yes 302,353); Start 656,561; chat box 570,520 (net) |
+| Lobby from a save | "Trader list" at Use's place (rows 250,189+20k, scroll 649,197 / 649,401, OK 568,469) |
+| Load game (multiplayer) | rows 450,147+20k, Load 670,543 |
+
+In game (1280x1024): **End turn** = toolbar 1085,285; the "next player" card's X is 583,593; Enter opens the chat line
+(bottom left), Enter sends; gear → Load game is greyed. Competition building (Luebeck, centre view) 260,310; "Send
+offer" 498,590; Offer 398,511; picker rows x 875, y 496 (Gold), then goods / ships; price + 492,571, amount + 630,511;
+letter buttons Accept 465,705 · Reject 562,705 · Take back 518,688. Money lender shares: menu 1150,526 (buy) / 553
+(sell), rows 400,544 / 596, button 494,738.
