@@ -83,6 +83,9 @@ def find_functions():
                         inner.add(x)
                     if lo <= x < hi and x & 15 == 0 and ida_funcs.get_func(x) is None and ida_bytes.get_byte(x) not in (0x90, 0xcc):
                         cand.add(x)
+                for x in idautils.CodeRefsFrom(h, False):       # `call loc_X`: code outside any function
+                    if lo <= x < hi and ida_funcs.get_func(x) is None and idc.print_insn_mnem(h) == "call":
+                        cand.add(x)
         # gaps after a function: aligned, not padding, not a jump table (its dwords point into .text)
         prev = lo
         for f in range(ida_funcs.get_func_qty()):

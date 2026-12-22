@@ -1111,7 +1111,7 @@ static void campaign(u32 va, int show)
         verbose = show; run(UT, CT, 0, 0, &firstin, 0, 60000); verbose = 0; run(UT, CT, 0, 2, &firstin, 0x51a7, 60000); run(UT, CT, 0, 2, &firstin, 0x9c3b, 60000); verbose = show; run(UT, CT, 1, 1, &firstin, 0, 60000); verbose = 0;
         printf("== %s: %s\n", MMN[first.kind], first.txt);
     }
-    if (first.kind) {                /* once more with the program counter of every write */
+    if (first.kind && strcmp(verdict, "unsupported")) {                /* once more with the program counter of every write */
         run(UT, CT, 0, 0, &firstin, 0, 60000); run(UT, CT, 0, 2, &firstin, 0x51a7, 60000); run(UT, CT, 0, 2, &firstin, 0x9c3b, 60000); run(UT, CT, 1, 1, &firstin, 0, 100000);
         if (mm.kind == first.kind) { first.rpc = mm.rpc; first.ppc = mm.ppc; }
     }
@@ -1129,6 +1129,7 @@ static void mkengine(uc_engine **u, uc_context **c, int code)
 {
     uc_hook h;
     CK(uc_open(UC_ARCH_X86, UC_MODE_32, u));
+    CK(uc_ctl_set_tcg_buffer_size(*u, 48 << 20));          /* the default lets translated code grow past 1 GB */
     struct { u32 a; u64 e; int p; } m[] = {{0, IMG_LO, 3}, {IMG_LO, (TEXT_HI + 0xfff) & ~0xfffu, 5}, {(TEXT_HI + 0xfff) & ~0xfffu, PORT_LO, 3}, {PORT_LO, PORT_HI, 5}, {PORT_HI, STUB, 3},
         {STUB, STUB + 0x1000, 5}, {STUB + 0x1000, 1ull << 32, 3}};
     for (int i = 0; i < 7; i++) CK(uc_mem_map_ptr(*u, m[i].a, m[i].e - m[i].a, m[i].p, M + m[i].a));
@@ -1168,6 +1169,10 @@ int main(int argc, char **argv)
     if (cs_open(CS_ARCH_X86, CS_MODE_32, &CS)) DIE("capstone"); cs_option(CS, CS_OPT_DETAIL, CS_OPT_ON);
     mkengine(&UF, &CF, 0); mkengine(&UT, &CT, 1);
     char l[64];
-    while (fgets(l, sizeof l, stdin)) campaign(strtoul(l, 0, 16), show);
+    while (fgets(l, sizeof l, stdin)) {
+        campaign(strtoul(l, 0, 16), show);
+        long vm, rss = 0; FILE *f = fopen("/proc/self/statm", "r"); if (f) { fscanf(f, "%ld %ld", &vm, &rss); fclose(f); }
+        if (rss > (700 << 20) / 4096) return 0;       /* the driver starts a fresh one */
+    }
     return 0;
 }

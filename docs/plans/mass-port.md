@@ -38,12 +38,15 @@ until the generated function at the same VA passes the same scenarios; then they
 
 ## Order (2026-12-22)
 1. ☑ Export + emitter: 7,101 engine functions compile and link, typed from `kb/` (26 stay retail: a misjudged stack; `emit.py` lists them).
-   With `--hi 670000` the static MFC / CRT tail comes along (8,638 functions; ~50 assembly helpers will be `src/p3/manual/`).
-2. ◐ rhost (branch `rhost-port`): port table, replace by entry patch, `verify --port shadow:all`. First boot: 552 functions compared, 547 clean.
-   Open: hookbisect, `corpus --port`, ports.tsv, faster shadow, standalone skeleton.
-3. ☐ shadow:all over the corpus → causes fixed in the emitter / `kb/`; then hybrid = pure, scenario by scenario.
+   With `--hi 670000` the static MFC / CRT tail comes along: 8,648 functions, 0 compile errors, 75 held back (assembly helpers and misjudged stacks).
+   The held-back ones: branch `ctree` (pops of pointer calls inferred, `asm_list.tsv` = what needs a hand).
+2. ☑ rhost: port table, replace by entry patch, `verify --port shadow:all` → ports.tsv, `corpus --port`, `hookbisect`, standalone skeleton (`tools/rhost/README.md`).
+   Next: port rows for the DLLs, rebased to rhost's places.
+3. ◐ shadow:all → causes fixed in the emitter / `kb/`; then hybrid = pure, scenario by scenario. 2026-12-22, 12 scenarios, 125,027 compares: 3,061 functions
+   reached, 2,174 compared, **2,021 clean, 153 diverged** (branch `triage`: constructors decompiled as void, variadic calls short of arguments), 887 reached but not compared.
 4. ◐ `tools/port/lockstep.py` (branch `lockstep`): every function against retail's code in an emulator, no game state needed.
-5. ☐ The same pipeline for `ddraw_Dll.dll` (SGL; `ida.py ctree sgl` not run yet), Archiver, AIM, Vto, SchnellTransfer. Third-party DLLs (Miles `mss32`, Intel
+5. ◐ The same pipeline for `ddraw_Dll.dll` (SGL: 2,650 functions emitted, 90 held back), Archiver (878 / 24), AIM (438 / 17), Vto (703 / 26): exported, emitted, compile but for
+   3 missing helpers; not linked or run anywhere yet. SchnellTransfer: not exported yet. Third-party DLLs (Miles `mss32`, Intel
    JPEG `ijl11`, Bink) load as the game loads them.
 6. ☐ `--standalone`, the proof (`prove_no_retail_code.py`), the product exe on real DirectDraw.
 7. ☐ Documentation passes per subsystem through `kb/`, format specs in `docs/formats/`; `STATUS.md` / ledger counted from `port_rows.inc` + shadow evidence.
@@ -54,7 +57,7 @@ python3 tools/ida/ida.py ctree p3 --fresh --db ct --kb     # after a change of k
 python3 tools/port/icalls.py sites|merge                    # real targets of pointer calls (coverage --list), applied by the export
 python3 tools/port/emit.py                                  # trees + kb/ → src/p3 (10 s; gitignored); report: $EPHE/decompiled-ida/p3/emit_report.tsv
 python3 tools/rhost/rhost.py build                          # 30 s
-python3 tools/rhost/rhost.py verify --port shadow:all --only '^rh-boot$' --headless -j 5
+python3 tools/rhost/rhost.py verify --port shadow:all rh-boot rh-newgame --headless -j 5 "--extra=--stall-wall 600000"   # the map load compares for minutes in one frame
 python3 tools/port/ports_report.py BATCHDIR                 # what ran, what is clean, what diverged and how
 python3 tools/port/coverage_report.py                       # engine bytes the corpus reaches, per module
 ```

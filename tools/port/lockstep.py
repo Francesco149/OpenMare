@@ -20,6 +20,9 @@ an unchanged function is not run again.  Nothing of it is ever committed.  See t
 import argparse, collections, csv, hashlib, json, os, pickle, re, struct, subprocess, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import memcap
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 EPHE = os.environ.get("OPENMARE_EPHE", "/mnt/ephemeral/openmare")
 IDA = os.path.join(os.environ.get("OPENMARE_IDA_LOCAL", os.path.join(EPHE, "decompiled-ida")), "p3")
@@ -462,7 +465,7 @@ def engine():
 def drive(image, vas, j, runs=None, progress=True, timeout=120):
     """j engines, each fed one address at a time; an engine that dies or hangs is replaced and its function marked"""
     b, _ = engine()
-    q, res, lock, t0 = collections.deque(vas), {}, threading.Lock(), time.time()
+    q, res, lock, t0, again = collections.deque(vas), {}, threading.Lock(), time.time(), set()
     env = dict(os.environ, **({"LS_RUNS": str(runs)} if runs else {}))
 
     def worker():
@@ -472,6 +475,8 @@ def drive(image, vas, j, runs=None, progress=True, timeout=120):
                 if not q:
                     break
                 va = q.popleft()
+            if p is not None and p.poll() is not None:       # it leaves when it has grown too big
+                p = None
             if p is None:
                 p = subprocess.Popen([b, W, image], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=env)
             tm = threading.Timer(timeout, p.kill)
@@ -483,6 +488,12 @@ def drive(image, vas, j, runs=None, progress=True, timeout=120):
             except OSError:
                 l = ""
             tm.cancel()
+            if not l and p.wait() == 0 and va not in again:      # it had just left
+                again.add(va)
+                with lock:
+                    q.append(va)
+                p = None
+                continue
             if l:
                 r = json.loads(l)
             else:
@@ -785,7 +796,7 @@ def main():
     for n in ("run", "show", "causes", "plant"):
         p = sp.add_parser(n)
         p.add_argument("--src", default=d)
-        p.add_argument("-j", type=int, default=6)
+        p.add_argument("-j", type=int, default=4)
         p.add_argument("--runs", type=int, help="states per function (default 3000)")
         if n == "run":
             g = p.add_mutually_exclusive_group(required=True)
@@ -806,6 +817,8 @@ def main():
             p.add_argument("--per", type=int, default=5, help="at most this many of one kind")
             p.add_argument("--seed", type=int, default=1)
     a = ap.parse_args()
+    memcap.hard(4000)                    # everything this starts included
+    a.j = min(a.j, 4)
     os.makedirs(W, exist_ok=True)
     globals()["cmd_" + a.cmd](a)
 

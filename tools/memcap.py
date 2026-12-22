@@ -9,6 +9,7 @@ def hard(mib):
         return
     mib = int(os.environ.get("OM_MEMCAP_MIB", mib))
     os.environ["OM_MEMCAPPED"] = str(mib)
+    # its own unit name: systemd-run names a scope after the PID, which a caller's own systemd-run (tools/job) already used
     if shutil.which("systemd-run"):
         sys.stdout.flush()
         os.execvp("systemd-run", ["systemd-run", "--user", "--quiet", "--scope", "--unit=memcap-%d-%d" % (os.getpid(), time.time_ns()), "-p", "MemoryMax=%dM" % mib, "-p", "MemorySwapMax=0", "--",
