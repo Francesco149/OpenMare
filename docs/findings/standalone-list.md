@@ -43,8 +43,7 @@ rounded to a double, under 0x27f it is not; and `_CIsqrt` .. have no caller in t
   bytes at that address. `op_world_reset`, `op_diet_schedule`, `new_game_submit_ops` were wrong by it.
 - **After `alloca` the array at the bottom of the frame is the new block**: `emit.py` keeps it in `sp_`.
 - **`text_format` (0x64d410)**: the decompiler drops the steps of the argument pointer in a variadic function; by hand (`manual/text_format.c`, 493 compares, 0 divergences). Its twin 0x64d910 takes a pointer and is right.
-- **Residue** that two correct runs may differ in: the third word of a view's position (+0x1c, scroll buttons also +0xf4) when the caller sets x and y only; the third word of its size (+0x34) when it sets width and height only (`ui_input_dialog_open` 0x46c420 → `ui_view_set_size` 0x45c9d0: rd-shipyard's 0x20ca87d4); the allocator byte of a `std::string`.
-
+- **Residue** that two correct runs may differ in: the allocator byte of a `std::string`, and the fields that retail copies from locals it never set (`rhs.py` `unset_bytes` lists each with its instruction: z of a view's position and size, padding of dialog options and containers, quirk #120).
 - **An argument that shares its stack slot with the next call's by-value string gets lost**: `cstring_format(&s, "The port of %s is frozen.")` without the town, in
   0x4e45c4, 0x4e94a4, 0x4e2cd4 (`tools/port/fixes.py`). A scan of every format literal of the exe against the arguments passed found these three. They were why
   rd-tavern-people drew other frames (the message line at 13717).

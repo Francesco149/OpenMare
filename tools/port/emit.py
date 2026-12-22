@@ -2188,7 +2188,7 @@ def struct_defs(db, need):
 
 # where the static MFC / CRT begins; where rhost and the standalone map what was not linked for its place (rh_load.c SLOTS)
 REBASE = {"archiver": (0x10000000, 0x05100000), "aim": (0x10000000, 0x05140000), "vto": (0x10000000, 0x05180000)}
-LIB = {"p3": 0x630000, "sgl": 0x502fc81, "archiver": 0x10005f30, "aim": 0x100111fc, "vto": 0x10001979}       # (sgl: then its CRT / MFC, and ASSEG 0x508d000, hand-written assembler)
+LIB = {"p3": 0x638a16, "sgl": 0x502fc81, "archiver": 0x10005f30, "aim": 0x100111fc, "vto": 0x10001979}       # (sgl: then its CRT / MFC, and ASSEG 0x508d000, hand-written assembler)
 
 
 # hand-written assembler below LIB: takes arguments in registers
