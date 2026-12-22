@@ -462,7 +462,7 @@ def engine():
 
 
 # ---------------------------------------------------------------------------------------------------------------- running
-def drive(image, vas, j, runs=None, progress=True, timeout=120):
+def drive(image, vas, j, runs=None, progress=True, timeout=60, save=None):
     """j engines, each fed one address at a time; an engine that dies or hangs is replaced and its function marked"""
     b, _ = engine()
     q, res, lock, t0, again = collections.deque(vas), {}, threading.Lock(), time.time(), set()
@@ -505,6 +505,8 @@ def drive(image, vas, j, runs=None, progress=True, timeout=120):
                 if progress and len(res) % 250 == 0:
                     c = collections.Counter(x["verdict"] for x in res.values())
                     print("%5d / %d  %4.0f s  %s" % (len(res), len(vas), time.time() - t0, dict(c)), flush=True)
+                    if save and len(res) % 1000 == 0:
+                        save(dict(res))
         if p:
             p.stdin.close()
             p.wait()
@@ -518,11 +520,10 @@ def modmap(src):
     return {va: m for m, (_, fl) in src.mods.items() for va, _t in fl}
 
 
-def merge(res, info, src):
+def merge(res, info, src, ek):
     """results.tsv = everything known, one row per function"""
     ep = os.path.join(W, "evidence.json")
     ev = json.load(open(ep)) if os.path.exists(ep) else {}
-    ek = engine()[1]
     ev = {k: r for k, r in ev.items() if ek in r.get("key", "") and int(k, 16) in src.where}      # what an older engine said is not evidence
     ev.update({"%x" % va: r for va, r in res.items()})
     json.dump(ev, open(ep + ".tmp", "w"))
@@ -582,7 +583,11 @@ def cmd_run(a):
             print("%d functions compiled and linked in %.0f s (%d do not compile); %d to run" % (len(L), time.time() - t0, len(bad), len(todo)), flush=True)
         # the big ones first, so that the last minutes are not one engine's
         todo.sort(key=lambda v: -sum(b - c for c, b in info["funcs"].get(v, {"chunks": []})["chunks"]))
-        res = drive(image, [v for v in todo if v not in bad], a.j, a.runs)
+        def save(rs):
+            for v, x in rs.items():
+                x["key"] = keys[v]
+            merge(rs, info, src, ek)
+        res = drive(image, [v for v in todo if v not in bad], a.j, a.runs, save=save)
         for v in todo:
             if v in bad:
                 res[v] = {"va": v, "verdict": "unsupported", "why": "does not compile: " + bad[v]}
@@ -593,7 +598,7 @@ def cmd_run(a):
         if units and units[0][0].startswith("quick"):
             for f in os.listdir(os.path.join(W, "obj")):
                 f.startswith(units[0][0]) and os.remove(os.path.join(W, "obj", f))
-    ev = merge(res, info, src)
+    ev = merge(res, info, src, ek)
     if len(vas) <= 40:
         for v in vas:
             r = ev["%x" % v]

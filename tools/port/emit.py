@@ -398,6 +398,8 @@ class Fn:
             if t[2][1] < 4 and n[1] == 4:      # promoted by C as retail extended it
                 return t
             return self.coerce(e, n, t)
+        if n[0] == "i" and n[1] < 4 and t[2] == ("i", n[1], 1 - n[2]):      # the node reads the variable with the other sign than it is declared
+            return self.coerce(e, n, t)
         return t
 
     @staticmethod

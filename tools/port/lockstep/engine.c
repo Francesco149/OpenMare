@@ -226,6 +226,7 @@ static u32 gen(u64 key, u64 lk, int hint)
 }
 static int ghint(u32 a) { KV *g = bfind(gk, nG, sizeof *gk, a); return !g ? GEN : (int[]){GEN, PTR, F4, F8L}[g->v]; }
 static u32 salt;
+static u64 work_; static const u64 MAXWORK = 60000000;      /* blocks + memory accesses of one campaign: ends by work, not time, so it repeats exactly */
 static u32 init_dword(u32 a)         /* the initial contents of an aligned dword outside the constant regions */
 {
     if (isframe(a)) { u32 h = mix(salt ^ 0xabcdef, a); return h % 3 ? h : generic(mix(h, 1), mix(h, 2)); }
@@ -281,7 +282,7 @@ static MM mm;
 enum { ST_NONE, ST_CALL, ST_BUDGET, ST_WILD, ST_LOG, ST_SMASH, ST_MM, ST_FAULT, ST_UNSUP, ST_OK };
 static Func *fn; static u32 entry;
 static int marked;                   /* values retail itself does not define */
-static int side, cmpmode /* 1 compare; 2 retail again with other garbage: mark what changes as undefined */, stopr, tracing, verbose; static u32 stoppc; static u64 nblk, budget; static u32 curpc, lastown;
+static int side, cmpmode /* 1 compare; 2 retail again with other garbage: mark what changes as undefined */, stopr, tracing, verbose; static u32 stoppc; static u64 nblk, budget; static u32 nmem; static u32 curpc, lastown;
 static u32 wl[ND], wlpc[ND]; static int nwl;           /* dword addresses written since the last event */
 static char unsup[200];
 static u32 argtop;
@@ -336,6 +337,7 @@ static void h_mem(uc_engine *u, uc_mem_type t, u64 a64, int n, int64_t val, void
 {
     u32 a = (u32)a64;
     touchn(a, n);
+    if (++nmem > 150000) { stopr = ST_BUDGET; uc_emu_stop(u); return; }        /* rep movs / scas over half the address space */
     if (t == UC_MEM_WRITE) {
         if (isframe(a)) {
             if (verbose > 1) vsay("%08x    local%d [%+d] = %llx", curpc, n * 8, (int)(a - ESP0), (unsigned long long)(n < 8 ? val & ((1ull << (8 * n)) - 1) : (u64)val));
@@ -633,7 +635,8 @@ static int run(uc_engine *u, uc_context *c, int sd, int cmp, const Input *in_, u
             else a = a < IMG_HI ? IMG_HI : a < PORT_HI ? PORT_HI : a < STUB + 0x1000 ? STUB + 0x1000 : TEB + 0x1000;
         }
         madvise(ltag, (1ull << 26) * 4, MADV_DONTNEED); }
-    epoch++; cur = in_; seed = in_->seed; salt = slt; side = sd; cmpmode = cmp; budget = bud; nblk = 0; stopr = ST_NONE; nwl = 0; lastown = 0; curpc = 0;
+    work_ += nblk + nmem + 200;
+    epoch++; cur = in_; seed = in_->seed; salt = slt; side = sd; cmpmode = cmp; budget = bud; nblk = 0; nmem = 0; stopr = ST_NONE; nwl = 0; lastown = 0; curpc = 0;
     nov = in_->n; memset(ovh, 0, sizeof ovh);
     for (int i = 0; i < nov; i++) { u32 q = mix((u32)in_->ov[i].key, in_->ov[i].key >> 32) & 127; while (ovh[q].key) q = (q + 1) & 127; ovh[q] = in_->ov[i]; ovh[q].key++; }
     mm.kind = 0; mm.rpc = mm.ppc = 0; cmpk = 0;
@@ -1070,7 +1073,7 @@ static void jstr(const char *s) { putchar('"'); for (; *s; s++) if (*s == '"' ||
 static void campaign(u32 va, int show)
 {
     fn = func(va);
-    nundefp = nruns = nseeds = npass = nundef = nbud = nsmash = nfault = nmm = nportundef = 0; first.kind = 0; unsup[0] = 0; kidgen++; nq = 0;
+    nundefp = nruns = nseeds = npass = nundef = nbud = nsmash = nfault = nmm = nportundef = 0; first.kind = 0; unsup[0] = 0; kidgen++; nq = 0; work_ = 0;
     if (!fn) { printf("{\"va\":%u,\"verdict\":\"unsupported\",\"why\":\"not in the database\"}\n", va); fflush(stdout); return; }
     analyse();
     memset(learn, 0, sizeof learn); nosz[0] = nosz[1] = 0;
@@ -1078,7 +1081,7 @@ static void campaign(u32 va, int show)
     if (!fn->port) { verdict = "unsupported"; snprintf(unsup, sizeof unsup, "no port code"); }
     else if (fn->pr.special) { verdict = "unsupported"; snprintf(unsup, sizeof unsup, "register calling convention"); }
     int ntr = 0;
-    for (int g = 0; g < 4 && !verdict && nruns < MAXRUN; g++) {
+    for (int g = 0; g < 4 && !verdict && nruns < MAXRUN && work_ < MAXWORK; g++) {
         /* learn from a few states, then freeze what is known about fields while a campaign runs */
         for (int s = 0; s < 6; s++) { Input i = {.seed = g * 1000 + 500 + s}; trace(&i); covclear(); ntr++; }
         for (int s = 0; s < nq && s < 10; s++) { trace(&q[s].i); covclear(); }
@@ -1087,18 +1090,18 @@ static void campaign(u32 va, int show)
         for (int i = 0; i < nin; i++) in[i].seen = in[i].bt = 0;
         kidgen++;
         int minr = ncov == nblkS ? 60 : 200;
-        for (int s = 0; nruns < lim && nmm < 4; s++) {
+        for (int s = 0; nruns < lim && work_ < MAXWORK && nmm < 4; s++) {
             Input i = {.seed = g << 20 | s}; nseeds++;
             int r = one(&i, &nc);
             if (r == -2) { verdict = "unsupported"; break; }
             stale = nc ? 0 : stale + 1;
             if ((nc || s < 4) && nq < 400) q[nq++] = (Q){i, 0};
             /* trace what reached something new, run what the trace proposes */
-            for (int k = 0; k < nq && ntr < MAXTR * (g + 1) && nruns < lim && nmm < 4; k++) if (!q[k].traced) {
+            for (int k = 0; k < nq && ntr < MAXTR * (g + 1) && nruns < lim && work_ < MAXWORK && nmm < 4; k++) if (!q[k].traced) {
                 q[k].traced = 1; ntr++; int k0 = nkids = 0; (void)k0;
                 trace(&q[k].i); covclear();
                 int kn = nkids; if (kn > 1200) kn = 1200;
-                for (int z = 0; z < kn && nruns < lim && nmm < 4; z++) { Input c = kids[z]; r = one(&c, &nc); if (r == -2) { verdict = "unsupported"; break; } if (nc) { stale = 0; if (nq < 400) q[nq++] = (Q){c, 0}; } }
+                for (int z = 0; z < kn && nruns < lim && work_ < MAXWORK && nmm < 4; z++) { Input c = kids[z]; r = one(&c, &nc); if (r == -2) { verdict = "unsupported"; break; } if (nc) { stale = 0; if (nq < 400) q[nq++] = (Q){c, 0}; } }
             }
             if (verdict || s + 1 >= minr && (stale > 80 || ncov == nblkS && nkids == 0 || ncov == nblkS && s > 40)) break;
         }
