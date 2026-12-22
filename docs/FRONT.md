@@ -12,8 +12,8 @@ deterministic; port functions are verified against it on identical state.
 
 **State** (2026-12-22; narrative: `PROGRESS.md`): the plan of record is **`docs/plans/mass-port.md`**: the whole engine as C, emitted from the
 decompiler's syntax tree (`tools/port/emit.py`) with names, types and comments from `kb/`, verified in rhost and in an emulator, then a standalone.
-Emitted and compiling: 7,142 functions (`src/p3/`, 0x401000..0x630000). Not yet run. The corpus (94 scenarios, `corpus --check --hybrid` 94/94 on
-Windows 2026-12-22) reaches functions holding 84.7 % of the engine's code bytes; ~120 KB of the rest looks dead (`docs/game/coverage-matrix.md`).
+7,101 functions compile and link into rhost (0x401000..0x630000), typed; the first shadow of a boot: 547 of 552 compared functions clean. The corpus
+(94 scenarios, `corpus --check --hybrid` 94/94 on Windows 2026-12-22) reaches functions holding 84.7 % of the engine's code bytes; ~120 KB of the rest looks dead (`docs/game/coverage-matrix.md`).
 
 ## ★ NEXT
 `docs/plans/mass-port.md` "Order", steps 1–3: link `src/p3` into rhost, `verify --port shadow:all`, `corpus --check --port replace:all`; fix causes in the
@@ -55,6 +55,9 @@ emitter or `kb/`, not in the generated files.
   (defaulting = re-bless every expected.json's state_sem).
 
 ### Human queue
+0. **Decide: may the generated C (`src/p3/*.c`, 11 MB, made by `emit.py` from the decompiler's tree + `kb/`) be committed?** "Never commit decompiled output"
+   is this repo's legal line; OpenSummoners commits its converted code. Until you say so it is gitignored and regenerated locally.
+   Also yours: `RHOST_SSHD_MAX` (12) refuses at five parallel ssh sessions although none is orphaned; 20 would let more agents play at once.
 1. The next chained play: `python3 tools/rhost/rhost.py record rh-route-1 --from rh-voyage-1` (the window
    opens top-centre as before; your Kam saves + options are on its disk). Any of, most valuable first:
    give a ship an automatic trade route and let it run a leg; move goods ship ↔ Kontor; trade with a
