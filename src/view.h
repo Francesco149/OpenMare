@@ -26,7 +26,7 @@
  * host-unit-tested now, and the SGL wiring drops in next session without
  * touching this control flow. See docs/plans/cview-object-model.md.
  *
- * Behavioral, not byte-identical (PLAN §3): the struct uses named fields
+ * Behavioral, not byte-identical (docs/archive/PLAN.md §3): the struct uses named fields
  * with the retail byte-offset noted in a comment, rather than a padded
  * binary-layout-exact struct.
  */

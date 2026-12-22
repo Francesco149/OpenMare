@@ -13,7 +13,7 @@
  *   FUN_004b8a40  @ 0x004b8a40  — main_loop_body (PeekMessage + dispatch + limiter)
  *   FUN_004bd180  @ 0x004bd180  — frame_limiter (50 FPS, 0x14 ms gate)
  *
- * Deliberate deviations from retail (per PLAN.md §3, drop-in defaults memory):
+ * Deliberate deviations from retail (per docs/archive/PLAN.md §3, drop-in defaults memory):
  *   - No MFC. Retail uses CWinApp/AfxWinMain; we use a plain Win32 WinMain.
  *     Behaviorally identical for the game-state code that follows. If we
  *     hit an MFC-dependent dialog path later, we'll link mfc42 then.
@@ -664,7 +664,7 @@ static int sgl_attach_window(void)
      * defaults to fullscreen; gl.cfg doesn't override it (the shipped
      * GOG gl.cfg has only TextureCacheSize, no Renderer section).  Our
      * drop-in deviates to windowed-default per the drop-in policy in
-     * PLAN.md §3, so we pass 0 here.  Confirmed by the "setdisplaymode
+     * docs/archive/PLAN.md §3, so we pass 0 here.  Confirmed by the "setdisplaymode
      * failed" DDraw error that fires when we pass 1 — fullscreen needs
      * an exclusive cooperative-level our window isn't configured for.
      *

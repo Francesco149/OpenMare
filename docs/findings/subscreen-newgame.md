@@ -34,7 +34,7 @@ scene_push(ctx=0x6da5f0, controller=[0x6d1c7c], sceneId=[0x66e09c]=3)
   (`FUN_0042ecc0`). A large C++/MFC object (vtable `0x66f6c8`, first slot
   `0x49a9a0`; the ctor builds a long chain of sub-objects at
   `+0x168/+0x2e8/+0x470/…/+0x1b40`). **We do not reconstruct it** — that's the
-  linked tail (PLAN §3). As with the in-game chrome we render the screen's
+  linked tail (archive/PLAN.md §3). As with the in-game chrome we render the screen's
   *visible payload* directly.
 - **sceneId** `[0x66e09c]` = 3.
 
