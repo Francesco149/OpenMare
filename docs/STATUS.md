@@ -66,7 +66,7 @@ mismatches, 44 unsupported, 25 undefined-data. The corpus reaches functions hold
 2. **Held back** (branch `ctree`): assembler and C / C++ run-time code, listed with register interface and how to port it in `tools/port/asm_list.tsv`: to be written by hand.
 3. **Locals nobody sets:** functions that read a value the tree lost (~28 of the emulator's mismatches).
 4. **DLLs** (branch `rhost-port`): they play like retail; next `--standalone-all`. SchnellTransfer emits and compiles, no scenario reaches it (multiplayer over a network).
-5. **Emulator check** (branch `lockstep`): 251 mismatches, 244 unsupported.
+5. **Emulator check** (`tools/port/lockstep.py`): 63 mismatches, 44 unsupported, 25 undefined-data (trees of 13:35): repeat on the current trees, then by cause.
 6. **Play** (`docs/plans/campaigns.md`): long chained games and sweeps by agents, so that the corpus reaches the code. Probes nobody has reached: a jail term
    (crime 15 = a successful town plunder), a crime-14 trial (boarding an AI merchant), the extra tax's forced loans, a trial in a 1-seat case, the AI's
    mission types 11 / 19 / 20 / 45.
