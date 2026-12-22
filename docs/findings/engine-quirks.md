@@ -4033,3 +4033,10 @@ updated during fast forward), then press F12 again. The first creature update `0
 calls `0x630d40` on the siege record pointer `[0x6df270 + 4132·town + 8]`, now null: AV at `0x630d40` reading `0x3a`
 (return address `0x55ed09`). Trace: rd-war-attack's siege branch, F12 on in the Luebeck view at 20 Dec 1347, off on
 16 Jan 1348. A port must guard the null record.
+
+## 119. A multiplied rectangle swaps the two middle pixels of every four
+
+The SGL's filled rectangle in the mode "multiply" (`0x50921fb`, mode byte `0x508d085` = 2, MMX loop `0x509298e`, SSE loop alike) reads four pixels, multiplies
+them and packs them in the order 0 2 1 3. The groups begin at the first address divisible by 8; four or fewer pixels at the end of a row go one by one and are
+right. Darkened areas therefore show a fine horizontal jitter of what lies below. Reproduced in `src/p3/manual/sgl_fill.c` (`swap_middles`), checked by
+`native.py sgl_fill`.
