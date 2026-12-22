@@ -857,10 +857,10 @@ class Fn:
                 while b >= 0 and group[b][0] + self.size(group[b][1]) > min(o, least) and group[b][1] not in taken:
                     run.insert(0, group[b])
                     b -= 1
-                # it reaches into the block before: the two are one (three arrays of four words filled by one callee, 0x5f2a20: `p - 8` from
-                # the third read beside the first)
-                if b >= 0 and self.clusters and self.clusters[-1][2] == isarg and group[b][1] in taken and group[b][0] + self.size(group[b][1]) > least \
-                        and least < min(x[0] for x in run) and not {x[1] for x in self.clusters[-1][0]} & {x[1] for x in run}:
+                # it touches the block before: the two are one, as in retail's frame.  What a callee writes or an index reaches beyond its variable lands
+                # on the same neighbour (three arrays of four words filled by one callee, 0x5f2a20: `p - 8` from the third read beside the first)
+                if b >= 0 and self.clusters and self.clusters[-1][2] == isarg and group[b][1] in taken and self.clusters[-1][1] >= min(x[0] for x in run) \
+                        and not {x[1] for x in self.clusters[-1][0]} & {x[1] for x in run}:
                     prev = self.clusters.pop()
                     run, end = prev[0] + run, max(end, prev[1])
                 # the frame goes on behind it with nothing the tree names: what a callee fills through this address (a third coordinate
