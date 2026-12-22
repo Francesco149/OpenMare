@@ -134,9 +134,12 @@ def bind(src, dst):
         return struct.pack("<II", 0, o)
 
     moved, bad, extra, i, new = {}, [], bytearray(), 0, nsym
+    row_sec, sec_syms = {}, []          # section → the row defined at its start; the section symbols
     rt = None
     while i < nsym:
-        _, sec, typ, cls, naux = struct.unpack_from("<IhHBB", tab, 18 * i + 8)
+        val, sec, typ, cls, naux = struct.unpack_from("<IhHBB", tab, 18 * i + 8)
+        if cls == 3 and sec > 0 and val == 0 and naux:
+            sec_syms.append((i, sec))
         if cls == 2:
             full = name_at(i)
             n, argn = undecorate(full)
@@ -148,6 +151,9 @@ def bind(src, dst):
                     tab[18 * i:18 * i + 8] = name_bytes("_rhp_" + n)
                     extra += name_bytes(f"__rt_{r[1]:08x}") + struct.pack("<IhHBB", 0, 0, 0x20, 2, 0)
                     moved[i] = new
+                    row_sec[sec] = i
+                    if val:
+                        bad.append(f"{n}: not at the start of its section (-ffunction-sections is needed)")
                     new += 1
                 elif n in syms and syms[n][1] == "func":
                     bad.append(f"{n}: defined here but it has no PORT_ROW")
@@ -166,17 +172,33 @@ def bind(src, dst):
         i += 1 + naux
     if bad:
         die(f"{os.path.basename(src)}: {len(bad)} symbol(s) cannot be bound:\n  " + "\n  ".join(bad))
+    # a call within the file goes through the SECTION symbol of the callee (.text$ini_lookup + 0), not through its own
+    for i, sec in sec_syms:
+        if sec in row_sec:
+            moved[i] = (moved[row_sec[sec]], sec)
     if moved:
         for s in range(nsec):
             h = 20 + opt + 40 * s
+            praw = struct.unpack_from("<I", b, h + 20)[0]
             prel, nrel, ch = struct.unpack_from("<I", b, h + 24)[0], struct.unpack_from("<H", b, h + 32)[0], struct.unpack_from("<I", b, h + 36)[0]
             first = 0
             if ch & 0x01000000 and nrel == 0xFFFF:
                 nrel, first = struct.unpack_from("<I", b, prel)[0], 1
             for k in range(first, nrel):
                 t = struct.unpack_from("<I", b, prel + 10 * k + 4)[0]
-                if t in moved:
-                    struct.pack_into("<I", b, prel + 10 * k + 4, moved[t])
+                if t not in moved:
+                    continue
+                to = moved[t]
+                if isinstance(to, tuple):       # jump tables refer to their own section; an offset is a place inside the function
+                    at = struct.unpack_from("<I", b, prel + 10 * k)[0]
+                    if to[1] == s + 1:
+                        continue
+                    if struct.unpack_from("<I", b, praw + at)[0]:
+                        if b[h:h + 5] == b".text" or ch & 0x20:
+                            die(f"{src}: a reference into the middle of a row from another function (section {to[1]})")
+                        continue                # .rdata: a jump table of that function
+                    to = to[0]
+                struct.pack_into("<I", b, prel + 10 * k + 4, to)
     struct.pack_into("<I", b, 12, new)
     struct.pack_into("<I", strs, 0, len(strs))
     tmp = f"{dst}.{os.getpid()}"

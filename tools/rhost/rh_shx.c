@@ -245,6 +245,7 @@ typedef struct {
     struct { uint32_t k, pos; } fpos[64]; int nfpos;
 } lazy_t;
 static lazy_t g_l0, g_l1;            /* before the call / after retail's run */
+static int g_files1;                 /* retail's run touched files */
 static uint32_t g_lazy, g_l1_have;   /* what g_l0 / g_l1 hold */
 static uint32_t wrap_size(int copy, uint8_t *b, int restore)     /* the wrapper's .data + rhost's fixed objects */
 {
@@ -294,7 +295,7 @@ static uint8_t *g_stk0, *g_stk1; static uint32_t g_stk_lo, g_stk_n, g_sys_lo, g_
 static uint8_t g_dead0[DEAD], g_dead1[DEAD];
 static uint32_t *g_rw; static uint32_t g_nrw, g_crw; static uint8_t *g_rcopy; static uint32_t g_crcopy;   /* retail's written pages + bytes */
 static uint8_t *g_inr;                              /* [1M] page is in g_rw */
-static int g_throws; static volatile DWORD g_port_t0; static volatile uint32_t g_retail_ms; static const char *g_abort_why; static char g_abort_buf[200];
+static int g_throws; static volatile DWORD g_port_t0; static volatile uint32_t g_retail_ms; static const char *g_abort_why; static char g_abort_buf[420];
 static uint64_t g_t_total, g_tstart; static uint32_t g_ncompared, g_exc_left; static double g_us_per_tsc;
 
 static uint32_t *teb_err(void) { return (uint32_t *)((uint8_t *)NtCurrentTeb() + 0x34); }
@@ -447,7 +448,8 @@ static void after_retail(ctx_t *c)
     g_l1_have = g_lazy & (L_HEAP | L_HOST | L_MILES);
     lazy_save(&g_l1, g_l1_have);
     lazy_restore(&g_l0, g_lazy);
-    if (g_lazy & L_FILES) { g_l1.hmark = rh_handles_issued(); rh_handle_rewind(g_l0.hmark); rh_handles_filepos_restore((const uint32_t *)g_l0.fpos, g_l0.nfpos); }
+    g_files1 = (g_lazy & L_FILES) != 0;
+    if (g_files1) { rh_handles_shx_keep(); g_l1.hmark = rh_handles_issued(); rh_handle_rewind(g_l0.hmark); rh_handles_filepos_restore((const uint32_t *)g_l0.fpos, g_l0.nfpos); }
     rh_clock_restore(g_clk0); *teb_err() = g_teb_err;
     memcpy((void *)(uintptr_t)g_stk_lo, g_stk0, g_stk_n);
     if (g_sys_n) memcpy((void *)(uintptr_t)g_sys_lo, g_sys0, g_sys_n);
@@ -530,6 +532,9 @@ static void after_port(ctx_t *c)
     if (g_l1_have != l1) lazy_restore(&g_l0, l1 & ~g_l1_have);          /* only the port touched these: as before the call */
     lazy_restore(&g_l1, g_l1_have);
     if (g_l1.heap) { rh_heap_meta_free(g_l1.heap); g_l1.heap = NULL; }
+    if (g_files1) rh_handles_shx_back(g_l0.hmark);
+    else if (g_lazy & L_FILES) { rh_handles_shx_drop(g_l0.hmark); rh_handles_filepos_restore((const uint32_t *)g_l0.fpos, g_l0.nfpos); }
+    g_files1 = 0;
     drop_lazy();
     rh_clock_restore(g_clk1); *teb_err() = g_teb_err1; *teb_seh() = g_seh; rh_scrub_state_restore(g_scr0);
     memcpy((void *)(uintptr_t)g_stk_lo, g_stk1, g_stk_n);
@@ -667,6 +672,12 @@ static LONG CALLBACK shx_veh(EXCEPTION_POINTERS *e)
     else snprintf(g_abort_buf, sizeof g_abort_buf, "fault %08lx at %08lx (%s) %s %08lx", (unsigned long)x, c->Eip, rh_port_near(c->Eip),
                   x == EXCEPTION_ACCESS_VIOLATION ? (e->ExceptionRecord->ExceptionInformation[0] ? "writing" : "reading") : "",
                   x == EXCEPTION_ACCESS_VIOLATION ? (unsigned long)e->ExceptionRecord->ExceptionInformation[1] : 0ul);
+    int o = (int)strlen(g_abort_buf), n = 0;           /* who called: the first code addresses on the stack */
+    for (uint32_t q = c->Esp & ~3u; q < c->Esp + 1024 && q < GSTK_HI && q >= RH_MAIN_STACK_LO + 0x10000u && n < 5 && o < (int)sizeof g_abort_buf - 40; q += 4) {
+        uint32_t v = *(uint32_t *)(uintptr_t)q; rh_mod_t *m = rh_mod_by_addr(v);
+        if ((m && v >= m->text_lo && v < m->text_hi) || rh_port_in_code(v)) o += snprintf(g_abort_buf + o, sizeof g_abort_buf - (size_t)o, "%s%s", n++ ? " < " : " from ", m && !m->is_exe ? m->name : rh_port_near(v));
+        if (m && !m->is_exe && v >= m->text_lo && v < m->text_hi) o += snprintf(g_abort_buf + o, sizeof g_abort_buf - (size_t)o, "+%x", v - m->base);
+    }
     g_abort_why = g_abort_buf;
     c->Eip = (DWORD)(uintptr_t)shx_abort_entry; c->Esp = SHX_TOP;
     return EXCEPTION_CONTINUE_EXECUTION;

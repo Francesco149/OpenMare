@@ -1277,7 +1277,7 @@ def lane_refs(a, runs, fresh=False):
     if todo:
         print(f"[pure retail in lane {ln}: {len(todo)} reference run(s)]", flush=True)
         ap = argparse.Namespace(**vars(a))
-        ap.port = ap.hook = ap.frames = None
+        ap.port = ap.hook = ap.frames = ap.extra = None
         ap.fb_hash = True
         _, _, res, _ = run_batch(ap, todo, "ref")
         db = json.load(open(LANE_REFS)) if os.path.exists(LANE_REFS) else {}      # (another process may have added some)
@@ -1406,6 +1406,9 @@ def verify_ports(a):
     a.fb_hash = True
     if "shadow" not in a.port:
         raise SystemExit("verify --port wants a shadow spec (shadow:all, shadow:all@8/40, shadow:NAME ..); replace is corpus --check --port")
+    # a load compares thousands of functions within one frame (compares count as progress; a long run of retail does not)
+    if "--stall-wall" not in (a.extra or ""):
+        a.extra = ((a.extra or "") + " --stall-wall 600000").strip()
     names = a.scenarios or all_scenarios(a.only)
     runs = resolve_runs(names)
     batch, bdir, res, out = run_batch(a, runs, "verify", fetch=("rhost.log", "ports.txt"))
