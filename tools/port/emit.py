@@ -65,6 +65,12 @@ class DB:
                 self.F[r["va"]] = r
         self.text = (min(self.F), max(r["va"] + r["size"] for r in self.F.values()))
         self.kb()
+        self.ru = {}         # va -> bytes of eax its callers read (tools/port/retuse.py); None: nobody knows
+        p = os.path.join(d, "retuse.tsv")
+        if os.path.exists(p):
+            for r in csv.DictReader(open(p), delimiter="\t"):
+                u, m = int(r["used"]), int(r["maybe"])
+                self.ru[int(r["va"], 16)] = u if u or not m or r["known"] == "1" else None
 
     def rec(self, va):
         with open(os.path.join(self.dir, "ctree.jsonl"), "rb") as f:
@@ -1271,6 +1277,10 @@ class Fn:
         rk = ty.scalar(self.rett)
         rk = {"v": "PR_VOID", "f": "PR_F", "p": "PR_I32", "s": "PR_VOID", "a": "PR_I32", "fn": "PR_I32"}.get(rk[0]) or \
             {1: "PR_I8", 2: "PR_I16", 4: "PR_I32", 8: "PR_I64"}.get(rk[1], "PR_I32")
+        # what no caller reads is whatever was left in eax: not a result
+        u = self.db.ru.get(self.va)
+        if rk not in ("PR_VOID", "PR_F") and u is not None and u < 4:
+            rk = "PR_VOID" if u == 0 else "PR_I8" if u == 1 else rk if rk == "PR_I8" else "PR_I16"
         return {"va": self.va, "name": self.db.name[self.va], "text": "\n".join([c, head, "{"] + merge_decls(dec) + body + ["}"]) + "\n",
                 "issues": self.issues, "callees": sorted(self.callees), "globals": sorted(self.globals), "pop": pop, "nstack": stackbytes, "ret": rk,
                 "need": dict(ty.need), "blobs": sorted(ty.blobs)}
