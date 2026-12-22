@@ -479,7 +479,7 @@ class Fn:
         g = db.G.get(ea)
         if g is None or g["code"] and ea not in db.IMP:
             self.issue("code address", hex(ea))
-            return ("((void *)%#x)" % ea, 16, ("p", 4, 1))
+            return ("*(%s)%#x" % (self.pt(ti) if self.ty.k(ti) != "func" else "uint8_t *", ea), 14, self.ty.scalar(ti))
         gt = db.gt(ea) if hasattr(db, "gt") else g["t"]
         n = db.name[ea]
         if ea in db.IMP:
@@ -488,7 +488,7 @@ class Fn:
             return (n, 16, self.ty.scalar(ti))
         if self.ty.k(ti) == "arr":
             return ("(*(%s)&%s)" % (self.ty.decl(ti, "(*)") if 0 else self.arrptr(ti), n), 16, self.ty.scalar(ti))
-        return ("*(%s *)&%s" % (self.ty.decl(ti), n) if self.ty.k(ti) not in ("func",) else n, 14, self.ty.scalar(ti))
+        return ("*(%s)&%s" % (self.pt(ti), n) if self.ty.k(ti) not in ("func",) else n, 14, self.ty.scalar(ti))
 
     def arrptr(self, ti):
         return self.ty.decl(ti, "(*)")
@@ -504,7 +504,7 @@ class Fn:
             i = e[3]
             t = ty.scalar(self.lv[i]["t"])
             if not ty.same(ti, self.lv[i]["t"]) and ti >= 0 and ty.k(ti) != "arr" and ty.sz(ti) != ty.sz(self.lv[i]["t"]):
-                return ("*(%s *)&%s" % (ty.decl(ti), self.var(i)), 14, nt)
+                return ("*(%s)&%s" % (self.pt(ti), self.var(i)), 14, nt)
             return (self.var(i), 16, t)
         if op == "num":
             return self.num(e[3], ti)
@@ -593,6 +593,9 @@ class Fn:
         if len(e) > 5 and e[5] is not None:       # the exact value
             v = float.fromhex(e[5])
             s = repr(v)
+            if v != v or v in (float("inf"), float("-inf")):
+                self.issue("NaN / infinity constant")
+                return ("%s__builtin_%s%s(%s)" % ("-" if v < 0 else "", "nan" if v != v else "inf", "f" if e[3] == 4 else "", '""' if v != v else ""), 14, k)
             if e[3] == 4:
                 import struct
                 for d in range(6, 10):
@@ -895,7 +898,7 @@ class Fn:
                     return "*(%s)&%s" % (self.pt(pt), self.p(t, 14))
                 self.issue("struct argument")
             return self.p(t, 2)
-        if (ps[0] == "p") != (h[0] in ("p", "a", "fn")) and t[0] != "0" or ps[0] == "p" and not ty.same(pt, a[2]):
+        if (ps[0] == "p") != (h[0] in ("p", "a", "fn")) and t[0] != "0" or ps[0] == "p" and (not ty.same(pt, a[2]) or h[0] == "fn"):
             return self.cast(pt, t)
         return self.p(t, 2)
 
@@ -904,7 +907,7 @@ class Fn:
         r = {"LOBYTE": ("i", 1, 1), "HIBYTE": ("i", 1, 1), "LOWORD": ("i", 2, 1), "HIWORD": ("i", 2, 1), "LODWORD": UINT, "HIDWORD": UINT, "SLOBYTE": ("i", 1, 0),
              "SHIBYTE": ("i", 1, 0), "SLOWORD": ("i", 2, 0), "SHIWORD": ("i", 2, 0), "SLODWORD": INT, "SHIDWORD": INT, "COERCE_FLOAT": ("f", 4, 0),
              "COERCE_DOUBLE": ("f", 8, 0), "COERCE_UNSIGNED_INT": UINT, "COERCE_UNSIGNED_INT64": ("i", 8, 1), "strlen": UINT, "__PAIR64__": ("i", 8, 1),
-             "__SPAIR64__": ("i", 8, 0), "__PAIR32__": UINT, "abs32": INT, "__OFSUB__": INT, "__OFADD__": INT, "__CFADD__": INT, "__CFSUB__": INT}
+             "__SPAIR64__": ("i", 8, 0), "__PAIR32__": UINT, "abs32": INT, "__SETP__": INT, "__OFSUB__": INT, "__OFADD__": INT, "__CFADD__": INT, "__CFSUB__": INT}
         if n in r:
             return r[n]
         m = re.match(r"^(S?)(BYTE|WORD)(\d)$", n)
@@ -951,18 +954,18 @@ class Fn:
                 out.append(self.p(t, 2))
             return "P3_%s(%s)" % (n, ", ".join(out))
         if n in ("__PAIR64__", "__SPAIR64__", "__PAIR32__", "__OFSUB__", "__OFADD__", "__CFADD__", "__CFSUB__", "abs32", "__ROL4__", "__ROR4__", "__ROR2__", "__ROL2__", "__ROL1__",
-                 "__ROR1__", "NtCurrentTeb", "alloca", "abs64", "bswap32", "_byteswap_ulong"):
+                 "__ROR1__", "__SETP__", "NtCurrentTeb", "alloca", "abs64", "bswap32", "_byteswap_ulong"):
             out = []
             for a in args:
                 t = self.val(a)
                 if ty.scalar(a[2])[1] < 4 and n.startswith(("__OF", "__CF", "__RO")):
                     t = ("(%s)%s" % (ty.decl(a[2]), self.p(t, 14)), 14, t[2])
                 out.append(t[0])
-            return "%s(%s)" % (n, ", ".join(out))
+            return "%s(%s)" % ("__builtin_alloca" if n == "alloca" else n, ", ".join(out))
         if n in ("va_start", "va_copy"):
-            return "%s(%s)" % (n, ", ".join(self.e(a)[0] for a in args))
+            return "%s(%s)" % (n.upper(), ", ".join(self.e(a)[0] for a in args))
         if n == "va_arg":
-            return "va_arg(%s, %s)" % (self.e(args[0])[0], ty.decl(e[2]))
+            return "VA_ARG(%s, %s)" % (self.e(args[0])[0], ty.decl(e[2]))
         self.issue("helper", n)
         return "%s(%s)" % (cid(n), ", ".join(self.val(a)[0] for a in args))
 
