@@ -78,13 +78,13 @@ rd-loan and rd-save-load exactly like retail** (status, frame, rng, pixels; bunk
 9. Driver-tool asks: `docs/findings/in-process-retail-host.md` §10.
 
 ## Decisions in force
+- Owner (2026-12-22): the generated C (`src/p3/*.c`) is not committed: `emit.py` + `kb/` + the exported trees make it again in seconds. Commit it only if that ever stops being true
+  (work in it that nothing regenerates belongs in `src/p3/manual/`, which is tracked).
 - Owner (2026-11-15): rhost `--own-ddraw` stays OPTIONAL, not the default — revisit only if it becomes more useful
   (defaulting = re-bless every expected.json's state_sem).
 
 ### Human queue
-0. **Decide: may the generated C (`src/p3/*.c`, 11 MB, made by `emit.py` from the decompiler's tree + `kb/`) be committed?** "Never commit decompiled output"
-   is this repo's legal line; OpenSummoners commits its converted code. Until you say so it is gitignored and regenerated locally.
-   Also yours: `RHOST_SSHD_MAX` (12) refuses at five parallel ssh sessions although none is orphaned; 20 would let more agents play at once.
+0. `RHOST_SSHD_MAX` (12) refuses at five parallel ssh sessions although none is orphaned; 20 would let more agents play at once.
 
 ## Where to read next
 
