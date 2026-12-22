@@ -1377,6 +1377,8 @@ class Fn:
             w = 4                    # `test ah, 1` compares 8 bits too, but not the low ones: (flags & 0x100) != 0
         if w and w < 4 and w != (max(sx[1], sy[1]) if max(sx[1], sy[1]) < 4 else min(sx[1], sy[1])):
             w = 0                    # some other compare nearby
+        if w >= 4 and op in ("eq", "ne") and sx[1] == sy[1] == 1 and sx[2] != sy[2] and "num" not in (x[0], y[0]):
+            w = sx[1]                # both extended alike (`and edx, 0FFh` / `mov cl`), the tree calls one of them signed: the bits decide (0x61c81a)
         if w and w < 4:              # retail compares 8 / 16 bits: both sides at that width, with the operator's signedness
             sg = sign if sign is not None else 1
             a, b = self.narrow(x, a, sg, w), self.narrow(y, b, sg, w)
