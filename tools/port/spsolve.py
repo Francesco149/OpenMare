@@ -397,6 +397,23 @@ class Func:
         self.run()
         self.objects()
 
+    def table_in(self, s, r):
+        """was the register loaded with the first dword of something (an object's table) before the call at s, or ecx set for it?"""
+        import bisect
+        order = sorted(self.visited)
+        k = bisect.bisect_left(order, s) - 1
+        for x in order[max(0, k - 24):k + 1][::-1]:
+            i = self.w.ins(x)
+            if not i or i[0] == "call":
+                break
+            if i[0] in ("mov", "lea") and i[1][0][0] == "r" and i[1][0][1] == "ecx":
+                return True
+        for x in order[max(0, k - 24):k + 1][::-1]:
+            i = self.w.ins(x)
+            if i and i[1] and i[1][0][0] == "r" and i[1][0][1] == r and i[0] not in ("push", "cmp", "test"):
+                return i[0] == "mov" and i[1][1][0] == "m" and i[1][1][4] == 0 and i[1][1][1] is not None
+        return False
+
     def objects(self):
         """a call through a table of an object the walk lost (a loop variable): the instructions in front say how the object is passed.
         `mov t, [R+d]` .. `lea ecx, [R+d]` / `mov ecx, R` (or t loaded from [ecx]): this; `push R`: a COM object"""
@@ -1489,7 +1506,8 @@ def main():
                 by[d["t"][2]][d["conv"]] += 1
     for f in S.R.values():
         for s, d in f.sites.items():
-            if w.ins(s)[1][0][1] == "ecx":           # the table itself is in ecx
+            o = w.ins(s)[1][0]
+            if o[0] != "m" or o[1] == "ecx" or not f.table_in(s, o[1]):      # `call eax`, `call [esi+48h]`: a pointer kept in a record (0x654234)
                 continue
             c = by.get(d["t"][2]) if d["t"][0] == "slot" and d["conv"] == "?" else None
             if c and c["this"] >= 10 and not c["com"]:
