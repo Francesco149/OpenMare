@@ -10,11 +10,11 @@
 | held back: retail's code runs | 4 | 116 | 0.0 % |
 | no syntax tree from the decompiler | 0 | 0 | 0.0 % |
 | reached by the corpus (retail coverage) | 4428 | 1,840,896 | 83.0 % |
-| compared with retail in shadow | 1295 | 178,916 | 8.1 % |
-| … clean | 1282 | 165,961 | 7.5 % |
+| compared with retail in shadow | 1294 | 177,823 | 8.0 % |
+| … clean | 1281 | 164,868 | 7.4 % |
 | … diverged | 13 | 12,955 | 0.6 % |
 | reached in shadow, never compared | 162 | 23,519 | 1.1 % |
-| clean under replace | 2863 | 853,451 | 38.5 % |
+| clean under replace | 2860 | 842,739 | 38.0 % |
 | passes in the emulator (lockstep) | 3489 | 206,314 | 9.3 % |
 | mismatches in the emulator | 15 | 3,660 | 0.2 % |
 | unsupported by the emulator | 28 | 3,801 | 0.2 % |
@@ -24,14 +24,14 @@
 
 Coverage did not trap 833 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 1614, replace 32, emulator 3539.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 1615, replace 35, emulator 3539.
 
 | other code (not in the numbers above) | functions | code bytes | emitted | compared in shadow | … clean | clean under replace |
 |---|---:|---:|---:|---:|---:|---:|
-| static MFC / STL / CRT tail of the exe (from 0x630000) | 1621 | 172,088 | | | | |
-| ddraw_Dll.dll (SGL renderer) | 2912 | 344,952 | 1275 | 245 | 244 | 382 |
+| static MFC / STL / CRT tail of the exe (from 0x630000) | 1620 | 172,093 | | | | |
+| ddraw_Dll.dll (SGL renderer) | 2912 | 344,952 | 1275 | 248 | 247 | 385 |
 | Archiver.dll | 895 | 79,608 | 228 | 104 | 104 | 125 |
-| AIM.dll | 466 | 89,190 | 247 | 55 | 55 | 55 |
+| AIM.dll | 466 | 89,190 | 247 | 60 | 60 | 60 |
 | Vto.dll | 723 | 68,072 | 14 | 2 | 2 | 3 |
 
 ## By module (`kb/modules.tsv`)
@@ -68,7 +68,7 @@ Counts of functions; KB = code bytes / 1000.
 | ui_options_screen | 16 | 26 | 26 | 0 | 16 | 7 | 7 | 0 | 14 | 17 | 26 | 26 | 6 |
 | ui_scrollbar_parchment | 10 | 58 | 58 | 0 | 44 | 18 | 17 | 1 | 34 | 29 | 53 | 53 | 12 |
 | app_main | 8 | 38 | 38 | 0 | 21 | 6 | 6 | 0 | 21 | 22 | 29 | 29 | 0 |
-| ui_event_window | 24 | 44 | 44 | 0 | 32 | 11 | 10 | 1 | 21 | 19 | 37 | 37 | 7 |
+| ui_event_window | 24 | 44 | 44 | 0 | 32 | 11 | 10 | 1 | 20 | 19 | 37 | 37 | 7 |
 | building_animation | 5 | 27 | 27 | 0 | 24 | 15 | 15 | 0 | 17 | 18 | 24 | 24 | 0 |
 | ui_sea_map | 13 | 53 | 53 | 0 | 40 | 15 | 15 | 0 | 22 | 25 | 46 | 46 | 11 |
 | ui_autoroute_file | 12 | 27 | 27 | 0 | 16 | 5 | 5 | 0 | 5 | 10 | 20 | 20 | 8 |
@@ -124,7 +124,7 @@ Counts of functions; KB = code bytes / 1000.
 | letter_rec | 1 | 8 | 8 | 0 | 8 | 1 | 1 | 0 | 7 | 1 | 8 | 8 | 5 |
 | town | 16 | 46 | 46 | 0 | 36 | 8 | 8 | 0 | 28 | 16 | 40 | 40 | 25 |
 | town_buildings | 28 | 50 | 50 | 0 | 40 | 4 | 4 | 0 | 21 | 5 | 47 | 47 | 31 |
-| town_tavern | 16 | 48 | 48 | 0 | 44 | 13 | 13 | 0 | 24 | 23 | 42 | 42 | 34 |
+| town_tavern | 16 | 48 | 48 | 0 | 44 | 13 | 13 | 0 | 23 | 23 | 42 | 42 | 34 |
 | town_shipyard | 7 | 21 | 21 | 0 | 18 | 4 | 4 | 0 | 10 | 6 | 19 | 19 | 17 |
 | expedition | 9 | 17 | 17 | 0 | 14 | 0 | 0 | 0 | 4 | 4 | 16 | 16 | 0 |
 | econ_price | 6 | 18 | 18 | 0 | 14 | 2 | 2 | 0 | 8 | 11 | 15 | 15 | 6 |
@@ -151,7 +151,7 @@ Counts of functions; KB = code bytes / 1000.
 | ui_menus_b | 21 | 100 | 100 | 0 | 83 | 12 | 12 | 0 | 17 | 36 | 98 | 98 | 30 |
 | ui_menus_c | 20 | 80 | 80 | 0 | 70 | 13 | 13 | 0 | 17 | 33 | 80 | 80 | 30 |
 | ui_arsenal | 9 | 31 | 31 | 0 | 26 | 2 | 2 | 0 | 5 | 16 | 30 | 30 | 19 |
-| ui_bank | 17 | 33 | 33 | 0 | 27 | 7 | 6 | 1 | 16 | 8 | 33 | 33 | 10 |
+| ui_bank | 17 | 33 | 33 | 0 | 27 | 6 | 5 | 1 | 15 | 8 | 33 | 33 | 10 |
 | ui_town_info | 6 | 24 | 24 | 0 | 19 | 4 | 4 | 0 | 4 | 17 | 24 | 24 | 15 |
 | ui_expedition | 14 | 36 | 36 | 0 | 28 | 6 | 6 | 0 | 8 | 22 | 36 | 36 | 17 |
 | ui_rival_office | 12 | 23 | 23 | 0 | 18 | 4 | 4 | 0 | 6 | 15 | 23 | 23 | 10 |
