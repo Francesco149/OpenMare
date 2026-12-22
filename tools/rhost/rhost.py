@@ -1721,10 +1721,13 @@ def cmd_hookbisect(a):
     def batch(specs, tag):
         runs = [(f"g{i}", run[1], run[2], hook, sp) for i, sp in enumerate(specs)]
         _, bdir, res, _ = run_batch(a, runs, tag, fetch=("rhost.log", "ports.txt"))
+        ends.append([res.get(f"g{i}", {}).get("status") for i in range(len(specs))])
         return bdir, [{k: res.get(f"g{i}", {}).get(k) for k in keys} for i in range(len(specs))]
+    ends = []
     bdir, (pure, full) = batch(["", spec], "bisect0-" + a.scenario)
     if pure.get("status", "ok") != "ok":
         raise SystemExit(f"pure retail did not finish: {pure}")
+    lives = ends[-1][1] == "ok"
     if pure == full:
         print(f"{a.scenario}: {spec} ends like pure retail in {', '.join(keys)}: nothing to bisect")
         return 0
@@ -1756,8 +1759,10 @@ def cmd_hookbisect(a):
         nonlocal rnd
         rnd += 1
         _, got = batch(["replace:" + " ".join(x) if x else "" for x in sets], f"bisect{rnd}-" + a.scenario)
-        out = [g != pure for g in got]
-        print(f"  round {rnd}: {len(cand)} candidates; " + ", ".join(f"{len(x)}{'!' if d else ''}" for x, d in zip(sets, out)), flush=True)
+        # a part of the rows can kill a run that all of them survive (retail and port halves of one mechanism): that is not the difference looked for
+        dead = [lives and e != "ok" for e in ends[-1]]
+        out = [g != pure and not d for g, d in zip(got, dead)]
+        print(f"  round {rnd}: {len(cand)} candidates; " + ", ".join(f"{len(x)}{'!' if d else ' (died: not counted)' if k else ''}" for x, d, k in zip(sets, out, dead)), flush=True)
         return out
     if not div([cand])[0]:
         print("  the reached rows alone do not reproduce it (a row reached only later?): taking all of the spec's rows")

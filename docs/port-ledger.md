@@ -16,7 +16,7 @@
 | reached in shadow, never compared | 608 | 247,836 | 11.0 % |
 | clean under replace | 4400 | 1,661,161 | 73.8 % |
 | passes in the emulator (lockstep) | 6892 | 1,817,817 | 80.8 % |
-| mismatches in the emulator | 83 | 134,837 | 6.0 % |
+| mismatches in the emulator | 82 | 132,799 | 5.9 % |
 | unsupported by the emulator | 74 | 117,103 | 5.2 % |
 | named in kb/ | 5861 | 2,032,101 | 90.3 % |
 | with a doc line | 5861 | 2,032,101 | 90.3 % |
@@ -24,7 +24,7 @@
 
 Coverage did not trap 849 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 282, replace 17, emulator 162.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 282, replace 17, emulator 163.
 
 | other code (not in the numbers above) | functions | code bytes | emitted | compared in shadow | … clean | clean under replace |
 |---|---:|---:|---:|---:|---:|---:|
