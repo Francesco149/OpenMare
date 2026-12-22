@@ -7209,7 +7209,7 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 638010	ui_tutorial_update_buttons	2														
 638080	ui_tutorial_load_save	0														
 638190	static_init_ui_tutorial	94								clean	4	c6f97c2994c9	2026-12-22 15:15			
-6381e0	lzss_compress	77	clean	2	1			416283e54609	2026-12-22 15:30	clean	1	416283e54609	2026-12-22 15:31			
+6381e0	lzss_compress	77	clean	2	1			416283e54609	2026-12-22 15:30	clean	1	416283e54609	2026-12-22 16:09			
 638274	lzss_emit_stored	0														
 6382a4	lzss_compress_init	77														
 638434	lzss_insert	77														
@@ -7341,22 +7341,22 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 63a5ce	f_63a5ce	17														
 63a6a0	f_63a6a0	93														
 63a6e0	f_63a6e0	93														
-63a790	f_63a790	94								clean	4	970911a4b3b9	2026-12-22 15:15			
+63a790	f_63a790	94								clean	2	a70ff8dd8bf2	2026-12-22 16:09			
 63aac5	f_63aac5	0														
 63aad0	f_63aad0	0														
-63aae4	f_63aae4	93	clean	69	3			58ef85b5922a	2026-12-22 15:42							
+63aae4	f_63aae4	93	clean	69	3			58ef85b5922a	2026-12-22 15:42	clean	2	58ef85b5922a	2026-12-22 16:09			
 63ab8a	f_63ab8a	93								clean	3	faecce8ab207	2026-12-22 15:15			
 63abe0	f_63abe0	94								clean	4	b215a8829559	2026-12-22 15:15			
 63ac5b	f_63ac5b	94								clean	4	246d143c30bd	2026-12-22 15:15			
 63ad0a	f_63ad0a	0														
 63ad33	f_63ad33	0														
-63ad50	f_63ad50	94								clean	4	970911a4b3b9	2026-12-22 15:15			
-63add0	f_63add0	94								clean	4	970911a4b3b9	2026-12-22 15:15			
+63ad50	f_63ad50	94								clean	2	a70ff8dd8bf2	2026-12-22 16:09			
+63add0	f_63add0	94								clean	2	a70ff8dd8bf2	2026-12-22 16:09			
 63ade0	f_63ade0	75								clean	3	bb593fcd2d61	2026-12-22 15:15			
-63aec0	f_63aec0	94								clean	4	970911a4b3b9	2026-12-22 15:15			
-63b1f5	f_63b1f5	93	clean	61	3			58ef85b5922a	2026-12-22 15:42							
+63aec0	f_63aec0	94								clean	2	a70ff8dd8bf2	2026-12-22 16:09			
+63b1f5	f_63b1f5	93	clean	61	3			58ef85b5922a	2026-12-22 15:42	clean	2	58ef85b5922a	2026-12-22 16:09			
 63b2b0	f_63b2b0	0														
-63b2c4	f_63b2c4	93	clean	60	3			58ef85b5922a	2026-12-22 15:42							
+63b2c4	f_63b2c4	93	clean	60	3			58ef85b5922a	2026-12-22 15:42	clean	2	58ef85b5922a	2026-12-22 16:09			
 63b37b	f_63b37b	1														
 63b3e0	f_63b3e0	94								clean	4	0fa7981a99a5	2026-12-22 15:15			
 63b48c	f_63b48c	94								clean	4	b4a9fbc4a6e6	2026-12-22 15:15			
@@ -7446,7 +7446,7 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 63e289	f_63e289	94								clean	4	11492cbe831c	2026-12-22 15:15			
 63e292	f_63e292	94								clean	4	174841353db3	2026-12-22 15:15			
 63e2ac	f_63e2ac	0														
-63e410	f_63e410	94								clean	4	970911a4b3b9	2026-12-22 15:15			
+63e410	f_63e410	94								clean	2	a70ff8dd8bf2	2026-12-22 16:09			
 63e4fe	f_63e4fe	0														
 63e599	f_63e599	0														
 63e74c	f_63e74c	0														
@@ -7608,10 +7608,10 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 64539c	f_64539c	0														
 6453b8	f_6453b8	0														
 6453d0	f_6453d0	0														
-6453e7	f_6453e7	94	clean	3	3			58ef85b5922a	2026-12-22 15:42	clean	4	fd8ccbd8c24d	2026-12-22 15:15			
-64541c	f_64541c	94	clean	3	3			58ef85b5922a	2026-12-22 15:42	clean	4	5d9758924148	2026-12-22 15:15			
-645432	f_645432	94	never	0	3			58ef85b5922a	2026-12-22 15:42	clean	4	21d9ee247db6	2026-12-22 15:15			
-6454c4	f_6454c4	94	never	0	3			58ef85b5922a	2026-12-22 15:42	clean	4	c8cce00dea93	2026-12-22 15:15			
+6453e7	f_6453e7	94	clean	3	3			58ef85b5922a	2026-12-22 15:42	clean	2	58ef85b5922a	2026-12-22 16:09			
+64541c	f_64541c	94	clean	3	3			58ef85b5922a	2026-12-22 15:42	clean	2	58ef85b5922a	2026-12-22 16:09			
+645432	f_645432	94	never	0	3			58ef85b5922a	2026-12-22 15:42	clean	2	58ef85b5922a	2026-12-22 16:09			
+6454c4	f_6454c4	94	never	0	3			58ef85b5922a	2026-12-22 15:42	clean	2	58ef85b5922a	2026-12-22 16:09			
 64554d	f_64554d	0														
 645596	f_645596	0														
 6455ec	f_6455ec	93								clean	3	dce1daa3b135	2026-12-22 15:15			
@@ -7625,8 +7625,8 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 6458df	f_6458df	0														
 64590c	f_64590c	94								clean	4	6c26992f8284	2026-12-22 15:15			
 645939	f_645939	15								clean	1	14878d2a4071	2026-12-22 15:15			
-6459b0	f_6459b0	15	clean	13	1			58ef85b5922a	2026-12-22 15:42							
-645a0c	f_645a0c	15	clean	13	1			58ef85b5922a	2026-12-22 15:42							
+6459b0	f_6459b0	15	clean	13	1			58ef85b5922a	2026-12-22 15:42	clean	1	58ef85b5922a	2026-12-22 16:09			
+645a0c	f_645a0c	15	clean	13	1			58ef85b5922a	2026-12-22 15:42	clean	1	58ef85b5922a	2026-12-22 16:09			
 645ac2	f_645ac2	0														
 645acb	f_645acb	14								clean	1	64d9b7992e00	2026-12-22 15:15			
 645b28	f_645b28	14								clean	1	7fd00a9defdf	2026-12-22 15:15			
@@ -9033,6 +9033,7 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 502ee1c	sgl__arc_CreateFile		clean	32	2			7127fb60f490	2026-12-22 13:47	clean	3	7127fb60f490	2026-12-22 15:15			
 502ee22	sgl__arc_ReleaseMemMapped		clean	26	2			563dd8c47133	2026-12-22 13:47	clean	3	563dd8c47133	2026-12-22 15:15			
 502ee3a	sgl__arc_SetVendor		clean	6	3			f76598cf92b7	2026-12-22 13:47	clean	4	f76598cf92b7	2026-12-22 15:15			
+502ee40	cpu_features_sgl									clean	2	ddb6b1959430	2026-12-22 16:09			
 502f05a	sgl___DllMain_12		never	0	3			d56f117b5dea	2026-12-22 13:47	clean	4	d56f117b5dea	2026-12-22 15:15			
 502f123	sgl__f_502f123		never	0	3			b1f31de32e39	2026-12-22 13:47	clean	4	b1f31de32e39	2026-12-22 15:15			
 502f136	sgl__f_502f136		never	0	3			987948ebee8a	2026-12-22 13:47	clean	4	987948ebee8a	2026-12-22 15:15			
@@ -9069,7 +9070,7 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 5030bb8	sgl____lockexit									clean	4	779f08ddca19	2026-12-22 15:15			
 5030bc1	sgl____unlockexit									clean	4	92c0f34081cc	2026-12-22 15:15			
 5030bca	sgl____initterm									clean	4	a92197a3ed66	2026-12-22 15:15			
-50314bc	crt_msize_sgl									clean	4	970911a4b3b9	2026-12-22 15:15			
+50314bc	crt_msize_sgl									clean	2	a70ff8dd8bf2	2026-12-22 16:09			
 50315aa	sgl____mbsrchr									clean	4	8dee861a45ed	2026-12-22 15:15			
 503197b	sgl____setmbcp									clean	4	7a92a4ed2665	2026-12-22 15:15			
 5031b28	sgl___getSystemCP									clean	4	2d0737428e80	2026-12-22 15:15			
@@ -9107,7 +9108,7 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 5036d38	sgl__f_5036d38									clean	4	70c7a30cf202	2026-12-22 15:15			
 5036e80	sgl__f_5036e80									clean	4	8b0f74c240f4	2026-12-22 15:15			
 5036edd	sgl__f_5036edd									clean	4	73ab2ae37791	2026-12-22 15:15			
-5038ad0	crt_strcpy_5038ad0									clean	4	970911a4b3b9	2026-12-22 15:15			
+5038ad0	crt_strcpy_5038ad0									clean	2	a70ff8dd8bf2	2026-12-22 16:09			
 5038bc0	sgl__f_5038bc0									clean	4	f250379c3cdf	2026-12-22 15:15			
 5038ebb	sgl__f_5038ebb									clean	4	e93890475c26	2026-12-22 15:15			
 5038ecc	sgl__f_5038ecc									clean	4	0ea1f64dbe51	2026-12-22 15:15			
@@ -9116,7 +9117,7 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 5039270	sgl___strrchr									clean	4	901ea798a3f6	2026-12-22 15:15			
 5039297	sgl_____crtGetStringTypeA									clean	4	2d2b0821fecd	2026-12-22 15:15			
 503a25e	sgl____control87		never	0	3			58ef85b5922a	2026-12-22 15:42	clean	4	b5a2d2bf76cf	2026-12-22 15:15			
-503a293	sgl____controlfp		never	0	3			58ef85b5922a	2026-12-22 15:42	clean	4	8b6bfb038504	2026-12-22 15:15			
+503a293	sgl____controlfp		never	0	3			58ef85b5922a	2026-12-22 15:42	clean	2	58ef85b5922a	2026-12-22 16:09			
 503a2d4	sgl____abstract_cw		never	0	3			58ef85b5922a	2026-12-22 15:42	clean	4	7cbbe2fcf5e4	2026-12-22 15:15			
 503a366	sgl____hw_cw		never	0	3			58ef85b5922a	2026-12-22 15:42	clean	4	55956a39cf7c	2026-12-22 15:15			
 503b16b	sgl____fcloseall									clean	4	fdd116e1622b	2026-12-22 15:15			
@@ -9259,6 +9260,16 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 504e4dc	sgl__f_504e4dc									clean	4	2d06a4bed3d3	2026-12-22 15:15			
 504e54d	sgl__f_504e54d									clean	4	cb43cda2f3c4	2026-12-22 15:15			
 504e59c	sgl__f_504e59c									clean	4	4da9a34526f8	2026-12-22 15:15			
+508d1e1	blit_select_cpu									clean	2	e77102d013e2	2026-12-22 16:09			
+508d422	blit_blend									clean	2	e77102d013e2	2026-12-22 16:09			
+508d446	blit_blend_446									clean	2	e77102d013e2	2026-12-22 16:09			
+508d458	blit_pal_key									clean	2	e77102d013e2	2026-12-22 16:09			
+508d46a	blit_pal_blend									clean	2	e77102d013e2	2026-12-22 16:09			
+508d48e	blit_pal_blend_48e									clean	2	e77102d013e2	2026-12-22 16:09			
+508d4d6	blit_pal_add									clean	2	e77102d013e2	2026-12-22 16:09			
+508d4e8	blit_copy									clean	2	e77102d013e2	2026-12-22 16:09			
+508d4fa	blit_pal_copy									clean	2	e77102d013e2	2026-12-22 16:09			
+508d530	blit_mul2									clean	2	e77102d013e2	2026-12-22 16:09			
 5101000	archiver__f_5101000		clean	3	3			5c89d7ee4fc0	2026-12-22 13:47	clean	4	5c89d7ee4fc0	2026-12-22 15:15			
 5101110	archiver__f_5101110		never	0	3			1f03ef695a18	2026-12-22 13:47	clean	4	1f03ef695a18	2026-12-22 15:15			
 51011e0	archiver__f_51011e0		clean	3	3			6c899a9c95d8	2026-12-22 13:47	clean	4	6c899a9c95d8	2026-12-22 15:15			
@@ -9405,12 +9416,12 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 5107997	archiver___malloc									clean	4	555f562a4ccc	2026-12-22 15:15			
 51079a9	archiver____nh_malloc									clean	4	ee311516bb33	2026-12-22 15:15			
 51079d5	archiver__f_51079d5									clean	4	33f7f6762328	2026-12-22 15:15			
-5107ae0	crt_memcpy_5107ae0									clean	4	970911a4b3b9	2026-12-22 15:15			
+5107ae0	crt_memcpy_5107ae0									clean	2	a70ff8dd8bf2	2026-12-22 16:09			
 5107e40	archiver___memset									clean	4	126b0f556015	2026-12-22 15:15			
 5108250	archiver___strlen									clean	4	3a56517e23de	2026-12-22 15:15			
 5108531	archiver__f_5108531									clean	4	8bea37c28efe	2026-12-22 15:15			
 5108549	archiver____cfltcvt_init_7									clean	4	1c68f350bb3d	2026-12-22 15:15			
-510866c	archiver__f_510866c									clean	4	08ee8c5091ad	2026-12-22 15:15			
+510866c	archiver__f_510866c									clean	2	a70ff8dd8bf2	2026-12-22 16:09			
 51088be	archiver____cinit									clean	4	1ac995147864	2026-12-22 15:15			
 51089b0	archiver____lockexit									clean	4	ae614aece74e	2026-12-22 15:15			
 51089b9	archiver____unlockexit									clean	4	4395849129ba	2026-12-22 15:15			
@@ -9438,10 +9449,10 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 510ce84	archiver____ms_p5_mp_test_fdiv									clean	4	2eb608d74bf2	2026-12-22 15:15			
 510d319	archiver__f_510d319									clean	4	e63e9fc7e8a1	2026-12-22 15:15			
 510d337	archiver__f_510d337									clean	4	7f57510df793	2026-12-22 15:15			
-510d480	crt_strcpy_510d480									clean	4	970911a4b3b9	2026-12-22 15:15			
+510d480	crt_strcpy_510d480									clean	2	a70ff8dd8bf2	2026-12-22 16:09			
 510d9b9	archiver_____initstdio									clean	4	b6d288e92a1b	2026-12-22 15:15			
 510dcc5	archiver____control87		clean	3	3			58ef85b5922a	2026-12-22 15:42	clean	4	c7d4c2a2bb1b	2026-12-22 15:15			
-510dcfa	archiver____controlfp		clean	3	3			58ef85b5922a	2026-12-22 15:42	clean	4	bbbb02e3fff7	2026-12-22 15:15			
+510dcfa	archiver____controlfp		clean	3	3			58ef85b5922a	2026-12-22 15:42	clean	2	58ef85b5922a	2026-12-22 16:09			
 510dd10	archiver____abstract_cw		never	0	3			58ef85b5922a	2026-12-22 15:42	clean	4	04f4135f193e	2026-12-22 15:15			
 510dda2	archiver____hw_cw		never	0	3			58ef85b5922a	2026-12-22 15:42	clean	4	da5d7b1e7abf	2026-12-22 15:15			
 510fbea	archiver__f_510fbea									clean	4	37c22aeb93c5	2026-12-22 15:15			
@@ -9577,6 +9588,7 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 51507c0	aim__f_51507c0		clean	36	3			cfbc3286ba37	2026-12-22 13:47	clean	4	cfbc3286ba37	2026-12-22 15:15			
 5150840	aim__f_5150840		clean	33	3			d6cf6e5fcbd6	2026-12-22 13:47	clean	4	d6cf6e5fcbd6	2026-12-22 15:15			
 51508b0	aim__f_51508b0		clean	3	3			edb856f28fd5	2026-12-22 13:47	clean	4	edb856f28fd5	2026-12-22 15:15			
+51508c0	cpu_features_aim									clean	2	ddb6b1959430	2026-12-22 16:09			
 5151070	aim__f_5151070		clean	33	3			e6286cd46d75	2026-12-22 13:47	clean	4	e6286cd46d75	2026-12-22 15:15			
 5151202	aim__lib_5151202									clean	4	3d0cfbb984ee	2026-12-22 15:15			
 5151301	aim__lib_5151301									clean	4	7d12c25a70eb	2026-12-22 15:15			
@@ -9618,14 +9630,14 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 51551b4	aim__f_51551b4									clean	4	1546cb0b362e	2026-12-22 15:15			
 51555f5	aim___calloc									clean	4	f3b04895b0e8	2026-12-22 15:15			
 5155a30	aim___memset									clean	4	acd326405c60	2026-12-22 15:15			
-5155a90	crt_strcpy_5155a90									clean	4	970911a4b3b9	2026-12-22 15:15			
+5155a90	crt_strcpy_5155a90									clean	2	a70ff8dd8bf2	2026-12-22 16:09			
 5155b80	aim___strlen									clean	4	8fefa589baec	2026-12-22 15:15			
 5155bfb	aim____setmbcp									clean	4	3d809f915b05	2026-12-22 15:15			
 5155da8	aim___getSystemCP									clean	4	77c18dded12a	2026-12-22 15:15			
 5155e4e	aim___setSBUpLow									clean	4	85f68c173c22	2026-12-22 15:15			
 5155fd3	aim_____initmbctable									clean	4	537d5228d373	2026-12-22 15:15			
 5156078	aim____control87		clean	3	3			58ef85b5922a	2026-12-22 15:42	clean	4	8fbc8d681d87	2026-12-22 15:15			
-51560ad	aim____controlfp		clean	3	3			58ef85b5922a	2026-12-22 15:42	clean	4	0b141aaf960f	2026-12-22 15:15			
+51560ad	aim____controlfp		clean	3	3			58ef85b5922a	2026-12-22 15:42	clean	2	58ef85b5922a	2026-12-22 16:09			
 51560c3	aim____abstract_cw		never	0	3			58ef85b5922a	2026-12-22 15:42	clean	4	4eb02f2663c6	2026-12-22 15:15			
 5156155	aim____hw_cw		never	0	3			58ef85b5922a	2026-12-22 15:42	clean	4	1592a03b308b	2026-12-22 15:15			
 5156aca	aim_____crtLCMapStringA									clean	4	684746ee347b	2026-12-22 15:15			
@@ -9655,7 +9667,7 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 51839a3	vto____nh_malloc									clean	4	ed0680e6cd4b	2026-12-22 15:15			
 51839cf	vto__f_51839cf									clean	4	503d9e53e7e1	2026-12-22 15:15			
 5183acb	vto__f_5183acb									clean	4	708f02d67f89	2026-12-22 15:15			
-5183d6c	vto__f_5183d6c									clean	4	294857b0e702	2026-12-22 15:15			
+5183d6c	vto__f_5183d6c									clean	2	a70ff8dd8bf2	2026-12-22 16:09			
 51840a0	vto____cinit									clean	4	df183b33fdfb	2026-12-22 15:15			
 5184192	vto____lockexit									clean	4	3e9ca81ea3aa	2026-12-22 15:15			
 518419b	vto____unlockexit									clean	4	c6791cbe7a8f	2026-12-22 15:15			
@@ -9683,9 +9695,9 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 518769d	vto_____crtGetStringTypeA									clean	4	6913cb388349	2026-12-22 15:15			
 5188bc4	vto__f_5188bc4									clean	4	3ecf58c937ce	2026-12-22 15:15			
 5188ebf	vto__f_5188ebf									clean	4	d30b128e3da3	2026-12-22 15:15			
-5188ee0	crt_strcpy_5188ee0									clean	4	970911a4b3b9	2026-12-22 15:15			
+5188ee0	crt_strcpy_5188ee0									clean	2	a70ff8dd8bf2	2026-12-22 16:09			
 5189107	vto____control87		clean	3	3			58ef85b5922a	2026-12-22 15:42	clean	4	1f038445daee	2026-12-22 15:15			
-518913c	vto____controlfp		clean	3	3			58ef85b5922a	2026-12-22 15:42	clean	4	a872378b946a	2026-12-22 15:15			
+518913c	vto____controlfp		clean	3	3			58ef85b5922a	2026-12-22 15:42	clean	2	58ef85b5922a	2026-12-22 16:09			
 5189152	vto____abstract_cw		never	0	3			58ef85b5922a	2026-12-22 15:42	clean	4	4458d93e3727	2026-12-22 15:15			
 51891e4	vto____hw_cw		never	0	3			58ef85b5922a	2026-12-22 15:42	clean	4	a962d9e15a18	2026-12-22 15:15			
 5189f8b	vto_____initstdio									clean	4	53b423168d6e	2026-12-22 15:15			

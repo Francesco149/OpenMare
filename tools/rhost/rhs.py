@@ -69,10 +69,17 @@ class Dump:
         return "arena"
 
 
-RESIDUE = ("volatile-addr", "handle", "stack-ptr", "string-byte", "view-z")     # says nothing about what the code did
+RESIDUE = ("volatile-addr", "handle", "stack-ptr", "string-byte", "view-z", "code")     # says nothing about what the code did
+
+
+# code in the SGL's writable section ASSEG: the entries of the ported blitters hold rhost's jumps, and the jump operands that retail's patcher
+# rewrites for the processor stay as they are in the file (docs/findings/sgl-asseg.md)
+PATCHED_CODE = ((0x0508D1E0, 0x0508D58C),)
 
 
 def classify(da, db, va, a, b):
+    if any(lo <= va < hi for lo, hi in PATCHED_CODE):
+        return "code"
     if va in da.vol:
         return "volatile-addr"
     if 0x58800000 <= a < 0x59000000 and 0x58800000 <= b < 0x59000000:

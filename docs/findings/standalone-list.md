@@ -19,8 +19,8 @@ python3 tools/rhost/rhost.py standalone-survey SCEN .. --port $S --target bunker
 | kind | lines | what | proposal |
 |---|---:|---|---|
 | export | 9 (exe 4, AIM 4, SGL 1) | `__output`, `__woutput`, `__input` in the exe and the SGL (the float-format table has no type); `_AfxThreadEntry` (an argument lost by the newest trees); four held-back AIM functions | generated, once the export has the types |
-| hand | 2 (SGL 1, AIM 1) | the `ASSEG` sections (SGL: 86 functions, 28 KB of MMX blitters, 24 reached; AIM: 8, 1 reached) | by hand in `src/p3/manual/` |
-| data | 5 | index tables of two-level switches inside `.text`, read by generated C | no code: the product maps `.text` readable, not executable |
+| hand | 2 (SGL 1, AIM 1) | the rest of the `ASSEG` sections: the SGL's triangle fill and its two families of stretching blitters, 8 functions of AIM ([`sgl-asseg.md`](sgl-asseg.md) has the table; the 21 rectangle blitters are done) | by hand in `src/p3/manual/` |
+| data | 6 | index tables of two-level switches inside `.text`, read by generated C | no code: the product maps `.text` readable, not executable |
 | machine | 3 | `__ftol`, `__alloca_probe`, `__EH_prolog` | not needed: only retail's machine code calls them |
 | rhost | 6 | the present, `srand`, `CMapPtrToPtr`'s hash: rhost replaces them itself | emitted; not needed in rhost |
 
@@ -44,6 +44,9 @@ rounded to a double, under 0x27f it is not; and `_CIsqrt` .. have no caller in t
 - **Residue** that two correct runs may differ in: the third word of a view's position (+0x1c, scroll buttons also +0xf4) when the caller sets x and y only; the allocator byte of a `std::string`.
 
 ## Open
+
+rd-tavern-people ends like retail, but its frames differ (hash 0032cc0d390db629 instead of faf6f56bb0a1812f), with or without the hand-written blitters: a generated function draws
+something else. Not looked into yet.
 
 Seven of the sixteen scenarios tried die in a port: rd-town-hall and rh-trade-1 (`ui_town_hall_draw_hanse_info` hands a wrong string to `cstring_format`), rd-mayor-term
 (f1838, a bad CString), rd-plague, rd-marriage, rd-trial-acquit (a loop without end in one frame), rd-tutorials. `hookbisect SCEN --on status --port $S` names the row.
