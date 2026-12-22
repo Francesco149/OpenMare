@@ -1678,6 +1678,8 @@ def cmd_rngdiff(a):
             return h.rstrip(), memo[w]
         n, h, last = 0, 0, [collections.deque(maxlen=a.context), collections.deque(maxlen=a.context)]
         with open(P[0], errors="replace") as A, open(P[1], errors="replace") as B:      # up to 1 GB each: never whole in memory
+            if a.no_gen:                 # rng_next objects made for one picture: a redraw more or less is no other game
+                A, B = ((l for l in f if l[0] != "g") for f in (A, B))
             for x, y in itertools.zip_longest(A, B):
                 if x is None or y is None or key(x) != key(y):
                     break
@@ -1991,7 +1993,7 @@ def main():
     p.add_argument("--on", help="what counts as different: a comma list of status, frame, rng, fb, state_sem, state_cmp = state_sem without stack addresses in the heap (default: all but state_sem, which stack leftovers change)")
     common(p); p.set_defaults(fn=cmd_hookbisect)
     p = sub.add_parser("rngdiff", help=cmd_rngdiff.__doc__); p.add_argument("scenarios", nargs="+")
-    p.add_argument("--context", type=int, default=5); p.add_argument("--keep", action="store_true", help="leave the lists of draws (rng.txt)"); common(p); p.set_defaults(fn=cmd_rngdiff)
+    p.add_argument("--context", type=int, default=5); p.add_argument("--no-gen", action="store_true", help="leave out rng_next (g): only the CRT's rand and battle_rand"); p.add_argument("--keep", action="store_true", help="leave the lists of draws (rng.txt)"); common(p); p.set_defaults(fn=cmd_rngdiff)
     p = sub.add_parser("standalone-survey", help=cmd_survey.__doc__); p.add_argument("scenarios", nargs="*"); p.add_argument("--only")
     p.add_argument("--cap", type=int, default=200); common(p); p.set_defaults(fn=cmd_survey)
     p = sub.add_parser("standalone", help=cmd_standalone.__doc__); p.add_argument("scenarios", nargs="*"); p.add_argument("--all", action="store_true", help="the game DLLs' code too; what tools/port/sa_keep.tsv names stays retail's"); common(p); p.set_defaults(fn=cmd_standalone)
