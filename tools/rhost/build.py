@@ -20,6 +20,11 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import memcap
+if __name__ == "__main__":
+    memcap.hard(5000)
+
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 S, H, B = os.path.join(ROOT, "src"), os.path.join(ROOT, "tools", "rhost"), os.path.join(ROOT, "build", "rhost")
 sys.path.insert(0, os.path.join(ROOT, "tools", "port"))
@@ -32,7 +37,7 @@ J = int(os.environ.get("RHOST_BUILD_J", "8"))
 # the hole (2026-12-22, was 0x5800000 = 4 MB: src/p3 will need ~15).
 IMG_SIZE = 0x7000000
 HOST = ("rhost rh_load rh_heap rh_files rh_handles rh_thread rh_miles rh_display rh_input rh_state rh_shot rh_gdi rh_hooks "
-        "rh_views rh_wscheck rh_wwcheck rh_scrub rh_dev9 rh_ddraw rh_snap rh_live rh_port rh_shx rh_sa").split()
+        "rh_views rh_wscheck rh_wwcheck rh_scrub rh_dev9 rh_ddraw rh_snap rh_live rh_port rh_shx").split()
 MODS = os.environ.get("RHOST_PORT_MODS", "economy econ_tick worldtick ships warehouse trade_op trade_book worldsave office mtrack "
                       "stats worldwrite worldcam career").split()
 HOST_FLAGS = ["-std=gnu11", "-O2", "-Wall", "-Wno-unused-function", "-Wno-format-truncation", "-Wno-cast-function-type",

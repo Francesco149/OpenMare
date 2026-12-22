@@ -14,6 +14,10 @@ A function defined in src/p3/manual/*.c (a line `PORT_MANUAL(0xVA)`) is not emit
 """
 import argparse, collections, csv, json, multiprocessing, os, re, sys
 from concurrent.futures import ProcessPoolExecutor
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import memcap
+if __name__ == "__main__":
+    memcap.hard(4000)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 EPHE = os.environ.get("OPENMARE_EPHE", "/mnt/ephemeral/openmare")
@@ -708,6 +712,8 @@ class Fn:
                     return ("%s = %s" % (l[0], self.p(r, 2)), 2, lt)
                 if self.lvalue(y):
                     return ("%s = *(%s)&%s" % (l[0], self.pt(x[2]), self.p(r, 14)), 2, lt)
+                if r[2][0] in "ip" and y[0] == "num":      # a constant stored over a union / struct: through its own width
+                    return ("*(%s)&%s = %s" % (self.pt(y[2]), self.p(l, 14), r[0]), 2, lt)
                 self.issue("struct assign")
             if lt[0] == "i" and r[2][0] == "f":
                 r = ("(%s)F2I(%s)" % (ty.decl(x[2]), r[0]), 14, lt)
@@ -782,7 +788,11 @@ class Fn:
             elif pa and pb:
                 res = INT
                 if not ty.same(x[2], y[2]):
-                    self.issue("pointer difference of different types")
+                    ex, ey = (ty.T[q]["to"] if ty.k(q) == "ptr" else ty.T[q]["of"] if ty.k(q) == "arr" else -1 for q in (x[2], y[2]))
+                    if max(ty.sz(ex), 1) == max(ty.sz(ey), 1):
+                        b = ("(%s)%s" % (self.pt(ex), self.p(b, 14)), 14, b[2])
+                    else:
+                        self.issue("pointer difference of different types")
             elif pa or pb:
                 res = ("p", 4, 1)
                 q = x[2] if pa else y[2]

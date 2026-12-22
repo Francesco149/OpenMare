@@ -82,6 +82,19 @@ def export_one(t, kb_win, noasm):
     return t, ssh(cmd).strip()
 
 
+def ctree_fetch(t, d):
+    """the export's files, compressed on the box"""
+    dst = os.path.join(LOCAL, t)
+    os.makedirs(dst, exist_ok=True)
+    for f in CT_FILES:
+        ssh("tar -C '%s\\out' -czf '%s\\out\\%s.tgz' '%s'" % (d, d, f, f), check=False)
+        subprocess.run(["scp", "-q", "-o", "BatchMode=yes", "-o", "LogLevel=ERROR", "win:%s/out/%s.tgz" % (d.replace("\\", "/"), f), dst + "/"], check=False)
+        if os.path.exists(dst + "/" + f + ".tgz"):
+            subprocess.run(["tar", "-C", dst, "-xzf", dst + "/" + f + ".tgz"], check=False)
+            os.remove(dst + "/" + f + ".tgz")
+            os.path.exists(dst + "/" + f) and os.chmod(dst + "/" + f, 0o644)
+
+
 def ctree_one(t, opts, fresh, ct="ct"):
     """om_ctree.py on its own copy of the database (C:\\om-ida\\ct\\<t>): it pins prototypes, which the text export must not see"""
     fn = TARGETS[t][0]
@@ -95,15 +108,7 @@ def ctree_one(t, opts, fresh, ct="ct"):
     if opts:
         cmd += " -Opts '%s'" % ";".join(opts)
     out = ssh(cmd).strip()
-    dst = os.path.join(LOCAL, t)
-    os.makedirs(dst, exist_ok=True)
-    for f in CT_FILES:
-        ssh("tar -C '%s\\out' -czf '%s\\out\\%s.tgz' '%s'" % (d, d, f, f), check=False)
-        subprocess.run(["scp", "-q", "-o", "BatchMode=yes", "-o", "LogLevel=ERROR", "win:%s/out/%s.tgz" % (d.replace("\\", "/"), f), dst + "/"], check=False)
-        if os.path.exists(dst + "/" + f + ".tgz"):
-            subprocess.run(["tar", "-C", dst, "-xzf", dst + "/" + f + ".tgz"], check=False)
-            os.remove(dst + "/" + f + ".tgz")
-            os.path.exists(dst + "/" + f) and os.chmod(dst + "/" + f, 0o644)
+    ctree_fetch(t, d)
     return t, out
 
 
@@ -130,6 +135,7 @@ def main():
     ap.add_argument("--kb", action="store_true", help="apply tools/ida/gen_knowledge.py's pack first")
     ap.add_argument("--noasm", action="store_true")
     ap.add_argument("--fresh", action="store_true", help="re-analyse from the binary (drop the cached .i64)")
+    ap.add_argument("--fetch-only", action="store_true", help="ctree: only fetch the files of a finished export")
     ap.add_argument("--db", default="ct", help="ctree: the database copy's directory under C:\\\\om-ida")
     ap.add_argument("--opt", action="append", help="ctree: a raw om_ctree.py option (pins=N, nopin)")
     a = ap.parse_args()
@@ -140,6 +146,11 @@ def main():
     if a.cmd == "status":
         print(ssh(r"Get-ChildItem C:\om-ida -Recurse -Include *.i64,export_summary.txt | "
                   r"Select FullName,Length,LastWriteTime | ft -AutoSize | Out-String -Width 200"))
+        return
+    if a.cmd == "ctree" and a.fetch_only:       # an export that finished after its client went away
+        for t in tgts:
+            ctree_fetch(t, "%s\\%s\\%s" % (WIN, a.db, t))
+            print(open(os.path.join(LOCAL, t, "ctree_log.txt")).read()[-1500:])
         return
     if a.cmd == "ctree":
         stage(tgts)

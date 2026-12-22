@@ -8,6 +8,10 @@
 The decompiler GUESSES how many bytes an indirect callee pops; saved registers pushed just before such a call then look like
 arguments and every later stack offset shifts.  om_ctree.py applies this table (`icalls=`) before decompiling."""
 import collections, glob, json, os, re, struct, sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import memcap
+if __name__ == "__main__":
+    memcap.hard(3000)
 
 EPHE = os.environ.get("OPENMARE_EPHE", "/mnt/ephemeral/openmare")
 D = os.path.join(EPHE, "decompiled-ida")
