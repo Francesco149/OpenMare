@@ -491,3 +491,14 @@ map, F9–F11 nothing seen; Enter opens a chat line (the text is echoed top left
 - **Manual town attack:** harbour view; the ships start far out to sea (find them on the minimap, scroll, right-click
   water by a pier); the town's watch shoots once close. Auto-resolve answers with a "Naval battle" personal letter.
 
+## Town attack, outlaws, Prince's loan (rd-war-outlaws, 2026-12-22)
+- Pirate flag: select the captained ship at sea, Crew 1082,318 → Pirate 1150,580; greyed while ships are in sight or near
+  a town (poll u8 ship+0x15c while it sails to open sea). Then right-click the town: popup "Attack on town", Steer
+  manually 477,593 / X 626,592 = auto. Auto: one crayer (weapon strength 104) fled from a single tower (Stettin, Riga).
+  Manual: not won; the tower building was not identified on screen.
+- Tower list: town+0x75c 8-byte entries (size u16 town+0x776), type 0x30 bombard / 0x31 cannon, owner 0xff. One port
+  tower only: Stettin, Oslo (cannon), Riga, town 22 (bombard).
+- Weapons: mounts are per ship type; an unarmed crayer takes 4 small catapults + 2 large ballistas + 2 small ballistas
+  (strength 104). Buy at the smith (to the office), load in the trade window's Weapons mode.
+- Gate → Loan 1150,530 (after the Prince's loan letter, F7 official); "Good delivered" 497,736 once all goods are in the
+  office. Burglar: tavern entry, click the rival's name 497,602, "Distribute order" 497,732.
