@@ -180,7 +180,8 @@ explicit `--hook` wins over the row (the log says which). Grammar and mechanics:
   (OWNED in `rh_port.c`) take no row. `--standalone` alone seals the exe only.
 - **A run that splits at frame F** (`rngdiff` says where): state dumps of both sides just before (`--dump-at`, `rhs.py`) give the first wrong dword;
   `verify --port 'shadow@100000/100000:A-B' --passes 6 SCEN --frames F+3 --extra "--shadow-from F-1"` compares every call of a range there. A function that
-  reads like retail and still differs reads something nobody set: `--trap VA --trap-mem ADDR` shows the stack slot in retail.
+  reads like retail and still differs reads something nobody set: `--trap VA --trap-mem ADDR` shows a stack slot above
+  esp in retail (the exception frame overwrites what lies below: `--probe VA/LEN:OFF,..` reads that), and takes a port function's address in rhost.exe too.
 - **Reading `ports.tsv`:** `class` = crash, hang, effect, state, stack, regs, x87, or ret (ONLY the return register differs: mostly
   a void function listed with a return kind). Functions called only inside other compares get a pass of their own (`--passes`, 2).
   A padding byte copied from uninitialized stack (quirk #98) can differ too. Callbacks from system code are never compared.
