@@ -6,25 +6,25 @@
 | | functions | code bytes | of the bytes |
 |---|---:|---:|---:|
 | engine functions | 7131 | 2,267,746 | 100.0 % |
-| emitted as C | 7101 | 2,238,609 | 98.7 % |
-| held back: retail's code runs | 26 | 28,543 | 1.3 % |
+| emitted as C | 7099 | 2,238,550 | 98.7 % |
+| held back: retail's code runs | 28 | 28,602 | 1.3 % |
 | no syntax tree from the decompiler | 4 | 594 | 0.0 % |
 | reached by the corpus (retail coverage) | 4428 | 1,875,926 | 82.7 % |
-| compared with retail in shadow | 2538 | 863,175 | 38.1 % |
-| … clean | 2416 | 714,855 | 31.5 % |
+| compared with retail in shadow | 2537 | 861,190 | 38.0 % |
+| … clean | 2415 | 712,870 | 31.4 % |
 | … diverged | 122 | 148,320 | 6.5 % |
-| reached in shadow, never compared | 456 | 182,411 | 8.0 % |
+| reached in shadow, never compared | 455 | 182,138 | 8.0 % |
 | clean under replace | 0 | 0 | 0.0 % |
-| passes in the emulator (lockstep) | 6560 | 1,641,938 | 72.4 % |
+| passes in the emulator (lockstep) | 6559 | 1,641,665 | 72.4 % |
 | mismatches in the emulator | 286 | 374,326 | 16.5 % |
-| unsupported by the emulator | 255 | 222,345 | 9.8 % |
+| unsupported by the emulator | 233 | 216,200 | 9.5 % |
 | named in kb/ | 5759 | 2,048,312 | 90.3 % |
 | with a doc line | 5759 | 2,048,312 | 90.3 % |
 | `this` typed | 1905 | 782,350 | 34.5 % |
 
 Coverage did not trap 848 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 67, replace 0, emulator 0.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 69, replace 0, emulator 23.
 
 No passing `corpus --check --port replace:all` batch is on record yet.
 
@@ -94,7 +94,7 @@ Counts of functions; KB = code bytes / 1000.
 | sgl_import | 7 | 228 | 228 | 0 | 65 | 57 | 57 | 0 | 0 | 202 | 195 | 195 | 5 |
 | engine_boot | 8 | 93 | 91 | 2 | 42 | 36 | 36 | 0 | 0 | 90 | 75 | 75 | 8 |
 | app_window | 13 | 81 | 81 | 0 | 35 | 19 | 16 | 3 | 0 | 75 | 53 | 53 | 0 |
-| gfx_font | 12 | 57 | 56 | 1 | 10 | 9 | 9 | 0 | 0 | 50 | 36 | 36 | 3 |
+| gfx_font | 12 | 57 | 55 | 2 | 10 | 9 | 9 | 0 | 0 | 50 | 36 | 36 | 3 |
 | sound_effects | 2 | 18 | 18 | 0 | 9 | 6 | 6 | 0 | 0 | 18 | 14 | 14 | 0 |
 | ui_status_bar | 8 | 70 | 70 | 0 | 29 | 27 | 27 | 0 | 0 | 65 | 54 | 54 | 6 |
 | ui_viper_button | 5 | 31 | 31 | 0 | 24 | 22 | 18 | 4 | 0 | 29 | 29 | 29 | 0 |
@@ -132,8 +132,8 @@ Counts of functions; KB = code bytes / 1000.
 | econ_price | 6 | 18 | 18 | 0 | 14 | 4 | 4 | 0 | 0 | 18 | 15 | 15 | 6 |
 | game_world | 21 | 58 | 58 | 0 | 35 | 18 | 18 | 0 | 0 | 52 | 55 | 55 | 34 |
 | merchant_known_towns | 4 | 30 | 30 | 0 | 24 | 9 | 9 | 0 | 0 | 27 | 28 | 28 | 0 |
-| op_handlers | 58 | 185 | 185 | 0 | 92 | 31 | 31 | 0 | 0 | 174 | 132 | 132 | 1 |
-| net_queue | 23 | 56 | 56 | 0 | 35 | 17 | 16 | 1 | 0 | 48 | 52 | 52 | 18 |
+| op_handlers | 58 | 185 | 185 | 0 | 92 | 31 | 31 | 0 | 0 | 173 | 132 | 132 | 1 |
+| net_queue | 23 | 56 | 56 | 0 | 35 | 16 | 15 | 1 | 0 | 48 | 52 | 52 | 18 |
 | save_game | 10 | 36 | 36 | 0 | 14 | 10 | 10 | 0 | 0 | 30 | 30 | 30 | 15 |
 | archive_file | 8 | 43 | 43 | 0 | 34 | 31 | 31 | 0 | 0 | 43 | 36 | 36 | 7 |
 | sprite_base | 13 | 97 | 96 | 1 | 75 | 55 | 54 | 1 | 0 | 90 | 81 | 81 | 24 |
@@ -172,7 +172,7 @@ Counts of functions; KB = code bytes / 1000.
 | battle_rules | 27 | 18 | 18 | 0 | 16 | 11 | 9 | 2 | 0 | 16 | 18 | 18 | 5 |
 | battle_orders | 17 | 47 | 47 | 0 | 34 | 17 | 17 | 0 | 0 | 42 | 45 | 45 | 26 |
 | ship_view | 24 | 29 | 29 | 0 | 22 | 19 | 18 | 1 | 0 | 26 | 27 | 27 | 7 |
-| battle_unit | 34 | 38 | 38 | 0 | 29 | 15 | 15 | 0 | 0 | 35 | 35 | 35 | 21 |
+| battle_unit | 34 | 38 | 37 | 1 | 29 | 15 | 15 | 0 | 0 | 35 | 35 | 35 | 21 |
 | battle_unit_move | 25 | 19 | 19 | 0 | 16 | 5 | 5 | 0 | 0 | 14 | 16 | 16 | 4 |
 | siege | 31 | 28 | 28 | 0 | 25 | 0 | 0 | 0 | 0 | 27 | 26 | 26 | 14 |
 | siege_paths | 5 | 3 | 3 | 0 | 3 | 0 | 0 | 0 | 0 | 3 | 3 | 3 | 2 |
@@ -304,7 +304,7 @@ Counts of functions; KB = code bytes / 1000.
 | 60d299 | battle_finish | battle_rules | state |
 | 617380 | ship_view_walk_path | ship_view | crash |
 
-## Not emitted (30)
+## Not emitted (32)
 
 | va | function | module | why |
 |---|---|---|---|
@@ -327,6 +327,7 @@ Counts of functions; KB = code bytes / 1000.
 | 4bd200 | sub_4BD200 | engine_boot | held back |
 | 4bd230 | sub_4BD230 | engine_boot | held back |
 | 4c1230 | gfx_font_load | gfx_font | held back |
+| 4c2c60 | jpt_4C280B | gfx_font | held back |
 | 4d02a0 | ui_viper_slider_draw | ui_viper_slider | held back |
 | 4ec5e0 | jpt_4EC47A | sched_events_merchant | no tree |
 | 550ce0 | sprite_site_draw_silhouette | sprite_base | held back |
@@ -338,3 +339,4 @@ Counts of functions; KB = code bytes / 1000.
 | 5a003b | sub_5A003B | ui_menus_a | held back |
 | 5b6400 | ui_bank_tick_buy_shares | ui_bank | held back |
 | 5c9d90 | ui_church_set_page | ui_church | held back |
+| 620ef0 | sub_620EF0 | battle_unit | held back |
