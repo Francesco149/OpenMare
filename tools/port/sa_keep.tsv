@@ -2,6 +2,7 @@
 # complete on 2026-12-22 for the 23 scenarios named there. Delete a line when its function runs as a port.
 range	module	name	kind	proposal
 4bb460	p3	sgl_swap_buffer	rhost	generated already: rhost replaces it itself (frame boundary, pinned seed, hash of addresses)
+4f3054-4f3150	p3	-	data	no code: the index table of a two-level switch (mission scripts), read by generated C; no scenario of the list reads it
 51fa78-51fab0	p3	-	data	no code: the index table of a two-level switch, read by generated C; the product maps .text as data without the right to execute
 5575c4-5576b0	p3	-	data	no code: the index table of a two-level switch, read by generated C; the product maps .text as data without the right to execute
 557914-557a00	p3	-	data	no code: the index table of a two-level switch, read by generated C; the product maps .text as data without the right to execute

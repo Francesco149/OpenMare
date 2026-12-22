@@ -5,7 +5,7 @@
   python3 tools/product/live.py do 'shot a; click 400 300; wait 2; move 10 10; key Return; type Hans; shot b'
   python3 tools/product/live.py log | stop
 
-DIR must be a copy of the game (`cp -r --reflink=auto`): saves and the log go there.  Coordinates are those of the X display.  Everything runs in
+DIR must be a copy of the game (`cp -r --reflink=auto`): saves and the log go there.  Coordinates are those of the X display.  LIVE_AUDIO=FILE at `start` records the sound.  Everything runs in
 one memory-capped slice (tools/memcap.py).  GOG's ddraw.dll is used, or wine's own one while the file $OPENMARE_LIVE/wine-ddraw exists.  Exit 1 of `do` = the game is gone."""
 import argparse
 import json
@@ -22,11 +22,14 @@ STATE = os.path.join(S, "live.json")
 KEY = r"HKCU\Software\Ascaron\Patrizier 3"
 
 
-def env(d):
+def env(d, first=False):
     e = {k: v for k, v in os.environ.items() if k not in ("WAYLAND_DISPLAY", "PULSE_SERVER", "PIPEWIRE_REMOTE", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS")}
     rt = os.path.join(S, "run")
     os.makedirs(rt, mode=0o700, exist_ok=True)
-    open(os.path.join(S, "asound.conf"), "w").write("pcm.!default { type null }\nctl.!default { type null }\n")
+    rec = os.environ.get("LIVE_AUDIO")           # a file: what would be heard, raw samples (watch its size)
+    pcm = f'{{ type file slave.pcm "n" file "{rec}" format raw }}' if rec else "{ type null }"
+    if first:
+        open(os.path.join(S, "asound.conf"), "w").write(f"pcm.!default {pcm}\npcm.n {{ type null }}\nctl.!default {{ type null }}\n")
     e.update(DISPLAY=f":{d}", WINEPREFIX=os.path.join(S, "prefix"), WINEDEBUG=os.environ.get("WINEDEBUG", "-all"), WINEDLLOVERRIDES="mscoree,mshtml,winemenubuilder.exe=" + (";ddraw=b" if os.path.exists(os.path.join(S, "wine-ddraw")) else ";ddraw=n,b"),
              ALSA_CONFIG_PATH=os.path.join(S, "asound.conf"), XDG_RUNTIME_DIR=rt, LIBGL_ALWAYS_SOFTWARE="1", GALLIUM_DRIVER="llvmpipe", LP_NUM_THREADS="4")
     return e
@@ -56,7 +59,7 @@ def start(a):
     if os.path.exists(STATE):
         stop(None)
     game = os.path.abspath(a.game or os.path.join(S, "game"))
-    d, e = a.display, env(a.display)
+    d, e = a.display, env(a.display, True)
     x = subprocess.Popen(["python3", os.path.join(ROOT, "tools", "memcap.py"), "-m", "500", "--", "Xvfb", f":{d}", "-screen", "0", a.screen + "x24", "-nolisten", "tcp"],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     time.sleep(1.5)

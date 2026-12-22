@@ -174,7 +174,13 @@ int main(int argc, char **argv)
     map_all();                                          /* audits each module when it is in place */
     say("DEP switched on: %d\n", dep_ok);
     audit_process("before the start");
-    if (check) stop("Everything is in order: the files are the known edition, and no code of the original game is in memory.\n\nThe details are in\n%s\\standalone_audit.txt", g_logdir);
+    if (check) {
+        char b[MAX_PATH + 200];
+        snprintf(b, sizeof b, "Everything is in order: the files are the known edition, and no code of the original game is in memory.\n\nThe details are in\n%s\\standalone_audit.txt", g_logdir);
+        say("CHECK OK\n");
+        if (!g_quiet) MessageBoxA(NULL, b, TITLE, MB_OK | MB_ICONINFORMATION);
+        return 0;
+    }
     map_attach_all();
     unsigned short cw = 0x27f; __asm__ volatile("fldcw %0" : : "m"(cw));     /* what Windows starts a process with: 53 bits; this program's runtime set 64 */
     say("the game starts\n");

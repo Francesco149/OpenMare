@@ -147,7 +147,7 @@ def build_product(p3o, t0):
     used = {int(x, 16) for x in re.findall(r"__rt_([0-9a-f]{8})$", open(f"{B}/retail_syms.s").read(), re.M)}
     write(f"{B}/product_syms.s", "".join(l + "\n" for l in open(f"{B}/retail_syms.s").read().splitlines()
                                         if not (m := re.search(r"__rt_([0-9a-f]{8})", l)) or int(m.group(1), 16) not in asseg and int(m.group(1), 16) not in size))
-    flags = ["-std=gnu11", "-O2", "-Wall", "-Wextra", "-Wno-missing-field-initializers", "-Wno-format-truncation", "-Wno-cast-function-type", "-Wno-incompatible-pointer-types", "-fno-omit-frame-pointer", f"-I{B}", f"-I{P}"]
+    flags = ["-std=gnu11", "-O2", "-Wall", "-Wextra", "-Wno-missing-field-initializers", "-Wno-format-truncation", "-Wno-cast-function-type", "-Wno-incompatible-pointer-types", "-fno-omit-frame-pointer", "-fno-reorder-functions", f"-I{B}", f"-I{P}"]
     objs = [f"{B}/{n}_product.o" for n in PRODUCT] + [f"{B}/product_gen.o"]
     for src, obj in list(zip([f"{P}/{n}.c" for n in PRODUCT], objs)) + [(f"{B}/product_gen.c", objs[-1])]:
         subprocess.run([CC, *flags, "-c", "-o", obj, src], check=True)
