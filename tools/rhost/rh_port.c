@@ -20,6 +20,12 @@
  *          an immediate (push / mov / cmp), dwords in .rdata / .data. The thunk costs three instructions while the function is
  *          not due; when it is, rh_shx.c compares retail and port on the same state. Port code's own calls go to retail.
  *
+ * KEEP     some functions never touch ecx / edx, and retail call sites (the compiler knew the callee) go on using what was in
+ *          them. A C function may destroy both, so in either mode such a row's port (<batch>\keeps.txt, from tools/port/retuse.py's
+ *          keeps.tsv) runs inside a stub that saves the register, passes a copy of the arguments and restores it; the shadow
+ *          compares the register after that stub: what a replace would leave.
+ *          RH_NO_KEEP=1 in the environment: no stubs (the shadow then shows which ports destroy the register).
+ *
  * VAs rhost took over (OWNED) are refused, but for main_loop_body, whose port runs inside the coroutine. */
 #include "rhost.h"
 #include "rh_port.h"
@@ -205,10 +211,11 @@ extern volatile uint32_t g_shx_phase, g_shx_active_esp;
 void rh_shx_slow(void);
 static uint8_t *e32(uint8_t *p, uint32_t v) { *(uint32_t *)p = v; return p + 4; }
 static uint8_t *ejmp(uint8_t *p, uint8_t op, uint32_t to) { *p++ = op; return e32(p, to - ((uint32_t)(uintptr_t)p + 4)); }
+static int g_nkeep, g_keep_at;      /* rows with a keep stub; the next one's place, behind the rows' stubs */
 static uint8_t *stub_at(int i)
 {
     if (!g_pt) {
-        g_pt_hi = PT_LO + (((uint32_t)g_nprow * PT_EACH + 0xffffu) & ~0xffffu);
+        g_pt_hi = PT_LO + (((uint32_t)(g_nprow + g_nkeep) * PT_EACH + 0xffffu) & ~0xffffu);
         g_pt = VirtualAlloc((void *)(uintptr_t)PT_LO, g_pt_hi - PT_LO, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE);
         if (g_pt != (uint8_t *)(uintptr_t)PT_LO) rh_fatal("rh_port: cannot map the stubs at %08x", PT_LO);
         memset(g_pt, 0xCC, g_pt_hi - PT_LO);
@@ -221,11 +228,39 @@ uint32_t rh_port_unthunk(uint32_t v)
     uint32_t i = (v - PT_LO) / PT_EACH;
     return g_pt && v >= PT_LO && i < (uint32_t)g_nprow && v % PT_EACH == 0 && g_prow[i].mode == PM_SHADOW ? g_prow[i].va : v;
 }
+/* <rundir>\keeps.txt or one per batch: "va mask" */
+static void keeps_load(void)
+{
+    char p[MAX_PATH]; FILE *f = NULL;
+    for (int i = 0; i < 2 && !f; i++) { snprintf(p, sizeof p, "%s\\%skeeps.txt", O.rundir, i ? "..\\" : ""); f = fopen(p, "r"); }
+    if (!f) { rh_log("port: no keeps.txt: ports may destroy an ecx / edx their retail callers count on\n"); return; }
+    unsigned va, mask;
+    while (fscanf(f, "%x %u", &va, &mask) == 2)
+        for (int i = 0; i < g_nprow; i++) if (g_prow[i].va == va && !g_prow[i].is_test) { g_prow[i].keep = mask & 3; g_nkeep += (mask & 3) != 0; }
+    fclose(f);
+}
+/* the port of a `keep` row: save, copy the arguments, call, restore, pop what retail pops */
+static void *keep_stub(prow_t *r)
+{
+    uint8_t *s = stub_at(g_nprow + g_keep_at++), *p = s;
+    uint32_t saved = 4u * ((r->keep & 1) + (r->keep >> 1)), n = (r->args + 3u) & ~3u, d = saved + n;   /* the last argument, seen from below what is saved */
+    if (n > 40 || d > 127) rh_fatal("--port: %s: %u argument bytes are too many for a keep stub", r->name, (unsigned)n);
+    if (r->keep & 1) *p++ = 0x51;                                                           /* push ecx */
+    if (r->keep & 2) *p++ = 0x52;                                                           /* push edx */
+    for (uint32_t k = 0; k < n; k += 4) { *p++ = 0xFF; *p++ = 0x74; *p++ = 0x24; *p++ = (uint8_t)d; }   /* push [esp+d]: esp moves with it */
+    p = ejmp(p, 0xE8, (uint32_t)(uintptr_t)r->fn);
+    if (r->is_cdecl && n) { *p++ = 0x83; *p++ = 0xC4; *p++ = (uint8_t)n; }                  /* add esp,n */
+    if (r->keep & 2) *p++ = 0x5A;
+    if (r->keep & 1) *p++ = 0x59;
+    if (!r->is_cdecl && n) { *p++ = 0xC2; *p++ = (uint8_t)n; *p++ = 0; } else *p++ = 0xC3;
+    if ((uint32_t)(p - s) > PT_EACH) rh_fatal("rh_port: a keep stub is %u bytes", (unsigned)(p - s));
+    return s;
+}
 static void *replace_stub(int i)
 {
     uint8_t *s = stub_at(i), *p = s;
     *p++ = 0xFF; *p++ = 0x05; p = e32(p, (uint32_t)(uintptr_t)&g_prow[i].calls);          /* inc [calls] */
-    ejmp(p, 0xE9, (uint32_t)(uintptr_t)g_prow[i].fn);
+    ejmp(p, 0xE9, (uint32_t)(uintptr_t)g_prow[i].run);
     return s;
 }
 static void *shadow_thunk(int i)
@@ -433,6 +468,8 @@ void rh_port_install(void)
     }
     free(spec);
     int nrep = 0, nsh = 0;
+    keeps_load();
+    for (int i = 0; i < g_nprow; i++) g_prow[i].run = g_prow[i].mode && g_prow[i].keep && !getenv("RH_NO_KEEP") ? keep_stub(&g_prow[i]) : (void *)g_prow[i].fn;
     g_refto = calloc((size_t)g_nprow, 4); g_nref = calloc((size_t)g_nprow, 4);
     for (int i = 0; i < g_nprow; i++) {
         prow_t *r = &g_prow[i];
@@ -461,8 +498,8 @@ void rh_port_install(void)
     g_ready = 1;
     for (int i = 0; i < NMT; i++) { const rh_mod_t *m = rh_mod_by_name(MT[i].file); if (m && !m->unloaded) apply(&MT[i]); }
     if (nsh) rh_shx_init();
-    rh_log("port: %d rows; replace %d, shadow %d (compares: the first %u calls, then doubling gaps, %u in all)\n",
-           g_nprow, nrep, nsh, g_shx_first, g_shx_cap);
+    rh_log("port: %d rows; replace %d, shadow %d (compares: the first %u calls, then doubling gaps, %u in all); %d keep ecx / edx for their callers\n",
+           g_nprow, nrep, nsh, g_shx_first, g_shx_cap, g_nkeep);
 }
 
 /* <rundir>\ports.txt: every active row; the log: totals + the rows that diverged, as hook-result lines */

@@ -37,7 +37,7 @@ def simd():
     """the helpers src/p3/p3simd.h defines"""
     global _SIMD
     if _SIMD is None:
-        _SIMD = set(re.findall(r"^#define (_m\w+|_Inter\w+|_bit\w+)\(", open(os.path.join(ROOT, "src", "p3", "p3simd.h")).read(), re.M))
+        _SIMD = set(re.findall(r"^#define (_m\w+|_Inter\w+|_bit\w+|__debugbreak)\(", open(os.path.join(ROOT, "src", "p3", "p3simd.h")).read(), re.M))
     return _SIMD
 
 
@@ -78,7 +78,12 @@ class DB:
                 r["has"] = b is not None
                 self.F[r["va"]] = r
         self.text = (min(self.F), max(r["va"] + r["size"] for r in self.F.values()))
+        self.conventions()
         self.kb()
+        self.pops = {}       # call site -> bytes the callee pops (tools/port/spsolve.py), for calls that name no function of ours
+        p = os.path.join(d, "pops.tsv")
+        if os.path.exists(p):
+            self.pops = {int(c[0], 16): int(c[1]) for c in (l.split("\t") for l in open(p)) if len(c) > 2 and c[1].isdigit() and c[2] != "guess"}
         self.ru = {}         # va -> bytes of eax its callers read (tools/port/retuse.py); None: nobody knows
         p = os.path.join(d, "retuse.tsv")
         if os.path.exists(p):
@@ -86,10 +91,39 @@ class DB:
                 u, m = int(r["used"]), int(r["maybe"])
                 self.ru[int(r["va"], 16)] = u if u or not m or r["known"] == "1" else None
 
+    def conventions(self):
+        """`__usercall`: arguments the decompiler saw in al, bl, st0, the carry flag ..  Compiled code only takes ecx, edx and the stack: the
+        others are reads of registers nobody set, and leave the prototype (keep = the argument positions that stay).  Hand-written assembler
+        and the CRT's helpers (REGCALL, library functions) do take them: C cannot, `regcall` holds them and their callers back."""
+        self.keep, self.regcall = {}, set()
+        hi = LIB.get(self.target, 1 << 32)
+        for va, r in self.F.items():
+            t = r.get("type", -1)
+            f = self.T[t] if t is not None and t >= 0 else {}
+            if f.get("k") != "func" or (f["cc"] & 0xf0) not in (0xd0, 0xe0, 0xf0):
+                continue
+            if va >= hi or r["lib"] or va in REGCALL.get(self.target, ()):
+                self.regcall.add(va)
+                continue
+            loc = [a["loc"] for a in f["args"]]
+            reg = {l[1]: i for i, l in enumerate(loc) if l[0] == "r" and l[1] in (1, 2) and max(self.T[f["args"][i]["t"]]["sz"], 1) <= 4}
+            ecx, edx = reg.get(1), reg.get(2) if 1 in reg else None
+            keep = [i for i in (ecx, edx) if i is not None] + [i for i, l in enumerate(loc) if l[0] == "s"]
+            n = dict(f, args=[f["args"][i] for i in keep])
+            n["cc"] = 0x70 if edx is not None else 0x80 if ecx is not None else 0x50 if r["argsize"] else 0x30
+            n["s"] = "%s /* registers dropped */" % f["s"]
+            self.T.append(n)
+            r["type"], self.keep[va] = len(self.T) - 1, keep
+            r["st0"] = [r["argidx"][i] for i, l in enumerate(loc) if i < len(r.get("argidx", [])) and self.T[f["args"][i]["t"]]["k"] == "flt" and l[0] == "r"]
+
     def rec(self, va):
         with open(os.path.join(self.dir, "ctree.jsonl"), "rb") as f:
             f.seek(self.off[va])
-            return json.loads(f.readline())
+            r = json.loads(f.readline())
+        if va in self.keep:
+            r["type"], r["st0"] = self.F[va]["type"], self.F[va]["st0"]
+            r["argidx"] = [r["argidx"][i] for i in self.keep[va]]
+        return r
 
     def cmpwidth(self, ea):
         """operand size of the compare instruction whose result the tree node at ea is"""
@@ -1056,6 +1090,10 @@ class Fn:
             ft = self.db.F[direct].get("type")
             fn = self.db.name[direct]
             self.callees.add(direct)
+            if direct in self.db.regcall:
+                self.issue("register arguments", "calls %x" % direct)
+            if direct in self.db.keep:
+                args = [args[i] for i in self.db.keep[direct] if i < len(args)]
         elif x[0] == "obj" and x[3] in self.db.IMP:
             fn = self.db.name[x[3]]
             self.globals[x[3]] = None
@@ -1085,6 +1123,11 @@ class Fn:
             self.issue("argument count", "%s: %d given, %d taken @%x" % (fn[:40], len(args), len(params), e[1]))
             if len(args) > len(params):
                 args = args[:len(params)]
+        if direct is None and f and not va and e[1] in self.db.pops:      # the tree may rest on a stack depth IDA guessed
+            cc = f["cc"] & 0xf0
+            b = 0 if CC.get(cc, "CDECL") == "CDECL" else sum((max(ty.sz(t), 1) + 3) & ~3 for t in params[{0x80: 1, 0x70: 2}.get(cc, 0):])
+            if b != self.db.pops[e[1]]:
+                self.issue("popped bytes of a call", "%x: %d in the tree, retail %d" % (e[1], b, self.db.pops[e[1]]))
         nm, pre = self.sequence(args, rtl=True) if len(args) > 1 else ({}, [])
         out = []
         for i, a in enumerate(args):
@@ -1213,6 +1256,7 @@ class Fn:
         if n in simd():
             return "%s(%s)" % (n, ", ".join(self.val(a)[0] for a in args))
         if n in ("va_start", "va_copy"):
+            args = [a[3] if a[0] == "cast" and n == "va_copy" else a for a in args]      # the list itself, not its value
             return "%s(%s)" % (n.upper(), ", ".join(self.e(a)[0] for a in args))
         if n == "va_arg":
             return "VA_ARG(%s, %s)" % (self.e(args[0])[0], ty.decl(e[2]))
@@ -1299,6 +1343,8 @@ class Fn:
             return out + [ind + "continue;"]
         if op == "empty":
             return out + [ind + ";"]
+        if op == "asm" and all(a[1].split(";")[0].strip() in ("fnclex", "fninit", "fwait", "wait", "emms", "cld") for a in s[3]):      # processor state, no operands
+            return out + [ind + "__asm__ volatile(\"%s\");" % "; ".join(a[1].split(";")[0].strip().replace("emms", "") for a in s[3])]
         if op == "asm":
             self.issue("asm", "; ".join(a[1] for a in s[3])[:120])
             return out + [ind + "/* asm: %s */;" % "; ".join(a[1] for a in s[3])]
@@ -1340,11 +1386,16 @@ class Fn:
         for i in range(len(r["argidx"]), len(f["args"])):
             args.append(ty.param(f["args"][i]["t"], 0, "unused%d" % i))
         cc = f["cc"] & 0xf0
+        if self.va in self.db.regcall:
+            self.issue("register arguments")
         nreg = {0x80: 1, 0x70: 2}.get(cc, 0)
         for i, a in enumerate(f["args"]):
             if i < nreg:
                 continue
             stackbytes += (max(ty.sz(a["t"]), 1) + 3) & ~3 if ty.k(a["t"]) != "arr" else 4
+        for i in r.get("st0", []):         # st0 "at the entry" is the result of a call in here whose prototype says void
+            if re.search(r"\b%s\b" % self.vn[i], "\n".join(body)):
+                self.issue("float result lost", self.vn[i])
         head = ty.fdecl(ft, self.db.name[self.va], args=args)
         dec = []
         for c, (run, end, isarg) in enumerate(self.clusters):
@@ -1522,6 +1573,10 @@ def struct_defs(db, need):
 LIB = {"p3": 0x630000, "sgl": 0x502fc81}       # (sgl: then its CRT / MFC, and ASSEG 0x508d000, hand-written assembler)
 
 
+# hand-written assembler below LIB: takes arguments in registers
+REGCALL = {"sgl": {0x5091154, 0x502c3c8}}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--target", default="p3")
@@ -1568,7 +1623,7 @@ def main():
 
 
 # the tree is wrong for these (a misjudged stack, code IDA cannot follow): the function stays retail's until its cause is fixed
-BROKEN = {"popped bytes", "retaddr", "asm", "helper", "helper value", "op", "statement", "untyped call", "helper lvalue"}
+BROKEN = {"popped bytes", "popped bytes of a call", "retaddr", "asm", "helper", "helper value", "op", "statement", "untyped call", "helper lvalue", "register arguments", "float result lost"}
 
 
 def write(db, outdir, res):

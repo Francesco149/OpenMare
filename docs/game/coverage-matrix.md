@@ -152,7 +152,7 @@ dispatchers and key handler. Update a row when a scenario is filed.
 | Refusal below Councillor | gate | C | rd-buildings-tour |
 | Sell goods to the Prince | 486 | C | rd-rank-up |
 | Delivery agreement taken and delivered | 508 | C | rd-prince-delivery |
-| Delivery agreement broken | miss a date | N |  |
+| Delivery agreement broken | miss a date | C | rd-war-mayor |
 | Presents (mayor) and mood page | 464 | C | rd-mayor-term |
 | Loan of goods to the Prince on credit (Patrician+) | letter, then 530 | N | ui_town_gate 5f12a0.., op 0x8d |
 | Overland route deliveries | 552 | C | rd-overland-route |
@@ -216,11 +216,11 @@ dispatchers and key handler. Update a row when a scenario is filed.
 | Buy ship weapons: small catapult | smith | C | rd-weapons-trader |
 | Each other type: ballista, large catapult / ballista, bombard, cannon; sell back | smith | P | some bought; bombard / cannon and selling unverified |
 | Cutlasses | smith | C | rd-outfitting |
-| Hand weapons as mayor, priority column | smith tab 2 | P | bought for one unit; priority page never (5ee740) |
+| Hand weapons as mayor, priority column | smith tab 2 | C | rd-war-mayor |
 | Alderman buys in a town with an office | smith | C | rd-alderman-powers |
 | Form a unit | arsenal | C | rd-mayor-term |
-| Dismiss a unit / unit in training | arsenal | N | op 0x43 |
-| Each troop type (watch, archers, crossbow, musket) | arsenal | P | watch only |
+| Dismiss a unit / unit in training | arsenal | P | rd-war-mayor: a town watch dismissed; unit in training never |
+| Each troop type (watch, archers, crossbow, musket) | arsenal | P | rd-war-mayor: watch, archers, crossbow; musket refused (no carbines) |
 
 ## Money lender (2 / 2 / 3)
 
@@ -256,7 +256,7 @@ dispatchers and key handler. Update a row when a scenario is filed.
 |---|---|---|---|
 | Public notices, accept: bonus / price guarantee | 409 | C | rd-contract, rd-price-guarantee |
 | Notice kinds: plain supply, escort, other; five at once; failure | 409 | N |  |
-| Outrigger: offer, post a ship, paid, flees | 431 | N | op 0x44 53ad90 |
+| Outrigger: offer, post a ship, paid, flees | 431 | P | rd-war-mayor: posted and paid; flees never |
 | Town info, candidature Yes / No | 453 | P | flag toggled (rd-town-hall) |
 | Hanseatic info | 475 | C | rd-town-hall |
 | Cellar | 519 | N |  |
@@ -313,12 +313,12 @@ dispatchers and key handler. Update a row when a scenario is filed.
 | Workshop | hammer 1165,285 | P | production chain, verify |
 | Brickworks | hammer 1165,285 | C | rd-production |
 | Port bombard | hammer 1165,285 | C | rd-mayor-term |
-| Gate bombard | hammer 1165,285 | N |  |
+| Gate bombard | hammer 1165,285 | C | rd-war-mayor |
 | Port cannon upgrade | hammer 1165,285 | N |  |
-| Gate cannon upgrade | hammer 1165,285 | N |  |
-| Pitch shoot | hammer 1165,285 | N |  |
+| Gate cannon upgrade | hammer 1165,285 | C | rd-war-mayor |
+| Pitch shoot | hammer 1165,285 | C | rd-war-mayor |
 | Town wall extension | hammer 1165,285 | P | founded town's wall only (rd-found-town) |
-| Refused placement (red ghost, no room, no materials, during siege) | hammer 1165,285 | P |  |
+| Refused placement (red ghost, no room, no materials, during siege) | hammer 1165,285 | P | rd-war-mayor: "Not enough materials" seen; during siege never |
 
 ## Running buildings (2 / 2 / 2)
 
@@ -437,7 +437,7 @@ dispatchers and key handler. Update a row when a scenario is filed.
 | Siege as lord mayor (defend, repair after) | mayor + Prince angry | N |  |
 | Deliver to a besieged town (reputation) | sail in | N |  |
 | Avert a siege by meeting the Prince's demand | letter | N | type 9 record 4e2824 never |
-| Mercenary siege | random | N |  |
+| Mercenary siege | random | C | rd-war-mayor (to the arrival of the letter and the siege) |
 | Sea attack on your town while mayor | pirates | N |  |
 | Plague | Black Death | C | rd-plague |
 | Plague healed by hospitals / chapels / wells | build | N |  |
@@ -467,7 +467,7 @@ dispatchers and key handler. Update a row when a scenario is filed.
 | Council motion: extra tax | Town info | C | rd-extra-tax |
 | Motion: head tax |  | C | rd-council-meeting |
 | Motion: expand military |  | C | rd-mayor-term |
-| Motion: enlarge walls (and its bill) |  | N |  |
+| Motion: enlarge walls (and its bill) |  | C | rd-war-mayor |
 | Vote in council with bribes | bath + chamber | P |  |
 | Hanse Day: extraordinary, fine | Alderman's office | C | rd-alderman-powers |
 | Hanse Day: boycott, blockade |  | C | rd-hanse-measure, rd-hanse-blockade |

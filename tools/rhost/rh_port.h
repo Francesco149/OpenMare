@@ -11,7 +11,9 @@ typedef struct {
     uint8_t kind, is_cdecl, is_test;
     uint8_t mode;
     uint8_t dev;                     /* shadow: it touches the fake device (seen in a compare): device memory is mirrored for it */
+    uint8_t keep;                    /* registers retail leaves alone and its callers count on (keeps.txt): 1 ecx, 2 edx */
     uint8_t refused;                 /* asked for, not installed (the log says why) */
+    void *run;                       /* what stands in for retail: the port, or for a `keep` row the stub around it */
     long calls;                      /* the row's stub counts every call (both modes) */
     /* shadow (rh_shx.c) */
     long countdown, gap;             /* calls until the next compare; the present gap */

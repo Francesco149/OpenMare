@@ -8,7 +8,7 @@
 #   ctree_log.txt   counts, failures
 # Two passes: the first decompiles everything and pins each function's OWN prototype (so callers decompiled in the second
 # pass pass exactly what the callee takes: the text export guessed, and lost `this` pointers); the second exports.
-import collections, json, os, time, traceback
+import bisect, collections, json, os, time, traceback
 import idaapi, ida_auto, ida_bytes, ida_funcs, ida_hexrays as hr, ida_nalt, ida_name, ida_pro, ida_segment, ida_typeinf, idautils, idc
 import ida_frame, ida_ida, ida_idp
 
@@ -120,6 +120,37 @@ def find_functions():
     return ida_funcs.get_func_qty() - n0
 
 
+def patch_idioms():
+    """two instruction pairs IDA cannot follow.  Hand-written x87 code drops a register with `ffree st` (+ `fincstp`), which the decompiler leaves as assembly.  `fstp st` does
+    the same to every value: patched in this copy of the database"""
+    n = 0
+    lo, hi = text_seg()
+    ea = lo
+    while ea < hi:
+        if ida_bytes.is_code(ida_bytes.get_flags(ea)) and ida_bytes.get_word(ea) == 0x048b and ida_bytes.get_word(ea + 7) == 0xe0ff and ida_bytes.get_byte(ea + 2) == 0x85:
+            # mov eax, [eax*4+T] / jmp eax (Intel's compiler): written as `jmp [eax*4+T]` IDA sees the switch
+            t = ida_bytes.get_bytes(ea + 3, 4)
+            ida_bytes.patch_bytes(ea, b"\xff\x24\x85" + t + b"\x66\x90")
+            ida_bytes.del_items(ea, ida_bytes.DELIT_SIMPLE, 9)
+            idc.create_insn(ea)
+            n += 1
+            ea += 9
+        elif ida_bytes.is_code(ida_bytes.get_flags(ea)) and ida_bytes.get_word(ea) == 0xc0dd:
+            two = ida_bytes.get_word(ea + 2) == 0xf7d9
+            ida_bytes.patch_bytes(ea, b"\xdd\xd8\x66\x90" if two else b"\xdd\xd8")
+            ida_bytes.del_items(ea, ida_bytes.DELIT_SIMPLE, 4 if two else 2)
+            idc.create_insn(ea)
+            if two:
+                idc.create_insn(ea + 2)
+            n += 1
+            ea += 2
+        else:
+            ea = ida_bytes.next_head(ea, hi)
+            if ea == idaapi.BADADDR:
+                break
+    return n
+
+
 def apply_funcs(path):
     """tools/port/spsolve.py: the entries that really are functions, the bytes they pop and the code they reach.  IDA's list becomes this one"""
     L = {}
@@ -128,6 +159,8 @@ def apply_funcs(path):
         if p[0][:1] in "0123456789abcdef" and len(p) > 2 and p[0] != "va":
             L[int(p[0], 16)] = (int(p[1]) if p[1].isdigit() else None, [tuple(int(x, 16) for x in e.split("-")) for e in p[2].split(",") if e])
     n = collections.Counter()
+    owner = {a: va for va, (_, ext) in L.items() for a, b in ext if not a <= va < b}      # pieces away from their entry
+    pieces = sorted(owner)
     lo, hi = text_seg()
     for rnd in range(2):
         for ea in [e for e in idautils.Functions(lo, hi) if e not in L]:
@@ -160,6 +193,11 @@ def apply_funcs(path):
                     log("no function made at %x" % va)
                     continue
         ida_auto.auto_wait()
+        for va, (pop, ext) in L.items():         # a handler in the middle of a function: IDA gives it the rest of that function
+            f = ida_funcs.get_func(va)
+            b = max([b for a, b in ext if a <= va < b] or [0])
+            if f is not None and f.start_ea == va and b and f.end_ea > b and any(owner[a] != va for a in pieces[bisect.bisect_left(pieces, b):bisect.bisect_left(pieces, f.end_ea)]):
+                n["trimmed"] += bool(ida_funcs.set_func_end(va, b))
         for va, (pop, ext) in L.items():
             f = ida_funcs.get_func(va)
             if f is None or f.start_ea != va:
@@ -183,6 +221,7 @@ def apply_funcs(path):
 
 
 if O.get("funcs"):
+    log("idioms patched:", patch_idioms())
     log("functions:", apply_funcs(O["funcs"]))
 else:
     log("functions added", find_functions())
@@ -646,6 +685,20 @@ if O.get("retuse"):
             RESULT.add(int(c[0], 16))
 
 
+def forget_guesses():
+    """prototypes an earlier export guessed and saved with the database (a caller of 5020ba0 made it variadic, and then no caller could be
+    decompiled): only the library's, the knowledge base's and what a mangled name says stay"""
+    n = 0
+    for ea in idautils.Functions():
+        f = ida_funcs.get_func(ea)
+        t = ida_typeinf.tinfo_t()
+        if ea in PINNED or f.flags & LIB or not ida_name.get_name(ea).startswith(("sub_", "unknown")) or not ida_nalt.get_tinfo(t, ea):
+            continue
+        ida_nalt.del_tinfo(ea)
+        n += 1
+    return n
+
+
 def pin_pass(tag):
     n = changed = failed = 0
     for ea in order():
@@ -691,10 +744,93 @@ def pin_pass(tag):
     return changed
 
 
+if not O.get("nopin") and O.get("fresh"):
+    log("guessed prototypes dropped:", forget_guesses())
 if not O.get("nopin"):
     for p in range(int(O.get("pins", 3))):
         if pin_pass("pin%d" % p) < 20:
             break
+
+def force_calls(path):
+    """a call through a pointer that the decompiler still reads otherwise than spsolve.py's table (popped bytes, `this` in ecx) gets its type
+    by force: the arguments it has when they fill what the callee pops, dwords otherwise"""
+    S = {}
+    for l in open(path):
+        p = l.rstrip("\n").split("\t")
+        if len(p) > 3 and p[1].isdigit() and p[3] and p[2] not in ("direct", "import"):
+            S[int(p[0], 16)] = (int(p[1]), p[3].split(" ")[0])
+    fs = sorted({ida_funcs.get_func(s).start_ea for s in S if ida_funcs.get_func(s)})
+    n = 0
+
+    class V(hr.ctree_visitor_t):
+        def __init__(self):
+            hr.ctree_visitor_t.__init__(self, hr.CV_FAST)
+            self.found = []
+
+        def visit_expr(self, e):
+            if e.op == hr.cot_call and e.x.op not in (hr.cot_helper, hr.cot_obj) and e.ea in S:
+                pop, conv = S[e.ea]
+                ftd = ida_typeinf.func_type_data_t()
+                t = e.a.functype
+                if not t.get_func_details(ftd):
+                    return 0
+                cc = ftd.get_cc() & 0xf0
+                nreg = {ida_typeinf.CM_CC_THISCALL: 1, ida_typeinf.CM_CC_FASTCALL: 2}.get(cc, 0)
+                stk = [a.type for a in list(e.a)[nreg:]]
+                size = sum((max(q.get_size(), 1) + 3) & ~3 for q in stk)
+                has = 0 if cc in (ida_typeinf.CM_CC_CDECL, ida_typeinf.CM_CC_ELLIPSIS) else size
+                if has == pop and (conv != "this" or nreg):
+                    return 0
+                m = ida_typeinf.func_type_data_t()
+                m.rettype = ftd.rettype
+
+                def add(ty_):
+                    b = ida_typeinf.funcarg_t()
+                    b.type = ty_
+                    m.push_back(b)
+                this = conv == "this" or nreg
+                if this:
+                    v = ida_typeinf.tinfo_t()
+                    v.create_ptr(ida_typeinf.tinfo_t(ida_typeinf.BT_VOID))
+                    add(e.a[0].type if nreg else v)
+                if size == pop or not pop and not this:
+                    for q in stk:
+                        add(q)
+                else:
+                    for _ in range(pop // 4):
+                        add(ida_typeinf.tinfo_t(ida_typeinf.BT_INT))
+                m.set_cc(ida_typeinf.CM_CC_THISCALL if this else ida_typeinf.CM_CC_STDCALL if pop else ida_typeinf.CM_CC_CDECL)
+                t2 = ida_typeinf.tinfo_t()
+                if t2.create_func(m):
+                    self.found.append((e.ea, t.dstr(), t2))
+            return 0
+    for rnd in range(2):
+        left = []
+        for ea in fs:
+            cf, err = one(ea)
+            if cf is None:
+                continue
+            v = V()
+            v.apply_to(cf.body, None)
+            for site, old, t2 in v.found:
+                pt = ida_typeinf.tinfo_t()
+                pt.create_ptr(t2)
+                ok = ida_nalt.set_op_tinfo(site, 0, pt)
+                ida_typeinf.apply_callee_tinfo(site, t2)
+                n += 1
+                log("call %x: %s -> %s%s" % (site, old, t2.dstr(), "" if ok else " (refused)"))
+            if v.found:
+                left.append(ea)
+                hr.mark_cfunc_dirty(ea)
+        fs = left
+        hr.clear_cached_cfuncs()
+        log("calls forced, round", rnd, ":", n, "in functions", len(left))
+        if not left:
+            break
+
+
+if O.get("icalls") and not O.get("only"):
+    force_calls(O["icalls"])
 
 nok = 0
 FAIL = []

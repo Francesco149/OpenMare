@@ -142,6 +142,22 @@ reputation 20 / 40 / 60, not value.
 - Save IN GAME at milestones and `rd endsave`: a rich save is a starting point other probes can reuse — name it in your
   report with its money, company value, fleet and rank.
 
+## 3b. Building an empire (rd-builder-tycoon, 1347-1348)
+- **Offices:** reputation ~8 (never traded there) is enough. 50 bricks, 20 timber, 20 iron goods; the town market rarely
+  has all of it, so sail a ship in with the short good (cargo aboard a docked ship counts). Bricks are 10 barrels a load:
+  one cog, not a snaikka. 6 weeks to build; then managers, barn and route transfers work.
+- **Sites:** allowed tiles are green on screen AND small green squares on the minimap (click one to go there). A click is
+  8..56 px under the tile's centre, by building size; rain and snow darken the green.
+- **Materials run out, not money:** brickworks first (1,000 gold, in brick towns), then carry bricks by barn
+  (Bremen -> Cologne: 10 loads a delivery, 500 gold, 5 days) or by ship.
+- **Upkeep:** ~30 businesses cost 30k+ a week and managers' sales earn much less: keep 60k+ cash and 4-5 pilot ships
+  (one round +80..120k). Stop building when cash is under 40k.
+- **Routes for captains:** default price limits (= base price) with Max amounts trade well. A route that can trade nothing
+  switches itself off (ship full of goods the stop does not take): send the ship elsewhere and tick `active` again.
+- **Favour pump:** sell FIRST, then buy the same amount back, keeping the town's stock between T1/2 and T1 (buy-first below
+  T1/2 loses favour). Lubeck: grain (+1.1 per 25 loads) and timber; favour 10 -> 79 in one sitting = re-elected, no bribe.
+- **Time is cheap:** `rd wait --date` costs ~26 frames a day; port calls cost ~400 frames each.
+
 ## 4. What the pilot does not do (yet)
 - Crew (hire / shore leave), repairs, ships at sea without a destination, a per-ship `--avoid`.
 - Navigation helpers the driver wanted: `rd goto R TOWN`, `rd send R SHIP TOWN`, `rd wait R --ship ID`, `rd trade R
