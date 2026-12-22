@@ -160,10 +160,21 @@ class Types:
             cls.KB = set(re.findall(r"^typedef (?:struct|union) (\w+) \{", t, re.M))
         return cls.KB
 
+    KBW = None
+
+    @classmethod
+    def kbwords(cls):
+        """every identifier kb/types.h spells (its enum members): the others have no definition here"""
+        if cls.KBW is None:
+            p = os.path.join(ROOT, "kb", "types.h")
+            cls.KBW = set(re.findall(r"[A-Za-z_]\w*", re.sub(r"/\*.*?\*/|//[^\n]*", "", open(p).read(), flags=re.S))) if os.path.exists(p) else set()
+        return cls.KBW
+
     def sname(self, i):
         t = self.T[i]
         n = cid(t["name"]) if t["name"] else "anon_%d" % i
         n = re.sub(r"_{2,}", "_", n.replace("$", "")).strip("_") if "$" in t["name"] else n
+        n = "s_" + n if n[0].isdigit() else n
         self.need.setdefault(n, i)
         return n
 
@@ -222,6 +233,8 @@ class Types:
         ccs = "" if cc == "CDECL" else cc + " "
         nm = ("(%s%s)" % (ccs, name)) if paren else ccs + name
         r = t.get("ret", -1)
+        if self.k(r) == "ptr" and self.k(self.T[r]["to"]) == "func":      # two conventions in one declarator: gcc mixes them up
+            return "void *%s(%s)" % (nm, ", ".join(a))
         return self.decl(r, "%s(%s)" % (nm, ", ".join(a)), depth + 1)
 
     def param(self, ti, depth=0, name=""):
@@ -493,7 +506,7 @@ class Fn:
         k, sz, u = self.ty.scalar(ti)
         if ti >= 0 and self.ty.T[ti]["k"] == "enum":
             for n, x in self.ty.T[ti].get("e", []):
-                if x & 0xffffffff == v & 0xffffffff:
+                if x & 0xffffffff == v & 0xffffffff and n in self.ty.kbwords():
                     return (n, 16, INT)
         if k == "p":
             if v in self.db.F and v in self.db.name:
@@ -624,6 +637,8 @@ class Fn:
             if (b[2][0] == "p") != (c[2][0] == "p"):
                 bs, cs = self.cast(ti, b), self.cast(ti, c)
                 r = nt
+            elif b[2][0] == "p" and not ty.same(e[4][2], e[5][2]):
+                bs, cs = self.p(b, 4) if ty.same(e[4][2], ti) else self.cast(ti, b), cs if ty.same(e[5][2], ti) else self.cast(ti, c)
             return ("%s ? %s : %s" % (self.p(a, 4), bs, cs), 3, r)
         if op == "comma":
             b = self.e(e[4])
@@ -928,6 +943,8 @@ class Fn:
             if o[0] == "obj" and self.db.text[0] <= o[3] < self.db.text[1] and o[3] not in self.db.F and ty.k(x[2]) == "ptr":
                 self.issue("call of code IDA has no function for", hex(o[3]))      # the export's find_functions missed it
                 fn = "((%s)0x%x)" % (ty.decl(x[2]), o[3])
+            elif x[0] == "var" and ty.k(x[2]) == "ptr" and not ty.same(x[2], self.lv[x[3]]["t"]):   # this call sees the variable as another type
+                fn = "((%s)%s)" % (ty.decl(x[2]), self.e(x)[0])
             else:
                 fn = "(%s)" % self.e(x)[0]
         f = ty.T[ft] if ft is not None and ty.k(ft) == "func" else None
@@ -1047,7 +1064,8 @@ class Fn:
                 return "(%s)%s" % (ct, self.p(t, 14))
             return "(%s)((uint%d_t)%s >> %d)" % (ct, max(sz, 4) * 8, self.p(t, 14), 8 * b * k)
         if n in ("COERCE_FLOAT", "COERCE_DOUBLE", "COERCE_UNSIGNED_INT", "COERCE_UNSIGNED_INT64", "COERCE_INT"):
-            return "%s(%s)" % (n, self.e(a0)[0])
+            t = self.e(a0)
+            return "%s(%s%s)" % (n, "(uint32_t)" if t[2][0] in ("p", "a", "fn") else "", self.p(t, 14) if t[2][0] in ("p", "a", "fn") else t[0])
         if n in ("memset", "qmemcpy", "memcpy", "strcpy", "strlen", "memset32", "strcat", "memcmp", "strcmp", "memset16"):
             out = []
             for i, a in enumerate(args):
@@ -1274,7 +1292,12 @@ def merge_decls(dec):
 
 
 def member_name(s, m):
-    n = cid(m["n"]) if m["n"] else "f_%x" % m["o"]
+    if m["n"]:
+        n = cid(m["n"])
+    else:                                 # unnamed members of a union share their offset
+        same = [x for x in s.get("m", []) if not x["n"] and x["o"] == m["o"]]
+        i = next((i for i, x in enumerate(same) if x is m or x == m), 0)
+        n = "f_%x" % m["o"] + ("_%d" % i if i else "")
     if s["name"] in Types.kbnames():      # kb/types.h spells it
         return n
     return n + "_" if n in KEYWORDS else n
