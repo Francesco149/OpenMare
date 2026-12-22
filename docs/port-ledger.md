@@ -6,8 +6,8 @@
 | | functions | code bytes | of the bytes |
 |---|---:|---:|---:|
 | engine functions | 7112 | 2,217,394 | 100.0 % |
-| emitted as C | 7063 | 2,091,176 | 94.3 % |
-| held back: retail's code runs | 49 | 126,218 | 5.7 % |
+| emitted as C | 7101 | 2,210,434 | 99.7 % |
+| held back: retail's code runs | 11 | 6,960 | 0.3 % |
 | no syntax tree from the decompiler | 0 | 0 | 0.0 % |
 | reached by the corpus (retail coverage) | 4428 | 1,840,839 | 83.0 % |
 | compared with retail in shadow | 1166 | 72,197 | 3.3 % |
@@ -44,8 +44,8 @@ Counts of functions; KB = code bytes / 1000.
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | ui_player_list | 6 | 54 | 54 | 0 | 45 | 32 | 32 | 0 | 0 | 41 | 51 | 51 | 35 |
 | engine_options | 2 | 17 | 17 | 0 | 9 | 0 | 0 | 0 | 0 | 15 | 12 | 12 | 0 |
-| ui_autotrade_window | 24 | 42 | 41 | 1 | 20 | 7 | 7 | 0 | 0 | 27 | 22 | 22 | 9 |
-| ui_letter_settings | 5 | 16 | 15 | 1 | 13 | 3 | 3 | 0 | 0 | 9 | 14 | 14 | 0 |
+| ui_autotrade_window | 24 | 42 | 42 | 0 | 20 | 7 | 7 | 0 | 0 | 27 | 22 | 22 | 9 |
+| ui_letter_settings | 5 | 16 | 16 | 0 | 13 | 3 | 3 | 0 | 0 | 9 | 14 | 14 | 0 |
 | ui_goods_chart | 3 | 40 | 40 | 0 | 26 | 20 | 20 | 0 | 0 | 35 | 38 | 38 | 6 |
 | ui_citizen_stats | 3 | 19 | 19 | 0 | 12 | 3 | 3 | 0 | 0 | 13 | 18 | 18 | 9 |
 | ui_convoy_create | 7 | 23 | 23 | 0 | 16 | 3 | 3 | 0 | 0 | 10 | 16 | 16 | 9 |
@@ -56,33 +56,33 @@ Counts of functions; KB = code bytes / 1000.
 | debug_dialogs | 9 | 59 | 59 | 0 | 6 | 4 | 4 | 0 | 0 | 46 | 18 | 18 | 2 |
 | ui_text_box | 2 | 16 | 16 | 0 | 9 | 6 | 6 | 0 | 0 | 13 | 13 | 13 | 5 |
 | ui_game_over | 6 | 30 | 30 | 0 | 15 | 6 | 6 | 0 | 0 | 18 | 25 | 25 | 11 |
-| ui_game_screen | 45 | 64 | 60 | 4 | 45 | 6 | 6 | 0 | 0 | 14 | 51 | 51 | 10 |
-| ui_multiplayer_lobby | 3 | 15 | 14 | 1 | 5 | 3 | 3 | 0 | 0 | 9 | 14 | 14 | 6 |
+| ui_game_screen | 45 | 64 | 61 | 3 | 45 | 6 | 6 | 0 | 0 | 14 | 51 | 51 | 10 |
+| ui_multiplayer_lobby | 3 | 15 | 15 | 0 | 5 | 3 | 3 | 0 | 0 | 9 | 14 | 14 | 6 |
 | ui_title_screen | 4 | 16 | 16 | 0 | 10 | 4 | 4 | 0 | 0 | 10 | 16 | 16 | 6 |
 | ui_campaign_screen | 6 | 26 | 26 | 0 | 17 | 5 | 5 | 0 | 0 | 14 | 20 | 20 | 7 |
-| ui_load_screen | 22 | 51 | 48 | 3 | 25 | 7 | 7 | 0 | 0 | 24 | 41 | 41 | 14 |
-| ui_menu_screens | 40 | 79 | 76 | 3 | 11 | 3 | 3 | 0 | 0 | 17 | 33 | 33 | 9 |
+| ui_load_screen | 22 | 51 | 51 | 0 | 25 | 7 | 7 | 0 | 0 | 24 | 41 | 41 | 14 |
+| ui_menu_screens | 40 | 79 | 78 | 1 | 11 | 3 | 3 | 0 | 0 | 17 | 33 | 33 | 9 |
 | ui_menu_base | 4 | 41 | 41 | 0 | 29 | 17 | 17 | 0 | 0 | 32 | 41 | 41 | 10 |
 | sound_manager | 11 | 44 | 44 | 0 | 34 | 10 | 10 | 0 | 0 | 20 | 38 | 38 | 0 |
 | nav | 18 | 28 | 28 | 0 | 22 | 3 | 3 | 0 | 0 | 8 | 26 | 26 | 0 |
 | ui_nav_map | 39 | 38 | 38 | 0 | 30 | 4 | 4 | 0 | 0 | 7 | 35 | 35 | 8 |
 | ui_nav_map_info | 42 | 52 | 52 | 0 | 44 | 11 | 11 | 0 | 0 | 19 | 46 | 46 | 11 |
-| ui_options_screen | 16 | 26 | 25 | 1 | 16 | 7 | 7 | 0 | 0 | 17 | 26 | 26 | 6 |
+| ui_options_screen | 16 | 26 | 26 | 0 | 16 | 7 | 7 | 0 | 0 | 17 | 26 | 26 | 6 |
 | ui_scrollbar_parchment | 10 | 58 | 58 | 0 | 44 | 17 | 17 | 0 | 0 | 29 | 53 | 53 | 12 |
-| app_main | 8 | 38 | 37 | 1 | 21 | 6 | 6 | 0 | 0 | 22 | 29 | 29 | 0 |
-| ui_event_window | 24 | 44 | 42 | 2 | 32 | 8 | 8 | 0 | 0 | 19 | 37 | 37 | 7 |
+| app_main | 8 | 38 | 38 | 0 | 21 | 6 | 6 | 0 | 0 | 22 | 29 | 29 | 0 |
+| ui_event_window | 24 | 44 | 44 | 0 | 32 | 8 | 8 | 0 | 0 | 19 | 37 | 37 | 7 |
 | building_animation | 5 | 27 | 27 | 0 | 24 | 14 | 14 | 0 | 0 | 18 | 24 | 24 | 0 |
 | ui_sea_map | 13 | 53 | 53 | 0 | 40 | 13 | 13 | 0 | 0 | 25 | 46 | 46 | 11 |
 | ui_autoroute_file | 12 | 27 | 27 | 0 | 16 | 4 | 4 | 0 | 0 | 10 | 20 | 20 | 8 |
 | ui_ship_list | 24 | 56 | 55 | 1 | 33 | 4 | 4 | 0 | 0 | 20 | 40 | 40 | 10 |
-| ui_side_menu_build | 14 | 25 | 24 | 1 | 21 | 4 | 4 | 0 | 0 | 13 | 24 | 24 | 12 |
+| ui_side_menu_build | 14 | 25 | 25 | 0 | 21 | 4 | 4 | 0 | 0 | 13 | 24 | 24 | 12 |
 | ui_side_menu_info | 43 | 30 | 30 | 0 | 21 | 3 | 3 | 0 | 0 | 7 | 26 | 26 | 12 |
-| ui_side_menu_ship | 59 | 95 | 94 | 1 | 71 | 7 | 7 | 0 | 0 | 16 | 43 | 43 | 15 |
+| ui_side_menu_ship | 59 | 95 | 95 | 0 | 71 | 7 | 7 | 0 | 0 | 16 | 43 | 43 | 15 |
 | ui_side_menu_statistics | 5 | 23 | 23 | 0 | 17 | 4 | 4 | 0 | 0 | 15 | 22 | 22 | 11 |
-| ui_new_game_screen | 15 | 24 | 23 | 1 | 13 | 3 | 3 | 0 | 0 | 13 | 19 | 19 | 8 |
+| ui_new_game_screen | 15 | 24 | 24 | 0 | 13 | 3 | 3 | 0 | 0 | 13 | 19 | 19 | 8 |
 | ui_start_town_screen | 10 | 38 | 38 | 0 | 12 | 7 | 7 | 0 | 0 | 20 | 28 | 28 | 7 |
 | ui_statistics_chart | 37 | 44 | 44 | 0 | 32 | 5 | 5 | 0 | 0 | 17 | 27 | 27 | 12 |
-| ui_trade_window | 19 | 42 | 41 | 1 | 29 | 9 | 9 | 0 | 0 | 22 | 23 | 23 | 10 |
+| ui_trade_window | 19 | 42 | 42 | 0 | 29 | 9 | 9 | 0 | 0 | 22 | 23 | 23 | 10 |
 | ui_tutorial_screen | 7 | 29 | 29 | 0 | 18 | 6 | 6 | 0 | 0 | 16 | 26 | 26 | 13 |
 | gfx_animation | 8 | 61 | 61 | 0 | 33 | 14 | 13 | 1 | 0 | 42 | 35 | 35 | 9 |
 | ui_buttons_basic | 6 | 74 | 74 | 0 | 27 | 13 | 13 | 0 | 0 | 47 | 54 | 54 | 18 |
@@ -104,12 +104,12 @@ Counts of functions; KB = code bytes / 1000.
 | ui_viper_text | 5 | 44 | 44 | 0 | 27 | 16 | 16 | 0 | 0 | 33 | 30 | 30 | 9 |
 | econ_businesses | 6 | 15 | 15 | 0 | 12 | 6 | 6 | 0 | 0 | 7 | 9 | 9 | 11 |
 | trade_route | 6 | 18 | 18 | 0 | 12 | 2 | 2 | 0 | 0 | 5 | 14 | 14 | 13 |
-| chronicle | 7 | 35 | 34 | 1 | 22 | 4 | 4 | 0 | 0 | 11 | 19 | 19 | 21 |
+| chronicle | 7 | 35 | 35 | 0 | 22 | 4 | 4 | 0 | 0 | 11 | 19 | 19 | 21 |
 | sched | 13 | 45 | 45 | 0 | 37 | 7 | 7 | 0 | 0 | 15 | 36 | 36 | 35 |
-| sched_events_town | 18 | 27 | 26 | 1 | 20 | 2 | 2 | 0 | 0 | 5 | 24 | 24 | 6 |
-| sched_events_siege | 20 | 20 | 18 | 2 | 15 | 0 | 0 | 0 | 0 | 0 | 18 | 18 | 2 |
-| sched_events_merchant | 33 | 32 | 29 | 3 | 29 | 0 | 0 | 0 | 0 | 0 | 31 | 31 | 6 |
-| mission_script | 24 | 1 | 0 | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 1 | 1 | 0 |
+| sched_events_town | 18 | 27 | 27 | 0 | 20 | 2 | 2 | 0 | 0 | 5 | 24 | 24 | 6 |
+| sched_events_siege | 20 | 20 | 20 | 0 | 15 | 0 | 0 | 0 | 0 | 0 | 18 | 18 | 2 |
+| sched_events_merchant | 33 | 32 | 32 | 0 | 29 | 0 | 0 | 0 | 0 | 0 | 31 | 31 | 6 |
+| mission_script | 24 | 1 | 1 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 1 | 1 | 0 |
 | sched_chain | 3 | 44 | 44 | 0 | 28 | 9 | 9 | 0 | 0 | 27 | 15 | 15 | 22 |
 | merchant | 21 | 82 | 82 | 0 | 71 | 6 | 6 | 0 | 0 | 32 | 73 | 73 | 64 |
 | town_map | 18 | 41 | 41 | 0 | 36 | 1 | 1 | 0 | 0 | 3 | 9 | 9 | 0 |
@@ -126,7 +126,7 @@ Counts of functions; KB = code bytes / 1000.
 | letter_rec | 1 | 8 | 8 | 0 | 8 | 1 | 1 | 0 | 0 | 1 | 8 | 8 | 5 |
 | town | 16 | 46 | 46 | 0 | 36 | 7 | 7 | 0 | 0 | 16 | 40 | 40 | 25 |
 | town_buildings | 28 | 50 | 50 | 0 | 40 | 3 | 3 | 0 | 0 | 5 | 47 | 47 | 31 |
-| town_tavern | 16 | 48 | 46 | 2 | 44 | 12 | 12 | 0 | 0 | 24 | 42 | 42 | 34 |
+| town_tavern | 16 | 48 | 48 | 0 | 44 | 12 | 12 | 0 | 0 | 24 | 42 | 42 | 34 |
 | town_shipyard | 7 | 21 | 21 | 0 | 18 | 4 | 4 | 0 | 0 | 6 | 19 | 19 | 17 |
 | expedition | 9 | 17 | 17 | 0 | 14 | 0 | 0 | 0 | 0 | 4 | 16 | 16 | 0 |
 | econ_price | 6 | 18 | 18 | 0 | 14 | 1 | 1 | 0 | 0 | 11 | 15 | 15 | 6 |
@@ -150,31 +150,31 @@ Counts of functions; KB = code bytes / 1000.
 | ui_town_map | 5 | 36 | 36 | 0 | 26 | 11 | 11 | 0 | 0 | 20 | 35 | 35 | 8 |
 | water_ripple | 9 | 26 | 26 | 0 | 11 | 3 | 3 | 0 | 0 | 8 | 18 | 18 | 0 |
 | ui_menus_a | 24 | 115 | 114 | 1 | 98 | 14 | 14 | 0 | 0 | 49 | 115 | 115 | 48 |
-| ui_menus_b | 21 | 100 | 99 | 1 | 83 | 9 | 9 | 0 | 0 | 36 | 98 | 98 | 30 |
-| ui_menus_c | 20 | 80 | 79 | 1 | 70 | 11 | 11 | 0 | 0 | 33 | 80 | 80 | 30 |
+| ui_menus_b | 21 | 100 | 100 | 0 | 83 | 9 | 9 | 0 | 0 | 36 | 98 | 98 | 30 |
+| ui_menus_c | 20 | 80 | 80 | 0 | 70 | 11 | 11 | 0 | 0 | 33 | 80 | 80 | 30 |
 | ui_arsenal | 9 | 31 | 31 | 0 | 26 | 2 | 2 | 0 | 0 | 16 | 30 | 30 | 19 |
 | ui_bank | 17 | 33 | 33 | 0 | 27 | 3 | 3 | 0 | 0 | 8 | 33 | 33 | 10 |
 | ui_town_info | 6 | 24 | 24 | 0 | 19 | 4 | 4 | 0 | 0 | 17 | 24 | 24 | 15 |
 | ui_expedition | 14 | 36 | 36 | 0 | 28 | 6 | 6 | 0 | 0 | 22 | 36 | 36 | 17 |
 | ui_rival_office | 12 | 23 | 23 | 0 | 18 | 4 | 4 | 0 | 0 | 15 | 23 | 23 | 10 |
-| ui_guild | 38 | 49 | 48 | 1 | 28 | 3 | 3 | 0 | 0 | 17 | 47 | 47 | 11 |
+| ui_guild | 38 | 49 | 49 | 0 | 28 | 3 | 3 | 0 | 0 | 17 | 47 | 47 | 11 |
 | ui_church | 15 | 41 | 41 | 0 | 27 | 6 | 6 | 0 | 0 | 23 | 39 | 39 | 17 |
-| ui_tavern | 51 | 51 | 49 | 2 | 44 | 5 | 5 | 0 | 0 | 13 | 51 | 51 | 11 |
-| ui_office | 22 | 36 | 35 | 1 | 25 | 4 | 4 | 0 | 0 | 14 | 33 | 33 | 10 |
+| ui_tavern | 51 | 51 | 50 | 1 | 44 | 5 | 5 | 0 | 0 | 13 | 51 | 51 | 11 |
+| ui_office | 22 | 36 | 36 | 0 | 25 | 4 | 4 | 0 | 0 | 14 | 33 | 33 | 10 |
 | ui_market_hall | 7 | 32 | 32 | 0 | 21 | 4 | 4 | 0 | 0 | 17 | 32 | 32 | 15 |
-| ui_town_hall | 40 | 32 | 28 | 4 | 28 | 0 | 0 | 0 | 0 | 10 | 30 | 30 | 10 |
+| ui_town_hall | 40 | 32 | 32 | 0 | 28 | 0 | 0 | 0 | 0 | 10 | 30 | 30 | 10 |
 | ui_loading_shed | 9 | 19 | 19 | 0 | 11 | 0 | 0 | 0 | 0 | 8 | 19 | 19 | 10 |
 | ui_weapon_smith | 13 | 47 | 47 | 0 | 24 | 7 | 7 | 0 | 0 | 30 | 46 | 46 | 23 |
 | ui_town_gate | 19 | 33 | 33 | 0 | 22 | 0 | 0 | 0 | 0 | 7 | 32 | 32 | 11 |
 | ui_shipyard | 33 | 37 | 37 | 0 | 31 | 6 | 6 | 0 | 0 | 13 | 36 | 36 | 11 |
 | battle | 29 | 27 | 27 | 0 | 20 | 2 | 2 | 0 | 0 | 5 | 27 | 27 | 4 |
 | battle_sea | 22 | 17 | 17 | 0 | 14 | 0 | 0 | 0 | 0 | 3 | 17 | 17 | 3 |
-| battle_rules | 27 | 18 | 17 | 1 | 16 | 1 | 1 | 0 | 0 | 2 | 18 | 18 | 5 |
+| battle_rules | 27 | 18 | 18 | 0 | 16 | 1 | 1 | 0 | 0 | 2 | 18 | 18 | 5 |
 | battle_orders | 17 | 47 | 47 | 0 | 34 | 7 | 7 | 0 | 0 | 12 | 45 | 45 | 26 |
 | ship_view | 24 | 29 | 29 | 0 | 22 | 5 | 5 | 0 | 0 | 6 | 27 | 27 | 7 |
 | battle_unit | 34 | 37 | 37 | 0 | 29 | 4 | 4 | 0 | 0 | 13 | 35 | 35 | 21 |
 | battle_unit_move | 25 | 18 | 18 | 0 | 16 | 3 | 3 | 0 | 0 | 5 | 16 | 16 | 4 |
-| siege | 31 | 28 | 27 | 1 | 25 | 0 | 0 | 0 | 0 | 6 | 26 | 26 | 14 |
+| siege | 31 | 28 | 28 | 0 | 25 | 0 | 0 | 0 | 0 | 6 | 26 | 26 | 14 |
 | siege_paths | 5 | 3 | 3 | 0 | 3 | 0 | 0 | 0 | 0 | 0 | 3 | 3 | 2 |
 
 ## Diverged in shadow (3)
@@ -185,56 +185,18 @@ Counts of functions; KB = code bytes / 1000.
 | 4b6b80 | ui_screen_on_key_down | ui_screen | ret |
 | 585900 | sprite_overlays_step | gfx_frame_sets | ret |
 
-## Not emitted (49)
+## Not emitted (11)
 
 | va | function | module | why |
 |---|---|---|---|
-| 403720 | ui_autotrade_load | ui_autotrade_window | held back |
-| 409510 | ui_letter_settings_close | ui_letter_settings | held back |
 | 425ee0 | sub_425EE0 | ui_game_screen | held back |
 | 429a40 | ui_game_screen_enter_game | ui_game_screen | held back |
 | 429fe0 | ui_game_screen_layout | ui_game_screen | held back |
-| 42c770 | ui_game_screen_switch_music | ui_game_screen | held back |
-| 42dec0 | ui_multiplayer_lobby_load | ui_multiplayer_lobby | held back |
-| 431790 | ui_load_load | ui_load_screen | held back |
-| 4335b0 | ui_load_start_game | ui_load_screen | held back |
-| 434d30 | ui_map_choice_load | ui_load_screen | held back |
-| 43a2a0 | ui_menu_tick_page | ui_menu_screens | held back |
 | 43f290 | sub_43F290 | ui_menu_screens | held back |
-| 43f2b0 | sub_43F2B0 | ui_menu_screens | held back |
-| 45ce70 | ui_options_load | ui_options_screen | held back |
-| 463240 | app_init_instance | app_main | held back |
-| 469700 | ui_event_window_flush_queue | ui_event_window | held back |
-| 469af0 | ui_event_window_start | ui_event_window | held back |
 | 4749c0 | ui_ship_list_sub_clip | ui_ship_list | held back |
-| 47b3c0 | ui_menu_build_select | ui_side_menu_build | held back |
-| 488600 | ui_menu_ship_load | ui_side_menu_ship | held back |
-| 497130 | ui_new_game_load | ui_new_game_screen | held back |
-| 4a6ce0 | ui_trade_window_load | ui_trade_window | held back |
 | 4bd200 | sub_4BD200 | engine_boot | held back |
 | 4bd230 | sub_4BD230 | engine_boot | held back |
-| 4d7b10 | sub_4D7B10 | chronicle | held back |
-| 4dbbd0 | sched_run_diet | sched_events_town | held back |
-| 4e09d4 | sched_run_hanse_measure | sched_events_siege | held back |
-| 4e23a4 | sched_run_feast | sched_events_siege | held back |
-| 4e7c74 | sched_run_wedding | sched_events_merchant | held back |
-| 4eafe4 | sched_run_alderman_mission | sched_events_merchant | held back |
-| 4ec354 | sched_alderman_mission_success | sched_events_merchant | held back |
-| 4ecf64 | mission_script_run | mission_script | held back |
-| 527d40 | town_consume_goods | town_tavern | held back |
-| 528e60 | town_mayor_election | town_tavern | held back |
 | 585800 | sub_585800 | gfx_frame_sets | held back |
 | 58ff40 | sub_58FF40 | ui_town_view | held back |
 | 59fff0 | ui_menu_bath_render_slide_image | ui_menus_a | held back |
-| 5a7e60 | ui_menu_warehouse_draw | ui_menus_b | held back |
-| 5ae540 | ui_menu_dwelling_draw | ui_menus_c | held back |
-| 5c1b00 | ui_guild_draw_auctions | ui_guild | held back |
 | 5cd540 | ui_tavern_tick | ui_tavern | held back |
-| 5d21a0 | ui_tavern_draw_burglar_result | ui_tavern | held back |
-| 5dbcd0 | ui_office_draw_move | ui_office | held back |
-| 5e1a10 | ui_town_hall_draw_outrigger | ui_town_hall | held back |
-| 5e29c0 | ui_town_hall_draw_town_info | ui_town_hall | held back |
-| 5e39f0 | ui_town_hall_draw_hanse_info | ui_town_hall | held back |
-| 5e4160 | ui_town_hall_draw_council | ui_town_hall | held back |
-| 60d299 | battle_finish | battle_rules | held back |
-| 629c60 | siege_start | siege | held back |

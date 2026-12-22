@@ -394,6 +394,49 @@ class Func:
         self.slot, self.jmps = [], []
         self.pushed = {}        # call site → (direct target, pushes since the call before it)
         self.run()
+        self.objects()
+
+    def objects(self):
+        """a call through a table of an object the walk lost (a loop variable): the instructions in front say how the object is passed.
+        `mov t, [R+d]` .. `lea ecx, [R+d]` / `mov ecx, R` (or t loaded from [ecx]): this; `push R`: a COM object"""
+        lost = [s for s, d in self.sites.items() if d["conv"] == "?" and d["t"][0] == "slot" and d["t"][1] is None]
+        if not lost:
+            return
+        import bisect
+        w, order = self.w, sorted(self.visited)
+        for s in lost:
+            t = w.ins(s)[1][0]
+            k = bisect.bisect_left(order, s) - 1
+            src, how, end = None, None, s
+            ecx = pushed = None
+            for _ in range(16):
+                if k < 0:
+                    break
+                i = w.ins(order[k])
+                if not i or i[2] != end or i[0].startswith(("call", "j", "ret")):
+                    break
+                a = i[1]
+                if i[0] in ("mov", "lea") and a[0][0] == "r" and a[0][1] == "ecx" and ecx is None and t[1] != "ecx":
+                    ecx = ("r", a[1][1], 0) if a[1][0] == "r" else (i[0], a[1][1], a[1][4]) if a[1][0] == "m" and not a[1][2] else ("x",)
+                    if src and src[0] == "ecx" and src[1] == 0:
+                        how = "this"
+                elif i[0] == "push" and a[0][0] == "r" and pushed is None:
+                    pushed = a[0][1]
+                if i[0] == "mov" and a[0][0] == "r" and a[0][1] == t[1] and src is None:
+                    if a[1][0] != "m" or a[1][2]:
+                        break
+                    src = (a[1][1], a[1][4])
+                if src and how is None:
+                    if ecx and (ecx in (("r", src[0], 0), ("lea",) + src) and (ecx[0] == "lea" or src[1] == 0)):
+                        how = "this"
+                    elif pushed and pushed == src[0] and src[1] == 0 and not ecx:
+                        how = "com"
+                if how:
+                    d = self.sites[s]
+                    d["conv"] = how
+                    break
+                end = order[k]
+                k -= 1
 
     def run(self):
         w = self.w
@@ -633,6 +676,8 @@ class Func:
         if v and v[0] == "slot":
             v = stk.get(v[1])
         if not v:
+            if o[0] == "m" and o[1] and not o[2] and o[1] != "esp" and regs.get(o[1]) is None:      # what the register holds is lost, the place in the table is not
+                return ("slot", None, sx(o[4]))
             return ("?",)
         if v[0] == "c":
             return ("va", v[1])
@@ -736,7 +781,11 @@ class Func:
                 k += 1
                 q = q.add(4)
             d["out"] = 4 * k
+            if regs.get("#u") and regs["#u"][2].u == sp.u:      # what the last call of unknown pops may have left there comes on top: Solve.reach
+                d["prev"] = (regs["#u"][1], regs["#u"][2].c - sp.c)
         nsp = sp.add(p) if p is not None else sp.plus(at)
+        if p is None:
+            regs["#u"] = ("u", at, nsp)
         stk = {k: v for k, v in stk.items() if not (k.u == nsp.u and k.c < nsp.c)} if p is not None else stk
         if ind or p is None:
             d["n"] = regs["#"][1] if "#" in regs else -1
@@ -1082,21 +1131,34 @@ class Solve:
                 elif s in f.sites:
                     bad.append((p, "call %x would pop %d" % (s, p)))
 
-    def keys(self, va, d):
+    def reach(self, f, s, B, depth=0):
+        """bytes on the stack that a call could pop, given the pops B (and the solved ones) of the calls before it"""
+        d = f.sites[s]
+        o, pv = d["out"], d.get("prev")
+        if pv is None or depth > 60 or pv[0] not in f.sites or "out" not in f.sites[pv[0]]:
+            return o
+        p = B.get(pv[0], self.A.get(pv[0]))
+        if p is None:
+            return o
+        return max(o, self.reach(f, pv[0], B, depth + 1) - p + pv[1])
+
+    def keys(self, va, d, o=None):
         t = d["t"]
         out = []
+        if o is None:
+            o = d["out"]
         if t[0] == "ptr":
             out.append(("P", t[1]))
         if t[0] != "slot" or t[2] is None:
-            return out + [("X", d["conv"], d["n"], d["out"])]
+            return out + [("X", d["conv"], d["n"], o)]
         off = t[2]
         if rooted(t[1]):
             out.append(("R", repr(t[1]), off))
         cls = self.this.get(va)
         if cls and t[1] is not None and "'init', 'ecx'" in repr(t[1]) and "?" not in repr(t[1]):
             out.append(("T", cls, repr(t[1]), off))
-        out += [("S", off, d["conv"], d["n"], d["out"]), ("S2", off, d["conv"], d["n"]), ("S3", off, d["conv"])]
-        out.append(("N", d["conv"], d["n"], d["out"]))
+        out += [("S", off, d["conv"], d["n"], o), ("S2", off, d["conv"], d["n"]), ("S3", off, d["conv"])]
+        out.append(("N", d["conv"], d["n"], o))
         out.append(("N2", d["conv"], d["n"]))
         return out
 
@@ -1110,7 +1172,7 @@ class Solve:
                     p = self.A.get(s)
                 if p is None or "n" not in d:
                     continue
-                for k in self.keys(va, d):
+                for k in self.keys(va, d, self.reach(f, s, {})):
                     V[k][p] += 1
         self.tab = collections.defaultdict(collections.Counter)      # slot offset → what the tables of this image pop there
         for s, L in w.vt.items():
@@ -1118,13 +1180,14 @@ class Solve:
                 if w.purge.get(f) is not None and w.names.get(f) != "__purecall":
                     self.tab[4 * k][w.purge[f]] += 1
 
-    def weigh(self, va, d):
+    def weigh(self, va, d, o=None):
         """→ (score per candidate, sure)"""
         import math
-        lim = d.get("out", 40)
+        o = d.get("out", 40) if o is None else o
+        lim = min(max(o, 0), 60)
         c = {p: 0.0 for p in range(0, lim + 1, 4)} or {0: 0.0}
         sure = None
-        for k in self.keys(va, d):
+        for k in self.keys(va, d, o):
             v = self.V.get(k)
             if not v:
                 continue
@@ -1163,7 +1226,13 @@ class Solve:
                         extra.add(s)
                 for s in g:
                     comp[s] = g
-            W = {s: self.weigh(va, f.sites[s]) for s in un}
+            memo = {}
+
+            def W(s, B):
+                o = self.reach(f, s, B)
+                if (s, o) not in memo:
+                    memo[s, o] = self.weigh(va, f.sites[s], o)
+                return memo[s, o]
             done = set()
             for s in un:
                 if s in done:
@@ -1173,19 +1242,18 @@ class Solve:
                 R = [(c, d) for p, (c, d) in rows.items() if set(d) & set(g) and not set(d) & extra]
                 beam = self.search(g, R, W)
                 if not beam:                     # arguments made with `sub esp, N`, not pushed: any count goes
-                    W2 = {s: ({**{p: -9.0 for p in range(0, 44, 4)}, **W[s][0]}, W[s][1]) for s in g}
-                    beam = self.search(g, R, W2)
+                    beam = self.search(g, R, lambda s, B: ({**{p: -9.0 for p in range(0, 44, 4)}, **W(s, B)[0]}, W(s, B)[1]))
                 best = None if not beam else min(beam[:200], key=lambda q: (self.strays(va, f, q[1]), -q[0]))[1]
                 if best is None:
                     self.bad[va].append((0, "no even answer for %s" % " ".join("%x" % x for x in g)))
                     for x in g:
-                        c, sure = W[x]
+                        c, sure = W(x, {})
                         self.guess[x] = max(c, key=lambda p: c[p])
                         w.how[x] = "guess"
                     continue
                 for x, p in best.items():
                     self.guess[x] = p
-                    if W[x][1] == p:
+                    if W(x, best)[1] == p or not p and not self.reach(f, x, best):       # the evidence, or nothing there to pop
                         w.how[x] = "like"
                 # one equation, all its other calls sure: the last follows
                 for c, d in R:
@@ -1221,7 +1289,7 @@ class Solve:
             nb = []
             eq = [(c, d) for m, c, d in last if m == i]
             for sc, A in beam:
-                for p, v in W[x][0].items():
+                for p, v in W(x, A)[0].items():
                     B = dict(A)
                     B[x] = p
                     if all(c + sum(k * B[y] for y, k in d.items()) == 0 for c, d in eq):
