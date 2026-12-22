@@ -954,7 +954,7 @@
 ["459790", "ui_nav_map_play_sound", 3271, "emitted", "5b0e878b53d2", "35", "", "", "", "", "", "nd"],
 ["45a470", "ui_nav_map_update_sounds", 373, "emitted", "f7eb795e406e", "52", "", "", "", "", "", "nd"],
 ["45a5f0", "ui_nav_map_sound_volume", 180, "emitted", "043c0dcefdc6", "33", "", "", "", "", "", "nd"],
-["45a6b0", "ui_nav_map_tick_click_order", 2120, "emitted", "086e19548a2b", "53", "", "", "", "", "", "nd"],
+["45a6b0", "ui_nav_map_tick_click_order", 2120, "emitted", "8e0a7c64f422", "53", "", "", "", "", "", "nd"],
 ["45af00", "sub_45AF00", 2688, "emitted", "5ba2a69dd714", "9", "", "", "", "", "", ""],
 ["45b9c0", "ui_nav_map_targets_add", 513, "emitted", "d64e75e30a11", "0", "", "", "", "", "", "nd"],
 ["45bbd0", "ui_nav_map_add_town", 219, "emitted", "5e09873bf37d", "1", "", "", "", "mismatch", "", "nd"],

@@ -48,6 +48,9 @@ FIXES = {
                     f_514b5f0(a1);
                 }
                 return 1;""")]),
+    0x45a6b0: ("`mov eax, [esp+1Ch]; and eax, 0FFFFh` (45ae62, 45ae93): the order gets the ship's 16 bits; the tree lost the cut, and the variable's "
+               "upper half is that of a pointer", [
+        (r"= fr0\.v53 \| 0xffffffff00000000ull", "= (uint16_t)fr0.v53 | 0xffffffff00000000ull", 2)]),
     0x53d6d0: ("`mov edx, [edx+ebp*4+124h]`: the town's stock is indexed with the weapon; the tree has the weight, which takes the same register one line on", [
         (r"(v13 = v6->storage\.ship_weapons)\[v12\]", r"\1[v11]")]),
     0x58f360: ("`lea ebp, [esp+1Ch]; sub ebp, ecx`: the third argument's bytes are counted from the second argument, the tree lost the subtraction", [
