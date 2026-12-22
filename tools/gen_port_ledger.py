@@ -94,6 +94,24 @@ def generated():
     return state, k
 
 
+DLL_COLS = ["functions", "code bytes", "emitted", "compared in shadow", "… clean", "clean under replace"]
+
+
+def dll_counts(target, ev):
+    """[emitted, compared, clean, clean under replace] of a DLL's module (src/<target>); None without its sources"""
+    src = SRC / target
+    if not (src / "port_rows.inc").exists():
+        return None
+    try:
+        k = keys.keys(str(src))
+    except (OSError, RuntimeError):
+        return None
+    rows = rows_of(src / "port_rows.inc")
+    good = lambda va, col, kc: ev.get(va, {}).get(col) if k.get(va) and ev.get(va, {}).get(kc) == k[va] else ""
+    sh = [good(va, "shadow", "shadow_key") for va in rows]
+    return [len(rows), sum(s in ("clean", "diverged") for s in sh), sh.count("clean"), sum(good(va, "replace", "replace_key") == "clean" for va in rows)]
+
+
 def hand_refs():
     """{va: 'tested' | 'ported'} from the provenance comments of the hand-written modules"""
     tested = {t.stem[len("test_"):] for t in (REPO / "tests").glob("test_*.c")}
@@ -112,6 +130,7 @@ def gather():
     old = json.loads(LEDGER_JSON.read_text()) if LEDGER_JSON.exists() else {}
     before = {int(f[0], 16): dict(zip(old.get("columns", []), f)) for f in old.get("functions", []) if isinstance(f, list)}
     ex, gen = export("p3"), generated()
+    ev, hand = evidence.load(), hand_refs()
     carried = []
     if ex is None:
         if not before:
@@ -128,7 +147,7 @@ def gather():
         for t, _ in DLLS:
             d = export(t)
             if d is not None:
-                other[t] = [len(d), sum(v[0] for v in d.values())]
+                other[t] = [len(d), sum(v[0] for v in d.values())] + (dll_counts(t, ev) or old.get("other", {}).get(t, [])[2:])
             elif t in old.get("other", {}):
                 other[t] = old["other"][t]
     if gen is None:
@@ -136,7 +155,6 @@ def gather():
     notcode = {int(l.split("\t")[0], 16) for l in (REPO / "kb" / "notcode.tsv").read_text().splitlines() if l[:1] in "0123456789"}
     names = {int(r["va"], 16): r for r in tsv(REPO / "kb" / "names.tsv")}
     this = {int(r["va"], 16) for r in tsv(REPO / "kb" / "this.tsv")}
-    ev, hand = evidence.load(), hand_refs()
     voided = collections.Counter()
     funcs = {}
     for va, (size, idaname, tree) in ex.items():
@@ -226,11 +244,12 @@ def notes(funcs, carried, voided):
 
 
 def others(other):
-    out = ["| other code (not in the numbers above) | functions | code bytes |", "|---|---:|---:|",
-           "| static MFC / STL / CRT tail of the exe (from 0x%x) | %d | %s |" % (ENGINE_HI, other["tail"][0], f"{other['tail'][1]:,}")]
+    out = ["| other code (not in the numbers above) | %s |" % " | ".join(DLL_COLS), "|---|" + "---:|" * len(DLL_COLS),
+           "| static MFC / STL / CRT tail of the exe (from 0x%x) | %d | %s | | | | |" % (ENGINE_HI, other["tail"][0], f"{other['tail'][1]:,}")]
     for t, label in DLLS:
         if t in other:
-            out.append("| %s | %d | %s |" % (label, other[t][0], f"{other[t][1]:,}"))
+            more = (other[t][2:] + [""] * 4)[:4]
+            out.append("| %s | %d | %s | %s |" % (label, other[t][0], f"{other[t][1]:,}", " | ".join(map(str, more))))
     return "\n".join(out)
 
 

@@ -1,4 +1,4 @@
-{"_generated_by": "tools/gen_port_ledger.py", "_note": "DERIVED FILE, do not edit", "other": {"tail": [1621, 172088], "sgl": [2911, 344295], "archiver": [895, 81417], "aim": [466, 89102], "vto": [724, 69142]}, "columns": ["va", "name", "size", "state", "key", "reached", "shadow", "class", "replace", "emu", "hand", "doc"], "functions": [
+{"_generated_by": "tools/gen_port_ledger.py", "_note": "DERIVED FILE, do not edit", "other": {"tail": [1621, 172088], "sgl": [2911, 344295, 1270, 252, 251, 387], "archiver": [895, 81417, 228, 104, 104, 125], "aim": [466, 89102, 235, 63, 63, 63], "vto": [724, 69142, 14, 2, 2, 3]}, "columns": ["va", "name", "size", "state", "key", "reached", "shadow", "class", "replace", "emu", "hand", "doc"], "functions": [
 ["401000", "ui_player_list_init_ios", 22, "emitted", "9932ccf266cb", "94", "clean", "", "", "pass", "", "nd"],
 ["401020", "ui_player_list_exit_ios", 10, "emitted", "628208937c34", "0", "", "", "", "pass", "", "nd"],
 ["401030", "ui_player_list_init_wios", 22, "emitted", "ee2f2e148f74", "94", "clean", "", "", "pass", "", "nd"],

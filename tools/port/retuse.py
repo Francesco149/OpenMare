@@ -98,7 +98,7 @@ class Code:
         rr, ww = q.regs_access()
         r = w = 0
         for x in rr:
-            r |= MASK.get(x, 0)
+            r |= MASK.get(x, 0) if m not in ("pushal", "pushaw") else 0       # hand-written code saves everything: no use of a result
         cr = cw = 0                       # ecx = 1, edx = 2; cdw: overwritten as a whole = +4 / +8
         for x in rr:
             cr |= CD.get(x, 0) << (0 if x in (X.X86_REG_ECX, X.X86_REG_EDX) else 2)      # cl alone = 4, dl alone = 8

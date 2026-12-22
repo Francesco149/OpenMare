@@ -34,13 +34,13 @@ A verdict counts only for the C that exists now. Left out because the C changed 
 
 No passing `corpus --check --port replace:all` batch is on record yet.
 
-| other code (not in the numbers above) | functions | code bytes |
-|---|---:|---:|
-| static MFC / STL / CRT tail of the exe (from 0x630000) | 1621 | 172,088 |
-| ddraw_Dll.dll (SGL renderer) | 2911 | 344,295 |
-| Archiver.dll | 895 | 81,417 |
-| AIM.dll | 466 | 89,102 |
-| Vto.dll | 724 | 69,142 |
+| other code (not in the numbers above) | functions | code bytes | emitted | compared in shadow | … clean | clean under replace |
+|---|---:|---:|---:|---:|---:|---:|
+| static MFC / STL / CRT tail of the exe (from 0x630000) | 1621 | 172,088 | | | | |
+| ddraw_Dll.dll (SGL renderer) | 2911 | 344,295 | 1270 | 252 | 251 | 387 |
+| Archiver.dll | 895 | 81,417 | 228 | 104 | 104 | 125 |
+| AIM.dll | 466 | 89,102 | 235 | 63 | 63 | 63 |
+| Vto.dll | 724 | 69,142 | 14 | 2 | 2 | 3 |
 
 Hand-written modules in `src/`: 456 engine functions referenced (406 in a module with a host test):
 hand-written, verified where `rhost.py` has a hook, superseded function by function.
