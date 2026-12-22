@@ -471,7 +471,7 @@ class Fn:
         if k == "p":
             if v in self.db.F and v in self.db.name:
                 self.callees.add(v)
-                return ("(%s)%s" % (self.ty.decl(ti), self.db.name[v]), 14, (k, 4, 1))
+                return ("(%s)FNPTR(%s, %#x)" % (self.ty.decl(ti), self.db.name[v], v), 14, (k, 4, 1))
             return ("(%s)%s" % (self.ty.decl(ti), hex(v & 0xffffffff) if v > 9 else v), 14, (k, 4, 1)) if v else ("0", 16, INT)
         sz = max(sz, 1)
         v &= (1 << (8 * sz)) - 1
@@ -492,9 +492,9 @@ class Fn:
 
     def glob(self, ea, ti):
         db = self.db
-        if ea in db.F:
+        if ea in db.F:              # a function's address as a value: retail's, whoever holds the body
             self.callees.add(ea)
-            return (db.name[ea], 16, ("fn", 4, 1))
+            return ("FNPTR(%s, %#x)" % (db.name[ea], ea), 16, ("fn", 4, 1))
         self.globals[ea] = None
         g = db.G.get(ea)
         if g is None or g["code"] and ea not in db.IMP:
@@ -506,9 +506,16 @@ class Fn:
             return (n, 16, ("p", 4, 1))
         if ti >= 0 and self.ty.same(ti, gt):
             return (n, 16, self.ty.scalar(ti))
+        if self.decays(ti, gt):
+            return (n, 16, ("a", 4, 1))
         if self.ty.k(ti) == "arr":
             return ("(*(%s)&%s)" % (self.ty.decl(ti, "(*)") if 0 else self.arrptr(ti), n), 16, self.ty.scalar(ti))
         return ("*(%s)&%s" % (self.pt(ti), n) if self.ty.k(ti) not in ("func",) else n, 14, self.ty.scalar(ti))
+
+    def decays(self, ti, decl):
+        """an array named where the tree wants a pointer: its address, not a load from it"""
+        ty = self.ty
+        return ty.k(ti) == "ptr" and ty.k(decl) == "arr" and not ty.same(ti, ty.T[decl]["of"])
 
     def arrptr(self, ti):
         return self.ty.decl(ti, "(*)")
@@ -523,6 +530,8 @@ class Fn:
         if op == "var":
             i = e[3]
             t = ty.scalar(self.lv[i]["t"])
+            if self.decays(ti, self.lv[i]["t"]):
+                return (self.var(i), 16, ("a", 4, 1))
             if not ty.same(ti, self.lv[i]["t"]) and ti >= 0 and ty.k(ti) != "arr" and ty.sz(ti) != ty.sz(self.lv[i]["t"]):
                 return ("*(%s)&%s" % (self.pt(ti), self.var(i)), 14, nt)
             return (self.var(i), 16, t)
@@ -768,6 +777,8 @@ class Fn:
             if pa and pb and op == "add":
                 b = ("(int32_t)" + self.p(b, 14), 14, INT)
                 res = ("p", 4, 1)
+            elif pa and pb and op == "sub" and x[0] == "add" and ty.k(x[2]) != "ptr":
+                a, b, res = ("(int32_t)(%s)" % a[0], 14, INT), ("(int32_t)" + self.p(b, 14), 14, INT), INT
             elif pa and pb:
                 res = INT
                 if not ty.same(x[2], y[2]):
@@ -814,7 +825,8 @@ class Fn:
         if nt[0] == "i" and nt[1] == 8 and res[0] == "i" and res[1] == 4 and op in ("mul", "add", "sub"):
             a = ("(%sint64_t)%s" % ("u" if a[2][2] else "", self.p(a, 14)), 14, ("i", 8, a[2][2]))
             res = ("i", 8, nt[2])
-        noassoc = op not in ("add", "mul", "band", "bor", "xor")
+        # `a + (b - c)` keeps its parentheses: with pointers they decide the types, with floats the rounding
+        noassoc = op not in ("add", "mul", "band", "bor", "xor") or y[0] != op or a[2][0] != "i" or b[2][0] != "i"
         s = "%s %s %s" % (self.p(a, prec if prec not in (6, 7, 8, 9, 10, 11) or a[1] == prec and prec in (6, 7, 8) else prec + 1),
                           c, self.p(b, prec + 1 if noassoc or b[1] != prec else prec))
         if prec in (6, 7, 8):     # & ^ | : parenthesise anything but themselves and unary / postfix
@@ -1199,6 +1211,8 @@ def merge_decls(dec):
 
 def member_name(s, m):
     n = cid(m["n"]) if m["n"] else "f_%x" % m["o"]
+    if s["name"] in Types.kbnames():      # kb/types.h spells it
+        return n
     return n + "_" if n in KEYWORDS else n
 
 

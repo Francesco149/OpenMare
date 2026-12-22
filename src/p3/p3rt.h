@@ -11,6 +11,7 @@
 #define FASTCALL __attribute__((fastcall))
 #define CDECL    __attribute__((cdecl))
 #define PACKED   __attribute__((packed))
+#define FNPTR(name, va)   ((__typeof__(&name))(va))   /* a function's address stored or compared: always its retail address */
 #define PORT_MANUAL(va)   /* a hand-written function: emit.py skips this address */
 
 /* float → integer as MSVC6's __ftol does it: truncate to 64 bits, keep the low part */
@@ -52,12 +53,18 @@ static inline void *NtCurrentTeb(void) { void *p; __asm__("movl %%fs:0x18, %0" :
 #define P3_memset(d, v, n)   __builtin_memset((void *)(d), (int)(v), (n))
 #define P3_qmemcpy(d, s, n)  p3_movs((void *)(d), (const void *)(s), (n))
 #define P3_memcpy(d, s, n)   p3_movs((void *)(d), (const void *)(s), (n))
-#define P3_strlen(s)         ((uint32_t)__builtin_strlen((const char *)(s)))
+#define P3_strlen(s)         p3_strlen((const char *)(s))
 #define P3_strcpy(d, s)      __builtin_strcpy((char *)(d), (const char *)(s))
 #define P3_strcat(d, s)      __builtin_strcat((char *)(d), (const char *)(s))
 #define P3_strcmp(a, b)      __builtin_strcmp((const char *)(a), (const char *)(b))
 #define P3_memcmp(a, b, n)   __builtin_memcmp((const void *)(a), (const void *)(b), (n))
 #define P3_memset32(d, v, n) p3_stosd((uint32_t *)(d), (uint32_t)(v), (n))
+static inline uint32_t p3_strlen(const char *s)
+{
+    const char *p = s;
+    while (*p) { p++; __asm__ volatile("" ::: "memory"); }      /* (kept a loop: no C library under the port) */
+    return (uint32_t)(p - s);
+}
 static inline void *p3_movs(void *d, const void *s, uint32_t n)      /* forward copy: overlapping runs replicate as `rep movs` does */
 {
     uint32_t *a = (uint32_t *)d; const uint32_t *b = (const uint32_t *)s;
