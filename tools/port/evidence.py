@@ -5,7 +5,7 @@
   python3 tools/port/evidence.py add-replace BATCHDIR  a `rhost.py corpus --check --port replace:all` batch
   python3 tools/port/evidence.py add-emu [RESULTS]     lockstep's results.tsv (default $OPENMARE_EPHE/lockstep/results.tsv)
   python3 tools/port/evidence.py add-coverage BATCHDIR a `rhost.py coverage` batch over the function entries
-     common: --src DIR  the generated C that was tested (default: this checkout's src/p3). Given more than once, when it
+     common: --src DIR  the generated C that was tested (default: this checkout's src/p3, and src/sgl .. for the DLLs). Given more than once, when it
                         is not known which tree the run was built from: only functions with one key in all of them count
              --kb DIR   its knowledge base (default: DIR/../../kb, else this checkout's)
              --force    record it although that C was written after the run
@@ -29,6 +29,7 @@ import keys as K
 ROOT = K.ROOT
 EPHE = os.environ.get("OPENMARE_EPHE", "/mnt/ephemeral/openmare")
 FILE = os.path.join(ROOT, "docs", "port-evidence.tsv")
+DLLS = ("sgl", "archiver", "aim", "vto")
 COLS = ("va name reached shadow compares scenarios class diverged_in shadow_key shadow_date "
         "replace replace_scenarios replace_key replace_date emu emu_key emu_date").split()
 
@@ -140,18 +141,19 @@ def add_replace(rows, bdir, keys, when):
         raise SystemExit("%s: no summary.tsv (not a `corpus --check` batch)" % bdir)
     with open(summary) as f:
         verdict = dict(l.rstrip("\n").split("\t", 1) for l in f if "\t" in l)
-    passed = {s for s, v in verdict.items() if v == "PASS"}
-    called = {}
+    passed = {s for s, v in verdict.items() if v == "PASS" or v.startswith("plays like retail\tstate equal")}
+    called, name = {}, {}
     for s, t in runs_of(bdir).items():
         if s in passed:
             for x in t:
                 if x["mode"] == "replace" and int(x["calls"] or 0):
                     called.setdefault(int(x["va"], 16), set()).add(s)
+                    name[int(x["va"], 16)] = x["name"]
     n = 0
     for va, s in called.items():
         if va not in keys:
             continue
-        r = rows.setdefault(va, {})
+        r = rows.setdefault(va, {"name": name[va]})
         same = r.get("replace_key") == keys[va]
         if not same and (r.get("replace_date") or "") > when:
             continue
@@ -210,6 +212,7 @@ def main():
         said, skipped = add_coverage(rows, a.path), 0
     else:
         srcs = a.src or [os.path.join(ROOT, "src", "p3")]
+        dlls = [] if a.src else [d for d in (os.path.join(ROOT, "src", t) for t in DLLS) if os.path.exists(os.path.join(d, "types.gen.h"))]
         for s in srcs:
             if not os.path.exists(os.path.join(s, "types.gen.h")):
                 raise SystemExit("%s: no generated C (python3 tools/port/emit.py)" % s)
@@ -223,6 +226,10 @@ def main():
             n = len(keys)
             keys = {va: k for va, k in keys.items() if other.get(va) == k}
             skipped += n - len(keys)
+        for d in dlls:                       # other addresses (0x05000000 ..): the same table
+            k, n = tested_keys(d, ran, a.force, a.kb)
+            keys.update(k)
+            skipped += n
         if not keys:
             raise SystemExit("%s was written after the run: give --src the tree it was built from, or --force if it is the same C" % srcs[0])
         f = {"add": add_shadow, "add-replace": add_replace, "add-emu": add_emu}[a.cmd]

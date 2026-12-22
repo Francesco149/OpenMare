@@ -797,6 +797,16 @@ MODULES = {"p3": (0x401000, 0x2682C5, 0), "sgl": (0x05001000, 0x4E2F2, 0), "arch
            "aim": (0x05142000, 0x16000, 0x05140000 - 0x10000000), "vto": (0x05181000, 0x11000, 0x05180000 - 0x10000000)}
 
 
+def lib_starts():
+    """{target: where its static MFC / CRT begins} (rh_port.c MT)"""
+    s = open(os.path.join(HERE, "rh_port.c")).read()
+    return {t: int(l, 16) for t, l in re.findall(r'\{ "\w+\.\w+", "(\w+)", 0x\w+u, 0x\w+u, (0x\w+?)u \}', s)}
+
+
+def module_of(va):
+    return next((t for t, (lo, n, _) in MODULES.items() if lo <= va < lo + n), "?")
+
+
 def ida_funcs(targets=("p3",)):
     """[(va, size, name, flirt)] (the IDA export), at rhost's addresses"""
     out = []
@@ -1611,7 +1621,11 @@ def cmd_hookbisect(a):
         if pure == full:                                 # it was transient: back to whole runs
             a.frames = None
             bdir, (pure, full) = batch(["", spec], "bisect0c-" + a.scenario)
-    cand = [t["name"] for t in read_ports(bdir, ["g1"]).values() if t["calls"] and t["mode"] == "replace"]
+    mode = "replace"
+    if not os.path.exists(os.path.join(bdir, "g1", "ports.txt")):      # died without a word: a shadow run says which rows are reached
+        mode = "shadow"
+        bdir, _ = batch(["", re.sub(r"\breplace:", "shadow:", spec)], "bisect0s-" + a.scenario)
+    cand = [t["name"] for t in read_ports(bdir, ["g1"]).values() if t["calls"] and t["mode"] == mode]
     print(f"  {len(cand)} replaced rows are reached")
     rnd, n = 0, max(2, a.jobs)
 
@@ -1624,7 +1638,7 @@ def cmd_hookbisect(a):
         return out
     if not div([cand])[0]:
         print("  the reached rows alone do not reproduce it (a row reached only later?): taking all of the spec's rows")
-        cand = [t["name"] for t in read_ports(bdir, ["g1"]).values() if t["mode"] == "replace"]
+        cand = [t["name"] for t in read_ports(bdir, ["g1"]).values() if t["mode"] == mode]
         if not div([cand])[0]:
             print("NOT REPRODUCED row by row")
             return 1
@@ -1656,7 +1670,7 @@ def cmd_survey(a):
     a.port, a.need_funcs = a.port or "replace:all", True
     a.extra = ((a.extra or "") + f" --standalone-survey --survey-cap {a.cap}").strip()
     batch, bdir, res, _ = run_batch(a, resolve_runs(names), "survey", fetch=("rhost.log", "survey.txt"))
-    lib = {va: fl for va, _, _, fl in ida_funcs()}
+    lib, start = {va: fl for va, _, _, fl in ida_funcs(MODULES)}, lib_starts()
     tot = {}
     for n in names:
         p = os.path.join(bdir, n, "survey.txt")
@@ -1668,12 +1682,13 @@ def cmd_survey(a):
             t[7] += 1
             t[8] |= int(c[10])
     with open(os.path.join(bdir, "worklist.tsv"), "w") as f:
-        f.write("va\tsize\tname\tlib\tcalls\tfrom_retail\tfrom_port\tfrom_dll\tfrom_other\tscenarios\tcapped\n")
+        f.write("va\tmodule\tsize\tname\tlib\tcalls\tfrom_retail\tfrom_port\tfrom_dll\tfrom_other\tscenarios\tcapped\n")
         for va, t in sorted(tot.items(), key=lambda x: (-x[1][4], -x[1][2])):      # wanted by port code first
-            f.write("\t".join(map(str, [f"{va:08x}", t[0], t[1], int(lib.get(va, False) or va >= 0x630000)] + t[2:])) + "\n")
+            f.write("\t".join(map(str, [f"{va:08x}", module_of(va), t[0], t[1], int(lib.get(va, False) or va >= start.get(module_of(va), 0))] + t[2:])) + "\n")
     print_results(res, names)
-    eng = [va for va in tot if va < 0x630000]
-    print(f"standalone-survey: {len(tot)} functions without a port reached ({len(eng)} engine, {len(tot) - len(eng)} CRT / MFC), "
+    by = collections.Counter((module_of(va), va >= start.get(module_of(va), 0)) for va in tot)
+    print(f"standalone-survey: {len(tot)} functions without a port reached ("
+          + ", ".join(f"{t} {by[t, False]} + {by[t, True]} static library" for t in MODULES) + "), "
           f"{sum(t[4] > 0 for t in tot.values())} of them from port code → {bdir}/worklist.tsv")
     return 0 if all(res.get(n, {}).get("status") == "ok" for n in names) else 1
 
