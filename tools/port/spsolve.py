@@ -266,8 +266,8 @@ class World:
                 self.F.add(va)
                 self.names[va] = n
         nc = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "kb", "notcode.tsv" if target == "p3" else "notcode.%s.tsv" % target)
-        if os.path.exists(nc):
-            self.F -= {int(l.split("\t")[0], 16) for l in open(nc) if l[0] in "0123456789"}
+        self.notcode = {int(l.split("\t")[0], 16) for l in open(nc) if l[0] in "0123456789"} if os.path.exists(nc) else set()
+        self.F -= self.notcode
         self.purge = {}
         self.known, self.how = {}, {}
         self.slots = self.renderer_slots() if target == "p3" else {}
@@ -1052,7 +1052,7 @@ class Solve:
             starts = sorted(set(starts) | {v - lo for v in w.after if lo <= v < hi and text[v - lo] in (0x55, 0x56, 0x53, 0x57, 0x8b, 0xb8, 0x6a, 0x83, 0x51)})
             for o in starts:
                 v = lo + o
-                if o + 16 > len(text) or vis[o] or v in w.F or v in self.out or w.pe.incode(w.pe.dw(v)) or w.istable(v):
+                if o + 16 > len(text) or vis[o] or v in w.F or v in self.out or v in w.notcode or w.pe.incode(w.pe.dw(v)) or w.istable(v):
                     continue
                 if v & 15 and v not in w.after and (vis[o - 1] or set(text[(o & ~3) - 4 + (o & 3 > 0) * 0:o]) - {0x90, 0xcc}):
                     continue

@@ -157,7 +157,7 @@ class DB:
     def conventions(self):
         """`__usercall`: arguments the decompiler saw in al, bl, st0, the carry flag ..  Compiled code only takes ecx, edx and the stack: the
         others are reads of registers nobody set, and leave the prototype (keep = the argument positions that stay).  Hand-written assembler
-        and the CRT's helpers (REGCALL, library functions) do take them: C cannot, `regcall` holds them and their callers back."""
+        and the CRT's helpers (library functions) do take them: C cannot, `regcall` holds them and their callers back."""
         self.keep, self.regcall, self.thunkthis = {}, set(), {}
         hi = self.lib()
         for va, r in self.F.items():         # `jmp method`: ecx goes through, the decompiler shows a __stdcall and a `this` nobody set
@@ -172,12 +172,15 @@ class DB:
             f = self.T[t] if t is not None and t >= 0 else {}
             if f.get("k") != "func" or (f["cc"] & 0xf0) not in (0xd0, 0xe0, 0xf0):
                 continue
-            if va >= hi or r["lib"] or va in REGCALL.get(self.target, ()):
+            hand = va in BYHAND.get(self.target, ())
+            if (va >= hi or r["lib"]) and not hand:
                 self.regcall.add(va)
                 continue
             loc = [a["loc"] for a in f["args"]]
             reg = {l[1]: i for i, l in enumerate(loc) if l[0] == "r" and l[1] in (1, 2) and max(self.T[f["args"][i]["t"]]["sz"], 1) <= 4}
             ecx, edx = reg.get(1), reg.get(2) if 1 in reg else None
+            if hand:
+                ecx = edx = None
             keep = [i for i in (ecx, edx) if i is not None] + [i for i, l in enumerate(loc) if l[0] == "s"]
             n = dict(f, args=[f["args"][i] for i in keep])
             n["cc"] = 0x70 if edx is not None else 0x80 if ecx is not None else 0x50 if r["argsize"] else 0x30
@@ -1906,6 +1909,8 @@ class Fn:
         for i in range(len(r["argidx"]), len(f["args"])):
             args.append(ty.param(f["args"][i]["t"], 0, "unused%d" % i))
         cc = f["cc"] & 0xf0
+        if self.va in BYHAND.get(self.db.target, ()):
+            self.issue("asm", "whole registers saved around code with its arguments in globals")
         if self.va in self.db.regcall:
             self.issue("register arguments")
         nreg = {0x80: 1, 0x70: 2}.get(cc, 0)
@@ -1915,7 +1920,8 @@ class Fn:
             stackbytes += (max(ty.sz(a["t"]), 1) + 3) & ~3 if ty.k(a["t"]) != "arr" else 4
         if any(a <= x < b for x in self.db.sites for a, b in r["chunks"]):
             for i, v in enumerate(self.lv):
-                if v.get("reg") in (12, 16) and self.used[i] and i not in self.written and i not in self.esc and i not in seen and i not in self.room:
+                if v.get("reg") in (12, 16) and self.used[i] and i not in self.written and i not in self.esc and i not in seen and i not in self.room \
+                        and re.search(r"\b%s\b" % self.vn[i], "\n".join(body)):       # (it may have been an argument that went)
                     self.issue("ecx / edx of a call lost", self.vn[i])
         for i, v in enumerate(self.lv):
             if self.used[i] and i not in self.written and i not in self.esc and i not in seen and i not in self.room and i not in self.frame and v["n"] != "retaddr" \
@@ -2112,7 +2118,8 @@ LIB = {"p3": 0x630000, "sgl": 0x502fc81, "archiver": 0x10005f30, "aim": 0x100111
 
 
 # hand-written assembler below LIB: takes arguments in registers
-REGCALL = {"sgl": {0x5091154, 0x502c3c8}}
+# assembler between pushal and popal that reads no register at its entry (arguments in globals): its callers are plain C, the body is not
+BYHAND = {"sgl": {0x5091154, 0x502c3c8}}
 
 
 def main():
