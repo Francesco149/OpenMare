@@ -125,6 +125,15 @@ class DB:
             r["argidx"] = [r["argidx"][i] for i in self.keep[va]]
         return r
 
+    def copies(self, ea):
+        """is the instruction at ea a call of memcpy?"""
+        import struct
+        import spsolve
+        if not hasattr(self, "pe"):
+            self.pe = spsolve.PE(os.path.join(spsolve.GAME, spsolve.FILE[self.target]))
+        b = self.pe.rd(ea, 5) if ea else b""
+        return len(b) == 5 and b[0] == 0xe8 and "memcpy" in self.F.get(ea + 5 + struct.unpack("<i", b[1:])[0] & 0xffffffff, {}).get("name", "")
+
     def cmpwidth(self, ea):
         """operand size of the compare instruction whose result the tree node at ea is"""
         if not hasattr(self, "cw"):
@@ -899,6 +908,9 @@ class Fn:
                 return ("%s = %s" % (l[0], r[0]), 2, lt)
         r = self.val(y) if (ty.sz(y[2]) or 4) < (lt[1] or 4) or lt[0] == "f" else self.e(y)
         if op == "asg":
+            if lt[0] == "f" and y[0] == "cast" and ty.scalar(y[3][2])[:2] == ("i", lt[1]) and self.lvalue(y[3]) and self.db.copies(e[1]):
+                self.place = True    # memcpy(&float, int *, 4) shown as an assignment: the bits, no conversion
+                return ("%s = *(%s)&%s" % (l[0], self.pt(x[2]), self.p(self.e(y[3]), 14)), 2, lt)
             r = self.tobool(x[2], y, r)
             if lt[0] == "s":
                 if ty.same(x[2], y[2]):

@@ -870,7 +870,6 @@ def mutants(text):
 
 def cmd_plant(a):
     import random
-    lk = Lock(W, "lockstep.py " + " ".join(sys.argv[1:]))
     info, src = meta(), Src(a.src)
     ev = json.load(open(os.path.join(W, "evidence.json")))
     rnd = random.Random(a.seed)
