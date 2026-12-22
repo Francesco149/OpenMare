@@ -1712,14 +1712,25 @@ class Fn:
                 self.issue("popped bytes of a call", "%x: %d in the tree, retail %d" % (e[1], b, self.db.pops[e[1]]))
             elif e[1] in self.db.ecx and cc not in (0x80, 0x70):
                 self.issue("this of a call lost", hex(e[1]))
+        raw = ()
         if va:
             args = self.halves(args, len(params))
             size = sum(8 if ty.scalar(a[2])[0] == "f" else (max(ty.sz(a[2]), 1) + 3) & ~3 if ty.k(a[2]) != "arr" else 4 for a in args)
             if size < self.db.varargs.get(e[1], 0):
                 self.issue("arguments of `...` lost", "%x: %d bytes in the tree, retail %d" % (e[1], size, self.db.varargs[e[1]]))
+            # `push edx` of a field that kb/ calls a float, for %i (0x4a2777): four bytes as they are, where C would make a double of them
+            single = [i for i in range(len(params), len(args)) if ty.scalar(args[i][2])[0] == "f" and ty.sz(args[i][2]) == 4]
+            over = size - self.db.varargs.get(e[1], size)
+            if over > 0 and over == 4 * len(single):
+                raw = set(single)
+            elif over > 0 and single:
+                self.issue("a float of `...` pushed raw", "%x: %d bytes in the tree, retail %d" % (e[1], size, self.db.varargs[e[1]]))
         nm, pre = self.sequence(args, rtl=True) if len(args) > 1 else ({}, [])
         out = []
         for i, a in enumerate(args):
+            if i in raw and i not in nm and self.lvalue(a):
+                out.append("*(uint32_t *)&%s" % self.p(self.e(a), 14))
+                continue
             if i in nm:
                 t = self.e(a)
                 t = (nm[i], 16, t[2])
@@ -1729,7 +1740,7 @@ class Fn:
                 out.append(self.arg(a, t, params[i]))
             else:
                 t = t or self.val(a)
-                out.append(self.p(t, 2))
+                out.append("COERCE_UNSIGNED_INT(%s)" % t[0] if i in raw else self.p(t, 2))
         if params is not None:
             for i in range(len(args), len(params)):
                 out.append("0 /* not passed */")
