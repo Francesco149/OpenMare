@@ -4,8 +4,8 @@ start: save:efb796d383a6
 
 The end disk of rd-pirate-line: home Lübeck, 17 Jan 1350, ~819k. In-game save **`pirate1`** (DRIVER.md "Loading a
 save"). Convoy `cog` (cog 55 % hp with captain + crayer Victoria) lies at sea south-east of Visby with the **pirate flag
-up**: lower it (no ship in sight) before it goes into any port. The new hulk (no crew, no weapons) and two crayers'
-worth of losses: `crayer` sunk at Malmö. Trading snaikkas lie in Ripen, Scarborough, Stettin, Gdansk (`rd pilot --ship`).
+up**: lower it (no ship in sight) before it goes into any port. A new hulk (no crew, no weapons) lies in Lübeck;
+the crayer `crayer` was sunk at Malmö. Trading snaikkas lie in Ripen, Scarborough, Stettin, Gdansk (`rd pilot --ship`).
 
 Read first: PLAYBOOK.md "Piracy"; ui-map.md "Piracy and battle controls"; ships-convoys.md "A hired pirate";
 game-guide.md §9; economy-records.md "The town event …, the extra tax … and the trial".
