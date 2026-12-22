@@ -56,6 +56,12 @@ engine) are named after what they were made from and never rewritten. A run adds
 column `engine` tells rows of an older engine. `lockstep.py publish` (or `run --publish`) copies this checkout's rows to `$OPENMARE_EPHE/lockstep/results.tsv`,
 which nothing else writes. Never committed.
 
+## `fistp_check.py`: does each float → integer store round like retail's?
+
+`python3 tools/port/fistp_check.py [-v]` reads the machine code of all six modules (library code and the gaps between functions too) and compares every `fist` / `fistp` /
+`frndint` / `cvt..2si` with the emitted C: truncating (`__ftol`, or behind a `fldcw`) or to the nearest (`F2IR`). Exit 1 names the open places. After every new export and
+every change of the casts in `emit.py`.
+
 ## `native.py`: hand-written ports against retail's machine code, without the game
 
 `python3 tools/port/native.py NAME [ROUNDS] [SEED] [ARG..]` builds `native/NAME.c` as a 32-bit Linux program without a C library, maps retail's images at rhost's
