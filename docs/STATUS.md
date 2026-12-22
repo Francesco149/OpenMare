@@ -2,7 +2,7 @@
 
 > **DERIVED FILE** — `python3 tools/gen_port_ledger.py` (the pre-commit hook runs it). Do not edit.
 
-**Emitted: 7072 of 7112 engine functions. Clean in shadow: 1987 (14.5 % of the code bytes), diverged: 30. Clean under replace: 0. Passing in the emulator: 5467 (34.3 %).**
+**Emitted: 6996 of 7112 engine functions. Clean in shadow: 1165 (3.3 % of the code bytes), diverged: 4. Clean under replace: 0. Passing in the emulator: 3536 (10.0 %).**
 
 ## The generated port (`Patrician3.exe`, engine = below 0x630000)
 
@@ -12,27 +12,25 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 | | functions | code bytes | of the bytes |
 |---|---:|---:|---:|
 | engine functions | 7112 | 2,266,248 | 100.0 % |
-| emitted as C | 7072 | 2,225,516 | 98.2 % |
-| held back: retail's code runs | 22 | 26,988 | 1.2 % |
+| emitted as C | 6996 | 2,018,333 | 89.1 % |
+| held back: retail's code runs | 113 | 247,341 | 10.9 % |
 | no syntax tree from the decompiler | 3 | 574 | 0.0 % |
 | reached by the corpus (retail coverage) | 4428 | 1,867,453 | 82.4 % |
-| compared with retail in shadow | 2017 | 345,018 | 15.2 % |
-| … clean | 1987 | 328,476 | 14.5 % |
-| … diverged | 30 | 16,542 | 0.7 % |
-| reached in shadow, never compared | 350 | 78,912 | 3.5 % |
+| compared with retail in shadow | 1169 | 74,616 | 3.3 % |
+| … clean | 1165 | 74,171 | 3.3 % |
+| … diverged | 4 | 445 | 0.0 % |
+| reached in shadow, never compared | 166 | 19,655 | 0.9 % |
 | clean under replace | 0 | 0 | 0.0 % |
-| passes in the emulator (lockstep) | 5467 | 778,451 | 34.3 % |
-| mismatches in the emulator | 106 | 52,007 | 2.3 % |
-| unsupported by the emulator | 114 | 44,728 | 2.0 % |
+| passes in the emulator (lockstep) | 3536 | 227,514 | 10.0 % |
+| mismatches in the emulator | 29 | 4,685 | 0.2 % |
+| unsupported by the emulator | 51 | 4,563 | 0.2 % |
 | named in kb/ | 5759 | 2,036,729 | 89.9 % |
 | with a doc line | 5759 | 2,036,729 | 89.9 % |
 | `this` typed | 1905 | 781,809 | 34.5 % |
 
-Not available in this checkout, carried over from the last ledger: emitted / held back and the keys (no src/p3 here).
-
 Coverage did not trap 833 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 694, replace 0, emulator 1384.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 1726, replace 0, emulator 3455.
 
 No passing `corpus --check --port replace:all` batch is on record yet.
 

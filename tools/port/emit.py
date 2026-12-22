@@ -142,26 +142,6 @@ class DB:
             if isinstance(c, list):
                 self.shift(c)
 
-    EXE = {"p3": "Patrician3.exe"}
-
-    def code(self, va, n):
-        """bytes of the user's own binary: the width of an instruction where the tree does not say it"""
-        if not hasattr(self, "_img"):
-            self._img = []
-            p = os.path.join(os.environ.get("OPENMARE_GAME", "/mnt/ephemeral/gog/Patrician 3"), self.EXE.get(self.target, "-"))
-            if os.path.exists(p):
-                import struct
-                b = open(p, "rb").read()
-                pe = struct.unpack_from("<I", b, 0x3c)[0]
-                base, o = struct.unpack_from("<I", b, pe + 52)[0], pe + 24 + struct.unpack_from("<H", b, pe + 20)[0]
-                for i in range(struct.unpack_from("<H", b, pe + 6)[0]):
-                    vs, va_, rs, ro = struct.unpack_from("<IIII", b, o + 40 * i + 8)
-                    self._img.append((base + va_, b[ro:ro + rs]))
-        for a, d in self._img:
-            if a <= va < a + len(d):
-                return d[va - a:va - a + n]
-        return b""
-
     def relied(self):
         """call sites after which retail goes on using ecx / edx (tools/port/retuse.py, keeps.tsv).  An export that knew it shows that; an
         older one shows a variable nobody set"""
@@ -1227,11 +1207,13 @@ class Fn:
             b = b if op in ("sshr", "ushr") else self.narrow(y, b, sg)
         elif op in ("eq", "ne") and y[0] == "num" and ty.scalar(y[2])[0] == "i" and ty.scalar(y[2])[1] < 4 <= a[2][1] and a[2][0] == "i":
             b = (str(y[3] & ((1 << 8 * ty.scalar(y[2])[1]) - 1)), 16, INT)      # (x & 0x80) == 0x80 with the constant typed char: not -128
-        if not w and (op in ("eq", "ne") or prec == 10):
-            # `add al, 80h; cmp al, dl`: the sum wraps at 8 bits, the tree calls it an int
-            wx, wy = self.opwidth(x), self.opwidth(y)
-            w = max(wx, wy) if wx and wy else wx or wy
-            if w and all(k or q[0] == "num" or 0 < ty.scalar(q[2])[1] <= w for k, q in ((wx, x), (wy, y))) and a[2][0] == b[2][0] == "i":
+        if iscmp and min(sx[1], sy[1]) >= 4 and a[2][0] == b[2][0] == "i" and any(self.sum32(q) for q in (x, y)):
+            # `(x & 0xa1) == flag - 95`: ints on both sides in the tree, retail compares their low bytes (0x4fcbd0)
+            k = next((q for q in (y, x) if q[0] == "num"), None)       # a constant sits at the address of the compare itself
+            w = self.db.cmpwidth(k[1] if k and k[1] else e[1])
+            if 0 < w < 4 and not (k and -(1 << 8 * w - 1) <= (k[3] + (1 << 31) & 0xffffffff) - (1 << 31) < 1 << 8 * w) and k:
+                w = 4
+            if 0 < w < 4:
                 a, b = (self.towidth(q, t, w, sign or 0) for q, t in ((x, a), (y, b)))
         pa, pb = a[2][0] in ("p", "a", "fn"), b[2][0] in ("p", "a", "fn")
         cmp = op in ("eq", "ne") or prec == 10
@@ -1316,16 +1298,9 @@ class Fn:
             return ("({ %s %s; })" % (" ".join(pre), s), 16, res)
         return (s, prec, res)
 
-    def opwidth(self, q):
-        """1 / 2 when node q is an int in the tree but the instruction that computes it works on 8 / 16 bits, else 0"""
-        if q[0] not in ("add", "sub", "mul", "shl", "neg") or self.ty.scalar(q[2])[:2] != ("i", 4) or not q[1]:
-            return 0
-        b = self.db.code(q[1], 1)
-        if not b:
-            return 0
-        if b[0] == 0x66:
-            return 2
-        return 1 if b[0] < 0x30 and b[0] & 7 in (0, 2, 4) or b[0] in (0x80, 0xfe, 0xf6, 0xc0, 0xd0, 0xd2) else 0
+    def sum32(self, q):
+        """arithmetic that can leave the width of its operands"""
+        return q[0] in ("add", "sub", "mul", "shl", "neg") and self.ty.scalar(q[2])[:2] == ("i", 4)
 
     def towidth(self, q, t, w, sign):
         if q[0] == "num":
