@@ -30,6 +30,17 @@ malloc free calloc realloc exit abort atexit atoi atol time clock tolower touppe
 index y0 y1 yn j0 j1 jn gamma round trunc div ldiv environ stdin stdout stderr unix linux i386""".split())
 
 
+_SIMD = None
+
+
+def simd():
+    """the helpers src/p3/p3simd.h defines"""
+    global _SIMD
+    if _SIMD is None:
+        _SIMD = set(re.findall(r"^#define (_m\w+|_Inter\w+|_bit\w+)\(", open(os.path.join(ROOT, "src", "p3", "p3simd.h")).read(), re.M))
+    return _SIMD
+
+
 def cid(s):
     s = re.sub(r"[^A-Za-z0-9_]", "_", s)
     if not s or s[0].isdigit():
@@ -748,6 +759,8 @@ class Fn:
             if self.lvalue(x):
                 return ("*(%s)&%s" % (self.pt(ti), self.p(t, 14)), 14, nt)
             return ("BITCAST(%s, %s)" % (ty.decl(ti), t[0]), 15, nt)
+        if xt[0] == "s" and x[0] == "call" and nt[0] in "ipf":      # a packed value read as a number
+            return ("BITCAST(%s, %s)" % (ty.decl(ti), self.e(x)[0]), 15, nt)
         if xt[0] == "s" and x[0] != "call":
             t = self.e(x)
             return ("*(%s)&%s" % (self.pt(ti), self.p(t, 14)), 14, nt)
@@ -1073,7 +1086,7 @@ class Fn:
              "__SPAIR64__": ("i", 8, 0), "__PAIR32__": UINT, "abs32": INT, "__SETP__": INT, "__OFSUB__": INT, "__OFADD__": INT, "__CFADD__": INT, "__CFSUB__": INT}
         if n in r:
             return r[n]
-        m = re.match(r"^(S?)(BYTE|WORD)(\d)$", n)
+        m = re.match(r"^(S?)(BYTE|WORD|DWORD)(\d)$", n)
         if m:
             return ("i", 1 if m.group(2) == "BYTE" else 2, 0 if m.group(1) else 1)
         return self.ty.scalar(e[2])
@@ -1082,7 +1095,7 @@ class Fn:
         n, args = e[3][3], e[4]
         ty = self.ty
         a0 = args[0] if args else None
-        m = re.match(r"^(S?)(LO|HI)(BYTE|WORD|DWORD)$", n) or re.match(r"^(S?)(BYTE|WORD)(\d)$", n)
+        m = re.match(r"^(S?)(LO|HI)(BYTE|WORD|DWORD)$", n) or re.match(r"^(S?)(BYTE|WORD|DWORD)(\d)$", n)
         if m:
             g = m.groups()
             s, unit, idx = (g[0], g[2], g[1]) if g[1] in ("LO", "HI") else (g[0], g[1], int(g[2]))
@@ -1126,6 +1139,10 @@ class Fn:
                     t = ("(%s)%s" % (ty.decl(a[2]), self.p(t, 14)), 14, t[2])
                 out.append(t[0])
             return "%s(%s)" % ("__builtin_alloca" if n == "alloca" else n, ", ".join(out))
+        if n in ("sin", "cos", "sqrt", "fabs"):       # the x87 instruction
+            return "P3_%s(%s)" % (n, self.val(a0)[0])
+        if n in simd():
+            return "%s(%s)" % (n, ", ".join(self.val(a)[0] for a in args))
         if n in ("va_start", "va_copy"):
             return "%s(%s)" % (n.upper(), ", ".join(self.e(a)[0] for a in args))
         if n == "va_arg":
@@ -1446,6 +1463,7 @@ def main():
     a = ap.parse_args()
     global _DB
     db = _DB = DB(a.target)
+    db.trial = bool(a.out)           # a run into another directory leaves the shared report alone
     outdir = a.out or os.path.join(ROOT, "src", a.target)
     manual = set()
     md = os.path.join(outdir, "manual")
@@ -1550,7 +1568,7 @@ def write(db, outdir, res):
                     "PORT_ROW_C(%#x, %s, %d, %s)" % (r["va"], r["name"], r["nstack"], r["ret"]))
     put("port_rows.inc", G + "\n".join(rows) + "\n")
     put("syms.tsv", "symbol\tva\tkind\n" + "".join("%s\t%x\tfunc\n" % (db.name[v], v) for v in sorted(db.F)))
-    rp = os.path.join(db.dir, "emit_report.tsv")
+    rp = os.path.join(outdir if db.trial else db.dir, "emit_report.tsv")
     with open(rp, "w") as f:
         f.write("va\tname\tissue\tdetail\n")
         for r in allres:
