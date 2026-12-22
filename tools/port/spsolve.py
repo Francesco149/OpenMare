@@ -7,13 +7,14 @@
     $OPENMARE_IDA_LOCAL/<target>/funcs.tsv      the functions: entry, popped bytes, the runs of code reached (om_ctree.py `funcs=` makes IDA's list this one)
     $OPENMARE_IDA_LOCAL/<target>/spd.tsv        function, address:stack depth where it changes in address order (`spd=`: IDA's own depths are replaced)
     $OPENMARE_IDA_LOCAL/<target>/thunkargs.tsv  `jmp [slot]` thunks: dwords their callers push (kb_ida.py: prototypes of the renderer's thunks)
+    $OPENMARE_IDA_LOCAL/<target>/eh.tsv         functions only the C++ exception machinery enters: handler, catch, unwind (emit.py leaves them out)
     $OPENMARE_IDA_LOCAL/<target>/spsolve.tsv    functions whose stack does not come out even, and why
 
 A callee cleans its arguments (`retn N`), so the caller's stack depth after a call through a pointer is not in the caller's code.  Each such
 call is an unknown here.  Facts first: the targets seen at run time (icalls.tsv), import names (`_Name@N`), the renderer's slot table, the
 vtables a method itself is in.  Then the function's own equations: depth equal at every join, 0 at every `retn`, a saved register popped
 from the slot it was pushed to.  What the equations leave open is chosen by evidence (`how`):
-  seen    run-time targets            import / slot   by name          vtable  the class's own table      even    the equations leave one answer
+  read    kb/pops.tsv                 seen    run-time targets            import / slot   by name          vtable  the class's own table      even    the equations leave one answer
   like    same table slot and shape as sites that are known, and the equations hold          guess   only plausible"""
 import argparse, collections, os, pickle, re, struct, subprocess, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -408,7 +409,7 @@ class Func:
             t = w.ins(s)[1][0]
             k = bisect.bisect_left(order, s) - 1
             src, how, end = None, None, s
-            ecx = pushed = None
+            ecx = pushed = phome = None
             for _ in range(16):
                 if k < 0:
                     break
@@ -426,6 +427,19 @@ class Func:
                     if a[1][0] != "m" or a[1][2]:
                         break
                     src = (a[1][1], a[1][4])
+                    if src == ("ecx", 0) and ecx is None and pushed != "ecx":       # the table comes from [ecx], and ecx is still that
+                        how = "this"
+                if i[0] == "mov" and a[0][0] == "r" and a[1][0] == "m" and not a[1][2] and src and how is None:      # both read from the same local
+                    if a[0][1] == src[0] and src[1] == 0:
+                        home = (a[1][1], a[1][4])
+                        if ecx and ecx == ("mov",) + home:
+                            how = "this"
+                        elif phome and phome == home and not ecx:
+                            how = "com"
+                    elif a[0][1] == pushed and phome is None:
+                        phome = (a[1][1], a[1][4])
+                elif i[0] == "mov" and a[0][0] == "r" and a[0][1] == pushed and phome is None and a[1][0] == "m" and not a[1][2]:
+                    phome = (a[1][1], a[1][4])
                 if src and how is None:
                     if ecx and (ecx in (("r", src[0], 0), ("lea",) + src) and (ecx[0] == "lea" or src[1] == 0)):
                         how = "this"
@@ -491,6 +505,7 @@ class Func:
                     frm = at
 
     heads = frozenset()
+    frame0 = None
 
     def operand(self, o, regs, sp, at):
         if o[0] == "r":
@@ -513,6 +528,8 @@ class Func:
             self.uninit.add(v[1])
         if v[0] == "sp":
             return ("slot", v[1].add(sx(d)))
+        if v[0] == "c" and v[1] < 0x10000:       # a local set to 0 whose address went to a call since
+            return None
         return ("m", v, d)
 
     def step(self, at, i, sp, regs, stk):
@@ -531,9 +548,12 @@ class Func:
             sp = sp.add(-4)
             stk = dict(stk)
             stk[sp] = v
-            regs["#"] = ("n", regs["#"][1] + 1) if "#" in regs else ("n", 0)
             if v[0] == "init" and v[1] in SAVED and ops[0][0] == "r":
                 self.saved[v[1]].add(sp)
+            elif v == ("init", "ecx") and at < self.va + 6:       # `push ecx` at the start is room for a local, nothing a call could pop
+                del stk[sp]
+            else:
+                regs["#"] = ("n", regs["#"][1] + 1) if "#" in regs else ("n", 0)
             return sp, regs, stk, [nx]
         if mn == "pop":
             r = ops[0][1] if ops[0][0] == "r" else None
@@ -556,6 +576,8 @@ class Func:
         if mn in ("add", "sub", "and", "lea", "mov") and ops[0][0] == "r" and ops[0][1] == "esp":
             if mn in ("add", "sub") and ops[1][0] == "i":
                 k = sx(ops[1][1])
+                if mn == "sub":
+                    regs["#s"] = ("s", at)
                 return sp.add(k if mn == "add" else -k), regs, stk, [nx]
             if mn == "and":                      # `and esp, -8` behind `mov ebp, esp`: the padding is not counted
                 return sp, regs, stk, [nx]
@@ -635,9 +657,14 @@ class Func:
             elif full and full != "esp":
                 regs[full] = ("?", at)
             return sp, regs, stk, [nx]
+        if mn == "mov" and ops[0][0] == "m" and ops[0][5] and ops[1][0] == "r" and ops[1][1] == "esp":      # mov fs:[0], esp: what lies there is the frame's
+            self.frame0 = sp
+            return sp, regs, stk, [nx]
         if mn == "mov" and ops[0][0] == "m":
             a = self.operand(ops[0], regs, sp, at)
             if a and a[0] == "slot":
+                if ops[0][1] == "esp" and not ops[0][2] and ops[0][4] < 64:      # Intel's compiler writes the arguments instead of pushing them
+                    regs["#m"] = ("m", (regs["#m"][1] if "#m" in regs else frozenset()) | {ops[0][4] // 4})
                 stk = dict(stk)
                 v = self.operand(ops[1], regs, sp, at) if ops[0][6] == 4 else None
                 stk[a[1]] = v if v and v[0] != "slot" else ("?", at)
@@ -728,7 +755,7 @@ class Func:
     def site(self, at, t, regs, stk, sp, tail=False):
         w = self.w
         top = stk.get(sp)
-        d = {"t": t, "tail": tail, "sp": sp}
+        d = {"t": t, "tail": tail, "sp": sp, "at": at}
         obj = t[1] if t[0] == "slot" else None
         if obj is not None and regs.get("ecx") == obj:
             d["conv"] = "this"
@@ -777,10 +804,11 @@ class Func:
             d["ind"] = ind
             # what lies on the stack above the call: slots pushed by `push` and not a saved register
             k, q = 0, sp
-            while q in stk and not (stk[q][0] == "init" and stk[q][1] in SAVED and q in self.saved[stk[q][1]]) and k < 40:
+            while q in stk and q != self.frame0 and not (stk[q][0] == "init" and stk[q][1] in SAVED and q in self.saved[stk[q][1]]) and k < 40:
                 k += 1
                 q = q.add(4)
             d["out"] = 4 * k
+            d["loose"] = "#s" in regs or bool(sp.u) and not regs.get("#u")      # there may be more: room made with `sub esp`, a call lost at a join
             if regs.get("#u") and regs["#u"][2].u == sp.u:      # what the last call of unknown pops may have left there comes on top: Solve.reach
                 d["prev"] = (regs["#u"][1], regs["#u"][2].c - sp.c)
         nsp = sp.add(p) if p is not None else sp.plus(at)
@@ -789,9 +817,15 @@ class Func:
         stk = {k: v for k, v in stk.items() if not (k.u == nsp.u and k.c < nsp.c)} if p is not None else stk
         if ind or p is None:
             d["n"] = regs["#"][1] if "#" in regs else -1
+            k = 0
+            while "#m" in regs and k in regs["#m"][1] and w.t == "aim":
+                k += 1
+            d["n"] = max(d["n"], k)
+        regs.pop("#m", None)
         for r in ("eax", "ecx", "edx"):
             regs[r] = ("?", at, r)
         regs["#"] = ("n", 0)
+        regs.pop("#s", None)
         return nsp, regs, stk, [nx]
 
 
@@ -1100,6 +1134,11 @@ class Solve:
         return out
 
     def seen(self):
+        for l in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "kb", "pops.tsv")):      # read by a person
+            q = l.split("\t")
+            if q[0] == self.w.t:
+                self.w.known[int(q[1], 16)] = int(q[2])
+                self.w.how[int(q[1], 16)] = "read"
         p = os.path.join(MASTER, self.w.t, "icalls.tsv")
         if not os.path.exists(p):
             return
@@ -1197,6 +1236,12 @@ class Solve:
                 c[p] += wt * math.log((v.get(p, 0) + .02) / (n + .5))
             if sure is None and len(v) == 1 and (k[0] in "PRT" or k[0] == "S" and n >= 3):
                 sure = next(iter(v))
+        if d.get("n", -1) >= 0:                  # without evidence: what was pushed since the last call, rather less than more
+            for p in c:
+                c[p] -= 0 if p == 4 * d["n"] else 1.5 if p < 4 * d["n"] else 2.5
+            i = self.w.ins(self.w.ins(d["at"])[2]) if d["n"] else None
+            if i and i[0] == "add" and i[1][0][:2] == ("r", "esp") and i[1][1] == ("i", 4 * d["n"]):       # the caller takes them off itself
+                c[0] += 6
         t = self.tab.get(d["t"][2]) if d["t"][0] == "slot" and d["conv"] == "this" else None
         if t:
             n = sum(t.values())
@@ -1367,6 +1412,25 @@ class Solve:
                 last = v
         return out or [(va, 0)]
 
+    def exceptions(self):
+        """functions only the C++ exception machinery enters: → {va: kind}.  `mov eax, table; jmp ___CxxFrameHandler`; a catch block (returns the
+        address to go on at); an unwind step (works in the frame of the function it belongs to)"""
+        w, out = self.w, {}
+        for va, f in self.R.items():
+            i = w.ins(va)
+            L = [w.ins(x) for x in sorted(f.visited)][-2:]
+            if not i or any(not x for x in L):
+                continue
+            if len(L) == 2 and L[1][0] == "ret" and L[0][0] == "mov" and L[0][1][0][:2] == ("r", "eax") and L[0][1][1][0] == "i" and w.pe.incode(L[0][1][1][1]) \
+                    and L[0][1][1][1] not in w.F and L[0][1][1][1] - va < 0x4000 and L[0][1][1][1] > va:
+                out[va] = "catch"
+            elif i[0] == "mov" and i[1][0][:2] == ("r", "eax") and i[1][1][0] == "i" and len(f.visited) == 2 and (n := w.ins(i[2])) and n[0] == "jmp" and n[1][0][0] == "i" \
+                    and w.pe.rd(i[1][1][1], 4)[1:] == b"\x05\x93\x19":
+                out[va] = "handler"
+            elif "ebp" in f.uninit and not f.saved.get("ebp") and len(f.visited) < 40:
+                out[va] = "unwind"
+        return out
+
     def thunk_args(self):
         w = self.w
         """`jmp [slot]` with cdecl callees: the arguments every caller pushes (all call sites agree) → dwords"""
@@ -1417,6 +1481,19 @@ def main():
     S.all()
     rows, seen = [], set()
     cnt = collections.Counter()
+    # a call at a join, the object lost: this module passes the objects of that place in the table in ecx everywhere else
+    by = collections.defaultdict(collections.Counter)
+    for f in S.R.values():
+        for d in f.sites.values():
+            if d["t"][0] == "slot":
+                by[d["t"][2]][d["conv"]] += 1
+    for f in S.R.values():
+        for s, d in f.sites.items():
+            if w.ins(s)[1][0][1] == "ecx":           # the table itself is in ecx
+                continue
+            c = by.get(d["t"][2]) if d["t"][0] == "slot" and d["conv"] == "?" else None
+            if c and c["this"] >= 10 and not c["com"]:
+                d["conv"] = "this"
     for va, f in S.R.items():
         for s, p in f.calls.items():
             d = f.sites.get(s)
@@ -1434,7 +1511,7 @@ def main():
             t = d["t"]
             h = w.how.get(s, "direct" if not d.get("ind") else "?")
             cnt[h] += d.get("ind", True)
-            rows.append((s, "?" if p is None else p, h, "%s %s+%x n%s out%s" % (d["conv"], t[0], t[2] if t[0] == "slot" and t[2] is not None else t[1] if t[0] == "ptr" else 0, d.get("n"), d.get("out"))))
+            rows.append((s, "?" if p is None else p, h, "%s %s+%x n%s out%s" % (d["conv"], t[0], t[2] if t[0] == "slot" and t[2] is not None else t[1] if t[0] == "ptr" else 0, d.get("n"), "%d%s" % (S.reach(f, s, S.guess), "+" if d["loose"] else "") if "out" in d else None)))
     w.keep()
     if a.suspects:
         for q in S.suspects():
@@ -1479,6 +1556,8 @@ def main():
     print("stack depth known at every instruction of %d functions" % n)
     with open(os.path.join(d, "thunkargs.tsv"), "w") as o:
         o.write("va\targs\tall agree\tsites\tslot\tuses\n" + "".join("%x\t%s\t%d\t%d\t%x\t%d\n" % ((va,) + q) for va, q in sorted(S.thunk_args().items())))
+    with open(os.path.join(d, "eh.tsv"), "w") as o:
+        o.write("va\tkind\n" + "".join("%x\t%s\n" % x for x in sorted(S.exceptions().items())))
     with open(os.path.join(d, "purge.tsv"), "w") as o:
         o.write("va\tpop\n" + "".join("%x\t%s\n" % (va, w.purge.get(va, "?")) for va in sorted(S.R)))
     with open(os.path.join(d, "spsolve.tsv"), "w") as o:

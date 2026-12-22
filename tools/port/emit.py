@@ -149,6 +149,11 @@ class DB:
         p = os.path.join(self.dir, "keeps.tsv")
         return {self.at(x) for l in list(open(p))[1:] for x in l.split("\t")[2].split(",")} if os.path.exists(p) else set()
 
+    def exceptions(self):
+        """handler, catch, unwind (tools/port/spsolve.py, eh.tsv)"""
+        p = os.path.join(self.dir, "eh.tsv")
+        return {self.at(l.split("\t")[0]): l.split("\t")[1].strip() for l in list(open(p))[1:]} if os.path.exists(p) else {}
+
     def conventions(self):
         """`__usercall`: arguments the decompiler saw in al, bl, st0, the carry flag ..  Compiled code only takes ecx, edx and the stack: the
         others are reads of registers nobody set, and leave the prototype (keep = the argument positions that stay).  Hand-written assembler
@@ -1581,7 +1586,8 @@ class Fn:
                     return "*(%s)&%s" % (self.pt(pt), self.p(t, 14))
                 self.issue("struct argument")
             return self.p(t, 2)
-        if (ps[0] == "p") != (h[0] in ("p", "a", "fn")) and t[0] != "0" or ps[0] == "p" and (not ty.same(pt, a[2]) or h[0] == "fn"):
+        if (ps[0] == "p") != (h[0] in ("p", "a", "fn")) and t[0] != "0" or ps[0] == "p" and (not ty.same(pt, a[2]) or h[0] == "fn"
+                or a[0] == "ref" and a[3][0] in ("memptr", "memref") and "char" in ty.T[pt]["s"]):      # (kb/types.h says char where the rest says int8_t)
             return self.cast(pt, t)
         return self.p(t, 2)
 
@@ -2005,7 +2011,12 @@ def main():
             if fn.endswith(".c"):
                 manual |= {int(x, 16) for x in re.findall(r"^PORT_MANUAL\(0x([0-9a-fA-F]+)\)", open(os.path.join(md, fn)).read(), re.M)}
     hi = int(a.hi, 16) if a.hi else db.lib()
-    vas = [va for va, r in db.F.items() if r["has"] and va < hi and va not in manual]
+    # what only the exception machinery enters works in another function's frame: no function C could express, and nothing calls it
+    eh = db.exceptions()
+    vas = [va for va, r in db.F.items() if r["has"] and va < hi and va not in manual and va not in eh]
+    out_eh = sorted(va for va in eh if va < hi and va in db.F)
+    if out_eh and not a.stdout:
+        print("exception glue, not emitted: %d %s" % (len(out_eh), " ".join("%x" % v for v in out_eh)))
     if a.only:
         sel = set()
         for q in a.only.split(","):
