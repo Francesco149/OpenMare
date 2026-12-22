@@ -468,6 +468,8 @@ A resolution change (800x600, 1024x768, 1280x1024) works headless; the screen is
 | Route panel | stop button x 1238 cycles X (dock) → R (repair only) → - (skip); a click on the TOWN opens the town list ("none" removes the stop). Scroll 1262,482 / 1262,563. More than 10 stops are accepted (11 entered). Goods editor < 328,771 · > 371,771 · set-all 426 · Max 488 · 0 531 · Undo 613 · X 664 |
 | Route File | name list y 528, Load 872,575 · Save 921,575 · Delete 972,575 → Yes 435,560 |
 | Ship pages | Goods 1042 · Crew 1080 · Deck 1127 (y 318). Crew: − 1047 / + 1127 (y 449) then dismiss sailors 1193,449; dismiss captain 1150,557 |
+| Church → Feeding the poor | window vtable 0x679a48; `>` x 553 rows y 593 grain, 613 meat, 633 fish, 653 beer; Deliver 497,736 |
+| City buildings (road, well, …) | pick the row (1150, 415 road · 437 well · 459 mint · 481 school · 503 hospital · 525 chapel), then **build …** 1150,550; houses are placed on the map without that button |
 | Convoy | Create convoy 1168,318 → rows 380,536 (private) / 390,544 (public) → OK 498,579 → town list. With a convoy ship selected: Convoy view 1168, Disband 1210 (on a member: "leave the convoy?" Yes 425,576) |
 | Sailing while repairing | right-click a town → "Repairs will be discontinued": Sail 425,576 / Repair 527,576 |
 | Select a second ship in port | left-click the hull; right-click ANOTHER own ship's hull = Move sailors. Space works ~2 s after a selection; pressed too early it opens the Town ↔ Office window and DESELECTS |
@@ -489,3 +491,14 @@ map, F9–F11 nothing seen; Enter opens a chat line (the text is echoed top left
 - **Manual town attack:** harbour view; the ships start far out to sea (find them on the minimap, scroll, right-click
   water by a pier); the town's watch shoots once close. Auto-resolve answers with a "Naval battle" personal letter.
 
+## Town attack, outlaws, Prince's loan (rd-war-outlaws, 2026-12-22)
+- Pirate flag: select the captained ship at sea, Crew 1082,318 → Pirate 1150,580; greyed while ships are in sight or near
+  a town (poll u8 ship+0x15c while it sails to open sea). Then right-click the town: popup "Attack on town", Steer
+  manually 477,593 / X 626,592 = auto. Auto: one crayer (weapon strength 104) fled from a single tower (Stettin, Riga).
+  Manual: not won; the tower building was not identified on screen.
+- Tower list: town+0x75c 8-byte entries (size u16 town+0x776), type 0x30 bombard / 0x31 cannon, owner 0xff. One port
+  tower only: Stettin, Oslo (cannon), Riga, town 22 (bombard).
+- Weapons: mounts are per ship type; an unarmed crayer takes 4 small catapults + 2 large ballistas + 2 small ballistas
+  (strength 104). Buy at the smith (to the office), load in the trade window's Weapons mode.
+- Gate → Loan 1150,530 (after the Prince's loan letter, F7 official); "Good delivered" 497,736 once all goods are in the
+  office. Burglar: tavern entry, click the rival's name 497,602, "Distribute order" 497,732.

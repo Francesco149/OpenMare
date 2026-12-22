@@ -73,7 +73,7 @@ dispatchers and key handler. Update a row when a scenario is filed.
 | Poor Harvest: start | row 5 | C | rd-missions-start-* |
 | Poor Harvest: played to the end of March | play it | N |  |
 | The Fire: fire and rebuilding | row 6 | P | rd-fire: two houses rebuilt |
-| The Fire: won | rebuild population in 6 months | P | only the loss + continue playing seen (child / rank runs) |
+| The Fire: won | rebuild population in 6 months | C | rd-fire-win (16 Oct 1358, "Mission won") |
 | Black Death: plague weeks | row 7 | P | rd-plague, rd-siege-live: watched, never supplied or healed |
 | Black Death: won / lost | play 4 months | N |  |
 
@@ -97,8 +97,8 @@ dispatchers and key handler. Update a row when a scenario is filed.
 | Click each action building (Lübeck) | town view | C | rd-buildings-tour |
 | Open buildings in every other town type (Kontor town, trading station, river town) | enter from sea map | P | Torun, Cologne, Aalborg, Rostock, Edinburgh partly |
 | Town information (statue) / goods of a foreign town from the sea map | statue / left-click town | P | Lübeck only |
-| House info, rent levels per class | click own house | P | rent never changed |
-| Citizens: click for opinion; travellers on roads | click a person | N |  |
+| House info, rent levels per class | click own house | P | rd-fire-win: half-timbered set to low rent; other classes never |
+| Citizens: click for opinion; travellers on roads | click a person | P | rd-fire-win: a citizen's opinion; travellers never |
 | Own-buildings filter | top bar 960,12 | C | rd-views-survey |
 | Inhabitants panel | top bar 55,14 | C | rd-views-survey |
 | Minimap: move view; toggle town / sea (F5) | minimap | C | rd-views-survey |
@@ -117,12 +117,12 @@ dispatchers and key handler. Update a row when a scenario is filed.
 | Hire / dismiss manager | Total | C | rd-manager |
 | Stock of goods tab | 433 | C | rd-buildings-tour |
 | Stock of weapons tab | 455 | P | rd-weapons-trader |
-| Warehouse tab: required / actual space, hire guards | 477 | N | ui_office 5db010/5dca70 |
+| Warehouse tab: required / actual space, hire guards | 477 | C | rd-fire-win (guards lowered and raised) |
 | Trading Office tab: manager buy / sell / store orders | 499 | C | rd-manager, rd-production-chain |
 | Personal tab: reputation, children | 521 | P | rd-child |
 | Move home town | 543 | N | op 0x3e 53a810 |
 | Storage overflow rent | fill past capacity | N |  |
-| Thieves / office raid on us; our raid on a rival (tavern burglar) | tavern burglar | P | offer read (rd-tavern-people), never bought |
+| Thieves / office raid on us; our raid on a rival (tavern burglar) | tavern burglar | P | rd-war-outlaws: burglary at a rival bought (45,500); a raid on us never |
 
 ## Trade window (5 / 3 / 0)
 
@@ -154,7 +154,7 @@ dispatchers and key handler. Update a row when a scenario is filed.
 | Delivery agreement taken and delivered | 508 | C | rd-prince-delivery |
 | Delivery agreement broken | miss a date | C | rd-war-mayor |
 | Presents (mayor) and mood page | 464 | C | rd-mayor-term |
-| Loan of goods to the Prince on credit (Patrician+) | letter, then 530 | N | ui_town_gate 5f12a0.., op 0x8d |
+| Loan of goods to the Prince on credit (Patrician+) | letter, then 530 | C | rd-war-outlaws: letter, gate Loan, repaid (reduced) |
 | Overland route deliveries | 552 | C | rd-overland-route |
 | War: Attack (sortie) | gate during siege, mayor | N | op 0x90; 5f2f90/30b0/31c0 |
 | War: Surrender | same | N |  |
@@ -181,8 +181,8 @@ dispatchers and key handler. Update a row when a scenario is filed.
 | Weapons dealer | Weapons dealer | C | rd-weapons-trader |
 | Caught talking to outlaws (charge) | repeat | N |  |
 | Hire a pirate: before the town | Pirate | C | rd-hire-pirate |
-| Hire a pirate: whole Hanse; pirate caught, you pay | Pirate | N |  |
-| Burglar: buy a burglary | Burglar | N | offer only read |
+| Hire a pirate: whole Hanse; pirate caught, you pay | Pirate | P | rd-war-outlaws: hired for all the Hanse, booty letters; caught never |
+| Burglar: buy a burglary | Burglar | C | rd-war-outlaws |
 | Informer: buy a tip | Informer | C | rd-tavern-people |
 | Traveller accepted and delivered / late | Traveller | P | rd-tavern-people; late never |
 | Side room: smuggling | Side room | C | rd-smuggler, rd-trial-acquit |
@@ -193,7 +193,7 @@ dispatchers and key handler. Update a row when a scenario is filed.
 | Side room: patrol a route (known crash) | Side room | N | save first |
 | Storage rental / goods buyer / donation requests | letters, side room | N |  |
 | Taxi of 3+ towns in order | side room | N |  |
-| Town hall cellar (flavour) | town hall | N |  |
+| Town hall cellar (flavour) | town hall | C | rd-fire-win |
 
 ## Shipyard (2 / 4 / 3)
 
@@ -269,8 +269,8 @@ dispatchers and key handler. Update a row when a scenario is filed.
 
 | feature | how to reach | state | scenario / missing |
 |---|---|---|---|
-| Pray | church 411 | N |  |
-| Feed the poor | 438 | N | ui_church 5c83c0 |
+| Pray | church 411 | C | rd-fire-win |
+| Feed the poor | 438 | C | rd-fire-win (fish, grain, meat, beer; too small a gift) |
 | Donation | 465 | C | rd-social |
 | Extension levels 1-3 | 492 | P | level 1 (rd-patrician-free) |
 | Feast | market square | C | rd-social, rd-marriage |
@@ -287,8 +287,8 @@ dispatchers and key handler. Update a row when a scenario is filed.
 | Half-timbered house | hammer 1165,285 | C | rd-fire |
 | Gabled house | hammer 1165,285 | N |  |
 | Merchant's house | hammer 1165,285 | N |  |
-| Road (drag / single) | hammer 1165,285 | N | op 0x25 5244f0, 5226c0/5241e0 |
-| Well | hammer 1165,285 | N |  |
+| Road (drag / single) | hammer 1165,285 | P | rd-fire-win: "build street" ordered; a dragged stretch not asserted |
+| Well | hammer 1165,285 | C | rd-fire-win |
 | Mint | hammer 1165,285 | N |  |
 | School | hammer 1165,285 | N |  |
 | Hospital (after first wall extension) | hammer 1165,285 | N |  |
@@ -422,12 +422,12 @@ dispatchers and key handler. Update a row when a scenario is filed.
 | Pirate hunt of a notorious pirate | informer / sea map | C | rd-pirate-hunt |
 | Raise the Jolly Roger | crew panel | C | rd-piracy-trial |
 | Attack an AI merchant as pirate (plunder / capture) | flag up | P | rd-pirate-line: attacked, they fled; no loot, no capture |
-| Attack a town from the sea (towers, outriggers) | flag up, sail in | P | rd-piracy-trial, rd-pirate-line (auto, lost twice, one ship sunk): crime 13; no win |
+| Attack a town from the sea (towers, outriggers) | flag up, sail in | P | rd-piracy-trial, rd-war-outlaws (Riga, auto: failed): crime 13; no win |
 | Town plundered → jail (crime 15) | beat the towers | N |  |
 | Break a blockade with a pirate fleet | attack guard ships | N |  |
 | Pirate hideout: lost / won | Alderman mission | C | rd-pirate-hideout, rd-hideout-won |
 | Trial: convicted / acquitted | crime | C | rd-hanse-measure, rd-trial-acquit |
-| Trial: other crimes (piracy, raid, violence), jail term, captain jailed | crimes | P | crimes 8, 13 only |
+| Trial: other crimes (piracy, raid, violence), jail term, captain jailed | crimes | P | crimes 8, 13 (rd-war-outlaws: town attack on Riga, verdict grave piracy, fine 30,500); no jail term |
 
 ## Town attacks and events (5 / 2 / 10)
 
@@ -447,8 +447,8 @@ dispatchers and key handler. Update a row when a scenario is filed.
 | Blockade (Hanse) | Diet | C | rd-hanse-blockade |
 | Boycott: run out, breached | Diet | C | rd-hanse-measure |
 | Town event: export tax / extra tax / warehouse looting / pirates sent | random | P | export tax only |
-| Plundering hordes at the home town | random | N |  |
-| Drunken crew, rotten ship, kobold | random missions | N |  |
+| Plundering hordes at the home town | random | C | rd-war-outlaws: Luebeck besieged by plundering masses, not mayor |
+| Drunken crew, rotten ship, kobold | random missions | P | rd-war-outlaws: drunken crew letter; rotten ship, kobold never |
 | Historical yearly news (1305-1669) | play years | P | chronicle |
 
 ## Career and politics (15 / 1 / 6)
