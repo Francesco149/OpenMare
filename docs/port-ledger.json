@@ -6174,7 +6174,7 @@
 ["5a5220", "ui_menu_church_load", 305, "emitted", "87b845e58d65", "93", "", "", "", "", "", "ndt"],
 ["5a5360", "ui_menu_church_render_slide_image", 338, "emitted", "ccdbc13ea8ef", "9", "", "", "", "", "", "ndt"],
 ["5a54c0", "ui_menu_church_place_buttons", 138, "emitted", "d73fef220f0d", "9", "", "", "", "", "", "ndt"],
-["5a5550", "ui_menu_church_slide_in", 667, "emitted", "c60173e102d7", "9", "", "", "", "", "", "ndt"],
+["5a5550", "ui_menu_church_slide_in", 667, "emitted", "c50065ef6c9b", "9", "", "", "", "", "", "ndt"],
 ["5a57f0", "ui_menu_church_on_opened", 127, "emitted", "bb077b1ec00f", "9", "", "", "", "pass", "", "ndt"],
 ["5a5870", "ui_menu_church_close", 117, "emitted", "0d55e8115254", "8", "", "", "", "", "", "ndt"],
 ["5a58f0", "ui_menu_church_on_closed", 166, "emitted", "5371a7545d4e", "8", "", "", "", "", "", "ndt"],

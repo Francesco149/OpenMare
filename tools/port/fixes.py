@@ -9,6 +9,23 @@ FLAGS = "`fcomp; fld; fnstsw`: the tree reads status flags nobody set. An export
 
 SLOT = "the town's name is pushed for `%s` and the slot becomes the string of the next call: the tree has the store, not the argument"
 
+
+
+def float_text(call, crop, point, text, ch, digits, flags, at, length):
+    """printf's %e %f %g: the tree ends at the call that formats the number; what follows gives `#` its point, `%g` its zeros' removal, the sign and the length"""
+    return ("__output: the tree loses the code behind the indirect call of _cfltcvt", [
+        (r"( +)(\(%s\)\(.*\);)\n" % call, r"\1\2\n" + "".join(r"\1" + x + "\n" for x in (
+            "if ((%s & 128) != 0 && %s == 0) {" % (flags, digits), "    (%s)(%s);" % (point, text), "}",
+            "if (%s == 103 && (%s & 128) == 0) {" % (ch, flags), "    (%s)(%s);" % (crop, text), "}",
+            "%s = %s;" % at(text),
+            "if (*(%s) == 45) {" % text, "    %s |= 256;" % flags, "    ++%s;" % at(text)[0], "}",
+            "%s = _strlen((int8_t *)%s);" % (length, at(text)[0]))))])
+
+
+def narrow(call, crop, point, name):
+    return float_text(call, crop, point, "&fr0.%s" % name, "v4", "fr0.v51", "fr0.v54", lambda t: ("fr0.p_" + name, "(int32_t)" + t), "fr0.v52")
+
+
 FIXES = {
     0x446f20: (FLAGS, [
         (r"\(v14 \| v15\) != 0", "v78 < v79", None),
@@ -48,4 +65,9 @@ FIXES = {
     0x4e94a4: (SLOT, [(r"(cstring_format\(fr0\.str, g_6b05bc)\)", r"\1, fr0.v2)")]),
     0x4e45c4: (SLOT, [(r"(cstring_format\(&fr0\.str, g_6b05b8)\)", r"\1, fr0.v23[0])")]),
     0x4e2cd4: (SLOT, [(r"(cstring_format\(&str, g_6c34cc)\)", r"\1, fr0.v86[0])")]),
+    0x642cb1: float_text("g_6c8748", "g_6c874c", "g_6c8754", "(int8_t *)DstCh", "v5", "fr0.v50", "fr0.v53", lambda t: ("fr0.v51", t), "fr0.j"),
+    0x642234: narrow("g_6c8748", "g_6c874c", "g_6c8754", "Str"),
+    0x503429a: narrow("g_50650d8", "g_50650dc", "g_50650e4", "MbCh"),
+    0x510c42f: narrow("g_511e390", "g_511e394", "g_511e39c", "Str"),
+    0x5186ddf: narrow("g_5198dc8", "g_5198dcc", "g_5198dd4", "Str"),
 }
