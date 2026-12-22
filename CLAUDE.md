@@ -125,7 +125,8 @@ feel and audio only.
 
 ## Build / run / test
 - **Generated port:** `python3 tools/port/emit.py` → `src/p3/` (run it in every fresh checkout / worktree);
-  `rhost.py build` compiles it into rhost. Heavy tools cap their own memory (`tools/memcap.py`); keep it that way.
+  `rhost.py build` compiles it into rhost. Heavy tools cap their own memory (`tools/memcap.py`), all of them together in
+  `openmare.slice` (10 GB); a script of your own that loads trees or compiles: `python3 tools/memcap.py -m MIB -- CMD`. Exit 75 `LOW MEMORY` = report it.
 - **Status pages:** `python3 tools/gen_port_ledger.py` (the hook runs it).
 - **Hand-written front end:** `nix develop --command make -C src` → `build/openmare.exe` (+ `openmare-debug.exe`).
 - **Host tests:** `nix develop --command make -C tests run` (C, ASan/UBSan).
