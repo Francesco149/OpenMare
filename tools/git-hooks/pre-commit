@@ -43,7 +43,8 @@ fi
 
 # --- 2. Run the host test suite if code changed --------------------------
 staged="$(git diff --cached --name-only)"
-if echo "$staged" | grep -qE '^(src/|tests/).*\.(c|h)$'; then
+# (src/p3 = the generated retail-layout port: gated by rhost, not by the host suite)
+if echo "$staged" | grep -vE '^src/p3/' | grep -qE '^(src/|tests/).*\.(c|h)$'; then
     echo "pre-commit: C sources changed → building + running host suite..."
     if ! run make -C tests run >/tmp/om_tests.log 2>&1; then
         echo "pre-commit: host test suite FAILED — commit aborted:" >&2

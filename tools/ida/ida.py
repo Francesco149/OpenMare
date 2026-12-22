@@ -82,10 +82,10 @@ def export_one(t, kb_win, noasm):
     return t, ssh(cmd).strip()
 
 
-def ctree_one(t, opts, fresh):
+def ctree_one(t, opts, fresh, ct="ct"):
     """om_ctree.py on its own copy of the database (C:\\om-ida\\ct\\<t>): it pins prototypes, which the text export must not see"""
     fn = TARGETS[t][0]
-    src, d = "%s\\%s\\%s.i64" % (WIN, t, fn), "%s\\ct\\%s" % (WIN, t)
+    src, d = "%s\\%s\\%s.i64" % (WIN, t, fn), "%s\\%s\\%s" % (WIN, ct, t)
     ps = ("New-Item -ItemType Directory -Force '%s' | Out-Null; " % d +
           ("Remove-Item -ErrorAction SilentlyContinue '%s\\%s.i64'; " % (d, fn) if fresh else "") +
           "if (-not (Test-Path '%s\\%s.i64')) { Copy-Item '%s' '%s\\%s.i64' }" % (d, fn, src, d, fn))
@@ -130,6 +130,7 @@ def main():
     ap.add_argument("--kb", action="store_true", help="apply tools/ida/gen_knowledge.py's pack first")
     ap.add_argument("--noasm", action="store_true")
     ap.add_argument("--fresh", action="store_true", help="re-analyse from the binary (drop the cached .i64)")
+    ap.add_argument("--db", default="ct", help="ctree: the database copy's directory under C:\\\\om-ida")
     ap.add_argument("--opt", action="append", help="ctree: a raw om_ctree.py option (pins=N, nopin)")
     a = ap.parse_args()
     tgts = a.targets or ["p3", "sgl"]
@@ -150,8 +151,12 @@ def main():
                 scp_to(kbl, WIN + "\\ctree_kb.%s.json" % t)
                 scp_to(os.path.join(ROOT, "kb/types.h"), WIN + "\\types.%s.h" % t)
                 opts += ["kb=%s\\ctree_kb.%s.json" % (WIN, t), "types=%s\\types.%s.h" % (WIN, t)]
+            ic = os.path.join(LOCAL, t, "icalls.tsv")
+            if os.path.exists(ic):
+                scp_to(ic, WIN + "\\icalls.%s.tsv" % t)
+                opts.append("icalls=%s\\icalls.%s.tsv" % (WIN, t))
             opts += a.opt or []
-            print("[%s] %s" % ctree_one(t, opts, a.fresh))
+            print("[%s] %s" % ctree_one(t, opts, a.fresh, a.db))
             print(open(os.path.join(LOCAL, t, "ctree_log.txt")).read()[-1500:])
         return
     if a.cmd == "export":

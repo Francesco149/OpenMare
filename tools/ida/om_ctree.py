@@ -63,6 +63,89 @@ if O.get("kb"):
     log("kb names", nn, "types", np, "failed", nf)
     ida_auto.auto_wait()
 
+# ---------------------------------------------------------------- code IDA made no function of
+def text_seg():
+    x = ida_segment.get_segm_by_name(".text")
+    return x.start_ea, x.end_ea
+
+
+def find_functions():
+    """virtual methods and callbacks reached only through a pointer in data, then aligned code after a function's end: IDA leaves
+    both as loose instructions (Patrician3.exe: ~600 methods).  Returns how many functions were added."""
+    lo, hi = text_seg()
+    n0 = ida_funcs.get_func_qty()
+    for rnd in range(4):
+        cand = set()
+        for i in range(ida_segment.get_segm_qty()):
+            s = ida_segment.getnseg(i)
+            if s.start_ea == lo or ida_segment.get_segm_name(s) not in (".rdata", ".data"):
+                continue
+            ea = (s.start_ea + 3) & ~3
+            while ea + 4 <= s.end_ea:
+                v = ida_bytes.get_dword(ea) if ida_bytes.is_loaded(ea) else 0
+                if lo <= v < hi and ida_funcs.get_func(v) is None and (v & 15 == 0 or ida_bytes.is_code(ida_bytes.get_flags(v))):
+                    cand.add(v)
+                ea += 4
+        # code operands: push offset f / mov [x], offset f
+        for f in range(ida_funcs.get_func_qty()):
+            fn = ida_funcs.getn_func(f)
+            for h in idautils.FuncItems(fn.start_ea):
+                for x in idautils.DataRefsFrom(h):
+                    if lo <= x < hi and x & 15 == 0 and ida_funcs.get_func(x) is None and ida_bytes.get_byte(x) not in (0x90, 0xcc):
+                        cand.add(x)
+        # gaps after a function: aligned, not padding, not a jump table (its dwords point into .text)
+        prev = lo
+        for f in range(ida_funcs.get_func_qty()):
+            fn = ida_funcs.getn_func(f)
+            ea = (prev + 15) & ~15
+            while ea < fn.start_ea:
+                if ida_funcs.get_func(ea) is None and ida_bytes.get_byte(ea) not in (0x90, 0xcc) and not lo <= ida_bytes.get_dword(ea) < hi \
+                        and ida_bytes.get_byte(ea - 1) in (0x90, 0xcc, 0xc3, 0x00) and not ida_bytes.is_data(ida_bytes.get_flags(ea)):
+                    cand.add(ea)
+                ea += 16
+            prev = max(prev, fn.end_ea)
+        k = 0
+        for v in sorted(cand):
+            if ida_funcs.get_func(v) is None:
+                if not ida_bytes.is_code(ida_bytes.get_flags(v)):
+                    ida_bytes.del_items(v, ida_bytes.DELIT_SIMPLE, 1)
+                    idc.create_insn(v)
+                k += bool(ida_funcs.add_func(v))
+        ida_auto.auto_wait()
+        log("find_functions round", rnd, "candidates", len(cand), "added", k)
+        if not k:
+            break
+    return ida_funcs.get_func_qty() - n0
+
+
+log("functions added", find_functions())
+
+
+def apply_icalls(path):
+    """tools/port/icalls.py merge: call site → bytes the real callee pops (seen at run time).  IDA only guesses it."""
+    n = fixed = 0
+    touched = set()
+    for l in open(path):
+        p = l.split("\t")
+        if len(p) < 2 or not p[1].isdigit():
+            continue
+        site, pop = int(p[0], 16), int(p[1])
+        f = ida_funcs.get_func(site)
+        if f is None:
+            continue
+        n += 1
+        nxt = ida_bytes.get_item_end(site)
+        if ida_frame.get_sp_delta(f, nxt) != pop:
+            fixed += bool(ida_frame.add_user_stkpnt(nxt, pop))
+            touched.add(f.start_ea)
+            log("icall %x pops %d (IDA had %d) in %x" % (site, pop, ida_frame.get_sp_delta(f, nxt), f.start_ea))
+    ida_auto.auto_wait()
+    log("icalls: sites", n, "corrected", fixed, "in functions", len(touched))
+
+
+if O.get("icalls"):
+    apply_icalls(O["icalls"])
+
 # ---------------------------------------------------------------- the type table
 TYPES, TKEY = [], {}
 
@@ -156,6 +239,13 @@ def note_global(ea):
                    "code": int(bool(ida_bytes.is_code(ida_bytes.get_flags(ea))))}
 
 
+def fexact(v):
+    try:
+        return float(v.float if hasattr(v, "float") else v._get_float()).hex()
+    except Exception:
+        return None
+
+
 def ex(e):
     op = e.op
     n = OPN.get(op, "op%d" % op)
@@ -163,7 +253,7 @@ def ex(e):
     if op == hr.cot_num:
         r.append(e.n._value)
     elif op == hr.cot_fnum:
-        r += [e.fpc.nbytes, "%s" % e.fpc._print()] if hasattr(e.fpc, "_print") else [e.fpc.nbytes, str(e.fpc)]
+        r += [e.fpc.nbytes, "%s" % e.fpc._print(), fexact(e.fpc.fnum)]
     elif op == hr.cot_str:
         r.append(e.string)
     elif op == hr.cot_obj:
@@ -313,7 +403,7 @@ def clean_proto(ea, f, tif):
             edx = True
             keep.insert(1 if ecx else 0, a)
         elif l.is_reg1() or l.is_reg2() or l.is_scattered():
-            drop.append(a.name)
+            drop.append("%s@%d" % (a.name, l.reg1() if l.is_reg1() else -1))
         else:
             keep.append(a)
     cc = ftd.get_cc() & 0xf0
@@ -326,6 +416,8 @@ def clean_proto(ea, f, tif):
     missing = pop - stk if pop > stk and cc != ida_typeinf.CM_CC_CDECL else 0
     if not special and not drop and not missing:
         return tif, None
+    if f.flags & LIB or any(a.argloc.is_reg1() and a.argloc.reg1() > 7 or a.argloc.is_reg2() or a.argloc.is_scattered() for a in ftd):
+        return tif, None     # the CRT's assembly helpers do take registers (__ftol: st0)
     n = ida_typeinf.func_type_data_t()
     n.rettype = ftd.rettype
     for a in keep:
