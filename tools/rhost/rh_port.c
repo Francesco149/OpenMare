@@ -51,13 +51,17 @@ uint32_t g_shx_first = 8, g_shx_cap = 40;
 #define VA_LOOP_BODY 0x004b8a40u
 /* the modules rows can lie in, at rhost's fixed slots (rh_load.c); lib = where the static MFC / CRT begins. The SGL is mapped,
  * probed, freed and mapped afresh by the game: its patches go in at every map (rh_port_on_map). */
-typedef struct { const char *file, *target; uint32_t lo, sz, lib; uint8_t *ins; } mt_t;
+typedef struct { const char *file, *target; uint32_t lo, sz, lib; uint8_t *ins; int replace_only; } mt_t;
+/* replace_only: the ASSEG section, hand-written blitters behind .text.  What refers to them lies in another section, which a shadow does not redirect;
+ * tools/port/native.py compares them. */
 static mt_t MT[] = {
     { "Patrician3.exe", "p3", 0x00401000u, 0x2682C5u, 0x00630000u },
     { "ddraw_Dll.dll", "sgl", 0x05001000u, 0x4E2F2u, 0x0502fc81u },
     { "Archiver.dll", "archiver", 0x05101000u, 0x15000u, 0x05105f30u },
     { "AIM.dll", "aim", 0x05142000u, 0x16000u, 0x051511fcu },
     { "VTO.dll", "vto", 0x05181000u, 0x11000u, 0x05181979u },
+    { "ddraw_Dll.dll", "sgl", 0x0508D000u, 0xD2BAu, 0x0509A2BAu, NULL, 1 },
+    { "AIM.dll", "aim", 0x0515D000u, 0xEC6u, 0x0515DEC6u, NULL, 1 },
 };
 #define NMT (int)(sizeof MT / sizeof *MT)
 static mt_t *mt_of(uint32_t va) { for (int i = 0; i < NMT; i++) if (va - MT[i].lo < MT[i].sz) return &MT[i]; return NULL; }
@@ -199,7 +203,7 @@ static long select_rows(const char *sel, int mode, int depth)
         return n;
     }
     for (int k = 0; k < NMT; k++)
-        if (!strcmp(sel, MT[k].target)) { for (int i = 0; i < g_nprow; i++) if (!g_prow[i].is_test && mt_of(g_prow[i].va) == &MT[k]) { set_mode(&g_prow[i], mode); n++; } return n; }
+        if (!strcmp(sel, MT[k].target)) { for (int i = 0; i < g_nprow; i++) if (!g_prow[i].is_test && mt_of(g_prow[i].va) && !strcmp(mt_of(g_prow[i].va)->target, sel)) { set_mode(&g_prow[i], mode); n++; } return n; }
     for (int i = 0; i < g_nprow; i++) if (!strcmp(g_prow[i].name, sel)) { set_mode(&g_prow[i], mode); return 1; }
     char *e; uint32_t a = strtoul(sel, &e, 16), b = a;
     if (*e == '-') b = strtoul(e + 1, &e, 16);
@@ -440,7 +444,7 @@ static void apply(mt_t *m)
 }
 void rh_port_on_map(const rh_mod_t *m)      /* rh_load.c: a module was mapped (again) */
 {
-    if (g_ready) for (int i = 0; i < NMT; i++) if (m->base == (MT[i].lo & ~0xffffu)) apply(&MT[i]);
+    if (g_ready) for (int i = 0; i < NMT; i++) if (rh_mod_by_name(MT[i].file) == m) apply(&MT[i]);
 }
 
 void rh_port_install(void)
@@ -505,6 +509,7 @@ void rh_port_install(void)
             if (r->va == VA_LOOP_BODY) rh_loop_set_body(replace_stub(i));
             nrep++;
         } else {
+            if (mt_of(r->va) && mt_of(r->va)->replace_only) { rh_log("port: %s %08x not installed: no shadow in ASSEG (tools/port/native.py compares it)\n", r->name, r->va); r->mode = PM_OFF; r->refused = 1; continue; }
             if (!insn_at(mt_of(r->va), r->va)) { rh_log("port: %s %08x not installed: no instruction starts there in the listing\n", r->name, r->va); r->mode = PM_OFF; r->refused = 1; continue; }
             r->gap = 1; r->countdown = g_shx_cap ? 1 : 0;
             g_refto[i] = (uint32_t)(uintptr_t)shadow_thunk(i); nsh++;

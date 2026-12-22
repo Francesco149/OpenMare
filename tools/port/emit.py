@@ -1367,6 +1367,8 @@ class Fn:
         shift = op in ("sshr", "ushr")
         iscmp = op in ("eq", "ne") or BIN[op][1] == 10
         w = self.db.cmpwidth(e[1]) if iscmp and sx[0] == sy[0] == "i" and min(sx[1], sy[1]) < 4 and a[2][0] == b[2][0] == "i" else 0
+        if 0 < w < 4 and any(q[0] == "band" and q[4][0] == "num" and q[4][3] & 0xffffffff and not q[4][3] & (1 << 8 * w) - 1 for q in (x, y)):
+            w = 4                    # `test ah, 1` compares 8 bits too, but not the low ones: (flags & 0x100) != 0
         if w and w < 4 and w != (max(sx[1], sy[1]) if max(sx[1], sy[1]) < 4 else min(sx[1], sy[1])):
             w = 0                    # some other compare nearby
         if w and w < 4:              # retail compares 8 / 16 bits: both sides at that width, with the operator's signedness

@@ -10,13 +10,15 @@
 DioramaEngine). Retail Patrician 3 runs inside `rhost.exe` on the Windows box, hidden,
 deterministic; port functions are verified against it on identical state.
 
-**State** (2026-12-22 15:25; narrative: `PROGRESS.md`): the plan of record is **`docs/plans/mass-port.md`**: the whole engine as C, emitted from the
+**State** (2026-12-22 17:10; narrative: `PROGRESS.md`): the plan of record is **`docs/plans/mass-port.md`**: the whole engine as C, emitted from the
 decompiler's syntax tree (`tools/port/emit.py`) with names, types and comments from `kb/`, verified in rhost and in an emulator, then a standalone.
 7,108 functions of the exe (0x401000..0x630000) and 1,764 of its renderer, archiver, aim and vto DLLs compile and link into rhost; 3 of the exe are held back.
 **All of them at once in place of retail (`replace:all`) play rh-boot, rh-newgame, rd-loan and rd-save-load like retail** (status, frame, rng, pixels) with equal end states (but for bytes
 retail never sets). First whole corpus with `replace:all` (build of
-14:42): 52 of 104 scenarios play like retail. Since then one cause of 17 hangs fixed (a record split into locals, 0x522c70) and new trees (16:12: 43 calls that lost their last arguments): of the
-14 scenarios of the merge gate (`tools/port/gate14.sh`, ten of them failures before) 11 play like retail; the rest of the corpus is being repeated. Standalone (all code of exe and DLLs INT3 but 40 ranges): 9 of 16. Emulator (trees of 13:35, new flags): 63
+14:42): 52 of 104 scenarios play like retail. Repeated in two halves on the trees of 16:12: the 48 earlier passes all pass, 1 of 8 new scenarios passes, 16 of 29 earlier failures; no crash, no hang left. What differs
+is pictures (one cause known: 3 calls that lose an argument, 0x4e2cd4 0x4e45c4 0x4e94a4, new export under way) and the random numbers of rd-battle-won, rd-fire-win, rd-pirate-line-2, rd-sweep-ships-map,
+rd-sweep-town-windows. Merge gate (`tools/port/gate14.sh`, 14 scenarios) at 17:07: 12. End states: 2 to 10 dwords differ in a game of 40,000 frames (branch `state`). Standalone (all code of exe and DLLs INT3
+but 26 ranges; the renderer's MMX code is written by hand): 9 of 9 tried end like retail. Emulator (trees of 13:35, new flags): 63
 mismatches, 44 unsupported, 25 undefined-data. The corpus reaches functions holding 82.7 % of the engine's code bytes (counted at 94 scenarios); ~120 KB of the rest looks dead (`docs/game/coverage-matrix.md`).
 
 ## ★ NEXT
@@ -25,9 +27,10 @@ mismatches, 44 unsupported, 25 undefined-data. The corpus reaches functions hold
 
 ## Open, ranked
 1. **The scenarios that differ under `replace:all`** (branch `engine`), grouped by where they leave retail; then `shadow:all` again.
-2. **By hand** (branch `rhost-port`): what no tree gives, listed in `tools/port/asm_list.tsv` (183 rows). Done: the save packer, the CRT's x87 and `cpuid` parts. Next: the renderer's MMX blitters (`ASSEG`).
+2. **Equal end states** (branch `state`): each dword that still differs is either an error of the port or a field retail never sets (then a narrow RESIDUE rule in `tools/rhost/rhs.py`); evidence counts a scenario
+   only with an equal state.
 3. **Locals nobody sets:** functions that read a value the tree lost (~28 of the emulator's mismatches).
-4. **DLLs** (branch `rhost-port`): they play like retail; next `--standalone-all`. SchnellTransfer emits and compiles, no scenario reaches it (multiplayer over a network).
+4. **Standalone** (branch `rhost-port`): the rest of `tools/port/sa_keep.tsv`, then the whole corpus with `standalone --all`. SchnellTransfer emits and compiles, no scenario reaches it (multiplayer over a network).
 5. **Emulator check** (`tools/port/lockstep.py`): 63 mismatches, 44 unsupported, 25 undefined-data (trees of 13:35): repeat on the current trees, then by cause.
 6. **Play** (`docs/plans/campaigns.md`): a long leg now brings only 6 to 9 new functions (~4 KB); the next ones wait until the corpus plays like retail, and each is chosen by the unreached code it
    should reach (`tools/port/coverage_report.py`). Still unseen: a crime-14 trial (boarding an AI merchant), the extra tax's forced loans, a trial in a 1-seat case, the AI's mission types

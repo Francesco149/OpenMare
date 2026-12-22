@@ -19,10 +19,10 @@ range	module	name	kind	proposal
 64ef14	p3	f_64ef14	rhost	generated already: rhost replaces it itself (frame boundary, pinned seed, hash of addresses)
 654153	p3	_AfxThreadEntry	export	generated: the trees of 2026-12-22 15:09 lost the argument of the thread function (export-asks)
 503429a	sgl	__output	export	generated once __cfltcvt_tab has a type (export-asks)
-508d000-509b000	sgl	-	hand	by hand: ASSEG, the SGL blitters and CPU detection (MMX / 3DNow / self-modifying); 86 functions (28 KB), 24 reached
+508d000-508d0c8	sgl	-	data	no code: the arguments and scratch of the blitters, at the start of ASSEG
+5099534-5099538	sgl	-	data	no code: the alignment of text, a variable the hand-written text drawer left in ASSEG; the drawer itself has no caller
 51433d0	aim	sub_100033D0	export	generated once its call types are right (held back: register arguments / popped bytes / jump table)
 5143970	aim	sub_10003970	export	generated once its call types are right (held back: register arguments / popped bytes / jump table)
 514d660	aim	sub_1000D660	export	generated once its call types are right (held back: register arguments / popped bytes / jump table)
 514d860	aim	sub_1000D860	export	generated once its call types are right (held back: register arguments / popped bytes / jump table)
 5151d50	aim	__alloca_probe	machine	not needed: only retail machine code calls it; goes with the last function of this list
-515d000-515e000	aim	-	hand	by hand: ASSEG, 8 functions of the image library, 1 reached
