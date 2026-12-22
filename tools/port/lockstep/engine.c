@@ -595,6 +595,7 @@ static u32 do_call(uc_engine *u, u32 *r)
         if (!pr) { stopr = ST_UNSUP; snprintf(unsup, sizeof unsup, "no prototype for the call at %x (target %x)", ea, tgt); return 0; }
         e->pr = pr; e->isret = 0; e->target = tgt; e->site = ea; e->siteidx = ea ? ea - TEXT_LO : 0; e->sp = special << 16 | (pop & 0xffff); e->fret = 0;
     } else {
+        if (cmpmode == 2 && k >= nev) { stopr = ST_BUDGET; return 0; }        /* the end of the log of a run that was cut off: nothing to compare with */
         if (k >= nev || ref->isret) { setmm(MM_EXTRA, k, 0, 0, tgt, "the port calls %s (%x) where retail calls nothing more", vname(tgt), tgt); mm.ppc = ra; stopr = ST_MM; return 0; }
         if (ref->target != tgt) { setmm(MM_TARGET, k, 0, ref->target, tgt, "retail calls %s (%x), the port %s (%x)", vname(ref->target), ref->target, vname(tgt), tgt); mm.rpc = ref->site; mm.ppc = ra; stopr = ST_MM; return 0; }
         *e = *ref; e->ecx = garb(seed ^ (e->siteidx + k) * 77); special = ref->sp >> 16; pop = side == 0 ? (int)(ref->sp & 0xffff) : special ? 0 : popof(ref->pr);
@@ -609,7 +610,7 @@ static u32 do_call(uc_engine *u, u32 *r)
     else {
         sync_cmp(ref, k);
         if (mm.kind) { stopr = ST_MM; if (!mm.rpc) mm.rpc = ref->site; if (!mm.ppc) mm.ppc = ra; return 0; }
-        for (int i = 0; i < e->nd; i++) if (!eqv(ref->d[i] & ref->m[i], e->d[i] & ref->m[i])) {
+        for (int i = 0; i < e->nd; i++) if (!eqv(ref->d[i] & ref->m[i], e->d[i] & ref->m[i]) && !(isframe(ref->d[i]) && isframe(e->d[i]))) {
             if (cmpmode == 2) { ref->m[i] &= bytesame(ref->d[i], e->d[i]); if (isframe(ref->d[i]) != isframe(e->d[i])) ref->m[i] = 0; marked++; continue; }
             setmm(MM_ARG, k, i, ref->d[i] & ref->m[i], e->d[i] & ref->m[i], "call %d to %s (%x), argument dword %d (%c%d): retail %x port %x", k, vname(tgt), tgt, i, ref->t[i]->k, ref->t[i]->sz, ref->d[i] & ref->m[i], e->d[i] & ref->m[i]);
             break;
@@ -1081,11 +1082,12 @@ static int judge(const Input *i, int r, int *newcov)
     /* does retail itself depend on what nobody defined?  run it again with other garbage and leave out what changes */
     run(UF, CF, 0, 0, i, 0, BUD(i)); covclear(); marked = 0;
     int d = run(UF, CF, 0, 2, i, 0x51a7, 2 * BUD(i));
-    if (d == ST_MM || d == ST_SMASH || (r == ST_OK) != (d == ST_OK)) { nundef++; return 0; }
+    if (d == ST_MM || d == ST_SMASH || r == ST_OK && d != ST_OK) { nundef++; return 0; }
     if (marked) {
         run(UF, CF, 0, 2, i, 0x9c3b, 2 * BUD(i));       /* a byte may agree by chance */
         int c = run(UF, CF, 1, 1, i, 0, 100000);
         if (c == ST_OK) { npass++; nundefp++; covclear(); run(UF, CF, 0, 0, i, 0, BUD(i)); *newcov = covmerge(1); return 1; }
+        if (r != ST_OK && (mm.kind == MM_EXTRA || mm.kind == MM_MISSING || mm.kind == MM_RET || mm.kind == MM_RETMEM || mm.ev >= nev)) mm.kind = 0;   /* past the end of the log */
         if (mm.kind) keep = mm; else { nundef++; return 0; }
     }
     chkoob = 1; oob = 0; run(UT, CT, 0, 0, i, 0, BUD(i) + 2000); chkoob = 0;

@@ -3,6 +3,8 @@
 
   python3 tools/port/lockstep.py run  --va VA[,VA..] | --module NAME[,..] | --all [-j N] [--force] [--runs N]
   python3 tools/port/lockstep.py show VA            the first divergence, both sides' last events, the C line
+  python3 tools/port/lockstep.py changed OLD NEW    before a commit to emit.py: two emissions (emit.py --out DIR), the functions whose text differs,
+                                                    both versions run, what got worse; exit 1 if anything did
   python3 tools/port/lockstep.py causes [-n N]      results.tsv grouped by kind of divergence
   python3 tools/port/lockstep.py publish            this checkout's rows to the shared results
   python3 tools/port/lockstep.py plant [-n N]       plant small bugs in functions that pass; are they caught?
@@ -676,6 +678,57 @@ def cmd_run(a):
     summary([ev["%x" % v] for v in vas])
 
 
+def judge(info, src, vas, j, runs=None):
+    """verdicts of these functions as src has them; nothing is recorded"""
+    tag = "judge%d_%s" % (os.getpid(), src.hk[:6])
+    units = [("%s_%d" % (tag, i), [(v, src.text(v)) for v in vas[i:i + 60]]) for i in range(0, len(vas), 60)]
+    image = os.path.join(W, tag + ".img")
+    try:
+        with ThreadPoolExecutor(j) as ex:
+            objs = list(ex.map(lambda u: compile_unit(src, u[0], u[1]), units))
+        bad = {k: v for _, b in objs for k, v in b.items()}
+        link(src, [helpers()] + [o for o, _ in objs if os.path.exists(o)], image)
+        res = drive(info, image, [v for v in vas if v not in bad], j, runs, progress=False)
+        res.update({v: {"va": v, "verdict": "unsupported", "why": "does not compile: " + e} for v, e in bad.items()})
+        return res
+    finally:
+        for f in os.listdir(os.path.join(W, "obj")):
+            f.startswith(tag) and os.remove(os.path.join(W, "obj", f))
+        for f in (image, image + ".map"):
+            os.path.exists(f) and os.remove(f)
+
+
+def cmd_changed(a):
+    """before a commit to emit.py: run the functions whose text differs between two emissions, both versions, and say what got worse"""
+    old, new = Src(a.old), Src(a.new)
+    info = meta()
+    com = [v for v in new.where if v in old.where]
+    vas = sorted(v for v in com if old.text(v) != new.text(v))
+    gone, more = sorted(set(old.where) - set(new.where)), sorted(set(new.where) - set(old.where))
+    for f in ("types.gen.h", "globals.h", "funcs.h"):
+        x, y = (open(os.path.join(d, f), encoding="utf-8").read() for d in (a.old, a.new))
+        if x != y:
+            print("%s differs as well: functions that use it with the same text are not run here (run --all does)" % f)
+    print("%d functions with another text, %d new, %d gone" % (len(vas), len(more), len(gone)))
+    if not vas and not more:
+        return
+    A, B = judge(info, old, vas, a.j, a.runs) if vas else {}, judge(info, new, vas + more, a.j, a.runs)
+    rank = {"pass": 0, "undefined-data": 1, "unsupported": 2, "mismatch": 3}
+    tab, worse = collections.Counter(), []
+    for v in vas + more:
+        x, y = A.get(v, {"verdict": "(new)"}), B[v]
+        tab[x["verdict"], y["verdict"]] += 1
+        # fewer blocks with the same verdict: something no longer gets where it got
+        if rank[y["verdict"]] > rank.get(x["verdict"], 0) or x["verdict"] == y["verdict"] == "pass" and y["hit"] < x["hit"] - 1:
+            worse.append((v, x, y))
+    for (x, y), n in sorted(tab.items(), key=lambda q: -q[1]):
+        print("  %5d  %s -> %s" % (n, x, y))
+    for v, x, y in worse:
+        print("WORSE %x %s: %s %s/%s -> %s %s/%s  %s" % (v, info["funcs"].get(v, {}).get("name", "?"), x["verdict"], x.get("hit", 0), x.get("total", 0), y["verdict"], y.get("hit", 0), y.get("total", 0), y.get("text") or y.get("why", "")))
+    print("%d worse" % len(worse))
+    sys.exit(1 if worse else 0)
+
+
 def cmd_show(a):
     info, src = meta(), Src(a.src)
     va = int(a.what, 16)
@@ -873,7 +926,7 @@ def main():
     sp = ap.add_subparsers(dest="cmd", required=True)
     d = os.path.join(ROOT, "src", "p3")
     d = d if os.path.exists(os.path.join(d, "syms.tsv")) else None
-    for n in ("run", "show", "causes", "plant", "publish"):
+    for n in ("run", "show", "changed", "causes", "plant", "publish"):
         p = sp.add_parser(n)
         p.add_argument("--src", default=d)
         p.add_argument("--work", help="work directory (default: $LOCKSTEP_WORK, else one of this checkout's own under $OPENMARE_EPHE/lockstep-work)")
@@ -892,6 +945,9 @@ def main():
             p.add_argument("-n", type=int, default=20, help="events before the divergence")
             p.add_argument("-c", action="store_true", help="print the C as well")
             p.add_argument("-l", action="store_true", help="writes to locals too")
+        elif n == "changed":
+            p.add_argument("old", metavar="OLD_DIR")
+            p.add_argument("new", metavar="NEW_DIR")
         elif n == "causes":
             p.add_argument("-n", type=int, default=40)
         elif n == "plant":
