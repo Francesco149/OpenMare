@@ -765,6 +765,22 @@ class Fn:
                     rooms(c)
         rooms(self.r["body"])
         orphan = {i for i, v in enumerate(self.lv) if "stk" in v and not v.get("arg") and self.used[i] and i not in first and i not in esc}
+        # the mirror image: a local that is set and never read.  Retail's compiler drops such a store, unless a callee reads the place
+        # through the address of a local below it: the rest of a record (a building's type and owner behind the costs it asks for).
+        # Not the exception state: numbers only, in the frame's last place
+        stores = collections.defaultdict(list)
+
+        def sets(n):
+            if isinstance(n, list):
+                if len(n) >= 5 and n[0] == "asg" and n[3][0] == "var":
+                    stores[n[3][3]].append(n[4][0])
+                for c in n:
+                    sets(c)
+        sets(self.r["body"])
+        top = min((v["stk"] for v in self.lv if "stk" in v and v.get("arg")), default=1 << 30)
+        last = max((v["stk"] for i, v in enumerate(self.lv) if "stk" in v and v["stk"] < top and self.used[i] and v["n"] != "retaddr"), default=0)
+        orphan |= {i for i, v in enumerate(self.lv) if "stk" in v and not v.get("arg") and i not in esc and stores[i] and self.used[i] == len(stores[i])
+                   and v["stk"] < top and not (v["stk"] == last and set(stores[i]) == {"num"})}
         self.frame = {}          # var index -> "fr.name"
         self.clusters = []
         # `p >= &retaddr`: the end of the array in front of it
@@ -1199,7 +1215,9 @@ class Fn:
             return ("(%s)F2I(%s)" % (ty.decl(ti), t[0]), 14, nt)
         if nt[0] in ("s", "a"):
             t = self.e(x)
-            if self.lvalue(x):
+            if x[0] == "var" and (ty.sz(x[2]) or 99) < (ty.sz(ti) or 0):
+                self.issue("a variable read wider than it is")
+            if self.lvalue(x) and not ("__m" in ty.decl(ti) and (ty.sz(x[2]) or 99) < (ty.sz(ti) or 0)):   # (__m128)float = movss: the rest is 0
                 return ("*(%s)&%s" % (self.pt(ti), self.p(t, 14)), 14, nt)
             return ("BITCAST(%s, %s)" % (ty.decl(ti), t[0]), 15, nt)
         if xt[0] == "s" and x[0] == "call" and nt[0] in "ipf":      # a packed value read as a number
@@ -1273,6 +1291,9 @@ class Fn:
                 return ("%s = *(%s)&%s" % (l[0], self.pt(x[2]), self.p(self.e(y[3]), 14)), 2, lt)
             r = self.tobool(x[2], y, r)
             if lt[0] == "s":
+                if y[0] == "cast" and "__m" not in ty.decl(x[2]) and ty.scalar(y[3][2])[0] in "ipf" and (ty.sz(y[3][2]) or 99) < (ty.sz(x[2]) or 0):
+                    self.issue("part of a struct stored")      # `u = (union)v`, v narrower: retail writes v's bytes, the rest stays
+                    return ("*(%s)&%s = %s" % (self.pt(y[3][2]), self.p(l, 14), self.p(self.val(y[3]), 2)), 2, lt)
                 if ty.same(x[2], y[2]):
                     return ("%s = %s" % (l[0], self.p(r, 2)), 2, lt)
                 if self.lvalue(y):
