@@ -20,6 +20,8 @@ IDAS = os.environ.get("OPENMARE_IDA_LOCAL", os.path.join(os.environ.get("OPENMAR
 FILES = {"p3": "patrician3.exe", "sgl": "ddraw_dll.dll", "archiver": "archiver.dll", "aim": "aim.dll", "vto": "vto.dll", "schnell": "schnelltransfer.dll"}
 RUNS_AT = {"archiver": 0x05100000, "aim": 0x05140000, "vto": 0x05180000, "schnell": 0x05200000}      # where rhost maps them; the others: as linked
 
+PAD = re.compile(rb"(?:\xcc|\x90|\0|\x8d\x74\x26\0|\x8d\xb4\x26\0{4}|\x8d\xbc\x27\0{4}|\x8d\xa4\x24\0{4}|\x8d\x9b\0{4}|\x8d\x49\0|\x8b\xff|\x8d\x76\0|\x89\xf6|\x8d\xb6\0{4})*", re.S)      # what compilers fill with
+
 
 class Mod:
     def __init__(self, name):
@@ -77,9 +79,7 @@ class Mod:
             at = a
             for lo, hi, _va in [x for x in iv if a <= x[0] < a + sz] + [(a + sz, a + sz, 0)]:
                 if lo > at:
-                    q = at
-                    while q < lo and m[q - self.base] in (0xcc, 0x90, 0):
-                        q += 1
+                    q = at + len(PAD.match(bytes(m[at - self.base:lo - self.base])).group(0))
                     if q < lo:
                         self.nodes[-q].append((q, lo))
                 at = max(at, hi)
@@ -134,6 +134,8 @@ class Mod:
         for a in words:
             w = self.u32(a)
             if a not in inside and w >= self.base and self.is_code(w) and self.node(w) is not None:
+                if self.node(w) > 0 and self.node(w) != w:
+                    continue                          # into the middle of a function: a case of its own switch
                 self.free.append((a, self.node(w)))
         # a table in .rdata is constant: nobody calls through it who does not hold its address (or one shortly before it: an index that starts at 1)
         ro = [(s, s + n) for x, s, n, _f in self.secs if x == ".rdata"]
@@ -156,6 +158,17 @@ class Mod:
                 self.runs.append((lo, hi, [k for _a, k in r]))
         self.free = rest
 
+    def insns(self, a, z):
+        """where the instructions of a piece of code begin: two bytes look like a short jump too often"""
+        import capstone
+        md, out, at = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_32), set(), a
+        while at < z:
+            for x, n, _m, _o in md.disasm_lite(bytes(self.m[at - self.base:z - self.base]), at):
+                out.add(x)
+                at = x + n
+            at += 1
+        return out
+
     def refs(self, va):
         """addresses the bytes of a node hold or jump to"""
         out = set()
@@ -168,7 +181,7 @@ class Mod:
                         out.add(t)
                 if b[i] & 0xf0 == 0x70 or b[i] == 0xeb:
                     t = a + i + 2 + (b[i + 1] ^ 0x80) - 0x80
-                    if t in self.nodes or self.node(t) is not None and self.node(t) < 0:
+                    if (t in self.nodes or self.node(t) is not None and self.node(t) < 0) and a + i in self.insns(a, z):
                         out.add(t)
             if self.relocs is None:
                 lo, hi = self.base + 0x1000, self.base + len(self.m)
@@ -180,7 +193,9 @@ class Mod:
                 for r in self.relocs[bisect.bisect_left(self.relocs, a):bisect.bisect_left(self.relocs, z)]:
                     out.add(self.u32(r))
             i = bisect.bisect_left(self.starts, z)            # code that runs on into the next piece
-            if i < len(self.iv) and self.iv[i][0] == z and b and not re.search(rb"(\xc3|\xc2..|\xcc|\xe9....|\xeb.|\xff\x25....|\xff[\xe0-\xe7]|\xcb)$", bytes(b), re.S):
+            table = len(b) > 3 and self.is_code(struct.unpack("<I", re.sub(rb"[\x90\xcc]+$", b"", bytes(b))[-4:].rjust(4, b"\0"))[0])
+            if i < len(self.iv) and self.iv[i][0] == z and b and not table and not re.search(
+                    rb"(\xc3|\xc2..|\xcc|\xe9....|\xeb.|\xff\x25....|\xff[\xe0-\xe7]|\xcb)" + PAD.pattern + b"$", bytes(b[-40:]), re.S):
                 out.add(z)
         return out
 
