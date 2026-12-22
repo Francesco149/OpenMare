@@ -4,6 +4,7 @@
   python3 tools/port/lockstep.py run  --va VA[,VA..] | --module NAME[,..] | --all [-j N] [--force] [--runs N]
   python3 tools/port/lockstep.py show VA            the first divergence, both sides' last events, the C line
   python3 tools/port/lockstep.py causes [-n N]      results.tsv grouped by kind of divergence
+  python3 tools/port/lockstep.py publish            this checkout's rows to the shared results
   python3 tools/port/lockstep.py plant [-n N]       plant small bugs in functions that pass; are they caught?
      common: [--src DIR]  the generated sources (default: src/p3, or $OPENMARE_EPHE/lockstep/src while src/p3 has none)
 
@@ -14,10 +15,11 @@ arguments, `this`, the memory outside the frame at every call and at the return,
 registers, the x87 state, faults.  States that reach new blocks are kept; where a branch is missing, the compare in front of it is
 traced back to the memory cell, argument or call result it read, and that is set to the value that turns the branch.
 
-Results: $OPENMARE_EPHE/lockstep/results.tsv; evidence.json is keyed by the function's retail bytes + port object code + engine, so
-an unchanged function is not run again.  Nothing of it is ever committed.  See tools/port/README.md.
+Results: results.tsv and evidence.json in the work directory, one per checkout ($OPENMARE_EPHE/lockstep-work/..; --work); one run at a time
+holds it.  `publish` (or run --publish) copies the rows to $OPENMARE_EPHE/lockstep/results.tsv.  Evidence is keyed by the function's
+retail bytes + port object code + engine, so an unchanged function is not run again.  Nothing of it is ever committed.  See tools/port/README.md.
 """
-import argparse, collections, csv, hashlib, json, os, pickle, re, struct, subprocess, sys, threading, time
+import argparse, collections, csv, fcntl, hashlib, json, os, pickle, re, shutil, struct, subprocess, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -26,10 +28,11 @@ import memcap
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 EPHE = os.environ.get("OPENMARE_EPHE", "/mnt/ephemeral/openmare")
 IDA = os.path.join(os.environ.get("OPENMARE_IDA_LOCAL", os.path.join(EPHE, "decompiled-ida")), "p3")
-W = os.path.join(EPHE, "lockstep")
+SHARED = os.path.join(EPHE, "lockstep")                    # the venv and what was published on purpose; no run writes here
+W = os.environ.get("LOCKSTEP_WORK") or os.path.join(EPHE, "lockstep-work", "%s-%s" % (os.path.basename(ROOT), hashlib.sha1(os.path.realpath(ROOT).encode()).hexdigest()[:6]))
 EXE = os.environ.get("OPENMARE_P3_EXE", "/mnt/ephemeral/gog/Patrician 3/Patrician3.exe")
 HERE = os.path.join(ROOT, "tools", "port", "lockstep")
-UC = os.path.join(W, "venv", "lib")
+UC = os.path.join(SHARED, "venv", "lib")
 CC = "i686-w64-mingw32-gcc"
 CFLAGS = ("-std=gnu11 -O2 -fwrapv -fno-strict-aliasing -fno-delete-null-pointer-checks -mno-sse -mfpmath=387 -fexcess-precision=standard "
           "-frounding-math -fno-omit-frame-pointer -Wno-int-conversion -fwrapv-pointer").split()
@@ -38,6 +41,34 @@ XFLAGS = "-w -ffunction-sections -fdata-sections -fno-optimize-sibling-calls -fn
 PORT_BASE = 0x6b3d0000
 NATIVE = re.compile(r"^_*(ftol|allmul|alldiv|aulldiv|allrem|aullrem|allshl|allshr|aullshr|alloca_probe|chkstk|EH_prolog|LeadUp\d|LeadDown\d|CopyUp\d?|CopyDown\d?|UnwindUp\d|UnwindDown\d|CopyUnwind\w+|TrailUp\d|TrailDown\d)(_\d+)?$")
 STRFN = re.compile(r"^_*(memcpy|memmove|memset|memcmp|strlen|strcpy|strcat|strcmp|strncpy|strncmp|strncat|strchr|strrchr|strstr)(_\d+)?$")
+
+
+class Lock:
+    """one writer per directory; a second one refuses and names the first.  The kernel drops the lock when its holder dies"""
+    def __init__(self, d, what):
+        os.makedirs(d, exist_ok=True)
+        self.f = open(os.path.join(d, "lock"), "a+")
+        try:
+            fcntl.flock(self.f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            self.f.seek(0)
+            sys.exit("%s is in use by %s\nUse another directory (--work DIR or $LOCKSTEP_WORK) or wait." % (d, self.f.read().strip() or "an unknown process"))
+        self.f.truncate(0)
+        self.f.write("pid %d, %s, from %s, since %s\n" % (os.getpid(), what, ROOT, time.strftime("%F %T")))
+        self.f.flush()
+
+
+def put_dir(path, fill):
+    """a directory named after its contents: made aside, renamed into place, never changed again"""
+    if not os.path.isdir(path):
+        t = "%s.tmp%d" % (path, os.getpid())
+        os.makedirs(t)
+        fill(t)
+        try:
+            os.rename(t, path)
+        except OSError:              # somebody else made the same one
+            shutil.rmtree(t)
+    return path
 
 
 def sh(*a, **k):
@@ -109,14 +140,16 @@ def pe_sections():
 
 
 def meta():
-    """meta.txt, retail.img, info.pkl from the syntax trees and the exe (cached)"""
-    src = [os.path.join(IDA, f) for f in ("ctree.jsonl", "ctypes.json", "cglobals.json")] + [EXE, os.path.abspath(__file__)]
-    key = repr([(f, os.path.getmtime(f), os.path.getsize(f)) for f in src])
-    ip = os.path.join(W, "info.pkl")
-    if os.path.exists(ip):
-        i = pickle.load(open(ip, "rb"))
-        if i["key"] == key:
-            return i
+    """the directory with meta.txt, retail.img, info.pkl, made from the syntax trees and the exe, named after what it was made from"""
+    src = [os.path.join(IDA, f) for f in ("ctree.jsonl", "ctypes.json", "cglobals.json")] + [EXE]
+    key = hashlib.sha1((repr([(f, os.path.getmtime(f), os.path.getsize(f)) for f in src]) + open(os.path.abspath(__file__)).read()).encode()).hexdigest()[:12]
+    d = put_dir(os.path.join(W, "meta-" + key), lambda t: make_meta(src, key, t))
+    i = pickle.load(open(os.path.join(d, "info.pkl"), "rb"))
+    i["dir"] = d
+    return i
+
+
+def make_meta(src, key, out):
     T = json.load(open(src[1]))
     g = json.load(open(src[2]))
     tk = Tok(T)
@@ -127,7 +160,7 @@ def meta():
     img[:0x1000] = d[:0x1000]
     for nm, va, sz, b in secs:
         img[va - 0x400000:va - 0x400000 + len(b)] = b
-    open(os.path.join(W, "retail.img"), "wb").write(img)
+    open(os.path.join(out, "retail.img"), "wb").write(img)
     tx, da = s[".text"], s[".data"]
     L = ["X %x %x %x %x %x" % (tx[1], tx[1] + tx[2], da[1], (da[1] + da[2] + 0xfff) & ~0xfff, hi)]
     funcs, sites = {}, {}
@@ -200,8 +233,8 @@ def meta():
             w = ["%d %d" % (v["stk"] - a0[0] + 4, max(T[v["t"]]["sz"] if v["t"] >= 0 else 0, v["w"])) for v in lv if "stk" in v and v["n"] != "retaddr"]
             L.append("V %x %s" % (va, " ".join(w[:64])))
         if NATIVE.match(r["name"]) or STRFN.match(r["name"]):      # run for real on both sides, not logged
-            for c in ch:
-                L.append("N %x %x" % tuple(c))
+            for a, b in ch:                                        # labels inside memcpy are functions of their own to IDA, and leave holes
+                L.append("N %x %x" % (a, min([x for x in sorted(F) if x >= b][:1] + [b + 0x400])))
         o = va - 0x400000
         # `push ecx` in a prologue only makes room for a local: push the undefined edx instead, or `this` shows up in what nobody set
         q = o + (21 if re.match(rb"\x6a\xff\x68....\x64\xa1\0\0\0\0\x50\x64\x89\x25\0\0\0\0", img[o:o + 21], re.S) else 0)
@@ -233,11 +266,10 @@ def meta():
             t = struct.unpack_from("<I", img, o + 2)[0]
             if t in slots:
                 L.append("T %x %x" % (va, 0x73c50000 + 16 * slots[t]))
-    open(os.path.join(W, "meta.txt"), "w").write("\n".join(L) + "\n")
+    open(os.path.join(out, "meta.txt"), "w").write("\n".join(L) + "\n")
     rb = {va: hashlib.sha1(b"".join(bytes(img[a - 0x400000:b - 0x400000]) for a, b in f["chunks"])).hexdigest()[:16] for va, f in funcs.items()}
     i = {"key": key, "funcs": funcs, "bytes": rb, "sites": sites}
-    pickle.dump(i, open(ip, "wb"))
-    return i
+    pickle.dump(i, open(os.path.join(out, "info.pkl"), "wb"))
 
 
 # ---------------------------------------------------------------------------------------------------------------- the port's code
@@ -249,8 +281,7 @@ class Src:
             p = l.split("\t")
             if len(p) >= 2 and p[0] != "symbol":
                 self.syms[p[0]] = int(p[1], 16)
-        self.hdr = os.path.join(W, "hdr")
-        os.makedirs(self.hdr, exist_ok=True)
+        H = {}
         h = hashlib.sha1(" ".join(CFLAGS + XFLAGS).encode())
         for f in sorted(os.listdir(d)):
             if f.endswith(".h"):
@@ -261,11 +292,10 @@ class Src:
                     k = os.path.join(ROOT, os.path.normpath(os.path.join("src/p3", q)))
                     s = s.replace('"%s"' % q, '"%s"' % k)
                     h.update(open(k, "rb").read())
-                p = os.path.join(self.hdr, f)
-                if not os.path.exists(p) or open(p, encoding="utf-8").read() != s:
-                    open(p, "w", encoding="utf-8").write(s)
+                H[f] = s
                 h.update(s.encode())
         self.hk = h.hexdigest()
+        self.hdr = put_dir(os.path.join(W, "hdr-" + self.hk[:12]), lambda t: [open(os.path.join(t, f), "w", encoding="utf-8").write(x) for f, x in H.items()])
         self.mods = {}                   # module -> [(va, text)]
         self.where = {}
         for root, _, fs in os.walk(d):
@@ -298,7 +328,7 @@ def compile_unit(src, name, funcs, pre=PRE, g=False):
         return o, {int(k): v for k, v in json.load(open(o + ".err")).items()}
     bad = {}
     for _ in range(8):
-        c = o[:-2] + ".c"
+        c = "%s.%d.c" % (o[:-2], os.getpid())
         lines, start = pre.count("\n"), []
         with open(c, "w", encoding="utf-8") as f:
             f.write(pre)
@@ -308,7 +338,7 @@ def compile_unit(src, name, funcs, pre=PRE, g=False):
                 start.append((lines + 1, va))
                 f.write(t if t.endswith("\n") else t + "\n")
                 lines += t.count("\n") + (0 if t.endswith("\n") else 1)
-        r = sh(CC, *CFLAGS, *XFLAGS, *(["-g"] if g else []), "-I", src.hdr, "-c", c, "-o", o)
+        r = sh(CC, *CFLAGS, *XFLAGS, *(["-g"] if g else []), "-I", src.hdr, "-c", c, "-o", "%s.tmp%d" % (o, os.getpid()))
         if r.returncode == 0:
             break
         n = 0
@@ -324,9 +354,11 @@ def compile_unit(src, name, funcs, pre=PRE, g=False):
             for va, _t in funcs:
                 bad.setdefault(va, "compiler: " + r.stderr[-300:])
             break
-    json.dump(bad, open(o + ".err", "w"))
+    os.path.exists("%s.tmp%d" % (o, os.getpid())) and os.replace("%s.tmp%d" % (o, os.getpid()), o)
+    json.dump(bad, open("%s.err%d" % (o, os.getpid()), "w"))
+    os.replace("%s.err%d" % (o, os.getpid()), o + ".err")
+    os.path.exists(c) and os.remove(c)
     if not g:
-        os.path.exists(o[:-2] + ".c") and os.remove(o[:-2] + ".c")
         for f in os.listdir(od):         # older builds of the same unit
             if f.startswith(name + ".") and key not in f:
                 try:
@@ -458,21 +490,23 @@ def link(src, objs, out):
 
 
 def engine():
-    c, b = os.path.join(HERE, "engine.c"), os.path.join(W, "engine")
-    if not os.path.exists(b) or os.path.getmtime(b) < os.path.getmtime(c):
+    c = os.path.join(HERE, "engine.c")
+    h = hashlib.sha1(open(c, "rb").read()).hexdigest()[:12]
+    b = os.path.join(W, "engine-" + h)
+    if not os.path.exists(b):
         import glob
         u = glob.glob(os.path.join(UC, "python3*", "site-packages", "unicorn"))
         if not u:
-            sys.exit("no Unicorn: uv venv %s/venv && VIRTUAL_ENV=%s/venv uv pip install unicorn" % (W, W))
-        r = sh("gcc", "-O2", "-g", "-w", c, "-I", os.path.join(u[0], "include"), "-o", b + ".tmp", os.path.join(u[0], "lib", "libunicorn.a"), "-lcapstone", "-lpthread", "-lm")
+            sys.exit("no Unicorn: uv venv %s/venv && VIRTUAL_ENV=%s/venv uv pip install unicorn" % (SHARED, SHARED))
+        r = sh("gcc", "-O2", "-g", "-w", c, "-I", os.path.join(u[0], "include"), "-o", "%s.tmp%d" % (b, os.getpid()), os.path.join(u[0], "lib", "libunicorn.a"), "-lcapstone", "-lpthread", "-lm")
         if r.returncode:
             sys.exit(r.stderr)
-        os.replace(b + ".tmp", b)
-    return b, hashlib.sha1(open(c, "rb").read()).hexdigest()[:12]
+        os.replace("%s.tmp%d" % (b, os.getpid()), b)
+    return b, h
 
 
 # ---------------------------------------------------------------------------------------------------------------- running
-def drive(image, vas, j, runs=None, progress=True, timeout=60, save=None):
+def drive(info, image, vas, j, runs=None, progress=True, timeout=60, save=None):
     """j engines, each fed one address at a time; an engine that dies or hangs is replaced and its function marked"""
     b, _ = engine()
     q, res, lock, t0, again = collections.deque(vas), {}, threading.Lock(), time.time(), set()
@@ -488,7 +522,7 @@ def drive(image, vas, j, runs=None, progress=True, timeout=60, save=None):
             if p is not None and p.poll() is not None:       # it leaves when it has grown too big
                 p = None
             if p is None:
-                p = subprocess.Popen([b, W, image], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=env)
+                p = subprocess.Popen([b, info["dir"], image], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=env)
             tm = threading.Timer(timeout, p.kill)
             tm.start()
             try:
@@ -530,22 +564,40 @@ def modmap(src):
     return {va: m for m, (_, fl) in src.mods.items() for va, _t in fl}
 
 
-def merge(res, info, src, ek):
-    """results.tsv = everything known, one row per function"""
-    ep = os.path.join(W, "evidence.json")
+def merge(res, info, src, ek, d=None):
+    """add rows to the evidence in directory d (its lock is held); what is not in `res` stays.  results.tsv = the evidence as a table"""
+    d = d or W
+    ep = os.path.join(d, "evidence.json")
     ev = json.load(open(ep)) if os.path.exists(ep) else {}
-    ev = {k: r for k, r in ev.items() if ek in r.get("key", "") and int(k, 16) in src.where}      # what an older engine said is not evidence
-    ev.update({"%x" % va: r for va, r in res.items()})
-    json.dump(ev, open(ep + ".tmp", "w"))
-    os.replace(ep + ".tmp", ep)
+    ev.update({"%x" % va: dict(r, engine=r.get("engine", ek), root=r.get("root", ROOT)) for va, r in res.items()})
     mm = modmap(src)
-    with open(os.path.join(W, "results.tsv"), "w") as f:
-        f.write("va\tname\tmodule\tverdict\truns\tblocks_hit\tblocks\tkind\tretail_pc\tport_pc\tfirst_mismatch\tinsn\n")
+
+    def write(fn, f):
+        t = "%s.tmp%d" % (os.path.join(d, fn), os.getpid())
+        with open(t, "w") as o:
+            f(o)
+        os.replace(t, os.path.join(d, fn))
+
+    def table(f):
+        f.write("va\tname\tmodule\tverdict\truns\tblocks_hit\tblocks\tkind\tretail_pc\tport_pc\tfirst_mismatch\tinsn\tengine\n")
         for k in sorted(ev, key=lambda x: int(x, 16)):
             r, va = ev[k], int(k, 16)
             f.write("\t".join(str(x) for x in (k, info["funcs"].get(va, {}).get("name", "?"), mm.get(va, "?"), r["verdict"], r.get("runs", 0), r.get("hit", 0), r.get("total", 0), r.get("kind", ""),
-                    "%x" % r.get("rpc", 0), "%x" % r.get("ppc", 0), r.get("text") or r.get("why", ""), r.get("insn", ""))) + "\n")
+                    "%x" % r.get("rpc", 0), "%x" % r.get("ppc", 0), r.get("text") or r.get("why", ""), r.get("insn", ""), r["engine"])) + "\n")
+    write("evidence.json", lambda f: json.dump(ev, f))
+    write("results.tsv", table)
     return ev
+
+
+def cmd_publish(a, info=None, src=None):
+    """copy this directory's rows of the present engine to $OPENMARE_EPHE/lockstep, over the rows of the same functions there"""
+    info, src = info or meta(), src or Src(a.src)
+    ek = engine()[1]
+    rows = {int(k, 16): r for k, r in json.load(open(os.path.join(W, "evidence.json"))).items() if r.get("engine") == ek}
+    lk = Lock(SHARED, "lockstep.py publish")
+    merge(rows, info, src, ek, SHARED)
+    print("published %d rows to %s/results.tsv" % (len(rows), SHARED))
+    del lk
 
 
 def summary(rs):
@@ -561,7 +613,11 @@ def summary(rs):
 
 
 def cmd_run(a):
+    lk = Lock(W, "lockstep.py " + " ".join(sys.argv[1:]))
     info, src = meta(), Src(a.src)
+    for f in os.listdir(W):                                       # made from what is no longer there
+        if f.startswith(("meta-", "hdr-")) and f not in (os.path.basename(info["dir"]), os.path.basename(src.hdr)) and time.time() - os.path.getmtime(os.path.join(W, f)) > 86400:
+            shutil.rmtree(os.path.join(W, f))
     if a.va:
         vas = [int(x, 16) for x in a.va.split(",")]
         miss = [v for v in vas if v not in src.where]
@@ -597,7 +653,7 @@ def cmd_run(a):
             for v, x in rs.items():
                 x["key"] = keys[v]
             merge(rs, info, src, ek)
-        res = drive(image, [v for v in todo if v not in bad], a.j, a.runs, save=save)
+        res = drive(info, image, [v for v in todo if v not in bad], a.j, a.runs, save=save)
         for v in todo:
             if v in bad:
                 res[v] = {"va": v, "verdict": "unsupported", "why": "does not compile: " + bad[v]}
@@ -609,6 +665,8 @@ def cmd_run(a):
             for f in os.listdir(os.path.join(W, "obj")):
                 f.startswith(units[0][0]) and os.remove(os.path.join(W, "obj", f))
     ev = merge(res, info, src, ek)
+    if a.publish:
+        cmd_publish(a, info, src)
     if len(vas) <= 40:
         for v in vas:
             r = ev["%x" % v]
@@ -628,7 +686,7 @@ def cmd_show(a):
         image = os.path.join(W, "port%d.img" % os.getpid())
         L = link(src, [helpers(), o], image)
         env = dict(os.environ, **({"LS_RUNS": str(a.runs)} if a.runs else {}))
-        r = subprocess.run([engine()[0], W, image, "2" if a.l else "1"], input="%x\n" % va, capture_output=True, text=True, env=env)
+        r = subprocess.run([engine()[0], info["dir"], image, "2" if a.l else "1"], input="%x\n" % va, capture_output=True, text=True, env=env)
         out = r.stdout.strip().split("\n")
         res = json.loads(out[-1]) if out[-1:] and out[-1].startswith("{") else {}
         R, P = [l[2:] for l in out if l.startswith("R ")], [l[2:] for l in out if l.startswith("P ")]
@@ -693,6 +751,11 @@ def cmd_show(a):
 def cmd_causes(a):
     rows = list(csv.DictReader(open(os.path.join(W, "results.tsv")), delimiter="\t", quoting=csv.QUOTE_NONE))
     g = collections.defaultdict(list)
+    ek = engine()[1]
+    old = sum(r["engine"] != ek for r in rows)
+    if old:
+        print("%d rows of an older engine left out" % old)
+    rows = [r for r in rows if r["engine"] == ek]
     for r in rows:
         if r["verdict"] == "mismatch":
             t = re.sub(r"\b[0-9a-f]{5,8}\b", "#", r["first_mismatch"])
@@ -738,6 +801,7 @@ def mutants(text):
 
 def cmd_plant(a):
     import random
+    lk = Lock(W, "lockstep.py " + " ".join(sys.argv[1:]))
     info, src = meta(), Src(a.src)
     ev = json.load(open(os.path.join(W, "evidence.json")))
     rnd = random.Random(a.seed)
@@ -768,7 +832,7 @@ def cmd_plant(a):
         if h0 == h1:
             r = "no change in the code", None
         else:
-            x = drive(im, [va], 1, progress=False)[va]
+            x = drive(info, im, [va], 1, progress=False)[va]
             r = x["verdict"], x
         for f in (im, im + ".map"):
             os.remove(f)
@@ -807,10 +871,11 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = ap.add_subparsers(dest="cmd", required=True)
     d = os.path.join(ROOT, "src", "p3")
-    d = d if os.path.exists(os.path.join(d, "syms.tsv")) else os.path.join(W, "src")
-    for n in ("run", "show", "causes", "plant"):
+    d = d if os.path.exists(os.path.join(d, "syms.tsv")) else None
+    for n in ("run", "show", "causes", "plant", "publish"):
         p = sp.add_parser(n)
         p.add_argument("--src", default=d)
+        p.add_argument("--work", help="work directory (default: $LOCKSTEP_WORK, else one of this checkout's own under $OPENMARE_EPHE/lockstep-work)")
         p.add_argument("-j", type=int, default=4)
         p.add_argument("--runs", type=int, help="states per function (default 3000)")
         if n == "run":
@@ -820,6 +885,7 @@ def main():
             g.add_argument("--all", action="store_true")
             p.add_argument("--force", action="store_true", help="run again what the evidence covers")
             p.add_argument("--limit", type=int)
+            p.add_argument("--publish", action="store_true", help="copy the rows to $OPENMARE_EPHE/lockstep/results.tsv at the end")
         elif n == "show":
             p.add_argument("what", metavar="VA")
             p.add_argument("-n", type=int, default=20, help="events before the divergence")
@@ -827,13 +893,16 @@ def main():
             p.add_argument("-l", action="store_true", help="writes to locals too")
         elif n == "causes":
             p.add_argument("-n", type=int, default=40)
-        else:
+        elif n == "plant":
             p.add_argument("-n", type=int, default=60)
             p.add_argument("--per", type=int, default=5, help="at most this many of one kind")
             p.add_argument("--seed", type=int, default=1)
     a = ap.parse_args()
     memcap.hard(4000)                    # everything this starts included
     a.j = min(a.j, 4)
+    if a.work:
+        globals()["W"] = os.path.abspath(a.work)
+    a.src = a.src or os.path.join(W, "src")
     os.makedirs(W, exist_ok=True)
     globals()["cmd_" + a.cmd](a)
 

@@ -165,6 +165,7 @@ typedef struct { u64 key; u32 sz; } OutSz;
 static OutSz osz[2][256]; static int nosz[2];
 static u32 fk[256]; static int nfk;  /* constants the function compares with */
 static u32 fg[256]; static int nfg;  /* globals it reads */
+#define BUD(i) ((i)->seed % 8 == 5 ? 30000 : 4000)        /* blocks */
 static const Input *cur;
 static Ov ovh[128]; static u32 seed; static int nov;
 
@@ -216,9 +217,9 @@ static u32 gen(u64 key, u64 lk, int hint)
     u32 h = mix(seed ^ (u32)(key >> 32) * 0x1234567u, (u32)key), h2 = mix(h, 0x7777), v;
     const Learn *L = lfind(0, lk, 0);
     int kind = L && L->kind ? L->kind : hint;
-    if (L && L->nk && h % 100 < 45) { v = L->k[h2 % L->nk]; if (kind != F4 && kind != F8H) v += ((h2 >> 8) % 4 == 0) - ((h2 >> 10) % 4 == 0); }
+    if (L && L->nk && h % 100 < (kind == PTR ? 6 : 45)) { v = L->k[h2 % L->nk]; if (kind != F4 && kind != F8H) v += ((h2 >> 8) % 4 == 0) - ((h2 >> 10) % 4 == 0); }
     else switch (kind) {
-    case PTR: v = h % 100 < 93 ? aptr(h2) : 0; break;
+    case PTR: v = h % 100 < 93 || seed % 4 == 3 ? aptr(h2) : 0; break;
     case F4: v = f2b(pickf(h, h2)); break;
     case F8L: v = (u32)d2b(pickf(h, h2) * ((h >> 8) & 1 ? 1.0 : 1.1)); break;
     case F8H: { u32 g = mix(seed ^ (u32)((key - 4) >> 32) * 0x1234567u, (u32)(key - 4)); v = d2b(pickf(g, mix(g, 0x7777)) * ((g >> 8) & 1 ? 1.0 : 1.1)) >> 32; break; }
@@ -239,7 +240,8 @@ static u32 init_dword(u32 a)         /* the initial contents of an aligned dword
     if (a - DATA_LO < DATA_HI - DATA_LO) {
         u32 r; memcpy(&r, pristine + a - DATA_LO, 4);
         u32 h = mix(seed ^ 0x99, a) % 100;
-        int real = mix(seed, 0x33) % 5 == 0 || h < (r ? 60u : 15u);
+        int real = mix(seed, 0x33) % 5 == 0 || h < (r ? 60u : 15u); const Learn *L = lfind(0, a, 0);
+        if (!r && L && L->kind == PTR) real = 0;
         if (real) { u32 v = r; if (nov) { u32 g = gen(a, a, GEN); for (int i = 0; i < cur->n; i++) if (cur->ov[i].key == a) v = (v & ~cur->ov[i].mask) | (g & cur->ov[i].mask); } return v; }
         return gen(a, a, ghint(a));
     }
@@ -290,7 +292,7 @@ static Func *fn; static u32 entry;
 static int marked;                   /* values retail itself does not define */
 static int side, cmpmode /* 1 compare; 2 retail again with other garbage: mark what changes as undefined */, stopr, tracing, verbose; static u32 stoppc; static u64 nblk, budget; static u32 nmem; static u32 curpc, lastown;
 static u32 wl[ND], wlpc[ND]; static int nwl;           /* dword addresses written since the last event */
-static char unsup[200]; static int chkoob;
+static char unsup[200]; static int chkoob, plain;
 static u32 argtop, protoat;
 typedef struct { u32 k, gen, v, pc; u8 undef; } Sh;
 #define SHN (1 << 18)
@@ -741,6 +743,13 @@ static int run(uc_engine *u, uc_context *c, int sd, int cmp, const Input *in_, u
 /* ---------------------------------------------------------------- static analysis of the retail function */
 static void addk(u32 v) { if (nfk < 256) { for (int i = 0; i < nfk; i++) if (fk[i] == v) return; fk[nfk++] = v; } }
 static void addg(u32 a) { a &= ~3u; if (a - DATA_LO < DATA_HI - DATA_LO && nfg < 256) { for (int i = 0; i < nfg; i++) if (fg[i] == a) return; fg[nfg++] = a; } }
+static u32 (*chunkidx)[2]; static int nci;
+static void adopt(u32 t)             /* a jump into the middle of another function: its code from there on belongs to this one too */
+{
+    if (infn(t) || t - TEXT_LO >= TEXT_HI - TEXT_LO || tclass[t - IMG_LO] || func(t) || fn->nch >= 11) return;
+    if (!chunkidx) { chunkidx = calloc(nF * 12, 8); for (int i = 0; i < nF; i++) for (int k = 0; k < F[i].nch; k++) { chunkidx[nci][0] = F[i].ch[2 * k]; chunkidx[nci++][1] = F[i].ch[2 * k + 1]; } }
+    for (int i = 0; i < nci; i++) if (t - chunkidx[i][0] < chunkidx[i][1] - chunkidx[i][0]) { fn->ch[2 * fn->nch] = t; fn->ch[2 * fn->nch + 1] = chunkidx[i][1]; fn->nch++; return; }
+}
 static void analyse(void)
 {
     static u32 work[40000]; int nw = 0; cs_insn *ci = cs_malloc(CS);
@@ -767,7 +776,7 @@ static void analyse(void)
             }
             u32 next = a + ci->size;
             if (jmp) {
-                if (n->op[0].type == X86_OP_IMM) { n->tgt = (u32)n->op[0].imm; LEAD(n->tgt); }
+                if (n->op[0].type == X86_OP_IMM) { n->tgt = (u32)n->op[0].imm; adopt(n->tgt); LEAD(n->tgt); }
                 else if (n->op[0].type == X86_OP_MEM && n->op[0].mem.scale == 4 && njt < 256) {
                     u32 t = (u32)n->op[0].mem.disp; int k = 0; jt[njt] = t;
                     while (k < 1024 && t + 4 * k - TEXT_LO < TEXT_HI - TEXT_LO && infn(rd32(t + 4 * k)) && !inidx[t + 4 * k - TEXT_LO]) { LEAD(rd32(t + 4 * k)); k++; }
@@ -932,6 +941,7 @@ static void checkoob(const In *n, const u32 *r)
     }
     for (int i = 0; i < n->nop; i++) {
         const cs_x86_op *o = &n->op[i];
+        if (o->type == X86_OP_MEM && n->id != X86_INS_LEA && !o->mem.index && (o->mem.base == X86_REG_ESP || o->mem.base == X86_REG_EBP)) { u32 a = effaddr(o, r); if (a >= argtop && a < ESP0 + 128) plain = a - ESP0; }
         if (o->type != X86_OP_MEM || !o->mem.base || !o->mem.index || n->id == X86_INS_LEA) continue;
         u32 b = r[regno(o->mem.base, &f, &s) & 7], x = r[regno(o->mem.index, &f, &s) & 7] * o->mem.scale, d = (u32)o->mem.disp, v0, ea = b + x + d;
         if (isframe(b)) v0 = b + d; else if (isframe(x) && o->mem.scale == 1) v0 = x + d; else continue;
@@ -1044,7 +1054,7 @@ static int trace(const Input *i)
     base = *i; nsrc = 0; mtgen++; ftop = 8; axfp = 0; memset(&fl, 0, sizeof fl); memset(&fpc, 0, sizeof fpc); for (int k = 0; k < 8; k++) rt[k] = z0; memset(ft, 0, sizeof ft);
     tracing = 1; const Proto *pr = &fn->pr;
     for (int k = 0; k < 2; k++) if (pr->cc == 0x80 && !k || pr->cc == 0x70) { cur = i; seed = i->seed; rt[1 + k] = mksrc(K_REG | k, 0, 4, 0, 0); src[rt[1 + k].s[0]].v = 0x100; }
-    int r = run(UT, CT, 0, 0, i, 0, 4000);
+    int r = run(UT, CT, 0, 0, i, 0, BUD(i));
     tracing = 0;
     return r;
 }
@@ -1068,19 +1078,19 @@ static int judge(const Input *i, int r, int *newcov)
 {
     MM keep = mm;
     /* does retail itself depend on what nobody defined?  run it again with other garbage and leave out what changes */
-    run(UF, CF, 0, 0, i, 0, 4000); covclear(); marked = 0;
-    int d = run(UF, CF, 0, 2, i, 0x51a7, 8000);
+    run(UF, CF, 0, 0, i, 0, BUD(i)); covclear(); marked = 0;
+    int d = run(UF, CF, 0, 2, i, 0x51a7, 2 * BUD(i));
     if (d == ST_MM || d == ST_SMASH || (r == ST_OK) != (d == ST_OK)) { nundef++; return 0; }
     if (marked) {
-        run(UF, CF, 0, 2, i, 0x9c3b, 8000);       /* a byte may agree by chance */
+        run(UF, CF, 0, 2, i, 0x9c3b, 2 * BUD(i));       /* a byte may agree by chance */
         int c = run(UF, CF, 1, 1, i, 0, 100000);
-        if (c == ST_OK) { npass++; nundefp++; covclear(); run(UF, CF, 0, 0, i, 0, 4000); *newcov = covmerge(1); return 1; }
+        if (c == ST_OK) { npass++; nundefp++; covclear(); run(UF, CF, 0, 0, i, 0, BUD(i)); *newcov = covmerge(1); return 1; }
         if (mm.kind) keep = mm; else { nundef++; return 0; }
     }
-    chkoob = 1; oob = 0; run(UT, CT, 0, 0, i, 0, 6000); chkoob = 0;
+    chkoob = 1; oob = 0; run(UT, CT, 0, 0, i, 0, BUD(i) + 2000); chkoob = 0;
     if (oob) { nundef++; noob++; return 0; }
     if (!nosoft) {                   /* does it need the bytes a callee was only guessed to write? */
-        usedsoft = 0; run(UF, CF, 0, 0, i, 0, 4000);
+        usedsoft = 0; run(UF, CF, 0, 0, i, 0, BUD(i));
         if (usedsoft) { nosoft = 1; int v = judge(i, r, newcov); nosoft = 0; return v; }
     }
     int pu;
@@ -1095,10 +1105,11 @@ static int one(const Input *i, int *newcov)
 {
     *newcov = 0; nruns++;
     covclear();
-    int r = run(UF, CF, 0, 0, i, 0, 4000);
+    int r = run(UF, CF, 0, 0, i, 0, BUD(i));
     if (r == ST_UNSUP) return -2;
     if (r == ST_PROTO) {
         mm.kind = 0;
+        if (protoat < 0x10000) { chkoob = 1; plain = 0; run(UT, CT, 0, 0, i, 0, BUD(i) + 2000); chkoob = 0; if (!plain) { nsmash++; return 0; } protoat = plain; }      /* an array index gone too far is no argument */
         if (protoat > 0x10000) setmm(MM_PROTO, 0, 0, protoat - ESP0 - 4, fn->pr.pop, "retail pops %d bytes, its prototype %d", protoat - ESP0 - 4, fn->pr.pop);
         else setmm(MM_PROTO, 0, protoat, 0, 0, "retail uses argument bytes at +%d, its prototype ends at +%d", protoat - 4, argtop - ESP0 - 4);
         if (!first.kind) { first = mm; firstin = *i; memcpy(flearn, learn[0], sizeof flearn); fnosz = 0; }
@@ -1107,13 +1118,13 @@ static int one(const Input *i, int *newcov)
     if (r == ST_SMASH || r == ST_LOG) { nsmash++; return 0; }
     if (r == ST_BUDGET) {            /* both must be busy: compare what came before */
         nbud++;
-        int c = run(UF, CF, 1, 1, i, 0, 60000);
+        int c = run(UF, CF, 1, 1, i, 0, 15 * BUD(i));
         if (c == ST_MM && mm.kind != MM_EXTRA && mm.kind != MM_RET && mm.kind != MM_MISSING && mm.ev < nev) goto bad;
         return 0;
     }
     if (r == ST_FAULT || r == ST_WILD) {
         nfault++; int k = nev; u32 fkind = out.fk; Ev *e = &ev[nev]; memset(e, 0, sizeof *e); (void)fkind;
-        int c = run(UF, CF, 1, 1, i, 0, 60000);
+        int c = run(UF, CF, 1, 1, i, 0, 15 * BUD(i));
         if (c == ST_FAULT || c == ST_WILD) { if (cmpk >= k) { *newcov = covmerge(1); return 1; } if (mm.kind && mm.ev < k) goto bad; return 0; }
         if (c == ST_MM && mm.kind != MM_EXTRA && mm.kind != MM_MISSING && mm.kind != MM_RETMEM && mm.kind != MM_RET && mm.ev < nev) goto bad;
         return 0;
@@ -1172,11 +1183,11 @@ static void campaign(u32 va, int show)
     if (!unsup[0] && !strcmp(verdict, "unsupported")) snprintf(unsup, sizeof unsup, "no state returned within the budget (budget %d, frame overflow %d)", nbud, nsmash);
     if (first.kind) { memcpy(learn[0], flearn, sizeof flearn); memcpy(osz[0], fosz, sizeof fosz); nosz[0] = fnosz; }
     if (show && first.kind) {
-        verbose = show; run(UT, CT, 0, 0, &firstin, 0, 60000); verbose = 0; run(UT, CT, 0, 2, &firstin, 0x51a7, 60000); run(UT, CT, 0, 2, &firstin, 0x9c3b, 60000); verbose = show; run(UT, CT, 1, 1, &firstin, 0, 60000); verbose = 0;
+        verbose = show; run(UT, CT, 0, 0, &firstin, 0, 15 * BUD(&firstin)); verbose = 0; run(UT, CT, 0, 2, &firstin, 0x51a7, 15 * BUD(&firstin)); run(UT, CT, 0, 2, &firstin, 0x9c3b, 15 * BUD(&firstin)); verbose = show; run(UT, CT, 1, 1, &firstin, 0, 15 * BUD(&firstin)); verbose = 0;
         printf("== %s: %s\n", MMN[first.kind], first.txt);
     }
     if (first.kind && strcmp(verdict, "unsupported")) {                /* once more with the program counter of every write */
-        run(UT, CT, 0, 0, &firstin, 0, 60000); run(UT, CT, 0, 2, &firstin, 0x51a7, 60000); run(UT, CT, 0, 2, &firstin, 0x9c3b, 60000); run(UT, CT, 1, 1, &firstin, 0, 100000);
+        run(UT, CT, 0, 0, &firstin, 0, 15 * BUD(&firstin)); run(UT, CT, 0, 2, &firstin, 0x51a7, 15 * BUD(&firstin)); run(UT, CT, 0, 2, &firstin, 0x9c3b, 15 * BUD(&firstin)); run(UT, CT, 1, 1, &firstin, 0, 25 * BUD(&firstin));
         if (mm.kind == first.kind) { first.rpc = mm.rpc; first.ppc = mm.ppc; }
     }
     printf("{\"va\":%u,\"verdict\":\"%s\",\"runs\":%d,\"seeds\":%d,\"pass\":%d,\"undef\":%d,\"undefp\":%d,\"oob\":%d,\"budget\":%d,\"smash\":%d,\"fault\":%d,\"mm\":%d,\"hit\":%d,\"total\":%d", va, verdict, nruns, nseeds, npass, nundef, nundefp, noob, nbud, nsmash, nfault, nmm, ncov, nblkS);
