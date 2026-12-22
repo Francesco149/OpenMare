@@ -314,7 +314,8 @@ class Fn:
         walk(self.r["body"], None)
         self.esc = esc
         # read, never assigned: only a callee can have set it, through the address of a local below it (an out structure with a hole in it)
-        written = set()
+        written = self.written = set()
+        self.fpuflags = []       # (address, register, variable): C0, C2, C3 as a float compare sets them
 
         def writes(n):
             if isinstance(n, list):
@@ -324,6 +325,8 @@ class Fn:
                         x = (x[4] or [None])[0] if x[0] == "call" else x[3]
                     if isinstance(x, list) and x and x[0] == "var":
                         written.add(x[3])
+                        if self.lv[x[3]].get("reg") in (181, 182, 183) and n[0] == "asg":
+                            self.fpuflags.append((n[1], self.lv[x[3]]["reg"], x[3]))
                 for c in n:
                     writes(c)
         writes(self.r["body"])
@@ -565,6 +568,8 @@ class Fn:
                     return (self.var(i), 16, ("a", 4, 1))
                 return ("(%s)&%s" % (ty.decl(ti), self.var(i)), 14, nt)
             t = ty.scalar(self.lv[i]["t"])
+            if self.lv[i].get("reg") == 40 and self.lv[i]["w"] == 2 and i not in self.written:
+                return (self.fpusw(ea), 16, ("i", 2, 1))
             if not ty.same(ti, self.lv[i]["t"]) and ti >= 0 and ty.k(ti) != "arr" and ty.sz(ti) != ty.sz(self.lv[i]["t"]):
                 return ("*(%s)&%s" % (self.pt(ti), self.var(i)), 14, nt)
             return (self.var(i), 16, t)
@@ -640,6 +645,20 @@ class Fn:
             return (cid(e[3]), 16, INT)
         self.issue("op", op)
         return ("/* ? %s */ 0" % op, 16, INT)
+
+    def fpusw(self, ea):
+        """the x87 status word, which the tree reads as a variable nobody sets when code stands between the compare and `fnstsw`:
+        built from the flags the last compare before it did set"""
+        f = {}
+        for a, reg, v in sorted(self.fpuflags):
+            if a and a <= ea:
+                f[reg] = (a, v)
+        last = max([a for a, _ in f.values()] or [0])
+        f = {reg: self.var(v) for reg, (a, v) in f.items() if last - a < 16}
+        if not f:
+            self.issue("x87 flags lost", hex(ea))
+            return "0"
+        return "X87_SW(%s, %s, %s)" % (f.get(181, "0"), f.get(182, "0"), f.get(183, "0"))
 
     def pt(self, ti):
         """the type `pointer to ti`"""
