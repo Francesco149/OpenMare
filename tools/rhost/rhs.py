@@ -49,7 +49,14 @@ class Dump:
     def is_string(self, va):
         """does a std::string with a buffer start here?  (Its characters are followed by a 0; an empty one could be anything)"""
         p, n, cap = (self.word(va + 4 * k) for k in (1, 2, 3))
+        if not (p or n or cap):
+            return self.word(va - 4) in (0x1f, 0x3f)      # {?, 0, 0, 0} right behind a string: an empty one
         return 0x20000000 <= p < 0x58000000 and n <= cap < 0x1000000 and not self.word((p + n) & ~3) >> 8 * ((p + n) & 3) & 0xff
+
+    def is_view_z(self, va):
+        """the third word of a view's position (+0x1c), and a scroll button's copy of it (+0xf4, 0x46cd60): the engine moves positions as
+        12 bytes, and callers that set x and y only leave what was on their stack in it (retail's: a return address)"""
+        return 0x66c000 <= self.word(va - 0x1c) < 0x6b0000 or self.word(va - 0xf4) == 0x66e950
 
     @staticmethod
     def region(va):
@@ -62,7 +69,7 @@ class Dump:
         return "arena"
 
 
-RESIDUE = ("volatile-addr", "handle", "stack-ptr", "string-byte")     # says nothing about what the code did
+RESIDUE = ("volatile-addr", "handle", "stack-ptr", "string-byte", "view-z")     # says nothing about what the code did
 
 
 def classify(da, db, va, a, b):
@@ -72,6 +79,8 @@ def classify(da, db, va, a, b):
         return "stack-ptr"      # an address in retail's main stack: moves with the size of the frames below it
     if (a ^ b) < 0x100 and a < 0x50000000 and da.is_string(va) and db.is_string(va):
         return "string-byte"    # MSVC6's std::string {allocator (1 byte, never set), pointer, length, capacity}: a stack leftover
+    if (is_det(a) or is_det(b)) and da.is_view_z(va) and db.is_view_z(va):      # an address is no depth
+        return "view-z"
     if a in da.handles and b in db.handles:
         return "handle"         # session-numbered HWND / HMENU / HDC / GDI object: masked by address
     ea, eb = da.is_ext(a), db.is_ext(b)
