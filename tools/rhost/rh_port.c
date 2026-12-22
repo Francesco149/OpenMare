@@ -407,6 +407,12 @@ static int entry_fits(uint32_t va)
 }
 
 /* a module is in memory: its replaced entries get their jmps, the references to its redirected functions move */
+int rh_port_owned(int i, uint32_t *lo, uint32_t *hi)      /* the i-th range rhost took over */
+{
+    if (i < 0 || i >= (int)(sizeof OWNED / sizeof *OWNED)) return 0;
+    *lo = OWNED[i].lo; *hi = OWNED[i].hi;
+    return 1;
+}
 static int g_ready;
 static void apply(mt_t *m)
 {

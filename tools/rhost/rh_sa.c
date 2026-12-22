@@ -29,6 +29,12 @@ static LONG CALLBACK sa_veh(EXCEPTION_POINTERS *e)
     uint32_t at = (uint32_t)(uintptr_t)e->ExceptionRecord->ExceptionAddress, x = e->ExceptionRecord->ExceptionCode;
     rh_mod_t *m = rh_mod_by_addr(at);
     if (x == EXCEPTION_BREAKPOINT && m && !m->wrapper) {
+        prow_t *r = rh_port_row_of(at);
+        if (r && r->mode == PM_REPLACE && r->run) {        /* too short for a jmp (another function follows at once): the trap leads to the port */
+            if (!r->calls++) rh_log("STANDALONE trap entry: %08x (%s)\n", at, r->name);
+            e->ContextRecord->Eip = (uint32_t)(uintptr_t)r->run;
+            return EXCEPTION_CONTINUE_EXECUTION;
+        }
         uint32_t start, ret = *(uint32_t *)(uintptr_t)e->ContextRecord->Esp;
         const char *fn = rh_func_name(at, &start);
         rh_log("STANDALONE-HIT reached retail code at %08x (%s%s) [esp]=%08x caller=%s (%s) frame=%u\n", at, fn,
@@ -40,48 +46,94 @@ static LONG CALLBACK sa_veh(EXCEPTION_POINTERS *e)
 /* --standalone-all: the game DLLs' code too — INT3 but for their rows' jmps (at every map; a DLL whose CRT is not ported ends the
  * run in its DllMain). ASSEG and the like (writable code sections) count as code. */
 static int g_sealed;
+/* --sa-keep VA,VA,A-B,..: retail code that stays (a function: up to the next one, its jump tables included). What passes with a list
+ * proves the list complete: every other byte of code is INT3. The ranges rhost took over (OWNED) stay too. */
+typedef struct { uint32_t lo, hi; } kr_t;
+static kr_t g_keep[1024]; static int g_nkeep = -1;
+static void keep_load(void)
+{
+    uint32_t lo, hi;
+    if (g_nkeep >= 0) return;
+    g_nkeep = 0;
+    while (g_nkeep < 1000 && rh_port_owned(g_nkeep, &lo, &hi)) g_keep[g_nkeep++] = (kr_t){ lo, hi };
+    int own = g_nkeep, nf = rh_func_count();
+    for (const char *p = O.sa_keep; p && *p && g_nkeep < 1024; p++) {
+        char *e;
+        lo = hi = strtoul(p, &e, 16);
+        if (*e == '-') hi = strtoul(e + 1, &e, 16);
+        else for (int i = 0; i < nf; i++) {
+            uint32_t v, sz; const char *n;
+            rh_func_at(i, &v, &sz, &n);
+            if (v > lo) { hi = v; break; }
+            if (v == lo) hi = lo + sz;
+        }
+        if (hi > lo) g_keep[g_nkeep++] = (kr_t){ lo, hi }; else rh_fatal("--sa-keep: %08x?", lo);
+        p = e;
+        if (!*p) break;
+    }
+    rh_log("STANDALONE: %d ranges of retail code stay: %d that rhost owns, %d named by --sa-keep\n", g_nkeep, own, g_nkeep - own);
+}
+/* fill [lo, lo+sz) with INT3 but for the kept ranges; returns the bytes kept */
+static uint32_t fill(uint32_t lo, uint32_t sz)
+{
+    uint32_t kept = 0;
+    uint8_t *was = malloc(sz);
+    memcpy(was, (void *)(uintptr_t)lo, sz);
+    memset((void *)(uintptr_t)lo, 0xCC, sz);
+    for (int i = 0; i < g_nkeep; i++) {
+        uint32_t a = g_keep[i].lo > lo ? g_keep[i].lo : lo, b = g_keep[i].hi < lo + sz ? g_keep[i].hi : lo + sz;
+        if (a < b) { memcpy((void *)(uintptr_t)a, was + (a - lo), b - a); kept += b - a; }
+    }
+    free(was);
+    return kept;
+}
 static void sv_arm(uint32_t lo, uint32_t hi, const char *what);
 void rh_sa_on_map(const rh_mod_t *m)
 {
     if (O.survey && !m->wrapper) sv_arm(m->base, m->base + m->size, m->name);     /* before the survey is set up: no functions yet */
     if (O.standalone < 2 || m->is_exe || m->wrapper || (!g_sealed && !g_frame && !rh_scrub_thunks())) return;
+    int ours = 0;
+    for (int k = 0; k < g_nprow && !ours; k++) ours = g_prow[k].va - m->base < m->size;
+    if (!ours) { rh_log("STANDALONE not sealed: %s: no module of the port (third-party, or not emitted yet)\n", m->name); return; }
     IMAGE_NT_HEADERS32 *nt = (void *)(uintptr_t)(m->base + ((IMAGE_DOS_HEADER *)(uintptr_t)m->base)->e_lfanew);
     IMAGE_SECTION_HEADER *s = IMAGE_FIRST_SECTION(nt);
-    uint32_t code = 0; int rows = 0;
+    uint32_t code = 0, kept = 0; int rows = 0;
+    keep_load();
     for (int i = 0; i < nt->FileHeader.NumberOfSections; i++) {
         if (!(s[i].Characteristics & (IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_EXECUTE))) continue;
         uint32_t lo = m->base + s[i].VirtualAddress, sz = s[i].Misc.VirtualSize;
-        static uint8_t keep[8192][5]; int n = 0;
-        for (int k = 0; k < g_nprow && n < 8192; k++) if (g_prow[k].mode == PM_REPLACE && g_prow[k].va - lo < sz && G8(g_prow[k].va) == 0xE9) memcpy(keep[n++], (void *)(uintptr_t)g_prow[k].va, 5);
-        int q = 0; static uint32_t kva[8192];
+        static uint8_t keep[16384][5]; int n = 0;
+        for (int k = 0; k < g_nprow && n < 16384; k++) if (g_prow[k].mode == PM_REPLACE && g_prow[k].va - lo < sz && G8(g_prow[k].va) == 0xE9) memcpy(keep[n++], (void *)(uintptr_t)g_prow[k].va, 5);
+        int q = 0; static uint32_t kva[16384];
         for (int k = 0; k < g_nprow && q < n; k++) if (g_prow[k].mode == PM_REPLACE && g_prow[k].va - lo < sz && G8(g_prow[k].va) == 0xE9) kva[q++] = g_prow[k].va;
-        memset((void *)(uintptr_t)lo, 0xCC, sz);
+        kept += fill(lo, sz);
         for (int k = 0; k < n; k++) memcpy((void *)(uintptr_t)kva[k], keep[k], 5);
         code += sz; rows += n;
     }
-    rh_log("STANDALONE sealed: %s, %u bytes of code, %d row jmps\n", m->name, code, rows);
+    rh_log("STANDALONE sealed: %s, %u bytes of code, %d row jmps, %u bytes stay retail's\n", m->name, code, rows, kept);
 }
 static void seal(void)
 {
-    static uint8_t keep[8192][6]; static uint32_t kva[8192]; int n = 0;
-    for (int i = 0; i < g_nprow && n < 8190; i++)
+    static uint8_t keep[16384][6]; static uint32_t kva[16384]; int n = 0;
+    for (int i = 0; i < g_nprow && n < 16380; i++)
         if (g_prow[i].mode == PM_REPLACE && G8(g_prow[i].va) == 0xE9) { kva[n] = g_prow[i].va; memcpy(keep[n++], (void *)(uintptr_t)g_prow[i].va, 5); }
     int rows = n;
     g_sealed = 1;
     kva[n] = VA_SWAP_THUNK; memcpy(keep[n++], (void *)(uintptr_t)VA_SWAP_THUNK, 5);
     IMAGE_NT_HEADERS32 *nt = (void *)(RT_IMG_LO + ((IMAGE_DOS_HEADER *)(uintptr_t)RT_IMG_LO)->e_lfanew);
     IMAGE_SECTION_HEADER *s = IMAGE_FIRST_SECTION(nt);
-    uint32_t code = 0; DWORD old;
+    uint32_t code = 0, kept = 0; DWORD old;
+    keep_load();
     for (int i = 0; i < nt->FileHeader.NumberOfSections; i++) {
         void *p = (void *)(uintptr_t)(RT_IMG_LO + s[i].VirtualAddress);
-        if (s[i].Characteristics & (IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_EXECUTE)) { memset(p, 0xCC, s[i].Misc.VirtualSize); code += s[i].Misc.VirtualSize; }
+        if (s[i].Characteristics & (IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_EXECUTE)) { kept += fill((uint32_t)(uintptr_t)p, s[i].Misc.VirtualSize); code += s[i].Misc.VirtualSize; }
         else VirtualProtect(p, s[i].Misc.VirtualSize, PAGE_READWRITE, &old);
     }
     for (int i = 0; i < n; i++) memcpy((void *)(uintptr_t)kva[i], keep[i], 5);
     uint32_t cc = 0;
     for (uint32_t a = RT_TEXT_LO; a < RT_TEXT_LO + RT_TEXT_SZ; a++) cc += G8(a) == 0xCC;
     AddVectoredExceptionHandler(1, sa_veh);
-    rh_log("STANDALONE sealed: %u bytes of code sections, %u are INT3, %d row jmps + the present's; the game DLLs' code is %s\n", code, cc, rows,
+    rh_log("STANDALONE sealed: %u bytes of code sections, %u are INT3, %d row jmps + the present's, %u bytes stay; the game DLLs' code is %s\n", code, cc, rows, kept,
            O.standalone > 1 ? "sealed as well" : "still retail's (--standalone-all seals it)");
 }
 

@@ -98,7 +98,7 @@ DLL_COLS = ["functions", "code bytes", "emitted", "compared in shadow", "… cle
 
 
 def dll_counts(target, ev):
-    """[emitted, compared, clean, clean under replace] of a DLL's module (src/<target>); None without its sources"""
+    """[emitted, compared, clean, clean under replace] of a DLL's own code (src/<target>); None without its sources"""
     src = SRC / target
     if not (src / "port_rows.inc").exists():
         return None
@@ -106,7 +106,8 @@ def dll_counts(target, ev):
         k = keys.keys(str(src))
     except (OSError, RuntimeError):
         return None
-    rows = rows_of(src / "port_rows.inc")
+    lib = re.search(r'"%s", 0x\w+u, 0x\w+u, (0x\w+?)u' % target, (REPO / "tools" / "rhost" / "rh_port.c").read_text())
+    rows = {va for va in rows_of(src / "port_rows.inc") if va < int(lib[1], 16)}         # without its static MFC / CRT (emit.py --hi)
     good = lambda va, col, kc: ev.get(va, {}).get(col) if k.get(va) and ev.get(va, {}).get(kc) == k[va] else ""
     sh = [good(va, "shadow", "shadow_key") for va in rows]
     return [len(rows), sum(s in ("clean", "diverged") for s in sh), sh.count("clean"), sum(good(va, "replace", "replace_key") == "clean" for va in rows)]

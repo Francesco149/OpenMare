@@ -33,6 +33,7 @@
  *   --port SPEC       src/p3's port functions: replace:all, shadow:all, names, VAs, ranges, @file, !exclusions (rh_port.c);
  *                     default: <rundir>\port.txt when it exists
  *   --standalone      the exe's code is INT3 but for the replaced rows; reaching retail code is reported and ends the run (rh_sa.c)
+ *   --standalone-all  the game DLLs' code too; --sa-keep VA,A-B,..: what stays retail's all the same (a list a run passes with is complete)
  *   --standalone-survey [--survey-cap N]   every unported function reached, with its callers → survey.txt
  *   --coverage F      first-hit coverage over the hex VAs in F → <rundir>\coverage.txt
  *   --watch VA[,VA]   dwords appended to each status line
@@ -1028,9 +1029,10 @@ static void parse(int argc, char **argv)
         else if (!strcmp(a, "--tail")) O.tail = strtoul(ARG(), 0, 0);
         else if (!strcmp(a, "--hook")) O.hooks = ARG();
         else if (!strcmp(a, "--port")) O.port = ARG();
-        else if (!strcmp(a, "--standalone")) O.standalone = 1;
-        else if (!strcmp(a, "--standalone-all")) O.standalone = 2;
+        else if (!strcmp(a, "--standalone")) O.standalone |= 1;
+        else if (!strcmp(a, "--standalone-all")) O.standalone |= 2;
         else if (!strcmp(a, "--standalone-survey")) O.survey = 1;
+        else if (!strcmp(a, "--sa-keep")) O.sa_keep = ARG();
         else if (!strcmp(a, "--survey-cap")) O.survey_cap = strtoul(ARG(), 0, 0);
         else if (!strcmp(a, "--oracle")) O.oracle = ARG();
         else if (!strcmp(a, "--coverage")) O.coverage = ARG();
