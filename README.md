@@ -24,8 +24,11 @@ that.
 - **Checked so far:** in 12 recorded games, 2,595 of these functions were run
   side by side with the original on identical state, 137,306 times in all.
   2,453 matched every time; 142 differed at least once and are being fixed.
+- **Checked a second way:** 6,469 functions gave the same results as the original's
+  machine code on made-up inputs in an emulator.
 - **Not checked yet:** everything those recordings don't reach, and the whole
-  engine running on its own instead of beside the original.
+  engine running on its own. The game does boot with 742 of the checked functions
+  running instead of the original's; a new game does not get past its start yet.
 - **Also translated, not run yet:** the renderer, archive, image and video DLLs,
   and the C runtime inside the exe.
 
@@ -47,7 +50,7 @@ that.
    function can run beside the original (the memory and results of both are compared) or
    instead of it (the whole game must end in the same state).
 4. **Playing for coverage.** 94 recorded games reach functions that hold about
-   85% of the engine's code. AI agents play the game through a small command-line
+   83% of the engine's code. AI agents play the game through a small command-line
    driver ([`tools/drive`](tools/drive/README.md)) to reach the rest; the
    [coverage matrix](docs/game/coverage-matrix.md) lists what has never been
    tried.

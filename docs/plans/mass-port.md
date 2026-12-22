@@ -18,8 +18,7 @@ spent most of their fixes on what text loses: types, `this`, stack layout, signe
    - signedness, widths and float roundings from the tree's operators, never guessed; stack neighbours an address can reach
      laid out as retail has them;
    - retail data read in place at its VA (rhost and the standalone map the data sections there); no retail string or table in `src/`.
-3. **The knowledge base `kb/`** (committed, ours): `names.tsv` (functions, globals: name, one-line doc), `types.h` (structs, enums), `modules.tsv` (VA range → module),
-   `locals.tsv`, `notes/` (longer comments per function). Names and comments apply without IDA; new struct types need one `ida.py ctree` run.
+3. **The knowledge base `kb/`** (committed, ours): `names.tsv` (functions, globals: name, one-line doc), `types.h` (structs, enums), `modules.tsv` (VA range → module), `layout.tsv`, `this.tsv`, `notcode.tsv`: see `kb/README.md`. Names and comments apply without IDA; new struct types need one `ida.py ctree` run.
    **Documenting = editing `kb/` and regenerating**: it cannot change behaviour unnoticed (the gate runs again).
 4. **By hand** where the tree is not enough (inline asm, register calling conventions, exceptions): `src/p3/manual/*.c`; a VA defined there is skipped by the emitter.
 
@@ -37,19 +36,22 @@ until the generated function at the same VA passes the same scenarios; then they
 (`openmare.exe`: sgl.c, menu.c, view.c …) is legacy: the product is the standalone.
 
 ## Order (2026-12-22)
-1. ☑ Export + emitter: 7,101 engine functions compile and link, typed from `kb/` (26 stay retail: a misjudged stack; `emit.py` lists them).
+1. ☑ Export + emitter: 7,101 engine functions compile and link, typed from `kb/` (26 stay retail: a misjudged stack; `emit.py` lists them; 4 more have no tree at all).
    With `--hi 670000` the static MFC / CRT tail comes along: 8,648 functions, 0 compile errors, 75 held back (assembly helpers and misjudged stacks).
    The held-back ones: branch `ctree` (pops of pointer calls inferred, `asm_list.tsv` = what needs a hand).
 2. ☑ rhost: port table, replace by entry patch, `verify --port shadow:all` → ports.tsv, `corpus --port`, `hookbisect`, standalone skeleton (`tools/rhost/README.md`).
    Next: port rows for the DLLs, rebased to rhost's places.
-3. ◐ shadow:all → causes fixed in the emitter / `kb/`; then hybrid = pure, scenario by scenario. 2026-12-22, 12 scenarios, 137,306 compares: 3,061 functions
+3. ◐ shadow:all → causes fixed in the emitter / `kb/`; then hybrid = pure in frames, rng, pixels and saves, scenario by scenario
+   (`state_sem` cannot be equal: uninitialized stack bytes copied to the heap; `hookbisect --on status|frame|rng|fb` names the breaker). 2026-12-22, 12 scenarios, 137,306 compares: 3,061 functions
    reached, 2,595 compared, **2,453 clean, 142 diverged** (branch `triage`: constructors decompiled as void, variadic calls short of arguments), 466 reached but not compared.
+   First hybrid, 2026-12-22 (wine): rh-boot with 742 of the clean functions instead of retail's ends with the same frame, rng and pixels; rh-newgame (1,842) quits at frame 390.
 4. ◐ `tools/port/lockstep.py` (branch `lockstep`): every function against retail's code in an emulator, no game state needed.
 5. ◐ The same pipeline for `ddraw_Dll.dll` (SGL: 2,650 functions emitted, 90 held back), Archiver (878 / 24), AIM (438 / 17), Vto (703 / 26): exported, emitted, compile but for
    3 missing helpers; not linked or run anywhere yet. SchnellTransfer: not exported yet. Third-party DLLs (Miles `mss32`, Intel
    JPEG `ijl11`, Bink) load as the game loads them.
 6. ☐ `--standalone`, the proof (`prove_no_retail_code.py`), the product exe on real DirectDraw.
-7. ☐ Documentation passes per subsystem through `kb/`, format specs in `docs/formats/`; `STATUS.md` / ledger counted from `port_rows.inc` + shadow evidence.
+7. ◐ `STATUS.md` / ledger are counted from `docs/port-evidence.tsv` (`tools/port/evidence.py add BATCHDIR` after every batch; a changed function loses its evidence).
+   ☐ Documentation passes per subsystem through `kb/`, format specs in `docs/formats/`.
 
 ## Commands
 ```sh
