@@ -172,7 +172,7 @@ void *rh_export(rh_mod_t *m, const char *name)
         HMODULE h = LoadLibraryA(fw);
         return h ? (void *)GetProcAddress(h, dot + 1) : NULL;
     }
-    return b + rva;
+    return (void *)(uintptr_t)rh_port_export((uint32_t)(uintptr_t)(b + rva));
 }
 
 static rh_mod_t *map_module(const char *name, uint32_t slot);
@@ -303,6 +303,8 @@ static rh_mod_t *map_module(const char *name, uint32_t slot)
     if (g_frame || rh_scrub_thunks()) rh_scrub_iat();   /* a runtime map (the SGL): its external calls on the system stack from its DllMain on */
     if (O.coverage) rh_cov_on_map(m->text_lo, m->text_hi);
     rh_uninit_on_map(m);   /* a module mapped at run time (the SGL's re-map): its CRT's small blocks too */
+    rh_port_on_map(m);     /* --port: its rows (the SGL is mapped twice) */
+    rh_sa_on_map(m);       /* --standalone-all */
     rh_live_on_map(m);     /* --live: the SGL's text-draw call sites */
     rh_log("rh_load: %s at %08x+%x (%s%s) imports %d resolved, %d unresolved\n", name, slot, sz,
            slot == ib ? "preferred base" : "relocated", m->is_exe ? ", exe" : "", m->n_resolved, m->n_unresolved);

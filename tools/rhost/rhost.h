@@ -145,6 +145,8 @@ void rh_heap_meta_restore(void *m);
 void rh_heap_meta_free(void *m);
 void *rh_arena_alloc(uint32_t n, int zero);   /* host-side allocations on retail's behalf (Miles buffers) */
 void rh_arena_free(void *p);
+void rh_heap_commit_mark(uint32_t m[2]);
+void rh_heap_commit_back(const uint32_t m[2]);
 int  rh_heap_watch_ranges(uint32_t (*out)[2], int max);   /* the arena's regions up to their tops (MEM_WRITE_WATCH memory) */
 uint32_t rh_arena_size(const void *p);   /* a live arena block's requested size, 0 if p is not one */
 
@@ -318,6 +320,9 @@ int  rh_fb_hash(uint64_t *out);
 int  rh_port_wants_shadow(void);
 int  rh_port_active(void);
 void rh_port_install(void);
+void rh_port_on_map(const rh_mod_t *m);
+uint32_t rh_port_export(uint32_t va);
+void rh_sa_on_map(const rh_mod_t *m);
 void rh_port_report(void);
 int  rh_port_stub_in(uint32_t v);
 void rh_entry_jmp(uint32_t va, const void *to, int len);   /* rhost.c */

@@ -1381,13 +1381,16 @@ def struct_defs(db, need):
     return fwd, out, ty.blobs
 
 
+LIB = {"p3": 0x630000, "sgl": 0x502fc81}       # (sgl: then its CRT / MFC, and ASSEG 0x508d000, hand-written assembler)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--target", default="p3")
     ap.add_argument("--only")
     ap.add_argument("--out")
     ap.add_argument("--stdout", action="store_true")
-    ap.add_argument("--hi", default="630000", help="emit functions below this address")
+    ap.add_argument("--hi", help="emit functions below this address (default: where the target's static MFC / CRT begins)")
     ap.add_argument("-j", type=int, default=6)
     a = ap.parse_args()
     global _DB
@@ -1399,7 +1402,7 @@ def main():
         for fn in os.listdir(md):
             if fn.endswith(".c"):
                 manual |= {int(x, 16) for x in re.findall(r"^PORT_MANUAL\(0x([0-9a-fA-F]+)\)", open(os.path.join(md, fn)).read(), re.M)}
-    hi = int(a.hi, 16)
+    hi = int(a.hi, 16) if a.hi else LIB.get(a.target, 1 << 32)
     vas = [va for va, r in db.F.items() if r["has"] and va < hi and va not in manual]
     if a.only:
         sel = set()

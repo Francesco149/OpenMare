@@ -390,6 +390,19 @@ void rh_heap_install(void)
     iat_override("GlobalSize", my_GlobalSize);
 }
 
+/* rh_shx.c: what the port's run alone committed (a wild size: +240 MB once) goes back, or every later compare scans it and the
+ * state's ranges are no longer retail's */
+void rh_heap_commit_mark(uint32_t m[2]) { m[0] = R_SMALL.committed; m[1] = R_LARGE.committed; }
+void rh_heap_commit_back(const uint32_t m[2])
+{
+    region_t *R[] = { &R_SMALL, &R_LARGE };
+    for (int i = 0; i < 2; i++)
+        if (R[i]->committed > m[i]) {
+            VirtualFree((void *)(uintptr_t)m[i], R[i]->committed - m[i], MEM_DECOMMIT);
+            uint32_t hi = R[i]->committed; R[i]->committed = m[i];
+            rh_snap_decommitted(m[i], hi);
+        }
+}
 int rh_heap_watch_ranges(uint32_t (*out)[2], int max)
 {
     const region_t *R[] = { &R_SMALL, &R_LARGE, &R_VREG };
