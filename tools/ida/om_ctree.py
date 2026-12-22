@@ -48,21 +48,6 @@ if O.get("types"):
     txt = open(O["types"], encoding="utf-8").read()
     n = ida_typeinf.parse_decls(None, txt, None, ida_typeinf.HTI_DCL | ida_typeinf.HTI_PAK1)
     log("types: parse errors", n)
-if O.get("kb"):
-    kb = json.load(open(O["kb"], encoding="utf-8"))
-    nn = np = nf = 0
-    for va, nm in kb.get("names", {}).items():
-        nn += bool(ida_name.set_name(int(va, 16), nm, SN))
-    for k in ("gtypes", "protos"):
-        for va, ty in kb.get(k, {}).items():
-            if idc.SetType(int(va, 16), ty):
-                np += 1
-            else:
-                nf += 1
-                log("kb type fail", va, ty)
-    log("kb names", nn, "types", np, "failed", nf)
-    ida_auto.auto_wait()
-
 # ---------------------------------------------------------------- code IDA made no function of
 def text_seg():
     x = ida_segment.get_segm_by_name(".text")
@@ -135,6 +120,25 @@ def find_functions():
 log("functions added", find_functions())
 
 
+PINNED, THIS = set(), {}
+if O.get("kb"):
+    kb = json.load(open(O["kb"], encoding="utf-8"))
+    nn = np = nf = 0
+    for va, nm in kb.get("names", {}).items():
+        nn += bool(ida_name.set_name(int(va, 16), nm, SN))
+    for k in ("gtypes", "protos"):
+        for va, ty in kb.get(k, {}).items():
+            if idc.SetType(int(va, 16), ty):
+                np += 1
+                PINNED.add(int(va, 16))
+            else:
+                nf += 1
+                log("kb type fail", va, ty)
+    THIS.update({int(k, 16): v for k, v in kb.get("this", {}).items()})
+    log("kb names", nn, "types", np, "failed", nf)
+    ida_auto.auto_wait()
+
+
 def apply_icalls(path):
     """tools/port/icalls.py merge: call site → bytes the real callee pops (seen at run time).  IDA only guesses it."""
     n = fixed = 0
@@ -199,7 +203,7 @@ def ty(t, depth=0):
             d["retloc"] = argloc(ftd.retloc)
     elif t.is_struct() or t.is_union():
         d["k"] = "union" if t.is_union() else "struct"
-        d["name"] = t.get_type_name() or ""
+        d["name"] = (t.get_final_type_name() if hasattr(t, "get_final_type_name") else None) or t.get_type_name() or ""
         udt = ida_typeinf.udt_type_data_t()
         d["m"] = []
         if t.get_udt_details(udt):
@@ -209,6 +213,9 @@ def ty(t, depth=0):
     elif t.is_enum():
         d["k"] = "enum"
         d["name"] = t.get_type_name() or ""
+        ed = ida_typeinf.enum_type_data_t()
+        if t.get_enum_details(ed):
+            d["e"] = [[m.name, m.value] for m in ed][:400]
     elif t.is_void():
         d["k"] = "void"
     elif t.is_floating():
@@ -458,6 +465,24 @@ def clean_proto(ea, f, tif):
     return t2, "dropped %s missing %d cc %x -> %x: %s" % (drop, missing, cc, ncc, t2.dstr())
 
 
+def with_this(tif, sname):
+    """the same prototype with `this` a pointer to the knowledge base's struct"""
+    ftd = ida_typeinf.func_type_data_t()
+    if not tif.get_func_details(ftd) or (ftd.get_cc() & 0xf0) != ida_typeinf.CM_CC_THISCALL or not ftd.size():
+        return None
+    st_t = ida_typeinf.tinfo_t()
+    if not st_t.get_named_type(None, sname):
+        return None
+    pt = ida_typeinf.tinfo_t()
+    pt.create_ptr(st_t)
+    if ftd[0].type.dstr() == pt.dstr():
+        return None
+    ftd[0].type = pt
+    ftd[0].name = "this"
+    t2 = ida_typeinf.tinfo_t()
+    return t2 if t2.create_func(ftd) else None
+
+
 def pin_pass(tag):
     n = changed = failed = 0
     for ea in order():
@@ -471,13 +496,16 @@ def pin_pass(tag):
         tif = ida_typeinf.tinfo_t()
         cf.get_func_type(tif)
         tif, why = clean_proto(ea, f, tif)
-        if why:
+        if why and tag == "pin0":
             log("proto %x %s" % (ea, why))
         old = ida_typeinf.tinfo_t()
         had = ida_nalt.get_tinfo(old, ea)
-        user = had and ida_nalt.is_userti(ea) if hasattr(ida_nalt, "is_userti") else False
-        if user:
+        if ea in PINNED:
             continue
+        if ea in THIS:
+            t3 = with_this(tif, THIS[ea])
+            if t3 is not None:
+                tif, why = t3, why or "this"
         if not had or old.dstr() != tif.dstr():
             if ida_typeinf.apply_tinfo(ea, tif, ida_typeinf.TINFO_DEFINITE if why else ida_typeinf.TINFO_GUESSED):
                 changed += 1
