@@ -41,7 +41,7 @@ until the generated function at the same VA passes the same scenarios; then they
    The held-back ones: branch `ctree` (pops of pointer calls inferred, `asm_list.tsv` = what needs a hand).
 2. ☑ rhost: port table, replace by entry patch, `verify --port shadow:all` → ports.tsv, `corpus --port`, `hookbisect`, standalone skeleton (`tools/rhost/README.md`).
    Next: port rows for the DLLs, rebased to rhost's places.
-3. ◐ shadow:all → causes fixed in the emitter / `kb/`; then hybrid = pure in frames, rng, pixels and saves, scenario by scenario
+3. ☑ `replace:all`: 112 of 112 scenarios like retail (2026-12-23). ◐ shadow:all → causes fixed in the emitter / `kb/`; then hybrid = pure in frames, rng, pixels and saves, scenario by scenario
    (`state_sem` cannot be equal: uninitialized stack bytes copied to the heap; `hookbisect --on status|frame|rng|fb` names the breaker). 2026-12-22, 12 scenarios, 137,306 compares: 3,061 functions
    reached, 2,595 compared, **2,453 clean, 142 diverged** (branch `triage`: constructors decompiled as void, variadic calls short of arguments), 466 reached but not compared.
    First hybrid, 2026-12-22 (wine): rh-boot with 742 of the clean functions instead of retail's ends with the same frame, rng and pixels; rh-newgame plays its
