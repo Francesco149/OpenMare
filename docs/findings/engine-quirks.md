@@ -4,7 +4,7 @@ A running collection of small things the original Patrician 3 engine does
 that are weird, charming, or inexplicable. Each entry is short — one
 paragraph or two, optional code snippet, source pointer.
 
-> See `docs/AGENT-WORKFLOW.md` for the convention. Add an entry whenever
+> See `docs/AGENT-WORKFLOW.md` "Findings and quirks" for the convention. Add an entry whenever
 > something makes you blink at the decompiler output. Bias toward
 > recording it before you forget *why* it surprised you.
 
@@ -2431,7 +2431,7 @@ fully byte-confirmed computation: read `GAME_WORLD`'s **month** byte
 it's November, December, or January, set bit `0x2` of a per-*town* flags
 field; any other month, clear it.
 
-That would be a one-line footnote on its own, except `ROADMAP.md`'s
+That would be a one-line footnote on its own, except `archive/ROADMAP.md`'s
 subsystem map — written independently, in a completely different survey
 session, months of narrative time before this tick campaign started —
 already flags a *different* function, `FUN_004e4984`, as gating "ice/
@@ -2456,7 +2456,7 @@ Not ported. `worldtick_hooks_t::fn_0051ba10` stays `NULL`.
 
 > 📍 `docs/decompiled/by-address/51ba10.c`. This session's r2: `pdf @
 > 0x51ba10` (`cmp ah,2` / `cmp ah,0xa` at `0x51ba1c`/`0x51ba29`, byte-
-> level, not decompiler inference). `ROADMAP.md`'s subsystem map
+> level, not decompiler inference). `archive/ROADMAP.md`'s subsystem map
 > (`FUN_004e4984`, "ice/sailing-season," pre-existing, unrelated
 > session). Quirk #62 (`GAME_WORLD+0x1`, month). Full derivation:
 > `findings/game-world-tick.md` §"`FUN_0051ba10`".
@@ -2614,7 +2614,7 @@ opcodes reschedule inline with now-familiar constants: `+0x700`
 `+= payload[+0xc]` (a per-task period, opcode `0x2c`).
 
 Cross-confirmations that fell out: opcode `0xd`'s handler is
-`FUN_004e4984` — the third independent corroboration of ROADMAP's
+`FUN_004e4984` — the third independent corroboration of archive/ROADMAP.md's
 "ice/sailing-season" citation (after quirk #70); opcode `0x1a` walks
 *all* merchants backwards via `FUN_005303c0` bounded by
 `DAT_006de4aa` = `GAME_WORLD+0xa` (quirk #61's accessor and count,
@@ -2653,7 +2653,7 @@ handler is an independently-shapeable, mostly-small function in the
 ## 74. The daily weather/season task proves `GAME_WORLD+0x4` is the day-of-year — with hard calendar anchors: freeze processing runs Nov 29 - Feb 28
 
 `FUN_004e4984` (181 bytes) — the timer wheel's opcode-`0xd` handler
-(quirk #73), and the function ROADMAP + quirk #70 had already cited
+(quirk #73), and the function archive/ROADMAP.md + quirk #70 had already cited
 twice as "ice/sailing-season" from unrelated directions — turns out to
 be the **daily season/weather driver**, and it's tiny. It reads
 `DAT_006de4a4` (= `GAME_WORLD+0x4`, the field pm76 named `clockword`,
@@ -4024,3 +4024,12 @@ WARE SLOT index (0..6) and never advances. So A = N · (town[slot] +0xc4 + its o
 byte: on the items test (cause 1) +0x6f0 := 25, a constant read from `.rdata` 0x682c13. IDA prints it as 0.
 
 > 📍 `src/career.c` career_siege_start.
+
+## 118. A siege army outlives its freed siege record: access violation on leaving fast forward
+
+Retail crash, reproduced (war-attack, 2026-12-22): win a siege of the town being viewed (the sortie), press F12 before
+the army has left and let more than ~19 days pass (the record counts `+0x3a` down and is freed at 0; creatures are not
+updated during fast forward), then press F12 again. The first creature update `0x55e8c0` (state byte +0x34 = 0xB1)
+calls `0x630d40` on the siege record pointer `[0x6df270 + 4132·town + 8]`, now null: AV at `0x630d40` reading `0x3a`
+(return address `0x55ed09`). Trace: rd-war-attack's siege branch, F12 on in the Luebeck view at 20 Dec 1347, off on
+16 Jan 1348. A port must guard the null record.

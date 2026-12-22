@@ -469,7 +469,7 @@ def rhost_stale():
     t = os.path.getmtime(exe)
     return any(os.path.getmtime(os.path.join(HERE, f)) > t for f in os.listdir(HERE) if f.endswith((".c", ".h", ".sh", ".x")) or f == "build.py") or \
         any(os.path.getmtime(f) > t for f in glob.glob(os.path.join(ROOT, "src", "*.[ch]")) +
-            glob.glob(os.path.join(ROOT, "src", "p3", "**", "*.*"), recursive=True) + [os.path.join(ROOT, "tools", "port", "link_syms.py")])
+            [f for t in ("p3", "sgl", "archiver", "aim", "vto") for f in glob.glob(os.path.join(ROOT, "src", t, "**", "*.*"), recursive=True)] + [os.path.join(ROOT, "tools", "port", "link_syms.py")])
 
 
 def ensure_staged():
@@ -780,7 +780,7 @@ def port_spec(spec):
                 if l.strip() and not l.startswith("#"):
                     out.append(f"{neg}{md if neg else mode}{l.split()[0]}")
             continue
-        whole |= not neg and (sel == "all" or bool(re.fullmatch(r"(0x)?[0-9a-fA-F]+-(0x)?[0-9a-fA-F]+", sel)))
+        whole |= not neg and (sel == "all" or sel in MODULES or bool(re.fullmatch(r"(0x)?[0-9a-fA-F]+-(0x)?[0-9a-fA-F]+", sel)))
         out.append(tok)
     if whole and os.path.exists(EXCLUDE):
         for l in open(EXCLUDE):
@@ -790,25 +790,32 @@ def port_spec(spec):
     return "\n".join(out) + "\n"
 
 
-def ida_funcs():
-    """[(va, size, name, flirt)] of the exe (the IDA export)"""
-    p = os.path.join(IDA_DIR, "p3", "functions_ida.tsv")
-    if not os.path.exists(p):
-        raise SystemExit(f"{p} is missing: tools/ida/ida.py export")
-    return [(int(c[0], 16), int(c[1]), c[2], c[3] == "1") for c in (l.split("\t") for l in open(p).read().splitlines()[1:])]
+# IDA target → (its .text there, bytes, how far rhost's fixed slot (rh_load.c) is from the listing's base)
+MODULES = {"p3": (0x401000, 0x2682C5, 0), "sgl": (0x05001000, 0x4E2F2, 0)}
+
+
+def ida_funcs(targets=("p3",)):
+    """[(va, size, name, flirt)] (the IDA export), at rhost's addresses"""
+    out = []
+    for t in targets:
+        p = os.path.join(IDA_DIR, t, "functions_ida.tsv")
+        if not os.path.exists(p):
+            raise SystemExit(f"{p} is missing: tools/ida/ida.py export")
+        out += [(int(c[0], 16) + MODULES[t][2], int(c[1]), c[2], c[3] == "1") for c in (l.split("\t") for l in open(p).read().splitlines()[1:])]
+    return out
 
 
 def funcs_txt(path):
     with open(path, "w") as f:
-        f.writelines(f"{va:08x} {size} {re.sub(r'[^!-~]', '_', name)[:120]}\n" for va, size, name, _ in ida_funcs())
+        f.writelines(f"{va:08x} {size} {re.sub(r'[^!-~]', '_', name)[:120]}\n" for va, size, name, _ in ida_funcs(MODULES))
 
 
-def insn_bin():
-    """one bit per byte of the exe's .text: an instruction starts there (from the IDA listing; cached beside the run batches)"""
-    asm, out = os.path.join(IDA_DIR, "p3", "all_ida.asm"), os.path.join(LOCAL_RUNS, "insn-p3.bin")
+def insn_bin(t="p3"):
+    """one bit per byte of the module's .text: an instruction starts there (from the IDA listing; cached beside the run batches)"""
+    asm, out = os.path.join(IDA_DIR, t, "all_ida.asm"), os.path.join(LOCAL_RUNS, f"insn-{t}.bin")
     if os.path.exists(out) and os.path.getmtime(out) >= os.path.getmtime(asm):
         return out
-    lo, n = 0x401000, 0x2682C5
+    lo, n = MODULES[t][:2]
     bits = bytearray(n // 8 + 1)
     with open(asm, errors="replace") as f:
         for m in re.finditer(r"^([0-9a-f]{8})  (\w+)", f.read(), re.M):
@@ -874,7 +881,8 @@ def make_batch(a, runs, tag):
         names.append(name)
     if port_used:
         funcs_txt(os.path.join(bdir, "funcs.txt"))
-        shutil.copy(insn_bin(), os.path.join(bdir, "insn.bin"))
+        for t in MODULES:
+            shutil.copy(insn_bin(t), os.path.join(bdir, f"insn-{t}.bin"))
     lines.append("while (@($procs | Where-Object { !$_.HasExited }).Count -gt 0) { Check-Lease; Start-Sleep -Milliseconds 200 }")
     for name in names:
         run_win = f"{WROOT}\\runs\\{batch}\\{name}"
@@ -1480,7 +1488,7 @@ def cmd_hookbisect(a):
     Port code calls engine functions at retail's VAs, so a row left out is retail for its port callers too."""
     run = resolve_runs([a.scenario])[0]
     a.fb_hash = True
-    keys = ("status", "frame", "rng", "state_sem", "fb")
+    keys = tuple((a.on or "status,frame,rng,fb").split(","))
     spec = a.port or "replace:all"
     pure, full = None, None
     hash_every = 500 if not a.frames else None
@@ -1492,10 +1500,10 @@ def cmd_hookbisect(a):
         _, bdir, res, _ = run_batch(a, runs, tag, fetch=("rhost.log", "ports.txt"))
         return bdir, [{k: res.get(f"g{i}", {}).get(k) for k in keys} for i in range(len(specs))]
     bdir, (pure, full) = batch(["", spec], "bisect0-" + a.scenario)
-    if pure["status"] != "ok":
+    if pure.get("status", "ok") != "ok":
         raise SystemExit(f"pure retail did not finish: {pure}")
     if pure == full:
-        print(f"{a.scenario}: {spec} ends exactly like pure retail (f{pure['frame']}): nothing to bisect")
+        print(f"{a.scenario}: {spec} ends like pure retail in {', '.join(keys)}: nothing to bisect")
         return 0
     print(f"{a.scenario}: pure {pure}\n  {spec}: {full}")
 
@@ -1505,7 +1513,7 @@ def cmd_hookbisect(a):
     first = next((f for f in sorted(sp) if f in sf and sp[f] != sf[f]), None)
     if first is None:
         first = min((f for f in sp if f not in sf), default=None)
-    if first and first + 1 < int(pure["frame"]) and not a.frames:
+    if first and first + 1 < int(pure.get("frame") or 1 << 30) and not a.frames and "state_sem" in keys:
         a.frames, a.hash_every = first + 1, None        # the shortest run that shows it
         print(f"  first difference at a hashed frame: f{first} → bisecting with --frames {a.frames}")
         bdir, (pure, full) = batch(["", spec], "bisect0b-" + a.scenario)
@@ -1737,7 +1745,9 @@ def main():
     p = sub.add_parser("verify"); p.add_argument("--only"); p.add_argument("--hooks"); p.add_argument("scenarios", nargs="*")
     p.add_argument("--passes", type=int, default=2, help="--port: shadow again, alone, what was called only inside other compares")
     common(p); p.set_defaults(fn=cmd_verify)
-    p = sub.add_parser("hookbisect", help=cmd_hookbisect.__doc__); p.add_argument("scenario"); common(p); p.set_defaults(fn=cmd_hookbisect)
+    p = sub.add_parser("hookbisect", help=cmd_hookbisect.__doc__); p.add_argument("scenario")
+    p.add_argument("--on", help="what counts as different: a comma list of status, frame, rng, fb, state_sem (default: all but state_sem, which stack leftovers change)")
+    common(p); p.set_defaults(fn=cmd_hookbisect)
     p = sub.add_parser("standalone-survey", help=cmd_survey.__doc__); p.add_argument("scenarios", nargs="*"); p.add_argument("--only")
     p.add_argument("--cap", type=int, default=200); common(p); p.set_defaults(fn=cmd_survey)
     p = sub.add_parser("standalone", help=cmd_standalone.__doc__); p.add_argument("scenarios", nargs="*"); common(p); p.set_defaults(fn=cmd_standalone)

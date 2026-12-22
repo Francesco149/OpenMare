@@ -174,6 +174,13 @@ explicit `--hook` wins over the row (the log says which). Grammar and mechanics:
   twice (present, message pump, thread, file write, window call).
 - **Limits.** A shadow samples (8 calls, then doubling gaps, 40 in all): rare paths are left to `replace`. VAs rhost took over
   (OWNED in `rh_port.c`) take no row. `--standalone` seals the exe only; the game DLLs' code still runs.
+- **Reading `ports.tsv`:** `class` = crash, hang, effect, state, stack, regs, x87, or ret (ONLY the return register differs: mostly
+  a void function listed with a return kind). Functions called only inside other compares get a pass of their own (`--passes`, 2).
+  A padding byte copied from uninitialized stack (quirk #98) can differ too. Callbacks from system code are never compared.
+- **Game DLLs:** `src/sgl/` (`emit.py --target sgl`), rows named `sgl__SYM`, selectors `p3` / `sgl`; `all` = every module. Patched at
+  every map. `standalone --extra=--standalone-all` seals the DLLs too. Next: archiver / aim / vto (rebased: `MT` in `rh_port.c`,
+  `MODULES` in `rhost.py`, `TARGETS` in `link_syms.py`, `LIB` in `emit.py`).
+- **Test of the machinery:** `shadow:self`, and `OPENMARE_P3=$PWD/tests/rhost-samples` (hand-written rows, some wrong on purpose).
 - **Lanes.** `state_sem` is blessed in the Windows box's interactive session; session 0 (`--headless` on Windows: starts at once,
   beside the FIFO queue; `RHOST_QUEUE=1` = the queue), wine and bunker differ in a dozen handle words. `corpus --check` there
   compares with pure retail of the same lane, run once per trace (`lane-refs.json`), which itself must give the blessed frame / rng (and fb in session 0; wine draws text its own way).

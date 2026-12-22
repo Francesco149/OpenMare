@@ -30,6 +30,17 @@ malloc free calloc realloc exit abort atexit atoi atol time clock tolower touppe
 index y0 y1 yn j0 j1 jn gamma round trunc div ldiv environ stdin stdout stderr unix linux i386""".split())
 
 
+_SIMD = None
+
+
+def simd():
+    """the helpers src/p3/p3simd.h defines"""
+    global _SIMD
+    if _SIMD is None:
+        _SIMD = set(re.findall(r"^#define (_m\w+|_Inter\w+|_bit\w+)\(", open(os.path.join(ROOT, "src", "p3", "p3simd.h")).read(), re.M))
+    return _SIMD
+
+
 def cid(s):
     s = re.sub(r"[^A-Za-z0-9_]", "_", s)
     if not s or s[0].isdigit():
@@ -280,7 +291,6 @@ class Fn:
         self.tmp = 0
         self.names()
         self.escape()
-        self.status_word()
 
     def issue(self, kind, what=""):
         self.issues.append((kind, what))
@@ -335,7 +345,9 @@ class Fn:
         walk(self.r["body"], None)
         self.esc = esc
         # read, never assigned: only a callee can have set it, through the address of a local below it (an out structure with a hole in it)
-        written = set()
+        written = self.written = set()
+        self.swof = {}
+        self.fpuflags = []       # (address, register, variable): C0, C2, C3 as a float compare sets them
 
         def writes(n):
             if isinstance(n, list):
@@ -345,10 +357,29 @@ class Fn:
                         x = (x[4] or [None])[0] if x[0] == "call" else x[3]
                     if isinstance(x, list) and x and x[0] == "var":
                         written.add(x[3])
+                        if self.lv[x[3]].get("reg") in (181, 182, 183) and n[0] == "asg":
+                            self.fpuflags.append((n[1], self.lv[x[3]]["reg"], x[3]))
                 for c in n:
                     writes(c)
         writes(self.r["body"])
-        self.written = written
+        # a callee takes a bigger structure than the local declared at that place: what lies behind the local belongs to it
+        room = collections.Counter()
+
+        def rooms(n):
+            if isinstance(n, list):
+                if len(n) >= 7 and n[0] == "call" and n[3][0] != "helper":
+                    ft = self.db.F[n[3][3]].get("type", -1) if n[3][0] == "obj" and n[3][3] in self.db.F else n[6]
+                    ps = T.T[ft].get("args", []) if T.k(ft) == "func" else []
+                    for a, p in zip(n[4], ps):
+                        while a[0] == "cast":
+                            a = a[3]
+                        to = T.T[p["t"]]["to"] if T.k(p["t"]) == "ptr" else -1
+                        a = a[3] if a[0] == "ref" else a if a[0] == "var" and T.k(self.lv[a[3]]["t"]) == "arr" else None
+                        if a and a[0] == "var" and T.k(to) in ("struct", "union"):
+                            room[a[3]] = max(room[a[3]], T.sz(to))
+                for c in n:
+                    rooms(c)
+        rooms(self.r["body"])
         orphan = {i for i, v in enumerate(self.lv) if "stk" in v and not v.get("arg") and self.used[i] and i not in written and i not in esc}
         self.frame = {}          # var index -> "fr.name"
         self.clusters = []
@@ -359,14 +390,14 @@ class Fn:
             while k < len(group):
                 o, i = group[k]
                 big = T.k(self.lv[i]["t"]) in ("struct", "union") or (T.k(self.lv[i]["t"]) == "arr" and T.sz(self.lv[i]["t"]) >= 64)
-                if i not in esc or big:
+                if i not in esc or big and room[i] <= self.size(i):
                     k += 1
                     continue
-                run, end = [(o, i)], o + max(self.size(i), 1)
+                run, end = [(o, i)], o + max(self.size(i), 1, room[i])
                 j = k + 1
                 while j < len(group) and group[j][0] <= end + 3:
                     run.append(group[j])
-                    end = max(end, group[j][0] + max(self.size(group[j][1]), 1))
+                    end = max(end, group[j][0] + max(self.size(group[j][1]), 1, room[group[j][1]]))
                     j += 1
                 m = j
                 while m < len(group) and group[m][1] not in esc:
@@ -380,62 +411,18 @@ class Fn:
                 while b >= 0 and group[b][0] + self.size(group[b][1]) > o and group[b][1] not in taken:
                     run.insert(0, group[b])
                     b -= 1
-                # the frame goes on behind it, with nothing the tree names: what a callee fills through this address (a third coordinate
-                # nobody reads) lands there in retail, and in the port's other variables unless the hole is kept
-                hole = 0
+                # the frame goes on behind it with nothing the tree names: what a callee fills through this address (a third coordinate
+                # nobody reads) lands there in retail, and in the port's other variables unless the room up to the next local is kept
                 if not isarg:
-                    hole = (group[j][0] if j < len(group) else max(self.r.get("frsize", 0), end + 16)) - end
-                if len(run) > 1 or hole > 0:
+                    end = max(end, group[j][0] if j < len(group) else max(self.r.get("frsize", 0), end + 16))
+                if len(run) > 1 or end > o + max(self.size(i), 1):
                     taken |= {x[1] for x in run}
-                    self.clusters.append((run, end, isarg, max(hole, 0)))
+                    self.clusters.append((run, end, isarg))
                 k = j
-        for c, (run, end, isarg, hole) in enumerate(self.clusters):
+        for c, (run, end, isarg) in enumerate(self.clusters):
             fr = ("args%d" if isarg else "fr%d") % c
             for o, i in run:
                 self.frame[i] = "%s.%s" % (fr, self.vn[i])
-
-    def status_word(self):
-        """`fcomp; fnstsw ax; and eax, 4100h` (the form with `test ah, 41h` the decompiler knows): the tree has the three condition bits
-        in three variables, `c0 = a < b; c2 = 0; c3 = a == b`, and then tests a variable nobody set.  → FPSW(c0, c2, c3) & 4100h.
-        (om_ctree.py rewrites these before it decompiles: this is for what it left.)"""
-        T, cur, seq, owner = self.ty, None, [], {}
-
-        def undef(x):
-            while x[0] == "cast":
-                x = x[3]
-            return x[0] == "var" and x[3] not in self.written and x[3] not in self.esc and not self.lv[x[3]].get("arg")
-
-        def walk(n):
-            nonlocal cur, seq
-            if not isinstance(n, list):
-                return
-            if not (n and isinstance(n[0], str) and len(n) >= 3):
-                for c in n:
-                    walk(c)
-                return
-            if n[0] == "asg" and n[3][0] == "var":
-                x = n[4]
-                while x[0] == "cast":
-                    x = x[3]
-                k = "lt" if x[0] in ("slt", "ult", "sgt", "ugt") and T.k(x[3][2]) == "flt" else "eq" if x[0] == "eq" and T.k(x[3][2]) == "flt" else "0" if x[0] == "num" and not x[3] else ""
-                walk(n[4])
-                seq = (seq + [(k, n[3])])[-3:]
-                if {q[0] for q in seq} == {"lt", "0", "eq"}:
-                    cur = [dict(seq)[z] for z in ("lt", "0", "eq")]
-                return
-            if n[0] == "band" and n[4][0] == "num" and not n[4][3] & ~0x4500 and undef(n[3]):
-                u = n[3]
-                while u[0] == "cast":
-                    u = u[3]
-                # one status word per compare: a second one means that the decompiler dropped the compare it belongs to
-                if cur and owner.setdefault(id(cur), u[3]) == u[3]:
-                    n[3] = ["fpsw", 0, n[3][2], cur]
-                else:
-                    self.issue("status word of an unknown compare")
-                return
-            for c in n[3:]:
-                walk(c)
-        walk(self.r["body"])
 
     def size(self, i):
         s = self.ty.sz(self.lv[i]["t"])
@@ -467,6 +454,8 @@ class Fn:
         if n[0] == "i" and t[2][0] == "i" and n[1] >= 4 and (t[2][1], t[2][2]) != (n[1], n[2]):
             if t[2][1] < 4 and n[1] == 4:      # promoted by C as retail extended it
                 return t
+            return self.coerce(e, n, t)
+        if n[0] == "i" and n[1] < 4 and t[2] == ("i", n[1], 1 - n[2]):      # the node reads the variable with the other sign than it is declared
             return self.coerce(e, n, t)
         return t
 
@@ -633,6 +622,8 @@ class Fn:
                     return (self.var(i), 16, ("a", 4, 1))
                 return ("(%s)&%s" % (ty.decl(ti), self.var(i)), 14, nt)
             t = ty.scalar(self.lv[i]["t"])
+            if self.lv[i].get("reg") == 40 and self.lv[i]["w"] == 2 and i not in self.written:
+                return (self.fpusw(ea, e[3]), 16, ("i", 2, 1))
             if not ty.same(ti, self.lv[i]["t"]) and ti >= 0 and ty.k(ti) != "arr" and ty.sz(ti) != ty.sz(self.lv[i]["t"]):
                 return ("*(%s)&%s" % (self.pt(ti), self.var(i)), 14, nt)
             return (self.var(i), 16, t)
@@ -701,8 +692,6 @@ class Fn:
             return ("%s, %s" % (self.p(self.e(e[3]), 1), self.p(b, 1)), 1, b[2])
         if op == "sizeof":
             return ("%d" % ty.sz(e[3][2]), 16, UINT)
-        if op == "fpsw":
-            return ("FPSW(%s)" % ", ".join(self.e(x)[0] for x in e[3]), 16, INT)
         if op == "empty":
             return ("", 16, INT)
         if op == "type":
@@ -712,6 +701,30 @@ class Fn:
             return (cid(e[3]), 16, INT)
         self.issue("op", op)
         return ("/* ? %s */ 0" % op, 16, INT)
+
+    def fpusw(self, ea, u):
+        """the x87 status word, which the tree reads as a variable nobody sets when code stands between the compare and `fnstsw`:
+        built from the flags the last compare before it did set"""
+        f = {}
+        for a, reg, v in sorted(self.fpuflags):
+            if a and a <= ea:
+                f[reg] = (a, v)
+        last = max([a for a, _ in f.values()] or [0])
+        f = {reg: self.var(v) for reg, (a, v) in f.items() if last - a < 16}
+        if not f:
+            self.issue("x87 flags lost", hex(ea))
+            return "0"
+        # each `fnstsw` is a variable of its own: a second one on the same compare means that the decompiler dropped the one in between
+        # (om_ctree.py status_words() rewrites the code it does that to)
+        if self.swof.setdefault(last, u) != u:
+            self.issue("x87 flags of another compare", hex(ea))
+        return "X87_SW(%s, %s, %s)" % (f.get(181, "0"), f.get(182, "0"), f.get(183, "0"))
+
+    def tobool(self, ti, y, t):
+        """a BOOL stored in or returned as a bool: retail makes it 0 or 1 (`setnz`), a C cast to 8 bits would keep the low byte"""
+        if self.ty.k(ti) == "bool" and y[2] >= 0 and self.ty.T[y[2]]["s"] == "BOOL" and y[0] != "num":
+            return ("%s != 0" % self.p(t, 10), 9, INT)
+        return t
 
     def pt(self, ti):
         """the type `pointer to ti`"""
@@ -761,6 +774,8 @@ class Fn:
             if self.lvalue(x):
                 return ("*(%s)&%s" % (self.pt(ti), self.p(t, 14)), 14, nt)
             return ("BITCAST(%s, %s)" % (ty.decl(ti), t[0]), 15, nt)
+        if xt[0] == "s" and x[0] == "call" and nt[0] in "ipf":      # a packed value read as a number
+            return ("BITCAST(%s, %s)" % (ty.decl(ti), self.e(x)[0]), 15, nt)
         if xt[0] == "s" and x[0] != "call":
             t = self.e(x)
             return ("*(%s)&%s" % (self.pt(ti), self.p(t, 14)), 14, nt)
@@ -815,6 +830,7 @@ class Fn:
                 return ("%s = %s" % (l[0], r[0]), 2, lt)
         r = self.val(y) if (ty.sz(y[2]) or 4) < (lt[1] or 4) or lt[0] == "f" else self.e(y)
         if op == "asg":
+            r = self.tobool(x[2], y, r)
             if lt[0] == "s":
                 if ty.same(x[2], y[2]):
                     return ("%s = %s" % (l[0], self.p(r, 2)), 2, lt)
@@ -879,6 +895,8 @@ class Fn:
             sg = sign if sign is not None else ty.scalar((y if x[0] == "num" else x)[2])[2]
             a = self.narrow(x, a, sg)
             b = b if op in ("sshr", "ushr") else self.narrow(y, b, sg)
+        elif op in ("eq", "ne") and y[0] == "num" and ty.scalar(y[2])[0] == "i" and ty.scalar(y[2])[1] < 4 <= a[2][1] and a[2][0] == "i":
+            b = (str(y[3] & ((1 << 8 * ty.scalar(y[2])[1]) - 1)), 16, INT)      # (x & 0x80) == 0x80 with the constant typed char: not -128
         pa, pb = a[2][0] in ("p", "a", "fn"), b[2][0] in ("p", "a", "fn")
         cmp = op in ("eq", "ne") or prec == 10
         res = None
@@ -900,6 +918,9 @@ class Fn:
                 a, b, res = ("(int32_t)(%s)" % a[0], 14, INT), ("(int32_t)" + self.p(b, 14), 14, INT), INT
             elif pa and pb:
                 res = INT
+                el = ty.T[x[2]]["to"] if ty.k(x[2]) == "ptr" else ty.T[x[2]]["of"] if ty.k(x[2]) == "arr" else -1
+                if ty.sz(el) & (ty.sz(el) - 1) and not pre:      # C takes the distance as a multiple of the size; retail divides, and truncates
+                    return ("((int32_t)%s - (int32_t)%s) / %d" % (self.p(a, 14), self.p(b, 14), ty.sz(el)), 13, INT)
                 if not ty.same(x[2], y[2]):
                     ex, ey = (ty.T[q]["to"] if ty.k(q) == "ptr" else ty.T[q]["of"] if ty.k(q) == "arr" else -1 for q in (x[2], y[2]))
                     if max(ty.sz(ex), 1) == max(ty.sz(ey), 1):
@@ -1086,7 +1107,7 @@ class Fn:
              "__SPAIR64__": ("i", 8, 0), "__PAIR32__": UINT, "abs32": INT, "__SETP__": INT, "__OFSUB__": INT, "__OFADD__": INT, "__CFADD__": INT, "__CFSUB__": INT}
         if n in r:
             return r[n]
-        m = re.match(r"^(S?)(BYTE|WORD)(\d)$", n)
+        m = re.match(r"^(S?)(BYTE|WORD|DWORD)(\d)$", n)
         if m:
             return ("i", 1 if m.group(2) == "BYTE" else 2, 0 if m.group(1) else 1)
         return self.ty.scalar(e[2])
@@ -1095,7 +1116,7 @@ class Fn:
         n, args = e[3][3], e[4]
         ty = self.ty
         a0 = args[0] if args else None
-        m = re.match(r"^(S?)(LO|HI)(BYTE|WORD|DWORD)$", n) or re.match(r"^(S?)(BYTE|WORD)(\d)$", n)
+        m = re.match(r"^(S?)(LO|HI)(BYTE|WORD|DWORD)$", n) or re.match(r"^(S?)(BYTE|WORD|DWORD)(\d)$", n)
         if m:
             g = m.groups()
             s, unit, idx = (g[0], g[2], g[1]) if g[1] in ("LO", "HI") else (g[0], g[1], int(g[2]))
@@ -1139,6 +1160,10 @@ class Fn:
                     t = ("(%s)%s" % (ty.decl(a[2]), self.p(t, 14)), 14, t[2])
                 out.append(t[0])
             return "%s(%s)" % ("__builtin_alloca" if n == "alloca" else n, ", ".join(out))
+        if n in ("sin", "cos", "sqrt", "fabs"):       # the x87 instruction
+            return "P3_%s(%s)" % (n, self.val(a0)[0])
+        if n in simd():
+            return "%s(%s)" % (n, ", ".join(self.val(a)[0] for a in args))
         if n in ("va_start", "va_copy"):
             return "%s(%s)" % (n.upper(), ", ".join(self.e(a)[0] for a in args))
         if n == "va_arg":
@@ -1209,6 +1234,7 @@ class Fn:
             if x[0] == "empty":
                 return out + [ind + "return;" if self.ty.scalar(rt)[0] == "v" else ind + "return 0;"]
             t = self.val(x)
+            t = self.tobool(rt, x, t)
             r = self.ty.scalar(rt)
             if r[0] == "v":
                 return out + [ind + "%s;" % t[0], ind + "return;"]
@@ -1273,8 +1299,8 @@ class Fn:
             stackbytes += (max(ty.sz(a["t"]), 1) + 3) & ~3 if ty.k(a["t"]) != "arr" else 4
         head = ty.fdecl(ft, self.db.name[self.va], args=args)
         dec = []
-        for c, (run, end, isarg, hole) in enumerate(self.clusters):
-            dec += self.cluster(c, run, end, isarg, hole)
+        for c, (run, end, isarg) in enumerate(self.clusters):
+            dec += self.cluster(c, run, end, isarg)
         for i, v in enumerate(self.lv):
             if i in seen or i in self.frame or not self.used[i]:
                 continue
@@ -1298,7 +1324,7 @@ class Fn:
                 "issues": self.issues, "callees": sorted(self.callees), "globals": sorted(self.globals), "pop": pop, "nstack": stackbytes, "ret": rk,
                 "need": dict(ty.need), "blobs": sorted(ty.blobs)}
 
-    def cluster(self, c, run, end, isarg, hole=0):
+    def cluster(self, c, run, end, isarg):
         ty = self.ty
         fr = ("args%d" if isarg else "fr%d") % c
         base = run[0][0]
@@ -1314,8 +1340,8 @@ class Fn:
                     L.append("        uint8_t pad%d[%d];" % (i, o - at))
                 L.append("        %s;" % d)
                 at = o + max(self.size(i), 1)
-        if hole:
-            L.append("        uint8_t %s[%d];" % ("hole", end - base + hole if overlap else hole))
+        if not isarg and end > max(o + max(self.size(i), 1) for o, i in run):
+            L.append("        struct PACKED { uint8_t pad_end[%d]; };" % (end - base) if overlap else "        uint8_t pad_end[%d];" % (end - at))
         init = ""
         if isarg:
             init = " = { %s }" % ", ".join((("{ .%s = " if overlap else ".%s = ") % self.vn[i]) + self.vn[i] + "_" + (" }" if overlap else "") for o, i in run)
@@ -1445,17 +1471,21 @@ def struct_defs(db, need):
     return fwd, out, ty.blobs
 
 
+LIB = {"p3": 0x630000, "sgl": 0x502fc81}       # (sgl: then its CRT / MFC, and ASSEG 0x508d000, hand-written assembler)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--target", default="p3")
     ap.add_argument("--only")
     ap.add_argument("--out")
     ap.add_argument("--stdout", action="store_true")
-    ap.add_argument("--hi", default="630000", help="emit functions below this address")
+    ap.add_argument("--hi", help="emit functions below this address (default: where the target's static MFC / CRT begins)")
     ap.add_argument("-j", type=int, default=6)
     a = ap.parse_args()
     global _DB
     db = _DB = DB(a.target)
+    db.trial = bool(a.out)           # a run into another directory leaves the shared report alone
     outdir = a.out or os.path.join(ROOT, "src", a.target)
     manual = set()
     md = os.path.join(outdir, "manual")
@@ -1463,7 +1493,7 @@ def main():
         for fn in os.listdir(md):
             if fn.endswith(".c"):
                 manual |= {int(x, 16) for x in re.findall(r"^PORT_MANUAL\(0x([0-9a-fA-F]+)\)", open(os.path.join(md, fn)).read(), re.M)}
-    hi = int(a.hi, 16)
+    hi = int(a.hi, 16) if a.hi else LIB.get(a.target, 1 << 32)
     vas = [va for va, r in db.F.items() if r["has"] and va < hi and va not in manual]
     if a.only:
         sel = set()
@@ -1560,7 +1590,7 @@ def write(db, outdir, res):
                     "PORT_ROW_C(%#x, %s, %d, %s)" % (r["va"], r["name"], r["nstack"], r["ret"]))
     put("port_rows.inc", G + "\n".join(rows) + "\n")
     put("syms.tsv", "symbol\tva\tkind\n" + "".join("%s\t%x\tfunc\n" % (db.name[v], v) for v in sorted(db.F)))
-    rp = os.path.join(db.dir, "emit_report.tsv")
+    rp = os.path.join(outdir if db.trial else db.dir, "emit_report.tsv")
     with open(rp, "w") as f:
         f.write("va\tname\tissue\tdetail\n")
         for r in allres:

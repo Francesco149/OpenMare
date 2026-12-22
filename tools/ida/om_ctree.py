@@ -8,7 +8,7 @@
 #   ctree_log.txt   counts, failures
 # Two passes: the first decompiles everything and pins each function's OWN prototype (so callers decompiled in the second
 # pass pass exactly what the callee takes: the text export guessed, and lost `this` pointers); the second exports.
-import json, os, time, traceback
+import collections, json, os, time, traceback
 import idaapi, ida_auto, ida_bytes, ida_funcs, ida_hexrays as hr, ida_nalt, ida_name, ida_pro, ida_segment, ida_typeinf, idautils, idc
 import ida_frame, ida_ida, ida_idp
 
@@ -120,7 +120,72 @@ def find_functions():
     return ida_funcs.get_func_qty() - n0
 
 
-log("functions added", find_functions())
+def apply_funcs(path):
+    """tools/port/spsolve.py: the entries that really are functions, the bytes they pop and the code they reach.  IDA's list becomes this one"""
+    L = {}
+    for l in open(path):
+        p = l.rstrip("\n").split("\t")
+        if p[0][:1] in "0123456789abcdef" and len(p) > 2 and p[0] != "va":
+            L[int(p[0], 16)] = (int(p[1]) if p[1].isdigit() else None, [tuple(int(x, 16) for x in e.split("-")) for e in p[2].split(",") if e])
+    n = collections.Counter()
+    lo, hi = text_seg()
+    for rnd in range(2):
+        for ea in [e for e in idautils.Functions(lo, hi) if e not in L]:
+            log("not a function: %x %s" % (ea, ida_name.get_name(ea)))
+            n["deleted"] += bool(ida_funcs.del_func(ea))
+        for va, (pop, ext) in L.items():
+            for a, b in ext:                      # code IDA left as data
+                ea = a
+                while ea < b:
+                    if not ida_bytes.is_code(ida_bytes.get_flags(ea)) or ida_bytes.get_item_head(ea) != ea:
+                        ida_bytes.del_items(ea, ida_bytes.DELIT_SIMPLE, 1)
+                        k = idc.create_insn(ea)
+                        n["instructions"] += k > 0
+                        ea += max(k, 1)
+                    else:
+                        ea = ida_bytes.get_item_end(ea)
+            end = max([b for a, b in ext if a <= va < b] or [idaapi.BADADDR])
+            f = ida_funcs.get_func(va)
+            if f is not None and f.start_ea != va:      # swallowed by the function before it
+                n["cut"] += 1
+                if any(a == va for a, b in idautils.Chunks(f.start_ea)):
+                    ida_funcs.remove_func_tail(f, va)
+                else:
+                    ida_funcs.set_func_end(f.start_ea, va)
+                f = ida_funcs.get_func(va)
+            if f is None:
+                ok = ida_funcs.add_func(va) or ida_funcs.add_func(va, end)
+                n["added" if ok else "not added"] += 1
+                if not ok:
+                    log("no function made at %x" % va)
+                    continue
+        ida_auto.auto_wait()
+        for va, (pop, ext) in L.items():
+            f = ida_funcs.get_func(va)
+            if f is None or f.start_ea != va:
+                continue
+            for a, b in ext:
+                if a <= va < b:
+                    if f.end_ea < b:
+                        nx = ida_funcs.get_next_func(va)
+                        n["extended"] += bool(ida_funcs.set_func_end(va, min(b, nx.start_ea) if nx else b))
+                elif not any(c <= a < d for c, d in idautils.Chunks(va)):
+                    n["tails"] += bool(ida_funcs.append_func_tail(ida_funcs.get_func(va), a, b))
+            f = ida_funcs.get_func(va)
+            if pop is not None and f.argsize != pop:
+                log("pops: %x %d (IDA had %d)" % (va, pop, f.argsize))
+                f.argsize = pop
+                f.flags |= ida_funcs.FUNC_PURGED_OK
+                ida_funcs.update_func(f)
+                n["popped bytes"] += 1
+        ida_auto.auto_wait()
+    return dict(n)
+
+
+if O.get("funcs"):
+    log("functions:", apply_funcs(O["funcs"]))
+else:
+    log("functions added", find_functions())
 
 
 def status_words():
@@ -197,6 +262,22 @@ def apply_icalls(path):
 
 if O.get("icalls"):
     apply_icalls(O["icalls"])
+
+
+def uneven():
+    """`retn`s where IDA's stack depth is not 0: what is still misjudged"""
+    n = 0
+    for ea in idautils.Functions():
+        f = ida_funcs.get_func(ea)
+        for h in idautils.FuncItems(ea):
+            if idc.print_insn_mnem(h) in ("retn", "ret") and ida_frame.get_spd(f, h) != 0:
+                n += 1
+                log("uneven %x at %x: %d" % (ea, h, ida_frame.get_spd(f, h)))
+                break
+    log("uneven functions", n)
+
+
+uneven()
 
 # ---------------------------------------------------------------- the type table
 TYPES, TKEY = [], {}

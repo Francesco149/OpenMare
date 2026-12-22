@@ -13,7 +13,7 @@
  * engine-state-coupled tail (the DAT_006de4e0 town-index remap, the
  * scroll-origin / camera math, the +0xc324 handle churn) and the scrollmap
  * *render* of the decoded grid are still TODO (see docs/findings/save-load.md
- * and ROADMAP.md M2). There is no host test for this layer — like winhook /
+ * and docs/archive/ROADMAP.md M2). There is no host test for this layer — like winhook /
  * the sgl_* glue, it is validated by the live run (run-openmare.sh
  * --load-town N), not the unit suite, because the failure mode it catches
  * (wrong member name / container plumbing) is purely live.

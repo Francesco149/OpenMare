@@ -45,10 +45,19 @@ static inline void *NtCurrentTeb(void) { void *p; __asm__("movl %%fs:0x18, %0" :
 #define __OFADD__(a, b)   ({ __typeof__((a)) r_; __builtin_add_overflow((a), (__typeof__(a))(b), &r_); })
 #define __CFADD__(a, b)   ({ uint32_t r_; __builtin_add_overflow((uint32_t)(a), (uint32_t)(b), &r_); })
 #define __SETP__(a, b)    (!(__builtin_popcount((uint8_t)((a) - (b))) & 1))   /* the parity flag of a compare (fnstsw; test ah) */
-#define FPSW(c0, c2, c3)  ((c0) << 8 | (c2) << 10 | (c3) << 14)   /* the x87 status word's condition bits after a compare */
+#define X87_SW(c0, c2, c3) ((uint16_t)((c0) << 8 | (c2) << 10 | (c3) << 14))   /* the condition flags where `fnstsw` puts them */
 #define VA_START(v, last) __builtin_va_start(*(__builtin_va_list *)&(v), last)
 #define VA_ARG(v, T)      __builtin_va_arg(*(__builtin_va_list *)&(v), T)
 #define VA_COPY(d, s)     __builtin_va_copy(*(__builtin_va_list *)&(d), *(__builtin_va_list *)&(s))
+#define __ROL4__(v, n)    ({ uint32_t v_ = (v), n_ = (n) & 31; v_ << n_ | v_ >> (-n_ & 31); })
+#define __ROR4__(v, n)    ({ uint32_t v_ = (v), n_ = (n) & 31; v_ >> n_ | v_ << (-n_ & 31); })
+#define __ROL2__(v, n)    ({ uint16_t v_ = (v); uint32_t n_ = (n) & 15; (uint16_t)(v_ << n_ | v_ >> (-n_ & 15)); })
+#define __ROR2__(v, n)    ({ uint16_t v_ = (v); uint32_t n_ = (n) & 15; (uint16_t)(v_ >> n_ | v_ << (-n_ & 15)); })
+#define __ROL1__(v, n)    ({ uint8_t v_ = (v); uint32_t n_ = (n) & 7; (uint8_t)(v_ << n_ | v_ >> (-n_ & 7)); })
+#define __ROR1__(v, n)    ({ uint8_t v_ = (v); uint32_t n_ = (n) & 7; (uint8_t)(v_ >> n_ | v_ << (-n_ & 7)); })
+#define _byteswap_ulong(v) __builtin_bswap32(v)
+#define bswap32(v)        __builtin_bswap32(v)
+#define abs64(v)          __builtin_llabs(v)
 #define __CFSUB__(a, b)   ((uint32_t)(a) < (uint32_t)(b))
 
 /* inline string / block instructions (rep movs, rep stos, repne scas) */
@@ -76,3 +85,5 @@ static inline void *p3_movs(void *d, const void *s, uint32_t n)      /* forward 
     return d;
 }
 static inline void p3_stosd(uint32_t *d, uint32_t v, uint32_t n) { while (n--) *d++ = v; }
+
+#include "p3simd.h"

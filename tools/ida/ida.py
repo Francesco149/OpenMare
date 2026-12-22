@@ -31,6 +31,7 @@ TARGETS = {
     "archiver": ("archiver.dll", None),
     "aim": ("AIM.dll", None),
     "vto": ("Vto.dll", None),
+    "schnell": ("Schnelltransfer.dll", None),       # the network layer
     "gogddraw": ("ddraw.dll", "0d96ff5701edcd98d5dd90988cb545c0649fe64b25fe008ab119a651510f1a0f"),
 }
 CT_FILES = ["ctree.jsonl", "ctypes.json", "cglobals.json", "ctree_log.txt", "ida.log"]
@@ -45,6 +46,17 @@ def ssh(cmd, check=True):
     if check and r.returncode:
         sys.exit("ssh failed (%d): %s\n%s" % (r.returncode, cmd[:200], (r.stderr or "")[-2000:]))
     return r.stdout
+
+
+def gate():
+    """the box is shared: no run starts with more than 10 sshd processes (exit 75, nothing started) or with C: nearly full"""
+    n, free = ssh("(Get-Process sshd).Count; [int]((Get-PSDrive C).Free/1GB)").split()
+    if int(n) > 10:
+        print("BUSY: %s sshd processes on the Windows box (limit 10); nothing started" % n)
+        sys.exit(75)
+    if int(free) < 4:
+        print("DISK LOW: %s GB free on C:" % free)
+        sys.exit(75)
 
 
 def scp_to(local, remote):
@@ -137,6 +149,7 @@ def main():
     ap.add_argument("--fresh", action="store_true", help="re-analyse from the binary (drop the cached .i64)")
     ap.add_argument("--fetch-only", action="store_true", help="ctree: only fetch the files of a finished export")
     ap.add_argument("--db", default="ct", help="ctree: the database copy's directory under C:\\\\om-ida")
+    ap.add_argument("--nosolve", action="store_true", help="ctree: use the funcs.tsv / pops.tsv that are there")
     ap.add_argument("--opt", action="append", help="ctree: a raw om_ctree.py option (pins=N, nopin)")
     a = ap.parse_args()
     tgts = a.targets or ["p3", "sgl"]
@@ -153,6 +166,7 @@ def main():
             print(open(os.path.join(LOCAL, t, "ctree_log.txt")).read()[-1500:])
         return
     if a.cmd == "ctree":
+        gate()
         stage(tgts)
         IN = "%s\\%s\\in" % (WIN, a.db)       # the inputs of this database copy: two exports with different --db do not share a file
         ssh("New-Item -ItemType Directory -Force '%s' | Out-Null" % IN)
@@ -165,14 +179,11 @@ def main():
                 scp_to(kbl, IN + "\\ctree_kb.%s.json" % t)
                 scp_to(os.path.join(ROOT, "kb/types.h"), IN + "\\types.%s.h" % t)
                 opts += ["kb=%s\\ctree_kb.%s.json" % (IN, t), "types=%s\\types.%s.h" % (IN, t)]
-            ic = os.path.join(LOCAL, t, "icalls.tsv")
-            if os.path.exists(ic):
-                scp_to(ic, IN + "\\icalls.%s.tsv" % t)
-                opts.append("icalls=%s\\icalls.%s.tsv" % (IN, t))
-            nc = os.path.join(ROOT, "kb", "notcode.tsv")
-            if t == "p3" and os.path.exists(nc):
-                scp_to(nc, IN + "\\notcode.tsv")
-                opts.append("notcode=%s\\notcode.tsv" % IN)
+            if not a.nosolve:                    # the functions and what every call pops, solved from the machine code
+                subprocess.run([sys.executable, os.path.join(ROOT, "tools/port/spsolve.py"), "--target", t], check=True)
+            for o, f in (("funcs", "funcs.tsv"), ("icalls", "pops.tsv")):
+                scp_to(os.path.join(LOCAL, t, f), "%s\\%s.%s" % (IN, t, f))
+                opts.append("%s=%s\\%s.%s" % (o, IN, t, f))
             for k in ("retuse", "keeps"):                   # tools/port/retuse.py: whose result is read, who leaves ecx / edx alone
                 ru = os.path.join(LOCAL, t, k + ".tsv")
                 if os.path.exists(ru):
@@ -183,6 +194,7 @@ def main():
             print(open(os.path.join(LOCAL, t, "ctree_log.txt")).read()[-1500:])
         return
     if a.cmd == "export":
+        gate()
         stage(tgts)
         kb_win = {}
         if a.kb:

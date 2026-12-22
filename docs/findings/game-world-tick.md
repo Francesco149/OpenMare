@@ -1,6 +1,6 @@
 # M3 game-world tick — entry point, real-time→tick conversion, exact pacing constants, the new-game epoch, the merchant array, and the calendar formula, RESOLVED (pm75-81)
 
-Covers `Patrician3.exe` (ImageBase `0x00400000`). Answers `ROADMAP.md` M3's
+Covers `Patrician3.exe` (ImageBase `0x00400000`). Answers `archive/ROADMAP.md` M3's
 long-standing "**Entry: unknown** ... likely needs Frida" and expands/corrects
 `engine-quirks.md` #16. See quirks #57/#58 for the load-bearing summaries.
 
@@ -150,7 +150,7 @@ pending operation" callback, and "advance the game-world tick" is just
 **operation type `0xC4`** among several (`0xC1`-`0xC6`+ seen in the same
 switch — `0xC2` looks like a timeout/deadline setup off `DAT_006dccf8`,
 `0xC5`/`0xC6` are unexplored). This is the same "Operation" abstraction
-`PLAN.md` names for multiplayer sync — tick-advancement rides the identical
+`archive/PLAN.md` names for multiplayer sync — tick-advancement rides the identical
 queueable-operation mechanism as (per the community cross-reference below)
 ship-docked/convoy-docked/repair-complete notifications. Likely relevant to
 the eventual multiplayer milestone too, not just M3.
@@ -550,7 +550,7 @@ message/news-category IDs) through a shared queue-insert helper pair
 (`FUN_0054d6c0`/`FUN_0054d660`). Read together, this looks like: **a daily
 per-merchant AI/economy refresh, plus month/year/weekday-gated "news"
 record queueing** — plausibly feeding the in-game logbook/letters system
-(`ROADMAP.md`'s subsystem map: "Letters/logbook" band, `0x410000`-ish).
+(`archive/ROADMAP.md`'s subsystem map: "Letters/logbook" band, `0x410000`-ish).
 
 **Spec of the callees (read 2026-11-14 from the IDA export; not yet ported — FRONT).** `this` = 0x6dfc90 is the
 STATISTICS object (rd-views-survey: its +0x1c list is the player's history `[0x6dfcac]`, +0x10 the per-town one
@@ -1361,7 +1361,7 @@ agreeing to the byte is a good cross-check on both.
    separate counts for one list, not resolved). If a global singleton
    `DAT_006e5558` is non-NULL and its `+0x12fe` byte flag is set, removal
    also fires `FUN_005c7810()` — **engine-proper** (`0x5c0000` band:
-   scene-graph/game-mechanics/town-screens per `ROADMAP.md`'s subsystem
+   scene-graph/game-mechanics/town-screens per `archive/ROADMAP.md`'s subsystem
    map), read as a UI/news notify callback, not further RE'd this
    session.
 
@@ -1538,7 +1538,7 @@ tracing all 23 callees.
 quirk #62's already-derived field, read here for the first time this
 doc has seen it *consumed*). If month `< 2` or `> 10` (i.e. Nov/Dec/Jan)
 sets bit `0x2` of `town+0x2c8` (a flags dword); any other month clears
-it. `ROADMAP.md`'s subsystem map already flagged a *different* function
+it. `archive/ROADMAP.md`'s subsystem map already flagged a *different* function
 (`FUN_004e4984`) as gating "ice/sailing-season logic against day-of-year
 ranges" — this is the same seasonal concept landing on a per-town flag,
 a plausible Baltic-harbor-freeze mechanic (not independently confirmed,
@@ -1899,7 +1899,7 @@ mostly small, all in the `0x4db330`-`0x4ecf64` band.
 ## `FUN_004e4984` — timer-wheel opcode 0xd: the daily weather/season driver; `GAME_WORLD+0x4` = day-of-year, calendar-anchored (quirk #74)
 
 Shaped as a same-session chaser off quirk #73's opcode table (181
-bytes, takes the task pointer, self-reschedules). The function ROADMAP
+bytes, takes the task pointer, self-reschedules). The function archive/ROADMAP.md
 and quirk #70 had independently cited as "ice/sailing-season" is the
 **daily season/weather step**, dispatched from the timer wheel once per
 day:
@@ -2089,7 +2089,7 @@ exist.
   `0x5b`) — a genuinely new one for a future session to place.
 - **`FUN_00546870`'s other operation cases** (`0xC1`-`0xC6`+) and its 23
   call sites are unexplored beyond the `0xC4` path traced here.
-- The `ROADMAP.md` subsystem-map's old `0x4e4984 (tick)` citation: confirmed
+- The `archive/ROADMAP.md` subsystem-map's old `0x4e4984 (tick)` citation: confirmed
   tick/day-adjacent (`FUN_004e4984` reads `GAME_WORLD+4` and gates
   ice/sailing-season logic against day-of-year ranges) but is **not** the
   dispatcher — it's a day-boundary *consumer*, downstream of the mechanism

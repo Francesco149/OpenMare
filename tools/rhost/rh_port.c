@@ -8,8 +8,8 @@
  *   MODE  replace | shadow | shadow@N[/CAP] (sampling: compare the first N calls of each function, then at doubling
  *         gaps, CAP compares in all; default 8/40)
  *   !SEL leaves rows out whatever their mode, !shadow:SEL / !replace:SEL only those in that mode.
- *   SEL   all | a name | a VA | A-B (a VA range, hex) | @FILE (one SEL per line, # comments)
- *         self (shadow only): every function of funcs.txt below VA_LIB "ported" by retail's own body — the test of the
+ *   SEL   all | p3 | sgl (a module's rows) | a name | a VA | A-B (a VA range, hex) | @FILE (one SEL per line, # comments)
+ *         self (shadow only): every function of funcs.txt but the MFC / CRT tails (MT) "ported" by retail's own body — the test of the
  *         shadow itself: a divergence is state it does not roll back, never a wrong port
  *
  * REPLACE  a 5-byte jmp over retail's entry → the row's stub (counts the call, jumps to the port). Whatever reaches the VA
@@ -43,7 +43,15 @@ int g_nprow = sizeof ROWS / sizeof *ROWS - 1;
 uint32_t g_shx_first = 8, g_shx_cap = 40;
 
 #define VA_LOOP_BODY 0x004b8a40u
-#define VA_LIB 0x00630000u           /* the static MFC / CRT tail starts here */
+/* the modules rows can lie in, at rhost's fixed slots (rh_load.c); lib = where the static MFC / CRT begins. The SGL is mapped,
+ * probed, freed and mapped afresh by the game: its patches go in at every map (rh_port_on_map). */
+typedef struct { const char *file, *target; uint32_t lo, sz, lib; uint8_t *ins; } mt_t;
+static mt_t MT[] = {
+    { "Patrician3.exe", "p3", 0x00401000u, 0x2682C5u, 0x00630000u },
+    { "ddraw_Dll.dll", "sgl", 0x05001000u, 0x4E2F2u, 0x0502fc81u },
+};
+#define NMT (int)(sizeof MT / sizeof *MT)
+static mt_t *mt_of(uint32_t va) { for (int i = 0; i < NMT; i++) if (va - MT[i].lo < MT[i].sz) return &MT[i]; return NULL; }
 static const struct { uint32_t lo, hi; const char *what; } OWNED[] = {
     { 0x004bb460u, 0x004bb466u, "the present (frame boundary)" },
     { 0x00639bf6u, 0x00639c03u, "srand (the pinned seed)" },
@@ -176,6 +184,8 @@ static long select_rows(const char *sel, int mode, int depth)
         for (int i = 0; i < g_nprow; i++) if (!g_prow[i].is_test) { set_mode(&g_prow[i], mode); n++; }
         return n;
     }
+    for (int k = 0; k < NMT; k++)
+        if (!strcmp(sel, MT[k].target)) { for (int i = 0; i < g_nprow; i++) if (!g_prow[i].is_test && mt_of(g_prow[i].va) == &MT[k]) { set_mode(&g_prow[i], mode); n++; } return n; }
     for (int i = 0; i < g_nprow; i++) if (!strcmp(g_prow[i].name, sel)) { set_mode(&g_prow[i], mode); return 1; }
     char *e; uint32_t a = strtoul(sel, &e, 16), b = a;
     if (*e == '-') b = strtoul(e + 1, &e, 16);
@@ -243,21 +253,25 @@ static void *shadow_thunk(int i)
 /* ---- redirected references (one pass over the exe for all rows) ---- */
 static uint16_t *g_refmap;      /* [.text byte] → row + 1 of the functions whose references move */
 static uint32_t *g_refto; static uint32_t *g_nref;
-static int ref_row(uint32_t v) { return v - RT_TEXT_LO < RT_TEXT_SZ ? (int)g_refmap[v - RT_TEXT_LO] - 1 : -1; }
-/* where instructions start (<batch>\insn.bin, one bit per .text byte, from the IDA listing). Without it an E8 inside another
+static mt_t *g_mt;              /* the module whose functions' references are being moved */
+static int ref_row(uint32_t v) { return v - g_mt->lo < g_mt->sz ? (int)g_refmap[v - g_mt->lo] - 1 : -1; }
+/* where instructions start (<batch>\insn-TARGET.bin, one bit per .text byte, from the IDA listing). Without it an E8 inside another
  * instruction can look like a call (`shr eax,8` + what follows: 0x4f7c22 spelled a call of 0x573530): so a shadow needs it */
-static uint8_t *g_insn;
-static int insn(const uint8_t *p) { uint32_t o = (uint32_t)(uintptr_t)p - RT_TEXT_LO; return g_insn[o >> 3] >> (o & 7) & 1; }
-static void insn_load(void)
+static int insn_at(mt_t *m, uint32_t va)
 {
-    char p[MAX_PATH]; FILE *f = NULL;
-    for (int i = 0; i < 2 && !f; i++) { snprintf(p, sizeof p, i ? "%s\\..\\insn.bin" : "%s\\insn.bin", O.rundir); f = fopen(p, "rb"); }
-    if (!f) rh_fatal("--port: redirecting references needs insn.bin (rhost.py writes it from the IDA export)");
-    g_insn = calloc(1, RT_TEXT_SZ / 8 + 1);
-    size_t n = fread(g_insn, 1, RT_TEXT_SZ / 8 + 1, f);
-    fclose(f);
-    if (n < RT_TEXT_SZ / 8) rh_fatal("--port: %s is short (%u bytes)", p, (unsigned)n);
+    if (!m->ins) {
+        char p[MAX_PATH]; FILE *f = NULL;
+        for (int i = 0; i < 2 && !f; i++) { snprintf(p, sizeof p, "%s\\%sinsn-%s.bin", O.rundir, i ? "..\\" : "", m->target); f = fopen(p, "rb"); }
+        if (!f) rh_fatal("--port: redirecting references needs insn-%s.bin (rhost.py writes it from the IDA export)", m->target);
+        m->ins = calloc(1, m->sz / 8 + 1);
+        size_t n = fread(m->ins, 1, m->sz / 8 + 1, f);
+        fclose(f);
+        if (n < m->sz / 8) rh_fatal("--port: %s is short (%u bytes)", p, (unsigned)n);
+    }
+    uint32_t o = va - m->lo;
+    return o < m->sz && (m->ins[o >> 3] >> (o & 7) & 1);
 }
+static int insn(const uint8_t *p) { return insn_at(g_mt, (uint32_t)(uintptr_t)p); }
 static int imm_opcode(const uint8_t *p, const uint8_t *lo)     /* p = an imm32: is it an operand of push / mov / cmp? */
 {
     #define AT(k) (p - (k) >= lo && insn(p - (k)))
@@ -274,12 +288,13 @@ static int imm_opcode(const uint8_t *p, const uint8_t *lo)     /* p = an imm32: 
     if (AT(6) && p[-6] == 0x81 && (p[-5] == 0x3D || (p[-5] >= 0xB8 && p[-5] < 0xC0 && p[-5] != 0xBC))) return 1;           /* [d32]; [r+d32] */
     return 0;
 }
-static int in_text(uint32_t v) { return v >= RT_TEXT_LO && v < RT_TEXT_LO + RT_TEXT_SZ; }
+static int in_text(uint32_t v) { return mt_of(v) != NULL; }
+/* the references to the redirected functions of module g_mt: calls and immediates in its own code, pointers in the .rdata (import
+ * tables too) and .data of every mapped retail module */
 static void redirect_refs(void)
 {
     long nc = 0, ni = 0, nd = 0, odd = 0;
-    if (!g_insn) insn_load();
-    uint8_t *lo = (uint8_t *)(uintptr_t)RT_TEXT_LO, *hi = lo + RT_TEXT_SZ - 5;
+    uint8_t *lo = (uint8_t *)(uintptr_t)g_mt->lo, *hi = lo + g_mt->sz - 5;
     for (uint8_t *p = lo; p < hi; p++) {
         int r;
         if ((*p == 0xE8 || *p == 0xE9) && insn(p)) {
@@ -292,29 +307,34 @@ static void redirect_refs(void)
          * 0x543518 clamp the start date, `mov edi,474A00h` at 0x4e4b24 (redirected: a new game simulated without end) */
         if (r >= 0 && g_prow[r].va != 0x474a00u && imm_opcode(p, lo)) { *(uint32_t *)p = g_refto[r]; g_nref[r]++; ni++; p += 3; }
     }
-    IMAGE_NT_HEADERS32 *nt = (void *)(RT_IMG_LO + ((IMAGE_DOS_HEADER *)(uintptr_t)RT_IMG_LO)->e_lfanew);
-    IMAGE_SECTION_HEADER *s = IMAGE_FIRST_SECTION(nt);
-    for (int i = 0; i < nt->FileHeader.NumberOfSections; i++) {
-        if (memcmp(s[i].Name, ".rdata", 6) && memcmp(s[i].Name, ".data", 5)) continue;
-        uint32_t *a = (uint32_t *)(uintptr_t)(RT_IMG_LO + s[i].VirtualAddress), *e = a + s[i].Misc.VirtualSize / 4;
-        for (uint32_t *p = a; p < e; p++) {
-            int r = ref_row(*p);
-            if (r < 0) continue;
-            /* a number can spell a VA. Three printable characters + NUL (a string's tail): a neighbour must be a code
-             * pointer (a table). A lone dword: only for a 16-aligned entry (0x672d7c, a table of 16-bit numbers 003b 005a,
-             * read as the listing's bogus function 0x5a003b: another rng) */
-            const uint8_t *c = (const uint8_t *)p;
-            if (g_prow[r].va & 15) {
-                int code = 0;
-                for (int k = -2; k <= 2; k++) if (k && p + k >= a && p + k < e) code |= in_text(p[k]) || rh_port_stub_in(p[k]);
-                if (!code) { odd++; continue; }
+    for (int m = 0; m < g_nmods; m++) {
+        if (g_mods[m].wrapper || g_mods[m].unloaded) continue;
+        uint32_t base = g_mods[m].base;
+        IMAGE_NT_HEADERS32 *nt = (void *)(uintptr_t)(base + ((IMAGE_DOS_HEADER *)(uintptr_t)base)->e_lfanew);
+        IMAGE_SECTION_HEADER *s = IMAGE_FIRST_SECTION(nt);
+        for (int i = 0; i < nt->FileHeader.NumberOfSections; i++) {
+            if (memcmp(s[i].Name, ".rdata", 6) && memcmp(s[i].Name, ".data", 5)) continue;
+            uint32_t *a = (uint32_t *)(uintptr_t)(base + s[i].VirtualAddress), *e = a + s[i].Misc.VirtualSize / 4;
+            for (uint32_t *p = a; p < e; p++) {
+                int r = ref_row(*p);
+                if (r < 0) continue;
+                /* a number can spell a VA. Three printable characters + NUL (a string's tail): a neighbour must be a code
+                 * pointer (a table). A lone dword: only for a 16-aligned entry (0x672d7c, a table of 16-bit numbers 003b 005a,
+                 * read as the listing's bogus function 0x5a003b: another rng) */
+                const uint8_t *c = (const uint8_t *)p;
+                if (g_prow[r].va & 15) {
+                    int code = 0;
+                    for (int k = -2; k <= 2; k++) if (k && p + k >= a && p + k < e) code |= in_text(p[k]) || rh_port_stub_in(p[k]);
+                    if (!code) { odd++; continue; }
+                }
+                if (c[0] >= 0x20 && c[0] < 0x7f && c[1] >= 0x20 && c[1] < 0x7f && c[2] >= 0x20 && c[2] < 0x7f &&
+                    !((p > a && (in_text(p[-1]) || rh_port_stub_in(p[-1]))) || (p + 1 < e && in_text(p[1])))) { odd++; continue; }
+                *p = g_refto[r]; g_nref[r]++; nd++;
             }
-            if (c[0] >= 0x20 && c[0] < 0x7f && c[1] >= 0x20 && c[1] < 0x7f && c[2] >= 0x20 && c[2] < 0x7f &&
-                !((p > a && (in_text(p[-1]) || rh_port_stub_in(p[-1]))) || (p + 1 < e && in_text(p[1])))) { odd++; continue; }
-            *p = g_refto[r]; g_nref[r]++; nd++;
         }
     }
-    rh_log("port: references redirected: %ld calls / jumps, %ld immediates, %ld table entries (%ld dwords left alone: numbers or strings)\n", nc, ni, nd, odd);
+    rh_log("port: %s: references redirected: %ld calls / jumps, %ld immediates, %ld table entries (%ld dwords left alone: numbers or strings)\n",
+           g_mt->target, nc, ni, nd, odd);
 }
 
 static int cmp_row_va(uint32_t va, int from) { (void)from; int lo = 0, hi = g_nprow - 1; while (lo < hi) { int m = (lo + hi) / 2; if (g_prow[m].va < va) lo = m + 1; else hi = m; } return lo; }
@@ -322,6 +342,13 @@ prow_t *rh_port_row_of(uint32_t va)
 {
     for (int i = g_nprow ? cmp_row_va(va, 0) : 0; i < g_nprow && g_prow[i].va == va; i++) if (g_prow[i].mode) return &g_prow[i];
     return NULL;
+}
+/* what GetProcAddress / an import gets for an export: a shadowed function's thunk */
+uint32_t rh_port_export(uint32_t va)
+{
+    if (!g_refto || !in_text(va)) return va;
+    for (int i = cmp_row_va(va, 0); i < g_nprow && g_prow[i].va == va; i++) if (g_refto[i]) { g_nref[i]++; return g_refto[i]; }
+    return va;
 }
 /* may a 5-byte jmp go over the entry? No other function, and nothing but padding, in the bytes behind a short one */
 static int entry_fits(uint32_t va)
@@ -335,6 +362,37 @@ static int entry_fits(uint32_t va)
     return !(k >= 0 && k + 1 < g_nfn && g_fn[k + 1].va < va + 5);
 }
 
+/* a module is in memory: its replaced entries get their jmps, the references to its redirected functions move */
+static int g_ready;
+static void apply(mt_t *m)
+{
+    int nj = 0, nref = 0;
+    for (int i = 0; i < g_nprow; i++) {
+        prow_t *r = &g_prow[i];
+        if (r->va - m->lo >= m->sz) continue;
+        if (r->mode == PM_REPLACE && r->va != VA_LOOP_BODY && !g_refto[i]) {
+            if (entry_fits(r->va)) { rh_entry_jmp(r->va, replace_stub(i), 5); nj++; }
+            else {
+                g_refto[i] = (uint32_t)(uintptr_t)replace_stub(i);
+                rh_log("port: %s %08x is too short for an entry patch: its references are redirected (port code still reaches retail's)\n", r->name, r->va);
+            }
+        }
+        nref += g_refto[i] != 0;
+    }
+    if (nref) {
+        g_mt = m;
+        g_refmap = calloc(m->sz, sizeof *g_refmap);
+        for (int i = 0; i < g_nprow; i++) if (g_refto[i] && g_prow[i].va - m->lo < m->sz) g_refmap[g_prow[i].va - m->lo] = (uint16_t)(i + 1);
+        redirect_refs();
+        free(g_refmap); g_refmap = NULL;
+    }
+    if (nj || nref) rh_log("port: %s: %d entries patched, %d functions redirected\n", m->target, nj, nref);
+}
+void rh_port_on_map(const rh_mod_t *m)      /* rh_load.c: a module was mapped (again) */
+{
+    if (g_ready) for (int i = 0; i < NMT; i++) if (m->base == (MT[i].lo & ~0xffffu)) apply(&MT[i]);
+}
+
 void rh_port_install(void)
 {
     if (!rh_port_active()) return;
@@ -343,7 +401,8 @@ void rh_port_install(void)
         prow_t *t = calloc((size_t)(g_nprow + rh_func_count()), sizeof *t);
         memcpy(t, ROWS, (size_t)g_nprow * sizeof *t);
         for (int i = 0; i < rh_func_count(); i++) {
-            if (g_fn[i].va >= VA_LIB) break;
+            const mt_t *m = mt_of(g_fn[i].va);
+            if (!m || g_fn[i].va >= m->lib) continue;
             prow_t *r = &t[g_nprow++];
             r->va = g_fn[i].va; r->fn = (void (*)(void))(uintptr_t)r->va; r->name = g_fn[i].name; r->kind = PR_I32; r->is_test = 2;
         }
@@ -373,18 +432,18 @@ void rh_port_install(void)
         }
     }
     free(spec);
-    int nrep = 0, nsh = 0, nref = 0;
+    int nrep = 0, nsh = 0;
     g_refto = calloc((size_t)g_nprow, 4); g_nref = calloc((size_t)g_nprow, 4);
     for (int i = 0; i < g_nprow; i++) {
         prow_t *r = &g_prow[i];
         if (!r->mode) continue;
         const char *no = NULL;
-        if (!in_text(r->va)) no = "outside the exe's code";
+        if (!in_text(r->va)) no = "outside every module's code";
         for (size_t k = 0; k < sizeof OWNED / sizeof *OWNED; k++) if (r->va >= OWNED[k].lo && r->va < OWNED[k].hi) no = OWNED[k].what;
         if (r->va == VA_LOOP_BODY && r->mode == PM_SHADOW) no = "main_loop_body: every call presents";
         if (i && g_prow[i - 1].va == r->va && g_prow[i - 1].mode) {      /* a test row asked for by name beats the real one */
-            if (g_prow[i - 1].mode == PM_REPLACE && entry_fits(r->va) && g_prow[i - 1].va != VA_LOOP_BODY) nrep--;
-            else if (g_refto[i - 1]) { nref--; g_refto[i - 1] = 0; }
+            if (g_prow[i - 1].mode == PM_REPLACE) nrep--;
+            else if (g_refto[i - 1]) { nsh--; g_refto[i - 1] = 0; }
             g_prow[i - 1].mode = PM_OFF;
         }
         const char *hand = rh_hook_claims(r->va, r->mode == PM_REPLACE ? "replace" : "shadow");
@@ -392,26 +451,15 @@ void rh_port_install(void)
         if (no) { rh_log("port: %s %08x not installed: %s\n", r->name, r->va, no); r->mode = PM_OFF; r->refused = 1; continue; }
         if (r->mode == PM_REPLACE) {
             if (r->va == VA_LOOP_BODY) rh_loop_set_body(replace_stub(i));
-            else if (entry_fits(r->va)) rh_entry_jmp(r->va, replace_stub(i), 5);
-            else { g_refto[i] = (uint32_t)(uintptr_t)replace_stub(i); nref++;
-                   rh_log("port: %s %08x is too short for an entry patch: its references are redirected (port code still reaches retail's)\n", r->name, r->va); }
             nrep++;
         } else {
-            if (!g_insn) insn_load();
-            if (!insn((const uint8_t *)(uintptr_t)r->va)) { rh_log("port: %s %08x not installed: no instruction starts there in the listing\n", r->name, r->va); r->mode = PM_OFF; r->refused = 1; continue; }
+            if (!insn_at(mt_of(r->va), r->va)) { rh_log("port: %s %08x not installed: no instruction starts there in the listing\n", r->name, r->va); r->mode = PM_OFF; r->refused = 1; continue; }
             r->gap = 1; r->countdown = g_shx_cap ? 1 : 0;
-            g_refto[i] = (uint32_t)(uintptr_t)shadow_thunk(i); nref++; nsh++;
+            g_refto[i] = (uint32_t)(uintptr_t)shadow_thunk(i); nsh++;
         }
     }
-    if (nref) {
-        g_refmap = calloc(RT_TEXT_SZ, sizeof *g_refmap);
-        for (int i = 0; i < g_nprow; i++) if (g_refto[i]) g_refmap[g_prow[i].va - RT_TEXT_LO] = (uint16_t)(i + 1);
-        redirect_refs();
-        int none = 0;
-        for (int i = 0; i < g_nprow; i++) if (g_refto[i] && !g_nref[i]) none++;
-        if (none) rh_log("port: %d shadowed functions have no reference in the exe: they cannot be reached\n", none);
-        free(g_refmap); g_refmap = NULL;
-    }
+    g_ready = 1;
+    for (int i = 0; i < NMT; i++) { const rh_mod_t *m = rh_mod_by_name(MT[i].file); if (m && !m->unloaded) apply(&MT[i]); }
     if (nsh) rh_shx_init();
     rh_log("port: %d rows; replace %d, shadow %d (compares: the first %u calls, then doubling gaps, %u in all)\n",
            g_nprow, nrep, nsh, g_shx_first, g_shx_cap);
