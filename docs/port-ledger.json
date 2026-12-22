@@ -6840,7 +6840,7 @@
 ["5f1f00", "ui_town_gate_tick_presents", 776, "emitted", "6aa3a5a93478", "1", "", "", "", "", "", "nd"],
 ["5f2200", "ui_town_gate_tick_sell_goods", 835, "emitted", "b5a787efe329", "2", "", "", "", "", "", "nd"],
 ["5f2550", "ui_town_gate_tick_delivery", 1243, "emitted", "a8ccd16c4689", "2", "", "", "", "", "", "nd"],
-["5f2a20", "ui_town_gate_tick_overland_route", 1127, "emitted", "8f02a37990a9", "2", "", "", "", "", "", "nd"],
+["5f2a20", "ui_town_gate_tick_overland_route", 1127, "emitted", "7951cd20fd27", "2", "", "", "", "", "", "nd"],
 ["5f2e90", "ui_town_gate_tick_loan", 249, "emitted", "64467fd02697", "0", "", "", "", "", "", "nd"],
 ["5f2f90", "ui_town_gate_tick_attack", 283, "emitted", "fa056e256f1b", "0", "", "", "", "", "", "nd"],
 ["5f30b0", "ui_town_gate_tick_surrender", 272, "emitted", "cc2e5cf6ac78", "0", "", "", "", "", "", "nd"],
