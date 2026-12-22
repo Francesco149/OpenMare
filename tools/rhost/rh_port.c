@@ -239,24 +239,40 @@ static void *shadow_thunk(int i)
 static uint16_t *g_refmap;      /* [.text byte] → row + 1 of the functions whose references move */
 static uint32_t *g_refto; static uint32_t *g_nref;
 static int ref_row(uint32_t v) { return v - RT_TEXT_LO < RT_TEXT_SZ ? (int)g_refmap[v - RT_TEXT_LO] - 1 : -1; }
+/* where instructions start (<batch>\insn.bin, one bit per .text byte, from the IDA listing). Without it an E8 inside another
+ * instruction can look like a call (`shr eax,8` + what follows: 0x4f7c22 spelled a call of 0x573530): so a shadow needs it */
+static uint8_t *g_insn;
+static int insn(const uint8_t *p) { uint32_t o = (uint32_t)(uintptr_t)p - RT_TEXT_LO; return g_insn[o >> 3] >> (o & 7) & 1; }
+static void insn_load(void)
+{
+    char p[MAX_PATH]; FILE *f = NULL;
+    for (int i = 0; i < 2 && !f; i++) { snprintf(p, sizeof p, i ? "%s\\..\\insn.bin" : "%s\\insn.bin", O.rundir); f = fopen(p, "rb"); }
+    if (!f) rh_fatal("--port: redirecting references needs insn.bin (rhost.py writes it from the IDA export)");
+    g_insn = calloc(1, RT_TEXT_SZ / 8 + 1);
+    size_t n = fread(g_insn, 1, RT_TEXT_SZ / 8 + 1, f);
+    fclose(f);
+    if (n < RT_TEXT_SZ / 8) rh_fatal("--port: %s is short (%u bytes)", p, (unsigned)n);
+}
 static int imm_opcode(const uint8_t *p, const uint8_t *lo)     /* p = an imm32: is it an operand of push / mov? */
 {
-    if (p - 1 >= lo && (p[-1] == 0x68 || (p[-1] >= 0xB8 && p[-1] <= 0xBF))) return 1;                 /* push imm32; mov r,imm32 */
-    if (p - 2 >= lo && p[-2] == 0xC7 && p[-1] < 8 && p[-1] != 4 && p[-1] != 5) return 1;              /* mov [r],imm32 */
-    if (p - 3 >= lo && p[-3] == 0xC7 && ((p[-2] >= 0x40 && p[-2] < 0x48 && p[-2] != 0x44) || p[-2] == 0x04)) return 1;   /* [r+d8]; [sib] */
-    if (p - 4 >= lo && p[-4] == 0xC7 && p[-3] == 0x44) return 1;                                      /* [sib+d8] */
-    if (p - 6 >= lo && p[-6] == 0xC7 && (p[-5] == 0x05 || (p[-5] >= 0x80 && p[-5] < 0x88 && p[-5] != 0x84))) return 1;    /* [d32]; [r+d32] */
-    if (p - 7 >= lo && p[-7] == 0xC7 && p[-6] == 0x84) return 1;                                      /* [sib+d32] */
+    #define AT(k) (p - (k) >= lo && insn(p - (k)))
+    if (AT(1) && (p[-1] == 0x68 || (p[-1] >= 0xB8 && p[-1] <= 0xBF))) return 1;                 /* push imm32; mov r,imm32 */
+    if (AT(2) && p[-2] == 0xC7 && p[-1] < 8 && p[-1] != 4 && p[-1] != 5) return 1;              /* mov [r],imm32 */
+    if (AT(3) && p[-3] == 0xC7 && ((p[-2] >= 0x40 && p[-2] < 0x48 && p[-2] != 0x44) || p[-2] == 0x04)) return 1;   /* [r+d8]; [sib] */
+    if (AT(4) && p[-4] == 0xC7 && p[-3] == 0x44) return 1;                                      /* [sib+d8] */
+    if (AT(6) && p[-6] == 0xC7 && (p[-5] == 0x05 || (p[-5] >= 0x80 && p[-5] < 0x88 && p[-5] != 0x84))) return 1;    /* [d32]; [r+d32] */
+    if (AT(7) && p[-7] == 0xC7 && p[-6] == 0x84) return 1;                                      /* [sib+d32] */
     return 0;
 }
 static int in_text(uint32_t v) { return v >= RT_TEXT_LO && v < RT_TEXT_LO + RT_TEXT_SZ; }
 static void redirect_refs(void)
 {
     long nc = 0, ni = 0, nd = 0, odd = 0;
+    insn_load();
     uint8_t *lo = (uint8_t *)(uintptr_t)RT_TEXT_LO, *hi = lo + RT_TEXT_SZ - 5;
     for (uint8_t *p = lo; p < hi; p++) {
         int r;
-        if (*p == 0xE8 || *p == 0xE9) {
+        if ((*p == 0xE8 || *p == 0xE9) && insn(p)) {
             uint32_t nx = (uint32_t)(uintptr_t)p + 5;
             r = ref_row(nx + *(uint32_t *)(p + 1));
             if (r >= 0) { *(uint32_t *)(p + 1) = g_refto[r] - nx; g_nref[r]++; nc++; p += 4; continue; }
