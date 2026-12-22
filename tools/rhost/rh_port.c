@@ -183,7 +183,7 @@ static long select_rows(const char *sel, int mode, int depth)
         if (mode == PM_OFF) return 0;                       /* an exclusion of something not ported yet */
         rh_fatal("--port: no row named %s (%d rows)", sel, g_nprow);
     }
-    for (int i = 0; i < g_nprow; i++) if (!g_prow[i].is_test && g_prow[i].va >= a && g_prow[i].va <= b) { set_mode(&g_prow[i], mode); n++; }
+    for (int i = 0; i < g_nprow; i++) if ((!g_prow[i].is_test || (g_prow[i].is_test == 2 && mode == PM_OFF)) && g_prow[i].va >= a && g_prow[i].va <= b) { set_mode(&g_prow[i], mode); n++; }
     return n;
 }
 

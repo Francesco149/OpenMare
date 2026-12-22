@@ -133,7 +133,10 @@ typedef BOOL (WINAPI *gft_t)(HANDLE, LPFILETIME, LPFILETIME, LPFILETIME);
 static cfa_t p_CreateFileA; static ct_t p_CreateThread; static gft_t p_GetFileTime;
 
 static HANDLE WINAPI h_CreateFileA(LPCSTR p, DWORD a, DWORD s, LPSECURITY_ATTRIBUTES sa, DWORD d, DWORD f, HANDLE t)
-{ return F(p_CreateFileA(p, a, s, sa, d, f, RL(t))); }
+{
+    if (rh_port_wants_shadow()) s |= FILE_SHARE_READ | FILE_SHARE_WRITE;   /* the port's run opens what retail's run holds open */
+    return F(p_CreateFileA(p, a, s, sa, d, f, RL(t)));
+}
 static HANDLE WINAPI h_CreateThread(LPSECURITY_ATTRIBUTES sa, SIZE_T st, LPTHREAD_START_ROUTINE fn, LPVOID arg, DWORD fl, LPDWORD tid)
 { return F(p_CreateThread(sa, st, fn, arg, fl, tid)); }
 static HANDLE WINAPI h_CreateEventA(LPSECURITY_ATTRIBUTES sa, BOOL man, BOOL init, LPCSTR name)
@@ -315,6 +318,27 @@ void rh_handles_install(void)
     }
 }
 
+/* rh_shx.c: retail's handle table after its run, and back again: the port's own opens are closed, retail's live on */
+static HANDLE g_shx_real[FAKE_MAX]; static uint32_t g_shx_next, g_shx_pos[2 * 64]; static int g_shx_npos; static long g_shx_live;
+void rh_handles_shx_keep(void)
+{
+    g_shx_next = g_next; g_shx_live = g_live;
+    memcpy(g_shx_real, g_real, g_next * sizeof *g_real);
+    g_shx_npos = rh_handles_filepos(g_shx_pos, 64);
+}
+void rh_handles_shx_back(uint32_t mark)
+{
+    for (uint32_t k = mark; k < g_next; k++) if (g_real[k] && !rh_thread_owns(g_real[k])) CloseHandle(g_real[k]);
+    memset(g_real, 0, (g_next > g_shx_next ? g_next : g_shx_next) * sizeof *g_real);
+    memcpy(g_real, g_shx_real, g_shx_next * sizeof *g_real);
+    g_next = g_shx_next; g_live = g_shx_live;
+    rh_handles_filepos_restore(g_shx_pos, g_shx_npos);
+}
+void rh_handles_shx_drop(uint32_t mark)      /* only the port's run opened files: as before the call */
+{
+    for (uint32_t k = mark; k < g_next; k++) if (g_real[k] && !rh_thread_owns(g_real[k])) CloseHandle(g_real[k]);
+    rh_handle_rewind(mark);
+}
 uint32_t rh_handle_index(uint32_t v)
 { return v < FAKE_BASE || v >= FAKE_BASE + 4u * FAKE_MAX || (v & 3) ? 0xffffffffu : (v - FAKE_BASE) >> 2; }
 int rh_handles_filepos(uint32_t *out, int max)

@@ -164,6 +164,9 @@ HANDLE rh_handle_fake(HANDLE real);
 uint32_t rh_handle_index(uint32_t h);  /* a fake handle's sequence number, 0xffffffff = not one */
 int  rh_handles_filepos(uint32_t *out, int max);          /* {sequence number, position} of the open files */
 void rh_handles_filepos_restore(const uint32_t *in, int n);
+void rh_handles_shx_keep(void);
+void rh_handles_shx_drop(uint32_t mark);
+void rh_handles_shx_back(uint32_t mark);
 uint32_t rh_handle_mark(void);         /* rh_shadow_ex: the fake sequence + table before the retail phase */
 void rh_handle_rewind(uint32_t mark);
 int  rh_thread_mark(void);             /* rh_shadow_ex: drop the fibers the retail phase created */
