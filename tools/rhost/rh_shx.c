@@ -728,9 +728,13 @@ void rh_shx_watch(void)
     ResumeThread(g_main_thread);
 }
 
+void rh_shx_main_thread(void)        /* called on it: the stall report wants a handle in every run, shadow or not */
+{
+    if (!g_main_thread) DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &g_main_thread, 0, FALSE, DUPLICATE_SAME_ACCESS);
+}
 void rh_shx_stalled(void)            /* the watchdog gives up: where is everybody? */
 {
-    if (!g_mir) return;
+    if (!g_main_thread) return;
     CONTEXT c; memset(&c, 0, sizeof c); c.ContextFlags = CONTEXT_FULL;
     SuspendThread(g_main_thread); GetThreadContext(g_main_thread, &c);
     rh_log("STALL: shadow phase %u (%s), %d calls open, eip=%08lx (%s) esp=%08lx eax=%08lx ecx=%08lx\n", g_shx_phase,
@@ -740,7 +744,11 @@ void rh_shx_stalled(void)            /* the watchdog gives up: where is everybod
         uint32_t v = *(uint32_t *)(uintptr_t)a;
         if (v >= RT_TEXT_LO && v < RT_TEXT_LO + RT_TEXT_SZ) o += snprintf(b + o, sizeof b - (size_t)o, " %08x@%08x", v, a);
     }
-    rh_log("STALL: code addresses on its stack:%s\n", b);
+    if (o) rh_log("STALL: code addresses on its stack:%s\n", b);
+    for (uint32_t a = c.Esp & ~3u, n = 0; a < GSTK_HI && a >= RH_MAIN_STACK_LO && n < 14; a += 4) {      /* the port's callers, innermost first */
+        uint32_t v = *(uint32_t *)(uintptr_t)a;
+        if (rh_port_in_code(v)) { rh_log("STALL: on its stack: %s\n", rh_port_near(v)); n++; }
+    }
     ResumeThread(g_main_thread);
     long *c0 = malloc((size_t)g_nprow * sizeof *c0);
     for (int i = 0; i < g_nprow; i++) c0[i] = g_prow[i].calls;
@@ -771,7 +779,7 @@ void rh_shx_init(void)
     if (!g_stale || !g_mir || !g_pend || !g_inr || !g_ww) rh_fatal("rh_shx: tables");
     g_stk0 = malloc(STK_MAX); g_stk1 = malloc(STK_MAX); g_sys0 = malloc(STK_MAX); g_sys1 = malloc(STK_MAX);
     g_main_tid = GetCurrentThreadId();
-    DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &g_main_thread, 0, FALSE, DUPLICATE_SAME_ACCESS);
+    rh_shx_main_thread();
     AddVectoredExceptionHandler(1, shx_veh);
     LARGE_INTEGER f, a, b; QueryPerformanceFrequency(&f); QueryPerformanceCounter(&a);
     uint64_t t0 = tsc(); Sleep(20); QueryPerformanceCounter(&b);

@@ -7,6 +7,7 @@
     $OPENMARE_IDA_LOCAL/<target>/funcs.tsv      the functions: entry, popped bytes, the runs of code reached (om_ctree.py `funcs=` makes IDA's list this one)
     $OPENMARE_IDA_LOCAL/<target>/spd.tsv        function, address:stack depth where it changes in address order (`spd=`: IDA's own depths are replaced)
     $OPENMARE_IDA_LOCAL/<target>/thunkargs.tsv  `jmp [slot]` thunks: dwords their callers push (kb_ida.py: prototypes of the renderer's thunks)
+    $OPENMARE_IDA_LOCAL/<target>/varargs.tsv    calls of functions with variable arguments: bytes the caller passes (`varargs=`)
     $OPENMARE_IDA_LOCAL/<target>/eh.tsv         functions only the C++ exception machinery enters: handler, catch, unwind (emit.py leaves them out)
     $OPENMARE_IDA_LOCAL/<target>/spsolve.tsv    functions whose stack does not come out even, and why
 
@@ -268,6 +269,21 @@ class World:
         nc = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "kb", "notcode.tsv" if target == "p3" else "notcode.%s.tsv" % target)
         self.notcode = {int(l.split("\t")[0], 16) for l in open(nc) if l[0] in "0123456789"} if os.path.exists(nc) else set()
         self.F -= self.notcode
+        # the arguments of the cdecl functions, in bytes (None: `...`), from the trees there are
+        self.cargs = {}
+        q = os.path.join(os.path.dirname(p), "ctypes.json")
+        if os.path.exists(p) and os.path.exists(q):
+            import json
+            T = json.load(open(q))
+            for l in open(p):
+                m = re.search(r'"type":(-?\d+)[,}]', l)
+                f = T[int(m.group(1))] if m and int(m.group(1)) >= 0 else {}
+                if f.get("k") == "func":
+                    va = int(l[6:l.index(",")])
+                    if "..." in f["s"]:
+                        self.cargs[va] = None
+                    elif f["cc"] & 0xf0 == 0x30:
+                        self.cargs[va] = sum((max(T[a["t"]]["sz"], 1) + 3) & ~3 for a in f["args"])
         self.purge = {}
         self.known, self.how = {}, {}
         self.slots = self.renderer_slots() if target == "p3" else {}
@@ -393,9 +409,27 @@ class Func:
         self.uninit = set()
         self.imms = set()
         self.slot, self.jmps = [], []
+        self.va_bytes = {}      # call of a function with variable arguments → bytes passed
         self.pushed = {}        # call site → (direct target, pushes since the call before it)
         self.run()
         self.objects()
+
+    def table_in(self, s, r):
+        """was the register loaded with the first dword of something (an object's table) before the call at s, or ecx set for it?"""
+        import bisect
+        order = sorted(self.visited)
+        k = bisect.bisect_left(order, s) - 1
+        for x in order[max(0, k - 24):k + 1][::-1]:
+            i = self.w.ins(x)
+            if not i or i[0] == "call":
+                break
+            if i[0] in ("mov", "lea") and i[1][0][0] == "r" and i[1][0][1] == "ecx":
+                return True
+        for x in order[max(0, k - 24):k + 1][::-1]:
+            i = self.w.ins(x)
+            if i and i[1] and i[1][0][0] == "r" and i[1][0][1] == r and i[0] not in ("push", "cmp", "test"):
+                return i[0] == "mov" and i[1][1][0] == "m" and i[1][1][4] == 0 and i[1][1][1] is not None
+        return False
 
     def objects(self):
         """a call through a table of an object the walk lost (a loop variable): the instructions in front say how the object is passed.
@@ -456,6 +490,7 @@ class Func:
         w = self.w
         st0 = (Lin(0), {r: ("init", r) for r in ("eax", "ebx", "ecx", "edx", "esi", "edi", "ebp")}, {})
         st0[1]["#"] = ("n", 0)
+        st0[1]["#L"] = ("L", frozenset())       # the slots pushed as arguments and not used by a call yet
         work = [(self.va, st0, None)]
         IN = {}
         n = 0
@@ -473,7 +508,9 @@ class Func:
                         if e not in self.eq:
                             self.eq.append(e)
                     m = {r: v for r, v in old[1].items() if regs.get(r) == v}
-                    if len(m) == len(old[1]):
+                    if "#L" in regs and "#L" in old[1] and "#L" not in m:      # what both ways have pushed
+                        m["#L"] = ("L", regs["#L"][1] & old[1]["#L"][1])
+                    if len(m) == len(old[1]) and m.get("#L") == old[1].get("#L"):
                         break
                     if len(old) > 2 and old[2] > 6:
                         break
@@ -548,6 +585,8 @@ class Func:
             sp = sp.add(-4)
             stk = dict(stk)
             stk[sp] = v
+            if "#L" in regs and not (v[0] == "init" and (v[1] in SAVED or v[1] == "ecx" and at < self.va + 6)):
+                regs["#L"] = ("L", regs["#L"][1] | {sp})
             if v[0] == "init" and v[1] in SAVED and ops[0][0] == "r":
                 self.saved[v[1]].add(sp)
             elif v == ("init", "ecx") and at < self.va + 6:       # `push ecx` at the start is room for a local, nothing a call could pop
@@ -578,6 +617,8 @@ class Func:
                 k = sx(ops[1][1])
                 if mn == "sub":
                     regs["#s"] = ("s", at)
+                    if 0 < k <= 32 and "#L" in regs and self.fills(nx):      # sub esp, 8; fstp qword [esp]
+                        regs["#L"] = ("L", regs["#L"][1] | {sp.add(-j) for j in range(4, k + 4, 4)})
                 return sp.add(k if mn == "add" else -k), regs, stk, [nx]
             if mn == "and":                      # `and esp, -8` behind `mov ebp, esp`: the padding is not counted
                 return sp, regs, stk, [nx]
@@ -641,6 +682,8 @@ class Func:
             return sp, regs, stk, [nx, t]
         if mn in ("int3", "hlt", "ud2"):
             return None
+        if "#L" in regs and mn in ("fst", "fstp", "fistp", "mov") and ops[0][0] == "m" and ops[0][1] == "esp" and not ops[0][2] and ops[0][4] == 0 and not ops[0][5]:
+            regs["#L"] = ("L", regs["#L"][1] | {sp.add(j) for j in range(0, max(ops[0][6], 4), 4)})       # the room of the call before is used again
         # everything else: values of registers
         if mn == "mov" and ops[0][0] == "r":
             r, full = ops[0][1], ops[0][2]
@@ -766,6 +809,54 @@ class Func:
         self.sites[at] = d
         return d
 
+    def fills(self, at):
+        """do the next instructions write to [esp]?"""
+        for _ in range(8):
+            i = self.w.ins(at)
+            if not i or i[0].startswith(("j", "call", "ret", "push", "pop")):
+                return False
+            if i[0].startswith(("fst", "mov", "fist")) and i[1] and i[1][0][0] == "m" and i[1][0][1] == "esp" and not i[1][0][2] and i[1][0][4] == 0 \
+                    or i[0] == "mov" and i[1][1][:2] == ("r", "esp"):
+                return True
+            at = i[2]
+        return False
+
+    def cleaned(self, at):
+        """bytes the first `add esp, N` / `pop ecx` behind the call takes off; 0: none before the stack is used otherwise"""
+        n, i = 0, self.w.ins(at)
+        for _ in range(14):
+            i = self.w.ins(i[2])
+            if not i or n and i[0] != "pop":
+                return n
+            if i[0] == "add" and i[1][0][:2] == ("r", "esp") and i[1][1][0] == "i":
+                return i[1][1][1]
+            if i[0] == "pop" and i[1][0][1] == "ecx":
+                n += 4
+            elif i[0][0] == "j" or i[0] in ("push", "pop", "call", "ret") or i[0] == "sub" and i[1][0][1] == "esp":
+                return n
+        return n
+
+    def used(self, at, t, sp, regs):
+        """which of the pushed slots this call takes: what is left belongs to a call around it"""
+        if "#L" not in regs:
+            return
+        w, L = self.w, regs["#L"][1]
+        n, q = 0, sp
+        while q in L:
+            n += 4
+            q = q.add(4)
+        k = None
+        if t[0] == "va":
+            if t[1] in w.cargs and w.cargs[t[1]] is None:
+                self.va_bytes[at] = n
+                k = n
+            else:
+                k = w.purge.get(t[1]) or w.cargs.get(t[1], 0)
+        if k is None:
+            p = self.pop_of(t, at)
+            k = p if p else min(n, 4 * max(regs["#"][1] if "#" in regs else 0, 0))
+        regs["#L"] = ("L", frozenset(x for x in L if not (x.u == sp.u and x.c < sp.c + k)))
+
     def call(self, at, o, sp, regs, stk, nx):
         w = self.w
         t = self.target(o, regs, sp, stk, at)
@@ -794,6 +885,7 @@ class Func:
         if t[0] == "ptr" and t[1] in w.pe.imports and NORET.search(w.pe.imports[t[1]][1]):
             self.calls[at] = import_pop(*w.pe.imports[t[1]]) or 0
             return None
+        self.used(at, t, sp, regs)
         p = self.pop_of(t, at)
         self.calls[at] = p
         self.pushed[at] = (t[1] if t[0] == "va" else None, regs["#"][1] if "#" in regs else -1)
@@ -1489,7 +1581,8 @@ def main():
                 by[d["t"][2]][d["conv"]] += 1
     for f in S.R.values():
         for s, d in f.sites.items():
-            if w.ins(s)[1][0][1] == "ecx":           # the table itself is in ecx
+            o = w.ins(s)[1][0]
+            if o[0] != "m" or o[1] == "ecx" or not f.table_in(s, o[1]):      # `call eax`, `call [esi+48h]`: a pointer kept in a record (0x654234)
                 continue
             c = by.get(d["t"][2]) if d["t"][0] == "slot" and d["conv"] == "?" else None
             if c and c["this"] >= 10 and not c["com"]:
@@ -1556,6 +1649,8 @@ def main():
     print("stack depth known at every instruction of %d functions" % n)
     with open(os.path.join(d, "thunkargs.tsv"), "w") as o:
         o.write("va\targs\tall agree\tsites\tslot\tuses\n" + "".join("%x\t%s\t%d\t%d\t%x\t%d\n" % ((va,) + q) for va, q in sorted(S.thunk_args().items())))
+    with open(os.path.join(d, "varargs.tsv"), "w") as o:
+        o.write("site\tbytes\tcleaned up behind the call\n" + "".join("%x\t%d\t%d\n" % x for x in sorted({(s, n, f.cleaned(s)) for f in S.R.values() for s, n in f.va_bytes.items()})))
     with open(os.path.join(d, "eh.tsv"), "w") as o:
         o.write("va\tkind\n" + "".join("%x\t%s\n" % x for x in sorted(S.exceptions().items())))
     with open(os.path.join(d, "purge.tsv"), "w") as o:

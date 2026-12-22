@@ -1,5 +1,6 @@
 target	va	name	what	registers	how
 p3	425ee0	sub_425EE0	catch block: works in the frame of the function around it and returns the address to go on at	in: ebp = that function's frame; out: eax = address	not needed: only the exception machinery enters it
+p3	43f290	sub_43F290	returns -3 or 0x1A0A by the byte at +0x20D; a library signature fits inside its `and eax, imm32` and stops the export	in: ecx = object; out: eax	not needed: no caller, no pointer to it
 p3	4bd200	sub_4BD200	inline assembler, broken: `push ax` moves esp by 2, the operands were written for 4; it overwrites its own return address	fastcall (cl) → al	not needed: nobody calls it
 p3	4bd230	sub_4BD230	as 0x4bd200	fastcall (cl) → al	not needed: nobody calls it
 p3	639b8e	__NLG_Notify	unwind step: destroys an object in the frame of another function	in: ebp = that function's frame	not needed: only the exception machinery enters it
@@ -180,5 +181,4 @@ schnell	100c7e70	SEH_10084729	exception handler stub: `mov eax, table; jmp ___Cx
 schnell	100c7ff0	SEH_1006FF99	exception handler stub: `mov eax, table; jmp ___CxxFrameHandler`	in: eax = the function's exception table	not needed: only the exception machinery enters it
 schnell	100c8110	SEH_1002B835	exception handler stub: `mov eax, table; jmp ___CxxFrameHandler`	in: eax = the function's exception table	not needed: only the exception machinery enters it
 schnell	100c85f0	SEH_10060BAA	exception handler stub: `mov eax, table; jmp ___CxxFrameHandler`	in: eax = the function's exception table	not needed: only the exception machinery enters it
-schnell	100c8690	sub_100C8690	middle of an exception handler stub, no function (kb/notcode.schnell.tsv)		not needed
 schnell	100c8750	SEH_1009B4C3	exception handler stub: `mov eax, table; jmp ___CxxFrameHandler`	in: eax = the function's exception table	not needed: only the exception machinery enters it
