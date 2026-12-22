@@ -5,7 +5,7 @@
  *                      with "STANDALONE-HIT reached retail code at VA (function)", who called it, and the frame. .rdata /
  *                      .data lose their execute right. NOT sealed yet, and logged so: the game DLLs' own code (SGL, Archiver,
  *                      AIM, VTO, SchnellTransfer): their ports come later.
- * --standalone-survey  the worklist in one pass: a hybrid run where every function of funcs.txt that no row replaces traps
+ * --standalone-survey  the worklist in one pass: a hybrid run where every function of funcs.txt (the exe, the SGL, Archiver, AIM, VTO) that no row replaces traps
  *                      (INT3): counted with its kind of caller, single-stepped, armed again, until --survey-cap entries
  *                      (default 200). → <rundir>\survey.txt. A diagnostic run, not a parity one: the traps' exception frames
  *                      land below ESP on the game's stack. */
@@ -40,8 +40,10 @@ static LONG CALLBACK sa_veh(EXCEPTION_POINTERS *e)
 /* --standalone-all: the game DLLs' code too — INT3 but for their rows' jmps (at every map; a DLL whose CRT is not ported ends the
  * run in its DllMain). ASSEG and the like (writable code sections) count as code. */
 static int g_sealed;
+static void sv_arm(uint32_t lo, uint32_t hi, const char *what);
 void rh_sa_on_map(const rh_mod_t *m)
 {
+    if (O.survey && !m->wrapper) sv_arm(m->base, m->base + m->size, m->name);     /* before the survey is set up: no functions yet */
     if (O.standalone < 2 || m->is_exe || m->wrapper || (!g_sealed && !g_frame && !rh_scrub_thunks())) return;
     IMAGE_NT_HEADERS32 *nt = (void *)(uintptr_t)(m->base + ((IMAGE_DOS_HEADER *)(uintptr_t)m->base)->e_lfanew);
     IMAGE_SECTION_HEADER *s = IMAGE_FIRST_SECTION(nt);
@@ -111,6 +113,17 @@ static LONG CALLBACK sv_veh(EXCEPTION_POINTERS *e)
     }
     return EXCEPTION_CONTINUE_SEARCH;
 }
+/* the functions of one module: at the start, and at every later map (the SGL is mapped twice) */
+static void sv_arm(uint32_t lo, uint32_t hi, const char *what)
+{
+    int n = 0;
+    for (int i = 0; i < g_nsv; i++) {
+        sv_t *s = &g_sv[i];
+        if (s->va < lo || s->va >= hi || s->n >= O.survey_cap || G8(s->va) == 0xCC) continue;
+        s->orig = G8(s->va); G8(s->va) = 0xCC; n++;
+    }
+    if (n) rh_log("standalone-survey: %s: %d functions without a port trap, %u entries each at most\n", what, n, O.survey_cap);
+}
 static void survey_arm(void)
 {
     if (!O.survey_cap) O.survey_cap = 200;
@@ -122,11 +135,10 @@ static void survey_arm(void)
         sv_t *s = &g_sv[g_nsv];
         rh_func_at(i, &s->va, &s->size, &s->name);
         prow_t *r = rh_port_row_of(s->va);
-        if (in_text(s->va) && !(r && r->mode == PM_REPLACE)) g_nsv++;
+        if (!(r && r->mode == PM_REPLACE)) g_nsv++;
     }
     AddVectoredExceptionHandler(1, sv_veh);
-    for (int i = 0; i < g_nsv; i++) { g_sv[i].orig = G8(g_sv[i].va); G8(g_sv[i].va) = 0xCC; }
-    rh_log("standalone-survey: %d functions without a port trap, %u entries each at most\n", g_nsv, O.survey_cap);
+    for (int i = 0; i < g_nmods; i++) if (!g_mods[i].unloaded) rh_sa_on_map(&g_mods[i]);
 }
 
 void rh_sa_install(void)
