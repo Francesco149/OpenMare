@@ -598,10 +598,14 @@ def with_this(tif, sname):
     return t2 if t2.create_func(ftd) else None
 
 
-def with_result(tif):
-    """a void function whose callers read eax (tools/port/retuse.py): a constructor that returns `this`, a result passed through"""
+def with_result(tif, used):
+    """a function whose callers read more of eax than its type returns (tools/port/retuse.py; 1 = al, 2 = ah, 4 = the upper half): a
+    constructor that returns `this` and is void here, a word whose callers pass on all 32 bits (0x568a70)"""
     ftd = ida_typeinf.func_type_data_t()
-    if not tif.get_func_details(ftd) or not ftd.rettype.is_void():
+    if not tif.get_func_details(ftd):
+        return None
+    r = ftd.rettype
+    if not (r.is_void() or r.is_integral() and (r.get_size() == 1 and used & 6 or r.get_size() == 2 and used & 4)):
         return None
     ftd.rettype = ida_typeinf.tinfo_t(ida_typeinf.BT_INT)
     ftd.retloc = ida_typeinf.argloc_t()
@@ -638,12 +642,12 @@ if O.get("keeps"):
             t2 = with_spoils(tif, KEEPS[ea])
             log("keeps %x %s" % (ea, t2 and ida_typeinf.apply_tinfo(ea, t2, ida_typeinf.TINFO_DEFINITE) and t2.dstr()))
 
-RESULT = set()
+RESULT = {}
 if O.get("retuse"):
     for l in open(O["retuse"]):
         c = l.split("\t")
         if c[0] != "va" and int(c[1]):
-            RESULT.add(int(c[0], 16))
+            RESULT[int(c[0], 16)] = int(c[1])
 
 
 def pin_pass(tag):
@@ -670,7 +674,7 @@ def pin_pass(tag):
             if t3 is not None:
                 tif, why = t3, why or "this"
         if ea in RESULT and not f.flags & LIB:
-            t3 = with_result(tif)
+            t3 = with_result(tif, RESULT[ea])
             if t3 is not None:
                 log("result %x %s" % (ea, t3.dstr()))
                 tif, why = t3, why or "result"
