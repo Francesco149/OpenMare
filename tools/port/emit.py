@@ -1155,6 +1155,10 @@ class Fn:
 
     def assign(self, e):
         if e[0] == "asg" and e[3][0] == "var" and self.objvar.get(e[3][3]):
+            o = self.object_of(e[4])
+            if self.has(o, self.WRITES):         # X is computed once
+                nt = self.ty.scalar(e[2])
+                return ("ob%d = (void *)%s, %s = *(%s)ob%d" % (e[3][3], self.p(self.e(o), 14), self.p(self.e(e[3]), 14), self.pt(self.lv[e[3][3]]["t"]), e[3][3]), 1, nt)
             r = self.assign_(e)
             return ("ob%d = (void *)%s, %s" % (e[3][3], self.p(self.e(self.object_of(e[4])), 14), self.p(r, 1)), 1, r[2])
         return self.assign_(e)
@@ -1469,7 +1473,7 @@ class Fn:
         def sets(n):
             if len(n) >= 5 and n[0] == "asg" and n[3][0] == "var" and n[3][3] in want:
                 o = self.object_of(n[4])
-                ok = o is not None and not self.has(o, self.WRITES)
+                ok = o is not None
                 self.objvar[n[3][3]] = self.objvar.get(n[3][3], True) and ok
         walk(self.r["body"], calls)
         if want:
