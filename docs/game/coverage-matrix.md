@@ -409,11 +409,11 @@ dispatchers and key handler. Update a row when a scenario is filed.
 |---|---|---|---|
 | Auto-resolved battle (lost) | attack | C | rd-sea-battle |
 | Manual battle, automatic sailing + fire | Steer manually | C | rd-battle-won, rd-battle-manual |
-| Sail notches / PgUp PgDn; steer by water click | battle | N |  |
-| Fire button / Space / Num-0 | battle | N | tried once, no effect |
+| Sail notches / PgUp PgDn; steer by water click | battle | P | rd-pirate-line (keys and water clicks sent; effect on the notches not measured) |
+| Fire button / Space / Num-0 | battle | P | rd-pirate-line (sent; no effect out of range) |
 | Capture (Ins) | battle | C | rd-battle-won |
 | Plunder (Del) | battle | P | button used (rd-battle-manual), no loot |
-| Flee (Home), Quit | battle | P |  |
+| Flee (Home), Quit | battle | C | rd-pirate-line |
 | White flag (End), ours and theirs | battle | N | op 0x98/0x9a, 610c09 |
 | Sinking a ship | battle | C | rd-sink-ship |
 | Multi-ship: select all, per-ship orders | battle | P |  |
@@ -421,8 +421,8 @@ dispatchers and key handler. Update a row when a scenario is filed.
 | Attacked while a convoy | sail past pirates | P |  |
 | Pirate hunt of a notorious pirate | informer / sea map | C | rd-pirate-hunt |
 | Raise the Jolly Roger | crew panel | C | rd-piracy-trial |
-| Attack an AI merchant as pirate (plunder / capture) | flag up | N | crime 14 |
-| Attack a town from the sea (towers, outriggers) | flag up, sail in | P | rd-piracy-trial: crime 13; no win |
+| Attack an AI merchant as pirate (plunder / capture) | flag up | P | rd-pirate-line: attacked, they fled; no loot, no capture |
+| Attack a town from the sea (towers, outriggers) | flag up, sail in | P | rd-piracy-trial, rd-pirate-line (auto, lost twice, one ship sunk): crime 13; no win |
 | Town plundered → jail (crime 15) | beat the towers | N |  |
 | Break a blockade with a pirate fleet | attack guard ships | N |  |
 | Pirate hideout: lost / won | Alderman mission | C | rd-pirate-hideout, rd-hideout-won |

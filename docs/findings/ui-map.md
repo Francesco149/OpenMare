@@ -444,3 +444,48 @@ letter buttons Accept 465,705 · Reject 562,705 · Take back 518,688. Money lend
 
 A resolution change (800x600, 1024x768, 1280x1024) works headless; the screen is redrawn on the same view.
 
+## Town and ship sweeps (probe 2026-12-22: sweep-town-windows, sweep-ships-map)
+
+| what | where |
+|---|---|
+| Right-panel menus slide in | wait ~60 ticks (`.60`) after opening a window, else the first click on an entry is lost (town hall, guild, shipyard, tavern, office) |
+| Guild pages | Members / trading centres: < 431,739 · > 563,739; trading-centre chart: click a red dot (Pisa 499,400 · Neapolis 589,461 · Izmir 620,447 · Beirut 690,487) |
+| Feeding the poor | < 523 / > 555 per row (y 587 + 20·k: grain, meat, fish, beer, wine), Deliver 497,736; from the Office only |
+| Church Extension | + 574,619 (autorepeats: ~+23,000 per 200 ticks held), Deliver 497,729 |
+| Warehouse tab | guards − 524,716 / + 577,716 |
+| Trading office → Move | open the office of the TARGET town (needs one there); "Move" button 497,766. In the home town: "already your hometown" |
+| Move home | fee 76,219 each way; rank and reputation are the new town's (rank 6 → 2 → back 5) |
+| Money lender Grant | applicant rows y 543 / 593 / 643, Offer loan 497,736; repayment: debt row then 497,736 |
+| Weapon smith as mayor | Hand weapons: Priority column x 595 (rows 552 / 604 / 656 / 708), Buy 537; Ship weapons: Sell 595 |
+| Arsenal | select a row, Form unit 429,669 / Dismiss 567,669 (Dismiss takes a unit in training first) |
+| Own house | rent − 1047,420 / + 1252,420 (right panel); demolish icon 1045,318 → Yes 425,576; auction 1085,318 |
+| Town view objects | click a citizen → speech bubble; a house → right panel. Hover shows a building's name tag |
+| Cologne / Bremen / Gdansk / Edinburgh tavern | Cologne 800,250 · Gdansk 70,340 · Edinburgh 585,650 (town view entered from the sea map, first view) · Torun 270,500 |
+| Barn (Bremen, Cologne) | Bremen: minimap 1145,130 then 870,655; Cologne 460,700. Land trade 1150,485 → goods > 556 / < 524 (rows y 346 + 19·k, alphabetical), 1/5/50/Max y 742, Continue 497,766 → protection − 461 / + 533 (y 718) · Back 423,766 · Despatch 571,766 |
+| Bremen Competition | 300,900 in the view entered from its sea-map dot (505,636) |
+| Ship overview F6 | arrow x 247, rows y 153 + 20·k; toggle weapons/trade 668,315 (y moves with the row count: 7 ships 315, 6 ships 306) ; Sort 386,315 cycles; X 728,315. Ctrl+click names = multi-selection (`sel_kind` 3) |
+| Sea map | drag a box = select; click water = deselect; Ctrl+right-click = waypoint; drag the dotted route line = move a point. Top-bar counters 166 / 367 / 568 / 779: select the next of that category |
+| Route panel | stop button x 1238 cycles X (dock) → R (repair only) → - (skip); a click on the TOWN opens the town list ("none" removes the stop). Scroll 1262,482 / 1262,563. More than 10 stops are accepted (11 entered). Goods editor < 328,771 · > 371,771 · set-all 426 · Max 488 · 0 531 · Undo 613 · X 664 |
+| Route File | name list y 528, Load 872,575 · Save 921,575 · Delete 972,575 → Yes 435,560 |
+| Ship pages | Goods 1042 · Crew 1080 · Deck 1127 (y 318). Crew: − 1047 / + 1127 (y 449) then dismiss sailors 1193,449; dismiss captain 1150,557 |
+| Convoy | Create convoy 1168,318 → rows 380,536 (private) / 390,544 (public) → OK 498,579 → town list. With a convoy ship selected: Convoy view 1168, Disband 1210 (on a member: "leave the convoy?" Yes 425,576) |
+| Sailing while repairing | right-click a town → "Repairs will be discontinued": Sail 425,576 / Repair 527,576 |
+| Select a second ship in port | left-click the hull; right-click ANOTHER own ship's hull = Move sailors. Space works ~2 s after a selection; pressed too early it opens the Town ↔ Office window and DESELECTS |
+
+Keys (town view): Tab / Shift+Tab / CapsLock+Tab cycle own ships in the town; `k:19` Pause (ms_per_tick ×10); ESC
+deselects, with nothing selected opens Options; F1–F4 nothing, F5 minimap town/sea, F6 ship overview, F7 news, F8 sea
+map, F9–F11 nothing seen; Enter opens a chat line (the text is echoed top left, no command answered to `players`);
+1–4 in the trade window = quantity 1 / 5 / 50 / Max; Del on an open letter left it in place.
+
+## Piracy and battle controls (pirate-line, 2026-12-22)
+
+- **Pirate / Civil** button (ship → crew icon 1080,318 → 1150,579): acts only while the ship sees NO other ship
+  (ship +0x50 and +0x52 both 0xffff); the button does not look greyed otherwise. Convoy at sea: select its sprite, click
+  the lead's row (1050,494), then the crew icon. A fast-forward (F12) closes the panel. The flag attacks the next town sailed
+  into ("Attack on town": Steer manually 476,592 / X 624,592 = auto-resolve); lower it before going home.
+- **Battle top row** (y 285): Select all 1042, Capture 1085 (Ins), Plunder 1127 (Del), Flee 1165 (Home; a red dot while
+  on), White flag / Quit 1210, Options 1245. Quit needs a hover first and often two clicks
+  (`m:1150,285 .10 cg:1210,285 .200`, then `cg:1210,285 .150`). Fleeing alone does not end the battle: Quit does.
+- **Manual town attack:** harbour view; the ships start far out to sea (find them on the minimap, scroll, right-click
+  water by a pier); the town's watch shoots once close. Auto-resolve answers with a "Naval battle" personal letter.
+

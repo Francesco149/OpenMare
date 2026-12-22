@@ -22,6 +22,8 @@
 | with a doc line | 5761 | 2,000,130 | 90.2 % |
 | `this` typed | 1906 | 755,847 | 34.1 % |
 
+Not available in this checkout, carried over from the last ledger: emitted / held back and the keys (no src/p3 here).
+
 Coverage did not trap 833 of these functions (they are newer than its list): they count as not reached.
 
 A verdict counts only for the C that exists now. Left out because the C changed since: shadow 1735, replace 0, emulator 3517.
