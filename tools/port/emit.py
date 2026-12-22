@@ -85,6 +85,9 @@ class DB:
                 r["has"] = b is not None
                 r["jumpout"] = b'"JUMPOUT"' in l
                 self.F[r["va"]] = r
+        if target == "schnell":
+            f, i32 = self.F[DBG_REPORT], next(i for i, t in enumerate(self.T) if t["s"] == "int")
+            self.T[f["type"]]["args"][5]["t"] = f["lvars"][5]["t"] = i32
         self.conventions()
         self.kb()
         self.ecx = set()     # call sites that pass the object in ecx whose vtable they call through
@@ -212,6 +215,8 @@ class DB:
             i = self.thunkthis[va]
             r["type"], r["argidx"] = self.F[va]["type"], [i] + r["argidx"]
             r["lvars"][i]["arg"] = 1
+        if va == DBG_REPORT:
+            r["lvars"][5].update(t=self.F[va]["lvars"][5]["t"], w=4)
         if va in self.keep:
             r["type"], r["st0"] = self.F[va]["type"], self.F[va]["st0"]
             r["argidx"] = [r["argidx"][i] for i in self.keep[va]]
@@ -2105,6 +2110,9 @@ def member_name(s, m):
 _DB = None
 
 
+DBG_REPORT = 0x5208610      # SchnellTransfer's _CrtDbgReport(type, file, line, module, format, ...): the listing makes a char of what the dots stand for
+
+
 def finally_unlock(o):
     """a __finally of the C runtime: `call L; ..; L: push 9; call __unlock; ..; ret`. The tree takes the return address for the pushed lock number"""
     lock = set(re.findall(r"\b__lock\((\d+)\)", o.get("text", "")))
@@ -2127,6 +2135,8 @@ def work(vas):
         try:
             o = Fn(_DB, ty, r).emit()
             finally_unlock(o)
+            if va != DBG_REPORT and "__CrtDbgReport(" in o.get("text", ""):
+                o["text"] = re.sub(r"(__CrtDbgReport\((?:[^()]|\([^()]*\))*, )\(int8_t\)", r"\1(int32_t)", o["text"])
             for pat, rep, *want in FIXES[va][1] if va in FIXES and "text" in o else ():
                 o["text"], n = re.subn(pat, rep, o["text"])
                 if n != (want or [1])[0] and not (want == [None] and n < 2):
