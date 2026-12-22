@@ -2,7 +2,7 @@
 
 > **DERIVED FILE** — `python3 tools/gen_port_ledger.py` (the pre-commit hook runs it). Do not edit.
 
-**Emitted: 7224 of 7232 engine functions. Clean in shadow: 1976 (17.9 % of the code bytes), diverged: 7. Clean under replace: 4849. Passing in the emulator: 7170 (96.0 %).**
+**Emitted: 7224 of 7232 engine functions. Clean in shadow: 1976 (17.9 % of the code bytes), diverged: 7. Clean under replace: 4879. Passing in the emulator: 7170 (96.0 %).**
 
 ## The generated port (`Patrician3.exe`, engine = below 0x638a16)
 
@@ -20,7 +20,7 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 | … clean | 1976 | 401,838 | 17.9 % |
 | … diverged | 7 | 3,769 | 0.2 % |
 | reached in shadow, never compared | 436 | 97,595 | 4.3 % |
-| clean under replace | 4849 | 1,930,525 | 85.8 % |
+| clean under replace | 4879 | 1,973,976 | 87.7 % |
 | passes in the emulator (lockstep) | 7170 | 2,159,625 | 96.0 % |
 | mismatches in the emulator | 17 | 21,641 | 1.0 % |
 | unsupported by the emulator | 35 | 67,553 | 3.0 % |
@@ -30,14 +30,14 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 
 Coverage did not trap 849 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 832, replace 25, emulator 0.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 832, replace 0, emulator 0.
 
 | other code (not in the numbers above) | functions | code bytes | emitted | compared in shadow | … clean | clean under replace |
 |---|---:|---:|---:|---:|---:|---:|
 | static MFC / STL / CRT tail of the exe (from 0x638a16) | 1500 | 139,277 | | | | |
-| ddraw_Dll.dll (SGL renderer) | 2912 | 344,952 | 1275 | 240 | 239 | 396 |
+| ddraw_Dll.dll (SGL renderer) | 2912 | 344,952 | 1275 | 240 | 239 | 397 |
 | Archiver.dll | 895 | 79,608 | 228 | 88 | 88 | 125 |
-| AIM.dll | 466 | 89,190 | 247 | 58 | 58 | 69 |
+| AIM.dll | 466 | 89,190 | 247 | 58 | 58 | 70 |
 | Vto.dll | 723 | 68,072 | 14 | 3 | 3 | 12 |
 
 Hand-written modules in `src/`: 465 engine functions referenced (415 in a module with a host test):
