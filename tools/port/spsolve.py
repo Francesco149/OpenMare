@@ -5,6 +5,7 @@
   → $OPENMARE_IDA_LOCAL/<target>/pops.tsv       site, pop, how, slot     every call site (om_ctree.py `pops=` pins them)
     $OPENMARE_IDA_LOCAL/<target>/purge.tsv      function, bytes its `retn` pops
     $OPENMARE_IDA_LOCAL/<target>/funcs.tsv      the functions: entry, popped bytes, the runs of code reached (om_ctree.py `funcs=` makes IDA's list this one)
+    $OPENMARE_IDA_LOCAL/<target>/spd.tsv        function, address:stack depth where it changes in address order (`spd=`: IDA's own depths are replaced)
     $OPENMARE_IDA_LOCAL/<target>/thunkargs.tsv  `jmp [slot]` thunks: dwords their callers push (kb_ida.py: prototypes of the renderer's thunks)
     $OPENMARE_IDA_LOCAL/<target>/spsolve.tsv    functions whose stack does not come out even, and why
 
@@ -1170,7 +1171,11 @@ class Solve:
                 g = sorted(comp[s])
                 done |= set(g)
                 R = [(c, d) for p, (c, d) in rows.items() if set(d) & set(g) and not set(d) & extra]
-                best = self.search(g, R, W)
+                beam = self.search(g, R, W)
+                if not beam:                     # arguments made with `sub esp, N`, not pushed: any count goes
+                    W2 = {s: ({**{p: -9.0 for p in range(0, 44, 4)}, **W[s][0]}, W[s][1]) for s in g}
+                    beam = self.search(g, R, W2)
+                best = None if not beam else min(beam[:200], key=lambda q: (self.strays(va, f, q[1]), -q[0]))[1]
                 if best is None:
                     self.bad[va].append((0, "no even answer for %s" % " ".join("%x" % x for x in g)))
                     for x in g:
@@ -1189,6 +1194,24 @@ class Solve:
                         w.how[q[0]] = "like"
                 for x in g:
                     w.how.setdefault(x, "guess")
+
+    def strays(self, va, f, B):
+        """instructions that would touch the return address or slots behind the arguments: a sign of a wrong depth"""
+        w = self.w
+        pop = w.purge.get(va) or 0
+        n = 0
+        for at, sp in f.visited.items():
+            if not sp.u:
+                continue
+            i = w.ins(at)
+            if not i:
+                continue
+            for o in i[1]:
+                if o[0] == "m" and o[1] == "esp" and not o[2]:
+                    v = sp.val({**self.A, **self.guess, **B})
+                    if v is not None and (0 <= v + sx(o[4]) < 4 or pop and v + sx(o[4]) >= 4 + pop):
+                        n += 1
+        return n
 
     def search(self, g, R, W):
         """beam search over the group in address order, equations checked as soon as complete"""
@@ -1215,7 +1238,7 @@ class Solve:
                 if len(keep) > 3000:
                     break
             beam = keep
-        return beam[0][1] if beam else None
+        return beam
 
     def tailpops(self):
         """a function that ends in `jmp [method]` pops what the method pops: what its callers' equations say, else the evidence for the slot"""
@@ -1255,6 +1278,26 @@ class Solve:
                 break
         self.choose()
         return self
+
+    def depths(self, va, f):
+        """[(address, depth)] in address order, where the depth is another than at the instruction before; None: not known throughout.
+        IDA keeps the depth as a running sum over addresses, not along jumps: a corrected call needs the points behind it moved too"""
+        if S_bad(self, va) or self.bad.get(va) or f.notes or f.uninit & {"ebp"}:
+            return None
+        A = {}
+        for s in f.sites:
+            p = self.A.get(s, self.guess.get(s))
+            if p is not None:
+                A[s] = p
+        out, last = [], 0
+        for at in sorted(f.visited):
+            v = f.visited[at].val(A)
+            if v is None:
+                return None
+            if v != last:
+                out.append((at, v))
+                last = v
+        return out or [(va, 0)]
 
     def thunk_args(self):
         w = self.w
@@ -1358,6 +1401,14 @@ def main():
         o.write("site\tpop\thow\tshape\n" + "".join("%x\t%s\t%s\t%s\n" % r for r in sorted(rows)))
     with open(os.path.join(d, "funcs.tsv"), "w") as o:
         o.write("va\tpop\textents\torigin\n" + "".join("%x\t%s\t%s\t%s\n" % (va, w.purge.get(va, 0 if va in S.dead else "?"), ",".join("%x-%x" % tuple(e) for e in S.extents(f)), "gap" if S.new.get(va) == "gap" else "") for va, f in sorted(S.R.items())))
+    with open(os.path.join(d, "spd.tsv"), "w") as o:
+        n = 0
+        for va, f in sorted(S.R.items()):
+            q = S.depths(va, f)
+            if q:
+                n += 1
+                o.write("%x\t%s\n" % (va, " ".join("%x:%d" % x for x in q)))
+    print("stack depth known at every instruction of %d functions" % n)
     with open(os.path.join(d, "thunkargs.tsv"), "w") as o:
         o.write("va\targs\tall agree\tsites\tslot\tuses\n" + "".join("%x\t%s\t%d\t%d\t%x\t%d\n" % ((va,) + q) for va, q in sorted(S.thunk_args().items())))
     with open(os.path.join(d, "purge.tsv"), "w") as o:

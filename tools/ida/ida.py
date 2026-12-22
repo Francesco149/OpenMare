@@ -181,7 +181,7 @@ def main():
                 opts += ["kb=%s\\ctree_kb.%s.json" % (IN, t), "types=%s\\types.%s.h" % (IN, t)]
             if not a.nosolve:                    # the functions and what every call pops, solved from the machine code
                 subprocess.run([sys.executable, os.path.join(ROOT, "tools/port/spsolve.py"), "--target", t], check=True)
-            for o, f in (("funcs", "funcs.tsv"), ("icalls", "pops.tsv")):
+            for o, f in (("funcs", "funcs.tsv"), ("icalls", "pops.tsv"), ("spd", "spd.tsv")):
                 scp_to(os.path.join(LOCAL, t, f), "%s\\%s.%s" % (IN, t, f))
                 opts.append("%s=%s\\%s.%s" % (o, IN, t, f))
             for k in ("retuse", "keeps"):                   # tools/port/retuse.py: whose result is read, who leaves ecx / edx alone

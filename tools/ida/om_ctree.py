@@ -303,6 +303,48 @@ if O.get("icalls"):
     apply_icalls(O["icalls"])
 
 
+def apply_spd(path):
+    """tools/port/spsolve.py: the stack depth of whole functions.  IDA's points (its own guesses among them) go, these come"""
+    n = c = bad = 0
+    for l in open(path):
+        p = l.rstrip("\n").split("\t")
+        f = ida_funcs.get_func(int(p[0], 16))
+        if f is None or f.start_ea != int(p[0], 16):
+            continue
+        want = [(int(x.split(":")[0], 16), int(x.split(":")[1])) for x in p[1].split(" ")]
+        heads = sorted(idautils.FuncItems(f.start_ea))
+        W, k, cur = {}, 0, 0
+        for h in heads:
+            while k < len(want) and want[k][0] <= h:
+                cur = want[k][1]
+                k += 1
+            W[h] = cur
+        n += 1
+        if all(ida_frame.get_spd(f, h) == W[h] for h in heads):
+            continue
+        c += 1
+        # points may lie anywhere: item ends too
+        for h in heads:
+            for e in (h, ida_bytes.get_item_end(h)):
+                if ida_frame.get_sp_delta(f, e):
+                    ida_frame.del_stkpnt(f, e)
+        last = 0
+        for h in heads:
+            if W[h] != last:
+                ida_frame.add_user_stkpnt(h, W[h] - last)
+                last = W[h]
+        w = [h for h in heads if ida_frame.get_spd(f, h) != W[h]]
+        if w:
+            bad += 1
+            log("spd %x: %d instructions still differ, first %x: %d, should be %d" % (f.start_ea, len(w), w[0], ida_frame.get_spd(f, w[0]), W[w[0]]))
+    ida_auto.auto_wait()
+    log("stack depths: functions", n, "corrected", c, "still different", bad)
+
+
+if O.get("spd"):
+    apply_spd(O["spd"])
+
+
 def uneven():
     """`retn`s where IDA's stack depth is not 0: what is still misjudged"""
     n = 0
@@ -565,10 +607,14 @@ def clean_proto(ea, f, tif):
     ftd = ida_typeinf.func_type_data_t()
     if not tif.get_func_details(ftd):
         return tif, None
+    cc = ftd.get_cc() & 0xf0
     keep, drop, ecx, edx, stk = [], [], False, False, 0
     for a in ftd:
         l = a.argloc
         if l.is_stkoff():
+            if (l.stkoff() >= f.argsize and f.argsize and cc in (ida_typeinf.CM_CC_STDCALL, ida_typeinf.CM_CC_THISCALL, ida_typeinf.CM_CC_FASTCALL)):
+                drop.append("%s beyond the popped bytes" % a.name)       # `retn N` pops all there are
+                continue
             keep.append(a)
             stk = max(stk, l.stkoff() + ((a.type.get_size() + 3) & ~3))
         elif l.is_reg1() and l.reg1() == R_CX:
@@ -581,7 +627,6 @@ def clean_proto(ea, f, tif):
             drop.append("%s@%d" % (a.name, l.reg1() if l.is_reg1() else -1))
         else:
             keep.append(a)
-    cc = ftd.get_cc() & 0xf0
     pop = f.argsize
     special = cc in (0xd0, 0xe0, 0xf0)
     if edx and not ecx:
