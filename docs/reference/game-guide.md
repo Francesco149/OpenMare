@@ -19,6 +19,9 @@
 | **[TIPS]** | gameplay.tips "Patrician III starter tips", https://gameplay.tips/guides/patrician-iii-starter-tips.html (same text mirrored at https://www.cheatbook.de/files/patrician3.htm) | concrete early-game recipe |
 | **[F-RANK]** | Steam thread on ranks, https://steamcommunity.com/app/33570/discussions/0/361798516962161969 | player anecdotes |
 | **[F-ALD]** | Steam thread on Alderman, https://steamcommunity.com/app/33570/discussions/0/1700541698703531534 | player anecdotes |
+| **[S-ADV]** | Steam guide "Compilation of advanced tips" (TheMaster1), https://steamcommunity.com/sharedfiles/filedetails/?id=1817022479 | detailed, one experienced player |
+| **[F-GOG]** | GOG forum: https://www.gog.com/forum/patrician_series/need_help_with_mission_reorganisation and .../three_tips_you_may_find_useful | player anecdotes |
+| **[FANDOM]** | https://patrician3.fandom.com/wiki/ (pages Pirate_Hideout, Piracy, The_flying_trader) | wiki, unverified |
 | **[F-MAYOR]** | GOG forum, https://www.gog.com/forum/patrician_series/questions_about_becoming_mayor_finding_captains | player anecdotes |
 | **[F-TIPS]** | GOG forum, https://www.gog.com/forum/patrician_series/three_tips_you_may_find_useful | bugs and workarounds |
 | **[BLOG]** | http://patrician3tipsandtricks.blogspot.com/ (2008) | route price limits |
@@ -78,6 +81,29 @@ IN a manual battle (three empty ships), 17 pages. None can be saved; the pages a
 tutorial object 0x6ee120 watches no game state), Quit returns to the Tutorial list.
 
 The manual says "seven scenarios" and that difficulty is chosen under **Details** before **Start** [M p.15].
+
+### Winning the campaigns (2026-12-22)
+
+- **The advancement** is a chain of staged goals, each with its own letters [DATA `missions\0100xx..0104xx_k.p2m`]:
+  Trader within a year (supply Lübeck: grain, beer, then what the rich want; stock for winter), Merchant within six
+  months (one production building of each Lübeck speciality, houses, a second ship), Travelling Merchant (+ guild),
+  Councillor within a year (double or triple Lübeck production, house the workers), then Patrician within a year;
+  the last hint points on to Lord Mayor (the candidates list).
+- **The flying trader** [DATA `020xxx_k.p2m`; FANDOM The_flying_trader]: Merchant -> Travelling Merchant -> dock in Riga
+  -> Councillor (+ reputation in Riga) -> dock in Edinburgh -> gain underworld reputation (hire a pirate or plunder) ->
+  dock in Stettin, carry Jacob Blank to Luebeck (all property is then confiscated: 10,000 gold, 2 ships, the Lübeck
+  office remain) -> carry him back -> own a convoy-leader-capable warship -> raise Stettin to 3,500 inhabitants -> send
+  the warship to the marked position -> move home to Bremen -> Lord Mayor of Bremen. Crew superstition events
+  (kobold, ghost ship) run ten times as often in the first chapters [DATA].
+- **Rise of the Hanseatic League:** script parts for Rostock / Stettin / Stockholm population, Hanse growth, rebuilding
+  London, businesses, sabotage in Rostock, a kidnapping, a pirate at Stettin [DATA `missions_eng.ini` 300-309].
+- **Reorganisation:** the goal is **company value** 3 million, not cash (the start is about 2 million) [F-GOG]. Players
+  report it as apparently unwinnable even with the value reached (1 thread). Company value counts goods at base price
+  and a granted loan at its repayment sum; a taken loan subtracts it at once [F-GOG; RE economy-records.md].
+- Side-room and random missions [DATA `missions\Beschreibung.txt`]: drunken crew (wine aboard in port: 10 barrels, the
+  ship stays some days), taxi (3+ towns in order, faster pays more), treasure map (up to 1,000 gold), destroy a pirate
+  (3-10k; a full map; be at the place within 15 days), sieges 2-3 a year that an office holder can avert by meeting the
+  Prince's demand, plundering hordes at the home town, kobold (all but 3 sailors can desert).
 
 ### Single Game: "Game settings" screen [M p.15–16; RE `subscreen-newgame.md`]
 Fields (defaults captured from retail in brackets):
@@ -488,6 +514,41 @@ Economy/events: town-hall contract · tavern trader offer · informer · travell
 - Version numbering differs between retail, Steam and GOG (Steam forum). Our save-format work cross-validated against a retail 1.51 autosave [RE `save-game-format.md`]; which patch level the GOG exe corresponds to is not documented in any source we found.
 - Manual vs map card disagreements: Pause key behaviour; trade-quantity keys (1–4 vs 1/5/max); End key (white flag vs board).
 - Manual typo: weaving mill build time 8 weeks in §11.4 vs 6 weeks in the appendix.
+
+## 9. Long-game technique (2026-12-22)
+
+- **Routes:** several consecutive stops in the same town let one visit sell, then unload, then load; order stops
+  sell -> deposit -> buy; goods are drag-sortable. A skipped (-) town as a stop silences the per-round message; R =
+  repair below 92 % [S-ADV]. A ship can sit and fill up with: skipped town, buy town, skipped town, buy town [F-GOG].
+- **Managers:** a minimum "stored" quantity protects inputs from route ships; the manager trades once a day, so put the
+  route's sell before its deposit [S-ADV].
+- **Hub layout:** a central warehouse town; transport routes (office <-> office, no trading) apart from trading routes
+  [S-ADV].
+- **Housing:** the AI builds a house when a class is about 95 % full; build at 90-93 %. Rent level trades money for
+  reputation [S-ADV].
+- **Feast goods per 1,000 guests** (conflict with [S-OLD]): beer 20, wine 20, honey 10, grain 3, fish 2, meat 2 barrels
+  [S-ADV].
+- **Ship weapons:** small catapult against hulls / long range, small ballista against sailors / short range, large ones
+  against towers; only cutlasses help boarding (about 1 per sailor or more; 20 weigh one unit) [S-ADV]. Cannon and
+  bombard appear after the yard has had many orders or repairs [S-ADV].
+- **Pirate hunting:** a pirate that outruns the hunter can be slowed by letting it plunder a loaded bait ship, then
+  catching it [F-GOG]. A ship "sees" only 2 others, so own ships close together can hide a pirate; spread the hunters
+  [S-ADV].
+- **Being a pirate:** attack only with no other ship in view; an escaped victim reports you on docking [S-ADV]. Good
+  grounds: the Novgorod and Torun rivers, the islands between Lübeck and Aalborg [S-ADV].
+- **Town raids:** like a sea battle against the port tower(s) and outriggers; an undefended town is taken at once; the
+  loot is the town coffers and barrel goods; recognised raiders are banned from trading with the town for weeks (the
+  office still works, the manager cannot trade) [FANDOM Piracy]. Two level-3 cogs + a crayer are about the minimum
+  against one bombard; an outnumbering unarmed hull fleet drawing fire also works (1 src each).
+- **Pirate hideout:** a black dot appears near the marked place; about 8 ships and 1-3 towers, ships first; leaving and
+  re-entering keeps the ships' damage, damaged towers are repaired, destroyed ones stay down [FANDOM Pirate_Hideout].
+- **Lord Mayor timing:** vote a wall expansion about a year before your election so the old mayor's coffers pay most of
+  it; a finished wall can bill 150k+. "Expand military" passes more easily while the town is under attack [F-GOG].
+- **Marriage:** the broker asks 3,000; candidates differ in how much citizens and councillors respect them; declining
+  brings another broker months later [S-ADV].
+- **Buying an AI merchant's house (bug):** as a guild member, click an own house, then double-click the AI's house:
+  the Auction button appears [S-ADV] (1 src).
+- **Tavern "patrol a route" jobs** can crash the game through the message queue: save first [F-GOG] (2 players).
 
 ## Gaps (not found in any source)
 - Exact rank formula (how company value and per-class reputation combine); exact vote counting for mayor elections.
