@@ -779,8 +779,9 @@ class Fn:
         sets(self.r["body"])
         top = min((v["stk"] for v in self.lv if "stk" in v and v.get("arg")), default=1 << 30)
         last = max((v["stk"] for i, v in enumerate(self.lv) if "stk" in v and v["stk"] < top and self.used[i] and v["n"] != "retaddr"), default=0)
-        orphan |= {i for i, v in enumerate(self.lv) if "stk" in v and not v.get("arg") and i not in esc and stores[i] and self.used[i] == len(stores[i])
+        sink = {i for i, v in enumerate(self.lv) if "stk" in v and not v.get("arg") and i not in esc and stores[i] and self.used[i] == len(stores[i])
                    and v["stk"] < top and not (v["stk"] == last and set(stores[i]) == {"num"})}
+        orphan |= sink
         self.frame = {}          # var index -> "fr.name"
         self.clusters = []
         # `p >= &retaddr`: the end of the array in front of it
@@ -798,7 +799,9 @@ class Fn:
             while k < len(group):
                 o, i = group[k]
                 big = T.k(self.lv[i]["t"]) in ("struct", "union") or (T.k(self.lv[i]["t"]) == "arr" and T.sz(self.lv[i]["t"]) >= 64)
-                if i not in esc or big and room[i] <= self.size(i) and not (k + 1 < len(group) and group[k + 1][1] in self.ends):
+                # (a structure is whole by itself, unless such stores follow it at once: an array of eight that got the type of its first five)
+                more = k + 1 < len(group) and (group[k + 1][1] in self.ends or group[k + 1][1] in sink and group[k + 1][0] <= o + self.size(i) + 3)
+                if i not in esc or big and room[i] <= self.size(i) and not more:
                     k += 1
                     continue
                 run, end = [(o, i)], o + max(self.size(i), 1, room[i])
