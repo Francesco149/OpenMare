@@ -18,6 +18,8 @@ from concurrent.futures import ProcessPoolExecutor
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import memcap
 from fixes import FIXES
+import eh
+import ehfix
 if __name__ == "__main__":
     memcap.hard(4000)
 
@@ -160,10 +162,28 @@ class DB:
             self._va = {self.at(l.split("\t")[0]): int(l.split("\t")[1]) for l in list(open(p))[1:]} if os.path.exists(p) else {}
         return self._va
 
+    def counts_late(self, load, store):
+        """a counter read at `load`, an element stored at `store`: is the counter still the old one in memory then?"""
+        if not load or not 0 < store - load < 200:
+            return False
+        import capstone
+        md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_32)
+        cell = None
+        for a, _n, m, o in md.disasm_lite(self.code(load, store - load), load):
+            if a == load:
+                cell = o[o.find("["):o.find("]") + 1] if "[" in o and not o.startswith(("byte ptr [", "word ptr [", "dword ptr [")) else None
+            if not cell or m.startswith(("j", "ret")) or a != load and cell in o.split(",")[0]:
+                return False
+        return cell is not None
+
     def exceptions(self):
         """handler, catch, unwind (tools/port/spsolve.py, eh.tsv)"""
         p = os.path.join(self.dir, "eh.tsv")
         return {self.at(l.split("\t")[0]): l.split("\t")[1].strip() for l in list(open(p))[1:]} if os.path.exists(p) else {}
+
+    @functools.cached_property
+    def eh(self):
+        return eh.Eh(self)
 
     def conventions(self):
         """`__usercall`: arguments the decompiler saw in al, bl, st0, the carry flag ..  Compiled code only takes ecx, edx and the stack: the
@@ -246,6 +266,13 @@ class DB:
                         break
                     elif m.startswith(("j", "call", "ret")):
                         break
+        # `lea / shl; mov eax, MAGIC; imul`: the tree folds the small factor into the constant (`0x155555558 * x`), and the 32 bits of `8 * x` are lost (0x49c171)
+        if len(n) >= 5 and n[0] == "mul" and n[3][0] == "num" and n[3][1] and n[3][3] > 0x7fffffff and self.T[n[2]]["sz"] == 8 and self.T[n[4][2]]["k"] == "int" and self.T[n[4][2]]["sz"] == 4:
+            b = self.code(n[3][1], 5)
+            k = int.from_bytes(b[1:], "little") if len(b) == 5 and 0xb8 <= b[0] <= 0xbf else 0
+            if k and k != n[3][3] and n[3][3] % k == 0 and n[3][3] // k <= 4096:
+                n[4] = ["mul", n[1], n[4][2], ["num", n[3][1], n[4][2], n[3][3] // k], n[4]]
+                n[3] = n[3][:3] + [k]
         if len(n) >= 5 and n[0] == "udiv" and n[4][0] == "num" and n[4][3] & 0xffffffff >= 0xffffff00:
             n[4][2] = next(i for i, t in enumerate(self.T) if t["s"] == "int")
             n[0] = "sdiv"        # `table[4 * i / -4]`: retail subtracts 4 * i from the address (0x45f05d); no compiler divides by 0xfffffffc
@@ -560,6 +587,8 @@ class Fn:
         self.tmp = 0
         self.names()
         self.rooms_only()
+        x = db.eh.info(self.va)
+        self.eh = eh.Frame(db.eh, r, x, ehfix.GOES_ON.get(self.va)) if x and (x.steps or x.catches) else None
         self.escape()
 
     def issue(self, kind, what=""):
@@ -828,6 +857,13 @@ class Fn:
             self.frame[self.sp] = "(*(%s)sp_)" % T.decl(self.lv[self.sp]["t"], "(*)")
         args = sorted((v["stk"], i) for i, v in enumerate(self.lv) if "stk" in v and v.get("arg"))
         homes = args[0][0] if args else 1 << 30      # from here on: the arguments' own places, reused for locals
+        whole = None
+        if self.eh:              # what the unwind steps work on: one block, at retail's offsets
+            whole = [x for x in stk + args if self.eh.withargs or x[0] < homes]
+            # an argument whose place the compiler uses again lives in a register from then on: it stays the parameter, its place gets the value once
+            self.eh.twice = [(o, i) for o, i in args if i not in esc and any(j != i and p < o + 4 and o < p + self.size(j) for p, j in whole)] if self.eh.withargs else []
+            whole = [x for x in whole if x not in self.eh.twice]
+            stk, args = ([], []) if self.eh.withargs else ([x for x in stk if x[0] >= homes], args)
         for group, isarg in ((stk, 0), (args, 1)):
             k, taken = 0, set()
             while k < len(group):
@@ -857,10 +893,10 @@ class Fn:
                 while b >= 0 and group[b][0] + self.size(group[b][1]) > min(o, least) and group[b][1] not in taken:
                     run.insert(0, group[b])
                     b -= 1
-                # it reaches into the block before: the two are one (three arrays of four words filled by one callee, 0x5f2a20: `p - 8` from
-                # the third read beside the first)
-                if b >= 0 and self.clusters and self.clusters[-1][2] == isarg and group[b][1] in taken and group[b][0] + self.size(group[b][1]) > least \
-                        and least < min(x[0] for x in run) and not {x[1] for x in self.clusters[-1][0]} & {x[1] for x in run}:
+                # it touches the block before: the two are one, as in retail's frame.  What a callee writes or an index reaches beyond its variable lands
+                # on the same neighbour (three arrays of four words filled by one callee, 0x5f2a20: `p - 8` from the third read beside the first)
+                if b >= 0 and self.clusters and self.clusters[-1][2] == isarg and group[b][1] in taken and self.clusters[-1][1] >= min(x[0] for x in run) \
+                        and not {x[1] for x in self.clusters[-1][0]} & {x[1] for x in run}:
                     prev = self.clusters.pop()
                     run, end = prev[0] + run, max(end, prev[1])
                 # the frame goes on behind it with nothing the tree names: what a callee fills through this address (a third coordinate
@@ -872,8 +908,13 @@ class Fn:
                     taken |= {x[1] for x in run}
                     self.clusters.append((run, end, isarg))
                 k = j
+        if whole is not None:
+            lo = min([self.eh.bp - 16] + [x[0] for x in whole + self.eh.twice] + [self.eh.bp + d for d in self.eh.touch]) - self.eh.bp & ~3
+            hi = max([self.eh.bp] + [x[0] + max(self.size(x[1]), 1) for x in whole + self.eh.twice] + [self.eh.bp + d + 4 for d in self.eh.touch]) - self.eh.bp + 3 & ~3
+            self.eh.lo, self.eh.hi = lo, hi
+            self.clusters.append((sorted(whole), hi, 2))
         for c, (run, end, isarg) in enumerate(self.clusters):
-            fr = ("args%d" if isarg else "fr%d") % c
+            fr = ("args%d" if isarg == 1 else "fr%d") % c
             for o, i in run:
                 self.frame[i] = "%s.%s" % (fr, self.vn[i])
 
@@ -1310,10 +1351,34 @@ class Fn:
             return ("ob%d = (void *)%s, %s" % (e[3][3], self.p(self.e(self.object_of(e[4])), 14), self.p(r, 1)), 1, r[2])
         return self.assign_(e)
 
+    def counted(self, e):
+        """x++ and x-- of a cell in memory inside an expression"""
+        if not isinstance(e, list):
+            return []
+        if len(e) > 3 and e[0] in ("postinc", "postdec") and e[3][0] in ("ptr", "idx", "memptr", "memref", "obj"):
+            return [e]
+        return [q for c in e for q in self.counted(c)]
+
+    def without(self, e, q):
+        return q[3] if e is q else [self.without(c, q) for c in e] if isinstance(e, list) else e
+
     def assign_(self, e):
         op, x, y = e[0], e[3], e[4]
         ty = self.ty
         c = ASG[op]
+        # `a[this->n++] = v`: C leaves open when it counts, and a[] may reach n: after the store where retail's code does (0x5c6740)
+        if op == "asg" and x[0] in ("ptr", "idx", "memptr") and ty.scalar(x[2])[0] in "ipf" and not self.has(x, ("call",)) and not self.has(y, ("call",)):
+            late = self.counted(x)
+            if len(late) == 1 and self.db.counts_late(late[0][1], e[1]):
+                q = late[0]
+                self.tmp += 1
+                n = "t%d" % self.tmp
+                x2 = self.without(x, q)
+                self.place = True
+                l = self.e(x2)
+                star = self.assign_(["asg", e[1], e[2], x2, y])
+                if star[0].startswith(l[0] + " = "):
+                    return ("({ %s = &%s; *%s = %s; %s; *%s; })" % (ty.decl(x[2], "*" + n), self.p(l, 14), n, star[0][len(l[0]) + 3:], self.e(["preinc" if q[0] == "postinc" else "predec"] + q[1:])[0], n), 16, l[2])
         # a helper on the left: LOBYTE(v) = ..
         if x[0] == "call":
             l = (self.helper(x, lhs=True), 15, ty.scalar(x[2]))
@@ -1334,6 +1399,14 @@ class Fn:
                 return ("%s = *(%s)&%s" % (l[0], self.pt(x[2]), self.p(self.e(y[3]), 14)), 2, lt)
             r = self.tobool(x[2], y, r)
             if lt[0] == "s":
+                # a union of two dwords given one value: the tree has joined retail's two stores, the second is 0 (the length of a letter's text: 0x53efc0 and
+                # 0x53efd0; 0x5ff568 and 0x5ff56c)
+                src = y
+                while src[0] == "cast":
+                    src = src[3]
+                if ty.sz(x[2]) == 8 and "__m" not in ty.decl(x[2]) and ty.scalar(src[2])[0] in "ip" and ty.sz(src[2]) == 4:
+                    v = self.val(src)
+                    return ("*(uint64_t *)&%s = %s" % (self.p(l, 14), v[0] if src[0] == "num" and src[3] == 0 else "(uint32_t)" + self.p(v, 14)), 2, lt)
                 if y[0] == "cast" and "__m" not in ty.decl(x[2]) and ty.scalar(y[3][2])[0] in "ipf" and (ty.sz(y[3][2]) or 99) < (ty.sz(x[2]) or 0):
                     self.issue("part of a struct stored")      # `u = (union)v`, v narrower: retail writes v's bytes, the rest stays
                     return ("*(%s)&%s = %s" % (self.pt(y[3][2]), self.p(l, 14), self.p(self.val(y[3]), 2)), 2, lt)
@@ -1478,6 +1551,8 @@ class Fn:
                 a = ("(%sint64_t)%s" % ("u" if nt[2] else "", self.p(a, 14)), 14, nt)
                 lt = nt
             res = lt
+            if y[0] != "num" and lt[0] == "i" and lt[1] == 4 and b[2][0] == "i" and not (y[0] == "band" and y[4][0] == "num" and 0 <= y[4][3] < 32):     # `shl eax, cl` shifts by the low five bits; in C 32 and more is undefined, and gcc makes `1 << n != 1` an `n != 0`
+                b = ("%s & 31" % (b[0] if b[1] >= 14 else "(%s)" % b[0]), 8, INT)
         elif sign is not None and a[2][0] == "i" and b[2][0] == "i":
             u = self.usual(a[2], b[2])
             if u[2] != sign:
@@ -1712,25 +1787,19 @@ class Fn:
                 self.issue("popped bytes of a call", "%x: %d in the tree, retail %d" % (e[1], b, self.db.pops[e[1]]))
             elif e[1] in self.db.ecx and cc not in (0x80, 0x70):
                 self.issue("this of a call lost", hex(e[1]))
-        raw = ()
         if va:
             args = self.halves(args, len(params))
             size = sum(8 if ty.scalar(a[2])[0] == "f" else (max(ty.sz(a[2]), 1) + 3) & ~3 if ty.k(a[2]) != "arr" else 4 for a in args)
             if size < self.db.varargs.get(e[1], 0):
                 self.issue("arguments of `...` lost", "%x: %d bytes in the tree, retail %d" % (e[1], size, self.db.varargs[e[1]]))
-            # `push edx` of a field that kb/ calls a float, for %i (0x4a2777): four bytes as they are, where C would make a double of them
-            single = [i for i in range(len(params), len(args)) if ty.scalar(args[i][2])[0] == "f" and ty.sz(args[i][2]) == 4]
-            over = size - self.db.varargs.get(e[1], size)
-            if over > 0 and over == 4 * len(single):
-                raw = set(single)
-            elif over > 0 and single:
-                self.issue("a float of `...` pushed raw", "%x: %d bytes in the tree, retail %d" % (e[1], size, self.db.varargs[e[1]]))
+            # C passes no float behind `...`: where retail pushes 4 bytes for each of them, a field the tree calls float is a plain dword (`push [ecx+14h]` for %i)
+            singles = [a for a in args[len(params):] if ty.scalar(a[2])[0] == "f" and ty.sz(a[2]) == 4]
+            raw = bool(singles) and size - self.db.varargs.get(e[1], 0) == 4 * len(singles)
+            if raw:
+                self.issue("float field as a dword behind `...`", hex(e[1]))
         nm, pre = self.sequence(args, rtl=True) if len(args) > 1 else ({}, [])
         out = []
         for i, a in enumerate(args):
-            if i in raw and i not in nm and self.lvalue(a):
-                out.append("*(uint32_t *)&%s" % self.p(self.e(a), 14))
-                continue
             if i in nm:
                 t = self.e(a)
                 t = (nm[i], 16, t[2])
@@ -1740,7 +1809,7 @@ class Fn:
                 out.append(self.arg(a, t, params[i]))
             else:
                 t = t or self.val(a)
-                out.append("COERCE_UNSIGNED_INT(%s)" % t[0] if i in raw else self.p(t, 2))
+                out.append("F2BITS(%s)" % t[0] if raw and ty.scalar(a[2])[0] == "f" and ty.sz(a[2]) == 4 else self.p(t, 2))
         if params is not None:
             for i in range(len(args), len(params)):
                 out.append("0 /* not passed */")
@@ -1909,6 +1978,9 @@ class Fn:
         return self.s(s, ind + "    ")
 
     def s(self, s, ind):
+        if self.eh and (id(s) in self.eh.before or id(s) in self.eh.after):
+            pre, post = self.eh.before.pop(id(s), []), self.eh.after.pop(id(s), [])
+            return ["%s{" % ind] * 0 + [ind + x for x in pre] + self.s(s, ind) + [ind + (x if i is None else x % self.var(i)) for x, i in post]
         op, ea, lab = s[0], s[1], s[2]
         out = []
         if lab >= 0:
@@ -1991,7 +2063,7 @@ class Fn:
             i = el
             if i[0] == "block" and len(i[3]) == 1 and i[2] < 0:
                 i = i[3][0]
-            if i[0] == "if" and i[2] < 0:
+            if i[0] == "if" and i[2] < 0 and not (self.eh and (id(i) in self.eh.before or id(i) in self.eh.after)):
                 out.append(ind + "} else if (%s) {" % self.e(i[3])[0])
                 out += self.block(i[4], ind)
                 el = i[5]
@@ -2043,7 +2115,22 @@ class Fn:
                 self.issue("float result lost", self.vn[i])
         head = ty.fdecl(ft, self.db.name[self.va], args=args)
         dec = []
+        front = []
         for c, (run, end, isarg) in enumerate(self.clusters):
+            if isarg == 2:
+                front = (["#define EH_TOP_%x %d" % (self.va, self.eh.hi)] if self.eh.info.catches else []) + \
+                    (["#define EH_OWN_%x %d" % (self.va, self.eh.hi + (EH_TOP if self.eh.info.catches else 0))] if self.eh.shadow else []) + self.eh.functions()
+                dec += self.eh_frame(c, run)
+                body = self.eh_begin(c, run) + body
+                head = ("__attribute__((optimize(\"O0\"))) " if self.eh.info.catches else "") + head
+                for at, what in self.eh.notes:
+                    self.issue("exception", "%x: %s" % (at, what))
+                for q in [self.eh.before, self.eh.after]:
+                    if q:
+                        self.issue("exception", "%d lines lost: %s" % (len(q), list(q.values())[:2]))
+                for b in self.eh.blocks.values():
+                    self.callees |= b.callees
+                continue
             dec += self.cluster(c, run, end, isarg)
         for i, v in enumerate(self.lv):
             if i in seen or i in self.frame or not self.used[i]:
@@ -2067,9 +2154,39 @@ class Fn:
         u = self.db.ru.get(self.va)
         if rk not in ("PR_VOID", "PR_F") and u is not None and u < 4:
             rk = "PR_VOID" if u == 0 else "PR_I8" if u == 1 else rk if rk == "PR_I8" else "PR_I16"
-        return {"va": self.va, "name": self.db.name[self.va], "text": "\n".join([c, head, "{"] + merge_decls(dec) + body + ["}"]) + "\n",
+        return {"va": self.va, "name": self.db.name[self.va], "text": "\n".join([c] + front + [head, "{"] + merge_decls(dec) + body + ["}"]) + "\n",
                 "issues": self.issues, "callees": sorted(self.callees), "globals": sorted(self.globals), "pop": pop, "nstack": stackbytes, "ret": rk,
                 "need": dict(ty.need), "blobs": sorted(ty.blobs)}
+
+    def eh_frame(self, c, run):
+        """the frame of a function the exception machinery can unwind: every place at retail's offset, the registration node in it"""
+        ty, base = self.ty, self.eh.bp + self.eh.lo
+        overlap = any(a[0] + max(self.size(a[1]), 1) > b[0] for a, b in zip(run, run[1:]))
+        size = self.eh.hi - self.eh.lo + (EH_TOP if self.eh.info.catches else 0) + 4 * len(self.eh.shadow)
+        L = ["    %s PACKED __attribute__((aligned(4))) {" % ("union" if overlap else "struct")]
+        at = base
+        for o, i in run:
+            d = ty.decl(self.lv[i]["t"], self.vn[i])
+            if overlap:
+                L.append("        struct PACKED { %s%s; };" % ("uint8_t pad%d[%d]; " % (i, o - base) if o > base else "", d))
+            else:
+                L += (["        uint8_t pad%d[%d];" % (i, o - at)] if o > at else []) + ["        %s;" % d]
+                at = o + max(self.size(i), 1)
+        if overlap or base + size > at:
+            L.append("        uint8_t pad_end[%d];" % (base + size - at))
+        return L + ["    } fr%d;" % c]
+
+    def eh_begin(self, c, run):
+        x, n = self.eh, "%x" % self.va
+        L = ["    %s = %s_;" % (self.var(i), self.vn[i]) for o, i in run if self.lv[i].get("arg") and i in self.r["argidx"]]
+        L.append("    EH_ENTER(&fr%d, %d, eh_on_%s);" % (c, -x.lo, n))
+        L += ["    EH_M(int32_t, EH_BP %+d) = (int32_t)%s;" % (o - x.bp, self.vn[i]) for o, i in x.twice if self.size(i) <= 4 and self.ty.scalar(self.lv[i]["t"])[0] in "ip"]
+        L += ["    %s = 0;" % x.place(d) for d in sorted(x.flags | set(x.shadow))]
+        L += ["    %s = (int32_t)%s%s;" % (x.place(t[0]), self.var(t[1]), " + %d" % t[2] if len(t) > 2 and t[2] else "") for t in x.start]
+        if x.info.catches:
+            L += ["    if (EH_LANDED(EH_BP + EH_TOP_%s)) {" % n, "        switch (eh_%s(((struct eh_top *)(EH_BP + EH_TOP_%s))->block, EH_BP)) {" % (n, n)]
+            L += ["        case %#x: %s" % (a, " ".join(filter(None, [x.extra[a], "goto eh_%x;" % a if x.where[a] else ""]))) for a in x.conts if a in x.where] + ["        }", "        eh_lost();", "    }"]
+        return L
 
     def cluster(self, c, run, end, isarg):
         ty = self.ty
@@ -2145,6 +2262,9 @@ _DB = None
 
 
 DBG_REPORT = 0x5208610      # SchnellTransfer's _CrtDbgReport(type, file, line, module, format, ...): the listing makes a char of what the dots stand for
+
+
+EH_TOP = 48                 # sizeof(struct eh_top), p3rt.h
 
 
 def finally_unlock(o):

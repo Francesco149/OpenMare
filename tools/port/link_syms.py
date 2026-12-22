@@ -45,7 +45,8 @@ def public(t, sym):
 
 
 ROW = re.compile(r"^\s*(PORT_ROW|PORT_ROW_C|PORT_ROW_TEST)\(\s*0x([0-9a-fA-F]+)\s*,\s*(\w+)\s*,\s*(\d+)\s*,\s*(PR_\w+)\s*\)", re.M)
-RUNTIME = {"memcpy", "memmove", "memset", "memcmp"}      # calls the compiler makes up: rhost's own C library
+RUNTIME = {"memcpy", "memmove", "memset", "memcmp",      # calls the compiler makes up: rhost's own C library
+           "eh_frame", "eh_again", "eh_lost"}            # tools/port/rt/eh.c
 FALLBACK = {"strcpy", "strcat", "strcmp", "strlen"}      # p3rt.h's inline-string builtins: ours when the module's table has none
 KINDS = {"PR_VOID", "PR_I8", "PR_I16", "PR_I32", "PR_I64", "PR_F"}
 
