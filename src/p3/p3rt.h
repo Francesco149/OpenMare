@@ -48,7 +48,7 @@ static inline void *NtCurrentTeb(void) { void *p; __asm__("movl %%fs:0x18, %0" :
 #define X87_SW(c0, c2, c3) ((uint16_t)((c0) << 8 | (c2) << 10 | (c3) << 14))   /* the condition flags where `fnstsw` puts them */
 #define VA_START(v, last) __builtin_va_start(*(__builtin_va_list *)&(v), last)
 #define VA_ARG(v, T)      __builtin_va_arg(*(__builtin_va_list *)&(v), T)
-#define VA_COPY(d, s)     __builtin_va_copy(*(__builtin_va_list *)&(d), *(__builtin_va_list *)&(s))
+#define VA_COPY(d, s)     ({ __typeof__(s) s_ = (s); __builtin_va_copy(*(__builtin_va_list *)&(d), *(__builtin_va_list *)&s_); })
 #define __ROL4__(v, n)    ({ uint32_t v_ = (v), n_ = (n) & 31; v_ << n_ | v_ >> (-n_ & 31); })
 #define __ROR4__(v, n)    ({ uint32_t v_ = (v), n_ = (n) & 31; v_ >> n_ | v_ << (-n_ & 31); })
 #define __ROL2__(v, n)    ({ uint16_t v_ = (v); uint32_t n_ = (n) & 15; (uint16_t)(v_ << n_ | v_ >> (-n_ & 15)); })

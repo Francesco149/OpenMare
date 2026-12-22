@@ -37,7 +37,7 @@ def simd():
     """the helpers src/p3/p3simd.h defines"""
     global _SIMD
     if _SIMD is None:
-        _SIMD = set(re.findall(r"^#define (_m\w+|_Inter\w+|_bit\w+)\(", open(os.path.join(ROOT, "src", "p3", "p3simd.h")).read(), re.M))
+        _SIMD = set(re.findall(r"^#define (_m\w+|_Inter\w+|_bit\w+|__debugbreak)\(", open(os.path.join(ROOT, "src", "p3", "p3simd.h")).read(), re.M))
     return _SIMD
 
 
@@ -1246,6 +1246,7 @@ class Fn:
         if n in simd():
             return "%s(%s)" % (n, ", ".join(self.val(a)[0] for a in args))
         if n in ("va_start", "va_copy"):
+            args = [a[3] if a[0] == "cast" and n == "va_copy" else a for a in args]      # the list itself, not its value
             return "%s(%s)" % (n.upper(), ", ".join(self.e(a)[0] for a in args))
         if n == "va_arg":
             return "VA_ARG(%s, %s)" % (self.e(args[0])[0], ty.decl(e[2]))
