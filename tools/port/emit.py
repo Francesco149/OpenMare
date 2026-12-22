@@ -299,6 +299,7 @@ class DB:
 
     def reproto(self):
         """kb/protos.tsv: an argument (counted from 1, `this` included) or a result the export gives the wrong type"""
+        self.widened = collections.defaultdict(set)                  # va -> argument positions that are wider
         self.retyped = {}                    # va -> {lvar: (type, width)}: arguments that are wider than the export has them
         p = os.path.join(ROOT, "kb", "protos.tsv")
         named = {}
@@ -317,6 +318,7 @@ class DB:
                 i = int(place) - 1
                 if self.T[n["args"][i]["t"]]["sz"] < self.T[to]["sz"]:
                     self.retyped.setdefault(self.at(va), {})[r["argidx"][i]] = (to, self.T[to]["sz"])
+                    self.widened[self.at(va)].add(i)
                 n["args"][i]["t"] = to
             self.T.append(n)
             r["type"] = len(self.T) - 1
@@ -1968,7 +1970,9 @@ class Fn:
                 t = (nm[i], 16, t[2])
             else:
                 t = None
-            if params is not None and i < len(params):
+            if direct in self.db.widened and i in self.db.widened[direct] and a[0] == "idx" and a[3][0] == "var" and a[4][:1] == ["num"] and a[4][3] == 0 and self.lv[a[3][3]].get("w") == 4 and ty.sz(a[2]) == 2:
+                out.append("*(int32_t *)&%s" % self.p(self.e(a), 15))      # the slot holds a dword; the tree cut it for the prototype it believed in
+            elif params is not None and i < len(params):
                 out.append(self.arg(a, t, params[i]))
             else:
                 t = t or self.val(a)
