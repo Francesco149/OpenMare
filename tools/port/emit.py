@@ -65,6 +65,7 @@ class DB:
         self.IMP = {self.at(k): v for k, v in g["imports"].items()}
         nc = os.path.join(ROOT, "kb", "notcode.tsv")
         skip = {int(l.split("\t")[0], 16) for l in open(nc) if l[0] in "0123456789"} if target == "p3" and os.path.exists(nc) else set()
+        self.numbers = skip
         self.F = {}          # va -> record without the tree
         self.off = {}
         with open(os.path.join(d, "ctree.jsonl"), "rb") as f:
@@ -690,9 +691,11 @@ class Fn:
                         while a[0] == "cast":
                             a = a[3]
                         to = T.T[p["t"]]["to"] if T.k(p["t"]) == "ptr" else -1
-                        a = a[3] if a[0] == "ref" else a if a[0] == "var" and T.k(self.lv[a[3]]["t"]) == "arr" else None
+                        a, off = a[3] if a[0] == "ref" else a if a[0] == "var" and T.k(self.lv[a[3]]["t"]) == "arr" else None, 0
+                        while a and a[0] == "memref":              # `op_init(&op.data)`: the record starts inside what the tree declares
+                            a, off = a[3], off + a[4]
                         if a and a[0] == "var" and T.k(to) in ("struct", "union"):
-                            room[a[3]] = max(room[a[3]], T.sz(to))
+                            room[a[3]] = max(room[a[3]], off + T.sz(to))
                 for c in n:
                     rooms(c)
         rooms(self.r["body"])
@@ -917,7 +920,10 @@ class Fn:
         self.globals[ea] = None
         g = db.G.get(ea)
         if g is None or g["code"] and ea not in db.IMP:
-            self.issue("code address", hex(ea))
+            if ea not in db.numbers:
+                self.issue("code address", hex(ea))
+            if self.ty.k(ti) == "ptr" and self.ty.k(self.ty.T[ti]["to"]) == "func":      # `add eax, 474A00h`: the address itself, not what lies there
+                return ("(%s)%#x" % (self.ty.decl(ti), ea), 14, self.ty.scalar(ti))
             return ("*(%s)%#x" % (self.pt(ti) if self.ty.k(ti) != "func" else "uint8_t *", ea), 14, self.ty.scalar(ti))
         gt = db.gt(ea) if hasattr(db, "gt") else g["t"]
         n = db.name[ea]
@@ -1787,6 +1793,10 @@ class Fn:
             for i, v in enumerate(self.lv):
                 if v.get("reg") in (12, 16) and self.used[i] and i not in self.written and i not in self.esc and i not in seen and i not in self.room:
                     self.issue("ecx / edx of a call lost", self.vn[i])
+        for i, v in enumerate(self.lv):
+            if self.used[i] and i not in self.written and i not in self.esc and i not in seen and i not in self.room and i not in self.frame and v["n"] != "retaddr" \
+                    and ("ecx / edx of a call lost", self.vn[i]) not in self.issues and re.search(r"\b%s\b" % self.vn[i], "\n".join(body)):
+                self.issue("local nobody sets", "%s in %s" % (self.vn[i], "reg %s" % v["reg"] if "reg" in v else "stk %s" % v.get("stk")))
         for i in r.get("st0", []):         # st0 "at the entry" is the result of a call in here whose prototype says void
             if re.search(r"\b%s\b" % self.vn[i], "\n".join(body)):
                 self.issue("float result lost", self.vn[i])
