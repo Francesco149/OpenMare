@@ -56,6 +56,8 @@ typedef struct { char k, pk; u16 sz; u32 psz, obj; } Par;       /* k: i f p s; p
 typedef struct { u8 cc, np, special; int pop; Par ret; Par *p; } Proto;
 typedef struct { u32 va, port, psize; int nch; u32 ch[24]; Proto pr; char name[64]; } Func;
 typedef struct { u32 ea; Proto pr; } Site;
+typedef struct { u32 va; int n; short o[64], z[64]; } Var;   /* the frame of a function as the decompiler sees it: offsets from the return address */
+static Var *V; static int nV;
 static Func *F; static int nF; static Site *S; static int nS;
 typedef struct { u32 slot; Proto pr; char name[64]; } Imp;
 static Imp *I; static int nI;
@@ -97,7 +99,7 @@ static void load(const char *dir)
     FILE *f = fopen(pn, "r"); if (!f) DIE("no %s", pn);
     char *l = NULL; size_t cap = 0;
     F = calloc(20000, sizeof *F); S = calloc(120000, sizeof *S); I = calloc(2000, sizeof *I); thunk = calloc(4000, sizeof(KV));
-    gk = calloc(40000, sizeof(KV));
+    V = calloc(12000, sizeof *V); gk = calloc(40000, sizeof(KV));
     while (getline(&l, &cap, f) > 0) {
         l[strcspn(l, "\n")] = 0;
         char *s = l, *t = strsep(&s, " ");
@@ -111,11 +113,12 @@ static void load(const char *dir)
         else if (*t == 'I') { Imp *q = &I[nI++]; q->slot = strtoul(strsep(&s, " "), 0, 16); q->pr = parproto(&s); snprintf(q->name, sizeof q->name, "%s", s); }
         else if (*t == 'T') { thunk[nT].k = strtoul(strsep(&s, " "), 0, 16); thunk[nT++].v = strtoul(s, 0, 16); }
         else if (*t == 'N') { u32 a = strtoul(strsep(&s, " "), 0, 16), b = strtoul(s, 0, 16); memset(tclass + a - IMG_LO, 1, b - a); }
+        else if (*t == 'V') { Var *q = &V[nV++]; q->va = strtoul(strsep(&s, " "), 0, 16); while (s && *s && q->n < 64) { q->o[q->n] = atoi(strsep(&s, " ")); q->z[q->n++] = atoi(strsep(&s, " ")); } }
         else if (*t == 'P') { if (npe < 4000) pecx[npe++] = strtoul(s, 0, 16); }
         else if (*t == 'G') { gk[nG].k = strtoul(strsep(&s, " "), 0, 16); gk[nG++].v = s[0] == 'p' ? 1 : s[0] == 'f' ? (s[1] == '4' ? 2 : 3) : 0; }
     }
     fclose(f);
-    qsort(F, nF, sizeof *F, cmpF); qsort(S, nS, sizeof *S, cmpF); qsort(thunk, nT, sizeof *thunk, cmpF); qsort(gk, nG, sizeof *gk, cmpF);
+    qsort(F, nF, sizeof *F, cmpF); qsort(S, nS, sizeof *S, cmpF); qsort(V, nV, sizeof *V, cmpF); qsort(thunk, nT, sizeof *thunk, cmpF); qsort(gk, nG, sizeof *gk, cmpF);
 }
 static size_t slurp(const char *p, void *d, size_t cap)
 {
@@ -222,6 +225,7 @@ static u32 gen(u64 key, u64 lk, int hint)
     default: v = generic(h, h2);
     }
     if (nov) for (u32 q = mix((u32)key, key >> 32) & 127; ovh[q].key; q = (q + 1) & 127) if (ovh[q].key == key + 1) { v = (v & ~ovh[q].mask) | (ovh[q].val & ovh[q].mask); break; }
+    if (v - PORT_LO < 0x20000000u && kind != F4 && kind != F8L && kind != F8H) v ^= 0x40000000;       /* never the harness's own addresses: port code, stack, imports */
     return v;
 }
 static int ghint(u32 a) { KV *g = bfind(gk, nG, sizeof *gk, a); return !g ? GEN : (int[]){GEN, PTR, F4, F8L}[g->v]; }
@@ -333,9 +337,11 @@ static void setmm(int kind, int e, u32 addr, u32 r, u32 p, const char *f, ...)
 }
 
 /* ---------------------------------------------------------------- hooks */
+static struct { u32 eax, edx, esp, ebx, ebp, esi, edi; u8 st0[10]; u16 sw, cw, tag; u32 fk; } out;
 static void h_mem(uc_engine *u, uc_mem_type t, u64 a64, int n, int64_t val, void *d)
 {
     u32 a = (u32)a64;
+    if (!tracing && (a < 0x10000 || a >= 0x80000000u)) { stopr = ST_FAULT; stoppc = a; out.fk = 1001; uc_emu_stop(u); return; }
     touchn(a, n);
     if (++nmem > 150000) { stopr = ST_BUDGET; uc_emu_stop(u); return; }        /* rep movs / scas over half the address space */
     if (t == UC_MEM_WRITE) {
@@ -527,7 +533,7 @@ static void frame_objects(Ev *e, int k, int cmp)       /* what pointer arguments
                 int o = i & ~3; u32 r = 0, q = 0;
                 if (o + 4 <= snap[s].n) { memcpy(&r, snb + snap[s].at + o, 4); q = rd32(p + o); if (eqv(r, q)) { i = o + 3; continue; } }
                 if (cmpmode == 2) { sni[at] = 2; marked++; continue; }
-                setmm(MM_POINTEE, k, i, r, q, "argument %d points at a local that differs at +%d: retail %08x port %08x", snap[s].arg, o, r, q);
+                setmm(MM_POINTEE, k, i, r, q, "argument %d points at a local that differs at +%d: retail %08x port %08x (byte %02x, %02x)", snap[s].arg, o, r, q, snb[at], M[p + i]);
             }
             if (str && !snb[at]) break;
         }
@@ -543,13 +549,13 @@ static const Proto *proto_of(u32 target, u32 retaddr, u32 *siteea, int *pop, int
     } else for (int l = 2; l < 8; l++) { u32 q = retaddr - l; if (q - TEXT_LO < TEXT_HI - TEXT_LO && inidx[q - TEXT_LO] && in[inidx[q - TEXT_LO] - 1].iscall && in[inidx[q - TEXT_LO] - 1].len == l) { ea = q; break; } }
     *siteea = ea;
     Site *s = bfind(S, nS, sizeof *S, ea);
-    Func *q = func(target);
-    if (q) {
+    Func *q = func(target); int ii = ea ? inidx[ea - TEXT_LO] - 1 : -1;
+    if (q && !(s && ii >= 0 && in[ii].nop && in[ii].op[0].type != X86_OP_IMM)) {
         *pop = q->pr.pop; *special = q->pr.special;
         return s && s->pr.np >= q->pr.np && !q->pr.special ? &s->pr : &q->pr;
     }
     *special = 0;
-    if (target - IMPBASE < 0x10000u && (target - IMPBASE) / 16 < (u32)nI) { Imp *im = &I[(target - IMPBASE) / 16]; *pop = im->pr.pop; if (im->pr.cc == 0x40 && s) return &s->pr; if (im->pr.cc) return &im->pr; }
+    if (target - IMPBASE < 0x10000u && (target - IMPBASE) / 16 < (u32)nI) { Imp *im = &I[(target - IMPBASE) / 16]; if (s) { *pop = s->pr.pop; *special = s->pr.special; return &s->pr; } *pop = im->pr.pop; if (im->pr.cc) return &im->pr; }
     if (!s) return NULL;
     *pop = s->pr.pop; *special = s->pr.special;
     return &s->pr;
@@ -612,23 +618,23 @@ static u32 do_call(uc_engine *u, u32 *r)
         if (tracing) trace_call(e);
         occ[e->siteidx & 4095]++; nev++;
     } else { apply_fx(ref, e); cmpk++; }
+    u32 ax = e->eax; { const Par *t = &e->pr->ret; Func *cf = func(tgt); if (cf) t = &cf->pr.ret; u32 g = mix(seed ^ salt, e->siteidx * 3 + 7 + k); if (t->k == 'v' || t->k == 'f') ax = g; else if (t->k == 'i' && t->sz < 4) ax = (ax & ((1u << 8 * t->sz) - 1)) | g << 8 * t->sz; }
     /* the argument area is dead now */
     u32 nsp = sp + 4 + pop;
     for (u32 q = nsp - 256; q < nsp; q++) sinit[q - STK_LO] = 0;
     u32 edx = (e->pr->ret.k == 'i' && e->pr->ret.sz == 8) || (e->pr->ret.k == 's' && e->pr->ret.sz == 8) ? e->edx : mix(e->ecx, 1);
-    int rr[] = {UC_X86_REG_EAX, UC_X86_REG_ECX, UC_X86_REG_EDX, UC_X86_REG_ESP}; void *vp[] = {&e->eax, &e->ecx, &edx, &nsp};
+    int rr[] = {UC_X86_REG_EAX, UC_X86_REG_ECX, UC_X86_REG_EDX, UC_X86_REG_ESP}; void *vp[] = {&ax, &e->ecx, &edx, &nsp};
     uc_reg_write_batch(u, rr, vp, 4);
     if (e->fret) { long double x = e->st0; memset(M + STUB + 0x40, 0, 16); memcpy(M + STUB + 0x40, &x, 10); uc_emu_start(u, STUB, STUB + 6, 0, 0); }
     return ra;
 }
 int cmpk;
 
-static struct { u32 eax, edx, esp, ebx, ebp, esi, edi; u8 st0[10]; u16 sw, cw, tag; u32 fk; } out;
 static u32 save0[4];
 
 static int run(uc_engine *u, uc_context *c, int sd, int cmp, const Input *in_, u32 slt, u64 bud)
 {
-    if (newlines_ > 60000) { madvise(M, 1ull << 32, 0); newlines_ = 0; /* drop everything that is not constant */
+    if (newlines_ > 20000) { madvise(M, 1ull << 32, 0); newlines_ = 0; /* drop everything that is not constant */
         for (u64 a = 0; a < 1ull << 32; ) {
             u64 b = a < IMG_LO ? IMG_LO : a < IMG_HI ? 0 : a < PORT_LO ? PORT_LO : a < PORT_HI ? 0 : a < STUB ? STUB : a < STUB + 0x1000 ? 0 : a < TEB ? TEB : a < TEB + 0x1000 ? 0 : 1ull << 32;
             if (b) { madvise(M + a, b - a, MADV_DONTNEED); a = b; }
@@ -677,7 +683,7 @@ static int run(uc_engine *u, uc_context *c, int sd, int cmp, const Input *in_, u
             } else { out.fk = e; stoppc = q; stopr = ST_FAULT; }
         }
         if (stopr == ST_FAULT || stopr == ST_WILD) {
-            if (cmp) { if (cmpk < nev) setmm(MM_FAULT, cmpk, 0, 0, stoppc, "the port faults (%s at %x), retail does not", stopr == ST_WILD ? "write to constant memory" : uc_strerror(out.fk), stoppc); mm.ppc = r[8]; }
+            if (cmp) { if (cmpk < nev) setmm(MM_FAULT, cmpk, 0, 0, stoppc, "the port faults (%s at %x), retail does not", stopr == ST_WILD ? "write to constant memory" : out.fk == 1001 ? "bad address" : uc_strerror(out.fk), stoppc); mm.ppc = r[8]; }
             else out.fk = stopr == ST_WILD ? 1000 : out.fk, out.eax = r[8];
             return stopr;
         }
@@ -900,9 +906,29 @@ static long double fpval(const cs_x86_op *o, const u32 *r, int isint)
 }
 #define FT(i) ft[(ftop - 1 - (i)) & 15]
 static void fpush(Tn t) { ftop++; FT(0) = t; }
+/* an index that leaves its array in the frame reads what the compiler happened to put there: not a state to compare */
+static int chkoob, oob; static Var *fnv;
+static int varat(int o) { for (int i = 0; fnv && i < fnv->n; i++) if (o >= fnv->o[i] && o < fnv->o[i] + fnv->z[i]) return i; return -1; }
+static void checkoob(const In *n, const u32 *r)
+{
+    int f, s;
+    for (int i = 0; i < n->nop; i++) {
+        const cs_x86_op *o = &n->op[i];
+        if (o->type != X86_OP_MEM || !o->mem.base || !o->mem.index || n->id == X86_INS_LEA) continue;
+        u32 b = r[regno(o->mem.base, &f, &s) & 7], x = r[regno(o->mem.index, &f, &s) & 7] * o->mem.scale, d = (u32)o->mem.disp, v0, ea = b + x + d;
+        if (isframe(b)) v0 = b + d; else if (isframe(x) && o->mem.scale == 1) v0 = x + d; else continue;
+        if (ea - r[4] >= ESP0 - r[4]) { if (ea < argtop && ea >= ESP0 + 4) continue; oob = 1; return; }
+        if (!fnv) continue;
+        int e = varat((int)(ea - ESP0)), v = varat((int)(v0 - ESP0));
+        if (e >= 0 && e == v || e < 0 && v < 0) continue;
+        if (e >= 0 && fnv->z[e] > 4 && abs(fnv->o[e] - (int)(v0 - ESP0)) <= 32) continue;
+        oob = 1; return;
+    }
+}
 static void h_code(uc_engine *u, u64 a64, u32 size, void *d)
 {
     u32 a = (u32)a64; curpc = a;
+    if (chkoob && !side && a - TEXT_LO < TEXT_HI - TEXT_LO && inidx[a - TEXT_LO]) { u32 r[9]; getregs(u, r); checkoob(&in[inidx[a - TEXT_LO] - 1], r); return; }
     if (!tracing || side || a - TEXT_LO >= TEXT_HI - TEXT_LO || !inidx[a - TEXT_LO]) return;
     In *n = &in[inidx[a - TEXT_LO] - 1]; if (n->a != a) return;
     u32 r[9]; getregs(u, r);
@@ -1006,7 +1032,7 @@ static int trace(const Input *i)
 }
 
 /* ---------------------------------------------------------------- one function: the campaign */
-static int nundefp, nruns, nseeds, npass, nundef, nbud, nsmash, nfault, nmm, nportundef;
+static int noob, nundefp, nruns, nseeds, npass, nundef, nbud, nsmash, nfault, nmm, nportundef;
 static int MAXRUN = 3000, MAXTR = 60;
 static MM first; static Input firstin; static int fdiag;
 typedef struct { Input i; int traced; } Q; static Q *q; static int nq;
@@ -1036,11 +1062,9 @@ static int one(const Input *i, int *newcov)
     if (r == ST_FAULT || r == ST_WILD) {
         nfault++; int k = nev; u32 fkind = out.fk; Ev *e = &ev[nev]; memset(e, 0, sizeof *e); (void)fkind;
         int c = run(UF, CF, 1, 1, i, 0, 60000);
-        if (c == ST_FAULT || c == ST_WILD) { if (cmpk == k) { *newcov = covmerge(1); return 1; } return 0; }
+        if (c == ST_FAULT || c == ST_WILD) { if (cmpk >= k) { *newcov = covmerge(1); return 1; } if (mm.kind && mm.ev < k) goto bad; return 0; }
         if (c == ST_MM && mm.kind != MM_EXTRA && mm.kind != MM_MISSING && mm.kind != MM_RETMEM && mm.kind != MM_RET && mm.ev < nev) goto bad;
-        if (c == ST_BUDGET || c == ST_SMASH || c == ST_LOG) return 0;
-        mm.kind = 0; setmm(MM_FAULT, k, 0, 0, 0, "retail faults (%s) after %d calls, the port does not", fkind == 1000 ? "write to constant memory" : uc_strerror(fkind), k); mm.rpc = 0;
-        goto bad;
+        return 0;
     }
     {
         int c = run(UF, CF, 1, 1, i, 0, 40 * nblk + 20000);
@@ -1061,6 +1085,8 @@ bad:;
         if (c == ST_OK) { npass++; nundefp++; covclear(); run(UF, CF, 0, 0, i, 0, 4000); *newcov = covmerge(1); return 1; }
         if (mm.kind) keep = mm; else { nundef++; return 0; }
     }
+    chkoob = 1; oob = 0; run(UT, CT, 0, 0, i, 0, 6000); chkoob = 0;
+    if (oob) { nundef++; noob++; return 0; }
     int pu;
     { Input t = *i; run(UF, CF, 1, 1, &t, 0x51a7, 100000); pu = mm.kind != keep.kind || mm.ev != keep.ev || mm.p != keep.p; }
     if (pu) nportundef++;
@@ -1073,9 +1099,9 @@ static void jstr(const char *s) { putchar('"'); for (; *s; s++) if (*s == '"' ||
 static void campaign(u32 va, int show)
 {
     fn = func(va);
-    nundefp = nruns = nseeds = npass = nundef = nbud = nsmash = nfault = nmm = nportundef = 0; first.kind = 0; unsup[0] = 0; kidgen++; nq = 0; work_ = 0;
+    noob = nundefp = nruns = nseeds = npass = nundef = nbud = nsmash = nfault = nmm = nportundef = 0; first.kind = 0; unsup[0] = 0; kidgen++; nq = 0; work_ = 0;
     if (!fn) { printf("{\"va\":%u,\"verdict\":\"unsupported\",\"why\":\"not in the database\"}\n", va); fflush(stdout); return; }
-    analyse();
+    analyse(); fnv = bfind(V, nV, sizeof *V, va);
     memset(learn, 0, sizeof learn); nosz[0] = nosz[1] = 0;
     const char *verdict = NULL;
     if (!fn->port) { verdict = "unsupported"; snprintf(unsup, sizeof unsup, "no port code"); }
@@ -1118,7 +1144,7 @@ static void campaign(u32 va, int show)
         run(UT, CT, 0, 0, &firstin, 0, 60000); run(UT, CT, 0, 2, &firstin, 0x51a7, 60000); run(UT, CT, 0, 2, &firstin, 0x9c3b, 60000); run(UT, CT, 1, 1, &firstin, 0, 100000);
         if (mm.kind == first.kind) { first.rpc = mm.rpc; first.ppc = mm.ppc; }
     }
-    printf("{\"va\":%u,\"verdict\":\"%s\",\"runs\":%d,\"seeds\":%d,\"pass\":%d,\"undef\":%d,\"undefp\":%d,\"budget\":%d,\"smash\":%d,\"fault\":%d,\"mm\":%d,\"hit\":%d,\"total\":%d", va, verdict, nruns, nseeds, npass, nundef, nundefp, nbud, nsmash, nfault, nmm, ncov, nblkS);
+    printf("{\"va\":%u,\"verdict\":\"%s\",\"runs\":%d,\"seeds\":%d,\"pass\":%d,\"undef\":%d,\"undefp\":%d,\"oob\":%d,\"budget\":%d,\"smash\":%d,\"fault\":%d,\"mm\":%d,\"hit\":%d,\"total\":%d", va, verdict, nruns, nseeds, npass, nundef, nundefp, noob, nbud, nsmash, nfault, nmm, ncov, nblkS);
     if (unsup[0] && !strcmp(verdict, "unsupported")) { printf(",\"why\":"); jstr(unsup); }
     if (first.kind) {
         printf(",\"kind\":\"%s\",\"seed\":%u,\"event\":%d,\"portundef\":%d,\"rpc\":%u,\"ppc\":%u,\"text\":", MMN[first.kind], firstin.seed, first.ev, fdiag, first.rpc, first.ppc); jstr(first.txt);

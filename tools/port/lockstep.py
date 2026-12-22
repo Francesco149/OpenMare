@@ -192,6 +192,11 @@ def meta():
         ch.sort(key=lambda c: c[0] != va)
         funcs[va] = {"name": r["name"], "chunks": ch, "proto": p}
         L.append("F %x %d %s %s %s" % (va, len(ch), " ".join("%x %x" % tuple(c) for c in ch), pstr(p), r["name"].replace(" ", "_")))
+        lv = r.get("lvars", [])
+        a0 = [lv[i]["stk"] for i in r.get("argidx", []) if "stk" in lv[i]]
+        if a0:
+            w = ["%d %d" % (v["stk"] - a0[0] + 4, max(T[v["t"]]["sz"] if v["t"] >= 0 else 0, v["w"])) for v in lv if "stk" in v and v["n"] != "retaddr"]
+            L.append("V %x %s" % (va, " ".join(w[:64])))
         if NATIVE.match(r["name"]) or STRFN.match(r["name"]):      # run for real on both sides, not logged
             for c in ch:
                 L.append("N %x %x" % tuple(c))
