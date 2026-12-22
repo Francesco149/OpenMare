@@ -71,7 +71,7 @@ dispatchers and key handler. Update a row when a scenario is filed.
 | Reorganisation: start | row 4 | C | rd-missions-start-* |
 | Reorganisation: played / won / lost | play it | P | used as a battle sandbox (rd-battle-won, rd-public-convoy); the goal never judged |
 | Poor Harvest: start | row 5 | C | rd-missions-start-* |
-| Poor Harvest: played to the end of March | play it | N |  |
+| Poor Harvest: played to the end of March | play it | C | rd-poor-harvest |
 | The Fire: fire and rebuilding | row 6 | P | rd-fire: two houses rebuilt |
 | The Fire: won | rebuild population in 6 months | C | rd-fire-win (16 Oct 1358, "Mission won") |
 | Black Death: plague weeks | row 7 | P | rd-plague, rd-siege-live: watched, never supplied or healed |

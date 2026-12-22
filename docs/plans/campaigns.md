@@ -64,7 +64,7 @@ callers; not measured).
 | `advancement-1..3` | 3 | Trader, Merchant, Travelling merchant, Councillor, Patrician / Mayor; four years |
 | `fire-win` | 1 | rebuild the population in 6 months (`save:d5ccb360e8f2`, `fire0`) |
 | `black-death-win` | 1 | food into every plagued town, hospitals / chapels (4 months) |
-| `poor-harvest` | 1 | fish and meat to every town, ration grain and beer; to March |
+| `poor-harvest` (won: rd-poor-harvest) | 1 | fish and meat to every town, ration grain and beer; to March |
 | `rise-1..2` | 2 | Rostock, then double the Hanse in 15 months |
 | `reorganisation` | 1 | 3 million company value: long loans count in full (guide); reported bugged, so verify the check |
 
