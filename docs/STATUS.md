@@ -2,7 +2,7 @@
 
 > **DERIVED FILE** — `python3 tools/gen_port_ledger.py` (the pre-commit hook runs it). Do not edit.
 
-**Emitted: 7224 of 7232 engine functions. Clean in shadow: 1282 (7.3 % of the code bytes), diverged: 13. Clean under replace: 4411. Passing in the emulator: 6903 (81.9 %).**
+**Emitted: 7224 of 7232 engine functions. Clean in shadow: 2349 (33.5 % of the code bytes), diverged: 15. Clean under replace: 4776. Passing in the emulator: 6895 (81.1 %).**
 
 ## The generated port (`Patrician3.exe`, engine = below 0x638a16)
 
@@ -16,29 +16,29 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 | held back: retail's code runs | 8 | 1,448 | 0.1 % |
 | no syntax tree from the decompiler | 0 | 0 | 0.0 % |
 | reached by the corpus (retail coverage) | 4515 | 1,870,305 | 83.1 % |
-| compared with retail in shadow | 1295 | 177,970 | 7.9 % |
-| … clean | 1282 | 165,015 | 7.3 % |
-| … diverged | 13 | 12,955 | 0.6 % |
-| reached in shadow, never compared | 162 | 23,519 | 1.0 % |
-| clean under replace | 4411 | 1,700,737 | 75.6 % |
-| passes in the emulator (lockstep) | 6903 | 1,844,243 | 81.9 % |
-| mismatches in the emulator | 84 | 147,604 | 6.6 % |
-| unsupported by the emulator | 75 | 118,366 | 5.3 % |
+| compared with retail in shadow | 2364 | 768,758 | 34.2 % |
+| … clean | 2349 | 753,763 | 33.5 % |
+| … diverged | 15 | 14,995 | 0.7 % |
+| reached in shadow, never compared | 608 | 247,836 | 11.0 % |
+| clean under replace | 4776 | 1,904,670 | 84.6 % |
+| passes in the emulator (lockstep) | 6895 | 1,824,056 | 81.1 % |
+| mismatches in the emulator | 83 | 134,837 | 6.0 % |
+| unsupported by the emulator | 74 | 117,103 | 5.2 % |
 | named in kb/ | 5861 | 2,032,101 | 90.3 % |
 | with a doc line | 5861 | 2,032,101 | 90.3 % |
 | `this` typed | 1952 | 774,341 | 34.4 % |
 
 Coverage did not trap 849 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 1615, replace 6, emulator 149.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 279, replace 0, emulator 159.
 
 | other code (not in the numbers above) | functions | code bytes | emitted | compared in shadow | … clean | clean under replace |
 |---|---:|---:|---:|---:|---:|---:|
 | static MFC / STL / CRT tail of the exe (from 0x638a16) | 1500 | 139,277 | | | | |
-| ddraw_Dll.dll (SGL renderer) | 2912 | 344,952 | 1275 | 245 | 244 | 393 |
+| ddraw_Dll.dll (SGL renderer) | 2912 | 344,952 | 1275 | 252 | 251 | 397 |
 | Archiver.dll | 895 | 79,608 | 228 | 104 | 104 | 125 |
-| AIM.dll | 466 | 89,190 | 247 | 55 | 55 | 67 |
-| Vto.dll | 723 | 68,072 | 14 | 2 | 2 | 12 |
+| AIM.dll | 466 | 89,190 | 247 | 65 | 65 | 67 |
+| Vto.dll | 723 | 68,072 | 14 | 4 | 4 | 12 |
 
 Hand-written modules in `src/`: 465 engine functions referenced (415 in a module with a host test):
 hand-written, verified where `rhost.py` has a hook, superseded function by function.
@@ -50,15 +50,16 @@ hand-written, verified where `rhost.py` has a hook, superseded function by funct
 DioramaEngine). Retail Patrician 3 runs inside `rhost.exe` on the Windows box, hidden,
 deterministic; port functions are verified against it on identical state.
 
-**State** (2026-12-22 18:50; narrative: `PROGRESS.md`): the plan of record is **`docs/plans/mass-port.md`**: the whole engine as C, emitted from the decompiler's syntax tree (`tools/port/emit.py`) with names,
+**State** (2026-12-22 20:25; narrative: `PROGRESS.md`): the plan of record is **`docs/plans/mass-port.md`**: the whole engine as C, emitted from the decompiler's syntax tree (`tools/port/emit.py`) with names,
 types and comments from `kb/`, verified in rhost and in an emulator, then a standalone. **Both exist now:**
-- **Every function in place of retail's (`replace:all`): 98 of 112 scenarios play like retail** (frame, rng, pixels; build of 17:24), no crash, no hang; 48 of 48 tried end with an equal state but for bytes retail never sets. The
-  build since then adds 114 functions of the exe (0x630000..0x638a16: sieges, the Prince) that had run as retail's.
+- **Every function in place of retail's (`replace:all`): 100 of 112 scenarios play like retail** (frame, rng, pixels; build of 18:52, all 7,222 emitted functions), 99 of them with an equal end state but for bytes retail
+  never sets; no crash, no hang.
 - **`openmare-standalone.exe`** (`docs/standalone.md`): the port on the live system, retail's files give data only; the proof passes. Played under wine (new game, trade, voyage, save, load, network lobby); on Windows 11 its
   check passes, nobody has played it there yet. Under rhost (`standalone --all`) 22 of 23 scenarios end like retail.
 
 ## ★ NEXT
-1. The 14 scenarios that differ (branch `engine`): 6 with fights leave retail's rng (one cause found: 0x608f70 reads a stale stack byte), 8 differ in pixels only.
+1. The 12 scenarios that differ (branch `engine`): battle-won, hideout-won, fire-win in rng, the rest in pixels. Causes found since: 0x608f70 reads stale stack bytes (quirk #121), the SGL's bare `fistp` rounds.
+   One plays like retail but ends with another state: rd-pirate-hunt.
 2. The whole corpus once more on the merged build, `replace:all` and `standalone --all`; evidence.
 
 ## Open, ranked
