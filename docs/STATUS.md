@@ -2,7 +2,7 @@
 
 > **DERIVED FILE** — `python3 tools/gen_port_ledger.py` (the pre-commit hook runs it). Do not edit.
 
-**Emitted: 7224 of 7232 engine functions. Clean in shadow: 1978 (17.8 % of the code bytes), diverged: 8. Clean under replace: 3759. Passing in the emulator: 5725 (40.9 %).**
+**Emitted: 7224 of 7232 engine functions. Clean in shadow: 3374 (52.6 % of the code bytes), diverged: 12. Clean under replace: 3759. Passing in the emulator: 5725 (40.9 %).**
 
 ## The generated port (`Patrician3.exe`, engine = below 0x638a16)
 
@@ -16,10 +16,10 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 | held back: retail's code runs | 8 | 1,448 | 0.1 % |
 | no syntax tree from the decompiler | 0 | 0 | 0.0 % |
 | reached by the corpus (retail coverage) | 4515 | 1,870,305 | 83.1 % |
-| compared with retail in shadow | 1986 | 405,165 | 18.0 % |
-| … clean | 1978 | 400,598 | 17.8 % |
-| … diverged | 8 | 4,567 | 0.2 % |
-| reached in shadow, never compared | 440 | 99,534 | 4.4 % |
+| compared with retail in shadow | 3386 | 1,189,011 | 52.8 % |
+| … clean | 3374 | 1,183,533 | 52.6 % |
+| … diverged | 12 | 5,478 | 0.2 % |
+| reached in shadow, never compared | 161 | 90,145 | 4.0 % |
 | clean under replace | 3759 | 857,492 | 38.1 % |
 | passes in the emulator (lockstep) | 5725 | 920,278 | 40.9 % |
 | mismatches in the emulator | 42 | 28,365 | 1.3 % |
@@ -30,15 +30,15 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 
 Coverage did not trap 849 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 825, replace 1017, emulator 1404.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 108, replace 1017, emulator 1404.
 
 | other code (not in the numbers above) | functions | code bytes | emitted | compared in shadow | … clean | clean under replace |
 |---|---:|---:|---:|---:|---:|---:|
 | static MFC / STL / CRT tail of the exe (from 0x638a16) | 1500 | 139,277 | | | | |
-| ddraw_Dll.dll (SGL renderer) | 2912 | 344,952 | 1275 | 241 | 240 | 373 |
-| Archiver.dll | 895 | 79,608 | 228 | 88 | 88 | 102 |
-| AIM.dll | 466 | 89,190 | 247 | 59 | 59 | 61 |
-| Vto.dll | 723 | 68,072 | 14 | 3 | 3 | 11 |
+| ddraw_Dll.dll (SGL renderer) | 2912 | 344,952 | 1275 | 277 | 274 | 373 |
+| Archiver.dll | 895 | 79,608 | 228 | 107 | 107 | 102 |
+| AIM.dll | 466 | 89,190 | 247 | 68 | 68 | 61 |
+| Vto.dll | 723 | 68,072 | 14 | 6 | 6 | 11 |
 
 Hand-written modules in `src/`: 465 engine functions referenced (415 in a module with a host test):
 hand-written, verified where `rhost.py` has a hook, superseded function by function.
