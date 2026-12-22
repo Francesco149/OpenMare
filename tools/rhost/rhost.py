@@ -798,6 +798,24 @@ def funcs_txt(path):
         f.writelines(f"{va:08x} {size} {re.sub(r'[^!-~]', '_', name)[:120]}\n" for va, size, name, _ in ida_funcs())
 
 
+def insn_bin():
+    """one bit per byte of the exe's .text: an instruction starts there (from the IDA listing; cached beside the run batches)"""
+    asm, out = os.path.join(IDA_DIR, "p3", "all_ida.asm"), os.path.join(LOCAL_RUNS, "insn-p3.bin")
+    if os.path.exists(out) and os.path.getmtime(out) >= os.path.getmtime(asm):
+        return out
+    lo, n = 0x401000, 0x2682C5
+    bits = bytearray(n // 8 + 1)
+    with open(asm, errors="replace") as f:
+        for m in re.finditer(r"^([0-9a-f]{8})  (\w+)", f.read(), re.M):
+            o = int(m.group(1), 16) - lo
+            if 0 <= o < n and m.group(2) not in ("db", "dw", "dd", "dq", "align"):
+                bits[o >> 3] |= 1 << (o & 7)
+    os.makedirs(LOCAL_RUNS, exist_ok=True)
+    open(out + ".tmp", "wb").write(bits)
+    os.replace(out + ".tmp", out)
+    return out
+
+
 def make_batch(a, runs, tag):
     """runs: list of (run_name, trace_path|None, save|None)"""
     batch = datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + tag
@@ -851,6 +869,7 @@ def make_batch(a, runs, tag):
         names.append(name)
     if port_used:
         funcs_txt(os.path.join(bdir, "funcs.txt"))
+        shutil.copy(insn_bin(), os.path.join(bdir, "insn.bin"))
     lines.append("while (@($procs | Where-Object { !$_.HasExited }).Count -gt 0) { Check-Lease; Start-Sleep -Milliseconds 200 }")
     for name in names:
         run_win = f"{WROOT}\\runs\\{batch}\\{name}"
