@@ -320,6 +320,9 @@ int  rh_fb_hash(uint64_t *out);
 int  rh_port_wants_shadow(void);
 int  rh_port_active(void);
 void rh_port_install(void);
+void rh_port_on_map(const rh_mod_t *m);
+uint32_t rh_port_export(uint32_t va);
+void rh_sa_on_map(const rh_mod_t *m);
 void rh_port_report(void);
 int  rh_port_stub_in(uint32_t v);
 void rh_entry_jmp(uint32_t va, const void *to, int len);   /* rhost.c */
