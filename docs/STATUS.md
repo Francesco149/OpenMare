@@ -55,7 +55,8 @@ decompiler's syntax tree (`tools/port/emit.py`) with names, types and comments f
 7,108 functions of the exe (0x401000..0x630000) and 1,764 of its renderer, archiver, aim and vto DLLs compile and link into rhost; 3 of the exe are held back.
 **All of them at once in place of retail (`replace:all`) play rh-boot, rh-newgame, rd-loan and rd-save-load like retail** (status, frame, rng, pixels) with equal end states (but for bytes
 retail never sets). First whole corpus with `replace:all`
-(build of 14:42): 52 of 104 scenarios play like retail; the other 52 are repeated on the current build. Standalone (all code of exe and DLLs INT3 but 40 ranges): 9 of 16. Emulator (trees of 13:35, new flags): 63
+(build of 14:42): 52 of 104 scenarios play like retail; **the current build is worse** (of those 52 only 2, 17 hang, 23 end early): something
+merged since then broke longer games; 211 functions are suspects, being bisected. New trees are gated with 14 scenarios from now on, not 4. Standalone (all code of exe and DLLs INT3 but 40 ranges): 9 of 16. Emulator (trees of 13:35, new flags): 63
 mismatches, 44 unsupported, 25 undefined-data. The corpus reaches functions holding 82.7 % of the engine's code bytes (counted at 94 scenarios); ~120 KB of the rest looks dead (`docs/game/coverage-matrix.md`).
 
 ## ★ NEXT
