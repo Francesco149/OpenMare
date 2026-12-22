@@ -22,7 +22,7 @@ typedef struct {
     uint32_t us;                     /* time spent comparing, microseconds */
     uint32_t pages;                  /* pages written, summed over the compares */
 } prow_t;
-extern prow_t g_prow[];
+extern prow_t *g_prow;
 extern int g_nprow;
 extern uint32_t g_shx_first, g_shx_cap;                     /* shadow sampling: FIRST calls each, then doubling gaps, CAP in all */
 prow_t *rh_port_row_of(uint32_t va);                         /* the active row at a VA, or NULL */

@@ -486,7 +486,7 @@ static void after_port(ctx_t *c)
         if (fdepth(g_fret) != fdepth(g_shx_fs)) note(" x87 depth r%d/p%d", fdepth(g_fret), fdepth(g_shx_fs));
         if (*(uint16_t *)g_fret != *(uint16_t *)g_shx_fs) note(" x87 cw r%04x/p%04x", *(uint16_t *)g_fret, *(uint16_t *)g_shx_fs);
         /* the caller's frame: above the arguments (their slots are the callee's to scribble on) */
-        uint32_t skip = 4 + r->args;
+        uint32_t skip = g_ret.esp - g_stk_lo > 4u + r->args ? g_ret.esp - g_stk_lo : 4u + r->args;
         if (skip < g_stk_n) cmp_block(g_stk_lo + skip, g_stk1 + skip, (uint8_t *)(uintptr_t)(g_stk_lo + skip), g_stk_n - skip);
         if (g_sys_n) cmp_block(g_sys_lo, g_sys1, (uint8_t *)(uintptr_t)g_sys_lo, g_sys_n);
         uint32_t clk[3]; rh_clock_save(clk);
@@ -690,6 +690,38 @@ void rh_shx_watch(void)
     ResumeThread(g_main_thread);
 }
 
+void rh_shx_stalled(void)            /* the watchdog gives up: where is everybody? */
+{
+    if (!g_mir) return;
+    CONTEXT c; memset(&c, 0, sizeof c); c.ContextFlags = CONTEXT_FULL;
+    SuspendThread(g_main_thread); GetThreadContext(g_main_thread, &c);
+    rh_log("STALL: shadow phase %u (%s), %d calls open, eip=%08lx (%s) esp=%08lx eax=%08lx ecx=%08lx\n", g_shx_phase,
+           g_ncx ? g_cx[g_ncx - 1].row->name : "-", g_ncx, c.Eip, rh_port_near(c.Eip), c.Esp, c.Eax, c.Ecx);
+    char b[600]; int o = 0; b[0] = 0;
+    for (uint32_t a = c.Esp & ~3u; a < GSTK_HI && a >= RH_MAIN_STACK_LO + 0x10000u && a < c.Esp + 4096 && o < 500; a += 4) {
+        uint32_t v = *(uint32_t *)(uintptr_t)a;
+        if (v >= RT_TEXT_LO && v < RT_TEXT_LO + RT_TEXT_SZ) o += snprintf(b + o, sizeof b - (size_t)o, " %08x@%08x", v, a);
+    }
+    rh_log("STALL: code addresses on its stack:%s\n", b);
+    ResumeThread(g_main_thread);
+    long *c0 = malloc((size_t)g_nprow * sizeof *c0);
+    for (int i = 0; i < g_nprow; i++) c0[i] = g_prow[i].calls;
+    for (int k = 0; k < 12; k++) {                    /* moving, or in a loop? */
+        Sleep(50);
+        SuspendThread(g_main_thread); GetThreadContext(g_main_thread, &c); ResumeThread(g_main_thread);
+        rh_log("STALL: +%d ms eip=%08lx (%s) esp=%08lx\n", 50 * (k + 1), c.Eip, rh_port_near(c.Eip), c.Esp);
+    }
+    for (int n = 0; n < 8; n++) {
+        int m = 0;
+        for (int i = 0; i < g_nprow; i++) if (g_prow[i].calls - c0[i] > g_prow[m].calls - c0[m]) m = i;
+        if (g_prow[m].calls == c0[m]) break;
+        rh_log("STALL: %ld calls of %s in that time\n", g_prow[m].calls - c0[m], g_prow[m].name);
+        c0[m] = g_prow[m].calls;
+    }
+    SuspendThread(g_main_thread);
+    for (int i = 0; i < g_ncx && i < 12; i++) rh_log("STALL: open call %d: %s esp=%08x ret=%08x %s\n", i, g_cx[i].row->name, g_cx[i].esp, g_cx[i].ret, g_cx[i].why ? g_cx[i].why : "");
+}
+uint32_t rh_shx_progress(void) { return g_nsyncs + g_ncompared; }       /* the stall watchdog: compares are progress */
 void rh_shx_init(void)
 {
     if (O.no_arena || O.no_scrub) rh_fatal("--port shadow needs the arena and the scrub");

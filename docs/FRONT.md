@@ -12,7 +12,7 @@ deterministic; port functions are verified against it on identical state.
 
 **State** (2026-12-22; narrative: `PROGRESS.md`): the plan of record is **`docs/plans/mass-port.md`**: the whole engine as C, emitted from the
 decompiler's syntax tree (`tools/port/emit.py`) with names, types and comments from `kb/`, verified in rhost and in an emulator, then a standalone.
-7,101 functions compile and link into rhost (0x401000..0x630000), typed; the first shadow of a boot: 547 of 552 compared functions clean. The corpus
+7,101 functions compile and link into rhost (0x401000..0x630000), typed. The only shadow read so far is of the earlier, untyped build (7,092 functions), one boot: 547 of 552 compared functions clean. The corpus
 (94 scenarios, `corpus --check --hybrid` 94/94 on Windows 2026-12-22) reaches functions holding 84.7 % of the engine's code bytes; ~120 KB of the rest looks dead (`docs/game/coverage-matrix.md`).
 
 ## ★ NEXT

@@ -78,6 +78,7 @@ typedef struct {
     const char *coverage;
     const char *hooks;          /* hook spec, see rh_hooks.c */
     const char *port;           /* --port SPEC, see rh_port.c (default: <rundir>\port.txt) */
+    int standalone, survey; uint32_t survey_cap;   /* rh_sa.c */
     const char *oracle;         /* --oracle NAME[:N]: call a retail function directly on N crafted inputs (rh_hooks.c) */
     uint32_t watch[16]; int n_watch;   /* dwords appended to each status line */
     uint32_t creep_after;       /* timeGetTime calls without a Sleep before the clock creeps 1 ms */
@@ -318,6 +319,9 @@ void rh_port_report(void);
 int  rh_port_stub_in(uint32_t v);
 void rh_entry_jmp(uint32_t va, const void *to, int len);   /* rhost.c */
 void rh_loop_set_body(const void *fn);
+/* rh_sa.c — --standalone / --standalone-survey */
+void rh_sa_install(void);
+void rh_sa_report(void);
 /* rh_shx.c — the generic shadow */
 void rh_shx_init(void);
 void rh_shx_report(void);
@@ -328,6 +332,8 @@ int  rh_shx_defer_decommit(uint32_t lo, uint32_t hi);
 void rh_shx_committed(uint32_t lo, uint32_t hi);
 void rh_shx_decommitted(uint32_t lo, uint32_t hi);
 void rh_shx_watch(void);
+uint32_t rh_shx_progress(void);
+void rh_shx_stalled(void);
 int  rh_port_in_code(uint32_t eip);
 const char *rh_port_near(uint32_t eip);
 void rh_shx_effect(const char *what);    /* an effect that must not happen twice: ends the compare (does not return in the port's run) */
