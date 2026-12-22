@@ -30,6 +30,17 @@ malloc free calloc realloc exit abort atexit atoi atol time clock tolower touppe
 index y0 y1 yn j0 j1 jn gamma round trunc div ldiv environ stdin stdout stderr unix linux i386""".split())
 
 
+_SIMD = None
+
+
+def simd():
+    """the helpers src/p3/p3simd.h defines"""
+    global _SIMD
+    if _SIMD is None:
+        _SIMD = set(re.findall(r"^#define (_m\w+|_Inter\w+|_bit\w+)\(", open(os.path.join(ROOT, "src", "p3", "p3simd.h")).read(), re.M))
+    return _SIMD
+
+
 def cid(s):
     s = re.sub(r"[^A-Za-z0-9_]", "_", s)
     if not s or s[0].isdigit():
@@ -738,6 +749,12 @@ class Fn:
             return "0"
         return "X87_SW(%s, %s, %s)" % (f.get(181, "0"), f.get(182, "0"), f.get(183, "0"))
 
+    def tobool(self, ti, y, t):
+        """a BOOL stored in or returned as a bool: retail makes it 0 or 1 (`setnz`), a C cast to 8 bits would keep the low byte"""
+        if self.ty.k(ti) == "bool" and y[2] >= 0 and self.ty.T[y[2]]["s"] == "BOOL" and y[0] != "num":
+            return ("%s != 0" % self.p(t, 10), 9, INT)
+        return t
+
     def pt(self, ti):
         """the type `pointer to ti`"""
         k = self.ty.k(ti)
@@ -786,6 +803,8 @@ class Fn:
             if self.lvalue(x):
                 return ("*(%s)&%s" % (self.pt(ti), self.p(t, 14)), 14, nt)
             return ("BITCAST(%s, %s)" % (ty.decl(ti), t[0]), 15, nt)
+        if xt[0] == "s" and x[0] == "call" and nt[0] in "ipf":      # a packed value read as a number
+            return ("BITCAST(%s, %s)" % (ty.decl(ti), self.e(x)[0]), 15, nt)
         if xt[0] == "s" and x[0] != "call":
             t = self.e(x)
             return ("*(%s)&%s" % (self.pt(ti), self.p(t, 14)), 14, nt)
@@ -840,6 +859,7 @@ class Fn:
                 return ("%s = %s" % (l[0], r[0]), 2, lt)
         r = self.val(y) if (ty.sz(y[2]) or 4) < (lt[1] or 4) or lt[0] == "f" else self.e(y)
         if op == "asg":
+            r = self.tobool(x[2], y, r)
             if lt[0] == "s":
                 if ty.same(x[2], y[2]):
                     return ("%s = %s" % (l[0], self.p(r, 2)), 2, lt)
@@ -904,6 +924,8 @@ class Fn:
             sg = sign if sign is not None else ty.scalar((y if x[0] == "num" else x)[2])[2]
             a = self.narrow(x, a, sg)
             b = b if op in ("sshr", "ushr") else self.narrow(y, b, sg)
+        elif op in ("eq", "ne") and y[0] == "num" and ty.scalar(y[2])[0] == "i" and ty.scalar(y[2])[1] < 4 <= a[2][1] and a[2][0] == "i":
+            b = (str(y[3] & ((1 << 8 * ty.scalar(y[2])[1]) - 1)), 16, INT)      # (x & 0x80) == 0x80 with the constant typed char: not -128
         pa, pb = a[2][0] in ("p", "a", "fn"), b[2][0] in ("p", "a", "fn")
         cmp = op in ("eq", "ne") or prec == 10
         res = None
@@ -925,6 +947,9 @@ class Fn:
                 a, b, res = ("(int32_t)(%s)" % a[0], 14, INT), ("(int32_t)" + self.p(b, 14), 14, INT), INT
             elif pa and pb:
                 res = INT
+                el = ty.T[x[2]]["to"] if ty.k(x[2]) == "ptr" else ty.T[x[2]]["of"] if ty.k(x[2]) == "arr" else -1
+                if ty.sz(el) & (ty.sz(el) - 1) and not pre:      # C takes the distance as a multiple of the size; retail divides, and truncates
+                    return ("((int32_t)%s - (int32_t)%s) / %d" % (self.p(a, 14), self.p(b, 14), ty.sz(el)), 13, INT)
                 if not ty.same(x[2], y[2]):
                     ex, ey = (ty.T[q]["to"] if ty.k(q) == "ptr" else ty.T[q]["of"] if ty.k(q) == "arr" else -1 for q in (x[2], y[2]))
                     if max(ty.sz(ex), 1) == max(ty.sz(ey), 1):
@@ -1120,7 +1145,7 @@ class Fn:
              "__SPAIR64__": ("i", 8, 0), "__PAIR32__": UINT, "abs32": INT, "__SETP__": INT, "__OFSUB__": INT, "__OFADD__": INT, "__CFADD__": INT, "__CFSUB__": INT}
         if n in r:
             return r[n]
-        m = re.match(r"^(S?)(BYTE|WORD)(\d)$", n)
+        m = re.match(r"^(S?)(BYTE|WORD|DWORD)(\d)$", n)
         if m:
             return ("i", 1 if m.group(2) == "BYTE" else 2, 0 if m.group(1) else 1)
         return self.ty.scalar(e[2])
@@ -1129,7 +1154,7 @@ class Fn:
         n, args = e[3][3], e[4]
         ty = self.ty
         a0 = args[0] if args else None
-        m = re.match(r"^(S?)(LO|HI)(BYTE|WORD|DWORD)$", n) or re.match(r"^(S?)(BYTE|WORD)(\d)$", n)
+        m = re.match(r"^(S?)(LO|HI)(BYTE|WORD|DWORD)$", n) or re.match(r"^(S?)(BYTE|WORD|DWORD)(\d)$", n)
         if m:
             g = m.groups()
             s, unit, idx = (g[0], g[2], g[1]) if g[1] in ("LO", "HI") else (g[0], g[1], int(g[2]))
@@ -1173,6 +1198,10 @@ class Fn:
                     t = ("(%s)%s" % (ty.decl(a[2]), self.p(t, 14)), 14, t[2])
                 out.append(t[0])
             return "%s(%s)" % ("__builtin_alloca" if n == "alloca" else n, ", ".join(out))
+        if n in ("sin", "cos", "sqrt", "fabs"):       # the x87 instruction
+            return "P3_%s(%s)" % (n, self.val(a0)[0])
+        if n in simd():
+            return "%s(%s)" % (n, ", ".join(self.val(a)[0] for a in args))
         if n in ("va_start", "va_copy"):
             return "%s(%s)" % (n.upper(), ", ".join(self.e(a)[0] for a in args))
         if n == "va_arg":
@@ -1243,6 +1272,7 @@ class Fn:
             if x[0] == "empty":
                 return out + [ind + "return;" if self.ty.scalar(rt)[0] == "v" else ind + "return 0;"]
             t = self.val(x)
+            t = self.tobool(rt, x, t)
             r = self.ty.scalar(rt)
             if r[0] == "v":
                 return out + [ind + "%s;" % t[0], ind + "return;"]
@@ -1499,6 +1529,7 @@ def main():
     a = ap.parse_args()
     global _DB
     db = _DB = DB(a.target)
+    db.trial = bool(a.out)           # a run into another directory leaves the shared report alone
     outdir = a.out or os.path.join(ROOT, "src", a.target)
     manual = set()
     md = os.path.join(outdir, "manual")
@@ -1603,7 +1634,7 @@ def write(db, outdir, res):
                     "PORT_ROW_C(%#x, %s, %d, %s)" % (r["va"], r["name"], r["nstack"], r["ret"]))
     put("port_rows.inc", G + "\n".join(rows) + "\n")
     put("syms.tsv", "symbol\tva\tkind\n" + "".join("%s\t%x\tfunc\n" % (db.name[v], v) for v in sorted(db.F)))
-    rp = os.path.join(db.dir, "emit_report.tsv")
+    rp = os.path.join(outdir if db.trial else db.dir, "emit_report.tsv")
     with open(rp, "w") as f:
         f.write("va\tname\tissue\tdetail\n")
         for r in allres:
