@@ -245,6 +245,7 @@ typedef struct {
     struct { uint32_t k, pos; } fpos[64]; int nfpos;
 } lazy_t;
 static lazy_t g_l0, g_l1;            /* before the call / after retail's run */
+static uint32_t g_commit1[2];        /* the arena's committed tops after retail's run */
 static int g_files1;                 /* retail's run touched files */
 static uint32_t g_lazy, g_l1_have;   /* what g_l0 / g_l1 hold */
 static uint32_t wrap_size(int copy, uint8_t *b, int restore)     /* the wrapper's .data + rhost's fixed objects */
@@ -459,11 +460,15 @@ static void after_retail(ctx_t *c)
     for (uint32_t i = 0; i < g_npl; i++) if (g_pend[g_pl[i]] == 1) g_pl1[g_npl1++] = g_pl[i];
     pend_clear();
     g_abort_why = NULL;
+    rh_heap_commit_mark(g_commit1);
     set_phase(2);
     g_retail_ms = (uint32_t)((double)(tsc() - g_tstart) * g_us_per_tsc / 1000.0);
     g_port_t0 = GetTickCount();
     resume(&g_in, (uint32_t)(uintptr_t)r->fn, g_fin);
 }
+
+static int gone(uint32_t pg)          /* committed by the port's run alone, given back above */
+{ uint32_t a = pg << 12; return (a >= g_commit1[0] && a < 0x30000000u && a >= 0x20000000u) || (a >= g_commit1[1] && a < 0x50000000u && a >= 0x30000000u); }
 
 /* the port's run ended (returned, or aborted: g_abort_why): compare, put retail's results in place */
 static void after_port(ctx_t *c)
@@ -501,6 +506,7 @@ static void after_port(ctx_t *c)
     }
     /* memory: the pages either run wrote (the watch still names retail's and the rollback's: harmless, those are compared anyway) */
     watch_read(r->dev);
+    rh_heap_commit_back(g_commit1);                    /* (after the watch is read; pages above are skipped below: gone()) */
     for (uint32_t i = 0; i < g_npl; i++) g_pend[g_pl[i]] = 0;
     for (uint32_t i = 0; i < g_npl1; i++) g_pend[g_pl1[i]] = 3;      /* given back: contents do not matter */
     int cmp = !g_abort_why;
@@ -513,7 +519,7 @@ static void after_port(ctx_t *c)
     }
     for (uint32_t k = 0; k < g_nwp; k++) {
         uint32_t pg = g_wp[k]; uint8_t *q = (uint8_t *)(uintptr_t)(pg << 12);
-        if (g_inr[pg]) continue;
+        if (g_inr[pg] || gone(pg)) continue;
         if (cmp && !g_pend[pg]) cmp_block(pg << 12, mir_page(pg), q, PG);
         memcpy(q, mir_page(pg), PG);
     }
@@ -658,6 +664,25 @@ static int ours(uint32_t eip)        /* code whose fault is the call's own: the 
     MEMORY_BASIC_INFORMATION mi;
     return !VirtualQuery((void *)(uintptr_t)eip, &mi, sizeof mi) || mi.Type != MEM_IMAGE;
 }
+/* a fault inside a system DLL: IsBadReadPtr & co. and the lstr functions fault on purpose and catch it; anything else there
+ * is the port's bad pointer (memmove in a file read ..) and would end the process */
+static int probing(const CONTEXT *c)
+{
+    static const char *const N[] = { "IsBadReadPtr", "IsBadWritePtr", "IsBadCodePtr", "IsBadStringPtrA", "lstrlenA", "lstrcpyA", "lstrcpynA", "lstrcatA" };
+    static uint32_t fn[16]; static int n;
+    if (!n)
+        for (int k = 0; k < 2; k++)
+            for (size_t i = 0; i < sizeof N / sizeof *N; i++) {
+                HMODULE m = GetModuleHandleA(k ? "kernelbase.dll" : "kernel32.dll");
+                fn[n++] = m ? (uint32_t)(uintptr_t)GetProcAddress(m, N[i]) : 0;
+            }
+    for (int i = 0; i < n; i++) {
+        if (!fn[i]) continue;
+        if (c->Eip - fn[i] < 0x100) return 1;
+        for (uint32_t q = c->Esp & ~3u; q < (c->Esp & ~3u) + 256 && q < GSTK_HI; q += 4) if (*(uint32_t *)(uintptr_t)q - fn[i] < 0x100) return 1;
+    }
+    return 0;
+}
 static LONG CALLBACK shx_veh(EXCEPTION_POINTERS *e)
 {
     if (!g_shx_phase || GetCurrentThreadId() != g_main_tid) return EXCEPTION_CONTINUE_SEARCH;
@@ -665,7 +690,7 @@ static LONG CALLBACK shx_veh(EXCEPTION_POINTERS *e)
     int cxx = x == 0xE06D7363u;
     if (!cxx && x != EXCEPTION_ACCESS_VIOLATION && x != EXCEPTION_ILLEGAL_INSTRUCTION && x != EXCEPTION_PRIV_INSTRUCTION &&
         x != EXCEPTION_INT_DIVIDE_BY_ZERO && x != EXCEPTION_INT_OVERFLOW && x != EXCEPTION_STACK_OVERFLOW) return EXCEPTION_CONTINUE_SEARCH;
-    if (!cxx && !ours(c->Eip)) return EXCEPTION_CONTINUE_SEARCH;        /* IsBadReadPtr and the like */
+    if (!cxx && !ours(c->Eip) && (g_shx_phase == 1 || c->Esp < RH_MAIN_STACK_LO || c->Esp >= GSTK_HI || probing(c))) return EXCEPTION_CONTINUE_SEARCH;
     if (g_shx_phase == 1) { g_throws++; return EXCEPTION_CONTINUE_SEARCH; }
     if (g_throws) return EXCEPTION_CONTINUE_SEARCH;                    /* retail's run threw too: the game handles it */
     if (cxx) snprintf(g_abort_buf, sizeof g_abort_buf, "a C++ throw, retail had none");

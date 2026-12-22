@@ -145,6 +145,8 @@ void rh_heap_meta_restore(void *m);
 void rh_heap_meta_free(void *m);
 void *rh_arena_alloc(uint32_t n, int zero);   /* host-side allocations on retail's behalf (Miles buffers) */
 void rh_arena_free(void *p);
+void rh_heap_commit_mark(uint32_t m[2]);
+void rh_heap_commit_back(const uint32_t m[2]);
 int  rh_heap_watch_ranges(uint32_t (*out)[2], int max);   /* the arena's regions up to their tops (MEM_WRITE_WATCH memory) */
 uint32_t rh_arena_size(const void *p);   /* a live arena block's requested size, 0 if p is not one */
 
