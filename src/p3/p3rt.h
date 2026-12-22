@@ -89,3 +89,27 @@ static inline void *p3_movs(void *d, const void *s, uint32_t n)      /* forward 
 static inline void p3_stosd(uint32_t *d, uint32_t v, uint32_t n) { while (n--) *d++ = v; }
 
 #include "p3simd.h"
+
+/* C++ exceptions (tools/port/rt/eh.c, tools/port/eh.py): a function with objects to destroy or a catch block keeps its frame at retail's offsets, with
+ * the registration node Windows walks through in it.  EH_BP = where retail's ebp would point (behind the node) */
+struct eh_node { struct eh_node *prev; int32_t (CDECL *on)(void *, void *, void *, void *); volatile int32_t state; };
+struct eh_top { void *jump[5]; int32_t block; uint32_t code, flags; int32_t object, thrown; uint32_t spare[2]; };      /* behind the frame of a function that catches */
+#define EH_M(T, a) (*(T *)(uintptr_t)(a))
+#define EH_BP ((int32_t)(uintptr_t)(eh_n + 1))
+#define EH_SHADOW_(va, k, bp) EH_M(int32_t, (bp) + EH_OWN_##va + 4 * (k))      /* a word for the unwind steps alone, behind the frame */
+#define EH_SHADOW(va, k) EH_SHADOW_(va, k, EH_BP)
+#define EH_ENTER(fr, bp, on_) \
+    struct eh_node *const eh_n __attribute__((cleanup(eh_leave))) = (struct eh_node *)((char *)(fr) + (bp)) - 1; eh_enter(eh_n, on_)
+static inline void eh_enter(struct eh_node *n, int32_t (CDECL *on)(void *, void *, void *, void *))
+{
+    n->state = -1; n->on = on;
+    __asm__ volatile("movl %%fs:0, %%eax\n\tmovl %%eax, (%0)\n\tmovl %0, %%fs:0" : : "r"(n) : "eax", "memory");
+}
+static inline void eh_leave(struct eh_node *const *n)
+{
+    __asm__ volatile("movl %0, %%fs:0" : : "r"((*n)->prev) : "memory");
+}
+#define EH_LANDED(top) __builtin_setjmp(((struct eh_top *)(uintptr_t)(top))->jump)
+int32_t eh_frame(void *rec, void *node, uint32_t info, int32_t (*block)(int32_t at, int32_t ebp), int32_t top);
+void eh_again(int32_t top) __attribute__((noreturn));       /* `throw;` in a catch block */
+void eh_lost(void) __attribute__((noreturn));

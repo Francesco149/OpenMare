@@ -18,6 +18,8 @@ from concurrent.futures import ProcessPoolExecutor
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import memcap
 from fixes import FIXES
+import eh
+import ehfix
 if __name__ == "__main__":
     memcap.hard(4000)
 
@@ -164,6 +166,10 @@ class DB:
         """handler, catch, unwind (tools/port/spsolve.py, eh.tsv)"""
         p = os.path.join(self.dir, "eh.tsv")
         return {self.at(l.split("\t")[0]): l.split("\t")[1].strip() for l in list(open(p))[1:]} if os.path.exists(p) else {}
+
+    @functools.cached_property
+    def eh(self):
+        return eh.Eh(self)
 
     def conventions(self):
         """`__usercall`: arguments the decompiler saw in al, bl, st0, the carry flag ..  Compiled code only takes ecx, edx and the stack: the
@@ -544,6 +550,8 @@ class Fn:
         self.tmp = 0
         self.names()
         self.rooms_only()
+        x = db.eh.info(self.va)
+        self.eh = eh.Frame(db.eh, r, x, ehfix.GOES_ON.get(self.va)) if x and (x.steps or x.catches) else None
         self.escape()
 
     def issue(self, kind, what=""):
@@ -807,6 +815,13 @@ class Fn:
             self.frame[self.sp] = "(*(%s)sp_)" % T.decl(self.lv[self.sp]["t"], "(*)")
         args = sorted((v["stk"], i) for i, v in enumerate(self.lv) if "stk" in v and v.get("arg"))
         homes = args[0][0] if args else 1 << 30      # from here on: the arguments' own places, reused for locals
+        whole = None
+        if self.eh:              # what the unwind steps work on: one block, at retail's offsets
+            whole = [x for x in stk + args if self.eh.withargs or x[0] < homes]
+            # an argument whose place the compiler uses again lives in a register from then on: it stays the parameter, its place gets the value once
+            self.eh.twice = [(o, i) for o, i in args if i not in esc and any(j != i and p < o + 4 and o < p + self.size(j) for p, j in whole)] if self.eh.withargs else []
+            whole = [x for x in whole if x not in self.eh.twice]
+            stk, args = ([], []) if self.eh.withargs else ([x for x in stk if x[0] >= homes], args)
         for group, isarg in ((stk, 0), (args, 1)):
             k, taken = 0, set()
             while k < len(group):
@@ -851,8 +866,13 @@ class Fn:
                     taken |= {x[1] for x in run}
                     self.clusters.append((run, end, isarg))
                 k = j
+        if whole is not None:
+            lo = min([self.eh.bp - 16] + [x[0] for x in whole + self.eh.twice] + [self.eh.bp + d for d in self.eh.touch]) - self.eh.bp & ~3
+            hi = max([self.eh.bp] + [x[0] + max(self.size(x[1]), 1) for x in whole + self.eh.twice] + [self.eh.bp + d + 4 for d in self.eh.touch]) - self.eh.bp + 3 & ~3
+            self.eh.lo, self.eh.hi = lo, hi
+            self.clusters.append((sorted(whole), hi, 2))
         for c, (run, end, isarg) in enumerate(self.clusters):
-            fr = ("args%d" if isarg else "fr%d") % c
+            fr = ("args%d" if isarg == 1 else "fr%d") % c
             for o, i in run:
                 self.frame[i] = "%s.%s" % (fr, self.vn[i])
 
@@ -1875,6 +1895,9 @@ class Fn:
         return self.s(s, ind + "    ")
 
     def s(self, s, ind):
+        if self.eh and (id(s) in self.eh.before or id(s) in self.eh.after):
+            pre, post = self.eh.before.pop(id(s), []), self.eh.after.pop(id(s), [])
+            return ["%s{" % ind] * 0 + [ind + x for x in pre] + self.s(s, ind) + [ind + (x if i is None else x % self.var(i)) for x, i in post]
         op, ea, lab = s[0], s[1], s[2]
         out = []
         if lab >= 0:
@@ -1957,7 +1980,7 @@ class Fn:
             i = el
             if i[0] == "block" and len(i[3]) == 1 and i[2] < 0:
                 i = i[3][0]
-            if i[0] == "if" and i[2] < 0:
+            if i[0] == "if" and i[2] < 0 and not (self.eh and (id(i) in self.eh.before or id(i) in self.eh.after)):
                 out.append(ind + "} else if (%s) {" % self.e(i[3])[0])
                 out += self.block(i[4], ind)
                 el = i[5]
@@ -2009,7 +2032,22 @@ class Fn:
                 self.issue("float result lost", self.vn[i])
         head = ty.fdecl(ft, self.db.name[self.va], args=args)
         dec = []
+        front = []
         for c, (run, end, isarg) in enumerate(self.clusters):
+            if isarg == 2:
+                front = (["#define EH_TOP_%x %d" % (self.va, self.eh.hi)] if self.eh.info.catches else []) + \
+                    (["#define EH_OWN_%x %d" % (self.va, self.eh.hi + (EH_TOP if self.eh.info.catches else 0))] if self.eh.shadow else []) + self.eh.functions()
+                dec += self.eh_frame(c, run)
+                body = self.eh_begin(c, run) + body
+                head = ("__attribute__((optimize(\"O0\"))) " if self.eh.info.catches else "") + head
+                for at, what in self.eh.notes:
+                    self.issue("exception", "%x: %s" % (at, what))
+                for q in [self.eh.before, self.eh.after]:
+                    if q:
+                        self.issue("exception", "%d lines lost: %s" % (len(q), list(q.values())[:2]))
+                for b in self.eh.blocks.values():
+                    self.callees |= b.callees
+                continue
             dec += self.cluster(c, run, end, isarg)
         for i, v in enumerate(self.lv):
             if i in seen or i in self.frame or not self.used[i]:
@@ -2033,9 +2071,39 @@ class Fn:
         u = self.db.ru.get(self.va)
         if rk not in ("PR_VOID", "PR_F") and u is not None and u < 4:
             rk = "PR_VOID" if u == 0 else "PR_I8" if u == 1 else rk if rk == "PR_I8" else "PR_I16"
-        return {"va": self.va, "name": self.db.name[self.va], "text": "\n".join([c, head, "{"] + merge_decls(dec) + body + ["}"]) + "\n",
+        return {"va": self.va, "name": self.db.name[self.va], "text": "\n".join([c] + front + [head, "{"] + merge_decls(dec) + body + ["}"]) + "\n",
                 "issues": self.issues, "callees": sorted(self.callees), "globals": sorted(self.globals), "pop": pop, "nstack": stackbytes, "ret": rk,
                 "need": dict(ty.need), "blobs": sorted(ty.blobs)}
+
+    def eh_frame(self, c, run):
+        """the frame of a function the exception machinery can unwind: every place at retail's offset, the registration node in it"""
+        ty, base = self.ty, self.eh.bp + self.eh.lo
+        overlap = any(a[0] + max(self.size(a[1]), 1) > b[0] for a, b in zip(run, run[1:]))
+        size = self.eh.hi - self.eh.lo + (EH_TOP if self.eh.info.catches else 0) + 4 * len(self.eh.shadow)
+        L = ["    %s PACKED __attribute__((aligned(4))) {" % ("union" if overlap else "struct")]
+        at = base
+        for o, i in run:
+            d = ty.decl(self.lv[i]["t"], self.vn[i])
+            if overlap:
+                L.append("        struct PACKED { %s%s; };" % ("uint8_t pad%d[%d]; " % (i, o - base) if o > base else "", d))
+            else:
+                L += (["        uint8_t pad%d[%d];" % (i, o - at)] if o > at else []) + ["        %s;" % d]
+                at = o + max(self.size(i), 1)
+        if overlap or base + size > at:
+            L.append("        uint8_t pad_end[%d];" % (base + size - at))
+        return L + ["    } fr%d;" % c]
+
+    def eh_begin(self, c, run):
+        x, n = self.eh, "%x" % self.va
+        L = ["    %s = %s_;" % (self.var(i), self.vn[i]) for o, i in run if self.lv[i].get("arg") and i in self.r["argidx"]]
+        L.append("    EH_ENTER(&fr%d, %d, eh_on_%s);" % (c, -x.lo, n))
+        L += ["    EH_M(int32_t, EH_BP %+d) = (int32_t)%s;" % (o - x.bp, self.vn[i]) for o, i in x.twice if self.size(i) <= 4 and self.ty.scalar(self.lv[i]["t"])[0] in "ip"]
+        L += ["    %s = 0;" % x.place(d) for d in sorted(x.flags | set(x.shadow))]
+        L += ["    %s = (int32_t)%s%s;" % (x.place(t[0]), self.var(t[1]), " + %d" % t[2] if len(t) > 2 and t[2] else "") for t in x.start]
+        if x.info.catches:
+            L += ["    if (EH_LANDED(EH_BP + EH_TOP_%s)) {" % n, "        switch (eh_%s(((struct eh_top *)(EH_BP + EH_TOP_%s))->block, EH_BP)) {" % (n, n)]
+            L += ["        case %#x: %s%s" % (a, x.extra[a], " goto eh_%x;" % a if x.where[a] else "") for a in x.conts if a in x.where] + ["        }", "        eh_lost();", "    }"]
+        return L
 
     def cluster(self, c, run, end, isarg):
         ty = self.ty
@@ -2111,6 +2179,9 @@ _DB = None
 
 
 DBG_REPORT = 0x5208610      # SchnellTransfer's _CrtDbgReport(type, file, line, module, format, ...): the listing makes a char of what the dots stand for
+
+
+EH_TOP = 48                 # sizeof(struct eh_top), p3rt.h
 
 
 def finally_unlock(o):

@@ -152,7 +152,7 @@ def build_product(p3o, t0):
     for src, obj in list(zip([f"{P}/{n}.c" for n in PRODUCT], objs)) + [(f"{B}/product_gen.c", objs[-1])]:
         subprocess.run([CC, *flags, "-c", "-o", obj, src], check=True)
     subprocess.run([CC, "-c", "-o", f"{B}/product_syms.o", f"{B}/product_syms.s"], check=True)
-    objs = [objs[1], objs[0], *objs[2:]] + p3o + [f"{B}/product_syms.o"]         # map.o first: its hole heads .bss
+    objs = [objs[1], objs[0], *objs[2:]] + p3o + [f"{B}/port_eh.o"] + [f"{B}/product_syms.o"]         # map.o first: its hole heads .bss
     open(f"{B}/product.rsp", "w").write("\n".join([shlex.quote(o) for o in objs] + [f"-Wl,--defsym,__rt_{va:08x}=_rhp_{s}" for va, s in sorted(asseg.items()) if va in used]) + "\n")
     exe = f"{B}/openmare-standalone.exe"
     subprocess.run([CC, *PRODUCT_LDF, "-o", exe + ".dbg", f"@{B}/product.rsp", *LIBS], check=True)
@@ -186,6 +186,7 @@ def main():
     jobs = [(f"{H}/{n}.c", f"{B}/{n}.o", HOST_FLAGS, None, "") for n in HOST]
     jobs.append((f"{H}/rh_hostalloc.c", f"{B}/rh_hostalloc.o", ["-std=gnu11", "-O2", "-Wall", f"-I{H}"], None, ""))
     jobs += [(f"{S}/{n}.c", f"{B}/mod_{n}.o", mod_flags, None, "") for n in MODS]
+    jobs.append((f"{ROOT}/tools/port/rt/eh.c", f"{B}/port_eh.o", P3_FLAGS + [f"-I{S}/p3"], None, ""))      # C++ exceptions for the generated functions
     lk = {t: link_syms.key(t) for t in targets}
     p3o = []
     for t, f in p3:
