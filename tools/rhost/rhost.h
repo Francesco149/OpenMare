@@ -77,6 +77,7 @@ typedef struct {
     int log_files, log_heap, log_ext, log_load, log_input, log_miles, log_thread, log_win;
     const char *coverage;
     const char *hooks;          /* hook spec, see rh_hooks.c */
+    const char *port;           /* --port SPEC, see rh_port.c (default: <rundir>\port.txt) */
     const char *oracle;         /* --oracle NAME[:N]: call a retail function directly on N crafted inputs (rh_hooks.c) */
     uint32_t watch[16]; int n_watch;   /* dwords appended to each status line */
     uint32_t creep_after;       /* timeGetTime calls without a Sleep before the clock creeps 1 ms */
@@ -143,6 +144,7 @@ void rh_heap_meta_restore(void *m);
 void rh_heap_meta_free(void *m);
 void *rh_arena_alloc(uint32_t n, int zero);   /* host-side allocations on retail's behalf (Miles buffers) */
 void rh_arena_free(void *p);
+int  rh_heap_watch_ranges(uint32_t (*out)[2], int max);   /* the arena's regions up to their tops (MEM_WRITE_WATCH memory) */
 uint32_t rh_arena_size(const void *p);   /* a live arena block's requested size, 0 if p is not one */
 
 /* rh_hostalloc.c */
@@ -158,6 +160,9 @@ void rh_handles_mmio_snap_register(void);
 long rh_handles_live(void);
 uint32_t rh_handles_issued(void);
 HANDLE rh_handle_fake(HANDLE real);
+uint32_t rh_handle_index(uint32_t h);  /* a fake handle's sequence number, 0xffffffff = not one */
+int  rh_handles_filepos(uint32_t *out, int max);          /* {sequence number, position} of the open files */
+void rh_handles_filepos_restore(const uint32_t *in, int n);
 uint32_t rh_handle_mark(void);         /* rh_shadow_ex: the fake sequence + table before the retail phase */
 void rh_handle_rewind(uint32_t mark);
 int  rh_thread_mark(void);             /* rh_shadow_ex: drop the fibers the retail phase created */
@@ -220,6 +225,9 @@ void rh_snap_committed(uint32_t lo, uint32_t hi);
 void rh_snap_decommitted(uint32_t lo, uint32_t hi);
 void rh_snap_register(const char *name, void *p, size_t n);
 void rh_snap_touch(const void *p, size_t n);
+size_t rh_snap_blocks_size(void);           /* the registered host tables as one blob (rh_shx.c) */
+void rh_snap_blocks_save(uint8_t *b);
+void rh_snap_blocks_restore(const uint8_t *b);
 int  rh_snap_fault(EXCEPTION_POINTERS *e);
 int  rh_snap_anchor(void);
 int  rh_snap_take(void);
@@ -276,6 +284,7 @@ typedef struct { uint64_t full, semantic; uint32_t masked, ranges, bytes; } rh_h
 void rh_state_hash(rh_hash_t *h);
 int  rh_state_dump(const char *path);
 void rh_state_volatile_add(uint32_t va);
+int  rh_state_is_volatile(uint32_t va);
 void rh_state_ext_report(void);
 int  rh_shadow(uint32_t va, const char *name, void (*port)(void), char *why, size_t whyn);
 int  rh_shadow_ex(const char *name, void (*retail)(void *), void (*port)(void *), void *ctx, char *why, size_t whyn);
@@ -288,6 +297,8 @@ void rh_scrub_iat(void);                 /* thunk every not-yet-thunked IAT slot
 void rh_scrub_wrapper_vtables(void);     /* thunk the GOG wrapper's COM vtables */
 void *rh_scrub_reverse(void *fn);        /* a retail callback the OS may call on the system stack */
 void *rh_scrub_forward(void *fn);        /* an external function retail-stack code may call */
+void rh_scrub_state_save(uint32_t s[3]);
+void rh_scrub_state_restore(const uint32_t s[3]);
 int rh_scrub_describe(char *b, int n);    /* --trap: the scrub frames (forward ret addresses, reverse entries) */
 void rh_scrub_here(void);                /* zero the dead retail stack below the caller */
 extern volatile uint32_t *const rh_scrub_systop_p;   /* the system stack's live top (switch below it) */
@@ -299,7 +310,31 @@ uint64_t rh_scrub_pages(void);
 void rh_shot(const char *tag);
 int  rh_fb_hash(uint64_t *out);
 
+/* rh_port.c — src/p3's functions: replace / shadow, thousands at once */
+int  rh_port_wants_shadow(void);
+int  rh_port_active(void);
+void rh_port_install(void);
+void rh_port_report(void);
+int  rh_port_stub_in(uint32_t v);
+void rh_entry_jmp(uint32_t va, const void *to, int len);   /* rhost.c */
+void rh_loop_set_body(const void *fn);
+/* rh_shx.c — the generic shadow */
+void rh_shx_init(void);
+void rh_shx_report(void);
+extern volatile uint32_t g_shx_phase;    /* 0 none, 1 retail's run, 2 the port's */
+int  rh_shx_import(const char *name);     /* rh_scrub.c: the index of an external function's stub, -1 = harmless, no stub */
+void __cdecl rh_shx_extern(int i, const uint32_t *arg);
+int  rh_shx_defer_decommit(uint32_t lo, uint32_t hi);
+void rh_shx_committed(uint32_t lo, uint32_t hi);
+void rh_shx_decommitted(uint32_t lo, uint32_t hi);
+void rh_shx_watch(void);
+int  rh_port_in_code(uint32_t eip);
+const char *rh_port_near(uint32_t eip);
+void rh_shx_effect(const char *what);    /* an effect that must not happen twice: ends the compare (does not return in the port's run) */
+
 /* rh_hooks.c */
+const char *rh_hook_claims(uint32_t va, const char *mode);   /* why --port must leave this VA to an explicit --hook row, or NULL */
 void rh_hooks_install(void);
+void rh_hooks_install_defaults(void);
 void rh_hooks_report(void);
 void rh_oracle_run(const char *spec);   /* --oracle: logs "oracle-result NAME n= mismatches= ..." */

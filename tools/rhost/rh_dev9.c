@@ -134,7 +134,7 @@ void rh_dev9_reserve(void) { if (O.headless) dev_init(); }   /* main(), first th
 static void dev_init(void)
 {
     if (g_dev_committed) return;
-    if (VirtualAlloc((void *)(uintptr_t)RH_DEV_LO, RH_DEV_HI - RH_DEV_LO, MEM_RESERVE, PAGE_EXECUTE_READWRITE) != (void *)(uintptr_t)RH_DEV_LO) {
+    if (VirtualAlloc((void *)(uintptr_t)RH_DEV_LO, RH_DEV_HI - RH_DEV_LO, MEM_RESERVE | (rh_port_wants_shadow() ? MEM_WRITE_WATCH : 0), PAGE_EXECUTE_READWRITE) != (void *)(uintptr_t)RH_DEV_LO) {
         for (uint32_t a = RH_DEV_LO; a < RH_DEV_HI; ) {
             MEMORY_BASIC_INFORMATION mi; if (!VirtualQuery((void *)(uintptr_t)a, &mi, sizeof mi)) break;
             if (mi.State != MEM_FREE) {

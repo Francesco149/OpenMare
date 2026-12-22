@@ -42,6 +42,8 @@ class DB:
         g = json.load(open(os.path.join(d, "cglobals.json")))
         self.G = {int(k, 16): v for k, v in g["globals"].items()}
         self.IMP = {int(k, 16): v for k, v in g["imports"].items()}
+        nc = os.path.join(ROOT, "kb", "notcode.tsv")
+        skip = {int(l.split("\t")[0], 16) for l in open(nc) if l[0] in "0123456789"} if target == "p3" and os.path.exists(nc) else set()
         self.F = {}          # va -> record without the tree
         self.off = {}
         with open(os.path.join(d, "ctree.jsonl"), "rb") as f:
@@ -51,6 +53,8 @@ class DB:
                 if not l:
                     break
                 r = json.loads(l)
+                if r["va"] in skip:
+                    continue
                 self.off[r["va"]] = o
                 b = r.pop("body", None)
                 r["has"] = b is not None
@@ -141,6 +145,16 @@ class Types:
             return ("f", t["sz"], 0)
         return ({"ptr": "p", "void": "v", "struct": "s", "union": "s", "arr": "a", "func": "fn"}[k], t["sz"], 1)
 
+    KB = None
+
+    @classmethod
+    def kbnames(cls):
+        if cls.KB is None:
+            p = os.path.join(ROOT, "kb", "types.h")
+            t = open(p).read() if os.path.exists(p) else ""
+            cls.KB = set(re.findall(r"^typedef (?:struct|union) (\w+) \{", t, re.M))
+        return cls.KB
+
     def sname(self, i):
         t = self.T[i]
         n = cid(t["name"]) if t["name"] else "anon_%d" % i
@@ -156,6 +170,8 @@ class Types:
             return {4: "float", 8: "double"}.get(sz, "long double")
         if kind == "v":
             return "void"
+        if i >= 0 and self.T[i]["k"] in ("struct", "union") and self.T[i]["name"] in self.kbnames():
+            return self.T[i]["name"]
         if i >= 0 and self.T[i]["k"] in ("struct", "union"):
             return self.T[i]["k"] + " " + self.sname(i)
         if sz <= 0:
@@ -448,6 +464,10 @@ class Fn:
 
     def num(self, v, ti):
         k, sz, u = self.ty.scalar(ti)
+        if ti >= 0 and self.ty.T[ti]["k"] == "enum":
+            for n, x in self.ty.T[ti].get("e", []):
+                if x & 0xffffffff == v & 0xffffffff:
+                    return (n, 16, INT)
         if k == "p":
             if v in self.db.F and v in self.db.name:
                 self.callees.add(v)
@@ -687,6 +707,8 @@ class Fn:
                 self.issue("pointer to float")
             elif (lt[0] == "p") != (r[2][0] in ("p", "a", "fn")) and r[0] != "0" or lt[0] == "p" and not ty.same(x[2], y[2]):
                 r = (self.cast(x[2], r), 14, lt)
+        elif lt[0] == "i" and r[2][0] in ("p", "a", "fn"):
+            r = ("(uint32_t)" + self.p(r, 14), 14, UINT)
         if self.has(x, ("call",)) and self.has(y, ("call", "obj", "ptr")) or (self.has(y, ("call",)) and x[0] in ("ptr", "idx", "memptr") and self.has(x[3:], ("ptr", "obj", "memptr", "idx"))):
             # `*p = f()`: is p read before or after the call?  by address
             pe, ce = self.lastea(x[3:]), self.callea(y)
@@ -743,7 +765,10 @@ class Fn:
                 b = ("(uint32_t)" + self.p(b, 14), 14, UINT)
             res = INT
         elif op in ("add", "sub"):
-            if pa and pb:
+            if pa and pb and op == "add":
+                b = ("(int32_t)" + self.p(b, 14), 14, INT)
+                res = ("p", 4, 1)
+            elif pa and pb:
                 res = INT
                 if not ty.same(x[2], y[2]):
                     self.issue("pointer difference of different types")
@@ -1238,7 +1263,8 @@ def struct_defs(db, need):
             return
         t = db.T[i]
         if t["k"] in ("struct", "union"):
-            emit(ty.sname(i), i)
+            if t["name"] not in ty.kbnames():
+                emit(ty.sname(i), i)
         elif t["k"] == "arr":
             dep(t["of"])
         else:
@@ -1298,13 +1324,20 @@ def main():
     write(db, outdir, res)
 
 
+# the tree is wrong for these (a misjudged stack, code IDA cannot follow): the function stays retail's until its cause is fixed
+BROKEN = {"popped bytes", "retaddr", "asm", "helper", "helper value", "op", "statement", "untyped call", "helper lvalue"}
+
+
 def write(db, outdir, res):
     os.makedirs(outdir, exist_ok=True)
+    kept = [r for r in res if any(i[0] in BROKEN for i in r.get("issues", []))]
+    print("kept retail (broken tree): %d %s" % (len(kept), " ".join("%x" % r["va"] for r in kept)))
     mods = db.modules()
     by = collections.OrderedDict()
     need, gl, blobs = {}, set(), set()
     errs = [r for r in res if "error" in r]
-    res = sorted((r for r in res if "error" not in r), key=lambda r: r["va"])
+    allres = res
+    res = sorted((r for r in res if "error" not in r and r not in kept), key=lambda r: r["va"])
     ported = {r["va"] for r in res}
     for r in res:
         m = next((m for m in mods if m[0] <= r["va"] < m[1]), None)
@@ -1345,7 +1378,7 @@ def write(db, outdir, res):
         if not os.path.exists(p) or open(p, encoding="utf-8").read() != s:
             open(p, "w", encoding="utf-8").write(s)
     G = "/* generated by tools/port/emit.py from the retail syntax tree and kb/ — edit kb/, not this file */\n"
-    put("types.gen.h", G + "#pragma once\n#include \"p3rt.h\"\n\n" + "\n".join(bl + sorted(set(fwd))) + "\n\n" + "\n".join(defs))
+    put("types.gen.h", G + "#pragma once\n#include \"p3rt.h\"\n#define OPENMARE_KB_HAVE_STDINT\n#include \"../../kb/types.h\"\n\n" + "\n".join(bl + sorted(set(fwd))) + "\n\n" + "\n".join(defs))
     put("globals.h", G + "#pragma once\n#include \"types.gen.h\"\n\n" + "\n".join(gdef) + "\n")
     put("funcs.h", G + "#pragma once\n#include \"types.gen.h\"\n\n" + "\n".join(fdef) + "\n")
     files = set()
@@ -1365,8 +1398,8 @@ def write(db, outdir, res):
     rp = os.path.join(db.dir, "emit_report.tsv")
     with open(rp, "w") as f:
         f.write("va\tname\tissue\tdetail\n")
-        for r in res:
-            for i in r["issues"]:
+        for r in allres:
+            for i in r.get("issues", []):
                 f.write("%x\t%s\t%s\t%s\n" % (r["va"], r["name"], i[0], i[1]))
         for r in errs:
             f.write("%x\t%s\tERROR\t%s\n" % (r["va"], r["name"], r["error"].replace("\n", " | ")))
