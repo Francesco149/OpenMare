@@ -22,7 +22,9 @@ def sgl_protos(names):
     import struct
     d = os.path.join(os.environ.get("OPENMARE_IDA_LOCAL", os.path.join(os.environ.get("OPENMARE_EPHE", "/mnt/ephemeral/openmare"), "decompiled-ida")))
     base = "/mnt/ephemeral/openmare/decompiled-ida"
-    d = d if os.path.exists(os.path.join(d, "sgl", "functions_ida.tsv")) else base
+
+    def at(*q):                      # the scratch export's file, else the shared one
+        return next((x for x in (os.path.join(d, *q), os.path.join(base, *q)) if os.path.exists(x)), "")
     exe = open("/mnt/ephemeral/gog/Patrician 3/Patrician3.exe", "rb").read()
     secs = [(0x401000, 2527232, 4096), (0x66a000, 163840, 2531328), (0x692000, 237568, 2695168)]
 
@@ -36,14 +38,14 @@ def sgl_protos(names):
         e = rd(0x6bbc28 + 68 * i, 68)
         slot[struct.unpack("<I", e[:4])[0]] = e[4:].split(b"\0")[0].decode("latin1")
     proto = {}
-    for l in open(os.path.join(d, "sgl", "functions_ida.tsv")):
+    for l in open(at("sgl", "functions_ida.tsv")):
         c = l.rstrip("\n").split("\t")
         proto[c[2]] = c[-1]
     # what the tree export found: better than the text export's list where that has no arguments
     ct = {}
-    p = os.path.join(d, "sgl", "ctree.jsonl")
-    if os.path.exists(p):
-        T = json.load(open(os.path.join(d, "sgl", "ctypes.json")))
+    p = at("sgl", "ctree.jsonl")
+    if p:
+        T = json.load(open(os.path.join(os.path.dirname(p), "ctypes.json")))
         for l in open(p):
             m = re.match(r'\{"va":\d+,"name":"(sgl_\w+)"', l)
             if m:
@@ -52,13 +54,14 @@ def sgl_protos(names):
                     word = lambda i: "void *" if T[i]["k"] == "ptr" else {4: "float", 8: "double"}.get(T[i]["sz"], "int") if T[i]["k"] == "flt" else "int" if T[i]["sz"] <= 4 else "__int64"
                     r = T[T[ty]["ret"]]["k"] if T[ty]["ret"] >= 0 else "int"
                     ct[m.group(1)] = ({"void": "void", "ptr": "void *", "flt": "double"}.get(r, "int"), [word(x["t"]) for x in T[ty]["args"]], T[ty]["cc"] & 0xf0)
-    pushes, more = {}, []
-    p = os.path.join(d, "p3", "thunkargs.tsv")
-    for l in open(p) if os.path.exists(p) else ():
+    pushes, more, uses = {}, [], {}
+    p = at("p3", "thunkargs.tsv")
+    for l in open(p) if p else ():
         c = l.split("\t")
         if c[1].isdigit():
             pushes[int(c[0], 16)] = int(c[1])
         if c[0] != "va":
+            uses[int(c[0], 16)] = int(c[5])
             more.append((int(c[0], 16), int(c[4], 16)))       # a wrapper that rearranges its arguments in place, then jumps
     out, bad = {}, []
     text = exe[4096:4096 + 2527232]
@@ -83,6 +86,7 @@ def sgl_protos(names):
             else:
                 bad.append(n)
                 continue
+            args = args + ["int"] * (uses.get(va, 0) - len(args))        # it moves more arguments than the DLL's tree names
             out["%x" % va] = "%s %s %s(%s);" % (r, "__stdcall" if cc == 0x50 else "__cdecl", names.get("%x" % va, n), ", ".join("%s a%d" % (t, i + 1) for i, t in enumerate(args)) or "void")
             continue
         args = []
@@ -90,6 +94,8 @@ def sgl_protos(names):
             a = a.strip()
             args.append("void *" if "*" in a or re.match(r"^(LP|P[A-Z]|H[A-Z])", a) else "..." if a == "..." else "float" if re.match(r"float\b", a) else
                         "double" if re.match(r"double\b", a) else re.match(r"^((?:(?:const|unsigned|signed|struct|enum)\s+)*\w+)", a).group(1))
+        if "..." not in args:
+            args += ["int"] * (uses.get(va, 0) - len(args))
         r = m.group(1).strip()
         r = "void *" if "*" in r else r or "int"
         out["%x" % va] = "%s %s %s(%s);" % (r, m.group(2) or "__cdecl", names.get("%x" % va, n), ", ".join("%s a%d" % (t, i + 1) if t != "..." else t for i, t in enumerate(args)) or "void")

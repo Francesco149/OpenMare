@@ -37,7 +37,7 @@ def simd():
     """the helpers src/p3/p3simd.h defines"""
     global _SIMD
     if _SIMD is None:
-        _SIMD = set(re.findall(r"^#define (_m\w+|_Inter\w+|_bit\w+)\(", open(os.path.join(ROOT, "src", "p3", "p3simd.h")).read(), re.M))
+        _SIMD = set(re.findall(r"^#define (_m\w+|_Inter\w+|_bit\w+|__debugbreak)\(", open(os.path.join(ROOT, "src", "p3", "p3simd.h")).read(), re.M))
     return _SIMD
 
 
@@ -235,6 +235,12 @@ class DB:
                 return True
         return False
 
+    def copies(self, ea):
+        """is the instruction at ea a call of memcpy?"""
+        import struct
+        b = self.code(ea, 5) if ea else b""
+        return len(b) == 5 and b[0] == 0xe8 and "memcpy" in self.F.get(ea + 5 + struct.unpack("<i", b[1:])[0] & 0xffffffff, {}).get("name", "")
+
     def cmpwidth(self, ea):
         """operand size of the compare instruction whose result the tree node at ea is"""
         if not hasattr(self, "cw"):
@@ -242,15 +248,17 @@ class DB:
             import capstone
             import spsolve
             exe = os.path.join(spsolve.GAME, spsolve.FILE[self.target])
-            fn = os.path.join(self.dir, "cmpwidth.pkl")
+            fn = os.path.join(self.dir, "cmpwidth2.pkl")
             key = (os.path.getmtime(exe), os.path.getmtime(os.path.join(self.dir, "ctree.jsonl")))
             c = pickle.load(open(fn, "rb")) if os.path.exists(fn) else (None, None)
             if c[0] != key:
                 pe, md, w = spsolve.PE(exe), capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_32), {}
                 for r in self.F.values():
                     for a, b in ((x - self.delta, y - self.delta) for x, y in r.get("chunks", [])):
+                        was = ""
                         for i, _n, m, o in md.disasm_lite(pe.rd(a, b - a), a):
-                            if m in ("cmp", "test"):
+                            was, prev = m, was
+                            if m == "cmp" or m == "test" and not prev.startswith("set"):      # `cmp; setl al; test al, al`: the first one counts
                                 w[i] = 1 if re.search(r"byte ptr|\b[abcd][lh]\b", o) else 2 if re.search(r"(?<!d)word ptr|(?<!e)\b[abcd]x\b|(?<!e)\b(si|di|bp)\b", o) else 4
                 c = (key, w)
                 pickle.dump(c, open(fn + ".%d" % os.getpid(), "wb"))
@@ -259,7 +267,7 @@ class DB:
         import bisect
         ea -= self.delta
         i = bisect.bisect_right(self.cwk, ea) - 1
-        return self.cw[self.cwk[i]] if i >= 0 and ea - self.cwk[i] <= 12 else 4
+        return self.cw[self.cwk[i]] if i >= 0 and ea - self.cwk[i] <= 12 else 0      # 0: unknown
 
     def kb(self):
         self.name, self.doc, self.gtype = {}, {}, {}
@@ -677,6 +685,17 @@ class Fn:
                     m = max(m, self.lastea(c))
         return m
 
+    def actea(self, e, kinds):
+        """address of the last call / store (or, for a plain operand, the last load) in e: not of the arithmetic around it"""
+        m = 0
+        if isinstance(e, list):
+            if e and isinstance(e[0], str) and len(e) >= 3 and (e[0] in kinds or e[0] == "var" and kinds is self.READS) and isinstance(e[1], int) and self.va <= e[1]:
+                m = e[1] if e[0] != "call" or e[3][0] != "helper" else 0
+            for c in e:
+                if isinstance(c, list):
+                    m = max(m, self.actea(c, kinds))
+        return m
+
     def sequence(self, items, rtl):
         """items = sibling operands.  When one has side effects and another reads or writes memory, their order matters and C leaves
         it open: return {index: temp name} + the statements that evaluate them in retail's order"""
@@ -688,9 +707,11 @@ class Fn:
             return {}, []
         idx = [i for i in range(len(items)) if rd[i]]
         order = list(reversed(idx)) if rtl else idx
-        ea = {i: self.lastea(items[i]) for i in idx}
+        ea = {i: self.actea(items[i], self.WRITES if eff[i] else self.READS) for i in idx}
         if all(ea.values()) and len(set(ea.values())) == len(ea):
             order = sorted(idx, key=lambda i: ea[i])
+        elif not rtl:                # no address: what has effects comes first (a value read before a call would have to survive it)
+            order = sorted(idx, key=lambda i: not eff[i])
         names, out = {}, []
         for i in order:
             t = self.e(items[i])
@@ -764,6 +785,8 @@ class Fn:
             return (n, 16, ("p", 4, 1))
         if ti >= 0 and self.ty.same(ti, gt):
             return (n, 16, self.ty.scalar(ti))
+        if not place and self.ty.k(ti) == self.ty.k(gt) == "ptr" and self.ty.k(self.ty.T[ti]["to"]) == "ptr" and self.ty.k(self.ty.T[gt]["to"]) == "func":
+            return ("(%s)&%s" % (self.ty.decl(ti), n), 14, ("p", 4, 1))      # a vtable that IDA typed as its first entry
         if self.ty.k(ti) == "ptr" and not place and self.decays(ti, gt):
             return (n, 16, ("a", 4, 1))
         if self.ty.k(ti) == "ptr" and not place and (self.ty.k(gt) == "arr" or g.get("str") is not None and self.ty.k(gt) != "ptr"):
@@ -1004,6 +1027,9 @@ class Fn:
                 return ("%s = %s" % (l[0], r[0]), 2, lt)
         r = self.val(y) if (ty.sz(y[2]) or 4) < (lt[1] or 4) or lt[0] == "f" else self.e(y)
         if op == "asg":
+            if lt[0] == "f" and y[0] == "cast" and ty.scalar(y[3][2])[:2] == ("i", lt[1]) and self.lvalue(y[3]) and self.db.copies(e[1]):
+                self.place = True    # memcpy(&float, int *, 4) shown as an assignment: the bits, no conversion
+                return ("%s = *(%s)&%s" % (l[0], self.pt(x[2]), self.p(self.e(y[3]), 14)), 2, lt)
             r = self.tobool(x[2], y, r)
             if lt[0] == "s":
                 if ty.same(x[2], y[2]):
@@ -1066,14 +1092,17 @@ class Fn:
         a, b = operand(0, x), operand(1, y)
         sx, sy = ty.scalar(x[2]), ty.scalar(y[2])
         shift = op in ("sshr", "ushr")
-        if op in ("eq", "ne") and "num" not in (x[0], y[0]) and sx[0] == sy[0] == "i" and sx[2] != sy[2] and min(sx[1], sy[1]) < 4:
-            # one side extends with zeros, the other with the sign: did retail extend at all?  The width of its compare tells
-            w = self.db.cmpwidth(e[1])
-            if w < 4:
-                a, b = (("(uint%d_t)%s" % (8 * w, self.p(t, 14)), 14, ("i", w, 1)) for t in (a, b))
+        iscmp = op in ("eq", "ne") or BIN[op][1] == 10
+        w = self.db.cmpwidth(e[1]) if iscmp and sx[0] == sy[0] == "i" and min(sx[1], sy[1]) < 4 and a[2][0] == b[2][0] == "i" else 0
+        if w and w < 4 and w != (max(sx[1], sy[1]) if max(sx[1], sy[1]) < 4 else min(sx[1], sy[1])):
+            w = 0                    # some other compare nearby
+        if w and w < 4:              # retail compares 8 / 16 bits: both sides at that width, with the operator's signedness
+            sg = sign if sign is not None else 1
+            a, b = self.narrow(x, a, sg, w), self.narrow(y, b, sg, w)
+        elif w:                      # it compares 32 bits of what was extended before: C's promotion, each side by its own type
+            a, b = ((str((q[3] + (1 << 31) & 0xffffffff) - (1 << 31)), 16 if q[3] >> 31 & 1 == 0 else 14, INT) if q[0] == "num" else t for q, t in ((x, a), (y, b)))
         elif (op in ("eq", "ne") or sign == 1 or shift) and max(ty.scalar(q[2])[1] for q in ((e, e) if shift else (x, y))) < 4:
-            # an 8 / 16 bit operation: C would promote both sides first, each by its own type.  (A signed one is a 32-bit compare of what was
-            # extended before: there C's promotion is what the tree means)
+            # an 8 / 16 bit operation: C would promote both sides first, each by its own type
             sg = sign if sign is not None else ty.scalar((y if x[0] == "num" else x)[2])[2]
             a = self.narrow(x, a, sg)
             b = b if op in ("sshr", "ushr") else self.narrow(y, b, sg)
@@ -1162,11 +1191,12 @@ class Fn:
             return ("({ %s %s; })" % (" ".join(pre), s), 16, res)
         return (s, prec, res)
 
-    def narrow(self, q, t, sign):
+    def narrow(self, q, t, sign, w=0):
         """operand t of tree node q, whose type is narrower than an int, as a value of that width and the operator's signedness"""
         k = self.ty.scalar(q[2])
-        if k[0] != "i" or k[1] >= 4 or t[2][0] != "i":
+        if k[0] != "i" or k[1] >= 4 and not w or t[2][0] != "i":
             return t
+        k = ("i", w or k[1], k[2])
         if q[0] == "num":
             v = q[3] & ((1 << 8 * k[1]) - 1)
             v -= (1 << 8 * k[1]) if not sign and v >> (8 * k[1] - 1) else 0
@@ -1363,6 +1393,7 @@ class Fn:
         if n in simd():
             return "%s(%s)" % (n, ", ".join(self.val(a)[0] for a in args))
         if n in ("va_start", "va_copy"):
+            args = [a[3] if a[0] == "cast" and n == "va_copy" else a for a in args]      # the list itself, not its value
             return "%s(%s)" % (n.upper(), ", ".join(self.e(a)[0] for a in args))
         if n == "va_arg":
             return "VA_ARG(%s, %s)" % (self.e(args[0])[0], ty.decl(e[2]))
@@ -1807,7 +1838,7 @@ def write(db, outdir, res):
                     "PORT_ROW_C(%#x, %s, %d, %s)" % (r["va"], r["name"], r["nstack"], r["ret"]))
     put("port_rows.inc", G + "\n".join(rows) + "\n")
     put("syms.tsv", "symbol\tva\tkind\n" + "".join("%s\t%x\tfunc\n" % (db.name[v], v) for v in sorted(db.F)))
-    rp = os.path.join(outdir if db.trial else db.dir, "emit_report.tsv")
+    rp = os.path.join(outdir, "emit_report.tsv")
     with open(rp, "w") as f:
         f.write("va\tname\tissue\tdetail\n")
         for r in allres:

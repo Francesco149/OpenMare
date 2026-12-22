@@ -4519,7 +4519,7 @@ va	kind	name	module	type	doc
 585a00	func	frame_set_delete	gfx_frame_sets		Scalar deleting destructor of a frame set
 585a60	func	aim_shape_ctor	gfx_frame_sets		Constructor of the aiming figure of the ships
 585a90	func	aim_shape_set	gfx_frame_sets		Turns and scales the aiming figure between two points
-585bd0	func	aim_shape_get_angle	gfx_frame_sets		Returns the angle from one point to another and writes the distance
+585bd0	func	aim_shape_get_angle	gfx_frame_sets	float __stdcall aim_shape_get_angle(int32_t x0, int32_t y0, int32_t x1, int32_t y1, float *distance)	Returns the angle from one point to another and writes the distance
 585c90	func	aim_shape_draw	gfx_frame_sets		Draws the aiming figure relative to the view
 585dc0	func	aim_shape_invalidate	gfx_frame_sets		Marks the bounding rectangle of the aiming figure dirty
 585fb0	func	bitmap_target_draw_bitmap	gfx_frame_sets		Default of the drawing target: draws a bitmap directly

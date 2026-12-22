@@ -24,8 +24,8 @@ decompiler's syntax tree (`tools/port/emit.py`) with names, types and comments f
 2. **Held back** (branch `ctree`): 26 engine functions with a misjudged stack, pops of ~4,000 pointer calls nobody has seen, code IDA has no function for;
    `asm_list.tsv` = what has to be written by hand (CRT helpers, MMX blitters).
 3. **Hybrid:** `hookbisect` until `replace:all` ends like retail (frame, rng, pixels, saves) in all 94 scenarios.
-4. **DLLs:** the SGL's rows run in rhost (236 compared, 220 clean; `replace:sgl` does not boot); archiver, aim, vto need `emit.py --rebase`; SchnellTransfer
-   has no export.
+4. **DLLs:** `replace:sgl` (all 1,249 emitted rows; 32 held back and ASSEG stay retail) ends rh-boot and rh-newgame like retail in frame, rng and pixels (wine, 2026-12-22;
+   shadow: 243 compared, 243 clean, 113 reached but not compared). Next: archiver, aim, vto (`emit.py --rebase`), then SchnellTransfer.
 5. **Emulator check** (branch `lockstep`): 251 mismatches, 244 unsupported.
 6. **Play** (`docs/plans/campaigns.md`): long chained games and sweeps by agents, so that the corpus reaches the code. Probes nobody has reached: a jail term
    (crime 15 = a successful town plunder), a crime-14 trial (boarding an AI merchant), the extra tax's forced loans, a trial in a 1-seat case, the AI's

@@ -36,7 +36,7 @@ EXE = os.environ.get("OPENMARE_P3_EXE", "/mnt/ephemeral/gog/Patrician 3/Patricia
 HERE = os.path.join(ROOT, "tools", "port", "lockstep")
 UC = os.path.join(SHARED, "venv", "lib")
 CC = "i686-w64-mingw32-gcc"
-CFLAGS = ("-std=gnu11 -O2 -fwrapv -fno-strict-aliasing -fno-delete-null-pointer-checks -mno-sse -mfpmath=387 -fexcess-precision=standard "
+CFLAGS = ("-std=gnu11 -O2 -fwrapv -fwrapv-pointer -fno-strict-aliasing -fno-delete-null-pointer-checks -mno-sse -mfpmath=387 -fexcess-precision=standard "
           "-frounding-math -fno-omit-frame-pointer -Wno-int-conversion -fwrapv-pointer").split()
 # what makes interception reliable: a section per function, no call turned into a loop, no knowledge about a callee's body (noipa, below)
 XFLAGS = "-w -ffunction-sections -fdata-sections -fno-optimize-sibling-calls -fno-asynchronous-unwind-tables -fmax-errors=0".split()
@@ -143,7 +143,7 @@ def pe_sections():
 
 def meta():
     """the directory with meta.txt, retail.img, info.pkl, made from the syntax trees and the exe, named after what it was made from"""
-    src = [os.path.join(IDA, f) for f in ("ctree.jsonl", "ctypes.json", "cglobals.json")] + [EXE]
+    src = [os.path.join(IDA, f) for f in ("ctree.jsonl", "ctypes.json", "cglobals.json")] + [EXE] + [f for f in (os.path.join(IDA, "pops.tsv"),) if os.path.exists(f)]
     key = hashlib.sha1((repr([(f, os.path.getmtime(f), os.path.getsize(f)) for f in src]) + open(os.path.abspath(__file__)).read()).encode()).hexdigest()[:12]
     d = put_dir(os.path.join(W, "meta-" + key), lambda t: make_meta(src, key, t))
     i = pickle.load(open(os.path.join(d, "info.pkl"), "rb"))
@@ -256,7 +256,15 @@ def make_meta(src, key, out):
             t = va + 5 + struct.unpack_from("<i", img, o + 1)[0]
             if t in F and r["size"] <= 8:
                 L.append("T %x %x" % (va, t))
+    # what a call really pops, solved from the machine code (spsolve.py): retail's stack must not drift because a pointer's type is wrong.
+    # The port pops by the type; where the two differ, that shows
+    pops = {}
+    for f in src[4:]:
+        for r in csv.DictReader(open(f), delimiter="\t"):
+            if r["how"] != "guess" and r["pop"].lstrip("-").isdigit():
+                pops[int(r["site"], 16)] = int(r["pop"])
     for ea, p in sorted(sites.items()):
+        p = (p[0], pops.get(ea, p[1]), p[2], p[3])
         L.append("S %x %s" % (ea, pstr(p)))
     for k, v in sorted(g["imports"].items()):
         p = tk.proto(v["t"]) or (0, 0, "i4", [])
@@ -497,7 +505,15 @@ def link(src, objs, out):
     return res
 
 
+BUILD = threading.Lock()
+
+
 def engine():
+    with BUILD:                      # threads of one process would write the same file aside
+        return _engine()
+
+
+def _engine():
     c = os.path.join(HERE, "engine.c")
     h = hashlib.sha1(open(c, "rb").read()).hexdigest()[:12]
     b = os.path.join(W, "engine-" + h)
@@ -587,11 +603,13 @@ def merge(res, info, src, ek, d=None):
         os.replace(t, os.path.join(d, fn))
 
     def table(f):
-        f.write("va\tname\tmodule\tverdict\truns\tblocks_hit\tblocks\tkind\tretail_pc\tport_pc\tfirst_mismatch\tinsn\tengine\n")
+        f.write("va\tname\tmodule\tverdict\truns\tblocks_hit\tblocks\tkind\tretail_pc\tport_pc\tfirst_mismatch\tinsn\tengine\tmasked\n")
         for k in sorted(ev, key=lambda x: int(x, 16)):
             r, va = ev[k], int(k, 16)
+            if va not in src.where:          # held back or gone from the sources since: says nothing about them
+                continue
             f.write("\t".join(str(x) for x in (k, info["funcs"].get(va, {}).get("name", "?"), mm.get(va, "?"), r["verdict"], r.get("runs", 0), r.get("hit", 0), r.get("total", 0), r.get("kind", ""),
-                    "%x" % r.get("rpc", 0), "%x" % r.get("ppc", 0), r.get("text") or r.get("why", ""), r.get("insn", ""), r["engine"])) + "\n")
+                    "%x" % r.get("rpc", 0), "%x" % r.get("ppc", 0), r.get("text") or r.get("why", ""), r.get("insn", ""), r["engine"], "%d/%d" % (r.get("undefp", 0), r.get("pass", 0)))) + "\n")
     write("evidence.json", lambda f: json.dump(ev, f))
     write("results.tsv", table)
     return ev
@@ -601,7 +619,7 @@ def cmd_publish(a, info=None, src=None):
     """copy this directory's rows of the present engine to $OPENMARE_EPHE/lockstep, over the rows of the same functions there"""
     info, src = info or meta(), src or Src(a.src)
     ek = engine()[1]
-    rows = {int(k, 16): r for k, r in json.load(open(os.path.join(W, "evidence.json"))).items() if r.get("engine") == ek}
+    rows = {int(k, 16): r for k, r in json.load(open(os.path.join(W, "evidence.json"))).items() if r.get("engine") == ek and int(k, 16) in src.where}
     lk = Lock(SHARED, "lockstep.py publish")
     merge(rows, info, src, ek, SHARED)
     print("published %d rows to %s/results.tsv" % (len(rows), SHARED))
@@ -683,23 +701,26 @@ def cmd_run(a):
     summary([ev["%x" % v] for v in vas])
 
 
-def judge(info, src, vas, j, runs=None):
-    """verdicts of these functions as src has them; nothing is recorded"""
-    tag = "judge%d_%s" % (os.getpid(), src.hk[:6])
-    units = [("%s_%d" % (tag, i), [(v, src.text(v)) for v in vas[i:i + 60]]) for i in range(0, len(vas), 60)]
-    image = os.path.join(W, tag + ".img")
-    try:
+class Build:
+    """these functions as src has them, compiled and linked aside; nothing is recorded"""
+    def __init__(self, src, vas, j):
+        self.tag = "judge%d_%s" % (os.getpid(), hashlib.sha1((src.d + src.hk).encode()).hexdigest()[:6])
+        units = [("%s_%d" % (self.tag, i), [(v, src.text(v)) for v in vas[i:i + 60]]) for i in range(0, len(vas), 60)]
+        self.image = os.path.join(W, self.tag + ".img")
         with ThreadPoolExecutor(j) as ex:
             objs = list(ex.map(lambda u: compile_unit(src, u[0], u[1]), units))
-        bad = {k: v for _, b in objs for k, v in b.items()}
-        link(src, [helpers()] + [o for o, _ in objs if os.path.exists(o)], image)
-        res = drive(info, image, [v for v in vas if v not in bad], j, runs, progress=False)
-        res.update({v: {"va": v, "verdict": "unsupported", "why": "does not compile: " + e} for v, e in bad.items()})
+        self.bad = {k: v for _, b in objs for k, v in b.items()}
+        self.code = {v: x[2] for v, x in link(src, [helpers()] + [o for o, _ in objs if os.path.exists(o)], self.image).items()}
+
+    def run(self, info, vas, j, runs):
+        res = drive(info, self.image, [v for v in vas if v not in self.bad], j, runs, progress=False)
+        res.update({v: {"va": v, "verdict": "unsupported", "why": "does not compile: " + self.bad[v]} for v in vas if v in self.bad})
         return res
-    finally:
+
+    def close(self):
         for f in os.listdir(os.path.join(W, "obj")):
-            f.startswith(tag) and os.remove(os.path.join(W, "obj", f))
-        for f in (image, image + ".map"):
+            f.startswith(self.tag) and os.remove(os.path.join(W, "obj", f))
+        for f in (self.image, self.image + ".map"):
             os.path.exists(f) and os.remove(f)
 
 
@@ -717,7 +738,14 @@ def cmd_changed(a):
     print("%d functions with another text, %d new, %d gone" % (len(vas), len(more), len(gone)))
     if not vas and not more:
         return
-    A, B = judge(info, old, vas, a.j, a.runs) if vas else {}, judge(info, new, vas + more, a.j, a.runs)
+    bo, bn = Build(old, vas, a.j), Build(new, vas + more, a.j)
+    try:
+        vas = [v for v in vas if bo.code.get(v) != bn.code.get(v) or v in bo.bad or v in bn.bad]
+        print("%d of them compile to other code: run" % len(vas), flush=True)
+        A, B = bo.run(info, vas, a.j, a.runs), bn.run(info, vas + more, a.j, a.runs)
+    finally:
+        bo.close()
+        bn.close()
     rank = {"pass": 0, "undefined-data": 1, "unsupported": 2, "mismatch": 3}
     tab, worse = collections.Counter(), []
     for v in vas + more:
@@ -845,7 +873,7 @@ def mutants(text):
     sub("cast signedness", r"\(uint(8|16)_t\)", r"(int\1_t)")
     sub("cast dropped", r"= \(u?int(?:8|16)_t\)(?=[\w(])", "= ")
     sub("offset", r"\+ (\d+)\)(?=;| [=)])", lambda_plus)
-    sub("index", r"\[(\d+)\]", lambda_idx)
+    sub("index", r"(?<=[\w)])(?<!pad_end)\[(\d+)\](?!;)", lambda_idx)          # not in a declaration
     sub("deref width", r"\*\(uint16_t \*\)", "*(uint8_t *)")
     sub("deref sign", r"\*\(uint16_t \*\)", "*(int16_t *)")
     sub("args swapped", r"(\w+)\((\w+), (\w+)\);", r"\1(\3, \2);")
@@ -860,7 +888,6 @@ def mutants(text):
 
 def cmd_plant(a):
     import random
-    lk = Lock(W, "lockstep.py " + " ".join(sys.argv[1:]))
     info, src = meta(), Src(a.src)
     ev = json.load(open(os.path.join(W, "evidence.json")))
     rnd = random.Random(a.seed)

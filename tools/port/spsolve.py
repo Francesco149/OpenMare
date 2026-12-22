@@ -132,8 +132,8 @@ def import_pop(dll, name):
         return 0
     if dll.lower() in ("ws2_32.dll", "wsock32.dll") and name.startswith("ord"):
         return WINSOCK.get(int(name[3:]))
-    if dll.lower() == "comctl32.dll" and name in ("ord13", "ord14", "ord15"):       # LBItemFromPt, DrawInsert, MakeDragList
-        return {"ord13": 16, "ord14": 12, "ord15": 4}[name]
+    if dll.lower() == "comctl32.dll" and name in ("ord13", "ord14", "ord15"):       # MakeDragList, LBItemFromPt, DrawInsert
+        return {"ord13": 4, "ord14": 16, "ord15": 12}[name]
     return gamedll(dll).get(name)
 
 
@@ -254,6 +254,9 @@ class World:
             va = int(m.group(1))
             self.F.add(va)
             self.names[va] = m.group(2)
+        # what an earlier run found in a gap is found again or not: it does not count as known
+        q = os.path.join(os.path.dirname(p), "funcs.tsv")
+        self.F -= {int(l.split("\t")[0], 16) for l in open(q) if l.rstrip().endswith("\tgap")} if os.path.exists(q) else set()
         self.F.add(self.pe.entry)
         self.F0 = set(self.F)
         for n, va in self.pe.exports().items():
@@ -387,7 +390,7 @@ class Func:
         self.visited = {}
         self.uninit = set()
         self.imms = set()
-        self.slot = []
+        self.slot, self.jmps = [], []
         self.pushed = {}        # call site → (direct target, pushes since the call before it)
         self.run()
 
@@ -462,6 +465,8 @@ class Func:
         v = ("sp", sp) if b == "esp" else regs.get(b)
         if v is None:
             return None
+        if v[0] == "init" and v[1] in SAVED:
+            self.uninit.add(v[1])
         if v[0] == "sp":
             return ("slot", v[1].add(sx(d)))
         return ("m", v, d)
@@ -542,6 +547,8 @@ class Func:
                     self.eq.append((sp, "jmp out %x" % at))
                     self.tails.append((at, t[1]))
                     return None
+                if abs(t[1] - nx) > 16:
+                    self.jmps.append((t[1], sp))
                 return sp, regs, stk, [t[1]]
             if ops[0][0] == "m" and ops[0][2] and ops[0][3] == 4:
                 ts = w.jtable(ops[0][4], self.va)
@@ -594,6 +601,8 @@ class Func:
         if mn == "lea" and ops[0][1]:
             m = ops[1]
             b = ("sp", sp) if m[1] == "esp" else regs.get(m[1]) if m[1] else ("c", 0)
+            if b and b[0] == "init" and b[1] in SAVED:
+                self.uninit.add(b[1])
             if m[2] is None and b and b[0] == "sp":
                 regs[ops[0][1]] = ("sp", b[1].add(sx(m[4])))
             elif m[2] is None and b:
@@ -887,6 +896,7 @@ class Solve:
     def entries(self):
         """which entries are functions.  Out: tables, blocks and constants the export took for one.  In: call targets, unvisited aligned code"""
         w = self.w
+        self.pieces = []            # code that is no function of its own, but code: no gap either
         self.out, self.new = {}, {v: "called" for v in w.F - w.F0}
         for rnd in range(4):
             called, tails, inside, held = set(), set(), {}, set()
@@ -938,12 +948,14 @@ class Solve:
                     w.F.add(v)
                     continue
                 self.out[v] = why
-                self.R.pop(v, None)
+                f = self.R.pop(v, None)
+                if f and why != "table":
+                    self.pieces.append(f)
         # code nobody walked
         vis = bytearray(b"")
         for lo, hi in w.pe.code:
             vis = bytearray(hi - lo)
-            for f in self.R.values():
+            for f in list(self.R.values()) + self.pieces:
                 for v in f.visited:
                     if lo <= v < hi:
                         i = w.ins(v)
@@ -960,9 +972,12 @@ class Solve:
                     continue
                 if v & 15 and v not in w.after and (vis[o - 1] or set(text[(o & ~3) - 4 + (o & 3 > 0) * 0:o]) - {0x90, 0xcc}):
                     continue
+                i = w.ins(v)
+                if not i or i[0].startswith(("stos", "scas", "lods", "movs", "cmps")) or any(q[0] == "m" and q[1] == "eax" for q in i[1]):
+                    continue
                 f = Func(w, v)
                 E = equations(w, f)
-                if f.notes or f.uninit & set(SAVED) or not (f.rets or f.tails) or any(not l.u and l.c for l, q in E) or len(f.visited) < 2 or any(w.ins(x)[0] in ODD or w.ins(x)[0] == "add" and w.ins(x)[1][0][0] == "m" and w.ins(x)[1][0][6] == 1 and w.ins(x)[1][0][1] == w.ins(x)[1][1][2] for x in f.visited if w.ins(x)):
+                if f.notes or f.uninit & set(SAVED) or not (f.rets or f.tails) or any(not l.u and l.c for l, q in E) or len(f.visited) < 2 or any(w.ins(x)[0] in ODD or w.ins(x)[0] in ("push", "pop") and w.ins(x)[1][0] == ("r", None, None) or w.ins(x)[0] in ("add", "or", "adc", "and", "xor") and w.ins(x)[1][0][0] == "m" and w.ins(x)[1][0][6] == 1 and w.ins(x)[1][0][1] == w.ins(x)[1][1][2] for x in f.visited if w.ins(x)):
                     continue
                 w.F.add(v)
                 self.R[v] = f
@@ -977,6 +992,23 @@ class Solve:
                 self.R[va] = Func(w, va)
                 self.new[va] = "called"
 
+        # `jmp X` with nothing on the stack, from several functions: X is a function they end in, not a piece of each
+        J = collections.defaultdict(list)
+        for va, f in self.R.items():
+            for x, sp in f.jmps:
+                J[x].append((va, sp))
+        J = {x: q for x, q in J.items() if len({va for va, _ in q}) > 1 and all(not sp.u and sp.c == 0 for _, sp in q)}
+        tails = {}
+        for x in J:
+            f = Func(w, x)
+            if not f.uninit & set(SAVED) and not f.notes and (f.rets or f.tails) and not any(not l.u and l.c for l, q in equations(w, f)):
+                tails[x] = f
+        w.F |= set(tails)
+        for x in tails:
+            self.new[x] = "shared end"
+            self.R[x] = Func(w, x)
+        for va in {va for x in tails for va, _ in J[x]}:
+            self.R[va] = Func(w, va)
         self.purges()
 
     def extents(self, f):
@@ -1225,6 +1257,7 @@ class Solve:
         return self
 
     def thunk_args(self):
+        w = self.w
         """`jmp [slot]` with cdecl callees: the arguments every caller pushes (all call sites agree) → dwords"""
         out = {}
         c = collections.defaultdict(collections.Counter)
@@ -1236,7 +1269,8 @@ class Solve:
             # also behind instructions that rearrange the arguments in place
             t = f.sites and [d["t"][1] for d in f.sites.values() if d.get("tail") and d["t"][0] == "ptr"] or f.slot
             if len(f.tails) == 1 and not f.rets and not f.calls and len(f.visited) < 24 and t:
-                out[va] = (min(c[va]) if c[va] else "?", len(c[va]) == 1, sum(c[va].values()), t[0])
+                uses = [(sp.c + sx(o[4])) // 4 for at, sp in f.visited.items() if not sp.u and w.ins(at) for o in w.ins(at)[1] if o[0] == "m" and o[1] == "esp"]
+                out[va] = (min(c[va]) if c[va] else "?", len(c[va]) == 1, sum(c[va].values()), t[0], max(uses + [0]))
         return out
 
 
@@ -1323,9 +1357,9 @@ def main():
     with open(os.path.join(d, "pops.tsv"), "w") as o:
         o.write("site\tpop\thow\tshape\n" + "".join("%x\t%s\t%s\t%s\n" % r for r in sorted(rows)))
     with open(os.path.join(d, "funcs.tsv"), "w") as o:
-        o.write("va\tpop\textents\n" + "".join("%x\t%s\t%s\n" % (va, w.purge.get(va, 0 if va in S.dead else "?"), ",".join("%x-%x" % tuple(e) for e in S.extents(f))) for va, f in sorted(S.R.items())))
+        o.write("va\tpop\textents\torigin\n" + "".join("%x\t%s\t%s\t%s\n" % (va, w.purge.get(va, 0 if va in S.dead else "?"), ",".join("%x-%x" % tuple(e) for e in S.extents(f)), "gap" if S.new.get(va) == "gap" else "") for va, f in sorted(S.R.items())))
     with open(os.path.join(d, "thunkargs.tsv"), "w") as o:
-        o.write("va\targs\tall agree\tsites\tslot\n" + "".join("%x\t%s\t%d\t%d\t%x\n" % ((va,) + q) for va, q in sorted(S.thunk_args().items())))
+        o.write("va\targs\tall agree\tsites\tslot\tuses\n" + "".join("%x\t%s\t%d\t%d\t%x\t%d\n" % ((va,) + q) for va, q in sorted(S.thunk_args().items())))
     with open(os.path.join(d, "purge.tsv"), "w") as o:
         o.write("va\tpop\n" + "".join("%x\t%s\n" % (va, w.purge.get(va, "?")) for va in sorted(S.R)))
     with open(os.path.join(d, "spsolve.tsv"), "w") as o:

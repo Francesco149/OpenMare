@@ -28,9 +28,13 @@ that.
   machine code on made-up inputs in an emulator.
 - **Not checked yet:** everything those recordings don't reach, and the whole
   engine running on its own. The game does boot with 742 of the checked functions
-  running instead of the original's; a new game does not get past its start yet.
-- **Also translated, not run yet:** the renderer, archive, image and video DLLs,
-  and the C runtime inside the exe.
+  running instead of the original's; a new game runs too, but ends
+  up in a different state.
+- **The renderer DLL:** with all 1,249 of its translated functions running instead
+  of the original's, two recorded games look identical, pixel for pixel. 32 more
+  functions and a block of hand-written assembler are still the original's.
+- **Also translated, not run yet:** the archive, image and video DLLs, and the C
+  runtime inside the exe.
 
 [`docs/STATUS.md`](docs/STATUS.md) has the current numbers,
 [`docs/plans/mass-port.md`](docs/plans/mass-port.md) the plan.
