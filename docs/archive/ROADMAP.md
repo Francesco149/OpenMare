@@ -1,7 +1,9 @@
+> **Archived 2026-12-22** (May 2026 approach: function by function). The plan is `../plans/mass-port.md`; the map by address is `../../kb/modules.tsv`.
+
 # OpenMare — porting roadmap (next milestones + subsystem map)
 
 > Hand-maintained. The mechanical "what's reachable from ported code" frontier
-> lives in [`port-frontier.md`](port-frontier.md) (derived from the call graph);
+> lives in `port-frontier.md` (removed 2026-12-22) (derived from the call graph);
 > this file adds the *semantic* layer the call graph can't give: the
 > user-facing milestone order, a map of which subsystem lives where in
 > `Patrician3.exe`, and per-milestone port-readiness cards.
@@ -12,13 +14,13 @@
 > **decompile-grade**: strong leads, but verify exact offsets/strides at the
 > byte level before a port depends on them. Re-run that survey, or
 > `gen_frontier.py`, to refresh. Quirks the survey found are in
-> [`findings/engine-quirks.md`](findings/engine-quirks.md) #8–#21.
+> [`findings/engine-quirks.md`](../findings/engine-quirks.md) #8–#21.
 
 > **2026-10-23 — verification changed.** Milestones and ports are now verified against retail
 > running inside our process (rhost, `docs/audits/2026-10-23-rhost-methodology.md`): shadow /
 > replace hooks on identical state + the scenario corpus, not Frida frame diffs. Rows below
 > marked done/1:1 under the old harness stay **unverified** until a rhost hook or scenario
-> covers them; the open work is in [`FRONT.md`](FRONT.md).
+> covers them; the open work is in [`FRONT.md`](../FRONT.md).
 
 ## Milestone order (user-facing, from PLAN §5)
 
@@ -152,14 +154,14 @@ real wins; everything else in the leaf list is a 1-caller helper.
 
 - **Binary deserializer — RESOLVED (2026-06-02).** Located via the new
   `--arc-file-trace` probe + static cross-check; full map in
-  [`findings/save-load.md`](findings/save-load.md). The world loads as a burst
+  [`findings/save-load.md`](../findings/save-load.md). The world loads as a burst
   of binary CPR members (frames 336–337, just before `INGAME`), each read via a
   `CArcFile` over `Archiver.dll` (`FUN_004027{40,60,80,a0,860}`):
   - `iso\towns/N.town` (231 KB terrain grid: `u16 tag, i32 W, i32 H`, 2× W·H
     4-byte tile layers, origin trailer) ← `FUN_0058e8c0` ← `FUN_0058eb30`.
     **PORTED 2026-06-02** (`src/town.c`/`town.h`, host-tested vs real `0.town`
     128×226 — `tests/test_town.c`). Confirmed: tag `0x0100`, trailer
-    `{67, 74, 0, 0}`. See [`findings/save-load.md`](findings/save-load.md).
+    `{67, 74, 0, 0}`. See [`findings/save-load.md`](../findings/save-load.md).
   - `iso\towns/N.spawn` (flat spawn-point buckets) / `N.nodes` (nested
     path-graph adjacency) ← `FUN_0058eb30`. **PORTED 2026-06-02**
     (`src/townrec.c`/`.h`, `spawn_parse`/`nodes_parse`, host-tested vs real
@@ -223,7 +225,7 @@ real wins; everything else in the leaf list is a 1-caller helper.
   retail (`E1280` meanAbs 0.00); terrain is now clipped to the map viewport so
   it no longer bleeds into the chrome. User-confirmed placement
   (`findings/verified-parity.md`). See
-  [`findings/ingame-ui-frame.md`](findings/ingame-ui-frame.md) + quirk #44.
+  [`findings/ingame-ui-frame.md`](../findings/ingame-ui-frame.md) + quirk #44.
 - **Next (in-game, smaller → larger):**
   > ✅ **Re-audited pm74 (2026-07-01), staleness warning resolved.** The
   > pm73 warning below asked for a full re-check of the sim-object render
@@ -239,7 +241,7 @@ real wins; everything else in the leaf list is a 1-caller helper.
   > missing in the studio still, but that's a capture-tooling blind spot
   > (`sgl_blit_alpha` resolves the wrong DLL base under the capture proxy) —
   > full root-cause in
-  > [`native-trace-studio-capture.md`](findings/native-trace-studio-capture.md)
+  > [`native-trace-studio-capture.md`](../findings/native-trace-studio-capture.md)
   > §"sgl_blit_alpha is fully BLIND under port capture"; the pm40-46
   > human confirmations of those widgets stand. **What the sim-object layer
   > actually is** (worth restating since older prose undersold it as
@@ -316,7 +318,7 @@ real wins; everything else in the leaf list is a 1-caller helper.
      (derive from live camera, not the hardcoded town-0 box). The same
      `--minimap-trace` log already captured the **button-row** (`0x551ffb`) +
      **detail-square** (`0x440c3e`) draw routines — the likely next widgets. See
-     [`findings/ingame-minimap.md`](findings/ingame-minimap.md) §pm36/pm37 +
+     [`findings/ingame-minimap.md`](../findings/ingame-minimap.md) §pm36/pm37 +
      PROGRESS pm37. **(terrain + frame user-confirmed 2026-06-03.)**
      **✅ Carved DETAIL SQUARE PORTED (pm38):** the empty town-detail panel is a
      single opaque 260×247 blit of `images/sidemenu/HauptscreenE.bmp` @

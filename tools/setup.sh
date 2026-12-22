@@ -4,7 +4,7 @@
 #   1. Symlinks the user's GOG install of Patrician 3 into vendor/original/.
 #   2. SHA256s the key binaries for reproducibility / drift detection.
 #   3. Wires git hooks (core.hooksPath → tools/git-hooks): co-author trailer
-#      + pre-commit ledger/frontier regen + host test gate.
+#      + pre-commit status-page regen + host test gate.
 #   4. Prints next steps.
 #
 # Patrician3.exe has no DRM packer (clean MSVC 6 PE — verified 2026-05-23),
@@ -93,7 +93,7 @@ bold "[4/4] Wiring git hooks (core.hooksPath → tools/git-hooks)"
 
 git -C "$ROOT" config core.hooksPath tools/git-hooks
 green "  ✓ commit-msg:  enforces the Claude co-author trailer at the current model"
-green "  ✓ pre-commit:  regens the port ledger + frontier, runs the host suite on C changes"
+green "  ✓ pre-commit:  regens the status pages, runs the host suite on C changes"
 
 cat <<EOF
 

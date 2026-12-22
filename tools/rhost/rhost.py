@@ -1488,7 +1488,7 @@ def cmd_hookbisect(a):
     Port code calls engine functions at retail's VAs, so a row left out is retail for its port callers too."""
     run = resolve_runs([a.scenario])[0]
     a.fb_hash = True
-    keys = ("status", "frame", "rng", "state_sem", "fb")
+    keys = tuple((a.on or "status,frame,rng,fb").split(","))
     spec = a.port or "replace:all"
     pure, full = None, None
     hash_every = 500 if not a.frames else None
@@ -1500,10 +1500,10 @@ def cmd_hookbisect(a):
         _, bdir, res, _ = run_batch(a, runs, tag, fetch=("rhost.log", "ports.txt"))
         return bdir, [{k: res.get(f"g{i}", {}).get(k) for k in keys} for i in range(len(specs))]
     bdir, (pure, full) = batch(["", spec], "bisect0-" + a.scenario)
-    if pure["status"] != "ok":
+    if pure.get("status", "ok") != "ok":
         raise SystemExit(f"pure retail did not finish: {pure}")
     if pure == full:
-        print(f"{a.scenario}: {spec} ends exactly like pure retail (f{pure['frame']}): nothing to bisect")
+        print(f"{a.scenario}: {spec} ends like pure retail in {', '.join(keys)}: nothing to bisect")
         return 0
     print(f"{a.scenario}: pure {pure}\n  {spec}: {full}")
 
@@ -1513,7 +1513,7 @@ def cmd_hookbisect(a):
     first = next((f for f in sorted(sp) if f in sf and sp[f] != sf[f]), None)
     if first is None:
         first = min((f for f in sp if f not in sf), default=None)
-    if first and first + 1 < int(pure["frame"]) and not a.frames:
+    if first and first + 1 < int(pure.get("frame") or 1 << 30) and not a.frames and "state_sem" in keys:
         a.frames, a.hash_every = first + 1, None        # the shortest run that shows it
         print(f"  first difference at a hashed frame: f{first} → bisecting with --frames {a.frames}")
         bdir, (pure, full) = batch(["", spec], "bisect0b-" + a.scenario)
@@ -1745,7 +1745,9 @@ def main():
     p = sub.add_parser("verify"); p.add_argument("--only"); p.add_argument("--hooks"); p.add_argument("scenarios", nargs="*")
     p.add_argument("--passes", type=int, default=2, help="--port: shadow again, alone, what was called only inside other compares")
     common(p); p.set_defaults(fn=cmd_verify)
-    p = sub.add_parser("hookbisect", help=cmd_hookbisect.__doc__); p.add_argument("scenario"); common(p); p.set_defaults(fn=cmd_hookbisect)
+    p = sub.add_parser("hookbisect", help=cmd_hookbisect.__doc__); p.add_argument("scenario")
+    p.add_argument("--on", help="what counts as different: a comma list of status, frame, rng, fb, state_sem (default: all but state_sem, which stack leftovers change)")
+    common(p); p.set_defaults(fn=cmd_hookbisect)
     p = sub.add_parser("standalone-survey", help=cmd_survey.__doc__); p.add_argument("scenarios", nargs="*"); p.add_argument("--only")
     p.add_argument("--cap", type=int, default=200); common(p); p.set_defaults(fn=cmd_survey)
     p = sub.add_parser("standalone", help=cmd_standalone.__doc__); p.add_argument("scenarios", nargs="*"); common(p); p.set_defaults(fn=cmd_standalone)

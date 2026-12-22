@@ -1,3 +1,5 @@
+> **Archived 2026-12-22** (the Frida harness, retired 2026-10-23). Verification is `../../tools/rhost/README.md`.
+
 # Harness roadmap — graphics, audio, and TAS-bot tooling
 
 > Living document. Sub-plan of `PLAN.md`; cross-linked from its §3 and §5.
