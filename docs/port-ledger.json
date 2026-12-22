@@ -1956,7 +1956,7 @@
 ["4b3e50", "sub_4B3E50", 4, "emitted", "5d62896442c1", "0", "", "", "", "pass", "", ""],
 ["4b3e60", "sub_4B3E60", 4, "emitted", "471aa71ffb14", "0", "", "", "", "pass", "", ""],
 ["4b3e70", "sub_4B3E70", 33, "emitted", "f0b25d6751a2", "0", "", "", "", "pass", "", ""],
-["4b3ea0", "texture_cache_load_group", 839, "emitted", "d7b083f62716", "94", "", "", "", "", "", "nd"],
+["4b3ea0", "texture_cache_load_group", 839, "emitted", "d7b083f62716", "94", "", "", "clean", "", "", "nd"],
 ["4b41f0", "texture_cache_release_group", 796, "emitted", "e1c7400a7e2d", "94", "", "", "clean", "", "", "nd"],
 ["4b4510", "sub_4B4510", 59, "emitted", "fa3534563d82", "", "", "", "", "pass", "", ""],
 ["4b4550", "gfx_texture_cache_release", 418, "emitted", "4600362a26e0", "5", "", "", "", "pass", "", "nd"],

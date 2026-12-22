@@ -2,7 +2,7 @@
 
 > **DERIVED FILE** — `python3 tools/gen_port_ledger.py` (the pre-commit hook runs it). Do not edit.
 
-**Emitted: 7063 of 7112 engine functions. Clean in shadow: 1308 (9.0 % of the code bytes), diverged: 21. Clean under replace: 2743. Passing in the emulator: 3508 (9.4 %).**
+**Emitted: 7108 of 7112 engine functions. Clean in shadow: 1292 (7.8 % of the code bytes), diverged: 13. Clean under replace: 2688. Passing in the emulator: 3489 (9.3 %).**
 
 ## The generated port (`Patrician3.exe`, engine = below 0x630000)
 
@@ -12,33 +12,33 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 | | functions | code bytes | of the bytes |
 |---|---:|---:|---:|
 | engine functions | 7112 | 2,217,645 | 100.0 % |
-| emitted as C | 7063 | 2,091,427 | 94.3 % |
-| held back: retail's code runs | 49 | 126,218 | 5.7 % |
+| emitted as C | 7108 | 2,217,529 | 100.0 % |
+| held back: retail's code runs | 4 | 116 | 0.0 % |
 | no syntax tree from the decompiler | 0 | 0 | 0.0 % |
 | reached by the corpus (retail coverage) | 4428 | 1,840,896 | 83.0 % |
-| compared with retail in shadow | 1329 | 223,660 | 10.1 % |
-| … clean | 1308 | 199,674 | 9.0 % |
-| … diverged | 21 | 23,986 | 1.1 % |
-| reached in shadow, never compared | 164 | 36,914 | 1.7 % |
-| clean under replace | 2743 | 738,212 | 33.3 % |
-| passes in the emulator (lockstep) | 3508 | 207,928 | 9.4 % |
-| mismatches in the emulator | 16 | 4,150 | 0.2 % |
-| unsupported by the emulator | 30 | 3,993 | 0.2 % |
+| compared with retail in shadow | 1305 | 185,088 | 8.3 % |
+| … clean | 1292 | 172,133 | 7.8 % |
+| … diverged | 13 | 12,955 | 0.6 % |
+| reached in shadow, never compared | 162 | 23,519 | 1.1 % |
+| clean under replace | 2688 | 646,601 | 29.2 % |
+| passes in the emulator (lockstep) | 3489 | 206,314 | 9.3 % |
+| mismatches in the emulator | 15 | 3,660 | 0.2 % |
+| unsupported by the emulator | 28 | 3,801 | 0.2 % |
 | named in kb/ | 5761 | 2,000,363 | 90.2 % |
 | with a doc line | 5761 | 2,000,363 | 90.2 % |
 | `this` typed | 1906 | 755,868 | 34.1 % |
 
 Coverage did not trap 833 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 1578, replace 0, emulator 3517.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 1604, replace 55, emulator 3539.
 
 | other code (not in the numbers above) | functions | code bytes | emitted | compared in shadow | … clean | clean under replace |
 |---|---:|---:|---:|---:|---:|---:|
 | static MFC / STL / CRT tail of the exe (from 0x630000) | 1621 | 172,088 | | | | |
-| ddraw_Dll.dll (SGL renderer) | 2911 | 344,295 | 1270 | 252 | 251 | 388 |
-| Archiver.dll | 895 | 81,417 | 228 | 104 | 104 | 125 |
-| AIM.dll | 466 | 89,102 | 235 | 63 | 63 | 63 |
-| Vto.dll | 724 | 69,142 | 14 | 2 | 2 | 3 |
+| ddraw_Dll.dll (SGL renderer) | 2912 | 344,952 | 1275 | 248 | 247 | 383 |
+| Archiver.dll | 895 | 79,608 | 228 | 104 | 104 | 125 |
+| AIM.dll | 466 | 89,190 | 247 | 60 | 60 | 60 |
+| Vto.dll | 723 | 68,072 | 14 | 2 | 2 | 3 |
 
 Hand-written modules in `src/`: 456 engine functions referenced (406 in a module with a host test):
 hand-written, verified where `rhost.py` has a hook, superseded function by function.
@@ -50,22 +50,22 @@ hand-written, verified where `rhost.py` has a hook, superseded function by funct
 DioramaEngine). Retail Patrician 3 runs inside `rhost.exe` on the Windows box, hidden,
 deterministic; port functions are verified against it on identical state.
 
-**State** (2026-12-22; narrative: `PROGRESS.md`): the plan of record is **`docs/plans/mass-port.md`**: the whole engine as C, emitted from the
+**State** (2026-12-22 15:25; narrative: `PROGRESS.md`): the plan of record is **`docs/plans/mass-port.md`**: the whole engine as C, emitted from the
 decompiler's syntax tree (`tools/port/emit.py`) with names, types and comments from `kb/`, verified in rhost and in an emulator, then a standalone.
-7,101 functions compile and link into rhost (0x401000..0x630000), typed. Shadow over 12 scenarios: 2,595 functions compared with retail 137,306 times, 2,453 clean, 142 diverged. The MFC / CRT tail and the game DLLs also emit and compile (not run yet). The corpus
-(94 scenarios, `corpus --check --hybrid` 94/94 on Windows 2026-12-22, old hand-written hooks) reaches functions holding 82.7 % of the engine's code bytes (848 functions found later were not trapped in that run); ~120 KB of the rest looks dead (`docs/game/coverage-matrix.md`).
+7,108 functions of the exe (0x401000..0x630000) and 1,764 of its renderer, archiver, aim and vto DLLs compile and link into rhost; 3 of the exe are held back.
+**All of them at once in place of retail (`replace:all`) play rh-boot, rh-newgame, rd-loan and rd-save-load like retail** (status, frame, rng, pixels) with equal end states (but for bytes
+retail never sets). Open: now and then such a run quits at frame 0 (8 cases, never pure retail). The whole corpus (113 scenarios) with `replace:all` is running. Emulator (trees of 13:35, new flags): 63
+mismatches, 44 unsupported, 25 undefined-data. The corpus reaches functions holding 82.7 % of the engine's code bytes (counted at 94 scenarios); ~120 KB of the rest looks dead (`docs/game/coverage-matrix.md`).
 
 ## ★ NEXT
-`docs/plans/mass-port.md` "Order", step 3: the 142 diverging functions to 0 (`tools/port/ports_report.py`), the shadow over all 94 scenarios, then
-`corpus --check --port replace:all`; fix causes in the emitter or `kb/`, not in the generated files.
+`docs/plans/mass-port.md` "Order", step 3: the start-up exit at frame 0, then every scenario of the corpus like retail with `corpus --check --port replace:all`
+(branch `engine`); beside it the standalone survey (branch `rhost-port`, `docs/findings/standalone-list.md`): which retail code is still reached.
 
 ## Open, ranked
-1. **Diverging functions** (branch `triage`): constructors typed void, variadic calls, result widths (`tools/port/retuse.py`); needs one new IDA export.
-2. **Held back** (branch `ctree`): 26 engine functions with a misjudged stack, pops of ~4,000 pointer calls nobody has seen, code IDA has no function for;
-   `asm_list.tsv` = what has to be written by hand (CRT helpers, MMX blitters).
-3. **Hybrid:** `hookbisect` until `replace:all` ends like retail (frame, rng, pixels, saves) in all 94 scenarios.
-4. **DLLs:** `replace:sgl` (all 1,249 emitted rows; 32 held back and ASSEG stay retail) ends rh-boot and rh-newgame like retail in frame, rng and pixels (wine, 2026-12-22;
-   shadow: 243 compared, 243 clean, 113 reached but not compared). Next: archiver, aim, vto (`emit.py --rebase`), then SchnellTransfer.
+1. **Start-up exit at frame 0** and the scenarios that differ under `replace:all` (branch `engine`); then `shadow:all` again.
+2. **Held back** (branch `ctree`): assembler and C / C++ run-time code, listed with register interface and how to port it in `tools/port/asm_list.tsv`: to be written by hand.
+3. **Locals nobody sets:** functions that read a value the tree lost (~28 of the emulator's mismatches).
+4. **DLLs** (branch `rhost-port`): they play like retail; next `--standalone-all`. SchnellTransfer emits and compiles, no scenario reaches it (multiplayer over a network).
 5. **Emulator check** (branch `lockstep`): 251 mismatches, 244 unsupported.
 6. **Play** (`docs/plans/campaigns.md`): long chained games and sweeps by agents, so that the corpus reaches the code. Probes nobody has reached: a jail term
    (crime 15 = a successful town plunder), a crime-14 trial (boarding an AI merchant), the extra tax's forced loans, a trial in a 1-seat case, the AI's
@@ -75,13 +75,13 @@ decompiler's syntax tree (`tools/port/emit.py`) with names, types and comments f
 9. Driver-tool asks: `docs/findings/in-process-retail-host.md` §10.
 
 ## Decisions in force
+- Owner (2026-12-22): the generated C (`src/p3/*.c`) is not committed: `emit.py` + `kb/` + the exported trees make it again in seconds. Commit it only if that ever stops being true
+  (work in it that nothing regenerates belongs in `src/p3/manual/`, which is tracked).
 - Owner (2026-11-15): rhost `--own-ddraw` stays OPTIONAL, not the default — revisit only if it becomes more useful
   (defaulting = re-bless every expected.json's state_sem).
 
 ### Human queue
-0. **Decide: may the generated C (`src/p3/*.c`, 11 MB, made by `emit.py` from the decompiler's tree + `kb/`) be committed?** "Never commit decompiled output"
-   is this repo's legal line; OpenSummoners commits its converted code. Until you say so it is gitignored and regenerated locally.
-   Also yours: `RHOST_SSHD_MAX` (12) refuses at five parallel ssh sessions although none is orphaned; 20 would let more agents play at once.
+0. `RHOST_SSHD_MAX` (12) refuses at five parallel ssh sessions although none is orphaned; 20 would let more agents play at once.
 
 ## Where to read next
 

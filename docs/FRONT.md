@@ -10,23 +10,22 @@
 DioramaEngine). Retail Patrician 3 runs inside `rhost.exe` on the Windows box, hidden,
 deterministic; port functions are verified against it on identical state.
 
-**State** (2026-12-22 14:00; narrative: `PROGRESS.md`): the plan of record is **`docs/plans/mass-port.md`**: the whole engine as C, emitted from the
+**State** (2026-12-22 15:25; narrative: `PROGRESS.md`): the plan of record is **`docs/plans/mass-port.md`**: the whole engine as C, emitted from the
 decompiler's syntax tree (`tools/port/emit.py`) with names, types and comments from `kb/`, verified in rhost and in an emulator, then a standalone.
-7,063 functions of the exe (0x401000..0x630000) compile and link into rhost, 49 are held back. **6,668 of them standing in for retail at once play rh-boot, rh-newgame,
-rd-loan and rd-save-load exactly like retail** (status, frame, rng, pixels; bunker, 2026-12-22); of the state 7 dwords still differ. Shadow of record (older trees, 12 scenarios):
-2,595 functions compared with retail 137,306 times, 142 diverged. The renderer, archiver, aim and vto (1,713 rows together) also play three scenarios like retail. The corpus
-(100 scenarios) reaches functions holding 82.7 % of the engine's code bytes; ~120 KB of the rest looks dead (`docs/game/coverage-matrix.md`).
+7,108 functions of the exe (0x401000..0x630000) and 1,764 of its renderer, archiver, aim and vto DLLs compile and link into rhost; 3 of the exe are held back.
+**All of them at once in place of retail (`replace:all`) play rh-boot, rh-newgame, rd-loan and rd-save-load like retail** (status, frame, rng, pixels) with equal end states (but for bytes
+retail never sets). Open: now and then such a run quits at frame 0 (8 cases, never pure retail). The whole corpus (113 scenarios) with `replace:all` is running. Emulator (trees of 13:35, new flags): 63
+mismatches, 44 unsupported, 25 undefined-data. The corpus reaches functions holding 82.7 % of the engine's code bytes (counted at 94 scenarios); ~120 KB of the rest looks dead (`docs/game/coverage-matrix.md`).
 
 ## ★ NEXT
-`docs/plans/mass-port.md` "Order", step 3: the 395 rows not yet in the replace list (`/mnt/ephemeral/openmare/wide2.txt`), the shadow over all scenarios, then
-`corpus --check --port replace:all` (on bunker); fix causes in the emitter or `kb/`, not in the generated files.
+`docs/plans/mass-port.md` "Order", step 3: the start-up exit at frame 0, then every scenario of the corpus like retail with `corpus --check --port replace:all`
+(branch `engine`); beside it the standalone survey (branch `rhost-port`, `docs/findings/standalone-list.md`): which retail code is still reached.
 
 ## Open, ranked
-1. **Diverging functions** (branch `triage`): constructors typed void, variadic calls, result widths (`tools/port/retuse.py`); the export of 11:02 (2026-12-22) has most of it; 4 functions got worse.
-2. **Held back** (branch `ctree`): 49 engine functions, 16 of the renderer, 22 of aim, 27 of SchnellTransfer; functions that read a local nobody sets (~60);
-   `asm_list.tsv` = what has to be written by hand (CRT helpers, MMX blitters).
-3. **Hybrid:** `hookbisect` until `replace:all` ends like retail (frame, rng, pixels, saves) in all 94 scenarios.
-4. **DLLs** (branch `rhost-port`): `replace:sgl,archiver,aim,vto` plays rh-boot, rh-newgame, rd-save-load like retail; next their shadow, exe + DLLs together, `--standalone-all`.
+1. **Start-up exit at frame 0** and the scenarios that differ under `replace:all` (branch `engine`); then `shadow:all` again.
+2. **Held back** (branch `ctree`): assembler and C / C++ run-time code, listed with register interface and how to port it in `tools/port/asm_list.tsv`: to be written by hand.
+3. **Locals nobody sets:** functions that read a value the tree lost (~28 of the emulator's mismatches).
+4. **DLLs** (branch `rhost-port`): they play like retail; next `--standalone-all`. SchnellTransfer emits and compiles, no scenario reaches it (multiplayer over a network).
 5. **Emulator check** (branch `lockstep`): 251 mismatches, 244 unsupported.
 6. **Play** (`docs/plans/campaigns.md`): long chained games and sweeps by agents, so that the corpus reaches the code. Probes nobody has reached: a jail term
    (crime 15 = a successful town plunder), a crime-14 trial (boarding an AI merchant), the extra tax's forced loans, a trial in a 1-seat case, the AI's

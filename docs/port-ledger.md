@@ -14,7 +14,7 @@
 | … clean | 1292 | 172,133 | 7.8 % |
 | … diverged | 13 | 12,955 | 0.6 % |
 | reached in shadow, never compared | 162 | 23,519 | 1.1 % |
-| clean under replace | 2687 | 645,762 | 29.1 % |
+| clean under replace | 2688 | 646,601 | 29.2 % |
 | passes in the emulator (lockstep) | 3489 | 206,314 | 9.3 % |
 | mismatches in the emulator | 15 | 3,660 | 0.2 % |
 | unsupported by the emulator | 28 | 3,801 | 0.2 % |
@@ -24,7 +24,7 @@
 
 Coverage did not trap 833 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 1604, replace 53, emulator 3539.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 1604, replace 55, emulator 3539.
 
 | other code (not in the numbers above) | functions | code bytes | emitted | compared in shadow | … clean | clean under replace |
 |---|---:|---:|---:|---:|---:|---:|
@@ -86,7 +86,7 @@ Counts of functions; KB = code bytes / 1000.
 | ui_buttons_basic | 6 | 74 | 74 | 0 | 27 | 13 | 13 | 0 | 23 | 46 | 54 | 54 | 18 |
 | ui_texture_button | 3 | 29 | 29 | 0 | 3 | 3 | 3 | 0 | 3 | 17 | 15 | 15 | 0 |
 | ui_view | 5 | 89 | 89 | 0 | 51 | 33 | 33 | 0 | 49 | 62 | 76 | 76 | 34 |
-| gfx_texture_cache | 7 | 53 | 53 | 0 | 22 | 13 | 13 | 0 | 18 | 37 | 31 | 31 | 0 |
+| gfx_texture_cache | 7 | 53 | 53 | 0 | 22 | 13 | 13 | 0 | 19 | 37 | 31 | 31 | 0 |
 | ui_screen | 15 | 101 | 101 | 0 | 53 | 19 | 18 | 1 | 43 | 65 | 80 | 80 | 26 |
 | ui_screen_list | 4 | 49 | 49 | 0 | 28 | 13 | 13 | 0 | 26 | 33 | 37 | 37 | 0 |
 | sgl_import | 7 | 228 | 228 | 0 | 65 | 54 | 54 | 0 | 59 | 181 | 195 | 195 | 5 |
