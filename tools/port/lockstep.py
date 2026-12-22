@@ -603,11 +603,11 @@ def merge(res, info, src, ek, d=None):
         os.replace(t, os.path.join(d, fn))
 
     def table(f):
-        f.write("va\tname\tmodule\tverdict\truns\tblocks_hit\tblocks\tkind\tretail_pc\tport_pc\tfirst_mismatch\tinsn\tengine\n")
+        f.write("va\tname\tmodule\tverdict\truns\tblocks_hit\tblocks\tkind\tretail_pc\tport_pc\tfirst_mismatch\tinsn\tengine\tmasked\n")
         for k in sorted(ev, key=lambda x: int(x, 16)):
             r, va = ev[k], int(k, 16)
             f.write("\t".join(str(x) for x in (k, info["funcs"].get(va, {}).get("name", "?"), mm.get(va, "?"), r["verdict"], r.get("runs", 0), r.get("hit", 0), r.get("total", 0), r.get("kind", ""),
-                    "%x" % r.get("rpc", 0), "%x" % r.get("ppc", 0), r.get("text") or r.get("why", ""), r.get("insn", ""), r["engine"])) + "\n")
+                    "%x" % r.get("rpc", 0), "%x" % r.get("ppc", 0), r.get("text") or r.get("why", ""), r.get("insn", ""), r["engine"], "%d/%d" % (r.get("undefp", 0), r.get("pass", 0)))) + "\n")
     write("evidence.json", lambda f: json.dump(ev, f))
     write("results.tsv", table)
     return ev

@@ -35,7 +35,14 @@ Not a divergence, on purpose: bytes that change when retail runs again with othe
 its array in the frame; anything after an access below 0x10000 or above 0x7fffffff; a division fault in retail (its state is impossible);
 `push ecx` in a prologue (room for a local, not `this`).
 
+## Before a commit to emit.py
+`emit.py --out OLD` before the change, `emit.py --out NEW` after it, `lockstep.py changed OLD NEW`: runs the functions that compile to other code, both
+versions, and names what got worse (exit 1). A change that fixes ten functions tends to break one or two others.
+
 ## Limits
+- Planted bugs (`plant`): about nine of ten are caught in functions that pass with every block reached. What slips through: a boundary that only a loop of
+  one exact length meets, and values behind a pointer whose size nobody knows. Column `masked` = runs that agree only without bytes the harness took for
+  undefined, of all that agree: a `pass` with a high share is worth less.
 - Argument **counts** of `cdecl` callees come from the database: a prototype that lost arguments loses them on both sides.
 - NaN compares are not generated on purpose; the tree does not model the unordered flag everywhere.
 - The port is compiled with `noipa` on every function, a section each and no sibling calls, so that a call is a call. The product is built without:
