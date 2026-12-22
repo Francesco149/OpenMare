@@ -2,7 +2,7 @@
 
 > **DERIVED FILE** — `python3 tools/gen_port_ledger.py` (the pre-commit hook runs it). Do not edit.
 
-**Emitted: 7224 of 7232 engine functions. Clean in shadow: 1282 (7.3 % of the code bytes), diverged: 13. Clean under replace: 4411. Passing in the emulator: 6903 (81.9 %).**
+**Emitted: 7224 of 7232 engine functions. Clean in shadow: 2323 (31.9 % of the code bytes), diverged: 15. Clean under replace: 4326. Passing in the emulator: 6810 (77.5 %).**
 
 ## The generated port (`Patrician3.exe`, engine = below 0x638a16)
 
@@ -16,29 +16,29 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 | held back: retail's code runs | 8 | 1,448 | 0.1 % |
 | no syntax tree from the decompiler | 0 | 0 | 0.0 % |
 | reached by the corpus (retail coverage) | 4515 | 1,870,305 | 83.1 % |
-| compared with retail in shadow | 1295 | 177,970 | 7.9 % |
-| … clean | 1282 | 165,015 | 7.3 % |
-| … diverged | 13 | 12,955 | 0.6 % |
-| reached in shadow, never compared | 162 | 23,519 | 1.0 % |
-| clean under replace | 4411 | 1,700,737 | 75.6 % |
-| passes in the emulator (lockstep) | 6903 | 1,844,243 | 81.9 % |
-| mismatches in the emulator | 84 | 147,604 | 6.6 % |
-| unsupported by the emulator | 75 | 118,366 | 5.3 % |
+| compared with retail in shadow | 2338 | 732,859 | 32.6 % |
+| … clean | 2323 | 717,864 | 31.9 % |
+| … diverged | 15 | 14,995 | 0.7 % |
+| reached in shadow, never compared | 605 | 243,104 | 10.8 % |
+| clean under replace | 4326 | 1,542,964 | 68.6 % |
+| passes in the emulator (lockstep) | 6810 | 1,744,071 | 77.5 % |
+| mismatches in the emulator | 72 | 82,927 | 3.7 % |
+| unsupported by the emulator | 73 | 111,866 | 5.0 % |
 | named in kb/ | 5861 | 2,032,101 | 90.3 % |
 | with a doc line | 5861 | 2,032,101 | 90.3 % |
 | `this` typed | 1952 | 774,341 | 34.4 % |
 
 Coverage did not trap 849 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 1615, replace 6, emulator 149.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 308, replace 91, emulator 256.
 
 | other code (not in the numbers above) | functions | code bytes | emitted | compared in shadow | … clean | clean under replace |
 |---|---:|---:|---:|---:|---:|---:|
 | static MFC / STL / CRT tail of the exe (from 0x638a16) | 1500 | 139,277 | | | | |
-| ddraw_Dll.dll (SGL renderer) | 2912 | 344,952 | 1275 | 245 | 244 | 393 |
+| ddraw_Dll.dll (SGL renderer) | 2912 | 344,952 | 1275 | 252 | 251 | 393 |
 | Archiver.dll | 895 | 79,608 | 228 | 104 | 104 | 125 |
-| AIM.dll | 466 | 89,190 | 247 | 55 | 55 | 67 |
-| Vto.dll | 723 | 68,072 | 14 | 2 | 2 | 12 |
+| AIM.dll | 466 | 89,190 | 247 | 65 | 65 | 67 |
+| Vto.dll | 723 | 68,072 | 14 | 4 | 4 | 12 |
 
 Hand-written modules in `src/`: 465 engine functions referenced (415 in a module with a host test):
 hand-written, verified where `rhost.py` has a hook, superseded function by function.

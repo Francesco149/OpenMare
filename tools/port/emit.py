@@ -246,6 +246,13 @@ class DB:
                         break
                     elif m.startswith(("j", "call", "ret")):
                         break
+        # `lea / shl; mov eax, MAGIC; imul`: the tree folds the small factor into the constant (`0x155555558 * x`), and the 32 bits of `8 * x` are lost (0x49c171)
+        if len(n) >= 5 and n[0] == "mul" and n[3][0] == "num" and n[3][1] and n[3][3] > 0x7fffffff and self.T[n[2]]["sz"] == 8 and self.T[n[4][2]]["k"] == "int" and self.T[n[4][2]]["sz"] == 4:
+            b = self.code(n[3][1], 5)
+            k = int.from_bytes(b[1:], "little") if len(b) == 5 and 0xb8 <= b[0] <= 0xbf else 0
+            if k and k != n[3][3] and n[3][3] % k == 0 and n[3][3] // k <= 4096:
+                n[4] = ["mul", n[1], n[4][2], ["num", n[3][1], n[4][2], n[3][3] // k], n[4]]
+                n[3] = n[3][:3] + [k]
         if len(n) >= 5 and n[0] == "udiv" and n[4][0] == "num" and n[4][3] & 0xffffffff >= 0xffffff00:
             n[4][2] = next(i for i, t in enumerate(self.T) if t["s"] == "int")
             n[0] = "sdiv"        # `table[4 * i / -4]`: retail subtracts 4 * i from the address (0x45f05d); no compiler divides by 0xfffffffc
@@ -1457,6 +1464,8 @@ class Fn:
                 a = ("(%sint64_t)%s" % ("u" if nt[2] else "", self.p(a, 14)), 14, nt)
                 lt = nt
             res = lt
+            if y[0] != "num" and lt[0] == "i" and lt[1] == 4 and b[2][0] == "i" and not (y[0] == "band" and y[4][0] == "num" and 0 <= y[4][3] < 32):     # `shl eax, cl` shifts by the low five bits; in C 32 and more is undefined, and gcc makes `1 << n != 1` an `n != 0`
+                b = ("%s & 31" % (b[0] if b[1] >= 14 else "(%s)" % b[0]), 8, INT)
         elif sign is not None and a[2][0] == "i" and b[2][0] == "i":
             u = self.usual(a[2], b[2])
             if u[2] != sign:
@@ -1696,6 +1705,11 @@ class Fn:
             size = sum(8 if ty.scalar(a[2])[0] == "f" else (max(ty.sz(a[2]), 1) + 3) & ~3 if ty.k(a[2]) != "arr" else 4 for a in args)
             if size < self.db.varargs.get(e[1], 0):
                 self.issue("arguments of `...` lost", "%x: %d bytes in the tree, retail %d" % (e[1], size, self.db.varargs[e[1]]))
+            # C passes no float behind `...`: where retail pushes 4 bytes for each of them, a field the tree calls float is a plain dword (`push [ecx+14h]` for %i)
+            singles = [a for a in args[len(params):] if ty.scalar(a[2])[0] == "f" and ty.sz(a[2]) == 4]
+            raw = bool(singles) and size - self.db.varargs.get(e[1], 0) == 4 * len(singles)
+            if raw:
+                self.issue("float field as a dword behind `...`", hex(e[1]))
         nm, pre = self.sequence(args, rtl=True) if len(args) > 1 else ({}, [])
         out = []
         for i, a in enumerate(args):
@@ -1708,7 +1722,7 @@ class Fn:
                 out.append(self.arg(a, t, params[i]))
             else:
                 t = t or self.val(a)
-                out.append(self.p(t, 2))
+                out.append("F2BITS(%s)" % t[0] if raw and ty.scalar(a[2])[0] == "f" and ty.sz(a[2]) == 4 else self.p(t, 2))
         if params is not None:
             for i in range(len(args), len(params)):
                 out.append("0 /* not passed */")
