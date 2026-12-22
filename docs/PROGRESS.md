@@ -7,6 +7,17 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-12-22 (evening) — the port runs without retail: `openmare-standalone.exe`
+
+- **The product** (`tools/product/`, `docs/standalone.md`): a host of its own maps the data of the user's files, never reads a code section but for the audit, links the port's objects. Live under wine: intro, new game, trade,
+  voyage, event video, save, load, 16 bit, network lobby, exit. `tools/standalone/prove_no_retail_code.py`: no function of retail in the exe, none in memory. On Windows 11 `--check` passes.
+- **Corpus with `replace:all`: 98 of 112** (52 of 104 at 14:42). Causes since: three calls that lost an argument to a shared stack slot, a lost 16-bit cut (0x45a6b0), `test ah, 1`, a frame block split by a negative index.
+- **End states explained**: a second build where locals nobody sets hold `fe`; a difference counts as residue only where the port has `fe` and the field is named with retail's instruction. 48 of 48.
+- **The emitter's bound was wrong**: game code runs to 0x638a16, not 0x630000; 114 functions had run as retail's under `replace:all`.
+- Found by the native comparison and the proof: printf's float cases (five runtimes), the lock number in `__finally`, `std::_Lockit`'s atexit (0x64b5ac, every normal end of the game).
+
+---
+
 ## 2026-12-22 (afternoon) — every generated function in place of retail; the first standalone runs
 
 - `replace:all` (7,108 functions of the exe, 1,764 of the DLLs, the static MFC / CRT): four scenarios with equal end states; first whole corpus 52 of 104 (build of 14:42). Held back in the exe: 114 this
