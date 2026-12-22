@@ -309,6 +309,21 @@ class Fn:
                     walk(c, ctx)
         walk(self.r["body"], None)
         self.esc = esc
+        # read, never assigned: only a callee can have set it, through the address of a local below it (an out structure with a hole in it)
+        written = set()
+
+        def writes(n):
+            if isinstance(n, list):
+                if len(n) >= 4 and (n[0] in ASG or n[0] in ("preinc", "predec", "postinc", "postdec")):
+                    x = n[3]
+                    while isinstance(x, list) and x and x[0] in ("memref", "idx", "cast", "call"):
+                        x = (x[4] or [None])[0] if x[0] == "call" else x[3]
+                    if isinstance(x, list) and x and x[0] == "var":
+                        written.add(x[3])
+                for c in n:
+                    writes(c)
+        writes(self.r["body"])
+        orphan = {i for i, v in enumerate(self.lv) if "stk" in v and not v.get("arg") and self.used[i] and i not in written and i not in esc}
         self.frame = {}          # var index -> "fr.name"
         self.clusters = []
         stk = sorted((v["stk"], i) for i, v in enumerate(self.lv) if "stk" in v and not v.get("arg") and v["n"] != "retaddr")
@@ -327,6 +342,13 @@ class Fn:
                     run.append(group[j])
                     end = max(end, group[j][0] + max(self.size(group[j][1]), 1))
                     j += 1
+                m = j
+                while m < len(group) and group[m][1] not in esc:
+                    if group[m][1] in orphan:
+                        run += group[j:m + 1]
+                        end = max([end] + [x[0] + max(self.size(x[1]), 1) for x in group[j:m + 1]])
+                        j = m + 1
+                    m += 1
                 # variables below the escaping one that overlap it
                 b = k - 1
                 while b >= 0 and group[b][0] + self.size(group[b][1]) > o and group[b][1] not in taken:
@@ -763,7 +785,8 @@ class Fn:
                 return (nm[i], 16, t[2] if t[2][0] != "f" else ("f", 12, 0))
             return self.val(q)
         a, b = operand(0, x), operand(1, y)
-        if op in ("eq", "ne") or sign is not None:       # an 8 / 16 bit operation: C would promote both sides first, each by its own type
+        if (op in ("eq", "ne") or sign is not None) and max(ty.scalar(q[2])[1] for q in ((e, e) if op in ("sshr", "ushr") else (x, y))) < 4:
+            # an 8 / 16 bit operation: C would promote both sides first, each by its own type
             sg = sign if sign is not None else ty.scalar((y if x[0] == "num" else x)[2])[2]
             a = self.narrow(x, a, sg)
             b = b if op in ("sshr", "ushr") else self.narrow(y, b, sg)
@@ -830,7 +853,7 @@ class Fn:
         if nt[0] == "i" and nt[1] == 8 and res[0] == "i" and res[1] == 4 and op in ("mul", "add", "sub"):
             a = ("(%sint64_t)%s" % ("u" if a[2][2] else "", self.p(a, 14)), 14, ("i", 8, a[2][2]))
             res = ("i", 8, nt[2])
-        noassoc = op not in ("add", "mul", "band", "bor", "xor") or y[0] != op
+        noassoc = op not in ("add", "mul", "band", "bor", "xor") or y[0] != op or a[2] != b[2] or a[2][0] != "i"
         s = "%s %s %s" % (self.p(a, prec if prec not in (6, 7, 8, 9, 10, 11) or a[1] == prec and prec in (6, 7, 8) else prec + 1),
                           c, self.p(b, prec + 1 if noassoc or b[1] != prec else prec))
         if prec in (6, 7, 8):     # & ^ | : parenthesise anything but themselves and unary / postfix

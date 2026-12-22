@@ -194,7 +194,7 @@ def meta():
                 L.append("N %x %x" % tuple(c))
         o = va - 0x400000
         # `push ecx` in a prologue only makes room for a local: push the undefined edx instead, or `this` shows up in what nobody set
-        q = o + (23 if re.match(rb"\x6a\xff\x68....\x64\xa1\0\0\0\0\x50\x64\x89\x25\0\0\0\0", img[o:o + 23], re.S) else 0)
+        q = o + (21 if re.match(rb"\x6a\xff\x68....\x64\xa1\0\0\0\0\x50\x64\x89\x25\0\0\0\0", img[o:o + 21], re.S) else 0)
         for n in range(r["frsize"] // 4):
             if img[q + n] != 0x51:
                 break
@@ -511,6 +511,8 @@ def merge(res, info, src):
     """results.tsv = everything known, one row per function"""
     ep = os.path.join(W, "evidence.json")
     ev = json.load(open(ep)) if os.path.exists(ep) else {}
+    ek = engine()[1]
+    ev = {k: r for k, r in ev.items() if ek in r.get("key", "") and int(k, 16) in src.where}      # what an older engine said is not evidence
     ev.update({"%x" % va: r for va, r in res.items()})
     json.dump(ev, open(ep + ".tmp", "w"))
     os.replace(ep + ".tmp", ep)

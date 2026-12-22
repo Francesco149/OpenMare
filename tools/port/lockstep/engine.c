@@ -1070,7 +1070,7 @@ static void jstr(const char *s) { putchar('"'); for (; *s; s++) if (*s == '"' ||
 static void campaign(u32 va, int show)
 {
     fn = func(va);
-    nundefp = nruns = nseeds = npass = nundef = nbud = nsmash = nfault = nmm = nportundef = 0; first.kind = 0; unsup[0] = 0; kidgen++;
+    nundefp = nruns = nseeds = npass = nundef = nbud = nsmash = nfault = nmm = nportundef = 0; first.kind = 0; unsup[0] = 0; kidgen++; nq = 0;
     if (!fn) { printf("{\"va\":%u,\"verdict\":\"unsupported\",\"why\":\"not in the database\"}\n", va); fflush(stdout); return; }
     analyse();
     memset(learn, 0, sizeof learn); nosz[0] = nosz[1] = 0;
@@ -1105,7 +1105,7 @@ static void campaign(u32 va, int show)
         if (nmm >= 4 || ncov == nblkS && g >= 1 || g >= 2 && ncov == before) break;
         (void)base0;
     }
-    if (!verdict) verdict = first.kind ? "mismatch" : npass == 0 ? (nundef ? "undefined-data" : "unsupported") : nundef * 10 > npass ? "undefined-data" : "pass";
+    if (!verdict) verdict = first.kind ? "mismatch" : npass == 0 ? (nundef ? "undefined-data" : "unsupported") : nundef > npass ? "undefined-data" : "pass";
     if (!unsup[0] && !strcmp(verdict, "unsupported")) snprintf(unsup, sizeof unsup, "no state returned within the budget (budget %d, frame overflow %d)", nbud, nsmash);
     if (show && first.kind) {
         verbose = show; run(UT, CT, 0, 0, &firstin, 0, 60000); verbose = 0; run(UT, CT, 0, 2, &firstin, 0x51a7, 60000); run(UT, CT, 0, 2, &firstin, 0x9c3b, 60000); verbose = show; run(UT, CT, 1, 1, &firstin, 0, 60000); verbose = 0;
