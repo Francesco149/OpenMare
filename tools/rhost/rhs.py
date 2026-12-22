@@ -87,6 +87,8 @@ def classify(da, db, va, a, b):
         return "stack-ptr"      # an address in retail's main stack: moves with the size of the frames below it
     if (a ^ b) < 0x100 and a < 0x50000000 and da.is_string(va) and db.is_string(va):
         return "string-byte"    # MSVC6's std::string {allocator (1 byte, never set), pointer, length, capacity}: a stack leftover
+    if va == 0x6DD528 and (a ^ b) < 0x10000:
+        return "string-byte"    # the same in the ini cache's std::map (comparer and allocator, two bytes 0x4bde30 copies from a local nobody sets)
     if (is_det(a) or is_det(b)) and da.is_view_z(va) and db.is_view_z(va):      # an address is no depth
         return "view-z"
     if a in da.handles and b in db.handles:
