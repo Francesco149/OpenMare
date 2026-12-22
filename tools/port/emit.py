@@ -289,7 +289,7 @@ class Fn:
             if n and isinstance(n[0], str) and len(n) >= 3:
                 if n[0] == "var":
                     self.used[n[3]] += 1
-                    if T.k(n[2]) == "arr" and ctx != "idx0":
+                    if (T.k(n[2]) == "arr" or T.k(self.lv[n[3]]["t"]) == "arr" and T.k(n[2]) == "ptr") and ctx != "idx0":
                         esc.add(n[3])
                     return
                 if n[0] == "ref":
@@ -490,7 +490,7 @@ class Fn:
     def round10(v):
         return v % 1000 == 0
 
-    def glob(self, ea, ti):
+    def glob(self, ea, ti, place=False):
         db = self.db
         if ea in db.F:
             self.callees.add(ea)
@@ -506,6 +506,8 @@ class Fn:
             return (n, 16, ("p", 4, 1))
         if ti >= 0 and self.ty.same(ti, gt):
             return (n, 16, self.ty.scalar(ti))
+        if self.ty.k(ti) == "ptr" and not place and (self.ty.k(gt) == "arr" or g.get("str") is not None and self.ty.k(gt) != "ptr"):
+            return ("(%s)&%s" % (self.ty.decl(ti), n), 14, ("p", 4, 1))      # the array itself, not a pointer stored in it
         if self.ty.k(ti) == "arr":
             return ("(*(%s)&%s)" % (self.ty.decl(ti, "(*)") if 0 else self.arrptr(ti), n), 16, self.ty.scalar(ti))
         return ("*(%s)&%s" % (self.pt(ti), n) if self.ty.k(ti) not in ("func",) else n, 14, self.ty.scalar(ti))
@@ -520,8 +522,11 @@ class Fn:
         op, ea, ti = e[0], e[1], e[2]
         ty = self.ty
         nt = ty.scalar(ti)
+        place, self.place = getattr(self, "place", False), False      # under & or left of =: the object, an array does not decay
         if op == "var":
             i = e[3]
+            if ty.k(ti) == "ptr" and ty.k(self.lv[i]["t"]) == "arr" and not place:
+                return ("(%s)&%s" % (ty.decl(ti), self.var(i)), 14, nt)
             t = ty.scalar(self.lv[i]["t"])
             if not ty.same(ti, self.lv[i]["t"]) and ti >= 0 and ty.k(ti) != "arr" and ty.sz(ti) != ty.sz(self.lv[i]["t"]):
                 return ("*(%s)&%s" % (self.pt(ti), self.var(i)), 14, nt)
@@ -534,13 +539,14 @@ class Fn:
             self.issue("inline string")
             return (json.dumps(e[3]), 16, ("p", 4, 1))
         if op == "obj":
-            return self.glob(e[3], ti)
+            return self.glob(e[3], ti, place)
         if op == "cast":
             return self.ecast(e)
         if op == "ref":
             x = e[3]
             if x[0] == "obj" and (x[3] in self.db.F or x[3] in self.db.IMP):
                 return self.glob(x[3], x[2])
+            self.place = True
             t = self.e(x)
             s = "&" + self.p(t, 14)
             if s.startswith("&*(") and s.endswith(")") is False:
@@ -684,6 +690,7 @@ class Fn:
         if x[0] == "call":
             l = (self.helper(x, lhs=True), 15, ty.scalar(x[2]))
         else:
+            self.place = True
             l = self.e(x)
         lt = l[2]
         if op in ("asgsshr", "asgushr", "asgsdiv", "asgudiv", "asgsmod", "asgumod"):

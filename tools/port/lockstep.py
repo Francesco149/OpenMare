@@ -34,7 +34,7 @@ CFLAGS = ("-std=gnu11 -O2 -fwrapv -fno-strict-aliasing -fno-delete-null-pointer-
 XFLAGS = "-w -ffunction-sections -fdata-sections -fno-optimize-sibling-calls -fno-asynchronous-unwind-tables -fmax-errors=0".split()
 PORT_BASE = 0x60000000
 NATIVE = re.compile(r"^_*(ftol|allmul|alldiv|aulldiv|allrem|aullrem|allshl|allshr|aullshr|alloca_probe|chkstk|EH_prolog)$")
-THRU = re.compile(r"^_*(memcpy|memmove|memset|memcmp|strlen|strcpy|strcat|strcmp|strncpy|strncmp|strncat|strchr|strrchr|strstr)$")
+STRFN = re.compile(r"^_*(memcpy|memmove|memset|memcmp|strlen|strcpy|strcat|strcmp|strncpy|strncmp|strncat|strchr|strrchr|strstr)$")
 
 
 def sh(*a, **k):
@@ -189,11 +189,9 @@ def meta():
         ch.sort(key=lambda c: c[0] != va)
         funcs[va] = {"name": r["name"], "chunks": ch, "proto": p}
         L.append("F %x %d %s %s %s" % (va, len(ch), " ".join("%x %x" % tuple(c) for c in ch), pstr(p), r["name"].replace(" ", "_")))
-        if NATIVE.match(r["name"]):
+        if NATIVE.match(r["name"]) or STRFN.match(r["name"]):      # run for real on both sides, not logged
             for c in ch:
                 L.append("N %x %x" % tuple(c))
-        elif THRU.match(r["name"]):
-            L.append("R %x" % va)
         o = va - 0x400000
         if img[o] == 0xe9:
             t = va + 5 + struct.unpack_from("<i", img, o + 1)[0]
@@ -240,6 +238,10 @@ class Src:
                 s = open(os.path.join(d, f), encoding="utf-8").read()
                 if f == "funcs.h":       # a call may do anything to memory and registers, whatever gcc sees of the callee's body
                     s = re.sub(r"^(?=[A-Za-z].*\).*;)", "__attribute__((noipa)) ", s, flags=re.M)
+                for q in re.findall(r'^#include "(\.\./[^"]+)"', s, re.M):      # kb/types.h, from wherever the sources are
+                    k = os.path.join(ROOT, os.path.normpath(os.path.join("src/p3", q)))
+                    s = s.replace('"%s"' % q, '"%s"' % k)
+                    h.update(open(k, "rb").read())
                 p = os.path.join(self.hdr, f)
                 if not os.path.exists(p) or open(p, encoding="utf-8").read() != s:
                     open(p, "w", encoding="utf-8").write(s)
@@ -297,6 +299,8 @@ def compile_unit(src, name, funcs, pre=PRE, g=False):
             if va is not None and va not in bad:
                 bad[va] = m.group(2)[:160]
                 n += 1
+        if not n and "fatal error" in r.stderr or n and not start:
+            sys.exit(r.stderr[-600:])
         if not n:
             for va, _t in funcs:
                 bad.setdefault(va, "compiler: " + r.stderr[-300:])

@@ -42,7 +42,7 @@ static u32 *ltag;                    /* per 64-byte line: the epoch it was fille
 static u8 *pristine;                 /* .data as the exe has it */
 static u32 epoch = 1, newlines_;
 static u32 *sinit;                   /* per stack byte: the epoch it was last written in */
-static u8 *tclass;                   /* per .text byte: 1 = compiler helper that runs natively */
+static u8 *tclass;                   /* per .text byte: 1 = runs for real, on both sides: compiler helpers, the CRT's string and block functions */
 static uc_engine *UF, *UT;           /* fast, tracing */
 static uc_context *CF, *CT;
 static csh CS;
@@ -60,7 +60,7 @@ static Func *F; static int nF; static Site *S; static int nS;
 typedef struct { u32 slot; Proto pr; char name[64]; } Imp;
 static Imp *I; static int nI;
 typedef struct { u32 k; u32 v; } KV;
-static KV *thunk; static int nT; static KV *thru; static int nR; static KV *gk; static int nG;
+static KV *thunk; static int nT; static KV *gk; static int nG;
 static u32 *p2va; static u32 p2n;    /* port entry offset -> va */
 
 static int cmpF(const void *a, const void *b) { u32 x = *(u32 *)a, y = *(u32 *)b; return x < y ? -1 : x > y; }
@@ -95,7 +95,7 @@ static void load(const char *dir)
     char pn[512]; snprintf(pn, sizeof pn, "%s/meta.txt", dir);
     FILE *f = fopen(pn, "r"); if (!f) DIE("no %s", pn);
     char *l = NULL; size_t cap = 0;
-    F = calloc(20000, sizeof *F); S = calloc(120000, sizeof *S); I = calloc(2000, sizeof *I); thunk = calloc(4000, sizeof(KV)); thru = calloc(200, sizeof(KV));
+    F = calloc(20000, sizeof *F); S = calloc(120000, sizeof *S); I = calloc(2000, sizeof *I); thunk = calloc(4000, sizeof(KV));
     gk = calloc(40000, sizeof(KV));
     while (getline(&l, &cap, f) > 0) {
         l[strcspn(l, "\n")] = 0;
@@ -109,12 +109,11 @@ static void load(const char *dir)
         else if (*t == 'S') { Site *q = &S[nS++]; q->ea = strtoul(strsep(&s, " "), 0, 16); q->pr = parproto(&s); }
         else if (*t == 'I') { Imp *q = &I[nI++]; q->slot = strtoul(strsep(&s, " "), 0, 16); q->pr = parproto(&s); snprintf(q->name, sizeof q->name, "%s", s); }
         else if (*t == 'T') { thunk[nT].k = strtoul(strsep(&s, " "), 0, 16); thunk[nT++].v = strtoul(s, 0, 16); }
-        else if (*t == 'R') { thru[nR++].k = strtoul(s, 0, 16); }
         else if (*t == 'N') { u32 a = strtoul(strsep(&s, " "), 0, 16), b = strtoul(s, 0, 16); memset(tclass + a - IMG_LO, 1, b - a); }
         else if (*t == 'G') { gk[nG].k = strtoul(strsep(&s, " "), 0, 16); gk[nG++].v = s[0] == 'p' ? 1 : s[0] == 'f' ? (s[1] == '4' ? 2 : 3) : 0; }
     }
     fclose(f);
-    qsort(F, nF, sizeof *F, cmpF); qsort(S, nS, sizeof *S, cmpF); qsort(thunk, nT, sizeof *thunk, cmpF); qsort(thru, nR, sizeof *thru, cmpF); qsort(gk, nG, sizeof *gk, cmpF);
+    qsort(F, nF, sizeof *F, cmpF); qsort(S, nS, sizeof *S, cmpF); qsort(thunk, nT, sizeof *thunk, cmpF); qsort(gk, nG, sizeof *gk, cmpF);
 }
 static size_t slurp(const char *p, void *d, size_t cap)
 {
@@ -213,7 +212,7 @@ static u32 gen(u64 key, u64 lk, int hint)
     int kind = L && L->kind ? L->kind : hint;
     if (L && L->nk && h % 100 < 45) { v = L->k[h2 % L->nk]; if (kind != F4 && kind != F8H) v += ((h2 >> 8) % 4 == 0) - ((h2 >> 10) % 4 == 0); }
     else switch (kind) {
-    case PTR: v = h % 100 < 90 ? aptr(h2) : h % 100 < 97 ? 0 : generic(h2, h); break;
+    case PTR: v = h % 100 < 93 ? aptr(h2) : 0; break;
     case F4: v = f2b(pickf(h, h2)); break;
     case F8L: v = (u32)d2b(pickf(h, h2) * ((h >> 8) & 1 ? 1.0 : 1.1)); break;
     case F8H: { u32 g = mix(seed ^ (u32)((key - 4) >> 32) * 0x1234567u, (u32)(key - 4)); v = d2b(pickf(g, mix(g, 0x7777)) * ((g >> 8) & 1 ? 1.0 : 1.1)) >> 32; break; }
@@ -250,10 +249,10 @@ static inline void touch(u32 a) { if (ltag[a >> 6] != epoch && !isconst(a)) fill
 static inline void touchn(u32 a, int n) { touch(a); if (((a + n - 1) ^ a) >> 6) touch(a + n - 1); }
 
 /* ---------------------------------------------------------------- the event log of the reference run */
-typedef struct { u32 addr, val, pc; } D;
-typedef struct { u8 frame, arg, sz; u32 off, val; u32 key; } Fx;       /* a callee's write: through argument `arg`, or at `off` */
+typedef struct { u32 addr, val, pc; u8 undef; } D;
+typedef struct { u8 frame, arg, sz, soft; u32 off, val; u32 key; } Fx;       /* a callee's write: through argument `arg`, or at `off` */
 typedef struct {
-    u32 target, site, sp; const Proto *pr; u8 nd, thru, isret, fret;
+    u32 target, site, sp; const Proto *pr; u8 nd, isret, fret;
     u32 d[40]; u32 m[40]; Par *t[40];  /* argument dwords, defined bits, type */
     int s0;                             /* snapshots of frame objects behind pointer arguments */
     u32 eax, edx, ecx, siteidx; double st0;
@@ -279,11 +278,12 @@ static MM mm;
 /* ---------------------------------------------------------------- run state */
 enum { ST_NONE, ST_CALL, ST_BUDGET, ST_WILD, ST_LOG, ST_SMASH, ST_MM, ST_FAULT, ST_UNSUP, ST_OK };
 static Func *fn; static u32 entry;
-static int side, cmpmode, stopr, tracing, verbose; static u32 stoppc; static u64 nblk, budget; static u32 thru_ret, thru_sp, curpc, lastown;
+static int marked;                   /* values retail itself does not define */
+static int side, cmpmode /* 1 compare; 2 retail again with other garbage: mark what changes as undefined */, stopr, tracing, verbose; static u32 stoppc; static u64 nblk, budget; static u32 curpc, lastown;
 static u32 wl[ND], wlpc[ND]; static int nwl;           /* dword addresses written since the last event */
 static char unsup[200];
 static u32 argtop;
-typedef struct { u32 k, gen, v, pc; } Sh;
+typedef struct { u32 k, gen, v, pc; u8 undef; } Sh;
 #define SHN (1 << 18)
 static Sh *sh; static u32 shgen;     /* the reference's memory, on top of the initial contents */
 typedef struct { u32 k, gen; } Hs;
@@ -310,6 +310,7 @@ static int hsadd(u32 a)
 }
 static int infn(u32 a) { for (int i = 0; i < fn->nch; i++) if (a - fn->ch[2 * i] < fn->ch[2 * i + 1] - fn->ch[2 * i]) return 1; return 0; }
 
+static u32 bytesame(u32 a, u32 b) { u32 x = a ^ b, m = 0; for (int i = 0; i < 32; i += 8) if (!(x >> i & 0xff)) m |= 0xffu << i; return m; }
 static int eqv(u32 r, u32 p)         /* the same value as far as the program can tell */
 {
     if (r == p) return 1;
@@ -366,10 +367,6 @@ static void h_block(uc_engine *u, u64 a64, u32 size, void *d)
 {
     u32 a = (u32)a64;
     if (++nblk > budget) { stopr = ST_BUDGET; uc_emu_stop(u); return; }
-    if (thru_ret) {
-        u32 sp; uc_reg_read(u, UC_X86_REG_ESP, &sp);
-        if (a == thru_ret && sp > thru_sp) thru_ret = 0; else return;
-    }
     if (a - STUB < 0x1000) return;
     if (side == 0) {
         if (a - TEXT_LO < TEXT_HI - TEXT_LO) {
@@ -398,19 +395,21 @@ static void sync_ref(Ev *e)
 {
     e->d0 = nd_;
     hsgen++;
-    for (int i = nwl - 1; i >= 0; i--) if (hsadd(wl[i]) && nd_ < ND) dl[nd_++] = (D){wl[i], rd32(wl[i]), wlpc[i]};
+    for (int i = nwl - 1; i >= 0; i--) if (hsadd(wl[i]) && nd_ < ND) dl[nd_++] = (D){wl[i], rd32(wl[i]), wlpc[i], 0};
     e->d1 = nd_; nwl = 0;
     if (nd_ >= ND) stopr = ST_LOG;
 }
 static void sync_cmp(Ev *e, int k)
 {
     int kind = e->isret ? MM_RETMEM : MM_MEM;
-    for (int i = e->d0; i < e->d1; i++) { Sh *s = shget(dl[i].addr, 1); s->v = dl[i].val; s->pc = dl[i].pc; }
+    for (int i = e->d0; i < e->d1; i++) { Sh *s = shget(dl[i].addr, 1); s->v = dl[i].val; s->pc = dl[i].pc; s->undef = dl[i].undef; }
     /* in address order of the reference's first difference: the earliest write that differs is reported */
     for (int i = e->d1 - 1; i >= e->d0 && !mm.kind; i--) {
         touch(dl[i].addr);
         u32 p = rd32(dl[i].addr);
+        if (dl[i].undef) continue;
         if (!eqv(dl[i].val, p)) {
+            if (cmpmode == 2) { dl[i].undef = 1; marked++; continue; }
             setmm(kind, k, dl[i].addr, dl[i].val, p, "[%08x] retail %08x port %08x", dl[i].addr, dl[i].val, p); mm.rpc = dl[i].pc;
             for (int j = nwl - 1; j >= 0; j--) if (wl[j] == dl[i].addr) { mm.ppc = wlpc[j]; break; }
         }
@@ -418,6 +417,7 @@ static void sync_cmp(Ev *e, int k)
     hsgen++;
     for (int i = 0; i < nwl && !mm.kind; i++) if (hsadd(wl[i])) {
         Sh *s = shget(wl[i], 0); u32 r = s ? s->v : init_dword(wl[i]), p = rd32(wl[i]);
+        if (s && s->undef || cmpmode == 2) continue;
         if (!eqv(r, p)) { setmm(kind, k, wl[i], r, p, "[%08x] retail %08x port %08x (written by the port only)", wl[i], r, p); mm.ppc = wlpc[i]; if (s) mm.rpc = s->pc; }
     }
     nwl = 0;
@@ -445,7 +445,6 @@ static u32 objsize(const Ev *e, int k)       /* how much of the frame object beh
 {
     const Par *p = e->t[k];
     u32 n = MAX(p->obj, p->k == 'p' && p->pk != 'v' ? p->psz : 0);
-    n = MAX(n, outsize(e->siteidx, k));
     return MIN(MIN(n, 1024u), ESP0 - e->d[k]);
 }
 static int allinit(u32 a, int n) { for (int i = 0; i < n; i++) if (sinit[a - STK_LO + i] != epoch) return 0; return 1; }
@@ -459,20 +458,21 @@ static void effects(Ev *e)           /* invent what the callee does to memory */
     u32 h = mix(seed ^ 0xfeed, e->siteidx * 64 + occ[e->siteidx & 4095]);
     int on = mix(seed, 0xeff) % 10 < 6, w = 0;
     u32 kb = (e->siteidx & 0x3ffff) << 12;
-#define PUT(fr, ar, of, va_, n) do { if (nfx_ < NFX) fx[nfx_++] = (Fx){fr, ar, n, of, va_, kb | (w << 4 & 0xff00) | MIN(occ[e->siteidx & 4095], 15u) << 4 | (w & 15)}; w++; } while (0)
+#define PUT(fr, ar, of, va_, n) do { if (nfx_ < NFX) fx[nfx_++] = (Fx){fr, ar, n, 0, of, va_, kb | (w << 4 & 0xff00) | MIN(occ[e->siteidx & 4095], 15u) << 4 | (w & 15)}; w++; } while (0)
 #define EKEY() (K_EFF | kb | MIN(occ[e->siteidx & 4095], 15u) << 4 | (w & 15) | (w >> 4 & 15) << 8)
     for (int k = 0; k < e->nd; k++) {
         u32 p = e->d[k]; const Par *t = e->t[k];
         if (e->m[k] != ~0u) continue;
         if (isframe(p) && p < ESP0) {
-            u32 n = objsize(e, k);
-            if (!n || (allinit(p, n) && (mix(h, k) & 1))) continue;
-            if (t->pk == 'c' && n >= 8 && !outsize(e->siteidx, k)) {
+            u32 n = objsize(e, k), n0 = n, x = MIN(outsize(e->siteidx, k), ESP0 - p); int keep = n && allinit(p, n) && (mix(h, k) & 1);
+            n = MAX(n, x); if (!n) continue;
+            if (t->pk == 'c' && n0 >= 8 && !x) {
+                if (keep) continue;
                 u32 len = mix(h, k + 77) % MIN(n - 1, 10u);
                 for (u32 i = 0; i <= len; i++) PUT(1, k, i, i == len ? 0 : "ab1 _x.Z"[mix(h, i) & 7], 1);
                 continue;
             }
-            for (u32 o = 0; o < n; o += 4) { int f8 = t->pk == 'f' && t->psz == 8; PUT(1, k, o, gen(EKEY(), lkey(EKEY()), t->pk == 'p' ? PTR : t->pk == 'f' ? (f8 ? (o & 4 ? F8H : F8L) : F4) : GEN), MIN(4u, n - o)); }
+            for (u32 o = keep ? (n0 + 3) & ~3u : 0; o < n; o += 4) { int f8 = t->pk == 'f' && t->psz == 8; PUT(1, k, o, gen(EKEY(), lkey(EKEY()), t->pk == 'p' ? PTR : t->pk == 'f' ? (f8 ? (o & 4 ? F8H : F8L) : F4) : GEN), MIN(4u, n - o)); if (o >= n0) fx[nfx_ - 1].soft = 1; }
         } else if (on && !isconst(p) && p - ARENA < APAGES * 4096 && t->k != 'f' && !(mix(h, k + 5) % 3)) {
             u32 n = t->k == 'p' && t->pk != 'v' ? MAX(4u, MIN(t->psz, 256u)) : 32;
             if (t->pk == 'i' && t->psz == 4 && k == 0) n = 256;            /* an object nobody gave a type yet */
@@ -487,8 +487,8 @@ static void apply_fx(const Ev *e, const Ev *here)
 {
     for (int i = e->f0; i < e->f1; i++) {
         Fx *x = &fx[i];
-        if (x->frame) { u32 b = here->d[x->arg]; if (isframe(b)) poke(b + x->off, x->val, x->sz); }
-        else { poke(x->off, x->val, x->sz); if (cmpmode) for (u32 w = x->off & ~3u; w < x->off + x->sz; w += 4) { Sh *s = shget(w, 1); s->v = rd32(w); s->pc = 0; } }
+        if (x->frame) { u32 b = here->d[x->arg]; if (isframe(b)) for (int j = 0; j < x->sz; j++) if (!x->soft || sinit[b + x->off + j - STK_LO] != epoch) poke(b + x->off + j, x->val >> 8 * j, 1); }
+        else { poke(x->off, x->val, x->sz); if (cmpmode) for (u32 w = x->off & ~3u; w < x->off + x->sz; w += 4) { Sh *s = shget(w, 1); s->v = rd32(w); s->pc = 0; s->undef = 0; } }
     }
 }
 
@@ -514,11 +514,14 @@ static void frame_objects(Ev *e, int k, int cmp)       /* what pointer arguments
             int at = snap[s].at + i;
             touch(p + i);
             if (!sni[at]) { if (str) break; continue; }
+            if (sni[at] == 2 && str) break;
             int pi = sinit[p - STK_LO + i] == epoch;
             if (!pi) { setmm(MM_UNINIT, k, i, snb[at], M[p + i], "argument %d points at a local whose byte +%d retail has set (%02x) and the port has not", snap[s].arg, i, snb[at]); break; }
+            if (sni[at] == 2) continue;
             if (snb[at] != M[p + i]) {
                 int o = i & ~3; u32 r = 0, q = 0;
                 if (o + 4 <= snap[s].n) { memcpy(&r, snb + snap[s].at + o, 4); q = rd32(p + o); if (eqv(r, q)) { i = o + 3; continue; } }
+                if (cmpmode == 2) { sni[at] = 2; marked++; continue; }
                 setmm(MM_POINTEE, k, i, r, q, "argument %d points at a local that differs at +%d: retail %08x port %08x", snap[s].arg, o, r, q);
             }
             if (str && !snb[at]) break;
@@ -560,18 +563,17 @@ static u32 do_call(uc_engine *u, u32 *r)
     u32 sp = r[4], tgt = canon(stoppc), ra;
     touchn(sp, 4); ra = rd32(sp);
     if (nev >= NEV - 1 && !cmpmode) { stopr = ST_LOG; return 0; }
-    static int kc; if (cmpmode && nblk && kc < 0) kc = 0;
     extern int cmpk; int k = cmpmode ? cmpk : nev;
     Ev tmp, *e = cmpmode ? &tmp : &ev[nev], *ref = &ev[k];
     int pop, special; u32 ea;
     if (!cmpmode) {
         const Proto *pr = proto_of(tgt, ra, &ea, &pop, &special);
         if (!pr) { stopr = ST_UNSUP; snprintf(unsup, sizeof unsup, "no prototype for the call at %x (target %x)", ea, tgt); return 0; }
-        e->pr = pr; e->thru = 0; e->isret = 0; e->target = tgt; e->site = ea; e->siteidx = ea ? ea - TEXT_LO : 0; e->sp = special << 16 | (pop & 0xffff); e->fret = 0;
+        e->pr = pr; e->isret = 0; e->target = tgt; e->site = ea; e->siteidx = ea ? ea - TEXT_LO : 0; e->sp = special << 16 | (pop & 0xffff); e->fret = 0;
     } else {
         if (k >= nev || ref->isret) { setmm(MM_EXTRA, k, 0, 0, tgt, "the port calls %s (%x) where retail calls nothing more", vname(tgt), tgt); mm.ppc = ra; stopr = ST_MM; return 0; }
         if (ref->target != tgt) { setmm(MM_TARGET, k, 0, ref->target, tgt, "retail calls %s (%x), the port %s (%x)", vname(ref->target), ref->target, vname(tgt), tgt); mm.rpc = ref->site; mm.ppc = ra; stopr = ST_MM; return 0; }
-        *e = *ref; special = ref->sp >> 16; pop = side == 0 ? (int)(ref->sp & 0xffff) : special ? 0 : popof(ref->pr);
+        *e = *ref; e->ecx = mix(seed ^ salt, e->siteidx + k); special = ref->sp >> 16; pop = side == 0 ? (int)(ref->sp & 0xffff) : special ? 0 : popof(ref->pr);
     }
     collect(e, e->pr, sp, r[1], r[2], special);
     if (verbose) {
@@ -584,17 +586,12 @@ static u32 do_call(uc_engine *u, u32 *r)
         sync_cmp(ref, k);
         if (mm.kind) { stopr = ST_MM; if (!mm.rpc) mm.rpc = ref->site; if (!mm.ppc) mm.ppc = ra; return 0; }
         for (int i = 0; i < e->nd; i++) if (!eqv(ref->d[i] & ref->m[i], e->d[i] & ref->m[i])) {
-            if (ref->t[i]->k == 'f' && ref->t[i]->sz == 8 && 0) continue;
+            if (cmpmode == 2) { ref->m[i] &= bytesame(ref->d[i], e->d[i]); if (isframe(ref->d[i]) != isframe(e->d[i])) ref->m[i] = 0; marked++; continue; }
             setmm(MM_ARG, k, i, ref->d[i] & ref->m[i], e->d[i] & ref->m[i], "call %d to %s (%x), argument dword %d (%c%d): retail %x port %x", k, vname(tgt), tgt, i, ref->t[i]->k, ref->t[i]->sz, ref->d[i] & ref->m[i], e->d[i] & ref->m[i]);
             break;
         }
         if (!mm.kind) frame_objects(e, k, 1);
         if (mm.kind) { mm.rpc = ref->site; mm.ppc = ra; stopr = ST_MM; return 0; }
-    }
-    if (bfind(thru, nR, sizeof *thru, tgt) && !special) {      /* a string / block function: the real one, on both sides */
-        if (!cmpmode) { e->thru = 1; e->f0 = e->f1 = nfx_; nev++; } else cmpk++;
-        thru_ret = ra; thru_sp = sp;
-        return tgt;
     }
     if (!cmpmode) {
         u32 oc = occ[e->siteidx & 4095]; u64 key = K_RET | (u64)(e->siteidx & 0x3fffff) << 8 | MIN(oc, 15u) << 4;
@@ -604,7 +601,7 @@ static u32 do_call(uc_engine *u, u32 *r)
         if (t->k == 'i' && t->sz < 4) e->eax = (e->eax & ((1u << 8 * t->sz) - 1)) | mix(e->eax, seed) << 8 * t->sz;
         e->fret = t->k == 'f';
         if (e->fret) { u64 b = (u64)gen(key | 3, lkey(key | 2), F8H) << 32 | gen(key | 2, lkey(key | 2), F8L); memcpy(&e->st0, &b, 8); if (t->sz == 4) e->st0 = (float)e->st0; }
-        e->ecx = mix(seed ^ salt, e->siteidx + oc);
+        e->ecx = mix(seed ^ salt, e->siteidx + k);
         effects(e);
         apply_fx(e, e);
         if (tracing) trace_call(e);
@@ -633,7 +630,7 @@ static int run(uc_engine *u, uc_context *c, int sd, int cmp, const Input *in_, u
             else a = a < IMG_HI ? IMG_HI : a < PORT_HI ? PORT_HI : a < STUB + 0x1000 ? STUB + 0x1000 : TEB + 0x1000;
         }
         madvise(ltag, (1ull << 26) * 4, MADV_DONTNEED); }
-    epoch++; cur = in_; seed = in_->seed; salt = slt; side = sd; cmpmode = cmp; budget = bud; nblk = 0; stopr = ST_NONE; thru_ret = 0; nwl = 0; lastown = 0; curpc = 0;
+    epoch++; cur = in_; seed = in_->seed; salt = slt; side = sd; cmpmode = cmp; budget = bud; nblk = 0; stopr = ST_NONE; nwl = 0; lastown = 0; curpc = 0;
     nov = in_->n; memset(ovh, 0, sizeof ovh);
     for (int i = 0; i < nov; i++) { u32 q = mix((u32)in_->ov[i].key, in_->ov[i].key >> 32) & 127; while (ovh[q].key) q = (q + 1) & 127; ovh[q] = in_->ov[i]; ovh[q].key++; }
     mm.kind = 0; mm.rpc = mm.ppc = 0; cmpk = 0;
@@ -686,18 +683,19 @@ static int run(uc_engine *u, uc_context *c, int sd, int cmp, const Input *in_, u
     /* the return */
     out.eax = r[0]; out.edx = r[2]; out.esp = r[4]; out.ebx = r[3]; out.ebp = r[5]; out.esi = r[6]; out.edi = r[7];
     uc_reg_read(u, UC_X86_REG_FPSW, &out.sw); uc_reg_read(u, UC_X86_REG_FPCW, &out.cw); uc_reg_read(u, UC_X86_REG_ST0, out.st0);
-    static u32 reax, redx; static u8 rst[10]; static u16 rcw; static int rtop;
+    static u32 reax, redx, rmask, dmask; static int rfund; static u8 rst[10]; static u16 rcw; static int rtop;
     int top = (8 - (out.sw >> 11 & 7)) & 7;
     if (verbose) vsay("return eax %x edx %x esp %+d x87 depth %d", r[0], r[2], (int)(r[4] - ESP0 - 4), top);
     if (!cmp) {
         Ev *e = &ev[nev]; memset(e, 0, sizeof *e); e->isret = 1; sync_ref(e); e->f0 = e->f1 = nfx_; nev++;
-        reax = r[0]; redx = r[2]; memcpy(rst, out.st0, 10); rcw = out.cw; rtop = top;
+        reax = r[0]; redx = r[2]; memcpy(rst, out.st0, 10); rcw = out.cw; rtop = top; rmask = dmask = ~0u; rfund = 0;
         if (r[4] != ESP0 + 4 + MAX(pr->pop, 0) || r[3] != save0[0] || r[5] != save0[1] || r[6] != save0[2] || r[7] != save0[3]) { snprintf(unsup, sizeof unsup, "retail returns with esp %+d (expected %d) / changed saved registers", (int)(r[4] - ESP0 - 4), pr->pop); return stopr = ST_UNSUP; }
         return ST_OK;
     }
     Ev *e = &ev[cmpk];
     if (!e->isret) { setmm(MM_MISSING, cmpk, 0, e->target, 0, "the port returns, retail goes on to call %s (%x)", vname(e->target), e->target); mm.rpc = e->site; return ST_MM; }
     sync_cmp(e, cmpk);
+    if (cmp == 2) { rmask &= bytesame(reax, r[0]); dmask &= bytesame(redx, r[2]); if (isframe(reax) != isframe(r[0])) rmask = 0; rfund |= !!memcmp(rst, out.st0, 10); marked += rmask != ~0u; return mm.kind ? ST_MM : ST_OK; }
     int want = sd == 0 ? pr->pop : popof(pr);
     if (!mm.kind && sd == 1 && want != MAX(pr->pop, 0) ) setmm(MM_ESP, cmpk, 0, pr->pop, want, "retail pops %d bytes, the port %d", pr->pop, want);
     if (!mm.kind && r[4] != ESP0 + 4 + MAX(want, 0)) setmm(MM_ESP, cmpk, 0, pr->pop, r[4] - ESP0 - 4, "retail pops %d bytes, the port %d", pr->pop, (int)(r[4] - ESP0 - 4));
@@ -705,13 +703,13 @@ static int run(uc_engine *u, uc_context *c, int sd, int cmp, const Input *in_, u
     if (!mm.kind && rcw != out.cw) setmm(MM_X87, cmpk, 0, rcw, out.cw, "control word retail %x port %x", rcw, out.cw);
     if (!mm.kind && rtop != top) setmm(MM_X87, cmpk, 0, rtop, top, "x87 stack depth retail %d port %d", rtop, top);
     if (!mm.kind) switch (pr->ret.k) {
-    case 'f': if (memcmp(rst, out.st0, 10)) { long double a = 0, b = 0; memcpy(&a, rst, 10); memcpy(&b, out.st0, 10); if (!(a != a && b != b)) setmm(MM_RET, cmpk, 0, 0, 0, "st0 retail %.20Lg port %.20Lg", a, b); } break;
+    case 'f': if (!rfund && memcmp(rst, out.st0, 10)) { long double a = 0, b = 0; memcpy(&a, rst, 10); memcpy(&b, out.st0, 10); if (!(a != a && b != b)) setmm(MM_RET, cmpk, 0, 0, 0, "st0 retail %.20Lg port %.20Lg", a, b); } break;
     case 'v': break;
     default: {
-        int n = pr->ret.sz; u32 m = n == 1 ? 0xff : n == 2 ? 0xffff : ~0u;
+        int n = pr->ret.sz; u32 m = rmask & (n == 1 ? 0xff : n == 2 ? 0xffff : ~0u);
         if (pr->ret.k == 's' && n != 1 && n != 2 && n != 4 && n != 8) break;
         if (!eqv(reax & m, r[0] & m)) setmm(MM_RET, cmpk, 0, reax & m, r[0] & m, "retail returns %x, the port %x (%d bytes)", reax & m, r[0] & m, n);
-        else if (n == 8 && !eqv(redx, r[2])) setmm(MM_RET, cmpk, 4, redx, r[2], "retail returns %x in edx, the port %x", redx, r[2]);
+        else if (n == 8 && !eqv(redx & dmask, r[2] & dmask)) setmm(MM_RET, cmpk, 4, redx, r[2], "retail returns %x in edx, the port %x", redx, r[2]);
     } }
     return mm.kind ? ST_MM : ST_OK;
 }
@@ -800,7 +798,7 @@ static int regno(int r, int *off, int *sz)
     *sz = 4; return -1;
 }
 static void learnk(u64 key, int kind) { if ((key & 0xf00000000ull) == K_REG) return; Learn *l = lfind(1, lkey(key), 1); if (l && !l->kind) l->kind = kind; }
-static void learnc(u64 key, u32 v) { Learn *l = lfind(1, lkey(key), 1); if (!l) return; for (int i = 0; i < l->nk; i++) if (l->k[i] == v) return; if (l->nk < 6) l->k[l->nk++] = v; }
+static void learnc(u64 key, u32 v) { if (key == K_REG && fn->pr.cc == 0x80) return; Learn *l = lfind(1, lkey(key), 1); if (!l) return; for (int i = 0; i < l->nk; i++) if (l->k[i] == v) return; if (l->nk < 6) l->k[l->nk++] = v; }
 static u32 effaddr(const cs_x86_op *o, const u32 *r)
 {
     int f, s; u32 a = (u32)o->mem.disp;
@@ -899,7 +897,7 @@ static void fpush(Tn t) { ftop++; FT(0) = t; }
 static void h_code(uc_engine *u, u64 a64, u32 size, void *d)
 {
     u32 a = (u32)a64; curpc = a;
-    if (!tracing || side || thru_ret || a - TEXT_LO >= TEXT_HI - TEXT_LO || !inidx[a - TEXT_LO]) return;
+    if (!tracing || side || a - TEXT_LO >= TEXT_HI - TEXT_LO || !inidx[a - TEXT_LO]) return;
     In *n = &in[inidx[a - TEXT_LO] - 1]; if (n->a != a) return;
     u32 r[9]; getregs(u, r);
     cs_x86_op *o = n->op; Tn t, q; u32 v0 = 0, v1 = 0; int f, s;
@@ -1002,7 +1000,7 @@ static int trace(const Input *i)
 }
 
 /* ---------------------------------------------------------------- one function: the campaign */
-static int nruns, nseeds, npass, nundef, nbud, nsmash, nfault, nmm, nportundef;
+static int nundefp, nruns, nseeds, npass, nundef, nbud, nsmash, nfault, nmm, nportundef;
 static int MAXRUN = 3000, MAXTR = 60;
 static MM first; static Input firstin; static int fdiag;
 typedef struct { Input i; int traced; } Q; static Q *q; static int nq;
@@ -1046,13 +1044,19 @@ static int one(const Input *i, int *newcov)
         else if (!mm.kind) setmm(MM_FAULT, cmpk, 0, 0, 0, "the port stops (%d)", c);
     }
 bad:;
-    MM keep = mm; int newc = covmerge(0);
-    /* does retail itself depend on what nobody defined? */
-    run(UF, CF, 0, 0, i, 0, 4000); covclear();
-    int d = run(UF, CF, 0, 1, i, 0x51a7, 8000);
-    if (d == ST_MM || d == ST_FAULT || d == ST_WILD || d == ST_SMASH) { nundef++; (void)newc; return 0; }
-    run(UF, CF, 1, 1, i, 0x51a7, 100000);
-    int pu = mm.kind != keep.kind || mm.ev != keep.ev || mm.p != keep.p;
+    MM keep = mm;
+    /* does retail itself depend on what nobody defined?  run it again with other garbage and leave out what changes */
+    run(UF, CF, 0, 0, i, 0, 4000); covclear(); marked = 0;
+    int d = run(UF, CF, 0, 2, i, 0x51a7, 8000);
+    if (d == ST_MM || d == ST_SMASH || (r == ST_OK) != (d == ST_OK)) { nundef++; return 0; }
+    if (marked) {
+        run(UF, CF, 0, 2, i, 0x9c3b, 8000);       /* a byte may agree by chance */
+        int c = run(UF, CF, 1, 1, i, 0, 100000);
+        if (c == ST_OK) { npass++; nundefp++; covclear(); run(UF, CF, 0, 0, i, 0, 4000); *newcov = covmerge(1); return 1; }
+        if (mm.kind) keep = mm; else { nundef++; return 0; }
+    }
+    int pu;
+    { Input t = *i; run(UF, CF, 1, 1, &t, 0x51a7, 100000); pu = mm.kind != keep.kind || mm.ev != keep.ev || mm.p != keep.p; }
     if (pu) nportundef++;
     nmm++;
     if (!first.kind || (first.kind == MM_UNINIT && keep.kind != MM_UNINIT)) { first = keep; firstin = *i; fdiag = pu; }
@@ -1063,7 +1067,7 @@ static void jstr(const char *s) { putchar('"'); for (; *s; s++) if (*s == '"' ||
 static void campaign(u32 va, int show)
 {
     fn = func(va);
-    nruns = nseeds = npass = nundef = nbud = nsmash = nfault = nmm = nportundef = 0; first.kind = 0; unsup[0] = 0; kidgen++;
+    nundefp = nruns = nseeds = npass = nundef = nbud = nsmash = nfault = nmm = nportundef = 0; first.kind = 0; unsup[0] = 0; kidgen++;
     if (!fn) { printf("{\"va\":%u,\"verdict\":\"unsupported\",\"why\":\"not in the database\"}\n", va); fflush(stdout); return; }
     analyse();
     memset(learn, 0, sizeof learn); nosz[0] = nosz[1] = 0;
@@ -1101,14 +1105,14 @@ static void campaign(u32 va, int show)
     if (!verdict) verdict = first.kind ? "mismatch" : npass == 0 ? (nundef ? "undefined-data" : "unsupported") : nundef * 10 > npass ? "undefined-data" : "pass";
     if (!unsup[0] && !strcmp(verdict, "unsupported")) snprintf(unsup, sizeof unsup, "no state returned within the budget (budget %d, frame overflow %d)", nbud, nsmash);
     if (show && first.kind) {
-        verbose = 1; run(UT, CT, 0, 0, &firstin, 0, 60000); run(UT, CT, 1, 1, &firstin, 0, 60000); verbose = 0;
+        verbose = 1; run(UT, CT, 0, 0, &firstin, 0, 60000); verbose = 0; run(UT, CT, 0, 2, &firstin, 0x51a7, 60000); run(UT, CT, 0, 2, &firstin, 0x9c3b, 60000); verbose = 1; run(UT, CT, 1, 1, &firstin, 0, 60000); verbose = 0;
         printf("== %s: %s\n", MMN[first.kind], first.txt);
     }
     if (first.kind) {                /* once more with the program counter of every write */
-        run(UT, CT, 0, 0, &firstin, 0, 60000); run(UT, CT, 1, 1, &firstin, 0, 100000);
+        run(UT, CT, 0, 0, &firstin, 0, 60000); run(UT, CT, 0, 2, &firstin, 0x51a7, 60000); run(UT, CT, 0, 2, &firstin, 0x9c3b, 60000); run(UT, CT, 1, 1, &firstin, 0, 100000);
         if (mm.kind == first.kind) { first.rpc = mm.rpc; first.ppc = mm.ppc; }
     }
-    printf("{\"va\":%u,\"verdict\":\"%s\",\"runs\":%d,\"seeds\":%d,\"pass\":%d,\"undef\":%d,\"budget\":%d,\"smash\":%d,\"fault\":%d,\"mm\":%d,\"hit\":%d,\"total\":%d", va, verdict, nruns, nseeds, npass, nundef, nbud, nsmash, nfault, nmm, ncov, nblkS);
+    printf("{\"va\":%u,\"verdict\":\"%s\",\"runs\":%d,\"seeds\":%d,\"pass\":%d,\"undef\":%d,\"undefp\":%d,\"budget\":%d,\"smash\":%d,\"fault\":%d,\"mm\":%d,\"hit\":%d,\"total\":%d", va, verdict, nruns, nseeds, npass, nundef, nundefp, nbud, nsmash, nfault, nmm, ncov, nblkS);
     if (unsup[0] && !strcmp(verdict, "unsupported")) { printf(",\"why\":"); jstr(unsup); }
     if (first.kind) {
         printf(",\"kind\":\"%s\",\"seed\":%u,\"event\":%d,\"portundef\":%d,\"rpc\":%u,\"ppc\":%u,\"text\":", MMN[first.kind], firstin.seed, first.ev, fdiag, first.rpc, first.ppc); jstr(first.txt);
