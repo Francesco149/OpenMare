@@ -193,6 +193,12 @@ def meta():
             for c in ch:
                 L.append("N %x %x" % tuple(c))
         o = va - 0x400000
+        # `push ecx` in a prologue only makes room for a local: push the undefined edx instead, or `this` shows up in what nobody set
+        q = o + (23 if re.match(rb"\x6a\xff\x68....\x64\xa1\0\0\0\0\x50\x64\x89\x25\0\0\0\0", img[o:o + 23], re.S) else 0)
+        for n in range(r["frsize"] // 4):
+            if img[q + n] != 0x51:
+                break
+            L.append("P %x" % (0x400000 + q + n))
         if img[o] == 0xe9:
             t = va + 5 + struct.unpack_from("<i", img, o + 1)[0]
             if t in F and r["size"] <= 8:

@@ -61,6 +61,7 @@ typedef struct { u32 slot; Proto pr; char name[64]; } Imp;
 static Imp *I; static int nI;
 typedef struct { u32 k; u32 v; } KV;
 static KV *thunk; static int nT; static KV *gk; static int nG;
+static u32 pecx[4000]; static int npe;
 static u32 *p2va; static u32 p2n;    /* port entry offset -> va */
 
 static int cmpF(const void *a, const void *b) { u32 x = *(u32 *)a, y = *(u32 *)b; return x < y ? -1 : x > y; }
@@ -110,6 +111,7 @@ static void load(const char *dir)
         else if (*t == 'I') { Imp *q = &I[nI++]; q->slot = strtoul(strsep(&s, " "), 0, 16); q->pr = parproto(&s); snprintf(q->name, sizeof q->name, "%s", s); }
         else if (*t == 'T') { thunk[nT].k = strtoul(strsep(&s, " "), 0, 16); thunk[nT++].v = strtoul(s, 0, 16); }
         else if (*t == 'N') { u32 a = strtoul(strsep(&s, " "), 0, 16), b = strtoul(s, 0, 16); memset(tclass + a - IMG_LO, 1, b - a); }
+        else if (*t == 'P') { if (npe < 4000) pecx[npe++] = strtoul(s, 0, 16); }
         else if (*t == 'G') { gk[nG].k = strtoul(strsep(&s, " "), 0, 16); gk[nG++].v = s[0] == 'p' ? 1 : s[0] == 'f' ? (s[1] == '4' ? 2 : 3) : 0; }
     }
     fclose(f);
@@ -1155,6 +1157,7 @@ int main(int argc, char **argv)
     if (M == MAP_FAILED || ltag == MAP_FAILED) DIE("mmap");
     load(argv[1]);
     char p[600]; snprintf(p, sizeof p, "%s/retail.img", argv[1]); slurp(p, M + IMG_LO, IMG_HI - IMG_LO);
+    for (int i = 0; i < npe; i++) M[pecx[i]] = 0x52;
     pristine = malloc(DATA_HI - DATA_LO); memcpy(pristine, M + DATA_LO, DATA_HI - DATA_LO);
     for (int i = 0; i < nI; i++) wr32(I[i].slot, IMPBASE + 16 * i);
     load_port(argv[2]);

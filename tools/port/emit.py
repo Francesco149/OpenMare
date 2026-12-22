@@ -763,6 +763,10 @@ class Fn:
                 return (nm[i], 16, t[2] if t[2][0] != "f" else ("f", 12, 0))
             return self.val(q)
         a, b = operand(0, x), operand(1, y)
+        if op in ("eq", "ne") or sign is not None:       # an 8 / 16 bit operation: C would promote both sides first, each by its own type
+            sg = sign if sign is not None else ty.scalar((y if x[0] == "num" else x)[2])[2]
+            a = self.narrow(x, a, sg)
+            b = b if op in ("sshr", "ushr") else self.narrow(y, b, sg)
         pa, pb = a[2][0] in ("p", "a", "fn"), b[2][0] in ("p", "a", "fn")
         cmp = op in ("eq", "ne") or prec == 10
         res = None
@@ -826,7 +830,7 @@ class Fn:
         if nt[0] == "i" and nt[1] == 8 and res[0] == "i" and res[1] == 4 and op in ("mul", "add", "sub"):
             a = ("(%sint64_t)%s" % ("u" if a[2][2] else "", self.p(a, 14)), 14, ("i", 8, a[2][2]))
             res = ("i", 8, nt[2])
-        noassoc = op not in ("add", "mul", "band", "bor", "xor")
+        noassoc = op not in ("add", "mul", "band", "bor", "xor") or y[0] != op
         s = "%s %s %s" % (self.p(a, prec if prec not in (6, 7, 8, 9, 10, 11) or a[1] == prec and prec in (6, 7, 8) else prec + 1),
                           c, self.p(b, prec + 1 if noassoc or b[1] != prec else prec))
         if prec in (6, 7, 8):     # & ^ | : parenthesise anything but themselves and unary / postfix
@@ -834,6 +838,19 @@ class Fn:
         if pre:
             return ("({ %s %s; })" % (" ".join(pre), s), 16, res)
         return (s, prec, res)
+
+    def narrow(self, q, t, sign):
+        """operand t of tree node q, whose type is narrower than an int, as a value of that width and the operator's signedness"""
+        k = self.ty.scalar(q[2])
+        if k[0] != "i" or k[1] >= 4 or t[2][0] != "i":
+            return t
+        if q[0] == "num":
+            v = q[3] & ((1 << 8 * k[1]) - 1)
+            v -= (1 << 8 * k[1]) if not sign and v >> (8 * k[1] - 1) else 0
+            return (str(v), 16 if v >= 0 else 14, INT)
+        if t[2] == ("i", k[1], sign):
+            return t
+        return ("(%sint%d_t)%s" % ("u" if sign else "", 8 * k[1], self.p(t, 14)), 14, ("i", k[1], sign))
 
     # ---- calls
     def call(self, e):
