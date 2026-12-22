@@ -8,21 +8,9 @@ range	module	name	kind	proposal
 55acb4-55ad90	p3	-	data	no code: the index table of a two-level switch, read by generated C; the product maps .text as data without the right to execute
 62b810-62b860	p3	-	data	no code: the index table of a two-level switch, read by generated C; the product maps .text as data without the right to execute
 639bf6	p3	_srand	rhost	generated already: rhost replaces it itself (frame boundary, pinned seed, hash of addresses)
-639c28	p3	__ftol	machine	not needed: only retail machine code calls it; goes with the last function of this list
-63ca98	p3	__EH_prolog	machine	not needed: only retail machine code calls it; goes with 0x654153
-63f485	p3	__input	export	generated once __cfltcvt_tab has a type (export-asks)
-642234	p3	__output	export	generated once __cfltcvt_tab has a type (export-asks)
-642cb1	p3	__woutput	export	generated once __cfltcvt_tab has a type (export-asks)
 64ee5f	p3	f_64ee5f	rhost	generated already: rhost replaces it itself (frame boundary, pinned seed, hash of addresses)
 64ee91	p3	f_64ee91	rhost	generated already: rhost replaces it itself (frame boundary, pinned seed, hash of addresses)
 64eec4	p3	f_64eec4	rhost	generated already: rhost replaces it itself (frame boundary, pinned seed, hash of addresses)
 64ef14	p3	f_64ef14	rhost	generated already: rhost replaces it itself (frame boundary, pinned seed, hash of addresses)
-654153	p3	_AfxThreadEntry	export	generated: the trees of 2026-12-22 15:09 lost the argument of the thread function (export-asks)
-503429a	sgl	__output	export	generated once __cfltcvt_tab has a type (export-asks)
 508d000-508d0c8	sgl	-	data	no code: the arguments and scratch of the blitters, at the start of ASSEG
 5099534-5099538	sgl	-	data	no code: the alignment of text, a variable the hand-written text drawer left in ASSEG; the drawer itself has no caller
-51433d0	aim	sub_100033D0	export	generated once its call types are right (held back: register arguments / popped bytes / jump table)
-5143970	aim	sub_10003970	export	generated once its call types are right (held back: register arguments / popped bytes / jump table)
-514d660	aim	sub_1000D660	export	generated once its call types are right (held back: register arguments / popped bytes / jump table)
-514d860	aim	sub_1000D860	export	generated once its call types are right (held back: register arguments / popped bytes / jump table)
-5151d50	aim	__alloca_probe	machine	not needed: only retail machine code calls it; goes with the last function of this list
