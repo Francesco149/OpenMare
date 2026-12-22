@@ -2,7 +2,7 @@
 
 > **DERIVED FILE** — `python3 tools/gen_port_ledger.py` (the pre-commit hook runs it). Do not edit.
 
-**Emitted: 7063 of 7112 engine functions. Clean in shadow: 1308 (9.0 % of the code bytes), diverged: 24. Clean under replace: 2740. Passing in the emulator: 3508 (9.4 %).**
+**Emitted: 7063 of 7112 engine functions. Clean in shadow: 1308 (9.0 % of the code bytes), diverged: 21. Clean under replace: 2740. Passing in the emulator: 3508 (9.4 %).**
 
 ## The generated port (`Patrician3.exe`, engine = below 0x630000)
 
@@ -16,9 +16,9 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 | held back: retail's code runs | 49 | 126,218 | 5.7 % |
 | no syntax tree from the decompiler | 0 | 0 | 0.0 % |
 | reached by the corpus (retail coverage) | 4428 | 1,840,839 | 83.0 % |
-| compared with retail in shadow | 1332 | 226,055 | 10.2 % |
+| compared with retail in shadow | 1329 | 223,660 | 10.1 % |
 | … clean | 1308 | 199,674 | 9.0 % |
-| … diverged | 24 | 26,381 | 1.2 % |
+| … diverged | 21 | 23,986 | 1.1 % |
 | reached in shadow, never compared | 164 | 36,914 | 1.7 % |
 | clean under replace | 2740 | 735,817 | 33.2 % |
 | passes in the emulator (lockstep) | 3508 | 207,928 | 9.4 % |
@@ -30,15 +30,15 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 
 Coverage did not trap 833 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 1575, replace 0, emulator 3517.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 1578, replace 0, emulator 3517.
 
 | other code (not in the numbers above) | functions | code bytes | emitted | compared in shadow | … clean | clean under replace |
 |---|---:|---:|---:|---:|---:|---:|
 | static MFC / STL / CRT tail of the exe (from 0x630000) | 1621 | 172,088 | | | | |
-| ddraw_Dll.dll (SGL renderer) | 2911 | 344,295 | 2721 | 252 | 251 | 388 |
-| Archiver.dll | 895 | 81,417 | 863 | 104 | 104 | 125 |
-| AIM.dll | 466 | 89,102 | 412 | 63 | 63 | 63 |
-| Vto.dll | 724 | 69,142 | 693 | 2 | 2 | 3 |
+| ddraw_Dll.dll (SGL renderer) | 2911 | 344,295 | 1270 | 252 | 251 | 388 |
+| Archiver.dll | 895 | 81,417 | 228 | 104 | 104 | 125 |
+| AIM.dll | 466 | 89,102 | 235 | 63 | 63 | 63 |
+| Vto.dll | 724 | 69,142 | 14 | 2 | 2 | 3 |
 
 Hand-written modules in `src/`: 456 engine functions referenced (406 in a module with a host test):
 hand-written, verified where `rhost.py` has a hook, superseded function by function.

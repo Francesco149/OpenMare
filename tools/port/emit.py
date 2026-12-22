@@ -939,6 +939,8 @@ class Fn:
             self.issue("inline string")
             return (json.dumps(e[3]), 16, ("p", 4, 1))
         if op == "obj":
+            if not place and ty.k(ti) == "ptr" and ty.k(ty.T[ti]["to"]) == "func" and self.db.in_code(e[3]) and e[3] not in self.db.F and e[3] not in self.db.IMP:
+                return ("(%s)0x%x" % (ty.decl(ti), e[3]), 14, nt)       # `push offset loc_..`: code without a function of its own, not a pointer kept there
             return self.glob(e[3], ti, place)
         if op == "cast":
             return self.ecast(e)
@@ -1961,8 +1963,9 @@ def main():
     db.trial = bool(a.out)           # a run into another directory leaves the shared report alone
     outdir = a.out or os.path.join(ROOT, "src", a.target)
     manual = set()
-    md = os.path.join(outdir, "manual")
-    if os.path.isdir(md):
+    for md in {os.path.join(outdir, "manual"), os.path.join(ROOT, "src", "p3", "manual")}:      # a DLL's hand-written functions are kept there too
+        if not os.path.isdir(md):
+            continue
         for fn in os.listdir(md):
             if fn.endswith(".c"):
                 manual |= {int(x, 16) for x in re.findall(r"^PORT_MANUAL\(0x([0-9a-fA-F]+)\)", open(os.path.join(md, fn)).read(), re.M)}

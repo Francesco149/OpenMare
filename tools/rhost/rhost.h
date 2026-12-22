@@ -79,7 +79,7 @@ typedef struct {
     const char *coverage;
     const char *hooks;          /* hook spec, see rh_hooks.c */
     const char *port;           /* --port SPEC, see rh_port.c (default: <rundir>\port.txt) */
-    int standalone, survey; uint32_t survey_cap;   /* rh_sa.c */
+    int standalone, survey; uint32_t survey_cap; const char *sa_keep;   /* rh_sa.c */
     const char *oracle;         /* --oracle NAME[:N]: call a retail function directly on N crafted inputs (rh_hooks.c) */
     uint32_t watch[16]; int n_watch;   /* dwords appended to each status line */
     uint32_t creep_after;       /* timeGetTime calls without a Sleep before the clock creeps 1 ms */

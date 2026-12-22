@@ -10,9 +10,9 @@
 | held back: retail's code runs | 49 | 126,218 | 5.7 % |
 | no syntax tree from the decompiler | 0 | 0 | 0.0 % |
 | reached by the corpus (retail coverage) | 4428 | 1,840,839 | 83.0 % |
-| compared with retail in shadow | 1332 | 226,055 | 10.2 % |
+| compared with retail in shadow | 1329 | 223,660 | 10.1 % |
 | … clean | 1308 | 199,674 | 9.0 % |
-| … diverged | 24 | 26,381 | 1.2 % |
+| … diverged | 21 | 23,986 | 1.1 % |
 | reached in shadow, never compared | 164 | 36,914 | 1.7 % |
 | clean under replace | 2740 | 735,817 | 33.2 % |
 | passes in the emulator (lockstep) | 3508 | 207,928 | 9.4 % |
@@ -24,15 +24,15 @@
 
 Coverage did not trap 833 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 1575, replace 0, emulator 3517.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 1578, replace 0, emulator 3517.
 
 | other code (not in the numbers above) | functions | code bytes | emitted | compared in shadow | … clean | clean under replace |
 |---|---:|---:|---:|---:|---:|---:|
 | static MFC / STL / CRT tail of the exe (from 0x630000) | 1621 | 172,088 | | | | |
-| ddraw_Dll.dll (SGL renderer) | 2911 | 344,295 | 2721 | 252 | 251 | 388 |
-| Archiver.dll | 895 | 81,417 | 863 | 104 | 104 | 125 |
-| AIM.dll | 466 | 89,102 | 412 | 63 | 63 | 63 |
-| Vto.dll | 724 | 69,142 | 693 | 2 | 2 | 3 |
+| ddraw_Dll.dll (SGL renderer) | 2911 | 344,295 | 1270 | 252 | 251 | 388 |
+| Archiver.dll | 895 | 81,417 | 228 | 104 | 104 | 125 |
+| AIM.dll | 466 | 89,102 | 235 | 63 | 63 | 63 |
+| Vto.dll | 724 | 69,142 | 14 | 2 | 2 | 3 |
 
 ## By module (`kb/modules.tsv`)
 
@@ -130,8 +130,8 @@ Counts of functions; KB = code bytes / 1000.
 | econ_price | 6 | 18 | 18 | 0 | 14 | 2 | 2 | 0 | 8 | 11 | 15 | 15 | 6 |
 | game_world | 20 | 57 | 57 | 0 | 35 | 5 | 5 | 0 | 24 | 18 | 55 | 55 | 34 |
 | merchant_known_towns | 4 | 30 | 30 | 0 | 24 | 4 | 4 | 0 | 18 | 16 | 28 | 28 | 0 |
-| op_handlers | 58 | 185 | 185 | 0 | 92 | 7 | 5 | 2 | 29 | 38 | 132 | 132 | 1 |
-| net_queue | 23 | 55 | 55 | 0 | 35 | 11 | 9 | 2 | 27 | 22 | 52 | 52 | 18 |
+| op_handlers | 58 | 185 | 185 | 0 | 92 | 5 | 5 | 0 | 29 | 38 | 132 | 132 | 1 |
+| net_queue | 23 | 55 | 55 | 0 | 35 | 10 | 9 | 1 | 27 | 22 | 52 | 52 | 18 |
 | save_game | 10 | 36 | 36 | 0 | 14 | 6 | 6 | 0 | 13 | 15 | 30 | 30 | 15 |
 | archive_file | 8 | 43 | 43 | 0 | 34 | 16 | 16 | 0 | 34 | 26 | 36 | 36 | 7 |
 | sprite_base | 12 | 97 | 97 | 0 | 75 | 36 | 36 | 0 | 59 | 63 | 81 | 81 | 24 |
@@ -175,7 +175,7 @@ Counts of functions; KB = code bytes / 1000.
 | siege | 31 | 28 | 27 | 1 | 25 | 0 | 0 | 0 | 0 | 6 | 26 | 26 | 14 |
 | siege_paths | 5 | 3 | 3 | 0 | 3 | 0 | 0 | 0 | 0 | 0 | 3 | 3 | 2 |
 
-## Diverged in shadow (24)
+## Diverged in shadow (21)
 
 | va | function | module | class |
 |---|---|---|---|
@@ -193,9 +193,6 @@ Counts of functions; KB = code bytes / 1000.
 | 4bddf0 | ini_files_static_init | app_window | state |
 | 4be680 | ini_parse_file | app_window | state |
 | 4c1230 | gfx_font_load | gfx_font | state |
-| 53f8b0 | op_diet_schedule | op_handlers | state |
-| 5434e0 | op_world_reset | op_handlers | state |
-| 544e50 | new_game_submit_ops | net_queue | state |
 | 545f50 | town_new_buildings | net_queue | crash |
 | 585900 | sprite_overlays_step | gfx_frame_sets | ret |
 | 58f4e0 | town_view_update_weather | ui_town_view | state |
