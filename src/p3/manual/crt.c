@@ -36,6 +36,8 @@ PORT_MANUAL(0x50314bc)   /* crt_msize_sgl */
 PORT_MANUAL(0x510866c)   /* crt_msize_archiver */
 PORT_MANUAL(0x5183d6c)   /* crt_msize_vto */
 PORT_MANUAL(0x63e093)   /* crt_threadstartex */
+PORT_MANUAL(0x63aac5)   /* crt_purecall */
+PORT_MANUAL(0x520f730)   /* crt_terminate_schnell */
 
 /* memcpy and memmove are one routine in this runtime: overlapping blocks are copied as if through a buffer */
 void *crt_memcpy(void *d, const void *s, uint32_t n) { return __builtin_memmove(d, s, n); }
@@ -141,3 +143,14 @@ COPY_CTOR(5031805)
 COPY_DTOR(639da8)
 COPY_DTOR(5031887)
 COPY_DTOR(515120d)
+
+/* _purecall, in the empty slots of the exe's abstract classes: runtime error R6025 */
+void crt_purecall(void) { ((void (*)(int32_t))0x63ca4f)(25); }
+
+/* terminate(): the handler set for this thread, then abort().  Retail's __try around the handler only swallows what goes wrong in it, before the same abort() */
+void crt_terminate_schnell(void)
+{
+    void (*h)(void) = AT(void (*)(void), ((int32_t (*)(void))0x520d240)() + 0x60);
+    if (h) h();
+    ((void (*)(void))0x5217e70)();
+}

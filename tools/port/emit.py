@@ -2102,7 +2102,7 @@ class Fn:
         L += ["    %s = (int32_t)%s%s;" % (x.place(t[0]), self.var(t[1]), " + %d" % t[2] if len(t) > 2 and t[2] else "") for t in x.start]
         if x.info.catches:
             L += ["    if (EH_LANDED(EH_BP + EH_TOP_%s)) {" % n, "        switch (eh_%s(((struct eh_top *)(EH_BP + EH_TOP_%s))->block, EH_BP)) {" % (n, n)]
-            L += ["        case %#x: %s%s" % (a, x.extra[a], " goto eh_%x;" % a if x.where[a] else "") for a in x.conts if a in x.where] + ["        }", "        eh_lost();", "    }"]
+            L += ["        case %#x: %s" % (a, " ".join(filter(None, [x.extra[a], "goto eh_%x;" % a if x.where[a] else ""]))) for a in x.conts if a in x.where] + ["        }", "        eh_lost();", "    }"]
         return L
 
     def cluster(self, c, run, end, isarg):

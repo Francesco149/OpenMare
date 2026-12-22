@@ -113,3 +113,9 @@ void audit_process(const char *when)
     out("process %s: executable: this program %u, retail's code ranges (INT3 + jumps) %u, retail's data %u, system and third-party DLLs %u, no module %u (writable as well: %u)\n",
         when, own, retail, data, loaded, loose, rwx);
 }
+
+/* tried, not asked: product.c puts three bytes of its own into a data page and calls them */
+void audit_dep(int faults)
+{
+    out("data pages execute: %s\n", faults ? "no (tried: the call faults)" : "YES on this system: the lists above say what is marked executable, not what could run");
+}

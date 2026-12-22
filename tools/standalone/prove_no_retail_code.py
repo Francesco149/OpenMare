@@ -31,7 +31,9 @@ CODE = 0x20000020
 STORES = re.compile(rb"(?:\xC7\x05.{8}|\x66\xC7\x05.{6}|\xC6\x05.{5})+", re.S)      # mov [address], constant: one encoding, whoever compiles `x = 5` for an x at a given address
 # addresses of code in the port's source that no jump stands behind: (pattern of the line, reason)
 KNOWN = [
-    (r"RtlUnwind\(|fr1\.v13\[[38]\] = |savedregsa = ", "C++ exceptions and __except: retail's frames are not reproduced; reached only when something throws (docs/standalone.md, gaps)"),
+    (r"case 0x[0-9a-f]+: (return eh_[0-9a-f]+_[0-9a-f]+\(ebp\);|goto eh_|return\b|eh_n->state = |v3 = EH_M)|^    return 0x[0-9a-f]+;$|^    eax = 0x[0-9a-f]+;$",
+     "C++ exceptions: the names the compiler's tables give an unwind step or a catch block, and where it goes on; each is a function or a label of ours (tools/port/eh.py)"),
+    (r"RtlUnwind\(|fr1\.v13\[[38]\] = |savedregsa = ", "retail's own frame handling (__CxxFrameHandler and its helpers), which no frame of the port names"),
     (r"\(int32_t \(STDCALL \*\)\(void\)\)0x", "a leftover register the tree returns: the address of an exception frame's handler, never called"),
     (r"#define raise_exc", "the C runtime raises a floating point exception: only when the control word unmasks one, which the game never does"),
     (r"FNPTR\(f_5228454", "SchnellTransfer: MFC's writer for a debug heap dump, which nobody asks for"),
