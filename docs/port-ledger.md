@@ -6,16 +6,16 @@
 | | functions | code bytes | of the bytes |
 |---|---:|---:|---:|
 | engine functions | 7232 | 2,250,461 | 100.0 % |
-| emitted as C | 7110 | 2,217,723 | 98.5 % |
-| held back: retail's code runs | 122 | 32,738 | 1.5 % |
+| emitted as C | 7224 | 2,249,013 | 99.9 % |
+| held back: retail's code runs | 8 | 1,448 | 0.1 % |
 | no syntax tree from the decompiler | 0 | 0 | 0.0 % |
 | reached by the corpus (retail coverage) | 4515 | 1,870,305 | 83.1 % |
 | compared with retail in shadow | 1295 | 177,970 | 7.9 % |
 | … clean | 1282 | 165,015 | 7.3 % |
 | … diverged | 13 | 12,955 | 0.6 % |
 | reached in shadow, never compared | 162 | 23,519 | 1.0 % |
-| clean under replace | 4337 | 1,704,458 | 75.7 % |
-| passes in the emulator (lockstep) | 6795 | 1,843,487 | 81.9 % |
+| clean under replace | 4411 | 1,700,737 | 75.6 % |
+| passes in the emulator (lockstep) | 6903 | 1,844,243 | 81.9 % |
 | mismatches in the emulator | 84 | 147,604 | 6.6 % |
 | unsupported by the emulator | 75 | 118,366 | 5.3 % |
 | named in kb/ | 5861 | 2,032,101 | 90.3 % |
@@ -24,7 +24,7 @@
 
 Coverage did not trap 849 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 1615, replace 80, emulator 257.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 1615, replace 6, emulator 149.
 
 | other code (not in the numbers above) | functions | code bytes | emitted | compared in shadow | … clean | clean under replace |
 |---|---:|---:|---:|---:|---:|---:|
@@ -107,7 +107,7 @@ Counts of functions; KB = code bytes / 1000.
 | sched_events_town | 18 | 27 | 27 | 0 | 20 | 2 | 2 | 0 | 20 | 24 | 24 | 24 | 6 |
 | sched_events_siege | 20 | 20 | 20 | 0 | 15 | 0 | 0 | 0 | 14 | 20 | 18 | 18 | 2 |
 | sched_events_merchant | 33 | 32 | 32 | 0 | 29 | 0 | 0 | 0 | 16 | 32 | 31 | 31 | 6 |
-| mission_script | 24 | 1 | 1 | 0 | 1 | 0 | 0 | 0 | 1 | 1 | 1 | 1 | 0 |
+| mission_script | 24 | 1 | 1 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 1 | 1 | 0 |
 | sched_chain | 3 | 44 | 44 | 0 | 28 | 9 | 9 | 0 | 23 | 44 | 15 | 15 | 22 |
 | merchant | 21 | 82 | 82 | 0 | 71 | 9 | 9 | 0 | 58 | 80 | 73 | 73 | 64 |
 | town_map | 18 | 41 | 41 | 0 | 36 | 3 | 3 | 0 | 32 | 40 | 9 | 9 | 0 |
@@ -123,7 +123,7 @@ Counts of functions; KB = code bytes / 1000.
 | ship_ai | 7 | 27 | 27 | 0 | 26 | 9 | 9 | 0 | 24 | 27 | 23 | 23 | 17 |
 | letter_rec | 1 | 8 | 8 | 0 | 8 | 1 | 1 | 0 | 8 | 8 | 8 | 8 | 5 |
 | town | 16 | 46 | 46 | 0 | 36 | 8 | 8 | 0 | 33 | 45 | 40 | 40 | 25 |
-| town_buildings | 28 | 50 | 50 | 0 | 40 | 4 | 4 | 0 | 33 | 47 | 47 | 47 | 31 |
+| town_buildings | 28 | 50 | 50 | 0 | 40 | 4 | 4 | 0 | 32 | 46 | 47 | 47 | 31 |
 | town_tavern | 16 | 48 | 48 | 0 | 44 | 13 | 13 | 0 | 41 | 45 | 42 | 42 | 34 |
 | town_shipyard | 7 | 21 | 21 | 0 | 18 | 4 | 4 | 0 | 18 | 20 | 19 | 19 | 17 |
 | expedition | 9 | 17 | 17 | 0 | 14 | 0 | 0 | 0 | 14 | 17 | 16 | 16 | 0 |
@@ -135,8 +135,8 @@ Counts of functions; KB = code bytes / 1000.
 | save_game | 10 | 36 | 36 | 0 | 14 | 6 | 6 | 0 | 16 | 36 | 30 | 30 | 15 |
 | archive_file | 8 | 43 | 43 | 0 | 34 | 14 | 14 | 0 | 34 | 43 | 36 | 36 | 7 |
 | sprite_base | 12 | 97 | 97 | 0 | 75 | 36 | 36 | 0 | 78 | 96 | 81 | 81 | 24 |
-| sprite_buildings_a | 23 | 268 | 268 | 0 | 178 | 66 | 66 | 0 | 203 | 267 | 228 | 228 | 65 |
-| creature_base | 13 | 78 | 78 | 0 | 59 | 26 | 26 | 0 | 59 | 77 | 60 | 60 | 13 |
+| sprite_buildings_a | 23 | 268 | 268 | 0 | 178 | 66 | 66 | 0 | 201 | 265 | 228 | 228 | 65 |
+| creature_base | 13 | 78 | 78 | 0 | 59 | 26 | 26 | 0 | 58 | 76 | 60 | 60 | 13 |
 | creature_walker | 26 | 59 | 59 | 0 | 40 | 8 | 8 | 0 | 40 | 55 | 49 | 49 | 7 |
 | creatures_a | 47 | 328 | 328 | 0 | 208 | 61 | 61 | 0 | 218 | 326 | 305 | 305 | 93 |
 | creatures_j | 29 | 213 | 213 | 0 | 114 | 26 | 26 | 0 | 131 | 211 | 194 | 194 | 64 |
@@ -172,12 +172,12 @@ Counts of functions; KB = code bytes / 1000.
 | ship_view | 24 | 29 | 29 | 0 | 22 | 6 | 6 | 0 | 22 | 29 | 27 | 27 | 7 |
 | battle_unit | 34 | 37 | 37 | 0 | 29 | 4 | 4 | 0 | 29 | 35 | 35 | 35 | 21 |
 | battle_unit_move | 25 | 18 | 18 | 0 | 16 | 3 | 3 | 0 | 15 | 16 | 16 | 16 | 4 |
-| siege | 31 | 28 | 28 | 0 | 25 | 0 | 0 | 0 | 25 | 28 | 26 | 26 | 14 |
-| siege_paths | 17 | 26 | 3 | 23 | 24 | 0 | 0 | 0 | 3 | 3 | 24 | 24 | 11 |
-| town_side | 13 | 41 | 0 | 41 | 28 | 0 | 0 | 0 | 0 | 0 | 32 | 32 | 30 |
-| ui_tutorial | 6 | 29 | 0 | 29 | 19 | 0 | 0 | 0 | 0 | 0 | 24 | 24 | 7 |
-| archive_codec | 2 | 10 | 2 | 8 | 7 | 1 | 1 | 0 | 1 | 0 | 8 | 8 | 0 |
-| library_glue | 0 | 17 | 0 | 17 | 12 | 0 | 0 | 0 | 0 | 0 | 15 | 15 | 0 |
+| siege | 31 | 28 | 28 | 0 | 25 | 0 | 0 | 0 | 24 | 27 | 26 | 26 | 14 |
+| siege_paths | 17 | 26 | 26 | 0 | 24 | 0 | 0 | 0 | 24 | 26 | 24 | 24 | 11 |
+| town_side | 13 | 41 | 41 | 0 | 28 | 0 | 0 | 0 | 25 | 41 | 32 | 32 | 30 |
+| ui_tutorial | 6 | 29 | 29 | 0 | 19 | 0 | 0 | 0 | 20 | 29 | 24 | 24 | 7 |
+| archive_codec | 2 | 10 | 6 | 4 | 7 | 1 | 1 | 0 | 3 | 4 | 8 | 8 | 0 |
+| library_glue | 0 | 17 | 17 | 0 | 12 | 0 | 0 | 0 | 12 | 17 | 15 | 15 | 0 |
 
 ## Diverged in shadow (13)
 
@@ -197,7 +197,7 @@ Counts of functions; KB = code bytes / 1000.
 | 59fdc0 | ui_menu_bath_draw | ui_menus_a | ret |
 | 5b2a20 | ui_bank_open | ui_bank | state |
 
-## Not emitted (122)
+## Not emitted (8)
 
 | va | function | module | why |
 |---|---|---|---|
@@ -205,121 +205,7 @@ Counts of functions; KB = code bytes / 1000.
 | 43f290 | sub_43F290 | ui_menu_screens | held back |
 | 4bd200 | sub_4BD200 | engine_boot | held back |
 | 4bd230 | sub_4BD230 | engine_boot | held back |
-| 630640 | siege_find_retreat_tile | siege_paths | held back |
-| 630760 | siege_distance_to_camp | siege_paths | held back |
-| 6307b0 | siege_spawn_watch | siege_paths | held back |
-| 630a30 | siege_forget_gate_sprite | siege_paths | held back |
-| 630a80 | siege_create_gate_sprites | siege_paths | held back |
-| 630c40 | siege_influence_at_least | siege_paths | held back |
-| 630cc0 | siege_influence_add | siege_paths | held back |
-| 630d40 | siege_influence_sub | siege_paths | held back |
-| 630dc0 | siege_place_guard | siege_paths | held back |
-| 631120 | siege_place_watch | siege_paths | held back |
-| 6311e0 | siege_spawn_shooters | siege_paths | held back |
-| 631730 | siege_find_rally_points | siege_paths | held back |
-| 631940 | siege_tile_is_type24 | siege_paths | held back |
-| 6319d0 | siege_distance_to_ram | siege_paths | held back |
-| 631a50 | siege_view_tick | siege_paths | held back |
-| 632690 | siege_get_guard_value | siege_paths | held back |
-| 6326e0 | siege_get_gate_value | siege_paths | held back |
-| 632780 | siege_set_gate_tiles | siege_paths | held back |
-| 6329a0 | sub_6329A0 | siege_paths | held back |
-| 6329f0 | sub_6329F0 | siege_paths | held back |
-| 632a20 | siege_field_push_neighbours | siege_paths | held back |
-| 632e90 | siege_field_pop | siege_paths | held back |
-| 633060 | siege_field_step | siege_paths | held back |
-| 6334b0 | town_side_ctor | town_side | held back |
-| 633520 | town_side_dtor | town_side | held back |
-| 633530 | town_side_save_size | town_side | held back |
-| 6335a0 | town_side_save_write | town_side | held back |
-| 633730 | town_side_save_read | town_side | held back |
-| 6339c0 | town_side_reset | town_side | held back |
-| 633a90 | town_side_tick | town_side | held back |
-| 633ae0 | ?getLastChar@pDNameNode@@UBEDXZ | town_side | held back |
-| 633af0 | town_side_start_siege | town_side | held back |
-| 633db0 | town_side_plunder | town_side | held back |
-| 634660 | town_side_buy_off_siege | town_side | held back |
-| 634870 | sub_634870 | town_side | held back |
-| 6348e0 | prince_add_present | town_side | held back |
-| 634970 | sub_634970 | town_side | held back |
-| 6349f0 | prince_daily_tick | town_side | held back |
-| 634c50 | prince_reset_mood | town_side | held back |
-| 634d50 | sub_634D50 | town_side | held back |
-| 634d80 | town_side_remove_fighter | town_side | held back |
-| 635040 | prince_on_home_change | town_side | held back |
-| 635120 | sub_635120 | town_side | held back |
-| 635170 | prince_init | town_side | held back |
-| 635220 | prince_choose_goods | town_side | held back |
-| 635420 | sub_635420 | town_side | held back |
-| 635440 | prince_run_agreements | town_side | held back |
-| 635660 | prince_get_decree_good | town_side | held back |
-| 6356d0 | prince_add_agreement | town_side | held back |
-| 635740 | prince_buy_surplus | town_side | held back |
-| 6358a0 | town_side_clear_fighters | town_side | held back |
-| 635990 | prince_sell_goods | town_side | held back |
-| 635b60 | sub_635B60 | town_side | held back |
-| 635b80 | overland_add_delivery | town_side | held back |
-| 635cd0 | overland_announce_delivery | town_side | held back |
-| 635de0 | overland_deliver | town_side | held back |
-| 6361e0 | sub_6361E0 | town_side | held back |
-| 636230 | overland_process_due | town_side | held back |
-| 636560 | sub_636560 | town_side | held back |
-| 636590 | prince_find_agreement | town_side | held back |
-| 6365b0 | overland_find_open | town_side | held back |
-| 6365e0 | overland_find_next | town_side | held back |
-| 636620 | overland_format_goods | town_side | held back |
-| 636920 | town_side_get_siege_value | town_side | held back |
-| 636950 | ui_tutorial_init_ios | ui_tutorial | held back |
-| 636970 | ui_tutorial_exit_ios | ui_tutorial | held back |
-| 636980 | ui_tutorial_init_wios | ui_tutorial | held back |
-| 6369a0 | ui_tutorial_exit_wios | ui_tutorial | held back |
-| 6369b0 | ui_tutorial_ctor | ui_tutorial | held back |
-| 636aa0 | ui_tutorial_ctor_2 | ui_tutorial | held back |
-| 636ba0 | ui_tutorial_dtor | ui_tutorial | held back |
-| 636c90 | sub_636C90 | ui_tutorial | held back |
-| 636cf0 | ui_tutorial_reset | ui_tutorial | held back |
-| 636dd0 | ui_tutorial_get_save_name | ui_tutorial | held back |
-| 636e90 | ui_tutorial_load | ui_tutorial | held back |
-| 637080 | ui_tutorial_load_page_texts | ui_tutorial | held back |
-| 637470 | ui_tutorial_open | ui_tutorial | held back |
-| 637490 | ui_tutorial_draw_at_origin | ui_tutorial | held back |
-| 6374c0 | ui_tutorial_draw | ui_tutorial | held back |
-| 637860 | ui_tutorial_mark_highlights | ui_tutorial | held back |
-| 637a70 | ui_tutorial_tick | ui_tutorial | held back |
-| 637b60 | sub_637B60 | ui_tutorial | held back |
-| 637bc0 | ui_tutorial_add_to_screen | ui_tutorial | held back |
-| 637c20 | ui_tutorial_invalidate_area | ui_tutorial | held back |
-| 637cf0 | sub_637CF0 | ui_tutorial | held back |
-| 637db0 | sub_637DB0 | ui_tutorial | held back |
-| 637df0 | ui_tutorial_play_speech | ui_tutorial | held back |
-| 637e20 | ui_tutorial_enter_page | ui_tutorial | held back |
-| 638010 | ui_tutorial_update_buttons | ui_tutorial | held back |
-| 638080 | ui_tutorial_load_save | ui_tutorial | held back |
-| 638190 | static_init_ui_tutorial | ui_tutorial | held back |
-| 6381b0 | ui_tutorial_delete | ui_tutorial | held back |
-| 6381d0 | sub_6381D0 | ui_tutorial | held back |
 | 6382a4 | lzss_compress_init | archive_codec | held back |
 | 638434 | lzss_insert | archive_codec | held back |
 | 6384d4 | lzss_next_token | archive_codec | held back |
 | 638728 | lzss_write_bits | archive_codec | held back |
-| 6387e0 | lzss_decompress | archive_codec | held back |
-| 63896c | imp_ail_shutdown | archive_codec | held back |
-| 638980 | sub_638980 | archive_codec | held back |
-| 638990 | j__AIL_shutdown@0 | archive_codec | held back |
-| 6389a0 | imp_arc_create_file | library_glue | held back |
-| 6389a6 | imp_arc_release_file | library_glue | held back |
-| 6389ac | imp_arc_read | library_glue | held back |
-| 6389b2 | imp_arc_get_pos | library_glue | held back |
-| 6389b8 | imp_arc_file_length | library_glue | held back |
-| 6389be | imp_arc_seek | library_glue | held back |
-| 6389c4 | imp_arc_get_file_name_end | library_glue | held back |
-| 6389ca | imp_arc_get_next_file_name | library_glue | held back |
-| 6389d0 | imp_arc_get_first_file_start | library_glue | held back |
-| 6389d6 | imp_cpr_open_archive_ro | library_glue | held back |
-| 6389dc | imp_arc_release_container | library_glue | held back |
-| 6389e2 | imp_arc_append_archive | library_glue | held back |
-| 6389e8 | imp_arc_create_container_ex | library_glue | held back |
-| 6389ee | imp_arc_create_mem_mapped | library_glue | held back |
-| 6389f4 | imp_arc_release_mem_mapped | library_glue | held back |
-| 6389fa | sub_6389FA | library_glue | held back |
-| 638a0e | sub_638A0E | library_glue | held back |
