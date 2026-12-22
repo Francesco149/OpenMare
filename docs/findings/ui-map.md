@@ -419,3 +419,13 @@ In game (1280x1024): **End turn** = toolbar 1085,285; the "next player" card's X
 offer" 498,590; Offer 398,511; picker rows x 875, y 496 (Gold), then goods / ships; price + 492,571, amount + 630,511;
 letter buttons Accept 465,705 · Reject 562,705 · Take back 518,688. Money lender shares: menu 1150,526 (buy) / 553
 (sell), rows 400,544 / 596, button 494,738.
+
+## Barn, construction buttons, route editor, hiring (rd-builder-tycoon)
+
+| what | where |
+|---|---|
+| Construction > City buildings | rows y 408..518: Road, Well, Mint, School, Hospital, Chapel; a built Mint leaves the list and the rows move up. Road / Well are BUTTONS in their panel ("build street" / "build well" 1150,550), no tile. Hospital / Chapel: "cannot be built inside of the first town walls" |
+| Barn (parch_vt 0x67a1a0) | Cologne 465,745 · Bremen 465,750 (the view on entering the town); Land trade 1150,484 |
+| Land trade window | this office -> the other town; rows y 353 + 19k (trade order), `>` x 555; quantity 1/5/50/Max 438/470/505/547 at y 742; Continue 497,766; guard level −/+; Despatch 571,766; X 690,775. Carts take 100 barrels; 500 gold, ~5 days |
+| Route panel | Select town 1087,471+20k; town list x 880, rows y 345 + 17k (alphabetical, "none" last); Goods 1184,471+20k; editor action x 426 y 331+20k (buy, sell, from office, to office), Max 488,771 (the row clicked last), X 665,771; File 1160,451 -> name field, Save 921,575, X 1030,575 |
+| Tavern | Gdansk 320,760 · Stettin 700,460 · Torun 270,470 (views on entering) |
