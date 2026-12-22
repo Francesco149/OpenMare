@@ -49,7 +49,7 @@ under rhost's `standalone --all` too, but no scenario goes further than its star
 both lobbies show both players, leaving frees the place. Not tried: starting and playing a network game; a retail player on the other side.
 
 ## Played live (wine 11, Xvfb, 2026-12-22)
-Intro videos, menu, new game, trade, a voyage, an event video, save, load, quit to the menu, exit; with GOG's wrapper and with wine's DirectDraw. Music reaches the sound device (recorded and
+Intro videos, menu, new game, trade, a voyage, an event video, save, load, 1024x768 in 16 bit, quit to the menu, exit (longest sitting about 15 minutes); with GOG's wrapper and with wine's DirectDraw. Music reaches the sound device (recorded and
 measured, not heard). **Windows 11: not run yet.**
 
 ## Known gaps
