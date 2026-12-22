@@ -55,15 +55,15 @@ decompiler's syntax tree (`tools/port/emit.py`) with names, types and comments f
 7,108 functions of the exe (0x401000..0x630000) and 1,764 of its renderer, archiver, aim and vto DLLs compile and link into rhost; 3 of the exe are held back.
 **All of them at once in place of retail (`replace:all`) play rh-boot, rh-newgame, rd-loan and rd-save-load like retail** (status, frame, rng, pixels) with equal end states (but for bytes
 retail never sets). First whole corpus with `replace:all`
-(build of 14:42): 52 of 104 scenarios play like retail; the other 52 are repeated on the current build. Standalone (all code of exe and DLLs INT3 but 40 ranges): 9 of 16. Now and then a run with ports quits at frame 0. Emulator (trees of 13:35, new flags): 63
+(build of 14:42): 52 of 104 scenarios play like retail; the other 52 are repeated on the current build. Standalone (all code of exe and DLLs INT3 but 40 ranges): 9 of 16. Emulator (trees of 13:35, new flags): 63
 mismatches, 44 unsupported, 25 undefined-data. The corpus reaches functions holding 82.7 % of the engine's code bytes (counted at 94 scenarios); ~120 KB of the rest looks dead (`docs/game/coverage-matrix.md`).
 
 ## ★ NEXT
-`docs/plans/mass-port.md` "Order", step 3: the start-up exit at frame 0, then every scenario of the corpus like retail with `corpus --check --port replace:all`
+`docs/plans/mass-port.md` "Order", step 3: every scenario of the corpus like retail with `corpus --check --port replace:all`
 (branch `engine`); beside it the standalone survey (branch `rhost-port`, `docs/findings/standalone-list.md`): which retail code is still reached.
 
 ## Open, ranked
-1. **Start-up exit at frame 0** and the scenarios that differ under `replace:all` (branch `engine`); then `shadow:all` again.
+1. **The scenarios that differ under `replace:all`** (branch `engine`), grouped by where they leave retail; then `shadow:all` again.
 2. **Held back** (branch `ctree`): assembler and C / C++ run-time code, listed with register interface and how to port it in `tools/port/asm_list.tsv`: to be written by hand.
 3. **Locals nobody sets:** functions that read a value the tree lost (~28 of the emulator's mismatches).
 4. **DLLs** (branch `rhost-port`): they play like retail; next `--standalone-all`. SchnellTransfer emits and compiles, no scenario reaches it (multiplayer over a network).
