@@ -411,7 +411,7 @@ def stop_batch(batch):
 
 # ---------------------------------------------------------------- build/stage
 def cmd_build(a=None):
-    sh(["bash", os.path.join(HERE, "build.sh")])
+    sh(["bash", os.path.join(HERE, "build.sh")] + (["--product"] if a and a.product else []))
 
 
 def cmd_stage(a=None):
@@ -482,7 +482,7 @@ def rhost_stale():
     t = os.path.getmtime(exe)
     return any(os.path.getmtime(os.path.join(HERE, f)) > t for f in os.listdir(HERE) if f.endswith((".c", ".h", ".sh", ".x")) or f == "build.py") or \
         any(os.path.getmtime(f) > t for f in glob.glob(os.path.join(ROOT, "src", "*.[ch]")) +
-            [f for t in ("p3", "sgl", "archiver", "aim", "vto") for f in glob.glob(os.path.join(ROOT, "src", t, "**", "*.*"), recursive=True)] + [os.path.join(ROOT, "tools", "port", "link_syms.py")])
+            [f for t in ("p3", "sgl", "archiver", "aim", "vto", "schnell") for f in glob.glob(os.path.join(ROOT, "src", t, "**", "*.*"), recursive=True)] + [os.path.join(ROOT, "tools", "port", "link_syms.py")])
 
 
 def ensure_staged():
@@ -806,7 +806,8 @@ def port_spec(spec):
 # IDA target → (its .text there, bytes, how far rhost's fixed slot (rh_load.c) is from the listing's base)
 # name: .text, its size, what to add to the IDA export's addresses (rh_port.c MT; tools/port/emit.py REBASE)
 MODULES = {"p3": (0x401000, 0x2682C5, 0), "sgl": (0x05001000, 0x4E2F2, 0), "archiver": (0x05101000, 0x15000, 0x05100000 - 0x10000000),
-           "aim": (0x05142000, 0x16000, 0x05140000 - 0x10000000), "vto": (0x05181000, 0x11000, 0x05180000 - 0x10000000)}
+           "aim": (0x05142000, 0x16000, 0x05140000 - 0x10000000), "vto": (0x05181000, 0x11000, 0x05180000 - 0x10000000),
+           "schnell": (0x05201000, 0x114EE0, 0x05200000 - 0x10000000)}
 
 
 def lib_starts():
@@ -817,7 +818,7 @@ def lib_starts():
 
 def module_of(va):
     """the module a function lies in, whatever the section (the SGL's hand-written one lies behind its data)"""
-    return "p3" if va < 0x1000000 else next((t for t, (lo, n, _) in MODULES.items() if t != "p3" and lo & ~0xffff <= va < (lo & ~0xffff) + (0xb0000 if t == "sgl" else 0x40000)), "?")
+    return "p3" if va < 0x1000000 else next((t for t, (lo, n, _) in MODULES.items() if t != "p3" and lo & ~0xffff <= va < (lo & ~0xffff) + {"sgl": 0xb0000, "schnell": 0x150000}.get(t, 0x40000)), "?")
 
 
 def ida_funcs(targets=("p3",)):
@@ -1893,7 +1894,7 @@ def main():
                        help="win: the Windows box (default); wine: headless under wine on this host; bunker: headless on bunker")
         p.add_argument("--headless", action="store_true", help="retail on rhost's fake D3D9 (rh_dev9.c); always on for wine / bunker")
         p.add_argument("--wine-timeout", type=int, default=14400, help="seconds per wine run")
-    sub.add_parser("build").set_defaults(fn=cmd_build)
+    p = sub.add_parser("build"); p.add_argument("--product", action="store_true", help="openmare-standalone.exe (docs/standalone.md) instead of rhost.exe"); p.set_defaults(fn=cmd_build)
     sub.add_parser("stage").set_defaults(fn=cmd_stage)
     sub.add_parser("setup").set_defaults(fn=cmd_setup)
     p = sub.add_parser("boot"); common(p); p.set_defaults(fn=cmd_boot)

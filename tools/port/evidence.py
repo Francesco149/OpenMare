@@ -29,7 +29,7 @@ import keys as K
 ROOT = K.ROOT
 EPHE = os.environ.get("OPENMARE_EPHE", "/mnt/ephemeral/openmare")
 FILE = os.path.join(ROOT, "docs", "port-evidence.tsv")
-DLLS = ("sgl", "archiver", "aim", "vto")
+DLLS = ("sgl", "archiver", "aim", "vto", "schnell")
 COLS = ("va name reached shadow compares scenarios class diverged_in shadow_key shadow_date "
         "replace replace_scenarios replace_key replace_date emu emu_key emu_date").split()
 

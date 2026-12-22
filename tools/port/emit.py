@@ -85,6 +85,9 @@ class DB:
                 r["has"] = b is not None
                 r["jumpout"] = b'"JUMPOUT"' in l
                 self.F[r["va"]] = r
+        if target == "schnell":
+            f, i32 = self.F[DBG_REPORT], next(i for i, t in enumerate(self.T) if t["s"] == "int")
+            self.T[f["type"]]["args"][5]["t"] = f["lvars"][5]["t"] = i32
         self.conventions()
         self.kb()
         self.ecx = set()     # call sites that pass the object in ecx whose vtable they call through
@@ -212,6 +215,8 @@ class DB:
             i = self.thunkthis[va]
             r["type"], r["argidx"] = self.F[va]["type"], [i] + r["argidx"]
             r["lvars"][i]["arg"] = 1
+        if va == DBG_REPORT:
+            r["lvars"][5].update(t=self.F[va]["lvars"][5]["t"], w=4)
         if va in self.keep:
             r["type"], r["st0"] = self.F[va]["type"], self.F[va]["st0"]
             r["argidx"] = [r["argidx"][i] for i in self.keep[va]]
@@ -2105,6 +2110,23 @@ def member_name(s, m):
 _DB = None
 
 
+DBG_REPORT = 0x5208610      # SchnellTransfer's _CrtDbgReport(type, file, line, module, format, ...): the listing makes a char of what the dots stand for
+
+
+def finally_unlock(o):
+    """a __finally of the C runtime: `call L; ..; L: push 9; call __unlock; ..; ret`. The tree takes the return address for the pushed lock number"""
+    lock = set(re.findall(r"\b__lock\((\d+)\)", o.get("text", "")))
+    if len(lock) == 1:
+        o["text"] = re.sub(r"\b__unlock\(0x[0-9a-f]{6,}\)", "__unlock(%s)" % min(lock), o["text"])        # (the same, named as an address)
+    for i in list(o.get("issues", ())):
+        v = i[1].split(" ")[0]
+        if i[0] == "local nobody sets" and len(lock) == 1 and re.search(r"\b__unlock\(%s\)" % v, o["text"]):
+            o["text"] = re.sub(r"\b__unlock\(%s\)" % v, "__unlock(%s)" % min(lock), o["text"])
+            if not re.search(r"(?m)^(?!    \w+ %s;$).*\b%s\b" % (v, v), o["text"]):
+                o["text"] = re.sub(r"(?m)^    \w+ %s;\n" % v, "", o["text"])
+                o["issues"].remove(i)
+
+
 def work(vas):
     out = []
     for va in vas:
@@ -2112,6 +2134,9 @@ def work(vas):
         ty = Types(_DB.T)
         try:
             o = Fn(_DB, ty, r).emit()
+            finally_unlock(o)
+            if va != DBG_REPORT and "__CrtDbgReport(" in o.get("text", ""):
+                o["text"] = re.sub(r"(__CrtDbgReport\((?:[^()]|\([^()]*\))*, )\(int8_t\)", r"\1(int32_t)", o["text"])
             for pat, rep, *want in FIXES[va][1] if va in FIXES and "text" in o else ():
                 o["text"], n = re.subn(pat, rep, o["text"])
                 if n != (want or [1])[0] and not (want == [None] and n < 2):
@@ -2187,13 +2212,24 @@ def struct_defs(db, need):
 
 
 # where the static MFC / CRT begins; where rhost and the standalone map what was not linked for its place (rh_load.c SLOTS)
-REBASE = {"archiver": (0x10000000, 0x05100000), "aim": (0x10000000, 0x05140000), "vto": (0x10000000, 0x05180000)}
-LIB = {"p3": 0x638a16, "sgl": 0x502fc81, "archiver": 0x10005f30, "aim": 0x100111fc, "vto": 0x10001979}       # (sgl: then its CRT / MFC, and ASSEG 0x508d000, hand-written assembler)
+REBASE = {"archiver": (0x10000000, 0x05100000), "aim": (0x10000000, 0x05140000), "vto": (0x10000000, 0x05180000), "schnell": (0x10000000, 0x05200000)}
+LIB = {"p3": 0x638a16, "sgl": 0x502fc81, "archiver": 0x10005f30, "aim": 0x100111fc, "vto": 0x10001979, "schnell": 0x10003d40}       # (sgl: then its CRT / MFC, and ASSEG 0x508d000, hand-written assembler)
 
 
 # hand-written assembler below LIB: takes arguments in registers
 # assembler between pushal and popal that reads no register at its entry (arguments in globals): its callers are plain C, the body is not
 BYHAND = {"sgl": {0x5091154, 0x502c3c8}}
+
+
+def table_size(db, va):
+    """bytes of a table inside .text: up to the next function, a jump table (addresses of code) or the padding"""
+    end = min(f for f in db.F if f > va)
+    b = db.code(va, end - va)
+    for i in range(-va % 4, len(b) - 3, 4):
+        if db.in_code(int.from_bytes(b[i:i + 4], "little")):
+            b = b[:i]
+            break
+    return len(b.rstrip(b"\x90\xcc"))
 
 
 def main():
@@ -2272,7 +2308,7 @@ def write(db, outdir, res):
         blobs |= set(r["blobs"])
         gl |= set(r["globals"])
     ty = Types(db.T)
-    gdef, fdef = [], []
+    gdef, fdef, tabs = [], [], []
     for ea in sorted(gl):
         n = db.name.get(ea)
         if ea in db.IMP:
@@ -2286,7 +2322,12 @@ def write(db, outdir, res):
         if g is None or g["code"]:
             continue
         doc = db.doc.get(ea)
-        gdef.append("#define %s (*(%s)%#x)%s" % (n, Fn.pt(type("X", (), {"ty": ty})(), g["t"]) if g["t"] >= 0 else "int32_t *", ea, "   /* %s */" % doc if doc else ""))
+        at = "%#x" % ea
+        if db.target == "p3" and db.in_code(ea):        # a switch's index table inside .text: by symbol, so that the product can keep it outside its code pages
+            at = "text_%x" % ea
+            tabs.append(ea)
+            gdef.append("extern uint8_t %s[];" % at)
+        gdef.append("#define %s (*(%s)%s)%s" % (n, Fn.pt(type("X", (), {"ty": ty})(), g["t"]) if g["t"] >= 0 else "int32_t *", at, "   /* %s */" % doc if doc else ""))
     calls = set(ported)
     for r in res:
         calls |= set(r["callees"])
@@ -2319,7 +2360,7 @@ def write(db, outdir, res):
         rows.append("PORT_ROW(%#x, %s, %d, %s)" % (r["va"], r["name"], r["pop"], r["ret"]) if r["pop"] >= 0 else
                     "PORT_ROW_C(%#x, %s, %d, %s)" % (r["va"], r["name"], r["nstack"], r["ret"]))
     put("port_rows.inc", G + "\n".join(rows) + "\n")
-    put("syms.tsv", "symbol\tva\tkind\n" + "".join("%s\t%x\tfunc\n" % (db.name[v], v) for v in sorted(db.F)))
+    put("syms.tsv", "symbol\tva\tkind\n" + "".join("%s\t%x\tfunc\n" % (db.name[v], v) for v in sorted(db.F)) + "".join("text_%x\t%x\tdata\t%d\n" % (v, v, table_size(db, v)) for v in tabs))
     rp = os.path.join(outdir, "emit_report.tsv")
     with open(rp, "w") as f:
         f.write("va\tname\tissue\tdetail\n")

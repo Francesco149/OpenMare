@@ -60,6 +60,7 @@ static mt_t MT[] = {
     { "Archiver.dll", "archiver", 0x05101000u, 0x15000u, 0x05105f30u },
     { "AIM.dll", "aim", 0x05142000u, 0x16000u, 0x051511fcu },
     { "VTO.dll", "vto", 0x05181000u, 0x11000u, 0x05181979u },
+    { "SchnellTransfer.dll", "schnell", 0x05201000u, 0x114EE0u, 0x05203d40u },
     { "ddraw_Dll.dll", "sgl", 0x0508D000u, 0xD2BAu, 0x0509A2BAu, NULL, 1 },
     { "AIM.dll", "aim", 0x0515D000u, 0xEC6u, 0x0515DEC6u, NULL, 1 },
 };
