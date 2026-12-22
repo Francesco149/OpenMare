@@ -42,8 +42,8 @@ until the generated function at the same VA passes the same scenarios; then they
    The held-back ones: branch `ctree` (pops of pointer calls inferred, `asm_list.tsv` = what needs a hand).
 2. ☑ rhost: port table, replace by entry patch, `verify --port shadow:all` → ports.tsv, `corpus --port`, `hookbisect`, standalone skeleton (`tools/rhost/README.md`).
    Next: port rows for the DLLs, rebased to rhost's places.
-3. ◐ shadow:all → causes fixed in the emitter / `kb/`; then hybrid = pure, scenario by scenario. 2026-12-22, 12 scenarios, 125,027 compares: 3,061 functions
-   reached, 2,174 compared, **2,021 clean, 153 diverged** (branch `triage`: constructors decompiled as void, variadic calls short of arguments), 887 reached but not compared.
+3. ◐ shadow:all → causes fixed in the emitter / `kb/`; then hybrid = pure, scenario by scenario. 2026-12-22, 12 scenarios, 137,306 compares: 3,061 functions
+   reached, 2,595 compared, **2,453 clean, 142 diverged** (branch `triage`: constructors decompiled as void, variadic calls short of arguments), 466 reached but not compared.
 4. ◐ `tools/port/lockstep.py` (branch `lockstep`): every function against retail's code in an emulator, no game state needed.
 5. ◐ The same pipeline for `ddraw_Dll.dll` (SGL: 2,650 functions emitted, 90 held back), Archiver (878 / 24), AIM (438 / 17), Vto (703 / 26): exported, emitted, compile but for
    3 missing helpers; not linked or run anywhere yet. SchnellTransfer: not exported yet. Third-party DLLs (Miles `mss32`, Intel

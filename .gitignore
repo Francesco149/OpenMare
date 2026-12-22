@@ -83,3 +83,7 @@ src/p3/*
 !src/p3/p3rt.h
 !src/p3/p3simd.h
 !src/p3/manual/
+src/sgl/
+src/archiver/
+src/aim/
+src/vto/

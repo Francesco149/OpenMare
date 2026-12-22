@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """link_syms.py — bind port objects (src/p3) to retail's address space.
 
-  link_syms.py bind IN.o OUT.o             one object: see below (build.py runs it after each compile)
+  link_syms.py bind TARGET IN.o OUT.o      one object: see below (build.py runs it after each compile)
   link_syms.py asm OUT.s OBJ.o ..          the absolute symbols the bound objects use → assembly (.globl / .set)
   link_syms.py rows OUT.inc                every *rows.inc under src/p3 → one file for rh_port.c, checked
-  link_syms.py key                         hash of what binding depends on (rows + symbol tables)
+  link_syms.py key TARGET                  hash of what binding depends on (rows + symbol tables)
+
+TARGETS: p3 (the exe, src/p3) and the game's DLLs, each a directory of its own with its own port_rows.inc / syms.tsv, all VAs
+being those of rhost's fixed slots (rh_load.c). A DLL's rows are named TARGET__SYM everywhere outside its directory.
 
 The contract: port code names every engine function, global and import slot by a C symbol. The symbol tables
 (src/p3/syms.tsv + src/p3/manual/*syms.tsv: `symbol<TAB>va<TAB>kind`, kind = func | data | import) give the addresses.
@@ -28,8 +31,22 @@ import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 P3 = os.environ.get("OPENMARE_P3", os.path.join(ROOT, "src", "p3"))
+TARGETS = {"p3": P3, **{t: os.path.join(ROOT, "src", t) for t in ("sgl", "archiver", "aim", "vto")}}
+if os.environ.get("OPENMARE_P3"):               # a test tree stands alone
+    TARGETS = {"p3": P3}
+
+
+def present():
+    return [t for t, d in TARGETS.items() if glob.glob(os.path.join(d, "**", "*.c"), recursive=True)]
+
+
+def public(t, sym):
+    return sym if t == "p3" else f"{t}__{sym}"
+
+
 ROW = re.compile(r"^\s*(PORT_ROW|PORT_ROW_C|PORT_ROW_TEST)\(\s*0x([0-9a-fA-F]+)\s*,\s*(\w+)\s*,\s*(\d+)\s*,\s*(PR_\w+)\s*\)", re.M)
 RUNTIME = {"memcpy", "memmove", "memset", "memcmp"}      # calls the compiler makes up: rhost's own C library
+FALLBACK = {"strcpy", "strcat", "strcmp", "strlen"}      # p3rt.h's inline-string builtins: ours when the module's table has none
 KINDS = {"PR_VOID", "PR_I8", "PR_I16", "PR_I32", "PR_I64", "PR_F"}
 
 
@@ -38,17 +55,19 @@ def die(msg):
     raise SystemExit(1)
 
 
-def table_files():
+def table_files(t="p3"):
+    P3 = TARGETS[t]
     return [f for f in sorted(glob.glob(os.path.join(P3, "*syms.tsv"))) + sorted(glob.glob(os.path.join(P3, "manual", "*syms.tsv"))) if os.path.exists(f)]
 
 
-def row_files():
+def row_files(t="p3"):
+    P3 = TARGETS[t]
     return [f for f in sorted(glob.glob(os.path.join(P3, "*rows.inc"))) + sorted(glob.glob(os.path.join(P3, "manual", "*rows.inc"))) if os.path.exists(f)]
 
 
-def load_syms():
+def load_syms(t="p3"):
     syms = {}
-    for f in table_files():
+    for f in table_files(t):
         for i, l in enumerate(open(f), 1):
             l = l.rstrip("\r\n")
             if not l or l.startswith("#") or l.startswith("symbol\t"):
@@ -62,10 +81,10 @@ def load_syms():
     return syms
 
 
-def load_rows():
+def load_rows(t="p3"):
     """[(macro, va, sym, argbytes, kind, file)] — a VA (test rows aside) or a symbol listed twice is an error"""
     rows, va_of, seen = [], {}, {}
-    for f in row_files():
+    for f in row_files(t):
         text = re.sub(r"/\*.*?\*/|//[^\n]*", "", open(f).read(), flags=re.S)
         for m in ROW.finditer(text):
             r = (m.group(1), int(m.group(2), 16), m.group(3), int(m.group(4)), m.group(5), f)
@@ -82,9 +101,9 @@ def load_rows():
     return rows
 
 
-def key():
+def key(t="p3"):
     h = hashlib.sha256(open(os.path.abspath(__file__), "rb").read())
-    for f in table_files() + row_files():
+    for f in table_files(t) + row_files(t):
         h.update(open(f, "rb").read())
     return h.hexdigest()
 
@@ -109,8 +128,8 @@ def libgcc_names():
     return set(open(cache).read().split())
 
 
-def bind(src, dst):
-    syms, rows = load_syms(), {r[2]: r for r in load_rows()}
+def bind(target, src, dst):
+    syms, rows = load_syms(target), {r[2]: r for r in load_rows(target)}
     b = bytearray(open(src, "rb").read())
     mach, nsec, _, psym, nsym, opt, _ = struct.unpack_from("<HHIIIHH", b, 0)
     if mach != 0x14C:
@@ -148,7 +167,7 @@ def bind(src, dst):
                 if r:
                     if argn is not None and full.startswith("_") and r[0] != "PORT_ROW_C" and argn != r[3]:
                         bad.append(f"{n}: its row says {r[3]} argument bytes, the definition is @{argn}")
-                    tab[18 * i:18 * i + 8] = name_bytes("_rhp_" + n)
+                    tab[18 * i:18 * i + 8] = name_bytes("_rhp_" + public(target, n))
                     extra += name_bytes(f"__rt_{r[1]:08x}") + struct.pack("<IhHBB", 0, 0, 0x20, 2, 0)
                     moved[i] = new
                     row_sec[sec] = i
@@ -167,8 +186,8 @@ def bind(src, dst):
                 else:
                     if rt is None:
                         rt = libgcc_names()
-                    if full not in rt:
-                        bad.append(f"{n}: in no symbol table ({', '.join(os.path.relpath(f, ROOT) for f in table_files()) or 'none exists'})")
+                    if full not in rt and n not in FALLBACK:
+                        bad.append(f"{n}: in no symbol table ({', '.join(os.path.relpath(f, ROOT) for f in table_files(target)) or 'none exists'})")
         i += 1 + naux
     if bad:
         die(f"{os.path.basename(src)}: {len(bad)} symbol(s) cannot be bound:\n  " + "\n  ".join(bad))
@@ -219,22 +238,24 @@ def write_asm(out, objs):
         open(out, "w").write(text)
 
 
-def write_rows(out):
-    text = "/* generated by tools/port/link_syms.py from " + (", ".join(os.path.relpath(f, ROOT) for f in row_files()) or "nothing") + " */\n"
-    text += "".join(f"{m}(0x{va:08x}, {s}, {n}, {k})\n" for m, va, s, n, k, _ in sorted(load_rows(), key=lambda r: (r[1], r[0])))
+def write_rows(out, targets):
+    files = [f for t in targets for f in row_files(t)]
+    text = "/* generated by tools/port/link_syms.py from " + (", ".join(os.path.relpath(f, ROOT) for f in files) or "nothing") + " */\n"
+    rows = [(va, m, public(t, s), n, k) for t in targets for m, va, s, n, k, _ in load_rows(t)]
+    text += "".join(f"{m}(0x{va:08x}, {s}, {n}, {k})\n" for va, m, s, n, k in sorted(rows))
     if not os.path.exists(out) or open(out).read() != text:
         open(out, "w").write(text)
 
 
 if __name__ == "__main__":
     a = sys.argv[1:]
-    if len(a) == 3 and a[0] == "bind":
-        bind(a[1], a[2])
+    if len(a) == 4 and a[0] == "bind":
+        bind(a[1], a[2], a[3])
     elif len(a) >= 2 and a[0] == "asm":
         write_asm(a[1], a[2:])
     elif len(a) == 2 and a[0] == "rows":
-        write_rows(a[1])
-    elif a == ["key"]:
-        print(key())
+        write_rows(a[1], present())
+    elif len(a) == 2 and a[0] == "key":
+        print(key(a[1]))
     else:
         raise SystemExit(__doc__)

@@ -1890,12 +1890,13 @@ va	kind	name	module	type	doc
 4c1f60	func	mat34_look_angle_x	gfx_font		Computes the rotation around x that looks along a vector ?
 4c2080	func	mat34_look_angle_y	gfx_font		Computes the rotation around y that looks along a vector ?
 4c21b0	func	mat34_look_angle_z	gfx_font		Computes the rotation around z that looks along a vector ?
-4c22d0	func	mat34_look_along	gfx_font		Builds a rotation that looks along a vector for a choice of axes ?
+4c22d0	func	mat34_look_along	gfx_font	void __cdecl mat34_look_along(int32_t axes, float *rx, float *ry, float *rz, float x, float y, float z)	Builds a rotation that looks along a vector for a choice of axes ?
 4c2490	func	object3d_look_at_target	gfx_font		Turns a 3D object to its target object ?
 4c2640	func	mat33_identity	gfx_font		Sets a 3x3 matrix to identity.
 4c2670	func	mat33_rotation_x	gfx_font		Builds a 3x3 rotation around the x axis.
 4c26d0	func	mat33_rotation_y	gfx_font		Builds a 3x3 rotation around the y axis.
 4c2730	func	mat33_rotation_z	gfx_font		Builds a 3x3 rotation around the z axis.
+4c3270	func	mat34_look_along_b	gfx_font	void __cdecl mat34_look_along_b(int32_t axes, float *rx, float *ry, float *rz, float x, float y, float z)	The same as mat34_look_along with its own angle functions ?
 4c40d0	func	sound_effects_init_ios	sound_effects		Static initialiser of the C++ stream library in this source file.
 4c40f0	func	sound_effects_exit_ios	sound_effects		Runs at exit: the counterpart of the static initialiser.
 4c4100	func	sound_effects_init_wios	sound_effects		Static initialiser of the wide C++ streams in this source file.
@@ -5875,6 +5876,11 @@ va	kind	name	module	type	doc
 6389e8	func	imp_arc_create_container_ex	library_glue		Import thunk of the library function arc_CreateContainerEx.
 6389ee	func	imp_arc_create_mem_mapped	library_glue		Import thunk of the library function arc_CreateMemMapped.
 6389f4	func	imp_arc_release_mem_mapped	library_glue		Import thunk of the library function arc_ReleaseMemMapped.
+64d410	func	text_format	lib_mfc	int32_t __cdecl text_format(char *buf, const char *format, ...)	Formats a text into a buffer; also takes %1$s style numbered arguments ?
+64df80	func	cstring_format	lib_mfc	void __cdecl cstring_format(char **str, const char *format, ...)	CString::Format.
+64dfa0	func	cstring_format_id	lib_mfc	void __cdecl cstring_format_id(char **str, uint32_t id, ...)	CString::Format with the format text from the string table.
+64e010	func	cstring_format_message	lib_mfc	void __cdecl cstring_format_message(char **str, const char *format, ...)	CString::FormatMessage.
+64e070	func	cstring_format_message_id	lib_mfc	void __cdecl cstring_format_message_id(char **str, uint32_t id, ...)	CString::FormatMessage with the format text from the string table.
 6729d0	data	business_workers_per_building			Workers per building for each kind of business.
 672a4c	data	k_building_cost_mat1		uint8_t[60]	Need of the second building material per building type.
 672a88	data	k_building_cost_mat2		uint8_t[60]	Need of the third building material per building type.

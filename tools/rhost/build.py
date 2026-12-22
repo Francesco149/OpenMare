@@ -6,7 +6,7 @@ The host links at 0x200000 without ASLR, with rhost.x putting .bss FIRST: its RE
 0x05000000..). Three sets of objects, each recompiled only when its command or the CONTENT of a file it read changed:
   host     tools/rhost/*.c
   mods     the hand-written port modules of src/ that rh_hooks.c wraps (RHOST_PORT_MODS), with the port's own -std
-  p3       src/p3/**/*.c: port functions in retail's calling convention (P3_FLAGS), then bound to retail's addresses
+  p3, sgl..  src/p3/**/*.c, and src/<dll>/ likewise: port functions in retail's calling convention (P3_FLAGS), then bound to retail's addresses
            (tools/port/link_syms.py); their row table is rh_port.c's
 Environment: RHOST_CC, PORT_STD, RHOST_PORT_MODS, RHOST_BUILD_J (default 8), RHOST_NO_P3=1 (leave src/p3 out),
 OPENMARE_P3=DIR (another tree instead of src/p3: tests/rhost-samples tests the machinery)."""
@@ -108,7 +108,7 @@ def compile_one(job):
     if r.returncode:
         return f"{os.path.relpath(src, ROOT)}: compile failed" + ("" if len(r.stderr) < 4000 else " (above)")
     if bind:
-        r = subprocess.run([sys.executable, link_syms.__file__, "bind", raw, obj], capture_output=True, text=True)
+        r = subprocess.run([sys.executable, link_syms.__file__, "bind", bind, raw, obj], capture_output=True, text=True)
         if r.returncode:
             return r.stderr.strip()
         os.remove(raw)
@@ -134,21 +134,23 @@ def main():
     for gen, c, out in (("gen_dev9.py", "rh_dev9.c", "rh_dev9_gen.h"), ("gen_ddraw.py", "rh_ddraw.c", "rh_ddraw_gen.h")):
         write(os.path.join(B, out), subprocess.run([sys.executable, os.path.join(H, gen), os.path.join(H, c)],
                                                    capture_output=True, text=True, check=True).stdout)
-    p3 = [] if os.environ.get("RHOST_NO_P3") else sorted(glob.glob(os.path.join(link_syms.P3, "**", "*.c"), recursive=True))
+    targets = [] if os.environ.get("RHOST_NO_P3") else link_syms.present()
+    p3 = [(t, f) for t in targets for f in sorted(glob.glob(os.path.join(link_syms.TARGETS[t], "**", "*.c"), recursive=True))]
     rows_inc = os.path.join(B, "port_rows_all.inc")
     if p3:
-        link_syms.write_rows(rows_inc)
+        link_syms.write_rows(rows_inc, targets)
     else:
         write(rows_inc, "/* no src/p3 */\n")
-    jobs = [(f"{H}/{n}.c", f"{B}/{n}.o", HOST_FLAGS, False, "") for n in HOST]
-    jobs.append((f"{H}/rh_hostalloc.c", f"{B}/rh_hostalloc.o", ["-std=gnu11", "-O2", "-Wall", f"-I{H}"], False, ""))
-    jobs += [(f"{S}/{n}.c", f"{B}/mod_{n}.o", mod_flags, False, "") for n in MODS]
-    lk = link_syms.key() if p3 else ""
+    jobs = [(f"{H}/{n}.c", f"{B}/{n}.o", HOST_FLAGS, None, "") for n in HOST]
+    jobs.append((f"{H}/rh_hostalloc.c", f"{B}/rh_hostalloc.o", ["-std=gnu11", "-O2", "-Wall", f"-I{H}"], None, ""))
+    jobs += [(f"{S}/{n}.c", f"{B}/mod_{n}.o", mod_flags, None, "") for n in MODS]
+    lk = {t: link_syms.key(t) for t in targets}
     p3o = []
-    for f in p3:
-        o = os.path.join(B, "p3", os.path.relpath(f, link_syms.P3)[:-2] + ".o")
+    for t, f in p3:
+        d = link_syms.TARGETS[t]
+        o = os.path.join(B, t, os.path.relpath(f, d)[:-2] + ".o")
         p3o.append(o)
-        jobs.append((f, o, P3_FLAGS + [f"-I{S}/p3", f"-I{S}"], True, lk))
+        jobs.append((f, o, P3_FLAGS + [f"-I{d}", f"-I{S}/p3", f"-I{S}"], t, lk[t]))
     objs = [j[1] for j in jobs if not j[3]]                  # link order: rhost.o first (its hole heads .bss)
     jobs.sort(key=lambda j: -os.path.getsize(j[0]))          # compile the big ones first
     with concurrent.futures.ThreadPoolExecutor(J) as ex:
