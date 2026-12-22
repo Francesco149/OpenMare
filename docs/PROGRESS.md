@@ -12,6 +12,9 @@ candidate milestones are. Engine specifics belong in
 - `replace:all` (7,108 functions of the exe, 1,764 of the DLLs, the static MFC / CRT): four scenarios with equal end states; first whole corpus 52 of 104 (build of 14:42). Held back in the exe: 114 this
   morning, 3 now. Causes that mattered: lost `this` of virtual calls and jump thunks, constants folded into code addresses, a structure's room inside a local, `alloca`, a variadic formatter.
 - `standalone --all`: exe and DLL code is INT3 but for 40 listed ranges; 9 of 16 scenarios end like retail (`docs/findings/standalone-list.md`).
+- Second pass over the corpus (trees of 16:12): 48 of 48 earlier passes hold, 16 of 29 earlier failures and 1 of 8 new scenarios pass; 17 hangs had one cause (0x522c70: a 68-byte record split into locals).
+  The merge gate grew from 4 to 14 scenarios, because 4 had missed them.
+- By hand: the save packer, the CRT's x87 mathematics, the renderer's MMX blitters, stretching, lines, rectangles, AIM's conversions; each beside retail's machine code (`tools/port/native.py`), 0 differences.
 - Play: The Fire won (feeding the poor does it), a town raid won and its trial (crime 15 = 16 weeks without trade in that town, no jail), the Prince's loan, a burglary, the raid rule read from the code
   (only harbour towers and outriggers defend). Filed: rd-fire-win, rd-pirate-line, rd-pirate-line-2, rd-war-outlaws, rd-sweep-town-windows, rd-sweep-ships-map, rd-builder-tycoon-3.
 
