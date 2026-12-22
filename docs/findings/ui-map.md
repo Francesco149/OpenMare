@@ -429,3 +429,18 @@ letter buttons Accept 465,705 · Reject 562,705 · Take back 518,688. Money lend
 | Land trade window | this office -> the other town; rows y 353 + 19k (trade order), `>` x 555; quantity 1/5/50/Max 438/470/505/547 at y 742; Continue 497,766; guard level −/+; Despatch 571,766; X 690,775. Carts take 100 barrels; 500 gold, ~5 days |
 | Route panel | Select town 1087,471+20k; town list x 880, rows y 345 + 17k (alphabetical, "none" last); Goods 1184,471+20k; editor action x 426 y 331+20k (buy, sell, from office, to office), Max 488,771 (the row clicked last), X 665,771; File 1160,451 -> name field, Save 921,575, X 1030,575 |
 | Tavern | Gdansk 320,760 · Stettin 700,460 · Torun 270,470 (views on entering) |
+
+## Start-up screens, options, letter settings (rd-sweep-menus, 2026-12-22; `cg:`, one screen change per `rd play`)
+
+| screen | controls |
+|---|---|
+| Load game | Single player 205,481 / Campaign 205,521; rows 450,147+20k, **newest first**, then by name; picking a row shows its description and **Delete savegame** 206,403 (Yes 303,353 / No 500,353); Back 498,543 |
+| Save game | same list; an existing name asks before overwriting (same Yes / No) |
+| Credits | main menu 170,424; Esc leaves |
+| Game settings | gender 523 / 726,187; year 523 / 727,307 (±5); difficulty 523 / 727,373 (a change under Details can rename the preset); Details 625,405 (8 rows at y 132+51k, − 531 / + 683; Cancel 527,561, OK 688,561); objective 523 / 727,445, its limit row y 465; speed y 511; Back 527,561; Start 687,561 |
+| Start-town map | left-click a town dot (Visby 501,229); hovering shows its production; right-click and the arrow at the bottom left did not leave it |
+| Options (menu 185,391, or gear) | − 524 / + 730 at y 122 resolution, 154 depth, 186 details, 218 weather, 346 invert, 378 speed, 410 videos, 442 tooltips, 474 convoys, 506 autosave (off / 3 minutes ..); volume sliders y 255 / 285 / 315 move by **dragging the handle**; in game also Quit 209,505, Load 209,561, Save 368,561; Cancel 527,561, OK 688,561 |
+| Letter settings (F7, then 1185,317; in game coords) | per class: − 398 / + 583 (delete after N days) at y 356 / 482 / 608; "show notice" / "play sound" boxes x 398 at y 397, 418 / 523, 545 / 649, 670; event sound 398,733; X 637,776 |
+
+A resolution change (800x600, 1024x768, 1280x1024) works headless; the screen is redrawn on the same view.
+

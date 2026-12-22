@@ -1,14 +1,14 @@
 # Coverage matrix: every feature of Patrician III and what the corpus exercises
 
-State 2026-12-22, 94 scenarios. **C** covered by a scenario · **P** partly (what is missing in the note) · **N** never.
+State 2026-12-22, 97 scenarios. **C** covered by a scenario · **P** partly (what is missing in the note) · **N** never.
 Judged from the task files, the probe reports (`docs/PROGRESS.md`, findings) and function coverage
 (`/mnt/ephemeral/openmare/coverage_union.json`), not from scenario names. Module byte figures are unreached bytes.
 Sources of the feature list: the manual, `docs/reference/game-guide.md`, the mission files, the exe's op / scheduler
 dispatchers and key handler. Update a row when a scenario is filed.
 
-**Total: 384 rows — 132 covered, 72 partly, 180 never.**
+**Total: 384 rows — 158 covered, 74 partly, 152 never.**
 
-## Start-up, main menu, options (5 / 2 / 12)
+## Start-up, main menu, options (16 / 2 / 1)
 
 | feature | how to reach | state | scenario / missing |
 |---|---|---|---|
@@ -16,43 +16,43 @@ dispatchers and key handler. Update a row when a scenario is filed.
 | Single Game button | menu cg:330,288 | C | rh-newgame |
 | Tutorial menu | menu cg:310,222 | C | rd-tutorials, rd-missions-start-* |
 | Campaign menu | menu cg:310,250 | C | rd-missions-start-1..3 |
-| Multiplayer menu | main menu > Multiplayer | N | ui_menu_screens 30 KB |
+| Multiplayer menu | main menu > Multiplayer | C | rd-sweep-multiplayer |
 | Load Game from main menu, single and campaign tabs | menu cg:290,370 | C | rd-missions-load-1/2 |
-| Load screen: delete a savegame (+ confirm box) | Load screen > Delete | N |  |
-| Load screen: long list, scroll, description pane | Load screen with > 12 saves | N |  |
-| Options: resolution 800x600 / 1024x768 / 1280x1024 | menu > Options | N |  |
-| Options: colour depth, details level, weather effects | menu > Options | N |  |
-| Options: music / sound / video volume sliders | menu > Options | N |  |
-| Options: game speed | gear > Options | P | speed changed by keys (rd-month-boundary); the slider buttons barely |
-| Options: event videos, tooltips, convoy display | menu > Options | N |  |
-| Options: autosave interval + an autosave written | menu > Options, then play past it | N |  |
-| Options: Cancel vs OK | menu > Options | N |  |
-| Letter settings (News > configure: which letters show / are deleted) | F7 > 1185,317 | N |  |
-| Credits | main menu > Credits | N | ui_credits 40e170 |
+| Load screen: delete a savegame (+ confirm box) | Load screen > Delete | C | rd-sweep-menus (No, then Yes) |
+| Load screen: long list, scroll, description pane | Load screen with > 12 saves | P | rd-sweep-menus: description pane, both tabs, newest first; > 12 saves (scroll) never |
+| Options: resolution 800x600 / 1024x768 / 1280x1024 | menu > Options | C | rd-sweep-menus (all three, from gear > Options) |
+| Options: colour depth, details level, weather effects | menu > Options | C | rd-sweep-menus |
+| Options: music / sound / video volume sliders | menu > Options | C | rd-sweep-menus (handles are dragged) |
+| Options: game speed | gear > Options | C | rd-sweep-menus |
+| Options: event videos, tooltips, convoy display | menu > Options | C | rd-sweep-menus |
+| Options: autosave interval + an autosave written | menu > Options, then play past it | C | rd-sweep-menus (AUTO written at 3 minutes) |
+| Options: Cancel vs OK | menu > Options | C | rd-sweep-menus |
+| Letter settings (News > configure: which letters show / are deleted) | F7 > 1185,317 | C | rd-sweep-menus |
+| Credits | main menu > Credits | C | rd-sweep-menus |
 | Exit from the main menu | main menu > Exit | N | ends the process: do last |
 | In-game Quit to menu | gear > Quit > Yes | C | rd-tutorials |
 
-## Single game set-up (3 / 0 / 14)
+## Single game set-up (11 / 2 / 4)
 
 | feature | how to reach | state | scenario / missing |
 |---|---|---|---|
 | Defaults and Start | Start cg:687,561 | C | rh-newgame |
-| First / last name typed | click the field | N |  |
-| Gender female | value column | N |  |
+| First / last name typed | click the field | C | rd-sweep-menus |
+| Gender female | value column | C | rd-sweep-menus |
 | World map: Standard | default | C | rh-newgame |
-| World map: custom (map editor .gmf) | World map value | N | needs a .gmf from Mapeditor.exe |
-| Home town other than Lübeck (12 Hanse towns, start-town map) | click Home town | N | ui_start_town_screen 49c410 |
-| Starting year (1350+: hulks at the start) | value column | N |  |
-| Difficulty presets (5) | value column | N |  |
-| Details: trade, reputation, needs, sea battles, pirates, Prince, capital, ships (low / normal / high) | Details button | N |  |
+| World map: custom (map editor .gmf) | World map value | P | rd-sweep-multiplayer: the shipped 24-town map Standard24; an editor .gmf never |
+| Home town other than Lübeck (12 Hanse towns, start-town map) | click Home town | C | rd-sweep-menus (Visby) |
+| Starting year (1350+: hulks at the start) | value column | C | rd-sweep-menus (1355) |
+| Difficulty presets (5) | value column | C | rd-sweep-menus |
+| Details: trade, reputation, needs, sea battles, pirates, Prince, capital, ships (low / normal / high) | Details button | C | rd-sweep-menus |
 | Objective None | default | C | every free game |
 | Objective Lord Mayor (time limit), won and lost | Objective value | N | goal checker 0x4e4a44 end arms, ui_game_over |
-| Objective Alderman (time limit) | Objective value | N |  |
+| Objective Alderman (time limit) | Objective value | P | rd-sweep-menus: chosen and started; never won or lost |
 | Objective balance of points | Objective value | N |  |
 | Objective balance of wealth | Objective value | N |  |
 | Objective Hanse population | Objective value | N |  |
-| Initial game speed | value column | N |  |
-| Back button | ~cg:525,561 | N |  |
+| Initial game speed | value column | C | rd-sweep-menus |
+| Back button | ~cg:525,561 | C | rd-sweep-menus |
 
 ## Tutorial and campaigns (5 / 7 / 6)
 
@@ -77,18 +77,18 @@ dispatchers and key handler. Update a row when a scenario is filed.
 | Black Death: plague weeks | row 7 | P | rd-plague, rd-siege-live: watched, never supplied or healed |
 | Black Death: won / lost | play 4 months | N |  |
 
-## Multiplayer (0 / 0 / 8)
+## Multiplayer (6 / 0 / 2)
 
 | feature | how to reach | state | scenario / missing |
 |---|---|---|---|
-| Hot seat: set up, lobby, start | Multiplayer | N | ui_multiplayer_lobby, mplayer.ini |
-| Hot seat: End Turn, two humans alternate | in game | N |  |
+| Hot seat: set up, lobby, start | Multiplayer | C | rd-sweep-multiplayer |
+| Hot seat: End Turn, two humans alternate | in game | C | rd-sweep-multiplayer |
 | Hot seat: elections / auctions in turns | in game | N |  |
-| Player-to-player offers (Competitors' office > Make offer), accept / counter | building 'Competition' | N | ui_rival_office 3 KB |
-| Buy / sell company shares | Money lender | N | ui_bank 5b4e50 |
-| Chat (Enter) | in game | N |  |
-| Save / load a multiplayer game | gear > Save | N |  |
-| LAN / Internet host and join, /server /ip /name: /players: /password: flags | lobby or command line | N | save_game / net_queue 8 KB; needs two processes with sockets |
+| Player-to-player offers (Competitors' office > Make offer), accept / counter | building 'Competition' | C | rd-sweep-multiplayer (accept, reject, take back) |
+| Buy / sell company shares | Money lender | C | rd-sweep-multiplayer-shares (sell, buy, buy back) |
+| Chat (Enter) | in game | C | rd-sweep-multiplayer |
+| Save / load a multiplayer game | gear > Save | C | rd-sweep-multiplayer (and Trader list: take over an AI trader) |
+| LAN / Internet host and join, /server /ip /name: /players: /password: flags | lobby or command line | N | two `rd` sessions play it (findings/multiplayer.md); not replayable yet |
 
 ## Town view and general views (5 / 5 / 3)
 
@@ -522,7 +522,7 @@ dispatchers and key handler. Update a row when a scenario is filed.
 | Campaign save / load |  | C | rd-missions-load-* |
 | Autosave; delete savegame |  | N |  |
 
-## Hotkeys (manual appendix + 0x4247a0) (11 / 1 / 8)
+## Hotkeys (manual appendix + 0x4247a0) (12 / 1 / 7)
 
 | feature | how to reach | state | scenario / missing |
 |---|---|---|---|
@@ -542,7 +542,7 @@ dispatchers and key handler. Update a row when a scenario is filed.
 | F12 fast forward | key | C |  |
 | F1-F4, F9-F11 (check they do nothing) | key | N |  |
 | Del: delete message | key | C | rd-views-survey |
-| Enter: chat box; text 'players' is special-cased | key | N |  |
+| Enter: chat box; text 'players' is special-cased | key | C | rd-sweep-multiplayer |
 | 1-9: ship groups | key | N |  |
 | Battle PgUp / PgDn / Space / Num0 | key | N |  |
 | Battle Ins / Del / Home / End | key | P | End never |

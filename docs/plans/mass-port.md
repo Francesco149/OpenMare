@@ -58,7 +58,7 @@ until the generated function at the same VA passes the same scenarios; then they
 ```sh
 python3 tools/ida/ida.py ctree p3 --fresh --db ct --kb     # after a change of kb/types.h, prototypes, this.tsv (~18 min on the Windows box); --fetch-only: files of a finished run
 python3 tools/port/icalls.py sites|merge                    # real targets of pointer calls (coverage --list), applied by the export
-python3 tools/port/emit.py                                  # trees + kb/ → src/p3 (10 s; gitignored); report: $EPHE/decompiled-ida/p3/emit_report.tsv
+python3 tools/port/emit.py                                  # trees + kb/ → src/p3 (10 s; gitignored); report: src/p3/emit_report.tsv
 python3 tools/rhost/rhost.py build                          # 30 s
 python3 tools/rhost/rhost.py verify --port shadow:all rh-boot rh-newgame --headless -j 5 "--extra=--stall-wall 600000"   # the map load compares for minutes in one frame
 python3 tools/port/ports_report.py BATCHDIR                 # what ran, what is clean, what diverged and how
