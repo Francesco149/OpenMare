@@ -58,6 +58,23 @@ FIXES = {
         (r"= \*\(uint16_t \*\)\(merchant_at\(&g_game_world, g_game_world\.alderman\) \+ 28\);",
          "= ({ uint8_t lo = *(uint8_t *)(merchant_at(&g_game_world, g_game_world.alderman) + 28); "
          "lo | *(uint8_t *)(merchant_at(&g_game_world, g_game_world.alderman) + 29) << 8; });", 2)]),
+    0x5145770: ("AIM.dll 0x10005770: the jump table 0x1001c480 lies in writable data, the tree has only its first five cases", [
+        (r"( +)(case 5:\s+result = 38;\s+break;\n)", r"""\1\2\1case 20: case 21: case 22: case 23:
+\1    result = 18;
+\1    break;
+\1case 24: case 25: case 26: case 27: case 28:
+\1    result = 14;
+\1    break;
+\1case 29: case 30: case 31:
+\1    result = 19;
+\1    break;
+\1case 33: case 34:
+\1    result = 21;
+\1    break;
+""")]),
+    0x514ba30: ("AIM.dll 0x1000ba41: `std`: the rows are spread out in place, from the last byte down; the tree copies them upwards", [
+        (r"P3_qmemcpy\(v8, v7, a3\);\n( +)v7 = &v7\[a3 - result\];\n +v8 = &v8\[a3 - \(a5 - a3\)\];",
+         r"for (uint32_t n = a3; n != 0; --n) {\n\1    *v8-- = *v7--;\n\1}\n\1v7 -= result;\n\1v8 -= a5 - a3;")]),
     # battle_hull_nearest_edge leaves *a9 alone when the line crosses no edge of the hull, and battle_collide_ships then takes what stands in its
     # stack slot as the edge: the frame of the last battle_unit_avoid_box, called from the same height (seen in retail: 0x6a = its radius, rd-sink-ship
     # f12165).  p3_battle_stale (p3rt.h) = the bytes of the four slots, kept by whoever writes them; engine-quirks.md
