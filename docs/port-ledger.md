@@ -5,11 +5,11 @@
 
 | | functions | code bytes | of the bytes |
 |---|---:|---:|---:|
-| engine functions | 7112 | 2,217,394 | 100.0 % |
-| emitted as C | 7063 | 2,091,176 | 94.3 % |
+| engine functions | 7112 | 2,217,645 | 100.0 % |
+| emitted as C | 7063 | 2,091,427 | 94.3 % |
 | held back: retail's code runs | 49 | 126,218 | 5.7 % |
 | no syntax tree from the decompiler | 0 | 0 | 0.0 % |
-| reached by the corpus (retail coverage) | 4428 | 1,840,839 | 83.0 % |
+| reached by the corpus (retail coverage) | 4428 | 1,840,896 | 83.0 % |
 | compared with retail in shadow | 1166 | 72,197 | 3.3 % |
 | … clean | 1163 | 71,951 | 3.2 % |
 | … diverged | 3 | 246 | 0.0 % |
@@ -18,9 +18,9 @@
 | passes in the emulator (lockstep) | 3508 | 207,928 | 9.4 % |
 | mismatches in the emulator | 16 | 4,150 | 0.2 % |
 | unsupported by the emulator | 30 | 3,993 | 0.2 % |
-| named in kb/ | 5761 | 2,000,130 | 90.2 % |
-| with a doc line | 5761 | 2,000,130 | 90.2 % |
-| `this` typed | 1906 | 755,847 | 34.1 % |
+| named in kb/ | 5761 | 2,000,363 | 90.2 % |
+| with a doc line | 5761 | 2,000,363 | 90.2 % |
+| `this` typed | 1906 | 755,868 | 34.1 % |
 
 Not available in this checkout, carried over from the last ledger: emitted / held back and the keys (no src/p3 here).
 
@@ -33,10 +33,10 @@ No passing `corpus --check --port replace:all` batch is on record yet.
 | other code (not in the numbers above) | functions | code bytes |
 |---|---:|---:|
 | static MFC / STL / CRT tail of the exe (from 0x630000) | 1621 | 172,088 |
-| ddraw_Dll.dll (SGL renderer) | 2911 | 344,295 |
-| Archiver.dll | 895 | 81,417 |
-| AIM.dll | 466 | 89,102 |
-| Vto.dll | 724 | 69,142 |
+| ddraw_Dll.dll (SGL renderer) | 2912 | 344,952 |
+| Archiver.dll | 895 | 79,608 |
+| AIM.dll | 466 | 89,190 |
+| Vto.dll | 723 | 68,072 |
 
 ## By module (`kb/modules.tsv`)
 
