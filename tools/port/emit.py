@@ -1229,6 +1229,8 @@ class Fn:
             return out + [ind + "continue;"]
         if op == "empty":
             return out + [ind + ";"]
+        if op == "asm" and all(a[1].split(";")[0].strip() in ("fnclex", "fninit", "fwait", "wait", "emms", "cld") for a in s[3]):      # processor state, no operands
+            return out + [ind + "__asm__ volatile(\"%s\");" % "; ".join(a[1].split(";")[0].strip().replace("emms", "") for a in s[3])]
         if op == "asm":
             self.issue("asm", "; ".join(a[1] for a in s[3])[:120])
             return out + [ind + "/* asm: %s */;" % "; ".join(a[1] for a in s[3])]

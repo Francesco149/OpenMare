@@ -469,6 +469,8 @@ class Func:
             w.btables.add(ops[1][4])
         if mn in ("push", "mov", "cmp") and ops[-1][0] == "i" and ops[-1][1] in w.F:
             self.imms.add(ops[-1][1])
+        if mn in ("push", "pop") and ops[0][0] == "r" and not ops[0][1]:      # push ax
+            return sp.add(-2 if mn == "push" else 2), regs, stk, [nx]
         if mn == "push":
             v = self.operand(ops[0], regs, sp, at) or ("?", at)
             if v[0] == "slot":
@@ -529,6 +531,8 @@ class Func:
             return None
         if mn == "jmp":
             t = self.target(ops[0], regs, sp, stk, at)
+            if ops[0][0] == "r" and regs.get(ops[0][1], ("",))[0] == "jt":        # mov eax, [eax*4+T] / jmp eax
+                return sp, regs, stk, [None] + sorted(set(w.jtable(regs[ops[0][1]][1], self.va)))
             if t[0] == "va":
                 if t[1] in w.F and t[1] != self.va:
                     self.eq.append((sp, "jmp out %x" % at))
@@ -561,6 +565,9 @@ class Func:
         # everything else: values of registers
         if mn == "mov" and ops[0][0] == "r":
             r, full = ops[0][1], ops[0][2]
+            if r and ops[1][0] == "m" and ops[1][1] is None and ops[1][2] and ops[1][3] == 4 and (w.pe.incode(w.pe.dw(ops[1][4]) or 0) or w.pe.incode(w.pe.dw(ops[1][4] + 4) or 0)):
+                regs[r] = ("jt", ops[1][4] if w.pe.incode(w.pe.dw(ops[1][4]) or 0) else ops[1][4] + 4)      # an index that starts at 1
+                return sp, regs, stk, [nx]
             if r:
                 v = self.operand(ops[1], regs, sp, at)
                 if v and v[0] == "init" and v[1] in SAVED or v and v[0] == "m" and v[1][0] == "init" and v[1][1] in SAVED:
