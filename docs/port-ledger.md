@@ -10,12 +10,12 @@
 | held back: retail's code runs | 114 | 247,348 | 10.9 % |
 | no syntax tree from the decompiler | 3 | 574 | 0.0 % |
 | reached by the corpus (retail coverage) | 4428 | 1,867,453 | 82.4 % |
-| compared with retail in shadow | 1244 | 94,292 | 4.2 % |
-| … clean | 1238 | 93,690 | 4.1 % |
+| compared with retail in shadow | 1243 | 94,006 | 4.1 % |
+| … clean | 1237 | 93,404 | 4.1 % |
 | … diverged | 6 | 602 | 0.0 % |
 | reached in shadow, never compared | 180 | 22,456 | 1.0 % |
 | clean under replace | 0 | 0 | 0.0 % |
-| passes in the emulator (lockstep) | 3689 | 261,986 | 11.6 % |
+| passes in the emulator (lockstep) | 3688 | 261,700 | 11.5 % |
 | mismatches in the emulator | 35 | 6,431 | 0.3 % |
 | unsupported by the emulator | 53 | 4,793 | 0.2 % |
 | named in kb/ | 5759 | 2,036,729 | 89.9 % |
@@ -24,7 +24,7 @@
 
 Coverage did not trap 834 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 1637, replace 0, emulator 3296.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 1638, replace 0, emulator 3297.
 
 No passing `corpus --check --port replace:all` batch is on record yet.
 
@@ -145,7 +145,7 @@ Counts of functions; KB = code bytes / 1000.
 | creatures_s | 39 | 197 | 197 | 0 | 126 | 27 | 27 | 0 | 0 | 108 | 184 | 184 | 69 |
 | sprite_buildings_b | 17 | 241 | 240 | 1 | 156 | 45 | 45 | 0 | 0 | 160 | 212 | 212 | 72 |
 | gfx_frame_sets | 7 | 64 | 61 | 3 | 46 | 11 | 10 | 1 | 0 | 32 | 47 | 47 | 0 |
-| ui_town_view | 43 | 78 | 76 | 2 | 60 | 9 | 9 | 0 | 0 | 22 | 74 | 74 | 10 |
+| ui_town_view | 43 | 78 | 76 | 2 | 60 | 8 | 8 | 0 | 0 | 21 | 74 | 74 | 10 |
 | ui_town_view_draw | 43 | 90 | 88 | 2 | 68 | 11 | 11 | 0 | 0 | 17 | 81 | 81 | 5 |
 | ui_town_map | 5 | 36 | 36 | 0 | 26 | 11 | 11 | 0 | 0 | 20 | 35 | 35 | 8 |
 | water_ripple | 9 | 26 | 26 | 0 | 11 | 3 | 3 | 0 | 0 | 8 | 18 | 18 | 0 |

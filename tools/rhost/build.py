@@ -46,7 +46,7 @@ HOST_FLAGS = ["-std=gnu11", "-O2", "-Wall", "-Wno-unused-function", "-Wno-format
 # p3: retail's arithmetic (wrapping ints, x87 only, no value-changing float folding), retail's 4-byte stack alignment, and
 # no interprocedural knowledge: a call to another row may land in retail's body, so nothing may be assumed about it
 # (its clobbers, purity, constant arguments) and rows are never inlined into each other. `inline` helpers still are.
-P3_FLAGS = ("-std=gnu11 -O2 -fwrapv -fno-strict-aliasing -fno-delete-null-pointer-checks -mno-sse -mfpmath=387 "
+P3_FLAGS = ("-std=gnu11 -O2 -fwrapv -fwrapv-pointer -fno-strict-aliasing -fno-delete-null-pointer-checks -mno-sse -mfpmath=387 "
             "-fexcess-precision=standard -frounding-math -fno-omit-frame-pointer -mpreferred-stack-boundary=2 "
             "-mincoming-stack-boundary=2 -ffunction-sections -fno-asynchronous-unwind-tables -fno-common -fno-builtin "
             "-fno-inline-functions -fno-inline-small-functions -fno-inline-functions-called-once -fno-partial-inlining "

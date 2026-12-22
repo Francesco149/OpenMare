@@ -8,7 +8,7 @@
  *   MODE  replace | shadow | shadow@N[/CAP] (sampling: compare the first N calls of each function, then at doubling
  *         gaps, CAP compares in all; default 8/40)
  *   !SEL leaves rows out whatever their mode, !shadow:SEL / !replace:SEL only those in that mode.
- *   SEL   all | p3 | sgl (a module's rows) | a name | a VA | A-B (a VA range, hex) | @FILE (one SEL per line, # comments)
+ *   SEL   all | p3 | sgl | archiver | aim | vto (a module's rows) | a name | a VA | A-B (a VA range, hex) | @FILE (one SEL per line, # comments)
  *         self (shadow only): every function of funcs.txt but the MFC / CRT tails (MT) "ported" by retail's own body — the test of the
  *         shadow itself: a divergence is state it does not roll back, never a wrong port
  *
@@ -55,9 +55,17 @@ typedef struct { const char *file, *target; uint32_t lo, sz, lib; uint8_t *ins; 
 static mt_t MT[] = {
     { "Patrician3.exe", "p3", 0x00401000u, 0x2682C5u, 0x00630000u },
     { "ddraw_Dll.dll", "sgl", 0x05001000u, 0x4E2F2u, 0x0502fc81u },
+    { "Archiver.dll", "archiver", 0x05101000u, 0x15000u, 0x05105f30u },
+    { "AIM.dll", "aim", 0x05142000u, 0x16000u, 0x051511fcu },
+    { "VTO.dll", "vto", 0x05181000u, 0x11000u, 0x05181979u },
 };
 #define NMT (int)(sizeof MT / sizeof *MT)
 static mt_t *mt_of(uint32_t va) { for (int i = 0; i < NMT; i++) if (va - MT[i].lo < MT[i].sz) return &MT[i]; return NULL; }
+int rh_port_engine_code(uint32_t v)
+{
+    const mt_t *m = mt_of(v);
+    return m ? v < m->lib : rh_port_in_code(v);
+}
 static const struct { uint32_t lo, hi; const char *what; } OWNED[] = {
     { 0x004bb460u, 0x004bb466u, "the present (frame boundary)" },
     { 0x00639bf6u, 0x00639c03u, "srand (the pinned seed)" },
@@ -207,6 +215,7 @@ static long select_rows(const char *sel, int mode, int depth)
 #define PT_LO 0x5b6d0000u          /* no round number: pixels like 0x5a000000 must not read as a thunk (rh_port_unthunk) */
 #define PT_EACH 64u
 static uint8_t *g_pt; static uint32_t g_pt_hi;
+static uint32_t *g_refto;       /* [row] → what its references are redirected to, 0 = they are not */
 extern volatile uint32_t g_shx_phase, g_shx_active_esp;
 void rh_shx_slow(void);
 static uint8_t *e32(uint8_t *p, uint32_t v) { *(uint32_t *)p = v; return p + 4; }
@@ -226,7 +235,7 @@ int rh_port_stub_in(uint32_t v) { return v >= PT_LO && v < g_pt_hi; }
 uint32_t rh_port_unthunk(uint32_t v)
 {
     uint32_t i = (v - PT_LO) / PT_EACH;
-    return g_pt && v >= PT_LO && i < (uint32_t)g_nprow && v % PT_EACH == 0 && g_prow[i].mode == PM_SHADOW ? g_prow[i].va : v;
+    return g_pt && v >= PT_LO && i < (uint32_t)g_nprow && v % PT_EACH == 0 && (g_prow[i].mode == PM_SHADOW || (g_prow[i].mode == PM_REPLACE && g_refto && g_refto[i])) ? g_prow[i].va : v;
 }
 /* <rundir>\keeps.txt or one per batch: "va mask" */
 static void keeps_load(void)
@@ -287,7 +296,7 @@ static void *shadow_thunk(int i)
 
 /* ---- redirected references (one pass over the exe for all rows) ---- */
 static uint16_t *g_refmap;      /* [.text byte] → row + 1 of the functions whose references move */
-static uint32_t *g_refto; static uint32_t *g_nref;
+static uint32_t *g_nref;
 static mt_t *g_mt;              /* the module whose functions' references are being moved */
 static int ref_row(uint32_t v) { return v - g_mt->lo < g_mt->sz ? (int)g_refmap[v - g_mt->lo] - 1 : -1; }
 /* where instructions start (<batch>\insn-TARGET.bin, one bit per .text byte, from the IDA listing). Without it an E8 inside another
