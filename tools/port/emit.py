@@ -297,11 +297,40 @@ class DB:
     def eh(self):
         return eh.Eh(self)
 
+    def reproto(self):
+        """kb/protos.tsv: an argument (counted from 1, `this` included) or a result the export gives the wrong type"""
+        self.retyped = {}                    # va -> {lvar: (type, width)}: arguments that are wider than the export has them
+        p = os.path.join(ROOT, "kb", "protos.tsv")
+        named = {}
+        for i, t in enumerate(self.T):
+            named.setdefault(t["s"], i)
+        for l in list(open(p))[1:] if self.target == "p3" and os.path.exists(p) else []:
+            va, place, to, _why = l.rstrip("\n").split("\t")
+            r = self.F.get(self.at(va))
+            if r is None:
+                continue
+            f, to = self.T[r["type"]], named[to]
+            n = dict(f, args=[dict(a) for a in f["args"]], s="%s /* kb/protos.tsv */" % f["s"])
+            if place == "ret":
+                n["ret"] = to
+            else:
+                i = int(place) - 1
+                if self.T[n["args"][i]["t"]]["sz"] < self.T[to]["sz"]:
+                    self.retyped.setdefault(self.at(va), {})[r["argidx"][i]] = (to, self.T[to]["sz"])
+                n["args"][i]["t"] = to
+            self.T.append(n)
+            r["type"] = len(self.T) - 1
+            self.retyped.setdefault(self.at(va), {})
+        for va, q in self.retyped.items():
+            for i, (t, w) in q.items():
+                self.F[va]["lvars"][i].update(t=t, w=w)
+
     def conventions(self):
         """`__usercall`: arguments the decompiler saw in al, bl, st0, the carry flag ..  Compiled code only takes ecx, edx and the stack: the
         others are reads of registers nobody set, and leave the prototype (keep = the argument positions that stay).  Hand-written assembler
         and the CRT's helpers (library functions) do take them: C cannot, `regcall` holds them and their callers back."""
         self.keep, self.regcall, self.thunkthis = {}, set(), {}
+        self.reproto()
         hi = self.lib()
         for va, r in self.F.items():         # `jmp method`: ecx goes through, the decompiler shows a __stdcall and a `this` nobody set
             f = self.T[r["type"]] if r.get("type", -1) >= 0 else {}
@@ -349,6 +378,10 @@ class DB:
             r["lvars"][i]["arg"] = 1
         if va == DBG_REPORT:
             r["lvars"][5].update(t=self.F[va]["lvars"][5]["t"], w=4)
+        if va in self.retyped:
+            r["type"] = self.F[va]["type"]
+            for i, (t, w) in self.retyped[va].items():
+                r["lvars"][i].update(t=t, w=w)
         if va in self.keep:
             r["type"], r["st0"] = self.F[va]["type"], self.F[va]["st0"]
             r["argidx"] = [r["argidx"][i] for i in self.keep[va]]
@@ -2217,7 +2250,7 @@ class Fn:
             at = f["args"][i]["t"] if i < len(f["args"]) else self.lv[li]["t"]
             n = self.vn[li]
             seen.add(li)
-            pt = self.lv[li]["t"]
+            pt = f["args"][i]["t"] if self.va in self.db.retyped and i < len(f["args"]) else self.lv[li]["t"]
             args.append(ty.param(pt, 0, n + "_" if li in self.frame else n))
         for i in range(len(r["argidx"]), len(f["args"])):
             args.append(ty.param(f["args"][i]["t"], 0, "unused%d" % i))

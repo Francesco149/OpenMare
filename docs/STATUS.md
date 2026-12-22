@@ -2,7 +2,7 @@
 
 > **DERIVED FILE** — `python3 tools/gen_port_ledger.py` (the pre-commit hook runs it). Do not edit.
 
-**Emitted: 7224 of 7232 engine functions. Clean in shadow: 1976 (17.9 % of the code bytes), diverged: 7. Clean under replace: 3745. Passing in the emulator: 7170 (96.0 %).**
+**Emitted: 7224 of 7232 engine functions. Clean in shadow: 1970 (17.6 % of the code bytes), diverged: 7. Clean under replace: 3730. Passing in the emulator: 7147 (93.4 %).**
 
 ## The generated port (`Patrician3.exe`, engine = below 0x638a16)
 
@@ -16,21 +16,21 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 | held back: retail's code runs | 8 | 1,448 | 0.1 % |
 | no syntax tree from the decompiler | 0 | 0 | 0.0 % |
 | reached by the corpus (retail coverage) | 4515 | 1,870,305 | 83.1 % |
-| compared with retail in shadow | 1983 | 405,607 | 18.0 % |
-| … clean | 1976 | 401,838 | 17.9 % |
+| compared with retail in shadow | 1977 | 400,746 | 17.8 % |
+| … clean | 1970 | 396,977 | 17.6 % |
 | … diverged | 7 | 3,769 | 0.2 % |
 | reached in shadow, never compared | 436 | 97,595 | 4.3 % |
-| clean under replace | 3745 | 850,912 | 37.8 % |
-| passes in the emulator (lockstep) | 7170 | 2,159,625 | 96.0 % |
-| mismatches in the emulator | 17 | 21,641 | 1.0 % |
-| unsupported by the emulator | 35 | 67,553 | 3.0 % |
+| clean under replace | 3730 | 834,320 | 37.1 % |
+| passes in the emulator (lockstep) | 7147 | 2,102,788 | 93.4 % |
+| mismatches in the emulator | 13 | 17,866 | 0.8 % |
+| unsupported by the emulator | 34 | 62,942 | 2.8 % |
 | named in kb/ | 5861 | 2,032,101 | 90.3 % |
 | with a doc line | 5861 | 2,032,101 | 90.3 % |
 | `this` typed | 1952 | 774,341 | 34.4 % |
 
 Coverage did not trap 849 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 832, replace 1031, emulator 0.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 838, replace 1046, emulator 28.
 
 | other code (not in the numbers above) | functions | code bytes | emitted | compared in shadow | … clean | clean under replace |
 |---|---:|---:|---:|---:|---:|---:|
