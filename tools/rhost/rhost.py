@@ -396,14 +396,42 @@ def cmd_build(a=None):
 def cmd_stage(a=None):
     ssh_win(f"New-Item -ItemType Directory -Force {WROOT}\\bin\\cfg,{WROOT}\\runs,{WROOT}\\queue,{WROOT}\\game | Out-Null; exit 0")
     # content-addressed (bin\\<sha12>\\om-rhost.exe): a running batch or live session locks its exe, a new build goes beside it
+    # (uploaded under a temporary name, then renamed: another checkout staging the same build never sees half a file)
     sha = exe_sha12()
-    ssh_win(f"New-Item -ItemType Directory -Force {WROOT}\\bin\\{sha} | Out-Null; exit 0")
-    scp(os.path.join(BUILD, "rhost.exe"), f"{WIN}:C:/om-rhost/bin/{sha}/{WEXE}")
+    d, new = f"{WROOT}\\bin\\{sha}", f"new-{os.getpid()}.exe"
+    if "HAVE" not in ssh_win(f"New-Item -ItemType Directory -Force {d} | Out-Null; if (Test-Path '{d}\\{WEXE}') {{ 'HAVE' }}; exit 0"):
+        scp(os.path.join(BUILD, "rhost.exe"), f"{WIN}:C:/om-rhost/bin/{sha}/{new}")
+        ssh_win(f"if (Test-Path '{d}\\{WEXE}') {{ Remove-Item '{d}\\{new}' }} else {{ Move-Item '{d}\\{new}' '{d}\\{WEXE}' }}; exit 0")
     for f in os.listdir(os.path.join(HERE, "cfg")):
         scp(os.path.join(HERE, "cfg", f), f"{WIN}:C:/om-rhost/bin/cfg/{f}")
     for f in ("runner.ps1", "install-runner.ps1", "stage-game.ps1"):
         scp(os.path.join(HERE, "win", f), f"{WIN}:C:/om-rhost/{f}")
     print("staged", BUILD, "->", WROOT)
+
+
+def staged_shas():
+    """the builds some checkout of this repo (any git worktree) staged last: never pruned"""
+    out = subprocess.run(["git", "-C", ROOT, "worktree", "list", "--porcelain"], capture_output=True, text=True).stdout
+    keep = set()
+    for d in [l[9:] for l in out.splitlines() if l.startswith("worktree ")] + [ROOT]:
+        try:
+            keep.add(open(os.path.join(d, "build", "rhost", ".staged")).read().strip())
+        except OSError:
+            pass
+    return {k for k in keep if re.fullmatch(r"[0-9a-f]{12}", k)}
+
+
+BIN_KEEP_H = float(os.environ.get("RHOST_BIN_KEEP_H", "48"))
+
+
+def prune_bins(hours=BIN_KEEP_H):
+    """drop C:\\om-rhost\\bin\\<sha12> builds not used for HOURS (every batch start touches its build's dir). Kept: the
+    build each checkout staged last; one a live process runs from cannot be deleted (the exe is locked)."""
+    keep = ",".join(f"'{k}'" for k in sorted(staged_shas() | ({exe_sha12()} if os.path.exists(os.path.join(BUILD, "rhost.exe")) else set())))
+    return ssh_win(f"$keep = @({keep}); $c = (Get-Date).AddHours(-{hours}); $n = 0; Get-ChildItem {WROOT}\\bin -Directory | "
+                   f"Where-Object {{ $_.Name -match '^[0-9a-f]{{12}}$' -and $keep -notcontains $_.Name -and $_.LastWriteTime -lt $c }} | "
+                   f"ForEach-Object {{ $e = Join-Path $_.FullName '{WEXE}'; try {{ if (Test-Path $e) {{ [IO.File]::Delete($e) }}; "
+                   f"Remove-Item -Recurse -Force $_.FullName -ErrorAction Stop; $n++ }} catch {{ }} }}; \"pruned $n build(s)\"").strip()
 
 
 def cmd_setup(a):
@@ -885,8 +913,11 @@ def run_batch(a, runs, tag, fetch=("rhost.log",)):
     ensure_staged()
     if not _pruned and PRUNE_HOURS > 0:
         prune(PRUNE_HOURS)
+        prune_bins()
         _pruned = True
     sshd_breaker()
+    if "HAVE" not in ssh_win(f"$d = '{WROOT}\\bin\\{exe_sha12()}'; if (Test-Path \"$d\\{WEXE}\") {{ (Get-Item $d).LastWriteTime = Get-Date; 'HAVE' }}; exit 0"):
+        cmd_stage()                     # the box lost this build (pruned by hand, a new box)
     batch, bdir = make_batch(a, runs, tag)
     scp(bdir, f"{WIN}:C:/om-rhost/runs/", recursive=True)
     t0 = time.time()
@@ -1271,7 +1302,7 @@ def cmd_endsave(a):
 
 
 def cmd_prune(a):
-    print(prune(a.hours))
+    print(prune(a.hours), "run dir(s);", prune_bins(max(a.hours, 1)))
 
 
 def main():
