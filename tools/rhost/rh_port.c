@@ -12,6 +12,8 @@
  *         self (shadow only): every function of funcs.txt but the MFC / CRT tails (MT) "ported" by retail's own body — the test of the
  *         shadow itself: a divergence is state it does not roll back, never a wrong port
  *
+ * --shadow-dev: a row's first call that touches the fake device is compared too (else only the next one is, and a function called once never:
+ * the later passes of `verify` ask for it; slow with thousands of rows).
  * --shadow-from F: no compare before frame F. With shadow@100000/100000 and --frames F+3 every call of the frames where a run splits is compared.
  *
  * REPLACE  a 5-byte jmp over retail's entry → the row's stub (counts the call, jumps to the port). Whatever reaches the VA
@@ -520,7 +522,7 @@ void rh_port_install(void)
         } else {
             if (mt_of(r->va) && mt_of(r->va)->replace_only) { rh_log("port: %s %08x not installed: no shadow in ASSEG (tools/port/native.py compares it)\n", r->name, r->va); r->mode = PM_OFF; r->refused = 1; continue; }
             if (!insn_at(mt_of(r->va), r->va)) { rh_log("port: %s %08x not installed: no instruction starts there in the listing\n", r->name, r->va); r->mode = PM_OFF; r->refused = 1; continue; }
-            r->gap = 1; r->countdown = g_shx_cap && !O.shadow_from ? 1 : 0;
+            r->dev = O.shadow_dev; r->gap = 1; r->countdown = g_shx_cap && !O.shadow_from ? 1 : 0;
             g_refto[i] = (uint32_t)(uintptr_t)shadow_thunk(i); nsh++;
         }
     }
@@ -539,13 +541,13 @@ void rh_port_report(void)
     char p[MAX_PATH]; snprintf(p, sizeof p, "%s\\ports.txt", O.rundir);
     FILE *f = fopen(p, "w");
     long n = 0, reached = 0, calls = 0, cmpd = 0, div = 0, divrows = 0, us = 0;
-    if (f) fprintf(f, "va\tname\tmode\tcalls\tcompared\tdiverged\tskipped\tus\tpages\tskip_why\tfirst\n");
+    if (f) fprintf(f, "va\tname\tmode\tcalls\tcompared\tdiverged\tskipped\tus\tpages\tskip_why\tfirst\tret_only\tret_bytes\n");
     for (int i = 0; i < g_nprow; i++) {
         prow_t *r = &g_prow[i];
         if (!r->mode && !r->refused) continue;
         n++; reached += r->calls > 0; calls += r->calls; cmpd += r->compared; div += r->diverged; divrows += r->diverged > 0; us += (long)r->us;
-        if (f) fprintf(f, "%08x\t%s\t%s\t%ld\t%ld\t%ld\t%ld\t%u\t%u\t%s\t%s\n", r->va, r->name, r->refused ? "refused" : M[r->mode], r->calls,
-                       r->compared, r->diverged, r->skipped, r->us, r->pages, r->skip_why ? r->skip_why : "", r->first ? r->first : "");
+        if (f) fprintf(f, "%08x\t%s\t%s\t%ld\t%ld\t%ld\t%ld\t%u\t%u\t%s\t%s\t%u\t%x\n", r->va, r->name, r->refused ? "refused" : M[r->mode], r->calls,
+                       r->compared, r->diverged, r->skipped, r->us, r->pages, r->skip_why ? r->skip_why : "", r->first ? r->first : "", r->ret_only, r->ret_bytes);
         if (r->diverged && divrows <= 60)
             rh_log("hook-result %s mode=%s calls=%ld diverged=%ld skipped=%ld compared=%ld va=%08x first: %s\n", r->name, M[r->mode],
                    r->calls, r->diverged, r->skipped, r->compared, r->va, r->first ? r->first : "");

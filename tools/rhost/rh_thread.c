@@ -62,6 +62,7 @@ static void tls_in(rthread_t *t) { for (int i = 0; i < g_ntls; i++) TlsSetValue(
 static void yield(void)
 {
     rthread_t *t = g_cur;
+    if (g_shx_phase) rh_shx_effect("a worker's yield");
     t->yields++;
     tls_out(t); tls_in(&g_main);
     g_cur = NULL;

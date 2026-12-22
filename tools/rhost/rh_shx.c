@@ -31,10 +31,13 @@
 #include "rh_port.h"
 
 #define PG 4096u
+#define SYS_LO  0x58600000u
 #define SHX_LO  0x58700000u          /* between rh_scrub's system stack and retail's: ours */
 #define SHX_TOP 0x587fff00u
-#define GSTK_LO 0x58800000u
-#define GSTK_HI RH_MAIN_STACK_HI
+static uint32_t g_slo = 0x58800000u, g_shi = RH_MAIN_STACK_HI;       /* the stack compares run on: retail's main one, or a worker fiber's (shx_enter) */
+#define GSTK_LO g_slo
+#define GSTK_HI g_shi
+#define GSTK_BASE (g_shi == RH_MAIN_STACK_HI ? RH_MAIN_STACK_LO : g_slo)
 #define DEAD 16384u
 #define STK_MAX 0x100000u
 #define HANG_MS 5000u
@@ -294,7 +297,7 @@ static uint8_t g_fin[108], g_fret[108];
 static uint32_t g_teb_err, g_teb_err1, g_seh;
 static uint32_t g_clk0[3], g_clk1[3], g_scr0[3];
 static uint8_t *g_stk0, *g_stk1; static uint32_t g_stk_lo, g_stk_n, g_sys_lo, g_sys_n; static uint8_t *g_sys0, *g_sys1;
-static uint8_t g_dead0[DEAD], g_dead1[DEAD];
+static uint8_t g_dead0[DEAD], g_dead1[DEAD]; static uint32_t g_ndead;         /* (a worker's stack is committed only down to its limit) */
 static uint32_t *g_rw; static uint32_t g_nrw, g_crw; static uint8_t *g_rcopy; static uint32_t g_crcopy;   /* retail's written pages + bytes */
 static uint8_t *g_inr;                              /* [1M] page is in g_rw */
 static int g_throws; static volatile DWORD g_port_t0; static volatile uint32_t g_retail_ms; static const char *g_abort_why; static char g_abort_buf[420];
@@ -302,6 +305,8 @@ static uint64_t g_t_total, g_tstart; static uint32_t g_ncompared, g_exc_left; st
 
 static uint32_t *teb_err(void) { return (uint32_t *)((uint8_t *)NtCurrentTeb() + 0x34); }
 static uint32_t *teb_seh(void) { return (uint32_t *)NtCurrentTeb(); }
+static uint32_t teb_base(void) { return ((uint32_t *)NtCurrentTeb())[1]; }          /* of the stack of the fiber that runs: its top, */
+static uint32_t teb_limit(void) { return ((uint32_t *)NtCurrentTeb())[2]; }         /* and how far down it is committed */
 static void resume(const regs_t *r, uint32_t eip, const uint8_t *fx) { g_shx_r = *r; g_shx_r.eip = eip; memcpy(g_shx_fr, fx, 108); }
 static void set_phase(uint32_t p) { g_shx_phase = p; g_shx_active_esp = p ? g_cx[g_ncx - 1].esp : 0xffffffffu; }
 static void next_due(prow_t *r)
@@ -332,6 +337,7 @@ static void cancel(const char *why)
     if (g_shx_phase != 1) return;
     ctx_t *c = &g_cx[g_ncx - 1];
     c->why = why;
+    if (*why) c->row->skip_why = why;                 /* (counted at its return, which a call like the main loop's never makes) */
     drop_lazy();
     set_phase(0);
     if (!*why) c->row->countdown = 1;
@@ -354,8 +360,18 @@ void __cdecl shx_enter(void)
         g_ncx--;
     }
     while (g_ncx && g_cx[g_ncx - 1].esp <= esp && !g_shx_phase) g_ncx--;        /* contexts left without a return */
+    if (!g_shx_phase) {                              /* a worker (rh_thread.c) lies below retail's main stack, and leaves no context open: worker_leaves() */
+        int w = rh_in_fiber() && teb_base() < RH_MAIN_STACK_LO && esp < teb_base() && esp >= teb_limit();
+        int s = !w && esp >= SYS_LO && esp < SHX_LO;                           /* a DLL's DllMain: called by LoadLibrary, on rh_scrub.c's system stack */
+        g_slo = w ? teb_limit() : s ? SYS_LO : 0x58800000u; g_shi = w ? teb_base() : s ? SHX_LO : RH_MAIN_STACK_HI;
+    }
     if (g_shx_phase || rh_in_shadow() || esp < GSTK_LO || esp >= GSTK_HI || g_ncx == MAXCTX || GSTK_HI - esp > STK_MAX) {
-        r->countdown = 1;                            /* nested, a worker fiber, the system stack: retail, due again next time */
+        r->countdown = 1;                            /* nested, or on the system stack: retail, due again next time */
+        if (!g_shx_phase && !r->skip_why) {          /* (nested is not a reason: `verify` runs those again by themselves) */
+            static char b[80]; snprintf(b, sizeof b, "called at esp %08x, not on the main stack (%s, f%u)", esp, rh_in_fiber() ? "a worker" : "no worker", g_frame);
+            r->skip_why = g_ncx == MAXCTX ? "too many open calls" : esp < GSTK_LO || esp >= GSTK_HI ? b : "deep in the stack or inside a hand hook's shadow";
+            r->skipped++;
+        }
         resume(&g_shx_s, r->va, g_shx_fs);
         return;
     }
@@ -370,12 +386,14 @@ void __cdecl shx_enter(void)
     g_stk_lo = esp; g_stk_n = GSTK_HI - esp;
     memcpy(g_stk0, (void *)(uintptr_t)esp, g_stk_n);
     g_sys_n = 0;
-    if (g_scr0[0]) {                                  /* called back from inside an external call: its frames on the system stack */
+    if (g_scr0[0] && g_shi != SHX_LO) {                                  /* called back from inside an external call: its frames on the system stack */
         g_sys_lo = g_scr0[2]; g_sys_n = 0x58700000u - g_sys_lo;
         if (g_sys_n > STK_MAX) g_sys_n = STK_MAX;
         memcpy(g_sys0, (void *)(uintptr_t)g_sys_lo, g_sys_n);
     }
-    memcpy(g_dead0, (void *)(uintptr_t)(esp - DEAD), DEAD);
+    g_ndead = DEAD;
+    if (rh_in_fiber() && esp - teb_limit() < DEAD) g_ndead = esp - teb_limit();
+    memcpy(g_dead0, (void *)(uintptr_t)(esp - g_ndead), g_ndead);
     g_throws = 0; g_lazy = 0; g_npl = 0;
     set_phase(1);
     resume(&g_in, r->va, g_fin);
@@ -388,7 +406,7 @@ static void note(const char *fmt, ...)
     if (g_wlen > (int)sizeof g_why - 80 || g_ndiff > 6) return;
     va_list ap; va_start(ap, fmt); g_wlen += vsnprintf(g_why + g_wlen, sizeof g_why - (size_t)g_wlen, fmt, ap); va_end(ap);
 }
-static int in_stk(uint32_t v) { return v >= RH_MAIN_STACK_LO && v < RH_MAIN_STACK_HI; }
+static int in_stk(uint32_t v) { return (v >= RH_MAIN_STACK_LO && v < RH_MAIN_STACK_HI) || (v >= GSTK_LO && v < GSTK_HI); }
 /* the bytes of this dword (a mask) that retail stores without having set them: rhs.py's Dump.unset_bytes, is_string and is_view_z, which name the
  * instructions; a rule belongs into both.  Neighbours are read from retail's copy of the block compared, else from memory */
 static uint32_t g_ub_va, g_ub_len; static const uint8_t *g_ub;
@@ -462,7 +480,7 @@ static void after_retail(ctx_t *c)
     g_teb_err1 = *teb_err(); rh_clock_save(g_clk1);
     memcpy(g_stk1, (void *)(uintptr_t)g_stk_lo, g_stk_n);
     if (g_sys_n) memcpy(g_sys1, (void *)(uintptr_t)g_sys_lo, g_sys_n);
-    memcpy(g_dead1, (void *)(uintptr_t)(g_stk_lo - DEAD), DEAD);
+    memcpy(g_dead1, (void *)(uintptr_t)(g_stk_lo - g_ndead), g_ndead);
     watch_read(1);
     int touched = 0;
     if (!r->dev) for (uint32_t k = 0; k < g_nwp && !touched; k++) touched = is_dev(g_wp[k]);
@@ -507,7 +525,7 @@ static void after_retail(ctx_t *c)
     rh_clock_restore(g_clk0); *teb_err() = g_teb_err;
     memcpy((void *)(uintptr_t)g_stk_lo, g_stk0, g_stk_n);
     if (g_sys_n) memcpy((void *)(uintptr_t)g_sys_lo, g_sys0, g_sys_n);
-    memcpy((void *)(uintptr_t)(g_stk_lo - DEAD), g_dead0, DEAD);
+    memcpy((void *)(uintptr_t)(g_stk_lo - g_ndead), g_dead0, g_ndead);
     g_npl1 = 0;
     if (g_npl > g_cpl1) { g_cpl1 = g_npl * 2; g_pl1 = realloc(g_pl1, g_cpl1 * 4); }
     for (uint32_t i = 0; i < g_npl; i++) if (g_pend[g_pl[i]] == 1) g_pl1[g_npl1++] = g_pl[i];
@@ -530,11 +548,12 @@ static void after_port(ctx_t *c)
     set_phase(0);
     regs_t p = g_shx_s;
     g_ndiff = g_nresid = 0; g_wlen = 0; g_why[0] = 0;
+    uint32_t retd = 0;
     if (g_abort_why) { note(" port run ended early: %s", g_abort_why); r->faults++; }
     else {
         static const uint32_t MASK[] = { 0, 0xffu, 0xffffu, 0xffffffffu, 0xffffffffu, 0 };
         uint32_t m = MASK[r->kind], ra = g_ret.eax & m, pa = p.eax & m;
-        if (ra != pa && !(in_stk(ra) && in_stk(pa)) && rh_port_unthunk(ra) != rh_port_unthunk(pa)) note(" ret r%x/p%x", ra, pa);
+        if (ra != pa && !(in_stk(ra) && in_stk(pa)) && rh_port_unthunk(ra) != rh_port_unthunk(pa)) { note(" ret r%x/p%x", ra, pa); retd = ra ^ pa; }
         if (r->kind == PR_I64 && g_ret.edx != p.edx) note(" ret.hi r%x/p%x", g_ret.edx, p.edx);
         if (r->kind == PR_F && memcmp(g_fret + 28, g_shx_fs + 28, 10)) {
             long double a = 0, b = 0; memcpy(&a, g_fret + 28, 10); memcpy(&b, g_shx_fs + 28, 10);
@@ -600,10 +619,11 @@ static void after_port(ctx_t *c)
     rh_clock_restore(g_clk1); *teb_err() = g_teb_err1; *teb_seh() = g_seh; rh_scrub_state_restore(g_scr0);
     memcpy((void *)(uintptr_t)g_stk_lo, g_stk1, g_stk_n);
     if (g_sys_n) memcpy((void *)(uintptr_t)g_sys_lo, g_sys1, g_sys_n);
-    memcpy((void *)(uintptr_t)(g_stk_lo - DEAD), g_dead1, DEAD);
+    memcpy((void *)(uintptr_t)(g_stk_lo - g_ndead), g_dead1, g_ndead);
     r->compared++; g_ncompared++;
     if (g_ndiff) {
         r->diverged++;
+        if (retd && g_ndiff == 1) { r->ret_only++; for (int i = 0; i < 4; i++) r->ret_bytes |= (uint32_t)(retd >> 8 * i & 0xff ? 1 << i : 0); }
         if (!r->first) { char b[720]; snprintf(b, sizeof b, "f%u call %ld:%s (%u differ)", g_frame, r->calls, g_why, g_ndiff); r->first = strdup(b); }
     }
     next_due(r);
@@ -629,10 +649,22 @@ void __cdecl shx_return(void)
 }
 void __cdecl shx_aborted(void) { g_shx_s = g_ret; after_port(&g_cx[g_ncx - 1]); }
 
+/* a compare given up on a worker's stack: the worker may yield now, so its call must not stay open among the main thread's: its return address goes
+ * back where our label stands */
+static void worker_leaves(void)
+{
+    ctx_t *c = &g_cx[g_ncx - 1];
+    uint32_t *at = (uint32_t *)(uintptr_t)c->esp;
+    if (!rh_in_fiber() || !g_ncx || *at != (uint32_t)(uintptr_t)shx_label) return;
+    *at = c->ret;
+    g_ncx--;
+    given_up(c->row, c->why ? c->why : "");
+}
+
 /* ---- effects ---- */
 void rh_shx_effect(const char *what)
 {
-    if (g_shx_phase == 1) cancel(what);
+    if (g_shx_phase == 1) { cancel(what); worker_leaves(); }
     else if (g_shx_phase == 2) {
         snprintf(g_abort_buf, sizeof g_abort_buf, "it reached %s, which retail did not", what);
         g_abort_why = g_abort_buf;
@@ -694,7 +726,7 @@ void __cdecl rh_shx_extern(int i, const uint32_t *arg)        /* phase != 0: ret
     case X_HOST: lazy_need(L_HOST); return;
     case X_COM:
         if (O.headless && !g_cx[g_ncx - 1].row->dev) {      /* not known to: start over at its next call, device memory mirrored */
-            if (g_shx_phase == 1) { g_cx[g_ncx - 1].row->dev = 1; cancel(""); return; }
+            if (g_shx_phase == 1) { g_cx[g_ncx - 1].row->dev = 1; cancel(""); worker_leaves(); return; }
             rh_shx_effect("a device call");
         }
         if (O.headless) lazy_need(L_HOST); else rh_shx_effect("a device call (not --headless)"); return;
@@ -745,7 +777,7 @@ static LONG CALLBACK shx_veh(EXCEPTION_POINTERS *e)
     int cxx = x == 0xE06D7363u;
     if (!cxx && x != EXCEPTION_ACCESS_VIOLATION && x != EXCEPTION_ILLEGAL_INSTRUCTION && x != EXCEPTION_PRIV_INSTRUCTION &&
         x != EXCEPTION_INT_DIVIDE_BY_ZERO && x != EXCEPTION_INT_OVERFLOW && x != EXCEPTION_STACK_OVERFLOW) return EXCEPTION_CONTINUE_SEARCH;
-    if (!cxx && !ours(c->Eip) && (g_shx_phase == 1 || c->Esp < RH_MAIN_STACK_LO || c->Esp >= GSTK_HI || probing(c))) return EXCEPTION_CONTINUE_SEARCH;
+    if (!cxx && !ours(c->Eip) && (g_shx_phase == 1 || c->Esp < GSTK_BASE || c->Esp >= GSTK_HI || probing(c))) return EXCEPTION_CONTINUE_SEARCH;
     if (g_shx_phase == 1) { g_throws++; return EXCEPTION_CONTINUE_SEARCH; }
     if (g_throws) return EXCEPTION_CONTINUE_SEARCH;                    /* retail's run threw too: the game handles it */
     if (cxx) snprintf(g_abort_buf, sizeof g_abort_buf, "a C++ throw, retail had none");
@@ -753,7 +785,7 @@ static LONG CALLBACK shx_veh(EXCEPTION_POINTERS *e)
                   x == EXCEPTION_ACCESS_VIOLATION ? (e->ExceptionRecord->ExceptionInformation[0] ? "writing" : "reading") : "",
                   x == EXCEPTION_ACCESS_VIOLATION ? (unsigned long)e->ExceptionRecord->ExceptionInformation[1] : 0ul);
     int o = (int)strlen(g_abort_buf), n = 0;           /* who called: the first code addresses on the stack */
-    for (uint32_t q = c->Esp & ~3u; q < c->Esp + 1024 && q < GSTK_HI && q >= RH_MAIN_STACK_LO + 0x10000u && n < 5 && o < (int)sizeof g_abort_buf - 40; q += 4) {
+    for (uint32_t q = c->Esp & ~3u; q < c->Esp + 1024 && q < GSTK_HI && q >= GSTK_BASE && n < 5 && o < (int)sizeof g_abort_buf - 40; q += 4) {
         uint32_t v = *(uint32_t *)(uintptr_t)q; rh_mod_t *m = rh_mod_by_addr(v);
         if ((m && v >= m->text_lo && v < m->text_hi) || rh_port_in_code(v)) o += snprintf(g_abort_buf + o, sizeof g_abort_buf - (size_t)o, "%s%s", n++ ? " < " : " from ", m && !m->is_exe ? m->name : rh_port_near(v));
         if (m && !m->is_exe && v >= m->text_lo && v < m->text_hi) o += snprintf(g_abort_buf + o, sizeof g_abort_buf - (size_t)o, "+%x", v - m->base);

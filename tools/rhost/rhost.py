@@ -1537,7 +1537,7 @@ def read_ports(bdir, names):
             c = l.split("\t")
             if len(c) < 11:
                 continue
-            t = tot.setdefault((c[0], c[1]), dict(va=c[0], name=c[1], mode=c[2], calls=0, compared=0, diverged=0, skipped=0, us=0, scen=0, bad=[], why={}, first=""))
+            t = tot.setdefault((c[0], c[1]), dict(va=c[0], name=c[1], mode=c[2], calls=0, compared=0, diverged=0, skipped=0, us=0, scen=0, bad=[], why={}, first="", ret_only=0, ret_bytes=0))
             for k, i in (("calls", 3), ("compared", 4), ("diverged", 5), ("skipped", 6), ("us", 7)):
                 t[k] += int(c[i])
             t["scen"] += int(c[3]) > 0
@@ -1546,6 +1546,9 @@ def read_ports(bdir, names):
             if int(c[5]):
                 t["bad"].append(n)
                 t["first"] = t["first"] or f"{n}: {c[10]}"
+                if len(c) > 12:
+                    t["ret_only"] += int(c[11])
+                    t["ret_bytes"] |= int(c[12], 16)
     return tot
 
 
@@ -1561,6 +1564,21 @@ def div_class(first):
     if any(not 0x58000000 <= x < 0x59000000 for x in addr):
         return "state"
     return "stack" if addr else "regs" if "callee-saved" in b or " pops " in b else "x87" if " st0 " in b or " x87 " in b else "ret" if " ret" in b else "other"
+
+
+def unset_results(tot):
+    """a function whose result differed in nothing but bytes of eax that retail's code leaves unset (tools/port/retbytes.py) did not diverge"""
+    sys.path.insert(0, os.path.join(ROOT, "tools", "port"))
+    cand = [t for t in tot.values() if t["diverged"] and t["diverged"] == t["ret_only"] and int(t["va"], 16) < 0x800000]
+    if not cand:
+        return
+    import retbytes
+    b = retbytes.Bytes()
+    for t in cand:
+        m = b.of(int(t["va"], 16))
+        if not t["ret_bytes"] & ~m:
+            print(f"UNSET RESULT {t['va']} {t['name']}: retail leaves the bytes {m:x} of eax unset, all {t['diverged']} differences are in {t['ret_bytes']:x}")
+            t.update(diverged=0, bad=[], first="")
 
 
 def verify_ports(a):
@@ -1587,15 +1605,18 @@ def verify_ports(a):
         print(f"[pass {k}: {len(never)} functions were called only inside other compares: {len(sub)} scenario(s) again, shadowing just them]", flush=True)
         ap = argparse.Namespace(**vars(a))
         ap.port = mode + " ".join(sorted(seen))
+        if len(never) <= 400:               # what is called once and draws gets its compare only this way
+            ap.extra = ((a.extra or "") + " --shadow-dev").strip()
         _, bd2, _, _ = run_batch(ap, sub, f"verify-pass{k}", fetch=("rhost.log", "ports.txt"))
         new = 0
         for key, t in read_ports(bd2, [r[0] for r in sub]).items():
             if key in tot and (t["compared"] or t["why"]):
                 new += 1
-                for f in ("compared", "diverged", "skipped", "us", "bad", "why", "first"):
+                for f in ("compared", "diverged", "skipped", "us", "bad", "why", "first", "ret_only", "ret_bytes"):
                     tot[key][f] = t[f]
         if not new:
             break
+    unset_results(tot)
     mods = modules_tsv()
     rows = sorted(tot.values(), key=lambda t: (-(t["diverged"] > 0), -len(t["bad"]), t["va"]))
     with open(os.path.join(bdir, "ports.tsv"), "w") as f:

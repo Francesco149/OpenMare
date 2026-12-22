@@ -69,6 +69,7 @@ typedef struct {
     uint32_t shot_at[64]; int n_shot; uint32_t shot_every;
     uint32_t hash_every;        /* log state hash every N frames (0 = only at end) */
     uint32_t shadow_from;       /* --shadow-from F: --port shadow compares nothing before frame F */
+    int shadow_dev;             /* --shadow-dev: device memory is mirrored from the first compare of every row */
     uint32_t log_every;         /* status line every N frames */
     uint32_t tail;              /* frames after the last trace entry */
     int realtime;               /* pace presents at 50 Hz wall clock (human play) */

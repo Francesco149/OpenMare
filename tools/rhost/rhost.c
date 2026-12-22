@@ -1101,6 +1101,7 @@ static void parse(int argc, char **argv)
         else if (!strcmp(a, "--fb-hash")) O.fb_hash = 1;
         else if (!strcmp(a, "--hash-every")) O.hash_every = strtoul(ARG(), 0, 0);
         else if (!strcmp(a, "--shadow-from")) O.shadow_from = strtoul(ARG(), 0, 0);
+        else if (!strcmp(a, "--shadow-dev")) O.shadow_dev = 1;
         else if (!strcmp(a, "--log-every")) O.log_every = strtoul(ARG(), 0, 0);
         else if (!strcmp(a, "--tail")) O.tail = strtoul(ARG(), 0, 0);
         else if (!strcmp(a, "--hook")) O.hooks = ARG();

@@ -23,6 +23,7 @@ typedef struct {
     char *first;                     /* the first divergence */
     uint32_t us;                     /* time spent comparing, microseconds */
     uint32_t pages;                  /* pages written, summed over the compares */
+    uint32_t ret_only, ret_bytes;    /* divergences in the return value alone; the bytes of eax that differed in one (a mask) */
 } prow_t;
 extern prow_t *g_prow;
 extern int g_nprow;

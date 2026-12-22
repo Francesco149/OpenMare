@@ -182,9 +182,13 @@ explicit `--hook` wins over the row (the log says which). Grammar and mechanics:
   `verify --port 'shadow@100000/100000:A-B' --passes 6 SCEN --frames F+3 --extra "--shadow-from F-1"` compares every call of a range there. A function that
   reads like retail and still differs reads something nobody set: `--trap VA --trap-mem ADDR` shows a stack slot above
   esp in retail (the exception frame overwrites what lies below: `--probe VA/LEN:OFF,..` reads that), and takes a port function's address in rhost.exe too.
-- **Reading `ports.tsv`:** `class` = crash, hang, effect, state, stack, regs, x87, or ret (ONLY the return register differs: mostly
-  a void function listed with a return kind). Functions called only inside other compares get a pass of their own (`--passes`, 2).
-  A padding byte copied from uninitialized stack (quirk #98) can differ too. Callbacks from system code are never compared.
+- **Reading `ports.tsv`:** `class` = crash, hang, effect, state, stack, regs, x87, or ret (ONLY the return register differs). A result
+  that differs in nothing but bytes of eax which retail's code leaves unset is no divergence: `UNSET RESULT` in the output, proven by `tools/port/retbytes.py`. Functions called only inside other compares get a pass of their own (`--passes`, 2).
+  Bytes that retail stores without having set them are left out, field by field (`unset_bytes` in `rh_shx.c`, the same list as in `rhs.py`: add to both).
+  Compared are calls on the main stack, on a worker fiber's (the call must not yield) and in a DLL's DllMain. A function called once that draws: `--shadow-dev`
+  (the later passes set it).
+- **Every open function in few runs:** `shadow:@FILE` with the functions that have no clean row yet, over the scenarios that reach them: what is clean already
+  is not shadowed again and hides nothing.
 - **Two verdicts** (`corpus --check --port ..`): *plays like retail* (status, frame, rng, fb) and *state equal*, both against pure retail of the
   same lane. `state_cmp` = `state_sem` without main-stack addresses in the heap. Where it differs, the two end dumps are compared (pure retail's is kept
   in `lane-dumps/`): every differing dword is shown to be residue (`rhs.py` RESIDUE), or the first few are printed. Only games whose blocks of memory
