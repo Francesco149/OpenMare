@@ -45,7 +45,11 @@ va	kind	name	module	type	doc
 402720	func	ui_player_list_delete	ui_player_list		Scalar deleting destructor (virtual slot +0x0)
 402740	func	arc_file_init	ui_player_list		Constructs the archive file wrapper with no open file.
 402750	func	arc_file_dtor	ui_player_list		Destructor of the archive file wrapper; closes the file.
-4027d0	func	arc_file_seek	ui_player_list		Seeks in an open archive file from the start, the current position or the end.
+402760	func	arc_file_open	ui_player_list		Opens a file of the game archives by name; the mode argument is ignored (quirk #36).
+402780	func	arc_file_close	ui_player_list		Closes the archive file.
+4027a0	func	arc_file_read	ui_player_list		Reads bytes from the archive file.
+4027d0	func	arc_file_seek	ui_player_list		Moves the read position: from the start (0), from the current position (1) or back from the end (2).
+402860	func	arc_file_length	ui_player_list		Returns the length of the archive file.
 4028a0	func	display_mode_list_ctor	engine_options		Constructor
 4028d0	func	display_opts_init	engine_options		Reads the display settings from the registry if no resolution is marked as available yet.
 402940	func	display_opts_any_mode	engine_options		Returns 1 if at least one of the six tested display modes works.
@@ -393,6 +397,7 @@ va	kind	name	module	type	doc
 42f280	func	ui_title_draw	ui_title_screen		Draws the view (virtual slot +0x9c)
 42f4f0	func	ui_title_on_frame	ui_title_screen		On frame (virtual slot +0x12c)
 42f980	func	ui_title_on_key_down	ui_title_screen		Key pressed while the view has the input (virtual slot +0x1c)
+42f990	func	ui_title_free_mask	ui_title_screen		Releases the colour mask of the main menu ?
 42f9b0	func	ui_title_on_mouse	ui_title_screen		Mouse event on the view (1 = press, -2 / 0 = release, 2 = leave) (virtual slot +0x18)
 42fb50	func	static_init_ui_title_screen	ui_title_screen		Static initialiser of a source file: sets the shared locale guard and registers an empty exit handler.
 42fb70	func	ui_title_delete	ui_title_screen		Scalar deleting destructor (virtual slot +0x0)
@@ -482,6 +487,8 @@ va	kind	name	module	type	doc
 43c450	func	ui_menu_start_network_game	ui_menu_screens		Creates the game windows and starts a network game.
 43c5f0	func	ui_menu_tick_lobby	ui_menu_screens		Handles the lobby page of a network game ?
 43cdd0	func	ui_menu_draw_lobby	ui_menu_screens		Draws the lobby page of a network game ?
+43d030	func	ui_menu_tick_items	ui_menu_screens		Drives the eight items of the main menu: hover, selection, fades, and the change to the chosen screen.
+43edb0	func	ui_menu_poll_pair_switch	ui_menu_screens		Swaps the two buttons of an option pair when one is clicked and remembers which is active.
 43fa80	func	ui_menu_tick	ui_menu_screens		Per-frame update (virtual slot +0xf4)
 43fba0	func	ui_menu_leave_page	ui_menu_screens		Removes the widgets of the current menu page.
 43ff40	func	ui_menu_show_error	ui_menu_screens		Shows a message box for a network or start error ?
@@ -638,6 +645,7 @@ va	kind	name	module	type	doc
 453df0	func	ui_nav_map_invalidate_area	ui_nav_map_info		Marks the area of the sea map dirty.
 453e30	func	ui_nav_map_add_dirty_rect	ui_nav_map_info		Appends a rectangle to the dirty list of the sea map.
 453ed0	func	ui_nav_map_clear_tooltip	ui_nav_map_info		Clears the tooltip flag of the sea map ?
+453ee0	func	ui_nav_map_draw_town_icons	ui_nav_map_info		Handles the event symbols of the towns on the sea map (plague, siege and others) ?
 454430	func	ui_nav_map_update_tooltip	ui_nav_map_info		Finds the object under the mouse and updates the tooltip.
 455700	func	ui_nav_map_targets_add_ship	ui_nav_map_info		Adds a ship to the target list of an order ?
 455b50	func	ui_nav_map_right_click	ui_nav_map_info		Handles a right click: orders the selected ships to a town, position or enemy.
@@ -656,6 +664,7 @@ va	kind	name	module	type	doc
 45bcf0	func	ui_nav_map_can_go	ui_nav_map_info		Tests whether a ship may be sent to a view position, depending on the town there.
 45bdc0	func	ui_nav_map_harbour_open	ui_nav_map_info		Tests whether the town at a view position can be entered ?
 45bf40	func	ui_nav_map_can_enter	ui_nav_map_info		Combines the two tests for a target position ?
+45bf80	func	ui_nav_map_reserve_ships	ui_nav_map_info		Grows the table with one entry per ship of the sea map.
 45c010	func	static_init_ui_nav_map_info	ui_nav_map_info		Static initialiser of a source file: sets the shared locale guard and registers an empty exit handler.
 45c030	func	ui_nav_map_class_name	ui_nav_map_info		Returns the class name (virtual slot +0x4)
 45c060	func	ui_nav_map_delete	ui_nav_map_info		Scalar deleting destructor (virtual slot +0x0)
@@ -764,6 +773,7 @@ va	kind	name	module	type	doc
 463d20	func	app_run	app_main		Runs the game: sets the sound manager up, then loops over title screen and game.
 464250	func	app_load_fonts	app_main		Loads the font table from fonts.ini.
 464360	func	static_init_app_main	app_main		Static initialiser of a source file: sets the shared locale guard and registers an empty exit handler.
+4643a0	func	app_get_path	app_main		Returns a copy of a path string of the application object ?
 464410	func	std_string_assign_cstr	app_main		std::string: assigns a character range.
 464530	func	std_string_grow	app_main		std::string: makes room for a number of characters, rounded up to blocks of 32.
 464630	func	app_find_cd_file	app_main		Looks for a file on the CD drives ?
@@ -773,6 +783,7 @@ va	kind	name	module	type	doc
 464730	func	app_find_cd_drive	app_main		Searches the drives for a file and returns the drive letter ?
 464800	func	app_check_cd	app_main		Checks for the game or add-on CD by its marker file.
 464980	func	app_thread_init_instance	app_main		InitInstance of the game thread: checks the CD, then runs start, game loop and shutdown (virtual slot +0x50) ?
+4649f0	func	app_fatal_error	app_main		Shows an error box and ends the program.
 464ad0	func	ui_viper_button_b_ctor	app_main		Constructor
 464b40	func	ui_viper_button_b_dtor	app_main		Destructor
 464b90	func	ui_viper_button_b_reset	app_main		Resets the button variant (virtual slot +0x118).
@@ -819,6 +830,7 @@ va	kind	name	module	type	doc
 46af70	func	building_animation_exit_ios	building_animation		Runs at exit: the counterpart of the static initialiser.
 46af80	func	building_animation_init_wios	building_animation		Static initialiser of the wide C++ streams in this source file.
 46afa0	func	building_animation_exit_wios	building_animation		Runs at exit: the counterpart of the static initialiser.
+46afb0	func	building_animation_ctor	building_animation		Creates the shared object that plays the interior animations.
 46b0c0	func	building_anim_free	building_animation		Releases the loaded frames of an interior animation; the kind is not reset.
 46b110	func	building_anim_load_frames	building_animation		Loads the frames of an interior animation kind from the building picture directory; the frame list must be allocated before.
 46b530	func	building_anim_tick	building_animation		Advances an interior animation and marks its area dirty.
@@ -965,6 +977,7 @@ va	kind	name	module	type	doc
 47b270	func	ui_menu_build_load_icons	ui_side_menu_build		Selects the pictures for a building type ?
 47b3c0	func	ui_menu_build_select	ui_side_menu_build		Selects a building and shows its placement preview in the town.
 47b830	func	ui_menu_build_can_place	ui_side_menu_build		Checks whether the selected building may stand at a town position.
+47b8c0	func	ui_menu_build_tick_placement	ui_side_menu_build		Follows the mouse while a building is placed and checks the site ?
 47c050	func	static_init_ui_side_menu_build	ui_side_menu_build		Static initialiser of a source file: sets the shared locale guard and registers an empty exit handler.
 47c070	func	ui_menu_build_delete	ui_side_menu_build		Scalar deleting destructor (virtual slot +0x0)
 47c090	func	ui_side_menu_info_init_ios	ui_side_menu_info		Static initialiser of the C++ stream library in this source file.
@@ -1015,9 +1028,12 @@ va	kind	name	module	type	doc
 48b390	func	ui_menu_ship_select_first	ui_side_menu_ship		Selects only the first ship of the current selection.
 48b3e0	func	ui_menu_ship_tick	ui_side_menu_ship		Per-frame update (virtual slot +0xf4)
 48d230	func	ui_menu_ship_on_mouse	ui_side_menu_ship		Mouse event on the view (1 = press, -2 / 0 = release, 2 = leave) (virtual slot +0x18)
+48db50	func	ui_menu_ship_shake_picture	ui_side_menu_ship		Moves a picture in the ship menu by random steps of one pixel.
 48fdf0	func	ship_index_list_remove	ui_side_menu_ship		Removes a ship index from an allocated list; returns the new list.
 490f80	func	ship_draw_symbol	ui_side_menu_ship		Draws the ship type picture with owner colours and convoy mark ?
 491240	func	ui_menu_ship_draw_ship_box	ui_side_menu_ship		Draws name, picture and state of the selected ship ?
+4916e0	func	ui_menu_ship_draw_ship_picture	ui_side_menu_ship		Draws the picture of the selected ship with its state ?
+492150	func	ui_menu_ship_sum_convoy	ui_side_menu_ship		Sums crew, weapons, hold and condition of the shown convoy for one owner.
 492430	func	ui_menu_ship_open_trade	ui_side_menu_ship		Opens the trade window or a town building for the selected ship or convoy.
 492580	func	ui_menu_ship_update_buttons	ui_side_menu_ship		Updates texts and states of the action buttons for the selection.
 493320	func	ui_menu_ship_place	ui_side_menu_ship		Places the ship menu at the side menu origin (virtual slot +0x130).
@@ -1387,6 +1403,7 @@ va	kind	name	module	type	doc
 4b3e10	func	texture_cache_get_group_count	gfx_texture_cache		Returns a counter of the texture cache ?
 4b3ea0	func	texture_cache_load_group	gfx_texture_cache		Loads all textures listed for a group id, or counts one more user if it is loaded.
 4b41f0	func	texture_cache_release_group	gfx_texture_cache		Counts one user of a group less and frees its textures at zero.
+4b4550	func	gfx_texture_cache_release	gfx_texture_cache		Drops one use of a texture and deletes the entry when nobody uses it any more.
 4b47b0	func	static_init_gfx_texture_cache_2	gfx_texture_cache		Static initialiser of a source file: sets the shared locale guard and registers an empty exit handler.
 4b4800	func	ui_screen_init_ios	ui_screen		Static initialiser of the C++ stream library in this source file.
 4b4820	func	ui_screen_exit_ios	ui_screen		Runs at exit: the counterpart of the static initialiser.
@@ -1489,6 +1506,9 @@ va	kind	name	module	type	doc
 4b90e0	func	ui_screen_list_push	ui_screen_list		Makes a screen the active one: forces a full draw and drops waiting mouse messages.
 4b9150	func	ui_screen_list_remove	ui_screen_list		Takes a screen off the list of active screens.
 4b92c0	func	ui_screen_list_request_hover_update	ui_screen_list		Asks the active screen to recompute its hover state.
+4b92e0	func	ui_screen_list_on_key_down	ui_screen_list		Passes a key press to the active screen.
+4b9300	func	ui_screen_list_on_key_up	ui_screen_list		Key release: restarts the tooltip delay of the active screen.
+4b9320	func	ui_screen_list_on_left_down	ui_screen_list		Passes a left button press to the active screen.
 4b9350	func	ui_screen_list_on_left_up	ui_screen_list		Passes a left button release to the active screen.
 4b9380	func	ui_screen_list_on_right_down	ui_screen_list		Passes a right button press to the active screen.
 4b93b0	func	ui_screen_list_on_right_up	ui_screen_list		Passes a right button release to the active screen.
@@ -1575,13 +1595,13 @@ va	kind	name	module	type	doc
 4bb1d8	func	sgl_add_point_light	sgl_import		Calls the renderer entry sgl_AddPointLight through the import table.
 4bb1e0	func	sgl_add_z_object_to_object	sgl_import		Calls the renderer entry sgl_AddZObjectToObject through the import table.
 4bb1f0	func	sgl_remove_z_object	sgl_import		Calls the renderer entry sgl_RemoveZObject through the import table.
-4bb200	func	sgl_begin3_d	sgl_import		Calls the renderer entry sgl_Begin3D through the import table.
+4bb200	func	sgl_begin_3d	sgl_import		Calls the renderer entry sgl_Begin3D through the import table.
 4bb210	func	sgl_change_palette	sgl_import		Calls the renderer entry sgl_ChangePalette through the import table.
 4bb220	func	sgl_change_texture_flags	sgl_import		Calls the renderer entry sgl_ChangeTextureFlags through the import table.
 4bb230	func	sgl_check_window_size	sgl_import		Calls the renderer entry sgl_CheckWindowSize through the import table.
 4bb240	func	sgl_clean_up	sgl_import		Calls the renderer entry sgl_CleanUp through the import table.
 4bb250	func	sgl_cleanup_sorttable	sgl_import		Calls the renderer entry sgl_CleanupSorttable through the import table.
-4bb268	func	sgl_clear_buffer	sgl_import		Calls the renderer entry sgl_ClearBuffer through the import table.
+4bb260	func	sgl_clear_buffer	sgl_import		Calls the renderer entry sgl_ClearBuffer through the import table.
 4bb270	func	sgl_clone_object	sgl_import		Calls the renderer entry sgl_CloneObject through the import table.
 4bb280	func	sgl_copy_clipper	sgl_import		Calls the renderer entry sgl_CopyClipper through the import table.
 4bb290	func	sgl_create_hardware_texture	sgl_import		Calls the renderer entry sgl_CreateHardwareTexture through the import table.
@@ -1599,7 +1619,7 @@ va	kind	name	module	type	doc
 4bb350	func	sgl_blt	sgl_import		Calls the renderer entry sgl_Blt through the import table.
 4bb360	func	sgl_blt_rc	sgl_import		Calls the renderer entry sgl_Blt_RC through the import table.
 4bb380	func	sgl_draw_hardware_text	sgl_import		Calls the renderer entry sgl_DrawHardwareText through the import table.
-4bb3b0	func	sgl_draw_line	sgl_import		Calls the renderer entry sgl_DrawLine through the import table.
+4bb390	func	sgl_draw_line	sgl_import		Calls the renderer entry sgl_DrawLine through the import table.
 4bb3c0	func	sgl_draw_scene	sgl_import		Calls the renderer entry sgl_DrawScene through the import table.
 4bb3d0	func	sgl_draw_single_object	sgl_import		Calls the renderer entry sgl_DrawSingleObject through the import table.
 4bb3e0	func	sgl_draw_text	sgl_import		Calls the renderer entry sgl_DrawText through the import table.
@@ -1608,7 +1628,7 @@ va	kind	name	module	type	doc
 4bb410	func	sgl_enable_sort_flags	sgl_import		Calls the renderer entry sgl_EnableSortFlags through the import table.
 4bb420	func	sgl_enable_backface_culling	sgl_import		Calls the renderer entry sgl_EnableBackfaceCulling through the import table.
 4bb430	func	sgl_fill_solid_rect	sgl_import		Calls the renderer entry sgl_FillSolidRect through the import table.
-4bb440	func	sgl_finish3_d	sgl_import		Calls the renderer entry sgl_Finish3D through the import table.
+4bb440	func	sgl_finish_3d	sgl_import		Calls the renderer entry sgl_Finish3D through the import table.
 4bb450	func	sgl_flip	sgl_import		Calls the renderer entry sgl_Flip through the import table.
 4bb460	func	sgl_swap_buffer	sgl_import		Calls the renderer entry sgl_SwapBuffer through the import table.
 4bb470	func	sgl_free_all_textures	sgl_import		Calls the renderer entry sgl_FreeAllTextures through the import table.
@@ -1660,7 +1680,7 @@ va	kind	name	module	type	doc
 4bb770	func	sgl_get2d_clipping_mode	sgl_import		Calls the renderer entry sgl_Get2dClippingMode through the import table.
 4bb780	func	sgl_set_active_clipper	sgl_import		Calls the renderer entry sgl_SetActiveClipper through the import table.
 4bb790	func	sgl_set_archive	sgl_import		Calls the renderer entry sgl_SetArchive through the import table.
-4bb7a8	func	sgl_set_blend_mode	sgl_import		Calls the renderer entry sgl_SetBlendMode through the import table.
+4bb7a0	func	sgl_set_blend_mode	sgl_import		Calls the renderer entry sgl_SetBlendMode through the import table.
 4bb7b0	func	sgl_set_max_mip_map_count	sgl_import		Calls the renderer entry sgl_SetMaxMipMapCount through the import table.
 4bb7c0	func	sgl_is_rect_in_clipping_region	sgl_import		Calls the renderer entry sgl_IsRectInClippingRegion through the import table.
 4bb7d0	func	sgl_is_rect_in_clipping_region_r	sgl_import		Calls the renderer entry sgl_IsRectInClippingRegion_r through the import table.
@@ -1691,14 +1711,14 @@ va	kind	name	module	type	doc
 4bb9a0	func	sgl_set_polygon_draw_mode	sgl_import		Calls the renderer entry sgl_SetPolygonDrawMode through the import table.
 4bb9b0	func	sgl_set_render_dest	sgl_import		Calls the renderer entry sgl_SetRenderDest through the import table.
 4bb9c0	func	sgl_set_render_source	sgl_import		Calls the renderer entry sgl_SetRenderSource through the import table.
-4bb9e0	func	sgl_set_screen_dimensions	sgl_import		Calls the renderer entry sgl_SetScreenDimensions through the import table.
-4bb9f0	func	sgl_set3_d_origin	sgl_import		Calls the renderer entry sgl_Set3DOrigin through the import table.
+4bb9d0	func	sgl_set_screen_dimensions	sgl_import		Calls the renderer entry sgl_SetScreenDimensions through the import table.
+4bb9f0	func	sgl_set_3d_origin	sgl_import		Calls the renderer entry sgl_Set3DOrigin through the import table.
 4bba08	func	sgl_set_sort_scale_value	sgl_import		Calls the renderer entry sgl_SetSortScaleValue through the import table.
 4bba10	func	sgl_set_text_mode	sgl_import		Calls the renderer entry sgl_SetTextMode through the import table.
 4bba20	func	sgl_set_y_axis	sgl_import		Calls the renderer entry sgl_SetYAxis through the import table.
 4bba38	func	sgl_set_z_buffer_mode	sgl_import		Calls the renderer entry sgl_SetZBufferMode through the import table.
 4bba40	func	sgl_set_z_write	sgl_import		Calls the renderer entry sgl_SetZWrite through the import table.
-4bba68	func	sgl_set_zoom_factor	sgl_import		Calls the renderer entry sgl_SetZoomFactor through the import table.
+4bba50	func	sgl_set_zoom_factor	sgl_import		Calls the renderer entry sgl_SetZoomFactor through the import table.
 4bba70	func	sgl_shot_down	sgl_import		Calls the renderer entry sgl_ShotDown through the import table.
 4bba80	func	sgl_stretch_bitmap_rect	sgl_import		Calls the renderer entry sgl_StretchBitmapRect through the import table.
 4bba90	func	sgl_str_len	sgl_import		Calls the renderer entry sgl_StrLen through the import table.
@@ -1917,6 +1937,8 @@ va	kind	name	module	type	doc
 4c5740	func	ui_status_bar_exit_wios_2	ui_status_bar		Runs at exit: the counterpart of the static initialiser.
 4c5750	func	tex_collection_ctor	ui_status_bar		Constructor of a shared texture collection.
 4c5780	func	tex_collection_release	ui_status_bar		Drops a reference; the last one frees the textures.
+4c5850	func	gfx_texture_set_frame_count	ui_status_bar		Returns the number of frames of one row of a texture set.
+4c5870	func	gfx_texture_set_get	ui_status_bar		Returns the texture handle of a row and frame.
 4c58d0	func	tex_collection_load	ui_status_bar		Loads all textures of a TEXCOL ini section with alpha, colour key and filter settings.
 4c5c70	func	tex_collection_copy	ui_status_bar		Shares a texture collection and counts one more user.
 4c5ca0	func	static_init_ui_status_bar_2	ui_status_bar		Static initialiser of a source file: sets the shared locale guard and registers an empty exit handler.
@@ -2312,6 +2334,7 @@ va	kind	name	module	type	doc
 4f36e0	func	merchant_add_notoriety	sched_chain		Adds to a merchant's notoriety (+0x16) with saturation at the 16-bit limits.
 4f3740	func	merchant_town_float_scaled	sched_chain		Returns a per-town float of a merchant times 65536. ?
 4f38b0	func	chron_at	sched_chain		Returns the letter record with the given index, or 0.
+4f3980	func	sched_report_ctor	sched_chain		Creates an empty node of a report chain.
 4f39a0	func	sched_chain_free	sched_chain		Frees a chain of report nodes.
 4f39c0	func	sched_chain_length	sched_chain		Counts or sizes a chain of report nodes for a save.
 4f39e0	func	sched_chain_write	sched_chain		Writes a chain of report nodes to a save.
@@ -2382,6 +2405,7 @@ va	kind	name	module	type	doc
 4f9220	func	merchant_decay_mayor_standing	merchant		Lets the part of a merchant's reputation that mayors earn decay each month.
 4f9280	func	merchant_reward_sum	merchant		Raises a merchant's reputation in a town by a sum times 0.00005.
 4f92b0	func	merchant_ready_ship_score	merchant		Counts a merchant's ships that are ready for a convoy of the Hanse.
+4f9360	func	merchant_is_candidate	merchant		Returns whether the merchant stands as mayor; an AI merchant always does unless bit 4 of its flags is set.
 4f9390	func	merchant_set_active	merchant		Sets a human merchant's active flag; an AI merchant is always active. ?
 4f93c0	func	merchant_knows_place	merchant		Tells whether a place of the Mediterranean map is known to a merchant. ?
 4f9400	func	merchant_learn_place	merchant		Marks a place as known to a merchant and, for guild members, to all members.
@@ -2463,6 +2487,7 @@ va	kind	name	module	type	doc
 5048c0	func	ships_after_load	ships		Runs the load fix-up of every ship. ?
 504900	func	ships_frame	ships		Runs the per-frame step of the ship container. ?
 504970	func	ships_scatter_captains	ships		Reviews the ship container against the towns in the ten-day step. ?
+504ac0	func	ships_check_action	ships		Tells whether an action on a ship or convoy is possible, one case per action (case 2 = improve).
 5051e0	func	storm_create	ships		Creates a storm entity at a place for a number of ticks.
 505290	func	storm_avoid	ships		Steers a storm away from land. ?
 5053c0	func	ships_storm_tick	ships		Moves the storms and removes the expired ones; runs every eighth tick.
@@ -2534,8 +2559,10 @@ va	kind	name	module	type	doc
 50f650	func	production_pig_iron	town_production		Produces pig iron.
 50f6e0	func	production_weapons	town_production		Produces weapons from timber, iron goods, leather and hemp.
 50fbc0	func	production_iron_goods	town_production		Produces iron goods from timber and pig iron.
+50fca0	func	town_node_init	town_production		Resets a production modifier of a town.
 50fce0	func	town_wall_node_write	town_production		Writes one node of a town's list +0x9b4 to a save, partly big-endian. ?
 50fd40	func	town_wall_node_read	town_production		Reads one node of a town's list +0x9b4 from a save. ?
+50fe40	func	town_node_daily	town_production		Daily step of a production modifier: compares the stock of its good with the price thresholds.
 50fff0	func	town_business_write	town_production		Writes one of a town's 21 business records to a save.
 510070	func	town_business_read	town_production		Reads one of a town's 21 business records from a save.
 5101d0	func	town_business_daily	town_production		Runs the production day of one of a town's 21 businesses.
@@ -2639,6 +2666,7 @@ va	kind	name	module	type	doc
 51a2c0	func	ship_flee_to_town	ship_ai		Sends a ship that cannot go on to a nearby town. ?
 51a3a0	func	ships_at	ship_ai		Returns the ship record with the given index. ?
 51a470	func	pirate_fleet_of_ship	ship_ai		Returns the pirate fleet a ship belongs to.
+51a4c0	func	ship_set_pirate_fleet	ship_ai		Assigns a ship to one of the five pirate fleets when the fleet exists.
 51a4e0	func	ship_equip_weapons	ship_ai		Fits weapons to a ship up to a wanted strength.
 51a750	func	ship_upgrade	ship_ai		Raises a ship's level and recomputes hull and capacity.
 51a850	func	chronicle_rec_init	letter_rec		Sets a chronicle / letter record to its empty defaults.
@@ -2700,6 +2728,7 @@ va	kind	name	module	type	doc
 5205d0	func	town_link_initial_buildings	town_buildings		Links the buildings of a new town into the chains of their owners ?
 520840	func	town_view_refresh_building	town_buildings		Redraws a changed building in the town view when the town is on screen ?
 520bd0	func	town_recount_buildings	town_buildings		Recounts the houses, wells, roads and other buildings of the town and the values derived from them.
+521240	func	town_free_buildings	town_buildings		Returns a building and all that hang on its chain to the free list and clears their sites.
 521310	func	town_remove_building_view	town_buildings		Removes a building from the town view by its type ?
 521530	func	town_view_set_tile	town_buildings		Changes one tile in the town view when it exists ?
 521580	func	town_view_add_all	town_buildings		Puts all buildings of the town into the town view.
@@ -3672,6 +3701,7 @@ va	kind	name	module	type	doc
 565d10	func	creature_catapult_load	creatures_a		Appends a sprite template and loads it from an .lcr file (CBlide, virtual slot +0x10)
 565d70	func	creature_catapult_place_parts	creatures_a		Places the parts and the crew of the catapult ?
 566260	func	creature_catapult_on_sequence_end	creatures_a		Called when an animation sequence has ended, chooses the next one
+5663d0	func	creature_catapult_find_target	creatures_a		Chooses a target among the buildings of a besieged town ?
 566e30	func	creature_catapult_fire	creatures_a		Fires the catapult: sound and projectile
 566fe0	func	creature_catapult_get_template	creatures_a		Returns the sprite template the object uses (CBlide, virtual slot +0x4c)
 567000	func	creature_catapult_delete	creatures_a		Scalar deleting destructor (CBlide, virtual slot +0x0)
@@ -4526,6 +4556,7 @@ va	kind	name	module	type	doc
 586ff0	func	town_view_ctor	ui_town_view		Constructor
 587200	func	town_view_ctor_2	ui_town_view		Constructor
 587400	func	town_view_dtor	ui_town_view		Destructor
+587530	func	town_view_reset	ui_town_view		Sets the state of the town view to its start values.
 587aa0	func	town_view_on_mouse	ui_town_view		Mouse event on the view (1 = press, -2 / 0 = release, 2 = leave) (virtual slot +0x18)
 587ed0	func	town_view_load	ui_town_view		Reads the layout from an ini section (virtual slot +0x8)
 588850	func	town_view_draw_at_origin	ui_town_view		Draws at (0,0,0) (virtual slot +0x98)
@@ -6000,7 +6031,7 @@ va	kind	name	module	type	doc
 6da894	data	g_imp_sgl_set_z_buffer_mode		void *	Import slot of the renderer entry sgl_SetZBufferMode.
 6da898	data	g_imp_sgl_set_text_mode		void *	Import slot of the renderer entry sgl_SetTextMode.
 6da89c	data	g_imp_sgl_set_sort_scale_value		void *	Import slot of the renderer entry sgl_SetSortScaleValue.
-6da8a0	data	g_imp_sgl_set3_d_origin		void *	Import slot of the renderer entry sgl_Set3DOrigin.
+6da8a0	data	g_imp_sgl_set_3d_origin		void *	Import slot of the renderer entry sgl_Set3DOrigin.
 6da8a4	data	g_imp_sgl_set_screen_dimensions		void *	Import slot of the renderer entry sgl_SetScreenDimensions.
 6da8a8	data	g_imp_sgl_set_render_source		void *	Import slot of the renderer entry sgl_SetRenderSource.
 6da8ac	data	g_imp_sgl_set_render_dest		void *	Import slot of the renderer entry sgl_SetRenderDest.
@@ -6084,7 +6115,7 @@ va	kind	name	module	type	doc
 6da9e4	data	g_imp_sgl_free_all_textures		void *	Import slot of the renderer entry sgl_FreeAllTextures.
 6da9e8	data	g_imp_sgl_swap_buffer		void *	Import slot of the renderer entry sgl_SwapBuffer.
 6da9ec	data	g_imp_sgl_flip		void *	Import slot of the renderer entry sgl_Flip.
-6da9f0	data	g_imp_sgl_finish3_d		void *	Import slot of the renderer entry sgl_Finish3D.
+6da9f0	data	g_imp_sgl_finish_3d		void *	Import slot of the renderer entry sgl_Finish3D.
 6da9f4	data	g_imp_sgl_fill_solid_rect		void *	Import slot of the renderer entry sgl_FillSolidRect.
 6da9f8	data	g_imp_sgl_enable_backface_culling		void *	Import slot of the renderer entry sgl_EnableBackfaceCulling.
 6da9fc	data	g_imp_sgl_enable_sort_flags		void *	Import slot of the renderer entry sgl_EnableSortFlags.
@@ -6117,7 +6148,7 @@ va	kind	name	module	type	doc
 6daa68	data	g_imp_sgl_check_window_size		void *	Import slot of the renderer entry sgl_CheckWindowSize.
 6daa6c	data	g_imp_sgl_change_texture_flags		void *	Import slot of the renderer entry sgl_ChangeTextureFlags.
 6daa70	data	g_imp_sgl_change_palette		void *	Import slot of the renderer entry sgl_ChangePalette.
-6daa74	data	g_imp_sgl_begin3_d		void *	Import slot of the renderer entry sgl_Begin3D.
+6daa74	data	g_imp_sgl_begin_3d		void *	Import slot of the renderer entry sgl_Begin3D.
 6daa78	data	g_imp_sgl_remove_z_object		void *	Import slot of the renderer entry sgl_RemoveZObject.
 6daa7c	data	g_imp_sgl_add_z_object_to_object		void *	Import slot of the renderer entry sgl_AddZObjectToObject.
 6daa80	data	g_imp_sgl_add_point_light		void *	Import slot of the renderer entry sgl_AddPointLight.
@@ -6206,7 +6237,7 @@ va	kind	name	module	type	doc
 6df2e0	data	g_expedition_chart_points		void *	Grid points of the expedition chart, two 16-bit coordinates each.
 6df2e4	data	g_expedition_chart_count		uint32_t	Number of grid points of the expedition chart.
 6df2f0	data	g_session		session_t	The operation queue, the clock and the network session.
-6dfc90	data	g_statistics			The statistics of the merchants and towns.
+6dfc90	data	g_stats		stats_t	The statistics of the merchants and towns.
 6dfcc0	data	sprite_house_defs			The 90 house definitions
 6e11d8	data	sprite_textures		void *	Texture cache of the tile sprites, 16 bytes per entry (handle, -, data, path)
 6e11dc	data	sprite_texture_count		uint32_t	Entries in the texture cache of the tile sprites

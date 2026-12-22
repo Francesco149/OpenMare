@@ -22,6 +22,8 @@ sched_election_t	town	6	1	4dbb00
 sched_election_t	day	7	1	4dbb00
 sched_election_t	month	8	1	4dbb00
 sched_election_t	*	0	10	
+sched_world10_t	counter	0	4	4dda40
+sched_world10_t	*	0	10	
 sched_merchant_turn_t	merchant	0	2	4dfc94
 sched_merchant_turn_t	*	0	10	
 sched_trial_t	accused	0	1	4e5b84
@@ -53,6 +55,7 @@ sched_ship_auction_t	lot1	2	2	4e2cd4
 sched_ship_auction_t	lot2	4	2	4e2cd4
 sched_ship_auction_t	price	6	2	4e2cd4
 sched_ship_auction_t	step	8	2	4e2cd4
+sched_ship_auction_t	rounds	a	2	4e2cd4
 sched_ship_auction_t	phase	c	1	4e2cd4
 sched_ship_auction_t	town	d	1	4e2cd4
 sched_ship_auction_t	invited	e	1	4e2cd4
@@ -130,15 +133,20 @@ sched_bride_letter_t	letter_town	c	1	4e8684
 sched_bride_letter_t	letter_a	d	1	4e8684
 sched_bride_letter_t	letter_b	e	1	4e8684
 sched_bride_letter_t	*	0	10	
+sched_wealth_tax_t	f_0	0	4	4e8804
 sched_wealth_tax_t	last_company_value	4	4	4e8804
 sched_wealth_tax_t	merchant	8	1	4e8804
+sched_wealth_tax_t	f_9	9	1	4e8804
 sched_wealth_tax_t	rate	a	1	4e8804
+sched_wealth_tax_t	f_b	b	1	4e8804
 sched_wealth_tax_t	*	0	10	
 sched_loan_offers_t	town_cursor	0	1	4e8e24
 sched_loan_offers_t	*	0	10	
 sched_mission_script_t	script	0	4	4ecf64
 sched_mission_script_t	variables	4	4	4ecf64
-sched_mission_script_t	script_id	8	4	4ecf64
+sched_mission_script_t	script_id	8	2	4ecf64
+sched_mission_script_t	variable_count	a	2	4ecf64
+sched_mission_script_t	pc	c	2	4ecf64
 sched_mission_script_t	*	0	10	
 sched_plague_t	steps	0	4	4e9094
 sched_plague_t	end_tick	4	4	4e9094
@@ -154,6 +162,7 @@ sched_fire_t	town	a	1	4e9564
 sched_fire_t	*	0	10	
 sched_siege_t	deadline_a	0	4	4dfd44
 sched_siege_t	deadline_b	4	4	4dfd44
+sched_siege_t	stage	8	1	4dfd44
 sched_siege_t	town	9	1	4dfd44
 sched_siege_t	ship_token	a	2	4dfd44
 sched_siege_t	countdown	c	1	4dfd44
@@ -174,31 +183,40 @@ sched_diet_t	town	f	1	4dbbd0
 sched_diet_t	*	0	10	
 sched_hanse_day_t	kind	0	1	4dc1f0
 sched_hanse_day_t	offender	1	1	4dc1f0
+sched_hanse_day_t	f_2	2	1	4dc1f0
+sched_hanse_day_t	f_3	3	1	4dc1f0
+sched_hanse_day_t	f_6	6	1	4dc1f0
 sched_hanse_day_t	seats	7	1	4dc1f0
+sched_hanse_day_t	f_8	8	1	4dc1f0
+sched_hanse_day_t	f_9	9	1	4dc1f0
 sched_hanse_day_t	yes	a	1	4dc1f0
 sched_hanse_day_t	no	b	1	4dc1f0
+sched_hanse_day_t	f_c	c	1	4dc1f0
+sched_hanse_day_t	f_d	d	1	4dc1f0
 sched_hanse_day_t	voters	e	1	4dc1f0
 sched_hanse_day_t	*	0	10	
-sched_boycott_t	slots	0	1	4e09d4
+sched_boycott_t	slots	0	4	4e09d4
 sched_boycott_t	f_4	4	1	4e09d4
 sched_boycott_t	town	c	1	4e09d4
+sched_boycott_t	phase	d	1	4e09d4
 sched_boycott_t	convoy	e	2	4e09d4
 sched_boycott_t	*	0	10	
-sched_blockade_t	slots	0	1	4e09d4
+sched_blockade_t	slots	0	4	4e09d4
 sched_blockade_t	town	c	1	4e09d4
+sched_blockade_t	phase	d	1	4e09d4
 sched_blockade_t	convoy	e	2	4e09d4
 sched_blockade_t	*	0	10	
 sched_demolish_at_t	building	0	2	4e1b84
 sched_demolish_at_t	progress	2	2	4e1b84
-sched_demolish_at_t	x	4	2	4e1b84
-sched_demolish_at_t	y	6	2	4e1b84
+sched_demolish_at_t	row	4	2	4e1b84
+sched_demolish_at_t	column	6	2	4e1b84
 sched_demolish_at_t	town	8	1	4e1b84
 sched_demolish_at_t	first_call	9	1	4e1b84
 sched_demolish_at_t	*	0	10	
 sched_demolish_own_t	building	0	2	4e1e54
 sched_demolish_own_t	progress	2	2	4e1e54
-sched_demolish_own_t	x	4	2	4e1e54
-sched_demolish_own_t	y	6	2	4e1e54
+sched_demolish_own_t	row	4	2	4e1e54
+sched_demolish_own_t	column	6	2	4e1e54
 sched_demolish_own_t	town	8	1	4e1e54
 sched_demolish_own_t	first_call	9	1	4e1e54
 sched_demolish_own_t	*	0	10	
@@ -231,14 +249,18 @@ sched_council_vote_t	pool_a	6	1	4e9a94
 sched_council_vote_t	pool_b	7	1	4e9a94
 sched_council_vote_t	yes	8	1	4e9a94
 sched_council_vote_t	no	9	1	4e9a94
+sched_council_vote_t	f_a	a	1	4e9a94
 sched_council_vote_t	voters	b	1	4e9a94
 sched_council_vote_t	level	c	1	4e9a94
 sched_council_vote_t	flag	d	1	4e9a94
 sched_council_vote_t	proposer	e	1	4e9a94
 sched_council_vote_t	*	0	10	
+sched_town_growth_t	f_0	0	4	4ea0d4
+sched_town_growth_t	town	4	4	4ea0d4
 sched_town_growth_t	flags	8	4	4ea0d4
 sched_town_growth_t	*	0	10	
 sched_town_event_t	event_tick	0	4	4ea594
+sched_town_event_t	advice	4	1	4ea594
 sched_town_event_t	offender	a	1	4ea594
 sched_town_event_t	kind	b	1	4ea594
 sched_town_event_t	arg_a	c	1	4ea594
@@ -255,6 +277,9 @@ sched_alderman_mission_t	set_up	7	1	4eafe4
 sched_alderman_mission_t	arg_a	8	1	4eafe4
 sched_alderman_mission_t	arg_b	9	1	4eafe4
 sched_alderman_mission_t	arg_c	a	1	4eafe4
+sched_alderman_mission_t	f_b	b	1	4eafe4
+sched_alderman_mission_t	f_c	c	2	4eafe4
+sched_alderman_mission_t	f_e	e	1	4eafe4
 sched_alderman_mission_t	*	0	10	
 sched_goods_gift_t	goods	0	3	4ec934
 sched_goods_gift_t	merchant	6	1	4ec934
@@ -265,10 +290,22 @@ sched_pirate_fleet_t	f_4	4	1	4e09d4
 sched_pirate_fleet_t	captain_a	6	1	4e09d4
 sched_pirate_fleet_t	captain_b	7	1	4e09d4
 sched_pirate_fleet_t	f_c	c	1	4e09d4
+sched_pirate_fleet_t	phase	d	1	4e09d4
 sched_pirate_fleet_t	convoy	e	2	4e09d4
 sched_pirate_fleet_t	*	0	10	
 sched_port_reopen_t	town	0	4	4e94a4
 sched_port_reopen_t	*	0	10	
+sched_building_auction_t	lot0	0	2	4e2cd4
+sched_building_auction_t	lot1	2	2	4e2cd4
+sched_building_auction_t	lot2	4	2	4e2cd4
+sched_building_auction_t	price	6	2	4e2cd4
+sched_building_auction_t	step	8	2	4e2cd4
+sched_building_auction_t	rounds	a	2	4e2cd4
+sched_building_auction_t	phase	c	1	4e2cd4
+sched_building_auction_t	town	d	1	4e2cd4
+sched_building_auction_t	invited	e	1	4e2cd4
+sched_building_auction_t	leader	f	1	4e2cd4
+sched_building_auction_t	*	0	10	
 sched_jail_end_t	town	0	4	4d85c0
 sched_jail_end_t	merchant	4	4	4d85c0
 sched_jail_end_t	*	0	10	
@@ -413,15 +450,15 @@ op_convoy_depart_t	delay_days	8	2	539cf0
 op_convoy_depart_t	*	0	10	
 op_town_build_t	merchant	0	1	53ce30
 op_town_build_t	town	1	1	53ce30
-op_town_build_t	x	2	1	53ce30
-op_town_build_t	y	3	1	53ce30
+op_town_build_t	row	2	1	53ce30
+op_town_build_t	column	3	1	53ce30
 op_town_build_t	building	4	1	53ce30
 op_town_build_t	variant	5	1	53ce30
 op_town_build_t	*	0	10	
 op_town_build_raw_t	merchant	0	1	53ce30
 op_town_build_raw_t	town	1	1	53ce30
-op_town_build_raw_t	x	2	1	53ce30
-op_town_build_raw_t	y	3	1	53ce30
+op_town_build_raw_t	row	2	1	53ce30
+op_town_build_raw_t	column	3	1	53ce30
 op_town_build_raw_t	building	4	1	53ce30
 op_town_build_raw_t	variant	5	1	53ce30
 op_town_build_raw_t	*	0	10	
@@ -437,8 +474,8 @@ op_town_build_facility_t	merchant	4	4	535760
 op_town_build_facility_t	*	0	10	
 op_building_demolish_t	town	0	4	53cf50
 op_building_demolish_t	merchant	4	4	53cf50
-op_building_demolish_t	x	8	4	53cf50
-op_building_demolish_t	y	c	4	53cf50
+op_building_demolish_t	row	8	4	53cf50
+op_building_demolish_t	column	c	4	53cf50
 op_building_demolish_t	*	0	10	
 op_town_add_building_goods_t	town_and_flag	0	4	535760
 op_town_add_building_goods_t	good19	4	4	535760
@@ -447,8 +484,8 @@ op_town_add_building_goods_t	good12	c	4	535760
 op_town_add_building_goods_t	*	0	10	
 op_building_auction_at_t	town	0	4	53d190
 op_building_auction_at_t	merchant	4	4	53d190
-op_building_auction_at_t	x	8	4	53d190
-op_building_auction_at_t	y	c	4	53d190
+op_building_auction_at_t	row	8	4	53d190
+op_building_auction_at_t	column	c	4	53d190
 op_building_auction_at_t	*	0	10	
 op_loan_take_t	repayment	0	4	539dc0
 op_loan_take_t	interest	4	1	539dc0
@@ -1164,16 +1201,20 @@ ui_viper_button_vtbl_t	*	0	134	6714c8
 creature_vtbl_t	*	0	50	674ae8
 fighter_vtbl_t	*	0	6c	674f28
 sprite_vtbl_t	*	0	90	673dd0
-storage_t	short_of_input	0	2	doc
-storage_t	f_2	2	2	doc
-storage_t	stock	4	60	doc
-storage_t	consumption	64	60	doc
-storage_t	production	c4	60	doc
-storage_t	ship_weapons	124	18	doc
-storage_t	cutlasses	2bc	4	doc
+storage_t	short_of_input	0	2	52de90
+storage_t	f_2	2	2	52de90
+storage_t	stock	4	60	52de90
+storage_t	consumption	64	60	52de90
+storage_t	production	c4	60	52de90
+storage_t	ship_weapons	124	18	52de90
+storage_t	cutlasses	2bc	4	52de90
 storage_t	*	0	2c0	
-facility_t	workers	4	2	doc
-facility_t	productivity	8	2	doc
+facility_t	f_0	0	4	50fff0
+facility_t	workers	4	2	50fff0
+facility_t	f_6	6	2	50fff0
+facility_t	productivity	8	2	50fff0
+facility_t	f_a	a	2	50fff0
+facility_t	f_c	c	4	50fff0
 facility_t	*	0	10	
 building_t	row	0	1	4129e1
 building_t	column	1	1	4129de
@@ -1183,26 +1224,28 @@ building_t	next	4	2	412229
 building_t	days_left	6	1	41262a
 building_t	variant	7	1	4ecd2e
 building_t	*	0	8	
-town_node_t	next	0	4	doc
-town_node_t	f_4	4	4	doc
-town_node_t	f_8	8	4	doc
-town_node_t	f_c	c	2	doc
-town_node_t	f_e	e	2	doc
-town_node_t	f_10	10	1	doc
-town_node_t	f_11	11	1	doc
-town_node_t	f_12	12	2	doc
+town_node_t	next	0	4	50fce0
+town_node_t	f_4	4	4	50fce0
+town_node_t	f_8	8	4	50fce0
+town_node_t	f_c	c	2	50fce0
+town_node_t	f_e	e	2	50fce0
+town_node_t	type	10	1	50fce0
+town_node_t	town	11	1	50fce0
+town_node_t	f_12	12	2	50fce0
 town_node_t	*	0	14	
-church_t	donations	0	4	doc
-church_t	extension	4	4	doc
+church_t	donations	0	4	4fe420
+church_t	extension	4	4	4fe420
+church_t	f_8	8	4	4fe420
+church_t	level	f	1	4fe420
 church_t	*	0	10	
-town_map_t	rows	4	4	doc
-town_map_t	columns	8	4	doc
-town_map_t	ring_start	c	8	doc
-town_map_t	centers	5c	8	doc
-town_map_t	tiles	68	4	doc
+town_map_t	rows	4	4	4f9680
+town_map_t	columns	8	4	4f9680
+town_map_t	ring_start	c	8	4f9680
+town_map_t	centers	5c	8	4f9680
+town_map_t	tiles	68	4	4f9680
 town_map_t	*	0	6c	
-loan_slot_t	weeks	3	1	doc
-loan_slot_t	amount	4	2	doc
+loan_slot_t	weeks	3	1	51ce80
+loan_slot_t	amount	4	2	51ce80
 loan_slot_t	*	0	6	
 town_t	storage	0	2c0	414ade
 town_t	index	2c0	1	4e0574
@@ -1361,19 +1404,19 @@ office_t	f_444	444	4	4fed04
 office_t	f_448	448	2	4221f0
 office_t	f_44a	44a	2	4fed11
 office_t	*	0	44c	
-merchant_town_rep_t	stable	0	4	doc
-merchant_town_rep_t	social	4	4	doc
-merchant_town_rep_t	favour	8	4	doc
+merchant_town_rep_t	stable	0	4	4f8fe0
+merchant_town_rep_t	social	4	4	4f8fe0
+merchant_town_rep_t	favour	8	4	4f8fe0
 merchant_town_rep_t	*	0	c	
-known_towns_t	f_0	0	30	doc
-known_towns_t	f_30	30	30	doc
-known_towns_t	known_mask	60	4	doc
+known_towns_t	f_0	0	30	534890
+known_towns_t	f_30	30	30	534890
+known_towns_t	known_mask	60	4	534890
 known_towns_t	*	0	64	
 merchant_t	gold	0	4	40213d
 merchant_t	f_4	4	2	4125b3
 merchant_t	f_6	6	1	41254d
 merchant_t	f_7	7	1	4d34ad
-merchant_t	is_ai	8	2	412517
+merchant_t	ai_flags	8	2	412517
 merchant_t	letter_head	a	2	4135ba
 merchant_t	office_head	c	2	4125a3
 merchant_t	ship_head	e	2	401deb
@@ -1479,8 +1522,8 @@ captain_t	wage	c	2	4fe0f5
 captain_t	f_e	e	1	4dcfe0
 captain_t	owner	f	1	4ddef5
 captain_t	*	0	10	
-route_t	points	0	4	doc
-route_t	count	4	4	doc
+route_t	points	0	4	516520
+route_t	count	4	4	516520
 route_t	*	0	8	
 ship_t	merchant	0	1	405594
 ship_t	heading	1	1	401e18
@@ -1508,7 +1551,7 @@ ship_t	dest_town	38	1	4145e9
 ship_t	town	39	1	40c4a8
 ship_t	chase_target	3a	2	4e1663
 ship_t	dirty	3c	2	40f313
-ship_t	morale	3e	2	50238f
+ship_t	idle_age	3e	2	50238f
 ship_t	crew	40	2	40c2e4
 ship_t	captain	42	2	40f36a
 ship_t	depart_tick	44	4	5067e5
@@ -1537,7 +1580,7 @@ ship_t	weapon_slots	13c	18	418b7d
 ship_t	cutlasses	154	2	40f54d
 ship_t	packages	156	1	48fb42
 ship_t	passengers	157	1	48fb20
-ship_t	f_158	158	1	517f2f
+ship_t	pirate_fleet	158	1	517f2f
 ship_t	f_159	159	1	4190ba
 ship_t	f_15a	15a	2	517f3c
 ship_t	attack_mode	15c	1	44d184
@@ -1565,17 +1608,25 @@ convoy_t	targets	24	10	539cc2
 convoy_t	target_flags	34	4	52c248
 convoy_t	expedition_order	38	2	501635
 convoy_t	*	0	3c	
-storm_t	ship	0	2	doc
-storm_t	duration	2	2	doc
-storm_t	x	4	2	doc
-storm_t	y	6	2	doc
-storm_t	type	8	2	doc
-storm_t	fade	a	2	doc
+storm_t	ship	0	2	5053c0
+storm_t	duration	2	2	5053c0
+storm_t	x	4	2	5053c0
+storm_t	y	6	2	5053c0
+storm_t	type	8	2	5053c0
+storm_t	fade	a	2	5053c0
 storm_t	*	0	c	
-fleet_t	map	0	4	doc
-fleet_t	entries	4	4	doc
-fleet_t	entry_count	8	2	doc
-fleet_t	f_a	a	e	doc
+fleet_t	map	0	4	513720
+fleet_t	entries	4	4	513720
+fleet_t	entry_count	8	2	513720
+fleet_t	f_a	a	2	513720
+fleet_t	f_c	c	2	513720
+fleet_t	f_e	e	1	513720
+fleet_t	f_f	f	1	513720
+fleet_t	f_10	10	2	513720
+fleet_t	f_12	12	2	513720
+fleet_t	f_14	14	1	513720
+fleet_t	f_15	15	1	513720
+fleet_t	f_16	16	2	513720
 fleet_t	*	0	18	
 ships_t	captains	0	4	503e3a
 ships_t	ships	4	4	46cc04
@@ -1634,39 +1685,39 @@ sched_t	due_head	8	2	4d85ad
 sched_t	free_head	a	2	4d85b3
 sched_t	count	c	2	4d8089
 sched_t	*	0	10	
-notice_t	town	0	1	doc
-notice_t	good	1	1	doc
-notice_t	kind	2	1	doc
-notice_t	price	4	2	doc
-notice_t	amount	6	2	doc
-notice_t	due_tick	8	4	doc
+notice_t	town	0	1	vars.json
+notice_t	good	1	1	vars.json
+notice_t	kind	2	1	vars.json
+notice_t	amount	3	1	vars.json
+notice_t	deadline	4	4	vars.json
+notice_t	price	8	2	vars.json
 notice_t	*	0	c	
-presence_t	town_flags	0	a00	doc
-presence_t	merchant	a00	8	doc
-presence_t	absent	a08	20	doc
+presence_t	town_flags	0	a00	535450
+presence_t	merchant	a00	8	535450
+presence_t	absent	a08	20	535450
 presence_t	*	0	a28	
-expedition_town_t	offered	0	2	doc
-expedition_town_t	wanted	2	2	doc
-expedition_town_t	chart_slot	4	1	doc
-expedition_town_t	kind	5	1	doc
-expedition_town_t	discoverer	6	1	doc
-expedition_town_t	discovery_tick	8	4	doc
-expedition_town_t	offered_stock	c	8	doc
-expedition_town_t	demand_filled	14	8	doc
-expedition_town_t	contract_count	1c	4	doc
-expedition_town_t	contracts_alloc	20	4	doc
-expedition_town_t	contracts	24	4	doc
-expedition_town_t	contracts_size	28	4	doc
+expedition_town_t	offered	0	2	52bb30
+expedition_town_t	wanted	2	2	52bb30
+expedition_town_t	chart_slot	4	1	52bb30
+expedition_town_t	kind	5	1	52bb30
+expedition_town_t	discoverer	6	1	52bb30
+expedition_town_t	discovery_tick	8	4	52bb30
+expedition_town_t	offered_stock	c	8	52bb30
+expedition_town_t	demand_filled	14	8	52bb30
+expedition_town_t	contract_count	1c	4	52bb30
+expedition_town_t	contracts_alloc	20	4	52bb30
+expedition_town_t	contracts	24	4	52bb30
+expedition_town_t	contracts_size	28	4	52bb30
 expedition_town_t	*	0	2c	
 agreement_t	next	0	4	533ee0
 agreement_t	key	4	4	533ee0
 agreement_t	gold	8	4	534330
 agreement_t	merchant_a	c	1	533ee0
 agreement_t	merchant_b	d	1	533ee0
-agreement_t	f_e	e	1	doc
+agreement_t	f_e	e	1	533f20
 agreement_t	kind	f	1	533f20
 agreement_t	ship	10	2	533f20
-agreement_t	amount	12	2	doc
+agreement_t	amount	12	2	533f20
 agreement_t	*	0	14	
 game_world_t	day	0	1	52f5ab
 game_world_t	month	1	1	52f5ad
@@ -1702,17 +1753,17 @@ game_world_t	agreements	e4	4	52f600
 game_world_t	presence	e8	a28	doc
 game_world_t	expedition_towns	b10	2c0	doc
 game_world_t	*	0	dd0	
-price_model_t	inverse_price	0	60	doc
-price_model_t	f_60	60	4	doc
+price_model_t	inverse_price	0	60	52e060
+price_model_t	f_60	60	4	52e060
 price_model_t	scarcity	64	4	52e759
-price_model_t	inverse_price_b	68	60	doc
+price_model_t	inverse_price_b	68	60	52e060
 price_model_t	*	0	c8	
-op_block_t	f_0	0	e	doc
+op_block_t	f_0	0	e	543f10
 op_block_t	count	e	2	543f10
 op_block_t	ops	10	410	543f10
 op_block_t	next	420	4	543f10
 op_block_t	*	0	424	
-connection_t	f_0	0	24	doc
+connection_t	f_0	0	24	54ab00
 connection_t	*	0	24	
 session_t	flags	0	4	54689d
 session_t	f_4	4	4	54ab15
@@ -1782,10 +1833,34 @@ names_t	name_capacity	dc	2	511a2d
 names_t	f_e0	e0	4	511a34
 names_t	f_e4	e4	4	511a3a
 names_t	*	0	e8	
-map_site_t	x	0	4	doc
-map_site_t	y	4	4	doc
-map_site_t	region	10	4	doc
+map_site_t	x	0	4	4e45c4
+map_site_t	y	4	4	4e45c4
+map_site_t	region	10	4	4e45c4
 map_site_t	*	0	34	
+stat_entry_t	f_0	0	6c	54ca20
+stat_entry_t	prev	6c	4	54ca20
+stat_entry_t	*	0	70	
+stat_merchant_t	merchant	0	2	54cbd0
+stat_merchant_t	f_2	2	2	54cbd0
+stat_merchant_t	f_4	4	1	54cbd0
+stat_merchant_t	f_5	5	1	54cbd0
+stat_merchant_t	extra_count	6	2	54cbd0
+stat_merchant_t	recent	8	e00	54cbd0
+stat_merchant_t	medium	e08	a80	54cbd0
+stat_merchant_t	old	1888	a80	54cbd0
+stat_merchant_t	extra	2308	4	54cbd0
+stat_merchant_t	next	230c	4	54cbd0
+stat_merchant_t	*	0	2310	
+stats_t	f_0	0	2	54de79
+stats_t	f_2	2	2	54de7c
+stats_t	f_4	4	2	54de80
+stats_t	f_6	6	2	54de84
+stats_t	f_8	8	2	54de88
+stats_t	merchant_count	a	2	54d840
+stats_t	lists	c	10	54d7fa
+stats_t	merchants	1c	4	54d83a
+stats_t	f_20	20	4	54e13d
+stats_t	*	0	24	
 unit_set_t	vtable	0	4	618f10
 unit_set_t	units	4	4	618f90
 unit_set_t	unit_prev	8	4	619330

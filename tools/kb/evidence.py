@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """evidence.py — which offsets of the engine's records does retail's machine code touch, with which width?
 
-  python3 tools/kb/evidence.py [-o evidence.tsv]      whole engine, ~2 min, ~400 MB
+  python3 tools/kb/evidence.py [-o evidence.tsv]      whole engine, ~2.5 min (run it as a job)
   python3 tools/kb/evidence.py --at STRUCT OFF        the instructions that touch STRUCT+OFF
 
 A linear, flow-insensitive type propagation over the instructions of every function: a register becomes "pointer to
@@ -149,7 +149,7 @@ class Scan:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("-o", default=os.path.join(EPHE, "kbwork/evidence.tsv"))
+    ap.add_argument("-o", default=os.path.join(EPHE, "kb-evidence.tsv"))
     ap.add_argument("--rounds", type=int, default=4)
     ap.add_argument("--at", nargs=2)
     a = ap.parse_args()
