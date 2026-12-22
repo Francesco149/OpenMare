@@ -51,6 +51,13 @@ FIXES = {
     0x45a6b0: ("`mov eax, [esp+1Ch]; and eax, 0FFFFh` (45ae62, 45ae93): the order gets the ship's 16 bits; the tree lost the cut, and the variable's "
                "upper half is that of a pointer", [
         (r"= fr0\.v53 \| 0xffffffff00000000ull", "= (uint16_t)fr0.v53 | 0xffffffff00000000ull", 2)]),
+    0x4dd530: ("4dd61b, 4dd62d: retail asks merchant_at twice and takes a byte each time; the tree made one 16-bit read of it", [
+        (r"= \*\(uint16_t \*\)\(merchant_at\(&g_game_world, v7\) \+ 28\);",
+         "= ({ uint8_t lo = *(uint8_t *)(merchant_at(&g_game_world, v7) + 28); lo | *(uint8_t *)(merchant_at(&g_game_world, v7) + 29) << 8; });")]),
+    0x4ea594: ("4ea6f2, 4ea70c and 4ea757, 4ea76f: the alderman's town and the byte behind it, asked for twice, like 0x4dd530", [
+        (r"= \*\(uint16_t \*\)\(merchant_at\(&g_game_world, g_game_world\.alderman\) \+ 28\);",
+         "= ({ uint8_t lo = *(uint8_t *)(merchant_at(&g_game_world, g_game_world.alderman) + 28); "
+         "lo | *(uint8_t *)(merchant_at(&g_game_world, g_game_world.alderman) + 29) << 8; });", 2)]),
     # battle_hull_nearest_edge leaves *a9 alone when the line crosses no edge of the hull, and battle_collide_ships then takes what stands in its
     # stack slot as the edge: the frame of the last battle_unit_avoid_box, called from the same height (seen in retail: 0x6a = its radius, rd-sink-ship
     # f12165).  p3_battle_stale (p3rt.h) = the bytes of the four slots, kept by whoever writes them; engine-quirks.md
