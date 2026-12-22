@@ -344,6 +344,24 @@ class Fn:
                 for c in n:
                     writes(c)
         writes(self.r["body"])
+        # a callee takes a bigger structure than the local declared at that place: what lies behind the local belongs to it
+        room = collections.Counter()
+
+        def rooms(n):
+            if isinstance(n, list):
+                if len(n) >= 7 and n[0] == "call" and n[3][0] != "helper":
+                    ft = self.db.F[n[3][3]].get("type", -1) if n[3][0] == "obj" and n[3][3] in self.db.F else n[6]
+                    ps = T.T[ft].get("args", []) if T.k(ft) == "func" else []
+                    for a, p in zip(n[4], ps):
+                        while a[0] == "cast":
+                            a = a[3]
+                        to = T.T[p["t"]]["to"] if T.k(p["t"]) == "ptr" else -1
+                        a = a[3] if a[0] == "ref" else a if a[0] == "var" and T.k(self.lv[a[3]]["t"]) == "arr" else None
+                        if a and a[0] == "var" and T.k(to) in ("struct", "union"):
+                            room[a[3]] = max(room[a[3]], T.sz(to))
+                for c in n:
+                    rooms(c)
+        rooms(self.r["body"])
         orphan = {i for i, v in enumerate(self.lv) if "stk" in v and not v.get("arg") and self.used[i] and i not in written and i not in esc}
         self.frame = {}          # var index -> "fr.name"
         self.clusters = []
@@ -354,14 +372,14 @@ class Fn:
             while k < len(group):
                 o, i = group[k]
                 big = T.k(self.lv[i]["t"]) in ("struct", "union") or (T.k(self.lv[i]["t"]) == "arr" and T.sz(self.lv[i]["t"]) >= 64)
-                if i not in esc or big:
+                if i not in esc or big and room[i] <= self.size(i):
                     k += 1
                     continue
-                run, end = [(o, i)], o + max(self.size(i), 1)
+                run, end = [(o, i)], o + max(self.size(i), 1, room[i])
                 j = k + 1
                 while j < len(group) and group[j][0] <= end + 3:
                     run.append(group[j])
-                    end = max(end, group[j][0] + max(self.size(group[j][1]), 1))
+                    end = max(end, group[j][0] + max(self.size(group[j][1]), 1, room[group[j][1]]))
                     j += 1
                 m = j
                 while m < len(group) and group[m][1] not in esc:
@@ -375,7 +393,7 @@ class Fn:
                 while b >= 0 and group[b][0] + self.size(group[b][1]) > o and group[b][1] not in taken:
                     run.insert(0, group[b])
                     b -= 1
-                if len(run) > 1:
+                if len(run) > 1 or end > o + max(self.size(i), 1):
                     taken |= {x[1] for x in run}
                     self.clusters.append((run, end, isarg))
                 k = j
@@ -1273,6 +1291,8 @@ class Fn:
                     L.append("        uint8_t pad%d[%d];" % (i, o - at))
                 L.append("        %s;" % d)
                 at = o + max(self.size(i), 1)
+        if not isarg and end > max(o + max(self.size(i), 1) for o, i in run):
+            L.append("        struct PACKED { uint8_t pad_end[%d]; };" % (end - base) if overlap else "        uint8_t pad_end[%d];" % (end - at))
         init = ""
         if isarg:
             init = " = { %s }" % ", ".join((("{ .%s = " if overlap else ".%s = ") % self.vn[i]) + self.vn[i] + "_" + (" }" if overlap else "") for o, i in run)
