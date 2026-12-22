@@ -34,7 +34,9 @@ static inline uint64_t COERCE_UNSIGNED_INT64(double v)    { uint64_t r; __builti
 #define F2BITS(x) COERCE_UNSIGNED_INT((float)(x))         /* a float pushed where the callee's prototype says integer */
 #define I2BITS(x) COERCE_FLOAT((uint32_t)(x))
 
-#define BITCAST(T, x)     ({ __typeof__((x)) a_ = (x); T b_; __builtin_memcpy(&b_, &a_, sizeof b_); b_; })
+/* a narrower value in a wider place (movss / movd into a register): the rest is 0 */
+#define BITCAST(T, x)     ({ __typeof__((x)) a_ = (x); T b_; if (sizeof b_ > sizeof a_) __builtin_memset(&b_, 0, sizeof b_); \
+                             __builtin_memcpy(&b_, &a_, sizeof b_ < sizeof a_ ? sizeof b_ : sizeof a_); b_; })
 static inline void *NtCurrentTeb(void) { void *p; __asm__("movl %%fs:0x18, %0" : "=r"(p)); return p; }
 
 #define __PAIR64__(h, l)  (((uint64_t)(uint32_t)(h) << 32) | (uint32_t)(l))
