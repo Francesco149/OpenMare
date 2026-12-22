@@ -10,36 +10,37 @@
 DioramaEngine). Retail Patrician 3 runs inside `rhost.exe` on the Windows box, hidden,
 deterministic; port functions are verified against it on identical state.
 
-**State** (2026-12-22; narrative: `PROGRESS.md`): the plan of record is **`docs/plans/mass-port.md`**: the whole engine as C, emitted from the
+**State** (2026-12-22 15:25; narrative: `PROGRESS.md`): the plan of record is **`docs/plans/mass-port.md`**: the whole engine as C, emitted from the
 decompiler's syntax tree (`tools/port/emit.py`) with names, types and comments from `kb/`, verified in rhost and in an emulator, then a standalone.
-7,101 functions compile and link into rhost (0x401000..0x630000), typed. Shadow over 12 scenarios: 2,595 functions compared with retail 137,306 times, 2,453 clean, 142 diverged. The MFC / CRT tail and the game DLLs also emit and compile (not run yet). The corpus
-(94 scenarios, `corpus --check --hybrid` 94/94 on Windows 2026-12-22, old hand-written hooks) reaches functions holding 82.7 % of the engine's code bytes (848 functions found later were not trapped in that run); ~120 KB of the rest looks dead (`docs/game/coverage-matrix.md`).
+7,108 functions of the exe (0x401000..0x630000) and 1,764 of its renderer, archiver, aim and vto DLLs compile and link into rhost; 3 of the exe are held back.
+**All of them at once in place of retail (`replace:all`) play rh-boot, rh-newgame, rd-loan and rd-save-load like retail** (status, frame, rng, pixels) with equal end states (but for bytes
+retail never sets). First whole corpus with `replace:all`
+(build of 14:42): 52 of 104 scenarios play like retail; the other 52 are repeated on the current build. Standalone (all code of exe and DLLs INT3 but 40 ranges): 9 of 16. Emulator (trees of 13:35, new flags): 63
+mismatches, 44 unsupported, 25 undefined-data. The corpus reaches functions holding 82.7 % of the engine's code bytes (counted at 94 scenarios); ~120 KB of the rest looks dead (`docs/game/coverage-matrix.md`).
 
 ## ★ NEXT
-`docs/plans/mass-port.md` "Order", step 3: the 142 diverging functions to 0 (`tools/port/ports_report.py`), the shadow over all 94 scenarios, then
-`corpus --check --port replace:all`; fix causes in the emitter or `kb/`, not in the generated files.
+`docs/plans/mass-port.md` "Order", step 3: every scenario of the corpus like retail with `corpus --check --port replace:all`
+(branch `engine`); beside it the standalone survey (branch `rhost-port`, `docs/findings/standalone-list.md`): which retail code is still reached.
 
 ## Open, ranked
-1. **Diverging functions** (branch `triage`): constructors typed void, variadic calls, result widths (`tools/port/retuse.py`); needs one new IDA export.
-2. **Held back** (branch `ctree`): 26 engine functions with a misjudged stack, pops of ~4,000 pointer calls nobody has seen, code IDA has no function for;
-   `asm_list.tsv` = what has to be written by hand (CRT helpers, MMX blitters).
-3. **Hybrid:** `hookbisect` until `replace:all` ends like retail (frame, rng, pixels, saves) in all 94 scenarios.
-4. **DLLs:** `replace:sgl` (all 1,249 emitted rows; 32 held back and ASSEG stay retail) ends rh-boot and rh-newgame like retail in frame, rng and pixels (wine, 2026-12-22;
-   shadow: 243 compared, 243 clean, 113 reached but not compared). Next: archiver, aim, vto (`emit.py --rebase`), then SchnellTransfer.
-5. **Emulator check** (branch `lockstep`): 251 mismatches, 244 unsupported.
-6. **Play** (`docs/plans/campaigns.md`): long chained games and sweeps by agents, so that the corpus reaches the code. Probes nobody has reached: a jail term
-   (crime 15 = a successful town plunder), a crime-14 trial (boarding an AI merchant), the extra tax's forced loans, a trial in a 1-seat case, the AI's
-   mission types 11 / 19 / 20 / 45.
+1. **The scenarios that differ under `replace:all`** (branch `engine`), grouped by where they leave retail; then `shadow:all` again.
+2. **Held back** (branch `ctree`): assembler and C / C++ run-time code, listed with register interface and how to port it in `tools/port/asm_list.tsv`: to be written by hand.
+3. **Locals nobody sets:** functions that read a value the tree lost (~28 of the emulator's mismatches).
+4. **DLLs** (branch `rhost-port`): they play like retail; next `--standalone-all`. SchnellTransfer emits and compiles, no scenario reaches it (multiplayer over a network).
+5. **Emulator check** (`tools/port/lockstep.py`): 63 mismatches, 44 unsupported, 25 undefined-data (trees of 13:35): repeat on the current trees, then by cause.
+6. **Play** (`docs/plans/campaigns.md`): a long leg now brings only 6 to 9 new functions (~4 KB); the next ones wait until the corpus plays like retail, and each is chosen by the unreached code it
+   should reach (`tools/port/coverage_report.py`). Still unseen: a crime-14 trial (boarding an AI merchant), the extra tax's forced loans, a trial in a 1-seat case, the AI's mission types
+   11 / 19 / 20 / 45, a manual harbour battle won (0x6100d9, 0x610c09), SchnellTransfer (multiplayer over a network).
 7. **Speed:** in game ~300 ticks/s under wine (~820 Windows); skip proven-pure render work in live sessions.
 8. **Hosts:** wine / bunker differ from Windows in a dozen handle words; a `--port` run is compared with pure retail of the same host.
 9. Driver-tool asks: `docs/findings/in-process-retail-host.md` §10.
 
 ## Decisions in force
+- Owner (2026-12-22): the generated C (`src/p3/*.c`) is not committed: `emit.py` + `kb/` + the exported trees make it again in seconds. Commit it only if that ever stops being true
+  (work in it that nothing regenerates belongs in `src/p3/manual/`, which is tracked).
 - Owner (2026-11-15): rhost `--own-ddraw` stays OPTIONAL, not the default — revisit only if it becomes more useful
   (defaulting = re-bless every expected.json's state_sem).
 
 ### Human queue
-0. **Decide: may the generated C (`src/p3/*.c`, 11 MB, made by `emit.py` from the decompiler's tree + `kb/`) be committed?** "Never commit decompiled output"
-   is this repo's legal line; OpenSummoners commits its converted code. Until you say so it is gitignored and regenerated locally.
-   Also yours: `RHOST_SSHD_MAX` (12) refuses at five parallel ssh sessions although none is orphaned; 20 would let more agents play at once.
+0. `RHOST_SSHD_MAX` (12) refuses at five parallel ssh sessions although none is orphaned; 20 would let more agents play at once.
 <!-- FRONT:END -->

@@ -804,7 +804,8 @@ def lib_starts():
 
 
 def module_of(va):
-    return next((t for t, (lo, n, _) in MODULES.items() if lo <= va < lo + n), "?")
+    """the module a function lies in, whatever the section (the SGL's hand-written one lies behind its data)"""
+    return "p3" if va < 0x1000000 else next((t for t, (lo, n, _) in MODULES.items() if t != "p3" and lo & ~0xffff <= va < (lo & ~0xffff) + (0xb0000 if t == "sgl" else 0x40000)), "?")
 
 
 def ida_funcs(targets=("p3",)):
@@ -1344,6 +1345,9 @@ def alloc_diff(pa, pb):
         return c[:3], " ".join(c[3:])
     moved, i = None, 0
     with open(pa, errors="replace") as A, open(pb, errors="replace") as B:
+        # small blocks are logged where retail's __heap_alloc calls retail's allocator: a run whose CRT is a port has fewer of those lines
+        big = sum(l[0] == "s" for l in open(pa, errors="replace")) != sum(l[0] == "s" for l in open(pb, errors="replace"))
+        A, B = ((l for l in f if not big or l[0] != "s") for f in (A, B))
         for i, (x, y) in enumerate(zip(A, B)):
             (kx, wx), (ky, wy) = rec(x), rec(y)
             if kx[:2] != ky[:2]:
@@ -1354,7 +1358,7 @@ def alloc_diff(pa, pb):
                 moved = (i, f"{kx[1]} bytes at {kx[2]} / {ky[2]} {wx}")
     if moved:
         return f"the same allocations at other addresses from #{moved[0]} on, so an earlier small free differs: {moved[1]}"
-    return f"the same {i + 1} allocations at the same addresses: only contents differ"
+    return f"the same {i + 1} {'large ' if big else ''}allocations at the same addresses: only contents differ"
 
 
 def why_state(a, runs, spec):
@@ -1693,10 +1697,17 @@ def cmd_survey(a):
     return 0 if all(res.get(n, {}).get("status") == "ok" for n in names) else 1
 
 
+SA_KEEP = os.path.join(ROOT, "tools", "port", "sa_keep.tsv")
+
+
 def cmd_standalone(a):
     """run a scenario (default: boot) with the exe's code INT3 but for the ported rows: how far does it get?"""
     a.port, a.need_funcs = a.port or "replace:all", True
     a.extra = ((a.extra or "") + " --standalone").strip()
+    if a.all:
+        keep = [l.split("\t")[0] for l in open(SA_KEEP) if l[:1] in "0123456789abcdef"]
+        a.extra += " --standalone-all --sa-keep " + ",".join(keep)
+    a.fb_hash = True
     runs = resolve_runs(a.scenarios) if a.scenarios else [("boot", None, None)]
     a.frames = a.frames or (None if a.scenarios else 600)
     _, bdir, res, out = run_batch(a, runs, "standalone", fetch=("rhost.log",))
@@ -1856,7 +1867,7 @@ def main():
     common(p); p.set_defaults(fn=cmd_hookbisect)
     p = sub.add_parser("standalone-survey", help=cmd_survey.__doc__); p.add_argument("scenarios", nargs="*"); p.add_argument("--only")
     p.add_argument("--cap", type=int, default=200); common(p); p.set_defaults(fn=cmd_survey)
-    p = sub.add_parser("standalone", help=cmd_standalone.__doc__); p.add_argument("scenarios", nargs="*"); common(p); p.set_defaults(fn=cmd_standalone)
+    p = sub.add_parser("standalone", help=cmd_standalone.__doc__); p.add_argument("scenarios", nargs="*"); p.add_argument("--all", action="store_true", help="the game DLLs' code too; what tools/port/sa_keep.tsv names stays retail's"); common(p); p.set_defaults(fn=cmd_standalone)
     p = sub.add_parser("coverage"); p.add_argument("--only"); p.add_argument("scenarios", nargs="*")
     p.add_argument("--list", help="coverage over these addresses instead of the function entries (tools/port/icalls.py, blocks)")
     common(p); p.set_defaults(fn=cmd_coverage)

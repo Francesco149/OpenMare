@@ -1,2 +1,33 @@
 # rows --port leaves out when it selects wholesale (all / a range): va<TAB>mode (replace | shadow | both)<TAB>reason
 va	mode	reason
+63aac5	both	CRT math (sub_63AAC5): operands and results in x87 registers, by hand
+63aae4	both	CRT math (_sqrt): operands and results in x87 registers, by hand
+63b1f5	both	CRT math (_fabs): operands and results in x87 registers, by hand
+63b2c4	both	CRT math (_acos): operands and results in x87 registers, by hand
+63c3c4	both	CRT math (_asin): operands and results in x87 registers, by hand
+63c654	both	CRT math (_log): operands and results in x87 registers, by hand
+63c70c	both	CRT math (_floor): operands and results in x87 registers, by hand
+641ce3	both	CRT math (__ctrlfp): operands and results in x87 registers, by hand
+641d06	both	CRT math (__set_statfp): operands and results in x87 registers, by hand
+641f29	both	CRT math (chsifnegret): operands and results in x87 registers, by hand
+641fa5	both	CRT math (__load_CW): operands and results in x87 registers, by hand
+641fd5	both	CRT math (__fload_withFB): operands and results in x87 registers, by hand
+642018	both	CRT math (__checkTOS_withFB): operands and results in x87 registers, by hand
+643f67	both	CRT math (zerotoxdone): operands and results in x87 registers, by hand
+644046	both	CRT math (_isintTOSret): operands and results in x87 registers, by hand
+644047	both	CRT math (notanint): operands and results in x87 registers, by hand
+64404e	both	CRT math (evenint): operands and results in x87 registers, by hand
+63f485	both	p3 __input: the calls through __cfltcvt_tab lost their arguments (the table needs a type)
+642234	both	p3 __output: the calls through __cfltcvt_tab lost their arguments (the table needs a type)
+642cb1	both	p3 __woutput: the calls through __cfltcvt_tab lost their arguments (the table needs a type)
+503429a	both	sgl __output: the calls through __cfltcvt_tab lost their arguments (the table needs a type)
+5034ff3	both	sgl __input: the calls through __cfltcvt_tab lost their arguments (the table needs a type)
+510c42f	both	archiver __output: the calls through __cfltcvt_tab lost their arguments (the table needs a type)
+5186ddf	both	vto __output: the calls through __cfltcvt_tab lost their arguments (the table needs a type)
+638274	both	lzss_emit_stored: hand-written assembler, arguments in registers (LZSS packer, by hand as one unit)
+6382a4	both	lzss_compress_init: hand-written assembler, arguments in registers (LZSS packer, by hand as one unit)
+638434	both	lzss_insert: hand-written assembler, arguments in registers (LZSS packer, by hand as one unit)
+6384d4	both	lzss_next_token: hand-written assembler, arguments in registers (LZSS packer, by hand as one unit)
+638728	both	lzss_write_bits: hand-written assembler, arguments in registers (LZSS packer, by hand as one unit)
+6381e0	both	lzss_compress: calls the assembler of the LZSS packer with register arguments
+654153	both	_AfxThreadEntry: the thread function is called without its argument (trees of 2026-12-22 15:09; export-asks)

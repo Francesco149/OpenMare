@@ -75,7 +75,8 @@ times / owners), named by the sha256 of its tar: `tests/scenarios/_saves/<sha>.d
 - `tests/scenarios/saves-index.json` (**tracked**): blob → the scenario whose replay ends with it, updated by every
   replay that records an end save. A missing blob whose savefile line names no `"from"` (rd-filed traces) is rebuilt
   from it, recursively. Back the blobs up with `tools/backup-saves.sh`; in a git worktree rhost.py uses the main
-  checkout's `_saves` (`$RHOST_SAVES` overrides) — never link or commit anything under `_saves`.
+  checkout's `_saves` (`$RHOST_SAVES` overrides) — never link or commit anything under `_saves` (a committed link once replaced
+  master's blobs on merge: git deletes ignored files that collide with tracked paths).
 - `record` also stores what the live recording itself left on disk and puts its sha in the trace's meta
   (`"disk"`); `endsave` reports whether the replay matches it (rh-trade-1: byte-identical, 4 files).
 - Not carried over: file times (a staged file reports the fixed 2003 epoch, so the load menu dates every
@@ -175,7 +176,7 @@ explicit `--hook` wins over the row (the log says which). Grammar and mechanics:
   divergence and the run goes on with retail's result. "Not compared: WHAT" = retail reached an effect that must not happen
   twice (present, message pump, thread, file write, window call).
 - **Limits.** A shadow samples (8 calls, then doubling gaps, 40 in all): rare paths are left to `replace`. VAs rhost took over
-  (OWNED in `rh_port.c`) take no row. `--standalone` seals the exe only; the game DLLs' code still runs.
+  (OWNED in `rh_port.c`) take no row. `--standalone` alone seals the exe only.
 - **Reading `ports.tsv`:** `class` = crash, hang, effect, state, stack, regs, x87, or ret (ONLY the return register differs: mostly
   a void function listed with a return kind). Functions called only inside other compares get a pass of their own (`--passes`, 2).
   A padding byte copied from uninitialized stack (quirk #98) can differ too. Callbacks from system code are never compared.
@@ -186,7 +187,8 @@ explicit `--hook` wins over the row (the log says which). Grammar and mechanics:
   Small frees are not logged ("other addresses" = one of them differs). Contents that differ: `hookbisect SCEN --on state_cmp`.
 - **Game DLLs:** `src/sgl/`, `src/archiver/`, `src/aim/`, `src/vto/` (`emit.py --target T`), rows named `T__SYM`, selectors `p3` and the four; `all` =
   every module. Addresses are rhost's places (`REBASE` in `emit.py`, `MT` in `rh_port.c`, `MODULES` in `rhost.py`; `TARGETS` in `link_syms.py`); kb/ and
-  the IDA export keep the DLL's own. Patched at every map. `standalone --extra=--standalone-all` seals the DLLs too.
+  the IDA export keep the DLL's own. Patched at every map. `standalone --all` seals the DLLs too, but for `tools/port/sa_keep.tsv`
+  (`docs/findings/standalone-list.md`); the survey covers them as well. The static MFC / CRT: `emit.py --hi`; hand-written functions of every module: `src/p3/manual/`.
 - **Test of the machinery:** `shadow:self`, and `OPENMARE_P3=$PWD/tests/rhost-samples` (hand-written rows, some wrong on purpose).
 - **Lanes.** `state_sem` is blessed in the Windows box's interactive session; session 0 (`--headless` on Windows: starts at once,
   beside the FIFO queue; `RHOST_QUEUE=1` = the queue), wine and bunker differ in a dozen handle words. `corpus --check` there
@@ -200,6 +202,9 @@ explicit `--hook` wins over the row (the log says which). Grammar and mechanics:
   `C:\om-rhost\queue`. Siblings: `orc-` (openrecet), `oss-` (OpenSummoners), `ol2-` (OpenLords2),
   `de-` (DioramaEngine) — never touch their dirs/tasks/processes. Ctrl-C on a batch stops only that
   batch's processes (exe path `C:\om-rhost\bin\om-rhost.exe` + the batch id in the command line).
+- **Disk space gates every run** (2026-11-17: a full C: wedged the box, every sshd session born then spun a core): runs refuse to start when
+  the Windows C: < 4 GB, maximus < 5 GB or bunker < 3 GB free, exit 75 `DISK LOW`. For the same reason no ssh / scp client to the box may end a
+  session on its own (`SSH_OPTS` in `rhost.py`: no ServerAlive give-up, no kill, no retry after a mid-transfer failure).
 - `C:\om-rhost\{bin,game,runs,queue}`; the binary is `om-rhost.exe` (never kill processes by name).
   `game\` = a pristine copy of `C:\GOG Games\Patrician 3` (`win/stage-game.ps1`; Frida-era leftovers
   and the owner's config excluded; `cfg/` copied in).

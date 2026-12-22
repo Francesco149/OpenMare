@@ -33,6 +33,7 @@
  *   --port SPEC       src/p3's port functions: replace:all, shadow:all, names, VAs, ranges, @file, !exclusions (rh_port.c);
  *                     default: <rundir>\port.txt when it exists
  *   --standalone      the exe's code is INT3 but for the replaced rows; reaching retail code is reported and ends the run (rh_sa.c)
+ *   --standalone-all  the game DLLs' code too; --sa-keep VA,A-B,..: what stays retail's all the same (a list a run passes with is complete)
  *   --standalone-survey [--survey-cap N]   every unported function reached, with its callers → survey.txt
  *   --coverage F      first-hit coverage over the hex VAs in F → <rundir>\coverage.txt
  *   --watch VA[,VA]   dwords appended to each status line
@@ -1028,9 +1029,10 @@ static void parse(int argc, char **argv)
         else if (!strcmp(a, "--tail")) O.tail = strtoul(ARG(), 0, 0);
         else if (!strcmp(a, "--hook")) O.hooks = ARG();
         else if (!strcmp(a, "--port")) O.port = ARG();
-        else if (!strcmp(a, "--standalone")) O.standalone = 1;
-        else if (!strcmp(a, "--standalone-all")) O.standalone = 2;
+        else if (!strcmp(a, "--standalone")) O.standalone |= 1;
+        else if (!strcmp(a, "--standalone-all")) O.standalone |= 2;
         else if (!strcmp(a, "--standalone-survey")) O.survey = 1;
+        else if (!strcmp(a, "--sa-keep")) O.sa_keep = ARG();
         else if (!strcmp(a, "--survey-cap")) O.survey_cap = strtoul(ARG(), 0, 0);
         else if (!strcmp(a, "--oracle")) O.oracle = ARG();
         else if (!strcmp(a, "--coverage")) O.coverage = ARG();
@@ -1156,6 +1158,24 @@ static uint32_t __cdecl retail_main(void *arg)
 
 RETAIL_HOLE_DEFINE
 
+/* --headless under wine: the game window is message-only (rh_display.c), and wine lets it exist without a display driver only
+ * if this thread knows the desktop's message parent. In a fresh wineserver explorer.exe makes the desktop window first and
+ * that parent a moment later; a thread that asks in between caches "no parent" for good, its message-only window becomes an
+ * ordinary one and CreateWindowEx returns NULL with error 0 (retail: "Error setting up the main window", ExitProcess(0) at
+ * frame 0; 1 start in 100, more on a loaded host). So: make such a window before retail runs; on a failure SetThreadDesktop
+ * drops the cached handles, and ask again. */
+static void wine_desktop_wait(void)
+{
+    if (!GetProcAddress(GetModuleHandleA("ntdll.dll"), "wine_get_version")) return;
+    for (int n = 0; ; n++) {
+        HWND h = CreateWindowExA(0, "STATIC", "", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, NULL, NULL);
+        if (h) { DestroyWindow(h); if (n) rh_log("wine: the desktop had no message parent yet: %d retries\n", n); return; }
+        if (n == 1000) rh_fatal("wine: no message-only window after %d tries (err %lu)", n, GetLastError());
+        SetThreadDesktop(GetThreadDesktop(GetCurrentThreadId()));
+        Sleep(10);
+    }
+}
+
 int main(int argc, char **argv)
 {
     parse(argc, argv);
@@ -1165,6 +1185,7 @@ int main(int argc, char **argv)
     char lp[MAX_PATH]; snprintf(lp, sizeof lp, "%s\\rhost.log", O.rundir);
     g_logf = fopen(lp, "w");
     g_log = stdout;
+    if (O.headless) wine_desktop_wait();
     if (!O.no_arena && rh_heap_init()) rh_fatal("heap arena reservation failed");
     if (rh_views_reserve()) rh_fatal("cannot reserve the file-view window");
     stacks_init();

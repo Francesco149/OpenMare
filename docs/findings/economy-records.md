@@ -1089,7 +1089,8 @@ Scheduler types 48 / 49 / 5 (the dispatcher `0x4d85c0` cases 0x30 / 0x31 / 5; sp
   record for 7·t days.
 - Evidence: rhost shadow on Windows career_trial 260 calls / 42 scenarios, career_town_event 37 / 27, career_extra_tax 1 / 1
   (rd-extra-tax), 0 divergences. Unexercised: forced loans and the type-48 raise of the extra tax; the goods fine; jail
-  (crime 15); the trial in a network game.
+  (crime 15) -- since reached by rd-pirate-line-2 (conviction with no seats, type-55 record, expiry), not yet shadow-checked; the
+  trial in a network game.
 
 ## Loans and debts: the type-1 handler `0x4db4e0` + the collection `0x4f6570` ported (2026-11-24, `src/career.c`)
 

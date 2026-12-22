@@ -43,7 +43,7 @@ memory in rhost's fixed regions. Why it is right:
 | `../rhost/rh_dev9.c` | `--headless`: the fake D3D9 + the wrapper's memory in the DEV region |
 | `../rhost/rh_snap.c` | savestates: anchor (base copy + write tracking), take / restore, diff; overlay disk, handles, threads, input |
 | `../rhost/rh_live.c` | `--live`: the command server, programs (postfix), movie, screen text, shot, `explore` |
-| `../bunker/` | the third host (temporary NixOS box): `om-bunker-pool.service`, 4 G / 6 CPUs |
+| `../bunker/` | the third host (temporary NixOS box): `om-bunker-pool.service`, 6 G / 8 CPUs |
 
 State on disk: `/mnt/ephemeral/openmare/drive/runs/<run>/` — `movie.jsonl` (a flat rhost trace: the run),
 `meta.json` (start, checkpoints, undo), `vars.json` (the run's own names), `session.json` (the live process: a cache —
@@ -53,7 +53,7 @@ host, pid, port), `view/*.png`. A session exits after 30 min without a command; 
 
 `auto` (default): the Windows box (`ssh $RHOST_WIN`; `export RHOST_WIN=win-wifi` when it is on wifi) when it answers
 and admits (≤ `RD_WIN_MAX_SESSIONS` 8, ≥ 1.5 GB free), else **bunker** (`tools/bunker`, ≤ `RD_BUNKER_MAX_SESSIONS` 4
-in a 4 G pool), else **wine** here (`admit_local`: ≤ `RHOST_MAX_PROCS` 10 rhost processes machine-wide, siblings'
+in a 6 G pool), else **wine** here (`admit_local`: ≤ `RHOST_MAX_PROCS` 10 rhost processes machine-wide, siblings'
 included, ≥ 8 GB available). `RD_HOST=win|bunker|wine` forces one. Windows sessions start through WMI in session 0
 (fine headless) from a content-addressed `C:\om-rhost\bin\<sha12>\om-rhost.exe` and are reached through an ssh
 forward that lives exactly as long as the process; bunker sessions through forwards on one multiplexed ssh master.

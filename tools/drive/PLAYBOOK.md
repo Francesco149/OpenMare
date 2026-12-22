@@ -168,3 +168,18 @@ reputation 20 / 40 / 60, not value.
 - Repairs, crew, buying ships, loans, the guild: yours to do (ui-map.md has every panel).
 - One cost basis per ship and good (pilot.json in the run dir); goods aboard before the pilot started have basis 0 (sold
   at the first town that the plan prefers).
+
+## Piracy (pirate-line, 2026-12-22)
+
+- Town raids (rd-pirate-line-2; 0x5fbfe0 / 0x624950): the defence is ONLY the port towers (town +0x75c list, bombard
+  196,000 hp, cannon 490,000) plus outriggers; the watch plays no part; tower hp is fresh every battle. Ships fire at a
+  tower only within 480 units, the tower fires within 720: standing off does not work, bring hulls. Against Groningen's one
+  bombard tower: 5 ships lost, 6 cogs / hulks + a crayer (weapon strength ~900, bombards / cannons) auto-resolve wins on
+  most arrival ticks (idle a few hundred ticks before ordering the attack to re-roll). Loot 475,000; 4 cogs sunk.
+- The crime-15 sentence is a port ban: Buy / Sell greyed in that town for 10-17 weeks (the ship still docks).
+- Ship orders: materials count from the Kontor AND own ships' cargo in the town; pitch (40 per cog) is the bottleneck.
+- A damaged convoy is slower than the AI merchants: a chase never ends. Take ships that come head-on
+  (`near` / predicted routes from RAM) and right-click the sprite at under ~40 units; battle starts at ~20.
+- Raising the flag needs an empty horizon: `rd play R ".600" --until "u16(B+0x50)==65535 and u16(B+0x52)==65535"`
+  (B = the lead's record), then click Pirate at once.
+

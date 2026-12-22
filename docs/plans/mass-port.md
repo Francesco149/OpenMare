@@ -48,9 +48,10 @@ until the generated function at the same VA passes the same scenarios; then they
    2,000 frames with 1,846, rng and pixels differ (`hookbisect` running: 0x55e8c0 is the first cause).
 4. ◐ `tools/port/lockstep.py` (branch `lockstep`): every function against retail's code in an emulator, no game state needed.
 5. ◐ The same pipeline for `ddraw_Dll.dll` (SGL: 2,650 functions emitted, 90 held back), Archiver (878 / 24), AIM (438 / 17), Vto (703 / 26): exported, emitted, compile.
-   SGL in rhost: `replace:sgl` ends rh-boot and rh-newgame like retail (frame, rng, pixels). The other three: not run yet. SchnellTransfer: a target of `ida.py` now. Third-party DLLs (Miles `mss32`, Intel
+   All four in rhost, alone and with the exe, their static libraries included: rh-boot, rh-newgame, rd-loan, rd-save-load play like retail, state equal but for residue; shadow: 421 functions compared, 1 diverged (junk). SchnellTransfer: a target of `ida.py` now. Third-party DLLs (Miles `mss32`, Intel
    JPEG `ijl11`, Bink) load as the game loads them.
-6. ☐ `--standalone`, the proof (`prove_no_retail_code.py`), the product exe on real DirectDraw.
+6. ◐ `rhost.py standalone --all`: the exe's and the four DLLs' code is INT3 but for the 40 lines of `tools/port/sa_keep.tsv`; 9 of 16 scenarios tried end like retail. What is left, by kind, with proposals:
+   `docs/findings/standalone-list.md`. ☐ the proof (`prove_no_retail_code.py`), the product exe on real DirectDraw.
 7. ◐ `STATUS.md` / ledger are counted from `docs/port-evidence.tsv` (`tools/port/evidence.py add BATCHDIR` after every batch; a changed function loses its evidence).
    ☐ Documentation passes per subsystem through `kb/`, format specs in `docs/formats/`.
 

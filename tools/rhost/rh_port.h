@@ -31,5 +31,6 @@ prow_t *rh_port_row_of(uint32_t va);                         /* the active row a
 uint32_t rh_port_unthunk(uint32_t v);                       /* a shadow thunk's address → its function's VA (else v) */
 int  rh_port_in_code(uint32_t eip);                          /* inside rhost.exe's .text */
 const char *rh_func_name(uint32_t va, uint32_t *start);      /* the function containing va (<rundir>\funcs.txt), or "?" */
+int  rh_port_owned(int i, uint32_t *lo, uint32_t *hi);       /* the ranges rhost took over itself */
 int  rh_func_count(void);
 int  rh_func_at(int i, uint32_t *va, uint32_t *size, const char **name);

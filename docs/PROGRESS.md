@@ -7,6 +7,28 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-12-22 (afternoon) — every generated function in place of retail; the first standalone runs
+
+- `replace:all` (7,108 functions of the exe, 1,764 of the DLLs, the static MFC / CRT): four scenarios with equal end states; first whole corpus 52 of 104 (build of 14:42). Held back in the exe: 114 this
+  morning, 3 now. Causes that mattered: lost `this` of virtual calls and jump thunks, constants folded into code addresses, a structure's room inside a local, `alloca`, a variadic formatter.
+- `standalone --all`: exe and DLL code is INT3 but for 40 listed ranges; 9 of 16 scenarios end like retail (`docs/findings/standalone-list.md`).
+- Play: The Fire won (feeding the poor does it), a town raid won and its trial (crime 15 = 16 weeks without trade in that town, no jail), the Prince's loan, a burglary, the raid rule read from the code
+  (only harbour towers and outriggers defend). Filed: rd-fire-win, rd-pirate-line, rd-pirate-line-2, rd-war-outlaws, rd-sweep-town-windows, rd-sweep-ships-map, rd-builder-tycoon-3.
+
+---
+
+## 2026-12-22 (midday) — two crashes explained, 6,668 generated functions play like retail
+
+- **The machine ran out of memory at 08:51 and 11:03.** Not ours: the kernel's process tables show the same command both times, a probe of another project (chantelise-foss `pb probe`, 17.9 and
+  25.8 GB; that project has fixed it). It still took all sessions down, so: every tool here runs in one slice (`openmare.slice`, 10 GB, `tools/memcap.py`), `rd` included, nothing starts while the machine
+  has less than 4 GB left (exit 75 `LOW MEMORY`), and wine batches go to bunker (pool 6 GB).
+- **Recovered:** the `triage` merge (a compare of unknown width became `int0_t`: fixed; 0 worse, 10 better, 23 new) and the export of 11:02, finished on the Windows box minutes before the crash and never looked at:
+  held back 114 → 49, emulator 80 mismatch → pass, 62 new pass, 4 worse. sgl 40 → 16, aim 30 → 22 published too; SchnellTransfer's new trees are worse and stay out.
+- **Pixels equal:** with the renderer wrappers' arguments back (`set_display_mode` 0x4bccc0), 6,668 functions in `replace` end rh-boot, rh-newgame, rd-loan, rd-save-load like retail, pixels included.
+- lockstep: an engine that had just exited was asked once more only, which called good functions unsupported at random; now up to 5 times.
+
+---
+
 ## 2026-12-22 — moved from FRONT.md (verbatim): finished stories + the long form of condensed items
 
 Text as it stood in FRONT.md; not current status. Open work: `FRONT.md`.
