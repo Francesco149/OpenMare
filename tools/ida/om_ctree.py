@@ -304,6 +304,8 @@ def lost_switches():
             if sib & 0xc7 != 0x85 or r is None:
                 continue
             T, k = ida_bytes.get_dword(h + 3), 0
+            low = 0 if ida_funcs.func_contains(f, ida_bytes.get_dword(T)) else 1        # the index starts at 1: the first entry is another object's
+            T += 4 * low
             while k < 256 and ida_bytes.is_loaded(T + 4 * k):
                 v = ida_bytes.get_dword(T + 4 * k)
                 if not ida_funcs.func_contains(f, v) or T <= v < T + 4 * k + 4 or k and list(idautils.DataRefsTo(T + 4 * k)):
@@ -318,7 +320,7 @@ def lost_switches():
             si = ida_nalt.switch_info_t()
             si.flags |= ida_nalt.SWI_JMP32 if hasattr(ida_nalt, "SWI_JMP32") else 0
             si.set_jtable_element_size(4)
-            si.jumps, si.ncases, si.lowcase, si.startea = T, k, 0, h
+            si.jumps, si.ncases, si.lowcase, si.startea = T, k, low, h
             si.set_expr(regs[r], ida_ua.dt_dword)
             ida_nalt.set_switch_info(h, si)
             idaapi.create_switch_table(h, si)
