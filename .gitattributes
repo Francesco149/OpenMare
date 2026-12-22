@@ -3,3 +3,4 @@ tools/rhost/cfg/* -text
 docs/STATUS.md merge=derived
 docs/port-ledger.json merge=derived
 docs/port-ledger.md merge=derived
+docs/port-evidence.tsv merge=evidence
