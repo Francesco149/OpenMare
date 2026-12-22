@@ -12,7 +12,7 @@ def hard(mib):
     # its own unit name: systemd-run names a scope after the PID, which a caller's own systemd-run (tools/job) already used
     if shutil.which("systemd-run"):
         sys.stdout.flush()
-        os.execvp("systemd-run", ["systemd-run", "--user", "--quiet", "--scope", "--unit=memcap-%d-%x" % (os.getpid(), time.time_ns()), "-p", "MemoryMax=%dM" % mib, "-p", "MemorySwapMax=0", "--",
+        os.execvp("systemd-run", ["systemd-run", "--user", "--quiet", "--scope", "--unit=memcap-%d-%d" % (os.getpid(), time.time_ns()), "-p", "MemoryMax=%dM" % mib, "-p", "MemorySwapMax=0", "--",
                                   sys.executable] + sys.orig_argv[1:])
     import resource
     resource.setrlimit(resource.RLIMIT_AS, (mib << 20, mib << 20))

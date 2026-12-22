@@ -9,6 +9,10 @@
   rhost.py det SCEN|boot [-n N] [--calibrate]   N runs, dump at end, diff (the determinism gate)
   rhost.py corpus [--only RE] [--check [--bless-missing]|--bless]   every scenario; expected.json gate
   rhost.py verify [--only RE]             every scenario × every shadow hook → evidence table
+  rhost.py verify --port shadow:all       src/p3's port functions shadowed, all at once → ports.tsv in the batch dir
+  rhost.py corpus --check --port replace:all      ... replacing retail: every scenario must end like pure retail
+  rhost.py standalone [SCEN..] | standalone-survey [SCEN..]   no retail code but the ports: how far / what is missing (rh_sa.c)
+  rhost.py hookbisect SCEN [--port SPEC]  the minimal set of replaced rows that makes SCEN end differently
   rhost.py oracle NAME|all [-n N]         retail's function called directly on N crafted inputs vs the port
   rhost.py endsave SCEN [--refresh]       replay SCEN (hidden), store the disk state it ends with (its saves +
                                           P2.CFG) content-addressed in tests/scenarios/_saves → its path
@@ -766,6 +770,7 @@ def port_spec(spec):
         return ""
     out, whole, mode = [], False, "replace:"
     for tok in re.split(r"[,\s]+", spec.strip()):
+        tok = re.sub(r"^(shadow):(.*?)@([\d/]+)$", r"\1@\3:\2", tok)       # shadow:all@8/40 = shadow@8/40:all
         m = re.match(r"(!?)((?:replace|shadow)(?:@[\d/]+)?:)?(.*)$", tok)
         neg, md, sel = m.group(1), m.group(2) or "", m.group(3)
         if not neg and md:
@@ -893,6 +898,12 @@ def prune(hours):
     return ssh_win(ps).strip()
 
 
+def log_tail(p, n=4096):
+    with open(p, "rb") as f:
+        f.seek(max(0, os.path.getsize(p) - n))
+        return f.read()
+
+
 def run_batch_wine(a, runs, tag, fetch=()):
     """the same batch layout, run on this host under wine, headless (no X server), -j at a time"""
     import concurrent.futures
@@ -926,7 +937,7 @@ def run_batch_wine(a, runs, tag, fetch=()):
         t0, done_at = time.time(), None
         while p.poll() is None:
             time.sleep(0.5)
-            if done_at is None and os.path.exists(log) and "\nRESULT " in open(log, errors="replace").read()[-4096:]:
+            if done_at is None and os.path.exists(log) and b"\nRESULT " in log_tail(log):
                 done_at = time.time()
             if stop.is_set() or (done_at and time.time() - done_at > 20) or time.time() - t0 > getattr(a, "wine_timeout", 14400):
                 try:
@@ -938,7 +949,7 @@ def run_batch_wine(a, runs, tag, fetch=()):
                 break
         out = [f"=== {name}"]
         if os.path.exists(log):
-            out += [l for l in open(log, errors="replace").read().splitlines()
+            out += [l.rstrip("\n") for l in open(log, errors="replace")
                     if re.search(r"RESULT|FATAL|DIVERGE|hook-result|port-total|oracle-result|MessageBox|STALL|STANDALONE", l)]
         return "\n".join(out)
 
@@ -1240,9 +1251,59 @@ def cmd_det(a):
     return 0 if not bad else 1
 
 
+# ---- lanes: rng / frame of a scenario are the same everywhere (fb on Windows); state_sem is blessed in the Windows box's
+# interactive session. Session 0 (--headless there), wine and bunker number the stock cursors / brushes MFC keeps
+# differently, and session 0's themes send no WM_NCUAHDRAWCAPTION (MFC's last-message slot): a dozen words that say nothing
+# about the port. So a --port run in such a lane is held against PURE RETAIL IN THE SAME LANE, run once per trace.
+LANE_REFS = os.path.join(LOCAL_RUNS, "lane-refs.json")
+
+
+def lane(a):
+    t = getattr(a, "target", "win")
+    return t if t != "win" else "win-s0" if getattr(a, "headless", False) and not os.environ.get("RHOST_QUEUE") else None
+
+
+def lane_key(run):
+    """the trace (it names its save by content) + what is masked"""
+    return sha256_file(run[1])[:16] + sha256_file(VOLATILE)[:8]
+
+
+def lane_refs(a, runs, fresh=False):
+    """→ {scenario: pure retail's {status, frame, rng, state_sem, fb}} in this lane, the missing ones replayed now"""
+    ln = lane(a)
+    db = json.load(open(LANE_REFS)) if os.path.exists(LANE_REFS) else {}
+    have = db.setdefault(ln, {})
+    todo = [r for r in runs if fresh or lane_key(r) not in have]
+    if todo:
+        print(f"[pure retail in lane {ln}: {len(todo)} reference run(s)]", flush=True)
+        ap = argparse.Namespace(**vars(a))
+        ap.port = ap.hook = ap.frames = None
+        ap.fb_hash = True
+        _, _, res, _ = run_batch(ap, todo, "ref")
+        db = json.load(open(LANE_REFS)) if os.path.exists(LANE_REFS) else {}      # (another process may have added some)
+        have = db.setdefault(ln, {})
+        for r in todo:
+            got = {k: res.get(r[0], {}).get(k) for k in GATE}
+            if got["status"] == "ok":
+                exp_p = os.path.join(SCEN, r[0], "expected.json")
+                exp = json.load(open(exp_p)) if os.path.exists(exp_p) else {}
+                # (wine draws GDI text its own way: fb is Windows' only)
+                bad = [k for k in ("frame", "rng") + (("fb",) if ln == "win-s0" else ()) if exp.get(k) and exp[k] != got[k]]
+                if bad:
+                    print(f"  {r[0]}: PURE retail differs from expected.json in {', '.join(bad)} — not a reference")
+                    continue
+                have[lane_key(r)] = got
+        json.dump(db, open(LANE_REFS + ".tmp", "w"), indent=1, sort_keys=True)
+        os.replace(LANE_REFS + ".tmp", LANE_REFS)
+    return {r[0]: have.get(lane_key(r)) for r in runs}
+
+
+GATE = ("status", "frame", "rng", "state_sem", "fb")
+
+
 def cmd_corpus(a):
-    if a.bless and (a.hybrid or a.port):
-        raise SystemExit("--bless takes pure retail only")
+    if (a.bless or a.bless_missing) and (a.hybrid or a.port or lane(a)):
+        raise SystemExit("--bless takes pure retail in the Windows box's interactive session only (no --hybrid / --port / --headless)")
     names = all_scenarios(a.only)
     if not names:
         raise SystemExit("no scenarios (tests/scenarios/<name>/trace.jsonl)")
@@ -1251,6 +1312,8 @@ def cmd_corpus(a):
         a.hook = ",".join(f"replace?:{h}" for h in VERIFY_HOOKS if h not in REPLACE_EXCLUDE)
     a.fb_hash = True
     runs = resolve_runs(names)
+    # (a pure run in another lane is compared with expected.json but for state_sem)
+    refs = lane_refs(a, runs) if a.check and lane(a) else {}
     batch, bdir, res, out = run_batch(a, runs, "corpus", fetch=FETCH + ("disk/",))
     print_results(res, names)
     capture_end_saves(a, runs, bdir, res)
@@ -1276,7 +1339,7 @@ def cmd_corpus(a):
                 rows.append(f"{n}\tno expected.json")
                 bad += 1
                 continue
-            exp = json.load(open(exp_p))
+            exp = refs.get(n) or json.load(open(exp_p))
             diff = {k: (exp.get(k), got.get(k)) for k in exp if exp.get(k) != got.get(k)}
             rows.append(f"{n}\t{'PASS' if not diff else 'FAIL ' + json.dumps(diff)}")
             bad += bool(diff)
@@ -1288,7 +1351,245 @@ def cmd_corpus(a):
     return 1 if bad else 0
 
 
+def modules_tsv():
+    """kb/modules.tsv (VA range → module) when it exists: [(lo, hi, name)]"""
+    p = os.path.join(ROOT, "kb", "modules.tsv")
+    out = []
+    for l in open(p) if os.path.exists(p) else []:
+        c = re.split(r"\t", l.rstrip("\n"))
+        try:
+            out.append((int(c[0], 16), int(c[1], 16), c[2]))
+        except (ValueError, IndexError):
+            pass
+    return out
+
+
+def read_ports(bdir, names):
+    """the runs' ports.txt, summed: {va: row dict}"""
+    tot = {}
+    for n in names:
+        p = os.path.join(bdir, n, "ports.txt")
+        if not os.path.exists(p):
+            continue
+        for l in open(p, errors="replace").read().splitlines()[1:]:
+            c = l.split("\t")
+            if len(c) < 11:
+                continue
+            t = tot.setdefault((c[0], c[1]), dict(va=c[0], name=c[1], mode=c[2], calls=0, compared=0, diverged=0, skipped=0, us=0, scen=0, bad=[], why={}, first=""))
+            for k, i in (("calls", 3), ("compared", 4), ("diverged", 5), ("skipped", 6), ("us", 7)):
+                t[k] += int(c[i])
+            t["scen"] += int(c[3]) > 0
+            if c[9]:
+                t["why"][c[9]] = t["why"].get(c[9], 0) + int(c[6])
+            if int(c[5]):
+                t["bad"].append(n)
+                t["first"] = t["first"] or f"{n}: {c[10]}"
+    return tot
+
+
+def div_class(first):
+    """what kind of divergence: crash | hang | effect (the port did something external retail did not) | ret (ONLY the return
+    register differs: often a void function listed with a return kind) | regs | x87 | stack (the caller's frame) | state"""
+    if not first:
+        return ""
+    b = first.split(" call ", 1)[-1].split(":", 1)[-1]
+    if "ended early" in b:
+        return "hang" if "no return after" in b else "effect" if "it reached" in b else "crash"
+    addr = [int(x, 16) for x in re.findall(r" ([0-9a-f]{8}) r[0-9a-f]{8}/p", b)]
+    if any(not 0x58000000 <= x < 0x59000000 for x in addr):
+        return "state"
+    return "stack" if addr else "regs" if "callee-saved" in b or " pops " in b else "x87" if " st0 " in b or " x87 " in b else "ret" if " ret" in b else "other"
+
+
+def verify_ports(a):
+    """verify --port shadow:..: every scenario, all the selected rows shadowed → ports.tsv in the batch dir (diverged first)"""
+    a.fb_hash = True
+    if "shadow" not in a.port:
+        raise SystemExit("verify --port wants a shadow spec (shadow:all, shadow:all@8/40, shadow:NAME ..); replace is corpus --check --port")
+    names = a.scenarios or all_scenarios(a.only)
+    runs = resolve_runs(names)
+    batch, bdir, res, out = run_batch(a, runs, "verify", fetch=("rhost.log", "ports.txt"))
+    tot = read_ports(bdir, names)
+    # a function only ever called inside another one's compare gets none of its own: the next pass shadows just those
+    mode = re.search(r"shadow(@[\d/]+)?:?", a.port)
+    mode = "shadow" + (mode.group(1) or "") + ":"
+    for k in range(2, a.passes + 1):
+        never = [t for t in tot.values() if t["calls"] and not t["compared"] and not t["why"]]
+        if not never:
+            break
+        seen = {t["name"] for t in never}
+        sub = [r for r in runs if any(t["name"] in seen for t in read_ports(bdir, [r[0]]).values() if t["calls"])]
+        print(f"[pass {k}: {len(never)} functions were called only inside other compares: {len(sub)} scenario(s) again, shadowing just them]", flush=True)
+        ap = argparse.Namespace(**vars(a))
+        ap.port = mode + " ".join(sorted(seen))
+        _, bd2, _, _ = run_batch(ap, sub, f"verify-pass{k}", fetch=("rhost.log", "ports.txt"))
+        new = 0
+        for key, t in read_ports(bd2, [r[0] for r in sub]).items():
+            if key in tot and (t["compared"] or t["why"]):
+                new += 1
+                for f in ("compared", "diverged", "skipped", "us", "bad", "why", "first"):
+                    tot[key][f] = t[f]
+        if not new:
+            break
+    mods = modules_tsv()
+    rows = sorted(tot.values(), key=lambda t: (-(t["diverged"] > 0), -len(t["bad"]), t["va"]))
+    with open(os.path.join(bdir, "ports.tsv"), "w") as f:
+        f.write("va\tname\tmodule\tcalls\tcompared\tdiverged\tskipped\tscenarios\tclass\tdiverged_in\tfirst_divergence\tnot_compared\n")
+        for t in rows:
+            va = int(t["va"], 16)
+            mod = next((m for lo, hi, m in mods if lo <= va < hi), "")
+            why = "; ".join(f"{k} ({v})" for k, v in sorted(t["why"].items(), key=lambda x: -x[1]))
+            f.write("\t".join(map(str, (t["va"], t["name"], mod, t["calls"], t["compared"], t["diverged"], t["skipped"], t["scen"], div_class(t["first"]),
+                                        ",".join(t["bad"][:8]), t["first"], why))) + "\n")
+    # a shadow keeps retail's results: the run itself must end like pure retail (state_sem aside: a thunk's address may
+    # linger in padding bytes)
+    refs = lane_refs(a, runs) if lane(a) and not a.frames else {}
+    off = []
+    for n in names:
+        r, p = res.get(n, {}), os.path.join(SCEN, n, "expected.json")
+        exp = refs.get(n) or (json.load(open(p)) if os.path.exists(p) else {})
+        d = [k for k in ("status", "frame", "rng", "fb") if exp.get(k) and exp[k] != r.get(k) and not (a.frames and k != "status")]
+        if not r or d:
+            off.append(f"{n}: {r.get('status', 'no result')} {', '.join(f'{k} {exp.get(k)} -> {r.get(k)}' for k in d)} {' | '.join(results_notes(res, n)[:2])}")
+    for l in off:
+        print("RUN DISTURBED", l)
+    for t in rows[:40]:
+        if t["diverged"]:
+            print(f"DIVERGED [{div_class(t['first'])}] {t['va']} {t['name']}: {t['diverged']}/{t['compared']} compares in {len(t['bad'])} scenario(s) | {t['first'][:260]}")
+    ncmp = [t for t in rows if t["compared"]]
+    bad = [t for t in rows if t["diverged"]]
+    never = [t for t in rows if t["calls"] and not t["compared"]]
+    from collections import Counter
+    print("diverged by class: " + (", ".join(f"{k} {v}" for k, v in Counter(div_class(t["first"]) for t in bad).most_common()) or "none"))
+    print(f"rhost shadow (generic): {len(rows)} functions, {sum(t['calls'] > 0 for t in rows)} reached, {len(ncmp)} compared "
+          f"({sum(t['compared'] for t in rows)} compares / {len(names)} scenarios, {sum(t['us'] for t in rows) / 1e6:.0f} s), "
+          f"{len(ncmp) - len(bad)} clean, {len(bad)} diverged, {len(never)} reached but never compared → {bdir}/ports.tsv")
+    return 1 if bad or off else 0
+
+
+def results_notes(res, n):
+    return res.get(n + "#notes", [])
+
+
+def cmd_hookbisect(a):
+    """which replaced rows make SCEN end differently from pure retail? The rows the run reaches are the candidates; ddmin over
+    them: each round runs groups of them (alone, then everything but the group) in parallel, until no smaller set diverges.
+    Port code calls engine functions at retail's VAs, so a row left out is retail for its port callers too."""
+    run = resolve_runs([a.scenario])[0]
+    a.fb_hash = True
+    keys = ("status", "frame", "rng", "state_sem", "fb")
+    spec = a.port or "replace:all"
+    pure, full = None, None
+    hash_every = 500 if not a.frames else None
+    a.hash_every = a.hash_every or hash_every
+    hook = a.hook or ""
+
+    def batch(specs, tag):
+        runs = [(f"g{i}", run[1], run[2], hook, sp) for i, sp in enumerate(specs)]
+        _, bdir, res, _ = run_batch(a, runs, tag, fetch=("rhost.log", "ports.txt"))
+        return bdir, [{k: res.get(f"g{i}", {}).get(k) for k in keys} for i in range(len(specs))]
+    bdir, (pure, full) = batch(["", spec], "bisect0-" + a.scenario)
+    if pure["status"] != "ok":
+        raise SystemExit(f"pure retail did not finish: {pure}")
+    if pure == full:
+        print(f"{a.scenario}: {spec} ends exactly like pure retail (f{pure['frame']}): nothing to bisect")
+        return 0
+    print(f"{a.scenario}: pure {pure}\n  {spec}: {full}")
+
+    def series(d):
+        return {int(m.group(1)): m.group(2) for m in re.finditer(r"^hash f(\d+) full=\w+ (sem=\w+.*)$", open(os.path.join(bdir, d, "rhost.log"), errors="replace").read(), re.M)}
+    sp, sf = series("g0"), series("g1")
+    first = next((f for f in sorted(sp) if f in sf and sp[f] != sf[f]), None)
+    if first is None:
+        first = min((f for f in sp if f not in sf), default=None)
+    if first and first + 1 < int(pure["frame"]) and not a.frames:
+        a.frames, a.hash_every = first + 1, None        # the shortest run that shows it
+        print(f"  first difference at a hashed frame: f{first} → bisecting with --frames {a.frames}")
+        bdir, (pure, full) = batch(["", spec], "bisect0b-" + a.scenario)
+        if pure == full:                                 # it was transient: back to whole runs
+            a.frames = None
+            bdir, (pure, full) = batch(["", spec], "bisect0c-" + a.scenario)
+    cand = [t["name"] for t in read_ports(bdir, ["g1"]).values() if t["calls"] and t["mode"] == "replace"]
+    print(f"  {len(cand)} replaced rows are reached")
+    rnd, n = 0, max(2, a.jobs)
+
+    def div(sets):
+        nonlocal rnd
+        rnd += 1
+        _, got = batch(["replace:" + " ".join(x) if x else "" for x in sets], f"bisect{rnd}-" + a.scenario)
+        out = [g != pure for g in got]
+        print(f"  round {rnd}: {len(cand)} candidates; " + ", ".join(f"{len(x)}{'!' if d else ''}" for x, d in zip(sets, out)), flush=True)
+        return out
+    if not div([cand])[0]:
+        print("  the reached rows alone do not reproduce it (a row reached only later?): taking all of the spec's rows")
+        cand = [t["name"] for t in read_ports(bdir, ["g1"]).values() if t["mode"] == "replace"]
+        if not div([cand])[0]:
+            print("NOT REPRODUCED row by row")
+            return 1
+    while len(cand) > 1:
+        n = min(n, len(cand))
+        groups = [cand[i::n] for i in range(n)]
+        r = div(groups)
+        if any(r):
+            cand, n = groups[r.index(True)], max(2, a.jobs)
+            continue
+        rest = [[c for c in cand if c not in set(g)] for g in groups] if n > 2 else []
+        r = div(rest) if rest else []
+        if any(r):
+            cand, n = rest[r.index(True)], max(2, n - 1)
+            continue
+        if n >= len(cand):
+            break
+        n = min(len(cand), n * 2)
+    rows = {t["name"]: t for t in read_ports(bdir, ["g1"]).values()}
+    print(f"CULPRIT{'S (only together)' if len(cand) > 1 else ''}: " + ", ".join(f"{rows[c]['va']} {c}" for c in cand))
+    print(f"  look closer: rhost.py verify --only '^{a.scenario}$' --port shadow@1000/1000:{','.join(cand)}" + (f" --frames {a.frames}" if a.frames else ""))
+    return 1
+
+
+def cmd_survey(a):
+    """a hybrid run in which every function without a port traps once per call (capped), counted and armed again → worklist.tsv:
+    what a standalone would still have to run"""
+    names = a.scenarios or all_scenarios(a.only)
+    a.port, a.need_funcs = a.port or "replace:all", True
+    a.extra = ((a.extra or "") + f" --standalone-survey --survey-cap {a.cap}").strip()
+    batch, bdir, res, _ = run_batch(a, resolve_runs(names), "survey", fetch=("rhost.log", "survey.txt"))
+    lib = {va: fl for va, _, _, fl in ida_funcs()}
+    tot = {}
+    for n in names:
+        p = os.path.join(bdir, n, "survey.txt")
+        for l in open(p, errors="replace").read().splitlines()[1:] if os.path.exists(p) else []:
+            c = l.split("\t")
+            t = tot.setdefault(int(c[0], 16), [c[1], c[2], 0, 0, 0, 0, 0, 0, 0])
+            for k, i in enumerate((3, 4, 5, 6, 7)):
+                t[2 + k] += int(c[i])
+            t[7] += 1
+            t[8] |= int(c[10])
+    with open(os.path.join(bdir, "worklist.tsv"), "w") as f:
+        f.write("va\tsize\tname\tlib\tcalls\tfrom_retail\tfrom_port\tfrom_dll\tfrom_other\tscenarios\tcapped\n")
+        for va, t in sorted(tot.items(), key=lambda x: (-x[1][4], -x[1][2])):      # wanted by port code first
+            f.write("\t".join(map(str, [f"{va:08x}", t[0], t[1], int(lib.get(va, False) or va >= 0x630000)] + t[2:])) + "\n")
+    print_results(res, names)
+    eng = [va for va in tot if va < 0x630000]
+    print(f"standalone-survey: {len(tot)} functions without a port reached ({len(eng)} engine, {len(tot) - len(eng)} CRT / MFC), "
+          f"{sum(t[4] > 0 for t in tot.values())} of them from port code → {bdir}/worklist.tsv")
+    return 0 if all(res.get(n, {}).get("status") == "ok" for n in names) else 1
+
+
+def cmd_standalone(a):
+    """run a scenario (default: boot) with the exe's code INT3 but for the ported rows: how far does it get?"""
+    a.port, a.need_funcs = a.port or "replace:all", True
+    a.extra = ((a.extra or "") + " --standalone").strip()
+    runs = resolve_runs(a.scenarios) if a.scenarios else [("boot", None, None)]
+    a.frames = a.frames or (None if a.scenarios else 600)
+    _, bdir, res, out = run_batch(a, runs, "standalone", fetch=("rhost.log",))
+    print_results(res, [r[0] for r in runs])
+    return 0 if all(res.get(r[0], {}).get("status") == "ok" for r in runs) else 1
+
+
 def cmd_verify(a):
+    if a.port:
+        return verify_ports(a)
     if not VERIFY_HOOKS:
         raise SystemExit("no hooks yet (rh_hooks.c HOOKS + VERIFY_HOOKS)")
     names = all_scenarios(a.only)
@@ -1430,7 +1731,13 @@ def main():
     p.add_argument("--check", action="store_true"); p.add_argument("--hybrid", action="store_true")
     p.add_argument("--bless-missing", action="store_true", help="--check: bless scenarios that have no expected.json yet")
     common(p); p.set_defaults(fn=cmd_corpus)
-    p = sub.add_parser("verify"); p.add_argument("--only"); p.add_argument("--hooks"); common(p); p.set_defaults(fn=cmd_verify)
+    p = sub.add_parser("verify"); p.add_argument("--only"); p.add_argument("--hooks"); p.add_argument("scenarios", nargs="*")
+    p.add_argument("--passes", type=int, default=2, help="--port: shadow again, alone, what was called only inside other compares")
+    common(p); p.set_defaults(fn=cmd_verify)
+    p = sub.add_parser("hookbisect", help=cmd_hookbisect.__doc__); p.add_argument("scenario"); common(p); p.set_defaults(fn=cmd_hookbisect)
+    p = sub.add_parser("standalone-survey", help=cmd_survey.__doc__); p.add_argument("scenarios", nargs="*"); p.add_argument("--only")
+    p.add_argument("--cap", type=int, default=200); common(p); p.set_defaults(fn=cmd_survey)
+    p = sub.add_parser("standalone", help=cmd_standalone.__doc__); p.add_argument("scenarios", nargs="*"); common(p); p.set_defaults(fn=cmd_standalone)
     p = sub.add_parser("coverage"); p.add_argument("--only"); p.add_argument("scenarios", nargs="*")
     p.add_argument("--list", help="coverage over these addresses instead of the function entries (tools/port/icalls.py, blocks)")
     common(p); p.set_defaults(fn=cmd_coverage)
@@ -1448,4 +1755,7 @@ def main():
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import memcap
+    memcap.hard(4000)      # its wine runs included
     main()

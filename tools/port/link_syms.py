@@ -39,11 +39,11 @@ def die(msg):
 
 
 def table_files():
-    return [f for f in [os.path.join(P3, "syms.tsv")] + sorted(glob.glob(os.path.join(P3, "manual", "*syms.tsv"))) if os.path.exists(f)]
+    return [f for f in sorted(glob.glob(os.path.join(P3, "*syms.tsv"))) + sorted(glob.glob(os.path.join(P3, "manual", "*syms.tsv"))) if os.path.exists(f)]
 
 
 def row_files():
-    return [f for f in [os.path.join(P3, "port_rows.inc")] + sorted(glob.glob(os.path.join(P3, "manual", "*rows.inc"))) if os.path.exists(f)]
+    return [f for f in sorted(glob.glob(os.path.join(P3, "*rows.inc"))) + sorted(glob.glob(os.path.join(P3, "manual", "*rows.inc"))) if os.path.exists(f)]
 
 
 def load_syms():

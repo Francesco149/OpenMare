@@ -29,6 +29,7 @@ static inline int64_t F2I(long double x)
 static inline float    COERCE_FLOAT(uint32_t v)           { float f; __builtin_memcpy(&f, &v, 4); return f; }
 static inline double   COERCE_DOUBLE(uint64_t v)          { double f; __builtin_memcpy(&f, &v, 8); return f; }
 static inline uint32_t COERCE_UNSIGNED_INT(float v)       { uint32_t r; __builtin_memcpy(&r, &v, 4); return r; }
+static inline int32_t  COERCE_INT(float v)                { int32_t r; __builtin_memcpy(&r, &v, 4); return r; }
 static inline uint64_t COERCE_UNSIGNED_INT64(double v)    { uint64_t r; __builtin_memcpy(&r, &v, 8); return r; }
 #define F2BITS(x) COERCE_UNSIGNED_INT((float)(x))         /* a float pushed where the callee's prototype says integer */
 #define I2BITS(x) COERCE_FLOAT((uint32_t)(x))

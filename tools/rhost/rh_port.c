@@ -9,13 +9,15 @@
  *         gaps, CAP compares in all; default 8/40)
  *   !SEL leaves rows out whatever their mode, !shadow:SEL / !replace:SEL only those in that mode.
  *   SEL   all | a name | a VA | A-B (a VA range, hex) | @FILE (one SEL per line, # comments)
+ *         self (shadow only): every function of funcs.txt below VA_LIB "ported" by retail's own body — the test of the
+ *         shadow itself: a divergence is state it does not roll back, never a wrong port
  *
  * REPLACE  a 5-byte jmp over retail's entry → the row's stub (counts the call, jumps to the port). Whatever reaches the VA
  *          gets the port: call sites, tail jumps, vtables, stored pointers, port code (whose references to engine functions
  *          are all retail's VAs: tools/port/link_syms.py). Functions of 1-4 bytes: the jmp runs into the padding behind
  *          them, checked; where another function follows at once, the references are redirected instead (as for a shadow).
  * SHADOW   retail's entry stays whole. The references are redirected to the row's thunk: E8 / E9 rel32 in .text, the VA as
- *          an immediate (push / mov), dwords in .rdata / .data. The thunk costs three instructions while the function is
+ *          an immediate (push / mov / cmp), dwords in .rdata / .data. The thunk costs three instructions while the function is
  *          not due; when it is, rh_shx.c compares retail and port on the same state. Port code's own calls go to retail.
  *
  * VAs rhost took over (OWNED) are refused, but for main_loop_body, whose port runs inside the coroutine. */
@@ -29,17 +31,19 @@
 #undef PORT_ROW
 #undef PORT_ROW_C
 #undef PORT_ROW_TEST
-prow_t g_prow[] = {
+static prow_t ROWS[] = {
 #define PORT_ROW(va, sym, n, k)      { va, rhp_##sym, #sym, n, k, 0, 0 },
 #define PORT_ROW_C(va, sym, n, k)    { va, rhp_##sym, #sym, n, k, 1, 0 },
 #define PORT_ROW_TEST(va, sym, n, k) { va, rhp_##sym, #sym, n, k, 0, 1 },
 #include "port_rows_all.inc"
     { 0 },
 };
-int g_nprow = sizeof g_prow / sizeof *g_prow - 1;
+prow_t *g_prow = ROWS;
+int g_nprow = sizeof ROWS / sizeof *ROWS - 1;
 uint32_t g_shx_first = 8, g_shx_cap = 40;
 
 #define VA_LOOP_BODY 0x004b8a40u
+#define VA_LIB 0x00630000u           /* the static MFC / CRT tail starts here */
 static const struct { uint32_t lo, hi; const char *what; } OWNED[] = {
     { 0x004bb460u, 0x004bb466u, "the present (frame boundary)" },
     { 0x00639bf6u, 0x00639c03u, "srand (the pinned seed)" },
@@ -166,6 +170,7 @@ static void set_mode(prow_t *r, int mode) { if (mode != PM_OFF || g_only < 0 || 
 static long select_rows(const char *sel, int mode, int depth)
 {
     long n = 0;
+    if (!strcmp(sel, "self")) { for (int i = 0; i < g_nprow; i++) if (g_prow[i].is_test == 2) { set_mode(&g_prow[i], mode); n++; } return n; }
     if (sel[0] == '@') return select_file(sel + 1, mode, depth);
     if (!strcmp(sel, "all")) {
         for (int i = 0; i < g_nprow; i++) if (!g_prow[i].is_test) { set_mode(&g_prow[i], mode); n++; }
@@ -253,7 +258,7 @@ static void insn_load(void)
     fclose(f);
     if (n < RT_TEXT_SZ / 8) rh_fatal("--port: %s is short (%u bytes)", p, (unsigned)n);
 }
-static int imm_opcode(const uint8_t *p, const uint8_t *lo)     /* p = an imm32: is it an operand of push / mov? */
+static int imm_opcode(const uint8_t *p, const uint8_t *lo)     /* p = an imm32: is it an operand of push / mov / cmp? */
 {
     #define AT(k) (p - (k) >= lo && insn(p - (k)))
     if (AT(1) && (p[-1] == 0x68 || (p[-1] >= 0xB8 && p[-1] <= 0xBF))) return 1;                 /* push imm32; mov r,imm32 */
@@ -262,13 +267,18 @@ static int imm_opcode(const uint8_t *p, const uint8_t *lo)     /* p = an imm32: 
     if (AT(4) && p[-4] == 0xC7 && p[-3] == 0x44) return 1;                                      /* [sib+d8] */
     if (AT(6) && p[-6] == 0xC7 && (p[-5] == 0x05 || (p[-5] >= 0x80 && p[-5] < 0x88 && p[-5] != 0x84))) return 1;    /* [d32]; [r+d32] */
     if (AT(7) && p[-7] == 0xC7 && p[-6] == 0x84) return 1;                                      /* [sib+d32] */
+    /* cmp x,imm32: a stored pointer (redirected) is compared with it (0x48850b, 0x494de4) */
+    if (AT(1) && p[-1] == 0x3D) return 1;                                                             /* eax */
+    if (AT(2) && p[-2] == 0x81 && (p[-1] >= 0xF8 || (p[-1] >= 0x38 && p[-1] < 0x40 && p[-1] != 0x3C && p[-1] != 0x3D))) return 1;   /* r; [r] */
+    if (AT(3) && p[-3] == 0x81 && p[-2] >= 0x78 && p[-2] < 0x80 && p[-2] != 0x7C) return 1;           /* [r+d8] */
+    if (AT(6) && p[-6] == 0x81 && (p[-5] == 0x3D || (p[-5] >= 0xB8 && p[-5] < 0xC0 && p[-5] != 0xBC))) return 1;           /* [d32]; [r+d32] */
     return 0;
 }
 static int in_text(uint32_t v) { return v >= RT_TEXT_LO && v < RT_TEXT_LO + RT_TEXT_SZ; }
 static void redirect_refs(void)
 {
     long nc = 0, ni = 0, nd = 0, odd = 0;
-    insn_load();
+    if (!g_insn) insn_load();
     uint8_t *lo = (uint8_t *)(uintptr_t)RT_TEXT_LO, *hi = lo + RT_TEXT_SZ - 5;
     for (uint8_t *p = lo; p < hi; p++) {
         int r;
@@ -278,7 +288,9 @@ static void redirect_refs(void)
             if (r >= 0) { *(uint32_t *)(p + 1) = g_refto[r] - nx; g_nref[r]++; nc++; p += 4; continue; }
         }
         r = ref_row(*(uint32_t *)p);
-        if (r >= 0 && imm_opcode(p, lo)) { *(uint32_t *)p = g_refto[r]; g_nref[r]++; ni++; p += 3; }
+        /* 0x474a00 as an immediate is a game date, never the 1-byte function there: `cmp eax,474A00h` / `add eax,474A00h` at
+         * 0x543518 clamp the start date, `mov edi,474A00h` at 0x4e4b24 (redirected: a new game simulated without end) */
+        if (r >= 0 && g_prow[r].va != 0x474a00u && imm_opcode(p, lo)) { *(uint32_t *)p = g_refto[r]; g_nref[r]++; ni++; p += 3; }
     }
     IMAGE_NT_HEADERS32 *nt = (void *)(RT_IMG_LO + ((IMAGE_DOS_HEADER *)(uintptr_t)RT_IMG_LO)->e_lfanew);
     IMAGE_SECTION_HEADER *s = IMAGE_FIRST_SECTION(nt);
@@ -288,14 +300,21 @@ static void redirect_refs(void)
         for (uint32_t *p = a; p < e; p++) {
             int r = ref_row(*p);
             if (r < 0) continue;
-            /* three printable characters + NUL can spell a VA: then a neighbour must be a code pointer (a table) */
+            /* a number can spell a VA. Three printable characters + NUL (a string's tail): a neighbour must be a code
+             * pointer (a table). A lone dword: only for a 16-aligned entry (0x672d7c, a table of 16-bit numbers 003b 005a,
+             * read as the listing's bogus function 0x5a003b: another rng) */
             const uint8_t *c = (const uint8_t *)p;
+            if (g_prow[r].va & 15) {
+                int code = 0;
+                for (int k = -2; k <= 2; k++) if (k && p + k >= a && p + k < e) code |= in_text(p[k]) || rh_port_stub_in(p[k]);
+                if (!code) { odd++; continue; }
+            }
             if (c[0] >= 0x20 && c[0] < 0x7f && c[1] >= 0x20 && c[1] < 0x7f && c[2] >= 0x20 && c[2] < 0x7f &&
                 !((p > a && (in_text(p[-1]) || rh_port_stub_in(p[-1]))) || (p + 1 < e && in_text(p[1])))) { odd++; continue; }
             *p = g_refto[r]; g_nref[r]++; nd++;
         }
     }
-    rh_log("port: references redirected: %ld calls / jumps, %ld immediates, %ld table entries (%ld string-like dwords left alone)\n", nc, ni, nd, odd);
+    rh_log("port: references redirected: %ld calls / jumps, %ld immediates, %ld table entries (%ld dwords left alone: numbers or strings)\n", nc, ni, nd, odd);
 }
 
 static int cmp_row_va(uint32_t va, int from) { (void)from; int lo = 0, hi = g_nprow - 1; while (lo < hi) { int m = (lo + hi) / 2; if (g_prow[m].va < va) lo = m + 1; else hi = m; } return lo; }
@@ -319,6 +338,17 @@ static int entry_fits(uint32_t va)
 void rh_port_install(void)
 {
     if (!rh_port_active()) return;
+    const char *sf = strstr(g_spec, "self");
+    if (sf && (sf == g_spec || strchr(":, \t\r\n!", sf[-1])) && (!sf[4] || strchr(", \t\r\n", sf[4]))) {
+        prow_t *t = calloc((size_t)(g_nprow + rh_func_count()), sizeof *t);
+        memcpy(t, ROWS, (size_t)g_nprow * sizeof *t);
+        for (int i = 0; i < rh_func_count(); i++) {
+            if (g_fn[i].va >= VA_LIB) break;
+            prow_t *r = &t[g_nprow++];
+            r->va = g_fn[i].va; r->fn = (void (*)(void))(uintptr_t)r->va; r->name = g_fn[i].name; r->kind = PR_I32; r->is_test = 2;
+        }
+        g_prow = t;
+    }
     qsort(g_prow, (size_t)g_nprow, sizeof *g_prow, row_cmp);
     int mode = PM_REPLACE;
     char *spec = strdup(g_spec), *save = NULL;
@@ -367,6 +397,8 @@ void rh_port_install(void)
                    rh_log("port: %s %08x is too short for an entry patch: its references are redirected (port code still reaches retail's)\n", r->name, r->va); }
             nrep++;
         } else {
+            if (!g_insn) insn_load();
+            if (!insn((const uint8_t *)(uintptr_t)r->va)) { rh_log("port: %s %08x not installed: no instruction starts there in the listing\n", r->name, r->va); r->mode = PM_OFF; r->refused = 1; continue; }
             r->gap = 1; r->countdown = g_shx_cap ? 1 : 0;
             g_refto[i] = (uint32_t)(uintptr_t)shadow_thunk(i); nref++; nsh++;
         }
