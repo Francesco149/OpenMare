@@ -54,6 +54,9 @@ class DB:
         d = os.path.join(IDA, target)
         self.dir, self.target = d, target
         self.T = json.load(open(os.path.join(d, "ctypes.json")))
+        for t in self.T:             # IDA's "a byte / a word, nothing known" counts as not unsigned; the decompiler widens them with zeros (its defs.h: uint8, uint16)
+            if t["s"] in ("_BYTE", "_WORD"):
+                t["u"] = 1
         g = json.load(open(os.path.join(d, "cglobals.json")))
         self.G = {int(k, 16): v for k, v in g["globals"].items()}
         self.IMP = {int(k, 16): v for k, v in g["imports"].items()}
@@ -87,6 +90,31 @@ class DB:
         with open(os.path.join(self.dir, "ctree.jsonl"), "rb") as f:
             f.seek(self.off[va])
             return json.loads(f.readline())
+
+    def cmpwidth(self, ea):
+        """operand size of the compare instruction whose result the tree node at ea is"""
+        if not hasattr(self, "cw"):
+            import bisect, pickle
+            import capstone
+            import spsolve
+            exe = os.path.join(spsolve.GAME, spsolve.FILE[self.target])
+            fn = os.path.join(self.dir, "cmpwidth.pkl")
+            key = (os.path.getmtime(exe), os.path.getmtime(os.path.join(self.dir, "ctree.jsonl")))
+            c = pickle.load(open(fn, "rb")) if os.path.exists(fn) else (None, None)
+            if c[0] != key:
+                pe, md, w = spsolve.PE(exe), capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_32), {}
+                for r in self.F.values():
+                    for a, b in r.get("chunks", []):
+                        for i, _n, m, o in md.disasm_lite(pe.rd(a, b - a), a):
+                            if m in ("cmp", "test"):
+                                w[i] = 1 if re.search(r"byte ptr|\b[abcd][lh]\b", o) else 2 if re.search(r"(?<!d)word ptr|(?<!e)\b[abcd]x\b|(?<!e)\b(si|di|bp)\b", o) else 4
+                c = (key, w)
+                pickle.dump(c, open(fn + ".%d" % os.getpid(), "wb"))
+                os.replace(fn + ".%d" % os.getpid(), fn)
+            self.cw, self.cwk = c[1], sorted(c[1])
+        import bisect
+        i = bisect.bisect_right(self.cwk, ea) - 1
+        return self.cw[self.cwk[i]] if i >= 0 and ea - self.cwk[i] <= 12 else 4
 
     def kb(self):
         self.name, self.doc, self.gtype = {}, {}, {}
@@ -653,7 +681,8 @@ class Fn:
             a = self.p(self.e(e[3]), 15)
             if ty.scalar(e[3][2])[0] not in ("p", "a"):
                 a = "((%s)%s)" % (self.pt(ti), self.p(self.e(e[3]), 14))
-            return ("%s[%s]" % (a, self.e(e[4])[0]), 15, nt)
+            el = ty.T[self.lv[e[3][3]]["t"]].get("of", -1) if e[3][0] == "var" and ty.k(self.lv[e[3][3]]["t"]) == "arr" and self.lv[e[3][3]]["t"] >= 0 else -1
+            return ("%s[%s]" % (a, self.e(e[4])[0]), 15, ty.scalar(el) if el >= 0 and ty.scalar(el)[:2] == nt[:2] else nt)      # as declared
         if op in ("memref", "memptr"):
             return self.member(e, nt)
         if op == "call":
@@ -800,7 +829,7 @@ class Fn:
         n = member_name(s, mm)
         if t[1] < 15 or (e[0] == "memptr" and t[2][0] != "p"):
             t = ("(%s)" % t[0], 16, t[2])
-        return ("%s%s%s" % (t[0], "->" if e[0] == "memptr" else ".", n), 15, nt)
+        return ("%s%s%s" % (t[0], "->" if e[0] == "memptr" else ".", n), 15, ty.scalar(mm["t"]) if ty.scalar(mm["t"])[:2] == nt[:2] and nt[0] == "i" else nt)
 
     def assign(self, e):
         op, x, y = e[0], e[3], e[4]
@@ -881,8 +910,16 @@ class Fn:
                 return (nm[i], 16, t[2] if t[2][0] != "f" else ("f", 12, 0))
             return self.val(q)
         a, b = operand(0, x), operand(1, y)
-        if (op in ("eq", "ne") or sign is not None) and max(ty.scalar(q[2])[1] for q in ((e, e) if op in ("sshr", "ushr") else (x, y))) < 4:
-            # an 8 / 16 bit operation: C would promote both sides first, each by its own type
+        sx, sy = ty.scalar(x[2]), ty.scalar(y[2])
+        shift = op in ("sshr", "ushr")
+        if op in ("eq", "ne") and "num" not in (x[0], y[0]) and sx[0] == sy[0] == "i" and sx[2] != sy[2] and min(sx[1], sy[1]) < 4:
+            # one side extends with zeros, the other with the sign: did retail extend at all?  The width of its compare tells
+            w = self.db.cmpwidth(e[1])
+            if w < 4:
+                a, b = (("(uint%d_t)%s" % (8 * w, self.p(t, 14)), 14, ("i", w, 1)) for t in (a, b))
+        elif (op in ("eq", "ne") or sign == 1 or shift) and max(ty.scalar(q[2])[1] for q in ((e, e) if shift else (x, y))) < 4:
+            # an 8 / 16 bit operation: C would promote both sides first, each by its own type.  (A signed one is a 32-bit compare of what was
+            # extended before: there C's promotion is what the tree means)
             sg = sign if sign is not None else ty.scalar((y if x[0] == "num" else x)[2])[2]
             a = self.narrow(x, a, sg)
             b = b if op in ("sshr", "ushr") else self.narrow(y, b, sg)
