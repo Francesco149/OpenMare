@@ -4024,3 +4024,12 @@ WARE SLOT index (0..6) and never advances. So A = N · (town[slot] +0xc4 + its o
 byte: on the items test (cause 1) +0x6f0 := 25, a constant read from `.rdata` 0x682c13. IDA prints it as 0.
 
 > 📍 `src/career.c` career_siege_start.
+
+## 118. A siege army outlives its freed siege record: access violation on leaving fast forward
+
+Retail crash, reproduced (war-attack, 2026-12-22): win a siege of the town being viewed (the sortie), press F12 before
+the army has left and let more than ~19 days pass (the record counts `+0x3a` down and is freed at 0; creatures are not
+updated during fast forward), then press F12 again. The first creature update `0x55e8c0` (state byte +0x34 = 0xB1)
+calls `0x630d40` on the siege record pointer `[0x6df270 + 4132·town + 8]`, now null: AV at `0x630d40` reading `0x3a`
+(return address `0x55ed09`). Trace: rd-war-attack's siege branch, F12 on in the Luebeck view at 20 Dec 1347, off on
+16 Jan 1348. A port must guard the null record.
