@@ -1083,12 +1083,12 @@ if O.get("varargs"):
 def more_args(e):
     """a call whose format string the decompiler cannot see (it comes out of a table): it guesses where the arguments end, often too early
     (0x5e3b1b).  → the call's own prototype with all of them, or None"""
-    n, off = VARARGS.get(e.ea, (0, 0))
+    n = VARARGS.get(e.ea, (0, 0))[0]      # (not the bytes cleaned up behind the call: the last slot may stay as room for the next one, 0x4e490e)
     if not n or e.x.op != hr.cot_obj:
         return None
     ftd = ida_typeinf.func_type_data_t()
     size = [8 if a.type.is_floating() else (max(a.type.get_size(), 1) + 3) & ~3 for a in e.a]      # (a float goes as a double)
-    if sum(size) >= n or sum(size) == off or n > 80 or not e.a.functype.get_func_details(ftd):
+    if sum(size) >= n or n > 80 or not e.a.functype.get_func_details(ftd):
         return None
     m = ida_typeinf.func_type_data_t()
     m.rettype = ftd.rettype
