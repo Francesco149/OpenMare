@@ -12,7 +12,7 @@ widths, signedness and evaluation order are read, not guessed.  What it guarante
   * sibling calls / loads in one expression are evaluated in retail's order (by address), where C leaves it open.
 A function defined in src/p3/manual/*.c (a line `PORT_MANUAL(0xVA)`) is not emitted.
 """
-import argparse, collections, csv, json, multiprocessing, os, re, sys
+import argparse, collections, csv, fractions, json, multiprocessing, os, re, sys
 from concurrent.futures import ProcessPoolExecutor
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import memcap
@@ -293,7 +293,7 @@ class Fn:
             if n and isinstance(n[0], str) and len(n) >= 3:
                 if n[0] == "var":
                     self.used[n[3]] += 1
-                    if T.k(n[2]) == "arr" and ctx != "idx0":
+                    if (T.k(n[2]) == "arr" or T.k(self.lv[n[3]]["t"]) == "arr" and T.k(n[2]) == "ptr") and ctx != "idx0":
                         esc.add(n[3])
                     return
                 if n[0] == "ref":
@@ -313,6 +313,21 @@ class Fn:
                     walk(c, ctx)
         walk(self.r["body"], None)
         self.esc = esc
+        # read, never assigned: only a callee can have set it, through the address of a local below it (an out structure with a hole in it)
+        written = set()
+
+        def writes(n):
+            if isinstance(n, list):
+                if len(n) >= 4 and isinstance(n[0], str) and (n[0] in ASG or n[0] in ("preinc", "predec", "postinc", "postdec")):
+                    x = n[3]
+                    while isinstance(x, list) and x and x[0] in ("memref", "idx", "cast", "call"):
+                        x = (x[4] or [None])[0] if x[0] == "call" else x[3]
+                    if isinstance(x, list) and x and x[0] == "var":
+                        written.add(x[3])
+                for c in n:
+                    writes(c)
+        writes(self.r["body"])
+        orphan = {i for i, v in enumerate(self.lv) if "stk" in v and not v.get("arg") and self.used[i] and i not in written and i not in esc}
         self.frame = {}          # var index -> "fr.name"
         self.clusters = []
         stk = sorted((v["stk"], i) for i, v in enumerate(self.lv) if "stk" in v and not v.get("arg") and v["n"] != "retaddr")
@@ -331,6 +346,13 @@ class Fn:
                     run.append(group[j])
                     end = max(end, group[j][0] + max(self.size(group[j][1]), 1))
                     j += 1
+                m = j
+                while m < len(group) and group[m][1] not in esc:
+                    if group[m][1] in orphan:
+                        run += group[j:m + 1]
+                        end = max([end] + [x[0] + max(self.size(x[1]), 1) for x in group[j:m + 1]])
+                        j = m + 1
+                    m += 1
                 # variables below the escaping one that overlap it
                 b = k - 1
                 while b >= 0 and group[b][0] + self.size(group[b][1]) > o and group[b][1] not in taken:
@@ -494,7 +516,7 @@ class Fn:
     def round10(v):
         return v % 1000 == 0
 
-    def glob(self, ea, ti):
+    def glob(self, ea, ti, place=False):
         db = self.db
         if ea in db.F:              # a function's address as a value: retail's, whoever holds the body
             self.callees.add(ea)
@@ -510,16 +532,18 @@ class Fn:
             return (n, 16, ("p", 4, 1))
         if ti >= 0 and self.ty.same(ti, gt):
             return (n, 16, self.ty.scalar(ti))
-        if self.decays(ti, gt):
+        if self.ty.k(ti) == "ptr" and not place and self.decays(ti, gt):
             return (n, 16, ("a", 4, 1))
+        if self.ty.k(ti) == "ptr" and not place and (self.ty.k(gt) == "arr" or g.get("str") is not None and self.ty.k(gt) != "ptr"):
+            return ("(%s)&%s" % (self.ty.decl(ti), n), 14, ("p", 4, 1))      # the array itself, not a pointer stored in it
         if self.ty.k(ti) == "arr":
             return ("(*(%s)&%s)" % (self.ty.decl(ti, "(*)") if 0 else self.arrptr(ti), n), 16, self.ty.scalar(ti))
         return ("*(%s)&%s" % (self.pt(ti), n) if self.ty.k(ti) not in ("func",) else n, 14, self.ty.scalar(ti))
 
     def decays(self, ti, decl):
-        """an array named where the tree wants a pointer: its address, not a load from it"""
+        """an array named where the tree wants a pointer to its elements: plain C decay, no cast"""
         ty = self.ty
-        return ty.k(ti) == "ptr" and ty.k(decl) == "arr" and not ty.same(ti, ty.T[decl]["of"])
+        return ty.k(ti) == "ptr" and ty.k(decl) == "arr" and ty.same(ty.T[ti]["to"], ty.T[decl]["of"])
 
     def arrptr(self, ti):
         return self.ty.decl(ti, "(*)")
@@ -531,11 +555,14 @@ class Fn:
         op, ea, ti = e[0], e[1], e[2]
         ty = self.ty
         nt = ty.scalar(ti)
+        place, self.place = getattr(self, "place", False), False      # under & or left of =: the object, an array does not decay
         if op == "var":
             i = e[3]
+            if ty.k(ti) == "ptr" and ty.k(self.lv[i]["t"]) == "arr" and not place:
+                if self.decays(ti, self.lv[i]["t"]):
+                    return (self.var(i), 16, ("a", 4, 1))
+                return ("(%s)&%s" % (ty.decl(ti), self.var(i)), 14, nt)
             t = ty.scalar(self.lv[i]["t"])
-            if self.decays(ti, self.lv[i]["t"]):
-                return (self.var(i), 16, ("a", 4, 1))
             if not ty.same(ti, self.lv[i]["t"]) and ti >= 0 and ty.k(ti) != "arr" and ty.sz(ti) != ty.sz(self.lv[i]["t"]):
                 return ("*(%s)&%s" % (self.pt(ti), self.var(i)), 14, nt)
             return (self.var(i), 16, t)
@@ -547,13 +574,14 @@ class Fn:
             self.issue("inline string")
             return (json.dumps(e[3]), 16, ("p", 4, 1))
         if op == "obj":
-            return self.glob(e[3], ti)
+            return self.glob(e[3], ti, place)
         if op == "cast":
             return self.ecast(e)
         if op == "ref":
             x = e[3]
             if x[0] == "obj" and (x[3] in self.db.F or x[3] in self.db.IMP):
                 return self.glob(x[3], x[2])
+            self.place = True
             t = self.e(x)
             s = "&" + self.p(t, 14)
             if s.startswith("&*(") and s.endswith(")") is False:
@@ -638,6 +666,11 @@ class Fn:
                         break
                 else:
                     self.issue("float constant", e[5])
+            # C may keep a constant wider than its type (with -fexcess-precision=standard gcc does: 1.4f is the long double 1.4):
+            # a value the decimal does not hit exactly is written as its bits
+            if fractions.Fraction(s) != fractions.Fraction(v):
+                h = re.sub(r"\.?0*p", "p", v.hex())
+                return ("%s%s /* %s */" % (h, "f" if e[3] == 4 else "", s), 16 if v >= 0 else 14, k)
         if not re.search(r"[.eEnx]", s):
             s += ".0"
         return (s + ("f" if e[3] == 4 else ""), 16 if not s.startswith("-") else 14, k)
@@ -697,6 +730,7 @@ class Fn:
         if x[0] == "call":
             l = (self.helper(x, lhs=True), 15, ty.scalar(x[2]))
         else:
+            self.place = True
             l = self.e(x)
         lt = l[2]
         if op in ("asgsshr", "asgushr", "asgsdiv", "asgudiv", "asgsmod", "asgumod"):
@@ -766,6 +800,11 @@ class Fn:
                 return (nm[i], 16, t[2] if t[2][0] != "f" else ("f", 12, 0))
             return self.val(q)
         a, b = operand(0, x), operand(1, y)
+        if (op in ("eq", "ne") or sign is not None) and max(ty.scalar(q[2])[1] for q in ((e, e) if op in ("sshr", "ushr") else (x, y))) < 4:
+            # an 8 / 16 bit operation: C would promote both sides first, each by its own type
+            sg = sign if sign is not None else ty.scalar((y if x[0] == "num" else x)[2])[2]
+            a = self.narrow(x, a, sg)
+            b = b if op in ("sshr", "ushr") else self.narrow(y, b, sg)
         pa, pb = a[2][0] in ("p", "a", "fn"), b[2][0] in ("p", "a", "fn")
         cmp = op in ("eq", "ne") or prec == 10
         res = None
@@ -836,7 +875,7 @@ class Fn:
             a = ("(%sint64_t)%s" % ("u" if a[2][2] else "", self.p(a, 14)), 14, ("i", 8, a[2][2]))
             res = ("i", 8, nt[2])
         # `a + (b - c)` keeps its parentheses: with pointers they decide the types, with floats the rounding
-        noassoc = op not in ("add", "mul", "band", "bor", "xor") or y[0] != op or a[2][0] != "i" or b[2][0] != "i"
+        noassoc = op not in ("add", "mul", "band", "bor", "xor") or y[0] != op or a[2] != b[2] or a[2][0] != "i"
         s = "%s %s %s" % (self.p(a, prec if prec not in (6, 7, 8, 9, 10, 11) or a[1] == prec and prec in (6, 7, 8) else prec + 1),
                           c, self.p(b, prec + 1 if noassoc or b[1] != prec else prec))
         if prec in (6, 7, 8):     # & ^ | : parenthesise anything but themselves and unary / postfix
@@ -844,6 +883,19 @@ class Fn:
         if pre:
             return ("({ %s %s; })" % (" ".join(pre), s), 16, res)
         return (s, prec, res)
+
+    def narrow(self, q, t, sign):
+        """operand t of tree node q, whose type is narrower than an int, as a value of that width and the operator's signedness"""
+        k = self.ty.scalar(q[2])
+        if k[0] != "i" or k[1] >= 4 or t[2][0] != "i":
+            return t
+        if q[0] == "num":
+            v = q[3] & ((1 << 8 * k[1]) - 1)
+            v -= (1 << 8 * k[1]) if not sign and v >> (8 * k[1] - 1) else 0
+            return (str(v), 16 if v >= 0 else 14, INT)
+        if t[2] == ("i", k[1], sign):
+            return t
+        return ("(%sint%d_t)%s" % ("u" if sign else "", 8 * k[1], self.p(t, 14)), 14, ("i", k[1], sign))
 
     # ---- calls
     def call(self, e):
