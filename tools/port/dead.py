@@ -155,7 +155,7 @@ class Mod:
             if i < len(vals) and vals[i] < hi:
                 rest += r
             else:
-                self.runs.append((lo, hi, [k for _a, k in r]))
+                self.runs.append((lo, hi, r))
         self.free = rest
 
     def insns(self, a, z):
@@ -251,8 +251,9 @@ def analyse():
         for lo, hi, ks in m.runs:
             if lo <= a < hi and (n, "t", lo) not in why:
                 why[n, "t", lo] = w
-                for x in ks:
-                    add((n, x), (n, "t", lo))
+                for x, k in ks:
+                    if -1 not in cuts.get((n, x), ()):
+                        add((n, k), (n, "t", lo))
     for n, m in M.items():
         m.gk = sorted(m.gated)
     for n, m in M.items():
