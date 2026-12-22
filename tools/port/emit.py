@@ -225,6 +225,9 @@ class DB:
                         break
                     elif m.startswith(("j", "call", "ret")):
                         break
+        if len(n) >= 5 and n[0] == "udiv" and n[4][0] == "num" and n[4][3] & 0xffffffff >= 0xffffff00:
+            n[4][2] = next(i for i, t in enumerate(self.T) if t["s"] == "int")
+            n[0] = "sdiv"        # `table[4 * i / -4]`: retail subtracts 4 * i from the address (0x45f05d); no compiler divides by 0xfffffffc
         for c in n:
             if isinstance(c, list):
                 self.divisors(c)

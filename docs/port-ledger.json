@@ -990,7 +990,7 @@
 ["45ce70", "ui_options_load", 4269, "held back", "", "94", "", "", "", "", "", "ndt"],
 ["45df10", "ui_options_apply_details", 1205, "emitted", "86f1940e1b90", "78", "", "", "clean", "", "", "nd"],
 ["45e3d0", "ui_options_change_resolution", 1357, "emitted", "21228b598cc0", "78", "never", "", "clean", "", "", "nd"],
-["45e920", "ui_options_draw", 2212, "emitted", "311dd96e1379", "78", "diverged", "state", "", "", "", "ndt"],
+["45e920", "ui_options_draw", 2212, "emitted", "e85b0a0696c7", "78", "", "", "", "", "", "ndt"],
 ["45f1d0", "ui_options_on_frame", 4113, "emitted", "643a39838d17", "78", "", "", "clean", "", "", "ndt"],
 ["460250", "ui_options_restore", 748, "emitted", "1902cf53a33f", "4", "", "", "", "", "", "nd"],
 ["460540", "ui_options_set_speed", 153, "emitted", "27dd77a494f0", "1", "", "", "", "pass", "", "nd"],

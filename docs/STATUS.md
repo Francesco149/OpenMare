@@ -2,7 +2,7 @@
 
 > **DERIVED FILE** — `python3 tools/gen_port_ledger.py` (the pre-commit hook runs it). Do not edit.
 
-**Emitted: 7063 of 7112 engine functions. Clean in shadow: 1306 (9.0 % of the code bytes), diverged: 15. Clean under replace: 2737. Passing in the emulator: 3501 (9.4 %).**
+**Emitted: 7063 of 7112 engine functions. Clean in shadow: 1306 (9.0 % of the code bytes), diverged: 14. Clean under replace: 2737. Passing in the emulator: 3501 (9.4 %).**
 
 ## The generated port (`Patrician3.exe`, engine = below 0x630000)
 
@@ -16,9 +16,9 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 | held back: retail's code runs | 49 | 126,218 | 5.7 % |
 | no syntax tree from the decompiler | 0 | 0 | 0.0 % |
 | reached by the corpus (retail coverage) | 4428 | 1,840,839 | 83.0 % |
-| compared with retail in shadow | 1321 | 213,858 | 9.6 % |
+| compared with retail in shadow | 1320 | 211,646 | 9.5 % |
 | … clean | 1306 | 198,582 | 9.0 % |
-| … diverged | 15 | 15,276 | 0.7 % |
+| … diverged | 14 | 13,064 | 0.6 % |
 | reached in shadow, never compared | 164 | 36,914 | 1.7 % |
 | clean under replace | 2737 | 731,573 | 33.0 % |
 | passes in the emulator (lockstep) | 3501 | 207,800 | 9.4 % |
@@ -30,7 +30,7 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 
 Coverage did not trap 833 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 1586, replace 3, emulator 3525.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 1587, replace 3, emulator 3525.
 
 | other code (not in the numbers above) | functions | code bytes | emitted | compared in shadow | … clean | clean under replace |
 |---|---:|---:|---:|---:|---:|---:|

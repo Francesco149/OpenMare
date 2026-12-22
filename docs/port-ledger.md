@@ -10,9 +10,9 @@
 | held back: retail's code runs | 49 | 126,218 | 5.7 % |
 | no syntax tree from the decompiler | 0 | 0 | 0.0 % |
 | reached by the corpus (retail coverage) | 4428 | 1,840,839 | 83.0 % |
-| compared with retail in shadow | 1321 | 213,858 | 9.6 % |
+| compared with retail in shadow | 1320 | 211,646 | 9.5 % |
 | … clean | 1306 | 198,582 | 9.0 % |
-| … diverged | 15 | 15,276 | 0.7 % |
+| … diverged | 14 | 13,064 | 0.6 % |
 | reached in shadow, never compared | 164 | 36,914 | 1.7 % |
 | clean under replace | 2737 | 731,573 | 33.0 % |
 | passes in the emulator (lockstep) | 3501 | 207,800 | 9.4 % |
@@ -24,7 +24,7 @@
 
 Coverage did not trap 833 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 1586, replace 3, emulator 3525.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 1587, replace 3, emulator 3525.
 
 | other code (not in the numbers above) | functions | code bytes | emitted | compared in shadow | … clean | clean under replace |
 |---|---:|---:|---:|---:|---:|---:|
@@ -65,7 +65,7 @@ Counts of functions; KB = code bytes / 1000.
 | nav | 18 | 28 | 28 | 0 | 22 | 4 | 4 | 0 | 17 | 8 | 26 | 26 | 0 |
 | ui_nav_map | 39 | 38 | 38 | 0 | 30 | 5 | 5 | 0 | 11 | 7 | 35 | 35 | 8 |
 | ui_nav_map_info | 42 | 52 | 52 | 0 | 44 | 12 | 12 | 0 | 11 | 19 | 46 | 46 | 11 |
-| ui_options_screen | 16 | 26 | 25 | 1 | 16 | 8 | 7 | 1 | 12 | 17 | 26 | 26 | 6 |
+| ui_options_screen | 16 | 26 | 25 | 1 | 16 | 7 | 7 | 0 | 12 | 17 | 26 | 26 | 6 |
 | ui_scrollbar_parchment | 10 | 58 | 58 | 0 | 44 | 18 | 17 | 1 | 29 | 29 | 53 | 53 | 12 |
 | app_main | 8 | 38 | 37 | 1 | 21 | 6 | 6 | 0 | 19 | 22 | 29 | 29 | 0 |
 | ui_event_window | 24 | 44 | 42 | 2 | 32 | 11 | 10 | 1 | 21 | 19 | 37 | 37 | 7 |
@@ -175,13 +175,12 @@ Counts of functions; KB = code bytes / 1000.
 | siege | 31 | 28 | 27 | 1 | 25 | 0 | 0 | 0 | 0 | 6 | 26 | 26 | 14 |
 | siege_paths | 5 | 3 | 3 | 0 | 3 | 0 | 0 | 0 | 0 | 0 | 3 | 3 | 2 |
 
-## Diverged in shadow (15)
+## Diverged in shadow (14)
 
 | va | function | module | class |
 |---|---|---|---|
 | 409e90 | ui_letter_settings_load | ui_letter_settings | state |
 | 4406a0 | sub_4406A0 | ui_menu_screens | state |
-| 45e920 | ui_options_draw | ui_options_screen | state |
 | 460ef0 | ui_scrollbar_p2_place | ui_scrollbar_parchment | state |
 | 465ba0 | ui_picture_draw | ui_event_window | ret |
 | 47c9b0 | ui_menu_info_load | ui_side_menu_info | state |
