@@ -180,7 +180,7 @@ def relocate(d, img):
 
 def meta():
     """the directory with meta.txt, retail.img, info.pkl, made from the syntax trees and the exe, named after what it was made from"""
-    src = [os.path.join(IDA, f) for f in ("ctree.jsonl", "ctypes.json", "cglobals.json")] + [EXE] + [f for f in (os.path.join(IDA, "pops.tsv"), os.path.join(IDA, "varargs.tsv"), os.path.join(IDA, "keeps.tsv"), os.path.join(IDA, "icalls.tsv")) if os.path.exists(f)]
+    src = [os.path.join(IDA, f) for f in ("ctree.jsonl", "ctypes.json", "cglobals.json")] + [EXE] + [f for f in (os.path.join(IDA, "pops.tsv"), os.path.join(IDA, "varargs.tsv"), os.path.join(IDA, "keeps.tsv"), os.path.join(IDA, "icalls.tsv"), os.path.join(IDA, "retuse.tsv")) if os.path.exists(f)]
     key = hashlib.sha1((repr([(f, os.path.getmtime(f), os.path.getsize(f)) for f in src]) + open(os.path.abspath(__file__)).read()).encode()).hexdigest()[:12]
     d = put_dir(os.path.join(W, "meta-" + key), lambda t: make_meta(src, key, t))
     i = pickle.load(open(os.path.join(d, "info.pkl"), "rb"))
@@ -284,10 +284,14 @@ def make_meta(src, key, out):
     db.conventions()                           # register arguments the decompiler imagined: out here as in the C
     for b, lv in trees:
         walk(b, lv)
+    # what no call site reads is a leftover in eax, not a result (tools/port/retuse.py; emit.py goes by the same table)
+    unread = {at(r["va"]) for f in src if f.endswith("retuse.tsv") for r in csv.DictReader(open(f), delimiter="\t") if r["known"] == "1" and r["used"] == r["maybe"] == "0"}
     for va, r in sorted(F.items()):
         p = tk.proto(r.get("type", -1), r["argsize"]) or (0x30 if not r["argsize"] else 0x50, r["argsize"], "i4", ["i4"] * (r["argsize"] // 4))
         ch = r["chunks"]
         ch.sort(key=lambda c: c[0] != va)
+        if va in unread and p[2][0] in "ibp":
+            p = (p[0], p[1], "v0", p[3])
         funcs[va] = {"name": r["name"], "chunks": ch, "proto": p}
         L.append("F %x %d %s %s %s" % (va, len(ch), " ".join("%x %x" % tuple(c) for c in ch), pstr(p), r["name"].replace(" ", "_")))
         lv = r.get("lvars", [])
