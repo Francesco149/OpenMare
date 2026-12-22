@@ -194,6 +194,8 @@ def make_meta(src, key, out):
             direct = x[0] == "obj"
             if direct and x[3] in F:
                 ft = F[x[3]].get("type", ft)
+                if x[3] in db.keep:
+                    args = [args[i] for i in db.keep[x[3]] if i < len(args)]
             elif not direct and x[2] >= 0:
                 ft = x[2]
             p = tk.proto(ft) or tk.proto(n[6])
@@ -221,6 +223,9 @@ def make_meta(src, key, out):
         F[r["va"]] = r
         if b is not None:
             trees.append((b, r["lvars"]))
+    import emit
+    db = argparse.Namespace(F=F, T=T, target="p3")          # register arguments the decompiler imagined: out here as in the C
+    emit.DB.conventions(db)
     for b, lv in trees:
         walk(b, lv)
     for va, r in sorted(F.items()):
