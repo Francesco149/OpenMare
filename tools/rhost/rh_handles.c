@@ -315,6 +315,22 @@ void rh_handles_install(void)
     }
 }
 
+uint32_t rh_handle_index(uint32_t v)
+{ return v < FAKE_BASE || v >= FAKE_BASE + 4u * FAKE_MAX || (v & 3) ? 0xffffffffu : (v - FAKE_BASE) >> 2; }
+int rh_handles_filepos(uint32_t *out, int max)
+{
+    int n = 0;
+    for (uint32_t k = 0; k < g_next && n < max; k++) {
+        if (!g_real[k] || GetFileType(g_real[k]) != FILE_TYPE_DISK) continue;
+        DWORD pos = SetFilePointer(g_real[k], 0, NULL, FILE_CURRENT);
+        if (pos == INVALID_SET_FILE_POINTER) continue;
+        out[2 * n] = k; out[2 * n + 1] = pos; n++;
+    }
+    return n;
+}
+void rh_handles_filepos_restore(const uint32_t *in, int n)
+{ for (int i = 0; i < n; i++) if (g_real[in[2 * i]]) SetFilePointer(g_real[in[2 * i]], (LONG)in[2 * i + 1], NULL, FILE_BEGIN); }
+
 long rh_handles_live(void) { return g_live; }
 uint32_t rh_handles_issued(void) { return g_next; }
 

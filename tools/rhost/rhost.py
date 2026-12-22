@@ -29,6 +29,7 @@ batches at the same time. The game window never appears on the desktop (rh_displ
 """
 import argparse
 import datetime
+import glob
 import gzip
 import hashlib
 import io
@@ -354,9 +355,24 @@ def scp(src, dst, recursive=False, check=True):
     return r.returncode == 0
 
 
-def win_job(job_id, ps_path_win, timeout=14400):
-    """run C:\\...\\x.ps1 in the INTERACTIVE session through the om-rhost queue runner"""
+def win_job(job_id, ps_path_win, timeout=14400, headless=False):
+    """run C:\\...\\x.ps1 in the INTERACTIVE session through the om-rhost queue runner (one batch at a time: FIFO); a
+    HEADLESS batch needs no desktop and starts at once in session 0 (WMI, like rd's sessions), beside whatever runs"""
     q = WROOT + "\\queue"
+    if headless:
+        # the runner's life cycle for one job: <id>.running.ps1 → .out + .done (stop_batch and the wait below know it)
+        wrap = (f"$p = Start-Process powershell.exe -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','{q}\\{job_id}.running.ps1' "
+                f"-WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput '{q}\\{job_id}.out' -RedirectStandardError '{q}\\{job_id}.out.err'; "
+                f"Get-Content '{q}\\{job_id}.out.err' | Add-Content '{q}\\{job_id}.out'; Set-Content '{q}\\{job_id}.done' $p.ExitCode; "
+                f"Remove-Item '{q}\\{job_id}.running.ps1'")
+        ps = (f"Set-Content '{q}\\{job_id}.alive' ''; Copy-Item '{ps_path_win}' '{q}\\{job_id}.running.ps1'; "
+              f"Set-Content '{q}\\{job_id}.wrap.ps1' '{wrap.replace(chr(39), chr(39) * 2)}'; "
+              f"$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{{ CommandLine = "
+              f"'powershell.exe -NoProfile -ExecutionPolicy Bypass -File {q}\\{job_id}.wrap.ps1' }}; if ($r.ReturnValue) {{ 'WMI start failed'; exit 3 }}; "
+              f"while (!(Test-Path '{q}\\{job_id}.done')) {{ Start-Sleep -Milliseconds 200; "
+              f"if (!(Test-Path '{q}\\{job_id}.done') -and !(Test-Path '{q}\\{job_id}.running.ps1')) {{ 'JOB VANISHED'; exit 5 }} }}; "
+              f"Get-Content '{q}\\{job_id}.out'; Remove-Item '{q}\\{job_id}.*'")
+        return ssh_win(ps, timeout=timeout)
     ps = (f"if (!(Get-ScheduledTask -TaskName om-rhost-runner -ErrorAction SilentlyContinue)) {{ 'NO RUNNER: rhost.py setup'; exit 3 }}; "
           f"Set-Content '{q}\\{job_id}.alive' ''; "
           f"Copy-Item '{ps_path_win}' '{q}\\{job_id}.tmp'; Move-Item '{q}\\{job_id}.tmp' '{q}\\{job_id}.job.ps1'; "
@@ -447,8 +463,9 @@ def rhost_stale():
     if not os.path.exists(exe):
         return True
     t = os.path.getmtime(exe)
-    return any(os.path.getmtime(os.path.join(HERE, f)) > t for f in os.listdir(HERE) if f.endswith((".c", ".h", ".sh", ".x"))) or \
-        any(os.path.getmtime(os.path.join(ROOT, "src", f)) > t for f in os.listdir(os.path.join(ROOT, "src")) if f.endswith((".c", ".h")))
+    return any(os.path.getmtime(os.path.join(HERE, f)) > t for f in os.listdir(HERE) if f.endswith((".c", ".h", ".sh", ".x")) or f == "build.py") or \
+        any(os.path.getmtime(f) > t for f in glob.glob(os.path.join(ROOT, "src", "*.[ch]")) +
+            glob.glob(os.path.join(ROOT, "src", "p3", "**", "*.*"), recursive=True) + [os.path.join(ROOT, "tools", "port", "link_syms.py")])
 
 
 def ensure_staged():
@@ -649,7 +666,7 @@ def remember_end_save(trace, blob, frame, name):
 def capture_end_saves(a, runs, bdir, res):
     """every pure retail replay that ran its whole trace stores the disk state it ended with (_saves + the endsaves
     cache, so `record --from` needs no extra replay) → {run: blob}. Hybrid (replace:) and --frames-cut runs don't."""
-    if "replace:" in (getattr(a, "hook", None) or "") or getattr(a, "frames", None):
+    if "replace" in (getattr(a, "hook", None) or "") + (getattr(a, "port", None) or "") or getattr(a, "frames", None):
         return {}
     got = {}
     for name, trace, save, *over in runs:
@@ -739,6 +756,48 @@ class lease_beat:
         return False
 
 
+EXCLUDE = os.path.join(ROOT, "tools", "port", "exclude.tsv")
+
+
+def port_spec(spec):
+    """a --port spec → what the run's port.txt holds: @FILEs of this machine inlined, and, when it selects wholesale (all /
+    a range), tools/port/exclude.tsv's rows left out (a function asked for by name or in a file always runs)"""
+    if not spec:
+        return ""
+    out, whole, mode = [], False, "replace:"
+    for tok in re.split(r"[,\s]+", spec.strip()):
+        m = re.match(r"(!?)((?:replace|shadow)(?:@[\d/]+)?:)?(.*)$", tok)
+        neg, md, sel = m.group(1), m.group(2) or "", m.group(3)
+        if not neg and md:
+            mode = md
+        if sel.startswith("@"):
+            for l in open(sel[1:]):
+                if l.strip() and not l.startswith("#"):
+                    out.append(f"{neg}{md if neg else mode}{l.split()[0]}")
+            continue
+        whole |= not neg and (sel == "all" or bool(re.fullmatch(r"(0x)?[0-9a-fA-F]+-(0x)?[0-9a-fA-F]+", sel)))
+        out.append(tok)
+    if whole and os.path.exists(EXCLUDE):
+        for l in open(EXCLUDE):
+            c = l.rstrip("\n").split("\t")
+            if len(c) >= 2 and not l.startswith(("#", "va\t")):
+                out.append(f"!{'' if c[1] == 'both' else c[1] + ':'}{c[0]}")
+    return "\n".join(out) + "\n"
+
+
+def ida_funcs():
+    """[(va, size, name, flirt)] of the exe (the IDA export)"""
+    p = os.path.join(IDA_DIR, "p3", "functions_ida.tsv")
+    if not os.path.exists(p):
+        raise SystemExit(f"{p} is missing: tools/ida/ida.py export")
+    return [(int(c[0], 16), int(c[1]), c[2], c[3] == "1") for c in (l.split("\t") for l in open(p).read().splitlines()[1:])]
+
+
+def funcs_txt(path):
+    with open(path, "w") as f:
+        f.writelines(f"{va:08x} {size} {re.sub(r'[^!-~]', '_', name)[:120]}\n" for va, size, name, _ in ida_funcs())
+
+
 def make_batch(a, runs, tag):
     """runs: list of (run_name, trace_path|None, save|None)"""
     batch = datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + tag
@@ -751,8 +810,8 @@ def make_batch(a, runs, tag):
              "function Check-Lease { if ((Test-Path $alive) -and ((Get-Date) - (Get-Item $alive).LastWriteTime).TotalSeconds "
              f"-gt {LEASE_S}) {{ $procs | Where-Object {{ !$_.HasExited }} | ForEach-Object {{ Stop-Process -Id $_.Id -Force }}; "
              "Write-Output 'LEASE EXPIRED: the client is gone, batch stopped'; exit 4 } }"]
-    names = []
-    for name, trace, save, *over in runs:      # over: [hook spec] — a per-run --hook
+    names, port_used = [], bool(getattr(a, "need_funcs", False))
+    for name, trace, save, *over in runs:      # over: [hook spec[, port spec]] — a per-run --hook / --port
         rdir = os.path.join(bdir, name)
         os.makedirs(rdir)
         if os.path.exists(VOLATILE):
@@ -767,7 +826,7 @@ def make_batch(a, runs, tag):
         if getattr(a, "coverage_file", None):
             shutil.copy(a.coverage_file, os.path.join(rdir, "coverage_in.txt"))
         saved_hook = getattr(a, "hook", None)
-        if over:
+        if over and over[0] is not None:
             a.hook = over[0]
         args = rhost_args(a, run_win, trace_win)
         a.hook = saved_hook
@@ -779,6 +838,10 @@ def make_batch(a, runs, tag):
             spec = args[k + 1]
             del args[k:k + 2]
         open(os.path.join(rdir, "hooks.txt"), "w").write(spec)
+        ps = port_spec(over[1] if len(over) > 1 else getattr(a, "port", None))
+        if ps:                                 # no option: rhost.exe finds the file (the command line stays the same)
+            open(os.path.join(rdir, "port.txt"), "w").write(ps)
+            port_used = True
         args += ["--hook", f"@{run_win}\\hooks.txt"]
         open(os.path.join(rdir, "argv.json"), "w").write(json.dumps(args))
         ps_args = ",".join("'" + x.replace("'", "''") + "'" for x in args)
@@ -786,11 +849,13 @@ def make_batch(a, runs, tag):
         lines.append(f"$procs += Start-Process -FilePath '{WROOT}\\bin\\{exe_sha12()}\\{WEXE}' -ArgumentList @({ps_args}) -PassThru "
                      f"-WindowStyle Hidden -RedirectStandardOutput '{run_win}\\stdout.txt' -RedirectStandardError '{run_win}\\stderr.txt'")
         names.append(name)
+    if port_used:
+        funcs_txt(os.path.join(bdir, "funcs.txt"))
     lines.append("while (@($procs | Where-Object { !$_.HasExited }).Count -gt 0) { Check-Lease; Start-Sleep -Milliseconds 200 }")
     for name in names:
         run_win = f"{WROOT}\\runs\\{batch}\\{name}"
         lines.append(f"Write-Output '=== {name}'")
-        lines.append(f"if (Test-Path '{run_win}\\rhost.log') {{ Select-String -Path '{run_win}\\rhost.log' -Pattern 'RESULT|FATAL|DIVERGE|hook-result|oracle-result|MessageBox|STALL' | ForEach-Object {{ $_.Line }} }}")
+        lines.append(f"if (Test-Path '{run_win}\\rhost.log') {{ Select-String -Path '{run_win}\\rhost.log' -Pattern 'RESULT|FATAL|DIVERGE|hook-result|port-total|oracle-result|MessageBox|STALL|STANDALONE' | ForEach-Object {{ $_.Line }} }}")
         lines.append(f"if (Test-Path '{run_win}\\stderr.txt') {{ Get-Content '{run_win}\\stderr.txt' -TotalCount 5 }}")
     open(os.path.join(bdir, "go.ps1"), "w").write("\r\n".join(lines) + "\r\n")
     return batch, bdir
@@ -855,7 +920,7 @@ def run_batch_wine(a, runs, tag, fetch=()):
         out = [f"=== {name}"]
         if os.path.exists(log):
             out += [l for l in open(log, errors="replace").read().splitlines()
-                    if re.search(r"RESULT|FATAL|DIVERGE|hook-result|oracle-result|MessageBox|STALL", l)]
+                    if re.search(r"RESULT|FATAL|DIVERGE|hook-result|port-total|oracle-result|MessageBox|STALL|STANDALONE", l)]
         return "\n".join(out)
 
     t0 = time.time()
@@ -929,7 +994,7 @@ def run_batch(a, runs, tag, fetch=("rhost.log",)):
     old = {sg: signal.signal(sg, as_interrupt) for sg in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
     try:
         with lease_beat(batch):
-            out = win_job(batch, f"{WROOT}\\runs\\{batch}\\go.ps1")
+            out = win_job(batch, f"{WROOT}\\runs\\{batch}\\go.ps1", headless=getattr(a, "headless", False) and not getattr(a, "show", False) and not os.environ.get("RHOST_QUEUE"))
     except KeyboardInterrupt:
         for sg in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             signal.signal(sg, signal.SIG_IGN)
@@ -1058,7 +1123,7 @@ def print_results(results, names):
             print("    " + note)
 
 
-FETCH = ("rhost.log", "shot_*.png", "stdout.txt", "stderr.txt", "ddraw_*.txt")
+FETCH = ("rhost.log", "ports.txt", "shot_*.png", "stdout.txt", "stderr.txt", "ddraw_*.txt")
 
 
 # ---------------------------------------------------------------- commands
@@ -1157,11 +1222,14 @@ def cmd_det(a):
 
 
 def cmd_corpus(a):
+    if a.bless and (a.hybrid or a.port):
+        raise SystemExit("--bless takes pure retail only")
     names = all_scenarios(a.only)
     if not names:
         raise SystemExit("no scenarios (tests/scenarios/<name>/trace.jsonl)")
     if a.hybrid:
-        a.hook = ",".join(f"replace:{h}" for h in VERIFY_HOOKS if h not in REPLACE_EXCLUDE)
+        # "?": from the default list — a --port row at the same VA wins
+        a.hook = ",".join(f"replace?:{h}" for h in VERIFY_HOOKS if h not in REPLACE_EXCLUDE)
     a.fb_hash = True
     runs = resolve_runs(names)
     batch, bdir, res, out = run_batch(a, runs, "corpus", fetch=FETCH + ("disk/",))
@@ -1182,7 +1250,7 @@ def cmd_corpus(a):
             rows.append(f"{n}\tblessed")
         elif a.check:
             if not os.path.exists(exp_p):
-                if a.bless_missing and not a.hybrid:     # a new scenario joins the corpus (pure retail only)
+                if a.bless_missing and not a.hybrid and not a.port:     # a new scenario joins the corpus (pure retail only)
                     json.dump(got, open(exp_p, "w"), indent=1)
                     rows.append(f"{n}\tblessed (new)")
                     continue
@@ -1313,6 +1381,7 @@ def main():
         p.add_argument("--frames", type=int)
         p.add_argument("--seed")
         p.add_argument("--hook")
+        p.add_argument("--port", help="src/p3's port functions: replace:all, shadow:all[@N/CAP], names, VAs, ranges, @FILE, !exclusions (rh_port.c)")
         p.add_argument("--dump-at")
         p.add_argument("--shot-at")
         p.add_argument("--shot-every", type=int)

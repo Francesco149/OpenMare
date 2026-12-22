@@ -148,7 +148,28 @@ static uint8_t *emit_switch(uint8_t *p, uint32_t post, uint32_t target)
 /* forward: retail stack → system stack (below g_systop); one thunk per target */
 static struct { uint32_t target; void *thunk; } g_fmap[16384]; static int g_nfmap;
 static void *thunk_new(uint32_t target);
-static void *thunk(uint32_t target)
+/* a shadow run (rh_shx.c): what an external function with an effect is reached through — on the system stack already, so
+ * the thunks' own bytes and addresses stay as in any run. [cmp [phase],0; je go; pushad; lea eax,[esp+36]; push eax; push i;
+ * call rh_shx_extern; add esp,8; popad; go: jmp target] */
+static uint32_t effect_stub(uint32_t target, const char *name)
+{
+    static uint8_t *code; static uint32_t left;
+    int k = rh_shx_import(name);
+    if (k < 0) return target;
+    if (left < 48) { code = VirtualAlloc(NULL, 0x20000, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE); left = 0x20000; if (!code) rh_fatal("rh_scrub: effect stubs"); }
+    uint8_t *s = code, *p = s;
+    *p++ = 0x83; *p++ = 0x3D; p = emit32(p, (uint32_t)(uintptr_t)&g_shx_phase); *p++ = 0;
+    *p++ = 0x74; uint8_t *j = p++;
+    *p++ = 0x60; *p++ = 0x8D; *p++ = 0x44; *p++ = 0x24; *p++ = 36; *p++ = 0x50;
+    *p++ = 0x68; p = emit32(p, (uint32_t)k);
+    *p++ = 0xE8; p = emit32(p, (uint32_t)(uintptr_t)rh_shx_extern - ((uint32_t)(uintptr_t)p + 4));
+    *p++ = 0x83; *p++ = 0xC4; *p++ = 8; *p++ = 0x61;
+    *j = (uint8_t)(p - (j + 1));
+    *p++ = 0xE9; p = emit32(p, target - ((uint32_t)(uintptr_t)p + 4));
+    code += 48; left -= 48;
+    return (uint32_t)(uintptr_t)s;
+}
+static void *thunk(uint32_t target, const char *name)
 {
     uint32_t hsh = (target * 2654435761u) >> 18;          /* 14 bits */
     for (uint32_t i = 0; i < 16384; i++) {
@@ -156,7 +177,7 @@ static void *thunk(uint32_t target)
         if (g_fmap[k].target == target) return g_fmap[k].thunk;
         if (!g_fmap[k].target) {
             if (g_nfmap >= 16000) rh_fatal("rh_scrub: more than 16000 thunk targets");
-            g_fmap[k].target = target; g_fmap[k].thunk = thunk_new(target); g_nfmap++;
+            g_fmap[k].target = target; g_fmap[k].thunk = thunk_new(effect_stub(target, name)); g_nfmap++;
             return g_fmap[k].thunk;
         }
     }
@@ -259,13 +280,15 @@ static int wrap_iats(void)
         if (!idd->VirtualAddress) continue;
         for (IMAGE_IMPORT_DESCRIPTOR *d = (void *)(b + idd->VirtualAddress); d->Name; d++) {
             if (rh_mod_by_name((const char *)(b + d->Name)) && !rh_mod_by_name((const char *)(b + d->Name))->wrapper) continue;   /* retail → retail */
-            IMAGE_THUNK_DATA32 *iat = (void *)(b + d->FirstThunk);
-            for (; iat->u1.Function; iat++) {
+            IMAGE_THUNK_DATA32 *iat = (void *)(b + d->FirstThunk), *ilt = (void *)(b + (d->OriginalFirstThunk ? d->OriginalFirstThunk : d->FirstThunk));
+            for (; iat->u1.Function; iat++, ilt++) {
                 uint32_t f = iat->u1.Function;
+                const char *nm = d->OriginalFirstThunk && !(ilt->u1.Ordinal & IMAGE_ORDINAL_FLAG32) ?
+                                 (const char *)((IMAGE_IMPORT_BY_NAME *)(b + ilt->u1.AddressOfData))->Name : "an import by ordinal";
                 if (is_thunk(f) || skipped((void *)(uintptr_t)f)) continue;
                 rh_mod_t *own = rh_mod_by_addr(f);
                 if (own && !own->wrapper) continue;      /* a retail function (never: imports resolve outside) */
-                iat->u1.Function = (uint32_t)(uintptr_t)thunk(f);
+                iat->u1.Function = (uint32_t)(uintptr_t)thunk(f, nm);
                 n++;
             }
         }
@@ -296,7 +319,7 @@ void rh_scrub_wrapper_vtables(void)
             uint32_t *q = p;
             while (q < e && *q >= w->text_lo && *q < w->text_hi) q++;
             if (q - p >= 3) {                /* a table: ≥3 consecutive code pointers */
-                for (uint32_t *r = p; r < q; r++) { *r = (uint32_t)(uintptr_t)thunk(*r); n++; }
+                for (uint32_t *r = p; r < q; r++) { *r = (uint32_t)(uintptr_t)thunk(*r, "COM"); n++; }
                 tabs++;
             }
             p = q > p ? q : p + 1;
@@ -312,7 +335,9 @@ uint32_t rh_scrub_target(uint32_t v)   /* a forward thunk's target (else v) */
     return v;
 }
 long rh_scrub_thunks(void) { return g_nthunks + g_nrev; }
-void *rh_scrub_forward(void *fn) { return O.no_scrub || !fn ? fn : thunk((uint32_t)(uintptr_t)fn); }
+void *rh_scrub_forward(void *fn) { return O.no_scrub || !fn ? fn : thunk((uint32_t)(uintptr_t)fn, "COM"); }
+void rh_scrub_state_save(uint32_t s[3]) { s[0] = g_depth; s[1] = g_rdepth; s[2] = g_systop; }
+void rh_scrub_state_restore(const uint32_t s[3]) { g_depth = s[0]; g_rdepth = s[1]; g_systop = s[2]; }
 void __attribute__((noinline)) rh_scrub_here(void)
 {
     if (O.no_scrub) return;

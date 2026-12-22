@@ -86,6 +86,10 @@ void rh_snap_register(const char *name, void *p, size_t n)
     g_blk[g_nblk].name = name; g_blk[g_nblk].p = p; g_blk[g_nblk].n = n; g_nblk++; g_blk_total += n;
 }
 
+size_t rh_snap_blocks_size(void) { return g_blk_total; }
+void rh_snap_blocks_save(uint8_t *b) { for (int i = 0; i < g_nblk; i++) { memcpy(b, g_blk[i].p, g_blk[i].n); b += g_blk[i].n; } }
+void rh_snap_blocks_restore(const uint8_t *b) { for (int i = 0; i < g_nblk; i++) { memcpy(g_blk[i].p, b, g_blk[i].n); b += g_blk[i].n; } }
+
 typedef struct snap {
     int id; uint32_t count; uint32_t *pp;            /* per D index: slab handle, 0 = base */
     uint8_t *host; void *heap_meta; void *handles; void *files; void *trace; void *text;
@@ -122,6 +126,7 @@ void rh_snap_touch(const void *p, size_t n)
 }
 void rh_snap_committed(uint32_t lo, uint32_t hi)
 {
+    rh_shx_committed(lo, hi);
     if (!g_anchored) return;
     for (uint32_t pg = lo >> 12; pg < (hi + PGSZ - 1) >> 12; pg++) {
         g_gone[pg] = 0;
@@ -134,6 +139,7 @@ void rh_snap_committed(uint32_t lo, uint32_t hi)
  * longer committed joins D (a CLEAN one's bytes = the base) and is marked gone */
 void rh_snap_decommitted(uint32_t lo, uint32_t hi)
 {
+    rh_shx_decommitted(lo, hi);
     if (!g_anchored) return;
     for (uint32_t a = lo & ~(PGSZ - 1); a < hi; ) {
         MEMORY_BASIC_INFORMATION mi;

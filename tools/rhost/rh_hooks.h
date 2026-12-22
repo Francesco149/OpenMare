@@ -12,6 +12,7 @@ typedef struct {
     long calls, diverged, skipped;
     int mode;                        /* 0 off, 1 shadow, 2 replace */
     char first[256];
+    int dflt;                        /* from rhost.py's default list: a --port row at the VA wins */
     int logged;                      /* detail lines written to rhost.log (check modules cap it) */
 } hook_t;
 
