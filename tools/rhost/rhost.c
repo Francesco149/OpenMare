@@ -1281,6 +1281,7 @@ int main(int argc, char **argv)
            O.has_seed ? "" : "virtual-clock/", O.seed, O.frames, O.screen_w, O.screen_h, O.creep_after, O.realtime, O.quiet,
            !O.no_arena, !O.no_overlay, !O.no_fiber);
     rh_input_frame(0);
+    rh_shx_main_thread();
     if (!O.record && O.stall_wall_ms) CloseHandle(CreateThread(NULL, 0, watchdog, NULL, 0, NULL));
     call_on_stack((void *)retail_main, NULL, MAIN_STACK_LO, MAIN_STACK_HI - 192);   /* never returns */
     finish("entry-returned");
