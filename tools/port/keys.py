@@ -36,6 +36,12 @@ def lex(text):
     return [a or c or d for a, b, c, d in TOKEN.findall(text) if not b]
 
 
+def rt(src):
+    """p3rt.h is src/p3's; the DLLs' sources beside it (src/sgl ..) include that one"""
+    p = os.path.join(src, "p3rt.h")
+    return p if os.path.exists(p) else os.path.join(src, "..", "p3", "p3rt.h")
+
+
 def read(p):
     with open(p, encoding="utf-8", errors="replace") as f:
         return f.read()
@@ -47,7 +53,7 @@ class Layouts:
         types = read(os.path.join(src, "types.gen.h")).replace('"../../kb/types.h"', '"%s"' % os.path.join(kb, "types.h"))
         with tempfile.TemporaryDirectory() as d:
             o = os.path.join(d, "t.o")
-            r = subprocess.run([CC, "-w", "-gdwarf-4", "-fno-eliminate-unused-debug-types", "-c", "-x", "c", "-I", src, "-o", o, "-"],
+            r = subprocess.run([CC, "-w", "-gdwarf-4", "-fno-eliminate-unused-debug-types", "-c", "-x", "c", "-I", src, "-I", os.path.dirname(rt(src)), "-o", o, "-"],
                                input=types, capture_output=True, text=True)
             if r.returncode:
                 raise RuntimeError("types.gen.h does not compile:\n" + r.stderr[:2000])
@@ -164,7 +170,7 @@ class Keys:
     def __init__(self, src, kb):
         self.src, self.L = src, Layouts(src, kb)
         self.fixed = set(KEYWORDS)
-        self.fixed |= set(lex(read(os.path.join(src, "p3rt.h"))))
+        self.fixed |= set(lex(read(rt(src))))
         self.va = {}                     # symbol -> va
         with open(os.path.join(src, "syms.tsv"), encoding="utf-8") as f:
             next(f)
