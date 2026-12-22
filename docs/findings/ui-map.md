@@ -384,6 +384,10 @@ brown arrow at (93,850) (a left click deselects). Dialog "start expedition" (`pa
 
 After `rd pilot` the view is often another town: F8 → minimap 1124,208 (Lübeck) before town-hall coordinates.
 
+| Town gate during a siege | "The town is being besieged by mercenaries."; Attack 1150,484 · Surrender 506 · Buy freedom 528. Attack → "Order an attack" 497,736. Buy freedom: + 578,697 (1,000 / click), confirm 497,737; accepted from a seeded sum in [10·pop, 15·pop) (33,000 at pop 2,251); under half of it the talks end and the assault goes on |
+| Town gate building in a town view | click the gatehouse itself (390,420 in the view after minimap 1170,150; 390,540 when soldiers stand before it) |
+| Pitch shoot ("Arm town gate") | the ghost stays dark and sits above-left of the pointer: click about 40 px BELOW the green strip at the gate |
+
 ## Alderman's office, Hanse Day, weapon smith gate (probe wave 19, 2026-11-17: rd-alderman-powers, rd-pirate-hideout)
 
 - Town hall (Lübeck view 870,360) → Alderman's office 1150,563. Main page "Meetings" (text 335,474); **Tasks / Meetings
