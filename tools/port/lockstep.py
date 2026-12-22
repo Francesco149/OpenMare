@@ -36,7 +36,7 @@ EXE = os.environ.get("OPENMARE_P3_EXE", "/mnt/ephemeral/gog/Patrician 3/Patricia
 HERE = os.path.join(ROOT, "tools", "port", "lockstep")
 UC = os.path.join(SHARED, "venv", "lib")
 CC = "i686-w64-mingw32-gcc"
-CFLAGS = ("-std=gnu11 -O2 -fwrapv -fno-strict-aliasing -fno-delete-null-pointer-checks -mno-sse -mfpmath=387 -fexcess-precision=standard "
+CFLAGS = ("-std=gnu11 -O2 -fwrapv -fwrapv-pointer -fno-strict-aliasing -fno-delete-null-pointer-checks -mno-sse -mfpmath=387 -fexcess-precision=standard "
           "-frounding-math -fno-omit-frame-pointer -Wno-int-conversion -fwrapv-pointer").split()
 # what makes interception reliable: a section per function, no call turned into a loop, no knowledge about a callee's body (noipa, below)
 XFLAGS = "-w -ffunction-sections -fdata-sections -fno-optimize-sibling-calls -fno-asynchronous-unwind-tables -fmax-errors=0".split()
