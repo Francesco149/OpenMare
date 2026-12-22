@@ -6,9 +6,10 @@
   python3 tools/port/lockstep.py changed OLD NEW    before a commit to emit.py: two emissions (emit.py --out DIR), the functions whose text differs,
                                                     both versions run, what got worse; exit 1 if anything did
   python3 tools/port/lockstep.py causes [-n N]      results.tsv grouped by kind of divergence
+  python3 tools/port/lockstep.py blocks [--corpus BATCHDIR]   the code neither the emulator nor the recorded games ran, by function
   python3 tools/port/lockstep.py publish            this checkout's rows to the shared results
   python3 tools/port/lockstep.py plant [-n N]       plant small bugs in functions that pass; are they caught?
-     common: [--src DIR]  the generated sources (default: src/p3, or $OPENMARE_EPHE/lockstep/src while src/p3 has none)
+     common: [--target sgl|archiver|aim|vto|schnell]  a DLL instead of the exe    [--src DIR]  the generated sources (default: src/p3, or $OPENMARE_EPHE/lockstep/src while src/p3 has none)
 
 How: tools/port/lockstep/engine.c drives Unicorn.  Memory is total: every address has contents, a function of (seed, address), shaped
 into useful values (what the function compares with, object pointers, floats where it loads floats).  Calls out of the function are
@@ -29,8 +30,11 @@ import memcap
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 EPHE = os.environ.get("OPENMARE_EPHE", "/mnt/ephemeral/openmare")
-IDA = os.path.join(os.environ.get("OPENMARE_IDA_LOCAL", os.path.join(EPHE, "decompiled-ida")), "p3")
+IDAS = os.environ.get("OPENMARE_IDA_LOCAL", os.path.join(EPHE, "decompiled-ida"))
+IDA = os.path.join(IDAS, "p3")
+TARGET, BASE, DELTA = "p3", 0x400000, 0                    # set by target(): the module, where it runs, how far that is from where it was linked
 SHARED = os.path.join(EPHE, "lockstep")                    # the venv and what was published on purpose; no run writes here
+SHARED_AT = SHARED                                         # a DLL's rows: a directory of their own in there
 W = os.environ.get("LOCKSTEP_WORK") or os.path.join(EPHE, "lockstep-work", "%s-%s" % (os.path.basename(ROOT), hashlib.sha1(os.path.realpath(ROOT).encode()).hexdigest()[:6]))
 EXE = os.environ.get("OPENMARE_P3_EXE", "/mnt/ephemeral/gog/Patrician 3/Patrician3.exe")
 HERE = os.path.join(ROOT, "tools", "port", "lockstep")
@@ -41,7 +45,7 @@ CFLAGS = ("-std=gnu11 -O2 -fwrapv -fwrapv-pointer -fno-strict-aliasing -fno-aggr
 # what makes interception reliable: a section per function, no call turned into a loop, no knowledge about a callee's body (noipa, below)
 XFLAGS = "-w -ffunction-sections -fdata-sections -fno-optimize-sibling-calls -fno-asynchronous-unwind-tables -fmax-errors=0".split()
 PORT_BASE = 0x6b3d0000
-NATIVE = re.compile(r"^_*(ftol|allmul|alldiv|aulldiv|allrem|aullrem|allshl|allshr|aullshr|alloca_probe|chkstk|EH_prolog|LeadUp\d|LeadDown\d|CopyUp\d?|CopyDown\d?|UnwindUp\d|UnwindDown\d|CopyUnwind\w+|TrailUp\d|TrailDown\d)(_\d+)?$")
+NATIVE = re.compile(r"^_*(ftol|allmul|alldiv|aulldiv|allrem|aullrem|allshl|allshr|aullshr|alloca_probe|chkstk|chkesp|EH_prolog|LeadUp\d|LeadDown\d|CopyUp\d?|CopyDown\d?|UnwindUp\d|UnwindDown\d|CopyUnwind\w+|TrailUp\d|TrailDown\d)(_\d+)?$")
 STRFN = re.compile(r"^_*(memcpy|memmove|memset|memcmp|strlen|strcpy|strcat|strcmp|strncpy|strncmp|strncat|strchr|strrchr|strstr)(_\d+)?$")
 
 
@@ -128,6 +132,22 @@ def pstr(p):
     return "%x %d %s %d%s" % (p[0], p[1], p[2], len(p[3]), "".join(" " + x for x in p[3]))
 
 
+def target(t):
+    """a DLL instead of the exe: its own export, image, sources and work directory"""
+    global TARGET, BASE, DELTA, IDA, EXE, W, SHARED_AT
+    if t == "p3":
+        return
+    import emit
+    import glob
+    import spsolve
+    fn = {"sgl": "ddraw_dll.dll", "archiver": "archiver.dll", "aim": "aim.dll", "vto": "vto.dll", "schnell": "schnelltransfer.dll"}[t]
+    TARGET, IDA, W, SHARED_AT = t, os.path.join(IDAS, t), W + "-" + t, os.path.join(SHARED, t)
+    EXE = next(p for p in sorted(glob.glob(os.path.join(os.path.dirname(EXE), "*"))) if os.path.basename(p).lower() == fn)
+    base = spsolve.PE(EXE).base
+    lo, to = emit.REBASE.get(t, (base, base))
+    DELTA, BASE = to - lo, base + to - lo
+
+
 def pe_sections():
     d = open(EXE, "rb").read()
     pe = struct.unpack_from("<I", d, 0x3c)[0]
@@ -137,13 +157,30 @@ def pe_sections():
         o = pe + 24 + opt + 40 * i
         nm = d[o:o + 8].rstrip(b"\0").decode()
         vs, va, rs, ro = struct.unpack_from("<IIII", d, o + 8)
-        out.append((nm, 0x400000 + va, max(vs, rs), d[ro:ro + rs]))
+        out.append((nm, BASE + va, max(vs, rs), bytearray(d[ro:ro + rs])))
     return d, out
+
+
+def relocate(d, img):
+    """the image where the module runs: the addresses its relocation table names, moved"""
+    pe = struct.unpack_from("<I", d, 0x3c)[0]
+    p, n = struct.unpack_from("<II", d, pe + 24 + 96 + 8 * 5)
+    n += p
+    while DELTA and p < n:
+        page, sz = struct.unpack_from("<II", img, p)
+        if not sz:
+            break
+        for k in range(p + 8, p + sz, 2):
+            e = struct.unpack_from("<H", img, k)[0]
+            if e >> 12 == 3:
+                a = page + (e & 0xfff)
+                struct.pack_into("<I", img, a, (struct.unpack_from("<I", img, a)[0] + DELTA) & 0xffffffff)
+        p += sz
 
 
 def meta():
     """the directory with meta.txt, retail.img, info.pkl, made from the syntax trees and the exe, named after what it was made from"""
-    src = [os.path.join(IDA, f) for f in ("ctree.jsonl", "ctypes.json", "cglobals.json")] + [EXE] + [f for f in (os.path.join(IDA, "pops.tsv"),) if os.path.exists(f)]
+    src = [os.path.join(IDA, f) for f in ("ctree.jsonl", "ctypes.json", "cglobals.json")] + [EXE] + [f for f in (os.path.join(IDA, "pops.tsv"), os.path.join(IDA, "varargs.tsv"), os.path.join(IDA, "keeps.tsv"), os.path.join(IDA, "icalls.tsv")) if os.path.exists(f)]
     key = hashlib.sha1((repr([(f, os.path.getmtime(f), os.path.getsize(f)) for f in src]) + open(os.path.abspath(__file__)).read()).encode()).hexdigest()[:12]
     d = put_dir(os.path.join(W, "meta-" + key), lambda t: make_meta(src, key, t))
     i = pickle.load(open(os.path.join(d, "info.pkl"), "rb"))
@@ -158,20 +195,30 @@ def make_meta(src, key, out):
     d, secs = pe_sections()
     s = {x[0]: x for x in secs}
     hi = max((x[1] + x[2] + 0xfff) & ~0xfff for x in secs)
-    img = bytearray(hi - 0x400000)
+    img = bytearray(hi - BASE)
     img[:0x1000] = d[:0x1000]
     for nm, va, sz, b in secs:
-        img[va - 0x400000:va - 0x400000 + len(b)] = b
+        img[va - BASE:va - BASE + len(b)] = b
+    relocate(d, img)
     open(os.path.join(out, "retail.img"), "wb").write(img)
     tx, da = s[".text"], s[".data"]
-    L = ["X %x %x %x %x %x" % (tx[1], tx[1] + tx[2], da[1], (da[1] + da[2] + 0xfff) & ~0xfff, hi)]
+    end = max(x[1] + x[2] for x in secs if x[0].startswith(".data") or x[0] == "ASSEG")          # (hand-written code lies in the middle of the renderer's data)
+    L = ["X %x %x %x %x %x %x" % (tx[1], tx[1] + tx[2], da[1], (end + 0xfff) & ~0xfff, hi, BASE)]
+    import emit
+    import spsolve
+    db = object.__new__(emit.DB)
+    db.dir, db.target, db.base, db.delta, db.T, db.F, db.pe = IDA, TARGET, BASE - DELTA, DELTA, T, {}, spsolve.PE(EXE)
+    db.relocated()
+    at = db.at
+    g["globals"] = {"%x" % at(k): v for k, v in g["globals"].items()}
+    g["imports"] = {"%x" % at(k): v for k, v in g["imports"].items()}
     funcs, sites = {}, {}
 
     def objsize(e, lv):
         n = 0
         while e[0] == "cast":
             e = e[3]
-        if e[0] == "var" and T[e[2]]["k"] == "arr" if e[0] == "var" and e[2] >= 0 else False:
+        if e[0] == "var" and lv[e[3]]["t"] >= 0 and T[lv[e[3]]["t"]]["k"] == "arr":       # the node itself may say pointer already
             return T[lv[e[3]]["t"]]["sz"]
         if e[0] == "ref":
             x, off = e[3], 0
@@ -207,6 +254,10 @@ def make_meta(src, key, out):
                     for a in args[len(ps):]:
                         q = tk.one(a[2])
                         ps.append("f8" if q[0] == "f" else "i4" if q in ("i1", "i2") else q)
+                    f4 = [i for i, a in enumerate(args) if i >= len(p[3]) and tk.one(a[2]) == "f4"]
+                    if f4 and sum(max(1, (int(re.match(r"\w(\d+)", q).group(1)) + 3) // 4) * 4 for q in ps) - vabytes.get(n[1], 0) == 4 * len(f4):
+                        for i in f4:                               # pushed as it stands in memory: no float to C (emit.py says the same)
+                            ps[i] = "i4"
                 for i, a in enumerate(args[:len(ps)]):
                     o = objsize(a, lv)
                     if o > 0:
@@ -216,18 +267,21 @@ def make_meta(src, key, out):
         for c in n:
             if isinstance(c, list):
                 walk(c, lv)
+    vabytes = {at(l.split("\t")[0]): int(l.split("\t")[1]) for f in src[4:] if f.endswith("varargs.tsv") for l in list(open(f))[1:]}
     F, trees = {}, []
     for l in open(src[0], encoding="utf-8"):
         r = json.loads(l)
         b = r.pop("body", None)
+        if DELTA:
+            r["va"] += DELTA
+            r["chunks"] = [[x + DELTA, y + DELTA] for x, y in r["chunks"]]
+            if b is not None:
+                db.shift(b)
         F[r["va"]] = r
         if b is not None:
             trees.append((b, r["lvars"]))
-    import emit
-    import spsolve
-    pe = spsolve.PE(EXE)
-    db = argparse.Namespace(F=F, T=T, target="p3", lib=lambda: emit.LIB["p3"], code=pe.rd)          # register arguments the decompiler imagined: out here as in the C
-    emit.DB.conventions(db)
+    db.F = F
+    db.conventions()                           # register arguments the decompiler imagined: out here as in the C
     for b, lv in trees:
         walk(b, lv)
     for va, r in sorted(F.items()):
@@ -244,15 +298,15 @@ def make_meta(src, key, out):
         if NATIVE.match(r["name"]) or STRFN.match(r["name"]):      # run for real on both sides, not logged
             for a, b in ch:                                        # labels inside memcpy are functions of their own to IDA, and leave holes
                 L.append("N %x %x" % (a, min([x for x in sorted(F) if x >= b][:1] + [b + 0x400])))
-        o = va - 0x400000
+        o = va - BASE
         # `push ecx` in a prologue only makes room for a local: push the undefined edx instead, or `this` shows up in what nobody set
         q = o + (21 if re.match(rb"\x6a\xff\x68....\x64\xa1\0\0\0\0\x50\x64\x89\x25\0\0\0\0", img[o:o + 21], re.S) else 0)
         for n in range(r["frsize"] // 4):
             if img[q + n] != 0x51:
                 break
-            L.append("P %x" % (0x400000 + q + n))
+            L.append("P %x" % (BASE + q + n))
         for a, b in ch:
-            for m in re.finditer(rb"\x51(?:\x8d[\x44\x4c\x54\x5c\x6c\x74\x7c]\x24.)?\x8b\xcc", bytes(img[a - 0x400000:b - 0x400000]), re.S):
+            for m in re.finditer(rb"\x51(?:\x8d[\x44\x4c\x54\x5c\x6c\x74\x7c]\x24.)?\x8b\xcc", bytes(img[a - BASE:b - BASE]), re.S):
                 L.append("H %x" % (a + m.start()))                 # room for an object passed by value
         if img[o] == 0xe9:
             t = va + 5 + struct.unpack_from("<i", img, o + 1)[0]
@@ -260,11 +314,33 @@ def make_meta(src, key, out):
                 L.append("T %x %x" % (va, t))
     # what a call really pops, solved from the machine code (spsolve.py): retail's stack must not drift because a pointer's type is wrong.
     # The port pops by the type; where the two differ, that shows
+    for f in src[4:]:                # callees written so that ecx / edx survive them: retail's caller goes on with it
+        if f.endswith("keeps.tsv"):
+            for r in csv.DictReader(open(f), delimiter="\t"):
+                L += ["K %x %d" % (at(x), ("ecx" in r["keeps"]) + 2 * ("edx" in r["keeps"])) for x in r["sites"].split(",")]
     pops = {}
-    for f in src[4:]:
+    slots, lost = collections.defaultdict(collections.Counter), {}
+    ic = {at(r["site"]): [at(x) for x in r["targets"].split(",") if x] for f in src if f.endswith("icalls.tsv") for r in csv.DictReader(open(f), delimiter="\t")}
+    for f in (f for f in src if f.endswith("pops.tsv")):
         for r in csv.DictReader(open(f), delimiter="\t"):
             if r["how"] != "guess" and r["pop"].lstrip("-").isdigit():
-                pops[int(r["site"], 16)] = int(r["pop"])
+                ea = at(r["site"])
+                pops[ea] = int(r["pop"])
+                m = re.match(r"(this|\?|com) slot\+(\w+) n(\d+)", r["shape"] or "")
+                if m and ea in sites:
+                    slots[m.groups()][json.dumps(sites[ea])] += 1
+                elif m:
+                    lost[ea] = m.groups()
+    # calls the tree does not show: the compiler wrote them twice, the decompiler merged them.  Prototype: of the one known target, else of the same slot elsewhere, else plain dwords
+    for ea, sh in lost.items():
+        p = {json.dumps(q): q for q in (tk.proto(F[t].get("type", -1)) for t in ic.get(ea, []) if t in F) if q}
+        if len(p) == 1:
+            sites[ea] = list(p.values())[0]
+        elif slots.get(sh):
+            sites[ea] = json.loads(slots[sh].most_common(1)[0][0])
+        else:
+            n = int(sh[2])
+            sites[ea] = (0x80, 4 * n, "i4", ["p4:v0"] + ["i4"] * n) if sh[0] == "this" else (0x50 if pops[ea] else 0x30, pops[ea], "i4", ["i4"] * n)
     for ea, p in sorted(sites.items()):
         p = (p[0], pops.get(ea, p[1]), p[2], p[3])
         L.append("S %x %s" % (ea, pstr(p)))
@@ -275,17 +351,19 @@ def make_meta(src, key, out):
         t = tk.one(v["t"])
         if t[0] in "pf" and not v["code"] and v["t"] >= 0 and T[v["t"]]["k"] != "arr":
             L.append("G %s %s" % (k, t))
+        if v["t"] >= 0 and T[v["t"]]["k"] == "arr" and T[v["t"]]["n"] > 1:
+            L.append("A %s %x" % (k, T[v["t"]]["sz"]))
     # an import thunk (jmp [slot]) is the import
     slots = {int(k, 16): i for i, k in enumerate(sorted(g["imports"]))}
     for va, r in F.items():
-        o = va - 0x400000
+        o = va - BASE
         if img[o:o + 2] == b"\xff\x25":
             t = struct.unpack_from("<I", img, o + 2)[0]
             if t in slots:
                 L.append("T %x %x" % (va, 0x73c50000 + 16 * slots[t]))
     open(os.path.join(out, "meta.txt"), "w").write("\n".join(L) + "\n")
-    rb = {va: hashlib.sha1(b"".join(bytes(img[a - 0x400000:b - 0x400000]) for a, b in f["chunks"])).hexdigest()[:16] for va, f in funcs.items()}
-    i = {"key": key, "funcs": funcs, "bytes": rb, "sites": sites}
+    rb = {va: hashlib.sha1(b"".join(bytes(img[a - BASE:b - BASE]) for a, b in f["chunks"])).hexdigest()[:16] for va, f in funcs.items()}
+    i = {"key": key, "said": hashlib.sha1("\n".join(L).encode()).hexdigest()[:8], "funcs": funcs, "bytes": rb, "sites": sites}
     pickle.dump(i, open(os.path.join(out, "info.pkl"), "wb"))
 
 
@@ -535,7 +613,7 @@ def _engine():
 
 
 # ---------------------------------------------------------------------------------------------------------------- running
-def drive(info, image, vas, j, runs=None, progress=True, timeout=60, save=None):
+def drive(info, image, vas, j, runs=None, progress=True, timeout=240, save=None):
     """j engines, each fed one address at a time; an engine that dies or hangs is replaced and its function marked"""
     b, _ = engine()
     q, res, lock, t0, again = collections.deque(vas), {}, threading.Lock(), time.time(), {}
@@ -625,9 +703,9 @@ def cmd_publish(a, info=None, src=None):
     info, src = info or meta(), src or Src(a.src)
     ek = engine()[1]
     rows = {int(k, 16): r for k, r in json.load(open(os.path.join(W, "evidence.json"))).items() if r.get("engine") == ek and int(k, 16) in src.where}
-    lk = Lock(SHARED, "lockstep.py publish")
-    merge(rows, info, src, ek, SHARED)
-    print("published %d rows to %s/results.tsv" % (len(rows), SHARED))
+    lk = Lock(SHARED_AT, "lockstep.py publish")
+    merge(rows, info, src, ek, SHARED_AT)
+    print("published %d rows to %s/results.tsv" % (len(rows), SHARED_AT))
     del lk
 
 
@@ -672,7 +750,7 @@ def cmd_run(a):
     try:
         L = link(src, [helpers()] + [o for o, _ in objs if os.path.exists(o)], image)
         ek = engine()[1]
-        keys = {va: "%s %s %s %s" % (info["bytes"].get(va), L[va][2] if va in L else "-", ek, a.runs or "") for va in vas}
+        keys = {va: "%s %s %s %s %s" % (info["bytes"].get(va), L[va][2] if va in L else "-", ek, info["said"], a.runs or "") for va in vas}
         ep = os.path.join(W, "evidence.json")
         old = json.load(open(ep)) if os.path.exists(ep) and not a.force else {}
         todo = [va for va in vas if old.get("%x" % va, {}).get("key") != keys[va]]
@@ -817,7 +895,7 @@ def cmd_show(a):
         if res.get("kind"):
             print("retail %x: %s" % (res["rpc"], res.get("insn", "")))
             if res["rpc"]:
-                k = sh("objdump", "-d", "-Mintel", "--no-show-raw-insn", "--start-address=%#x" % (res["rpc"] - 24), "--stop-address=%#x" % (res["rpc"] + 12), EXE).stdout.split("\n")[7:]
+                k = sh("objdump", "-d", "-Mintel", "--no-show-raw-insn", "--start-address=%#x" % (res["rpc"] - 24), "--stop-address=%#x" % (res["rpc"] + 12), EXE).stdout.split("\n")[7:] if not DELTA else []
                 print("\n".join("    " + x.strip() for x in k if x.strip()))
             ln = where(res["ppc"] - (1 if res["kind"] in ("call-arg", "call-target", "frame-object", "extra-call", "frame-uninit") else 0)) if res["ppc"] else ""
             print("port %x, line %s:" % (res["ppc"], ln))
@@ -857,6 +935,38 @@ def cmd_causes(a):
             g[r["kind"], t[:110]].append(r)
     for (k, t), v in sorted(g.items(), key=lambda x: -len(x[1]))[:a.n]:
         print("%4d  %-14s %s\n      %s" % (len(v), k, t, " ".join(r["va"] for r in v[:10])))
+
+
+def cmd_blocks(a):
+    """code no proof has run: blocks the emulator did not reach (or whose function does not pass), less those a coverage batch saw in the recorded games"""
+    info, src = meta(), Src(a.src)
+    ev = json.load(open(os.path.join(W, "evidence.json")))
+    size = lambda va: sum(e - s for s, e in info["funcs"][va]["chunks"])
+    seen = set()
+    for b in a.corpus or []:
+        for root, _, fs in os.walk(b):
+            if "coverage.txt" in fs:
+                seen |= {int(l.split()[0], 16) for l in open(os.path.join(root, "coverage.txt")) if l.strip()}
+    mm, rows, traps, total = modmap(src), [], set(), 0
+    for va in sorted(src.where):
+        r = ev.get("%x" % va)
+        total += r["bytes"] if r and "bytes" in r else size(va)
+        bl = list(zip(r["miss"][::2], r["miss"][1::2])) if r and "bytes" in r else [(va, size(va))]
+        traps |= {x for x, _n in bl}
+        left = [(x, n) for x, n in bl if x not in seen]
+        rows.append((sum(n for _x, n in left), sum(n for _x, n in bl), va, r["verdict"] if r else "not run", left))
+    print("%d bytes in blocks; not proven by the emulator %d (%.1f %%), nor run by the recorded games %d (%.1f %%)" % (
+        total, sum(x[1] for x in rows), 100.0 * sum(x[1] for x in rows) / total, sum(x[0] for x in rows), 100.0 * sum(x[0] for x in rows) / total))
+    p = os.path.join(W, "blocks.txt")              # rhost.py coverage --list
+    open(p, "w").write("".join("%x\n" % x for x in sorted(traps)))
+    with open(os.path.join(W, "blocks.tsv"), "w") as f:
+        f.write("unproven_bytes\tnot_emulated\tva\tname\tmodule\tverdict\tblocks\n")
+        for u, n, va, v, left in sorted(rows, key=lambda x: (-x[0], x[2])):
+            if n:
+                f.write("%d\t%d\t%x\t%s\t%s\t%s\t%s\n" % (u, n, va, info["funcs"][va]["name"], mm[va], v, " ".join("%x+%x" % x for x in left)))
+    for u, n, va, v, left in sorted(rows, key=lambda x: (-x[0], x[2]))[:a.n]:
+        print("%6d  %x %-34s %-20s %s" % (u, va, info["funcs"][va]["name"][:34], mm[va][:20], v))
+    print("%d blocks to trap: %s (rhost.py coverage --list); all functions: blocks.tsv beside it" % (len(traps), p))
 
 
 # ---------------------------------------------------------------------------------------------------------------- planted bugs
@@ -961,14 +1071,13 @@ def lambda_const(m):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = ap.add_subparsers(dest="cmd", required=True)
-    d = os.path.join(ROOT, "src", "p3")
-    d = d if os.path.exists(os.path.join(d, "syms.tsv")) else None
-    for n in ("run", "show", "changed", "causes", "plant", "publish"):
+    for n in ("run", "show", "changed", "causes", "plant", "publish", "blocks"):
         p = sp.add_parser(n)
-        p.add_argument("--src", default=d)
+        p.add_argument("--src", help="the generated sources (default: src/<target>)")
+        p.add_argument("--target", default="p3", choices=("p3", "sgl", "archiver", "aim", "vto", "schnell"))
         p.add_argument("--work", help="work directory (default: $LOCKSTEP_WORK, else one of this checkout's own under $OPENMARE_EPHE/lockstep-work)")
         p.add_argument("-j", type=int, default=4)
-        p.add_argument("--runs", type=int, help="states per function (default 3000)")
+        p.add_argument("--runs", type=int, help="states per function (default 6000)")
         if n == "run":
             g = p.add_mutually_exclusive_group(required=True)
             g.add_argument("--va")
@@ -985,6 +1094,9 @@ def main():
         elif n == "changed":
             p.add_argument("old", metavar="OLD_DIR")
             p.add_argument("new", metavar="NEW_DIR")
+        elif n == "blocks":
+            p.add_argument("-n", type=int, default=20)
+            p.add_argument("--corpus", action="append", help="a `rhost.py coverage --list` batch directory (more than once: the union)")
         elif n == "causes":
             p.add_argument("-n", type=int, default=40)
         elif n == "plant":
@@ -996,7 +1108,9 @@ def main():
     a.j = min(a.j, 4)
     if a.work:
         globals()["W"] = os.path.abspath(a.work)
-    a.src = a.src or os.path.join(W, "src")
+    target(a.target)
+    d = os.path.join(ROOT, "src", a.target)
+    a.src = a.src or (d if os.path.exists(os.path.join(d, "syms.tsv")) else os.path.join(W, "src"))
     os.makedirs(W, exist_ok=True)
     globals()["cmd_" + a.cmd](a)
 
