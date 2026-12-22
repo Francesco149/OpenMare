@@ -126,6 +126,7 @@ static size_t slurp(const char *p, void *d, size_t cap)
     FILE *f = fopen(p, "rb"); if (!f) DIE("no %s", p);
     size_t n = fread(d, 1, cap, f); fclose(f); return n;
 }
+static struct { u32 a, n; u8 *b; } priv[64]; static int npriv;      /* the port's own variables and what they start with */
 static void load_port(const char *img)
 {
     char p[600];
@@ -135,7 +136,9 @@ static void load_port(const char *img)
     snprintf(p, sizeof p, "%s.map", img);
     FILE *f = fopen(p, "r"); if (!f) DIE("no %s", p);
     u32 va, a, sz;
-    while (fscanf(f, "%x %x %u", &va, &a, &sz) == 3) { p2va[a - PORT_LO] = va; Func *q = func(va); if (q) q->port = a, q->psize = sz; }
+    while (fscanf(f, "%x %x %u", &va, &a, &sz) == 3) {
+        if (!va) { if (npriv < 64) { priv[npriv].a = a; priv[npriv].n = sz; memcpy(priv[npriv++].b = malloc(sz), M + a, sz); } continue; }
+        p2va[a - PORT_LO] = va; Func *q = func(va); if (q) q->port = a, q->psize = sz; }
     fclose(f);
 }
 static u32 canon(u32 a)              /* the retail address behind a code address of either side */
@@ -376,6 +379,7 @@ static void h_mem(uc_engine *u, uc_mem_type t, u64 a64, int n, int64_t val, void
             return;
         }
         if (a - TEB < 0x1000) return;
+        if (side && a - PORT_LO < p2n) for (int i = 0; i < npriv; i++) if (a - priv[i].a < priv[i].n) return;
         if (isconst(a)) { stopr = ST_WILD; stoppc = a; uc_emu_stop(u); return; }
         if (nwl > ND - 4) { stopr = ST_LOG; uc_emu_stop(u); return; }
         u32 w = a & ~3u, e = (a + n - 1) & ~3u;
@@ -679,6 +683,7 @@ static int run(uc_engine *u, uc_context *c, int sd, int cmp, const Input *in_, u
     epoch++; cur = in_; seed = in_->seed; salt = slt; side = sd; cmpmode = cmp; budget = bud; nblk = 0; nmem = 0; stopr = ST_NONE; nwl = 0; lastown = 0; curpc = 0;
     nov = in_->n; memset(ovh, 0, sizeof ovh);
     for (int i = 0; i < nov; i++) { u32 q = mix((u32)in_->ov[i].key, in_->ov[i].key >> 32) & 127; while (ovh[q].key) q = (q + 1) & 127; ovh[q] = in_->ov[i]; ovh[q].key++; }
+    if (sd) for (int i = 0; i < npriv; i++) memcpy(M + priv[i].a, priv[i].b, priv[i].n);
     mm.kind = 0; mm.rpc = mm.ppc = 0; cmpk = 0;
     if (!cmp) { nev = nd_ = nfx_ = nsn = nsnap = 0; memset(occ, 0, sizeof occ); } else shgen++;
     /* the frame above the function: return address, arguments, then the caller's */
@@ -1232,7 +1237,7 @@ static void mkengine(uc_engine **u, uc_context **c, int code)
     uc_hook h;
     CK(uc_open(UC_ARCH_X86, UC_MODE_32, u));
     CK(uc_ctl_set_tcg_buffer_size(*u, 48 << 20));          /* the default lets translated code grow past 1 GB */
-    struct { u32 a; u64 e; int p; } m[] = {{0, IMG_LO, 3}, {IMG_LO, (TEXT_HI + 0xfff) & ~0xfffu, 5}, {(TEXT_HI + 0xfff) & ~0xfffu, PORT_LO, 3}, {PORT_LO, PORT_HI, 5}, {PORT_HI, STUB, 3},
+    struct { u32 a; u64 e; int p; } m[] = {{0, IMG_LO, 3}, {IMG_LO, (TEXT_HI + 0xfff) & ~0xfffu, 5}, {(TEXT_HI + 0xfff) & ~0xfffu, PORT_LO, 3}, {PORT_LO, PORT_HI, 7}, {PORT_HI, STUB, 3},
         {STUB, STUB + 0x1000, 5}, {STUB + 0x1000, 1ull << 32, 3}};
     for (int i = 0; i < 7; i++) CK(uc_mem_map_ptr(*u, m[i].a, m[i].e - m[i].a, m[i].p, M + m[i].a));
     /* fs through a descriptor table of our own */

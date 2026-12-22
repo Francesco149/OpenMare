@@ -504,6 +504,9 @@ def link(src, objs, out):
     with open(out + ".map", "w") as f:
         for va, (a, sz, _h) in sorted(res.items()):
             f.write("%x %x %d\n" % (va, a, sz))
+        for (ci, si), p in sorted(place.items()):       # the port's own variables: it may write them, retail has none
+            if co[ci].sec[si][0].startswith((".data", ".bss")):
+                f.write("0 %x %d\n" % (PORT_BASE + p, len(co[ci].sec[si][1])))
     return res
 
 

@@ -4040,3 +4040,12 @@ The SGL's filled rectangle in the mode "multiply" (`0x50921fb`, mode byte `0x508
 them and packs them in the order 0 2 1 3. The groups begin at the first address divisible by 8; four or fewer pixels at the end of a row go one by one and are
 right. Darkened areas therefore show a fine horizontal jitter of what lies below. Reproduced in `src/p3/manual/sgl_fill.c` (`swap_middles`), checked by
 `native.py sgl_fill`.
+
+## 120. A battle collision takes the edge it hit from another function's stack frame
+
+`battle_collide_ships` (`0x608f70`) asks `0x60adbf` twice which edge of a hull was hit. That function stores the edge (`*a9`) only when the line from the other
+ship to the point of contact crosses an edge; otherwise the byte (`[esp+2Ch]`, `[esp+34h]`) keeps what stood there, and the collision uses it as an index: the
+push and the turn of the ships depend on it. What stands there is the frame of the last `battle_unit_avoid_box` (`0x60bcda`), which `battle_collide`
+(`0x608850`) calls from the same height: the low byte of its last pointer into the ship's table of directions, and of its radius (rd-sink-ship f12165: 0x6a). Called
+through `0x609ba0`, 32 bytes deeper, the slots fall on other variables and on a return address. The pointer's byte depends on where the ship was allocated.
+Reproduced: `p3_battle_stale` in `src/p3/p3rt.h`, kept by the three functions through `tools/port/fixes.py`.

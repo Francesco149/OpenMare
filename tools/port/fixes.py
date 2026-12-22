@@ -51,6 +51,20 @@ FIXES = {
     0x45a6b0: ("`mov eax, [esp+1Ch]; and eax, 0FFFFh` (45ae62, 45ae93): the order gets the ship's 16 bits; the tree lost the cut, and the variable's "
                "upper half is that of a pointer", [
         (r"= fr0\.v53 \| 0xffffffff00000000ull", "= (uint16_t)fr0.v53 | 0xffffffff00000000ull", 2)]),
+    # battle_hull_nearest_edge leaves *a9 alone when the line crosses no edge of the hull, and battle_collide_ships then takes what stands in its
+    # stack slot as the edge: the frame of the last battle_unit_avoid_box, called from the same height (seen in retail: 0x6a = its radius, rd-sink-ship
+    # f12165).  p3_battle_stale (p3rt.h) = the bytes of the four slots, kept by whoever writes them; engine-quirks.md
+    0x60bcda: ("[ebp-18h], [ebp-10h], [ebp-38h], [ebp-30h] of its frame are read by the next battle_collide_ships", [
+        (r"( +)(v17 = a4 \+ [^;]*;)\n", r"\1\2\n\1p3_battle_stale[1] = v17;\n"),
+        (r"( +)(v9 = 256 - v10;)\n", r"\1\2\n\1p3_battle_stale[2] = v10;\n\1p3_battle_stale[3] = v16 - v17 * v17;\n"),
+        (r"( +)(if \(\*\(uint8_t \*\)\(\(uint8_t\)\(v20 - i\) \+ v22\) < )", r"\1p3_battle_stale[0] = (uint8_t)(v20 - i) + v22;\n\1\2")]),
+    0x609ba0: ("its call of battle_collide_ships stands 32 bytes deeper; the return address (609bbb) covers the slot of the radius", [
+        (r"if \(\(uint8_t\)battle_collide_ships\(this, a2, a3\) != 0", "if ((uint8_t)({ p3_battle_stale[1] = 0xbb; p3_battle_deep = 2; int8_t hit = battle_collide_ships(this, a2, a3); p3_battle_deep = 0; hit; }) != 0")]),
+    0x608f70: ("[esp+2Ch] and [esp+34h], the edges hit, are not set before battle_hull_nearest_edge, which may leave them alone; a direct call's ebx and "
+               "4 * a3 cover the two slots of a deeper one", [
+        (r"( +)(v111 = 4 \* a3;)\n", r"\1\2\n\1if (p3_battle_deep == 0) {\n\1    p3_battle_stale[2] = a3;\n\1    p3_battle_stale[3] = v111;\n\1}\n"),
+        (r"( +)(battle_hull_nearest_edge\(\(int32_t \*\)this, a2, [^;]*;)\n", r"\1((uint8_t *)&fr0.v119)[0] = p3_battle_stale[p3_battle_deep];\n\1\2\n\1p3_battle_stale[p3_battle_deep] = fr0.v119;\n"),
+        (r"( +)(battle_hull_nearest_edge\(\(int32_t \*\)this, v3, [^;]*;)\n", r"\1((uint8_t *)&fr0.v121)[0] = p3_battle_stale[p3_battle_deep + 1];\n\1\2\n\1p3_battle_stale[p3_battle_deep + 1] = fr0.v121;\n")]),
     0x53d6d0: ("`mov edx, [edx+ebp*4+124h]`: the town's stock is indexed with the weapon; the tree has the weight, which takes the same register one line on", [
         (r"(v13 = v6->storage\.ship_weapons)\[v12\]", r"\1[v11]")]),
     0x58f360: ("`lea ebp, [esp+1Ch]; sub ebp, ecx`: the third argument's bytes are counted from the second argument, the tree lost the subtraction", [
