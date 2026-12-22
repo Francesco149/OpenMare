@@ -587,6 +587,17 @@ class Fn:
                     m = max(m, self.lastea(c))
         return m
 
+    def actea(self, e, kinds):
+        """address of the last call / store (or, for a plain operand, the last load) in e: not of the arithmetic around it"""
+        m = 0
+        if isinstance(e, list):
+            if e and isinstance(e[0], str) and len(e) >= 3 and (e[0] in kinds or e[0] == "var" and kinds is self.READS) and isinstance(e[1], int) and self.va <= e[1]:
+                m = e[1] if e[0] != "call" or e[3][0] != "helper" else 0
+            for c in e:
+                if isinstance(c, list):
+                    m = max(m, self.actea(c, kinds))
+        return m
+
     def sequence(self, items, rtl):
         """items = sibling operands.  When one has side effects and another reads or writes memory, their order matters and C leaves
         it open: return {index: temp name} + the statements that evaluate them in retail's order"""
@@ -598,7 +609,7 @@ class Fn:
             return {}, []
         idx = [i for i in range(len(items)) if rd[i]]
         order = list(reversed(idx)) if rtl else idx
-        ea = {i: self.lastea(items[i]) for i in idx}
+        ea = {i: self.actea(items[i], self.WRITES if eff[i] else self.READS) for i in idx}
         if all(ea.values()) and len(set(ea.values())) == len(ea):
             order = sorted(idx, key=lambda i: ea[i])
         elif not rtl:                # no address: what has effects comes first (a value read before a call would have to survive it)
