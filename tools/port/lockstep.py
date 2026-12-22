@@ -606,6 +606,8 @@ def merge(res, info, src, ek, d=None):
         f.write("va\tname\tmodule\tverdict\truns\tblocks_hit\tblocks\tkind\tretail_pc\tport_pc\tfirst_mismatch\tinsn\tengine\tmasked\n")
         for k in sorted(ev, key=lambda x: int(x, 16)):
             r, va = ev[k], int(k, 16)
+            if va not in src.where:          # held back or gone from the sources since: says nothing about them
+                continue
             f.write("\t".join(str(x) for x in (k, info["funcs"].get(va, {}).get("name", "?"), mm.get(va, "?"), r["verdict"], r.get("runs", 0), r.get("hit", 0), r.get("total", 0), r.get("kind", ""),
                     "%x" % r.get("rpc", 0), "%x" % r.get("ppc", 0), r.get("text") or r.get("why", ""), r.get("insn", ""), r["engine"], "%d/%d" % (r.get("undefp", 0), r.get("pass", 0)))) + "\n")
     write("evidence.json", lambda f: json.dump(ev, f))
@@ -617,7 +619,7 @@ def cmd_publish(a, info=None, src=None):
     """copy this directory's rows of the present engine to $OPENMARE_EPHE/lockstep, over the rows of the same functions there"""
     info, src = info or meta(), src or Src(a.src)
     ek = engine()[1]
-    rows = {int(k, 16): r for k, r in json.load(open(os.path.join(W, "evidence.json"))).items() if r.get("engine") == ek}
+    rows = {int(k, 16): r for k, r in json.load(open(os.path.join(W, "evidence.json"))).items() if r.get("engine") == ek and int(k, 16) in src.where}
     lk = Lock(SHARED, "lockstep.py publish")
     merge(rows, info, src, ek, SHARED)
     print("published %d rows to %s/results.tsv" % (len(rows), SHARED))
