@@ -1483,7 +1483,7 @@ class Fn:
                     t = ("(%s)%s" % (ty.decl(a[2]), self.p(t, 14)), 14, t[2])
                 out.append(t[0])
             return "%s(%s)" % ("__builtin_alloca" if n == "alloca" else n, ", ".join(out))
-        if n in ("sin", "cos", "sqrt", "fabs"):       # the x87 instruction
+        if n in ("sin", "cos", "sqrt", "fabs", "rint"):       # the x87 instruction
             return "P3_%s(%s)" % (n, self.val(a0)[0])
         if n in simd():
             return "%s(%s)" % (n, ", ".join(self.val(a)[0] for a in args))

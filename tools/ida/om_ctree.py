@@ -10,7 +10,7 @@
 # pass pass exactly what the callee takes: the text export guessed, and lost `this` pointers); the second exports.
 import bisect, collections, json, os, time, traceback
 import idaapi, ida_auto, ida_bytes, ida_funcs, ida_hexrays as hr, ida_nalt, ida_name, ida_pro, ida_segment, ida_typeinf, idautils, idc
-import ida_frame, ida_ida, ida_idp
+import ida_frame, ida_ida, ida_ua, ida_idp
 
 t0 = time.time()
 
@@ -133,6 +133,18 @@ def patch_idioms():
             ida_bytes.patch_bytes(ea, b"\xff\x24\x85" + t + b"\x66\x90")
             ida_bytes.del_items(ea, ida_bytes.DELIT_SIMPLE, 9)
             idc.create_insn(ea)
+            T0 = int.from_bytes(t, "little")
+            low = 0 if lo <= ida_bytes.get_dword(T0) < hi else 1         # the index starts at 1: the first entry is another object's
+            k = low
+            while lo <= ida_bytes.get_dword(T0 + 4 * k) < hi and k < 512:
+                k += 1
+            si = ida_nalt.switch_info_t()
+            si.flags |= ida_nalt.SWI_JMP32 if hasattr(ida_nalt, "SWI_JMP32") else 0
+            si.set_jtable_element_size(4)
+            si.jumps, si.ncases, si.lowcase, si.startea = T0 + 4 * low, k - low, low, ea
+            si.set_expr(0, ida_ua.dt_dword)
+            ida_nalt.set_switch_info(ea, si)
+            idaapi.create_switch_table(ea, si)
             n += 1
             ea += 9
         elif ida_bytes.is_code(ida_bytes.get_flags(ea)) and ida_bytes.get_word(ea) == 0xc0dd:
@@ -166,6 +178,12 @@ def apply_funcs(path):
         for ea in [e for e in idautils.Functions(lo, hi) if e not in L]:
             log("not a function: %x %s" % (ea, ida_name.get_name(ea)))
             n["deleted"] += bool(ida_funcs.del_func(ea))
+        for va, (pop, ext) in L.items():         # pieces IDA gave to a function that never gets there (the end many functions share)
+            f = ida_funcs.get_func(va)
+            if f is not None and f.start_ea == va:
+                for a, b in list(idautils.Chunks(va)):
+                    if a != va and not any(c < b and a < d for c, d in ext):
+                        n["pieces removed"] += bool(ida_funcs.remove_func_tail(ida_funcs.get_func(va), a))
         for va, (pop, ext) in L.items():
             for a, b in ext:                      # code IDA left as data
                 ea = a
@@ -806,7 +824,7 @@ def force_calls(path):
     S = {}
     for l in open(path):
         p = l.rstrip("\n").split("\t")
-        if len(p) > 3 and p[1].isdigit() and p[3] and p[2] not in ("direct", "import"):
+        if len(p) > 3 and p[1].isdigit() and p[3] and p[2] != "direct":
             S[int(p[0], 16)] = (int(p[1]), p[3].split(" ")[0])
     fs = sorted({ida_funcs.get_func(s).start_ea for s in S if ida_funcs.get_func(s)})
     n = 0
@@ -817,7 +835,7 @@ def force_calls(path):
             self.found = []
 
         def visit_expr(self, e):
-            if e.op == hr.cot_call and e.x.op not in (hr.cot_helper, hr.cot_obj) and e.ea in S:
+            if e.op == hr.cot_call and e.x.op != hr.cot_helper and not (e.x.op == hr.cot_obj and ida_funcs.get_func(e.x.obj_ea)) and e.ea in S:
                 pop, conv = S[e.ea]
                 ftd = ida_typeinf.func_type_data_t()
                 t = e.a.functype

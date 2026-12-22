@@ -1,4 +1,4 @@
-{"_generated_by": "tools/gen_port_ledger.py", "_note": "DERIVED FILE, do not edit", "other": {"tail": [1662, 176125], "sgl": [2909, 347433], "archiver": [895, 81417], "aim": [474, 89102], "vto": [724, 69142]}, "columns": ["va", "name", "size", "state", "key", "reached", "shadow", "class", "replace", "emu", "hand", "doc"], "functions": [
+{"_generated_by": "tools/gen_port_ledger.py", "_note": "DERIVED FILE, do not edit", "other": {"tail": [1662, 176125], "sgl": [2909, 347433], "archiver": [895, 79608], "aim": [466, 89102], "vto": [724, 69142]}, "columns": ["va", "name", "size", "state", "key", "reached", "shadow", "class", "replace", "emu", "hand", "doc"], "functions": [
 ["401000", "ui_player_list_init_ios", 22, "emitted", "9932ccf266cb", "94", "clean", "", "", "pass", "", "nd"],
 ["401020", "ui_player_list_exit_ios", 10, "emitted", "628208937c34", "0", "", "", "", "pass", "", "nd"],
 ["401030", "ui_player_list_init_wios", 22, "emitted", "ee2f2e148f74", "94", "clean", "", "", "pass", "", "nd"],
@@ -1270,7 +1270,6 @@
 ["473b20", "ui_ship_list_draw_own_rows", 2190, "emitted", "f74ba3d2b0f1", "15", "", "", "", "", "", "nd"],
 ["4743f0", "ui_ship_list_draw_other_rows", 1444, "emitted", "d983379262b8", "1", "", "", "", "", "", "nd"],
 ["474990", "sub_474990", 44, "emitted", "ce79a4b91595", "0", "", "", "", "pass", "", ""],
-["474a00", "nullsub_2", 1, "emitted", "cda5aed31cb3", "0", "", "", "", "pass", "", ""],
 ["474a20", "ui_ship_list_close", 324, "emitted", "b0023018a3da", "93", "clean", "", "", "pass", "", "ndt"],
 ["474b70", "ui_ship_list_collect", 1632, "emitted", "1c2080e69b38", "15", "clean", "", "", "pass", "", "nd"],
 ["4751d0", "ui_ship_list_refresh", 2496, "emitted", "d1d62d052b5c", "15", "", "", "", "", "", "nd"],
@@ -5790,7 +5789,6 @@
 ["585710", "frame_set_array_free", 85, "emitted", "cabe5e63b10a", "5", "", "", "", "pass", "", "nd"],
 ["585770", "frame_set_invalidate_in_sprite", 133, "emitted", "b1643e0a1a77", "93", "clean", "", "", "pass", "", "nd"],
 ["585800", "sub_585800", 88, "unknown", "", "", "", "", "", "", "", ""],
-["585858", "sub_585858", 156, "emitted", "ddc32fb64e62", "", "", "", "", "unsupported", "", ""],
 ["585900", "sprite_overlays_step", 103, "emitted", "70fbc8c7708d", "93", "diverged", "ret", "", "mismatch", "", "nd"],
 ["585970", "sprite_overlays_draw", 132, "emitted", "a85076593b80", "93", "clean", "", "", "pass", "", "nd"],
 ["585a00", "frame_set_delete", 93, "emitted", "e23bc012aed8", "5", "", "", "", "pass", "", "nd"],
@@ -6077,7 +6075,6 @@
 ["59fdb0", "ui_menu_bath_reset", 10, "emitted", "e2d8b1a1d036", "9", "", "", "", "pass", "", "nd"],
 ["59fdc0", "ui_menu_bath_draw", 364, "emitted", "9f20fa32c384", "93", "", "", "", "", "", "ndt"],
 ["59ff30", "ui_menu_bath_load", 198, "emitted", "449204d3eee5", "93", "clean", "", "", "pass", "", "ndt"],
-["5a003b", "sub_5A003B", 7, "held back", "", "0", "", "", "", "", "", ""],
 ["5a0140", "ui_menu_bath_place_buttons", 237, "emitted", "bcc963f34c9c", "9", "", "", "", "", "", "nd"],
 ["5a0230", "ui_menu_bath_slide_in", 499, "emitted", "6c0994770ecd", "9", "", "", "", "", "", "nd"],
 ["5a0430", "ui_menu_bath_on_opened", 100, "emitted", "4b48e7ac2d86", "9", "", "", "", "pass", "", "nd"],

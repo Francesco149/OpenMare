@@ -5,9 +5,9 @@
 
 | | functions | code bytes | of the bytes |
 |---|---:|---:|---:|
-| engine functions | 7115 | 2,266,412 | 100.0 % |
-| emitted as C | 7074 | 2,225,673 | 98.2 % |
-| held back: retail's code runs | 23 | 26,995 | 1.2 % |
+| engine functions | 7112 | 2,266,248 | 100.0 % |
+| emitted as C | 7072 | 2,225,516 | 98.2 % |
+| held back: retail's code runs | 22 | 26,988 | 1.2 % |
 | no syntax tree from the decompiler | 3 | 574 | 0.0 % |
 | reached by the corpus (retail coverage) | 4428 | 1,867,453 | 82.4 % |
 | compared with retail in shadow | 2017 | 345,018 | 15.2 % |
@@ -15,16 +15,16 @@
 | … diverged | 30 | 16,542 | 0.7 % |
 | reached in shadow, never compared | 350 | 78,912 | 3.5 % |
 | clean under replace | 0 | 0 | 0.0 % |
-| passes in the emulator (lockstep) | 5468 | 778,452 | 34.3 % |
+| passes in the emulator (lockstep) | 5467 | 778,451 | 34.3 % |
 | mismatches in the emulator | 106 | 52,007 | 2.3 % |
-| unsupported by the emulator | 115 | 44,884 | 2.0 % |
+| unsupported by the emulator | 114 | 44,728 | 2.0 % |
 | named in kb/ | 5759 | 2,036,729 | 89.9 % |
 | with a doc line | 5759 | 2,036,729 | 89.9 % |
 | `this` typed | 1905 | 781,809 | 34.5 % |
 
 Not available in this checkout, carried over from the last ledger: emitted / held back and the keys (no src/p3 here).
 
-Coverage did not trap 834 of these functions (they are newer than its list): they count as not reached.
+Coverage did not trap 833 of these functions (they are newer than its list): they count as not reached.
 
 A verdict counts only for the C that exists now. Left out because the C changed since: shadow 694, replace 0, emulator 1384.
 
@@ -34,8 +34,8 @@ No passing `corpus --check --port replace:all` batch is on record yet.
 |---|---:|---:|
 | static MFC / STL / CRT tail of the exe (from 0x630000) | 1662 | 176,125 |
 | ddraw_Dll.dll (SGL renderer) | 2909 | 347,433 |
-| Archiver.dll | 895 | 81,417 |
-| AIM.dll | 474 | 89,102 |
+| Archiver.dll | 895 | 79,608 |
+| AIM.dll | 466 | 89,102 |
 | Vto.dll | 724 | 69,142 |
 
 ## By module (`kb/modules.tsv`)
@@ -76,7 +76,7 @@ Counts of functions; KB = code bytes / 1000.
 | building_animation | 5 | 27 | 27 | 0 | 24 | 17 | 17 | 0 | 0 | 22 | 24 | 24 | 0 |
 | ui_sea_map | 13 | 53 | 53 | 0 | 40 | 21 | 21 | 0 | 0 | 38 | 46 | 46 | 11 |
 | ui_autoroute_file | 12 | 27 | 27 | 0 | 16 | 8 | 8 | 0 | 0 | 19 | 20 | 20 | 8 |
-| ui_ship_list | 25 | 56 | 56 | 0 | 33 | 6 | 6 | 0 | 0 | 32 | 39 | 39 | 9 |
+| ui_ship_list | 25 | 55 | 55 | 0 | 33 | 6 | 6 | 0 | 0 | 31 | 39 | 39 | 9 |
 | ui_side_menu_build | 15 | 25 | 25 | 0 | 21 | 4 | 4 | 0 | 0 | 16 | 24 | 24 | 12 |
 | ui_side_menu_info | 44 | 30 | 28 | 0 | 21 | 9 | 8 | 1 | 0 | 19 | 26 | 26 | 12 |
 | ui_side_menu_ship | 62 | 95 | 92 | 2 | 71 | 20 | 17 | 3 | 0 | 48 | 43 | 43 | 15 |
@@ -146,12 +146,12 @@ Counts of functions; KB = code bytes / 1000.
 | creatures_j | 29 | 213 | 213 | 0 | 114 | 53 | 52 | 1 | 0 | 202 | 194 | 194 | 64 |
 | creatures_s | 39 | 197 | 197 | 0 | 126 | 59 | 57 | 2 | 0 | 177 | 184 | 184 | 69 |
 | sprite_buildings_b | 17 | 241 | 240 | 1 | 156 | 100 | 100 | 0 | 0 | 218 | 212 | 212 | 72 |
-| gfx_frame_sets | 7 | 64 | 63 | 0 | 46 | 32 | 31 | 1 | 0 | 55 | 47 | 47 | 0 |
+| gfx_frame_sets | 7 | 63 | 62 | 0 | 46 | 32 | 31 | 1 | 0 | 55 | 47 | 47 | 0 |
 | ui_town_view | 43 | 78 | 76 | 1 | 60 | 20 | 20 | 0 | 0 | 35 | 74 | 74 | 10 |
 | ui_town_view_draw | 43 | 90 | 89 | 0 | 68 | 29 | 28 | 1 | 0 | 49 | 81 | 81 | 5 |
 | ui_town_map | 5 | 36 | 36 | 0 | 26 | 13 | 13 | 0 | 0 | 26 | 35 | 35 | 8 |
 | water_ripple | 9 | 26 | 26 | 0 | 11 | 9 | 9 | 0 | 0 | 22 | 18 | 18 | 0 |
-| ui_menus_a | 24 | 115 | 114 | 1 | 98 | 24 | 23 | 1 | 0 | 91 | 114 | 114 | 48 |
+| ui_menus_a | 24 | 114 | 114 | 0 | 98 | 24 | 23 | 1 | 0 | 91 | 114 | 114 | 48 |
 | ui_menus_b | 22 | 100 | 100 | 0 | 83 | 19 | 18 | 1 | 0 | 77 | 98 | 98 | 30 |
 | ui_menus_c | 21 | 80 | 80 | 0 | 70 | 18 | 17 | 1 | 0 | 57 | 80 | 80 | 30 |
 | ui_arsenal | 9 | 31 | 31 | 0 | 26 | 3 | 3 | 0 | 0 | 18 | 30 | 30 | 19 |
@@ -214,7 +214,7 @@ Counts of functions; KB = code bytes / 1000.
 | 60bcda | battle_unit_avoid_box | battle_rules | hang |
 | 617380 | ship_view_walk_path | ship_view | crash |
 
-## Not emitted (26)
+## Not emitted (25)
 
 | va | function | module | why |
 |---|---|---|---|
@@ -242,5 +242,4 @@ Counts of functions; KB = code bytes / 1000.
 | 556680 | sprite_sawmill_draw_silhouette | sprite_buildings_a | no tree |
 | 582a00 | sprite_town_gate_animate | sprite_buildings_b | held back |
 | 58ad30 | town_view_place_ships | ui_town_view | held back |
-| 5a003b | sub_5A003B | ui_menus_a | held back |
 | 5c9d90 | ui_church_set_page | ui_church | held back |

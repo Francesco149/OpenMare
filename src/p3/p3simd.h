@@ -9,6 +9,7 @@ P3_X87(P3_sin, "fsin")
 P3_X87(P3_cos, "fcos")
 P3_X87(P3_sqrt, "fsqrt")
 P3_X87(P3_fabs, "fabs")
+P3_X87(P3_rint, "frndint")
 
 #define _InterlockedIncrement(p)      ((int32_t)__sync_add_and_fetch((volatile int32_t *)(p), 1))
 #define _InterlockedDecrement(p)      ((int32_t)__sync_sub_and_fetch((volatile int32_t *)(p), 1))
