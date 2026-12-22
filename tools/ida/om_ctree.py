@@ -123,6 +123,37 @@ def find_functions():
 log("functions added", find_functions())
 
 
+def status_words():
+    """`fnstsw ax; and eax, 4100h; jnz` → `fnstsw ax; test ah, 41h; jnz`, in the database only.  The decompiler knows the second form; of
+    the first it keeps a test of a variable nobody set, and drops the compare.  Same flags; nobody reads what the `and` leaves in eax."""
+    n, left = 0, []
+    for ea in list(idautils.Functions()):
+        L = [h for h in idautils.FuncItems(ea)]
+        for i, h in enumerate(L):
+            if idc.print_insn_mnem(h) != "fnstsw" or idc.print_operand(h, 0) != "ax":
+                continue
+            for k in range(i + 1, min(i + 8, len(L) - 1)):
+                a, m = L[k], idc.print_insn_mnem(L[k])
+                if m in ("test", "sahf") or m.startswith("j") or m in ("call", "retn"):
+                    break
+                if m == "and" and idc.print_operand(a, 0) == "eax":
+                    v = idc.get_operand_value(a, 1) & 0xffffffff
+                    if ida_bytes.get_byte(a) == 0x25 and not v & ~0x4500 and v and idc.print_insn_mnem(L[k + 1]) in ("jz", "jnz"):
+                        ida_bytes.del_items(a, ida_bytes.DELIT_SIMPLE, 5)
+                        ida_bytes.patch_bytes(a, bytes((0xf6, 0xc4, v >> 8, 0x66, 0x90)))      # test ah, v >> 8; a two-byte nop
+                        idc.create_insn(a)
+                        idc.create_insn(a + 3)
+                        n += 1
+                    else:
+                        left.append("%x" % a)
+                    break
+    ida_auto.auto_wait()
+    log("status words: rewritten", n, "left", len(left), " ".join(left[:40]))
+
+
+status_words()
+
+
 PINNED, THIS = set(), {}
 if O.get("kb"):
     kb = json.load(open(O["kb"], encoding="utf-8"))

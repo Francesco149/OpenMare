@@ -396,8 +396,9 @@ class Fn:
 
     def status_word(self):
         """`fcomp; fnstsw ax; and eax, 4100h` (the form with `test ah, 41h` the decompiler knows): the tree has the three condition bits
-        in three variables, `c0 = a < b; c2 = 0; c3 = a == b`, and then tests a variable nobody set.  → FPSW(c0, c2, c3) & 4100h"""
-        T, cur, seq = self.ty, None, []
+        in three variables, `c0 = a < b; c2 = 0; c3 = a == b`, and then tests a variable nobody set.  → FPSW(c0, c2, c3) & 4100h.
+        (om_ctree.py rewrites these before it decompiles: this is for what it left.)"""
+        T, cur, seq, owner = self.ty, None, [], {}
 
         def undef(x):
             while x[0] == "cast":
@@ -423,7 +424,11 @@ class Fn:
                     cur = [dict(seq)[z] for z in ("lt", "0", "eq")]
                 return
             if n[0] == "band" and n[4][0] == "num" and not n[4][3] & ~0x4500 and undef(n[3]):
-                if cur:
+                u = n[3]
+                while u[0] == "cast":
+                    u = u[3]
+                # one status word per compare: a second one means that the decompiler dropped the compare it belongs to
+                if cur and owner.setdefault(id(cur), u[3]) == u[3]:
                     n[3] = ["fpsw", 0, n[3][2], cur]
                 else:
                     self.issue("status word of an unknown compare")
