@@ -14,7 +14,7 @@
 | … clean | 1281 | 164,868 | 7.4 % |
 | … diverged | 13 | 12,955 | 0.6 % |
 | reached in shadow, never compared | 162 | 23,519 | 1.1 % |
-| clean under replace | 2860 | 842,739 | 38.0 % |
+| clean under replace | 2857 | 839,164 | 37.8 % |
 | passes in the emulator (lockstep) | 3489 | 206,314 | 9.3 % |
 | mismatches in the emulator | 15 | 3,660 | 0.2 % |
 | unsupported by the emulator | 28 | 3,801 | 0.2 % |
@@ -24,7 +24,7 @@
 
 Coverage did not trap 833 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 1615, replace 35, emulator 3539.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 1615, replace 38, emulator 3539.
 
 | other code (not in the numbers above) | functions | code bytes | emitted | compared in shadow | … clean | clean under replace |
 |---|---:|---:|---:|---:|---:|---:|
@@ -135,8 +135,8 @@ Counts of functions; KB = code bytes / 1000.
 | save_game | 10 | 36 | 36 | 0 | 14 | 6 | 6 | 0 | 14 | 15 | 30 | 30 | 15 |
 | archive_file | 8 | 43 | 43 | 0 | 34 | 14 | 14 | 0 | 34 | 24 | 36 | 36 | 7 |
 | sprite_base | 12 | 97 | 97 | 0 | 75 | 36 | 36 | 0 | 63 | 63 | 81 | 81 | 24 |
-| sprite_buildings_a | 23 | 268 | 268 | 0 | 178 | 66 | 66 | 0 | 139 | 172 | 228 | 228 | 65 |
-| creature_base | 13 | 78 | 78 | 0 | 59 | 26 | 26 | 0 | 55 | 44 | 60 | 60 | 13 |
+| sprite_buildings_a | 23 | 268 | 268 | 0 | 178 | 66 | 66 | 0 | 137 | 172 | 228 | 228 | 65 |
+| creature_base | 13 | 78 | 78 | 0 | 59 | 26 | 26 | 0 | 54 | 44 | 60 | 60 | 13 |
 | creature_walker | 26 | 59 | 59 | 0 | 40 | 8 | 8 | 0 | 33 | 21 | 49 | 49 | 7 |
 | creatures_a | 47 | 328 | 328 | 0 | 208 | 61 | 61 | 0 | 163 | 198 | 305 | 305 | 93 |
 | creatures_j | 29 | 213 | 213 | 0 | 114 | 26 | 26 | 0 | 74 | 126 | 194 | 194 | 64 |
