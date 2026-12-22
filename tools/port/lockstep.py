@@ -945,7 +945,7 @@ def cmd_causes(a):
 
 
 def cmd_blocks(a):
-    """code no proof has run: blocks the emulator did not reach (or whose function does not pass), less those a coverage batch saw in the recorded games"""
+    """code no proof has run: blocks the emulator did not reach (or whose function does not pass), less those a coverage batch saw in the recorded games and the functions nothing can reach"""
     info, src = meta(), Src(a.src)
     ev = json.load(open(os.path.join(W, "evidence.json")))
     size = lambda va: sum(e - s for s, e in info["funcs"][va]["chunks"])
@@ -954,14 +954,19 @@ def cmd_blocks(a):
         for root, _, fs in os.walk(b):
             if "coverage.txt" in fs:
                 seen |= {int(l.split()[0], 16) for l in open(os.path.join(root, "coverage.txt")) if l.strip()}
-    mm, rows, traps, total = modmap(src), [], set(), 0
+    import dead
+    mm, rows, traps, total, gone, unreachable = modmap(src), [], set(), 0, dead.dead(TARGET), 0
     for va in sorted(src.where):
         r = ev.get("%x" % va)
         total += r["bytes"] if r and "bytes" in r else size(va)
         bl = list(zip(r["miss"][::2], r["miss"][1::2])) if r and "bytes" in r else [(va, size(va))]
         traps |= {x for x, _n in bl}
         left = [(x, n) for x, n in bl if x not in seen]
+        if va in gone:
+            unreachable += sum(n for _x, n in left)
+            left = []
         rows.append((sum(n for _x, n in left), sum(n for _x, n in bl), va, r["verdict"] if r else "not run", left))
+    print("%d functions nothing can reach (dead.py), with %d of the bytes nobody ran; not counted below as unproven" % (sum(va in gone for va in src.where), unreachable))
     print("%d bytes in blocks; not proven by the emulator %d (%.1f %%), nor run by the recorded games %d (%.1f %%)" % (
         total, sum(x[1] for x in rows), 100.0 * sum(x[1] for x in rows) / total, sum(x[0] for x in rows), 100.0 * sum(x[0] for x in rows) / total))
     p = os.path.join(W, "blocks.txt")              # rhost.py coverage --list
