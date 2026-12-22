@@ -1621,7 +1621,11 @@ def cmd_hookbisect(a):
         if pure == full:                                 # it was transient: back to whole runs
             a.frames = None
             bdir, (pure, full) = batch(["", spec], "bisect0c-" + a.scenario)
-    cand = [t["name"] for t in read_ports(bdir, ["g1"]).values() if t["calls"] and t["mode"] == "replace"]
+    mode = "replace"
+    if not os.path.exists(os.path.join(bdir, "g1", "ports.txt")):      # died without a word: a shadow run says which rows are reached
+        mode = "shadow"
+        bdir, _ = batch(["", re.sub(r"\breplace:", "shadow:", spec)], "bisect0s-" + a.scenario)
+    cand = [t["name"] for t in read_ports(bdir, ["g1"]).values() if t["calls"] and t["mode"] == mode]
     print(f"  {len(cand)} replaced rows are reached")
     rnd, n = 0, max(2, a.jobs)
 
@@ -1634,7 +1638,7 @@ def cmd_hookbisect(a):
         return out
     if not div([cand])[0]:
         print("  the reached rows alone do not reproduce it (a row reached only later?): taking all of the spec's rows")
-        cand = [t["name"] for t in read_ports(bdir, ["g1"]).values() if t["mode"] == "replace"]
+        cand = [t["name"] for t in read_ports(bdir, ["g1"]).values() if t["mode"] == mode]
         if not div([cand])[0]:
             print("NOT REPRODUCED row by row")
             return 1

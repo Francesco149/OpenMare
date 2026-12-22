@@ -12,7 +12,7 @@ widths, signedness and evaluation order are read, not guessed.  What it guarante
   * sibling calls / loads in one expression are evaluated in retail's order (by address), where C leaves it open.
 A function defined in src/p3/manual/*.c (a line `PORT_MANUAL(0xVA)`) is not emitted.
 """
-import argparse, collections, csv, fractions, json, multiprocessing, os, re, sys
+import argparse, collections, csv, fractions, functools, json, multiprocessing, os, re, sys
 from concurrent.futures import ProcessPoolExecutor
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import memcap
@@ -83,7 +83,6 @@ class DB:
                 r["has"] = b is not None
                 r["jumpout"] = b'"JUMPOUT"' in l
                 self.F[r["va"]] = r
-        self.text = (min(self.F), max(r["va"] + r["size"] for r in self.F.values()))
         self.conventions()
         self.kb()
         self.ecx = set()     # call sites that pass the object in ecx whose vtable they call through
@@ -187,11 +186,17 @@ class DB:
             r["argidx"] = [r["argidx"][i] for i in self.keep[va]]
         return r
 
-    def code(self, va, n):
+    @functools.cached_property
+    def pe(self):
         import spsolve
-        if not hasattr(self, "pe"):
-            self.pe = spsolve.PE(os.path.join(spsolve.GAME, spsolve.FILE[self.target]))
+        return spsolve.PE(os.path.join(spsolve.GAME, spsolve.FILE[self.target]))
+
+    def code(self, va, n):
         return self.pe.rd(va - self.delta, n)
+
+    def in_code(self, va):
+        """lies va in an executable section?  (A DLL's hand-written section can stand behind its data.)"""
+        return self.pe.incode(va - self.delta)
 
     def reads_args(self, va):
         """stack argument bytes the function's first straight run of code reads: for one without a usable tree, whose prototype is a guess"""
@@ -655,6 +660,11 @@ class Fn:
         self.frame = {}          # var index -> "fr.name"
         self.clusters = []
         stk = sorted((v["stk"], i) for i, v in enumerate(self.lv) if "stk" in v and not v.get("arg") and v["n"] != "retaddr")
+        # after a real alloca (its size is no constant) the array at the bottom of the frame is what esp points at: the new block
+        self.sp = next((i for o, i in stk if self.vn[i] and T.k(self.lv[i]["t"]) == "arr"), None) if self.allocas(self.r["body"]) else None
+        if self.sp is not None:
+            stk = [x for x in stk if x[1] != self.sp]
+            self.frame[self.sp] = "(*(%s)sp_)" % T.decl(self.lv[self.sp]["t"], "(*)")
         args = sorted((v["stk"], i) for i, v in enumerate(self.lv) if "stk" in v and v.get("arg"))
         homes = args[0][0] if args else 1 << 30      # from here on: the arguments' own places, reused for locals
         for group, isarg in ((stk, 0), (args, 1)):
@@ -697,6 +707,11 @@ class Fn:
             fr = ("args%d" if isarg else "fr%d") % c
             for o, i in run:
                 self.frame[i] = "%s.%s" % (fr, self.vn[i])
+
+    def allocas(self, n):
+        if not isinstance(n, list):
+            return False
+        return len(n) > 4 and n[0] == "call" and n[3][0] == "helper" and n[3][3] == "alloca" and n[4][0][0] != "num" or any(map(self.allocas, n))
 
     def size(self, i):
         s = self.ty.sz(self.lv[i]["t"])
@@ -1445,7 +1460,7 @@ class Fn:
             o = x[3] if x[0] == "cast" else x
             if o[0] == "idx" and o[3][0] == "obj" and self.db.switch(o[3][3], self.r["chunks"]):
                 self.issue("switch taken for a call", hex(e[1]))
-            if o[0] == "obj" and self.db.text[0] <= o[3] < self.db.text[1] and o[3] not in self.db.F and ty.k(x[2]) == "ptr":
+            if o[0] == "obj" and self.db.in_code(o[3]) and o[3] not in self.db.F and ty.k(x[2]) == "ptr":
                 self.issue("call of code IDA has no function for", hex(o[3]))      # the export's find_functions missed it
                 fn = "((%s)0x%x)" % (ty.decl(x[2]), o[3])
             elif x[0] == "var" and ty.k(x[2]) == "ptr" and not ty.same(x[2], self.lv[x[3]]["t"]):   # this call sees the variable as another type
@@ -1592,6 +1607,8 @@ class Fn:
                 if ty.scalar(a[2])[1] < 4 and n.startswith(("__OF", "__CF", "__RO")):
                     t = ("(%s)%s" % (ty.decl(a[2]), self.p(t, 14)), 14, t[2])
                 out.append(t[0])
+            if n == "alloca" and self.sp is not None:
+                return "(sp_ = __builtin_alloca(%s))" % out[0]
             return "%s(%s)" % ("__builtin_alloca" if n == "alloca" else n, ", ".join(out))
         if n in ("sin", "cos", "sqrt", "fabs", "rint"):       # the x87 instruction
             return "P3_%s(%s)" % (n, self.val(a0)[0])
@@ -1754,6 +1771,8 @@ class Fn:
                 self.issue("retaddr")
             q = " = {0}" if False else ""
             dec.append("    %s%s;" % (ty.decl(v["t"], self.vn[i]), q))
+        if self.sp is not None:
+            dec.append("    void *sp_ = 0;      /* the block of the last alloca: retail's esp */")
         dec += ["    void *ob%d;      /* the object of the vtable %s */" % (i, self.vn[i]) for i, ok in sorted(self.objvar.items()) if ok]
         doc = self.db.doc.get(self.va, "")
         c = "/* %#x%s */" % (self.va, " — " + doc if doc else "")
