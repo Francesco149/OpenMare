@@ -374,6 +374,7 @@ class Fn:
         self.esc = esc
         # read, never assigned: only a callee can have set it, through the address of a local below it (an out structure with a hole in it)
         written = self.written = set()
+        self.swof = {}
         self.fpuflags = []       # (address, register, variable): C0, C2, C3 as a float compare sets them
 
         def writes(n):
@@ -438,6 +439,10 @@ class Fn:
                 while b >= 0 and group[b][0] + self.size(group[b][1]) > o and group[b][1] not in taken:
                     run.insert(0, group[b])
                     b -= 1
+                # the frame goes on behind it with nothing the tree names: what a callee fills through this address (a third coordinate
+                # nobody reads) lands there in retail, and in the port's other variables unless the room up to the next local is kept
+                if not isarg:
+                    end = max(end, group[j][0] if j < len(group) else max(self.r.get("frsize", 0), end + 16))
                 if len(run) > 1 or end > o + max(self.size(i), 1):
                     taken |= {x[1] for x in run}
                     self.clusters.append((run, end, isarg))
@@ -646,7 +651,7 @@ class Fn:
                 return ("(%s)&%s" % (ty.decl(ti), self.var(i)), 14, nt)
             t = ty.scalar(self.lv[i]["t"])
             if self.lv[i].get("reg") == 40 and self.lv[i]["w"] == 2 and i not in self.written:
-                return (self.fpusw(ea), 16, ("i", 2, 1))
+                return (self.fpusw(ea, e[3]), 16, ("i", 2, 1))
             if not ty.same(ti, self.lv[i]["t"]) and ti >= 0 and ty.k(ti) != "arr" and ty.sz(ti) != ty.sz(self.lv[i]["t"]):
                 return ("*(%s)&%s" % (self.pt(ti), self.var(i)), 14, nt)
             return (self.var(i), 16, t)
@@ -726,7 +731,7 @@ class Fn:
         self.issue("op", op)
         return ("/* ? %s */ 0" % op, 16, INT)
 
-    def fpusw(self, ea):
+    def fpusw(self, ea, u):
         """the x87 status word, which the tree reads as a variable nobody sets when code stands between the compare and `fnstsw`:
         built from the flags the last compare before it did set"""
         f = {}
@@ -738,6 +743,10 @@ class Fn:
         if not f:
             self.issue("x87 flags lost", hex(ea))
             return "0"
+        # each `fnstsw` is a variable of its own: a second one on the same compare means that the decompiler dropped the one in between
+        # (om_ctree.py status_words() rewrites the code it does that to)
+        if self.swof.setdefault(last, u) != u:
+            self.issue("x87 flags of another compare", hex(ea))
         return "X87_SW(%s, %s, %s)" % (f.get(181, "0"), f.get(182, "0"), f.get(183, "0"))
 
     def tobool(self, ti, y, t):
@@ -948,7 +957,8 @@ class Fn:
                 res = INT
                 el = ty.T[x[2]]["to"] if ty.k(x[2]) == "ptr" else ty.T[x[2]]["of"] if ty.k(x[2]) == "arr" else -1
                 if ty.sz(el) & (ty.sz(el) - 1) and not pre:      # C takes the distance as a multiple of the size; retail divides, and truncates
-                    return ("((int32_t)%s - (int32_t)%s) / %d" % (self.p(a, 14), self.p(b, 14), ty.sz(el)), 13, INT)
+                    d = "(int32_t)%s - (int32_t)%s" % (self.p(a, 14), self.p(b, 14))
+                    return (d, 12, INT) if ty.sz(el) <= 1 else ("(%s) / %d" % (d, ty.sz(el)), 13, INT)       # void *: bytes (its size reads as -1)
                 if not ty.same(x[2], y[2]):
                     ex, ey = (ty.T[q]["to"] if ty.k(q) == "ptr" else ty.T[q]["of"] if ty.k(q) == "arr" else -1 for q in (x[2], y[2]))
                     if max(ty.sz(ex), 1) == max(ty.sz(ey), 1):
