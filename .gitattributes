@@ -1,2 +1,5 @@
 # rhost canonical game configs: byte-exact (the GOG wrapper mis-parses bare-LF ini lines)
 tools/rhost/cfg/* -text
+docs/STATUS.md merge=derived
+docs/port-ledger.json merge=derived
+docs/port-ledger.md merge=derived

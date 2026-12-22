@@ -10,7 +10,7 @@
  *
  * What is compared: every dword of the retail modules' .data and of the heap arena (headless: also the DEV region, i.e. the
  * fake device's surfaces), the caller's stack above the arguments up to the stack's top, the return value by its kind, the
- * bytes popped, ebx / esi / edi / ebp, x87 depth and control word, the virtual clock, the regions the CRT gives back.
+ * bytes popped, ebx / esi / edi / ebp (ecx / edx where callers count on them), x87 depth and control word, the virtual clock, the regions the CRT gives back.
  * Equal by rule: two values that both point into the stack (call-depth residue), a thunk and its function's VA, volatile.txt.
  * Rolled back but not compared: allocator tables, the Miles pool, handle numbers, open files' positions, rhost's host
  * tables and the wrapper's own .data, the dead stack below ESP (retail's is put back: its later uninitialized reads).
@@ -464,7 +464,7 @@ static void after_retail(ctx_t *c)
     set_phase(2);
     g_retail_ms = (uint32_t)((double)(tsc() - g_tstart) * g_us_per_tsc / 1000.0);
     g_port_t0 = GetTickCount();
-    resume(&g_in, (uint32_t)(uintptr_t)r->fn, g_fin);
+    resume(&g_in, (uint32_t)(uintptr_t)r->run, g_fin);
 }
 
 static int gone(uint32_t pg)          /* committed by the port's run alone, given back above */
@@ -490,6 +490,8 @@ static void after_port(ctx_t *c)
         if (g_ret.esp != p.esp) note(" pops r%d/p%d", (int)(g_ret.esp - c->esp - 4), (int)(p.esp - c->esp - 4));
         #define KEEP(x) if (g_ret.x != p.x && !(in_stk(g_ret.x) && in_stk(p.x))) note(" " #x " r%08x/p%08x (callee-saved, was %08x)", g_ret.x, p.x, g_in.x)
         KEEP(ebx); KEEP(esi); KEEP(edi); KEEP(ebp);
+        if (r->keep & 1 && g_ret.ecx != p.ecx) note(" ecx r%08x/p%08x (its callers count on it, was %08x)", g_ret.ecx, p.ecx, g_in.ecx);
+        if (r->keep & 2 && g_ret.edx != p.edx) note(" edx r%08x/p%08x (its callers count on it, was %08x)", g_ret.edx, p.edx, g_in.edx);
         if (fdepth(g_fret) != fdepth(g_shx_fs)) note(" x87 depth r%d/p%d", fdepth(g_fret), fdepth(g_shx_fs));
         if (*(uint16_t *)g_fret != *(uint16_t *)g_shx_fs) note(" x87 cw r%04x/p%04x", *(uint16_t *)g_fret, *(uint16_t *)g_shx_fs);
         /* the caller's frame: above the arguments (their slots are the callee's to scribble on) */

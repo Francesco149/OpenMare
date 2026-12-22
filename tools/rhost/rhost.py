@@ -810,6 +810,18 @@ def funcs_txt(path):
         f.writelines(f"{va:08x} {size} {re.sub(r'[^!-~]', '_', name)[:120]}\n" for va, size, name, _ in ida_funcs(MODULES))
 
 
+def keeps_txt(path):
+    """the functions whose callers count on ecx (1) / edx (2) surviving the call (tools/port/retuse.py) → "va mask" at rhost's addresses"""
+    with open(path, "w") as f:
+        for t in MODULES:
+            p = os.path.join(IDA_DIR, t, "keeps.tsv")
+            if not os.path.exists(p):
+                print(f"note: no {p} (tools/port/retuse.py --target {t}): ports of {t} may destroy ecx / edx their retail callers count on")
+                continue
+            for c in (l.split("\t") for l in open(p).read().splitlines()[1:]):
+                f.write(f"{int(c[0], 16) + MODULES[t][2]:08x} {sum({'ecx': 1, 'edx': 2}[r] for r in c[1].split(','))}\n")
+
+
 def insn_bin(t="p3"):
     """one bit per byte of the module's .text: an instruction starts there (from the IDA listing; cached beside the run batches)"""
     asm, out = os.path.join(IDA_DIR, t, "all_ida.asm"), os.path.join(LOCAL_RUNS, f"insn-{t}.bin")
@@ -881,6 +893,7 @@ def make_batch(a, runs, tag):
         names.append(name)
     if port_used:
         funcs_txt(os.path.join(bdir, "funcs.txt"))
+        keeps_txt(os.path.join(bdir, "keeps.txt"))
         for t in MODULES:
             shutil.copy(insn_bin(t), os.path.join(bdir, f"insn-{t}.bin"))
     lines.append("while (@($procs | Where-Object { !$_.HasExited }).Count -gt 0) { Check-Lease; Start-Sleep -Milliseconds 200 }")

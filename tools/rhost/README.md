@@ -169,6 +169,8 @@ explicit `--hook` wins over the row (the log says which). Grammar and mechanics:
 - **Replace** = a jmp at retail's entry. **Shadow** = the references move to a thunk: calls, jumps, push / mov / cmp immediates at
   instruction starts (`insn.bin`, from the IDA listing), pointers in .rdata / .data. Code the listing does not define keeps
   calling retail.
+- **ecx / edx.** Some retail callers count on them surviving a call (`keeps.tsv`, tools/port/retuse.py → `<batch>/keeps.txt`): the ports
+  of those callees run inside a stub that restores them, in both modes, and the shadow compares them. `RH_NO_KEEP=1` = without the stubs.
 - **What a shadow compares, rolls back, gives up on:** the head of `rh_shx.c`. A crash, hang (5 s) or throw in the port is a
   divergence and the run goes on with retail's result. "Not compared: WHAT" = retail reached an effect that must not happen
   twice (present, message pump, thread, file write, window call).
