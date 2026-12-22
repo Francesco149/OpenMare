@@ -5,22 +5,22 @@
 
 | | functions | code bytes | of the bytes |
 |---|---:|---:|---:|
-| engine functions | 7112 | 2,217,394 | 100.0 % |
-| emitted as C | 7063 | 2,091,176 | 94.3 % |
+| engine functions | 7112 | 2,217,645 | 100.0 % |
+| emitted as C | 7063 | 2,091,427 | 94.3 % |
 | held back: retail's code runs | 49 | 126,218 | 5.7 % |
 | no syntax tree from the decompiler | 0 | 0 | 0.0 % |
-| reached by the corpus (retail coverage) | 4428 | 1,840,839 | 83.0 % |
+| reached by the corpus (retail coverage) | 4428 | 1,840,896 | 83.0 % |
 | compared with retail in shadow | 1329 | 223,660 | 10.1 % |
 | … clean | 1308 | 199,674 | 9.0 % |
 | … diverged | 21 | 23,986 | 1.1 % |
 | reached in shadow, never compared | 164 | 36,914 | 1.7 % |
-| clean under replace | 2740 | 735,817 | 33.2 % |
+| clean under replace | 2743 | 738,212 | 33.3 % |
 | passes in the emulator (lockstep) | 3508 | 207,928 | 9.4 % |
 | mismatches in the emulator | 16 | 4,150 | 0.2 % |
 | unsupported by the emulator | 30 | 3,993 | 0.2 % |
-| named in kb/ | 5761 | 2,000,130 | 90.2 % |
-| with a doc line | 5761 | 2,000,130 | 90.2 % |
-| `this` typed | 1906 | 755,847 | 34.1 % |
+| named in kb/ | 5761 | 2,000,363 | 90.2 % |
+| with a doc line | 5761 | 2,000,363 | 90.2 % |
+| `this` typed | 1906 | 755,868 | 34.1 % |
 
 Coverage did not trap 833 of these functions (they are newer than its list): they count as not reached.
 
@@ -130,8 +130,8 @@ Counts of functions; KB = code bytes / 1000.
 | econ_price | 6 | 18 | 18 | 0 | 14 | 2 | 2 | 0 | 8 | 11 | 15 | 15 | 6 |
 | game_world | 20 | 57 | 57 | 0 | 35 | 5 | 5 | 0 | 24 | 18 | 55 | 55 | 34 |
 | merchant_known_towns | 4 | 30 | 30 | 0 | 24 | 4 | 4 | 0 | 18 | 16 | 28 | 28 | 0 |
-| op_handlers | 58 | 185 | 185 | 0 | 92 | 5 | 5 | 0 | 29 | 38 | 132 | 132 | 1 |
-| net_queue | 23 | 55 | 55 | 0 | 35 | 10 | 9 | 1 | 27 | 22 | 52 | 52 | 18 |
+| op_handlers | 58 | 185 | 185 | 0 | 92 | 5 | 5 | 0 | 31 | 38 | 132 | 132 | 1 |
+| net_queue | 23 | 55 | 55 | 0 | 35 | 10 | 9 | 1 | 28 | 22 | 52 | 52 | 18 |
 | save_game | 10 | 36 | 36 | 0 | 14 | 6 | 6 | 0 | 13 | 15 | 30 | 30 | 15 |
 | archive_file | 8 | 43 | 43 | 0 | 34 | 16 | 16 | 0 | 34 | 26 | 36 | 36 | 7 |
 | sprite_base | 12 | 97 | 97 | 0 | 75 | 36 | 36 | 0 | 59 | 63 | 81 | 81 | 24 |

@@ -1697,10 +1697,17 @@ def cmd_survey(a):
     return 0 if all(res.get(n, {}).get("status") == "ok" for n in names) else 1
 
 
+SA_KEEP = os.path.join(ROOT, "tools", "port", "sa_keep.tsv")
+
+
 def cmd_standalone(a):
     """run a scenario (default: boot) with the exe's code INT3 but for the ported rows: how far does it get?"""
     a.port, a.need_funcs = a.port or "replace:all", True
     a.extra = ((a.extra or "") + " --standalone").strip()
+    if a.all:
+        keep = [l.split("\t")[0] for l in open(SA_KEEP) if l[:1] in "0123456789abcdef"]
+        a.extra += " --standalone-all --sa-keep " + ",".join(keep)
+    a.fb_hash = True
     runs = resolve_runs(a.scenarios) if a.scenarios else [("boot", None, None)]
     a.frames = a.frames or (None if a.scenarios else 600)
     _, bdir, res, out = run_batch(a, runs, "standalone", fetch=("rhost.log",))
@@ -1860,7 +1867,7 @@ def main():
     common(p); p.set_defaults(fn=cmd_hookbisect)
     p = sub.add_parser("standalone-survey", help=cmd_survey.__doc__); p.add_argument("scenarios", nargs="*"); p.add_argument("--only")
     p.add_argument("--cap", type=int, default=200); common(p); p.set_defaults(fn=cmd_survey)
-    p = sub.add_parser("standalone", help=cmd_standalone.__doc__); p.add_argument("scenarios", nargs="*"); common(p); p.set_defaults(fn=cmd_standalone)
+    p = sub.add_parser("standalone", help=cmd_standalone.__doc__); p.add_argument("scenarios", nargs="*"); p.add_argument("--all", action="store_true", help="the game DLLs' code too; what tools/port/sa_keep.tsv names stays retail's"); common(p); p.set_defaults(fn=cmd_standalone)
     p = sub.add_parser("coverage"); p.add_argument("--only"); p.add_argument("scenarios", nargs="*")
     p.add_argument("--list", help="coverage over these addresses instead of the function entries (tools/port/icalls.py, blocks)")
     common(p); p.set_defaults(fn=cmd_coverage)

@@ -29,6 +29,12 @@ static LONG CALLBACK sa_veh(EXCEPTION_POINTERS *e)
     uint32_t at = (uint32_t)(uintptr_t)e->ExceptionRecord->ExceptionAddress, x = e->ExceptionRecord->ExceptionCode;
     rh_mod_t *m = rh_mod_by_addr(at);
     if (x == EXCEPTION_BREAKPOINT && m && !m->wrapper) {
+        prow_t *r = rh_port_row_of(at);
+        if (r && r->mode == PM_REPLACE && r->run) {        /* too short for a jmp (another function follows at once): the trap leads to the port */
+            if (!r->calls++) rh_log("STANDALONE trap entry: %08x (%s)\n", at, r->name);
+            e->ContextRecord->Eip = (uint32_t)(uintptr_t)r->run;
+            return EXCEPTION_CONTINUE_EXECUTION;
+        }
         uint32_t start, ret = *(uint32_t *)(uintptr_t)e->ContextRecord->Esp;
         const char *fn = rh_func_name(at, &start);
         rh_log("STANDALONE-HIT reached retail code at %08x (%s%s) [esp]=%08x caller=%s (%s) frame=%u\n", at, fn,
@@ -86,6 +92,9 @@ void rh_sa_on_map(const rh_mod_t *m)
 {
     if (O.survey && !m->wrapper) sv_arm(m->base, m->base + m->size, m->name);     /* before the survey is set up: no functions yet */
     if (O.standalone < 2 || m->is_exe || m->wrapper || (!g_sealed && !g_frame && !rh_scrub_thunks())) return;
+    int ours = 0;
+    for (int k = 0; k < g_nprow && !ours; k++) ours = g_prow[k].va - m->base < m->size;
+    if (!ours) { rh_log("STANDALONE not sealed: %s: no module of the port (third-party, or not emitted yet)\n", m->name); return; }
     IMAGE_NT_HEADERS32 *nt = (void *)(uintptr_t)(m->base + ((IMAGE_DOS_HEADER *)(uintptr_t)m->base)->e_lfanew);
     IMAGE_SECTION_HEADER *s = IMAGE_FIRST_SECTION(nt);
     uint32_t code = 0, kept = 0; int rows = 0;
@@ -93,9 +102,9 @@ void rh_sa_on_map(const rh_mod_t *m)
     for (int i = 0; i < nt->FileHeader.NumberOfSections; i++) {
         if (!(s[i].Characteristics & (IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_EXECUTE))) continue;
         uint32_t lo = m->base + s[i].VirtualAddress, sz = s[i].Misc.VirtualSize;
-        static uint8_t keep[8192][5]; int n = 0;
-        for (int k = 0; k < g_nprow && n < 8192; k++) if (g_prow[k].mode == PM_REPLACE && g_prow[k].va - lo < sz && G8(g_prow[k].va) == 0xE9) memcpy(keep[n++], (void *)(uintptr_t)g_prow[k].va, 5);
-        int q = 0; static uint32_t kva[8192];
+        static uint8_t keep[16384][5]; int n = 0;
+        for (int k = 0; k < g_nprow && n < 16384; k++) if (g_prow[k].mode == PM_REPLACE && g_prow[k].va - lo < sz && G8(g_prow[k].va) == 0xE9) memcpy(keep[n++], (void *)(uintptr_t)g_prow[k].va, 5);
+        int q = 0; static uint32_t kva[16384];
         for (int k = 0; k < g_nprow && q < n; k++) if (g_prow[k].mode == PM_REPLACE && g_prow[k].va - lo < sz && G8(g_prow[k].va) == 0xE9) kva[q++] = g_prow[k].va;
         kept += fill(lo, sz);
         for (int k = 0; k < n; k++) memcpy((void *)(uintptr_t)kva[k], keep[k], 5);
@@ -105,8 +114,8 @@ void rh_sa_on_map(const rh_mod_t *m)
 }
 static void seal(void)
 {
-    static uint8_t keep[8192][6]; static uint32_t kva[8192]; int n = 0;
-    for (int i = 0; i < g_nprow && n < 8190; i++)
+    static uint8_t keep[16384][6]; static uint32_t kva[16384]; int n = 0;
+    for (int i = 0; i < g_nprow && n < 16380; i++)
         if (g_prow[i].mode == PM_REPLACE && G8(g_prow[i].va) == 0xE9) { kva[n] = g_prow[i].va; memcpy(keep[n++], (void *)(uintptr_t)g_prow[i].va, 5); }
     int rows = n;
     g_sealed = 1;

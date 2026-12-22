@@ -1029,8 +1029,8 @@ static void parse(int argc, char **argv)
         else if (!strcmp(a, "--tail")) O.tail = strtoul(ARG(), 0, 0);
         else if (!strcmp(a, "--hook")) O.hooks = ARG();
         else if (!strcmp(a, "--port")) O.port = ARG();
-        else if (!strcmp(a, "--standalone")) O.standalone = 1;
-        else if (!strcmp(a, "--standalone-all")) O.standalone = 2;
+        else if (!strcmp(a, "--standalone")) O.standalone |= 1;
+        else if (!strcmp(a, "--standalone-all")) O.standalone |= 2;
         else if (!strcmp(a, "--standalone-survey")) O.survey = 1;
         else if (!strcmp(a, "--sa-keep")) O.sa_keep = ARG();
         else if (!strcmp(a, "--survey-cap")) O.survey_cap = strtoul(ARG(), 0, 0);
