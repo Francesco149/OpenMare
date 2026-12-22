@@ -646,8 +646,17 @@ class Fn:
                             a = a[3]
                         to = T.T[p["t"]]["to"] if T.k(p["t"]) == "ptr" else -1
                         a = a[3] if a[0] == "ref" else a if a[0] == "var" and T.k(self.lv[a[3]]["t"]) == "arr" else None
+                        at = 0          # `(op_t *)&op.data.field`: the structure starts inside the local
+                        while a and a[0] in ("memref", "idx"):
+                            if a[0] == "memref":
+                                at += a[4] if T.k(a[3][2]) == "struct" else 0
+                            elif T.k(a[3][2]) == "arr" and a[4][0] == "num":
+                                at += a[4][3] * T.sz(a[2])
+                            else:
+                                break
+                            a = a[3]
                         if a and a[0] == "var" and T.k(to) in ("struct", "union"):
-                            room[a[3]] = max(room[a[3]], T.sz(to))
+                            room[a[3]] = max(room[a[3]], at + T.sz(to))
                 for c in n:
                     rooms(c)
         rooms(self.r["body"])
@@ -870,6 +879,8 @@ class Fn:
         self.globals[ea] = None
         g = db.G.get(ea)
         if g is None or g["code"] and ea not in db.IMP:
+            if not place and self.ty.k(ti) == "ptr" and self.ty.k(self.ty.T[ti]["to"]) == "func":
+                return (hex(ea), 16, ("i", 4, 1))       # a number that looks like an address in the code (days << 8, two words of a table): no function starts there
             self.issue("code address", hex(ea))
             return ("*(%s)%#x" % (self.pt(ti) if self.ty.k(ti) != "func" else "uint8_t *", ea), 14, self.ty.scalar(ti))
         gt = db.gt(ea) if hasattr(db, "gt") else g["t"]
