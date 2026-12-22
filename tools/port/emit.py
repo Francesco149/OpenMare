@@ -900,6 +900,14 @@ class Fn:
         return (s, 16 if v >= 0 else 14, INT)
 
     @staticmethod
+    def unescape(s):
+        if s[0] == "x":
+            return chr(int(s[1:], 16))
+        if s[0] in "01234567":
+            return chr(int(s, 8) & 255)
+        return {"n": "\n", "r": "\r", "t": "\t", "a": "\a", "b": "\b", "f": "\f", "v": "\v"}.get(s[0], s[0])
+
+    @staticmethod
     def round10(v):
         return v % 1000 == 0
 
@@ -965,7 +973,8 @@ class Fn:
             return self.fnum(e)
         if op == "str":
             self.issue("inline string")
-            return (json.dumps(e[3]), 16, ("p", 4, 1))
+            raw = re.sub(r"\\(x[0-9a-fA-F]{2}|[0-7]{1,3}|.)", lambda m: self.unescape(m[1]), e[3])      # the decompiler hands it over as C text
+            return ('"%s"' % "".join(c if " " <= c < "\x7f" and c not in '"\\?' else "\\%03o" % (ord(c) & 255) for c in raw), 16, ("p", 4, 1))
         if op == "obj":
             return self.glob(e[3], ti, place)
         if op == "cast":
