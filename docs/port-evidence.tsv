@@ -7209,7 +7209,7 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 638010	ui_tutorial_update_buttons	2														
 638080	ui_tutorial_load_save	0														
 638190	static_init_ui_tutorial	94								clean	4	c6f97c2994c9	2026-12-22 15:15			
-6381e0	lzss_compress	77														
+6381e0	lzss_compress	77	clean	2	1			416283e54609	2026-12-22 15:30	clean	1	416283e54609	2026-12-22 15:31			
 638274	lzss_emit_stored	0														
 6382a4	lzss_compress_init	77														
 638434	lzss_insert	77														

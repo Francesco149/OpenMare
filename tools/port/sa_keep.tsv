@@ -7,11 +7,6 @@ range	module	name	kind	proposal
 557914-557a00	p3	-	data	no code: the index table of a two-level switch, read by generated C; the product maps .text as data without the right to execute
 55acb4-55ad90	p3	-	data	no code: the index table of a two-level switch, read by generated C; the product maps .text as data without the right to execute
 62b810-62b860	p3	-	data	no code: the index table of a two-level switch, read by generated C; the product maps .text as data without the right to execute
-6381e0	p3	lzss_compress	hand	by hand as one unit: the LZSS packer of the save games (assembler, arguments in esi / eax / edx)
-6382a4	p3	lzss_compress_init	hand	by hand as one unit: the LZSS packer of the save games (assembler, arguments in esi / eax / edx)
-638434	p3	lzss_insert	hand	by hand as one unit: the LZSS packer of the save games (assembler, arguments in esi / eax / edx)
-6384d4	p3	lzss_next_token	hand	by hand as one unit: the LZSS packer of the save games (assembler, arguments in esi / eax / edx)
-638728	p3	lzss_write_bits	hand	by hand as one unit: the LZSS packer of the save games (assembler, arguments in esi / eax / edx)
 639bf6	p3	_srand	rhost	generated already: rhost replaces it itself (frame boundary, pinned seed, hash of addresses)
 639c28	p3	__ftol	machine	not needed: only retail machine code calls it; goes with the last function of this list
 63aae4	p3	_sqrt	hand	by hand, x87 inline: operands in st0 / registers
