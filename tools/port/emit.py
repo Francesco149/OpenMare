@@ -1417,9 +1417,36 @@ class Fn:
             return a[0] == "var" and a[3] not in self.written and a[3] not in self.esc and a[3] not in self.r["argidx"] and "reg" in self.lv[a[3]]
         return True
 
+    def dropped(self, e):
+        """a __stdcall through a vtable whose first argument is not the object: no COM method, the tree dropped ecx (retail joins two branches
+        that pushed the arguments, and loads ecx in both)"""
+        x = self.nocast(e[3])
+        if x[0] in ("helper", "obj") or not e[4] or self.lost(e):
+            return False
+        ft = e[3][2] if self.ty.k(e[3][2]) != "ptr" else self.ty.T[e[3][2]]["to"]
+        if self.ty.k(ft) != "func" or self.ty.T[ft]["cc"] & 0xf0 != 0x50:
+            return False
+        y = self.table_of(x)
+        if y is None:
+            return False
+        if y[0] == "var":
+            obs = [self.object_of(v) for v in self.sets_of.get(y[3], [])]
+        else:
+            obs = [self.object_of(y)]
+        if not obs or None in obs:
+            return False
+
+        def bare(n):
+            if not isinstance(n, list):
+                return n
+            if n and isinstance(n[0], str) and len(n) >= 3:
+                return bare(n[3]) if n[0] == "cast" else [n[0]] + [bare(c) for c in n[3:]]
+            return [bare(c) for c in n]
+        return bare(e[4][0]) not in [bare(o) for o in obs]
+
     def lost_objects(self):
         """vtables such a call has in a variable: the object is noted where the variable is set (`v = *X`)"""
-        self.objvar = {}
+        self.objvar, self.sets_of = {}, collections.defaultdict(list)
         want = set()
 
         def walk(n, f):
@@ -1428,8 +1455,13 @@ class Fn:
                 for c in n:
                     walk(c, f)
 
+        def assigned(n):
+            if len(n) >= 5 and n[0] == "asg" and n[3][0] == "var":
+                self.sets_of[n[3][3]].append(n[4])
+        walk(self.r["body"], assigned)
+
         def calls(n):
-            if len(n) >= 7 and n[0] == "call" and self.lost(n):
+            if len(n) >= 7 and n[0] == "call" and (self.lost(n) or self.dropped(n)):
                 y = self.table_of(n[3])
                 if y and y[0] == "var" and self.ty.k(self.lv[y[3]]["t"]) not in ("struct", "union", "arr"):
                     want.add(y[3])
@@ -1538,6 +1570,14 @@ class Fn:
         if params is not None:
             for i in range(len(args), len(params)):
                 out.append("0 /* not passed */")
+        if direct is None and f and self.dropped(e):
+            y = self.table_of(x)
+            o = None if y[0] == "var" else self.object_of(y)
+            if y[0] == "var" and self.objvar.get(y[3]) or o is not None and not self.has(o, self.WRITES):
+                fn = "((%s)%s)" % (ty.decl(f["ret"], "(THISCALL *)(%s)" % ", ".join(["void *"] + [ty.decl(t) for t in params])), fn)
+                out.insert(0, "(void *)%s" % ("ob%d" % y[3] if y[0] == "var" else self.p(self.e(o), 14)))
+            else:
+                self.issue("virtual call without an object", hex(e[1]))
         s = "%s(%s)" % (fn, ", ".join(out))
         rt = ty.scalar(f["ret"]) if f and f.get("ret", -1) >= 0 else nt
         if rt[0] == "v" and nt[0] not in ("v",):

@@ -15,7 +15,7 @@
 | … diverged | 3 | 246 | 0.0 % |
 | reached in shadow, never compared | 160 | 18,442 | 0.8 % |
 | clean under replace | 0 | 0 | 0.0 % |
-| passes in the emulator (lockstep) | 3508 | 207,928 | 9.4 % |
+| passes in the emulator (lockstep) | 3507 | 207,830 | 9.4 % |
 | mismatches in the emulator | 15 | 3,660 | 0.2 % |
 | unsupported by the emulator | 30 | 3,993 | 0.2 % |
 | named in kb/ | 5761 | 2,000,130 | 90.2 % |
@@ -24,7 +24,7 @@
 
 Coverage did not trap 833 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 1735, replace 0, emulator 3518.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 1735, replace 0, emulator 3519.
 
 No passing `corpus --check --port replace:all` batch is on record yet.
 
@@ -96,7 +96,7 @@ Counts of functions; KB = code bytes / 1000.
 | app_window | 12 | 81 | 81 | 0 | 35 | 8 | 8 | 0 | 0 | 48 | 53 | 53 | 0 |
 | gfx_font | 12 | 56 | 56 | 0 | 10 | 8 | 8 | 0 | 0 | 37 | 36 | 36 | 3 |
 | sound_effects | 2 | 18 | 18 | 0 | 9 | 6 | 6 | 0 | 0 | 18 | 14 | 14 | 0 |
-| ui_status_bar | 8 | 70 | 70 | 0 | 29 | 17 | 17 | 0 | 0 | 51 | 54 | 54 | 6 |
+| ui_status_bar | 8 | 70 | 70 | 0 | 29 | 17 | 17 | 0 | 0 | 50 | 54 | 54 | 6 |
 | ui_viper_button | 5 | 31 | 31 | 0 | 24 | 10 | 10 | 0 | 0 | 17 | 29 | 29 | 0 |
 | ui_viper_edit | 12 | 96 | 96 | 0 | 31 | 15 | 15 | 0 | 0 | 68 | 61 | 61 | 24 |
 | ui_viper_list | 17 | 95 | 95 | 0 | 10 | 8 | 8 | 0 | 0 | 54 | 46 | 46 | 14 |
