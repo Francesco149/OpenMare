@@ -328,7 +328,8 @@ class Fn:
         walk(self.r["body"], None)
         self.esc = esc
         # read, never assigned: only a callee can have set it, through the address of a local below it (an out structure with a hole in it)
-        written = set()
+        written = self.written = set()
+        self.fpuflags = []       # (address, register, variable): C0, C2, C3 as a float compare sets them
 
         def writes(n):
             if isinstance(n, list):
@@ -338,9 +339,29 @@ class Fn:
                         x = (x[4] or [None])[0] if x[0] == "call" else x[3]
                     if isinstance(x, list) and x and x[0] == "var":
                         written.add(x[3])
+                        if self.lv[x[3]].get("reg") in (181, 182, 183) and n[0] == "asg":
+                            self.fpuflags.append((n[1], self.lv[x[3]]["reg"], x[3]))
                 for c in n:
                     writes(c)
         writes(self.r["body"])
+        # a callee takes a bigger structure than the local declared at that place: what lies behind the local belongs to it
+        room = collections.Counter()
+
+        def rooms(n):
+            if isinstance(n, list):
+                if len(n) >= 7 and n[0] == "call" and n[3][0] != "helper":
+                    ft = self.db.F[n[3][3]].get("type", -1) if n[3][0] == "obj" and n[3][3] in self.db.F else n[6]
+                    ps = T.T[ft].get("args", []) if T.k(ft) == "func" else []
+                    for a, p in zip(n[4], ps):
+                        while a[0] == "cast":
+                            a = a[3]
+                        to = T.T[p["t"]]["to"] if T.k(p["t"]) == "ptr" else -1
+                        a = a[3] if a[0] == "ref" else a if a[0] == "var" and T.k(self.lv[a[3]]["t"]) == "arr" else None
+                        if a and a[0] == "var" and T.k(to) in ("struct", "union"):
+                            room[a[3]] = max(room[a[3]], T.sz(to))
+                for c in n:
+                    rooms(c)
+        rooms(self.r["body"])
         orphan = {i for i, v in enumerate(self.lv) if "stk" in v and not v.get("arg") and self.used[i] and i not in written and i not in esc}
         self.frame = {}          # var index -> "fr.name"
         self.clusters = []
@@ -351,14 +372,14 @@ class Fn:
             while k < len(group):
                 o, i = group[k]
                 big = T.k(self.lv[i]["t"]) in ("struct", "union") or (T.k(self.lv[i]["t"]) == "arr" and T.sz(self.lv[i]["t"]) >= 64)
-                if i not in esc or big:
+                if i not in esc or big and room[i] <= self.size(i):
                     k += 1
                     continue
-                run, end = [(o, i)], o + max(self.size(i), 1)
+                run, end = [(o, i)], o + max(self.size(i), 1, room[i])
                 j = k + 1
                 while j < len(group) and group[j][0] <= end + 3:
                     run.append(group[j])
-                    end = max(end, group[j][0] + max(self.size(group[j][1]), 1))
+                    end = max(end, group[j][0] + max(self.size(group[j][1]), 1, room[group[j][1]]))
                     j += 1
                 m = j
                 while m < len(group) and group[m][1] not in esc:
@@ -372,7 +393,7 @@ class Fn:
                 while b >= 0 and group[b][0] + self.size(group[b][1]) > o and group[b][1] not in taken:
                     run.insert(0, group[b])
                     b -= 1
-                if len(run) > 1:
+                if len(run) > 1 or end > o + max(self.size(i), 1):
                     taken |= {x[1] for x in run}
                     self.clusters.append((run, end, isarg))
                 k = j
@@ -411,6 +432,8 @@ class Fn:
         if n[0] == "i" and t[2][0] == "i" and n[1] >= 4 and (t[2][1], t[2][2]) != (n[1], n[2]):
             if t[2][1] < 4 and n[1] == 4:      # promoted by C as retail extended it
                 return t
+            return self.coerce(e, n, t)
+        if n[0] == "i" and n[1] < 4 and t[2] == ("i", n[1], 1 - n[2]):      # the node reads the variable with the other sign than it is declared
             return self.coerce(e, n, t)
         return t
 
@@ -577,6 +600,8 @@ class Fn:
                     return (self.var(i), 16, ("a", 4, 1))
                 return ("(%s)&%s" % (ty.decl(ti), self.var(i)), 14, nt)
             t = ty.scalar(self.lv[i]["t"])
+            if self.lv[i].get("reg") == 40 and self.lv[i]["w"] == 2 and i not in self.written:
+                return (self.fpusw(ea), 16, ("i", 2, 1))
             if not ty.same(ti, self.lv[i]["t"]) and ti >= 0 and ty.k(ti) != "arr" and ty.sz(ti) != ty.sz(self.lv[i]["t"]):
                 return ("*(%s)&%s" % (self.pt(ti), self.var(i)), 14, nt)
             return (self.var(i), 16, t)
@@ -654,6 +679,20 @@ class Fn:
             return (cid(e[3]), 16, INT)
         self.issue("op", op)
         return ("/* ? %s */ 0" % op, 16, INT)
+
+    def fpusw(self, ea):
+        """the x87 status word, which the tree reads as a variable nobody sets when code stands between the compare and `fnstsw`:
+        built from the flags the last compare before it did set"""
+        f = {}
+        for a, reg, v in sorted(self.fpuflags):
+            if a and a <= ea:
+                f[reg] = (a, v)
+        last = max([a for a, _ in f.values()] or [0])
+        f = {reg: self.var(v) for reg, (a, v) in f.items() if last - a < 16}
+        if not f:
+            self.issue("x87 flags lost", hex(ea))
+            return "0"
+        return "X87_SW(%s, %s, %s)" % (f.get(181, "0"), f.get(182, "0"), f.get(183, "0"))
 
     def pt(self, ti):
         """the type `pointer to ti`"""
@@ -1252,6 +1291,8 @@ class Fn:
                     L.append("        uint8_t pad%d[%d];" % (i, o - at))
                 L.append("        %s;" % d)
                 at = o + max(self.size(i), 1)
+        if not isarg and end > max(o + max(self.size(i), 1) for o, i in run):
+            L.append("        struct PACKED { uint8_t pad_end[%d]; };" % (end - base) if overlap else "        uint8_t pad_end[%d];" % (end - at))
         init = ""
         if isarg:
             init = " = { %s }" % ", ".join((("{ .%s = " if overlap else ".%s = ") % self.vn[i]) + self.vn[i] + "_" + (" }" if overlap else "") for o, i in run)

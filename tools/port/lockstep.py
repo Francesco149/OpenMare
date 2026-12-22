@@ -35,9 +35,9 @@ CFLAGS = ("-std=gnu11 -O2 -fwrapv -fno-strict-aliasing -fno-delete-null-pointer-
           "-frounding-math -fno-omit-frame-pointer -Wno-int-conversion").split()
 # what makes interception reliable: a section per function, no call turned into a loop, no knowledge about a callee's body (noipa, below)
 XFLAGS = "-w -ffunction-sections -fdata-sections -fno-optimize-sibling-calls -fno-asynchronous-unwind-tables -fmax-errors=0".split()
-PORT_BASE = 0x60000000
-NATIVE = re.compile(r"^_*(ftol|allmul|alldiv|aulldiv|allrem|aullrem|allshl|allshr|aullshr|alloca_probe|chkstk|EH_prolog)$")
-STRFN = re.compile(r"^_*(memcpy|memmove|memset|memcmp|strlen|strcpy|strcat|strcmp|strncpy|strncmp|strncat|strchr|strrchr|strstr)$")
+PORT_BASE = 0x6b3d0000
+NATIVE = re.compile(r"^_*(ftol|allmul|alldiv|aulldiv|allrem|aullrem|allshl|allshr|aullshr|alloca_probe|chkstk|EH_prolog|LeadUp\d|LeadDown\d|CopyUp\d?|CopyDown\d?|UnwindUp\d|UnwindDown\d|CopyUnwind\w+|TrailUp\d|TrailDown\d)(_\d+)?$")
+STRFN = re.compile(r"^_*(memcpy|memmove|memset|memcmp|strlen|strcpy|strcat|strcmp|strncpy|strncmp|strncat|strchr|strrchr|strstr)(_\d+)?$")
 
 
 def sh(*a, **k):
@@ -192,6 +192,11 @@ def meta():
         ch.sort(key=lambda c: c[0] != va)
         funcs[va] = {"name": r["name"], "chunks": ch, "proto": p}
         L.append("F %x %d %s %s %s" % (va, len(ch), " ".join("%x %x" % tuple(c) for c in ch), pstr(p), r["name"].replace(" ", "_")))
+        lv = r.get("lvars", [])
+        a0 = [lv[i]["stk"] for i in r.get("argidx", []) if "stk" in lv[i]]
+        if a0:
+            w = ["%d %d" % (v["stk"] - a0[0] + 4, max(T[v["t"]]["sz"] if v["t"] >= 0 else 0, v["w"])) for v in lv if "stk" in v and v["n"] != "retaddr"]
+            L.append("V %x %s" % (va, " ".join(w[:64])))
         if NATIVE.match(r["name"]) or STRFN.match(r["name"]):      # run for real on both sides, not logged
             for c in ch:
                 L.append("N %x %x" % tuple(c))
@@ -222,7 +227,7 @@ def meta():
         if img[o:o + 2] == b"\xff\x25":
             t = struct.unpack_from("<I", img, o + 2)[0]
             if t in slots:
-                L.append("T %x %x" % (va, 0x70000000 + 16 * slots[t]))
+                L.append("T %x %x" % (va, 0x73c50000 + 16 * slots[t]))
     open(os.path.join(W, "meta.txt"), "w").write("\n".join(L) + "\n")
     rb = {va: hashlib.sha1(b"".join(bytes(img[a - 0x400000:b - 0x400000]) for a, b in f["chunks"])).hexdigest()[:16] for va, f in funcs.items()}
     i = {"key": key, "funcs": funcs, "bytes": rb, "sites": sites}
@@ -462,7 +467,7 @@ def engine():
 
 
 # ---------------------------------------------------------------------------------------------------------------- running
-def drive(image, vas, j, runs=None, progress=True, timeout=120):
+def drive(image, vas, j, runs=None, progress=True, timeout=60, save=None):
     """j engines, each fed one address at a time; an engine that dies or hangs is replaced and its function marked"""
     b, _ = engine()
     q, res, lock, t0, again = collections.deque(vas), {}, threading.Lock(), time.time(), set()
@@ -505,6 +510,8 @@ def drive(image, vas, j, runs=None, progress=True, timeout=120):
                 if progress and len(res) % 250 == 0:
                     c = collections.Counter(x["verdict"] for x in res.values())
                     print("%5d / %d  %4.0f s  %s" % (len(res), len(vas), time.time() - t0, dict(c)), flush=True)
+                    if save and len(res) % 1000 == 0:
+                        save(dict(res))
         if p:
             p.stdin.close()
             p.wait()
@@ -518,11 +525,10 @@ def modmap(src):
     return {va: m for m, (_, fl) in src.mods.items() for va, _t in fl}
 
 
-def merge(res, info, src):
+def merge(res, info, src, ek):
     """results.tsv = everything known, one row per function"""
     ep = os.path.join(W, "evidence.json")
     ev = json.load(open(ep)) if os.path.exists(ep) else {}
-    ek = engine()[1]
     ev = {k: r for k, r in ev.items() if ek in r.get("key", "") and int(k, 16) in src.where}      # what an older engine said is not evidence
     ev.update({"%x" % va: r for va, r in res.items()})
     json.dump(ev, open(ep + ".tmp", "w"))
@@ -582,7 +588,11 @@ def cmd_run(a):
             print("%d functions compiled and linked in %.0f s (%d do not compile); %d to run" % (len(L), time.time() - t0, len(bad), len(todo)), flush=True)
         # the big ones first, so that the last minutes are not one engine's
         todo.sort(key=lambda v: -sum(b - c for c, b in info["funcs"].get(v, {"chunks": []})["chunks"]))
-        res = drive(image, [v for v in todo if v not in bad], a.j, a.runs)
+        def save(rs):
+            for v, x in rs.items():
+                x["key"] = keys[v]
+            merge(rs, info, src, ek)
+        res = drive(image, [v for v in todo if v not in bad], a.j, a.runs, save=save)
         for v in todo:
             if v in bad:
                 res[v] = {"va": v, "verdict": "unsupported", "why": "does not compile: " + bad[v]}
@@ -593,7 +603,7 @@ def cmd_run(a):
         if units and units[0][0].startswith("quick"):
             for f in os.listdir(os.path.join(W, "obj")):
                 f.startswith(units[0][0]) and os.remove(os.path.join(W, "obj", f))
-    ev = merge(res, info, src)
+    ev = merge(res, info, src, ek)
     if len(vas) <= 40:
         for v in vas:
             r = ev["%x" % v]
