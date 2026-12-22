@@ -5,6 +5,7 @@
   → $OPENMARE_IDA_LOCAL/<target>/pops.tsv       site, pop, how, slot     every call site (om_ctree.py `pops=` pins them)
     $OPENMARE_IDA_LOCAL/<target>/purge.tsv      function, bytes its `retn` pops
     $OPENMARE_IDA_LOCAL/<target>/funcs.tsv      the functions: entry, popped bytes, the runs of code reached (om_ctree.py `funcs=` makes IDA's list this one)
+    $OPENMARE_IDA_LOCAL/<target>/thunkargs.tsv  `jmp [slot]` thunks: dwords their callers push (kb_ida.py: prototypes of the renderer's thunks)
     $OPENMARE_IDA_LOCAL/<target>/spsolve.tsv    functions whose stack does not come out even, and why
 
 A callee cleans its arguments (`retn N`), so the caller's stack depth after a call through a pointer is not in the caller's code.  Each such
@@ -267,6 +268,7 @@ class World:
         self.slots = self.renderer_slots() if target == "p3" else {}
         self.vt_scan()
         self.tables, self.btables = set(), set()
+        self.after = set()           # behind a call that does not come back: the next function may start there, unaligned
         self.ptrs = collections.Counter()
         for a, z, ro, rs, nm, fl in self.pe.secs:
             if not fl & 0x20000000 and rs and nm != ".rsrc":
@@ -385,6 +387,8 @@ class Func:
         self.visited = {}
         self.uninit = set()
         self.imms = set()
+        self.slot = []
+        self.pushed = {}        # call site → (direct target, pushes since the call before it)
         self.run()
 
     def run(self):
@@ -546,6 +550,8 @@ class Func:
             if ops[0][0] == "m" and ops[0][1] and ops[0][2] is None and w.jtable(ops[0][4], self.va) and not w.pe.incode(0):
                 return sp, regs, stk, [None] + sorted(set(w.jtable(ops[0][4], self.va)))
             p = self.pop_of(t, at)
+            if t[0] == "ptr":
+                self.slot.append(t[1])
             self.eq.append((sp, "jmp out %x" % at))
             self.tails.append((at, p if p is None else ("pop", p)))
             if p is None:
@@ -701,12 +707,14 @@ class Func:
                 return sp.add(-16), regs, stk, [nx]
             if NORET.search(n):
                 self.calls[at] = w.purge.get(t[1], 0)
+                w.after.add(nx)
                 return None
         if t[0] == "ptr" and t[1] in w.pe.imports and NORET.search(w.pe.imports[t[1]][1]):
             self.calls[at] = import_pop(*w.pe.imports[t[1]]) or 0
             return None
         p = self.pop_of(t, at)
         self.calls[at] = p
+        self.pushed[at] = (t[1] if t[0] == "va" else None, regs["#"][1] if "#" in regs else -1)
         ind = o[0] != "i"
         if ind or p is None:
             d = self.site(at, t, regs, stk, sp)
@@ -852,6 +860,10 @@ class Solve:
             w.F |= new
             if not new:
                 break
+        self.purges()
+
+    def purges(self):
+        w = self.w
         tail = {}
         for va, f in self.R.items():
             if len(f.rets) == 1:
@@ -941,11 +953,12 @@ class Solve:
                 vis[t - lo:e - lo] = b"\1" * (e - t)
             text = w.pe.rd(lo, hi - lo)
             starts = [m.end() for m in re.finditer(rb"(?:^|\x90|\xcc|\xc3|\xc2..|\x00)(?=[^\x90\xcc\x00])", text, re.S)]
+            starts = sorted(set(starts) | {v - lo for v in w.after if lo <= v < hi and text[v - lo] in (0x55, 0x56, 0x53, 0x57, 0x8b, 0xb8, 0x6a, 0x83, 0x51)})
             for o in starts:
                 v = lo + o
                 if o + 16 > len(text) or vis[o] or v in w.F or v in self.out or w.pe.incode(w.pe.dw(v)) or w.istable(v):
                     continue
-                if v & 15 and (vis[o - 1] or set(text[(o & ~3) - 4 + (o & 3 > 0) * 0:o]) - {0x90, 0xcc}):
+                if v & 15 and v not in w.after and (vis[o - 1] or set(text[(o & ~3) - 4 + (o & 3 > 0) * 0:o]) - {0x90, 0xcc}):
                     continue
                 f = Func(w, v)
                 E = equations(w, f)
@@ -963,6 +976,8 @@ class Solve:
                 w.F.add(va)
                 self.R[va] = Func(w, va)
                 self.new[va] = "called"
+
+        self.purges()
 
     def extents(self, f):
         """[start, end) runs of the instructions reached"""
@@ -1170,11 +1185,59 @@ class Solve:
             beam = keep
         return beam[0][1] if beam else None
 
+    def tailpops(self):
+        """a function that ends in `jmp [method]` pops what the method pops: what its callers' equations say, else the evidence for the slot"""
+        w = self.w
+        by = collections.defaultdict(collections.Counter)
+        for f in self.R.values():
+            for at, (t, n) in f.pushed.items():
+                if t is not None and at in self.A:
+                    by[t][self.A[at]] += 1
+        n = 0
+        for va, f in self.R.items():
+            if w.purge.get(va) is not None or f.rets or not f.tails:
+                continue
+            p = None
+            slots = {w.purge[w.vt[s][k]] for s, k in w.inv.get(va, ()) if w.purge.get(w.vt[s][k]) is not None}
+            if len(by[va]) == 1:
+                p, how = next(iter(by[va])), "callers"
+            else:
+                for at, d in f.sites.items():
+                    if d.get("tail"):
+                        c, sure = self.weigh(va, dict(d, n=-1, out=40))
+                        best = max(c, key=lambda q: c[q])
+                        if any(c.values()):
+                            p, how = best, "slot, sure" if sure == best else "slot"
+            if p is not None:
+                w.purge[va] = p
+                self.tailhow[va] = how
+                n += 1
+        return n
+
     def all(self):
-        self.walk()
-        self.votes()
+        self.tailhow = {}
+        for rnd in range(3):
+            self.walk()
+            self.votes()
+            if not self.tailpops():
+                break
         self.choose()
         return self
+
+    def thunk_args(self):
+        """`jmp [slot]` with cdecl callees: the arguments every caller pushes (all call sites agree) → dwords"""
+        out = {}
+        c = collections.defaultdict(collections.Counter)
+        for f in self.R.values():
+            for at, (t, n) in f.pushed.items():
+                if t is not None and n >= 0:
+                    c[t][n] += 1
+        for va, f in self.R.items():
+            # also behind instructions that rearrange the arguments in place
+            t = f.sites and [d["t"][1] for d in f.sites.values() if d.get("tail") and d["t"][0] == "ptr"] or f.slot
+            if len(f.tails) == 1 and not f.rets and not f.calls and len(f.visited) < 24 and t:
+                out[va] = (min(c[va]) if c[va] else "?", len(c[va]) == 1, sum(c[va].values()), t[0])
+        return out
 
 
 def main():
@@ -1248,6 +1311,8 @@ def main():
         return
     print("%s: %d functions, call sites through pointers: %s" % (a.target, len(S.R), dict(cnt.most_common())))
     B = [(va, f) for va, f in S.R.items() if S.bad.get(va) or f.notes]
+    print("popped bytes of functions that end in a jump through a pointer:", " ".join("%x=%d(%s)" % (va, w.purge[va], h) for va, h in sorted(S.tailhow.items())))
+    print("no popped bytes known:", " ".join("%x" % va for va in sorted(S.R) if w.purge.get(va) is None))
     print("functions that do not come out even, or were not followed: %d; imports without a known count: %s" % (len(B), dict(w.unkimp.most_common(12))))
     if a.dry:
         for va, f in B[:60]:
@@ -1258,7 +1323,9 @@ def main():
     with open(os.path.join(d, "pops.tsv"), "w") as o:
         o.write("site\tpop\thow\tshape\n" + "".join("%x\t%s\t%s\t%s\n" % r for r in sorted(rows)))
     with open(os.path.join(d, "funcs.tsv"), "w") as o:
-        o.write("va\tpop\textents\n" + "".join("%x\t%s\t%s\n" % (va, w.purge.get(va, "?"), ",".join("%x-%x" % tuple(e) for e in S.extents(f))) for va, f in sorted(S.R.items())))
+        o.write("va\tpop\textents\n" + "".join("%x\t%s\t%s\n" % (va, w.purge.get(va, 0 if va in S.dead else "?"), ",".join("%x-%x" % tuple(e) for e in S.extents(f))) for va, f in sorted(S.R.items())))
+    with open(os.path.join(d, "thunkargs.tsv"), "w") as o:
+        o.write("va\targs\tall agree\tsites\tslot\n" + "".join("%x\t%s\t%d\t%d\t%x\n" % ((va,) + q) for va, q in sorted(S.thunk_args().items())))
     with open(os.path.join(d, "purge.tsv"), "w") as o:
         o.write("va\tpop\n" + "".join("%x\t%s\n" % (va, w.purge.get(va, "?")) for va in sorted(S.R)))
     with open(os.path.join(d, "spsolve.tsv"), "w") as o:

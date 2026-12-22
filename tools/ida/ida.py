@@ -188,6 +188,8 @@ def main():
             if os.path.exists(ru):
                 scp_to(ru, IN + "\\retuse.%s.tsv" % t)
                 opts.append("retuse=%s\\retuse.%s.tsv" % (IN, t))
+            if a.fresh:
+                opts.append("fresh=1")
             opts += a.opt or []
             print("[%s] %s" % ctree_one(t, opts, a.fresh, a.db))
             print(open(os.path.join(LOCAL, t, "ctree_log.txt")).read()[-1500:])

@@ -619,6 +619,20 @@ if O.get("retuse"):
             RESULT.add(int(c[0], 16))
 
 
+def forget_guesses():
+    """prototypes an earlier export guessed and saved with the database (a caller of 5020ba0 made it variadic, and then no caller could be
+    decompiled): only the library's, the knowledge base's and what a mangled name says stay"""
+    n = 0
+    for ea in idautils.Functions():
+        f = ida_funcs.get_func(ea)
+        t = ida_typeinf.tinfo_t()
+        if ea in PINNED or f.flags & LIB or not ida_name.get_name(ea).startswith(("sub_", "unknown")) or not ida_nalt.get_tinfo(t, ea):
+            continue
+        ida_nalt.del_tinfo(ea)
+        n += 1
+    return n
+
+
 def pin_pass(tag):
     n = changed = failed = 0
     for ea in order():
@@ -658,6 +672,8 @@ def pin_pass(tag):
     return changed
 
 
+if not O.get("nopin") and O.get("fresh"):
+    log("guessed prototypes dropped:", forget_guesses())
 if not O.get("nopin"):
     for p in range(int(O.get("pins", 3))):
         if pin_pass("pin%d" % p) < 20:
