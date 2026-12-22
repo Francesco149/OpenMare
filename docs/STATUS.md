@@ -22,7 +22,7 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 | reached in shadow, never compared | 160 | 18,442 | 0.8 % |
 | clean under replace | 0 | 0 | 0.0 % |
 | passes in the emulator (lockstep) | 3508 | 207,928 | 9.4 % |
-| mismatches in the emulator | 16 | 4,150 | 0.2 % |
+| mismatches in the emulator | 15 | 3,660 | 0.2 % |
 | unsupported by the emulator | 30 | 3,993 | 0.2 % |
 | named in kb/ | 5761 | 2,000,130 | 90.2 % |
 | with a doc line | 5761 | 2,000,130 | 90.2 % |
@@ -30,7 +30,7 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 
 Coverage did not trap 833 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 1735, replace 0, emulator 3517.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 1735, replace 0, emulator 3518.
 
 No passing `corpus --check --port replace:all` batch is on record yet.
 
