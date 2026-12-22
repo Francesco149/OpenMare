@@ -384,6 +384,10 @@ brown arrow at (93,850) (a left click deselects). Dialog "start expedition" (`pa
 
 After `rd pilot` the view is often another town: F8 → minimap 1124,208 (Lübeck) before town-hall coordinates.
 
+| Town gate during a siege | "The town is being besieged by mercenaries."; Attack 1150,484 · Surrender 506 · Buy freedom 528. Attack → "Order an attack" 497,736. Buy freedom: + 578,697 (1,000 / click), confirm 497,737; accepted from a seeded sum in [10·pop, 15·pop) (33,000 at pop 2,251); under half of it the talks end and the assault goes on |
+| Town gate building in a town view | click the gatehouse itself (390,420 in the view after minimap 1170,150; 390,540 when soldiers stand before it) |
+| Pitch shoot ("Arm town gate") | the ghost stays dark and sits above-left of the pointer: click about 40 px BELOW the green strip at the gate |
+
 ## Alderman's office, Hanse Day, weapon smith gate (probe wave 19, 2026-11-17: rd-alderman-powers, rd-pirate-hideout)
 
 - Town hall (Lübeck view 870,360) → Alderman's office 1150,563. Main page "Meetings" (text 335,474); **Tasks / Meetings
@@ -398,3 +402,30 @@ After `rd pilot` the view is often another town: F8 → minimap 1124,208 (Lübec
   site (open-sea clicks land a few units off). Tab cannot select a convoy: click the lead's sprite; with a member
   selected a right-click asks "Should the ship X leave the convoy?". Battle popup → Steer manually 477,593, Select all
   1042,285, Ins = capture.
+
+## Multiplayer screens (rd sweep-multiplayer, 2026-12-22; 800x600 menus, `cg:`)
+
+| screen | controls |
+|---|---|
+| main menu → Multiplayer | 295,323 |
+| Multiplayer mode | connection: Hotseat 198,446 · Network 198,488 · Internet 198,530; Create 575,135 · Join 575,185 · Load 575,235 (greyed until a connection is picked; Join not for hot seat); Back 572,561 |
+| Game settings (create) | names 625,126 / 625,152; World map 625,233 (list: Standard Map, **Standard24**; row 450,147+20k, Load 670,543); Home town 625,263 (map, left-click a town); Details 625,405; OK 688,561 |
+| Lobby | slot markers 381,113+28k (hot seat: selects the slot to edit; net host: open / not available); First name 215,406; Name 214,433 (click, `k:end (k:back .2)x14`; `t:` loses capitals: `kd:shift k:x ku:shift`); gender arrows 130 / 250,474; Home town 190,511; Use 190,561; Delete 575,388 (Yes 302,353); Start 656,561; chat box 570,520 (net) |
+| Lobby from a save | "Trader list" at Use's place (rows 250,189+20k, scroll 649,197 / 649,401, OK 568,469) |
+| Load game (multiplayer) | rows 450,147+20k, Load 670,543 |
+
+In game (1280x1024): **End turn** = toolbar 1085,285; the "next player" card's X is 583,593; Enter opens the chat line
+(bottom left), Enter sends; gear → Load game is greyed. Competition building (Luebeck, centre view) 260,310; "Send
+offer" 498,590; Offer 398,511; picker rows x 875, y 496 (Gold), then goods / ships; price + 492,571, amount + 630,511;
+letter buttons Accept 465,705 · Reject 562,705 · Take back 518,688. Money lender shares: menu 1150,526 (buy) / 553
+(sell), rows 400,544 / 596, button 494,738.
+
+## Barn, construction buttons, route editor, hiring (rd-builder-tycoon)
+
+| what | where |
+|---|---|
+| Construction > City buildings | rows y 408..518: Road, Well, Mint, School, Hospital, Chapel; a built Mint leaves the list and the rows move up. Road / Well are BUTTONS in their panel ("build street" / "build well" 1150,550), no tile. Hospital / Chapel: "cannot be built inside of the first town walls" |
+| Barn (parch_vt 0x67a1a0) | Cologne 465,745 · Bremen 465,750 (the view on entering the town); Land trade 1150,484 |
+| Land trade window | this office -> the other town; rows y 353 + 19k (trade order), `>` x 555; quantity 1/5/50/Max 438/470/505/547 at y 742; Continue 497,766; guard level −/+; Despatch 571,766; X 690,775. Carts take 100 barrels; 500 gold, ~5 days |
+| Route panel | Select town 1087,471+20k; town list x 880, rows y 345 + 17k (alphabetical, "none" last); Goods 1184,471+20k; editor action x 426 y 331+20k (buy, sell, from office, to office), Max 488,771 (the row clicked last), X 665,771; File 1160,451 -> name field, Save 921,575, X 1030,575 |
+| Tavern | Gdansk 320,760 · Stettin 700,460 · Torun 270,470 (views on entering) |
