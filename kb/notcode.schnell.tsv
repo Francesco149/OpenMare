@@ -1,2 +1,3 @@
 va	why
 100c7600	middle of `mov eax, imm32` of an exception handler (0x100c75fd)
+100c8690	middle of an exception handler's stub (0x100c869b)

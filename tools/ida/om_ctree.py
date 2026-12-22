@@ -127,14 +127,18 @@ def patch_idioms():
     lo, hi = text_seg()
     ea = lo
     while ea < hi:
-        if ida_bytes.is_code(ida_bytes.get_flags(ea)) and ida_bytes.get_word(ea) == 0x048b and ida_bytes.get_word(ea + 7) == 0xe0ff and ida_bytes.get_byte(ea + 2) == 0x85:
-            # mov eax, [eax*4+T] / jmp eax (Intel's compiler): written as `jmp [eax*4+T]` IDA sees the switch
+        if ida_bytes.is_code(ida_bytes.get_flags(ea)) and ida_bytes.get_byte(ea) == 0x8b and ida_bytes.get_byte(ea + 1) & 0xc7 == 4 \
+                and ida_bytes.get_byte(ea + 2) & 0xc7 == 0x85 and ida_bytes.get_word(ea + 7) == 0xe0ff | (ida_bytes.get_byte(ea + 1) >> 3 & 7) << 8:
+            # mov r, [x*4+T] / jmp r (Intel's compiler): written as `jmp [eax*4+T]` IDA sees the switch
             t = ida_bytes.get_bytes(ea + 3, 4)
-            ida_bytes.patch_bytes(ea, b"\xff\x24\x85" + t + b"\x66\x90")
+            sib = ida_bytes.get_byte(ea + 2)
+            ida_bytes.patch_bytes(ea, bytes((0xff, 0x24, sib)) + t + b"\x66\x90")
             ida_bytes.del_items(ea, ida_bytes.DELIT_SIMPLE, 9)
             idc.create_insn(ea)
             T0 = int.from_bytes(t, "little")
-            low = 0 if lo <= ida_bytes.get_dword(T0) < hi else 1         # the index starts at 1: the first entry is another object's
+            if not lo <= ida_bytes.get_dword(T0) < hi and lo <= ida_bytes.get_dword(T0 + 4) < hi:      # the index starts at 1, entry 0 is empty:
+                ida_bytes.patch_dword(T0, ida_bytes.get_dword(T0 + 4))                                 # any case will do, it is never taken
+            low = 0
             k = low
             while lo <= ida_bytes.get_dword(T0 + 4 * k) < hi and k < 512:
                 k += 1
@@ -142,7 +146,7 @@ def patch_idioms():
             si.flags |= ida_nalt.SWI_JMP32 if hasattr(ida_nalt, "SWI_JMP32") else 0
             si.set_jtable_element_size(4)
             si.jumps, si.ncases, si.lowcase, si.startea = T0 + 4 * low, k - low, low, ea
-            si.set_expr(0, ida_ua.dt_dword)
+            si.set_expr(sib >> 3 & 7, ida_ua.dt_dword)
             ida_nalt.set_switch_info(ea, si)
             idaapi.create_switch_table(ea, si)
             n += 1

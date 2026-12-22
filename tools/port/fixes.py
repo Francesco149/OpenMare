@@ -16,6 +16,20 @@ FIXES = {
         (r"\(v37 \| v38\) != 0", "!(lpMemb > v48)", None)]),
     0x52a9e0: (FLAGS, [(r"\(v7 \| v8\) != 0", "yard_quality < 8.0f", None)]),
     0x52b670: (FLAGS, [(r"\(v33 \| v34\) != 0", "yard_quality < 8.0f", None)]),
+    0x5143970: ("AIM.dll 0x10003970, jump tables 0x1001c2a4, 0x1001c280, 0x1001c21c: their last cases are an abort() for the tree", [
+        (r"(case 8:\s+(f_514c4c0\(a1\);)\s+return 1;\s+case 9:\s+case 10:\s+case 11:\s+case 12:\s+)abort\(\);", r"\1\2 return 1;"),
+        (r"(case 9:\s+(f_514c410\(a1\);)\s+return 1;\s+case 10:\s+case 11:\s+case 12:\s+)abort\(\);", r"\1\2 return 1;"),
+        (r"case 15:\s+case 16:\s+case 17:\s+abort\(\);", """case 15:
+            case 17:
+                if (a1[21] != 4) {
+                    goto LABEL_52;
+                }
+                if (a1[5] == 15) {
+                    f_514b580(a1);
+                } else {
+                    f_514b5f0(a1);
+                }
+                return 1;""")]),
     0x53d6d0: ("`mov edx, [edx+ebp*4+124h]`: the town's stock is indexed with the weapon; the tree has the weight, which takes the same register one line on", [
         (r"(v13 = v6->storage\.ship_weapons)\[v12\]", r"\1[v11]")]),
     0x58f360: ("`lea ebp, [esp+1Ch]; sub ebp, ecx`: the third argument's bytes are counted from the second argument, the tree lost the subtraction", [
