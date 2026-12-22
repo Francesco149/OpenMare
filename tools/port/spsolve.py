@@ -542,7 +542,7 @@ class Func:
                     frm = at
 
     heads = frozenset()
-    frame0 = None
+    frame0 = framed = None
 
     def operand(self, o, regs, sp, at):
         if o[0] == "r":
@@ -585,7 +585,7 @@ class Func:
             sp = sp.add(-4)
             stk = dict(stk)
             stk[sp] = v
-            if "#L" in regs and not (v[0] == "init" and (v[1] in SAVED or v[1] == "ecx" and at < self.va + 6)):
+            if "#L" in regs and not (v[0] == "init" and (v[1] in SAVED or v[1] == "ecx" and (at < self.va + 6 or at == self.framed))):
                 regs["#L"] = ("L", regs["#L"][1] | {sp})
             if v[0] == "init" and v[1] in SAVED and ops[0][0] == "r":
                 self.saved[v[1]].add(sp)
@@ -683,7 +683,9 @@ class Func:
         if mn in ("int3", "hlt", "ud2"):
             return None
         if "#L" in regs and mn in ("fst", "fstp", "fistp", "mov") and ops[0][0] == "m" and ops[0][1] == "esp" and not ops[0][2] and ops[0][4] == 0 and not ops[0][5]:
-            regs["#L"] = ("L", regs["#L"][1] | {sp.add(j) for j in range(0, max(ops[0][6], 4), 4)})       # the room of the call before is used again
+            room = {sp.add(j) for j in range(0, max(ops[0][6], 4), 4)}
+            if room <= (regs["#D"][1] if "#D" in regs else frozenset()):       # the room of the call before is used again (a local at [esp] is none)
+                regs["#L"] = ("L", regs["#L"][1] | room)
         # everything else: values of registers
         if mn == "mov" and ops[0][0] == "r":
             r, full = ops[0][1], ops[0][2]
@@ -701,7 +703,9 @@ class Func:
                 regs[full] = ("?", at)
             return sp, regs, stk, [nx]
         if mn == "mov" and ops[0][0] == "m" and ops[0][5] and ops[1][0] == "r" and ops[1][1] == "esp":      # mov fs:[0], esp: what lies there is the frame's
-            self.frame0 = sp
+            self.frame0, self.framed = sp, nx
+            if "#L" in regs:
+                regs["#L"] = ("L", frozenset())         # the frame's own, no arguments
             return sp, regs, stk, [nx]
         if mn == "mov" and ops[0][0] == "m":
             a = self.operand(ops[0], regs, sp, at)
@@ -815,7 +819,7 @@ class Func:
             i = self.w.ins(at)
             if not i or i[0].startswith(("j", "call", "ret", "push", "pop")):
                 return False
-            if i[0].startswith(("fst", "mov", "fist")) and i[1] and i[1][0][0] == "m" and i[1][0][1] == "esp" and not i[1][0][2] and i[1][0][4] == 0 \
+            if i[0].startswith(("fst", "fist")) and i[1] and i[1][0][0] == "m" and i[1][0][1] == "esp" and not i[1][0][2] and i[1][0][4] == 0 \
                     or i[0] == "mov" and i[1][1][:2] == ("r", "esp"):
                 return True
             at = i[2]
@@ -855,7 +859,9 @@ class Func:
         if k is None:
             p = self.pop_of(t, at)
             k = p if p else min(n, 4 * max(regs["#"][1] if "#" in regs else 0, 0))
-        regs["#L"] = ("L", frozenset(x for x in L if not (x.u == sp.u and x.c < sp.c + k)))
+        gone = frozenset(x for x in L if x.u == sp.u and x.c < sp.c + k)
+        regs["#L"] = ("L", L - gone)
+        regs["#D"] = ("D", (regs["#D"][1] if "#D" in regs else frozenset()) | gone)       # arguments once, room now
 
     def call(self, at, o, sp, regs, stk, nx):
         w = self.w

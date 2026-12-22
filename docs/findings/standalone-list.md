@@ -3,8 +3,10 @@
 `rhost.py standalone --all` fills every code section of the exe, the SGL (`ddraw_Dll.dll`), Archiver, AIM and VTO with INT3; what executes is the port, plus
 the ranges named in [`tools/port/sa_keep.tsv`](../../tools/port/sa_keep.tsv) (one line each: range, module, name, kind, proposal). Reaching anything else ends the run.
 
-**Nine scenarios end under it with retail's frame count and rng**: rh-boot, rh-newgame, rd-loan, rd-save-load (pixels compared too: equal), rh-voyage-1, rd-sea-battle,
-rd-shipyard, rd-sweep-menus (31,336 frames), rd-tavern-people. For these the list is complete: of 3.1 MB of code sections only the listed ranges are not INT3.
+**23 of the 23 scenarios tried run to their end under it, 22 with retail's frame count and rng**: rh-boot, rh-newgame, rh-voyage-1, rh-trade-1, rd-loan, rd-save-load,
+rd-sea-battle, rd-shipyard, rd-sweep-menus, rd-tavern-people, rd-council-meeting, rd-marriage, rd-plague, rd-mission-lock, rd-price-guarantee, rd-winter-ice, rd-grant-loan,
+rd-buildings-tour, rd-town-hall, rd-mayor-term (46,711 frames), rd-trial-acquit, rd-tutorials; rd-battle-won (17,411 frames) ends with another rng. No retail function runs
+in any of them: what is left of the list is data and rhost's own replacements.
 
 ```sh
 for x in "p3 670000" "sgl 5060000" "archiver 5116000" "aim 5158000" "vto 5192000"; do set -- $x; python3 tools/port/emit.py --target $1 --hi $2; done   # with the static MFC / CRT
@@ -18,11 +20,11 @@ python3 tools/rhost/rhost.py standalone-survey SCEN .. --port $S --target bunker
 
 | kind | lines | what | proposal |
 |---|---:|---|---|
-| export | 9 (exe 4, AIM 4, SGL 1) | `__output`, `__woutput`, `__input` in the exe and the SGL (the float-format table has no type); `_AfxThreadEntry` (an argument lost by the newest trees); four held-back AIM functions | generated, once the export has the types |
-| hand | 2 (SGL 1, AIM 1) | the rest of the `ASSEG` sections: the SGL's triangle fill and its two families of stretching blitters, 8 functions of AIM ([`sgl-asseg.md`](sgl-asseg.md) has the table; the 21 rectangle blitters are done) | by hand in `src/p3/manual/` |
-| data | 6 | index tables of two-level switches inside `.text`, read by generated C | no code: the product maps `.text` readable, not executable |
-| machine | 3 | `__ftol`, `__alloca_probe`, `__EH_prolog` | not needed: only retail's machine code calls them |
+| data | 7 | index tables of two-level switches inside `.text`, read by generated C; the arguments of the hand-written drawing code and a text setting in the SGL's `ASSEG` | no code: the product maps them readable, not executable |
 | rhost | 6 | the present, `srand`, `CMapPtrToPtr`'s hash: rhost replaces them itself | emitted; not needed in rhost |
+
+Gone since: `hand` (all of `ASSEG`: [`sgl-asseg.md`](sgl-asseg.md)), `export` (the trees type the float-format table and the MFC thread entry now), `machine`
+(`__ftol`, `__alloca_probe`, `__EH_prolog`: only retail's machine code called them).
 
 Not sealed: `SchnellTransfer.dll` (network; no module yet) and the third-party `ijl11.dll`; Miles and Bink are not retail Patrician code.
 
@@ -42,11 +44,10 @@ rounded to a double, under 0x27f it is not; and `_CIsqrt` .. have no caller in t
 - **After `alloca` the array at the bottom of the frame is the new block**: `emit.py` keeps it in `sp_`.
 - **`text_format` (0x64d410)**: the decompiler drops the steps of the argument pointer in a variadic function; by hand (`manual/text_format.c`, 493 compares, 0 divergences). Its twin 0x64d910 takes a pointer and is right.
 - **Residue** that two correct runs may differ in: the allocator byte of a `std::string`, and the fields that retail copies from locals it never set (`rhs.py` `unset_bytes` lists each with its instruction: z of a view's position and size, padding of dialog options and containers, quirk #120).
+- **An argument that shares its stack slot with the next call's by-value string gets lost**: `cstring_format(&s, "The port of %s is frozen.")` without the town, in
+  0x4e45c4, 0x4e94a4, 0x4e2cd4 (`tools/port/fixes.py`). A scan of every format literal of the exe against the arguments passed found these three. They were why
+  rd-tavern-people drew other frames (the message line at 13717).
 
 ## Open
 
-rd-tavern-people ends like retail, but its frames differ (hash 0032cc0d390db629 instead of faf6f56bb0a1812f), with or without the hand-written blitters: a generated function draws
-something else. Not looked into yet.
-
-Seven of the sixteen scenarios tried die in a port: rd-town-hall and rh-trade-1 (`ui_town_hall_draw_hanse_info` hands a wrong string to `cstring_format`), rd-mayor-term
-(f1838, a bad CString), rd-plague, rd-marriage, rd-trial-acquit (a loop without end in one frame), rd-tutorials. `hookbisect SCEN --on status --port $S` names the row.
+BATTLE
