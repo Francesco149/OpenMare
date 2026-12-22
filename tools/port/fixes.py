@@ -16,27 +16,6 @@ FIXES = {
         (r"\(v37 \| v38\) != 0", "!(lpMemb > v48)", None)]),
     0x52a9e0: (FLAGS, [(r"\(v7 \| v8\) != 0", "yard_quality < 8.0f", None)]),
     0x52b670: (FLAGS, [(r"\(v33 \| v34\) != 0", "yard_quality < 8.0f", None)]),
-    0x4d6780: ("the switch at 0x4d685e (byte table 0x6c0198, five targets) is missing in the tree: how long a letter is kept, by its code", [
-        (r"(\w+)->code == 70 \? -1 : (\w+)\[\*\(uint8_t \*\)\((\w+) \+ 57\)\]",
-         r"""({
-                uint8_t code = \1->code;
-                uint32_t keep = 0;
-                switch (((uint8_t *)0x6c0198)[code]) {
-                case 1:
-                    keep = \2[*(uint8_t *)(\3 + 56)];
-                    break;
-                case 2:
-                    keep = code == 70 ? -1 : \2[*(uint8_t *)(\3 + 57)];
-                    break;
-                case 3:
-                    keep = code == 17 ? 0x700 : \2[*(uint8_t *)(\3 + 58)];
-                    break;
-                case 4:
-                    keep = code == 15 || code == 16 ? 0x700 : code == 114 ? 0x1c00 : code == 113 && g_game_world.tick >= *(uint32_t *)(*(int32_t *)((uint8_t *)\1 + 8) + 4) ? 0 : -1;
-                    break;
-                }
-                keep;
-            })""")]),
     0x53d6d0: ("`mov edx, [edx+ebp*4+124h]`: the town's stock is indexed with the weapon; the tree has the weight, which takes the same register one line on", [
         (r"(v13 = v6->storage\.ship_weapons)\[v12\]", r"\1[v11]")]),
     0x58f360: ("`lea ebp, [esp+1Ch]; sub ebp, ecx`: the third argument's bytes are counted from the second argument, the tree lost the subtraction", [

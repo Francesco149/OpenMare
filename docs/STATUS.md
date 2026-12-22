@@ -11,11 +11,11 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 
 | | functions | code bytes | of the bytes |
 |---|---:|---:|---:|
-| engine functions | 7112 | 2,217,394 | 100.0 % |
-| emitted as C | 7101 | 2,210,434 | 99.7 % |
+| engine functions | 7112 | 2,217,645 | 100.0 % |
+| emitted as C | 7101 | 2,210,685 | 99.7 % |
 | held back: retail's code runs | 11 | 6,960 | 0.3 % |
 | no syntax tree from the decompiler | 0 | 0 | 0.0 % |
-| reached by the corpus (retail coverage) | 4428 | 1,840,839 | 83.0 % |
+| reached by the corpus (retail coverage) | 4428 | 1,840,896 | 83.0 % |
 | compared with retail in shadow | 1329 | 223,660 | 10.1 % |
 | … clean | 1308 | 199,674 | 9.0 % |
 | … diverged | 21 | 23,986 | 1.1 % |
@@ -24,9 +24,9 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 | passes in the emulator (lockstep) | 3508 | 207,928 | 9.4 % |
 | mismatches in the emulator | 16 | 4,150 | 0.2 % |
 | unsupported by the emulator | 30 | 3,993 | 0.2 % |
-| named in kb/ | 5761 | 2,000,130 | 90.2 % |
-| with a doc line | 5761 | 2,000,130 | 90.2 % |
-| `this` typed | 1906 | 755,847 | 34.1 % |
+| named in kb/ | 5761 | 2,000,363 | 90.2 % |
+| with a doc line | 5761 | 2,000,363 | 90.2 % |
+| `this` typed | 1906 | 755,868 | 34.1 % |
 
 Coverage did not trap 833 of these functions (they are newer than its list): they count as not reached.
 
