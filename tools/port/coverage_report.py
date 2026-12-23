@@ -2,7 +2,7 @@
 """coverage_report.py — union of the newest `rhost.py coverage` batch: engine bytes reached, unreached per module → $EPHE/coverage_union.json, coverage_modules.tsv"""
 import glob,json,collections,csv,os,sys
 EPHE=os.environ.get('OPENMARE_EPHE','/mnt/ephemeral/openmare')
-b=sorted(glob.glob(EPHE+'/rhost-runs/*-coverage'))[-1]
+b=sorted(glob.glob(EPHE+'/rhost-runs/*-coverage*'))[-1]
 hit=collections.defaultdict(set)
 for p in glob.glob(b+'/*/coverage.txt'):
     n=p.split('/')[-2]

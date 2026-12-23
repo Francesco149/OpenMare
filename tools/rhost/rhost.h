@@ -67,6 +67,7 @@ typedef struct {
     const char *record;         /* realtime human play: write a flat trace */
     uint32_t dump_at[128]; int n_dump;
     uint32_t shot_at[64]; int n_shot; uint32_t shot_every;
+    struct { uint32_t a, b, n; } shot_range[16]; int n_range;   /* --shot-range A:B:N: every Nth frame of A..B */
     uint32_t hash_every;        /* log state hash every N frames (0 = only at end) */
     uint32_t shadow_from;       /* --shadow-from F: --port shadow compares nothing before frame F */
     int shadow_dev;             /* --shadow-dev: device memory is mirrored from the first compare of every row */

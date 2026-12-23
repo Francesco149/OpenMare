@@ -40,7 +40,7 @@ python3 tools/rhost/rhost.py run X --extra="--log-files --log-win --log-input --
 Results land in `$OPENMARE_EPHE/rhost-runs/<batch>/<run>/` (wine: `rhost-wine/runs/`) (`rhost.log`, last line
 `RESULT key=value…`; `shot_fNNNNNN.png`; `state_*.rhs`; `disk/` = the game's files at exit). The driver rebuilds + restages
 automatically when `tools/rhost/*` or `src/` change (`RHOST_*` variables: `build.py` and `rhost.py` heads). Common options: `--frames N --seed S
---hook SPEC --dump-at F,..|end --shot-at F,..|end --shot-every N --hash-every N --fb-hash --show
+--hook SPEC --dump-at F,..|end --shot-at F,..|end --shot-every N --shot-range A:B:N,.. (every Nth frame of A..B: films) --hash-every N --fb-hash --show
 -j J --extra "raw rhost args"`. Raw rhost options: `rhost.c` header comment.
 
 ## Scenarios — `tests/scenarios/<name>/trace.jsonl`

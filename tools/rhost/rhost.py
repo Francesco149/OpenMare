@@ -716,6 +716,7 @@ def rhost_args(a, run_win, trace_win):
         args += ["--trace", trace_win]
     for k, flag in (("frames", "--frames"), ("seed", "--seed"), ("hook", "--hook"), ("dump_at", "--dump-at"),
                     ("hash_every", "--hash-every"), ("shot_at", "--shot-at"), ("shot_every", "--shot-every"),
+                    ("shot_range", "--shot-range"),
                     ("log_every", "--log-every")):
         v = getattr(a, k, None)
         if v is not None and v != "":
@@ -900,7 +901,7 @@ def insn_bin(t="p3"):
 
 def make_batch(a, runs, tag):
     """runs: list of (run_name, trace_path|None, save|None)"""
-    batch = datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + tag
+    batch = f"{datetime.datetime.now():%Y%m%d-%H%M%S}-{tag}-{os.getpid()}"         # the pid: two batches of one second, from two checkouts, shared one remote folder
     bdir = os.path.join(LOCAL_RUNS, batch)
     os.makedirs(bdir)
     lines = ["$ErrorActionPreference = 'Continue'", f"$J = {max(1, a.jobs)}", "$procs = @()",
@@ -1362,6 +1363,7 @@ def lane_refs(a, runs, fresh=False, dumps=False):
         print(f"[pure retail in lane {ln}: {len(todo)} reference run(s)]", flush=True)
         ap = argparse.Namespace(**vars(a))
         ap.port = ap.hook = ap.frames = ap.extra = None
+        ap.shot_at = ap.shot_every = ap.shot_range = None   # a reference needs no pictures
         ap.fb_hash = True
         ap.dump_at = "end" if dumps else None
         _, bdir, res, _ = run_batch(ap, todo, "ref", fetch=("rhost.log",) + (("state_end.rhs",) if dumps else ()))
@@ -1889,7 +1891,7 @@ def cmd_standalone(a):
     a.fb_hash = True
     runs = resolve_runs(a.scenarios) if a.scenarios else [("boot", None, None)]
     a.frames = a.frames or (None if a.scenarios else 600)
-    _, bdir, res, out = run_batch(a, runs, "standalone", fetch=("rhost.log",))
+    _, bdir, res, out = run_batch(a, runs, "standalone", fetch=("rhost.log", "shot_*.png"))
     print_results(res, [r[0] for r in runs])
     if not a.scenarios:
         return 0 if res.get("boot", {}).get("status") == "ok" else 1
@@ -2024,6 +2026,7 @@ def main():
         p.add_argument("--dump-at")
         p.add_argument("--shot-at")
         p.add_argument("--shot-every", type=int)
+        p.add_argument("--shot-range", help="A:B:N[,..]: a PNG of every Nth frame from A to B inclusive")
         p.add_argument("--hash-every", type=int)
         p.add_argument("--log-every", type=int)
         p.add_argument("--fb-hash", action="store_true", help="chain a hash of every present's back buffer (RESULT fb=)")

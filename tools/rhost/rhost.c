@@ -28,6 +28,7 @@
  *   --record F        HUMAN PLAY: visible, realtime 50 Hz, real mouse/keyboard → flat trace F
  *   --dump-at F[,F]   state dump(s) <rundir>\state_fNNNNNN.rhs (also "end")
  *   --shot-at F[,F]   back-buffer PNG(s) <rundir>\shot_fNNNNNN.png; --shot-every N
+ *   --shot-range A:B:N[,..]  the same for every Nth frame from A to B inclusive (clips)
  *   --hash-every N    log the state hash every N frames;  --fb-hash  chain a back-buffer hash per present
  *   --hook SPEC       shadow:/replace: + name, comma-separated, or @file (rh_hooks.c)
  *   --port SPEC       src/p3's port functions: replace:all, shadow:all, names, VAs, ranges, @file, !exclusions (rh_port.c);
@@ -842,6 +843,8 @@ static void __cdecl pre_present(void)
     if (is_dump_frame(g_frame)) dump_now(t);
     for (int i = 0; i < O.n_shot; i++) if (O.shot_at[i] == g_frame) rh_shot(t);
     if (O.shot_every && g_frame % O.shot_every == 0) rh_shot(t);
+    for (int i = 0; i < O.n_range; i++)
+        if (g_frame >= O.shot_range[i].a && g_frame <= O.shot_range[i].b && (g_frame - O.shot_range[i].a) % O.shot_range[i].n == 0) { rh_shot(t); break; }
     if (O.log_every && g_frame % O.log_every == 0) {
         uint16_t cw; __asm__ volatile("fnstcw %0" : "=m"(cw));
         char wb[256]; watch_str(wb, sizeof wb);
@@ -1063,7 +1066,7 @@ static BOOL WINAPI my_TerminateProcess(HANDLE h, UINT code)
 static void usage(void)
 {
     fprintf(stderr, "usage: rhost --exe RETAIL --game DIR --run DIR [--frames N] [--seed S] [--trace F] [--record F]\n"
-                    "  [--realtime] [--dump-at F[,F|end]] [--shot-at F[,F|end]] [--shot-every N] [--hash-every N] [--fb-hash]\n"
+                    "  [--realtime] [--dump-at F[,F|end]] [--shot-at F[,F|end]] [--shot-every N] [--shot-range A:B:N,..] [--hash-every N] [--fb-hash]\n"
                     "  [--log-every N] [--hook SPEC] [--coverage F] [--tail N] [--watch VA,..] [--watch-write VA@F,..] [--watch-ext]\n"
                     "  [--trap VA,..] [--trap-max N] [--trap-frames A-B] [--creep-after N] [--screen WxH] [--show] [--show-at X,Y] [--oracle NAME[:N]]\n"
                     "  [--no-arena] [--no-overlay] [--no-fiber] [--no-scrub] [--no-mfc-hash-fix] [--no-uninit-fix] [--log-files|heap|ext|load|input|miles|thread|win]\n");
@@ -1074,6 +1077,15 @@ static void parse_list(const char *s, uint32_t *out, int *n, int max)
     char b[1024]; snprintf(b, sizeof b, "%s", s);
     for (char *t = strtok(b, ","); t && *n < max; t = strtok(NULL, ","))
         out[(*n)++] = !strcmp(t, "end") ? 0xffffffffu : strtoul(t, 0, 0);
+}
+static void parse_ranges(const char *s)
+{
+    char b[1024]; snprintf(b, sizeof b, "%s", s);
+    for (char *t = strtok(b, ","); t; t = strtok(NULL, ",")) {
+        unsigned a, z, n;
+        if (O.n_range >= 16 || sscanf(t, "%u:%u:%u", &a, &z, &n) != 3 || !n || z < a) usage();
+        O.shot_range[O.n_range].a = a; O.shot_range[O.n_range].b = z; O.shot_range[O.n_range++].n = n;
+    }
 }
 static void parse(int argc, char **argv)
 {
@@ -1098,6 +1110,7 @@ static void parse(int argc, char **argv)
         else if (!strcmp(a, "--dump-at")) parse_list(ARG(), O.dump_at, &O.n_dump, 128);
         else if (!strcmp(a, "--shot-at")) parse_list(ARG(), O.shot_at, &O.n_shot, 64);
         else if (!strcmp(a, "--shot-every")) O.shot_every = strtoul(ARG(), 0, 0);
+        else if (!strcmp(a, "--shot-range")) parse_ranges(ARG());
         else if (!strcmp(a, "--fb-hash")) O.fb_hash = 1;
         else if (!strcmp(a, "--hash-every")) O.hash_every = strtoul(ARG(), 0, 0);
         else if (!strcmp(a, "--shadow-from")) O.shadow_from = strtoul(ARG(), 0, 0);
