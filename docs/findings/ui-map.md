@@ -513,3 +513,14 @@ map, F9–F11 nothing seen; Enter opens a chat line (the text is echoed top left
 - Ship weapons transfer: trade window Weapons mode (1150,530), `>` ship -> office x 532, `<` x 476, rows y 440 (cutlass)
   + 20 per weapon; Max 554,771. A new ship asks for its name (Name 498,583).
 
+
+## Interface sweep, 2026-12-23 (player A; 1280x1024 unless said)
+- Sea map: a box drag over ships at sea opens "Ship overview" (own and foreign) and selects the own ones; top-bar counters 166/367/568/779,12
+  cycle ships in port / at sea / convoys in port / at sea. Convoy panel icons y 318: goods 1043, crew 1083, weapons 1125, convoy view
+  1167, disband 1210, auto trade 1250. A member row in the panel (y 478 + 17k) selects that ship; ordering a non-lead asks to leave the convoy.
+- Town view (Lübeck, centre view): "Competition" 280,300 (traders in this town), dwellings show rent −/+ 1048/1246,409 and an auction icon
+  1083,318 (own house: reserve price dialog; the house then appears in Guild → Auctions, the hall opens the day before). Guild 830,520:
+  Auctions 434, Auction hall 456, Convoys 478, Members 500, Goods trading centres 522, Trade contracts 544 (x 1150).
+- At 1024x768 (Options) the right column moves left by 256 px (menus x 894), the event-video X is at 551,597, game coords pass through `cg:`.
+  `rd wait` does not close popups there.
+- New game: "World map" offers Standard24; objective "Balance of points, 1 year" ends in a Game ends table (OK cg:415,557), play goes on.
