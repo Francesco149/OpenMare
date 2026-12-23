@@ -70,7 +70,7 @@ Your saves stay readable by the original.</p>
 <tr><td>A person playing with the loader on a real screen</td><td class="y">not yet: how it looks and feels is unjudged</td></tr>
 <tr><td>Graphics cards of AMD and Intel</td><td class="y">not tried</td></tr>
 <tr><td>A real 4K or ultrawide monitor</td><td class="y">sizes tried under wine only</td></tr>
-<tr><td>Steam's own wrapped exe on Windows, with Steam running</td><td class="y">not tried; its unwrapped copy runs under wine</td></tr>
+<tr><td>Steam's own wrapped exe on Windows, with Steam running</td><td class="y">not tried; the same program without the wrapper runs, on Windows too</td></tr>
 <tr><td>Steam Deck, Proton</td><td class="y">not tried (wine works)</td></tr>
 <tr><td>Network games with pause, speeds, news lines, statistics</td><td class="y">not tried</td></tr>
 <tr><td>Other mods' real files beside it</td><td class="y">tried with stand-ins</td></tr>
@@ -86,7 +86,7 @@ Your saves stay readable by the original.</p>
 <h3>Anything to undo first?</h3>
 <p>Switch off Windows compatibility mode (right-click <code>Patrician3.exe</code>, Properties, Compatibility). Old helpers for this game, dgVoodoo or DxWnd, are not needed. GOG's own <code>ddraw.dll</code> stays where it is.</p>
 <h3>Does it work with other mods?</h3>
-<p>No, one or the other: they change the same things. If the loader finds another <code>winmm.dll</code>, a <code>version.dll</code> or a replaced <code>ddraw_Dll.dll</code>, it stays off, tells you once, and the game starts with the other mod.</p>
+<p>No, one or the other: they change the same things. There can be only one <code>winmm.dll</code>; if the loader finds a <code>version.dll</code> or a replaced <code>ddraw_Dll.dll</code>, it stays off, tells you once, and the game starts with the other mod.</p>
 <h3>What is <code>winmm.dll</code>? My antivirus may not like it.</h3>
 <p>Windows has a file of this name for sound and timers. The game asks for it, and Windows looks in the game's folder first: so ours is started, and passes every call on to the real one. Many fixes for old games start this way, and a virus scanner can be suspicious of an unknown, unsigned one.
 All of its source is open, and GitHub builds the download from it (<a href="{{gh}}/tree/master/loader">loader/</a>).</p>
