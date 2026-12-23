@@ -1,0 +1,22 @@
+[mod]
+id = "almanac"                  # the folder's name
+name = "Almanac"
+version = "1.0"
+authors = ["OpenMare"]
+description = "Writes the population and the grain of every town into a table, day by day."
+
+[loader]
+api = "1.0"
+
+[config.every]
+type = "int"
+default = 7
+min = 1
+max = 365
+label = "Days between two entries"
+
+[config.good]
+type = "string"
+values = ["grain", "beer", "salt", "cloth"]
+default = "grain"
+label = "Good to write down"

@@ -50,6 +50,7 @@ void host_say(int m, const char *text)
     if (o->lines >= 3000) return;
     while (*text) {
         int n = strcspn(text, "\n");
+        if (!strncmp(text, "\tloader:", 8) || !strncmp(text, "\t[C]:", 5)) { text += n + (text[n] == '\n'); continue; }       /* a traceback's lines that are ours */
         om_log("[%s] %.*s", o->id, n > 900 ? 900 : n, text);
         text += n + (text[n] == '\n');
         if (++o->lines == 3000) { om_log("[%s] writes too much: the rest is left out", o->id); return; }
@@ -233,7 +234,7 @@ static void frame(void)
         }
         free(q.at);
     }
-    t = t0;
+    t = ticks();
     for (int i = 0; i < g_frame.n; i++) {
         run(g_frame.at[i], "mod.on_frame");
         LONGLONG now = ticks();

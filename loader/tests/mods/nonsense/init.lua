@@ -4,7 +4,7 @@ local pre = { pre = function() end }
 refused('entry at 0', h.entry, 0, print)
 refused('entry in data', h.entry, mod.mem.base() + 4, print)
 refused('entry in nowhere', h.entry, 0x7ffe0010, print)
-refused('entry in the middle of a function', h.entry, mod.mem.scan('55 57 56 53') + 1, print)
+refused('entry in the middle of a function', h.entry, (mod.mem.scan('55 57 56 53') or 0x4b8a40) + 1, print)
 refused('entry of an unknown name', h.entry, 'no_such_function', print)
 refused('typed with a bad type', h.typed, mod.mem.base() + 0x1000, 'int ((', pre)
 refused('typed with an unknown type', h.typed, mod.mem.base() + 0x1000, 'int __cdecl (nosuch_t *)', pre)

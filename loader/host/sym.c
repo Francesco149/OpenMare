@@ -29,7 +29,7 @@ const char *sym_at(uint32_t va, uint32_t *offset)
 {
     int lo = 0, hi = N;
     while (lo < hi) { int m = (lo + hi) / 2; if (RECS[BY_VA[m]].va <= va) lo = m + 1; else hi = m; }
-    if (!lo) return NULL;
+    if (!lo || va - RECS[BY_VA[lo - 1]].va > 0x10000) return NULL;
     const rec *r = &RECS[BY_VA[lo - 1]];
     if (offset) *offset = va - r->va;
     return NAME(r);

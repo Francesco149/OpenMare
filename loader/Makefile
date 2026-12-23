@@ -45,7 +45,13 @@ $(OBJ)/%.o: %.c
 $(OBJ)/%.o: %.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(WARN) -c -o $@ $<
+# the example that is a DLL, as a folder to put into openmare\mods
+examples: $(B)/native-hello/native-hello.dll
+$(B)/native-hello/native-hello.dll: examples/native-hello/native-hello.c host/openmare_mod.h
+	@mkdir -p $(dir $@)
+	cp examples/native-hello/mod.toml $(dir $@)
+	$(CC) -O2 $(WARN) -shared -static-libgcc -s -Ihost -o $@ $<
 clean:
 	rm -rf $(B)
 -include $(O:.o=.d)
-.PHONY: all clean
+.PHONY: all examples clean
