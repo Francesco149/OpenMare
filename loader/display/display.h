@@ -47,6 +47,9 @@ void dp_film_init(void);
 /* size.c: the size of a running game */
 void dp_size_init(void);
 
+/* scroll.c: the town by the pixel */
+int dp_scroll_set(const char *value);                   /* smooth | original */
+
 #ifdef __cplusplus
 }
 #endif

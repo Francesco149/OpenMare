@@ -6,7 +6,6 @@ local mem, input, game = mod.mem, mod.input, mod.game
 local town, map = mod.sym.ptr('g_town_view'), mod.sym.ptr('g_ui_nav_map')
 local mouse_x, mouse_y = mod.sym.ptr('g_mouse_x'), mod.sym.ptr('g_mouse_y')
 local visible = mod.sym.call('ui_view_is_visible', 'uint8_t __thiscall (void *this)')
-local town_scroll = mod.sym.call('town_view_set_scroll', 'char __thiscall (void *this, int x, int y)')
 local map_center = mod.sym.call('ui_nav_map_center_on', 'int __thiscall (void *this, int x, int y)')
 local cfg = {}
 for k in pairs((mod.config.schema())) do cfg[k] = mod.config.get(k) end
@@ -58,7 +57,6 @@ local function edges(keep)                                      -- the limits th
 end
 
 ---------------------------------------------------------------- dragging
-local TOWN_X, TOWN_Y, TILE_W, TILE_H = 0xc644, 0xc640, 0x510, 0x514     -- in the town view: first column and row on the screen, size of a tile
 local MAP_X, MAP_Y, VIEW_X, VIEW_Y, VIEW_W, VIEW_H = 0x29e4, 0x29e6, 0x14, 0x18, 0x2c, 0x30
 local from
 local function drag(on)
@@ -71,13 +69,11 @@ local function drag(on)
     local l, t = mem.read_i32(v + VIEW_X), mem.read_i32(v + VIEW_Y)
     if x < l or y < t or x >= l + mem.read_i32(v + VIEW_W) or y >= t + mem.read_i32(v + VIEW_H) then return end    -- it has to begin in the view
     from = { v = v, x = x, y = y }
-    if is_town then from.sx, from.sy = mem.read_i32(v + TOWN_X), mem.read_i32(v + TOWN_Y)
+    if is_town then from.sx, from.sy = game.town_place()
     else from.sx, from.sy = mem.read_i16(v + MAP_X), mem.read_i16(v + MAP_Y) end
   end
   local dx, dy = from.x - x, from.y - y
-  if is_town then                                               -- whole tiles; two rows are one tile high
-    local w, h = mem.read_i32(v + TILE_W), mem.read_i32(v + TILE_H) + 1
-    town_scroll(view, from.sx + math.floor(dx / w + 0.5), from.sy + 2 * math.floor(dy / h + 0.5))
+  if is_town then game.town_place(from.sx + dx, from.sy + dy)
   elseif from.dx ~= dx or from.dy ~= dy then
     map_center(view, from.sx + dx + math.floor(mem.read_i32(v + VIEW_W) / 2), from.sy + dy + math.floor(mem.read_i32(v + VIEW_H) / 2))
   end

@@ -4,6 +4,7 @@
  * developers' server is on: a player without mods pays nothing.  What a mod's `mod` table does is in lua/api.lua; the C files give it primitives.
  * Error handling after recettear-mod-loader and sotes-mod-loader (core/executor.c, lua_host.c, bootguard.c). */
 #include "host.h"
+#include <math.h>
 #include "lualib.h"
 #include "luajit.h"
 #include "lj_obj.h"
@@ -312,12 +313,21 @@ static int l_folders(lua_State *L)                      /* the folders in openma
 
 static int panic(lua_State *L) { om_log("Lua: %s", lua_tostring(L, -1)); return 0; }
 
+static int l_town_place(lua_State *L)                   /* [x, y] -> x, y; nothing without a town */
+{
+    int x = 0, y = 0, set = lua_gettop(L) >= 2;
+    if (set) x = (int)floor(luaL_checknumber(L, 1)), y = (int)floor(luaL_checknumber(L, 2));
+    if (!om_town_place(&x, &y, set)) return 0;
+    lua_pushinteger(L, x); lua_pushinteger(L, y);
+    return 2;
+}
+
 static int lua_start(void)
 {
     static const luaL_Reg fn[] = {
         { "log", l_log }, { "loader_log", l_loader_log }, { "error", l_error }, { "main", l_main }, { "on_frame", l_on_frame }, { "frame", l_frame }, { "id", l_id },
         { "get", l_get }, { "get_on", l_get_on }, { "set", l_set }, { "stage", l_stage }, { "new_mod", l_new_mod }, { "keep", l_keep }, { "call", l_call },
-        { "switch_off", l_switch_off }, { "native", l_native }, { "folders", l_folders }, { NULL, NULL } };
+        { "switch_off", l_switch_off }, { "native", l_native }, { "folders", l_folders }, { "town_place", l_town_place }, { NULL, NULL } };
     lua_State *L = g_L = luaL_newstate();
     if (!L) { om_log("mods: no memory for Lua"); return 0; }
     lua_atpanic(L, panic);
