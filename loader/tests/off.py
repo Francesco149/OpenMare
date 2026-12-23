@@ -3,15 +3,18 @@
 rhost (rhost.py --attach), against pure retail in the same batch of the same build, on bunker (or wine).  Cases:
 
   a  [display] fps = 50, pace_clock = game, no mods: status, frame, random numbers, state, pictures and every file written are equal
+     (a state hash that alone differs passes if the end dumps differ only in addresses of the host's memory)
   b  the same with the mods of loader/examples: equal too, and the mods ran
   c  [dev] host-ui = on (the settings pages): random numbers equal; files equal but for the heap addresses that the game writes into its saves (its
      buttons are objects on the game's heap, so the state's hash differs); pictures equal outside the loader's text and two buttons on 800x600 screens
-  d  ten games at fps = 200, four turns for one (--turn-ms 5 --sim-rng): they end as they should (pictures: end_*.png of the runs kept)
+  d  ten games at fps = 200, four turns for one (--turn-ms 5 --sim-rng): they end as the same games do without the loader at that pace, and write the same
+     files (pictures: end_*.png of the runs kept).  The control is not the game at 50 turns: a picture that is no turn (loading) shifts the scaled input
 
   off.py [--cases a,b,c,d] [--only RE] [--target bunker|wine] [-j N] [--keep]
 Exit 0 = every case passed.  The runs that did not pass stay, with summary.txt; the others are deleted.  Needs what rhost.py needs, and src/p3."""
 import argparse
 import filecmp
+import io
 import json
 import os
 import re
@@ -26,6 +29,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools", "rhost"))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import memcap  # noqa: E402
 import rhost  # noqa: E402
+import rhs  # noqa: E402
 
 DLL = os.path.join(ROOT, "build", "loader", "winmm.dll")
 # what the loader draws with its pages (800x600): "OpenMare x.y" on the title, the button "Enhancements" in the options screen (menu, running game)
@@ -193,6 +197,27 @@ def compare(case, n, ref, ref_res, run, res):
     return problem, " ".join(note)
 
 
+def host_words(opt, tmp, case, names):
+    """state hashes that differ and nothing else: both runs again with their end dumps → {scenario: note} for those where every word that differs
+    is one that says nothing about the game (rhs.py RESIDUE) or an address of the host's memory on both sides (the DLL moves what lies behind it)"""
+    runs = [(n, *rhost.scenario_inputs(n)) for n in names]
+    a, _ = batch(opt, runs, "off-wref", extra="--dump-at end")
+    b, _ = batch(opt, runs, f"off-w{case}", attach=os.path.join(tmp, case), extra="--dump-at end")
+    out = {}
+    for n in names:
+        dumps = [os.path.join(d, n, "state_end.rhs") for d in (a, b)]
+        if not all(map(os.path.exists, dumps)):
+            continue
+        said = io.StringIO()
+        rhs.diff(*dumps, 0, out=said)
+        kinds = dict((k, int(v)) for k, v in re.findall(r"([a-z-]+(?:\([a-z]+\))?)=(\d+)", said.getvalue()))
+        if "layout differs" not in said.getvalue() and kinds and set(kinds) <= set(rhs.RESIDUE) | {"ext-ptr(both)"}:
+            out[n] = f"state: {kinds.get('ext-ptr(both)', 0)} word(s) holding a host address differ, else equal"
+    shutil.rmtree(a)
+    shutil.rmtree(b)
+    return out
+
+
 def scaled(tmp, name, k):
     """the scenario with k turns for each one → its trace"""
     tr, save = rhost.scenario_inputs(name)
@@ -211,9 +236,9 @@ def scaled(tmp, name, k):
 
 
 def case_d(opt, tmp, names):
-    ref = [(n, *rhost.scenario_inputs(n)) for n in names]
-    rdir, rres = batch(opt, ref, "off-d50", extra="--sim-rng", shot_at="end")
-    bdir, res = batch(opt, [scaled(tmp, n, 4) for n in names], "off-d200", attach=loader_folder(tmp, "d"), extra="--turn-ms 5 --sim-rng", shot_at="end")
+    runs = [scaled(tmp, n, 4) for n in names]
+    rdir, rres = batch(opt, runs, "off-dref", extra="--turn-ms 5 --sim-rng", shot_at="end")
+    bdir, res = batch(opt, runs, "off-d200", attach=loader_folder(tmp, "d"), extra="--turn-ms 5 --sim-rng", shot_at="end")
     rows = []
     for n in names:
         r, x = res.get(n, {}), rres.get(n, {})
@@ -222,9 +247,9 @@ def case_d(opt, tmp, names):
             problem = f"status {r.get('status')} {r.get('reason')} complete={r.get('complete')} {'; '.join(res.get(n + '#notes', []))[:300]}"
         elif "pace: 200 turns per second" not in log_of(os.path.join(bdir, n)):
             problem = "not at 200 turns"
-        lost = sorted(set(files(os.path.join(rdir, n, "disk"))) - set(files(os.path.join(bdir, n, "disk"))))
-        problem = "; ".join(filter(None, (problem, f"files not written: {lost}" if lost else "")))
-        note = f"turns {x.get('frame')} -> {r.get('frame')}, game ms {x.get('vclock')} -> {r.get('vclock')}"
+        other = sorted(set(files(os.path.join(rdir, n, "disk"))) ^ set(files(os.path.join(bdir, n, "disk"))))
+        problem = "; ".join(filter(None, (problem, f"other files written: {other}" if other else "")))
+        note = f"pictures {x.get('frame')} / {r.get('frame')}, game ms {x.get('vclock')} / {r.get('vclock')}"
         rows.append((n, problem, note))
     return rows, [rdir, bdir]
 
@@ -262,6 +287,11 @@ def main():
     for c in todo:
         run, res = batch(opt, runs, f"off-{c}", attach=loader_folder(tmp, c), extra=f"--fb-log {masks}")
         rows = [(n, *compare(c, n, ref, ref_res, run, res)) for n in names]
+        odd = [n for n, p, _ in rows if p and c != "c" and re.fullmatch(r"state_(sem|cmp) \w+ -> \w+(, state_cmp \w+ -> \w+)?", p)]
+        if odd:
+            why = host_words(opt, tmp, c, odd)
+            rows = [(n, "", why[n]) if n in why else (n, p, note) for n, p, note in rows]
+            summary += [f"  {n}: passed, {why[n]}" for n in odd if n in why]
         bad = [r for r in rows if r[1]]
         failed += len(bad)
         summary.append(f"case {c}: {len(rows) - len(bad)}/{len(rows)} passed")
