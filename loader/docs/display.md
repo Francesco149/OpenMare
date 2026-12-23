@@ -85,6 +85,7 @@ A view of a town draws whatever size it is told (`+0x2c`, `+0x30`, scroll buffer
 - **Glide**: 130 ms; the view has the larger of the two sizes meanwhile, the visible part moves with fractions of a pixel, also when scrolling. `om_town_place` speaks of the screen's pixels while zoomed, so dragging follows the hand.
 - **Filter**: larger: a cubic curve that stays between its four neighbours; smaller: by area. `[dev] zoom-filter = 1`: sharp squares.
 - **Missing while zoomed**: the ripples on the water (read from the CPU's surface).
+- **The course of a game**: another zoom draws other random numbers, as another screen size does; in a network game nobody gets out of step: [`town-scrolling.md`](../../docs/findings/town-scrolling.md) "Zoom and the random numbers". `[dev] host-zoom = 50 .. 300`: a recorded game at that zoom.
 - **Tests**: `[dev] zoom-test = on`: zoom 1 by way of the target, the CPU draws too; with `renderer = check` every picture is compared. `OpenMareZoom(percent)`, exported, 0 only asks. `[dev] patience = 4000`: for a "card" that is a program; wine's software Direct3D then shows two to four zoomed pictures a second, enough for tests.
 
 ## Tests

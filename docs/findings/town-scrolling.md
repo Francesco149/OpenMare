@@ -67,3 +67,23 @@ every second turn). A turn may take 6.9. What moving adds: 1.4 ms to shift the f
 turns a second were reached instead of 144. A late turn does not slow the glide, which goes by time. To save the shift the picture would have to be a ring or live on the graphics card (`plans/gpu-renderer.md`).
 
 **Not seen:** Windows and a real 144 Hz screen; fighting in a siege or a raid while scrolling (the town at war was); a height with (H - 42 + rest) % 11 = 1 made to show its holes: the view is given one row more there as a precaution.
+
+## Zoom and the random numbers
+Another size of the view (another zoom, another screen) draws other numbers from the CRT's one stream: birds, people, smoke and sparkles ask for as many as are seen. Read and measured 2026-12-23.
+
+**Single player: another zoom is another random course, as another screen size or another start is.** `rd-month-boundary` in rhost, 7,000 turns, with `[dev] host-zoom` of the attached loader (the game does all it does at that zoom, nothing is drawn); compared
+are the 62,000 words of towns, merchants, offices, businesses, ships, convoys, captains and scheduler:
+
+| against zoom 1 | words that differ: towns, merchants, ships, convoys, scheduler |
+|---|---|
+| zoom 2 / zoom 0.5, the world's ticks with a stream of their own (`--sim-rng`) | **0 / 0**: nothing but the random numbers leads from the view to the world |
+| zoom 2 | 797, 350, 461, 10, 18 (181,616 draws instead of 171,172) |
+| zoom 0.5 | 674, 348, 448, 8, 16 (188,189 draws) |
+| zoom 1, another start of the generator (`--seed`), as in every start of the original | 673, 348, 388, 8, 20 |
+
+**Network: zoom cannot put a player out of step.** There is no common stream that it could disturb. Each machine seeds its own with `timeGetTime()` (engine start `463240`; `new_game_start@547f10`, the host only), and each player may look at another town at another
+screen size. So the original never lets a rule depend on a draw that others do not see: where the world needs one, only the machine with `session.player_slot` (+0x2c, `6df31c`) = 0 draws, and sends the result to all as an operation (`op_submit@54aa70`).
+Read in all 62 functions of 4d0000..550000 and 600000..640000 that call `rand`: `sched_run_due` (AI building), `sched_run_world10`, `town_daily_update` (construction), `convoy_ai_patrol`, `sched_run_loan_offers`, `merchant_ai_raise_money`, `prince_daily_tick`,
+`sched_run_immigrants` .. test the slot; `sched_run_trial@4e5b84` even has both ways side by side: in a network game (flags & 0xc) operation 0x80 with two numbers, else two draws on the spot. Weather and battles have generators of their own that start from the
+game's state (`rng_next@46c350`, `battle_rand@60d259`); what a battle takes from `rand` are sounds, smoke, the arc of a shot and the places of figures. One draw is made on every machine, the hour of the next reminder (`sched_run_reminder@4e7bb4`): it differs between
+two machines of the original too. So the loader lets the town be zoomed in network games. Not tried with two machines.

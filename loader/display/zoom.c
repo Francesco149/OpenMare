@@ -17,6 +17,7 @@ enum { X = 5, Y = 6, W = 11, H = 12, HALF_W = 308, HALF_H = 309, CELL_W = 324, C
 enum { GLIDE = 130 };                                   /* ms from one step to the next */
 
 dp_zoom_state dp_zoom = { .z = 1 };
+static int g_blind;                                     /* a host: no card, nothing of the town is drawn, but the game does all it does at this zoom */
 static int g_enabled, g_hooked, g_test;                 /* test: zoom 1, the view in its own target, the CPU draws as well: the same picture, and `renderer = check` proves it */
 static double g_want = 1;                               /* what the player has chosen; stays when he looks at something else */
 static double g_from, g_ms;                             /* the glide: where it began, how long it has gone on; g_ms < 0: none */
@@ -108,7 +109,7 @@ static void turn(void)
     const int can = g_enabled && may(v) && om_town_smooth;
     g_bottom = CLIENT_H;
     dp_zoom.need = can && (g_want != 1 || g_test);
-    if (dp_zoom.on && (!can || !dp_mirror_alive())) {
+    if (dp_zoom.on && (!can || !(g_blind || dp_mirror_alive()))) {
         static int lost;                                /* it comes back by itself once the card is trusted again; not without end */
         if (can) om_log("zoom: the graphics card's picture is gone: at 1 until it is back");
         if (can && dp_zoom.z != 1 && ++lost >= 3) g_want = 1, lost = 0;
@@ -119,7 +120,7 @@ static void turn(void)
     if (!dp_zoom.on) {
         if (!dp_zoom.need) { asked = 0; g_seen = can; return; }
         if (!asked) asked = GetTickCount() | 1;
-        if (!dp_mirror_trusted()) {
+        if (!g_blind && !dp_mirror_trusted()) {
             if ((int)(GetTickCount() - asked) > 5000) om_log("zoom: the graphics card does not take part"), g_want = 1, asked = 0;
             return;
         }
@@ -281,6 +282,23 @@ int dp_zoom_set(int on)                                 /* any time between two 
     g_enabled = dp_zoom.enabled = on && g_hooked > 0;
     g_test = g_enabled && om_get_int("dev", "zoom-test", 0);
     return 1;
+}
+/* A recorded game at another zoom (docs/findings/town-scrolling.md "Zoom and the random numbers"): only the CPU's side of it, so at full speed and on any machine */
+static void blind(void)
+{
+    static int done;
+    if (done++) return;
+    const HMODULE m = GetModuleHandleA("ddraw_Dll.dll");
+    dp_mirror_sgl(m ? m : (HMODULE)0x5000000);
+    dp_mirror_hook();
+}
+void om_zoom_host(int percent)
+{
+    if (!percent || !dp_scroll_set("smooth")) return;
+    dp.renderer = MIRROR; g_blind = 1;
+    om_on_frame(blind);
+    dp_zoom_set(1);
+    g_want = percent / 100.0;
 }
 static int town_zoom(double *z, int set);
 __declspec(dllexport) int OpenMareZoom(int percent)      /* for tests, from the dev server: the middle stays; 0 only asks */
