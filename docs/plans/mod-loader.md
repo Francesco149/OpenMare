@@ -47,17 +47,21 @@ renderer comes later as a second listener on the same blits, checked against the
 
 | part | where | state |
 |---|---|---|
-| picture: own DirectDraw, window, mouse, Direct3D 11, pointer, films | `loader/display/` | being built |
-| mod host: Lua, native mods, `mod.*`, names of `kb/` | `loader/host/` | being built |
-| settings pages in the game's options screen | `loader/ui/` | being built |
-| more than 50 pictures a second | `loader/core/pace.c`, `findings/frame-rate.md` | being studied and built |
-| any screen size, widescreen | `findings/screen-modes.md`, then `loader/display/` | being studied |
+| picture: own DirectDraw, window, mouse, Direct3D 11, pointer, films | `loader/display/`, `loader/docs/display.md` | works under wine, both editions; shaders right on the owner's card (`loader/tests/shader_check.cpp`); the game itself not yet run on Windows |
+| mod host: Lua, native mods, `mod.*`, names of `kb/` | `loader/host/`, `loader/docs/mods.md` | works; `loader/tests/run.py` |
+| settings pages in the game's options screen, for mods too | `loader/ui/`, `findings/options-screen.md` | works |
+| more than 50 pictures a second | `loader/core/pace.c`, `findings/frame-rate.md` | works; not yet seen at 144 on a real screen |
+| real pause, speeds, WASD, rotating autosaves | `mods/` | work; not tried: network games, pause under a film or letter |
+| zip, build on GitHub | `loader/tools/pack.py`, `.github/workflows/loader.yml` | works; nightly pre-releases wait for the variable `OPENMARE_NIGHTLY` |
+| any screen size, widescreen | `findings/screen-modes.md`, `loader/display/size.c` | being built |
+| the recorded games with the loader inside | rhost `--attach` | running |
+| GPU renderer: census and design | `plans/gpu-renderer.md` | being studied |
 
 Then:
-1. Put the parts together; the corpus with the loader inside (`OpenMareAttach` called by rhost): unchanged.
-2. A real run on Windows, GOG and Steam, on copies: needs the owner (a window on his screen; Steam running).
-3. Comfort, ranked in `reference/mods-and-wishes.md`: real pause and speed keys, wheel zoom and WASD, one overview of offices and routes, letter filters, autosave slots, the hidden statistics pages; then the fixes by quirk number.
-4. The GPU renderer: a census of the blits in the recorded games, a mirror that equals the CPU's picture at scale 1, then larger pictures and zoom.
+1. A real run on Windows by the owner: the GOG copy is ready at `C:\om-play\Patrician III` on cutestation (updated from the zip); Steam's wrapped exe needs Steam running.
+2. Comfort, second set, ranked in `reference/mods-and-wishes.md`: one overview of offices and routes, letter filters (the game has a settings window of its own for letters: look at it first), the hidden statistics pages; then the fixes by quirk number.
+3. Scrolling by the pixel, then the GPU renderer: a mirror that equals the CPU's picture at scale 1, then larger pictures and zoom.
+4. Detect a second mod in the folder (`version.dll`, a foreign `ddraw_Dll.dll`, a patched exe) and say so in words.
 5. Release: zip built by a workflow, README section for players, page on the site; hours of play on clean copies of both editions; the owner's go.
 Document on the way: names and records in `kb/`, findings in `docs/findings/`, one page per loader part in `loader/docs/`.
 
