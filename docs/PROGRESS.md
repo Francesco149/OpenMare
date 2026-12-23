@@ -17,7 +17,7 @@ candidate milestones are. Engine specifics belong in
 - **Hidden things** (`site/hidden.md`): the developers' debug window (`debug_wnd_ctor@0x4103d0`, `debug_wnd_create@0x4105d0`) works when called, cheat menu included; nine statistics pages without a button (byte 0x6ce790); a stone circle at
   Edinburgh; an unused snowman, boar and squire; `sound.cp0` is a film. Rules no manual has: computer merchants sell at 6/5 and buy at 5/6, 81 reputation wins a mayor's election, a present of one coin insults the Prince.
 - **Web page**: `tools/site/build.py`, texts in `site/`, pictures on the branch `site-media`, published by every push to master.
-- **`--debug-window`** (`tools/product/debugwin.c`): the developers' window beside a running game; every page, setting and dialog tried under wine, none crashes; Windows is still to be tried.
+- **`--debug-window`** (`tools/product/debugwin.c`): the developers' window beside a running game; every page, setting and dialog tried under wine, none crashes; the owner tried it on Windows 11: works.
 - For strangers: the dev shell has what the port's tools import, paths come from the environment. Open: FRONT item 7.
 
 ---
