@@ -4067,3 +4067,8 @@ Reproduced: `p3_battle_stale` in `src/p3/p3rt.h`, kept by the ship-to-ship funct
 rhost when a frame runs one tick. Measured at every collision, retail's bytes beside the port's (`--probe 608f70/8:..`, `--trap`): equal in 25,729 of 25,875 (rd-hideout-won) and
 14,540 of 15,030 (rd-battle-won). **Not modelled:** the last group of writers, and what a sweep finds when it does not start with zeros: several ticks in one frame (the first
 frame of a battle runs up to 105) leave each other their stack. It matters only when the hull test then crosses no edge; no scenario splits on it.
+
+## 122. The sea map asks 16-bit values for their bit 26
+
+`mov si, [site+2Ch]` into a cleared register, then `test esi, 4000000h`: never true. Three times: 0x45959e (three animations at a town on the sea map,
+0x4595ae..0x459747, never play), 0x45be25 and 0x45beba (`ui_nav_map_harbour_open`: the answer is always yes). The decompiler leaves the branches out, and so does the port.
