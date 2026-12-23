@@ -36,6 +36,10 @@ void map_attach_all(void);                              /* the DLLs' DllMain, de
 mod_t *mod_by_addr(uint32_t a);
 int in_code(uint32_t va);                               /* inside a code section of a mapped module */
 
+/* debugwin.c */
+void debugwin_init(void);                               /* --debug-window */
+void *debugwin_import(const char *name);                /* what the wrapper gets for this import, NULL (always, without the switch) = as usual */
+
 /* audit.c */
 void audit_module(const mod_t *m);                      /* appends to standalone_audit.txt; ends the run when a check fails */
 void audit_process(const char *when);

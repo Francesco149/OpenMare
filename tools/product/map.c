@@ -226,7 +226,7 @@ static void link_imports(uint8_t *b, const char *who, int to_wrapper)
             const char *n = ord ? (const char *)PTR(in->u1.Ordinal & 0xffff) : (const char *)((IMAGE_IMPORT_BY_NAME *)(b + in->u1.AddressOfData))->Name;
             void *p = NULL;
             if (!ord && !m) {
-                if (to_wrapper) { for (size_t i = 0; i < sizeof WRAPPERS / sizeof *WRAPPERS; i++) if (!strcmp(WRAPPERS[i].name, n)) p = WRAPPERS[i].fn; }
+                if (to_wrapper) { p = debugwin_import(n); for (size_t i = 0; i < sizeof WRAPPERS / sizeof *WRAPPERS; i++) if (!strcmp(WRAPPERS[i].name, n)) p = WRAPPERS[i].fn; }
                 else for (size_t i = 0; i < sizeof OURS / sizeof *OURS; i++) if (!strcmp(OURS[i].name, n)) p = OURS[i].fn;
             }
             if (!p) p = m ? export_of(m, n) : h ? (void *)GetProcAddress(h, n) : NULL;

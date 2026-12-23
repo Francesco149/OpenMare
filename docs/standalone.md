@@ -17,9 +17,14 @@ program holds no game data. It is built from your own files and never committed.
 3. When something goes wrong it says so in a box. The log is `openmare-standalone\openmare.log` beside the game, the check of this run `standalone_audit.txt`: send both with the save.
 4. A network game needs the open seats closed, else Start stays grey: retail's rule.
 
-Flags: `--game DIR` (else its own folder, else where GOG's installer put the game), `--system-ddraw` (not the `ddraw.dll` beside the game), `--check` (only test the
+Flags: `--game DIR` (else its own folder, else where GOG's installer put the game), `--system-ddraw` (not the `ddraw.dll` beside the game), `--debug-window` (below), `--check` (only test the
 files and the image), `--no-box` (messages to the log only), `--tight` (tests: no room for a big block of memory). Anything else goes to the game. Log and audit:
 `<game>\openmare-standalone\`, or below `%LOCALAPPDATA%` when that cannot be written.
+
+**`--debug-window`** opens the original developers' own window ("Patrizier 2 Debug Window", German) as soon as a game runs: pages about towns, ships, pirates and coming events, and a menu
+"Einstellungen" that **cheats** (fire, siege, Alderman ..). Ctrl+Shift+D brings it back after closing, and to the front; it goes away with the game. In network games most of that menu is grey.
+While one of its dialogs is open the game waits ("Gegnerinfo" closes with Esc); the page "Bauplätze" is a map to be scrolled with the arrow keys. With the switch GOG's wrapper is told
+`presentation=windowed`, else nothing could show above the game: not together with `--system-ddraw`. How: `tools/product/debugwin.c`.
 
 ## Build and test
 The export from IDA and the environment variables: [`plans/mass-port.md`](plans/mass-port.md#commands). Then:

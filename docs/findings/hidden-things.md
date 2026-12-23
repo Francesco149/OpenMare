@@ -11,7 +11,8 @@ files was searched, name patterns included. *sure* = read in the assembly or eve
 
 creator `debug_wnd_create@0x4105d0`, constructor `debug_wnd_ctor@0x4103d0`: no call (E8/E9 scan of .text), no pointer in the file to 0x4105d0; 0x4103d0 only in the CRuntimeClass 0x66b3d0, which only its own getter 0x410470 refers to; vtable 0x66bb58 only in constructor / destructor. So no single variable opens it: two calls are needed. Menu = resource 133 (0x85); message map 0x66b3e8 (row size 24); 29 cases in the paint switch `debug_wnd_paint@0x4106c0`, 0..0x1c. Dialogs: resources 142, 143/158, 153, 155.
 Run: headless host, `rd-alderman-powers` end state, wine with a virtual X screen, call `0x4103d0()`, then `0x4105d0(this)`; 23 menu pages sent by WM_COMMAND, all drew except "Betriebecheck" (blank for this save) and "Gebäude im Bau" (header only). The pictures on the page are screenshots of that window (frame and fonts are wine's).
-The page count for the text: 23 entries in the menu "Ansicht" besides "Weiter" (next page); the switch has 29 cases; 10..14 and 17 have no menu entry of their own ("Weiter", next page, `0x414010`, was not tried).
+The page count for the text: 23 entries in the menu "Ansicht" besides "Weiter" (next page); the switch has 29 cases; 10..14 and 17 have no menu entry of their own ("Weiter", next page, `0x414010`, leads through 10..28; all draw).
+`openmare-standalone.exe --debug-window` opens it beside a running game (`tools/product/debugwin.c`); "Bauplätze" (page 16) looks empty until the arrow keys scroll its map into view.
 
 ### Its cheat menu: fire, plague, siege, alderman at a click
 *hidden control; sure; known: nothing found*

@@ -57,7 +57,7 @@ P3_FLAGS = ("-std=gnu11 -O2 -fwrapv -fwrapv-pointer -fno-strict-aliasing -fno-ag
 # (RHOST_P3_CFLAGS=-ftrivial-auto-var-init=pattern: every local the C never sets holds fe fe fe fe: whose leftover is a dword of an end state?)
 LDF = ["-Wl,--image-base,0x200000", "-Wl,--large-address-aware", "-Wl,--disable-dynamicbase", f"-Wl,-T,{H}/rhost.x", "-static-libgcc"]
 P = os.path.join(ROOT, "tools", "product")
-PRODUCT = "product map audit".split()
+PRODUCT = "product map audit debugwin".split()
 ASSEG = ((0x508D000, 0x509A2BA), (0x515D000, 0x515DEC6))       # hand-written code between its variables (SGL, AIM; rh_port.c MT)
 PRODUCT_LDF = ["-mwindows", "-Wl,--image-base,0x200000", "-Wl,--disable-dynamicbase", "-Wl,--nxcompat", f"-Wl,-T,{H}/rhost.x", "-static-libgcc"]   # no large addresses: retail had none
 LIBS = "-luser32 -lgdi32 -lwinmm -ladvapi32 -lws2_32".split()

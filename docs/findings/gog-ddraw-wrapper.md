@@ -33,8 +33,8 @@ else:  SetWindowLongA(GWL_STYLE, WS_POPUP); SetWindowLongA(GWL_EXSTYLE, 0)
 The game's window has an MFC class (`Afx:...`), so it always takes the second branch.
 
 For a windowed game this has two consequences. Rewriting the window calls gives a caption window of any size. The picture, though, is placed by the
-wrapper as a 4:3 fit of the **desktop** (1440x1080 on 1920x1080), computed internally, not from any screen query. Its `CreateDevice` already asks for
-`Windowed = 1` with a desktop-sized back buffer. Shrinking that back buffer to 800x600 therefore crops the picture. A window with the desktop's aspect
+wrapper as a 4:3 fit of the **desktop** (1440x1080 on 1920x1080), computed internally, not from any screen query. With `presentation=windowed` its `CreateDevice` asks for
+`Windowed = 1` with a desktop-sized back buffer; with `application` (GOG's file) and the game's exclusive mode for `Windowed = 0` (parameters at `0x18461238`, seen under wine). Shrinking that back buffer to 800x600 therefore crops the picture. A window with the desktop's aspect
 ratio that keeps the large back buffer shows it correctly, scaled.
 
 ## The wrapper's window layer — what retail relies on

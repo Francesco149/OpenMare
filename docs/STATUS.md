@@ -84,7 +84,9 @@ The owner's choice (his first session with the standalone on Windows found nothi
 
 ### Human queue
 0. More play with the standalone, when he likes: shortcut `OpenMare (standalone)` on cutestation (`C:\om-rhost\product`); the screens nobody visited live: church, shipyard, weapon smith, moneylender, council.
-1. `RHOST_SSHD_MAX` (12) refuses at five parallel ssh sessions although none is orphaned; 20 would let more agents play at once.
+1. `--debug-window` on Windows 11 (shortcut `OpenMare (debug window)`; only tried under wine): does the window stay above the game, do its dialogs come to the front, where does it stand with a second monitor, any tearing (GOG's
+   wrapper presents in a window with this switch).
+2. `RHOST_SSHD_MAX` (12) refuses at five parallel ssh sessions although none is orphaned; 20 would let more agents play at once.
 
 ## Where to read next
 

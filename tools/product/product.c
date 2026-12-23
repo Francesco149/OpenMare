@@ -1,7 +1,8 @@
 /* product.c — start, messages, the exception handlers (docs/standalone.md).
  *
- *   openmare-standalone.exe [--game DIR] [--system-ddraw] [--no-box] [--check] [the game's own arguments]
- * The game is looked for beside this program, then where GOG's installer put it. */
+ *   openmare-standalone.exe [--game DIR] [--system-ddraw] [--debug-window] [--no-box] [--check] [the game's own arguments]
+ * The game is looked for beside this program, then where GOG's installer put it.  --debug-window: the developers' debug window beside a
+ * running game (debugwin.c); Ctrl+Shift+D brings it back. */
 #include "product.h"
 
 #define PORT_ROW(va, sym, n, k)      extern void rhp_##sym(void);
@@ -194,12 +195,13 @@ static void find_game(const char *given)
 
 int main(int argc, char **argv)
 {
-    const char *given = NULL; int check = 0;
+    const char *given = NULL; int check = 0, debug = 0;
     static char rest[1024];
     InitializeCriticalSection(&g_logcs);
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--game") && i + 1 < argc) given = argv[++i];
         else if (!strcmp(argv[i], "--system-ddraw")) g_system_ddraw = 1;
+        else if (!strcmp(argv[i], "--debug-window")) debug = 1;
         else if (!strcmp(argv[i], "--no-box")) g_quiet = 1;
         else if (!strcmp(argv[i], "--check")) check = 1;
         else if (!strcmp(argv[i], "--tight")) for (uint32_t a = 0x10000000u; a < 0x7ff00000u; a += 0x10000000u) VirtualAlloc((void *)(uintptr_t)a, 0x10000, MEM_RESERVE, PAGE_NOACCESS);     /* tests: no room for a big block */
@@ -227,6 +229,7 @@ int main(int argc, char **argv)
         if (!g_quiet) MessageBoxA(NULL, b, TITLE, MB_OK | MB_ICONINFORMATION);
         return 0;
     }
+    if (debug) debugwin_init();
     map_attach_all();
     unsigned short cw = 0x27f; __asm__ volatile("fldcw %0" : : "m"(cw));     /* what Windows starts a process with: 53 bits; this program's runtime set 64 */
     say("the game starts\n");
