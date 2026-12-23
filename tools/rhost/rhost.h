@@ -94,6 +94,7 @@ typedef struct {
     uint32_t trap_mem;   /* --trap-mem ADDR: dump 16 dwords there at each --trap hit */   /* --watch-ext: --watch-write logs only writes from code outside the retail modules (a stack slot) */
     uint32_t htrace_f0, htrace_f1;   /* --heap-trace A-B: every HeapAlloc / HeapFree in this frame window */
     uint32_t screen_w, screen_h;   /* the "desktop" retail sees (GetSystemMetrics, EnumDisplaySettings) */
+    uint32_t game_w, game_h;       /* --game-size WxH: what the 1280x1024 mode becomes (rh_gamesize.c); 0 = retail */
     int d3d_census;             /* --d3d-census: count every real D3D9 method call the wrapper makes (logged at exit) */
     int own_ddraw;              /* --own-ddraw: rh_ddraw.c's DirectDraw instead of GOG's wrapper (implies --headless) */
     int ddraw_census;           /* --ddraw-census: the wrapper's COM calls counted + its answers logged (rh_ddraw.c) */
@@ -337,6 +338,7 @@ void rh_port_report(void);
 int  rh_port_stub_in(uint32_t v);
 void rh_entry_jmp(uint32_t va, const void *to, int len);   /* rhost.c */
 void rh_loop_set_body(const void *fn);
+void rh_gamesize_install(void);   /* rh_gamesize.c */
 /* rh_sa.c — --standalone / --standalone-survey */
 void rh_sa_install(void);
 void rh_sa_report(void);

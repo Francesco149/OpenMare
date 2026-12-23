@@ -348,7 +348,7 @@ va	kind	name	module	type	doc
 4296c0	func	ui_game_screen_select_prev_convoy	ui_game_screen		Selects the previous own convoy ?
 4298f0	func	ui_game_screen_on_right_up	ui_game_screen		Screen on right up (virtual slot +0x148)
 429950	func	ui_game_screen_on_left_up	ui_game_screen		Screen on left up (virtual slot +0x140)
-429a40	func	ui_game_screen_enter_game	ui_game_screen		Adds the windows to the game screen, loads the key table and lays out the screen for the resolution ?
+429a40	func	ui_game_screen_enter_game	ui_game_screen		Adds the windows to the game screen, loads the key table and lays out the screen; knows the widths 800, 1024 and 1280 only.
 429fe0	func	ui_game_screen_layout	ui_game_screen		Computes the window positions for the current screen size.
 42a6c0	func	ui_game_screen_caption_sea	ui_game_screen		Switches the caption of the top bar to the sea map mode ?
 42a910	func	ui_game_screen_caption_building	ui_game_screen		Switches the caption of the top bar to its second mode for the town view ?

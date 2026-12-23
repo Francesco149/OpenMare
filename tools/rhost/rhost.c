@@ -45,6 +45,7 @@
  *                     lies below esp. LEN = bytes of whole instructions at VA (>= 5, no relative ones); lines "probe" in probe.txt
  *   --trap VA[,VA]    log registers at an instruction (INT3; --trap-max N, --trap-frames A-B)
  *   --screen WxH      the desktop retail sees (default 1280x1024)
+ *   --game-size WxH   the game's 1280x1024 mode becomes WxH (rh_gamesize.c; off by default)
  *   --oracle NAME[:N] at frame 2 (retail booted, its CW set) call retail's function directly on N crafted
  *                     inputs vs the port's (rh_hooks.c ORACLES), log oracle-result, finish
  *   --show / --show-at X,Y   a visible window (top centre of the real screen / at X,Y) for a human;
@@ -1129,6 +1130,7 @@ static void parse(int argc, char **argv)
         else if (!strcmp(a, "--creep-after")) O.creep_after = strtoul(ARG(), 0, 0);
         else if (!strcmp(a, "--stall-wall")) O.stall_wall_ms = strtoul(ARG(), 0, 0);
         else if (!strcmp(a, "--screen")) { const char *v = ARG(); O.screen_w = strtoul(v, 0, 0); const char *x = strchr(v, 'x'); O.screen_h = x ? strtoul(x + 1, 0, 0) : O.screen_h; }
+        else if (!strcmp(a, "--game-size")) { if (sscanf(ARG(), "%ux%u", &O.game_w, &O.game_h) != 2) rh_fatal("--game-size WxH"); }
         else if (!strcmp(a, "--show")) O.quiet = 0;
         else if (!strcmp(a, "--show-at")) { O.quiet = 0; O.show_at = 1; if (sscanf(ARG(), "%d,%d", &O.show_x, &O.show_y) != 2) rh_fatal("--show-at X,Y"); }
         else if (!strcmp(a, "--quiet")) O.quiet = 1;
@@ -1353,6 +1355,7 @@ int main(int argc, char **argv)
     engine_hooks_install();
     if (!O.no_mfc_hash_fix) rh_log("mfc-hash-fix: %d/3 CMapPtrToPtr hash sites hash a first-seen sequence number\n", mfc_hash_fix_install());
     if (!O.no_uninit_fix) uninit_fix_install();
+    rh_gamesize_install();
     load_volatile();
     rh_hooks_install();
     rh_port_install();

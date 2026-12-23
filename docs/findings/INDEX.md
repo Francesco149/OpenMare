@@ -25,6 +25,7 @@ Elsewhere: the project's state is in [`../STATUS.md`](../STATUS.md), how the por
 
 | file | covers |
 |---|---|
+| [screen-modes.md](screen-modes.md) | How a resolution becomes a layout; the patches for any W x H, what breaks, limits |
 | [sgl-renderer.md](sgl-renderer.md) | How the exe uses the SGL: import table, bring-up, per-frame path, screenshot, bitmap calls, blend modes, fonts |
 | [ddraw-dll.md](ddraw-dll.md) | Inside `ddraw_Dll.dll`: globals, surface classes, sgl_InitScreen and activate, clipping, ClearBuffer, present |
 | [sgl-asseg.md](sgl-asseg.md) | The SGL's and AIM's hand-written blitters: every entry, which one a blit takes, which are in C |
