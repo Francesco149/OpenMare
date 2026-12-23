@@ -1,14 +1,209 @@
 [
- {"file":"x-debug-window.png","kind":"plate","scenario":"","width":300,"caption":"Overview of the towns, with the cheat menu open"},
- {"file":"x-debug-merchant.png","kind":"plate","scenario":"","width":300,"caption":"A computer merchant laid open: cash, ships, looms"},
- {"file":"x-debug-fire.jpg","kind":"plate","scenario":"","width":340,"caption":"Fire, ice and fog in Lübeck, called from the menu"},
- {"file":"x-stats-goods.jpg","kind":"plate","scenario":"","width":340,"caption":"Overview of goods: grain in Edinburgh, and a spelling mistake"},
- {"file":"x-stats-workers.jpg","kind":"plate","scenario":"","width":340,"caption":"Number of workers of four merchants"},
- {"file":"x-stone-circle.jpg","kind":"plate","scenario":"","width":320,"caption":"The stones on the Edinburgh map (drawn from the map file)"},
- {"file":"x-snowman.png","kind":"plate","scenario":"","width":130,"caption":"Tile 923, enlarged"},
- {"file":"x-wild-boar.jpg","kind":"plate","scenario":"","width":300,"caption":"Part of the sheet, on a colour of ours"},
- {"file":"x-squire.png","kind":"plate","scenario":"","width":160,"caption":"Part of the squire's sheet"},
- {"file":"x-banquet.jpg","kind":"plate","scenario":"","width":320,"caption":"One frame of sound.cp0"},
- {"file":"x-treasure.jpg","kind":"plate","scenario":"","width":230,"caption":"The only frame"},
- {"file":"x-test-ship.jpg","kind":"plate","scenario":"","width":260,"caption":"The three test ships, on a colour of ours"}
+ {
+  "file": "clips/rd-war-sortie-f001700.mp4",
+  "poster": "clips/rd-war-sortie-f001700.jpg",
+  "scenario": "rd-war-sortie",
+  "kind": "clip",
+  "caption": "The siege of Lübeck, December 1347: fire at the gate, soldiers and a catapult in the field."
+ },
+ {
+  "file": "clips/rd-town-raid-lost-f006500.mp4",
+  "poster": "clips/rd-town-raid-lost-f006500.jpg",
+  "scenario": "rd-town-raid-lost",
+  "kind": "clip",
+  "caption": "The player's ships raid Malmö while its towers shoot back. It ends badly for them."
+ },
+ {
+  "file": "clips/rd-town-tour-f002500.mp4",
+  "poster": "clips/rd-town-tour-f002500.jpg",
+  "scenario": "rd-town-tour",
+  "kind": "clip",
+  "caption": "Lübeck in February 1347: townspeople walk the snowy market while ships lie in the harbour."
+ },
+ {
+  "file": "clips/rd-alderman-elected-f018000.mp4",
+  "poster": "clips/rd-alderman-elected-f018000.jpg",
+  "scenario": "rd-alderman-elected",
+  "kind": "clip",
+  "caption": "The sea map in October 1347: ships under way near Lübeck.",
+  "speed": "2 times real speed"
+ },
+ {
+  "file": "clips/rd-battle-manual-f004900.mp4",
+  "poster": "clips/rd-battle-manual-f004900.jpg",
+  "scenario": "rd-battle-manual",
+  "kind": "clip",
+  "caption": "A manual sea battle on open water: two of the player's ships close with an enemy and trade shots."
+ },
+ {
+  "file": "stills/rd-war-sortie-f001844.jpg",
+  "thumb": "thumbs/rd-war-sortie-f001844.jpg",
+  "scenario": "rd-war-sortie",
+  "kind": "still",
+  "caption": "The siege of Lübeck: fire at the gate, soldiers and a catapult."
+ },
+ {
+  "file": "stills/rd-town-tour-f001200.jpg",
+  "thumb": "thumbs/rd-town-tour-f001200.jpg",
+  "scenario": "rd-town-tour",
+  "kind": "still",
+  "caption": "Lübeck under snow, 1 February 1347, with three of the player's ships in the harbour.",
+  "front": 1
+ },
+ {
+  "file": "stills/rd-hideout-won-f016000.jpg",
+  "thumb": "thumbs/rd-hideout-won-f016000.jpg",
+  "scenario": "rd-hideout-won",
+  "kind": "still",
+  "caption": "The harbour of Lübeck in October 1349 with five ships lying off the quays."
+ },
+ {
+  "file": "stills/rd-town-raid-lost-f007800.jpg",
+  "thumb": "thumbs/rd-town-raid-lost-f007800.jpg",
+  "scenario": "rd-town-raid-lost",
+  "kind": "still",
+  "caption": "A raid on Malmö: ships attack the harbour from the water."
+ },
+ {
+  "file": "stills/rd-battle-won-f008000.jpg",
+  "thumb": "thumbs/rd-battle-won-f008000.jpg",
+  "scenario": "rd-battle-won",
+  "kind": "still",
+  "caption": "A manual sea battle, July 1358, with several ships of both sides on screen."
+ },
+ {
+  "file": "stills/rd-alderman-elected-f018000.jpg",
+  "thumb": "thumbs/rd-alderman-elected-f018000.jpg",
+  "scenario": "rd-alderman-elected",
+  "kind": "still",
+  "caption": "The sea map around Denmark with ships, town names and the selected ship's cargo."
+ },
+ {
+  "file": "stills/rd-marriage-f001800.jpg",
+  "thumb": "thumbs/rd-marriage-f001800.jpg",
+  "scenario": "rd-marriage",
+  "kind": "still",
+  "caption": "The full map of the Hanseatic world, 28 May 1358.",
+  "front": 1
+ },
+ {
+  "file": "stills/rd-storm-f006600.jpg",
+  "thumb": "thumbs/rd-storm-f006600.jpg",
+  "scenario": "rd-storm",
+  "kind": "still",
+  "caption": "Trading in snowbound Reval: town stock, buy and sell prices and the ship's hold.",
+  "front": 1
+ },
+ {
+  "file": "stills/rd-council-meeting-f002400.jpg",
+  "thumb": "thumbs/rd-council-meeting-f002400.jpg",
+  "scenario": "rd-council-meeting",
+  "kind": "still",
+  "caption": "The council chamber of Lübeck votes on a change to the per-head tax."
+ },
+ {
+  "file": "stills/rd-marriage-f004800.jpg",
+  "thumb": "thumbs/rd-marriage-f004800.jpg",
+  "scenario": "rd-marriage",
+  "kind": "still",
+  "caption": "A letter from the marriage broker. (Your rivals never get one: see the quirks.)"
+ },
+ {
+  "file": "stills/rd-builder-tycoon-f004000.jpg",
+  "thumb": "thumbs/rd-builder-tycoon-f004000.jpg",
+  "scenario": "rd-builder-tycoon",
+  "kind": "still",
+  "caption": "Building mode in Lübeck: placing a brickworks on the free plots marked in green."
+ },
+ {
+  "file": "stills/rd-boarding-battle-f000000.jpg",
+  "thumb": "thumbs/rd-boarding-battle-f000000.jpg",
+  "scenario": "rd-boarding-battle",
+  "kind": "still",
+  "caption": "The main menu."
+ },
+ {
+  "file": "x-debug-window.png",
+  "kind": "plate",
+  "scenario": "",
+  "width": 300,
+  "caption": "Overview of the towns, with the cheat menu open"
+ },
+ {
+  "file": "x-debug-merchant.png",
+  "kind": "plate",
+  "scenario": "",
+  "width": 300,
+  "caption": "A computer merchant laid open: cash, ships, looms"
+ },
+ {
+  "file": "x-debug-fire.jpg",
+  "kind": "plate",
+  "scenario": "",
+  "width": 340,
+  "caption": "Fire, ice and fog in Lübeck, called from the menu"
+ },
+ {
+  "file": "x-stats-goods.jpg",
+  "kind": "plate",
+  "scenario": "",
+  "width": 340,
+  "caption": "Overview of goods: grain in Edinburgh, and a spelling mistake"
+ },
+ {
+  "file": "x-stats-workers.jpg",
+  "kind": "plate",
+  "scenario": "",
+  "width": 340,
+  "caption": "Number of workers of four merchants"
+ },
+ {
+  "file": "x-stone-circle.jpg",
+  "kind": "plate",
+  "scenario": "",
+  "width": 320,
+  "caption": "The stones on the Edinburgh map (drawn from the map file)"
+ },
+ {
+  "file": "x-snowman.png",
+  "kind": "plate",
+  "scenario": "",
+  "width": 130,
+  "caption": "Tile 923, enlarged"
+ },
+ {
+  "file": "x-wild-boar.jpg",
+  "kind": "plate",
+  "scenario": "",
+  "width": 300,
+  "caption": "Part of the sheet, on a colour of ours"
+ },
+ {
+  "file": "x-squire.png",
+  "kind": "plate",
+  "scenario": "",
+  "width": 160,
+  "caption": "Part of the squire's sheet"
+ },
+ {
+  "file": "x-banquet.jpg",
+  "kind": "plate",
+  "scenario": "",
+  "width": 320,
+  "caption": "One frame of sound.cp0"
+ },
+ {
+  "file": "x-treasure.jpg",
+  "kind": "plate",
+  "scenario": "",
+  "width": 230,
+  "caption": "The only frame"
+ },
+ {
+  "file": "x-test-ship.jpg",
+  "kind": "plate",
+  "scenario": "",
+  "width": 260,
+  "caption": "The three test ships, on a colour of ours"
+ }
 ]
