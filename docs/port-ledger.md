@@ -18,8 +18,8 @@
 | passes in the emulator (lockstep) | 7209 | 2,229,640 | 99.1 % |
 | mismatches in the emulator | 8 | 15,554 | 0.7 % |
 | unsupported by the emulator | 5 | 3,625 | 0.2 % |
-| named in kb/ | 5868 | 2,033,350 | 90.4 % |
-| with a doc line | 5868 | 2,033,350 | 90.4 % |
+| named in kb/ | 5870 | 2,034,617 | 90.4 % |
+| with a doc line | 5870 | 2,034,617 | 90.4 % |
 | `this` typed | 1952 | 774,341 | 34.4 % |
 
 Coverage did not trap 849 of these functions (they are newer than its list): they count as not reached.
@@ -102,7 +102,7 @@ Counts of functions; KB = code bytes / 1000.
 | ui_viper_text | 5 | 44 | 44 | 0 | 27 | 27 | 27 | 0 | 28 | 44 | 30 | 30 | 9 |
 | econ_businesses | 6 | 15 | 15 | 0 | 12 | 12 | 12 | 0 | 12 | 15 | 9 | 9 | 11 |
 | trade_route | 6 | 18 | 18 | 0 | 12 | 10 | 10 | 0 | 14 | 18 | 14 | 14 | 13 |
-| chronicle | 7 | 35 | 35 | 0 | 22 | 22 | 22 | 0 | 23 | 35 | 19 | 19 | 21 |
+| chronicle | 7 | 35 | 35 | 0 | 22 | 22 | 22 | 0 | 23 | 35 | 21 | 21 | 21 |
 | sched | 13 | 45 | 45 | 0 | 37 | 37 | 37 | 0 | 38 | 45 | 36 | 36 | 35 |
 | sched_events_town | 18 | 27 | 27 | 0 | 20 | 20 | 20 | 0 | 20 | 27 | 24 | 24 | 6 |
 | sched_events_offence | 20 | 20 | 20 | 0 | 15 | 15 | 15 | 0 | 16 | 20 | 18 | 18 | 2 |

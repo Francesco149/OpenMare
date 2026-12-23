@@ -308,10 +308,10 @@ typedef enum op_code_t {
     OP_ROUTE_REMOVE_STOP              = 0x6b,  /* handler 0x53e7c0 */
     OP_ROUTE_CREATE                   = 0x6c,  /* handler 0x53e890 */
     OP_ROUTE_SET_STOP_FLAGS           = 0x6d,  /* handler 0x53e9c0 */
-    OP_LETTER_OP_6E                   = 0x6e,
-    OP_LETTER_REMOVE                  = 0x6f,
-    OP_LETTER_OP_70                   = 0x70,
-    OP_LETTER_FREE                    = 0x71,
+    OP_LETTER_OP_6E                   = 0x6e,  /* a letter was read */
+    OP_LETTER_REMOVE                  = 0x6f,  /* the player deletes a letter */
+    OP_LETTER_OP_70                   = 0x70,  /* the letter settings of a merchant */
+    OP_LETTER_FREE                    = 0x71,  /* throws away the letters that are too old */
     OP_SCHED_TRAVEL_23                = 0x72,  /* handler 0x53eac0 */
     OP_MISSION_ANSWER                 = 0x74,  /* handler 0x53ec30 */
     OP_AGREEMENT_END                  = 0x75,  /* handler 0x53ecb0 */
@@ -3807,7 +3807,7 @@ typedef struct merchant_t {
     int16_t reliability;                    /* +0x22 Standing for contracts; the town hall refuses below 20 */
     uint8_t f_24;                           /* +0x24 */
     uint8_t f_25;                           /* +0x25 */
-    uint8_t f_26;                           /* +0x26 */
+    uint8_t f_26;                           /* +0x26 Letter settings: bits 0..2 a sound, bits 3..5 a line for official, personal, trade letters */
     uint8_t f_27;                           /* +0x27 */
     uint32_t married_tick;                  /* +0x28 ? */
     uint32_t last_child_tick;               /* +0x2c ? */
@@ -3818,7 +3818,7 @@ typedef struct merchant_t {
     uint16_t child_head;                    /* +0x34 First child, a captain index */
     uint8_t child_count;                    /* +0x36 */
     uint8_t alderman_score;                 /* +0x37 Candidate counter for the office of the Alderman */
-    uint8_t f_38[8];                        /* +0x38 */
+    uint8_t f_38[8];                        /* +0x38 Letter settings: how long official, personal, trade letters are kept (0..5, k_letter_keep); [3] sound of events */
     uint8_t f_40[160];                      /* +0x40 */
     uint8_t f_e0;                           /* +0xe0 */
     uint8_t hideout;                        /* +0xe1 Pirate hideout found, 0xff none */
@@ -4074,7 +4074,7 @@ typedef struct routes_t {
 /* A letter or an entry of the chronicle */
 typedef struct chronicle_rec_t {
     uint8_t day;                            /* +0x0 Day of the month */
-    uint8_t month;                          /* +0x1 Month; bit 7 = unread ? */
+    uint8_t month;                          /* +0x1 Month; bit 7 = unread, bit 6 = hot seat: not announced yet */
     uint16_t year;                          /* +0x2 */
     uint8_t code;                           /* +0x4 Letter code */
     uint8_t town;                           /* +0x5 Town the letter is about */

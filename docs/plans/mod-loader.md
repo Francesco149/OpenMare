@@ -58,13 +58,14 @@ renderer comes later as a second listener on the same blits, checked against the
 | any screen size, widescreen | `findings/screen-modes.md`, `loader/display/size.c` | works under wine at eight sizes |
 | the overview window, windows for mods | `mods/overview`, `mod.ui.window` | works |
 | 27 mistakes of the original as switches | `mods/fixes`, `findings/fixes.md` | proven one by one in staged situations |
+| fewer interruptions by news, the nine hidden statistics pages | `mods/letters`, `mods/statistics`, `findings/letters.md`, `findings/statistics-pages.md` | work, single games; not tried: network games |
 | the recorded games with the loader inside | rhost `--attach` | running |
 | another mod in the folder, a patched exe | `loader/core/others.c` | the loader stays off and says why; tried with stand-ins, not with the real rivals |
-| GPU renderer | `plans/gpu-renderer.md`, `findings/sgl-census.md`, prototype `loader/display/mirror/` | designed; prototype equal to the original in 1,443 frames of 14 games |
+| GPU renderer | `plans/gpu-renderer.md`, `findings/sgl-census.md`, prototype `loader/display/mirror/` | at the original's size in the loader (`[display] renderer`, off): equal in every frame compared, on the owner's card too; next: no pause when it begins, sharp text, zoom |
 
 Then:
 1. A real run on Windows by the owner: the GOG copy is ready at `C:\om-play\Patrician III` on cutestation (updated from the zip); Steam's wrapped exe needs Steam running.
-2. Comfort, second set, ranked in `reference/mods-and-wishes.md`: letter filters (the game has a settings window of its own for letters: look at it first), the hidden statistics pages; the open fixes in `findings/fixes.md`.
+2. Comfort, second set, ranked in `reference/mods-and-wishes.md`: the open fixes in `findings/fixes.md`.
 3. The GPU renderer in the order of `plans/gpu-renderer.md`: mirror, sharp text, zoom, larger pictures.
 4. Release: zip built by a workflow, page on the site; hours of play on clean copies of both editions (`loader/tests/soak.py`); the owner's go.
 Document on the way: names and records in `kb/`, findings in `docs/findings/`, one page per loader part in `loader/docs/`.
