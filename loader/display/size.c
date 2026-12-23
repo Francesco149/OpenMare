@@ -194,6 +194,27 @@ static int THIS my_enter(uint8_t *screen)
     return r;
 }
 
+/* ---- the map that is shown while the time runs fast (ui_player_list_t) ----
+ * It comes in the three sizes too, scripts\accelMap.ini.  The largest that fits lies in the middle of the screen; but only its picture goes there by itself: towns,
+ * ships, date and what they mark for redrawing are reckoned from the corner of the screen. */
+static POINT map_at(void) { uint8_t *m = AT(uint8_t *, 0x6cba64); return m ? (POINT){ AT(int, m + 0x14), AT(int, m + 0x18) } : (POINT){ 0, 0 }; }
+static int __cdecl map_blit(int sx, int sy, int x, int y, int w, int h) { POINT o = map_at(); return ((int (__cdecl *)(int, int, int, int, int, int))(uintptr_t)0x4bb330)(sx, sy, x + o.x, y + o.y, w, h); }
+static int THIS map_text(void *font, int dest, int x, int y, const char *t, int mode)
+{
+    POINT o = map_at();
+    return ((int (THIS *)(void *, int, int, int, const char *, int))(uintptr_t)0x4c1780)(font, dest, x + o.x, y + o.y, t, mode);
+}
+static int THIS map_dirty(void *list, const RECT *r) { RECT q = *r; POINT o = map_at(); OffsetRect(&q, o.x, o.y); return ((int (THIS *)(void *, RECT *))(uintptr_t)0x4b9650)(list, &q); }
+static void map_init(void)
+{
+    static const struct { uint32_t to; void *fn; uint32_t at[5]; } c[] = { { 0x4bb330, (void *)map_blit, { 0x40160e, 0x401685, 0x4016eb, 0x401824, 0x401a51 } },
+        { 0x4c1780, (void *)map_text, { 0x401736, 0x401780, 0x40186f, 0x4018b9 } }, { 0x4b9650, (void *)map_dirty, { 0x401cd1, 0x402078, 0x4020d9, 0x40216a } } };
+    for (int i = 0; i < 3; i++) for (int k = 0; k < 5 && c[i].at[k]; k++) {
+        uint32_t next = c[i].at[k] + 5, old = c[i].to - next, now = (uint32_t)(uintptr_t)c[i].fn - next;
+        if (!om_patch(next - 4, &old, &now, 4)) om_log("size: %08x is not the game's", c[i].at[k]);
+    }
+}
+
 /* ---- the size itself ---- */
 static void number(uint32_t va, int v)
 {
@@ -209,10 +230,12 @@ static int __cdecl my_mode(HWND h, int *m)              /* set_display_mode@0x4b
         want(&g_w, &g_h);
         m[2] = g_w; m[3] = g_h;
         /* "is it 1280?" in ui_game_screen_enter_game, ui_game_screen_layout and ui_player_list_draw; a player's size can be 800 or 1024 wide too */
-        number(0x429adc, g_w); number(0x429ffd, g_w); number(0x401472, g_w);
+        uint8_t map = g_w >= 1280 && g_h >= 1024 ? 2 : g_w >= 1024 && g_h >= 768 ? 1 : 0, was = AT(uint8_t, 0x429b78);
+        number(0x429adc, g_w); number(0x429ffd, g_w); number(0x401472, map == 2 ? g_w : -1);
+        if (map != was) om_patch(0x429b78, &was, &map, 1);                  /* the section of accelMap.ini; large marks for the towns belong to the large map */
         number(0x429ac6, g_w == 800 ? -1 : 800); number(0x429fe9, g_w == 800 ? -1 : 800);
         number(0x429ad1, g_w == 1024 ? -1 : 1024); number(0x429ff6, g_w == 1024 ? -1 : 1024);
-        if (w != g_w || h != g_h || !said++) om_log("size: %d x %d for %d x %d", g_w, g_h, g_mw, g_mh);
+        if (!said++ || w != g_w || h != g_h) om_log("size: %d x %d for %d x %d", g_w, g_h, g_mw, g_mh);
     } else {
         number(0x429ac6, 800); number(0x429fe9, 800); number(0x429ad1, 1024); number(0x429ff6, 1024);
     }
@@ -244,7 +267,7 @@ static void words(void)                                 /* for the monitor of th
     snprintf(g_name[1], sizeof *g_name, "automatic (%g x)", max(k_min(g_mw, g_mh), min(automatic(g_mw, g_mh), k_max(g_mw, g_mh))));
     for (unsigned i = 0; i < sizeof k / sizeof *k; i++) if (atof(k[i]) >= k_min(g_mw, g_mh) && atof(k[i]) <= k_max(g_mw, g_mh)) {
         snprintf(g_names[n], sizeof *g_names, "%s x", k[i]);
-        dp_interfaces[n++] = (om_choice){ k[i], g_names[n] };
+        dp_interfaces[n] = (om_choice){ k[i], g_names[n] }; n++;
     }
     dp_interfaces[n] = (om_choice){ 0 };
 }
@@ -276,6 +299,7 @@ void dp_size_init(void)
     for (int i = 0; i < 3; i++) if (AT(int, third[i]) != w) { om_log("size: %08x is not the game's", third[i]); return; }
     for (int i = 0; i < 4; i++) if (AT(int, two[i]) != old[i & 1]) { om_log("size: %08x is not the game's", two[i]); return; }
     if (!om_hook(0x4bccc0, (void *)my_mode, (void **)&real_mode) || !om_hook(0x429a40, (void *)my_enter, (void **)&real_enter)) return;
+    map_init();
     om_hook(0x45ce70, (void *)my_load, (void **)&real_load);
     om_on_frame(watch);
 }
