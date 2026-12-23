@@ -53,6 +53,7 @@ renderer comes later as a second listener on the same blits, checked against the
 | more than 50 pictures a second | `loader/core/pace.c`, `findings/frame-rate.md` | works; not yet seen at 144 on a real screen |
 | real pause, speeds, WASD, rotating autosaves | `mods/` | work; not tried: network games, pause under a film or letter |
 | zip, build on GitHub | `loader/tools/pack.py`, `.github/workflows/loader.yml` | works; nightly pre-releases wait for the variable `OPENMARE_NIGHTLY` |
+| the town scrolls by the pixel | `loader/display/scroll.c`, `findings/town-scrolling.md` | works under wine, both editions; the feel at 144 on a real screen is open |
 | any screen size, widescreen | `findings/screen-modes.md`, `loader/display/size.c` | works under wine at eight sizes |
 | the overview window, windows for mods | `mods/overview`, `mod.ui.window` | works |
 | 26 mistakes of the original as switches | `mods/fixes`, `findings/fixes.md` | proven one by one in staged situations |
@@ -62,7 +63,7 @@ renderer comes later as a second listener on the same blits, checked against the
 Then:
 1. A real run on Windows by the owner: the GOG copy is ready at `C:\om-play\Patrician III` on cutestation (updated from the zip); Steam's wrapped exe needs Steam running.
 2. Comfort, second set, ranked in `reference/mods-and-wishes.md`: letter filters (the game has a settings window of its own for letters: look at it first), the hidden statistics pages; the open fixes in `findings/fixes.md`.
-3. Scrolling by the pixel (no renderer needed), then the GPU renderer in the order of `plans/gpu-renderer.md`: mirror, sharp text, zoom, larger pictures.
+3. Scrolling by the pixel (done), then the GPU renderer in the order of `plans/gpu-renderer.md`: mirror, sharp text, zoom, larger pictures.
 4. Detect a second mod in the folder (`version.dll`, a foreign `ddraw_Dll.dll`, a patched exe) and say so in words.
 5. Release: zip built by a workflow, README section for players, page on the site; hours of play on clean copies of both editions; the owner's go.
 Document on the way: names and records in `kb/`, findings in `docs/findings/`, one page per loader part in `loader/docs/`.

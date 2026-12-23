@@ -78,7 +78,7 @@ The same `mod.*` as in our loaders for Recettear and Fortune Summoners. An addre
 
 **`mod.config`**: `get(key)` in its declared type; `set(key, value)` -> what was stored (written to the file half a second later); `on_change(f(key, value))`; `schema()` -> the sections, their order.
 
-**`mod.game`**: `running()` a game is on the screen (not a menu, the options, a film); `window_open()` one of its windows is open; `battle()` a sea battle is shown; `multiplayer()`, `hot_seat()`;
+**`mod.game`**: `running()` a game is on the screen (not a menu, the options, a film); `window_open()` one of its windows is open; `battle()` a sea battle is shown; `town_place()` -> x, y: where the town's view stands, in pixels from the corner of the map (nothing without a town), `town_place(x, y)` moves it there, as near as the map and `[display] scroll` allow; `multiplayer()`, `hot_seat()`;
 `top()` the address of the screen on top.
 
 **`mod.input`**: `on_key(f(key, again))` before the game sees a key that goes down, `return true` keeps it from the game; `down(name)` is it held now, never while another program is in front;

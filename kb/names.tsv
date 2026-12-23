@@ -4636,7 +4636,7 @@ va	kind	name	module	type	doc
 591ec0	func	town_view_set_season	ui_town_view_draw		Changes the season of the view: ground texture and tile textures
 592000	func	town_view_animate_tiles	ui_town_view_draw		Steps the animated tile sprites of the visible cells
 5928a0	func	town_view_create_variant	ui_town_view_draw		Returns the tile id of a sprite type, variant and direction, creating the sprite when it is missing ?
-592e60	func	town_view_handle_mouse	ui_town_view_draw		Per-frame mouse handling: edge scrolling, dragging and hover
+592e60	func	town_view_handle_mouse	ui_town_view_draw		Moves the finished picture, the scroll buffer and the ripples by what was scrolled since the last turn, and marks what does not move with the ground (no mouse in it)
 5934e0	func	town_view_occupy_cell	ui_town_view_draw		Writes a creature id and footprint index into a cell, sharing the cell when it is taken
 593540	func	town_view_vacate_cell	ui_town_view_draw		Takes a creature out of a cell
 593580	func	town_view_cell_is_blocked	ui_town_view_draw		Returns whether terrain, sprite or creatures block a cell

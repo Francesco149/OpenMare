@@ -11,6 +11,7 @@ in either edition.
 | `size` | `auto`, `original`, `WxH` | what the entry "1280 x 1024" of the game's options is. auto: the monitor, or the client area of the window, divided by `interface`. original: 1280x1024. WxH: the game draws exactly that, 800x600 to 2684x1842. Acts when a game is entered or the options are left; the first start with the loader chooses this entry |
 | `interface` | `auto`, `1` .. `3` | how much the finished picture is enlarged. auto: the smallest step (1, 1.25, 1.5, 1.75, 2, 2.5, 3 ..) at which the game is at most about 1200 high and not larger than its sea map: 2560x1440 is drawn as 2048x1152, 3840x2160 as 1920x1080, 3440x1440 as 2294x960. With `filter = integer` whole steps only |
 | `filter` | `sharp`, `integer`, `smooth` | sharp: the picture's pixels stay sharp squares at any scale, only their seams are mixed. integer: whole multiples only, with wider black bars. smooth: bilinear |
+| `scroll` | `smooth`, `original` | smooth: town, harbour and battles glide by single pixels, at the original's speed, and may stand between two cells. original: whole cells of 34 x 22. Acts at once |
 | `vsync` | `on`, `off` | off: shown at once, may tear where the system allows it |
 | `pointer` | `system`, `game` | system: the game's pointer as a cursor of Windows, at the screen's rate. game: drawn into the picture, as in 2003 |
 | `confine` | `on`, `off` | borderless only: the pointer stays on the picture's monitor while the game has the focus |
@@ -28,6 +29,7 @@ in either edition.
 | `window.c` | 16 imports of user32 answer the game and the SGL as if the window were a screen of the game's size at 0,0. A window procedure in front of theirs translates the mouse and keeps size, activation and system commands away from them |
 | `pointer.c` | makes the cursor from the texture the game would draw, in the picture's scale; follows changes of picture, hot spot and size |
 | `film.c` | plays the films one by one through `binkplay.exe`, in a window without a border where the film belongs, over black |
+| `scroll.c` | the town by the pixel: [`town-scrolling.md`](../../docs/findings/town-scrolling.md). `original` hooks nothing |
 
 ## Rules worth knowing
 - **Mouse.** A pixel of the game goes to the middle of its area on the screen and comes back as itself at every scale from 1 up; below 1 the place set last is remembered. Beside the picture counts as its edge, so the map
