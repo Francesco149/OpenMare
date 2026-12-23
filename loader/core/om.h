@@ -42,6 +42,8 @@ int  om_imports_undo(HMODULE m, HMODULE by);            /* imports that `by` has
 
 /* ---- hook.c: MinHook, and a write into the game's code ---- */
 int  om_hook(uint32_t va, void *fn, void **orig);       /* 1 = done.  Several parts may hook one address: the last one runs first */
+void om_hooks_begin(void);                              /* many at once: they act from om_hooks_end on.  Without this each one costs 45 ms on a real Windows */
+void om_hooks_end(void);
 int  om_patch(uint32_t va, const void *old, const void *now, int n);    /* only if `old` is there; 1 = done */
 
 /* ---- mute.c: [dev] mute ---- */

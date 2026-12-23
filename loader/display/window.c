@@ -112,6 +112,7 @@ void dp_set_mode(int w, int h)
     if (w != dp.w || h != dp.h) om_log("display: the game draws %d x %d", w, h);
     dp.w = w; dp.h = h;
     g_set_real.x = INT_MIN;
+    dp_mirror_hook();
 }
 void dp_cursor(HCURSOR c)
 {

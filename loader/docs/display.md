@@ -16,7 +16,7 @@ in either edition.
 | `pointer` | `system`, `game` | system: the game's pointer as a cursor of Windows, at the screen's rate. game: drawn into the picture, as in 2003 |
 | `confine` | `on`, `off` | borderless only: the pointer stays on the picture's monitor while the game has the focus |
 | `driver` | `d3d11`, `gdi` | gdi: without Direct3D (also the automatic way out when Direct3D 11 fails; the log says so) |
-| `renderer` | `original`, `mirror`, `check` | who draws. original: the renderer library on the CPU. mirror: its calls are drawn again by the graphics card (level 11.0) and that picture is shown; compared with the CPU's about once a second. check: compared in every frame (a test, slow). See "The mirror" |
+| `renderer` | `original`, `auto`, `mirror`, `check` | who draws. original: the renderer library on the CPU. auto ("Letters: sharp" on the options page, acts at once): where the picture is enlarged on the monitor, the graphics card (level 11.0) draws it again 2, 3 or 4 times as large, with sharp letters; not with `filter = smooth`, not without a real card. mirror: the card draws it at scale 1. check: that, compared with the CPU's picture in every frame (a test, slow; the others compare about once a second). See "The mirror" |
 | `stats` | `off`, `on` | every 10 s a line in the log: pictures drawn and shown, time per picture on the game's thread, memory |
 | `window` | written by the game | place and size of the window: left, top, width, height, `max` |
 
@@ -30,6 +30,7 @@ in either edition.
 | `window.c` | 16 imports of user32 answer the game and the SGL as if the window were a screen of the game's size at 0,0. A window procedure in front of theirs translates the mouse and keeps size, activation and system commands away from them |
 | `pointer.c` | makes the cursor from the texture the game would draw, in the picture's scale; follows changes of picture, hot spot and size |
 | `mirror.c`, `mirror_card.cpp`, `mirror.hlsl` | the mirror: listener and packets on the game's thread, drawing on the present thread, the shader |
+| `mirror_font.c` | the game's fonts N times as large, on a thread of its own |
 | `film.c` | plays the films one by one through `binkplay.exe`, in a window without a border where the film belongs, over black |
 | `scroll.c` | the town by the pixel: [`town-scrolling.md`](../../docs/findings/town-scrolling.md). `original` hooks nothing |
 
@@ -53,6 +54,15 @@ Design and what comes on top of it: [`gpu-renderer.md`](../../docs/plans/gpu-ren
 - **Packets**: three of 8 MB, one being filled, two on their way. A frame that needs more goes in parts. The game waits only for the third, 100 ms at most (`check`: 3 s); then the CPU's picture for 1 s, 2 s, 4 s .., after the eighth time until the next start.
 - **Trust.** After every beginning frames are compared until one is right; only then the card's picture is shown and the copy of the CPU's is left out. A difference: a line in the log with the rectangle and the calls there (their
   callers only with `check`), the CPU's picture in the same frame, a new beginning; the third time it stays off until the next start. Lost device: the same without counting.
+- **The beginning.** All hooks go in at once, before the first picture (`om_hooks_begin`: MinHook lists every thread of the machine for each hook, 48 ms a time on Windows 11; 57 of them were the stall of 2.8 s). The driver makes the
+  shaders, and the buffers for each new size, while nobody listens yet (`card_ready`, `card_prepare`); until then the CPU's picture is shown. RTX 5060: no turn above 5 ms in the menu, 19 ms on entering a game at 1920x1080 x 2.
+- **Scale N** (2, 3, 4; `scale_for`: the smallest whole number that is not below the enlargement on the monitor). The lists of calls are drawn twice: into the targets of scale 1, which are what is compared with the CPU, and into others N times
+  as wide and high, where the shader reckons for the pixel P / N. So everything but letters is the old pixel repeated, ripples too, and clip rectangles need no merging. `present.hlsl` weighs the pixels by area when it makes the
+  large picture smaller: that shows what `sharp` shows at scale 1. The large targets take 256 MB on the card (up to 512 for 5K); a card without that room gets a smaller N.
+- **Letters.** `mirror_font.c`: enlarged with a cubic curve, then six rounds of smoothing, steepening and correcting, until every pixel of the game has its own coverage again: same weight, same cells, same line breaks, even edges. 0.1 to
+  0.4 s a font at N = 2, up to 2 s at N = 4, once in a start, nothing on the disk. What was on the screen before is drawn again by one dirty rectangle over everything (`redraw`). Words that are part of a picture (main menu) stay as they are.
+- **Switches for tests**, section `[dev]`: `mirror-scale = 1..4` fixes N, also for `mirror` and `check`; `sharp-text = off`: then `check` also compares the large picture with the small one, pixel for pixel.
+  `OpenMareShot("FILE.bmp", what)`, exported by `winmm.dll`, from the dev server: 0 = what the card has drawn, 1 = the window, 2 = as 0 with the letters of scale 1.
 - **Somebody else who changes the back buffer**: through our `ddraw.c` it is seen by itself (a shift inside it by any number of pixels: `dp_mirror_moved`). Who changes arguments or origin of the ripples (`59e8e0`) puts them back only after `mirror.c`'s hook has run.
 - **Tests**: `make -C loader shader-check` makes one `shader_check.exe` for any Windows, no window needed: all 45 entries on random input against the C of `src/p3/manual/sgl_*.c`, then the time of frames like the town's. The recorded games:
   `RHOST_DISPLAY=:N rhost.py run SCEN --target wine --extra="--attach Z:/DIR/winmm.dll"` with `[dev] mirror = on` in `DIR\openmare\settings.ini`: every frame of the secondary surface is compared, the result is in the log there.

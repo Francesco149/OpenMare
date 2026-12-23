@@ -27,6 +27,7 @@ static volatile LONG g_wanted;                          /* set by the card's sid
 static volatile LONG g_trust;                           /* a comparison has been right since: the card's picture is shown */
 static LONG g_epoch;                                    /* of what is being written */
 static int g_on;                                        /* listening */
+static int g_scale = 1;                                 /* the picture on the card is so many times as wide and high */
 static struct { uint64_t ticks, bytes; uint32_t frames, calls, packets, waits; uint64_t most; } S;
 static uint32_t g_tick, g_checked; static uint64_t g_frame_ticks, g_waited;      /* g_waited: for the card, or for copies to compare with */
 
@@ -95,7 +96,7 @@ typedef struct { uint32_t pixels, palette, pitch; uint16_t w, h; } surf;
 static inline surf look(uint32_t s) { return (surf){ U32(s + 0x18), U32(s + 0x1c), U32(s + 0x28), AT(uint16_t, s + 0x20), AT(uint16_t, s + 0x22) }; }
 
 /* rows without gaps, in as many records as the packets need.  at: bytes in the store, pixels in the targets */
-static void put_rows(int tag, uint32_t at, uint32_t pixels, uint32_t pitch, uint32_t row, uint32_t rows, int flush)
+static void put_rows(int tag, uint32_t at, uint32_t pixels, uint32_t pitch, uint32_t row, uint32_t rows, int flush)       /* row: bytes */
 {
     while (rows && g_on) {
         uint32_t n = rows;
@@ -104,7 +105,7 @@ static void put_rows(int tag, uint32_t at, uint32_t pixels, uint32_t pitch, uint
         const uint32_t bytes = (row * n + 3) & ~3u;
         m_store *s = room(sizeof *s + bytes);
         if (!s) return;
-        *s = (m_store){ .tag = tag, .flush = flush, .at = at, .bytes = bytes };
+        *s = (m_store){ .tag = tag, .flush = flush, .w = tag == M_TARGET ? row / 4 : 0, .at = at, .bytes = bytes };
         uint8_t *to = (uint8_t *)(s + 1); const uint8_t *from = (const uint8_t *)(uintptr_t)pixels;
         if (pitch == row) memcpy(to, from, row * n);
         else for (uint32_t y = 0; y < n; y++) memcpy(to + y * row, from + y * pitch, row);
@@ -114,10 +115,11 @@ static void put_rows(int tag, uint32_t at, uint32_t pixels, uint32_t pitch, uint
 
 /* ---- the store ---- */
 enum { PICTURES = 4096, BUCKETS = 4096 };
-typedef struct { uint32_t object, pixels, w, h, palette; uint32_t at, bytes, used; uint8_t dirty; uint16_t chain, newer, older, before, behind; } picture;    /* the last four: by use, and by place */
+typedef struct { uint32_t object, pixels, w, h, palette; uint32_t at, bytes, used; uint8_t dirty, font; uint16_t chain, newer, older, before, behind; } picture;    /* the last four: by use, and by place */
 static picture g_pic[PICTURES + 1];                     /* 0: the two lists begin and end there */
 static uint16_t g_bucket[BUCKETS], g_spare; static uint32_t g_released;      /* the frame in which something used in it gave its place away */
 static uint32_t g_ring;
+static int g_sharp, g_fonts_sent, g_fonts_shown;        /* the setting; a bit for each font: the card knows it, everything was drawn again since its larger letters are there */
 
 static uint32_t bucket(uint32_t object) { return (object >> 3) * 2654435761u >> 20; }
 static picture *known(uint32_t object) { for (int i = g_bucket[bucket(object)]; i; i = g_pic[i].chain) if (g_pic[i].object == object) return &g_pic[i]; return NULL; }
@@ -153,6 +155,25 @@ found:;
     use(p);
     return p;
 }
+/* The six fonts (gfx_font_load@0x4c1230): each a font of the SGL at +98 with cells of +4 x +8 and the picture with the letters at +1c, 32 bits, coverage in the highest byte */
+static uint8_t font_of(uint32_t object, const surf *f, int bpp)       /* 1..6, 0 = none; new ones go to the card */
+{
+    if (g_scale < 2 || bpp != 4 || !g_sharp) return 0;
+    for (int i = 0; i < FONTS; i++) {
+        const uint32_t o = U32(0x6dcd28 + 168 * i + 0x98);
+        if (!o || U32(o + 0x1c) != object) continue;
+        if (g_fonts_sent & 1 << i) return i + 1;
+        const uint32_t n = f->w * f->h, bytes = (n + 3) & ~3u;
+        m_font *r = room(sizeof *r + bytes);
+        if (!r) return 0;
+        *r = (m_font){ .tag = M_FONT, .font = i, .cell_w = I32(o + 4), .cell_h = I32(o + 8), .w = f->w, .h = f->h, .bytes = bytes };
+        uint8_t *to = (uint8_t *)(r + 1);
+        for (int y = 0; y < f->h; y++) for (int x = 0; x < f->w; x++) *to++ = AT(uint8_t, f->pixels + y * f->pitch + x * 4 + 3);
+        g_fonts_sent |= 1 << i;
+        return i + 1;
+    }
+    return 0;
+}
 static picture *source(uint32_t object, const surf *f, int bpp)
 {
     picture *p = known(object);
@@ -168,6 +189,7 @@ static picture *source(uint32_t object, const surf *f, int bpp)
         p = place(object, bytes);
         if (!p) return NULL;
         flush = g_released == g_tick;
+        p->font = font_of(object, f, bpp);
     }
     p->pixels = f->pixels; p->palette = f->palette; p->w = f->w; p->h = f->h; p->dirty = 0; p->used = g_tick;
     put_rows(M_STORE, p->at, f->pixels, f->pitch, f->w * bpp, f->h, flush);
@@ -181,20 +203,70 @@ typedef struct { uint32_t object, pixels, at; uint16_t w, h; uint32_t used; int 
 static target g_target[TARGETS]; static int g_targets;  /* by place; [0] is the screen, [1] the scratch target, [2] the CPU's picture to compare with */
 static uint32_t g_room;                                 /* pixels */
 
-static void begin(uint32_t bits, int w, int h)          /* the first frame, or everything anew */
+/* How many times as large the card draws.  auto: the smallest whole number at which the monitor gets no fewer pixels than it has; 1 = the picture is not enlarged, nobody listens */
+static int g_wish, g_forced;
+static int scale_for(int w, int h)
+{
+    static int seen, gw, gh; static DWORD since;
+    int n = g_forced;
+    if (dp.renderer != AUTO && !n) n = 1;
+    if (!n) {
+        RECT c;
+        n = max(seen, 1);
+        if (dp.filter == SMOOTH) n = 1;                 /* the player wants a soft picture */
+        else if (dp.hwnd && !IsIconic(dp.hwnd) && GetClientRect(dp.hwnd, &c) && c.right > 0) {
+            const RECT v = dp_view(c.right, c.bottom, w, h);
+            n = 1;
+            while (n < SCALES && (v.right - v.left) * 50 > w * n * 51) n++;      /* 2 % too few cannot be seen */
+        }
+    }
+    if (n != seen) seen = n, since = GetTickCount();
+    if (w != gw || h != gh || !g_wish) gw = w, gh = h, since = GetTickCount() - 1000;
+    if (GetTickCount() - since >= 500) g_wish = seen;   /* not while a window is being pulled larger */
+    n = min(g_wish, SCALES);
+    if (card.limit) n = min(n, card.limit);
+    while (n > 1 && 5ull * w * h * n * n > 1u << 27) n--;                       /* what one buffer can have */
+    return n;
+}
+/* The larger letters are there: what is on the screen already has to be drawn again.  One dirty rectangle over everything does it (sgl_add_clip_rect_4i).  The game's
+ * own switch, g_full_redraw, does not: it only sets the other clip rectangle, and Blt_RC copies the dirty ones, so nothing of it gets to the back buffer */
+static int g_redraw;
+static void redraw(void) { if (g_redraw) g_redraw = 0, ((int (__cdecl *)(int, int, int, int))(uintptr_t)0x4bb130)(0, 0, I32(0x6dcce0), I32(0x6dcce4)); }
+
+/* Buffers for another size take the card a tenth of a second: it makes them first, and meanwhile the CPU's picture is shown */
+static struct { uint32_t room, scale; LONG epoch; } g_asked; static volatile LONG g_ask, g_answer;
+int dp_mirror_asked(uint32_t *targets, uint32_t *scale)
+{
+    static LONG last; const LONG n = g_ask;
+    if (n == last) return 0;
+    last = n; *targets = g_asked.room; *scale = g_asked.scale;
+    return n;
+}
+void dp_mirror_ready(int number) { g_answer = number; }
+static int prepared(uint32_t room, uint32_t scale)
+{
+    if (g_asked.room != room || g_asked.scale != scale || g_asked.epoch != g_wanted) {
+        g_asked.room = room; g_asked.scale = scale; g_asked.epoch = g_wanted;
+        InterlockedIncrement(&g_ask); dp_present_wake();
+    }
+    return g_answer == g_ask;
+}
+static void begin(uint32_t bits, int w, int h, int scale)       /* the first frame, or everything anew */
 {
     g_epoch = g_wanted;
-    if (!g_epoch || g_sent != g_done || g_slow == 8 || (g_slow && GetTickCount() - g_slow_at < g_pause) || !fresh()) return;
+    if (!g_epoch || g_sent != g_done || g_slow == 8 || (g_slow && GetTickCount() - g_slow_at < g_pause)) return;
+    const uint32_t n = w * h;
+    g_room = min(5 * n + (6 << 20), 32u << 20);          /* pixels: 128 MB at most.  Three screens, the secondary surface, the scroll buffer, menus made in textures */
+    if (scale > 1) g_room = min(g_room, max(5 * n, (1u << 26) / (scale * scale)));       /* of scale N: 256 MB, more only if five screens need it */
+    if (g_room < 4 * n || !prepared(g_room, scale) || !fresh()) return;
     memset(g_bucket, 0, sizeof g_bucket); memset(g_pic, 0, sizeof g_pic);
     for (int i = 1; i <= PICTURES; i++) g_pic[i].chain = i < PICTURES ? i + 1 : 0;
     g_spare = 1; g_ring = STORE_END; g_released = 0; g_tick++; g_on = 1; g_trust = 0;
-    const uint32_t n = w * h;
-    g_room = min(5 * n + (6 << 20), 32u << 20);          /* pixels: 128 MB at most.  Three screens, the secondary surface, the scroll buffer, menus made in textures */
-    if (g_room < 4 * n) { g_on = 0; return; }
+    g_scale = scale; g_fonts_sent = g_fonts_shown = 0; g_redraw = scale > 1 && g_sharp;      /* redraw: a page that stands still would never name its fonts */
     g_targets = 3;
     for (int i = 0; i < 3; i++) g_target[i] = (target){ .at = i * n, .w = w, .h = h, .pixels = i ? 0 : bits, .stale = !i, .object = i };
     m_begin *b = room(sizeof *b);
-    *b = (m_begin){ .tag = M_BEGIN, .w = w, .h = h, .targets = g_room, .screen = 0, .scratch = n, .reference = 2 * n };
+    *b = (m_begin){ .tag = M_BEGIN, .scale = scale, .epoch = g_epoch, .w = w, .h = h, .targets = g_room, .screen = 0, .scratch = n, .reference = 2 * n };
 }
 static void unaim(int i) { g_targets--; memmove(g_target + i, g_target + i + 1, (g_targets - i) * sizeof *g_target); }
 static int find(uint32_t object, uint32_t pixels)
@@ -329,7 +401,7 @@ static void __cdecl on_entry(int e, const uint32_t *sp)
         } else {
             const picture *p = source(src, &s, palette ? 1 : 4);
             if (!p) { broken("a picture without a place"); return; }
-            c.src = p->at, c.src_w = p->w;
+            c.src = p->at, c.src_w = p->w, c.mode = p->font;
             if (palette) c.palette = p->at + p->bytes - 1024;
             if (e == E_PAL_MASK || e == E_PAL_MASK_578) {       /* rare, and nobody says when it changes: goes up with each new address and frame */
                 static uint32_t last, last_tick, last_at;
@@ -434,7 +506,24 @@ static int hook_all(void)
     }
     return om_hook(SGL(0x5013800), (void *)resize, (void **)&resize_was) && om_hook(0x59e8e0, (void *)ripples, (void **)&ripples_was);
 }
+void dp_mirror_init(void)
+{
+    g_sharp = om_get_int("dev", "sharp-text", 1);       /* off: the picture of scale N has to be that of scale 1 with every pixel repeated, and `check` compares that too */
+    g_forced = max(0, min(om_get_int("dev", "mirror-scale", 0), SCALES));
+    om_on_frame(redraw);
+}
 void dp_mirror_sgl(HMODULE m) { g_sgl = m; g_base = (uint32_t)(uintptr_t)m - 0x5000000; }
+void dp_mirror_hook(void)                               /* before the first picture, or when the player switches it on: 50 ms on Windows */
+{
+    if (g_hooks || !dp.renderer || !g_sgl) return;
+    const DWORD t = GetTickCount();
+    om_hooks_begin();
+    g_hooks = hook_all() ? 1 : -1;
+    om_hooks_end();
+    if (!g_free) g_free = CreateEventA(NULL, FALSE, FALSE, NULL);
+    if (g_hooks > 0) om_log("mirror: the hooks are in, %lu ms", GetTickCount() - t);
+    else om_log("mirror: the renderer library is not the one it knows: off");
+}
 
 int dp_mirror_frame(const void *bits, int pitch, int w, int h, unsigned serial)          /* 1 = the card has this picture and is trusted */
 {
@@ -442,11 +531,14 @@ int dp_mirror_frame(const void *bits, int pitch, int w, int h, unsigned serial) 
     static uint32_t last;
     const uint32_t b = (uint32_t)(uintptr_t)bits;
     int ok = 0;
-    if (!dp.renderer || g_hooks < 0 || GetCurrentThreadId() != om_thread) return 0;
+    if (g_hooks < 0 || GetCurrentThreadId() != om_thread) return 0;
+    if (!dp.renderer) g_on = 0;
+    if (!dp.renderer) return 0;
+    const int scale = scale_for(w, h), idle = scale == 1 && dp.renderer == AUTO;
     if (g_on) {
         if (g_locked) changed(g_locked), g_locked = 0;
         if (g_epoch != g_wanted) g_on = 0;
-        else if (g_target[0].pixels != b || g_target[0].w != w || g_target[0].h != h || pitch != w * 4) g_on = 0;          /* another size: anew */
+        else if (idle || g_scale != scale || g_target[0].pixels != b || g_target[0].w != w || g_target[0].h != h || pitch != w * 4) g_on = 0;          /* another size: anew */
     }
     if (g_on) {
         if (g_target[0].stale) g_target[0].stale = 0, put_rows(M_TARGET, g_target[0].at, b, pitch, w * 4, h, 1);
@@ -458,19 +550,21 @@ int dp_mirror_frame(const void *bits, int pitch, int w, int h, unsigned serial) 
             const uint64_t before = ticks(), waited = g_waited;
             put_rows(M_TARGET, g_target[2].at, b, pitch, w * 4, h, 1);
             g_waited = waited + ticks() - before;
-            if ((f = room(sizeof *f))) *f = (m_frame){ .tag = M_CHECK, .serial = serial, .frame = om_frame };
+            if ((f = room(sizeof *f))) *f = (m_frame){ .tag = M_CHECK, .large = dp.renderer == CHECK && !g_sharp, .serial = serial, .frame = om_frame };
         }
         if ((f = room(sizeof *f))) *f = (m_frame){ .tag = M_FRAME, .serial = serial, .frame = om_frame };
         if (g_on) { send(); g_tick++; ok = trusted; if (!fresh()) g_on = 0; }
+        const uint32_t k = card.fonts;
+        if (g_on && k >> 8 == (uint32_t)g_epoch && (int)(k & 255) != g_fonts_shown && !g_redraw) g_fonts_shown = k & 255, g_redraw = 1;
         S.frames++;
     }
-    if (!g_on && g_wanted && pitch == w * 4 && g_sgl && U32(SGL(0x5080b38))) {
-        if (!g_hooks) {
-            g_hooks = hook_all() ? 1 : -1;
-            if (!g_free) g_free = CreateEventA(NULL, FALSE, FALSE, NULL);
-            om_log(g_hooks > 0 ? "mirror: listening" : "mirror: the renderer library is not the one it knows: off");
+    if (!g_on && !idle && g_wanted && pitch == w * 4 && g_sgl && U32(SGL(0x5080b38))) {
+        dp_mirror_hook();
+        if (g_hooks > 0) {
+            begin(b, w, h, scale);
+            static int said;
+            if (g_on && said != scale) said = scale, om_log("mirror: it draws %d x %d, %d times the game's", w * scale, h * scale, scale);
         }
-        if (g_hooks > 0) begin(b, w, h);
     }
     if (dp.stats) {
         const uint64_t all = g_frame_ticks + ticks() - t0 - min(g_waited, g_frame_ticks + ticks() - t0);
@@ -507,6 +601,6 @@ static int __cdecl end_of_frame(void)
 void om_mirror_host(void)
 {
     if (!om_get_int("dev", "mirror", 0)) return;
-    dp.renderer = CHECK; dp.stats = 1;
+    dp.renderer = CHECK; dp.stats = 1; dp_mirror_init();
     if (om_hook(0x4b8ff0, (void *)end_of_frame, (void **)&end_was)) dp_present_mirror_only();
 }

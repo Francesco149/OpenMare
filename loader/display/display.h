@@ -8,7 +8,7 @@ extern "C" {
 
 enum { BORDERLESS, WINDOW };
 enum { SHARP, INTEGER, SMOOTH };
-enum { ORIGINAL, MIRROR, CHECK };
+enum { ORIGINAL, MIRROR, CHECK, AUTO };
 typedef struct {
     int mode, filter, vsync, pointer, confine, monitor, gdi, stats, renderer;     /* pointer: 1 = a cursor of Windows; monitor: 0 = the main one, else its number */
     HWND hwnd;                                          /* the game's window, NULL before it exists */
@@ -34,12 +34,16 @@ void dp_area(int *w, int *h);                          /* what a picture can fil
 extern int dp_film;                                     /* a film is running: its window belongs above ours */
 
 /* mirror.c: the renderer library's drawing again on the graphics card.  The first group: the game's thread */
+void dp_mirror_init(void);
 void dp_mirror_sgl(HMODULE sgl);                        /* it is loaded */
+void dp_mirror_hook(void);                              /* the renderer library is ready: listen, if the settings want it */
 int dp_mirror_frame(const void *bits, int pitch, int w, int h, unsigned serial);         /* a picture is finished; 1 = the card shows it, no copy is needed */
 void dp_mirror_moved(const void *bits, int sx, int sy, int dx, int dy, int w, int h);    /* a part of the back buffer to another place in it, before or after it is done */
 void dp_mirror_written(const void *bits);               /* the back buffer was changed in a way nobody describes */
 int dp_mirror_next(const uint8_t **p, uint32_t *n);     /* the thread with the device: the next packet .. */
 void dp_mirror_drawn(void);                             /* .. is done */
+int dp_mirror_asked(uint32_t *targets, uint32_t *scale); /* the game's thread needs buffers of this size; the answer is .. */
+void dp_mirror_ready(int number);                       /* .. the number from there, once the card has them */
 void dp_mirror_want(int on);                            /* everything anew, please; 0 = no more */
 void dp_mirror_trust(void);                             /* a comparison was right */
 

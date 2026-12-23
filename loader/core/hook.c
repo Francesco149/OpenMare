@@ -16,7 +16,16 @@ int om_patch(uint32_t va, const void *old, const void *now, int n)
 /* MinHook allows one hook per address.  The hook it gets is a jump through a variable, so that later callers can put themselves in front:
  * `orig` is what ran there before, the game's function for the first one. */
 static struct { uint32_t va; void *first; } g_at[256];
-static int g_n;
+static int g_n, g_many;
+/* MinHook stops every other thread for each hook, and to find them it asks Windows for all threads of the machine: 45 ms each time on an ordinary Windows 11.
+ * Between om_hooks_begin and om_hooks_end that happens once for all of them; until then the hooked functions run as before. */
+void om_hooks_begin(void) { g_many++; }
+void om_hooks_end(void)
+{
+    if (--g_many || !g_n) return;
+    const MH_STATUS s = MH_ApplyQueued();
+    if (s != MH_OK) om_log("hooks: %s", MH_StatusToString(s));
+}
 int om_hook(uint32_t va, void *fn, void **orig)
 {
     static uint8_t *code;
@@ -32,7 +41,7 @@ int om_hook(uint32_t va, void *fn, void **orig)
     jmp[0] = 0xff; jmp[1] = 0x25; memcpy(jmp + 2, &to, 4);
     *to = fn;
     MH_STATUS s = MH_CreateHook(p, jmp, orig);
-    if (s == MH_OK) s = MH_EnableHook(p);
+    if (s == MH_OK) s = g_many ? MH_QueueEnableHook(p) : MH_EnableHook(p);
     if (s != MH_OK) { om_log("hook %x: %s", va, MH_StatusToString(s)); return 0; }
     g_at[g_n++].va = va;
     return 1;

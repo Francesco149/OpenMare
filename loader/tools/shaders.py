@@ -24,7 +24,7 @@ with tempfile.TemporaryDirectory() as t:
     out = "/* made by tools/shaders.py from present.hlsl and mirror.hlsl */\n"
     e = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")}
     e.update(WINEPREFIX=os.environ.get("OM_SHADER_PREFIX", f"{t}/prefix"), WINEDEBUG="-all", WINEDLLOVERRIDES="mscoree,mshtml,winemenubuilder.exe=")
-    for src, fn, prof in (("present", "vs", "vs_4_0"), ("present", "ps", "ps_4_0"), ("mirror", "draw", "cs_5_0"), ("mirror", "show", "cs_5_0"), ("mirror", "check", "cs_5_0")):
+    for src, fn, prof in (("present", "vs", "vs_4_0"), ("present", "ps", "ps_4_0"), ("mirror", "draw", "cs_5_0"), ("mirror", "show", "cs_5_0"), ("mirror", "enlarge", "cs_5_0"), ("mirror", "check", "cs_5_0")):
         subprocess.run(["wine", "c.exe", "Z:" + D + f"/{src}.hlsl", fn, prof, fn + ".bin"], cwd=t, env=e, check=True)
         b = open(f"{t}/{fn}.bin", "rb").read()
         out += f"static const unsigned char {fn}_code[{len(b)}] = {{\n" + "".join("    " + ",".join(map(str, b[i:i + 40])) + ",\n" for i in range(0, len(b), 40)) + "};\n"
