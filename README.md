@@ -1,115 +1,81 @@
 # OpenMare
 
-An open-source reimplementation of **Patrician III: Rise of the Hanse**
-(Ascaron, 2003).
+**Patrician III: Rise of the Hanse** (Ascaron, 2003) on a new engine. The game's own program and its five libraries, translated from machine code to C and
+compared with the original function by function. You bring your copy of the game; none of its code runs.
 
-This is an **educational reverse-engineering and game-preservation project**.
-The goal is a standalone program that plays the game exactly like the original,
-for anyone who owns a copy, with none of the original's code running.
+**[Web page: status, films, bugs of the original, hidden things](https://francesco149.github.io/OpenMare/)**
 
-**Not distributed:** no game assets, no decompiled code, no copyrighted content
-of any kind. You supply your own copy of the game (the GOG release is the
-reference).
+[![A town in the port](https://francesco149.github.io/OpenMare/media/readme.jpg)](https://francesco149.github.io/OpenMare/play.html)
 
-> *Mare* is Latin for "sea". Fitting for a Hanseatic trading sim.
+## Status
 
-## Status (December 2026)
+`openmare-standalone.exe` plays the game: videos, menus, trade, voyages, sea battles, politics, saving and loading, network games. It reads the original
+`Patrician3.exe` for tables, texts and pictures only; where its code would be in memory there are stop instructions and jumps into ours, and the program
+checks that at every start ([how](docs/standalone.md)). The aim is the same game with the same bugs, so the numbers below are about sameness:
 
-**There is nothing to play yet.** The engine exists as C and is being checked,
-function by function, against the original. The standalone program comes after
-that.
+<!-- STATUS:BEGIN (tools/gen_port_ledger.py writes this table) -->
+| | |
+|---|---|
+| engine functions translated to C | 7,224 of 7,232 (99.9 % of the code) |
+| run beside the original on the same data in recorded games, always equal | 4,632 of 7,232 (81.6 % of the code); 0 differ |
+| equal to the original's machine code in an emulator, on made-up data | 7,209 of 7,222 |
+| recorded games used as tests: same frames, random numbers and pixels as the original | 123 |
+| functions with a name and an explanation in `kb/` | 5,861 of 7,232 (90.3 % of the code) |
+<!-- STATUS:END -->
 
-- **Translated:** 7,101 functions of the game's engine compile as C and link.
-  26 more are held back because the decompiler misread them.
-- **Checked so far:** in 12 recorded games, 2,595 of these functions were run
-  side by side with the original on identical state, 137,306 times in all.
-  2,453 matched every time; 142 differed at least once and are being fixed.
-- **Checked a second way:** 6,469 functions gave the same results as the original's
-  machine code on made-up inputs in an emulator.
-- **Not checked yet:** everything those recordings don't reach, and the whole
-  engine running on its own. The game does boot with 742 of the checked functions
-  running instead of the original's; a new game runs too, but ends
-  up in a different state.
-- **The renderer DLL:** with all 1,249 of its translated functions running instead
-  of the original's, two recorded games look identical, pixel for pixel. 32 more
-  functions and a block of hand-written assembler are still the original's.
-- **Also translated, not run yet:** the archive, image and video DLLs, and the C
-  runtime inside the exe.
+**Not done yet**
 
-[`docs/STATUS.md`](docs/STATUS.md) has the current numbers,
-[`docs/plans/mass-port.md`](docs/plans/mass-port.md) the plan.
+- **Hours of play by people.** It ran under wine, for half an hour beside the original and in network games against it. On Windows 11 the first real session is only starting.
+- **There is no download.** The C is generated from *your* copy of the game, and it is not published. Building it takes the English GOG version, IDA Pro with its x86
+  decompiler, a Windows machine for IDA and a Linux one for the rest ([steps](docs/plans/mass-port.md#commands)). The steps have not been tried on a fresh machine by anybody else.
+- **One edition only:** GOG, English. The C still uses the original's addresses, so it is a 32-bit Windows program. 64-bit and Linux versions are later work.
+- **The code is readable in places.** Most functions have a name and a line of explanation; the bodies are still generated C.
+
+Details: [STATUS.md](docs/STATUS.md) (all numbers), [FRONT.md](docs/FRONT.md) (what comes next), [PROGRESS.md](docs/PROGRESS.md) (the log since May 2026).
 
 ## How it works
 
-1. **From binary to C.** IDA's decompiler gives a syntax tree for every function
-   of *your* `Patrician3.exe`. [`tools/port/emit.py`](tools/port/emit.py) turns
-   the trees into C that keeps the original's types, calling conventions and
-   floating-point rounding.
-2. **From C to readable C.** [`kb/`](kb/README.md) is the project's knowledge
-   base: names, structures, comments and module boundaries, all written for this
-   project. The generator applies them, so documenting the engine means editing
-   `kb/` and regenerating.
-3. **Proof against the original.** [`tools/rhost`](tools/rhost/README.md) runs
-   the original game inside a test program, hidden and fully repeatable. Each C
-   function can run beside the original (the memory and results of both are compared) or
-   instead of it (the whole game must end in the same state).
-4. **Playing for coverage.** 94 recorded games reach functions that hold about
-   83% of the engine's code. AI agents play the game through a small command-line
-   driver ([`tools/drive`](tools/drive/README.md)) to reach the rest; the
-   [coverage matrix](docs/game/coverage-matrix.md) lists what has never been
-   tried.
+1. **Machine code to C.** IDA's decompiler gives a syntax tree for each function. [`tools/port/emit.py`](tools/port/emit.py) turns the trees into C that keeps
+   the original's types, stack layout, calling conventions and floating point rounding, so each function can stand in for the original at the same address.
+2. **C to readable C.** [`kb/`](kb/README.md) holds names, records, comments and file borders, all written for this project. The generator applies them: to document the engine, edit
+   `kb/` and generate again.
+3. **The original as a test bench.** [`tools/rhost`](tools/rhost/README.md) runs the original inside our own process, hidden, with its own clock, memory and input, so that two runs end
+   in the same state. Each C function runs *beside* the original (memory and results are compared) and *instead* of it (a whole game must end with the same frame count, random numbers and
+   pixels). An [emulator](tools/port/README.md) compares what no game reaches.
+4. **Games as tests.** A test is a recording of clicks and keys. AI agents played nearly all of them through a [command line driver](tools/drive/README.md): they have been
+   mayors, pirates and bankrupts, chosen by which code nobody had run yet. The [coverage matrix](docs/game/coverage-matrix.md) says what is still untried.
 
-The generated C is not in this repository; the tools produce it from your own
-copy of the game.
+## What else is here
 
-## Building
-
-You need the GOG release of the game, IDA Pro with the x86 decompiler for the
-export step, and [Nix](https://nixos.org) or your own `python3` and
-`i686-w64-mingw32-gcc`. The commands are in
-[`docs/plans/mass-port.md`](docs/plans/mass-port.md#commands).
-
-`src/` also holds an earlier, hand-written port of parts of the game (title
-screen, menus, economy). It still builds with
-`nix develop --command make -C src`, and is being replaced by the generated
-engine.
-
-## Layout
+- [**Quirks of the engine**](docs/findings/engine-quirks.md): the numbered list of the original's mistakes and oddities, checked in the machine code. The port repeats them.
+- [**Findings**](docs/findings/INDEX.md): how the engine works. Economy, ships, scheduler, weather, elections, saves, archives, the renderer, with addresses.
+- [**Game guide**](docs/reference/game-guide.md): the rules as the code has them, where they differ from the manual.
 
 ```
-kb/           knowledge base: names, types, modules, comments
-src/p3/       the generated engine (not in git) and its small runtime header
-src/          the earlier hand-written port
-tools/ida/    export from IDA          tools/port/   trees to C, checks
-tools/rhost/  the original in a test   tools/drive/  playing the game by command
-tests/        recorded games and unit tests
-docs/         findings about the engine, file formats, game guide, plans
+kb/            names, types, comments: the knowledge about the engine
+src/p3/        run-time header and the hand-written functions of the port (the generated C goes here, not into git)
+src/*.c        an earlier port by hand: superseded, kept as a reference
+tools/ida/     export from IDA           tools/port/     trees to C, emulator, evidence
+tools/rhost/   the test bench            tools/product/  the standalone program
+tools/drive/   playing by command        tools/site/     the web page
+tests/         recorded games, unit tests of the earlier port
+docs/          findings, game guide, status; docs/archive/ is history
 ```
 
-Good places to start reading: [the findings index](docs/findings/INDEX.md), the
-[engine quirks](docs/findings/engine-quirks.md) and the
-[game guide](docs/reference/game-guide.md).
+`tools/frida*`, `tools/ghidra*`, `tools/analyze`, `tools/trace_studio*` belong to earlier methods and are not used any more ([list](docs/archive/retired-tools.md)).
 
-## Acknowledgments
+## Rules of the project
 
-This project leans heavily on prior community work:
+Nothing of the game is in this repository: no files, no pictures, no decompiled code, no savegames. Please keep it that way in issues and pull requests. This is a project for preservation
+and learning, not connected with the owners of Patrician III. If you like the game, [buy it](https://www.gog.com/en/game/patrician_3).
 
-- **[P3Modding](https://github.com/P3Modding/p3modding.github.io)** — the
-  community wiki documenting Patrician 3 file formats (CPR archives, .rou
-  trade routes, navigation matrices, fixed paths), the scheduled-task
-  bytecode, town simulation math, sea-battle math, known bugs and
-  patches. Cross-referencing this saved us weeks of independent
-  rediscovery.
-- **[P3Modding/p3-lib](https://github.com/P3Modding/p3-lib)** — Rust
-  monorepo with the modloader (which proves Patrician3.exe is
-  unencrypted by appending a PE section), `cprcli` (reference CPR
-  parser), per-bug fix mods, and `p3-api` which documents engine VAs
-  and struct field offsets (e.g. `GAME_WORLD_ADDRESS = 0x006DE4A0`,
-  `TICKS_PER_DAY = 256`) we use as a starting point for analysis.
+Found a difference from the original? Open an issue with the savegame's description, what you did, and `openmare-standalone\openmare.log`.
 
-We cite and cross-check their findings, and never copy code.
+## Thanks
+
+To the [P3Modding wiki](https://p3modding.github.io/) and [p3-lib](https://github.com/P3Modding/p3-lib): file formats, the scheduler's records, town and sea-battle sums, known bugs, engine addresses.
+They were there years earlier and gave this project its first map. We check against their findings and copy no code.
 
 ## License
 
-MIT. See [`LICENSE`](LICENSE). The license covers OpenMare's own code only;
-no rights are granted to the original game.
+MIT, see [`LICENSE`](LICENSE). It covers OpenMare's own code and texts, not the game.
