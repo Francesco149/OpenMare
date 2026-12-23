@@ -19,6 +19,11 @@ To remove it: delete winmm.dll and the folder openmare.
 
 PLAYING
   Alt+Enter                switches between borderless full screen and a window
+  Mouse wheel              brings the town closer or shows more of it; Ctrl+0: as it was
+  O                        your offices, goods, ships, routes and towns in one window
+  Pause                    stops the world; you can still look and give orders
+  + and -                  slower and faster than the original's five speeds
+  W A S D, middle button   move the view
   Options -> Enhancements  the loader's settings
 
 BEFORE YOU START
