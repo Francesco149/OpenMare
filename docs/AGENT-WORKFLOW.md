@@ -1,7 +1,7 @@
 # Agent workflow — porting with the generated engine
 
-The plan is [`plans/mass-port.md`](plans/mass-port.md); rules, hosts and gates are in [`../CLAUDE.md`](../CLAUDE.md). This
-page is the loop: what to run in which order, and who owns which file.
+The pipeline and the build from a fresh clone: [`plans/mass-port.md`](plans/mass-port.md). Rules, hosts and gates:
+[`../CLAUDE.md`](../CLAUDE.md). This page is the loop: what to run in which order, and who owns which file.
 
 ## Orient
 
@@ -13,7 +13,7 @@ gitignored, so a fresh checkout or worktree has none and an old one has old C.
 
 1. **Emit:** `python3 tools/port/emit.py`. It prints what it keeps retail (broken tree); the reasons are in
    `src/p3/emit_report.tsv`. A change of `kb/types.h`, prototypes or `kb/this.tsv` needs new
-   trees first (`ida.py ctree`, mass-port.md "Commands"). Names and comments do not.
+   trees first (`ida.py ctree --kb`, mass-port.md "Commands"). Names and comments do not.
 2. **Build:** `python3 tools/rhost/rhost.py build`.
 3. **Emulator, no game state:** `python3 tools/port/lockstep.py run --va VA[,VA..]` (or `--module`, `--all`), then
    `show VA` (first divergence with the C line) or `causes` (grouped).
@@ -58,14 +58,14 @@ is covered, `tools/drive/DRIVER.md` + one file of `tools/drive/tasks/` is a driv
 | `src/p3/*.c`, `*.h`, `*.inc` | `emit.py` only (gitignored) |
 | `src/p3/manual/`, `tools/port/emit.py`, `lockstep*` | the porting session |
 | `kb/` | porting and documentation passes; `python3 tools/kb/check.py` after every edit |
-| `tools/rhost/` | the host's session: a change there needs `rhost.py det` again |
+| `tools/rhost/` | whoever works on the host: a change there needs `rhost.py det` again |
 | `tests/scenarios/` | `rd` drivers and the human (`rhost.py record`); `--bless` only for an intended change |
 | `docs/STATUS.md`, `port-ledger.*` | `gen_port_ledger.py` |
 | `docs/port-evidence.tsv` | `evidence.py` |
-| `README.md`, `FRONT.md`, `plans/mass-port.md` | the main session |
+| `README.md`, `FRONT.md`, `plans/mass-port.md` | the lead session |
 
 Parallel agents each take a git worktree and branch under `$OPENMARE_EPHE/wt/`, emit their own `src/p3`, and commit only
-their own paths. The main session merges, reads the diverging cases that need judgement, and keeps the front.
+their own paths. The lead session merges, reads the diverging cases that need judgement, and keeps the front.
 
 ## Findings and quirks
 
@@ -74,5 +74,3 @@ behaviour: `findings/<subsystem>.md`, by VA, with a row in `findings/INDEX.md` w
 Anything that makes you blink goes to [`findings/engine-quirks.md`](findings/engine-quirks.md) as a numbered entry (1-3
 paragraphs, `> 📍` source), and commit messages cite its number. The test: if the session ended now, would the next one
 have to read the same functions again?
-
-Older workflows (hand-written seams, Frida, Ghidra) are in [`archive/`](archive/).

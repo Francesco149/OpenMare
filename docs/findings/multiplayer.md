@@ -1,7 +1,7 @@
 # Multiplayer: hot seat, network transport, player offers and shares
 
-Measured with `rd` on bunker (run `sweep-multiplayer`, `sweep-multiplayer-shares` and two exploratory two-session runs,
-2026-12-22). Screens and coordinates: `ui-map.md`.
+Network transport, hot seat, offers between players and company shares. `Patrician3.exe` and `Schnelltransfer.dll`; from
+disassembly and from runs of the game with `rd`, two of them networked. Screens and coordinates: `ui-map.md`.
 
 ## Network transport (Patrician3.exe + Schnelltransfer.dll)
 
@@ -12,14 +12,14 @@ Measured with `rd` on bunker (run `sweep-multiplayer`, `sweep-multiplayer-shares
 - Host: `Network_StartGame(com, name, 100, 0x4890, 0x4893)` then `StartRequestListening` and the worker thread
   `0x54a980` (AfxBeginThread). The port numbers reach the wire byte-swapped: the host listens on **TCP 36936**
   (`0x9048`) and **UDP 37704** (`0x9348`), on 0.0.0.0 (seen with `ss`).
-- Worker `0x54a980`, by the state dword at `+0x2c`: `0` = in a session (`0x54b500` accepts clients, then receive /
+- Worker `net_thread_main@0x54a980`, by the state dword at `+0x2c`: `0` = in a session (`net_server_accept@0x54b500` accepts clients, then receive /
   send); `-1` = browsing (every 5000 ms of game frame time `Network_SearchForLanGames(.., 6000, &count, 0x4893)`);
-  other = joining (`0x54ae50`: InitConnect, JoinServer, ConnectSettings). Outgoing messages: queue `0x54aa70` (spins with
-  `Sleep(1)` at 52 pending). Under rhost both threads are fibers.
+  other = joining (`0x54ae50`: InitConnect, JoinServer, ConnectSettings). Outgoing operations: `op_submit@0x54aa70` (spins with
+  `Sleep(1)` at 52 pending).
 
-## A real two-sided game works today on bunker
+## Playing two sides on one machine
 
-The bunker sandbox shares the host network (`--share-net`), so two `rd` sessions are two players:
+The bunker sandbox shares the host network (`--share-net`), so two `rd` sessions there are two players:
 
 1. Host: Multiplayer → Network → Create game → settings OK. The lobby prints the host's IP address.
 2. Client: Multiplayer → **Internet** → Join game → **click the address field**, type the IP, OK. (Typing without the
@@ -32,7 +32,7 @@ The bunker sandbox shares the host network (`--share-net`), so two `rd` sessions
 Reached: both sides loaded the game (host Luebeck, client Rostock), chat in the lobby and in game (Enter) arrived on the
 other side, both clocks showed the same `tick`. Stop both sessions afterwards: the host listens on the LAN.
 
-## What is missing for a corpus scenario
+## Open: a replayable network scenario
 
 The movie holds only inputs. Packets and their arrival frames come from the other process, so `rd verify` / corpus
 replay cannot reproduce a network run, and none is filed. To build it: hook the `Network_*` imports in rhost, log every
@@ -56,12 +56,16 @@ against an amount of gold (+ counts up while held, about 1 per 4 ticks). The oth
 Personal letters (Accept / Reject); the sender keeps a "Memo" copy with **Take back**. Accepting moves gold / ship at
 once.
 
-## Company shares (money lender; scheduler record type 24)
+## Company shares (money lender)
+
+Each lot is a scheduler record of type 24, handler `0x4e8804`.
 
 - Record payload (offsets in the 24-byte record): `+16` company (merchant index), `+17` holder (`0xff` = the market),
   `+18` percent, `+19` percent listed for sale.
 - Sell shares lists what the lender will take now (`0x4d9620`): for your own company
   `5 * ((bits(float(tick >> 10) / 1987.0) & 0xF) / 3)` percent, capped at 25 and at (owned − 55). It changes every
   4 days and is 0 for some of them ("Nobody is interested").
-- Selling creates a record with `+17 = 0xff`; the daily handler `0x4e8804` sets `+19` after 21..42 days (measured 35).
+- Selling creates a record with `+17 = 0xff`; the handler sets `+19` after 21..42 days (measured 35).
   Then Buy shares (`0x4d9320`) lists it for every human, the seller included (buy back).
+- Dividend: on four fixed days a year (table `0x672d78`) the company pays the holder `growth * percent / 400`, growth being the rise
+  of its value (`merchant+0x46c`) since the last payment (kept at record `+12`). A company without the money gets a debt record instead.

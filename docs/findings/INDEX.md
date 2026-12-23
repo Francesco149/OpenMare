@@ -1,101 +1,72 @@
 # Findings index
 
-Map of the per-subsystem RE writeups under `docs/findings/`. Each doc
-captures the **why** behind a port: which retail addresses (IDA export) cover which
-behavior, calling conventions, globals touched, and the subtle behavior
-the obvious port would miss. Findings are the *durable* output of a
-session — they outlive the conversation context.
+What is known about the original engine, one file per subject. Each states what the code does, with addresses, and how that was established. Functions are written
+`name@0xADDRESS`: the name is ours ([`../../kb/names.tsv`](../../kb/names.tsv)), the address is that of the English GOG build. The renderer `ddraw_Dll.dll` is linked at 0x5000000.
+Which source file an address belongs to: [`../../kb/modules.tsv`](../../kb/modules.tsv). Records and their fields: [`../../kb/types.h`](../../kb/types.h).
 
-> New to the repo? Start at [`../STATUS.md`](../STATUS.md) for a
-> 60-second orientation, then [`../plans/mass-port.md`](../plans/mass-port.md) for goal +
-> method. This index is the map of the deep dives; where a function lives by address is
-> [`../../kb/modules.tsv`](../../kb/modules.tsv).
+Elsewhere: the project's state is in [`../STATUS.md`](../STATUS.md), how the port is made in [`../plans/mass-port.md`](../plans/mass-port.md), the rules of the game in
+[`../reference/game-guide.md`](../reference/game-guide.md). Older and longer versions of these files: git tag `docs-before-audit-2026-12-23`.
 
-OpenMare reverse-engineers **two binaries**: `Patrician3.exe` (the game,
-ImageBase 0x00400000) and `ddraw_Dll.dll` (the Ascaron *SGL* renderer DLL,
-loaded at 0x05000000). Docs note which binary they cover.
+## Start-up, screens and drawing
 
-## Bootstrap & main loop
+| file | covers |
+|---|---|
+| [winmain-and-bootstrap.md](winmain-and-bootstrap.md) | Entry chain, InitInstance, frame limiter, the screen list and one frame, C2DAnimation, title screen, texture cache, Miles setup |
+| [main-menu.md](main-menu.md) | Title screen: draw, hit-test mask, 500 ms gold fade, click dispatch, network menu, view classes and vtable slots, the frame loop |
+| [subscreen-newgame.md](subscreen-newgame.md) | New-game "Game settings" screen: controller, backdrops, text layout |
+| [input-trace.md](input-trace.md) | Input path: message map, mouse globals, renderer window hooks, the IME-window trap |
+| [ingame-ui-frame.md](ingame-ui-frame.md) | In-game HUD: INI layout, chrome, panel widgets, tool buttons, CAnimButton, top-bar texts |
+| [ingame-minimap.md](ingame-minimap.md) | Minimap: build, colours, ground picture .aim, view box, ships, frame |
+| [ingame-sim-objects.md](ingame-sim-objects.md) | Town view objects: building tiles vs creatures, drawing, shadows, creature types, placement, .lcr format |
+| [ui-map.md](ui-map.md) | What is where on screen: click coordinates of every screen and dialog, keys, sea-map geometry (measured in the original) |
 
-| doc | covers |
-|-----|--------|
-| [winmain-and-bootstrap.md](winmain-and-bootstrap.md) | WinMain, MFC bootstrap (CWinApp/CMainFrame), main loop, frame limiter, CScreenList / C2DAnimation scene graph, texture-cache singleton |
-| [main-menu.md](main-menu.md) | The main menu (M1) — empirical render spec (BG + 2 cursors, no widgets), `hmenu_colormap.bmp` pixel hit-test mask, `p_hmenu01.bmp` gold hover-overlay atlas + 8-item table; corrects the `scene[0]=title` / `ui_menu_tick_items@0x43d030=dispatcher` mis-IDs; replay-fidelity caveat |
-| [menu-render-callgraph.md](menu-render-callgraph.md) | Call-graph-verified menu render path (parity-diff Phase 1) — the 18 retail per-frame menu fns the port doesn't call, with the `main_loop_body@0x4b8a40` call tree; the next-port chip list behind the gold-snap/fade gap; **CView object model Inc-0 RE** (both vtables, data layout) |
-| [main-menu-scene-state.md](main-menu-scene-state.md) | **Inc-3 RE** — `ui_menu_tick_items@0x43d030`, the menu hover/transition driver: 8-item per-item arrays (`+0x204` selection bitfield, bit 0x80 = selected), the two-view-per-item highlight model, `+0xcc` (`0x4b21a0`) visible-setter that drives the Inc-2 `+0xd4`/`+0x0c` hooks; **resolves the gold-fade source** (CPU view anim, not ddraw) |
-| [subscreen-newgame.md](subscreen-newgame.md) | **First ported menu sub-screen** — Single Game (item 2, scene 3) = the new-game "Game settings" dialog. The menu→sub-screen seam in the port (`menu_set_scene_push` → `main_scene_push` → `SCREEN_SUBSCREEN_NEWGAME`, `src/subscreen.c`); the `images/Background/*.jpg` per-sub-screen backdrop family; backdrop `spieleinstellungen.jpg` ported + user-confirmed 1:1; the port now **replays** to SUBSCREEN (forced_state retired for the menu round-trip). Corrects pm12's scene-3=Stadtauswahl mis-attribution (that's a later city-map picker) |
+## Renderer DLLs
 
-## Graphics — the SGL renderer (`ddraw_Dll.dll`)
+| file | covers |
+|---|---|
+| [sgl-renderer.md](sgl-renderer.md) | How the exe uses the SGL: import table, bring-up, per-frame path, screenshot, bitmap calls, blend modes, fonts |
+| [ddraw-dll.md](ddraw-dll.md) | Inside `ddraw_Dll.dll`: globals, surface classes, sgl_InitScreen and activate, clipping, ClearBuffer, present |
+| [sgl-asseg.md](sgl-asseg.md) | The SGL's and AIM's hand-written blitters: every entry, which one a blit takes, which are in C |
+| [gog-ddraw-wrapper.md](gog-ddraw-wrapper.md) | GOG's `ddraw.dll` wrapper: dxcfg.ini, window takeover, the window layer retail relies on (mouse mapping) |
 
-| doc | covers |
-|-----|--------|
-| [sgl-renderer.md](sgl-renderer.md) | SGL renderer + per-frame render path; the ported `sgl_*` surface; texture blend-mode byte `+0x37`; first-frame validation |
-| [ingame-ui-frame.md](ingame-ui-frame.md) | **M2 in-game HUD frame** — the static `GAMESCREEN0` chrome (`scripts/screenGame.ini`): the 5 frame anims (top bar A+B, panel bars C/D, ship-relief E), their `textures.ini`→`Hauptscreen*.bmp` mapping, template-confirmed 1280 positions + the `(W−800)` right-anchor offset (quirk #44), the deferred dynamic widgets, and the global 16-bit/565 render-color gap (NOT chrome-specific). Port: `src/worldrender.c` `draw_chrome` + viewport clip |
-| [ingame-minimap.md](ingame-minimap.md) | **M2 in-game minimap** (first dynamic panel widget) — survey: the panel's top widget is an **iso-flattened, downscaled `.town` terrain render** (CONFIRMED by offline shape-match, *not* north-up top-down) in a carved frame (karte-border anims 59–62), plus a viewport box. Sampled palette; the three dynamic panel bands (minimap/button-row/detail-square). Open: exact scale/crop/centering + color source → find the builder fn live. No `src/` yet |
-| [ingame-sim-objects.md](ingame-sim-objects.md) | **M3 in-game SIM-OBJECT layer** — the buildings / city wall / warehouses / NPCs (the dominant remaining INGAME diff; absent in the port). Architecture cracked + confirmed live: a per-cell **object-id grid** `scrollmap+0xc310` + **object table** `+0x3fc` (id→object*), populated by the runtime sim world-build (NOT the `.town`; `.spawn` ruled out — 13/106 match). Objects are composite **creature** sprites (`iso\lcr\`, class hierarchy `FUN_0056adxx`/`00557a00`); rendered by the object pass `town_view_draw_objects@0x591440` (paired with terrain `town_view_draw_terrain@0x590f30`) via `obj->vtable[+8]`=`creature_draw@0x558560`→recursive `creature_draw_next_in_cell@0x5599d0`→`sgl_DrawBitmapRect`. Live dump `dumpScrollmapObjects` (town-0: 132 cells / 108 objects). Port plan (faithful vs draw-trace) + open type-resolution. No `src/` yet |
-| [ddraw-dll.md](ddraw-dll.md) | `ddraw_Dll.dll` internals — surface/back-buffer/screen object layout, the D3D9-wrapper-behind-fake-DDraw shape |
-| [native-trace-studio-capture.md](native-trace-studio-capture.md) | **Native Trace Studio capture layer** — the SGL **rasterizer-hook** capture (patch secondary vtable 15/24/25, where exports + scene-graph + glyph blits all funnel; retires the pixel-delta text hack). SGL facts: draw exports forward args 1:1 to vtable[15]; `ClearBuffer`→vtable[24] re-entry needs a depth guard; `sgl_SetClipRect_4i` writes `0x506e758..764` (mode-2 uses the clipper object); the effective-clip global `0x6e314..320` goes stale (don't read post-call). Port menu bit-exact; retail menu captured (content 1:1; backdrop-bg blend-1/dest-inheritance is P1) |
-| [render-565-quantization.md](render-565-quantization.md) | **The port-wide 565-vs-888 gap — FIXED (pm70).** The lever is the GOG wrapper's DirectDraw surface depth (`back_buffer+0x48` ddsurf), gated by the `sgl_InitScreen` fullscreen arg: retail passes 1 → exclusive-DDraw 32-bit surface → 888; the port passed 0 → 16-bit 565 emulation → the composite (`Blt_RC`→`AIM_CONVERT_RAW`) truncated. Fix = pass fullscreen=1 windowed (winhook pins D3D9 Windowed=1). Headline box has the GetSurfaceDesc evidence; the audit trail keeps the ruled-out levers + the wrong pm69 "back_buffer-object depth" framing |
-| [water-desaturation.md](water-desaturation.md) | **Coastal water renders gray vs retail's teal** (pm68b→pm70) — the now-top in-game fidelity gap. Bisected: the raw `iso\let\Wasser_NEU.lgr` asset palette is **gray** and the port loads it faithfully via the shared SGL, so **retail re-tints/​lights the water teal at runtime** (the unported pass). NOT a 565 artefact. Candidates (runtime recolor / per-blit modulate / seasonal variant) + the decisive retail-loaded-palette experiment |
-| [gog-ddraw-wrapper.md](gog-ddraw-wrapper.md) | The **GOG** `ddraw.dll` DDraw→D3D9 wrapper (`dxcfg.exe`/`dxcfg.ini`) — window-takeover root cause (M0b), the `class=="VideoRenderer"` gate, dxcfg config behavior, the working windowed-override hook; reusable for future GOG ports |
+## Simulation
 
-## Simulation (M3)
+| file | covers |
+|---|---|
+| [economy-records.md](economy-records.md) | Town, merchant, office, building and scheduler records; accessors; rules and formulas of trade, reputation, elections, Alderman, Hanse Days, loans, Prince, production, population |
+| [game-world-tick.md](game-world-tick.md) | Real time to ticks, what each tick runs and in which order, the scheduler type table, calendar, clocks and RNG |
+| [ships-convoys.md](ships-convoys.md) | SHIPS object: ship, convoy and person records, the per-tick state machine, movement, storms, convoys, pirates and battles, shipyard, automatic routes, Mediterranean expeditions |
+| [trade-window.md](trade-window.md) | Keys in the game, opening the trade window, the trade and transfer operations and handlers, price formula, goods table, reputation booked per trade |
+| [weather-season.md](weather-season.md) | Harbour ice, port closure, town rotation, storms, the weather generator (quirks #74..#76) |
+| [engine-actions.md](engine-actions.md) | Operations: the 0x14-byte record, submit / drain / dispatch, code ranges, the trade handlers |
+| [multiplayer.md](multiplayer.md) | Network transport, two sessions on one machine, hot seat, player offers, company shares and their dividend |
 
-| doc | covers |
-|-----|--------|
-| [economy-records.md](economy-records.md) | **M3 economic-record model** — the GAME_WORLD (`0x6de4a0`) container of three parallel entity arrays: **towns** `+0x68` (=`0x6de508`, stride `0x9f8`), **offices** `+0x74` (stride `0x44c`), **merchants** `+0x78` (stride `0x650`), counts at `+0x10`/`+0xa`. Decodes the accessors (merchant `merchant_at@0x5303c0` = `id*0x650+[gw+0x78]`; office directory `office_find@0x5308a0` = a per-town singly-linked office chain keyed by (town, owner), head at `town+0x784`, next at `office+0x2ca`, sentinel `gw+0x8`) + consolidated town/merchant/office field maps. Read-path office lookup ported (`src/office.{c,h}`, quirk #89). The deserializer/initializer that FILLS the arrays is scoped but unported — new-game is RNG-seeded (determinism #4), so the load-save path (`ui_load_start_game@0x4335b0`) is the tractable next chip |
-| [game-world-tick.md](game-world-tick.md) | **M3 tick — RE RESOLVED + CORE PORTED + WIRED LIVE.** `GAME_WORLD` (`0x006DE4A0`)/`STATIC_OPERATIONS` (`0x6df2f0`) are fixed-address structs, not heap objects; the tick counter (`+0x14`) is advanced by a plain non-virtual `__thiscall` (`game_world_advance@0x530e80`) reached through a generic per-"Operation" dispatcher (`session_drain_ops@0x546870`, tick = operation type `0xC4`), self-enqueued each frame by a fixed-timestep accumulator (`session_pace_world@0x546620`, exact constants 468/2 ms live-confirmed). All three ported (`src/worldtick.{c,h}`, host-tested 72 checks) and running live from `main.c`'s `SCREEN_INGAME` transition — the epoch (STARTJAHR 1345) is resolved (quirk #60). The once-per-day (case-0) dispatch slot is fully shaped AND largely ported: the ECONOMY tick (`game_world_daily_economy@0x5315c0` + cluster, quirk #96, `src/econ_tick.c`, pm111) and the OFFICE-PRESENCE TRACKER (`presence_daily@0x535450`/`presence_decay_town@0x535630`, quirk #97, `src/mtrack.c`, pm112) both run LIVE over loaded `missav\` state (the save-load campaign built the runtime data model that once blocked them); `calendar_update_date@0x5310d0` (quirk #62) makes the top-bar date live. Only `stats_daily@0x54de90` (the merchant news/logbook walk, quirk #61) is unported — its per-merchant sub-callees are still black boxes. Two every-tick (non-case-0) callees are shaped too — `town_side_tick@0x633a90` (quirk #66) is a tiny per-town sub-object lifecycle wrapper around a deferred ~6.7 KB black box (`siege_tick@0x6281f0`), surfacing a second, `p3-lib`-unknown per-town array at `0x6df270`; `battle_mgr_tick@0x6127c0` (quirk #67, "Class11 tick") is a countdown-timer-list GC plus a UI-readiness gate through a fourth unidentified singleton `g_ui_dialog_parchment@0x6cbb10` — notably, `p3-lib`'s own inferred name for it ("calculate_game_time") doesn't match the bytes. Open: which UI control sets the speed mode, and the remaining per-tick callees (still black-box hooks, `siege_tick@0x6281f0` foremost). See quirks #57-#67, #96-#97 |
-| [ships-convoys.md](ships-convoys.md) | **The SHIPS class (`0x6dd7a0`) fully shaped (pm95)** — `ships_tick@0x506720`, the last untouched every-tick callee: the ship/convoy state machine (port list `+0xe8` / sea list `+0xea` / convoy list `+0xec`, per-status switches), the every-8th-tick **storm tick** `ships_storm_tick@0x5053c0` (storms are STATIONARY — damage 1/64 / 1/32, fractional-rewind stall, side-record-gated auto-avoidance; closes pm94's drift/expiry trail, quirk #77), movement `ship_move_step@0x516cc0` (at-sea wear −1 HP/4 ticks, quirk #78), departure/destructor, the byte-exact p3-lib speed formula. Completes the container (4 free lists, the 5 pirate-fleet slots, player counters) + ~25 new ship fields, convoy layout. Resolves `[0x6cbdc8]`=nav class35, `[0x6cbdd8]`=sea-map class37, `0x6ddbb0`=static-town-data Anfahrt coords, `0x6dfc14`=local player, and finds the trade-route ring pool `0x6dd728`. Not ported; the doc is the `src/ships.c` spec |
-| [gameplay-trading-loop.md](gameplay-trading-loop.md) | **The core trading gameplay loop** (manual + strategy-guide research, not RE) — what a player actually does turn-to-turn (town view → dock crane/`Space` trade window → buy → `F8` sea map → right-click destination → sail → sell), the full §17.1 hotkey + mouse-gesture tables (the trace-authoring vocabulary), trade-window mechanics the port must honor (load=10 barrels, per-transaction price movement, average-price column, capacity/money no-op), and the **incremental gameplay-trace plan** (`traces/trade_loop.seg.jsonl` arcs 1–7; combat out of scope) |
-| [trade-window.md](trade-window.md) | **The trade window (`CTradeParchment`) + in-game input dispatch** (gameplay-trace inc-1) — the keystate table `0x6dcbc0` (bit0 edge / bit1 level, VK-indexed, mouse buttons included) and the two-tier key flow (MFC map → `CGameScreen::OnKeyDown ui_game_screen_on_key_down@0x4247a0` vtable `0x66c8a0`+0x1c, vs per-frame keystate polls); the **Space poll** in CLightningView's tick (`0x58b7f0`+`0x58cc18`) → `town_view_open_trade@0x59ae40` → **`CTradeParchment::Open ui_trade_window_open@0x4a9690`(type, idx, town)**; the window factory `ui_game_screen_create_windows@0x424d50` (all UI singletons + sizes), the class map (singleton `g_ui_trade_window@0x6d9584`, vtable `0x66fea0`, Draw `0x4a7390`, Tick `0x4a81b0`, Toggle `+0x118`), the town-view command dispatcher `town_view_command@0x594dd0` (case 0x16 = dock-crane trade), `CSideMenu_Ship`; first sightings of the **town array `0x6de508`** (stride 0x9f8, count `0x6de4b0`) and the **office lookup `office_find@0x5308a0`(merchant, town, 0)** |
-| [weather-season.md](weather-season.md) | **Weather & season system (timer-wheel opcode `0xd` family, pm94)** — the daily driver's six step functions fully read: harbor-ice model (`town+0x9b8/0x9bc/0x9bd/0x9c0/0x9c4`, freeze rate `(x−2y+3600)/50` from the per-town coordinate table `0x6ddbb0`; port closure `town+0x2c8` bit `0x4000000` + "frozen/open again" messages + wheel task `0x35` reopen), the deterministic **stack-local weather RNG** (`0x46c320` ror-1 LCG family, seeded from a game-state hash — quirk #76), storm system (16-slot registry embedded at `SHIPS+0x20`, seasonal template tables, spawns via Operation `0x78`; the **winter spawner's table-stride bug**, quirk #75), calendar-edge season markers, chosen-town rotation (`GAME_WORLD+0x8f`). Chaser (pm94b): Operation `0x78` traced end-to-end — `op_dispatch@0x535760` identified as **the low-opcode (0x0–0xc0) synced gameplay-action dispatcher**, its case `0x78` = `storm_create@0x5051e0` storm creator (class-4 scrollmap entity via allocator `ships_alloc@0x507d60`). Not ported (needs town model + wheel + op queue); the doc is the port plan |
+## Files and formats
 
-## File formats & assets
+| file | covers |
+|---|---|
+| [cpr-archives.md](cpr-archives.md) | CPR archive layout and what each extension holds |
+| [save-load.md](save-load.md) | Binary world data (`.town`, `.spawn`, `.nodes`, `.tow`, navigation, `.let`) and the town view: loading, camera, terrain drawing, tile blit |
+| [save-game-format.md](save-game-format.md) | `.pat` / `.pst`: loader, writer, LZSS codec and compressor, block layout, versions |
 
-| doc | covers |
-|-----|--------|
-| [cpr-archives.md](cpr-archives.md) | CPR archive format (`p2arch*_eng.cpr`) — index pages, Latin-1 path entries; cross-ref p3modding spec + `tools/extract/cpr.py` / `src/arc.c` |
-| [save-load.md](save-load.md) | **M2 world-load** — the binary save/scenario deserializer (resolved). The `CArcFile` read API over `Archiver.dll`; the world-load file set + each file's deserializer (static-verified); the `.town` terrain-grid format + `.spawn`/`.nodes` record lists; new-game (`ui_new_game_on_frame@0x498760`) vs load-save (`ui_load_start_game@0x4335b0`) orchestrators. Located via the new `--arc-file-trace` probe |
-| [multiplayer.md](multiplayer.md) | Network transport (Schnelltransfer.dll, ports, worker thread), a real two-session game on bunker and what a replayable one needs; hot seat, player offers, company shares (formula, scheduler record 24) |
-| [save-game-format.md](save-game-format.md) | **M3 save-game format** — the load-save chain (`ui_load_start_game@0x4335b0` → header `save_game_read_header@0x547be0` → loader `save_game_load@0x5476e0` → deserializers `save_state_read@0x549f40` `.pat` / `stats_read@0x54da60` `.pst`), member naming (`Save_Ein\`/`Kam\`/`Mehr\`/`MISSAV\` + `.pat`/`.pst`), and the shipped `missav\*` scenarios as deterministic fixtures. **The container codec `lzss_decompress@0x6387e0` (bitstream LZSS, shared with `.rou`) is PORTED** (`src/savegame.{c,h}`, quirk #90, host-tested vs real `1.pat`/`Tut0.pst`) — the keystone that makes every save member readable. **The `.pat` main state is largely PORTED** (`src/worldsave.{c,h}`, quirks #91-#95, 2195 host checks): the GAME_WORLD block (`game_world_read@0x52fb60` — full 0x9f8 town records + townext/offices/merchants + the gw+0xb10 timer-slot array), the SHIPS block (`ships_read@0x504230` — 0x180 ships/0x3c convoys/fleets), the pending-op queue (`chron_read@0x4d6350`), block 4 (`route_pool_read@0x4d4bc0`) and the timer wheel (`sched_read@0x4d81e0`), and the AI-player/PIRATE block (`battle_mgr_save_read@0x611ae0` — the Class11 singleton @ 0x6e55d0, quirk #93), and the NAMES block (`names_read@0x511e30`, quirk #94) — **`save_state_read@0x549f40` is CLOSED: the whole `.pat` main state parses with zero trailing slack**, byte-validated by the 0xAFFE marker landings across all 12 v0x82 fixtures — plus the `.pst` second half (`stats_read@0x54da60` = the 0x6dfc90 logbook singleton, quirk #95): **the ENTIRE load-save chain deserializes**, cross-validated against the retail 1.51 autosave (v0x85 `.pat` + v0xb `.pst`, optional content-agnostic fixtures) |
+## Checking the port against the original
 
-## Input
+| file | covers |
+|---|---|
+| [in-process-retail-host.md](in-process-retail-host.md) | rhost: how retail runs hidden and deterministic in our process (module slots, display, determinism, saves, input, hook rules) |
+| [standalone-list.md](standalone-list.md) | The sealed run: every retail code section is INT3; what is kept and why; static libraries |
+| [x87-float-semantics.md](x87-float-semantics.md) | Retail control word 0x027F and spill widths; compiler flags of the generated C; rules for hand-written float code |
+| [exceptions.md](exceptions.md) | Who throws and catches in the exe and DLLs, how the port does it, damaged saves and a full disk |
 
-| doc | covers |
-|-----|--------|
-| [input-trace.md](input-trace.md) | Input trace recording via `user32!DispatchMessage*`; the engine's per-frame input-poll surface |
+## Oddities
 
-## Methodology
-
-| doc | covers |
-|-----|--------|
-| [x87-float-semantics.md](x87-float-semantics.md) | **Port vs retail float semantics (2026-10-23 gnu11 audit)** — retail CW 0x027F, rounding only at spills whose width (m32/m64) varies per function; c11 vs gnu11 per-function sweep (`tools/analyze/cstd_diff.py`, `x87-affected-functions.tsv`); the `src/x87.h` rule; oracle table (favour decay + 4 cargo folds, 5×1M, 0 mismatches after; 2 were port bugs under either flag); the `ship_t` +0x4c layout gap |
-| [in-process-retail-host.md](in-process-retail-host.md) | **rhost — the verification foundation since the 2026-10-23 reset** (`docs/audits/2026-10-23-rhost-methodology.md`). Retail Patrician 3 runs inside `rhost.exe` on the Windows box, hidden + deterministic: module slots, the SGL probe/unload/reload, the sandboxed GOG wrapper, virtual clock (50 fps limiter), fibers + per-fiber TLS, system-stack scrubbing (std::string allocator byte), MFC hash fix, fake Miles, scripted input + coordinate spaces, shadow/replace hooks (the economy x87 float32 story), coverage numbers. Supersedes the Frida drive / live-probe rows below for retail truth |
-| [sgl-asseg.md](sgl-asseg.md) | **The SGL's hand-written blitters** (section ASSEG): how entries, patchers and processor variants work, what each entry draws, which are in C |
-| [exceptions.md](exceptions.md) | **C++ exceptions**: every catch block and `__except` of the exe and the DLLs, who throws, how the port does it (`tools/port/eh.py`), what a damaged save or a full disk does in retail and in the port |
-| [standalone-list.md](standalone-list.md) | **What still runs of retail's code** when the exe and its four DLLs are sealed with INT3: the list by kind with proposals, how to run it, the static libraries, emitter faults found |
-| [cpp-recovery-workflow.md](cpp-recovery-workflow.md) | How to recover C++ class layouts / vtables from the MSVC6+MFC42 decompile |
-| [determinism.md](determinism.md) | Pinning the engine for bit-exact captures — CRT `rand` (`srand`@0x639bf6, 346 `_rand` sites), the turbo virtual-clock origin, `var_total_ms` (0x006dccf8, boot-contaminated accumulator, quirk #24); the open 4th source (in-game trees); the mem-dump-diff method |
-| [verified-parity.md](verified-parity.md) | **Human-confirmed parity ledger** — elements a human eyeballed and signed off as correct (don't "fix" on suspicion; re-confirm first). First in-game frame: terrain/houses/ships/NPC-sprites/UI confirmed faithful (2026-06-02). Scoped per-row. |
-| [live-probe-harness.md](live-probe-harness.md) | **RETIRED 2026-10-23** (Frida/live-probe; superseded by rhost) — **The live-probe MCP harness** (pm113) — persistent frida session drives & probes live retail: agent `probe_mode` op queue (mouse/keyboard via the proven replay path, read/poke/read_chain, engine-thread calls, screenshots, `set_gold`/`set_ms_per_tick` cheats) → `probe_daemon.py` → `openmare_mcp.py` (+ sibling `ghidra` MCP). Curated-state VAs, the `/nointro` requirement. **pm114 corrections**: coordinate space is 1280×1024 1:1 (not 800×600); in-game CLICKS don't actuate (globals-pin drives hover only — recipe blocker); event popups pause the sim + eat probe input; player = `0x6dfc14` (not merchant 0) so curated `gold`/`set_gold` were fixed |
-| [engine-actions.md](engine-actions.md) | **RETIRED 2026-10-23** (Frida/live-probe; superseded by rhost) — **Engine action API — drive P3 by calling/poking, not clicking** (pm115, the strategy shift). Layer 1 = direct `call_function` on RE'd engine logic (proven live: the town price oracle `0x52e430`/`0x52e1d0` `__thiscall` on `0x6de3d8`(good,town,amount)). Layer 2 = the synced-Operation queue: every gameplay mutation is a 0x14-byte opcode record submitted via `op_submit@0x54aa70`(`0x6df2f0`) and dispatched by **`op_dispatch@0x535760`** (the full 0x0..0xc0 action catalog — trade/ship-convoy/office/town/news/player groups, ported opcodes marked). The roadmap for `submit_op`/`dismiss_dialog`/`open_screen`/`price` MCP tools |
+| file | covers |
+|---|---|
+| [engine-quirks.md](engine-quirks.md) | The numbered list of mistakes and oddities of the original. The port reproduces them; commits and code cite the numbers |
 
 ## Community references
 
-- [P3Modding wiki](https://github.com/P3Modding/p3modding.github.io): file formats (CPR, `.rou`, navigation matrices,
-  fixed paths), scheduled-task bytecode, town and sea-battle math, known bugs and patches.
-- [P3Modding/p3-lib](https://github.com/P3Modding/p3-lib): Rust modloader, `cprcli`, `p3-api` with engine VAs and struct
-  offsets (starting points, verify before use).
+- [P3Modding wiki](https://p3modding.github.io/): file formats, routes, the scheduled-task bytecode, town and sea-battle sums, known bugs and patches.
+- [P3Modding/p3-lib](https://github.com/P3Modding/p3-lib): mod loader, archive tool, engine addresses and record offsets. Starting points: check before use, never copy.
 
-## Engine quirks
-
-| doc | covers |
-|-----|--------|
-| [engine-quirks.md](engine-quirks.md) | Running log of load-bearing bugs, hand-rolled hashes, off-by-ones (#1–#57 and growing; #8–#21 from the 2026-05-29 subsystem survey). Faithful-reproduce targets — **cite the quirk number in commits**. |
-
----
-
-*This index is hand-maintained. When you add a `findings/<subsystem>.md`,
-add a row here (and a `PROGRESS.md` dispatch entry). When you find a quirk,
-append it to `engine-quirks.md` — see `AGENT-WORKFLOW.md` §"Findings and
-quirks".*
+A new file gets a row here. A surprise goes into `engine-quirks.md`, a fact about one function into its line in `kb/names.tsv`.

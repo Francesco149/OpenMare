@@ -5,12 +5,11 @@ frames, searches for inputs on in-process savestates, and files the result as a 
 against. Human free-play recordings (`rhost.py record`) cover what a player does; this covers what nobody played —
 every screen, every building, failure arms, months of simulated trade.
 
-Method = the Kirby playbook (`/opt/src/kirbys-adventure/tas/PLAYBOOK.md`) as openrecet applied it
-(`/opt/src/openrecet/tools/drive/README.md`): a trace is a program; a goal is ordered state predicates; the model
-names state and designs the search, a local search finds the inputs; done = checked on a fresh replay + looked at.
+The method: a trace is a program; a goal is a list of ordered state predicates; the agent names state and designs the search,
+a local search finds the inputs; done = checked on a fresh replay and looked at.
 The agent-facing page is **`DRIVER.md`**; this file is the reference and the campaign recipe.
 
-## What the target provides (measured 2026-11-13)
+## What the target provides (measured)
 
 | level | rhost | figure |
 |---|---|---|
@@ -24,7 +23,7 @@ GPU, no window (message-only windows), no audio device — so a session is one p
 memory in rhost's fixed regions. Why it is right:
 
 - **headless ≡ real device** (Windows): rh-boot, rh-newgame, rh-campaign-church, rh-voyage-1, rh-trade-1 end in the
-  identical frame, RNG, semantic state hash and save bytes (2026-11-13).
+  identical frame, RNG, semantic state hash and save bytes.
 - **wine / bunker ≡ Windows in game semantics**: frame, RNG and the `.pat/.pst` saves equal on all five; the state
   hash differs by OS-environment slots (TLS indices, CPUID-dependent JPEG decode paths, system colours) and P2.CFG
   by one INI blank line (Windows' WritePrivateProfileString). Hence `rd verify` replays on the session's own host.
@@ -43,17 +42,17 @@ memory in rhost's fixed regions. Why it is right:
 | `../rhost/rh_dev9.c` | `--headless`: the fake D3D9 + the wrapper's memory in the DEV region |
 | `../rhost/rh_snap.c` | savestates: anchor (base copy + write tracking), take / restore, diff; overlay disk, handles, threads, input |
 | `../rhost/rh_live.c` | `--live`: the command server, programs (postfix), movie, screen text, shot, `explore` |
-| `../bunker/` | the third host (temporary NixOS box): `om-bunker-pool.service`, 6 G / 8 CPUs |
+| `../bunker/` | the third host (an optional second Linux machine with Nix): `om-bunker-pool.service`, 6 G / 8 CPUs |
 
-State on disk: `/mnt/ephemeral/openmare/drive/runs/<run>/` — `movie.jsonl` (a flat rhost trace: the run),
+State on disk: `$OPENMARE_EPHE/drive/runs/<run>/` (`RD_RUNS`) — `movie.jsonl` (a flat rhost trace: the run),
 `meta.json` (start, checkpoints, undo), `vars.json` (the run's own names), `session.json` (the live process: a cache —
 host, pid, port), `view/*.png`. A session exits after 30 min without a command; the next command replays the movie.
 
 ## Where sessions run (`RD_HOST`)
 
-`auto` (default): the Windows box (`ssh $RHOST_WIN`; `export RHOST_WIN=win-wifi` when it is on wifi) when it answers
+`auto` (default): the Windows machine (`ssh $RHOST_WIN`, default `win`) when it answers
 and admits (≤ `RD_WIN_MAX_SESSIONS` 8, ≥ 1.5 GB free), else **bunker** (`tools/bunker`, ≤ `RD_BUNKER_MAX_SESSIONS` 4
-in a 6 G pool), else **wine** here (`admit_local`: ≤ `RHOST_MAX_PROCS` 10 rhost processes machine-wide, siblings'
+in a 6 G pool), else **wine** here (`admit_local`: ≤ `RHOST_MAX_PROCS` 10 rhost processes machine-wide, other projects'
 included, ≥ 8 GB available). `RD_HOST=win|bunker|wine` forces one. Windows sessions start through WMI in session 0
 (fine headless) from a content-addressed `C:\om-rhost\bin\<sha12>\om-rhost.exe` and are reached through an ssh
 forward that lives exactly as long as the process; bunker sessions through forwards on one multiplexed ssh master.
@@ -84,17 +83,15 @@ forward that lives exactly as long as the process; bunker sessions through forwa
    sections / findings / IDA functions that describe the mechanic. If the state is not named yet, say which function
    writes it — finding and naming it is part of the task. Check the precondition first.
 3. **Hand each task to a driver** with `DRIVER.md` + the task file:
-   - **a subagent of the Claude Code session** (the default): brief = "read
+   - **a subagent of the coding-agent session** (the default): brief = "read
      `tools/drive/DRIVER.md` and `tools/drive/tasks/NAME.md`; your run is NAME; report per the card";
-   - **`RD_API_OK=1 tools/drive/agent.sh tasks/NAME.md --run NAME --budget N`** ONLY after the owner said in the current
-     session that API credits are available: the credit is shared by several projects and has no balance query, so
-     nothing can check it automatically (a run on a near-empty account just drains it). Without RD_API_OK=1 it refuses.
+   - **`RD_API_OK=1 tools/drive/agent.sh tasks/NAME.md --run NAME --budget N`** is billed per API call and refuses to run
+     without `RD_API_OK=1`.
    Drivers are independent: one run each, any number side by side within the hosts' admission.
    **A driver that reports `DISK LOW on HOST` (rd / rhost exit 75) has stopped on purpose:** runs refuse to start on a
-   host short of disk (Windows C: < 4 GB — a full C: wedged the box on 2026-11-17 —, maximus < 5 GB, bunker < 3 GB).
-   Fix it before resuming any driver: our own space first (`rhost.py prune --hours 0` for `C:\om-rhost\runs`, `offload
-   park` for local batches, bunker's pool dir), the owner for anything that is not ours; then SendMessage the driver to
-   continue. `agent.sh` drivers exit 75 by themselves.
+   host short of disk (Windows C: < 4 GB, the local machine < 5 GB, bunker < 3 GB).
+   Fix it before resuming any driver: this project's own space first (`rhost.py prune --hours 0` for `C:\om-rhost\runs`, old
+   batches under `$OPENMARE_EPHE`, bunker's pool dir), then resume the driver. `agent.sh` drivers exit 75 by themselves.
 4. **Accept:** `rd check` PASS, `rd verify` MATCH, a picture of the key moment looked at. Then `rd file R NAME`,
    `rhost.py det NAME -n 3`, `rhost.py corpus --check --bless-missing` (the Windows real-device golden), then
    `tools/backup-saves.sh` (the new end-save blobs to cold).

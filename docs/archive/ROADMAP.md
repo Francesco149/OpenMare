@@ -241,7 +241,7 @@ real wins; everything else in the leaf list is a 1-caller helper.
   > missing in the studio still, but that's a capture-tooling blind spot
   > (`sgl_blit_alpha` resolves the wrong DLL base under the capture proxy) —
   > full root-cause in
-  > [`native-trace-studio-capture.md`](../findings/native-trace-studio-capture.md)
+  > [`native-trace-studio-capture.md`](native-trace-studio-capture.md)
   > §"sgl_blit_alpha is fully BLIND under port capture"; the pm40-46
   > human confirmations of those widgets stand. **What the sim-object layer
   > actually is** (worth restating since older prose undersold it as

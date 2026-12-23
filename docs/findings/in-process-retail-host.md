@@ -1,10 +1,8 @@
-# In-process retail host (rhost) for Patrician 3 — findings
+# rhost: retail Patrician 3 inside our process
 
-2026-10-23. Code: `tools/rhost/` (README there for usage). Decision record:
-`docs/audits/2026-10-23-rhost-methodology.md`. Siblings that proved the method first:
-openrecet (`../openrecet/docs/findings/in-process-retail-host.md`, 2026-10-13), OpenSummoners
-(2026-10-14), DioramaEngine (2026-10-14). Measured on the Windows 11 box (`ssh win`, RTX 5060)
-through the `om-rhost-runner` queue.
+How the in-process host loads the GOG release's exe and DLLs, hides them and makes them deterministic; measured in the host
+on Windows 11. Code and commands: [`tools/rhost/README.md`](../../tools/rhost/README.md). The decision to build it:
+[`2026-10-23-rhost-methodology.md`](../audits/2026-10-23-rhost-methodology.md).
 
 ## 1. What runs where
 
@@ -57,7 +55,7 @@ Retail runs FULLSCREEN: the SGL asks DirectDraw for EXCLUSIVE + `SetDisplayMode`
 `ChangeDisplaySettingsA` itself, sizes its window to SM_CX/CYSCREEN; the GOG wrapper turns the
 window into a desktop-sized WS_POPUP, clips the cursor and creates a fullscreen D3D9 device.
 `rh_display.c` keeps fullscreen SEMANTICS (the surfaces retail renders into are the fullscreen
-ones — windowed mode would change the back buffer to 16-bit 565, `render-565-quantization.md`)
+ones — windowed mode would change the back buffer to 16-bit 565)
 and blocks every effect on the machine:
 
 - a fixed "desktop" of `--screen` (default **1280x1024**): GetSystemMetrics, EnumDisplaySettingsA,
@@ -108,20 +106,15 @@ Screenshots / the frame hash read the SGL back buffer `IDirectDrawSurface7*` at 
 | config / saves / registry / command line / environment / OS version / drives / file times | canonical gl.cfg / P2.cfg / dxcfg.ini (`tools/rhost/cfg/`), overlay (game dir read-only, writes into `<rundir>\disk\`, `save\` whited out unless the scenario stages a save there), in-memory empty registry, fixed values (Windows XP SP3, one drive C:, file times from a 2003-09-02 epoch + the virtual clock) |
 | audio (Miles timer thread) | Miles replaced (§5) |
 | intros (binkplay.exe) | a process that is over at once |
-| a parallel run or the owner's real game (FindWindowA) | FindWindowA finds nothing; events / mutexes / mappings unnamed |
+| a parallel run or a game being played (FindWindowA) | FindWindowA finds nothing; events / mutexes / mappings unnamed |
 | HOST stack garbage in structs rhost hands retail (`FindFirstFileA` fills `cFileName` only up to its NUL; the rest of rhost's stack `WIN32_FIND_DATAA` — stale `snprintf` frames: a pointer into rhost's .rdata, system-stack addresses — was copied whole into retail's heap) | every directory entry is a fresh zeroed record (`rh_files.c` `add_dir`). Run-to-run this was invisible (same host binary ⇒ same garbage); it changed every `state_sem` whenever rhost was rebuilt |
 
-**Measured:** `rhost.py det rh-boot -n 4` (600 presents) and `det rh-newgame -n 4` (new game +
-~1700 in-game frames): DETERMINISM PASS, ONE semantic hash per scenario
-(`5fb289fc15a534dd` for rh-newgame at the time), only the 19 calibrated slots differ in the full
-hash. All differences were established during init (frame 1) and none drifted later.
-**Rebuild invariance** (the gate `det` cannot see: all its runs share one host binary): a host built
-`-O1 -fno-inline` instead of `-O2` (`.text` 0x14ff0 vs 0x17a40: different code layout and stack frames)
-ends both scenarios in the identical `state_sem` (rh-boot `64250f9859a774e5`, rh-newgame
-`6a77af8f8362b756`, 2026-10-23). Repeat this check after host changes that touch what rhost writes
-into retail memory; a `corpus --check` failure on `state_sem` alone, with `fb` matching, after a
-rhost-only change is this class (scan the end dump for values inside rhost's image).
-**Speed:** ~430 fps boot→menu, ~150-200 fps in game, 3-4 parallel runs per batch; hidden.
+**Measured:** `det` ends every run of a scenario in one semantic hash; only the calibrated address slots of `volatile.txt`
+differ, and all differences are established at frame 1. `det` cannot see a dependence on the host binary, since its runs share
+one: a host built `-O1 -fno-inline` instead of `-O2` ended rh-boot and rh-newgame in the identical `state_sem`. Repeat that
+check after a host change that touches what rhost writes into retail memory; a `corpus --check` failure on `state_sem` alone,
+with `fb` matching, after a rhost-only change is this class (look in the end dump for values inside rhost's image).
+**Speed:** about 430 fps to the menu and 150..200 fps in game, 3 or 4 runs in parallel.
 
 ### Disk state: saves are state too
 
@@ -129,13 +122,11 @@ rhost-only change is this class (scan the end dump for values inside rhost's ima
 `save\<profile>\NAME.pat/.pst`, `P2.CFG`'s options) is a folder; `rhost.py` packs it into a
 content-addressed blob (`tests/scenarios/_saves/<sha>.disk.tgz`, gitignored). `det` compares the
 blobs of its runs; pure complete replays cache theirs by trace sha256 (`_saves/endsaves.json`);
-`record NEXT --from PREV` stages the blob PREV ends with. **Measured (rh-trade-1, 2026-10-23):** the
-live recording and three hidden replays left byte-identical files: AUTO.pat/.pst (autosave),
-test-early.pat/.pst (the owner's save), P2.CFG (`ZEIT=0 → 5`: the owner changed an option). So
-record ≡ replay holds down to the bytes retail serializes. Not carried into a chained run: file times
-(staged files report the 2003 epoch) and deletions of game files.
+`record NEXT --from PREV` stages the blob PREV ends with. A live recording and its hidden replays leave byte-identical files
+(autosave, named saves, `P2.CFG`). Not carried into a chained run: file times (staged files report the 2003 epoch) and
+deletions of game files.
 
-### Own DirectDraw instead of GOG's wrapper (`--own-ddraw`, experiment 2026-11-15)
+### Own DirectDraw instead of GOG's wrapper (`--own-ddraw`)
 
 `rh_ddraw.c`: `--own-ddraw` (implies `--headless`) resolves the SGL's / AIM's `DDRAW.dll` imports to rhost's own
 DirectDraw; the wrapper is never mapped. Objects, method tables and pixels live in the DEV region (savestates, fixed
@@ -149,13 +140,10 @@ of retail's, x87-exact coordinate maps; pass-through calls go where the wrapper'
 `--ddraw-census` (with the wrapper) counts its COM calls and logs its answers, its window globals and the imports
 it patched.
 
-Measured (Windows box, headless): **corpus 58/58 with the expected rng, frame count and fb chain**; state_sem differs
-in every scenario only by host artifacts — forward-thunk addresses (the wrapper's ~2000 vtable thunks shift later
-ones), each retail module's CRT TLS index (the wrapper's CRT took two slots), the DEV region's contents, and one
-quirk-#98 stack byte (the std::string allocator copy 0x4c067e: `0xa7` left by the wrapper, 0 here). `det` PASS
-(rh-newgame, rd-loan-default — its saves byte-identical to the wrapper run's); `--snap-test` PASS (savestate base 98
-MB vs 178 MB). Speed: corpus 319 vs 307 fps (+4%), boot 1791 vs 1435 fps. Host equality NOT improved: bunker vs
-Windows differ by ~880k dwords either way (the wrapper accounts for 7) — the cross-host sources are elsewhere.
+Measured (headless): every scenario tried (58) gives the expected rng, frame count and fb chain; `state_sem` differs by host
+artifacts only (forward-thunk addresses, each module's CRT TLS index, the DEV region's contents, one uninitialized stack
+byte, quirk #98). `det` passes and so does `--snap-test` (savestate base 98 MB against 178 MB). It does not make hosts agree:
+wine and Windows differ by as many dwords either way.
 
 ## 5. Miles (mss32.dll) — a silent virtual-time model
 
@@ -187,7 +175,7 @@ between rows hit nothing.
 and paces at 50 fps wall time; every real input message is captured (keydowns TranslateMessage'd
 first so their WM_CHAR is captured too), written as the NEXT frame's `"m"` entry and delivered
 through the same scripted queue — a replay takes the identical path. Alt+F4 / Pause / closing the
-window ends it; Ctrl-C on maximus stops the batch's own process (`rhost.py` `stop_batch`: exe path +
+window ends it; Ctrl-C on the driving machine stops the batch's own process (`rhost.py` `stop_batch`: exe path +
 batch id, never by name).
 
 What a visible window must NOT change for retail (each found by replaying rh-newgame through the
@@ -206,124 +194,52 @@ show path off-screen, `--show-at -32000,-32000`, until its end state equalled th
   as 0xC103 = retail's 4th registered name — would run that handler. Only registered messages
   retail posted itself (`my_PostMessageA` notes them) pass the queue filter.
 
-Measured 2026-10-23: rh-newgame through the show path ends in the hidden run's `state_sem`
-(`6a77af8f8362b756`); a 300-frame off-screen `record` and its hidden replay differ at frame 299 only
-in the 16 masked slots.
+Measured: a run through the visible-window path ends in the hidden run's `state_sem`, and an off-screen `record` and its
+hidden replay differ in masked slots only.
 
-## 7. Hooks — port vs retail on identical state
+## 7. Hooks: port against retail on identical state
 
-`rh_hooks.c`: a row = retail VA + wrapper; installed by redirecting every direct `call VA` in the
-exe. Shadow = retail result kept, port compared; replace = the port instead of retail (hybrid).
-Port modules are compiled into rhost exactly as the port builds them (`-std=c11`).
-First rows: `econ_price_sell` / `econ_price_buy` (`price_sell@0x52e1d0` / `price_buy@0x52e430`, pure,
-return-value shadow over a view of the town record `*(0x6de508) + town*0x9f8`).
-Result: the shadow found the port's idealized double integral 1 gold off on 4 of 72,919 sell
-calls and 1 of 5,213 buy calls; mirroring retail's float32 spills (quirk #103) then left a 1-gold
-miss on the flat 0.6 tail — the `-std=c11` float-literal excess precision openrecet also hit
-(`0.6f` read as 0.6L). After both fixes: **0 divergences on 78,132 calls**, and with the port
-REPLACING both functions the corpus ends in the identical state hash and the identical chain of
-presented-frame hashes (`corpus --check --hybrid`).
+`--port` rows (one per generated function) are the main mechanism: [`tools/rhost/README.md`](../../tools/rhost/README.md)
+"Port functions by the thousand". The older hand-written hooks of `rh_hooks.c` wrap the superseded modules of `src/`. What
+they taught about any hook:
 
-**Compare-after checks** (pm127, `rh_wscheck.c`): for the save loader, which the port cannot replace
-(its parser builds host images, not retail's heap objects), the hook runs retail and then the port's
-reader on the same stream bytes, and compares the cursor and every record image with what retail left
-in memory, pointer slots by their pointees. Shadow only: `CHECK_HOOKS` in rhost.py (verify), not
-`VERIFY_HOOKS` (verify + hybrid). First result: the whole `.pat` + `.pst` chain matches retail on both
-corpus loads (`save-game-format.md` §Verified against retail's loader).
-
-**A shadow hook must be stack-transparent.** The first version of these checks (C wrappers, the port's
-parser running on retail's stack) reported 0 differences, yet rh-trade-1 and rh-campaign-church ended
-with a different semantic state hash than their pure runs (rh-voyage-1 did not). Retail reads
-uninitialized stack (quirk #98): a wrapper's frame moves the reader's frame down, and the parse leaves
-its own garbage below retail's ESP, so later retail code saw different "uninitialized" values. The
-checks now use asm thunks (`rh_wscheck.c` THUNK): the call site's thunk saves the return address and
-arguments in a static slot, plants its post label as the return address and *jumps* into retail at the
-caller's ESP; on retail's `retn N` it puts the original return address back in its stack slot, then runs
-the C check on rh_scrub's system stack (below its live top, `rh_scrub_systop_p`). Retail's stack then
-holds exactly what a pure run leaves. The older wrappers (econ / trade, small frames at shallow depth)
-have not shown the effect, but the same rule applies to every future hook: a verify run must end with
-the pure run's hashes.
+- **A shadow hook must be stack-transparent.** Retail reads uninitialized stack (quirk #98). A C wrapper moves the callee's
+  frame down and leaves its own garbage below retail's ESP, so later retail code sees other "uninitialized" values: a check
+  that reports 0 differences can still change the end state. `rh_wscheck.c` uses asm thunks that jump into retail at the
+  caller's ESP and run the C check on the system stack afterwards. A verify run must end with the pure run's hashes.
+- **Host-side sequences that retail stores must roll back with the state.** A state shadow runs retail, rolls memory, clock
+  and Miles back and runs the port. The fake kernel-handle and HMMIO sequences (`rh_handle_mark` / `rh_handle_rewind`) and the
+  fibers the retail phase created (`rh_thread_mark` / `rh_thread_rewind`) roll back too, or a shadowed call that sends a
+  letter starts the event video twice on one object.
+- **`x87` in a comparison:** the port's float code must spill where retail spills, and C's excess precision for float literals
+  (`0.6f` read as `0.6L` under `-std=c11`) is visible as 1-gold price differences (quirk #103).
 
 ## 8. Coverage
 
-`rhost.py coverage rh-newgame` (one-shot INT3 at every IDA function entry, runtime-mapped modules
-armed when they map): exe 2,581 of 6,715 non-library functions hit (30.6% of their bytes), of which
-the port references 191 (14.3% of the hit bytes); SGL 516 of 2,280 (22.4% of bytes).
+`rhost.py coverage SCEN..` sets a one-shot INT3 at every function entry of the IDA listing (exe and SGL; modules mapped at run
+time are armed when they map). `--list FILE` takes any addresses instead: basic blocks, or `call r/m32` sites, whose real
+targets are logged.
 
-## 9. Open / not yet
+## 9. Open
 
-- Save-chained scenarios: rh-voyage-1 (`record --from rh-trade-1`, pm127) is the first; its replays
-  end with the live recording's disk state.
-- State-shadow (`rh_shadow_ex`, rh_state.c) runs retail, rolls the state ranges + heap metadata + clock + Miles back,
-  runs the port, compares. **Host-side sequences retail stores must roll back too** (2026-11-18): the fake kernel
-  handle and HMMIO sequences (`rh_handle_mark` / `rh_handle_rewind`, rh_handles.c) and the fibers the retail phase
-  created (`rh_thread_mark` / `rh_thread_rewind`, rh_thread.c — dropped, their events stay open). Without it a shadowed
-  call that sends a letter started VTO.dll's event-video thread twice on one object (the Hanse Day `0x4dc1f0`'s phase 0,
-  rd-alderman-powers f9873: the survivor AV'd at f10195), and the port phase's HMMIO token was one higher (VTO's record
-  +0x34: a 1-dword divergence). The log says `thread: shadow rewind drops N fiber(s)`.
-- Shadow residue (2026-11-24, open): with `career_pirate_spawn` (`0x4e2634`) SHADOWED, rd-fleet-build ends at sem
-  d22ad4f0 on bunker, while pure retail and the replace-only run both end at b8b0c8b1 (0 divergences in the compared
-  ranges). So something the retail phase of a spawn writes lies outside the rolled-back ranges and survives the rewind
-  (candidates: the ship-name pool, an AI / convoy list, a CRT heap block). Replace is unaffected.
-- Heap call-depth residue (2026-11-24, open): the semantic hash masks main-stack pointers (0x58000000..0x59000000) only in
-  MODULE data. `career_plague`'s first-day popup (`0x469af0`, called from the port's seam at a deeper stack) leaves
-  such a pointer in a HEAP word (rd-siege-live f6157, arena 0x2156b47c: retail 0x58fff670, port 0x58fff3bc), so the
-  hybrid's end sem differs though the game state is equal (`rhost.py diff`: 1 dword, ext-ptr(both)). The hook sits in
-  `REPLACE_EXCLUDE` (verify shadows it, `--hybrid` does not replace it). Fix: extend the mask to the arena (every
-  scenario's sem changes → a full re-bless; random data hits the 16 MB window ~1/256) or call the seam at retail's esp.
-- No port-side determinism yet (port↔retail by frame number, `portshots`).
-- No wine target, no D3D/SGL stream capture from rhost for the trace viewer.
-- MSVC6 CRT small-block-heap block reuse can carry stale bytes (OpenSummoners' site D); not seen
-  here yet — `rhost.py det` would list it.
+- No port-side determinism gate (port and retail are matched by frame number).
+- No D3D or SGL stream capture from rhost; audio is silent even while recording.
+- MSVC6 small-block-heap reuse could carry stale bytes; not seen here, `det` would list it.
+- Heap words can keep a main-stack pointer (the semantic hash masks those in module data only), so two correct runs can
+  differ in one dword; `rhost.py diff` shows it as `ext-ptr`.
 
-## 10. Open `rd` asks (from the drivers; ✅ = done)
+## 10. Open `rd` asks
 
-- ☐ Wave 21 asks: `rd sched` decoding types 5 / 27 by name ("trial", not "smuggler caught"), a freed-record history
-  (motion tallies vanish at day end); `rd wait` stopping on a battle / town attack + `--max-days`, and a wait that stops
-  at a record's due tick; `rd ships R [--near X,Y]` + a sea-map world → screen click; `rd find R bath` (buildings by
-  parch_vt); `rd eval --values` + `hex()`; why a session ended (two silent deaths at a Side room click); `rd play ".N"
-  --until X` stopping on X; vars: battle_crime (u16 battle +0x1e94), ship_pirate_flag (+0x15c), town_seats, merch_jailed.
-- ☐ Wave 19 asks: a ship / fleet / convoy dump (pirates, battle convoys, fleet lists); a captain finder across towns
-  (tavern lists `town+0x82e`); `hex()` in rd eval; why a building placement is refused; the in-game save names + dates of
-  a start save without loading each; manual-battle visibility (positions, targets); `rd ram mark` surviving a session
-  restart.
-- ☐ Wave 18 asks (most-asked first): ✅ **`rd sched R [--type N]`** (2026-11-17: the due list with type names + days);
-  `rd send R SHIP TOWN` + select / attack ship N on the sea map by id (world → screen; a missed right-click sends the
-  selected ship to open sea); a favour-pump command (target + tick budget); `rd endsave` on a stopped run re-replays the
-  whole movie (read the disk from the last state, or document endsave-before-stop); `rd verify` waiting on the run's
-  own live session's pool slot; `rd check` silent while queued; letters (F7) verbatim in `rd wait`'s log; town-gate
-  helpers; vars `cand_ctr` (merchant +0x37), `alderman` / `alderman_town`, the held mission (type 50, taker == me).
-- ☐ Wave 17 asks: ✅ bunker `pool.py` crashing on a missing cgroup `memory.max` (`ensure` waits for the memory files,
-  `pool_free` re-ensures + retries, else "no room"); ✅ `rd check` queues for a slot like verify; ✅ `rd pilot
-  --until-date` day-exact; ✅ `--ship 120 113`; ✅ `rd type` '-' (OEM key-downs; '.' is refused by the game's name
-  field itself) — all 2026-11-16. Open: pilot skipping crewless ships; `--no-home`; a write-watch `rd ram R watch VA`; `rd hits R VA`;
-  `rd trade` saying when no click landed; `rd trade tooffice/toship`; convoy / expedition commands; an undo for a whole
-  pilot run; a multi-town buy planner for big contracts.
-- ☐ Wave 15 asks: ✅ `rd wait R --date D.M.YYYY | --until EXPR` (F12 re-armed, popups logged with dates + closed;
-  2026-11-16); `rd send R SHIP TOWN|X,Y` + a sea-map world ↔
-  screen helper; `any()` / loops in expressions (16 storm slots × ships blow the 598-token limit); the pilot: mutinies /
-  shore leave, a selected AI convoy blocking Space, `--ship` taking several ids; `rd type` dropping '-'; a convoy dump /
-  a future-peek (checkpoint, F12 N days collecting events, return); `hex()`; tooltips for buildings in `rd text`.
-- ☐ rd pilot / navigation asks (rd-fleet-build): `rd goto R TOWN` (town view / sea map reliably: ~30 % of the driver's
-  calls), `rd send R SHIP TOWN`, `rd wait R --ship ID --docked T` (closing popups), `rd trade R tooffice GOOD:N`, `rd crew
-  R SHIP N` (tavern hire; the pilot idles a 0-crew ship), `rd yard R plan TYPE` (missing materials + where to buy), a
-  per-ship `--avoid`, sailor reputation / wages in `rd market me`, re-sending a ship left at sea with no destination.
-- ☐ rd: a strided `any` / `count` in expressions (an open loan, the ship list; list / generator expressions, `hex()`),
-  state at a past frame in `rd eval`, `rd text` showing cached dialog text stale, `rd text` on the sea map swamped by off-screen town labels (an
-  on-screen filter), a "panel settled" signal (the shipyard panel animates ~30 ticks), `--until` + F12 overshooting, a
-  cross-run `rd ram diff`, `--from RUN@F` not inheriting the
-  parent's names, `t:` dropping capitals; `--until` already true stops mid-click (finish the token); `rd endsave` should
-  warn when the disk is unchanged; verify should report its slot wait apart from the replay; a "selected ship" name.
-  Wave 7 asks: `rd play --hit VA` (count a function's executions: evidence that a probe reached it), `rd ram diff
-  --small` / a diff over a known pool (the scheduler 0x6dd73c, the chronicle 0x6dd730), `rd ram read {EXPR}`, the
-  retail death reason (rhost.log) in rd's SessionEnded, tooltips / names for the battle view.
-  Wave 13 asks: `rd check` / `verify` should queue for a slot like verify does (not "not admitted"), `--watch` > ~32
-  expressions fails without saying why, a town-index → name lookup, the F7 letter list in `rd text`, a dialog-text
-  predicate (a bath citizen present), F12 + `--until` leaving speed_mode inverted after a popup.
-  Wave 14 asks: a scheduler finder in expressions (`sched_find(type, off, val)`: predicates pinned to a fixed slot
-  today), `rd find "Trading office"` (the player's buildings + screen positions from the records), telling event popups
-  apart (Mission lost shares parch_vt 0x66e7f0 with news), the first F12 after a `ck load` / undo being eaten, `(…)x100`
-  → "bad ops" (x25 works), `rd new --from save:` loading the save itself, `--watch --every` printing only the header
-  under F12, a manager's standing orders, a finance readout (the weekly accumulators), `str()` / town names.
-  Wave 8 asks: `count` / `any` over a record array (the 598-token limit: the scheduler, 37 merchants, 24 towns),
-  `town_name(T)`, a scheduler / task-pool dump, a sea-map screen ↔ world transform, a per-popup text log.
+Wishes of the driving agents, not yet built ([`tools/drive/README.md`](../../tools/drive/README.md)).
+- **Commands:** `goto` a town (town view / sea map reliably); `send SHIP TOWN` and select / attack a ship by id (needs the
+  sea-map world to screen transform); `find` a building by window class; ship / fleet / convoy / pirate dumps; a captain
+  finder; trade to and from the office; crew hire and shipyard plan; convoy and expedition commands; a multi-town buy
+  planner; an undo for a whole pilot run; a write watch and an execution counter on an address.
+- **Expressions:** `count` / `any` over record arrays (the program limit is 598 tokens); `hex()`; a scheduler finder by type
+  and field; town and building names; state at a past frame.
+- **Waiting:** stop on a battle, a town attack or a due scheduler record; `--max-days`; a "panel settled" signal; F12
+  left toggled after `--until` or eaten after a load; `--until` already true stopping mid-click.
+- **Reading:** the letter list (F7) and popup texts as log lines; `rd text` on the sea map swamped by off-screen labels; stale
+  cached dialog text; why a building placement is refused; why a session ended.
+- **Runs:** `--from RUN@F` inheriting names; a cross-run `ram diff`; `ram mark` surviving a session restart; `endsave` on a
+  stopped run without a full replay, warning when the disk is unchanged; `verify` reporting its slot wait apart.

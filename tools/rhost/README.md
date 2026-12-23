@@ -1,12 +1,16 @@
 # tools/rhost — in-process retail host (Patrician 3)
 
 Runs the user's own GOG `Patrician3.exe` (+ its game DLLs and GOG's DirectDraw wrapper) **inside
-our process** on the Windows box, **hidden** and **deterministically**, so the retail side of every
-comparison is a reproducible function of (save, input trace). Ported from openrecet's `tools/rhost`
-(its 2026-10-13 methodology reset) via OpenSummoners and DioramaEngine. Findings + measurements:
+our process**, **hidden** and **deterministically**, so the retail side of every
+comparison is a reproducible function of (save, input trace). Findings + measurements:
 `docs/findings/in-process-retail-host.md`; decision record: `docs/audits/2026-10-23-rhost-methodology.md`.
 
-## Quick use (from maximus; runs on the Windows box)
+## Quick use
+
+Run from a Linux machine; the runs happen on a Windows machine reached as `ssh win` (`RHOST_WIN` overrides), or here under
+wine (`--target wine`). Needed there: an ssh server with PowerShell, the game in `C:\GOG Games\Patrician 3`, a logged-in
+user. Here: the generated C (`emit.py`), a mingw cross-compiler, and `OPENMARE_EPHE` / `OPENMARE_GOG`
+([`docs/plans/mass-port.md`](../../docs/plans/mass-port.md#commands)).
 
 ```sh
 python3 tools/rhost/rhost.py setup                        # one-time: build, stage, runner task, game copy
@@ -26,15 +30,16 @@ python3 tools/rhost/rhost.py record my-x --save SAVEDIR|BLOB|SHA # ... from a sa
 python3 tools/rhost/rhost.py endsave my-play [--refresh]         # the disk state my-play ends with → tests/scenarios/_saves/<sha>.disk.tgz
 python3 tools/rhost/rhost.py diff A.rhs B.rhs                    # classify the differences between two dumps
 python3 tools/rhost/rhost.py prune --hours 12                    # drop Windows run dirs older than 12 h (batches do it too)
+python3 tools/rhost/rhost.py reap                                # kill orphaned wine processes of our prefix
 python3 tools/rhost/rhost.py run X --extra="--watch-write 2033779c@0"   # every write to a dword (+ writer chain)
 python3 tools/rhost/rhost.py run X --extra="--trap 4c0d30 --trap-max 5"  # registers at an instruction
 python3 tools/rhost/rhost.py run X --extra="--trap 41da05 --trap-mem 58fff800"  # + 16 dwords there, the scrub frames (depth/rdepth)
 python3 tools/rhost/rhost.py run X --extra="--watch-write 58fff82c@5400 --watch-ext"  # only non-retail writers (NB: a hot stack slot can stall the run)
 python3 tools/rhost/rhost.py run X --extra="--log-files --log-win --log-input --log-miles"
 ```
-Results land in `/mnt/ephemeral/openmare/rhost-runs/<batch>/<run>/` (`rhost.log`, last line
+Results land in `$OPENMARE_EPHE/rhost-runs/<batch>/<run>/` (wine: `rhost-wine/runs/`) (`rhost.log`, last line
 `RESULT key=value…`; `shot_fNNNNNN.png`; `state_*.rhs`; `disk/` = the game's files at exit). The driver rebuilds + restages
-automatically when `tools/rhost/*` or `src/` change. Common options: `--frames N --seed S
+automatically when `tools/rhost/*` or `src/` change (`RHOST_*` variables: `build.py` and `rhost.py` heads). Common options: `--frames N --seed S
 --hook SPEC --dump-at F,..|end --shot-at F,..|end --shot-every N --hash-every N --fb-hash --show
 -j J --extra "raw rhost args"`. Raw rhost options: `rhost.c` header comment.
 
@@ -100,7 +105,7 @@ times / owners), named by the sha256 of its tar: `tests/scenarios/_saves/<sha>.d
 | config, saves, registry, OS version, drives, file times, cmdline, environment | canonical `cfg/`, overlay (game dir read-only, `save\` whited out), in-memory registry, fixed values (`rh_files.c`, `rhost.c`) |
 | OS input, activation, paint, timers, broadcasts | scripted queue + window-procedure filter + synthetic activation (`rh_input.c`, `rh_display.c`) |
 
-Residual run-to-run differences: only the address-masked slots (23 today). `det` fails on any other
+Residual run-to-run differences: only the address-masked slots of `volatile.txt`. `det` fails on any other
 class of difference.
 
 ## The hidden display
@@ -112,41 +117,18 @@ touch the real cursor, the GOG wrapper's D3D9 device forced windowed, its window
 `--show` (and `record`) put a visible window at the top centre of the real screen instead
 (`--show-at X,Y` to choose); retail sees exactly what a hidden run sees. See findings §3 and §6.
 
-## Hooks — port functions vs retail on identical state (`--hook shadow:NAME,replace:NAME`)
+## Hand-written hooks (`--hook shadow:NAME,replace:NAME`)
 
-`rh_hooks.c` registry; port code is linked in (`build.sh` `PORT_MODS`, compiled with the port's own
-`-std`). Shadow keeps retail's result and records divergences (`hook-result … first: …`); replace
-runs the port instead of retail (the hybrid). A port function never calls its own retail VA. Add
-one = a wrapper + a table row + the name in `VERIFY_HOOKS` (rhost.py; `CHECK_HOOKS` for a row with no replace wrapper). `rh_shadow_ex` (full-state
-shadow for functions that write state: snapshot retail modules' .data + arena + allocator + clock,
-run retail, restore, run the port, compare every dword) is available for non-pure functions.
+The older mechanism, for the superseded hand-written modules of `src/` (`build.py` `MODS`). `rh_hooks.c` is the registry:
+shadow keeps retail's result and records divergences (`hook-result … first: …`), replace runs the module instead of retail;
+`--hybrid` replaces every `VERIFY_HOOKS` function. `CHECK_HOOKS` (`rh_wscheck.c`, the save loader) run retail and compare the
+module's reading of the same bytes with what retail left in memory. `rhost.py oracle NAME|all` calls retail's function on
+crafted inputs beside the module. A port function never calls its own retail address. `rh_shadow_ex` (`rh_state.c`) is the
+full-state shadow. A seam left NULL or aborting shows only as `skipped` in shadow and is a silent no-op in replace, so run
+`corpus --check --hybrid` before trusting a sampled shadow. Rules for any hook:
+[`in-process-retail-host.md`](../../docs/findings/in-process-retail-host.md) §7.
 
-Evidence line for a commit: `rhost shadow: NAME N calls / K scenarios, 0 divergences; replace:
-corpus --check --hybrid PASS`.
-
-**Glue every seam, never skip one** (convoy_move_step, 2026-11-14): a seam left NULL or wired to
-`rh_shadow_abort` shows up in shadow only as a `skipped` count, but in replace mode the abort is a no-op
-and the port silently runs the path without the effect (an AI expedition departure's task + travel gold: 12 hybrid
-scenarios ended with another state hash while shadow said 0 divergences). **Sampling** (a hook shadowing
-1 call in N because a full-state shadow per call is too slow, e.g. every convoy every tick) leaves rare
-paths to the hybrid: run `corpus --check --hybrid` before trusting a sampled shadow.
-
-**Compare-after checks** (shadow only; `CHECK_HOOKS` in rhost.py, run by `verify`, never by `--hybrid`): for
-functions the port cannot stand in for yet. Retail runs as always; on its return the port runs on the same
-input and its output is compared with what retail left in memory. `rh_wscheck.c` does this for the save
-loader (`ws_pat`, `ws_gw`, `ws_ships`, `ws_pendops`, `ws_blk4`, `ws_timerops`, `ws_aiplayers`, `ws_names`,
-`ws_pst`): cursor landing + every record image byte for byte, pointer slots by their pointees. Each
-difference is a `ws-diff HOOK fF what[i]+0xOFF retail .. port ..` line in rhost.log (capped at 300), and
-each call logs `ws-check HOOK fF: walked … compared … differences` (the coverage of the comparison).
-
-**Oracles** (`ORACLES` in `rh_hooks.c`, `rhost.py oracle NAME|all`, openrecet's P1): for functions that
-touch only the record they are handed (monthly ticks and cargo folds the corpus rarely reaches),
-retail's function is called directly on host buffers, on N inputs from a fixed stream, at frame 2
-under retail's CW. Results are compared bit-exactly with the port's, and the run logs
-`oracle-result NAME n= mismatches=`. Port modules linked in: `build.sh` `PORT_MODS` (economy econ_tick
-worldtick ships warehouse trade_op trade_book worldsave), compiled with the port's own `-std` (gnu11).
-
-## Port functions by the thousand (`--port SPEC`, 2026-12-22)
+## Port functions by the thousand (`--port SPEC`)
 
 `src/p3/**/*.c` is compiled in retail's own calling convention, so a function needs a row and no wrapper:
 `PORT_ROW(va, symbol, argbytes, PR_x)` (callee pops), `PORT_ROW_C` (cdecl), `PORT_ROW_TEST` (self-test: only by name), in
@@ -187,7 +169,7 @@ explicit `--hook` wins over the row (the log says which). Grammar and mechanics:
   Bytes that retail stores without having set them are left out, field by field (`unset_bytes` in `rh_shx.c`, the same list as in `rhs.py`: add to both).
   Compared are calls on the main stack, on a worker fiber's (the call must not yield) and in a DLL's DllMain. A function called once that draws: `--shadow-dev`
   (the later passes set it).
-- **Never compared, and why** (2026-12-23, 57 of the exe, 28 of the DLLs): the call itself makes an effect that must not happen twice: presents and message pumps
+- **Never compared, and why:** the call itself makes an effect that must not happen twice: presents and message pumps
   (`ui_screen_run_modal`, `end_of_frame`), window and display set-up, mapped files (`town_view_load`, `archive_open`), files written (`save_game_write`), directory scans,
   thread and Tls set-up, video files. What they call is compared by itself; they are left to `replace`.
 - **Every open function in few runs:** `shadow:@FILE` with the functions that have no clean row yet, over the scenarios that reach them: what is clean already
@@ -210,53 +192,45 @@ explicit `--hook` wins over the row (the log says which). Grammar and mechanics:
   beside the FIFO queue; `RHOST_QUEUE=1` = the queue), wine and bunker differ in a dozen handle words. `corpus --check` there
   compares with pure retail of the same lane, run once per trace (`lane-refs.json`), which itself must give the blessed frame / rng (and fb in session 0; wine draws text its own way).
 
-## Windows plumbing (separate from the siblings — all can run at once)
+## Windows plumbing
 
 - `ssh win` = Windows OpenSSH (PowerShell). sshd runs in session 0 (no desktop ⇒ no D3D9 device),
   so batches go through **`win/runner.ps1`**, a FIFO queue runner in the interactive logon session:
   scheduled task **`om-rhost-runner`** (`conhost.exe --headless`: no console window), queue
-  `C:\om-rhost\queue`. Siblings: `orc-` (openrecet), `oss-` (OpenSummoners), `ol2-` (OpenLords2),
-  `de-` (DioramaEngine) — never touch their dirs/tasks/processes. Ctrl-C on a batch stops only that
+  `C:\om-rhost\queue`. Everything lives under `C:\om-rhost`. Ctrl-C on a batch stops only that
   batch's processes (exe path `C:\om-rhost\bin\om-rhost.exe` + the batch id in the command line).
-- **Disk space gates every run** (2026-11-17: a full C: wedged the box, every sshd session born then spun a core): runs refuse to start when
-  the Windows C: < 4 GB, maximus < 5 GB or bunker < 3 GB free, exit 75 `DISK LOW`. For the same reason no ssh / scp client to the box may end a
+- **Disk space gates every run** (a full C: wedges Windows' sshd): runs refuse to start when
+  the Windows C: < 4 GB, the driving machine < 5 GB or the `bunker` host < 3 GB free, exit 75 `DISK LOW`. For the same reason no ssh / scp client to the box may end a
   session on its own (`SSH_OPTS` in `rhost.py`: no ServerAlive give-up, no kill, no retry after a mid-transfer failure).
 - `C:\om-rhost\{bin,game,runs,queue}`; the binary is `om-rhost.exe` (never kill processes by name).
   `game\` = a pristine copy of `C:\GOG Games\Patrician 3` (`win/stage-game.ps1`; Frida-era leftovers
-  and the owner's config excluded; `cfg/` copied in).
+  and your config excluded; `cfg/` copied in).
 
-## Stopping and leaks (hardened 2026-11-16)
+## Stopping and leaks
 
 A batch ends with its client on every host, however the client dies:
-- **Windows:** Ctrl-C / SIGTERM / SIGHUP (also SIGINT inherited ignored by a `&` job) → `stop_batch` (job script by PID ≠
-  its own — it used to match its own command line and kill itself before the exes: the 2026-11-14 "kept running" bug),
-  then the exes. A client killed outright (SIGKILL, a dropped link): **the lease** — rhost.py renews
+- **Windows:** Ctrl-C / SIGTERM / SIGHUP (also SIGINT inherited ignored by a `&` job) → `stop_batch` (job script, by a PID
+  other than its own), then the exes. A client killed outright (SIGKILL, a dropped link): **the lease** — rhost.py renews
   `queue\<batch>.alive` every 20 s over its own short ssh (`lease_beat`); `go.ps1` stops its runs and exits once it is
   older than `RHOST_LEASE_S` (180 s). The renewal can't live on the box: Windows' sshd leaves a remote command running
   after its client is gone. win_job's waiting loop on the box also ends when its job files vanish. Every `ssh_win`
   child gets `PR_SET_PDEATHSIG`.
-- **wine (maximus):** runs are `setpriv --pdeathsig TERM`; an interrupt kills the started groups, starts nothing new.
+- **wine:** runs are `setpriv --pdeathsig TERM`; an interrupt kills the started groups, starts nothing new.
   `reap_wine_orphans` (at every `admit_local`, after every wine kill, `rhost.py reap` by hand): processes carrying our
-  `WINEPREFIX` (raw or resolved — `/mnt/ephemeral` is a symlink) while no wineserver of that prefix lives = wineboot's
-  system processes a group kill left behind (the sibling OpenSummoners found 5-day-old ones).
+  `WINEPREFIX` (path as given or resolved) while no wineserver of that prefix lives = wineboot's
+  system processes that a group kill left behind.
 - **bunker:** the local ssh is `setpriv --pdeathsig`; `pool.py run` stops the container when its client goes (ppid →
   1 on a plain connection; POLLERR on its stdout under the ControlMaster, where sshd-session stays).
-Tested 2026-11-16: SIGTERM / SIGINT / SIGKILL on each host → nothing of ours left on any of them.
 
-## Headless, wine, bunker, savestates, live (2026-11-13)
+## Headless, wine, bunker, savestates, live
 
 `--headless`: retail on a fake D3D9 under GOG's wrapper (`rh_dev9.c`; the wrapper's memory in the DEV region
-0x60000000..). `rhost.py --target wine` (maximus, no X server) / `--target bunker` (`tools/bunker`) are always
-headless; `--headless` on the Windows box too. `--snap-test A:B:K` exercises the savestates (`rh_snap.c`),
-`--live PORT` serves `rd` (`rh_live.c`, `tools/drive/`). The main-loop coroutine (`rhost.c`, every run) gives the
-host the boundaries between main_loop_body calls, nested modal loops included. PROGRESS 2026-11-13.
+0x60000000..). `rhost.py --target wine` (no X server) and `--target bunker` (an optional second Linux host, `tools/bunker`,
+`RHOST_BUNKER`) are always headless; `--headless` works on Windows too. `--snap-test A:B:K` exercises the savestates
+(`rh_snap.c`), `--live PORT` serves `rd` (`rh_live.c`, `tools/drive/`). The main-loop coroutine (`rhost.c`, every run) gives
+the host the boundaries between main_loop_body calls, nested modal loops included.
 
-`--own-ddraw` (implies `--headless`): rhost's own DirectDraw + an emulation of the wrapper's window layer instead of
-GOG's wrapper (`rh_ddraw.c`; same rng / frames / fb on the whole corpus, state_sem differs by host artifacts —
-findings/in-process-retail-host.md §4 "Own DirectDraw"). `--ddraw-census` (wrapper runs): the wrapper's COM calls,
+`--own-ddraw` (implies `--headless`): rhost's own DirectDraw and an emulation of the wrapper's window layer instead of
+GOG's wrapper (`rh_ddraw.c`; same rng / frames / fb, state_sem differs by host artifacts:
+`docs/findings/in-process-retail-host.md` §4). `--ddraw-census` (wrapper runs): the wrapper's COM calls,
 answers and patched imports → `rhost.log` + `ddraw_census.txt` (input of `gen_ddraw_ref.py`).
-
-## Not yet
-
-Port-side determinism + `portshots`; SGL/D3D stream capture for the trace viewer; audible record mode; more hooks;
-wine ≡ Windows state hashes (FRONT).

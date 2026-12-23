@@ -1,4 +1,7 @@
-# C++ exceptions, `__except` and what a player meets (2026-12-22)
+# C++ exceptions, `__except` and damaged saves
+
+Who throws and catches in `Patrician3.exe` and its DLLs, how the generated port does it, and what a damaged save or a full disk does.
+From the compiler's tables and disassembly; the last section was measured in the in-process host and under wine.
 
 The list: `python3 tools/analyze/eh_tables.py [--module p3] [--all]`, from the compiler's tables (FuncInfo 0x19930520 in `.rdata`, the SEH scope tables).
 

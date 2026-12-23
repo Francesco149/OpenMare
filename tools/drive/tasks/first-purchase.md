@@ -4,7 +4,7 @@ start: fresh
 
 Boot, start a new Single Game with the default settings (Lübeck, 12 Jul 1345, 30,000 gold), then buy goods for the
 player through the town's market (the trade window: docs/reference/game-guide.md §3 "trade window"; findings
-docs/findings/trade-window.md, docs/findings/gameplay-trading-loop.md). Any good, any amount ≥ 1 — prefer a cheap one.
+docs/findings/trade-window.md, docs/reference/game-guide.md). Any good, any amount ≥ 1 — prefer a cheap one.
 
 steps:
 - ticking == 1                 # in game

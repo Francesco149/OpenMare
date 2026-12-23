@@ -389,4 +389,4 @@ the suspended-spawn before first run), and:
 > `0x5013500` (`+0xb0` of surface vtable `0x05050ad0`), `0x5013350`
 > (`&0x10040` → AIM native-load vs convert). Wrapper `DDRAW.dll` @ `0x18000000`.
 > Runs: `runs/fmt-retail-fs/`, `runs/fmt-port/`, `runs/bbfmt-*`.
-> Supersedes the §565 note in [`ingame-ui-frame.md`](ingame-ui-frame.md).
+> Supersedes the §565 note in [`ingame-ui-frame.md`](../findings/ingame-ui-frame.md).

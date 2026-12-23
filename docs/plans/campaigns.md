@@ -1,91 +1,57 @@
 # Plan: exercise every part of Patrician III
 
-State 2026-12-22: 94 short probes; the corpus reaches 4,399 of 5,971 engine functions (84.7 % of code bytes). About 120 KB
-of the 359 KB unreached is dead in the shipped game (coverage-matrix.md, last section), so the live target is ~240 KB.
-Matrix: `docs/game/coverage-matrix.md`. Tasks: `tools/drive/tasks/`.
+What to play next in retail `Patrician3.exe` so that the recorded games reach code and features they have not. The
+runs are played through the `rd` driver (`tools/drive/`), one task file per run in `tools/drive/tasks/`; what is
+covered is in [the coverage matrix](../game/coverage-matrix.md). The corpus holds 123 recorded games and reaches about
+83 % of the engine's code bytes ([STATUS.md](../STATUS.md)); part of the rest is dead in the shipped game.
 
 ## Rules for every run
 
-- One run per task, `DRIVER.md` + `PLAYBOOK.md` + the task. Save IN GAME, then `rd endsave` last.
-- A **long game** is a chain of legs: each leg is one scenario from the previous leg's `save:SHA`, 1-3 game years.
-  Long waits with `rd wait`; keep movies short by ending a leg early rather than replaying years.
-- A sweep files what it reached even if some items failed; each failed item is reported with the reason.
-- Acceptance (orchestrator): `rd check` + `rd verify`, then `rd file`, `det`, and
-  `rhost.py coverage NAME --target bunker` against the task's "Should newly reach" list; update the matrix rows.
-- Run at most as many drivers as the hosts admit; bunker is the first choice for batches while its ssh is open.
+- One run per task: `DRIVER.md`, `PLAYBOOK.md`, the task. Save in the game, then `rd endsave` last.
+- A **long game** is a chain of legs: each leg is one scenario started from the previous leg's save, 1 to 3 game years.
+  Wait with `rd wait`; end a leg early rather than replaying years.
+- A sweep files what it reached even if some items failed, and reports each failure with its reason.
+- Acceptance: `rd check` and `rd verify`, then `rd file`, `det`, `rhost.py coverage NAME --target bunker` against the
+  task's "Should newly reach" list, then the matrix rows.
+- `save:SHA` in a task names a save in the local save store, which is not part of the repository.
 
-## Ranking
+## Done
 
-Unreached live bytes the run is likely to reach (estimates from `coverage_modules.tsv` and the unreached functions'
-callers; not measured).
+The sweeps (town windows, menus, ships and map, multiplayer hot seat, an interface and fighting round) and the first
+legs of the long games: mayor at war (siege: sortie, surrender, buy freedom, re-election), builder tycoon (three legs:
+most production types, barns, routes), pirate (town raids won and lost, boarding, jail), and wins of The Fire and Poor
+Harvest.
 
-| # | task | kind | est. KB | risk |
-|---|---|---|---|---|
-| 1 | `sweep-multiplayer` | sweep | 35-55 | hot seat may not work headless (sockets): a tool job then |
-| 2 | `war-mayor` | long, leg W1 | 20-30 | a siege of Lübeck has to be provoked |
-| 3 | `sweep-town-windows` | sweep | 20-28 | low |
-| 4 | `sweep-menus` | sweep | 14-20 | a resolution change may break the headless device |
-| 5 | `pirate-line` | long, leg P1 | 12-18 | battles lost; trials |
-| 6 | `builder-tycoon` | long, leg T1 | 10-16 | low |
-| 7 | `sweep-ships-map` | sweep | 9-13 | low |
-| 8 | `flying-trader` | long, leg F1 | 6-12 (mission script arms, not visible as functions) | story timing |
+## Open runs
 
-## (a) Long games
+### Long games
+| line | next legs |
+|---|---|
+| Builder | fishery (fish, whaling), hospital and chapel (need the first wall), hulk, 3 / 6 / 9 bonus; then a mature Hanse: fires, plagues, famines, AI bankruptcies |
+| Mayor and Alderman | walls to the next size, port cannon, monument (second term), coffers in the red, the kind 4 mission (prosperity), a failed town founding, every Hanse Day measure |
+| Pirate | hired pirate caught, blockade broken with a pirate fleet, port battles, white flag both ways |
 
-### W — the mayor at war (from `save:1126afef9bfb`, Lübeck, Lord Mayor, Mar 1347)
-- **W1** (`war-mayor`): Lübeck besieged while we are mayor; all three war options; defences, troops, outrigger. To 1350.
-- **W2**: after the war: walls to the next size, every tower type, pitch shoot, monument (second term), coffers into the
-  red and back; Alderman again (`+0x37`), the missions left (kind 4 prosperity; a failed founding). 1350-1353.
-- **W3**: Alderman years: every Hanse Day measure against every event kind that appears; the Prince's loan of goods;
-  end of the game as far as it goes (1360+).
-- Good player: keeps the home market supplied (favour pump before each January election), coffers positive, weapons
-  stocked in the mayor's office, a Prince present before a siege he does not want.
-
-### T — the builder tycoon (from `save:a6ddc058987c`, Oct 1347, ~626k, barns Cologne-Bremen)
-- **T1** (`builder-tycoon`): all 17 production types and all municipal buildings across 5+ towns; barns; offices,
-  managers, warehouses, routes with file save / load. To 1350.
-- **T2**: hulks (the yard levels with orders), 20+ ships in route convoys, houses and rent levels, 3 / 6 / 9 bonus,
-  auctions of AI property, the AI merchants' reactions (types 11, 45). 1350-1353.
-- **T3**: a matured Hanse: fires, plagues, famines in big towns, AI bankruptcies, population high. 1353-1357.
-- Good player: hub and transport routes (guide §9), inputs locked in the manager's stock, houses at 90 % fill, loans at
-  low interest.
-
-### P — pirate and warlord (from `save:91d506b30781` `hideout2`, Oct 1349, ~820k, a veteran convoy, `+0x37` 5)
-- **P1** (`pirate-line`): every battle control; AI merchants plundered and captured; a town raided for its coffers;
-  jail; white flag. 1349-1351.
-- **P2**: underworld reputation, hired pirates over the whole Hanse, burglaries, blockade broken with a pirate fleet,
-  port battles, getting caught with outlaws. 1351-1354.
-- Good player: attacks out of sight (rivers), keeps a clean trading fleet, bribes two judges before each trial.
-
-### Campaigns — each to its victory (and one loss on purpose)
-| task (to write when its turn comes) | legs | note |
+### Campaigns, each to victory (and one loss on purpose)
+| task | legs | note |
 |---|---|---|
-| `flying-trader` (written: F1) | 3 | F1 to the confiscation, F2 Stettin to 3,500 and the ghost ship, F3 mayor of Bremen |
-| `advancement-1..3` | 3 | Trader, Merchant, Travelling merchant, Councillor, Patrician / Mayor; four years |
-| `fire-win` | 1 | rebuild the population in 6 months (`save:d5ccb360e8f2`, `fire0`) |
-| `black-death-win` | 1 | food into every plagued town, hospitals / chapels (4 months) |
-| `poor-harvest` (won: rd-poor-harvest) | 1 | fish and meat to every town, ration grain and beer; to March |
-| `rise-1..2` | 2 | Rostock, then double the Hanse in 15 months |
-| `reorganisation` | 1 | 3 million company value: long loans count in full (guide); reported bugged, so verify the check |
+| `flying-trader` | 2 more | to the confiscation; Stettin to 3,500 and the ghost ship; mayor of Bremen |
+| `advancement` | 3 | Trader to Patrician in four years |
+| `black-death-win` | 1 | food into every plague town, hospitals and chapels |
+| `rise` | 2 | Rostock, then double the Hanse in 15 months |
+| `reorganisation` | 1 | 3 million company value: long loans count in full; players report it unwinnable, so check the test |
 
 ### Goal games
-`goal-mayor` (Patrician difficulty, another home town, start 1355, objective Lord Mayor: won), `goal-alderman-lost` (a
-short limit, lost), `goal-wealth`, `goal-population`: each ends in `ui_game_over` and the goal checker `0x4e4a44`.
+Lord Mayor won (another home town), Alderman lost on a short limit, balance of wealth, Hanse population: each ends in
+the goal check `sched_run_game_goal@0x4e4a44`.
 
-### M — multiplayer
-After `sweep-multiplayer` proves hot seat: a two-human game of a year with offers, shares, both players in one auction
-and one election; save / load. LAN (two processes over TCP, the `/server`, `/ip` flags) needs rhost support: tool job.
+### Sweeps
+1. Tavern side rooms over months: treasure map, bounty, transport, patrol (save first), storage rental.
+2. New game: each difficulty detail and objective.
+3. Events: a famine provoked, debts unpaid until goods are seized, bankruptcy.
+4. Auctions and captains: bid as a buyer, join a rival's public convoy, change a waiting convoy's destination, captain
+   demands.
+5. Multiplayer: a year with two humans, both in one auction and one election.
 
-## (b) Sweeps (order)
+## Tool gaps
 
-1. `sweep-multiplayer` 2. `sweep-town-windows` 3. `sweep-menus` 4. `sweep-ships-map`. Then, to write:
-5. `sweep-tavern-sideroom`: tour taverns over months: treasure map, bounty, escort, transport, patrol (save first),
-   storage rental, burglary bought.
-6. `sweep-new-game`: every difficulty detail, start years, gender, names, home towns; each objective's intro.
-7. `sweep-events`: famine provoked, rank-1 refusals, debts unpaid until our goods are impounded, bankruptcy.
-8. `sweep-yard`: hulk, cancel an order (op 0x2f), trading-station repair dock, river yard, repair list.
-
-## Tool gaps that block rows
-
-LAN multiplayer (two processes); a custom map (`Mapeditor.exe` output on the game disk); typing digits with Ctrl /
-Shift held (`kd:17 k:49 ku:17`: check `rd` accepts the VK numbers).
+Replayable LAN multiplayer (two processes); a custom map from `Mapeditor.exe` on the game disk.

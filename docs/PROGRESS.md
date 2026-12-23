@@ -1792,7 +1792,7 @@ open RE targets live). Booted the harness to INGAME (`new_game.seg.jsonl`, rng
 19937), drove it, and probed live. Net: the recipe's **in-game clicking is
 broken** (characterized, with a fix direction), but the **economy/merchant data
 model got real live validation** and a curated-state bug was fixed. Full detail
-in [`findings/live-probe-harness.md`](findings/live-probe-harness.md).
+in [`findings/live-probe-harness.md`](archive/live-probe-harness.md).
 
 **Coordinate space — corrected.** The doc's "logical 800×600" is stale: this
 config renders/hit-tests at **1280×1024**, and the grab + cursor globals are 1:1
@@ -1867,7 +1867,7 @@ exercising the game, and form the play-through recipe — with the **ghidra
 MCP** wired in alongside for on-demand decompile/xref.
 
 **What shipped** (all committed; details in
-[`findings/live-probe-harness.md`](findings/live-probe-harness.md)):
+[`findings/live-probe-harness.md`](archive/live-probe-harness.md)):
 
 1. **agent live-probe layer** (`tools/frida/openmare-agent.js`, `probe_mode`):
    a per-frame op queue drained at the `fn_frame_limiter` onLeave point (the
@@ -5028,7 +5028,7 @@ glue). Reverted the diagnostic instrumentation cleanly (`git checkout --`,
 confirmed clean rebuild) — **zero net `src/` change this session.**
 
 Documented in full:
-[`native-trace-studio-capture.md`](findings/native-trace-studio-capture.md)
+[`native-trace-studio-capture.md`](archive/native-trace-studio-capture.md)
 §"sgl_blit_alpha is fully BLIND under port capture" (root cause + the
 standalone-run verification recipe for next time), cross-referenced from
 `ingame-ui-frame.md` at the toolbar row so a future session sees the warning
@@ -5283,7 +5283,7 @@ surface path never completes the build). Added a proxy **`fs_force=0`** cfg knob
 the proxy is a transparent passthrough — retail runs native **800×600×16
 fullscreen=1**, agent `force_windowed` does the windowing (== the no-proxy control
 `runs/ctrl-ingame`, INGAME in ~2 s). `retail-ingame` captured, 4 frames, fails=0.
-Full recipe: [`findings/native-trace-studio-capture.md`](findings/native-trace-studio-capture.md)
+Full recipe: [`findings/native-trace-studio-capture.md`](archive/native-trace-studio-capture.md)
 §"Retail INGAME capture".
 
 ### Water — the teal is in retail's terrain BAKE, a step the port skips
@@ -5306,7 +5306,7 @@ bake's tile blits (0 draws-into-offscreen across presents 107..206). So
 **(a) gray tiles + teal modulate** vs **(b) a teal water asset** is localized to the
 bake but not yet pinned. Next read: a Frida hook on the bake's water-tile blit (the
 offscreen vtable) or on the `.lgr` texture-load — see
-[`findings/water-desaturation.md`](findings/water-desaturation.md) §pm71.
+[`findings/water-desaturation.md`](archive/water-desaturation.md) §pm71.
 
 ### Next session — likely picks
 
@@ -5328,7 +5328,7 @@ the D3D9 device to `Windowed=1`. Result (`sgl_GrabScreen`, identical code path t
 retail): in-game **100 % → 1.0 %** 565-signature (retail 0.9 %); menu content
 565 → **0.4 %**. No geometry change; the window stays a proper 1280×1024 caption
 window. Land: `src/main.c` (`g_sgl_coop_fs`, default 1; `--sgl-coop-windowed`
-reverts for A/B). Full RE: [`findings/render-565-quantization.md`](findings/render-565-quantization.md)
+reverts for A/B). Full RE: [`findings/render-565-quantization.md`](archive/render-565-quantization.md)
 headline box.
 
 ### pm69's framing was wrong — the back_buffer OBJECT bpp was a red herring
@@ -5382,7 +5382,7 @@ ddsurf depth; flipping the InitScreen fullscreen arg flipped it 16↔32.
    borderless-desktop regression; and the native port capture (the studio oracle)
    still works (composite 888, fails=0).
 2. **Water desaturation (pm68b)** — now the top real gap, **partially bisected**
-   ([`findings/water-desaturation.md`](findings/water-desaturation.md)): the port's
+   ([`findings/water-desaturation.md`](archive/water-desaturation.md)): the port's
    **SGL-decoded** water palette (rid 9) is unambiguously gray and it loads via the
    same SGL retail uses, so the leading hypothesis is **retail re-tints the water
    teal at runtime** (find + port that pass — candidates: runtime recolor like the
@@ -5406,7 +5406,7 @@ surface; the 565 lives only in the **16-bit back_buffer** that `sgl_GrabScreen`
 and the GOG-wrapper present read. Every prior "composite is 565" measurement was
 reading that back_buffer. No code change yet (the fix is the back_buffer depth, a
 next-session change). Headline box + trail:
-[`findings/render-565-quantization.md`](findings/render-565-quantization.md).
+[`findings/render-565-quantization.md`](archive/render-565-quantization.md).
 
 ### What the 565 is NOT (ruled out this session)
 

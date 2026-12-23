@@ -1,69 +1,121 @@
-# Plan: the whole engine as C, then a standalone (2026-12-22)
+# The pipeline: the whole engine as C, then a standalone
 
-**Goal.** `openmare-standalone.exe`: Patrician 3 played with no retail code. The user's own `Patrician3.exe` and game DLLs
-supply data only; every executed instruction is ours; documented. Models: `../OpenSummoners/docs/standalone.md`,
-`../DioramaEngine/docs/plans/standalone.md`.
+How `openmare-standalone.exe` is made from the user's own GOG copy of Patrician 3, how it is checked, how to build it, and
+what is left. The product itself: [`../standalone.md`](../standalone.md). The porting loop for one change:
+[`../AGENT-WORKFLOW.md`](../AGENT-WORKFLOW.md).
 
-**Why a new pipeline.** Function by function with hand-written seams gave 11 % of the engine's bytes in two months
-(5,527 functions, 2.17 MB). The siblings converted the decompiler's *text* with regexes (OpenSummoners' `decomp2c`) and
-spent most of their fixes on what text loses: types, `this`, stack layout, signedness. We take the *syntax tree*.
+The goal: the game played with no retail code. `Patrician3.exe` and the game DLLs supply data only; every instruction that
+runs is built from this repository and the user's files.
 
-## The pipeline (`tools/port/`)
-1. **`tools/ida/om_ctree.py`** (in IDA, `ida.py ctree`): per function the Hex-Rays syntax tree, the locals with their stack offsets, every
-   type, prototypes, as JSON → `$OPENMARE_EPHE/decompiled-ida/<t>/ctree.jsonl` (derived from the user's binary: never committed).
-2. **`tools/port/emit.py`** (here, seconds): tree → C in `src/p3/<module>.c`, with
-   - retail's calling convention on every function (`thiscall` / `stdcall` / …): a port function IS a drop-in for its VA, no wrapper;
-   - every engine function and global a C symbol. The ones not ported are linked as absolute symbols at retail's address
-     (`retail_syms.s`, generated at link time): a caller never changes when its callee gets ported. No seams, no gates;
-   - signedness, widths and float roundings from the tree's operators, never guessed; stack neighbours an address can reach
-     laid out as retail has them;
-   - retail data read in place at its VA (rhost and the standalone map the data sections there); no retail string or table in `src/`.
-3. **The knowledge base `kb/`** (committed, ours): `names.tsv` (functions, globals: name, one-line doc), `types.h` (structs, enums), `modules.tsv` (VA range → module), `layout.tsv`, `this.tsv`, `notcode.tsv`: see `kb/README.md`. Names and comments apply without IDA; new struct types need one `ida.py ctree` run.
-   **Documenting = editing `kb/` and regenerating**: it cannot change behaviour unnoticed (the gate runs again).
-4. **By hand** where the tree is not enough (inline asm, register calling conventions, exceptions): `src/p3/manual/*.c`; a VA defined there is skipped by the emitter.
+## Why it works from syntax trees
 
-## Verification (rhost)
-- **shadow:all** — each ported function the corpus runs is compared with retail on identical state (memory + return value), sampled: the first calls,
-  then ever more rarely. Names the function that is wrong.
-- **replace:all (hybrid)** — all of them instead of retail; every scenario's end state, RNG and frames must equal pure retail. `hookbisect` names the breaker.
-- **standalone** — the exe's code range is INT3; the same gate; `standalone-survey` lists what is still reached.
-- **Unreached functions** — more play (`rd` campaigns), then crafted calls of retail and port on the same snapshot (the oracle idea, generalised).
-An evidence line per batch, as before. "Ported" and "verified" stay two different numbers in `STATUS.md`.
+Porting function by function behind hand-written seams was too slow for 5,500 functions. Converting the decompiler's *text*
+loses types, `this`, stack layout and signedness. So the pipeline takes the Hex-Rays *syntax tree*.
 
-## The older modules in `src/`
-career, econ_tick, trade_op … are hand-written with seams and verified. They stay as they are, as documentation and as a source of names for `kb/`,
-until the generated function at the same VA passes the same scenarios; then they retire to `docs/archive/`-style history. The from-scratch front end
-(`openmare.exe`: sgl.c, menu.c, view.c …) is legacy: the product is the standalone.
+## The pipeline
+1. **Export** (`tools/ida/om_ctree.py`, inside IDA): for every function the syntax tree, the locals with their stack offsets,
+   types and prototypes, as JSON. It is derived from the user's binary and never committed.
+2. **Stack depths** (`tools/port/spsolve.py`): what every call pops, solved from the machine code. `tools/port/retuse.py` adds
+   which results and registers the callers really use.
+3. **Emit** (`tools/port/emit.py`, seconds): tree + `kb/` → C in `src/p3/` (the exe) and `src/{sgl,archiver,aim,vto,schnell}/`.
+   - Every function has retail's calling convention, so it is a drop-in for its address.
+   - Engine functions and globals are C symbols. One that is not ported is bound to retail's address at link time
+     (`tools/port/link_syms.py`), so a caller never changes when its callee is ported.
+   - Signedness, widths and float roundings come from the tree's operators; stack neighbours that an address can reach are
+     laid out as retail has them.
+   - Retail data is read in place at its address. No retail string or table is in `src/`.
+4. **Knowledge base** `kb/` (committed): names, doc lines, structs, enums, module ranges ([`../../kb/README.md`](../../kb/README.md)).
+   Names and comments apply at the next `emit.py`; types and prototypes need a new tree export. Documenting the engine means
+   editing `kb/` and regenerating, and the checks then run again.
+5. **By hand** where the tree cannot express it (inline assembler, register arguments, C++ exceptions, some runtime
+   functions): `src/p3/manual/*.c`. An address defined there is skipped by the emitter.
 
-## Order (2026-12-22)
-1. ☑ Export + emitter: 7,101 engine functions compile and link, typed from `kb/` (26 stay retail: a misjudged stack; `emit.py` lists them; 4 more have no tree at all).
-   With `--hi 670000` the static MFC / CRT tail comes along: 8,648 functions, 0 compile errors, 75 held back (assembly helpers and misjudged stacks).
-   The held-back ones: branch `ctree` (pops of pointer calls inferred, `asm_list.tsv` = what needs a hand).
-2. ☑ rhost: port table, replace by entry patch, `verify --port shadow:all` → ports.tsv, `corpus --port`, `hookbisect`, standalone skeleton (`tools/rhost/README.md`).
-   Next: port rows for the DLLs, rebased to rhost's places.
-3. ☑ `replace:all`: 112 of 112 scenarios like retail (2026-12-23). ◐ shadow:all → causes fixed in the emitter / `kb/`; then hybrid = pure in frames, rng, pixels and saves, scenario by scenario
-   (`state_sem` cannot be equal: uninitialized stack bytes copied to the heap; `hookbisect --on status|frame|rng|fb` names the breaker). 2026-12-22, 12 scenarios, 137,306 compares: 3,061 functions
-   reached, 2,595 compared, **2,453 clean, 142 diverged** (branch `triage`: constructors decompiled as void, variadic calls short of arguments), 466 reached but not compared.
-   First hybrid, 2026-12-22 (wine): rh-boot with 742 of the clean functions instead of retail's ends with the same frame, rng and pixels; rh-newgame plays its
-   2,000 frames with 1,846, rng and pixels differ (`hookbisect` running: 0x55e8c0 is the first cause).
-4. ◐ `tools/port/lockstep.py` (branch `lockstep`): every function against retail's code in an emulator, no game state needed.
-5. ◐ The same pipeline for `ddraw_Dll.dll` (SGL: 2,650 functions emitted, 90 held back), Archiver (878 / 24), AIM (438 / 17), Vto (703 / 26): exported, emitted, compile.
-   All four in rhost, alone and with the exe, their static libraries included: rh-boot, rh-newgame, rd-loan, rd-save-load play like retail, state equal but for residue; shadow: 421 functions compared, 1 diverged (junk). SchnellTransfer: a target of `ida.py` now. Third-party DLLs (Miles `mss32`, Intel
-   JPEG `ijl11`, Bink) load as the game loads them.
-6. ☑ `rhost.py standalone --all`: the exe's and the DLLs' code is INT3 but for the lines of `tools/port/sa_keep.tsv` (data, and what rhost replaces itself; `docs/findings/standalone-list.md`). Whole corpus: 112 of 112 (2026-12-23).
-   ☑ The product exe on the live system and the proof (`docs/standalone.md`). ☑ C++ exceptions, a played network game. ☐ A sitting on Windows 11.
-7. ◐ `STATUS.md` / ledger are counted from `docs/port-evidence.tsv` (`tools/port/evidence.py add BATCHDIR` after every batch; a changed function loses its evidence).
-   ☐ Documentation passes per subsystem through `kb/`, format specs in `docs/formats/`.
+## How it is checked
+
+The host is **rhost** (`tools/rhost/`): retail runs inside our process, hidden and deterministic.
+
+| check | what it proves |
+|---|---|
+| shadow (`verify --port shadow:all`) | each port function beside retail on identical state (memory and result), sampled: names the function that is wrong |
+| replace (`corpus --check --port replace:all`) | the ports run instead of retail; every scenario ends like pure retail (frame, random numbers, pixels, state) |
+| standalone (`standalone --all`) | every retail code section is INT3; only the ports can run ([`../findings/standalone-list.md`](../findings/standalone-list.md)) |
+| emulator (`tools/port/lockstep.py`) | every function against retail's machine code on made-up states, no game needed ([`../../tools/port/README.md`](../../tools/port/README.md)) |
+
+"Emitted" and "verified" are separate numbers. The current ones are in [`../STATUS.md`](../STATUS.md), counted from
+`docs/port-evidence.tsv`; a function whose C changes loses its verdicts.
+
+## Where it stands
+- 7,224 of the exe's 7,232 engine functions are emitted; the DLLs and the static runtimes come with them.
+- With every function in place of retail's, all 123 recorded games play like retail.
+- The standalone plays the game. Under wine it has been run beside retail for half an hour and as a network client of a
+  retail host. On Windows 11 only its self-check has passed.
+- The hand-written modules in `src/*.c` and the front end `openmare.exe` are superseded. rhost still links some of them for
+  its old per-function hooks.
+
+## What is left
+1. A sitting with the product at a Windows desktop: picture, sound, the screens not yet visited live.
+2. Documentation per subsystem through `kb/`, and file format specs.
+3. The last unproven code: a few emulator mismatches and unsupported functions, about 1.3 % of the reachable bytes that
+   neither the emulator nor a recorded game has run (`lockstep.py blocks`), and functions the shadow cannot compare.
+4. More recorded play, chosen by unreached code (`tools/port/coverage_report.py`, [`campaigns.md`](campaigns.md)).
 
 ## Commands
+
+### Build from a fresh clone
+
+You need:
+- The GOG release of Patrician III, English. Other builds have other addresses and are refused.
+- IDA Pro 9.x with the x86 decompiler. `tools/ida/ida.py` drives it **on a Windows machine over ssh**: an entry `win` in
+  `~/.ssh/config`, OpenSSH server with PowerShell as its default shell, IDA under `C:\Program Files\IDA*`, the game in
+  `C:\GOG Games\Patrician 3`. It works in `C:\om-ida\`. There is no local-IDA mode.
+- A Linux machine with Nix (or your own `python3`, `i686-w64-mingw32-gcc` and, for runs without Windows, `wine`) and a
+  systemd user session (the heavy tools cap their memory with it, `tools/memcap.py`).
+- The Python packages `capstone` (export and emit) and `unicorn` (emulator only). The flake does not provide them yet.
+- A copy of the game files on the Linux machine.
+
+Environment:
+
+| variable | meaning | default |
+|---|---|---|
+| `OPENMARE_EPHE` | work directory for everything derived (exports, run results); a few GB | `/mnt/ephemeral/openmare` (set it) |
+| `OPENMARE_GAME` | the game files, read by the analysis tools and the proof | `/mnt/ephemeral/gog/Patrician 3` (set it) |
+| `OPENMARE_GOG` | the same folder, for `rhost.py --target wine` | as above (set it) |
+| `OPENMARE_IDA_LOCAL` | the exports | `$OPENMARE_EPHE/decompiled-ida` |
+
+`tools/port/kb_ida.py` and `tools/port/icalls.py` still read the game from the default path and ignore `OPENMARE_GAME`:
+link or copy the game there, or edit the two paths.
+
 ```sh
-python3 tools/ida/ida.py ctree p3 --fresh --db ct --kb     # after a change of kb/types.h, prototypes, this.tsv (~18 min on the Windows box); --fetch-only: files of a finished run
-python3 tools/port/icalls.py sites|merge                    # real targets of pointer calls (coverage --list), applied by the export
-python3 tools/port/emit.py                                  # trees + kb/ → src/p3 (10 s; gitignored); report: src/p3/emit_report.tsv
-python3 tools/rhost/rhost.py build                          # 30 s
-python3 tools/rhost/rhost.py verify --port shadow:all rh-boot rh-newgame --headless -j 5 "--extra=--stall-wall 600000"   # the map load compares for minutes in one frame
-python3 tools/port/ports_report.py BATCHDIR                 # what ran, what is clean, what diverged and how
-python3 tools/port/coverage_report.py                       # engine bytes the corpus reaches, per module
+T="sgl p3 archiver aim vto schnell"
+python3 tools/ida/ida.py export $T                  # analyse: the .i64 files, function list, disassembly
+python3 tools/ida/ida.py ctree $T --kb              # first trees, typed from kb/
+python3 tools/port/retuse.py --target all           # which results and registers the callers use
+python3 tools/ida/ida.py ctree $T --kb --fresh      # trees again, with that
+for x in "p3 670000" "sgl 5060000" "archiver 5116000" "aim 5158000" "vto 5192000" "schnell 5340000"; do
+  set -- $x; python3 tools/port/emit.py --target $1 --hi $2   # --hi: with the static MFC / CRT, which the product needs
+done
+python3 tools/rhost/rhost.py build --product        # build/rhost/openmare-standalone.exe
+python3 tools/standalone/prove_no_retail_code.py
 ```
-Memory: heavy tools cap themselves (`tools/memcap.py`; one uncapped python took the whole machine down on 2026-12-22). Windows box: at most 12 sshd
-processes (the listener + 2 per live session): two players + one batch + one IDA run fit.
+Then copy the exe into the game folder and start it.
+
+This order is read from the scripts; it has not been replayed on an empty work directory. The author's trees also used the
+real targets of pointer calls, recorded from play; where `emit.py` reports functions as "kept retail", add them:
+
+```sh
+python3 tools/port/icalls.py sites -o calls.txt
+python3 tools/rhost/rhost.py coverage --list calls.txt      # needs a host, below
+python3 tools/port/icalls.py merge BATCHDIR                 # then export the trees again
+```
+
+### Run the checks
+`rhost.py` runs on the Windows machine (`setup` once; a user must be logged in), or with `--target wine` on the Linux one.
+Scenario saves are not in git: a scenario that starts from a save replays the scenario that produced it first.
+
+```sh
+python3 tools/rhost/rhost.py setup
+python3 tools/rhost/rhost.py corpus --check --port replace:all
+python3 tools/rhost/rhost.py verify --port shadow:all rh-boot rh-newgame --headless -j 5 "--extra=--stall-wall 600000"   # the map load compares for minutes in one frame
+python3 tools/port/ports_report.py BATCHDIR          # what ran, what is clean, what diverged
+python3 tools/port/coverage_report.py                # engine bytes the corpus reaches, per module
+```

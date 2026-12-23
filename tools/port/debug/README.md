@@ -1,6 +1,7 @@
 # Tools for a scenario that plays differently
 
-Small scripts from the hunt for the last differences (2026-12-22); each says at its top what it does. They use this checkout's build and run on bunker.
+Small scripts for finding why a ported run differs from retail; each says at its top what it does. They use this checkout's build and run on the
+`bunker` target (a second Linux host, hard-coded in them; `slots.py` and `next.py` also hard-code `/mnt/ephemeral/openmare`).
 Order that worked: `rhost.py rngdiff SCEN` (first random number drawn differently) or `first.py` (first frame whose picture / state differs) → `dumps.py` + `ddiff.py` (what in the state) or `shots.py` (which picture) →
 `rhost.py verify --port shadow@.. --shadow-from F` (every call around that frame) → `hookbisect` when nothing else names it.
 

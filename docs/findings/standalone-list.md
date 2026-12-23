@@ -1,16 +1,17 @@
-# What still runs of retail's code (2026-12-22)
+# What still runs of retail's code
 
-`rhost.py standalone --all` fills every code section of the exe, the SGL (`ddraw_Dll.dll`), Archiver, AIM and VTO with INT3; what executes is the port, plus
+The sealed run of the port on rhost: the exe and the game DLLs of the GOG release, measured in the in-process host.
+`rhost.py standalone --all` fills every code section of the exe, the SGL (`ddraw_Dll.dll`), Archiver, AIM, VTO and SchnellTransfer with INT3; what executes is the port, plus
 the ranges named in [`tools/port/sa_keep.tsv`](../../tools/port/sa_keep.tsv) (one line each: range, module, name, kind, proposal). Reaching anything else ends the run.
 
-**The whole corpus, 112 of 112 scenarios, plays like retail under it** (2026-12-23, master 50996e5: frames, rng and pixels of pure retail on the same host). No retail function runs in any of them: what is left of the
+**All 112 scenarios it has been run on play like retail under it** (frames, rng and pixels of pure retail on the same host). No retail function runs in any of them: what is left of the
 list is data and rhost's own replacements. The end state is not compared here (other block addresses); `corpus --port replace:all` does that.
 
 ```sh
 for x in "p3 670000" "sgl 5060000" "archiver 5116000" "aim 5158000" "vto 5192000" "schnell 5340000"; do set -- $x; python3 tools/port/emit.py --target $1 --hi $2; done   # with the static MFC / CRT
 S=replace:p3,replace:sgl,replace:archiver,replace:aim,replace:vto,replace:schnell,replace:630000-670000,replace:502fc81-505f000,replace:5105f30-5116000,replace:51511fc-5158000,replace:5181979-5192000,replace:5203d40-5316000
-python3 tools/rhost/rhost.py standalone --all rh-boot rh-newgame rd-loan rd-save-load --port $S --target bunker -j 2
-python3 tools/rhost/rhost.py standalone-survey SCEN .. --port $S --target bunker -j 2     # what other scenarios reach → worklist.tsv
+python3 tools/rhost/rhost.py standalone --all rh-boot rh-newgame rd-loan rd-save-load --port $S --target wine -j 2
+python3 tools/rhost/rhost.py standalone-survey SCEN .. --port $S --target wine -j 2     # what other scenarios reach → worklist.tsv
 ```
 `replace:p3` = every emitted function of the exe but for `tools/port/exclude.tsv`.
 
@@ -21,11 +22,8 @@ python3 tools/rhost/rhost.py standalone-survey SCEN .. --port $S --target bunker
 | data | 8 | index tables of two-level switches inside `.text`, read by generated C; the arguments of the hand-written drawing code and a text setting in the SGL's `ASSEG` | no code: the generated C names the tables by symbol (`text_XXXXXX`); the product keeps them in buffers of its own, outside the code pages, and maps `ASSEG` without the right to execute |
 | rhost | 6 | the present, `srand`, `CMapPtrToPtr`'s hash: rhost replaces them itself | emitted; not needed in rhost |
 
-Gone since: `hand` (all of `ASSEG`: [`sgl-asseg.md`](sgl-asseg.md)), `export` (the trees type the float-format table and the MFC thread entry now), `machine`
-(`__ftol`, `__alloca_probe`, `__EH_prolog`: only retail's machine code called them).
-
-`SchnellTransfer.dll` (network) is the sixth module since the evening of 2026-12-22 (`--target schnell --hi 5340000`, `replace:schnell,replace:5203d40-5316000`): sealed as well; the scenarios only run its
-start-up. Not sealed: the third-party `ijl11.dll`; Miles and Bink are not retail Patrician code. The product (real platform): [`../standalone.md`](../standalone.md).
+The SGL's hand-written `ASSEG` section is ported too ([`sgl-asseg.md`](sgl-asseg.md)). The scenarios only run the start-up of
+`SchnellTransfer.dll` (network). Not sealed: the third-party `ijl11.dll`; Miles and Bink are not Patrician code. The product (real platform): [`../standalone.md`](../standalone.md).
 
 ## The static libraries
 

@@ -1,6 +1,6 @@
 # kb/ — names and types of the whole engine
 
-What two months of reverse engineering know about `Patrician3.exe`, in a form a program reads. `tools/port/` turns the
+What reverse engineering knows about `Patrician3.exe` (GOG release), in a form a program reads. `tools/port/` turns the
 decompiler's syntax tree into C with these files. Tab-separated, sorted by address, one header line. Check after every edit:
 `python3 tools/kb/check.py` (add `--stats` for the counts per module).
 
@@ -36,6 +36,7 @@ decompiler's syntax tree into C with these files. Tab-separated, sorted by addre
 The CRT's table of static initialisers (0x692004) lists the source files in link order. A file that includes `<iostream>` starts
 with two initialisers 0x30 bytes apart and has at most one string initialiser near its end; inline functions follow. Files are
 linked in alphabetical order of their (German) class names inside each project directory. Other starts are inferred.
+The SGL (`ddraw_Dll.dll`) has RTTI for MFC and the standard library only, none for Ascaron's classes.
 
 ## Corrections (the disassembly against our docs)
 - **`0x6e55d0` is the battle manager, not an AI player.** vtable 0x67ad44 (0x1e98 bytes) = battle at sea, 0x67aaa0 (0x2f24) = battle at
@@ -62,9 +63,8 @@ linked in alphabetical order of their (German) class names inside each project d
 - Retail quirk: op 0x80 looks up scheduler record 0x80, its own code, instead of the one in its payload (`push 0x80` at 0x536765).
 
 ## Open
-- 784 engine functions (8 % of the code) have no name: ship menu pages (0x48cf50..0x494f90), statistics charts (0x49fd70..0x4a3fa0), debug
+- About 1,370 engine functions (10 % of the code bytes) have no name, among them ship menu pages (0x48cf50..0x494f90), statistics charts (0x49fd70..0x4a3fa0), debug
   window pages (0x4127f0..0x41be70), the trade route window (0x404b50..0x407ca0), town map geometry (0x4fa1d0..0x4fdce0).
 - Letter codes whose enum name ends in a letter or a number: sender known, text not matched. Payloads of letters are a plain union.
 - Payload fields `argN` of operations: read by the handler, meaning open. Scheduler payloads: types and offsets compared with the
   pseudocode of the handlers by script, not with every creator.
-- `types.h` compiles with gcc; IDA's parser has not seen it yet.

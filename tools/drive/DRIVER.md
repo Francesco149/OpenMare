@@ -2,15 +2,15 @@
 
 For a coding agent with a shell (a Claude Code subagent, or `agent.sh`'s API loop). You turn a task — ordered state
 predicates, or "reach / exercise X" — into an input movie that a fresh retail process replays to the same state.
-Everything runs locally and is free; your turns are the cost, so work in big strides: one `play` / `search` per
+Runs cost no money; your turns are the cost, so work in big strides: one `play` / `search` per
 sub-goal, not one per click.
 
-`rd` = `/opt/src/OpenMare/rd` (run it from the repo root). Retail runs headless (no window, no GPU) but pictures
+`rd` is `./rd` in the repo root (run it from there). Retail runs headless (no window, no GPU) but pictures
 are the real frames and cost nothing: `rd look R` writes a PNG you can Read. The game is mouse-driven: you click at
 screen positions, so **look first, then click**.
 
 > **DISK LOW = stop.** If any `rd` / `rhost.py` command prints **`DISK LOW`** (exit code 75: a host — the Windows box,
-> bunker or maximus — is short of disk, and runs refuse to start there), STOP your task at once. Do not retry, do not
+> bunker or the local machine — is short of disk, and runs refuse to start there), STOP your task at once. Do not retry, do not
 > delete files anywhere, do not raise the limit, do not switch hosts (`RD_HOST`) to get around it. Report to the
 > orchestrator the line it prints ("DISK LOW on HOST (…): fix disk space before I continue.") and end your turn; you
 > are resumed once the orchestrator has fixed it. The same for a refusal naming an **sshd pile-up** on the Windows box.
@@ -53,7 +53,8 @@ rd ram R list | read VA [N] | dwords VA [N] | str VA | define NAME --addr HEX --
           | define NAME --expr "..." | mark | diff [--lo VA --hi VA] [--save NAME] [--minus NAME] [--show N]
 rd ck R save NAME | load NAME | list      rd undo R
 rd search R --goal EXPR [--avoid EXPR] [--cell "(a, b)"] [--actions SPEC ..] [--score EXPR] [--apply | --apply-best] [--time-limit S]
-rd check R TASK.md     rd verify R     rd movie R     rd endsave R     rd stop R     rd ls
+rd sched R [--type N]                      # the scheduler pool in due order
+rd check R TASK.md     rd verify R     rd movie R     rd endsave R     rd file R NAME     rd stop R     rd ls
 rd market R [me | prices | best | plan | dist] [--town T ..] [--good G ..] [--to T ..] [--space BBL] [--money M]
 rd trade R buy GOOD:N .. | sell GOOD:N|max .. | sell all | plan TOWN       # clicks in the OPEN trade window
 rd wait R [--until EXPR] [--date D.M.YYYY] [--max-frames N] [--stop-on-popup | --stop-on-popup-re RE] [--keep-fast]
@@ -93,7 +94,7 @@ arithmetic, comparisons, `and or not`, `x in (1, 2)`, `a if c else b`, `min max 
 
 ## Search: how to think
 
-`rd search` explores on in-process savestates (the Kirby / openrecet method): it keeps one savestate per **cell**,
+`rd search` explores on in-process savestates (cell-based exploration): it keeps one savestate per **cell**,
 expands rarely-visited cells with random macro-actions until the **goal** holds. In a mouse UI most steps are a
 known click — use search for what is not: finding which screen spot opens something (`--actions "c:200,300 .10"
 "c:400,300 .10" …`, goal = the state that changes), timing (a click while something moves), or a stepping stone
@@ -108,7 +109,7 @@ Nothing is kept unless `--apply` / `--apply-best`.
 - Name what you find: `rd ram R define NAME --addr HEX --type s32 --note "..."` (this run's vars.json). Report
   names worth sharing; do not edit `tools/drive/vars.json` yourself.
 - The game's own code: `python3 tools/ida/show.py VA [--xrefs|--asm]` (IDA export), findings in
-  `docs/findings/INDEX.md`, the port's structs in `src/*.h` (retail offsets in comments).
+  `docs/findings/INDEX.md`, the engine's records in `kb/types.h` and names in `kb/names.tsv`.
 - Trust state for progress, pictures for "does this look like the thing". Validate a predicate where you know its
   answer before relying on it.
 
@@ -240,7 +241,7 @@ Nothing is kept unless `--apply` / `--apply-best`.
   open sea on the sea map** with a ship selected: it sails there.
 - **Sea map geometry** (ui-map.md): a left click on the minimap scrolls the sea map — but ON a town's minimap dot it
   enters that town's view; left-click a town's dot on the sea map = its town view; right-click it = send / trade.
-- **F12 is a toggle:** `k:f12` while fast-forward is already on turns it OFF (two drivers lost ~25k slow frames each):
+- **F12 is a toggle:** `k:f12` while fast-forward is already on turns it OFF (forgetting this costs thousands of slow frames):
   read `speed_mode` first. An in-game save name takes at most **12 characters**.
 - **Storms** (registry `0x6dd7c0`, 16 × 12 bytes; ships-convoys.md wave 15): a white cloud sprite on the sea map, drawn
   only near an own ship (none on the minimap). A lone ship WITHOUT a captain sails straight through and can sink
@@ -252,6 +253,6 @@ Nothing is kept unless `--apply` / `--apply-best`.
 
 - Do not read other runs' movies or `tests/scenarios/*/trace.jsonl` for the inputs of your task: the trace must be
   your own. Reading findings docs, the game guide and the decompile is the point.
-- Do not kill processes by name; `rd stop R` ends your session. Do not touch other projects' dirs (`C:\orc-*`, …).
+- Do not kill processes by name; `rd stop R` ends your session. Do not touch other projects' dirs.
 - Do not commit; report instead.
 - Never work around a DISK LOW / sshd pile-up refusal (see the top of this card): stop and report it.

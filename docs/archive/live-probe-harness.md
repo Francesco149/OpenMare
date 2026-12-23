@@ -37,7 +37,7 @@ LLM  ──MCP(stdio)──▶  tools/openmare_mcp.py
   **action API** (pm116): submit_op (submit a synced-Operation record →
   `FUN_00535760`, the universal "do a thing" transport) + op_trace /
   arm_op_observer (the dispatch observer that proves an opcode arrived). See
-  [`engine-actions.md`](engine-actions.md).
+  [`engine-actions.md`](../findings/engine-actions.md).
 - **daemon** — spawns retail (with `/nointro`, see below), bootstraps to a
   known state via an input trace (`traces/new_game.seg.jsonl` → INGAME@339),
   converts the engine's BMP grab → PNG, serves a line-JSON control socket
@@ -163,7 +163,7 @@ The doc's "logical **800×600**" was **stale for this config**. Dogfooded live:
 > by calling/submitting engine actions** — `submit_op` (now landed + verified) +
 > `call_function` reach any RE'd action without a click. The click fix still
 > matters only for UI a call can't reach; the recipes below stay valid but are no
-> longer the critical path. See [`engine-actions.md`](engine-actions.md).
+> longer the critical path. See [`engine-actions.md`](../findings/engine-actions.md).
 
 Dogfooded: probe **moves** work (globals-pin drives the cursor + hover), but
 probe **clicks have no effect in-game**. Tested in a clean, non-modal, sim-frozen

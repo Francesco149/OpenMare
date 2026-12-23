@@ -1,9 +1,12 @@
 # ASSEG: the drawing code of the SGL (0x508d000..0x509a2ba) and of AIM (0x515d000..0x515dec6)
 
+The hand-written blitters of `ddraw_Dll.dll` and `AIM.dll`, from the disassembly, checked against retail's code on random input. The objects around them:
+[`ddraw-dll.md`](ddraw-dll.md).
+
 Hand-written assembler, writable and self-modifying. Every entry is `pushad; call clip; jmp body`; the operand of the `jmp` is rewritten once, at the start, by a
 patcher per family (0x508d1e1, 0x5092fdf, 0x5097bd6, 0x5092dd0, 0x5092174; caller 0x5028bb0) after a look at the CPU flags in 0x506850c (bit 0x800000 MMX, 0x2000000 SSE).
 **0x5002560 always clears the SSE bit, so the SSE bodies never run**; the plain ones run where an entry has no MMX body, or everywhere when the options file sets
-0x5080bd4 ("no MMX"). The port has one body per entry, equal to what runs by default (MMX, else plain). No registers are handed over: arguments are globals.
+0x5080bd4 ("no MMX"). Our C (`src/p3/manual/sgl_*.c`, `aim_pixels.c`) has one body per entry, equal to what runs by default (MMX, else plain). No registers are handed over: arguments are globals.
 
 What the MMX code does to a channel: products are cut, never rounded (`s c >> 8`), alpha takes the same formula as the colours (the plain code writes 255 there),
 and a blend is `d + ((s - d) a >> 8)`, rounded down.
@@ -63,6 +66,30 @@ The entries from 50931ff on stretch: they also take the size in the source (0x50
 interpolate between four pixels (17.15). Their quirk: the four corners are fetched again only when the fraction did not grow, so a picture that is made smaller
 is drawn here and there from the column before.
 
+## Which entry a blit takes (`0x5014050`)
+
+Inputs: the source's blend mode (`+0x37`, copied to `0x508d085`), its flags (`+0x34`), the constant colour, and whether it has a palette.
+"White" is a constant colour of `0xffffffff`; modes 2 and 3 and 5 compare only the RGB part.
+
+| mode | source flags (first match) | colour | 32-bit entry | with palette |
+|---|---|---|---|---|
+| 1 | `flags & 7 == 7` | white | 508d410 (keyed copy) | 508d458 |
+| 1 | `flags & 7 == 7` | other | 508d446 | 508d48e |
+| 1 | `flags & 3 == 3`, or `flags & 0x8000` | white | 508d422 (source alpha) | 508d47c |
+| 1 | `flags & 3 == 3`, or `flags & 0x8000` | other | 508d446 | 508d48e |
+| 1 | bit 0 clear | white | 508d4e8 (copy) | 508d4fa |
+| 1 | bit 0 clear | other | 508d434 | 508d46a |
+| 1 | else (bit 0 set) | white | 508d4e8 | 508d4fa |
+| 1 | else | alpha `0xff` | 508d434 | 508d46a |
+| 1 | else | alpha below `0xff`, RGB not white / white | 508d446 / 508d422 | 508d48e / 508d47c |
+| 2 | any | RGB not white / white | 508d50c / 508d51e | 508d542 / 508d554 |
+| 3 | any | RGB not white / white | 508d4a0 / 508d4b2 | 508d4c4 / 508d4d6 |
+| 5 | any | any | 508d530 | 508d4fa (plain copy) |
+| other | any | any | 508d4e8 | 508d4fa |
+
+When source and destination sizes differ, the same choice is made among the stretch entries (`50931ff` on, same order). If the source also has flag
+`0x10` and neither side shrinks, copy, multiply and multiply x 2 of 32-bit sources take the smooth entries (`5097c4a`, `5097c5c`, `5097c6e`).
+
 ## The rest of the section
 
 | VA | what | C |
@@ -74,7 +101,7 @@ is drawn here and there from the column before.
 | 5092b80..5092dc0 | halving a picture for mipmaps (AIM has its own copy) | not needed: no caller |
 | 5099774..509a2ba | a text drawer for bitmap fonts of 16-bit pixels | not needed: no caller; only its alignment variable 0x5099534 is used by the emitted code |
 
-Quirks: a multiplied rectangle has the two middle pixels of every four changed places (engine-quirks 119); clipped lines begin with half a step in the fraction,
+Quirks: a multiplied rectangle has the two middle pixels of every four changed places ([engine-quirks](engine-quirks.md) 119); clipped lines begin with half a step in the fraction,
 unclipped ones with none, so the two differ by a pixel here and there.
 
 ## AIM (`aim_pixels.c`)

@@ -1,12 +1,12 @@
 # tools/port — retail's syntax trees to C, and the proof
 
-`emit.py` writes the C (plan: `docs/plans/mass-port.md`). This file is about **`lockstep.py`**: every emitted function against retail's
+`emit.py` writes the C (the pipeline: `docs/plans/mass-port.md`). This file is mostly about **`lockstep.py`**: every emitted function against retail's
 machine code in an x86 emulator, with no game state and no input written by hand. rhost proves what recorded play reaches; this one
 reaches nearly all blocks of every function, but knows nothing about what values the game really has.
 
     python3 tools/port/lockstep.py run --va 52e1d0        # one function: about a second
     python3 tools/port/lockstep.py run --module econ_price
-    tools/job start --mem 4000 -- env PYTHONUNBUFFERED=1 python3 tools/port/lockstep.py run --all -j 4
+    python3 tools/port/lockstep.py run --all -j 4         # long: run it detached
     python3 tools/port/lockstep.py show 52e1d0 [-l] [-c] [-n 40]   # first divergence side by side; -l local writes too, -c the C
     python3 tools/port/lockstep.py causes                 # results.tsv grouped by kind
     python3 tools/port/lockstep.py plant                  # small bugs planted in functions that pass: are they caught?
@@ -32,8 +32,7 @@ Setup, once: `uv venv $OPENMARE_EPHE/lockstep/venv && VIRTUAL_ENV=$OPENMARE_EPHE
 - **Arguments** are compared as far as the callee reads them (`read_bytes` in lockstep.py): a caller may leave the upper half of an `int` as it was when 16 bits are all anybody looks at.
 - **Before a mismatch counts**, retail runs eleven times more with other garbage in everything nobody set: what changes is masked, and a state in which
   retail's own path depends on it is dropped. So is one whose index leaves its array (in the frame or among the globals).
-- Everything is deterministic: the same sources give the same verdict and `show` replays it. (Until 2026-12-23 it was not: a store the harness refuses still happened, and stayed in the
-  port's code for every function after it.)
+- Everything is deterministic: the same sources give the same verdict and `show` replays it.
 - Debugging: `LS_AT=VA` says how the states that reach a block end (`LS_AT_LOG=1`: the log of the first that does not return), `LS_JCC=VA` what a jump compares and where that came from, `LS_UNLOOP=1` the loops.
 
 | verdict | meaning |
