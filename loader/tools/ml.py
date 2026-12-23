@@ -4,7 +4,7 @@
   ml.py build
   ml.py start [gog|steam] [--screen WxH] [--ini 'display.mode=window; ...'] [--without] [--wm] [-- arguments of the game]
   ml.py do 'wait 5; shot a; click 400 300; key Return'      (tools/product/live.py; pictures land in WORK/live/shots)
-                      its own words: `grab NAME` a picture with the pointer in it, `x ...` any xdotool command, `other` opens a second program (notepad), `win` lists the windows
+                      its own words: `grab NAME` a picture with the pointer in it, `x ...` any xdotool command, `g W H X Y` a click on the game's pixel X,Y while it draws W x H, `other` opens a second program (notepad), `win` lists the windows
   ml.py log | stop
 
 WORK = $OM_LOADER_WORK or /mnt/ephemeral/openmare/loader-work; two people at once: each a WORK and an $OM_DISPLAY (default 88) of his own.  WORK/gog and WORK/steam are copies of the player's folder, made on first use.  The steam
@@ -77,6 +77,8 @@ def start(a):
             sec.setdefault(s, []).append(f"{k} = {v}")
         open(ini, "w").write("".join(f"[{s}]\n" + "\n".join(v) + "\n\n" for s, v in sec.items()))
     live.start(argparse.Namespace(game=d, display=int(os.environ.get("OM_DISPLAY", "88")), screen=a.screen, exe=os.path.join(d, "Patrician3.exe"), args=a.args or ["/nointro"]))
+    st = live.json.load(open(live.STATE))
+    live.json.dump(dict(st, screen=a.screen), open(live.STATE, "w"))
     if a.wm:
         time.sleep(0.5)
         subprocess.Popen(["nix", "shell", "nixpkgs#openbox", "-c", "openbox"], env=live.env(int(os.environ.get("OM_DISPLAY", "88"))), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
@@ -93,6 +95,11 @@ def do(a):
             print(f)
         elif w == "x":
             print(subprocess.run(["xdotool", *v.split()], env=e, capture_output=True, text=True).stdout, end="")
+        elif w == "g":                                  # g W H X Y: a click on the game's pixel X,Y when it draws W x H, borderless, filter not integer
+            gw, gh, gx, gy = map(int, v.split())
+            sw, sh = map(int, st["screen"].split("x"))
+            k = min(sw / gw, sh / gh)
+            live.do(argparse.Namespace(what=f"click {int((sw - gw * k) / 2 + (gx + 0.5) * k)} {int((sh - gh * k) / 2 + (gy + 0.5) * k)}"))
         elif w == "other":
             subprocess.Popen(["wine", "notepad"], env=e, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         elif w == "win":

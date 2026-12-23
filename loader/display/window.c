@@ -116,6 +116,17 @@ void dp_cursor(HCURSOR c)
     if (PtInRect(&r, p)) SetCursor(c);
 }
 
+/* Leaving by the window's button.  WM_QUIT ends only one of the game's nested loops, and then it crashes; -5 is what a loop returns for "Exit" in the
+ * main menu (app_run@0x463d20), and from there everything is closed in order.  Every loop that is still running gets the same answer. */
+static DWORD g_leaving;
+static int (__attribute__((thiscall)) *real_body)(void *);
+static int __attribute__((thiscall)) my_body(void *list)
+{
+    if (!g_leaving) return real_body(list);
+    if (GetTickCount() - g_leaving > 5000) { om_log("display: the game does not end by itself"); om_settings_tick(1); ExitProcess(0); }
+    return -5;
+}
+
 /* ---- the window procedure in front ---- */
 static LRESULT next(UINT m, WPARAM wp, LPARAM lp) { return CallWindowProcA(g_next, dp.hwnd, m, wp, lp); }
 static void move_to(POINT g, WPARAM keys)
@@ -191,7 +202,7 @@ static LRESULT CALLBACK front(HWND h, UINT m, WPARAM wp, LPARAM lp)
         if ((wp & 0xfff0) == SC_KEYMENU || (dp.focus && ((wp & 0xfff0) == SC_SCREENSAVE || (wp & 0xfff0) == SC_MONITORPOWER))) return 0;        /* the Alt key alone would stop the game */
         return DefWindowProcA(h, m, wp, lp);
     case WM_CLOSE:                                      /* the game ignores it: it never had a border */
-        if (MessageBoxA(h, "Leave Patrician III?\n\nWhat has not been saved is lost.", "Patrician III", MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2) == IDOK) PostQuitMessage(0);
+        if (MessageBoxA(h, "Leave Patrician III?\n\nWhat has not been saved is lost.", "Patrician III", MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2) == IDOK) { g_leaving = GetTickCount() | 1; om_log("display: the window was closed"); }
         return 0;
     case WM_ERASEBKGND: return 1;
     case WM_PAINT: ValidateRect(h, NULL); dp_present_wake(); return 0;
@@ -277,6 +288,7 @@ void dp_window_init(void)
         if (!(v1 && v1(2) == S_OK) && v0) v0();
     }
     DisableProcessWindowsGhosting();                    /* loading takes longer than the 5 s after which Windows covers a window with a white one */
+    om_hook(0x4b8a40, (void *)my_body, (void **)&real_body);
     int x, y, w, h; char max[8] = "";
     if (sscanf(om_get("display", "window", ""), "%d %d %d %d %7s", &x, &y, &w, &h, max) >= 4 && w >= 200 && h >= 150) { SetRect(&g_window, x, y, x + w, y + h); g_max = !strcmp(max, "max"); }
 }
