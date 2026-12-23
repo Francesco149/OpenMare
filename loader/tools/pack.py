@@ -110,6 +110,10 @@ def mods():
     return out
 
 
+# two letters at least before the dot and an ending in one case: a table of code addresses reads "f.l@f.lPf.l"
+MAIL = re.compile(rb"[A-Za-z0-9._%+-]{2,}@(?:[A-Za-z0-9-]{2,}\.)+(?:[a-z]{2,10}|[A-Z]{2,10})(?![A-Za-z])")
+
+
 def private(files):
     """no path and no name of the machine that packs, nor of who works on it"""
     paths = [rb"/(?:home|Users|opt/src|mnt|nix/store|tmp|root)/", rb"[A-Za-z]:\\+(?:Users|om-|Documents and Settings)", re.escape(ROOT.encode())]
@@ -127,7 +131,7 @@ def private(files):
             low = text.lower()
             if any(n.lower() in low for n in names):
                 stop(f"{name} holds a user, host or author name of this checkout (the {len(names)} looked for are not printed)")
-            if not name.startswith("openmare/licenses/") and re.search(rb"[A-Za-z0-9._%+-]{2,}@[A-Za-z0-9-]+\.[A-Za-z]{2,}", text):
+            if not name.startswith("openmare/licenses/") and MAIL.search(text):
                 stop(f"{name} holds a mail address")
     print("no paths, names or addresses of people in the files")
 
