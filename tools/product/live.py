@@ -2,7 +2,7 @@
 """live.py — openmare-standalone.exe under wine on an X display of its own (Xvfb), muted: nothing appears on the desktop.
 
   python3 tools/product/live.py start [--game DIR] [--display N] [--screen WxH] [--exe EXE] [-- the exe's arguments]
-  python3 tools/product/live.py do 'shot a; click 400 300; wait 2; move 10 10; key Return; type Hans; shot b'
+  python3 tools/product/live.py do 'shot a; click 400 300; wait 2; move 10 10; down; up; key Return; type Hans; shot b'
   python3 tools/product/live.py log | stop
 
 DIR must be a copy of the game (`cp -r --reflink=auto`): saves and the log go there.  Coordinates are those of the X display.  LIVE_AUDIO=FILE at `start` records the sound.  Everything runs in
@@ -107,6 +107,8 @@ def do(a):
                 time.sleep(0.12)
                 x("mouseup", b)
                 time.sleep(0.12)
+        elif w in ("down", "up"):                # hold the button in between: a drag, a pressed state
+            x("mouse" + w, 1)
         elif w == "key":
             x("key", "--delay", 80, *v)
         elif w == "type":
