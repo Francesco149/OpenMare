@@ -54,23 +54,16 @@ shown from the next frame on, the mirror starts anew from uploaded surfaces; aft
   surface: while `town_view_draw` runs, `5080b38` (secondary) and the clipper point to one of the view's size. **Untried, the riskiest part left.** Limits: town map 4,352 x 2,486 pixels, sea map 2,400 x 1,800. `window.c` maps the mouse by region.
 - **Scrolling at the screen's rate**: by the pixel as below; between two turns the present thread can shift the finished world by the rest.
 
-## By the pixel on the CPU: the cheap way, tried
-No renderer needed, no larger back buffer, no shift at the copy. `mirror/shift.c` scrolls the town by single pixels with the original's code; the core is there, what is left is below.
-
-1. Keep a rest X (0..33), Y (0..21) beside the cell. After every change: origin `+0xc650 = 34 (col + 1) - 17 + X`, `+0xc654 = 21 + 22 (row / 2) - 11 + Y` (from the fields, see `place`).
-2. Around the five functions that walk over cells (`590f30`, `591440`, `591c50`, `590e20`, `592000`): corner `+0x14`, `+0x18` minus X, Y; size `+0x2c`, `+0x30` plus X, Y; origin minus X, Y. Undo afterwards.
-3. Around `town_view_handle_mouse@592e60`, which shifts back buffer, scroll buffer and ripples by "cells scrolled x size of a cell": size of a cell (`+0x510`, `+0x4d4`) = 1, cells now and before (`+0xc640..c64c`) = origin now and before. Undo.
-4. Replace `town_view_scroll_step@58e440` (ten calls in `town_view_tick`): move the place by speed x time, 2,720 pixels a second across and 1,760 up and down (today's), split it into cell and rest, keep today's limits (one column and two rows
-   less at the far ends, for the larger view), mark the view dirty (`4b9650`).
-5. **Left to do:** the functions that turn cells into places for the mouse and for dirty rectangles (`building_at@58d500`, `creature_at@58d250`, `clear_sprite@58dd70`, `put_tile@58e180`, `set_cursor_mode@58cc90`, `draw_highlights@593880`): most add
-   the view's corner and need step 2; clicks on buildings at a rest of 20, 15 are the test. `set_scroll@590ae0` (minimap, centring) sets the rest to 0. Ripples while scrolling. With X = Y = 0 nothing differs, so the recorded games stay the test for "off".
+## By the pixel on the CPU
+Done without a renderer: `loader/display/scroll.c`, `[display] scroll = smooth`; which functions had to know, and the evidence: [`town-scrolling.md`](../findings/town-scrolling.md). `mirror/shift.c` is the first prototype
+(it misses the weather's walk over the cells and puts ships a rest beside their names; not to be built upon).
 
 The sea map already moves by whole pixels.
 
 ## Order of work
 | step | the player gets |
 |---|---|
-| 1. Pixel scrolling on the CPU, as above; switch `[display] scroll = smooth` | the town glides at the screen's rate |
+| 1. Pixel scrolling on the CPU: **done** | the town glides at the screen's rate |
 | 2. Mirror at scale 1 in the loader, off by default, checked over all recorded games; then scale N with larger **font atlases** | sharp text at 1440p and 4K |
 | 3. Full redraw on the card, CPU renderer idle | 3440x1440 and 4K game screens at full speed |
 | 4. World in its own target; zoom in, then out | the wheel zooms the town, then the sea map |

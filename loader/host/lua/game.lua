@@ -24,6 +24,10 @@ end
 function game.multiplayer() return bit.band(sym.get('g_session').flags, MULTIPLAYER) ~= 0 end
 function game.hot_seat() return sym.get('g_session').skip_day ~= 0 end
 function game.battle() return mem.read_u8(sym.va('g_battle_mgr') + ffi.offsetof('battle_mgr_t', 'view_slot')) ~= 255 end        -- a sea battle is shown
+function game.town_place(x, y)                                   -- where the town's view stands, in pixels from the corner of the map; with x, y: moves it there, as near as it can
+  if x then return host.town_place(x, y) end
+  return host.town_place()
+end
 local any_open = sym.call('ui_parchment_any_open', 'uint8_t __cdecl (void)')
 function game.window_open() return any_open() ~= 0 end        -- one of the parchment windows
 

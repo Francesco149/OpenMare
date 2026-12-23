@@ -61,6 +61,7 @@ static int heard(const char *key, const char *v)        /* a new value from the 
     (void)v;
     if (!strcmp(key, "fps")) return om_pace_set(v);
     if (!strcmp(key, "size") || !strcmp(key, "interface")) return 1;    /* size.c reads them when the game is entered next */
+    if (!strcmp(key, "scroll")) return dp_scroll_set(v);
     if (!dp.hwnd) return 0;
     if (!strcmp(key, "mode")) { if (choice("mode", "borderless", mode) != dp.mode) dp_toggle(); return 1; }
     if (!strcmp(key, "filter")) { dp.filter = choice("filter", "sharp", filter); dp_present_wake(); return 1; }
@@ -103,6 +104,7 @@ void om_display_init(void)
     if (dp.pointer) dp_pointer_init();
     dp_film_init();
     dp_size_init();
+    dp_scroll_set(om_get("display", "scroll", "smooth"));
     om_on_frame(watch);
     om_ui_listen("display", heard);
     if (!om_import_set(GetModuleHandleW(NULL), "KERNEL32.dll", "LoadLibraryA", (void *)my_LoadLibraryA)) om_log("display: the game does not import LoadLibraryA?");

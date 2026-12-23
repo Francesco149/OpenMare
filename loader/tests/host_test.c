@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <process.h>
+int om_town_place(int *x, int *y, int set) { (void)x; (void)y; (void)set; return 0; }     /* display/scroll.c: there is no town here */
 
 const char *om_edition_name = "GOG";
 unsigned om_frame; DWORD om_thread;

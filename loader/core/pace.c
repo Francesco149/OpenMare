@@ -62,11 +62,14 @@ static void clock_init(void)
 
 /* The turns stand on a grid of exact 1/hz seconds, and the game is told the grid's time, not the moment the thread woke up: 7, 7, 7, 6 ms.. at 144.
  * Returns the program time of this turn. */
+static double g_turn = SLICE;                           /* length of the turn on that grid */
+int om_town_smooth;
+double om_turn_ms(void) { return g_hooked && g_hz != 50 ? g_turn : DELTA; }
 static uint32_t wait_turn(void)
 {
     static double at;                                   /* the grid, in program time (ms) */
     static LONGLONG q0; static double p0;               /* qpc and program time of one moment */
-    static int hz;
+    static int hz; static double last;
     double step = 1000.0 / g_hz, now, real = ms_clock() - BASE;
     if (g_timer) {
         now = p0 + (double)(qpc() - q0) * 1000.0 / g_qpf;
@@ -74,6 +77,8 @@ static uint32_t wait_turn(void)
     } else now = real;
     if (hz != g_hz || at < now - 4 * step - 20 || at > now + step) { hz = g_hz; at = now; }     /* far off: a new grid from here */
     at += step;
+    g_turn = max(at, now) - last; last = max(at, now);
+    if (g_turn < 0 || g_turn > 250) g_turn = step;
     if (at > now) {
         double ms = at - now;
         if (g_timer) {
@@ -240,7 +245,7 @@ static struct { int in, n, did[4]; int8_t dir[4]; int32_t col, row; uint32_t due
 static uint32_t THIS my_step(int32_t *o, int dir)
 {
     int8_t d = (int8_t)dir;
-    if (g_later.in) {
+    if (g_later.in && !om_town_smooth) {
         int i = (uint8_t)d >> 6;
         if (g_later.did[i]++ == 1 && g_later.n < 4) { g_later.dir[g_later.n++] = d; return 0; }     /* the same way again in this turn */
     }
@@ -248,6 +253,7 @@ static uint32_t THIS my_step(int32_t *o, int dir)
 }
 static void THIS my_town(int32_t *o)
 {
+    if (om_town_smooth) { g_later.n = 0; real_town(o); return; }
     int32_t *row = o + 12688, *col = o + 12689;
     if (g_later.n && (g_hz == 50 || TOTAL >= g_later.due || (uint32_t)o[313] <= TOTAL)) {           /* due, or the next pair comes now */
         int n = g_later.n; g_later.n = 0;

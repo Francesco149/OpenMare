@@ -61,6 +61,8 @@ extern DWORD om_thread;                                 /* the game's thread */
 void om_pace_init(void);
 void om_pace_set_auto(int hz);                          /* the rate for `fps = auto`: that of the monitor the picture is on.  The game's thread, any time */
 
+double om_turn_ms(void);                                /* length of this turn; exact, where the game's own number is in whole ms */
+extern int om_town_smooth;                              /* the town scrolls by pixels (display/scroll.c): pace.c leaves its steps alone */
 int  om_pace_set(const char *fps);                      /* a new value of the setting; 0 = only the next start can use it, because this one has no hooks (it began with 50) */
 
 /* ---- the big parts, each started once after the core, before WinMain ---- */
@@ -72,6 +74,9 @@ void om_ui_init(void);                                  /* ui/: settings in the 
  * bound; its size, and where the picture lies in it.  Called for every picture shown; dp_present_wake() asks for another one */
 typedef void (*om_overlay_fn)(void *device, void *context, void *target, int w, int h, const RECT *picture);
 void om_overlay(om_overlay_fn fn);
+
+/* display/scroll.c: where the town's view stands, in pixels from the corner of the map; set: goes there, as near as it can (`scroll = original`: whole cells).  0 = no town */
+int om_town_place(int *x, int *y, int set);
 
 #define AT(t, va) (*(t *)(uintptr_t)(va))               /* a variable of the game */
 
