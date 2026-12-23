@@ -1,0 +1,14 @@
+[mod]
+name = "Statistics"
+version = "1.0"
+authors = ["OpenMare"]
+description = "Nine pages of statistics that are finished in the game, but that none of its buttons opens."
+
+[loader]
+api = "1.1"
+
+[config.pages]
+type = "bool"
+default = true
+label = "Nine more pages"
+description = "Statistics (the coins at the top): a second click on town data, town comparison or competition shows more pages, a third one the usual ones."
