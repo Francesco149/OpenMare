@@ -491,6 +491,15 @@ map, F9–F11 nothing seen; Enter opens a chat line (the text is echoed top left
 - **Manual town attack:** harbour view; the ships start far out to sea (find them on the minimap, scroll, right-click
   water by a pier); the town's watch shoots once close. Auto-resolve answers with a "Naval battle" personal letter.
 
+- **In a manual battle** the gear (1245,285) opens Options: Save / Load work there (the battle is in the save; loading
+  resumes it). Capture mode + full sail boards on contact: popups "Boarding battle" (X 626,594), ships change owner both
+  ways. Town battle: right-click a tower building = attack order; the battle struct has tower x +7838, y +7846, hp +7876
+  (4 each), a unit's order target at +32 (x, y) shows which click hit.
+- **Sea map, convoys:** select by clicking the lead's sprite (`sel_ship` may stay 65535), then right-click the target
+  sprite; `ship +0x3a` = target id when the click hit. A convoy whose lead is under 50 % hp cannot sail: disband, repair.
+- **Sea arm → "start expedition":** order button Trade → Contracts (one click); a Contracts voyage signs a delivery or
+  purchase contract, the next one to that town fulfils it (Guild → Trade Contracts 1150,543 lists them).
+
 ## Town attack, outlaws, Prince's loan (rd-war-outlaws, 2026-12-22)
 - Pirate flag: select the captained ship at sea, Crew 1082,318 → Pirate 1150,580; greyed while ships are in sight or near
   a town (poll u8 ship+0x15c while it sails to open sea). Then right-click the town: popup "Attack on town", Steer
