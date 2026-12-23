@@ -5,6 +5,7 @@ with its wrapper taken off, as in ml.py (the wrapped one would call Steam onto t
 
   wintry.py stage [--mods 'mods/*']      copies the game (once), the built winmm.dll and the mods
   wintry.py run [--seconds 120] [--ini 'display.size=1920x1080; ...'] [-- arguments]     blocks until the game ends, the time is over or `stop`: start it in the background; prints how it ran
+  wintry.py run --card ..                in the owner's session, for the graphics card: on a Windows desktop of its own that is never shown (hide.c), through rhost's queue
   wintry.py lua 'return mod.sym.get("g_frame_count")'      (- = from stdin)
   wintry.py click W H X Y                on the game's pixel X,Y while it draws W x H (as `g` of ml.py)
   wintry.py key 0x4f                     a key by its Windows number
@@ -42,6 +43,13 @@ while (-not $p.WaitForExit(500)) {
     $p.Kill(); $p.WaitForExit(); break
 }
 "$why after $([int]((Get-Date) - $t).TotalSeconds) s, exit code $('{0:x8}' -f $p.ExitCode), processor $([int]$p.TotalProcessorTime.TotalSeconds) s, at most $most MB"
+"""
+CARD = r"""if ((Get-Process -Id $PID).SessionId -eq 0) {{ 'not the session with the card'; exit 2 }}
+$left = [int]((Get-CimInstance Win32_OperatingSystem).FreeVirtualMemory / 1024)
+if ($left -lt 1500) {{ "LOW MEMORY: $left MB left"; exit 75 }}
+if (Get-CimInstance Win32_Process | Where-Object {{ $_.ExecutablePath -like 'C:\om-try\*' }}) {{ 'a run is going on'; exit 2 }}
+Remove-Item C:\om-try\stop -ErrorAction SilentlyContinue
+& C:\om-try\hide.exe {seconds} 1200 C:\om-try\stop "C:\om-try\{edition}\Patrician3.exe" "{arguments}"
 """
 STAGE = r"""param([string]$Edition = 'gog')
 $ErrorActionPreference = 'Stop'
@@ -103,6 +111,17 @@ def run(a):
         f = os.path.join(t, "settings.ini")
         open(f, "w").write("".join(f"[{s}]\n" + "\n".join(v) + "\n\n" for s, v in sec.items()))
         subprocess.run(["scp", "-q", f, f"{HOST}:C:/om-try/{ED}/openmare/settings.ini"], check=True)
+    if a.card:
+        with tempfile.TemporaryDirectory() as t:
+            exe, job = os.path.join(t, "hide.exe"), os.path.join(t, "card.ps1")
+            subprocess.run(["i686-w64-mingw32-gcc", "-O2", "-static-libgcc", "-s", "-o", exe, os.path.join(ROOT, "loader", "tools", "hide.c")], check=True)
+            open(job, "w", newline="\r\n").write(CARD.format(seconds=a.seconds, edition=ED, arguments=" ".join(a.args) or "/nointro"))
+            subprocess.run(["scp", "-q", exe, job, f"{HOST}:C:/om-try/"], check=True)
+        sys.path.insert(0, os.path.join(ROOT, "tools", "rhost"))
+        import rhost
+        r = rhost.win_job(f"om-try-{os.getpid()}", "C:\\om-try\\card.ps1")
+        print(r if isinstance(r, str) else getattr(r, "stdout", r))
+        return 0
     return ps("run.ps1", RUN, "-Edition", ED, "-Seconds", str(a.seconds), "-Arguments", '"' + (" ".join(a.args) or "/nointro") + '"')
 
 
@@ -169,7 +188,7 @@ if __name__ == "__main__":
     ap.add_argument("--steam", action="store_true")
     sp = ap.add_subparsers(dest="c", required=True)
     p = sp.add_parser("stage"); p.set_defaults(fn=stage); p.add_argument("--mods", default="mods/*")
-    p = sp.add_parser("run"); p.set_defaults(fn=run); p.add_argument("--seconds", type=int, default=120); p.add_argument("--ini"); p.add_argument("args", nargs="*")
+    p = sp.add_parser("run"); p.set_defaults(fn=run); p.add_argument("--seconds", type=int, default=120); p.add_argument("--ini"); p.add_argument("--card", action="store_true"); p.add_argument("args", nargs="*")
     p = sp.add_parser("lua"); p.set_defaults(fn=lua); p.add_argument("code")
     p = sp.add_parser("click"); p.set_defaults(fn=click)
     for v in "whxy":
