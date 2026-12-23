@@ -16,6 +16,15 @@
         # Patrician3.exe is a 32-bit Win32 program (Visual C++ 6, static MFC): so is everything built here
         mingw32 = pkgs.pkgsCross.mingw32.buildPackages;
 
+        # what building and packing loader/ needs besides the cross-compiler
+        loaderEnv = ''
+          # loader/: LuaJIT's source; the tool that builds it runs here and must be 32-bit like its target
+          export LUAJIT_SRC=${pkgs.luajit.src}
+          export LUAJIT_HOST_CC=${pkgs.pkgsi686Linux.buildPackages.gcc}/bin/gcc
+          # loader/tools/pack.py takes the licence of the runtime that is linked in from its source
+          export MINGW_W64_SRC=${pkgs.pkgsCross.mingw32.windows.mingw_w64.src}
+        '';
+
         pythonEnv = pkgs.python3.withPackages (ps: with ps; [
           capstone          # tools/port: reads retail's machine code
           unicorn           # tools/port/lockstep.py: runs it, beside ours
@@ -59,11 +68,15 @@
             export MINGW_STRIP=i686-w64-mingw32-strip
             # headers for tools/trace_studio_native/viewer
             export IMGUI_SRC=${pkgs.imgui.src}
-            # loader/: LuaJIT's source; the tool that builds it runs here and must be 32-bit like its target
-            export LUAJIT_SRC=${pkgs.luajit.src}
-            export LUAJIT_HOST_CC=${pkgs.pkgsi686Linux.buildPackages.gcc}/bin/gcc
             export NLOHMANN_JSON_INC=${pkgs.nlohmann_json}/include
-          '';
+          '' + loaderEnv;
+        };
+
+        # loader/ alone (.github/workflows/loader.yml): `nix develop .#loader`
+        devShells.loader = pkgs.mkShell {
+          name = "openmare-loader";
+          packages = [ mingw32.gcc mingw32.binutils pkgs.gnumake pkgs.python3 pkgs.git ];
+          shellHook = loaderEnv;
         };
       });
 }

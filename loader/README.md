@@ -58,4 +58,8 @@ python3 loader/tools/ml.py lua 'mod.sym.get("g_frame_count")'
 python3 loader/tools/ml.py log                # stop when done
 nix develop --command python3 loader/tests/run.py      # the mod host without the game (tests/README.md)
 ```
+**The player's zip.** `nix develop .#loader --command python3 loader/tools/pack.py` makes `build/loader/openmare-mod-loader-VERSION.zip` (`winmm.dll`, `openmare\README.txt` from
+[`docs/player-readme.txt`](docs/player-readme.txt), the licences, `mods/`), the same bytes for the same commit, and refuses one with a path or a name of a developer's machine, a library without a licence here or, where the game is, a byte run of
+it. `.github/workflows/loader.yml` builds, tests and packs on every push that touches the loader; its pre-release job `nightly` runs only with the repository variable `OPENMARE_NIGHTLY` = `on`. No release exists yet: the owner's go.
+
 From the siblings (`sotes-mod-loader`, `recettear-mod-loader`, ours, MIT): MinHook, the mod host and its API, the launcher later. Written anew: the way in, the picture, the settings.
