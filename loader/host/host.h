@@ -55,9 +55,10 @@ void sym_lua(lua_State *L);
 
 void fs_lua(lua_State *L);                              /* fs.c */
 void page_lua(lua_State *L);                            /* pages.c */
+void window_lua(lua_State *L);                          /* window.c: pushes its table */
 int  native_start(int m, const char *dll);              /* native.c: 1 = started */
 void dev_start(void);                                   /* dev.c */
 
-extern const char host_api_lua[], host_game_lua[], host_types[];         /* embed.S */
+extern const char host_api_lua[], host_game_lua[], host_window_lua[], host_types[];         /* embed.S */
 extern const uint8_t host_sym[];
 #endif

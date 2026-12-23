@@ -81,12 +81,12 @@ function ui.notice(text)                                        -- a line in the
   return true
 end
 
-return function(m)                                              -- the tables for one mod
+return function(m, window)                                              -- the tables for one mod
   local own = setmetatable({}, { __index = input })
   function own.on_key(f)                                        -- f(key, again) before the game sees a key that goes down; true = the game does not get it
     if type(f) ~= 'function' then error('mod.input.on_key(function(key, again))', 2) end
     if #watchers == 0 then hook_typed(0, ON_KEY_DOWN, 'int32_t __thiscall (void *this, int32_t key, int32_t count, int32_t flags)', { pre = key_pre }) end
     watchers[#watchers + 1] = { m = m, f = f }
   end
-  return game, own, ui
+  return game, own, setmetatable({ window = window }, { __index = ui })
 end

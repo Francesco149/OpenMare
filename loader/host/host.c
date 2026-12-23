@@ -328,6 +328,8 @@ static int lua_start(void)
     hook_lua(L); site_lua(L); sym_lua(L); fs_lua(L); page_lua(L);
     mem_lua(L); lua_setfield(L, -2, "mem");
     lua_pushstring(L, host_game_lua); lua_setfield(L, -2, "game_lua");
+    lua_pushstring(L, host_window_lua); lua_setfield(L, -2, "window_lua");
+    window_lua(L); lua_setfield(L, -2, "window");
     lua_pushstring(L, host_types); lua_setfield(L, -2, "types");
     lua_pushnumber(L, (uint32_t)(uintptr_t)&host_w); lua_setfield(L, -2, "watch");
     lua_pushstring(L, OM_VERSION); lua_setfield(L, -2, "version");
