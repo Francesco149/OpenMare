@@ -1,0 +1,164 @@
+[mod]
+name = "Fixes"
+version = "1.0"
+authors = ["OpenMare"]
+description = "Mistakes of the original, each with its own switch. On: what crashes, hangs or shows wrong figures. Off: what changes the rules."
+
+[loader]
+api = "1.1"
+
+[config.siege]
+type = "bool"
+default = true
+label = "No crash after a siege"
+description = "After a won siege the game could crash when the last soldiers left while time ran fast. Changes no rule. #118"
+
+[config.captain]
+type = "bool"
+default = true
+label = "No freeze: captain retires"
+description = "The game hung for good when a captain retired who had moved to another ship. Changes no rule. #148"
+
+[config.patrol]
+type = "bool"
+default = true
+label = "No crash: patrol letter"
+description = 'The letter "Patrol destination" named a town that does not exist and could crash the game. Changes no rule. #149'
+
+[config.cargo]
+type = "bool"
+default = true
+label = "No crash: less than a barrel"
+description = "The ship menu crashed when a ship held less than one barrel of a good. Changes no rule. #152"
+
+[config.diet]
+type = "bool"
+default = true
+label = "No crash: Hanse election"
+description = "The election of the Alderman crashed when no candidate had any standing. Changes no rule. #153"
+
+[config.church]
+type = "bool"
+default = true
+label = "No crash in the church"
+description = "The first visit to a church could crash the game. Changes no rule. #105"
+
+[config.convoy_route]
+type = "bool"
+default = true
+label = "Convoys keep their route"
+description = "A convoy that a big ship had left in port still counted as too big for river towns, and its route could stop for good. #150"
+
+[config.convoy_speed]
+type = "bool"
+default = true
+label = "Speed of a convoy after battle"
+description = "After a sea battle the ships of a convoy were shown with almost twice their speed until the next turn of the way. #151"
+
+[config.convoy_buy]
+type = "bool"
+default = true
+label = "Large purchases by convoys"
+description = "A big order that you could not fully pay bought nothing or too little. Now the convoy buys what the gold allows. #83"
+
+[config.route_file]
+type = "bool"
+default = true
+label = "Load unpacked route files"
+description = "Trade routes written by simple tools (.rou files without compression) can be loaded. #132"
+
+[config.weekly]
+type = "bool"
+default = true
+label = "True weekly production"
+description = 'In the market hall, "Weekly production" showed what the town makes in one day. Only the figure changes. #130'
+
+[config.debt]
+type = "bool"
+default = true
+label = "True sum in the debt letter"
+description = "When your gold did not cover a debt, the message named only a part of what was taken. Only the figure changes. #145"
+
+[config.shading]
+type = "bool"
+default = true
+label = "Clean darkened areas"
+description = "Under darkened areas two of every four pixels had changed places. Only the picture changes. #119"
+
+[config.weapons]
+type = "bool"
+default = false
+label = "No weapons on a full ship"
+description = "A ship that is already overloaded takes no more weapons and cutlasses from the office. Differs from the original. #86"
+
+[config.hull_sides]
+type = "bool"
+default = false
+label = "Hits count on the right side"
+description = "Sea battles: a hit destroys a gun on the side that was hit. In the original it is often the other side. Differs from the original. #128"
+
+[config.gun_mounts]
+type = "bool"
+default = false
+label = "All guns can be shot away"
+description = "Sea battles: the first two gun places on the left can be hit too. In the original they are safe. Differs from the original. #129"
+
+[config.new_town]
+type = "bool"
+default = false
+label = "New towns make what is missing"
+description = "A town founded for the Hanse gets the businesses for the goods the League lacks, not their neighbours in the list. Differs from the original. #127"
+
+[config.beggars]
+type = "bool"
+default = false
+label = "Sieges do not draw beggars"
+description = "A siege beaten off no longer raises the number of beggars for the rest of the game. Differs from the original. #126"
+
+[config.bribe_refused]
+type = "bool"
+default = false
+label = "A refused bribe is no sale"
+description = "A councillor who refuses your bribe is free again. In the original he then belongs to a competitor. Differs from the original. #123"
+
+[config.bribe_limit]
+type = "bool"
+default = false
+label = "Two bribed councillors a town"
+description = "The limit the original meant to have: a third one takes no gold and gives no vote. Differs from the original. #124"
+
+[config.grudge]
+type = "bool"
+default = false
+label = "Councillors share no grudges"
+description = "An annoyed councillor no longer silences the man in the same place in other towns. Differs from the original. #125"
+
+[config.mayor_vote]
+type = "bool"
+default = false
+label = "A mayor has three votes"
+description = "In the council a Lord Mayor casts all three votes set aside for him, not two. Differs from the original. #137"
+
+[config.feast]
+type = "bool"
+default = false
+label = "Guests eat what was asked"
+description = "A feast uses up the food it was judged by, not twice as much (four times in a famine). Differs from the original. #135"
+
+[config.expedition]
+type = "bool"
+default = false
+label = "Pirates hurt unarmed convoys"
+description = "A Mediterranean convoy with almost no guns loses hull to pirates like any other. Makes the game harder. Differs from the original. #140"
+
+[config.sailors]
+type = "bool"
+default = false
+label = "50 sailors in a full tavern"
+description = "Where more than 50 sailors would sign on, the tavern offers 50, not a random number from 10 to 50. Differs from the original. #144"
+
+[config.winter_storms]
+type = "bool"
+default = false
+label = "Winter storms as planned"
+description = "All six winter storms of the original's table can appear, at their places. Makes winter harder. Differs from the original. #75"

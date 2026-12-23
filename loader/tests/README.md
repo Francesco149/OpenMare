@@ -11,4 +11,6 @@ python3 loader/tools/ml.py log
 ```
 The log must have: `default 7 argument 1234 result 14` (a typed hook changes an argument, another the result), `coroutine 10` (a coroutine that sleeps between calls across that hook), `same result true`
 (an entry hook, a typed hook and a hook on the call, all on `frame_limiter`), the three bad mods named, and after Exit in the main menu `the game ends, code 0`.
+**The fixes** (`mods/fixes`): `fixes/run.py`, each without and with it in a running game (how to start one: its help); `fixes/check_code.py [Patrician3.exe]` the bytes, without a game.
+
 Safe start: `ml.py start` three times within 5 seconds each; the third shows the question.
