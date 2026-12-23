@@ -257,8 +257,8 @@ static int l_button(lua_State *L)                       /* number, template, tex
         b->from = from; *b->text = 0;
     }
     if (*text && strcmp(text, b->text)) { snprintf(b->text, sizeof b->text, "%s", text); F(0x4c7780, int, const char *)(b->b, b->text); }
-    AT(int, b->b + 0xc8) = luaL_optint(L, 7, (int)0xff808080);
-    if ((AT(int, b->b + 4) != 0) != on) V(b->b, 0x34, void, int)(b->b, on);
+    AT(uint32_t, b->b + 0xc8) = (uint32_t)(int64_t)luaL_optnumber(L, 7, 4286611584.0);
+    if (b->b[0x41] != on || (AT(int, b->b + 4) != 0) != on) V(b->b, 0x34, void, int)(b->b, on), V(b->b, 0x2c, void, int)(b->b, on), V(b->b, 0xd4, int)(b->b);
     if (!b->shown) {
         b->dx = x; b->dy = y; b->shown = 1;
         F(0x4c78b0, char)(b->b);                        /* a press from before */
@@ -354,12 +354,20 @@ static int l_tip(lua_State *L)                          /* the tooltip of what t
     if (g_open && a && a[0x120]) F(0x4b8380, char, char)(a, 0);        /* the old one goes at once, the new one comes after the usual time */
     return 0;
 }
+static int l_room(lua_State *L)                         /* width and height of the biggest window */
+{
+    int t = AT(int, G_TILE); void *town = AT(void *, G_TOWN_VIEW);
+    if (!screen() || !town || !t) return 0;
+    lua_pushinteger(L, V(screen(), 0x44, int)(screen()) / t * t);
+    lua_pushinteger(L, V(town, 0x48, int)(town) / t * t);
+    return 2;
+}
 static int l_width(lua_State *L) { lua_pushinteger(L, F(0x4c1b20, int, const char *)((void *)(0x6dcd28 + 0xa8 * luaL_checkint(L, 1)), luaL_checkstring(L, 2))); return 1; }
 
 void window_lua(lua_State *L)
 {
     static const luaL_Reg fn[] = { { "open", l_open }, { "size", l_size }, { "close", l_close }, { "is_open", l_is_open }, { "button", l_button }, { "bar", l_bar }, { "text", l_text }, { "fill", l_fill },
-        { "picture", l_picture }, { "clip", l_clip }, { "show", l_show }, { "tip", l_tip }, { "width", l_width }, { NULL, NULL } };
+        { "picture", l_picture }, { "clip", l_clip }, { "show", l_show }, { "tip", l_tip }, { "width", l_width }, { "room", l_room }, { NULL, NULL } };
     lua_newtable(L);
     luaL_register(L, NULL, fn);
 }

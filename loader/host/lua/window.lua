@@ -91,10 +91,14 @@ local function sort_key(c) c = cell_of(c); local k = c.sort; if k == nil then k 
 local function sorted(t, how)
   if not how or not t.columns[how.col] or t.columns[how.col].sort == false then return t.rows end
   local keys, order = {}, {}
-  for i, r in ipairs(t.rows) do
-    local k = sort_key(r[how.col])
-    keys[r] = { type(k) == 'number' and 0 or 1, type(k) == 'string' and k:lower() or k, i }
-    order[i] = r
+  local head
+  for i, r in ipairs(t.rows) do                                 -- a row with `under` stays below the last one without
+    if not r.under or not head then
+      head = r
+      local k = sort_key(r[how.col])
+      keys[r] = { type(k) == 'number' and 0 or 1, type(k) == 'string' and k:lower() or k, i }
+      order[#order + 1] = r
+    else keys[head][4] = keys[head][4] or {}; table.insert(keys[head][4], r) end
   end
   table.sort(order, function(a, b)
     a, b = keys[a], keys[b]
@@ -103,7 +107,12 @@ local function sorted(t, how)
     if how.down then return a[2] > b[2] end
     return a[2] < b[2]
   end)
-  return order
+  local out = {}
+  for _, r in ipairs(order) do
+    out[#out + 1] = r
+    for _, u in ipairs(keys[r][4] or {}) do out[#out + 1] = u end
+  end
+  return out
 end
 
 ---------------------------------------------------------------- the window
@@ -119,6 +128,7 @@ local function content(self)
   self.blocks = c
   self.due = 0
 end
+function Window:room() return min((win.room()) or 800, self.def.max_width or 1000) - 2 * SIDE end      -- the width a table can have
 local function natural(self)                                    -- the size it would like to have
   local w, h = width(TITLE, self.title) + 120, TOP + 40
   if #self.tabs > 1 then h = h + 28; w = max(w, #self.tabs * 134 + 2 * SIDE) end
@@ -132,7 +142,9 @@ local function natural(self)                                    -- the size it w
       for i = 1, #l do w = max(w, width(BODY, l[i]) + 2 * SIDE) end
     elseif b.buttons then h = h + 26 end
   end
-  return self.def.width or w, self.def.height or h + BOTTOM
+  local _, most = win.room()
+  self.tight = h + BOTTOM > (most or 544) and 6 or 0             -- a little closer together, so that the 20 goods fit at 800x600
+  return self.def.width or min(max(w, self.def.min_width or 0), self:room() + 2 * SIDE), self.def.height or h + BOTTOM
 end
 
 local function button(self, n, from, text, x, y, on, tone, click)
@@ -160,7 +172,7 @@ local function table_draw(self, t, y, bottom)                   -- from y; its r
   local rows, cols = sorted(t, how), t.columns
   local x0, room = SIDE, self.w - 2 * SIDE
   local n, foot = #rows, t.foot and ROW or 0
-  local first = y + 24
+  local first = y + 24 - self.tight / 3
   local places = max(1, floor((bottom - foot - first) / ROW))
   local bar = n > places
   local w, all = column_widths(t, room - (bar and 14 or 0))
@@ -206,11 +218,11 @@ local function table_draw(self, t, y, bottom)                   -- from y; its r
 end
 
 local function draw(self)
-  local n, y = 1, TOP
+  local n, y, close = 1, TOP - self.tight, self.tight
   self.buttons = {}
-  win.text(floor(self.w / 2) + 1, TOP + 1, self.title, TITLE, 3, GLOW)
-  win.text(floor(self.w / 2), TOP, self.title, TITLE, 3, BLACK)
-  y = y + 40
+  win.text(floor(self.w / 2) + 1, y + 1, self.title, TITLE, 3, GLOW)
+  win.text(floor(self.w / 2), y, self.title, TITLE, 3, BLACK)
+  y = y + 40 - close
   n = button(self, n, CLOSE_BUTTON, nil, self.w - 60, self.h - 40, true, nil, function() self:close() end)
   if #self.tabs > 1 then
     local step = min(134, floor((self.w - 2 * SIDE) / #self.tabs))
@@ -218,7 +230,7 @@ local function draw(self)
     for i, t in ipairs(self.tabs) do
       n = button(self, n, BUTTON, t.title, x + (i - 1) * step, y - 6, i ~= self.tab, HOVER, function() self:show(i) end)
     end
-    y = y + 28
+    y = y + 28 - close
   end
   self.area = nil
   local rest = 0                                                -- what comes below a table keeps its room
@@ -226,8 +238,8 @@ local function draw(self)
   local x = SIDE
   for _, b in ipairs(self.blocks) do
     if b.columns then
-      table_draw(self, b, y, self.h - BOTTOM - rest)
-      y = self.h - BOTTOM - rest + 2
+      table_draw(self, b, y, self.h - BOTTOM + self.tight / 2 - rest)
+      y = self.h - BOTTOM + self.tight / 2 - rest + 2
     elseif b.text then
       for _, l in ipairs(wrap(tostring(b.text), self.w - 2 * SIDE)) do
         local a = ANCHOR[b.align or 'left']
@@ -320,6 +332,7 @@ function Window:is_open() return current == self and win.is_open() end
 function Window:open(tab)                                       -- false: the game has a window open that has to be answered first
   if not mem.read_ptr(0x6e51ac) or mem.read_ptr(0x6e51ac) == 0 then return false end
   self:pick(tab)
+  if self.def.on_tab then self.def.on_tab(self) end
   content(self)
   local w, h = natural(self)
   self.buttons, self.used, self.bar_key, self.scroll, self.over_row, self.over_head = {}, 0, nil, 0, nil, nil
@@ -332,8 +345,10 @@ end
 function Window:pick(tab)
   for i, t in ipairs(self.tabs) do if tab == i or tab ~= nil and t.id == tab then self.tab = i end end
 end
-function Window:show(tab)                                       -- another tab
+function Window:show(tab)                                       -- another tab; without one: this one, laid out anew
+  local old = self.tab
   self:pick(tab)
+  if tab ~= nil and self.def.on_tab then self.def.on_tab(self, old) end
   if not self:is_open() then return end
   self.scroll = 0
   content(self)
