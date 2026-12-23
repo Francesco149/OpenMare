@@ -56,6 +56,11 @@ void om_display_init(void);                             /* display/ */
 void om_host_init(void);                                /* host/ */
 void om_ui_init(void);                                  /* ui/: settings in the game's options screen, interface in ui/ui.h */
 
+/* Something to be drawn over the picture (display/present.cpp), on the thread that owns the device: an ID3D11Device, its context and the target, already
+ * bound; its size, and where the picture lies in it.  Called for every picture shown; dp_present_wake() asks for another one */
+typedef void (*om_overlay_fn)(void *device, void *context, void *target, int w, int h, const RECT *picture);
+void om_overlay(om_overlay_fn fn);
+
 #define AT(t, va) (*(t *)(uintptr_t)(va))               /* a variable of the game */
 
 #ifdef __cplusplus

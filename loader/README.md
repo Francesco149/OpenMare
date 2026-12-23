@@ -46,6 +46,8 @@ stays out of the way and says so in the log.
 
 If the folder cannot be written, all of it goes to `%LOCALAPPDATA%\OpenMare\`. The environment variable `OPENMARE_OFF` makes the DLL a plain `winmm.dll`.
 
+Parts: [the display](docs/display.md) (picture, window, mouse, films, their settings).
+
 ## Working on it
 ```
 nix develop --command make -C loader          # build/loader/winmm.dll; python3 loader/tools/ml.py build does the same

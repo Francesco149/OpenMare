@@ -96,6 +96,20 @@ the main-loop state (`ui_screen_list_t` in `kb/types.h`).
 7. The cursor: +0x9c `(-1, mouse_x − hot_x, mouse_y − hot_y, 0)` (-1 = draw to the secondary surface), then +0xdc.
 8. `end_of_frame@0x4b8ff0`.
 
+## Leaving, and the main window's messages
+
+- The message map of the main window starts at `0x670f98`: `WM_CLOSE` is an empty function (`0x4c0d20`), so closing the window does nothing.
+- `WM_QUIT` is no way out either: `main_loop_body` returns -2, which ends one loop only. `app_run@0x463d20` then opens the title screen, whose loop ends at once, and starts a game without data: crash at `0x401166`
+  (seen 2026-12-23). The way out is -5, the result of "Exit"; returned from every running loop it closes the game in order (`loader/display/window.c`).
+- Button messages take their place from the last `WM_MOUSEMOVE` (`g_mouse_x/y`), not from their own lParam.
+- Key and button states are in `0x6dcbc0` by virtual key; bit 1 is cleared only by the key-up message, so a key released in another program stays pressed.
+- Both pointers use the first component of the hot spot for x **and** y (`0x4b8df6`).
+
+## binkplay.exe (films)
+
+`%s %s %s %s /b2 /k /r /c /z /i101 /x0 /y0 /w-1 /h-1 /e10000000 /u1 /d508` for the intros: 640x480 full screen (`/d508` = mode 8, true colour preferred; `/d408` high colour), `/i101` = no caption, always on top.
+Without `/d` and with `/i2 /xX /yY /wW /hH` it plays in a window without a border at any place and size; `/u7` turns its own keys off. Size of a film: 32-bit numbers at +20 and +24 of the file.
+
 ## C2DAnimation (`anim2d_t`, vtable `0x6702f0`)
 
 A view that plays frames of one or more pictures. The cursors are two of them; widgets and the title background are others.
