@@ -47,7 +47,7 @@ renderer comes later as a second listener on the same blits, checked against the
 
 | part | where | state |
 |---|---|---|
-| picture: own DirectDraw, window, mouse, Direct3D 11, pointer, films | `loader/display/`, `loader/docs/display.md` | works under wine, both editions; shaders right on the owner's card (`loader/tests/shader_check.cpp`); the game itself not yet run on Windows |
+| picture: own DirectDraw, window, mouse, Direct3D 11, pointer, films | `loader/display/`, `loader/docs/display.md` | works under wine, both editions; shaders right on the owner's card (`loader/tests/shader_check.cpp`); the game on Windows 11 without a screen (`loader/tools/wintry.py`: GDI, no swap chain there) runs in both editions, 144 pictures a second at 1920x1080, under 100 MB; not yet seen by a person |
 | mod host: Lua, native mods, `mod.*`, names of `kb/` | `loader/host/`, `loader/docs/mods.md` | works; `loader/tests/run.py` |
 | settings pages in the game's options screen, for mods too | `loader/ui/`, `findings/options-screen.md` | works |
 | more than 50 pictures a second | `loader/core/pace.c`, `findings/frame-rate.md` | works; not yet seen at 144 on a real screen |

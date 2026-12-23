@@ -281,13 +281,15 @@ static void watch(void)
     words();
 }
 
-/* A player who starts with the loader for the first time gets the third size; after that the row of the options screen is his */
+/* A player who starts with the loader for the first time gets the third size, also when he has written one into settings.ini before; after that the row of the options
+ * screen is his (Steam's copy comes with the second row chosen) */
 static char (THIS *real_load)(int *, char *, int);
 static char THIS my_load(int *o, char *ini, int section)
 {
     char r = real_load(o, ini, section);
-    if (om_get("display", "size", NULL)) return r;
-    om_set("display", "size", "auto");
+    if (om_get("display", "size_row", NULL) || original()) return r;
+    om_set("display", "size_row", "taken");
+    if (!om_get("display", "size", NULL)) om_set("display", "size", "auto");
     o[90] = ((int (THIS *)(void *, int))(uintptr_t)0x402980)((void *)(uintptr_t)o[115], 2);
     WritePrivateProfileStringA("OPTIONS", "AUFLOESUNG", "2", ".\\P2.CFG");
     return r;

@@ -58,6 +58,7 @@ python3 loader/tools/ml.py do 'wait 5; shot menu; click 400 300'
 python3 loader/tools/ml.py start gog --ini 'dev.server=on' --mods 'loader/examples/almanac'
 python3 loader/tools/ml.py lua 'mod.sym.get("g_frame_count")'
 python3 loader/tools/ml.py log                # stop when done
+python3 loader/tools/wintry.py stage          # the same on the Windows machine, where nobody sees or hears it: run, click, key, shot, lua, log, stop (--help)
 nix develop --command python3 loader/tests/run.py      # the mod host without the game (tests/README.md)
 ```
 **The player's zip.** `nix develop .#loader --command python3 loader/tools/pack.py` makes `build/loader/openmare-mod-loader-VERSION.zip` (`winmm.dll`, `openmare\README.txt` from
