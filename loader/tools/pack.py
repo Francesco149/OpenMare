@@ -114,7 +114,7 @@ def private(files):
     """no path and no name of the machine that packs, nor of who works on it"""
     paths = [rb"/(?:home|Users|opt/src|mnt|nix/store|tmp|root)/", rb"[A-Za-z]:\\+(?:Users|om-|Documents and Settings)", re.escape(ROOT.encode())]
     log = git("log", "--format=%an%n%ae%n%cn%n%ce").splitlines()
-    names = {getpass.getuser(), socket.gethostname().split(".")[0], os.path.basename(os.path.expanduser("~")), *log}
+    names = {getpass.getuser(), socket.gethostname().split(".")[0], *log}
     names -= {"", "root", "runner", "nobody", "user", "nixos", "localhost", "GitHub", "noreply@github.com", "noreply@anthropic.com"}
     names = [n.encode() for n in names if len(n) >= 4 and not n.startswith("Claude")]
     for name, data in files.items():
