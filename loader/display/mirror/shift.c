@@ -1,4 +1,5 @@
-/* shift.c: can the town's view stand between two cells?  The original's drawing code, with the view's origin X, Y pixels further (docs/plans/gpu-renderer.md, "By the pixel on the CPU").
+/* Superseded by loader/display/scroll.c.
+ * shift.c: can the town's view stand between two cells?  The original's drawing code, with the view's origin X, Y pixels further (docs/plans/gpu-renderer.md, "By the pixel on the CPU").
  *
  *   rhost --attach shift.dll         reads shift.ini beside itself:  X Y [TURN]   (0 <= X < 34, 0 <= Y < 22)
  *                                    with TURN: from that turn of the view on it moves there by a pixel a turn, as scrolling would
