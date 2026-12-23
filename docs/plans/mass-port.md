@@ -48,7 +48,7 @@ The host is **rhost** (`tools/rhost/`): retail runs inside our process, hidden a
 - 7,224 of the exe's 7,232 engine functions are emitted; the DLLs and the static runtimes come with them.
 - With every function in place of retail's, all 123 recorded games play like retail.
 - The standalone plays the game. Under wine it has been run beside retail for half an hour and as a network client of a
-  retail host. On Windows 11 only its self-check has passed.
+  retail host. On Windows 11 a first session by a person found nothing wrong.
 - The hand-written modules in `src/*.c` and the front end `openmare.exe` are superseded. rhost still links some of them for
   its old per-function hooks.
 

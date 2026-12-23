@@ -7,6 +7,20 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-12-23 (afternoon) — the repository goes public; docs and quirks audited, a web page, what the game hides
+
+- **Standalone** rebuilt from d963e96, checked on Windows 11, shortcut `OpenMare (standalone)` on the owner's desktop. The 11 hold-out games pass `standalone --all` too: 123 of 123 with every code section of the original blanked out.
+- **Docs audit**: every finding, plan and tool page read against the code and `kb/`: some sixty wrong claims corrected, the superseded port's diaries cut (long versions: tag `docs-before-audit-2026-12-23`), 14 files archived. README's status
+  table and the web page are generated from the ledger.
+- **Quirks**: 1..122 checked again in the assembly: 47 confirmed, 56 amended, 18 retracted, 1 unsettled (about the old port); 25 new (#123..#147). What fell: "AI pirate controller" = the battle manager, "office tracker" = how old a player's news is,
+  "siege" records 30 / 31 = a town's offence against the League. Names in `kb/` follow.
+- **Hidden things** (`site/hidden.md`): the developers' debug window (`debug_wnd_ctor@0x4103d0`, `debug_wnd_create@0x4105d0`) works when called, cheat menu included; nine statistics pages without a button (byte 0x6ce790); a stone circle at
+  Edinburgh; an unused snowman, boar and squire; `sound.cp0` is a film. Rules no manual has: computer merchants sell at 6/5 and buy at 5/6, 81 reputation wins a mayor's election, a present of one coin insults the Prince.
+- **Web page**: `tools/site/build.py`, texts in `site/`, pictures on the branch `site-media`, published by every push to master.
+- For strangers: the dev shell has what the port's tools import, paths come from the environment. Open: FRONT item 7.
+
+---
+
 ## 2026-12-23 (night) — the whole corpus plays like retail with every function replaced: 112 of 112
 
 - `corpus --check --port replace:all` on 50996e5: 112 of 112 with retail's frames, rng and pixels, 112 with an equal end state but for bytes retail never sets. At 14:42 the day before it was 52 of 104.
