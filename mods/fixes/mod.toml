@@ -81,7 +81,7 @@ description = 'In the market hall, "Weekly production" showed what the town make
 
 [config.debt]
 type = "bool"
-default = true
+default = false
 label = "True sum in the debt letter"
 description = "A debt your gold did not cover: the message counts all of it, and with 65,000 gold or more no goods are taken from ships. Off in a network game. #145"
 
