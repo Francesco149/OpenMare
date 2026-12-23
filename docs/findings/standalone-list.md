@@ -3,14 +3,12 @@
 `rhost.py standalone --all` fills every code section of the exe, the SGL (`ddraw_Dll.dll`), Archiver, AIM and VTO with INT3; what executes is the port, plus
 the ranges named in [`tools/port/sa_keep.tsv`](../../tools/port/sa_keep.tsv) (one line each: range, module, name, kind, proposal). Reaching anything else ends the run.
 
-**23 of the 23 scenarios tried run to their end under it, 22 with retail's frame count and rng**: rh-boot, rh-newgame, rh-voyage-1, rh-trade-1, rd-loan, rd-save-load,
-rd-sea-battle, rd-shipyard, rd-sweep-menus, rd-tavern-people, rd-council-meeting, rd-marriage, rd-plague, rd-mission-lock, rd-price-guarantee, rd-winter-ice, rd-grant-loan,
-rd-buildings-tour, rd-town-hall, rd-mayor-term (46,711 frames), rd-trial-acquit, rd-tutorials; rd-battle-won (17,411 frames) ends with another rng. No retail function runs
-in any of them: what is left of the list is data and rhost's own replacements.
+**The whole corpus, 112 of 112 scenarios, plays like retail under it** (2026-12-23, master 50996e5: frames, rng and pixels of pure retail on the same host). No retail function runs in any of them: what is left of the
+list is data and rhost's own replacements. The end state is not compared here (other block addresses); `corpus --port replace:all` does that.
 
 ```sh
-for x in "p3 670000" "sgl 5060000" "archiver 5116000" "aim 5158000" "vto 5192000"; do set -- $x; python3 tools/port/emit.py --target $1 --hi $2; done   # with the static MFC / CRT
-S=replace:p3,replace:sgl,replace:archiver,replace:aim,replace:vto,replace:630000-670000,replace:502fc81-505f000,replace:5105f30-5116000,replace:51511fc-5158000,replace:5181979-5192000
+for x in "p3 670000" "sgl 5060000" "archiver 5116000" "aim 5158000" "vto 5192000" "schnell 5340000"; do set -- $x; python3 tools/port/emit.py --target $1 --hi $2; done   # with the static MFC / CRT
+S=replace:p3,replace:sgl,replace:archiver,replace:aim,replace:vto,replace:schnell,replace:630000-670000,replace:502fc81-505f000,replace:5105f30-5116000,replace:51511fc-5158000,replace:5181979-5192000,replace:5203d40-5316000
 python3 tools/rhost/rhost.py standalone --all rh-boot rh-newgame rd-loan rd-save-load --port $S --target bunker -j 2
 python3 tools/rhost/rhost.py standalone-survey SCEN .. --port $S --target bunker -j 2     # what other scenarios reach → worklist.tsv
 ```
@@ -58,5 +56,4 @@ rounded to a double, under 0x27f it is not; and `_CIsqrt` .. have no caller in t
 
 ## Open
 
-rd-battle-won plays to its end with another rng than retail, under `corpus --port replace:p3` too: a generated function of the exe, not the libraries.
-Scenarios beyond these 23 may still reach something that is not emitted: `standalone-survey` lists it.
+Code no scenario reaches may still need something that is not emitted: `standalone-survey` lists it, `tools/port/dead.py` tells what nothing can reach.

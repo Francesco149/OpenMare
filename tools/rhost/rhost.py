@@ -1838,7 +1838,17 @@ def cmd_standalone(a):
     a.frames = a.frames or (None if a.scenarios else 600)
     _, bdir, res, out = run_batch(a, runs, "standalone", fetch=("rhost.log",))
     print_results(res, [r[0] for r in runs])
-    return 0 if all(res.get(r[0], {}).get("status") == "ok" for r in runs) else 1
+    if not a.scenarios:
+        return 0 if res.get("boot", {}).get("status") == "ok" else 1
+    a.port = a.extra = None
+    refs, bad = lane_refs(a, runs), 0         # the verdict: status, frame, rng and pixels of pure retail (not the state: other block addresses)
+    for n, *_ in runs:
+        diff = {k: (refs.get(n, {}).get(k), res.get(n, {}).get(k)) for k in PLAYS if refs.get(n, {}).get(k) != res.get(n, {}).get(k)}
+        if diff:
+            bad += 1
+            print(f"{n}\tPLAYS DIFFERENTLY {json.dumps(diff)}")
+    print(f"STANDALONE {'PASS' if not bad else 'FAIL'}: plays like retail {len(runs) - bad}/{len(runs)}")
+    return 1 if bad else 0
 
 
 def cmd_verify(a):
