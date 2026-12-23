@@ -24,7 +24,7 @@ local function town_page(win, t)
     columns[#columns + 1] = { title = 'Office', align = 'right', tip = 'Stock in your office' }
     columns[#columns + 1] = { title = 'Production', align = 'right', tip = 'Your businesses here, in a week' }
     columns[#columns + 1] = { title = 'Consumption', align = 'right', tip = 'Your businesses here, in a week' }
-    columns[#columns + 1] = { title = '\216-price', align = 'right', tip = 'What you have paid on average' }
+    columns[#columns + 1] = { title = '@-price', align = 'right', tip = 'What you have paid on average' }
   end
   if may then
     columns[#columns + 1] = { title = 'Town', align = 'right', tip = 'Stock in the market hall' }
@@ -36,7 +36,7 @@ local function town_page(win, t)
     local r, pic = { D.goods[g] }, D.picture(g)
     if office then
       local st = office.storage
-      local have, use, make = D.amount(st.stock[g], g), D.weekly(st.consumption[g], g), D.weekly(st.production[g], g)
+      local have, use, make = D.amount(st.stock[g], g), D.needed(office, g), D.made(office, g)
       local short = use > make and st.stock[g] < 7 * st.consumption[g] - 7 * st.production[g]
       local avg = D.average(office, g)
       r[2] = (have ~= 0 or short) and { text = have, sort = st.stock[g] / D.unit(g), icon = pic, icon_right = true, color = short and 'red', tip = short and 'Used up within a week' } or nil
@@ -53,7 +53,7 @@ local function town_page(win, t)
     rows[#rows + 1] = r
   end
   return {
-    { text = D.town(t), bold = true, align = 'center' },
+    title = D.town(t),
     { id = 'town', columns = columns, rows = rows },
     { buttons = { { text = 'Back', click = function() place = nil; win:show() end } } },
   }
@@ -64,14 +64,14 @@ local function offices(win)
   if place then return town_page(win, place) end
   local rows, sum = {}, { used = 0, cap = 0, now = 0, all = 0 }
   for _, x in ipairs(D.offices()) do
-    local o, now, all = x.office, D.workers(x.office)
+    local o, now, all, lack = x.office, D.workers(x.office)
     local used, cap, stage, missing = D.used(o), o.capacity * 10, D.manager(o), D.missing(o)
     sum.used, sum.cap, sum.now, sum.all = sum.used + used, sum.cap + cap, sum.now + now, sum.all + all
     rows[#rows + 1] = {
       x.name,
       { text = used .. '/' .. cap, sort = used, icon = 'barrel', icon_right = true, color = used > cap and 'red', tip = used > cap and 'More than the office holds: rented storage' },
       { text = cap - used, color = used > cap and 'red' },
-      all > 0 and { text = now .. '/' .. all, sort = now, color = now < all and 'red', tip = now < all and 'Workers are missing' } or nil,
+      { text = now .. '/' .. all, sort = now, color = lack and 'red', tip = lack and 'A business lacks workers' },
       stage and { text = 'Stage ' .. stage, sort = stage } or { text = '-', sort = -1 },
       { text = table.concat(missing, ', '), color = 'red', tip = #missing > 0 and 'The businesses here have none of it left' },
       click = function() place = x.town; win:show() end, tip = 'All goods of this office',
@@ -80,7 +80,7 @@ local function offices(win)
   return {
     id = 'offices', empty = 'You have no office yet.', columns = {
       { title = 'Office' }, { title = 'Storage', align = 'right', tip = 'Used and all, in barrels' }, { title = 'Free', align = 'right' },
-      { title = 'Workers', align = 'right', tip = 'In your businesses, and how many fit' }, { title = 'Manager' }, { title = 'Missing', min = 110, shrink = true, tip = 'Goods the businesses have run out of' } },
+      { title = 'Workers', align = 'right', tip = 'In your businesses and the office, and the most there can be' }, { title = 'Manager' }, { title = 'Missing', min = 110, shrink = true, tip = 'Goods the businesses have run out of' } },
     rows = rows, foot = #rows > 1 and { 'Total', { text = sum.used .. '/' .. sum.cap, icon = 'barrel', icon_right = true }, sum.cap - sum.used, sum.now .. '/' .. sum.all } or nil,
   }
 end
@@ -197,7 +197,7 @@ local function routes(win)
   end
   return { id = 'routes', sort = { col = 2 }, empty = 'No ship has a trade route.', rows = rows, columns = {
     { title = 'Ship' }, { title = 'State' }, { title = 'Stops', shrink = true, tip = 'The next one first' }, { title = 'Round', align = 'right', tip = 'The last full round since the game was loaded' },
-    { title = 'Profit', align = 'right', tip = 'Sales less purchases of that round, as in the route report' }, { title = 'Waits', shrink = true, tip = 'Why it cannot sail' } } }
+    { title = 'Profit', align = 'right', tip = 'Sales less purchases of that round' }, { title = 'Waits', shrink = true, tip = 'Why it cannot sail' } } }
 end
 
 ---------------------------------------------------------------- towns

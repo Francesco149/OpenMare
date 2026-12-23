@@ -124,6 +124,7 @@ local function content(self)
   local tab = self.tabs[self.tab]
   local c = (tab.content or self.def.content)(self, tab.id or self.tab)
   if type(c) ~= 'table' then error('the content of a window has to be a table', 0) end
+  self.title = c.title or self.def.title or ''
   if c.text or c.columns or c.buttons then c = { c } end
   self.blocks = c
   self.due = 0

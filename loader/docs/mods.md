@@ -23,7 +23,7 @@ mod.on_frame(function()
   if mod.config.get('loud') then mod.log('day', last, 'people', world.towns[0].population) end
 end)
 ```
-Start the game; `openmare\openmare.log` has the lines `[first-town] day 12 people 2149`. More: [`mods/`](../../mods) (time, camera, autosave: real ones, small), [`examples/almanac`](../examples/almanac) (writes a table), [`examples/native-hello`](../examples/native-hello) (in C).
+Start the game; `openmare\openmare.log` has the lines `[first-town] day 12 people 2149`. More: [`mods/`](../../mods) (time, camera, autosave: real ones, small; overview: windows with tables), [`examples/almanac`](../examples/almanac) (writes a table), [`examples/native-hello`](../examples/native-hello) (in C).
 
 **A mod is a program.** It can do what the game can do with the computer. Install only mods whose author you trust.
 
@@ -86,6 +86,8 @@ The same `mod.*` as in our loaders for Recettear and Fortune Summoners. An addre
 
 **`mod.ui`**: `notice(text)` a line at the top left in the game's own font, gone after some seconds, only while a game runs; `notice_shown()` is the last one still there.
 
+`window{..}` a window of the game's own kind, below.
+
 **`mod.fs`**: files, only in the mod's two folders. A plain path like `"maps/a.txt"` is written to `data_dir` and read from there, or else from the mod's folder. `read(path[, offset, length])`, `write(path, text)` (whole or not at all; makes folders), `exists`, `is_dir`, `size`, `list([path])` -> `{ {name, dir, size}, .. }`, `mkdir`, `remove`, `join(a, b, ..)`. A failure is `nil, why`.
 
 **`mod.mem`**: `read_u8 u16 u32 i8 i16 i32 f32 f64 ptr (address)` -> number or `nil`; `write_..(address, value)` -> false if nothing can be written there; `read_bytes(address, n)`, `write_bytes(address, text)`, `read_cstr(address[, max])`; `patch(address, bytes)` also into code; `readable`, `writable(address[, n])`; `scan("8b 0d ?? ?? 6d 00")` -> the first place in the program; `addr(pointer)` -> number; `module([name])`, `base()`.
@@ -118,6 +120,42 @@ mod.hook.typed('ini_read_int', { post = function(c)           -- int32_t (void *
 end })
 ```
 Cost under wine on a fast machine: an empty `on_frame` below 1 us, an entry hook 1 us, a typed hook 5 us a call. Do not hook what is called for every sprite.
+
+## Windows
+`mod.ui.window{..}` makes a parchment window like the game's ship overview, over the town or the sea map: its paper, fonts, buttons, scroll bar, wheel, sounds and tooltips. Esc, right click
+and the X close it, and so does any window the game opens; clicks do not reach the town below; the world goes on. Complete, `init.lua` of a mod with `api = "1.1"`:
+```lua
+local world, names = mod.sym.ptr('g_game_world'), 0x6dda00      -- the names of the towns are a table of texts
+local function content()                                         -- asked again twice a second while the window is open
+  local rows = {}
+  for i = 0, world.town_count - 1 do
+    local people = world.towns[i].population
+    rows[#rows + 1] = { mod.mem.read_cstr(mod.mem.read_u32(names + 4 * i)), { text = people, color = people < 2200 and 'red', tip = 'All inhabitants' },
+      click = function(row) mod.log('clicked', row[1]) end }
+  end
+  return { columns = { { title = 'Town' }, { title = 'Inhabitants', align = 'right' } }, rows = rows, sort = { col = 2, down = true } }
+end
+local window = mod.ui.window { title = 'Towns', content = content }
+mod.input.on_key(function(key, again)
+  if key == mod.input.key('u') and not again and not mod.input.typing() and mod.game.running() then window:toggle() return true end
+end)
+```
+| | |
+|---|---|
+| `window{ .. }` | `title`; `content = function(window, tab)`, or `tabs = { { id =, title =, content = }, .. }`, up to five at 800x600; `every` seconds between two questions (0.5); `width`, `height`, else as the content asks; `min_width`, `max_width` (1000); `on_tab = function(window)` when a tab is chosen or the window opens |
+| its methods | `open([tab])` -> false if the game has a window that must be answered first; `close()`, `toggle([tab])`, `is_open()`; `show([tab])` another tab, or the same one laid out anew when its size changes; `refresh()` asks at once; `room()` the width a table can have |
+| content | one block or a list of blocks from top to bottom, with `title =` instead of the window's if you like |
+| a text | `{ text =, bold =, align = 'left' / 'center' / 'right', color = }`, broken into lines |
+| buttons | `{ buttons = { { text =, click = function() .. end, enabled =, label = 'before it' }, .. } }`, a row at the lower edge |
+| a table | `{ columns =, rows =, foot = a row in bold below, sort = { col =, down = }, empty = 'text without rows', id = 'its name' }`; one in a tab. More rows than fit: a scroll bar |
+| a column | `title` or `icon`, `align`, `tip` (tooltip of the heading), `width` (else the widest cell), `min`, `shrink = true` (gives way when there is too little room), `sort = false` |
+| a row | the cells `[1]`, `[2]`, ..; `click = function(row, column)`: it lights up under the mouse; `color`, `bold`, `selected`, `tip`; `under = true`: stays below the row before it when sorted |
+| a cell | a text, a number, nil, or `{ text =, icon =, icon_right = true, color =, tip =, sort = what it is sorted by, click = }` |
+| colours | `black`, `red`, `green`, `blue`, `grey`, `dark`, or 0xAARRGGBB |
+| pictures | `barrel`, `last` (the bale of a load), `coin`, `health`, `anchor`, `sailing`, `captain`, `crew`, `goods`, `money`, `weapons`, `repair`, `building`, `sunk`, `route` |
+
+A click on a heading sorts, a second one turns the order round. Texts are in the game's character set (Windows-1252, but `@` is its sign for "average"). Only one such window is open at a time. An error in a content function closes nothing:
+it is logged like any other, and the mod is switched off, with its window, after ten.
 
 ## Mods in C
 `NAME.dll` (32 bit) in the folder `NAME` instead of `init.lua`; all of the interface is in [`host/openmare_mod.h`](../host/openmare_mod.h). Nothing catches its errors. `api->hook` replaces a function directly and is the fast way.

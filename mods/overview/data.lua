@@ -35,25 +35,30 @@ function D.offices()                                            -- by the town's
   return out
 end
 function D.used(o)                                              -- barrels, as at the head of the trade window
-  local n = o.f_2e8
+  local n = o.other_goods
   for g = 0, 23 do n = n + o.storage.stock[g] end
   return math.ceil(n / 200)
 end
-function D.workers(o)
-  local now, all, i = 0, 0, o.business_head
+function D.workers(o)                                           -- now, at most (the office's page Total), and whether a business lacks some
+  local i, lack = o.business_head, false
   while i < W.business_count do
     local b = W.businesses[i]
-    now, all = now + b.workers, all + b.worker_cap
+    lack = lack or b.workers < b.worker_cap
     i = b.next
   end
-  return now, all
+  return o.staff, o.staff_max, lack
 end
 function D.manager(o)                                           -- its stage, nil for none
   if o.manager >= S.captain_count then return nil end
   return math.floor(S.captains[o.manager].skills[1] / 43)
 end
 function D.average(o, good) return math.floor(o.avg_price[good] * D.unit(good) + 0.5) end
-function D.weekly(units, good) return units * 7 / D.unit(good) end
+local single = ffi.new('float[4]', { 0.005, 0.0005, 0.035, 0.0035 })      -- the office page rounds in single precision, and so differently for the two
+function D.made(o, good)
+  local n = tonumber(ffi.new('float', o.storage.production[good] * 7)) * single[D.unit(good) == 200 and 0 or 1]
+  return tonumber(ffi.new('float', n))
+end
+function D.needed(o, good) return tonumber(ffi.new('float', o.storage.consumption[good] * single[D.unit(good) == 200 and 2 or 3])) end
 function D.missing(o)                                           -- goods that its businesses use and that are used up within a day
   local out = {}
   for _, g in ipairs(ORDER) do
@@ -189,30 +194,30 @@ function D.show(i)                                              -- as the arrow 
 end
 
 ---------------------------------------------------------------- trips, by watching: the game keeps no figure for a round
--- For each ship with a running route (a convoy: its leader) the tick at which it came to one stop, and what the route has earned since: ship.route_income, the
--- figure of the game's route report, which goes back to 0 with each report.
-local trips = {}
-local function income(s)
-  if s.convoy >= S.convoy_count then return s.route_income end
-  local n, i = 0, S.convoys[s.convoy].ship_head
-  while i < S.ship_count do n = n + S.ships[i].route_income; i = S.ships[i].next end
-  return n
-end
+-- For each ship with a running route (a convoy: its leader) the tick at which it came to one stop, and what was earned since.  ship.route_income would be the figure
+-- of the game's route report, but goes back to 0 in the middle of the trade that reports it; so the money is counted before and after each stop's trade.
+local trips, earned = {}, {}
+local before
+mod.hook.typed('route_trade_at_stop', 'void __thiscall (void *this, ship_t *ship, void *office)', {
+  pre = function(c) before = c.args[2].merchant == D.me() and W.merchants[D.me()].gold or nil end,
+  post = function(c)
+    if not before then return end
+    local s = c.args[2]
+    local i = s.convoy < S.convoy_count and S.convoys[s.convoy].leader or tonumber(ffi.cast('ship_t *', s) - S.ships)
+    earned[i] = (earned[i] or 0) + W.merchants[D.me()].gold - before
+    before = nil
+  end })
 local last_tick
 function D.watch()
   local now = W.tick
-  if last_tick and (now < last_tick or now > last_tick + 256 * 8) then trips = {} end      -- another game has been loaded
+  if last_tick and (now < last_tick or now > last_tick + 256 * 8) then trips, earned = {}, {} end      -- another game has been loaded
   last_tick = now
   local i, live = W.merchants[D.me()].ship_head, {}
   while i < S.ship_count do
     local s = S.ships[i]
     if s.route_stop < ROUTES.count and bit.band(s.flags, 1) ~= 0 and (s.convoy >= S.convoy_count or S.convoys[s.convoy].leader == i) then
-      local t, sum = trips[i], income(s)
-      if not t then t = { stop = s.route_stop, sum = sum, gain = 0 }; trips[i] = t end
-      if sum ~= t.sum then
-        t.gain = t.gain + (sum - t.sum)
-        t.sum = sum
-      end
+      local t = trips[i] or { stop = s.route_stop, gain = 0 }
+      t.gain, earned[i] = t.gain + (earned[i] or 0), nil
       if s.route_stop ~= t.stop then
         t.stop = s.route_stop
         if not t.home then t.home, t.since, t.gain = t.stop, now, 0                         -- the first change: the round is counted from this stop

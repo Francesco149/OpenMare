@@ -3742,7 +3742,7 @@ typedef struct office_t {
     uint8_t f_2d8[6];                       /* +0x2d8 */
     uint16_t workers[3];                    /* +0x2de Staff of three kinds ? */
     uint8_t f_2e4[4];                       /* +0x2e4 */
-    uint32_t f_2e8;                         /* +0x2e8 */
+    uint32_t other_goods;                   /* +0x2e8 Weapons and other wares in store, in units: "other goods" of the warehouse page */
     uint16_t capacity;                      /* +0x2ec Storage in loads; 0 while under construction */
     uint16_t f_2ee;                         /* +0x2ee */
     uint16_t f_2f0;                         /* +0x2f0 */
@@ -3763,8 +3763,8 @@ typedef struct office_t {
     int32_t rent_last;                      /* +0x43c Property tax of last week */
     int32_t f_440;                          /* +0x440 */
     int32_t f_444;                          /* +0x444 */
-    uint16_t f_448;                         /* +0x448 */
-    uint16_t f_44a;                         /* +0x44a */
+    uint16_t staff;                         /* +0x448 Workers of all businesses here and of the office, as its page Total shows them */
+    uint16_t staff_max;                     /* +0x44a The most there can be */
 } office_t;
 
 /* Reputation parts of a merchant in one town */
