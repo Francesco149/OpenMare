@@ -317,6 +317,7 @@ local function hook_typed(m, f, sig, spec)
 end
 
 local make_game = assert(loadstring(host.game_lua, '=loader'))(host, mem, sym, hook_typed)
+local make_window = assert(loadstring(host.window_lua, '=loader'))(host, mem, sym)
 
 ---------------------------------------------------------------- the `mod` table
 local function own(m, f) return function(...) return f(m, ...) end end
@@ -333,7 +334,7 @@ local function make_mod(m, id, dir, data, doc, sections)
     host.log(m, table.concat(t, ' '))
   end
   mod.config = make_config(m, id, doc, sections)
-  mod.game, mod.input, mod.ui = make_game(m)
+  mod.game, mod.input, mod.ui = make_game(m, make_window(m))
   mod.hook = {
     entry = function(f, fn, opt) return host.entry(m, f, fn, opt and opt.anywhere) end,
     typed = function(f, sig, spec) return hook_typed(m, f, sig, spec) end,

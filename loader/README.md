@@ -3,7 +3,7 @@
 `winmm.dll`, dropped into the folder of the player's own `Patrician3.exe`. The game starts as always (GOG, Steam, a shortcut); the picture, the window, the mouse and
 the comfort are ours. Deleting `winmm.dll` and the folder `openmare\` removes it. No file of the game is changed, and the saves stay the original's.
 
-State: the way in, the picture and the mod host work for both editions (2026-12-23), and the first mods: `mods/` time, camera, autosave, fixes ([which](../docs/findings/fixes.md)). Plan and order of work: [`docs/plans/mod-loader.md`](../docs/plans/mod-loader.md).
+State: the way in, the picture and the mod host work for both editions (2026-12-23), and the first mods: `mods/` time, camera, autosave, overview, fixes ([which](../docs/findings/fixes.md)). Plan and order of work: [`docs/plans/mod-loader.md`](../docs/plans/mod-loader.md).
 
 ## Rules
 1. **Off means original.** With every feature switched off the game plays as without the loader: same random numbers, same saves, same picture. The recorded games prove it.
@@ -23,6 +23,7 @@ winmm.dll ── the game imports it, and Windows looks in the game's folder fir
  │            Finished pictures go to a Direct3D 11 swap chain on a thread of its own: borderless, any size, Alt+Tab, sharp scaling, no wrapper
  ├─ host/     the mods: Lua (LuaJIT without the JIT, with the FFI) and native DLLs, the `mod.*` API of the sibling loaders ([docs/mods.md](docs/mods.md)).  host.c start,
  │            frames, errors   lua/api.lua the `mod` table, mod.toml, order   hooks.c callsite.c   mem.c   sym.c names of kb/   fs.c   native.c   dev.c console
+ │            window.c lua/window.lua  mod.ui.window: the game's parchment windows for mods
  ├─ ui/       pages of settings in the game's own options screen (button "Enhancements"), made of copies of its buttons and sliders; how to add one: ui/ui.h
  └─ ../mods/  what is built with it: each a folder with `mod.toml` and `init.lua`
 ```

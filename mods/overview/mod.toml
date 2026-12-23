@@ -1,0 +1,21 @@
+[mod]
+name = "Overview"
+version = "1.0"
+description = "One key shows your offices, goods, ships, routes and towns in one window."
+
+[loader]
+api = "1.1"
+
+[config.key]
+type = "string"
+default = "o"
+values = ["o", "i", "u", "f9", "f10", "f11", "insert"]
+labels = ["O", "I", "U", "F9", "F10", "F11", "Insert"]
+label = "Key"
+description = "Opens and closes the overview."
+
+[config.everything]
+type = "bool"
+default = false
+label = "Show everything"
+description = "Also stock and prices of towns where you have neither an office nor a ship. The game itself does not show them."

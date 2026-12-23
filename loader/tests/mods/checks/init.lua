@@ -110,6 +110,9 @@ hook.typed(C.t_nothing, 'void __cdecl (void)', { pre = function() error('on purp
 C.t_nothing(); C.t_nothing()
 
 is('no game', mod.game.running(), false); is('no screen', mod.game.top(), nil); is('no notice', mod.ui.notice('x'), false)
+raises('a window without content', mod.ui.window, { title = 'x' })
+local win = mod.ui.window { title = 'x', content = function() error('asked without a game') end }
+is('no window', win:open(), false); is('it is closed', win:is_open(), false)
 is('a key', mod.input.key('W'), 87); is('a named key', mod.input.key('pause'), 19); is('key up', mod.input.down('f12'), false); raises('no such key', mod.input.key, 'any')
 
 mod.main(function() mod.log('main at frame', mod.frame()) mod.main(function() mod.log('main again at frame', mod.frame()) end) end)
