@@ -1,0 +1,54 @@
+# The mod loader (loader/, and mods/ built with it): build, test without the game, pack (loader/tools/pack.py), keep the zip as the run's artifact.
+# No release is made here.  The job `nightly` publishes a rolling pre-release, and only when the repository variable OPENMARE_NIGHTLY is `on`
+# (Settings -> Secrets and variables -> Actions -> Variables).
+name: loader
+on:
+  push:
+    branches: [master]
+    paths: ["loader/**", "mods/**", "flake.nix", "flake.lock", "kb/names.tsv", "kb/this.tsv", "kb/types.h", "kb/layout.tsv", ".github/workflows/loader.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: loader-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - name: Build winmm.dll
+        run: nix develop .#loader --command make -C loader -j4
+      - name: Test the mod host without the game (under wine)
+        timeout-minutes: 15
+        run: nix shell --inputs-from . nixpkgs#wine --command nix develop .#loader --command python3 loader/tests/run.py
+      - name: Pack (the check against the original game is skipped here; there is no game)
+        run: nix develop .#loader --command python3 loader/tools/pack.py --nightly
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openmare-mod-loader
+          path: build/loader/openmare-mod-loader-*.zip
+          if-no-files-found: error
+  nightly:
+    needs: build
+    if: vars.OPENMARE_NIGHTLY == 'on' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: openmare-mod-loader
+          path: dist
+      - name: Replace the pre-release "nightly"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh release delete nightly --yes --cleanup-tag 2>/dev/null || true
+          gh release create nightly dist/openmare-mod-loader-*.zip --prerelease --latest=false --target "$GITHUB_SHA" \
+            --title "Nightly (${GITHUB_SHA::8})" \
+            --notes "The mod loader as it is on master, built automatically from $GITHUB_SHA. Not tested by hand. Unzip into the folder with Patrician3.exe; openmare/README.txt says the rest."
