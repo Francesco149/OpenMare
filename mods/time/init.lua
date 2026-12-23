@@ -56,7 +56,7 @@ end
 local K = mod.input.key
 local STEP = { [K '+'] = 1, [K 'keypad+'] = 1, [K '-'] = -1, [K 'keypad-'] = -1 }
 mod.input.on_key(function(key, again)                           -- true: the game does not see the key
-  if mod.input.typing() or not ours() then return end
+  if mod.input.typing() and key ~= K 'pause' or not ours() then return end     -- the Pause key is no letter: the original takes it even then
   if key == K(cfg.get('key')) and cfg.get('pause') then
     if again then return true end
     if paused then go_on() notice('The game goes on') else pause() end
