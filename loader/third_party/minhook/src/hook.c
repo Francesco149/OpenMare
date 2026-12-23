@@ -260,9 +260,57 @@ static VOID ProcessThreadIPs(HANDLE hThread, UINT pos, UINT action)
 }
 
 //-------------------------------------------------------------------------
+// OpenMare: the threads of this process only. The snapshot below lists those of the whole machine,
+// which takes 45 ms on an ordinary Windows 11, once for each hook.
+typedef LONG (NTAPI *NTGETNEXTTHREAD)(HANDLE, HANDLE, ACCESS_MASK, ULONG, ULONG, PHANDLE);
+static BOOL EnumerateOwnThreads(PFROZEN_THREADS pThreads)
+{
+    NTGETNEXTTHREAD next = (NTGETNEXTTHREAD)(void *)GetProcAddress(GetModuleHandleA("ntdll.dll"), "NtGetNextThread");
+    HANDLE hThread = NULL, hNext = NULL;
+    LONG status = -1;
+
+    if (next == NULL)
+        return FALSE;
+
+    while ((status = next(GetCurrentProcess(), hThread, THREAD_QUERY_LIMITED_INFORMATION, 0, 0, &hNext)) >= 0)
+    {
+        DWORD id = GetThreadId(hNext);
+        if (hThread != NULL)
+            CloseHandle(hThread);
+        hThread = hNext;
+        if (id == 0 || id == GetCurrentThreadId())
+            continue;
+        if (pThreads->size >= pThreads->capacity)
+        {
+            UINT    capacity = pThreads->capacity ? pThreads->capacity * 2 : INITIAL_THREAD_CAPACITY;
+            LPDWORD p = pThreads->pItems ? (LPDWORD)HeapReAlloc(g_hHeap, 0, pThreads->pItems, capacity * sizeof(DWORD))
+                                         : (LPDWORD)HeapAlloc(g_hHeap, 0, capacity * sizeof(DWORD));
+            if (p == NULL)
+                break;
+            pThreads->pItems = p;
+            pThreads->capacity = capacity;
+        }
+        pThreads->pItems[pThreads->size++] = id;
+    }
+    if (hThread != NULL)
+        CloseHandle(hThread);
+    if (status == (LONG)0x8000001A) // STATUS_NO_MORE_ENTRIES
+        return TRUE;
+
+    if (pThreads->pItems != NULL)
+        HeapFree(g_hHeap, 0, pThreads->pItems);
+    pThreads->pItems = NULL;
+    pThreads->capacity = pThreads->size = 0;
+    return FALSE;
+}
+
+//-------------------------------------------------------------------------
 static BOOL EnumerateThreads(PFROZEN_THREADS pThreads)
 {
     BOOL succeeded = FALSE;
+
+    if (EnumerateOwnThreads(pThreads))
+        return TRUE;
 
     HANDLE hSnapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
     if (hSnapshot != INVALID_HANDLE_VALUE)
