@@ -4776,7 +4776,7 @@
 ["55e620", "creature_soldier_spawn_with", 672, "emitted", "e2824f1f724f", "93", "never", "", "clean", "pass", "", "nd"],
 ["55e8c0", "creature_soldier_update_with", 5419, "emitted", "55cda618c7f3", "93", "", "", "", "", "", "nd"],
 ["55ffc0", "creature_soldier_on_sequence_end", 42, "emitted", "5b36893c3ccb", "93", "clean", "", "clean", "pass", "", "nd"],
-["55fff0", "creature_soldier_step_to_cell", 1887, "emitted", "6e9f93419c73", "10", "", "", "", "", "", "nd"],
+["55fff0", "creature_soldier_step_to_cell", 1887, "emitted", "45dfdd4e8681", "10", "", "", "", "", "", "nd"],
 ["560750", "creature_soldier_head_for_cell", 256, "emitted", "aef956a7c6f8", "82", "", "", "", "", "", "nd"],
 ["560850", "creature_soldier_can_enter_cell", 243, "emitted", "95a1c2ed95d1", "10", "", "", "clean", "pass", "", "ndt"],
 ["560970", "creature_soldier_shoot_from_wall", 594, "emitted", "9454c2aa82d1", "6", "", "", "clean", "pass", "", "nd"],

@@ -48,6 +48,8 @@ FIXES = {
                     f_514b5f0(a1);
                 }
                 return 1;""")]),
+    0x55fff0: ("56071c, 560723: the whole dwords of the cell go to creature_soldier_head_for_cell (kb/protos.tsv); the tree cut them to 16 bits for its own prototype", [
+        (r"head_for_cell\(\(int32_t\)this, v47, v48, a2\)", "head_for_cell((int32_t)this, fr0.v58, fr0.v59, a2)")]),
     0x45a6b0: ("`mov eax, [esp+1Ch]; and eax, 0FFFFh` (45ae62, 45ae93): the order gets the ship's 16 bits; the tree lost the cut, and the variable's "
                "upper half is that of a pointer", [
         (r"= fr0\.v53 \| 0xffffffff00000000ull", "= (uint16_t)fr0.v53 | 0xffffffff00000000ull", 2)]),

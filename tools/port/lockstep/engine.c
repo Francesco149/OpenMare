@@ -432,6 +432,7 @@ static void h_block(uc_engine *u, u64 a64, u32 size, void *d)
     u32 a = (u32)a64;
     if (++nblk > budget) { stopr = ST_BUDGET; uc_emu_stop(u); return; }
     if (a - STUB < 0x1000) return;
+    if (!side && a - PORT_LO < p2n) { stopr = ST_FAULT; stoppc = a; out.fk = 1002; uc_emu_stop(u); return; }        /* retail called a pointer that happens to lie in the port */
     if (side == 0) {
         if (a - TEXT_LO < TEXT_HI - TEXT_LO) {
             if (infn(a)) {
@@ -483,7 +484,7 @@ static void sync_cmp(Ev *e, int k)
     for (int i = 0; i < nwl && !mm.kind; i++) if (hsadd(wl[i])) {
         Sh *s = shget(wl[i], 0); u32 r = s ? s->v : init_dword(wl[i]), p = rd32(wl[i]);
         if (s && s->undef) continue;
-        if (cmpmode == 2) { if (!eqv(r, p)) stray = 1; continue; }
+        if (cmpmode == 2) { if (!s && !eqv(r, p)) stray = 1; continue; }
         if (!eqv(r, p)) { setmm(kind, k, wl[i], r, p, "[%08x] retail %08x port %08x (written by the port only)", wl[i], r, p); mm.ppc = wlpc[i]; if (s) mm.rpc = s->pc; }
     }
     nwl = 0;
@@ -1277,7 +1278,7 @@ static int unloop(Input *i)
     for (; r == ST_BUDGET && steps < 40 && nunl < 4000; steps++) {
         struct { int k; u32 at, len; Tn a, b; u32 va, vb; u8 sz, op; Src src[10]; } c[8]; int nc = 0;
         for (int k = 0; k < nin; k++) if (streak[k].len > 7 && !streak[k].fp && streak[k].a.n + streak[k].b.n) {
-            int p = nc < 8 ? nc++ : 7; if (p == 7 && nc == 8 && c[7].len >= streak[k].len && c[7].len) continue;
+            int full = nc == 8, p = full ? 7 : nc++; if (full && c[7].len >= streak[k].len) continue;
             while (p > 0 && c[p - 1].len < streak[k].len) { if (p < 8) c[p] = c[p - 1]; p--; }
             c[p].k = k; c[p].at = streak[k].at; c[p].len = streak[k].len; c[p].a = streak[k].a; c[p].b = streak[k].b; c[p].va = streak[k].va; c[p].vb = streak[k].vb; c[p].sz = streak[k].sz; c[p].op = streak[k].op;
             for (int z = 0; z < c[p].a.n; z++) c[p].src[z] = src[c[p].a.s[z]]; for (int z = 0; z < c[p].b.n; z++) c[p].src[5 + z] = src[c[p].b.s[z]];
