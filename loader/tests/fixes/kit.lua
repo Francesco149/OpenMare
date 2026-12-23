@@ -4,6 +4,7 @@ ffi, bit, mem = require 'ffi', require 'bit', mod.mem
 pcall(ffi.cdef, 'void *__stdcall VirtualAlloc(void *at, uint32_t size, uint32_t type, uint32_t protect);')
 fixes = package.loaded['openmare.fixes']
 ships, world = mod.sym.ptr 'g_ships', mod.sym.ptr 'g_game_world'
+if world.towns == nil then return 'no game is loaded' end
 local function le(v) v = v % 2 ^ 32 return string.char(v % 256, math.floor(v / 256) % 256, math.floor(v / 65536) % 256, math.floor(v / 16777216)) end
 local ORDER = { 'eax', 'ecx', 'edx', 'ebx', 'ebp', 'esi', 'edi' }
 local LOAD, STORE = { '\161', '\139\13', '\139\21', '\139\29', '\139\45', '\139\53', '\139\61' }, { '\163', '\137\13', '\137\21', '\137\29', '\137\45', '\137\53', '\137\61' }
@@ -33,5 +34,12 @@ function both(name, f, crash)                                   -- "off / on"; w
   if not crash then fixes.set(name, false) off = tostring(f()) end
   fixes.set(name, true) local on = tostring(f())
   return off .. ' / ' .. on
+end
+function merchant(i) return ffi.cast('merchant_t *', mod.sym.call('merchant_at', 'uint32_t __thiscall (void *, int32_t)')(world, i)) end
+me = mem.read_u32(0x6dfc14)                                      -- the player's number
+function keep(...)                                              -- keep(p, n, p2, n2, ..) remembers bytes of the game -> a function that puts them back
+  local t, kept = { ... }, {}
+  for i = 1, #t, 2 do kept[i] = ffi.string(ffi.cast('uint8_t *', t[i]), t[i + 1]) end
+  return function(...) for i = 1, #t, 2 do ffi.copy(ffi.cast('uint8_t *', t[i]), kept[i], t[i + 1]) end return ... end
 end
 return 'ready'

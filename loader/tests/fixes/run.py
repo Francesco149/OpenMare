@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """run.py [--crash] [NAME ..]: the fixes of mods/fixes in the running game, each without and with it (cases.lua).  First, with a game of its own:
   ml.py start gog --mods 'mods/fixes' --ini 'dev.server=on'; ml.py do 'click 501 483; wait 4; click 1104 931; wait 14'
+  (with --screen 1920x1080: 'click 780 505; wait 5; click 1478 1012')
 --crash NAME: runs a case marked ! without its fix; the game must die or hang (then: ml.py stop, start)."""
 import os
 import re

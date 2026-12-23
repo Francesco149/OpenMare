@@ -153,6 +153,7 @@ P.beggars = {
 
 P.new_town = {
   { at = 0x532ff1, old = '83 e9 03', new = '83 e9 04' },
+  { at = 0x533011, old = '81 0e 20 00 04 00', new = '81 0e 00 00 02 00' },       -- whale oil: the bit that town_new_setup knows for it
 }
 
 P.hull_sides = {
@@ -194,6 +195,124 @@ P.winter_storms = {
   { at = 0x4e45a8, old = '81 fd e0 27 67 00', new = '81 fd 28 28 67 00' },
   { at = 0x4e4430, old = '0f 8c 82 01 00 00', new = '0f 8c 6f 01 00 00' },
   { at = 0x4e4460, old = '0f 8d 52 01 00 00', new = '0f 8d 3f 01 00 00' },
+}
+
+-- The number of the merchant, not that of his ship
+P.town_pirates = {
+  { at = 0x4dff97, old = '88 5e 16 66 8b 90 5e 01 00 00', code = [[
+    8a 4c 24 18              ; mov cl, [esp+0x18]
+    88 4e 16                 ; mov [esi+0x16], cl
+    66 8b 90 5e 01 00 00     ; mov dx, [eax+0x15e]
+    e9 @4dffa1               ; jmp 0x4dffa1
+  ]] },
+}
+
+-- "Was any good worth a letter" is kept for all goods, in a variable that this stage does not use
+P.seized = {
+  { at = 0x4e0243, old = '0f 9d c2 01 3c 01 c7 00 00 00 00 00', code = [[
+    0f 9d c2                 ; setge dl
+    85 ed                    ; test ebp, ebp
+    74 04                    ; je 1f
+    0b 54 24 14              ; or edx, [esp+0x14]
+    89 54 24 14              ; 1: mov [esp+0x14], edx
+    01 3c 01                 ; add [ecx+eax], edi
+    c7 00 00 00 00 00        ; mov dword ptr [eax], 0
+    e9 @4e024f               ; jmp 0x4e024f
+  ]] },
+}
+
+P.convoy_thanks = {
+  { at = 0x50a859, old = '89 7c 24 10', new = '90 90 90 90' },   -- the count of ships begins anew for each guest -> it goes on
+}
+
+-- Nothing left after scaling: go on with 0 to the loop that adds barrel by barrel
+P.buy_max = {
+  { at = 0x52f4c6, old = '8b 44 24 30 8b 4c 24 34 5f 5e', new = '33 c0 8b 54 24 30 33 db eb e2' },
+}
+
+-- The flags of the town (+0x2c8), not a word of the table of sites
+P.icebergs = {
+  { at = 0x45958d, old = '66 8b b0 bc db 6d 00', code = [[
+    69 f2 f8 09 00 00        ; imul esi, edx, 0x9f8
+    03 35 08 e5 6d 00        ; add esi, ds:[0x6de508]
+    8b b6 c8 02 00 00        ; mov esi, [esi+0x2c8]
+    e9 @459594               ; jmp 0x459594
+  ]] },
+}
+P.frozen_ports = {
+  { at = 0x45be0b, old = '33 d2 8a 90 b8 e4 6d 00 8b c2 8d 0c 40 8d 14 88 33 c0 66 8b 04 95 bc db 6d 00',
+    new = '69 c0 f8 09 00 00 8b 15 08 e5 6d 00 8b 84 02 c8 02 00 00 90 90 90 90 90 90 90' },
+  { at = 0x45beb3, old = '66 8b 98 bc db 6d 00', code = [[
+    69 de f8 09 00 00        ; imul ebx, esi, 0x9f8
+    03 1d 08 e5 6d 00        ; add ebx, ds:[0x6de508]
+    8b 9b c8 02 00 00        ; mov ebx, [ebx+0x2c8]
+    e9 @45beba               ; jmp 0x45beba
+  ]] },
+}
+
+P.spring_storms = {                                              -- day < 144, for which eax still has the day; the float is dropped
+  { at = 0x4e3f96, old = 'd9 5c 24 18 f6 44 24 18 f0 74', new = 'dd d8 3d 90 00 00 00 90 90 72' },
+}
+
+P.export_tax = {
+  { at = 0x4e0606, old = '8d 0c 80 c1 e1 06 2b c8 8d 14 4b 8d 0c 80 c1 e1 06 2b c8 89 54 24 30 8d 04 cd 84 07 00 00',
+    new = '89 da 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 89 54 24 30 b8 84 07 00 00 90 90' },           -- begin with town 0
+  { at = 0x4e0699, old = '8b 44 24 2c 8b 15 b0 e4 6d 00', code = [[
+    81 44 24 30 7e 02 00 00  ; add dword ptr [esp+0x30], 0x27e
+    81 44 24 34 f8 09 00 00  ; add dword ptr [esp+0x34], 0x9f8
+    8b 44 24 2c              ; mov eax, [esp+0x2c]
+    8b 15 b0 e4 6d 00        ; mov edx, ds:[0x6de4b0]
+    e9 @4e06a3               ; jmp 0x4e06a3
+  ]] },
+}
+
+-- A citizen's number is 0xff - his place, as in the mayor's byte
+P.alderman_rank = {
+  { at = 0x529f6a, old = '33 d2 8a 15 2d e5 6d 00 3b d0 75 09', code = [[
+    0f b6 15 2d e5 6d 00     ; movzx edx, byte ptr ds:[0x6de52d]
+    66 3b 15 aa e4 6d 00     ; cmp dx, ds:[0x6de4aa]
+    72 0e                    ; jb 1f
+    f7 d2                    ; not edx
+    83 e2 03                 ; and edx, 3
+    39 c2                    ; cmp edx, eax
+    75 05                    ; jne 1f
+    e9 @529f76               ; jmp 0x529f76
+    e9 @529f7f               ; 1: jmp 0x529f7f
+  ]] },
+  { at = 0x529133, old = '33 d2 8a 15 2d e5 6d 00 3b d1 75 0a', code = [[
+    0f b6 15 2d e5 6d 00     ; movzx edx, byte ptr ds:[0x6de52d]
+    66 3b 15 aa e4 6d 00     ; cmp dx, ds:[0x6de4aa]
+    72 0e                    ; jb 1f
+    f7 d2                    ; not edx
+    83 e2 03                 ; and edx, 3
+    39 ca                    ; cmp edx, ecx
+    75 05                    ; jne 1f
+    e9 @52913f               ; jmp 0x52913f
+    e9 @529149               ; 1: jmp 0x529149
+  ]] },
+}
+
+-- The purchase is judged with the goods already gone, as for a single ship
+P.convoy_repute = {
+  { at = 0x539649, old = 'e8 f2 f1 fb ff', code = [[
+    8b 44 24 30              ; mov eax, [esp+0x30]
+    29 30                    ; sub [eax], esi
+    e8 @4f8840               ; call 0x4f8840
+    8b 44 24 1c              ; mov eax, [esp+0x1c]
+    01 30                    ; add [eax], esi
+    e9 @53964e               ; jmp 0x53964e
+  ]] },
+}
+
+-- The price is asked with the goods still there
+P.ai_pays = {
+  { at = 0x519ade, old = 'e8 4d 49 01 00', code = [[
+    89 c3                    ; mov ebx, eax
+    01 2b                    ; add [ebx], ebp
+    e8 @52e430               ; call 0x52e430
+    29 2b                    ; sub [ebx], ebp
+    e9 @519ae3               ; jmp 0x519ae3
+  ]] },
 }
 
 P.shading = {
