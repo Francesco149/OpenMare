@@ -17,12 +17,19 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SITE = ROOT / "site"
 GH = "https://github.com/Francesco149/OpenMare"
-PAGES = [("index", "Status"), ("play", "Recordings"), ("hidden", "Hidden things"), ("quirks", "Quirks"), ("method", "Method"), ("games", "Test games"), ("code", "Engine map")]
+
+# ===== DOWNLOAD SWITCH (mod loader) ==========================================================
+# None: "in testing, no download yet".  On the day of the first release put the link to the zip
+# here: the top of modern.html and the row on the start page follow.  (Then add a line to news.tsv.)
+LOADER_DOWNLOAD = None
+# =============================================================================================
+PAGES = [("index", "Status"), ("modern", "Modern PC"), ("play", "Recordings"), ("hidden", "Hidden things"), ("quirks", "Quirks"), ("method", "Method"), ("games", "Test games"), ("code", "Engine map")]
 E = html.escape
 
 
@@ -191,6 +198,39 @@ def quirk_table(qs):
     return "\n".join(out) + "</table>"
 
 
+def loader_state():
+    """what the pages say about the mod loader's download: see DOWNLOAD SWITCH"""
+    if LOADER_DOWNLOAD:
+        return {"loader_box": f'<div class="note"><b><a href="{E(LOADER_DOWNLOAD)}">Download the mod loader</a></b> (zip). An early version: unzip into the folder of your own game.</div>',
+                "loader_class": "g", "loader_state": "download",
+                "loader_how": 'An early version of a mod loader for your own GOG or Steam copy: <a href="modern.html">download and what it does</a>.'}
+    return {"loader_box": '<div class="note"><b>In testing. There is no download yet</b>, and no date for one. This page says what is being tested.</div>',
+            "loader_class": "y", "loader_state": "in testing",
+            "loader_how": 'A mod loader for your own GOG or Steam copy. No download yet: <a href="modern.html">what it does</a>.'}
+
+
+def fix_lists(qs):
+    """the switches of mods/fixes, in the words of the mod itself"""
+    cfg = tomllib.loads((ROOT / "mods" / "fixes" / "mod.toml").read_text(encoding="utf-8"))["config"]
+    by = {q["n"]: q for q in qs}
+    on, off = [], []
+    for s in cfg.values():
+        num = int(re.search(r"#(\d+)$", s["description"])[1])
+        text = re.sub(r"\s*(Changes no rule\.|Differs from the original\.)?\s*#\d+$", "", s["description"])
+        link = f'<a href="{GH}/blob/master/docs/findings/engine-quirks.md#{anchor(by[num])}">#{num}</a>' if num in by else f"#{num}"
+        (on if s["default"] else off).append((E(s["label"]), E(text), link))
+    table = lambda r: '<table class="d">' + "".join(f'<tr><td style="width:30%"><b>{a}</b></td><td>{b}</td><td class="n">{c}</td></tr>' for a, b, c in r) + "</table>"
+    short = "<ul>" + "".join(f"<li><b>{a}</b> ({c}): {b}</li>" for a, b, c in off) + "</ul>"
+    return {"nfix": str(len(on) + len(off)), "nfix_on": str(len(on)), "nfix_off": str(len(off)), "fixes_on": table(on), "fixes_off": short}
+
+
+def shot(m):
+    """a picture of its own line or cell; `large` names a bigger one it links to"""
+    f = m["file"]
+    return (f'<div class="fig shot" style="max-width:{m["width"]}px"><a href="media/{E(m.get("large", f))}"><img src="media/{E(f)}" alt="{E(re.sub("[*`]", "", m["caption"]))}" loading="lazy"></a>'
+            f'{md(m["caption"])}</div>')
+
+
 def anchor(q):
     s = f'{q["n"]}. {q["title"]}'.lower()
     return re.sub(r"[^\w\- ]", "", s).replace(" ", "-")
@@ -256,18 +296,21 @@ def page(key, title, body, v, media):
     body = re.sub(r"<h2([^>]*)>([^<])([^<]*)</h2>", lambda m: f'<h2{m[1]}><span class="i">{m[2]}</span>{m[3]}</h2>', body)
     main, _, side = body.partition("<!--side-->")
     ban = ' style="background-image:url(media/banner.jpg)"' if media and (media / "banner.jpg").exists() else ""
-    desc = "A new engine for Patrician III (2003), translated to C from the machine code and compared with the original function by function."
+    modern = key == "modern"
+    sub = "Patrician III: Rise of the Hanse (Ascaron, 2003)<br>" + ("your own copy, on a modern PC" if modern else "running on a new engine, checked against the old one")
+    badge = "NO GAME FILE<br>CHANGED" if modern else "ORIGINAL CODE<br>0 BYTES RUN"
+    desc = "A mod loader, in testing, that plays your own copy of Patrician III on a modern PC: any screen size, zoom, a real pause, mended crashes." if modern else "A new engine for Patrician III (2003), translated to C from the machine code and compared with the original function by function."
     card = f'<meta property="og:image" content="https://francesco149.github.io/OpenMare/media/card.jpg">' if media and (media / "card.jpg").exists() else ""
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{E(title)} - OpenMare, the Patrician III engine in C</title><meta name="description" content="{desc}">
 <meta property="og:title" content="OpenMare: {E(title)}"><meta property="og:description" content="{desc}">{card}
 <link rel="stylesheet" href="style.css"><link rel="icon" href="icon.png"></head><body>
-<div id="page"><div id="banner"{ban}><div class="t"><span class="i">O</span>penMare</div><div class="s">Patrician III: Rise of the Hanse (Ascaron, 2003)<br>running on a new engine, checked against the old one</div></div>
+<div id="page"><div id="banner"{ban}><div class="t"><span class="i">O</span>penMare</div><div class="s">{sub}</div></div>
 <table id="cols"><tr><td class="nav"><div class="box menu"><h4>Contents</h4><div>{menu}</div></div>
 <div class="box"><h4>Elsewhere</h4><div class="small"><a href="{GH}">Source code</a><br><a href="{GH}/blob/master/README.md">Read me</a><br><a href="{GH}/blob/master/docs/STATUS.md">Raw status</a><br><a href="{GH}/blob/master/docs/findings/INDEX.md">Findings</a><br><a href="{GH}/blob/master/docs/reference/game-guide.md">Game guide</a><br><a href="{GH}/blob/master/docs/PROGRESS.md">Work log</a><br><a href="https://p3modding.github.io/">P3Modding wiki</a><br><a href="https://www.gog.com/en/game/patrician_3">Buy the game (GOG)</a></div></div>
 <div class="box"><h4>In figures</h4><div class="small">{v["figures"]}</div></div>
-<div class="b88"><span style="background:#8a1c10;color:#f5cf62">ORIGINAL CODE<br>0 BYTES RUN</span><span style="background:#1d3a5f;color:#fff">BEST VIEWED IN<br>1280 x 1024</span><span style="background:#2f4a1a;color:#e8f2c8">MIT<br>LICENSE</span><span style="background:#efe5cb;color:#1f140a">BRING YOUR<br>OWN COPY</span></div></td>
+<div class="b88"><span style="background:#8a1c10;color:#f5cf62">{badge}</span><span style="background:#1d3a5f;color:#fff">BEST VIEWED IN<br>1280 x 1024</span><span style="background:#2f4a1a;color:#e8f2c8">MIT<br>LICENSE</span><span style="background:#efe5cb;color:#1f140a">BRING YOUR<br>OWN COPY</span></div></td>
 <td class="main">{main}</td>{'<td class="side">' + side + "</td>" if side.strip() else ""}</tr></table>
 <div id="foot">Built {v["built"]} from commit <a href="{GH}/commit/{v["commit"]}">{v["commit"]}</a>. OpenMare is free software (MIT) by volunteers and contains nothing of the game. Pictures show the game itself: Patrician III is the property of its
 owners, who have nothing to do with this project.</div></div></body></html>
@@ -291,6 +334,8 @@ def build(out, media):
     v["figures"] = '<table class="kv">' + "".join(f"<tr><td>{a}</td><td>{b}</td></tr>" for a, b in (
         ("engine functions", v["fns"]), ("translated", v["translated"]), ("machine code", v["kb"] + " KB"), ("equal beside<br>the original", v["clean"]), ("different", v["diverged"]), ("test games", v["games"]),
         ("game time", v["hours"] + " h"), ("known quirks", v["quirks"]))) + "</table>"
+    v.update(loader_state())
+    v.update(fix_lists(qs))
     dll = {"sgl": "ddraw_Dll.dll (renderer)", "archiver": "Archiver.dll", "aim": "AIM.dll (images)", "vto": "Vto.dll (video)"}
     v["dlls"] = "".join(f'<tr><td>{name}</td><td class="n">{n(other[k][0])}</td><td class="n">{other[k][1] / 1000:.0f}</td><td class="n">{n(other[k][2])}</td><td class="n">{n(other[k][4])}</td><td class="n">{n(other[k][5])}</td></tr>' for k, name in dll.items() if k in other)
     v["news"] = '<ul class="log">' + "".join(f'<li><b>{r["date"]}</b>{md(r["text"])}</li>' for r in tsv(SITE / "news.tsv")) + "</ul>"
@@ -315,6 +360,7 @@ def build(out, media):
         body = re.sub(r"\{\{still:([^}]+)\}\}", lambda m: figure(by[m[1]], (320, 256), True) if m[1] in by else "", body)
         for _ in range(2):                      # a value may name another one
             body = re.sub(r"\{\{(\w+)\}\}", lambda m: v[m[1]], body)
+        body = re.sub(r"\{\{shot:([^}]+)\}\}", lambda m: shot(by[m[1]]) if m[1] in by else "", body)
         body = re.sub(r"\{\{plate:([^}|]+)(?:\|(\d+))?\}\}", lambda m: plate(by[m[1]], m[2]) if m[1] in by else "", body)
         (out / f"{key}.html").write_text(page(key, title, body, v, media), encoding="utf-8")
     left = [p.name for p in out.glob("*.html") if "{{" in p.read_text(encoding="utf-8")]

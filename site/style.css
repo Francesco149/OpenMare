@@ -39,6 +39,7 @@ table.kv{width:100%}table.kv td{padding:1px 0;vertical-align:top;border-bottom:1
 .bar{display:block;width:90px;height:9px;background:#e6d9b2;border:1px solid #a08650;font-size:0}.bar i{display:inline-block;height:9px;background:#5f7f2c}.bar i.b{background:#b9c98a}
 .note{border:1px solid #a3190f;background:#fbeadb;padding:5px 8px;margin:0 0 9px}
 .plate{float:right;margin:0 0 8px 10px}
+.shot{margin:0 auto 9px}table.gal .shot{margin:0}
 .fig{border:1px solid #8c6a34;background:#f7f0dc;padding:4px;font-size:10px;line-height:1.4}
 .fig img,.fig video{display:block;width:100%;height:auto;margin-bottom:3px;background:#1a0d04}
 table.gal{width:100%;table-layout:fixed;margin:0 0 8px}table.gal td{padding:0 6px 8px 0;vertical-align:top}table.gal td:last-child{padding-right:0}

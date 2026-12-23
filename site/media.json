@@ -205,5 +205,79 @@
   "scenario": "",
   "width": 260,
   "caption": "The three test ships, on a colour of ours"
+ },
+ {
+   "file": "loader/original-1280x1024.jpg",
+   "kind": "plate",
+   "scenario": "",
+   "width": 550,
+   "caption": "**The original**, 1280 x 1024: its largest screen. July 1345."
+ },
+ {
+   "file": "loader/town-wide-thumb.jpg",
+   "kind": "plate",
+   "scenario": "",
+   "width": 825,
+   "caption": "**With the loader**, 1920 x 1080: more town, the frame rebuilt for the width. November 1345.",
+   "large": "loader/town-wide.jpg"
+ },
+ {
+   "file": "loader/town-half-thumb.jpg",
+   "kind": "plate",
+   "scenario": "",
+   "width": 400,
+   "caption": "Mouse wheel out, to half: town, walls and country.",
+   "large": "loader/town-half.jpg"
+ },
+ {
+   "file": "loader/town-double-thumb.jpg",
+   "kind": "plate",
+   "scenario": "",
+   "width": 400,
+   "caption": "Mouse wheel in, to twice: the interface keeps its size.",
+   "large": "loader/town-double.jpg"
+ },
+ {
+   "file": "loader/letters-before-after.png",
+   "kind": "plate",
+   "scenario": "",
+   "width": 520,
+   "caption": "A letter on a large monitor, enlarged here. **Above** the original's letters, **below** the loader's."
+ },
+ {
+   "file": "loader/table-before-after.jpg",
+   "kind": "plate",
+   "scenario": "",
+   "width": 825,
+   "caption": "The market hall's stock. **Left** the original's letters, **right** the loader's."
+ },
+ {
+   "file": "loader/news-lines.jpg",
+   "kind": "plate",
+   "scenario": "",
+   "width": 825,
+   "caption": "The two upper corners: the pirate who has struck again and the tax bills are lines of text, and the game goes on."
+ },
+ {
+   "file": "loader/overview-thumb.jpg",
+   "kind": "plate",
+   "scenario": "",
+   "width": 825,
+   "caption": "The overview window (**O**) over the town, here the offices.",
+   "large": "loader/overview.jpg"
+ },
+ {
+   "file": "loader/statistics.jpg",
+   "kind": "plate",
+   "scenario": "",
+   "width": 825,
+   "caption": "The statistics button for competition, second page: number of workers, sailors, ships, business, houses, social standing."
+ },
+ {
+   "file": "loader/settings.jpg",
+   "kind": "plate",
+   "scenario": "",
+   "width": 640,
+   "caption": "The settings are pages in the game's own options screen."
  }
 ]

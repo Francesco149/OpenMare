@@ -1,0 +1,104 @@
+<h2>Patrician III on a modern PC</h2>
+{{loader_box}}
+<p>The <b>OpenMare mod loader</b> is one file, <code>winmm.dll</code>, and one folder, <code>openmare</code>, that you put next to your own <code>Patrician3.exe</code> (GOG or Steam, English). No file of the game is changed: delete the two and it is gone.
+Your saves stay readable by the original.</p>
+<p class="small dim">This is not the <a href="index.html">new engine</a> of the other pages. Here your original game runs, and the loader gives it a new picture, comforts and mended mistakes.</p>
+
+<h2>2003 and with the loader</h2>
+<table class="d"><tr><th style="width:22%">what</th><th style="width:33%">the original</th><th>with the loader</th></tr>
+<tr><td><b>Screen size</b></td><td>800 x 600, 1024 x 768, 1280 x 1024</td><td>Your monitor's, widescreen too, with the frame rebuilt for it. The game draws up to 2684 x 1842; on larger monitors the picture is enlarged (on 4K: 1920 x 1080, twice as large).</td></tr>
+<tr><td><b>Full screen, window</b></td><td>Full screen that switches the monitor's mode</td><td>Borderless full screen or a window, <b>Alt+Enter</b> between them. Alt+Tab. No wrapper needed.</td></tr>
+<tr><td><b>Pictures a second</b></td><td>50</td><td>As many as your monitor shows (up to 360). The world runs no faster.</td></tr>
+<tr><td><b>Scrolling in town</b></td><td>Jumps from cell to cell</td><td>Glides by single pixels, same speed. Harbour and sea battles too.</td></tr>
+<tr><td><b>Zoom</b></td><td>none</td><td>Mouse wheel over the town: up to 3 times closer, down to half. Names and interface keep their size. Not on the sea map.</td></tr>
+<tr><td><b>Letters on large monitors</b></td><td>Enlarged with the picture, ragged</td><td>Drawn again 2 to 4 times as large, sharp. Same place, same line breaks.</td></tr>
+<tr><td><b>Pause</b></td><td>Only slows time down</td><td>The world stops. You can still look around, trade and give orders.</td></tr>
+<tr><td><b>Speeds</b></td><td>5: from 120 to 20 seconds a day</td><td>14: from 240 seconds a day down to 1.</td></tr>
+<tr><td><b>Moving the view</b></td><td>Arrow keys, screen edges</td><td>Also W A S D and dragging with the middle button. The speed can be set.</td></tr>
+<tr><td><b>Autosave</b></td><td>One file, again and again</td><td>Five files in turn. If you like, one more each month and on leaving a town.</td></tr>
+<tr><td><b>News</b></td><td>A window with a film stops the game</td><td>"X has struck again" is a line of text (if you like, all such news). Good news of one kind shares one line and one sound.</td></tr>
+<tr><td><b>Your company at a glance</b></td><td>Office by office, ship by ship</td><td>Press <b>O</b>: offices, goods, ships, routes and towns in one window.</td></tr>
+<tr><td><b>Statistics</b></td><td>Nine finished pages that no button opens</td><td>A second click on town data, town comparison or competition shows them.</td></tr>
+<tr><td><b>Crashes</b></td><td>Six known crashes and one freeze</td><td>Mended. So are some wrong figures.</td></tr>
+<tr><td><b>Settings</b></td><td>The options screen</td><td>The same screen, with a new button <b>Enhancements</b>. Every part can be switched off.</td></tr>
+</table>
+
+<h2>Keys</h2>
+<table class="d"><tr><th style="width:30%">key or mouse</th><th>does</th></tr>
+<tr><td><b>Alt+Enter</b></td><td>borderless full screen or window</td></tr>
+<tr><td><b>Mouse wheel</b></td><td>town closer or farther; <b>Ctrl+0</b>: as it was</td></tr>
+<tr><td><b>O</b></td><td>overview of the company</td></tr>
+<tr><td><b>Pause</b></td><td>stop the world (can be set to P or Space)</td></tr>
+<tr><td><b>+</b> and <b>-</b></td><td>faster and slower</td></tr>
+<tr><td><b>W A S D</b>, middle button</td><td>move the view</td></tr>
+<tr><td>any key in a film</td><td>ends it; <b>Esc</b> ends all of them</td></tr>
+</table>
+
+<h2>Pictures</h2>
+<p>Click a picture to see it larger. Both of these are Lübeck in the same year, drawn at the same scale: first the largest screen the original knows, then a 1920 x 1080 monitor with the loader.</p>
+{{shot:loader/original-1280x1024.jpg}}
+{{shot:loader/town-wide-thumb.jpg}}
+<h3>Zoom</h3>
+<table class="gal"><tr><td>{{shot:loader/town-half-thumb.jpg}}</td><td>{{shot:loader/town-double-thumb.jpg}}</td></tr></table>
+<h3>Letters</h3>
+{{shot:loader/letters-before-after.png}}
+{{shot:loader/table-before-after.jpg}}
+<h3>News as lines</h3>
+{{shot:loader/news-lines.jpg}}
+<h3>Overview, statistics, settings</h3>
+{{shot:loader/overview-thumb.jpg}}
+{{shot:loader/statistics.jpg}}
+{{shot:loader/settings.jpg}}
+
+<h2>Mistakes of the original: {{nfix}} switches</h2>
+<p>Each mistake has its own switch in the game's options. The numbers lead to the <a href="quirks.html">list of quirks</a>.</p>
+<h3>On: crashes, freezes, wrong figures ({{nfix_on}})</h3>
+{{fixes_on}}
+<h3>Off unless you want them: these change how the game plays ({{nfix_off}})</h3>
+<div class="small">{{fixes_off}}</div>
+
+<h2>How it is tested</h2>
+<ul>
+<li><b>Off means original.</b> All 123 recorded games were played with the loader inside and everything switched off: same random numbers, same pictures, same files as without it (two words of the game's state differ, both explained).</li>
+<li><b>The picture from the graphics card</b> must equal the original's own, pixel by pixel. On an RTX 5060: 1.7 billion pixels of random drawing, 0 wrong; some 40,000 pictures of the running game compared, 0 differ. While you play it goes on comparing about once a second, and on a difference shows the original's picture.</li>
+<li><b>Long play:</b> an hour each in the GOG and the Steam edition at a day a second (ten years), with all mods, under wine: no fault, and memory grew only with the world.</li>
+<li><b>Windows 11:</b> 144 of 144 pictures a second at 1920 x 1080 while scrolling, on a desktop that nobody looks at.</li>
+<li><b>Each fix</b> is tried in a situation set up for it, without and with.</li>
+</ul>
+<h3>Not tested yet</h3>
+<table class="d"><tr><th style="width:42%">what</th><th>state</th></tr>
+<tr><td>A person playing with the loader on a real screen</td><td class="y">not yet: how it looks and feels is unjudged</td></tr>
+<tr><td>Graphics cards of AMD and Intel</td><td class="y">not tried</td></tr>
+<tr><td>A real 4K or ultrawide monitor</td><td class="y">sizes tried under wine only</td></tr>
+<tr><td>Steam's own wrapped exe on Windows, with Steam running</td><td class="y">not tried; its unwrapped copy runs under wine</td></tr>
+<tr><td>Steam Deck, Proton</td><td class="y">not tried (wine works)</td></tr>
+<tr><td>Network games with pause, speeds, news lines, statistics</td><td class="y">not tried</td></tr>
+<tr><td>Other mods' real files beside it</td><td class="y">tried with stand-ins</td></tr>
+<tr><td>Zoom on the sea map</td><td class="r">not built</td></tr>
+<tr><td>Ripples on the water while zoomed</td><td class="r">missing</td></tr>
+</table>
+
+<h2>Questions and answers</h2>
+<h3>Which edition do I need?</h3>
+<p>The English game from GOG or from Steam: inside they are the same program. In a version it does not know, a patched exe included, the loader does nothing and says so. To get the original exe back: Steam "Verify integrity of game files", GOG "Verify / Repair".</p>
+<h3>Where does it go?</h3>
+<p>Into the folder that has <code>Patrician3.exe</code>. GOG Galaxy: settings button, Manage installation, Show folder (usually <code>C:\GOG Games\Patrician 3</code>). Steam: right-click the game, Manage, Browse local files. Then start the game as you always do.</p>
+<h3>Anything to undo first?</h3>
+<p>Switch off Windows compatibility mode (right-click <code>Patrician3.exe</code>, Properties, Compatibility). Old helpers for this game, dgVoodoo or DxWnd, are not needed. GOG's own <code>ddraw.dll</code> stays where it is.</p>
+<h3>Does it work with other mods?</h3>
+<p>No, one or the other: they change the same things. If the loader finds another <code>winmm.dll</code>, a <code>version.dll</code> or a replaced <code>ddraw_Dll.dll</code>, it stays off, tells you once, and the game starts with the other mod.</p>
+<h3>What is <code>winmm.dll</code>? My antivirus may not like it.</h3>
+<p>Windows has a file of this name for sound and timers. The game asks for it, and Windows looks in the game's folder first: so ours is started, and passes every call on to the real one. Many fixes for old games start this way, and a virus scanner can be suspicious of an unknown, unsigned one.
+All of its source is open, and GitHub builds the download from it (<a href="{{gh}}/tree/master/loader">loader/</a>).</p>
+<h3>How do I remove it?</h3>
+<p>Delete <code>winmm.dll</code> and the folder <code>openmare</code>. That is all. Saves made with it open in the original.</p>
+<h3>Something is wrong. Where is the log?</h3>
+<p><code>openmare\openmare.log</code>, and <code>openmare.previous.log</code> for the start before. If the game's folder cannot be written to: <code>%LOCALAPPDATA%\OpenMare</code>. The loader writes no names of people or folders into it; read it before you send it if you use mods, which can write there too.
+Reports go <a href="{{gh}}/issues">here</a>, with the log and "GOG" or "Steam".</p>
+<h3>Linux?</h3>
+<p>Put this into the game's launch options in Steam:</p>
+<pre class="art">WINEDLLOVERRIDES="winmm=n,b" %command%</pre>
+<h3>Can I write mods for it?</h3>
+<p>Yes, in Lua or C, with the names of the whole engine: <a href="{{gh}}/blob/master/loader/docs/mods.md">manual for mod authors</a>. A mod is a program: install only those whose author you trust.</p>
+<h3>Is the source there?</h3>
+<p>All of it: <a href="{{gh}}/tree/master/loader">loader/</a>, the <a href="{{gh}}/tree/master/mods">mods</a> that come with it, and <a href="{{gh}}/blob/master/docs/findings/fixes.md">how each mistake is mended</a>.</p>
