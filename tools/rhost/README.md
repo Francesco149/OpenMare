@@ -230,6 +230,9 @@ A batch ends with its client on every host, however the client dies:
 (`rh_snap.c`), `--live PORT` serves `rd` (`rh_live.c`, `tools/drive/`). The main-loop coroutine (`rhost.c`, every run) gives
 the host the boundaries between main_loop_body calls, nested modal loops included.
 
+`--game-size WxH`: the game's 1280x1024 mode becomes W x H (`rh_gamesize.c`, `docs/findings/screen-modes.md`); above 1920x1080 only with `--own-ddraw`
+(the wrapper's memory region is too small). `rd` takes it as `RD_EXTRA="--game-size 1920x1080 --own-ddraw"`.
+
 `--own-ddraw` (implies `--headless`): rhost's own DirectDraw and an emulation of the wrapper's window layer instead of
 GOG's wrapper (`rh_ddraw.c`; same rng / frames / fb, state_sem differs by host artifacts:
 `docs/findings/in-process-retail-host.md` §4). `--ddraw-census` (wrapper runs): the wrapper's COM calls,

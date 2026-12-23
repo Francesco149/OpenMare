@@ -632,7 +632,7 @@ def session_args(rundir_win, trace_win=None, until=None, idle=1800, keep_trace=F
             a += ["--live-until", str(until)]
         if keep_trace:
             a += ["--live-keep-trace"]
-    return a
+    return a + shlex.split(os.environ.get("RD_EXTRA", ""))      # raw rhost arguments, e.g. --game-size 1920x1080
 
 
 def spawn_live(tag, movie, upto=None, idle=1800, wait=300, host=None, src_trace=None, keep_trace=False):
@@ -932,7 +932,7 @@ class Run:
 
     def screen(self):
         w, h = self.ev("u32(%d)" % VA_SCREEN_W, "u32(%d)" % VA_SCREEN_H)
-        return (w, h) if w in (800, 1024, 1280) and h in (600, 768, 1024) else (1280, 1024)
+        return (w, h) if (w in (800, 1024, 1280) and h in (600, 768, 1024)) or f"--game-size {w}x{h}" in os.environ.get("RD_EXTRA", "") else (1280, 1024)
 
     def ev(self, *exprs):
         return eval_exprs(self.attach(), self.vars, list(exprs))
