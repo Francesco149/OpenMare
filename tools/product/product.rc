@@ -1,0 +1,3 @@
+/* product.rc — the program's own icon (tools/product/icon, drawn for this project).  No version block: its fixed text is the same in every program, the original's
+ * libraries included, and prove_no_retail_code.py allows no shared run of 40 bytes. */
+1 ICON "icon/icon.ico"

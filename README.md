@@ -20,12 +20,12 @@ checks that at every start ([how](docs/standalone.md)). The aim is the same game
 | run beside the original on the same data in recorded games, always equal | 4,632 of 7,232 (81.6 % of the code); 0 differ |
 | equal to the original's machine code in an emulator, on made-up data | 7,209 of 7,222 |
 | recorded games used as tests: same frames, random numbers and pixels as the original | 123 |
-| functions with a name and an explanation in `kb/` | 5,861 of 7,232 (90.3 % of the code) |
+| functions with a name and an explanation in `kb/` | 5,863 of 7,232 (90.3 % of the code) |
 <!-- STATUS:END -->
 
 **Not done yet**
 
-- **Hours of play by people.** It ran under wine, for half an hour beside the original and in network games against it. On Windows 11 the first real session is only starting.
+- **Many hours of play by many people.** The first session on Windows 11 found nothing wrong; before that it ran under wine, for half an hour beside the original and in network games against it. A whole campaign has not been played by hand.
 - **There is no download.** The C is generated from *your* copy of the game, and it is not published. Building it takes the English GOG version, IDA Pro with its x86
   decompiler, a Windows machine for IDA and a Linux one for the rest ([steps](docs/plans/mass-port.md#commands)). The steps have not been tried on a fresh machine by anybody else.
 - **One edition only:** GOG, English. The C still uses the original's addresses, so it is a 32-bit Windows program. 64-bit and Linux versions are later work.

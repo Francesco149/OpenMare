@@ -18,8 +18,8 @@
 | passes in the emulator (lockstep) | 7209 | 2,229,640 | 99.1 % |
 | mismatches in the emulator | 8 | 15,554 | 0.7 % |
 | unsupported by the emulator | 5 | 3,625 | 0.2 % |
-| named in kb/ | 5861 | 2,032,101 | 90.3 % |
-| with a doc line | 5861 | 2,032,101 | 90.3 % |
+| named in kb/ | 5863 | 2,032,239 | 90.3 % |
+| with a doc line | 5863 | 2,032,239 | 90.3 % |
 | `this` typed | 1952 | 774,341 | 34.4 % |
 
 Coverage did not trap 849 of these functions (they are newer than its list): they count as not reached.
@@ -42,7 +42,7 @@ Counts of functions; KB = code bytes / 1000.
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | ui_player_list | 6 | 54 | 54 | 0 | 45 | 46 | 46 | 0 | 46 | 54 | 51 | 51 | 35 |
 | engine_options | 2 | 17 | 17 | 0 | 9 | 9 | 9 | 0 | 12 | 17 | 12 | 12 | 0 |
-| ui_autotrade_window | 24 | 42 | 42 | 0 | 20 | 21 | 21 | 0 | 21 | 42 | 22 | 22 | 9 |
+| ui_autotrade_window | 24 | 42 | 42 | 0 | 20 | 21 | 21 | 0 | 21 | 42 | 24 | 24 | 9 |
 | ui_letter_settings | 5 | 16 | 16 | 0 | 13 | 12 | 12 | 0 | 13 | 16 | 14 | 14 | 0 |
 | ui_goods_chart | 3 | 40 | 40 | 0 | 26 | 26 | 26 | 0 | 31 | 40 | 38 | 38 | 6 |
 | ui_citizen_stats | 3 | 19 | 19 | 0 | 12 | 13 | 13 | 0 | 13 | 19 | 18 | 18 | 9 |
@@ -105,7 +105,7 @@ Counts of functions; KB = code bytes / 1000.
 | chronicle | 7 | 35 | 35 | 0 | 22 | 22 | 22 | 0 | 23 | 35 | 19 | 19 | 21 |
 | sched | 13 | 45 | 45 | 0 | 37 | 37 | 37 | 0 | 38 | 45 | 36 | 36 | 35 |
 | sched_events_town | 18 | 27 | 27 | 0 | 20 | 20 | 20 | 0 | 20 | 27 | 24 | 24 | 6 |
-| sched_events_siege | 20 | 20 | 20 | 0 | 15 | 15 | 15 | 0 | 16 | 20 | 18 | 18 | 2 |
+| sched_events_offence | 20 | 20 | 20 | 0 | 15 | 15 | 15 | 0 | 16 | 20 | 18 | 18 | 2 |
 | sched_events_merchant | 33 | 32 | 32 | 0 | 29 | 28 | 28 | 0 | 31 | 32 | 31 | 31 | 6 |
 | mission_script | 24 | 1 | 1 | 0 | 1 | 1 | 1 | 0 | 1 | 1 | 1 | 1 | 0 |
 | sched_chain | 3 | 44 | 44 | 0 | 28 | 28 | 28 | 0 | 29 | 44 | 15 | 15 | 22 |

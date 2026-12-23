@@ -180,6 +180,12 @@ static FARPROC WINAPI my_GetProcAddress(HMODULE h, LPCSTR n)
 static HRSRC WINAPI my_FindResourceA(HMODULE h, LPCSTR n, LPCSTR t) { return FindResourceA(RES(h), n, t); }
 static HGLOBAL WINAPI my_LoadResource(HMODULE h, HRSRC r) { return LoadResource(RES(h), r); }
 static DWORD WINAPI my_SizeofResource(HMODULE h, HRSRC r) { return SizeofResource(RES(h), r); }
+/* the game's window gets the icon of this program, not the one in the original's resources */
+static HICON WINAPI my_LoadIconA(HINSTANCE h, LPCSTR n)
+{
+    if (U32(h) != EXE->base) return LoadIconA(h, n);
+    return LoadImageA(GetModuleHandleA(NULL), MAKEINTRESOURCEA(1), IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_SHARED);
+}
 static LPSTR WINAPI my_GetCommandLineA(void) { return g_cmdline; }
 static LPTOP_LEVEL_EXCEPTION_FILTER WINAPI my_SetUnhandledExceptionFilter(LPTOP_LEVEL_EXCEPTION_FILTER f) { (void)f; return NULL; }     /* ours names the place */
 static int WINAPI my_MessageBoxA(HWND w, LPCSTR t, LPCSTR c, UINT f)
@@ -193,7 +199,7 @@ static const struct { const char *name; void *fn; } OURS[] = {
     { "GetModuleHandleA", my_GetModuleHandleA }, { "GetModuleFileNameA", my_GetModuleFileNameA },
     { "FindResourceA", my_FindResourceA }, { "LoadResource", my_LoadResource }, { "SizeofResource", my_SizeofResource },
     { "GetCommandLineA", my_GetCommandLineA }, { "SetUnhandledExceptionFilter", my_SetUnhandledExceptionFilter },
-    { "MessageBoxA", my_MessageBoxA }, { "ExitProcess", my_ExitProcess },
+    { "MessageBoxA", my_MessageBoxA }, { "ExitProcess", my_ExitProcess }, { "LoadIconA", my_LoadIconA },
 };
 static const struct { const char *name; void *fn; } WRAPPERS[] = {      /* what the wrapper asks about "the main module" */
     { "GetModuleHandleA", my_GetModuleHandleA }, { "GetModuleHandleW", my_GetModuleHandleW },

@@ -153,7 +153,8 @@ def build_product(p3o, t0):
     for src, obj in list(zip([f"{P}/{n}.c" for n in PRODUCT], objs)) + [(f"{B}/product_gen.c", objs[-1])]:
         subprocess.run([CC, *flags, "-c", "-o", obj, src], check=True)
     subprocess.run([CC, "-c", "-o", f"{B}/product_syms.o", f"{B}/product_syms.s"], check=True)
-    objs = [objs[1], objs[0], *objs[2:]] + p3o + [f"{B}/port_eh.o"] + [f"{B}/product_syms.o"]         # map.o first: its hole heads .bss
+    subprocess.run([CC.replace("gcc", "windres"), "-I", P, "-o", f"{B}/product_res.o", f"{P}/product.rc"], check=True)          # our icon
+    objs = [objs[1], objs[0], *objs[2:]] + p3o + [f"{B}/port_eh.o", f"{B}/product_syms.o", f"{B}/product_res.o"]         # map.o first: its hole heads .bss
     open(f"{B}/product.rsp", "w").write("\n".join([shlex.quote(o) for o in objs] + [f"-Wl,--defsym,__rt_{va:08x}=_rhp_{s}" for va, s in sorted(asseg.items()) if va in used]) + "\n")
     exe = f"{B}/openmare-standalone.exe"
     subprocess.run([CC, *PRODUCT_LDF, "-o", exe + ".dbg", f"@{B}/product.rsp", *LIBS], check=True)
