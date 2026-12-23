@@ -29,7 +29,8 @@ static void begin(const char *how)
     om_strings_init();
     om_frame_init();
     om_pace_init();
-    if (!g_host && others != OM_NO_DISPLAY) om_display_init();     /* a host has a screen of its own .. */
+    if (g_host) om_mirror_host();                       /* a host has a screen of its own (but for a test of the mirror, [dev] mirror = on) .. */
+    else if (others != OM_NO_DISPLAY) om_display_init();
     if (!g_host || om_get_int("dev", "host-ui", 0)) om_ui_init();        /* .. and compares pictures with the original's */
     if (g_host && om_get_int("dev", "host-scroll", 0)) dp_scroll_set("smooth");     /* on a cell the pictures must be the original's: the recorded games compare them */
     om_host_init();

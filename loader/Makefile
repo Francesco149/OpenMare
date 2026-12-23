@@ -52,7 +52,13 @@ $(B)/native-hello/native-hello.dll: examples/native-hello/native-hello.c host/op
 	@mkdir -p $(dir $@)
 	cp examples/native-hello/mod.toml $(dir $@)
 	$(CC) -O2 $(WARN) -shared -static-libgcc -s -Ihost -o $@ $<
+# do the shaders draw what they should on this machine's Direct3D?  tests/shader_check.cpp; the SGL's formulas in C come from the port
+shader-check: $(B)/shader_check.exe
+$(B)/shader_check.exe: tests/shader_check.cpp tests/mirror_check.h display/mirror_card.cpp display/mirror.h display/shaders.h $(wildcard ../src/p3/manual/sgl_*)
+	@mkdir -p $(OBJ)/check
+	for f in blit stretch fill; do $(CC) -std=gnu11 -O2 -fno-strict-aliasing -w -c -o $(OBJ)/check/$$f.o ../src/p3/manual/sgl_$$f.c || exit 1; done
+	$(CXX) -std=c++17 -O2 -static -s -Icore -Idisplay -Wl,--no-insert-timestamp -o $@ tests/shader_check.cpp $(OBJ)/check/blit.o $(OBJ)/check/stretch.o $(OBJ)/check/fill.o -luuid
 clean:
 	rm -rf $(B)
 -include $(O:.o=.d)
-.PHONY: all examples clean
+.PHONY: all examples shader-check clean

@@ -67,6 +67,7 @@ int  om_pace_set(const char *fps);                      /* a new value of the se
 
 /* ---- the big parts, each started once after the core, before WinMain ---- */
 void om_display_init(void);                             /* display/ */
+void om_mirror_host(void);                              /* display/mirror.c, in a host */
 void om_host_init(void);                                /* host/ */
 void om_ui_init(void);                                  /* ui/: settings in the game's options screen, interface in ui/ui.h */
 

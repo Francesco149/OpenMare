@@ -7,6 +7,9 @@ statistics, menus, loading) were drawn again by Direct3D 11 and compared with th
 counts often; the rare rest (blend by a mask, stretched blend, add of 32 bits) uses the same formulas and was not seen in a listed recording.
 The one part a shader cannot repeat is the ripples (read from the surface being written); at scale 1 they are uploaded. Not measured: time on a real graphics card (everything ran on software Direct3D under wine).
 
+**State (2026-12-23): the mirror at scale 1 is in the loader**, `[display] renderer = mirror | check`, off by default: [`loader/docs/display.md`](../../loader/docs/display.md) "The mirror". All 45 entries are proven equal, stretched, smooth and
+multiplied (quirk 119) ones included. The prototype below stays as the census tool (`record.c`).
+
 ## How the prototype draws
 A **compute shader** (feature level 11.0) walks, for each pixel, through the list of calls that touch its tile of 16 x 16, in the game's order, with the SGL's own integer formulas (`mirror.hlsl`, 60 lines of arithmetic).
 
@@ -69,7 +72,8 @@ The sea map already moves by whole pixels.
 | 4. World in its own target; zoom in, then out | the wheel zooms the town, then the sea map |
 | 5. Larger pictures: tool, folder, buildings first | the town in fine detail |
 
-Step 2 is the large one: the hooks and the shader exist as tests; stream, cache by notices, check and way back do not.
+Step 2, first half done. For scale N: `mirror_card.cpp` multiplies rectangles, lines and target sizes (the packets stay as they are), the shader divides positions by N; the targets then need N x N the room and may no longer fit into one buffer of
+128 MB (screen and scratch target can become buffers of their own); clip rectangles of one blit that follow each other are one blit; font atlases are found by the texture at `+0x1c` of the six fonts.
 
 ## Looked at and left
 | instead | why not |

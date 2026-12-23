@@ -50,11 +50,12 @@ static HMODULE WINAPI my_LoadLibraryA(LPCSTR name)
     }
     dp_window_imports(exe);
     dp_window_imports(m);
+    dp_mirror_sgl(m);
     om_log("display: the renderer is loaded, %d of its 3 ways to DirectDraw lead here", n);
     return m;
 }
 
-static const char *const mode[] = { "borderless", "window", NULL }, *const filter[] = { "sharp", "integer", "smooth", NULL }, *const pointer[] = { "game", "system", NULL };
+static const char *const mode[] = { "borderless", "window", NULL }, *const filter[] = { "sharp", "integer", "smooth", NULL }, *const pointer[] = { "game", "system", NULL }, *const renderer[] = { "original", "mirror", "check", NULL };
 
 static int heard(const char *key, const char *v)        /* a new value from the options screen: 1 = it acts already */
 {
@@ -94,6 +95,7 @@ void om_display_init(void)
     dp.filter = choice("filter", "sharp", filter);
     dp.pointer = choice("pointer", "system", pointer);
     dp.gdi = choice("driver", "d3d11", driver);
+    dp.renderer = dp.gdi ? ORIGINAL : choice("renderer", "original", renderer);
     dp.vsync = om_get_int("display", "vsync", 1);
     dp.confine = om_get_int("display", "confine", 1);
     dp.monitor = om_get_int("display", "monitor", 0);

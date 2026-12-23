@@ -1,0 +1,382 @@
+/* mirror_card.cpp: draws the packets of mirror.c with Direct3D 11 (mirror.hlsl), on the thread that owns the device.
+ *
+ * Calls are collected into lists, one per tile of 16 x 16 pixels, until a surface is read that one of them has drawn into (or the other way round): then
+ * one dispatch draws them all.  Every buffer has a fixed size; a full one only means a dispatch more.  tests/shader_check.cpp uses this file too.
+ *
+ * For scale N: rectangles, lines and the sizes of the targets times N here, `n * step` over N in the shader; packets and mirror.c stay as they are. */
+#include "om.h"
+#include "mirror.h"
+#include <d3d11.h>
+#include <stdlib.h>
+#include "shaders.h"
+
+struct Op { uint32_t kind, fetch, src, pitch; int32_t rect[4], at[2], step[2]; uint32_t colour, key, palette, mask; int32_t last[2]; uint32_t unused[2]; };
+struct Tile { uint32_t target, pitch; int32_t x, y, w, h; uint32_t first, count; };
+enum { KEY, BLEND, COPY, ADD, ADD_COLOUR, MUL, MUL_COLOUR, MUL2, TINT, FILL, FILL_ADD, FILL_MUL };                     /* as in mirror.hlsl */
+enum { PIXELS, INDEXED, MASKED, TARGET, SMOOTH, SMOOTH_TARGET, SWAPPED };
+enum { LINE = 1, STEEP = 2, UP = 4, DIAGONAL = 8 };
+
+enum { MAX_OPS = 8192, MAX_TILES = 65536, MAX_LINKS = 1 << 18, MAX_AREAS = 32 };       /* MAX_TILES: also what one dispatch can have (65,535) and two of the largest screens */
+struct slot { uint32_t head, tail, count; };
+struct link { uint32_t op, next; };
+struct area { uint32_t at, w, h, first; int written, read; };                            /* a target since the last dispatch; its tiles begin at g.slot[first] */
+struct work { Op op[MAX_OPS]; slot tile_slot[MAX_TILES]; link node[MAX_LINKS + 1]; Tile tile[MAX_TILES]; uint32_t list[MAX_LINKS]; };
+static work *g; static uint32_t g_ops, g_links, g_slots; static area g_area[MAX_AREAS]; static int g_areas; static uint32_t g_flushes;
+static m_begin g_begin;
+card_state card;
+
+static ID3D11Device *dev; static ID3D11DeviceContext *ctx;
+static ID3D11Buffer *b_ops, *b_tiles, *b_lists, *b_store, *b_targets, *b_result, *b_back, *b_const;
+static ID3D11ShaderResourceView *v_in[4], *v_picture; static ID3D11UnorderedAccessView *u_targets, *u_result, *u_picture;
+static ID3D11ComputeShader *cs_draw, *cs_show, *cs_check; static ID3D11Texture2D *t_picture;
+static HRESULT g_hr;                                    /* the first failure since the packet began */
+
+template <class T> static void drop(T *&p) { if (p) { p->Release(); p = NULL; } }
+static int low(int a, int b) { return a < b ? a : b; }
+static int high(int a, int b) { return a > b ? a : b; }
+static ID3D11Buffer *buffer(uint32_t bytes, UINT bind, UINT misc, UINT stride)
+{
+    D3D11_BUFFER_DESC d = { bytes, D3D11_USAGE_DEFAULT, bind, 0, misc, stride };
+    ID3D11Buffer *b = NULL;
+    if (!bind) d.Usage = D3D11_USAGE_STAGING, d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    HRESULT hr = dev->CreateBuffer(&d, NULL, &b);
+    if (FAILED(hr) && !FAILED(g_hr)) g_hr = hr;
+    return b;
+}
+static void put(ID3D11Buffer *b, uint32_t at, const void *p, uint32_t n)
+{
+    D3D11_BOX x = { at, 0, 0, at + n, 1, 1 };
+    ctx->UpdateSubresource(b, 0, &x, p, 0, 0);
+    card.bytes += n;
+}
+static void targets(uint32_t pixels)                    /* room for so many */
+{
+    D3D11_UNORDERED_ACCESS_VIEW_DESC u = {}; u.ViewDimension = D3D11_UAV_DIMENSION_BUFFER; u.Buffer.NumElements = pixels;
+    drop(u_targets); drop(b_targets);
+    b_targets = buffer(pixels * 4, D3D11_BIND_UNORDERED_ACCESS, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, 4);
+    if (b_targets) { HRESULT hr = dev->CreateUnorderedAccessView(b_targets, &u, &u_targets); if (FAILED(hr)) g_hr = hr; }
+}
+
+void card_close(void)
+{
+    drop(u_picture); drop(v_picture); drop(t_picture); drop(u_targets); drop(u_result);
+    for (auto &v : v_in) drop(v);
+    drop(cs_draw); drop(cs_show); drop(cs_check);
+    drop(b_ops); drop(b_tiles); drop(b_lists); drop(b_store); drop(b_targets); drop(b_result); drop(b_back); drop(b_const);
+    if (g) VirtualFree(g, 0, MEM_RELEASE);
+    g = NULL; dev = NULL; ctx = NULL; g_begin = {}; card.serial = 0; card.w = card.h = 0;
+    g_ops = g_links = g_slots = 0; g_areas = 0;
+}
+const char *card_open(ID3D11Device *d, ID3D11DeviceContext *c)
+{
+    if (d->GetFeatureLevel() < D3D_FEATURE_LEVEL_11_0) return "the graphics card has no level 11.0";
+    dev = d; ctx = c; g_hr = S_OK;
+    g = (work *)VirtualAlloc(NULL, sizeof *g, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    if (!g) return "no memory";
+    if (FAILED(d->CreateComputeShader(draw_code, sizeof draw_code, NULL, &cs_draw)) || FAILED(d->CreateComputeShader(show_code, sizeof show_code, NULL, &cs_show)) ||
+        FAILED(d->CreateComputeShader(check_code, sizeof check_code, NULL, &cs_check))) return "the shaders are not taken";
+    const UINT in = D3D11_BIND_SHADER_RESOURCE, rows = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
+    b_ops = buffer(sizeof g->op, in, rows, sizeof(Op)); b_tiles = buffer(sizeof g->tile, in, rows, sizeof(Tile)); b_lists = buffer(sizeof g->list, in, rows, 4);
+    b_store = buffer(M_STORE_BYTES, in, D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS, 0);
+    b_result = buffer(32, D3D11_BIND_UNORDERED_ACCESS, rows, 4); b_back = buffer(32, 0, 0, 0); b_const = buffer(16, D3D11_BIND_CONSTANT_BUFFER, 0, 0);
+    if (FAILED(g_hr)) return "no room for the buffers";
+    D3D11_SHADER_RESOURCE_VIEW_DESC s = {};
+    s.Format = DXGI_FORMAT_R32_TYPELESS; s.ViewDimension = D3D11_SRV_DIMENSION_BUFFEREX; s.BufferEx.NumElements = M_STORE_BYTES / 4; s.BufferEx.Flags = D3D11_BUFFEREX_SRV_FLAG_RAW;
+    if (FAILED(d->CreateShaderResourceView(b_ops, NULL, &v_in[0])) || FAILED(d->CreateShaderResourceView(b_tiles, NULL, &v_in[1])) || FAILED(d->CreateShaderResourceView(b_lists, NULL, &v_in[2])) ||
+        FAILED(d->CreateShaderResourceView(b_store, &s, &v_in[3])) || FAILED(d->CreateUnorderedAccessView(b_result, NULL, &u_result))) return "no views of the buffers";
+    return NULL;
+}
+ID3D11ShaderResourceView *card_picture(void) { return v_picture; }
+
+/* ---- the lists ---- */
+static void flush(void)
+{
+    uint32_t tiles = 0, lists = 0;
+    if (g_ops) for (int k = 0; k < g_areas; k++) {
+        const area &a = g_area[k]; const uint32_t across = (a.w + 15) / 16, n = across * ((a.h + 15) / 16);
+        for (uint32_t i = 0; i < n; i++) {
+            const slot &s = g->tile_slot[a.first + i];
+            if (!s.count) continue;
+            g->tile[tiles++] = { a.at, a.w, int(i % across * 16), int(i / across * 16), int(a.w), int(a.h), lists, s.count };
+            for (uint32_t j = s.head; j; j = g->node[j].next) g->list[lists++] = g->node[j].op;
+        }
+    }
+    if (tiles) {
+        put(b_ops, 0, g->op, g_ops * sizeof(Op)); put(b_tiles, 0, g->tile, tiles * sizeof(Tile)); put(b_lists, 0, g->list, lists * 4);
+        ID3D11UnorderedAccessView *none = NULL;
+        ctx->CSSetShader(cs_draw, NULL, 0); ctx->CSSetShaderResources(0, 4, v_in); ctx->CSSetUnorderedAccessViews(0, 1, &u_targets, NULL);
+        ctx->Dispatch(tiles, 1, 1);
+        ctx->CSSetUnorderedAccessViews(0, 1, &none, NULL);
+        card.dispatches++;
+    }
+    g_ops = g_links = g_slots = 0; g_areas = 0; g_flushes++;
+}
+static area *open_area(uint32_t at, uint32_t w, uint32_t h)     /* h = 0: only to be read.  NULL = no room: flush, and ask again */
+{
+    area *a = NULL;
+    for (int i = 0; i < g_areas; i++) if (g_area[i].at == at) a = &g_area[i];
+    if (a && a->w != w) return NULL;
+    if (a && a->h >= h) return a;
+    const uint32_t n = ((w + 15) / 16) * ((h + 15) / 16);
+    if ((a && a->written) || (!a && g_areas == MAX_AREAS) || g_slots + n >= MAX_TILES) return NULL;
+    if (!a) a = &g_area[g_areas++], a->read = a->written = 0;
+    a->at = at; a->w = w; a->h = h; a->first = g_slots;
+    memset(g->tile_slot + g_slots, 0, n * sizeof(slot));
+    g_slots += n;
+    return a;
+}
+static area *open_or_flush(uint32_t at, uint32_t w, uint32_t h) { area *a = open_area(at, w, h); if (!a) { flush(); a = open_area(at, w, h); } return a; }
+static void enter(const area *a, int x, int y, int covers)
+{
+    slot *s = &g->tile_slot[a->first + y * ((a->w + 15) / 16) + x];
+    const uint32_t n = ++g_links;
+    g->node[n] = { g_ops, 0 };
+    if (covers || !s->count) *s = { n, n, 1 };           /* nothing below it can be seen */
+    else g->node[s->tail].next = n, s->tail = n, s->count++;
+}
+static int cut(Op *o, const m_call &c)                  /* to the target; 0 = nothing left */
+{
+    o->rect[2] = low(o->rect[2], c.dst_w); o->rect[3] = low(o->rect[3], c.dst_h);
+    return o->rect[0] >= 0 && o->rect[1] >= 0 && o->rect[0] < o->rect[2] && o->rect[1] < o->rect[3];
+}
+/* source: the target it reads, or NULL */
+static void draw(const m_call &c, Op &o, const m_call *source)
+{
+    if (!cut(&o, c)) return;
+    const int x0 = o.rect[0] >> 4, y0 = o.rect[1] >> 4, x1 = (o.rect[2] - 1) >> 4, y1 = (o.rect[3] - 1) >> 4;
+    if (g_ops == MAX_OPS || g_links + (x1 - x0 + 1) * (y1 - y0 + 1) > MAX_LINKS) flush();
+    area *from = NULL, *to = NULL;
+    for (int k = 0; ; k++) {
+        const uint32_t before = g_flushes;
+        if (source) from = open_or_flush(source->src, source->src_w, 0);
+        to = open_or_flush(c.dst, c.dst_w, c.dst_h);
+        if (!to || (source && !from) || (source && from == to) || k == 3) { card.skipped++; return; }
+        if (before != g_flushes) continue;              /* `from` is gone */
+        if (!to->read && !(from && from->written)) break;
+        flush();
+    }
+    if (from) from->read = 1;
+    to->written = 1;
+    const int whole = (o.kind == COPY && o.fetch != SMOOTH && o.fetch != SMOOTH_TARGET) || (o.kind == FILL && !(o.fetch & LINE) && o.colour >> 24 == 255);
+    for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++)
+        enter(to, x, y, whole && x * 16 >= o.rect[0] && y * 16 >= o.rect[1] && x * 16 + 16 <= o.rect[2] && y * 16 + 16 <= o.rect[3]);
+    g->op[g_ops++] = o;
+}
+
+/* ---- lines: where they begin and how they go on is set_up_line of src/p3/manual/sgl_fill.c ---- */
+static const uint32_t HALF = 0x80000000u;
+static uint32_t steps_to(uint32_t minor, uint32_t rounding, uint32_t step) { return step ? uint32_t(((uint64_t)minor << 32 | rounding) / step) : 0; }
+static void line(const m_call &c, Op &o)
+{
+    int x0 = c.sx, y0 = c.sy, x1 = c.sw, y1 = c.sh;
+    if (x0 > x1) { int t = x0; x0 = x1; x1 = t; t = y0; y0 = y1; y1 = t; }
+    const int up = y0 > y1, dx = x1 - x0, dy = up ? y0 - y1 : y1 - y0, steep = dy > dx, diagonal = dx == dy, main = steep ? dy : dx, minor = steep ? dx : dy;
+    const uint32_t step = diagonal ? 0 : uint32_t(((uint64_t)minor << 32) / main);
+    int skip = 0, aside = 0, stop = 0; uint32_t fraction = 0;
+    if (c.clip) {
+        const int right = c.cx + c.cw - 1, bottom = c.cy + c.ch - 1;
+        const int begin_x = c.cx - x0, begin_y = up ? y0 - bottom : c.cy - y0, end_x = x1 - right, end_y = up ? c.cy - y1 : y1 - bottom;
+        if (begin_x > dx || end_x > dx || begin_y > dy || end_y > dy) return;
+        const int begin_main = steep ? begin_y : begin_x, begin_minor = steep ? begin_x : begin_y, end_main = steep ? end_y : end_x, end_minor = steep ? end_x : end_y;
+        if (diagonal) skip = aside = high(high(begin_x, begin_y), 0), stop = high(high(end_x, end_y), 0);
+        else {
+            auto go = [&](int n) { const uint64_t moved = (uint64_t)uint32_t(n) * step + HALF; fraction = uint32_t(moved); skip = n; aside = int(moved >> 32); };
+            fraction = HALF;
+            if (!(steep && up) && begin_main > 0) go(begin_main);
+            if (begin_minor > aside) go(steps_to(uint32_t(begin_minor) - 1, HALF, step) + 1);
+            if (steep && up && begin_main > skip) go(begin_main);
+            if (end_minor > 0) stop = main - int(steps_to(uint32_t(minor - end_minor), HALF - 1, step));
+            stop = high(stop, end_main);
+        }
+    }
+    const int count = main - skip - stop + 1;
+    if (count <= 0) return;
+    const int x = x0 + (steep ? aside : skip), y = up ? y0 - (steep ? skip : aside) : y0 + (steep ? skip : aside);
+    o.at[0] = x; o.at[1] = y; o.step[0] = int(step); o.src = fraction;
+    o.fetch = LINE | (steep ? STEEP : 0) | (up ? UP : 0) | (diagonal ? DIAGONAL : 0);
+    /* in pieces of 16 steps, so that a sloped line does not fill the lists of every tile of its rectangle */
+    o.pitch = count;
+    for (int n = 0; n < count; n += 16) {
+        const int last = low(n + 15, count - 1), a = diagonal ? n : int(((uint64_t)uint32_t(n) * step + fraction) >> 32), b = diagonal ? last : int(((uint64_t)uint32_t(last) * step + fraction) >> 32);
+        const int l = x + (steep ? a : n), r = x + (steep ? b : last), t = steep ? n : a, u = steep ? last : b;
+        o.rect[0] = l; o.rect[2] = r + 1; o.rect[1] = up ? y - u : y + t; o.rect[3] = (up ? y - t : y + u) + 1;
+        if (o.rect[0] < 0) o.rect[0] = 0;
+        if (o.rect[1] < 0) o.rect[1] = 0;
+        draw(c, o, NULL);
+    }
+}
+
+/* ---- a call of the SGL ---- */
+static void copy(uint32_t src, int src_w, const m_call &to, int sx, int sy, int dx, int dy, int w, int h)      /* from one target to another */
+{
+    m_call c = to; Op o = {};
+    c.src = src; c.src_w = src_w;
+    o.kind = COPY; o.fetch = TARGET; o.src = src; o.pitch = src_w; o.step[0] = o.step[1] = 65536; o.at[0] = sx << 16; o.at[1] = sy << 16;
+    o.rect[0] = dx; o.rect[1] = dy; o.rect[2] = dx + w; o.rect[3] = dy + h;
+    draw(c, o, &c);
+}
+static m_call scratch(void) { m_call c = {}; c.dst = g_begin.scratch; c.dst_w = g_begin.w; c.dst_h = g_begin.h; return c; }
+
+static void fill(const m_call &c, Op &o)
+{
+    int x0 = c.dx, y0 = c.dy, w = c.w, h = c.h;
+    if (c.clip) {
+        const int x1 = low(x0 + w, c.cx + c.cw), y1 = low(y0 + h, c.cy + c.ch);
+        x0 = high(x0, c.cx); y0 = high(y0, c.cy); w = x1 - x0; h = y1 - y0;
+        if (w <= 0 || h <= 0) return;
+    } else {                                            /* what the original does with an empty one */
+        if (h <= 0) h = 1;
+        if (w < 1 && o.kind == FILL_ADD) {
+            for (int i = 0; i < h; i++) { const int x = x0 + i * (1 - w); o.rect[0] = x; o.rect[1] = y0 + i; o.rect[2] = x + 1; o.rect[3] = y0 + i + 1; draw(c, o, NULL); }
+            return;
+        }
+        if (w <= 0) return;
+    }
+    o.rect[0] = x0; o.rect[1] = y0; o.rect[2] = x0 + w; o.rect[3] = y0 + h;
+    if (o.kind == FILL_MUL && w > 4) {                  /* quirk 119: some pixels change places, so it is drawn from a copy */
+        m_call s = scratch();
+        if (w > s.dst_w || h > s.dst_h || !cut(&o, c)) { card.skipped++; return; }
+        copy(c.dst, c.dst_w, s, x0, y0, 0, 0, w, h);
+        o.kind = TINT; o.fetch = SWAPPED; o.src = s.dst; o.pitch = s.dst_w;
+        o.at[0] = (c.odd & ODD_START ? 1 : 0) + x0 + (c.odd & ODD_PITCH ? y0 : 0); o.at[1] = c.odd & ODD_PITCH ? 1 : 0;
+        s.src = s.dst; s.src_w = s.dst_w;
+        draw(c, o, &s);
+        return;
+    }
+    draw(c, o, NULL);
+}
+/* the calls of this frame, for the line in the log after a difference */
+static struct { uint8_t entry; uint32_t dst, caller; int x, y, w, h; } g_last[4096]; static uint32_t g_told;
+void card_tell(void (*log)(const char *, ...))
+{
+    const int *b = card.bad; int n = 0;
+    for (uint32_t i = g_told > 4096 ? g_told - 4096 : 0; i < g_told && n < 16; i++) {
+        const auto &l = g_last[i & 4095];
+        if (l.x < b[2] + 1 && l.y < b[3] + 1 && l.x + l.w > b[0] && l.y + l.h > b[1]) n++, log("mirror:   entry %d into %x from %x: %d,%d %d x %d", l.entry, l.dst, l.caller, l.x, l.y, l.w, l.h);
+    }
+}
+static void call(const m_call &c)
+{
+    if (c.dst != g_begin.screen) g_last[g_told++ & 4095] = { c.entry, c.dst, c.caller, c.entry == E_LINE ? low(c.sx, c.sw) : c.dx, c.entry == E_LINE ? low(c.sy, c.sh) : c.dy,
+        c.entry == E_LINE ? abs(c.sw - c.sx) + 1 : c.w, c.entry == E_LINE ? abs(c.sh - c.sy) + 1 : c.h };
+    static const uint8_t kinds[21] = { KEY, BLEND, BLEND, BLEND, KEY, BLEND, BLEND, BLEND, ADD_COLOUR, ADD, ADD_COLOUR, ADD, COPY, COPY, MUL_COLOUR, MUL, MUL2, MUL_COLOUR, MUL, BLEND, BLEND };
+    static const uint8_t smooth_kinds[3] = { COPY, MUL, MUL2 };
+    Op o = {};
+    card.calls++;
+    o.colour = c.colour; o.key = c.key & 0xffffff; o.last[0] = c.last_column; o.last[1] = c.last_row; o.step[0] = o.step[1] = 65536;
+    if (c.entry >= E_FILL) {
+        o.kind = c.mode == 2 ? FILL_MUL : c.mode == 3 ? FILL_ADD : FILL;
+        if (c.entry == E_LINE) line(c, o); else fill(c, o);
+        return;
+    }
+    if (c.w <= 0 || c.h <= 0) return;
+    const int stretch = c.entry >= E_STRETCH, smooth = c.entry >= E_SMOOTH;
+    o.kind = smooth ? smooth_kinds[c.entry - E_SMOOTH] : kinds[stretch ? c.entry - E_STRETCH : c.entry];
+    int x0 = c.dx, y0 = c.dy, x1 = c.dx + c.w, y1 = c.dy + c.h, skip_x = 0, skip_y = 0;
+    if (c.clip) {
+        if (x0 < c.cx) skip_x = c.cx - x0, x0 = c.cx;
+        if (y0 < c.cy) skip_y = c.cy - y0, y0 = c.cy;
+        x1 = low(x1, c.cx + c.cw); y1 = low(y1, c.cy + c.ch);
+    }
+    if (x0 >= x1 || y0 >= y1) return;
+    if (stretch) o.step[0] = int((uint32_t(c.sw) << 16) / uint32_t(c.w)), o.step[1] = int((uint32_t(c.sh) << 16) / uint32_t(c.h));
+    uint32_t src = c.src, src_w = c.src_w; int sx = c.sx, sy = c.sy;
+    m_call s = c;
+    if (c.from == FROM_TARGET && c.src == c.dst) {      /* into itself (the town scrolls): by way of the scratch target */
+        const int w = stretch ? c.sw : c.w, h = stretch ? c.sh : c.h;
+        const m_call t = scratch();
+        int fx = high(sx, 0), fy = high(sy, 0), tx = low(sx + w + 1, c.src_w), ty = low(sy + h + 1, c.dst_h);
+        if (tx - fx > t.dst_w || ty - fy > t.dst_h || t.dst == c.dst) { card.skipped++; return; }
+        copy(c.src, c.src_w, t, fx, fy, 0, 0, tx - fx, ty - fy);
+        src = s.src = t.dst; src_w = s.src_w = t.dst_w; sx -= fx; sy -= fy; o.last[0] -= fx; o.last[1] -= fy;
+    }
+    o.at[0] = int(uint32_t(o.step[0]) * skip_x + (uint32_t(sx) << 16) + (stretch ? uint32_t(o.step[0]) >> 1 : 0));
+    o.at[1] = int(uint32_t(o.step[1]) * skip_y + (uint32_t(sy) << 16) + (stretch ? uint32_t(o.step[1]) >> 1 : 0));
+    if (smooth) for (int i = 0; i < 2; i++) o.at[i] = int(uint32_t(o.at[i]) >> 1), o.step[i] >>= 1;
+    o.rect[0] = x0; o.rect[1] = y0; o.rect[2] = x1; o.rect[3] = y1;
+    o.src = src; o.pitch = src_w; o.palette = c.palette; o.mask = c.mask;
+    if (c.from == FROM_TARGET) {
+        o.fetch = smooth ? SMOOTH_TARGET : TARGET;
+        draw(c, o, &s);
+    } else {
+        o.fetch = smooth ? SMOOTH : c.entry == E_PAL_MASK || c.entry == E_PAL_MASK_578 ? MASKED : c.palette ? INDEXED : PIXELS;
+        draw(c, o, NULL);
+    }
+}
+
+/* ---- the finished picture ---- */
+static void constants(uint32_t screen)
+{
+    const uint32_t c[4] = { screen, g_begin.reference, g_begin.w, g_begin.h };
+    ctx->UpdateSubresource(b_const, 0, NULL, c, 0, 0);
+    ctx->CSSetConstantBuffers(0, 1, &b_const);
+}
+static void show(void)
+{
+    if (card.w != int(g_begin.w) || card.h != int(g_begin.h) || !t_picture) {
+        drop(u_picture); drop(v_picture); drop(t_picture);
+        D3D11_TEXTURE2D_DESC t = {};
+        t.Width = g_begin.w; t.Height = g_begin.h; t.MipLevels = t.ArraySize = 1; t.Format = DXGI_FORMAT_R8G8B8A8_UNORM; t.SampleDesc.Count = 1; t.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+        HRESULT hr = dev->CreateTexture2D(&t, NULL, &t_picture);
+        if (SUCCEEDED(hr)) hr = dev->CreateShaderResourceView(t_picture, NULL, &v_picture);
+        if (SUCCEEDED(hr)) hr = dev->CreateUnorderedAccessView(t_picture, NULL, &u_picture);
+        if (FAILED(hr)) { g_hr = hr; return; }
+        card.w = g_begin.w; card.h = g_begin.h;
+    }
+    ID3D11UnorderedAccessView *u[2] = { u_targets, u_picture }, *none[2] = { NULL, NULL }; ID3D11ShaderResourceView *no = NULL;
+    ctx->PSSetShaderResources(0, 1, &no);
+    constants(card.different ? g_begin.reference : g_begin.screen);
+    ctx->CSSetShader(cs_show, NULL, 0); ctx->CSSetUnorderedAccessViews(0, 2, u, NULL);
+    ctx->Dispatch((g_begin.w + 15) / 16, (g_begin.h + 15) / 16, 1);
+    ctx->CSSetUnorderedAccessViews(0, 2, none, NULL);
+}
+static void check(void)                                 /* waits for the card: a millisecond or two of the thread that shows pictures */
+{
+    static const uint32_t start[8] = { 0, ~0u, ~0u, 0, 0 };
+    static int every = -1;                              /* a test: OM_TEST_WRONG=N spoils a pixel before each Nth comparison */
+    if (every < 0) { char e[16]; every = GetEnvironmentVariableA("OM_TEST_WRONG", e, sizeof e) ? atoi(e) : 0; }
+    if (every && card.compared % every == uint32_t(every) - 1) { const uint32_t p = 0x123456; put(b_targets, (g_begin.screen + g_begin.w * 100 + 100) * 4, &p, 4); }
+    ID3D11UnorderedAccessView *u[3] = { u_targets, NULL, u_result }, *none[3] = { NULL, NULL, NULL };
+    ctx->UpdateSubresource(b_result, 0, NULL, start, 0, 0);
+    constants(g_begin.screen);
+    ctx->CSSetShader(cs_check, NULL, 0); ctx->CSSetUnorderedAccessViews(0, 3, u, NULL);
+    ctx->Dispatch((g_begin.w + 15) / 16, (g_begin.h + 15) / 16, 1);
+    ctx->CSSetUnorderedAccessViews(0, 3, none, NULL);
+    ctx->CopyResource(b_back, b_result);
+    D3D11_MAPPED_SUBRESOURCE m;
+    HRESULT hr = ctx->Map(b_back, 0, D3D11_MAP_READ, 0, &m);
+    if (FAILED(hr)) { g_hr = hr; return; }
+    const uint32_t *r = (const uint32_t *)m.pData;
+    card.compared++; card.bad_pixels = r[0];
+    if (r[0]) card.wrong++, card.different = 1, card.bad[0] = r[1], card.bad[1] = r[2], card.bad[2] = r[3], card.bad[3] = r[4];
+    ctx->Unmap(b_back, 0);
+}
+
+long card_draw(const uint8_t *p, uint32_t bytes)
+{
+    g_hr = S_OK;
+    for (const uint8_t *end = p + bytes; p < end && SUCCEEDED(g_hr); ) {
+        if (*p == M_BEGIN) {
+            const m_begin b = *(const m_begin *)p;
+            g_ops = g_links = g_slots = 0; g_areas = 0;
+            if (b.targets != g_begin.targets) targets(b.targets);
+            g_begin = b; card.different = 0; card.serial = 0;
+            p += sizeof b;
+        } else if (!g_begin.targets) return E_UNEXPECTED;
+        else if (*p == M_STORE) {
+            const m_store *s = (const m_store *)p;
+            if (s->flush) flush();
+            put(b_store, s->at, s + 1, s->bytes);
+            p += sizeof *s + s->bytes;
+        } else if (*p == M_TARGET) {
+            const m_store *s = (const m_store *)p;
+            flush();
+            put(b_targets, s->at * 4, s + 1, s->bytes);
+            p += sizeof *s + s->bytes;
+        } else if (*p == M_CALL) { call(*(const m_call *)p); p += sizeof(m_call); }
+        else if (*p == M_CHECK) { flush(); check(); p += sizeof(m_frame); }
+        else if (*p == M_FRAME) { flush(); show(); if (!card.different) g_told = 0; card.frames++; card.serial = ((const m_frame *)p)->serial; p += sizeof(m_frame); }
+        else return E_UNEXPECTED;
+    }
+    return g_hr;
+}
