@@ -23,7 +23,7 @@ mod.on_frame(function()
   if mod.config.get('loud') then mod.log('day', last, 'people', world.towns[0].population) end
 end)
 ```
-Start the game; `openmare\openmare.log` has the lines `[first-town] day 12 people 2149`. More: [`examples/almanac`](../examples/almanac) (writes a table), [`examples/native-hello`](../examples/native-hello) (in C).
+Start the game; `openmare\openmare.log` has the lines `[first-town] day 12 people 2149`. More: [`mods/`](../../mods) (time, camera, autosave: real ones, small), [`examples/almanac`](../examples/almanac) (writes a table), [`examples/native-hello`](../examples/native-hello) (in C).
 
 **A mod is a program.** It can do what the game can do with the computer. Install only mods whose author you trust.
 
@@ -53,11 +53,18 @@ One `key = value` per line: text in `"` or `'`, numbers, `true` / `false`, lists
 | | `default` | needed |
 | | `min`, `max` | numbers are kept inside |
 | | `values = [...]`, `labels = [...]` | a choice; the labels are what the player reads |
-| | `label`, `description` | for the player |
+| | `step`, `unit` | of a number on the options screen; the unit with its space: `" %"` |
+| | `label`, `description` | for the player: the row, and the line below it when the mouse is on it. Up to about 30 and 180 letters |
+| | `restart = true` | only read at the start: the screen says so |
+
+**The options screen shows all of it** (Options -> Enhancements): a page `Mods` with every mod and its switch, and one page for each started mod with a `[config]`. A new value is there at once:
+`mod.config.get` has it, `on_change` is called, and called again with the old value if the player takes it back with Cancel. Not on the page: a `string` without `values`, a number without `min` and `max`.
 
 The player's values are in `openmare\settings.ini`, in a section with the mod's name; `[mods]` there switches mods: `first-town = off`. `[loader]` has `mods = off` (all) and `safe_start = ask` / `skip` (no question, without mods) / `off` (always with mods).
 
-## The API, 1.0
+## The API, 1.1
+New in 1.1: `mod.game`, `mod.input`, `mod.ui`, the pages on the options screen. A mod that uses them says `api = "1.1"`.
+
 The same `mod.*` as in our loaders for Recettear and Fortune Summoners. An address may be given as a number, an FFI pointer or a name of [`kb/names.tsv`](../../kb/names.tsv).
 
 | | |
@@ -70,6 +77,14 @@ The same `mod.*` as in our loaders for Recettear and Fortune Summoners. An addre
 | `mod.frame()` | frames so far |
 
 **`mod.config`**: `get(key)` in its declared type; `set(key, value)` -> what was stored (written to the file half a second later); `on_change(f(key, value))`; `schema()` -> the sections, their order.
+
+**`mod.game`**: `running()` a game is on the screen (not a menu, the options, a film); `window_open()` one of its windows is open; `battle()` a sea battle is shown; `multiplayer()`, `hot_seat()`;
+`top()` the address of the screen on top.
+
+**`mod.input`**: `on_key(f(key, again))` before the game sees a key that goes down, `return true` keeps it from the game; `down(name)` is it held now, never while another program is in front;
+`key(name)` -> its Windows number: `"a"`, `"5"`, `"f7"`, `"pause"`, `"keypad+"`, `"mouse_middle"`; `typing()` a field for text has the keyboard: leave the letters alone then; `active()` the game is in front.
+
+**`mod.ui`**: `notice(text)` a line at the top left in the game's own font, gone after some seconds, only while a game runs; `notice_shown()` is the last one still there.
 
 **`mod.fs`**: files, only in the mod's two folders. A plain path like `"maps/a.txt"` is written to `data_dir` and read from there, or else from the mod's folder. `read(path[, offset, length])`, `write(path, text)` (whole or not at all; makes folders), `exists`, `is_dir`, `size`, `list([path])` -> `{ {name, dir, size}, .. }`, `mkdir`, `remove`, `join(a, b, ..)`. A failure is `nil, why`.
 
