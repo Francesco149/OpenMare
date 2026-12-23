@@ -86,6 +86,7 @@ static uint32_t wait_turn(void)
     return (uint32_t)floor(now);
 }
 
+static LONGLONG g_woke; static double g_work, g_work_max;   /* pace_log: ticks from the end of one wait to the beginning of the next */
 static void tell(uint32_t ms)                           /* [display] pace_log = on: what the pace really is, every 10 seconds */
 {
     static int n, slices, longest; static uint32_t from, hist[5]; static double sum, sq; static LONGLONG last;
@@ -97,9 +98,9 @@ static void tell(uint32_t ms)                           /* [display] pace_log = 
     n++; slices += !g_between; sum += real; sq += (real - want) * (real - want); if (real > longest) longest = (int)real;
     hist[ms < 5 ? 0 : ms < 6 ? 1 : ms < 8 ? 2 : ms < 16 ? 3 : 4]++;
     if (NOW - from < 10000) return;
-    om_log("pace: %d turns in %u ms of the game, %.0f real; %d slices; off the grid by %.2f ms rms, longest %d; game ms < 5: %u, 5: %u, 6-7: %u, 8-15: %u, more: %u",
-           n, NOW - from, sum, slices, sqrt(sq / n), longest, hist[0], hist[1], hist[2], hist[3], hist[4]);
-    n = slices = longest = 0; sum = sq = 0; memset(hist, 0, sizeof hist);
+    om_log("pace: %d turns in %u ms of the game, %.0f real; %d slices; off the grid by %.2f ms rms, longest %d; work %.2f ms a turn, most %.1f; game ms < 5: %u, 5: %u, 6-7: %u, 8-15: %u, more: %u",
+           n, NOW - from, sum, slices, sqrt(sq / n), longest, g_work * 1000 / f.QuadPart / n, g_work_max * 1000 / f.QuadPart, hist[0], hist[1], hist[2], hist[3], hist[4]);
+    n = slices = longest = 0; sum = sq = g_work = g_work_max = 0; memset(hist, 0, sizeof hist);
 }
 
 /* frame_limiter@0x4bd180: waits for the next turn and sets the clocks */
@@ -112,7 +113,9 @@ static uint32_t WINAPI my_limiter(void)
         g_between = 0; g_slice = TOTAL; g_slice_ms = ms;
     } else {
         FRAME_COUNT++;
+        if (g_log && g_woke) { double w = (double)(qpc() - g_woke); g_work += w; g_work_max = max(g_work_max, w); }
         uint32_t now = wait_turn();
+        if (g_log) g_woke = qpc();
         if ((int32_t)(now - NOW) < 1) now = NOW + 1;    /* never back and never 0, as in the original */
         ms = now - NOW;
         NOW = now; DELTA = ms; TOTAL += ms;

@@ -43,9 +43,9 @@ Hook on the entry of `0x429a40` (`51 53 55 56 8b f1`, 6 bytes, ecx = game screen
    its `operator new` (`0x64f7b9`).
 2. Relief (+0xdf0): `off_x` (+0x20) = W - 284, because its ini position is absolute (996); in height H - 600, the same way (picture 424 high).
 
-After the original, 3.: if (H - 42) % 11 == 1 (**1440** is the one common height), call the town view's `set_size_xyz` (slot +0x4c) with its own width, height + 1 and depth.
-Without it the town has black upright holes along the lower edge, where tall sprites from below reach in. Measured at one camera position: holes at 1088, 1429, 1440
-and 1451, none at 1200, 1400, 1424, 1432, 1434, 1438, 1442 and 1500; with the extra row none at 1088 and 1440. The instruction at fault was not looked for.
+Heights with (H - 42) % 11 == 1 (**1440** is the one common height, 1088, 1429 and 1451 are others) have black upright holes along the lower edge of the town, where tall
+sprites from below reach in. `rh_gamesize.c` gives the view one row more, off the screen. That hides the holes but is **wrong**: the map scrolls in a buffer of the view's height,
+and after a jump on the minimap the row that is never drawn shows as a line across the town. Take another height (the loader: one row more or less). The instruction at fault was not looked for.
 
 Do 1 and 2 once per loaded screen; the function runs again after every visit to the options.
 
@@ -53,22 +53,31 @@ Do 1 and 2 once per loaded screen; the function runs again after every visit to 
 
 1920x1080 (new game and a 1347 save): town view, minimap click (the view goes where the click shows), sea map and its minimap, trade window, letters, ship overview,
 town hall and guild with picture and menu, statistics, news popup with film, options from the game and back, twice. 1600x900 and 1280x720: town, minimap click, trade window, sea map, options and
-back. 1366x768, 960x600, 2560x1440 and 3440x1440: town view, trade window, sea map. At 960x600 the trade window just fits. **Not tried:** battles, sieges, multiplayer, tutorial, long play, a real screen.
+back. 1366x768, 960x600, 2560x1440 and 3440x1440: town view, trade window, sea map. At 960x600 the trade window just fits. Battles and the rest: below.
 
-## What is wrong
+## The loader's version (`loader/display/size.c`, 2026-12-23)
 
-| what | from | why, and what to do |
+One hook on `set_display_mode` instead of the ten immediates "option to size": all five callers read the size again from the record they passed, so 1280x1024 is replaced in there. The
+three comparisons stay patches; for a player's size 800 or 1024 wide the comparisons with 800 (`0x429ac6`, `0x429fe9`) and 1024 (`0x429ad1`, `0x429ff6`) are put out of action.
+What the study left wrong, and what was found on the way:
+
+| what | cause | now |
 |---|---|---|
-| Sea map repeats at the right | W > 2684 | the map picture is 2400 x 1800; the view is clamped to position 0 and the texture wraps. Limit the view's width or scale the map |
-| Sea map repeats below | H > 1842 (read) | same |
-| The relief shows twice: 56 rows of a second one at 1080, two whole ones at 1440 | H > 1024 | no picture for it; the loader should bring its own panel |
-| The relief is cut at the bottom | 600 < H < 1024 | same; at 768 it looks intended |
-| A pillar in the middle of the top bar | W > 1280 | the seam between two copies; own picture |
-| The options still say "1280 x 1024" | always | text at `0x69ad98` |
-| Opening view off the town | wide screens | a save keeps the top left cell, not the centre; call `town_view_center_on_cell@0x593a70` after loading |
-| Interface and text are small | 1440 and up | nothing scales; that is the renderer's work |
-| Water ripples may thin out | large water areas | at most 4000 active blocks of 8 x 8 pixels (`water_ripple_activate_block@0x59e290`), 256,000 pixels; dropped, not overrun (read) |
-| Width rounded up to a multiple of 8 | GOG's `ddraw.dll` | 1366 gives surfaces of 1368; not with rhost's own DirectDraw |
+| Pillar in the middle of the top bar, double relief | one picture repeated | a layer's picture number is a rectangle in `texture_entry_t.rects`, a list that can be made longer (`0x4b3710`), so the frame is put together from pieces of the game's own pictures: planks, beam heads (39.05 pixels apart), mouldings, the nested wooden panel (texture 20004) at any height, the two reliefs whole |
+| Opening view off the town | **no save holds a view**: loading centres the town, but while the view still has the menu's 800x600, and `0x429a40` then keeps the upper left cell | the middle is kept through every change of the size, town and sea map |
+| Fast forward: towns, ships and date beside the map | `ui_player_list_draw@0x401350`: only the picture is centred, the rest is reckoned from the corner of the screen. Wrong at every size but the three | nine calls that draw and mark go through wrappers that add the window's place |
+| The same map larger than the screen (1366x768) | the section of `accelMap.ini` belongs to the option, not to the size | `push 2` at `0x429b77` is patched to the largest section that fits; the large town marks (`0x401472`) go with section 2 |
+| Sea map repeats | W > 2684 or H > 1842 | never drawn larger; the picture is enlarged more |
+| Small texts | nothing scales | drawn smaller, enlarged by the presenter |
+
+Seen in pictures at 1920x1080 under wine: town in all seasons, sea map and its left and lower edge, sea battle (from a save; map edges, options and back), siege save, night, event films, town hall and
+church, fast forward, the first tutorial with its marks, load from a running game, quit to the menu, 26 visits to the options (private memory 288 MB after 12, 292 MB after 26). Town at 1366x768, 1280x800,
+1024x900, 968x606, 1450x900, 2048x1152, 2294x960, 2560x1080 and 2562x1441; sea map at 1280x720. **Not seen:** fighting in a town (raid), statistics, hall of fame, multiplayer beyond its menus (800x600, not touched), hours of play, Windows.
+
+Still open: water ripples may thin out on large water (at most 4000 active blocks of 8 x 8 pixels, `water_ripple_activate_block@0x59e290`; dropped, not overrun; read).
+
+Work of the game's thread per turn (`[display] pace_log = on`), save "storm", Luebeck in January, 60 turns a second, on a machine with a load of 40, so only the relation counts: town 7.6 to 9.0 ms at 1920x1080 against
+5.0 to 7.6 at 1280x1024, sea map 5.0 against 3.2 to 3.7. Of that about 2 ms at 1920x1080 are the copy of the finished picture for the presenter: whole, every turn, whether something changed or not.
 
 ## Limits
 

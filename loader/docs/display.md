@@ -8,6 +8,8 @@ in either edition.
 |---|---|---|
 | `mode` | `borderless`, `window` | over the whole monitor at the desktop's size, no mode switch; or an ordinary window. **Alt+Enter** switches and is remembered |
 | `monitor` | `0`, `1`, `2` .. | the monitor for the start: 0 = the main one, else its number in Windows' list. Alt+Enter uses the one the window is on |
+| `size` | `auto`, `original`, `WxH` | what the entry "1280 x 1024" of the game's options is. auto: the monitor, or the client area of the window, divided by `interface`. original: 1280x1024. WxH: the game draws exactly that, 800x600 to 2684x1842. Acts when a game is entered or the options are left; the first start with the loader chooses this entry |
+| `interface` | `auto`, `1` .. `3` | how much the finished picture is enlarged. auto: the smallest step (1, 1.25, 1.5, 1.75, 2, 2.5, 3 ..) at which the game is at most about 1200 high and not larger than its sea map: 2560x1440 is drawn as 2048x1152, 3840x2160 as 1920x1080, 3440x1440 as 2294x960. With `filter = integer` whole steps only |
 | `filter` | `sharp`, `integer`, `smooth` | sharp: the picture's pixels stay sharp squares at any scale, only their seams are mixed. integer: whole multiples only, with wider black bars. smooth: bilinear |
 | `vsync` | `on`, `off` | off: shown at once, may tear where the system allows it |
 | `pointer` | `system`, `game` | system: the game's pointer as a cursor of Windows, at the screen's rate. game: drawn into the picture, as in 2003 |
@@ -36,7 +38,8 @@ in either edition.
 - **Films.** Any key or click ends one, Esc all of them. If the player does not start, the game goes on.
 - **Dialogs** of Windows get the game's window as their owner and are above it; the counter of `ShowCursor` is left alone, so they have a pointer.
 - **Overlay.** `om_overlay(fn)` (`om.h`): drawn over the picture on the present thread, after it, before `Present`.
-- Nothing here assumes a size: the picture's comes from the game's `SetDisplayMode`.
+- **The size of the game** (`size.c`): menus stay 800x600; a running game has the player's size, its frame put together from pieces of the original pictures. How and why: [`screen-modes.md`](../../docs/findings/screen-modes.md).
+- Nothing else assumes a size: the picture's comes from the game's `SetDisplayMode`.
 
 ## Tests
 `tools/ml.py start gog --wm --screen 2560x1440 --ini 'display.stats=on'`, then `do` with `grab` (with the pointer), `g W H X Y` (click a pixel of the game), `other` (a second program for Alt+Tab).

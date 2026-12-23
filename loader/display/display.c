@@ -4,6 +4,7 @@
  * present.cpp, which shows them with Direct3D 11 from a thread of its own; window.c owns the window and translates the mouse. */
 #include "display.h"
 #include "../ui/ui.h"
+#include <stdlib.h>
 
 display dp = { .w = 800, .h = 600 };
 
@@ -16,6 +17,7 @@ RECT dp_view(int cw, int ch, int w, int h)
         else if ((int64_t)cw * h > (int64_t)ch * w) vw = (int)(((int64_t)ch * w + h / 2) / h);
         else vh = (int)(((int64_t)cw * h + w / 2) / w);
     }
+    if (abs(cw - vw) < 2 && abs(ch - vh) < 2) vw = cw, vh = ch;         /* a size rounded to whole pixels (size.c) still fills the screen */
     RECT r = { (cw - vw) / 2, (ch - vh) / 2, (cw - vw) / 2 + vw, (ch - vh) / 2 + vh };
     return r;
 }
@@ -58,6 +60,7 @@ static int heard(const char *key, const char *v)        /* a new value from the 
 {
     (void)v;
     if (!strcmp(key, "fps")) return om_pace_set(v);
+    if (!strcmp(key, "size") || !strcmp(key, "interface")) return 1;    /* size.c reads them when the game is entered next */
     if (!dp.hwnd) return 0;
     if (!strcmp(key, "mode")) { if (choice("mode", "borderless", mode) != dp.mode) dp_toggle(); return 1; }
     if (!strcmp(key, "filter")) { dp.filter = choice("filter", "sharp", filter); dp_present_wake(); return 1; }
@@ -99,6 +102,7 @@ void om_display_init(void)
     dp_window_imports(GetModuleHandleW(NULL));
     if (dp.pointer) dp_pointer_init();
     dp_film_init();
+    dp_size_init();
     om_on_frame(watch);
     om_ui_listen("display", heard);
     if (!om_import_set(GetModuleHandleW(NULL), "KERNEL32.dll", "LoadLibraryA", (void *)my_LoadLibraryA)) om_log("display: the game does not import LoadLibraryA?");
