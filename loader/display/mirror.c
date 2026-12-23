@@ -262,7 +262,7 @@ static void begin(uint32_t bits, int w, int h, int scale)       /* the first fra
     memset(g_bucket, 0, sizeof g_bucket); memset(g_pic, 0, sizeof g_pic);
     for (int i = 1; i <= PICTURES; i++) g_pic[i].chain = i < PICTURES ? i + 1 : 0;
     g_spare = 1; g_ring = STORE_END; g_released = 0; g_tick++; g_on = 1; g_trust = 0;
-    g_scale = scale; g_fonts_sent = g_fonts_shown = 0;
+    g_scale = scale; g_fonts_sent = g_fonts_shown = 0; g_redraw = scale > 1 && g_sharp;      /* redraw: a page that stands still would never name its fonts */
     g_targets = 3;
     for (int i = 0; i < 3; i++) g_target[i] = (target){ .at = i * n, .w = w, .h = h, .pixels = i ? 0 : bits, .stale = !i, .object = i };
     m_begin *b = room(sizeof *b);
