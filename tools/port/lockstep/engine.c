@@ -42,6 +42,7 @@ static u32 *ltag;                    /* per 64-byte line: the epoch it was fille
 static u8 *pristine;                 /* .data as the exe has it */
 static u32 epoch = 1, newlines_;
 static u32 *sinit;                   /* per stack byte: the epoch it was last written in */
+static u8 *text_;                    /* per .data dword: a literal text, never invented */
 static u8 *tclass;                   /* per .text byte: 1 = runs for real, on both sides: compiler helpers, the CRT's string and block functions */
 static uc_engine *UF, *UT;           /* fast, tracing */
 static uc_context *CF, *CT;
@@ -116,6 +117,7 @@ static void load(const char *dir)
         else if (*t == 'I') { Imp *q = &I[nI++]; q->slot = strtoul(strsep(&s, " "), 0, 16); q->pr = parproto(&s); snprintf(q->name, sizeof q->name, "%s", s); }
         else if (*t == 'T') { thunk[nT].k = strtoul(strsep(&s, " "), 0, 16); thunk[nT++].v = strtoul(s, 0, 16); }
         else if (*t == 'A') { if (nA < 20000) { garr[nA].k = strtoul(strsep(&s, " "), 0, 16); garr[nA++].v = strtoul(s, 0, 16); } }
+        else if (*t == 'Z') { u32 a = strtoul(strsep(&s, " "), 0, 16), n = strtoul(s, 0, 16); if (!text_) text_ = calloc(1, (DATA_HI - DATA_LO) / 4 + 2); if (a - DATA_LO < DATA_HI - DATA_LO && n < DATA_HI - a) for (u32 q = a & ~3u; q < a + n; q += 4) text_[(q - DATA_LO) / 4] = 1; }
         else if (*t == 'K') { if (nK < 4000) { keepr[nK].k = strtoul(strsep(&s, " "), 0, 16); keepr[nK++].v = atoi(s); } }
         else if (*t == 'N') { u32 a = strtoul(strsep(&s, " "), 0, 16), b = strtoul(s, 0, 16); memset(tclass + a - IMG_LO, 1, b - a); }
         else if (*t == 'V') { Var *q = &V[nV++]; q->va = strtoul(strsep(&s, " "), 0, 16); while (s && *s && q->n < 64) { q->o[q->n] = atoi(strsep(&s, " ")); q->z[q->n++] = atoi(strsep(&s, " ")); } }
@@ -268,7 +270,7 @@ static u32 init_dword(u32 a)         /* the initial contents of an aligned dword
 {
     if (isframe(a)) return garb(a);
     if (a - DATA_LO < DATA_HI - DATA_LO) {
-        u32 r; memcpy(&r, pristine + a - DATA_LO, 4);
+        u32 r; memcpy(&r, pristine + a - DATA_LO, 4); if (text_ && text_[(a - DATA_LO) / 4]) return r;
         u32 h = mix(seed ^ 0x99, a) % 100;
         int real = mix(seed, 0x33) % 5 == 0 || h < (r ? 60u : 15u); const Learn *L = lfind(0, a, 0);
         if (!r && L && L->kind == PTR) real = 0;
@@ -399,7 +401,7 @@ static void h_mem(uc_engine *u, uc_mem_type t, u64 a64, int n, int64_t val, void
         for (int i = 0; i < n; i++) un |= sinit[a - STK_LO + i] != epoch;
         if (un) {                    /* what a callee was expected to fill: remember how much for the next states */
             u32 best = 0, bk = 0; int ba = 0;
-            for (int i = nev - 1; i >= 0 && i > nev - 40; i--) for (int k = 0; k < ev[i].nd; k++) {
+            for (int i = nev - 1; i >= 0 && i > nev - 400; i--) for (int k = 0; k < ev[i].nd; k++) {
                 u32 q = ev[i].d[k];
                 if (isframe(q) && q <= a && a - q < 1024 && q > best) best = q, bk = ev[i].siteidx, ba = k;
             }
@@ -785,7 +787,7 @@ static int run(uc_engine *u, uc_context *c, int sd, int cmp, const Input *in_, u
 
 /* ---------------------------------------------------------------- static analysis of the retail function */
 static void addk(u32 v) { if (nfk < 256) { for (int i = 0; i < nfk; i++) if (fk[i] == v) return; fk[nfk++] = v; } }
-static void addg(u32 a) { a &= ~3u; if (a - DATA_LO < DATA_HI - DATA_LO && nfg < 256) { for (int i = 0; i < nfg; i++) if (fg[i] == a) return; fg[nfg++] = a; } }
+static void addg(u32 a) { a &= ~3u; if (a - DATA_LO < DATA_HI - DATA_LO && nfg < 256 && !(text_ && text_[(a - DATA_LO) / 4])) { for (int i = 0; i < nfg; i++) if (fg[i] == a) return; fg[nfg++] = a; } }
 static u32 (*chunkidx)[2]; static int nci;
 static void adopt(u32 t)             /* a jump into the middle of another function: its code from there on belongs to this one too */
 {
@@ -1202,7 +1204,12 @@ static int judge(const Input *i, int r, int *newcov)
     if (oob) { nundef++; noob++; return 0; }
     if (!nosoft) {                   /* does it need the bytes a callee was only guessed to write? */
         usedsoft = 0; run(UF, CF, 0, 0, i, 0, BUD(i));
-        if (usedsoft) { nosoft = 1; int v = judge(i, r, newcov); nosoft = 0; return v; }
+        if (usedsoft) {
+            nosoft = 1; int r2 = run(UF, CF, 0, 0, i, 0, BUD(i)), v, c2 = run(UF, CF, 1, 1, i, 0, 100000);
+            if (r2 == ST_OK && c2 == ST_OK) { npass++; covclear(); run(UF, CF, 0, 0, i, 0, BUD(i)); *newcov = covmerge(1); nosoft = 0; return 1; }       /* the guess was wrong, not the port */
+            if (!mm.kind || r2 != ST_OK && (mm.kind == MM_EXTRA || mm.kind == MM_MISSING || mm.kind == MM_RET || mm.kind == MM_RETMEM || mm.ev >= nev)) nundef++, v = 0; else v = judge(i, r2, newcov);
+            nosoft = 0; return v;
+        }
     }
     int pu;
     { Input t = *i; run(UF, CF, 1, 1, &t, 0x51a7, 100000); pu = mm.kind != keep.kind || mm.ev != keep.ev || mm.p != keep.p; }

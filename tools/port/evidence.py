@@ -44,19 +44,19 @@ def load(path=FILE):
     return {int(r["va"], 16): r for r in table(path)} if os.path.exists(path) else {}
 
 
-def save(rows):
+def save(rows, path=FILE):
     names = {}
     p = os.path.join(ROOT, "kb", "names.tsv")
     for r in table(p):
         names[int(r["va"], 16)] = r["name"]
-    with open(FILE + ".tmp", "w", encoding="utf-8") as f:
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
         f.write("\t".join(COLS) + "\n")
         for va in sorted(rows):
             r = rows[va]
             r["va"] = "%x" % va
             r["name"] = names.get(va) or r.get("name") or "f_%x" % va
             f.write("\t".join("" if r.get(c) is None else str(r[c]) for c in COLS) + "\n")
-    os.replace(FILE + ".tmp", FILE)
+    os.replace(path + ".tmp", path)
 
 
 def batch_start(bdir):
@@ -197,7 +197,27 @@ def add_coverage(rows, bdir):
     return "%d functions trapped, %d called" % (len(mine & funcs), len(mine & funcs & set(hit)))
 
 
+def merge(ours, theirs, out):
+    """git's merge driver for port-evidence.tsv (.gitattributes, tools/setup.sh): per function and per check the newer verdict; `reached` the larger number"""
+    a, b, rows = load(ours), load(theirs), {}
+    for va in set(a) | set(b):
+        x, y = a.get(va), b.get(va)
+        if not x or not y:
+            rows[va] = x or y
+            continue
+        r = dict(x, name=y.get("name") or x.get("name"), reached=max((x.get("reached"), y.get("reached")), key=lambda v: int(v or -1)))
+        for c in ("shadow", "replace", "emu"):
+            date = c + "_date"
+            src = x if (x.get(date) or "") >= (y.get(date) or "") else y
+            i, j = COLS.index(c), COLS.index(date)
+            r.update({k: src.get(k) for k in COLS[i:j + 1]})
+        rows[va] = r
+    save(rows, out)
+
+
 def main():
+    if sys.argv[1:2] == ["merge"]:
+        return merge(sys.argv[2], sys.argv[3], sys.argv[2])
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     for n in ("add", "add-replace", "add-emu", "add-coverage"):

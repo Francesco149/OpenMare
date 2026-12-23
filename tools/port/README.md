@@ -68,6 +68,12 @@ which nothing else writes. Never committed.
 `frndint` / `cvt..2si` with the emitted C: truncating (`__ftol`, or behind a `fldcw`) or to the nearest (`F2IR`). Exit 1 names the open places. After every new export and
 every change of the casts in `emit.py`.
 
+## `dead.py`: what nothing can reach
+
+`python3 tools/port/dead.py [-t MODULE] [-l]` follows calls, addresses in code and data, virtual tables and the import slots between the six modules from the entry points. What
+is left over has no caller and no pointer; a reference is never dropped on a guess. `dead.tsv` holds the cuts a table cannot know, by hand, each with its reason (the renderer's 3D scene:
+there is never a world). `--why VA` prints the chain that reaches a function; `--check FILE` proves the list against addresses that ran. `lockstep.py blocks` counts these functions apart.
+
 ## `native.py`: hand-written ports against retail's machine code, without the game
 
 `python3 tools/port/native.py NAME [ROUNDS] [SEED] [ARG..]` builds `native/NAME.c` as a 32-bit Linux program without a C library, maps retail's images at rhost's

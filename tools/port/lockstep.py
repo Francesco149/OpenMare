@@ -180,7 +180,7 @@ def relocate(d, img):
 
 def meta():
     """the directory with meta.txt, retail.img, info.pkl, made from the syntax trees and the exe, named after what it was made from"""
-    src = [os.path.join(IDA, f) for f in ("ctree.jsonl", "ctypes.json", "cglobals.json")] + [EXE] + [f for f in (os.path.join(IDA, "pops.tsv"), os.path.join(IDA, "varargs.tsv"), os.path.join(IDA, "keeps.tsv"), os.path.join(IDA, "icalls.tsv")) if os.path.exists(f)]
+    src = [os.path.join(IDA, f) for f in ("ctree.jsonl", "ctypes.json", "cglobals.json")] + [EXE] + [f for f in (os.path.join(IDA, "pops.tsv"), os.path.join(IDA, "varargs.tsv"), os.path.join(IDA, "keeps.tsv"), os.path.join(IDA, "icalls.tsv"), os.path.join(IDA, "retuse.tsv")) if os.path.exists(f)]
     key = hashlib.sha1((repr([(f, os.path.getmtime(f), os.path.getsize(f)) for f in src]) + open(os.path.abspath(__file__)).read()).encode()).hexdigest()[:12]
     d = put_dir(os.path.join(W, "meta-" + key), lambda t: make_meta(src, key, t))
     i = pickle.load(open(os.path.join(d, "info.pkl"), "rb"))
@@ -284,10 +284,14 @@ def make_meta(src, key, out):
     db.conventions()                           # register arguments the decompiler imagined: out here as in the C
     for b, lv in trees:
         walk(b, lv)
+    # what no call site reads is a leftover in eax, not a result (tools/port/retuse.py; emit.py goes by the same table)
+    unread = {at(r["va"]) for f in src if f.endswith("retuse.tsv") for r in csv.DictReader(open(f), delimiter="\t") if r["known"] == "1" and r["used"] == r["maybe"] == "0"}
     for va, r in sorted(F.items()):
         p = tk.proto(r.get("type", -1), r["argsize"]) or (0x30 if not r["argsize"] else 0x50, r["argsize"], "i4", ["i4"] * (r["argsize"] // 4))
         ch = r["chunks"]
         ch.sort(key=lambda c: c[0] != va)
+        if va in unread and p[2][0] in "ibp":
+            p = (p[0], p[1], "v0", p[3])
         funcs[va] = {"name": r["name"], "chunks": ch, "proto": p}
         L.append("F %x %d %s %s %s" % (va, len(ch), " ".join("%x %x" % tuple(c) for c in ch), pstr(p), r["name"].replace(" ", "_")))
         lv = r.get("lvars", [])
@@ -347,6 +351,9 @@ def make_meta(src, key, out):
     for k, v in sorted(g["imports"].items()):
         p = tk.proto(v["t"]) or (0, 0, "i4", [])
         L.append("I %s %s %s" % (k, pstr(p), v["n"]))
+    # text in .data, which the tree may have put into the C as a constant: it is what it is
+    for m in re.finditer(rb"(?<=\0)[\t\n\r\x20-\x7e]{4,}\0", bytes(img[da[1] - BASE:da[1] - BASE + len(da[3])])):
+        L.append("Z %x %x" % (da[1] + m.start(), len(m.group(0))))
     for k, v in sorted(g["globals"].items()):
         t = tk.one(v["t"])
         if t[0] in "pf" and not v["code"] and v["t"] >= 0 and T[v["t"]]["k"] != "arr":
@@ -938,7 +945,7 @@ def cmd_causes(a):
 
 
 def cmd_blocks(a):
-    """code no proof has run: blocks the emulator did not reach (or whose function does not pass), less those a coverage batch saw in the recorded games"""
+    """code no proof has run: blocks the emulator did not reach (or whose function does not pass), less those a coverage batch saw in the recorded games and the functions nothing can reach"""
     info, src = meta(), Src(a.src)
     ev = json.load(open(os.path.join(W, "evidence.json")))
     size = lambda va: sum(e - s for s, e in info["funcs"][va]["chunks"])
@@ -947,14 +954,19 @@ def cmd_blocks(a):
         for root, _, fs in os.walk(b):
             if "coverage.txt" in fs:
                 seen |= {int(l.split()[0], 16) for l in open(os.path.join(root, "coverage.txt")) if l.strip()}
-    mm, rows, traps, total = modmap(src), [], set(), 0
+    import dead
+    mm, rows, traps, total, gone, unreachable = modmap(src), [], set(), 0, dead.dead(TARGET), 0
     for va in sorted(src.where):
         r = ev.get("%x" % va)
         total += r["bytes"] if r and "bytes" in r else size(va)
         bl = list(zip(r["miss"][::2], r["miss"][1::2])) if r and "bytes" in r else [(va, size(va))]
         traps |= {x for x, _n in bl}
         left = [(x, n) for x, n in bl if x not in seen]
+        if va in gone:
+            unreachable += sum(n for _x, n in left)
+            left = []
         rows.append((sum(n for _x, n in left), sum(n for _x, n in bl), va, r["verdict"] if r else "not run", left))
+    print("%d functions nothing can reach (dead.py), with %d of the bytes nobody ran; not counted below as unproven" % (sum(va in gone for va in src.where), unreachable))
     print("%d bytes in blocks; not proven by the emulator %d (%.1f %%), nor run by the recorded games %d (%.1f %%)" % (
         total, sum(x[1] for x in rows), 100.0 * sum(x[1] for x in rows) / total, sum(x[0] for x in rows), 100.0 * sum(x[0] for x in rows) / total))
     p = os.path.join(W, "blocks.txt")              # rhost.py coverage --list

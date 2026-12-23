@@ -12,6 +12,7 @@ decompiler's syntax tree into C with these files. Tab-separated, sorted by addre
 | `this.tsv` | va, struct, source | functions that take an object in ecx, and its record. source: `prototype` (sure), `vtable slot`, `writes the vtable`, `callers pass it` (majority of the call sites, `evidence.py`) |
 | `modules.tsv` | va_start, va_end, module, title, doc | the source files: a partition of the code; `doc` says how sure the start is |
 | `pops.tsv` | target, site, pop, why | calls through pointers whose popped bytes a person read; `spsolve.py` takes them as facts |
+| `protos.tsv` | va, place, type, evidence | arguments (from 1, `this` included) and results (`ret`) the export gives the wrong type, in the export's words; `emit.py` and `lockstep.py` read it |
 | `not_in_ida.tsv` | va, evidence | functions the IDA export misses (reached only through a vtable): create them before a tree export |
 
 ## Rules
