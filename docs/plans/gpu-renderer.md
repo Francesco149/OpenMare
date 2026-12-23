@@ -44,7 +44,7 @@ Budget 128 MB on the card, least recently used out; nothing kept in the process 
 **Differences and the way back.** While the CPU still draws, its changed rectangles are uploaded once a second, a shader counts unequal pixels, one number comes back. Above 0: log line with frame, rectangle and the calls there, the CPU's picture is
 shown from the next frame on, the mirror starts anew from uploaded surfaces; after the third time it stays off until the next start. Lost device or no level 11.0: CPU's picture. In the recorded games every frame is compared.
 
-**Ripples.** Scale 1: upload of the changed pixels (680 a frame in town, 4,500 in battle). Scale 2 and more: the same pixels, repeated.
+**Ripples.** Scale 1: upload of the changed pixels (680 a frame in town, 4,500 in battle). Scale 2 and more: the same pixels, repeated. In the zoomed town the card reckons them.
 
 ## On top of it
 - **Scale N.** The same lists with every rectangle times N. A picture without a larger version is repeated, so nothing changes; one with a larger version is sampled from that.
@@ -82,9 +82,9 @@ in every frame for that: one dirty rectangle over everything a turn. The letters
 **The sea map** needs the same around `ui_nav_map_draw@44ab70`: its size and corner (+0x2c, +0x30, map place +0x29e4) set by zoom, its dirty list (`453e30`) and its clouds at another size, its own mouse functions (`44fb40`, `448cd0`, which read a mask), names of towns and ships
 as labels, and a limit: at 1920x1080 the map (2,400 x 1,800) allows no less than about 0.68. Not begun (2026-12-24 either). `mods/camera` already asks the map for its size by vtable +0x44, +0x48, so dragging needs nothing more there.
 
-**Ripples in the zoomed town**, open, not tried. `59e8e0` is short: for each pixel of the active blocks of 8 x 8, from the bytes h of a height field: dy = h(below) - h, dx = h(right) - h; the pixel at (x + 2 (dx / 4), y + dy / 2), less dy in each colour, limited to 0..255. It reads
-what it has just written, which no shader repeats; zoomed there is nothing to be equal to, so a copy of the ground can be the source. Needed: a new kind of call that reads the world's target by way of a copy (the scratch target has the screen's size, too small at 0.5), 9 x 9 bytes of
-the field for each block in the store, and the place of a block in the larger view. To be checked first: whether the field covers a view larger than the screen.
+**Ripples in the zoomed town: done** (`loader/docs/display.md` "Zoom"). `59e8e0`: for each pixel of the active blocks, from the bytes h of a height field: dy = h(below) - h, dx = h(right) - h; the pixel at (x + 2 (dx / 4), y + dy / 2), less dy in each colour, limited to 0..255. The shader does the
+same from an untouched ground; the scratch target is large enough because it holds the finished blocks one behind the other, not the ground. The field did not cover a view larger than the screen: it had to be made larger, and three comparisons with the screen's height in what makes ripples led
+to the view's. `shader_check`: 6.2 million pixels against the loop in C reading from a copy, 0 wrong.
 
 RTX 5060, 1920x1080, 144 turns: town at 0.5: 144 pictures a second, 3,070 calls and 0.3 MB a frame, 0.13 ms of the game's thread for listening; at 2: 544 calls, 0.03 ms. Private memory 170 to 210 MB, as at zoom 1.
 

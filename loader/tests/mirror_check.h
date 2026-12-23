@@ -152,6 +152,42 @@ static int compare_calls(int scale)
     return bad || card.skipped;
 }
 
+/* The ripples of the zoomed town: the loop of 59e8e0 in C, but reading from a copy, is what the shader has to give.  Blocks at every edge, neighbours, steep heights */
+static int compare_ripples(int scale)
+{
+    enum { N = 300, X0 = 3, Y0 = 42 }; static uint8_t heights[(N * 81 + 3) & ~3]; static uint32_t now[TW * TH]; uint64_t wrong = 0, pixels = 0;
+    m_begin *b = (m_begin *)pk_add(sizeof *b);
+    b->tag = M_BEGIN; b->scale = scale; b->w = W / 2; b->h = H / 2; b->targets = 5 * AREA; b->large = 3 * AREA; b->scratch = AREA; b->reference = 2 * AREA;
+    for (int k = 0; k < 20; k++) {
+        for (auto &p : now) p = colour();
+        pk_data(M_TARGET, 3 * AREA, now, sizeof now, 1);
+        const int steep = k % 2 ? 255 : 24;
+        for (auto &p : heights) p = in(0, steep);
+        pk_data(M_STORE, 0, heights, sizeof heights, 1);
+        m_ripples *r = (m_ripples *)pk_add(sizeof *r + N * 4); int16_t *at = (int16_t *)(r + 1);
+        r->tag = M_RIPPLES; r->count = N; r->dst = 3 * AREA; r->dst_w = TW; r->dst_h = TH; r->x0 = X0; r->y0 = Y0; r->x1 = TW; r->y1 = TH;
+        static uint32_t want[TW * TH]; memcpy(want, now, sizeof want);
+        for (int i = 0; i < N; i++) {                   /* no block twice, as in the game */
+            const int all = 65 * 38, n = (i * 7 + k * 31) % all, bx = n % 65 * 8 - 5, by = n / 65 * 8 - 2;
+            at[2 * i] = bx; at[2 * i + 1] = by;
+            for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) {
+                const int px = bx + x, py = by + y; const uint8_t *h = heights + 81 * i + 9 * y + x;
+                if (px < X0 || py < Y0 || px >= TW || py >= TH) continue;
+                const int down = h[9] - h[0], right = h[1] - h[0];
+                const uint32_t s = now[low(high(py + down / 2, Y0), TH - 1) * TW + low(high(px + 2 * (right / 4), X0), TW - 1)]; uint32_t d = s & 0xff000000;
+                for (int c = 0; c < 24; c += 8) d |= uint32_t(low(high(int(s >> c & 255) - down, 0), 255)) << c;
+                want[py * TW + px] = d;
+            }
+        }
+        pk_send(); flush();
+        if (FAILED(pk_hr) || !read_targets(3 * AREA, got, TW * TH)) { printf("  the device fails: %08lx\n", (unsigned long)pk_hr); return 1; }
+        for (int i = 0; i < TW * TH; i++) wrong += got[i] != want[i];
+        pixels += TW * TH;
+    }
+    printf("  ripples, scale %d: %llu pixels compared, %llu wrong\n", scale, pixels, wrong);
+    return wrong != 0;
+}
+
 static double now_ms(void) { LARGE_INTEGER t, f; QueryPerformanceCounter(&t); QueryPerformanceFrequency(&f); return t.QuadPart * 1000.0 / f.QuadPart; }
 /* a frame like those of findings/sgl-census.md at w x h: k = 1 a usual town frame, else everything is drawn in every frame */
 static void town_frame(int w, int h, int full, uint32_t serial)
@@ -202,6 +238,7 @@ static int mirror(ID3D11Device *d, ID3D11DeviceContext *c, int frames)
     if (no) { printf("  mirror: %s\n", no); card_close(); return 1; }
     int bad = 0;
     for (int scale = 1; scale <= SCALES; scale++) bad += compare_calls(scale);
+    for (int scale = 1; scale <= 2; scale++) bad += compare_ripples(scale);
     static const struct { int w, h, full, scale; } t[] = { { 1280, 1024, 0, 1 }, { 1920, 1080, 0, 1 }, { 1920, 1080, 1, 1 }, { 2560, 1440, 1, 1 }, { 2048, 1152, 0, 2 }, { 1920, 1080, 0, 2 }, { 1920, 1080, 1, 2 }, { 1280, 720, 0, 3 }, { 960, 540, 0, 4 } };
     if (!bad) for (auto &k : t) time_frames(k.w, k.h, k.full, frames, k.scale);
     card_close();

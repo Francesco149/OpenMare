@@ -544,10 +544,31 @@ void dp_mirror_written(const void *bits) { if (g_on && (uint32_t)(uintptr_t)bits
 
 /* The ripples shift and shade pixels of the locked secondary surface, reading what they have just written: no shader repeats that, so the blocks of 8 x 8 go up.
  * (An object that changes the arguments or the fields 12017, 12018 has to be put back only after this.) */
+/* .. but the zoomed town has nothing to be equal to: there the card reckons, from the heights of the field (t[9], rows of width + 2) */
+static void zoomed_ripples(const int *t, int ox, int oy, const int *clip)
+{
+    const int blocks = min(t[11], 4000); const int16_t *b = (const int16_t *)t + 27;
+    if (!g_on || !listening() || blocks <= 0) return;
+    const target *to = world();
+    if (!to) return;
+    const uint32_t at = to->at, bytes = (blocks * 81 + 3) & ~3u; const int w = to->w, h = to->h, wrap = g_ring + bytes > M_STORE_BYTES;
+    if (wrap) g_ring = STORE_END;
+    m_store *s = room(sizeof *s + bytes);
+    if (!s) return;
+    *s = (m_store){ .tag = M_STORE, .flush = wrap, .at = g_ring, .bytes = bytes };
+    uint8_t *p = (uint8_t *)(s + 1);
+    for (int k = 0; k < blocks; k++) for (int y = 0; y < 9; y++, p += 9) memcpy(p, (const void *)(uintptr_t)(t[9] + (8 * b[4 * k] + y) * (t[1] + 2) + 8 * b[4 * k - 1]), 9);
+    m_ripples *r = room(sizeof *r + blocks * 4);
+    if (!r) return;
+    *r = (m_ripples){ .tag = M_RIPPLES, .count = blocks, .dst = at, .dst_w = w, .dst_h = h, .heights = g_ring, .x0 = max(clip[0], 0), .y0 = max(clip[1], 0), .x1 = min(clip[2], w), .y1 = min(clip[3], h) };
+    g_ring += bytes;
+    int16_t *q = (int16_t *)(r + 1);
+    for (int k = 0; k < blocks; k++) *q++ = 8 * b[4 * k - 1] - t[12017] - ox, *q++ = 8 * b[4 * k] - t[12018] - oy;
+}
 static int (__thiscall *ripples_was)(int *t, uint32_t pixels, int ox, int oy, const int *clip, int pitch);
 static int __thiscall ripples(int *t, uint32_t pixels, int ox, int oy, const int *clip, int pitch)
 {
-    if (dp_zoom.on && !dp_zoom.test) { g_told = 1; return 0; }                 /* it reads and writes the CPU's surface, which is neither up to date nor large enough */
+    if (dp_zoom.on && !dp_zoom.test) { g_told = 1; zoomed_ripples(t, ox, oy, clip); return 0; }        /* the CPU's surface is neither up to date nor large enough */
     const int r = ripples_was(t, pixels, ox, oy, clip, pitch), blocks = t[11];
     if (!g_on || !g_locked || !listening() || look(g_locked).pixels != pixels) return r;
     const uint64_t t0 = ticks();

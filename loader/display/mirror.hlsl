@@ -36,6 +36,7 @@ uint place_of(uint first, uint pitch, uint2 q) { return first * scale * scale + 
 #define SMOOTH_TARGET 5
 #define SWAPPED 6
 #define WORLD 7
+#define RIPPLE 8
 #define LINE 1
 #define STEEP 2
 #define UP 4
@@ -96,6 +97,15 @@ uint world(Op o, int2 n)                          // the zoomed town: at: the co
     uint3 r = (uint3)(c + 0.5);
     return r.x << 16 | r.y << 8 | r.z | 0xff000000;
 }
+uint ripple(Op o, int2 n)                         // 59e8e0 for one pixel of a block; at: the block's corner in the town's target, mask: its 9 x 9 heights.  Unlike the original it never reads what it has just written
+{
+    uint k = o.mask + n.y * 9 + n.x;
+    int h = byte_at(k), down = (int)byte_at(k + 9) - h, right = (int)byte_at(k + 1) - h;
+    int2 q = clamp(o.at + n + int2(right / 4 * 2, down / 2), int2(o.colour, o.key), o.last);
+    uint i = o.src + q.y * o.pitch + q.x;
+    int4 c = (int4)split(scale > 1 ? plain[i] : targets[i]);
+    return join(uint4(max(c.xyz - down, 0), c.w));
+}
 bool on_line(Op o, int2 p)                        // at: the first pixel; pitch: how many; src: the fraction of the minor axis there; step.x: what a step adds to it
 {
     int2 d = p - o.at;
@@ -124,6 +134,7 @@ void draw(uint3 group : SV_GroupID, uint3 l : SV_GroupThreadID)      // group.x:
         if (o.kind < FILL) {
             int2 n = p - o.rect.xy;
             if (o.fetch == WORLD) { d = world(o, n); continue; }
+            if (o.fetch == RIPPLE) { d = ripple(o, n); continue; }
             if (o.fetch >= SMOOTH && o.fetch != SWAPPED) v = smooth(o, n);
             else {
                 if (o.fetch == SWAPPED) {         // of every four pixels the middle two change places, in whole groups of four from column `at` on (engine quirk 119)
