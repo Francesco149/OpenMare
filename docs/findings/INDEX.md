@@ -67,6 +67,7 @@ Elsewhere: the project's state is in [`../STATUS.md`](../STATUS.md), how the por
 | file | covers |
 |---|---|
 | [engine-quirks.md](engine-quirks.md) | The numbered list of mistakes and oddities of the original. The port reproduces them; commits and code cite the numbers |
+| [fixes.md](fixes.md) | Which of those mistakes `mods/fixes` repairs, how, and what is left. |
 | [hidden-things.md](hidden-things.md) | Cut content, leftovers and undocumented rules, each with its proof: the debug window, unused pages, pictures and scripts, how elections, dowries, pirates and the Prince really work |
 
 ## Community references
