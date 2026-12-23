@@ -11,6 +11,7 @@ import argparse
 import json
 import os
 import shutil
+import socket
 import signal
 import subprocess
 import sys
@@ -60,6 +61,13 @@ def start(a):
         stop(None)
     game = os.path.abspath(a.game or os.path.join(S, "game"))
     d, e = a.display, env(a.display, True)
+    if os.path.exists(f"/tmp/.X11-unix/X{d}"):          # clicks would go to somebody else's program, and his pictures would show ours
+        try:
+            with socket.socket(socket.AF_UNIX) as s:
+                s.connect(f"/tmp/.X11-unix/X{d}")
+            raise SystemExit(f"display :{d} is in use: take another number")
+        except OSError:
+            pass                                        # left behind by a server that is gone
     x = subprocess.Popen(["python3", os.path.join(ROOT, "tools", "memcap.py"), "-m", "500", "--", "Xvfb", f":{d}", "-screen", "0", a.screen + "x24", "-nolisten", "tcp"],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     time.sleep(1.5)

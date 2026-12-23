@@ -2,6 +2,7 @@
 """run.py: tests of the mod host without the game, under wine (seconds).  nix develop --command python3 loader/tests/run.py [--keep]
 
 The program is host_test.c with the host and the core linked in; the mods are tests/mods.  Work folder: $OM_LOADER_WORK or /tmp, then om-host-test."""
+import fcntl
 import os
 import re
 import shutil
@@ -35,6 +36,9 @@ def settings(text):
     open(os.path.join(OM, "settings.ini"), "w").write(text)
 
 
+os.makedirs(W, exist_ok=True)
+turn = open(os.path.join(W, "lock"), "w")
+fcntl.flock(turn, fcntl.LOCK_EX)                         # two at once in one folder: the second waits
 shutil.rmtree(OM, ignore_errors=True)
 os.makedirs(OM)
 subprocess.run(["make", "-C", L, "-j8"], check=True, stdout=subprocess.DEVNULL)
