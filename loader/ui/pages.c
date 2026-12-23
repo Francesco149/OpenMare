@@ -6,8 +6,12 @@ static const om_choice mode[] = { { "borderless", "full screen" }, { "window", "
 static const om_choice filter[] = { { "sharp", "sharp" }, { "integer", "whole steps" }, { "smooth", "smooth" }, { 0 } };
 static const om_choice pointer[] = { { "system", "system" }, { "game", "game" }, { 0 } };
 static const om_choice fps[] = { { "50", "50 (original)" }, { "60", "60" }, { "120", "120" }, { "144", "144" }, { "auto", "as the monitor" }, { 0 } };
+extern om_choice dp_sizes[], dp_interfaces[];           /* display/size.c: named after the monitor of the moment */
+int dp_size_fixed(const om_row *r);
 static const om_row display[] = {
     DISPLAY(OM_CHOICE, "Picture", "mode", "borderless", "Full screen without changing the monitor's mode, so Alt+Tab is instant, or a window of any size.", .choices = mode),
+    DISPLAY(OM_CHOICE, "Screen size", "size", "auto", "How large the running game is, if its own resolution (Options, page 1) is the largest one.", .choices = dp_sizes),
+    DISPLAY(OM_CHOICE, "Interface size", "interface", "auto", "Larger: texts and buttons are easier to read, and less of the town and the sea is in view.", .choices = dp_interfaces, .off = dp_size_fixed),
     DISPLAY(OM_CHOICE, "Scaling", "filter", "sharp", "How the picture is enlarged. Whole steps keeps every pixel square and may leave a black border.", .choices = filter),
     DISPLAY(OM_CHOICE, "Frames per second", "fps", "auto", "How often a new picture is drawn. The game itself keeps its original pace.", .choices = fps),
     DISPLAY(OM_SWITCH, "Vertical sync", "vsync", "on", "Shows whole pictures only, without tearing."),

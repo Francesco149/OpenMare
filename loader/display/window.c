@@ -92,6 +92,13 @@ static void place(int by_window)
     dp_present_wake();
 }
 void dp_confine(void) { confine(); }
+void dp_area(int *w, int *h)
+{
+    RECT r;
+    if (dp.mode == WINDOW && dp.hwnd) { if (IsIconic(dp.hwnd) || !GetClientRect(dp.hwnd, &r) || IsRectEmpty(&r)) return; }
+    else r = monitor(dp.hwnd != NULL).rcMonitor;
+    *w = r.right - r.left; *h = r.bottom - r.top;
+}
 void dp_toggle(void)
 {
     remember();

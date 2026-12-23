@@ -29,6 +29,7 @@ void dp_set_mode(int w, int h);                         /* the game asks for ano
 void dp_toggle(void);                                   /* borderless <-> window */
 void dp_confine(void);
 void dp_cursor(HCURSOR c);                              /* what the pointer looks like above the picture */
+void dp_area(int *w, int *h);                          /* what a picture can fill: the monitor, or the client area of the window */
 extern int dp_film;                                     /* a film is running: its window belongs above ours */
 
 /* present.cpp */
@@ -42,6 +43,9 @@ void dp_present_again(void);                            /* a new swap chain: vsy
 /* pointer.c, film.c */
 void dp_pointer_init(void);
 void dp_film_init(void);
+
+/* size.c: the size of a running game */
+void dp_size_init(void);
 
 #ifdef __cplusplus
 }
