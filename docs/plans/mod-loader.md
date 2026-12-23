@@ -68,7 +68,8 @@ Then:
 1. A real run on Windows by the owner: the GOG copy is ready at `C:\om-play\Patrician III` on cutestation (updated from the zip); Steam's wrapped exe needs Steam running.
 2. Comfort, second set, ranked in `reference/mods-and-wishes.md`: the open fixes in `findings/fixes.md`.
 3. The GPU renderer in the order of `plans/gpu-renderer.md`: mirror, sharp text, zoom, larger pictures.
-4. Release: zip built by a workflow, page on the site; hours of play on clean copies of both editions (`loader/tests/soak.py`); the owner's go.
+4. Release: hours of play on both editions (`loader/tests/soak.py`, `--card`), `loader/tests/off.py`, the owner's go. Then: `loader/CHANGELOG.md` gets its date, tag `loader-v0.1.0` = `OM_VERSION`; the workflow builds and
+   makes a **draft** with these notes; publish it on GitHub; `LOADER_DOWNLOAD` in `tools/site/build.py` shows the download on the site.
 Document on the way: names and records in `kb/`, findings in `docs/findings/`, one page per loader part in `loader/docs/`.
 
 ## Rules that bind
