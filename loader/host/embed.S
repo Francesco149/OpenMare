@@ -1,8 +1,11 @@
 /* embed.S: the Lua part of the host, and what gen_sym.py made of kb/, inside the DLL. */
     .section .rdata, "dr"
-    .globl _host_api_lua, _host_types, _host_sym
+    .globl _host_api_lua, _host_game_lua, _host_types, _host_sym
 _host_api_lua:
     .incbin "host/lua/api.lua"
+    .byte 0
+_host_game_lua:
+    .incbin "host/lua/game.lua"
     .byte 0
 _host_types:
     .incbin "types.min.h"

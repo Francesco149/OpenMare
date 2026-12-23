@@ -106,7 +106,7 @@ end
 
 ---------------------------------------------------------------- mod.config
 local function make_config(m, id, doc, sections)
-  local schema, order, watchers, cfg = doc.config or {}, {}, {}, {}
+  local schema, order, watchers, cfg, last = doc.config or {}, {}, {}, {}, {}
   for _, s in ipairs(sections) do local k = s:match('^config%.(.+)$') if k then order[#order + 1] = k; schema[k].key = k end end
   local function fit(s, v)                                      -- as the declared type and inside its limits, or nil
     if s.type == 'bool' then
@@ -147,11 +147,17 @@ local function make_config(m, id, doc, sections)
       if v == nil then error(fmt('mod.config.set: %s cannot be %s', key, tostring(value)), 2) end
       value = v
     end
-    local old = cfg.get(key)
     local text = value == true and 'on' or value == false and 'off' or tostring(value)
     host.set(id, key, (text:gsub('%c', ' '):sub(1, 200)))
+    return cfg.changed(key)
+  end
+  for _, k in ipairs(order) do last[k] = cfg.get(k) end
+  function cfg.changed(key)                                     -- settings.ini has a new value, from set() or from the options screen
     local now = cfg.get(key)
-    if now ~= old then for _, f in ipairs(watchers) do host.call(m, 'mod.config.on_change', function() f(key, now) end) end end
+    if now ~= last[key] then
+      last[key] = now
+      for _, f in ipairs(watchers) do host.call(m, 'mod.config.on_change', function() f(key, now) end) end
+    end
     return now
   end
   function cfg.schema() return schema, order end
@@ -310,6 +316,8 @@ local function hook_typed(m, f, sig, spec)
   return id
 end
 
+local make_game = assert(loadstring(host.game_lua, '=loader'))(host, mem, sym, hook_typed)
+
 ---------------------------------------------------------------- the `mod` table
 local function own(m, f) return function(...) return f(m, ...) end end
 local function make_mod(m, id, dir, data, doc, sections)
@@ -325,6 +333,7 @@ local function make_mod(m, id, dir, data, doc, sections)
     host.log(m, table.concat(t, ' '))
   end
   mod.config = make_config(m, id, doc, sections)
+  mod.game, mod.input, mod.ui = make_game(m)
   mod.hook = {
     entry = function(f, fn, opt) return host.entry(m, f, fn, opt and opt.anywhere) end,
     typed = function(f, sig, spec) return hook_typed(m, f, sig, spec) end,
@@ -411,21 +420,25 @@ local RESERVED = {}
 for w in ('dev display game input launcher loader mods picture sound ui window'):gmatch('%S+') do RESERVED[w] = true end
 local function strings(v) return type(v) == 'table' and v or v and { v } or {} end
 
+local seen = {}                                                 -- every folder in openmare\mods, also those that are off or broken
 local function read_all()
   local by, list = {}, {}
   local folders = host.folders()
   table.sort(folders, function(a, b) return a:lower() < b:lower() end)
   for _, folder in ipairs(folders) do
-    local function refuse(why) host.loader_log(fmt('mod %s is not started: %s', folder, why)) end
+    local note = { id = folder, info = {} }
+    local function refuse(why) note.why = why host.loader_log(fmt('mod %s is not started: %s', folder, why)) end
     local ok, err = pcall(function()
       -- the number comes first, for the paths; the id of mod.toml can only repeat the folder's name
       if not folder:find('^[%w][%w_%-]*$') or #folder > 40 then return refuse('a folder\'s name may only have letters, digits, - and _') end
       if RESERVED[folder:lower()] then return refuse('the loader uses this name itself') end
-      if not host.get_on('mods', folder, 1) then return refuse('switched off in settings.ini') end
+      seen[#seen + 1] = note
       local m, dir, data = host.new_mod(folder, folder)
       local text = host.fs_read(m, dir .. 'mod.toml')
+      local fine, doc, sections = pcall(toml, text or '')
+      if fine and type(doc.mod) == 'table' then note.info = doc.mod end
+      if not host.get_on('mods', folder, 1) then refuse('switched off in settings.ini') note.why = 'off' return end
       if not text then return refuse('no mod.toml') end
-      local fine, doc, sections = pcall(toml, text)
       if not fine then return refuse('mod.toml, ' .. tostring(doc)) end
       local info, need = doc.mod or {}, doc.loader or {}
       if info.id and info.id ~= folder then return refuse(fmt('its id is %s: the folder must have the same name', tostring(info.id))) end
@@ -444,7 +457,7 @@ local function read_all()
 end
 
 local function order(by, list)
-  local function drop(e, why) if by[e.id] then by[e.id] = nil host.loader_log(fmt('mod %s is not started: %s', e.id, why)) return true end end
+  local function drop(e, why) if by[e.id] then by[e.id] = nil for _, s in ipairs(seen) do if s.id == e.id then s.why = why end end host.loader_log(fmt('mod %s is not started: %s', e.id, why)) return true end end
   for _, e in ipairs(list) do
     for _, c in ipairs(strings(e.info.conflicts)) do if by[c] and by[e.id] then drop(e, 'it does not go together with ' .. c) end end
   end
@@ -478,6 +491,43 @@ local function order(by, list)
   return out
 end
 
+---------------------------------------------------------------- the pages of the options screen
+local function text(v) return v ~= nil and tostring(v) or nil end
+local function setting(e, s)                                    -- a [config.KEY] as a row, or nil: a free text, or a number without limits, cannot be set there
+  local def = s.default
+  local r = { m = e.m, label = s.label or s.key, help = s.description, section = e.id, key = s.key, restart = s.restart, unit = s.unit,
+              def = def == true and 'on' or def == false and 'off' or tostring(def), changed = function() e.mod.config.changed(s.key) end }
+  if s.type == 'bool' then r.kind = 'switch'
+  elseif s.values then
+    r.kind, r.values, r.names = 'choice', {}, {}
+    for i, v in ipairs(s.values) do r.values[i] = tostring(v); r.names[i] = text((s.labels or {})[i]) or tostring(v) end
+  elseif s.type ~= 'string' and s.min and s.max and s.max > s.min then
+    r.min, r.max = s.min, s.max
+    r.step = s.step or s.type == 'int' and math.max(1, math.floor((s.max - s.min) / 100)) or (s.max - s.min) / 20
+    r.kind = (s.max - s.min) / r.step > 20 and 'slider' or 'number'
+  else return nil end
+  return r
+end
+local function pages(list, state)
+  local rows = {}
+  for _, e in ipairs(seen) do
+    local about = e.info.description or ''
+    if e.why and e.why ~= 'off' then about = 'Not started: ' .. e.why
+    elseif state[e.id] == false then about = 'Not started because of an error: see openmare\\openmare.log.' end
+    rows[#rows + 1] = { kind = 'switch', label = e.info.name or e.id, help = about ~= '' and about or fmt('Version %s', tostring(e.info.version or '?')),
+                        section = 'mods', key = e.id, def = 'on', restart = true }
+  end
+  host.page('Mods', rows)
+  for _, e in ipairs(list) do
+    if state[e.id] then
+      local schema, order = e.mod.config.schema()
+      rows = {}
+      for _, k in ipairs(order) do rows[#rows + 1] = setting(e, schema[k]) end
+      host.page(e.mod.name, rows)
+    end
+  end
+end
+
 local all, good, state
 return function(early)
   if early then
@@ -509,5 +559,8 @@ return function(early)
       end
     end
   end
-  if not early then host.loader_log(fmt('mods: %d of %d started', good, #all)) end
+  if not early then
+    pages(all, state)
+    host.loader_log(fmt('mods: %d of %d started', good, #all))
+  end
 end

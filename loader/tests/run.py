@@ -78,9 +78,12 @@ for m, w in (("no-manifest", "no mod.toml"), ("bad-manifest", "mod.toml, line 2:
 check("native mod", has(r"\[native\] abi 1, size 12, frame_limiter 4bd180, bad read 0, hook 1, entry 1") and has(r"\[native\] 60 frames, \d+ entries") and has(r"\[native\] main"))
 check("hooks in the program itself", "half 25" in out and "nested 103" in out and "name a mod" in out and "pops 7" in out)
 check("another thread goes past the hooks", "other thread:" in out and not has("CRASH"))
+check("pages of settings", all(s in out for s in ("row Checks # 1/speed kind 2 [checks] speed = 3, 1..10 by 1", "row Checks # 1/mode kind 1 [checks] mode = slow, 0..0 by 0, Fast", "row Checks # 1/on kind 0",
+                                                  "row Mods/switched-off kind 0 [mods] switched-off = on", "help Not started: no mod.toml", "help Not started because of an error")))
+check("a row of the options screen reaches the mod", has(r"\[checks\] from the screen: speed=7"))
 check("no folder of the player in the log", "\\openmare\\" not in log and W not in log)
 ini = open(os.path.join(OM, "settings.ini")).read()
-check("settings.ini", all(s in ini for s in ("; the player's remark", "speed = 5 ; fast", "on = off", "mode = fast", "[native]\nsize = 13")))
+check("settings.ini", all(s in ini for s in ("; the player's remark", "speed = 7 ; fast", "on = off", "mode = fast", "[native]\nsize = 13")))
 
 settings("[mods]\n" + "".join(f"{m} = off\n" for m in os.listdir(os.path.join(OM, "mods")) if m != "endless"))
 rc, out, log = run(400)

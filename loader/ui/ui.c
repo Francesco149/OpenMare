@@ -343,7 +343,13 @@ static void page_draw(u8 *s, int dest, int x, int y, int z)
         fitted(dest, FONT_VALUE, mid, my - (mark ? 6 : 0), shown(st), 3, color, room);
         if (mark) fitted(dest, FONT_SMALL, mid, my + 8, "after restart", 3, GOLD, room);
     }
-    if (g_hover >= 0 && at_slot(g_hover)->r->help) help(dest, at_slot(g_hover)->r->help);
+    if (g_hover >= 0) {                                 /* a label or a value that was cut above is written out here */
+        state *st = at_slot(g_hover); const om_row *r = st->r; char b[512];
+        const char *v = r->kind == OM_ACTION ? "" : shown(st);
+        int cut = width(FONT_VALUE, r->label) > X_LABEL - X_LEFT, cut_v = r->kind != OM_SLIDER && width(FONT_SMALL, v) > room;
+        snprintf(b, sizeof b, "%s%s%s%s%s", cut ? r->label : "", cut && cut_v ? " = " : "", cut_v ? v : "", (cut || cut_v) && r->help ? ": " : "", r->help ? r->help : "");
+        if (*b) help(dest, b);
+    }
     C(0x4bb9b0, int, int)(back);
     F(0x4b58c0, int, int, int, int, int)(s, dest, x, y, z);
 }
