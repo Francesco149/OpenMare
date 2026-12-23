@@ -1,0 +1,5 @@
+[mod]
+id = "early"
+version = "1.0"
+[loader]
+start = "early"

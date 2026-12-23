@@ -1,0 +1,10 @@
+[mod]
+id = "in-game"
+version = "1.0"
+
+[loader]
+start = "early"
+
+[config.shift]
+type = "int"
+default = 0

@@ -1,0 +1,15 @@
+[mod]
+id = "native-hello"
+name = "Native hello"
+version = "1.0"
+authors = ["OpenMare"]
+description = "The smallest mod in C: counts frames and says so."
+
+[loader]
+api = "1.0"
+
+[config.frames]
+type = "int"
+default = 500
+min = 1
+label = "Frames between two messages"

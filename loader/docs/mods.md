@@ -1,0 +1,111 @@
+# Writing mods
+
+A mod is a folder in `openmare\mods\` with two files. This one is complete: it says every new day how many people live in the first town.
+
+`openmare\mods\first-town\mod.toml`
+```toml
+[mod]
+name = "First town"
+version = "1.0"
+
+[config.loud]
+type = "bool"
+default = true
+label = "Write it into the log"
+```
+`openmare\mods\first-town\init.lua`
+```lua
+local world = mod.sym.ptr('g_game_world')          -- the game's own record, with the names of kb/types.h
+local last
+mod.on_frame(function()
+  if world.towns == nil or world.day == last then return end     -- no game is loaded, or still the same day
+  last = world.day
+  if mod.config.get('loud') then mod.log('day', last, 'people', world.towns[0].population) end
+end)
+```
+Start the game; `openmare\openmare.log` has the lines `[first-town] day 12 people 2149`. More: [`examples/almanac`](../examples/almanac) (writes a table), [`examples/native-hello`](../examples/native-hello) (in C).
+
+**A mod is a program.** It can do what the game can do with the computer. Install only mods whose author you trust.
+
+## What there is to know first
+- **Lua 5.1** (LuaJIT without its compiler, with its [FFI](https://luajit.org/ext_ffi.html)). All mods share one state, each has its own global variables. `require 'part'` finds `part.lua` of the mod's own folder first.
+- **Everything runs on the game's thread, between two frames**, where the game's data is consistent; a hook runs inside the function it is on. A frame lasts 20 ms: a mod that calculates for long makes the game stutter. Time per mod is in the log when the game ends.
+- `init.lua` runs **before the first frame**: windows and data are there, no game is loaded. With `[loader] start = "early"` it runs before the game's own start: the place for hooks on loading; calling the game's functions there crashes it.
+- **Errors** are logged with the mod's name and the line. Ten within a minute, or 10 seconds in one piece without an end, and the mod is off until the next start. An error in `init.lua` switches it off at once. What it has patched stays patched.
+- Lua cannot catch a wrong address used **through the FFI** or a call with wrong arguments: that is a crash of the game. `mod.mem` never crashes.
+- Two starts in a row that did not reach 300 frames: the next one asks whether to start without mods.
+- Addresses are those of `kb/` and hold for both editions, GOG and Steam.
+
+## mod.toml
+One `key = value` per line: text in `"` or `'`, numbers, `true` / `false`, lists `[ , ]` (over several lines too); `#` starts a remark.
+
+| section | key | what |
+|---|---|---|
+| `[mod]` | `id` | may be left out: it is the folder's name (letters, digits, `-`, `_`, up to 40) |
+| | `name`, `version`, `authors`, `description` | shown to the player |
+| | `conflicts = ["a"]` | not started when that mod is there |
+| | `load_after = ["a"]`, `load_before = ["b"]` | the order, if those are there; else alphabetical |
+| `[dependencies]` | `other-mod = ">=1.2, <2"` | must be there and have started; also `"1.2"` (that or newer), `"*"`. Starts first |
+| `[loader]` | `api = "1.0"` | the API it was written for: the first number must be the same, the second not above the loader's |
+| | `min_version = "0.2"` | of the loader |
+| | `start = "early"` | see above |
+| `[config.KEY]` | `type` | `bool`, `int`, `float`, `string` |
+| | `default` | needed |
+| | `min`, `max` | numbers are kept inside |
+| | `values = [...]`, `labels = [...]` | a choice; the labels are what the player reads |
+| | `label`, `description` | for the player |
+
+The player's values are in `openmare\settings.ini`, in a section with the mod's name; `[mods]` there switches mods: `first-town = off`. `[loader]` has `mods = off` (all) and `safe_start = ask` / `skip` (no question, without mods) / `off` (always with mods).
+
+## The API, 1.0
+The same `mod.*` as in our loaders for Recettear and Fortune Summoners. An address may be given as a number, an FFI pointer or a name of [`kb/names.tsv`](../../kb/names.tsv).
+
+| | |
+|---|---|
+| `mod.id`, `name`, `version`, `dir`, `data_dir` | itself; the folders end in `\`, `data_dir` (`openmare\data\ID\`) survives an update |
+| `mod.edition`, `loader_version`, `api_version` | `"gog"` or `"steam"`; texts |
+| `mod.log(...)` | a line in `openmare.log` (at most 3000 a start) |
+| `mod.on_frame(f)` | `f()` before every frame, menus and dialogs included |
+| `mod.main(f)` | `f()` once, before the next frame |
+| `mod.frame()` | frames so far |
+
+**`mod.config`**: `get(key)` in its declared type; `set(key, value)` -> what was stored (written to the file half a second later); `on_change(f(key, value))`; `schema()` -> the sections, their order.
+
+**`mod.fs`**: files, only in the mod's two folders. A plain path like `"maps/a.txt"` is written to `data_dir` and read from there, or else from the mod's folder. `read(path[, offset, length])`, `write(path, text)` (whole or not at all; makes folders), `exists`, `is_dir`, `size`, `list([path])` -> `{ {name, dir, size}, .. }`, `mkdir`, `remove`, `join(a, b, ..)`. A failure is `nil, why`.
+
+**`mod.mem`**: `read_u8 u16 u32 i8 i16 i32 f32 f64 ptr (address)` -> number or `nil`; `write_..(address, value)` -> false if nothing can be written there; `read_bytes(address, n)`, `write_bytes(address, text)`, `read_cstr(address[, max])`; `patch(address, bytes)` also into code; `readable`, `writable(address[, n])`; `scan("8b 0d ?? ?? 6d 00")` -> the first place in the program; `addr(pointer)` -> number; `module([name])`, `base()`.
+
+**`mod.sym`**: the names of this project's research.
+
+| | |
+|---|---|
+| `fn(name)`, `var(name)` | -> address, C type; the type is nil where it is not known; nil, why for an unknown name |
+| `ptr(name)` | a typed pointer to a variable: `ptr('g_game_world').year`; `p[0]` is the variable itself |
+| `get(name)`, `set(name, value)` | a plain variable |
+| `call(name or address[, type])` | a function of the game to call: `call('ini_read_int')`, `call('frame_limiter', 'uint32_t __cdecl (void)')` |
+| `info(name)`, `find(pattern)`, `name_at(address)` | `{name, va, kind, type, this}`; names that match a Lua pattern; the name before an address and the distance |
+
+All records and constants of [`kb/types.h`](../../kb/types.h) are known to the FFI: `ffi.cast('town_t *', p)`, `ffi.C.GOOD_BEER`. Descriptions are in those two files. A `?` there is a guess.
+
+**`mod.hook`**: several mods may hook the same place; `remove(handle)` takes one back. Hooks do nothing on other threads than the game's. A function that is called again by its own hook runs without it.
+
+| | |
+|---|---|
+| `entry(f, fn(ctx))` | sees each call of `f`: `ctx.ecx edx eax esp ret va`; arguments: `mod.mem.read_u32(ctx.esp + 4)` and on. Changes nothing. A handle, or nil (the log says why). A third argument `{ anywhere = true }` allows an address inside a function: at least 5 bytes that nothing jumps into |
+| `typed(f, type, { pre =, post = })` | changes arguments and result. The type may be left out where `kb/` has it. `ctx.args[1..n]` (`this` is the first); in `pre`: `ctx.blocked = true` and `ctx.ret = x` instead of the call; in `post`: `ctx.ret`. Raises an error if it cannot be done. No functions with `...` or records passed by value |
+| `callsite(address, { pre =, post =, prio =, pop = })` | one `call` instruction (`e8`): `ctx` has the registers, which may be changed, arguments from `ctx.esp`; `ctx.skip = true` in `pre` leaves the call out. `pop`: bytes the function takes off the stack, if the loader's guess (its first `ret`) is wrong |
+| `calls_to(f)` | the addresses of all such calls |
+
+```lua
+local ffi = require('ffi')
+mod.hook.typed('ini_read_int', { post = function(c)           -- int32_t (void *this, const char *section, const char *key, int32_t def, const char *file)
+  if ffi.string(c.args[3]) == 'TTDelay' then c.ret = 100 end  -- tooltips come sooner; needs start = "early"
+end })
+```
+Cost under wine on a fast machine: an empty `on_frame` below 1 us, an entry hook 1 us, a typed hook 5 us a call. Do not hook what is called for every sprite.
+
+## Mods in C
+`NAME.dll` (32 bit) in the folder `NAME` instead of `init.lua`; all of the interface is in [`host/openmare_mod.h`](../host/openmare_mod.h). Nothing catches its errors. `api->hook` replaces a function directly and is the fast way.
+
+## Trying things out
+`openmare\settings.ini`: `[dev]`, `server = on`. The game then takes Lua from this computer (port 27300 or the next free one; the log has it): `python3 loader/tools/ml.py lua 'mod.sym.ptr("g_game_world").year'` with a game started by `ml.py`. Global variables stay from one call to the next. Switch it off again: every program on the computer could use it.

@@ -1,0 +1,6 @@
+[mod]
+id = "native"
+version = "1.0"
+[config.size]
+type = "int"
+default = 12

@@ -1,0 +1,14 @@
+# Tests of the mod host
+
+**Without the game**: `nix develop --command python3 loader/tests/run.py` (under wine, about a minute; `--keep` prints the log). `host_test.c` stands for the game; `mods/checks` calls everything a mod can call and
+compares the records with `kb/layout.tsv`; the other mods are the bad ones: syntax error, error in every frame, loop without an end, wrong manifest, missing dependency, hooks on nonsense. `native.c` is a mod in C.
+
+**In the game**: `game/in-game` hooks functions of the start and the main menu.
+```
+make -C loader examples
+python3 loader/tools/ml.py start gog --ini 'dev.server=on' --mods 'loader/tests/game/* loader/examples/almanac build/loader/native-hello loader/tests/mods/syntax loader/tests/mods/every-frame loader/tests/mods/nonsense'
+python3 loader/tools/ml.py log
+```
+The log must have: `default 7 argument 1234 result 14` (a typed hook changes an argument, another the result), `coroutine 10` (a coroutine that sleeps between calls across that hook), `same result true`
+(an entry hook, a typed hook and a hook on the call, all on `frame_limiter`), the three bad mods named, and after Exit in the main menu `the game ends, code 0`.
+Safe start: `ml.py start` three times within 5 seconds each; the third shows the question.

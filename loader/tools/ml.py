@@ -2,15 +2,19 @@
 """ml.py: build the loader and try it in the real game under wine, on an X display of its own, muted: nothing appears on the desktop.
 
   ml.py build
-  ml.py start [gog|steam] [--screen WxH] [--ini 'display.mode=window; ...'] [--without] [-- arguments of the game]
+  ml.py start [gog|steam] [--screen WxH] [--ini 'display.mode=window; ...'] [--without] [--mods 'loader/examples/* ...'] [-- arguments of the game]
   ml.py do 'wait 5; shot a; click 400 300; key Return'      (tools/product/live.py; pictures land in WORK/live/shots)
+  ml.py lua 'return mod.sym.get("g_frame_count")'       (runs in the game; needs a start with --ini 'dev.server=on'; - = from stdin)
   ml.py log | stop
 
 WORK = $OM_LOADER_WORK or /mnt/ephemeral/openmare/loader-work; two people at once: each a WORK and an $OM_DISPLAY (default 88) of his own.  WORK/gog and WORK/steam are copies of the player's folder, made on first use.  The steam
 one runs the exe with Steam's wrapper taken off (/mnt/ephemeral/openmare/editions/steam: wine here has no Steam); its code is Steam's."""
 import argparse
+import glob
 import os
+import re
 import shutil
+import socket
 import subprocess
 import sys
 
@@ -72,12 +76,36 @@ def start(a):
             s, k = k.split(".", 1)
             sec.setdefault(s, []).append(f"{k} = {v}")
         open(ini, "w").write("".join(f"[{s}]\n" + "\n".join(v) + "\n\n" for s, v in sec.items()))
+    if a.mods is not None:                      # exactly these folders
+        mods = os.path.join(d, "openmare", "mods")
+        shutil.rmtree(mods, ignore_errors=True)
+        os.makedirs(mods)
+        for p in a.mods.split():
+            for m in glob.glob(p):
+                shutil.copytree(m, os.path.join(mods, os.path.basename(m.rstrip("/"))))
     live.start(argparse.Namespace(game=d, display=int(os.environ.get("OM_DISPLAY", "88")), screen=a.screen, exe=os.path.join(d, "Patrician3.exe"), args=a.args or ["/nointro"]))
 
 
-def log(a):
+def log_text():
     st = live.json.load(open(live.STATE))
-    print(open(os.path.join(st["game"], "openmare", "openmare.log"), encoding="latin1").read()[-6000:])
+    return open(os.path.join(st["game"], "openmare", "openmare.log"), encoding="latin1").read()
+
+
+def log(a):
+    print(log_text()[-6000:])
+
+
+def lua(a):
+    port = re.search(r"dev server on 127\.0\.0\.1:(\d+)", log_text())
+    if not port:
+        raise SystemExit("the game's dev server is off: start with --ini 'dev.server=on'")
+    code = sys.stdin.read() if a.code == "-" else a.code
+    with socket.create_connection(("127.0.0.1", int(port[1])), 30) as s:
+        s.sendall(b"lua " + code.encode().hex().encode() + b"\n")
+        r = s.makefile("rb").readline().decode("utf-8", "replace").rstrip("\n")
+    ok, _, text = r.partition(" ")
+    print(re.sub(r"\\(.)", lambda m: "\n" if m[1] == "n" else m[1], text))
+    return ok != "ok"
 
 
 if __name__ == "__main__":
@@ -86,8 +114,9 @@ if __name__ == "__main__":
     sp.add_parser("build").set_defaults(fn=build)
     p = sp.add_parser("start"); p.set_defaults(fn=start)
     p.add_argument("edition", nargs="?", default="gog", choices=["gog", "steam"]); p.add_argument("--screen", default="1280x1024")
-    p.add_argument("--ini"); p.add_argument("--without", action="store_true"); p.add_argument("args", nargs="*")
+    p.add_argument("--ini"); p.add_argument("--without", action="store_true"); p.add_argument("--mods"); p.add_argument("args", nargs="*")
     p = sp.add_parser("do"); p.set_defaults(fn=live.do); p.add_argument("what")
+    p = sp.add_parser("lua"); p.set_defaults(fn=lua); p.add_argument("code")
     sp.add_parser("log").set_defaults(fn=log)
     sp.add_parser("stop").set_defaults(fn=live.stop)
     a = ap.parse_args()

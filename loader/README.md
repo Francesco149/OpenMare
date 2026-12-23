@@ -3,7 +3,7 @@
 `winmm.dll`, dropped into the folder of the player's own `Patrician3.exe`. The game starts as always (GOG, Steam, a shortcut); the picture, the window, the mouse and
 the comfort are ours. Deleting `winmm.dll` and the folder `openmare\` removes it. No file of the game is changed, and the saves stay the original's.
 
-State: the way in works for both editions (2026-12-23); picture and mod host are being built. Plan and order of work: [`docs/plans/mod-loader.md`](../docs/plans/mod-loader.md).
+State: the way in and the mod host work for both editions (2026-12-23); the picture is being built. Plan and order of work: [`docs/plans/mod-loader.md`](../docs/plans/mod-loader.md).
 
 ## Rules
 1. **Off means original.** With every feature switched off the game plays as without the loader: same random numbers, same saves, same picture. The recorded games prove it.
@@ -21,7 +21,8 @@ winmm.dll ── the game imports it, and Windows looks in the game's folder fir
  │            imports.c hook.c  import tables, function hooks   frame.c  the place between two frames     log.c crash.c settings.c
  ├─ display/  the renderer library (ddraw_Dll.dll, "SGL") keeps drawing on the CPU, as in 2003, but the DirectDraw below it is ours: plain memory.
  │            Finished pictures go to a Direct3D 11 swap chain on a thread of its own: borderless, any size, Alt+Tab, sharp scaling, no wrapper
- ├─ host/     the mods: Lua (LuaJIT without the JIT, with the FFI) and native DLLs, the `mod.*` API of the sibling loaders
+ ├─ host/     the mods: Lua (LuaJIT without the JIT, with the FFI) and native DLLs, the `mod.*` API of the sibling loaders ([docs/mods.md](docs/mods.md)).  host.c start,
+ │            frames, errors   lua/api.lua the `mod` table, mod.toml, order   hooks.c callsite.c   mem.c   sym.c names of kb/   fs.c   native.c   dev.c console
  ├─ ui/       pages of settings in the game's own options screen (button "Enhancements"), made of copies of its buttons and sliders; how to add one: ui/ui.h
  └─ ../mods/  what is built with it: each a folder with `mod.toml` and `init.lua`
 ```
@@ -40,7 +41,8 @@ stays out of the way and says so in the log.
 |---|---|
 | `openmare\openmare.log`, `openmare.previous.log` | one start each; no names of folders or people in it |
 | `openmare\settings.ini` | `[section]`, `key = value`; the options screens write it, remarks in it survive |
-| `openmare\mods\NAME\` | a mod |
+| `openmare\mods\NAME\` | a mod; what it writes is in `openmare\data\NAME\` |
+| `openmare\start.state` | only there while a start with mods has not come to its end; after two such starts the next one asks |
 
 If the folder cannot be written, all of it goes to `%LOCALAPPDATA%\OpenMare\`. The environment variable `OPENMARE_OFF` makes the DLL a plain `winmm.dll`.
 
@@ -49,6 +51,9 @@ If the folder cannot be written, all of it goes to `%LOCALAPPDATA%\OpenMare\`. T
 nix develop --command make -C loader          # build/loader/winmm.dll; python3 loader/tools/ml.py build does the same
 python3 loader/tools/ml.py start gog          # or steam: a copy of the game, under wine, on a hidden display, muted
 python3 loader/tools/ml.py do 'wait 5; shot menu; click 400 300'
+python3 loader/tools/ml.py start gog --ini 'dev.server=on' --mods 'loader/examples/almanac'
+python3 loader/tools/ml.py lua 'mod.sym.get("g_frame_count")'
 python3 loader/tools/ml.py log                # stop when done
+nix develop --command python3 loader/tests/run.py      # the mod host without the game (tests/README.md)
 ```
 From the siblings (`sotes-mod-loader`, `recettear-mod-loader`, ours, MIT): MinHook, the mod host and its API, the launcher later. Written anew: the way in, the picture, the settings.
