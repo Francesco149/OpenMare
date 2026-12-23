@@ -55,7 +55,7 @@ static HMODULE WINAPI my_LoadLibraryA(LPCSTR name)
     return m;
 }
 
-static const char *const mode[] = { "borderless", "window", NULL }, *const filter[] = { "sharp", "integer", "smooth", NULL }, *const pointer[] = { "game", "system", NULL }, *const renderer[] = { "original", "mirror", "check", NULL };
+static const char *const mode[] = { "borderless", "window", NULL }, *const filter[] = { "sharp", "integer", "smooth", NULL }, *const pointer[] = { "game", "system", NULL }, *const renderer[] = { "original", "mirror", "check", "auto", NULL };
 
 static int heard(const char *key, const char *v)        /* a new value from the options screen: 1 = it acts already */
 {
@@ -63,6 +63,7 @@ static int heard(const char *key, const char *v)        /* a new value from the 
     if (!strcmp(key, "fps")) return om_pace_set(v);
     if (!strcmp(key, "size") || !strcmp(key, "interface")) return 1;    /* size.c reads them when the game is entered next */
     if (!strcmp(key, "scroll")) return dp_scroll_set(v);
+    if (!strcmp(key, "renderer") && !dp.gdi) { dp.renderer = choice("renderer", "original", renderer); dp_mirror_hook(); dp_present_wake(); return 1; }
     if (!dp.hwnd) return 0;
     if (!strcmp(key, "mode")) { if (choice("mode", "borderless", mode) != dp.mode) dp_toggle(); return 1; }
     if (!strcmp(key, "filter")) { dp.filter = choice("filter", "sharp", filter); dp_present_wake(); return 1; }
@@ -105,6 +106,7 @@ void om_display_init(void)
     dp_window_imports(GetModuleHandleW(NULL));
     if (dp.pointer) dp_pointer_init();
     dp_film_init();
+    dp_mirror_init();
     dp_size_init();
     dp_scroll_set(om_get("display", "scroll", "smooth"));
     om_on_frame(watch);

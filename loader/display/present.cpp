@@ -83,10 +83,12 @@ static UINT g_flags; static int g_tw, g_th, g_cw, g_ch, g_tearing;
 
 /* ---- the picture drawn on the card (mirror_card.cpp) ---- */
 static int g_mirror, g_strikes;                         /* 1 = the card's side is open; the third difference is the last */
+static int g_soft;                                      /* the device is Windows' own program, not a graphics card */
 static int g_warming;                                   /* the card is not ready yet: nobody listens, the CPU's picture is shown */
 static void mirror_open(void)
 {
     if (!dp.renderer || g_strikes >= 3) return;
+    if (dp.renderer == AUTO && g_soft) { om_log("mirror: no graphics card here, only a program that plays one: the picture of the CPU is shown"); g_strikes = 3; return; }
     const char *no = card_open(g_dev, g_ctx);
     if (no) { om_log("mirror: %s: the picture of the CPU is shown", no); card_close(); g_strikes = 3; return; }
     g_mirror = g_warming = 1;
@@ -95,12 +97,18 @@ static void mirror_close(void) { if (g_mirror) dp_mirror_want(0); g_mirror = g_w
 static HRESULT mirror_draw(void)                        /* what has arrived; not without end, a slow card has to show something in between */
 {
     const uint8_t *p; uint32_t n;
+    if (g_dev && !dp.renderer != !g_mirror) { if (dp.renderer) mirror_open(); else mirror_close(); }         /* the player has switched it */
+    static int asked; uint32_t room, scale; const int limit = card.limit;
+    if (g_mirror && !g_warming) if (const int k = dp_mirror_asked(&room, &scale)) card_prepare(room, scale), asked = k;
+    if (asked && g_mirror && card_ready()) dp_mirror_ready(asked), asked = 0;
     if (g_warming && card_ready()) g_warming = 0, dp_mirror_want(1);
+    if (card.limit != limit) om_log("mirror: no room on the graphics card for %d times the size", card.limit + 1);
     for (int i = 0; dp_mirror_next(&p, &n); i++) {
         if (i == 3) { SetEvent(g_wake); break; }
-        const uint32_t compared = card.compared;
+        const uint32_t compared = card.compared; const int limit = card.limit;
         const HRESULT hr = g_mirror ? card_draw(p, n) : S_OK;
         if (FAILED(hr)) { dp_mirror_drawn(); return hr; }
+        if (card.limit != limit) om_log("mirror: no room on the graphics card for %d times the size", card.limit + 1), dp_mirror_want(1);
         if (card.different) {
             g_strikes++;
             om_log("mirror: %u pixels differ from the CPU's picture in %d,%d..%d,%d of picture %u: %s", card.bad_pixels, card.bad[0], card.bad[1], card.bad[2], card.bad[3], card.serial, g_strikes < 3 ? "it begins anew" : "it stays off until the next start");
@@ -132,6 +140,7 @@ static const char *open(void)                           /* NULL = done, else wha
     if (!create) return "no d3d11.dll";
     static const D3D_FEATURE_LEVEL level[] = { D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0 };
     HRESULT hr = create(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, D3D11_CREATE_DEVICE_SINGLETHREADED, level, 3, D3D11_SDK_VERSION, &g_dev, NULL, &g_ctx);
+    g_soft = FAILED(hr);
     if (FAILED(hr)) hr = create(NULL, D3D_DRIVER_TYPE_WARP, NULL, D3D11_CREATE_DEVICE_SINGLETHREADED, level, 3, D3D11_SDK_VERSION, &g_dev, NULL, &g_ctx);
     if (FAILED(hr)) return "no device";
 
@@ -141,6 +150,7 @@ static const char *open(void)                           /* NULL = done, else wha
     if (ad) ad->GetParent(IID_IDXGIFactory1, (void **)&f1);
     if (!f1) { drop(ad); drop(dx); return "no factory"; }
     DXGI_ADAPTER_DESC d; ad->GetDesc(&d);
+    if (d.VendorId == 0x1414 && d.DeviceId == 0x8c) g_soft = 1;                          /* "Microsoft Basic Render Driver" */
     f1->QueryInterface(IID_IDXGIFactory2, (void **)&f2);
     BOOL tear = FALSE;
     if (SUCCEEDED(f1->QueryInterface(IID_IDXGIFactory5, (void **)&f5))) { if (FAILED(f5->CheckFeatureSupport(DXGI_FEATURE_PRESENT_ALLOW_TEARING, &tear, sizeof tear))) tear = FALSE; drop(f5); }
@@ -185,6 +195,50 @@ static const char *open(void)                           /* NULL = done, else wha
     om_log("display: Direct3D 11 on %ls, level %x, %s%s, %d x %d", d.Description, g_dev->GetFeatureLevel(), how, g_tearing ? ", may tear" : "", g_cw, g_ch);
     return NULL;
 }
+/* A test: OpenMareShot("FILE.bmp", what), from the dev server; what 0 = the picture as the card has drawn it, 1 = the window with everything in it, 2 = as 0 with the letters of scale 1.  Also where no window can be seen */
+static char g_shot[MAX_PATH]; static volatile LONG g_shot_wanted;
+extern "C" __declspec(dllexport) int OpenMareShot(const char *file, int what)
+{
+    if (g_shot_wanted) return 0;
+    lstrcpynA(g_shot, file, sizeof g_shot);
+    InterlockedExchange(&g_shot_wanted, what + 1); dp_present_wake();
+    return 1;
+}
+static void shot(void)
+{
+    const LONG what = g_shot_wanted;
+    ID3D11Resource *from = NULL; ID3D11Texture2D *t = NULL, *back = NULL; D3D11_MAPPED_SUBRESOURCE m;
+    if (!what) return;
+    if (what == 3 && g_mirror) card_plain(1);
+    if (what == 2) g_rtv->GetResource(&from); else if (g_mirror && card_picture()) card_picture()->GetResource(&from);
+    if (from && SUCCEEDED(from->QueryInterface(IID_ID3D11Texture2D, (void **)&t))) {
+        D3D11_TEXTURE2D_DESC d; t->GetDesc(&d);
+        const int swap = d.Format == DXGI_FORMAT_R8G8B8A8_UNORM;
+        d.Usage = D3D11_USAGE_STAGING; d.BindFlags = d.MiscFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        if (SUCCEEDED(g_dev->CreateTexture2D(&d, NULL, &back))) {
+            g_ctx->CopyResource(back, t);
+            const HANDLE f = CreateFileA(g_shot, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+            if (f != INVALID_HANDLE_VALUE && SUCCEEDED(g_ctx->Map(back, 0, D3D11_MAP_READ, 0, &m))) {
+                const DWORD bytes = d.Width * d.Height * 4; DWORD n;
+                uint8_t *row = (uint8_t *)malloc(d.Width * 4);
+#pragma pack(push, 2)
+                struct { char bm[2]; DWORD size, zero, at; BITMAPINFOHEADER i; } h = { { 'B', 'M' }, 54 + bytes, 0, 54, { 40, (LONG)d.Width, -(LONG)d.Height, 1, 32, 0, bytes, 0, 0, 0, 0 } };
+#pragma pack(pop)
+                WriteFile(f, &h, 54, &n, NULL);
+                for (UINT y = 0; row && y < d.Height; y++) {
+                    memcpy(row, (uint8_t *)m.pData + y * m.RowPitch, d.Width * 4);
+                    if (swap) for (UINT x = 0; x < d.Width; x++) { const uint8_t k = row[x * 4]; row[x * 4] = row[x * 4 + 2]; row[x * 4 + 2] = k; }
+                    WriteFile(f, row, d.Width * 4, &n, NULL);
+                }
+                free(row); g_ctx->Unmap(back, 0);
+            }
+            if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
+        }
+    }
+    drop(back); drop(t); drop(from);
+    if (what == 3 && g_mirror) card_plain(0);
+    InterlockedExchange(&g_shot_wanted, 0);
+}
 static HRESULT draw(int fresh)                           /* fresh: there is a newer frame of the CPU */
 {
     HRESULT hr;
@@ -215,13 +269,13 @@ static HRESULT draw(int fresh)                           /* fresh: there is a ne
     }
     static const float black[4] = { 0, 0, 0, 1 };
     if (by_card) g_stale = 1;
-    const int pw = by_card ? card.w : g_tw, ph = by_card ? card.h : g_th;
+    const int pw = by_card ? card.w : g_tw, ph = by_card ? card.h : g_th, large = by_card ? card.scale : 1;
     ID3D11ShaderResourceView *srv = by_card ? card_picture() : g_srv;
     RECT v = dp_view(g_cw, g_ch, pw, ph);
     g_ctx->OMSetRenderTargets(1, &g_rtv, NULL);
     g_ctx->ClearRenderTargetView(g_rtv, black);
     if (srv && !g_black) {
-        float c[8] = { (float)v.left, (float)v.top, (float)v.right, (float)v.bottom, (float)pw, (float)ph, dp.filter == SMOOTH ? 0.f : 1.f, 0 };
+        float c[8] = { (float)v.left, (float)v.top, (float)v.right, (float)v.bottom, (float)(pw * large), (float)(ph * large), dp.filter == SMOOTH ? 0.f : 1.f, large > 1 ? 1.f : 0.f };
         D3D11_VIEWPORT p = { c[0], c[1], c[2] - c[0], c[3] - c[1], 0, 1 };
         if (memcmp(c, g_c, sizeof c)) { memcpy(g_c, c, sizeof c); g_ctx->UpdateSubresource(g_cb, 0, NULL, c, 0, 0); }
         g_ctx->RSSetViewports(1, &p);
@@ -232,6 +286,7 @@ static HRESULT draw(int fresh)                           /* fresh: there is a ne
         g_ctx->Draw(3, 0);
         if (g_overlay) g_overlay(g_dev, g_ctx, g_rtv, g_cw, g_ch, &v);
     }
+    shot();
     static int n, lost_at = -1;                         /* a test: OM_TEST_LOST=N treats the Nth picture as the loss of the device */
     if (lost_at < 0) { char e[16]; lost_at = GetEnvironmentVariableA("OM_TEST_LOST", e, sizeof e) ? atoi(e) : 0; }
     if (++n == lost_at) return DXGI_ERROR_DEVICE_REMOVED;
@@ -314,7 +369,7 @@ static DWORD WINAPI run_mirror(void *)                  /* in a host: draws and 
         om_log("mirror: no device");
         return 0;
     }
-    for (mirror_open(); WaitForSingleObject(g_wake, g_warming ? 10 : INFINITE) != WAIT_FAILED; ) {
+    for (mirror_open(); WaitForSingleObject(g_wake, 20) != WAIT_FAILED; ) {
         const HRESULT hr = mirror_draw();
         if (FAILED(hr)) { om_log("mirror: %08lx", (unsigned long)hr); mirror_close(); return 0; }
     }

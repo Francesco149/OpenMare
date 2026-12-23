@@ -18,13 +18,14 @@ enum {
 
 /* A packet is a row of records, each with its tag in the first byte and a size divisible by 4.  Two buffers on the card: the store (pictures, palettes; places in
  * bytes) and the targets (surfaces that are drawn into, 32 bits, no gaps between the rows; places in pixels).  mirror.c hands out the places in both. */
-enum { M_BEGIN = 1, M_STORE, M_TARGET, M_CALL, M_CHECK, M_FRAME };
+enum { M_BEGIN = 1, M_STORE, M_TARGET, M_CALL, M_CHECK, M_FRAME, M_FONT };
 enum { FROM_STORE, FROM_TARGET };
 enum { ODD_START = 1, ODD_PITCH = 2 };                  /* the target's first pixel is not at an address divisible by 8; nor is the way to the next row */
-typedef struct { uint8_t tag, unused[3]; uint32_t w, h, targets, screen, scratch, reference; } m_begin;     /* everything anew; `targets`: pixels of room.  The three places are of w x h */
-typedef struct { uint8_t tag, flush, unused[2]; uint32_t at, bytes; } m_store;          /* M_STORE, M_TARGET (at: pixels): the bytes follow.  flush: calls before this one still read what was there */
+typedef struct { uint8_t tag, scale, unused[2]; uint32_t w, h, targets, screen, scratch, reference, epoch; } m_begin;     /* everything anew; `targets`: pixels of room.  The three places are of w x h.  All numbers in all records are those of scale 1 */
+typedef struct { uint8_t tag, flush; uint16_t w; uint32_t at, bytes; } m_store;         /* M_STORE, M_TARGET (at: pixels; w: of a row): the bytes follow.  flush: calls before this one still read what was there */
+typedef struct { uint8_t tag, font, cell_w, cell_h; uint16_t w, h; uint32_t bytes; } m_font;    /* the picture with the letters of a font, 8 bits of coverage a pixel: follows */
 typedef struct {                                        /* 96 bytes */
-    uint8_t tag, entry, mode, clip;                     /* mode: of fills and lines */
+    uint8_t tag, entry, mode, clip;                     /* mode: of fills and lines; else the font whose letters are the source, 1..6, 0 = none */
     uint32_t dst; uint16_t dst_w, dst_h;
     uint32_t src; uint16_t src_w; uint8_t from, odd;
     uint32_t palette, mask;                             /* places in the store */
@@ -34,26 +35,35 @@ typedef struct {                                        /* 96 bytes */
     uint16_t last_column, last_row;
     uint32_t caller;                                    /* the game's return address; only with renderer = check */
 } m_call;
-typedef struct { uint8_t tag, unused[3]; uint32_t serial, frame; } m_frame;       /* M_CHECK: the picture of the CPU is at `reference`.  M_FRAME: the screen is finished */
+typedef struct { uint8_t tag, large, unused[2]; uint32_t serial, frame; } m_frame;        /* M_CHECK: the picture of the CPU is at `reference`; large: the picture of scale N has to be that of scale 1 as well.  M_FRAME: the screen is finished */
 
 #define M_STORE_BYTES (128u << 20)                      /* what level 11.0 allows for one buffer, on every card */
 
 /* ---- mirror_card.cpp: needs a device of level 11.0, else nothing of the loader but om_log ---- */
 typedef struct {
-    int w, h; uint32_t serial;                          /* the newest finished picture; serial 0 = none */
+    int w, h, scale; uint32_t serial;                   /* the newest finished picture, of w * scale x h * scale; serial 0 = none */
+    volatile int limit;                                 /* the card had no room for a larger scale than this; 0 = nothing is known */
+    volatile uint32_t fonts;                            /* epoch << 8 | a bit for each font whose larger letters are in use */
     uint32_t frames, calls, dispatches, compared, wrong, skipped; uint64_t bytes;
     int different;                                      /* set by a comparison that failed; the picture is the CPU's then */
     uint32_t bad_pixels; int bad[4];
 } card_state;
 extern card_state card;
+
+/* ---- mirror_font.c: the fonts N times as large, made on a thread of its own from the game's.  For one thread at a time ---- */
+enum { FONTS = 6, SCALES = 4 };
+void font_want(const m_font *f, int scale);
+const uint8_t *font_made(int font, int scale, uint32_t *bytes);         /* f->w * scale x f->h * scale, or NULL: not yet */
 #ifdef __cplusplus
 }
 struct ID3D11Device; struct ID3D11DeviceContext; struct ID3D11ShaderResourceView;
 const char *card_open(ID3D11Device *d, ID3D11DeviceContext *c);     /* NULL = done, else what does not work */
 void card_close(void);
-int card_ready(void);                                   /* the driver has made the shaders and drawn with them; never waits */
+void card_prepare(uint32_t targets, uint32_t scale);    /* the buffers for the next M_BEGIN: 0.1 s for a large screen */
+int card_ready(void);                                   /* the driver has made what card_open and card_prepare want; never waits */
 long card_draw(const uint8_t *packet, uint32_t bytes);  /* < 0: the device is lost */
-ID3D11ShaderResourceView *card_picture(void);
+void card_plain(int on);                                /* a test: the picture of scale 1 in the same size; 0 = back */
+ID3D11ShaderResourceView *card_picture(void);           /* w * scale x h * scale */
 void card_tell(void (*log)(const char *, ...));         /* the calls where the last comparison failed */
 #endif
 #endif

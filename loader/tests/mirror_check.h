@@ -6,6 +6,9 @@
 #include "mirror_card.cpp"
 
 extern "C" void om_log(const char *f, ...) { va_list a; va_start(a, f); vprintf(f, a); va_end(a); printf("\n"); }
+/* the letters of a font: here the coverage of the picture itself, repeated, so that the result has to be the same */
+extern "C" void font_want(const m_font *, int) {}
+extern "C" const uint8_t *font_made(int, int, uint32_t *) { return NULL; }
 #define BLITS(X) X(blit_key) X(blit_blend) X(blit_blend_434) X(blit_blend_446) X(blit_pal_key) X(blit_pal_blend) X(blit_pal_blend_47c) X(blit_pal_blend_48e) X(blit_add_colour) X(blit_add) X(blit_pal_add_colour) \
     X(blit_pal_add) X(blit_copy) X(blit_pal_copy) X(blit_mul_colour) X(blit_mul) X(blit_mul2) X(blit_pal_mul_colour) X(blit_pal_mul) X(blit_pal_mask) X(blit_pal_mask_578) \
     X(stretch_key) X(stretch_blend) X(stretch_blend_223) X(stretch_blend_235) X(stretch_pal_key) X(stretch_pal_blend) X(stretch_pal_blend_26b) X(stretch_pal_blend_27d) X(stretch_add_colour) X(stretch_add) \
@@ -25,6 +28,7 @@ static uint32_t colour(void)                            /* the ends of the range
     return rnd() % 5 ? c : ~0u;
 }
 
+enum { W = 640, H = 400, AREA = W * H, TW = 517, TH = 301, SW = 131, SH = 97, P32 = 0, P8 = SW * SH * 4, PAL = P8 + ((SW * SH + 3) & ~3), MASK = PAL + 1024 };
 /* one packet, given to the card as soon as it is full or finished */
 static uint8_t *pk; static uint32_t pn; static HRESULT pk_hr;
 enum { PK = 16 << 20 };
@@ -32,20 +36,19 @@ static void pk_send(void) { if (pn) { HRESULT r = card_draw(pk, pn); if (FAILED(
 static void *pk_add(uint32_t n) { if (pn + n > PK) pk_send(); void *p = pk + pn; pn += n; memset(p, 0, n < 128 ? n : 16); return p; }
 static void pk_data(int tag, uint32_t at, const void *p, uint32_t n, int again)
 {
-    m_store *s = (m_store *)pk_add(sizeof *s + n); s->tag = tag; s->at = at; s->bytes = n; s->flush = again; memcpy(s + 1, p, n);
+    m_store *s = (m_store *)pk_add(sizeof *s + n); s->tag = tag; s->at = at; s->bytes = n; s->flush = again; s->w = tag == M_TARGET ? at ? TW : W : 0; memcpy(s + 1, p, n);
 }
-static int read_targets(uint32_t at, uint32_t *to, uint32_t n)
+static int read_targets(uint32_t at, uint32_t *to, uint32_t n, ID3D11Buffer *from = NULL)
 {
     static ID3D11Buffer *b; static ID3D11Device *of; static uint32_t room_;
     if (of != dev || room_ < n) { b = buffer(n * 4, 0, 0, 0); of = dev; room_ = n; }
     D3D11_BOX x = { at * 4, 0, 0, (at + n) * 4, 1, 1 }; D3D11_MAPPED_SUBRESOURCE m;
-    ctx->CopySubresourceRegion(b, 0, 0, 0, 0, b_targets, 0, &x);
+    ctx->CopySubresourceRegion(b, 0, 0, 0, 0, from ? from : b_targets, 0, &x);
     if (FAILED(ctx->Map(b, 0, D3D11_MAP_READ, 0, &m))) return 0;
     memcpy(to, m.pData, n * 4); ctx->Unmap(b, 0);
     return 1;
 }
 
-enum { W = 640, H = 400, AREA = W * H, TW = 517, TH = 301, SW = 131, SH = 97, P32 = 0, P8 = SW * SH * 4, PAL = P8 + ((SW * SH + 3) & ~3), MASK = PAL + 1024 };
 static uint32_t cpu[TW * TH + 2], other[W * H], got[W * H], s32[SW * SH], pal[256]; static uint8_t s8[SW * SH + 4], mask8[SW * SH + 4];
 #define ARGS(t, off) (*(volatile t *)(uintptr_t)(0x508d000 + (off)))
 
@@ -57,6 +60,15 @@ static void pictures(void)
     for (auto &p : mask8) p = rnd() % 4 ? rnd() : rnd() % 2 ? 255 : 0;
     pk_data(M_STORE, P32, s32, sizeof s32, 1); pk_data(M_STORE, P8, s8, (SW * SH + 3) & ~3, 1); pk_data(M_STORE, PAL, pal, 1024, 1); pk_data(M_STORE, MASK, mask8, (SW * SH + 3) & ~3, 1);
 }
+static void repeated_letters(int scale)
+{
+    static uint8_t b[(SW * SH * SCALES * SCALES + 3) & ~3];
+    for (int y = 0; y < SH * scale; y++) for (int x = 0; x < SW * scale; x++) b[y * SW * scale + x] = s32[y / scale * SW + x / scale] >> 24;
+    pk_send(); flush();
+    if (!b_letters) b_letters = bytes_to_read(sizeof b, v_in[4]);
+    put(b_letters, 0, b, sizeof b);
+    g_letters[0].there = 1;
+}
 static void random_call(int e, uint32_t *to)            /* drawn by both */
 {
     m_call c = {};
@@ -67,7 +79,7 @@ static void random_call(int e, uint32_t *to)            /* drawn by both */
     if (c.clip) c.cx = in(0, TW - 1), c.cy = in(0, TH - 1), c.cw = in(1, TW - c.cx), c.ch = in(1, TH - c.cy);
     if (rnd() % 3 == 0) c.clip = 1, c.cx = c.cy = 0, c.cw = TW, c.ch = TH;
     c.key = rnd() % 2 ? s32[rnd() % (SW * SH)] : pal[rnd() % 256];
-    c.mode = e >= E_FILL ? in(1, 3) : 0; if (rnd() % 3 == 0) c.colour |= 0xff000000;
+    c.mode = e >= E_FILL ? in(1, 3) : from_target || index ? 0 : in(0, 1); if (rnd() % 3 == 0) c.colour |= 0xff000000;
     if (e == E_LINE) {
         const int out = c.clip ? 40 : 0;
         c.sx = in(-out, TW - 1 + out); c.sy = in(-out, TH - 1 + out);
@@ -104,31 +116,39 @@ static void random_call(int e, uint32_t *to)            /* drawn by both */
     *(m_call *)pk_add(sizeof c) = c;
     original[e].fn();
 }
-static int compare_calls(void)
+static int compare_calls(int scale)
 {
+    static uint32_t *large;
+    if (!large) large = (uint32_t *)VirtualAlloc(NULL, TW * TH * SCALES * SCALES * 4, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
     int bad = 0; uint64_t pixels = 0, wrong_all = 0; uint32_t calls = 0;
     m_begin *b = (m_begin *)pk_add(sizeof *b);
-    b->tag = M_BEGIN; b->w = W; b->h = H; b->targets = 5 * AREA; b->scratch = AREA; b->reference = 2 * AREA;
+    b->tag = M_BEGIN; b->scale = scale; b->w = W; b->h = H; b->targets = 5 * AREA; b->scratch = AREA; b->reference = 2 * AREA;
     for (auto &p : other) p = colour();
     pk_data(M_TARGET, 0, other, sizeof other, 1);
     for (int e = 0; e <= E_COUNT; e++) {                /* each alone, then all mixed */
-        uint32_t wrong = 0; const int rounds = e == E_COUNT ? 120 : 24;
+        uint32_t wrong = 0; const int rounds = (e == E_COUNT ? 120 : 24) / (scale > 1 ? 4 : 1);
         for (int k = 0; k < rounds; k++) {
             uint32_t *to = cpu + (((uintptr_t)cpu >> 2 ^ k) & 1);        /* odd and even first addresses */
             for (int i = 0; i < TW * TH; i++) to[i] = colour();
             pk_data(M_TARGET, 3 * AREA, to, TW * TH * 4, 1);
             pictures();
+            if (scale > 1) repeated_letters(scale);
             const int n = e == E_COUNT ? 200 : 12;
             for (int i = 0; i < n; i++, calls++) random_call(e == E_COUNT ? int(rnd() % E_COUNT) : e, to);
             pk_send(); flush();
             if (FAILED(pk_hr) || !read_targets(3 * AREA, got, TW * TH)) { printf("  the device fails: %08lx\n", (unsigned long)pk_hr); return 1; }
             for (int i = 0; i < TW * TH; i++) wrong += got[i] != to[i];
+            if (scale > 1) {                            /* every pixel repeated */
+                if (!read_targets(3 * AREA * scale * scale, large, TW * TH * scale * scale, b_large)) return 1;
+                for (int i = 0; i < TW * TH * scale * scale; i++) wrong += large[i] != to[i / (TW * scale) / scale * TW + i % (TW * scale) / scale];
+                pixels += TW * TH * scale * scale;
+            }
             pixels += TW * TH;
         }
         if (wrong) printf("  %s: %u pixels wrong\n", e == E_COUNT ? "mixed" : original[e].name, wrong), bad = 1;
         wrong_all += wrong;
     }
-    printf("  mirror: %d entries, %u calls, %llu pixels compared, %llu wrong, %u calls not drawn\n", E_COUNT, calls, pixels, wrong_all, card.skipped);
+    printf("  mirror, scale %d: %d entries, %u calls, %llu pixels compared, %llu wrong, %u calls not drawn\n", scale, E_COUNT, calls, pixels, wrong_all, card.skipped);
     return bad || card.skipped;
 }
 
@@ -157,17 +177,18 @@ static void town_frame(int w, int h, int full, uint32_t serial)
     }
     m_frame *f = (m_frame *)pk_add(sizeof *f); f->tag = M_FRAME; f->serial = serial;
 }
-static void time_frames(int w, int h, int full, int frames)
+static void time_frames(int w, int h, int full, int frames, int scale)
 {
     const uint32_t n = w * h; uint32_t one;
     m_begin *b = (m_begin *)pk_add(sizeof *b);
-    b->tag = M_BEGIN; b->w = w; b->h = h; b->targets = 5 * n; b->scratch = n; b->reference = 2 * n;
+    b->tag = M_BEGIN; b->scale = scale; b->w = w; b->h = h; b->targets = 5 * n; b->scratch = n; b->reference = 2 * n;
     pictures(); town_frame(w, h, full, 1); pk_send(); read_targets(0, &one, 1);
+    if (FAILED(pk_hr) || card.limit) { printf("  %d x %d times %d: no room on this card\n", w, h, scale); card.limit = 0; pk_hr = S_OK; return; }
     const double t0 = now_ms(); double here = 0;
     const uint32_t d0 = card.dispatches, c0 = card.calls; const uint64_t b0 = card.bytes;
     for (int i = 0; i < frames; i++) { town_frame(w, h, full, i + 2); const double t = now_ms(); pk_send(); here += now_ms() - t; }
     read_targets(0, &one, 1);
-    printf("  %4d x %4d, %s: %.2f ms a frame until the card is done, %.2f ms of it this thread; %u calls, %u dispatches, %u KB\n", w, h, full ? "all drawn " : "town frame", (now_ms() - t0) / frames, here / frames,
+    printf("  %4d x %4d, scale %d, %s: %.2f ms a frame until the card is done, %.2f ms of it this thread; %u calls, %u dispatches, %u KB\n", w, h, scale, full ? "all drawn " : "town frame", (now_ms() - t0) / frames, here / frames,
            (card.calls - c0) / frames, (card.dispatches - d0) / frames, unsigned((card.bytes - b0) / frames / 1024));
 }
 static void *args;                                      /* where the C has the arguments of the SGL: taken before anything else can lie there */
@@ -179,8 +200,10 @@ static int mirror(ID3D11Device *d, ID3D11DeviceContext *c, int frames)
     card = {}; pk_hr = S_OK; pn = 0;
     const char *no = card_open(d, c);
     if (no) { printf("  mirror: %s\n", no); card_close(); return 1; }
-    const int bad = compare_calls();
-    if (!bad) { time_frames(1280, 1024, 0, frames); time_frames(1920, 1080, 0, frames); time_frames(1920, 1080, 1, frames); time_frames(2560, 1440, 1, frames); }
+    int bad = 0;
+    for (int scale = 1; scale <= SCALES; scale++) bad += compare_calls(scale);
+    static const struct { int w, h, full, scale; } t[] = { { 1280, 1024, 0, 1 }, { 1920, 1080, 0, 1 }, { 1920, 1080, 1, 1 }, { 2560, 1440, 1, 1 }, { 2048, 1152, 0, 2 }, { 1920, 1080, 0, 2 }, { 1920, 1080, 1, 2 }, { 1280, 720, 0, 3 }, { 960, 540, 0, 4 } };
+    if (!bad) for (auto &k : t) time_frames(k.w, k.h, k.full, frames, k.scale);
     card_close();
     return bad;
 }
